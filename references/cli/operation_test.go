@@ -28,6 +28,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
@@ -204,6 +205,44 @@ func TestAForcedRestartIsConfirmedWithKubeVelasReason(t *testing.T) {
 			out := &bytes.Buffer{}
 			sure, err := confirmForcedRestart(ctx, cli, op, v2alpha1.OperationRequest{Action: v2alpha1.OperationActionRestart, Cluster: "eu-west"}, &UserInput{Writer: out, Reader: bufio.NewReader(strings.NewReader(tc.answer))}, tc.yes)
 			require.Equal(t, tc.forced, err)
+			require.Equal(t, tc.sure, sure)
+			require.Equal(t, tc.asked, strings.Contains(out.String(), "promote"))
+		})
+	}
+}
+
+func TestAForcedRestartIsConfirmedWithoutATrialRunWhereTheHubSays(t *testing.T) {
+	ctx := context.Background()
+	op := &v2alpha1.Operation{ObjectMeta: metav1.ObjectMeta{Name: "run", Namespace: "default"}}
+	for name, tc := range map[string]struct {
+		said        map[string]interface{}
+		answer      string
+		sure, asked bool
+		refused     string
+	}{
+		"a no stops it":           {said: map[string]interface{}{"allowed": true, "needsForce": true, "reason": "this runs promote again"}, answer: "n\n", asked: true},
+		"a yes goes on":           {said: map[string]interface{}{"allowed": true, "needsForce": true, "reason": "this runs promote again"}, answer: "y\n", asked: true, sure: true},
+		"nothing to confirm":      {said: map[string]interface{}{"allowed": true}, sure: true},
+		"force would not help it": {said: map[string]interface{}{"allowed": false, "reason": "it is Running"}, refused: "it is Running"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			cli := fake.NewClientBuilder().WithScheme(newOperationTestScheme(t)).WithObjects(op.DeepCopy()).WithInterceptorFuncs(interceptor.Funcs{
+				Create: func(_ context.Context, _ client.WithWatch, obj client.Object, _ ...client.CreateOption) error {
+					tc.said["action"] = "restart"
+					obj.(*unstructured.Unstructured).Object["status"] = map[string]interface{}{"actions": []interface{}{tc.said}}
+					return nil
+				},
+				SubResourcePatch: func(context.Context, client.Client, string, client.Object, client.Patch, ...client.SubResourcePatchOption) error {
+					t.Fatal("the hub has said, so there is nothing to try")
+					return nil
+				}}).Build()
+			out := &bytes.Buffer{}
+			sure, err := confirmForcedRestart(ctx, cli, op, v2alpha1.OperationRequest{Action: v2alpha1.OperationActionRestart}, &UserInput{Writer: out, Reader: bufio.NewReader(strings.NewReader(tc.answer))}, false)
+			if tc.refused != "" {
+				require.EqualError(t, err, tc.refused)
+			} else {
+				require.NoError(t, err)
+			}
 			require.Equal(t, tc.sure, sure)
 			require.Equal(t, tc.asked, strings.Contains(out.String(), "promote"))
 		})

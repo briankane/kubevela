@@ -239,7 +239,7 @@ func ShippedRoles() []rbacv1.ClusterRole {
 		// Admission holds deleting a session to tenant admins, and the minter counts an answer only from an approver.
 		shipped(RoleSessionRequester, r([]string{"get", "list", "watch", "create", "update", "patch", "delete"}, []string{"access.oam.dev"}, "accesssessions"),
 			r([]string{"get", "list", "watch", "create"}, []string{"access.oam.dev"}, "accessapprovals"),
-			r(read, []string{"access.oam.dev"}, "accessroles"), r([]string{"create"}, []string{"vela.oam.dev"}, "roleoptions", "memberships", "grantoptions")),
+			r(read, []string{"access.oam.dev"}, "accessroles"), r([]string{"create"}, []string{"vela.oam.dev"}, "roleoptions", "memberships", "grantoptions", "operationreviews")),
 		// It writes any of an Application's status, so only the hub's own templates may run as the account.
 		shipped(RoleWorkflowControls, r([]string{"get"}, []string{"core.oam.dev"}, "applications"),
 			r([]string{"get", "patch", "update"}, []string{"core.oam.dev"}, "applications/status")),

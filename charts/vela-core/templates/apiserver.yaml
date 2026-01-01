@@ -26,6 +26,7 @@ spec:
             - "--access-mode={{ .Values.tenancy.accessMode }}"
             - "--project-mode={{ .Values.tenancy.projectMode }}"
             - "--feature-gates=EnableTenants=true,EnableApplicationTemplates={{- (.Values.applicationTemplates | default dict).enabled | default false | toString -}}"
+            - "--feature-gates=EnableOperations={{- (.Values.operations | default dict).enabled | default false | toString -}}"
             - "--feature-gates=BlockPrivateHTTPAddresses={{- .Values.featureGates.blockPrivateHTTPAddresses | toString -}}"
             {{- if .Values.featureGates.enableCompositions }}
             - "--feature-gates=EnableCompositions=true"

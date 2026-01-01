@@ -80,3 +80,12 @@ func StepOf(cause metav1.StatusCause) (v2alpha1.OperationStepRef, bool) {
 	}
 	return v2alpha1.OperationStepRef{Cluster: cluster, Step: strings.TrimSuffix(step, "]")}, true
 }
+
+// ClusterOf is the cluster whose run cause is about, if it is about one as a whole.
+func ClusterOf(cause metav1.StatusCause) (string, bool) {
+	cluster, ok := strings.CutPrefix(cause.Field, workflows.String()+"[")
+	if !ok || !strings.HasSuffix(cluster, "]") || strings.Contains(cluster, "].") {
+		return "", false
+	}
+	return strings.TrimSuffix(cluster, "]"), true
+}
