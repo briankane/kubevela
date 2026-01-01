@@ -79,8 +79,8 @@ type MigrateComponent func(session string) Outcome
 // RemoveTarget says how the Tenant, Project, addon or Application stands that the running Operation removes.
 type RemoveTarget func() (Outcome, error)
 
-// UpgradeTarget says how the rollout stands of the new version of what the running Operation upgrades: an addon, or a
-// Tenant's blueprint.
+// UpgradeTarget says how the rollout stands of the new version of what the running Operation upgrades: an addon, or the
+// blueprint of a Tenant or a cluster.
 type UpgradeTarget func() (Outcome, error)
 
 // The kinds of thing that Access is asked about.

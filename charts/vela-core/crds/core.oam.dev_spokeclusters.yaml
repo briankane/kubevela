@@ -626,6 +626,11 @@ spec:
                 - Disconnected
                 - Unknown
                 type: string
+              dispatchedAt:
+                description: DispatchedAt is when the hub first dispatched that revision,
+                  since the spoke was last on another.
+                format: date-time
+                type: string
               dispatchedRevision:
                 description: |-
                   DispatchedRevision is the blueprint revision the hub last dispatched to the

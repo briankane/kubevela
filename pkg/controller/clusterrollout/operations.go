@@ -24,7 +24,10 @@ import (
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/pkg/oam/clusterrequires"
+	clusterfleet "github.com/oam-dev/kubevela/pkg/oam/fleet"
+	opoperation "github.com/oam-dev/kubevela/pkg/oam/operation"
 	"github.com/oam-dev/kubevela/pkg/oam/poolops"
+	"github.com/oam-dev/kubevela/pkg/tenancy"
 )
 
 func (f *fleet) runner() poolops.Runner {
@@ -69,6 +72,38 @@ func (f *fleet) beforeUpdate(w *wave, c *v1beta1.ClusterRolloutCluster, sc *v1be
 		return true, nil
 	}
 	return true, clusterrequires.Patch(f.ctx, f.Client, sc, was, true)
+}
+
+// mayUpgrade is whether the platform's Operation for the upgrade of sc, which stands for c, has let it go, which it starts. As
+// with what a pool runs before, it has as long as it takes, and one that fails is a cluster that did.
+func (f *fleet) mayUpgrade(w *wave, c *v1beta1.ClusterRolloutCluster, sc *v1beta1.SpokeCluster) (bool, error) {
+	if !f.Operations {
+		return true, nil
+	}
+	hold, err := clusterfleet.HoldUpgrade(f.ctx, f.Client, sc, c.To)
+	if err != nil {
+		return false, err
+	}
+	says, failed := hold, hold.Reason == tenancy.RemovalOperationFailed || hold.Reason == tenancy.RemovalRestartRefused
+	if failed {
+		// The rollout says it, and a cluster that is held is one that still waits.
+		says = opoperation.Hold{}
+	}
+	if err := clusterfleet.SayUpgrade(f.ctx, f.Client, sc, says); err != nil {
+		return false, err
+	}
+	switch {
+	case !hold.Held:
+		return true, nil
+	case failed:
+		w.bad(c, "Operation "+hold.Operation+" did not succeed")
+	case hold.Reason == tenancy.RemovalWaitingForOperation:
+		c.Status, c.Message, c.HeldSince = v1beta1.RolloutClusterWaiting, hold.Message, nil
+		w.waiting = append(w.waiting, c.Name+": "+hold.Message)
+	default:
+		w.hold(c, hold.Message)
+	}
+	return false, nil
 }
 
 // updated forgets what was run before sc was moved. It goes after the move, so that a move that has to be made again runs

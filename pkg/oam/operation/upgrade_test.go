@@ -56,6 +56,16 @@ func ofBlueprint(up v2alpha1.OperationUpgrade) func(*v2alpha1.OperationTemplate)
 	}
 }
 
+// ofClusters makes a template one for up, an upgrade of the clusters in region, or of every one.
+func ofClusters(region string, up v2alpha1.OperationUpgrade) func(*v2alpha1.OperationTemplate) {
+	return func(o *v2alpha1.OperationTemplate) {
+		o.Spec.Attach = v2alpha1.OperationAttach{Scope: v2alpha1.OperationAttachScopeCluster, Hook: &v2alpha1.OperationHook{Upgrade: &up}}
+		if region != "" {
+			o.Spec.Attach.ClusterSelector = &metav1.LabelSelector{MatchLabels: map[string]string{"region": region}}
+		}
+	}
+}
+
 func addonApp(version string) *v1beta1.Application {
 	return &v1beta1.Application{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-system", Name: "addon-kafka", UID: "live",
 		Labels: map[string]string{"addons.oam.dev/name": "kafka", "addons.oam.dev/version": version}}}
@@ -81,14 +91,18 @@ func TestWhatAnUpgradeMaySay(t *testing.T) {
 			"attach.hook.upgrade is for scope Addon"},
 		"of a Tenant's blueprint":       {ofBlueprint(v2alpha1.OperationUpgrade{Blueprint: "standard", From: "<2.0.0", To: ">=2.0.0"}), ""},
 		"of a blueprint in a namespace": {ofBlueprint(v2alpha1.OperationUpgrade{Blueprint: "standard", Namespace: "platform"}), ""},
+		"of clusters' blueprint":        {ofClusters("eu", v2alpha1.OperationUpgrade{Blueprint: "std", From: "<2.0.0"}), ""},
+		"of every cluster's blueprint":  {ofClusters("", v2alpha1.OperationUpgrade{Blueprint: "std", Namespace: "infra"}), ""},
+		"of a cluster and no blueprint": {ofClusters("", v2alpha1.OperationUpgrade{}), "spec.attach.hook.upgrade.blueprint: Required"},
+		"of a cluster and an addon":     {ofClusters("", v2alpha1.OperationUpgrade{Blueprint: "std", Addon: "kafka"}), "spec.attach.hook.upgrade.addon: Forbidden: it is for scope Addon"},
 		"of a Tenant and no blueprint":  {ofBlueprint(v2alpha1.OperationUpgrade{}), "spec.attach.hook.upgrade.blueprint: Required"},
 		"of a Tenant and an addon":      {ofBlueprint(v2alpha1.OperationUpgrade{Blueprint: "standard", Addon: "kafka"}), "spec.attach.hook.upgrade.addon: Forbidden: it is for scope Addon"},
 		"of an addon and a blueprint": {func(o *v2alpha1.OperationTemplate) { o.Spec.Attach.Hook.Upgrade.Blueprint = "standard" },
-			"spec.attach.hook.upgrade.blueprint: Forbidden: it is for scope Tenant"},
+			"spec.attach.hook.upgrade.blueprint: Forbidden: it is for scope Tenant or Cluster"},
 		"of an addon in a namespace": {func(o *v2alpha1.OperationTemplate) { o.Spec.Attach.Hook.Upgrade.Namespace = "platform" },
-			"spec.attach.hook.upgrade.namespace: Forbidden: it is for scope Tenant"},
+			"spec.attach.hook.upgrade.namespace: Forbidden: it is for scope Tenant or Cluster"},
 		"of a Project": {func(o *v2alpha1.OperationTemplate) { o.Spec.Attach.Scope = v2alpha1.OperationAttachScopeProject },
-			"attach.hook.upgrade is for scope Addon or Tenant"},
+			"attach.hook.upgrade is for scope Addon, Tenant or Cluster"},
 		"from what is no range": {func(o *v2alpha1.OperationTemplate) { o.Spec.Attach.Hook.Upgrade.From = "old" }, "spec.attach.hook.upgrade.from: Invalid"},
 		"to what is no range":   {func(o *v2alpha1.OperationTemplate) { o.Spec.Attach.Hook.Upgrade.To = ">=two" }, "spec.attach.hook.upgrade.to: Invalid"},
 		"with a removal": {func(o *v2alpha1.OperationTemplate) {
@@ -465,4 +479,70 @@ func TestTheOperationOfATenantsUpgrade(t *testing.T) {
 	require.Equal(t, "acme", info.Tenant.Name)
 	require.Equal(t, []string{"corp", "acme"}, info.Tenant.Path)
 	require.Equal(t, map[string]string{"tier": "gold"}, info.Tenant.Attributes)
+}
+
+func TestWhichClusterUpgradeATemplateIsFor(t *testing.T) {
+	ctx := context.Background()
+	named := func(name, region string, up v2alpha1.OperationUpgrade) *v2alpha1.OperationTemplate {
+		tmpl := upgradeNamed(name, "", "")
+		ofClusters(region, up)(tmpl)
+		return tmpl
+	}
+	eu, us := named("eu", "eu", v2alpha1.OperationUpgrade{Blueprint: "std", Namespace: "infra", To: ">=2.0.0"}), named("us", "us", v2alpha1.OperationUpgrade{Blueprint: "std", Namespace: "infra"})
+	tenants := upgradeNamed("tenants", "", "")
+	ofBlueprint(v2alpha1.OperationUpgrade{Blueprint: "std", Namespace: "infra"})(tenants)
+	cli := fake.NewClientBuilder().WithScheme(common.Scheme).WithObjects(eu, us, tenants).Build()
+	find := func(region string, of Upgradable, from, to string) string {
+		sc := &v1beta1.SpokeCluster{ObjectMeta: metav1.ObjectMeta{Name: "c", Labels: map[string]string{"region": region}}}
+		got, err := FindClusterUpgrade(ctx, cli, sc, of, from, to)
+		require.NoError(t, err)
+		if got == nil {
+			return ""
+		}
+		return got.Name
+	}
+	std := ClusterUpgrade("infra", "std")
+	require.Equal(t, "eu", find("eu", std, "1.0.0", "2.0.0"))
+	require.Empty(t, find("eu", std, "1.0.0", "1.1.0"))
+	require.Equal(t, "us", find("us", std, "1.0.0", "1.1.0"))
+	require.Empty(t, find("asia", std, "1.0.0", "2.0.0"))
+	require.Empty(t, find("us", ClusterUpgrade("", "std"), "1.0.0", "2.0.0"), "the blueprint of vela-system")
+	require.Equal(t, "a cluster's blueprint infra/std is upgraded to >=2.0.0", RunsWhen(&eu.Spec.Attach))
+
+	also := func(tmpl *v2alpha1.OperationTemplate) string {
+		other, err := UpgradesAlso(ctx, cli, tmpl)
+		require.NoError(t, err)
+		return other
+	}
+	require.Empty(t, also(named("any", "", v2alpha1.OperationUpgrade{Blueprint: "std", Namespace: "infra"})), "they may have no cluster in common")
+	require.Equal(t, "us", also(named("again", "us", v2alpha1.OperationUpgrade{Blueprint: "std", Namespace: "infra"})))
+
+	require.NoError(t, cli.Create(ctx, named("any", "", v2alpha1.OperationUpgrade{Blueprint: "std", Namespace: "infra"})))
+	_, err := FindClusterUpgrade(ctx, cli, &v1beta1.SpokeCluster{ObjectMeta: metav1.ObjectMeta{Labels: map[string]string{"region": "us"}}}, std, "1.0.0", "2.0.0")
+	require.ErrorContains(t, err, "any, us")
+}
+
+func TestTheOperationOfAClustersUpgrade(t *testing.T) {
+	since, later := metav1.NewTime(time.Unix(1000, 0)), metav1.NewTime(time.Unix(2000, 0))
+	eu := &v1beta1.SpokeCluster{ObjectMeta: metav1.ObjectMeta{Namespace: "infra", Name: "eu", UID: "live"}}
+	target := v2alpha1.OperationTarget{Kind: v2alpha1.OperationTargetCluster, Name: "eu"}
+	up := v2alpha1.OperationUpgraded{UID: "live", Namespace: "infra", From: "1.0.0", To: "2.0.0", Revision: "std-v1.0.0", Clusters: []string{"eu"},
+		Cluster: &v2alpha1.OperationUpgradedCluster{Blueprint: "std", Since: &since}}
+	op := NewUpgrade("run", eu, target, up, nil)
+	require.Equal(t, "infra", op.Namespace)
+	require.Equal(t, []string{"eu"}, op.Spec.Clusters)
+	require.Equal(t, "SpokeCluster", op.OwnerReferences[0].Kind)
+	require.Equal(t, "SpokeCluster eu", EndedFor(eu))
+	require.Equal(t, ClusterUpgrade("infra", "std"), UpgradableOf(&target, &up))
+	for _, change := range []func(*v2alpha1.OperationUpgradedCluster){
+		func(o *v2alpha1.OperationUpgradedCluster) { o.Since = &later }, func(o *v2alpha1.OperationUpgradedCluster) { o.Since = nil },
+		func(o *v2alpha1.OperationUpgradedCluster) { o.Blueprint = "edge" }} {
+		other := *up.DeepCopy()
+		change(other.Cluster)
+		require.NotEqual(t, op.Name, NewUpgrade("run", eu, target, other, nil).Name)
+		require.False(t, sameUpgrade(&up, &other))
+	}
+	require.True(t, sameUpgrade(&up, up.DeepCopy()))
+	require.Equal(t, map[string]interface{}{"blueprint": "std", "from": "1.0.0", "to": "2.0.0", "namespace": "infra"}, UpgradeContext(&target, &up))
+	require.Equal(t, `close({blueprint: string, from: string, to: string, namespace: string})`, UpgradeContextSchema(v2alpha1.OperationAttachScopeCluster))
 }

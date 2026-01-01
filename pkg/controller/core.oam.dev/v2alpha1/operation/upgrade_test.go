@@ -18,6 +18,7 @@ package operation
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -209,6 +210,85 @@ func TestATenantsUpgradeEndsWhereItGoesElsewhere(t *testing.T) {
 			h.look(t, op, 2)
 			require.Equal(t, v2alpha1.OperationPhaseFailed, op.Status.Phase)
 			require.Contains(t, stepOn(op, "upgrade"), tc.says)
+			require.Nil(t, noted(t, h, "after"))
+		})
+	}
+}
+
+func clusterUpgradeHub(t *testing.T) (*hub, *v2alpha1.Operation, *v1beta1.SpokeCluster) {
+	t.Helper()
+	say := func(name string) wfv1alpha1.WorkflowStep {
+		return wfv1alpha1.WorkflowStep{WorkflowStepBase: wfv1alpha1.WorkflowStepBase{Name: name, Type: "note",
+			Properties: &runtime.RawExtension{Raw: []byte(`{"read":"$(context.spokeCluster.name) $(context.spokeCluster.blueprint.version) $(context.upgrade.from)"}`)}}}
+	}
+	tmpl := hubTemplate()
+	tmpl.Spec.Attach = v2alpha1.OperationAttach{Scope: v2alpha1.OperationAttachScopeCluster, Hook: &v2alpha1.OperationHook{Upgrade: &v2alpha1.OperationUpgrade{Blueprint: "std", Namespace: "infra"}}}
+	tmpl.Spec.Workflow.Steps = []wfv1alpha1.WorkflowStep{say("before"),
+		{WorkflowStepBase: wfv1alpha1.WorkflowStepBase{Name: "upgrade", Type: opoperation.UpgradeStepType}}, say("after")}
+	eu := &v1beta1.SpokeCluster{ObjectMeta: metav1.ObjectMeta{Namespace: "infra", Name: "eu", UID: "live"}, Spec: v1beta1.SpokeClusterSpec{BlueprintRef: &v1beta1.BlueprintReference{Name: "std", Revision: "std-v2.0.0"}}}
+	eu.Status.Connection, eu.Status.DispatchedRevision = v1beta1.ConnectionStateConnected, "std-v1.0.0"
+	eu.Status.Health = &v1beta1.SpokeClusterHealth{Status: v1beta1.SpokeHealthy}
+	step := strings.ReplaceAll(tellTenantStep, `\(context.upgrade.blueprint) \(context.upgrade.projects[0].name)`, `\(context.upgrade.blueprint) \(context.upgrade.to)`)
+	step = strings.ReplaceAll(step, "namespace: context.namespace", `namespace: "vela-system"`)
+	objs := append([]client.Object{tmpl, eu}, installed("vela-system", "note", step)...)
+	h := newHub(t, append(objs, shippedStep(t, opoperation.UpgradeStepType)...)...)
+	h.prepare(t)
+	op := opoperation.NewUpgrade("run", eu, v2alpha1.OperationTarget{Kind: v2alpha1.OperationTargetCluster, Name: "eu"},
+		v2alpha1.OperationUpgraded{UID: "live", Namespace: "infra", From: "1.0.0", To: "2.0.0", Revision: "std-v1.0.0", Clusters: []string{"eu"},
+			Cluster: &v2alpha1.OperationUpgradedCluster{Blueprint: "std"}}, nil)
+	op.UID, op.Spec.Invoker = "u", &v2alpha1.OperationInvoker{User: "KubeVela"}
+	require.NoError(t, h.Client.Create(context.Background(), op))
+	return h, op, eu
+}
+
+func TestAClustersUpgradeWaitsUntilItsVersionIsHealthy(t *testing.T) {
+	ctx := context.Background()
+	h, op, eu := clusterUpgradeHub(t)
+	h.look(t, op, 3)
+	require.Equal(t, v2alpha1.OperationPhaseRunning, op.Status.Phase, op.Status.Message)
+	require.Equal(t, map[string]string{"move": "std 2.0.0", "read": "eu 1.0.0 1.0.0"}, noted(t, h, "before"))
+	require.True(t, opoperation.UpgradeLetGo(op))
+	require.Contains(t, stepOn(op, "upgrade"), "waits for cluster eu to be sent version 2.0.0 of blueprint std")
+
+	stands := func(is, says string) {
+		require.NoError(t, h.Client.Get(ctx, client.ObjectKeyFromObject(eu), eu))
+		eu.Status.DispatchedRevision, eu.Status.Health = "std-v2.0.0", &v1beta1.SpokeClusterHealth{Status: is, Message: says}
+		require.NoError(t, h.Client.Status().Update(ctx, eu))
+		h.look(t, op, 2)
+	}
+	stands(v1beta1.SpokeProgressing, "plane mon: component agent")
+	require.Contains(t, stepOn(op, "upgrade"), "to be healthy on cluster eu: plane mon: component agent")
+	require.Nil(t, noted(t, h, "after"))
+	stands(v1beta1.SpokeHealthy, "")
+	require.Equal(t, v2alpha1.OperationPhaseSucceeded, op.Status.Phase, op.Status.Message)
+	require.Equal(t, map[string]string{"move": "std 2.0.0", "read": "eu 2.0.0 1.0.0"}, noted(t, h, "after"))
+}
+
+func TestAClustersUpgradeEndsWhereItGoesElsewhere(t *testing.T) {
+	ctx := context.Background()
+	for name, tc := range map[string]struct {
+		change func(*v1beta1.SpokeCluster)
+		says   string
+	}{
+		"to another version":   {func(sc *v1beta1.SpokeCluster) { sc.Spec.BlueprintRef.Revision = "std-v3.0.0" }, "cluster eu is not to be on version 2.0.0 now"},
+		"to another blueprint": {func(sc *v1beta1.SpokeCluster) { sc.Spec.BlueprintRef.Name = "edge" }, "cluster eu is on blueprint std no more"},
+		"to none":              {func(sc *v1beta1.SpokeCluster) { sc.Spec.BlueprintRef = nil }, "cluster eu is on blueprint std no more"},
+		"away":                 {nil, "no SpokeCluster eu in infra"},
+		"away, and is another": {func(sc *v1beta1.SpokeCluster) { sc.UID = "another" }, "cluster eu is being removed, or was"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h, op, eu := clusterUpgradeHub(t)
+			h.look(t, op, 3)
+			require.NoError(t, h.Client.Get(ctx, client.ObjectKeyFromObject(eu), eu))
+			if tc.change == nil {
+				require.NoError(t, h.Client.Delete(ctx, eu))
+			} else {
+				tc.change(eu)
+				require.NoError(t, h.Client.Update(ctx, eu))
+			}
+			h.look(t, op, 2)
+			require.Equal(t, v2alpha1.OperationPhaseFailed, op.Status.Phase)
+			require.Contains(t, stepOn(op, "upgrade")+op.Status.Message, tc.says)
 			require.Nil(t, noted(t, h, "after"))
 		})
 	}

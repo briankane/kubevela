@@ -96,6 +96,8 @@ type Reconciler struct {
 	InProject func(ctx context.Context, namespace string) bool
 	// Admission says that KubeVela's webhooks are served. Without them nobody vouches for spec.invoker.
 	Admission bool
+	// Operations is whether the upgrade of a cluster may wait for an Operation.
+	Operations bool
 }
 
 // Reconcile implements reconcile.Reconciler.
@@ -659,13 +661,13 @@ func asksSomething(e event.UpdateEvent) bool {
 }
 
 // Setup adds the controller to the manager. admission says that KubeVela's webhooks are served.
-func Setup(mgr ctrl.Manager, inProject func(ctx context.Context, namespace string) bool, admission bool) error {
+func Setup(mgr ctrl.Manager, inProject func(ctx context.Context, namespace string) bool, admission, operations bool) error {
 	stepClient, err := multicluster.NewDefaultClient(mgr.GetConfig(), client.Options{Scheme: mgr.GetScheme(), Mapper: mgr.GetRESTMapper()})
 	if err != nil {
 		return fmt.Errorf("make the client that ClusterRollouts' steps act through: %w", err)
 	}
 	r := &Reconciler{Client: mgr.GetClient(), APIReader: mgr.GetAPIReader(), StepClient: velacache.WithoutIndexes(stepClient), StepConfig: mgr.GetConfig(),
-		InProject: inProject, Admission: admission}
+		InProject: inProject, Admission: admission, Operations: operations}
 	return ctrl.NewControllerManagedBy(mgr).
 		For(&v1beta1.ClusterRollout{}, builder.WithPredicates(predicate.Funcs{UpdateFunc: asksSomething})).
 		// One at a time: a rollout writes the status of those it undoes, and rollouts take clusters from one another.

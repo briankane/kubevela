@@ -1224,7 +1224,7 @@ func prepareRun(ctx context.Context, manager manager.Manager, coreOptions *optio
 			klog.ErrorS(err, "Unable to setup the ClusterPool controller")
 			return err
 		}
-		if err := clusterrollout.Setup(manager, clusterblueprint.InProject, args.UseWebhook); err != nil {
+		if err := clusterrollout.Setup(manager, clusterblueprint.InProject, args.UseWebhook, utilfeature.DefaultMutableFeatureGate.Enabled(features.EnableOperations)); err != nil {
 			klog.ErrorS(err, "Unable to setup the ClusterRollout controller")
 			return err
 		}

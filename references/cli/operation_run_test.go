@@ -407,14 +407,15 @@ func TestFollowingAnOperationEndsWhenItIsOverOrWaitsForSomebody(t *testing.T) {
 }
 
 func TestARemovalOrUpgradeIsNotRunByHand(t *testing.T) {
-	require.EqualError(t, checkOperationTarget("goodbye", v2alpha1.OperationAttachScopeTenant, nil), "goodbye is not run by hand: KubeVela runs it when a Tenant is removed or its blueprint upgraded")
-	require.EqualError(t, checkOperationTarget("goodbye", v2alpha1.OperationAttachScopeProject, nil), "goodbye is not run by hand: KubeVela runs it when a Project is removed")
-	require.EqualError(t, checkOperationTarget("drain", v2alpha1.OperationAttachScopeAddon, nil), "drain is not run by hand: KubeVela runs it when its addon is removed or upgraded")
+	require.EqualError(t, checkOperationTarget("goodbye", &v2alpha1.OperationAttach{Scope: v2alpha1.OperationAttachScopeTenant}, nil), "goodbye is not run by hand: KubeVela runs it when a Tenant is removed or its blueprint upgraded")
+	require.EqualError(t, checkOperationTarget("goodbye", &v2alpha1.OperationAttach{Scope: v2alpha1.OperationAttachScopeProject}, nil), "goodbye is not run by hand: KubeVela runs it when a Project is removed")
+	require.EqualError(t, checkOperationTarget("drain", &v2alpha1.OperationAttach{Scope: v2alpha1.OperationAttachScopeAddon}, nil), "drain is not run by hand: KubeVela runs it when its addon is removed or upgraded")
 }
 
 func TestStatusNamesWhatIsRemoved(t *testing.T) {
 	for want, target := range map[string]v2alpha1.OperationTarget{
 		"Target: Tenant acme\n":        {Kind: v2alpha1.OperationTargetTenant, Name: "acme"},
+		"Target: Cluster eu\n":         {Kind: v2alpha1.OperationTargetCluster, Name: "eu"},
 		"Target: Addon kafka\n":        {Kind: v2alpha1.OperationTargetAddon, Name: "kafka"},
 		"Target: Project acme/api\n":   {Kind: v2alpha1.OperationTargetProject, Tenant: "acme", Name: "api"},
 		"Target: Component shop/web\n": {Kind: v2alpha1.OperationTargetComponent, Application: "shop", Name: "web"},

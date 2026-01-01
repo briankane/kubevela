@@ -167,7 +167,7 @@ type OperationSpec struct {
 	// +optional
 	Removal *OperationRemoved `json:"removal,omitempty"`
 
-	// Upgrade is the move of the target addon, or of the target Tenant's blueprint, from one version to a later one. Only KubeVela writes it.
+	// Upgrade is the move of the target addon, or of the blueprint of the target Tenant or cluster, from one version to a later one. Only KubeVela writes it.
 	// +optional
 	Upgrade *OperationUpgraded `json:"upgrade,omitempty"`
 
@@ -334,12 +334,12 @@ type OperationRemovedAddon struct {
 	Clusters []string `json:"clusters,omitempty"`
 }
 
-// OperationUpgraded is an addon, or a Tenant's blueprint, that is being upgraded, with what the steps read of it in
+// OperationUpgraded is an addon, or the blueprint of a Tenant or a cluster, that is being upgraded, with what the steps read of it in
 // context.upgrade. Its parameters are left out, since they may hold credentials.
 type OperationUpgraded struct {
-	// UID of the addon's Application, or of the Tenant, since another of its name may come after it.
+	// UID of the addon's Application, of the Tenant or of the SpokeCluster, since another of its name may come after it.
 	UID types.UID `json:"uid"`
-	// Namespace of the addon's Application, or the one the Tenant shares with its projects.
+	// Namespace of the addon's Application or of the SpokeCluster, or the one the Tenant shares with its projects.
 	// +kubebuilder:validation:MinLength=1
 	Namespace string `json:"namespace"`
 	// From is the version that is there.
@@ -348,15 +348,29 @@ type OperationUpgraded struct {
 	// To is the version it moves to.
 	// +kubebuilder:validation:MinLength=1
 	To string `json:"to"`
-	// Revision is the ApplicationRevision that installed From, or the TenantBlueprintRevision of it.
+	// Revision is the ApplicationRevision that installed From, or the TenantBlueprintRevision or ClusterBlueprintRevision
+	// of it.
 	// +kubebuilder:validation:MinLength=1
 	Revision string `json:"revision"`
-	// Clusters it has objects in, or that the Tenant's projects have environments on.
+	// Clusters it has objects in, that the Tenant's projects have environments on, or the cluster itself.
 	// +optional
 	Clusters []string `json:"clusters,omitempty"`
 	// Tenant is the Tenant whose blueprint it is.
 	// +optional
 	Tenant *OperationUpgradedTenant `json:"tenant,omitempty"`
+	// Cluster is the cluster whose blueprint it is.
+	// +optional
+	Cluster *OperationUpgradedCluster `json:"cluster,omitempty"`
+}
+
+// OperationUpgradedCluster is a cluster whose blueprint is being upgraded.
+type OperationUpgradedCluster struct {
+	// Blueprint is the name of the ClusterBlueprint, which is in the SpokeCluster's namespace.
+	// +kubebuilder:validation:MinLength=1
+	Blueprint string `json:"blueprint"`
+	// Since is when the cluster was first sent the version it moves from.
+	// +optional
+	Since *metav1.Time `json:"since,omitempty"`
 }
 
 // OperationUpgradedTenant is a Tenant whose blueprint is being upgraded.

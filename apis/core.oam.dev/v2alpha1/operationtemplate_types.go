@@ -60,10 +60,10 @@ const LabelOperationScope = "operation.oam.dev/scope"
 // +kubebuilder:validation:XValidation:rule="!(self.scope in ['Tenant', 'Project', 'Addon']) || (has(self.hook) && (has(self.hook.remove) || has(self.hook.upgrade)))",message="a template of scope Tenant, Project or Addon runs when one is removed, or an addon or a Tenant's blueprint upgraded: give hook.remove or hook.upgrade"
 // +kubebuilder:validation:XValidation:rule="!has(self.hook) || !has(self.hook.remove) || self.scope != 'None'",message="hook.remove does not apply to scope None"
 // +kubebuilder:validation:XValidation:rule="!has(self.hook) || !has(self.hook.remove) || self.scope != 'Component' || has(self.allowedComponentTypes)",message="hook.remove of scope Component needs allowedComponentTypes"
-// +kubebuilder:validation:XValidation:rule="!has(self.hook) || !has(self.hook.upgrade) || self.scope in ['Addon', 'Tenant']",message="hook.upgrade goes with scope Addon or Tenant"
+// +kubebuilder:validation:XValidation:rule="!has(self.hook) || !has(self.hook.upgrade) || self.scope in ['Addon', 'Tenant', 'Cluster']",message="hook.upgrade goes with scope Addon, Tenant or Cluster"
 // +kubebuilder:validation:XValidation:rule="!has(self.hook) || !has(self.hook.upgrade) || (self.scope == 'Addon') == has(self.hook.upgrade.addon)",message="hook.upgrade.addon goes with scope Addon, and is required there"
-// +kubebuilder:validation:XValidation:rule="!has(self.hook) || !has(self.hook.upgrade) || (self.scope == 'Tenant') == has(self.hook.upgrade.blueprint)",message="hook.upgrade.blueprint goes with scope Tenant, and is required there"
-// +kubebuilder:validation:XValidation:rule="!has(self.hook) || !has(self.hook.upgrade) || !has(self.hook.upgrade.__namespace__) || self.scope == 'Tenant'",message="hook.upgrade.namespace goes with scope Tenant"
+// +kubebuilder:validation:XValidation:rule="!has(self.hook) || !has(self.hook.upgrade) || (self.scope in ['Tenant', 'Cluster']) == has(self.hook.upgrade.blueprint)",message="hook.upgrade.blueprint goes with scope Tenant or Cluster, and is required there"
+// +kubebuilder:validation:XValidation:rule="!has(self.hook) || !has(self.hook.upgrade) || !has(self.hook.upgrade.__namespace__) || self.scope in ['Tenant', 'Cluster']",message="hook.upgrade.namespace goes with scope Tenant or Cluster"
 // +kubebuilder:validation:XValidation:rule="!has(self.hook) || !has(self.hook.remove) || (self.scope == 'Addon') == has(self.hook.remove.addon)",message="hook.remove.addon goes with scope Addon, and is required there"
 type OperationAttach struct {
 	// Scope is the kind of target this template attaches to.
@@ -141,8 +141,8 @@ type OperationHook struct {
 	// +optional
 	Migrate *OperationMigration `json:"migrate,omitempty"`
 
-	// Remove is the removal of a component from a cluster, or of an Application, a Tenant, a Project or an addon, whichever
-	// attach.scope says. All of it stays as it is until the template's remove-target step runs.
+	// Remove is the removal of a component from a cluster, or of an Application, a Tenant, a Project, an addon or a cluster,
+	// whichever attach.scope says. All of it stays as it is until the template's remove-target step runs.
 	//
 	// A component leaves a cluster when the Application is deleted, no longer has the component, no longer places it there, or
 	// has it as a type nothing migrates it to. Its Operation runs in that cluster, against the component as it last was there.
@@ -153,14 +153,19 @@ type OperationHook struct {
 	// an Application whose namespace goes is part of whatever took the namespace. An Application is one that selector,
 	// annotations and requiredComponentTypes match, outside vela-system, and one that more than one template matches is held
 	// until only one does.
+	//
+	// A cluster is one whose SpokeCluster is deleted, whether the cluster itself is destroyed or only leaves the hub. One that
+	// the hub never reached waits for nothing.
 	// +optional
 	Remove *OperationRemoval `json:"remove,omitempty"`
 
-	// Upgrade is the move of an addon, or of a Tenant's blueprint, to a later version, whichever attach.scope says. The version
-	// that is there stays as it is, an addon's definitions too, until the template's upgrade-target step runs.
+	// Upgrade is the move of an addon, or of the blueprint of a Tenant or a cluster, to a later version, whichever attach.scope
+	// says. The version that is there stays as it is, an addon's definitions too, until the template's upgrade-target step runs.
 	//
 	// Each Tenant that follows the blueprint has an Operation of its own, after that of the Tenant above it. Its first
-	// blueprint, an earlier version and another blueprint wait for nothing.
+	// blueprint, an earlier version and another blueprint wait for nothing. The same goes for each cluster on a
+	// ClusterBlueprint, when its turn comes in a rollout or when somebody changes the version it is pinned to. A rollout takes
+	// an Operation that fails as a failure of that cluster.
 	// +optional
 	Upgrade *OperationUpgrade `json:"upgrade,omitempty"`
 
@@ -222,13 +227,14 @@ type OperationRemoval struct {
 	Addon string `json:"addon,omitempty"`
 }
 
-// OperationUpgrade is the move of an addon from one version to a later one.
+// OperationUpgrade is the move of an addon, a Tenant or a cluster from one version to a later one.
 type OperationUpgrade struct {
 	// Addon is the name of the addon whose upgrade it is. Scope Addon only.
 	// +optional
 	// +kubebuilder:validation:MinLength=1
 	Addon string `json:"addon,omitempty"`
-	// Blueprint is the name of the TenantBlueprint whose upgrade it is, in each Tenant that follows it. Scope Tenant only.
+	// Blueprint is the name of the TenantBlueprint whose upgrade it is, in each Tenant that follows it, or of the
+	// ClusterBlueprint, in each cluster that is on it. Scope Tenant or Cluster only.
 	// +optional
 	// +kubebuilder:validation:MinLength=1
 	Blueprint string `json:"blueprint,omitempty"`

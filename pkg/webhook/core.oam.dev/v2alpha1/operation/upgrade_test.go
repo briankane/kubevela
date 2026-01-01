@@ -184,7 +184,7 @@ func TestOnlyKubeVelaUpgradesATenant(t *testing.T) {
 		"of one being removed":               {live: deletedTenant(true), refused: "blueprint standard is not moving to version 2.0.0"},
 		"of one there was":                   {change: func(op *v2alpha1.Operation) { op.Spec.Upgrade.UID = "older" }, refused: "is not moving to version 2.0.0"},
 		"of an addon":                        {change: func(op *v2alpha1.Operation) { op.Spec.Target.Kind = v2alpha1.OperationTargetAddon }, refused: "it goes with a target of kind Tenant"},
-		"of a Project":                       {change: func(op *v2alpha1.Operation) { op.Spec.Target.Kind = v2alpha1.OperationTargetProject }, refused: "it is of an addon or a Tenant"},
+		"of a Project":                       {change: func(op *v2alpha1.Operation) { op.Spec.Target.Kind = v2alpha1.OperationTargetProject }, refused: "it is of an addon, a Tenant or a cluster"},
 		"in the Tenant":                      {change: func(op *v2alpha1.Operation) { op.Namespace = "vela-tenant-acme" }, refused: "it runs in vela-system"},
 		"with another blueprint's":           {change: func(op *v2alpha1.Operation) { op.Spec.Template = "gold" }, refused: "OperationTemplate gold is not for the upgrade of blueprint standard"},
 		"with an addon's":                    {change: func(op *v2alpha1.Operation) { op.Spec.Template = "addon" }, refused: "OperationTemplate addon is not for the upgrade of blueprint standard"},
@@ -237,4 +237,99 @@ func TestATenantsUpgradeIsCheckedWhenItIsWritten(t *testing.T) {
 	require.Empty(t, ask(false, two))
 	two.Spec.Workflow.Steps[0].If = "$(context.upgrade.addon == 'kafka')"
 	require.Contains(t, ask(false, two), "addon")
+}
+
+func clusterUpgrade(name, blueprint, region string) *v2alpha1.OperationTemplate {
+	tmpl := upgradeTemplate(name, "", "<2.0.0", ">=2.0.0")
+	tmpl.Spec.Attach.Scope = v2alpha1.OperationAttachScopeCluster
+	tmpl.Spec.Attach.Hook.Upgrade.Blueprint, tmpl.Spec.Attach.Hook.Upgrade.Namespace = blueprint, "infra"
+	if region != "" {
+		tmpl.Spec.Attach.ClusterSelector = &metav1.LabelSelector{MatchLabels: map[string]string{"region": region}}
+	}
+	return tmpl
+}
+
+func euUpgrade() *v2alpha1.Operation {
+	eu := &v1beta1.SpokeCluster{ObjectMeta: metav1.ObjectMeta{Namespace: "infra", Name: "eu", UID: "live"}}
+	return oamoperation.NewUpgrade("two", eu, v2alpha1.OperationTarget{Kind: v2alpha1.OperationTargetCluster, Name: "eu"},
+		v2alpha1.OperationUpgraded{UID: "live", Namespace: "infra", From: "1.0.0", To: "2.0.0", Revision: "standard-v1.0.0", Clusters: []string{"eu"},
+			Cluster: &v2alpha1.OperationUpgradedCluster{Blueprint: "standard"}}, nil)
+}
+
+func TestOnlyKubeVelaUpgradesACluster(t *testing.T) {
+	enforced(t)
+	now := metav1.Now()
+	for name, tc := range map[string]struct {
+		who     string
+		live    func(*v1beta1.SpokeCluster)
+		change  func(*v2alpha1.Operation)
+		refused string
+	}{
+		"as the blueprint controller starts it": {},
+		"as a rollout starts it": {live: func(sc *v1beta1.SpokeCluster) {
+			sc.Spec.BlueprintRef.Revision, sc.Status.Rollout = "", &v1beta1.SpokeClusterRollout{Name: "r", To: "standard-v2.0.0"}
+		}},
+		"by anyone else":           {who: "alice", refused: "only KubeVela writes it"},
+		"of one that stays":        {live: func(sc *v1beta1.SpokeCluster) { sc.Spec.BlueprintRef.Revision = "standard-v1.0.0" }, refused: "is not moving to version 2.0.0"},
+		"of one that has moved":    {live: func(sc *v1beta1.SpokeCluster) { sc.Status.DispatchedRevision = "standard-v2.0.0" }, refused: "is not moving to version 2.0.0"},
+		"of one being removed":     {live: func(sc *v1beta1.SpokeCluster) { sc.DeletionTimestamp = &now }, refused: "is not moving to version 2.0.0"},
+		"of one there was":         {change: func(op *v2alpha1.Operation) { op.Spec.Upgrade.UID = "older" }, refused: "is not moving to version 2.0.0"},
+		"of a Tenant":              {change: func(op *v2alpha1.Operation) { op.Spec.Target.Kind = v2alpha1.OperationTargetTenant }, refused: "it goes with a target of kind Tenant"},
+		"of an addon":              {change: func(op *v2alpha1.Operation) { op.Spec.Target.Kind = v2alpha1.OperationTargetAddon }, refused: "it goes with a target of kind Cluster"},
+		"in another namespace":     {change: func(op *v2alpha1.Operation) { op.Namespace = "vela-system" }, refused: "it runs in the SpokeCluster's own namespace"},
+		"in the hub":               {change: func(op *v2alpha1.Operation) { op.Spec.Clusters = []string{"local"} }, refused: "a cluster's upgrade runs in that cluster"},
+		"with another region's":    {change: func(op *v2alpha1.Operation) { op.Spec.Template = "us" }, refused: "OperationTemplate us is not for cluster eu"},
+		"with another blueprint's": {change: func(op *v2alpha1.Operation) { op.Spec.Template = "edge" }, refused: "OperationTemplate edge is not for the upgrade"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			sc := &v1beta1.SpokeCluster{ObjectMeta: metav1.ObjectMeta{Namespace: "infra", Name: "eu", UID: "live", Labels: map[string]string{"region": "eu"}, Finalizers: []string{"x/y"}},
+				Spec: v1beta1.SpokeClusterSpec{BlueprintRef: &v1beta1.BlueprintReference{Name: "standard", Revision: "standard-v2.0.0"}}, Status: v1beta1.SpokeClusterStatus{DispatchedRevision: "standard-v1.0.0"}}
+			if tc.live != nil {
+				tc.live(sc)
+			}
+			op, who := euUpgrade(), vela
+			if tc.who != "" {
+				who = tc.who
+			}
+			op.Spec.Invoker = &v2alpha1.OperationInvoker{User: who, Groups: []string{"payments-oncall"}}
+			if tc.change != nil {
+				tc.change(op)
+			}
+			hub := reviewing(t, "system:serviceaccount:infra:offboarding", nil, sc, clusterUpgrade("two", "standard", "eu"), clusterUpgrade("us", "standard", "us"), clusterUpgrade("edge", "edge", ""))
+			req := created(who, op)
+			req.Namespace = op.Namespace
+			resp := (&Validator{Client: hub, Live: hub, Decider: &grants{}, Self: &Self{name: vela}}).Handle(context.Background(), req)
+			if tc.refused == "" {
+				require.True(t, resp.Allowed, resp.Result)
+				return
+			}
+			require.False(t, resp.Allowed)
+			require.Contains(t, resp.Result.Message, tc.refused)
+		})
+	}
+}
+
+func TestAClustersUpgradeIsAnsweredForByWhoeverMayRollItOut(t *testing.T) {
+	enforced(t)
+	ask := func(may string) string {
+		return restartsUpgrade(t, euUpgrade(), clusterUpgrade("two", "standard", ""), may)
+	}
+	require.Empty(t, ask("update spokeclusters/eu in infra"))
+	require.Empty(t, ask("operate virtualclusters/eu in infra"))
+	require.Contains(t, ask("delete spokeclusters/eu in infra"), "ann may not update Cluster eu")
+}
+
+func TestAClustersUpgradeIsCheckedWhenItIsWritten(t *testing.T) {
+	may := map[string]bool{"get workflowstepdefinitions/upgrade-target in vela-system": true, "use serviceaccounts/offboarding in vela-system": true}
+	ask := func(tmpl *v2alpha1.OperationTemplate, there ...client.Object) string {
+		c := authorClient(t, may, append(there, stepDefinition("vela-system", oamoperation.UpgradeStepType, nil))...)
+		return (&TemplateValidator{Client: c, NoRevisions: true}).Handle(context.Background(), templateRequest(t, tmpl, nil)).Result.Message
+	}
+	two := clusterUpgrade("two", "standard", "eu")
+	require.Empty(t, ask(two, clusterUpgrade("us", "standard", "us"), clusterUpgrade("any", "standard", "")))
+	require.Contains(t, ask(two, clusterUpgrade("same", "standard", "eu")), "OperationTemplate same is for some of the same upgrades")
+	two.Spec.Workflow.Steps[0].If = "$(context.upgrade.blueprint == 'standard' && context.spokeCluster.region == 'eu')"
+	require.Empty(t, ask(two))
+	two.Spec.Workflow.Steps[0].If = "$(context.upgrade.projects.size() > 0)"
+	require.Contains(t, ask(two), "projects")
 }

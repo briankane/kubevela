@@ -124,6 +124,25 @@ func TestATenantWithABrokenBlueprintIsNotReady(t *testing.T) {
 	require.Regexp(t, `broken +- +PlaneUnhealthy`, out)
 }
 
+func TestATenantSaysWhatItWaitsFor(t *testing.T) {
+	now := metav1.Now()
+	held := func(name, of string) *v1alpha1.Tenant {
+		return &v1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: name}, Status: v1alpha1.TenantStatus{Conditions: []metav1.Condition{
+			{Type: "Ready", Status: metav1.ConditionTrue, Reason: "Bound"}, {Type: of, Status: metav1.ConditionTrue, Reason: "WaitingForOperation", Message: "waits for Operation vela-system/" + name}}}}
+	}
+	going := held("going", tenancy.ConditionRemovalHeld)
+	going.DeletionTimestamp, going.Finalizers = &now, []string{tenancy.Finalizer}
+	_, vela := tenantHub(t, held("moving", tenancy.ConditionUpgradeHeld), going)
+	out, _, err := vela("show", "moving")
+	require.NoError(t, err)
+	require.Regexp(t, `Status +Ready\n`, out)
+	require.Regexp(t, `Upgrade +waits for Operation vela-system/moving`, out)
+	out, _, err = vela("show", "going")
+	require.NoError(t, err)
+	require.Regexp(t, `Status +Deleting: waits for Operation vela-system/going`, out)
+	require.NotContains(t, out, "Upgrade")
+}
+
 func TestANewTenantIsWaitedFor(t *testing.T) {
 	c, vela := tenantHub(t)
 	_, said, err := vela("create", "slow")

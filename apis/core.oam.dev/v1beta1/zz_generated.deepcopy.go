@@ -3577,6 +3577,10 @@ func (in *SpokeClusterStatus) DeepCopyInto(out *SpokeClusterStatus) {
 		*out = new(BlueprintReference)
 		**out = **in
 	}
+	if in.DispatchedAt != nil {
+		in, out := &in.DispatchedAt, &out.DispatchedAt
+		*out = (*in).DeepCopy()
+	}
 	if in.Health != nil {
 		in, out := &in.Health, &out.Health
 		*out = new(SpokeClusterHealth)

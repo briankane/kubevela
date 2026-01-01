@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"github.com/Masterminds/semver/v3"
+	"k8s.io/apimachinery/pkg/api/equality"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime/schema"
@@ -48,7 +49,7 @@ const UpgradeStepType = "upgrade-target"
 
 // Upgradable is what a template with attach.hook.upgrade is for the upgrade of.
 type Upgradable struct {
-	// Scope is Addon or Tenant.
+	// Scope is Addon, Tenant or Cluster.
 	Scope v2alpha1.OperationAttachScope
 	// Name is the addon's, or that of the blueprint in Namespace.
 	Namespace, Name string
@@ -62,6 +63,11 @@ func AddonUpgrade(name string) Upgradable {
 // TenantUpgrade is a TenantBlueprint, for its upgrades in the Tenants that follow it.
 func TenantUpgrade(namespace, blueprint string) Upgradable {
 	return Upgradable{Scope: v2alpha1.OperationAttachScopeTenant, Namespace: cmp.Or(namespace, oam.SystemDefinitionNamespace), Name: blueprint}
+}
+
+// ClusterUpgrade is a ClusterBlueprint, for its upgrades in the clusters that are on it.
+func ClusterUpgrade(namespace, blueprint string) Upgradable {
+	return Upgradable{Scope: v2alpha1.OperationAttachScopeCluster, Namespace: cmp.Or(namespace, oam.SystemDefinitionNamespace), Name: blueprint}
 }
 
 // String is what it is called, such as "addon kafka" or "blueprint standard".
@@ -83,6 +89,8 @@ func UpgradesWhat(attach *v2alpha1.OperationAttach) Upgradable {
 		return Upgradable{}
 	case Scope(attach) == v2alpha1.OperationAttachScopeTenant:
 		return TenantUpgrade(up.Namespace, up.Blueprint)
+	case Scope(attach) == v2alpha1.OperationAttachScopeCluster:
+		return ClusterUpgrade(up.Namespace, up.Blueprint)
 	}
 	return AddonUpgrade(up.Addon)
 }
@@ -91,6 +99,9 @@ func UpgradesWhat(attach *v2alpha1.OperationAttach) Upgradable {
 func UpgradableOf(target *v2alpha1.OperationTarget, up *v2alpha1.OperationUpgraded) Upgradable {
 	if up.Tenant != nil {
 		return TenantUpgrade(up.Tenant.BlueprintNamespace, up.Tenant.Blueprint)
+	}
+	if up.Cluster != nil {
+		return ClusterUpgrade(up.Namespace, up.Cluster.Blueprint)
 	}
 	return AddonUpgrade(target.Name)
 }
@@ -106,19 +117,19 @@ func checkUpgrade(tmpl *v2alpha1.OperationTemplate, up *v2alpha1.OperationUpgrad
 		if up.Addon == "" {
 			errs = append(errs, field.Required(at.Child("addon"), "say which addon's upgrade it is"))
 		}
-	case v2alpha1.OperationAttachScopeTenant:
+	case v2alpha1.OperationAttachScopeTenant, v2alpha1.OperationAttachScopeCluster:
 		if up.Blueprint == "" {
 			errs = append(errs, field.Required(at.Child("blueprint"), "say which blueprint's upgrade it is"))
 		}
 	default:
-		errs = append(errs, field.Forbidden(spec.Child("attach", "scope"), "attach.hook.upgrade is for scope Addon or Tenant"))
+		errs = append(errs, field.Forbidden(spec.Child("attach", "scope"), "attach.hook.upgrade is for scope Addon, Tenant or Cluster"))
 	}
-	if up.Addon != "" && scope == v2alpha1.OperationAttachScopeTenant {
+	if up.Addon != "" && (scope == v2alpha1.OperationAttachScopeTenant || scope == v2alpha1.OperationAttachScopeCluster) {
 		errs = append(errs, field.Forbidden(at.Child("addon"), "it is for scope Addon"))
 	}
 	for name, given := range map[string]string{"blueprint": up.Blueprint, "namespace": up.Namespace} {
 		if given != "" && scope == v2alpha1.OperationAttachScopeAddon {
-			errs = append(errs, field.Forbidden(at.Child(name), "it is for scope Tenant"))
+			errs = append(errs, field.Forbidden(at.Child(name), "it is for scope Tenant or Cluster"))
 		}
 	}
 	for name, constraint := range map[string]string{"from": up.From, "to": up.To} {
@@ -179,8 +190,11 @@ func Upgrades(attach *v2alpha1.OperationAttach, of Upgradable, from, to string) 
 func upgradeOf(attach *v2alpha1.OperationAttach) string {
 	up := attach.Upgrade()
 	out := UpgradesWhat(attach).String() + " is upgraded"
-	if Scope(attach) == v2alpha1.OperationAttachScopeTenant {
+	switch Scope(attach) { //nolint:exhaustive // an addon is its own
+	case v2alpha1.OperationAttachScopeTenant:
 		out = "a Tenant's " + out
+	case v2alpha1.OperationAttachScopeCluster:
+		out = "a cluster's " + out
 	}
 	if up.From != "" {
 		out += " from " + up.From
@@ -219,6 +233,16 @@ func UpgradeTemplates(ctx context.Context, cli client.Reader, of Upgradable) ([]
 
 // FindUpgrade is the template that runs when what of is goes from one version to another, or nil.
 func FindUpgrade(ctx context.Context, cli client.Reader, of Upgradable, from, to string) (*v2alpha1.OperationTemplate, error) {
+	return findUpgrade(ctx, cli, of, from, to, func(*v2alpha1.OperationAttach) (bool, error) { return true, nil })
+}
+
+// FindClusterUpgrade is the template that runs when sc goes from one version of the blueprint that of is to another, or nil.
+func FindClusterUpgrade(ctx context.Context, cli client.Reader, sc *v1beta1.SpokeCluster, of Upgradable, from, to string) (*v2alpha1.OperationTemplate, error) {
+	return findUpgrade(ctx, cli, of, from, to, func(attach *v2alpha1.OperationAttach) (bool, error) { return MatchesCluster(sc, attach) })
+}
+
+// findUpgrade looks among the templates that matches is true of.
+func findUpgrade(ctx context.Context, cli client.Reader, of Upgradable, from, to string, matches func(*v2alpha1.OperationAttach) (bool, error)) (*v2alpha1.OperationTemplate, error) {
 	all, err := UpgradeTemplates(ctx, cli, of)
 	if err != nil {
 		return nil, err
@@ -229,6 +253,11 @@ func FindUpgrade(ctx context.Context, cli client.Reader, of Upgradable, from, to
 		ok, err := Upgrades(&t.Spec.Attach, of, from, to)
 		if err != nil {
 			return nil, fmt.Errorf("OperationTemplate %s: %w", t.Name, err)
+		}
+		if ok {
+			if ok, err = matches(&t.Spec.Attach); err != nil {
+				return nil, fmt.Errorf("OperationTemplate %s: %w", t.Name, err)
+			}
 		}
 		if ok {
 			found, names = append(found, t), append(names, t.Name)
@@ -244,7 +273,8 @@ func FindUpgrade(ctx context.Context, cli client.Reader, of Upgradable, from, to
 		oam.SystemDefinitionNamespace, of, from, to, strings.Join(names, ", "))
 }
 
-// UpgradesAlso is the name of another template that is for some of the upgrades tmpl is for, or "".
+// UpgradesAlso is the name of another template that is for some of the upgrades tmpl is for, or "". Two with different
+// clusterSelectors may be for no cluster in common, so that is for whoever upgrades one to be told.
 func UpgradesAlso(ctx context.Context, cli client.Reader, tmpl *v2alpha1.OperationTemplate) (string, error) {
 	up := tmpl.Spec.Attach.Upgrade()
 	if up == nil {
@@ -255,7 +285,7 @@ func UpgradesAlso(ctx context.Context, cli client.Reader, tmpl *v2alpha1.Operati
 		return "", err
 	}
 	for _, t := range all {
-		if t.Name != tmpl.Name && upgradesMeet(up, t.Spec.Attach.Upgrade()) {
+		if t.Name != tmpl.Name && equality.Semantic.DeepEqual(t.Spec.Attach.ClusterSelector, tmpl.Spec.Attach.ClusterSelector) && upgradesMeet(up, t.Spec.Attach.Upgrade()) {
 			return t.Name, nil
 		}
 	}
@@ -357,12 +387,12 @@ func rolloutBegun(ctx context.Context, cli client.Client, app *v1beta1.Applicati
 	}), nil
 }
 
-// upgradesIn is the namespace of the Operations that upgrade owner, an addon's Application or a Tenant.
+// upgradesIn is the namespace of the Operations that upgrade owner, an addon's Application, a Tenant or a SpokeCluster.
 func upgradesIn(owner client.Object) string {
 	return cmp.Or(owner.GetNamespace(), oam.SystemDefinitionNamespace)
 }
 
-// UpgradesOf are the Operations that upgrade owner, an addon's Application or a Tenant, those that are over too.
+// UpgradesOf are the Operations that upgrade owner, an addon's Application, a Tenant or a SpokeCluster, those that are over too.
 func UpgradesOf(ctx context.Context, cli client.Reader, owner client.Object) ([]*v2alpha1.Operation, error) {
 	ops := &v2alpha1.OperationList{}
 	if err := cli.List(ctx, ops, client.InNamespace(upgradesIn(owner))); err != nil {
@@ -377,10 +407,13 @@ func UpgradesOf(ctx context.Context, cli client.Reader, owner client.Object) ([]
 	return out, nil
 }
 
-// sameUpgrade reports whether a and b are one upgrade. A Tenant that went back and moves again is in another.
+// sameUpgrade reports whether a and b are one upgrade. A Tenant or a cluster that went back and moves again is in another.
 func sameUpgrade(a, b *v2alpha1.OperationUpgraded) bool {
-	if a.UID != b.UID || a.Revision != b.Revision || a.From != b.From || a.To != b.To || (a.Tenant == nil) != (b.Tenant == nil) {
+	if a.UID != b.UID || a.Revision != b.Revision || a.From != b.From || a.To != b.To || (a.Tenant == nil) != (b.Tenant == nil) || (a.Cluster == nil) != (b.Cluster == nil) {
 		return false
+	}
+	if a.Cluster != nil {
+		return a.Cluster.Blueprint == b.Cluster.Blueprint && a.Cluster.Since.Equal(b.Cluster.Since)
 	}
 	return a.Tenant == nil || a.Tenant.Blueprint == b.Tenant.Blueprint && a.Tenant.BlueprintNamespace == b.Tenant.BlueprintNamespace && a.Tenant.Since.Equal(b.Tenant.Since)
 }
@@ -404,12 +437,15 @@ func CurrentUpgrade(ctx context.Context, cli client.Reader, owner client.Object,
 	return current, nil
 }
 
-// EndedFor is who asks for an Operation to end that owner, an Application or a Tenant, no longer wants.
+// EndedFor is who asks for an Operation to end that owner, an Application, a Tenant or a SpokeCluster, no longer wants.
 func EndedFor(owner client.Object) string { return ownerKind(owner).Kind + " " + owner.GetName() }
 
 func ownerKind(owner client.Object) schema.GroupVersionKind {
-	if _, tenant := owner.(*v1alpha1.Tenant); tenant {
+	switch owner.(type) {
+	case *v1alpha1.Tenant:
 		return v1alpha1.SchemeGroupVersion.WithKind("Tenant")
+	case *v1beta1.SpokeCluster:
+		return v1beta1.SchemeGroupVersion.WithKind("SpokeCluster")
 	}
 	return v1beta1.ApplicationKindVersionKind
 }
@@ -449,11 +485,15 @@ func endedBy(op *v2alpha1.Operation, owner client.Object) bool {
 
 // NewUpgrade is the Operation that takes owner, which is target, through up with the OperationTemplate called template. It goes
 // with owner. Another upgrade between the same versions has another Operation, once an addon's revision has finished between
-// the two or a Tenant went back, or where after, the one before it, no longer counts.
+// the two or a Tenant or a cluster went back, or where after, the one before it, no longer counts.
 func NewUpgrade(template string, owner client.Object, target v2alpha1.OperationTarget, up v2alpha1.OperationUpgraded, after *v2alpha1.Operation) *v2alpha1.Operation {
 	of := []string{string(up.UID), up.Revision, up.From, up.To}
 	if up.Tenant != nil {
 		of = append(of, up.Tenant.BlueprintNamespace, up.Tenant.Blueprint, sinceOf(up.Tenant.Since))
+	}
+	in := multicluster.Local
+	if up.Cluster != nil {
+		of, in = append(of, up.Cluster.Blueprint, sinceOf(up.Cluster.Since)), target.Name
 	}
 	if after != nil {
 		of = append(of, after.Name)
@@ -464,7 +504,7 @@ func NewUpgrade(template string, owner client.Object, target v2alpha1.OperationT
 		Spec: v2alpha1.OperationSpec{
 			Template: template,
 			Target:   &target,
-			Clusters: []string{multicluster.Local},
+			Clusters: []string{in},
 			Upgrade:  &up,
 			// That it Succeeded is why the new version may be rolled out, so it is on record for as long as owner is there.
 			Retention: &v2alpha1.OperationRetention{TTLSecondsAfterFinished: ptr.To[int32](0)},
@@ -495,12 +535,20 @@ func UpgradeContextSchema(scope v2alpha1.OperationAttachScope) string {
 	if scope == v2alpha1.OperationAttachScopeTenant {
 		return `close({blueprint: string, from: string, to: string, namespace: string, clusters: [...string], ` + projectsSchema + `})`
 	}
+	if scope == v2alpha1.OperationAttachScopeCluster {
+		return `close({blueprint: string, from: string, to: string, namespace: string})`
+	}
 	return `close({addon: string, from: string, to: string, namespace: string, clusters: [...string]})`
 }
 
 // UpgradeContext is what the steps of an upgrade read as context.upgrade. Every field is there, so that no step has to ask.
 func UpgradeContext(target *v2alpha1.OperationTarget, up *v2alpha1.OperationUpgraded) map[string]interface{} {
-	out := map[string]interface{}{"from": up.From, "to": up.To, "namespace": up.Namespace, "clusters": listOf(up.Clusters)}
+	out := map[string]interface{}{"from": up.From, "to": up.To, "namespace": up.Namespace}
+	if up.Cluster != nil {
+		out["blueprint"] = up.Cluster.Blueprint
+		return out
+	}
+	out["clusters"] = listOf(up.Clusters)
 	if up.Tenant != nil {
 		out["blueprint"], out["projects"] = up.Tenant.Blueprint, projectsContext(up.Tenant.Projects)
 	} else {

@@ -455,6 +455,9 @@ func (f *fleet) send(w *wave, c *v1beta1.ClusterRolloutCluster, sc *v1beta1.Spok
 	if ok, err := f.beforeUpdate(w, c, sc); err != nil || !ok {
 		return false, err
 	}
+	if ok, err := f.mayUpgrade(w, c, sc); err != nil || !ok {
+		return false, err
+	}
 	if err := f.move(sc, step, c.To, false); err != nil {
 		return false, err
 	}

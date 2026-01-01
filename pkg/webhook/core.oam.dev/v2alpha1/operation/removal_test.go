@@ -495,7 +495,8 @@ func TestTheTemplateOfAComponentThatLeavesIsCheckedWhenItIsWritten(t *testing.T)
 
 func TestOnlyKubeVelaRemovesACluster(t *testing.T) {
 	enforced(t)
-	export := removalTemplate("export", v2alpha1.OperationAttachScopeCluster)
+	export, us := removalTemplate("export", v2alpha1.OperationAttachScopeCluster), removalTemplate("us", v2alpha1.OperationAttachScopeCluster)
+	us.Spec.Attach.ClusterSelector = &metav1.LabelSelector{MatchLabels: map[string]string{"region": "us"}}
 	deleted := func(yes bool) client.Object {
 		sc := &v1beta1.SpokeCluster{ObjectMeta: metav1.ObjectMeta{Namespace: "infra", Name: "eu", UID: "live", Finalizers: []string{v1beta1.SpokeClusterRemovalFinalizer}}}
 		if yes {
@@ -521,6 +522,7 @@ func TestOnlyKubeVelaRemovesACluster(t *testing.T) {
 			op.Spec.Removal.Cluster, op.Spec.Removal.TenantPath = nil, []string{"acme"}
 		}, refused: "it goes with a target of kind Cluster"},
 		"with that of a Tenant": {change: func(op *v2alpha1.Operation) { op.Spec.Template = "goodbye" }, refused: "OperationTemplate goodbye is not for the removal of Cluster eu"},
+		"with another region's": {change: func(op *v2alpha1.Operation) { op.Spec.Template = "us" }, refused: "OperationTemplate us is not for cluster eu"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			op := oamoperation.NewRemoval("export", v2alpha1.OperationTarget{Kind: v2alpha1.OperationTargetCluster, Name: "eu"},
@@ -536,7 +538,7 @@ func TestOnlyKubeVelaRemovesACluster(t *testing.T) {
 			if live == nil {
 				live = deleted(true)
 			}
-			hub := reviewing(t, "system:serviceaccount:infra:offboarding", nil, live, export, removalTemplate("goodbye", v2alpha1.OperationAttachScopeTenant))
+			hub := reviewing(t, "system:serviceaccount:infra:offboarding", nil, live, export, us, removalTemplate("goodbye", v2alpha1.OperationAttachScopeTenant))
 			req := created(who, op)
 			req.Namespace = op.Namespace
 			resp := (&Validator{Client: hub, Live: hub, Decider: &grants{}, Self: &Self{name: vela}}).Handle(context.Background(), req)

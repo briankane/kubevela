@@ -248,7 +248,7 @@ func operationNeeds(op *v2alpha1.Operation, home, impact string) []assume.Need {
 	needs := []assume.Need{fleetNeed("get", "operations", op.Namespace, ""), fleetNeed(access.VerbInvoke, "operationtemplates", op.Namespace, access.QualifiedName(home, op.Spec.Template))}
 	clusters := op.Spec.Clusters
 	switch {
-	case op.Spec.Target != nil:
+	case op.Spec.Target.OfApplication():
 		verb := access.VerbOperate
 		if impact == "irreversible" {
 			verb = access.VerbOperateIrreversible
@@ -317,8 +317,12 @@ func checkOperationPlace(template string, attach *v2alpha1.OperationAttach, plac
 	switch {
 	case scope == v2alpha1.OperationAttachScopeComponent, scope == v2alpha1.OperationAttachScopeApplication:
 		return ui.Usagef("%s runs against %s of an Application, not on %s", template, map[bool]string{true: "a component", false: "the whole"}[scope == v2alpha1.OperationAttachScopeComponent], place.Kind)
+	case scope == v2alpha1.OperationAttachScopeCluster && attach.Hook == nil:
+		if place.Kind != fleet.KindCluster {
+			return ui.Exit(ui.CodeUsage, "%w", checkOperationTarget(template, attach, nil))
+		}
 	case scope != v2alpha1.OperationAttachScopeNone:
-		return checkOperationTarget(template, scope, nil)
+		return checkOperationTarget(template, attach, nil)
 	case place.Kind != fleet.KindShared && !fleet.ForClusters(attach):
 		return ui.Usagef("%s does not say which clusters it is for: its template needs an attach.clusterSelector to be run on a %s", template, place.Kind)
 	}

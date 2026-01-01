@@ -25,12 +25,14 @@ import (
 	"github.com/spf13/cobra"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/pkg/access/assume"
 	"github.com/oam-dev/kubevela/pkg/cmd/ui"
 	"github.com/oam-dev/kubevela/pkg/oam/clusterpool"
 	"github.com/oam-dev/kubevela/pkg/oam/fleet"
+	"github.com/oam-dev/kubevela/pkg/oam/operation"
 )
 
 // clusterEdit is what the flags of `vela cluster edit` say.
@@ -296,6 +298,13 @@ func (r *fleetRun) deleteCluster(ctx context.Context, sc *v1beta1.SpokeCluster, 
 			}
 			r.Notef("Applications are still on it: %s", strings.Join(names, ", "))
 		}
+	}
+	if controllerutil.ContainsFinalizer(sc, v1beta1.SpokeClusterRemovalFinalizer) {
+		runs := "an Operation"
+		if tmpl, err := operation.FindClusterRemoval(ctx, r.hub, sc); err == nil && tmpl != nil {
+			runs = tmpl.Name
+		}
+		r.Notef("KubeVela runs %s first, and the cluster stays until that lets it go.", runs)
 	}
 	if err := r.Confirm(ctx, question, ""); err != nil {
 		return err

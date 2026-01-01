@@ -91,8 +91,9 @@ func operationTarget(cmd *cobra.Command) (*v2alpha1.OperationTarget, error) {
 	return nil, nil
 }
 
-// checkOperationTarget says which flags a template of scope takes when target is not what they give.
-func checkOperationTarget(template string, scope v2alpha1.OperationAttachScope, target *v2alpha1.OperationTarget) error {
+// checkOperationTarget says which flags a template that attaches so takes when target is not what they give.
+func checkOperationTarget(template string, attach *v2alpha1.OperationAttach, target *v2alpha1.OperationTarget) error {
+	scope := opoperation.Scope(attach)
 	if opoperation.CheckTargetKind(scope, target) == nil {
 		return nil
 	}
@@ -105,6 +106,11 @@ func checkOperationTarget(template string, scope v2alpha1.OperationAttachScope, 
 		return fmt.Errorf("%s is not run by hand: KubeVela runs it when a Project is removed", template)
 	case v2alpha1.OperationAttachScopeAddon:
 		return fmt.Errorf("%s is not run by hand: KubeVela runs it when its addon is removed or upgraded", template)
+	case v2alpha1.OperationAttachScopeCluster:
+		if attach.Hook != nil {
+			return fmt.Errorf("%s is not run by hand: KubeVela runs it when a cluster is deleted or its blueprint upgraded", template)
+		}
+		return fmt.Errorf("%s runs against one cluster: name it with --%s", template, FlagClusterTarget)
 	case v2alpha1.OperationAttachScopeNone:
 		return fmt.Errorf("%s runs against nothing in particular: leave out --app and --component", template)
 	default:
@@ -556,7 +562,7 @@ func (r *operationRunner) operationToRun(ctx context.Context) (op *v2alpha1.Oper
 	if attach != nil && place != nil {
 		err = checkOperationPlace(template, attach, place)
 	} else if attach != nil {
-		err = checkOperationTarget(template, opoperation.Scope(attach), target)
+		err = checkOperationTarget(template, attach, target)
 	}
 	if err != nil {
 		return fail(err)
@@ -567,6 +573,9 @@ func (r *operationRunner) operationToRun(ctx context.Context) (op *v2alpha1.Oper
 	if place != nil {
 		called, op.Labels = &v2alpha1.OperationTarget{Name: place.Name}, place.OperationLabels()
 		op.Spec.Clusters, skipped, err = r.placeClusters(ctx, place, attach, in)
+		if attach != nil && fleet.OfCluster(attach) {
+			op.Spec.Target = &v2alpha1.OperationTarget{Kind: v2alpha1.OperationTargetCluster, Name: place.Name}
+		}
 	} else {
 		var not []string
 		op.Spec.Clusters, not, err = resolveOperationClusters(ctx, r.from, r.hub, ns, in, target)
