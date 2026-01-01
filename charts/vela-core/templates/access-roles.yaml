@@ -1,0 +1,17 @@
+{{- /* On install only: an upgraded hub has none and keeps today's access until its admins write one. */}}
+{{- if and .Values.tenancy.enabled .Values.tenancy.installAccessRoles .Release.IsInstall }}
+apiVersion: config.oam.dev/v1alpha1
+kind: Config
+metadata:
+  name: access-roles
+  namespace: {{ include "systemDefinitionNamespace" . }}
+  annotations:
+    # Later upgrades leave it out, which Helm would take as a reason to delete it.
+    helm.sh/resource-policy: keep
+spec:
+  properties:
+    defaultGrant: vela:definitions:standard
+    defaultOperations: vela:operations:module:workflow
+    # The keys of the cluster labels a project's members see on the clusters they deploy to, such as region.
+    visibleClusterLabels: []
+{{- end }}

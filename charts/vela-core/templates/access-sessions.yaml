@@ -1,0 +1,46 @@
+{{- if .Values.tenancy.enabled }}
+# vela-access-sessions (KEP-2.37): the identity vela-core mints role tokens as, holding these rules and nothing else.
+# Admission lets no other identity mint a role account's token.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: vela-access-sessions
+  namespace: {{ .Release.Namespace }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: vela-access-sessions
+rules:
+  - apiGroups: ["access.oam.dev"]
+    resources: ["accessroles", "accesssessions", "accessapprovals"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["access.oam.dev"]
+    resources: ["accesssessions", "accessapprovals"]
+    verbs: ["delete"]
+  - apiGroups: ["access.oam.dev"]
+    resources: ["accesssessions/status"]
+    verbs: ["update", "patch"]
+  - apiGroups: ["authorization.k8s.io"]
+    resources: ["subjectaccessreviews"]
+    verbs: ["create"]
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["create", "delete"]
+  - apiGroups: [""]
+    resources: ["serviceaccounts/token"]
+    verbs: ["create"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: vela-access-sessions
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: vela-access-sessions
+subjects:
+  - kind: ServiceAccount
+    name: vela-access-sessions
+    namespace: {{ .Release.Namespace }}
+{{- end }}

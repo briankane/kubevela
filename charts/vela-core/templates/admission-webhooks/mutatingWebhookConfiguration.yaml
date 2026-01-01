@@ -1,0 +1,223 @@
+{{- if not .Values.agent.only }}
+{{- if .Values.admissionWebhooks.enabled -}}
+{{- /* Webhooks already in the cluster, to keep their caBundle and failurePolicy on upgrade. */}}
+{{- $hooks := include "kubevela.existingWebhooks" (dict "kind" "MutatingWebhookConfiguration" "name" (printf "%s-admission" (include "kubevela.fullname" .))) | fromJson -}}
+apiVersion: admissionregistration.k8s.io/v1
+kind: MutatingWebhookConfiguration
+metadata:
+  name: {{ template "kubevela.fullname" . }}-admission
+  namespace: {{ .Release.Namespace }}
+  {{- if .Values.admissionWebhooks.certManager.enabled }}
+  annotations:
+    cert-manager.io/inject-ca-from: {{ printf "%s/%s-root-cert" .Release.Namespace (include "kubevela.fullname" .) | quote }}
+  {{- end }}
+webhooks:
+  - clientConfig:
+      {{- include "kubevela.webhookCABundle" (dict "root" $ "hooks" $hooks "name" "mutating.core.oam.dev.v1beta1.applications") | nindent 6 }}
+      service:
+        name: {{ template "kubevela.name" . }}-webhook
+        namespace: {{ .Release.Namespace }}
+        path: /mutating-core-oam-dev-v1beta1-applications
+    {{- if .Values.authentication.enabled }}
+    {{- /* This entry stamps who wrote an Application, and with authentication the controller acts as
+    that identity. It rejects an Application it cannot be asked about from the start, so no
+    Application is admitted as its author wrote it while vela-core starts. The chart creates no
+    Application at install, and the rendered value is what vela-core sets, so GitOps finds no drift. */}}
+    failurePolicy: Fail
+    {{- else }}
+    {{- include "kubevela.webhookFailurePolicy" (dict "root" $ "hooks" $hooks "name" "mutating.core.oam.dev.v1beta1.applications" "policy" "Fail") | nindent 4 }}
+    {{- end }}
+    name: mutating.core.oam.dev.v1beta1.applications
+    admissionReviewVersions:
+      - v1beta1
+      - v1
+    sideEffects: None
+    {{- if .Values.authentication.enabled }}
+    {{- /* The identity signature covers the spec as this webhook leaves it. A webhook after this one
+    that changes the spec would leave the signature for another spec; called again, this one
+    signs the spec that is stored. */}}
+    reinvocationPolicy: IfNeeded
+    {{- end }}
+    rules:
+      - apiGroups:
+          - core.oam.dev
+        apiVersions:
+          - v1beta1
+        operations:
+          - CREATE
+          - UPDATE
+        resources:
+          - applications
+    timeoutSeconds: {{ .Values.admissionWebhookTimeout }}
+  - clientConfig:
+      {{- include "kubevela.webhookCABundle" (dict "root" $ "hooks" $hooks "name" "mutating.core.oam-dev.v1beta1.componentdefinitions") | nindent 6 }}
+      service:
+        name: {{ template "kubevela.name" . }}-webhook
+        namespace: {{ .Release.Namespace }}
+        path: /mutating-core-oam-dev-v1beta1-componentdefinitions
+    {{- include "kubevela.webhookFailurePolicy" (dict "root" $ "hooks" $hooks "name" "mutating.core.oam-dev.v1beta1.componentdefinitions" "policy" "Fail") | nindent 4 }}
+    name: mutating.core.oam-dev.v1beta1.componentdefinitions
+    # It creates the WorkloadDefinition a ComponentDefinition names, except on a dry-run.
+    sideEffects: NoneOnDryRun
+    admissionReviewVersions:
+      - v1beta1
+      - v1
+    rules:
+      - apiGroups:
+          - core.oam.dev
+        apiVersions:
+          - v1beta1
+        operations:
+          - CREATE
+          - UPDATE
+        resources:
+          - componentdefinitions
+    timeoutSeconds: {{ .Values.admissionWebhookTimeout }}
+{{- if .Values.featureGates.enableClusterInfrastructure }}
+{{- /* Fail from the start, whatever the other webhooks do while vela-core makes its serving cert: a ClusterRollout moves
+clusters as far as whoever this records may. */}}
+  - clientConfig:
+      {{- include "kubevela.webhookCABundle" (dict "root" $ "hooks" $hooks "name" "mutating.core.oam.dev.v1beta1.clusterrollouts") | nindent 6 }}
+      service:
+        name: {{ template "kubevela.name" . }}-webhook
+        namespace: {{ .Release.Namespace }}
+        path: /mutating-core-oam-dev-v1beta1-clusterrollouts
+    failurePolicy: Fail
+    name: mutating.core.oam.dev.v1beta1.clusterrollouts
+    sideEffects: None
+    admissionReviewVersions:
+      - v1beta1
+      - v1
+    rules:
+      - apiGroups:
+          - core.oam.dev
+        apiVersions:
+          - v1beta1
+        operations:
+          - CREATE
+          - UPDATE
+        resources:
+          - clusterrollouts
+          - clusterrollouts/status
+    timeoutSeconds: {{ .Values.admissionWebhookTimeout }}
+  - clientConfig:
+      {{- include "kubevela.webhookCABundle" (dict "root" $ "hooks" $hooks "name" "mutating.core.oam.dev.v1beta1.planerequests") | nindent 6 }}
+      service:
+        name: {{ template "kubevela.name" . }}-webhook
+        namespace: {{ .Release.Namespace }}
+        path: /mutating-core-oam-dev-v1beta1-planerequests
+    failurePolicy: Fail
+    name: mutating.core.oam.dev.v1beta1.planerequests
+    sideEffects: None
+    admissionReviewVersions:
+      - v1beta1
+      - v1
+    rules:
+      - apiGroups:
+          - core.oam.dev
+        apiVersions:
+          - v1beta1
+        operations:
+          - UPDATE
+        resources:
+          - spokeclusters/status
+          - sharedinfrastructures/status
+    {{- /* The cluster controller writes how it last reached a cluster, and never waits on vela-core to. */}}
+    matchConditions:
+      - name: not-the-cluster-controller
+        expression: request.userInfo.username != 'system:serviceaccount:{{ .Release.Namespace }}:{{ include "kubevela.fullname" . }}-cluster-core'
+      - name: asks
+        expression: object.?status.?planeRequest.hasValue()
+    timeoutSeconds: {{ .Values.admissionWebhookTimeout }}
+{{- end }}
+{{- if (.Values.operations | default dict).enabled }}
+  - clientConfig:
+      {{- include "kubevela.webhookCABundle" (dict "root" $ "hooks" $hooks "name" "mutating.core.oam.dev.v1beta1.versionchanges") | nindent 6 }}
+      service:
+        name: {{ template "kubevela.name" . }}-webhook
+        namespace: {{ .Release.Namespace }}
+        path: /mutating-core-oam-dev-v1beta1-versionchanges
+    failurePolicy: Fail
+    name: mutating.core.oam.dev.v1beta1.versionchanges
+    sideEffects: None
+    admissionReviewVersions:
+      - v1beta1
+      - v1
+    rules:
+      - apiGroups:
+          - core.oam.dev
+        apiVersions:
+          - "*"
+        operations:
+          - CREATE
+          - UPDATE
+        resources:
+          - tenants
+          - tenantblueprints
+          - spokeclusters
+    {{- /* Every other change to these goes on without vela-core. */}}
+    matchConditions:
+      - name: changes-a-version
+        expression: >-
+          (request.kind.kind == "TenantBlueprint" ? object.metadata.?annotations[?"blueprint.oam.dev/publishVersion"].orValue("") != (oldObject == null ? "" : oldObject.metadata.?annotations[?"blueprint.oam.dev/publishVersion"].orValue("")) : request.operation == "UPDATE" && object.?spec.?blueprintRef.orValue({}) != oldObject.?spec.?blueprintRef.orValue({})) || object.metadata.?annotations[?"app.oam.dev/version-changed-by"].orValue("") != (oldObject == null ? "" : oldObject.metadata.?annotations[?"app.oam.dev/version-changed-by"].orValue(""))
+    timeoutSeconds: {{ .Values.admissionWebhookTimeout }}
+{{- end }}
+{{- if or .Values.tenancy.enabled (.Values.operations | default dict).enabled }}
+{{- /* Fail from the start, whatever the other webhooks do while vela-core makes its serving cert: an Operation is
+never admitted unchecked, and the chart creates none. */}}
+  - clientConfig:
+      {{- include "kubevela.webhookCABundle" (dict "root" $ "hooks" $hooks "name" "mutating.core.oam.dev.v2alpha1.operations") | nindent 6 }}
+      service:
+        name: {{ template "kubevela.name" . }}-webhook
+        namespace: {{ .Release.Namespace }}
+        path: /mutating-core-oam-dev-v2alpha1-operations
+    failurePolicy: Fail
+    name: mutating.core.oam.dev.v2alpha1.operations
+    sideEffects: None
+    admissionReviewVersions:
+      - v1beta1
+      - v1
+    rules:
+      - apiGroups:
+          - core.oam.dev
+        apiVersions:
+          - v2alpha1
+        operations:
+          - CREATE
+        resources:
+          - operations
+      - apiGroups:
+          - core.oam.dev
+        apiVersions:
+          - v2alpha1
+        operations:
+          - UPDATE
+        resources:
+          - operations/status
+    timeoutSeconds: {{ .Values.admissionWebhookTimeout }}
+  - clientConfig:
+      {{- include "kubevela.webhookCABundle" (dict "root" $ "hooks" $hooks "name" "mutating.core.oam.dev.v2alpha1.operationtemplates") | nindent 6 }}
+      service:
+        name: {{ template "kubevela.name" . }}-webhook
+        namespace: {{ .Release.Namespace }}
+        path: /mutating-core-oam-dev-v2alpha1-operationtemplates
+    failurePolicy: Fail
+    name: mutating.core.oam.dev.v2alpha1.operationtemplates
+    sideEffects: None
+    admissionReviewVersions:
+      - v1beta1
+      - v1
+    rules:
+      - apiGroups:
+          - core.oam.dev
+        apiVersions:
+          - v2alpha1
+        operations:
+          - CREATE
+          - UPDATE
+        resources:
+          - operationtemplates
+    timeoutSeconds: {{ .Values.admissionWebhookTimeout }}
+{{- end }}
+{{- end -}}
+{{- end }}

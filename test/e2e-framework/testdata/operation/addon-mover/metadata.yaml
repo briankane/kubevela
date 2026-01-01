@@ -1,0 +1,6 @@
+name: e2e-mover
+version: VERSION
+description: An addon whose move to 2.x runs an Operation. The test writes a version over VERSION.
+icon: ""
+url: https://kubevela.io
+tags: [test]
