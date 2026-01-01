@@ -1,0 +1,127 @@
+Welcome to use the KubeVela! Enjoy your shipping application journey!
+
+                                   ,
+                                   //,
+                                   ////
+                               ./  /////*
+                             ,///  ///////
+                           ./////  ////////
+                          ///////  /////////
+                         ////////  //////////
+                       ,/////////  ///////////
+                      ,//////////  ///////////.
+                     .///////////  ////////////
+                     ////////////  ////////////.
+                    *////////////  ////////////*
+       #@@@@@@@@@@@*     ..,,***/  /////////////
+        /@@@@@@@@@@@#
+         *@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@&
+          .@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@.
+
+              @@@@@@@@@@@@@@@@@@@@@@@@@@@@@
+                .&@@@*    *@@@&    ,@@@&.
+
+       _  __       _          __     __     _
+      | |/ /_   _ | |__    ___\ \   / /___ | |  __ _
+      | ' /| | | || '_ \  / _ \\ \ / // _ \| | / _` |
+      | . \| |_| || |_) ||  __/ \ V /|  __/| || (_| |
+      |_|\_\\__,_||_.__/  \___|  \_/  \___||_| \__,_|
+
+
+You can refer to https://kubevela.io for more details.
+{{- if .Values.agent.only }}
+
+This cluster runs vela-agent only, as cluster "{{ .Values.agent.clusterName }}". It applies the Components a
+hub dispatches here and reconciles nothing else: an Application created on this cluster is accepted
+but never deployed. Every KubeVela CRD is installed, since Helm installs a chart's CRDs whole; only
+Component and ResourceTracker are used. For just those two, install with --skip-crds and apply
+crds/core.oam.dev_components.yaml and crds/core.oam.dev_resourcetrackers.yaml yourself.
+{{- end }}
+
+{{- if and .Values.authentication.enabled (not .Values.authentication.withUser) }}
+
+WARNING: Authentication is enabled but withUser is disabled.
+   This configuration provides NO security benefit:
+   - All applications will run as '{{ .Values.authentication.defaultUser }}' regardless of who creates them
+   - User groups matching '{{ .Values.authentication.groupPattern }}' are still collected but not used effectively
+   - Service account annotations are blocked
+   
+   To enable true user impersonation for security:
+     --set authentication.withUser=true
+{{- end }}
+
+{{- if not .Values.agent.only }}
+{{- if and .Values.authentication.enabled (ne (toString .Values.authentication.protectIdentityKeys) "false") (not (.Capabilities.APIVersions.Has "admissionregistration.k8s.io/v1/ValidatingAdmissionPolicy")) }}
+
+NOTE: The ConfigMap {{ .Release.Namespace }}/vela-core-identity-keys holds the public keys that
+   Application identity signatures are verified with. The policy that lets only vela-core's
+   ServiceAccount write it was not installed, because this cluster does not serve
+   ValidatingAdmissionPolicy (Kubernetes 1.30 or later). Only RBAC guards it: make sure that
+   nobody but vela-core can create, update or delete ConfigMaps in this namespace.
+{{- end }}
+
+{{- if .Values.authentication.enabled }}
+
+NOTE: vela-core creates the ConfigMap {{ .Release.Namespace }}/vela-core-identity-keys at run time.
+   It is not part of this release, so "helm uninstall" leaves it behind. Remove it after the
+   uninstall with: kubectl -n {{ .Release.Namespace }} delete configmap vela-core-identity-keys
+{{- if not .Values.authentication.verifyIdentity }}
+   Before you set authentication.verifyIdentity=true, check the metric
+   kubevela_application_identity_unverified: turn it on when the count is zero. Only the leader
+   replica sets it and the others export 0, so read the maximum across the vela-core pods.
+{{- end }}
+{{- end }}
+
+{{- if and .Values.multicluster.enabled (not .Values.authentication.enabled) (eq (toString .Values.multicluster.clusterGateway.clientGroupIdentityPenetration) "false") }}
+
+NOTE: multicluster.clusterGateway.clientGroupIdentityPenetration is false. Users with a kubeconfig
+   generated for them by "vela auth gen-kubeconfig" reach managed clusters with each cluster's stored
+   credential, and grants from "vela auth grant-privileges --for-cluster" do not limit them.
+{{- end }}
+{{- end }}
+
+{{- if .Values.tenancy.enabled }}
+
+AUDIT LOGS: configs.vela.oam.dev takes the values of sensitive Configs in its request bodies.
+   If this cluster's audit policy records request bodies, log that resource at Metadata, as you do Secrets:
+
+     - level: Metadata
+       resources:
+         - group: vela.oam.dev
+           resources: ["configs"]
+{{- end }}
+{{- if and (not .Values.agent.only) (not .Values.tenancy.enabled) (not .Values.authorization.definitionValidationEnabled) (not .Values.authentication.enabled) }}
+
+SECURITY RECOMMENDATION: Both authentication and definition validation are disabled.
+   If KubeVela is running with cluster-admin or other high-level permissions,
+   consider enabling one or both security features:
+
+   1. Authentication with impersonation (recommended for multi-tenant environments):
+      --set authentication.enabled=true 
+      --set authentication.withUser=true
+      This makes KubeVela impersonate the requesting user, applying their RBAC permissions.
+      Note: Both flags must be enabled for user impersonation to work.
+
+   2. Definition permission validation (lightweight RBAC for definitions):
+      --set authorization.definitionValidationEnabled=true
+      This ensures users can only reference definitions they have access to.
+
+   Using both features together provides defense in depth.
+   Without these protections, users can leverage KubeVela's permissions to deploy
+   resources beyond their intended access level.
+{{- end }}
+{{- $gatewayNeeds := list }}
+{{- if include "kubevela.clusterGatewaySelfManagedCerts" . }}{{ $gatewayNeeds = append $gatewayNeeds "multicluster.clusterGateway.manageServingCert (flag --cluster-gateway-tls-secret)" }}{{ end }}
+{{- if and .Values.multicluster.enabled .Values.multicluster.clusterGateway.credentialProviders.enabled }}{{ $gatewayNeeds = append $gatewayNeeds "multicluster.clusterGateway.credentialProviders.enabled (feature gate ClusterCredentialProviders)" }}{{ end }}
+{{- /* Tags known to lack these features: v1.9 and older, v1.10.0-alpha.1 and v1.10.0. */}}
+{{- if and $gatewayNeeds (regexMatch "^v?(0\\.|1\\.[0-9]\\.|1\\.10\\.0(-alpha\\.1)?(@|$))" .Values.multicluster.clusterGateway.image.tag) }}
+
+WARNING: multicluster.clusterGateway.image.tag is still {{ regexReplaceAll "@.*" .Values.multicluster.clusterGateway.image.tag "" }}.
+   That cluster-gateway does not support what these values turn on:
+{{- range $gatewayNeeds }}
+      - {{ . }}
+{{- end }}
+   With this tag cluster-gateway exits at startup and vela-core does not become
+   ready. Set a tag built with that support, or turn the values off:
+      --set multicluster.clusterGateway.image.tag=<tag>
+{{- end }}

@@ -1,0 +1,54 @@
+# A backup of a component in each cluster it is in. It keeps the uid of the component it read there, and fails where a
+# ConfigMap called hold-backup is.
+apiVersion: core.oam.dev/v1beta1
+kind: WorkflowStepDefinition
+metadata: {name: e2e-backup, namespace: vela-system, annotations: {custom.definition.oam.dev/category: Database}}
+spec:
+  idempotent: true
+  schematic:
+    cue:
+      template: |
+        import (
+          "vela/builtin"
+          "vela/kube"
+        )
+        hold: kube.#Read & {$params: {
+          cluster: context.cluster
+          value: {apiVersion: "v1", kind: "ConfigMap", metadata: {name: "hold-backup", namespace: context.namespace}}
+        }}
+        if hold.$returns != _|_ if hold.$returns.err == _|_ {
+          fail: builtin.#Fail & {$params: message: "held up in \(context.cluster)"}
+        }
+        if hold.$returns.err != _|_ {
+          apply: kube.#Apply & {$params: {
+            cluster: context.cluster
+            value: {
+              apiVersion: "v1"
+              kind:       "ConfigMap"
+              metadata: {name: "backup-\(context.componentName)", namespace: context.output.metadata.namespace}
+              data: {of: context.output.metadata.uid, cluster: context.cluster}
+            }
+          }}
+        }
+        parameter: {}
+---
+apiVersion: core.oam.dev/v2alpha1
+kind: OperationTemplate
+metadata: {name: e2e-backup, namespace: vela-system, labels: {definition.oam.dev/crate: workflow}}
+spec:
+  attach: {scope: Component, allowedComponentTypes: [e2e-db]}
+  workflow:
+    steps:
+      - {name: backup, type: e2e-backup}
+      - name: record
+        type: write-status
+        properties: {patch: {lastBackup: {of: "$(context.output.metadata.uid)", by: "$(context.operationName)"}}}
+---
+apiVersion: core.oam.dev/v2alpha1
+kind: OperationTemplate
+metadata: {name: e2e-backup-eu, namespace: vela-system, labels: {definition.oam.dev/crate: workflow}}
+spec:
+  attach: {scope: Component, allowedComponentTypes: [e2e-db], clusterSelector: {matchLabels: {region: eu}}}
+  workflow:
+    steps:
+      - {name: backup, type: e2e-backup}
