@@ -1,0 +1,109 @@
+apiVersion: core.oam.dev/v1alpha1
+kind: TriggerDefinition
+metadata:
+  annotations:
+    definition.oam.dev/description: Fires on what happens to an Application, this one or another in the namespace, such as a deploy, a health change or a workflow that fails.
+  name: app-event
+  namespace: vela-system
+spec:
+  templates:
+    main.cue: |
+      import "strings"
+
+      parameter: close({
+        // +usage=The Application, in this namespace; unset, this one
+        name?: string
+        // +usage=What to fire on: deployed (running, newly or on a new revision), unhealthy, healthy (again, after unhealthy), workflow-failed, workflow-suspended, workflow-terminated, deleted
+        events: [_, ...] & [...("deployed" | "unhealthy" | "healthy" | "workflow-failed" | "workflow-suspended" | "workflow-terminated" | "deleted")]
+        // +usage=For the workflow events, only when this step failed, is suspended or was cut short
+        step?: string
+      })
+
+      _name: [if parameter.name != _|_ {parameter.name}, context.appName][0]
+
+      watch: {
+        apiVersion: "core.oam.dev/v1beta1"
+        kind:       "Application"
+        name:       _name
+        // Only an update changing these can fire, so the rest are not evaluated.
+        changes: ["status.status", "status.latestRevision"]
+        events: ["update", "delete"]
+      }
+
+      schema: {
+        name:     string
+        event:    string
+        revision: string
+        phase:    string
+        step?:    string
+        message?: string
+      }
+
+      _type:     context.event.type
+      _phase:    [if context.data.status.status != _|_ {context.data.status.status}, ""][0]
+      _was:      [if context.old.status.status != _|_ {context.old.status.status}, ""][0]
+      _revision: [if context.data.status.latestRevision.name != _|_ {context.data.status.latestRevision.name}, ""][0]
+      _wasRev:   [if context.old.status.latestRevision.name != _|_ {context.old.status.latestRevision.name}, ""][0]
+      _steps: [if context.data.status.workflow.steps != _|_ for s in context.data.status.workflow.steps {s}]
+      _workflowMessage: [if context.data.status.workflow.message != _|_ {context.data.status.workflow.message}, ""][0]
+
+      // Moving into a phase, so a later status write in the same phase does not fire again.
+      _into: {
+        for p in ["workflowFailed", "workflowSuspending", "workflowTerminated", "unhealthy"] {
+          "\(p)": _type == "update" && _phase == p && _was != p
+        }
+      }
+      _happened: {
+        // Recovering from unhealthy is healthy, not a deploy.
+        deployed:              _type == "update" && _phase == "running" && ((_was != "running" && _was != "unhealthy") || _revision != _wasRev)
+        unhealthy:             _into.unhealthy
+        healthy:               _type == "update" && _was == "unhealthy" && _phase == "running"
+        "workflow-failed":     _into.workflowFailed
+        "workflow-suspended":  _into.workflowSuspending
+        "workflow-terminated": _into.workflowTerminated
+        deleted:               _type == "delete"
+      }
+
+      // A step narrows the workflow events to that step's own failure, suspension or interruption.
+      _stepPhases: {
+        "workflow-failed": ["failed"]
+        "workflow-suspended": ["suspending"]
+        "workflow-terminated": ["failed", "running", "pending", "suspending"]
+      }
+      _step: [for s in _steps if parameter.step != _|_ if s.name == parameter.step {s}]
+      _stepMatches: {
+        for e, phases in _stepPhases {
+          "\(e)": [
+            if parameter.step == _|_ {true},
+            if len(_step) > 0 for p in phases if _step[0].phase == p {true},
+            false,
+          ][0]
+        }
+      }
+      _fired: [for e in parameter.events if _happened[e] if [if _stepMatches[e] != _|_ {_stepMatches[e]}, true][0] {e}]
+
+      fire: len(_fired) > 0
+
+      _unhealthy: [if context.data.status.services != _|_ for s in context.data.status.services if !s.healthy {s.name}]
+      if len(_fired) > 0 {
+        output: {
+          name:     _name
+          event:    _fired[0]
+          revision: _revision
+          phase:    _phase
+          if parameter.step != _|_ && len(_step) > 0 {
+            step: parameter.step
+          }
+          if _fired[0] == "unhealthy" && len(_unhealthy) > 0 {
+            message: "unhealthy: " + strings.Join(_unhealthy, ", ")
+          }
+          if strings.HasPrefix(_fired[0], "workflow-") {
+            if len(_step) > 0 if _step[0].message != _|_ {
+              message: _step[0].message
+            }
+            if len(_step) == 0 && _workflowMessage != "" {
+              message: _workflowMessage
+            }
+          }
+        }
+      }
