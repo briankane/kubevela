@@ -1,0 +1,84 @@
+# An addon whose operator, which the test plays while its ConfigMap is there, has to drain each Broker before it goes. The
+# second component is the hook it ships for that; a ConfigMap called e2e-broker-down in vela-system has it fail.
+apiVersion: core.oam.dev/v1beta1
+kind: Application
+metadata:
+  name: addon-e2e-broker
+  namespace: vela-system
+  labels:
+    addons.oam.dev/name: e2e-broker
+    addons.oam.dev/version: 1.2.0
+spec:
+  components:
+    - name: operator
+      type: k8s-objects
+      properties:
+        objects:
+          - apiVersion: apiextensions.k8s.io/v1
+            kind: CustomResourceDefinition
+            metadata: {name: brokers.e2e.oam.dev}
+            spec:
+              group: e2e.oam.dev
+              names: {kind: Broker, listKind: BrokerList, plural: brokers, singular: broker}
+              scope: Namespaced
+              versions:
+                - {name: v1, served: true, storage: true, schema: {openAPIV3Schema: {type: object, x-kubernetes-preserve-unknown-fields: true}}}
+          - {apiVersion: v1, kind: ConfigMap, metadata: {name: e2e-broker-operator, namespace: vela-system}}
+    - name: hook-access
+      type: k8s-objects
+      dependsOn: [operator]
+      properties:
+        objects:
+          - {apiVersion: v1, kind: ServiceAccount, metadata: {name: e2e-broker-drain, namespace: vela-system}}
+          - apiVersion: rbac.authorization.k8s.io/v1
+            kind: ClusterRole
+            metadata: {name: e2e-broker-drain}
+            rules:
+              - {apiGroups: [e2e.oam.dev], resources: [brokers], verbs: [get, list, delete]}
+              - {apiGroups: [""], resources: [configmaps], verbs: [get]}
+          - apiVersion: rbac.authorization.k8s.io/v1
+            kind: ClusterRoleBinding
+            metadata: {name: e2e-broker-drain}
+            subjects: [{kind: ServiceAccount, name: e2e-broker-drain, namespace: vela-system}]
+            roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: e2e-broker-drain}
+          - apiVersion: core.oam.dev/v1beta1
+            kind: WorkflowStepDefinition
+            metadata: {name: e2e-broker-drain, namespace: vela-system}
+            spec:
+              idempotent: true
+              schematic:
+                cue:
+                  template: |
+                    import (
+                      "vela/builtin"
+                      "vela/kube"
+                    )
+                    down: kube.#Read & {$params: value: {apiVersion: "v1", kind: "ConfigMap", metadata: {name: "e2e-broker-down", namespace: "vela-system"}}}
+                    if down.$returns != _|_ if down.$returns.err == _|_ {
+                      fail: builtin.#Fail & {$params: message: "\(context.removal.addon) cannot drain"}
+                    }
+                    if down.$returns.err != _|_ {
+                      brokers: kube.#List & {$params: resource: {apiVersion: "e2e.oam.dev/v1", kind: "Broker"}}
+                      if brokers.$returns.values != _|_ {
+                        for i, b in brokers.$returns.values.items {
+                          "delete-\(i)": kube.#Delete & {$params: value: {apiVersion: "e2e.oam.dev/v1", kind: "Broker", metadata: {name: b.metadata.name, namespace: b.metadata.namespace}}}
+                        }
+                        wait: builtin.#ConditionalWait & {$params: {continue: len(brokers.$returns.values.items) == 0, message: "waits for the brokers to drain"}}
+                      }
+                    }
+                    parameter: {}
+    - name: hook
+      type: k8s-objects
+      dependsOn: [hook-access]
+      properties:
+        objects:
+          - apiVersion: core.oam.dev/v2alpha1
+            kind: OperationTemplate
+            metadata: {name: e2e-broker-drain, namespace: vela-system}
+            spec:
+              attach: {scope: Addon, hook: {remove: {addon: e2e-broker}}}
+              runAs: {serviceAccountName: e2e-broker-drain}
+              workflow:
+                steps:
+                  - {name: drain, type: e2e-broker-drain}
+                  - {name: remove, type: remove-target}
