@@ -1,0 +1,26 @@
+apiVersion: core.oam.dev/v1alpha1
+kind: ActionDefinition
+metadata:
+  annotations:
+    definition.oam.dev/description: POSTs a JSON object to the URL a Config in the Application's namespace holds, with the Config's headers. The body defaults to the Application and the event.
+  name: notify-webhook
+  namespace: vela-system
+spec:
+  templates:
+    main.cue: |
+      import "vela/notify"
+
+      parameter: close({
+        // +usage=A Config in the Application's namespace with a url property, and optional headers; make it sensitive if they hold a token
+        config: string
+        // +usage=The JSON object to POST; $(context...) reads the event. Left out, it is the Application, the trigger and the event
+        body?: {...}
+      })
+
+      notify_webhook: notify.#Webhook & {$params: {
+        config: parameter.config
+        body: [if parameter.body != _|_ {parameter.body}, {
+          application: {name: context.appName, namespace: context.namespace}
+          event:       context
+        }][0]
+      }}

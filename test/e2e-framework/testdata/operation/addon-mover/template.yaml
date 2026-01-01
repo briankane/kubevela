@@ -1,0 +1,66 @@
+# The first component is what the addon runs; the rest is the hook it ships, which a ConfigMap called e2e-mover-down in
+# vela-system has fail before the addon is upgraded.
+apiVersion: core.oam.dev/v1beta1
+kind: Application
+metadata:
+  name: e2e-mover
+  namespace: vela-system
+spec:
+  components:
+    - name: runs
+      type: k8s-objects
+      properties:
+        objects:
+          - {apiVersion: v1, kind: ConfigMap, metadata: {name: e2e-mover, namespace: vela-system}, data: {version: "VERSION"}}
+    - name: hook-access
+      type: k8s-objects
+      properties:
+        objects:
+          - {apiVersion: v1, kind: ServiceAccount, metadata: {name: e2e-mover, namespace: vela-system}}
+          - apiVersion: rbac.authorization.k8s.io/v1
+            kind: Role
+            metadata: {name: e2e-mover, namespace: vela-system}
+            rules:
+              - {apiGroups: [""], resources: [configmaps], verbs: [get]}
+          - apiVersion: rbac.authorization.k8s.io/v1
+            kind: RoleBinding
+            metadata: {name: e2e-mover, namespace: vela-system}
+            subjects: [{kind: ServiceAccount, name: e2e-mover, namespace: vela-system}]
+            roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: e2e-mover}
+          - apiVersion: core.oam.dev/v1beta1
+            kind: WorkflowStepDefinition
+            metadata: {name: e2e-mover-check, namespace: vela-system}
+            spec:
+              idempotent: true
+              schematic:
+                cue:
+                  template: |
+                    import (
+                      "vela/builtin"
+                      "vela/kube"
+                    )
+                    down: kube.#Read & {$params: value: {apiVersion: "v1", kind: "ConfigMap", metadata: {name: "e2e-mover-down", namespace: "vela-system"}}}
+                    if down.$returns != _|_ if down.$returns.err == _|_ {
+                      fail: builtin.#Fail & {$params: message: "\(context.upgrade.addon) cannot move to \(context.upgrade.to)"}
+                    }
+                    runs: kube.#Read & {$params: value: {apiVersion: "v1", kind: "ConfigMap", metadata: {name: "e2e-mover", namespace: "vela-system"}}}
+                    if runs.$returns.value.data.version != _|_ if runs.$returns.value.data.version != parameter.version {
+                      other: builtin.#Fail & {$params: message: "it runs \(runs.$returns.value.data.version), not \(parameter.version)"}
+                    }
+                    parameter: version: string
+    - name: hook
+      type: k8s-objects
+      dependsOn: [hook-access]
+      properties:
+        objects:
+          - apiVersion: core.oam.dev/v2alpha1
+            kind: OperationTemplate
+            metadata: {name: e2e-mover, namespace: vela-system}
+            spec:
+              attach: {scope: Addon, hook: {upgrade: {addon: e2e-mover, from: "<2.0.0", to: ">=2.0.0"}}}
+              runAs: {serviceAccountName: e2e-mover}
+              workflow:
+                steps:
+                  - {name: before, type: e2e-mover-check, properties: {version: $(context.upgrade.from)}}
+                  - {name: upgrade, type: upgrade-addon}
+                  - {name: after, type: e2e-mover-check, properties: {version: $(context.upgrade.to)}}

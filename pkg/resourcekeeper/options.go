@@ -1,0 +1,167 @@
+/*
+Copyright 2021 The KubeVela Authors.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+	http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+package resourcekeeper
+
+import (
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/pkg/resourcetracker"
+)
+
+type rtConfig struct {
+	useRoot bool
+	skipGC  bool
+}
+
+// MetaOnlyOption record only meta part in resourcetracker, which disables the configuration-drift-prevention
+type MetaOnlyOption struct{}
+
+// ApplyToDispatchConfig apply change to dispatch config
+func (option MetaOnlyOption) ApplyToDispatchConfig(cfg *dispatchConfig) { cfg.metaOnly = true }
+
+// CreatorOption set the creator of the resource
+type CreatorOption struct {
+	Creator string
+}
+
+// ApplyToDispatchConfig apply change to dispatch config
+func (option CreatorOption) ApplyToDispatchConfig(cfg *dispatchConfig) { cfg.creator = option.Creator }
+
+// SkipGCOption marks the recorded resource to skip gc
+type SkipGCOption struct{}
+
+// ApplyToDispatchConfig apply change to dispatch config
+func (option SkipGCOption) ApplyToDispatchConfig(cfg *dispatchConfig) { cfg.skipGC = true }
+
+// ApplyToDeleteConfig apply change to delete config
+func (option SkipGCOption) ApplyToDeleteConfig(cfg *deleteConfig) { cfg.skipGC = true }
+
+// UseRootOption let the recording and management of target resource belongs to the RootRT instead of VersionedRT. This
+// will let the resource be alive as long as the application is still alive.
+type UseRootOption struct{}
+
+// ApplyToDispatchConfig apply change to dispatch config
+func (option UseRootOption) ApplyToDispatchConfig(cfg *dispatchConfig) { cfg.useRoot = true }
+
+// ApplyToDeleteConfig apply change to delete config
+func (option UseRootOption) ApplyToDeleteConfig(cfg *deleteConfig) { cfg.useRoot = true }
+
+// KeepGCOption has a resource that is no longer wanted, which rt records last as mr and is obj, let go of rather than
+// deleted where it says so. An error leaves the resource for another pass.
+type KeepGCOption func(rt *v1beta1.ResourceTracker, mr v1beta1.ManagedResource, obj client.Object) (bool, error)
+
+// ApplyToGCConfig apply change to gc config
+func (option KeepGCOption) ApplyToGCConfig(cfg *gcConfig) { cfg.keep = option }
+
+// Doomed is a resource that a pass of the garbage collection is about to delete: Object, which Tracker records as Resource.
+type Doomed struct {
+	Tracker  *v1beta1.ResourceTracker
+	Resource v1beta1.ManagedResource
+	Object   *unstructured.Unstructured
+}
+
+// WaitGCOption is asked, before a pass deletes anything, which of what it is about to delete is to wait. That is neither deleted
+// nor let go of, and its tracker stays. It is asked when there is nothing to delete too. With an error, nothing is deleted.
+type WaitGCOption func(trackers resourcetracker.Trackers, doomed []Doomed) (waits func(v1beta1.ManagedResource) bool, err error)
+
+// ApplyToGCConfig apply change to gc config
+func (option WaitGCOption) ApplyToGCConfig(cfg *gcConfig) { cfg.wait = option }
+
+// PassiveGCOption disable the active gc for outdated versions. Old versioned resourcetracker will not be recycled
+// except all of their managed resources have already been deleted or controlled by later resourcetrackers.
+type PassiveGCOption struct{}
+
+// ApplyToGCConfig apply change to gc config
+func (option PassiveGCOption) ApplyToGCConfig(cfg *gcConfig) { cfg.passive = true }
+
+// DependencyGCOption recycle the resource in the order of reverse dependency
+type DependencyGCOption struct{}
+
+// ApplyToGCConfig apply change to gc config
+func (option DependencyGCOption) ApplyToGCConfig(cfg *gcConfig) {
+	cfg.order = v1alpha1.OrderDependency
+}
+
+// DisableMarkStageGCOption disable the mark stage in gc process (no rt will be marked to be deleted)
+// this option should be switched on when application workflow is suspending/terminating since workflow is not
+// finished so outdated versions should be kept
+type DisableMarkStageGCOption struct{}
+
+// ApplyToGCConfig apply change to gc config
+func (option DisableMarkStageGCOption) ApplyToGCConfig(cfg *gcConfig) { cfg.disableMark = true }
+
+// DisableGCComponentRevisionOption disable the component revision gc process
+// this option should be switched on when application workflow is suspending/terminating
+type DisableGCComponentRevisionOption struct{}
+
+// ApplyToGCConfig apply change to gc config
+func (option DisableGCComponentRevisionOption) ApplyToGCConfig(cfg *gcConfig) {
+	cfg.disableComponentRevisionGC = true
+}
+
+// DisableLegacyGCOption disable garbage collect legacy resourcetrackers
+type DisableLegacyGCOption struct{}
+
+// ApplyToGCConfig apply change to gc config
+func (option DisableLegacyGCOption) ApplyToGCConfig(cfg *gcConfig) {
+	cfg.disableLegacyGC = true
+}
+
+// DisableRevisionGCOption disables the owner kind's revision garbage collection (see Options.Collect)
+type DisableRevisionGCOption struct{}
+
+// ApplyToGCConfig apply change to gc config
+func (option DisableRevisionGCOption) ApplyToGCConfig(cfg *gcConfig) {
+	cfg.disableRevisionGC = true
+}
+
+// RevisionLimitGCOption is the maximum number of revisions that will be maintained
+type RevisionLimitGCOption int
+
+// ApplyToGCConfig apply change to gc config
+func (option RevisionLimitGCOption) ApplyToGCConfig(cfg *gcConfig) {
+	cfg.revisionLimit = int(option)
+}
+
+// GarbageCollectStrategyOption apply garbage collect strategy to resourcetracker recording
+type GarbageCollectStrategyOption v1alpha1.GarbageCollectStrategy
+
+func (option GarbageCollectStrategyOption) applyToRTConfig(cfg *rtConfig) {
+	switch v1alpha1.GarbageCollectStrategy(option) {
+	case v1alpha1.GarbageCollectStrategyOnAppUpdate:
+		cfg.skipGC = false
+		cfg.useRoot = false
+	case v1alpha1.GarbageCollectStrategyOnAppDelete:
+		cfg.skipGC = false
+		cfg.useRoot = true
+	case v1alpha1.GarbageCollectStrategyNever:
+		cfg.skipGC = true
+	}
+}
+
+// ApplyToDispatchConfig apply change to dispatch config
+func (option GarbageCollectStrategyOption) ApplyToDispatchConfig(cfg *dispatchConfig) {
+	option.applyToRTConfig(&cfg.rtConfig)
+}
+
+// ApplyToDeleteConfig apply change to delete config
+func (option GarbageCollectStrategyOption) ApplyToDeleteConfig(cfg *deleteConfig) {
+	option.applyToRTConfig(&cfg.rtConfig)
+}
