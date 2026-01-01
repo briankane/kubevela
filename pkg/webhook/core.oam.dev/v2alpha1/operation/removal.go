@@ -35,7 +35,7 @@ import (
 	oamoperation "github.com/oam-dev/kubevela/pkg/oam/operation"
 )
 
-// removal admits an Operation that removes a component, an Application, a Tenant, a Project or an addon. Only KubeVela creates one, once somebody
+// removal admits an Operation that removes a component, an Application, a cluster, a Tenant, a Project or an addon. Only KubeVela creates one, once somebody
 // has deleted the target or changed the Application that the component is in, so whether they may was asked of them then.
 func (v *Validator) removal(ctx context.Context, req admission.Request, op *v2alpha1.Operation) admission.Response {
 	at, target := field.NewPath("spec", "removal"), op.Spec.Target
@@ -43,15 +43,16 @@ func (v *Validator) removal(ctx context.Context, req admission.Request, op *v2al
 	if self, err := v.Self.Is(ctx, req.UserInfo); err != nil {
 		return admission.Errored(http.StatusInternalServerError, err)
 	} else if !self {
-		return refuse(field.Forbidden(at, "only KubeVela writes it, when a component leaves a cluster, or an Application, a Tenant, a Project or an addon is deleted"))
+		return refuse(field.Forbidden(at, "only KubeVela writes it, when a component leaves a cluster, or an Application, a cluster, a Tenant, a Project or an addon is deleted"))
 	}
 	if resp := checkInvoker(ctx, v.Live, op, req.UserInfo); !resp.Allowed {
 		return resp
 	}
 	leaves := target != nil && target.Kind == v2alpha1.OperationTargetComponent
 	ofApplication := target != nil && target.Kind == v2alpha1.OperationTargetApplication
-	if target == nil || !(oamoperation.HookOnly(v2alpha1.OperationAttachScope(target.Kind)) || ofApplication || leaves) || op.Spec.Migration != nil || oamoperation.IsChild(op) {
-		return refuse(field.Forbidden(at, "it is of a component, an Application, a Tenant, a Project or an addon"))
+	ofCluster := target != nil && target.Kind == v2alpha1.OperationTargetCluster
+	if target == nil || !(oamoperation.HookOnly(v2alpha1.OperationAttachScope(target.Kind)) || ofApplication || ofCluster || leaves) || op.Spec.Migration != nil || oamoperation.IsChild(op) {
+		return refuse(field.Forbidden(at, "it is of a component, an Application, a cluster, a Tenant, a Project or an addon"))
 	}
 	if (op.Spec.Removal.Component != nil) != leaves {
 		return refuse(field.Forbidden(at.Child("component"), "it goes with a target of kind Component"))
@@ -59,13 +60,17 @@ func (v *Validator) removal(ctx context.Context, req admission.Request, op *v2al
 	switch {
 	case (ofApplication || leaves) && (req.Namespace == oam.SystemDefinitionNamespace || req.Namespace != op.Spec.Removal.Namespace):
 		return refuse(field.Forbidden(at.Child("namespace"), "it runs in the Application's own namespace, and what is in "+oam.SystemDefinitionNamespace+" is the platform's own"))
-	case !ofApplication && !leaves && req.Namespace != oam.SystemDefinitionNamespace:
+	case ofCluster && req.Namespace != op.Spec.Removal.Namespace:
+		return refuse(field.Forbidden(at.Child("namespace"), "it runs in the SpokeCluster's own namespace"))
+	case !ofApplication && !ofCluster && !leaves && req.Namespace != oam.SystemDefinitionNamespace:
 		return refuse(field.Forbidden(at, "it runs in "+oam.SystemDefinitionNamespace+", which outlives the target"))
 	}
 	switch {
 	case leaves && len(op.Spec.Clusters) != 1:
 		return refuse(field.Forbidden(field.NewPath("spec", "clusters"), "a component leaves one cluster at a time"))
-	case !leaves && !slices.Equal(op.Spec.Clusters, []string{multicluster.Local}):
+	case ofCluster && !slices.Equal(op.Spec.Clusters, []string{target.Name}):
+		return refuse(field.Forbidden(field.NewPath("spec", "clusters"), "a cluster's removal runs in that cluster"))
+	case !leaves && !ofCluster && !slices.Equal(op.Spec.Clusters, []string{multicluster.Local}):
 		return refuse(field.Forbidden(field.NewPath("spec", "clusters"), "a removal runs in the hub"))
 	}
 	if (op.Spec.Removal.Addon != nil) != (target.Kind == v2alpha1.OperationTargetAddon) {
@@ -73,6 +78,9 @@ func (v *Validator) removal(ctx context.Context, req admission.Request, op *v2al
 	}
 	if (op.Spec.Removal.Application != nil) != ofApplication {
 		return refuse(field.Forbidden(at.Child("application"), "it goes with a target of kind Application"))
+	}
+	if (op.Spec.Removal.Cluster != nil) != ofCluster {
+		return refuse(field.Forbidden(at.Child("cluster"), "it goes with a target of kind Cluster"))
 	}
 	if leaves {
 		app := &v2alpha1.OperationTarget{Kind: v2alpha1.OperationTargetApplication, Name: target.ApplicationName()}

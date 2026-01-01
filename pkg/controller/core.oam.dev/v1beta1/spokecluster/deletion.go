@@ -62,8 +62,9 @@ const finalizerBlueprint = "cluster.oam.dev/blueprint"
 // place and so never wrote anything of its own; deleting it must not reach for someone
 // else's Secret just because the names match.
 func (r *Reconciler) reconcileDelete(ctx context.Context, sc *v1beta1.SpokeCluster) (ctrl.Result, error) {
-	if sc.TakesDown() && controllerutil.ContainsFinalizer(sc, FinalizerName) && controllerutil.ContainsFinalizer(sc, finalizerBlueprint) {
-		// vela-core reaches the cluster through its registration, to take down what is there.
+	held := controllerutil.ContainsFinalizer(sc, v1beta1.SpokeClusterRemovalFinalizer)
+	if controllerutil.ContainsFinalizer(sc, FinalizerName) && (held || sc.TakesDown() && controllerutil.ContainsFinalizer(sc, finalizerBlueprint)) {
+		// vela-core reaches the cluster through its registration, to run the Operation of its removal, and to take down what is there.
 		return r.reconcileConnect(ctx, sc)
 	}
 

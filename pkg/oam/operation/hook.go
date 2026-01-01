@@ -85,7 +85,7 @@ func checkAnyHook(tmpl *v2alpha1.OperationTemplate, hook *v2alpha1.OperationHook
 	if hook.OnTimeout == v2alpha1.OperationOnTimeoutContinue && tmpl.Spec.Approval != nil {
 		errs = append(errs, field.Forbidden(at.Child("onTimeout"), "whoever waits long enough would go on without the approval the template asks for"))
 	}
-	if tmpl.Spec.Attach.ClusterSelector != nil {
+	if tmpl.Spec.Attach.ClusterSelector != nil && Scope(&tmpl.Spec.Attach) != v2alpha1.OperationAttachScopeCluster {
 		errs = append(errs, field.Forbidden(spec.Child("attach", "clusterSelector"), "the change says where it runs: a migration in every cluster the component is in, and a removal or an upgrade in the hub"))
 	}
 	if r := tmpl.Spec.RunAs; r != nil && r.Mode == v2alpha1.OperationRunAsInvoker {

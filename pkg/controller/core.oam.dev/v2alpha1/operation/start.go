@@ -116,7 +116,7 @@ func (r *Reconciler) stepContext(ctx context.Context, op *v2alpha1.Operation, ta
 			placements[cluster] = namespaces
 		}
 		ctx = renderscope.WithPlacements(ctx, placements)
-		if up := op.Spec.Upgrade; up != nil && up.Tenant != nil || op.Spec.Removal != nil && op.Spec.Removal.Application == nil && op.Spec.Removal.Component == nil {
+		if up := op.Spec.Upgrade; up != nil && up.Tenant != nil || op.Spec.Removal != nil && op.Spec.Removal.Application == nil && op.Spec.Removal.Component == nil && op.Spec.Removal.Cluster == nil {
 			ctx = tenancyctx.With(ctx, opoperation.ChangedInfo(op))
 		} else if utilfeature.DefaultMutableFeatureGate.Enabled(features.EnableTenants) {
 			m, err := tenancy.Lookup(ctx, r.Client, op.Namespace)

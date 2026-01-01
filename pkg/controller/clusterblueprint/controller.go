@@ -51,6 +51,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
 	"github.com/oam-dev/kubevela/pkg/auth"
 	core "github.com/oam-dev/kubevela/pkg/controller/core.oam.dev"
 	"github.com/oam-dev/kubevela/pkg/controller/core.oam.dev/v1beta1/application"
@@ -88,6 +89,8 @@ type Reconciler struct {
 	InProject func(ctx context.Context, namespace string) bool
 	// HubVersion is the hub's Kubernetes.
 	HubVersion string
+	// Operations is whether the deletion of a SpokeCluster may wait for an Operation.
+	Operations bool
 	// Triggers runs the triggers of the planes that clusters were sent. Nil runs none.
 	Triggers *Triggers
 }
@@ -123,19 +126,30 @@ func (r *Reconciler) reconcile(ctx context.Context, req reconcile.Request) (reco
 		return reconcile.Result{}, err
 	}
 	if sc.DeletionTimestamp != nil {
-		if !controllerutil.ContainsFinalizer(sc, Finalizer) {
+		planes := controllerutil.ContainsFinalizer(sc, Finalizer)
+		if !planes && !controllerutil.ContainsFinalizer(sc, v1beta1.SpokeClusterRemovalFinalizer) {
 			return reconcile.Result{}, nil
 		}
-		why, err := r.wanted(ctx, sc, fleet)
-		if err != nil {
-			return reconcile.Result{}, err
+		var why string
+		if planes {
+			if why, err = r.wanted(ctx, sc, fleet); err != nil {
+				return reconcile.Result{}, err
+			}
+		} else {
+			why = r.inUse(sc, fleet, "", "")
 		}
 		if why != "" {
 			next := sc.Status.DeepCopy()
 			stays(sc, next, v1beta1.SpokeDegraded, "deletion blocked: "+why)
 			return reconcile.Result{RequeueAfter: retry}, r.write(ctx, sc, next)
 		}
+		if held, err := r.holdRemoval(ctx, sc); err != nil || held {
+			return reconcile.Result{RequeueAfter: retry}, err
+		}
 		letGo = true
+		if !planes {
+			return reconcile.Result{}, nil
+		}
 		if (shared != nil && shared.Spec.DeletionPolicy != v1beta1.SharedDeletionPolicyOrphan) || (shared == nil && sc.TakesDown()) {
 			if left, err := r.takeDown(ctx, sc); err != nil || left {
 				return reconcile.Result{RequeueAfter: takingDown}, err
@@ -145,13 +159,18 @@ func (r *Reconciler) reconcile(ctx context.Context, req reconcile.Request) (reco
 		if err := r.Deliverer.Forget(ctx, sc); err != nil {
 			return reconcile.Result{}, err
 		}
-		return reconcile.Result{}, client.IgnoreNotFound(r.finalizer(ctx, sc, controllerutil.RemoveFinalizer))
+		return reconcile.Result{}, client.IgnoreNotFound(r.finalizer(ctx, sc, Finalizer, controllerutil.RemoveFinalizer))
+	}
+	if r.Operations && shared == nil && !controllerutil.ContainsFinalizer(sc, v1beta1.SpokeClusterRemovalFinalizer) {
+		if err := r.finalizer(ctx, sc, v1beta1.SpokeClusterRemovalFinalizer, controllerutil.AddFinalizer); err != nil {
+			return reconcile.Result{}, client.IgnoreNotFound(err)
+		}
 	}
 	if sc.Spec.BlueprintRef == nil && shared == nil && !controllerutil.ContainsFinalizer(sc, Finalizer) {
 		return reconcile.Result{}, nil
 	}
 	if !controllerutil.ContainsFinalizer(sc, Finalizer) {
-		if err := r.finalizer(ctx, sc, controllerutil.AddFinalizer); err != nil {
+		if err := r.finalizer(ctx, sc, Finalizer, controllerutil.AddFinalizer); err != nil {
 			return reconcile.Result{}, err
 		}
 	}
@@ -330,7 +349,7 @@ func (r *Reconciler) reconcile(ctx context.Context, req reconcile.Request) (reco
 		if err := r.write(ctx, sc, next); err != nil {
 			return reconcile.Result{}, err
 		}
-		return reconcile.Result{}, client.IgnoreNotFound(r.finalizer(ctx, sc, controllerutil.RemoveFinalizer))
+		return reconcile.Result{}, client.IgnoreNotFound(r.finalizer(ctx, sc, Finalizer, controllerutil.RemoveFinalizer))
 	}
 	next.DispatchedRevision, next.Planes = revision, slices.Concat(statuses, leaving)
 	next.Health = health(statuses, healthy)
@@ -866,7 +885,7 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 	if r.Shared {
 		name, of = "sharedinfrastructure", &v1beta1.SharedInfrastructure{}
 	}
-	return ctrl.NewControllerManagedBy(mgr).Named(name).
+	b := ctrl.NewControllerManagedBy(mgr).Named(name).
 		WithOptions(controller.Options{MaxConcurrentReconciles: clustersAtOnce}).
 		For(of, builder.WithPredicates(worthALook)).
 		Watches(&v1beta1.SpokeCluster{}, r.consumers()).
@@ -875,8 +894,11 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 		Watches(&v1beta1.ClusterPlaneRevision{}, following).
 		Watches(&v1beta1.ResourceTracker{}, r.ofTrackers(), builder.WithPredicates(predicate.Funcs{
 			CreateFunc: func(event.CreateEvent) bool { return false }, UpdateFunc: func(event.UpdateEvent) bool { return false },
-			GenericFunc: func(event.GenericEvent) bool { return false }})).
-		Complete(r)
+			GenericFunc: func(event.GenericEvent) bool { return false }}))
+	if r.Operations && !r.Shared {
+		b = b.Watches(&v2alpha1.Operation{}, handler.EnqueueRequestsFromMapFunc(removedCluster))
+	}
+	return b.Complete(r)
 }
 
 // Admit refuses an Application as the admission webhook would. was is what it was before, or nil.
@@ -918,7 +940,7 @@ func Setup(mgr ctrl.Manager, args core.Args, operations, webhooks bool, admit Ad
 	}
 	for _, shared := range []bool{false, true} {
 		if err := (&Reconciler{Shared: shared, Client: mgr.GetClient(), Reader: mgr.GetAPIReader(), Deliverer: planes, InProject: InProject,
-			Triggers: triggers, HubVersion: hub.GitVersion,
+			Triggers: triggers, Operations: operations, HubVersion: hub.GitVersion,
 			Recorder: mgr.GetEventRecorderFor("clusterblueprint")}).SetupWithManager(mgr); err != nil {
 			return err
 		}

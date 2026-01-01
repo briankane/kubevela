@@ -209,6 +209,64 @@ spec:
                           type: object
                         type: array
                     type: object
+                  cluster:
+                    description: Cluster is the cluster that goes, as it was when
+                      its SpokeCluster was deleted.
+                    properties:
+                      applications:
+                        description: Applications that are on it.
+                        items:
+                          description: OperationClusterApplication is an Application
+                            on a cluster.
+                          properties:
+                            name:
+                              type: string
+                            namespace:
+                              type: string
+                          required:
+                          - name
+                          - namespace
+                          type: object
+                        type: array
+                      blueprint:
+                        description: Blueprint it was last sent. It is left out where
+                          it has none.
+                        properties:
+                          name:
+                            type: string
+                          version:
+                            type: string
+                        required:
+                        - name
+                        - version
+                        type: object
+                      destroyed:
+                        description: Destroyed is whether the cluster itself is deleted.
+                          Otherwise KubeVela only lets go of it, and it runs on.
+                        type: boolean
+                      kubernetesVersion:
+                        description: KubernetesVersion it runs.
+                        type: string
+                      labels:
+                        additionalProperties:
+                          type: string
+                        description: Labels of the SpokeCluster.
+                        type: object
+                      planeOutputs:
+                        additionalProperties:
+                          additionalProperties:
+                            type: string
+                          type: object
+                        description: PlaneOutputs are the outputs of its planes, by
+                          the name of the plane. They never hold a credential.
+                        type: object
+                      platform:
+                        description: Platform it is on, such as eks.
+                        type: string
+                      region:
+                        description: Region it is in.
+                        type: string
+                    type: object
                   component:
                     description: Component is the component that leaves the cluster
                       the Operation runs in.
@@ -232,7 +290,7 @@ spec:
                   namespace:
                     description: |-
                       Namespace is the target's own in the hub: the one a Tenant shares with its projects, the Project's, the Application's,
-                      also for a component of it, or that of the addon's.
+                      also for a component of it, the SpokeCluster's, or that of the addon's.
                     minLength: 1
                     type: string
                   projects:
@@ -294,10 +352,10 @@ spec:
                 - uid
                 type: object
                 x-kubernetes-validations:
-                - message: it is of an addon, of an Application, of a component, or
-                    of a Tenant or a Project, which have a tenantPath
+                - message: it is of an addon, of an Application, of a component, of
+                    a cluster, or of a Tenant or a Project, which have a tenantPath
                   rule: '[has(self.addon), has(self.application), has(self.component),
-                    has(self.tenantPath)].exists_one(given, given)'
+                    has(self.cluster), has(self.tenantPath)].exists_one(given, given)'
               retention:
                 description: Retention is how long the finished Operation is kept.
                 properties:

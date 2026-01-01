@@ -20,6 +20,7 @@ import (
 	"context"
 	"fmt"
 	"hash/fnv"
+	"maps"
 	"slices"
 	"strings"
 
@@ -161,36 +162,32 @@ func TargetIn(ctx context.Context, cli client.Reader, namespace, template, clust
 	return &v2alpha1.OperationTarget{Kind: v2alpha1.OperationTargetCluster, Name: cluster}, nil
 }
 
-// SpokeClusterContext is what a step reads of sc as context.spokeCluster. Every field is there, so that no step has to ask.
-func SpokeClusterContext(ctx context.Context, cli client.Reader, sc *v1beta1.SpokeCluster) (map[string]interface{}, error) {
-	info := sc.Status.ClusterInfo
-	if info == nil {
-		info = &v1beta1.SpokeClusterInfo{}
+// Describe is what Operations read of sc, as it is now.
+func Describe(ctx context.Context, cli client.Reader, sc *v1beta1.SpokeCluster) (*v2alpha1.OperationCluster, error) {
+	out := &v2alpha1.OperationCluster{Labels: sc.Labels}
+	if info := sc.Status.ClusterInfo; info != nil {
+		out.KubernetesVersion, out.Platform, out.Region = info.KubernetesVersion, info.Platform, info.Region
 	}
-	set := map[string]interface{}{}
-	for k, v := range sc.Labels {
-		set[k] = v
+	if name, version := RunsBlueprint(sc); name != "" {
+		out.Blueprint = &v2alpha1.OperationClusterBlueprint{Name: name, Version: version}
 	}
-	planes := map[string]interface{}{}
 	for _, p := range sc.Status.Planes {
-		outputs := map[string]interface{}{}
-		for k, v := range p.Outputs {
-			outputs[k] = v
+		if out.PlaneOutputs == nil {
+			out.PlaneOutputs = map[string]map[string]string{}
 		}
-		planes[p.Name] = map[string]interface{}{"outputs": outputs}
+		out.PlaneOutputs[p.Name] = maps.Clone(p.Outputs)
+		if p.Outputs == nil {
+			out.PlaneOutputs[p.Name] = map[string]string{}
+		}
 	}
 	on, err := ApplicationsOn(ctx, cli, sc.Name)
 	if err != nil {
 		return nil, fmt.Errorf("look for what is on cluster %s: %w", sc.Name, err)
 	}
-	apps := make([]interface{}, len(on))
-	for i, a := range on {
-		apps[i] = map[string]interface{}{"name": a.Name, "namespace": a.Namespace}
+	for _, a := range on {
+		out.Applications = append(out.Applications, v2alpha1.OperationClusterApplication{Name: a.Name, Namespace: a.Namespace})
 	}
-	name, version := RunsBlueprint(sc)
-	return map[string]interface{}{"name": sc.Name, "namespace": sc.Namespace, "labels": set,
-		"kubernetesVersion": info.KubernetesVersion, "platform": info.Platform, "region": info.Region,
-		"blueprint": map[string]interface{}{"name": name, "version": version}, "planes": planes, "applications": apps}, nil
+	return out, nil
 }
 
 // RunsBlueprint is the blueprint that sc was last sent, and its version, or "" for both.

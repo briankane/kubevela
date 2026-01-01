@@ -50,6 +50,8 @@ type Removal struct {
 	UID    types.UID
 	// Application is the target, where that is an Application and no addon's.
 	Application *v1beta1.Application
+	// Cluster is the target, where that is a cluster.
+	Cluster *v1beta1.SpokeCluster
 	// Asked passes on what somebody asked of the Operation there is. It may be nil.
 	Asked func(*v2alpha1.Operation) error
 	// Describe says what goes with the target, and what it waits for before its Operation is started, such as "waits for
@@ -61,6 +63,9 @@ func (r *Removal) template(ctx context.Context, cli client.Reader) (*v2alpha1.Op
 	if r.Application != nil {
 		return FindApplicationRemoval(ctx, cli, r.Application)
 	}
+	if r.Cluster != nil {
+		return FindClusterRemoval(ctx, cli, r.Cluster)
+	}
 	return FindRemoval(ctx, cli, &r.Target)
 }
 
@@ -70,6 +75,9 @@ func HoldRemoval(ctx context.Context, cli client.Client, r Removal) (Hold, error
 	id := v2alpha1.OperationRemoved{UID: uid}
 	if r.Application != nil {
 		id.Namespace = r.Application.Namespace
+	}
+	if r.Cluster != nil {
+		id.Namespace = r.Cluster.Namespace
 	}
 	op := NewRemoval("", target, id)
 	refused := func(err error) Hold {

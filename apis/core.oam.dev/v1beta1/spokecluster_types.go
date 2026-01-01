@@ -87,6 +87,10 @@ const (
 	SpokeClusterConditionPlatformAccessReady = "PlatformAccessReady"
 )
 
+// SpokeClusterRemovalFinalizer is on a SpokeCluster where Operations are enabled. vela-core takes it off once no Operation holds
+// the removal, and until then the cluster stays connected, with all that is on it.
+const SpokeClusterRemovalFinalizer = "cluster.oam.dev/removal"
+
 // SpokeClusterAccessFinalizer is on a SpokeCluster while KubeVela keeps access for the platform's people on the spoke. Once the
 // spoke is about to be detached its credential Secret says so (access.oam.dev/detaching), and what keeps the access takes it
 // off and lets go of this. A minute later the spoke is detached whether it has or not. An orphaned spoke keeps the access.

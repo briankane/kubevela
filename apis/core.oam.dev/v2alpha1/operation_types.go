@@ -213,14 +213,14 @@ type OperationPool struct {
 	Timeout *metav1.Duration `json:"timeout,omitempty"`
 }
 
-// OperationRemoved is a component, an Application, a Tenant, a Project or an addon that is being removed, with what the steps read of it in
-// context.tenant, context.project and context.removal, also once it is gone.
-// +kubebuilder:validation:XValidation:rule="[has(self.addon), has(self.application), has(self.component), has(self.tenantPath)].exists_one(given, given)",message="it is of an addon, of an Application, of a component, or of a Tenant or a Project, which have a tenantPath"
+// OperationRemoved is a component, an Application, a Tenant, a Project, an addon or a cluster that is being removed, with what
+// the steps read of it in context.tenant, context.project, context.spokeCluster and context.removal, also once it is gone.
+// +kubebuilder:validation:XValidation:rule="[has(self.addon), has(self.application), has(self.component), has(self.cluster), has(self.tenantPath)].exists_one(given, given)",message="it is of an addon, of an Application, of a component, of a cluster, or of a Tenant or a Project, which have a tenantPath"
 type OperationRemoved struct {
 	// UID of the target, or of the Application the component is in, since another of its name may come after it.
 	UID types.UID `json:"uid"`
 	// Namespace is the target's own in the hub: the one a Tenant shares with its projects, the Project's, the Application's,
-	// also for a component of it, or that of the addon's.
+	// also for a component of it, the SpokeCluster's, or that of the addon's.
 	// +kubebuilder:validation:MinLength=1
 	Namespace string `json:"namespace"`
 	// TenantPath is the Tenant, or the Project's, below those above it.
@@ -242,6 +242,54 @@ type OperationRemoved struct {
 	// Component is the component that leaves the cluster the Operation runs in.
 	// +optional
 	Component *OperationLeavingComponent `json:"component,omitempty"`
+	// Cluster is the cluster that goes, as it was when its SpokeCluster was deleted.
+	// +optional
+	Cluster *OperationRemovedCluster `json:"cluster,omitempty"`
+}
+
+// OperationRemovedCluster is a cluster whose SpokeCluster is being removed.
+type OperationRemovedCluster struct {
+	OperationCluster `json:",inline"`
+	// Destroyed is whether the cluster itself is deleted. Otherwise KubeVela only lets go of it, and it runs on.
+	// +optional
+	Destroyed bool `json:"destroyed,omitempty"`
+}
+
+// OperationCluster is what steps read of a cluster in context.spokeCluster, but for its name and namespace.
+type OperationCluster struct {
+	// Labels of the SpokeCluster.
+	// +optional
+	Labels map[string]string `json:"labels,omitempty"`
+	// KubernetesVersion it runs.
+	// +optional
+	KubernetesVersion string `json:"kubernetesVersion,omitempty"`
+	// Platform it is on, such as eks.
+	// +optional
+	Platform string `json:"platform,omitempty"`
+	// Region it is in.
+	// +optional
+	Region string `json:"region,omitempty"`
+	// Blueprint it was last sent. It is left out where it has none.
+	// +optional
+	Blueprint *OperationClusterBlueprint `json:"blueprint,omitempty"`
+	// PlaneOutputs are the outputs of its planes, by the name of the plane. They never hold a credential.
+	// +optional
+	PlaneOutputs map[string]map[string]string `json:"planeOutputs,omitempty"`
+	// Applications that are on it.
+	// +optional
+	Applications []OperationClusterApplication `json:"applications,omitempty"`
+}
+
+// OperationClusterBlueprint is a version of a ClusterBlueprint.
+type OperationClusterBlueprint struct {
+	Name    string `json:"name"`
+	Version string `json:"version"`
+}
+
+// OperationClusterApplication is an Application on a cluster.
+type OperationClusterApplication struct {
+	Name      string `json:"name"`
+	Namespace string `json:"namespace"`
 }
 
 // OperationLeavingComponent is a component that leaves a cluster, as it last was there. Its properties are left out, since

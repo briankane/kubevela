@@ -32,6 +32,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
+	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 
 	commontypes "github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
@@ -544,4 +545,29 @@ var _ = It("ReconcileDeleteWaitsWhileOthersRequireIt", func() {
 	Expect(err).NotTo(HaveOccurred())
 	Expect(secretExists(t, r.Client, sc.Name)).To(BeFalse())
 	Expect(containsFinalizer(sc)).To(BeFalse())
+})
+
+// Its Operation runs through the registration, so the cluster is probed and kept until vela-core lets it go.
+var _ = It("ReconcileDeleteKeepsAHeldClusterConnected", func() {
+	t := GinkgoT()
+	for _, policy := range []v1beta1.SpokeDeletionPolicy{v1beta1.SpokeDeletionPolicyDetach, v1beta1.SpokeDeletionPolicyOrphan} {
+		sc := deletingSpoke("spoke", policy)
+		sc.Finalizers = append(sc.Finalizers, v1beta1.SpokeClusterRemovalFinalizer)
+		r := newTestReconciler(t, sc, gatewaySecret(sc.Name))
+
+		res, err := r.reconcileDelete(context.Background(), sc)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(res.RequeueAfter).NotTo(BeZero(), "it is looked at again")
+		Expect(secretExists(t, r.Client, sc.Name)).To(BeTrue(), "it is still registered")
+		Expect(containsFinalizer(sc)).To(BeTrue())
+
+		live := &v1beta1.SpokeCluster{}
+		Expect(r.Get(context.Background(), client.ObjectKeyFromObject(sc), live)).To(Succeed())
+		controllerutil.RemoveFinalizer(live, v1beta1.SpokeClusterRemovalFinalizer)
+		Expect(r.Update(context.Background(), live)).To(Succeed())
+		_, err = r.reconcileDelete(context.Background(), live)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(containsFinalizer(live)).To(BeFalse())
+		Expect(secretExists(t, r.Client, sc.Name)).To(Equal(policy == v1beta1.SpokeDeletionPolicyOrphan))
+	}
 })

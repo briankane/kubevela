@@ -133,8 +133,9 @@ func TestWhatAStepReadsOfACluster(t *testing.T) {
 			"planes":{},"applications":[{"name":"blog","namespace":"team"}]}`},
 	} {
 		t.Run(name, func(t *testing.T) {
-			got, err := SpokeClusterContext(ctx, cli, tc.sc)
+			is, err := Describe(ctx, cli, tc.sc)
 			require.NoError(t, err)
+			got := operation.SpokeClusterContext(tc.sc.Name, tc.sc.Namespace, is)
 			raw, err := json.Marshal(got)
 			require.NoError(t, err)
 			require.JSONEq(t, tc.want, string(raw))

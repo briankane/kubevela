@@ -81,10 +81,18 @@ func TestWhatARemovalMaySay(t *testing.T) {
 			o.Spec.Attach.Scope = v2alpha1.OperationAttachScopeApplication
 			o.Spec.Workflow.Steps = append(o.Spec.Workflow.Steps, plain(DispatchStepType))
 		}, "spec.workflow.steps[2]: Forbidden: the Application, or all of it"},
+		"of a cluster": {func(o *v2alpha1.OperationTemplate) {
+			o.Spec.Attach.Scope, o.Spec.Attach.ClusterSelector = v2alpha1.OperationAttachScopeCluster, &metav1.LabelSelector{}
+		}, ""},
+		"of a cluster, with no account": {func(o *v2alpha1.OperationTemplate) {
+			o.Spec.Attach.Scope, o.Spec.RunAs = v2alpha1.OperationAttachScopeCluster, nil
+		}, "spec.runAs.serviceAccountName: Required"},
+		"of a Tenant on some clusters": {func(o *v2alpha1.OperationTemplate) { o.Spec.Attach.ClusterSelector = &metav1.LabelSelector{} },
+			"spec.attach.clusterSelector: Forbidden"},
 		"of any component": {func(o *v2alpha1.OperationTemplate) { o.Spec.Attach.Scope = v2alpha1.OperationAttachScopeComponent },
 			"spec.attach.allowedComponentTypes: Required"},
 		"of nothing": {func(o *v2alpha1.OperationTemplate) { o.Spec.Attach.Scope = v2alpha1.OperationAttachScopeNone },
-			"attach.hook.remove is for scope Component, Application, Tenant, Project or Addon"},
+			"attach.hook.remove is for scope Component, Application, Cluster, Tenant, Project or Addon"},
 		"scope of a Tenant with no hook": {func(o *v2alpha1.OperationTemplate) {
 			o.Spec.Attach.Hook, o.Spec.Workflow.Steps = nil, o.Spec.Workflow.Steps[:1]
 		}, "give attach.hook.remove"},
@@ -253,10 +261,11 @@ func TestTheTargetIsReadWhereItIs(t *testing.T) {
 	c := fake.NewClientBuilder().WithScheme(common.Scheme).WithObjects(
 		&v1beta1.Application{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-system", Name: "addon-kafka", UID: "a"}},
 		&v1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: "acme", UID: "t"}},
+		&v1beta1.SpokeCluster{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-system", Name: "eu", UID: "c"}},
 		&v1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-tenant-acme", Name: "api", UID: "p"}},
 	).Build()
 	project := &v2alpha1.OperationTarget{Kind: v2alpha1.OperationTargetProject, Tenant: "acme", Name: "api"}
-	for uid, target := range map[types.UID]*v2alpha1.OperationTarget{"a": addonKafka, "t": tenantAcme, "p": project} {
+	for uid, target := range map[types.UID]*v2alpha1.OperationTarget{"a": addonKafka, "t": tenantAcme, "p": project, "c": {Kind: v2alpha1.OperationTargetCluster, Name: "eu"}} {
 		live, err := ReadTarget(ctx, c, "vela-system", target, uid)
 		require.NoError(t, err)
 		require.NotNil(t, live, target.Kind)
@@ -268,6 +277,7 @@ func TestTheTargetIsReadWhereItIs(t *testing.T) {
 	require.NoError(t, err)
 	require.Nil(t, live)
 	require.Equal(t, "applications", TargetResource(addonKafka).Resource)
+	require.Equal(t, "spokeclusters", TargetResource(&v2alpha1.OperationTarget{Kind: v2alpha1.OperationTargetCluster, Name: "eu"}).Resource)
 }
 
 func TestWhatTheStepsOfAnAddonsRemovalRead(t *testing.T) {
@@ -408,4 +418,74 @@ func TestWhatAnApplicationWaitsForBeforeItsRemoval(t *testing.T) {
 		names = append(names, o.Name)
 	}
 	require.Equal(t, []string{"failover", "restore"}, names)
+}
+
+func clusterRemoval(name string, labels map[string]string) *v2alpha1.OperationTemplate {
+	t := removalNamed(name, v2alpha1.OperationAttachScopeCluster)
+	if labels != nil {
+		t.Spec.Attach.ClusterSelector = &metav1.LabelSelector{MatchLabels: labels}
+	}
+	return t
+}
+
+func TestWhichTemplateIsForAClustersRemoval(t *testing.T) {
+	ctx := context.Background()
+	prod, eu := map[string]string{"env": "prod"}, map[string]string{"region": "eu"}
+	ordinary := clusterRemoval("ordinary", nil)
+	ordinary.Spec.Attach.Hook = nil
+	broken := clusterRemoval("broken", map[string]string{"not a label": "x"})
+	for name, tc := range map[string]struct {
+		templates []client.Object
+		want, err string
+	}{
+		"none":                  {},
+		"one for every cluster": {templates: []client.Object{clusterRemoval("all", nil)}, want: "all"},
+		"the one that matches":  {templates: []client.Object{clusterRemoval("prod", prod), clusterRemoval("dev", map[string]string{"env": "dev"})}, want: "prod"},
+		"one that is no hook":   {templates: []client.Object{ordinary}},
+		"one for other things":  {templates: []client.Object{removalNamed("goodbye", v2alpha1.OperationAttachScopeTenant), applicationRemoval("backup", nil)}},
+		"two": {templates: []client.Object{clusterRemoval("prod", prod), clusterRemoval("eu", eu)},
+			err: "more than one OperationTemplate in vela-system is for the removal of cluster eu-1: eu, prod"},
+		"one that cannot be read": {templates: []client.Object{broken}, err: "OperationTemplate broken: invalid clusterSelector"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := fake.NewClientBuilder().WithScheme(common.Scheme).WithObjects(tc.templates...).Build()
+			got, err := FindClusterRemoval(ctx, c, &v1beta1.SpokeCluster{ObjectMeta: metav1.ObjectMeta{Name: "eu-1", Labels: map[string]string{"env": "prod", "region": "eu"}}})
+			if tc.err != "" {
+				require.ErrorContains(t, err, tc.err)
+				return
+			}
+			require.NoError(t, err)
+			if tc.want == "" {
+				require.Nil(t, got)
+				return
+			}
+			require.Equal(t, tc.want, got.Name)
+		})
+	}
+	all, some := clusterRemoval("all", nil), clusterRemoval("prod", prod)
+	c := fake.NewClientBuilder().WithScheme(common.Scheme).WithObjects(all, some, applicationRemoval("backup", nil)).Build()
+	for tmpl, want := range map[*v2alpha1.OperationTemplate]string{all: "", some: "", clusterRemoval("each", nil): "all"} {
+		also, err := RemovesAnyAlso(ctx, c, tmpl)
+		require.NoError(t, err)
+		require.Equal(t, want, also, tmpl.Name)
+		also, err = RemovesAlso(ctx, c, tmpl)
+		require.NoError(t, err)
+		require.Empty(t, also, "two may match only some clusters")
+	}
+}
+
+func TestTheOperationOfAClustersRemoval(t *testing.T) {
+	removed := v2alpha1.OperationRemoved{UID: "1", Namespace: "infra", Cluster: &v2alpha1.OperationRemovedCluster{Destroyed: true}}
+	op := NewRemoval("export", v2alpha1.OperationTarget{Kind: v2alpha1.OperationTargetCluster, Name: "eu"}, removed)
+	require.Equal(t, "infra", op.Namespace, "its own people may see it there")
+	require.Equal(t, []string{"eu"}, op.Spec.Clusters)
+	require.Regexp(t, "^remove-eu-[0-9a-f]+$", op.Name)
+	of, err := ClustersOfChange(context.Background(), nil, op)
+	require.NoError(t, err)
+	require.Equal(t, []string{"eu"}, of)
+
+	got := RemovalContext(op.Spec.Target, &removed)
+	require.Equal(t, map[string]interface{}{"namespace": "infra", "destroyed": true}, got)
+	schema := cuecontext.New().CompileString(RemovalContextSchema(v2alpha1.OperationAttachScopeCluster))
+	require.NoError(t, schema.Unify(schema.Context().Encode(got)).Validate(cue.Concrete(true)))
 }

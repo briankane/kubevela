@@ -61,9 +61,9 @@ func self(sc *v1beta1.SpokeCluster) client.Object {
 }
 
 // finalizer changes sc's finalizers and nothing else of it.
-func (r *Reconciler) finalizer(ctx context.Context, sc *v1beta1.SpokeCluster, change func(o client.Object, finalizer string) bool) error {
+func (r *Reconciler) finalizer(ctx context.Context, sc *v1beta1.SpokeCluster, name string, change func(o client.Object, finalizer string) bool) error {
 	was, status := sc.DeepCopy(), sc.Status.DeepCopy()
-	change(sc, Finalizer)
+	change(sc, name)
 	err := clusterrequires.Patch(ctx, r.Client, sc, was, true)
 	sc.Status = *status
 	return err
