@@ -122,3 +122,43 @@ func TestWhatWaitsIsNeitherDeletedNorLetGoOf(t *testing.T) {
 	require.NoError(t, err)
 	require.Nil(t, there("db"))
 }
+
+func TestWhatIsMovedIsAskedAboutAndNotCollected(t *testing.T) {
+	ctx, now := context.Background(), metav1.Now()
+	labels := map[string]string{oam.LabelAppName: "shop", oam.LabelAppNamespace: "team"}
+	record := func(name string) v1beta1.ManagedResource {
+		mr := v1beta1.ManagedResource{}
+		mr.APIVersion, mr.Kind, mr.Namespace, mr.Name, mr.Component = "v1", "ConfigMap", "team", name, name
+		return mr
+	}
+	kept, deleted := record("kept"), record("deleted")
+	kept.SkipGC, deleted.Deleted = true, true
+	is := &v1beta1.ResourceTracker{ObjectMeta: metav1.ObjectMeta{Name: "v1", Finalizers: []string{resourcetracker.Finalizer}}}
+	is.Spec.ManagedResources = []v1beta1.ManagedResource{record("db"), record("web"), record("going"), record("missing"), kept, deleted}
+	objs := []client.Object{is}
+	for _, name := range []string{"db", "web", "going", "kept", "deleted"} {
+		cm := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Namespace: "team", Name: name, Labels: labels}}
+		if name == "going" {
+			cm.DeletionTimestamp, cm.Finalizers = &now, []string{"x/y"}
+		}
+		objs = append(objs, cm)
+	}
+	cli := fake.NewClientBuilder().WithScheme(common.Scheme).WithObjects(objs...).Build()
+	owner := newAppOwner(&v1beta1.Application{ObjectMeta: metav1.ObjectMeta{Name: "shop", Namespace: "team"}})
+	asked := func(options ...GCOption) []string {
+		var of []string
+		h := &resourceKeeper{Client: cli, owner: owner, cache: newResourceCache(cli, owner), _currentRT: is}
+		_, _, err := h.garbageCollect(ctx, newGCConfig(append(options, DisableLegacyGCOption{},
+			WaitGCOption(func(_ resourcetracker.Trackers, doomed []Doomed) (func(v1beta1.ManagedResource) bool, error) {
+				for _, d := range doomed {
+					of = append(of, d.Resource.Name)
+				}
+				return func(v1beta1.ManagedResource) bool { return false }, nil
+			}))...))
+		require.NoError(t, err)
+		return of
+	}
+	require.Empty(t, asked())
+	require.Equal(t, []string{"db"}, asked(MovedGCOption(func(mr v1beta1.ManagedResource) bool { return mr.Name != "web" })))
+	require.NoError(t, cli.Get(ctx, client.ObjectKey{Namespace: "team", Name: "db"}, &corev1.ConfigMap{}), "its owner deletes it")
+}

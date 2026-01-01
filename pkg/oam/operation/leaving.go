@@ -19,9 +19,11 @@ package operation
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
@@ -29,6 +31,7 @@ import (
 	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
 	"github.com/oam-dev/kubevela/apis/types"
@@ -208,10 +211,50 @@ func LeavingOf(ctx context.Context, cli client.Reader, app *v1beta1.Application)
 	return out, nil
 }
 
+// aboutToAsk is how long after placement took a component off a cluster its Operation is there, if there is one for it.
+const aboutToAsk = time.Minute
+
+// LeavingWaits is what keeps cluster as it is while components of app leave it, or "": their Operations that have yet to let them
+// go, or that could not be created.
+func LeavingWaits(ctx context.Context, cli client.Reader, app *v1beta1.Application, cluster string) (string, error) {
+	ops, err := LeavingOf(ctx, cli, app)
+	if err != nil {
+		return "", err
+	}
+	listed := map[string]bool{}
+	for _, l := range app.Status.Leaving {
+		if clusterName(l.Cluster) != clusterName(cluster) {
+			continue
+		}
+		if l.State == common.LeavingRefused {
+			return l.Message, nil
+		}
+		listed[l.Operation] = true
+	}
+	for _, name := range slices.Sorted(maps.Keys(ops)) {
+		op := ops[name]
+		left := LeftOf(op)
+		if clusterName(left.Cluster) != clusterName(cluster) || RemovalLetGo(op) || endedBy(op, app) {
+			continue
+		}
+		since, moved := Moved(app, left.Component, cluster)
+		// One that is over may have been for an earlier time.
+		if !op.IsTerminal() || listed[name] || moved && !op.CreationTimestamp.Before(&since) {
+			return standing(op).Message, nil
+		}
+	}
+	for _, p := range app.Status.Placements {
+		if since, moved := Moved(app, p.Component, cluster); moved && time.Since(since.Time) < aboutToAsk {
+			return "component " + p.Component + " is about to leave", nil
+		}
+	}
+	return "", nil
+}
+
 // HoldLeaving is how the removal of left stands with its Operation, which it starts if one of templates is for it. ops are what
 // LeavingOf gives, to which it adds that. made is when the newest of what left has was created: what an Operation let go before
-// then was there before. placed is when app was last rolled out with it there: an Operation from before then was for an earlier
-// change, that was taken back.
+// then was there before. placed is when app was last rolled out with it there, or when placement took it off: an Operation from
+// before then was for an earlier change, that was taken back.
 func HoldLeaving(ctx context.Context, cli client.Client, app *v1beta1.Application, left Left, made, placed metav1.Time, ops map[string]*v2alpha1.Operation, templates []*v2alpha1.OperationTemplate) (Hold, string, error) {
 	op := NewLeaving("", app, left, 0)
 	for again := 1; ops[op.Name] != nil && overBefore(ops[op.Name], app, made, placed); again++ {
@@ -254,7 +297,7 @@ func overBefore(op *v2alpha1.Operation, app *v1beta1.Application, made, placed m
 	}
 	switch {
 	case op.Status.Skipped != nil:
-		return op.Status.Skipped.Time.Before(&made)
+		return op.Status.Skipped.Time.Before(&made) || op.Status.Skipped.Time.Before(&placed)
 	case op.Status.Phase == v2alpha1.OperationPhaseSucceeded && op.Status.CompletionTime != nil:
 		return op.Status.CompletionTime.Before(&made)
 	}
@@ -280,8 +323,34 @@ func PlacementsOf(ctx context.Context, cli client.Client, app *v1beta1.Applicati
 	return nil, nil
 }
 
+// Moved reports whether app's placement took component off cluster, where it is until it is removed, and since when. One with no
+// time may be on the cluster for another reason still, and has not moved.
+func Moved(app *v1beta1.Application, component, cluster string) (metav1.Time, bool) {
+	var since metav1.Time
+	moved := false
+	for _, p := range app.Status.Placements {
+		if component == "" || p.Component != component {
+			continue
+		}
+		if slices.Contains(p.Clusters, clusterName(cluster)) {
+			return metav1.Time{}, false
+		}
+		if at, settled := p.LeavingSince[clusterName(cluster)]; settled && slices.Contains(p.Leaving, clusterName(cluster)) {
+			moved = true
+			if since.Before(&at) {
+				since = at
+			}
+		}
+	}
+	return since, moved
+}
+
 // StillThere is what a cluster still has of left, a component of app that was let go, such as "ConfigMap db", or "".
 func StillThere(ctx context.Context, cli client.Client, app *v1beta1.Application, left Left) (string, error) {
+	if _, moved := Moved(app, left.Component, left.Cluster); moved && app.DeletionTimestamp == nil {
+		// KubeVela says so for as long as anything of it is there. Its tracker no longer says whose a resource is once that is deleted.
+		return "what " + left.Component + " has", nil
+	}
 	tracked := appkeeper.NewAppResourceTracker(app)
 	trackers, err := tracked.LoadTrackers(ctx, cli)
 	if err != nil {
@@ -333,9 +402,13 @@ func IsPrimary(mr *v1beta1.ManagedResource) bool {
 	return !mr.Deleted && mr.Component != "" && (mr.Trait == "" || mr.Trait == definition.AuxiliaryWorkload)
 }
 
-// Placed is what app's trackers have component as, in cluster, for the revision that is rolled out.
-func Placed(trackers resourcetracker.Trackers, component, cluster string) []v1beta1.ManagedResource {
+// Placed is what app's trackers have component as, in cluster, for the revision that is rolled out. That is nothing where app's
+// placement took it off the cluster.
+func Placed(app *v1beta1.Application, trackers resourcetracker.Trackers, component, cluster string) []v1beta1.ManagedResource {
 	var out []v1beta1.ManagedResource
+	if _, moved := Moved(app, component, cluster); moved {
+		return nil
+	}
 	add := func(rt *v1beta1.ResourceTracker, is func(*v1beta1.ManagedResource) bool) {
 		if rt == nil || rt.DeletionTimestamp != nil {
 			return
@@ -362,17 +435,17 @@ func stays(ctx context.Context, cli client.Client, op *v2alpha1.Operation, app *
 	}
 	left := LeftOf(op)
 	for _, c := range rev.Spec.Application.Spec.Components {
-		if c.Name == left.Component && Back(trackers, left, c.Type) {
+		if c.Name == left.Component && Back(app, trackers, left, c.Type) {
 			return fmt.Sprintf("%s is no longer to be removed from cluster %s: Application %s has it there again", left.Component, left.Cluster, app.Name), nil
 		}
 	}
 	return "", nil
 }
 
-// Back reports whether left, which is of an Application that is not being deleted, is placed where it was after all, as trackers
-// have it. now is the type the component is of.
-func Back(trackers resourcetracker.Trackers, left Left, now string) bool {
-	return SameType(left.Is.Type, now) && slices.ContainsFunc(Placed(trackers, left.Component, left.Cluster), func(mr v1beta1.ManagedResource) bool {
+// Back reports whether left, which is of app, that is not being deleted, is placed where it was after all, as trackers have it.
+// now is the type the component is of.
+func Back(app *v1beta1.Application, trackers resourcetracker.Trackers, left Left, now string) bool {
+	return SameType(left.Is.Type, now) && slices.ContainsFunc(Placed(app, trackers, left.Component, left.Cluster), func(mr v1beta1.ManagedResource) bool {
 		return mr.Namespace == left.Is.Namespace || left.Is.Namespace == ""
 	})
 }

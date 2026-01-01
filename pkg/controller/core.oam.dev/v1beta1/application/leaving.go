@@ -22,6 +22,7 @@ import (
 	"slices"
 
 	"github.com/crossplane/crossplane-runtime/v2/pkg/meta"
+	workflowv1alpha1 "github.com/kubevela/workflow/api/v1alpha1"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -53,6 +54,9 @@ type leavings struct {
 	ctx context.Context //nolint:containedctx // the pass that asks acts as the Application's requester
 	cli client.Client
 	app *v1beta1.Application
+	// stored is app as the reconcile read it, and services are what is placed in it.
+	stored   *v1beta1.Application
+	services []common.ApplicationComponentStatus
 
 	trackers   resourcetracker.Trackers
 	revisions  []v1beta1.ApplicationRevision
@@ -63,6 +67,8 @@ type leavings struct {
 
 	// waits are the resources that stay as they are, by key.
 	waits map[string]bool
+	// asked is whether waits is known.
+	asked bool
 }
 
 // leavingsOf is nil where nothing of h's Application waits for an Operation: Operations are off, it is the platform's own, or
@@ -71,7 +77,8 @@ func (h *AppHandler) leavingsOf(ctx context.Context) *leavings {
 	if !utilfeature.DefaultMutableFeatureGate.Enabled(features.EnableOperations) || DisableAllApplicationRevision || h.app.Namespace == oam.SystemDefinitionNamespace {
 		return nil
 	}
-	l := &leavings{ctx: multicluster.ContextWithClusterName(ctx, multicluster.ClusterLocalName), cli: h.Client, app: h.app, waits: map[string]bool{}}
+	l := &leavings{ctx: multicluster.ContextWithClusterName(ctx, multicluster.ClusterLocalName), cli: h.Client, app: h.app, services: h.services, waits: map[string]bool{}}
+	l.stored, _ = originalAppFrom(ctx)
 	if h.apiReader != nil {
 		l.cli = cache.PastCache(h.Client, h.apiReader)
 	}
@@ -88,10 +95,11 @@ func (l *leavings) ask(trackers resourcetracker.Trackers, doomed []resourcekeepe
 	if err := l.takeBack(); err != nil {
 		return nil, err
 	}
-	held, err := l.held(doomed)
+	held, err := l.held(slices.DeleteFunc(doomed, func(d resourcekeeper.Doomed) bool { return d.Tracker.DeletionTimestamp == nil && !l.due(d.Resource) }))
 	if err != nil {
 		return nil, err
 	}
+	l.asked = true
 	l.app.Status.Leaving = held
 	l.sayHeld(held)
 	return l.has, nil
@@ -99,6 +107,45 @@ func (l *leavings) ask(trackers resourcetracker.Trackers, doomed []resourcekeepe
 
 // has reports whether mr waits.
 func (l *leavings) has(mr v1beta1.ManagedResource) bool { return l != nil && l.waits[mr.ResourceKey()] }
+
+// movedOff reports whether mr, which a tracker that stays has, is of a component that placement took off mr's cluster. The hub
+// has to have that stored: an Operation reads there whether its component is back.
+func (l *leavings) movedOff(mr v1beta1.ManagedResource) bool {
+	if l.app.DeletionTimestamp != nil || l.stored == nil || mr.Component == "" {
+		return false
+	}
+	since, moved := operation.Moved(l.app, mr.Component, mr.Cluster)
+	was, stored := operation.Moved(l.stored, mr.Component, mr.Cluster)
+	// A step that names clusters itself may have put it there in this run.
+	return moved && stored && since.Equal(&was) && !slices.ContainsFunc(l.services, func(s common.ApplicationComponentStatus) bool {
+		return s.Name == mr.Component && normaliseCluster(s.Cluster) == normaliseCluster(mr.Cluster)
+	})
+}
+
+// due reports whether mr, which moves, is to go now, or has an Operation already. It goes once the component is up where it went,
+// which it is when the workflow has succeeded.
+func (l *leavings) due(mr v1beta1.ManagedResource) bool {
+	if wf := l.app.Status.Workflow; wf != nil && wf.Finished && wf.Phase == workflowv1alpha1.WorkflowStateSucceeded {
+		return true
+	}
+	for _, op := range l.ops {
+		if left := operation.LeftOf(op); !op.IsTerminal() && left.Component == mr.Component && left.Cluster == normaliseCluster(mr.Cluster) {
+			return true
+		}
+	}
+	return false
+}
+
+// frees reports whether mr, of a component that placement took off mr's cluster, may be deleted.
+func (l *leavings) frees(mr v1beta1.ManagedResource) bool {
+	return l == nil || l.asked && l.movedOff(mr) && l.due(mr) && !l.has(mr)
+}
+
+// movedAway reports whether mr is of a component that placement took off mr's cluster, where it is only until it is removed.
+func (h *AppHandler) movedAway(mr v1beta1.ManagedResource) bool {
+	_, moved := operation.Moved(h.app, mr.Component, mr.Cluster)
+	return moved
+}
 
 // others are those of resources that wait for no Operation.
 func (l *leavings) others(resources []v1beta1.ManagedResource) []v1beta1.ManagedResource {
@@ -132,7 +179,8 @@ type leaver struct {
 	operation.Left
 	// made is when the newest of it was created.
 	made metav1.Time
-	// placed is when the newest tracker that has it there was created, as the Application was rolled out.
+	// placed is when the newest tracker that has it there was created, as the Application was rolled out, or when placement took
+	// it off the cluster.
 	placed metav1.Time
 	// generation is of the Application, when it was last dispatched there.
 	generation int64
@@ -228,6 +276,11 @@ func (l *leavings) leavers(doomed []resourcekeeper.Doomed) ([]*leaver, error) {
 		if placed := d.Tracker.CreationTimestamp; of.placed.Before(&placed) {
 			of.placed = placed
 		}
+		if l.movedOff(d.Resource) {
+			if since, _ := operation.Moved(l.app, d.Resource.Component, d.Resource.Cluster); of.placed.Before(&since) {
+				of.placed = since
+			}
+		}
 	}
 	for _, of := range out {
 		of.Is.Revision = l.askedFor(of.Left)
@@ -289,7 +342,7 @@ func (l *leavings) left(d *resourcekeeper.Doomed) (*operation.Left, error) {
 
 	var stays []v1beta1.ManagedResource
 	if l.app.DeletionTimestamp == nil {
-		stays = operation.Placed(l.trackers, left.Component, left.Cluster)
+		stays = operation.Placed(l.app, l.trackers, left.Component, left.Cluster)
 	}
 	if len(stays) == 0 {
 		left.Is.Namespace = l.namespaceOf(was, mr)
@@ -311,15 +364,19 @@ func (l *leavings) left(d *resourcekeeper.Doomed) (*operation.Left, error) {
 	return left, nil
 }
 
-// going is what the trackers that are to go have of component itself in cluster.
+// going is what is to go of component itself in cluster: what the trackers that go have, and what is left where it was moved from.
 func (l *leavings) going(component, cluster string) []v1beta1.ManagedResource {
 	var out []v1beta1.ManagedResource
 	for _, rt := range append(slices.Clone(l.trackers.History), l.trackers.Current, l.trackers.Root) {
-		if rt == nil || rt.DeletionTimestamp == nil {
+		if rt == nil {
 			continue
 		}
 		for i := range rt.Spec.ManagedResources {
-			if mr := &rt.Spec.ManagedResources[i]; operation.IsPrimary(mr) && mr.Component == component && (cluster == "" || normaliseCluster(mr.Cluster) == cluster) {
+			mr := &rt.Spec.ManagedResources[i]
+			if rt.DeletionTimestamp == nil && !l.movedOff(*mr) {
+				continue
+			}
+			if operation.IsPrimary(mr) && mr.Component == component && (cluster == "" || normaliseCluster(mr.Cluster) == cluster) {
 				out = append(out, *mr)
 			}
 		}

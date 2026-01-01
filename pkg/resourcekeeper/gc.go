@@ -64,6 +64,8 @@ type gcConfig struct {
 
 	keep KeepGCOption
 	wait WaitGCOption
+	// moved is what goes though its tracker stays, or nil.
+	moved MovedGCOption
 }
 
 func newGCConfig(options ...GCOption) *gcConfig {
@@ -573,15 +575,22 @@ func deleteManagedResource(ctx context.Context, cli client.Client, mr v1beta1.Ma
 	return false, nil
 }
 
-// askWhatWaits asks which of what Finalize would delete is to wait.
+// askWhatWaits asks which of what Finalize would delete, or the owner as it was moved, is to wait.
 func (h *gcHandler) askWhatWaits(ctx context.Context) error {
 	ctx = h.asRequester(ctx)
 	var doomed []Doomed
 	for _, rt := range append(append([]*v1beta1.ResourceTracker{}, h._historyRTs...), h._currentRT, h._rootRT) {
-		if rt == nil || rt.GetDeletionTimestamp() == nil || !meta.FinalizerExists(rt, resourcetracker.Finalizer) {
+		if rt == nil {
+			continue
+		}
+		stays := rt.GetDeletionTimestamp() == nil
+		if stays && h.cfg.moved == nil || !stays && !meta.FinalizerExists(rt, resourcetracker.Finalizer) {
 			continue
 		}
 		for _, mr := range rt.Spec.ManagedResources {
+			if stays && (mr.Deleted || !h.cfg.moved(mr)) {
+				continue
+			}
 			entry := h.cache.get(ctx, mr)
 			// One that cannot be read is not deleted either.
 			if entry.gcExecutorRT != rt || entry.err != nil || !entry.exists || entry.obj.GetDeletionTimestamp() != nil {

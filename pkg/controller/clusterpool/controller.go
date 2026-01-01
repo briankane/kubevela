@@ -38,6 +38,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	utilrand "k8s.io/apimachinery/pkg/util/rand"
 	"k8s.io/apimachinery/pkg/util/validation"
+	utilfeature "k8s.io/apiserver/pkg/util/feature"
 	"k8s.io/klog/v2"
 	"k8s.io/utils/ptr"
 	ctrl "sigs.k8s.io/controller-runtime"
@@ -56,12 +57,14 @@ import (
 	"github.com/oam-dev/kubevela/pkg/controller/clusterrollout"
 	"github.com/oam-dev/kubevela/pkg/definition/celexpr"
 	"github.com/oam-dev/kubevela/pkg/definition/propexpr"
+	"github.com/oam-dev/kubevela/pkg/features"
 	"github.com/oam-dev/kubevela/pkg/oam"
 	"github.com/oam-dev/kubevela/pkg/oam/clustercredential"
 	"github.com/oam-dev/kubevela/pkg/oam/clusterdata"
 	poolmember "github.com/oam-dev/kubevela/pkg/oam/clusterpool"
 	"github.com/oam-dev/kubevela/pkg/oam/clusterrequires"
 	"github.com/oam-dev/kubevela/pkg/oam/minclusters"
+	"github.com/oam-dev/kubevela/pkg/oam/operation"
 	"github.com/oam-dev/kubevela/pkg/oam/placeagain"
 )
 
@@ -578,7 +581,15 @@ func (r *Reconciler) drain(ctx context.Context, pool *v1beta1.ClusterPool, m *me
 	if t := pool.Spec.DrainTimeout; t != nil {
 		timeout = t.Duration
 	}
-	if time.Since(since) > timeout {
+	there, err := r.on(ctx, sc)
+	if err != nil {
+		return false, err
+	}
+	waits, err := r.waits(ctx, there, m.name)
+	if err != nil {
+		return false, err
+	}
+	if time.Since(since) > timeout && len(waits) == 0 {
 		return true, nil
 	}
 	record, err := placeagain.Record(ctx, r.Client, m.name)
@@ -597,10 +608,6 @@ func (r *Reconciler) drain(ctx context.Context, pool *v1beta1.ClusterPool, m *me
 	if err != nil {
 		return false, err
 	}
-	there, err := r.on(ctx, sc)
-	if err != nil {
-		return false, err
-	}
 	if err := placeagain.Run(ctx, r.Client, closed, func(app *v1beta1.Application) bool { return there[client.ObjectKeyFromObject(app)] != nil }); err != nil {
 		return false, err
 	}
@@ -610,6 +617,8 @@ func (r *Reconciler) drain(ctx context.Context, pool *v1beta1.ClusterPool, m *me
 		switch {
 		case err != nil:
 			still = append(still, app.String()+" ("+err.Error()+")")
+		case waits[app] != "":
+			still = append(still, app.String()+" ("+waits[app]+")")
 		case !gone:
 			still = append(still, app.String())
 		}
@@ -617,6 +626,32 @@ func (r *Reconciler) drain(ctx context.Context, pool *v1beta1.ClusterPool, m *me
 	slices.Sort(still)
 	m.message = "moving Applications off: " + strings.Join(still, ", ")
 	return len(still) == 0, nil
+}
+
+// waits is what the Operations of the Applications there say has to be over before the cluster named name may go, by Application.
+// It is read past the cache, since there is no going back once a cluster is deleted.
+func (r *Reconciler) waits(ctx context.Context, there map[client.ObjectKey][]v1beta1.ManagedResource, name string) (map[client.ObjectKey]string, error) {
+	if !utilfeature.DefaultMutableFeatureGate.Enabled(features.EnableOperations) {
+		return nil, nil
+	}
+	out := map[client.ObjectKey]string{}
+	for key := range there {
+		app := &v1beta1.Application{}
+		if err := r.APIReader.Get(ctx, key, app); err != nil {
+			if apierrors.IsNotFound(err) {
+				continue
+			}
+			return nil, err
+		}
+		why, err := operation.LeavingWaits(ctx, r.APIReader, app, name)
+		if err != nil {
+			return nil, err
+		}
+		if why != "" {
+			out[key] = why
+		}
+	}
+	return out, nil
 }
 
 func (r *Reconciler) annotate(ctx context.Context, o client.Object, key, value string) error {
