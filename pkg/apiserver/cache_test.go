@@ -36,12 +36,16 @@ func TestWhatIsReadFromTheCache(t *testing.T) {
 		return fake.NewClientBuilder().WithScheme(common.Scheme).WithObjects(
 			&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: name}}, &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "ns"}}).Build()
 	}
-	c := newCaching(hub("live"), hub("cached"))
+	c := newCaching(hub("live"), hub("cached"), hub("elsewhere"))
 	require.NoError(t, c.Get(ctx, client.ObjectKey{Name: "cached"}, &corev1.Namespace{}))
 	var all corev1.NamespaceList
 	require.NoError(t, c.List(ctx, &all))
 	require.Equal(t, "cached", all.Items[0].Name)
 	require.NoError(t, c.Get(ctx, client.ObjectKey{Namespace: "ns", Name: "live"}, &corev1.Secret{}), "a Secret is never held")
 	spoke := multicluster.WithCluster(ctx, "spoke")
-	require.NoError(t, c.Get(spoke, client.ObjectKey{Name: "live"}, &corev1.Namespace{}), "the cache is the hub's")
+	require.NoError(t, c.Get(spoke, client.ObjectKey{Name: "elsewhere"}, &corev1.Namespace{}), "the cache is the hub's")
+	require.NoError(t, c.Get(spoke, client.ObjectKey{Namespace: "ns", Name: "elsewhere"}, &corev1.Secret{}), "live reads only the hub")
+	var there corev1.SecretList
+	require.NoError(t, c.List(spoke, &there))
+	require.Equal(t, "elsewhere", there.Items[0].Name)
 }

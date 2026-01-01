@@ -52,15 +52,16 @@ var cachedTypes = []struct {
 	{&v1beta1.SourceDefinition{}, &v1beta1.SourceDefinitionList{}},
 }
 
-// caching reads cachedTypes from a cache of the hub, and everything else, and any other cluster, as live does.
+// caching reads cachedTypes from a cache of the hub, everything else there as live does, and any other cluster through clusters.
 type caching struct {
 	client.Client
-	cache  client.Reader
-	cached map[reflect.Type]bool
+	cache    client.Reader
+	clusters client.Reader
+	cached   map[reflect.Type]bool
 }
 
-func newCaching(live client.Client, reader client.Reader) client.Client {
-	c := &caching{Client: live, cache: reader, cached: map[reflect.Type]bool{}}
+func newCaching(live client.Client, reader, clusters client.Reader) client.Client {
+	c := &caching{Client: live, cache: reader, clusters: clusters, cached: map[reflect.Type]bool{}}
 	for _, t := range cachedTypes {
 		c.cached[reflect.TypeOf(t.obj)], c.cached[reflect.TypeOf(t.list)] = true, true
 	}
@@ -69,7 +70,10 @@ func newCaching(live client.Client, reader client.Reader) client.Client {
 
 func (c *caching) reader(ctx context.Context, obj interface{}) client.Reader {
 	cluster, _ := multicluster.ClusterFrom(ctx)
-	if c.cached[reflect.TypeOf(obj)] && multicluster.IsLocal(cluster) {
+	if !multicluster.IsLocal(cluster) {
+		return c.clusters
+	}
+	if c.cached[reflect.TypeOf(obj)] {
 		return c.cache
 	}
 	return c.Client
