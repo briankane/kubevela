@@ -1,0 +1,15 @@
+apiVersion: core.oam.dev/v1alpha1
+kind: ActionDefinition
+metadata:
+  annotations:
+    definition.oam.dev/description: Takes the Application back to the last revision that succeeded.
+  name: rollback
+  namespace: vela-system
+spec:
+  templates:
+    main.cue: |
+      import "vela/application"
+
+      parameter: close({})
+
+      rollback: application.#Rollback & {$params: parameter}
