@@ -186,10 +186,16 @@ func FindClusterRemoval(ctx context.Context, cli client.Reader, sc *v1beta1.Spok
 // HoldsClusterRemoval reports whether the removal of sc is to wait: some template is for it, or may be, where its selector can't
 // be read.
 func HoldsClusterRemoval(ctx context.Context, cli client.Reader, sc *v1beta1.SpokeCluster) (bool, error) {
+	found, err := ClusterRemovals(ctx, cli, sc)
+	return len(found) > 0, err
+}
+
+// ClusterRemovals are the templates that are for the removal of sc, or may be, where their selector can't be read.
+func ClusterRemovals(ctx context.Context, cli client.Reader, sc *v1beta1.SpokeCluster) ([]*v2alpha1.OperationTemplate, error) {
 	found, err := removals(ctx, cli, v2alpha1.OperationAttachScopeCluster, "")
-	return slices.ContainsFunc(found, func(t *v2alpha1.OperationTemplate) bool {
+	return slices.DeleteFunc(found, func(t *v2alpha1.OperationTemplate) bool {
 		ok, err := MatchesCluster(sc, &t.Spec.Attach)
-		return ok || err != nil
+		return !ok && err == nil
 	}), err
 }
 

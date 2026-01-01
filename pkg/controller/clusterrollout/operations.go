@@ -51,13 +51,14 @@ func (f *fleet) poolOf(sc *v1beta1.SpokeCluster) (*v1beta1.ClusterPool, error) {
 }
 
 // beforeUpdate runs what the pool of sc has before an update, and says whether sc, which stands for c, may be moved. It has as
-// long as it takes: the step's timeout is from when c is moved.
+// long as it takes: the step's timeout is from when c is moved. Each rollout runs it once: what ran for an earlier one that never
+// moved sc may be long ago.
 func (f *fleet) beforeUpdate(w *wave, c *v1beta1.ClusterRolloutCluster, sc *v1beta1.SpokeCluster) (bool, error) {
 	pool, err := f.poolOf(sc)
 	if err != nil || pool == nil {
 		return err == nil, err
 	}
-	is, err := f.runner().BeforeUpdate(f.ctx, pool, sc, c.To)
+	is, err := f.runner().BeforeUpdate(f.ctx, pool, sc, c.To+" "+string(f.ro.UID))
 	if err != nil {
 		return false, err
 	}
@@ -66,12 +67,22 @@ func (f *fleet) beforeUpdate(w *wave, c *v1beta1.ClusterRolloutCluster, sc *v1be
 		w.waiting = append(w.waiting, c.Name+": "+is.Says)
 		return false, nil
 	}
+	return true, nil
+}
+
+// updating notes that sc is updated, for what its pool runs after that. It goes just ahead of the move, once nothing holds it: a
+// cluster that is never moved has nothing to run after.
+func (f *fleet) updating(sc *v1beta1.SpokeCluster) error {
+	pool, err := f.poolOf(sc)
+	if err != nil || pool == nil {
+		return err
+	}
 	was := sc.DeepCopy()
 	poolops.Updated(pool, sc)
 	if maps.Equal(was.Annotations, sc.Annotations) {
-		return true, nil
+		return nil
 	}
-	return true, clusterrequires.Patch(f.ctx, f.Client, sc, was, true)
+	return clusterrequires.Patch(f.ctx, f.Client, sc, was, true)
 }
 
 // mayUpgrade is whether the platform's Operation for the upgrade of sc, which stands for c, has let it go, which it starts. As

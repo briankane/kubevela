@@ -68,6 +68,10 @@ func TestAHeldApplicationKeepsItsFinalizer(t *testing.T) {
 	skipped := func(o *v2alpha1.Operation) {
 		o.Status.Phase, o.Status.Skipped = v2alpha1.OperationPhaseCancelled, &v2alpha1.OperationSkipped{}
 	}
+	started := func(o *v2alpha1.Operation) {
+		o.Status.Phase = v2alpha1.OperationPhaseFailed
+		o.Status.Template = &v2alpha1.OperationTemplateSnapshot{Namespace: "vela-system", Name: o.Spec.Template}
+	}
 	for name, tc := range map[string]struct {
 		addon     bool
 		held      corev1.ConditionStatus
@@ -80,26 +84,33 @@ func TestAHeldApplicationKeepsItsFinalizer(t *testing.T) {
 		warned    bool
 		keepsOurs bool
 		leaves    bool
+		gone      bool
 	}{
-		"by somebody":                         {there: []client.Object{backup}, op: func(*v2alpha1.Operation) {}, refused: true},
-		"by who may skip the template":        {there: []client.Object{backup}, op: func(*v2alpha1.Operation) {}, as: "ivy", template: "backup"},
-		"by who may skip another":             {there: []client.Object{backup}, op: func(*v2alpha1.Operation) {}, as: "ivy", template: "drain", refused: true},
-		"with no Operation yet":               {there: []client.Object{backup}, refused: true},
-		"with two templates, one of theirs":   {there: []client.Object{backup, template("other", v2alpha1.OperationAttachScopeApplication, "")}, as: "ivy", template: "backup", refused: true},
-		"once the template is gone":           {},
-		"once the Operation is skipped":       {there: []client.Object{backup}, op: skipped},
-		"let go":                              {there: []client.Object{backup}, held: corev1.ConditionFalse},
-		"never held":                          {there: []client.Object{backup}, held: corev1.ConditionUnknown},
-		"of another finalizer":                {there: []client.Object{backup}, keepsOurs: true},
-		"on a hub that only audits":           {there: []client.Object{backup}, mode: access.ModeAudit, warned: true},
-		"of an addon by somebody":             {addon: true, there: []client.Object{drain}, op: func(*v2alpha1.Operation) {}, refused: true},
-		"of an addon by who may skip it":      {addon: true, there: []client.Object{drain}, op: func(*v2alpha1.Operation) {}, as: "ivy", template: "drain"},
-		"of an addon with no Operation yet":   {addon: true, there: []client.Object{drain}, refused: true},
-		"of an addon that no template is for": {addon: true, there: []client.Object{backup}},
-		"with a component held, by somebody":  {leaves: true, there: []client.Object{dump}, op: func(*v2alpha1.Operation) {}, refused: true},
-		"with one held, by who may skip it":   {leaves: true, there: []client.Object{dump}, op: func(*v2alpha1.Operation) {}, as: "ivy", template: "dump"},
-		"with one held by no Operation yet":   {leaves: true, there: []client.Object{dump}, as: "ivy", template: "backup", refused: true},
-		"with one held that is skipped":       {leaves: true, there: []client.Object{dump}, op: skipped},
+		"by somebody":                                            {there: []client.Object{backup}, op: func(*v2alpha1.Operation) {}, refused: true},
+		"by who may skip the template":                           {there: []client.Object{backup}, op: func(*v2alpha1.Operation) {}, as: "ivy", template: "backup"},
+		"by who may skip another":                                {there: []client.Object{backup}, op: func(*v2alpha1.Operation) {}, as: "ivy", template: "drain", refused: true},
+		"with no Operation yet":                                  {there: []client.Object{backup}, refused: true},
+		"with two templates, one of theirs":                      {there: []client.Object{backup, template("other", v2alpha1.OperationAttachScopeApplication, "")}, as: "ivy", template: "backup", refused: true},
+		"once the template is gone":                              {},
+		"once a started one's template is gone, by somebody":     {gone: true, there: []client.Object{backup}, op: started, refused: true},
+		"once a started one's template is gone, by who may skip": {gone: true, there: []client.Object{backup}, op: started, as: "ivy", template: "backup"},
+		"once the template of one yet to start is gone":          {gone: true, there: []client.Object{backup}, op: func(*v2alpha1.Operation) {}},
+		"of an addon whose template is gone, by somebody":        {gone: true, addon: true, there: []client.Object{drain}, op: started, refused: true},
+		"once the Operation is skipped":                          {there: []client.Object{backup}, op: skipped},
+		"let go":                                                 {there: []client.Object{backup}, held: corev1.ConditionFalse},
+		"never held":                                             {there: []client.Object{backup}, held: corev1.ConditionUnknown},
+		"of another finalizer":                                   {there: []client.Object{backup}, keepsOurs: true},
+		"on a hub that only audits":                              {there: []client.Object{backup}, mode: access.ModeAudit, warned: true},
+		"of an addon by somebody":                                {addon: true, there: []client.Object{drain}, op: func(*v2alpha1.Operation) {}, refused: true},
+		"of an addon by who may skip it":                         {addon: true, there: []client.Object{drain}, op: func(*v2alpha1.Operation) {}, as: "ivy", template: "drain"},
+		"of an addon with no Operation yet":                      {addon: true, there: []client.Object{drain}, refused: true},
+		"of an addon that no template is for":                    {addon: true, there: []client.Object{backup}},
+		"with a component held, by somebody":                     {leaves: true, there: []client.Object{dump}, op: func(*v2alpha1.Operation) {}, refused: true},
+		"with one held, by who may skip it":                      {leaves: true, there: []client.Object{dump}, op: func(*v2alpha1.Operation) {}, as: "ivy", template: "dump"},
+		"with one held by no Operation yet":                      {leaves: true, there: []client.Object{dump}, as: "ivy", template: "backup", refused: true},
+		"with one held whose template is gone":                   {gone: true, leaves: true, there: []client.Object{dump}, op: started, refused: true},
+		"with one of those, by who may skip it":                  {gone: true, leaves: true, there: []client.Object{dump}, op: started, as: "ivy", template: "dump"},
+		"with one held that is skipped":                          {leaves: true, there: []client.Object{dump}, op: skipped},
 	} {
 		t.Run(name, func(t *testing.T) {
 			access.AccessMode = access.ModeEnforce
@@ -130,6 +141,9 @@ func TestAHeldApplicationKeepsItsFinalizer(t *testing.T) {
 					app.Status.Leaving[0].Operation = op.Name
 				}
 				tc.op(op)
+				if tc.gone {
+					tc.there = nil
+				}
 				tc.there = append(tc.there, op)
 			}
 			is := app.DeepCopy()

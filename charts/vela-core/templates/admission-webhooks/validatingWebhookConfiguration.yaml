@@ -473,6 +473,32 @@ clusters as far as whoever this records may. */}}
           - clusterpools/scale
     timeoutSeconds: {{ .Values.admissionWebhookTimeout }}
   - clientConfig:
+      {{- include "kubevela.webhookCABundle" (dict "root" $ "hooks" $hooks "name" "validating.core.oam.dev.v1beta1.clusterremovals") | nindent 6 }}
+      service:
+        name: {{ template "kubevela.name" . }}-webhook
+        namespace: {{ .Release.Namespace }}
+        path: /validating-core-oam-dev-v1beta1-clusterremovals
+    failurePolicy: Fail
+    name: validating.core.oam.dev.v1beta1.clusterremovals
+    sideEffects: None
+    admissionReviewVersions:
+      - v1beta1
+      - v1
+    rules:
+      - apiGroups:
+          - core.oam.dev
+        apiVersions:
+          - v1beta1
+        operations:
+          - UPDATE
+        resources:
+          - spokeclusters
+    {{- /* Every other change to a cluster goes on without vela-core. */}}
+    matchConditions:
+      - name: lets-a-removal-go
+        expression: "has(oldObject.metadata.finalizers) && 'cluster.oam.dev/removal' in oldObject.metadata.finalizers && !(has(object.metadata.finalizers) && 'cluster.oam.dev/removal' in object.metadata.finalizers)"
+    timeoutSeconds: {{ .Values.admissionWebhookTimeout }}
+  - clientConfig:
       {{- include "kubevela.webhookCABundle" (dict "root" $ "hooks" $hooks "name" "validating.core.oam.dev.v1beta1.clusterplanes") | nindent 6 }}
       service:
         name: {{ template "kubevela.name" . }}-webhook

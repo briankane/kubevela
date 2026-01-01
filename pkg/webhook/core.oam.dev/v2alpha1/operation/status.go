@@ -325,13 +325,7 @@ func (v *Validator) templatesOf(ctx context.Context, ns string, op *v2alpha1.Ope
 	}
 	reached := make([]*v2alpha1.OperationTemplate, len(below))
 	for i := range below {
-		reached[i] = asTemplate(&below[i])
+		reached[i] = oamoperation.AsTemplate(&below[i])
 	}
-	return asTemplate(taken), reached, nil
-}
-
-func asTemplate(taken *v2alpha1.OperationTemplateSnapshot) *v2alpha1.OperationTemplate {
-	tmpl := &v2alpha1.OperationTemplate{Spec: taken.Spec}
-	tmpl.Namespace, tmpl.Name = taken.Namespace, taken.Name
-	return tmpl
+	return oamoperation.AsTemplate(taken), reached, nil
 }

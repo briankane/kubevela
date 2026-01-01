@@ -19,6 +19,7 @@ package spokecluster
 import (
 	"context"
 	"strings"
+	"time"
 
 	clustercommon "github.com/oam-dev/cluster-gateway/pkg/common"
 	. "github.com/onsi/ginkgo/v2"
@@ -132,7 +133,8 @@ var _ = Describe("Gateway Secret ownership labels", func() {
 			{Type: v1beta1.SpokeClusterConditionPlatformAccessReady, Status: metav1.ConditionTrue, Reason: "Before", LastTransitionTime: metav1.Now()}}
 		live := &v1beta1.SpokeCluster{}
 		Expect(r.Get(context.Background(), client.ObjectKeyFromObject(sc), live)).To(Succeed())
-		live.Status.DispatchedRevision = "std-v1.0.0"
+		dispatched := metav1.NewTime(time.Now().Truncate(time.Second))
+		live.Status.DispatchedRevision, live.Status.DispatchedAt = "std-v1.0.0", &dispatched
 		live.Status.Conditions = []metav1.Condition{{Type: v1beta1.SpokeClusterConditionPlatformAccessReady, Status: metav1.ConditionFalse, Reason: "NotYet", LastTransitionTime: metav1.Now()}}
 		live.Status.AssignedBlueprint = &v1beta1.BlueprintReference{Name: "std", Revision: "std-v1.1.0"}
 		live.Status.Health = &v1beta1.SpokeClusterHealth{Status: v1beta1.SpokeHealthy}
@@ -152,6 +154,7 @@ var _ = Describe("Gateway Secret ownership labels", func() {
 		Expect(live.Status.Conditions[0].Reason).To(Equal("Yes"))
 		Expect(live.Status.Conditions[1].Reason).To(Equal("NotYet"))
 		Expect(live.Status.DispatchedRevision).To(Equal("std-v1.0.0"))
+		Expect(live.Status.DispatchedAt.Equal(&dispatched)).To(BeTrue())
 		Expect(live.Status.AssignedBlueprint).To(Equal(&v1beta1.BlueprintReference{Name: "std", Revision: "std-v1.1.0"}))
 		Expect(live.Status.Health).NotTo(BeNil())
 		Expect(live.Status.Planes).To(HaveLen(1))

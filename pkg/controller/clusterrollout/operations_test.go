@@ -262,3 +262,47 @@ func TestWhatAPoolRunsBeforeAnUpgradeGoesFirst(t *testing.T) {
 	require.Equal(t, v1beta1.RolloutSucceeded, ro.Status.Phase, ro.Status.Message)
 	require.Len(t, w.operations(v1beta1.PoolBeforeUpdate), 1)
 }
+
+// The mark is what the pool runs its own by, once the rollout is over.
+func TestAClusterThatNeverMovedHasNothingToRunAfter(t *testing.T) {
+	w := pooled(t, v1beta1.PoolAfterUpdate)
+	w.drains("drain", "prod")
+	ro := w.begin("r", twoWaves)
+	w.pass(ro, 5)
+	require.True(t, w.upgradeHeld("p1"))
+	require.Empty(t, w.get("p1").Annotations)
+	w.end(w.upgrades()["p1"][0], v2alpha1.OperationPhaseFailed)
+	w.until(ro)
+	require.Equal(t, v1beta1.RolloutRolledBack, ro.Status.Phase, ro.Status.Message)
+	require.Empty(t, w.get("p1").Annotations)
+	require.Empty(t, w.operations(v1beta1.PoolAfterUpdate))
+
+	again := w.begin("again", twoWaves)
+	w.pass(again, 5)
+	for _, op := range w.upgrades()["p1"] {
+		if !op.IsTerminal() {
+			w.lets(op)
+		}
+	}
+	w.pass(again, 4)
+	require.Len(t, w.operations(v1beta1.PoolAfterUpdate), 1, "it moved this time")
+}
+
+func TestEachRolloutRunsWhatAPoolHasBefore(t *testing.T) {
+	w := pooled(t, v1beta1.PoolBeforeUpdate)
+	w.drains("drain", "prod")
+	ro := w.begin("r", twoWaves)
+	w.pass(ro, 5)
+	w.end(w.operations(v1beta1.PoolBeforeUpdate)[0], v2alpha1.OperationPhaseSucceeded)
+	w.pass(ro, 3)
+	w.end(w.upgrades()["p1"][0], v2alpha1.OperationPhaseFailed)
+	w.pass(ro, 1)
+	require.Len(t, w.operations(v1beta1.PoolBeforeUpdate), 1, "one rollout runs it once")
+	w.until(ro)
+
+	again := w.begin("again", twoWaves)
+	w.pass(again, 5)
+	require.Len(t, w.operations(v1beta1.PoolBeforeUpdate), 2)
+	require.Len(t, w.upgrades()["p1"], 1, "its upgrade waits for that")
+	require.Equal(t, v1beta1.RolloutClusterWaiting, cluster(again, "p1").Status)
+}

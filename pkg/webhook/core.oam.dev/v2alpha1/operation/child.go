@@ -78,7 +78,7 @@ func (v *Validator) child(ctx context.Context, req admission.Request, op *v2alph
 		return admission.Denied(field.Forbidden(field.NewPath("spec", "template"),
 			fmt.Sprintf("Operation %s did not take OperationTemplate %s when it started", parent.Name, op.Spec.Template)).Error())
 	}
-	tmpl := asTemplate(taken)
+	tmpl := oamoperation.AsTemplate(taken)
 	holder, err := v.holdingAbove(ctx, req.Namespace, op, parent, tmpl)
 	if err != nil {
 		return admission.Errored(http.StatusInternalServerError, err)
