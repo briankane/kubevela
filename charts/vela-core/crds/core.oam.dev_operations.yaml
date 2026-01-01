@@ -329,7 +329,8 @@ spec:
                     type: string
                   cluster:
                     description: Cluster is reserved for targets that belong to a
-                      cluster, and refused.
+                      cluster, and refused. A SpokeCluster is itself the target, by
+                      name.
                     minLength: 1
                     type: string
                   kind:
@@ -340,10 +341,11 @@ spec:
                     - Tenant
                     - Project
                     - Addon
+                    - Cluster
                     type: string
                   name:
-                    description: Name of the Component, Application, Tenant, Project
-                      or addon.
+                    description: Name of the Component, Application, Tenant, Project,
+                      addon or SpokeCluster.
                     minLength: 1
                     type: string
                   tenant:
@@ -907,6 +909,7 @@ spec:
                               - Tenant
                               - Project
                               - Addon
+                              - Cluster
                               type: string
                             selector:
                               description: Selector is matched against the target
@@ -2032,6 +2035,7 @@ spec:
                             - Tenant
                             - Project
                             - Addon
+                            - Cluster
                             type: string
                           selector:
                             description: Selector is matched against the target Application's

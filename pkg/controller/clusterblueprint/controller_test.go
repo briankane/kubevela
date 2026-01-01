@@ -87,7 +87,7 @@ func TestMain(m *testing.M) {
 	var paths []string
 	for _, n := range []string{"spokeclusters", "sharedinfrastructures", "clusterpools", "clusterplanes", "clusterplanerevisions", "clusterblueprints", "clusterblueprintrevisions", "clusterrollouts", "resourcetrackers", "componentdefinitions", "sourcedefinitions", "definitionrevisions",
 		"applications", "applicationrevisions", "policydefinitions", "traitdefinitions", "workflowstepdefinitions", "policies", "workflows",
-		"tenants", "tenantplanes", "tenantplanerevisions", "tenantblueprints", "tenantblueprintrevisions", "operations"} {
+		"tenants", "tenantplanes", "tenantplanerevisions", "tenantblueprints", "tenantblueprintrevisions", "operations", "operationtemplates"} {
 		paths = append(paths, filepath.Join(crds, "core.oam.dev_"+n+".yaml"))
 	}
 	paths = append(paths, filepath.Join(crds, "config.oam.dev_configs.yaml"))

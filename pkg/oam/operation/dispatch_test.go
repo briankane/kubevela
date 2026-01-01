@@ -63,20 +63,21 @@ func TestWhatADispatchStepMaySay(t *testing.T) {
 		scope      v2alpha1.OperationAttachScope
 		err        string
 	}{
-		"a type":                          {properties: `{"selector":{"componentType":"db"},"template":"backup"}`},
-		"labels":                          {properties: `{"selector":{"matchLabels":{"role":"replica"}},"template":"backup"}`},
-		"a threshold":                     {properties: `{"selector":{"componentType":"db"},"template":"backup","onChildFailure":{"threshold":2}}`},
-		"parameters given and inherited":  {properties: `{"selector":{"componentType":"db"},"template":"backup","parameters":{"days":3},"inheritParameters":["region","note"]}`},
-		"from a component":                {properties: `{"selector":{"componentType":"db"},"template":"backup"}`, scope: v2alpha1.OperationAttachScopeComponent},
-		"no template":                     {properties: `{"selector":{"componentType":"db"}}`, err: "template must be written in the step"},
-		"nothing selected by":             {properties: `{"selector":{},"template":"backup"}`, err: "selector needs a componentType or matchLabels"},
-		"an unknown policy":               {properties: `{"selector":{"componentType":"db"},"template":"backup","onChildFailure":"ignore"}`, err: `onChildFailure is continue, failFast or {threshold: <n>}, not "ignore"`},
-		"a threshold of none":             {properties: `{"selector":{"componentType":"db"},"template":"backup","onChildFailure":{"threshold":0}}`},
-		"a threshold below none":          {properties: `{"selector":{"componentType":"db"},"template":"backup","onChildFailure":{"threshold":-1}}`, err: "threshold must be 0 or more, not -1"},
-		"an unknown onMissing":            {properties: `{"selector":{"componentType":"db"},"template":"backup","onMissing":"Ignore"}`, err: `onMissing is Fail or Skip, not "Ignore"`},
-		"a parameter the parent has not":  {properties: `{"selector":{"componentType":"db"},"template":"backup","inheritParameters":["regoin"]}`, err: "inheritParameters: this template declares no parameter regoin"},
-		"one given as well as inherited":  {properties: `{"selector":{"componentType":"db"},"template":"backup","parameters":{"region":"a"},"inheritParameters":["region"]}`, err: "region is both in parameters and in inheritParameters"},
-		"a template that targets nothing": {properties: `{"selector":{"componentType":"db"},"template":"backup"}`, scope: v2alpha1.OperationAttachScopeNone, err: "a template of scope None has no components to dispatch to"},
+		"a type":                            {properties: `{"selector":{"componentType":"db"},"template":"backup"}`},
+		"labels":                            {properties: `{"selector":{"matchLabels":{"role":"replica"}},"template":"backup"}`},
+		"a threshold":                       {properties: `{"selector":{"componentType":"db"},"template":"backup","onChildFailure":{"threshold":2}}`},
+		"parameters given and inherited":    {properties: `{"selector":{"componentType":"db"},"template":"backup","parameters":{"days":3},"inheritParameters":["region","note"]}`},
+		"from a component":                  {properties: `{"selector":{"componentType":"db"},"template":"backup"}`, scope: v2alpha1.OperationAttachScopeComponent},
+		"no template":                       {properties: `{"selector":{"componentType":"db"}}`, err: "template must be written in the step"},
+		"nothing selected by":               {properties: `{"selector":{},"template":"backup"}`, err: "selector needs a componentType or matchLabels"},
+		"an unknown policy":                 {properties: `{"selector":{"componentType":"db"},"template":"backup","onChildFailure":"ignore"}`, err: `onChildFailure is continue, failFast or {threshold: <n>}, not "ignore"`},
+		"a threshold of none":               {properties: `{"selector":{"componentType":"db"},"template":"backup","onChildFailure":{"threshold":0}}`},
+		"a threshold below none":            {properties: `{"selector":{"componentType":"db"},"template":"backup","onChildFailure":{"threshold":-1}}`, err: "threshold must be 0 or more, not -1"},
+		"an unknown onMissing":              {properties: `{"selector":{"componentType":"db"},"template":"backup","onMissing":"Ignore"}`, err: `onMissing is Fail or Skip, not "Ignore"`},
+		"a parameter the parent has not":    {properties: `{"selector":{"componentType":"db"},"template":"backup","inheritParameters":["regoin"]}`, err: "inheritParameters: this template declares no parameter regoin"},
+		"one given as well as inherited":    {properties: `{"selector":{"componentType":"db"},"template":"backup","parameters":{"region":"a"},"inheritParameters":["region"]}`, err: "region is both in parameters and in inheritParameters"},
+		"a template that targets nothing":   {properties: `{"selector":{"componentType":"db"},"template":"backup"}`, scope: v2alpha1.OperationAttachScopeNone, err: "a template of scope None has no components to dispatch to"},
+		"a template that targets a cluster": {properties: `{"selector":{"componentType":"db"},"template":"backup"}`, scope: v2alpha1.OperationAttachScopeCluster, err: "a cluster has no components of its own to dispatch to"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			spec := &v2alpha1.OperationTemplateSpec{Parameters: declared}

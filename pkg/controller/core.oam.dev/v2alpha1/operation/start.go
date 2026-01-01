@@ -97,7 +97,7 @@ func (r *Reconciler) stepContext(ctx context.Context, op *v2alpha1.Operation, ta
 	if settled := op.Status.Resolved; settled != nil && settled.RunAs != "" && settled.RunAs != who.GetName() {
 		return nil, errors.Errorf("the Operation started as %s and would go on as %s: KubeVela's settings or the namespace's project changed", settled.RunAs, who.GetName())
 	}
-	if target != nil {
+	if target.inApplication() {
 		ctx = target.handler.ContextWithRenderScope(ctx, target.appFile)
 	} else {
 		ctx = renderscope.WithAppNamespace(ctx, op.Namespace)

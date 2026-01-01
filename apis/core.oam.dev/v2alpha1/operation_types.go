@@ -29,7 +29,7 @@ import (
 )
 
 // OperationTargetKind is the kind of thing an Operation runs against.
-// +kubebuilder:validation:Enum=Component;Application;Tenant;Project;Addon
+// +kubebuilder:validation:Enum=Component;Application;Tenant;Project;Addon;Cluster
 type OperationTargetKind string
 
 const (
@@ -43,9 +43,11 @@ const (
 	OperationTargetProject OperationTargetKind = "Project"
 	// OperationTargetAddon is an addon that is being removed.
 	OperationTargetAddon OperationTargetKind = "Addon"
+	// OperationTargetCluster is a SpokeCluster.
+	OperationTargetCluster OperationTargetKind = "Cluster"
 )
 
-// OperationTarget names what an Operation runs against: a Component or an Application in the Operation's own namespace, or
+// OperationTarget names what an Operation runs against: a Component, an Application or a SpokeCluster in the Operation's own namespace, or
 // a Tenant, a Project or an addon that is being removed.
 // +kubebuilder:validation:XValidation:rule="self.kind != 'Component' || has(self.application)",message="application is required when kind is Component"
 // +kubebuilder:validation:XValidation:rule="self.kind == 'Component' || !has(self.application)",message="application must be omitted unless kind is Component: for kind Application, name is the Application"
@@ -55,7 +57,7 @@ type OperationTarget struct {
 	// Kind must match the template's attach.scope.
 	Kind OperationTargetKind `json:"kind"`
 
-	// Name of the Component, Application, Tenant, Project or addon.
+	// Name of the Component, Application, Tenant, Project, addon or SpokeCluster.
 	// +kubebuilder:validation:MinLength=1
 	Name string `json:"name"`
 
@@ -69,7 +71,7 @@ type OperationTarget struct {
 	// +kubebuilder:validation:MinLength=1
 	Tenant string `json:"tenant,omitempty"`
 
-	// Cluster is reserved for targets that belong to a cluster, and refused.
+	// Cluster is reserved for targets that belong to a cluster, and refused. A SpokeCluster is itself the target, by name.
 	// +optional
 	// +kubebuilder:validation:MinLength=1
 	Cluster string `json:"cluster,omitempty"`

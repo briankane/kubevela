@@ -106,6 +106,15 @@ func TestWhereAnOperationRuns(t *testing.T) {
 		tmpl("backup", v2alpha1.OperationAttachScopeComponent, ""), tmpl("backup-eu", v2alpha1.OperationAttachScopeComponent, "eu"),
 		tmpl("backup-ap", v2alpha1.OperationAttachScopeComponent, "ap"), tmpl("failover", v2alpha1.OperationAttachScopeApplication, ""),
 		once("restart"), quiet, tmpl("report", v2alpha1.OperationAttachScopeNone, ""), tmpl("report-eu", v2alpha1.OperationAttachScopeNone, "eu")).Build()
+	for _, name := range []string{"prod-eu", "prod-us", "new"} {
+		require.NoError(t, hub.Create(context.Background(), &v1beta1.SpokeCluster{ObjectMeta: metav1.ObjectMeta{Namespace: "payments-prod", Name: name}}))
+	}
+	for name, region := range map[string]string{"rotate": "", "rotate-eu": "eu"} {
+		require.NoError(t, hub.Create(context.Background(), tmpl(name, v2alpha1.OperationAttachScopeCluster, region)))
+	}
+	itself := func(name string) map[string]interface{} {
+		return map[string]interface{}{"kind": "Cluster", "name": name}
+	}
 	whole := func(app string) map[string]interface{} {
 		return map[string]interface{}{"kind": "Application", "name": app}
 	}
@@ -138,6 +147,15 @@ func TestWhereAnOperationRuns(t *testing.T) {
 		"once, where it says the hub":                 {template: "restart", target: whole("payments"), clusters: []interface{}{"local"}, runs: []string{"local"}},
 		"nor once, on one that is not there":          {template: "restart", target: whole("gone"), refused: "no Application gone in payments-prod"},
 		"not elsewhere when it runs once":             {template: "restart", target: whole("payments"), clusters: []interface{}{"prod-eu"}, refused: "spec.clusters: Forbidden: OperationTemplate restart runs once, in the hub, for the whole Application: leave clusters out"},
+		"in the cluster it is against":                {template: "rotate", target: itself("prod-eu"), runs: []string{"prod-eu"}},
+		"in that one, where it says so":               {template: "rotate", target: itself("prod-eu"), clusters: []interface{}{"prod-eu"}, runs: []string{"prod-eu"}},
+		"in that one, which its template selects":     {template: "rotate-eu", target: itself("prod-eu"), runs: []string{"prod-eu"}},
+		"not in one its template does not select":     {template: "rotate-eu", target: itself("prod-us"), refused: "OperationTemplate rotate-eu does not run in cluster prod-us: its clusterSelector is region=eu"},
+		"nor in any but the one it is against":        {template: "rotate", target: itself("prod-eu"), clusters: []interface{}{"prod-eu", "prod-us"}, refused: "it runs in cluster prod-eu, its target, and in no other: leave clusters out"},
+		"not against one with no SpokeCluster here":   {template: "rotate", target: itself("spare"), refused: "no SpokeCluster spare in payments-prod"},
+		"not against one that has not joined":         {template: "rotate", target: itself("new"), refused: `Not found: "new"`},
+		"not against a cluster with another's":        {template: "report", target: itself("prod-eu"), refused: "spec.target"},
+		"nor with a cluster's against nothing":        {template: "rotate", refused: "spec.target"},
 		"not on a component in two namespaces there":  {template: "backup", target: component("twice"), refused: "it is in more than one namespace of cluster prod-eu (one, two)"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -195,6 +213,22 @@ func TestWhereAnOperationRuns(t *testing.T) {
 		require.NotContains(t, resp.Result.Message, "prod-eu")
 		require.True(t, restart("applications/payments", "virtualclusters/local", "virtualclusters/prod-eu", "virtualclusters/prod-us").Allowed)
 		require.NotContains(t, restart("virtualclusters/local").Result.Message, "prod-", "one who may not act on it is not told where it is")
+	})
+	t.Run("a cluster it is against is asked about by itself", func(t *testing.T) {
+		rotate := func(may ...string) admission.Response {
+			allow := map[string]bool{}
+			for _, m := range may {
+				allow[m+" in payments-prod"] = true
+			}
+			_, resp := create(t, hub, &grants{allow: allow}, map[string]interface{}{"template": "rotate", "target": itself("prod-eu")})
+			return resp
+		}
+		invoke, operate := "invoke operationtemplates/vela-system.rotate", "operate virtualclusters/prod-eu"
+		resp := rotate(invoke)
+		require.False(t, resp.Allowed)
+		require.Contains(t, resp.Result.Message, "may not operate on cluster prod-eu")
+		require.False(t, rotate(operate).Allowed)
+		require.True(t, rotate(invoke, operate).Allowed)
 	})
 	t.Run("one who may not act on the target is not told where it is", func(t *testing.T) {
 		resp := backup("virtualclusters/local")

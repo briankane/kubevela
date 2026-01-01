@@ -304,6 +304,7 @@ spec:
                     - Tenant
                     - Project
                     - Addon
+                    - Cluster
                     type: string
                   selector:
                     description: Selector is matched against the target Application's

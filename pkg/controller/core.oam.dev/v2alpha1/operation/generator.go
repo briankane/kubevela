@@ -45,6 +45,7 @@ import (
 	"github.com/oam-dev/kubevela/pkg/controller/core.oam.dev/v1beta1/application"
 	velaprocess "github.com/oam-dev/kubevela/pkg/cue/process"
 	"github.com/oam-dev/kubevela/pkg/oam"
+	"github.com/oam-dev/kubevela/pkg/oam/fleet"
 	opoperation "github.com/oam-dev/kubevela/pkg/oam/operation"
 	"github.com/oam-dev/kubevela/pkg/oam/util"
 	"github.com/oam-dev/kubevela/pkg/tenancy"
@@ -62,7 +63,12 @@ type resolvedTarget struct {
 	client    client.Client
 	// placements are the clusters the target is dispatched to.
 	placements []opoperation.Placement
+	// cluster is the target where that is one, and the rest is then empty.
+	cluster *v1beta1.SpokeCluster
 }
+
+// inApplication reports whether the target is an Application, or in one.
+func (t *resolvedTarget) inApplication() bool { return t != nil && t.app != nil }
 
 // in is where the target is in cluster, or nil.
 func (t *resolvedTarget) in(cluster string) *opoperation.Placement {
@@ -77,8 +83,8 @@ func (t *resolvedTarget) in(cluster string) *opoperation.Placement {
 	return nil
 }
 
-// resolveTarget finds what op runs against and checks that the template attaches to it. It is nil for one with
-// no Application, or that has let its Application go.
+// resolveTarget finds what op runs against and checks that the template attaches to it. It is nil for one whose
+// target is neither a cluster nor in an Application, or has been let go.
 func (r *Reconciler) resolveTarget(ctx context.Context, op *v2alpha1.Operation, tmpl *v2alpha1.OperationTemplateSpec) (*resolvedTarget, error) {
 	return r.targetAt(ctx, op, tmpl, before(op))
 }
@@ -88,6 +94,13 @@ func (r *Reconciler) targetAt(ctx context.Context, op *v2alpha1.Operation, tmpl 
 	scope, target := opoperation.Scope(&tmpl.Attach), op.Spec.Target
 	if err := opoperation.CheckTargetKind(scope, target); err != nil {
 		return nil, err
+	}
+	if target != nil && target.Kind == v2alpha1.OperationTargetCluster && op.Spec.Removal == nil {
+		sc, err := opoperation.TargetCluster(ctx, r.Client, op.Namespace, target.Name)
+		if err != nil {
+			return nil, err
+		}
+		return &resolvedTarget{cluster: sc, client: r.Client}, nil
 	}
 	if !target.OfApplication() || opoperation.Outlives(op) {
 		return nil, nil
@@ -244,7 +257,7 @@ func buildProcessContext(ctx context.Context, op *v2alpha1.Operation, ws *v2alph
 	if op.Spec.Removal != nil && op.Spec.Removal.Application != nil {
 		// Its steps read the same before the Application goes as after.
 		data.AppName = op.Spec.Target.Name
-	} else if target != nil {
+	} else if target.inApplication() {
 		target.describe(&data)
 	}
 	left := opoperation.IsLeaving(op)
@@ -268,6 +281,20 @@ func buildProcessContext(ctx context.Context, op *v2alpha1.Operation, ws *v2alph
 	return pCtx, target.fill(ctx, pCtx, ws)
 }
 
+// fillCluster writes the target cluster, as it is now, into pCtx.
+func (t *resolvedTarget) fillCluster(ctx context.Context, pCtx process.Context) error {
+	sc, err := opoperation.TargetCluster(ctx, t.client, t.cluster.Namespace, t.cluster.Name)
+	if err != nil {
+		return err
+	}
+	of, err := fleet.SpokeClusterContext(ctx, t.client, sc)
+	if err != nil {
+		return err
+	}
+	pCtx.PushData(velaprocess.ContextSpokeCluster, of)
+	return nil
+}
+
 // describe writes what the Application says of the target into data.
 func (t *resolvedTarget) describe(data *velaprocess.ContextData) {
 	data.AppName = t.app.Name
@@ -280,9 +307,12 @@ func (t *resolvedTarget) describe(data *velaprocess.ContextData) {
 	}
 }
 
-// fill writes what is read of the target component's live objects in ws's cluster into pCtx, replacing what an earlier
+// fill writes what is read of the target cluster, or of the target component's live objects in ws's cluster, into pCtx, replacing what an earlier
 // fill wrote.
 func (t *resolvedTarget) fill(ctx context.Context, pCtx process.Context, ws *v2alpha1.OperationWorkflowStatus) error {
+	if t != nil && t.cluster != nil {
+		return t.fillCluster(ctx, pCtx)
+	}
 	if t == nil || t.component == nil {
 		return nil
 	}

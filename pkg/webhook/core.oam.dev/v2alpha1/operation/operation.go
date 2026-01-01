@@ -268,6 +268,18 @@ func (v *Validator) misfits(ctx context.Context, ns string, op *v2alpha1.Operati
 		misplaced, warnings, err := v.misplaced(ctx, op, tmpl, nil)
 		return append(errs, misplaced...), warnings, err
 	}
+	if target.Kind == v2alpha1.OperationTargetCluster {
+		if _, err := oamoperation.TargetCluster(ctx, v.Client, ns, target.Name); errors.Is(err, oamoperation.ErrNoTarget) {
+			return append(errs, field.NotFound(spec.Child("target"), err.Error())), nil, nil
+		} else if err != nil {
+			return nil, nil, err
+		}
+		if len(op.Spec.Clusters) > 0 && !slices.Equal(op.Spec.Clusters, []string{target.Name}) {
+			return append(errs, field.Forbidden(spec.Child("clusters"), "it runs in cluster "+target.Name+", its target, and in no other: leave clusters out")), nil, nil
+		}
+		misplaced, warnings, err := v.misplaced(ctx, op, tmpl, nil)
+		return append(errs, misplaced...), warnings, err
+	}
 	app := &v1beta1.Application{}
 	if err := v.Client.Get(ctx, client.ObjectKey{Namespace: ns, Name: target.ApplicationName()}, app); err != nil {
 		if apierrors.IsNotFound(err) {
@@ -289,7 +301,7 @@ func (v *Validator) misfits(ctx context.Context, ns string, op *v2alpha1.Operati
 }
 
 // misplaced are the clusters op may not run in: those its target, in app, is not dispatched to, and those tmpl's
-// clusterSelector leaves out. app is nil for an op without a target.
+// clusterSelector leaves out. app is nil for an op whose target is not in one.
 func (v *Validator) misplaced(ctx context.Context, op *v2alpha1.Operation, tmpl *v2alpha1.OperationTemplate, app *v1beta1.Application) (field.ErrorList, []string, error) {
 	at, target, selector := field.NewPath("spec", "clusters"), op.Spec.Target, tmpl.Spec.Attach.ClusterSelector
 	var placements []oamoperation.Placement
@@ -300,7 +312,7 @@ func (v *Validator) misplaced(ctx context.Context, op *v2alpha1.Operation, tmpl 
 		}
 		return nil, nil, nil
 	}
-	if target != nil && !once {
+	if target.OfApplication() && !once {
 		var err error
 		if placements, err = oamoperation.Placements(ctx, v.Client, app, target); err != nil {
 			return nil, nil, err
@@ -313,6 +325,10 @@ func (v *Validator) misplaced(ctx context.Context, op *v2alpha1.Operation, tmpl 
 	dispatched := oamoperation.ClusterNames(placements)
 	if len(op.Spec.Clusters) == 0 {
 		if selector != nil {
+			if target != nil && target.Kind == v2alpha1.OperationTargetCluster {
+				return field.ErrorList{field.Forbidden(at, fmt.Sprintf("OperationTemplate %s does not run in cluster %s: its clusterSelector is %s",
+					tmpl.Name, target.Name, metav1.FormatLabelSelector(selector)))}, nil, nil
+			}
 			return field.ErrorList{field.Forbidden(at, fmt.Sprintf("the clusterSelector of OperationTemplate %s, %s, matches no cluster %s is in",
 				tmpl.Name, metav1.FormatLabelSelector(selector), what))}, nil, nil
 		}
@@ -321,7 +337,7 @@ func (v *Validator) misplaced(ctx context.Context, op *v2alpha1.Operation, tmpl 
 	var errs field.ErrorList
 	var there []string
 	for i, c := range op.Spec.Clusters {
-		if target != nil {
+		if target.OfApplication() {
 			p := slices.IndexFunc(placements, func(p oamoperation.Placement) bool { return p.Cluster == c })
 			if p < 0 {
 				errs = append(errs, field.Forbidden(at.Index(i), fmt.Sprintf("%s is not in cluster %s, only in %s", what, c, strings.Join(dispatched, ", "))))
@@ -350,7 +366,7 @@ func (v *Validator) misplaced(ctx context.Context, op *v2alpha1.Operation, tmpl 
 		errs = append(errs, field.Forbidden(at.Index(slices.Index(op.Spec.Clusters, c)), fmt.Sprintf("OperationTemplate %s does not run in cluster %s: its clusterSelector is %s",
 			tmpl.Name, c, metav1.FormatLabelSelector(selector))))
 	}
-	if len(errs) > 0 || target == nil {
+	if len(errs) > 0 || !target.OfApplication() {
 		return errs, nil, nil
 	}
 	// Left to KubeVela, the clusters are all the selector allows.
@@ -431,7 +447,7 @@ func (v *Validator) refusals(ctx context.Context, req admission.Request, op *v2a
 			errs = append(errs, refusal)
 		}
 	}
-	if op.Spec.Target != nil {
+	if op.Spec.Target.OfApplication() {
 		app, verb := op.Spec.Target.ApplicationName(), access.VerbOperate
 		for _, t := range append([]*v2alpha1.OperationTemplate{tmpl}, reached...) {
 			if worst, err := irreversible(t); err != nil {

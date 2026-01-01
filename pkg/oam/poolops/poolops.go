@@ -185,9 +185,13 @@ func (r Runner) look(ctx context.Context, pool *v1beta1.ClusterPool, sc *v1beta1
 		if err != nil {
 			return refused("its parameters: " + err.Error())
 		}
+		target, err := fleet.TargetIn(ctx, r.Live, sc.Namespace, o.Template, sc.Name)
+		if err != nil {
+			return false, err
+		}
 		op = &v2alpha1.Operation{
 			ObjectMeta: metav1.ObjectMeta{Namespace: sc.Namespace, Name: is.Operation, Labels: map[string]string{fleet.LabelOperationPool: pool.Name, fleet.LabelOperationCluster: sc.Name}},
-			Spec: v2alpha1.OperationSpec{Template: o.Template, Clusters: []string{sc.Name}, Parameters: params,
+			Spec: v2alpha1.OperationSpec{Template: o.Template, Target: target, Clusters: []string{sc.Name}, Parameters: params,
 				Pool: &v2alpha1.OperationPool{Name: pool.Name, Cluster: sc.Name, When: string(o.When), Timeout: o.Timeout}}}
 		err = r.Client.Create(request.WithUser(ctx, &user.DefaultInfo{Name: as}), op)
 		if err == nil || apierrors.IsAlreadyExists(err) {

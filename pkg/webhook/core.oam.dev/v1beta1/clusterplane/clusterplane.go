@@ -195,8 +195,8 @@ func (v *Validator) template(ctx context.Context, req admission.Request, at *fie
 	if !d.Allowed {
 		return field.Forbidden(at, fmt.Sprintf("%s may not invoke OperationTemplate %s/%s", req.UserInfo.Username, tmpl.Namespace, tmpl.Name)), nil
 	}
-	if tmpl.Spec.Attach.Hook != nil || oamoperation.Scope(&tmpl.Spec.Attach) != v2alpha1.OperationAttachScopeNone {
-		return field.Invalid(at, name, "what is run for a cluster has no target: its template needs attach.scope None, and no hook"), nil
+	if scope := oamoperation.Scope(&tmpl.Spec.Attach); tmpl.Spec.Attach.Hook != nil || scope != v2alpha1.OperationAttachScopeNone && scope != v2alpha1.OperationAttachScopeCluster {
+		return field.Invalid(at, name, "what is run for a cluster needs a template of attach.scope Cluster or None, and no hook"), nil
 	}
 	return nil, nil
 }

@@ -32,6 +32,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
+	wfv1alpha1 "github.com/kubevela/pkg/apis/oam/v1alpha1"
+
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
 	"github.com/oam-dev/kubevela/pkg/auth"
@@ -269,6 +271,41 @@ func TestTriggerOfSharedInfrastructure(t *testing.T) {
 	require.NoError(t, e.Delete(context.Background(), e.si("vpc-eu")))
 	e.settle("vpc-eu")
 	require.Empty(t, e.t.known[o])
+}
+
+// againstACluster is the template backup, whose Operations have a cluster for their target.
+func againstACluster(ns string) *v2alpha1.OperationTemplate {
+	tmpl := &v2alpha1.OperationTemplate{ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: "backup"}}
+	tmpl.Spec.Attach.Scope = v2alpha1.OperationAttachScopeCluster
+	tmpl.Spec.Workflow.Steps = []wfv1alpha1.WorkflowStep{{WorkflowStepBase: wfv1alpha1.WorkflowStepBase{Name: "wait", Type: "suspend"}}}
+	return tmpl
+}
+
+func TestTriggerOfATemplateAgainstACluster(t *testing.T) {
+	e := start(t).triggered("")
+	e.create(againstACluster(e.ns), e.database("1.0.0", nil), e.blueprint("1.0.0", in("db", "")))
+	e.follow("std-v1.0.0")
+	e.pass()
+	e.status()
+	require.NoError(t, e.fires("2026-12-25T02:00:00Z"))
+	ops := e.operations()
+	require.Len(t, ops, 1)
+	require.Equal(t, &v2alpha1.OperationTarget{Kind: v2alpha1.OperationTargetCluster, Name: e.ns}, ops[0].Spec.Target)
+}
+
+// What shared infrastructure runs is on the hub, where there is no cluster to be against.
+func TestTriggerOfSharedInfrastructureAgainstACluster(t *testing.T) {
+	hub := start(t).onHub().triggered("")
+	hub.hub.Triggers = hub.t
+	hub.create(againstACluster(hub.ns), hub.shared("vpc-eu", func(si *v1beta1.SharedInfrastructure) {
+		si.Spec.Plane.Triggers = []v1beta1.ClusterPlaneTrigger{nightly(func(t *v1beta1.ClusterPlaneTrigger) {
+			t.Source.Properties, t.Operation.Parameters = raw(`{"schedule":"0 2 * * *"}`), nil
+		})}
+	}))
+	hub.settle("vpc-eu")
+	o := engineOwner(true, types.NamespacedName{Namespace: hub.ns, Name: "vpc-eu"})
+	require.ErrorContains(t, hub.on(o, engine.CronEvent{TimeFired: metav1.Now()}), "OperationTemplate backup runs against a cluster, and this is run in the hub")
+	require.Empty(t, hub.operations())
 }
 
 // A changed object fires a trigger through the engine, once it has been left alone.

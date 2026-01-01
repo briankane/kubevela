@@ -192,7 +192,7 @@ func TestWhoHasAPoolRunAnOperationMayRunItThemselves(t *testing.T) {
 	tmpl := func(name string, scope v2alpha1.OperationAttachScope) client.Object {
 		return &v2alpha1.OperationTemplate{ObjectMeta: metav1.ObjectMeta{Namespace: "infra", Name: name}, Spec: v2alpha1.OperationTemplateSpec{Attach: v2alpha1.OperationAttach{Scope: scope}}}
 	}
-	there := []client.Object{tmpl("smoke", v2alpha1.OperationAttachScopeNone), tmpl("of-app", v2alpha1.OperationAttachScopeApplication)}
+	there := []client.Object{tmpl("smoke", v2alpha1.OperationAttachScopeNone), tmpl("of-app", v2alpha1.OperationAttachScopeApplication), tmpl("of-cluster", v2alpha1.OperationAttachScopeCluster)}
 	with := func(names ...string) *v1beta1.ClusterPool {
 		pool, _ := web()
 		for _, n := range names {
@@ -216,7 +216,8 @@ func TestWhoHasAPoolRunAnOperationMayRunItThemselves(t *testing.T) {
 		"more clusters":                   {who: "bea", was: with("smoke"), next: bigger},
 		"one taken out":                   {who: "bea", was: with("smoke"), next: with()},
 		"a template that is not there":    {who: "ann", next: with("gone"), refused: "Not found"},
-		"a template for Applications":     {who: "ann", next: with("of-app"), refused: "attach.scope None"},
+		"a template for Applications":     {who: "ann", next: with("of-app"), refused: "attach.scope Cluster or None"},
+		"a template for clusters":         {who: "ann", next: with("of-cluster")},
 		"another, beside one it had then": {who: "ann", was: with("smoke"), next: with("smoke", "of-app"), refused: "spec.operations[1].template"},
 	} {
 		t.Run(name, func(t *testing.T) {
