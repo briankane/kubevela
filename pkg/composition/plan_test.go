@@ -99,7 +99,7 @@ func TestAPlanOfARemovalDeletesOrForgets(t *testing.T) {
 	f.reconcile(t, "x", "res", props, local)
 	gone := func(v1beta1.CompositionEntry) bool { return false }
 
-	p, err := f.e.PlanPrune(context.Background(), gone)
+	p, err := f.e.PlanPrune(context.Background(), gone, nil)
 	require.NoError(t, err)
 	require.Equal(t, ActionDelete, p.Changes[0].Action)
 	require.NotNil(t, f.store.Get("x", "local"), "still there")
@@ -107,7 +107,7 @@ func TestAPlanOfARemovalDeletesOrForgets(t *testing.T) {
 	e := f.store.Get("x", "local")
 	e.Orphan = true
 	require.NoError(t, f.store.Save(context.Background(), e))
-	p, err = f.e.PlanPrune(context.Background(), gone)
+	p, err = f.e.PlanPrune(context.Background(), gone, nil)
 	require.NoError(t, err)
 	require.Equal(t, ActionForget, p.Changes[0].Action)
 	require.Empty(t, p.Changes[0].Calls)

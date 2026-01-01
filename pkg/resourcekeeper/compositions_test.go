@@ -121,5 +121,45 @@ func TestACompositionIsRecordedAsTheKeeper(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, rk.Compositions().Save(ctx, &v1beta1.CompositionEntry{Path: "db", Cluster: "local", Type: "db"}))
 	require.NoError(t, rk.Compositions().Remove(ctx, "db", "local"))
+	definitions := rk.Compositions().(CompositionDefinitionStore)
+	require.NoError(t, definitions.SaveDefinition(ctx, &v1beta1.CompositionDefinition{Definition: "vela-system/db", Revision: "1", Template: "parameter: {}"}))
+	require.NoError(t, definitions.PruneDefinitions(ctx, func(v1beta1.CompositionDefinition) bool { return false }))
 	require.Empty(t, as)
+}
+
+func TestWhatACompositionWasIsKeptBesideWhatItIs(t *testing.T) {
+	ctx := context.Background()
+	cli := fake.NewClientBuilder().WithScheme(common.Scheme).Build()
+	app := &v1beta1.Application{ObjectMeta: metav1.ObjectMeta{Name: "app", Namespace: "default", Generation: 1}}
+	keeper := func() CompositionStore {
+		rk, err := newAppKeeper(ctx, cli, app, Policies{})
+		require.NoError(t, err)
+		return rk.Compositions()
+	}
+	store := keeper()
+	failing := metav1.Now()
+	for _, e := range []v1beta1.CompositionEntry{{Path: "db", Type: "old", Settled: true, DeleteFailingSince: &failing}, {Path: "db/part", Cluster: "local", Type: "p"},
+		{Path: "db", Cluster: "east", Type: "old"}, {Path: "db-2", Cluster: "local", Type: "old"}} {
+		require.NoError(t, store.Save(ctx, &e))
+	}
+	require.NoError(t, store.Retire(ctx, "db", "local", "", "old"))
+	require.NoError(t, store.Save(ctx, &v1beta1.CompositionEntry{Path: "db", Cluster: "local", Type: "new"}))
+
+	store = keeper()
+	require.Equal(t, "new", store.Get("db", "").Type)
+	require.Nil(t, store.Get("db/part", "local"))
+	require.Len(t, store.List(), 3)
+	retired := store.Retired()
+	require.Len(t, retired, 2)
+	require.Equal(t, "old", retired[1].Retired)
+
+	require.NoError(t, store.Drop(ctx, &retired[1]))
+	require.NoError(t, store.Remove(ctx, "db", "local"))
+	require.NoError(t, store.Retire(ctx, "db", "local", "old", ""))
+	store = keeper()
+	require.Empty(t, store.Retired())
+	back := store.Get("db", "local")
+	require.Equal(t, "old", back.Type)
+	require.False(t, back.Settled, "it is run again")
+	require.Nil(t, back.DeleteFailingSince)
 }

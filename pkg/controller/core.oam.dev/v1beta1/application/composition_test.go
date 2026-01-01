@@ -24,10 +24,12 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"time"
 
+	wfv1alpha1 "github.com/kubevela/pkg/apis/oam/v1alpha1"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	corev1 "k8s.io/api/core/v1"
@@ -36,13 +38,17 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
 	utilfeature "k8s.io/apiserver/pkg/util/feature"
+	"k8s.io/utils/ptr"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/yaml"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
 	"github.com/oam-dev/kubevela/pkg/composition"
+	"github.com/oam-dev/kubevela/pkg/oam"
+	"github.com/oam-dev/kubevela/pkg/oam/operation"
 	"github.com/oam-dev/kubevela/pkg/oam/testutil"
 	"github.com/oam-dev/kubevela/pkg/oam/util"
 )
@@ -340,6 +346,229 @@ var _ = Describe("Compositions", Ordered, func() {
 			return err != nil || !cm.DeletionTimestamp.IsZero()
 		}))
 		Expect(rootCompositions(app)).To(BeEmpty())
+	})
+
+	Context("with a hook that runs before one leaves", func() {
+		operations := func(app string) []v2alpha1.Operation {
+			list := &v2alpha1.OperationList{}
+			Expect(k8sClient.List(ctx, list, client.InNamespace(namespace))).To(Succeed())
+			return slices.DeleteFunc(list.Items, func(op v2alpha1.Operation) bool { return op.Spec.Target.ApplicationName() != app })
+		}
+		succeeds := func(op *v2alpha1.Operation) {
+			op.Status.Phase, op.Status.CompletionTime = v2alpha1.OperationPhaseSucceeded, ptr.To(metav1.Now())
+			Expect(k8sClient.Status().Update(ctx, op)).To(Succeed())
+		}
+		running := func(name string, comps ...common.ApplicationComponent) *v1beta1.Application {
+			key := types.NamespacedName{Namespace: namespace, Name: name}
+			Expect(k8sClient.Create(ctx, compositionApp(name, namespace, comps...))).To(Succeed())
+			app := reconcileUntil(key, func(a *v1beta1.Application) bool { return a.Status.Phase == common.ApplicationRunning })
+			Expect(app.Status.Phase).To(Equal(common.ApplicationRunning), "%+v", app.Status)
+			api.take()
+			return app
+		}
+
+		BeforeEach(func() {
+			Expect(utilfeature.DefaultMutableFeatureGate.Set("EnableOperations=true")).To(Succeed())
+			tmpl := hookFor("last-backup", "comp-pair", "comp-thing")
+			tmpl.Spec.Workflow.Steps = []wfv1alpha1.WorkflowStep{{WorkflowStepBase: wfv1alpha1.WorkflowStepBase{Name: "remove", Type: operation.RemoveStepType}}}
+			Expect(k8sClient.Create(ctx, tmpl)).To(Succeed())
+			DeferCleanup(func() {
+				Expect(k8sClient.Delete(ctx, tmpl)).To(Succeed())
+				Expect(k8sClient.DeleteAllOf(ctx, &v2alpha1.Operation{}, client.InNamespace(namespace))).To(Succeed())
+				Expect(utilfeature.DefaultMutableFeatureGate.Set("EnableOperations=false")).To(Succeed())
+			})
+		})
+
+		It("keeps one that is removed as it is until its Operation lets it go", func() {
+			app := running("hooked", compositionComponent("hp", "comp-pair", srv.URL),
+				common.ApplicationComponent{Name: "hooked-keep", Type: "comp-cm", Properties: &runtime.RawExtension{Raw: []byte(`{"v":"k"}`)}})
+			key := client.ObjectKeyFromObject(app)
+			app.Spec.Components = app.Spec.Components[1:]
+			Expect(k8sClient.Update(ctx, app)).To(Succeed())
+			app = reconcileUntil(key, func(a *v1beta1.Application) bool { return len(a.Status.Leaving) > 0 })
+			for range 2 {
+				testutil.ReconcileOnce(reconciler, ctrl.Request{NamespacedName: key})
+			}
+			Expect(api.take()).NotTo(ContainElement(HavePrefix("DELETE")))
+			Expect(app.Status.Leaving).To(HaveLen(1))
+			Expect(app.Status.Leaving[0].Component).To(Equal("hp"))
+			Expect(app.Status.Leaving[0].Type).To(Equal("comp-pair"))
+			Expect(app.Status.Leaving[0].Namespace).To(Equal(namespace))
+			Expect(rootCompositions(app)).To(ConsistOf("hp", "hp/a", "hp/cm"))
+			Expect(operations(app.Name)).To(HaveLen(1))
+
+			succeeds(&operations(app.Name)[0])
+			app = reconcileUntil(key, func(a *v1beta1.Application) bool { return len(a.Status.Leaving) == 0 })
+			Expect(api.take()).To(Equal([]string{"DELETE a"}))
+			Expect(app.Status.Leaving).To(BeEmpty())
+			Expect(rootCompositions(app)).To(BeEmpty())
+			Expect(operations(app.Name)).To(HaveLen(1))
+		})
+
+		for _, leftovers := range []v2alpha1.OperationLeftovers{v2alpha1.OperationLeftoversDelete, v2alpha1.OperationLeftoversKeep} {
+			It("migrates one to another composition, leftovers "+string(leftovers), func() {
+				move := &v2alpha1.OperationTemplate{ObjectMeta: metav1.ObjectMeta{Namespace: oam.SystemDefinitionNamespace, Name: "move-on"}}
+				move.Spec.Attach = v2alpha1.OperationAttach{Scope: v2alpha1.OperationAttachScopeComponent, Hook: &v2alpha1.OperationHook{
+					Migrate: &v2alpha1.OperationMigration{From: "comp-pair", To: "comp-thing", Leftovers: leftovers}}}
+				move.Spec.Workflow.Steps = []wfv1alpha1.WorkflowStep{{WorkflowStepBase: wfv1alpha1.WorkflowStepBase{Name: "migrate", Type: operation.MigrateStepType}}}
+				Expect(k8sClient.Create(ctx, move)).To(Succeed())
+				DeferCleanup(func() { Expect(k8sClient.Delete(ctx, move)).To(Succeed()) })
+				name := "on-" + strings.ToLower(string(leftovers))
+				app := running(name, compositionComponent(name, "comp-pair", srv.URL))
+				key := client.ObjectKeyFromObject(app)
+				app.Spec.Components[0] = compositionComponent(name, "comp-thing", srv.URL)
+				plans, err := PlanApplication(ctx, k8sClient, app, nil)
+				Expect(err).NotTo(HaveOccurred())
+				Expect(plans).To(HaveLen(2), "what it is, and what it was")
+				var text strings.Builder
+				WriteCompositionPlans(&text, name, []string{name}, plans)
+				Expect(text.String()).To(ContainSubstring("+ " + name + "." + name + " (comp-thing)"))
+				if leftovers == v2alpha1.OperationLeftoversDelete {
+					Expect(text.String()).To(ContainSubstring("- " + name + "." + name + ".a (comp-thing)"))
+					Expect(text.String()).To(ContainSubstring("DELETE " + srv.URL + "/things/a"))
+				} else {
+					Expect(text.String()).To(ContainSubstring("! " + name + "." + name + ".a (comp-thing): its migration keeps it, only its record goes"))
+				}
+				api.take()
+				Expect(k8sClient.Update(ctx, app)).To(Succeed())
+				reconcileUntil(key, func(*v1beta1.Application) bool { return len(operations(name)) > 0 })
+				testutil.ReconcileOnce(reconciler, ctrl.Request{NamespacedName: key})
+				Expect(api.take()).NotTo(ContainElement(HavePrefix("PUT")))
+
+				ops := operations(name)
+				Expect(ops).To(HaveLen(1))
+				ops[0].Status.Template = &v2alpha1.OperationTemplateSnapshot{Spec: move.Spec}
+				succeeds(&ops[0])
+				var calls []string
+				Eventually(func() []string {
+					testutil.ReconcileOnce(reconciler, ctrl.Request{NamespacedName: key})
+					calls = append(calls, api.take()...)
+					return rootCompositions(app)
+				}, 20*time.Second, 300*time.Millisecond).Should(Equal([]string{name}))
+				Expect(calls).To(ContainElement("PUT " + name))
+				Expect(operations(name)).To(HaveLen(1), "its migration stands for its removal")
+				cm := &corev1.ConfigMap{}
+				err = k8sClient.Get(ctx, client.ObjectKey{Namespace: namespace, Name: name + "-cm"}, cm)
+				if leftovers == v2alpha1.OperationLeftoversDelete {
+					Expect(calls[len(calls)-1]).To(Equal("DELETE a"), "what it was goes once what it is is up")
+					Expect(err).To(Satisfy(apierrors.IsNotFound))
+					return
+				}
+				Expect(calls).NotTo(ContainElement(HavePrefix("DELETE")))
+				Expect(err).NotTo(HaveOccurred())
+				Expect(cm.Labels).NotTo(HaveKey(oam.LabelAppName), "it is let go of")
+			})
+		}
+
+		It("applies nothing of another type that no migration covers", func() {
+			app := running("uncovered", compositionComponent("uncovered", "comp-pair", srv.URL))
+			key := client.ObjectKeyFromObject(app)
+			app.Spec.Components[0] = compositionComponent("uncovered", "comp-thing", srv.URL)
+			plans, err := PlanApplication(ctx, k8sClient, app, nil)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(WriteCompositionChanges(io.Discard, app.Name, plans)).To(MatchError(ContainSubstring("can't change from comp-pair to comp-thing")))
+			api.take()
+			Expect(k8sClient.Update(ctx, app)).To(Succeed())
+			for range 4 {
+				testutil.ReconcileOnce(reconciler, ctrl.Request{NamespacedName: key})
+			}
+			Expect(k8sClient.Get(ctx, key, app)).To(Succeed())
+			Expect(service(app, "uncovered")).NotTo(BeNil(), "%+v", app.Status)
+			Expect(service(app, "uncovered").Message).To(ContainSubstring("can't change from comp-pair to comp-thing, as no migration covers it"))
+			Expect(api.take()).NotTo(ContainElement(Or(HavePrefix("PUT"), HavePrefix("DELETE"))))
+			Expect(rootCompositions(app)).To(ConsistOf("uncovered", "uncovered/a", "uncovered/cm"))
+
+			app.Spec.Components[0] = compositionComponent("uncovered", "comp-pair", srv.URL)
+			Expect(k8sClient.Update(ctx, app)).To(Succeed())
+			app = reconcileUntil(key, func(a *v1beta1.Application) bool { return a.Status.Phase == common.ApplicationRunning })
+			Expect(app.Status.Phase).To(Equal(common.ApplicationRunning), "%+v", app.Status)
+			Expect(api.take()).NotTo(ContainElement(HavePrefix("DELETE")))
+		})
+
+		for _, leftovers := range []v2alpha1.OperationLeftovers{v2alpha1.OperationLeftoversDelete, v2alpha1.OperationLeftoversKeep} {
+			It("migrates one to another type before it goes, leftovers "+string(leftovers), func() {
+				move := &v2alpha1.OperationTemplate{ObjectMeta: metav1.ObjectMeta{Namespace: oam.SystemDefinitionNamespace, Name: "move-pair"}}
+				move.Spec.Attach = v2alpha1.OperationAttach{Scope: v2alpha1.OperationAttachScopeComponent, Hook: &v2alpha1.OperationHook{
+					Migrate: &v2alpha1.OperationMigration{From: "comp-pair", To: "comp-cm", Leftovers: leftovers}}}
+				move.Spec.Workflow.Steps = []wfv1alpha1.WorkflowStep{{WorkflowStepBase: wfv1alpha1.WorkflowStepBase{Name: "migrate", Type: operation.MigrateStepType}}}
+				Expect(k8sClient.Create(ctx, move)).To(Succeed())
+				DeferCleanup(func() { Expect(k8sClient.Delete(ctx, move)).To(Succeed()) })
+				name := "moved-" + strings.ToLower(string(leftovers))
+				app := running(name, compositionComponent(name, "comp-pair", srv.URL))
+				key := client.ObjectKeyFromObject(app)
+				app.Spec.Components[0] = common.ApplicationComponent{Name: name, Type: "comp-cm", Properties: &runtime.RawExtension{Raw: []byte(`{"v":"k"}`)}}
+				plans, err := PlanApplication(ctx, k8sClient, app, nil)
+				Expect(err).NotTo(HaveOccurred())
+				var text strings.Builder
+				WriteCompositionPlans(&text, name, nil, plans)
+				if leftovers == v2alpha1.OperationLeftoversDelete {
+					Expect(text.String()).To(ContainSubstring("- " + name + "." + name + ".a (comp-thing)"))
+					Expect(text.String()).To(ContainSubstring("DELETE " + srv.URL + "/things/a"))
+				} else {
+					Expect(text.String()).To(ContainSubstring("! " + name + "." + name + ".a (comp-thing): its migration keeps it, only its record goes"))
+					Expect(text.String()).NotTo(ContainSubstring("DELETE"))
+				}
+				api.take()
+				Expect(k8sClient.Update(ctx, app)).To(Succeed())
+				reconcileUntil(key, func(*v1beta1.Application) bool { return len(operations(name)) > 0 })
+				for range 3 {
+					testutil.ReconcileOnce(reconciler, ctrl.Request{NamespacedName: key})
+				}
+				ops := operations(name)
+				Expect(ops).To(HaveLen(1))
+				Expect(ops[0].Spec.Migration.From).To(Equal("comp-pair"))
+				Expect(api.take()).NotTo(ContainElement(HavePrefix("DELETE")))
+				cm, part := &corev1.ConfigMap{}, client.ObjectKey{Namespace: namespace, Name: name + "-cm"}
+				Expect(k8sClient.Get(ctx, client.ObjectKey{Namespace: namespace, Name: name}, cm)).To(Satisfy(apierrors.IsNotFound))
+
+				ops[0].Status.Template = &v2alpha1.OperationTemplateSnapshot{Spec: move.Spec}
+				succeeds(&ops[0])
+				Eventually(func() []string {
+					testutil.ReconcileOnce(reconciler, ctrl.Request{NamespacedName: key})
+					return rootCompositions(app)
+				}, 20*time.Second, 300*time.Millisecond).Should(BeEmpty())
+				Expect(k8sClient.Get(ctx, client.ObjectKey{Namespace: namespace, Name: name}, cm)).To(Succeed())
+				Expect(operations(name)).To(HaveLen(1), "its migration stands for its removal")
+				err = k8sClient.Get(ctx, part, cm)
+				if leftovers == v2alpha1.OperationLeftoversDelete {
+					Expect(api.take()).To(Equal([]string{"DELETE a"}))
+					Expect(err).To(Satisfy(apierrors.IsNotFound))
+					return
+				}
+				Expect(api.take()).To(BeEmpty())
+				Expect(err).NotTo(HaveOccurred())
+				Expect(cm.Labels).NotTo(HaveKey(oam.LabelAppName), "it is let go of")
+			})
+		}
+
+		It("keeps those of an Application that is deleted, and what they made in the cluster", func() {
+			app := running("hooked-app", compositionComponent("hq", "comp-pair", srv.URL),
+				common.ApplicationComponent{Name: "hooked-goes", Type: "comp-cm", Properties: &runtime.RawExtension{Raw: []byte(`{"v":"k"}`)}})
+			key := client.ObjectKeyFromObject(app)
+			Expect(k8sClient.Delete(ctx, app)).To(Succeed())
+			for range 4 {
+				testutil.ReconcileOnce(reconciler, ctrl.Request{NamespacedName: key})
+			}
+			Expect(k8sClient.Get(ctx, key, app)).To(Succeed())
+			Expect(api.take()).To(BeEmpty())
+			Expect(rootCompositions(app)).To(ConsistOf("hq", "hq/a", "hq/cm"))
+			for _, c := range app.Status.Conditions {
+				Expect(c.Message).NotTo(ContainSubstring("Waiting for"), "only its Operation is waited for")
+			}
+			cm := &corev1.ConfigMap{}
+			Expect(k8sClient.Get(ctx, client.ObjectKey{Namespace: namespace, Name: "hq-cm"}, cm)).To(Succeed())
+			Expect(cm.DeletionTimestamp).To(BeNil())
+			Expect(k8sClient.Get(ctx, client.ObjectKey{Namespace: namespace, Name: "hooked-goes"}, cm)).To(Satisfy(func(err error) bool {
+				return err != nil || !cm.DeletionTimestamp.IsZero()
+			}), "nothing holds the rest of it")
+
+			succeeds(&operations(app.Name)[0])
+			Eventually(func() bool {
+				testutil.ReconcileOnce(reconciler, ctrl.Request{NamespacedName: key})
+				return k8sClient.Get(ctx, key, &v1beta1.Application{}) != nil
+			}, 20*time.Second, 300*time.Millisecond).Should(BeTrue())
+			Expect(api.take()).To(Equal([]string{"DELETE a"}))
+		})
 	})
 
 	It("holds the Application's deletion while #delete fails, then lets it go", func() {
@@ -641,6 +870,96 @@ var _ = Describe("Compositions", Ordered, func() {
 		cond := app.Status.GetCondition(ConditionCompositionConflict)
 		Expect(cond.Status).To(Equal(corev1.ConditionFalse), "%+v", app.Status.Conditions)
 		Expect(string(cond.Reason)).To(Equal("PlacementsAgree"))
+	})
+
+	// liveDefs makes a pair and the thing it names, under names of their own,
+	// so a spec can change them without touching another spec's.
+	liveDefs := func(prefix string) {
+		Expect(k8sClient.Create(ctx, compositionDef(prefix+"-thing", compThingTemplate, true))).To(Succeed())
+		Expect(k8sClient.Create(ctx, compositionDef(prefix, strings.ReplaceAll(compPairTemplate, `"comp-thing"`, `"`+prefix+`-thing"`), true))).To(Succeed())
+	}
+	changeDef := func(name string, change func(string) string) {
+		cd := &v1beta1.ComponentDefinition{}
+		Expect(k8sClient.Get(ctx, client.ObjectKey{Namespace: "vela-system", Name: name}, cd)).To(Succeed())
+		cd.Spec.Schematic.CUE.Template = change(cd.Spec.Schematic.CUE.Template)
+		Expect(k8sClient.Update(ctx, cd)).To(Succeed())
+	}
+	renamePart := func(t string) string { return strings.ReplaceAll(t, `name: "a"`, `name: "b"`) }
+	touch := func(t string) string { return t + "\n// republished\n" }
+	reconcileTimes := func(key types.NamespacedName, n int) {
+		for i := 0; i < n; i++ {
+			testutil.ReconcileOnce(reconciler, ctrl.Request{NamespacedName: key})
+		}
+	}
+
+	It("keeps a running Application on the definitions its revision took, until its spec changes", func() {
+		liveDefs("comp-live")
+		key := types.NamespacedName{Namespace: namespace, Name: "live"}
+		Expect(k8sClient.Create(ctx, compositionApp(key.Name, namespace, compositionComponent("l", "comp-live", srv.URL)))).To(Succeed())
+		app := reconcileUntil(key, func(a *v1beta1.Application) bool { return a.Status.Phase == common.ApplicationRunning })
+		Expect(app.Status.Phase).To(Equal(common.ApplicationRunning), "%+v", app.Status)
+		api.take()
+
+		By("republishing the composition and its inner part's definition")
+		changeDef("comp-live", renamePart)
+		changeDef("comp-live-thing", touch)
+		reconcileTimes(key, 4)
+		Expect(k8sClient.Get(ctx, key, app)).To(Succeed())
+		Expect(app.Status.LatestRevision.Name).To(Equal("live-v1"))
+		Expect(rootCompositions(app)).To(ConsistOf("l", "l/a", "l/cm"))
+		Expect(api.take()).NotTo(ContainElement(HavePrefix("PUT")), "nothing runs #apply again")
+
+		By("a change to the spec, whose new revision takes them")
+		Expect(k8sClient.Get(ctx, key, app)).To(Succeed())
+		app.Spec.Components = append(app.Spec.Components, common.ApplicationComponent{Name: "extra", Type: "comp-cm",
+			Properties: &runtime.RawExtension{Raw: []byte(`{"v":"x"}`)}})
+		Expect(k8sClient.Update(ctx, app)).To(Succeed())
+		app = reconcileUntil(key, func(a *v1beta1.Application) bool {
+			return a.Status.Phase == common.ApplicationRunning && a.Status.LatestRevision.Name == "live-v2"
+		})
+		Expect(app.Status.LatestRevision.Name).To(Equal("live-v2"), "%+v", app.Status)
+		Expect(api.take()).To(ContainElements("PUT b", "DELETE a"))
+		Expect(rootCompositions(app)).To(ConsistOf("l", "l/b", "l/cm"))
+	})
+
+	It("follows a republished definition at once when the Application auto-updates", func() {
+		liveDefs("comp-auto")
+		key := types.NamespacedName{Namespace: namespace, Name: "auto"}
+		app := compositionApp(key.Name, namespace, compositionComponent("u", "comp-auto", srv.URL))
+		app.Annotations = map[string]string{oam.AnnotationAutoUpdate: "true"}
+		Expect(k8sClient.Create(ctx, app)).To(Succeed())
+		app = reconcileUntil(key, func(a *v1beta1.Application) bool { return a.Status.Phase == common.ApplicationRunning })
+		Expect(app.Status.Phase).To(Equal(common.ApplicationRunning), "%+v", app.Status)
+		api.take()
+
+		By("an inner part's definition")
+		changeDef("comp-auto-thing", touch)
+		reconcileTimes(key, 3)
+		Expect(api.take()).To(ContainElement("PUT a"))
+
+		By("the composition's own")
+		changeDef("comp-auto", renamePart)
+		reconcileTimes(key, 4)
+		Expect(api.take()).To(ContainElements("PUT b", "DELETE a"))
+	})
+
+	It("deletes a part with the definition that made it", func() {
+		liveDefs("comp-kept")
+		key := types.NamespacedName{Namespace: namespace, Name: "kept"}
+		Expect(k8sClient.Create(ctx, compositionApp(key.Name, namespace, compositionComponent("k", "comp-kept", srv.URL)))).To(Succeed())
+		app := reconcileUntil(key, func(a *v1beta1.Application) bool { return a.Status.Phase == common.ApplicationRunning })
+		Expect(app.Status.Phase).To(Equal(common.ApplicationRunning), "%+v", app.Status)
+		api.take()
+
+		changeDef("comp-kept-thing", func(t string) string {
+			i := strings.Index(t, "#delete")
+			return t[:i] + strings.ReplaceAll(t[i:], "/things/", "/elsewhere/")
+		})
+		Expect(k8sClient.Delete(ctx, app)).To(Succeed())
+		reconcileTimes(key, 4)
+		calls := api.take()
+		Expect(calls).To(ContainElement("DELETE a"))
+		Expect(calls).NotTo(ContainElement(ContainSubstring("elsewhere")))
 	})
 
 	It("keeps the placement and trait objects a new revision's deploy finds healthy", func() {

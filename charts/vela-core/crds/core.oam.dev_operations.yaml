@@ -115,6 +115,11 @@ spec:
                     description: From is the type the Component had.
                     minLength: 1
                     type: string
+                  part:
+                    description: |-
+                      Part is the path of the part that changes, as in shop/store, where the Component is a composition. It is empty where the
+                      Component itself does.
+                    type: string
                   revision:
                     description: Revision is the ApplicationRevision that had it as
                       From.

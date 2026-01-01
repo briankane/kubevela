@@ -19,6 +19,9 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/kubevela/pkg/multicluster"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/pkg/access/calls"
 	"github.com/oam-dev/kubevela/pkg/access/roles"
@@ -51,13 +54,19 @@ func (h *AppHandler) compositionScope(ctx context.Context, def *composition.Defi
 }
 
 // mayMake refuses def as a part of the composition ctx runs, where that composition's home may not use it. An
-// Application's own component is checked as the Application is admitted.
-func mayMake(ctx context.Context, def *v1beta1.ComponentDefinition) error {
+// Application's own component is checked as the Application is admitted. What def is a copy of is asked about as it is now,
+// and taken to be privileged where it is gone.
+func mayMake(ctx context.Context, cli client.Client, def *composition.Definition) error {
 	s, ok := renderscope.From(ctx)
-	if partCheck == nil || !ok || s.Definition.Kind != v1beta1.ComponentDefinitionKind || def == nil {
+	if partCheck == nil || !ok || s.Definition.Kind != v1beta1.ComponentDefinitionKind || def.Namespace == "" {
 		return nil
 	}
-	why, err := partCheck.Definition(ctx, "componentdefinitions", def.Namespace, def.Name, def.Labels[roles.LabelPrivileged] == "true")
+	is := &v1beta1.ComponentDefinition{}
+	err := cli.Get(multicluster.WithCluster(ctx, multicluster.Local), client.ObjectKey{Namespace: def.Namespace, Name: def.Name}, is)
+	if client.IgnoreNotFound(err) != nil {
+		return err
+	}
+	why, err := partCheck.Definition(ctx, "componentdefinitions", def.Namespace, def.Name, err != nil || is.Labels[roles.LabelPrivileged] == "true")
 	if err != nil {
 		return fmt.Errorf("checking %s's use of ComponentDefinition %s/%s: %w", s.Definition.Name, def.Namespace, def.Name, err)
 	}

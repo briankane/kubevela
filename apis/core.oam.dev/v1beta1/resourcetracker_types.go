@@ -79,6 +79,10 @@ type ResourceTrackerSpec struct {
 	// holds them, so an update's garbage collection never drops a record
 	// that still needs #delete.
 	Compositions []CompositionEntry `json:"compositions,omitempty"`
+	// CompositionDefinitions are the definitions composition runs use, each
+	// kept once, so a run goes on with the one its Application revision took
+	// when the definition is republished.
+	CompositionDefinitions []CompositionDefinition `json:"compositionDefinitions,omitempty"`
 
 	// UndecodedReason records why Compression could not be decoded on read, or is empty; see
 	// DecodeError. It is set only by UnmarshalJSON and never serialized (json:"-", so it is in
@@ -154,6 +158,22 @@ func (in *ResourceTrackerSpec) UnmarshalJSON(src []byte) error {
 	return nil
 }
 
+// CompositionDefinition is a copy of a definition composition runs used.
+type CompositionDefinition struct {
+	// Definition is where it was read from, namespace/name.
+	Definition string `json:"definition"`
+	// Revision is a hash of what the engine runs of it.
+	Revision     string `json:"revision"`
+	Composition  bool   `json:"composition,omitempty"`
+	Template     string `json:"template"`
+	HealthPolicy string `json:"healthPolicy,omitempty"`
+	CustomStatus string `json:"customStatus,omitempty"`
+	// Types are the types AppRevision took this copy for, so every placement
+	// of that revision runs the same one.
+	AppRevision string   `json:"appRevision,omitempty"`
+	Types       []string `json:"types,omitempty"`
+}
+
 // CompositionEntry is one composition run's state: what it recorded outside
 // the cluster, what it last observed, its outputs and its inner parts.
 type CompositionEntry struct {
@@ -166,9 +186,21 @@ type CompositionEntry struct {
 	Namespace string `json:"namespace,omitempty"`
 	// Type is the ComponentDefinition the run used.
 	Type string `json:"type"`
-	// Definition is where Type was read from, namespace/name, so #delete
-	// runs the definition that made the entry.
-	Definition string `json:"definition,omitempty"`
+	// Retired is the type the component had, without a version, once it was
+	// migrated from that to another composition. The entry and its parts are
+	// kept beside those of the new type until their #delete has run.
+	Retired string `json:"retired,omitempty"`
+	// Replaced is whether Retired is the type this part itself had, rather
+	// than the type of the component it is in.
+	Replaced bool `json:"replaced,omitempty"`
+	// Migrating is the migration of this part to another type, for as long as
+	// that holds it. Type says how far it is: To once the part is of that.
+	Migrating *CompositionMigration `json:"migrating,omitempty"`
+	// Definition is where Type was read from, namespace/name, and
+	// DefinitionRevision which copy of it, so #delete runs the definition
+	// that made the entry.
+	Definition         string `json:"definition,omitempty"`
+	DefinitionRevision string `json:"definitionRevision,omitempty"`
 	// InputHash is the hash of the inputs #apply last settled on.
 	InputHash string `json:"inputHash,omitempty"`
 	// Settled is whether #apply last ran to the end without waiting.
@@ -218,6 +250,33 @@ type CompositionEntry struct {
 	// Orphan is whether the drift policy the part last ran under keeps what
 	// it made when it goes: its records are dropped and #delete never runs.
 	Orphan bool `json:"orphan,omitempty"`
+	// Asks are the placements asking for a hub-only part, each with the
+	// inputs it asks with; the part changes only once they all agree, and
+	// goes with the last of them.
+	Asks []CompositionAsk `json:"asks,omitempty"`
+	// PlacementsHash is the hash of context.placements as the part's last
+	// #apply read it, so a change in another placement runs #apply again.
+	PlacementsHash string `json:"placementsHash,omitempty"`
+}
+
+// CompositionMigration is a part's change from one type to another, which an
+// Operation carries out.
+type CompositionMigration struct {
+	// From and To are the types, without a version.
+	From string `json:"from"`
+	To   string `json:"to"`
+	// Operation is the name of the one that migrates it.
+	Operation string `json:"operation"`
+	// Revision is the ApplicationRevision that had it as From.
+	Revision string `json:"revision,omitempty"`
+	// Since is when the change was first seen.
+	Since metav1.Time `json:"since"`
+}
+
+// CompositionAsk is one placement asking for a hub-only part.
+type CompositionAsk struct {
+	Cluster   string `json:"cluster"`
+	InputHash string `json:"inputHash"`
 }
 
 // CompositionDriftHold stops correcting a run another writer keeps changing:
@@ -281,6 +340,9 @@ type CompositionChild struct {
 	// OutputsHash is the hash of the outputs this part last passed on
 	// through #apply, so a change to them runs #apply again.
 	OutputsHash string `json:"outputsHash,omitempty"`
+	// HubOnly is whether the part runs once at the hub, shared by every
+	// placement of this composition, rather than in this one.
+	HubOnly bool `json:"hubOnly,omitempty"`
 }
 
 // ManagedResource define the resource to be managed by ResourceTracker

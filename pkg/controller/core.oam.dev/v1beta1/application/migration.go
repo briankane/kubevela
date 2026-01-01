@@ -45,6 +45,7 @@ import (
 	"github.com/oam-dev/kubevela/pkg/multicluster"
 	"github.com/oam-dev/kubevela/pkg/oam"
 	"github.com/oam-dev/kubevela/pkg/oam/operation"
+	oamutil "github.com/oam-dev/kubevela/pkg/oam/util"
 	"github.com/oam-dev/kubevela/pkg/resourcekeeper"
 	"github.com/oam-dev/kubevela/pkg/resourcetracker"
 	oamprovidertypes "github.com/oam-dev/kubevela/pkg/workflow/providers/types"
@@ -87,7 +88,7 @@ type migrationPlan struct {
 }
 
 // findMigrations reads what tells which components change type. It is nil where the gate is off, no rollout is under way,
-// or there is nothing that could migrate any of them.
+// or none of them has ever been of another.
 func (h *AppHandler) findMigrations(ctx context.Context) (*migrations, error) {
 	if !utilfeature.DefaultMutableFeatureGate.Enabled(features.EnableOperations) || h.currentAppRev == nil {
 		return nil, nil
@@ -112,7 +113,12 @@ func (h *AppHandler) findMigrations(ctx context.Context) (*migrations, error) {
 		return nil, err
 	}
 	if len(m.ops) == 0 && !slices.ContainsFunc(m.now.Spec.Application.Spec.Components, func(c common.ApplicationComponent) bool { return m.reachable(c.Type) }) {
-		return nil, nil
+		if m.revisions, err = appkeeper.ListApplicationRevisions(ctx, h.Client, h.app.Name, h.app.Namespace); err != nil {
+			return nil, fmt.Errorf("list the Application's revisions: %w", err)
+		}
+		if !m.changed() {
+			return nil, nil
+		}
 	}
 	if m.ops, err = migrationsOf(ctx, m.cli, h.app); err != nil {
 		return nil, err
@@ -133,15 +139,24 @@ func (h *AppHandler) findMigrations(ctx context.Context) (*migrations, error) {
 	return m, nil
 }
 
-// migrationsOf are the migrations app's rollouts started, by name.
+// migrationsOf are the migrations of components that app's rollouts started, by name.
 func migrationsOf(ctx context.Context, cli client.Reader, app *v1beta1.Application) (map[string]*v2alpha1.Operation, error) {
+	return migrationsWhere(ctx, cli, app, func(m *v2alpha1.OperationMove) bool { return m.Part == "" })
+}
+
+// partMigrationsOf are those of parts of its compositions.
+func partMigrationsOf(ctx context.Context, cli client.Reader, app *v1beta1.Application) (map[string]*v2alpha1.Operation, error) {
+	return migrationsWhere(ctx, cli, app, func(m *v2alpha1.OperationMove) bool { return m.Part != "" })
+}
+
+func migrationsWhere(ctx context.Context, cli client.Reader, app *v1beta1.Application, is func(*v2alpha1.OperationMove) bool) (map[string]*v2alpha1.Operation, error) {
 	list := &v2alpha1.OperationList{}
 	if err := cli.List(ctx, list, client.InNamespace(app.Namespace)); err != nil {
 		return nil, fmt.Errorf("list the Application's migrations: %w", err)
 	}
 	out := map[string]*v2alpha1.Operation{}
 	for i := range list.Items {
-		if op := &list.Items[i]; operation.MigrationOf(op, app) {
+		if op := &list.Items[i]; operation.MigrationOf(op, app) && is(op.Spec.Migration) {
 			out[op.Name] = op
 		}
 	}
@@ -165,6 +180,21 @@ func (m *migrations) reachable(typ string) bool {
 	return slices.ContainsFunc(m.templates, func(t *v2alpha1.OperationTemplate) bool { return operation.SameType(t.Spec.Attach.Migration().To, typ) })
 }
 
+// changed reports whether a component is of another type in an earlier revision.
+func (m *migrations) changed() bool {
+	return slices.ContainsFunc(m.now.Spec.Application.Spec.Components, func(c common.ApplicationComponent) bool {
+		return slices.ContainsFunc(m.revisions, func(rev v1beta1.ApplicationRevision) bool {
+			was, there := typeIn(&rev, c.Name)
+			return there && !sameType(was, c.Type)
+		})
+	})
+}
+
+// unbackedError is that a component changed type with nothing to migrate it.
+type unbackedError struct{ from, to string }
+
+func (e unbackedError) Error() string { return "not applied: " + operation.NoMigration(e.from, e.to) }
+
 // run is why comp may not be applied in cluster yet, or "". It starts comp's migration there if there is one to start.
 func (m *migrations) run(comp common.ApplicationComponent, cluster string) string {
 	return m.see(comp, cluster, true)
@@ -183,7 +213,8 @@ func (m *migrations) see(comp common.ApplicationComponent, cluster string, start
 	defer m.mu.Unlock()
 	cluster = normaliseCluster(cluster)
 	plan, err := m.plan(comp, cluster)
-	if err != nil {
+	unbacked := unbackedError{}
+	if err != nil && !errors.As(err, &unbacked) {
 		return fmt.Sprintf("not applied, since what it had before may need migrating: %s", err)
 	}
 	for _, op := range m.open() {
@@ -193,7 +224,10 @@ func (m *migrations) see(comp common.ApplicationComponent, cluster string, start
 		if err := m.terminate(op); err != nil {
 			return err.Error()
 		}
-		return fmt.Sprintf("waits for Operation %s, which was migrating it to %s, to end", op.Name, op.Spec.Migration.To)
+		return waitsToEnd(op)
+	}
+	if err != nil {
+		return unbacked.Error()
 	}
 	if plan == nil {
 		return ""
@@ -204,6 +238,7 @@ func (m *migrations) see(comp common.ApplicationComponent, cluster string, start
 		return "is to be migrated " + what
 	}
 	if op == nil {
+		plan.move.ChangedBy = operation.TypeChangedBy(m.app, comp.Name)
 		if op, err = m.start(plan, comp.Name, cluster); err != nil {
 			return fmt.Sprintf("cannot be migrated %s: %s", what, err)
 		}
@@ -211,13 +246,27 @@ func (m *migrations) see(comp common.ApplicationComponent, cluster string, start
 	if op.LetsGo() {
 		return ""
 	}
+	return waitsFor(op, &plan.move)
+}
+
+func waitsToEnd(op *v2alpha1.Operation) string {
+	return fmt.Sprintf("waits for Operation %s, which was migrating it to %s, to end", op.Name, op.Spec.Migration.To)
+}
+
+func appliedAs(typ string, op *v2alpha1.Operation) string {
+	return fmt.Sprintf("is applied as %s, and waits for Operation %s to finish", typ, op.Name)
+}
+
+// waitsFor is why what op, which does not let go of it, takes through move is not applied.
+func waitsFor(op *v2alpha1.Operation, move *v2alpha1.OperationMove) string {
+	what := fmt.Sprintf("from %s to %s", move.From, move.To)
 	switch op.Status.Phase { //nolint:exhaustive // a Succeeded one lets go
 	case v2alpha1.OperationPhaseFailed, v2alpha1.OperationPhaseCancelled:
 		why := ""
 		if op.Status.Message != "" {
 			why = ": " + op.Status.Message
 		}
-		return fmt.Sprintf("was not migrated %s: Operation %s is %s%s. Restart it, skip it, or go back to %s", what, op.Name, op.Status.Phase, why, plan.move.From)
+		return fmt.Sprintf("was not migrated %s: Operation %s is %s%s. Restart it, skip it, or go back to %s", what, op.Name, op.Status.Phase, why, move.From)
 	default:
 		if op.AwaitsApproval() {
 			return fmt.Sprintf("waits for Operation %s, which waits for approval, to migrate it %s", op.Name, what)
@@ -229,7 +278,16 @@ func (m *migrations) see(comp common.ApplicationComponent, cluster string, start
 	}
 }
 
-// plan is how comp is to be migrated in cluster, or nil if it is not.
+// mayChange reports whether a component may go from one type to another that no template migrates it to. Without
+// ApplicationRevisions there are no migrations, and so no such rule.
+func (m *migrations) mayChange(from, to string) (bool, error) {
+	if DisableAllApplicationRevision || operation.ChangesTypeFreely(m.app) {
+		return true, nil
+	}
+	return operation.SameComponentType(m.here(), m.cli, m.app.Namespace, from, to)
+}
+
+// plan is how comp is to be migrated in cluster, or nil if it is not. It is an error if comp may not be what it is now.
 func (m *migrations) plan(comp common.ApplicationComponent, cluster string) (*migrationPlan, error) {
 	// A type an override policy gives a placement is not the component's.
 	if typ, there := typeIn(m.now, comp.Name); !there || typ != comp.Type {
@@ -252,6 +310,13 @@ func (m *migrations) plan(comp common.ApplicationComponent, cluster string) (*mi
 				return nil, err
 			}
 			if p.tmpl == nil {
+				may, err := m.mayChange(p.move.From, p.move.To)
+				if err != nil {
+					return nil, err
+				}
+				if !may {
+					return nil, unbackedError{from: p.move.From, to: p.move.To}
+				}
 				continue
 			}
 		}
@@ -274,7 +339,9 @@ func (m *migrations) had(component, typ, cluster string) ([]hadType, error) {
 	applied := m.applied(component, cluster)
 	last, after := operation.LastFinished(m.revisions), int64(-1)
 	var out []hadType
+	lastNum := -1
 	if last != nil {
+		lastNum, _ = oamutil.ExtractRevisionNum(last.Name, "-")
 		for _, rt := range m.trackers.History {
 			if rt.Labels[oam.LabelAppRevision] == last.Name {
 				after = max(after, rt.Spec.ApplicationGeneration)
@@ -292,6 +359,17 @@ func (m *migrations) had(component, typ, cluster string) ([]hadType, error) {
 		}
 	}
 	for _, a := range applied {
+		if a.composed != "" {
+			rev := latestAs(m.revisions, component, a.composed)
+			if rev == nil || sameType(a.composed, typ) {
+				continue
+			}
+			if n, _ := oamutil.ExtractRevisionNum(rev.Name, "-"); n > lastNum {
+				out = slices.DeleteFunc(out, func(h hadType) bool { return sameType(h.typ, a.composed) })
+				out = append(out, hadType{typ: a.composed, revision: rev.Name})
+			}
+			continue
+		}
 		if last != nil && (a.kept || a.generation <= after) {
 			continue
 		}
@@ -323,6 +401,8 @@ type appliedBy struct {
 	generation int64
 	// kept is whether it is in the root tracker, which outlives revisions.
 	kept bool
+	// composed is the type component is there as a composition, whose entry has that itself, or "".
+	composed string
 }
 
 // applied are what the trackers have of component in cluster, the oldest first.
@@ -343,12 +423,22 @@ func (m *migrations) applied(component, cluster string) []appliedBy {
 			}
 		}
 	}
+	if m.trackers.Root != nil {
+		for _, e := range m.trackers.Root.Spec.Compositions {
+			if e.Path == component && normaliseCluster(e.Cluster) == cluster {
+				out = append(out, appliedBy{revision: e.AppRevision, kept: true, composed: e.Type})
+			}
+		}
+	}
 	return out
 }
 
 // by reports whether a applied component as was. It is taken to have if its revision is gone, since that is older than the
 // last to finish.
 func (m *migrations) by(a appliedBy, component, was string) bool {
+	if a.composed != "" {
+		return sameType(a.composed, was)
+	}
 	rev := m.revision(a.revision)
 	if rev == nil {
 		return true
@@ -365,6 +455,21 @@ func (m *migrations) migrates(component, typ, cluster string, last *v1beta1.Appl
 
 func (m *migrations) revision(name string) *v1beta1.ApplicationRevision {
 	return revisionIn(m.revisions, name)
+}
+
+// latestAs is the newest of revisions that has component as typ, or nil.
+func latestAs(revisions []v1beta1.ApplicationRevision, component, typ string) *v1beta1.ApplicationRevision {
+	var last *v1beta1.ApplicationRevision
+	newest := -1
+	for i := range revisions {
+		if is, there := typeIn(&revisions[i], component); !there || !sameType(is, typ) {
+			continue
+		}
+		if n, _ := oamutil.ExtractRevisionNum(revisions[i].Name, "-"); n > newest {
+			last, newest = &revisions[i], n
+		}
+	}
+	return last
 }
 
 func revisionIn(revisions []v1beta1.ApplicationRevision, name string) *v1beta1.ApplicationRevision {
@@ -492,11 +597,15 @@ func (m *migrations) status(comp common.ApplicationComponent, cluster string) *c
 	if op == nil {
 		return nil
 	}
+	return migrationStatus(op, plan.move.From, plan.move.To)
+}
+
+func migrationStatus(op *v2alpha1.Operation, from, to string) *common.ComponentMigrationStatus {
 	state := common.ComponentMigrating
 	if op.IsTerminal() {
 		state = common.ComponentMigrationFailed
 	}
-	return &common.ComponentMigrationStatus{State: state, Operation: op.Name, From: plan.move.From, To: plan.move.To}
+	return &common.ComponentMigrationStatus{State: state, Operation: op.Name, From: from, To: to}
 }
 
 // applying is apply, but for a component that is to be migrated: that is applied only while its Operation has a
@@ -522,7 +631,7 @@ func (m *migrations) applying(h *AppHandler, apply oamprovidertypes.ComponentApp
 			if err != nil || !healthy {
 				return nil, nil, false, message, err
 			}
-			why = fmt.Sprintf("is applied as %s, and waits for Operation %s to finish", bare(comp.Type), op.Name)
+			why = appliedAs(bare(comp.Type), op)
 		}
 		h.recordWaiting(comp, cluster, namespace, errors.New(why))
 		return nil, nil, false, why, nil
@@ -570,7 +679,7 @@ func (m *migrations) tell(op *v2alpha1.Operation, healthy bool, message string) 
 	is := op.DeepCopy()
 	is.Status.Migration = now
 	if err := m.cli.Status().Patch(m.here(), is, client.MergeFrom(op)); client.IgnoreNotFound(err) != nil {
-		return fmt.Errorf("tell Operation %s how %s stands: %w", op.Name, op.Spec.Target.Name, err)
+		return fmt.Errorf("tell Operation %s how %s stands: %w", op.Name, operation.Migrant(op), err)
 	}
 	return nil
 }
@@ -619,6 +728,42 @@ func (h *AppHandler) leftovers(ctx context.Context) resourcekeeper.KeepGCOption 
 		}
 		return false, nil
 	}
+}
+
+// keepsComposed says which compositions that the Application no longer asks for are let go of, with all they made, rather than
+// deleted: those that a component was migrated from by a template that keeps what is left over.
+func (h *AppHandler) keepsComposed(ctx context.Context) (func(v1beta1.CompositionEntry) bool, error) {
+	if !utilfeature.DefaultMutableFeatureGate.Enabled(features.EnableOperations) {
+		return func(v1beta1.CompositionEntry) bool { return false }, nil
+	}
+	cli := h.Client
+	if h.apiReader != nil {
+		cli = cache.PastCache(h.Client, h.apiReader)
+	}
+	ops, err := migrationsOf(ctx, cli, h.app)
+	if err != nil {
+		return nil, err
+	}
+	parts, err := partMigrationsOf(ctx, cli, h.app)
+	if err != nil {
+		return nil, err
+	}
+	return func(e v1beta1.CompositionEntry) bool {
+		if resourcetracker.IsPart(e) {
+			return partLeftOver(parts, e)
+		}
+		// One that went back to that type is as any component again.
+		if slices.ContainsFunc(h.app.Spec.Components, func(c common.ApplicationComponent) bool { return c.Name == e.Path && sameType(c.Type, e.Type) }) {
+			return false
+		}
+		for _, op := range ops {
+			if op.LetsGo() && keepsLeftovers(op) && op.Spec.Target.Name == e.Path && sameType(op.Spec.Migration.From, e.Type) &&
+				slices.Contains(op.Spec.Clusters, normaliseCluster(e.Cluster)) {
+				return true
+			}
+		}
+		return false
+	}, nil
 }
 
 // keepsLeftovers reports whether op's template keeps what the old type leaves over. One skipped before it had read its

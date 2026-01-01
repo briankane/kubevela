@@ -177,7 +177,7 @@ func (e *Engine) deleteSecrets(ctx context.Context, entry *v1beta1.CompositionEn
 		return nil
 	}
 	p := Placement{Cluster: entry.Cluster, Namespace: entry.Namespace}
-	for _, name := range entry.Secrets {
+	for _, name := range e.secretsOf(entry) {
 		if err := e.Secrets.Delete(ctx, p, e.secretOwner(entry), name); err != nil {
 			return fmt.Errorf("deleting Secret %s: %w", name, err)
 		}

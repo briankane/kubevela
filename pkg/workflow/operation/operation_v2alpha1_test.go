@@ -848,9 +848,12 @@ func TestAChildItsParentRestartsIsNotApprovedAgain(t *testing.T) {
 func TestAMigrationThatSucceededIsNotRunAgain(t *testing.T) {
 	op := &v2alpha1.Operation{ObjectMeta: metav1.ObjectMeta{Name: "move"}}
 	op.Spec.Migration = &v2alpha1.OperationMove{From: "aws/v1/bucket", To: "gcp/v1/bucket", Revision: "shop-v1"}
+	op.Spec.Target = &v2alpha1.OperationTarget{Name: "web"}
 	force := &v2alpha1.OperationRequest{Action: v2alpha1.OperationActionRestart, Force: true}
 	op.Status.Phase = v2alpha1.OperationPhaseSucceeded
-	require.ErrorContains(t, Check(op, force, nil), "has migrated the component to gcp/v1/bucket")
+	require.ErrorContains(t, Check(op, force, nil), "has migrated web to gcp/v1/bucket")
+	op.Spec.Migration.Part = "web/store"
+	require.ErrorContains(t, Check(op, force, nil), "has migrated web/store to gcp/v1/bucket")
 	op.Status.Phase = v2alpha1.OperationPhaseFailed
 	if err := Check(op, force, nil); err != nil {
 		require.NotContains(t, err.Error(), "has migrated")
@@ -869,6 +872,12 @@ func TestWhoeverChangedTheTypeDoesNotApproveItsMigration(t *testing.T) {
 	}
 	require.ErrorContains(t, asks("ann"), "type was changed by ann, so somebody else must approve it")
 	require.NoError(t, asks("bob"))
+
+	op.Spec.Migration.Part = "web/store"
+	require.ErrorContains(t, asks("ann"), "migrates a part of the component that was last changed by ann, so somebody else must approve it")
+	require.NoError(t, asks("bob"))
+	op.Spec.Migration.ChangedBy = ""
+	require.NoError(t, asks("ann"), "nobody is on record")
 }
 
 func TestOnlyAChangeThatWaitsIsLetGoOnWithoutItsOperation(t *testing.T) {

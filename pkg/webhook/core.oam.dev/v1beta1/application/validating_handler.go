@@ -83,6 +83,10 @@ type ValidatingHandler struct {
 	// always refused.
 	controllerUsername string
 
+	// KeepsNoRevisions is whether the hub keeps no ApplicationRevisions. Without them nothing can be migrated, and
+	// components change type as they are told to.
+	KeepsNoRevisions bool
+
 	// carried is set on the copy withCarriedDefinitions returns.
 	carried bool
 }
@@ -244,9 +248,10 @@ func withoutRouting(app *v1beta1.Application) *v1beta1.Application {
 }
 
 // RegisterValidatingHandler will register application validate handler to the webhook
-func RegisterValidatingHandler(mgr manager.Manager, _ controller.Args) {
+func RegisterValidatingHandler(mgr manager.Manager, _ controller.Args, keepsNoRevisions bool) {
 	server := mgr.GetWebhookServer()
 	handler := newValidatingHandler(mgr)
+	handler.KeepsNoRevisions = keepsNoRevisions
 	server.Register("/validating-core-oam-dev-v1beta1-applications", &webhook.Admission{Handler: handler})
 	referenced := &webhook.Admission{Handler: &ReferencedObjectHandler{app: handler, Decoder: handler.Decoder}}
 	server.Register("/validating-core-oam-dev-v1alpha1-workflows", referenced)
@@ -255,8 +260,10 @@ func RegisterValidatingHandler(mgr manager.Manager, _ controller.Args) {
 
 // Admitter checks what vela-core deploys without storing it as an Application, as the webhook would if it were stored.
 // was is what it is to replace, or nil.
-func Admitter(mgr manager.Manager) func(ctx context.Context, app, was *v1beta1.Application) error {
-	return newValidatingHandler(mgr).admit
+func Admitter(mgr manager.Manager, keepsNoRevisions bool) func(ctx context.Context, app, was *v1beta1.Application) error {
+	h := newValidatingHandler(mgr)
+	h.KeepsNoRevisions = keepsNoRevisions
+	return h.admit
 }
 
 func (h *ValidatingHandler) admit(ctx context.Context, app, was *v1beta1.Application) error {

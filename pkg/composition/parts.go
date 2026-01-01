@@ -80,7 +80,8 @@ func (p RecordedPart) State() string {
 	return StateUnhealthy
 }
 
-// PartsOf is every composition part the root tracker records, in its order.
+// PartsOf is every composition part the root tracker records, in its order,
+// but for those of a type that a component had.
 func PartsOf(root *v1beta1.ResourceTracker) []RecordedPart {
 	if root == nil {
 		return nil
@@ -88,6 +89,9 @@ func PartsOf(root *v1beta1.ResourceTracker) []RecordedPart {
 	parts := make([]RecordedPart, 0, len(root.Spec.Compositions))
 	for i := range root.Spec.Compositions {
 		e := &root.Spec.Compositions[i]
+		if e.Retired != "" {
+			continue
+		}
 		p := RecordedPart{Path: e.Path, Component: strings.SplitN(e.Path, "/", 2)[0], Cluster: e.Cluster, Namespace: e.Namespace,
 			Type: e.Type, Settled: e.Settled, Healthy: e.Healthy, Failed: e.Failed, Message: e.Message,
 			Records: e.Records, Observed: e.Observed, Orphan: e.Orphan, DriftHeld: e.DriftHold != nil}

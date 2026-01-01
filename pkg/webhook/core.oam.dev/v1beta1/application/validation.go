@@ -1290,6 +1290,7 @@ func (h *ValidatingHandler) ValidateUpdate(ctx context.Context, newApp, oldApp *
 		return errs, nil // only the refusals, as on create
 	}
 	errs = append(errs, h.ValidateImmutableFields(ctx, newApp, oldApp)...)
+	errs = append(errs, h.validateTypeChanges(ctx, newApp, oldApp)...)
 	contentErrs, warnings := h.validateContent(ctx, newApp, oldApp)
 	warnings = append(append(as.Warnings, workflowRestartWarnings(newApp, oldApp)...), warnings...)
 	contentErrs, stored := withoutStoredProblems(contentErrs, specUnchanged, func() field.ErrorList {

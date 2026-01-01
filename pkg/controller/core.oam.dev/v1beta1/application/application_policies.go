@@ -870,10 +870,10 @@ func identityProtected() bool {
 }
 
 // webhookAnnotations are those policies can neither set nor remove, since only the mutating webhook
-// writes them: who last changed each component's type, and what the identity an Application runs as
+// writes them: who last changed each component and its type, and what the identity an Application runs as
 // is read from (see identityProtected).
 func webhookAnnotations() []string {
-	keys := []string{oam.AnnotationComponentTypeChangedBy}
+	keys := []string{oam.AnnotationComponentTypeChangedBy, oam.AnnotationComponentChangedBy}
 	if identityProtected() {
 		keys = append(keys, auth.IdentityAnnotations...)
 	}

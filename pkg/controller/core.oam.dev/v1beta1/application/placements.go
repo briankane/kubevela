@@ -89,6 +89,11 @@ func (a applicationPlacements) Runs(component string) []string {
 			out = append(out, c)
 		}
 	}
+	for _, e := range a.h.resourceKeeper.Compositions().List() {
+		if c := normaliseCluster(e.Cluster); e.Path == component && !slices.Contains(out, c) {
+			out = append(out, c)
+		}
+	}
 	return out
 }
 
@@ -390,11 +395,15 @@ func (h *AppHandler) placedOtherwise(ctx context.Context, af *appfile.Appfile, s
 func (h *AppHandler) leave(ctx context.Context, component, cluster string) (bool, error) {
 	if _, err := multicluster.GetVirtualCluster(ctx, h.Client, cluster); err != nil {
 		if multicluster.IsClusterNotExists(err) {
-			return true, nil
+			return h.abandonComposition(ctx, component, cluster)
 		}
 		return false, err
 	}
-	gone, remove := true, []*unstructured.Unstructured{}
+	gone, err := h.leaveComposition(ctx, component, cluster)
+	if err != nil {
+		return false, err
+	}
+	var remove []*unstructured.Unstructured
 	for _, mr := range h.resourceKeeper.RecordedComponentResources(component) {
 		if cmp.Or(mr.Cluster, multicluster.ClusterLocalName) != cluster || mr.SkipGC {
 			continue
@@ -408,7 +417,7 @@ func (h *AppHandler) leave(ctx context.Context, component, cluster string) (bool
 			return false, err
 		}
 		gone = false
-		if live.GetDeletionTimestamp() == nil && (h.frees == nil || h.frees(mr)) {
+		if live.GetDeletionTimestamp() == nil && h.frees != nil && h.frees(mr) {
 			remove = append(remove, mr.ToUnstructured())
 		}
 	}

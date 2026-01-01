@@ -180,8 +180,12 @@ type OperationSpec struct {
 	Retention *OperationRetention `json:"retention,omitempty"`
 }
 
-// OperationMove is a Component's change from one type to another.
+// OperationMove is the change of a Component, or of a part of one, from one type to another.
 type OperationMove struct {
+	// Part is the path of the part that changes, as in shop/store, where the Component is a composition. It is empty where the
+	// Component itself does.
+	// +optional
+	Part string `json:"part,omitempty"`
 	// From is the type the Component had.
 	// +kubebuilder:validation:MinLength=1
 	From string `json:"from"`

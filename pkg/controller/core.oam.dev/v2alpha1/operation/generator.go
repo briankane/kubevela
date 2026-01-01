@@ -28,6 +28,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	kerrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
@@ -65,6 +66,9 @@ type resolvedTarget struct {
 	placements []opoperation.Placement
 	// cluster is the target where that is one, and the rest is then empty.
 	cluster *v1beta1.SpokeCluster
+	// op is set where the target is a part of component that it migrates, and migrated once the part is of its new type.
+	op       *v2alpha1.Operation
+	migrated bool
 }
 
 // inApplication reports whether the target is an Application, or in one.
@@ -86,7 +90,11 @@ func (t *resolvedTarget) in(cluster string) *opoperation.Placement {
 // resolveTarget finds what op runs against and checks that the template attaches to it. It is nil for one whose
 // target is neither a cluster nor in an Application, or has been let go.
 func (r *Reconciler) resolveTarget(ctx context.Context, op *v2alpha1.Operation, tmpl *v2alpha1.OperationTemplateSpec) (*resolvedTarget, error) {
-	return r.targetAt(ctx, op, tmpl, before(op))
+	target, err := r.targetAt(ctx, op, tmpl, before(op))
+	if target != nil {
+		target.migrated = opoperation.Migrated(op)
+	}
+	return target, err
 }
 
 // targetAt is resolveTarget, with the Application as revision has it if one is given.
@@ -132,6 +140,9 @@ func (r *Reconciler) targetAt(ctx context.Context, op *v2alpha1.Operation, tmpl 
 		return nil, err
 	}
 
+	if m := op.Spec.Migration; m != nil && m.Part != "" {
+		resolved.op = op
+	}
 	if resolved.placements, err = opoperation.PlacementsOf(ctx, r.Client, app, op); err != nil {
 		return nil, err
 	}
@@ -270,7 +281,7 @@ func buildProcessContext(ctx context.Context, op *v2alpha1.Operation, ws *v2alph
 		pCtx.PushData(velaprocess.ContextComponentType, op.Spec.Removal.Component.Type)
 	}
 	if m := op.Spec.Migration; m != nil {
-		pCtx.PushData(velaprocess.ContextMigration, map[string]interface{}{"from": m.From, "to": m.To})
+		pCtx.PushData(velaprocess.ContextMigration, map[string]interface{}{"from": m.From, "to": m.To, "part": m.Part})
 	}
 	if removed := op.Spec.Removal; removed != nil {
 		pCtx.PushData(velaprocess.ContextRemoval, opoperation.RemovalContext(op.Spec.Target, removed))
@@ -330,15 +341,31 @@ func (t *resolvedTarget) fill(ctx context.Context, pCtx process.Context, ws *v2a
 		// It is of a revision other than the one the target is read as.
 		ran = nil
 	}
-	comp, err := multicluster.DeployedComponent(ctx, t.client, t.appFile, ran, *t.component, ws.Cluster, ws.Namespace)
-	if err != nil {
-		return errors.Wrapf(err, "find what component %s is in cluster %s", t.component.Name, ws.Cluster)
-	}
 	if namespace == t.app.Namespace {
 		namespace = ""
 	}
-	healthy, status, output, outputs, err := t.handler.CheckComponentHealth(t.appParser, t.appFile)(ctx, comp, nil, cluster, namespace)
-	if err != nil {
+	var (
+		comp    common.ApplicationComponent
+		err     error
+		healthy bool
+		status  *common.ApplicationComponentStatus
+		output  *unstructured.Unstructured
+		outputs []*unstructured.Unstructured
+	)
+	if t.op != nil {
+		part, err := opoperation.PartOf(ctx, t.client, t.app, t.op, !t.migrated)
+		if err != nil {
+			return err
+		}
+		if part == nil {
+			return fmt.Errorf("%s is no longer to be migrated to %s", t.op.Spec.Migration.Part, t.op.Spec.Migration.To)
+		}
+		if comp, status, output, outputs, err = t.handler.ReadPart(ctx, t.appParser, t.appFile, part); err != nil {
+			return errors.Wrapf(err, "read %s", part.Path)
+		}
+	} else if comp, err = multicluster.DeployedComponent(ctx, t.client, t.appFile, ran, *t.component, ws.Cluster, ws.Namespace); err != nil {
+		return errors.Wrapf(err, "find what component %s is in cluster %s", t.component.Name, ws.Cluster)
+	} else if healthy, status, output, outputs, err = t.handler.CheckComponentHealth(t.appParser, t.appFile)(ctx, comp, nil, cluster, namespace); err != nil {
 		return errors.Wrapf(err, "read component %s", comp.Name)
 	}
 	if status == nil {

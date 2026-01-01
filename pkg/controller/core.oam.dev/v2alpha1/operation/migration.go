@@ -34,7 +34,7 @@ func before(op *v2alpha1.Operation) string {
 	if opoperation.IsLeaving(op) {
 		return op.Spec.Removal.Component.Revision
 	}
-	if op.Spec.Migration == nil || opoperation.Migrated(op) {
+	if op.Spec.Migration == nil || op.Spec.Migration.Part != "" || opoperation.Migrated(op) {
 		return ""
 	}
 	return op.Spec.Migration.Revision
@@ -47,7 +47,7 @@ func migration(op *v2alpha1.Operation, done func()) oamprovidertypes.MigrateComp
 		if op.Spec.Migration == nil {
 			return oamprovidertypes.Outcome{Failed: true, Message: "the Operation migrates no component"}
 		}
-		what := fmt.Sprintf("%s to be applied as %s", op.Spec.Target.Name, op.Spec.Migration.To)
+		what := fmt.Sprintf("%s to be applied as %s", opoperation.Migrant(op), op.Spec.Migration.To)
 		switch at := op.Status.Migration; {
 		case at == nil || at.StepSession != session:
 			return oamprovidertypes.Outcome{Waiting: true, Message: "waits for " + what}
@@ -68,6 +68,7 @@ func (r *Reconciler) moved(ctx context.Context, op *v2alpha1.Operation, ws *v2al
 		return err
 	}
 	*target = *now
+	target.migrated = true
 	data := velaprocess.ContextData{Ctx: ctx, Namespace: op.Namespace, Cluster: ws.Cluster}
 	target.describe(&data)
 	fresh := velaprocess.NewContext(data)

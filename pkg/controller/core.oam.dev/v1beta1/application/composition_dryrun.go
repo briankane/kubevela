@@ -95,7 +95,7 @@ func WriteCompositionPlans(w io.Writer, app string, names []string, plans []Comp
 		for _, p := range plans {
 			WriteChanges(w, "# ", app, p.Plan, counts)
 			unplanned += len(p.Plan.Unplanned())
-			changed = changed || len(p.Plan.Changes) > 0 || len(p.Plan.Waiting) > 0
+			changed = changed || len(p.Plan.Changes) > 0 || len(p.Plan.Waiting) > 0 || len(p.Plan.Migrations) > 0
 		}
 		if !changed {
 			_, _ = fmt.Fprintln(w, "#   No changes.")
@@ -122,6 +122,13 @@ func WriteCompositionPlans(w io.Writer, app string, names []string, plans []Comp
 // WriteChanges writes one plan's changes, its calls under each, and what it
 // cannot know until after apply, each line after prefix.
 func WriteChanges(w io.Writer, prefix, app string, plan *composition.PlanResult, counts map[string]int) {
+	for _, m := range plan.Migrations {
+		by := "an Operation"
+		if m.Template != "" {
+			by += " of " + m.Template
+		}
+		_, _ = fmt.Fprintf(w, "%s  > %s is migrated from %s to %s first, by %s\n", prefix, composition.Address(app, composition.Change{Path: m.Path, Cluster: m.Cluster}), m.From, m.To, by)
+	}
 	for _, c := range plan.Changes {
 		counts[c.Action]++
 		line := fmt.Sprintf("%s  %s %s (%s)", prefix, planSigns[c.Action], composition.Address(app, c), c.Type)
@@ -129,7 +136,11 @@ func WriteChanges(w io.Writer, prefix, app string, plan *composition.PlanResult,
 			line += ": " + strings.Join(c.Fields, ", ")
 		}
 		if c.Action == composition.ActionForget {
-			line += ": the drift policy keeps it, only its record goes"
+			keeps := c.Reason
+			if keeps == "" {
+				keeps = "the drift policy keeps it"
+			}
+			line += ": " + keeps + ", only its record goes"
 		}
 		_, _ = fmt.Fprintln(w, line)
 		for _, call := range c.Calls {

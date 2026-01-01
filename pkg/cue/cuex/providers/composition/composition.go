@@ -293,6 +293,9 @@ type ComponentVars struct {
 	// Outputs name what a plain component passes on, as an Application
 	// component's outputs do.
 	Outputs workflowv1alpha1.StepOutputs `json:"outputs,omitempty"`
+	// HubOnly runs the component once at the hub, shared by every placement
+	// of this composition, rather than in each.
+	HubOnly bool `json:"hubOnly,omitempty"`
 }
 
 // ComponentParams is #Component's input.

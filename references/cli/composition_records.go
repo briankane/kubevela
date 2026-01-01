@@ -87,10 +87,12 @@ func recordID(r v1beta1.CompositionRecord) string {
 	return strings.Join(values, "/")
 }
 
-// entryState is a part's state: failed is final, drift is named, and an
+// entryState is a part's state: what a component had as another type is named so, failed is final, drift is named, and an
 // unsettled part is still being made.
 func entryState(e v1beta1.CompositionEntry, drift []string) string {
 	switch {
+	case e.Retired != "":
+		return "left from " + e.Retired
 	case e.Failed:
 		return "failed"
 	case len(drift) > 0:

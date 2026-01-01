@@ -420,6 +420,18 @@ type CompositionPlan struct {
 	Waiting []string `json:"waiting,omitempty"`
 	// Errors names the parts that failed, and why, which applying would not answer.
 	Errors []string `json:"errors,omitempty"`
+	// Migrations are the parts that change type, each migrated by an Operation first.
+	Migrations []PlannedMigration `json:"migrations,omitempty"`
+}
+
+// PlannedMigration is a part that an Operation migrates to another type.
+type PlannedMigration struct {
+	Path    string `json:"path"`
+	Cluster string `json:"cluster,omitempty"`
+	From    string `json:"from"`
+	To      string `json:"to"`
+	// Template is the OperationTemplate that migrates it.
+	Template string `json:"template,omitempty"`
 }
 
 // PlannedChange is what one part would do.

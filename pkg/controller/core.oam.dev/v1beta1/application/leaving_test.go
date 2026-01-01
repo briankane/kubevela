@@ -22,6 +22,7 @@ import (
 	"testing"
 	"time"
 
+	workflowv1alpha1 "github.com/kubevela/workflow/api/v1alpha1"
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -394,4 +395,120 @@ func TestNothingWaitsWhereOperationsAreOff(t *testing.T) {
 	require.Nil(t, h.leavingsOf(context.Background()))
 	var none *leavings
 	require.Len(t, none.others([]v1beta1.ManagedResource{at("db", "")}), 1)
+}
+
+// composed has the root tracker keep compositions, each of the revision and in the cluster that follow its name.
+func (e *estate) composed(of ...[3]string) *estate {
+	root := &v1beta1.ResourceTracker{ObjectMeta: metav1.ObjectMeta{Name: "shop-prod"}, Spec: v1beta1.ResourceTrackerSpec{Type: v1beta1.ResourceTrackerTypeRoot}}
+	for _, c := range of {
+		root.Spec.Compositions = append(root.Spec.Compositions, v1beta1.CompositionEntry{Path: c[0], AppRevision: c[1], Cluster: c[2], Namespace: "prod", Type: "postgres"})
+	}
+	e.trackers.Root = root
+	e.app.Status.LatestRevision = &common.Revision{Name: e.trackers.Current.Name}
+	e.app.Status.Workflow = &common.WorkflowStatus{Finished: true, Phase: workflowv1alpha1.WorkflowStateSucceeded}
+	return e
+}
+
+func TestWhichCompositionWaitsBeforeItLeaves(t *testing.T) {
+	db, api := of("db", "postgres"), of("api", "webservice", "db")
+	both := []common.ApplicationComponent{db, api}
+	backup := hookFor("backup", "postgres")
+	for name, tc := range map[string]struct {
+		estate                func(*estate) *estate
+		waits, plain, leaving []string
+	}{
+		"out of one cluster of two": {
+			estate: func(e *estate) *estate {
+				return e.rev("shop-v1", both).rev("shop-v2", both).with(backup).composed([3]string{"db", "shop-v2", "eu"}, [3]string{"db", "shop-v1", "us"})
+			},
+			waits: []string{"db@us"}, leaving: []string{"db postgres us/prod shop-v1 Waiting"},
+		},
+		"no longer in the Application": {
+			estate: func(e *estate) *estate {
+				return e.rev("shop-v1", both).rev("shop-v2", both[1:]).with(backup).composed([3]string{"db", "shop-v1", "local"})
+			},
+			waits: []string{"db@local"}, leaving: []string{"db postgres local/prod shop-v1 Waiting"},
+		},
+		"with the Application": {
+			estate: func(e *estate) *estate {
+				return e.rev("shop-v1", both).deleted().with(backup).composed([3]string{"db", "shop-v1", "local"})
+			},
+			waits: []string{"db@local"}, leaving: []string{"db postgres local/prod shop-v1 Waiting"},
+		},
+		"of another type now": {
+			estate: func(e *estate) *estate {
+				aurora := inTracker("aurora", "")
+				aurora.Component = "db"
+				return e.rev("shop-v1", both).rev("shop-v2", []common.ApplicationComponent{of("db", "aurora")}, aurora).with(backup).composed([3]string{"db", "shop-v1", "local"})
+			},
+			waits: []string{"db@local"}, leaving: []string{"db postgres local/prod shop-v1 Waiting"},
+		},
+		"whose first deploy failed": {
+			estate: func(e *estate) *estate {
+				return e.rev("shop-v1", both).rev("shop-v2", both[1:]).with(backup).composed([3]string{"db", "", "local"})
+			},
+			waits: []string{"db@local"}, leaving: []string{"db postgres local/prod shop-v1 Waiting"},
+		},
+		"while a later revision is rolled out, having waited": {
+			estate: func(e *estate) *estate {
+				e.rev("shop-v1", both).rev("shop-v2", both[1:]).with(backup).composed([3]string{"db", "shop-v1", "local"})
+				e.pass()
+				e.goes(v2alpha1.OperationPhaseFailed, 1)
+				e.app.Status.Workflow = &common.WorkflowStatus{Phase: workflowv1alpha1.WorkflowStateExecuting}
+				return e
+			},
+			waits: []string{"db@local"}, leaving: []string{"db postgres local/prod shop-v1 Failed"},
+		},
+		"with no hook for its type": {
+			estate: func(e *estate) *estate {
+				return e.rev("shop-v1", both).rev("shop-v2", both[1:]).with(hookFor("backup", "mysql")).composed([3]string{"db", "shop-v1", "local"})
+			},
+		},
+		"while the new revision is rolled out": {
+			estate: func(e *estate) *estate {
+				e.rev("shop-v1", both).rev("shop-v2", both).with(backup).composed([3]string{"db", "shop-v1", "local"})
+				e.app.Status.Workflow = &common.WorkflowStatus{Phase: workflowv1alpha1.WorkflowStateExecuting}
+				return e
+			},
+		},
+		"what a component that waits depends on": {
+			estate: func(e *estate) *estate {
+				return e.rev("shop-v1", both, at("api", "local")).rev("shop-v2", nil).with(hookFor("drain", "webservice")).composed([3]string{"db", "shop-v1", "local"})
+			},
+			waits: []string{"db@local"}, plain: []string{"api@local"}, leaving: []string{"api webservice local/prod shop-v1 Waiting"},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := tc.estate(newEstate(t))
+			for range 2 {
+				require.ElementsMatch(t, tc.plain, e.pass())
+				var waits []string
+				for _, c := range e.trackers.Root.Spec.Compositions {
+					if e.last.hasComposition(c) {
+						waits = append(waits, c.Path+"@"+c.Cluster)
+					}
+				}
+				require.Equal(t, tc.waits, waits)
+				require.Equal(t, tc.leaving, e.leaving())
+				require.Len(t, operationsIn(t, e.cli), len(tc.leaving))
+			}
+		})
+	}
+}
+
+func TestACompositionThatIsBackStays(t *testing.T) {
+	db := []common.ApplicationComponent{of("db", "postgres")}
+	e := newEstate(t).rev("shop-v1", db).rev("shop-v2", nil).with(hookFor("backup", "postgres")).composed([3]string{"db", "shop-v1", "local"})
+	e.pass()
+	require.Equal(t, []string{"db postgres local/prod shop-v1 Waiting"}, e.leaving())
+
+	e.rev("shop-v3", db).composed([3]string{"db", "shop-v3", "local"})
+	require.NoError(t, e.cli.Create(context.Background(), e.objs[len(e.objs)-1]))
+	root := e.trackers.Root.DeepCopy()
+	root.Labels = map[string]string{oam.LabelAppName: "shop", oam.LabelAppNamespace: "prod", oam.LabelAppUID: "shop"}
+	require.NoError(t, e.cli.Create(context.Background(), root))
+	e.trackersInHub("shop-v3")
+	e.pass()
+	require.Empty(t, e.leaving())
+	require.Equal(t, v2alpha1.OperationActionTerminate, operationsIn(t, e.cli)[0].Status.Request.Action)
 }

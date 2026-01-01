@@ -34,6 +34,7 @@ import (
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/pkg/appfile"
+	"github.com/oam-dev/kubevela/pkg/composition"
 	"github.com/oam-dev/kubevela/pkg/multicluster"
 	"github.com/oam-dev/kubevela/pkg/oam"
 	"github.com/oam-dev/kubevela/pkg/oam/minclusters"
@@ -164,6 +165,15 @@ type leavingKeeper struct {
 	cli     client.Client
 	managed map[string][]v1beta1.ManagedResource
 	deleted []string
+	// composed are the compositions it has.
+	composed *composition.MemoryStore
+}
+
+func (k *leavingKeeper) Compositions() resourcekeeper.CompositionStore {
+	if k.composed == nil {
+		k.composed = composition.NewMemoryStore()
+	}
+	return k.composed
 }
 
 func (k *leavingKeeper) RecordedComponentResources(component string) []v1beta1.ManagedResource {
@@ -208,6 +218,7 @@ func TestAComponentLeavesItsClusters(t *testing.T) {
 	require.Equal(t, []string{"a", "gone"}, h.app.Status.Placements[0].Leaving)
 
 	h.services = []common.ApplicationComponentStatus{{Name: "db", Cluster: "a"}}
+	h.frees = func(v1beta1.ManagedResource) bool { return true }
 	still, err := h.leaveClusters(ctx, af, &h.app.Status)
 	require.NoError(t, err)
 	require.False(t, still)
@@ -339,6 +350,154 @@ func TestWhatWaitsIsNotTakenOffACluster(t *testing.T) {
 	require.False(t, leave())
 	require.Empty(t, h.app.Status.Placements[0].Leaving)
 	require.Empty(t, h.app.Status.Placements[0].LeavingSince)
+}
+
+func TestACompositionLeavesItsClusters(t *testing.T) {
+	ctx := context.Background()
+	h, keeper, af := leftOnA(t)
+	keeper.managed = nil
+	keeper.Compositions()
+	// One its policy keeps is dropped without a definition to run.
+	for _, cluster := range []string{"a", "b"} {
+		require.NoError(t, keeper.composed.Save(ctx, &v1beta1.CompositionEntry{Path: "db", Cluster: cluster, Namespace: "shop", Orphan: true,
+			Records: []v1beta1.CompositionRecord{{Kind: "db-in-" + cluster}}}))
+	}
+	require.ElementsMatch(t, []string{"a", "b"}, applicationPlacements{h}.Runs("db"))
+
+	still, err := h.leaveClusters(ctx, af, &h.app.Status)
+	require.NoError(t, err)
+	require.True(t, still)
+	require.NotNil(t, keeper.composed.Get("db", "a"), "nobody has said yet what waits")
+
+	waits := true
+	h.frees = func(mr v1beta1.ManagedResource) bool {
+		return !waits && mr.Kind == "Composition" && mr.Name == "db" && mr.Cluster == "a"
+	}
+	still, err = h.leaveClusters(ctx, af, &h.app.Status)
+	require.NoError(t, err)
+	require.True(t, still)
+	require.NotNil(t, keeper.composed.Get("db", "a"), "it waits for its Operation")
+
+	waits = false
+	for range 2 {
+		still, err = h.leaveClusters(ctx, af, &h.app.Status)
+		require.NoError(t, err)
+	}
+	require.False(t, still)
+	require.Nil(t, keeper.composed.Get("db", "a"))
+	require.NotNil(t, keeper.composed.Get("db", "b"))
+	require.Empty(t, h.app.Status.Placements[0].Leaving)
+}
+
+func TestDriftIsNotCorrectedInThePartsOfACompositionThatGoes(t *testing.T) {
+	ctx := context.Background()
+	h, keeper, _ := leftOnA(t)
+	h.app.Spec.Components = []common.ApplicationComponent{{Name: "db"}, {Name: "web"}}
+	h.currentAppRev = &v1beta1.ApplicationRevision{ObjectMeta: metav1.ObjectMeta{Name: "shop-v2"}}
+	part := func(path, cluster string) common.ClusterObjectReference {
+		return common.ClusterObjectReference{Cluster: cluster, ObjectReference: corev1.ObjectReference{APIVersion: "v1", Kind: "ConfigMap", Namespace: "shop", Name: path}}
+	}
+	keeper.Compositions()
+	for _, e := range []v1beta1.CompositionEntry{{Path: "db", Cluster: "a", AppRevision: "shop-v2"}, {Path: "db", Cluster: "b", AppRevision: "shop-v2"}, {Path: "web", Cluster: "b", AppRevision: "shop-v1"}} {
+		cm := v1beta1.CompositionEntry{Path: e.Path + "/cm", Cluster: e.Cluster, Objects: []common.ClusterObjectReference{part(e.Path, e.Cluster)}}
+		require.NoError(t, keeper.composed.Save(ctx, &e))
+		require.NoError(t, keeper.composed.Save(ctx, &cm))
+	}
+	held := func() []string {
+		var out []string
+		is := h.partHeld()
+		for _, at := range [][2]string{{"db", "a"}, {"db", "b"}, {"web", "b"}} {
+			if is(v1beta1.ManagedResource{ClusterObjectReference: part(at[0], at[1])}) {
+				out = append(out, at[0]+"@"+at[1])
+			}
+		}
+		return out
+	}
+	require.Empty(t, held(), "web has yet to be rolled out")
+	h.app.Status.Placements[0].LeavingSince = map[string]metav1.Time{"a": metav1.Now()}
+	require.Equal(t, []string{"db@a"}, held())
+	h.app.Status.Workflow = &common.WorkflowStatus{Finished: true}
+	require.Equal(t, []string{"db@a", "web@b"}, held())
+
+	// What a component was is held as long as it is there, but for what it still has as what it is.
+	h.app.Status.Placements = nil
+	for _, e := range []v1beta1.CompositionEntry{{Path: "db", Cluster: "b", AppRevision: "shop-v2", Retired: "old"},
+		{Path: "db/cm", Cluster: "b", Retired: "old", Objects: []common.ClusterObjectReference{part("db", "b"), part("db-old", "b")}}} {
+		require.NoError(t, keeper.composed.Save(ctx, &e))
+	}
+	require.True(t, h.partHeld()(v1beta1.ManagedResource{ClusterObjectReference: part("db-old", "b")}))
+	require.False(t, h.partHeld()(v1beta1.ManagedResource{ClusterObjectReference: part("db", "b")}))
+}
+
+func TestACompositionThatLeavesAClusterThatIsGoneIsReported(t *testing.T) {
+	ctx := context.Background()
+	h, keeper, _ := leftOnA(t)
+	keeper.managed = nil
+	keeper.Compositions()
+	require.NoError(t, keeper.composed.Save(ctx, &v1beta1.CompositionEntry{Path: "db", Cluster: "gone", Namespace: "shop",
+		Records: []v1beta1.CompositionRecord{{Kind: "bucket", ID: &runtime.RawExtension{Raw: []byte(`{"name":"shop-files"}`)}}}}))
+	left, err := h.leave(ctx, "db", "gone")
+	require.NoError(t, err)
+	require.True(t, left)
+	require.Nil(t, keeper.composed.Get("db", "gone"))
+	cond := h.app.Status.GetCondition(ConditionCompositionOrphaned)
+	require.Equal(t, "ClusterGone", string(cond.Reason))
+	require.Contains(t, cond.Message, "bucket")
+}
+
+func TestWhatRunsAtTheHubForAClusterThatIsGoneIsDeletedFirst(t *testing.T) {
+	ctx := context.Background()
+	h, keeper, _ := leftOnA(t)
+	keeper.managed = nil
+	keeper.Compositions()
+	for _, e := range []v1beta1.CompositionEntry{
+		{Path: "db", Cluster: "gone", Namespace: "shop", Children: []v1beta1.CompositionChild{{Name: "cat", Type: "bucket", HubOnly: true}}},
+		{Path: "db/cat", Cluster: "local", Namespace: "shop", Type: "bucket", Asks: []v1beta1.CompositionAsk{{Cluster: "gone"}},
+			Records: []v1beta1.CompositionRecord{{Kind: "bucket"}}},
+	} {
+		require.NoError(t, keeper.composed.Save(ctx, &e))
+	}
+	left, err := h.leave(ctx, "db", "gone")
+	require.ErrorContains(t, err, "deleting db/cat", "its definition is not there to delete it with")
+	require.False(t, left)
+	require.NotNil(t, keeper.composed.Get("db", "gone"), "it is tried again")
+
+	cat := keeper.composed.Get("db/cat", "local")
+	cat.Orphan = true
+	require.NoError(t, keeper.composed.Save(ctx, cat))
+	left, err = h.leave(ctx, "db", "gone")
+	require.NoError(t, err)
+	require.True(t, left)
+	require.Empty(t, keeper.composed.List())
+}
+
+func TestDriftIsNotCorrectedInAHubOnlyPartOnceAllThatAskForItGo(t *testing.T) {
+	ctx := context.Background()
+	h, keeper, _ := leftOnA(t)
+	h.app.Spec.Components = []common.ApplicationComponent{{Name: "db"}}
+	h.currentAppRev = &v1beta1.ApplicationRevision{ObjectMeta: metav1.ObjectMeta{Name: "shop-v2"}}
+	cm := common.ClusterObjectReference{Cluster: "local", ObjectReference: corev1.ObjectReference{APIVersion: "v1", Kind: "ConfigMap", Namespace: "shop", Name: "db-cat-cm"}}
+	keeper.Compositions()
+	for _, e := range []v1beta1.CompositionEntry{
+		{Path: "db", Cluster: "a", AppRevision: "shop-v2"},
+		{Path: "db", Cluster: "b", AppRevision: "shop-v2"},
+		{Path: "db/cat", Cluster: "local", Asks: []v1beta1.CompositionAsk{{Cluster: "a"}, {Cluster: "b"}}},
+		{Path: "db/cat/cm", Cluster: "local", Objects: []common.ClusterObjectReference{cm}},
+	} {
+		require.NoError(t, keeper.composed.Save(ctx, &e))
+	}
+	held := func() bool { return h.partHeld()(v1beta1.ManagedResource{ClusterObjectReference: cm}) }
+	require.False(t, held())
+	h.app.Status.Placements[0].LeavingSince = map[string]metav1.Time{"a": metav1.Now()}
+	require.False(t, held(), "b still asks for it")
+	b := common.ComponentPlacement{Component: "db", Clusters: []string{"c"}, Leaving: []string{"a", "b"}, LeavingSince: map[string]metav1.Time{"a": metav1.Now(), "b": metav1.Now()}}
+	was := h.app.Status.Placements
+	h.app.Status.Placements = []common.ComponentPlacement{b}
+	require.True(t, held())
+	h.app.Status.Placements = was
+	require.False(t, held())
+	require.NoError(t, keeper.composed.Remove(ctx, "db", "b"))
+	require.True(t, held(), "only what is retired asks from b")
 }
 
 func TestSinceWhenAComponentLeavesACluster(t *testing.T) {

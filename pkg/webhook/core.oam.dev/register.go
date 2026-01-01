@@ -41,7 +41,7 @@ import (
 
 // Register will be called in main and register all validation handlers
 func Register(mgr manager.Manager, args controller.Args) {
-	application.RegisterValidatingHandler(mgr, args)
+	application.RegisterValidatingHandler(mgr, args, appcontroller.DisableAllApplicationRevision)
 	application.RegisterMutatingHandler(mgr)
 	componentdefinition.RegisterMutatingHandler(mgr, args)
 	componentdefinition.RegisterValidatingHandler(mgr)

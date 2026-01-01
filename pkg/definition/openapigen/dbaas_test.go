@@ -450,3 +450,19 @@ func TestWarningsNameCreatesThatMayRepeat(t *testing.T) {
 	require.Len(t, w, 1)
 	require.Contains(t, w[0], "dbaas-database: the server assigns its identity and its create takes no idempotency key")
 }
+
+// A field only the update sets is set straight after the create, at the id
+// the server gave the new object, before it has a record.
+func TestAnUpdateOnlyFieldFollowsACreateTheServerNames(t *testing.T) {
+	api := newFakeDBaaS()
+	srv := httptest.NewServer(api)
+	defer srv.Close()
+	out, pkg := generateDBaaS(t)
+	h := newEngine(t, srv.URL, "dbaas/v1", map[string]string{"dbaas-database": string(out["dbaas-database"])}, pkg)
+
+	h.reconcile("orders", "dbaas-database", map[string]any{"credentials": "db", "name": "orders", "allowedCIDRs": []any{"10.0.0.0/8"}})
+	require.Equal(t, []string{"POST /databases", "PATCH /databases/db-1", "GET /databases/db-1"}, api.takeCalls())
+	e := h.entry("orders")
+	require.Equal(t, "creating", e.Message, "waiting on its health, not failed")
+	require.Len(t, e.Records, 1)
+}
