@@ -1,0 +1,72 @@
+apiVersion: core.oam.dev/v1alpha1
+kind: TriggerDefinition
+metadata:
+  annotations:
+    definition.oam.dev/description: Fires when a cluster joins, leaves or has its labels changed, such as to run the workflow again onto the clusters a topology selects. Gives the cluster's name and labels, never its credentials.
+  name: cluster-event
+  namespace: vela-system
+spec:
+  templates:
+    main.cue: |
+      parameter: close({
+        // +usage=The cluster; unset, every cluster
+        name?: string
+        // +usage=Only clusters with these labels, before or after the change, as a topology's clusterLabelSelector picks them
+        matchingLabels?: [string]: string
+        // +usage=What to fire on: joined, left, labels-changed
+        events: [_, ...] & [...("joined" | "left" | "labels-changed")]
+      })
+
+      // A cluster is a Secret in vela-system with this label. The watch is in
+      // vela-system, so the Application sees only the output, never the Secret.
+      _credential: "cluster.core.oam.dev/cluster-credential-type"
+
+      watch: {
+        apiVersion: "v1"
+        kind:       "Secret"
+        namespace:  "vela-system"
+        if parameter.name != _|_ {
+          name: parameter.name
+        }
+        // Only an update changing these can fire, so the rest are not evaluated.
+        changes: ["metadata.labels"]
+        events: ["create", "update", "delete"]
+      }
+
+      schema: {
+        name:     string
+        event:    string
+        labels: [string]: string
+        selected: bool
+      }
+
+      _type: context.event.type
+      _now: [if _type != "delete" if context.data.metadata.labels != _|_ {context.data.metadata.labels}, {}][0]
+      _was: [
+        if _type == "delete" if context.data.metadata.labels != _|_ {context.data.metadata.labels},
+        if context.old != _|_ if context.old.metadata.labels != _|_ {context.old.metadata.labels},
+        {},
+      ][0]
+      _selector: [if parameter.matchingLabels != _|_ {parameter.matchingLabels}, {}][0]
+      _selectedNow: _now[_credential] != _|_ && len([for k, v in _selector if (_now[k] & v) == _|_ {k}]) == 0
+      _selectedBefore: _was[_credential] != _|_ && len([for k, v in _selector if (_was[k] & v) == _|_ {k}]) == 0
+
+      _event: [
+        if _type == "create" {"joined"},
+        if _type == "delete" {"left"},
+        "labels-changed",
+      ][0]
+      _asked: len([for e in parameter.events if e == _event {e}]) > 0
+
+      fire: _asked && [
+        if _type == "create" {_selectedNow},
+        if _type == "delete" {_selectedBefore},
+        _selectedNow || _selectedBefore,
+      ][0]
+
+      output: {
+        name:  context.data.metadata.name
+        event: _event
+        labels: {for k, v in [if _type == "delete" {_was}, _now][0] if k != _credential {(k): v}}
+        selected: _selectedNow
+      }

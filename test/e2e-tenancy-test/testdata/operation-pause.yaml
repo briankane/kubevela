@@ -1,0 +1,42 @@
+# A component with something to put back, and an Operation on its whole Application that changes it in every cluster.
+apiVersion: core.oam.dev/v1beta1
+kind: ComponentDefinition
+metadata: {name: e2e-mode, namespace: vela-system, annotations: {custom.definition.oam.dev/category: Database}}
+spec:
+  workload: {definition: {apiVersion: v1, kind: ConfigMap}}
+  schematic:
+    cue:
+      template: |
+        output: {apiVersion: "v1", kind: "ConfigMap", metadata: name: context.name, data: mode: "normal"}
+        parameter: {}
+---
+apiVersion: core.oam.dev/v1beta1
+kind: WorkflowStepDefinition
+metadata: {name: e2e-stop, namespace: vela-system, annotations: {custom.definition.oam.dev/category: Database}}
+spec:
+  idempotent: true
+  schematic:
+    cue:
+      template: |
+        import "vela/kube"
+        patch: kube.#Patch & {$params: {
+          cluster: context.cluster
+          value: {apiVersion: "v1", kind: "ConfigMap", metadata: {name: parameter.component, namespace: context.namespace}}
+          patch: data: {
+            // +patchStrategy=retainKeys
+            mode: "stopped"
+          }
+        }}
+        parameter: component: string
+---
+apiVersion: core.oam.dev/v2alpha1
+kind: OperationTemplate
+metadata: {name: e2e-restore, namespace: vela-system, labels: {definition.oam.dev/crate: workflow}}
+spec:
+  attach: {scope: Application}
+  suspendTargetReconciliation: true
+  workflow:
+    steps:
+      - {name: stop-web, type: e2e-stop, properties: {component: ledger-web}}
+      - {name: stop-worker, type: e2e-stop, properties: {component: ledger-worker}}
+      - {name: look, type: suspend}

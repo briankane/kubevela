@@ -1,0 +1,39 @@
+{{- with .Values.operations | default dict }}
+{{- if and .enabled .defaultServiceAccount }}
+{{- /* What an Operation's steps run as when their template, in this namespace, names no account. */}}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ .defaultServiceAccount }}
+  namespace: {{ $.Release.Namespace }}
+  labels:
+    {{- include "kubevela.labels" $ | nindent 4 }}
+automountServiceAccountToken: false
+{{- with .defaultServiceAccountRules }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ include "kubevela.fullname" $ }}:operations
+  labels:
+    {{- include "kubevela.labels" $ | nindent 4 }}
+rules:
+  {{- toYaml . | nindent 2 }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ include "kubevela.fullname" $ }}:operations
+  labels:
+    {{- include "kubevela.labels" $ | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ include "kubevela.fullname" $ }}:operations
+subjects:
+  - kind: ServiceAccount
+    name: {{ $.Values.operations.defaultServiceAccount }}
+    namespace: {{ $.Release.Namespace }}
+{{- end }}
+{{- end }}
+{{- end }}

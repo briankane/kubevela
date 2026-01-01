@@ -1,0 +1,227 @@
+{
+  "description": "Conditions compare as JavaScript does: == and != loosely (\"1\" equals 1, true equals 1, unset equals only unset or null); 'in' strictly. A dotted jsonKey reads into objects and stops at a falsy value.",
+  "schema": [
+    {
+      "jsonKey": "replicas",
+      "label": "Replicas",
+      "sort": 100,
+      "uiType": "Number"
+    },
+    {
+      "jsonKey": "scaled",
+      "label": "Scaled",
+      "sort": 100,
+      "uiType": "Input",
+      "conditions": [
+        {
+          "jsonKey": "replicas",
+          "value": 1
+        }
+      ]
+    },
+    {
+      "jsonKey": "port",
+      "label": "Port",
+      "sort": 100,
+      "uiType": "Number"
+    },
+    {
+      "jsonKey": "tls",
+      "label": "Tls",
+      "sort": 100,
+      "uiType": "Switch",
+      "conditions": [
+        {
+          "jsonKey": "port",
+          "op": "in",
+          "value": [
+            443,
+            8443
+          ]
+        }
+      ]
+    },
+    {
+      "jsonKey": "notTrue",
+      "label": "NotTrue",
+      "sort": 100,
+      "uiType": "Input",
+      "conditions": [
+        {
+          "jsonKey": "flag",
+          "op": "!=",
+          "value": true
+        }
+      ]
+    },
+    {
+      "jsonKey": "cpu",
+      "label": "Cpu",
+      "sort": 100,
+      "uiType": "Input",
+      "conditions": [
+        {
+          "jsonKey": "resources.cpu",
+          "value": "1"
+        }
+      ]
+    }
+  ],
+  "cases": [
+    {
+      "name": "string and number compare loosely",
+      "input": {
+        "values": {
+          "replicas": "1",
+          "port": "443",
+          "resources": {
+            "cpu": 1
+          }
+        }
+      },
+      "expect": {
+        "fields": [
+          {
+            "jsonKey": "replicas",
+            "shown": true,
+            "tab": "General"
+          },
+          {
+            "jsonKey": "scaled",
+            "shown": true,
+            "tab": "General"
+          },
+          {
+            "jsonKey": "port",
+            "shown": true,
+            "tab": "General"
+          },
+          {
+            "jsonKey": "tls",
+            "shown": false,
+            "tab": "General"
+          },
+          {
+            "jsonKey": "notTrue",
+            "shown": true,
+            "tab": "General"
+          },
+          {
+            "jsonKey": "cpu",
+            "shown": true,
+            "tab": "General"
+          }
+        ],
+        "values": {
+          "replicas": "1",
+          "port": "443",
+          "resources": {
+            "cpu": 1
+          }
+        }
+      }
+    },
+    {
+      "name": "bool against number, 'in' with a number, != against a set flag",
+      "input": {
+        "values": {
+          "replicas": true,
+          "port": 443,
+          "flag": true,
+          "resources": null
+        }
+      },
+      "expect": {
+        "fields": [
+          {
+            "jsonKey": "replicas",
+            "shown": true,
+            "tab": "General"
+          },
+          {
+            "jsonKey": "scaled",
+            "shown": true,
+            "tab": "General"
+          },
+          {
+            "jsonKey": "port",
+            "shown": true,
+            "tab": "General"
+          },
+          {
+            "jsonKey": "tls",
+            "shown": true,
+            "tab": "General"
+          },
+          {
+            "jsonKey": "notTrue",
+            "shown": false,
+            "tab": "General"
+          },
+          {
+            "jsonKey": "cpu",
+            "shown": false,
+            "tab": "General"
+          }
+        ],
+        "values": {
+          "replicas": true,
+          "port": 443,
+          "flag": true,
+          "resources": null
+        }
+      }
+    },
+    {
+      "name": "a different number hides",
+      "input": {
+        "values": {
+          "replicas": 2,
+          "resources": {
+            "cpu": "2"
+          }
+        }
+      },
+      "expect": {
+        "fields": [
+          {
+            "jsonKey": "replicas",
+            "shown": true,
+            "tab": "General"
+          },
+          {
+            "jsonKey": "scaled",
+            "shown": false,
+            "tab": "General"
+          },
+          {
+            "jsonKey": "port",
+            "shown": true,
+            "tab": "General"
+          },
+          {
+            "jsonKey": "tls",
+            "shown": false,
+            "tab": "General"
+          },
+          {
+            "jsonKey": "notTrue",
+            "shown": true,
+            "tab": "General"
+          },
+          {
+            "jsonKey": "cpu",
+            "shown": false,
+            "tab": "General"
+          }
+        ],
+        "values": {
+          "replicas": 2,
+          "resources": {
+            "cpu": "2"
+          }
+        }
+      }
+    }
+  ]
+}
