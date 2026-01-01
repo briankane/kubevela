@@ -50,6 +50,7 @@ import (
 	"github.com/oam-dev/kubevela/pkg/features"
 	"github.com/oam-dev/kubevela/pkg/multicluster"
 	"github.com/oam-dev/kubevela/pkg/oam"
+	"github.com/oam-dev/kubevela/pkg/oam/deletedby"
 	"github.com/oam-dev/kubevela/pkg/oam/util"
 	"github.com/oam-dev/kubevela/pkg/resourcekeeper"
 	"github.com/oam-dev/kubevela/pkg/sources"
@@ -612,11 +613,50 @@ func toManifest(obj runtime.Object) (*unstructured.Unstructured, error) {
 // keys there is nothing to sign a tombstone with, and a delete goes straight through, which
 // vela-agent treats as leaving the resources in place.
 func (h *AppHandler) keeperOptions(opts *resourcekeeper.Options) {
+	if h.componentKeys != nil || utilfeature.DefaultMutableFeatureGate.Enabled(features.EnableOperations) {
+		opts.BeforeDelete = h.beforeDelete
+	}
 	if h.componentKeys != nil {
-		opts.BeforeDelete = h.tombstoneFirst
 		opts.OwnObject = h.ownObject
 		opts.OwnRecord = ownRecord
 	}
+}
+
+// beforeDelete is a resourcekeeper.Options.BeforeDelete.
+func (h *AppHandler) beforeDelete(ctx context.Context, obj *unstructured.Unstructured) (bool, error) {
+	if h.componentKeys != nil {
+		if ready, err := h.tombstoneFirst(ctx, obj); err != nil || !ready {
+			return false, err
+		}
+	}
+	return true, h.passOnWhoDeletes(ctx, obj)
+}
+
+// passOnWhoDeletes has obj, where its kind says who deleted it, say who had it go from this Application: the delete itself is made
+// as whoever the Application runs as.
+func (h *AppHandler) passOnWhoDeletes(ctx context.Context, obj *unstructured.Unstructured) error {
+	gvk, cluster := obj.GroupVersionKind(), normaliseCluster(multicluster.ClusterNameInContext(ctx))
+	if !utilfeature.DefaultMutableFeatureGate.Enabled(features.EnableOperations) || gvk.Group != v1beta1.Group || !deletedby.Records(gvk.Kind) || cluster != multicluster.ClusterLocalName {
+		return nil
+	}
+	by := removedBy(h.app, nil, obj.GetLabels()[oam.LabelAppComponent], cluster)
+	if by != nil && by.User == "" {
+		return nil
+	}
+	live := &metav1.PartialObjectMetadata{}
+	live.SetGroupVersionKind(gvk)
+	if err := h.reader().Get(asHub(ctx), client.ObjectKeyFromObject(obj), live); err != nil || live.DeletionTimestamp != nil {
+		return client.IgnoreNotFound(err)
+	}
+	var record *deletedby.Record
+	if by != nil {
+		record = &deletedby.Record{User: by.User, Person: by.Person}
+	}
+	said := live.DeepCopy()
+	if err := deletedby.PassOn(said, record); err != nil {
+		return err
+	}
+	return client.IgnoreNotFound(h.Client.Patch(asHub(ctx), said, client.MergeFrom(live)))
 }
 
 // requester is the identity vela-agent applies this Application's resources as: the one the

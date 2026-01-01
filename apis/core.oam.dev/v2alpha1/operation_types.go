@@ -223,6 +223,10 @@ type OperationPool struct {
 type OperationRemoved struct {
 	// UID of the target, or of the Application the component is in, since another of its name may come after it.
 	UID types.UID `json:"uid"`
+	// RemovedBy is who removed it, who may not approve the Operation. It is unset where nobody is on record for deleting
+	// it, and then nobody may approve: status.removedBy is whoever deletes it again.
+	// +optional
+	RemovedBy *OperationActor `json:"removedBy,omitempty"`
 	// Namespace is the target's own in the hub: the one a Tenant shares with its projects, the Project's, the Application's,
 	// also for a component of it, the SpokeCluster's, or that of the addon's.
 	// +kubebuilder:validation:MinLength=1
@@ -249,6 +253,19 @@ type OperationRemoved struct {
 	// Cluster is the cluster that goes, as it was when its SpokeCluster was deleted.
 	// +optional
 	Cluster *OperationRemovedCluster `json:"cluster,omitempty"`
+}
+
+// OperationActor is who did something that an Operation is for. It is empty where no one person did.
+type OperationActor struct {
+	// User is the username it was done under.
+	// +optional
+	User string `json:"user,omitempty"`
+	// Person is who was behind User, where that is a role they assumed.
+	// +optional
+	Person string `json:"person,omitempty"`
+	// Time is when.
+	// +optional
+	Time *metav1.Time `json:"time,omitempty"`
 }
 
 // OperationRemovedCluster is a cluster whose SpokeCluster is being removed.
@@ -299,10 +316,14 @@ type OperationClusterApplication struct {
 // OperationLeavingComponent is a component that leaves a cluster, as it last was there. Its properties are left out, since
 // they may hold credentials.
 type OperationLeavingComponent struct {
+	// Part is the path of the part that leaves, as in shop/store, where the target is a composition and only a part of it
+	// goes. The rest here is then the part's. It is empty where the component itself leaves.
+	// +optional
+	Part string `json:"part,omitempty"`
 	// Type it was, as the Application wrote it.
 	// +kubebuilder:validation:MinLength=1
 	Type string `json:"type"`
-	// Revision is the ApplicationRevision that dispatched it there last.
+	// Revision is the ApplicationRevision that last had it there.
 	// +kubebuilder:validation:MinLength=1
 	Revision string `json:"revision"`
 	// Namespace it is in there.
@@ -356,6 +377,9 @@ type OperationUpgraded struct {
 	// of it.
 	// +kubebuilder:validation:MinLength=1
 	Revision string `json:"revision"`
+	// ChangedBy is who moved it to the other version, who may not approve the Operation. It is unset where nobody is on record.
+	// +optional
+	ChangedBy *OperationActor `json:"changedBy,omitempty"`
 	// Clusters it has objects in, that the Tenant's projects have environments on, or the cluster itself.
 	// +optional
 	Clusters []string `json:"clusters,omitempty"`
@@ -824,6 +848,10 @@ type OperationStatus struct {
 	// Migration is what came of applying the Component as the type it moves to.
 	// +optional
 	Migration *OperationMigrationStatus `json:"migration,omitempty"`
+
+	// RemovedBy is who deleted what the Operation removes, once they can be named, where spec.removal.removedBy names nobody.
+	// +optional
+	RemovedBy *OperationActor `json:"removedBy,omitempty"`
 
 	// Skipped is set once the change that waited for the Operation is let go on without it.
 	// +optional

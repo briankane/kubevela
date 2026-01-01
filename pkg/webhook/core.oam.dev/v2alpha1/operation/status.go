@@ -278,8 +278,8 @@ func (v *Validator) abandoned(ctx context.Context, ns string, op *v2alpha1.Opera
 	return why, client.IgnoreNotFound(err)
 }
 
-// ledToBy is why who may not approve op, which a migration above it dispatched, or "". The migration's invoker is KubeVela,
-// so that alone does not name whoever changed the component's type.
+// ledToBy is why who may not approve op, which a migration, a removal or an upgrade above it dispatched, or "". The invoker of those is
+// KubeVela, so that alone does not name whoever they are for.
 func (v *Validator) ledToBy(ctx context.Context, ns string, op *v2alpha1.Operation, asked *v2alpha1.OperationRequest, links people.Links) (string, error) {
 	who := people.Recorded(asked.By, asked.Person)
 	for at := op; oamoperation.IsChild(at); {
@@ -296,6 +296,9 @@ func (v *Validator) ledToBy(ctx context.Context, ns string, op *v2alpha1.Operati
 				why = m.Part + " because " + who + " changed the component it is in"
 			}
 			return fmt.Sprintf("operation %s is part of %s, which migrates %s, so somebody else must approve it", op.Name, parent.Name, why), nil
+		}
+		if why := workflowoperation.TheirChange(parent, who, links); why != "" {
+			return fmt.Sprintf("operation %s is part of %s, which %s", op.Name, parent.Name, why), nil
 		}
 		at = parent
 	}

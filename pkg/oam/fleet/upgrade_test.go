@@ -78,7 +78,7 @@ func TestWhatTheUpgradeOfAClusterWaitsFor(t *testing.T) {
 				tc.change(sc)
 			}
 			cli := fake.NewClientBuilder().WithScheme(velacommon.Scheme).WithObjects(sc, upgrading()).WithStatusSubresource(sc).Build()
-			hold, err := HoldUpgrade(ctx, cli, sc, tc.to)
+			hold, err := HoldUpgrade(ctx, cli, sc, tc.to, nil)
 			require.NoError(t, err)
 			require.Equal(t, tc.reason != "", hold.Held, hold.Message)
 			if tc.reason != "" {
@@ -100,7 +100,7 @@ func TestAnUpgradeWaitsForTheOneBeforeIt(t *testing.T) {
 	ctx := context.Background()
 	sc := on("std-v1.0.0")
 	cli := fake.NewClientBuilder().WithScheme(velacommon.Scheme).WithObjects(sc, upgrading()).WithStatusSubresource(sc, &v2alpha1.Operation{}).Build()
-	_, err := HoldUpgrade(ctx, cli, sc, "std-v2.0.0")
+	_, err := HoldUpgrade(ctx, cli, sc, "std-v2.0.0", nil)
 	require.NoError(t, err)
 	op := func() *v2alpha1.Operation {
 		var ops v2alpha1.OperationList
@@ -111,18 +111,18 @@ func TestAnUpgradeWaitsForTheOneBeforeIt(t *testing.T) {
 	last := op()
 	reached(last)
 	require.NoError(t, cli.Status().Update(ctx, last))
-	hold, err := HoldUpgrade(ctx, cli, sc, "std-v2.0.0")
+	hold, err := HoldUpgrade(ctx, cli, sc, "std-v2.0.0", nil)
 	require.NoError(t, err)
 	require.False(t, hold.Held)
 
 	sc.Status.DispatchedRevision = "std-v2.0.0"
-	hold, err = HoldUpgrade(ctx, cli, sc, "std-v2.1.0")
+	hold, err = HoldUpgrade(ctx, cli, sc, "std-v2.1.0", nil)
 	require.NoError(t, err)
 	require.True(t, hold.Held)
 	require.Equal(t, "waits for Operation infra/"+last.Name+", of its upgrade to 2.0.0", hold.Message)
 	require.NoError(t, EndUpgrades(ctx, cli, sc, "std-v2.0.0", "std-v2.1.0"))
 	require.Nil(t, op().Status.Request)
-	hold, err = HoldUpgrade(ctx, cli, sc, "std-v1.0.0")
+	hold, err = HoldUpgrade(ctx, cli, sc, "std-v1.0.0", nil)
 	require.NoError(t, err)
 	require.False(t, hold.Held, "going back waits for nothing")
 
@@ -187,7 +187,7 @@ func TestWhatIsSaidOfAnUpgrade(t *testing.T) {
 			sc.Name, sc.UID = sc.Name+"-"+name[:2], sc.UID+"-"+"x"
 			asks(sc)
 			require.NoError(t, cli.Create(ctx, sc))
-			hold, err := HoldUpgrade(ctx, cli, sc, "std-v2.0.0")
+			hold, err := HoldUpgrade(ctx, cli, sc, "std-v2.0.0", nil)
 			require.NoError(t, err)
 			require.NoError(t, SayUpgrade(ctx, cli, sc, hold))
 			up, op, err := Upgrading(ctx, cli, sc)

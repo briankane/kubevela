@@ -77,6 +77,6 @@ func begunIn(op *v2alpha1.Operation, ws *v2alpha1.OperationWorkflowStatus) bool 
 		case "", workflowv1alpha1.WorkflowStepPhasePending, workflowv1alpha1.WorkflowStepPhaseSkipped:
 			return false
 		}
-		return op.Status.Approval == nil || !slices.Contains(op.Status.Approval.WaitingFor, v2alpha1.OperationStepRef{Cluster: ws.Cluster, Step: s.Name})
+		return !awaitsApproval(op, ws.Cluster, s.Name)
 	})
 }

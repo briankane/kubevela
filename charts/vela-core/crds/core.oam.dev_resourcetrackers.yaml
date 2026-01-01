@@ -287,6 +287,37 @@ spec:
                       description: 'InputHash is the hash of the inputs #apply last
                         settled on.'
                       type: string
+                    leaving:
+                      description: |-
+                        Leaving is set from when this part is to be deleted, where an Operation
+                        runs first, until it is gone or wanted again.
+                      properties:
+                        dropped:
+                          description: |-
+                            Dropped is whether its composition no longer has it, rather than goes
+                            itself. Order is where it was among the composition's parts then.
+                          type: boolean
+                        letGo:
+                          description: LetGo is whether nothing holds it any more.
+                          type: boolean
+                        operation:
+                          description: |-
+                            Operation is the name of the one that runs first. It is empty where there
+                            is none, and for a part whose turn has yet to come.
+                          type: string
+                        order:
+                          type: integer
+                        revision:
+                          description: Revision is the ApplicationRevision that last
+                            had the part.
+                          type: string
+                        since:
+                          description: Since is when it was first to go.
+                          format: date-time
+                          type: string
+                      required:
+                      - since
+                      type: object
                     message:
                       description: Message is the status rules' message, or why the
                         run is waiting.

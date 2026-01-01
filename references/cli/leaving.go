@@ -38,7 +38,11 @@ func printLeaving(ioStreams cmdutil.IOStreams, app *v1beta1.Application) {
 	}
 	ioStreams.Infof("Leaving:\n\n")
 	for _, l := range app.Status.Leaving {
-		ioStreams.Infof("  - Name: %s\n", tl(l.Component))
+		name := l.Component
+		if l.Part != "" {
+			name = l.Part
+		}
+		ioStreams.Infof("  - Name: %s\n", tl(name))
 		ioStreams.Infof("    Type: %s\n", tl(l.Type))
 		where := l.Cluster
 		if l.Namespace != "" {

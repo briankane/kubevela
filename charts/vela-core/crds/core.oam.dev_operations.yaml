@@ -279,9 +279,14 @@ spec:
                       namespace:
                         description: Namespace it is in there.
                         type: string
+                      part:
+                        description: |-
+                          Part is the path of the part that leaves, as in shop/store, where the target is a composition and only a part of it
+                          goes. The rest here is then the part's. It is empty where the component itself leaves.
+                        type: string
                       revision:
-                        description: Revision is the ApplicationRevision that dispatched
-                          it there last.
+                        description: Revision is the ApplicationRevision that last
+                          had it there.
                         minLength: 1
                         type: string
                       type:
@@ -335,6 +340,23 @@ spec:
                       - namespace
                       type: object
                     type: array
+                  removedBy:
+                    description: |-
+                      RemovedBy is who removed it, who may not approve the Operation. It is unset where nobody is on record for deleting
+                      it, and then nobody may approve: status.removedBy is whoever deletes it again.
+                    properties:
+                      person:
+                        description: Person is who was behind User, where that is
+                          a role they assumed.
+                        type: string
+                      time:
+                        description: Time is when.
+                        format: date-time
+                        type: string
+                      user:
+                        description: User is the username it was done under.
+                        type: string
+                    type: object
                   tenantAttributes:
                     additionalProperties:
                       type: string
@@ -441,6 +463,23 @@ spec:
                   of the target Tenant or cluster, from one version to a later one.
                   Only KubeVela writes it.
                 properties:
+                  changedBy:
+                    description: ChangedBy is who moved it to the other version, who
+                      may not approve the Operation. It is unset where nobody is on
+                      record.
+                    properties:
+                      person:
+                        description: Person is who was behind User, where that is
+                          a role they assumed.
+                        type: string
+                      time:
+                        description: Time is when.
+                        format: date-time
+                        type: string
+                      user:
+                        description: User is the username it was done under.
+                        type: string
+                    type: object
                   cluster:
                     description: Cluster is the cluster whose blueprint it is.
                     properties:
@@ -1624,6 +1663,22 @@ spec:
               phase:
                 description: Phase is the terminal/non-terminal phase of this Operation.
                 type: string
+              removedBy:
+                description: RemovedBy is who deleted what the Operation removes,
+                  once they can be named, where spec.removal.removedBy names nobody.
+                properties:
+                  person:
+                    description: Person is who was behind User, where that is a role
+                      they assumed.
+                    type: string
+                  time:
+                    description: Time is when.
+                    format: date-time
+                    type: string
+                  user:
+                    description: User is the username it was done under.
+                    type: string
+                type: object
               request:
                 description: |-
                   Request is what somebody asks KubeVela to do to the run. It is the one part of the status a person may write;

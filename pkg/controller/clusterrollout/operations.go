@@ -23,6 +23,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
 	"github.com/oam-dev/kubevela/pkg/oam/clusterrequires"
 	clusterfleet "github.com/oam-dev/kubevela/pkg/oam/fleet"
 	opoperation "github.com/oam-dev/kubevela/pkg/oam/operation"
@@ -91,7 +92,11 @@ func (f *fleet) mayUpgrade(w *wave, c *v1beta1.ClusterRolloutCluster, sc *v1beta
 	if !f.Operations {
 		return true, nil
 	}
-	hold, err := clusterfleet.HoldUpgrade(f.ctx, f.Client, sc, c.To)
+	var by *v2alpha1.OperationActor
+	if who := f.ro.Spec.Invoker; who != nil {
+		by = &v2alpha1.OperationActor{User: who.User, Person: who.Person, Time: f.ro.CreationTimestamp.DeepCopy()}
+	}
+	hold, err := clusterfleet.HoldUpgrade(f.ctx, f.Client, sc, c.To, by)
 	if err != nil {
 		return false, err
 	}

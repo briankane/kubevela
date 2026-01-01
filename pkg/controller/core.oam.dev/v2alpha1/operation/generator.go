@@ -136,11 +136,11 @@ func (r *Reconciler) targetAt(ctx context.Context, op *v2alpha1.Operation, tmpl 
 		if err := opoperation.MatchesApplication(app, &tmpl.Attach); err != nil {
 			return nil, err
 		}
-	} else if resolved.component, err = opoperation.MatchComponent(app.Name, af.Components, target.Name, &tmpl.Attach); err != nil {
+	} else if resolved.component, err = opoperation.MatchComponent(app.Name, af.Components, target.Name, attachedTo(op, &tmpl.Attach)); err != nil {
 		return nil, err
 	}
 
-	if m := op.Spec.Migration; m != nil && m.Part != "" {
+	if m := op.Spec.Migration; m != nil && m.Part != "" || opoperation.PartLeaving(op) != "" {
 		resolved.op = op
 	}
 	if resolved.placements, err = opoperation.PlacementsOf(ctx, r.Client, app, op); err != nil {
@@ -153,6 +153,17 @@ func (r *Reconciler) targetAt(ctx context.Context, op *v2alpha1.Operation, tmpl 
 		resolved.handler.ReadLeaving()
 	}
 	return resolved, nil
+}
+
+// attachedTo is attach for the component that op names as its target. Where op removes a part of that, the types attach lists are
+// for the part's, which admission has looked at.
+func attachedTo(op *v2alpha1.Operation, attach *v2alpha1.OperationAttach) *v2alpha1.OperationAttach {
+	if opoperation.PartLeaving(op) == "" {
+		return attach
+	}
+	any := *attach
+	any.AllowedComponentTypes = nil
+	return &any
 }
 
 // getAndParseApplication fetches the named Application and parses it into
@@ -277,7 +288,7 @@ func buildProcessContext(ctx context.Context, op *v2alpha1.Operation, ws *v2alph
 	}
 	pCtx := velaprocess.NewContext(data)
 	if left {
-		pCtx.PushData(velaprocess.ContextComponentName, op.Spec.Target.Name)
+		pCtx.PushData(velaprocess.ContextComponentName, opoperation.ComponentName(opoperation.LeftOf(op).Name()))
 		pCtx.PushData(velaprocess.ContextComponentType, op.Spec.Removal.Component.Type)
 	}
 	if m := op.Spec.Migration; m != nil {
@@ -358,7 +369,10 @@ func (t *resolvedTarget) fill(ctx context.Context, pCtx process.Context, ws *v2a
 			return err
 		}
 		if part == nil {
-			return fmt.Errorf("%s is no longer to be migrated to %s", t.op.Spec.Migration.Part, t.op.Spec.Migration.To)
+			if m := t.op.Spec.Migration; m != nil {
+				return fmt.Errorf("%s is no longer to be migrated to %s", m.Part, m.To)
+			}
+			return fmt.Errorf("%s is no longer to be removed", opoperation.PartLeaving(t.op))
 		}
 		if comp, status, output, outputs, err = t.handler.ReadPart(ctx, t.appParser, t.appFile, part); err != nil {
 			return errors.Wrapf(err, "read %s", part.Path)

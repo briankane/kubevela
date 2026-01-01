@@ -45,7 +45,7 @@ import (
 	"github.com/oam-dev/kubevela/pkg/utils/apply"
 )
 
-// Left is a component that leaves a cluster.
+// Left is a component, or a part of one, that leaves a cluster.
 type Left struct {
 	Component, Cluster string
 	// Is what it last was there.
@@ -166,9 +166,25 @@ func leavesAlso(ctx context.Context, cli client.Reader, tmpl *v2alpha1.Operation
 	return "", nil
 }
 
-// IsLeaving reports whether op is for a component that leaves a cluster.
+// Name is what left is called: the component, or the path of the part.
+func (left Left) Name() string {
+	if left.Is.Part != "" {
+		return left.Is.Part
+	}
+	return left.Component
+}
+
+// IsLeaving reports whether op is for a component, or a part of one, that leaves a cluster.
 func IsLeaving(op *v2alpha1.Operation) bool {
 	return op.Spec.Removal != nil && op.Spec.Removal.Component != nil
+}
+
+// PartLeaving is the path of the part whose removal op is for, or "".
+func PartLeaving(op *v2alpha1.Operation) string {
+	if !IsLeaving(op) {
+		return ""
+	}
+	return op.Spec.Removal.Component.Part
 }
 
 // LeftOf is the component that op, which IsLeaving, is for.
@@ -180,11 +196,24 @@ func LeftOf(op *v2alpha1.Operation) Left {
 // app's namespace and outlives app. again tells apart those for a component that one revision dispatched and that left more
 // than once.
 func NewLeaving(template string, app *v1beta1.Application, left Left, again int) *v2alpha1.Operation {
-	on := notInAName.ReplaceAllString(strings.ToLower("remove-"+app.Name+"-"+left.Component), "-")
+	return newLeaving(template, leavingName(app, left.Component, left.Cluster, left.Is.Namespace, left.Is.Revision, strconv.Itoa(again)), app, left)
+}
+
+// PartLeavingName is the name of the Operation that runs before the part of app at path is deleted from cluster, which was
+// first to go at since.
+func PartLeavingName(app *v1beta1.Application, path, cluster string, since metav1.Time) string {
+	return leavingName(app, path, cluster, since.UTC().Format(time.RFC3339))
+}
+
+func leavingName(app *v1beta1.Application, what string, of ...string) string {
+	on := notInAName.ReplaceAllString(strings.ToLower("remove-"+app.Name+"-"+what), "-")
+	return shorten(on, strings.Join(append([]string{string(app.UID), what}, of...), "/"))
+}
+
+func newLeaving(template, name string, app *v1beta1.Application, left Left) *v2alpha1.Operation {
 	is := left.Is
 	return &v2alpha1.Operation{
-		ObjectMeta: metav1.ObjectMeta{Namespace: app.Namespace,
-			Name: shorten(on, strings.Join([]string{string(app.UID), left.Component, left.Cluster, is.Namespace, is.Revision, strconv.Itoa(again)}, "/"))},
+		ObjectMeta: metav1.ObjectMeta{Namespace: app.Namespace, Name: name},
 		Spec: v2alpha1.OperationSpec{
 			Template: template,
 			Target:   &v2alpha1.OperationTarget{Kind: v2alpha1.OperationTargetComponent, Application: app.Name, Name: left.Component},
@@ -198,13 +227,22 @@ func NewLeaving(template string, app *v1beta1.Application, left Left, again int)
 
 // LeavingOf are the Operations for components of app that leave a cluster, by name.
 func LeavingOf(ctx context.Context, cli client.Reader, app *v1beta1.Application) (map[string]*v2alpha1.Operation, error) {
+	return leavingWhere(ctx, cli, app, func(op *v2alpha1.Operation) bool { return PartLeaving(op) == "" })
+}
+
+// PartsLeavingOf are those for parts of its compositions.
+func PartsLeavingOf(ctx context.Context, cli client.Reader, app *v1beta1.Application) (map[string]*v2alpha1.Operation, error) {
+	return leavingWhere(ctx, cli, app, func(op *v2alpha1.Operation) bool { return PartLeaving(op) != "" })
+}
+
+func leavingWhere(ctx context.Context, cli client.Reader, app *v1beta1.Application, is func(*v2alpha1.Operation) bool) (map[string]*v2alpha1.Operation, error) {
 	list := &v2alpha1.OperationList{}
 	if err := cli.List(ctx, list, client.InNamespace(app.Namespace)); err != nil {
 		return nil, fmt.Errorf("list the Operations in %s: %w", app.Namespace, err)
 	}
 	out := map[string]*v2alpha1.Operation{}
 	for i := range list.Items {
-		if op := &list.Items[i]; IsLeaving(op) && op.Spec.Removal.UID == app.UID && op.Spec.Target.OfApplication() && op.Spec.Target.ApplicationName() == app.Name {
+		if op := &list.Items[i]; IsLeaving(op) && is(op) && op.Spec.Removal.UID == app.UID && op.Spec.Target.OfApplication() && op.Spec.Target.ApplicationName() == app.Name {
 			out[op.Name] = op
 		}
 	}
@@ -217,7 +255,7 @@ const aboutToAsk = time.Minute
 // LeavingWaits is what keeps cluster as it is while components of app leave it, or "": their Operations that have yet to let them
 // go, or that could not be created.
 func LeavingWaits(ctx context.Context, cli client.Reader, app *v1beta1.Application, cluster string) (string, error) {
-	ops, err := LeavingOf(ctx, cli, app)
+	ops, err := leavingWhere(ctx, cli, app, func(*v2alpha1.Operation) bool { return true })
 	if err != nil {
 		return "", err
 	}
@@ -261,12 +299,32 @@ func HoldLeaving(ctx context.Context, cli client.Client, app *v1beta1.Applicatio
 		op = NewLeaving("", app, left, again)
 	}
 	if is := ops[op.Name]; is != nil {
-		return standing(is), is.Name, nil
+		return standing(is), is.Name, noteRemoverOf(ctx, cli, app, is)
 	}
+	op.Spec.Removal.RemovedBy = TakenOutBy(app, left)
+	return startLeaving(ctx, cli, app, op, ops, templates)
+}
+
+// HoldPart is HoldLeaving for a part of a composition, which by took out, and whose Operation is called name.
+func HoldPart(ctx context.Context, cli client.Client, app *v1beta1.Application, left Left, by *v2alpha1.OperationActor, name string, ops map[string]*v2alpha1.Operation, templates []*v2alpha1.OperationTemplate) (Hold, error) {
+	if is := ops[name]; is != nil {
+		return standing(is), noteRemoverOf(ctx, cli, app, is)
+	}
+	op := newLeaving("", name, app, left)
+	op.Spec.Removal.RemovedBy = by
+	hold, _, err := startLeaving(ctx, cli, app, op, ops, templates)
+	return hold, err
+}
+
+// Standing is what op, a removal, has what it is for wait for.
+func Standing(op *v2alpha1.Operation) Hold { return standing(op) }
+
+// startLeaving starts op, whose template is the one of templates that is for it, if there is one.
+func startLeaving(ctx context.Context, cli client.Client, app *v1beta1.Application, op *v2alpha1.Operation, ops map[string]*v2alpha1.Operation, templates []*v2alpha1.OperationTemplate) (Hold, string, error) {
 	refused := func(err error) (Hold, string, error) {
 		return Hold{Held: true, Reason: tenancy.RemovalOperationRefused, Message: err.Error()}, "", nil
 	}
-	tmpl, err := PickComponentRemoval(templates, left.Is.Type)
+	tmpl, err := PickComponentRemoval(templates, op.Spec.Removal.Component.Type)
 	if err != nil {
 		return refused(err)
 	}
@@ -306,7 +364,7 @@ func overBefore(op *v2alpha1.Operation, app *v1beta1.Application, made, placed m
 
 // PlacementsOf are the clusters that op's target is in. For a component that leaves one, that is where it leaves.
 func PlacementsOf(ctx context.Context, cli client.Client, app *v1beta1.Application, op *v2alpha1.Operation) ([]Placement, error) {
-	if op.Spec.Migration != nil && op.Spec.Migration.Part != "" {
+	if op.Spec.Migration != nil && op.Spec.Migration.Part != "" || PartLeaving(op) != "" {
 		// A part that runs once at the hub is there whether or not its component is.
 		e, err := PartOf(ctx, cli, app, op, false)
 		if err != nil || e == nil {
@@ -353,8 +411,15 @@ func Moved(app *v1beta1.Application, component, cluster string) (metav1.Time, bo
 	return since, moved
 }
 
-// StillThere is what a cluster still has of left, a component of app that was let go, such as "ConfigMap db", or "".
-func StillThere(ctx context.Context, cli client.Client, app *v1beta1.Application, left Left) (string, error) {
+// StillThere is what a cluster still has of what op removes, a component of app or a part of one, that was let go, such as "ConfigMap db", or "".
+func StillThere(ctx context.Context, cli client.Client, app *v1beta1.Application, op *v2alpha1.Operation) (string, error) {
+	left := LeftOf(op)
+	if left.Is.Part != "" {
+		if e, err := PartOf(ctx, cli, app, op, false); err != nil || e == nil {
+			return "", err
+		}
+		return "what " + left.Is.Part + " made", nil
+	}
 	if _, moved := Moved(app, left.Component, left.Cluster); moved && app.DeletionTimestamp == nil {
 		// KubeVela says so for as long as anything of it is there. Its tracker no longer says whose a resource is once that is deleted.
 		return "what " + left.Component + " has", nil
@@ -504,3 +569,6 @@ func RecordedFor(rt *v1beta1.ResourceTracker, mr *v1beta1.ManagedResource) strin
 	}
 	return obj.GetLabels()[oam.LabelAppRevision]
 }
+
+// ComponentName is the name that the objects of what is at path have: the component's, or for a part its path as one name.
+func ComponentName(path string) string { return strings.ReplaceAll(path, "/", "-") }

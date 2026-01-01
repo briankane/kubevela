@@ -82,7 +82,7 @@ type RenderedCrate struct {
 	Lines map[string]bool
 	// Definitions are keyed by kind, then installed name.
 	Definitions map[string]map[string]map[string]any
-	// Objects are the auxiliary objects, keyed by placement, then kind, then
+	// Objects are the auxiliary objects and the OperationTemplates, keyed by placement, then kind, then
 	// name. The placement is hub or runtime: a runtime object installs on the
 	// clusters the installer places the crate on, or on the hub when it names
 	// none.
@@ -152,16 +152,22 @@ func renderedCrate(parsed *crate.Crate, rendered map[string]any) (*RenderedCrate
 		return nil, fmt.Errorf("crate %s: reading %s: %w", parsed.Name, types.AnnoCrateLines, err)
 	}
 	// Each tier is named for the line it belongs to; an auxiliary tier split
-	// by placement adds -hub to its hub half.
+	// by placement adds -hub to its hub half. A line's operations are in as
+	// many tiers as they depend on each other, one each at most, numbered
+	// from the second.
 	type tier struct {
 		line        string
 		definitions bool
 	}
 	tiers := map[string]tier{parsed.Name + "-aux": {}, parsed.Name + "-aux-hub": {}}
-	for v := range parsed.Lines {
+	for v, line := range parsed.Lines {
 		tiers[fmt.Sprintf("%s-%s-defs", parsed.Name, v)] = tier{line: v, definitions: true}
 		tiers[fmt.Sprintf("%s-%s-aux", parsed.Name, v)] = tier{line: v}
 		tiers[fmt.Sprintf("%s-%s-aux-hub", parsed.Name, v)] = tier{line: v}
+		tiers[fmt.Sprintf("%s-%s-ops", parsed.Name, v)] = tier{line: v}
+		for n := 2; n <= len(line.Operations); n++ {
+			tiers[fmt.Sprintf("%s-%s-ops-%d", parsed.Name, v, n)] = tier{line: v}
+		}
 	}
 	runtime := runtimeComponents(app)
 	components, _, _ := unstructured.NestedSlice(app, "spec", "components")

@@ -64,9 +64,13 @@ func (r *Reconciler) leaving(own context.Context, op *v2alpha1.Operation) (oampr
 	if app.UID != op.Spec.Removal.UID {
 		return oamprovidertypes.Outcome{}, nil
 	}
-	there, err := opoperation.StillThere(own, velacache.PastCache(r.Client, r.APIReader), app, left)
+	there, err := opoperation.StillThere(own, velacache.PastCache(r.Client, r.APIReader), app, op)
 	if err != nil || there == "" {
 		return oamprovidertypes.Outcome{}, err
 	}
-	return oamprovidertypes.Outcome{Waiting: true, Message: fmt.Sprintf("waits for component %s to go from cluster %s: %s is still there", left.Component, left.Cluster, there)}, nil
+	what := "component " + left.Component
+	if left.Is.Part != "" {
+		what = "part " + left.Is.Part
+	}
+	return oamprovidertypes.Outcome{Waiting: true, Message: fmt.Sprintf("waits for %s to go from cluster %s: %s is still there", what, left.Cluster, there)}, nil
 }

@@ -26,6 +26,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
 	"github.com/oam-dev/kubevela/pkg/oam/fleet"
 	"github.com/oam-dev/kubevela/pkg/oam/operation"
 	"github.com/oam-dev/kubevela/pkg/oam/rolloutqueue"
@@ -37,7 +38,11 @@ func (r *Reconciler) holdUpgrade(ctx context.Context, sc *v1beta1.SpokeCluster, 
 	if !r.Operations || movedByRollout(sc) {
 		return "", nil
 	}
-	hold, err := fleet.HoldUpgrade(ctx, r.Client, sc, revision)
+	var by *v2alpha1.OperationActor
+	if ref := sc.Spec.BlueprintRef; ref != nil && ref.Revision == revision {
+		by = operation.VersionChangedBy(sc)
+	}
+	hold, err := fleet.HoldUpgrade(ctx, r.Client, sc, revision, by)
 	if err != nil {
 		return "", fmt.Errorf("find what the upgrade of cluster %s waits for: %w", sc.Name, err)
 	}

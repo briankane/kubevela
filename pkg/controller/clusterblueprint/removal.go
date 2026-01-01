@@ -124,7 +124,7 @@ func (r *Reconciler) removal(ctx context.Context, sc *v1beta1.SpokeCluster) (ope
 		return free, err
 	}
 	return operation.HoldRemoval(ctx, r.Client, operation.Removal{
-		Target: v2alpha1.OperationTarget{Kind: v2alpha1.OperationTargetCluster, Name: sc.Name}, UID: sc.UID, Cluster: sc,
+		Target: v2alpha1.OperationTarget{Kind: v2alpha1.OperationTargetCluster, Name: sc.Name}, UID: sc.UID, By: operation.DeletedBy(sc), Cluster: sc,
 		Describe: func() (*v2alpha1.OperationRemoved, string) {
 			return &v2alpha1.OperationRemoved{UID: sc.UID, Namespace: sc.Namespace,
 				Cluster: &v2alpha1.OperationRemovedCluster{OperationCluster: *is, Destroyed: sc.TakesDown()}}, ""

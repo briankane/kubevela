@@ -130,6 +130,38 @@ clusters as far as whoever this records may. */}}
         expression: object.?status.?planeRequest.hasValue()
     timeoutSeconds: {{ .Values.admissionWebhookTimeout }}
 {{- end }}
+{{- if (.Values.operations | default dict).enabled }}
+  - clientConfig:
+      {{- include "kubevela.webhookCABundle" (dict "root" $ "hooks" $hooks "name" "mutating.core.oam.dev.v1beta1.versionchanges") | nindent 6 }}
+      service:
+        name: {{ template "kubevela.name" . }}-webhook
+        namespace: {{ .Release.Namespace }}
+        path: /mutating-core-oam-dev-v1beta1-versionchanges
+    failurePolicy: Fail
+    name: mutating.core.oam.dev.v1beta1.versionchanges
+    sideEffects: None
+    admissionReviewVersions:
+      - v1beta1
+      - v1
+    rules:
+      - apiGroups:
+          - core.oam.dev
+        apiVersions:
+          - "*"
+        operations:
+          - CREATE
+          - UPDATE
+        resources:
+          - tenants
+          - tenantblueprints
+          - spokeclusters
+    {{- /* Every other change to these goes on without vela-core. */}}
+    matchConditions:
+      - name: changes-a-version
+        expression: >-
+          (request.kind.kind == "TenantBlueprint" ? object.metadata.?annotations[?"blueprint.oam.dev/publishVersion"].orValue("") != (oldObject == null ? "" : oldObject.metadata.?annotations[?"blueprint.oam.dev/publishVersion"].orValue("")) : request.operation == "UPDATE" && object.?spec.?blueprintRef.orValue({}) != oldObject.?spec.?blueprintRef.orValue({})) || object.metadata.?annotations[?"app.oam.dev/version-changed-by"].orValue("") != (oldObject == null ? "" : oldObject.metadata.?annotations[?"app.oam.dev/version-changed-by"].orValue(""))
+    timeoutSeconds: {{ .Values.admissionWebhookTimeout }}
+{{- end }}
 {{- if or .Values.tenancy.enabled (.Values.operations | default dict).enabled }}
 {{- /* Fail from the start, whatever the other webhooks do while vela-core makes its serving cert: an Operation is
 never admitted unchecked, and the chart creates none. */}}

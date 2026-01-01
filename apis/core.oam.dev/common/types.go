@@ -554,6 +554,9 @@ const (
 // LeavingComponent is a component that a cluster has until an Operation lets it go.
 type LeavingComponent struct {
 	Component string `json:"component"`
+	// Part is the path of the part of Component that leaves, as in shop/store. It is empty where all of Component does.
+	// +optional
+	Part string `json:"part,omitempty"`
 	// Type it was there.
 	Type    string `json:"type"`
 	Cluster string `json:"cluster"`

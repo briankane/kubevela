@@ -50,6 +50,8 @@ type Hold struct {
 type Removal struct {
 	Target v2alpha1.OperationTarget
 	UID    types.UID
+	// By is who deleted the target, or nil where nobody is on record.
+	By *v2alpha1.OperationActor
 	// Application is the target, where that is an Application and no addon's.
 	Application *v1beta1.Application
 	// Cluster is the target, where that is a cluster.
@@ -97,7 +99,7 @@ func HoldRemoval(ctx context.Context, cli client.Client, r Removal) (Hold, error
 				return Hold{}, err
 			}
 		}
-		return standing(op), nil
+		return standing(op), noteRemover(ctx, cli, op, r.By)
 	}
 	tmpl, err := r.template(ctx, cli)
 	if err != nil {
@@ -111,6 +113,7 @@ func HoldRemoval(ctx context.Context, cli client.Client, r Removal) (Hold, error
 		return Hold{Held: true, Reason: tenancy.RemovalWaitingForOthers, Message: first}, nil
 	}
 	op = NewRemoval(TemplateReference(tmpl), target, *removed)
+	op.Spec.Removal.RemovedBy = r.By
 	if err := cli.Create(ctx, op); err != nil && !apierrors.IsAlreadyExists(err) {
 		return refused(fmt.Errorf("OperationTemplate %s holds the removal, and its Operation cannot be created: %w", tmpl.Name, err)), nil
 	}

@@ -183,19 +183,24 @@ func (p *partMigrations) Stand(_ context.Context, m composition.Move) (*composit
 // changedBy is who led to a migration in component: whoever last changed that, unless it is as it was last rolled out and the
 // Application takes new definitions by itself.
 func (p *partMigrations) changedBy(component string) string {
-	if p.h.app.Annotations[oam.AnnotationAutoUpdate] == "true" && p.last != nil && p.last.Spec.DecodeError() == nil {
+	return lastChangedBy(p.h.app, p.last, p.on.now.Spec.Application.Spec.Components, component)
+}
+
+// lastChangedBy is who led to what came of component, one of now, since last was rolled out: see partMigrations.changedBy.
+func lastChangedBy(app *v1beta1.Application, last *v1beta1.ApplicationRevision, now []common.ApplicationComponent, component string) string {
+	if app.Annotations[oam.AnnotationAutoUpdate] == "true" && last != nil && last.Spec.DecodeError() == nil {
 		in := func(components []common.ApplicationComponent) *common.ApplicationComponent {
 			if i := slices.IndexFunc(components, func(c common.ApplicationComponent) bool { return c.Name == component }); i >= 0 {
 				return &components[i]
 			}
 			return nil
 		}
-		was, is := in(p.last.Spec.Application.Spec.Components), in(p.on.now.Spec.Application.Spec.Components)
+		was, is := in(last.Spec.Application.Spec.Components), in(now)
 		if was != nil && is != nil && operation.SameComponent(*was, *is) {
 			return ""
 		}
 	}
-	return operation.ChangedBy(p.h.app, component)
+	return operation.ChangedBy(app, component)
 }
 
 // Tell implements composition.Migrations.

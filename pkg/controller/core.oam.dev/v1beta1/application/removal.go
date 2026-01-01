@@ -93,7 +93,7 @@ func (r *Reconciler) holdAddon(ctx context.Context, app *v1beta1.Application, wa
 	if err := r.endUpgrades(ctx, app, ""); err != nil {
 		return operation.Hold{}, err
 	}
-	return operation.HoldRemoval(ctx, r.Client, operation.Removal{Target: *target, UID: app.UID, Describe: func() (*v2alpha1.OperationRemoved, string) {
+	return operation.HoldRemoval(ctx, r.Client, operation.Removal{Target: *target, UID: app.UID, By: operation.DeletedBy(app), Describe: func() (*v2alpha1.OperationRemoved, string) {
 		return &v2alpha1.OperationRemoved{UID: app.UID, Namespace: app.Namespace,
 			Addon: &v2alpha1.OperationRemovedAddon{Version: app.Labels[oam.LabelAddonVersion], Clusters: clustersOf(app)}}, ""
 	}})
@@ -121,7 +121,7 @@ func (r *Reconciler) holdApplication(ctx context.Context, app *v1beta1.Applicati
 		return free, err
 	}
 	hold, err := operation.HoldRemoval(ctx, r.Client, operation.Removal{
-		Target: v2alpha1.OperationTarget{Kind: v2alpha1.OperationTargetApplication, Name: app.Name}, UID: app.UID, Application: app,
+		Target: v2alpha1.OperationTarget{Kind: v2alpha1.OperationTargetApplication, Name: app.Name}, UID: app.UID, By: operation.DeletedBy(app), Application: app,
 		Describe: func() (*v2alpha1.OperationRemoved, string) {
 			was := &v2alpha1.OperationRemovedApplication{Clusters: clustersOf(app)}
 			for _, c := range app.Spec.Components {

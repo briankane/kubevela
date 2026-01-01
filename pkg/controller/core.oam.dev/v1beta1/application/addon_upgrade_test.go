@@ -150,6 +150,9 @@ var _ = Describe("Test the upgrade of an addon", Serial, func() {
 		key := installed("kept")
 		first := get(key).Status.LatestRevision.Name
 		Expect(operations(key)).Should(BeEmpty())
+		app := get(key)
+		metav1.SetMetaDataAnnotation(&app.ObjectMeta, oam.AnnotationVersionChangedBy, `{"user":"ann"}`)
+		Expect(k8sClient.Update(ctx, app)).Should(Succeed())
 		moveTo(key, "2.0.0", "busybox:2")
 		Expect(image(key)).Should(Equal("busybox"))
 		Expect(get(key).Status.LatestRevision.Name).Should(Equal(first))
@@ -158,7 +161,7 @@ var _ = Describe("Test the upgrade of an addon", Serial, func() {
 		Expect(ops).Should(HaveLen(1))
 		op := &ops[0]
 		Expect(op.Spec.Template).Should(Equal("two"))
-		Expect(op.Spec.Upgrade).Should(Equal(&v2alpha1.OperationUpgraded{UID: get(key).UID, Namespace: system, From: "1.0.0", To: "2.0.0", Revision: first, Clusters: []string{"local"}}))
+		Expect(op.Spec.Upgrade).Should(Equal(&v2alpha1.OperationUpgraded{UID: get(key).UID, Namespace: system, From: "1.0.0", To: "2.0.0", Revision: first, Clusters: []string{"local"}, ChangedBy: &v2alpha1.OperationActor{User: "ann"}}))
 		Expect(held(key).Status).Should(Equal(corev1.ConditionTrue))
 		Expect(string(held(key).Reason)).Should(Equal(tenancy.RemovalWaitingForOperation))
 		Expect(held(key).Message).Should(ContainSubstring(op.Name))

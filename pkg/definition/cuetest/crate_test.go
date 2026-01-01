@@ -18,6 +18,7 @@ package cuetest
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -385,6 +386,37 @@ func TestCrateObjectsAreKeyedByPlacement(t *testing.T) {
 `)
 	s := loadOne(t, filepath.Join(dir, "mini_test.cue"))
 	require.Empty(t, s.Cases[0].Run())
+}
+
+func TestACrateWithOperationsIsTested(t *testing.T) {
+	dir := t.TempDir()
+	write(t, dir, "_crate.cue", "crate: \"mini\"\nversion: \"1.0.0\"\n")
+	write(t, dir, "v1/_version.cue", "apiVersion: \"v1\"\n")
+	write(t, dir, "v1/definitions/tag.cue", tagDef)
+	operation := "apiVersion: core.oam.dev/v2alpha1\nkind: OperationTemplate\nmetadata: {name: %s}\nspec: {workflow: {steps: [%s]}}\n"
+	write(t, dir, "v1/operations/backup.yaml", fmt.Sprintf(operation, "backup", "{name: wait, type: suspend}"))
+	// It dispatches the other, so it installs in a tier after it.
+	write(t, dir, "v1/operations/all.yaml", fmt.Sprintf(operation, "all", "{name: each, type: dispatch-operations, properties: {template: mini/v1/backup}}"))
+	write(t, dir, "mini_test.cue", `import "vela/test"
+"its operations install at the hub": test.#CrateRender & {
+	crate: "."
+	expect: objects: hub: OperationTemplate: {
+		"mini-v1-backup": line: "v1"
+		"mini-v1-all": {line: "v1", object: metadata: labels: "definition.oam.dev/crate": "mini"}
+	}
+}
+`)
+	suites, err := Load(dir)
+	require.NoError(t, err)
+	cases := 0
+	for _, s := range suites {
+		require.NoError(t, s.Err, s.File)
+		for _, c := range s.Cases {
+			cases++
+			require.Empty(t, c.Run(), c.Name)
+		}
+	}
+	require.Equal(t, 2, cases, "its own and its line's")
 }
 
 func TestCrateObjectsRefuseADuplicateWithinAPlacement(t *testing.T) {

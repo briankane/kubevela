@@ -334,10 +334,14 @@ func NewMigration(app *v1beta1.Application, name, component, cluster string, mov
 	}
 }
 
-// stepsOfType are the steps of ws of type typ that have begun.
-func stepsOfType(ws *v2alpha1.OperationWorkflowStatus, typ string) []workflowv1alpha1.StepStatus {
+// stepsOfType are the steps of op in ws of type typ that have begun. One that waits for approval has not, though the engine has
+// it as running.
+func stepsOfType(op *v2alpha1.Operation, ws *v2alpha1.OperationWorkflowStatus, typ string) []workflowv1alpha1.StepStatus {
 	var out []workflowv1alpha1.StepStatus
 	for i := range ws.Steps {
+		if awaitsApproval(op, ws.Cluster, ws.Steps[i].Name) {
+			continue
+		}
 		for _, s := range append([]workflowv1alpha1.StepStatus{ws.Steps[i].StepStatus}, ws.Steps[i].SubStepsStatus...) {
 			if s.Type == typ {
 				out = append(out, s)
@@ -345,6 +349,11 @@ func stepsOfType(ws *v2alpha1.OperationWorkflowStatus, typ string) []workflowv1a
 		}
 	}
 	return out
+}
+
+// awaitsApproval reports whether step waits in cluster for somebody to approve it.
+func awaitsApproval(op *v2alpha1.Operation, cluster, step string) bool {
+	return op.Status.Approval != nil && slices.Contains(op.Status.Approval.WaitingFor, v2alpha1.OperationStepRef{Cluster: cluster, Step: step})
 }
 
 // Migrating is the ID of the run of op's migrate-component step that waits for the component to be applied, or "".
@@ -358,7 +367,7 @@ func waitingStep(op *v2alpha1.Operation, typ string) string {
 		return ""
 	}
 	for i := range op.Status.Workflows {
-		for _, s := range stepsOfType(&op.Status.Workflows[i], typ) {
+		for _, s := range stepsOfType(op, &op.Status.Workflows[i], typ) {
 			if s.Phase == workflowv1alpha1.WorkflowStepPhaseRunning {
 				return s.ID
 			}
@@ -371,7 +380,7 @@ func waitingStep(op *v2alpha1.Operation, typ string) string {
 // restart from before the step takes it back.
 func Migrated(op *v2alpha1.Operation) bool {
 	return slices.ContainsFunc(op.Status.Workflows, func(ws v2alpha1.OperationWorkflowStatus) bool {
-		return slices.ContainsFunc(stepsOfType(&ws, MigrateStepType), func(s workflowv1alpha1.StepStatus) bool {
+		return slices.ContainsFunc(stepsOfType(op, &ws, MigrateStepType), func(s workflowv1alpha1.StepStatus) bool {
 			return s.Phase == workflowv1alpha1.WorkflowStepPhaseSucceeded
 		})
 	})
@@ -390,15 +399,24 @@ func Migrant(op *v2alpha1.Operation) string {
 	return op.Spec.Target.Name
 }
 
-// PartOf is the entry of the part that op migrates, as the type it has now or, where was is set, as the one it is migrated
-// from. It is nil where there is none, or where op is not the migration the part is in.
+// PartOf is the entry of the part that op removes, or that it migrates, as the type it has now or, where was is set, as the one it
+// is migrated from. It is nil where there is none, or where op is not what the part waits for.
 func PartOf(ctx context.Context, cli client.Client, app *v1beta1.Application, op *v2alpha1.Operation, was bool) (*v1beta1.CompositionEntry, error) {
 	trackers, err := appkeeper.NewAppResourceTracker(app).LoadTrackers(ctx, cli)
 	if err != nil {
-		return nil, fmt.Errorf("find what Application %s has recorded of %s: %w", app.Name, op.Spec.Migration.Part, err)
+		return nil, fmt.Errorf("find what Application %s has recorded of its parts: %w", app.Name, err)
 	}
 	if trackers.Root == nil || len(op.Spec.Clusters) != 1 {
 		return nil, nil
+	}
+	if PartLeaving(op) != "" {
+		i := slices.IndexFunc(trackers.Root.Spec.Compositions, func(e v1beta1.CompositionEntry) bool {
+			return e.Path == PartLeaving(op) && e.Leaving != nil && e.Leaving.Operation == op.Name
+		})
+		if i < 0 {
+			return nil, nil
+		}
+		return &trackers.Root.Spec.Compositions[i], nil
 	}
 	find := func(retired string) *v1beta1.CompositionEntry {
 		key := &v1beta1.CompositionEntry{Path: op.Spec.Migration.Part, Cluster: op.Spec.Clusters[0], Retired: retired}
@@ -430,6 +448,12 @@ func Abandoned(ctx context.Context, cli client.Client, op *v2alpha1.Operation, a
 			return "", err
 		}
 		return fmt.Sprintf("%s is no longer to be migrated to %s", m.Part, m.To), nil
+	}
+	if part := PartLeaving(op); part != "" {
+		if e, err := PartOf(ctx, cli, app, op, false); err != nil || e != nil || RemovalLetGo(op) || ReachedRemoval(op) {
+			return "", err
+		}
+		return part + " is no longer to be removed", nil
 	}
 	rev := &v1beta1.ApplicationRevision{}
 	if err := cli.Get(ctx, client.ObjectKey{Namespace: app.Namespace, Name: app.Status.LatestRevision.Name}, rev); err != nil {

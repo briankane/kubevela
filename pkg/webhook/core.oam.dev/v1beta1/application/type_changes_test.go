@@ -87,6 +87,55 @@ func TestOnlyTheWebhookSaysWhoChangedAType(t *testing.T) {
 	})
 }
 
+func TestOnlyTheWebhookSaysWhoTookAComponentOut(t *testing.T) {
+	s := runtime.NewScheme()
+	require.NoError(t, v1beta1.AddToScheme(s))
+	h := &MutatingHandler{skipUsers: []string{"vela-core"}, Decoder: admission.NewDecoder(s)}
+	featuregatetesting.SetFeatureGateDuringTest(t, utilfeature.DefaultMutableFeatureGate, features.EnableOperations, true)
+	claims := map[string]string{oam.AnnotationComponentRemovedBy: `{"db":{"user":"cat"}}`, oam.AnnotationPlacementChangedBy: "cat"}
+	app := func(annotations map[string]string, components ...string) *v1beta1.Application {
+		out := &v1beta1.Application{TypeMeta: metav1.TypeMeta{APIVersion: "core.oam.dev/v1beta1", Kind: "Application"},
+			ObjectMeta: metav1.ObjectMeta{Namespace: "prod", Name: "shop", Annotations: annotations}}
+		for _, name := range components {
+			out.Spec.Components = append(out.Spec.Components, common.ApplicationComponent{Name: name, Type: "webservice"})
+		}
+		return out
+	}
+	_, made := mutated(t, h, "ann", nil, app(claims, "web"))
+	require.NotContains(t, made.Annotations, oam.AnnotationComponentRemovedBy)
+	require.NotContains(t, made.Annotations, oam.AnnotationPlacementChangedBy)
+
+	is := app(claims, "web")
+	is.Spec.Policies = []v1beta1.AppPolicy{{Name: "west", Type: "topology"}}
+	_, got := mutated(t, h, "ann", app(nil, "web", "db"), is)
+	require.Equal(t, "ann", operation.TakenOutBy(got, operation.Left{Component: "db"}).User)
+	require.Equal(t, "ann", got.Annotations[oam.AnnotationPlacementChangedBy])
+
+	_, kept := mutated(t, h, "vela-core", got, got.DeepCopy())
+	require.Equal(t, got.Annotations, kept.Annotations)
+}
+
+func TestOnlyTheWebhookSaysWhoMovedAnAddon(t *testing.T) {
+	s := runtime.NewScheme()
+	require.NoError(t, v1beta1.AddToScheme(s))
+	h := &MutatingHandler{skipUsers: []string{"vela-core"}, Decoder: admission.NewDecoder(s)}
+	featuregatetesting.SetFeatureGateDuringTest(t, utilfeature.DefaultMutableFeatureGate, features.EnableOperations, true)
+	addon := func(version string, annotations map[string]string) *v1beta1.Application {
+		return &v1beta1.Application{TypeMeta: metav1.TypeMeta{APIVersion: "core.oam.dev/v1beta1", Kind: "Application"},
+			ObjectMeta: metav1.ObjectMeta{Namespace: "vela-system", Name: "addon-kafka", Annotations: annotations, Labels: map[string]string{oam.LabelAddonVersion: version}}}
+	}
+	claim := map[string]string{oam.AnnotationVersionChangedBy: `{"user":"cat"}`}
+	_, made := mutated(t, h, "ann", nil, addon("1.0.0", claim))
+	require.Nil(t, operation.VersionChangedBy(made))
+	_, moved := mutated(t, h, "ann", addon("1.0.0", nil), addon("2.0.0", claim))
+	require.Equal(t, "ann", operation.VersionChangedBy(moved).User)
+	require.NotNil(t, operation.VersionChangedBy(moved).Time)
+	_, kept := mutated(t, h, "bob", moved, addon("2.0.0", nil))
+	require.Equal(t, "ann", operation.VersionChangedBy(kept).User, "bob moved nothing")
+	_, own := mutated(t, h, "vela-core", moved, addon("3.0.0", moved.Annotations))
+	require.Nil(t, operation.VersionChangedBy(own), "KubeVela moved it")
+}
+
 // mutated is what h makes of who creating is, or updating was to it.
 func mutated(t *testing.T, h *MutatingHandler, who string, was, is *v1beta1.Application) (admission.Response, *v1beta1.Application) {
 	raw, err := json.Marshal(is)

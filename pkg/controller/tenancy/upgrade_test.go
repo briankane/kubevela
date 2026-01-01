@@ -37,6 +37,7 @@ import (
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
 	"github.com/oam-dev/kubevela/pkg/features"
+	"github.com/oam-dev/kubevela/pkg/oam"
 	"github.com/oam-dev/kubevela/pkg/oam/operation"
 	"github.com/oam-dev/kubevela/pkg/tenancy"
 )
@@ -440,4 +441,55 @@ func TestAFailedUpgradeIsRestartedThroughItsTenant(t *testing.T) {
 		require.Empty(t, e.tenant("acme").Annotations[tenancy.AnnotationRestartUpgrade])
 		require.Nil(t, e.upgrade("acme", "1.3.0").Status.Request)
 	})
+}
+
+func TestAnUpgradeSaysWhoMovedItsTenant(t *testing.T) {
+	e := upgradeSetup(t, upgradeHook("up", "", ""))
+	ctx := context.Background()
+	by := func(who string, at time.Time) string {
+		return `{"user":"` + who + `","time":"` + at.UTC().Format(time.RFC3339) + `"}`
+	}
+	publishes := func(version, who string) {
+		b := &v1alpha1.TenantBlueprint{}
+		require.NoError(t, e.admin.Get(ctx, client.ObjectKeyFromObject(blueprint("standard", version)), b))
+		p := plane("notes", version, `{}`, v1alpha1.PlaneScopes{Project: scope(cm("note", `{"data":{"version":"`+version+`"}}`))})
+		live := p.DeepCopy()
+		require.NoError(t, e.admin.Get(ctx, client.ObjectKeyFromObject(p), live))
+		p.SetResourceVersion(live.GetResourceVersion())
+		require.NoError(t, e.admin.Update(ctx, p))
+		to := blueprint("standard", version, inBlueprint("notes", version))
+		to.SetResourceVersion(b.GetResourceVersion())
+		metav1.SetMetaDataAnnotation(&to.ObjectMeta, oam.AnnotationVersionChangedBy, by(who, time.Now()))
+		require.NoError(t, e.admin.Update(ctx, to))
+		e.pass()
+	}
+	moved := func(version string) string {
+		t.Helper()
+		who := e.upgrade("acme", version).Spec.Upgrade.ChangedBy
+		if who == nil {
+			return ""
+		}
+		return who.User
+	}
+	follows := func(who string, at time.Time, revision string) {
+		e.changeTenant("acme", func(t *v1alpha1.Tenant) {
+			t.Spec.BlueprintRef = &v1alpha1.BlueprintRef{Name: "standard", Revision: revision}
+			metav1.SetMetaDataAnnotation(&t.ObjectMeta, oam.AnnotationVersionChangedBy, by(who, at))
+		})
+	}
+	publishes("1.3.0", "ann")
+	require.Equal(t, "ann", moved("1.3.0"), "whoever published what it follows")
+	e.publishes("1.4.0")
+	require.Empty(t, moved("1.4.0"), "nobody is on record")
+	follows("bob", time.Now().Add(-time.Hour), "")
+	publishes("1.5.0", "ann")
+	require.Equal(t, "ann", moved("1.5.0"), "it was published after bob had it follow")
+	follows("bob", time.Now(), "standard-v1.2.0")
+	publishes("1.6.0", "ann")
+	follows("bob", time.Now(), "standard-v1.6.0")
+	require.Equal(t, "bob", moved("1.6.0"), "bob pinned it")
+	follows("bob", time.Now(), "standard-v1.2.0")
+	publishes("1.7.0", "ann")
+	follows("cat", time.Now().Add(time.Hour), "")
+	require.Equal(t, "cat", moved("1.7.0"), "cat had it follow what was there already")
 }

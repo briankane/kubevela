@@ -113,12 +113,13 @@ func Awaits(ctx context.Context, cli client.Reader, sc *v1beta1.SpokeCluster, op
 }
 
 // HoldUpgrade is how the move of sc to revision stands with its Operation, which it starts if there is a template for one. Going
-// to an earlier version waits for none.
-func HoldUpgrade(ctx context.Context, cli client.Client, sc *v1beta1.SpokeCluster, revision string) (operation.Hold, error) {
+// to an earlier version waits for none. by is who moves it, or nil where nobody is on record.
+func HoldUpgrade(ctx context.Context, cli client.Client, sc *v1beta1.SpokeCluster, revision string, by *v2alpha1.OperationActor) (operation.Hold, error) {
 	up := upgradeTo(sc, revision)
 	if up == nil {
 		return operation.Hold{Reason: tenancy.RemovalReleased}, nil
 	}
+	up.ChangedBy = by
 	ops, err := operation.UpgradesOf(ctx, cli, sc)
 	if err != nil {
 		return operation.Hold{}, err

@@ -444,3 +444,32 @@ func TestASkippedOperationSaysWhoWentOnWithoutIt(t *testing.T) {
 		require.NotContains(t, out.String(), "Skipped")
 	}
 }
+
+func TestAnOperationSaysWhoDidWhatItIsFor(t *testing.T) {
+	const role = "system:serviceaccount:access:vela-role-breakglass"
+	removed := func(by *v2alpha1.OperationActor) v2alpha1.OperationSpec {
+		return v2alpha1.OperationSpec{Removal: &v2alpha1.OperationRemoved{RemovedBy: by}}
+	}
+	for name, tc := range map[string]struct {
+		spec v2alpha1.OperationSpec
+		want string
+	}{
+		"somebody removed it":      {removed(&v2alpha1.OperationActor{User: "ann"}), "Removed by: ann\n"},
+		"somebody did in a role":   {removed(&v2alpha1.OperationActor{User: role, Person: "ann"}), "Removed by: ann in role breakglass\n"},
+		"nobody is on record":      {removed(nil), "Removed by: nobody is on record\n"},
+		"no one person removed it": {removed(&v2alpha1.OperationActor{}), ""},
+		"somebody moved it":        {v2alpha1.OperationSpec{Upgrade: &v2alpha1.OperationUpgraded{ChangedBy: &v2alpha1.OperationActor{User: "bob"}}}, "Version changed by: bob\n"},
+		"nobody moved it":          {v2alpha1.OperationSpec{Upgrade: &v2alpha1.OperationUpgraded{}}, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			out, cmd := &strings.Builder{}, &cobra.Command{}
+			cmd.SetOut(out)
+			printOperationStatus(cmd, &v2alpha1.Operation{Spec: tc.spec})
+			if tc.want == "" {
+				require.NotContains(t, out.String(), " by:")
+				return
+			}
+			require.Contains(t, out.String(), tc.want)
+		})
+	}
+}

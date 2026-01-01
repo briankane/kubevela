@@ -21,6 +21,7 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"strings"
 
 	authzv1 "k8s.io/api/authorization/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -58,6 +59,9 @@ func (v *Validator) removal(ctx context.Context, req admission.Request, op *v2al
 	}
 	if (op.Spec.Removal.Component != nil) != leaves {
 		return refuse(field.Forbidden(at.Child("component"), "it goes with a target of kind Component"))
+	}
+	if part := oamoperation.PartLeaving(op); part != "" && !strings.HasPrefix(part, target.Name+"/") {
+		return refuse(field.Forbidden(at.Child("component", "part"), fmt.Sprintf("it is not a part of %s", target.Name)))
 	}
 	switch {
 	case (ofApplication || leaves) && (req.Namespace == oam.SystemDefinitionNamespace || req.Namespace != op.Spec.Removal.Namespace):

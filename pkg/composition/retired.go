@@ -225,7 +225,7 @@ func (e *Engine) abandon(ctx context.Context, path, cluster string, res *DeleteR
 		return nil
 	}
 	held := len(res.Held)
-	for _, c := range entry.Children {
+	for _, c := range e.childrenOf(entry) {
 		var err error
 		if c.HubOnly {
 			err = e.deleteChild(ctx, entry, c, res)
