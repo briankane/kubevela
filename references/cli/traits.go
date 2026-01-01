@@ -1,0 +1,289 @@
+/*
+Copyright 2021 The KubeVela Authors.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+package cli
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+
+	"github.com/pkg/errors"
+	"github.com/spf13/cobra"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime"
+	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/config"
+
+	core "github.com/oam-dev/kubevela/apis/core.oam.dev"
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/apis/types"
+	"github.com/oam-dev/kubevela/pkg/crate/naming"
+	common2 "github.com/oam-dev/kubevela/pkg/utils/common"
+	cmdutil "github.com/oam-dev/kubevela/pkg/utils/util"
+	"github.com/oam-dev/kubevela/references/common"
+	"github.com/oam-dev/kubevela/references/docgen"
+)
+
+var (
+	regName string
+	regURL  string
+	token   string
+	label   string
+	filter  filterFunc
+)
+
+// NewTraitCommand creates `traits` command
+func NewTraitCommand(c common2.Args, order string, ioStreams cmdutil.IOStreams) *cobra.Command {
+	var isDiscover bool
+	cmd := &cobra.Command{
+		Use:     "trait",
+		Aliases: []string{"traits"},
+		Short:   "Change the traits of an application's components, and list trait types.",
+		Long:    "Add, change and delete the traits of an application's components. On its own it lists the trait types installed, or those in a registry with --discover.",
+		Example: "vela trait\nvela trait add shop api scaler\nvela trait edit shop api scaler",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			// parse label filter
+			if label != "" {
+				words := strings.Split(label, "=")
+				if len(words) < 2 {
+					return errors.New("label is invalid")
+				}
+				filter = createLabelFilter(words[0], words[1])
+			}
+
+			var registry Registry
+			var err error
+			if isDiscover {
+				if regURL != "" {
+					ioStreams.Infof("Showing trait definition from url: %s\n", regURL)
+					registry, err = NewRegistry(context.Background(), token, "temporary-registry", regURL)
+					if err != nil {
+						return errors.Wrap(err, "creating registry err, please check registry url")
+					}
+				} else {
+					ioStreams.Infof("Showing trait definition from registry: %s\n", regName)
+					registry, err = GetRegistry(regName)
+					if err != nil {
+						return errors.Wrap(err, "get registry err")
+					}
+				}
+				return PrintTraitListFromRegistry(registry, ioStreams, filter)
+
+			}
+			return PrintInstalledTraitDef(c, ioStreams, filter)
+		},
+		Annotations: map[string]string{
+			types.TagCommandType:  types.TypeExtension,
+			types.TagCommandOrder: order,
+		},
+	}
+	cmd.SetOut(ioStreams.Out)
+	cmd.AddCommand(
+		NewTraitGetCommand(c, ioStreams),
+	)
+	cmd.AddCommand(traitEdits(c, ioStreams)...)
+	cmd.Flags().BoolVar(&isDiscover, "discover", false, "discover traits in registries")
+	cmd.PersistentFlags().StringVar(&regURL, "url", "", "specify the registry URL")
+	cmd.PersistentFlags().StringVar(&token, "token", "", "specify token when using --url to specify registry url")
+	cmd.PersistentFlags().StringVar(&regName, "registry", DefaultRegistry, "specify the registry name")
+	cmd.Flags().StringVar(&label, types.LabelArg, "", "a label to filter components, the format is `--label type=terraform`")
+	cmd.SetOut(ioStreams.Out)
+	return cmd
+}
+
+// NewTraitGetCommand creates `trait get` command
+func NewTraitGetCommand(c common2.Args, ioStreams cmdutil.IOStreams) *cobra.Command {
+	cmd := &cobra.Command{
+		Use:     "get <trait>",
+		Short:   "get trait from registry",
+		Long:    "get trait from registry",
+		Example: "vela trait get <trait>",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if len(args) < 1 {
+				ioStreams.Error("you must specify the trait name")
+				return nil
+			}
+			name := args[0]
+			var registry Registry
+			var err error
+
+			if regURL != "" {
+				ioStreams.Infof("Getting trait definition from url: %s\n", regURL)
+				registry, err = NewRegistry(context.Background(), token, "temporary-registry", regURL)
+				if err != nil {
+					return errors.Wrap(err, "creating registry err, please check registry url")
+				}
+			} else {
+				ioStreams.Infof("Getting trait definition from registry: %s\n", regName)
+				registry, err = GetRegistry(regName)
+				if err != nil {
+					return errors.Wrap(err, "get registry err")
+				}
+			}
+			return errors.Wrap(InstallTraitByNameFromRegistry(c, ioStreams, name, registry), "install trait definition err")
+		},
+	}
+	return cmd
+}
+
+// PrintTraitListFromRegistry print a table which shows all traits from registry
+func PrintTraitListFromRegistry(registry Registry, ioStreams cmdutil.IOStreams, filter filterFunc) error {
+	var scheme = runtime.NewScheme()
+	err := core.AddToScheme(scheme)
+	if err != nil {
+		return err
+	}
+	err = clientgoscheme.AddToScheme(scheme)
+	if err != nil {
+		return err
+	}
+	k8sClient, err := client.New(config.GetConfigOrDie(), client.Options{Scheme: scheme})
+	if err != nil {
+		return err
+	}
+
+	caps, err := registry.ListCaps()
+	if err != nil {
+		return err
+	}
+
+	table := newUITable()
+
+	var installedList v1beta1.TraitDefinitionList
+	err = k8sClient.List(context.Background(), &installedList, client.InNamespace(types.DefaultKubeVelaNS))
+	if err != nil {
+		return err
+	}
+
+	table.AddRow("NAME", "REGISTRY", "DEFINITION", "APPLIES-TO", "STATUS")
+	for _, c := range caps {
+		if filter != nil && !filter(c) {
+			continue
+		}
+		if c.Type != types.TypeTrait {
+			continue
+		}
+		c.Status = uninstalled
+		for _, ins := range installedList.Items {
+			if ins.Name == c.Name {
+				c.Status = installed
+			}
+		}
+		table.AddRow(c.Name, "default", c.CrdName, c.AppliesTo, c.Status)
+	}
+	ioStreams.Info(table.String())
+
+	return nil
+}
+
+// InstallTraitByNameFromRegistry will install given traitName trait to cluster
+func InstallTraitByNameFromRegistry(args common2.Args, ioStream cmdutil.IOStreams, traitName string, registry Registry) error {
+	_, data, err := registry.GetCap(traitName)
+	if err != nil {
+		return err
+	}
+
+	k8sClient, err := args.GetClient()
+	if err != nil {
+		return err
+	}
+
+	err = common.InstallTraitDefinition(k8sClient, data, ioStream)
+	if err != nil {
+		return err
+	}
+	ioStream.Info("Successfully install trait:", traitName)
+	return nil
+}
+
+// PrintInstalledTraitDef will print all TraitDefinition in cluster
+func PrintInstalledTraitDef(c common2.Args, io cmdutil.IOStreams, filter filterFunc) error {
+	var list v1beta1.TraitDefinitionList
+	clt, err := c.GetClient()
+	if err != nil {
+		return err
+	}
+	defs, served, err := projectDefinitions(context.Background(), c, workingNamespace(c))
+	if err != nil {
+		return err
+	}
+	if served {
+		table := newUITable()
+		table.AddRow("NAME", "APPLIES-TO", "DESCRIPTION")
+		for i := range defs {
+			d := &defs[i].Object
+			if d.GetKind() != v1beta1.TraitDefinitionKind || (filter != nil && !filter(types.Capability{Labels: d.GetLabels()})) {
+				continue
+			}
+			applies, _, _ := unstructured.NestedStringSlice(d.Object, "spec", "appliesToWorkloads")
+			table.AddRow(definitionDisplayName(d), applies, docgen.GetDescription(d.GetAnnotations()))
+		}
+		io.Info(table.String())
+		return nil
+	}
+	err = clt.List(context.Background(), &list)
+	if err != nil {
+		return errors.Wrap(err, "get trait definition list error")
+	}
+
+	// Leave out what the namespace the user is working in cannot use, so the list
+	// is what they can build with.
+	workingIn := workingNamespace(c)
+	objs := make([]client.Object, len(list.Items))
+	for i := range list.Items {
+		objs[i] = &list.Items[i]
+	}
+	usable, err := judgeUsability(context.Background(), clt, objs, workingIn)
+	if err != nil {
+		return err
+	}
+
+	table := newUITable()
+	table.AddRow("NAME", "APPLIES-TO")
+	table.AddRow("NAME", "APPLIES-TO", "DESCRIPTION")
+
+	for i, td := range list.Items {
+		if !usable[i] {
+			continue
+		}
+		// A typed list's items carry no kind, which parsing needs.
+		td.Kind = v1beta1.TraitDefinitionKind
+		data, err := json.Marshal(td)
+		if err != nil {
+			io.Infof("error encoding definition: %s\n", td.Name)
+			continue
+		}
+		capa, err := ParseCapability(clt.RESTMapper(), data)
+		if err != nil {
+			io.Errorf("error parsing capability: %s (message: %s)\n", td.Name, err.Error())
+			continue
+		}
+		if filter != nil && !filter(capa) {
+			continue
+		}
+		if ref, ok := naming.ReferenceOf(naming.StampFrom(td.Spec.Crate, td.Spec.APIVersion, td.Name, td.Labels, td.Annotations)); ok {
+			capa.Name = ref
+		}
+		table.AddRow(capa.Name, capa.AppliesTo, capa.Description)
+	}
+	io.Info(table.String())
+	return nil
+}
+
+const installed = "installed"
+const uninstalled = "uninstalled"

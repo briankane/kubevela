@@ -1,0 +1,67 @@
+calls: {}
+output:
+  apiVersion: v1
+  kind: ServiceAccount
+  metadata:
+    annotations: {}
+    labels:
+      app.oam.dev/appRevision: test-app-v1
+      app.oam.dev/component: op-backup
+      app.oam.dev/name: test-app
+      app.oam.dev/namespace: vela-system
+      app.oam.dev/resourceType: WORKLOAD
+      workload.oam.dev/type: operation-permissions
+    name: backups
+    namespace: vela-system
+outputs:
+  use-role:
+    apiVersion: rbac.authorization.k8s.io/v1
+    kind: Role
+    metadata:
+      annotations: {}
+      labels:
+        app.oam.dev/appRevision: test-app-v1
+        app.oam.dev/component: op-backup
+        app.oam.dev/name: test-app
+        app.oam.dev/namespace: vela-system
+        app.oam.dev/resourceType: TRAIT
+        trait.oam.dev/resource: use-role
+        trait.oam.dev/type: AuxiliaryWorkload
+      name: use-backups
+      namespace: vela-system
+    rules:
+    - apiGroups:
+      - ""
+      resourceNames:
+      - backups
+      resources:
+      - serviceaccounts
+      verbs:
+      - use
+  use-role-binding:
+    apiVersion: rbac.authorization.k8s.io/v1
+    kind: RoleBinding
+    metadata:
+      annotations: {}
+      labels:
+        app.oam.dev/appRevision: test-app-v1
+        app.oam.dev/component: op-backup
+        app.oam.dev/name: test-app
+        app.oam.dev/namespace: vela-system
+        app.oam.dev/resourceType: TRAIT
+        trait.oam.dev/resource: use-role-binding
+        trait.oam.dev/type: AuxiliaryWorkload
+      name: use-backups
+      namespace: vela-system
+    roleRef:
+      apiGroup: rbac.authorization.k8s.io
+      kind: Role
+      name: use-backups
+    subjects:
+    - apiGroup: rbac.authorization.k8s.io
+      kind: Group
+      name: platform
+    - kind: ServiceAccount
+      name: ci
+      namespace: build
+traits: {}

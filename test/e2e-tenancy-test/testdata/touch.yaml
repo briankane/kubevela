@@ -1,0 +1,18 @@
+# A workflow step the project authors in its own namespace, writing a ConfigMap through vela/kube.
+apiVersion: core.oam.dev/v1beta1
+kind: WorkflowStepDefinition
+metadata: {name: e2e-touch, namespace: e2e-pay-web}
+spec:
+  idempotent: true
+  schematic:
+    cue:
+      template: |
+        import "vela/kube"
+
+        apply: kube.#Apply & {$params: value: {
+        	apiVersion: "v1"
+        	kind:       "ConfigMap"
+        	metadata: {name: parameter.name, namespace: context.namespace}
+        	data: {by: "e2e-touch", tenant: context.tenant.name, project: context.project.name}
+        }}
+        parameter: name: string
