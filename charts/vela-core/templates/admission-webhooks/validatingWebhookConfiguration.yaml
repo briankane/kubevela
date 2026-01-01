@@ -1,0 +1,552 @@
+{{- if .Values.admissionWebhooks.enabled -}}
+{{- /* Webhooks already in the cluster, to keep their caBundle and failurePolicy on upgrade. */}}
+{{- $hooks := include "kubevela.existingWebhooks" (dict "kind" "ValidatingWebhookConfiguration" "name" (printf "%s-admission" (include "kubevela.fullname" .))) | fromJson -}}
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingWebhookConfiguration
+metadata:
+  name: {{ template "kubevela.fullname" . }}-admission
+  namespace: {{ .Release.Namespace }}
+  {{- if .Values.admissionWebhooks.certManager.enabled }}
+  annotations:
+    cert-manager.io/inject-ca-from: {{ printf "%s/%s-root-cert" .Release.Namespace (include "kubevela.fullname" .) | quote }}
+  {{- end }}
+webhooks:
+  {{- /* vela-agent alone serves only the Component webhook; the others fail closed with nothing behind them. */}}
+  {{- if not .Values.agent.only }}
+  - clientConfig:
+      {{- include "kubevela.webhookCABundle" (dict "root" $ "hooks" $hooks "name" "validating.core.oam.dev.v1beta1.traitdefinitions") | nindent 6 }}
+      service:
+        name: {{ template "kubevela.name" . }}-webhook
+        namespace: {{ .Release.Namespace }}
+        path: /validating-core-oam-dev-v1beta1-traitdefinitions
+    {{- include "kubevela.webhookFailurePolicy" (dict "root" $ "hooks" $hooks "name" "validating.core.oam.dev.v1beta1.traitdefinitions" "policy" .Values.admissionWebhooks.failurePolicy) | nindent 4 }}
+    name: validating.core.oam.dev.v1beta1.traitdefinitions
+    sideEffects: None
+    admissionReviewVersions:
+      - v1beta1
+      - v1
+    rules:
+      - apiGroups:
+          - core.oam.dev
+        apiVersions:
+          - v1beta1
+        operations:
+          - CREATE
+          - UPDATE
+        resources:
+          - traitdefinitions
+    timeoutSeconds: {{ .Values.admissionWebhookTimeout }}
+  - clientConfig:
+      {{- include "kubevela.webhookCABundle" (dict "root" $ "hooks" $hooks "name" "validating.core.oam.dev.v1beta1.applications") | nindent 6 }}
+      service:
+        name: {{ template "kubevela.name" . }}-webhook
+        namespace: {{ .Release.Namespace }}
+        path: /validating-core-oam-dev-v1beta1-applications
+    {{- include "kubevela.webhookFailurePolicy" (dict "root" $ "hooks" $hooks "name" "validating.core.oam.dev.v1beta1.applications" "policy" .Values.admissionWebhooks.failurePolicy) | nindent 4 }}
+    name: validating.core.oam.dev.v1beta1.applications
+    admissionReviewVersions:
+      - v1beta1
+      - v1
+    sideEffects: None
+    rules:
+      - apiGroups:
+          - core.oam.dev
+        apiVersions:
+          - v1beta1
+        operations:
+          - CREATE
+          - UPDATE
+        resources:
+          - applications
+    timeoutSeconds: {{ .Values.admissionWebhookTimeout }}
+  - clientConfig:
+      {{- include "kubevela.webhookCABundle" (dict "root" $ "hooks" $hooks "name" "validating.core.oam.dev.v1alpha1.workflows") | nindent 6 }}
+      service:
+        name: {{ template "kubevela.name" . }}-webhook
+        namespace: {{ .Release.Namespace }}
+        path: /validating-core-oam-dev-v1alpha1-workflows
+    {{- include "kubevela.webhookFailurePolicy" (dict "root" $ "hooks" $hooks "name" "validating.core.oam.dev.v1alpha1.workflows" "policy" .Values.admissionWebhooks.failurePolicy) | nindent 4 }}
+    name: validating.core.oam.dev.v1alpha1.workflows
+    admissionReviewVersions:
+      - v1beta1
+      - v1
+    sideEffects: None
+    rules:
+      - apiGroups:
+          - core.oam.dev
+        apiVersions:
+          - v1alpha1
+        operations:
+          - CREATE
+          - UPDATE
+        resources:
+          - workflows
+    timeoutSeconds: {{ .Values.admissionWebhookTimeout }}
+  - clientConfig:
+      {{- include "kubevela.webhookCABundle" (dict "root" $ "hooks" $hooks "name" "validating.core.oam.dev.v1alpha1.policies") | nindent 6 }}
+      service:
+        name: {{ template "kubevela.name" . }}-webhook
+        namespace: {{ .Release.Namespace }}
+        path: /validating-core-oam-dev-v1alpha1-policies
+    {{- include "kubevela.webhookFailurePolicy" (dict "root" $ "hooks" $hooks "name" "validating.core.oam.dev.v1alpha1.policies" "policy" .Values.admissionWebhooks.failurePolicy) | nindent 4 }}
+    name: validating.core.oam.dev.v1alpha1.policies
+    admissionReviewVersions:
+      - v1beta1
+      - v1
+    sideEffects: None
+    rules:
+      - apiGroups:
+          - core.oam.dev
+        apiVersions:
+          - v1alpha1
+        operations:
+          - CREATE
+          - UPDATE
+        resources:
+          - policies
+    timeoutSeconds: {{ .Values.admissionWebhookTimeout }}
+  - clientConfig:
+      {{- include "kubevela.webhookCABundle" (dict "root" $ "hooks" $hooks "name" "validating.core.oam-dev.v1beta1.componentdefinitions") | nindent 6 }}
+      service:
+        name: {{ template "kubevela.name" . }}-webhook
+        namespace: {{ .Release.Namespace }}
+        path: /validating-core-oam-dev-v1beta1-componentdefinitions
+    {{- include "kubevela.webhookFailurePolicy" (dict "root" $ "hooks" $hooks "name" "validating.core.oam-dev.v1beta1.componentdefinitions" "policy" "Fail") | nindent 4 }}
+    name: validating.core.oam-dev.v1beta1.componentdefinitions
+    sideEffects: None
+    admissionReviewVersions:
+      - v1beta1
+      - v1
+    rules:
+      - apiGroups:
+          - core.oam.dev
+        apiVersions:
+          - v1beta1
+        operations:
+          - CREATE
+          - UPDATE
+        resources:
+          - componentdefinitions
+    timeoutSeconds: {{ .Values.admissionWebhookTimeout }}
+  {{- end }}
+  {{- if .Values.featureGates.enableComponentDispatch }}
+  - clientConfig:
+      {{- include "kubevela.webhookCABundle" (dict "root" $ "hooks" $hooks "name" "validating.core.oam-dev.v1alpha1.components") | nindent 6 }}
+      service:
+        name: {{ template "kubevela.name" . }}-webhook
+        namespace: {{ .Release.Namespace }}
+        path: /validating-core-oam-dev-v1alpha1-components
+    {{- include "kubevela.webhookFailurePolicy" (dict "root" $ "hooks" $hooks "name" "validating.core.oam-dev.v1alpha1.components" "policy" "Fail") | nindent 4 }}
+    name: validating.core.oam-dev.v1alpha1.components
+    sideEffects: None
+    admissionReviewVersions:
+      - v1beta1
+      - v1
+    rules:
+      - apiGroups:
+          - core.oam.dev
+        apiVersions:
+          - v1alpha1
+        operations:
+          - CREATE
+          - UPDATE
+        resources:
+          - components
+    timeoutSeconds: {{ .Values.admissionWebhookTimeout }}
+  {{- end }}
+  {{- if not .Values.agent.only }}
+  - clientConfig:
+      {{- include "kubevela.webhookCABundle" (dict "root" $ "hooks" $hooks "name" "validating.core.oam-dev.v1beta1.policydefinitions") | nindent 6 }}
+      service:
+        name: {{ template "kubevela.name" . }}-webhook
+        namespace: {{ .Release.Namespace }}
+        path: /validating-core-oam-dev-v1beta1-policydefinitions
+    {{- include "kubevela.webhookFailurePolicy" (dict "root" $ "hooks" $hooks "name" "validating.core.oam-dev.v1beta1.policydefinitions" "policy" "Fail") | nindent 4 }}
+    name: validating.core.oam-dev.v1beta1.policydefinitions
+    sideEffects: None
+    admissionReviewVersions:
+      - v1beta1
+      - v1
+    rules:
+      - apiGroups:
+          - core.oam.dev
+        apiVersions:
+          - v1beta1
+        operations:
+          - CREATE
+          - UPDATE
+        resources:
+          - policydefinitions
+    timeoutSeconds: {{ .Values.admissionWebhookTimeout }}
+  - clientConfig:
+      {{- include "kubevela.webhookCABundle" (dict "root" $ "hooks" $hooks "name" "validating.core.oam-dev.v1beta1.workflowstepdefinitions") | nindent 6 }}
+      service:
+        name: {{ template "kubevela.name" . }}-webhook
+        namespace: {{ .Release.Namespace }}
+        path: /validating-core-oam-dev-v1beta1-workflowstepdefinitions
+    {{- include "kubevela.webhookFailurePolicy" (dict "root" $ "hooks" $hooks "name" "validating.core.oam-dev.v1beta1.workflowstepdefinitions" "policy" "Fail") | nindent 4 }}
+    name: validating.core.oam-dev.v1beta1.workflowstepdefinitions
+    sideEffects: None
+    admissionReviewVersions:
+      - v1beta1
+      - v1
+    rules:
+      - apiGroups:
+          - core.oam.dev
+        apiVersions:
+          - v1beta1
+        operations:
+          - CREATE
+          - UPDATE
+        resources:
+          - workflowstepdefinitions
+    timeoutSeconds: {{ .Values.admissionWebhookTimeout }}
+  - clientConfig:
+      {{- include "kubevela.webhookCABundle" (dict "root" $ "hooks" $hooks "name" "validating.config.oam.dev.v1alpha1.configtemplates") | nindent 6 }}
+      service:
+        name: {{ template "kubevela.name" . }}-webhook
+        namespace: {{ .Release.Namespace }}
+        path: /validating-config-oam-dev-v1alpha1-configtemplates
+    {{- include "kubevela.webhookFailurePolicy" (dict "root" $ "hooks" $hooks "name" "validating.config.oam.dev.v1alpha1.configtemplates" "policy" "Fail") | nindent 4 }}
+    name: validating.config.oam.dev.v1alpha1.configtemplates
+    sideEffects: None
+    admissionReviewVersions:
+      - v1beta1
+      - v1
+    rules:
+      - apiGroups:
+          - config.oam.dev
+        apiVersions:
+          - v1alpha1
+        operations:
+          - CREATE
+          - UPDATE
+        resources:
+          - configtemplates
+    timeoutSeconds: {{ .Values.admissionWebhookTimeout }}
+  - clientConfig:
+      {{- include "kubevela.webhookCABundle" (dict "root" $ "hooks" $hooks "name" "validating.config.oam.dev.v1alpha1.configs") | nindent 6 }}
+      service:
+        name: {{ template "kubevela.name" . }}-webhook
+        namespace: {{ .Release.Namespace }}
+        path: /validating-config-oam-dev-v1alpha1-configs
+    {{- include "kubevela.webhookFailurePolicy" (dict "root" $ "hooks" $hooks "name" "validating.config.oam.dev.v1alpha1.configs" "policy" "Fail") | nindent 4 }}
+    name: validating.config.oam.dev.v1alpha1.configs
+    sideEffects: None
+    admissionReviewVersions:
+      - v1beta1
+      - v1
+    rules:
+      - apiGroups:
+          - config.oam.dev
+        apiVersions:
+          - v1alpha1
+        operations:
+          - CREATE
+          - UPDATE
+        resources:
+          - configs
+    timeoutSeconds: {{ .Values.admissionWebhookTimeout }}
+  - clientConfig:
+      {{- include "kubevela.webhookCABundle" (dict "root" $ "hooks" $hooks "name" "validating.config.oam.dev.v1alpha1.configsecrets") | nindent 6 }}
+      service:
+        name: {{ template "kubevela.name" . }}-webhook
+        namespace: {{ .Release.Namespace }}
+        path: /validating-config-oam-dev-v1alpha1-configsecrets
+    {{- include "kubevela.webhookFailurePolicy" (dict "root" $ "hooks" $hooks "name" "validating.config.oam.dev.v1alpha1.configsecrets" "policy" "Fail") | nindent 4 }}
+    name: validating.config.oam.dev.v1alpha1.configsecrets
+    sideEffects: None
+    admissionReviewVersions:
+      - v1beta1
+      - v1
+    objectSelector:
+      matchLabels:
+        config.oam.dev/catalog: velacore-config
+    rules:
+      - apiGroups:
+          - ""
+        apiVersions:
+          - v1
+        operations:
+          - UPDATE
+        resources:
+          - secrets
+    timeoutSeconds: {{ .Values.admissionWebhookTimeout }}
+  - clientConfig:
+      {{- include "kubevela.webhookCABundle" (dict "root" $ "hooks" $hooks "name" "validating.core.oam.dev.v1beta1.applicationrevisions") | nindent 6 }}
+      service:
+        name: {{ template "kubevela.name" . }}-webhook
+        namespace: {{ .Release.Namespace }}
+        path: /validating-core-oam-dev-v1beta1-applicationrevisions
+    {{- include "kubevela.webhookFailurePolicy" (dict "root" $ "hooks" $hooks "name" "validating.core.oam.dev.v1beta1.applicationrevisions" "policy" "Fail") | nindent 4 }}
+    name: validating.core.oam.dev.v1beta1.applicationrevisions
+    # vela-core writes every revision and the webhook always allows it, so the API server does not
+    # call the webhook for it. This also keeps an older controller, which has no handler for this
+    # path, writing revisions while an upgrade rolls out or after one fails.
+    matchConditions:
+      - name: not-vela-core
+        expression: 'request.userInfo.username != "system:serviceaccount:{{ .Release.Namespace }}:{{ include "kubevela.serviceAccountName" . | trim }}"'
+    sideEffects: None
+    admissionReviewVersions:
+      - v1beta1
+      - v1
+    rules:
+      - apiGroups:
+          - core.oam.dev
+        apiVersions:
+          - v1beta1
+        operations:
+          - CREATE
+          - UPDATE
+        resources:
+          - applicationrevisions
+    timeoutSeconds: {{ .Values.admissionWebhookTimeout }}
+  - clientConfig:
+      {{- include "kubevela.webhookCABundle" (dict "root" $ "hooks" $hooks "name" "validating.core.oam-dev.v1beta1.sourcedefinitions") | nindent 6 }}
+      service:
+        name: {{ template "kubevela.name" . }}-webhook
+        namespace: {{ .Release.Namespace }}
+        path: /validating-core-oam-dev-v1beta1-sourcedefinitions
+    {{- include "kubevela.webhookFailurePolicy" (dict "root" $ "hooks" $hooks "name" "validating.core.oam-dev.v1beta1.sourcedefinitions" "policy" "Fail") | nindent 4 }}
+    name: validating.core.oam-dev.v1beta1.sourcedefinitions
+    sideEffects: None
+    admissionReviewVersions:
+      - v1beta1
+      - v1
+    rules:
+      - apiGroups:
+          - core.oam.dev
+        apiVersions:
+          - v1beta1
+        operations:
+          - CREATE
+          - UPDATE
+        resources:
+          - sourcedefinitions
+    timeoutSeconds: {{ .Values.admissionWebhookTimeout }}
+  - clientConfig:
+      {{- include "kubevela.webhookCABundle" (dict "root" $ "hooks" $hooks "name" "validating.core.oam.dev.v1alpha1.applicationtemplaterevisions") | nindent 6 }}
+      service:
+        name: {{ template "kubevela.name" . }}-webhook
+        namespace: {{ .Release.Namespace }}
+        path: /validating-core-oam-dev-v1alpha1-applicationtemplaterevisions
+    {{- include "kubevela.webhookFailurePolicy" (dict "root" $ "hooks" $hooks "name" "validating.core.oam.dev.v1alpha1.applicationtemplaterevisions" "policy" "Fail") | nindent 4 }}
+    name: validating.core.oam.dev.v1alpha1.applicationtemplaterevisions
+    sideEffects: None
+    admissionReviewVersions:
+      - v1beta1
+      - v1
+    rules:
+      - apiGroups:
+          - core.oam.dev
+        apiVersions:
+          - v1alpha1
+        operations:
+          - DELETE
+        resources:
+          - applicationtemplaterevisions
+    timeoutSeconds: {{ .Values.admissionWebhookTimeout }}
+{{- if .Values.featureGates.enableClusterInfrastructure }}
+{{- /* Fail from the start, whatever the other webhooks do while vela-core makes its serving cert: a ClusterRollout moves
+clusters as far as whoever this records may. */}}
+  - clientConfig:
+      {{- include "kubevela.webhookCABundle" (dict "root" $ "hooks" $hooks "name" "validating.core.oam.dev.v1beta1.clusterrollouts") | nindent 6 }}
+      service:
+        name: {{ template "kubevela.name" . }}-webhook
+        namespace: {{ .Release.Namespace }}
+        path: /validating-core-oam-dev-v1beta1-clusterrollouts
+    failurePolicy: Fail
+    name: validating.core.oam.dev.v1beta1.clusterrollouts
+    sideEffects: None
+    admissionReviewVersions:
+      - v1beta1
+      - v1
+    rules:
+      - apiGroups:
+          - core.oam.dev
+        apiVersions:
+          - v1beta1
+        operations:
+          - CREATE
+          - UPDATE
+        resources:
+          - clusterrollouts
+          - clusterrollouts/status
+    timeoutSeconds: {{ .Values.admissionWebhookTimeout }}
+  - clientConfig:
+      {{- include "kubevela.webhookCABundle" (dict "root" $ "hooks" $hooks "name" "validating.core.oam.dev.v1beta1.clusterrolloutstrategies") | nindent 6 }}
+      service:
+        name: {{ template "kubevela.name" . }}-webhook
+        namespace: {{ .Release.Namespace }}
+        path: /validating-core-oam-dev-v1beta1-clusterrolloutstrategies
+    failurePolicy: Fail
+    name: validating.core.oam.dev.v1beta1.clusterrolloutstrategies
+    sideEffects: None
+    admissionReviewVersions:
+      - v1beta1
+      - v1
+    rules:
+      - apiGroups:
+          - core.oam.dev
+        apiVersions:
+          - v1beta1
+        operations:
+          - CREATE
+          - UPDATE
+        resources:
+          - clusterrolloutstrategies
+    timeoutSeconds: {{ .Values.admissionWebhookTimeout }}
+  - clientConfig:
+      {{- include "kubevela.webhookCABundle" (dict "root" $ "hooks" $hooks "name" "validating.core.oam.dev.v1beta1.planerequests") | nindent 6 }}
+      service:
+        name: {{ template "kubevela.name" . }}-webhook
+        namespace: {{ .Release.Namespace }}
+        path: /validating-core-oam-dev-v1beta1-planerequests
+    failurePolicy: Fail
+    name: validating.core.oam.dev.v1beta1.planerequests
+    sideEffects: None
+    admissionReviewVersions:
+      - v1beta1
+      - v1
+    rules:
+      - apiGroups:
+          - core.oam.dev
+        apiVersions:
+          - v1beta1
+        operations:
+          - UPDATE
+        resources:
+          - spokeclusters/status
+          - sharedinfrastructures/status
+    {{- /* The cluster controller writes how it last reached a cluster, and never waits on vela-core to. */}}
+    matchConditions:
+      - name: not-the-cluster-controller
+        expression: request.userInfo.username != 'system:serviceaccount:{{ .Release.Namespace }}:{{ include "kubevela.fullname" . }}-cluster-core'
+    timeoutSeconds: {{ .Values.admissionWebhookTimeout }}
+  - clientConfig:
+      {{- include "kubevela.webhookCABundle" (dict "root" $ "hooks" $hooks "name" "validating.core.oam.dev.v1beta1.sharedinfrastructures") | nindent 6 }}
+      service:
+        name: {{ template "kubevela.name" . }}-webhook
+        namespace: {{ .Release.Namespace }}
+        path: /validating-core-oam-dev-v1beta1-sharedinfrastructures
+    failurePolicy: Fail
+    name: validating.core.oam.dev.v1beta1.sharedinfrastructures
+    sideEffects: None
+    admissionReviewVersions:
+      - v1beta1
+      - v1
+    rules:
+      - apiGroups:
+          - core.oam.dev
+        apiVersions:
+          - v1beta1
+        operations:
+          - CREATE
+          - UPDATE
+          - DELETE
+        resources:
+          - sharedinfrastructures
+    timeoutSeconds: {{ .Values.admissionWebhookTimeout }}
+  - clientConfig:
+      {{- include "kubevela.webhookCABundle" (dict "root" $ "hooks" $hooks "name" "validating.core.oam.dev.v1beta1.clusterpools") | nindent 6 }}
+      service:
+        name: {{ template "kubevela.name" . }}-webhook
+        namespace: {{ .Release.Namespace }}
+        path: /validating-core-oam-dev-v1beta1-clusterpools
+    failurePolicy: Fail
+    name: validating.core.oam.dev.v1beta1.clusterpools
+    sideEffects: None
+    admissionReviewVersions:
+      - v1beta1
+      - v1
+    rules:
+      - apiGroups:
+          - core.oam.dev
+        apiVersions:
+          - v1beta1
+        operations:
+          - CREATE
+          - UPDATE
+          - DELETE
+        resources:
+          - clusterpools
+          - clusterpools/scale
+    timeoutSeconds: {{ .Values.admissionWebhookTimeout }}
+  - clientConfig:
+      {{- include "kubevela.webhookCABundle" (dict "root" $ "hooks" $hooks "name" "validating.core.oam.dev.v1beta1.clusterplanes") | nindent 6 }}
+      service:
+        name: {{ template "kubevela.name" . }}-webhook
+        namespace: {{ .Release.Namespace }}
+        path: /validating-core-oam-dev-v1beta1-clusterplanes
+    failurePolicy: Fail
+    name: validating.core.oam.dev.v1beta1.clusterplanes
+    sideEffects: None
+    admissionReviewVersions:
+      - v1beta1
+      - v1
+    rules:
+      - apiGroups:
+          - core.oam.dev
+        apiVersions:
+          - v1beta1
+        operations:
+          - CREATE
+          - UPDATE
+        resources:
+          - clusterplanes
+          - clusterplanerevisions
+    timeoutSeconds: {{ .Values.admissionWebhookTimeout }}
+{{- end }}
+{{- if or .Values.tenancy.enabled (.Values.operations | default dict).enabled }}
+{{- /* Fail from the start, whatever the other webhooks do while vela-core makes its serving cert: an Operation is
+never admitted unchecked, and the chart creates none. */}}
+  - clientConfig:
+      {{- include "kubevela.webhookCABundle" (dict "root" $ "hooks" $hooks "name" "validating.core.oam.dev.v2alpha1.operations") | nindent 6 }}
+      service:
+        name: {{ template "kubevela.name" . }}-webhook
+        namespace: {{ .Release.Namespace }}
+        path: /validating-core-oam-dev-v2alpha1-operations
+    failurePolicy: Fail
+    name: validating.core.oam.dev.v2alpha1.operations
+    sideEffects: None
+    admissionReviewVersions:
+      - v1beta1
+      - v1
+    rules:
+      - apiGroups:
+          - core.oam.dev
+        apiVersions:
+          - v2alpha1
+        operations:
+          - CREATE
+          - UPDATE
+        resources:
+          - operations
+          - operations/status
+    timeoutSeconds: {{ .Values.admissionWebhookTimeout }}
+  - clientConfig:
+      {{- include "kubevela.webhookCABundle" (dict "root" $ "hooks" $hooks "name" "validating.core.oam.dev.v2alpha1.operationtemplates") | nindent 6 }}
+      service:
+        name: {{ template "kubevela.name" . }}-webhook
+        namespace: {{ .Release.Namespace }}
+        path: /validating-core-oam-dev-v2alpha1-operationtemplates
+    failurePolicy: Fail
+    name: validating.core.oam.dev.v2alpha1.operationtemplates
+    sideEffects: None
+    admissionReviewVersions:
+      - v1beta1
+      - v1
+    rules:
+      - apiGroups:
+          - core.oam.dev
+        apiVersions:
+          - v2alpha1
+        operations:
+          - CREATE
+          - UPDATE
+        resources:
+          - operationtemplates
+    timeoutSeconds: {{ .Values.admissionWebhookTimeout }}
+{{- end }}
+  {{- end }}
+{{- end -}}

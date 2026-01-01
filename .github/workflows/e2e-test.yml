@@ -1,0 +1,401 @@
+name: E2E Test
+
+on:
+  push:
+    branches:
+      - master
+      - release-*
+    tags:
+      - v*
+  workflow_dispatch: {}
+  pull_request:
+    branches:
+      - master
+      - release-*
+
+permissions:
+  contents: read
+
+env:
+  # Common versions
+  GO_VERSION: '1.27.1'
+  # Every suite job loads the same image, built once by build-image. Suite jobs
+  # do not wait for that job: they set up their cluster and build bin/vela
+  # meanwhile, and wait for the artifact just before installing the chart.
+  E2E_IMAGE_ARTIFACT: vela-core-e2e-image-${{ github.run_id }}
+  E2E_IMAGE_JOB: Build vela-core e2e image
+
+# A new push to a pull request cancels the run for its previous push; pushes to branches and tags are never cancelled or queued behind one another.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name == 'pull_request' && 'pr' || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+
+  detect-noop:
+    permissions:
+      actions: write
+    runs-on: ubuntu-22.04
+    outputs:
+      noop: ${{ steps.noop.outputs.should_skip }}
+    steps:
+      - name: Detect No-op Changes
+        id: noop
+        uses: fkirc/skip-duplicate-actions@b974a9395958c231af965b70070979a577efa578
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          paths_ignore: '["**.md", "**.mdx", "**.png", "**.jpg"]'
+          do_not_skip: '["workflow_dispatch", "schedule", "push"]'
+        continue-on-error: true
+
+  build-image:
+    name: Build vela-core e2e image
+    runs-on: ubuntu-22.04
+    needs: [ detect-noop ]
+    if: needs.detect-noop.outputs.noop != 'true'
+    timeout-minutes: 30
+    steps:
+      - name: Check out code into the Go module directory
+        uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+
+      - name: Build and save image
+        run: make image-archive E2E_IMAGE_ARCHIVE=_artifacts/image/vela-core-test.tar
+
+      - name: Upload image
+        uses: actions/upload-artifact@134dcf33c0b9454c4b17a936843d7e21dccdc335 # v4.3.6
+        with:
+          name: ${{ env.E2E_IMAGE_ARTIFACT }}
+          path: _artifacts/image/vela-core-test.tar
+          if-no-files-found: error
+          retention-days: 1
+          overwrite: true
+
+  e2e-tests:
+    name: ${{ matrix.package }}
+    runs-on: ubuntu-22.04
+    needs: [ detect-noop ]
+    if: needs.detect-noop.outputs.noop != 'true'
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      actions: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - suite: core-application
+            package: e2e-application-test
+            k8s-version: v1.37.0
+          - suite: core-definitions
+            package: e2e-definition-test
+            k8s-version: v1.37.0
+          - suite: core-config
+            package: e2e-config-test
+            k8s-version: v1.37.0
+          - suite: core-helm
+            package: e2e-helm-test
+            k8s-version: v1.37.0
+          - suite: crate
+            package: e2e-crate-test
+            k8s-version: v1.37.0
+          - suite: source
+            package: e2e-source-test
+            k8s-version: v1.37.0
+          - suite: addon
+            package: e2e-addon-test
+            k8s-version: v1.37.0
+          - suite: addon-crate
+            package: e2e-addon-crate-test
+            k8s-version: v1.37.0
+          - suite: addon-component
+            package: e2e-addon-component-test
+            k8s-version: v1.37.0
+          - suite: api-application
+            package: e2e-cli-application-test
+            k8s-version: v1.37.0
+
+    steps:
+      - name: Check out code into the Go module directory
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+
+      - name: Setup KinD
+        uses: ./.github/actions/setup-kind-cluster
+        with:
+          k8s-version: ${{ matrix.k8s-version }}
+          load-image: 'false'
+
+      - name: Start Nacos
+        if: matrix.suite == 'core-config'
+        uses: ./.github/actions/start-nacos
+
+      # ========================================================================
+      # E2E Test Execution
+      # ========================================================================
+      - name: Run E2E suite
+        uses: ./.github/actions/e2e-test
+        with:
+          suite: ${{ matrix.suite }}
+          image-artifact: ${{ env.E2E_IMAGE_ARTIFACT }}
+          image-job: ${{ env.E2E_IMAGE_JOB }}
+
+      - name: Upload suite reports
+        if: ${{ always() }}
+        uses: actions/upload-artifact@134dcf33c0b9454c4b17a936843d7e21dccdc335 # v4.3.6
+        with:
+          name: e2e-${{ matrix.suite }}-${{ matrix.k8s-version }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: _artifacts/e2e/
+          if-no-files-found: warn
+
+  e2e-api:
+    name: e2e/ API tests
+    runs-on: ubuntu-22.04
+    needs: [ detect-noop ]
+    if: ${{ !cancelled() && needs.detect-noop.outputs.noop != 'true' }}
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - name: Check out code
+        uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+      - name: Setup KinD
+        uses: ./.github/actions/setup-kind-cluster
+        with:
+          k8s-version: v1.37.0
+          load-image: 'false'
+      - name: Run existing API E2E tests
+        uses: ./.github/actions/e2e-test
+        with:
+          suite: api-cli
+          save-go-cache: 'true'
+          codecov-enable: true
+          codecov-token: ${{ secrets.CODECOV_TOKEN }}
+          image-artifact: ${{ env.E2E_IMAGE_ARTIFACT }}
+          image-job: ${{ env.E2E_IMAGE_JOB }}
+
+  e2e-multi-cluster-tests:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 90
+    needs: [ detect-noop ]
+    if: needs.detect-noop.outputs.noop != 'true'
+    permissions:
+      contents: read
+      actions: read
+    strategy:
+      matrix:
+        k8s-version: ["v1.37.0"]
+
+    steps:
+      - name: Check out code into the Go module directory
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+
+      - name: Setup worker cluster kinD
+        uses: ./.github/actions/setup-kind-cluster
+        with:
+          name: worker
+          k8s-version: ${{ matrix.k8s-version }}
+
+      - name: Setup master cluster kinD
+        uses: ./.github/actions/setup-kind-cluster
+        with:
+          k8s-version: ${{ matrix.k8s-version }}
+          load-image: 'false'
+
+      - name: Load vela-core image into the master cluster
+        uses: ./.github/actions/load-e2e-image
+        with:
+          image-artifact: ${{ env.E2E_IMAGE_ARTIFACT }}
+          image-job: ${{ env.E2E_IMAGE_JOB }}
+
+      - name: Run upgrade multicluster tests
+        uses: ./.github/actions/multicluster-test
+        with:
+          codecov-enable: true
+          codecov-token: ${{ secrets.CODECOV_TOKEN }}
+
+  # Component dispatch on its own pair of clusters: the hub with the gate, and the worker running the
+  # same chart as vela-agent alone, which the multicluster job's hub (authentication, sharding) is not.
+  e2e-component-dispatch-tests:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 90
+    needs: [ detect-noop ]
+    if: needs.detect-noop.outputs.noop != 'true'
+    permissions:
+      contents: read
+      actions: read
+    strategy:
+      matrix:
+        k8s-version: ["v1.37.0"]
+
+    steps:
+      - name: Check out code into the Go module directory
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+
+      - name: Setup worker cluster kinD
+        uses: ./.github/actions/setup-kind-cluster
+        with:
+          name: worker
+          k8s-version: ${{ matrix.k8s-version }}
+          load-image: 'false'
+
+      - name: Setup master cluster kinD
+        uses: ./.github/actions/setup-kind-cluster
+        with:
+          k8s-version: ${{ matrix.k8s-version }}
+          load-image: 'false'
+
+      - name: Configure environment setup
+        uses: ./.github/actions/env-setup
+        with:
+          install-ginkgo: 'true'
+          install-setup-envtest: 'false'
+          install-kustomize: 'false'
+
+      - name: Load vela-core image into the master cluster
+        uses: ./.github/actions/load-e2e-image
+        with:
+          image-artifact: ${{ env.E2E_IMAGE_ARTIFACT }}
+          image-job: ${{ env.E2E_IMAGE_JOB }}
+
+      - name: Load vela-core image into the worker
+        uses: ./.github/actions/load-e2e-image
+        with:
+          image-artifact: ${{ env.E2E_IMAGE_ARTIFACT }}
+          image-job: ${{ env.E2E_IMAGE_JOB }}
+          cluster-name: worker
+
+      - name: Install the hub and vela-agent on the worker
+        run: |
+          make vela-cli
+          make e2e-setup-component-dispatch
+
+      - name: Run component dispatch e2e tests
+        run: |
+          export PATH=$(pwd)/bin:$PATH
+          make e2e-component-dispatch-test
+
+      - name: Collect failure diagnostics
+        if: failure()
+        run: |
+          for ctx in kind-kind kind-worker; do
+            echo "=== $ctx ==="
+            kubectl --context $ctx get pods -A || true
+            kubectl --context $ctx logs -n vela-system -l app.kubernetes.io/name=vela-core --tail=200 || true
+            kubectl --context $ctx get components.core.oam.dev -A -o wide || true
+            kubectl --context $ctx get events -A --sort-by='.lastTimestamp' --field-selector type!=Normal || true
+          done
+
+  webhook-upgrade-check:
+    needs: detect-noop
+    if: needs.detect-noop.outputs.noop != 'true'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - name: Check out code into the Go module directory
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+
+      - name: Setup Env
+        uses: ./.github/actions/env-setup
+        with:
+          cache-key: 'e2e'
+
+      - name: Setup KinD
+        uses: ./.github/actions/setup-kind-cluster
+        with:
+          k8s-version: v1.37.0
+          load-image: 'false'
+
+      - name: Install KubeVela CLI
+        run: curl -fsSL https://kubevela.io/script/install.sh | bash
+
+      - name: Install KubeVela baseline
+        run: |
+          # The released chart can't finish a fresh install on Kubernetes 1.36+ with
+          # secure TLS for cluster-gateway (https://github.com/kubevela/kubevela/issues/7452).
+          # Drop this --set once the baseline release has the chart fix.
+          vela install --set featureGates.enableCueValidation=true \
+            --set multicluster.clusterGateway.secureTLS.enabled=false
+          kubectl wait --namespace vela-system --for=condition=Available deployment/kubevela-vela-core --timeout=300s
+
+      - name: Prepare failing chart changes
+        run: |
+          # v1.12.0 resolves `context`, so the old planted copy of this trait is
+          # valid CUE and the webhook admits it. Plant an undefined reference in
+          # the shipped definition instead. v1.11.2 and v1.12.0 both deny that,
+          # and both still admit the unmodified file.
+          def=charts/vela-core/definitions/resource.yaml
+          awk '
+            !inserted && /^[[:space:]]*patch: \{$/ {
+              print
+              match($0, /^[[:space:]]*/)
+              print substr($0, 1, RLENGTH) "\t_broken: undefinedValue"
+              inserted = 1
+              next
+            }
+            { print }
+          ' "$def" > "$def.broken"
+          mv "$def.broken" "$def"
+          grep -q '_broken: undefinedValue' "$def"
+
+      - name: Load image
+        uses: ./.github/actions/load-e2e-image
+        with:
+          image-artifact: ${{ env.E2E_IMAGE_ARTIFACT }}
+          image-job: ${{ env.E2E_IMAGE_JOB }}
+
+      # helm upgrade never installs a chart's crds/, and the baseline lacks the CRDs added since:
+      # without them the upgrade fails before it reaches the webhook configuration this check is about.
+      - name: Apply the branch's CRDs
+        run: kubectl apply --server-side --force-conflicts -f charts/vela-core/crds/
+
+      - name: Run Helm upgrade (expected to fail)
+        run: |
+          set +e
+          output=$(helm upgrade \
+            --set image.repository=vela-core-test \
+            --set image.tag=git-$(git rev-parse --short HEAD) \
+            --set image.pullPolicy=IfNotPresent \
+            --set featureGates.enableCueValidation=true \
+            --wait --timeout 2m kubevela ./charts/vela-core --debug -n vela-system 2>&1)
+          status=$?
+          echo "$output"
+          echo "Helm upgrade exit code: ${status}"
+          if [ $status -eq 0 ]; then
+            echo "Expected helm upgrade to fail" >&2
+            exit 1
+          fi
+          echo "Helm upgrade failed as expected"
+
+      - name: Dump webhook configurations
+        if: ${{ always() }}
+        run: |
+          kubectl get mutatingwebhookconfiguration kubevela-vela-core-admission -o yaml
+          kubectl get validatingwebhookconfiguration kubevela-vela-core-admission -o yaml
+          kubectl -n vela-system get pods,jobs -o wide || true
+          kubectl -n vela-system describe pods -l app.kubernetes.io/name=vela-core | tail -40 || true
+          kubectl -n vela-system logs deploy/kubevela-vela-core --all-containers --tail=80 || true
+
+      # The upgrade can fail in any of its hooks, so the refusal is checked here, against whichever webhook serves now:
+      # the changed definition must be denied, and the shipped one still admitted.
+      - name: Verify the webhook refuses the changed definition
+        run: |
+          render() { sed "s/'{{ include \"systemDefinitionNamespace\" . }}'/vela-system/; /definitionRestrictions/d"; }
+          render < charts/vela-core/definitions/resource.yaml > "$RUNNER_TEMP/changed-resource.yaml"
+          git show HEAD:charts/vela-core/definitions/resource.yaml | render > "$RUNNER_TEMP/shipped-resource.yaml"
+          if out=$(kubectl apply --dry-run=server -f "$RUNNER_TEMP/changed-resource.yaml" 2>&1); then
+            echo "$out"
+            echo "The webhook admitted the changed definition" >&2
+            exit 1
+          fi
+          echo "$out"
+          if ! grep -q 'denied the request' <<<"$out"; then
+            echo "The changed definition was refused, but not by the webhook" >&2
+            exit 1
+          fi
+          kubectl apply --dry-run=server -f "$RUNNER_TEMP/shipped-resource.yaml"
+
+      - name: Verify webhook validation remains active
+        run: ginkgo -v --focus-file requiredparam_validation_test.go ./test/e2e-definition-test
