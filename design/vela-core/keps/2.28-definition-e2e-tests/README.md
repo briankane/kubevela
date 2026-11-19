@@ -38,10 +38,36 @@ Outside this repo the gap is wider. `vela-go-definitions`, the defkit module of 
 | defkit modules | What `vela def apply-module` generates and applies, including placement and name prefixes, being what Applications then use |
 | Addons (KEP-2.13, KEP-2.22) | Enable, upgrade from the released version to the working tree, multiple instances side by side, disable and what it leaves |
 
+### What users test
+
+A platform team proves its definitions by doing what its users will do with them, so the vocabulary has to cover what users check, not only what the controller's own suites check. Going through the end-user docs (workflow operations, version control, policies, multi-environment delivery, debugging), the samples, and `vela-go-definitions`' fixtures, the same journeys keep coming up.
+
+| # | Journey | What "passing" looks like |
+| --- | --- | --- |
+| 1 | It comes up | Workflow finished, every step succeeded, every component healthy with the right message |
+| 2 | It works | The endpoint answers, pods are ready and not restarting, the logs show the startup line |
+| 3 | It renders what I meant | Component X's Deployment, Service and Ingress carry these fields |
+| 4 | A change rolls out | New image or replicas, a trait added or removed: a new revision, the old resource gone, the new one ready |
+| 5 | Versions | `publishVersion`, `vela up --revision`, `vela workflow rollback` to the last good revision |
+| 6 | Workflow control | A `suspend` step waits until resumed, `terminate` stops, `restart` reruns; timeouts fail; `if` skips; outputs reach inputs |
+| 7 | Notifications and external calls | A `webhook` or `notification` step actually delivered its payload |
+| 8 | Bad input | An invalid parameter is refused; a broken image leaves the component unhealthy with a useful message |
+| 9 | Policies | `apply-once` keeps a hand edit, `garbage-collect` keeps what it is told to, shared and taken-over resources, overrides per environment |
+| 10 | Self-healing | A managed resource deleted or edited by hand comes back |
+| 11 | Dependencies | `dependsOn` order holds; an output from one component reaches the next |
+| 12 | Config and secrets | The app consumes a Secret or Config; changing it rolls out |
+| 13 | Multi-environment, multi-cluster | Each target gets its overrides |
+| 14 | Delete | Everything the app owned is gone, or kept where policy says |
+| 15 | Addons | Enable with parameters, a sample app works, disabling is refused while apps still use it |
+
+Two things follow. Users address what they test by **application and component**, never by the names a definition happens to give what it renders. And the question they most want answered is "does it work", which no object match can say. `vela-go-definitions`' e2e suite shows the first: every fixture runs the same check (all workflow steps succeeded, each component's workload exists with its image), then a list of expectations by kind and name.
+
 ## Goals
 
 - **Scenarios in CUE, beside the definitions**, run by `vela def test`, sharing its matcher, hooks, labels, `@pending` and reporting.
 - **The common e2e vocabulary as declarations**: apply, patch, label, annotate, delete, request a reconcile, restart a workflow, wait for a match, wait for absence, hold a match for a while, expect a refusal.
+- **Steps in the user's terms**: wait for an application to be healthy, edit a component, add a trait, resume a workflow, roll back, find what a component made, all by application and component name.
+- **"It works", not only "it's there"**: pods ready, an endpoint answering, a log line, a command inside the container, a webhook received.
 - **Everything KubeVela installs can be under test**: CUE definitions, defkit modules, addons with their modules, API lines and instances, and CueX packages, each installed from the working tree or a released version, with **upgrade from released to working tree** as a first-class step.
 - **Polling by construction.** No step reads once and judges; every assertion against the cluster has a timeout.
 - **Failure output that explains itself**: the last object seen, the paths that did not match, and for an Application its workflow steps, service health and recent events.
@@ -108,18 +134,19 @@ _app: {
 			traits: [{type: "scaler", properties: replicas: 2}]
 		}]}}
 
-		running: test.#WaitFor & {$params: object: _app & {status: {
-			status: "running"
-			services: [{healthy: true}]
-		}}}
+		healthy: test.#WaitHealthy & {$params: app: "shop"}
 
-		scaled: test.#WaitFor & {$params: object: {
-			apiVersion: "apps/v1", kind: "Deployment", metadata: name: "shop"
-			status: readyReplicas: 2
+		scaled: test.#WaitResources & {$params: {
+			app: "shop", component: "shop", kind: "Deployment"
+			each: status: readyReplicas: 2
 		}}
+
+		serves: test.#HTTP & {$params: {app: "shop", component: "shop", path: "/", expect: status: 200}}
 	}
 }
 ```
+
+The scenario never names the Deployment: `#WaitResources` finds what component `shop` owns, so the test holds whatever the definition calls it.
 
 Steps are named fields, not a list, for the same reasons hooks are: a step's name appears in the report and the failure, CUE cannot unify two lists of different lengths so a shared `_base` scenario could not be extended, and the ordered-struct convention is already how hooks run in sequence.
 
@@ -127,40 +154,113 @@ The case's other fields follow the unit cases: `@label(...)`, `@pending(reason)`
 
 ### Steps
 
-Everything in `vela/kube` works as a step, unmocked: `#Apply`, `#Patch`, `#Read`, `#List`, `#Delete`. `vela/test` adds the functions the e2e suites keep writing by hand.
+Everything in `vela/kube` works as a step, unmocked: `#Apply`, `#Patch`, `#Read`, `#List`, `#Delete`. `vela/test` adds the functions the e2e suites keep writing by hand, and the ones users reach for through `vela` every day. The steps that install what is under test are in [What a scenario installs](#what-a-scenario-installs).
+
+Steps address things two ways:
+
+- **By application**: `app` is an Application's name in the scenario's namespace (`namespace?` overrides it), and `component` one of its components. These are the steps users think in.
+- **By object**: `object` names any object the way `expect.resources` already names one: `apiVersion`, `kind`, `metadata.name`, and `metadata.namespace` defaulting to the scenario's namespace.
+
+#### Changing an application
+
+| Step | `$params` | Does | Same as |
+| --- | --- | --- | --- |
+| `#UpdateComponent` | `app`, `component`, `properties` | Merges `properties` into that component, retrying on conflict | editing the app and `vela up`; a merge patch cannot reach one entry of `spec.components` |
+| `#AddTrait`, `#RemoveTrait` | `app`, `component`, `trait: {type, properties?}` / `type` | Adds or replaces a trait by type, or removes it | editing the app |
+| `#Label`, `#Annotate` | `object`, `labels`/`annotations` | Merge-patches metadata only; `null` removes a key | get, mutate, update, retry on conflict |
+| `#Reconcile` | `object` | Stamps `app.oam.dev/requestreconcile` | `RequestReconcileNow` |
+| `#Publish` | `object`, `version` | Sets `app.oam.dev/publishVersion` | `vela up --publish-version` |
+| `#Rollback` | `app`, `revision?` | Without `revision`, back to the last successful revision; with one, to that revision | `vela workflow rollback`; `vela up --revision` |
+
+#### Workflow control
+
+| Step | `$params` | Does | Same as |
+| --- | --- | --- | --- |
+| `#Suspend` | `app` | Suspends the running workflow | `vela workflow suspend` |
+| `#Resume` | `app`, `step?` | Resumes the workflow, or one suspended step | `vela workflow resume` |
+| `#Terminate` | `app` | Terminates the workflow | `vela workflow terminate` |
+| `#RestartWorkflow` | `object` | Sets `app.oam.dev/restart-workflow` | `vela workflow restart` |
+
+#### Waiting on an application
+
+| Step | `$params` | Polls until | Replaces |
+| --- | --- | --- | --- |
+| `#WaitHealthy` | `app` | `status.status` is `running`, the workflow has finished with every step and sub-step `succeeded`, and every service and trait is healthy | `vela-go-definitions`' autoValidate; the first wait of nearly every spec |
+| `#WaitStep` | `app`, `step`, `phase`, `message?` | The named workflow step (or sub-step) is in `phase` | reading `status.workflow.steps` by hand |
+| `#WaitComponent` | `app`, `component`, `healthy?`, `message?`, `details?` | The component's service entry matches: its health, its message, the `status.details` its definition reports | reading `status.services` by hand |
+| `#WaitResolved` | `object`, `component`, `resolves` | The Application's revision locks `component` to `resolves: {module, apiVersion, name}` | reading the revision by hand |
+
+#### Waiting on what an application made
+
+| Step | `$params` | Polls until | Replaces |
+| --- | --- | --- | --- |
+| `#WaitResources` | `app`, `component?`, `kind`, `apiVersion?`, `count?`, `each?`, `any?` | The resources of that kind the app (or component) owns number `count` (a CUE constraint, so `>=1` works), every one matches `each`, and at least one matches `any`; returns them as `items` | `.expect.yaml` entries; `List` then filter by label |
+| `#WaitNoResources` | `app`, `component?`, `kind?` | Nothing the app owned when the step started still exists, and nothing carries its `app.oam.dev/name` label | `Eventually(... IsNotFound ...)` per resource |
+
+What an application owns comes from its ResourceTracker, as `vela status --tree` reads it, so a resource in another namespace or cluster is found too. The runner keeps the last contents it read, so after the Application is deleted both steps still know what it owned. A later step changes one by reference: `kube.#Patch & {$params: value: found.$returns.items[0], ...}`, which is how a scenario tampers with a managed resource to test self-healing or `apply-once`.
+
+#### Waiting on any object
+
+| Step | `$params` | Polls until | Replaces |
+| --- | --- | --- | --- |
+| `#WaitFor` | `object` | The named object exists and `object` subsumes it; returns it | `Eventually(...).Should(...)` |
+| `#WaitGone` | `object` | The named object is not found | `Eventually(... IsNotFound ...)` |
+| `#Holds` | `object`, `for` | Fails if the object stops matching at any poll during `for` | `Consistently(...)` |
+
+#### Does it work
+
+These reach the component's pods and Services through the API server, so a scenario needs no port-forward, ingress or exposed port.
+
+| Step | `$params` | Polls until | Same as |
+| --- | --- | --- | --- |
+| `#PodsReady` | `app`, `component?`, `restarts?` | Every pod of the component's workloads is ready, and container restarts match `restarts` (say `0`, or `<=1`) | `kubectl get pods` |
+| `#HTTP` | `app`, `component`, `port?`, `path`, `method?`, `body?`, `expect: {status?, body?, headers?}` | A request to the component's Service, through the API server's service proxy, gets a matching response | `vela port-forward` then `curl` |
+| `#Logs` | `app`, `component?`, `container?`, `contains` | The component's pod logs match `contains` (a string or `=~` pattern) | `vela logs` |
+| `#Exec` | `app`, `component?`, `container?`, `command`, `expect: {stdout?, exitCode?}` | The command run in one of the component's pods gives matching output | `vela exec` |
+
+#### Outside the application
+
+A `webhook` or `notification` step, or a definition that calls out with `http`, needs something to receive the call before a test can prove it was made.
+
+| Step | `$params` | Does |
+| --- | --- | --- |
+| `#Sink` | `name` | Starts an HTTP receiver in the scenario's namespace and returns its in-cluster `url`, to pass to the Application under test |
+| `#Received` | `sink`, `request: {method?, path?, headers?, body?}`, `count?` | Polls until the sink has recorded `count` (default `>=1`) requests matching `request` |
+
+#### Admission and setup
 
 | Step | `$params` | Does | Replaces |
 | --- | --- | --- | --- |
-| `#WaitFor` | `object`, `timeout?`, `reconcile?` | Polls until the named object exists and `object` subsumes it; returns it | `Eventually(...).Should(...)` |
-| `#WaitGone` | `object`, `timeout?` | Polls until the named object is not found | `Eventually(... IsNotFound ...)` |
-| `#Holds` | `object`, `for` | Fails if the object stops matching at any poll during `for` | `Consistently(...)` |
-| `#Label`, `#Annotate` | `object`, `labels`/`annotations` | Merge-patches metadata only; `null` removes a key | get, mutate, update, retry on conflict |
-| `#Reconcile` | `object` | Stamps `app.oam.dev/requestreconcile` | `RequestReconcileNow` |
-| `#RestartWorkflow` | `object` | Sets `app.oam.dev/restart-workflow` | hand-written patch |
-| `#Publish` | `object`, `version` | Sets `app.oam.dev/publishVersion` | hand-written patch |
-| `#Refused` | `call`, `error` | Runs `call` (usually a `kube.#Apply`) and passes only if admission refuses it with an error matching `error` | `Expect(err).To(MatchError(...))` |
-| `#WaitResolved` | `object`, `component`, `resolves` | Polls until the Application's revision locks `component` to `resolves: {module, apiVersion, name}` | reading the revision by hand |
+| `#Refused` | `call`, `error` | Runs `call` (usually a `kube.#Apply` or `#UpdateComponent`) and passes only if admission refuses it with an error matching `error` | `Expect(err).To(MatchError(...))` |
 | `#Seed`, `#InstallCRDs` | as today | As today; usable as steps too | |
 
-The steps that install what is under test are in [What a scenario installs](#what-a-scenario-installs).
+#### Every wait
 
-An object is named the way `expect.resources` already names one: `apiVersion`, `kind`, `metadata.name`, and `metadata.namespace` defaulting to the scenario's namespace.
+Every step that polls takes the same three options, so none needs its own variant.
+
+| Option | Means |
+| --- | --- |
+| `timeout?` | How long to wait for the match (default 2m) |
+| `reconcile?` | Request reconciles while waiting (see below) |
+| `hold?` | Once matched, keep matching for this long; `#WaitResources & {..., hold: "30s"}` is how a scenario says "garbage-collect kept these" |
+
+`#Holds` is the object form of a wait that must already match and keeps on matching.
 
 A step runs as the runner's identity unless it carries `@as(user="alice", groups="team-a")` or `@as(serviceAccount="team-a/deployer")`, which impersonates that identity for every call the step makes, including the `call` inside a `#Refused`. That is how a scenario checks definition permissions and restrictions (KEP-2.26): the same `kube.#Apply` passes as one team and is `#Refused` as another.
 
 #### Matching
 
-`#WaitFor` and `#Holds` use the unit tier's matcher, unchanged: subset by default, `f?: _|_` for absent, `@exact()`, `@not()`, `@contains()`, and CUE constraints such as `>=2` or `=~"^Ready"`. An author learns one way of saying "looks like this".
+Every wait (`object`, `each`, `any`, `expect`, `request`, `details`) uses the unit tier's matcher, unchanged: subset by default, `f?: _|_` for absent, `@exact()`, `@not()`, `@contains()`, and CUE constraints such as `>=2` or `=~"^Ready"`. An author learns one way of saying "looks like this".
 
 #### Waiting and reconciling
 
 | Setting | Default | Flag |
 | --- | --- | --- |
 | Poll interval | 1s | `--e2e-interval` |
-| `#WaitFor`/`#WaitGone` timeout | 2m | `--e2e-timeout`, or `timeout` on the step |
+| Wait timeout | 2m | `--e2e-timeout`, or `timeout` on the step |
 | `#Holds` window | 12s | `for` on the step |
 
-`reconcile: true` on `#WaitFor` and `#Holds` requests reconciles of the object while polling, only once the controller has left it unchanged for a quiet period, as `test/e2e-framework`'s `reconcileRequester` does: a request that lands mid-reconcile makes that reconcile's status write conflict and loses its progress. This cuts the wait for a step backoff or a resync without fighting the controller. It is off by default, so a scenario proves the controller gets there by itself unless the author says otherwise.
+`reconcile: true` on any wait requests reconciles of the object while polling, only once the controller has left it unchanged for a quiet period, as `test/e2e-framework`'s `reconcileRequester` does: a request that lands mid-reconcile makes that reconcile's status write conflict and loses its progress. This cuts the wait for a step backoff or a resync without fighting the controller. It is off by default, so a scenario proves the controller gets there by itself unless the author says otherwise.
 
 ### What a scenario installs
 
@@ -222,7 +322,7 @@ A defkit module is Go, but what it puts on the cluster is definitions, so its sc
 
 - `#ApplyModule & {$params: path: ".."}` from `components/web_e2e_test.cue` (or a `@before` hook doing it once for the file) installs the module rooted there from the working tree exactly as `vela def apply-module` would: generation, `--prefix`, `--types`, placement and parents first for inherited definitions.
 - `vela def test --e2e ./` at a module root finds the scenario files under it as it does anywhere else; the module is installed by the steps that ask for it, never implicitly.
-- Go-first teams run the same files from the module's own Go suite with `ginkgotest.DescribeScenarios`. `vela-go-definitions`' YAML Applications and expectations map one to one onto `kube.#Apply` and `#WaitFor`, which is the port milestone 5 uses to prove this.
+- Go-first teams run the same files from the module's own Go suite with `ginkgotest.DescribeScenarios`. `vela-go-definitions`' fixtures map one to one: the YAML Application onto `kube.#Apply`, its autoValidate check onto `#WaitHealthy`, and each `.expect.yaml` entry onto a `#WaitResources` or `#WaitStep`. That is the port milestone 6 uses to prove this.
 
 ### The target cluster
 
@@ -296,10 +396,102 @@ vela cuex package test --e2e --context k3d-dev --e2e-registry k3d-registry.local
 | Module apply and delete | The `vela def apply-module` code in `references/cli`, moved to a package the runner can call |
 | Package build, push and install | KEP-2.25's `vela cuex package` code |
 | `#WaitResolved` | Reads KEP-2.20's lock wherever the revision keeps it, so scenarios do not depend on its layout |
+| `#UpdateComponent`, `#AddTrait`, `#RemoveTrait` | Read, edit the component by name, update, retry on conflict |
+| Workflow control, `#Rollback` | The code behind `vela workflow` and `vela up --revision`, moved to a package the runner can call |
+| `#WaitResources`, `#WaitNoResources` | The ResourceTracker read `vela status --tree` already does |
+| `#PodsReady`, `#Logs`, `#Exec` | Pods found through the component's workloads, as `vela logs` and `vela exec` find them; the `log` and `exec` subresources |
+| `#HTTP` | The API server's service proxy (`services/<name>:<port>/proxy`), the Service found among the component's resources |
+| `#Sink`, `#Received` | A small receiver image built from this repo, a Deployment and Service per sink, recorded requests read back through the service proxy |
 | `@as` | A per-call impersonating client |
 | Diagnostics | New, shared by the CLI and `ginkgotest` |
 
 ## Examples
+
+The first three are what a team writes about its own applications; the rest test definitions, addons and packages.
+
+### An app deploys, serves, takes a bad image, and rolls back
+
+```cue
+_shop: {apiVersion: "core.oam.dev/v1beta1", kind: "Application", metadata: name: "shop"}
+
+"shop survives a bad release": test.#Scenario & {
+	steps: {
+		deploy: kube.#Apply & {$params: value: _shop & {spec: components: [{
+			name: "web", type: "webservice"
+			properties: {image: "ghcr.io/acme/shop:1.4.0", ports: [{port: 8080, expose: true}]}
+		}]}}
+		healthy: test.#WaitHealthy & {$params: app: "shop"}
+		serves:  test.#HTTP & {$params: {app: "shop", component: "web", path: "/healthz", expect: status: 200}}
+		started: test.#Logs & {$params: {app: "shop", component: "web", contains: "listening on :8080"}}
+
+		release: test.#UpdateComponent & {$params: {app: "shop", component: "web", properties: image: "ghcr.io/acme/shop:1.5.0-missing"}}
+		broken:  test.#WaitComponent & {$params: {app: "shop", component: "web", healthy: false}}
+
+		rollback: test.#Rollback & {$params: {app: "shop", revision: "shop-v1"}}
+		restored: test.#WaitResources & {$params: {app: "shop", component: "web", kind: "Deployment",
+			each: spec: template: spec: containers: [{image: "ghcr.io/acme/shop:1.4.0"}]}}
+		steady: test.#PodsReady & {$params: {app: "shop", component: "web", restarts: 0, hold: "20s"}}
+	}
+}
+```
+
+### Approval gates the deploy, and the team hears about it
+
+```cue
+"nothing ships before approval": test.#Scenario & {
+	steps: {
+		hooks:  test.#Sink & {$params: name: "hooks"}
+		deploy: kube.#Apply & {$params: value: _shop & {spec: {
+			components: [{name: "web", type: "webservice", properties: image: "nginx:1.25"}]
+			workflow: steps: [
+				{name: "approve", type: "suspend"},
+				{name: "deploy", type: "apply-component", properties: component: "web"},
+				{name: "notify", type: "webhook", properties: url: value: hooks.$returns.url},
+			]
+		}}}
+		waiting: test.#WaitStep & {$params: {app: "shop", step: "approve", phase: "suspending"}}
+		nothing: test.#WaitNoResources & {$params: {app: "shop", hold: "10s"}}
+		approve: test.#Resume & {$params: app: "shop"}
+		healthy: test.#WaitHealthy & {$params: app: "shop"}
+		told:    test.#Received & {$params: {sink: "hooks", request: {method: "POST", body: =~"\"shop\""}}}
+	}
+}
+```
+
+### Policies: a hand edit is kept, and deletion keeps what it is told to
+
+```cue
+"apply-once leaves a hand-scaled Deployment alone": test.#Scenario & {
+	steps: {
+		deploy: kube.#Apply & {$params: value: _shop & {spec: {
+			components: [{name: "web", type: "webservice", properties: image: "nginx:1.25"}]
+			policies: [{name: "once", type: "apply-once", properties: enable: true}]
+		}}}
+		healthy: test.#WaitHealthy & {$params: app: "shop"}
+		found:   test.#WaitResources & {$params: {app: "shop", component: "web", kind: "Deployment", count: 1}}
+		scale:   kube.#Patch & {$params: {value: found.$returns.items[0], patch: {type: "merge", data: spec: replicas: 3}}}
+		kept:    test.#WaitResources & {$params: {app: "shop", component: "web", kind: "Deployment",
+			each: spec: replicas: 3, hold: "30s", reconcile: true}}
+	}
+}
+
+"garbage-collect keeps the PVC after delete": test.#Scenario & {
+	steps: {
+		deploy: kube.#Apply & {$params: value: _shop & {spec: {
+			components: [{name: "db", type: "webservice", properties: image: "postgres:16",
+				traits: [{type: "storage", properties: pvc: [{name: "data", mountPath: "/var/lib/postgresql/data"}]}]}]
+			policies: [{name: "keep", type: "garbage-collect", properties: rules: [{
+				selector: resourceTypes: ["PersistentVolumeClaim"], strategy: "never"}]}]
+		}}}
+		healthy: test.#WaitHealthy & {$params: app: "shop"}
+		delete:  kube.#Delete & {$params: value: _shop}
+		pods:    test.#WaitNoResources & {$params: {app: "shop", kind: "Deployment"}}
+		kept:    test.#WaitResources & {$params: {app: "shop", kind: "PersistentVolumeClaim", count: 1, hold: "20s"}}
+	}
+}
+```
+
+The Application's ResourceTracker goes with it, but the runner keeps what it last read there, so both steps still know what the app owned.
 
 ### An addon enables, serves its definitions, and disables cleanly
 
@@ -440,7 +632,8 @@ The proposal takes Chainsaw's model (a step is an action or a polling assertion 
 - **A destructive scenario on the wrong cluster.** Mitigated by the explicit target, the readiness check, the printed target line and `--e2e-allow-context`. Cluster-scoped and addon steps are the risky ones; `@label(destructive)` lets CI select or skip them.
 - **Moving `test/e2e-framework` helpers** touches every Go suite. The move keeps the existing Gomega API as a wrapper, so specs do not change.
 - **Moving targets.** KEP-2.13, 2.20 and 2.25 are drafts. The steps that depend on them (`#UpgradeAddon`'s deprecation checks, `#WaitResolved`, the package steps) land only with them, and `#WaitResolved` hides where the lock is stored so a change there does not break scenarios.
-- **Scope creep toward a general framework.** The step table is the contract; additions need a recurring use in definition or addon testing.
+- **Scope creep toward a general framework.** The step tables are the contract; additions need a recurring use in definition, addon or application testing. The runtime probes reach only an Application's own components, which keeps them from becoming a general cluster probe.
+- **Probes and sinks run things on the target.** `#Sink` starts a pod, and `#HTTP` and `#Exec` need `services/proxy` and `pods/exec` rights. Air-gapped clusters need the sink image mirrored (see open question 10).
 
 ## Milestones
 
@@ -448,14 +641,15 @@ The proposal takes Chainsaw's model (a step is an action or a polling assertion 
 | --- | --- | --- |
 | 1 | This KEP agreed, open questions settled | Review |
 | 2 | Polling, reconcile and namespace helpers moved out of `test/e2e-framework`, Go suites unchanged | Existing e2e suites green |
-| 3 | `#Scenario`, kube steps, `#WaitFor`/`#WaitGone`/`#Holds`, `#Label`/`#Annotate`/`#Reconcile`/`#RestartWorkflow`/`#Publish`, target checks, cleanup, failure output, `--e2e` | Three specs from `test/e2e-test` ported and run on k3d |
-| 4 | `#Refused`, `@as`, snapshot and restore, `--e2e-replace`; install steps for CUE definitions and addons, with upgrade from a release to a path | `test/e2e-addon-test/addon_readiness_test.go` ported; an addon upgraded from its catalog release to the working tree |
-| 5 | `#ApplyModule`/`#UpgradeModule`/`#DeleteModule`, `ginkgotest.DescribeScenarios`, parallel runs, a CI job on k3d | `vela-go-definitions`' `test/e2e` YAML suite ported to scenarios, run from its Go suite |
-| 6 | `#WaitResolved` and the API line checks | With KEP-2.20's resolution and deprecation: resolve, upgrade, deprecate and refuse scenarios against an addon with two lines |
-| 7 | `#InstallPackage`/`#UpgradePackage`/`#UninstallPackage`, `--e2e-registry`, `vela cuex package test --e2e` | With KEP-2.25: a library, a WebAssembly and a server package installed from a path and used by a definition |
-| 8 | Docs: a page beside "Testing CUE Definitions", and the defkit testing page's E2E section rewritten around scenarios | Docs review |
+| 3 | `#Scenario`, kube steps, `#WaitFor`/`#WaitGone`/`#Holds`, `#WaitHealthy`/`#WaitStep`/`#WaitComponent`, `#WaitResources`/`#WaitNoResources`, `hold`, `#Label`/`#Annotate`/`#Reconcile`/`#RestartWorkflow`/`#Publish`, target checks, cleanup, failure output, `--e2e` | Three specs from `test/e2e-test` ported and run on k3d |
+| 4 | `#UpdateComponent`/`#AddTrait`/`#RemoveTrait`, `#Suspend`/`#Resume`/`#Terminate`/`#Rollback`, `#PodsReady`/`#HTTP`/`#Logs`/`#Exec`, `#Sink`/`#Received` | The three application examples above run on k3d |
+| 5 | `#Refused`, `@as`, snapshot and restore, `--e2e-replace`; install steps for CUE definitions and addons, with upgrade from a release to a path | `test/e2e-addon-test/addon_readiness_test.go` ported; an addon upgraded from its catalog release to the working tree |
+| 6 | `#ApplyModule`/`#UpgradeModule`/`#DeleteModule`, `ginkgotest.DescribeScenarios`, parallel runs, a CI job on k3d | `vela-go-definitions`' `test/e2e` YAML suite ported to scenarios, run from its Go suite |
+| 7 | `#WaitResolved` and the API line checks | With KEP-2.20's resolution and deprecation: resolve, upgrade, deprecate and refuse scenarios against an addon with two lines |
+| 8 | `#InstallPackage`/`#UpgradePackage`/`#UninstallPackage`, `--e2e-registry`, `vela cuex package test --e2e` | With KEP-2.25: a library, a WebAssembly and a server package installed from a path and used by a definition |
+| 9 | Docs: a page beside "Testing CUE Definitions", an end-user page on testing applications, and the defkit testing page's E2E section rewritten around scenarios | Docs review |
 
-Milestones 6 and 7 follow their KEPs; 2 to 5 depend on nothing unshipped.
+Milestones 7 and 8 follow their KEPs; 2 to 6 depend on nothing unshipped.
 
 ## Open questions
 
@@ -464,7 +658,9 @@ Milestones 6 and 7 follow their KEPs; 2 to 5 depend on nothing unshipped.
 3. **Multi-cluster.** A `cluster` field on each step from the start, or later? The multicluster suite is the biggest Go suite that would benefit.
 4. **One command or two?** `vela def test --e2e`, or a separate `vela def e2e`, given the target and safety flags apply only to scenarios.
 5. **KEP-2.11.** Its draft predates the shipped `vela def test`; should this KEP fold into a refreshed 2.11 rather than stand beside it?
-6. **Which of KubeVela's own Go suites move**, if any, once milestone 5 lands.
+6. **Which of KubeVela's own Go suites move**, if any, once milestone 6 lands.
 7. **A local package needs a registry.** `--e2e-registry` pointing at a k3d registry is simple and honest (the controller pulls as it would in production). The alternative, the runner starting a throwaway in-cluster registry, needs no setup but is more to build and to clean up.
 8. **`--e2e-replace` on a shared cluster.** Reinstalling the previous version afterwards is best effort: an upgrade with a one-way effect (a line removed and deprecated) cannot be fully undone. Should `--e2e-replace` be refused outside `--e2e-allow-context`, or is the flag warning enough?
 9. **A defkit builder for scenarios?** Go-first authors may prefer `defkit.Scenario(...)` emitting the same CUE, as defkit emits definitions. Worth it only if CUE scenarios prove a barrier in the `vela-go-definitions` port.
+10. **How `#HTTP` reaches a component.** The API server's service proxy (proposed) needs no pod and works on any cluster the runner can reach, but carries plain HTTP only and goes through the API server's own timeouts. A short-lived probe pod handles any protocol and calls the Service as a neighbour would, but needs an image, scheduling, and cleanup. The same image question applies to `#Sink`: does an air-gapped cluster get `--e2e-image-registry`, or is mirroring left to the user?
+11. **Where application scenarios live.** A team testing its own applications has no definitions directory. Do they run `vela def test --e2e` on a folder of `*_e2e_test.cue`, or does this want `vela test` (or `vela app test`), sharing the runner? This leans on question 4.
