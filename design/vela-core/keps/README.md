@@ -31,7 +31,7 @@
 > - `KEP-2.22`: Multi-Instance Addons — `instance` field in `_module.cue`, per-instance Addon CR naming, namespace-scoped definition isolation
 > - `KEP-2.23`: Plugin Extension Points — named points where controller behaviour is replaced or extended by operator-supplied CUE; Go interface paired with an embedded schema, three cardinality modes, a Go base implementation per point, confined execution via `#Invoke`
 > - `KEP-2.24`: Component Configuration & Policies as Transforms — per-resource config moves onto the component, policy reduces to a CUE transform over component structure, and downstream consumers read a stable annotation contract
-> - `KEP-2.28`: End-to-End Definition Tests: CUE scenarios beside a definition's unit tests, run by `vela def test --e2e` against a real KubeVela; extends KEP-2.11
+> - `KEP-2.28`: End-to-End Definition Tests: CUE scenarios beside a definition's unit tests, run by `vela def test --e2e` against a real KubeVela, installing CUE definitions, defkit modules, addons with their API lines, and CueX packages from the working tree; extends KEP-2.11
 
 ---
 

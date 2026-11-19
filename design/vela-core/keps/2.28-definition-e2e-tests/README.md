@@ -5,8 +5,9 @@
 **Status:** Drafting (Not ready for consumption)
 **Parent:** [vNext Roadmap](../README.md)
 **Extends:** [KEP-2.11](../2.11-definition-testing/README.md) (definition testing)
+**Related:** [KEP-2.13](../2.13-addons/README.md) (addons), [KEP-2.20](../2.20-module-versioning/README.md) (modules and API lines), [KEP-2.22](../2.22-multi-instance-addons/README.md) (addon instances), [KEP-2.25](../2.25-cuex-packages/README.md) (CueX packages), [KEP-2.26](../2.26-definition-permissions/README.md) (definition permissions), [KEP-2.27](../2.27-cue-schema-compatibility/README.md) (schema compatibility)
 
-`vela def test` proves what a definition renders, how it reports health, and what a workflow step does, all without KubeVela running. This KEP adds the tier above it: **scenarios**, written in the same CUE and kept in the same directory, that run definitions and addons on a real KubeVela and check what the controllers make of them. Apply an Application, wait until it is running, annotate it, ask for a reconcile, wait again, delete it, and check what it leaves behind.
+`vela def test` proves what a definition renders, how it reports health, and what a workflow step does, all without KubeVela running. This KEP adds the tier above it: **scenarios**, written in the same CUE and kept in the same directory, that install what is under test on a real KubeVela (CUE definitions, a defkit module, an addon with its modules and API lines, a CueX package) and check what the controllers make of it. Apply an Application, wait until it is running, annotate it, ask for a reconcile, wait again, upgrade the addon to the version in the working tree, check the old API line is deprecated but still serving, delete it all, and check what it leaves behind.
 
 ## Problem
 
@@ -28,10 +29,20 @@ That is a small vocabulary, and nothing in it needs Go. An addon author shipping
 
 The Go suites also carry hard-won knowledge that every new spec has to rediscover: poll rather than read once (the flake class behind [#7393](https://github.com/kubevela/kubevela/issues/7393)), request a reconcile only when the controller has gone quiet (`test/e2e-framework` `reconcileRequester`), give every spec a fresh namespace, wait until the controller has stamped a definition before using it (`ApplyDefinition`). A declarative tier puts that knowledge in the runner, once.
 
+Outside this repo the gap is wider. `vela-go-definitions`, the defkit module of KubeVela's own definitions, carries 940 lines of Go helpers (`test/e2e/helpers_test.go`) to apply YAML Applications and poll for YAML expectations, and every other defkit module would write its own. And the versioned artefacts KubeVela is gaining have behaviour that only a cluster shows:
+
+| Artefact | Behaviour no unit test can see |
+| --- | --- |
+| Modules and API lines (KEP-2.20) | A `type` resolving to the right `(module, apiVersion, name)` and staying locked; a line removed in an upgrade going deprecated while its Applications keep running; admission refusing a new Application on a deprecated line, an ambiguous `v1/bucket`, or a breaking change within a line |
+| CueX packages (KEP-2.25) | A `Package` resolving its range and going `Ready`; a definition importing it rendering in the controller; a package that is not `Ready` failing the renders that import it, with its condition as the error |
+| defkit modules | What `vela def apply-module` generates and applies, including placement and name prefixes, being what Applications then use |
+| Addons (KEP-2.13, KEP-2.22) | Enable, upgrade from the released version to the working tree, multiple instances side by side, disable and what it leaves |
+
 ## Goals
 
 - **Scenarios in CUE, beside the definitions**, run by `vela def test`, sharing its matcher, hooks, labels, `@pending` and reporting.
-- **The common e2e vocabulary as declarations**: apply, patch, label, annotate, delete, request a reconcile, restart a workflow, enable and disable an addon, wait for a match, wait for absence, hold a match for a while.
+- **The common e2e vocabulary as declarations**: apply, patch, label, annotate, delete, request a reconcile, restart a workflow, wait for a match, wait for absence, hold a match for a while, expect a refusal.
+- **Everything KubeVela installs can be under test**: CUE definitions, defkit modules, addons with their modules, API lines and instances, and CueX packages, each installed from the working tree or a released version, with **upgrade from released to working tree** as a first-class step.
 - **Polling by construction.** No step reads once and judges; every assertion against the cluster has a timeout.
 - **Failure output that explains itself**: the last object seen, the paths that did not match, and for an Application its workflow steps, service health and recent events.
 - **Safe to point at a cluster**: an explicit target, a namespace per scenario, cleanup by default.
@@ -42,7 +53,7 @@ The Go suites also carry hard-won knowledge that every new spec has to rediscove
 - **Replacing the unit tier.** Rendering and status logic is cheaper and more precise to test offline; a scenario that only checks a render belongs in a `*_test.cue` case.
 - **Installing KubeVela.** The target cluster runs vela-core (and any addon dependencies) before the run; `_scripts/e2e-setup.sh` and `make e2e-setup-core` already do this.
 - **Load, soak or chaos testing.**
-- **A general Kubernetes test framework.** Chainsaw exists for that (see [Alternatives](#alternatives)). Scenarios know about Applications, definitions and addons, and that is what earns them a place in `vela`.
+- **A general Kubernetes test framework.** Chainsaw exists for that (see [Alternatives](#alternatives)). Scenarios know about Applications, definitions, modules, addons and packages, and that is what earns them a place in `vela`.
 - **Replacing the Go suites wholesale.** Specs that drive the controller in ways a declaration cannot (fault injection, controller restarts, metrics) stay in Go.
 
 ## Proposal
@@ -56,10 +67,17 @@ definitions/
   web.cue
   web_test.cue         # unit: render, status          vela def test ./definitions
   web_e2e_test.cue     # e2e: scenarios on a cluster   vela def test --e2e --context k3d-dev ./definitions
-addons/fluxcd/
-  definitions/...
-  fluxcd_test.cue      # unit: #AddonRender
-  fluxcd_e2e_test.cue  # e2e: enable, reconcile, disable
+addons/aws-s3/
+  modules/aws-s3/v1/...    # KEP-2.20 API lines
+  modules/aws-s3/v2/...
+  aws-s3_test.cue          # unit: #AddonRender
+  aws-s3_e2e_test.cue      # e2e: enable, resolve, upgrade, deprecate, disable
+my-defkit-module/          # go.mod, module.yaml
+  components/web.go
+  components/web_e2e_test.cue
+naming/                    # a CueX package project (KEP-2.25): cuex.yaml
+  naming_test.cue          # unit: #PackageCall
+  naming_e2e_test.cue      # e2e: install, Ready, a definition importing it renders
 ```
 
 The two tiers never mix in one run. `--e2e` loads only `*_e2e_test.cue`; without it, only the rest. Mixing them would make the cheap run depend on a cluster.
@@ -120,11 +138,15 @@ Everything in `vela/kube` works as a step, unmocked: `#Apply`, `#Patch`, `#Read`
 | `#Reconcile` | `object` | Stamps `app.oam.dev/requestreconcile` | `RequestReconcileNow` |
 | `#RestartWorkflow` | `object` | Sets `app.oam.dev/restart-workflow` | hand-written patch |
 | `#Publish` | `object`, `version` | Sets `app.oam.dev/publishVersion` | hand-written patch |
-| `#ApplyDefinitions` | `paths` | Applies definition files from the test's directory, waits until the controller has stamped each | `ApplyDefinition` |
-| `#EnableAddon`, `#DisableAddon` | `path` or `name`, `parameter?`, `version?` | Enables an addon from a local directory (the one under test) or a registry, as `vela addon enable` does | the addon suite's setup |
+| `#Refused` | `call`, `error` | Runs `call` (usually a `kube.#Apply`) and passes only if admission refuses it with an error matching `error` | `Expect(err).To(MatchError(...))` |
+| `#WaitResolved` | `object`, `component`, `resolves` | Polls until the Application's revision locks `component` to `resolves: {module, apiVersion, name}` | reading the revision by hand |
 | `#Seed`, `#InstallCRDs` | as today | As today; usable as steps too | |
 
+The steps that install what is under test are in [What a scenario installs](#what-a-scenario-installs).
+
 An object is named the way `expect.resources` already names one: `apiVersion`, `kind`, `metadata.name`, and `metadata.namespace` defaulting to the scenario's namespace.
+
+A step runs as the runner's identity unless it carries `@as(user="alice", groups="team-a")` or `@as(serviceAccount="team-a/deployer")`, which impersonates that identity for every call the step makes, including the `call` inside a `#Refused`. That is how a scenario checks definition permissions and restrictions (KEP-2.26): the same `kube.#Apply` passes as one team and is `#Refused` as another.
 
 #### Matching
 
@@ -139,6 +161,68 @@ An object is named the way `expect.resources` already names one: `apiVersion`, `
 | `#Holds` window | 12s | `for` on the step |
 
 `reconcile: true` on `#WaitFor` and `#Holds` requests reconciles of the object while polling, only once the controller has left it unchanged for a quiet period, as `test/e2e-framework`'s `reconcileRequester` does: a request that lands mid-reconcile makes that reconcile's status write conflict and loses its progress. This cuts the wait for a step backoff or a resync without fighting the controller. It is off by default, so a scenario proves the controller gets there by itself unless the author says otherwise.
+
+### What a scenario installs
+
+Each kind of artefact has an install, an upgrade and a removal step (CUE definitions upgrade by applying again). Each takes its source as either a **path** in the working tree, relative to the test file, or a **released** version, and returns once the artefact is ready, so the next step can use it.
+
+| Artefact | Install | Upgrade | Remove | Source | Ready when |
+| --- | --- | --- | --- | --- | --- |
+| CUE definitions | `#ApplyDefinitions` | `#ApplyDefinitions` again | `#DeleteDefinitions` | `paths` | the controller has stamped each, as `ApplyDefinition` waits today |
+| defkit module | `#ApplyModule` | `#UpgradeModule` | `#DeleteModule` | `path`, or `module: "github.com/acme/defs@v1.2.0"`; `prefix?`, `types?` as `vela def apply-module` takes them | every definition the module generates is stamped |
+| Addon | `#EnableAddon` | `#UpgradeAddon` | `#DisableAddon` | `path`, or `name` and `version` from a registry; `parameter?`, `instance?` (KEP-2.22) | the addon is enabled and its definitions stamped (see open question 2) |
+| CueX package | `#InstallPackage` | `#UpgradePackage` | `#UninstallPackage` | `path`, or `registry`, `package` and `version` as a `Package` names them | the `Package` is `Ready` (and `ServerReady` for a server runtime) |
+
+An upgrade step takes `to` with the same source fields, so the most useful compatibility test a module or addon can have is two lines: install the released version, upgrade `to: path: "."`. The same step with an older `to` is a downgrade test.
+
+Install steps install through the same code their CLI commands use (`vela def apply-module`, `vela addon enable`, the `Package` resource), so a scenario tests what a user would get, not a test-only path.
+
+### Modules and API lines
+
+Scenarios need nothing special to use KEP-2.20's type references: an Application in a step may say `type: bucket`, `type: v1/bucket` or `type: aws-s3/v1/bucket`, and admission resolves it as it would for anyone. What they add is a way to assert on resolution and on the line lifecycle.
+
+| To check | Use |
+| --- | --- |
+| A reference resolved to the intended definition, and stays locked | `#WaitResolved`, then `#Holds` on it across an upgrade |
+| Form 1 against a module definition, or an ambiguous Form 2, is refused | `#Refused` with the admission message |
+| An upgrade that drops a line deprecates it rather than removing it | `#UpgradeAddon`, then `#WaitFor` on the addon's deprecation condition and `#Holds` on the existing Application |
+| A new Application on a deprecated line is refused, and `app.oam.dev/allow-deprecated-definitions` lets it through | `#Refused`, then the same `kube.#Apply` with the annotation |
+| A line gated on cluster context goes inactive when the context changes | `kube.#Apply` of the context Config, then `#WaitFor` on the line's state; the runner restores the Config afterwards (see [Isolation](#isolation-and-cleanup)) |
+| A breaking change within a line is caught by the parameter schema check (KEP-2.27) | `#UpgradeAddon` to a tree with the break, `#Refused` (reject mode) or `#WaitFor` the warning (warn mode) |
+
+A scenario that must hold for every API line is a CUE comprehension, not a new feature:
+
+```cue
+for line in ["v1", "v2"] {
+	"bucket \(line) provisions": test.#Scenario & {
+		steps: {
+			deploy: kube.#Apply & {$params: value: _app & {spec: components: [{name: "data", type: "aws-s3/\(line)/bucket"}]}}
+			ready:  test.#WaitFor & {$params: object: _app & {status: status: "running"}}
+		}
+	}
+}
+```
+
+The case name carries the line, so `--focus 'bucket v2'` runs one.
+
+Modules installed in a namespace of their own (`vela-module-<name>`, KEP-2.20 design 01) are removed with the module.
+
+### Packages
+
+The unit tier already tests a package's functions (`test.#PackageCall`) and lets a definition's unit cases import a local package (`vela def test --package`, KEP-2.25). Scenarios add the cluster half: the `Package` object, its runtime, and the controller compiling templates against it.
+
+- `#InstallPackage & {$params: path: "."}` builds the project as `vela cuex package build` does, pushes it to the registry named by `--e2e-registry` (a k3d registry is the expected case), creates a registry Config for it, and applies the `Package`. From a released source it only applies the `Package`.
+- Then any step can rely on it: apply a definition that imports `acme.com/naming@v2`, deploy an Application using it, and `#WaitFor` what it renders.
+- The failure paths are ordinary steps: a range resolving to the expected `status.version`, a `Package` that is not `Ready` surfacing as the Application's error, an upgrade of a server runtime keeping the Application healthy (`#Holds`).
+- `vela cuex package test --e2e` runs a package project's `*_e2e_test.cue` files the same way; the scenarios install the project themselves, with `#InstallPackage & {$params: path: "."}`, as in the [example](#a-package-installs-and-a-definition-importing-it-renders-in-the-controller).
+
+### defkit modules
+
+A defkit module is Go, but what it puts on the cluster is definitions, so its scenarios are the same CUE files, kept beside the Go sources.
+
+- `#ApplyModule & {$params: path: ".."}` from `components/web_e2e_test.cue` (or a `@before` hook doing it once for the file) installs the module rooted there from the working tree exactly as `vela def apply-module` would: generation, `--prefix`, `--types`, placement and parents first for inherited definitions.
+- `vela def test --e2e ./` at a module root finds the scenario files under it as it does anywhere else; the module is installed by the steps that ask for it, never implicitly.
+- Go-first teams run the same files from the module's own Go suite with `ginkgotest.DescribeScenarios`. `vela-go-definitions`' YAML Applications and expectations map one to one onto `kube.#Apply` and `#WaitFor`, which is the port milestone 5 uses to prove this.
 
 ### The target cluster
 
@@ -155,7 +239,9 @@ Running against a real cluster is the one thing here that can hurt, so the targe
 | Each scenario gets a fresh namespace, `<scenario-slug>-<random>`, created with `CreateFreshNamespace`'s collision rules | Scenarios run in parallel and rerun without colliding |
 | An object without a namespace is in the scenario's | As hooks and checks already behave |
 | What steps create is deleted newest first when the scenario ends, pass or fail, then the namespace | The k3d 110-pod ceiling, and leftovers that fail the next run |
-| Cluster-scoped objects and addons a scenario enables are undone the same way | Definitions and addons outlive a namespace |
+| Cluster-scoped objects, definitions, modules, addons and packages a scenario installs are removed the same way | They outlive a namespace |
+| An object that existed before a step changed it (a cluster context Config, a shared ConfigMap) is snapshotted first and restored afterwards | A scenario must not leave the platform different from how it found it |
+| Installing an artefact that is already on the target (another version of the addon, module or package) is refused unless the run passes `--e2e-replace`, in which case the previous version is reinstalled afterwards | A test run must not silently replace what a shared cluster depends on |
 | `--keep` skips cleanup and prints what it left | Debugging a failure on the cluster |
 
 Hooks work as they do in unit files: `@before`/`@after` around the file, `@beforeEach`/`@afterEach` around each scenario, unmocked, with the same cleanup rules. An addon most scenarios in a file need is enabled once in `@before`.
@@ -188,7 +274,13 @@ vela def test ./definitions
 vela def test --e2e --context k3d-dev -p 4 ./definitions
 
 # one scenario, by line; leave its objects on failure
-vela def test --e2e --context k3d-dev --keep ./definitions/web_e2e_test.cue:12
+vela def test --e2e --context k3d-dev --keep --focus-file web_e2e_test.cue:12 ./definitions
+
+# an addon's scenarios, allowed to replace the version already on the cluster
+vela def test --e2e --context k3d-dev --e2e-replace ./addons/aws-s3
+
+# a package project's scenarios, pushing the build to the k3d registry
+vela cuex package test --e2e --context k3d-dev --e2e-registry k3d-registry.localhost:5000
 ```
 
 `ginkgotest` gains `DescribeScenarios(path, opts...)` with `WithKubeconfig`, so a Go suite runs scenario files as specs, in parallel under `ginkgo -p`, beside its Go specs. KubeVela's own suites can then move a spec at a time where the scenario reads better.
@@ -200,7 +292,11 @@ vela def test --e2e --context k3d-dev --keep ./definitions/web_e2e_test.cue:12
 | `#Scenario` and the step functions | `pkg/definition/cuetest/schema.cue`, provider `test` |
 | Scenario runner | `pkg/definition/cuetest`, beside the hook runner it reuses |
 | Polling, reconcile requests, fresh namespaces, definition readiness | Moved out of `test/e2e-framework` into a package without Ginkgo or Gomega, so the `vela` binary can use them; `test/e2e-framework` becomes a thin Gomega wrapper over it |
-| Addon enable and disable | `pkg/addon`, as `vela addon enable` calls it |
+| Addon enable, upgrade and disable | `pkg/addon`, as `vela addon enable` calls it |
+| Module apply and delete | The `vela def apply-module` code in `references/cli`, moved to a package the runner can call |
+| Package build, push and install | KEP-2.25's `vela cuex package` code |
+| `#WaitResolved` | Reads KEP-2.20's lock wherever the revision keeps it, so scenarios do not depend on its layout |
+| `@as` | A per-call impersonating client |
 | Diagnostics | New, shared by the CLI and `ginkgotest` |
 
 ## Examples
@@ -262,12 +358,78 @@ fluxcd: test.#EnableAddon & {$params: path: "."} @before()
 }
 ```
 
+### Upgrade an addon from its release to the working tree, dropping API line v1
+
+```cue
+_data: {apiVersion: "core.oam.dev/v1beta1", kind: "Application", metadata: name: "data"}
+
+"v1 keeps serving after the upgrade removes it": test.#Scenario & {
+	steps: {
+		released: test.#EnableAddon & {$params: {name: "aws-s3", version: "1.4.0"}}
+		deploy:   kube.#Apply & {$params: value: _data & {spec: components: [{name: "data", type: "aws-s3/v1/bucket"}]}}
+		locked:   test.#WaitResolved & {$params: {object: _data, component: "data", resolves: {module: "aws-s3", apiVersion: "v1", name: "bucket"}}}
+		running:  test.#WaitFor & {$params: object: _data & {status: status: "running"}}
+
+		upgrade: test.#UpgradeAddon & {$params: {name: "aws-s3", to: path: "."}}
+		deprecated: test.#WaitFor & {$params: object: {
+			apiVersion: "core.oam.dev/v1beta1", kind: "Addon", metadata: {name: "aws-s3", namespace: "vela-system"}
+			status: conditions: [{type: "Deprecated", status: "True", message: =~"api line v1"}] @contains()
+		}}
+		stillRuns: test.#Holds & {$params: {object: _data & {status: status: "running"}, for: "30s", reconcile: true}}
+
+		newOnV1: test.#Refused & {$params: {
+			call: kube.#Apply & {$params: value: {apiVersion: "core.oam.dev/v1beta1", kind: "Application",
+				metadata: name: "late"
+				spec: components: [{name: "late", type: "aws-s3/v1/bucket"}]}}
+			error: =~"deprecated"
+		}}
+	}
+} @label(upgrade)
+```
+
+The Addon kind and its condition follow KEP-2.13 and KEP-2.20 as drafted; the scenario changes with them.
+
+### A package installs, and a definition importing it renders in the controller
+
+```cue
+// naming/naming_e2e_test.cue, in the package project
+naming: test.#InstallPackage & {$params: path: "."} @before()
+
+"a component names its Service through the package": test.#Scenario & {
+	steps: {
+		ready: test.#WaitFor & {$params: object: {
+			apiVersion: "cue.oam.dev/v1alpha1", kind: "Package", metadata: {name: "naming-v2", namespace: "vela-system"}
+			status: {version: =~"^2\\.", conditions: [{type: "Ready", status: "True"}] @contains()}
+		}}
+		definition: test.#ApplyDefinitions & {$params: paths: ["testdata/named-web.cue"]}
+		deploy: kube.#Apply & {$params: value: _app & {spec: components: [{
+			name: "shop", type: "named-web", properties: service: "Payments API"
+		}]}}
+		named: test.#WaitFor & {$params: object: {apiVersion: "v1", kind: "Service", metadata: name: "payments-api"}}
+	}
+}
+```
+
+### A team can use its own definitions and not another's (KEP-2.26)
+
+```cue
+"team-b cannot use team-a's definition": test.#Scenario & {
+	steps: {
+		allowed: kube.#Apply & {$params: value: _app & {spec: components: [{name: "a", type: "team-a-web"}]}} @as(user="ann", groups="team-a")
+		refused: test.#Refused & {$params: {
+			call:  kube.#Apply & {$params: value: _app & {metadata: name: "b", spec: components: [{name: "b", type: "team-a-web"}]}}
+			error: =~"not permitted"
+		}} @as(user="bob", groups="team-b")
+	}
+}
+```
+
 ## Alternatives
 
 | Option | For | Against |
 | --- | --- | --- |
 | **CUE scenarios in `vela def test` (proposed)** | One language and one matcher with the definitions and their unit tests; reuses hooks, labels, `@pending`, focus, JSON and `ginkgotest`; knows Applications, definitions and addons | KubeVela builds and maintains polling, cleanup and diagnostics |
-| [Chainsaw](https://github.com/kyverno/chainsaw) YAML | Mature: apply, assert, wait, patch, script, timeouts, catch/finally diagnostics | A second language and matcher (JMESPath) beside CUE; no notion of a definition under test, an addon from a local path, or an Application's workflow in a failure |
+| [Chainsaw](https://github.com/kyverno/chainsaw) YAML | Mature: apply, assert, wait, patch, script, timeouts, catch/finally diagnostics | A second language and matcher (JMESPath) beside CUE; no notion of a definition, module, addon or package under test, of API line resolution, or of an Application's workflow in a failure |
 | Keep Go only | Nothing to build | Definition and addon authors outside this repo get no e2e tier at all |
 
 The proposal takes Chainsaw's model (a step is an action or a polling assertion with a timeout, diagnostics are collected on failure) and none of its syntax.
@@ -277,6 +439,7 @@ The proposal takes Chainsaw's model (a step is an action or a polling assertion 
 - **Flakes look like the framework's fault.** Defaults (poll, never read once; quiet-period reconciles; a fresh namespace) carry the lessons of #7393, and the failure output says what was last seen, so a slow controller reads as slow rather than broken.
 - **A destructive scenario on the wrong cluster.** Mitigated by the explicit target, the readiness check, the printed target line and `--e2e-allow-context`. Cluster-scoped and addon steps are the risky ones; `@label(destructive)` lets CI select or skip them.
 - **Moving `test/e2e-framework` helpers** touches every Go suite. The move keeps the existing Gomega API as a wrapper, so specs do not change.
+- **Moving targets.** KEP-2.13, 2.20 and 2.25 are drafts. The steps that depend on them (`#UpgradeAddon`'s deprecation checks, `#WaitResolved`, the package steps) land only with them, and `#WaitResolved` hides where the lock is stored so a change there does not break scenarios.
 - **Scope creep toward a general framework.** The step table is the contract; additions need a recurring use in definition or addon testing.
 
 ## Milestones
@@ -286,9 +449,13 @@ The proposal takes Chainsaw's model (a step is an action or a polling assertion 
 | 1 | This KEP agreed, open questions settled | Review |
 | 2 | Polling, reconcile and namespace helpers moved out of `test/e2e-framework`, Go suites unchanged | Existing e2e suites green |
 | 3 | `#Scenario`, kube steps, `#WaitFor`/`#WaitGone`/`#Holds`, `#Label`/`#Annotate`/`#Reconcile`/`#RestartWorkflow`/`#Publish`, target checks, cleanup, failure output, `--e2e` | Three specs from `test/e2e-test` ported and run on k3d |
-| 4 | `#ApplyDefinitions`, `#EnableAddon`/`#DisableAddon` | `test/e2e-addon-test/addon_readiness_test.go` ported |
-| 5 | `ginkgotest.DescribeScenarios`, parallel runs, a CI job on k3d | A suite mixing Go specs and scenarios |
-| 6 | Docs: a page beside "Testing CUE Definitions" | Docs review |
+| 4 | `#Refused`, `@as`, snapshot and restore, `--e2e-replace`; install steps for CUE definitions and addons, with upgrade from a release to a path | `test/e2e-addon-test/addon_readiness_test.go` ported; an addon upgraded from its catalog release to the working tree |
+| 5 | `#ApplyModule`/`#UpgradeModule`/`#DeleteModule`, `ginkgotest.DescribeScenarios`, parallel runs, a CI job on k3d | `vela-go-definitions`' `test/e2e` YAML suite ported to scenarios, run from its Go suite |
+| 6 | `#WaitResolved` and the API line checks | With KEP-2.20's resolution and deprecation: resolve, upgrade, deprecate and refuse scenarios against an addon with two lines |
+| 7 | `#InstallPackage`/`#UpgradePackage`/`#UninstallPackage`, `--e2e-registry`, `vela cuex package test --e2e` | With KEP-2.25: a library, a WebAssembly and a server package installed from a path and used by a definition |
+| 8 | Docs: a page beside "Testing CUE Definitions", and the defkit testing page's E2E section rewritten around scenarios | Docs review |
+
+Milestones 6 and 7 follow their KEPs; 2 to 5 depend on nothing unshipped.
 
 ## Open questions
 
@@ -298,3 +465,6 @@ The proposal takes Chainsaw's model (a step is an action or a polling assertion 
 4. **One command or two?** `vela def test --e2e`, or a separate `vela def e2e`, given the target and safety flags apply only to scenarios.
 5. **KEP-2.11.** Its draft predates the shipped `vela def test`; should this KEP fold into a refreshed 2.11 rather than stand beside it?
 6. **Which of KubeVela's own Go suites move**, if any, once milestone 5 lands.
+7. **A local package needs a registry.** `--e2e-registry` pointing at a k3d registry is simple and honest (the controller pulls as it would in production). The alternative, the runner starting a throwaway in-cluster registry, needs no setup but is more to build and to clean up.
+8. **`--e2e-replace` on a shared cluster.** Reinstalling the previous version afterwards is best effort: an upgrade with a one-way effect (a line removed and deprecated) cannot be fully undone. Should `--e2e-replace` be refused outside `--e2e-allow-context`, or is the flag warning enough?
+9. **A defkit builder for scenarios?** Go-first authors may prefer `defkit.Scenario(...)` emitting the same CUE, as defkit emits definitions. Worth it only if CUE scenarios prove a barrier in the `vela-go-definitions` port.
