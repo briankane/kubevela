@@ -339,7 +339,7 @@ config: test.#Eventually & {actual: _shop.components.web.#Exec & {command: ["cat
 
 ### `#Requests`
 
-What a [`#Sink`](#sink) received, as a list of `{method, path, headers, body}`.
+What a [`#Sink`](#outside-the-application) received, as a list of `{method, path, headers, body}`.
 
 ```cue
 told: test.#Eventually & {actual: test.#Requests & {sink: "hooks"}, should: [{method: "POST", body: =~"\"shop\""}] @contains()}
