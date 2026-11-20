@@ -853,8 +853,9 @@ itself; nobody writes a plan.
 | A group needing | Runs on | Why |
 | --- | --- | --- |
 | Nothing | The version's main controller | |
-| Settings only the Application controller reads: resync period, revision limit, `GzipApplicationRevision`, `EnableSuspendOnFailure` | A shard beside the main controller, on the same cluster | A shard runs only the Application controller, and costs one container |
-| Anything the webhook or another controller reads: `AuthenticateApplication`, `EnableCueValidation`, `ValidateResourcesExist` | A cluster of its own | The cluster's one webhook serves every controller on it |
+| Settings only the Application controller reads: resync period, revision limit, `GzipApplicationRevision`, `EnableSuspendOnFailure` | A shard on a cluster that hosts shards | A shard runs only the Application controller, and costs one container |
+| Settings the Application webhooks read: `AuthenticateApplication`, `authentication-with-user`, `EnableCueValidation` | A shard, with a webhook replica beside it | See [Admission per shard](#admission-per-shard); costs a second container |
+| Anything the definition webhooks or another controller reads: `ValidateResourcesExist` | A cluster of its own | Definitions are cluster-wide, so their webhooks cannot be split by Application |
 | Another version | That version's main controller, on its own cluster | |
 | An upgrade | A cluster of its own | The upgrade replaces its controller mid-run |
 
@@ -865,7 +866,38 @@ even parts. Every app on a sharded cluster is labelled for its controller
 
 Shards are cheap but share their cluster's API server, so a cluster takes at most four controllers
 (`--controllers-per-cluster`) and 120 scenarios in flight across them (`--cluster-inflight`). A group that would
-go past either gets a cluster of its own instead of another shard.
+go past either starts a new cluster, and that cluster takes later groups' shards in turn, so a suite with many
+small groups fills a few clusters rather than taking one each. Only a cluster whose own controller runs a
+shardable group hosts shards.
+
+### Admission per shard
+
+A sharded vela-core serves its webhooks only from the master; worker shards run the Application controller and
+nothing else. A shard whose admission settings differ from its cluster's main controller therefore gets a
+**webhook replica**: a second vela-core started as master with the shard's settings. The main controller runs
+with leader election and holds the lease, so the replica runs no controllers; webhooks need no lease, so it
+serves them.
+
+The API server does the routing. The runner writes each Application webhook once per replica, selected by the
+shard label every Application on the cluster carries, and once for the main controller with the remaining
+labels:
+
+```yaml
+- name: master.validating.core.oam.dev.v1beta1.applications
+  objectSelector: {matchExpressions: [{key: controller.core.oam.dev/scheduled-shard-id, operator: NotIn, values: [s3]}]}
+  clientConfig: {url: "https://vd-1-master:9443/validating-core-oam-dev-v1beta1-applications"}
+- name: s3.validating.core.oam.dev.v1beta1.applications
+  objectSelector: {matchLabels: {controller.core.oam.dev/scheduled-shard-id: s3}}
+  clientConfig: {url: "https://vd-1-s3w:9443/validating-core-oam-dev-v1beta1-applications"}
+```
+
+Every other webhook goes to the main controller. Two settings keep a sharded cluster admitting as an unsharded
+one does:
+
+| Setting | Why |
+| --- | --- |
+| `failurePolicy: Fail` on every webhook | The chart installs them `Ignore` and its patch Job, which the runner skips, sets `Fail`. Without it a webhook that is down lets every request through, silently |
+| `ValidateComponentWhenSharding=true` on every controller of a sharded cluster | Under sharding the Application webhook skips component validation unless it is on |
 
 ### Budget
 
@@ -885,26 +917,27 @@ a unit refuses to start, naming the groups, rather than waiting forever.
 
 | Estimate | Default | Flag |
 | --- | --- | --- |
-| A busy KWOK cluster | 600 MB, 2 cores | `--cluster-mb`, `--cluster-cpu` |
+| A busy KWOK cluster | 600 MB, 2 cores (it averages about 0.9; see Measured) | `--cluster-mb`, `--cluster-cpu` |
 | A busy controller | 120 MB, 0.3 cores | `--controller-mb`, `--controller-cpu` |
 
 ### What `--plan` shows
 
 ```
-plan: 3012 scenarios from 3005 files -> 14 settings groups -> 22 controllers on 19 clusters
+plan: 3013 scenarios from 3005 files -> 14 settings groups -> 22 controllers on 8 clusters
 budget 6144 MB: 2160 MB reserved, 3984 MB dynamic (cluster 600 MB, controller 120 MB)
 budget 9.6 cores (cluster 2.0, controller 0.3)
 
   cluster  controller  version  kind      scenarios  MB    settings (files)
   vd-1     master      1.12.0   main          233    720*  defaults (2088)
   vd-1     s1..s3      1.12.0   shard         233    120   defaults (2088)
-  vd-2..6  master      1.12.0   cluster       233    720   defaults (2088)
-  vd-7     master      1.12.0   cluster       172    720   --application-re-sync-period=30s (172)
-  vd-8     master      1.11.1   main          112    720*  defaults (112)
-  vd-11    master      1.11.1   upgrade        84    720*  upgrade 1.11.1 -> 1.12.0 (80)
-  vd-15    master      1.12.0   cluster        55    720   EnableCueValidation=true (55)
+  vd-2     master      1.12.0   cluster       233    720   defaults (2088)
+  vd-3     s1          1.12.0   shard         172    120   --application-re-sync-period=30s (172)
+  vd-4     master      1.11.1   main          112    720*  defaults (112)
+  vd-5     master      1.11.1   upgrade        84    720*  upgrade 1.11.1 -> 1.12.0 (80)
+  vd-6     s3          1.12.0   shard          55    240   EnableCueValidation=true (55)
+  vd-7     master      1.12.0   cluster        43    720   ValidateResourcesExist=true (43)
   ...
-  (* reserved)
+  (* reserved; a 240 MB shard brings a webhook replica)
 ```
 
 ### Measured
@@ -915,12 +948,14 @@ From the trial: generated scenarios with the settings a real suite would have, o
 | --- | --- |
 | 12 hand-written scenarios, 5 groups, at most 4 controllers | 12 passed in 1m0s |
 | 3,034 scenarios, 22 controllers on 19 clusters, 6 GB and 9.6 cores | 3,033 passed in 8m4s; the busiest cluster ran 935 scenarios in 6m |
+| The same suite on 8 clusters, with webhook replicas and webhooks failing closed | 3,035 passed in 10m5s |
+| 630 scenarios on a public CI runner's budget: 3.2 cores, `--max-cpu` enforced | 645 checks passed in 10m53s; peak 2.8 cores, 1.4 GB |
 
 | | Cost |
 | --- | --- |
 | A KWOK cluster container | Ready in 3 to 4s; about 300 MB idle, 1.3 GB with four controllers and 120 scenarios in flight |
 | Installing a release's chart | 1 to 2s |
-| A vela-core controller | Ready in 1 to 5s, a shard in 1s; 90 to 190 MB |
+| A vela-core controller | Ready in 1 to 5s, a shard in 1s; 90 to 190 MB; about 0.2 cores on average |
 | Upgrading a cluster's controller | 6 to 15s, once for all its upgrade scenarios |
 
 What the trial taught the runner:
@@ -931,9 +966,23 @@ What the trial taught the runner:
 | A wider Service range | KWOK's default `/24` holds 254 Services; the runner starts clusters with a `/12` |
 | Per-cluster limits | 15 controllers on one cluster pushed its API server to 2 GB and most cases timed out |
 | A CPU budget | Eight clusters within the memory budget used all 12 cores and starved each other |
+| `failurePolicy: Fail` | Every webhook failed open: a request routed to a controller serving nothing was admitted unchecked |
+| A replica per shard's admission settings | Worker shards serve no webhooks; an authenticated app on a shard was admitted with no user recorded |
+
+What the defaults rest on: 1,500 generated scenarios on 6 GB and 9.6 cores, one setting changed per run.
+
+| Run | Wall time | Failures | Shows |
+| --- | --- | --- | --- |
+| Defaults: 4 controllers a cluster, clusters booked at 2 cores | 5m32s, and 5m31s again | 0 | Repeat runs agree to within seconds |
+| 2 controllers a cluster | 5m25s | 0 | The controller count barely matters: a cluster ran about 2.5 scenarios a second either way |
+| Clusters booked at 1 core, their measured mean | 8m35s | 80 | The mean hides bursts (startup, cleanup) that coincide; book the peak |
+| 240 scenarios in flight a cluster | 7m2s | 46 | A cluster does not go faster with more in flight; its API server saturates |
+| Scenarios spread evenly over clusters | 5m59s | 0 | With reserved clusters holding half the budget, one busy cluster with the rest backfilling around it is already the shortest order |
 
 A check that something does not happen is the weakest kind: under load, any reconcile can do what the test said
-would not. Prove a setting by what it makes happen, within a window.
+would not. Prove a setting by what it makes happen, within a window. The trial's own
+check of this kind (a deleted Deployment stays gone for 45s under the default resync) failed in five of seven
+runs, and was dropped.
 
 ## Not in this API
 

@@ -601,8 +601,8 @@ Most scenarios need an API server, the Kubernetes controllers and vela-core, but
 
 1. Fetch the release's `vela-core` chart and `oamdev/vela-core` image, cached after the first run.
 2. Start a KWOK cluster container (`registry.k8s.io/kwok/cluster`) on a Docker network of its own.
-3. Render the chart and apply it, less the controller's Deployment, Service and hook Jobs; apply the built-in definitions the hook Job would.
-4. Start vela-core as a container on that network, with the flags the chart renders and the run's own laid over them. Webhooks point at the container by name, with a CA the runner makes.
+3. Render the chart and apply it, less the controller's Deployment, Service and hook Jobs; do what the hook Jobs would: apply the built-in definitions and set the webhooks to `failurePolicy: Fail`.
+4. Start vela-core as a container on that network, with the flags the chart renders and the run's own laid over them. Webhooks point at the container by name, with a CA the runner makes; a shard whose settings change admission gets a webhook replica of its own, routed by label ([Admission per shard](api.md#admission-per-shard)).
 5. Run the scenarios, then remove the containers and the network, pass or fail.
 
 Which release runs, how upgrade scenarios fetch two, and how a suite is spread over clusters and controllers within a memory and CPU budget, is in the [API reference](api.md#running-scenarios) and [How a run is organised](api.md#how-a-run-is-organised).
@@ -620,6 +620,8 @@ What the trials showed:
 | `test/e2e-multicluster-test`, hub and worker KWOK clusters with cluster-gateway | 69 of 77 passed; the 8 others need running containers |
 | 12 scenarios in 5 settings groups, Docker, at most 4 controllers | 12 passed in 1m0s |
 | 3,034 generated scenarios on 22 controllers and 19 clusters, one 12-core laptop | 3,033 passed in 8m4s |
+| The same on 8 clusters, settings that change admission on shards with webhook replicas | 3,035 passed in 10m5s |
+| 630 scenarios on a public CI runner's 4 vCPU | All passed in 10m53s |
 
 They also found three things the runner now does for itself: the chart's built-in definitions arrive through a hook Job, which on KWOK completes without running, so the runner applies them; KWOK's default Service range holds 254 Services, so clusters start with a wider one; and every case cleans up as it goes, or a large suite fills the cluster.
 
