@@ -562,9 +562,51 @@ A defkit module is Go, but what it puts on the cluster is definitions, so its sc
 
 Running against a real cluster is the one thing here that can hurt, so the target is never implied.
 
-- `--e2e` requires `--context` or `--kubeconfig`. The current context alone is refused, since it is too often a real cluster.
+- `--e2e` requires `--kwok`, `--context` or `--kubeconfig`. The current context alone is refused, since it is too often a real cluster.
 - Before any scenario runs, the runner checks the target has the KubeVela CRDs and a ready vela-core, and prints the cluster's server URL, the vela-core version and the context name on the first line of output.
 - `--e2e-allow-context=<regex>` (and the same in a config file) narrows which contexts are accepted at all, for CI and for teams that want `k3d-.*` only.
+
+### Targets: KWOK or a real cluster
+
+Most scenarios need an API server, the Kubernetes controllers and vela-core, but never a running container. [KWOK](https://kwok.sigs.k8s.io) is exactly that: a real kube-apiserver, etcd, controller-manager and scheduler, with a fake kubelet that moves pods through their lifecycle without starting anything. Its binary runtime needs no Docker.
+
+`vela def test --e2e --kwok` creates a KWOK cluster, installs the chart's CRDs and definitions with the gates the scenarios need, runs vela-core in the runner's own process with its webhooks served to the API server on the host, and deletes the cluster afterwards. A real cluster (`--context`) stays the target for what KWOK cannot do.
+
+| Target | Runs | Cannot |
+| --- | --- | --- |
+| `--kwok` | Admission, rendering, workflow, health, GC, namespaces, Deployments to pods, `#Registry` (on the host), `#ControllerRestart` | Run containers: `#HTTP`, `#Logs`, `#Exec`, `#Sink`, Helm hooks, real addons (Terraform, fluxcd); multi-cluster |
+| `--context` | Everything | Restart vela-core, or run without an install |
+
+A scenario says what it needs (`@requires(containers)`, `@requires(clusters: 2)`), and a target that cannot provide it skips the scenario by name and reason, never by a timeout.
+
+Failure is scripted the way KWOK scripts everything, with Stages: pods whose image is on an `.invalid` host sit in `ImagePullBackOff`, so a scenario makes a component unhealthy the way it would on a real cluster, and the same file runs on both.
+
+A spike ran two of kubevela's Go e2e suites unchanged on KWOK v0.8.0, with vela-core on the host at upstream master:
+
+| Suite | Specs | Result | Time |
+| --- | --- | --- | --- |
+| `test/e2e-definition-test` | 70 | 70 passed | 33s |
+| `test/e2e-source-test` | 64 | 64 passed | 154s |
+
+One spec failed on the first run, as it should have: it makes a component unhealthy with an unpullable image, and KWOK's default stages make every pod Ready. The `.invalid` stage fixed it. The spike also found that the chart's builtin definitions arrive through a hook Job, which on KWOK completes without running, so the runner applies them itself; and that the host's ports are shared, so webhook ports are chosen free rather than fixed.
+
+Across kubevela's ~620 e2e specs, about 410 need nothing KWOK lacks: admission (~110) and rendering and controller state (~300). The rest need containers (~30), Helm hooks and charts that really run (~35), multi-cluster (72) or released images (10).
+
+### From the Go suites
+
+What kubevela's e2e suites do that the vocabulary above did not yet cover:
+
+| Need | Seen in | Adds |
+| --- | --- | --- |
+| A command's output, not only its effect | `dry-run`, `live-diff`, `show`, `status --tree`, `cluster`, `auth`, `adopt`, list commands, a prompt answered `n` (~60 specs) | `test.#Vela & {args, stdin?}`, returning `stdout`, `stderr`, `exitCode` |
+| Outside actors | A vanilla Helm release adopted or taken over, `helm uninstall` behind vela's back | `#HelmInstall`, `#HelmUninstall` (Helm SDK) |
+| Admission warnings | A definition quota's warn threshold | `$returns.warnings` on every write; `#HaveWarning{message}` |
+| Gates and restarts | Gates turned off under a running install; "a further restart changes nothing" | `@requires(gates: [...])`; `#ControllerRestart & {gates?}`, on KWOK |
+| Deleting as users do | `vela delete --orphan` | `#AppDelete & {app, orphan?}` |
+| Multi-cluster | `multicluster` (72 specs), addon dependency clusters, module placement | Weighs on open question 3 |
+| Registries with credentials, and registries failing | `helmchart_auth` (17 contexts), addon-module scenario 15 | Weighs on open question 7 |
+
+Upgrading KubeVela itself (`config-upgrade`) stays in Go and `hack/`: it is chart and image management, not a scenario.
 
 ### Isolation and cleanup
 
