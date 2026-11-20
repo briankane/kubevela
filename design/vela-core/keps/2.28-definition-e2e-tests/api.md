@@ -823,7 +823,8 @@ both versions.
 | `--vela-version`, `--vela-core-image` (proposed) | The controller release, or an image for a source build |
 | `--upgrade-from`, `--upgrade-to` (proposed) | Versions for upgrade scenarios; `to` defaults to the run's version |
 | `--chart-repo`, `--image-registry` (proposed) | Mirrors for the chart and images, for air-gapped setups |
-| `--max-memory` (proposed) | Memory for clusters and controllers; default 4Gi |
+| `--max-memory`, `--max-cpu` (proposed) | Memory and cores for clusters and controllers; default 4Gi and 80% of Docker's cores |
+| `--controllers-per-cluster`, `--cluster-inflight` (proposed) | How much one cluster's API server takes: default 4 controllers and 120 scenarios in flight |
 | `--reserved-controllers` (proposed) | Controllers kept up for the whole run; default one per version in use |
 
 From Go: `ginkgotest.DescribeScenarios(path, ginkgotest.WithKubeconfig(...))` runs scenario files as specs
@@ -869,9 +870,15 @@ even parts. Every app on a sharded cluster is labelled for its controller
 (`controller.core.oam.dev/scheduled-shard-id`), since the main controller then handles only those labelled
 `master`.
 
+Shards are cheap but share their cluster's API server, so a cluster takes at most four controllers
+(`--controllers-per-cluster`) and 120 scenarios in flight across them (`--cluster-inflight`). A group that would
+go past either gets a cluster of its own instead of another shard.
+
 ### Budget
 
-Clusters and controllers share one memory budget, `--max-memory`:
+Clusters and controllers share one budget of memory (`--max-memory`) and cores (`--max-cpu`, by default 80% of
+Docker's). A unit starts only when both fit. Memory alone is not enough: a run that fitted in memory still
+starved every cluster of CPU, and timed out instead of failing.
 
 | | Uses | Starts |
 | --- | --- | --- |
@@ -881,34 +888,57 @@ Clusters and controllers share one memory budget, `--max-memory`:
 A run whose reserved controllers leave no room for its largest dynamic one refuses to start, naming the groups it
 cannot place, rather than waiting forever.
 
+| Estimate | Default | Flag |
+| --- | --- | --- |
+| A busy KWOK cluster | 600 MB, 1.5 cores | `--cluster-mb`, `--cluster-cpu` |
+| A busy controller | 120 MB, 0.3 cores | `--controller-mb`, `--controller-cpu` |
+
 ### What `--plan` shows
 
 ```
-plan: 3012 scenarios from 3005 files -> 14 settings groups -> 22 controllers on 7 clusters
-budget 4096 MB: 1410 MB reserved, 2686 MB dynamic
+plan: 3012 scenarios from 3005 files -> 14 settings groups -> 22 controllers on 19 clusters
+budget 6144 MB: 2160 MB reserved, 3984 MB dynamic (cluster 600 MB, controller 120 MB)
+budget 9.6 cores (cluster 1.5, controller 0.3)
 
-  cluster  controller  version         kind     scenarios  MB    settings (files)
-  vd-1     master      1.12.0          main         233    470*  defaults (2088)
-  vd-1     s1..s8      1.12.0          shard        233    120   defaults (2088)
-  vd-1     s9          1.12.0          shard        172    120   --application-re-sync-period=30s (172)
-  vd-2     master      1.11.1          main         112    470*  defaults (112)
-  vd-3     master      1.11.1          upgrade       84    470*  upgrade 1.11.1 -> 1.12.0 (80)
-  vd-4     master      1.12.0          cluster       55    470   EnableCueValidation=true (55)
+  cluster  controller  version  kind      scenarios  MB    settings (files)
+  vd-1     master      1.12.0   main          233    720*  defaults (2088)
+  vd-1     s1..s3      1.12.0   shard         233    120   defaults (2088)
+  vd-2..6  master      1.12.0   cluster       233    720   defaults (2088)
+  vd-7     master      1.12.0   cluster       172    720   --application-re-sync-period=30s (172)
+  vd-8     master      1.11.1   main          112    720*  defaults (112)
+  vd-11    master      1.11.1   upgrade        84    720*  upgrade 1.11.1 -> 1.12.0 (80)
+  vd-15    master      1.12.0   cluster        55    720   EnableCueValidation=true (55)
   ...
   (* reserved)
 ```
 
 ### Measured
 
+From the trial: generated scenarios with the settings a real suite would have, on one 12-core laptop.
+
+| Run | Result |
+| --- | --- |
+| 12 hand-written scenarios, 5 groups, at most 4 controllers | 12 passed in 1m0s |
+| 3,034 scenarios, 22 controllers on 19 clusters, 6 GB and 9.6 cores | 3,033 passed in 8m4s; the busiest cluster ran 935 scenarios in 6m |
+
 | | Cost |
 | --- | --- |
-| A KWOK cluster container | Ready in 3 to 4s; about 300 MB idle |
+| A KWOK cluster container | Ready in 3 to 4s; about 300 MB idle, 1.3 GB with four controllers and 120 scenarios in flight |
 | Installing a release's chart | 1 to 2s |
-| A vela-core controller | Ready in 1 to 5s; a shard in 1s; 90 to 140 MB |
-| Upgrading a cluster's controller | 6 to 14s |
+| A vela-core controller | Ready in 1 to 5s, a shard in 1s; 90 to 190 MB |
+| Upgrading a cluster's controller | 6 to 15s, once for all its upgrade scenarios |
 
-KWOK's default Service range is a `/24`, 254 addresses, and every exposed component takes one; the runner starts
-its clusters with a `/12`.
+What the trial taught the runner:
+
+| Without | What happened |
+| --- | --- |
+| Cleanup after each case | Every app stayed live; 3,000 of them filled the cluster |
+| A wider Service range | KWOK's default `/24` holds 254 Services; the runner starts clusters with a `/12` |
+| Per-cluster limits | 15 controllers on one cluster pushed its API server to 2 GB and most cases timed out |
+| A CPU budget | Eight clusters within the memory budget used all 12 cores and starved each other |
+
+A check that something does not happen is the weakest kind: under load, any reconcile can do what the test said
+would not. Prove a setting by what it makes happen, within a window.
 
 ## Not in this API
 
