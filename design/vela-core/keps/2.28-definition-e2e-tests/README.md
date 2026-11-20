@@ -1265,7 +1265,7 @@ The proposal takes Chainsaw's model (a step is an action or a polling assertion 
 - **Moving `test/e2e-framework` helpers** touches every Go suite. The move keeps the existing Gomega API as a wrapper, so specs do not change.
 - **Moving targets.** KEP-2.13, 2.20 and 2.25 are drafts. The steps that depend on them (the line deprecation checks and the package actions) land only with them, and `#Resolution` hides where the lock is stored so a change there does not break scenarios.
 - **Scope creep toward a general framework.** The step tables are the contract; additions need a recurring use in definition, addon or application testing. The runtime probes reach only an Application's own components, which keeps them from becoming a general cluster probe.
-- **Probes and sinks run things on the target.** `#Sink` starts a pod, and `#HTTP` and `#Exec` need `services/proxy` and `pods/exec` rights. Air-gapped clusters need the sink image mirrored (see open question 10).
+- **Probes, sinks and registries run things on the target.** `#Sink` and `#Registry` start pods, and `#HTTP` and `#Exec` need `services/proxy` and `pods/exec` rights. Air-gapped clusters need the sink and registry images mirrored (see open question 10).
 
 ## Milestones
 
