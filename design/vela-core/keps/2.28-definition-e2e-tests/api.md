@@ -13,6 +13,19 @@ to the API changes both, in the same commit.
 
 Signatures are written as CUE: `?` is optional, `*x` is the default, `|` separates choices.
 
+**What this API tests.** Scenarios test what runs on KubeVela: definitions, addons, modules, packages and the
+applications built from them. They are written in CUE, the language of the thing under test, and need no Go
+toolchain. KubeVela itself (its controllers, webhooks, CLI, sharding, multi-cluster) is tested in Go, as it is
+today, and its suites share this runner's KWOK and Docker harness rather than this API; see
+[Not in this API](#not-in-this-api).
+
+**Tiers.** The same files run on both; a scenario's needs decide where, never the author.
+
+| Tier | Runs on | Holds | When |
+| --- | --- | --- | --- |
+| **E2E** | KWOK: a real API server, etcd, controller-manager and scheduler; nodes and pods simulated | Every scenario that does not need running containers | Every change, locally in about a minute |
+| **Acceptance** | k3d | Scenarios marked `@requires(containers)`, plus a small smoke set | CI and before a release |
+
 - [Conventions](#conventions)
 - [Files and cases](#files-and-cases)
 - [Checks](#checks)
@@ -20,8 +33,10 @@ Signatures are written as CUE: `?` is optional, `*x` is the default, `|` separat
 - [Matchers](#matchers)
 - [Actions](#actions)
 - [Building applications](#building-applications)
-- [Controller and upgrades](#controller-and-upgrades) (proposed)
+- [Controller settings and upgrades](#controller-settings-and-upgrades) (proposed)
 - [Running scenarios](#running-scenarios)
+- [How a run is organised](#how-a-run-is-organised) (proposed)
+- [Not in this API](#not-in-this-api)
 
 ## Conventions
 
@@ -35,7 +50,7 @@ These hold for every entry below, so the entries do not repeat them.
 | Addressing an object | `object` takes `apiVersion`, `kind`, `metadata.name` and optionally `metadata.namespace` (the scenario's by default), so a full manifest works as its own address |
 | Durations | Go duration strings: `"30s"`, `"2m"` |
 | Identity | Every step runs as the runner unless it sets [`as`](#as) |
-| Cleanup | What a step creates is deleted, newest first, when the scenario ends (or the file, from a hook), pass or fail; what it changes is restored. Nothing needs deleting by hand |
+| Cleanup | What a step creates is deleted, newest first, when the scenario ends (or the file, from a hook), pass or fail; what it changes is restored. Deleting an Application waits for it to go, so the resources it manages go with it. A cleanup that fails fails the scenario. Nothing needs deleting by hand |
 | No sleeping | There is no `#Sleep`. Anything worth waiting for is a check |
 
 ## Files and cases
@@ -45,7 +60,7 @@ These hold for every entry below, so the entries do not repeat them.
 ```
 web.cue               the definition
 web_test.cue          unit cases: render, status    vela def test ./
-web_e2e_test.cue      scenarios: a cluster          vela def test --e2e --kwok ./
+web_e2e_test.cue      scenarios: a cluster          vela def test --e2e ./
 ```
 
 A file ending `_e2e_test.cue` holds scenarios, hooks and hidden helpers. `--e2e` loads only these; without it,
@@ -56,7 +71,7 @@ only the unit files.
 ```cue
 test.#Scenario & {
 	steps: {[name=string]: <action> | <check> | test.#Group}
-	controller?: {flags?: {...}, gates?: {...}}   // proposed, see Controller and upgrades
+	controller?: {flags?: {...}, gates?: {...}}   // proposed, see Controller settings and upgrades
 }
 ```
 
@@ -123,7 +138,7 @@ _up: {
 | `@serial()` | Never runs beside another scenario | `Serial` |
 | `@flakeAttempts(n)` | Retried up to `n` times | `FlakeAttempts` |
 | `@mustPassRepeatedly(n)` | Passes `n` runs in a row | `MustPassRepeatedly` |
-| `@requires(containers)` | Needs running containers: an acceptance scenario, skipped on `--kwok` | |
+| `@requires(containers)` | Needs running containers: an Acceptance scenario, skipped on KWOK | |
 | `@requires(clusters: 2)` | Needs that many clusters | |
 
 A target that cannot meet a requirement skips the scenario by name and reason, never by timing out. The runner
@@ -233,7 +248,6 @@ An `actual` is read on every poll.
 | [`#Exec`](#exec) | `app`, `component?`, `container?`, `command` | A command run in a pod |
 | [`#Requests`](#requests) | `sink` | What a `#Sink` received |
 | [`#Events`](#events) (proposed) | `object` | The object's events |
-| [`#ControllerLogs`](#controllerlogs) (proposed) | `since?` | vela-core's log |
 | An action | as the action | Runs it on each read, for `#Succeed` or `#MatchError` |
 | A plain value | | Itself; only with `#Expect` |
 
@@ -352,15 +366,6 @@ told: test.#Eventually & {actual: test.#Requests & {sink: "hooks"}, should: [{me
 
 ```cue
 warned: test.#Eventually & {actual: test.#Events & {object: _app.#Object}, should: test.#HaveEvent & {type: "Warning", reason: "FailedApply"}}
-```
-
-### `#ControllerLogs`
-
-**Proposed.** vela-core's log since the scenario started (or `since`, a step's `$returns`), as one string. Catches
-what works but complains: a permission the controller is denied shows up only here.
-
-```cue
-quiet: test.#Expect & {actual: test.#ControllerLogs, shouldNot: =~"forbidden"}
 ```
 
 ### Actions as `actual`
@@ -550,8 +555,6 @@ rollback: _shop.#Rollback & {revision: "shop-v1"}
 | --- | --- | --- |
 | `#Sink` | `name` | Starts an HTTP receiver in the namespace; `$returns.url` is its in-cluster URL. Read it with `#Requests`. Needs containers |
 | `#SetStatus` | `object`, `status` | Merge-patches the status subresource, standing in for an operator that is not running |
-| `#HelmInstall`, `#HelmUninstall` | `release`, `chart`, `version?`, `values?` / `release` | A Helm release made or removed behind vela's back, with the Helm SDK |
-| `#Vela` | `args`, `stdin?` | Runs a `vela` command; `$returns` is `{stdout, stderr, exitCode}` |
 | `#Seed`, `#InstallCRDs` | as in unit hooks | Objects and CRDs a scenario needs first |
 | `#Load` | `file` \| `glob` | Reads YAML (multi-document too) when the step runs; `$returns.objects` |
 | `#ApplyFiles` | `glob` | Applies every object in the matched files |
@@ -559,7 +562,6 @@ rollback: _shop.#Rollback & {revision: "shop-v1"}
 ```cue
 hooks:   test.#Sink & {name: "hooks"}
 phase:   test.#SetStatus & {object: _widget, status: phase: "Ready"}
-diff:    test.#Expect & {actual: test.#Vela & {args: ["live-diff", "shop"]}, should: stdout: =~"image"}
 crd:     test.#InstallCRDs & {paths: ["testdata/widget-crd.yaml"]} @before()
 ```
 
@@ -692,10 +694,11 @@ _file: _ @embed(file="testdata/shop.yaml")
 _once: (test.#Override & {in: _file, add: policies: once: {type: "apply-once", properties: enable: true}}).out
 ```
 
-## Controller and upgrades
+## Controller settings and upgrades
 
-**Proposed**, and being trialled on KWOK. Restarting vela-core is the most expensive thing a scenario can do, so
-the API batches restarts across scenarios rather than running one per scenario.
+**Proposed**, and trialled in Docker on KWOK. A controller restart is the most expensive thing a run does, so
+scenarios never restart one: they declare what they need, and the runner groups them (see
+[How a run is organised](#how-a-run-is-organised)).
 
 ### `test.#UpgradeScenario`
 
@@ -706,11 +709,23 @@ test.#UpgradeScenario & {
 }
 ```
 
-The runner runs every upgrade scenario's `before` in parallel, upgrades the controller once, then runs every
-`after` in parallel. A scenario keeps its namespace across both halves. The upgrade is what a user's is: the old
-controller stops, the chart is upgraded, its CRDs are applied server-side (`helm upgrade` never updates them),
-and the new controller starts with the flags the new chart renders. Swapping `--upgrade-from` and
-`--upgrade-to` runs the same scenarios as a downgrade test.
+For the question a platform team asks before every upgrade: does what we built on KubeVela survive it? The
+runner runs every upgrade scenario's `before` in parallel, upgrades the controller once, then runs every `after`
+in parallel. A scenario keeps its namespace across both halves, and is cleaned up after `after`.
+
+The upgrade is the one a user runs, from published artefacts:
+
+1. Fetch both releases: the `vela-core` chart from the KubeVela chart repository and the
+   `oamdev/vela-core` image, each cached after the first run.
+2. Install the `from` release: render its chart, apply its CRDs, RBAC and built-in definitions, start its
+   controller with the flags its chart renders.
+3. Run every `before`.
+4. Stop the controller, apply the `to` release's CRDs server-side (`helm upgrade` never updates them), apply its
+   rendered chart and built-in definitions, and start its controller with the flags the `to` chart renders.
+5. Run every `after`.
+
+On k3d (Acceptance) steps 2 and 4 are a real `helm install` and `helm upgrade`, hooks included. Swapping the
+versions runs the same scenarios as a downgrade test.
 
 ```cue
 "an app deployed before the upgrade keeps its revision": test.#UpgradeScenario & {
@@ -726,15 +741,13 @@ and the new controller starts with the flags the new chart renders. Swapping `--
 ```
 
 ```bash
-vela def test --e2e --kwok --upgrade-from 1.11.1 ./upgrade     # to the working tree
-vela def test --e2e --kwok --upgrade-from . --upgrade-to 1.11.1 ./upgrade
+vela def test --e2e --upgrade-from 1.11.1 --upgrade-to 1.12.0 ./upgrade
+vela def test --e2e --upgrade-from 1.12.0 --upgrade-to 1.11.1 ./upgrade      # the same, as a downgrade
 ```
 
-A trial on KWOK ran five upgrade scenarios from 1.11.1 to upstream master (a running app, a trait's change,
-apply-once, a suspended workflow, a pinned definition revision): `before` halves 7s in parallel, one upgrade
-46s, `after` halves 34s in parallel; all passed. Restarting per scenario would have spent about 4 minutes on
-upgrades alone. It also showed that "the workload did not change" means its spec, not its generation: the upgrade
-writes owner labels onto every workload once, which bumps the generation without a rollout.
+In the trial, 84 upgrade scenarios from 1.11.1 to 1.12.0-alpha.1 took 1m1s for the `before` halves, 14s for
+the one upgrade, and 41s for the `after` halves. "The workload did not change" means its spec, not its
+generation: 1.12 writes owner labels onto every workload once, which bumps the generation without a rollout.
 
 ### `controller`
 
@@ -742,43 +755,76 @@ writes owner labels onto every workload once, which bumps the generation without
 controller?: {flags?: {[string]: string | null}, gates?: {[string]: bool}}
 ```
 
-A field on `#Scenario`: the controller settings it needs, laid over the run's own. The runner groups scenarios
-by settings and restarts once per distinct group, so the cost is the number of configurations, not of scenarios.
-A target that cannot restart the controller skips them.
+A field on `#Scenario`: the controller settings it needs, laid over the chart's. Feature gates are controller
+arguments like any other, read once at startup, so they are grouped on the same way. For a definition that
+needs a gated feature (`EnableDefinitionInheritance`, `EnableCelExpressions`), or behaviour that depends on a
+setting (a resync period, a revision limit).
 
 ```cue
-"a healthy app notices a change at the resync period": test.#Scenario & {
-	controller: flags: "application-re-sync-period": "30s"
+"a hand-deleted Deployment comes back within a resync": test.#Scenario & {
+	controller: flags: "application-re-sync-period": "15s"
+	steps: {...}
+}
+
+"a definition extends its parent": test.#Scenario & {
+	controller: gates: EnableDefinitionInheritance: true
 	steps: {...}
 }
 ```
 
-### `test.#ControllerRestart`
-
-```cue
-test.#ControllerRestart & {version?: string, flags?: {...}, gates?: {...}}
-```
-
-A restart as a step, for the test where the restart is the subject ("a further restart changes nothing"). Makes
-its scenario `@serial()`. Cleanup restores the run's own controller. Prefer the two forms above.
+A setting equal to the chart's own value is no setting: `"300s"` for a 5m resync, or a gate written as its
+chart default, puts the scenario with the defaults. On a target the runner does not manage (`--context`), a
+scenario with settings is skipped unless the cluster already runs with them.
 
 ## Running scenarios
 
+### Targets
+
+| Flag | Target | Tier |
+| --- | --- | --- |
+| `--kwok` (the default with `--e2e`) | KWOK clusters and vela-core controllers in Docker, made for the run and removed after it | E2E |
+| `--k3d` | A k3d cluster, made or reused, with KubeVela installed by Helm | Acceptance |
+| `--context`, `--kubeconfig` | A cluster you already have, with KubeVela installed; the current context alone is refused | Acceptance |
+
+On `--kwok` and `--k3d` the runner owns the controller, so it can apply `controller` settings and run upgrades.
+On `--context` it does not, and skips what needs either, by name and reason.
+
+### Versions
+
+**Proposed.**
+
+| Situation | The controller the run uses |
+| --- | --- |
+| Nothing set | The release matching the CLI: CLI 1.12.0 runs `oamdev/vela-core:v1.12.0` |
+| `--vela-version 1.11.1` | That release, for a team on 1.11 with a newer CLI |
+| Pinned in the project (`vela.version` in the module or addon metadata) | That release, so CI and every developer test against the same one. Recommended |
+| `--context` | Whatever is installed. The first line of the run names it, and warns when it differs from the CLI |
+| A CLI built from source | Has no matching image: `--vela-core-image` names one |
+
+Install actions (`#DefApply`, `#AddonEnable`, `#ModulePublish`) run the CLI's own code, as the commands do. A
+newer CLI against an older controller is what a user with a newer laptop than cluster does; the report names
+both versions.
+
+### Flags
+
 | Flag | Does |
 | --- | --- |
-| `--e2e` | Runs `*_e2e_test.cue` scenarios instead of unit cases. Needs a target |
-| `--kwok` | Target: a KWOK cluster made for the run, vela-core on the host |
-| `--context`, `--kubeconfig` | Target: a real cluster. The current context alone is refused |
+| `--e2e` | Runs `*_e2e_test.cue` scenarios instead of unit cases |
 | `--e2e-allow-context=<regex>` | Only these contexts are accepted |
 | `--dry-run` | Evaluates every scenario and prints its steps; no cluster |
+| `--plan` (proposed) | Prints how the run would be organised (groups, controllers, clusters, budget) and exits |
 | `--focus`, `--skip`, `--label-filter`, `--focus-file` | As Ginkgo's |
-| `--procs n` | Scenarios in parallel |
-| `--keep` | Skips cleanup and prints what was left |
+| `--procs n` | Scenarios in parallel per controller |
+| `--keep` | Skips cleanup, leaves clusters running, and prints what was left |
 | `--e2e-replace` | Lets an install replace a version already on the cluster, reinstalled afterwards |
 | `--e2e-registry name=url` | Swaps a `#Registry` for a real one |
 | `--default-eventually-timeout`, `--default-eventually-polling-interval`, `--default-consistently-duration`, `--default-consistently-polling-interval` | Check defaults: 2m, 1s, 10s, 1s |
 | `--json` | Results and failure diagnostics as JSON |
-| `--upgrade-from`, `--upgrade-to` (proposed) | Versions for upgrade scenarios: a release, or `.` for the working tree (the default `to`) |
+| `--vela-version`, `--vela-core-image` (proposed) | The controller release, or an image for a source build |
+| `--upgrade-from`, `--upgrade-to` (proposed) | Versions for upgrade scenarios; `to` defaults to the run's version |
+| `--chart-repo`, `--image-registry` (proposed) | Mirrors for the chart and images, for air-gapped setups |
+| `--max-memory` (proposed) | Memory for clusters and controllers; default 4Gi |
+| `--reserved-controllers` (proposed) | Controllers kept up for the whole run; default one per version in use |
 
 From Go: `ginkgotest.DescribeScenarios(path, ginkgotest.WithKubeconfig(...))` runs scenario files as specs
 beside a suite's Go specs.
@@ -795,3 +841,87 @@ FAIL  web_e2e_test.cue:12  web runs and scales with the scaler trait
   workflow:
     deploy  failed  "Deployment.apps \"shop\" is invalid: ..."
 ```
+
+## How a run is organised
+
+**Proposed**, and trialled in Docker. On `--kwok` the runner turns a suite into clusters and controllers by
+itself; nobody writes a plan.
+
+### Grouping
+
+1. **Collect** each scenario's version and `controller` settings.
+2. **Normalise**: drop settings equal to the chart's, spell durations one way (`30s` and `0.5m` are one setting).
+3. **Group** scenarios whose settings match, however many files they came from.
+4. **Place** each group on the cheapest host that can run it.
+
+### Placement
+
+| A group needing | Runs on | Why |
+| --- | --- | --- |
+| Nothing | The version's main controller | |
+| Settings only the Application controller reads: resync period, revision limit, `GzipApplicationRevision`, `EnableSuspendOnFailure` | A shard beside the main controller, on the same cluster | A shard runs only the Application controller, and costs one container |
+| Anything the webhook or another controller reads: `AuthenticateApplication`, `EnableCueValidation`, `ValidateResourcesExist` | A cluster of its own | The cluster's one webhook serves every controller on it |
+| Another version | That version's main controller, on its own cluster | |
+| An upgrade | A cluster of its own | The upgrade replaces its controller mid-run |
+
+A group too large for one controller (250 scenarios by default) spreads over several with the same settings, in
+even parts. Every app on a sharded cluster is labelled for its controller
+(`controller.core.oam.dev/scheduled-shard-id`), since the main controller then handles only those labelled
+`master`.
+
+### Budget
+
+Clusters and controllers share one memory budget, `--max-memory`:
+
+| | Uses | Starts |
+| --- | --- | --- |
+| **Reserved** | Each version's main controller and cluster, and upgrade clusters (the longest running) | At once, never queued |
+| **Dynamic** | Shards and clusters for settings groups | Largest group first, smaller ones filling whatever is free; a unit books its whole cost before it starts |
+
+A run whose reserved controllers leave no room for its largest dynamic one refuses to start, naming the groups it
+cannot place, rather than waiting forever.
+
+### What `--plan` shows
+
+```
+plan: 3012 scenarios from 3005 files -> 14 settings groups -> 22 controllers on 7 clusters
+budget 4096 MB: 1410 MB reserved, 2686 MB dynamic
+
+  cluster  controller  version         kind     scenarios  MB    settings (files)
+  vd-1     master      1.12.0          main         233    470*  defaults (2088)
+  vd-1     s1..s8      1.12.0          shard        233    120   defaults (2088)
+  vd-1     s9          1.12.0          shard        172    120   --application-re-sync-period=30s (172)
+  vd-2     master      1.11.1          main         112    470*  defaults (112)
+  vd-3     master      1.11.1          upgrade       84    470*  upgrade 1.11.1 -> 1.12.0 (80)
+  vd-4     master      1.12.0          cluster       55    470   EnableCueValidation=true (55)
+  ...
+  (* reserved)
+```
+
+### Measured
+
+| | Cost |
+| --- | --- |
+| A KWOK cluster container | Ready in 3 to 4s; about 300 MB idle |
+| Installing a release's chart | 1 to 2s |
+| A vela-core controller | Ready in 1 to 5s; a shard in 1s; 90 to 140 MB |
+| Upgrading a cluster's controller | 6 to 14s |
+
+KWOK's default Service range is a `/24`, 254 addresses, and every exposed component takes one; the runner starts
+its clusters with a `/12`.
+
+## Not in this API
+
+KubeVela's own tests stay in Go, and these belong to them rather than to scenarios:
+
+| Was proposed here | Where it is instead |
+| --- | --- |
+| `#ControllerRestart` | The Go harness: restarting the controller is the subject of KubeVela's own tests, never a definition's |
+| `#ControllerLogs` | The Go harness: the controller's log is KubeVela's to assert on |
+| `#Vela` | The Go suites, which test the CLI directly |
+| `#HelmInstall`, `#HelmUninstall` | The Go suites, which test Helm adoption |
+
+The Go suites use the same runner underneath: the KWOK and Docker clusters, grouping by settings, the budget.
+A Go spec declares its settings as a label (`Label("controller:EnableModuleComponent=false")`) instead of
+switching the controller mid-suite.
+
