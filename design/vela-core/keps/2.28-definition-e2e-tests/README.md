@@ -113,14 +113,11 @@ The two tiers never mix in one run. `--e2e` loads only `*_e2e_test.cue`; without
 
 `test.#Scenario` is a new case kind in `vela/test`: one spec, what Ginkgo calls an `It`. Its `steps` run in the order written, and are of two kinds:
 
-- **Actions** change something. They are provider calls, the same calls hooks already run (`kube.#Apply`, `test.#Seed`), named after the `vela` command they stand for, returning `$returns` for later steps.
+- **Actions** change something. They are provider calls, the same calls hooks already run (`kube.#Apply`, here wrapped as `test.#Apply`, and `test.#Seed`), named after the `vela` command they stand for, returning `$returns` for later steps.
 - **Checks** read something and match it, in Gomega's words: `test.#Eventually`, `test.#Consistently` and `test.#Expect`, each with an `actual` (what to read) and a `should` or `shouldNot` (the matcher). The scenario runner runs checks itself, not through a provider, so their fields sit at the top level.
 
 ```cue
-import (
-	"vela/kube"
-	"vela/test"
-)
+import "vela/test"
 
 _app: {
 	apiVersion: "core.oam.dev/v1beta1"
@@ -132,7 +129,7 @@ _app: {
 	steps: {
 		definitions: test.#DefApply & {paths: ["web.cue", "scaler.cue"]}
 
-		deploy: kube.#Apply & {$params: value: _app & {spec: components: [{
+		deploy: test.#Apply & {object: _app & {spec: components: [{
 			name: "shop", type: "web"
 			properties: image: "nginx:1.25"
 			traits: [{type: "scaler", properties: replicas: 2}]
@@ -189,7 +186,7 @@ Steps run in the order CUE gives their fields, and that order is only dependable
 
 ```cue
 _up: {
-	deploy:  kube.#Apply & {$params: value: _app}
+	deploy:  test.#Apply & {object: _app}
 	healthy: test.#Eventually & {actual: test.#Object & _app, should: test.#BeHealthy}
 } @beforeEach()
 
@@ -214,15 +211,21 @@ The case's other fields follow the unit cases: `@label(...)`, `@pending(reason)`
 
 ### Actions
 
-Everything in `vela/kube` works as an action, unmocked: `#Apply`, `#Patch`, `#Read`, `#List`, `#Delete`. `vela/test` adds the actions the e2e suites keep writing by hand, and the ones users reach for through `vela` every day. The actions that install what is under test are in [What a scenario installs](#what-a-scenario-installs).
+Everything in `vela/kube` works as an action, unmocked: `#Apply`, `#Patch`, `#Read`, `#List`, `#Delete`. `vela/test` wraps the three that scenarios write all the time with top-level fields, and adds the actions the e2e suites keep writing by hand and the ones users reach for through `vela` every day. The actions that install what is under test are in [What a scenario installs](#what-a-scenario-installs).
+
+| Action | Fields | Does | Same as |
+| --- | --- | --- | --- |
+| `#Apply` | `object` | Server-side applies the object | `kube.#Apply & {$params: value: object}`, `kubectl apply` |
+| `#Patch` | `object`, `patch`, `type?` | Patches the object; `type` is `"merge"` (default), `"json"` or `"strategic"` | `kube.#Patch`, `kubectl patch` |
+| `#Delete` | `object` | Deletes the object | `kube.#Delete`, `kubectl delete` |
 
 **Named for the CLI command.** Where `vela` has a command for it, an action is named `#<Noun><Verb>` after it, so `vela workflow suspend` is `test.#WorkflowSuspend` and `vela addon enable` is `test.#AddonEnable`, and its fields are the command's arguments and flags. Actions with no command of their own (`#UpdateComponent`, `#Label`) are named for what they do.
 
-**Top-level fields, `$params` underneath.** `vela/test`'s actions take their fields at the top level, `test.#WorkflowSuspend & {app: "shop"}`, and mirror each into `$params`, which is what the provider reads. `$params` works too, since it is the same value: writing both is fine when they agree and a conflict when they do not, a typo is `field not allowed`, and an optional field is mirrored only when set. A spike ran both forms through the real hook runner, including a `kube` read whose namespace the runner fills into `$params`, with `$returns` chaining across them. `vela/kube` comes from the workflow engine and keeps `$params`; the builders' handles (`_app.#Deploy`) hide it in most scenarios.
+**Top-level fields, `$params` underneath.** `vela/test`'s actions take their fields at the top level, `test.#WorkflowSuspend & {app: "shop"}`, and mirror each into `$params`, which is what the provider reads. `$params` works too, since it is the same value: writing both is fine when they agree and a conflict when they do not, a typo is `field not allowed`, and an optional field is mirrored only when set. A spike ran both forms through the real hook runner, including a `kube` read whose namespace the runner fills into `$params`, with `$returns` chaining across them. `vela/kube` comes from the workflow engine and keeps `$params`; `test.#Apply`, `#Patch` and `#Delete` cover the calls scenarios make, so `$params` rarely appears in one.
 
 Actions address things two ways:
 
-- **By application**: `app` is an Application's name in the scenario's namespace (`namespace?` overrides it), and `component` one of its components. These are the steps users think in.
+- **By application**: `app` is an Application's name in the scenario's namespace (`namespace?` overrides it), or an `#App` handle (`app: _shop`), and `component` one of its components. These are the steps users think in. With a handle the name is written once, and a handle carries each of these actions ready-made (see [Building applications](#building-applications)).
 - **By object**: `object` names any object the way `expect.resources` already names one: `apiVersion`, `kind`, `metadata.name`, and `metadata.namespace` defaulting to the scenario's namespace.
 
 #### Changing an application
@@ -242,7 +245,7 @@ Actions address things two ways:
 | `#WorkflowSuspend` | `app` | Suspends the running workflow | `vela workflow suspend` |
 | `#WorkflowResume` | `app`, `step?` | Resumes the workflow, or one suspended step | `vela workflow resume` |
 | `#WorkflowTerminate` | `app` | Terminates the workflow | `vela workflow terminate` |
-| `#WorkflowRestart` | `app` | Restarts the workflow | `vela workflow restart` |
+| `#WorkflowRestart` | `app` | Restarts the workflow; `$returns` marks the run it replaced, for `#BeHealthy`'s `after` | `vela workflow restart` |
 | `#WorkflowRollback` | `app`, `revision?` | Without `revision`, back to the last successful revision; with one, to that revision | `vela workflow rollback`; `vela up --revision` |
 
 #### Outside the application, and setup
@@ -262,7 +265,9 @@ A `webhook` or `notification` step, or a definition that calls out with `http`, 
 | `#Consistently` | `actual`, `should` or `shouldNot`, `duration?`, `polling?`, `reconcile?` | Every read of `actual` matches for `duration` | `Consistently(actual).WithTimeout(d).Should(m)` |
 | `#Expect` | `actual`, `should` or `shouldNot` | One read of `actual` matches | `Expect(actual).To(m)` |
 
-A check returns the last value it read as `$returns`, so a later step can use it: `kube.#Patch & {$params: value: found.$returns[0], ...}`. "Wait until it matches, then check it stays that way", which garbage-collect and `apply-once` scenarios need, is an `#Eventually` followed by a `#Consistently`, as in Go.
+A check returns the last value it read as `$returns`, so a later step can use it: `test.#Patch & {object: found.$returns[0], ...}`. "Wait until it matches, then check it stays that way", which garbage-collect and `apply-once` scenarios need, is an `#Eventually` followed by a `#Consistently`, as in Go.
+
+`test.#Healthy & {app, timeout?, after?}` is the check nearly every scenario makes: `#Eventually` of the Application with `#BeHealthy`. A handle carries it as `app.#Healthy`.
 
 `#Expect` reads once, so it is for what is already settled: the outcome of an action (a refusal), or a state an earlier `#Eventually` reached. Anything the controller still has to do is an `#Eventually`.
 
@@ -273,7 +278,8 @@ A check returns the last value it read as `$returns`, so a later step can use it
 | `#Object` | `apiVersion`, `kind`, `metadata: {name, namespace?}`, as the object writes them, so `test.#Object & _app` works | The object, or nothing when it is not there | komega's `Object` |
 | `#ObjectList` | `apiVersion`, `kind`, `namespace?`, `labels?` | Its items, as a list | komega's `ObjectList` |
 | `#Resources` | `app`, `component?`, `kind?`, `apiVersion?` | The resources the app (or component) owns, of that kind if given, as a list | `.expect.yaml` entries; `List` then filter by label |
-| `#Resolution` | `app`, `component` | `{module, apiVersion, name}` of the definition the component rendered from | reading the definition's labels by hand |
+| `#Resolution` | `app`, `component` | `{module, apiVersion, name, version, revision}` of the definition the component rendered from: its module and API line, its `spec.version`, and the DefinitionRevision the app's current revision recorded | reading the definition's labels, then the ApplicationRevision's snapshot, by hand |
+| `#DefinitionRevisions` | `name`, `type?` | The definition's revisions as a list of `{name, version, revision}`; `#DefApply` returns the same for what it applied | listing DefinitionRevisions by label |
 | `#Pods` | `app`, `component?` | The component's pods, as a list | `kubectl get pods` |
 | `#HTTP` | `app`, `component`, `port?`, `path`, `method?`, `body?` | `{status, body, headers}` of a request to the component's Service, through the API server's service proxy | `vela port-forward` then `curl` |
 | `#Logs` | `app`, `component?`, `container?` | The component's pod logs, as one string | `vela logs` |
@@ -282,7 +288,7 @@ A check returns the last value it read as `$returns`, so a later step can use it
 | Any action | as the action | Runs the action on each read; matched with `#Succeed` or `#MatchError` | `Expect(k8sClient.Create(...)).To(...)` |
 | A plain value | | Itself, usually computed from earlier steps' `$returns`; only with `#Expect` | `Expect(x)` on a Go variable |
 
-An action as `actual` runs only when the check reads it, on every read, as Gomega calls the function it is given. `#Eventually & {actual: kube.#Apply ..., should: test.#Succeed}` retries an apply a webhook is not ready for yet.
+An action as `actual` runs only when the check reads it, on every read, as Gomega calls the function it is given. `#Eventually & {actual: test.#Apply & {...}, should: test.#Succeed}` retries an apply a webhook is not ready for yet.
 
 What an application owns comes from its ResourceTracker, as `vela status --tree` reads it, so a resource in another namespace or cluster is found too. The runner keeps the last list it read there and reads each resource on it again, so after the Application is deleted `#Resources` is what of it still exists: `should: []` for "all gone", `should: [_]` for "garbage-collect kept one".
 
@@ -301,10 +307,13 @@ What an application owns comes from its ResourceTracker, as `vela status --tree`
 | `#HaveLen & {n}` | Length matches `n`, a number or a constraint such as `>=1` | `HaveLen(n)` |
 | `#HaveEach & {match}` | Every element matches | `HaveEach(m)` |
 | `#And & {all}`, `#Or & {any}` | All, or any, of a list of matchers | `And(...)`, `Or(...)` |
-| `#BeHealthy` | An Application whose `status.status` is `running`, whose workflow has finished with every step and sub-step `succeeded`, and whose services and traits are all healthy | `vela-go-definitions`' autoValidate |
+| `#BeHealthy & {after?}` | An Application whose status describes its current spec (`status.observedGeneration` equals `metadata.generation`), whose `status.status` is `running`, whose workflow has finished with every step and sub-step `succeeded`, and whose services and traits are all healthy. With `after`, a `#WorkflowRestart`'s `$returns`, the run must also have started after that restart | `vela-go-definitions`' autoValidate |
+| `#HaveCondition & {type, status?, reason?, message?}` | An object whose `status.conditions` has a matching entry; `status` defaults to `"True"` | reading `status.conditions` by hand |
 | `#HaveStep & {name, phase, message?}` | An Application whose named workflow step (or sub-step) matches | reading `status.workflow.steps` by hand |
 | `#HaveComponent & {name, healthy?, message?, details?}` | An Application whose component's service entry matches, including the `status.details` its definition reports | reading `status.services` by hand |
 | `#BeReady & {restarts?}` | Pods that are all ready, with container restarts matching `restarts` (say `0`, or `<=1`) | |
+
+**Stale status.** Right after a change, an Application still carries the status of what it ran before, healthy included. `#BeHealthy` refuses a status written for an older generation, which covers every spec change. A workflow restart changes no spec: it clears the workflow status and the next reconcile starts a new run. So `#WorkflowRestart` returns the run it replaced, and `#BeHealthy & {after: restart.$returns}` passes only on a run that started later. Without either rule, "healthy after the change" passes before the change has been looked at.
 
 One way of saying "looks like this" serves both tiers: a unit case's `expect` and a check's `should` are matched by the same code.
 
@@ -324,9 +333,12 @@ An `#App` is also a **handle**: it carries ready-made actions and `actual`s that
 
 | Handle | Is |
 | --- | --- |
-| `app.#Deploy` | `kube.#Apply` of the built Application |
+| `app.#Deploy`, `app.#Delete` | `test.#Apply` or `test.#Delete` of the built Application |
 | `app.#Object` | `test.#Object` of the Application, for `#BeHealthy`, `#HaveStep` and `#HaveComponent` |
-| `app.components.<name>.#Resources`, `#Pods`, `#HTTP`, `#Logs`, `#Exec` | The `actual`, scoped to that component |
+| `app.#Healthy` | `test.#Healthy` of the Application; takes `timeout` and `after` |
+| `app.#Resources` | `#Resources` of the whole Application; `kind` and `apiVersion` narrow it |
+| `app.#Restart`, `#Suspend`, `#Resume`, `#Terminate`, `#Rollback`, `#Reconcile`, `#Publish` | The workflow and application actions for this app, taking their own fields (`step`, `revision`, `version`) at the top level |
+| `app.components.<name>.#Resources`, `#Pods`, `#HTTP`, `#Logs`, `#Exec`, `#Resolution` | The `actual`, scoped to that component |
 | `app.components.<name>.#Update` | `#UpdateComponent` for that component |
 
 ```cue
@@ -343,7 +355,7 @@ _shop: test.#App & {
 	_app: _shop & {components: web: properties: image: "ghcr.io/acme/shop:1.5.0"}
 	steps: {
 		deploy:  _app.#Deploy
-		healthy: test.#Eventually & {actual: _app.#Object, should: test.#BeHealthy}
+		healthy: _app.#Healthy
 		serves:  test.#Eventually & {actual: _app.components.web.#HTTP & {path: "/healthz"}, should: status: 200}
 	}
 }
@@ -391,8 +403,8 @@ _manifests: _ @embed(glob="testdata/manifests/*.yaml")   // path -> document
 
 "the 1.27 copy comes up": test.#Scenario & {
 	steps: {
-		deploy:  kube.#Apply & {$params: value: _loadCopy}
-		healthy: test.#Eventually & {actual: test.#Object & {apiVersion: "core.oam.dev/v1beta1", kind: "Application", metadata: name: "shop"}, should: test.#BeHealthy}
+		deploy:  test.#Apply & {object: _loadCopy}
+		healthy: test.#Healthy & {app: "shop"}
 	}
 }
 ```
@@ -405,7 +417,7 @@ The limits are CUE's: files must sit in the test file's directory or below (`../
 
 `vela def test --e2e --dry-run` evaluates every scenario and prints the steps each would run, in order, with their parameters, touching no cluster. It catches type errors, conflicting overrides, missing files, misspelled components and groups whose order cannot be trusted. It is also the only way to evaluate a scenario outside a run: files import `vela/kube` and `vela/test`, which plain `cue` reports as `builtin package "vela/kube" undefined`, because CUE reserves import paths without a dot for its standard library and no module can supply one.
 
-A step runs as the runner's identity unless it carries `@as(user="alice", groups="team-a")` or `@as(serviceAccount="team-a/deployer")`, which impersonates that identity for every call the step makes, including an action read as a check's `actual`. That is how a scenario checks definition permissions and restrictions (KEP-2.26): the same `kube.#Apply` succeeds as one team and fails with `#MatchError` as another.
+A step runs as the runner's identity unless it sets `as: {user: "alice", groups: ["team-a"]}` or `as: serviceAccount: "team-a/deployer"`, which impersonates that identity for every call the step makes, including an action read as a check's `actual`. It is a field, not an attribute, because CUE never checks attributes: a misspelled `@as(usr="bob")` would run the step as the runner, and a permissions test would pass for the wrong reason. For the same reason the runner refuses any attribute it does not know, on a scenario, step or hook. That is how a scenario checks definition permissions and restrictions (KEP-2.26): the same `test.#Apply` succeeds as one team and fails with `#MatchError` as another.
 
 #### Defaults and reconciling
 
@@ -430,7 +442,7 @@ Each kind of artefact is installed, upgraded and removed by the actions named fo
 | defkit module | `#DefApplyModule` | `vela def apply-module` | `path`, or `module: "github.com/acme/defs@v1.2.0"`; `prefix?`, `types?`. Applying again is the upgrade; the CLI has no delete, so removal is the scenario's cleanup |
 | Addon | `#AddonPush`, `#AddonEnable`, `#AddonUpgrade`, `#AddonDisable`, `#AddonRegistryAdd` | `vela addon push`, `enable`, `upgrade`, `disable`, `registry add` | `path`, or `name`, `version` and `registry`; `parameter?`, `instance?` (KEP-2.22), `clusters?` |
 | Module | `#ModulePublish`, `#ModuleDeploy`, `#ModuleRegistryAdd` | `vela module publish`, `deploy`, `registry add` | Publish: `path`, `registry?`, `version?`, `force?`. Deploy: `module`, `registry?`, `version?`, `clusters?`, `clusterSelector?`, `allowEmpty?` |
-| CueX package | `#PackagePush`, then `kube.#Apply` of the `Package` | `vela cuex package push`, then applying the `Package` (KEP-2.25) | `path`, `registry` |
+| CueX package | `#PackagePush`, then `#Apply` of the `Package` | `vela cuex package push`, then applying the `Package` (KEP-2.25) | `path`, `registry` |
 
 `#AddonUpgrade` takes `to` with the same source fields, so the most useful compatibility test an addon can have is two lines: enable the released version, upgrade `to: path: "."`. The same action with an older `to` is a downgrade test; with the same source and a new `parameter` it changes the addon's parameters. A module upgrades by changing `version` on its component with `#UpdateComponent`, which is how a user upgrades one.
 
@@ -486,8 +498,8 @@ Both install through an Application of their own: enabling an addon creates `add
 | Handle | Is |
 | --- | --- |
 | `#AddonEnable`'s `$returns.application` | The addon's Application, as a `test.#Object` |
-| `test.#Addon & {name, instance?}` | The same, with `.#Object` and `.#Resources`, for an addon enabled elsewhere (a `@before` hook, another file) |
-| `app.components.<name>.#Owned` | The Application that component renders, with `.#Object` and `.#Resources`: a `module` component's, or an addon's module components |
+| `test.#Addon & {name, instance?}` | The same, with `.#Object`, `.#Healthy` and `.#Resources`, for an addon enabled elsewhere (a `@before` hook, another file) |
+| `app.components.<name>.#Owned` | The Application that component renders, with `.#Object`, `.#Healthy` and `.#Resources`: a `module` component's, or an addon's module components |
 
 ```cue
 _platform: test.#App & {
@@ -499,7 +511,7 @@ _platform: test.#App & {
 	steps: {
 		publish: test.#ModulePublish & {path: ".", registry: "e2e"}
 		deploy:  _platform.#Deploy
-		healthy: test.#Eventually & {actual: _platform.components.s3.#Owned.#Object, should: test.#BeHealthy}
+		healthy: _platform.components.s3.#Owned.#Healthy
 		defs: test.#Eventually & {
 			actual: test.#ObjectList & {apiVersion: "core.oam.dev/v1beta1", kind: "ComponentDefinition",
 				namespace: "vela-system", labels: {"definition.oam.dev/module": "s3", "definition.oam.dev/module-api-version": "v1"}}
@@ -532,7 +544,7 @@ A scenario that must hold for every API line is a CUE comprehension, not a new f
 for line in ["v1", "v2"] {
 	"bucket \(line) provisions": test.#Scenario & {
 		steps: {
-			deploy: kube.#Apply & {$params: value: _app & {spec: components: [{name: "data", type: "s3/\(line)/bucket"}]}}
+			deploy: test.#Apply & {object: _app & {spec: components: [{name: "data", type: "s3/\(line)/bucket"}]}}
 			ready:  test.#Eventually & {actual: test.#Object & _app, should: test.#BeHealthy}
 		}
 	}
@@ -545,7 +557,7 @@ The case name carries the line, so `--focus 'bucket v2'` runs one.
 
 The unit tier already tests a package's functions (`test.#PackageCall`) and lets a definition's unit cases import a local package (`vela def test --package`, KEP-2.25). Scenarios add the cluster half: the `Package` object, its runtime, and the controller compiling templates against it.
 
-- `#PackagePush & {path: "."}` builds and pushes the project as `vela cuex package push` does; `kube.#Apply` of the `Package` then installs it, as KEP-2.25 has a user do.
+- `#PackagePush & {path: "."}` builds and pushes the project as `vela cuex package push` does; `test.#Apply` of the `Package` then installs it, as KEP-2.25 has a user do.
 - Then any step can rely on it: apply a definition that imports `acme.com/naming@v2`, deploy an Application using it, and `#Eventually` on what it renders.
 - The failure paths are ordinary steps: a range resolving to the expected `status.version`, a `Package` that is not `Ready` surfacing as the Application's error, an upgrade of a server runtime keeping the Application healthy (`#Consistently`).
 - `vela cuex package test --e2e` runs a package project's `*_e2e_test.cue` files the same way; the scenarios push and install the project themselves, as in the [example](#a-package-installs-and-a-definition-importing-it-renders-in-the-controller).
@@ -556,7 +568,7 @@ A defkit module is Go, but what it puts on the cluster is definitions, so its sc
 
 - `#DefApplyModule & {path: ".."}` from `components/web_e2e_test.cue` (or a `@before` hook doing it once for the file) installs the module rooted there from the working tree exactly as `vela def apply-module` would: generation, `--prefix`, `--types`, placement and parents first for inherited definitions.
 - `vela def test --e2e ./` at a module root finds the scenario files under it as it does anywhere else; the module is installed by the steps that ask for it, never implicitly.
-- Go-first teams run the same files from the module's own Go suite with `ginkgotest.DescribeScenarios`. `vela-go-definitions`' fixtures map one to one: the YAML Application onto `kube.#Apply`, its autoValidate check onto an `#Eventually` with `#BeHealthy`, and each `.expect.yaml` entry onto an `#Eventually` on `#Resources`, or with `#HaveStep`. That is the port milestone 6 uses to prove this.
+- Go-first teams run the same files from the module's own Go suite with `ginkgotest.DescribeScenarios`. `vela-go-definitions`' fixtures map one to one: the YAML Application onto `test.#Apply`, its autoValidate check onto an `#Eventually` with `#BeHealthy`, and each `.expect.yaml` entry onto an `#Eventually` on `#Resources`, or with `#HaveStep`. That is the port milestone 6 uses to prove this.
 
 ### The target cluster
 
@@ -750,7 +762,7 @@ vela cuex package test --e2e --context k3d-dev --e2e-registry e2e=http://k3d-reg
 | Module publish, deploy, registry add | `pkg/module` and the `vela module` code in `references/cli`, moved to a package the runner can call |
 | `#DefApply`, `#DefDel`, `#DefApplyModule` | The `vela def apply`, `del` and `apply-module` code in `references/cli`, moved to a package the runner can call |
 | `#PackagePush` | KEP-2.25's `vela cuex package push` code |
-| `#Resolution` | The definition the component rendered from, read through the same resolution admission uses (`pkg/appfile` `ResolveModuleType`), so scenarios do not depend on how names are derived |
+| `#Resolution`, `#DefinitionRevisions` | The definition the component rendered from, read through the same resolution admission uses (`pkg/appfile` `ResolveModuleType`), so scenarios do not depend on how names are derived; `version` and `revision` from the current ApplicationRevision's snapshot of its definitions |
 | `#Addon`, `#Owned` | The addon's Application from `pkg/addon`'s naming; a component's owned Application from its rendered output among the parent's resources |
 | `#UpdateComponent`, `#AddTrait`, `#RemoveTrait` | Read, edit the component by name, update, retry on conflict |
 | Workflow control, `#WorkflowRollback` | The code behind `vela workflow` and `vela up --revision`, moved to a package the runner can call |
@@ -766,7 +778,9 @@ vela cuex package test --e2e --context k3d-dev --e2e-registry e2e=http://k3d-reg
 | `@embed` | The test loader builds each file's instance itself rather than through `CompileStringWithOptions` (which builds a rootless one, where embedding fails with `cannot embed files when not in a module`): cuex's imports, the file's directory as root, CUE's embed interpreter. About 30 lines in `pkg/definition/cuetest/load.go`; no `kubevela/pkg` change. `cue/load` is not an option: it cannot see cuex's packages |
 | `#Load`, `#ApplyFiles` | Runner, reading files relative to the test file |
 | `--dry-run` | The scenario loader and the step ordering, without the provider calls |
-| `@as` | A per-call impersonating client |
+| `as` | A per-call impersonating client; the loader refuses attributes it does not know |
+| `#Apply`, `#Patch`, `#Delete` | `vela/kube`'s calls, with top-level fields mirrored into `$params` like the other actions |
+| `#BeHealthy`'s generation and `after` rules, `#HaveCondition`, `#Healthy` | Runner matchers; `#WorkflowRestart` records `status.workflow.startTime` before it restarts, and `after` requires a later one |
 | Diagnostics | New, shared by the CLI and `ginkgotest` |
 
 ## Examples
@@ -780,10 +794,7 @@ The first three are what a team writes about its own applications, all from one 
 
 package shop
 
-import (
-	"vela/kube"
-	"vela/test"
-)
+import "vela/test"
 
 _shop: test.#App & {
 	name: "shop"
@@ -796,14 +807,14 @@ _shop: test.#App & {
 "shop survives a bad release": test.#Scenario & {
 	steps: {
 		deploy:  _shop.#Deploy
-		healthy: test.#Eventually & {actual: _shop.#Object, should: test.#BeHealthy}
+		healthy: _shop.#Healthy
 		serves:  test.#Eventually & {actual: _shop.components.web.#HTTP & {path: "/healthz"}, should: status: 200}
 		started: test.#Eventually & {actual: _shop.components.web.#Logs, should: =~"listening on :8080"}
 
 		release: _shop.components.web.#Update & {properties: image: "ghcr.io/acme/shop:1.5.0-missing"}
 		broken:  test.#Eventually & {actual: _shop.#Object, should: test.#HaveComponent & {name: "web", healthy: false}}
 
-		rollback: test.#WorkflowRollback & {app: "shop", revision: "shop-v1"}
+		rollback: _shop.#Rollback & {revision: "shop-v1"}
 		restored: test.#Eventually & {
 			actual: _shop.components.web.#Resources & {kind: "Deployment"}
 			should: [{spec: template: spec: containers: [{image: "ghcr.io/acme/shop:1.4.0"}]}]
@@ -829,9 +840,9 @@ The same base, with a workflow. `workflow` is a list, so the scenario gives the 
 		hooks:   test.#Sink & {name: "hooks"}
 		deploy:  _app.#Deploy
 		waiting: test.#Eventually & {actual: _app.#Object, should: test.#HaveStep & {name: "approve", phase: "suspending"}}
-		nothing: test.#Consistently & {actual: test.#Resources & {app: "shop"}, should: [], duration: "10s"}
-		approve: test.#WorkflowResume & {app: "shop"}
-		healthy: test.#Eventually & {actual: _app.#Object, should: test.#BeHealthy}
+		nothing: test.#Consistently & {actual: _app.#Resources, should: [], duration: "10s"}
+		approve: _app.#Resume
+		healthy: _app.#Healthy
 		told: test.#Eventually & {
 			actual: test.#Requests & {sink: "hooks"}
 			should: [{method: "POST", body: =~"\"shop\""}] @contains()
@@ -851,10 +862,10 @@ _web: test.#Resources & {app: "shop", component: "web", kind: "Deployment"}
 
 "apply-once leaves a hand-scaled Deployment alone": test.#Scenario & {
 	steps: {
-		deploy:  kube.#Apply & {$params: value: _once}
-		healthy: test.#Eventually & {actual: test.#Object & {apiVersion: "core.oam.dev/v1beta1", kind: "Application", metadata: name: "shop"}, should: test.#BeHealthy}
+		deploy:  test.#Apply & {object: _once}
+		healthy: test.#Healthy & {app: "shop"}
 		found:   test.#Eventually & {actual: _web, should: [_]}
-		scale:   kube.#Patch & {$params: {value: found.$returns[0], patch: {type: "merge", data: spec: replicas: 3}}}
+		scale:   test.#Patch & {object: found.$returns[0], patch: spec: replicas: 3}
 		kept:    test.#Consistently & {actual: _web, should: [{spec: replicas: 3}], duration: "30s", reconcile: true}
 	}
 }
@@ -868,10 +879,10 @@ _web: test.#Resources & {app: "shop", component: "web", kind: "Deployment"}
 	}
 	steps: {
 		deploy:  _app.#Deploy
-		healthy: test.#Eventually & {actual: _app.#Object, should: test.#BeHealthy}
-		delete:  kube.#Delete & {$params: value: _app.#Deploy.$params.value}
-		gone:    test.#Eventually & {actual: test.#Resources & {app: "shop", kind: "Deployment"}, should: []}
-		kept:    test.#Consistently & {actual: test.#Resources & {app: "shop", kind: "PersistentVolumeClaim"}, should: [_], duration: "20s"}
+		healthy: _app.#Healthy
+		delete:  _app.#Delete
+		gone:    test.#Eventually & {actual: _app.#Resources & {kind: "Deployment"}, should: []}
+		kept:    test.#Consistently & {actual: _app.#Resources & {kind: "PersistentVolumeClaim"}, should: [_], duration: "20s"}
 	}
 }
 ```
@@ -881,31 +892,27 @@ The Application's ResourceTracker goes with it, but the runner keeps what it las
 ### An addon enables, serves its definitions, and disables cleanly
 
 ```cue
-import (
-	"vela/kube"
-	"vela/test"
-)
+import "vela/test"
 
-_addonApp: {apiVersion: "core.oam.dev/v1beta1", kind: "Application",
-	metadata: {name: "addon-fluxcd", namespace: "vela-system"}}
+_fluxcd: test.#Addon & {name: "fluxcd"}
 
 fluxcd: test.#AddonEnable & {path: "."} @before()
 
 "the addon application runs": test.#Scenario & {
-	steps: ready: test.#Eventually & {actual: test.#Object & _addonApp, should: test.#BeHealthy, timeout: "5m"}
+	steps: ready: _fluxcd.#Healthy & {timeout: "5m"}
 }
 
 "a helm component reconciles": test.#Scenario & {
 	_app: {apiVersion: "core.oam.dev/v1beta1", kind: "Application", metadata: name: "podinfo"}
 	steps: {
-		deploy: kube.#Apply & {$params: value: _app & {spec: components: [{
+		deploy: test.#Apply & {object: _app & {spec: components: [{
 			name: "podinfo", type: "helm"
 			properties: {repoType: "helm", url: "https://stefanprodan.github.io/podinfo", chart: "podinfo", version: "6.7.0"}
 		}]}}
-		running: test.#Eventually & {actual: test.#Object & _app, should: test.#BeHealthy}
+		running: test.#Healthy & {app: "podinfo"}
 		release: test.#Eventually & {
 			actual: test.#Object & {apiVersion: "helm.toolkit.fluxcd.io/v2beta1", kind: "HelmRelease", metadata: name: "podinfo"}
-			should: status: conditions: [{type: "Ready", status: "True"}] @contains()
+			should: test.#HaveCondition & {type: "Ready"}
 		}
 	}
 }
@@ -928,12 +935,12 @@ _shopApp: test.#Object & _app
 
 "publishVersion pins a revision": test.#Scenario & {
 	steps: {
-		deploy:  kube.#Apply & {$params: value: _app & {spec: components: [{name: "shop", type: "web", properties: image: "nginx:1.25"}]}}
+		deploy:  test.#Apply & {object: _app & {spec: components: [{name: "shop", type: "web", properties: image: "nginx:1.25"}]}}
 		first:   test.#Eventually & {actual: _shopApp, should: status: status: "running"}
 		publish: test.#Publish & {object: _app, version: "v2"}
 		pinned:  test.#Eventually & {actual: _shopApp, should: status: latestRevision: name: "shop-v2"}
 		restart: test.#WorkflowRestart & {app: "shop"}
-		rerun:   test.#Eventually & {actual: _shopApp, should: status: {status: "running", workflow: finished: true}, reconcile: true}
+		rerun:   test.#Healthy & {app: "shop", after: restart.$returns}
 		stable:  test.#Consistently & {actual: _shopApp, should: status: latestRevision: name: "shop-v2", duration: "20s"}
 	}
 }
@@ -947,22 +954,22 @@ _data: {apiVersion: "core.oam.dev/v1beta1", kind: "Application", metadata: name:
 "v1 keeps serving after the upgrade removes it": test.#Scenario & {
 	steps: {
 		released: test.#AddonEnable & {name: "aws-s3", version: "1.4.0"}
-		deploy:   kube.#Apply & {$params: value: _data & {spec: components: [{name: "data", type: "aws-s3/v1/bucket"}]}}
+		deploy:   test.#Apply & {object: _data & {spec: components: [{name: "data", type: "aws-s3/v1/bucket"}]}}
 		locked: test.#Eventually & {
 			actual: test.#Resolution & {app: "data", component: "data"}
 			should: {module: "aws-s3", apiVersion: "v1", name: "bucket"}
 		}
-		running: test.#Eventually & {actual: test.#Object & _data, should: test.#BeHealthy}
+		running: test.#Healthy & {app: "data"}
 
 		upgrade: test.#AddonUpgrade & {name: "aws-s3", to: path: "."}
 		deprecated: test.#Eventually & {
 			actual: test.#Object & {apiVersion: "core.oam.dev/v1beta1", kind: "Addon", metadata: {name: "aws-s3", namespace: "vela-system"}}
-			should: status: conditions: [{type: "Deprecated", status: "True", message: =~"api line v1"}] @contains()
+			should: test.#HaveCondition & {type: "Deprecated", message: =~"api line v1"}
 		}
 		stillRuns: test.#Consistently & {actual: test.#Object & _data, should: status: status: "running", duration: "30s", reconcile: true}
 
 		newOnV1: test.#Expect & {
-			actual: kube.#Apply & {$params: value: {apiVersion: "core.oam.dev/v1beta1", kind: "Application",
+			actual: test.#Apply & {object: {apiVersion: "core.oam.dev/v1beta1", kind: "Application",
 				metadata: name: "late"
 				spec: components: [{name: "late", type: "aws-s3/v1/bucket"}]}}
 			should: test.#MatchError & {message: =~"deprecated"}
@@ -979,17 +986,17 @@ The Addon kind and its condition follow KEP-2.13 and KEP-2.20 as drafted; the sc
 // naming/naming_e2e_test.cue, in the package project
 naming: {
 	push:    test.#PackagePush & {path: "."}
-	install: kube.#Apply & {$params: value: {apiVersion: "cue.oam.dev/v1alpha1", kind: "Package", metadata: {name: "naming-v2", namespace: "vela-system"}, spec: source: {registry: "e2e", package: "naming", version: "^2.0.0"}}}
+	install: test.#Apply & {object: {apiVersion: "cue.oam.dev/v1alpha1", kind: "Package", metadata: {name: "naming-v2", namespace: "vela-system"}, spec: source: {registry: "e2e", package: "naming", version: "^2.0.0"}}}
 } @before()
 
 "a component names its Service through the package": test.#Scenario & {
 	steps: {
 		ready: test.#Eventually & {
 			actual: test.#Object & {apiVersion: "cue.oam.dev/v1alpha1", kind: "Package", metadata: {name: "naming-v2", namespace: "vela-system"}}
-			should: status: {version: =~"^2\\.", conditions: [{type: "Ready", status: "True"}] @contains()}
+			should: test.#And & {all: [{status: version: =~"^2\\."}, test.#HaveCondition & {type: "Ready"}]}
 		}
 		definition: test.#DefApply & {paths: ["testdata/named-web.cue"]}
-		deploy: kube.#Apply & {$params: value: _app & {spec: components: [{
+		deploy: test.#Apply & {object: _app & {spec: components: [{
 			name: "shop", type: "named-web", properties: service: "Payments API"
 		}]}}
 		named: test.#Eventually & {
@@ -1051,22 +1058,13 @@ template: {
 
 ```cue
 // definitions/shop-web_e2e_test.cue
-import (
-	"vela/kube"
-	"vela/test"
-)
+import "vela/test"
 
 _labels: {
 	apiVersion: "cue.oam.dev/v1alpha1"
 	kind:       "Package"
 	metadata: {name: "labels-v1", namespace: "vela-system"}
 	spec: source: {registry: "e2e", package: "labels", version: "~1.0"}
-}
-
-_revision: {
-	apiVersion: "core.oam.dev/v1beta1"
-	kind:       "DefinitionRevision"
-	metadata: namespace: "vela-system"
 }
 
 _shop: test.#App & {
@@ -1085,19 +1083,14 @@ _deployment: _shop.components.web.#Resources & {kind: "Deployment"}
 	steps: {
 		// The package the definitions import.
 		push: test.#PackagePush & {path: "../labels"}
-		install: kube.#Apply & {$params: value: _labels}
-		packageReady: test.#Eventually & {
-			actual: test.#Object & _labels
-			should: status: {
-				conditions: [{type: "Ready", status: "True"}] @contains()
-			}
-		}
+		install: test.#Apply & {object: _labels}
+		packageReady: test.#Eventually & {actual: test.#Object & _labels, should: test.#HaveCondition & {type: "Ready"}}
 
 		// The definition at 1.0.0.
 		definitions: test.#DefApply & {paths: ["shop-web.cue"]}
 		v100: test.#Eventually & {
-			actual: test.#Object & _revision & {metadata: name: "shop-web-v1.0.0"}
-			should: test.#Exist
+			actual: test.#DefinitionRevisions & {name: "shop-web"}
+			should: [{version: "1.0.0"}]
 		}
 
 		// The addon that ships the shop-gateway trait.
@@ -1106,7 +1099,7 @@ _deployment: _shop.components.web.#Resources & {kind: "Deployment"}
 
 		// The Application, rendered by 1.0.0.
 		deploy: _shop.#Deploy
-		healthy: test.#Eventually & {actual: _shop.#Object, should: test.#BeHealthy}
+		healthy: _shop.#Healthy
 		first: test.#Expect & {actual: _shop.#Object, should: status: latestRevision: name: "shop-v1"}
 		renders100: test.#Expect & {
 			actual: _deployment
@@ -1119,24 +1112,17 @@ _deployment: _shop.components.web.#Resources & {kind: "Deployment"}
 		// A new revision of the definition.
 		publish: test.#DefApply & {paths: ["testdata/shop-web-1.1.0.cue"]}
 		v110: test.#Eventually & {
-			actual: test.#Object & _revision & {metadata: name: "shop-web-v1.1.0"}
-			should: test.#Exist
+			actual: test.#DefinitionRevisions & {name: "shop-web"}
+			should: [{version: "1.1.0"}] @contains()
 		}
 
-		// Restart the workflow, and wait for a healthy run on a new app revision.
-		restart: test.#WorkflowRestart & {app: "shop"}
-		rerun: test.#Eventually & {
-			actual: _shop.#Object
-			should: test.#And & {all: [test.#BeHealthy, {status: latestRevision: name: "shop-v2"}]}
-		}
+		// Restart the workflow, and wait for a healthy run that started after it.
+		restart:  _shop.#Restart
+		rerun:    _shop.#Healthy & {after: restart.$returns}
+		revision: test.#Expect & {actual: _shop.#Object, should: status: latestRevision: name: "shop-v2"}
 
 		// The new revision recorded 1.1.0, and what runs was rendered by it.
-		appRevision: test.#Expect & {
-			actual: test.#Object & {apiVersion: "core.oam.dev/v1beta1", kind: "ApplicationRevision", metadata: name: "shop-v2"}
-			should: test.#Exist
-		}
-		let used = [for _, d in appRevision.$returns.spec.componentDefinitions if d.metadata.name == "shop-web" {d.spec.version}]
-		recorded: test.#Expect & {actual: used, should: ["1.1.0"]}
+		recorded: test.#Expect & {actual: _shop.components.web.#Resolution, should: version: "1.1.0"}
 		renders110: test.#Eventually & {
 			actual: _deployment
 			should: [{
@@ -1148,18 +1134,22 @@ _deployment: _shop.components.web.#Resources & {kind: "Deployment"}
 }
 ```
 
-Three things here are worth seeing. `rerun` waits for a healthy app *and* `shop-v2`, since right after the restart the old revision's healthy status is still there, and `#BeHealthy` alone would pass on it. `recorded` reads the new ApplicationRevision's snapshot of the definitions, so the test proves which definition revision the controller used, not only what the Deployment looks like. And every wait for something the controller does (the `Package` going `Ready`, the definition controller minting `shop-web-v1.1.0`) is a check, as `waitForDefinitionRevision` is in the Go suite.
+Three things here are worth seeing. `rerun` passes `after`: right after the restart the old run's healthy status is still there, and without it `#BeHealthy` would pass on that. `recorded` reads `#Resolution`, which comes from the new ApplicationRevision's snapshot of the definitions, so the test proves which definition revision the controller used, not only what the Deployment looks like. And every wait for something the controller does (the `Package` going `Ready`, the definition controller minting the 1.1.0 revision) is a check, as `waitForDefinitionRevision` is in the Go suite; `v110` matches the version and never spells the revision's name.
 
 ### A team can use its own definitions and not another's (KEP-2.26)
 
 ```cue
 "team-b cannot use team-a's definition": test.#Scenario & {
 	steps: {
-		allowed: kube.#Apply & {$params: value: _app & {spec: components: [{name: "a", type: "team-a-web"}]}} @as(user="ann", groups="team-a")
+		allowed: test.#Apply & {
+			object: _app & {spec: components: [{name: "a", type: "team-a-web"}]}
+			as: {user: "ann", groups: ["team-a"]}
+		}
 		refused: test.#Expect & {
-			actual: kube.#Apply & {$params: value: _app & {metadata: name: "b", spec: components: [{name: "b", type: "team-a-web"}]}}
+			actual: test.#Apply & {object: _app & {metadata: name: "b", spec: components: [{name: "b", type: "team-a-web"}]}}
 			should: test.#MatchError & {message: =~"not permitted"}
-		} @as(user="bob", groups="team-b")
+			as: {user: "bob", groups: ["team-b"]}
+		}
 	}
 }
 ```
@@ -1361,7 +1351,7 @@ Two things here look useful outside tests, and are left for later on purpose.
 - **Steps run again.** A completed step can run a second time, so every action must be idempotent.
 - **Both compilers.** Each package is registered with the controller's and with `vela`'s, or it compiles in one and fails in the other.
 
-**Top-level fields as a provider convention.** The mirror `vela/test` uses (top-level fields, `$params` underneath, either accepted) could become the convention for every provider, `vela/kube` included, so `kube.#Apply & {value: ...}` works beside today's form. It is a schema change only, providers still read `$params`, but it touches the workflow engine's packages and every provider's CUE, so it waits until the form has proven itself in tests.
+**Top-level fields as a provider convention.** The mirror `vela/test` uses (top-level fields, `$params` underneath, either accepted) could become the convention for every provider, `vela/kube` included, so `kube.#Apply & {value: ...}` works beside today's form; `test.#Apply`, `#Patch` and `#Delete` already wrap the three calls scenarios make. It is a schema change only, providers still read `$params`, but it touches the workflow engine's packages and every provider's CUE, so it waits until the form has proven itself in tests.
 
 ## Alternatives
 
@@ -1388,11 +1378,11 @@ The proposal takes Chainsaw's model (a step is an action or a polling assertion 
 | --- | --- | --- |
 | 1 | This KEP agreed, open questions settled | Review |
 | 2 | Polling, reconcile and namespace helpers moved out of `test/e2e-framework`, Go suites unchanged | Existing e2e suites green |
-| 3 | `#Scenario`, `#Group` and the order check, hooks running checks, kube actions, `#Eventually`/`#Consistently`/`#Expect`, `#Object`/`#ObjectList`/`#Resources`, the Gomega-named matchers, `#BeHealthy`/`#HaveStep`/`#HaveComponent`, the scheduling attributes, `#Label`/`#Annotate`/`#Reconcile`/`#RestartWorkflow`/`#Publish`, `@embed`, `#Load`/`#ApplyFiles`, target checks, cleanup, failure output, `--e2e`, `--dry-run` | Three specs from `test/e2e-test` ported and run on k3d; a scenario extending a base refused by `--dry-run` |
+| 3 | `#Scenario`, `#Group` and the order check, hooks running checks, `#Apply`/`#Patch`/`#Delete`, `#Eventually`/`#Consistently`/`#Expect`/`#Healthy`, `#Object`/`#ObjectList`/`#Resources`, the Gomega-named matchers, `#BeHealthy` with its generation and `after` rules, `#HaveStep`/`#HaveComponent`/`#HaveCondition`, the scheduling attributes and the unknown-attribute check, `#Label`/`#Annotate`/`#Reconcile`/`#Publish`, `@embed`, `#Load`/`#ApplyFiles`, target checks, cleanup, failure output, `--e2e`, `--dry-run` | Three specs from `test/e2e-test` ported and run on k3d; a scenario extending a base refused by `--dry-run` |
 | 4 | `#App`/`#Component`/`#Trait`/`#Policy` and handles, `#Merge`/`#Override`, `#UpdateComponent`/`#AddTrait`/`#RemoveTrait`, `#WorkflowSuspend`/`#WorkflowResume`/`#WorkflowTerminate`/`#WorkflowRestart`/`#WorkflowRollback`, `#Pods`/`#BeReady`/`#HTTP`/`#Logs`/`#Exec`, `#Sink`/`#Requests` | The three application examples above run on k3d |
-| 5 | `#Succeed`/`#MatchError` on actions, `@as`, snapshot and restore, `--e2e-replace`; definition and addon actions, with upgrade from a release to a path, and the `#Addon` handle | `test/e2e-addon-test/addon_readiness_test.go` ported; an addon upgraded from its catalog release to the working tree |
+| 5 | `#Succeed`/`#MatchError` on actions, `as`, snapshot and restore, `--e2e-replace`; definition and addon actions, with upgrade from a release to a path, and the `#Addon` handle | `test/e2e-addon-test/addon_readiness_test.go` ported; an addon upgraded from its catalog release to the working tree |
 | 6 | `#DefApplyModule`, `ginkgotest.DescribeScenarios`, parallel runs, a CI job on k3d | `vela-go-definitions`' `test/e2e` YAML suite ported to scenarios, run from its Go suite |
-| 7 | `#Registry`, `#AddonPush`, `#ModulePublish`/`#ModuleDeploy`/`#ModuleRegistryAdd`, `#Owned`, `#Resolution`, `--e2e-registry` | A module with two lines published from a path and deployed on k3d: Form 3 renders from its line, a bare name and a two-segment reference are refused, an unconfigured registry is refused; the deprecation checks follow KEP-2.20's line lifecycle |
+| 7 | `#Registry`, `#AddonPush`, `#ModulePublish`/`#ModuleDeploy`/`#ModuleRegistryAdd`, `#Owned`, `#Resolution`, `#DefinitionRevisions`, `--e2e-registry` | A module with two lines published from a path and deployed on k3d: Form 3 renders from its line, a bare name and a two-segment reference are refused, an unconfigured registry is refused; the deprecation checks follow KEP-2.20's line lifecycle |
 | 8 | `#PackagePush`, `vela cuex package test --e2e` | With KEP-2.25: a library, a WebAssembly and a server package installed from a path and used by a definition |
 | 9 | Docs: a page beside "Testing CUE Definitions", an end-user page on testing applications, and the defkit testing page's E2E section rewritten around scenarios | Docs review |
 
@@ -1400,7 +1390,7 @@ Milestone 8 follows KEP-2.25, and milestone 7's deprecation checks follow KEP-2.
 
 ## Open questions
 
-1. ~~`$params` everywhere, or sugar?~~ Settled: everything takes its fields at the top level. Actions mirror them into `$params`, which the provider reads and which still works; checks are the runner's and take `actual` and `should` as Gomega's sentence reads. `vela/kube` keeps `$params` for now.
+1. ~~`$params` everywhere, or sugar?~~ Settled: everything takes its fields at the top level. Actions mirror them into `$params`, which the provider reads and which still works; checks are the runner's and take `actual` and `should` as Gomega's sentence reads. `vela/kube` keeps `$params`; `test.#Apply`, `#Patch` and `#Delete` cover it in scenarios.
 2. ~~Does `#AddonEnable` wait for the addon's Application?~~ Settled: it returns when `vela addon enable` would, and readiness is a check, `#Eventually` on its `$returns.application`, like anything else.
 3. **Multi-cluster.** A `cluster` field on each step from the start, or later? The multicluster suite is the biggest Go suite that would benefit.
 4. **One command or two?** `vela def test --e2e`, or a separate `vela def e2e`, given the target and safety flags apply only to scenarios.
