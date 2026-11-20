@@ -608,6 +608,70 @@ What kubevela's e2e suites do that the vocabulary above did not yet cover:
 
 Upgrading KubeVela itself (`config-upgrade`) stays in Go and `hack/`: it is chart and image management, not a scenario.
 
+### Resources nothing operates
+
+A definition that outputs a custom resource reports health from the resource's status, which its operator writes. The evaluation itself is the unit tier's job: `test.#ComponentStatus` with `observed: output: status` runs the controller's own health, message and details code with no cluster. What a scenario adds is the loop: the resource is created, its status changes, and the Application notices.
+
+A scenario either installs the real operator (a real cluster, `@requires(containers)`), or stands in for it:
+
+| Action | Fields | Does |
+| --- | --- | --- |
+| `#SetStatus` | `object`, `status` | Merge-patches the object's `status` subresource, as its operator would |
+
+```cue
+_app: test.#App & {
+	name: "widgets"
+	components: w: test.#Component & {type: "widget", properties: size: "large"}
+}
+
+_widget: _app.components.w.#Resources & {kind: "Widget"}
+
+crd: test.#InstallCRDs & {paths: ["testdata/widget-crd.yaml"]} @before()
+
+"a widget's health follows its operator's phase": test.#Scenario & {
+	steps: {
+		deploy: _app.#Deploy
+		waiting: test.#Eventually & {
+			actual: _app.#Object
+			should: status: services: [{healthy: false, message: "waiting for the operator"}]
+		}
+
+		provisioning: test.#SetStatus & {object: _widget, status: phase: "Provisioning"}
+		saysSo: test.#Eventually & {
+			actual: _app.#Object
+			should: status: services: [{healthy: false, message: "phase Provisioning"}]
+			reconcile: true
+		}
+
+		ready: test.#SetStatus & {object: _widget, status: {phase: "Ready", endpoint: "w.example.com"}}
+		healthy: test.#Eventually & {
+			actual: _app.#Object
+			should: test.#And & {all: [test.#BeHealthy, {status: services: [{details: endpoint: "w.example.com"}]}]}
+			reconcile: true
+		}
+
+		degraded: test.#SetStatus & {object: _widget, status: phase: "Degraded"}
+		noticed: test.#Eventually & {
+			actual: _app.#Object
+			should: status: services: [{healthy: false, message: "phase Degraded"}]
+			reconcile: true
+		}
+	}
+}
+```
+
+**Prompt the reconcile.** KubeVela polls health and does not watch an output's status. A spike on KWOK, with the app re-synced every 30s, measured:
+
+| Change | Noticed |
+| --- | --- |
+| A status change while the app is unhealthy | 1s at first, 19s later on, as the unhealthy requeue backs off |
+| A status change once the app is healthy | 30s, the resync period (the chart's default is 5m) |
+| The same, with `app.oam.dev/requestreconcile` stamped | at once |
+
+So a check after `#SetStatus` takes `reconcile: true`; without it the scenario passes or times out depending on the controller's resync period, not on the definition.
+
+**Only where nothing else writes it.** Standing in for an operator that is running fights it, and the scenario's result depends on who writes last. The runner cannot tell whether an operator is running, so it is the scenario's choice, and a scenario that installs the operator does not use `#SetStatus` on its resources.
+
 ### Isolation and cleanup
 
 | Rule | Why |
