@@ -67,6 +67,7 @@ Two things follow. Users address what they test by **application and component**
 - **Scenarios in CUE, beside the definitions**, run by `vela def test`, sharing its matcher, hooks, labels, `@pending` and reporting.
 - **The common e2e vocabulary as declarations**: apply, patch, label, annotate, delete, request a reconcile, restart a workflow, wait for a match, wait for absence, hold a match for a while, expect a refusal.
 - **Steps in the user's terms**: wait for an application to be healthy, edit a component, add a trait, resume a workflow, roll back, find what a component made, all by application and component name.
+- **Write an app once, vary it per scenario**: builders, reusable step groups, and the team's existing YAML, loaded and copied with changes.
 - **"It works", not only "it's there"**: pods ready, an endpoint answering, a log line, a command inside the container, a webhook received.
 - **Everything KubeVela installs can be under test**: CUE definitions, defkit modules, addons with their modules, API lines and instances, and CueX packages, each installed from the working tree or a released version, with **upgrade from released to working tree** as a first-class step.
 - **Polling by construction.** No step reads once and judges; every assertion against the cluster has a timeout.
@@ -148,7 +149,31 @@ _app: {
 
 The scenario never names the Deployment: `#WaitResources` finds what component `shop` owns, so the test holds whatever the definition calls it.
 
-Steps are named fields, not a list, for the same reasons hooks are: a step's name appears in the report and the failure, CUE cannot unify two lists of different lengths so a shared `_base` scenario could not be extended, and the ordered-struct convention is already how hooks run in sequence.
+Steps are named fields, not a list, for the same reasons hooks are: a step's name appears in the report and the failure, and the ordered-struct convention is already how hooks run in sequence.
+
+#### Order, and reusing steps
+
+Steps run in the order CUE gives their fields, and CUE keeps that order only within one struct literal. Unifying more steps into a struct that already has some, under a pattern constraint like `steps: [string]: ...`, puts the new ones **first**: extending a base scenario `{deploy, healthy}` with `serves` runs `serves, deploy, healthy`. So a scenario's order always comes from its own literal, and steps are reused as **groups**, placed whole:
+
+```cue
+_up: test.#Group & {
+	deploy:  kube.#Apply & {$params: value: _app}
+	healthy: test.#WaitHealthy & {$params: app: "shop"}
+}
+
+"serves": test.#Scenario & {steps: {
+	up:     _up
+	serves: test.#HTTP & {$params: {app: "shop", component: "shop", path: "/", expect: status: 200}}
+}}
+
+"rolls back": test.#Scenario & {steps: {
+	up:       _up
+	release:  test.#UpdateComponent & {$params: {app: "shop", component: "shop", properties: image: "nginx:1.27"}}
+	rollback: test.#Rollback & {$params: app: "shop"}
+}}
+```
+
+A group runs its steps in its own order, and reports them as `up.deploy`, `up.healthy`. A group is marked with `test.#Group` rather than recognised by shape, since an empty provider call and an empty group look the same. The runner refuses a scenario or group whose steps were unified from more than one literal (`_up & {extra: ...}`), naming the steps, rather than running them in an order nobody wrote.
 
 The case's other fields follow the unit cases: `@label(...)`, `@pending(reason)`, and hidden fields shared across scenarios in a file. Each scenario is automatically labelled `scenario`.
 
@@ -245,6 +270,103 @@ Every step that polls takes the same three options, so none needs its own varian
 | `hold?` | Once matched, keep matching for this long; `#WaitResources & {..., hold: "30s"}` is how a scenario says "garbage-collect kept these" |
 
 `#Holds` is the object form of a wait that must already match and keeps on matching.
+
+### Building applications
+
+Writing an Application out in every scenario is noise, and varying one field of it per scenario is the common case. `vela/test` ships generic builders for any definition, with `type` always written by the author:
+
+| Builder | Fields | Notes |
+| --- | --- | --- |
+| `#App` | `name`, `components`, `policies`, `workflow?` | Components and policies keyed by name; `workflow` as the Application writes it |
+| `#Component` | `type`, `properties`, `dependsOn?`, `traits` | Traits keyed by a label of the author's choosing |
+| `#Trait`, `#Policy` | `type`, `properties`, `enabled` | `enabled: false` leaves it out |
+
+Keys rather than lists are what make a base extendable: CUE cannot unify two lists of different lengths, so "the same app plus a trait" is impossible with lists. The builder turns the keyed form back into the lists the Application needs. Workflow steps stay a list, because their order matters and keyed fields would reorder (see [Order](#order-and-reusing-steps)).
+
+An `#App` is also a **handle**: it carries ready-made steps that already know the app and component names, and take their own parameters at the top level.
+
+| Handle | Is |
+| --- | --- |
+| `app.#Deploy` | `kube.#Apply` of the built Application |
+| `app.#Healthy` | `#WaitHealthy` |
+| `app.components.<name>.#HTTP`, `#Logs`, `#Exec`, `#PodsReady` | The probe, scoped to that component |
+| `app.components.<name>.#Update`, `#WaitComponent` | `#UpdateComponent`, `#WaitComponent` for that component |
+
+```cue
+_shop: test.#App & {
+	name: "shop"
+	components: web: test.#Component & {
+		type: "webservice"
+		properties: image: *"ghcr.io/acme/shop:1.4.0" | string
+		traits: replicas: test.#Trait & {type: "scaler", properties: replicas: *2 | int}
+	}
+}
+
+"1.5 rolls out": test.#Scenario & {
+	_app: _shop & {components: web: properties: image: "ghcr.io/acme/shop:1.5.0"}
+	steps: {
+		deploy:  _app.#Deploy
+		healthy: _app.#Healthy
+		serves:  _app.components.web.#HTTP & {path: "/healthz", expect: status: 200}
+	}
+}
+```
+
+A misspelled component in a handle (`components.wbe.#HTTP`) fails at evaluation as `undefined field: wbe`, before anything reaches the cluster. Generic builders do not check `properties` against the definition; admission does, when the step runs (see open question 12).
+
+#### How overriding works
+
+CUE narrows values; it never replaces them. A base is reusable exactly where it leaves room:
+
+| To | Works? | How |
+| --- | --- | --- |
+| Change a value | If the base marked it a default | `image: *"…" \| string` in the base, a concrete value in the scenario |
+| Change a value the base made concrete | No: `conflicting values` | Mark it `*default` in the base, or copy with `#Override` (below) |
+| Add a component, trait, policy or property | Always | Unify it in |
+| Remove a trait or policy | Not by deleting | `enabled: false` |
+| Default on top of a default | No: two defaults leave CUE no choice (`incomplete value 2 \| 1 \| int`) | Builders carry no defaults on fields authors vary; defaults belong to the author's base |
+
+#### Copying with changes
+
+Where the base cannot leave room (a manifest loaded from a file, below, is all concrete values), a comprehension copies a value while replacing parts of it. `vela/test` ships two helpers, written in CUE:
+
+| Helper | Does |
+| --- | --- |
+| `#Merge & {in, with}` | `.out` is `in` with `with`'s fields replacing its own, one level deep; `null` removes a field |
+| `#Override & {in, components?, policies?, metadata?, add?}` | `.out` is an Application with components and policies matched by name, traits by type, properties merged with `#Merge`; `null` removes; `add: {components?, policies?}` adds new ones |
+
+CUE has no recursion, so there is no general deep merge: `#Override` knows the Application's shape, and anything else is `#Merge` a level at a time. `#Override` fails on a name the input does not have, naming it, rather than ignoring a typo or quietly adding a component (see open question 13); adding is asked for with `add`.
+
+### Manifests from files
+
+A scenario can use the YAML a team already has, read either when the file is evaluated or when the scenario runs.
+
+**At evaluation, with CUE's own `@embed`.** `vela def test` evaluates each test file with its directory as the module root and CUE's embed interpreter on, so standard embedding works with no `cue.mod` on disk:
+
+```cue
+@extern(embed)
+
+package shop
+
+_load:      _ @embed(file="testdata/app.yaml")
+_loadCopy:  (test.#Override & {in: _load, components: web: properties: image: "nginx:1.27"}).out
+_manifests: _ @embed(glob="testdata/manifests/*.yaml")   // path -> document
+
+"the 1.27 copy comes up": test.#Scenario & {
+	steps: {
+		deploy:  kube.#Apply & {$params: value: _loadCopy}
+		healthy: test.#WaitHealthy & {$params: app: "shop"}
+	}
+}
+```
+
+The limits are CUE's: files must sit in the test file's directory or below (`../` is refused), and each file holds one YAML document (a multi-document file fails with `streaming not implemented`; split it and use a glob). Plain `cue eval` cannot evaluate these files in any case, since `vela/*` packages exist only inside `vela` (see [Checking without a cluster](#checking-without-a-cluster)).
+
+**When the scenario runs, with `#Load`.** `test.#Load & {$params: file | glob}` reads multi-document files and returns `objects`, for a later step to apply or copy with `#Override`. `test.#ApplyFiles & {$params: glob}` applies everything matched, cleaned up with the scenario. Use these for multi-document files, or for YAML generated before the run.
+
+### Checking without a cluster
+
+`vela def test --e2e --dry-run` evaluates every scenario and prints the steps each would run, in order, with their parameters, touching no cluster. It catches type errors, conflicting overrides, missing files, misspelled components and groups whose order cannot be trusted. It is also the only way to evaluate a scenario outside a run: files import `vela/kube` and `vela/test`, which plain `cue` reports as `builtin package "vela/kube" undefined`, because CUE reserves import paths without a dot for its standard library and no module can supply one.
 
 A step runs as the runner's identity unless it carries `@as(user="alice", groups="team-a")` or `@as(serviceAccount="team-a/deployer")`, which impersonates that identity for every call the step makes, including the `call` inside a `#Refused`. That is how a scenario checks definition permissions and restrictions (KEP-2.26): the same `kube.#Apply` passes as one team and is `#Refused` as another.
 
@@ -370,6 +492,9 @@ For an Application the report adds its workflow steps and service health; for an
 # offline unit cases, as today
 vela def test ./definitions
 
+# check every scenario and print its steps; no cluster
+vela def test --e2e --dry-run ./definitions
+
 # scenarios only, against an explicit cluster, four at a time
 vela def test --e2e --context k3d-dev -p 4 ./definitions
 
@@ -402,71 +527,94 @@ vela cuex package test --e2e --context k3d-dev --e2e-registry k3d-registry.local
 | `#PodsReady`, `#Logs`, `#Exec` | Pods found through the component's workloads, as `vela logs` and `vela exec` find them; the `log` and `exec` subresources |
 | `#HTTP` | The API server's service proxy (`services/<name>:<port>/proxy`), the Service found among the component's resources |
 | `#Sink`, `#Received` | A small receiver image built from this repo, a Deployment and Service per sink, recorded requests read back through the service proxy |
+| `#Group`, the order check | Runner; whether a struct came from more than one literal is read from the value's expression (`Value.Expr`), to be confirmed in milestone 3 |
+| `#App`, `#Component`, `#Trait`, `#Policy`, handles, `#Merge`, `#Override` | Plain CUE in `schema.cue`; nothing in Go |
+| `@embed` | A `kubevela/pkg` cuex compile option (say `WithEmbedRoot(dir)`) that gives the instance a directory and module root and adds CUE's embed interpreter; `CompileStringWithOptions` today builds a rootless instance in a plain context, where embedding fails with `cannot embed files when not in a module`. Loading through `cue/load` instead is not an option: it cannot see cuex's packages |
+| `#Load`, `#ApplyFiles` | Runner, reading files relative to the test file |
+| `--dry-run` | The scenario loader and the step ordering, without the provider calls |
 | `@as` | A per-call impersonating client |
 | Diagnostics | New, shared by the CLI and `ginkgotest` |
 
 ## Examples
 
-The first three are what a team writes about its own applications; the rest test definitions, addons and packages.
+The first three are what a team writes about its own applications, all from one file sharing one base; the rest test definitions, addons and packages.
 
 ### An app deploys, serves, takes a bad image, and rolls back
 
 ```cue
-_shop: {apiVersion: "core.oam.dev/v1beta1", kind: "Application", metadata: name: "shop"}
+@extern(embed)
+
+package shop
+
+import (
+	"vela/kube"
+	"vela/test"
+)
+
+_shop: test.#App & {
+	name: "shop"
+	components: web: test.#Component & {
+		type: "webservice"
+		properties: {image: *"ghcr.io/acme/shop:1.4.0" | string, ports: [{port: 8080, expose: true}]}
+	}
+}
+
+_up: test.#Group & {
+	deploy:  _shop.#Deploy
+	healthy: _shop.#Healthy
+}
 
 "shop survives a bad release": test.#Scenario & {
 	steps: {
-		deploy: kube.#Apply & {$params: value: _shop & {spec: components: [{
-			name: "web", type: "webservice"
-			properties: {image: "ghcr.io/acme/shop:1.4.0", ports: [{port: 8080, expose: true}]}
-		}]}}
-		healthy: test.#WaitHealthy & {$params: app: "shop"}
-		serves:  test.#HTTP & {$params: {app: "shop", component: "web", path: "/healthz", expect: status: 200}}
-		started: test.#Logs & {$params: {app: "shop", component: "web", contains: "listening on :8080"}}
+		up:      _up
+		serves:  _shop.components.web.#HTTP & {path: "/healthz", expect: status: 200}
+		started: _shop.components.web.#Logs & {contains: "listening on :8080"}
 
-		release: test.#UpdateComponent & {$params: {app: "shop", component: "web", properties: image: "ghcr.io/acme/shop:1.5.0-missing"}}
-		broken:  test.#WaitComponent & {$params: {app: "shop", component: "web", healthy: false}}
+		release: _shop.components.web.#Update & {properties: image: "ghcr.io/acme/shop:1.5.0-missing"}
+		broken:  _shop.components.web.#WaitComponent & {healthy: false}
 
 		rollback: test.#Rollback & {$params: {app: "shop", revision: "shop-v1"}}
 		restored: test.#WaitResources & {$params: {app: "shop", component: "web", kind: "Deployment",
 			each: spec: template: spec: containers: [{image: "ghcr.io/acme/shop:1.4.0"}]}}
-		steady: test.#PodsReady & {$params: {app: "shop", component: "web", restarts: 0, hold: "20s"}}
+		steady: _shop.components.web.#PodsReady & {restarts: 0, hold: "20s"}
 	}
 }
 ```
 
 ### Approval gates the deploy, and the team hears about it
 
+The same base, with a workflow. `workflow` is a list, so the scenario gives the whole of it.
+
 ```cue
 "nothing ships before approval": test.#Scenario & {
+	_app: _shop & {workflow: steps: [
+		{name: "approve", type: "suspend"},
+		{name: "deploy", type: "apply-component", properties: component: "web"},
+		{name: "notify", type: "webhook", properties: url: value: steps.hooks.$returns.url},
+	]}
 	steps: {
-		hooks:  test.#Sink & {$params: name: "hooks"}
-		deploy: kube.#Apply & {$params: value: _shop & {spec: {
-			components: [{name: "web", type: "webservice", properties: image: "nginx:1.25"}]
-			workflow: steps: [
-				{name: "approve", type: "suspend"},
-				{name: "deploy", type: "apply-component", properties: component: "web"},
-				{name: "notify", type: "webhook", properties: url: value: hooks.$returns.url},
-			]
-		}}}
+		hooks:   test.#Sink & {$params: name: "hooks"}
+		deploy:  _app.#Deploy
 		waiting: test.#WaitStep & {$params: {app: "shop", step: "approve", phase: "suspending"}}
 		nothing: test.#WaitNoResources & {$params: {app: "shop", hold: "10s"}}
 		approve: test.#Resume & {$params: app: "shop"}
-		healthy: test.#WaitHealthy & {$params: app: "shop"}
+		healthy: _app.#Healthy
 		told:    test.#Received & {$params: {sink: "hooks", request: {method: "POST", body: =~"\"shop\""}}}
 	}
 }
 ```
 
-### Policies: a hand edit is kept, and deletion keeps what it is told to
+### Policies, from the team's own YAML
+
+The app's manifest already exists as `testdata/shop.yaml`. The scenarios load it once and copy it with a policy added; the same `#Override` would change its values.
 
 ```cue
+_file: _ @embed(file="testdata/shop.yaml")
+_once: (test.#Override & {in: _file, add: policies: once: {type: "apply-once", properties: enable: true}}).out
+
 "apply-once leaves a hand-scaled Deployment alone": test.#Scenario & {
 	steps: {
-		deploy: kube.#Apply & {$params: value: _shop & {spec: {
-			components: [{name: "web", type: "webservice", properties: image: "nginx:1.25"}]
-			policies: [{name: "once", type: "apply-once", properties: enable: true}]
-		}}}
+		deploy:  kube.#Apply & {$params: value: _once}
 		healthy: test.#WaitHealthy & {$params: app: "shop"}
 		found:   test.#WaitResources & {$params: {app: "shop", component: "web", kind: "Deployment", count: 1}}
 		scale:   kube.#Patch & {$params: {value: found.$returns.items[0], patch: {type: "merge", data: spec: replicas: 3}}}
@@ -476,15 +624,16 @@ _shop: {apiVersion: "core.oam.dev/v1beta1", kind: "Application", metadata: name:
 }
 
 "garbage-collect keeps the PVC after delete": test.#Scenario & {
+	_app: _shop & {
+		components: web: traits: data: test.#Trait & {type: "storage",
+			properties: pvc: [{name: "data", mountPath: "/var/lib/shop"}]}
+		policies: keep: test.#Policy & {type: "garbage-collect",
+			properties: rules: [{selector: resourceTypes: ["PersistentVolumeClaim"], strategy: "never"}]}
+	}
 	steps: {
-		deploy: kube.#Apply & {$params: value: _shop & {spec: {
-			components: [{name: "db", type: "webservice", properties: image: "postgres:16",
-				traits: [{type: "storage", properties: pvc: [{name: "data", mountPath: "/var/lib/postgresql/data"}]}]}]
-			policies: [{name: "keep", type: "garbage-collect", properties: rules: [{
-				selector: resourceTypes: ["PersistentVolumeClaim"], strategy: "never"}]}]
-		}}}
-		healthy: test.#WaitHealthy & {$params: app: "shop"}
-		delete:  kube.#Delete & {$params: value: _shop}
+		deploy:  _app.#Deploy
+		healthy: _app.#Healthy
+		delete:  kube.#Delete & {$params: value: _app.#Deploy.$params.value}
 		pods:    test.#WaitNoResources & {$params: {app: "shop", kind: "Deployment"}}
 		kept:    test.#WaitResources & {$params: {app: "shop", kind: "PersistentVolumeClaim", count: 1, hold: "20s"}}
 	}
@@ -641,8 +790,8 @@ The proposal takes Chainsaw's model (a step is an action or a polling assertion 
 | --- | --- | --- |
 | 1 | This KEP agreed, open questions settled | Review |
 | 2 | Polling, reconcile and namespace helpers moved out of `test/e2e-framework`, Go suites unchanged | Existing e2e suites green |
-| 3 | `#Scenario`, kube steps, `#WaitFor`/`#WaitGone`/`#Holds`, `#WaitHealthy`/`#WaitStep`/`#WaitComponent`, `#WaitResources`/`#WaitNoResources`, `hold`, `#Label`/`#Annotate`/`#Reconcile`/`#RestartWorkflow`/`#Publish`, target checks, cleanup, failure output, `--e2e` | Three specs from `test/e2e-test` ported and run on k3d |
-| 4 | `#UpdateComponent`/`#AddTrait`/`#RemoveTrait`, `#Suspend`/`#Resume`/`#Terminate`/`#Rollback`, `#PodsReady`/`#HTTP`/`#Logs`/`#Exec`, `#Sink`/`#Received` | The three application examples above run on k3d |
+| 3 | `#Scenario`, `#Group` and the order check, kube steps, `#WaitFor`/`#WaitGone`/`#Holds`, `#WaitHealthy`/`#WaitStep`/`#WaitComponent`, `#WaitResources`/`#WaitNoResources`, `hold`, `#Label`/`#Annotate`/`#Reconcile`/`#RestartWorkflow`/`#Publish`, `@embed` (with the `kubevela/pkg` option), `#Load`/`#ApplyFiles`, target checks, cleanup, failure output, `--e2e`, `--dry-run` | Three specs from `test/e2e-test` ported and run on k3d; a scenario extending a base refused by `--dry-run` |
+| 4 | `#App`/`#Component`/`#Trait`/`#Policy` and handles, `#Merge`/`#Override`, `#UpdateComponent`/`#AddTrait`/`#RemoveTrait`, `#Suspend`/`#Resume`/`#Terminate`/`#Rollback`, `#PodsReady`/`#HTTP`/`#Logs`/`#Exec`, `#Sink`/`#Received` | The three application examples above run on k3d |
 | 5 | `#Refused`, `@as`, snapshot and restore, `--e2e-replace`; install steps for CUE definitions and addons, with upgrade from a release to a path | `test/e2e-addon-test/addon_readiness_test.go` ported; an addon upgraded from its catalog release to the working tree |
 | 6 | `#ApplyModule`/`#UpgradeModule`/`#DeleteModule`, `ginkgotest.DescribeScenarios`, parallel runs, a CI job on k3d | `vela-go-definitions`' `test/e2e` YAML suite ported to scenarios, run from its Go suite |
 | 7 | `#WaitResolved` and the API line checks | With KEP-2.20's resolution and deprecation: resolve, upgrade, deprecate and refuse scenarios against an addon with two lines |
@@ -653,7 +802,7 @@ Milestones 7 and 8 follow their KEPs; 2 to 6 depend on nothing unshipped.
 
 ## Open questions
 
-1. **`$params` everywhere, or sugar?** Steps as provider calls make `$returns` chaining and hooks work unchanged, at the cost of `$params:` on every line. A step could instead accept its parameters at the top level (`test.#WaitFor & {object: ...}`), with the runner moving them. Readability versus one rule for every call.
+1. **`$params` everywhere, or sugar?** Steps as provider calls make `$returns` chaining and hooks work unchanged, at the cost of `$params:` on every line. Handles (see [Building applications](#building-applications)) already take their parameters at the top level, in plain CUE, with no help from the runner. Should every step get a top-level form the same way, or only handles?
 2. **Does `#EnableAddon` wait for the addon's Application?** Explicit (`#EnableAddon` then `#WaitFor`) matches the rest of the design; implicit matches what every author will write next.
 3. **Multi-cluster.** A `cluster` field on each step from the start, or later? The multicluster suite is the biggest Go suite that would benefit.
 4. **One command or two?** `vela def test --e2e`, or a separate `vela def e2e`, given the target and safety flags apply only to scenarios.
@@ -661,6 +810,9 @@ Milestones 7 and 8 follow their KEPs; 2 to 6 depend on nothing unshipped.
 6. **Which of KubeVela's own Go suites move**, if any, once milestone 6 lands.
 7. **A local package needs a registry.** `--e2e-registry` pointing at a k3d registry is simple and honest (the controller pulls as it would in production). The alternative, the runner starting a throwaway in-cluster registry, needs no setup but is more to build and to clean up.
 8. **`--e2e-replace` on a shared cluster.** Reinstalling the previous version afterwards is best effort: an upgrade with a one-way effect (a line removed and deprecated) cannot be fully undone. Should `--e2e-replace` be refused outside `--e2e-allow-context`, or is the flag warning enough?
-9. **A defkit builder for scenarios?** Go-first authors may prefer `defkit.Scenario(...)` emitting the same CUE, as defkit emits definitions. Worth it only if CUE scenarios prove a barrier in the `vela-go-definitions` port.
+9. **A defkit builder for scenarios?** Go-first authors may prefer `defkit.Scenario(...)` emitting the same CUE, as defkit emits definitions. The CUE builders and handles cover most of what it would give; worth it only if CUE scenarios still prove a barrier in the `vela-go-definitions` port.
 10. **How `#HTTP` reaches a component.** The API server's service proxy (proposed) needs no pod and works on any cluster the runner can reach, but carries plain HTTP only and goes through the API server's own timeouts. A short-lived probe pod handles any protocol and calls the Service as a neighbour would, but needs an image, scheduling, and cleanup. The same image question applies to `#Sink`: does an air-gapped cluster get `--e2e-image-registry`, or is mirroring left to the user?
 11. **Where application scenarios live.** A team testing its own applications has no definitions directory. Do they run `vela def test --e2e` on a folder of `*_e2e_test.cue`, or does this want `vela test` (or `vela app test`), sharing the runner? This leans on question 4.
+12. **Typed builders generated from definitions.** `#Component` cannot check `properties`. `vela def test` could generate a closed builder per definition (`#Webservice` from its `parameter`, and the same for a defkit module's output), so a misspelled property fails at evaluation. Is that worth a generation step, and where do the generated builders live?
+13. **`#Override`'s error for a misspelled name.** In the prototype, rejecting an unknown component in CUE failed with an error about `traits`, not the misspelled name. Either the helper is reworked until CUE names the typo, or the runner checks overrides in Go before evaluation and says `component "wbe" not in testdata/app.yaml`.
+14. **Plain `cue` and editors.** Publishing the `vela/*` schemas as a CUE module at a dotted path would let plain `cue eval` read scenarios, at the price of two import paths for one package. `vela def lsp` already resolves `vela/*`, and `--dry-run` covers checking, so this is proposed as not needed.
