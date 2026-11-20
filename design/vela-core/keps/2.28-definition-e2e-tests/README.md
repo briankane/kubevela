@@ -566,7 +566,16 @@ Running against a real cluster is the one thing here that can hurt, so the targe
 - Before any scenario runs, the runner checks the target has the KubeVela CRDs and a ready vela-core, and prints the cluster's server URL, the vela-core version and the context name on the first line of output.
 - `--e2e-allow-context=<regex>` (and the same in a config file) narrows which contexts are accepted at all, for CI and for teams that want `k3d-.*` only.
 
-### Targets: KWOK or a real cluster
+### Targets: e2e and acceptance
+
+Two tiers, named for what they test:
+
+- **E2E** runs on KWOK. Everything KubeVela touches is real: the API server, Kubernetes' controllers, vela-core as its own ServiceAccount, its webhooks, cluster-gateway and a second cluster. Only the kubelet is simulated, which is past KubeVela's boundary. Nearly every scenario belongs here.
+- **Acceptance** runs on a real cluster, and tests KubeVela meeting the rest of the world: the chart installed as users install it (image, args, probes, Helm hooks, upgrade from a release), the data plane (containers, networking, `exec`, `logs`, HTTP), and third-party controllers that run their own pods. It is small and deliberate.
+
+A scenario's needs, not its directory, decide its tier: `@requires(containers)` puts it in acceptance.
+
+#### KWOK
 
 Most scenarios need an API server, the Kubernetes controllers and vela-core, but never a running container. [KWOK](https://kwok.sigs.k8s.io) is exactly that: a real kube-apiserver, etcd, controller-manager and scheduler, with a fake kubelet that moves pods through their lifecycle without starting anything. Its binary runtime needs no Docker.
 
