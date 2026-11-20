@@ -951,15 +951,48 @@ The sleep has no counterpart. The step only reaches `failed` after the workflow'
 | `Name: "busybox"` in a `Get` | Breaks if the definition names its Deployment differently | `#Resources` by component, from the ResourceTracker |
 | Namespace setup, teardown and polling in every file | | The runner's |
 
-The success spec's order check ports as an `#Expect` on a plain value: an earlier check's `$returns` is the Application it last read, and comparing two of its steps' times is ordinary CUE (RFC 3339 times compare as strings).
+The success spec ports whole, order check included, as `#Expect`s on plain values: an earlier check's `$returns` is the Application it last read, and comparing two of its steps' times is ordinary CUE (RFC 3339 times compare as strings).
 
 ```cue
-"dependsOn runs the backend after the database": test.#Scenario & {
+import "vela/test"
+
+_app: test.#App & {
+	name: "app-component-depends-on-success"
+	components: {
+		database: test.#Component & {
+			type: "webservice"
+			properties: {image: "nginx:1.20", ports: [{port: 3306, expose: false}]}
+		}
+		backend: test.#Component & {
+			type: "webservice"
+			dependsOn: ["database"]
+			properties: {image: "nginx:1.20", ports: [{port: 8080, expose: false}]}
+		}
+		frontend: test.#Component & {
+			type: "webservice"
+			dependsOn: ["backend"]
+			properties: {image: "nginx:1.20", ports: [{port: 80, expose: true}]}
+		}
+	}
+}
+
+"dependsOn runs each component after the one it depends on": test.#Scenario & {
 	steps: {
-		deploy:  _chain.#Deploy
-		healthy: test.#Eventually & {actual: _chain.#Object, should: test.#BeHealthy}
+		deploy: _app.#Deploy
+		healthy: test.#Eventually & {
+			actual: _app.#Object
+			should: test.#And & {all: [test.#BeHealthy, {status: services: [_, _, _]}]}
+			timeout: "3m"
+		}
 		let s = {for st in healthy.$returns.status.workflow.steps {(st.name): st}}
-		ordered: test.#Expect & {actual: s.database.lastExecuteTime <= s.backend.firstExecuteTime, should: true}
+		backendAfterDatabase: test.#Expect & {
+			actual: s.database.lastExecuteTime <= s.backend.firstExecuteTime
+			should: true
+		}
+		frontendAfterBackend: test.#Expect & {
+			actual: s.backend.lastExecuteTime <= s.frontend.firstExecuteTime
+			should: true
+		}
 	}
 }
 ```
