@@ -95,7 +95,7 @@ Scenario files end in `_e2e_test.cue`. The `_test.cue` ending keeps them out of 
 definitions/
   web.cue
   web_test.cue         # unit: render, status          vela def test ./definitions
-  web_e2e_test.cue     # e2e: scenarios on a cluster   vela def test --e2e --context k3d-dev ./definitions
+  web_e2e_test.cue     # e2e: scenarios on a cluster   vela def test --e2e ./definitions
 addons/aws-s3/
   modules/aws-s3/v1/...    # KEP-2.20 API lines
   modules/aws-s3/v2/...
@@ -576,68 +576,79 @@ A defkit module is Go, but what it puts on the cluster is definitions, so its sc
 
 ### The target cluster
 
-Running against a real cluster is the one thing here that can hurt, so the target is never implied.
+Running against a real cluster is the one thing here that can hurt, so a real cluster is never implied: by default the run makes its own.
 
-- `--e2e` requires `--kwok`, `--context` or `--kubeconfig`. The current context alone is refused, since it is too often a real cluster.
+- `--e2e` runs on KWOK clusters the runner makes and removes (`--kwok`, the default), on k3d (`--k3d`), or on a cluster named with `--context` or `--kubeconfig`. The current context alone is refused, since it is too often a real cluster.
 - Before any scenario runs, the runner checks the target has the KubeVela CRDs and a ready vela-core, and prints the cluster's server URL, the vela-core version and the context name on the first line of output.
 - `--e2e-allow-context=<regex>` (and the same in a config file) narrows which contexts are accepted at all, for CI and for teams that want `k3d-.*` only.
 
 ### Targets: e2e and acceptance
 
-Two tiers, named for what they test:
+Two tiers, named for what they test, and named for where they run so nobody has to ask:
 
-- **E2E** runs on KWOK. Everything KubeVela touches is real: the API server, Kubernetes' controllers, vela-core as its own ServiceAccount, its webhooks, cluster-gateway and a second cluster. Only the kubelet is simulated, which is past KubeVela's boundary. Nearly every scenario belongs here.
-- **Acceptance** runs on a real cluster, and tests KubeVela meeting the rest of the world: the chart installed as users install it (image, args, probes, Helm hooks, upgrade from a release), the data plane (containers, networking, `exec`, `logs`, HTTP), and third-party controllers that run their own pods. It is small and deliberate.
-
-A scenario's needs, not its directory, decide its tier: `@requires(containers)` puts it in acceptance.
-
-#### KWOK
-
-Most scenarios need an API server, the Kubernetes controllers and vela-core, but never a running container. [KWOK](https://kwok.sigs.k8s.io) is exactly that: a real kube-apiserver, etcd, controller-manager and scheduler, with a fake kubelet that moves pods through their lifecycle without starting anything. Its binary runtime needs no Docker.
-
-`vela def test --e2e --kwok` creates a KWOK cluster, installs the chart's CRDs and definitions with the gates the scenarios need, runs vela-core in the runner's own process with its webhooks served to the API server on the host, and deletes the cluster afterwards. A real cluster (`--context`) stays the target for what KWOK cannot do.
-
-| Target | Runs | Cannot |
+| Tier | Runs on | Tests |
 | --- | --- | --- |
-| `--kwok` | Admission, rendering, workflow, health, GC, namespaces, Deployments to pods, `#Registry` (on the host), `#ControllerRestart` | Run containers: `#HTTP`, `#Logs`, `#Exec`, `#Sink`, Helm hooks, real addons (Terraform, fluxcd); multi-cluster |
-| `--context` | Everything | Restart vela-core, or run without an install |
+| **E2E** | KWOK, in Docker | Everything KubeVela touches is real: the API server, Kubernetes' controllers, vela-core as its own ServiceAccount, its webhooks, cluster-gateway and a second cluster. Only the kubelet is simulated, which is past KubeVela's boundary. Nearly every scenario belongs here |
+| **Acceptance** | k3d | KubeVela meeting the rest of the world: the chart installed as users install it (image, args, probes, Helm hooks, upgrade from a release), the data plane (containers, networking, `exec`, `logs`, HTTP), and third-party controllers that run their own pods. Small and deliberate |
+
+The same files run on both. A scenario's needs, not its directory, decide its tier: `@requires(containers)` puts it in Acceptance. A team may point Acceptance at its own cluster with `--context`; k3d is what is documented, run in CI and supported.
+
+#### KWOK, in Docker
+
+Most scenarios need an API server, the Kubernetes controllers and vela-core, but never a running container. [KWOK](https://kwok.sigs.k8s.io) is exactly that: a real kube-apiserver, etcd, controller-manager and scheduler, with a fake kubelet that moves pods through their lifecycle without starting anything.
+
+`vela def test --e2e` runs it all in Docker, from published artefacts only, so a definition or addon author needs no Go toolchain and no KubeVela checkout:
+
+1. Fetch the release's `vela-core` chart and `oamdev/vela-core` image, cached after the first run.
+2. Start a KWOK cluster container (`registry.k8s.io/kwok/cluster`) on a Docker network of its own.
+3. Render the chart and apply it, less the controller's Deployment, Service and hook Jobs; apply the built-in definitions the hook Job would.
+4. Start vela-core as a container on that network, with the flags the chart renders and the run's own laid over them. Webhooks point at the container by name, with a CA the runner makes.
+5. Run the scenarios, then remove the containers and the network, pass or fail.
+
+Which release runs, how upgrade scenarios fetch two, and how a suite is spread over clusters and controllers within a memory and CPU budget, is in the [API reference](api.md#running-scenarios) and [How a run is organised](api.md#how-a-run-is-organised).
 
 A scenario says what it needs (`@requires(containers)`, `@requires(clusters: 2)`), and a target that cannot provide it skips the scenario by name and reason, never by a timeout.
 
 Failure is scripted the way KWOK scripts everything, with Stages: pods whose image is on an `.invalid` host sit in `ImagePullBackOff`, so a scenario makes a component unhealthy the way it would on a real cluster, and the same file runs on both.
 
-A spike ran two of kubevela's Go e2e suites unchanged on KWOK v0.8.0, with vela-core on the host at upstream master:
+What the trials showed:
 
-| Suite | Specs | Result | Time |
-| --- | --- | --- | --- |
-| `test/e2e-definition-test` | 70 | 70 passed | 33s |
-| `test/e2e-source-test` | 64 | 64 passed | 154s |
+| Trial | Result |
+| --- | --- |
+| `test/e2e-definition-test`, unchanged Go specs on KWOK | 70 of 70 passed, 33s |
+| `test/e2e-source-test` | 64 of 64 passed, 154s |
+| `test/e2e-multicluster-test`, hub and worker KWOK clusters with cluster-gateway | 69 of 77 passed; the 8 others need running containers |
+| 12 scenarios in 5 settings groups, Docker, at most 4 controllers | 12 passed in 1m0s |
+| 3,034 generated scenarios on 22 controllers and 19 clusters, one 12-core laptop | 3,033 passed in 8m4s |
 
-One spec failed on the first run, as it should have: it makes a component unhealthy with an unpullable image, and KWOK's default stages make every pod Ready. The `.invalid` stage fixed it. The spike also found that the chart's builtin definitions arrive through a hook Job, which on KWOK completes without running, so the runner applies them itself; and that the host's ports are shared, so webhook ports are chosen free rather than fixed.
+They also found three things the runner now does for itself: the chart's built-in definitions arrive through a hook Job, which on KWOK completes without running, so the runner applies them; KWOK's default Service range holds 254 Services, so clusters start with a wider one; and every case cleans up as it goes, or a large suite fills the cluster.
 
-Across kubevela's ~620 e2e specs, about 410 need nothing KWOK lacks: admission (~110) and rendering and controller state (~300). The rest need containers (~30), Helm hooks and charts that really run (~35), multi-cluster (72) or released images (10).
+Across kubevela's ~630 e2e specs, about 410 need nothing KWOK lacks: admission (~110) and rendering and controller state (~300). The rest need containers (~30), Helm hooks and charts that really run (~35), multi-cluster (77) or released images (10).
 
-### From the Go suites
+### KubeVela's own suites
 
-What kubevela's e2e suites do that the vocabulary above did not yet cover:
+Scenarios test what runs on KubeVela: definitions, addons, modules, packages, and the applications built from them. KubeVela itself (controllers, webhooks, CLI, sharding, multi-cluster) stays tested in Go, as today, by contributors who are Go developers and whose tests reach into internals no CUE API should expose. Its suites share the runner's harness rather than its API: the KWOK clusters in Docker, the grouping by controller settings, and the budget.
 
-| Need | Seen in | Adds |
-| --- | --- | --- |
-| A command's output, not only its effect | `dry-run`, `live-diff`, `show`, `status --tree`, `cluster`, `auth`, `adopt`, list commands, a prompt answered `n` (~60 specs) | `test.#Vela & {args, stdin?}`, returning `stdout`, `stderr`, `exitCode` |
-| Outside actors | A vanilla Helm release adopted or taken over, `helm uninstall` behind vela's back | `#HelmInstall`, `#HelmUninstall` (Helm SDK) |
-| Admission warnings | A definition quota's warn threshold | `$returns.warnings` on every write; `#HaveWarning{message}` |
-| Gates and restarts | Gates turned off under a running install; "a further restart changes nothing" | `@requires(gates: [...])`; `#ControllerRestart & {gates?}`, on KWOK |
-| Deleting as users do | `vela delete --orphan` | `#AppDelete & {app, orphan?}` |
-| Multi-cluster | `multicluster` (72 specs), addon dependency clusters, module placement | Weighs on open question 3 |
-| Registries with credentials, and registries failing | `helmchart_auth` (17 contexts), addon-module scenario 15 | Weighs on open question 7 |
+So the scenario API stops where the Go suites' needs are KubeVela's own:
 
-Upgrading KubeVela itself (`config-upgrade`) stays in Go and `hack/`: it is chart and image management, not a scenario.
+| Need in the Go suites | Where it is met |
+| --- | --- |
+| A command's output: `dry-run`, `live-diff`, `show`, `status --tree`, a prompt answered `n` (~60 specs) | The Go suites, which test the CLI directly |
+| A vanilla Helm release adopted or taken over behind vela's back | The Go suites, with the Helm SDK |
+| Restarting the controller as the subject of a test; reading its log | The Go harness |
+| Gates and flags a spec needs | The scenario's `controller` field, and in Go a label (`Label("controller:EnableModuleComponent=false")`), both grouped by the runner instead of switching the controller mid-suite |
+| Admission warnings | `$returns.warnings` on every write; `#HaveWarning{message}` |
+| Deleting as users do (`vela delete --orphan`) | `#AppDelete & {app, orphan?}` |
+| Multi-cluster: `multicluster` (77 specs), addon dependency clusters, module placement | Weighs on open question 3 |
+| Registries with credentials, and registries failing | Weighs on open question 7 |
+
+Upgrading KubeVela is both: the Go suites test the upgrade machinery, and `test.#UpgradeScenario` answers the platform team's question, whether what they built survives it.
 
 ### Resources nothing operates
 
 A definition that outputs a custom resource reports health from the resource's status, which its operator writes. The evaluation itself is the unit tier's job: `test.#ComponentStatus` with `observed: output: status` runs the controller's own health, message and details code with no cluster. What a scenario adds is the loop: the resource is created, its status changes, and the Application notices.
 
-A scenario either installs the real operator (a real cluster, `@requires(containers)`), or stands in for it:
+A scenario either installs the real operator (Acceptance, `@requires(containers)`), or stands in for it:
 
 | Action | Fields | Does |
 | --- | --- | --- |
@@ -739,20 +750,26 @@ vela def test ./definitions
 # check every scenario and print its steps; no cluster
 vela def test --e2e --dry-run ./definitions
 
-# scenarios only, against an explicit cluster, four at a time
-vela def test --e2e --context k3d-dev --procs 4 ./definitions
+# how the run would be spread over clusters and controllers, then stop
+vela def test --e2e --plan ./definitions
 
-# one scenario, by line; leave its objects on failure
-vela def test --e2e --context k3d-dev --keep --focus-file web_e2e_test.cue:12 ./definitions
+# E2E: KWOK clusters in Docker, made and removed by the run, at the project's pinned release
+vela def test --e2e ./definitions
 
-# an addon's scenarios, allowed to replace the version already on the cluster
-vela def test --e2e --context k3d-dev --e2e-replace ./addons/aws-s3
+# Acceptance: the scenarios that need containers, on k3d
+vela def test --e2e --k3d --label-filter containers ./definitions
 
-# a package project's scenarios, with the file's "e2e" registry swapped for the k3d one
-vela cuex package test --e2e --context k3d-dev --e2e-registry e2e=http://k3d-registry.localhost:5000
+# one scenario, by line; leave its objects and clusters on failure
+vela def test --e2e --keep --focus-file web_e2e_test.cue:12 ./definitions
+
+# an addon's scenarios, across a KubeVela upgrade
+vela def test --e2e --upgrade-from 1.11.1 --upgrade-to 1.12.0 ./addons/aws-s3
+
+# a package project's scenarios, with the file's "e2e" registry swapped for a real one
+vela cuex package test --e2e --e2e-registry e2e=http://registry.example.com:5000
 ```
 
-`ginkgotest` gains `DescribeScenarios(path, opts...)` with `WithKubeconfig`, so a Go suite runs scenario files as specs, in parallel under `ginkgo -p`, beside its Go specs. KubeVela's own suites can then move a spec at a time where the scenario reads better.
+`ginkgotest` gains `DescribeScenarios(path, opts...)` with `WithKubeconfig`, so a Go suite runs scenario files as specs, in parallel under `ginkgo -p`, beside its Go specs: `vela-go-definitions` runs its definitions' scenarios from its Go suite this way.
 
 ### Implementation sketch
 
@@ -786,6 +803,10 @@ vela cuex package test --e2e --context k3d-dev --e2e-registry e2e=http://k3d-reg
 | `#Apply`, `#Patch`, `#Delete` | `vela/kube`'s calls, with top-level fields mirrored into `$params` like the other actions |
 | `#BeHealthy`'s generation and `after` rules, `#HaveCondition`, `#Healthy` | Runner matchers; `#WorkflowRestart` records `status.workflow.startTime` before it restarts, and `after` requires a later one |
 | Diagnostics | New, shared by the CLI and `ginkgotest` |
+| KWOK in Docker | A cluster container per lane on its own network, the chart rendered with Helm's SDK and applied less the controller and hooks, vela-core started from the release image with the chart's flags; shared with the Go suites' harness |
+| Releases | The chart from the KubeVela chart repository and the image from the registry, cached; `--chart-repo` and `--image-registry` for mirrors |
+| Grouping, placement, budget | Normalise each scenario's settings against the chart's, group, place on the version's main controller, a shard, or a cluster of its own, and schedule within the memory and CPU budget |
+| `#UpgradeScenario` | Every `before`, one controller upgrade per cluster, every `after`; on k3d a real `helm upgrade` |
 
 ## Examples
 
@@ -1160,7 +1181,7 @@ Three things here are worth seeing. `rerun` passes `after`: right after the rest
 
 ### Porting a Go spec: two from `test/e2e-application-test`
 
-Two real specs, ported as they stand. The first tests a definition, the second an application feature.
+Two real specs, written as scenarios to show what a definition or application author would write. KubeVela's own suites stay in Go; these are examples, not a migration. The first tests a definition, the second an application feature.
 
 #### A trait: `json-patch` (`trait_test.go`)
 
@@ -1382,10 +1403,10 @@ The proposal takes Chainsaw's model (a step is an action or a polling assertion 
 | --- | --- | --- |
 | 1 | This KEP agreed, open questions settled | Review |
 | 2 | Polling, reconcile and namespace helpers moved out of `test/e2e-framework`, Go suites unchanged | Existing e2e suites green |
-| 3 | `#Scenario`, `#Group` and the order check, hooks running checks, `#Apply`/`#Patch`/`#Delete`, `#Eventually`/`#Consistently`/`#Expect`/`#Healthy`, `#Object`/`#ObjectList`/`#Resources`, the Gomega-named matchers, `#BeHealthy` with its generation and `after` rules, `#HaveStep`/`#HaveComponent`/`#HaveCondition`, the scheduling attributes and the unknown-attribute check, `#Label`/`#Annotate`/`#Reconcile`/`#Publish`, `@embed`, `#Load`/`#ApplyFiles`, target checks, cleanup, failure output, `--e2e`, `--dry-run` | Three specs from `test/e2e-test` ported and run on k3d; a scenario extending a base refused by `--dry-run` |
-| 4 | `#App`/`#Component`/`#Trait`/`#Policy` and handles, `#Merge`/`#Override`, `#UpdateComponent`/`#AddTrait`/`#RemoveTrait`, `#WorkflowSuspend`/`#WorkflowResume`/`#WorkflowTerminate`/`#WorkflowRestart`/`#WorkflowRollback`, `#Pods`/`#BeReady`/`#HTTP`/`#Logs`/`#Exec`, `#Sink`/`#Requests` | The three application examples above run on k3d |
+| 3 | KWOK in Docker: releases fetched and cached, the chart applied, vela-core started from its image, `--plan`, grouping and the budget; `#Scenario`, `#Group` and the order check, hooks running checks, `#Apply`/`#Patch`/`#Delete`, `#Eventually`/`#Consistently`/`#Expect`/`#Healthy`, `#Object`/`#ObjectList`/`#Resources`, the Gomega-named matchers, `#BeHealthy` with its generation and `after` rules, `#HaveStep`/`#HaveComponent`/`#HaveCondition`, the scheduling attributes and the unknown-attribute check, `#Label`/`#Annotate`/`#Reconcile`/`#Publish`, `@embed`, `#Load`/`#ApplyFiles`, target checks, cleanup, failure output, `--e2e`, `--dry-run` | Three specs from `test/e2e-test` written as scenarios and run on KWOK; a scenario extending a base refused by `--dry-run` |
+| 4 | `controller` settings, `#UpgradeScenario` with `--upgrade-from`/`--upgrade-to`, `--vela-version`; `#App`/`#Component`/`#Trait`/`#Policy` and handles, `#Merge`/`#Override`, `#UpdateComponent`/`#AddTrait`/`#RemoveTrait`, `#WorkflowSuspend`/`#WorkflowResume`/`#WorkflowTerminate`/`#WorkflowRestart`/`#WorkflowRollback`, `#Pods`/`#BeReady`/`#HTTP`/`#Logs`/`#Exec`, `#Sink`/`#Requests` | The three application examples above run on KWOK, their runtime probes on k3d; an upgrade scenario from 1.11 to 1.12 |
 | 5 | `#Succeed`/`#MatchError` on actions, `as`, snapshot and restore, `--e2e-replace`; definition and addon actions, with upgrade from a release to a path, and the `#Addon` handle | `test/e2e-addon-test/addon_readiness_test.go` ported; an addon upgraded from its catalog release to the working tree |
-| 6 | `#DefApplyModule`, `ginkgotest.DescribeScenarios`, parallel runs, a CI job on k3d | `vela-go-definitions`' `test/e2e` YAML suite ported to scenarios, run from its Go suite |
+| 6 | `#DefApplyModule`, `ginkgotest.DescribeScenarios`, parallel runs, `--k3d`, CI jobs for both tiers | `vela-go-definitions`' `test/e2e` YAML suite ported to scenarios, run from its Go suite |
 | 7 | `#Registry`, `#AddonPush`, `#ModulePublish`/`#ModuleDeploy`/`#ModuleRegistryAdd`, `#Owned`, `#Resolution`, `#DefinitionRevisions`, `--e2e-registry` | A module with two lines published from a path and deployed on k3d: Form 3 renders from its line, a bare name and a two-segment reference are refused, an unconfigured registry is refused; the deprecation checks follow KEP-2.20's line lifecycle |
 | 8 | `#PackagePush`, `vela cuex package test --e2e` | With KEP-2.25: a library, a WebAssembly and a server package installed from a path and used by a definition |
 | 9 | Docs: a page beside "Testing CUE Definitions", an end-user page on testing applications, and the defkit testing page's E2E section rewritten around scenarios | Docs review |
@@ -1399,7 +1420,7 @@ Milestone 8 follows KEP-2.25, and milestone 7's deprecation checks follow KEP-2.
 3. **Multi-cluster.** A `cluster` field on each step from the start, or later? The multicluster suite is the biggest Go suite that would benefit.
 4. **One command or two?** `vela def test --e2e`, or a separate `vela def e2e`, given the target and safety flags apply only to scenarios.
 5. **KEP-2.11.** Its draft predates the shipped `vela def test`; should this KEP fold into a refreshed 2.11 rather than stand beside it?
-6. **Which of KubeVela's own Go suites move**, if any, once milestone 6 lands.
+6. ~~Which of KubeVela's own Go suites move?~~ Settled: none. They test KubeVela itself and stay in Go, sharing the runner's harness (KWOK in Docker, grouping, the budget); scenarios are for what runs on KubeVela.
 7. **Registries with credentials.** `#Registry` serves plain HTTP with no auth, which covers pushing and pulling but not the token path: Secrets referenced from the registry config, rotation, a wrong token's error. Testing that needs the mock to serve TLS with a CA the controller and the runner trust. Worth it from the start, or once someone needs it?
 8. **`--e2e-replace` on a shared cluster.** Reinstalling the previous version afterwards is best effort: an upgrade with a one-way effect (a line removed and deprecated) cannot be fully undone. Should `--e2e-replace` be refused outside `--e2e-allow-context`, or is the flag warning enough?
 9. **A defkit builder for scenarios?** Go-first authors may prefer `defkit.Scenario(...)` emitting the same CUE, as defkit emits definitions. The CUE builders and handles cover most of what it would give; worth it only if CUE scenarios still prove a barrier in the `vela-go-definitions` port.
@@ -1409,3 +1430,4 @@ Milestone 8 follows KEP-2.25, and milestone 7's deprecation checks follow KEP-2.
 13. ~~`#Override`'s error for a misspelled name.~~ Settled: CUE's `error()` builtin names it (`component wbe is not in the input`).
 14. **Plain `cue` and editors.** Publishing the `vela/*` schemas as a CUE module at a dotted path would let plain `cue eval` read scenarios, at the price of two import paths for one package. `vela def lsp` already resolves `vela/*`, and `--dry-run` covers checking, so this is proposed as not needed.
 15. **Reaching the mock from the runner.** The controller reaches `#Registry` by its Service name; the runner, on the host, cannot resolve it, and must push to it and, for `#AddonEnable`, pull from it with the same URL the config stores. The plan is a port-forward the runner dials that host through, which works only if `pkg/addon`, `pkg/module` and the package code let the caller supply the HTTP transport. Not yet spiked.
+16. **Containers on KWOK.** Much of what needs Acceptance today is a process, not a pod, and could run as a container on the cluster's Docker network as vela-core does: `#Sink` (vela-core reaches it by name), and operators that only reconcile API objects, run from their image with a kubeconfig, their webhooks pointed at them as vela-core's are. That would move most of the multi-cluster specs that failed on KWOK, and most real-operator scenarios, into E2E. Running a component's own pods as containers (for `#HTTP`, `#Logs`, `#Exec`) is a small kubelet of our own, without Service DNS or kube-proxy, and a pass there could hide what Acceptance exists to catch. Worth the first two now; the third only if Acceptance proves too slow.

@@ -4,12 +4,7 @@ Every name a scenario file can use, with its fields, what it does, and an exampl
 why the API is shaped this way; this page is the reference to write against. The two change together: a change
 to the API changes both, in the same commit.
 
-**Status.** Nothing here has shipped. Each entry is one of:
-
-| Mark | Means |
-| --- | --- |
-| (none) | In the KEP as agreed |
-| **Proposed** | Discussed and being trialled, not yet in the KEP |
+**Status.** Agreed, not yet shipped. Every entry here is in the KEP.
 
 Signatures are written as CUE: `?` is optional, `*x` is the default, `|` separates choices.
 
@@ -33,9 +28,9 @@ today, and its suites share this runner's KWOK and Docker harness rather than th
 - [Matchers](#matchers)
 - [Actions](#actions)
 - [Building applications](#building-applications)
-- [Controller settings and upgrades](#controller-settings-and-upgrades) (proposed)
+- [Controller settings and upgrades](#controller-settings-and-upgrades)
 - [Running scenarios](#running-scenarios)
-- [How a run is organised](#how-a-run-is-organised) (proposed)
+- [How a run is organised](#how-a-run-is-organised)
 - [Not in this API](#not-in-this-api)
 
 ## Conventions
@@ -71,7 +66,7 @@ only the unit files.
 ```cue
 test.#Scenario & {
 	steps: {[name=string]: <action> | <check> | test.#Group}
-	controller?: {flags?: {...}, gates?: {...}}   // proposed, see Controller settings and upgrades
+	controller?: {flags?: {...}, gates?: {...}}   // see Controller settings and upgrades
 }
 ```
 
@@ -247,7 +242,7 @@ An `actual` is read on every poll.
 | [`#Logs`](#logs) | `app`, `component?`, `container?` | Pod logs, as one string |
 | [`#Exec`](#exec) | `app`, `component?`, `container?`, `command` | A command run in a pod |
 | [`#Requests`](#requests) | `sink` | What a `#Sink` received |
-| [`#Events`](#events) (proposed) | `object` | The object's events |
+| [`#Events`](#events) | `object` | The object's events |
 | An action | as the action | Runs it on each read, for `#Succeed` or `#MatchError` |
 | A plain value | | Itself; only with `#Expect` |
 
@@ -361,7 +356,7 @@ told: test.#Eventually & {actual: test.#Requests & {sink: "hooks"}, should: [{me
 
 ### `#Events`
 
-**Proposed.** The object's events, newest first, as a list of `{type, reason, message, count}`. Matched with
+The object's events, newest first, as a list of `{type, reason, message, count}`. Matched with
 [`#HaveEvent`](#haveevent).
 
 ```cue
@@ -422,7 +417,7 @@ The unit tier's matcher, unchanged:
 | [`#HaveCondition`](#havecondition) | `type`, `status?`, `reason?`, `message?` | An entry in `status.conditions` | |
 | [`#BeReady`](#beready) | `restarts?` | Pods all ready | |
 | [`#HaveWarning`](#havewarning) | `message` | A write's admission warning | |
-| [`#HaveEvent`](#haveevent) (proposed) | `type?`, `reason?`, `message?` | An event in the list | |
+| [`#HaveEvent`](#haveevent) | `type?`, `reason?`, `message?` | An event in the list | |
 
 ```cue
 refused:  test.#Expect & {actual: test.#Apply & {object: _bad}, should: test.#MatchError & {message: =~"Form 3"}}
@@ -492,7 +487,7 @@ near: test.#Expect & {actual: create.$returns.warnings, should: test.#HaveWarnin
 
 ### `#HaveEvent`
 
-**Proposed.** An event among those [`#Events`](#events) read.
+An event among those [`#Events`](#events) read.
 
 ```cue
 test.#HaveEvent & {type: "Warning", reason: "FailedApply", message: =~"invalid"}
@@ -696,7 +691,7 @@ _once: (test.#Override & {in: _file, add: policies: once: {type: "apply-once", p
 
 ## Controller settings and upgrades
 
-**Proposed**, and trialled in Docker on KWOK. A controller restart is the most expensive thing a run does, so
+Trialled in Docker on KWOK. A controller restart is the most expensive thing a run does, so
 scenarios never restart one: they declare what they need, and the runner groups them (see
 [How a run is organised](#how-a-run-is-organised)).
 
@@ -791,8 +786,6 @@ On `--context` it does not, and skips what needs either, by name and reason.
 
 ### Versions
 
-**Proposed.**
-
 | Situation | The controller the run uses |
 | --- | --- |
 | Nothing set | The release matching the CLI: CLI 1.12.0 runs `oamdev/vela-core:v1.12.0` |
@@ -812,7 +805,7 @@ both versions.
 | `--e2e` | Runs `*_e2e_test.cue` scenarios instead of unit cases |
 | `--e2e-allow-context=<regex>` | Only these contexts are accepted |
 | `--dry-run` | Evaluates every scenario and prints its steps; no cluster |
-| `--plan` (proposed) | Prints how the run would be organised (groups, controllers, clusters, budget) and exits |
+| `--plan` | Prints how the run would be organised (groups, controllers, clusters, budget) and exits |
 | `--focus`, `--skip`, `--label-filter`, `--focus-file` | As Ginkgo's |
 | `--procs n` | Scenarios in parallel per controller |
 | `--keep` | Skips cleanup, leaves clusters running, and prints what was left |
@@ -820,12 +813,12 @@ both versions.
 | `--e2e-registry name=url` | Swaps a `#Registry` for a real one |
 | `--default-eventually-timeout`, `--default-eventually-polling-interval`, `--default-consistently-duration`, `--default-consistently-polling-interval` | Check defaults: 2m, 1s, 10s, 1s |
 | `--json` | Results and failure diagnostics as JSON |
-| `--vela-version`, `--vela-core-image` (proposed) | The controller release, or an image for a source build |
-| `--upgrade-from`, `--upgrade-to` (proposed) | Versions for upgrade scenarios; `to` defaults to the run's version |
-| `--chart-repo`, `--image-registry` (proposed) | Mirrors for the chart and images, for air-gapped setups |
-| `--max-memory`, `--max-cpu` (proposed) | Memory and cores for clusters and controllers; default 4Gi and 80% of Docker's cores |
-| `--controllers-per-cluster`, `--cluster-inflight` (proposed) | How much one cluster's API server takes: default 4 controllers and 120 scenarios in flight |
-| `--reserved-controllers` (proposed) | Controllers kept up for the whole run; default one per version in use |
+| `--vela-version`, `--vela-core-image` | The controller release, or an image for a source build |
+| `--upgrade-from`, `--upgrade-to` | Versions for upgrade scenarios; `to` defaults to the run's version |
+| `--chart-repo`, `--image-registry` | Mirrors for the chart and images, for air-gapped setups |
+| `--max-memory`, `--max-cpu` | Memory and cores for clusters and controllers; default 4Gi and 80% of Docker's cores |
+| `--controllers-per-cluster`, `--cluster-inflight` | How much one cluster's API server takes: default 4 controllers and 120 scenarios in flight |
+| `--reserved-controllers` | Controllers kept up for the whole run; default one per version in use, or only the busiest version's when the budget cannot hold them all |
 
 From Go: `ginkgotest.DescribeScenarios(path, ginkgotest.WithKubeconfig(...))` runs scenario files as specs
 beside a suite's Go specs.
@@ -845,7 +838,7 @@ FAIL  web_e2e_test.cue:12  web runs and scales with the scaler trait
 
 ## How a run is organised
 
-**Proposed**, and trialled in Docker. On `--kwok` the runner turns a suite into clusters and controllers by
+Trialled in Docker. On `--kwok` the runner turns a suite into clusters and controllers by
 itself; nobody writes a plan.
 
 ### Grouping
@@ -885,12 +878,14 @@ starved every cluster of CPU, and timed out instead of failing.
 | **Reserved** | Each version's main controller and cluster, and upgrade clusters (the longest running) | At once, never queued |
 | **Dynamic** | Shards and clusters for settings groups | Largest group first, smaller ones filling whatever is free; a unit books its whole cost before it starts |
 
-A run whose reserved controllers leave no room for its largest dynamic one refuses to start, naming the groups it
-cannot place, rather than waiting forever.
+When the budget cannot hold every reserved controller (a CI runner), only the busiest version's main controller
+is reserved and the rest queue like any other cluster. A shard books its share only once its cluster's main
+controller has started, so waiting shards never hold what that controller needs. A run that still cannot place
+a unit refuses to start, naming the groups, rather than waiting forever.
 
 | Estimate | Default | Flag |
 | --- | --- | --- |
-| A busy KWOK cluster | 600 MB, 1.5 cores | `--cluster-mb`, `--cluster-cpu` |
+| A busy KWOK cluster | 600 MB, 2 cores | `--cluster-mb`, `--cluster-cpu` |
 | A busy controller | 120 MB, 0.3 cores | `--controller-mb`, `--controller-cpu` |
 
 ### What `--plan` shows
@@ -898,7 +893,7 @@ cannot place, rather than waiting forever.
 ```
 plan: 3012 scenarios from 3005 files -> 14 settings groups -> 22 controllers on 19 clusters
 budget 6144 MB: 2160 MB reserved, 3984 MB dynamic (cluster 600 MB, controller 120 MB)
-budget 9.6 cores (cluster 1.5, controller 0.3)
+budget 9.6 cores (cluster 2.0, controller 0.3)
 
   cluster  controller  version  kind      scenarios  MB    settings (files)
   vd-1     master      1.12.0   main          233    720*  defaults (2088)
@@ -944,7 +939,7 @@ would not. Prove a setting by what it makes happen, within a window.
 
 KubeVela's own tests stay in Go, and these belong to them rather than to scenarios:
 
-| Was proposed here | Where it is instead |
+| Once in this API | Where it is instead |
 | --- | --- |
 | `#ControllerRestart` | The Go harness: restarting the controller is the subject of KubeVela's own tests, never a definition's |
 | `#ControllerLogs` | The Go harness: the controller's log is KubeVela's to assert on |
