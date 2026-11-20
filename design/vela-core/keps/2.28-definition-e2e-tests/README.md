@@ -219,6 +219,8 @@ Everything in `vela/kube` works as an action, unmocked: `#Apply`, `#Patch`, `#Re
 | `#Patch` | `object`, `patch`, `type?` | Patches the object; `type` is `"merge"` (default), `"json"` or `"strategic"` | `kube.#Patch`, `kubectl patch` |
 | `#Delete` | `object` | Deletes the object | `kube.#Delete`, `kubectl delete` |
 
+Nothing an action creates needs deleting by hand: the runner removes it when the scenario (or, from a hook, the file) ends, pass or fail, and restores what it changed. `#Delete` is for deleting mid-scenario, which is then skipped at cleanup. See [Isolation and cleanup](#isolation-and-cleanup).
+
 **Named for the CLI command.** Where `vela` has a command for it, an action is named `#<Noun><Verb>` after it, so `vela workflow suspend` is `test.#WorkflowSuspend` and `vela addon enable` is `test.#AddonEnable`, and its fields are the command's arguments and flags. Actions with no command of their own (`#UpdateComponent`, `#Label`) are named for what they do.
 
 **Top-level fields, `$params` underneath.** `vela/test`'s actions take their fields at the top level, `test.#WorkflowSuspend & {app: "shop"}`, and mirror each into `$params`, which is what the provider reads. `$params` works too, since it is the same value: writing both is fine when they agree and a conflict when they do not, a typo is `field not allowed`, and an optional field is mirrored only when set. A spike ran both forms through the real hook runner, including a `kube` read whose namespace the runner fills into `$params`, with `$returns` chaining across them. `vela/kube` comes from the workflow engine and keeps `$params`; `test.#Apply`, `#Patch` and `#Delete` cover the calls scenarios make, so `$params` rarely appears in one.
