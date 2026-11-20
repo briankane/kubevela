@@ -85,6 +85,8 @@ Two things follow. Users address what they test by **application and component**
 
 ## Proposal
 
+Every name, field and matcher, with an example of each, is in the [API reference](api.md), which changes with this document.
+
 ### Where scenarios live
 
 Scenario files end in `_e2e_test.cue`. The `_test.cue` ending keeps them out of the definition package, exactly as unit test files are kept out today; the `_e2e` part keeps them out of a plain `vela def test` run, which stays offline and fast.
