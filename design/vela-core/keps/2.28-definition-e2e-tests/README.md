@@ -153,7 +153,7 @@ Steps are named fields, not a list, for the same reasons hooks are: a step's nam
 
 #### Order, and reusing steps
 
-Steps run in the order CUE gives their fields, and CUE keeps that order only within one struct literal. Unifying more steps into a struct that already has some, under a pattern constraint like `steps: [string]: ...`, puts the new ones **first**: extending a base scenario `{deploy, healthy}` with `serves` runs `serves, deploy, healthy`. So a scenario's order always comes from its own literal, and steps are reused as **groups**, placed whole:
+Steps run in the order CUE gives their fields, and that order is only dependable within one struct literal. Once more steps are unified into a struct that already has some, CUE does not agree with itself: extending a base scenario `{deploy, healthy}` with `serves` lists `serves, deploy, healthy` through a comprehension or `cue export`, and `deploy, healthy, serves` through the Go API, and adding `extra` to a group gives `deploy, extra, healthy`. So a scenario's order always comes from its own literal, and steps are reused as **groups**, placed whole:
 
 ```cue
 _up: test.#Group & {
@@ -173,7 +173,7 @@ _up: test.#Group & {
 }}
 ```
 
-A group runs its steps in its own order, and reports them as `up.deploy`, `up.healthy`. A group is marked with `test.#Group` rather than recognised by shape, since an empty provider call and an empty group look the same. The runner refuses a scenario or group whose steps were unified from more than one literal (`_up & {extra: ...}`), naming the steps, rather than running them in an order nobody wrote.
+A group runs its steps in its own order, and reports them as `up.deploy`, `up.healthy`. A group is marked with `test.#Group` rather than recognised by shape, since an empty provider call and an empty group look the same. The runner refuses a scenario or group whose steps were unified from more than one literal (`_up & {extra: ...}`), naming the struct, rather than running them in an order nobody wrote. It tells the two apart by counting the conjuncts that declare fields (`Value.Expr`); a spike flagged exactly the extended and grown cases and none of the single-literal ones, including a group referenced by name.
 
 The case's other fields follow the unit cases: `@label(...)`, `@pending(reason)`, and hidden fields shared across scenarios in a file. Each scenario is automatically labelled `scenario`.
 
@@ -335,13 +335,13 @@ Where the base cannot leave room (a manifest loaded from a file, below, is all c
 | `#Merge & {in, with}` | `.out` is `in` with `with`'s fields replacing its own, one level deep; `null` removes a field |
 | `#Override & {in, components?, policies?, metadata?, add?}` | `.out` is an Application with components and policies matched by name, traits by type, properties merged with `#Merge`; `null` removes; `add: {components?, policies?}` adds new ones |
 
-CUE has no recursion, so there is no general deep merge: `#Override` knows the Application's shape, and anything else is `#Merge` a level at a time. `#Override` fails on a name the input does not have, naming it, rather than ignoring a typo or quietly adding a component (see open question 13); adding is asked for with `add`.
+CUE has no recursion, so there is no general deep merge: `#Override` knows the Application's shape, and anything else is `#Merge` a level at a time. `#Override` fails on a name the input does not have, rather than ignoring a typo or quietly adding a component, using CUE's `error()` builtin: `component wbe is not in the input`. Adding is asked for with `add`.
 
 ### Manifests from files
 
 A scenario can use the YAML a team already has, read either when the file is evaluated or when the scenario runs.
 
-**At evaluation, with CUE's own `@embed`.** `vela def test` evaluates each test file with its directory as the module root and CUE's embed interpreter on, so standard embedding works with no `cue.mod` on disk:
+**At evaluation, with CUE's own `@embed`.** `vela def test` builds each test file's instance itself, with cuex's packages as its imports, its directory as the module root and CUE's embed interpreter on, so standard embedding works with no `cue.mod` on disk. A spike of this loader change passes the `cuetest` and `ginkgotest` suites and all 656 shipped definition tests unchanged, and evaluates an embedded file, a glob and a comprehension over it in unit cases. Since unit cases gain from it as much as scenarios, it can land on its own, ahead of them:
 
 ```cue
 @extern(embed)
@@ -527,9 +527,9 @@ vela cuex package test --e2e --context k3d-dev --e2e-registry k3d-registry.local
 | `#PodsReady`, `#Logs`, `#Exec` | Pods found through the component's workloads, as `vela logs` and `vela exec` find them; the `log` and `exec` subresources |
 | `#HTTP` | The API server's service proxy (`services/<name>:<port>/proxy`), the Service found among the component's resources |
 | `#Sink`, `#Received` | A small receiver image built from this repo, a Deployment and Service per sink, recorded requests read back through the service proxy |
-| `#Group`, the order check | Runner; whether a struct came from more than one literal is read from the value's expression (`Value.Expr`), to be confirmed in milestone 3 |
+| `#Group`, the order check | Runner; whether a struct came from more than one literal is read from the value's expression (`Value.Expr`) |
 | `#App`, `#Component`, `#Trait`, `#Policy`, handles, `#Merge`, `#Override` | Plain CUE in `schema.cue`; nothing in Go |
-| `@embed` | A `kubevela/pkg` cuex compile option (say `WithEmbedRoot(dir)`) that gives the instance a directory and module root and adds CUE's embed interpreter; `CompileStringWithOptions` today builds a rootless instance in a plain context, where embedding fails with `cannot embed files when not in a module`. Loading through `cue/load` instead is not an option: it cannot see cuex's packages |
+| `@embed` | The test loader builds each file's instance itself rather than through `CompileStringWithOptions` (which builds a rootless one, where embedding fails with `cannot embed files when not in a module`): cuex's imports, the file's directory as root, CUE's embed interpreter. About 30 lines in `pkg/definition/cuetest/load.go`; no `kubevela/pkg` change. `cue/load` is not an option: it cannot see cuex's packages |
 | `#Load`, `#ApplyFiles` | Runner, reading files relative to the test file |
 | `--dry-run` | The scenario loader and the step ordering, without the provider calls |
 | `@as` | A per-call impersonating client |
@@ -668,7 +668,7 @@ fluxcd: test.#EnableAddon & {$params: path: "."} @before()
 		}]}}
 		running: test.#WaitFor & {$params: object: _app & {status: status: "running"}}
 		release: test.#WaitFor & {$params: object: {
-			apiVersion: "helm.toolkit.fluxcd.io/v2", kind: "HelmRelease", metadata: name: "podinfo"
+			apiVersion: "helm.toolkit.fluxcd.io/v2beta1", kind: "HelmRelease", metadata: name: "podinfo"
 			status: conditions: [{type: "Ready", status: "True"}] @contains()
 		}}
 	}
@@ -790,7 +790,7 @@ The proposal takes Chainsaw's model (a step is an action or a polling assertion 
 | --- | --- | --- |
 | 1 | This KEP agreed, open questions settled | Review |
 | 2 | Polling, reconcile and namespace helpers moved out of `test/e2e-framework`, Go suites unchanged | Existing e2e suites green |
-| 3 | `#Scenario`, `#Group` and the order check, kube steps, `#WaitFor`/`#WaitGone`/`#Holds`, `#WaitHealthy`/`#WaitStep`/`#WaitComponent`, `#WaitResources`/`#WaitNoResources`, `hold`, `#Label`/`#Annotate`/`#Reconcile`/`#RestartWorkflow`/`#Publish`, `@embed` (with the `kubevela/pkg` option), `#Load`/`#ApplyFiles`, target checks, cleanup, failure output, `--e2e`, `--dry-run` | Three specs from `test/e2e-test` ported and run on k3d; a scenario extending a base refused by `--dry-run` |
+| 3 | `#Scenario`, `#Group` and the order check, kube steps, `#WaitFor`/`#WaitGone`/`#Holds`, `#WaitHealthy`/`#WaitStep`/`#WaitComponent`, `#WaitResources`/`#WaitNoResources`, `hold`, `#Label`/`#Annotate`/`#Reconcile`/`#RestartWorkflow`/`#Publish`, `@embed`, `#Load`/`#ApplyFiles`, target checks, cleanup, failure output, `--e2e`, `--dry-run` | Three specs from `test/e2e-test` ported and run on k3d; a scenario extending a base refused by `--dry-run` |
 | 4 | `#App`/`#Component`/`#Trait`/`#Policy` and handles, `#Merge`/`#Override`, `#UpdateComponent`/`#AddTrait`/`#RemoveTrait`, `#Suspend`/`#Resume`/`#Terminate`/`#Rollback`, `#PodsReady`/`#HTTP`/`#Logs`/`#Exec`, `#Sink`/`#Received` | The three application examples above run on k3d |
 | 5 | `#Refused`, `@as`, snapshot and restore, `--e2e-replace`; install steps for CUE definitions and addons, with upgrade from a release to a path | `test/e2e-addon-test/addon_readiness_test.go` ported; an addon upgraded from its catalog release to the working tree |
 | 6 | `#ApplyModule`/`#UpgradeModule`/`#DeleteModule`, `ginkgotest.DescribeScenarios`, parallel runs, a CI job on k3d | `vela-go-definitions`' `test/e2e` YAML suite ported to scenarios, run from its Go suite |
@@ -814,5 +814,5 @@ Milestones 7 and 8 follow their KEPs; 2 to 6 depend on nothing unshipped.
 10. **How `#HTTP` reaches a component.** The API server's service proxy (proposed) needs no pod and works on any cluster the runner can reach, but carries plain HTTP only and goes through the API server's own timeouts. A short-lived probe pod handles any protocol and calls the Service as a neighbour would, but needs an image, scheduling, and cleanup. The same image question applies to `#Sink`: does an air-gapped cluster get `--e2e-image-registry`, or is mirroring left to the user?
 11. **Where application scenarios live.** A team testing its own applications has no definitions directory. Do they run `vela def test --e2e` on a folder of `*_e2e_test.cue`, or does this want `vela test` (or `vela app test`), sharing the runner? This leans on question 4.
 12. **Typed builders generated from definitions.** `#Component` cannot check `properties`. `vela def test` could generate a closed builder per definition (`#Webservice` from its `parameter`, and the same for a defkit module's output), so a misspelled property fails at evaluation. Is that worth a generation step, and where do the generated builders live?
-13. **`#Override`'s error for a misspelled name.** In the prototype, rejecting an unknown component in CUE failed with an error about `traits`, not the misspelled name. Either the helper is reworked until CUE names the typo, or the runner checks overrides in Go before evaluation and says `component "wbe" not in testdata/app.yaml`.
+13. ~~`#Override`'s error for a misspelled name.~~ Settled: CUE's `error()` builtin names it (`component wbe is not in the input`).
 14. **Plain `cue` and editors.** Publishing the `vela/*` schemas as a CUE module at a dotted path would let plain `cue eval` read scenarios, at the price of two import paths for one package. `vela def lsp` already resolves `vela/*`, and `--dry-run` covers checking, so this is proposed as not needed.
