@@ -37,6 +37,7 @@ import (
 	crateprovider "github.com/oam-dev/kubevela/pkg/cue/cuex/providers/crate"
 	velaregistry "github.com/oam-dev/kubevela/pkg/cue/cuex/providers/registry"
 	velaconfig "github.com/oam-dev/kubevela/pkg/cue/cuex/providers/velaconfig"
+	"github.com/oam-dev/kubevela/pkg/definition/structured"
 	"github.com/oam-dev/kubevela/pkg/utils/kubeconfig"
 	"github.com/oam-dev/kubevela/pkg/workflow/providers/config"
 	"github.com/oam-dev/kubevela/pkg/workflow/providers/helm"
@@ -86,6 +87,9 @@ func WorkflowPackages() []cuexruntime.Package {
 		// two places and the provider's own ProviderName in a third.
 		addonprovider.Package,
 		crateprovider.Package,
+		// The vela/definition schema is read only while a definition is
+		// authored: lowering removes the import before anything renders it.
+		runtime.Must(cuexruntime.NewInternalPackage(structured.PackageName, structured.Schema, nil)),
 		// SourceDefinitions compile against this compiler too - vela def render,
 		// the SDK generator and dry-run all reach it - so the packages a source
 		// may import belong here as well as in WorkloadCompiler.

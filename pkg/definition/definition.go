@@ -49,6 +49,7 @@ import (
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	velacue "github.com/oam-dev/kubevela/pkg/cue"
 	"github.com/oam-dev/kubevela/pkg/definition/cachekey"
+	"github.com/oam-dev/kubevela/pkg/definition/structured"
 	"github.com/oam-dev/kubevela/pkg/oam"
 	"github.com/oam-dev/kubevela/pkg/oam/util"
 	"github.com/oam-dev/kubevela/pkg/utils"
@@ -480,7 +481,16 @@ func ValidDefinitionTypes() []string {
 
 // FromCUEString converts cue string into Definition
 func (def *Definition) FromCUEString(cueString string, _ *rest.Config) error {
-	// cuectx := cuecontext.New()
+	lowered, ok, err := structured.Lower(cueString)
+	if ok {
+		if err != nil {
+			return err
+		}
+		if err := checkStructured(cueString); err != nil {
+			return err
+		}
+		cueString = lowered
+	}
 	f, err := parser.ParseFile("-", cueString, parser.ParseComments)
 	if err != nil {
 		return err
@@ -549,6 +559,20 @@ func (def *Definition) FromCUEString(cueString string, _ *rest.Config) error {
 		return def.FromCUE(&inst, imp+"\n"+templateString)
 	}
 	return def.FromCUE(&inst, templateString)
+}
+
+// checkStructured checks a definition written against vela/definition with the
+// schema, before lowering discards the schema's types.
+func checkStructured(src string) error {
+	withContext, err := structured.WithContext(src)
+	if err != nil {
+		return err
+	}
+	v, err := providers.DefaultCompiler.Get().CompileStringWithOptions(context.Background(), withContext, cuex.DisableResolveProviderFunctions{})
+	if err != nil {
+		return err
+	}
+	return v.Validate()
 }
 
 // SearchDefinition search the Definition in k8s by traversing all possible results across types or namespaces
