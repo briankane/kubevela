@@ -30,6 +30,7 @@ import (
 
 	"github.com/oam-dev/kubevela/pkg/definition"
 	"github.com/oam-dev/kubevela/pkg/definition/cuetest"
+	"github.com/oam-dev/kubevela/pkg/definition/structured"
 )
 
 func TestMain(m *testing.M) {
@@ -43,6 +44,19 @@ const shipped = "../../../vela-templates/definitions/internal"
 // Each port in testdata/shipped passes the shipped definition's own tests and
 // lowers to the same definition, template aside.
 func TestShippedPorts(t *testing.T) {
+	for _, mode := range []struct {
+		name string
+		mode structured.Strategy
+	}{{"lowering", structured.Lowering}, {"conversion", structured.Conversion}} {
+		t.Run(mode.name, func(t *testing.T) {
+			structured.Mode = mode.mode
+			defer func() { structured.Mode = structured.Lowering }()
+			shippedPorts(t)
+		})
+	}
+}
+
+func shippedPorts(t *testing.T) {
 	ports, err := filepath.Glob("testdata/shipped/*.cue")
 	require.NoError(t, err)
 	require.NotEmpty(t, ports)

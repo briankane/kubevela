@@ -481,7 +481,11 @@ func ValidDefinitionTypes() []string {
 
 // FromCUEString converts cue string into Definition
 func (def *Definition) FromCUEString(cueString string, _ *rest.Config) error {
-	lowered, ok, err := structured.Lower(cueString)
+	lower := structured.Lower
+	if structured.Mode == structured.Conversion {
+		lower = func(src string) (string, bool, error) { return structured.Convert(src, compileDefinition) }
+	}
+	lowered, ok, err := lower(cueString)
 	if ok {
 		if err != nil {
 			return err
@@ -559,6 +563,10 @@ func (def *Definition) FromCUEString(cueString string, _ *rest.Config) error {
 		return def.FromCUE(&inst, imp+"\n"+templateString)
 	}
 	return def.FromCUE(&inst, templateString)
+}
+
+func compileDefinition(src string) (cue.Value, error) {
+	return providers.DefaultCompiler.Get().CompileStringWithOptions(context.Background(), src, cuex.DisableResolveProviderFunctions{})
 }
 
 // checkStructured checks a definition written against vela/definition with the

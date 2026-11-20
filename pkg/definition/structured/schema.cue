@@ -16,7 +16,7 @@ package definition
 	// final refuses any definition extending this one adding to it.
 	final: *false | bool
 	// value is what the definition reads: params.<name>.value.
-	value: type
+	value?: type
 	if default != _|_ {
 		value: *default | type
 	}
