@@ -730,6 +730,12 @@ vela def test --e2e --kwok --upgrade-from 1.11.1 ./upgrade     # to the working 
 vela def test --e2e --kwok --upgrade-from . --upgrade-to 1.11.1 ./upgrade
 ```
 
+A trial on KWOK ran five upgrade scenarios from 1.11.1 to upstream master (a running app, a trait's change,
+apply-once, a suspended workflow, a pinned definition revision): `before` halves 7s in parallel, one upgrade
+46s, `after` halves 34s in parallel; all passed. Restarting per scenario would have spent about 4 minutes on
+upgrades alone. It also showed that "the workload did not change" means its spec, not its generation: the upgrade
+writes owner labels onto every workload once, which bumps the generation without a rollout.
+
 ### `controller`
 
 ```cue
