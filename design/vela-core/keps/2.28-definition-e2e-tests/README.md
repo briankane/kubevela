@@ -765,6 +765,140 @@ naming: test.#InstallPackage & {$params: path: "."} @before()
 }
 ```
 
+### Porting a Go spec: two from `test/e2e-application-test`
+
+Two real specs, ported as they stand. The first tests a definition, the second an application feature.
+
+#### A trait: `json-patch` (`trait_test.go`)
+
+The Go spec reads `docs/examples/traits/json-patch/example.yaml`, creates it in a fresh namespace, then polls the Deployment by its rendered name:
+
+```go
+app, err := readAppFromFile("../../docs/examples/traits/json-patch/example.yaml")
+app.SetNamespace(namespace)
+Expect(k8sClient.Create(ctx, app)).Should(Succeed())
+Eventually(func(g Gomega) {
+	deploy := &appsv1.Deployment{}
+	g.Expect(k8sClient.Get(ctx, types.NamespacedName{Namespace: namespace, Name: "busybox"}, deploy)).Should(Succeed())
+	g.Expect(deploy.Spec.Replicas).Should(Equal(ptr.To(int32(3))))
+	g.Expect(deploy.Spec.Template.ObjectMeta.Labels["pod-label-key"]).Should(Equal("pod-label-modified-value"))
+	g.Expect(deploy.Spec.Template.ObjectMeta.Labels["to-delete-label-key"]).ShouldNot(Equal("to-delete-label-value"))
+	g.Expect(len(deploy.Spec.Template.Spec.Containers)).Should(Equal(2))
+	g.Expect(deploy.Spec.Template.Spec.Containers[1].Name).Should(Equal("busybox-sidecar"))
+	g.Expect(deploy.Spec.Template.Spec.Containers[1].Image).Should(Equal("busybox:1.34"))
+	g.Expect(deploy.Spec.Template.Spec.Containers[1].Command).Should(Equal([]string{"sleep", "864000"}))
+}, 60*time.Second).Should(Succeed())
+```
+
+The scenario sits beside the trait, as `vela-templates/definitions/internal/trait/json-patch_e2e_test.cue`, next to the unit cases in `json-patch_test.cue`:
+
+```cue
+import "vela/test"
+
+_busybox: test.#App & {
+	name: "busybox"
+	components: busybox: test.#Component & {
+		type: "webservice"
+		properties: {
+			image: "busybox"
+			cmd: ["sleep", "86400"]
+			labels: {"pod-label-key": "pod-label-value", "to-delete-label-key": "to-delete-label-value"}
+		}
+		traits: patch: test.#Trait & {
+			type: "json-patch"
+			properties: operations: [
+				{op: "add", path: "/spec/replicas", value: 3},
+				{op: "replace", path: "/spec/template/metadata/labels/pod-label-key", value: "pod-label-modified-value"},
+				{op: "remove", path: "/spec/template/metadata/labels/to-delete-label-key"},
+				{op: "add", path: "/spec/template/spec/containers/1", value: {
+					name: "busybox-sidecar", image: "busybox:1.34", command: ["sleep", "864000"]
+				}},
+			]
+		}
+	}
+}
+
+"json-patch reshapes the Deployment the controller applies": test.#Scenario & {
+	steps: {
+		deploy: _busybox.#Deploy
+		patched: test.#WaitResources & {$params: {
+			app: "busybox", component: "busybox", kind: "Deployment", count: 1, timeout: "60s"
+			each: spec: {
+				replicas: 3
+				template: {
+					metadata: labels: {"pod-label-key": "pod-label-modified-value", "to-delete-label-key"?: _|_}
+					spec: containers: [{}, {name: "busybox-sidecar", image: "busybox:1.34", command: ["sleep", "864000"]}]
+				}
+			}
+		}}
+	}
+}
+```
+
+The closed list `[{}, {...}]` is the length check (the unit matcher fixes a list's length unless it ends in `...`), and `"to-delete-label-key"?: _|_` says the label is gone, which is stricter than the Go spec: it only checked the label no longer held its old value. The namespace, its cleanup and the 60-second poll are the runner's.
+
+Ported, it also shows a layering problem the Go spec hid: every one of these assertions is already a unit case in `json-patch_test.cue`, which renders the same operations offline in milliseconds. What only a cluster proves is that the controller applies the trait's patch to the workload it dispatches. Once the unit cases cover the operations, the scenario can shrink to one of them (`replicas: 3`). `json-merge-patch` ports the same way.
+
+#### An application feature: `dependsOn` on a failing component (`application_test.go`)
+
+The Go spec applies `testdata/app/app_component_depends_on_fail.yaml`, sleeps for 30 seconds, then reads the workflow's step list by hand:
+
+```go
+applyApp(ctx, namespaceName, "app_component_depends_on_fail.yaml", &app)
+time.Sleep(30 * time.Second)
+Eventually(func() bool {
+	// get the app, then walk testApp.Status.Workflow.Steps:
+	//   "failing-database" must be Failed; "dependent-backend" must not be Succeeded
+	...
+}, 120*time.Second, 5*time.Second).Should(BeTrue())
+Expect(testApp.Status.Phase).ShouldNot(Equal(oamcomm.ApplicationRunning))
+```
+
+```cue
+import "vela/test"
+
+_app: test.#App & {
+	name: "app-component-depends-on-fail"
+	components: {
+		"failing-database": test.#Component & {
+			type: "webservice"
+			properties: {image: "", ports: [{port: 3306, expose: false}]}
+		}
+		"dependent-backend": test.#Component & {
+			type: "webservice"
+			dependsOn: ["failing-database"]
+			properties: {image: "nginx:1.20", ports: [{port: 8080, expose: false}]}
+		}
+	}
+}
+
+"dependsOn holds a component back while its dependency fails": test.#Scenario & {
+	steps: {
+		deploy: _app.#Deploy
+		failed: test.#WaitStep & {$params: {app: _app.name, step: "failing-database", phase: "failed"}}
+		held: test.#WaitResources & {$params: {
+			app: _app.name, component: "dependent-backend", kind: "Deployment", count: 0, hold: "30s"
+		}}
+		notRunning: test.#WaitFor & {$params: object: {
+			apiVersion: "core.oam.dev/v1beta1", kind: "Application"
+			metadata: name: _app.name
+			status: status: !="running"
+		}}
+	}
+}
+```
+
+`held` replaces the sleep with the claim the sleep stood in for: once the dependency has failed, nothing of `dependent-backend` appears for 30 seconds. That is also what a user sees, which the step phase is only a proxy for.
+
+#### What porting found
+
+| In the Go spec | Effect | In the scenario |
+| --- | --- | --- |
+| `time.Sleep(30 * time.Second)` before polling | 30 seconds spent on every run, and still no proof anything stayed blocked | `hold: "30s"` after the failure is seen |
+| `if testApp.Status.Workflow != nil { ... }` around the checks | The success spec's step checks are skipped, and it passes, when there is no workflow status | `#WaitStep` fails when the step is not there |
+| `Name: "busybox"` in a `Get` | Breaks if the definition names its Deployment differently | `component: "busybox"`, found from the ResourceTracker |
+| 60 lines of namespace setup, teardown and polling per file | | The runner's |
+
 ## Alternatives
 
 | Option | For | Against |
