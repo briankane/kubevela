@@ -1,9 +1,11 @@
 package definition
 
+@go(sdk)
+
 // #Parameter is one property of the definition's users, keyed by its name.
 #Parameter: {
 	// type is the CUE type of the value, with any constraints: int & >0.
-	type!: _
+	type!: _ @go(,type=any)
 	description?: string
 	// required means a user must set it; a parameter with a default never is.
 	required: *false | bool
@@ -16,7 +18,7 @@ package definition
 	// final refuses any definition extending this one adding to it.
 	final: *false | bool
 	// value is what the definition reads: params.<name>.value.
-	value?: type
+	value?: type @go(-)
 	if default != _|_ {
 		value: *default | type
 	}
@@ -30,18 +32,18 @@ package definition
 
 #Output: {
 	// when, if given, decides whether the output is rendered.
-	when?:    bool
+	when?:    bool @go(,type=any)
 	resource: #Resource
 }
 
 #Status: {
-	healthy?: bool
-	message?: string
+	healthy?: bool   @go(,type=any)
+	message?: string @go(,type=any)
 	details?: [string]: _
 }
 
 // #Context is open: the controller fills it at render time.
-#Context: {...}
+#Context: {...} @go(-)
 
 #Common: {
 	description!: string
@@ -49,7 +51,7 @@ package definition
 	labels?: [string]:      string
 	annotations?: [string]: string
 	extends?:  string
-	abstract?: bool
+	abstract?: bool @go(,optional=nillable)
 	params: [string]: #Parameter
 	outputs?: [string]: #Output
 	status?: #Status
@@ -59,7 +61,7 @@ package definition
 
 #Component: {
 	#Common
-	podDisruptive?: bool
+	podDisruptive?: bool @go(,optional=nillable)
 	workload: {
 		// definition defaults to the resource's apiVersion and kind when they are literals.
 		definition?: {apiVersion: string, kind: string}
@@ -70,12 +72,12 @@ package definition
 
 #Trait: {
 	#Common
-	podDisruptive?:   bool
+	podDisruptive?:   bool @go(,optional=nillable)
 	stage?:           "PreDispatch" | "DefaultDispatch" | "PostDispatch"
 	appliesTo?:       [...string]
 	conflictsWith?:   [...string]
 	workloadRefPath?: string
 	patch?: {...}
 	patchOutputs?: [string]: {...}
-	errors?: [...string]
+	errors?: [...string] @go(,type=any)
 }
