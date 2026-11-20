@@ -428,13 +428,56 @@ Each kind of artefact is installed, upgraded and removed by the actions named fo
 | --- | --- | --- | --- |
 | CUE definitions | `#DefApply`, `#DefDel` | `vela def apply`, `vela def del` | `paths`; applying again is the upgrade |
 | defkit module | `#DefApplyModule` | `vela def apply-module` | `path`, or `module: "github.com/acme/defs@v1.2.0"`; `prefix?`, `types?`. Applying again is the upgrade; the CLI has no delete, so removal is the scenario's cleanup |
-| Addon | `#AddonEnable`, `#AddonUpgrade`, `#AddonDisable`, `#AddonRegistryAdd` | `vela addon enable`, `upgrade`, `disable`, `registry add` | `path`, or `name` and `version` from a registry; `parameter?`, `instance?` (KEP-2.22), `clusters?` |
+| Addon | `#AddonPush`, `#AddonEnable`, `#AddonUpgrade`, `#AddonDisable`, `#AddonRegistryAdd` | `vela addon push`, `enable`, `upgrade`, `disable`, `registry add` | `path`, or `name`, `version` and `registry`; `parameter?`, `instance?` (KEP-2.22), `clusters?` |
 | Module | `#ModulePublish`, `#ModuleDeploy`, `#ModuleRegistryAdd` | `vela module publish`, `deploy`, `registry add` | Publish: `path`, `registry?`, `version?`, `force?`. Deploy: `module`, `registry?`, `version?`, `clusters?`, `clusterSelector?`, `allowEmpty?` |
-| CueX package | `#PackagePush`, then `kube.#Apply` of the `Package` | `vela cuex package push`, then applying the `Package` (KEP-2.25) | `path`, `ref?` (default: the project under `--e2e-registry`) |
-
-`--e2e-registry` names the OCI registry that `#ModulePublish` and `#PackagePush` push to from a path (a k3d registry is the expected case), so the controller pulls as it would in production.
+| CueX package | `#PackagePush`, then `kube.#Apply` of the `Package` | `vela cuex package push`, then applying the `Package` (KEP-2.25) | `path`, `registry` |
 
 `#AddonUpgrade` takes `to` with the same source fields, so the most useful compatibility test an addon can have is two lines: enable the released version, upgrade `to: path: "."`. The same action with an older `to` is a downgrade test; with the same source and a new `parameter` it changes the addon's parameters. A module upgrades by changing `version` on its component with `#UpdateComponent`, which is how a user upgrades one.
+
+#### Registries
+
+Addons, modules and packages all reach the cluster through a registry, so a scenario starts one of its own rather than needing one to exist. `test.#Registry` is a step, usually a `@before` hook, that runs a registry in the scenario's namespace and registers it with `vela` under `name`, as `vela addon registry add` and `vela module registry add` would. Every push and install in the file then names that registry, and nothing leaves the cluster.
+
+| Field | Is |
+| --- | --- |
+| `name` | What steps refer to it by (`registry: "e2e"`), and its name in `vela`'s registry config |
+| `type` | `"oci"` (default) or `"helm"`: an OCI distribution registry, or ChartMuseum |
+| `for?` | Which registry configs it is added to: `addon`, `module`, `package`; all by default |
+| `$returns` | `url`, the in-cluster endpoint stored in the config, e.g. `http://e2e.<ns>.svc:5000` |
+
+| Action | CLI | Does |
+| --- | --- | --- |
+| `#AddonPush` | `vela addon push` | Packages an addon `path` and pushes it to `registry`, at the version in its `metadata.yaml` or `version?` |
+| `#ModulePublish` | `vela module publish` | As before, to `registry` |
+| `#PackagePush` | `vela cuex package push` | As before, to `registry` |
+
+Released versions come from the same place: `#AddonPush & {from: {registry: "kubevela", name: "fluxcd", version: "2.3.0"}}` copies a published addon into the scenario's registry first, so an upgrade test is a scenario-local pair of versions and does not depend on the catalog being reachable or unchanged.
+
+```cue
+registry: test.#Registry & {name: "e2e"} @before()
+
+"aws-s3 upgrades from its released version": test.#Scenario & {
+	steps: {
+		released: test.#AddonPush & {from: {registry: "kubevela", name: "aws-s3", version: "1.4.0"}, registry: "e2e"}
+		current:  test.#AddonPush & {path: ".", registry: "e2e"}
+
+		enable: test.#AddonEnable & {name: "aws-s3", version: "1.4.0", registry: "e2e"}
+		ready: test.#Eventually & {actual: enable.$returns.application, should: test.#BeHealthy}
+
+		upgrade:  test.#AddonUpgrade & {name: "aws-s3", to: {version: current.$returns.version, registry: "e2e"}}
+		upgraded: test.#Eventually & {actual: enable.$returns.application, should: test.#BeHealthy}
+	}
+}
+```
+
+Installing from a `path` is the shortcut (no registry, as `vela addon enable ./dir` is); pushing first is the test that the packaged addon, its chart and the registry's index say what the source does.
+
+What this does not cover yet, on purpose:
+
+- **Credentials.** The mock serves plain HTTP with no auth, which module registries allow only without credentials. Registries that need a token, and the Secrets carrying it, need TLS and a CA the controller trusts; they are open question 7.
+- **Git registries** (`git`, `gitlab`, `gitee`). These would need a git server in the cluster; `path` covers what most of them are used for in a test.
+
+`--e2e-registry <name>=<url>` swaps a mock for a real registry, so CI can point `e2e` at a k3d or cloud registry without editing the file.
 
 #### What an addon or a module made
 
@@ -574,8 +617,8 @@ vela def test --e2e --context k3d-dev --keep --focus-file web_e2e_test.cue:12 ./
 # an addon's scenarios, allowed to replace the version already on the cluster
 vela def test --e2e --context k3d-dev --e2e-replace ./addons/aws-s3
 
-# a package project's scenarios, pushing the build to the k3d registry
-vela cuex package test --e2e --context k3d-dev --e2e-registry k3d-registry.localhost:5000
+# a package project's scenarios, with the file's "e2e" registry swapped for the k3d one
+vela cuex package test --e2e --context k3d-dev --e2e-registry e2e=http://k3d-registry.localhost:5000
 ```
 
 `ginkgotest` gains `DescribeScenarios(path, opts...)` with `WithKubeconfig`, so a Go suite runs scenario files as specs, in parallel under `ginkgo -p`, beside its Go specs. KubeVela's own suites can then move a spec at a time where the scenario reads better.
@@ -601,6 +644,8 @@ vela cuex package test --e2e --context k3d-dev --e2e-registry k3d-registry.local
 | `#Pods`, `#Logs`, `#Exec` | Pods found through the component's workloads, as `vela logs` and `vela exec` find them; the `log` and `exec` subresources |
 | `#HTTP` | The API server's service proxy (`services/<name>:<port>/proxy`), the Service found among the component's resources |
 | `#Sink`, `#Requests` | A small receiver image built from this repo, a Deployment and Service per sink, recorded requests read back through the service proxy |
+| `#Registry` | A `registry:2` or ChartMuseum Deployment and Service per registry, entries added through the same code as `vela addon registry add` and `vela module registry add` and removed at cleanup; the runner reaches it through a port-forward (open question 10) |
+| `#AddonPush` | `pkg/addon`'s `PushCmd`, with `from` pulling through the named registry first |
 | `#Group`, the order check | Runner; whether a struct came from more than one literal is read from the value's expression (`Value.Expr`) |
 | `#App`, `#Component`, `#Trait`, `#Policy`, handles, `#Merge`, `#Override` | Plain CUE in `schema.cue`; nothing in Go |
 | `@embed` | The test loader builds each file's instance itself rather than through `CompileStringWithOptions` (which builds a rootless one, where embedding fails with `cannot embed files when not in a module`): cuex's imports, the file's directory as root, CUE's embed interpreter. About 30 lines in `pkg/definition/cuetest/load.go`; no `kubevela/pkg` change. `cue/load` is not an option: it cannot see cuex's packages |
@@ -1232,7 +1277,7 @@ The proposal takes Chainsaw's model (a step is an action or a polling assertion 
 | 4 | `#App`/`#Component`/`#Trait`/`#Policy` and handles, `#Merge`/`#Override`, `#UpdateComponent`/`#AddTrait`/`#RemoveTrait`, `#WorkflowSuspend`/`#WorkflowResume`/`#WorkflowTerminate`/`#WorkflowRestart`/`#WorkflowRollback`, `#Pods`/`#BeReady`/`#HTTP`/`#Logs`/`#Exec`, `#Sink`/`#Requests` | The three application examples above run on k3d |
 | 5 | `#Succeed`/`#MatchError` on actions, `@as`, snapshot and restore, `--e2e-replace`; definition and addon actions, with upgrade from a release to a path, and the `#Addon` handle | `test/e2e-addon-test/addon_readiness_test.go` ported; an addon upgraded from its catalog release to the working tree |
 | 6 | `#DefApplyModule`, `ginkgotest.DescribeScenarios`, parallel runs, a CI job on k3d | `vela-go-definitions`' `test/e2e` YAML suite ported to scenarios, run from its Go suite |
-| 7 | `#ModulePublish`/`#ModuleDeploy`/`#ModuleRegistryAdd`, `#Owned`, `#Resolution`, `--e2e-registry` | A module with two lines published from a path and deployed on k3d: Form 3 renders from its line, a bare name and a two-segment reference are refused, an unconfigured registry is refused; the deprecation checks follow KEP-2.20's line lifecycle |
+| 7 | `#Registry`, `#AddonPush`, `#ModulePublish`/`#ModuleDeploy`/`#ModuleRegistryAdd`, `#Owned`, `#Resolution`, `--e2e-registry` | A module with two lines published from a path and deployed on k3d: Form 3 renders from its line, a bare name and a two-segment reference are refused, an unconfigured registry is refused; the deprecation checks follow KEP-2.20's line lifecycle |
 | 8 | `#PackagePush`, `vela cuex package test --e2e` | With KEP-2.25: a library, a WebAssembly and a server package installed from a path and used by a definition |
 | 9 | Docs: a page beside "Testing CUE Definitions", an end-user page on testing applications, and the defkit testing page's E2E section rewritten around scenarios | Docs review |
 
@@ -1240,15 +1285,16 @@ Milestone 8 follows KEP-2.25, and milestone 7's deprecation checks follow KEP-2.
 
 ## Open questions
 
-1. ~~`$params` everywhere, or sugar?~~ Settled: actions are provider calls and take `$params`; checks are the runner's and take `actual` and `should` at the top level, as Gomega's sentence reads. Handles take theirs at the top level too.
+1. ~~`$params` everywhere, or sugar?~~ Settled: everything takes its fields at the top level. Actions mirror them into `$params`, which the provider reads and which still works; checks are the runner's and take `actual` and `should` as Gomega's sentence reads. `vela/kube` keeps `$params` for now.
 2. ~~Does `#AddonEnable` wait for the addon's Application?~~ Settled: it returns when `vela addon enable` would, and readiness is a check, `#Eventually` on its `$returns.application`, like anything else.
 3. **Multi-cluster.** A `cluster` field on each step from the start, or later? The multicluster suite is the biggest Go suite that would benefit.
 4. **One command or two?** `vela def test --e2e`, or a separate `vela def e2e`, given the target and safety flags apply only to scenarios.
 5. **KEP-2.11.** Its draft predates the shipped `vela def test`; should this KEP fold into a refreshed 2.11 rather than stand beside it?
 6. **Which of KubeVela's own Go suites move**, if any, once milestone 6 lands.
-7. **A local package needs a registry.** `--e2e-registry` pointing at a k3d registry is simple and honest (the controller pulls as it would in production). The alternative, the runner starting a throwaway in-cluster registry, needs no setup but is more to build and to clean up.
+7. **Registries with credentials.** `#Registry` serves plain HTTP with no auth, which covers pushing and pulling but not the token path: Secrets referenced from the registry config, rotation, a wrong token's error. Testing that needs the mock to serve TLS with a CA the controller and the runner trust. Worth it from the start, or once someone needs it?
 8. **`--e2e-replace` on a shared cluster.** Reinstalling the previous version afterwards is best effort: an upgrade with a one-way effect (a line removed and deprecated) cannot be fully undone. Should `--e2e-replace` be refused outside `--e2e-allow-context`, or is the flag warning enough?
 9. **A defkit builder for scenarios?** Go-first authors may prefer `defkit.Scenario(...)` emitting the same CUE, as defkit emits definitions. The CUE builders and handles cover most of what it would give; worth it only if CUE scenarios still prove a barrier in the `vela-go-definitions` port.
+10. **Reaching the mock from the runner.** The controller reaches `#Registry` by its Service name; the runner, on the host, cannot resolve it, and must push to it and, for `#AddonEnable`, pull from it with the same URL the config stores. The plan is a port-forward the runner dials that host through, which works only if `pkg/addon`, `pkg/module` and the package code let the caller supply the HTTP transport. Not yet spiked.
 10. **How `#HTTP` reaches a component.** The API server's service proxy (proposed) needs no pod and works on any cluster the runner can reach, but carries plain HTTP only and goes through the API server's own timeouts. A short-lived probe pod handles any protocol and calls the Service as a neighbour would, but needs an image, scheduling, and cleanup. The same image question applies to `#Sink`: does an air-gapped cluster get `--e2e-image-registry`, or is mirroring left to the user?
 11. **Where application scenarios live.** A team testing its own applications has no definitions directory. Do they run `vela def test --e2e` on a folder of `*_e2e_test.cue`, or does this want `vela test` (or `vela app test`), sharing the runner? This leans on question 4.
 12. **Typed builders generated from definitions.** `#Component` cannot check `properties`. `vela def test` could generate a closed builder per definition (`#Webservice` from its `parameter`, and the same for a defkit module's output), so a misspelled property fails at evaluation. Is that worth a generation step, and where do the generated builders live?
