@@ -314,7 +314,7 @@ Writing an Application out in every scenario is noise, and varying one field of 
 
 | Builder | Fields | Notes |
 | --- | --- | --- |
-| `#App` | `name`, `components`, `policies`, `workflow?` | Components and policies keyed by name; `workflow` as the Application writes it |
+| `#App` | `name`, `labels?`, `annotations?`, `components`, `policies`, `workflow?` | Components and policies keyed by name; `workflow` as the Application writes it |
 | `#Component` | `type`, `properties`, `dependsOn?`, `traits` | Traits keyed by a label of the author's choosing |
 | `#Trait`, `#Policy` | `type`, `properties`, `enabled` | `enabled: false` leaves it out |
 
@@ -839,6 +839,156 @@ naming: {
 	}
 }
 ```
+
+### A definition that imports a package moves to its next revision
+
+The whole path a platform team ships: a package, a definition importing it, an addon whose trait the app uses, then a new revision of the definition picked up by a workflow restart. The app references `shop-web@v1` with `app.oam.dev/autoUpdate`, so any reconcile moves it to the newest `1.x`; the restart is the user's way of asking for one now.
+
+```cue
+// labels/labels.cue: the CueX package project (KEP-2.25), acme.com/labels
+package labels
+
+_managed: "app.kubernetes.io/managed-by": "kubevela"
+
+#Labels: {
+	app: string
+	out: _managed & {"app.kubernetes.io/name": app}
+}
+```
+
+```cue
+// definitions/shop-web.cue
+import "acme.com/labels@v1"
+
+"shop-web": {
+	type:        "component"
+	description: "The shop's web tier."
+	attributes: {
+		version: "1.0.0"
+		workload: definition: {apiVersion: "apps/v1", kind: "Deployment"}
+	}
+}
+template: {
+	output: {
+		apiVersion: "apps/v1"
+		kind:       "Deployment"
+		metadata: labels: (labels.#Labels & {app: context.name}).out & {
+			"shop.acme.io/definition-version": "1.0.0"
+		}
+		spec: {
+			selector: matchLabels: "app.oam.dev/component": context.name
+			template: {
+				metadata: labels: "app.oam.dev/component": context.name
+				spec: containers: [{name: "web", image: parameter.image}]
+			}
+		}
+	}
+	parameter: image: string
+}
+```
+
+`testdata/shop-web-1.1.0.cue` is the same definition with `version: "1.1.0"`, the label to match, and a readiness probe.
+
+```cue
+// definitions/shop-web_e2e_test.cue
+import (
+	"vela/kube"
+	"vela/test"
+)
+
+_labels: {
+	apiVersion: "cue.oam.dev/v1alpha1"
+	kind:       "Package"
+	metadata: {name: "labels-v1", namespace: "vela-system"}
+	spec: source: {registry: "e2e", package: "labels", version: "~1.0"}
+}
+
+_revision: {
+	apiVersion: "core.oam.dev/v1beta1"
+	kind:       "DefinitionRevision"
+	metadata: namespace: "vela-system"
+}
+
+_shop: test.#App & {
+	name: "shop"
+	annotations: "app.oam.dev/autoUpdate": "true"
+	components: web: test.#Component & {
+		type: "shop-web@v1"
+		properties: image: "ghcr.io/acme/shop:1.4.0"
+		traits: gateway: test.#Trait & {type: "shop-gateway", properties: host: "shop.example.com"}
+	}
+}
+
+_deployment: _shop.components.web.#Resources & {kind: "Deployment"}
+
+"shop-web moves to its new revision when the workflow restarts": test.#Scenario & {
+	steps: {
+		// The package the definitions import.
+		push: test.#PackagePush & {path: "../labels"}
+		install: kube.#Apply & {$params: value: _labels}
+		packageReady: test.#Eventually & {
+			actual: test.#Object & _labels
+			should: status: {
+				conditions: [{type: "Ready", status: "True"}] @contains()
+			}
+		}
+
+		// The definition at 1.0.0.
+		definitions: test.#DefApply & {paths: ["shop-web.cue"]}
+		v100: test.#Eventually & {
+			actual: test.#Object & _revision & {metadata: name: "shop-web-v1.0.0"}
+			should: test.#Exist
+		}
+
+		// The addon that ships the shop-gateway trait.
+		addon: test.#AddonEnable & {path: "../addons/shop-platform"}
+		addonHealthy: test.#Eventually & {actual: addon.$returns.application, should: test.#BeHealthy, timeout: "5m"}
+
+		// The Application, rendered by 1.0.0.
+		deploy: _shop.#Deploy
+		healthy: test.#Eventually & {actual: _shop.#Object, should: test.#BeHealthy}
+		first: test.#Expect & {actual: _shop.#Object, should: status: latestRevision: name: "shop-v1"}
+		renders100: test.#Expect & {
+			actual: _deployment
+			should: [{metadata: labels: {
+				"shop.acme.io/definition-version": "1.0.0"
+				"app.kubernetes.io/managed-by":    "kubevela"
+			}}]
+		}
+
+		// A new revision of the definition.
+		publish: test.#DefApply & {paths: ["testdata/shop-web-1.1.0.cue"]}
+		v110: test.#Eventually & {
+			actual: test.#Object & _revision & {metadata: name: "shop-web-v1.1.0"}
+			should: test.#Exist
+		}
+
+		// Restart the workflow, and wait for a healthy run on a new app revision.
+		restart: test.#WorkflowRestart & {app: "shop"}
+		rerun: test.#Eventually & {
+			actual: _shop.#Object
+			should: test.#And & {all: [test.#BeHealthy, {status: latestRevision: name: "shop-v2"}]}
+		}
+
+		// The new revision recorded 1.1.0, and what runs was rendered by it.
+		appRevision: test.#Expect & {
+			actual: test.#Object & {apiVersion: "core.oam.dev/v1beta1", kind: "ApplicationRevision", metadata: name: "shop-v2"}
+			should: test.#Exist
+		}
+		let used = [for _, d in appRevision.$returns.spec.componentDefinitions if d.metadata.name == "shop-web" {d.spec.version}]
+		recorded: test.#Expect & {actual: used, should: ["1.1.0"]}
+		renders110: test.#Eventually & {
+			actual: _deployment
+			should: [{
+				metadata: labels: "shop.acme.io/definition-version": "1.1.0"
+				spec: template: spec: containers: [{name: "web", readinessProbe: httpGet: path: "/healthz"}]
+			}]
+		}
+	}
+}
+```
+
+Three things here are worth seeing. `rerun` waits for a healthy app *and* `shop-v2`, since right after the restart the old revision's healthy status is still there, and `#BeHealthy` alone would pass on it. `recorded` reads the new ApplicationRevision's snapshot of the definitions, so the test proves which definition revision the controller used, not only what the Deployment looks like. And every wait for something the controller does (the `Package` going `Ready`, the definition controller minting `shop-web-v1.1.0`) is a check, as `waitForDefinitionRevision` is in the Go suite.
 
 ### A team can use its own definitions and not another's (KEP-2.26)
 
