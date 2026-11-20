@@ -30,6 +30,10 @@ import (
 	"sync"
 
 	"cuelang.org/go/cue"
+	"cuelang.org/go/cue/build"
+	"cuelang.org/go/cue/cuecontext"
+	"cuelang.org/go/cue/interpreter/embed"
+	"cuelang.org/go/cue/parser"
 	"github.com/kubevela/pkg/cue/cuex"
 	ginkgotypes "github.com/onsi/ginkgo/v2/types"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -233,7 +237,7 @@ func (l *loader) suite(file string) (*Suite, error) {
 	if err != nil {
 		return nil, err
 	}
-	v, err := compiler.CompileStringWithOptions(context.Background(), string(src), cuex.DisableResolveProviderFunctions{})
+	v, err := compileTestFile(compiler, file, src)
 	if err != nil {
 		return nil, err
 	}
@@ -1000,4 +1004,27 @@ func statusResult(s *health.StatusResult) map[string]any {
 		details[k] = v
 	}
 	return map[string]any{"healthy": s.Healthy, "message": s.Message, "details": details}
+}
+
+// compileTestFile builds a test file as cuex does, with the workflow and
+// vela/test packages as its imports, but rooted at the file's directory with
+// CUE's embed interpreter, so @embed can read files beside it.
+func compileTestFile(compiler *cuex.Compiler, file string, src []byte) (cue.Value, error) {
+	abs, err := filepath.Abs(file)
+	if err != nil {
+		return cue.Value{}, err
+	}
+	f, err := parser.ParseFile(abs, src, parser.ParseComments)
+	if err != nil {
+		return cue.Value{}, err
+	}
+	dir := filepath.Dir(abs)
+	bi := build.NewContext().NewInstance(dir, nil)
+	bi.Dir, bi.Root, bi.Module = dir, dir, "vela.test/local@v0"
+	bi.Imports = compiler.PackageManager.GetImports()
+	if err := bi.AddSyntax(f); err != nil {
+		return cue.Value{}, err
+	}
+	v := cuecontext.New(cuecontext.Interpreter(embed.New())).BuildInstance(bi)
+	return v, v.Err()
 }
