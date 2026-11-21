@@ -49,8 +49,19 @@ func TestGeneratedSDKs(t *testing.T) {
 		"vela/builtin": builtin.GetTemplate(),
 	})
 	require.NoError(t, err)
+	pySchema, err := structured.GeneratePython()
+	require.NoError(t, err)
+	pyKube, err := structured.GeneratePyKube(appsv1.Deployment{}, corev1.Service{})
+	require.NoError(t, err)
+	pyProviders, err := structured.GeneratePyProviders(map[string]string{
+		"vela/kube":    kube.GetTemplate(),
+		"vela/builtin": builtin.GetTemplate(),
+	})
+	require.NoError(t, err)
 	for file, want := range map[string]string{
-		"types_gen.go": goSrc, "kube_gen.go": goKube, "providers_gen.go": goProviders,
+		"python/vela_definitions/schema.py": pySchema, "python/vela_definitions/k8s.py": pyKube,
+		"python/vela_definitions/providers.py": pyProviders,
+		"types_gen.go":                         goSrc, "kube_gen.go": goKube, "providers_gen.go": goProviders,
 		"ts/types.ts": tsSrc, "ts/k8s.ts": kubeSrc, "ts/providers.ts": providerSrc,
 	} {
 		if os.Getenv("UPDATE") != "" {

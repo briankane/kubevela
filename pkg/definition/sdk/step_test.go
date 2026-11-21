@@ -207,3 +207,50 @@ func TestGoMistakes(t *testing.T) {
 		})
 	}
 }
+
+// The shipped step in typed Python passes the shipped step's tests against a
+// cluster.
+func TestTypedPythonWorkflowStep(t *testing.T) {
+	python, err := exec.LookPath("python3")
+	if err != nil {
+		t.Skip("no python3")
+	}
+	cmd := exec.Command(python, "examples/apply_deployment.py")
+	cmd.Dir = "python"
+	cmd.Env = append(os.Environ(), "PYTHONPATH=.")
+	doc, err := cmd.Output()
+	require.NoError(t, err)
+	src, err := structured.FromJSON(doc)
+	require.NoError(t, err)
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "apply-deployment.cue"), []byte(src), 0o600))
+	shipped, err := os.ReadFile("../../../vela-templates/definitions/internal/workflowstep/apply-deployment_test.cue")
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "apply-deployment_test.cue"), shipped, 0o600))
+	suites, err := cuetest.Load(dir)
+	require.NoError(t, err)
+	ran := 0
+	for _, s := range suites {
+		require.NoError(t, s.Err)
+		for i, o := range s.Evaluate(s.Cases, cuetest.RunOptions{}) {
+			require.Emptyf(t, o.Failures, "%s", s.Cases[i].Name)
+		}
+		ran += len(s.Cases)
+	}
+	require.Positive(t, ran)
+	t.Logf("%d shipped cases pass", ran)
+}
+
+// The Python SDK and its examples type-check strictly, and every mistake in
+// examples/mistakes.py is an error: --strict warns of an unused ignore.
+// MYPY names a mypy.
+func TestPythonTypes(t *testing.T) {
+	mypy := os.Getenv("MYPY")
+	if mypy == "" {
+		t.Skip("set MYPY to a mypy to check the Python SDK's types")
+	}
+	cmd := exec.Command(mypy, "--strict", "--python-version", "3.9", "vela_definitions", "examples")
+	cmd.Dir = "python"
+	out, err := cmd.CombinedOutput()
+	require.NoError(t, err, string(out))
+}

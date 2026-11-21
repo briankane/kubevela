@@ -100,6 +100,8 @@ type mirrorer struct {
 	model   map[string]*genType
 	out     *strings.Builder
 	written map[string]bool
+	// emit writes a mirror; Go's by default.
+	emit func(name, doc string, fields []mirrorField)
 }
 
 // plain is t's Go type as a value; a struct gets a mirror, named owner+field
@@ -163,6 +165,10 @@ func (m *mirrorer) write(name, doc string, t *genType) {
 		return
 	}
 	m.written[name] = true
+	if m.emit != nil {
+		m.emit(name, doc, m.fields(name, t))
+		return
+	}
 	writeMirror(m.out, name, doc, m.fields(name, t))
 }
 
@@ -344,6 +350,25 @@ func GenerateGoProviders(pkg string, pkgs map[string]string) (string, error) {
 // GenerateGoKube writes Kubernetes API types as Go mirrors, for package pkg,
 // from their Go types.
 func GenerateGoKube(pkg string, roots ...any) (string, error) {
+	types, order, err := kubeMirrors(roots...)
+	if err != nil {
+		return "", err
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "// Code generated from the Kubernetes API types; DO NOT EDIT.\n\npackage %s\n", pkg)
+	for _, n := range order {
+		writeMirror(&b, n, "is the Kubernetes API type, with every field taking a Val.", types[n])
+	}
+	out, err := format.Source([]byte(b.String()))
+	if err != nil {
+		return b.String(), err
+	}
+	return string(out), nil
+}
+
+// kubeMirrors are the fields of each Kubernetes API type reachable from
+// roots, by name, and the names in order.
+func kubeMirrors(roots ...any) (map[string][]mirrorField, []string, error) {
 	seen := map[string]reflect.Type{}
 	var order []string
 	var visit func(t reflect.Type) error
@@ -371,12 +396,10 @@ func GenerateGoKube(pkg string, roots ...any) (string, error) {
 	}
 	for _, r := range roots {
 		if err := visit(reflect.TypeOf(r)); err != nil {
-			return "", err
+			return nil, nil, err
 		}
 	}
 	sort.Strings(order)
-	var b strings.Builder
-	fmt.Fprintf(&b, "// Code generated from the Kubernetes API types; DO NOT EDIT.\n\npackage %s\n", pkg)
 	var plain func(t reflect.Type) (string, string)
 	plain = func(t reflect.Type) (string, string) {
 		switch t.Name() {
@@ -444,12 +467,9 @@ func GenerateGoKube(pkg string, roots ...any) (string, error) {
 		}
 		return out
 	}
+	types := map[string][]mirrorField{}
 	for _, n := range order {
-		writeMirror(&b, n, "is the Kubernetes API type, with every field taking a Val.", fieldsOf(seen[n]))
+		types[n] = fieldsOf(seen[n])
 	}
-	out, err := format.Source([]byte(b.String()))
-	if err != nil {
-		return b.String(), err
-	}
-	return string(out), nil
+	return types, order, nil
 }

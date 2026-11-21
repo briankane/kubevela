@@ -298,6 +298,22 @@ func tsDocument(t *testing.T, file string) []byte {
 	return doc
 }
 
+// pyDocument runs a Python definition with the Python SDK for the document it
+// publishes; nil without python3.
+func pyDocument(t *testing.T, script string, args ...string) []byte {
+	python, err := exec.LookPath("python3")
+	if err != nil {
+		t.Log("no python3: Python not checked")
+		return nil
+	}
+	cmd := exec.Command(python, append([]string{script}, args...)...)
+	cmd.Dir = "../definition/sdk/python"
+	cmd.Env = append(os.Environ(), "PYTHONPATH=.")
+	out, err := cmd.Output()
+	require.NoError(t, err)
+	return out
+}
+
 func tsWebService(t *testing.T) []byte { return tsDocument(t, "testdata/v2/web/web.ts") }
 
 func fromDocument(t *testing.T, doc []byte) *v2alpha1.Definition {
@@ -324,6 +340,9 @@ func TestDefinitionsV2InEveryLanguage(t *testing.T) {
 	}
 	if doc := tsWebService(t); doc != nil {
 		written["typescript"] = fromDocument(t, doc)
+	}
+	if doc := pyDocument(t, "examples/web_service.py"); doc != nil {
+		written["python"] = fromDocument(t, doc)
 	}
 	cueAF, want := renderApp(t, app, written["cue"], scaler)
 	live := map[string]any{"name": "web", "output": map[string]any{"status": map[string]any{"readyReplicas": 2}}, "outputs": map[string]any{}}
