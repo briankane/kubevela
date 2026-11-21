@@ -90,12 +90,15 @@ Every `Component` the hub dispatches is signed. vela-agent verifies the signatur
 
 ### What is signed
 
-The whole `Component.spec`, canonically serialised: target cluster, revision, tombstone flag, resource index with per-resource sha256, apply options, health, status paths, payload reference and payload sha256. The signature and its key ID sit in `spec.signature`, outside what they cover.
+The Component's namespace and name, and the whole `Component.spec`: target cluster, revision, tombstone flag, resource index with per-resource sha256, apply options, health, status paths, payload reference and payload sha256. The signature and its key ID sit in `spec.signature`, outside what they cover.
+
+The signed bytes are canonical JSON as the API server hands an object back (keys sorted, whole numbers as integers, null fields dropped), so a Component still verifies after a round trip through the API server rewrites its raw fields. Namespace and name are covered so a valid Component copied elsewhere in the same cluster does not verify.
 
 | Attack | Defence |
 |---|---|
 | Create a Component directly | Unsigned or badly signed Components are refused. Admission also refuses writes from anyone but the configured producer service accounts (vela-core's by default) |
 | Keep a valid payload, flip a plaintext field (e.g. `takeOver: true`) | The whole spec is signed |
+| Copy a valid Component into another namespace or under another name | Namespace and name are signed |
 | Swap or edit the payload Secret | Its sha256 is in the signed spec; the controller re-hashes what it reads |
 | Replay a Component signed for another cluster | `spec.target.cluster` is signed; the controller refuses anything not addressed to it |
 | Replay an older Component (forced rollback) | `spec.revision` is signed and monotonic; the controller refuses anything lower than it last applied |
