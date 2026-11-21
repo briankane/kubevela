@@ -43,7 +43,7 @@ var slots = map[string]bool{
 
 // markerKeys are the markers a schema may carry; usage and reason are the
 // documentation markers the context registry shares with parameters.
-var markerKeys = map[string]bool{"usage": true, "reason": true, "kind": true, "context": true, "header": true, "gvk": true, "render": true, "params": true, "expr": true, "cue": true, "internal": true}
+var markerKeys = map[string]bool{"usage": true, "reason": true, "builtin": true, "kind": true, "context": true, "header": true, "gvk": true, "render": true, "params": true, "expr": true, "cue": true, "internal": true}
 
 var schemaDefs = sync.OnceValues(func() (map[string]*ast.Field, error) {
 	f, err := parser.ParseFile("schema.cue", Schema, parser.ParseComments)

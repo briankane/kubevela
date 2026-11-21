@@ -436,8 +436,9 @@ func GenerateTS() (string, error) {
 	}
 	var b strings.Builder
 	b.WriteString("// Code generated from the vela/definition schema; DO NOT EDIT.\n\n")
-	b.WriteString("/** Cue is CUE source, an expression or a type. */\nexport interface Cue { $cue: string }\n\n")
-	b.WriteString("/** Expr is a literal or a CUE expression of its type. */\nexport type Expr<T> = T | Cue;\n")
+	b.WriteString("/** Cue is CUE source of type T: an expression, or a type when T is the type it describes. */\n")
+	b.WriteString("export interface Cue<T = unknown> { readonly $cue: string; readonly __type?: T }\n\n")
+	b.WriteString("/** Expr is a literal T or a CUE expression of type T. */\nexport type Expr<T> = T | Cue<T>;\n")
 	var tsType func(t *genType) string
 	tsType = func(t *genType) string {
 		switch t.kind {
@@ -502,6 +503,21 @@ func GenerateTS() (string, error) {
 			b.WriteString("  [field: string]: unknown;\n")
 		}
 		b.WriteString("}\n")
+	}
+	// A built-in type is also a value: the CUE type a parameter declares.
+	defs, err := schemaDefs()
+	if err != nil {
+		return "", err
+	}
+	var builtins []string
+	for name, f := range defs {
+		if ms, _ := markersOf(f); hasMarker(ms, "builtin") {
+			builtins = append(builtins, strings.TrimPrefix(name, "#"))
+		}
+	}
+	sort.Strings(builtins)
+	for _, n := range builtins {
+		fmt.Fprintf(&b, "\n/** %sType is the built-in type %s, for a parameter. */\nexport const %sType: Cue<%s> = { $cue: \"%s.#%s\" };\n", n, n, n, n, PackageName, n)
 	}
 	return b.String(), nil
 }

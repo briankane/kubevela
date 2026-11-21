@@ -224,7 +224,8 @@ func label(name string) string {
 }
 
 // runtimeSchemaText is the schema with every type open, a map of them kept a
-// map: enough for the definition's references to resolve, and no more.
+// map: enough for the definition's references to resolve, and no more. A
+// built-in type is kept whole: a parameter of it checks users' values.
 func runtimeSchemaText() string {
 	defs, err := schemaDefs()
 	if err != nil {
@@ -238,6 +239,14 @@ func runtimeSchemaText() string {
 	var b strings.Builder
 	b.WriteString("let " + schemaLet + " = {\n")
 	for _, n := range names {
+		if ms, _ := markersOf(defs[n]); hasMarker(ms, "builtin") {
+			text, err := nodeText(defs[n].Value)
+			if err != nil {
+				panic(err)
+			}
+			fmt.Fprintf(&b, "\t%s: %s\n", n, text)
+			continue
+		}
 		open := "{...}"
 		if s, ok := defs[n].Value.(*ast.StructLit); ok && len(s.Elts) == 1 {
 			if pf, ok := s.Elts[0].(*ast.Field); ok {

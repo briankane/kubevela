@@ -24,6 +24,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"cuelang.org/go/cue"
@@ -240,25 +241,35 @@ func goWebService(t *testing.T) []byte {
 	return doc
 }
 
-// tsWebService compiles web.ts with the TypeScript SDK and runs it; nil
-// when there is no node or TypeScript compiler (TSC names one).
-func tsWebService(t *testing.T) []byte {
-	tsc := os.Getenv("TSC")
+// tsc and node are the TypeScript compiler and Node, or empty when absent
+// (TSC names a compiler).
+func tsToolchain() (tsc, node string) {
+	tsc = os.Getenv("TSC")
 	if tsc == "" {
 		tsc = "../../../../vela-vscode/node_modules/typescript/bin/tsc"
 	}
 	node, err := exec.LookPath("node")
 	if _, statErr := os.Stat(tsc); err != nil || statErr != nil {
+		return "", ""
+	}
+	return tsc, node
+}
+
+// tsDocument compiles a TypeScript definition with the SDK and runs it for
+// the document it publishes; nil without a toolchain.
+func tsDocument(t *testing.T, file string) []byte {
+	tsc, node := tsToolchain()
+	if tsc == "" {
 		t.Log("no node or TypeScript compiler (set TSC): TypeScript not checked")
 		return nil
 	}
 	out := t.TempDir()
-	cmd := exec.Command(node, tsc, "--strict", "--target", "es2019", "--module", "commonjs", "--outDir", out, "testdata/v2/web/web.ts")
-	bs, err := cmd.CombinedOutput()
+	bs, err := exec.Command(node, tsc, "--strict", "--target", "es2019", "--module", "commonjs", "--outDir", out, file).CombinedOutput()
 	require.NoError(t, err, string(bs))
-	var js string
+	js := ""
+	base := strings.TrimSuffix(filepath.Base(file), ".ts") + ".js"
 	require.NoError(t, filepath.WalkDir(out, func(p string, _ fs.DirEntry, _ error) error {
-		if filepath.Base(p) == "web.js" {
+		if filepath.Base(p) == base {
 			js = p
 		}
 		return nil
@@ -267,6 +278,8 @@ func tsWebService(t *testing.T) []byte {
 	require.NoError(t, err)
 	return doc
 }
+
+func tsWebService(t *testing.T) []byte { return tsDocument(t, "testdata/v2/web/web.ts") }
 
 func fromDocument(t *testing.T, doc []byte) *v2alpha1.Definition {
 	src, err := structured.FromJSON(doc)
@@ -305,5 +318,37 @@ func TestDefinitionsV2InEveryLanguage(t *testing.T) {
 			hj, _ := json.Marshal(d.Spec.Params)
 			t.Logf("%s params: %s", lang, hj)
 		})
+	}
+}
+
+// A fully typed TypeScript definition, with no CUE in it, renders as its CUE
+// twin; and the mistakes the types are there to catch do not compile.
+func TestDefinitionsV2Typed(t *testing.T) {
+	tsc, node := tsToolchain()
+	if tsc == "" {
+		t.Skip("no node or TypeScript compiler (set TSC)")
+	}
+	// Every line marked @ts-expect-error must be an error, or tsc fails.
+	bs, err := exec.Command(node, tsc, "--noEmit", "--strict", "--target", "es2019", "--module", "commonjs", "testdata/v2/web/mistakes.ts").CombinedOutput()
+	require.NoError(t, err, "a mistake compiled:\n%s", bs)
+
+	doc := tsDocument(t, "testdata/v2/web/web-typed.ts")
+	t.Logf("published: %s", doc)
+	app := `{"apiVersion": "core.oam.dev/v1beta1", "kind": "Application",
+		"metadata": {"name": "shop", "namespace": "default"},
+		"spec": {"components": [{"name": "web", "type": "web-service",
+			"properties": {"image": "nginx:1.27", "probe": {"path": "/healthz", "port": 8080}},
+			"traits": [{"type": "scaler", "properties": {"replicas": 3}}]}]}}`
+	scaler := legacyDefinition(t, "trait/scaler.cue", &v1beta1.TraitDefinition{})
+	cueAF, want := renderApp(t, app, v2Definition(t, "testdata/v2/web", "web-service"), scaler)
+	af, got := renderApp(t, app, fromDocument(t, doc), scaler)
+	require.Equal(t, want, got)
+	for _, ready := range []int{0, 2} {
+		live := map[string]any{"name": "web", "output": map[string]any{"status": map[string]any{"readyReplicas": ready}}, "outputs": map[string]any{}}
+		wantStatus, err := cueAF.ParsedComponents[0].EvalStatus(live)
+		require.NoError(t, err)
+		gotStatus, err := af.ParsedComponents[0].EvalStatus(live)
+		require.NoError(t, err)
+		require.Equal(t, wantStatus, gotStatus)
 	}
 }

@@ -78,6 +78,17 @@ type DeliveryIdentity struct {
 	WorkflowName string `json:"workflowName"`
 }
 
+type HTTPGet struct {
+	// Path to request
+	Path string `json:"path"`
+	// Port to request on
+	Port int64 `json:"port"`
+	// Host to connect to; the pod IP when unset
+	Host string `json:"host,omitzero"`
+	// Scheme to connect with
+	Scheme string `json:"scheme,omitzero"`
+}
+
 type Output struct {
 	// when, if given, decides whether the output is rendered.
 	When     Expr[bool] `json:"when,omitzero"`

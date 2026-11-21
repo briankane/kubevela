@@ -21,6 +21,8 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+	appsv1 "k8s.io/api/apps/v1"
+	corev1 "k8s.io/api/core/v1"
 
 	"github.com/oam-dev/kubevela/pkg/definition/structured"
 )
@@ -31,7 +33,9 @@ func TestGeneratedSDKs(t *testing.T) {
 	require.NoError(t, err)
 	tsSrc, err := structured.GenerateTS()
 	require.NoError(t, err)
-	for file, want := range map[string]string{"types_gen.go": goSrc, "ts/types.ts": tsSrc} {
+	kubeSrc, err := structured.GenerateTSKube(appsv1.Deployment{}, corev1.Service{})
+	require.NoError(t, err)
+	for file, want := range map[string]string{"types_gen.go": goSrc, "ts/types.ts": tsSrc, "ts/k8s.ts": kubeSrc} {
 		if os.Getenv("UPDATE") != "" {
 			require.NoError(t, os.WriteFile(file, []byte(want), 0o600))
 			continue

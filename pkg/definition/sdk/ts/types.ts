@@ -1,10 +1,10 @@
 // Code generated from the vela/definition schema; DO NOT EDIT.
 
-/** Cue is CUE source, an expression or a type. */
-export interface Cue { $cue: string }
+/** Cue is CUE source of type T: an expression, or a type when T is the type it describes. */
+export interface Cue<T = unknown> { readonly $cue: string; readonly __type?: T }
 
-/** Expr is a literal or a CUE expression of its type. */
-export type Expr<T> = T | Cue;
+/** Expr is a literal T or a CUE expression of type T. */
+export type Expr<T> = T | Cue<T>;
 
 export interface AppIdentity {
   /** The Application's name */
@@ -73,6 +73,17 @@ export interface DeliveryIdentity {
   publishVersion: string;
   /** The workflow being executed, when set */
   workflowName: string;
+}
+
+export interface HTTPGet {
+  /** Path to request */
+  path: string;
+  /** Port to request on */
+  port: number;
+  /** Host to connect to; the pod IP when unset */
+  host?: string;
+  /** Scheme to connect with */
+  scheme?: "HTTP" | "HTTPS";
 }
 
 export interface Output {
@@ -220,3 +231,6 @@ export interface Workload {
   type?: string;
   resource: Resource;
 }
+
+/** HTTPGetType is the built-in type HTTPGet, for a parameter. */
+export const HTTPGetType: Cue<HTTPGet> = { $cue: "definition.#HTTPGet" };

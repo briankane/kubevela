@@ -16,6 +16,8 @@ package definition
 //	+expr           the field takes a runtime expression of its type
 //	+cue            the field holds CUE source, such as a type
 //	+internal       the field is the engine's, not an author's
+//	+builtin        a type KubeVela supplies for parameters: kept whole at
+//	                runtime, where it checks users' values
 
 // #Parameter is one property of the definition's users, keyed by its name.
 #Parameter: {
@@ -39,6 +41,19 @@ package definition
 	// value is what the definition reads: params.<name>.value.
 	// +internal
 	value?: _
+}
+
+// #HTTPGet is an HTTP check against a container: a probe's httpGet.
+// +builtin
+#HTTPGet: {
+	// +usage=Path to request
+	path: string
+	// +usage=Port to request on
+	port: int & >0 & <65536
+	// +usage=Host to connect to; the pod IP when unset
+	host?: string
+	// +usage=Scheme to connect with
+	scheme?: "HTTP" | "HTTPS"
 }
 
 // #Params is a definition's parameters, keyed by name.
