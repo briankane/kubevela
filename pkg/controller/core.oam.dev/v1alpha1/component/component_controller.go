@@ -1,0 +1,359 @@
+/*
+Copyright 2026 The KubeVela Authors.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+// Package component is vela-agent's reconciler: it verifies each Component the hub signed,
+// applies its rendered resources, tracks and garbage-collects them, and reports health.
+package component
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+
+	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/meta"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/client-go/tools/record"
+	"k8s.io/klog/v2"
+	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
+
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/pkg/componentdispatch"
+	"github.com/oam-dev/kubevela/pkg/resourcekeeper"
+	"github.com/oam-dev/kubevela/pkg/resourcetracker"
+)
+
+// Finalizer holds a Component until its resources are collected or deliberately left.
+const Finalizer = "component.oam.dev/resource-tracker"
+
+// Condition types on Component.status.
+const (
+	ConditionVerified = "Verified"
+	ConditionApplied  = "Applied"
+	ConditionHealthy  = "Healthy"
+)
+
+// Reasons for a Verified=False condition, also used as warning event reasons.
+const (
+	ReasonUnsigned        = "Unsigned"
+	ReasonUntrustedKey    = "UntrustedKey"
+	ReasonBadSignature    = "BadSignature"
+	ReasonWrongCluster    = "WrongCluster"
+	ReasonStaleRevision   = "StaleRevision"
+	ReasonPayloadMismatch = "PayloadMismatch"
+	ReasonPayloadMissing  = "PayloadMissing"
+)
+
+const defaultResync = 5 * time.Minute
+
+// KeySource supplies the hub keys this cluster trusts.
+type KeySource interface {
+	TrustedKeys(ctx context.Context) (componentdispatch.TrustedKeys, error)
+}
+
+// StaticKeys is a fixed set of trusted keys.
+type StaticKeys componentdispatch.TrustedKeys
+
+// TrustedKeys returns the keys.
+func (k StaticKeys) TrustedKeys(context.Context) (componentdispatch.TrustedKeys, error) {
+	return componentdispatch.TrustedKeys(k), nil
+}
+
+// Reconciler reconciles Components addressed to Cluster.
+type Reconciler struct {
+	client.Client
+	Keys KeySource
+	// Cluster is this cluster's name, as the hub addresses it.
+	Cluster  string
+	Recorder record.EventRecorder
+	// Resync is how often an applied Component is re-applied and its health re-evaluated.
+	Resync time.Duration
+}
+
+// refusal is a Component vela-agent will not act on, with the reason it reports.
+type refusal struct {
+	reason string
+	err    error
+}
+
+func (r *refusal) Error() string { return r.err.Error() }
+
+func refuse(reason string, err error) error { return &refusal{reason: reason, err: err} }
+
+// Reconcile verifies, applies, collects and reports on one Component.
+func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
+	comp := &v1alpha1.Component{}
+	if err := r.Get(ctx, req.NamespacedName, comp); err != nil {
+		return ctrl.Result{}, client.IgnoreNotFound(err)
+	}
+	trackers, err := r.trackers(ctx, comp)
+	if err != nil {
+		return ctrl.Result{}, err
+	}
+	verifyErr := r.verify(ctx, comp, trackers)
+	if comp.DeletionTimestamp != nil {
+		return r.finalize(ctx, comp, verifyErr == nil && comp.Spec.Delete)
+	}
+	if verifyErr != nil {
+		return r.refused(ctx, comp, verifyErr)
+	}
+	if controllerutil.AddFinalizer(comp, Finalizer) {
+		if err := r.Update(ctx, comp); err != nil {
+			return ctrl.Result{}, err
+		}
+	}
+	if comp.Spec.Delete {
+		return r.collectAll(ctx, comp)
+	}
+	return r.apply(ctx, comp)
+}
+
+// trackers loads the Component's trackers. A tracker of an earlier Component of the same
+// name (another UID) is an error the hub must resolve.
+func (r *Reconciler) trackers(ctx context.Context, comp *v1alpha1.Component) (resourcetracker.Trackers, error) {
+	return tracked(comp, false).LoadTrackers(ctx, r.Client)
+}
+
+// verify checks the signature, the target and the revision, then nothing else: the payload is
+// checked when it is read.
+func (r *Reconciler) verify(ctx context.Context, comp *v1alpha1.Component, trackers resourcetracker.Trackers) error {
+	keys, err := r.Keys.TrustedKeys(ctx)
+	if err != nil {
+		return err
+	}
+	if err := keys.Verify(comp); err != nil {
+		switch {
+		case errors.Is(err, componentdispatch.ErrUnsigned):
+			return refuse(ReasonUnsigned, err)
+		case errors.Is(err, componentdispatch.ErrUntrustedKey):
+			return refuse(ReasonUntrustedKey, err)
+		default:
+			return refuse(ReasonBadSignature, err)
+		}
+	}
+	if comp.Spec.Target.Cluster != r.Cluster {
+		return refuse(ReasonWrongCluster, fmt.Errorf("component is addressed to cluster %q, this is %q", comp.Spec.Target.Cluster, r.Cluster))
+	}
+	if last := lastRevision(comp, trackers); comp.Spec.Revision < last {
+		return refuse(ReasonStaleRevision, fmt.Errorf("revision %d is older than revision %d, already applied", comp.Spec.Revision, last))
+	}
+	return nil
+}
+
+// lastRevision is the highest revision applied: from status, and from the trackers, which
+// survive a status that is wiped or rewritten.
+func lastRevision(comp *v1alpha1.Component, trackers resourcetracker.Trackers) int64 {
+	last := comp.Status.ObservedRevision
+	for _, rt := range append([]*v1beta1.ResourceTracker{trackers.Current}, trackers.History...) {
+		if rt != nil && rt.Spec.ApplicationGeneration > last {
+			last = rt.Spec.ApplicationGeneration
+		}
+	}
+	return last
+}
+
+func (r *Reconciler) refused(ctx context.Context, comp *v1alpha1.Component, err error) (ctrl.Result, error) {
+	var ref *refusal
+	if !errors.As(err, &ref) {
+		return ctrl.Result{}, err
+	}
+	r.Recorder.Event(comp, corev1.EventTypeWarning, ref.reason, ref.Error())
+	setCondition(comp, ConditionVerified, metav1.ConditionFalse, ref.reason, ref.Error())
+	return ctrl.Result{RequeueAfter: r.resync()}, r.Status().Update(ctx, comp)
+}
+
+func (r *Reconciler) apply(ctx context.Context, comp *v1alpha1.Component) (ctrl.Result, error) {
+	setCondition(comp, ConditionVerified, metav1.ConditionTrue, ConditionVerified, "")
+	objs, err := r.payload(ctx, comp)
+	if err != nil {
+		return r.refused(ctx, comp, err)
+	}
+	keeper, err := resourcekeeper.New(ctx, r.Client, tracked(comp, false), policies(comp), resourcekeeper.Options{})
+	if err != nil {
+		return ctrl.Result{}, err
+	}
+	// A new revision is dispatched; between revisions StateKeep re-applies what is tracked,
+	// which corrects drift that dispatch skips (it skips a resource whose render hash matches).
+	apply := keeper.StateKeep
+	if comp.Spec.Revision > comp.Status.ObservedRevision {
+		apply = func(ctx context.Context) error { return keeper.Dispatch(ctx, objs, nil) }
+	}
+	if err := apply(ctx); err != nil {
+		setCondition(comp, ConditionApplied, metav1.ConditionFalse, "ApplyFailed", err.Error())
+		return ctrl.Result{}, errors.Join(err, r.Status().Update(ctx, comp))
+	}
+	finished, _, err := keeper.GarbageCollect(ctx)
+	if err != nil {
+		return ctrl.Result{}, err
+	}
+	comp.Status.ObservedRevision = comp.Spec.Revision
+	setCondition(comp, ConditionApplied, metav1.ConditionTrue, ConditionApplied, "")
+	r.reportHealth(ctx, comp)
+	if err := r.Status().Update(ctx, comp); err != nil {
+		return ctrl.Result{}, err
+	}
+	if !finished {
+		return ctrl.Result{RequeueAfter: time.Second}, nil
+	}
+	return ctrl.Result{RequeueAfter: r.resync()}, nil
+}
+
+// payload reads the payload Secret and checks it against the signed digest and index.
+func (r *Reconciler) payload(ctx context.Context, comp *v1alpha1.Component) ([]*unstructured.Unstructured, error) {
+	if comp.Spec.Payload == nil {
+		return nil, refuse(ReasonPayloadMissing, errors.New("component has no payload"))
+	}
+	secret := &corev1.Secret{}
+	if err := r.Get(ctx, client.ObjectKey{Namespace: comp.Namespace, Name: comp.Spec.Payload.SecretRef.Name}, secret); err != nil {
+		return nil, refuse(ReasonPayloadMissing, fmt.Errorf("reading payload secret %s: %w", comp.Spec.Payload.SecretRef.Name, err))
+	}
+	if comp.Spec.Payload.Format != componentdispatch.PayloadFormat {
+		return nil, refuse(ReasonPayloadMismatch, fmt.Errorf("payload format %q is not %q", comp.Spec.Payload.Format, componentdispatch.PayloadFormat))
+	}
+	objs, err := componentdispatch.DecodePayload(secret.Data[componentdispatch.PayloadKey], comp.Spec.Payload.SHA256)
+	if err != nil {
+		return nil, refuse(ReasonPayloadMismatch, err)
+	}
+	if err := componentdispatch.CheckIndex(objs, comp.Spec.Resources); err != nil {
+		return nil, refuse(ReasonPayloadMismatch, err)
+	}
+	return objs, nil
+}
+
+// collectAll garbage-collects everything the Component tracks, on a verified tombstone.
+func (r *Reconciler) collectAll(ctx context.Context, comp *v1alpha1.Component) (ctrl.Result, error) {
+	keeper, err := resourcekeeper.New(ctx, r.Client, tracked(comp, true), policies(comp), resourcekeeper.Options{})
+	if err != nil {
+		return ctrl.Result{}, err
+	}
+	finished, _, err := keeper.GarbageCollect(ctx)
+	if err != nil {
+		return ctrl.Result{}, err
+	}
+	setCondition(comp, ConditionVerified, metav1.ConditionTrue, ConditionVerified, "")
+	setCondition(comp, ConditionApplied, metav1.ConditionFalse, "Deleted", "tombstone: resources collected")
+	meta.RemoveStatusCondition(&comp.Status.Conditions, ConditionHealthy)
+	comp.Status.ObservedRevision = comp.Spec.Revision
+	comp.Status.Health, comp.Status.Outputs = nil, nil
+	if err := r.Status().Update(ctx, comp); err != nil {
+		return ctrl.Result{}, err
+	}
+	if !finished {
+		return ctrl.Result{RequeueAfter: time.Second}, nil
+	}
+	return ctrl.Result{}, nil
+}
+
+// finalize releases a deleted Component. Its resources are collected only under a verified
+// tombstone; otherwise they stay where they are, still marked as the Component's, and only
+// its trackers go, so the hub can recreate it and take them back.
+func (r *Reconciler) finalize(ctx context.Context, comp *v1alpha1.Component, tombstone bool) (ctrl.Result, error) {
+	if !controllerutil.ContainsFinalizer(comp, Finalizer) {
+		return ctrl.Result{}, nil
+	}
+	if tombstone {
+		res, err := r.collectAll(ctx, comp)
+		if err != nil || res.RequeueAfter > 0 {
+			return res, err
+		}
+	} else {
+		left, err := r.dropTrackers(ctx, comp)
+		if err != nil {
+			return ctrl.Result{}, err
+		}
+		r.Recorder.Eventf(comp, corev1.EventTypeWarning, "DeletedWithoutTombstone",
+			"deleted without a signed tombstone; left in place: %v", left)
+	}
+	controllerutil.RemoveFinalizer(comp, Finalizer)
+	return ctrl.Result{}, r.Update(ctx, comp)
+}
+
+// dropTrackers deletes the Component's trackers without touching what they record, and
+// names what was recorded.
+func (r *Reconciler) dropTrackers(ctx context.Context, comp *v1alpha1.Component) ([]string, error) {
+	trackers, err := tracked(comp, true).LoadTrackers(ctx, r.Client)
+	if err != nil {
+		return nil, err
+	}
+	var left []string
+	if trackers.Current != nil {
+		for _, mr := range trackers.Current.Spec.ManagedResources {
+			left = append(left, fmt.Sprintf("%s %s/%s", mr.Kind, mr.Namespace, mr.Name))
+		}
+	}
+	for _, rt := range append([]*v1beta1.ResourceTracker{trackers.Root, trackers.Current}, trackers.History...) {
+		if rt == nil {
+			continue
+		}
+		if controllerutil.RemoveFinalizer(rt, resourcetracker.Finalizer) {
+			if err := r.Update(ctx, rt); err != nil {
+				return nil, client.IgnoreNotFound(err)
+			}
+		}
+		if err := r.Delete(ctx, rt); client.IgnoreNotFound(err) != nil {
+			return nil, err
+		}
+	}
+	return left, nil
+}
+
+func (r *Reconciler) resync() time.Duration {
+	if r.Resync > 0 {
+		return r.Resync
+	}
+	return defaultResync
+}
+
+// tracked is the Component as a ResourceTracker owner. Its revision is the tracker
+// generation, so each revision applied gets a versioned tracker and the older ones are
+// garbage-collected against it.
+func tracked(comp *v1alpha1.Component, deleting bool) resourcetracker.Tracked {
+	return resourcetracker.NewBase(resourcetracker.Owner{
+		Kind: v1alpha1.ComponentKind, Namespace: comp.Namespace, Name: comp.Name, UID: comp.UID,
+		Generation: comp.Spec.Revision, Deleting: deleting,
+	})
+}
+
+func policies(comp *v1alpha1.Component) resourcekeeper.Policies {
+	a := comp.Spec.Apply
+	return resourcekeeper.Policies{
+		ApplyOnce: a.ApplyOnce, GarbageCollect: a.GarbageCollect, SharedResource: a.SharedResource,
+		TakeOver: a.TakeOver, ReadOnly: a.ReadOnly, ResourceUpdate: a.ResourceUpdate,
+	}
+}
+
+func setCondition(comp *v1alpha1.Component, condType string, status metav1.ConditionStatus, reason, message string) {
+	meta.SetStatusCondition(&comp.Status.Conditions, metav1.Condition{
+		Type: condType, Status: status, Reason: reason, Message: message, ObservedGeneration: comp.Generation,
+	})
+}
+
+// SetupWithManager registers the reconciler.
+func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
+	if r.Recorder == nil {
+		r.Recorder = mgr.GetEventRecorderFor("vela-agent") //nolint:staticcheck // the application controller records with the same API
+	}
+	klog.InfoS("Setting up the Component controller", "cluster", r.Cluster)
+	return ctrl.NewControllerManagedBy(mgr).
+		Named("component").
+		For(&v1alpha1.Component{}).
+		Complete(r)
+}
