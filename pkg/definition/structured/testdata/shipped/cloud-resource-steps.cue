@@ -24,6 +24,8 @@ let CloudResourceStep = definition.#WorkflowStep & {
 
 "deploy-cloud-resource": CloudResourceStep & {
 	description: "Deploy cloud resource and deliver secret to multi clusters."
+	// Declared here so run can read it: a reference resolves lexically.
+	params: #EnvBindingParams
 	run: app: op.#DeployCloudResource & #ThisApp & {
 		env:    params.env.value
 		policy: params.policy.value

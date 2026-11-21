@@ -50,6 +50,8 @@ type Parameter struct {
 	Immutable bool `json:"immutable,omitzero"`
 	// final refuses any definition extending this one adding to it.
 	Final bool `json:"final,omitzero"`
+	// removed is why the parameter is no longer accepted: it is not published, and setting it fails with this message.
+	Removed string `json:"removed,omitzero"`
 }
 
 type Params map[string]Parameter

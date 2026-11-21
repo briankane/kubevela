@@ -75,6 +75,9 @@ type DefinitionParam struct {
 	Hidden      bool   `json:"hidden,omitempty"`
 	Immutable   bool   `json:"immutable,omitempty"`
 	Final       bool   `json:"final,omitempty"`
+	// Removed is why the parameter is no longer accepted: it is not
+	// published, and setting it fails with this message.
+	Removed string `json:"removed,omitempty"`
 }
 
 var (

@@ -51,16 +51,16 @@ import (
 	str: stringValue.$returns.str
 }
 
-// #PostJSONTo posts body as JSON to a URL given as is or read from a Secret;
-// opts adds to the request.
+// #PostJSONTo posts #request, a body of JSON, to a URL given as is or read
+// from a Secret; opts adds to the request. The body is passed in a struct so
+// an error in it shows the expression it was built from.
 #PostJSONTo: {
-	#url:  _
-	#body: string
+	#url:     _
+	#request: {body: _, ...}
 	#opts: {...}
 	let req = {
-		body: #body
 		header: "Content-Type": "application/json"
-	} & #opts
+	} & #request & #opts
 	if #url.value != _|_ {
 		post: http.#HTTPDo & {$params: {method: "POST", url: #url.value, request: req}}
 	}
@@ -248,17 +248,17 @@ notification: definition.#WorkflowStep & {
 		}
 		ding: {
 			if params.dingding.value != _|_ {
-				#PostJSONTo & {#url: params.dingding.value.url, #body: json.Marshal(params.dingding.value.message), #opts: opts}
+				#PostJSONTo & {#url: params.dingding.value.url, #request: body: json.Marshal(params.dingding.value.message), #opts: opts}
 			}
 		}
 		lark: {
 			if params.lark.value != _|_ {
-				#PostJSONTo & {#url: params.lark.value.url, #body: json.Marshal(params.lark.value.message), #opts: opts}
+				#PostJSONTo & {#url: params.lark.value.url, #request: body: json.Marshal(params.lark.value.message), #opts: opts}
 			}
 		}
 		slack: {
 			if params.slack.value != _|_ {
-				#PostJSONTo & {#url: params.slack.value.url, #body: json.Marshal(params.slack.value.message), #opts: opts}
+				#PostJSONTo & {#url: params.slack.value.url, #request: body: json.Marshal(params.slack.value.message), #opts: opts}
 			}
 		}
 		email0: {
@@ -332,7 +332,7 @@ webhook: definition.#WorkflowStep & {
 		}
 		webhook: #PostJSONTo & {
 			#url:  params.url.value
-			#body: data.value
+			#request: body: data.value
 			#opts: {
 				if params.timeout.value != _|_ {
 					timeout: params.timeout.value

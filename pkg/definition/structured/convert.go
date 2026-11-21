@@ -172,22 +172,29 @@ func parameterDocs(v cue.Value) (string, error) {
 			b, _ := p.LookupPath(cue.ParsePath(f)).Bool()
 			return b
 		}
-		var lines []string
+		// A description's lines continue its +usage= line, as the generator reads them.
+		var lines, markers []string
 		if d := str("description"); d != "" {
-			lines = append(lines, "// +usage="+strings.Join(strings.Fields(d), " "))
+			for i, l := range strings.Split(d, "\n") {
+				if i == 0 {
+					l = "+usage=" + l
+				}
+				lines = append(lines, "// "+strings.TrimSpace(l))
+			}
 		}
 		if sh := str("short"); sh != "" {
-			lines = append(lines, "// +short="+sh)
+			markers = append(markers, "// +short="+sh)
 		}
 		for marker, on := range map[string]bool{"// +ignore": flag("hidden"), "// +immutable": flag("immutable"), "// +final": flag("final")} {
 			if on {
-				lines = append(lines, marker)
+				markers = append(markers, marker)
 			}
 		}
+		sort.Strings(markers)
+		lines = append(lines, markers...)
 		if len(lines) == 0 {
 			continue
 		}
-		sort.Strings(lines[1:])
 		f := &ast.Field{Label: ast.NewString(it.Selector().Unquoted()), Constraint: token.OPTION, Value: ast.NewIdent("_")}
 		cg := &ast.CommentGroup{Doc: true}
 		for _, l := range lines {

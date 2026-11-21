@@ -256,6 +256,9 @@ func checkProgram(d *Definition, compile Compile, ctxText string, s samples) err
 		var b strings.Builder
 		b.WriteString("parameter: {\n")
 		for _, p := range d.Params {
+			if p.Removed != "" {
+				continue
+			}
 			v, ok := values[p.Name]
 			if p.Name == override {
 				v, ok = with, true
@@ -447,6 +450,10 @@ func readParams(params cue.Value) ([]Param, error) {
 		v := it.Value()
 		p := Param{Name: it.Selector().Unquoted()}
 		p.Type = sourceText(v.LookupPath(cue.ParsePath("type")))
+		if removed, _ := v.LookupPath(cue.ParsePath("removed")).String(); removed != "" && p.Type == "" {
+			// A removed parameter is never read, so it needs no type.
+			p.Type = "_"
+		}
 		if p.Type == "" {
 			return nil, fmt.Errorf("params.%s: no type", p.Name)
 		}
@@ -455,7 +462,7 @@ func readParams(params cue.Value) ([]Param, error) {
 		}
 		str := func(f string) string { s, _ := v.LookupPath(cue.ParsePath(f)).String(); return s }
 		flag := func(f string) bool { b, _ := v.LookupPath(cue.ParsePath(f)).Bool(); return b }
-		p.Description, p.Short = str("description"), str("short")
+		p.Description, p.Short, p.Removed = str("description"), str("short"), str("removed")
 		p.Required, p.Optional = flag("required"), flag("optional")
 		p.Hidden, p.Immutable, p.Final = flag("hidden"), flag("immutable"), flag("final")
 		out = append(out, p)

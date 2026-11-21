@@ -26,6 +26,9 @@ import (
 	"strings"
 	"testing"
 
+	"cuelang.org/go/cue/ast"
+	"cuelang.org/go/cue/format"
+	"cuelang.org/go/cue/parser"
 	"github.com/kubevela/pkg/cue/cuex"
 	"github.com/kubevela/pkg/util/singleton"
 	"github.com/stretchr/testify/require"
@@ -41,7 +44,17 @@ import (
 func TestMain(m *testing.M) {
 	cuex.EnableExternalPackageForDefaultCompiler = false
 	singleton.KubeClient.Set(fake.NewClientBuilder().Build())
-	os.Exit(m.Run())
+	// Ports run from a temporary directory, so the harness cannot find the
+	// chart's CRDs above them; the config.oam.dev ones stay out, as there.
+	crds, _ := filepath.Glob("../../../charts/vela-core/crds/*.yaml")
+	for _, c := range crds {
+		if !strings.HasPrefix(filepath.Base(c), "config.oam.dev_") {
+			cuetest.ExecClusterOptions.CRDs = append(cuetest.ExecClusterOptions.CRDs, c)
+		}
+	}
+	code := m.Run()
+	_ = cuetest.StopExecCluster()
+	os.Exit(code)
 }
 
 const shipped = "../../../vela-templates/definitions/internal"
@@ -125,12 +138,18 @@ func shippedPort(t *testing.T, name, port string) {
 }
 
 // sameParameters checks both templates publish the same parameter schema, the
-// one the controller generates for docs, forms and admission.
+// one the controller generates for docs, forms and admission. A shipped
+// template the generator cannot compile whole publishes none; its parameter
+// block, compiled alone, is what the port is compared with.
 func sameParameters(t *testing.T, want, got *definition.Definition) {
-	schemaOf := func(def *definition.Definition) string {
+	schemaOf := func(def *definition.Definition, alone bool) string {
 		tmpl, _, err := unstructured.NestedString(def.Object, "spec", "schematic", "cue", "template")
 		require.NoError(t, err)
 		s, err := schema.ParsePropertiesToSchema(context.Background(), tmpl)
+		if err != nil && alone {
+			t.Logf("the shipped template publishes no parameter schema (%v); comparing its parameter block alone", err)
+			s, err = schema.ParsePropertiesToSchema(context.Background(), parameterBlockOf(t, tmpl))
+		}
 		require.NoError(t, err)
 		bs, err := json.Marshal(s)
 		require.NoError(t, err)
@@ -141,7 +160,42 @@ func sameParameters(t *testing.T, want, got *definition.Definition) {
 		require.NoError(t, err)
 		return string(bs)
 	}
-	require.JSONEq(t, schemaOf(want), schemaOf(got))
+	require.JSONEq(t, schemaOf(want, true), schemaOf(got, false))
+}
+
+// parameterBlockOf is a template less everything but its lets, #definitions
+// and parameter, and the imports those read.
+func parameterBlockOf(t *testing.T, tmpl string) string {
+	f, err := parser.ParseFile("-", tmpl, parser.ParseComments)
+	require.NoError(t, err)
+	var keep []ast.Decl
+	var specs []*ast.ImportSpec
+	for _, d := range f.Decls {
+		switch d := d.(type) {
+		case *ast.ImportDecl:
+			specs = append(specs, d.Specs...)
+		case *ast.LetClause:
+			keep = append(keep, d)
+		case *ast.Field:
+			if name, _, _ := ast.LabelName(d.Label); name == "parameter" || strings.HasPrefix(name, "#") {
+				keep = append(keep, d)
+			}
+		}
+	}
+	bs, err := format.Node(&ast.File{Decls: keep})
+	require.NoError(t, err)
+	var imports strings.Builder
+	for _, sp := range specs {
+		path := strings.Trim(sp.Path.Value, `"`)
+		name := path[strings.LastIndex(path, "/")+1:]
+		if sp.Name != nil {
+			name = sp.Name.Name
+		}
+		if strings.Contains(string(bs), name+".") {
+			fmt.Fprintf(&imports, "import %s %s\n", name, sp.Path.Value)
+		}
+	}
+	return imports.String() + string(bs)
 }
 
 // sortRequired orders every required list, whose order means nothing.

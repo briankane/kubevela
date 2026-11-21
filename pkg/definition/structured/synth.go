@@ -45,7 +45,7 @@ func Synthesize(d *Definition) (string, error) {
 			return "", fmt.Errorf("%s: header: %w", d.Name, err)
 		}
 	}
-	if st := statusAttributes(d.Slots, importsText(RuntimeImports(d))+program); len(st) > 0 {
+	if st := statusAttributes(d.Slots, statusProgram(d, program)); len(st) > 0 {
 		setPath(header, "attributes.status", st)
 	}
 	hj, err := json.Marshal(header)
@@ -104,6 +104,7 @@ func program(d *Definition, checking bool) (string, error) {
 		run = strings.TrimSpace(run)
 		b.WriteString(strings.TrimSuffix(strings.TrimPrefix(run, "{"), "}") + "\n")
 	}
+	b.WriteString(removedParams(d.Params))
 	for _, slot := range []string{"output", "outputs", "patch", "patchOutputs", "errs"} {
 		path, ok := d.Slots[slot]
 		if !ok {
@@ -113,13 +114,60 @@ func program(d *Definition, checking bool) (string, error) {
 		case "outputs":
 			fmt.Fprintf(&b, "outputs: {\n\tfor k, o in _def.%s {\n\t\tif o.when == _|_ {(k): o.resource}\n\t\tif o.when != _|_ if o.when {(k): o.resource}\n\t}\n}\n", path)
 		default:
+			for _, c := range patchMarkers(d, path) {
+				b.WriteString("// " + c + "\n")
+			}
 			fmt.Fprintf(&b, "%s: _def.%s\n", slot, path)
 		}
 	}
 	return b.String(), nil
 }
 
-// readsOfParameter writes each params.<name>.value as parameter.<name>: a
+// patchMarkers are the +patch markers on the field at path, in the definition
+// or a piece of its prelude: the controller reads a patch's strategy from the
+// doc comment of the template's own patch field, which the program writes as
+// a reference to the definition's.
+func patchMarkers(d *Definition, path string) []string {
+	var roots []ast.Expr
+	if e, err := parser.ParseExpr("body", d.Body, parser.ParseComments); err == nil {
+		roots = append(roots, e)
+	}
+	if f, err := parser.ParseFile("prelude", d.Prelude, parser.ParseComments); err == nil {
+		for _, decl := range f.Decls {
+			if fd, ok := decl.(*ast.Field); ok {
+				roots = append(roots, fd.Value)
+			}
+		}
+	}
+	for _, root := range roots {
+		var f *ast.Field
+		v := root
+		for _, name := range strings.Split(path, ".") {
+			if f = findField(v, name, false); f == nil {
+				break
+			}
+			v = f.Value
+		}
+		if f == nil {
+			continue
+		}
+		var out []string
+		for _, cg := range ast.Comments(f) {
+			for _, c := range cg.List {
+				if t := strings.TrimSpace(strings.TrimPrefix(c.Text, "//")); strings.HasPrefix(t, "+patch") {
+					out = append(out, t)
+				}
+			}
+		}
+		if len(out) > 0 {
+			return out
+		}
+	}
+	return nil
+}
+
+// readsOfParameter writes each params.<name>.value as parameter.<name>, or
+// parameter["<name>"] where the name is not an identifier: a
 // plain reference keeps the type's field order (CUE orders a field with other
 // conjuncts by its input) and errors name the parameter, as they always have.
 // Reads through anything else, such as a piece given params as an argument,
@@ -150,9 +198,16 @@ func readsOfParameter(prelude, body string) (string, string, error) {
 					name = x.Index
 				}
 			}
-			if name != nil {
-				c.Replace(&ast.IndexExpr{X: ast.NewIdent("parameter"), Index: name})
+			if name == nil {
+				return true
 			}
+			var read ast.Expr = &ast.IndexExpr{X: ast.NewIdent("parameter"), Index: name}
+			if lit, ok := name.(*ast.BasicLit); ok {
+				if n, err := literal.Unquote(lit.Value); err == nil && ast.IsValidIdent(n) && !strings.HasPrefix(n, "#") && !strings.HasPrefix(n, "_") {
+					read = &ast.SelectorExpr{X: ast.NewIdent("parameter"), Sel: ast.NewIdent(n)}
+				}
+			}
+			c.Replace(read)
 			return true
 		}, nil)
 	}
@@ -175,6 +230,9 @@ func parameterBlock(params []Param) string {
 	var b strings.Builder
 	b.WriteString("parameter: {\n")
 	for _, p := range params {
+		if p.Removed != "" {
+			continue
+		}
 		for _, m := range []struct {
 			on   bool
 			text string
@@ -216,16 +274,34 @@ func present(p Param) bool {
 	return p.Required || p.Default != ""
 }
 
+// removedParams fails a render that sets a removed parameter, with the
+// reason it was removed. The parameter is not in parameter's schema, which is
+// open, so a user setting it is seen here rather than refused by admission.
+func removedParams(params []Param) string {
+	var b strings.Builder
+	for _, p := range params {
+		if p.Removed != "" {
+			ref := "parameter[" + literal.String.Quote(p.Name) + "]"
+			fmt.Fprintf(&b, "if %s != _|_ {_removed: %s: error(%s)}\n", ref, label(p.Name), literal.String.Quote(p.Removed))
+		}
+	}
+	return b.String()
+}
+
 // valueWiring gives each parameter its value: what the user set, or for an
 // absent optional parameter nothing.
 func valueWiring(params []Param) string {
 	var b strings.Builder
 	b.WriteString("{params: {\n")
 	for _, p := range params {
+		if p.Removed != "" {
+			continue
+		}
 		ref := "parameter[" + literal.String.Quote(p.Name) + "]"
-		if present(p) {
+		switch {
+		case present(p):
 			fmt.Fprintf(&b, "\t%s: value: %s\n", label(p.Name), ref)
-		} else {
+		default:
 			fmt.Fprintf(&b, "\tif %s != _|_ {%s: value: %s}\n", ref, label(p.Name), ref)
 		}
 	}
@@ -314,6 +390,57 @@ func RuntimeImports(d *Definition) []string {
 		}
 	}
 	return out
+}
+
+// statusProgram is program as a status program: the CUE standard library's
+// imports as they are, and each vela/ package as an open copy of the
+// definitions the program reads from it, bound to a name no field can take.
+// The controller compiles a status program with no provider packages
+// registered, and a status reads the rendered objects, never what a provider
+// returns.
+func statusProgram(d *Definition, program string) string {
+	var std, vela []string
+	for _, imp := range RuntimeImports(d) {
+		if strings.HasPrefix(imp, "vela/") {
+			vela = append(vela, imp)
+		} else {
+			std = append(std, imp)
+		}
+	}
+	if len(vela) == 0 {
+		return importsText(std) + program
+	}
+	f, err := parser.ParseFile("-", program, parser.ParseComments)
+	if err != nil {
+		return importsText(RuntimeImports(d)) + program
+	}
+	var b strings.Builder
+	for _, imp := range vela {
+		name := imp[strings.LastIndex(imp, "/")+1:]
+		bound := "_vela_" + name
+		seen := map[string]bool{}
+		var used []string
+		ast.Walk(f, func(n ast.Node) bool {
+			if sel, ok := n.(*ast.SelectorExpr); ok && isIdentNamed(sel.X, name) && isDefinition(sel.Sel) {
+				sel.X = ast.NewIdent(bound)
+				if l := labelName(sel.Sel); !seen[l] {
+					seen[l] = true
+					used = append(used, l)
+				}
+			}
+			return true
+		}, nil)
+		b.WriteString("let " + bound + " = {\n")
+		for _, n := range used {
+			fmt.Fprintf(&b, "\t%s: {...}\n", n)
+		}
+		b.WriteString("}\n")
+	}
+	text, err := nodeText(f)
+	if err != nil {
+		return importsText(RuntimeImports(d)) + program
+	}
+	return importsText(std) + b.String() + text
 }
 
 // openPackageText binds a package's name to an open copy of its definitions.

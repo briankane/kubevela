@@ -40,6 +40,9 @@ package definition
 	immutable: *false | bool
 	// final refuses any definition extending this one adding to it.
 	final: *false | bool
+	// removed is why the parameter is no longer accepted: it is not
+	// published, and setting it fails with this message.
+	removed?: string
 	// value is what the definition reads: params.<name>.value.
 	// +internal
 	value?: _

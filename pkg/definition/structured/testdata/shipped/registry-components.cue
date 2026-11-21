@@ -99,6 +99,12 @@ let Registry = definition.#Component & {
 			type:        #Placement
 			description: "Where objects marked runtime are installed. Unmarked objects and\ndefinitions stay on the hub. Set clusters or clusterLabelSelector."
 		}
+		namespace: {
+			type:    _
+			// A namespace set here would install the module somewhere its
+			// author did not ask for.
+			removed: "namespace is no longer accepted: a module's definitions install into the namespace of the Application that installs it"
+		}
 	}
 
 	// The definitions install into the namespace of the Application installing

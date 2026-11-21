@@ -88,6 +88,11 @@ spec:
                       type: string
                     optional:
                       type: boolean
+                    removed:
+                      description: |-
+                        Removed is why the parameter is no longer accepted: it is not
+                        published, and setting it fails with this message.
+                      type: string
                     required:
                       type: boolean
                     short:

@@ -119,6 +119,10 @@ func (s *providerSet) providers() (map[string]provider, error) {
 				s.defsErr = fmt.Errorf("%s: %w", p.GetPath(), err)
 				return
 			}
+			if len(defs) == 0 {
+				// Types alone, such as vela/k8s: nothing to mock or record.
+				continue
+			}
 			into := s.mockable
 			if _, ok := s.unmockable[p.GetPath()]; ok {
 				into = s.recorded
