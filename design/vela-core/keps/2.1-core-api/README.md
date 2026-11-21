@@ -227,7 +227,7 @@ spec:
     - {output: output, name: readyReplicas, path: .status.readyReplicas}
   payload:
     secretRef: {name: shop-backend-prod-use1-payload}
-    format: gzip+yaml/v1
+    format: gzip+json/v1
     sha256: 5be0...
   signature:
     keyID: hub-2026-11

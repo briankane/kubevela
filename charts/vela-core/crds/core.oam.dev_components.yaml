@@ -488,7 +488,7 @@ spec:
                 description: Payload locates the rendered resources. Absent on a tombstone.
                 properties:
                   format:
-                    description: Format names the encoding, e.g. "gzip+yaml/v1".
+                    description: Format names the encoding, e.g. "gzip+json/v1".
                     type: string
                   secretRef:
                     description: ComponentSecretReference names a Secret in the Component's
