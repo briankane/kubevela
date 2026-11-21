@@ -1,0 +1,198 @@
+/*
+Copyright 2026 The KubeVela Authors.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+package sdk
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"reflect"
+	"strings"
+)
+
+// Def is a definition of any role, built as data: its spec is an Obj whose
+// values are literals, Objs, Arrs, references and CUE.
+type Def struct {
+	Kind    string
+	Name    string
+	Imports []string
+	// Prelude is CUE the spec reads: shared pieces, such as #definitions.
+	Prelude string
+	Spec    any
+}
+
+// Define is the document of d.
+func Define(d Def) ([]byte, error) {
+	return json.Marshal(Obj{{"kind", d.Kind}, {"name", d.Name}, {"imports", d.Imports}, {"prelude", d.Prelude}, {"spec", d.Spec}})
+}
+
+// Obj is an object whose fields keep their order. A key is a field's name,
+// or a key from If, For, Clause, Let or Doc.
+type Obj []KV
+
+// KV is one field of an Obj: its key, a string, and its value.
+type KV [2]any
+
+// MarshalJSON writes the fields in order.
+func (o Obj) MarshalJSON() ([]byte, error) {
+	var b bytes.Buffer
+	b.WriteByte('{')
+	for i, kv := range o {
+		if i > 0 {
+			b.WriteByte(',')
+		}
+		key, ok := kv[0].(string)
+		if !ok {
+			return nil, fmt.Errorf("a key is a string, not %T", kv[0])
+		}
+		k, err := json.Marshal(key)
+		if err != nil {
+			return nil, err
+		}
+		v, err := marshalValue(kv[1])
+		if err != nil {
+			return nil, err
+		}
+		b.Write(k)
+		b.WriteByte(':')
+		b.Write(v)
+	}
+	b.WriteByte('}')
+	return b.Bytes(), nil
+}
+
+// Arr is a list of values of any kind.
+type Arr []any
+
+// MarshalJSON writes the elements in order.
+func (a Arr) MarshalJSON() ([]byte, error) {
+	parts := make([][]byte, len(a))
+	for i, x := range a {
+		v, err := marshalValue(x)
+		if err != nil {
+			return nil, err
+		}
+		parts[i] = v
+	}
+	return append(append([]byte{'['}, bytes.Join(parts, []byte{','})...), ']'), nil
+}
+
+func marshalValue(v any) ([]byte, error) {
+	if m, ok := v.(json.Marshaler); ok {
+		return m.MarshalJSON()
+	}
+	return json.Marshal(publish(reflect.ValueOf(v)))
+}
+
+// Dyn is a reference to a value of a type the SDK does not know: any field
+// of it reads further.
+type Dyn struct{ path string }
+
+// P reads a parameter's value.
+func P(name string) Dyn { return Dyn{selector("params", name) + ".value"} }
+
+// Ctx reads the context.
+func Ctx() Dyn { return Dyn{"context"} }
+
+// Get reads the field key.
+func (d Dyn) Get(key string) Dyn { return Dyn{selector(d.path, key)} }
+
+// Cue is the CUE the reference reads.
+func (d Dyn) Cue() string { return d.path }
+
+// MarshalJSON writes the reference.
+func (d Dyn) MarshalJSON() ([]byte, error) { return json.Marshal(map[string]string{"$cue": d.path}) }
+
+func (Dyn) val(bool) {}
+
+// IsSet is whether the value is set.
+func (d Dyn) IsSet() Ref[bool] { return Ref[bool]{path: "(" + d.path + " != _|_)"} }
+
+// Eq and Ne compare the value with v.
+func (d Dyn) Eq(v any) Ref[bool] { return Ref[bool]{path: "(" + d.path + " == " + cueOf(v) + ")"} }
+func (d Dyn) Ne(v any) Ref[bool] { return Ref[bool]{path: "(" + d.path + " != " + cueOf(v) + ")"} }
+
+// Raw is CUE written as is, read further like any reference.
+func Raw(src string) Dyn { return Dyn{src} }
+
+// Eq and Ne compare any two values.
+func Eq(a, b any) Ref[bool] { return Ref[bool]{path: "(" + cueOf(a) + " == " + cueOf(b) + ")"} }
+func Ne(a, b any) Ref[bool] { return Ref[bool]{path: "(" + cueOf(a) + " != " + cueOf(b) + ")"} }
+
+// If is the key of fields present when cond holds.
+func If(cond any) string { return "$if " + cueOf(cond) }
+
+// For is the key of fields for each value of src: For("k, v", src).
+func For(vars string, src any) string { return "$for " + vars + " in " + cueOf(src) }
+
+// Clause is the key of fields under comprehension clauses written as CUE:
+// "for v in x if v.on".
+func Clause(text string) string { return "$" + text }
+
+// Let is the key of a let the object's fields read.
+func Let(name string) string { return "$let " + name }
+
+// Doc is the key of a field's doc comment, such as +patchKey=name.
+func Doc(field string) string { return "$doc " + field }
+
+// Each is the element of a list for each value a clause key gives.
+func Each(key string, v any) Obj { return Obj{{"$list " + strings.TrimPrefix(key, "$"), v}} }
+
+// All is the values unified.
+func All(vs ...any) Obj { return Obj{{"$and", Arr(vs)}} }
+
+// Decl declares parameters: each value a Param, or a RawParam.
+func Decl(params Obj) Obj {
+	out := make(Obj, 0, len(params))
+	for _, kv := range params {
+		switch p := kv[1].(type) {
+		case interface{ declared() Parameter }:
+			d := p.declared()
+			if d.Default == nil && !d.Optional {
+				d.Required = true
+			}
+			out = append(out, KV{kv[0], publish(reflect.ValueOf(d))})
+		default:
+			out = append(out, kv)
+		}
+	}
+	return out
+}
+
+func (p Param[T]) declared() Parameter { return p.decl }
+
+// RawParam is a parameter declared in CUE as is.
+func RawParam(src string) Cue { return Cue(src) }
+
+// CueType declares a parameter of a CUE type the SDK has no Go type for.
+func CueType(src string) Param[any] { return Param[any]{decl: Parameter{Type: Cue(src)}} }
+
+// DefaultCue makes the parameter present with the CUE expression src unless
+// a user sets it.
+func (p Param[T]) DefaultCue(src string) Param[T] {
+	return p.with(func(x *Parameter) { x.Default = CueOf[any](src) })
+}
+
+// Short, Hidden, Immutable, Final and Removed set the parameter's flags, as
+// the schema documents them.
+func (p Param[T]) Short(s string) Param[T] { return p.with(func(x *Parameter) { x.Short = s }) }
+func (p Param[T]) Hidden() Param[T]        { return p.with(func(x *Parameter) { x.Hidden = true }) }
+func (p Param[T]) Immutable() Param[T]     { return p.with(func(x *Parameter) { x.Immutable = true }) }
+func (p Param[T]) Final() Param[T]         { return p.with(func(x *Parameter) { x.Final = true }) }
+func (p Param[T]) Removed(why string) Param[T] {
+	return p.with(func(x *Parameter) { x.Removed = why })
+}

@@ -1,0 +1,503 @@
+/*
+Copyright 2026 The KubeVela Authors.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+package structured
+
+import (
+	"encoding/json"
+	"fmt"
+	"regexp"
+	"strconv"
+	"strings"
+	"unicode"
+)
+
+// SDKCode is one definition as code for each SDK.
+type SDKCode struct {
+	// Name is the definition's name; GoFunc the Go function that publishes it.
+	Name, GoFunc   string
+	TS, Go, Python string
+}
+
+// GenerateSDK writes a definition, as Split or LoadDir writes it, as code
+// for the TypeScript, Go and Python SDKs. Each publishes the document the
+// definition reads back as: objects, lists, literals, reads of params and
+// context, and conditions are the SDK's own; anything else is CUE as is.
+func GenerateSDK(src string) (*SDKCode, error) {
+	d, err := readSDKDef(src)
+	if err != nil {
+		return nil, err
+	}
+	out := &SDKCode{Name: d.name, GoFunc: goName(d.name)}
+	out.TS = emitTS(d)
+	out.Go = emitGo(d, out.GoFunc)
+	out.Python = emitPy(d)
+	return out, nil
+}
+
+func goName(name string) string {
+	var b strings.Builder
+	up := true
+	for _, r := range name {
+		if !unicode.IsLetter(r) && !unicode.IsDigit(r) {
+			up = true
+			continue
+		}
+		if up {
+			r = unicode.ToUpper(r)
+			up = false
+		}
+		b.WriteRune(r)
+	}
+	return b.String()
+}
+
+// lang is what differs between the SDKs' code.
+type lang struct {
+	str                 func(string) string // a string literal
+	rawStr              func(string) string // CUE source, which may span lines
+	null                string
+	boolLit             func(bool) string
+	objOpen             string
+	objClose            string
+	kv                  func(k, v string) string
+	listOpen, listClose string
+	key                 func(string) string // a plain field's key
+	ref                 func(r gRef) string
+	call                func(fn string, args ...string) string
+	method              func(recv, m string) string
+	names               map[string]string   // helper names
+	computed            func(string) string // a key from a helper, in an object
+	builder             func(p gParam) string
+}
+
+var identRE = regexp.MustCompile(`^[A-Za-z_$][A-Za-z0-9_$]*$`)
+
+func (l lang) node(n gNode, ind string) string {
+	in := ind + "\t"
+	switch x := n.(type) {
+	case gLit:
+		switch v := x.v.(type) {
+		case nil:
+			return l.null
+		case string:
+			return l.str(v)
+		case bool:
+			return l.boolLit(v)
+		case json.Number:
+			return v.String()
+		}
+	case gRaw:
+		return l.call(l.names["cue"], l.rawStr(x.src))
+	case gRef:
+		return l.ref(x)
+	case gOp:
+		args := make([]string, len(x.args))
+		for i, a := range x.args {
+			args[i] = l.node(a, ind)
+		}
+		if x.op == "isSet" {
+			return l.method(args[0], l.names["isSet"])
+		}
+		return l.call(l.names[x.op], args...)
+	case gAll:
+		args := make([]string, len(x.items))
+		for i, a := range x.items {
+			args[i] = l.node(a, ind)
+		}
+		return l.call(l.names["all"], args...)
+	case gList:
+		if len(x.items) == 0 {
+			return l.listOpen + l.listClose
+		}
+		var b strings.Builder
+		b.WriteString(l.listOpen + "\n")
+		for _, it := range x.items {
+			b.WriteString(in + l.node(it, in) + ",\n")
+		}
+		b.WriteString(ind + l.listClose)
+		return b.String()
+	case gEach:
+		return l.call(l.names["each"], l.clauseKey(x.clause, ind), l.node(x.val, ind))
+	case gObj:
+		if len(x.fields) == 0 {
+			return l.objOpen + l.objClose
+		}
+		var b strings.Builder
+		b.WriteString(l.objOpen + "\n")
+		for _, f := range x.fields {
+			if len(f.doc) > 0 && f.kind == fPlain {
+				b.WriteString(in + l.kv(l.computed(l.call(l.names["doc"], l.str(f.key))), l.str(strings.Join(f.doc, "\n"))) + ",\n")
+			}
+			var k string
+			switch f.kind {
+			case fPlain:
+				k = l.key(f.key)
+			case fLet:
+				k = l.computed(l.call(l.names["let"], l.str(f.key)))
+			default:
+				k = l.computed(l.clauseKey(f, in))
+			}
+			b.WriteString(in + l.kv(k, l.node(f.val, in)) + ",\n")
+		}
+		b.WriteString(ind + l.objClose)
+		return b.String()
+	case gParams:
+		var b strings.Builder
+		b.WriteString(l.objOpen + "\n")
+		for _, p := range x.params {
+			v := l.call(l.names["rawParam"], l.rawStr(p.raw))
+			if p.raw == "" {
+				v = l.builder(p)
+			}
+			b.WriteString(in + l.kv(l.str(p.name), v) + ",\n")
+		}
+		b.WriteString(ind + l.objClose)
+		return l.call(l.names["decl"], b.String())
+	}
+	panic(fmt.Sprintf("unexpected %T", n))
+}
+
+func (l lang) clauseKey(f gField, ind string) string {
+	switch f.kind {
+	case fIf:
+		return l.call(l.names["if"], l.node(f.cond, ind))
+	case fFor:
+		return l.call(l.names["for"], l.str(f.vars), l.node(f.src, ind))
+	}
+	return l.call(l.names["clause"], l.str(f.key))
+}
+
+// modifiers are a parameter's builder calls after its type, in each SDK's
+// spelling of them.
+func modifiers(p gParam, l lang, describe, def, defCue, optional, short, hidden, immutable, final, removed string) string {
+	var b strings.Builder
+	if p.desc != "" {
+		b.WriteString(l.method("", describe) + "(" + l.str(p.desc) + ")")
+	}
+	if p.def != nil {
+		if lit, ok := p.def.(gLit); ok && def != "" {
+			b.WriteString(l.method("", def) + "(" + l.node(lit, "") + ")")
+		} else if defCue != "" {
+			b.WriteString(l.method("", defCue) + "(" + l.str(p.defSrc) + ")")
+		} else {
+			b.WriteString(l.method("", def) + "(" + l.call(l.names["cue"], l.str(p.defSrc)) + ")")
+		}
+	}
+	if p.optional {
+		b.WriteString(l.method("", optional) + "()")
+	}
+	if p.short != "" {
+		b.WriteString(l.method("", short) + "(" + l.str(p.short) + ")")
+	}
+	for _, f := range []struct {
+		on   bool
+		name string
+	}{{p.hidden, hidden}, {p.immutable, immutable}, {p.final, final}} {
+		if f.on {
+			b.WriteString(l.method("", f.name) + "()")
+		}
+	}
+	if p.removed != "" {
+		b.WriteString(l.method("", removed) + "(" + l.str(p.removed) + ")")
+	}
+	return b.String()
+}
+
+func jsString(s string) string {
+	bs, _ := json.Marshal(s)
+	return string(bs)
+}
+
+// ---- TypeScript
+
+var tsLang = lang{
+	str:      jsString,
+	null:     "null",
+	boolLit:  strconv.FormatBool,
+	objOpen:  "{",
+	objClose: "}",
+	listOpen: "[", listClose: "]",
+	kv: func(k, v string) string { return k + ": " + v },
+	key: func(k string) string {
+		if identRE.MatchString(k) {
+			return k
+		}
+		return jsString(k)
+	},
+	call:   func(fn string, args ...string) string { return fn + "(" + strings.Join(args, ", ") + ")" },
+	method: func(recv, m string) string { return recv + "." + m },
+	names: map[string]string{"cue": "cue", "isSet": "isSet()", "eq": "eq", "ne": "ne", "not": "not", "and": "and", "or": "or",
+		"all": "all", "each": "each", "doc": "Doc", "let": "Let", "if": "If", "for": "For", "clause": "Clause",
+		"rawParam": "rawParam", "decl": "decl"},
+	computed: func(k string) string { return "[" + k + "]" },
+}
+
+func init() {
+	tsLang.rawStr = func(s string) string {
+		if strings.Contains(s, "\n") && !strings.ContainsAny(s, "`") && !strings.Contains(s, "${") {
+			return "String.raw`" + s + "`"
+		}
+		return jsString(s)
+	}
+	tsLang.ref = func(r gRef) string { return refPath(r, "p", "ctx", tsLang.key, false) }
+	tsLang.method = func(recv, m string) string {
+		if m == "isSet()" {
+			return recv + ".isSet()"
+		}
+		return recv + "." + m
+	}
+	tsLang.builder = func(p gParam) string {
+		kind, args := builder(p.typ)
+		var t string
+		switch kind {
+		case "enum":
+			q := make([]string, len(args))
+			for i, a := range args {
+				q[i] = jsString(a)
+			}
+			t = "t.enum(" + strings.Join(q, ", ") + ")"
+		case "list":
+			t = "t.list(t." + args[0] + "())"
+		case "cue":
+			t = "t.cue(" + tsLang.rawStr(args[0]) + ")"
+		default:
+			t = "t." + kind + "()"
+		}
+		return t + modifiers(p, tsLang, "describe", "default", "", "optional", "short", "hidden", "immutable", "final", "removed")
+	}
+}
+
+// refPath writes a read of params or context: p.name.field, or by index for
+// a name that is not an identifier.
+func refPath(r gRef, params, ctx string, key func(string) string, pyItems bool) string {
+	sel := func(base, k string) string {
+		if key(k) == k && !pyItems {
+			return base + "." + k
+		}
+		if pyItems && identRE.MatchString(k) && !pyReserved[k] && !strings.HasPrefix(k, "_") {
+			return base + "." + k
+		}
+		return base + "[" + jsString(k) + "]"
+	}
+	var out string
+	if r.root == "params" {
+		out = sel(params, r.name)
+	} else {
+		out = ctx
+	}
+	for _, p := range r.path {
+		out = sel(out, p)
+	}
+	return out
+}
+
+func emitTS(d *sdkDef) string {
+	var b strings.Builder
+	b.WriteString("// " + d.name + ", generated from its CUE by structured.GenerateSDK.\n")
+	b.WriteString(`import { all, and, Clause, context, cue, decl, define, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";` + "\n\n")
+	b.WriteString("const p = paramRefs();\nconst ctx = context();\n\n")
+	b.WriteString("console.log(define({\n")
+	b.WriteString("\tkind: " + jsString(d.kind) + ",\n\tname: " + jsString(d.name) + ",\n")
+	if len(d.imports) > 0 {
+		q := make([]string, len(d.imports))
+		for i, s := range d.imports {
+			q[i] = jsString(s)
+		}
+		b.WriteString("\timports: [" + strings.Join(q, ", ") + "],\n")
+	}
+	if d.prelude != "" {
+		b.WriteString("\tprelude: " + tsLang.rawStr(d.prelude) + ",\n")
+	}
+	b.WriteString("\tspec: " + tsLang.node(d.spec, "\t") + ",\n}));\n")
+	// Indented with tabs: a tab inside CUE as is may be part of a description.
+	return b.String()
+}
+
+// ---- Python
+
+var pyReserved = map[string]bool{"False": true, "None": true, "True": true, "and": true, "as": true, "assert": true,
+	"async": true, "await": true, "break": true, "class": true, "continue": true, "def": true, "del": true, "elif": true,
+	"else": true, "except": true, "finally": true, "for": true, "from": true, "global": true, "if": true, "import": true,
+	"in": true, "is": true, "lambda": true, "nonlocal": true, "not": true, "or": true, "pass": true, "raise": true,
+	"return": true, "try": true, "while": true, "with": true, "yield": true,
+	// a reference's own methods
+	"default": true, "eq": true, "ne": true, "is_set": true, "gt": true, "ge": true, "lt": true, "le": true,
+	"and_": true, "or_": true, "not_": true, "cue": true}
+
+var pyLang = lang{
+	str:  jsString,
+	null: "NULL",
+	boolLit: func(b bool) string {
+		if b {
+			return "True"
+		}
+		return "False"
+	},
+	objOpen:  "{",
+	objClose: "}",
+	listOpen: "[", listClose: "]",
+	kv:     func(k, v string) string { return k + ": " + v },
+	key:    jsString,
+	call:   func(fn string, args ...string) string { return fn + "(" + strings.Join(args, ", ") + ")" },
+	method: func(recv, m string) string { return recv + "." + m },
+	names: map[string]string{"cue": "cue", "isSet": "is_set()", "eq": "eq", "ne": "ne", "not": "not_", "and": "and_", "or": "or_",
+		"all": "all_of", "each": "each", "doc": "Doc", "let": "Let", "if": "If", "for": "For", "clause": "Clause",
+		"rawParam": "raw_param", "decl": "decl"},
+	computed: func(k string) string { return k },
+}
+
+func init() {
+	pyLang.rawStr = func(s string) string {
+		if strings.Contains(s, "\n") && !strings.Contains(s, "'''") && !strings.HasSuffix(s, "\\") && !strings.HasSuffix(s, "'") {
+			return "r'''" + s + "'''"
+		}
+		return jsString(s)
+	}
+	pyLang.ref = func(r gRef) string { return refPath(r, "p", "ctx", jsString, true) }
+	pyLang.builder = func(p gParam) string {
+		kind, args := builder(p.typ)
+		names := map[string]string{"string": "string", "int": "integer", "bool": "boolean", "number": "number"}
+		var t string
+		switch kind {
+		case "enum":
+			q := make([]string, len(args))
+			for i, a := range args {
+				q[i] = jsString(a)
+			}
+			t = "enum(" + strings.Join(q, ", ") + ")"
+		case "list":
+			t = "list_of(" + names[args[0]] + "())"
+		case "cue":
+			t = "cue_type(" + pyLang.rawStr(args[0]) + ")"
+		default:
+			t = names[kind] + "()"
+		}
+		return t + modifiers(p, pyLang, "describe", "default", "", "optional", "short", "hidden", "immutable", "final", "removed")
+	}
+}
+
+func emitPy(d *sdkDef) string {
+	var b strings.Builder
+	b.WriteString(`"""` + d.name + `, generated from its CUE by structured.GenerateSDK."""` + "\n")
+	b.WriteString("from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string\n")
+	b.WriteString("from vela_definitions.define import (NULL, Clause, Doc, For, If, Let, all_of, and_, context, cue, decl, define, each,\n")
+	b.WriteString("                                     eq, ne, not_, or_, param_refs, raw_param)\n\n")
+	b.WriteString("p = param_refs()\nctx = context()\n\n")
+	b.WriteString("print(define(\n")
+	b.WriteString("\t" + jsString(d.kind) + ",\n\t" + jsString(d.name) + ",\n")
+	b.WriteString("\t" + pyLang.node(d.spec, "\t") + ",\n")
+	if len(d.imports) > 0 {
+		q := make([]string, len(d.imports))
+		for i, s := range d.imports {
+			q[i] = jsString(s)
+		}
+		b.WriteString("\timports=[" + strings.Join(q, ", ") + "],\n")
+	}
+	if d.prelude != "" {
+		b.WriteString("\tprelude=" + pyLang.rawStr(d.prelude) + ",\n")
+	}
+	b.WriteString("))\n")
+	return b.String()
+}
+
+// ---- Go
+
+var goLang = lang{
+	str:      strconv.Quote,
+	null:     "nil",
+	boolLit:  strconv.FormatBool,
+	objOpen:  "sdk.Obj{",
+	objClose: "}",
+	listOpen: "sdk.Arr{", listClose: "}",
+	kv:     func(k, v string) string { return "{" + k + ", " + v + "}" },
+	key:    strconv.Quote,
+	call:   func(fn string, args ...string) string { return fn + "(" + strings.Join(args, ", ") + ")" },
+	method: func(recv, m string) string { return recv + "." + m },
+	names: map[string]string{"cue": "sdk.Raw", "isSet": "IsSet()", "eq": "sdk.Eq", "ne": "sdk.Ne", "not": "sdk.Not", "and": "sdk.And",
+		"or": "sdk.Or", "all": "sdk.All", "each": "sdk.Each", "doc": "sdk.Doc", "let": "sdk.Let", "if": "sdk.If", "for": "sdk.For",
+		"clause": "sdk.Clause", "rawParam": "sdk.RawParam", "decl": "sdk.Decl"},
+	computed: func(k string) string { return k },
+}
+
+func init() {
+	goLang.rawStr = func(s string) string {
+		if strings.Contains(s, "\n") && !strings.Contains(s, "`") {
+			return "`" + s + "`"
+		}
+		return strconv.Quote(s)
+	}
+	goLang.ref = func(r gRef) string {
+		var out string
+		if r.root == "params" {
+			out = "sdk.P(" + strconv.Quote(r.name) + ")"
+		} else {
+			out = "ctx"
+		}
+		for _, p := range r.path {
+			out += ".Get(" + strconv.Quote(p) + ")"
+		}
+		return out
+	}
+	goLang.builder = func(p gParam) string {
+		kind, args := builder(p.typ)
+		names := map[string]string{"string": "String", "int": "Int", "bool": "Bool", "number": "Number"}
+		var t string
+		def := "Default"
+		switch kind {
+		case "enum":
+			q := make([]string, len(args))
+			for i, a := range args {
+				q[i] = strconv.Quote(a)
+			}
+			t = "sdk.Enum(" + strings.Join(q, ", ") + ")"
+		case "list":
+			t = "sdk.ListOf(sdk." + names[args[0]] + "())"
+			def = ""
+		case "cue":
+			t = "sdk.CueType(" + goLang.rawStr(args[0]) + ")"
+		default:
+			t = "sdk." + names[kind] + "()"
+		}
+		// A literal of the parameter's Go type, or the default as CUE.
+		if l, ok := p.def.(gLit); ok && (l.v == nil || (kind == "cue" && func() bool { _, isStr := l.v.(string); return !isStr }())) {
+			def = ""
+		}
+		return t + modifiers(p, goLang, "Describe", def, "DefaultCue", "Optional", "Short", "Hidden", "Immutable", "Final", "Removed")
+	}
+}
+
+func emitGo(d *sdkDef, fn string) string {
+	var b strings.Builder
+	b.WriteString("// Code generated by structured.GenerateSDK from the CUE port. DO NOT EDIT.\n\n")
+	b.WriteString("package ported\n\nimport \"github.com/oam-dev/kubevela/pkg/definition/sdk\"\n\n")
+	b.WriteString("// " + fn + " publishes " + d.name + ".\n")
+	b.WriteString("func " + fn + "() ([]byte, error) {\n\tctx := sdk.Ctx()\n\t_ = ctx\n")
+	b.WriteString("\treturn sdk.Define(sdk.Def{\n")
+	b.WriteString("\t\tKind: " + strconv.Quote(d.kind) + ",\n\t\tName: " + strconv.Quote(d.name) + ",\n")
+	if len(d.imports) > 0 {
+		q := make([]string, len(d.imports))
+		for i, s := range d.imports {
+			q[i] = strconv.Quote(s)
+		}
+		b.WriteString("\t\tImports: []string{" + strings.Join(q, ", ") + "},\n")
+	}
+	if d.prelude != "" {
+		b.WriteString("\t\tPrelude: " + goLang.rawStr(d.prelude) + ",\n")
+	}
+	b.WriteString("\t\tSpec: " + goLang.node(d.spec, "\t\t") + ",\n\t})\n}\n")
+	return b.String()
+}

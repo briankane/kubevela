@@ -1,0 +1,53 @@
+// http-get, generated from its CUE by structured.GenerateSDK.
+import { all, and, Clause, context, cue, decl, define, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
+
+const p = paramRefs();
+const ctx = context();
+
+console.log(define({
+	kind: "source",
+	name: "http-get",
+	imports: ["encoding/json", "encoding/yaml", "strings", "vela/http"],
+	prelude: String.raw`// Text decoded as JSON or YAML when it is marked as such, and kept as a string otherwise.
+#Decoded: {
+	#text: string
+	#json: bool
+	#yaml: bool
+	out: [
+		if #json {json.Unmarshal(#text)},
+		if #yaml {yaml.Unmarshal(#text)},
+		#text,
+	][0]
+}
+`,
+	spec: {
+		description: "GETs a URL. The response is parsed when Content-Type says JSON or YAML; a non-2xx fails the source rather than becoming its value.",
+		schema: {
+			content: cue("_"),
+			statusCode: cue("int"),
+		},
+		storage: {
+			storageTTL: "5m",
+			onStaleFailure: "use-stale",
+		},
+		params: decl({
+			"url": t.string().describe("The URL to GET"),
+		}),
+		run: {
+			_res: cue(String.raw`http.#Get & {
+	$params: url: params.url.value
+}`),
+			_status: cue("_res.$returns.statusCode"),
+			errs: cue("[if _status \u003c 200 || _status \u003e 299 {\"GET \\(params.url.value) returned \\(_status)\"}]"),
+			_contentType: cue("*strings.ToLower(_res.$returns.header[\"Content-Type\"][0]) | \"\""),
+			output: {
+				statusCode: cue("_status"),
+				content: cue(String.raw`(#Decoded & {
+	#text: *_res.$returns.body | ""
+	#json: strings.Contains(_contentType, "json")
+	#yaml: strings.Contains(_contentType, "yaml") || strings.Contains(_contentType, "yml")
+}).out`),
+			},
+		},
+	},
+}));

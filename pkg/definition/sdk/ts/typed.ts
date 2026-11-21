@@ -102,6 +102,12 @@ export function fmt(parts: TemplateStringsArray, ...values: Array<Expr<unknown>>
 /** P is a parameter as declared: its CUE type and TypeScript type T. */
 export class P<T, Optional extends boolean> {
   constructor(readonly decl: Parameter, private readonly _t?: T, private readonly _o?: Optional) {}
+  short(short: string): this { return this.with({ short }); }
+  hidden(): this { return this.with({ hidden: true }); }
+  immutable(): this { return this.with({ immutable: true }); }
+  final(): this { return this.with({ final: true }); }
+  /** removed: not published, and setting it fails with why. */
+  removed(why: string): this { return this.with({ removed: why }); }
   private with(d: Partial<Parameter>): this {
     return new P({ ...this.decl, ...d }) as this;
   }
@@ -111,9 +117,8 @@ export class P<T, Optional extends boolean> {
   min(n: number): this { return this.bound(">=", n); }
   max(n: number): this { return this.bound("<=", n); }
   describe(description: string): this { return this.with({ description }); }
-  short(short: string): this { return this.with({ short }); }
   /** default makes the parameter present with v unless a user sets it. */
-  default(v: T): P<T, Optional> { return this.with({ default: v as Expr<unknown> }) as P<T, Optional>; }
+  default(v: T | Cue<unknown>): P<T, Optional> { return this.with({ default: v as Expr<unknown> }) as P<T, Optional>; }
   /** optional leaves it absent until a user sets it. */
   optional(): P<T, true> { return new P<T, true>({ ...this.decl, optional: true }); }
 }
@@ -128,6 +133,8 @@ export const t = {
     new P<V, false>({ type: { $cue: values.map((v) => JSON.stringify(v)).join(" | ") } }),
   /** of is a parameter of a type KubeVela supplies, such as HTTPGetType. */
   of: <T>(type: Cue<T>) => new P<T, false>({ type: { $cue: type.$cue } }),
+  /** cue is a parameter of a CUE type the SDK has no TypeScript type for. */
+  cue: <T = any>(src: string) => new P<T, false>({ type: { $cue: src } }),
   /** list is a list of the element's type. */
   list: <T>(elem: P<T, boolean>) => new P<T[], false>({ type: { $cue: `[...${elem.decl.type.$cue}]` } }),
 };
@@ -242,4 +249,77 @@ export function step<D>(def: StepDef<D>): string {
   def.run(def.params.refs, ref<WorkflowstepTemplateContext>("context"), task);
   const spec = { description: def.description, category: def.category, scope: def.scope, params: def.params.decl, run };
   return JSON.stringify({ kind: "workflow-step", name: def.name, imports: [...imports].sort(), spec: publishable(spec) });
+}
+
+/** Dyn is a value of a type the SDK does not know: any field reads further. */
+export interface Dyn { readonly [k: string]: Dyn }
+
+/** paramRefs reads parameters by name: p.image is params.image.value. */
+export function paramRefs(): { readonly [name: string]: Ref<Dyn> } {
+  return new Proxy({}, {
+    get: (_, k) => (typeof k === "string" ? ref(selector("params", k) + ".value") : undefined),
+  }) as { readonly [name: string]: Ref<Dyn> };
+}
+
+/** context reads the context. */
+export function context(): Ref<Dyn> { return ref<Dyn>("context"); }
+
+/** cue is CUE written as is. */
+export function cue<T = Dyn>(src: string): Ref<T> { return ref<T>(src); }
+
+/** eq, ne, not, and and or build conditions of any values. */
+export function eq(a: unknown, b: unknown): Ref<boolean> { return ref(`(${cueOf(a)} == ${cueOf(b)})`); }
+export function ne(a: unknown, b: unknown): Ref<boolean> { return ref(`(${cueOf(a)} != ${cueOf(b)})`); }
+export function not(a: unknown): Ref<boolean> { return ref(`!(${cueOf(a)})`); }
+export function and(a: unknown, b: unknown): Ref<boolean> { return ref(`(${cueOf(a)} && ${cueOf(b)})`); }
+export function or(a: unknown, b: unknown): Ref<boolean> { return ref(`(${cueOf(a)} || ${cueOf(b)})`); }
+
+/** If is the key of fields present when cond holds. */
+export function If(cond: unknown): string { return "$if " + cueOf(cond); }
+/** For is the key of fields for each value of src: For("k, v", src). */
+export function For(vars: string, src: unknown): string { return `$for ${vars} in ${cueOf(src)}`; }
+/** Clause is the key of fields under clauses written as CUE: "for v in x if v.on". */
+export function Clause(text: string): string { return "$" + text; }
+/** Let is the key of a let the object's fields read. */
+export function Let(name: string): string { return "$let " + name; }
+/** Doc is the key of a field's doc comment, such as +patchKey=name. */
+export function Doc(field: string): string { return "$doc " + field; }
+/** each is the element of a list for each value a clause key gives. */
+export function each(key: string, value: unknown): object { return { ["$list " + key.slice(1)]: value }; }
+/** all is the values unified. */
+export function all(...values: unknown[]): object { return { $and: values }; }
+
+/** rawParam is a parameter declared in CUE as is. */
+export function rawParam(src: string): Cue<Parameter> { return { $cue: src } as Cue<Parameter>; }
+
+/** decl declares parameters. */
+export function decl(d: Record<string, P<any, boolean> | Cue<Parameter>>): Params {
+  const out: Params = {};
+  for (const [name, p] of Object.entries(d)) {
+    if (!(p instanceof P)) {
+      out[name] = p as unknown as Parameter;
+      continue;
+    }
+    const x = { ...p.decl };
+    if (x.default === undefined && !x.optional) {
+      x.required = true;
+    }
+    out[name] = x;
+  }
+  return out;
+}
+
+/** DefineDoc is a definition of any role, built as data. */
+export interface DefineDoc {
+  kind: string;
+  name: string;
+  imports?: string[];
+  /** prelude is CUE the spec reads: shared pieces, such as #definitions. */
+  prelude?: string;
+  spec: object;
+}
+
+/** define publishes a definition of any role as the document the engine reads. */
+export function define(d: DefineDoc): string {
+  return JSON.stringify({ kind: d.kind, name: d.name, imports: d.imports ?? [], prelude: d.prelude ?? "", spec: publishable(d.spec) });
 }

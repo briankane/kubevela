@@ -1,0 +1,51 @@
+// check-metrics, generated from its CUE by structured.GenerateSDK.
+import { all, and, Clause, context, cue, decl, define, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
+
+const p = paramRefs();
+const ctx = context();
+
+console.log(define({
+	kind: "workflow-step",
+	name: "check-metrics",
+	imports: ["vela/builtin", "vela/metrics"],
+	spec: {
+		description: "Verify application's metrics",
+		category: "Application Delivery",
+		labels: {
+			catalog: "Delivery",
+		},
+		params: decl({
+			"query": t.string().describe("Query is a raw prometheus query to perform"),
+			"metricEndpoint": t.string().describe("The HTTP address and port of the prometheus server").default("http://prometheus-server.o11y-system.svc:9090").optional(),
+			"condition": t.string().describe("Condition is an expression which determines if a measurement is considered successful. eg: \u003e=0.95"),
+			"duration": t.string().describe("Duration defines the duration of time required for this step to be considered successful.").default("5m").optional(),
+			"failDuration": t.string().describe("FailDuration is the duration of time that, if the check fails, will result in the step being marked as failed.").default("2m").optional(),
+		}),
+		run: {
+			check: cue(String.raw`metrics.#PromCheck & {
+	$params: {
+		query: params.query.value
+		metricEndpoint: [if params.metricEndpoint.value != _|_ {params.metricEndpoint.value}, "http://prometheus-server.o11y-system.svc:9090"][0]
+		condition: params.condition.value
+		duration: [if params.duration.value != _|_ {params.duration.value}, "5m"][0]
+		failDuration: [if params.failDuration.value != _|_ {params.failDuration.value}, "2m"][0]
+	}
+}`),
+			fail: cue(String.raw`{
+	if check.$returns.failed != _|_ {
+		if check.$returns.failed == true {
+			breakWorkflow: builtin.#Fail & {
+				$params: message: check.$returns.message
+			}
+		}
+	}
+}`),
+			wait: cue(String.raw`builtin.#ConditionalWait & {
+	$params: continue: check.$returns.result
+	if check.$returns.message != _|_ {
+		$params: message: check.$returns.message
+	}
+}`),
+		},
+	},
+}));

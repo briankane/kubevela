@@ -1,0 +1,44 @@
+"""garbage-collect, generated from its CUE by structured.GenerateSDK."""
+from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
+from vela_definitions.define import (NULL, Clause, Doc, For, If, Let, all_of, and_, context, cue, decl, define, each,
+                                     eq, ne, not_, or_, param_refs, raw_param)
+
+p = param_refs()
+ctx = context()
+
+print(define(
+	"policy",
+	"garbage-collect",
+	{
+		"description": "Configure the garbage collect behaviour for the application.",
+		"params": decl({
+			"applicationRevisionLimit": integer().describe("If set, it will override the default revision limit number and customize this number for the current application").optional(),
+			"keepLegacyResource": boolean().describe("If is set, outdated versioned resourcetracker will not be recycled automatically, outdated resources will be kept until resourcetracker be deleted manually").default(False),
+			"continueOnFailure": boolean().describe("If is set, continue to execute gc when the workflow fails, by default gc will be executed only after the workflow succeeds").default(False),
+			"rules": cue_type(r'''[...{
+	// +usage=Specify how to select the targets of the rule
+	selector: #RuleSelector
+	// +usage=Specify the strategy for target resource to recycle
+	strategy: *"onAppUpdate" | "onAppDelete" | "never"
+	// +usage=Specify the deletion propagation strategy for target resource to delete
+	propagation?: "orphan" | "cascading"
+}]''').describe("Specify the list of rules to control gc strategy at resource level, if one resource is controlled by multiple rules, first rule will be used").optional(),
+		}),
+	},
+	prelude=r'''// #RuleSelector picks the resources a rule of the resource policies applies to.
+#RuleSelector: {
+	// +usage=Select resources by component names
+	componentNames?: [...string]
+	// +usage=Select resources by component types
+	componentTypes?: [...string]
+	// +usage=Select resources by oamTypes (COMPONENT or TRAIT)
+	oamTypes?: [...string]
+	// +usage=Select resources by trait types
+	traitTypes?: [...string]
+	// +usage=Select resources by resource types (like Deployment)
+	resourceTypes?: [...string]
+	// +usage=Select resources by their names
+	resourceNames?: [...string]
+}
+''',
+))

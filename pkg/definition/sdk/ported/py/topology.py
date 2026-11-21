@@ -1,0 +1,26 @@
+"""topology, generated from its CUE by structured.GenerateSDK."""
+from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
+from vela_definitions.define import (NULL, Clause, Doc, For, If, Let, all_of, and_, context, cue, decl, define, each,
+                                     eq, ne, not_, or_, param_refs, raw_param)
+
+p = param_refs()
+ctx = context()
+
+print(define(
+	"policy",
+	"topology",
+	{
+		"description": "Describe the destination where components should be deployed to.",
+		"params": decl({
+			"clusters": list_of(string()).describe("Specify the names of the clusters to select.").optional(),
+			"clusterLabelSelector": cue_type(r'''{
+	[string]: string
+}''').describe("Specify the label selector for clusters").optional(),
+			"allowEmpty": boolean().describe("Ignore empty cluster error").optional(),
+			"clusterSelector": cue_type(r'''{
+	[string]: string
+}''').describe("Deprecated: Use clusterLabelSelector instead.").optional(),
+			"namespace": string().describe("Specify the target namespace to deploy in the selected clusters, default inherit the original namespace.").optional(),
+		}),
+	},
+))

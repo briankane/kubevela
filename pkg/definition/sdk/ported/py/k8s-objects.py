@@ -1,0 +1,39 @@
+"""k8s-objects, generated from its CUE by structured.GenerateSDK."""
+from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
+from vela_definitions.define import (NULL, Clause, Doc, For, If, Let, all_of, and_, context, cue, decl, define, each,
+                                     eq, ne, not_, or_, param_refs, raw_param)
+
+p = param_refs()
+ctx = context()
+
+print(define(
+	"component",
+	"k8s-objects",
+	all_of(cue("Objects"), {
+		"description": "K8s-objects allow users to specify raw K8s objects in properties",
+		"params": decl({
+			"objects": cue_type("[...{}]"),
+		}),
+	}),
+	prelude=r'''// Objects is a component whose objects are given as properties: the first is
+// the output and the rest are outputs, numbered from one. Each definition gives
+// the objects param its type.
+let Objects = definition.#Component & {
+	params: objects: {}
+	workload: {
+		type: "autodetects.core.oam.dev"
+		resource: {
+			if params.objects.value != _|_ if len(params.objects.value) > 0 {
+				params.objects.value[0]
+			}
+			...
+		}
+	}
+	outputs: {
+		if params.objects.value != _|_ for i, v in params.objects.value if i > 0 {
+			"objects-\(i)": resource: v
+		}
+	}
+}
+''',
+))

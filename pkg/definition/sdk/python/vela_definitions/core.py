@@ -197,9 +197,25 @@ class P(Generic[T]):
     def max(self: P[int], n: int) -> P[int]:
         return self._with(type={"$cue": f"{self.decl['type']['$cue']} & <={n}"})
 
-    def default(self, v: T) -> P[T]:
+    def default(self, v: Val[T]) -> P[T]:
         """Present with v unless a user sets it."""
         return self._with(default=v)
+
+    def short(self, short: str) -> P[T]:
+        return self._with(short=short)
+
+    def hidden(self) -> P[T]:
+        return self._with(hidden=True)
+
+    def immutable(self) -> P[T]:
+        return self._with(immutable=True)
+
+    def final(self) -> P[T]:
+        return self._with(final=True)
+
+    def removed(self, why: str) -> P[T]:
+        """Not published, and setting it fails with why."""
+        return self._with(removed=why)
 
     def optional(self) -> P[T]:
         """Absent until a user sets it."""
@@ -218,6 +234,15 @@ def string() -> P[str]:
 
 def integer() -> P[int]:
     return P({"type": {"$cue": "int"}})
+
+
+def number() -> P[float]:
+    return P({"type": {"$cue": "number"}})
+
+
+def cue_type(src: str) -> P[Any]:
+    """A parameter of a CUE type the SDK has no Python type for."""
+    return P({"type": {"$cue": src}})
 
 
 def boolean() -> P[bool]:

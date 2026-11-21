@@ -1,0 +1,55 @@
+"""http-get, generated from its CUE by structured.GenerateSDK."""
+from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
+from vela_definitions.define import (NULL, Clause, Doc, For, If, Let, all_of, and_, context, cue, decl, define, each,
+                                     eq, ne, not_, or_, param_refs, raw_param)
+
+p = param_refs()
+ctx = context()
+
+print(define(
+	"source",
+	"http-get",
+	{
+		"description": "GETs a URL. The response is parsed when Content-Type says JSON or YAML; a non-2xx fails the source rather than becoming its value.",
+		"schema": {
+			"content": cue("_"),
+			"statusCode": cue("int"),
+		},
+		"storage": {
+			"storageTTL": "5m",
+			"onStaleFailure": "use-stale",
+		},
+		"params": decl({
+			"url": string().describe("The URL to GET"),
+		}),
+		"run": {
+			"_res": cue(r'''http.#Get & {
+	$params: url: params.url.value
+}'''),
+			"_status": cue("_res.$returns.statusCode"),
+			"errs": cue("[if _status \u003c 200 || _status \u003e 299 {\"GET \\(params.url.value) returned \\(_status)\"}]"),
+			"_contentType": cue("*strings.ToLower(_res.$returns.header[\"Content-Type\"][0]) | \"\""),
+			"output": {
+				"statusCode": cue("_status"),
+				"content": cue(r'''(#Decoded & {
+	#text: *_res.$returns.body | ""
+	#json: strings.Contains(_contentType, "json")
+	#yaml: strings.Contains(_contentType, "yaml") || strings.Contains(_contentType, "yml")
+}).out'''),
+			},
+		},
+	},
+	imports=["encoding/json", "encoding/yaml", "strings", "vela/http"],
+	prelude=r'''// Text decoded as JSON or YAML when it is marked as such, and kept as a string otherwise.
+#Decoded: {
+	#text: string
+	#json: bool
+	#yaml: bool
+	out: [
+		if #json {json.Unmarshal(#text)},
+		if #yaml {yaml.Unmarshal(#text)},
+		#text,
+	][0]
+}
+''',
+))

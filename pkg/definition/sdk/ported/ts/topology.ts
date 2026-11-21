@@ -1,0 +1,24 @@
+// topology, generated from its CUE by structured.GenerateSDK.
+import { all, and, Clause, context, cue, decl, define, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
+
+const p = paramRefs();
+const ctx = context();
+
+console.log(define({
+	kind: "policy",
+	name: "topology",
+	spec: {
+		description: "Describe the destination where components should be deployed to.",
+		params: decl({
+			"clusters": t.list(t.string()).describe("Specify the names of the clusters to select.").optional(),
+			"clusterLabelSelector": t.cue(String.raw`{
+	[string]: string
+}`).describe("Specify the label selector for clusters").optional(),
+			"allowEmpty": t.bool().describe("Ignore empty cluster error").optional(),
+			"clusterSelector": t.cue(String.raw`{
+	[string]: string
+}`).describe("Deprecated: Use clusterLabelSelector instead.").optional(),
+			"namespace": t.string().describe("Specify the target namespace to deploy in the selected clusters, default inherit the original namespace.").optional(),
+		}),
+	},
+}));

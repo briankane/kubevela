@@ -1,0 +1,66 @@
+"""topologyspreadconstraints, generated from its CUE by structured.GenerateSDK."""
+from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
+from vela_definitions.define import (NULL, Clause, Doc, For, If, Let, all_of, and_, context, cue, decl, define, each,
+                                     eq, ne, not_, or_, param_refs, raw_param)
+
+p = param_refs()
+ctx = context()
+
+print(define(
+	"trait",
+	"topologyspreadconstraints",
+	all_of(cue("PodTrait"), {
+		"description": "Add topology spread constraints hooks for every container of K8s pod for your workload which follows the pod spec in path 'spec.template'.",
+		"params": decl({
+			"constraints": cue_type(r'''[...{
+	// +usage=Describe the degree to which Pods may be unevenly distributed
+	maxSkew: int
+	// +usage=Specify the key of node labels
+	topologyKey: string
+	// +usage=Indicate how to deal with a Pod if it doesn't satisfy the spread constraint
+	whenUnsatisfiable: *"DoNotSchedule" | "ScheduleAnyway"
+	// +usage=labelSelector to find matching Pods
+	labelSelector: #LabelSelector
+	// +usage=Indicate a minimum number of eligible domains
+	minDomains?: int
+	// +usage=A list of pod label keys to select the pods over which spreading will be calculated
+	matchLabelKeys?: [...string]
+	// +usage=Indicate how we will treat Pod's nodeAffinity/nodeSelector when calculating pod topology spread skew
+	nodeAffinityPolicy?: *"Honor" | "Ignore"
+	// +usage=Indicate how we will treat node taints when calculating pod topology spread skew
+	nodeTaintsPolicy?: *"Honor" | "Ignore"
+}]'''),
+		}),
+		"patch": {
+			"spec": {
+				"template": {
+					"spec": {
+						"topologySpreadConstraints": cue(r'''[for v in params.constraints.value {
+	maxSkew:           v.maxSkew
+	topologyKey:       v.topologyKey
+	whenUnsatisfiable: v.whenUnsatisfiable
+	labelSelector:     v.labelSelector
+	for k in ["nodeAffinityPolicy", "nodeTaintsPolicy", "minDomains", "matchLabelKeys"] if v[k] != _|_ {(k): v[k]}
+}]'''),
+					},
+				},
+			},
+		},
+	}),
+	prelude=r'''// A trait patching the pod template of the common pod-owning workloads, which
+// restarts their pods.
+let PodTrait = definition.#Trait & {
+	podDisruptive: true
+	appliesTo: *["deployments.apps", "statefulsets.apps", "daemonsets.apps", "jobs.batch"] | [...string]
+}
+
+#LabelSelector: {
+	matchLabels?: [string]: string
+	matchExpressions?: [...{
+		key:      string
+		operator: *"In" | "NotIn" | "Exists" | "DoesNotExist"
+		values?: [...string]
+	}]
+}
+''',
+))

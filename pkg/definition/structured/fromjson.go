@@ -25,11 +25,21 @@ import (
 	"cuelang.org/go/cue/ast"
 	"cuelang.org/go/cue/literal"
 	"cuelang.org/go/cue/parser"
+	"cuelang.org/go/cue/token"
 )
 
 // Document is what an SDK publishes: a definition of a role, by kind, as
-// JSON. Values are literals; {"$cue": "..."} is CUE written as is, and a key
-// "$if <condition>" holds fields present when the condition holds.
+// JSON. Values are literals; {"$cue": "..."} is CUE written as is, and
+// {"$and": [...]} the values unified. Keys of an object are fields, a key
+// starting _ or # a hidden field or a definition, and:
+//
+//	"$if <condition>"   fields present when the condition holds
+//	"$for <clause>"     fields for each value: "$for k, v in <list>"
+//	"$let <name>"       a let the object's fields read
+//	"$doc <field>"      the field's doc comment, such as +patchKey=name
+//
+// In a list, an object whose one key is "$list <clauses>" is a comprehension:
+// {"$list for v in <list>": {...}} is the element for each value.
 type Document struct {
 	Kind    string          `json:"kind"`
 	Name    string          `json:"name"`
@@ -85,6 +95,12 @@ func roleOfKind(kind string) (string, error) {
 // jsonToCUE writes the next JSON value as CUE, keeping the order of keys.
 func jsonToCUE(dec *json.Decoder) (string, error) {
 	dec.UseNumber()
+	return jsonValue(dec, false)
+}
+
+// jsonValue writes the next JSON value; inList is whether it is a list's
+// element, where an object of one "$list" key is a comprehension.
+func jsonValue(dec *json.Decoder, inList bool) (string, error) {
 	tok, err := dec.Token()
 	if err != nil {
 		return "", err
@@ -95,7 +111,7 @@ func jsonToCUE(dec *json.Decoder) (string, error) {
 		case '[':
 			var items []string
 			for dec.More() {
-				s, err := jsonToCUE(dec)
+				s, err := jsonValue(dec, true)
 				if err != nil {
 					return "", err
 				}
@@ -106,46 +122,7 @@ func jsonToCUE(dec *json.Decoder) (string, error) {
 			}
 			return "[" + strings.Join(items, ", ") + "]", nil
 		case '{':
-			var fields []string
-			for dec.More() {
-				kt, err := dec.Token()
-				if err != nil {
-					return "", err
-				}
-				key := kt.(string)
-				val, err := jsonToCUE(dec)
-				if err != nil {
-					return "", err
-				}
-				switch {
-				case key == "$cue":
-					// An object whose only key is $cue is the expression.
-					if !dec.More() {
-						if _, err := dec.Token(); err != nil {
-							return "", err
-						}
-						return unquoteCUE(val), nil
-					}
-					return "", fmt.Errorf("$cue must be the only key of its object")
-				case key == "$and":
-					// The values unified: an action and its $params.
-					if !dec.More() {
-						if _, err := dec.Token(); err != nil {
-							return "", err
-						}
-						return strings.Join(splitList(val), " & "), nil
-					}
-					return "", fmt.Errorf("$and must be the only key of its object")
-				case strings.HasPrefix(key, "$if "):
-					fields = append(fields, "if "+strings.TrimPrefix(key, "$if ")+" "+val)
-				default:
-					fields = append(fields, label(key)+": "+val)
-				}
-			}
-			if _, err := dec.Token(); err != nil {
-				return "", err
-			}
-			return "{\n" + strings.Join(fields, "\n") + "\n}", nil
+			return jsonObject(dec, inList)
 		}
 	case string:
 		return literal.String.Quote(t), nil
@@ -162,9 +139,100 @@ func jsonToCUE(dec *json.Decoder) (string, error) {
 	return "", fmt.Errorf("unexpected JSON token %v", tok)
 }
 
+// jsonObject writes the rest of an object whose { has been read.
+func jsonObject(dec *json.Decoder, inList bool) (string, error) {
+	type entry struct{ key, text string }
+	var entries []entry
+	docs := map[string]string{}
+	only := func(key, val string) (string, error) {
+		if dec.More() {
+			return "", fmt.Errorf("%s must be the only key of its object", key)
+		}
+		_, err := dec.Token()
+		return val, err
+	}
+	for dec.More() {
+		kt, err := dec.Token()
+		if err != nil {
+			return "", err
+		}
+		key := kt.(string)
+		if name, ok := strings.CutPrefix(key, "$doc "); ok {
+			var text string
+			if err := dec.Decode(&text); err != nil {
+				return "", fmt.Errorf("%s: %w", key, err)
+			}
+			docs[name] = text
+			continue
+		}
+		val, err := jsonValue(dec, false)
+		if err != nil {
+			return "", err
+		}
+		switch {
+		case key == "$cue":
+			// An object whose only key is $cue is the expression.
+			return only(key, unquoteCUE(val))
+		case key == "$and":
+			// The values unified: an action and its $params.
+			return only(key, strings.Join(splitList(val), " & "))
+		case strings.HasPrefix(key, "$list ") && inList && len(entries) == 0:
+			return only(key, strings.TrimPrefix(key, "$list ")+" "+val)
+		case strings.HasPrefix(key, "$if "), strings.HasPrefix(key, "$for "):
+			entries = append(entries, entry{"", strings.TrimPrefix(key, "$") + " " + val})
+		case strings.HasPrefix(key, "$let "):
+			entries = append(entries, entry{"", "let " + strings.TrimPrefix(key, "$let ") + " = " + val})
+		default:
+			entries = append(entries, entry{key, docLabel(key) + ": " + shorthand(val)})
+		}
+	}
+	if _, err := dec.Token(); err != nil {
+		return "", err
+	}
+	// One field is written as CUE's shorthand, a: b: c, which is where CUE
+	// attaches a comment written before the chain, such as a patch strategy.
+	if len(entries) == 1 && entries[0].key != "" && len(docs) == 0 {
+		return "{" + entries[0].text + "}", nil
+	}
+	fields := make([]string, 0, len(entries))
+	for _, e := range entries {
+		if d, ok := docs[e.key]; ok && e.key != "" {
+			for _, line := range strings.Split(d, "\n") {
+				fields = append(fields, "// "+line)
+			}
+		}
+		fields = append(fields, e.text)
+	}
+	return "{\n" + strings.Join(fields, "\n") + "\n}", nil
+}
+
+// shorthand is a value as a field's: a one-field struct {b: c} as b: c.
+func shorthand(val string) string {
+	if strings.HasPrefix(val, "{") && strings.HasSuffix(val, "}") && !strings.HasPrefix(val, "{\n") {
+		inner := val[1 : len(val)-1]
+		if e, err := parser.ParseExpr("-", val); err == nil {
+			if s, ok := e.(*ast.StructLit); ok && len(s.Elts) == 1 {
+				if f, ok := s.Elts[0].(*ast.Field); ok && f.Constraint == token.ILLEGAL {
+					return inner
+				}
+			}
+		}
+	}
+	return val
+}
+
+// docLabel is a document's key as a CUE label: a hidden field or a
+// definition by its name, anything else as label writes it.
+func docLabel(key string) string {
+	if (strings.HasPrefix(key, "_") || strings.HasPrefix(key, "#")) && ast.IsValidIdent(key) {
+		return key
+	}
+	return label(key)
+}
+
 // splitList is the items of a list jsonToCUE wrote.
 func splitList(list string) []string {
-	l, err := parser.ParseExpr("$and", list)
+	l, err := parser.ParseExpr("$and", list, parser.ParseComments)
 	if err != nil {
 		return []string{list}
 	}

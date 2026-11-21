@@ -1,0 +1,290 @@
+"""affinity, generated from its CUE by structured.GenerateSDK."""
+from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
+from vela_definitions.define import (NULL, Clause, Doc, For, If, Let, all_of, and_, context, cue, decl, define, each,
+                                     eq, ne, not_, or_, param_refs, raw_param)
+
+p = param_refs()
+ctx = context()
+
+print(define(
+	"trait",
+	"affinity",
+	{
+		"description": "Universal pod scheduling trait (nodeSelector, affinity, tolerations, …). Patches workloads with spec.template, helmchart chart resources, and when the component output is an Application (type: addon / type: module) upserts itself onto that Application's components and overlays auxiliary controller Deployments. Trait fields overlay any values already present.",
+		"labels": {
+			"ui-hidden": "true",
+		},
+		"podDisruptive": True,
+		"appliesTo": [
+			"*",
+		],
+		"params": decl({
+			"nodeSelector": cue_type(r'''{
+	[string]: string
+}''').describe("Standard Kubernetes nodeSelector; overlays any existing nodeSelector (e.g. from Helm values)").optional(),
+			"affinity": cue_type("#AffinityRules").describe("Raw Kubernetes affinity object. When set, used as-is and takes precedence over the wrapped podAffinity/podAntiAffinity/nodeAffinity fields below.").optional(),
+			"podAffinity": cue_type("#PodAffinityRules").describe("Specify the pod affinity scheduling rules (ignored when affinity is set)").optional(),
+			"podAntiAffinity": cue_type("#PodAffinityRules").describe("Specify the pod anti-affinity scheduling rules (ignored when affinity is set)").optional(),
+			"nodeAffinity": cue_type(r'''{
+	required?: {
+		nodeSelectorTerms: [...#NodeSelectorTerm]
+	}
+	preferred?: [...{
+		weight:     int & >=1 & <=100
+		preference: #NodeSelectorTerm
+	}]
+}''').describe("Specify the node affinity scheduling rules (ignored when affinity is set)").optional(),
+			"tolerations": cue_type(r'''[...{
+	key?:      string
+	operator?: *"equal" | "Exists"
+	value?:    string
+	effect?:   "NoSchedule" | "PreferNoSchedule" | "NoExecute"
+	// +usage=Specify the period of time the toleration
+	tolerationSeconds?: int
+}]''').describe("Standard Kubernetes tolerations; overlays any existing tolerations").optional(),
+			"schedulerName": string().describe("Name of the scheduler to use").optional(),
+			"priorityClassName": string().describe("PriorityClass name for the pod").optional(),
+			"topologySpreadConstraints": cue_type(r'''[...{
+	// Kubernetes rejects maxSkew < 1
+	maxSkew:           int & >=1
+	topologyKey:       string
+	whenUnsatisfiable: *"DoNotSchedule" | "ScheduleAnyway"
+	labelSelector?:    #LabelSelector
+	// Kubernetes rejects minDomains < 1; only meaningful with DoNotSchedule
+	minDomains?: int & >=1
+	matchLabelKeys?: [...string]
+	nodeAffinityPolicy?: *"Honor" | "Ignore"
+	nodeTaintsPolicy?:   *"Honor" | "Ignore"
+}]''').describe("Standard Kubernetes topologySpreadConstraints; overlays any existing constraints").optional(),
+		}),
+		Let("given"): cue("{for k, p in params if p.value != _|_ {(k): p.value}}"),
+		Let("passed"): [
+			"nodeSelector",
+			"affinity",
+			"schedulerName",
+			"priorityClassName",
+			"topologySpreadConstraints",
+		],
+		Let("podSpec"): cue(r'''{
+	for k in passed if given[k] != _|_ {(k): given[k]}
+	if given.affinity == _|_ {
+		if given.podAffinity != _|_ {
+			affinity: podAffinity: #PodAffinity & {#rules: given.podAffinity}
+		}
+		if given.podAntiAffinity != _|_ {
+			affinity: podAntiAffinity: #PodAffinity & {#rules: given.podAntiAffinity}
+		}
+		if given.nodeAffinity != _|_ {
+			affinity: nodeAffinity: {
+				if given.nodeAffinity.required != _|_ {
+					requiredDuringSchedulingIgnoredDuringExecution: nodeSelectorTerms: [
+						for k in given.nodeAffinity.required.nodeSelectorTerms {
+							for f in ["matchExpressions", "matchFields"] if k[f] != _|_ {(f): k[f]}
+						}]
+				}
+				if given.nodeAffinity.preferred != _|_ {
+					preferredDuringSchedulingIgnoredDuringExecution: [
+						for k in given.nodeAffinity.preferred {
+							weight:     k.weight
+							preference: k.preference
+						}]
+				}
+			}
+		}
+	}
+	if given.tolerations != _|_ {
+		tolerations: [for k in given.tolerations {
+			for f in ["key", "effect", "value", "tolerationSeconds"] if k[f] != _|_ {(f): k[f]}
+			if k.operator != _|_ {
+				operator: "\(k.operator)"
+			}
+			if k.operator == _|_ {
+				operator: "equal"
+			}
+		}]
+	}
+}'''),
+		Let("schedKeys"): [
+			"nodeSelector",
+			"affinity",
+			"tolerations",
+			"schedulerName",
+			"priorityClassName",
+			"topologySpreadConstraints",
+		],
+		Let("scheduled"): cue(r'''{
+	#spec: {...}
+	for k, v in #spec if !list.Contains(schedKeys, k) {(k): v}
+	podSpec
+}'''),
+		Let("scheduleAppComponents"): {
+			"components": cue("_"),
+			"out": cue(r'''[
+	for c in components {
+		if (#SkipScheduling & {name: c.name, type: c.type}).skip {
+			c
+		}
+		if !(#SkipScheduling & {name: c.name, type: c.type}).skip {
+			{
+				// Preserve every ApplicationComponent field; only replace
+				// traits and (when present) properties.objects.
+				for k, v in c if k != "traits" && k != "properties" {(k): v}
+				if c.properties != _|_ {
+					properties: {
+						for k, v in c.properties if k != "objects" {(k): v}
+						if c.properties.objects != _|_ {
+							objects: [
+								for o in c.properties.objects {
+									if o.spec != _|_ && o.spec.template != _|_ && o.spec.template.spec != _|_ {
+										{
+											for k, v in o if k != "spec" {(k): v}
+											spec: {
+												for k, v in o.spec if k != "template" {(k): v}
+												template: {
+													for k, v in o.spec.template if k != "spec" {(k): v}
+													spec: scheduled & {#spec: o.spec.template.spec}
+												}
+											}
+										}
+									}
+									if o.spec != _|_ && o.spec.jobTemplate != _|_ && o.spec.jobTemplate.spec != _|_ && o.spec.jobTemplate.spec.template != _|_ && o.spec.jobTemplate.spec.template.spec != _|_ {
+										{
+											for k, v in o if k != "spec" {(k): v}
+											spec: {
+												for k, v in o.spec if k != "jobTemplate" {(k): v}
+												jobTemplate: {
+													for k, v in o.spec.jobTemplate if k != "spec" {(k): v}
+													spec: {
+														for k, v in o.spec.jobTemplate.spec if k != "template" {(k): v}
+														template: {
+															for k, v in o.spec.jobTemplate.spec.template if k != "spec" {(k): v}
+															spec: scheduled & {#spec: o.spec.jobTemplate.spec.template.spec}
+														}
+													}
+												}
+											}
+										}
+									}
+									if (o.spec == _|_ || o.spec.template == _|_ || o.spec.template.spec == _|_) && (o.spec == _|_ || o.spec.jobTemplate == _|_ || o.spec.jobTemplate.spec == _|_ || o.spec.jobTemplate.spec.template == _|_ || o.spec.jobTemplate.spec.template.spec == _|_) {
+										o
+									}
+								},
+							]
+						}
+					}
+				}
+				traits: list.Concat([
+					[if c.traits != _|_ for t in c.traits if t.type != "affinity" && t.type != "scheduling" {t}],
+					// Trait properties copied onto owned Application components (same
+					// fields the author set on this trait). Child components then apply
+					// scheduling when they render (webservice, helmchart, type: module, …).
+					[{type: "affinity", properties: given}],
+				])
+			}
+		}
+	},
+]'''),
+		},
+		Doc("patch"): "+patchStrategy=jsonMergePatch",
+		"patch": cue(r'''{
+	if context.output.spec != _|_ && context.output.spec.template != _|_ {
+		spec: template: spec: podSpec
+	}
+	if context.output.spec != _|_ && context.output.spec.jobTemplate != _|_ && context.output.spec.jobTemplate.spec != _|_ && context.output.spec.jobTemplate.spec.template != _|_ {
+		spec: jobTemplate: spec: template: spec: podSpec
+	}
+
+	// type: module (and inline modules as k8s-objects) render an Application.
+	if context.output.kind == "Application" && context.output.spec != _|_ && context.output.spec.components != _|_ {
+		spec: components: (scheduleAppComponents & {components: context.output.spec.components}).out
+	}
+}'''),
+		Doc("patchOutputs"): "+patchStrategy=jsonMergePatch",
+		"patchOutputs": cue(r'''{
+	for name, o in context.outputs {
+		if o.spec != _|_ && o.spec.template != _|_ {
+			(name): spec: template: spec: podSpec
+		}
+		if o.spec != _|_ && o.spec.jobTemplate != _|_ && o.spec.jobTemplate.spec != _|_ && o.spec.jobTemplate.spec.template != _|_ {
+			(name): spec: jobTemplate: spec: template: spec: podSpec
+		}
+		if o.kind == "Application" && o.spec != _|_ && o.spec.components != _|_ {
+			(name): spec: components: (scheduleAppComponents & {components: o.spec.components}).out
+		}
+	}
+}'''),
+	},
+	imports=["list", "strings"],
+	prelude=r'''#LabelSelector: {
+	matchLabels?: [string]: string
+	matchExpressions?: [...{
+		key:      string
+		operator: *"In" | "NotIn" | "Exists" | "DoesNotExist"
+		values?: [...string]
+	}]
+}
+
+#PodAffinityTerm: {
+	labelSelector?: #LabelSelector
+	namespace?:     string
+	namespaces?: [...string]
+	topologyKey:        string
+	namespaceSelector?: #LabelSelector
+}
+
+// Pod affinity or anti-affinity rules, as the trait takes them.
+#PodAffinityRules: {
+	required?: [...#PodAffinityTerm]
+	preferred?: [...{
+		weight:          int & >=1 & <=100
+		podAffinityTerm: #PodAffinityTerm
+	}]
+}
+
+#NodeSelectorReq: {
+	key:      string
+	operator: *"In" | "NotIn" | "Exists" | "DoesNotExist" | "Gt" | "Lt"
+	values?: [...string]
+}
+
+#NodeSelectorTerm: {
+	matchExpressions?: [...#NodeSelectorReq]
+	matchFields?: [...#NodeSelectorReq]
+}
+
+// Named type so SDK gen-api emits AffinityRules, not Affinity (which would clash with the Affinity() constructor).
+#AffinityRules: {
+	nodeAffinity?: {...}
+	podAffinity?: {...}
+	podAntiAffinity?: {...}
+}
+
+// Namespace helpers are k8s-objects named *-ns / *-namespace (addon
+// convention). A webservice named backend-ns is not skipped. raw is skipped.
+#SkipScheduling: {
+	name: string
+	type: string
+	skip: type == "raw" || (type == "k8s-objects" && (strings.HasSuffix(name, "-ns") || strings.HasSuffix(name, "-namespace")))
+}
+
+// The pod affinity rules in Kubernetes' spelling.
+#PodAffinity: {
+	#rules: #PodAffinityRules
+	if #rules.required != _|_ {
+		requiredDuringSchedulingIgnoredDuringExecution: [for k in #rules.required {
+			for f in ["labelSelector", "namespace", "namespaces"] if k[f] != _|_ {(f): k[f]}
+			topologyKey: k.topologyKey
+			if k.namespaceSelector != _|_ {
+				namespaceSelector: k.namespaceSelector
+			}
+		}]
+	}
+	if #rules.preferred != _|_ {
+		preferredDuringSchedulingIgnoredDuringExecution: [for k in #rules.preferred {
+			weight:          k.weight
+			podAffinityTerm: k.podAffinityTerm
+		}]
+	}
+}
+''',
+))
