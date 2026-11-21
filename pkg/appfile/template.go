@@ -36,6 +36,7 @@ import (
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
 	"github.com/oam-dev/kubevela/apis/types"
 	"github.com/oam-dev/kubevela/pkg/crate/naming"
 	"github.com/oam-dev/kubevela/pkg/definition/inherit"
@@ -66,6 +67,10 @@ type Template struct {
 	ComponentDefinition *v1beta1.ComponentDefinition
 	WorkloadDefinition  *v1beta1.WorkloadDefinition
 	TraitDefinition     *v1beta1.TraitDefinition
+
+	// Definition is a Definitions 2.0 definition, rendered by its own engine
+	// from its data rather than from TemplateStr.
+	Definition *v2alpha1.Definition
 
 	PolicyDefinition       *v1beta1.PolicyDefinition
 	WorkflowStepDefinition *v1beta1.WorkflowStepDefinition
@@ -108,6 +113,9 @@ func LoadTemplate(ctx context.Context, cli client.Client, capName string, capTyp
 		err := oamutil.GetCapabilityDefinition(ctx, cli, cd, capName, annotations)
 		if err != nil {
 			if kerrors.IsNotFound(err) {
+				if tmpl, err := loadDefinition(ctx, cli, capName, "component"); err == nil || !definitionAbsent(err) {
+					return tmpl, err
+				}
 				wd := new(v1beta1.WorkloadDefinition)
 				if err := oamutil.GetDefinition(ctx, cli, wd, capName); err != nil {
 					return nil, errors.WithMessagef(err, "load template from component definition [%s] ", capName)
@@ -185,6 +193,31 @@ func LoadTemplate(ctx context.Context, cli client.Client, capName string, capTyp
 		return tmpl, nil
 	}
 	return nil, fmt.Errorf("kind(%s) of %s not supported", capType, capName)
+}
+
+// definitionAbsent is whether err means there is no such Definition: none by
+// that name, or a client or cluster that does not know the kind.
+func definitionAbsent(err error) bool {
+	return kerrors.IsNotFound(err) || runtime.IsNotRegisteredError(err) || meta.IsNoMatchError(err)
+}
+
+// loadDefinition loads a Definitions 2.0 Definition of the given role.
+func loadDefinition(ctx context.Context, cli client.Client, name, role string) (*Template, error) {
+	d := new(v2alpha1.Definition)
+	if err := oamutil.GetDefinition(ctx, cli, d, name); err != nil {
+		return nil, err
+	}
+	if d.Spec.Role != role {
+		return nil, errors.Errorf("definition %s is a %s, not a %s", name, d.Spec.Role, role)
+	}
+	tmpl := &Template{Definition: d, CapabilityCategory: types.CUECategory}
+	if w := d.Spec.Workload; w != nil {
+		tmpl.Reference.Type = w.Type
+		if w.Definition != nil {
+			tmpl.Reference.Definition = common.WorkloadGVK{APIVersion: w.Definition.APIVersion, Kind: w.Definition.Kind}
+		}
+	}
+	return tmpl, nil
 }
 
 // LoadTemplateFromRevision will load Definition template from app revision

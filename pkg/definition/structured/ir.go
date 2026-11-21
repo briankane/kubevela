@@ -16,50 +16,17 @@ limitations under the License.
 
 package structured
 
-// Definition is a definition as data: what every authoring language produces
-// and the synthesizer reads. Types, defaults and the body are CUE source.
-type Definition struct {
-	Role          string            `json:"role"`
-	Name          string            `json:"name"`
-	Description   string            `json:"description"`
-	Alias         string            `json:"alias,omitempty"`
-	Labels        map[string]string `json:"labels,omitempty"`
-	Annotations   map[string]string `json:"annotations,omitempty"`
-	Attributes    map[string]any    `json:"attributes,omitempty"`
-	PodDisruptive *bool             `json:"podDisruptive,omitempty"`
-	Workload      *Workload         `json:"workload,omitempty"`
-	Params        []Param           `json:"params"`
-	// Status names the status fields the body sets: healthy, message, details.
-	Status  []string `json:"status,omitempty"`
-	Imports []string `json:"imports,omitempty"`
-	// Prelude is the lets and #definitions the body reads.
-	Prelude string `json:"prelude,omitempty"`
-	// Body is the definition itself, read against the role's schema type.
-	Body string `json:"body"`
-}
+import "github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
 
-// Workload is a component's workload header.
-type Workload struct {
-	Definition *GVK   `json:"definition,omitempty"`
-	Type       string `json:"type,omitempty"`
-}
-
-// GVK is an apiVersion and kind.
-type GVK struct {
-	APIVersion string `json:"apiVersion"`
-	Kind       string `json:"kind"`
-}
-
-// Param is one parameter, in declared order.
-type Param struct {
-	Name        string `json:"name"`
-	Type        string `json:"type"`
-	Default     string `json:"default,omitempty"`
-	Required    bool   `json:"required,omitempty"`
-	Optional    bool   `json:"optional,omitempty"`
-	Description string `json:"description,omitempty"`
-	Short       string `json:"short,omitempty"`
-	Hidden      bool   `json:"hidden,omitempty"`
-	Immutable   bool   `json:"immutable,omitempty"`
-	Final       bool   `json:"final,omitempty"`
-}
+// The definition as data is the Definition CR's spec: what every authoring
+// language produces and the synthesizer reads.
+type (
+	// Definition is a definition as data.
+	Definition = v2alpha1.DefinitionSpec
+	// Workload is a component's workload header.
+	Workload = v2alpha1.DefinitionWorkload
+	// GVK is an apiVersion and kind.
+	GVK = v2alpha1.DefinitionGVK
+	// Param is one parameter, in declared order.
+	Param = v2alpha1.DefinitionParam
+)

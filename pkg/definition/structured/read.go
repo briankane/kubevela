@@ -24,6 +24,7 @@ import (
 	"cuelang.org/go/cue/ast"
 	"cuelang.org/go/cue/parser"
 	"cuelang.org/go/cue/token"
+	"k8s.io/apimachinery/pkg/runtime"
 )
 
 // parsedFile is a vela/definition file taken apart: its other imports, the
@@ -140,7 +141,14 @@ func readHeader(def cue.Value, d *Definition) error {
 		return s
 	}
 	d.Description, d.Alias = str("description"), str("alias")
-	for path, into := range map[string]any{"labels": &d.Labels, "annotations": &d.Annotations, "attributes": &d.Attributes} {
+	if v := def.LookupPath(cue.ParsePath("attributes")); v.Exists() {
+		bs, err := v.MarshalJSON()
+		if err != nil {
+			return fmt.Errorf("attributes: %w", err)
+		}
+		d.Attributes = &runtime.RawExtension{Raw: bs}
+	}
+	for path, into := range map[string]any{"labels": &d.Labels, "annotations": &d.Annotations} {
 		if v := def.LookupPath(cue.ParsePath(path)); v.Exists() {
 			if err := v.Decode(into); err != nil {
 				return fmt.Errorf("%s: %w", path, err)

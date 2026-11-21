@@ -35,12 +35,10 @@ func Synthesize(d *Definition) (string, error) {
 	if d.Role != "component" {
 		return "", fmt.Errorf("%s: %w", d.Name, ErrNotSynthesized)
 	}
-	prelude, body, err := readsOfParameter(d.Prelude, d.Body)
+	program, err := Program(d)
 	if err != nil {
-		return "", fmt.Errorf("%s: %w", d.Name, err)
+		return "", err
 	}
-	program := prelude + "\n" + parameterBlock(d.Params) + schemaText() +
-		"_def: " + schemaLet + ".#Component & " + body + " & " + valueWiring(d.Params) + "\n"
 
 	header := map[string]any{"type": d.Role, "description": d.Description}
 	if d.Alias != "" {
@@ -53,8 +51,10 @@ func Synthesize(d *Definition) (string, error) {
 		header["annotations"] = d.Annotations
 	}
 	attrs := map[string]any{}
-	for k, v := range d.Attributes {
-		attrs[k] = v
+	if d.Attributes != nil && len(d.Attributes.Raw) > 0 {
+		if err := json.Unmarshal(d.Attributes.Raw, &attrs); err != nil {
+			return "", fmt.Errorf("%s: attributes: %w", d.Name, err)
+		}
 	}
 	if d.PodDisruptive != nil {
 		attrs["podDisruptive"] = *d.PodDisruptive
@@ -77,9 +77,53 @@ func Synthesize(d *Definition) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	render := "output: _def.workload.resource\n" +
-		"outputs: {\n\tfor k, o in _def.outputs {\n\t\tif o.when == _|_ {(k): o.resource}\n\t\tif o.when != _|_ if o.when {(k): o.resource}\n\t}\n}\n"
-	return importsText(d.Imports) + label(d.Name) + ": " + string(hj) + "\ntemplate: {\n" + program + render + "}\n", nil
+	return importsText(d.Imports) + label(d.Name) + ": " + string(hj) + "\ntemplate: {\n" + program + "}\n", nil
+}
+
+// Program is the CUE the runtime evaluates for d, imports aside: the author's
+// pieces and body, parameter as literal fields, and the role's outputs read
+// from the definition. The schema it carries is the runtime one, every type
+// open: d was checked against the real schema when it was read.
+func Program(d *Definition) (string, error) {
+	if d.Role != "component" {
+		return "", fmt.Errorf("%s: %w", d.Name, ErrNotSynthesized)
+	}
+	prelude, body, err := readsOfParameter(d.Prelude, d.Body)
+	if err != nil {
+		return "", fmt.Errorf("%s: %w", d.Name, err)
+	}
+	return prelude + "\n" + parameterBlock(d.Params) + runtimeSchemaText() +
+		"_def: " + schemaLet + ".#Component & " + body + " & " + valueWiring(d.Params) + "\n" +
+		"output: _def.workload.resource\n" +
+		"outputs: {\n\tfor k, o in _def.outputs {\n\t\tif o.when == _|_ {(k): o.resource}\n\t\tif o.when != _|_ if o.when {(k): o.resource}\n\t}\n}\n", nil
+}
+
+// runtimeSchemaText is the schema with every type open, a map of them kept a
+// map: enough for the definition's references to resolve, and no more.
+func runtimeSchemaText() string {
+	f, err := parser.ParseFile("schema.cue", Schema)
+	if err != nil {
+		panic(err)
+	}
+	var b strings.Builder
+	b.WriteString("let " + schemaLet + " = {\n")
+	for _, d := range f.Decls {
+		fd, ok := d.(*ast.Field)
+		if !ok || !isDefinition(fd.Label) {
+			continue
+		}
+		open := "{...}"
+		if s, ok := fd.Value.(*ast.StructLit); ok && len(s.Elts) == 1 {
+			if pf, ok := s.Elts[0].(*ast.Field); ok {
+				if _, pattern := pf.Label.(*ast.ListLit); pattern {
+					open = "[string]: {...}"
+				}
+			}
+		}
+		fmt.Fprintf(&b, "\t%s: %s\n", labelName(fd.Label), open)
+	}
+	b.WriteString("}\n")
+	return b.String()
 }
 
 // readsOfParameter writes each params.<name>.value as parameter.<name>: a

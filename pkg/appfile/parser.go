@@ -20,6 +20,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	v2engine "github.com/oam-dev/kubevela/pkg/definition/structured/engine"
 	"sort"
 	"strconv"
 	"strings"
@@ -620,6 +621,12 @@ func (p *Parser) convertTemplate2Component(name, typ string, capType types.CapTy
 	if err != nil {
 		cpType = typ
 	}
+	engine := newEngineFor(capType, name, cpType, templ.Ancestors...)
+	if templ.Definition != nil {
+		if engine, err = v2engine.NewComponent(name, cpType, &templ.Definition.Spec); err != nil {
+			return nil, errors.WithMessagef(err, "prepare definition %s", cpType)
+		}
+	}
 	return &Component{
 		Traits:             []*Trait{},
 		Name:               name,
@@ -628,7 +635,7 @@ func (p *Parser) convertTemplate2Component(name, typ string, capType types.CapTy
 		CapabilityCategory: templ.CapabilityCategory,
 		FullTemplate:       templ,
 		Params:             settings,
-		engine:             newEngineFor(capType, name, cpType, templ.Ancestors...),
+		engine:             engine,
 	}, nil
 }
 
