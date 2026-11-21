@@ -9,46 +9,43 @@
 
 ## Overview
 
-KEP-2.3 defines the hub application-controller: its responsibilities, the reconcile pipeline, how it parses Applications and resolves Definitions, how it snapshots Definitions and dispatches Component CRs, how it injects traits from policies, and how it watches Component health and manages ordering.
+KEP-2.3 defines the hub application-controller's side of Component dispatch: how it renders each component, packages and signs the result as a `Component`, delivers it, tracks it, and reads its status back to drive the workflow and the Application's status.
 
 ---
 
 ## Hub: application-controller
 
-- Resolves `ComponentDefinition` definitions and snapshots them at reconcile time
-- Injects traits from policies into Component specs
-- Dispatches `Component` CRs to spokes — one resource per component, via the Dispatcher
-- Watches `Component.status.isHealthy` for orchestration decisions (dependsOn, workflow gating)
-- Manages Application-level concerns: ordering, policies, exports aggregation
-- Minimal RBAC — only needs permission to create/watch `Component` CRs on spokes
+- Parses Applications, applies policies, runs workflows and renders definitions, as today
+- Packages each rendered component, per target cluster, as a signed `Component` ([KEP-2.1](../2.1-core-api/README.md))
+- Delivers Components to their cluster through a Dispatcher ([KEP-2.4](../2.4-dispatchers/README.md))
+- Tracks the Components it dispatched in the Application's `ResourceTracker`, and garbage-collects them with signed tombstones
+- Reads `Component.status` for orchestration (workflow steps, dependsOn, PostDispatch traits) and for `Application.status`
 
 ---
 
 ## Architectural Principle
 
-The fundamental architectural insight is that **trying to control everything from the hub is not an effective model**. Workflows, health evaluation, and resource dispatch all benefit from running on the spoke with full in-cluster access. The hub's job is orchestration — not execution.
+**Render where the inputs are; apply where the resources are.** Workflows, policies, configs, `fromSource` and hub Secrets live on the hub, so rendering stays there. Applying, drift correction, garbage collection and health polling are the work that never ends, and doing them from the hub through cluster-gateway is what costs. They move to vela-agent in the target cluster ([KEP-2.2](../2.2-spoke-controller/README.md)).
 
 ```
 Hub application-controller
-  └─ dispatches Component CR (via OCM ManifestWork / cluster-gateway)
-       └─ Spoke component-controller
-            ├─ renders CUE template
-            ├─ executes workflow (full in-cluster access)
-            ├─ manages ResourceTracker + GC
-            └─ reflects Component.status.isHealthy
-  └─ watches Component.status.isHealthy
-  └─ manages dependsOn ordering
+  ├─ parse, policies, workflow, render            (unchanged)
+  ├─ sign + package ──► Component ──► vela-agent (target cluster)
+  │                                     ├─ apply, drift correction
+  │                                     ├─ ResourceTracker + GC
+  │                                     └─ health, statusPaths ──► Component.status
+  └─ reads Component.status ──► workflow, dependsOn, Application.status
 ```
 
-The application-controller's job shrinks dramatically: resolve Definitions, inject traits, dispatch Component CRs, watch health, manage ordering. All execution moves to the spoke.
+The application-controller's programming model does not move. What changes is who applies and who checks health.
 
 ---
 
 ## Effective Authority Is Bounded by the Spoke, Not by the Grant
 
-The hub's RBAC on each spoke narrows to a single GVK: create and watch `Component` CRs. That improves accidental scope and audit legibility: a reviewer can see at a glance what the hub is permitted to do, and a bug in hub code cannot write a ClusterRoleBinding.
+The hub's RBAC on each spoke narrows to `Component` CRs and their payload Secrets. That improves accidental scope and audit legibility: a reviewer can see at a glance what the hub is permitted to do, and a bug in hub code cannot write a ClusterRoleBinding.
 
-**It is not a reduction in what an attacker can do.** A credential that can create `Component` CRs is exactly as powerful as whatever the spoke component-controller will apply on its behalf, and the spoke applies whatever the rendered definition emits. Narrow grant, unchanged blast radius.
+**It is not a reduction in what an attacker can do.** A credential that can create `Component` CRs is exactly as powerful as whatever vela-agent will apply on its behalf, and the spoke applies whatever the rendered definition emits. Narrow grant, unchanged blast radius.
 
 What actually bounds authority is the spoke refusing things: a GVK allowlist, namespace scoping, and a policy over what a rendered Component may apply. Until that exists, "minimal RBAC, only needs permission to create/watch Component CRs" describes the shape of the grant rather than its power, and the phrase will be quoted in a security review as though the narrow grant were the protection.
 
@@ -56,10 +53,12 @@ This matters for sequencing, because the steps are independently deliverable and
 
 | Step | Buys | Security? |
 |---|---|---|
-| 1. Ship the spoke controller and `Component` CR | status fidelity, partition tolerance | no |
-| 2. Narrow the hub's RBAC to one GVK | audit legibility, accidental scope | no |
+| 1. Ship vela-agent and `Component` CR | status fidelity, partition tolerance | no |
+| 2. Narrow the hub's RBAC to Components | audit legibility, accidental scope | no |
 | 3. Add the spoke's apply policy | **bounded authority** | **yes** |
 | 4. Optionally revisit pull-based delivery | removes the hub credential entirely | marginal, given 3 |
+
+The hub signature ([KEP-2.5](../2.5-credential-model/README.md)) does not change this either: it proves a Component came from the hub, not that the hub should have asked for it.
 
 Steps 1 and 2 are worth doing on their own merits, and each is useful without the next. Nobody should declare the credential problem solved after step 2.
 
@@ -70,48 +69,87 @@ Step 4 is not free with today's transport. cluster-gateway proxies with an upgra
 ## Hub Reconcile Pipeline
 
 ```
-1. Resolve ComponentDefinition + snapshot → sign with (name + namespace + revision) salt
-2. Resolve dependsOn Component.status.exports → inject into Component spec
-3. Inject policy-driven traits into Component spec
-4. Dispatcher.Dispatch(Component CR) → spoke
-5. Watch Component.status.isHealthy
-6. When healthy: read Component.status.exports → pass to dependent Components
+1. Parse the Application, apply policies, run the workflow          (unchanged)
+2. deploy / apply-component step, per component per target cluster:
+   a. render workload and traits (PostDispatch traits held back, see below)
+   b. resolve apply-time policies into spec.apply
+   c. render health into spec.health; collect statusPaths
+   d. write the payload Secret, then the Component, signed, at the next revision
+3. Record the Component in the Application's ResourceTracker
+4. Read Component.status: observedRevision, health, outputs
+   - step completes when observedRevision == revision and health is healthy
+   - status.health ──► Application.status.services
+5. PostDispatch traits: once healthy, render them and dispatch the next revision
+6. Components no longer wanted: signed tombstone, then delete
 ```
+
+Only `deploy` and `apply-component` dispatch Components. `apply-object`, `read-object` and other raw-resource steps keep running in-process, since there is no component to name or check health on.
+
+---
+
+## Opt-in and Handover
+
+Component dispatch is behind a feature gate (off by default) and, per Application, an annotation (`app.oam.dev/dispatch: component`). One Application can move across without moving every Application.
+
+An existing Application that takes the annotation **hands over** its resources: each new Component adopts the resources its own Application already tracks, ownership labels move to the Component, and the resources leave the Application's tracker without being deleted or recreated. Removing the annotation hands them back the same way.
 
 ---
 
 ## Hub Dispatcher Interface
 
-The hub dispatcher is dramatically simplified — it only needs to deliver a single `Component` CR.
+Delivery is where a Dispatcher ([KEP-2.4](../2.4-dispatchers/README.md)) plugs in: its templates choose targets and the shape written for each, and the backend below writes it and reads status back. The backend only needs to deliver a `Component` (and its payload) and read its status back.
 
 ```go
-// Dispatcher delivers a Component CR to a target spoke
+// Dispatcher delivers a Component and its payload to the Component's target cluster.
 type Dispatcher interface {
-    Dispatch(ctx context.Context, component *Component) error
-    Watch(ctx context.Context, component *Component) (StatusWatcher, error)
+    Dispatch(ctx context.Context, component *Component, payload *corev1.Secret) error
+    Status(ctx context.Context, component *Component) (*ComponentStatus, error)
     Delete(ctx context.Context, component *Component) error
-}
-
-// StatusWatcher watches Component.status.isHealthy on the spoke
-type StatusWatcher interface {
-    IsHealthy() (bool, error)
-    Exports() (map[string]any, error)
 }
 ```
 
 ---
 
-## Resolving Definitions and Snapshotting
+## Rendering
 
-At reconcile time the hub:
+Rendering is today's: the hub resolves each component's `ComponentDefinition` and `TraitDefinition`s, renders them with the Application's context, and gets back the workload and trait resources. The result is packaged rather than applied:
 
-1. Resolves the `ComponentDefinition` referenced by each component entry in the Application
-2. Snapshots the resolved Definition — the full CUE package (component template, referenced trait CUE, any referenced WorkflowStepDefinition CUE)
-3. Encrypts the snapshot with the per-spoke AES-256-GCM symmetric key (see KEP-2.5)
-4. Embeds the encrypted snapshot in `Component.spec.definitionSnapshot.inline`
-5. Signs the snapshot with the per-spoke Definition signing key — the signature annotation `component.oam.dev/snapshot-signature` is set on the Component CR
+| Rendered | Goes to |
+|---|---|
+| Workload and trait resources | Compressed into the payload; identities and sha256 into `spec.resources` |
+| Apply-time policies (`garbage-collect`, `apply-once`, `take-over`, `read-only`, `shared-resource`, `resource-update`) | `spec.apply` |
+| Health, customStatus and details CUE, their parameters and context | `spec.health` |
+| Live fields that PostDispatch traits, `$(component.<name>)` reads and exports need | `spec.statusPaths` |
 
-This means the spoke always renders against the Definition that was current at the time the hub last reconciled. Definition upgrades on the hub propagate to spokes on the next reconcile.
+`topology`, `override`, `replication`, `env-binding` and `debug` are resolved here and never reach the Component.
+
+Health that today is special-cased in Go (Terraform's `Configuration` status) is rendered as health CUE, so vela-agent has no type-specific code.
+
+### PostDispatch traits and component reads
+
+Some rendering reads a component's live state. The hub no longer reads live objects; it reads what the Component reports:
+
+1. Dispatch the Component without its PostDispatch traits, with `statusPaths` for what they will read.
+2. Wait until `status.health` reports the workload healthy and `status.outputs` carries those fields.
+3. Render the PostDispatch traits against them and dispatch the next revision.
+
+`$(component.<name>)` reads in later components and workflow steps read `status.outputs` the same way.
+
+---
+
+## Tracking
+
+The Application's `ResourceTracker` records the Components it dispatched, per cluster. Each Component's own tracker records the resources vela-agent applied.
+
+| Change | Hub action | Result |
+|---|---|---|
+| A component leaves the Application | Tombstone, then delete its Components | Their resources are garbage-collected |
+| A cluster leaves the topology | Tombstone, then delete the Component for that cluster | Same, on that cluster |
+| The Application is deleted | Tombstones for every Component | Same, everywhere |
+
+A Component's name is `<app>-<component>-<cluster>`. Dash-joined names can collide for two different triples, so the hub refuses to update a Component whose labels name a different Application, component or cluster.
+
+Tooling that walks the Application's tracker to list resources (`vela status --tree`, prism's `ApplicationResourceTracker`, VelaUX resource views) will find Components there, and must follow each into its resources. `vela status` and `Application.status.services` work unchanged, since they come from `Component.status.health`.
 
 ---
 
@@ -133,57 +171,19 @@ The three trait phases:
 
 ## Dispatching Component CRs
 
-The hub creates one `Component` CR per component in the Application. Each Component CR carries:
+One `Component` per component, per target cluster. The full shape is in [KEP-2.1](../2.1-core-api/README.md#component-crd).
 
-> **On the name.** `Component` is free at the API level — no `Component` kind is registered under `core.oam.dev` and no such CRD ships today; `component_types.go` holds only constants, and the inline type in `spec.components[]` is `ApplicationComponent`. The ambiguity is in prose rather than in the API: "component" will mean both an entry in `spec.components[]` and a dispatched CR, and the two are one-to-one but not the same object. `ComponentWork` was considered and rejected as needless once the collision turned out not to exist.
+> **On the name.** `Component` is free at the API level: no `Component` kind is registered under `core.oam.dev` and no such CRD ships today; `component_types.go` holds only constants, and the inline type in `spec.components[]` is `ApplicationComponent`. The ambiguity is in prose rather than in the API: "component" will mean both an entry in `spec.components[]` and a dispatched CR, and the two are one-to-many (one per cluster) but not the same object. `ComponentWork` was considered and rejected as needless once the collision turned out not to exist.
 
-
-- `spec.type` — the ComponentDefinition name
-- `spec.properties` — the resolved properties (after `fromParameter` substitution)
-- `spec.traits` — the merged trait list (user-declared + policy-injected)
-- `spec.dispatcher` — the resolved Dispatcher reference and parameters
-- `spec.dependsOn` — the dependency list with resolved imports
-- `spec.definitionSnapshot` — the encrypted, signed Definition snapshot
-
-```yaml
-apiVersion: core.oam.dev/v2alpha1
-kind: Component
-metadata:
-  name: my-postgres
-  namespace: team-a
-  annotations:
-    component.oam.dev/snapshot-signature: "<sig>"
-spec:
-  type: postgres-database
-  dispatcher:
-    name: ocm-prod
-    parameters:
-      cluster: "prod-cluster-1"
-      placement: "prod"
-  properties:
-    version: "14"
-    storage: "10Gi"
-    dbName:  "appdb"
-  traits:
-    - type: apply-once
-      properties:
-        selector: { resourceTypes: ["StatefulSet"] }
-  dependsOn:
-    - name: my-config-service
-      imports:
-        dbPassword: secretValue
-  definitionSnapshot:
-    revision: 3
-    inline: "<AES-256-GCM ciphertext>"
-```
+The payload Secret is written before the Component. A reader that sees the new Secret under the previous spec fails the digest check and retries.
 
 ---
 
-## Watching Component.status.health
+## Watching Component.status
 
-The hub watches `Component.status.isHealthy` via the Dispatcher's `status` CUE transform — which maps the dispatcher's wrapping structure (e.g. ManifestWork status) back to a normalised `componentHealth` boolean.
+The hub reads `Component.status` through the Dispatcher. For cluster-gateway that is a direct read of the Component through the proxy; for OCM, `ManifestWork` feedback rules carry `observedRevision`, `health` and `status.outputs` back.
 
-For OCM the `status` transform maps `ManifestWork.status.resourceStatuses` → `componentHealth`. For cluster-gateway it reads `Component.status.isHealthy` directly via the proxy. Definition authors never need to think about this — it is a Dispatcher concern.
+A Component whose `observedRevision` stays empty past a timeout means nothing in its cluster is reconciling it. The Application reports that by cluster, rather than waiting silently at its deploy step.
 
 ---
 
@@ -197,14 +197,14 @@ status:
     my-postgres:
       - cluster: prod-cluster-1
         namespace: team-a
-        isHealthy: true
+        healthy: true
     my-cache:
       - cluster: prod-cluster-1
         namespace: team-a
-        isHealthy: true
+        healthy: true
 ```
 
-This is populated from `Component.status.isHealthy` as read through the Dispatcher's `componentHealth` expression.
+This is populated from `Component.status.health` as read through the Dispatcher.
 
 ---
 
@@ -213,14 +213,14 @@ This is populated from `Component.status.isHealthy` as read through the Dispatch
 `fromDependency` wires a component's input properties to an upstream component's exported values. The hub mediates this:
 
 1. The hub dispatches upstream components first (determined by the dependency graph)
-2. The hub watches the upstream `Component.status.isHealthy`
-3. Once healthy, the hub reads `Component.status.exports` from the upstream Component
+2. The hub watches the upstream `Component.status.health`
+3. Once healthy, the hub evaluates the upstream's `exports` from its `Component.status.outputs`
 4. The hub injects the imported values into the downstream Component's `spec.properties` (replacing the `fromDependency` directives)
 5. The hub dispatches the downstream Component
 
 Dependent Components receive their imports in `context.parameters` — transparent to the Definition template.
 
-For OCM, exports are declared as ManifestWork feedback rules on `Component.status.exports.*` fields. The hub reads them from ManifestWork status.
+For OCM, the `statusPaths` behind those exports are `ManifestWork` feedback rules on `Component.status.outputs`.
 
 **Schema validation at admission:** The `from*` family is validated at admission time — the hub admission webhook resolves both the consuming component's `parameter{}` schema and the supplying Definition's `exports{}` schema and validates type compatibility between the two. See the cross-KEP section below.
 
@@ -343,28 +343,27 @@ spec:
 
 ```
 Hub application-controller
-  └─ dispatches Component CR (via OCM ManifestWork / cluster-gateway)
-       └─ Spoke component-controller
-            ├─ renders CUE template
-            ├─ executes workflow (full in-cluster access)
-            ├─ manages ResourceTracker + GC
-            └─ reflects Component.status.isHealthy
-  └─ watches Component.status.isHealthy
-  └─ manages dependsOn ordering
+  ├─ renders, signs, dispatches Component (local, cluster-gateway push, or OCM)
+  │    └─ vela-agent in the target cluster
+  │         ├─ verifies signature and payload digest
+  │         ├─ applies, corrects drift
+  │         ├─ manages ResourceTracker + GC (on signed tombstones)
+  │         └─ writes Component.status: health, outputs
+  └─ reads Component.status ──► workflow, dependsOn, PostDispatch traits, Application.status
 ```
 
 ### Why the OCM Problem Is Resolved
 
-OCM wraps a single `Component` CR in a `ManifestWork`. The spoke component-controller does all the work locally. OCM feeds back `isHealthy: true` from `Component.status` — a single boolean field, trivially declared as a feedback rule. No complex status path declarations, no constrained workflow steps, no push proxies.
+OCM wraps a single `Component` in a `ManifestWork`. vela-agent does the applying and health evaluation locally. OCM feeds back a handful of declared fields from `Component.status` (`observedRevision`, health, and the `statusPaths` outputs). No per-resource status path declarations and no push proxies. Before OCM delivery, the payload moves from a Secret into the Component, encrypted, so the `ManifestWork` stored on the hub only ever holds ciphertext ([KEP-2.1](../2.1-core-api/README.md#payload)).
 
 ---
 
 ## Cross-KEP References
 
 - **API types** — `Component`, `ComponentDefinition`, `Dispatcher` CRDs — [KEP-2.1](../2.1-core-api/README.md).
-- **Spoke reconcile pipeline** — what the spoke does after receiving a Component CR — [KEP-2.2](../2.2-spoke-controller/README.md).
+- **vela-agent**: what happens after a Component lands, [KEP-2.2](../2.2-spoke-controller/README.md).
 - **Dispatcher implementations** — local, cluster-gateway, OCM — [KEP-2.4](../2.4-dispatchers/README.md).
-- **Credential model** — AES-256-GCM snapshot encryption, dispatch integrity HMAC, per-spoke signing keys — [KEP-2.5](../2.5-credential-model/README.md).
+- **Credential model**: hub signing key, trust distribution, rotation, [KEP-2.5](../2.5-credential-model/README.md).
 - **App Templates (`ApplicationDefinition`)** — [KEP-2.9](../2.9-app-templates/README.md).
 - **fromSource** — SourceDefinition and lazy render-scoped resolution — [KEP-2.16](../2.16-source-definition/README.md).
 - **fromDependency** — Component exports and dependency graph — [KEP-2.17](../2.17-component-exports/README.md).
