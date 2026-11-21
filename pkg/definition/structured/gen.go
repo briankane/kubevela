@@ -24,7 +24,10 @@ import (
 
 	"cuelang.org/go/cue/ast"
 	"cuelang.org/go/cue/literal"
+	"cuelang.org/go/cue/parser"
 	"cuelang.org/go/cue/token"
+
+	"github.com/oam-dev/kubevela/pkg/definition/propexpr"
 )
 
 // The SDK generators read the schema's types and markers. A +expr field takes
@@ -72,8 +75,104 @@ func genModel() (map[string]*genType, []string, error) {
 		model[n] = t
 		names = append(names, n)
 	}
+	if err := addContextTypes(model); err != nil {
+		return nil, nil, err
+	}
+	names = names[:0]
+	for n := range model {
+		names = append(names, n)
+	}
 	sort.Strings(names)
 	return model, names, nil
+}
+
+// contextTypeName names a context surface's type: workflowstep-template is
+// WorkflowstepTemplateContext.
+func contextTypeName(surface string) string {
+	var b strings.Builder
+	for _, part := range strings.Split(surface, "-") {
+		b.WriteString(exported(part))
+	}
+	return b.String() + "Context"
+}
+
+// addContextTypes adds the context registry's groups, and the surface each
+// role's template reads with every surface it embeds, so a definition's
+// context is typed as the controller builds it.
+func addContextTypes(model map[string]*genType) error {
+	f, err := parser.ParseFile("context.cue", propexpr.RegistrySource(), parser.ParseComments)
+	if err != nil {
+		return err
+	}
+	places := map[string]ast.Expr{}
+	for _, d := range f.Decls {
+		fd, ok := d.(*ast.Field)
+		if !ok {
+			continue
+		}
+		name := labelName(fd.Label)
+		switch {
+		case isDefinition(fd.Label):
+			t, err := genOf(fd.Value)
+			if err != nil {
+				return fmt.Errorf("context %s: %w", name, err)
+			}
+			model[strings.TrimPrefix(name, "#")] = t
+		case name == "surfaces" || name == "templates":
+			s, _ := fd.Value.(*ast.StructLit)
+			for _, el := range s.Elts {
+				if sf, ok := el.(*ast.Field); ok {
+					places[labelName(sf.Label)] = sf.Value
+				}
+			}
+		}
+	}
+	defs, err := schemaDefs()
+	if err != nil {
+		return err
+	}
+	var add func(surface string) error
+	add = func(surface string) error {
+		name := contextTypeName(surface)
+		if _, done := model[name]; done {
+			return nil
+		}
+		v, ok := places[surface]
+		if !ok {
+			return fmt.Errorf("no context surface %q", surface)
+		}
+		t, err := genOf(v)
+		if err != nil {
+			return fmt.Errorf("context %s: %w", surface, err)
+		}
+		model[name] = t
+		if s, ok := v.(*ast.StructLit); ok {
+			for _, el := range s.Elts {
+				if e, ok := el.(*ast.EmbedDecl); ok {
+					if sel, ok := e.Expr.(*ast.SelectorExpr); ok {
+						if err := add(labelName(sel.Sel)); err != nil {
+							return err
+						}
+					}
+				}
+			}
+		}
+		return nil
+	}
+	for _, f := range defs {
+		ms, err := markersOf(f)
+		if err != nil {
+			return err
+		}
+		for _, m := range ms {
+			if m.key == "context" {
+				if err := add(m.value); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	return nil
 }
 
 func hasMarker(ms []marker, key string) bool {
@@ -159,8 +258,11 @@ func genOf(e ast.Expr) (*genType, error) {
 			case *ast.Ellipsis:
 				t.open = true
 			case *ast.EmbedDecl:
-				if id, ok := el.Expr.(*ast.Ident); ok {
-					t.embeds = append(t.embeds, strings.TrimPrefix(id.Name, "#"))
+				switch x := el.Expr.(type) {
+				case *ast.Ident:
+					t.embeds = append(t.embeds, strings.TrimPrefix(x.Name, "#"))
+				case *ast.SelectorExpr:
+					t.embeds = append(t.embeds, contextTypeName(labelName(x.Sel)))
 				}
 			case *ast.Field:
 				if _, pattern := el.Label.(*ast.ListLit); pattern {
@@ -225,7 +327,12 @@ func docText(n ast.Node) string {
 		}
 		for _, c := range cg.List {
 			t := strings.TrimSpace(strings.TrimPrefix(c.Text, "//"))
-			if !strings.HasPrefix(t, "+") && t != "" {
+			if u, ok := strings.CutPrefix(t, "+usage="); ok {
+				t = u
+			} else if strings.HasPrefix(t, "+") {
+				continue
+			}
+			if t != "" {
 				lines = append(lines, t)
 			}
 		}

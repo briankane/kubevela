@@ -25,6 +25,7 @@ import (
 	"cuelang.org/go/cue"
 	"cuelang.org/go/cue/ast"
 	"cuelang.org/go/cue/cuecontext"
+	"cuelang.org/go/cue/format"
 	cueparser "cuelang.org/go/cue/parser"
 )
 
@@ -308,3 +309,20 @@ func SurfaceNames() []string {
 	sort.Strings(out)
 	return out
 }
+
+// SurfaceCUE is a surface's or template's readable context as CUE source:
+// its fields, their types and their +usage docs, the groups it embeds
+// resolved.
+func SurfaceCUE(name string) (string, error) {
+	v, ok := registry.surfaces[name]
+	if !ok {
+		if v, ok = registry.templates[name]; !ok {
+			return "", fmt.Errorf("no surface or template %q", name)
+		}
+	}
+	bs, err := format.Node(v.Syntax(cue.Docs(true), cue.Optional(true)))
+	return string(bs), err
+}
+
+// RegistrySource is the context registry as written, for generators.
+func RegistrySource() string { return contextRegistrySource }

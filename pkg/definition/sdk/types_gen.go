@@ -2,6 +2,23 @@
 
 package sdk
 
+type AppIdentity struct {
+	// The Application's name
+	AppName string `json:"appName"`
+	// The namespace being rendered for: the Application's, or the one a topology policy places the component in
+	Namespace string `json:"namespace"`
+	// The Application's own namespace, wherever the component is placed
+	AppNamespace string `json:"appNamespace"`
+	// Name of the current ApplicationRevision; empty before the first exists
+	AppRevision string `json:"appRevision"`
+	// Revision ordinal; 0 before the first revision exists
+	AppRevisionNum int64 `json:"appRevisionNum"`
+	// Labels on the Application, read by key
+	AppLabels map[string]string `json:"appLabels"`
+	// Annotations on the Application, read by key
+	AppAnnotations map[string]string `json:"appAnnotations"`
+}
+
 type Base struct {
 	Description string            `json:"description"`
 	Alias       string            `json:"alias,omitzero"`
@@ -10,6 +27,11 @@ type Base struct {
 	Params      Params            `json:"params"`
 	// attributes is passed through to the definition's spec as written.
 	Attributes map[string]any `json:"attributes,omitzero"`
+}
+
+type ClusterIdentity struct {
+	// The cluster being rendered for
+	Cluster string `json:"cluster"`
 }
 
 type Common struct {
@@ -24,6 +46,36 @@ type Component struct {
 	Common
 	PodDisruptive *bool    `json:"podDisruptive,omitzero"`
 	Workload      Workload `json:"workload"`
+}
+
+type ComponentContext struct {
+	AppIdentity
+	DeliveryIdentity
+	ClusterIdentity
+	ComponentIdentity
+	PublishedContext
+	// The component being rendered
+	Name string `json:"name"`
+}
+
+type ComponentIdentity struct {
+	// The component being rendered
+	ComponentName string `json:"componentName"`
+	// The component's definition type
+	ComponentType string `json:"componentType"`
+	// Name of the component revision
+	Revision string `json:"revision"`
+	// Replica key, set by the replication policy
+	ReplicaKey string `json:"replicaKey"`
+}
+
+type DeliveryIdentity struct {
+	// Version of the target cluster. A struct, so never a cache-key segment
+	ClusterVersion DeliveryIdentityClusterVersion `json:"clusterVersion"`
+	// The publish version, when set
+	PublishVersion string `json:"publishVersion"`
+	// The workflow being executed, when set
+	WorkflowName string `json:"workflowName"`
 }
 
 type Output struct {
@@ -69,7 +121,35 @@ type Policy struct {
 	Status Status         `json:"status,omitzero"`
 }
 
+type PolicyIdentity struct {
+	// The policy's name, from its spec.policies[] entry
+	PolicyName string `json:"policyName"`
+	// The policy's type
+	PolicyType string `json:"policyType"`
+}
+
+type PolicyRenderedContext struct {
+	AppIdentity
+	DeliveryIdentity
+	ClusterIdentity
+	PublishedContext
+	PolicyIdentity
+	// The policy being rendered
+	Name string `json:"name"`
+}
+
+type PolicyRevisionIdentity struct {
+	PolicyRevisionName string `json:"policyRevisionName"`
+	PolicyRevisionHash string `json:"policyRevisionHash"`
+	PolicyRevision     int64  `json:"policyRevision"`
+}
+
 type Program map[string]any
+
+type PublishedContext struct {
+	// Data published by an Application-scoped policy's output.ctx. Absent unless a policy set it, and unshaped - a read needs a type assertion and a default
+	Custom any `json:"custom"`
+}
 
 // Resource is open: any fields beside its own.
 type Resource map[string]any
@@ -89,6 +169,20 @@ type Status struct {
 	Details Expr[map[string]any] `json:"details,omitzero"`
 }
 
+type StepIdentity struct {
+	// The step being rendered
+	StepName string `json:"stepName"`
+	// The step's definition type
+	StepType string `json:"stepType"`
+}
+
+type StepRun struct {
+	// The step being run
+	StepName string `json:"stepName"`
+	// The step's ID in the workflow status
+	StepSessionID string `json:"stepSessionID"`
+}
+
 type Storage struct {
 	StorageTTL     string `json:"storageTTL,omitzero"`
 	OnStaleFailure string `json:"onStaleFailure,omitzero"`
@@ -106,6 +200,16 @@ type Trait struct {
 	Errors          Expr[[]string]            `json:"errors,omitzero"`
 }
 
+type TraitContext struct {
+	ComponentContext
+	TraitIdentity
+}
+
+type TraitIdentity struct {
+	// The trait's definition type
+	TraitType string `json:"traitType"`
+}
+
 type WorkflowStep struct {
 	Base
 	// category and scope are shown as the category annotation and scope label.
@@ -114,11 +218,36 @@ type WorkflowStep struct {
 	Run      Program `json:"run,omitzero"`
 }
 
+type WorkflowstepTemplateContext struct {
+	AppIdentity
+	DeliveryIdentity
+	PublishedContext
+	StepRun
+	// The Application; read stepName for the step
+	Name string `json:"name"`
+	// The pass of a forEach running the step: the item and its index. Set only inside a forEach
+	Each WorkflowstepTemplateContextEach `json:"each,omitzero"`
+}
+
 type Workload struct {
 	// definition defaults to the resource's apiVersion and kind when they are literals.
 	Definition WorkloadDefinition `json:"definition,omitzero"`
 	Type       string             `json:"type,omitzero"`
 	Resource   Resource           `json:"resource"`
+}
+
+type DeliveryIdentityClusterVersion struct {
+	Major      string `json:"major"`
+	Minor      int64  `json:"minor"`
+	GitVersion string `json:"gitVersion"`
+	Platform   string `json:"platform"`
+}
+
+type WorkflowstepTemplateContextEach struct {
+	Item  any   `json:"item"`
+	Index int64 `json:"index"`
+	// The item's forEach.key, or its index when the loop has none.
+	Key string `json:"key,omitzero"`
 }
 
 type WorkloadDefinition struct {

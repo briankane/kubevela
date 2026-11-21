@@ -4,6 +4,8 @@ package definition
 // Markers on a field tell the engine and the SDK generators what it means:
 //
 //	+kind=<k>       the role a type declares, written as the header's type
+//	+context=<s>    the context surface the role's template reads, from the
+//	                context registry
 //	+header=<path>  copy the field's value to this path of the header
 //	+gvk=<path>     derive an apiVersion and kind from this resource into the
 //	                header path, when both are literals and the workload type
@@ -119,6 +121,7 @@ package definition
 }
 
 // +kind=component
+// +context=component
 #Component: {
 	#Common
 	// +header=attributes.podDisruptive
@@ -127,6 +130,7 @@ package definition
 }
 
 // +kind=trait
+// +context=trait
 #Trait: {
 	#Common
 	// +header=attributes.podDisruptive
@@ -149,6 +153,7 @@ package definition
 }
 
 // +kind=policy
+// +context=policy-rendered
 #Policy: {
 	#Base
 	manageHealthCheck?: bool
@@ -166,6 +171,7 @@ package definition
 }
 
 // +kind=workflow-step
+// +context=workflowstep-template
 #WorkflowStep: {
 	#Base
 	// category and scope are shown as the category annotation and scope label.

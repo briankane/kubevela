@@ -41,7 +41,9 @@ var slots = map[string]bool{
 	"health": true, "message": true, "details": true,
 }
 
-var markerKeys = map[string]bool{"kind": true, "header": true, "gvk": true, "render": true, "params": true, "expr": true, "cue": true, "internal": true}
+// markerKeys are the markers a schema may carry; usage and reason are the
+// documentation markers the context registry shares with parameters.
+var markerKeys = map[string]bool{"usage": true, "reason": true, "kind": true, "context": true, "header": true, "gvk": true, "render": true, "params": true, "expr": true, "cue": true, "internal": true}
 
 var schemaDefs = sync.OnceValues(func() (map[string]*ast.Field, error) {
 	f, err := parser.ParseFile("schema.cue", Schema, parser.ParseComments)
@@ -76,6 +78,24 @@ func markersOf(n ast.Node) ([]marker, error) {
 		}
 	}
 	return out, nil
+}
+
+// roleContext is the context surface a role's template reads.
+func roleContext(role string) (string, error) {
+	defs, err := schemaDefs()
+	if err != nil {
+		return "", err
+	}
+	ms, err := markersOf(defs[role])
+	if err != nil {
+		return "", err
+	}
+	for _, m := range ms {
+		if m.key == "context" {
+			return m.value, nil
+		}
+	}
+	return "", fmt.Errorf("%s has no +context marker", role)
 }
 
 // roleMarkers is a role's kind and its marked fields, following embedded and

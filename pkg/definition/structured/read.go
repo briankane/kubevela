@@ -26,6 +26,8 @@ import (
 	"cuelang.org/go/cue/parser"
 	"cuelang.org/go/cue/token"
 	"k8s.io/apimachinery/pkg/runtime"
+
+	"github.com/oam-dev/kubevela/pkg/definition/propexpr"
 )
 
 // parsedFile is a vela/definition file taken apart: its other imports, the
@@ -122,7 +124,14 @@ func Read(src string, compile Compile) (*Definition, bool, error) {
 		return nil, true, err
 	}
 
-	v, err := compile(importsText(d.Imports) + schemaText() + d.Prelude + "\n_def: " + schemaLet + "." + pf.role + " & " + d.Body + "\ncontext: {...}\n")
+	ctxText, err := contextText(pf.role)
+	if err != nil {
+		return nil, true, err
+	}
+	if err := checkContextReads(pf.role, append(append([]ast.Decl{}, pf.top...), &ast.EmbedDecl{Expr: pf.body})); err != nil {
+		return nil, true, fmt.Errorf("%s: %w", name, err)
+	}
+	v, err := compile(importsText(d.Imports) + schemaText() + d.Prelude + "\n_def: " + schemaLet + "." + pf.role + " & " + d.Body + "\n" + ctxText)
 	if err != nil {
 		return nil, true, fmt.Errorf("%s: %w", name, err)
 	}
@@ -177,6 +186,72 @@ func Read(src string, compile Compile) (*Definition, bool, error) {
 	}
 	d.Header = &runtime.RawExtension{Raw: bs}
 	return d, true, nil
+}
+
+// contextText declares context as the role's surface, closed, so a read of a
+// field the surface does not offer is refused when the definition is read.
+// output, outputs and status are added: status and traits read the rendered
+// objects, which no surface offers since they do not exist when properties
+// are substituted.
+func contextText(role string) (string, error) {
+	surface, err := roleContext(role)
+	if err != nil {
+		return "", err
+	}
+	text, err := propexpr.SurfaceCUE(surface)
+	if err != nil {
+		return "", err
+	}
+	return "context: {\n" + text + "\noutput?: _\noutputs?: [string]: _\nstatus?: _\n}\n", nil
+}
+
+// templateOnly are the context fields a template reads beside its surface:
+// the rendered objects and, in status, the status computed so far.
+var templateOnly = map[string]bool{"output": true, "outputs": true, "status": true}
+
+// checkContextReads refuses a read of a context field the role's surface does
+// not offer, naming where it is offered. A missing field of a closed struct is
+// only incomplete to CUE, so the read is checked here rather than left to
+// fail at render.
+func checkContextReads(role string, decls []ast.Decl) error {
+	surface, err := roleContext(role)
+	if err != nil {
+		return err
+	}
+	offered := propexpr.ContextFor(surface)
+	var errs []string
+	seen := map[string]bool{}
+	for _, d := range decls {
+		ast.Walk(d, func(n ast.Node) bool {
+			var field string
+			switch n := n.(type) {
+			case *ast.SelectorExpr:
+				if isIdentNamed(n.X, "context") {
+					field = labelName(n.Sel)
+				}
+			case *ast.IndexExpr:
+				if isIdentNamed(n.X, "context") {
+					if b, ok := n.Index.(*ast.BasicLit); ok {
+						field, _ = unquote(b.Value)
+					}
+				}
+			}
+			if field == "" || seen[field] || templateOnly[field] || offered.Offers(field) {
+				return true
+			}
+			seen[field] = true
+			msg := fmt.Sprintf("context.%s is not offered to a %s", field, offered.Surface)
+			if elsewhere := propexpr.SurfacesOffering(field); len(elsewhere) > 0 {
+				msg += " (offered to: " + strings.Join(elsewhere, ", ") + ")"
+			}
+			errs = append(errs, msg)
+			return true
+		}, nil)
+	}
+	if len(errs) > 0 {
+		return fmt.Errorf("%s", strings.Join(errs, "; "))
+	}
+	return nil
 }
 
 // setPath sets a dotted path of m, merging into the maps on the way and into

@@ -34,9 +34,6 @@ _Service: _Pod & {
 				if params.port.value != _|_ if params.ports.value == _|_ {
 					ports: [{containerPort: params.port.value}]
 				}
-				if context.config != _|_ {
-					env: context.config
-				}
 			}]
 			if params.hostAliases.value != _|_ {
 				// +patchKey=ip

@@ -6,6 +6,23 @@ export interface Cue { $cue: string }
 /** Expr is a literal or a CUE expression of its type. */
 export type Expr<T> = T | Cue;
 
+export interface AppIdentity {
+  /** The Application's name */
+  appName: string;
+  /** The namespace being rendered for: the Application's, or the one a topology policy places the component in */
+  namespace: string;
+  /** The Application's own namespace, wherever the component is placed */
+  appNamespace: string;
+  /** Name of the current ApplicationRevision; empty before the first exists */
+  appRevision: string;
+  /** Revision ordinal; 0 before the first revision exists */
+  appRevisionNum: number;
+  /** Labels on the Application, read by key */
+  appLabels: Record<string, string>;
+  /** Annotations on the Application, read by key */
+  appAnnotations: Record<string, string>;
+}
+
 export interface Base {
   description: string;
   alias?: string;
@@ -14,6 +31,11 @@ export interface Base {
   params: Params;
   /** attributes is passed through to the definition's spec as written. */
   attributes?: Record<string, unknown>;
+}
+
+export interface ClusterIdentity {
+  /** The cluster being rendered for */
+  cluster: string;
 }
 
 export interface Common extends Base {
@@ -26,6 +48,31 @@ export interface Common extends Base {
 export interface Component extends Common {
   podDisruptive?: boolean;
   workload: Workload;
+}
+
+export interface ComponentContext extends AppIdentity, DeliveryIdentity, ClusterIdentity, ComponentIdentity, PublishedContext {
+  /** The component being rendered */
+  name: string;
+}
+
+export interface ComponentIdentity {
+  /** The component being rendered */
+  componentName: string;
+  /** The component's definition type */
+  componentType: string;
+  /** Name of the component revision */
+  revision: string;
+  /** Replica key, set by the replication policy */
+  replicaKey: string;
+}
+
+export interface DeliveryIdentity {
+  /** Version of the target cluster. A struct, so never a cache-key segment */
+  clusterVersion: { major: string; minor: number; gitVersion: string; platform: string };
+  /** The publish version, when set */
+  publishVersion: string;
+  /** The workflow being executed, when set */
+  workflowName: string;
 }
 
 export interface Output {
@@ -70,7 +117,30 @@ export interface Policy extends Base {
   status?: Status;
 }
 
+export interface PolicyIdentity {
+  /** The policy's name, from its spec.policies[] entry */
+  policyName: string;
+  /** The policy's type */
+  policyType: string;
+}
+
+export interface PolicyRenderedContext extends AppIdentity, DeliveryIdentity, ClusterIdentity, PublishedContext, PolicyIdentity {
+  /** The policy being rendered */
+  name: string;
+}
+
+export interface PolicyRevisionIdentity {
+  policyRevisionName: string;
+  policyRevisionHash: string;
+  policyRevision: number;
+}
+
 export type Program = Record<string, unknown>;
+
+export interface PublishedContext {
+  /** Data published by an Application-scoped policy's output.ctx. Absent unless a policy set it, and unshaped - a read needs a type assertion and a default */
+  custom: unknown;
+}
 
 export interface Resource {
   apiVersion: string;
@@ -92,6 +162,20 @@ export interface Status {
   details?: Expr<Record<string, unknown>>;
 }
 
+export interface StepIdentity {
+  /** The step being rendered */
+  stepName: string;
+  /** The step's definition type */
+  stepType: string;
+}
+
+export interface StepRun {
+  /** The step being run */
+  stepName: string;
+  /** The step's ID in the workflow status */
+  stepSessionID: string;
+}
+
 export interface Storage {
   storageTTL?: string;
   onStaleFailure?: string;
@@ -108,11 +192,26 @@ export interface Trait extends Common {
   errors?: Expr<Array<string>>;
 }
 
+export interface TraitContext extends ComponentContext, TraitIdentity {
+}
+
+export interface TraitIdentity {
+  /** The trait's definition type */
+  traitType: string;
+}
+
 export interface WorkflowStep extends Base {
   /** category and scope are shown as the category annotation and scope label. */
   category?: string;
   scope?: string;
   run?: Program;
+}
+
+export interface WorkflowstepTemplateContext extends AppIdentity, DeliveryIdentity, PublishedContext, StepRun {
+  /** The Application; read stepName for the step */
+  name: string;
+  /** The pass of a forEach running the step: the item and its index. Set only inside a forEach */
+  each?: { item: unknown; index: number; key?: string };
 }
 
 export interface Workload {
