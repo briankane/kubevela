@@ -48,7 +48,7 @@ func Split(src string) (files map[string]string, ok bool, err error) {
 		case *ast.LetClause:
 			shared = append(shared, d)
 		case *ast.Field:
-			if isDefinition(d.Label) {
+			if isShared(d.Label) {
 				shared = append(shared, d)
 				continue
 			}

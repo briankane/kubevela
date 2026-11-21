@@ -277,7 +277,7 @@ func topDefinitions(decls []ast.Decl) map[string]ast.Expr {
 	for _, d := range decls {
 		switch d := d.(type) {
 		case *ast.Field:
-			if isDefinition(d.Label) {
+			if isShared(d.Label) {
 				out[labelName(d.Label)] = d.Value
 			}
 		case *ast.LetClause:

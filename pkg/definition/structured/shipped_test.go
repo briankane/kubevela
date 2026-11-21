@@ -46,28 +46,42 @@ func TestMain(m *testing.M) {
 
 const shipped = "../../../vela-templates/definitions/internal"
 
-// Each definition in testdata/shipped, alone in its file or beside others
-// sharing pieces, converts to the shipped definition of its name, template
+// Each definition in testdata/shipped, alone in its file, beside others
+// sharing pieces, or in a directory of files compiled together, converts to the shipped definition of its name, template
 // aside, and passes that definition's own tests.
 func TestShippedPorts(t *testing.T) {
-	files, err := filepath.Glob("testdata/shipped/*.cue")
+	entries, err := filepath.Glob("testdata/shipped/*")
 	require.NoError(t, err)
-	require.NotEmpty(t, files)
-	for _, file := range files {
-		src, err := os.ReadFile(file)
-		require.NoError(t, err)
-		defs, ok, err := structured.Split(string(src))
-		if err != nil || !ok {
-			t.Run(filepath.Base(file), func(t *testing.T) {
-				require.NoError(t, err)
-				require.True(t, ok, "not written against vela/definition")
-			})
+	require.NotEmpty(t, entries)
+	for _, entry := range entries {
+		defs, err := loadPorts(entry)
+		if err != nil {
+			t.Run(filepath.Base(entry), func(t *testing.T) { require.NoError(t, err) })
 			continue
 		}
 		for name, port := range defs {
 			t.Run(name, func(t *testing.T) { shippedPort(t, name, port) })
 		}
 	}
+}
+
+// loadPorts reads a port file, or a directory of files compiled together.
+func loadPorts(entry string) (map[string]string, error) {
+	if info, err := os.Stat(entry); err == nil && info.IsDir() {
+		return structured.LoadDir(entry)
+	}
+	if !strings.HasSuffix(entry, ".cue") {
+		return nil, nil
+	}
+	src, err := os.ReadFile(entry)
+	if err != nil {
+		return nil, err
+	}
+	defs, ok, err := structured.Split(string(src))
+	if err == nil && !ok {
+		err = fmt.Errorf("not written against vela/definition")
+	}
+	return defs, err
 }
 
 // shippedPort checks one ported definition against the shipped one of the same

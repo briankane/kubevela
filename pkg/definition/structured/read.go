@@ -61,7 +61,7 @@ func parse(src string) (*parsedFile, bool, error) {
 		case *ast.LetClause:
 			p.top = append(p.top, d)
 		case *ast.Field:
-			if isDefinition(d.Label) {
+			if isShared(d.Label) {
 				p.top = append(p.top, d)
 				continue
 			}

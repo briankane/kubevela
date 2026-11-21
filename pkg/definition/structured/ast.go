@@ -156,6 +156,15 @@ func usedImports(specs []*ast.ImportSpec, decls []ast.Decl) []*ast.ImportSpec {
 
 func isDefinition(l ast.Label) bool { return strings.HasPrefix(labelName(l), "#") }
 
+// isShared is whether a top-level field is a piece the file's definitions
+// share rather than a definition: a #definition or a hidden field. A hidden
+// field is how a mixin is shared across the files of a directory, since a
+// let is visible only in its own file.
+func isShared(l ast.Label) bool {
+	n := labelName(l)
+	return strings.HasPrefix(n, "#") || strings.HasPrefix(n, "_")
+}
+
 func labelName(l ast.Label) string {
 	switch l := l.(type) {
 	case *ast.Ident:
