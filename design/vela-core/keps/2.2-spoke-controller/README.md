@@ -122,7 +122,7 @@ The apply-time policies of a v1 Application are fields of `spec.apply`. The hub 
 
 | v1 policy | `spec.apply` |
 |---|---|
-| `garbage-collect` | `gc` |
+| `garbage-collect` | `garbageCollect` |
 | `apply-once` | `applyOnce` |
 | `take-over` | `takeOver` |
 | `read-only` | `readOnly` |

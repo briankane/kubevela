@@ -209,8 +209,8 @@ spec:
   apply:                           # apply-time policies as fields
     takeOver: false
     readOnly: false
-    applyOnce: {enabled: false}
-    gc: {keepLegacyResource: false}
+    applyOnce: {enable: false}
+    garbageCollect: {keepLegacyResource: false}
   health:                          # evaluated against live resources
     context: {name: backend, appName: shop, appRevision: shop-v3}
     workload:
