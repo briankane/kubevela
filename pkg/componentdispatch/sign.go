@@ -72,6 +72,9 @@ func (k TrustedKeys) Verify(c *v1alpha1.Component) error {
 	}
 	key, ok := k[sig.KeyID]
 	if !ok {
+		if len(k) == 0 {
+			return fmt.Errorf("%w: %q (this cluster trusts no hub keys yet)", ErrUntrustedKey, sig.KeyID)
+		}
 		return fmt.Errorf("%w: %q", ErrUntrustedKey, sig.KeyID)
 	}
 	value, err := base64.StdEncoding.DecodeString(sig.Value)
