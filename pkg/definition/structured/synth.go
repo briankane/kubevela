@@ -27,6 +27,8 @@ import (
 	"cuelang.org/go/cue/literal"
 	"cuelang.org/go/cue/parser"
 	"cuelang.org/go/cue/token"
+
+	"github.com/oam-dev/kubevela/pkg/definition/kubeschema"
 )
 
 // Synthesize writes d in the header-and-template form a legacy definition
@@ -43,14 +45,14 @@ func Synthesize(d *Definition) (string, error) {
 			return "", fmt.Errorf("%s: header: %w", d.Name, err)
 		}
 	}
-	if st := statusAttributes(d.Slots, importsText(d.Imports)+program); len(st) > 0 {
+	if st := statusAttributes(d.Slots, importsText(RuntimeImports(d))+program); len(st) > 0 {
 		setPath(header, "attributes.status", st)
 	}
 	hj, err := json.Marshal(header)
 	if err != nil {
 		return "", err
 	}
-	return importsText(d.Imports) + label(d.Name) + ": " + string(hj) + "\ntemplate: {\n" + program + "}\n", nil
+	return importsText(RuntimeImports(d)) + label(d.Name) + ": " + string(hj) + "\ntemplate: {\n" + program + "}\n", nil
 }
 
 // Program is the CUE the runtime evaluates for d, imports aside: the author's
@@ -58,7 +60,11 @@ func Synthesize(d *Definition) (string, error) {
 // from the field the schema maps onto it. The schema it carries is the
 // runtime one, every type open: d was checked against the real schema when it
 // was read.
-func Program(d *Definition) (string, error) {
+func Program(d *Definition) (string, error) { return program(d, false) }
+
+// program is d's program. Checking, it imports the types-only packages, which
+// are closed; otherwise it carries an open copy of each instead.
+func program(d *Definition, checking bool) (string, error) {
 	if !synthesized[d.Role] {
 		return "", fmt.Errorf("%s: %w", d.Name, ErrNotSynthesized)
 	}
@@ -67,6 +73,13 @@ func Program(d *Definition) (string, error) {
 		return "", fmt.Errorf("%s: %w", d.Name, err)
 	}
 	var b strings.Builder
+	if !checking {
+		for _, imp := range d.Imports {
+			if names, ok := typeOnlyPackages[imp]; ok {
+				b.WriteString(openPackageText(imp, names()))
+			}
+		}
+	}
 	b.WriteString(prelude + "\n" + parameterBlock(d.Params) + runtimeSchemaText() +
 		"_def: " + schemaLet + "." + d.Role + " & " + body + " & " + valueWiring(d.Params) + "\n")
 	if d.Run != "" {
@@ -281,4 +294,50 @@ func runtimeSchemaText() string {
 	}
 	b.WriteString("}\n")
 	return b.String()
+}
+
+// typeOnlyPackages are imported for their types alone. A definition is
+// checked against them, closed, when it is read; the program that runs carries
+// an open copy of each instead of importing it, so a render or a status check
+// needs no package to evaluate it.
+var typeOnlyPackages = map[string]func() []string{
+	"vela/k8s": func() []string { return definitionNames(kubeschema.Source) },
+}
+
+// RuntimeImports are the imports of the program that runs: the definition's,
+// less its types-only packages.
+func RuntimeImports(d *Definition) []string {
+	var out []string
+	for _, imp := range d.Imports {
+		if _, ok := typeOnlyPackages[imp]; !ok {
+			out = append(out, imp)
+		}
+	}
+	return out
+}
+
+// openPackageText binds a package's name to an open copy of its definitions.
+func openPackageText(path string, names []string) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "let %s = {\n", path[strings.LastIndex(path, "/")+1:])
+	for _, n := range names {
+		fmt.Fprintf(&b, "\t%s: {...}\n", n)
+	}
+	b.WriteString("}\n")
+	return b.String()
+}
+
+// definitionNames are the #definitions a CUE source declares.
+func definitionNames(src string) []string {
+	f, err := parser.ParseFile("-", src)
+	if err != nil {
+		panic(err)
+	}
+	var out []string
+	for _, d := range f.Decls {
+		if fd, ok := d.(*ast.Field); ok && isDefinition(fd.Label) {
+			out = append(out, labelName(fd.Label))
+		}
+	}
+	return out
 }

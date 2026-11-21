@@ -1,6 +1,10 @@
 package workloads
 
+import "vela/k8s"
+
 "cron-task": _Pod & {
+	// The resource is a CronJob, checked field by field.
+	workload: resource: k8s.#CronJob
 	description: "Describes cron jobs that run code or a script to completion."
 	workload: type: "autodetects.core.oam.dev"
 

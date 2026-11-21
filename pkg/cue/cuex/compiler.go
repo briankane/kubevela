@@ -18,6 +18,7 @@ package cuex
 
 import (
 	"context"
+	"github.com/oam-dev/kubevela/pkg/definition/kubeschema"
 	"sync"
 
 	"github.com/kubevela/pkg/cue/cuex"
@@ -117,6 +118,8 @@ func WorkloadPackages() []cuexruntime.Package {
 		registry.Package,
 		velaconfig.Package,
 		crate.Package,
+		// The Kubernetes API, so a definition's resources are built against it.
+		kubeschema.Package,
 	}
 }
 

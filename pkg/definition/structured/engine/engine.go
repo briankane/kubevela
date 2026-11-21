@@ -59,8 +59,8 @@ func Program(spec *v2alpha1.DefinitionSpec) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if len(spec.Imports) > 0 {
-		program = "import (\n\t\"" + strings.Join(spec.Imports, "\"\n\t\"") + "\"\n)\n" + program
+	if imports := structured.RuntimeImports(spec); len(imports) > 0 {
+		program = "import (\n\t\"" + strings.Join(imports, "\"\n\t\"") + "\"\n)\n" + program
 	}
 	prepared.Store(key, program)
 	return program, nil

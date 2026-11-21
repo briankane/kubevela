@@ -23,6 +23,7 @@ import (
 
 	"cuelang.org/go/cue"
 	"cuelang.org/go/cue/ast"
+	cueerrors "cuelang.org/go/cue/errors"
 	"cuelang.org/go/cue/parser"
 	"cuelang.org/go/cue/token"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -215,21 +216,95 @@ func Read(src string, compile Compile) (*Definition, bool, error) {
 	d.Header = &runtime.RawExtension{Raw: bs}
 	if d.Run != "" {
 		d.Slots["run"] = "run"
-		// The program is what runs: compile it whole, so a mistake in run is
-		// refused here rather than when a workflow reaches the step.
-		program, err := Program(d)
-		if err != nil {
-			return nil, true, err
-		}
-		pv, err := compile(importsText(d.Imports) + program + ctxText)
-		if err == nil {
-			err = pv.Err()
-		}
-		if err != nil {
-			return nil, true, fmt.Errorf("%s: run: %w", name, err)
+	}
+	samples := map[string]string{}
+	for _, p := range d.Params {
+		t := def.LookupPath(cue.MakePath(cue.Str("params"), cue.Str(p.Name), cue.Str("type")))
+		if s, ok := sampleJSON(t); ok {
+			samples[p.Name] = s
 		}
 	}
+	if err := checkProgram(d, compile, ctxText, samples); err != nil {
+		return nil, true, fmt.Errorf("%s: %w", name, err)
+	}
 	return d, true, nil
+}
+
+// checkProgram compiles the program that runs, run included, with the
+// parameters set to their types in turn: all present, the optional ones
+// absent, and each optional one absent with the rest present. A field
+// written under a condition on a parameter is checked only when the
+// condition holds, and nothing holds while parameters have no values; the
+// passes open the conditions on presence and absence, alone and together.
+// A parameter is present as a sample of its type, as a user would set it: a
+// type alone is not set to CUE, and a list of one element opens a loop over
+// it. What they guard is then checked against the types it is built on, such
+// as vela/k8s's. A condition on a value (params.x.value == "y") stays closed.
+// The passes run when a definition is read, never when it renders.
+func checkProgram(d *Definition, compile Compile, ctxText string, samples map[string]string) error {
+	program, err := program(d, true)
+	if err != nil {
+		return err
+	}
+	pass := func(absent func(Param) bool) error {
+		var b strings.Builder
+		b.WriteString("parameter: {\n")
+		for _, p := range d.Params {
+			switch s, ok := samples[p.Name]; {
+			case absent(p):
+			case ok:
+				fmt.Fprintf(&b, "\t%s: %s\n", label(p.Name), s)
+			default:
+				fmt.Fprintf(&b, "\t%s: _\n", label(p.Name))
+			}
+		}
+		b.WriteString("}\n")
+		v, err := compile(importsText(d.Imports) + program + b.String() + ctxText)
+		if err == nil {
+			err = v.Err()
+		}
+		if err == nil {
+			err = v.Validate()
+		}
+		return mistakes(err)
+	}
+	if err := pass(func(Param) bool { return false }); err != nil {
+		return fmt.Errorf("with every parameter set: %w", err)
+	}
+	if err := pass(func(p Param) bool { return !present(p) }); err != nil {
+		return fmt.Errorf("with optional parameters unset: %w", err)
+	}
+	for _, unset := range d.Params {
+		if present(unset) {
+			continue
+		}
+		if err := pass(func(p Param) bool { return p.Name == unset.Name }); err != nil {
+			return fmt.Errorf("with %s unset: %w", unset.Name, err)
+		}
+	}
+	return nil
+}
+
+// mistakes are the errors of a check pass that are mistakes in the
+// definition: a field its type does not allow, or a value of the wrong type.
+// The rest come of evaluating with values that are only types, such as a
+// task's result read before the task has run, and are left to render time.
+func mistakes(err error) error {
+	if err == nil {
+		return nil
+	}
+	var kept []string
+	for _, e := range cueerrors.Errors(err) {
+		msg := e.Error()
+		if strings.Contains(msg, "not allowed") || strings.Contains(msg, "conflicting values") ||
+			strings.Contains(msg, "mismatched types") || strings.Contains(msg, "invalid value") {
+			kept = append(kept, msg)
+		}
+	}
+	if len(kept) == 0 {
+		return nil
+	}
+	return fmt.Errorf("%s", strings.Join(kept, "; "))
 }
 
 // contextText declares context as the role's surface, closed, so a read of a

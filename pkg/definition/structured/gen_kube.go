@@ -147,3 +147,110 @@ func tsKey(name string) string {
 	}
 	return name
 }
+
+// GenerateCUEKube writes Kubernetes API types as a CUE package of closed
+// definitions, from their Go types: a definition building a resource against
+// one has a misspelt field refused.
+func GenerateCUEKube(pkg string, roots ...any) (string, error) {
+	seen := map[string]reflect.Type{}
+	var order []string
+	var visit func(t reflect.Type) error
+	visit = func(t reflect.Type) error {
+		for t.Kind() == reflect.Pointer || t.Kind() == reflect.Slice || t.Kind() == reflect.Map {
+			t = t.Elem()
+		}
+		if t.Kind() != reflect.Struct || kubeSpecial[t.Name()] != "" {
+			return nil
+		}
+		if prev, ok := seen[t.Name()]; ok {
+			if prev != t {
+				return fmt.Errorf("two API types named %s: %s and %s", t.Name(), prev.PkgPath(), t.PkgPath())
+			}
+			return nil
+		}
+		seen[t.Name()] = t
+		order = append(order, t.Name())
+		for i := 0; i < t.NumField(); i++ {
+			if err := visit(t.Field(i).Type); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	for _, r := range roots {
+		if err := visit(reflect.TypeOf(r)); err != nil {
+			return "", err
+		}
+	}
+	sort.Strings(order)
+	var cueType func(t reflect.Type) string
+	cueType = func(t reflect.Type) string {
+		switch t.Name() {
+		case "Quantity":
+			return "number | string"
+		case "IntOrString":
+			return "int | string"
+		case "Time", "MicroTime", "Duration":
+			return "string"
+		case "RawExtension":
+			return "_"
+		}
+		switch t.Kind() {
+		case reflect.Pointer:
+			return cueType(t.Elem())
+		case reflect.String:
+			return "string"
+		case reflect.Bool:
+			return "bool"
+		case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
+			reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
+			return "int"
+		case reflect.Float32, reflect.Float64:
+			return "number"
+		case reflect.Slice:
+			if t.Elem().Kind() == reflect.Uint8 {
+				return "string"
+			}
+			return "[..." + cueType(t.Elem()) + "]"
+		case reflect.Map:
+			return "{[string]: " + cueType(t.Elem()) + "}"
+		case reflect.Struct:
+			return "#" + t.Name()
+		}
+		return "_"
+	}
+	var fields func(t reflect.Type, b *strings.Builder)
+	fields = func(t reflect.Type, b *strings.Builder) {
+		for i := 0; i < t.NumField(); i++ {
+			f := t.Field(i)
+			name, opts, _ := strings.Cut(f.Tag.Get("json"), ",")
+			if name == "-" {
+				continue
+			}
+			if strings.Contains(opts, "inline") || (f.Anonymous && name == "") {
+				ft := f.Type
+				if ft.Kind() == reflect.Pointer {
+					ft = ft.Elem()
+				}
+				if ft.Name() == "TypeMeta" {
+					b.WriteString("\tapiVersion?: string\n\tkind?:       string\n")
+				} else if ft.Kind() == reflect.Struct {
+					fields(ft, b)
+				}
+				continue
+			}
+			if name == "" {
+				name = f.Name
+			}
+			fmt.Fprintf(b, "\t%s?: %s\n", label(name), cueType(f.Type))
+		}
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "// Code generated from the Kubernetes API types; DO NOT EDIT.\n\n// Package %s is the Kubernetes API as closed definitions.\npackage %s\n", pkg, pkg)
+	for _, n := range order {
+		fmt.Fprintf(&b, "\n// #%s is the Kubernetes API type %s.%s.\n#%s: {\n", n, seen[n].PkgPath(), n, n)
+		fields(seen[n], &b)
+		b.WriteString("}\n")
+	}
+	return b.String(), nil
+}

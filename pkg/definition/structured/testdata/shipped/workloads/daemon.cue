@@ -1,10 +1,13 @@
 package workloads
 
 import (
+	"vela/k8s"
 	"strconv"
 )
 
 daemon: _Service & {
+	// The resource is a DaemonSet, checked field by field.
+	workload: resource: k8s.#DaemonSet
 	description: "Describes daemonset services in Kubernetes."
 	#kind:       "DaemonSet"
 	#expose:     "webserviceExpose"

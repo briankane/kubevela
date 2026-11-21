@@ -28,6 +28,7 @@ import (
 	"cuelang.org/go/cue/ast"
 	"cuelang.org/go/cue/ast/astutil"
 	"cuelang.org/go/cue/literal"
+	"cuelang.org/go/cue/token"
 )
 
 // Schema is the vela/definition package.
@@ -145,7 +146,10 @@ func usedImports(specs []*ast.ImportSpec, decls []ast.Decl) []*ast.ImportSpec {
 			name = p[strings.LastIndex(p, "/")+1:]
 		}
 		if used[name] {
-			out = append(out, &ast.ImportSpec{Name: s.Name, Path: s.Path})
+			// Fresh, so imports gathered from several files print one a line.
+			spec := &ast.ImportSpec{Name: s.Name, Path: ast.NewString(strings.Trim(s.Path.Value, `"`))}
+			ast.SetRelPos(spec, token.Newline)
+			out = append(out, spec)
 		}
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].Path.Value < out[j].Path.Value })

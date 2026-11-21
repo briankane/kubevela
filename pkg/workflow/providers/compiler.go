@@ -18,6 +18,7 @@ package providers
 
 import (
 	"context"
+	"github.com/oam-dev/kubevela/pkg/definition/kubeschema"
 
 	"github.com/kubevela/pkg/cue/cuex"
 	cuexruntime "github.com/kubevela/pkg/cue/cuex/runtime"
@@ -95,6 +96,8 @@ func WorkflowPackages() []cuexruntime.Package {
 		// may import belong here as well as in WorkloadCompiler.
 		velaregistry.Package,
 		velaconfig.Package,
+		// The Kubernetes API, so a definition's resources are built against it.
+		kubeschema.Package,
 	}
 }
 
