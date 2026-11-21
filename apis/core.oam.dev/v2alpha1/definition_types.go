@@ -57,6 +57,9 @@ type DefinitionSpec struct {
 	Prelude string `json:"prelude,omitempty"`
 	// Body is the definition itself, read against the role's schema type.
 	Body string `json:"body"`
+	// Run is a program, as CUE: lifted to the template's top level, where the
+	// workflow engine runs its tasks and they read each other's results.
+	Run string `json:"run,omitempty"`
 }
 
 // DefinitionParam is one parameter.

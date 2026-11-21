@@ -115,7 +115,7 @@ func Convert(src string, compile Compile) (string, bool, error) {
 	if err != nil {
 		return "", true, fmt.Errorf("%s: %w", labelName(name), err)
 	}
-	def := hv.LookupPath(cue.MakePath(cue.Hid("_def", "_")))
+	def := Hidden(hv, "_def")
 	if err := def.Validate(); err != nil {
 		return "", true, fmt.Errorf("%s: %w", labelName(name), err)
 	}
@@ -157,7 +157,7 @@ func Convert(src string, compile Compile) (string, bool, error) {
 // +immutable, +final), on a field adding no constraint: a field made by a
 // comprehension cannot carry a comment.
 func parameterDocs(v cue.Value) (string, error) {
-	it, err := v.LookupPath(cue.MakePath(cue.Hid("_spec", "_"), cue.Str("params"))).Fields()
+	it, err := Hidden(v, "_spec").LookupPath(cue.ParsePath("params")).Fields()
 	if err != nil {
 		return "", err
 	}
@@ -234,7 +234,7 @@ func statusPrograms(v cue.Value, program string) map[string]any {
 	attrs := map[string]string{"healthy": "healthPolicy", "message": "customStatus", "details": "details"}
 	out := map[string]any{}
 	for field, read := range reads {
-		if v.LookupPath(cue.MakePath(cue.Hid("_def", "_"), cue.Str("status"), cue.Str(field))).Exists() {
+		if Hidden(v, "_def").LookupPath(cue.MakePath(cue.Str("status"), cue.Str(field))).Exists() {
 			out[attrs[field]] = program + read + "\n"
 		}
 	}

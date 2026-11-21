@@ -94,7 +94,7 @@ func parse(src string) (*parsedFile, bool, error) {
 var ErrNotSynthesized = fmt.Errorf("role not synthesized")
 
 // synthesized are the roles the engine renders.
-var synthesized = map[string]bool{"#Component": true, "#Trait": true}
+var synthesized = map[string]bool{"#Component": true, "#Trait": true, "#WorkflowStep": true}
 
 // Read evaluates a vela/definition file against the schema and returns the
 // definition as data. The schema's markers say what each field is: the
@@ -120,6 +120,31 @@ func Read(src string, compile Compile) (*Definition, bool, error) {
 	if d.Prelude, err = nodeText(&ast.File{Decls: pf.top}); err != nil {
 		return nil, true, err
 	}
+	// The definition as written, run and all, is what is checked against the
+	// schema; run is then kept apart, to be lifted when the program is written.
+	written, err := nodeText(pf.body)
+	if err != nil {
+		return nil, true, err
+	}
+	var runDecls []ast.Decl
+	for _, f := range fields {
+		for _, m := range f.markers {
+			if m.key == "render" && m.value == "run" {
+				rf := findField(pf.body, f.path[len(f.path)-1], true)
+				if rf == nil {
+					continue
+				}
+				rs, ok := rf.Value.(*ast.StructLit)
+				if !ok {
+					return nil, true, fmt.Errorf("%s: run must be written in the definition, as a struct", name)
+				}
+				runDecls = rs.Elts
+				if d.Run, err = nodeText(&ast.File{Decls: rs.Elts}); err != nil {
+					return nil, true, err
+				}
+			}
+		}
+	}
 	if d.Body, err = nodeText(pf.body); err != nil {
 		return nil, true, err
 	}
@@ -128,14 +153,17 @@ func Read(src string, compile Compile) (*Definition, bool, error) {
 	if err != nil {
 		return nil, true, err
 	}
-	if err := checkContextReads(pf.role, append(append([]ast.Decl{}, pf.top...), &ast.EmbedDecl{Expr: pf.body})); err != nil {
+	if err := checkContextReads(pf.role, append(append(append([]ast.Decl{}, pf.top...), runDecls...), &ast.EmbedDecl{Expr: pf.body})); err != nil {
 		return nil, true, fmt.Errorf("%s: %w", name, err)
 	}
-	v, err := compile(importsText(d.Imports) + schemaText() + d.Prelude + "\n_def: " + schemaLet + "." + pf.role + " & " + d.Body + "\n" + ctxText)
+	v, err := compile(importsText(d.Imports) + schemaText() + d.Prelude + "\n_def: " + schemaLet + "." + pf.role + " & " + written + "\n" + ctxText)
+	if err == nil {
+		err = v.Err()
+	}
 	if err != nil {
 		return nil, true, fmt.Errorf("%s: %w", name, err)
 	}
-	def := v.LookupPath(cue.MakePath(cue.Hid("_def", "_")))
+	def := Hidden(v, "_def")
 	if err := def.Validate(); err != nil {
 		return nil, true, fmt.Errorf("%s: %w", name, err)
 	}
@@ -185,6 +213,22 @@ func Read(src string, compile Compile) (*Definition, bool, error) {
 		return nil, true, err
 	}
 	d.Header = &runtime.RawExtension{Raw: bs}
+	if d.Run != "" {
+		d.Slots["run"] = "run"
+		// The program is what runs: compile it whole, so a mistake in run is
+		// refused here rather than when a workflow reaches the step.
+		program, err := Program(d)
+		if err != nil {
+			return nil, true, err
+		}
+		pv, err := compile(importsText(d.Imports) + program + ctxText)
+		if err == nil {
+			err = pv.Err()
+		}
+		if err != nil {
+			return nil, true, fmt.Errorf("%s: run: %w", name, err)
+		}
+	}
 	return d, true, nil
 }
 
@@ -218,7 +262,10 @@ func checkContextReads(role string, decls []ast.Decl) error {
 	if err != nil {
 		return err
 	}
-	offered := propexpr.ContextFor(surface)
+	offered, err := propexpr.Readable(surface)
+	if err != nil {
+		return err
+	}
 	var errs []string
 	seen := map[string]bool{}
 	for _, d := range decls {

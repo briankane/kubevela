@@ -177,6 +177,11 @@ func LoadTemplate(ctx context.Context, cli client.Client, capName string, capTyp
 	case types.TypeWorkflowStep:
 		d := new(v1beta1.WorkflowStepDefinition)
 		err := oamutil.GetCapabilityDefinition(ctx, cli, d, capName, annotations)
+		if kerrors.IsNotFound(err) {
+			if tmpl, err := loadDefinition(ctx, cli, capName, "workflow-step"); err == nil || !definitionAbsent(err) {
+				return tmpl, err
+			}
+		}
 		if err != nil {
 			return nil, errors.WithMessagef(err, "load template from workflow step definition  [%s] ", capName)
 		}

@@ -265,6 +265,9 @@ func genOf(e ast.Expr) (*genType, error) {
 					t.embeds = append(t.embeds, contextTypeName(labelName(x.Sel)))
 				}
 			case *ast.Field:
+				if isDefinition(el.Label) {
+					continue
+				}
 				if _, pattern := el.Label.(*ast.ListLit); pattern {
 					v, err := genOf(el.Value)
 					if err != nil {
@@ -520,4 +523,112 @@ func GenerateTS() (string, error) {
 		fmt.Fprintf(&b, "\n/** %sType is the built-in type %s, for a parameter. */\nexport const %sType: Cue<%s> = { $cue: \"%s.#%s\" };\n", n, n, n, n, PackageName, n)
 	}
 	return b.String(), nil
+}
+
+// GenerateTSProviders writes the actions of provider packages, keyed by
+// import path, as typed TypeScript: each action's $params and $returns, and
+// a value a step passes to task().
+func GenerateTSProviders(pkgs map[string]string) (string, error) {
+	paths := make([]string, 0, len(pkgs))
+	for p := range pkgs {
+		paths = append(paths, p)
+	}
+	sort.Strings(paths)
+	var b strings.Builder
+	b.WriteString("// Code generated from the provider packages; DO NOT EDIT.\n")
+	b.WriteString("import { Expr } from \"./types\";\n")
+	b.WriteString("import { provider } from \"./typed\";\n")
+	for _, path := range paths {
+		f, err := parser.ParseFile(path, pkgs[path], parser.ParseComments)
+		if err != nil {
+			return "", err
+		}
+		ns := path[strings.LastIndex(path, "/")+1:]
+		var actions []string
+		for _, d := range f.Decls {
+			fd, ok := d.(*ast.Field)
+			if !ok || !isDefinition(fd.Label) {
+				continue
+			}
+			s, ok := fd.Value.(*ast.StructLit)
+			if !ok || !hasField(s, "#do") {
+				continue
+			}
+			name := strings.TrimPrefix(labelName(fd.Label), "#")
+			params, returns := "Record<string, never>", "Record<string, never>"
+			for _, el := range s.Elts {
+				f, ok := el.(*ast.Field)
+				if !ok {
+					continue
+				}
+				t, err := genOf(f.Value)
+				if err != nil {
+					return "", fmt.Errorf("%s.%s: %w", path, name, err)
+				}
+				switch labelName(f.Label) {
+				case "$params":
+					params = tsExprType(t)
+				case "$returns":
+					returns = tsExprType(t)
+				}
+			}
+			doc := docText(fd)
+			if doc != "" {
+				doc = "  /** " + doc + " */\n"
+			}
+			actions = append(actions, fmt.Sprintf("%s  export const %s = provider<%s, %s>(%q, %q);\n", doc, name, params, returns, path, ns+".#"+name))
+		}
+		if len(actions) == 0 {
+			continue
+		}
+		fmt.Fprintf(&b, "\nexport namespace %s {\n%s}\n", ns, strings.Join(actions, ""))
+	}
+	return b.String(), nil
+}
+
+func hasField(s *ast.StructLit, name string) bool {
+	for _, el := range s.Elts {
+		if f, ok := el.(*ast.Field); ok && labelName(f.Label) == name {
+			return true
+		}
+	}
+	return false
+}
+
+// tsExprType is t as TypeScript with every field taking an expression.
+func tsExprType(t *genType) string {
+	switch t.kind {
+	case "struct":
+		var parts []string
+		for _, f := range t.fields {
+			opt := ""
+			if f.optional {
+				opt = "?"
+			}
+			parts = append(parts, fmt.Sprintf("%s%s: Expr<%s>", tsKey(f.name), opt, tsExprType(f.typ)))
+		}
+		if t.open {
+			parts = append(parts, "[field: string]: unknown")
+		}
+		return "{ " + strings.Join(parts, "; ") + " }"
+	case "map":
+		return "Record<string, Expr<" + tsExprType(t.elem) + ">>"
+	case "list":
+		return "Array<Expr<" + tsExprType(t.elem) + ">>"
+	case "string":
+		return "string"
+	case "enum":
+		var q []string
+		for _, e := range t.enums {
+			q = append(q, literal.String.Quote(e))
+		}
+		return strings.Join(q, " | ")
+	case "bool":
+		return "boolean"
+	case "int", "number":
+		return "number"
+	case "ref":
+		return t.ref
+	}
+	return "unknown"
 }

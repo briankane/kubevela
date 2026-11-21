@@ -11,7 +11,9 @@ package definition
 //	                header path, when both are literals and the workload type
 //	                is not autodetected
 //	+render=<slot>  the field feeds a runtime slot: output, outputs, patch,
-//	                patchOutputs, errs, health, message or details
+//	                patchOutputs, errs, health, message, details, or run: a
+//	                program whose fields are lifted to the template's top
+//	                level, where the workflow engine runs them
 //	+params         the field holds the definition's parameters
 //	+expr           the field takes a runtime expression of its type
 //	+cue            the field holds CUE source, such as a type
@@ -189,10 +191,14 @@ package definition
 // +context=workflowstep-template
 #WorkflowStep: {
 	#Base
-	// category and scope are shown as the category annotation and scope label.
+	// category groups the step in a catalogue.
+	// +header=annotations.category
 	category?: string
-	scope?:    string
-	run?:      #Program
+	// scope is where the step may be used, such as Application.
+	// +header=labels.scope
+	scope?: string
+	// +render=run
+	run?: #Program
 }
 
 // #Storage is how long a source's output is kept and what happens when a

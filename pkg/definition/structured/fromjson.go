@@ -22,7 +22,9 @@ import (
 	"fmt"
 	"strings"
 
+	"cuelang.org/go/cue/ast"
 	"cuelang.org/go/cue/literal"
+	"cuelang.org/go/cue/parser"
 )
 
 // Document is what an SDK publishes: a definition of a role, by kind, as
@@ -125,6 +127,15 @@ func jsonToCUE(dec *json.Decoder) (string, error) {
 						return unquoteCUE(val), nil
 					}
 					return "", fmt.Errorf("$cue must be the only key of its object")
+				case key == "$and":
+					// The values unified: an action and its $params.
+					if !dec.More() {
+						if _, err := dec.Token(); err != nil {
+							return "", err
+						}
+						return strings.Join(splitList(val), " & "), nil
+					}
+					return "", fmt.Errorf("$and must be the only key of its object")
 				case strings.HasPrefix(key, "$if "):
 					fields = append(fields, "if "+strings.TrimPrefix(key, "$if ")+" "+val)
 				default:
@@ -149,6 +160,27 @@ func jsonToCUE(dec *json.Decoder) (string, error) {
 		return "null", nil
 	}
 	return "", fmt.Errorf("unexpected JSON token %v", tok)
+}
+
+// splitList is the items of a list jsonToCUE wrote.
+func splitList(list string) []string {
+	l, err := parser.ParseExpr("$and", list)
+	if err != nil {
+		return []string{list}
+	}
+	ll, ok := l.(*ast.ListLit)
+	if !ok {
+		return []string{list}
+	}
+	var out []string
+	for _, e := range ll.Elts {
+		t, err := nodeText(e)
+		if err != nil {
+			return []string{list}
+		}
+		out = append(out, t)
+	}
+	return out
 }
 
 // unquoteCUE is the CUE source a $cue string holds: jsonToCUE quoted it.

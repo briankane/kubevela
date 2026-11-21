@@ -326,3 +326,14 @@ func SurfaceCUE(name string) (string, error) {
 
 // RegistrySource is the context registry as written, for generators.
 func RegistrySource() string { return contextRegistrySource }
+
+// Readable is the readable context of a surface or a template, by name, and
+// an error for a name the registry does not declare.
+func Readable(name string) (ContextSchema, error) {
+	_, surface := registry.surfaces[name]
+	_, template := registry.templates[name]
+	if !surface && !template {
+		return ContextSchema{}, fmt.Errorf("the context registry declares no surface or template %q", name)
+	}
+	return surfaceSchema(name), nil
+}

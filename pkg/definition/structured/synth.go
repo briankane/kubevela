@@ -69,6 +69,28 @@ func Program(d *Definition) (string, error) {
 	var b strings.Builder
 	b.WriteString(prelude + "\n" + parameterBlock(d.Params) + runtimeSchemaText() +
 		"_def: " + schemaLet + "." + d.Role + " & " + body + " & " + valueWiring(d.Params) + "\n")
+	if d.Run != "" {
+		// Lifted, not referenced: the workflow engine runs tasks by their path
+		// at the top level, and they read each other's results there.
+		_, run, err := readsOfParameter("", "{\n"+d.Run+"\n}")
+		if err != nil {
+			return "", fmt.Errorf("%s: run: %w", d.Name, err)
+		}
+		// A program may still pass params whole, to a piece taking them as an
+		// argument: at the top level it reads them through a let.
+		rf, err := parser.ParseExpr("run", run, parser.ParseComments)
+		if err != nil {
+			return "", fmt.Errorf("%s: run: %w", d.Name, err)
+		}
+		if renameFree(rf, "params", paramsLet) {
+			b.WriteString("let " + paramsLet + " = _def.params\n")
+			if run, err = nodeText(rf); err != nil {
+				return "", err
+			}
+		}
+		run = strings.TrimSpace(run)
+		b.WriteString(strings.TrimSuffix(strings.TrimPrefix(run, "{"), "}") + "\n")
+	}
 	for _, slot := range []string{"output", "outputs", "patch", "patchOutputs", "errs"} {
 		path, ok := d.Slots[slot]
 		if !ok {

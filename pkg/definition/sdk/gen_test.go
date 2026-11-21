@@ -20,6 +20,8 @@ import (
 	"os"
 	"testing"
 
+	"github.com/kubevela/workflow/pkg/providers/builtin"
+	"github.com/kubevela/workflow/pkg/providers/kube"
 	"github.com/stretchr/testify/require"
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
@@ -35,7 +37,12 @@ func TestGeneratedSDKs(t *testing.T) {
 	require.NoError(t, err)
 	kubeSrc, err := structured.GenerateTSKube(appsv1.Deployment{}, corev1.Service{})
 	require.NoError(t, err)
-	for file, want := range map[string]string{"types_gen.go": goSrc, "ts/types.ts": tsSrc, "ts/k8s.ts": kubeSrc} {
+	providerSrc, err := structured.GenerateTSProviders(map[string]string{
+		"vela/kube":    kube.GetTemplate(),
+		"vela/builtin": builtin.GetTemplate(),
+	})
+	require.NoError(t, err)
+	for file, want := range map[string]string{"types_gen.go": goSrc, "ts/types.ts": tsSrc, "ts/k8s.ts": kubeSrc, "ts/providers.ts": providerSrc} {
 		if os.Getenv("UPDATE") != "" {
 			require.NoError(t, os.WriteFile(file, []byte(want), 0o600))
 			continue

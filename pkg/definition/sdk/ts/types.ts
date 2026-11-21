@@ -212,8 +212,9 @@ export interface TraitIdentity {
 }
 
 export interface WorkflowStep extends Base {
-  /** category and scope are shown as the category annotation and scope label. */
+  /** category groups the step in a catalogue. */
   category?: string;
+  /** scope is where the step may be used, such as Application. */
   scope?: string;
   run?: Program;
 }

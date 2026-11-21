@@ -2,7 +2,7 @@
 // functions a definition passes are called once, at publish, with typed
 // references that record what they read, and what they build is published
 // as CUE for the engine to evaluate.
-import { ComponentContext, Cue, Expr, Params, Parameter } from "./types";
+import { ComponentContext, Cue, Expr, Params, Parameter, WorkflowstepTemplateContext } from "./types";
 
 const REF = Symbol("ref");
 const OPTIONAL = Symbol("optional");
@@ -128,6 +128,8 @@ export const t = {
     new P<V, false>({ type: { $cue: values.map((v) => JSON.stringify(v)).join(" | ") } }),
   /** of is a parameter of a type KubeVela supplies, such as HTTPGetType. */
   of: <T>(type: Cue<T>) => new P<T, false>({ type: { $cue: type.$cue } }),
+  /** list is a list of the element's type. */
+  list: <T>(elem: P<T, boolean>) => new P<T[], false>({ type: { $cue: `[...${elem.decl.type.$cue}]` } }),
 };
 
 type ParamRefs<D> = { readonly [K in keyof D]: D[K] extends P<infer T, boolean> ? Ref<T> : never };
@@ -193,4 +195,51 @@ function publishable(v: unknown): unknown {
     }
   }
   return out;
+}
+
+/** Provider is an action of a provider package: what it takes, and returns. */
+export interface Provider<Params, Returns> {
+  readonly pkg: string;
+  readonly action: string;
+  /** of types the resource the action takes and returns as W. */
+  of<W>(): Provider<Omit<Params, "value"> & { value: Expr<W> }, Omit<Returns, "value"> & { value?: W }>;
+  readonly __params?: Params;
+  readonly __returns?: Returns;
+}
+
+/** provider is an action, as generated from its package. */
+export function provider<Params, Returns>(pkg: string, action: string): Provider<Params, Returns> {
+  const p = { pkg, action, of: () => p };
+  return p as unknown as Provider<Params, Returns>;
+}
+
+/** Task runs an action as the step's task name, and is its result. */
+export type Task = <Params, Returns>(
+  name: string,
+  action: Provider<Params, Returns>,
+  params: Params,
+) => Ref<{ $returns: Returns }>;
+
+/** StepDef is a workflow step: its tasks run in the order they read each other. */
+export interface StepDef<D> {
+  name: string;
+  description: string;
+  category?: string;
+  scope?: string;
+  params: { decl: Params; refs: ParamRefs<D> };
+  run: (p: ParamRefs<D>, ctx: Ref<WorkflowstepTemplateContext>, task: Task) => void;
+}
+
+/** step publishes a workflow step as the document the engine reads. */
+export function step<D>(def: StepDef<D>): string {
+  const run: Record<string, unknown> = {};
+  const imports = new Set<string>();
+  const task: Task = (name, action, params) => {
+    imports.add(action.pkg);
+    run[name] = { $and: [{ $cue: action.action }, { $params: params }] };
+    return ref(name);
+  };
+  def.run(def.params.refs, ref<WorkflowstepTemplateContext>("context"), task);
+  const spec = { description: def.description, category: def.category, scope: def.scope, params: def.params.decl, run };
+  return JSON.stringify({ kind: "workflow-step", name: def.name, imports: [...imports].sort(), spec: publishable(spec) });
 }

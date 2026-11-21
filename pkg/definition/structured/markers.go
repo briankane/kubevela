@@ -38,7 +38,7 @@ type markedField struct {
 // controller knows how to use. A schema maps its fields onto these.
 var slots = map[string]bool{
 	"output": true, "outputs": true, "patch": true, "patchOutputs": true, "errs": true,
-	"health": true, "message": true, "details": true,
+	"health": true, "message": true, "details": true, "run": true,
 }
 
 // markerKeys are the markers a schema may carry; usage and reason are the

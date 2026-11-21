@@ -127,7 +127,7 @@ func (c *engine) Status(templateContext map[string]interface{}, request *health.
 	if err != nil {
 		return res, fmt.Errorf("evaluate status: %w", err)
 	}
-	def := v.LookupPath(cue.MakePath(cue.Hid("_def", "_")))
+	def := structured.Hidden(v, "_def")
 	slot := func(name string) cue.Value {
 		if path, ok := c.slots[name]; ok {
 			return def.LookupPath(cue.ParsePath(path))

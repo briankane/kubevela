@@ -223,10 +223,11 @@ type TraitIdentity struct {
 
 type WorkflowStep struct {
 	Base
-	// category and scope are shown as the category annotation and scope label.
-	Category string  `json:"category,omitzero"`
-	Scope    string  `json:"scope,omitzero"`
-	Run      Program `json:"run,omitzero"`
+	// category groups the step in a catalogue.
+	Category string `json:"category,omitzero"`
+	// scope is where the step may be used, such as Application.
+	Scope string  `json:"scope,omitzero"`
+	Run   Program `json:"run,omitzero"`
 }
 
 type WorkflowstepTemplateContext struct {

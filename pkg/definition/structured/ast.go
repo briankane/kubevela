@@ -24,6 +24,7 @@ import (
 	"sort"
 	"strings"
 
+	"cuelang.org/go/cue"
 	"cuelang.org/go/cue/ast"
 	"cuelang.org/go/cue/ast/astutil"
 	"cuelang.org/go/cue/literal"
@@ -176,4 +177,21 @@ func labelName(l ast.Label) string {
 		return l.Value
 	}
 	return fmt.Sprintf("%T", l)
+}
+
+// Hidden is the hidden field name of v. A hidden field is scoped to its
+// package, and a program importing a provider package is compiled as a named
+// one, so the field is found by its name rather than looked up under a
+// package path.
+func Hidden(v cue.Value, name string) cue.Value {
+	it, err := v.Fields(cue.Hidden(true), cue.Optional(true))
+	if err != nil {
+		return cue.Value{}
+	}
+	for it.Next() {
+		if it.Selector().String() == name {
+			return it.Value()
+		}
+	}
+	return cue.Value{}
 }
