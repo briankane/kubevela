@@ -36,20 +36,30 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
-// A definition written in Go against the generated types emits CUE that
-// passes the shipped definition's own tests.
+// Definitions written in Go against the generated types emit CUE that passes
+// the shipped definition's own tests.
 func TestGoWrittenDefinitions(t *testing.T) {
-	for name, build := range map[string]func() (sdk.Trait, sdk.File){"expose": expose} {
-		def, file := build()
-		src, err := sdk.Emit(name, def, file)
-		require.NoError(t, err)
-		if os.Getenv("SHOW") != "" {
-			t.Log(src)
-		}
-		{
+	emitted := map[string]func() (string, error){
+		"expose": func() (string, error) { d, f := expose(); return sdk.Emit("expose", d, f) },
+		"apply-deployment": func() (string, error) {
+			d, f := applyDeployment()
+			return sdk.Emit("apply-deployment", d, f)
+		},
+		"vela-env": func() (string, error) { d, f := velaEnv(); return sdk.Emit("vela-env", d, f) },
+	}
+	for name, emit := range emitted {
+		t.Run(name, func(t *testing.T) {
+			src, err := emit()
+			require.NoError(t, err)
+			if os.Getenv("SHOW") != "" {
+				t.Log(src)
+			}
+			tests, err := filepath.Glob(filepath.Join("../../../../vela-templates/definitions/internal/*", name+"_test.cue"))
+			require.NoError(t, err)
+			require.Len(t, tests, 1)
 			dir := t.TempDir()
 			require.NoError(t, os.WriteFile(filepath.Join(dir, name+".cue"), []byte(src), 0o600))
-			shippedTest, err := os.ReadFile(filepath.Join("../../../../vela-templates/definitions/internal/trait", name+"_test.cue"))
+			shippedTest, err := os.ReadFile(tests[0])
 			require.NoError(t, err)
 			require.NoError(t, os.WriteFile(filepath.Join(dir, name+"_test.cue"), shippedTest, 0o600))
 			suites, err := cuetest.Load(dir)
@@ -62,7 +72,7 @@ func TestGoWrittenDefinitions(t *testing.T) {
 				}
 				ran += len(s.Cases)
 			}
-			t.Logf("%s: %d shipped cases pass", name, ran)
-		}
+			t.Logf("%d shipped cases pass", ran)
+		})
 	}
 }

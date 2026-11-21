@@ -57,7 +57,7 @@ package definition
 
 // #Program is what a workflow step or source runs: its fields become the
 // template's top-level fields, which the workflow engine reads.
-#Program: {...}
+#Program: {...} @go(,type=any)
 
 // #Context is open: the controller fills it at render time.
 #Context: {...} @go(-)
@@ -95,7 +95,7 @@ package definition
 	appliesTo?:       [...string]
 	conflictsWith?:   [...string]
 	workloadRefPath?: string
-	patch?: {...}
+	patch?: {...} @go(,type=any)
 	patchOutputs?: [string]: {...}
 	errors?: [...string] @go(,type=any)
 }
@@ -109,9 +109,9 @@ package definition
 	priority?: int  @go(,optional=nillable)
 	// enabled, if given, decides whether an Application-scoped policy applies.
 	enabled?: bool @go(,type=any)
-	output?: {...}
+	output?: {...} @go(,type=any)
 	// ctx is the shape of what output.ctx sets, read as context.custom.
-	ctx?:    {...}
+	ctx?:    {...} @go(,type=any)
 	status?: #Status
 }
 
@@ -120,17 +120,21 @@ package definition
 	// category and scope are shown as the category annotation and scope label.
 	category?: string
 	scope?:    string
-	run?:      #Program
+	run?:      #Program @go(,type=any)
+}
+
+// #Storage is how long a source's output is kept and what happens when a
+// refresh fails.
+#Storage: {
+	storageTTL?:     string
+	onStaleFailure?: string
 }
 
 #Source: {
 	#Base
 	// schema is the shape of the source's output.
-	schema!: {...}
-	storage?: {
-		storageTTL?:     string
-		onStaleFailure?: string
-	}
+	schema!: {...} @go(,type=any)
+	storage?: #Storage
 	// run computes output, which must match schema.
-	run?: #Program
+	run?: #Program @go(,type=any)
 }

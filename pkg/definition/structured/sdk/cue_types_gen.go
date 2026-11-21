@@ -64,7 +64,12 @@ type Status struct {
 	Details map[string]any/* CUE top */ `json:"details,omitempty"`
 }
 
-type Common struct {
+// #Program is what a workflow step or source runs: its fields become the
+// template's top-level fields, which the workflow engine reads.
+type Program any
+
+// #Base is what every role has.
+type Base struct {
 	Description string `json:"description"`
 
 	Alias string `json:"alias,omitempty"`
@@ -73,18 +78,34 @@ type Common struct {
 
 	Annotations map[string]string `json:"annotations,omitempty"`
 
+	Params Params `json:"params"`
+
+	// attributes is passed through to the definition's spec as written.
+	Attributes map[string]any/* CUE top */ `json:"attributes,omitempty"`
+}
+
+// #Common is what the roles rendering resources share.
+type Common struct {
+	Description string `json:"description"`
+
+	Alias string `json:"alias,omitempty"`
+
 	Extends string `json:"extends,omitempty"`
 
 	Abstract *bool `json:"abstract,omitempty"`
 
-	Params Params `json:"params"`
+	Labels map[string]string `json:"labels,omitempty"`
+
+	Annotations map[string]string `json:"annotations,omitempty"`
 
 	Outputs Outputs `json:"outputs,omitempty"`
 
-	Status Status `json:"status,omitempty"`
+	Params Params `json:"params"`
 
 	// attributes is passed through to the definition's spec as written.
 	Attributes map[string]any/* CUE top */ `json:"attributes,omitempty"`
+
+	Status Status `json:"status,omitempty"`
 }
 
 type Component struct {
@@ -92,24 +113,24 @@ type Component struct {
 
 	Alias string `json:"alias,omitempty"`
 
-	Labels map[string]string `json:"labels,omitempty"`
-
-	Annotations map[string]string `json:"annotations,omitempty"`
-
 	Extends string `json:"extends,omitempty"`
 
 	Abstract *bool `json:"abstract,omitempty"`
 
-	Params Params `json:"params"`
+	Labels map[string]string `json:"labels,omitempty"`
+
+	Annotations map[string]string `json:"annotations,omitempty"`
 
 	Outputs Outputs `json:"outputs,omitempty"`
+
+	Params Params `json:"params"`
+
+	// attributes is passed through to the definition's spec as written.
+	Attributes map[string]any/* CUE top */ `json:"attributes,omitempty"`
 
 	PodDisruptive *bool `json:"podDisruptive,omitempty"`
 
 	Status Status `json:"status,omitempty"`
-
-	// attributes is passed through to the definition's spec as written.
-	Attributes map[string]any/* CUE top */ `json:"attributes,omitempty"`
 
 	Workload Workload `json:"workload"`
 }
@@ -119,17 +140,20 @@ type Trait struct {
 
 	Alias string `json:"alias,omitempty"`
 
-	Labels map[string]string `json:"labels,omitempty"`
-
-	Annotations map[string]string `json:"annotations,omitempty"`
-
 	Extends string `json:"extends,omitempty"`
 
 	Abstract *bool `json:"abstract,omitempty"`
 
-	Params Params `json:"params"`
+	Labels map[string]string `json:"labels,omitempty"`
+
+	Annotations map[string]string `json:"annotations,omitempty"`
 
 	Outputs Outputs `json:"outputs,omitempty"`
+
+	Params Params `json:"params"`
+
+	// attributes is passed through to the definition's spec as written.
+	Attributes map[string]any/* CUE top */ `json:"attributes,omitempty"`
 
 	PodDisruptive *bool `json:"podDisruptive,omitempty"`
 
@@ -141,14 +165,98 @@ type Trait struct {
 
 	Status Status `json:"status,omitempty"`
 
-	// attributes is passed through to the definition's spec as written.
-	Attributes map[string]any/* CUE top */ `json:"attributes,omitempty"`
-
 	WorkloadRefPath string `json:"workloadRefPath,omitempty"`
 
-	Patch map[string]any/* CUE top */ `json:"patch,omitempty"`
+	Patch any `json:"patch,omitempty"`
 
 	PatchOutputs map[string]map[string]any/* CUE top */ `json:"patchOutputs,omitempty"`
 
 	Errors any `json:"errors,omitempty"`
+}
+
+type Policy struct {
+	Description string `json:"description"`
+
+	Alias string `json:"alias,omitempty"`
+
+	Labels map[string]string `json:"labels,omitempty"`
+
+	Annotations map[string]string `json:"annotations,omitempty"`
+
+	ManageHealthCheck *bool `json:"manageHealthCheck,omitempty"`
+
+	Params Params `json:"params"`
+
+	// attributes is passed through to the definition's spec as written.
+	Attributes map[string]any/* CUE top */ `json:"attributes,omitempty"`
+
+	// scope Application makes the policy transform the Application through output.
+	Scope string `json:"scope,omitempty"`
+
+	Global *bool `json:"global,omitempty"`
+
+	Priority *int64 `json:"priority,omitempty"`
+
+	// enabled, if given, decides whether an Application-scoped policy applies.
+	Enabled any `json:"enabled,omitempty"`
+
+	Output any `json:"output,omitempty"`
+
+	// ctx is the shape of what output.ctx sets, read as context.custom.
+	Ctx any `json:"ctx,omitempty"`
+
+	Status Status `json:"status,omitempty"`
+}
+
+type WorkflowStep struct {
+	// category and scope are shown as the category annotation and scope label.
+	Category string `json:"category,omitempty"`
+
+	Description string `json:"description"`
+
+	Alias string `json:"alias,omitempty"`
+
+	Labels map[string]string `json:"labels,omitempty"`
+
+	Annotations map[string]string `json:"annotations,omitempty"`
+
+	Params Params `json:"params"`
+
+	// attributes is passed through to the definition's spec as written.
+	Attributes map[string]any/* CUE top */ `json:"attributes,omitempty"`
+
+	Scope string `json:"scope,omitempty"`
+
+	Run any `json:"run,omitempty"`
+}
+
+// #Storage is how long a source's output is kept and what happens when a
+// refresh fails.
+type Storage struct {
+	StorageTTL string `json:"storageTTL,omitempty"`
+
+	OnStaleFailure string `json:"onStaleFailure,omitempty"`
+}
+
+type Source struct {
+	Description string `json:"description"`
+
+	Alias string `json:"alias,omitempty"`
+
+	Labels map[string]string `json:"labels,omitempty"`
+
+	Annotations map[string]string `json:"annotations,omitempty"`
+
+	Params Params `json:"params"`
+
+	// attributes is passed through to the definition's spec as written.
+	Attributes map[string]any/* CUE top */ `json:"attributes,omitempty"`
+
+	// schema is the shape of the source's output.
+	Schema any `json:"schema"`
+
+	Storage Storage `json:"storage,omitempty"`
+
+	// run computes output, which must match schema.
+	Run any `json:"run,omitempty"`
 }

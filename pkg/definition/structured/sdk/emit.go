@@ -67,11 +67,16 @@ func (IfMember) member() {}
 // If is the fields present when cond holds.
 func If(cond Expr, members ...Member) IfMember { return IfMember{Cond: cond, Members: members} }
 
-// Let is a let binding at the top of the definition or of its status.
+// And is its values unified: And{Expr("kube.#Apply"), Struct{...}}.
+type And []any
+
+// Let is a let binding: in a Struct, at the top of the file, or in a status.
 type Let struct {
 	Name  string
 	Value Expr
 }
+
+func (Let) member() {}
 
 // File is what surrounds a definition: its imports, lets and #definitions.
 type File struct {
@@ -81,12 +86,29 @@ type File struct {
 	Definitions map[string]Expr
 }
 
-// Emit writes def, a Component or Trait, as a vela/definition file.
+// roles maps each generated role type to its schema type.
+var roles = map[reflect.Type]string{
+	reflect.TypeOf(Component{}):    "#Component",
+	reflect.TypeOf(Trait{}):        "#Trait",
+	reflect.TypeOf(Policy{}):       "#Policy",
+	reflect.TypeOf(WorkflowStep{}): "#WorkflowStep",
+	reflect.TypeOf(Source{}):       "#Source",
+}
+
+// Def is one definition of a file: its name and a value of a role type.
+type Def struct {
+	Name  string
+	Value any
+}
+
+// Emit writes def, a value of a role type, as a vela/definition file.
 func Emit(name string, def any, f File) (string, error) {
-	kind := map[reflect.Type]string{reflect.TypeOf(Component{}): "#Component", reflect.TypeOf(Trait{}): "#Trait"}[reflect.TypeOf(def)]
-	if kind == "" {
-		return "", fmt.Errorf("%T is not a Component or Trait", def)
-	}
+	return EmitFile(f, Def{Name: name, Value: def})
+}
+
+// EmitFile writes defs as one vela/definition file sharing f's imports, lets
+// and #definitions.
+func EmitFile(f File, defs ...Def) (string, error) {
 	var b strings.Builder
 	b.WriteString("import (\n\t\"vela/definition\"\n")
 	for _, i := range f.Imports {
@@ -101,16 +123,20 @@ func Emit(name string, def any, f File) (string, error) {
 	for _, n := range names {
 		fmt.Fprintf(&b, "%s: %s\n", n, f.Definitions[n])
 	}
-	fmt.Fprintf(&b, "%s: definition.%s & {\n", label(name), kind)
 	for _, l := range f.Lets {
 		fmt.Fprintf(&b, "let %s = %s\n", l.Name, l.Value)
 	}
-	body, err := value(reflect.ValueOf(def), f.StatusLets)
-	if err != nil {
-		return "", err
+	for _, d := range defs {
+		kind := roles[reflect.TypeOf(d.Value)]
+		if kind == "" {
+			return "", fmt.Errorf("%s: %T is not a role type", d.Name, d.Value)
+		}
+		body, err := value(reflect.ValueOf(d.Value), f.StatusLets)
+		if err != nil {
+			return "", fmt.Errorf("%s: %w", d.Name, err)
+		}
+		fmt.Fprintf(&b, "%s: definition.%s & %s\n", label(d.Name), kind, body)
 	}
-	b.WriteString(strings.TrimSuffix(strings.TrimPrefix(body, "{"), "}"))
-	b.WriteString("}\n")
 
 	parsed, err := parser.ParseFile("-", b.String(), parser.ParseComments)
 	if err != nil {
@@ -131,6 +157,17 @@ func value(v reflect.Value, statusLets []Let) (string, error) {
 	}
 	if s, ok := v.Interface().(Struct); ok {
 		return structText(s)
+	}
+	if a, ok := v.Interface().(And); ok {
+		var parts []string
+		for _, e := range a {
+			s, err := value(reflect.ValueOf(e), nil)
+			if err != nil {
+				return "", err
+			}
+			parts = append(parts, s)
+		}
+		return strings.Join(parts, " & "), nil
 	}
 	switch v.Kind() {
 	case reflect.Interface, reflect.Pointer:
@@ -207,6 +244,8 @@ func structText(s Struct) (string, error) {
 				return "", err
 			}
 			lines = append(lines, "if "+string(m.Cond)+" "+v)
+		case Let:
+			lines = append(lines, "let "+m.Name+" = "+string(m.Value))
 		}
 	}
 	return "{\n" + strings.Join(lines, "\n") + "\n}", nil
