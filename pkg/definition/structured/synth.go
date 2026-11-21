@@ -95,7 +95,7 @@ func Program(d *Definition) (string, error) {
 	return prelude + "\n" + parameterBlock(d.Params) + runtimeSchemaText() +
 		"_def: " + schemaLet + ".#Component & " + body + " & " + valueWiring(d.Params) + "\n" +
 		"output: _def.workload.resource\n" +
-		"outputs: {\n\tfor k, o in _def.outputs {\n\t\tif o.when == _|_ {(k): o.resource}\n\t\tif o.when != _|_ if o.when {(k): o.resource}\n\t}\n}\n", nil
+		"outputs: {\n\tif _def.outputs != _|_ for k, o in _def.outputs {\n\t\tif o.when == _|_ {(k): o.resource}\n\t\tif o.when != _|_ if o.when {(k): o.resource}\n\t}\n}\n", nil
 }
 
 // runtimeSchemaText is the schema with every type open, a map of them kept a

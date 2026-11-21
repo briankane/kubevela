@@ -142,3 +142,21 @@ func TestDefinitionsV2RenderLikeLegacy(t *testing.T) {
 		})
 	}
 }
+
+// A component with no outputs renders, and a legacy trait can read it.
+func TestDefinitionsV2WithoutOutputs(t *testing.T) {
+	src := `import "vela/definition"
+plain: definition.#Component & {
+	description: "No outputs."
+	params: image: {type: string, required: true}
+	workload: resource: {apiVersion: "apps/v1", kind: "Deployment", spec: template: spec: containers: [{name: context.name, image: params.image.value}]}
+}`
+	spec, ok, err := structured.Read(src, func(s string) (cue.Value, error) {
+		return providers.DefaultCompiler.Get().CompileStringWithOptions(context.Background(), s, cuex.DisableResolveProviderFunctions{})
+	})
+	require.NoError(t, err)
+	require.True(t, ok)
+	d := &v2alpha1.Definition{ObjectMeta: metav1.ObjectMeta{Name: "webservice", Namespace: oam.SystemDefinitionNamespace}, Spec: *spec}
+	_, out := render(t, d, legacyDefinition(t, "trait/scaler.cue", &v1beta1.TraitDefinition{}))
+	require.EqualValues(t, 3, out[0]["spec"].(map[string]any)["replicas"])
+}
