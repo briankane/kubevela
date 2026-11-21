@@ -1,0 +1,191 @@
+/*
+Copyright 2026 The KubeVela Authors.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+package componentdispatch
+
+import (
+	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"sort"
+	"time"
+
+	corev1 "k8s.io/api/core/v1"
+	kerrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/client-go/util/retry"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+)
+
+const (
+	// SigningKeysSecret holds the hub's private signing keys, in the hub's system namespace.
+	SigningKeysSecret = "vela-component-signing-keys"
+	// TrustSecret holds the hub public keys a cluster trusts, in its system namespace.
+	TrustSecret = "vela-component-trust"
+	// activeKey names, in the signing keys Secret, the key ID new signatures use. Key IDs
+	// cannot collide with it: they always start with "hub-".
+	activeKey = "active"
+)
+
+// KeyRing is the hub's signing keys: the active one signs, all of them are trusted.
+type KeyRing struct {
+	Active string
+	Keys   map[string]ed25519.PrivateKey
+}
+
+// Signer signs with the active key.
+func (k *KeyRing) Signer() Signer {
+	return Signer{KeyID: k.Active, Key: k.Keys[k.Active]}
+}
+
+// Trusted is the public half of every key in the ring.
+func (k *KeyRing) Trusted() TrustedKeys {
+	out := make(TrustedKeys, len(k.Keys))
+	for id, priv := range k.Keys {
+		out[id] = priv.Public().(ed25519.PublicKey)
+	}
+	return out
+}
+
+// EnsureSigningKeys loads the hub's signing keys, generating the first one if there are none.
+func EnsureSigningKeys(ctx context.Context, cli client.Client, namespace string) (*KeyRing, error) {
+	secret := &corev1.Secret{}
+	err := cli.Get(ctx, client.ObjectKey{Namespace: namespace, Name: SigningKeysSecret}, secret)
+	if kerrors.IsNotFound(err) {
+		id, priv, err := newKey()
+		if err != nil {
+			return nil, err
+		}
+		secret = &corev1.Secret{
+			ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: SigningKeysSecret},
+			Data:       map[string][]byte{activeKey: []byte(id), id: priv.Seed()},
+		}
+		if err := cli.Create(ctx, secret); err != nil {
+			if !kerrors.IsAlreadyExists(err) {
+				return nil, fmt.Errorf("creating %s/%s: %w", namespace, SigningKeysSecret, err)
+			}
+			// another replica created it first: use theirs
+			return EnsureSigningKeys(ctx, cli, namespace)
+		}
+	} else if err != nil {
+		return nil, fmt.Errorf("reading %s/%s: %w", namespace, SigningKeysSecret, err)
+	}
+	return ringFromSecret(secret)
+}
+
+// RotateSigningKey adds a new key and makes it the active one. The old key stays trusted
+// until RetireSigningKey removes it.
+func RotateSigningKey(ctx context.Context, cli client.Client, namespace string) (*KeyRing, error) {
+	if _, err := EnsureSigningKeys(ctx, cli, namespace); err != nil {
+		return nil, err
+	}
+	var ring *KeyRing
+	err := retry.RetryOnConflict(retry.DefaultRetry, func() error {
+		secret := &corev1.Secret{}
+		if err := cli.Get(ctx, client.ObjectKey{Namespace: namespace, Name: SigningKeysSecret}, secret); err != nil {
+			return err
+		}
+		id, priv, err := newKey()
+		if err != nil {
+			return err
+		}
+		secret.Data[id] = priv.Seed()
+		secret.Data[activeKey] = []byte(id)
+		if err := cli.Update(ctx, secret); err != nil {
+			return err
+		}
+		ring, err = ringFromSecret(secret)
+		return err
+	})
+	return ring, err
+}
+
+// RetireSigningKey removes a key that is no longer active.
+func RetireSigningKey(ctx context.Context, cli client.Client, namespace, keyID string) error {
+	return retry.RetryOnConflict(retry.DefaultRetry, func() error {
+		secret := &corev1.Secret{}
+		if err := cli.Get(ctx, client.ObjectKey{Namespace: namespace, Name: SigningKeysSecret}, secret); err != nil {
+			return err
+		}
+		if string(secret.Data[activeKey]) == keyID {
+			return fmt.Errorf("key %q is the active signing key; rotate before retiring it", keyID)
+		}
+		if _, ok := secret.Data[keyID]; !ok {
+			return nil
+		}
+		delete(secret.Data, keyID)
+		return cli.Update(ctx, secret)
+	})
+}
+
+func ringFromSecret(secret *corev1.Secret) (*KeyRing, error) {
+	ring := &KeyRing{Active: string(secret.Data[activeKey]), Keys: map[string]ed25519.PrivateKey{}}
+	for id, seed := range secret.Data {
+		if id == activeKey {
+			continue
+		}
+		if len(seed) != ed25519.SeedSize {
+			return nil, fmt.Errorf("%s/%s: key %q is not an Ed25519 seed", secret.Namespace, secret.Name, id)
+		}
+		ring.Keys[id] = ed25519.NewKeyFromSeed(seed)
+	}
+	if _, ok := ring.Keys[ring.Active]; !ok {
+		return nil, fmt.Errorf("%s/%s: active key %q is missing", secret.Namespace, secret.Name, ring.Active)
+	}
+	return ring, nil
+}
+
+func newKey() (string, ed25519.PrivateKey, error) {
+	_, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		return "", nil, fmt.Errorf("generating a signing key: %w", err)
+	}
+	suffix := make([]byte, 3)
+	if _, err := rand.Read(suffix); err != nil {
+		return "", nil, err
+	}
+	return fmt.Sprintf("hub-%s-%s", time.Now().UTC().Format("20060102"), hex.EncodeToString(suffix)), priv, nil
+}
+
+// TrustSecretData is the trust Secret's data for keys: each key ID to its raw public key.
+func TrustSecretData(keys TrustedKeys) map[string][]byte {
+	out := make(map[string][]byte, len(keys))
+	for id, pub := range keys {
+		out[id] = []byte(pub)
+	}
+	return out
+}
+
+// TrustedKeysFromSecret reads the keys a trust Secret holds.
+func TrustedKeysFromSecret(secret *corev1.Secret) (TrustedKeys, error) {
+	keys := make(TrustedKeys, len(secret.Data))
+	var bad []string
+	for id, raw := range secret.Data {
+		if len(raw) != ed25519.PublicKeySize {
+			bad = append(bad, fmt.Sprintf("%q", id))
+			continue
+		}
+		keys[id] = ed25519.PublicKey(raw)
+	}
+	if len(bad) > 0 {
+		sort.Strings(bad)
+		return nil, errors.New("trust secret holds keys that are not Ed25519 public keys: " + fmt.Sprint(bad))
+	}
+	return keys, nil
+}
