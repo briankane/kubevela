@@ -34,6 +34,7 @@ import (
 
 	"github.com/oam-dev/kubevela/pkg/definition"
 	"github.com/oam-dev/kubevela/pkg/definition/cuetest"
+	"github.com/oam-dev/kubevela/pkg/definition/structured"
 	"github.com/oam-dev/kubevela/pkg/schema"
 )
 
@@ -45,52 +46,68 @@ func TestMain(m *testing.M) {
 
 const shipped = "../../../vela-templates/definitions/internal"
 
-// Each port in testdata/shipped passes the shipped definition's own tests and
-// converts to the same definition, template aside.
+// Each definition in testdata/shipped, alone in its file or beside others
+// sharing pieces, converts to the shipped definition of its name, template
+// aside, and passes that definition's own tests.
 func TestShippedPorts(t *testing.T) {
-	ports, err := filepath.Glob("testdata/shipped/*.cue")
+	files, err := filepath.Glob("testdata/shipped/*.cue")
 	require.NoError(t, err)
-	require.NotEmpty(t, ports)
-	for _, port := range ports {
-		name := strings.TrimSuffix(filepath.Base(port), ".cue")
-		t.Run(name, func(t *testing.T) {
-			original, err := filepath.Glob(filepath.Join(shipped, "*", name+".cue"))
-			require.NoError(t, err)
-			require.Len(t, original, 1)
-
-			want, got := load(t, original[0]), load(t, port)
-			require.Equal(t, want.GetName(), got.GetName())
-			require.Equal(t, want.GetType(), got.GetType())
-			require.Equal(t, comparable(t, want), comparable(t, got))
-			sameParameters(t, want, got)
-
-			testFile := strings.TrimSuffix(original[0], ".cue") + "_test.cue"
-			if _, err := os.Stat(testFile); err != nil {
-				t.Log("no shipped tests; header and parameters match")
-				return
-			}
-			dir := t.TempDir()
-			copyFile(t, port, filepath.Join(dir, name+".cue"))
-			copyFile(t, testFile, filepath.Join(dir, name+"_test.cue"))
-			suites, err := cuetest.Load(dir)
-			require.NoError(t, err)
-			ran := 0
-			for _, s := range suites {
-				require.NoError(t, s.Err)
-				var run []*cuetest.Case
-				for _, c := range s.Cases {
-					if !c.Pending {
-						run = append(run, c)
-					}
-				}
-				for i, o := range s.Evaluate(run, cuetest.RunOptions{}) {
-					require.Emptyf(t, o.Failures, "%s", run[i].Name)
-				}
-				ran += len(run)
-			}
-			t.Logf("%d shipped cases pass", ran)
-		})
+	require.NotEmpty(t, files)
+	for _, file := range files {
+		src, err := os.ReadFile(file)
+		require.NoError(t, err)
+		defs, ok, err := structured.Split(string(src))
+		if err != nil || !ok {
+			t.Run(filepath.Base(file), func(t *testing.T) {
+				require.NoError(t, err)
+				require.True(t, ok, "not written against vela/definition")
+			})
+			continue
+		}
+		for name, port := range defs {
+			t.Run(name, func(t *testing.T) { shippedPort(t, name, port) })
+		}
 	}
+}
+
+// shippedPort checks one ported definition against the shipped one of the same
+// name: same header, same published parameter schema, and the shipped tests.
+func shippedPort(t *testing.T, name, port string) {
+	original, err := filepath.Glob(filepath.Join(shipped, "*", name+".cue"))
+	require.NoError(t, err)
+	require.Len(t, original, 1)
+
+	want, got := load(t, original[0]), loadString(t, port)
+	require.Equal(t, want.GetName(), got.GetName())
+	require.Equal(t, want.GetType(), got.GetType())
+	require.Equal(t, comparable(t, want), comparable(t, got))
+	sameParameters(t, want, got)
+
+	testFile := strings.TrimSuffix(original[0], ".cue") + "_test.cue"
+	if _, err := os.Stat(testFile); err != nil {
+		t.Log("no shipped tests; header and parameters match")
+		return
+	}
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, name+".cue"), []byte(port), 0o600))
+	copyFile(t, testFile, filepath.Join(dir, name+"_test.cue"))
+	suites, err := cuetest.Load(dir)
+	require.NoError(t, err)
+	ran := 0
+	for _, s := range suites {
+		require.NoError(t, s.Err)
+		var run []*cuetest.Case
+		for _, c := range s.Cases {
+			if !c.Pending {
+				run = append(run, c)
+			}
+		}
+		for i, o := range s.Evaluate(run, cuetest.RunOptions{}) {
+			require.Emptyf(t, o.Failures, "%s", run[i].Name)
+		}
+		ran += len(run)
+	}
+	t.Logf("%d shipped cases pass", ran)
 }
 
 // sameParameters checks both templates publish the same parameter schema, the
@@ -134,8 +151,12 @@ func sortRequired(v any) {
 func load(t *testing.T, file string) *definition.Definition {
 	src, err := os.ReadFile(file)
 	require.NoError(t, err)
+	return loadString(t, string(src))
+}
+
+func loadString(t *testing.T, src string) *definition.Definition {
 	def := &definition.Definition{Unstructured: unstructured.Unstructured{}}
-	require.NoError(t, def.FromCUEString(string(src), nil))
+	require.NoError(t, def.FromCUEString(src, nil))
 	return def
 }
 
