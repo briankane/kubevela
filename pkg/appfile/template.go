@@ -150,6 +150,11 @@ func LoadTemplate(ctx context.Context, cli client.Client, capName string, capTyp
 	case types.TypeTrait:
 		td := new(v1beta1.TraitDefinition)
 		err := oamutil.GetCapabilityDefinition(ctx, cli, td, capName, annotations)
+		if kerrors.IsNotFound(err) {
+			if tmpl, err := loadDefinition(ctx, cli, capName, "trait"); err == nil || !definitionAbsent(err) {
+				return tmpl, err
+			}
+		}
 		if err != nil {
 			return nil, errors.WithMessagef(err, "load template from trait definition [%s] ", capName)
 		}
@@ -201,23 +206,27 @@ func definitionAbsent(err error) bool {
 	return kerrors.IsNotFound(err) || runtime.IsNotRegisteredError(err) || meta.IsNoMatchError(err)
 }
 
-// loadDefinition loads a Definitions 2.0 Definition of the given role.
-func loadDefinition(ctx context.Context, cli client.Client, name, role string) (*Template, error) {
+// loadDefinition loads a Definitions 2.0 Definition of the given kind.
+func loadDefinition(ctx context.Context, cli client.Client, name, kind string) (*Template, error) {
 	d := new(v2alpha1.Definition)
 	if err := oamutil.GetDefinition(ctx, cli, d, name); err != nil {
 		return nil, err
 	}
-	if d.Spec.Role != role {
-		return nil, errors.Errorf("definition %s is a %s, not a %s", name, d.Spec.Role, role)
+	var header struct {
+		Type       string `json:"type"`
+		Attributes struct {
+			Workload common.WorkloadTypeDescriptor `json:"workload"`
+		} `json:"attributes"`
 	}
-	tmpl := &Template{Definition: d, CapabilityCategory: types.CUECategory}
-	if w := d.Spec.Workload; w != nil {
-		tmpl.Reference.Type = w.Type
-		if w.Definition != nil {
-			tmpl.Reference.Definition = common.WorkloadGVK{APIVersion: w.Definition.APIVersion, Kind: w.Definition.Kind}
+	if d.Spec.Header != nil {
+		if err := json.Unmarshal(d.Spec.Header.Raw, &header); err != nil {
+			return nil, errors.Wrapf(err, "definition %s header", name)
 		}
 	}
-	return tmpl, nil
+	if header.Type != kind {
+		return nil, errors.Errorf("definition %s is a %s, not a %s", name, header.Type, kind)
+	}
+	return &Template{Definition: d, CapabilityCategory: types.CUECategory, Reference: header.Attributes.Workload}, nil
 }
 
 // LoadTemplateFromRevision will load Definition template from app revision

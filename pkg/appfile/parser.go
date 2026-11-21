@@ -849,6 +849,12 @@ func (p *Parser) convertTemplate2Trait(name string, properties map[string]interf
 		traitName = name
 	}
 	typeLabel := traitTypeLabel(traitName, templ)
+	engine := definition.NewTraitAbstractEngineWithTypeLabel(traitName, typeLabel, templ.Ancestors...)
+	if templ.Definition != nil {
+		if engine, err = v2engine.NewTrait(traitName, typeLabel, &templ.Definition.Spec); err != nil {
+			return nil, errors.WithMessagef(err, "prepare definition %s", traitName)
+		}
+	}
 	return &Trait{
 		Name:               traitName,
 		TypeLabel:          typeLabel,
@@ -858,7 +864,7 @@ func (p *Parser) convertTemplate2Trait(name string, properties map[string]interf
 		Template:           templ.TemplateStr,
 		CustomStatusFormat: templ.CustomStatus,
 		FullTemplate:       templ,
-		engine:             definition.NewTraitAbstractEngineWithTypeLabel(traitName, typeLabel, templ.Ancestors...),
+		engine:             engine,
 	}, nil
 }
 

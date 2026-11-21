@@ -19,6 +19,7 @@ package structured
 import (
 	"encoding/json"
 	"fmt"
+	"sort"
 	"strings"
 
 	"cuelang.org/go/cue/ast"
@@ -28,51 +29,23 @@ import (
 	"cuelang.org/go/cue/token"
 )
 
-// Synthesize writes d in the header-and-template form the runtime reads:
-// parameter as literal fields in declared order, the definition once, and
-// the role's outputs read from it.
+// Synthesize writes d in the header-and-template form a legacy definition
+// stores: its header, with the status programs its status slots need, and
+// its program as the template.
 func Synthesize(d *Definition) (string, error) {
-	if d.Role != "component" {
-		return "", fmt.Errorf("%s: %w", d.Name, ErrNotSynthesized)
-	}
 	program, err := Program(d)
 	if err != nil {
 		return "", err
 	}
-
-	header := map[string]any{"type": d.Role, "description": d.Description}
-	if d.Alias != "" {
-		header["alias"] = d.Alias
-	}
-	if len(d.Labels) > 0 {
-		header["labels"] = d.Labels
-	}
-	if len(d.Annotations) > 0 {
-		header["annotations"] = d.Annotations
-	}
-	attrs := map[string]any{}
-	if d.Attributes != nil && len(d.Attributes.Raw) > 0 {
-		if err := json.Unmarshal(d.Attributes.Raw, &attrs); err != nil {
-			return "", fmt.Errorf("%s: attributes: %w", d.Name, err)
+	header := map[string]any{}
+	if d.Header != nil {
+		if err := json.Unmarshal(d.Header.Raw, &header); err != nil {
+			return "", fmt.Errorf("%s: header: %w", d.Name, err)
 		}
 	}
-	if d.PodDisruptive != nil {
-		attrs["podDisruptive"] = *d.PodDisruptive
+	if st := statusAttributes(d.Slots, importsText(d.Imports)+program); len(st) > 0 {
+		setPath(header, "attributes.status", st)
 	}
-	if d.Workload != nil {
-		w := map[string]any{}
-		if d.Workload.Definition != nil {
-			w["definition"] = d.Workload.Definition
-		}
-		if d.Workload.Type != "" {
-			w["type"] = d.Workload.Type
-		}
-		attrs["workload"] = w
-	}
-	if st := statusAttributes(d.Status, importsText(d.Imports)+program); len(st) > 0 {
-		attrs["status"] = st
-	}
-	header["attributes"] = attrs
 	hj, err := json.Marshal(header)
 	if err != nil {
 		return "", err
@@ -81,49 +54,34 @@ func Synthesize(d *Definition) (string, error) {
 }
 
 // Program is the CUE the runtime evaluates for d, imports aside: the author's
-// pieces and body, parameter as literal fields, and the role's outputs read
-// from the definition. The schema it carries is the runtime one, every type
-// open: d was checked against the real schema when it was read.
+// pieces and body, parameter as literal fields, and each runtime slot read
+// from the field the schema maps onto it. The schema it carries is the
+// runtime one, every type open: d was checked against the real schema when it
+// was read.
 func Program(d *Definition) (string, error) {
-	if d.Role != "component" {
+	if !synthesized[d.Role] {
 		return "", fmt.Errorf("%s: %w", d.Name, ErrNotSynthesized)
 	}
 	prelude, body, err := readsOfParameter(d.Prelude, d.Body)
 	if err != nil {
 		return "", fmt.Errorf("%s: %w", d.Name, err)
 	}
-	return prelude + "\n" + parameterBlock(d.Params) + runtimeSchemaText() +
-		"_def: " + schemaLet + ".#Component & " + body + " & " + valueWiring(d.Params) + "\n" +
-		"output: _def.workload.resource\n" +
-		"outputs: {\n\tif _def.outputs != _|_ for k, o in _def.outputs {\n\t\tif o.when == _|_ {(k): o.resource}\n\t\tif o.when != _|_ if o.when {(k): o.resource}\n\t}\n}\n", nil
-}
-
-// runtimeSchemaText is the schema with every type open, a map of them kept a
-// map: enough for the definition's references to resolve, and no more.
-func runtimeSchemaText() string {
-	f, err := parser.ParseFile("schema.cue", Schema)
-	if err != nil {
-		panic(err)
-	}
 	var b strings.Builder
-	b.WriteString("let " + schemaLet + " = {\n")
-	for _, d := range f.Decls {
-		fd, ok := d.(*ast.Field)
-		if !ok || !isDefinition(fd.Label) {
+	b.WriteString(prelude + "\n" + parameterBlock(d.Params) + runtimeSchemaText() +
+		"_def: " + schemaLet + "." + d.Role + " & " + body + " & " + valueWiring(d.Params) + "\n")
+	for _, slot := range []string{"output", "outputs", "patch", "patchOutputs", "errs"} {
+		path, ok := d.Slots[slot]
+		if !ok {
 			continue
 		}
-		open := "{...}"
-		if s, ok := fd.Value.(*ast.StructLit); ok && len(s.Elts) == 1 {
-			if pf, ok := s.Elts[0].(*ast.Field); ok {
-				if _, pattern := pf.Label.(*ast.ListLit); pattern {
-					open = "[string]: {...}"
-				}
-			}
+		switch slot {
+		case "outputs":
+			fmt.Fprintf(&b, "outputs: {\n\tfor k, o in _def.%s {\n\t\tif o.when == _|_ {(k): o.resource}\n\t\tif o.when != _|_ if o.when {(k): o.resource}\n\t}\n}\n", path)
+		default:
+			fmt.Fprintf(&b, "%s: _def.%s\n", slot, path)
 		}
-		fmt.Fprintf(&b, "\t%s: %s\n", labelName(fd.Label), open)
 	}
-	b.WriteString("}\n")
-	return b.String()
+	return b.String(), nil
 }
 
 // readsOfParameter writes each params.<name>.value as parameter.<name>: a
@@ -240,16 +198,20 @@ func valueWiring(params []Param) string {
 	return b.String()
 }
 
-func statusAttributes(fields []string, program string) map[string]any {
-	reads := map[string]struct{ attr, read string }{
-		"healthy": {"healthPolicy", "isHealth: _def.status.healthy"},
-		"message": {"customStatus", "message: _def.status.message"},
-		"details": {"details", "_def.status.details"},
-	}
+// statusReads is the field each status slot is read as by a legacy status
+// program.
+var statusReads = map[string]struct{ attr, read string }{
+	"health":  {"healthPolicy", "isHealth: "},
+	"message": {"customStatus", "message: "},
+	"details": {"details", ""},
+}
+
+func statusAttributes(slots map[string]string, program string) map[string]any {
 	out := map[string]any{}
-	for _, f := range fields {
-		r := reads[f]
-		out[r.attr] = program + r.read + "\n"
+	for slot, r := range statusReads {
+		if path, ok := slots[slot]; ok {
+			out[r.attr] = program + r.read + "_def." + path + "\n"
+		}
 	}
 	return out
 }
@@ -259,4 +221,33 @@ func label(name string) string {
 		return name
 	}
 	return literal.String.Quote(name)
+}
+
+// runtimeSchemaText is the schema with every type open, a map of them kept a
+// map: enough for the definition's references to resolve, and no more.
+func runtimeSchemaText() string {
+	defs, err := schemaDefs()
+	if err != nil {
+		panic(err)
+	}
+	names := make([]string, 0, len(defs))
+	for n := range defs {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	var b strings.Builder
+	b.WriteString("let " + schemaLet + " = {\n")
+	for _, n := range names {
+		open := "{...}"
+		if s, ok := defs[n].Value.(*ast.StructLit); ok && len(s.Elts) == 1 {
+			if pf, ok := s.Elts[0].(*ast.Field); ok {
+				if _, pattern := pf.Label.(*ast.ListLit); pattern {
+					open = "[string]: {...}"
+				}
+			}
+		}
+		fmt.Fprintf(&b, "\t%s: %s\n", n, open)
+	}
+	b.WriteString("}\n")
+	return b.String()
 }

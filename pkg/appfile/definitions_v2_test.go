@@ -53,6 +53,25 @@ func legacyDefinition(t *testing.T, file string, into client.Object) client.Obje
 	return into
 }
 
+// v2DefinitionFile reads one port file as a Definition.
+func v2DefinitionFile(t *testing.T, file, name string) *v2alpha1.Definition {
+	src, err := os.ReadFile(file)
+	require.NoError(t, err)
+	defs, ok, err := structured.Split(string(src))
+	require.NoError(t, err)
+	require.True(t, ok)
+	return readDefinition(t, defs[name], name)
+}
+
+func readDefinition(t *testing.T, src, name string) *v2alpha1.Definition {
+	spec, ok, err := structured.Read(src, func(s string) (cue.Value, error) {
+		return providers.DefaultCompiler.Get().CompileStringWithOptions(context.Background(), s, cuex.DisableResolveProviderFunctions{})
+	})
+	require.NoError(t, err)
+	require.True(t, ok)
+	return &v2alpha1.Definition{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: oam.SystemDefinitionNamespace}, Spec: *spec}
+}
+
 // v2Definition reads a port directory and stores one definition as data.
 func v2Definition(t *testing.T, dir, name string) *v2alpha1.Definition {
 	defs, err := structured.LoadDir(dir)
@@ -159,4 +178,18 @@ plain: definition.#Component & {
 	d := &v2alpha1.Definition{ObjectMeta: metav1.ObjectMeta{Name: "webservice", Namespace: oam.SystemDefinitionNamespace}, Spec: *spec}
 	_, out := render(t, d, legacyDefinition(t, "trait/scaler.cue", &v1beta1.TraitDefinition{}))
 	require.EqualValues(t, 3, out[0]["spec"].(map[string]any)["replicas"])
+}
+
+// A Definitions 2.0 trait patches a 2.0 component exactly as the legacy pair.
+func TestDefinitionsV2Trait(t *testing.T) {
+	ports := "../definition/structured/testdata/shipped/"
+	_, legacy := render(t,
+		legacyDefinition(t, "component/webservice.cue", &v1beta1.ComponentDefinition{}),
+		legacyDefinition(t, "trait/scaler.cue", &v1beta1.TraitDefinition{}))
+	af, v2 := render(t,
+		v2Definition(t, ports+"workloads", "webservice"),
+		v2DefinitionFile(t, ports+"scaler.cue", "scaler"))
+	require.Equal(t, legacy, v2)
+	require.EqualValues(t, 3, v2[0]["spec"].(map[string]any)["replicas"])
+	require.NotNil(t, af.ParsedComponents[0].Traits[0].FullTemplate.Definition, "the trait rendered by the 2.0 engine")
 }

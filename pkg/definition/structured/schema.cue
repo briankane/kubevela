@@ -1,16 +1,31 @@
 package definition
 
-@go(sdk)
+// The vela/definition schema: the types definitions are written against.
+// Markers on a field tell the engine and the SDK generators what it means:
+//
+//	+kind=<k>       the role a type declares, written as the header's type
+//	+header=<path>  copy the field's value to this path of the header
+//	+gvk=<path>     derive an apiVersion and kind from this resource into the
+//	                header path, when both are literals and the workload type
+//	                is not autodetected
+//	+render=<slot>  the field feeds a runtime slot: output, outputs, patch,
+//	                patchOutputs, errs, health, message or details
+//	+params         the field holds the definition's parameters
+//	+expr           the field takes a runtime expression of its type
+//	+cue            the field holds CUE source, such as a type
+//	+internal       the field is the engine's, not an author's
 
 // #Parameter is one property of the definition's users, keyed by its name.
 #Parameter: {
 	// type is the CUE type of the value, with any constraints: int & >0.
-	type!: _ @go(,type=any)
+	// +cue
+	type!: _
 	description?: string
 	// required means a user must set it; a parameter with a default never is.
 	required: *false | bool
 	// optional keeps a parameter with a default absent until a user sets it.
 	optional: *false | bool
+	// +cue
 	default?: type
 	short?:   string
 	// hidden keeps the parameter out of generated docs and forms.
@@ -19,9 +34,9 @@ package definition
 	immutable: *false | bool
 	// final refuses any definition extending this one adding to it.
 	final: *false | bool
-	// value is what the definition reads: params.<name>.value. The stored
-	// parameter field checks it and supplies the default.
-	value?: _ @go(-)
+	// value is what the definition reads: params.<name>.value.
+	// +internal
+	value?: _
 }
 
 // #Params is a definition's parameters, keyed by name.
@@ -35,7 +50,8 @@ package definition
 
 #Output: {
 	// when, if given, decides whether the output is rendered.
-	when?:    bool @go(,type=any)
+	// +expr
+	when?:    bool
 	resource: #Resource
 }
 
@@ -44,83 +60,118 @@ package definition
 
 #Workload: {
 	// definition defaults to the resource's apiVersion and kind when they are literals.
+	// +header=attributes.workload.definition
 	definition?: {apiVersion: string, kind: string}
-	type?:    string
+	// +header=attributes.workload.type
+	type?: string
+	// +render=output
+	// +gvk=attributes.workload.definition
 	resource: #Resource
 }
 
 #Status: {
-	healthy?: bool   @go(,type=any)
-	message?: string @go(,type=any)
+	// +expr
+	// +render=health
+	healthy?: bool
+	// +expr
+	// +render=message
+	message?: string
+	// +expr
+	// +render=details
 	details?: [string]: _
 }
 
 // #Program is what a workflow step or source runs: its fields become the
 // template's top-level fields, which the workflow engine reads.
-#Program: {...} @go(,type=any)
+#Program: {...}
 
 // #Context is open: the controller fills it at render time.
-#Context: {...} @go(-)
+// +internal
+#Context: {...}
 
 // #Base is what every role has.
 #Base: {
+	// +header=description
 	description!: string
-	alias?:       string
-	labels?: [string]:      string
+	// +header=alias
+	alias?: string
+	// +header=labels
+	labels?: [string]: string
+	// +header=annotations
 	annotations?: [string]: string
+	// +params
 	params: #Params
 	// attributes is passed through to the definition's spec as written.
+	// +header=attributes
 	attributes?: {...}
 }
 
 // #Common is what the roles rendering resources share.
 #Common: {
 	#Base
-	extends?:  string
-	abstract?: bool @go(,optional=nillable)
-	outputs?:  #Outputs
-	status?:   #Status
+	// +header=extends
+	extends?: string
+	// +header=abstract
+	abstract?: bool
+	// +render=outputs
+	outputs?: #Outputs
+	status?:  #Status
 }
 
+// +kind=component
 #Component: {
 	#Common
-	podDisruptive?: bool @go(,optional=nillable)
+	// +header=attributes.podDisruptive
+	podDisruptive?: bool
 	workload:       #Workload
 }
 
+// +kind=trait
 #Trait: {
 	#Common
-	podDisruptive?:   bool @go(,optional=nillable)
-	stage?:           "PreDispatch" | "DefaultDispatch" | "PostDispatch"
-	appliesTo?:       [...string]
-	conflictsWith?:   [...string]
+	// +header=attributes.podDisruptive
+	podDisruptive?: bool
+	// +header=attributes.stage
+	stage?: "PreDispatch" | "DefaultDispatch" | "PostDispatch"
+	// +header=attributes.appliesToWorkloads
+	appliesTo?: [...string]
+	// +header=attributes.conflictsWith
+	conflictsWith?: [...string]
+	// +header=attributes.workloadRefPath
 	workloadRefPath?: string
-	patch?: {...} @go(,type=any)
+	// +render=patch
+	patch?: {...}
+	// +render=patchOutputs
 	patchOutputs?: [string]: {...}
-	errors?: [...string] @go(,type=any)
+	// +expr
+	// +render=errs
+	errors?: [...string]
 }
 
+// +kind=policy
 #Policy: {
 	#Base
-	manageHealthCheck?: bool @go(,optional=nillable)
+	manageHealthCheck?: bool
 	// scope Application makes the policy transform the Application through output.
 	scope?:    "Application"
-	global?:   bool @go(,optional=nillable)
-	priority?: int  @go(,optional=nillable)
+	global?:   bool
+	priority?: int
 	// enabled, if given, decides whether an Application-scoped policy applies.
-	enabled?: bool @go(,type=any)
-	output?: {...} @go(,type=any)
+	// +expr
+	enabled?: bool
+	output?: {...}
 	// ctx is the shape of what output.ctx sets, read as context.custom.
-	ctx?:    {...} @go(,type=any)
+	ctx?:    {...}
 	status?: #Status
 }
 
+// +kind=workflow-step
 #WorkflowStep: {
 	#Base
 	// category and scope are shown as the category annotation and scope label.
 	category?: string
 	scope?:    string
-	run?:      #Program @go(,type=any)
+	run?:      #Program
 }
 
 // #Storage is how long a source's output is kept and what happens when a
@@ -130,11 +181,12 @@ package definition
 	onStaleFailure?: string
 }
 
+// +kind=source
 #Source: {
 	#Base
 	// schema is the shape of the source's output.
-	schema!: {...} @go(,type=any)
+	schema!: {...}
 	storage?: #Storage
 	// run computes output, which must match schema.
-	run?: #Program @go(,type=any)
+	run?: #Program
 }

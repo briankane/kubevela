@@ -17,6 +17,7 @@ limitations under the License.
 package structured
 
 import (
+	"encoding/json"
 	"fmt"
 	"strings"
 
@@ -90,18 +91,26 @@ func parse(src string) (*parsedFile, bool, error) {
 // write yet; Convert handles it.
 var ErrNotSynthesized = fmt.Errorf("role not synthesized")
 
+// synthesized are the roles the engine renders.
+var synthesized = map[string]bool{"#Component": true, "#Trait": true}
+
 // Read evaluates a vela/definition file against the schema and returns the
-// definition as data, with each parameter's type and default as written.
+// definition as data. The schema's markers say what each field is: the
+// header, the parameters, or the runtime slot it feeds.
 func Read(src string, compile Compile) (*Definition, bool, error) {
 	pf, ok, err := parse(src)
 	if !ok || err != nil {
 		return nil, ok, err
 	}
-	if pf.kind != "component" {
+	if !synthesized[pf.role] {
 		return nil, true, ErrNotSynthesized
 	}
 	name := labelName(pf.name)
-	d := &Definition{Role: pf.kind, Name: name}
+	kind, fields, err := roleMarkers(pf.role)
+	if err != nil {
+		return nil, true, err
+	}
+	d := &Definition{Role: pf.role, Name: name, Slots: map[string]string{}}
 	for _, s := range pf.imports {
 		path, _ := unquote(s.Path.Value)
 		d.Imports = append(d.Imports, path)
@@ -121,63 +130,89 @@ func Read(src string, compile Compile) (*Definition, bool, error) {
 	if err := def.Validate(); err != nil {
 		return nil, true, fmt.Errorf("%s: %w", name, err)
 	}
-	if err := readHeader(def, d); err != nil {
-		return nil, true, fmt.Errorf("%s: %w", name, err)
-	}
-	if d.Params, err = readParams(def.LookupPath(cue.ParsePath("params"))); err != nil {
-		return nil, true, fmt.Errorf("%s: %w", name, err)
-	}
-	for _, f := range []string{"healthy", "message", "details"} {
-		if def.LookupPath(cue.MakePath(cue.Str("status"), cue.Str(f))).Exists() {
-			d.Status = append(d.Status, f)
-		}
-	}
-	return d, true, nil
-}
 
-func readHeader(def cue.Value, d *Definition) error {
-	str := func(path string) string {
-		s, _ := def.LookupPath(cue.ParsePath(path)).String()
-		return s
-	}
-	d.Description, d.Alias = str("description"), str("alias")
-	if v := def.LookupPath(cue.ParsePath("attributes")); v.Exists() {
-		bs, err := v.MarshalJSON()
-		if err != nil {
-			return fmt.Errorf("attributes: %w", err)
-		}
-		d.Attributes = &runtime.RawExtension{Raw: bs}
-	}
-	for path, into := range map[string]any{"labels": &d.Labels, "annotations": &d.Annotations} {
-		if v := def.LookupPath(cue.ParsePath(path)); v.Exists() {
-			if err := v.Decode(into); err != nil {
-				return fmt.Errorf("%s: %w", path, err)
+	header := map[string]any{"type": kind}
+	var gvks []markedField
+	for _, f := range fields {
+		fv := def.LookupPath(cue.ParsePath(strings.Join(f.path, ".")))
+		for _, m := range f.markers {
+			switch m.key {
+			case "params":
+				if d.Params, err = readParams(fv); err != nil {
+					return nil, true, fmt.Errorf("%s: %w", name, err)
+				}
+			case "render":
+				if fv.Exists() {
+					d.Slots[m.value] = strings.Join(f.path, ".")
+				}
+			case "header":
+				if !fv.Exists() {
+					continue
+				}
+				var x any
+				if err := fv.Decode(&x); err != nil {
+					return nil, true, fmt.Errorf("%s: %s: %w", name, strings.Join(f.path, "."), err)
+				}
+				setPath(header, m.value, x)
+			case "gvk":
+				gvks = append(gvks, markedField{path: f.path, markers: []marker{m}})
 			}
 		}
 	}
-	if v := def.LookupPath(cue.ParsePath("podDisruptive")); v.Exists() {
-		b, err := v.Bool()
-		if err != nil {
-			return fmt.Errorf("podDisruptive: %w", err)
+	for _, g := range gvks {
+		target := g.markers[0].value
+		if getPath(header, target) != nil || getPath(header, "attributes.workload.type") == autodetect {
+			continue
 		}
-		d.PodDisruptive = &b
-	}
-	w := &Workload{Type: str("workload.type")}
-	if v := def.LookupPath(cue.ParsePath("workload.definition")); v.Exists() {
-		w.Definition = &GVK{}
-		if err := v.Decode(w.Definition); err != nil {
-			return fmt.Errorf("workload.definition: %w", err)
-		}
-	} else if w.Type != autodetect {
-		// Derived only from a literal apiVersion and kind.
-		api, errA := def.LookupPath(cue.ParsePath("workload.resource.apiVersion")).String()
-		kind, errK := def.LookupPath(cue.ParsePath("workload.resource.kind")).String()
+		res := def.LookupPath(cue.ParsePath(strings.Join(g.path, ".")))
+		api, errA := res.LookupPath(cue.ParsePath("apiVersion")).String()
+		k, errK := res.LookupPath(cue.ParsePath("kind")).String()
 		if errA == nil && errK == nil {
-			w.Definition = &GVK{APIVersion: api, Kind: kind}
+			setPath(header, target, map[string]any{"apiVersion": api, "kind": k})
 		}
 	}
-	d.Workload = w
-	return nil
+	bs, err := json.Marshal(header)
+	if err != nil {
+		return nil, true, err
+	}
+	d.Header = &runtime.RawExtension{Raw: bs}
+	return d, true, nil
+}
+
+// setPath sets a dotted path of m, merging into the maps on the way and into
+// a map already there.
+func setPath(m map[string]any, path string, v any) {
+	parts := strings.Split(path, ".")
+	for _, p := range parts[:len(parts)-1] {
+		next, ok := m[p].(map[string]any)
+		if !ok {
+			next = map[string]any{}
+			m[p] = next
+		}
+		m = next
+	}
+	last := parts[len(parts)-1]
+	if old, ok := m[last].(map[string]any); ok {
+		if nv, ok := v.(map[string]any); ok {
+			for k, x := range nv {
+				old[k] = x
+			}
+			return
+		}
+	}
+	m[last] = v
+}
+
+func getPath(m map[string]any, path string) any {
+	var cur any = m
+	for _, p := range strings.Split(path, ".") {
+		mm, ok := cur.(map[string]any)
+		if !ok {
+			return nil
+		}
+		cur = mm[p]
+	}
+	return cur
 }
 
 // autodetect is the workload type whose kind is found at render time, so it

@@ -23,10 +23,6 @@ import "github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
 type (
 	// Definition is a definition as data.
 	Definition = v2alpha1.DefinitionSpec
-	// Workload is a component's workload header.
-	Workload = v2alpha1.DefinitionWorkload
-	// GVK is an apiVersion and kind.
-	GVK = v2alpha1.DefinitionGVK
 	// Param is one parameter, in declared order.
 	Param = v2alpha1.DefinitionParam
 )

@@ -40,39 +40,23 @@ type DefinitionList struct {
 	Items           []Definition `json:"items"`
 }
 
-// DefinitionSpec is the definition: header fields as data, parameters in
-// declared order, and its logic as CUE source. Types and defaults are CUE
-// source as written.
+// DefinitionSpec is the definition as data: its header, parameters in
+// declared order, the runtime slots it feeds, and its logic as CUE source.
+// Types and defaults are CUE source as written.
 type DefinitionSpec struct {
-	Role          string                `json:"role"`
-	Name          string                `json:"name"`
-	Description   string                `json:"description"`
-	Alias         string                `json:"alias,omitempty"`
-	Labels        map[string]string     `json:"labels,omitempty"`
-	Annotations   map[string]string     `json:"annotations,omitempty"`
-	Attributes    *runtime.RawExtension `json:"attributes,omitempty"`
-	PodDisruptive *bool                 `json:"podDisruptive,omitempty"`
-	Workload      *DefinitionWorkload   `json:"workload,omitempty"`
-	Params        []DefinitionParam     `json:"params"`
-	// Status names the status fields the body sets: healthy, message, details.
-	Status  []string `json:"status,omitempty"`
-	Imports []string `json:"imports,omitempty"`
+	// Role is the schema type the definition is written against, such as #Component.
+	Role string `json:"role"`
+	Name string `json:"name"`
+	// Header is the definition's header, from the schema's +header markers.
+	Header *runtime.RawExtension `json:"header"`
+	Params []DefinitionParam     `json:"params"`
+	// Slots maps each runtime slot the definition feeds to its field's path.
+	Slots   map[string]string `json:"slots,omitempty"`
+	Imports []string          `json:"imports,omitempty"`
 	// Prelude is the lets, #definitions and hidden fields the body reads.
 	Prelude string `json:"prelude,omitempty"`
 	// Body is the definition itself, read against the role's schema type.
 	Body string `json:"body"`
-}
-
-// DefinitionWorkload is a component's workload header.
-type DefinitionWorkload struct {
-	Definition *DefinitionGVK `json:"definition,omitempty"`
-	Type       string         `json:"type,omitempty"`
-}
-
-// DefinitionGVK is an apiVersion and kind.
-type DefinitionGVK struct {
-	APIVersion string `json:"apiVersion"`
-	Kind       string `json:"kind"`
 }
 
 // DefinitionParam is one parameter.

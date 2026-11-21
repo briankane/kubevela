@@ -66,41 +66,50 @@ func Program(spec *v2alpha1.DefinitionSpec) (string, error) {
 	return program, nil
 }
 
-// component renders a Definitions 2.0 component. Rendering is the legacy
-// component engine's, given the prepared program, so parameters, context, the
-// workload and its outputs reach traits exactly as they always have; status
-// is read from the same program.
-type component struct {
+// engine renders a Definitions 2.0 definition. Rendering is the legacy
+// engine of its role, given the prepared program, so parameters, context, the
+// workload, its outputs and patches meet everything else exactly as they always
+// have; status is read from the same program, through the slots the schema maps.
+type engine struct {
 	program string
-	status  []string
+	slots   map[string]string
 	legacy  definition.AbstractEngine
 }
 
 // NewComponent returns the engine for a component written as a Definition.
 func NewComponent(name, typ string, spec *v2alpha1.DefinitionSpec) (definition.AbstractEngine, error) {
+	return newEngine(spec, definition.NewComponentAbstractEngine(name, typ))
+}
+
+// NewTrait returns the engine for a trait written as a Definition.
+func NewTrait(name, typeLabel string, spec *v2alpha1.DefinitionSpec) (definition.AbstractEngine, error) {
+	return newEngine(spec, definition.NewTraitAbstractEngineWithTypeLabel(name, typeLabel))
+}
+
+func newEngine(spec *v2alpha1.DefinitionSpec, legacy definition.AbstractEngine) (definition.AbstractEngine, error) {
 	program, err := Program(spec)
 	if err != nil {
 		return nil, err
 	}
-	return &component{program: program, status: spec.Status, legacy: definition.NewComponentAbstractEngine(name, typ)}, nil
+	return &engine{program: program, slots: spec.Slots, legacy: legacy}, nil
 }
 
-// Complete renders the component; the template a caller passes is ignored,
+// Complete renders the definition; the template a caller passes is ignored,
 // since the program is prepared from the Definition.
-func (c *component) Complete(ctx process.Context, _ string, params interface{}) error {
+func (c *engine) Complete(ctx process.Context, _ string, params interface{}) error {
 	return c.legacy.Complete(ctx, c.program, params)
 }
 
 // GetTemplateContext is the legacy engine's.
-func (c *component) GetTemplateContext(ctx process.Context, cli client.Client, accessor util.NamespaceAccessor) (map[string]interface{}, error) {
+func (c *engine) GetTemplateContext(ctx process.Context, cli client.Client, accessor util.NamespaceAccessor) (map[string]interface{}, error) {
 	return c.legacy.GetTemplateContext(ctx, cli, accessor)
 }
 
-// Status evaluates the definition's status block once, against the live
+// Status evaluates the definition's status slots once, against the live
 // objects, rather than a separate program per status field.
-func (c *component) Status(templateContext map[string]interface{}, request *health.StatusRequest) (*health.StatusResult, error) {
+func (c *engine) Status(templateContext map[string]interface{}, request *health.StatusRequest) (*health.StatusResult, error) {
 	res := &health.StatusResult{Healthy: true, Details: map[string]string{}}
-	if len(c.status) == 0 {
+	if c.slots["health"] == "" && c.slots["message"] == "" && c.slots["details"] == "" {
 		return res, nil
 	}
 	ctxJSON, err := json.Marshal(templateContext)
@@ -118,20 +127,26 @@ func (c *component) Status(templateContext map[string]interface{}, request *heal
 	if err != nil {
 		return res, fmt.Errorf("evaluate status: %w", err)
 	}
-	status := v.LookupPath(cue.MakePath(cue.Hid("_def", "_"), cue.Str("status")))
+	def := v.LookupPath(cue.MakePath(cue.Hid("_def", "_")))
+	slot := func(name string) cue.Value {
+		if path, ok := c.slots[name]; ok {
+			return def.LookupPath(cue.ParsePath(path))
+		}
+		return cue.Value{}
+	}
 	var errs []error
-	if h := status.LookupPath(cue.ParsePath("healthy")); h.Exists() {
+	if h := slot("health"); h.Exists() {
 		if res.Healthy, err = h.Bool(); err != nil {
 			res.Healthy = false
 			errs = append(errs, fmt.Errorf("healthy: %w", err))
 		}
 	}
-	if m := status.LookupPath(cue.ParsePath("message")); m.Exists() {
+	if m := slot("message"); m.Exists() {
 		if res.Message, err = m.String(); err != nil {
 			errs = append(errs, fmt.Errorf("message: %w", err))
 		}
 	}
-	if d := status.LookupPath(cue.ParsePath("details")); d.Exists() {
+	if d := slot("details"); d.Exists() {
 		it, err := d.Fields()
 		if err != nil {
 			errs = append(errs, fmt.Errorf("details: %w", err))
