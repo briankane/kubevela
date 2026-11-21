@@ -499,6 +499,9 @@ spec:
             {{- if .Values.configMigration.grandfatherUnverified }}
             - "--config-migration-grandfather-unverified=true"
             {{- end }}
+            - "--feature-gates=EnableComponentDispatch={{- .Values.featureGates.enableComponentDispatch | toString -}}"
+            - "--agent-only={{ .Values.agent.only }}"
+            - "--agent-cluster-name={{ .Values.agent.clusterName }}"
             - "--feature-gates=DisableWorkflowHTTP={{- .Values.featureGates.disableWorkflowHTTP | toString -}}"
             - "--feature-gates=BlockPrivateHTTPAddresses={{- .Values.featureGates.blockPrivateHTTPAddresses | toString -}}"
             - "--feature-gates=ValidateDefinitionPermissions={{ .Values.authorization.definitionValidationEnabled | toString -}}"

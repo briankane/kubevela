@@ -1,0 +1,52 @@
+/*
+Copyright 2026 The KubeVela Authors.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+package config
+
+import (
+	"testing"
+
+	"github.com/spf13/pflag"
+	"github.com/stretchr/testify/require"
+	utilfeature "k8s.io/apiserver/pkg/util/feature"
+	featuregatetesting "k8s.io/component-base/featuregate/testing"
+
+	"github.com/oam-dev/kubevela/pkg/features"
+)
+
+func TestAgentFlags(t *testing.T) {
+	c := NewAgentConfig()
+	require.False(t, c.AgentOnly)
+	require.Equal(t, "local", c.ClusterName)
+
+	fs := pflag.NewFlagSet("agent", pflag.ContinueOnError)
+	c.AddFlags(fs)
+	require.NoError(t, fs.Parse([]string{"--agent-only", "--agent-cluster-name=prod-use1"}))
+	require.True(t, c.AgentOnly)
+	require.Equal(t, "prod-use1", c.ClusterName)
+}
+
+func TestAgentOnlyNeedsTheGate(t *testing.T) {
+	c := &AgentConfig{AgentOnly: true, ClusterName: "prod-use1"}
+	featuregatetesting.SetFeatureGateDuringTest(t, utilfeature.DefaultFeatureGate, features.EnableComponentDispatch, false)
+	require.ErrorContains(t, c.Validate(), "EnableComponentDispatch")
+
+	featuregatetesting.SetFeatureGateDuringTest(t, utilfeature.DefaultFeatureGate, features.EnableComponentDispatch, true)
+	require.NoError(t, c.Validate())
+
+	c.ClusterName = ""
+	require.ErrorContains(t, c.Validate(), "--agent-cluster-name")
+}

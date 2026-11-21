@@ -916,6 +916,13 @@ func createControllerManager(ctx context.Context, kubeConfig *rest.Config, coreO
 
 // setupControllers sets up controllers based on sharding configuration
 func setupControllers(ctx context.Context, manager ctrl.Manager, coreOptions *options.CoreOptions) error {
+	if err := coreOptions.Agent.Validate(); err != nil {
+		return err
+	}
+	if coreOptions.Agent.AgentOnly {
+		klog.InfoS("Running as vela-agent only", "cluster", coreOptions.Agent.ClusterName)
+		return setupAgent(manager, coreOptions)
+	}
 	if !sharding.EnableSharding {
 		return prepareRun(ctx, manager, coreOptions)
 	}
@@ -1033,6 +1040,14 @@ func prepareRun(ctx context.Context, manager manager.Manager, coreOptions *optio
 		return err
 	}
 	klog.InfoS("Config controllers setup completed successfully")
+
+	if utilfeature.DefaultMutableFeatureGate.Enabled(features.EnableComponentDispatch) {
+		klog.InfoS("Setting up Component dispatch", "cluster", coreOptions.Agent.ClusterName)
+		if err := setupComponentDispatch(manager, coreOptions); err != nil {
+			klog.ErrorS(err, "Unable to setup Component dispatch")
+			return err
+		}
+	}
 
 	klog.V(2).InfoS("Initializing control plane cluster info")
 	if err := multicluster.InitClusterInfo(manager.GetConfig()); err != nil {
