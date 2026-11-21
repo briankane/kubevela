@@ -42,7 +42,17 @@ func TestGeneratedSDKs(t *testing.T) {
 		"vela/builtin": builtin.GetTemplate(),
 	})
 	require.NoError(t, err)
-	for file, want := range map[string]string{"types_gen.go": goSrc, "ts/types.ts": tsSrc, "ts/k8s.ts": kubeSrc, "ts/providers.ts": providerSrc} {
+	goKube, err := structured.GenerateGoKube("sdk", appsv1.Deployment{}, corev1.Service{})
+	require.NoError(t, err)
+	goProviders, err := structured.GenerateGoProviders("sdk", map[string]string{
+		"vela/kube":    kube.GetTemplate(),
+		"vela/builtin": builtin.GetTemplate(),
+	})
+	require.NoError(t, err)
+	for file, want := range map[string]string{
+		"types_gen.go": goSrc, "kube_gen.go": goKube, "providers_gen.go": goProviders,
+		"ts/types.ts": tsSrc, "ts/k8s.ts": kubeSrc, "ts/providers.ts": providerSrc,
+	} {
 		if os.Getenv("UPDATE") != "" {
 			require.NoError(t, os.WriteFile(file, []byte(want), 0o600))
 			continue

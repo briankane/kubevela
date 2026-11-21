@@ -14,19 +14,40 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
-// Package sdk writes Definitions 2.0 in Go. The types in types_gen.go are
-// generated from the vela/definition schema; this file is the few helpers
-// they need. Logic stays CUE: Cue and Param are CUE expressions, published
-// as {"$cue": source} for the engine to read.
+// Package sdk writes Definitions 2.0 in Go. The types in *_gen.go are
+// generated from the vela/definition schema, the context registry, the
+// provider packages and the Kubernetes API; this file is what they share.
+//
+// A definition's logic runs per render, not here: the functions a definition
+// passes are called once, at publish, with typed references that record what
+// they read, and what they build is published for the engine to evaluate.
 package sdk
 
 import (
 	"encoding/json"
+	"fmt"
 	"go/token"
+	"reflect"
+	"sort"
 	"strconv"
+	"strings"
+	"unicode"
 )
 
-// Cue is CUE source, an expression or a type.
+// Val is a value of type T in a definition: a literal (V), a reference the
+// engine resolves when it renders (Ref), or a generated struct literal.
+type Val[T any] interface{ val(T) }
+
+type lit[T any] struct{ v T }
+
+func (lit[T]) val(T) {}
+
+func (l lit[T]) inner() any { return l.v }
+
+// V is the literal v.
+func V[T any](v T) Val[T] { return lit[T]{v} }
+
+// Cue is CUE source, an expression or a type, published as {"$cue": source}.
 type Cue string
 
 // MarshalJSON publishes c as {"$cue": source}.
@@ -35,56 +56,414 @@ func (c Cue) MarshalJSON() ([]byte, error) { return json.Marshal(map[string]stri
 // IsZero is whether c is unset.
 func (c Cue) IsZero() bool { return c == "" }
 
-// Expr is a literal T or a CUE expression of type T.
-type Expr[T any] struct {
-	lit *T
-	cue Cue
+// Ref is a reference to a value of type T that the engine has at render time.
+type Ref[T any] struct {
+	path     string
+	optional bool
 }
 
-// Lit is the literal v.
-func Lit[T any](v T) Expr[T] { return Expr[T]{lit: &v} }
+func (Ref[T]) val(T) {}
 
-// E is the CUE expression c.
-func E[T any](c Cue) Expr[T] { return Expr[T]{cue: c} }
+// CueOf is CUE source asserted to be of type T, unchecked: the escape hatch
+// from typed references.
+func CueOf[T any](source string) Ref[T] { return Ref[T]{path: source} }
 
-// Any is the literal v where any type is taken, such as a default.
-func Any(v any) Expr[any] { return Expr[any]{lit: &v} }
+// Cue is the CUE the reference reads.
+func (r Ref[T]) Cue() string { return r.path }
 
-// IsZero is whether e is unset.
-func (e Expr[T]) IsZero() bool { return e.lit == nil && e.cue == "" }
+// Default is the value, or d when it is unset.
+func (r Ref[T]) Default(d Val[T]) Ref[T] { return Ref[T]{path: "(*" + r.path + " | " + cueOf(d) + ")"} }
 
-// MarshalJSON publishes the literal, or the expression as {"$cue": source}.
-func (e Expr[T]) MarshalJSON() ([]byte, error) {
-	if e.cue != "" {
-		return e.cue.MarshalJSON()
+// Eq is whether the value is o.
+func (r Ref[T]) Eq(o Val[T]) Ref[bool] {
+	return Ref[bool]{path: "(" + r.path + " == " + cueOf(o) + ")"}
+}
+
+// Ne is whether the value is not o.
+func (r Ref[T]) Ne(o Val[T]) Ref[bool] {
+	return Ref[bool]{path: "(" + r.path + " != " + cueOf(o) + ")"}
+}
+
+// IsSet is whether the value is set.
+func (r Ref[T]) IsSet() Ref[bool] { return Ref[bool]{path: "(" + r.path + " != _|_)"} }
+
+// Child is the field name of r, for generated accessors.
+func Child[F, T any](r Ref[T], name string) Ref[F] { return Ref[F]{path: selector(r.path, name)} }
+
+// Cast is r read as a value of type F, unchecked.
+func Cast[F, T any](r Ref[T]) Ref[F] { return Ref[F]{path: r.path, optional: r.optional} }
+
+// As is v placed where a value of type F goes, unchecked.
+func As[F any](v any) Val[F] { return cast[F]{v} }
+
+type cast[F any] struct{ v any }
+
+func (cast[F]) val(F) {}
+
+func (c cast[F]) inner() any { return c.v }
+
+// Numeric is the types the comparisons take.
+type Numeric interface{ ~int | ~int64 | ~float64 }
+
+func binary(op string, a, b any) Ref[bool] {
+	return Ref[bool]{path: "(" + cueOf(a) + " " + op + " " + cueOf(b) + ")"}
+}
+
+// Gt, Ge, Lt and Le compare numbers.
+func Gt[N Numeric](a, b Val[N]) Ref[bool] { return binary(">", a, b) }
+func Ge[N Numeric](a, b Val[N]) Ref[bool] { return binary(">=", a, b) }
+func Lt[N Numeric](a, b Val[N]) Ref[bool] { return binary("<", a, b) }
+func Le[N Numeric](a, b Val[N]) Ref[bool] { return binary("<=", a, b) }
+
+// And, Or and Not combine conditions.
+func And(a, b Val[bool]) Ref[bool] { return binary("&&", a, b) }
+func Or(a, b Val[bool]) Ref[bool]  { return binary("||", a, b) }
+func Not(a Val[bool]) Ref[bool]    { return Ref[bool]{path: "!(" + cueOf(a) + ")"} }
+
+// Fmt interpolates values into a string at each %v.
+func Fmt(format string, args ...any) Ref[string] {
+	esc := func(s string) string { return strings.ReplaceAll(strings.ReplaceAll(s, `\`, `\\`), `"`, `\"`) }
+	parts := strings.Split(format, "%v")
+	out := esc(parts[0])
+	for i, p := range parts[1:] {
+		if i < len(args) {
+			out += `\(` + cueOf(args[i]) + `)`
+		}
+		out += esc(p)
 	}
-	return json.Marshal(e.lit)
+	return Ref[string]{path: `"` + out + `"`}
 }
 
-// Param reads a parameter's value.
-func Param(name string) Cue {
-	if token.IsIdentifier(name) {
-		return Cue("params." + name + ".value")
+// When is v, present only when cond holds.
+func When[T any](cond Val[bool], v Val[T]) Val[T] { return when[T]{cond: cueOf(cond), v: v} }
+
+type when[T any] struct {
+	cond string
+	v    any
+}
+
+func (when[T]) val(T) {}
+
+func (w when[T]) inner() any { return w.v }
+
+// List is a list of values.
+type List[T any] []Val[T]
+
+func (List[T]) val([]T) {}
+
+// Map is a map of values by key.
+type Map[T any] map[string]Val[T]
+
+func (Map[T]) val(map[string]T) {}
+
+func selector(path, key string) string {
+	if token.IsIdentifier(key) {
+		return path + "." + key
 	}
-	return Cue("params[" + strconv.Quote(name) + "].value")
+	return path + "[" + strconv.Quote(key) + "]"
 }
 
-// IsSet is whether c has a value.
-func IsSet(c Cue) Cue { return c + " != _|_" }
-
-// When is the key of fields present when c holds.
-func When(c Cue) string { return "$if " + string(c) }
-
-// Ctx is the render context.
-var Ctx = struct{ Name, Namespace, AppName, Output Cue }{
-	Name: "context.name", Namespace: "context.namespace", AppName: "context.appName", Output: "context.output",
+// cueOf is a value's CUE: a reference's expression, or a literal's JSON.
+func cueOf(v any) string {
+	if r, ok := v.(interface{ Cue() string }); ok {
+		return r.Cue()
+	}
+	bs, err := json.Marshal(publish(reflect.ValueOf(v)))
+	if err != nil {
+		panic(err)
+	}
+	return string(bs)
 }
 
-// Obj and List build resources.
-type (
-	Obj  = map[string]any
-	List = []any
-)
+// condition is when a value is present: an optional reference only when set,
+// a When value only when its condition holds.
+func condition(v any) string {
+	switch c := v.(type) {
+	case interface{ condition() string }:
+		return c.condition()
+	}
+	return ""
+}
+
+func (r Ref[T]) condition() string {
+	if r.optional {
+		return r.path + " != _|_"
+	}
+	return ""
+}
+
+func (w when[T]) condition() string { return w.cond }
+
+// publish is v as JSON values: references as {"$cue": ...}, and a field
+// present only conditionally under a "$if <condition>" key.
+func publish(v reflect.Value) any {
+	if !v.IsValid() {
+		return nil
+	}
+	if v.Kind() == reflect.Interface || v.Kind() == reflect.Pointer {
+		if v.IsNil() {
+			return nil
+		}
+		if v.Kind() == reflect.Pointer {
+			return publish(v.Elem())
+		}
+		v = v.Elem()
+	}
+	if v.CanInterface() {
+		x := v.Interface()
+		switch x := x.(type) {
+		case interface{ Cue() string }:
+			return map[string]string{"$cue": x.Cue()}
+		case Cue:
+			return map[string]string{"$cue": string(x)}
+		}
+		if w, ok := x.(interface{ inner() any }); ok {
+			return publish(reflect.ValueOf(w.inner()))
+		}
+	}
+	switch v.Kind() {
+	case reflect.Struct:
+		out := map[string]any{}
+		addFields(out, v)
+		return out
+	case reflect.Map:
+		out := map[string]any{}
+		keys := v.MapKeys()
+		sort.Slice(keys, func(i, j int) bool { return keys[i].String() < keys[j].String() })
+		for _, k := range keys {
+			put(out, k.String(), v.MapIndex(k))
+		}
+		return out
+	case reflect.Slice:
+		if v.IsNil() {
+			return nil
+		}
+		out := make([]any, v.Len())
+		for i := range out {
+			out[i] = publish(v.Index(i))
+		}
+		return out
+	}
+	if v.CanInterface() {
+		return v.Interface()
+	}
+	return nil
+}
+
+// addFields adds a struct's fields by their json names, embedded structs'
+// fields flattened, zero values left out.
+func addFields(out map[string]any, v reflect.Value) {
+	for i := 0; i < v.NumField(); i++ {
+		f := v.Type().Field(i)
+		if !f.IsExported() {
+			continue
+		}
+		name, _, _ := strings.Cut(f.Tag.Get("json"), ",")
+		if name == "-" {
+			continue
+		}
+		if f.Anonymous && name == "" {
+			addFields(out, v.Field(i))
+			continue
+		}
+		if name == "" {
+			name = f.Name
+		}
+		fv := v.Field(i)
+		if fv.IsZero() {
+			continue
+		}
+		put(out, name, fv)
+	}
+}
+
+func put(out map[string]any, name string, fv reflect.Value) {
+	var x any
+	if fv.CanInterface() {
+		x = fv.Interface()
+	}
+	if c := condition(x); c != "" {
+		key := "$if " + c
+		group, _ := out[key].(map[string]any)
+		if group == nil {
+			group = map[string]any{}
+			out[key] = group
+		}
+		group[name] = publish(fv)
+		return
+	}
+	out[name] = publish(fv)
+}
+
+// Param is a parameter of type T as declared: bound to its name by Bind.
+type Param[T any] struct {
+	name string
+	decl Parameter
+}
+
+func (p Param[T]) with(f func(*Parameter)) Param[T] {
+	d := p.decl
+	f(&d)
+	return Param[T]{name: p.name, decl: d}
+}
+
+// Describe documents the parameter.
+func (p Param[T]) Describe(d string) Param[T] {
+	return p.with(func(x *Parameter) { x.Description = d })
+}
+
+// Min and Max bound a number.
+func (p Param[T]) Min(n int) Param[T] {
+	return p.with(func(x *Parameter) { x.Type += Cue(fmt.Sprintf(" & >=%d", n)) })
+}
+func (p Param[T]) Max(n int) Param[T] {
+	return p.with(func(x *Parameter) { x.Type += Cue(fmt.Sprintf(" & <=%d", n)) })
+}
+
+// Default makes the parameter present with v unless a user sets it.
+func (p Param[T]) Default(v T) Param[T] { return p.with(func(x *Parameter) { x.Default = V[any](v) }) }
+
+// Optional leaves it absent until a user sets it.
+func (p Param[T]) Optional() Param[T] { return p.with(func(x *Parameter) { x.Optional = true }) }
+
+// Ref reads the parameter's value.
+func (p Param[T]) Ref() Ref[T] {
+	absent := p.decl.Optional || (p.decl.Default == nil && !p.decl.Required)
+	return Ref[T]{path: selector("params", p.name) + ".value", optional: absent}
+}
+
+func (p *Param[T]) bind(name string) Parameter {
+	p.name = name
+	if p.decl.Default == nil && !p.decl.Optional {
+		p.decl.Required = true
+	}
+	return p.decl
+}
+
+// String, Int, Bool and Number declare parameters of those types.
+func String() Param[string] { return Param[string]{decl: Parameter{Type: "string"}} }
+func Int() Param[int]       { return Param[int]{decl: Parameter{Type: "int"}} }
+func Bool() Param[bool]     { return Param[bool]{decl: Parameter{Type: "bool"}} }
+func Number() Param[float64] {
+	return Param[float64]{decl: Parameter{Type: "number"}}
+}
+
+// Enum declares a string parameter of one of values.
+func Enum(values ...string) Param[string] {
+	q := make([]string, len(values))
+	for i, v := range values {
+		q[i] = strconv.Quote(v)
+	}
+	return Param[string]{decl: Parameter{Type: Cue(strings.Join(q, " | "))}}
+}
+
+// ListOf declares a list of elem's type.
+func ListOf[T any](elem Param[T]) Param[[]T] {
+	return Param[[]T]{decl: Parameter{Type: "[..." + elem.decl.Type + "]"}}
+}
+
+// Of declares a parameter of a type KubeVela supplies, such as HTTPGetType.
+func Of[T any](t TypeOf[T]) Param[T] { return Param[T]{decl: Parameter{Type: t.cue}} }
+
+// TypeOf is a built-in type: its CUE, for a parameter of Go type T.
+type TypeOf[T any] struct{ cue Cue }
+
+// Bind names each Param field of params, a pointer to a struct, by its json
+// name or its field name, and returns their declarations.
+func Bind(params any) Params {
+	v := reflect.ValueOf(params).Elem()
+	out := Params{}
+	for i := 0; i < v.NumField(); i++ {
+		f := v.Type().Field(i)
+		b, ok := v.Field(i).Addr().Interface().(interface{ bind(string) Parameter })
+		if !ok {
+			continue
+		}
+		name, _, _ := strings.Cut(f.Tag.Get("json"), ",")
+		if name == "" {
+			r := []rune(f.Name)
+			r[0] = unicode.ToLower(r[0])
+			name = string(r)
+		}
+		out[name] = b.bind(name)
+	}
+	return out
+}
+
+// document is what the engine reads a definition of a kind from.
+func document(kind, name string, imports []string, spec map[string]any) ([]byte, error) {
+	return json.Marshal(map[string]any{"kind": kind, "name": name, "imports": imports, "spec": spec})
+}
+
+// ComponentDef is a component of params P, whose workload is a W, read by
+// status through R (generated: DeploymentAt for a Deployment).
+type ComponentDef[P, W, R any] struct {
+	Name, Description string
+	Params            *P
+	Workload          func(p *P, ctx ComponentContextRef) W
+	At                func(Ref[W]) R
+	Status            func(out R, ctx ComponentContextRef) Status
+}
+
+// PublishComponent is the document of a component.
+func PublishComponent[P, W, R any](d ComponentDef[P, W, R]) ([]byte, error) {
+	ctx := ComponentContextAt(Ref[ComponentContext]{path: "context"})
+	spec := map[string]any{
+		"description": d.Description,
+		"params":      publish(reflect.ValueOf(Bind(d.Params))),
+		"workload":    map[string]any{"resource": publish(reflect.ValueOf(d.Workload(d.Params, ctx)))},
+	}
+	if d.Status != nil {
+		spec["status"] = publish(reflect.ValueOf(d.Status(d.At(Ref[W]{path: "context.output"}), ctx)))
+	}
+	return document("component", d.Name, nil, spec)
+}
+
+// Action is an action of a provider package, taking P and returning R.
+type Action[P, R any] struct{ pkg, action string }
+
+// Run is a step's program: the tasks it runs, by name.
+type Run struct {
+	tasks   map[string]any
+	imports map[string]bool
+}
+
+// Task runs action as the step's task name, and is its result.
+func Task[P, R any](run *Run, name string, action Action[P, R], params P) Ref[R] {
+	run.imports[action.pkg] = true
+	run.tasks[name] = map[string]any{"$and": []any{
+		map[string]string{"$cue": action.action},
+		map[string]any{"$params": publish(reflect.ValueOf(params))},
+	}}
+	return Ref[R]{path: name + ".$returns"}
+}
+
+// StepDef is a workflow step of params P.
+type StepDef[P any] struct {
+	Name, Description, Category, Scope string
+	Params                             *P
+	Run                                func(p *P, ctx WorkflowstepTemplateContextRef, run *Run)
+}
+
+// PublishStep is the document of a workflow step.
+func PublishStep[P any](d StepDef[P]) ([]byte, error) {
+	run := &Run{tasks: map[string]any{}, imports: map[string]bool{}}
+	params := Bind(d.Params)
+	d.Run(d.Params, WorkflowstepTemplateContextAt(Ref[WorkflowstepTemplateContext]{path: "context"}), run)
+	var imports []string
+	for i := range run.imports {
+		imports = append(imports, i)
+	}
+	sort.Strings(imports)
+	spec := map[string]any{"description": d.Description, "params": publish(reflect.ValueOf(params)), "run": run.tasks}
+	if d.Category != "" {
+		spec["category"] = d.Category
+	}
+	if d.Scope != "" {
+		spec["scope"] = d.Scope
+	}
+	return document("workflow-step", d.Name, imports, spec)
+}
 
 // File is what a definition shares with others: imports and CUE pieces.
 type File struct {
@@ -92,17 +471,15 @@ type File struct {
 	Prelude string
 }
 
-// Publish is the document the engine reads a definition of a kind from.
+// Publish is the document of a definition built from the generated types
+// directly, untyped references and all.
 func Publish(kind, name string, spec any, f File) ([]byte, error) {
-	s, err := json.Marshal(spec)
-	if err != nil {
-		return nil, err
+	s, ok := publish(reflect.ValueOf(spec)).(map[string]any)
+	if !ok {
+		return nil, fmt.Errorf("%s: the spec is not a struct or map", name)
 	}
-	return json.Marshal(struct {
-		Kind    string          `json:"kind"`
-		Name    string          `json:"name"`
-		Imports []string        `json:"imports,omitempty"`
-		Prelude string          `json:"prelude,omitempty"`
-		Spec    json.RawMessage `json:"spec"`
-	}{kind, name, f.Imports, f.Prelude, s})
+	return json.Marshal(map[string]any{"kind": kind, "name": name, "imports": f.Imports, "prelude": f.Prelude, "spec": s})
 }
+
+// Param reads a parameter's value, untyped.
+func ParamCue(name string) Cue { return Cue(selector("params", name) + ".value") }

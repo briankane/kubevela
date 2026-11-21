@@ -20,7 +20,6 @@ import (
 	"context"
 	"encoding/json"
 	"io/fs"
-	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -204,40 +203,59 @@ func TestDefinitionsV2Trait(t *testing.T) {
 	require.NotNil(t, af.ParsedComponents[0].Traits[0].FullTemplate.Definition, "the trait rendered by the 2.0 engine")
 }
 
-// goWebService is web-service written in Go against the generated SDK.
+// webParams are web-service's parameters, typed.
+type webParams struct {
+	Image    sdk.Param[string]
+	Port     sdk.Param[int]
+	Probe    sdk.Param[sdk.HTTPGet]
+	Replicas sdk.Param[int]
+}
+
+// goWebService is web-service written in typed Go: no CUE. The workload is a
+// generated Deployment mirror and status reads it through DeploymentRef.
 func goWebService(t *testing.T) []byte {
-	webParams := sdk.Params{
-		"image": {Type: "string", Required: true, Description: "Image to run"},
-		"port":  {Type: "int & >0 & <65536", Default: sdk.Any(8080), Description: "Port to serve on"},
-		"probe": {Type: "#Probe", Description: "Readiness probe"},
+	return goWebServiceNamed(t, "web-service")
+}
+
+func goWebServiceNamed(t *testing.T, name string) []byte {
+	p := &webParams{
+		Image:    sdk.String().Describe("Image to run"),
+		Port:     sdk.Int().Min(1).Max(65535).Default(8080).Describe("Port to serve on"),
+		Probe:    sdk.Of(sdk.HTTPGetType).Optional().Describe("Readiness probe"),
+		Replicas: sdk.Int().Default(1).Optional().Describe("Pods to run"),
 	}
-	// web is the mixin: a function the definitions call with what they vary.
-	web := func(description string, extra sdk.Params, spec sdk.Obj) sdk.Component {
-		params := sdk.Params{}
-		maps.Copy(params, webParams)
-		maps.Copy(params, extra)
-		spec["selector"] = sdk.Obj{"matchLabels": sdk.Obj{"app.oam.dev/component": sdk.Ctx.Name}}
-		spec["template"] = sdk.Obj{"metadata": sdk.Obj{"labels": sdk.Obj{"app.oam.dev/component": sdk.Ctx.Name}}, "spec": sdk.Obj{"containers": sdk.List{sdk.Obj{
-			"name":                                  sdk.Ctx.Name,
-			"image":                                 sdk.Param("image"),
-			"ports":                                 sdk.List{sdk.Obj{"containerPort": sdk.Param("port")}},
-			sdk.When(sdk.IsSet(sdk.Param("probe"))): sdk.Obj{"readinessProbe": sdk.Obj{"httpGet": sdk.Param("probe")}},
-		}}}}
-		return sdk.Component{
-			Common: sdk.Common{
-				Base: sdk.Base{Description: description, Params: params},
-				Status: sdk.Status{
-					Healthy: sdk.E[bool]("(*context.output.status.readyReplicas | 0) > 0"),
-					Message: sdk.E[string](`"Ready: \(*context.output.status.readyReplicas | 0)"`),
+	doc, err := sdk.PublishComponent(sdk.ComponentDef[webParams, sdk.Deployment, sdk.DeploymentRef]{
+		Name:        name,
+		Description: "A web app.",
+		Params:      p,
+		Workload: func(p *webParams, ctx sdk.ComponentContextRef) sdk.Deployment {
+			labels := sdk.Map[string]{"app.oam.dev/component": ctx.Name()}
+			return sdk.Deployment{
+				ApiVersion: sdk.V("apps/v1"),
+				Kind:       sdk.V("Deployment"),
+				Spec: sdk.DeploymentSpec{
+					Replicas: p.Replicas.Ref(),
+					Selector: sdk.LabelSelector{MatchLabels: labels},
+					Template: sdk.PodTemplateSpec{
+						Metadata: sdk.ObjectMeta{Labels: labels},
+						Spec: sdk.PodSpec{Containers: sdk.List[sdk.Container]{sdk.Container{
+							Name:  ctx.Name(),
+							Image: p.Image.Ref(),
+							Ports: sdk.List[sdk.ContainerPort]{sdk.ContainerPort{ContainerPort: p.Port.Ref()}},
+							// The built-in HTTPGet placed where Kubernetes takes its own.
+							ReadinessProbe: sdk.When[sdk.Probe](p.Probe.Ref().IsSet(),
+								sdk.Probe{HttpGet: sdk.Cast[sdk.HTTPGetAction](p.Probe.Ref())}),
+						}}},
+					},
 				},
-			},
-			Workload: sdk.Workload{Resource: sdk.Resource{"apiVersion": "apps/v1", "kind": "Deployment", "spec": spec}},
-		}
-	}
-	doc, err := sdk.Publish("component", "web-service", web("A web app.",
-		sdk.Params{"replicas": {Type: "int", Default: sdk.Any(1), Optional: true, Description: "Pods to run"}},
-		sdk.Obj{sdk.When(sdk.IsSet(sdk.Param("replicas"))): sdk.Obj{"replicas": sdk.Param("replicas")}},
-	), sdk.File{Prelude: "#Probe: {\n\tpath: string\n\tport: int\n}\n"})
+			}
+		},
+		At: sdk.DeploymentAt,
+		Status: func(out sdk.DeploymentRef, _ sdk.ComponentContextRef) sdk.Status {
+			ready := out.Status().ReadyReplicas().Default(sdk.V(0))
+			return sdk.Status{Healthy: sdk.Gt[int](ready, sdk.V(0)), Message: sdk.Fmt("Ready: %v", ready)}
+		},
+	})
 	require.NoError(t, err)
 	return doc
 }
@@ -300,6 +318,9 @@ func TestDefinitionsV2InEveryLanguage(t *testing.T) {
 	written := map[string]*v2alpha1.Definition{
 		"cue": v2Definition(t, "testdata/v2/web", "web-service"),
 		"go":  fromDocument(t, goWebService(t)),
+	}
+	if d := os.Getenv("DUMP"); d != "" {
+		require.NoError(t, os.WriteFile(filepath.Join(d, "web-service-go.json"), goWebServiceNamed(t, "web-service-go"), 0o600))
 	}
 	if doc := tsWebService(t); doc != nil {
 		written["typescript"] = fromDocument(t, doc)

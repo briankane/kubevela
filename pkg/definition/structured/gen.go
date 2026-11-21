@@ -18,7 +18,6 @@ package structured
 
 import (
 	"fmt"
-	"go/format"
 	"sort"
 	"strings"
 
@@ -348,62 +347,6 @@ func exported(name string) string {
 		return name
 	}
 	return strings.ToUpper(name[:1]) + name[1:]
-}
-
-// GenerateGo writes the schema's types as Go, for package pkg.
-func GenerateGo(pkg string) (string, error) {
-	model, names, err := genModel()
-	if err != nil {
-		return "", err
-	}
-	var b strings.Builder
-	fmt.Fprintf(&b, "// Code generated from the vela/definition schema; DO NOT EDIT.\n\npackage %s\n", pkg)
-	var extra []string
-	var goType func(owner string, f genField, t *genType) string
-	goType = func(owner string, f genField, t *genType) string {
-		switch t.kind {
-		case "string", "enum":
-			return "string"
-		case "bool":
-			return "bool"
-		case "int":
-			return "int64"
-		case "number":
-			return "float64"
-		case "ref":
-			return t.ref
-		case "map":
-			return "map[string]" + goType(owner, f, t.elem)
-		case "list":
-			return "[]" + goType(owner, f, t.elem)
-		case "expr":
-			return "Expr[" + goType(owner, f, t.elem) + "]"
-		case "cue":
-			return "Cue"
-		case "struct":
-			name := owner + exported(f.name)
-			extra = append(extra, goStruct(name, t, goType))
-			return name
-		}
-		return "any"
-	}
-	for _, n := range names {
-		t := model[n]
-		b.WriteString("\n")
-		switch {
-		case t.kind == "struct" && t.open:
-			fmt.Fprintf(&b, "// %s is open: any fields beside its own.\ntype %s map[string]any\n", n, n)
-		case t.kind == "struct":
-			b.WriteString(goStruct(n, t, goType))
-		default:
-			fmt.Fprintf(&b, "type %s %s\n", n, goType(n, genField{}, t))
-		}
-	}
-	for _, e := range extra {
-		b.WriteString("\n" + e)
-	}
-	out, err := format.Source([]byte(b.String()))
-	return string(out), err
 }
 
 func goStruct(name string, t *genType, goType func(string, genField, *genType) string) string {

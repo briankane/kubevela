@@ -29,6 +29,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	"github.com/oam-dev/kubevela/pkg/definition/cuetest"
+	"github.com/oam-dev/kubevela/pkg/definition/sdk"
 	"github.com/oam-dev/kubevela/pkg/definition/structured"
 )
 
@@ -102,4 +103,107 @@ func TestTypedWorkflowStep(t *testing.T) {
 	}
 	require.Positive(t, ran)
 	t.Logf("%d shipped cases pass", ran)
+}
+
+// deployParams are apply-deployment's parameters, typed.
+type deployParams struct {
+	Image    sdk.Param[string]
+	Replicas sdk.Param[int]
+	Cluster  sdk.Param[string]
+	Cmd      sdk.Param[[]string]
+}
+
+// goApplyDeployment is the shipped apply-deployment step in typed Go: no
+// CUE. Its tasks are the generated provider actions, and the wait reads the
+// apply's result as a typed Deployment.
+func goApplyDeployment(name string) ([]byte, error) {
+	p := &deployParams{
+		Image:    sdk.String(),
+		Replicas: sdk.Int().Default(1),
+		Cluster:  sdk.String().Default(""),
+		Cmd:      sdk.ListOf(sdk.String()).Optional(),
+	}
+	return sdk.PublishStep(sdk.StepDef[deployParams]{
+		Name:        name,
+		Description: "Apply deployment with specified image and cmd.",
+		Category:    "Resource Management",
+		Params:      p,
+		Run: func(p *deployParams, ctx sdk.WorkflowstepTemplateContextRef, run *sdk.Run) {
+			labels := sdk.Map[string]{"workflow.oam.dev/step-name": sdk.Fmt("%v-%v", ctx.Name(), ctx.StepName())}
+			out := sdk.KubeApplyReturnsAt(sdk.Task(run, "output", sdk.KubeApply, sdk.KubeApplyParams{
+				Cluster: p.Cluster.Ref(),
+				// The typed Deployment placed where the action takes any resource.
+				Value: sdk.As[map[string]any](sdk.Deployment{
+					ApiVersion: sdk.V("apps/v1"),
+					Kind:       sdk.V("Deployment"),
+					Metadata:   sdk.ObjectMeta{Name: ctx.StepName(), Namespace: ctx.Namespace()},
+					Spec: sdk.DeploymentSpec{
+						Selector: sdk.LabelSelector{MatchLabels: labels},
+						Replicas: p.Replicas.Ref(),
+						Template: sdk.PodTemplateSpec{
+							Metadata: sdk.ObjectMeta{Labels: labels},
+							Spec: sdk.PodSpec{Containers: sdk.List[sdk.Container]{sdk.Container{
+								Name:    ctx.StepName(),
+								Image:   p.Image.Ref(),
+								Command: p.Cmd.Ref(),
+							}}},
+						},
+					},
+				}),
+			}))
+			// Kubernetes omits readyReplicas while it is zero.
+			ready := sdk.DeploymentAt(sdk.Cast[sdk.Deployment](out.Value())).Status().ReadyReplicas().Default(sdk.V(0))
+			sdk.Task(run, "wait", sdk.BuiltinConditionalWait, sdk.BuiltinConditionalWaitParams{Continue: ready.Eq(p.Replicas.Ref())})
+		},
+	})
+}
+
+// The shipped step in typed Go passes the shipped step's tests against a
+// cluster. DUMP=<dir> also writes its document, to apply elsewhere.
+func TestTypedGoWorkflowStep(t *testing.T) {
+	doc, err := goApplyDeployment("apply-deployment")
+	require.NoError(t, err)
+	if d := os.Getenv("DUMP"); d != "" {
+		other, err := goApplyDeployment("apply-deployment-go")
+		require.NoError(t, err)
+		require.NoError(t, os.WriteFile(filepath.Join(d, "apply-deployment-go.json"), other, 0o600))
+	}
+	src, err := structured.FromJSON(doc)
+	require.NoError(t, err)
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "apply-deployment.cue"), []byte(src), 0o600))
+	shipped, err := os.ReadFile("../../../vela-templates/definitions/internal/workflowstep/apply-deployment_test.cue")
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "apply-deployment_test.cue"), shipped, 0o600))
+	suites, err := cuetest.Load(dir)
+	require.NoError(t, err)
+	ran := 0
+	for _, s := range suites {
+		require.NoError(t, s.Err)
+		for i, o := range s.Evaluate(s.Cases, cuetest.RunOptions{}) {
+			require.Emptyf(t, o.Failures, "%s", s.Cases[i].Name)
+		}
+		ran += len(s.Cases)
+	}
+	require.Positive(t, ran)
+	t.Logf("%d shipped cases pass", ran)
+}
+
+// Each program in testdata/go-mistakes is a mistake the types catch: it must
+// not compile, for the reason its first line gives.
+func TestGoMistakes(t *testing.T) {
+	want := map[string]string{
+		"count-as-image":        "cannot use p.Replicas.Ref()",
+		"step-has-no-component": "has no field or method ComponentName",
+		"ready-replica":         "has no field or method ReadyReplica",
+		"count-as-continue":     "cannot use p.Replicas.Ref()",
+		"default-of-wrong-type": `cannot use "8080"`,
+	}
+	for dir, msg := range want {
+		t.Run(dir, func(t *testing.T) {
+			out, err := exec.Command("go", "build", "-o", os.DevNull, "./testdata/go-mistakes/"+dir).CombinedOutput()
+			require.Error(t, err, "compiled")
+			require.Contains(t, string(out), msg)
+		})
+	}
 }

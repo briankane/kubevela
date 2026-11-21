@@ -1,23 +1,6 @@
-// Code generated from the vela/definition schema; DO NOT EDIT.
+// Code generated from the vela/definition schema and the context registry; DO NOT EDIT.
 
 package sdk
-
-type AppIdentity struct {
-	// The Application's name
-	AppName string `json:"appName"`
-	// The namespace being rendered for: the Application's, or the one a topology policy places the component in
-	Namespace string `json:"namespace"`
-	// The Application's own namespace, wherever the component is placed
-	AppNamespace string `json:"appNamespace"`
-	// Name of the current ApplicationRevision; empty before the first exists
-	AppRevision string `json:"appRevision"`
-	// Revision ordinal; 0 before the first revision exists
-	AppRevisionNum int64 `json:"appRevisionNum"`
-	// Labels on the Application, read by key
-	AppLabels map[string]string `json:"appLabels"`
-	// Annotations on the Application, read by key
-	AppAnnotations map[string]string `json:"appAnnotations"`
-}
 
 type Base struct {
 	Description string            `json:"description"`
@@ -27,11 +10,6 @@ type Base struct {
 	Params      Params            `json:"params"`
 	// attributes is passed through to the definition's spec as written.
 	Attributes map[string]any `json:"attributes,omitzero"`
-}
-
-type ClusterIdentity struct {
-	// The cluster being rendered for
-	Cluster string `json:"cluster"`
 }
 
 type Common struct {
@@ -48,51 +26,10 @@ type Component struct {
 	Workload      Workload `json:"workload"`
 }
 
-type ComponentContext struct {
-	AppIdentity
-	DeliveryIdentity
-	ClusterIdentity
-	ComponentIdentity
-	PublishedContext
-	// The component being rendered
-	Name string `json:"name"`
-}
-
-type ComponentIdentity struct {
-	// The component being rendered
-	ComponentName string `json:"componentName"`
-	// The component's definition type
-	ComponentType string `json:"componentType"`
-	// Name of the component revision
-	Revision string `json:"revision"`
-	// Replica key, set by the replication policy
-	ReplicaKey string `json:"replicaKey"`
-}
-
-type DeliveryIdentity struct {
-	// Version of the target cluster. A struct, so never a cache-key segment
-	ClusterVersion DeliveryIdentityClusterVersion `json:"clusterVersion"`
-	// The publish version, when set
-	PublishVersion string `json:"publishVersion"`
-	// The workflow being executed, when set
-	WorkflowName string `json:"workflowName"`
-}
-
-type HTTPGet struct {
-	// Path to request
-	Path string `json:"path"`
-	// Port to request on
-	Port int64 `json:"port"`
-	// Host to connect to; the pod IP when unset
-	Host string `json:"host,omitzero"`
-	// Scheme to connect with
-	Scheme string `json:"scheme,omitzero"`
-}
-
 type Output struct {
 	// when, if given, decides whether the output is rendered.
-	When     Expr[bool] `json:"when,omitzero"`
-	Resource Resource   `json:"resource"`
+	When     Val[bool] `json:"when,omitzero"`
+	Resource Resource  `json:"resource"`
 }
 
 type Outputs map[string]Output
@@ -104,9 +41,9 @@ type Parameter struct {
 	// required means a user must set it; a parameter with a default never is.
 	Required bool `json:"required,omitzero"`
 	// optional keeps a parameter with a default absent until a user sets it.
-	Optional bool      `json:"optional,omitzero"`
-	Default  Expr[any] `json:"default,omitzero"`
-	Short    string    `json:"short,omitzero"`
+	Optional bool     `json:"optional,omitzero"`
+	Default  Val[any] `json:"default,omitzero"`
+	Short    string   `json:"short,omitzero"`
 	// hidden keeps the parameter out of generated docs and forms.
 	Hidden bool `json:"hidden,omitzero"`
 	// immutable refuses a change once an Application has set it.
@@ -125,42 +62,14 @@ type Policy struct {
 	Global   *bool  `json:"global,omitzero"`
 	Priority *int64 `json:"priority,omitzero"`
 	// enabled, if given, decides whether an Application-scoped policy applies.
-	Enabled Expr[bool]     `json:"enabled,omitzero"`
+	Enabled Val[bool]      `json:"enabled,omitzero"`
 	Output  map[string]any `json:"output,omitzero"`
 	// ctx is the shape of what output.ctx sets, read as context.custom.
 	Ctx    map[string]any `json:"ctx,omitzero"`
 	Status Status         `json:"status,omitzero"`
 }
 
-type PolicyIdentity struct {
-	// The policy's name, from its spec.policies[] entry
-	PolicyName string `json:"policyName"`
-	// The policy's type
-	PolicyType string `json:"policyType"`
-}
-
-type PolicyRenderedContext struct {
-	AppIdentity
-	DeliveryIdentity
-	ClusterIdentity
-	PublishedContext
-	PolicyIdentity
-	// The policy being rendered
-	Name string `json:"name"`
-}
-
-type PolicyRevisionIdentity struct {
-	PolicyRevisionName string `json:"policyRevisionName"`
-	PolicyRevisionHash string `json:"policyRevisionHash"`
-	PolicyRevision     int64  `json:"policyRevision"`
-}
-
 type Program map[string]any
-
-type PublishedContext struct {
-	// Data published by an Application-scoped policy's output.ctx. Absent unless a policy set it, and unshaped - a read needs a type assertion and a default
-	Custom any `json:"custom"`
-}
 
 // Resource is open: any fields beside its own.
 type Resource map[string]any
@@ -175,23 +84,9 @@ type Source struct {
 }
 
 type Status struct {
-	Healthy Expr[bool]           `json:"healthy,omitzero"`
-	Message Expr[string]         `json:"message,omitzero"`
-	Details Expr[map[string]any] `json:"details,omitzero"`
-}
-
-type StepIdentity struct {
-	// The step being rendered
-	StepName string `json:"stepName"`
-	// The step's definition type
-	StepType string `json:"stepType"`
-}
-
-type StepRun struct {
-	// The step being run
-	StepName string `json:"stepName"`
-	// The step's ID in the workflow status
-	StepSessionID string `json:"stepSessionID"`
+	Healthy Val[bool]           `json:"healthy,omitzero"`
+	Message Val[string]         `json:"message,omitzero"`
+	Details Val[map[string]any] `json:"details,omitzero"`
 }
 
 type Storage struct {
@@ -208,17 +103,7 @@ type Trait struct {
 	WorkloadRefPath string                    `json:"workloadRefPath,omitzero"`
 	Patch           map[string]any            `json:"patch,omitzero"`
 	PatchOutputs    map[string]map[string]any `json:"patchOutputs,omitzero"`
-	Errors          Expr[[]string]            `json:"errors,omitzero"`
-}
-
-type TraitContext struct {
-	ComponentContext
-	TraitIdentity
-}
-
-type TraitIdentity struct {
-	// The trait's definition type
-	TraitType string `json:"traitType"`
+	Errors          Val[[]string]             `json:"errors,omitzero"`
 }
 
 type WorkflowStep struct {
@@ -230,17 +115,6 @@ type WorkflowStep struct {
 	Run   Program `json:"run,omitzero"`
 }
 
-type WorkflowstepTemplateContext struct {
-	AppIdentity
-	DeliveryIdentity
-	PublishedContext
-	StepRun
-	// The Application; read stepName for the step
-	Name string `json:"name"`
-	// The pass of a forEach running the step: the item and its index. Set only inside a forEach
-	Each WorkflowstepTemplateContextEach `json:"each,omitzero"`
-}
-
 type Workload struct {
 	// definition defaults to the resource's apiVersion and kind when they are literals.
 	Definition WorkloadDefinition `json:"definition,omitzero"`
@@ -248,21 +122,845 @@ type Workload struct {
 	Resource   Resource           `json:"resource"`
 }
 
-type DeliveryIdentityClusterVersion struct {
-	Major      string `json:"major"`
-	Minor      int64  `json:"minor"`
-	GitVersion string `json:"gitVersion"`
-	Platform   string `json:"platform"`
-}
-
-type WorkflowstepTemplateContextEach struct {
-	Item  any   `json:"item"`
-	Index int64 `json:"index"`
-	// The item's forEach.key, or its index when the loop has none.
-	Key string `json:"key,omitzero"`
-}
-
 type WorkloadDefinition struct {
 	ApiVersion string `json:"apiVersion"`
 	Kind       string `json:"kind"`
 }
+
+// AppIdentity is generated.
+type AppIdentity struct {
+	// The Application's name
+	AppName Val[string] `json:"appName,omitzero"`
+	// The namespace being rendered for: the Application's, or the one a topology policy places the component in
+	Namespace Val[string] `json:"namespace,omitzero"`
+	// The Application's own namespace, wherever the component is placed
+	AppNamespace Val[string] `json:"appNamespace,omitzero"`
+	// Name of the current ApplicationRevision; empty before the first exists
+	AppRevision Val[string] `json:"appRevision,omitzero"`
+	// Revision ordinal; 0 before the first revision exists
+	AppRevisionNum Val[int] `json:"appRevisionNum,omitzero"`
+	// Labels on the Application, read by key
+	AppLabels Val[map[string]string] `json:"appLabels,omitzero"`
+	// Annotations on the Application, read by key
+	AppAnnotations Val[map[string]string] `json:"appAnnotations,omitzero"`
+}
+
+func (AppIdentity) val(AppIdentity) {}
+
+// AppIdentityRef reads a AppIdentity through its fields.
+type AppIdentityRef struct{ Ref[AppIdentity] }
+
+// AppIdentityAt reads r through its fields.
+func AppIdentityAt(r Ref[AppIdentity]) AppIdentityRef { return AppIdentityRef{r} }
+
+func (r AppIdentityRef) AppName() Ref[string] { return Child[string](r.Ref, "appName") }
+
+func (r AppIdentityRef) Namespace() Ref[string] { return Child[string](r.Ref, "namespace") }
+
+func (r AppIdentityRef) AppNamespace() Ref[string] { return Child[string](r.Ref, "appNamespace") }
+
+func (r AppIdentityRef) AppRevision() Ref[string] { return Child[string](r.Ref, "appRevision") }
+
+func (r AppIdentityRef) AppRevisionNum() Ref[int] { return Child[int](r.Ref, "appRevisionNum") }
+
+func (r AppIdentityRef) AppLabels() Ref[map[string]string] {
+	return Child[map[string]string](r.Ref, "appLabels")
+}
+
+func (r AppIdentityRef) AppAnnotations() Ref[map[string]string] {
+	return Child[map[string]string](r.Ref, "appAnnotations")
+}
+
+// ClusterIdentity is generated.
+type ClusterIdentity struct {
+	// The cluster being rendered for
+	Cluster Val[string] `json:"cluster,omitzero"`
+}
+
+func (ClusterIdentity) val(ClusterIdentity) {}
+
+// ClusterIdentityRef reads a ClusterIdentity through its fields.
+type ClusterIdentityRef struct{ Ref[ClusterIdentity] }
+
+// ClusterIdentityAt reads r through its fields.
+func ClusterIdentityAt(r Ref[ClusterIdentity]) ClusterIdentityRef { return ClusterIdentityRef{r} }
+
+func (r ClusterIdentityRef) Cluster() Ref[string] { return Child[string](r.Ref, "cluster") }
+
+// ComponentContextClusterVersion is generated.
+type ComponentContextClusterVersion struct {
+	Major      Val[string] `json:"major,omitzero"`
+	Minor      Val[int]    `json:"minor,omitzero"`
+	GitVersion Val[string] `json:"gitVersion,omitzero"`
+	Platform   Val[string] `json:"platform,omitzero"`
+}
+
+func (ComponentContextClusterVersion) val(ComponentContextClusterVersion) {}
+
+// ComponentContextClusterVersionRef reads a ComponentContextClusterVersion through its fields.
+type ComponentContextClusterVersionRef struct {
+	Ref[ComponentContextClusterVersion]
+}
+
+// ComponentContextClusterVersionAt reads r through its fields.
+func ComponentContextClusterVersionAt(r Ref[ComponentContextClusterVersion]) ComponentContextClusterVersionRef {
+	return ComponentContextClusterVersionRef{r}
+}
+
+func (r ComponentContextClusterVersionRef) Major() Ref[string] { return Child[string](r.Ref, "major") }
+
+func (r ComponentContextClusterVersionRef) Minor() Ref[int] { return Child[int](r.Ref, "minor") }
+
+func (r ComponentContextClusterVersionRef) GitVersion() Ref[string] {
+	return Child[string](r.Ref, "gitVersion")
+}
+
+func (r ComponentContextClusterVersionRef) Platform() Ref[string] {
+	return Child[string](r.Ref, "platform")
+}
+
+// ComponentContext is generated.
+type ComponentContext struct {
+	// The Application's name
+	AppName Val[string] `json:"appName,omitzero"`
+	// The namespace being rendered for: the Application's, or the one a topology policy places the component in
+	Namespace Val[string] `json:"namespace,omitzero"`
+	// The Application's own namespace, wherever the component is placed
+	AppNamespace Val[string] `json:"appNamespace,omitzero"`
+	// Name of the current ApplicationRevision; empty before the first exists
+	AppRevision Val[string] `json:"appRevision,omitzero"`
+	// Revision ordinal; 0 before the first revision exists
+	AppRevisionNum Val[int] `json:"appRevisionNum,omitzero"`
+	// Labels on the Application, read by key
+	AppLabels Val[map[string]string] `json:"appLabels,omitzero"`
+	// Annotations on the Application, read by key
+	AppAnnotations Val[map[string]string] `json:"appAnnotations,omitzero"`
+	// Version of the target cluster. A struct, so never a cache-key segment
+	ClusterVersion Val[ComponentContextClusterVersion] `json:"clusterVersion,omitzero"`
+	// The publish version, when set
+	PublishVersion Val[string] `json:"publishVersion,omitzero"`
+	// The workflow being executed, when set
+	WorkflowName Val[string] `json:"workflowName,omitzero"`
+	// The cluster being rendered for
+	Cluster Val[string] `json:"cluster,omitzero"`
+	// The component being rendered
+	ComponentName Val[string] `json:"componentName,omitzero"`
+	// The component's definition type
+	ComponentType Val[string] `json:"componentType,omitzero"`
+	// Name of the component revision
+	Revision Val[string] `json:"revision,omitzero"`
+	// Replica key, set by the replication policy
+	ReplicaKey Val[string] `json:"replicaKey,omitzero"`
+	// Data published by an Application-scoped policy's output.ctx. Absent unless a policy set it, and unshaped - a read needs a type assertion and a default
+	Custom Val[any] `json:"custom,omitzero"`
+	// The component being rendered
+	Name Val[string] `json:"name,omitzero"`
+}
+
+func (ComponentContext) val(ComponentContext) {}
+
+// ComponentContextRef reads a ComponentContext through its fields.
+type ComponentContextRef struct{ Ref[ComponentContext] }
+
+// ComponentContextAt reads r through its fields.
+func ComponentContextAt(r Ref[ComponentContext]) ComponentContextRef { return ComponentContextRef{r} }
+
+func (r ComponentContextRef) AppName() Ref[string] { return Child[string](r.Ref, "appName") }
+
+func (r ComponentContextRef) Namespace() Ref[string] { return Child[string](r.Ref, "namespace") }
+
+func (r ComponentContextRef) AppNamespace() Ref[string] { return Child[string](r.Ref, "appNamespace") }
+
+func (r ComponentContextRef) AppRevision() Ref[string] { return Child[string](r.Ref, "appRevision") }
+
+func (r ComponentContextRef) AppRevisionNum() Ref[int] { return Child[int](r.Ref, "appRevisionNum") }
+
+func (r ComponentContextRef) AppLabels() Ref[map[string]string] {
+	return Child[map[string]string](r.Ref, "appLabels")
+}
+
+func (r ComponentContextRef) AppAnnotations() Ref[map[string]string] {
+	return Child[map[string]string](r.Ref, "appAnnotations")
+}
+
+func (r ComponentContextRef) ClusterVersion() ComponentContextClusterVersionRef {
+	return ComponentContextClusterVersionAt(Child[ComponentContextClusterVersion](r.Ref, "clusterVersion"))
+}
+
+func (r ComponentContextRef) PublishVersion() Ref[string] {
+	return Child[string](r.Ref, "publishVersion")
+}
+
+func (r ComponentContextRef) WorkflowName() Ref[string] { return Child[string](r.Ref, "workflowName") }
+
+func (r ComponentContextRef) Cluster() Ref[string] { return Child[string](r.Ref, "cluster") }
+
+func (r ComponentContextRef) ComponentName() Ref[string] {
+	return Child[string](r.Ref, "componentName")
+}
+
+func (r ComponentContextRef) ComponentType() Ref[string] {
+	return Child[string](r.Ref, "componentType")
+}
+
+func (r ComponentContextRef) Revision() Ref[string] { return Child[string](r.Ref, "revision") }
+
+func (r ComponentContextRef) ReplicaKey() Ref[string] { return Child[string](r.Ref, "replicaKey") }
+
+func (r ComponentContextRef) Custom() Ref[any] { return Child[any](r.Ref, "custom") }
+
+func (r ComponentContextRef) Name() Ref[string] { return Child[string](r.Ref, "name") }
+
+// ComponentIdentity is generated.
+type ComponentIdentity struct {
+	// The component being rendered
+	ComponentName Val[string] `json:"componentName,omitzero"`
+	// The component's definition type
+	ComponentType Val[string] `json:"componentType,omitzero"`
+	// Name of the component revision
+	Revision Val[string] `json:"revision,omitzero"`
+	// Replica key, set by the replication policy
+	ReplicaKey Val[string] `json:"replicaKey,omitzero"`
+}
+
+func (ComponentIdentity) val(ComponentIdentity) {}
+
+// ComponentIdentityRef reads a ComponentIdentity through its fields.
+type ComponentIdentityRef struct{ Ref[ComponentIdentity] }
+
+// ComponentIdentityAt reads r through its fields.
+func ComponentIdentityAt(r Ref[ComponentIdentity]) ComponentIdentityRef {
+	return ComponentIdentityRef{r}
+}
+
+func (r ComponentIdentityRef) ComponentName() Ref[string] {
+	return Child[string](r.Ref, "componentName")
+}
+
+func (r ComponentIdentityRef) ComponentType() Ref[string] {
+	return Child[string](r.Ref, "componentType")
+}
+
+func (r ComponentIdentityRef) Revision() Ref[string] { return Child[string](r.Ref, "revision") }
+
+func (r ComponentIdentityRef) ReplicaKey() Ref[string] { return Child[string](r.Ref, "replicaKey") }
+
+// DeliveryIdentityClusterVersion is generated.
+type DeliveryIdentityClusterVersion struct {
+	Major      Val[string] `json:"major,omitzero"`
+	Minor      Val[int]    `json:"minor,omitzero"`
+	GitVersion Val[string] `json:"gitVersion,omitzero"`
+	Platform   Val[string] `json:"platform,omitzero"`
+}
+
+func (DeliveryIdentityClusterVersion) val(DeliveryIdentityClusterVersion) {}
+
+// DeliveryIdentityClusterVersionRef reads a DeliveryIdentityClusterVersion through its fields.
+type DeliveryIdentityClusterVersionRef struct {
+	Ref[DeliveryIdentityClusterVersion]
+}
+
+// DeliveryIdentityClusterVersionAt reads r through its fields.
+func DeliveryIdentityClusterVersionAt(r Ref[DeliveryIdentityClusterVersion]) DeliveryIdentityClusterVersionRef {
+	return DeliveryIdentityClusterVersionRef{r}
+}
+
+func (r DeliveryIdentityClusterVersionRef) Major() Ref[string] { return Child[string](r.Ref, "major") }
+
+func (r DeliveryIdentityClusterVersionRef) Minor() Ref[int] { return Child[int](r.Ref, "minor") }
+
+func (r DeliveryIdentityClusterVersionRef) GitVersion() Ref[string] {
+	return Child[string](r.Ref, "gitVersion")
+}
+
+func (r DeliveryIdentityClusterVersionRef) Platform() Ref[string] {
+	return Child[string](r.Ref, "platform")
+}
+
+// DeliveryIdentity is generated.
+type DeliveryIdentity struct {
+	// Version of the target cluster. A struct, so never a cache-key segment
+	ClusterVersion Val[DeliveryIdentityClusterVersion] `json:"clusterVersion,omitzero"`
+	// The publish version, when set
+	PublishVersion Val[string] `json:"publishVersion,omitzero"`
+	// The workflow being executed, when set
+	WorkflowName Val[string] `json:"workflowName,omitzero"`
+}
+
+func (DeliveryIdentity) val(DeliveryIdentity) {}
+
+// DeliveryIdentityRef reads a DeliveryIdentity through its fields.
+type DeliveryIdentityRef struct{ Ref[DeliveryIdentity] }
+
+// DeliveryIdentityAt reads r through its fields.
+func DeliveryIdentityAt(r Ref[DeliveryIdentity]) DeliveryIdentityRef { return DeliveryIdentityRef{r} }
+
+func (r DeliveryIdentityRef) ClusterVersion() DeliveryIdentityClusterVersionRef {
+	return DeliveryIdentityClusterVersionAt(Child[DeliveryIdentityClusterVersion](r.Ref, "clusterVersion"))
+}
+
+func (r DeliveryIdentityRef) PublishVersion() Ref[string] {
+	return Child[string](r.Ref, "publishVersion")
+}
+
+func (r DeliveryIdentityRef) WorkflowName() Ref[string] { return Child[string](r.Ref, "workflowName") }
+
+// HTTPGet is generated.
+type HTTPGet struct {
+	// Path to request
+	Path Val[string] `json:"path,omitzero"`
+	// Port to request on
+	Port Val[int] `json:"port,omitzero"`
+	// Host to connect to; the pod IP when unset
+	Host Val[string] `json:"host,omitzero"`
+	// Scheme to connect with
+	Scheme Val[string] `json:"scheme,omitzero"`
+}
+
+func (HTTPGet) val(HTTPGet) {}
+
+// HTTPGetRef reads a HTTPGet through its fields.
+type HTTPGetRef struct{ Ref[HTTPGet] }
+
+// HTTPGetAt reads r through its fields.
+func HTTPGetAt(r Ref[HTTPGet]) HTTPGetRef { return HTTPGetRef{r} }
+
+func (r HTTPGetRef) Path() Ref[string] { return Child[string](r.Ref, "path") }
+
+func (r HTTPGetRef) Port() Ref[int] { return Child[int](r.Ref, "port") }
+
+func (r HTTPGetRef) Host() Ref[string] { return Child[string](r.Ref, "host") }
+
+func (r HTTPGetRef) Scheme() Ref[string] { return Child[string](r.Ref, "scheme") }
+
+// PolicyIdentity is generated.
+type PolicyIdentity struct {
+	// The policy's name, from its spec.policies[] entry
+	PolicyName Val[string] `json:"policyName,omitzero"`
+	// The policy's type
+	PolicyType Val[string] `json:"policyType,omitzero"`
+}
+
+func (PolicyIdentity) val(PolicyIdentity) {}
+
+// PolicyIdentityRef reads a PolicyIdentity through its fields.
+type PolicyIdentityRef struct{ Ref[PolicyIdentity] }
+
+// PolicyIdentityAt reads r through its fields.
+func PolicyIdentityAt(r Ref[PolicyIdentity]) PolicyIdentityRef { return PolicyIdentityRef{r} }
+
+func (r PolicyIdentityRef) PolicyName() Ref[string] { return Child[string](r.Ref, "policyName") }
+
+func (r PolicyIdentityRef) PolicyType() Ref[string] { return Child[string](r.Ref, "policyType") }
+
+// PolicyRenderedContextClusterVersion is generated.
+type PolicyRenderedContextClusterVersion struct {
+	Major      Val[string] `json:"major,omitzero"`
+	Minor      Val[int]    `json:"minor,omitzero"`
+	GitVersion Val[string] `json:"gitVersion,omitzero"`
+	Platform   Val[string] `json:"platform,omitzero"`
+}
+
+func (PolicyRenderedContextClusterVersion) val(PolicyRenderedContextClusterVersion) {}
+
+// PolicyRenderedContextClusterVersionRef reads a PolicyRenderedContextClusterVersion through its fields.
+type PolicyRenderedContextClusterVersionRef struct {
+	Ref[PolicyRenderedContextClusterVersion]
+}
+
+// PolicyRenderedContextClusterVersionAt reads r through its fields.
+func PolicyRenderedContextClusterVersionAt(r Ref[PolicyRenderedContextClusterVersion]) PolicyRenderedContextClusterVersionRef {
+	return PolicyRenderedContextClusterVersionRef{r}
+}
+
+func (r PolicyRenderedContextClusterVersionRef) Major() Ref[string] {
+	return Child[string](r.Ref, "major")
+}
+
+func (r PolicyRenderedContextClusterVersionRef) Minor() Ref[int] { return Child[int](r.Ref, "minor") }
+
+func (r PolicyRenderedContextClusterVersionRef) GitVersion() Ref[string] {
+	return Child[string](r.Ref, "gitVersion")
+}
+
+func (r PolicyRenderedContextClusterVersionRef) Platform() Ref[string] {
+	return Child[string](r.Ref, "platform")
+}
+
+// PolicyRenderedContext is generated.
+type PolicyRenderedContext struct {
+	// The Application's name
+	AppName Val[string] `json:"appName,omitzero"`
+	// The namespace being rendered for: the Application's, or the one a topology policy places the component in
+	Namespace Val[string] `json:"namespace,omitzero"`
+	// The Application's own namespace, wherever the component is placed
+	AppNamespace Val[string] `json:"appNamespace,omitzero"`
+	// Name of the current ApplicationRevision; empty before the first exists
+	AppRevision Val[string] `json:"appRevision,omitzero"`
+	// Revision ordinal; 0 before the first revision exists
+	AppRevisionNum Val[int] `json:"appRevisionNum,omitzero"`
+	// Labels on the Application, read by key
+	AppLabels Val[map[string]string] `json:"appLabels,omitzero"`
+	// Annotations on the Application, read by key
+	AppAnnotations Val[map[string]string] `json:"appAnnotations,omitzero"`
+	// Version of the target cluster. A struct, so never a cache-key segment
+	ClusterVersion Val[PolicyRenderedContextClusterVersion] `json:"clusterVersion,omitzero"`
+	// The publish version, when set
+	PublishVersion Val[string] `json:"publishVersion,omitzero"`
+	// The workflow being executed, when set
+	WorkflowName Val[string] `json:"workflowName,omitzero"`
+	// The cluster being rendered for
+	Cluster Val[string] `json:"cluster,omitzero"`
+	// Data published by an Application-scoped policy's output.ctx. Absent unless a policy set it, and unshaped - a read needs a type assertion and a default
+	Custom Val[any] `json:"custom,omitzero"`
+	// The policy's name, from its spec.policies[] entry
+	PolicyName Val[string] `json:"policyName,omitzero"`
+	// The policy's type
+	PolicyType Val[string] `json:"policyType,omitzero"`
+	// The policy being rendered
+	Name Val[string] `json:"name,omitzero"`
+}
+
+func (PolicyRenderedContext) val(PolicyRenderedContext) {}
+
+// PolicyRenderedContextRef reads a PolicyRenderedContext through its fields.
+type PolicyRenderedContextRef struct{ Ref[PolicyRenderedContext] }
+
+// PolicyRenderedContextAt reads r through its fields.
+func PolicyRenderedContextAt(r Ref[PolicyRenderedContext]) PolicyRenderedContextRef {
+	return PolicyRenderedContextRef{r}
+}
+
+func (r PolicyRenderedContextRef) AppName() Ref[string] { return Child[string](r.Ref, "appName") }
+
+func (r PolicyRenderedContextRef) Namespace() Ref[string] { return Child[string](r.Ref, "namespace") }
+
+func (r PolicyRenderedContextRef) AppNamespace() Ref[string] {
+	return Child[string](r.Ref, "appNamespace")
+}
+
+func (r PolicyRenderedContextRef) AppRevision() Ref[string] {
+	return Child[string](r.Ref, "appRevision")
+}
+
+func (r PolicyRenderedContextRef) AppRevisionNum() Ref[int] {
+	return Child[int](r.Ref, "appRevisionNum")
+}
+
+func (r PolicyRenderedContextRef) AppLabels() Ref[map[string]string] {
+	return Child[map[string]string](r.Ref, "appLabels")
+}
+
+func (r PolicyRenderedContextRef) AppAnnotations() Ref[map[string]string] {
+	return Child[map[string]string](r.Ref, "appAnnotations")
+}
+
+func (r PolicyRenderedContextRef) ClusterVersion() PolicyRenderedContextClusterVersionRef {
+	return PolicyRenderedContextClusterVersionAt(Child[PolicyRenderedContextClusterVersion](r.Ref, "clusterVersion"))
+}
+
+func (r PolicyRenderedContextRef) PublishVersion() Ref[string] {
+	return Child[string](r.Ref, "publishVersion")
+}
+
+func (r PolicyRenderedContextRef) WorkflowName() Ref[string] {
+	return Child[string](r.Ref, "workflowName")
+}
+
+func (r PolicyRenderedContextRef) Cluster() Ref[string] { return Child[string](r.Ref, "cluster") }
+
+func (r PolicyRenderedContextRef) Custom() Ref[any] { return Child[any](r.Ref, "custom") }
+
+func (r PolicyRenderedContextRef) PolicyName() Ref[string] { return Child[string](r.Ref, "policyName") }
+
+func (r PolicyRenderedContextRef) PolicyType() Ref[string] { return Child[string](r.Ref, "policyType") }
+
+func (r PolicyRenderedContextRef) Name() Ref[string] { return Child[string](r.Ref, "name") }
+
+// PolicyRevisionIdentity is generated.
+type PolicyRevisionIdentity struct {
+	PolicyRevisionName Val[string] `json:"policyRevisionName,omitzero"`
+	PolicyRevisionHash Val[string] `json:"policyRevisionHash,omitzero"`
+	PolicyRevision     Val[int]    `json:"policyRevision,omitzero"`
+}
+
+func (PolicyRevisionIdentity) val(PolicyRevisionIdentity) {}
+
+// PolicyRevisionIdentityRef reads a PolicyRevisionIdentity through its fields.
+type PolicyRevisionIdentityRef struct{ Ref[PolicyRevisionIdentity] }
+
+// PolicyRevisionIdentityAt reads r through its fields.
+func PolicyRevisionIdentityAt(r Ref[PolicyRevisionIdentity]) PolicyRevisionIdentityRef {
+	return PolicyRevisionIdentityRef{r}
+}
+
+func (r PolicyRevisionIdentityRef) PolicyRevisionName() Ref[string] {
+	return Child[string](r.Ref, "policyRevisionName")
+}
+
+func (r PolicyRevisionIdentityRef) PolicyRevisionHash() Ref[string] {
+	return Child[string](r.Ref, "policyRevisionHash")
+}
+
+func (r PolicyRevisionIdentityRef) PolicyRevision() Ref[int] {
+	return Child[int](r.Ref, "policyRevision")
+}
+
+// PublishedContext is generated.
+type PublishedContext struct {
+	// Data published by an Application-scoped policy's output.ctx. Absent unless a policy set it, and unshaped - a read needs a type assertion and a default
+	Custom Val[any] `json:"custom,omitzero"`
+}
+
+func (PublishedContext) val(PublishedContext) {}
+
+// PublishedContextRef reads a PublishedContext through its fields.
+type PublishedContextRef struct{ Ref[PublishedContext] }
+
+// PublishedContextAt reads r through its fields.
+func PublishedContextAt(r Ref[PublishedContext]) PublishedContextRef { return PublishedContextRef{r} }
+
+func (r PublishedContextRef) Custom() Ref[any] { return Child[any](r.Ref, "custom") }
+
+// StepIdentity is generated.
+type StepIdentity struct {
+	// The step being rendered
+	StepName Val[string] `json:"stepName,omitzero"`
+	// The step's definition type
+	StepType Val[string] `json:"stepType,omitzero"`
+}
+
+func (StepIdentity) val(StepIdentity) {}
+
+// StepIdentityRef reads a StepIdentity through its fields.
+type StepIdentityRef struct{ Ref[StepIdentity] }
+
+// StepIdentityAt reads r through its fields.
+func StepIdentityAt(r Ref[StepIdentity]) StepIdentityRef { return StepIdentityRef{r} }
+
+func (r StepIdentityRef) StepName() Ref[string] { return Child[string](r.Ref, "stepName") }
+
+func (r StepIdentityRef) StepType() Ref[string] { return Child[string](r.Ref, "stepType") }
+
+// StepRun is generated.
+type StepRun struct {
+	// The step being run
+	StepName Val[string] `json:"stepName,omitzero"`
+	// The step's ID in the workflow status
+	StepSessionID Val[string] `json:"stepSessionID,omitzero"`
+}
+
+func (StepRun) val(StepRun) {}
+
+// StepRunRef reads a StepRun through its fields.
+type StepRunRef struct{ Ref[StepRun] }
+
+// StepRunAt reads r through its fields.
+func StepRunAt(r Ref[StepRun]) StepRunRef { return StepRunRef{r} }
+
+func (r StepRunRef) StepName() Ref[string] { return Child[string](r.Ref, "stepName") }
+
+func (r StepRunRef) StepSessionID() Ref[string] { return Child[string](r.Ref, "stepSessionID") }
+
+// TraitContextClusterVersion is generated.
+type TraitContextClusterVersion struct {
+	Major      Val[string] `json:"major,omitzero"`
+	Minor      Val[int]    `json:"minor,omitzero"`
+	GitVersion Val[string] `json:"gitVersion,omitzero"`
+	Platform   Val[string] `json:"platform,omitzero"`
+}
+
+func (TraitContextClusterVersion) val(TraitContextClusterVersion) {}
+
+// TraitContextClusterVersionRef reads a TraitContextClusterVersion through its fields.
+type TraitContextClusterVersionRef struct {
+	Ref[TraitContextClusterVersion]
+}
+
+// TraitContextClusterVersionAt reads r through its fields.
+func TraitContextClusterVersionAt(r Ref[TraitContextClusterVersion]) TraitContextClusterVersionRef {
+	return TraitContextClusterVersionRef{r}
+}
+
+func (r TraitContextClusterVersionRef) Major() Ref[string] { return Child[string](r.Ref, "major") }
+
+func (r TraitContextClusterVersionRef) Minor() Ref[int] { return Child[int](r.Ref, "minor") }
+
+func (r TraitContextClusterVersionRef) GitVersion() Ref[string] {
+	return Child[string](r.Ref, "gitVersion")
+}
+
+func (r TraitContextClusterVersionRef) Platform() Ref[string] {
+	return Child[string](r.Ref, "platform")
+}
+
+// TraitContext is generated.
+type TraitContext struct {
+	// The Application's name
+	AppName Val[string] `json:"appName,omitzero"`
+	// The namespace being rendered for: the Application's, or the one a topology policy places the component in
+	Namespace Val[string] `json:"namespace,omitzero"`
+	// The Application's own namespace, wherever the component is placed
+	AppNamespace Val[string] `json:"appNamespace,omitzero"`
+	// Name of the current ApplicationRevision; empty before the first exists
+	AppRevision Val[string] `json:"appRevision,omitzero"`
+	// Revision ordinal; 0 before the first revision exists
+	AppRevisionNum Val[int] `json:"appRevisionNum,omitzero"`
+	// Labels on the Application, read by key
+	AppLabels Val[map[string]string] `json:"appLabels,omitzero"`
+	// Annotations on the Application, read by key
+	AppAnnotations Val[map[string]string] `json:"appAnnotations,omitzero"`
+	// Version of the target cluster. A struct, so never a cache-key segment
+	ClusterVersion Val[TraitContextClusterVersion] `json:"clusterVersion,omitzero"`
+	// The publish version, when set
+	PublishVersion Val[string] `json:"publishVersion,omitzero"`
+	// The workflow being executed, when set
+	WorkflowName Val[string] `json:"workflowName,omitzero"`
+	// The cluster being rendered for
+	Cluster Val[string] `json:"cluster,omitzero"`
+	// The component being rendered
+	ComponentName Val[string] `json:"componentName,omitzero"`
+	// The component's definition type
+	ComponentType Val[string] `json:"componentType,omitzero"`
+	// Name of the component revision
+	Revision Val[string] `json:"revision,omitzero"`
+	// Replica key, set by the replication policy
+	ReplicaKey Val[string] `json:"replicaKey,omitzero"`
+	// Data published by an Application-scoped policy's output.ctx. Absent unless a policy set it, and unshaped - a read needs a type assertion and a default
+	Custom Val[any] `json:"custom,omitzero"`
+	// The component being rendered
+	Name Val[string] `json:"name,omitzero"`
+	// The trait's definition type
+	TraitType Val[string] `json:"traitType,omitzero"`
+}
+
+func (TraitContext) val(TraitContext) {}
+
+// TraitContextRef reads a TraitContext through its fields.
+type TraitContextRef struct{ Ref[TraitContext] }
+
+// TraitContextAt reads r through its fields.
+func TraitContextAt(r Ref[TraitContext]) TraitContextRef { return TraitContextRef{r} }
+
+func (r TraitContextRef) AppName() Ref[string] { return Child[string](r.Ref, "appName") }
+
+func (r TraitContextRef) Namespace() Ref[string] { return Child[string](r.Ref, "namespace") }
+
+func (r TraitContextRef) AppNamespace() Ref[string] { return Child[string](r.Ref, "appNamespace") }
+
+func (r TraitContextRef) AppRevision() Ref[string] { return Child[string](r.Ref, "appRevision") }
+
+func (r TraitContextRef) AppRevisionNum() Ref[int] { return Child[int](r.Ref, "appRevisionNum") }
+
+func (r TraitContextRef) AppLabels() Ref[map[string]string] {
+	return Child[map[string]string](r.Ref, "appLabels")
+}
+
+func (r TraitContextRef) AppAnnotations() Ref[map[string]string] {
+	return Child[map[string]string](r.Ref, "appAnnotations")
+}
+
+func (r TraitContextRef) ClusterVersion() TraitContextClusterVersionRef {
+	return TraitContextClusterVersionAt(Child[TraitContextClusterVersion](r.Ref, "clusterVersion"))
+}
+
+func (r TraitContextRef) PublishVersion() Ref[string] { return Child[string](r.Ref, "publishVersion") }
+
+func (r TraitContextRef) WorkflowName() Ref[string] { return Child[string](r.Ref, "workflowName") }
+
+func (r TraitContextRef) Cluster() Ref[string] { return Child[string](r.Ref, "cluster") }
+
+func (r TraitContextRef) ComponentName() Ref[string] { return Child[string](r.Ref, "componentName") }
+
+func (r TraitContextRef) ComponentType() Ref[string] { return Child[string](r.Ref, "componentType") }
+
+func (r TraitContextRef) Revision() Ref[string] { return Child[string](r.Ref, "revision") }
+
+func (r TraitContextRef) ReplicaKey() Ref[string] { return Child[string](r.Ref, "replicaKey") }
+
+func (r TraitContextRef) Custom() Ref[any] { return Child[any](r.Ref, "custom") }
+
+func (r TraitContextRef) Name() Ref[string] { return Child[string](r.Ref, "name") }
+
+func (r TraitContextRef) TraitType() Ref[string] { return Child[string](r.Ref, "traitType") }
+
+// TraitIdentity is generated.
+type TraitIdentity struct {
+	// The trait's definition type
+	TraitType Val[string] `json:"traitType,omitzero"`
+}
+
+func (TraitIdentity) val(TraitIdentity) {}
+
+// TraitIdentityRef reads a TraitIdentity through its fields.
+type TraitIdentityRef struct{ Ref[TraitIdentity] }
+
+// TraitIdentityAt reads r through its fields.
+func TraitIdentityAt(r Ref[TraitIdentity]) TraitIdentityRef { return TraitIdentityRef{r} }
+
+func (r TraitIdentityRef) TraitType() Ref[string] { return Child[string](r.Ref, "traitType") }
+
+// WorkflowstepTemplateContextClusterVersion is generated.
+type WorkflowstepTemplateContextClusterVersion struct {
+	Major      Val[string] `json:"major,omitzero"`
+	Minor      Val[int]    `json:"minor,omitzero"`
+	GitVersion Val[string] `json:"gitVersion,omitzero"`
+	Platform   Val[string] `json:"platform,omitzero"`
+}
+
+func (WorkflowstepTemplateContextClusterVersion) val(WorkflowstepTemplateContextClusterVersion) {}
+
+// WorkflowstepTemplateContextClusterVersionRef reads a WorkflowstepTemplateContextClusterVersion through its fields.
+type WorkflowstepTemplateContextClusterVersionRef struct {
+	Ref[WorkflowstepTemplateContextClusterVersion]
+}
+
+// WorkflowstepTemplateContextClusterVersionAt reads r through its fields.
+func WorkflowstepTemplateContextClusterVersionAt(r Ref[WorkflowstepTemplateContextClusterVersion]) WorkflowstepTemplateContextClusterVersionRef {
+	return WorkflowstepTemplateContextClusterVersionRef{r}
+}
+
+func (r WorkflowstepTemplateContextClusterVersionRef) Major() Ref[string] {
+	return Child[string](r.Ref, "major")
+}
+
+func (r WorkflowstepTemplateContextClusterVersionRef) Minor() Ref[int] {
+	return Child[int](r.Ref, "minor")
+}
+
+func (r WorkflowstepTemplateContextClusterVersionRef) GitVersion() Ref[string] {
+	return Child[string](r.Ref, "gitVersion")
+}
+
+func (r WorkflowstepTemplateContextClusterVersionRef) Platform() Ref[string] {
+	return Child[string](r.Ref, "platform")
+}
+
+// WorkflowstepTemplateContextEach is generated.
+type WorkflowstepTemplateContextEach struct {
+	Item  Val[any] `json:"item,omitzero"`
+	Index Val[int] `json:"index,omitzero"`
+	// The item's forEach.key, or its index when the loop has none.
+	Key Val[string] `json:"key,omitzero"`
+}
+
+func (WorkflowstepTemplateContextEach) val(WorkflowstepTemplateContextEach) {}
+
+// WorkflowstepTemplateContextEachRef reads a WorkflowstepTemplateContextEach through its fields.
+type WorkflowstepTemplateContextEachRef struct {
+	Ref[WorkflowstepTemplateContextEach]
+}
+
+// WorkflowstepTemplateContextEachAt reads r through its fields.
+func WorkflowstepTemplateContextEachAt(r Ref[WorkflowstepTemplateContextEach]) WorkflowstepTemplateContextEachRef {
+	return WorkflowstepTemplateContextEachRef{r}
+}
+
+func (r WorkflowstepTemplateContextEachRef) Item() Ref[any] { return Child[any](r.Ref, "item") }
+
+func (r WorkflowstepTemplateContextEachRef) Index() Ref[int] { return Child[int](r.Ref, "index") }
+
+func (r WorkflowstepTemplateContextEachRef) Key() Ref[string] { return Child[string](r.Ref, "key") }
+
+// WorkflowstepTemplateContext is generated.
+type WorkflowstepTemplateContext struct {
+	// The Application's name
+	AppName Val[string] `json:"appName,omitzero"`
+	// The namespace being rendered for: the Application's, or the one a topology policy places the component in
+	Namespace Val[string] `json:"namespace,omitzero"`
+	// The Application's own namespace, wherever the component is placed
+	AppNamespace Val[string] `json:"appNamespace,omitzero"`
+	// Name of the current ApplicationRevision; empty before the first exists
+	AppRevision Val[string] `json:"appRevision,omitzero"`
+	// Revision ordinal; 0 before the first revision exists
+	AppRevisionNum Val[int] `json:"appRevisionNum,omitzero"`
+	// Labels on the Application, read by key
+	AppLabels Val[map[string]string] `json:"appLabels,omitzero"`
+	// Annotations on the Application, read by key
+	AppAnnotations Val[map[string]string] `json:"appAnnotations,omitzero"`
+	// Version of the target cluster. A struct, so never a cache-key segment
+	ClusterVersion Val[WorkflowstepTemplateContextClusterVersion] `json:"clusterVersion,omitzero"`
+	// The publish version, when set
+	PublishVersion Val[string] `json:"publishVersion,omitzero"`
+	// The workflow being executed, when set
+	WorkflowName Val[string] `json:"workflowName,omitzero"`
+	// Data published by an Application-scoped policy's output.ctx. Absent unless a policy set it, and unshaped - a read needs a type assertion and a default
+	Custom Val[any] `json:"custom,omitzero"`
+	// The step being run
+	StepName Val[string] `json:"stepName,omitzero"`
+	// The step's ID in the workflow status
+	StepSessionID Val[string] `json:"stepSessionID,omitzero"`
+	// The Application; read stepName for the step
+	Name Val[string] `json:"name,omitzero"`
+	// The pass of a forEach running the step: the item and its index. Set only inside a forEach
+	Each Val[WorkflowstepTemplateContextEach] `json:"each,omitzero"`
+}
+
+func (WorkflowstepTemplateContext) val(WorkflowstepTemplateContext) {}
+
+// WorkflowstepTemplateContextRef reads a WorkflowstepTemplateContext through its fields.
+type WorkflowstepTemplateContextRef struct {
+	Ref[WorkflowstepTemplateContext]
+}
+
+// WorkflowstepTemplateContextAt reads r through its fields.
+func WorkflowstepTemplateContextAt(r Ref[WorkflowstepTemplateContext]) WorkflowstepTemplateContextRef {
+	return WorkflowstepTemplateContextRef{r}
+}
+
+func (r WorkflowstepTemplateContextRef) AppName() Ref[string] { return Child[string](r.Ref, "appName") }
+
+func (r WorkflowstepTemplateContextRef) Namespace() Ref[string] {
+	return Child[string](r.Ref, "namespace")
+}
+
+func (r WorkflowstepTemplateContextRef) AppNamespace() Ref[string] {
+	return Child[string](r.Ref, "appNamespace")
+}
+
+func (r WorkflowstepTemplateContextRef) AppRevision() Ref[string] {
+	return Child[string](r.Ref, "appRevision")
+}
+
+func (r WorkflowstepTemplateContextRef) AppRevisionNum() Ref[int] {
+	return Child[int](r.Ref, "appRevisionNum")
+}
+
+func (r WorkflowstepTemplateContextRef) AppLabels() Ref[map[string]string] {
+	return Child[map[string]string](r.Ref, "appLabels")
+}
+
+func (r WorkflowstepTemplateContextRef) AppAnnotations() Ref[map[string]string] {
+	return Child[map[string]string](r.Ref, "appAnnotations")
+}
+
+func (r WorkflowstepTemplateContextRef) ClusterVersion() WorkflowstepTemplateContextClusterVersionRef {
+	return WorkflowstepTemplateContextClusterVersionAt(Child[WorkflowstepTemplateContextClusterVersion](r.Ref, "clusterVersion"))
+}
+
+func (r WorkflowstepTemplateContextRef) PublishVersion() Ref[string] {
+	return Child[string](r.Ref, "publishVersion")
+}
+
+func (r WorkflowstepTemplateContextRef) WorkflowName() Ref[string] {
+	return Child[string](r.Ref, "workflowName")
+}
+
+func (r WorkflowstepTemplateContextRef) Custom() Ref[any] { return Child[any](r.Ref, "custom") }
+
+func (r WorkflowstepTemplateContextRef) StepName() Ref[string] {
+	return Child[string](r.Ref, "stepName")
+}
+
+func (r WorkflowstepTemplateContextRef) StepSessionID() Ref[string] {
+	return Child[string](r.Ref, "stepSessionID")
+}
+
+func (r WorkflowstepTemplateContextRef) Name() Ref[string] { return Child[string](r.Ref, "name") }
+
+func (r WorkflowstepTemplateContextRef) Each() WorkflowstepTemplateContextEachRef {
+	return WorkflowstepTemplateContextEachAt(Child[WorkflowstepTemplateContextEach](r.Ref, "each"))
+}
+
+// HTTPGetType is the built-in type HTTPGet, for a parameter.
+var HTTPGetType = TypeOf[HTTPGet]{cue: "definition.#HTTPGet"}
