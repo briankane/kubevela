@@ -55,7 +55,7 @@ func TestComponentCRDValidation(t *testing.T) {
 			Spec: ComponentSpec{
 				Target:    ComponentTarget{Cluster: "local"},
 				Revision:  1,
-				Payload:   &ComponentPayload{SecretRef: ComponentSecretReference{Name: name + "-payload"}, Format: "gzip+yaml/v1", SHA256: "5be0"},
+				Payload:   &ComponentPayload{SecretRef: ComponentSecretReference{Name: name + "-payload"}, Format: "gzip+json/v1", SHA256: "5be0"},
 				Signature: ComponentSignature{KeyID: "hub", Value: "c2ln"},
 			},
 		}

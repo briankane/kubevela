@@ -185,7 +185,7 @@ type ComponentStatusPath struct {
 // ComponentPayload locates the compressed rendered resources.
 type ComponentPayload struct {
 	SecretRef ComponentSecretReference `json:"secretRef"`
-	// Format names the encoding, e.g. "gzip+yaml/v1".
+	// Format names the encoding, e.g. "gzip+json/v1".
 	Format string `json:"format"`
 	// SHA256 is the hash of the payload data; vela-agent refuses a payload that differs.
 	SHA256 string `json:"sha256"`

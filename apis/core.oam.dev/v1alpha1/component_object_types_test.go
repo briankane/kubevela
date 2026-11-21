@@ -69,7 +69,7 @@ func TestComponentRoundTrip(t *testing.T) {
 			StatusPaths: []ComponentStatusPath{{Output: "output", Name: "readyReplicas", Path: ".status.readyReplicas"}},
 			Payload: &ComponentPayload{
 				SecretRef: ComponentSecretReference{Name: "shop-backend-prod-use1-payload"},
-				Format:    "gzip+yaml/v1",
+				Format:    "gzip+json/v1",
 				SHA256:    "5be0",
 			},
 			Signature: ComponentSignature{KeyID: "hub-2026-11", Value: "c2ln"},
