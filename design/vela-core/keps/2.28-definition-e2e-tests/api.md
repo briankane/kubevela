@@ -689,12 +689,32 @@ _file: _ @embed(file="testdata/shop.yaml")
 _once: (test.#Override & {in: _file, add: policies: once: {type: "apply-once", properties: enable: true}}).out
 ```
 
-## Controller settings, upgrades and restarts
+## Controller settings, upgrades, restarts and Helm
 
 Trialled in Docker on KWOK. A controller restart is the most expensive thing a run does, so no step
-restarts one: a scenario declares the settings it needs, or that it is about an upgrade or a restart, and
-the runner groups it with others that declare the same, doing each change once for all of them (see
-[How a run is organised](#how-a-run-is-organised)).
+restarts one: a scenario declares the settings it needs, or that it is about an upgrade, a restart or the
+chart itself, and the runner groups it with others that declare the same, doing each change once for all of
+them (see [How a run is organised](#how-a-run-is-organised)).
+
+| Kind | Changes the controller | How | Cost | For |
+| --- | --- | --- | --- | --- |
+| `#Scenario` with `controller` | Never; started with the settings | The runner starts vela-core | Shared | A definition needing a gate or a flag |
+| `#UpgradeScenario` | Once, between `before` and `after` | Swapped directly, from release to release | 6 to 15s, shared | "Does what we built survive the upgrade?" |
+| `#RestartScenario` | Once, same version | Restarted, `restartWith` laid over | 3 to 4s, shared | Surviving a restart, or a gate switched on under it |
+| `#HelmScenario` | Once per stage | Real `helm install`, `upgrade`, `rollback`, hooks included | 30 to 90s a stage, a cluster each | The chart's own path: KubeVela's or an addon's |
+
+```mermaid
+flowchart LR
+  subgraph shared["Shared by every scenario in the group"]
+    direction LR
+    B["every before<br/>(in parallel)"] --> X{"one change"}
+    X -- upgrade --> U["controller swapped<br/>from -> to"]
+    X -- restart --> R["controller restarted<br/>+ restartWith"]
+    U --> A["every after<br/>(in parallel)"]
+    R --> A
+  end
+  A --> C["cleanup, per scenario"]
+```
 
 ### `test.#UpgradeScenario`
 
@@ -736,6 +756,22 @@ on a run outside them. A range includes pre-releases only when it names one: `>=
 
 The upgrade is the one a user runs, from published artefacts:
 
+```mermaid
+sequenceDiagram
+  participant R as Runner
+  participant K as KWOK cluster
+  participant O as vela-core (from)
+  participant N as vela-core (to)
+  R->>K: apply the from chart (CRDs, RBAC, definitions), less controller and hooks
+  R->>O: start, with the from chart's flags
+  R->>K: every before, in parallel
+  R->>O: stop
+  R->>K: the to chart's CRDs server-side, its objects and definitions
+  R->>N: start, with the to chart's flags
+  R->>K: every after, in parallel
+  R->>K: cleanup, per scenario
+```
+
 1. Fetch both releases: the `vela-core` chart from the KubeVela chart repository and the
    `oamdev/vela-core` image, each cached after the first run.
 2. Install the `from` release: render its chart, apply its CRDs, RBAC and built-in definitions, start its
@@ -745,8 +781,9 @@ The upgrade is the one a user runs, from published artefacts:
    rendered chart and built-in definitions, and start its controller with the flags the `to` chart renders.
 5. Run every `after`.
 
-On k3d (Acceptance) steps 2 and 4 are a real `helm install` and `helm upgrade`, hooks included. Swapping the
-versions runs the same scenarios as a downgrade test.
+Swapping the versions runs the same scenarios as a downgrade test; a downgrade leaves the newer CRDs in
+place, as `helm rollback` does. The chart's own install and upgrade, hooks included, is
+[`test.#HelmScenario`](#testhelmscenario).
 
 ```cue
 "an app deployed before the upgrade keeps its revision": test.#UpgradeScenario & {
@@ -793,8 +830,21 @@ already exists.
 
 The runner runs every `before` in its group in parallel, stops the controller, starts it again with
 `restartWith` laid over `controller`, then runs every `after`. Scenarios with the same `controller` and
-`restartWith` share one cluster and one restart. On k3d the restart is `kubectl rollout restart`, and
-`restartWith` a `helm upgrade` of the same chart with the changed values.
+`restartWith` share one cluster and one restart. On a cluster the runner did not install, the restart is
+`kubectl rollout restart`, and `restartWith` a `helm upgrade` of the same chart with the changed values.
+
+```mermaid
+stateDiagram-v2
+  direction LR
+  [*] --> Running: start with controller
+  Running --> Stopped: every before done
+  Stopped --> Restarted: start with controller + restartWith
+  note right of Stopped
+    caches, queued work and the
+    leader lease are gone
+  end note
+  Restarted --> [*]: every after, then cleanup
+```
 
 ```cue
 "an app survives the controller losing its memory": test.#RestartScenario & {
@@ -831,6 +881,103 @@ before flipping that gate: an app nobody touches keeps running as the controller
 records the updater, whom the controller then acts as, so a user without rights in the namespace leaves the
 app failing, and undeletable, until granted them.
 
+### `test.#HelmScenario`
+
+```cue
+test.#HelmScenario & {
+	chart?:    string                       // a chart path or name; the project's own by default
+	versions?: {from?: string, to?: string} // as on #UpgradeScenario, checked against the stages' releases
+	stages: [...#Stage]                     // run in order, each one Helm change then its checks
+}
+
+#Stage: {
+	install?:  {version: string, values?: {...}}   // first stage only
+	upgrade?:  {version?: string, values?: {...}}  // either may be left out; values are laid over the release's
+	rollback?: {revision?: int}                    // the previous revision by default
+	then: {[name=string]: <step>}                  // checks and actions, once the change is rolled out
+}
+```
+
+For the chart itself: the question an addon author or KubeVela's own release asks of its chart, not of what
+runs on it. Each stage makes one Helm change and waits as `--wait` does, then runs its `then`. The stages read
+as the commands a user types, so a scenario is the upgrade runbook with its checks written in.
+
+| Stage | Runs | Notes |
+| --- | --- | --- |
+| `install` | `helm install` | Must come first; `version` is a release or `"branch"`, the working tree's chart and a build of it |
+| `upgrade` | `helm upgrade --reuse-values` | No `version` keeps the release: a values-only upgrade is a restart with new settings, as users make one |
+| `rollback` | `helm rollback` | The release Helm records, CRDs left as they are |
+
+`"branch"` follows the same rule as an upgrade's `to`: on a CLI built from a release it is that release. A
+`versions` range is checked against the first install and the last upgrade, and a run outside it skips the
+scenario with its reason.
+
+```cue
+"configs survive 1.11 -> branch -> a gate -> rollback": test.#HelmScenario & {
+	versions: {from: "<1.12.0-0"}
+	stages: [{
+		install: version: "1.11.0"
+		then: seed: _seed.#Steps
+	}, {
+		upgrade: version: "branch"
+		then: {
+			secrets: _legacy.#Unchanged
+			app:     _consumer.#Healthy
+		}
+	}, {
+		upgrade: values: featureGates: autoMigrateLegacyConfigs: true
+		then: adopted: test.#Eventually & {actual: _late.#Object, should: status: phase: "Available"}
+	}, {
+		rollback: {}
+		then: {
+			legacy: _legacy.#Unchanged
+			app:    _consumer.#Healthy
+		}
+	}]
+}
+```
+
+```mermaid
+flowchart LR
+  I["install 1.11.0<br/>hooks run"] --> T1["then: seed"]
+  T1 --> U1["upgrade to branch<br/>pre-upgrade hooks,<br/>new pod rolls out"]
+  U1 --> T2["then: unchanged,<br/>healthy"]
+  T2 --> U2["upgrade values<br/>gate on"]
+  U2 --> T3["then: adopted"]
+  T3 --> RB["rollback<br/>post-rollback hooks"]
+  RB --> T4["then: unchanged,<br/>healthy"]
+```
+
+A Helm scenario changes the whole install, so each gets a cluster of its own in a Helm lane, and costs far
+more than the other kinds: every stage waits for a real pod to roll out. It is for the chart's path, not for
+everyday definition tests, which want `#UpgradeScenario` and `#RestartScenario`.
+
+On KWOK, every pod in the release's namespace runs for real on the [container node](README.md#the-container-node),
+so Helm sees what it sees on any cluster: the controller's pod rolls out, hook Jobs run to completion, and
+webhooks are served through their Service.
+
+```mermaid
+flowchart LR
+  H["helm"] -->|install, upgrade, rollback| API["kube-apiserver<br/>(KWOK)"]
+  API -->|"egress: HTTP CONNECT<br/>over a Unix socket"| SQ["proxy on the<br/>cluster network"]
+  SQ --> SVC["webhook Service<br/>-> vela-core pod"]
+  SQ --> KL["node kubelet API<br/>logs, exec"]
+  subgraph node["container node (Docker network)"]
+    SVC
+    JOB["hook Jobs<br/>run to completion"]
+    CG["cluster-gateway pod"]
+  end
+  API -->|schedules| JOB
+```
+
+In the trial, KubeVela's own config upgrade job ran as these four stages on KWOK, its Go suite unchanged,
+with Helm v3.6.3 as CI pins it: 10 of 10 passed in about 7.5 minutes. `helm install` took 34s and the
+upgrade to the branch 80s, hooks included. It reproduced the chart's known rollback quirk exactly: the first
+rollback fails on `no ComponentDefinition with the name "cron-task"`, and the second, once the webhook
+configuration is deleted, brings back 1.11.0. With Helm v4 the first rollback fails differently, on
+server-side apply conflicts with the built-in definitions Job's field manager, which a scenario pinning its
+Helm version is how a team would catch.
+
 ### `controller`
 
 ```cue
@@ -864,7 +1011,7 @@ scenario with settings is skipped unless the cluster already runs with them.
 
 | Flag | Target | Tier |
 | --- | --- | --- |
-| `--kwok` (the default with `--e2e`) | KWOK clusters and vela-core controllers in Docker, made for the run and removed after it | E2E |
+| `--kwok` (the default with `--e2e`) | KWOK clusters and vela-core controllers in Docker, made for the run and removed after it; a container node runs the pods that must really run | E2E |
 | `--k3d` | A k3d cluster, made or reused, with KubeVela installed by Helm | Acceptance |
 | `--context`, `--kubeconfig` | A cluster you already have, with KubeVela installed; the current context alone is refused | Acceptance |
 
@@ -903,7 +1050,10 @@ both versions.
 | `--vela-version`, `--vela-core-image` | The controller release, or an image for a source build |
 | `--upgrade-from`, `--upgrade-to` | Versions for upgrade scenarios; `from` defaults to the pinned release, `to` to the CLI's when newer |
 | `--chart-repo`, `--image-registry` | Mirrors for the chart and images, for air-gapped setups |
-| `--max-memory`, `--max-cpu` | Memory and cores for clusters and controllers; default 4Gi and 80% of Docker's cores |
+| `--max-memory`, `--max-cpu` | Memory and cores for clusters and controllers; default 4Gi and 80% of the cores Docker has free, measured at start; a larger `--max-cpu` is capped at what is free, with a warning |
+| `--cpu-ceiling` | Back-pressure: while every container together is above this share of Docker's cores, new scenarios wait; default 0.9 |
+| `--shard i/N` | Runs the i-th of N parts of the plan, for CI matrix jobs; `--merge` joins their JSON reports |
+| `--helm-version` | The Helm a `#HelmScenario` runs; default the one the CLI vendors |
 | `--controllers-per-cluster`, `--cluster-inflight` | How much one cluster's API server takes: default 4 controllers and 120 scenarios in flight |
 | `--reserved-controllers` | Controllers kept up for the whole run; default one per version in use, or only the busiest version's when the budget cannot hold them all |
 
@@ -927,6 +1077,17 @@ FAIL  web_e2e_test.cue:12  web runs and scales with the scaler trait
 
 Trialled in Docker. On `--kwok` the runner turns a suite into clusters and controllers by
 itself; nobody writes a plan.
+
+```mermaid
+flowchart TB
+  F["*_e2e_test.cue files"] --> L["load and evaluate<br/>(--dry-run stops here)"]
+  L --> N["normalise settings<br/>against the chart's"]
+  N --> G["group by version<br/>and settings"]
+  G --> P["place: main controller,<br/>shard, own cluster,<br/>upgrade, restart, Helm lane"]
+  P --> S["schedule within<br/>memory and CPU budget<br/>(--plan stops here)"]
+  S --> R["run lanes in parallel"]
+  R --> REP["report (--json)"]
+```
 
 ### Grouping
 
@@ -989,8 +1150,26 @@ one does:
 ### Budget
 
 Clusters and controllers share one budget of memory (`--max-memory`) and cores (`--max-cpu`, by default 80% of
-Docker's). A unit starts only when both fit. Memory alone is not enough: a run that fitted in memory still
-starved every cluster of CPU, and timed out instead of failing.
+what Docker has free when the run starts). A unit starts only when both fit. Memory alone is not enough: a run
+that fitted in memory still starved every cluster of CPU, and timed out instead of failing. Free, not total:
+the runner samples what other containers are using (another cluster, a build) and books only the rest, since
+a developer's machine is rarely idle.
+
+Bookings are estimates, so the runner also watches what is really used. While every container together is
+above `--cpu-ceiling` of Docker's cores, new scenarios wait for a slot, though a cluster always keeps eight in
+flight so none stalls. The report says how long each lane was held.
+
+```mermaid
+flowchart LR
+  D["docker stats<br/>sampled twice"] --> F["free cores =<br/>total - others"]
+  F --> B["budget = 80% of free<br/>(--max-cpu capped at free)"]
+  B --> Q{"unit fits<br/>memory and cores?"}
+  Q -- yes --> ST["start cluster<br/>or controller"]
+  Q -- no --> W["queue"]
+  ST --> RUN["scenarios"]
+  M["all containers<br/>above 90%?"] -->|yes, and more than 8 in flight| H["hold new scenarios"]
+  H --> RUN
+```
 
 | | Uses | Starts |
 | --- | --- | --- |
@@ -1037,6 +1216,11 @@ From the trial: generated scenarios with the settings a real suite would have, o
 | 3,034 scenarios, 22 controllers on 19 clusters, 6 GB and 9.6 cores | 3,033 passed in 8m4s; the busiest cluster ran 935 scenarios in 6m |
 | The same suite on 8 clusters, with webhook replicas and webhooks failing closed | 3,035 passed in 10m5s |
 | 630 scenarios on a public CI runner's budget: 3.2 cores, `--max-cpu` enforced | 645 checks passed in 10m53s; peak 2.8 cores, 1.4 GB |
+| 5,040 scenarios, budget 8.7 of 12 cores (3.3 in use by another cluster), back-pressure on | 5,040 passed, 0 failed, in 19m17s; peak 8.1 cores |
+| The CI-sized suite again, with the free-CPU budget and back-pressure | 657 passed in 9m5s |
+| The upgrade lane alone, 149 scenarios | 149 passed in 2m48s |
+| KubeVela's config upgrade suite: direct swaps (1.11.0, branch, a gate restart, back to 1.11.0) | 10 of 10 in 6m9s; each swap 12 to 20s |
+| The same suite as a `#HelmScenario`: real Helm v3.6.3, every vela-system pod on the container node | 10 of 10 in about 7.5m; install 34s, upgrade 80s, rollback 20s |
 
 | | Cost |
 | --- | --- |
@@ -1045,6 +1229,7 @@ From the trial: generated scenarios with the settings a real suite would have, o
 | A vela-core controller | Ready in 1 to 5s, a shard in 1s; 90 to 190 MB; about 0.2 cores on average |
 | Upgrading a cluster's controller | 6 to 15s, once for all its upgrade scenarios |
 | Restarting a cluster's controller | 3 to 4s, once for all its restart scenarios |
+| A Helm stage on the container node | `helm install` 30 to 35s, `helm upgrade` to a new image 80 to 100s, `helm rollback` about 20s |
 
 What the trial taught the runner:
 
@@ -1056,6 +1241,9 @@ What the trial taught the runner:
 | A CPU budget | Eight clusters within the memory budget used all 12 cores and starved each other |
 | `failurePolicy: Fail` | Every webhook failed open: a request routed to a controller serving nothing was admitted unchecked |
 | A replica per shard's admission settings | Worker shards serve no webhooks; an authenticated app on a shard was admitted with no user recorded |
+| A wider pod limit on the KWOK node | The node's default 110 pods left an upgrade lane's held apps Pending: 43 failures in 5,000 |
+| Concurrent cleanup | An upgrade lane cleaned up one scenario at a time, about 4s each, and took 18 minutes |
+| A budget from free cores, and back-pressure | Another session's cluster used 2 to 3.6 cores; booking against total cores gave 8 etcd timeouts |
 
 What the defaults rest on: 1,500 generated scenarios on 6 GB and 9.6 cores, one setting changed per run.
 
@@ -1081,7 +1269,7 @@ KubeVela's own tests stay in Go, and these belong to them rather than to scenari
 | `#ControllerRestart` | [`test.#RestartScenario`](#testrestartscenario): surviving a restart is a scenario kind, done once for every scenario that shares it, like an upgrade. A restart in the middle of a spec, for vela-core's own caches, stays in the Go harness |
 | `#ControllerLogs` | The Go harness: the controller's log is KubeVela's to assert on |
 | `#Vela` | The Go suites, which test the CLI directly |
-| `#HelmInstall`, `#HelmUninstall` | The Go suites, which test Helm adoption |
+| `#HelmInstall`, `#HelmUninstall` | Installing, upgrading and rolling back a chart under test is [`test.#HelmScenario`](#testhelmscenario). Adopting a vanilla Helm release behind vela's back stays in the Go suites, with the Helm SDK |
 
 The Go suites use the same runner underneath: the KWOK and Docker clusters, grouping by settings, the budget.
 A Go spec declares its settings as a label (`Label("controller:EnableModuleComponent=false")`) instead of
