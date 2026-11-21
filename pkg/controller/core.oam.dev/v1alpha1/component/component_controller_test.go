@@ -1,0 +1,437 @@
+/*
+Copyright 2026 The KubeVela Authors.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+package component
+
+import (
+	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+	corev1 "k8s.io/api/core/v1"
+	kerrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/meta"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/client-go/tools/record"
+	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/envtest"
+
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/pkg/componentdispatch"
+	"github.com/oam-dev/kubevela/pkg/oam"
+	"github.com/oam-dev/kubevela/pkg/utils/common"
+)
+
+var testClient client.Client
+
+func TestMain(m *testing.M) {
+	if os.Getenv("KUBEBUILDER_ASSETS") == "" {
+		fmt.Fprintln(os.Stderr, "KUBEBUILDER_ASSETS is not set: run through `make test`, or export the path from `setup-envtest use -p path`")
+		os.Exit(1)
+	}
+	crds := filepath.Join("..", "..", "..", "..", "..", "charts", "vela-core", "crds")
+	env := &envtest.Environment{
+		CRDInstallOptions: envtest.CRDInstallOptions{Paths: []string{
+			filepath.Join(crds, "core.oam.dev_components.yaml"),
+			filepath.Join(crds, "core.oam.dev_resourcetrackers.yaml"),
+		}},
+		ErrorIfCRDPathMissing: true,
+	}
+	cfg, err := env.Start()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	testClient, err = client.New(cfg, client.Options{Scheme: common.Scheme})
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	code := m.Run()
+	_ = env.Stop()
+	os.Exit(code)
+}
+
+// hub stands in for the application-controller: it packages, signs and writes Components.
+type hub struct {
+	t       *testing.T
+	ns      string
+	signer  componentdispatch.Signer
+	keys    componentdispatch.TrustedKeys
+	reconc  *Reconciler
+	events  *record.FakeRecorder
+	cluster string
+}
+
+func newHub(t *testing.T) *hub {
+	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	require.NoError(t, err)
+	ns := strings.ToLower(strings.NewReplacer("/", "-", "_", "-").Replace(t.Name()))
+	if len(ns) > 60 {
+		ns = ns[:60]
+	}
+	ns = strings.Trim(ns, "-")
+	require.NoError(t, testClient.Create(context.Background(), &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: ns}}))
+	keys := componentdispatch.TrustedKeys{"hub-1": pub}
+	events := record.NewFakeRecorder(100)
+	return &hub{
+		t: t, ns: ns, cluster: "local",
+		signer: componentdispatch.Signer{KeyID: "hub-1", Key: priv},
+		keys:   keys,
+		events: events,
+		reconc: &Reconciler{Client: testClient, Keys: StaticKeys(keys), Cluster: "local", Recorder: events},
+	}
+}
+
+type rendered struct {
+	obj   *unstructured.Unstructured
+	role  string
+	trait string
+}
+
+func configMap(ns, name string, data map[string]interface{}) *unstructured.Unstructured {
+	return &unstructured.Unstructured{Object: map[string]interface{}{
+		"apiVersion": "v1", "kind": "ConfigMap",
+		"metadata": map[string]interface{}{"name": name, "namespace": ns},
+		"data":     data,
+	}}
+}
+
+// component packages the resources as revision rev, signs it, and returns it unwritten.
+func (h *hub) component(name string, rev int64, resources []rendered, mutate func(*v1alpha1.Component)) (*v1alpha1.Component, *corev1.Secret) {
+	objs := make([]*unstructured.Unstructured, 0, len(resources))
+	index := make([]v1alpha1.ComponentResource, 0, len(resources))
+	for _, r := range resources {
+		entry, err := componentdispatch.IndexEntry(r.obj)
+		require.NoError(h.t, err)
+		entry.Role, entry.Trait = r.role, r.trait
+		objs = append(objs, r.obj)
+		index = append(index, entry)
+	}
+	data, digest, err := componentdispatch.EncodePayload(objs)
+	require.NoError(h.t, err)
+	secret := &corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{Name: name + "-payload", Namespace: h.ns},
+		Data:       map[string][]byte{componentdispatch.PayloadKey: data},
+	}
+	c := &v1alpha1.Component{
+		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: h.ns},
+		Spec: v1alpha1.ComponentSpec{
+			Target:    v1alpha1.ComponentTarget{Cluster: h.cluster},
+			Revision:  rev,
+			Resources: index,
+			Health: v1alpha1.ComponentHealth{
+				Context: map[string]string{"name": name},
+				Workload: &v1alpha1.ComponentHealthSubject{HealthSnippets: v1alpha1.HealthSnippets{
+					HealthPolicy: `isHealth: context.output.data.ready == "yes"`,
+					CustomStatus: `message: "ready: \(context.output.data.ready)"`,
+				}},
+			},
+			StatusPaths: []v1alpha1.ComponentStatusPath{{Output: "output", Name: "ready", Path: ".data.ready"}},
+			Payload:     &v1alpha1.ComponentPayload{SecretRef: v1alpha1.ComponentSecretReference{Name: secret.Name}, Format: componentdispatch.PayloadFormat, SHA256: digest},
+		},
+	}
+	if mutate != nil {
+		mutate(c)
+	}
+	require.NoError(h.t, h.signer.Sign(c))
+	return c, secret
+}
+
+// dispatch writes the payload Secret, then the Component, as the hub does.
+func (h *hub) dispatch(c *v1alpha1.Component, secret *corev1.Secret) {
+	ctx := context.Background()
+	existing := &corev1.Secret{}
+	if err := testClient.Get(ctx, client.ObjectKeyFromObject(secret), existing); err == nil {
+		existing.Data = secret.Data
+		require.NoError(h.t, testClient.Update(ctx, existing))
+	} else {
+		require.True(h.t, kerrors.IsNotFound(err))
+		require.NoError(h.t, testClient.Create(ctx, secret))
+	}
+	current := &v1alpha1.Component{}
+	if err := testClient.Get(ctx, client.ObjectKeyFromObject(c), current); err == nil {
+		current.Spec = c.Spec
+		require.NoError(h.t, testClient.Update(ctx, current))
+		return
+	}
+	require.NoError(h.t, testClient.Create(ctx, c))
+}
+
+func (h *hub) reconcile(name string) ctrl.Result {
+	res, err := h.reconc.Reconcile(context.Background(), ctrl.Request{NamespacedName: types.NamespacedName{Namespace: h.ns, Name: name}})
+	require.NoError(h.t, err)
+	return res
+}
+
+// settle reconciles until nothing is left to do now, as requeues would.
+func (h *hub) settle(name string) {
+	for i := 0; i < 10; i++ {
+		if res := h.reconcile(name); !res.Requeue && res.RequeueAfter == 0 || res.RequeueAfter >= h.reconc.resync() {
+			return
+		}
+	}
+	h.t.Fatalf("component %s did not settle", name)
+}
+
+func (h *hub) get(name string) *v1alpha1.Component {
+	c := &v1alpha1.Component{}
+	require.NoError(h.t, testClient.Get(context.Background(), types.NamespacedName{Namespace: h.ns, Name: name}, c))
+	return c
+}
+
+func (h *hub) configMap(name string) *corev1.ConfigMap {
+	cm := &corev1.ConfigMap{}
+	err := testClient.Get(context.Background(), types.NamespacedName{Namespace: h.ns, Name: name}, cm)
+	if kerrors.IsNotFound(err) {
+		return nil
+	}
+	require.NoError(h.t, err)
+	return cm
+}
+
+func (h *hub) condition(name, condType string) *metav1.Condition {
+	return meta.FindStatusCondition(h.get(name).Status.Conditions, condType)
+}
+
+func (h *hub) expectEvent(substr string) {
+	for {
+		select {
+		case e := <-h.events.Events:
+			if strings.Contains(e, substr) {
+				return
+			}
+		default:
+			h.t.Fatalf("no event containing %q", substr)
+		}
+	}
+}
+
+func (h *hub) trackers(name string) []v1beta1.ResourceTracker {
+	rts := &v1beta1.ResourceTrackerList{}
+	require.NoError(h.t, testClient.List(context.Background(), rts, client.MatchingLabels{
+		oam.LabelOwnerKind: v1alpha1.ComponentKind, oam.LabelOwnerNamespace: h.ns, oam.LabelOwnerName: name,
+	}))
+	return rts.Items
+}
+
+func ready(h *hub, value string) []rendered {
+	return []rendered{{obj: configMap(h.ns, "settings", map[string]interface{}{"ready": value}), role: "output"}}
+}
+
+func TestAppliesAndReportsHealth(t *testing.T) {
+	h := newHub(t)
+	h.dispatch(h.component("backend", 1, ready(h, "yes"), nil))
+	h.settle("backend")
+
+	cm := h.configMap("settings")
+	require.NotNil(t, cm)
+	require.Equal(t, "yes", cm.Data["ready"])
+	require.Equal(t, v1alpha1.ComponentKind, cm.Labels[oam.LabelOwnerKind])
+	require.Equal(t, "backend", cm.Labels[oam.LabelOwnerName])
+
+	c := h.get("backend")
+	require.Contains(t, c.Finalizers, Finalizer)
+	require.EqualValues(t, 1, c.Status.ObservedRevision)
+	require.Equal(t, metav1.ConditionTrue, meta.FindStatusCondition(c.Status.Conditions, ConditionVerified).Status)
+	require.Equal(t, metav1.ConditionTrue, meta.FindStatusCondition(c.Status.Conditions, ConditionApplied).Status)
+	require.Equal(t, metav1.ConditionTrue, meta.FindStatusCondition(c.Status.Conditions, ConditionHealthy).Status)
+	require.NotNil(t, c.Status.Health)
+	require.True(t, c.Status.Health.Healthy)
+	require.Equal(t, "ready: yes", c.Status.Health.Message)
+	require.JSONEq(t, `{"ready":"yes"}`, string(c.Status.Outputs["output"].Raw))
+}
+
+func TestReportsUnhealthy(t *testing.T) {
+	h := newHub(t)
+	h.dispatch(h.component("backend", 1, ready(h, "no"), nil))
+	h.settle("backend")
+
+	c := h.get("backend")
+	require.False(t, c.Status.Health.Healthy)
+	require.Equal(t, metav1.ConditionFalse, meta.FindStatusCondition(c.Status.Conditions, ConditionHealthy).Status)
+	require.Equal(t, metav1.ConditionTrue, meta.FindStatusCondition(c.Status.Conditions, ConditionApplied).Status, "applied, just not healthy")
+}
+
+func TestRefusesWithoutApplying(t *testing.T) {
+	for name, tc := range map[string]struct {
+		prepare func(h *hub) (*v1alpha1.Component, *corev1.Secret)
+		reason  string
+	}{
+		"tampered after signing": {
+			prepare: func(h *hub) (*v1alpha1.Component, *corev1.Secret) {
+				c, s := h.component("backend", 1, ready(h, "yes"), nil)
+				c.Spec.Health.Workload.HealthPolicy = "isHealth: true"
+				return c, s
+			},
+			reason: ReasonBadSignature,
+		},
+		"signed by an untrusted key": {
+			prepare: func(h *hub) (*v1alpha1.Component, *corev1.Secret) {
+				_, other, err := ed25519.GenerateKey(rand.Reader)
+				require.NoError(h.t, err)
+				h.signer = componentdispatch.Signer{KeyID: "intruder", Key: other}
+				return h.component("backend", 1, ready(h, "yes"), nil)
+			},
+			reason: ReasonUntrustedKey,
+		},
+		"addressed to another cluster": {
+			prepare: func(h *hub) (*v1alpha1.Component, *corev1.Secret) {
+				h.cluster = "prod-use1"
+				return h.component("backend", 1, ready(h, "yes"), nil)
+			},
+			reason: ReasonWrongCluster,
+		},
+		"payload edited after signing": {
+			prepare: func(h *hub) (*v1alpha1.Component, *corev1.Secret) {
+				c, s := h.component("backend", 1, ready(h, "yes"), nil)
+				_, other := h.component("other", 1, ready(h, "edited"), nil)
+				s.Data = other.Data
+				return c, s
+			},
+			reason: ReasonPayloadMismatch,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newHub(t)
+			h.dispatch(tc.prepare(h))
+			h.settle("backend")
+
+			require.Nil(t, h.configMap("settings"), "nothing applied")
+			cond := h.condition("backend", ConditionVerified)
+			require.NotNil(t, cond)
+			require.Equal(t, metav1.ConditionFalse, cond.Status)
+			require.Equal(t, tc.reason, cond.Reason)
+			require.Zero(t, h.get("backend").Status.ObservedRevision)
+			h.expectEvent(tc.reason)
+		})
+	}
+}
+
+func TestRefusesAnOlderRevision(t *testing.T) {
+	h := newHub(t)
+	old, oldSecret := h.component("backend", 1, ready(h, "old"), nil)
+	h.dispatch(h.component("backend", 2, ready(h, "new"), nil))
+	h.settle("backend")
+
+	// replay revision 1, validly signed, and wipe the status that recorded revision 2
+	h.dispatch(old, oldSecret)
+	c := h.get("backend")
+	c.Status = v1alpha1.ComponentStatus{}
+	require.NoError(t, testClient.Status().Update(context.Background(), c))
+	h.settle("backend")
+
+	require.Equal(t, "new", h.configMap("settings").Data["ready"], "the replay was not applied")
+	cond := h.condition("backend", ConditionVerified)
+	require.Equal(t, metav1.ConditionFalse, cond.Status)
+	require.Equal(t, ReasonStaleRevision, cond.Reason)
+}
+
+func TestCollectsAResourceDroppedBetweenRevisions(t *testing.T) {
+	h := newHub(t)
+	both := append(ready(h, "yes"), rendered{obj: configMap(h.ns, "extra", nil), role: "outputs.extra"})
+	h.dispatch(h.component("backend", 1, both, nil))
+	h.settle("backend")
+	require.NotNil(t, h.configMap("extra"))
+
+	h.dispatch(h.component("backend", 2, ready(h, "yes"), nil))
+	h.settle("backend")
+	require.Nil(t, h.configMap("extra"))
+	require.NotNil(t, h.configMap("settings"))
+	require.EqualValues(t, 2, h.get("backend").Status.ObservedRevision)
+}
+
+func TestCorrectsDrift(t *testing.T) {
+	h := newHub(t)
+	h.dispatch(h.component("backend", 1, ready(h, "yes"), nil))
+	h.settle("backend")
+
+	cm := h.configMap("settings")
+	cm.Data["ready"] = "tampered"
+	require.NoError(t, testClient.Update(context.Background(), cm))
+	h.settle("backend")
+	require.Equal(t, "yes", h.configMap("settings").Data["ready"])
+}
+
+func TestABareDeleteLeavesResourcesInPlace(t *testing.T) {
+	h := newHub(t)
+	h.dispatch(h.component("backend", 1, ready(h, "yes"), nil))
+	h.settle("backend")
+	require.NotEmpty(t, h.trackers("backend"))
+
+	require.NoError(t, testClient.Delete(context.Background(), h.get("backend")))
+	h.settle("backend")
+
+	err := testClient.Get(context.Background(), types.NamespacedName{Namespace: h.ns, Name: "backend"}, &v1alpha1.Component{})
+	require.True(t, kerrors.IsNotFound(err), "the finalizer was released")
+	cm := h.configMap("settings")
+	require.NotNil(t, cm, "resources stay without a signed tombstone")
+	require.Equal(t, "backend", cm.Labels[oam.LabelOwnerName], "still marked as the Component's")
+	require.Empty(t, h.trackers("backend"), "trackers go, so the hub can recreate the Component")
+	h.expectEvent("settings")
+
+	// the hub recreates it: the new Component takes the resources back
+	h.dispatch(h.component("backend", 2, ready(h, "yes"), nil))
+	h.settle("backend")
+	require.Equal(t, metav1.ConditionTrue, h.condition("backend", ConditionApplied).Status)
+}
+
+func TestATombstoneCollectsEverything(t *testing.T) {
+	h := newHub(t)
+	h.dispatch(h.component("backend", 1, ready(h, "yes"), nil))
+	h.settle("backend")
+
+	h.dispatch(h.component("backend", 2, nil, func(c *v1alpha1.Component) {
+		c.Spec.Delete = true
+		c.Spec.Payload = nil
+		c.Spec.Health = v1alpha1.ComponentHealth{}
+		c.Spec.StatusPaths = nil
+	}))
+	h.settle("backend")
+	require.Nil(t, h.configMap("settings"), "collected on the tombstone, before the delete")
+
+	require.NoError(t, testClient.Delete(context.Background(), h.get("backend")))
+	h.settle("backend")
+	err := testClient.Get(context.Background(), types.NamespacedName{Namespace: h.ns, Name: "backend"}, &v1alpha1.Component{})
+	require.True(t, kerrors.IsNotFound(err))
+	require.Empty(t, h.trackers("backend"))
+}
+
+func TestStatusPathsCanReadNestedFields(t *testing.T) {
+	h := newHub(t)
+	h.dispatch(h.component("backend", 1, ready(h, "yes"), func(c *v1alpha1.Component) {
+		c.Spec.StatusPaths = append(c.Spec.StatusPaths,
+			v1alpha1.ComponentStatusPath{Output: "output", Name: "name", Path: ".metadata.name"},
+			v1alpha1.ComponentStatusPath{Output: "output", Name: "missing", Path: ".status.nothing"},
+		)
+	}))
+	h.settle("backend")
+	var got map[string]interface{}
+	require.NoError(t, json.Unmarshal(h.get("backend").Status.Outputs["output"].Raw, &got))
+	require.Equal(t, map[string]interface{}{"ready": "yes", "name": "settings"}, got, "a missing field is left out")
+}
+
