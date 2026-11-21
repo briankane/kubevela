@@ -116,9 +116,6 @@ func TestManyDefinitionsInOneFile(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, ok)
 	require.Len(t, files, 3)
-	// Conversion only: syntax lowering needs params written out as a struct.
-	structured.Mode = structured.Conversion
-	defer func() { structured.Mode = structured.Lowering }()
 	{
 		for name, src := range files {
 			t.Run(name, func(t *testing.T) {
@@ -152,8 +149,6 @@ let common = {replicas: {type: int & >0, default: 0}}
 a: definition.#Trait & {description: "a", params: common, patch: spec: replicas: params.replicas.value}
 b: definition.#Trait & {description: "b", params: common}
 `
-	structured.Mode = structured.Conversion
-	defer func() { structured.Mode = structured.Lowering }()
 	files, _, err := structured.Split(src)
 	require.NoError(t, err)
 	for name, f := range files {

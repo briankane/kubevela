@@ -481,19 +481,12 @@ func ValidDefinitionTypes() []string {
 
 // FromCUEString converts cue string into Definition
 func (def *Definition) FromCUEString(cueString string, _ *rest.Config) error {
-	lower := structured.Lower
-	if structured.Mode == structured.Conversion {
-		lower = func(src string) (string, bool, error) { return structured.Convert(src, compileDefinition) }
-	}
-	lowered, ok, err := lower(cueString)
+	converted, ok, err := structured.Convert(cueString, compileDefinition)
 	if ok {
 		if err != nil {
 			return err
 		}
-		if err := checkStructured(cueString); err != nil {
-			return err
-		}
-		cueString = lowered
+		cueString = converted
 	}
 	f, err := parser.ParseFile("-", cueString, parser.ParseComments)
 	if err != nil {
@@ -567,20 +560,6 @@ func (def *Definition) FromCUEString(cueString string, _ *rest.Config) error {
 
 func compileDefinition(src string) (cue.Value, error) {
 	return providers.DefaultCompiler.Get().CompileStringWithOptions(context.Background(), src, cuex.DisableResolveProviderFunctions{})
-}
-
-// checkStructured checks a definition written against vela/definition with the
-// schema, before lowering discards the schema's types.
-func checkStructured(src string) error {
-	withContext, err := structured.WithContext(src)
-	if err != nil {
-		return err
-	}
-	v, err := providers.DefaultCompiler.Get().CompileStringWithOptions(context.Background(), withContext, cuex.DisableResolveProviderFunctions{})
-	if err != nil {
-		return err
-	}
-	return v.Validate()
 }
 
 // SearchDefinition search the Definition in k8s by traversing all possible results across types or namespaces

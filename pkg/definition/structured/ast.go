@@ -1,0 +1,170 @@
+/*
+Copyright 2026 The KubeVela Authors.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+// Package structured turns a definition written against the vela/definition
+// schema into the header-and-template form every other part of KubeVela reads.
+package structured
+
+import (
+	_ "embed"
+	"fmt"
+	"sort"
+	"strings"
+
+	"cuelang.org/go/cue/ast"
+	"cuelang.org/go/cue/ast/astutil"
+	"cuelang.org/go/cue/literal"
+)
+
+// Schema is the vela/definition package.
+//
+//go:embed schema.cue
+var Schema string
+
+// PackageName is the name the schema is registered under, imported as vela/definition.
+const PackageName = "definition"
+
+const importPath = "vela/" + PackageName
+
+// kinds maps each role's schema type to its directory under schemas/.
+var kinds = map[string]string{
+	"#Component":    "component",
+	"#Trait":        "trait",
+	"#Policy":       "policy",
+	"#WorkflowStep": "workflowstep",
+	"#Source":       "source",
+}
+
+func definitionImport(f *ast.File) string {
+	for _, spec := range f.Imports {
+		if path, err := literal.Unquote(spec.Path.Value); err == nil && path == importPath {
+			if spec.Name != nil {
+				return spec.Name.Name
+			}
+			return PackageName
+		}
+	}
+	return ""
+}
+
+// closure is decls preceded by the members of pool they read, transitively,
+// in pool order.
+func closure(pool, decls []ast.Decl) []ast.Decl {
+	need := map[string]bool{}
+	for _, d := range decls {
+		for n := range references(d) {
+			need[n] = true
+		}
+	}
+	for changed := true; changed; {
+		changed = false
+		for _, p := range pool {
+			if n := declName(p); need[n] {
+				for r := range references(p) {
+					if !need[r] {
+						need[r], changed = true, true
+					}
+				}
+			}
+		}
+	}
+	var out []ast.Decl
+	for _, p := range pool {
+		if need[declName(p)] {
+			out = append(out, p)
+		}
+	}
+	return append(out, decls...)
+}
+
+func declName(d ast.Decl) string {
+	switch d := d.(type) {
+	case *ast.LetClause:
+		return d.Ident.Name
+	case *ast.Field:
+		return labelName(d.Label)
+	}
+	return ""
+}
+
+// references are the identifiers n reads, labels and selectors aside.
+func references(n ast.Node) map[string]bool {
+	refs := map[string]bool{}
+	astutil.Apply(n, func(c astutil.Cursor) bool {
+		id, ok := c.Node().(*ast.Ident)
+		if !ok {
+			return true
+		}
+		switch p := c.Parent().Node().(type) {
+		case *ast.Field:
+			if p.Label == id {
+				return true
+			}
+		case *ast.SelectorExpr:
+			if p.Sel == id {
+				return true
+			}
+		case *ast.LetClause:
+			if p.Ident == id {
+				return true
+			}
+		}
+		refs[id.Name] = true
+		return true
+	}, nil)
+	return refs
+}
+
+func usedImports(specs []*ast.ImportSpec, decls []ast.Decl) []*ast.ImportSpec {
+	used := map[string]bool{}
+	for _, d := range decls {
+		for n := range references(d) {
+			used[n] = true
+		}
+	}
+	var out []*ast.ImportSpec
+	for _, s := range specs {
+		name := ""
+		if s.Name != nil {
+			name = s.Name.Name
+		} else if p, err := literal.Unquote(s.Path.Value); err == nil {
+			name = p[strings.LastIndex(p, "/")+1:]
+		}
+		if used[name] {
+			out = append(out, &ast.ImportSpec{Name: s.Name, Path: s.Path})
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].Path.Value < out[j].Path.Value })
+	return out
+}
+
+// rewriteParams turns params.<name>.value into parameter.<name> across the
+// definition, and refuses any other read of params.
+
+func isDefinition(l ast.Label) bool { return strings.HasPrefix(labelName(l), "#") }
+
+func labelName(l ast.Label) string {
+	switch l := l.(type) {
+	case *ast.Ident:
+		return l.Name
+	case *ast.BasicLit:
+		if s, err := literal.Unquote(l.Value); err == nil {
+			return s
+		}
+		return l.Value
+	}
+	return fmt.Sprintf("%T", l)
+}

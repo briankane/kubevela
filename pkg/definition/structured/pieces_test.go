@@ -106,8 +106,6 @@ web: Web & {description: "A web app."}
 `
 
 func TestPieces(t *testing.T) {
-	structured.Mode = structured.Conversion
-	defer func() { structured.Mode = structured.Lowering }()
 	files, ok, err := structured.Split(pieces)
 	require.NoError(t, err)
 	require.True(t, ok)
@@ -172,8 +170,6 @@ func TestPieces(t *testing.T) {
 
 // A mistake inside a piece is refused, naming the piece.
 func TestPieceMistakeRefused(t *testing.T) {
-	structured.Mode = structured.Conversion
-	defer func() { structured.Mode = structured.Lowering }()
 	src := `
 import "vela/definition"
 #Bad: definition.#Output & {resouce: {apiVersion: "v1", kind: "Secret"}}
@@ -189,8 +185,6 @@ c: definition.#Component & {
 
 // A #definition mixin closes everything in it, so extending its resource is refused.
 func TestClosedMixin(t *testing.T) {
-	structured.Mode = structured.Conversion
-	defer func() { structured.Mode = structured.Lowering }()
 	src := `
 import "vela/definition"
 #Base: definition.#Component & {

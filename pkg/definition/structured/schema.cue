@@ -55,21 +55,31 @@ package definition
 	details?: [string]: _
 }
 
+// #Program is what a workflow step or source runs: its fields become the
+// template's top-level fields, which the workflow engine reads.
+#Program: {...}
+
 // #Context is open: the controller fills it at render time.
 #Context: {...} @go(-)
 
-#Common: {
+// #Base is what every role has.
+#Base: {
 	description!: string
 	alias?:       string
 	labels?: [string]:      string
 	annotations?: [string]: string
-	extends?:  string
-	abstract?: bool @go(,optional=nillable)
-	params:   #Params
-	outputs?: #Outputs
-	status?: #Status
+	params: #Params
 	// attributes is passed through to the definition's spec as written.
 	attributes?: {...}
+}
+
+// #Common is what the roles rendering resources share.
+#Common: {
+	#Base
+	extends?:  string
+	abstract?: bool @go(,optional=nillable)
+	outputs?:  #Outputs
+	status?:   #Status
 }
 
 #Component: {
@@ -88,4 +98,39 @@ package definition
 	patch?: {...}
 	patchOutputs?: [string]: {...}
 	errors?: [...string] @go(,type=any)
+}
+
+#Policy: {
+	#Base
+	manageHealthCheck?: bool @go(,optional=nillable)
+	// scope Application makes the policy transform the Application through output.
+	scope?:    "Application"
+	global?:   bool @go(,optional=nillable)
+	priority?: int  @go(,optional=nillable)
+	// enabled, if given, decides whether an Application-scoped policy applies.
+	enabled?: bool @go(,type=any)
+	output?: {...}
+	// ctx is the shape of what output.ctx sets, read as context.custom.
+	ctx?:    {...}
+	status?: #Status
+}
+
+#WorkflowStep: {
+	#Base
+	// category and scope are shown as the category annotation and scope label.
+	category?: string
+	scope?:    string
+	run?:      #Program
+}
+
+#Source: {
+	#Base
+	// schema is the shape of the source's output.
+	schema!: {...}
+	storage?: {
+		storageTTL?:     string
+		onStaleFailure?: string
+	}
+	// run computes output, which must match schema.
+	run?: #Program
 }

@@ -23,7 +23,6 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 
 	"github.com/oam-dev/kubevela/pkg/definition"
-	"github.com/oam-dev/kubevela/pkg/definition/structured"
 )
 
 // Mistakes today's format accepts in silence are refused.
@@ -56,8 +55,7 @@ d: definition.#Component & {
 	outputs: o: {resouce: {apiVersion: "v1", kind: "Secret"}}
 }`, "resouce"},
 	}
-	for _, mode := range []structured.Strategy{structured.Lowering, structured.Conversion} {
-		structured.Mode = mode
+	{
 		for name, c := range cases {
 			t.Run(name, func(t *testing.T) {
 				def := &definition.Definition{Unstructured: unstructured.Unstructured{}}
@@ -65,5 +63,4 @@ d: definition.#Component & {
 			})
 		}
 	}
-	structured.Mode = structured.Lowering
 }

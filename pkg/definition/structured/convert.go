@@ -20,6 +20,7 @@ import (
 	"embed"
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"strings"
 
 	"cuelang.org/go/cue"
@@ -30,28 +31,22 @@ import (
 	"cuelang.org/go/cue/token"
 )
 
-// Strategy is how a vela/definition definition becomes the stored form.
-type Strategy int
-
-const (
-	// Lowering rewrites the definition's syntax in Go.
-	Lowering Strategy = iota
-	// Conversion keeps the definition as written and appends the schema's CUE
-	// conversions, which compute what the controller reads.
-	Conversion
-)
-
-// Mode selects the strategy FromCUEString uses.
-var Mode = Lowering
-
-// schemas stands in for DefinitionSchema objects: per kind, the authoring
-// schema, the header conversion and the render conversion.
+// schemas stands in for DefinitionSchema objects: per role, the header and
+// render conversions.
 //
 //go:embed schemas
 var schemas embed.FS
 
 // Compile evaluates a CUE program with the packages definitions may import.
 type Compile func(src string) (cue.Value, error)
+
+// programRoles run a program: their run field's members are lifted to the
+// template's top level, where the workflow engine finds tasks by path.
+var programRoles = map[string]bool{"workflowstep": true, "source": true}
+
+// schemaPreamble is the package clause and file attributes, which cannot
+// appear inside the template.
+var schemaPreamble = regexp.MustCompile(`(?m)^(package \w+|@go\(.*\))\s*$`)
 
 // Convert returns src in the header-and-template form, computed by the
 // schema's conversions, and ok false when src is not written against
@@ -65,7 +60,7 @@ func Convert(src string, compile Compile) (string, bool, error) {
 	if alias == "" {
 		return "", false, nil
 	}
-	l := &lowering{alias: alias}
+	var imports []*ast.ImportSpec
 	var name ast.Label
 	var body ast.Expr
 	var top []ast.Decl
@@ -74,7 +69,7 @@ func Convert(src string, compile Compile) (string, bool, error) {
 		case *ast.ImportDecl:
 			for _, s := range d.Specs {
 				if p, _ := unquote(s.Path.Value); p != importPath {
-					l.imports = append(l.imports, s)
+					imports = append(imports, s)
 				}
 			}
 		case *ast.LetClause:
@@ -93,11 +88,18 @@ func Convert(src string, compile Compile) (string, bool, error) {
 	if body == nil {
 		return "", true, fmt.Errorf("imports %s but declares no definition", importPath)
 	}
-	kind, ok := kindOf(body, alias, topDefinitions(top), nil)
+	role, ok := kindOf(body, alias, topDefinitions(top), nil)
 	if !ok {
-		return "", true, fmt.Errorf("%s: not a %s.#Component or %s.#Trait, directly or through a let or #definition", labelName(name), alias, alias)
+		return "", true, fmt.Errorf("%s: not a role of %s, directly or through a let or #definition", labelName(name), importPath)
 	}
-	l.kind = kind
+	kind := kinds[role]
+	for _, d := range append(top, body) {
+		requalify(d, alias)
+	}
+	var run []ast.Decl
+	if programRoles[kind] {
+		run = liftRun(body)
+	}
 
 	part := func(p string) string {
 		bs, err := schemas.ReadFile("schemas/" + p)
@@ -106,12 +108,9 @@ func Convert(src string, compile Compile) (string, bool, error) {
 		}
 		return string(bs) + "\n"
 	}
-	imports, err := nodeText(&ast.File{Decls: []ast.Decl{&ast.ImportDecl{Lparen: token.Blank.Pos(), Specs: l.imports, Rparen: token.Newline.Pos()}}})
-	if err != nil || len(l.imports) == 0 {
-		imports = ""
-	}
-	for _, d := range append(top, body) {
-		unqualify(d, alias)
+	importText, err := nodeText(&ast.File{Decls: []ast.Decl{&ast.ImportDecl{Lparen: token.Blank.Pos(), Specs: imports, Rparen: token.Newline.Pos()}}})
+	if err != nil || len(imports) == 0 {
+		importText = ""
 	}
 	topText, err := nodeText(&ast.File{Decls: top})
 	if err != nil {
@@ -121,18 +120,33 @@ func Convert(src string, compile Compile) (string, bool, error) {
 	if err != nil {
 		return "", true, err
 	}
-	program := part("common.cue") + part(l.kind+"/schema.cue") + topText + "\n" +
-		"_def: #Definition & " + bodyText + "\n" + part("wire.cue")
+	// The schema is bound to a let, so none of its names share the file's scope.
+	program := "let " + schemaLet + " = {\n" + schemaPreamble.ReplaceAllString(Schema, "") + "}\n" + topText + "\n" +
+		"_def: " + schemaLet + "." + role + " & " + bodyText + "\n" + part("wire.cue")
+	if run != nil {
+		runText, err := nodeText(&ast.File{Decls: run})
+		if err != nil {
+			return "", true, err
+		}
+		program += "let params = _def.params\n" + runText + "\n"
+	}
 
-	hv, err := compile(imports + "\n" + program + part(l.kind+"/header.cue") + "context: {...}\n")
+	hv, err := compile(importText + "\n" + program + part(kind+"/header.cue") + "context: {...}\n")
 	if err != nil {
 		return "", true, fmt.Errorf("%s: %w", labelName(name), err)
+	}
+	def := hv.LookupPath(cue.MakePath(cue.Hid("_def", "_")))
+	if err := def.Validate(); err != nil {
+		return "", true, fmt.Errorf("%s: %w", labelName(name), err)
+	}
+	if programRoles[kind] && def.LookupPath(cue.ParsePath("run")).Exists() {
+		return "", true, fmt.Errorf("%s: run must be written in the definition itself, not taken from a let or #definition", labelName(name))
 	}
 	var header map[string]any
 	if err := hv.LookupPath(cue.ParsePath("header")).Decode(&header); err != nil {
 		return "", true, fmt.Errorf("%s: evaluating the header: %w", labelName(name), err)
 	}
-	if st := statusPrograms(hv, imports+"\n"+program); len(st) > 0 {
+	if st := statusPrograms(hv, importText+"\n"+program); len(st) > 0 {
 		attrs, _ := header["attributes"].(map[string]any)
 		if attrs == nil {
 			attrs = map[string]any{}
@@ -149,8 +163,36 @@ func Convert(src string, compile Compile) (string, bool, error) {
 		return "", true, err
 	}
 	nameText = strings.TrimSuffix(strings.TrimSpace(nameText), "null")
-	out := imports + "\n" + nameText + string(hj) + "\ntemplate: {\n" + program + part(l.kind+"/render.cue") + "}\n"
+	out := importText + "\n" + nameText + string(hj) + "\ntemplate: {\n" + program + part(kind+"/render.cue") + "}\n"
 	return out, true, nil
+}
+
+// liftRun removes the run field from the definition's own struct literals and
+// returns its members.
+func liftRun(v ast.Expr) []ast.Decl {
+	switch v := v.(type) {
+	case *ast.BinaryExpr:
+		if r := liftRun(v.X); r != nil {
+			return r
+		}
+		return liftRun(v.Y)
+	case *ast.ParenExpr:
+		return liftRun(v.X)
+	case *ast.StructLit:
+		for i, e := range v.Elts {
+			f, ok := e.(*ast.Field)
+			if !ok || labelName(f.Label) != "run" {
+				continue
+			}
+			s, ok := f.Value.(*ast.StructLit)
+			if !ok {
+				return nil
+			}
+			v.Elts = append(v.Elts[:i:i], v.Elts[i+1:]...)
+			return s.Elts
+		}
+	}
+	return nil
 }
 
 // statusPrograms are the status snippets the controller evaluates on their
@@ -167,7 +209,7 @@ func statusPrograms(v cue.Value, program string) map[string]any {
 	return out
 }
 
-// kindOf is the role v declares: <alias>.#Component or <alias>.#Trait, either
+// kindOf is the schema type of the role v declares, such as #Component, either
 // side of an &, directly or through a let or #definition of the file.
 func kindOf(v ast.Expr, alias string, defs map[string]ast.Expr, seen map[string]bool) (string, bool) {
 	switch v := v.(type) {
@@ -183,8 +225,8 @@ func kindOf(v ast.Expr, alias string, defs map[string]ast.Expr, seen map[string]
 		return kindOf(v.X, alias, defs, seen)
 	case *ast.SelectorExpr:
 		if x, ok := v.X.(*ast.Ident); ok && x.Name == alias {
-			k, ok := kinds[labelName(v.Sel)]
-			return k, ok
+			_, ok := kinds[labelName(v.Sel)]
+			return labelName(v.Sel), ok
 		}
 	case *ast.Ident:
 		if d, ok := defs[v.Name]; ok && !seen[v.Name] {
@@ -213,16 +255,17 @@ func topDefinitions(decls []ast.Decl) map[string]ast.Expr {
 	return out
 }
 
-// unqualify turns <alias>.#X into #X: the conversion declares the schema's
-// types itself, since the stored template cannot import vela/definition.
-func unqualify(n ast.Node, alias string) {
+// schemaLet names the schema in the stored template, which cannot import
+// vela/definition and whose let cannot share a name with any schema field.
+const schemaLet = "velaDefinition"
+
+// requalify turns <alias>.X into the schema's let.
+func requalify(n ast.Node, alias string) {
 	astutil.Apply(n, func(c astutil.Cursor) bool {
-		sel, ok := c.Node().(*ast.SelectorExpr)
-		if !ok {
-			return true
-		}
-		if x, ok := sel.X.(*ast.Ident); ok && x.Name == alias && isDefinition(sel.Sel) {
-			c.Replace(ast.NewIdent(labelName(sel.Sel)))
+		if sel, ok := c.Node().(*ast.SelectorExpr); ok {
+			if x, ok := sel.X.(*ast.Ident); ok && x.Name == alias {
+				sel.X = ast.NewIdent(schemaLet)
+			}
 		}
 		return true
 	}, nil)

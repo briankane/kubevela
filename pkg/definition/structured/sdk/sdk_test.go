@@ -27,7 +27,6 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	"github.com/oam-dev/kubevela/pkg/definition/cuetest"
-	"github.com/oam-dev/kubevela/pkg/definition/structured"
 	"github.com/oam-dev/kubevela/pkg/definition/structured/sdk"
 )
 
@@ -38,7 +37,7 @@ func TestMain(m *testing.M) {
 }
 
 // A definition written in Go against the generated types emits CUE that
-// passes the shipped definition's own tests, under both strategies.
+// passes the shipped definition's own tests.
 func TestGoWrittenDefinitions(t *testing.T) {
 	for name, build := range map[string]func() (sdk.Trait, sdk.File){"expose": expose} {
 		def, file := build()
@@ -47,8 +46,7 @@ func TestGoWrittenDefinitions(t *testing.T) {
 		if os.Getenv("SHOW") != "" {
 			t.Log(src)
 		}
-		for _, mode := range []structured.Strategy{structured.Lowering, structured.Conversion} {
-			structured.Mode = mode
+		{
 			dir := t.TempDir()
 			require.NoError(t, os.WriteFile(filepath.Join(dir, name+".cue"), []byte(src), 0o600))
 			shippedTest, err := os.ReadFile(filepath.Join("../../../../vela-templates/definitions/internal/trait", name+"_test.cue"))
@@ -64,8 +62,7 @@ func TestGoWrittenDefinitions(t *testing.T) {
 				}
 				ran += len(s.Cases)
 			}
-			t.Logf("%s, strategy %d: %d shipped cases pass", name, mode, ran)
+			t.Logf("%s: %d shipped cases pass", name, ran)
 		}
-		structured.Mode = structured.Lowering
 	}
 }
