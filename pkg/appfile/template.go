@@ -20,6 +20,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	v2engine "github.com/oam-dev/kubevela/pkg/definition/structured/engine"
 	"strings"
 
 	"github.com/kubevela/pkg/multicluster"
@@ -232,6 +233,22 @@ func loadDefinition(ctx context.Context, cli client.Client, name, kind string) (
 		return nil, errors.Errorf("definition %s is a %s, not a %s", name, header.Type, kind)
 	}
 	return &Template{Definition: d, CapabilityCategory: types.CUECategory, Reference: header.Attributes.Workload}, nil
+}
+
+// v2StepDefinition is a Definitions 2.0 step as the WorkflowStepDefinition an
+// ApplicationRevision records: its prepared program as the template.
+func v2StepDefinition(d *v2alpha1.Definition) (*v1beta1.WorkflowStepDefinition, error) {
+	program, err := v2engine.Program(&d.Spec)
+	if err != nil {
+		return nil, errors.WithMessagef(err, "prepare definition %s", d.Name)
+	}
+	return &v1beta1.WorkflowStepDefinition{
+		TypeMeta:   metav1.TypeMeta{APIVersion: v1beta1.SchemeGroupVersion.String(), Kind: v1beta1.WorkflowStepDefinitionKind},
+		ObjectMeta: metav1.ObjectMeta{Name: d.Name, Namespace: d.Namespace},
+		Spec: v1beta1.WorkflowStepDefinitionSpec{
+			Schematic: &common.Schematic{CUE: &common.CUE{Template: program}},
+		},
+	}, nil
 }
 
 // LoadTemplateFromRevision will load Definition template from app revision

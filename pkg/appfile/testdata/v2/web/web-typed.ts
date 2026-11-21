@@ -20,7 +20,9 @@ console.log(component({
     kind: "Deployment",
     spec: {
       replicas: p.replicas,
+      selector: { matchLabels: { "app.oam.dev/component": ctx.name } },
       template: {
+        metadata: { labels: { "app.oam.dev/component": ctx.name } },
         spec: {
           containers: [{
             name: ctx.name,

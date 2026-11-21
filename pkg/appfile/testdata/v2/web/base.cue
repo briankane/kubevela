@@ -18,6 +18,8 @@ _Web: definition.#Component & {
 	workload: resource: {
 		apiVersion: "apps/v1"
 		kind:       "Deployment"
+		spec: selector: matchLabels: "app.oam.dev/component": context.name
+		spec: template: metadata: labels: "app.oam.dev/component": context.name
 		spec: template: spec: containers: [{
 			name:  context.name
 			image: params.image.value

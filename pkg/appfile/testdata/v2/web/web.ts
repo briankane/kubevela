@@ -21,7 +21,8 @@ function web(description: string, params: Params, spec: Record<string, unknown>)
         kind: "Deployment",
         spec: {
           ...spec,
-          template: { spec: { containers: [{
+          selector: { matchLabels: { "app.oam.dev/component": ctx.name } },
+          template: { metadata: { labels: { "app.oam.dev/component": ctx.name } }, spec: { containers: [{
             name: ctx.name,
             image: param("image"),
             ports: [{ containerPort: param("port") }],

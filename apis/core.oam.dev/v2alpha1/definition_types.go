@@ -17,8 +17,6 @@ limitations under the License.
 package v2alpha1
 
 import (
-	"encoding/json"
-
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 )
@@ -26,6 +24,9 @@ import (
 // Definition is a definition as data: written in any language against the
 // vela/definition schema and rendered by the Definitions 2.0 engine.
 // +kubebuilder:object:root=true
+// +kubebuilder:resource:shortName=def2,categories=oam
+// +kubebuilder:printcolumn:name="KIND",type=string,JSONPath=".spec.header.type"
+// +kubebuilder:printcolumn:name="DESCRIPTION",type=string,JSONPath=".spec.header.description"
 type Definition struct {
 	metav1.TypeMeta   `json:",inline"`
 	metav1.ObjectMeta `json:"metadata,omitempty"`
@@ -85,27 +86,4 @@ var (
 
 func init() {
 	SchemeBuilder.Register(&Definition{}, &DefinitionList{})
-}
-
-// The deep copies round-trip through JSON: the spec is plain data. A real API
-// would generate them.
-
-// DeepCopyObject copies d.
-func (d *Definition) DeepCopyObject() runtime.Object { return jsonCopy(d, &Definition{}) }
-
-// DeepCopyObject copies l.
-func (l *DefinitionList) DeepCopyObject() runtime.Object { return jsonCopy(l, &DefinitionList{}) }
-
-// DeepCopy copies d.
-func (d *Definition) DeepCopy() *Definition { return jsonCopy(d, &Definition{}).(*Definition) }
-
-func jsonCopy(from, to runtime.Object) runtime.Object {
-	bs, err := json.Marshal(from)
-	if err != nil {
-		panic(err)
-	}
-	if err := json.Unmarshal(bs, to); err != nil {
-		panic(err)
-	}
-	return to
 }

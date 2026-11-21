@@ -15,8 +15,12 @@ limitations under the License.
 */
 
 // Package v2alpha1 is Definitions 2.0: one Definition kind for every role,
-// holding the definition as data.
-// +groupName=core.oam.dev
+// holding the definition as data. Its group is its own: core.oam.dev's
+// Definition is kubevela/pkg's internal definition storage, and
+// controller-gen merges the versions of one group and kind across every
+// package it loads.
+// +groupName=definition.oam.dev
+// +kubebuilder:object:generate=true
 package v2alpha1
 
 import (
@@ -25,8 +29,8 @@ import (
 )
 
 var (
-	// SchemeGroupVersion is core.oam.dev/v2alpha1.
-	SchemeGroupVersion = schema.GroupVersion{Group: "core.oam.dev", Version: "v2alpha1"}
+	// SchemeGroupVersion is definition.oam.dev/v2alpha1.
+	SchemeGroupVersion = schema.GroupVersion{Group: "definition.oam.dev", Version: "v2alpha1"}
 	// SchemeBuilder registers this package's types.
 	SchemeBuilder = &scheme.Builder{GroupVersion: SchemeGroupVersion}
 	// AddToScheme registers this package's types to a scheme.

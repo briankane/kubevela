@@ -1,0 +1,133 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.22.0
+  name: definitions.definition.oam.dev
+spec:
+  group: definition.oam.dev
+  names:
+    categories:
+    - oam
+    kind: Definition
+    listKind: DefinitionList
+    plural: definitions
+    shortNames:
+    - def2
+    singular: definition
+  scope: Namespaced
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .spec.header.type
+      name: KIND
+      type: string
+    - jsonPath: .spec.header.description
+      name: DESCRIPTION
+      type: string
+    name: v2alpha1
+    schema:
+      openAPIV3Schema:
+        description: |-
+          Definition is a definition as data: written in any language against the
+          vela/definition schema and rendered by the Definitions 2.0 engine.
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: |-
+              DefinitionSpec is the definition as data: its header, parameters in
+              declared order, the runtime slots it feeds, and its logic as CUE source.
+              Types and defaults are CUE source as written.
+            properties:
+              body:
+                description: Body is the definition itself, read against the role's
+                  schema type.
+                type: string
+              header:
+                description: Header is the definition's header, from the schema's
+                  +header markers.
+                type: object
+                x-kubernetes-preserve-unknown-fields: true
+              imports:
+                items:
+                  type: string
+                type: array
+              name:
+                type: string
+              params:
+                items:
+                  description: DefinitionParam is one parameter.
+                  properties:
+                    default:
+                      type: string
+                    description:
+                      type: string
+                    final:
+                      type: boolean
+                    hidden:
+                      type: boolean
+                    immutable:
+                      type: boolean
+                    name:
+                      type: string
+                    optional:
+                      type: boolean
+                    required:
+                      type: boolean
+                    short:
+                      type: string
+                    type:
+                      type: string
+                  required:
+                  - name
+                  - type
+                  type: object
+                type: array
+              prelude:
+                description: 'Prelude is the lets, #definitions and hidden fields
+                  the body reads.'
+                type: string
+              role:
+                description: 'Role is the schema type the definition is written against,
+                  such as #Component.'
+                type: string
+              run:
+                description: |-
+                  Run is a program, as CUE: lifted to the template's top level, where the
+                  workflow engine runs its tasks and they read each other's results.
+                type: string
+              slots:
+                additionalProperties:
+                  type: string
+                description: Slots maps each runtime slot the definition feeds to
+                  its field's path.
+                type: object
+            required:
+            - body
+            - header
+            - name
+            - params
+            - role
+            type: object
+        required:
+        - spec
+        type: object
+    served: true
+    storage: true
+    subresources: {}

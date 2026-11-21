@@ -588,7 +588,20 @@ func (p *Parser) fetchAndSetWorkflowStepDefinition(ctx context.Context, af *Appf
 		return nil
 	}
 	def := &v1beta1.WorkflowStepDefinition{}
-	if err := util.GetCapabilityDefinition(ctx, p.client, def, workflowStepType, af.AppAnnotations); err != nil {
+	err := util.GetCapabilityDefinition(ctx, p.client, def, workflowStepType, af.AppAnnotations)
+	if kerrors.IsNotFound(err) {
+		// A Definitions 2.0 step is recorded as the program that runs, so the
+		// revision re-runs what ran whatever later becomes of the Definition.
+		if tmpl, v2err := loadDefinition(ctx, p.client, workflowStepType, "workflow-step"); v2err == nil {
+			recorded, err := v2StepDefinition(tmpl.Definition)
+			if err != nil {
+				return err
+			}
+			af.RelatedWorkflowStepDefinitions[workflowStepType] = recorded
+			return nil
+		}
+	}
+	if err != nil {
 		return errors.Wrapf(err, "failed to get workflow step definition %s", workflowStepType)
 	}
 	af.RelatedWorkflowStepDefinitions[workflowStepType] = def

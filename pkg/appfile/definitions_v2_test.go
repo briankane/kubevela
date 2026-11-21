@@ -216,7 +216,8 @@ func goWebService(t *testing.T) []byte {
 		params := sdk.Params{}
 		maps.Copy(params, webParams)
 		maps.Copy(params, extra)
-		spec["template"] = sdk.Obj{"spec": sdk.Obj{"containers": sdk.List{sdk.Obj{
+		spec["selector"] = sdk.Obj{"matchLabels": sdk.Obj{"app.oam.dev/component": sdk.Ctx.Name}}
+		spec["template"] = sdk.Obj{"metadata": sdk.Obj{"labels": sdk.Obj{"app.oam.dev/component": sdk.Ctx.Name}}, "spec": sdk.Obj{"containers": sdk.List{sdk.Obj{
 			"name":                                  sdk.Ctx.Name,
 			"image":                                 sdk.Param("image"),
 			"ports":                                 sdk.List{sdk.Obj{"containerPort": sdk.Param("port")}},
