@@ -24,6 +24,9 @@ package definition
 	}
 }
 
+// #Params is a definition's parameters, keyed by name.
+#Params: [string]: #Parameter
+
 #Resource: {
 	apiVersion: string
 	kind:       string
@@ -33,6 +36,16 @@ package definition
 #Output: {
 	// when, if given, decides whether the output is rendered.
 	when?:    bool @go(,type=any)
+	resource: #Resource
+}
+
+// #Outputs are the resources rendered beside the workload, keyed by name.
+#Outputs: [string]: #Output
+
+#Workload: {
+	// definition defaults to the resource's apiVersion and kind when they are literals.
+	definition?: {apiVersion: string, kind: string}
+	type?:    string
 	resource: #Resource
 }
 
@@ -52,8 +65,8 @@ package definition
 	annotations?: [string]: string
 	extends?:  string
 	abstract?: bool @go(,optional=nillable)
-	params: [string]: #Parameter
-	outputs?: [string]: #Output
+	params:   #Params
+	outputs?: #Outputs
 	status?: #Status
 	// attributes is passed through to the definition's spec as written.
 	attributes?: {...}
@@ -62,12 +75,7 @@ package definition
 #Component: {
 	#Common
 	podDisruptive?: bool @go(,optional=nillable)
-	workload: {
-		// definition defaults to the resource's apiVersion and kind when they are literals.
-		definition?: {apiVersion: string, kind: string}
-		type?:    string
-		resource: #Resource
-	}
+	workload:       #Workload
 }
 
 #Trait: {

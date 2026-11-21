@@ -28,11 +28,30 @@ type Parameter struct {
 	// value is what the definition reads: params.<name>.value.
 }
 
+// #Params is a definition's parameters, keyed by name.
+type Params map[string]Parameter
+
 type Resource map[string]any /* CUE top */
 
 type Output struct {
 	// when, if given, decides whether the output is rendered.
 	When any `json:"when,omitempty"`
+
+	Resource Resource `json:"resource"`
+}
+
+// #Outputs are the resources rendered beside the workload, keyed by name.
+type Outputs map[string]Output
+
+type Workload struct {
+	// definition defaults to the resource's apiVersion and kind when they are literals.
+	Definition struct {
+		ApiVersion string `json:"apiVersion"`
+
+		Kind string `json:"kind"`
+	} `json:"definition,omitempty"`
+
+	Type string `json:"type,omitempty"`
 
 	Resource Resource `json:"resource"`
 }
@@ -58,9 +77,9 @@ type Common struct {
 
 	Abstract *bool `json:"abstract,omitempty"`
 
-	Params map[string]Parameter `json:"params"`
+	Params Params `json:"params"`
 
-	Outputs map[string]Output `json:"outputs,omitempty"`
+	Outputs Outputs `json:"outputs,omitempty"`
 
 	Status Status `json:"status,omitempty"`
 
@@ -81,9 +100,9 @@ type Component struct {
 
 	Abstract *bool `json:"abstract,omitempty"`
 
-	Params map[string]Parameter `json:"params"`
+	Params Params `json:"params"`
 
-	Outputs map[string]Output `json:"outputs,omitempty"`
+	Outputs Outputs `json:"outputs,omitempty"`
 
 	PodDisruptive *bool `json:"podDisruptive,omitempty"`
 
@@ -92,18 +111,7 @@ type Component struct {
 	// attributes is passed through to the definition's spec as written.
 	Attributes map[string]any/* CUE top */ `json:"attributes,omitempty"`
 
-	Workload struct {
-		// definition defaults to the resource's apiVersion and kind when they are literals.
-		Definition struct {
-			ApiVersion string `json:"apiVersion"`
-
-			Kind string `json:"kind"`
-		} `json:"definition,omitempty"`
-
-		Type string `json:"type,omitempty"`
-
-		Resource Resource `json:"resource"`
-	} `json:"workload"`
+	Workload Workload `json:"workload"`
 }
 
 type Trait struct {
@@ -119,9 +127,9 @@ type Trait struct {
 
 	Abstract *bool `json:"abstract,omitempty"`
 
-	Params map[string]Parameter `json:"params"`
+	Params Params `json:"params"`
 
-	Outputs map[string]Output `json:"outputs,omitempty"`
+	Outputs Outputs `json:"outputs,omitempty"`
 
 	PodDisruptive *bool `json:"podDisruptive,omitempty"`
 

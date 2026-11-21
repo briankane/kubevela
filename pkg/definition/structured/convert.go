@@ -24,6 +24,7 @@ import (
 
 	"cuelang.org/go/cue"
 	"cuelang.org/go/cue/ast"
+	"cuelang.org/go/cue/ast/astutil"
 	"cuelang.org/go/cue/format"
 	"cuelang.org/go/cue/parser"
 	"cuelang.org/go/cue/token"
@@ -66,7 +67,7 @@ func Convert(src string, compile Compile) (string, bool, error) {
 	}
 	l := &lowering{alias: alias}
 	var name ast.Label
-	var body *ast.StructLit
+	var body ast.Expr
 	var top []ast.Decl
 	for _, d := range f.Decls {
 		switch d := d.(type) {
@@ -83,16 +84,20 @@ func Convert(src string, compile Compile) (string, bool, error) {
 				top = append(top, d)
 				continue
 			}
-			kind, s, ok := l.declaration(d.Value)
-			if !ok || body != nil {
-				return "", true, fmt.Errorf("%s: a file written against %s holds one %s.#Component or %s.#Trait", labelName(d.Label), importPath, alias, alias)
+			if body != nil {
+				return "", true, fmt.Errorf("%s: one definition per file", labelName(d.Label))
 			}
-			name, body, l.kind = d.Label, s, kind
+			name, body = d.Label, d.Value
 		}
 	}
 	if body == nil {
 		return "", true, fmt.Errorf("imports %s but declares no definition", importPath)
 	}
+	kind, ok := kindOf(body, alias, topDefinitions(top), nil)
+	if !ok {
+		return "", true, fmt.Errorf("%s: not a %s.#Component or %s.#Trait, directly or through a let or #definition", labelName(name), alias, alias)
+	}
+	l.kind = kind
 
 	part := func(p string) string {
 		bs, err := schemas.ReadFile("schemas/" + p)
@@ -105,16 +110,19 @@ func Convert(src string, compile Compile) (string, bool, error) {
 	if err != nil || len(l.imports) == 0 {
 		imports = ""
 	}
+	for _, d := range append(top, body) {
+		unqualify(d, alias)
+	}
 	topText, err := nodeText(&ast.File{Decls: top})
 	if err != nil {
 		return "", true, err
 	}
-	bodyText, err := nodeText(&ast.File{Decls: body.Elts})
+	bodyText, err := nodeText(body)
 	if err != nil {
 		return "", true, err
 	}
 	program := part("common.cue") + part(l.kind+"/schema.cue") + topText + "\n" +
-		"_def: #Definition & {\n" + bodyText + "\n}\n" + part("wire.cue")
+		"_def: #Definition & " + bodyText + "\n" + part("wire.cue")
 
 	hv, err := compile(imports + "\n" + program + part(l.kind+"/header.cue") + "context: {...}\n")
 	if err != nil {
@@ -124,7 +132,7 @@ func Convert(src string, compile Compile) (string, bool, error) {
 	if err := hv.LookupPath(cue.ParsePath("header")).Decode(&header); err != nil {
 		return "", true, fmt.Errorf("%s: evaluating the header: %w", labelName(name), err)
 	}
-	if st := statusPrograms(body, imports+"\n"+program); len(st) > 0 {
+	if st := statusPrograms(hv, imports+"\n"+program); len(st) > 0 {
 		attrs, _ := header["attributes"].(map[string]any)
 		if attrs == nil {
 			attrs = map[string]any{}
@@ -147,28 +155,77 @@ func Convert(src string, compile Compile) (string, bool, error) {
 
 // statusPrograms are the status snippets the controller evaluates on their
 // own: the whole definition plus the one field it reads.
-func statusPrograms(body *ast.StructLit, program string) map[string]any {
+func statusPrograms(v cue.Value, program string) map[string]any {
 	reads := map[string]string{"healthy": "isHealth: _def.status.healthy", "message": "message: _def.status.message", "details": "_def.status.details"}
 	attrs := map[string]string{"healthy": "healthPolicy", "message": "customStatus", "details": "details"}
 	out := map[string]any{}
-	for _, e := range body.Elts {
-		f, ok := e.(*ast.Field)
-		if !ok || labelName(f.Label) != "status" {
-			continue
-		}
-		s, ok := f.Value.(*ast.StructLit)
-		if !ok {
-			continue
-		}
-		for _, se := range s.Elts {
-			if sf, ok := se.(*ast.Field); ok {
-				if r, ok := reads[labelName(sf.Label)]; ok {
-					out[attrs[labelName(sf.Label)]] = program + r + "\n"
-				}
-			}
+	for field, read := range reads {
+		if v.LookupPath(cue.MakePath(cue.Hid("_def", "_"), cue.Str("status"), cue.Str(field))).Exists() {
+			out[attrs[field]] = program + read + "\n"
 		}
 	}
 	return out
+}
+
+// kindOf is the role v declares: <alias>.#Component or <alias>.#Trait, either
+// side of an &, directly or through a let or #definition of the file.
+func kindOf(v ast.Expr, alias string, defs map[string]ast.Expr, seen map[string]bool) (string, bool) {
+	switch v := v.(type) {
+	case *ast.BinaryExpr:
+		if v.Op != token.AND {
+			return "", false
+		}
+		if k, ok := kindOf(v.X, alias, defs, seen); ok {
+			return k, true
+		}
+		return kindOf(v.Y, alias, defs, seen)
+	case *ast.ParenExpr:
+		return kindOf(v.X, alias, defs, seen)
+	case *ast.SelectorExpr:
+		if x, ok := v.X.(*ast.Ident); ok && x.Name == alias {
+			k, ok := kinds[labelName(v.Sel)]
+			return k, ok
+		}
+	case *ast.Ident:
+		if d, ok := defs[v.Name]; ok && !seen[v.Name] {
+			if seen == nil {
+				seen = map[string]bool{}
+			}
+			seen[v.Name] = true
+			return kindOf(d, alias, defs, seen)
+		}
+	}
+	return "", false
+}
+
+func topDefinitions(decls []ast.Decl) map[string]ast.Expr {
+	out := map[string]ast.Expr{}
+	for _, d := range decls {
+		switch d := d.(type) {
+		case *ast.Field:
+			if isDefinition(d.Label) {
+				out[labelName(d.Label)] = d.Value
+			}
+		case *ast.LetClause:
+			out[d.Ident.Name] = d.Expr
+		}
+	}
+	return out
+}
+
+// unqualify turns <alias>.#X into #X: the conversion declares the schema's
+// types itself, since the stored template cannot import vela/definition.
+func unqualify(n ast.Node, alias string) {
+	astutil.Apply(n, func(c astutil.Cursor) bool {
+		sel, ok := c.Node().(*ast.SelectorExpr)
+		if !ok {
+			return true
+		}
+		if x, ok := sel.X.(*ast.Ident); ok && x.Name == alias && isDefinition(sel.Sel) {
+			c.Replace(ast.NewIdent(labelName(sel.Sel)))
+		}
+		return true
+	}, nil)
 }
 
 func nodeText(n ast.Node) (string, error) {

@@ -37,7 +37,6 @@ func Split(src string) (files map[string]string, ok bool, err error) {
 	if alias == "" {
 		return nil, false, nil
 	}
-	l := &lowering{alias: alias}
 	var imports []*ast.ImportSpec
 	var shared []ast.Decl
 	var defs []*ast.Field
@@ -53,9 +52,6 @@ func Split(src string) (files map[string]string, ok bool, err error) {
 				shared = append(shared, d)
 				continue
 			}
-			if _, _, ok := l.declaration(d.Value); !ok {
-				return nil, true, fmt.Errorf("%s: not a %s.#Component or %s.#Trait", labelName(d.Label), alias, alias)
-			}
 			defs = append(defs, d)
 		default:
 			return nil, true, fmt.Errorf("unexpected %T at the top of the file", d)
@@ -63,6 +59,9 @@ func Split(src string) (files map[string]string, ok bool, err error) {
 	}
 	files = map[string]string{}
 	for _, d := range defs {
+		if _, ok := kindOf(d.Value, alias, topDefinitions(shared), nil); !ok {
+			return nil, true, fmt.Errorf("%s: not a %s.#Component or %s.#Trait, directly or through a let or #definition", labelName(d.Label), alias, alias)
+		}
 		decls := closure(shared, []ast.Decl{d})
 		specs := usedImports(imports, decls)
 		decls = append([]ast.Decl{&ast.ImportDecl{Lparen: token.Blank.Pos(), Specs: specs, Rparen: token.Newline.Pos()}}, decls...)
