@@ -26,6 +26,7 @@ import (
 	"cuelang.org/go/cue/ast"
 	"cuelang.org/go/cue/format"
 	"cuelang.org/go/cue/parser"
+	"cuelang.org/go/cue/token"
 )
 
 // Strategy is how a vela/definition definition becomes the stored form.
@@ -100,7 +101,7 @@ func Convert(src string, compile Compile) (string, bool, error) {
 		}
 		return string(bs) + "\n"
 	}
-	imports, err := nodeText(&ast.File{Decls: []ast.Decl{&ast.ImportDecl{Specs: l.imports}}})
+	imports, err := nodeText(&ast.File{Decls: []ast.Decl{&ast.ImportDecl{Lparen: token.Blank.Pos(), Specs: l.imports, Rparen: token.Newline.Pos()}}})
 	if err != nil || len(l.imports) == 0 {
 		imports = ""
 	}
