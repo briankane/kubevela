@@ -81,7 +81,7 @@ Two things follow. Users address what they test by **application and component**
 - **Installing KubeVela.** The target cluster runs vela-core (and any addon dependencies) before the run; `_scripts/e2e-setup.sh` and `make e2e-setup-core` already do this.
 - **Load, soak or chaos testing.**
 - **A general Kubernetes test framework.** Chainsaw exists for that (see [Alternatives](#alternatives)). Scenarios know about Applications, definitions, modules, addons and packages, and that is what earns them a place in `vela`.
-- **Replacing the Go suites wholesale.** Specs that drive the controller in ways a declaration cannot (fault injection, controller restarts, metrics) stay in Go.
+- **Replacing the Go suites wholesale.** Specs that drive the controller in ways a declaration cannot (fault injection, a restart in the middle of a spec, metrics) stay in Go.
 
 ## Proposal
 
@@ -622,6 +622,7 @@ What the trials showed:
 | 3,034 generated scenarios on 22 controllers and 19 clusters, one 12-core laptop | 3,033 passed in 8m4s |
 | The same on 8 clusters, settings that change admission on shards with webhook replicas | 3,035 passed in 10m5s |
 | 630 scenarios on a public CI runner's 4 vCPU | All passed in 10m53s |
+| Restart scenarios: five across a plain restart, one switching `AuthenticateApplication` on | All passed; each restart 3 to 4s |
 
 They also found three things the runner now does for itself: the chart's built-in definitions arrive through a hook Job, which on KWOK completes without running, so the runner applies them; KWOK's default Service range holds 254 Services, so clusters start with a wider one; and every case cleans up as it goes, or a large suite fills the cluster.
 
@@ -637,14 +638,15 @@ So the scenario API stops where the Go suites' needs are KubeVela's own:
 | --- | --- |
 | A command's output: `dry-run`, `live-diff`, `show`, `status --tree`, a prompt answered `n` (~60 specs) | The Go suites, which test the CLI directly |
 | A vanilla Helm release adopted or taken over behind vela's back | The Go suites, with the Helm SDK |
-| Restarting the controller as the subject of a test; reading its log | The Go harness |
+| Restarting the controller in the middle of a spec, to empty its caches; reading its log | The Go harness |
+| Surviving a restart, or a setting changed across one | `test.#RestartScenario`, done once for every scenario that shares it |
 | Gates and flags a spec needs | The scenario's `controller` field, and in Go a label (`Label("controller:EnableModuleComponent=false")`), both grouped by the runner instead of switching the controller mid-suite |
 | Admission warnings | `$returns.warnings` on every write; `#HaveWarning{message}` |
 | Deleting as users do (`vela delete --orphan`) | `#AppDelete & {app, orphan?}` |
 | Multi-cluster: `multicluster` (77 specs), addon dependency clusters, module placement | Weighs on open question 3 |
 | Registries with credentials, and registries failing | Weighs on open question 7 |
 
-Upgrading KubeVela is both: the Go suites test the upgrade machinery, and `test.#UpgradeScenario` answers the platform team's question, whether what they built survives it.
+Upgrading KubeVela is both: the Go suites test the upgrade machinery, and `test.#UpgradeScenario` answers the platform team's question, whether what they built survives it. Restarts are the same: `test.#RestartScenario` asks whether it survives the controller losing its memory, or a gate switched on under it.
 
 ### Resources nothing operates
 
@@ -809,6 +811,7 @@ vela cuex package test --e2e --e2e-registry e2e=http://registry.example.com:5000
 | Releases | The chart from the KubeVela chart repository and the image from the registry, cached; `--chart-repo` and `--image-registry` for mirrors |
 | Grouping, placement, budget | Normalise each scenario's settings against the chart's, group, place on the version's main controller, a shard, or a cluster of its own, and schedule within the memory and CPU budget |
 | `#UpgradeScenario` | Every `before`, one controller upgrade per cluster, every `after`; on k3d a real `helm upgrade` |
+| `#RestartScenario` | The upgrade's two halves around a restart of the same version, with `restartWith` laid over the settings; on k3d `kubectl rollout restart`, or `helm upgrade` with changed values |
 
 ## Examples
 
@@ -1406,7 +1409,7 @@ The proposal takes Chainsaw's model (a step is an action or a polling assertion 
 | 1 | This KEP agreed, open questions settled | Review |
 | 2 | Polling, reconcile and namespace helpers moved out of `test/e2e-framework`, Go suites unchanged | Existing e2e suites green |
 | 3 | KWOK in Docker: releases fetched and cached, the chart applied, vela-core started from its image, `--plan`, grouping and the budget; `#Scenario`, `#Group` and the order check, hooks running checks, `#Apply`/`#Patch`/`#Delete`, `#Eventually`/`#Consistently`/`#Expect`/`#Healthy`, `#Object`/`#ObjectList`/`#Resources`, the Gomega-named matchers, `#BeHealthy` with its generation and `after` rules, `#HaveStep`/`#HaveComponent`/`#HaveCondition`, the scheduling attributes and the unknown-attribute check, `#Label`/`#Annotate`/`#Reconcile`/`#Publish`, `@embed`, `#Load`/`#ApplyFiles`, target checks, cleanup, failure output, `--e2e`, `--dry-run` | Three specs from `test/e2e-test` written as scenarios and run on KWOK; a scenario extending a base refused by `--dry-run` |
-| 4 | `controller` settings, `#UpgradeScenario` with `--upgrade-from`/`--upgrade-to`, `--vela-version`; `#App`/`#Component`/`#Trait`/`#Policy` and handles, `#Merge`/`#Override`, `#UpdateComponent`/`#AddTrait`/`#RemoveTrait`, `#WorkflowSuspend`/`#WorkflowResume`/`#WorkflowTerminate`/`#WorkflowRestart`/`#WorkflowRollback`, `#Pods`/`#BeReady`/`#HTTP`/`#Logs`/`#Exec`, `#Sink`/`#Requests` | The three application examples above run on KWOK, their runtime probes on k3d; an upgrade scenario from 1.11 to 1.12 |
+| 4 | `controller` settings, `#UpgradeScenario` with `--upgrade-from`/`--upgrade-to`, `#RestartScenario` with `restartWith`, `--vela-version`; `#App`/`#Component`/`#Trait`/`#Policy` and handles, `#Merge`/`#Override`, `#UpdateComponent`/`#AddTrait`/`#RemoveTrait`, `#WorkflowSuspend`/`#WorkflowResume`/`#WorkflowTerminate`/`#WorkflowRestart`/`#WorkflowRollback`, `#Pods`/`#BeReady`/`#HTTP`/`#Logs`/`#Exec`, `#Sink`/`#Requests` | The three application examples above run on KWOK, their runtime probes on k3d; an upgrade scenario from 1.11 to 1.12; a restart scenario switching a gate on |
 | 5 | `#Succeed`/`#MatchError` on actions, `as`, snapshot and restore, `--e2e-replace`; definition and addon actions, with upgrade from a release to a path, and the `#Addon` handle | `test/e2e-addon-test/addon_readiness_test.go` ported; an addon upgraded from its catalog release to the working tree |
 | 6 | `#DefApplyModule`, `ginkgotest.DescribeScenarios`, parallel runs, `--k3d`, CI jobs for both tiers | `vela-go-definitions`' `test/e2e` YAML suite ported to scenarios, run from its Go suite |
 | 7 | `#Registry`, `#AddonPush`, `#ModulePublish`/`#ModuleDeploy`/`#ModuleRegistryAdd`, `#Owned`, `#Resolution`, `#DefinitionRevisions`, `--e2e-registry` | A module with two lines published from a path and deployed on k3d: Form 3 renders from its line, a bare name and a two-segment reference are refused, an unconfigured registry is refused; the deprecation checks follow KEP-2.20's line lifecycle |

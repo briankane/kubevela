@@ -689,10 +689,11 @@ _file: _ @embed(file="testdata/shop.yaml")
 _once: (test.#Override & {in: _file, add: policies: once: {type: "apply-once", properties: enable: true}}).out
 ```
 
-## Controller settings and upgrades
+## Controller settings, upgrades and restarts
 
-Trialled in Docker on KWOK. A controller restart is the most expensive thing a run does, so
-scenarios never restart one: they declare what they need, and the runner groups them (see
+Trialled in Docker on KWOK. A controller restart is the most expensive thing a run does, so no step
+restarts one: a scenario declares the settings it needs, or that it is about an upgrade or a restart, and
+the runner groups it with others that declare the same, doing each change once for all of them (see
 [How a run is organised](#how-a-run-is-organised)).
 
 ### `test.#UpgradeScenario`
@@ -743,6 +744,63 @@ vela def test --e2e --upgrade-from 1.12.0 --upgrade-to 1.11.1 ./upgrade      # t
 In the trial, 84 upgrade scenarios from 1.11.1 to 1.12.0-alpha.1 took 1m1s for the `before` halves, 14s for
 the one upgrade, and 41s for the `after` halves. "The workload did not change" means its spec, not its
 generation: 1.12 writes owner labels onto every workload once, which bumps the generation without a rollout.
+
+### `test.#RestartScenario`
+
+```cue
+test.#RestartScenario & {
+	controller?:  {flags?: {...}, gates?: {...}}    // the settings `before` runs with, as on #Scenario
+	restartWith?: {flags?: {...}, gates?: {...}}    // laid over them when the controller comes back
+	before: {[name=string]: <step>}
+	after:  {[name=string]: <step>}
+}
+```
+
+The same two halves as an upgrade, with the same version on both sides. The controller loses everything it
+held in memory (caches, queued work, its leader lease) and rebuilds from the cluster, as it does after a
+crash, a node drain or a rollout. A platform team asks whether what it built survives that, and, with
+`restartWith`, whether it survives a setting changing under it: a gate switched on for an estate that
+already exists.
+
+The runner runs every `before` in its group in parallel, stops the controller, starts it again with
+`restartWith` laid over `controller`, then runs every `after`. Scenarios with the same `controller` and
+`restartWith` share one cluster and one restart. On k3d the restart is `kubectl rollout restart`, and
+`restartWith` a `helm upgrade` of the same chart with the changed values.
+
+```cue
+"an app survives the controller losing its memory": test.#RestartScenario & {
+	before: {
+		deploy:  _shop.#Deploy
+		healthy: _shop.#Healthy
+	}
+	after: {
+		healthy: _shop.#Healthy
+		unmoved: test.#Consistently & {actual: _shop.#Object, should: status: latestRevision: name: "shop-v1", duration: "30s", reconcile: true}
+	}
+}
+
+"existing apps when AuthenticateApplication is switched on": test.#RestartScenario & {
+	restartWith: {
+		flags: "authentication-with-user": "true"
+		gates: AuthenticateApplication:    true
+	}
+	before: {
+		deploy:  _shop.#Deploy
+		healthy: _shop.#Healthy
+	}
+	after: {
+		untouched: test.#Consistently & {actual: _shop.#Object, shouldNot: metadata: annotations: "app.oam.dev/username": string, duration: "20s"}
+		touch:     test.#Patch & {object: _shop.#Object, patch: metadata: labels: touched: "yes"}
+		recorded:  test.#Eventually & {actual: _shop.#Object, should: metadata: annotations: "app.oam.dev/username": string}
+	}
+}
+```
+
+In the trial, the five upgrade scenarios run across a restart instead took 7s for `before`, 3s for the
+restart and 33s for `after`. The `AuthenticateApplication` scenario showed what a team would want to know
+before flipping that gate: an app nobody touches keeps running as the controller, and the first update
+records the updater, whom the controller then acts as, so a user without rights in the namespace leaves the
+app failing, and undeletable, until granted them.
 
 ### `controller`
 
@@ -957,6 +1015,7 @@ From the trial: generated scenarios with the settings a real suite would have, o
 | Installing a release's chart | 1 to 2s |
 | A vela-core controller | Ready in 1 to 5s, a shard in 1s; 90 to 190 MB; about 0.2 cores on average |
 | Upgrading a cluster's controller | 6 to 15s, once for all its upgrade scenarios |
+| Restarting a cluster's controller | 3 to 4s, once for all its restart scenarios |
 
 What the trial taught the runner:
 
@@ -990,7 +1049,7 @@ KubeVela's own tests stay in Go, and these belong to them rather than to scenari
 
 | Once in this API | Where it is instead |
 | --- | --- |
-| `#ControllerRestart` | The Go harness: restarting the controller is the subject of KubeVela's own tests, never a definition's |
+| `#ControllerRestart` | [`test.#RestartScenario`](#testrestartscenario): surviving a restart is a scenario kind, done once for every scenario that shares it, like an upgrade. A restart in the middle of a spec, for vela-core's own caches, stays in the Go harness |
 | `#ControllerLogs` | The Go harness: the controller's log is KubeVela's to assert on |
 | `#Vela` | The Go suites, which test the CLI directly |
 | `#HelmInstall`, `#HelmUninstall` | The Go suites, which test Helm adoption |
