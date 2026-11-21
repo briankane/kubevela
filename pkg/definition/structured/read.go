@@ -217,43 +217,53 @@ func Read(src string, compile Compile) (*Definition, bool, error) {
 	if d.Run != "" {
 		d.Slots["run"] = "run"
 	}
-	samples := map[string]string{}
-	for _, p := range d.Params {
-		t := def.LookupPath(cue.MakePath(cue.Str("params"), cue.Str(p.Name), cue.Str("type")))
-		if s, ok := sampleJSON(t); ok {
-			samples[p.Name] = s
-		}
+	if err := checkOutputReads(def, d, pf.top, pf.body); err != nil {
+		return nil, true, fmt.Errorf("%s: %w", name, err)
 	}
+	samples := sampleParams(d.Params, func(p string) cue.Value {
+		return def.LookupPath(cue.MakePath(cue.Str("params"), cue.Str(p), cue.Str("type")))
+	})
 	if err := checkProgram(d, compile, ctxText, samples); err != nil {
 		return nil, true, fmt.Errorf("%s: %w", name, err)
 	}
 	return d, true, nil
 }
 
-// checkProgram compiles the program that runs, run included, with the
-// parameters set to their types in turn: all present, the optional ones
-// absent, and each optional one absent with the rest present. A field
-// written under a condition on a parameter is checked only when the
-// condition holds, and nothing holds while parameters have no values; the
-// passes open the conditions on presence and absence, alone and together.
-// A parameter is present as a sample of its type, as a user would set it: a
-// type alone is not set to CUE, and a list of one element opens a loop over
-// it. What they guard is then checked against the types it is built on, such
-// as vela/k8s's. A condition on a value (params.x.value == "y") stays closed.
+// checkProgram compiles the program that runs, run included, in passes
+// that set the parameters as a user might, so what a condition on them guards
+// is checked against the types it is built on, such as vela/k8s's. A field
+// under a condition is checked only when the condition holds, and nothing
+// holds while parameters have no values. The passes are:
+//
+//   - every parameter at its smallest sample, then the optional ones absent,
+//     then each optional one absent alone: conditions on presence;
+//   - every parameter at its full sample, optional fields set: conditions on
+//     a field within a parameter, such as v.nodePort != _|_ in a loop;
+//   - from the full samples, each parameter at each of its variants: each
+//     other alternative of a disjunction and the other bool, at any depth:
+//     conditions on a value, such as exposeType == "NodePort".
+//
+// A parameter is set to a sample of its type, as a user would set it: a type
+// alone is not set to CUE, and a list of one element opens a loop over it.
+// A condition on a number or a string's content (replicas > 1) stays closed.
 // The passes run when a definition is read, never when it renders.
-func checkProgram(d *Definition, compile Compile, ctxText string, samples map[string]string) error {
+func checkProgram(d *Definition, compile Compile, ctxText string, s samples) error {
 	program, err := program(d, true)
 	if err != nil {
 		return err
 	}
-	pass := func(absent func(Param) bool) error {
+	pass := func(values map[string]string, absent func(Param) bool, override, with string) error {
 		var b strings.Builder
 		b.WriteString("parameter: {\n")
 		for _, p := range d.Params {
-			switch s, ok := samples[p.Name]; {
+			v, ok := values[p.Name]
+			if p.Name == override {
+				v, ok = with, true
+			}
+			switch {
 			case absent(p):
 			case ok:
-				fmt.Fprintf(&b, "\t%s: %s\n", label(p.Name), s)
+				fmt.Fprintf(&b, "\t%s: %s\n", label(p.Name), v)
 			default:
 				fmt.Fprintf(&b, "\t%s: _\n", label(p.Name))
 			}
@@ -268,18 +278,29 @@ func checkProgram(d *Definition, compile Compile, ctxText string, samples map[st
 		}
 		return mistakes(err)
 	}
-	if err := pass(func(Param) bool { return false }); err != nil {
+	none := func(Param) bool { return false }
+	if err := pass(s.min, none, "", ""); err != nil {
 		return fmt.Errorf("with every parameter set: %w", err)
 	}
-	if err := pass(func(p Param) bool { return !present(p) }); err != nil {
+	if err := pass(s.min, func(p Param) bool { return !present(p) }, "", ""); err != nil {
 		return fmt.Errorf("with optional parameters unset: %w", err)
 	}
 	for _, unset := range d.Params {
 		if present(unset) {
 			continue
 		}
-		if err := pass(func(p Param) bool { return p.Name == unset.Name }); err != nil {
+		if err := pass(s.min, func(p Param) bool { return p.Name == unset.Name }, "", ""); err != nil {
 			return fmt.Errorf("with %s unset: %w", unset.Name, err)
+		}
+	}
+	if err := pass(s.full, none, "", ""); err != nil {
+		return fmt.Errorf("with every parameter and field set: %w", err)
+	}
+	for _, p := range d.Params {
+		for _, v := range s.variants[p.Name] {
+			if err := pass(s.full, none, p.Name, v); err != nil {
+				return fmt.Errorf("with %s: %s: %w", p.Name, v, err)
+			}
 		}
 	}
 	return nil

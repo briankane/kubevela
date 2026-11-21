@@ -33,8 +33,8 @@ import (
 
 // Mistakes in the shipped workload components, typed against vela/k8s: a
 // typo or a wrong type at each depth of three mixin layers, under each kind
-// of condition. Each case is the error it is refused with, or "" where the
-// check cannot reach it yet: a condition on a parameter's value.
+// of condition, and in the status read from what the workload became. Each
+// case is the error it is refused with.
 func TestKubeTypedMistakes(t *testing.T) {
 	cases := []struct {
 		name, file, old, new, def, refused string
@@ -58,9 +58,15 @@ func TestKubeTypedMistakes(t *testing.T) {
 		{"a misspelt field under one parameter present and another absent",
 			"service.cue", "ports: [{containerPort: params.port.value}]", "ports: [{containerPrt: params.port.value}]",
 			"daemon", "containerPrt: field not allowed"},
-		{"a misspelt field under a condition on a value: not reached",
-			"service.cue", "nodePort: v.nodePort\n\t\t}", "nodePrt: v.nodePort\n\t\t}",
-			"webservice", ""},
+		{"a misspelt field under a condition on a value, an optional field and a switch, in a loop",
+			"service.cue", "\t\t\tnodePort: p.nodePort", "\t\t\tnodePrt: p.nodePort",
+			"webservice", "nodePrt: field not allowed"},
+		{"a misspelt status field read under a presence guard, in a piece two definitions share",
+			"types.cue", "if out.status.readyReplicas != _|_ {out.status.readyReplicas}", "if out.status.readyReplica != _|_ {out.status.readyReplicas}",
+			"statefulset", "context.output.status.readyReplica"},
+		{"a status field of another kind: a DaemonSet has no readyReplicas",
+			"daemon.cue", "out.status.numberReady != _|_ {out.status.numberReady}", "out.status.readyReplicas != _|_ {out.status.readyReplicas}",
+			"daemon", "context.output.status.readyReplicas"},
 	}
 	compile := func(s string) (cue.Value, error) {
 		return providers.DefaultCompiler.Get().CompileStringWithOptions(context.Background(), s, cuex.DisableResolveProviderFunctions{})
@@ -86,10 +92,6 @@ func TestKubeTypedMistakes(t *testing.T) {
 			defs, err := structured.LoadDir(dir)
 			require.NoError(t, err)
 			_, _, err = structured.Read(defs[c.def], compile)
-			if c.refused == "" {
-				require.NoError(t, err, "now refused: move this case to the refused ones")
-				return
-			}
 			require.Error(t, err)
 			require.Contains(t, err.Error(), c.refused)
 			t.Logf("refused: %s", err)

@@ -3,6 +3,8 @@ package workloads
 import (
 	"strconv"
 	"strings"
+
+	"vela/k8s"
 )
 
 // _Service and _Routed: long-running workloads published as a Service.
@@ -45,7 +47,7 @@ _Service: _Pod & {
 	_exposed: [...]
 	outputs: (#expose): {
 		when: len(_exposed) != 0
-		resource: {
+		resource: k8s.#Service & {
 			apiVersion: "v1"
 			kind:       "Service"
 			metadata: name: context.name
