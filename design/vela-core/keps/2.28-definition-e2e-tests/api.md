@@ -700,14 +700,39 @@ the runner groups it with others that declare the same, doing each change once f
 
 ```cue
 test.#UpgradeScenario & {
-	before: {[name=string]: <step>}    // on the version being upgraded from
-	after:  {[name=string]: <step>}    // on the version being upgraded to
+	versions?: {from?: string, to?: string}   // semver ranges the scenario applies to
+	before: {[name=string]: <step>}           // on the version being upgraded from
+	after:  {[name=string]: <step>}           // on the version being upgraded to
 }
 ```
 
 For the question a platform team asks before every upgrade: does what we built on KubeVela survive it? The
 runner runs every upgrade scenario's `before` in parallel, upgrades the controller once, then runs every `after`
 in parallel. A scenario keeps its namespace across both halves, and is cleaned up after `after`.
+
+The versions belong to the project and the run, not to each scenario, so a file stays true across releases:
+
+| Version | Taken from, first that is set |
+| --- | --- |
+| `from` | `--upgrade-from`; the project's pinned release (`vela.version`), the one it runs today |
+| `to` | `--upgrade-to`; the CLI's own release, when it is newer than `from` |
+
+With no `to` (a CLI no newer than the pin), upgrade scenarios are skipped, saying so. A team that pins 1.11.1
+and installs the 1.12 CLI tests that upgrade on its next run with no flags; CI can set `--upgrade-from` to
+test from several releases with the same files.
+
+A scenario about particular releases, a migration that only 1.12 makes, says which with `versions`, as semver
+ranges. The runner checks them (CUE compares strings, not versions) and skips the scenario, with the reason,
+on a run outside them. A range includes pre-releases only when it names one: `>=1.12.0-0` covers
+`1.12.0-alpha.1`, `>=1.12.0` does not.
+
+```cue
+"1.12 labels workloads made before it, without a rollout": test.#UpgradeScenario & {
+	versions: {from: "<1.12.0-0", to: ">=1.12.0-0"}
+	before: {...}
+	after: {...}
+}
+```
 
 The upgrade is the one a user runs, from published artefacts:
 
@@ -737,12 +762,16 @@ versions runs the same scenarios as a downgrade test.
 ```
 
 ```bash
-vela def test --e2e --upgrade-from 1.11.1 --upgrade-to 1.12.0 ./upgrade
-vela def test --e2e --upgrade-from 1.12.0 --upgrade-to 1.11.1 ./upgrade      # the same, as a downgrade
+vela def test --e2e ./upgrade                                                # pinned release -> the CLI's
+vela def test --e2e --upgrade-from 1.10.4 ./upgrade                          # from an older release
+vela def test --e2e --upgrade-from 1.12.0 --upgrade-to 1.11.1 ./upgrade      # as a downgrade
 ```
 
+A downgrade runs the same files; a scenario whose `versions` only fit going up is skipped.
+
 In the trial, 84 upgrade scenarios from 1.11.1 to 1.12.0-alpha.1 took 1m1s for the `before` halves, 14s for
-the one upgrade, and 41s for the `after` halves. "The workload did not change" means its spec, not its
+the one upgrade, and 41s for the `after` halves. In a later run, of two scenarios with `versions` on a
+1.11.1 to 1.12.0-alpha.1 upgrade, the one for 1.12 ran and passed and the one for 1.13 was skipped with its reason. "The workload did not change" means its spec, not its
 generation: 1.12 writes owner labels onto every workload once, which bumps the generation without a rollout.
 
 ### `test.#RestartScenario`
@@ -872,7 +901,7 @@ both versions.
 | `--default-eventually-timeout`, `--default-eventually-polling-interval`, `--default-consistently-duration`, `--default-consistently-polling-interval` | Check defaults: 2m, 1s, 10s, 1s |
 | `--json` | Results and failure diagnostics as JSON |
 | `--vela-version`, `--vela-core-image` | The controller release, or an image for a source build |
-| `--upgrade-from`, `--upgrade-to` | Versions for upgrade scenarios; `to` defaults to the run's version |
+| `--upgrade-from`, `--upgrade-to` | Versions for upgrade scenarios; `from` defaults to the pinned release, `to` to the CLI's when newer |
 | `--chart-repo`, `--image-registry` | Mirrors for the chart and images, for air-gapped setups |
 | `--max-memory`, `--max-cpu` | Memory and cores for clusters and controllers; default 4Gi and 80% of Docker's cores |
 | `--controllers-per-cluster`, `--cluster-inflight` | How much one cluster's API server takes: default 4 controllers and 120 scenarios in flight |

@@ -766,8 +766,11 @@ vela def test --e2e --k3d --label-filter containers ./definitions
 # one scenario, by line; leave its objects and clusters on failure
 vela def test --e2e --keep --focus-file web_e2e_test.cue:12 ./definitions
 
-# an addon's scenarios, across a KubeVela upgrade
-vela def test --e2e --upgrade-from 1.11.1 --upgrade-to 1.12.0 ./addons/aws-s3
+# an addon's scenarios, across the upgrade from the pinned release to the CLI's
+vela def test --e2e ./addons/aws-s3
+
+# the same, from an older release
+vela def test --e2e --upgrade-from 1.10.4 ./addons/aws-s3
 
 # a package project's scenarios, with the file's "e2e" registry swapped for a real one
 vela cuex package test --e2e --e2e-registry e2e=http://registry.example.com:5000
@@ -1409,7 +1412,7 @@ The proposal takes Chainsaw's model (a step is an action or a polling assertion 
 | 1 | This KEP agreed, open questions settled | Review |
 | 2 | Polling, reconcile and namespace helpers moved out of `test/e2e-framework`, Go suites unchanged | Existing e2e suites green |
 | 3 | KWOK in Docker: releases fetched and cached, the chart applied, vela-core started from its image, `--plan`, grouping and the budget; `#Scenario`, `#Group` and the order check, hooks running checks, `#Apply`/`#Patch`/`#Delete`, `#Eventually`/`#Consistently`/`#Expect`/`#Healthy`, `#Object`/`#ObjectList`/`#Resources`, the Gomega-named matchers, `#BeHealthy` with its generation and `after` rules, `#HaveStep`/`#HaveComponent`/`#HaveCondition`, the scheduling attributes and the unknown-attribute check, `#Label`/`#Annotate`/`#Reconcile`/`#Publish`, `@embed`, `#Load`/`#ApplyFiles`, target checks, cleanup, failure output, `--e2e`, `--dry-run` | Three specs from `test/e2e-test` written as scenarios and run on KWOK; a scenario extending a base refused by `--dry-run` |
-| 4 | `controller` settings, `#UpgradeScenario` with `--upgrade-from`/`--upgrade-to`, `#RestartScenario` with `restartWith`, `--vela-version`; `#App`/`#Component`/`#Trait`/`#Policy` and handles, `#Merge`/`#Override`, `#UpdateComponent`/`#AddTrait`/`#RemoveTrait`, `#WorkflowSuspend`/`#WorkflowResume`/`#WorkflowTerminate`/`#WorkflowRestart`/`#WorkflowRollback`, `#Pods`/`#BeReady`/`#HTTP`/`#Logs`/`#Exec`, `#Sink`/`#Requests` | The three application examples above run on KWOK, their runtime probes on k3d; an upgrade scenario from 1.11 to 1.12; a restart scenario switching a gate on |
+| 4 | `controller` settings, `#UpgradeScenario` with `versions` and `--upgrade-from`/`--upgrade-to`, `#RestartScenario` with `restartWith`, `--vela-version`; `#App`/`#Component`/`#Trait`/`#Policy` and handles, `#Merge`/`#Override`, `#UpdateComponent`/`#AddTrait`/`#RemoveTrait`, `#WorkflowSuspend`/`#WorkflowResume`/`#WorkflowTerminate`/`#WorkflowRestart`/`#WorkflowRollback`, `#Pods`/`#BeReady`/`#HTTP`/`#Logs`/`#Exec`, `#Sink`/`#Requests` | The three application examples above run on KWOK, their runtime probes on k3d; an upgrade scenario from 1.11 to 1.12; a restart scenario switching a gate on |
 | 5 | `#Succeed`/`#MatchError` on actions, `as`, snapshot and restore, `--e2e-replace`; definition and addon actions, with upgrade from a release to a path, and the `#Addon` handle | `test/e2e-addon-test/addon_readiness_test.go` ported; an addon upgraded from its catalog release to the working tree |
 | 6 | `#DefApplyModule`, `ginkgotest.DescribeScenarios`, parallel runs, `--k3d`, CI jobs for both tiers | `vela-go-definitions`' `test/e2e` YAML suite ported to scenarios, run from its Go suite |
 | 7 | `#Registry`, `#AddonPush`, `#ModulePublish`/`#ModuleDeploy`/`#ModuleRegistryAdd`, `#Owned`, `#Resolution`, `#DefinitionRevisions`, `--e2e-registry` | A module with two lines published from a path and deployed on k3d: Form 3 renders from its line, a bare name and a two-segment reference are refused, an unconfigured registry is refused; the deprecation checks follow KEP-2.20's line lifecycle |
