@@ -21,6 +21,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
+	"sort"
 	"strings"
 
 	"cuelang.org/go/cue"
@@ -97,8 +98,24 @@ func Convert(src string, compile Compile) (string, bool, error) {
 		requalify(d, alias)
 	}
 	var run []ast.Decl
+	usesParams := false
+	if kind == "source" {
+		// The source controller reads schema as source text, on its own.
+		if f := findField(body, "schema", false); f != nil {
+			run = append(run, &ast.Field{Label: ast.NewIdent("schema"), Value: f.Value})
+		}
+	}
 	if programRoles[kind] {
-		run = liftRun(body)
+		if f := findField(body, "run", true); f != nil {
+			s, ok := f.Value.(*ast.StructLit)
+			if !ok {
+				return "", true, fmt.Errorf("%s: run must be a struct literal", labelName(name))
+			}
+			run = append(run, s.Elts...)
+		}
+		for _, d := range run {
+			usesParams = renameFree(d, "params", paramsLet) || usesParams
+		}
 	}
 
 	part := func(p string) string {
@@ -122,13 +139,16 @@ func Convert(src string, compile Compile) (string, bool, error) {
 	}
 	// The schema is bound to a let, so none of its names share the file's scope.
 	program := "let " + schemaLet + " = {\n" + schemaPreamble.ReplaceAllString(Schema, "") + "}\n" + topText + "\n" +
-		"_def: " + schemaLet + "." + role + " & " + bodyText + "\n" + part("wire.cue")
+		"_spec: " + schemaLet + "." + role + " & " + bodyText + "\n" + part("wire.cue")
 	if run != nil {
 		runText, err := nodeText(&ast.File{Decls: run})
 		if err != nil {
 			return "", true, err
 		}
-		program += "let params = _def.params\n" + runText + "\n"
+		if usesParams {
+			program += "let " + paramsLet + " = _def.params\n"
+		}
+		program += runText + "\n"
 	}
 
 	hv, err := compile(importText + "\n" + program + part(kind+"/header.cue") + "context: {...}\n")
@@ -142,6 +162,11 @@ func Convert(src string, compile Compile) (string, bool, error) {
 	if programRoles[kind] && def.LookupPath(cue.ParsePath("run")).Exists() {
 		return "", true, fmt.Errorf("%s: run must be written in the definition itself, not taken from a let or #definition", labelName(name))
 	}
+	docs, err := parameterDocs(hv)
+	if err != nil {
+		return "", true, fmt.Errorf("%s: %w", labelName(name), err)
+	}
+	program += docs
 	var header map[string]any
 	if err := hv.LookupPath(cue.ParsePath("header")).Decode(&header); err != nil {
 		return "", true, fmt.Errorf("%s: evaluating the header: %w", labelName(name), err)
@@ -167,29 +192,76 @@ func Convert(src string, compile Compile) (string, bool, error) {
 	return out, true, nil
 }
 
-// liftRun removes the run field from the definition's own struct literals and
-// returns its members.
-func liftRun(v ast.Expr) []ast.Decl {
+// parameterDocs writes each parameter's markers as the comments the schema
+// generator, the CLI and inheritance read (+usage=, +short=, +ignore,
+// +immutable, +final), on a field adding no constraint: a field made by a
+// comprehension cannot carry a comment.
+func parameterDocs(v cue.Value) (string, error) {
+	it, err := v.LookupPath(cue.MakePath(cue.Hid("_spec", "_"), cue.Str("params"))).Fields()
+	if err != nil {
+		return "", err
+	}
+	var fields []ast.Decl
+	for it.Next() {
+		p := it.Value()
+		str := func(f string) string {
+			s, _ := p.LookupPath(cue.ParsePath(f)).String()
+			return s
+		}
+		flag := func(f string) bool {
+			b, _ := p.LookupPath(cue.ParsePath(f)).Bool()
+			return b
+		}
+		var lines []string
+		if d := str("description"); d != "" {
+			lines = append(lines, "// +usage="+strings.Join(strings.Fields(d), " "))
+		}
+		if sh := str("short"); sh != "" {
+			lines = append(lines, "// +short="+sh)
+		}
+		for marker, on := range map[string]bool{"// +ignore": flag("hidden"), "// +immutable": flag("immutable"), "// +final": flag("final")} {
+			if on {
+				lines = append(lines, marker)
+			}
+		}
+		if len(lines) == 0 {
+			continue
+		}
+		sort.Strings(lines[1:])
+		f := &ast.Field{Label: ast.NewString(it.Selector().Unquoted()), Constraint: token.OPTION, Value: ast.NewIdent("_")}
+		cg := &ast.CommentGroup{Doc: true}
+		for _, l := range lines {
+			cg.List = append(cg.List, &ast.Comment{Text: l})
+		}
+		ast.AddComment(f, cg)
+		fields = append(fields, f)
+	}
+	if len(fields) == 0 {
+		return "", nil
+	}
+	text, err := nodeText(&ast.File{Decls: []ast.Decl{&ast.Field{Label: ast.NewIdent("parameter"), Value: &ast.StructLit{Elts: fields}}}})
+	return text + "\n", err
+}
+
+// findField finds the field called name in the definition's own struct
+// literals, removing it when remove is set.
+func findField(v ast.Expr, name string, remove bool) *ast.Field {
 	switch v := v.(type) {
 	case *ast.BinaryExpr:
-		if r := liftRun(v.X); r != nil {
-			return r
+		if f := findField(v.X, name, remove); f != nil {
+			return f
 		}
-		return liftRun(v.Y)
+		return findField(v.Y, name, remove)
 	case *ast.ParenExpr:
-		return liftRun(v.X)
+		return findField(v.X, name, remove)
 	case *ast.StructLit:
 		for i, e := range v.Elts {
-			f, ok := e.(*ast.Field)
-			if !ok || labelName(f.Label) != "run" {
-				continue
+			if f, ok := e.(*ast.Field); ok && labelName(f.Label) == name {
+				if remove {
+					v.Elts = append(v.Elts[:i:i], v.Elts[i+1:]...)
+				}
+				return f
 			}
-			s, ok := f.Value.(*ast.StructLit)
-			if !ok {
-				return nil
-			}
-			v.Elts = append(v.Elts[:i:i], v.Elts[i+1:]...)
-			return s.Elts
 		}
 	}
 	return nil
@@ -258,6 +330,40 @@ func topDefinitions(decls []ast.Decl) map[string]ast.Expr {
 // schemaLet names the schema in the stored template, which cannot import
 // vela/definition and whose let cannot share a name with any schema field.
 const schemaLet = "velaDefinition"
+
+// paramsLet is what a lifted program reads params through: CUE refuses a let
+// sharing its name with any field of the template, and params is one.
+const paramsLet = "velaParams"
+
+// renameFree renames the identifier from, where it is read rather than
+// declared, to to, and reports whether there was one.
+func renameFree(n ast.Node, from, to string) bool {
+	renamed := false
+	astutil.Apply(n, func(c astutil.Cursor) bool {
+		id, ok := c.Node().(*ast.Ident)
+		if !ok || id.Name != from {
+			return true
+		}
+		switch p := c.Parent().Node().(type) {
+		case *ast.Field:
+			if p.Label == id {
+				return true
+			}
+		case *ast.SelectorExpr:
+			if p.Sel == id {
+				return true
+			}
+		case *ast.LetClause:
+			if p.Ident == id {
+				return true
+			}
+		}
+		c.Replace(ast.NewIdent(to))
+		renamed = true
+		return true
+	}, nil)
+	return renamed
+}
 
 // requalify turns <alias>.X into the schema's let.
 func requalify(n ast.Node, alias string) {

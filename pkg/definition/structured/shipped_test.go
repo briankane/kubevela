@@ -17,8 +17,12 @@ limitations under the License.
 package structured_test
 
 import (
+	"context"
+	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"testing"
 
@@ -30,6 +34,7 @@ import (
 
 	"github.com/oam-dev/kubevela/pkg/definition"
 	"github.com/oam-dev/kubevela/pkg/definition/cuetest"
+	"github.com/oam-dev/kubevela/pkg/schema"
 )
 
 func TestMain(m *testing.M) {
@@ -57,10 +62,16 @@ func TestShippedPorts(t *testing.T) {
 			require.Equal(t, want.GetName(), got.GetName())
 			require.Equal(t, want.GetType(), got.GetType())
 			require.Equal(t, comparable(t, want), comparable(t, got))
+			sameParameters(t, want, got)
 
+			testFile := strings.TrimSuffix(original[0], ".cue") + "_test.cue"
+			if _, err := os.Stat(testFile); err != nil {
+				t.Log("no shipped tests; header and parameters match")
+				return
+			}
 			dir := t.TempDir()
 			copyFile(t, port, filepath.Join(dir, name+".cue"))
-			copyFile(t, strings.TrimSuffix(original[0], ".cue")+"_test.cue", filepath.Join(dir, name+"_test.cue"))
+			copyFile(t, testFile, filepath.Join(dir, name+"_test.cue"))
 			suites, err := cuetest.Load(dir)
 			require.NoError(t, err)
 			ran := 0
@@ -79,6 +90,44 @@ func TestShippedPorts(t *testing.T) {
 			}
 			t.Logf("%d shipped cases pass", ran)
 		})
+	}
+}
+
+// sameParameters checks both templates publish the same parameter schema, the
+// one the controller generates for docs, forms and admission.
+func sameParameters(t *testing.T, want, got *definition.Definition) {
+	schemaOf := func(def *definition.Definition) string {
+		tmpl, _, err := unstructured.NestedString(def.Object, "spec", "schematic", "cue", "template")
+		require.NoError(t, err)
+		s, err := schema.ParsePropertiesToSchema(context.Background(), tmpl)
+		require.NoError(t, err)
+		bs, err := json.Marshal(s)
+		require.NoError(t, err)
+		var m any
+		require.NoError(t, json.Unmarshal(bs, &m))
+		sortRequired(m)
+		bs, err = json.MarshalIndent(m, "", "  ")
+		require.NoError(t, err)
+		return string(bs)
+	}
+	require.JSONEq(t, schemaOf(want), schemaOf(got))
+}
+
+// sortRequired orders every required list, whose order means nothing.
+func sortRequired(v any) {
+	switch v := v.(type) {
+	case map[string]any:
+		for k, e := range v {
+			if l, ok := e.([]any); ok && k == "required" {
+				sort.Slice(l, func(i, j int) bool { return fmt.Sprint(l[i]) < fmt.Sprint(l[j]) })
+				continue
+			}
+			sortRequired(e)
+		}
+	case []any:
+		for _, e := range v {
+			sortRequired(e)
+		}
 	}
 }
 
