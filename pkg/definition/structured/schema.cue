@@ -25,7 +25,7 @@ package definition
 	required: *false | bool
 	// optional keeps a parameter with a default absent until a user sets it.
 	optional: *false | bool
-	// +cue
+	// +expr
 	default?: type
 	short?:   string
 	// hidden keeps the parameter out of generated docs and forms.

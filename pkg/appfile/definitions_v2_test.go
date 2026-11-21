@@ -19,7 +19,11 @@ package appfile_test
 import (
 	"context"
 	"encoding/json"
+	"io/fs"
+	"maps"
 	"os"
+	"os/exec"
+	"path/filepath"
 	"testing"
 
 	"cuelang.org/go/cue"
@@ -35,6 +39,7 @@ import (
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
 	"github.com/oam-dev/kubevela/pkg/appfile"
 	"github.com/oam-dev/kubevela/pkg/definition"
+	"github.com/oam-dev/kubevela/pkg/definition/sdk"
 	"github.com/oam-dev/kubevela/pkg/definition/structured"
 	"github.com/oam-dev/kubevela/pkg/oam"
 	"github.com/oam-dev/kubevela/pkg/workflow/providers"
@@ -88,13 +93,7 @@ func v2Definition(t *testing.T, dir, name string) *v2alpha1.Definition {
 }
 
 func render(t *testing.T, objs ...client.Object) (*appfile.Appfile, []map[string]any) {
-	scheme := runtime.NewScheme()
-	require.NoError(t, v1beta1.AddToScheme(scheme))
-	require.NoError(t, v2alpha1.AddToScheme(scheme))
-	cli := fake.NewClientBuilder().WithScheme(scheme).WithObjects(objs...).Build()
-
-	app := &v1beta1.Application{}
-	require.NoError(t, json.Unmarshal([]byte(`{
+	return renderApp(t, `{
 		"apiVersion": "core.oam.dev/v1beta1", "kind": "Application",
 		"metadata": {"name": "shop", "namespace": "default"},
 		"spec": {"components": [{
@@ -106,7 +105,17 @@ func render(t *testing.T, objs ...client.Object) (*appfile.Appfile, []map[string
 				"readinessProbe": {"httpGet": {"path": "/ready", "port": 80}}
 			},
 			"traits": [{"type": "scaler", "properties": {"replicas": 3}}]
-		}]}}`), app))
+		}]}}`, objs...)
+}
+
+func renderApp(t *testing.T, appJSON string, objs ...client.Object) (*appfile.Appfile, []map[string]any) {
+	scheme := runtime.NewScheme()
+	require.NoError(t, v1beta1.AddToScheme(scheme))
+	require.NoError(t, v2alpha1.AddToScheme(scheme))
+	cli := fake.NewClientBuilder().WithScheme(scheme).WithObjects(objs...).Build()
+
+	app := &v1beta1.Application{}
+	require.NoError(t, json.Unmarshal([]byte(appJSON), app))
 	af, err := appfile.NewApplicationParser(cli).GenerateAppFile(context.Background(), app)
 	require.NoError(t, err)
 	manifests, err := af.GenerateComponentManifests()
@@ -192,4 +201,109 @@ func TestDefinitionsV2Trait(t *testing.T) {
 	require.Equal(t, legacy, v2)
 	require.EqualValues(t, 3, v2[0]["spec"].(map[string]any)["replicas"])
 	require.NotNil(t, af.ParsedComponents[0].Traits[0].FullTemplate.Definition, "the trait rendered by the 2.0 engine")
+}
+
+// goWebService is web-service written in Go against the generated SDK.
+func goWebService(t *testing.T) []byte {
+	webParams := sdk.Params{
+		"image": {Type: "string", Required: true, Description: "Image to run"},
+		"port":  {Type: "int & >0 & <65536", Default: sdk.Any(8080), Description: "Port to serve on"},
+		"probe": {Type: "#Probe", Description: "Readiness probe"},
+	}
+	// web is the mixin: a function the definitions call with what they vary.
+	web := func(description string, extra sdk.Params, spec sdk.Obj) sdk.Component {
+		params := sdk.Params{}
+		maps.Copy(params, webParams)
+		maps.Copy(params, extra)
+		spec["template"] = sdk.Obj{"spec": sdk.Obj{"containers": sdk.List{sdk.Obj{
+			"name":                                  sdk.Ctx.Name,
+			"image":                                 sdk.Param("image"),
+			"ports":                                 sdk.List{sdk.Obj{"containerPort": sdk.Param("port")}},
+			sdk.When(sdk.IsSet(sdk.Param("probe"))): sdk.Obj{"readinessProbe": sdk.Obj{"httpGet": sdk.Param("probe")}},
+		}}}}
+		return sdk.Component{
+			Common: sdk.Common{
+				Base: sdk.Base{Description: description, Params: params},
+				Status: sdk.Status{
+					Healthy: sdk.E[bool]("(*context.output.status.readyReplicas | 0) > 0"),
+					Message: sdk.E[string](`"Ready: \(*context.output.status.readyReplicas | 0)"`),
+				},
+			},
+			Workload: sdk.Workload{Resource: sdk.Resource{"apiVersion": "apps/v1", "kind": "Deployment", "spec": spec}},
+		}
+	}
+	doc, err := sdk.Publish("component", "web-service", web("A web app.",
+		sdk.Params{"replicas": {Type: "int", Default: sdk.Any(1), Optional: true, Description: "Pods to run"}},
+		sdk.Obj{sdk.When(sdk.IsSet(sdk.Param("replicas"))): sdk.Obj{"replicas": sdk.Param("replicas")}},
+	), sdk.File{Prelude: "#Probe: {\n\tpath: string\n\tport: int\n}\n"})
+	require.NoError(t, err)
+	return doc
+}
+
+// tsWebService compiles web.ts with the TypeScript SDK and runs it; nil
+// when there is no node or TypeScript compiler (TSC names one).
+func tsWebService(t *testing.T) []byte {
+	tsc := os.Getenv("TSC")
+	if tsc == "" {
+		tsc = "../../../../vela-vscode/node_modules/typescript/bin/tsc"
+	}
+	node, err := exec.LookPath("node")
+	if _, statErr := os.Stat(tsc); err != nil || statErr != nil {
+		t.Log("no node or TypeScript compiler (set TSC): TypeScript not checked")
+		return nil
+	}
+	out := t.TempDir()
+	cmd := exec.Command(node, tsc, "--strict", "--target", "es2019", "--module", "commonjs", "--outDir", out, "testdata/v2/web/web.ts")
+	bs, err := cmd.CombinedOutput()
+	require.NoError(t, err, string(bs))
+	var js string
+	require.NoError(t, filepath.WalkDir(out, func(p string, _ fs.DirEntry, _ error) error {
+		if filepath.Base(p) == "web.js" {
+			js = p
+		}
+		return nil
+	}))
+	doc, err := exec.Command(node, js).Output()
+	require.NoError(t, err)
+	return doc
+}
+
+func fromDocument(t *testing.T, doc []byte) *v2alpha1.Definition {
+	src, err := structured.FromJSON(doc)
+	require.NoError(t, err)
+	return readDefinition(t, src, "web-service")
+}
+
+// The same definition written in CUE, Go and TypeScript renders identically,
+// with a legacy trait, and reports the same health.
+func TestDefinitionsV2InEveryLanguage(t *testing.T) {
+	app := `{"apiVersion": "core.oam.dev/v1beta1", "kind": "Application",
+		"metadata": {"name": "shop", "namespace": "default"},
+		"spec": {"components": [{"name": "web", "type": "web-service",
+			"properties": {"image": "nginx:1.27", "probe": {"path": "/healthz", "port": 8080}},
+			"traits": [{"type": "scaler", "properties": {"replicas": 3}}]}]}}`
+	scaler := legacyDefinition(t, "trait/scaler.cue", &v1beta1.TraitDefinition{})
+	written := map[string]*v2alpha1.Definition{
+		"cue": v2Definition(t, "testdata/v2/web", "web-service"),
+		"go":  fromDocument(t, goWebService(t)),
+	}
+	if doc := tsWebService(t); doc != nil {
+		written["typescript"] = fromDocument(t, doc)
+	}
+	cueAF, want := renderApp(t, app, written["cue"], scaler)
+	live := map[string]any{"name": "web", "output": map[string]any{"status": map[string]any{"readyReplicas": 2}}, "outputs": map[string]any{}}
+	wantStatus, err := cueAF.ParsedComponents[0].EvalStatus(live)
+	require.NoError(t, err)
+	require.Equal(t, "Ready: 2", wantStatus.Message)
+	for lang, d := range written {
+		t.Run(lang, func(t *testing.T) {
+			af, got := renderApp(t, app, d, scaler)
+			require.Equal(t, want, got)
+			st, err := af.ParsedComponents[0].EvalStatus(live)
+			require.NoError(t, err)
+			require.Equal(t, wantStatus, st)
+			hj, _ := json.Marshal(d.Spec.Params)
+			t.Logf("%s params: %s", lang, hj)
+		})
+	}
 }

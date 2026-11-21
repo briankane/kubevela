@@ -1,0 +1,31 @@
+// Definitions 2.0 in TypeScript. The types in types.ts are generated from the
+// vela/definition schema; these are the few helpers they need. Logic stays
+// CUE: cue() and param() are CUE expressions, published as {"$cue": source}.
+import { Cue } from "./types";
+export * from "./types";
+
+/** cue is CUE source, an expression or a type. */
+export const cue = (source: string): Cue => ({ $cue: source });
+
+/** param reads a parameter's value. */
+export const param = (name: string): Cue =>
+  cue(/^[A-Za-z_$][\w$]*$/.test(name) ? `params.${name}.value` : `params[${JSON.stringify(name)}].value`);
+
+/** isSet is whether e has a value. */
+export const isSet = (e: Cue): Cue => cue(`${e.$cue} != _|_`);
+
+/** when is the key of fields present when c holds: { [when(c)]: {...} }. */
+export const when = (c: Cue): string => `$if ${c.$cue}`;
+
+/** ctx is the render context. */
+export const ctx = {
+  name: cue("context.name"),
+  namespace: cue("context.namespace"),
+  appName: cue("context.appName"),
+  output: cue("context.output"),
+};
+
+/** publish is the document the engine reads a definition of a kind from. */
+export function publish(kind: string, name: string, spec: unknown, opts: { imports?: string[]; prelude?: string } = {}): string {
+  return JSON.stringify({ kind, name, imports: opts.imports, prelude: opts.prelude, spec });
+}
