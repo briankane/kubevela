@@ -9,6 +9,8 @@ package definition
 	description?: string
 	// required means a user must set it; a parameter with a default never is.
 	required: *false | bool
+	// optional keeps a parameter with a default absent until a user sets it.
+	optional: *false | bool
 	default?: type
 	short?:   string
 	// hidden keeps the parameter out of generated docs and forms.
@@ -17,11 +19,9 @@ package definition
 	immutable: *false | bool
 	// final refuses any definition extending this one adding to it.
 	final: *false | bool
-	// value is what the definition reads: params.<name>.value.
-	value?: type @go(-)
-	if default != _|_ {
-		value: *default | type
-	}
+	// value is what the definition reads: params.<name>.value. The stored
+	// parameter field checks it and supplies the default.
+	value?: _ @go(-)
 }
 
 // #Params is a definition's parameters, keyed by name.

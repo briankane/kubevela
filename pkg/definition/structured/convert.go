@@ -28,7 +28,6 @@ import (
 	"cuelang.org/go/cue/ast"
 	"cuelang.org/go/cue/ast/astutil"
 	"cuelang.org/go/cue/format"
-	"cuelang.org/go/cue/parser"
 	"cuelang.org/go/cue/token"
 )
 
@@ -53,50 +52,11 @@ var schemaPreamble = regexp.MustCompile(`(?m)^(package \w+|@go\(.*\))\s*$`)
 // schema's conversions, and ok false when src is not written against
 // vela/definition.
 func Convert(src string, compile Compile) (string, bool, error) {
-	f, err := parser.ParseFile("-", src, parser.ParseComments)
-	if err != nil {
-		return "", false, err
+	pf, ok, err := parse(src)
+	if !ok || err != nil {
+		return "", ok, err
 	}
-	alias := definitionImport(f)
-	if alias == "" {
-		return "", false, nil
-	}
-	var imports []*ast.ImportSpec
-	var name ast.Label
-	var body ast.Expr
-	var top []ast.Decl
-	for _, d := range f.Decls {
-		switch d := d.(type) {
-		case *ast.ImportDecl:
-			for _, s := range d.Specs {
-				if p, _ := unquote(s.Path.Value); p != importPath {
-					imports = append(imports, s)
-				}
-			}
-		case *ast.LetClause:
-			top = append(top, d)
-		case *ast.Field:
-			if isDefinition(d.Label) {
-				top = append(top, d)
-				continue
-			}
-			if body != nil {
-				return "", true, fmt.Errorf("%s: one definition per file", labelName(d.Label))
-			}
-			name, body = d.Label, d.Value
-		}
-	}
-	if body == nil {
-		return "", true, fmt.Errorf("imports %s but declares no definition", importPath)
-	}
-	role, ok := kindOf(body, alias, topDefinitions(top), nil)
-	if !ok {
-		return "", true, fmt.Errorf("%s: not a role of %s, directly or through a let or #definition", labelName(name), importPath)
-	}
-	kind := kinds[role]
-	for _, d := range append(top, body) {
-		requalify(d, alias)
-	}
+	imports, name, body, top, role, kind := pf.imports, pf.name, pf.body, pf.top, pf.role, pf.kind
 	var run []ast.Decl
 	usesParams := false
 	if kind == "source" {
