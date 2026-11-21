@@ -28,12 +28,13 @@ func ApplyTerraformConfig() ([]byte, error) {
 		Kind:    "workflow-step",
 		Name:    "apply-terraform-config",
 		Imports: []string{"vela/builtin", "vela/kube"},
-		Prelude: `// #NamespacedRef names an object, in the step's namespace unless given.
-#NamespacedRef: {
-	name:      string
-	namespace: *context.namespace | string
-}
-`,
+		Prelude: sdk.Obj{
+			// #NamespacedRef names an object, in the step's namespace unless given.
+			{"#NamespacedRef", sdk.Obj{
+				{"name", sdk.Raw("string")},
+				{"namespace", sdk.Raw("*context.namespace | string")},
+			}},
+		},
 		Spec: sdk.Obj{
 			{"description", "Apply terraform configuration in the step"},
 			{"alias", ""},
@@ -57,40 +58,45 @@ func ApplyTerraformConfig() ([]byte, error) {
 				{"jobEnv", sdk.CueType("{...}").Describe("the envs for job").Optional()},
 				{"forceDelete", sdk.Bool().Describe("forceDelete will force delete Configuration no matter which state it is or whether it has provisioned some resources").Default(false)},
 			})},
-			{"run", sdk.Raw(`{
-	// source is required, but a missing one is unresolved rather than absent, so test both of its forms
-	if params.source.value.hcl == _|_ && params.source.value.remote == _|_ {
-		validateParams: builtin.#Fail & {
-			$params: message: "source is required: set source.hcl, or source.remote with an optional source.path"
-		}
+			{"run", sdk.Obj{
+				{sdk.If(sdk.And(sdk.Not(sdk.P("source").Get("hcl").IsSet()), sdk.Not(sdk.P("source").Get("remote").IsSet()))), sdk.Obj{
+					{"validateParams", sdk.All(sdk.Raw("builtin.#Fail"), sdk.Obj{
+						{"$params", sdk.Obj{
+							{"message", "source is required: set source.hcl, or source.remote with an optional source.path"},
+						}},
+					})},
+				}},
+				{"apply", sdk.All(sdk.Raw("kube.#Apply"), sdk.Obj{
+					{"$params", sdk.Obj{
+						{"value", sdk.Obj{
+							{"apiVersion", "terraform.core.oam.dev/v1beta2"},
+							{"kind", "Configuration"},
+							{"metadata", sdk.Obj{
+								{"name", sdk.Raw("\"\\(context.name)-\\(context.stepName)\"")},
+								{"namespace", ctx.Get("namespace")},
+							}},
+							{"spec", sdk.Raw(`{
+	deleteResource: params.deleteResource.value
+	variable:       params.variable.value
+	forceDelete:    params.forceDelete.value
+	for f in ["path", "remote", "hcl"] if params.source.value[f] != _|_ {
+		(f): params.source.value[f]
 	}
-	apply: kube.#Apply & {
-		$params: value: {
-			apiVersion: "terraform.core.oam.dev/v1beta2"
-			kind:       "Configuration"
-			metadata: {
-				name:      "\(context.name)-\(context.stepName)"
-				namespace: context.namespace
-			}
-			spec: {
-				deleteResource: params.deleteResource.value
-				variable:       params.variable.value
-				forceDelete:    params.forceDelete.value
-				for f in ["path", "remote", "hcl"] if params.source.value[f] != _|_ {
-					(f): params.source.value[f]
-				}
-				for f in ["providerRef", "jobEnv", "writeConnectionSecretToRef", "region"] if params[f].value != _|_ {
-					(f): params[f].value
-				}
-			}
-		}
-	}
-	check: builtin.#ConditionalWait & {
-		if apply.$returns.value.status != _|_ if apply.$returns.value.status.apply != _|_ {
-			$params: continue: apply.$returns.value.status.apply.state == "Available"
-		}
+	for f in ["providerRef", "jobEnv", "writeConnectionSecretToRef", "region"] if params[f].value != _|_ {
+		(f): params[f].value
 	}
 }`)},
+						}},
+					}},
+				})},
+				{"check", sdk.All(sdk.Raw("builtin.#ConditionalWait"), sdk.Obj{
+					{sdk.Clause("if apply.$returns.value.status != _|_ if apply.$returns.value.status.apply != _|_"), sdk.Obj{
+						{"$params", sdk.Obj{
+							{"continue", sdk.Eq(sdk.Raw("apply.$returns.value.status.apply.state"), "Available")},
+						}},
+					}},
+				})},
+			}},
 		},
 	})
 }

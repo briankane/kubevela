@@ -43,6 +43,8 @@ func Hostalias() ([]byte, error) {
 	hostnames: [...string]
 }]`).Describe("Specify the hostAliases to add")},
 			})},
+			// each IP appears once, in order: the pod's aliases first, then the trait's, with every hostname listed once.
+			// The patch is checked without context, so its values reach the pod's aliases only through loop variables.
 			{sdk.Let("aliases"), sdk.P("hostAliases")},
 			{sdk.Let("existing"), sdk.Raw("[if context.output.spec.template.spec.hostAliases != _|_ {context.output.spec.template.spec.hostAliases}, []][0]")},
 			{sdk.Let("existingIPs"), sdk.Raw("[for e in existing {e.ip}]")},

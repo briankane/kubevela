@@ -21,61 +21,64 @@ console.log(define({
 			"protocal": t.enum("http", "https").describe("The protocal of endpoint url").default("http"),
 		}),
 		run: {
-			collect: cue(String.raw`query.#CollectServiceEndpoints & {
-	$params: app: {
-		name:      params.name.value
-		namespace: params.namespace.value
-		filter: {
-			if params.components.value != _|_ {
-				components: params.components.value
-			}
-		}
+			collect: all(cue("query.#CollectServiceEndpoints"), {
+				$params: {
+					app: {
+						name: p.name,
+						namespace: p.namespace,
+						filter: {
+							[If(p.components.isSet())]: {
+								components: p.components,
+							},
+						},
+					},
+				},
+			}),
+			outputs: {
+				eps_port_name_filtered: cue("*[] | [...]"),
+				[If(not(p.portName.isSet()))]: {
+					eps_port_name_filtered: cue("collect.$returns.list"),
+				},
+				[If(p.portName.isSet())]: {
+					eps_port_name_filtered: cue("[for ep in collect.$returns.list if params.portName.value == ep.endpoint.portName {ep}]"),
+				},
+				eps_port_filtered: cue("*[] | [...]"),
+				[If(not(p.port.isSet()))]: {
+					eps_port_filtered: cue("eps_port_name_filtered"),
+				},
+				[If(p.port.isSet())]: {
+					eps_port_filtered: cue("[for ep in eps_port_name_filtered if params.port.value == ep.endpoint.port {ep}]"),
+				},
+				eps: cue("eps_port_filtered"),
+				endpoints: cue("*[] | [...]"),
+				[If(p.outer.isSet())]: {
+					tmps: cue(String.raw`[for ep in eps {
+	ep
+	if ep.endpoint.inner == _|_ {
+		outer: true
 	}
-}`),
-			outputs: cue(String.raw`{
-	eps_port_name_filtered: *[] | [...]
-	if params.portName.value == _|_ {
-		eps_port_name_filtered: collect.$returns.list
+	if ep.endpoint.inner != _|_ {
+		outer: !ep.endpoint.inner
 	}
-	if params.portName.value != _|_ {
-		eps_port_name_filtered: [for ep in collect.$returns.list if params.portName.value == ep.endpoint.portName {ep}]
-	}
-
-	eps_port_filtered: *[] | [...]
-	if params.port.value == _|_ {
-		eps_port_filtered: eps_port_name_filtered
-	}
-	if params.port.value != _|_ {
-		eps_port_filtered: [for ep in eps_port_name_filtered if params.port.value == ep.endpoint.port {ep}]
-	}
-	eps: eps_port_filtered
-	endpoints: *[] | [...]
-	if params.outer.value != _|_ {
-		tmps: [for ep in eps {
-			ep
-			if ep.endpoint.inner == _|_ {
-				outer: true
-			}
-			if ep.endpoint.inner != _|_ {
-				outer: !ep.endpoint.inner
-			}
-		}]
-		endpoints: [for ep in tmps if (!params.outer.value || ep.outer) {ep}]
-	}
-	if params.outer.value == _|_ {
-		endpoints: eps_port_filtered
-	}
-}`),
-			wait: cue(String.raw`builtin.#ConditionalWait & {
-	$params: continue: len(outputs.endpoints) > 0
-}`),
-			value: cue(String.raw`{
-	if len(outputs.endpoints) > 0 {
-		endpoint: outputs.endpoints[0].endpoint
-		_portStr: strconv.FormatInt(endpoint.port, 10)
-		url:      "\(params.protocal.value)://\(endpoint.host):\(_portStr)"
-	}
-}`),
+}]`),
+					endpoints: cue("[for ep in tmps if (!params.outer.value || ep.outer) {ep}]"),
+				},
+				[If(not(p.outer.isSet()))]: {
+					endpoints: cue("eps_port_filtered"),
+				},
+			},
+			wait: all(cue("builtin.#ConditionalWait"), {
+				$params: {
+					continue: cue("len(outputs.endpoints) \u003e 0"),
+				},
+			}),
+			value: {
+				[If(cue("len(outputs.endpoints) \u003e 0"))]: {
+					endpoint: cue("outputs.endpoints[0].endpoint"),
+					_portStr: cue("strconv.FormatInt(endpoint.port, 10)"),
+					url: cue("\"\\(params.protocal.value)://\\(endpoint.host):\\(_portStr)\""),
+				},
+			},
 		},
 	},
 }));

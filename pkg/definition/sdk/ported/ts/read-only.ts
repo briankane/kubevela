@@ -7,33 +7,36 @@ const ctx = context();
 console.log(define({
 	kind: "policy",
 	name: "read-only",
-	prelude: String.raw`// #RuleSelector picks the resources a rule of the resource policies applies to.
-#RuleSelector: {
-	// +usage=Select resources by component names
-	componentNames?: [...string]
-	// +usage=Select resources by component types
-	componentTypes?: [...string]
-	// +usage=Select resources by oamTypes (COMPONENT or TRAIT)
-	oamTypes?: [...string]
-	// +usage=Select resources by trait types
-	traitTypes?: [...string]
-	// +usage=Select resources by resource types (like Deployment)
-	resourceTypes?: [...string]
-	// +usage=Select resources by their names
-	resourceNames?: [...string]
-}
-
-// #SelectorRule is a rule that is only its selector.
-#SelectorRule: {
-	// +usage=Specify how to select the targets of the rule
-	selector: #RuleSelector
-}
-
-// SelectorRules is a policy whose rules are only selectors.
-let SelectorRules = definition.#Policy & {
-	params: rules: type: [...#SelectorRule]
-}
-`,
+	prelude: {
+		// #RuleSelector picks the resources a rule of the resource policies applies to.
+		"#RuleSelector": {
+			[Doc("componentNames?")]: "+usage=Select resources by component names",
+			"componentNames?": cue("[...string]"),
+			[Doc("componentTypes?")]: "+usage=Select resources by component types",
+			"componentTypes?": cue("[...string]"),
+			[Doc("oamTypes?")]: "+usage=Select resources by oamTypes (COMPONENT or TRAIT)",
+			"oamTypes?": cue("[...string]"),
+			[Doc("traitTypes?")]: "+usage=Select resources by trait types",
+			"traitTypes?": cue("[...string]"),
+			[Doc("resourceTypes?")]: "+usage=Select resources by resource types (like Deployment)",
+			"resourceTypes?": cue("[...string]"),
+			[Doc("resourceNames?")]: "+usage=Select resources by their names",
+			"resourceNames?": cue("[...string]"),
+		},
+		// #SelectorRule is a rule that is only its selector.
+		"#SelectorRule": {
+			[Doc("selector")]: "+usage=Specify how to select the targets of the rule",
+			selector: cue("#RuleSelector"),
+		},
+		// SelectorRules is a policy whose rules are only selectors.
+		[Let("SelectorRules")]: all(cue("definition.#Policy"), {
+			params: {
+				rules: {
+					type: cue("[...#SelectorRule]"),
+				},
+			},
+		}),
+	},
 	spec: all(cue("SelectorRules"), {
 		description: "Configure the resources to be read-only in the application (no update / state-keep).",
 		params: decl({

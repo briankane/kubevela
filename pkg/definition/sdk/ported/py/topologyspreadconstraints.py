@@ -47,20 +47,22 @@ print(define(
 			},
 		},
 	}),
-	prelude=r'''// A trait patching the pod template of the common pod-owning workloads, which
-// restarts their pods.
-let PodTrait = definition.#Trait & {
-	podDisruptive: true
-	appliesTo: *["deployments.apps", "statefulsets.apps", "daemonsets.apps", "jobs.batch"] | [...string]
-}
-
-#LabelSelector: {
-	matchLabels?: [string]: string
-	matchExpressions?: [...{
-		key:      string
-		operator: *"In" | "NotIn" | "Exists" | "DoesNotExist"
-		values?: [...string]
-	}]
-}
-''',
+	prelude={
+		# A trait patching the pod template of the common pod-owning workloads, which
+		# restarts their pods.
+		Let("PodTrait"): all_of(cue("definition.#Trait"), {
+			"podDisruptive": True,
+			"appliesTo": cue("*[\"deployments.apps\", \"statefulsets.apps\", \"daemonsets.apps\", \"jobs.batch\"] | [...string]"),
+		}),
+		"#LabelSelector": {
+			"matchLabels?": cue(r'''{
+	[string]: string
+}'''),
+			"matchExpressions?": cue(r'''[...{
+	key:      string
+	operator: *"In" | "NotIn" | "Exists" | "DoesNotExist"
+	values?: [...string]
+}]'''),
+		},
+	},
 ))

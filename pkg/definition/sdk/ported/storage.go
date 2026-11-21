@@ -28,29 +28,27 @@ func Storage() ([]byte, error) {
 		Kind:    "trait",
 		Name:    "storage",
 		Imports: []string{"list"},
-		Prelude: `// A trait patching the pod template of the common pod-owning workloads, which
-// restarts their pods.
-let PodTrait = definition.#Trait & {
-	podDisruptive: true
-	appliesTo: *["deployments.apps", "statefulsets.apps", "daemonsets.apps", "jobs.batch"] | [...string]
-}
-
-#Size: =~"^([1-9][0-9]{0,63})(E|P|T|G|M|K|Ei|Pi|Ti|Gi|Mi|Ki)$"
-
-// A data source for a PVC.
-#VolumeSource: {
-	name:     string
-	kind:     string
-	apiGroup: string
-}
-
-// Keys of a ConfigMap or Secret projected into the volume.
-#Items: [...{
+		Prelude: sdk.Obj{
+			// A trait patching the pod template of the common pod-owning workloads, which
+			// restarts their pods.
+			{sdk.Let("PodTrait"), sdk.All(sdk.Raw("definition.#Trait"), sdk.Obj{
+				{"podDisruptive", true},
+				{"appliesTo", sdk.Raw("*[\"deployments.apps\", \"statefulsets.apps\", \"daemonsets.apps\", \"jobs.batch\"] | [...string]")},
+			})},
+			{"#Size", sdk.Raw("=~\"^([1-9][0-9]{0,63})(E|P|T|G|M|K|Ei|Pi|Ti|Gi|Mi|Ki)$\"")},
+			// A data source for a PVC.
+			{"#VolumeSource", sdk.Obj{
+				{"name", sdk.Raw("string")},
+				{"kind", sdk.Raw("string")},
+				{"apiGroup", sdk.Raw("string")},
+			}},
+			// Keys of a ConfigMap or Secret projected into the volume.
+			{"#Items", sdk.Raw(`[...{
 	key:  string
 	path: string
 	mode: *511 | int
-}]
-`,
+}]`)},
+		},
 		Spec: sdk.All(sdk.Raw("PodTrait"), sdk.Obj{
 			{"description", "Add storages on K8s pod for your workload which follows the pod spec in path 'spec.template'."},
 			{"params", sdk.Decl(sdk.Obj{
@@ -158,18 +156,19 @@ let PodTrait = definition.#Trait & {
 	[for v in emptyDirs {name: "emptydir-" + v.name, emptyDir: medium: v.medium}],
 	[for v in hostPaths {name: "hostpath-" + v.name, hostPath: {path: v.path, type: v.type}}],
 ])`)},
-			{sdk.Let("mountOf"), sdk.Raw(`{
-	#prefix: string
-	#v: {...}
-	name:      #prefix + #v.name
-	mountPath: #v.mountPath
-	if #v.subPath != _|_ {
-		subPath: #v.subPath
-	}
-	if #v.readOnly != _|_ if #v.readOnly {
-		readOnly: true
-	}
-}`)},
+			// A mount of the volume named prefix + v.name, read-only if v asks for it.
+			{sdk.Let("mountOf"), sdk.Obj{
+				{"#prefix", sdk.Raw("string")},
+				{"#v", sdk.Raw("{...}")},
+				{"name", sdk.Raw("#prefix + #v.name")},
+				{"mountPath", sdk.Raw("#v.mountPath")},
+				{sdk.If(sdk.Raw("#v.subPath").IsSet()), sdk.Obj{
+					{"subPath", sdk.Raw("#v.subPath")},
+				}},
+				{sdk.Clause("if #v.readOnly != _|_ if #v.readOnly"), sdk.Obj{
+					{"readOnly", true},
+				}},
+			}},
 			{sdk.Let("mounts"), sdk.Raw(`list.Concat([
 	[for v in pvcs if v.volumeMode == "Filesystem" {mountOf & {#prefix: "pvc-", #v: v}}],
 	[for v in configMaps if v.mountPath != _|_ {mountOf & {#prefix: "configmap-", #v: v}}],
@@ -177,19 +176,22 @@ let PodTrait = definition.#Trait & {
 	[for v in emptyDirs {mountOf & {#prefix: "emptydir-", #v: v}}],
 	[for v in hostPaths {name: "hostpath-" + v.name, mountPath: v.mountPath}],
 ])`)},
+			// Each key fed to an environment variable, as [name, source, key].
 			{sdk.Let("envKeys"), sdk.Raw(`list.Concat([
 	[for v in configMaps if v.mountToEnv != _|_ {[v.mountToEnv.envName, "configMapKeyRef", v.name, v.mountToEnv.configMapKey]}],
 	[for v in configMaps if v.mountToEnvs != _|_ for k in v.mountToEnvs {[k.envName, "configMapKeyRef", v.name, k.configMapKey]}],
 	[for v in secrets if v.mountToEnv != _|_ {[v.mountToEnv.envName, "secretKeyRef", v.name, v.mountToEnv.secretKey]}],
 	[for v in secrets if v.mountToEnvs != _|_ for k in v.mountToEnvs {[k.envName, "secretKeyRef", v.name, k.secretKey]}],
 ])`)},
-			{sdk.Let("devices"), sdk.Raw(`[for v in pvcs if v.volumeMode == "Block" {
-	name:       "pvc-" + v.name
-	devicePath: v.mountPath
-	if v.subPath != _|_ {
-		subPath: v.subPath
-	}
-}]`)},
+			{sdk.Let("devices"), sdk.Arr{
+				sdk.Each(sdk.Clause("for v in pvcs if v.volumeMode == \"Block\""), sdk.Obj{
+					{"name", sdk.Raw("\"pvc-\" + v.name")},
+					{"devicePath", sdk.Raw("v.mountPath")},
+					{sdk.If(sdk.Raw("v.subPath").IsSet()), sdk.Obj{
+						{"subPath", sdk.Raw("v.subPath")},
+					}},
+				}),
+			}},
 			{"patch", sdk.Obj{
 				{"spec", sdk.Obj{
 					{"template", sdk.Obj{

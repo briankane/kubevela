@@ -23,30 +23,36 @@ print(define(
 			"failDuration": string().describe("FailDuration is the duration of time that, if the check fails, will result in the step being marked as failed.").default("2m").optional(),
 		}),
 		"run": {
-			"check": cue(r'''metrics.#PromCheck & {
-	$params: {
-		query: params.query.value
-		metricEndpoint: [if params.metricEndpoint.value != _|_ {params.metricEndpoint.value}, "http://prometheus-server.o11y-system.svc:9090"][0]
-		condition: params.condition.value
-		duration: [if params.duration.value != _|_ {params.duration.value}, "5m"][0]
-		failDuration: [if params.failDuration.value != _|_ {params.failDuration.value}, "2m"][0]
-	}
-}'''),
-			"fail": cue(r'''{
-	if check.$returns.failed != _|_ {
-		if check.$returns.failed == true {
-			breakWorkflow: builtin.#Fail & {
-				$params: message: check.$returns.message
-			}
-		}
-	}
-}'''),
-			"wait": cue(r'''builtin.#ConditionalWait & {
-	$params: continue: check.$returns.result
-	if check.$returns.message != _|_ {
-		$params: message: check.$returns.message
-	}
-}'''),
+			"check": all_of(cue("metrics.#PromCheck"), {
+				"$params": {
+					"query": p.query,
+					"metricEndpoint": cue("[if params.metricEndpoint.value != _|_ {params.metricEndpoint.value}, \"http://prometheus-server.o11y-system.svc:9090\"][0]"),
+					"condition": p.condition,
+					"duration": cue("[if params.duration.value != _|_ {params.duration.value}, \"5m\"][0]"),
+					"failDuration": cue("[if params.failDuration.value != _|_ {params.failDuration.value}, \"2m\"][0]"),
+				},
+			}),
+			"fail": {
+				If(cue("check.$returns.failed").is_set()): {
+					If(eq(cue("check.$returns.failed"), True)): {
+						"breakWorkflow": all_of(cue("builtin.#Fail"), {
+							"$params": {
+								"message": cue("check.$returns.message"),
+							},
+						}),
+					},
+				},
+			},
+			"wait": all_of(cue("builtin.#ConditionalWait"), {
+				"$params": {
+					"continue": cue("check.$returns.result"),
+				},
+				If(cue("check.$returns.message").is_set()): {
+					"$params": {
+						"message": cue("check.$returns.message"),
+					},
+				},
+			}),
 		},
 	},
 	imports=["vela/builtin", "vela/metrics"],

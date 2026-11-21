@@ -20,6 +20,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 
 	"cuelang.org/go/cue/ast"
@@ -31,7 +32,8 @@ import (
 // Document is what an SDK publishes: a definition of a role, by kind, as
 // JSON. Values are literals; {"$cue": "..."} is CUE written as is, and
 // {"$and": [...]} the values unified. Keys of an object are fields, a key
-// starting _ or # a hidden field or a definition, and:
+// starting _ or # a hidden field or a definition, a key ending ? or ! an
+// optional or a required field, and:
 //
 //	"$if <condition>"   fields present when the condition holds
 //	"$for <clause>"     fields for each value: "$for k, v in <list>"
@@ -40,11 +42,14 @@ import (
 //
 // In a list, an object whose one key is "$list <clauses>" is a comprehension:
 // {"$list for v in <list>": {...}} is the element for each value.
+//
+// Prelude is the fields the spec shares, such as #definitions: an object
+// like the spec, or CUE as a string.
 type Document struct {
 	Kind    string          `json:"kind"`
 	Name    string          `json:"name"`
 	Imports []string        `json:"imports,omitempty"`
-	Prelude string          `json:"prelude,omitempty"`
+	Prelude json.RawMessage `json:"prelude,omitempty"`
 	Spec    json.RawMessage `json:"spec"`
 }
 
@@ -63,14 +68,42 @@ func FromJSON(doc []byte) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("%s: %w", d.Name, err)
 	}
+	prelude, err := preludeCUE(d.Prelude)
+	if err != nil {
+		return "", fmt.Errorf("%s: prelude: %w", d.Name, err)
+	}
 	var b strings.Builder
 	b.WriteString("import (\n\t\"" + importPath + "\"\n")
 	for _, i := range d.Imports {
 		fmt.Fprintf(&b, "\t%q\n", i)
 	}
-	b.WriteString(")\n\n" + d.Prelude + "\n")
+	b.WriteString(")\n\n" + prelude + "\n")
 	fmt.Fprintf(&b, "%s: %s.%s & %s\n", literal.String.Quote(d.Name), PackageName, role, body)
 	return b.String(), nil
+}
+
+// preludeCUE is a document's prelude as file-level CUE.
+func preludeCUE(raw json.RawMessage) (string, error) {
+	var text string
+	if len(raw) == 0 || string(raw) == "null" {
+		return "", nil
+	}
+	if json.Unmarshal(raw, &text) == nil {
+		return text, nil
+	}
+	obj, err := jsonToCUE(json.NewDecoder(bytes.NewReader(raw)))
+	if err != nil {
+		return "", err
+	}
+	e, err := parser.ParseExpr("prelude", obj, parser.ParseComments)
+	if err != nil {
+		return "", err
+	}
+	s, ok := e.(*ast.StructLit)
+	if !ok {
+		return "", fmt.Errorf("not an object")
+	}
+	return nodeText(&ast.File{Decls: s.Elts})
 }
 
 func roleOfKind(kind string) (string, error) {
@@ -95,12 +128,13 @@ func roleOfKind(kind string) (string, error) {
 // jsonToCUE writes the next JSON value as CUE, keeping the order of keys.
 func jsonToCUE(dec *json.Decoder) (string, error) {
 	dec.UseNumber()
-	return jsonValue(dec, false)
+	return jsonValue(dec, false, nil)
 }
 
 // jsonValue writes the next JSON value; inList is whether it is a list's
-// element, where an object of one "$list" key is a comprehension.
-func jsonValue(dec *json.Decoder, inList bool) (string, error) {
+// element, where an object of one "$list" key is a comprehension, and lets
+// the names of the lets in scope.
+func jsonValue(dec *json.Decoder, inList bool, lets []string) (string, error) {
 	tok, err := dec.Token()
 	if err != nil {
 		return "", err
@@ -111,7 +145,7 @@ func jsonValue(dec *json.Decoder, inList bool) (string, error) {
 		case '[':
 			var items []string
 			for dec.More() {
-				s, err := jsonValue(dec, true)
+				s, err := jsonValue(dec, true, lets)
 				if err != nil {
 					return "", err
 				}
@@ -122,7 +156,7 @@ func jsonValue(dec *json.Decoder, inList bool) (string, error) {
 			}
 			return "[" + strings.Join(items, ", ") + "]", nil
 		case '{':
-			return jsonObject(dec, inList)
+			return jsonObject(dec, inList, lets)
 		}
 	case string:
 		return literal.String.Quote(t), nil
@@ -140,7 +174,7 @@ func jsonValue(dec *json.Decoder, inList bool) (string, error) {
 }
 
 // jsonObject writes the rest of an object whose { has been read.
-func jsonObject(dec *json.Decoder, inList bool) (string, error) {
+func jsonObject(dec *json.Decoder, inList bool, lets []string) (string, error) {
 	type entry struct{ key, text string }
 	var entries []entry
 	docs := map[string]string{}
@@ -165,7 +199,10 @@ func jsonObject(dec *json.Decoder, inList bool) (string, error) {
 			docs[name] = text
 			continue
 		}
-		val, err := jsonValue(dec, false)
+		if name, ok := strings.CutPrefix(key, "$let "); ok {
+			lets = append(lets[:len(lets):len(lets)], name)
+		}
+		val, err := jsonValue(dec, false, lets)
 		if err != nil {
 			return "", err
 		}
@@ -183,7 +220,7 @@ func jsonObject(dec *json.Decoder, inList bool) (string, error) {
 		case strings.HasPrefix(key, "$let "):
 			entries = append(entries, entry{"", "let " + strings.TrimPrefix(key, "$let ") + " = " + val})
 		default:
-			entries = append(entries, entry{key, docLabel(key) + ": " + shorthand(val)})
+			entries = append(entries, entry{key, fieldLabel(key, lets) + ": " + shorthand(val)})
 		}
 	}
 	if _, err := dec.Token(); err != nil {
@@ -206,6 +243,15 @@ func jsonObject(dec *json.Decoder, inList bool) (string, error) {
 	return "{\n" + strings.Join(fields, "\n") + "\n}", nil
 }
 
+// fieldLabel is a key's label: quoted where it is the name of a let in
+// scope, as an identifier label there clashes with the let.
+func fieldLabel(key string, lets []string) string {
+	if slices.Contains(lets, key) {
+		return literal.Label.Quote(key)
+	}
+	return docLabel(key)
+}
+
 // shorthand is a value as a field's: a one-field struct {b: c} as b: c.
 func shorthand(val string) string {
 	if strings.HasPrefix(val, "{") && strings.HasSuffix(val, "}") && !strings.HasPrefix(val, "{\n") {
@@ -224,6 +270,12 @@ func shorthand(val string) string {
 // docLabel is a document's key as a CUE label: a hidden field or a
 // definition by its name, anything else as label writes it.
 func docLabel(key string) string {
+	if stem, ok := strings.CutSuffix(key, "?"); ok && stem != "" {
+		return docLabel(stem) + "?"
+	}
+	if stem, ok := strings.CutSuffix(key, "!"); ok && stem != "" {
+		return docLabel(stem) + "!"
+	}
 	if (strings.HasPrefix(key, "_") || strings.HasPrefix(key, "#")) && ast.IsValidIdent(key) {
 		return key
 	}

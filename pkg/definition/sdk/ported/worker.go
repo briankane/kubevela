@@ -27,48 +27,41 @@ func Worker() ([]byte, error) {
 	return sdk.Define(sdk.Def{
 		Kind: "component",
 		Name: "worker",
-		Prelude: `#HealthProbe: {
-
-	// +usage=Instructions for assessing container health by executing a command. Either this attribute or the httpGet attribute or the tcpSocket attribute MUST be specified. This attribute is mutually exclusive with both the httpGet attribute and the tcpSocket attribute.
-	exec?: {
-		// +usage=A command to be executed inside the container to assess its health. Each space delimited token of the command is a separate array element. Commands exiting 0 are considered to be successful probes, whilst all other exit codes are considered failures.
-		command: [...string]
-	}
-
-	// +usage=Instructions for assessing container health by executing an HTTP GET request. Either this attribute or the exec attribute or the tcpSocket attribute MUST be specified. This attribute is mutually exclusive with both the exec attribute and the tcpSocket attribute.
-	httpGet?: {
-		// +usage=The endpoint, relative to the port, to which the HTTP GET request should be directed.
-		path: string
-		// +usage=The TCP socket within the container to which the HTTP GET request should be directed.
-		port: int
-		httpHeaders?: [...{
-			name:  string
-			value: string
-		}]
-	}
-
-	// +usage=Instructions for assessing container health by probing a TCP socket. Either this attribute or the exec attribute or the httpGet attribute MUST be specified. This attribute is mutually exclusive with both the exec attribute and the httpGet attribute.
-	tcpSocket?: {
-		// +usage=The TCP socket within the container that should be probed to assess container health.
-		port: int
-	}
-
-	// +usage=Number of seconds after the container is started before the first probe is initiated.
-	initialDelaySeconds: *0 | int
-
-	// +usage=How often, in seconds, to execute the probe.
-	periodSeconds: *10 | int
-
-	// +usage=Number of seconds after which the probe times out.
-	timeoutSeconds: *1 | int
-
-	// +usage=Minimum consecutive successes for the probe to be considered successful after having failed.
-	successThreshold: *1 | int
-
-	// +usage=Number of consecutive failures required to determine the container is not alive (liveness probe) or not ready (readiness probe).
-	failureThreshold: *3 | int
-}
-`,
+		Prelude: sdk.Obj{
+			{"#HealthProbe", sdk.Obj{
+				{sdk.Doc("exec?"), "+usage=Instructions for assessing container health by executing a command. Either this attribute or the httpGet attribute or the tcpSocket attribute MUST be specified. This attribute is mutually exclusive with both the httpGet attribute and the tcpSocket attribute."},
+				{"exec?", sdk.Obj{
+					{sdk.Doc("command"), "+usage=A command to be executed inside the container to assess its health. Each space delimited token of the command is a separate array element. Commands exiting 0 are considered to be successful probes, whilst all other exit codes are considered failures."},
+					{"command", sdk.Raw("[...string]")},
+				}},
+				{sdk.Doc("httpGet?"), "+usage=Instructions for assessing container health by executing an HTTP GET request. Either this attribute or the exec attribute or the tcpSocket attribute MUST be specified. This attribute is mutually exclusive with both the exec attribute and the tcpSocket attribute."},
+				{"httpGet?", sdk.Obj{
+					{sdk.Doc("path"), "+usage=The endpoint, relative to the port, to which the HTTP GET request should be directed."},
+					{"path", sdk.Raw("string")},
+					{sdk.Doc("port"), "+usage=The TCP socket within the container to which the HTTP GET request should be directed."},
+					{"port", sdk.Raw("int")},
+					{"httpHeaders?", sdk.Raw(`[...{
+	name:  string
+	value: string
+}]`)},
+				}},
+				{sdk.Doc("tcpSocket?"), "+usage=Instructions for assessing container health by probing a TCP socket. Either this attribute or the exec attribute or the httpGet attribute MUST be specified. This attribute is mutually exclusive with both the exec attribute and the httpGet attribute."},
+				{"tcpSocket?", sdk.Obj{
+					{sdk.Doc("port"), "+usage=The TCP socket within the container that should be probed to assess container health."},
+					{"port", sdk.Raw("int")},
+				}},
+				{sdk.Doc("initialDelaySeconds"), "+usage=Number of seconds after the container is started before the first probe is initiated."},
+				{"initialDelaySeconds", sdk.Raw("*0 | int")},
+				{sdk.Doc("periodSeconds"), "+usage=How often, in seconds, to execute the probe."},
+				{"periodSeconds", sdk.Raw("*10 | int")},
+				{sdk.Doc("timeoutSeconds"), "+usage=Number of seconds after which the probe times out."},
+				{"timeoutSeconds", sdk.Raw("*1 | int")},
+				{sdk.Doc("successThreshold"), "+usage=Minimum consecutive successes for the probe to be considered successful after having failed."},
+				{"successThreshold", sdk.Raw("*1 | int")},
+				{sdk.Doc("failureThreshold"), "+usage=Number of consecutive failures required to determine the container is not alive (liveness probe) or not ready (readiness probe)."},
+				{"failureThreshold", sdk.Raw("*3 | int")},
+			}},
+		},
 		Spec: sdk.Obj{
 			{"description", "Describes long-running, scalable, containerized services that running at backend. They do NOT have network endpoint to receive external network traffic."},
 			{"labels", sdk.Obj{
@@ -322,101 +315,100 @@ func Worker() ([]byte, error) {
 									{"app.oam.dev/component", ctx.Get("name")},
 								}},
 							}},
-							{"spec", sdk.Raw(`{
-	containers: [{
-		name:  context.name
-		image: params.image.value
-
-		if params.imagePullPolicy.value != _|_ {
-			imagePullPolicy: params.imagePullPolicy.value
+							{"spec", sdk.Obj{
+								{"containers", sdk.Arr{
+									sdk.Obj{
+										{"name", ctx.Get("name")},
+										{"image", sdk.P("image")},
+										{sdk.If(sdk.P("imagePullPolicy").IsSet()), sdk.Obj{
+											{"imagePullPolicy", sdk.P("imagePullPolicy")},
+										}},
+										{sdk.If(sdk.P("cmd").IsSet()), sdk.Obj{
+											{"command", sdk.P("cmd")},
+										}},
+										{sdk.If(sdk.P("env").IsSet()), sdk.Obj{
+											{"env", sdk.P("env")},
+										}},
+										{sdk.If(sdk.P("cpu").IsSet()), sdk.Obj{
+											{"resources", sdk.Obj{
+												{"limits", sdk.Obj{
+													{"cpu", sdk.P("cpu")},
+												}},
+												{"requests", sdk.Obj{
+													{"cpu", sdk.P("cpu")},
+												}},
+											}},
+										}},
+										{sdk.If(sdk.P("memory").IsSet()), sdk.Obj{
+											{"resources", sdk.Obj{
+												{"limits", sdk.Obj{
+													{"memory", sdk.P("memory")},
+												}},
+												{"requests", sdk.Obj{
+													{"memory", sdk.P("memory")},
+												}},
+											}},
+										}},
+										{sdk.If(sdk.And(sdk.P("volumes").IsSet(), sdk.Not(sdk.P("volumeMounts").IsSet()))), sdk.Obj{
+											{"volumeMounts", sdk.Raw(`[for v in params.volumes.value {
+	{
+		mountPath: v.mountPath
+		name:      v.name
+	}}]`)},
+										}},
+										{sdk.If(sdk.P("volumeMounts").IsSet()), sdk.Obj{
+											{"volumeMounts", sdk.Raw("mountsArray")},
+										}},
+										{sdk.If(sdk.P("livenessProbe").IsSet()), sdk.Obj{
+											{"livenessProbe", sdk.P("livenessProbe")},
+										}},
+										{sdk.If(sdk.P("readinessProbe").IsSet()), sdk.Obj{
+											{"readinessProbe", sdk.P("readinessProbe")},
+										}},
+									},
+								}},
+								{sdk.If(sdk.P("imagePullSecrets").IsSet()), sdk.Obj{
+									{"imagePullSecrets", sdk.Arr{
+										sdk.Each(sdk.For("v", sdk.P("imagePullSecrets")), sdk.Obj{
+											{"name", sdk.Raw("v")},
+										}),
+									}},
+								}},
+								{sdk.If(sdk.And(sdk.P("volumes").IsSet(), sdk.Not(sdk.P("volumeMounts").IsSet()))), sdk.Obj{
+									{"volumes", sdk.Raw(`[for v in params.volumes.value {
+	{
+		name: v.name
+		if v.type == "pvc" {
+			persistentVolumeClaim: claimName: v.claimName
 		}
-
-		if params.cmd.value != _|_ {
-			command: params.cmd.value
-		}
-
-		if params.env.value != _|_ {
-			env: params.env.value
-		}
-
-		if params.cpu.value != _|_ {
-			resources: {
-				limits: cpu:   params.cpu.value
-				requests: cpu: params.cpu.value
-			}
-		}
-
-		if params.memory.value != _|_ {
-			resources: {
-				limits: memory:   params.memory.value
-				requests: memory: params.memory.value
-			}
-		}
-
-		if params.volumes.value != _|_ && params.volumeMounts.value == _|_ {
-			volumeMounts: [for v in params.volumes.value {
-				{
-					mountPath: v.mountPath
-					name:      v.name
-				}}]
-		}
-
-		if params.volumeMounts.value != _|_ {
-			volumeMounts: mountsArray
-		}
-
-		if params.livenessProbe.value != _|_ {
-			livenessProbe: params.livenessProbe.value
-		}
-
-		if params.readinessProbe.value != _|_ {
-			readinessProbe: params.readinessProbe.value
-		}
-
-	}]
-
-	if params.imagePullSecrets.value != _|_ {
-		imagePullSecrets: [for v in params.imagePullSecrets.value {
-			name: v
-		},
-		]
-	}
-
-	if params.volumes.value != _|_ && params.volumeMounts.value == _|_ {
-		volumes: [for v in params.volumes.value {
-			{
-				name: v.name
-				if v.type == "pvc" {
-					persistentVolumeClaim: claimName: v.claimName
-				}
-				if v.type == "configMap" {
-					configMap: {
-						defaultMode: v.defaultMode
-						name:        v.cmName
-						if v.items != _|_ {
-							items: v.items
-						}
-					}
-				}
-				if v.type == "secret" {
-					secret: {
-						defaultMode: v.defaultMode
-						secretName:  v.secretName
-						if v.items != _|_ {
-							items: v.items
-						}
-					}
-				}
-				if v.type == "emptyDir" {
-					emptyDir: medium: v.medium
+		if v.type == "configMap" {
+			configMap: {
+				defaultMode: v.defaultMode
+				name:        v.cmName
+				if v.items != _|_ {
+					items: v.items
 				}
 			}
-		}]
+		}
+		if v.type == "secret" {
+			secret: {
+				defaultMode: v.defaultMode
+				secretName:  v.secretName
+				if v.items != _|_ {
+					items: v.items
+				}
+			}
+		}
+		if v.type == "emptyDir" {
+			emptyDir: medium: v.medium
+		}
 	}
-	if params.volumeMounts.value != _|_ {
-		volumes: deDupVolumesArray
-	}
-}`)},
+}]`)},
+								}},
+								{sdk.If(sdk.P("volumeMounts").IsSet()), sdk.Obj{
+									{"volumes", sdk.Raw("deDupVolumesArray")},
+								}},
+							}},
 						}},
 					}},
 				}},

@@ -20,32 +20,34 @@ console.log(define({
 			"topology": t.string().describe("Specify the topology to export").optional(),
 		}),
 		run: {
-			object: cue(String.raw`{
-	apiVersion: "v1"
-	kind:       params.kind.value
-	metadata: {
-		namespace: *context.namespace | string
-		name:      *context.name | string
-		if params.name.value != _|_ {
-			name: params.name.value
-		}
-		if params.namespace.value != _|_ {
-			namespace: params.namespace.value
-		}
-	}
-	if params.kind.value == "ConfigMap" {
-		data: params.data.value
-	}
-	if params.kind.value == "Secret" {
-		stringData: params.data.value
-	}
-}`),
-			getPlacements: cue(String.raw`op.#GetPlacementsFromTopologyPolicies & {
-	policies: *[] | [...string]
-	if params.topology.value != _|_ {
-		policies: [params.topology.value]
-	}
-}`),
+			object: {
+				apiVersion: "v1",
+				kind: p.kind,
+				metadata: {
+					namespace: cue("*context.namespace | string"),
+					name: cue("*context.name | string"),
+					[If(p.name.isSet())]: {
+						name: p.name,
+					},
+					[If(p.namespace.isSet())]: {
+						namespace: p.namespace,
+					},
+				},
+				[If(eq(p.kind, "ConfigMap"))]: {
+					data: p.data,
+				},
+				[If(eq(p.kind, "Secret"))]: {
+					stringData: p.data,
+				},
+			},
+			getPlacements: all(cue("op.#GetPlacementsFromTopologyPolicies"), {
+				policies: cue("*[] | [...string]"),
+				[If(p.topology.isSet())]: {
+					policies: [
+						p.topology,
+					],
+				},
+			}),
 			apply: cue(String.raw`{
 	for p in getPlacements.placements {
 		(p.cluster): kube.#Apply & {

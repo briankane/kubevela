@@ -27,35 +27,39 @@ func PureIngress() ([]byte, error) {
 	return sdk.Define(sdk.Def{
 		Kind: "trait",
 		Name: "pure-ingress",
-		Prelude: `// Clusters before 1.19 serve only the beta Ingress API.
-#Legacy: context.clusterVersion.minor < 19
-
-#IngressAPIVersion: [if #Legacy {"networking.k8s.io/v1beta1"}, "networking.k8s.io/v1"][0]
-
-// The backend an Ingress path routes to, in the shape its API version takes.
-#Backend: {
-	#service: string
-	#port:    int
-	if #Legacy {
-		serviceName: #service
-		servicePort: #port
-	}
-	if !#Legacy {
-		service: {
-			name: #service
-			port: number: #port
-		}
-	}
-}
-
-#Domain: definition.#Parameter & {type: string, description: "Specify the domain you want to expose"}
-
-#HTTP: definition.#Parameter & {
-	type: [string]: int
-	required:    true
-	description: "Specify the mapping relationship between the http path and the workload port"
-}
-`,
+		Prelude: sdk.Obj{
+			// Clusters before 1.19 serve only the beta Ingress API.
+			{"#Legacy", sdk.Raw("context.clusterVersion.minor < 19")},
+			{"#IngressAPIVersion", sdk.Raw("[if #Legacy {\"networking.k8s.io/v1beta1\"}, \"networking.k8s.io/v1\"][0]")},
+			// The backend an Ingress path routes to, in the shape its API version takes.
+			{"#Backend", sdk.Obj{
+				{"#service", sdk.Raw("string")},
+				{"#port", sdk.Raw("int")},
+				{sdk.If(sdk.Raw("#Legacy")), sdk.Obj{
+					{"serviceName", sdk.Raw("#service")},
+					{"servicePort", sdk.Raw("#port")},
+				}},
+				{sdk.If(sdk.Not(sdk.Raw("#Legacy"))), sdk.Obj{
+					{"service", sdk.Obj{
+						{"name", sdk.Raw("#service")},
+						{"port", sdk.Obj{
+							{"number", sdk.Raw("#port")},
+						}},
+					}},
+				}},
+			}},
+			{"#Domain", sdk.All(sdk.Raw("definition.#Parameter"), sdk.Obj{
+				{"type", sdk.Raw("string")},
+				{"description", "Specify the domain you want to expose"},
+			})},
+			{"#HTTP", sdk.All(sdk.Raw("definition.#Parameter"), sdk.Obj{
+				{"type", sdk.Raw(`{
+	[string]: int
+}`)},
+				{"required", true},
+				{"description", "Specify the mapping relationship between the http path and the workload port"},
+			})},
+		},
 		Spec: sdk.Obj{
 			{"description", "Enable public web traffic for the component without creating a Service."},
 			{"labels", sdk.Obj{
@@ -85,13 +89,18 @@ func PureIngress() ([]byte, error) {
 								sdk.Obj{
 									{"host", sdk.P("domain")},
 									{"http", sdk.Obj{
-										{"paths", sdk.Raw(`[for k, v in params.http.value {
-	path: k
-	if !#Legacy {
-		pathType: "ImplementationSpecific"
-	}
-	backend: #Backend & {#service: context.name, #port: v}
-}]`)},
+										{"paths", sdk.Arr{
+											sdk.Each(sdk.For("k, v", sdk.P("http")), sdk.Obj{
+												{"path", sdk.Raw("k")},
+												{sdk.If(sdk.Not(sdk.Raw("#Legacy"))), sdk.Obj{
+													{"pathType", "ImplementationSpecific"},
+												}},
+												{"backend", sdk.All(sdk.Raw("#Backend"), sdk.Obj{
+													{"#service", ctx.Get("name")},
+													{"#port", sdk.Raw("v")},
+												})},
+											}),
+										}},
 									}},
 								},
 							}},

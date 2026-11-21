@@ -7,16 +7,32 @@ const ctx = context();
 console.log(define({
 	kind: "trait",
 	name: "cpuscaler",
-	prelude: String.raw`// The replica bounds and scale target every HorizontalPodAutoscaler trait takes.
-#ScaleParams: definition.#Params & {
-	min: {type: int, default: 1, description: "Specify the minimal number of replicas to which the autoscaler can scale down"}
-	max: {type: int, default: 10, description: "Specify the maximum number of of replicas to which the autoscaler can scale up"}
-	targetAPIVersion: {type: string, default: "apps/v1", description: "Specify the apiVersion of scale target"}
-	targetKind: {type: string, default: "Deployment", description: "Specify the kind of scale target"}
-}
-
-// The spec fields of a HorizontalPodAutoscaler set from #ScaleParams.
-#ScaleSpec: {
+	prelude: {
+		// The replica bounds and scale target every HorizontalPodAutoscaler trait takes.
+		"#ScaleParams": all(cue("definition.#Params"), {
+			min: {
+				type: cue("int"),
+				default: 1,
+				description: "Specify the minimal number of replicas to which the autoscaler can scale down",
+			},
+			max: {
+				type: cue("int"),
+				default: 10,
+				description: "Specify the maximum number of of replicas to which the autoscaler can scale up",
+			},
+			targetAPIVersion: {
+				type: cue("string"),
+				default: "apps/v1",
+				description: "Specify the apiVersion of scale target",
+			},
+			targetKind: {
+				type: cue("string"),
+				default: "Deployment",
+				description: "Specify the kind of scale target",
+			},
+		}),
+		// The spec fields of a HorizontalPodAutoscaler set from #ScaleParams.
+		"#ScaleSpec": cue(String.raw`{
 	#params: _
 	scaleTargetRef: {
 		apiVersion: #params.targetAPIVersion.value
@@ -26,13 +42,15 @@ console.log(define({
 	minReplicas: #params.min.value
 	maxReplicas: #params.max.value
 	...
-}
-
-let Autoscaler = definition.#Trait & {
-	appliesTo: ["deployments.apps", "statefulsets.apps"]
-	params: #ScaleParams
-}
-`,
+}`),
+		[Let("Autoscaler")]: all(cue("definition.#Trait"), {
+			appliesTo: [
+				"deployments.apps",
+				"statefulsets.apps",
+			],
+			params: cue("#ScaleParams"),
+		}),
+	},
 	spec: all(cue("Autoscaler"), {
 		description: "Automatically scale the component based on CPU usage.",
 		params: decl({
@@ -46,7 +64,9 @@ let Autoscaler = definition.#Trait & {
 					metadata: {
 						name: ctx.name,
 					},
-					spec: all(cue("#ScaleSpec \u0026 {#params: params}"), {
+					spec: all(all(cue("#ScaleSpec"), {
+						"#params": cue("params"),
+					}), {
 						targetCPUUtilizationPercentage: p.cpuUtil,
 					}),
 				},

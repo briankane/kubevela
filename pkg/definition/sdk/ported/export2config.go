@@ -28,8 +28,12 @@ func Export2config() ([]byte, error) {
 		Kind:    "workflow-step",
 		Name:    "export2config",
 		Imports: []string{"vela/kube"},
-		Prelude: `#ExportCluster: definition.#Parameter & {type: string, default: ""}
-`,
+		Prelude: sdk.Obj{
+			{"#ExportCluster", sdk.All(sdk.Raw("definition.#Parameter"), sdk.Obj{
+				{"type", sdk.Raw("string")},
+				{"default", ""},
+			})},
+		},
 		Spec: sdk.Obj{
 			{"description", "Export data to specified Kubernetes ConfigMap in your workflow."},
 			{"category", "Resource Management"},
@@ -40,23 +44,23 @@ func Export2config() ([]byte, error) {
 				{"cluster", sdk.RawParam("#ExportCluster & {description: \"Specify the cluster of the config map\"}")},
 			})},
 			{"run", sdk.Obj{
-				{"apply", sdk.Raw(`kube.#Apply & {
-	$params: {
-		value: {
-			apiVersion: "v1"
-			kind:       "ConfigMap"
-			metadata: {
-				namespace: *context.namespace | string
-				name:      params.configName.value
-				if params.namespace.value != _|_ {
-					namespace: params.namespace.value
-				}
-			}
-			data: params.data.value
-		}
-		cluster: params.cluster.value
-	}
-}`)},
+				{"apply", sdk.All(sdk.Raw("kube.#Apply"), sdk.Obj{
+					{"$params", sdk.Obj{
+						{"value", sdk.Obj{
+							{"apiVersion", "v1"},
+							{"kind", "ConfigMap"},
+							{"metadata", sdk.Obj{
+								{"namespace", sdk.Raw("*context.namespace | string")},
+								{"name", sdk.P("configName")},
+								{sdk.If(sdk.P("namespace").IsSet()), sdk.Obj{
+									{"namespace", sdk.P("namespace")},
+								}},
+							}},
+							{"data", sdk.P("data")},
+						}},
+						{"cluster", sdk.P("cluster")},
+					}},
+				})},
 			}},
 		},
 	})

@@ -41,16 +41,16 @@ func ExportService() ([]byte, error) {
 				{"topology", sdk.String().Describe("Specify the topology to export").Optional()},
 			})},
 			{"run", sdk.Obj{
-				{"meta", sdk.Raw(`{
-	name:      *context.name | string
-	namespace: *context.namespace | string
-	if params.name.value != _|_ {
-		name: params.name.value
-	}
-	if params.namespace.value != _|_ {
-		namespace: params.namespace.value
-	}
-}`)},
+				{"meta", sdk.Obj{
+					{"name", sdk.Raw("*context.name | string")},
+					{"namespace", sdk.Raw("*context.namespace | string")},
+					{sdk.If(sdk.P("name").IsSet()), sdk.Obj{
+						{"name", sdk.P("name")},
+					}},
+					{sdk.If(sdk.P("namespace").IsSet()), sdk.Obj{
+						{"namespace", sdk.P("namespace")},
+					}},
+				}},
 				{"objects", sdk.Arr{
 					sdk.Obj{
 						{"apiVersion", "v1"},
@@ -87,12 +87,14 @@ func ExportService() ([]byte, error) {
 						}},
 					},
 				}},
-				{"getPlacements", sdk.Raw(`op.#GetPlacementsFromTopologyPolicies & {
-	policies: *[] | [...string]
-	if params.topology.value != _|_ {
-		policies: [params.topology.value]
-	}
-}`)},
+				{"getPlacements", sdk.All(sdk.Raw("op.#GetPlacementsFromTopologyPolicies"), sdk.Obj{
+					{"policies", sdk.Raw("*[] | [...string]")},
+					{sdk.If(sdk.P("topology").IsSet()), sdk.Obj{
+						{"policies", sdk.Arr{
+							sdk.P("topology"),
+						}},
+					}},
+				})},
 				{"apply", sdk.Raw(`{
 	for p in getPlacements.placements {
 		for o in objects {

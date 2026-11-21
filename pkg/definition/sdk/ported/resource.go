@@ -27,15 +27,15 @@ func Resource() ([]byte, error) {
 	return sdk.Define(sdk.Def{
 		Kind: "trait",
 		Name: "resource",
-		Prelude: `// A trait patching the pod template of the common pod-owning workloads, which
-// restarts their pods.
-let PodTrait = definition.#Trait & {
-	podDisruptive: true
-	appliesTo: *["deployments.apps", "statefulsets.apps", "daemonsets.apps", "jobs.batch"] | [...string]
-}
-
-#Quantity: =~"^([1-9][0-9]{0,63})(E|P|T|G|M|K|Ei|Pi|Ti|Gi|Mi|Ki)$"
-`,
+		Prelude: sdk.Obj{
+			// A trait patching the pod template of the common pod-owning workloads, which
+			// restarts their pods.
+			{sdk.Let("PodTrait"), sdk.All(sdk.Raw("definition.#Trait"), sdk.Obj{
+				{"podDisruptive", true},
+				{"appliesTo", sdk.Raw("*[\"deployments.apps\", \"statefulsets.apps\", \"daemonsets.apps\", \"jobs.batch\"] | [...string]")},
+			})},
+			{"#Quantity", sdk.Raw("=~\"^([1-9][0-9]{0,63})(E|P|T|G|M|K|Ei|Pi|Ti|Gi|Mi|Ki)$\"")},
+		},
 		Spec: sdk.All(sdk.Raw("PodTrait"), sdk.Obj{
 			{"description", "Add resource requests and limits on K8s pod for your workload which follows the pod spec in path 'spec.template.'"},
 			{"appliesTo", sdk.Arr{
@@ -45,6 +45,8 @@ let PodTrait = definition.#Trait & {
 				"jobs.batch",
 				"cronjobs.batch",
 			}},
+			// cpu and memory are optional, so their defaults sit in their types: a default
+			// would set them, and either one set alone patches only itself.
 			{"params", sdk.Decl(sdk.Obj{
 				{"cpu", sdk.CueType("*1 | number | string").Describe("Specify the amount of cpu for requests and limits; set alone, memory is left as the workload sets it").Optional()},
 				{"memory", sdk.CueType("*\"2048Mi\" | #Quantity").Describe("Specify the amount of memory for requests and limits; set alone, cpu is left as the workload sets it").Optional()},
@@ -66,49 +68,82 @@ let PodTrait = definition.#Trait & {
 			{sdk.Let("req"), sdk.P("requests")},
 			{sdk.Let("lim"), sdk.P("limits")},
 			{sdk.Let("both"), sdk.Obj{
-				{"resources", sdk.Raw(`{
-	if c != _|_ && m != _|_ && req == _|_ && lim == _|_ {
-		// +patchStrategy=retainKeys
-		requests: {cpu: c, memory: m}
-		// +patchStrategy=retainKeys
-		limits: {cpu: c, memory: m}
-	}
-	if req != _|_ {
-		// +patchStrategy=retainKeys
-		requests: {cpu: req.cpu, memory: req.memory}
-	}
-	if lim != _|_ {
-		// +patchStrategy=retainKeys
-		limits: {cpu: lim.cpu, memory: lim.memory}
-	}
-}`)},
+				{"resources", sdk.Obj{
+					{sdk.If(sdk.And(sdk.And(sdk.And(sdk.Raw("c").IsSet(), sdk.Raw("m").IsSet()), sdk.Not(sdk.Raw("req").IsSet())), sdk.Not(sdk.Raw("lim").IsSet()))), sdk.Obj{
+						{sdk.Doc("requests"), "+patchStrategy=retainKeys"},
+						{"requests", sdk.Obj{
+							{"cpu", sdk.Raw("c")},
+							{"memory", sdk.Raw("m")},
+						}},
+						{sdk.Doc("limits"), "+patchStrategy=retainKeys"},
+						{"limits", sdk.Obj{
+							{"cpu", sdk.Raw("c")},
+							{"memory", sdk.Raw("m")},
+						}},
+					}},
+					{sdk.If(sdk.Raw("req").IsSet()), sdk.Obj{
+						{sdk.Doc("requests"), "+patchStrategy=retainKeys"},
+						{"requests", sdk.Obj{
+							{"cpu", sdk.Raw("req.cpu")},
+							{"memory", sdk.Raw("req.memory")},
+						}},
+					}},
+					{sdk.If(sdk.Raw("lim").IsSet()), sdk.Obj{
+						{sdk.Doc("limits"), "+patchStrategy=retainKeys"},
+						{"limits", sdk.Obj{
+							{"cpu", sdk.Raw("lim.cpu")},
+							{"memory", sdk.Raw("lim.memory")},
+						}},
+					}},
+				}},
 			}},
+			// cpu or memory alone sets only itself, leaving whatever the workload asks of
+			// the other. It is a patch of its own because CUE carries a field's
+			// patch-strategy comment from every branch that declares it, taken or not,
+			// and retainKeys would drop the other.
 			{sdk.Let("onlyOne"), sdk.And(sdk.And(sdk.Ne(sdk.Raw("c").IsSet(), sdk.Raw("m").IsSet()), sdk.Not(sdk.Raw("req").IsSet())), sdk.Not(sdk.Raw("lim").IsSet()))},
-			{sdk.Let("one"), sdk.Raw(`{
-	if c != _|_ {
-		// +patchStrategy=retainKeys
-		cpu: c
-	}
-	if m != _|_ {
-		// +patchStrategy=retainKeys
-		memory: m
-	}
-}`)},
+			// retainKeys on a scalar replaces it in place, where a plain patch would conflict.
+			{sdk.Let("one"), sdk.Obj{
+				{sdk.If(sdk.Raw("c").IsSet()), sdk.Obj{
+					{sdk.Doc("cpu"), "+patchStrategy=retainKeys"},
+					{"cpu", sdk.Raw("c")},
+				}},
+				{sdk.If(sdk.Raw("m").IsSet()), sdk.Obj{
+					{sdk.Doc("memory"), "+patchStrategy=retainKeys"},
+					{"memory", sdk.Raw("m")},
+				}},
+			}},
 			{sdk.Let("content"), sdk.Raw("[if onlyOne {{resources: {requests: one, limits: one}}}, if !onlyOne {both}][0]")},
-			{"patch", sdk.Raw(`{
-	if context.output.spec != _|_ if context.output.spec.template != _|_ {
-		spec: template: spec: {
-			// +patchKey=name
-			containers: [content]
-		}
-	}
-	if context.output.spec != _|_ if context.output.spec.jobTemplate != _|_ {
-		spec: jobTemplate: spec: template: spec: {
-			// +patchKey=name
-			containers: [content]
-		}
-	}
-}`)},
+			{"patch", sdk.Obj{
+				{sdk.Clause("if context.output.spec != _|_ if context.output.spec.template != _|_"), sdk.Obj{
+					{"spec", sdk.Obj{
+						{"template", sdk.Obj{
+							{"spec", sdk.Obj{
+								{sdk.Doc("containers"), "+patchKey=name"},
+								{"containers", sdk.Arr{
+									sdk.Raw("content"),
+								}},
+							}},
+						}},
+					}},
+				}},
+				{sdk.Clause("if context.output.spec != _|_ if context.output.spec.jobTemplate != _|_"), sdk.Obj{
+					{"spec", sdk.Obj{
+						{"jobTemplate", sdk.Obj{
+							{"spec", sdk.Obj{
+								{"template", sdk.Obj{
+									{"spec", sdk.Obj{
+										{sdk.Doc("containers"), "+patchKey=name"},
+										{"containers", sdk.Arr{
+											sdk.Raw("content"),
+										}},
+									}},
+								}},
+							}},
+						}},
+					}},
+				}},
+			}},
 		}),
 	})
 }

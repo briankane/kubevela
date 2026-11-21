@@ -8,43 +8,414 @@ console.log(define({
 	kind: "component",
 	name: "cron-task",
 	imports: ["vela/k8s"],
-	prelude: "// _Pod is a workload whose resource carries _pod, the pod template.\n_Pod: definition.#Component \u0026 {\n\tparams: #PodParams\n\n\tlet vm = params.volumeMounts.value\n\tlet mounts = [\n\t\tfor kind in [\"pvc\", \"configMap\", \"secret\", \"emptyDir\", \"hostPath\"] if vm != _|_ if vm[kind] != _|_ for v in vm[kind] {\n\t\t\tmountPath: v.mountPath\n\t\t\tif v.subPath != _|_ {\n\t\t\t\tsubPath: v.subPath\n\t\t\t}\n\t\t\tif v.readOnly != _|_ {\n\t\t\t\treadOnly: v.readOnly\n\t\t\t}\n\t\t\tif v.mountPropagation != _|_ {\n\t\t\t\tmountPropagation: v.mountPropagation\n\t\t\t}\n\t\t\tname: v.name\n\t\t},\n\t]\n\tlet volumesList = [\n\t\tif vm != _|_ if vm.pvc != _|_ for v in vm.pvc {\n\t\t\tname: v.name\n\t\t\tpersistentVolumeClaim: claimName: v.claimName\n\t\t},\n\t\tif vm != _|_ if vm.configMap != _|_ for v in vm.configMap {\n\t\t\tname: v.name\n\t\t\tconfigMap: {\n\t\t\t\tdefaultMode: v.defaultMode\n\t\t\t\tname:        v.cmName\n\t\t\t\tif v.items != _|_ {\n\t\t\t\t\titems: v.items\n\t\t\t\t}\n\t\t\t}\n\t\t},\n\t\tif vm != _|_ if vm.secret != _|_ for v in vm.secret {\n\t\t\tname: v.name\n\t\t\tsecret: {\n\t\t\t\tdefaultMode: v.defaultMode\n\t\t\t\tsecretName:  v.secretName\n\t\t\t\tif v.items != _|_ {\n\t\t\t\t\titems: v.items\n\t\t\t\t}\n\t\t\t}\n\t\t},\n\t\tif vm != _|_ if vm.emptyDir != _|_ for v in vm.emptyDir {\n\t\t\tname: v.name\n\t\t\temptyDir: medium: v.medium\n\t\t},\n\t\tif vm != _|_ if vm.hostPath != _|_ for v in vm.hostPath {\n\t\t\tname: v.name\n\t\t\thostPath: path: v.path\n\t\t},\n\t]\n\n\t// The first volume of each name wins.\n\tlet podVolumes = [\n\t\tfor i, vi in volumesList if len([for j, vj in volumesList if j \u003c i \u0026\u0026 vj.name == vi.name {vj}]) == 0 {vi},\n\t]\n\tlet legacy = params.volumes.value != _|_ \u0026\u0026 params.volumeMounts.value == _|_\n\n\t_pod: {\n\t\tmetadata: {\n\t\t\tlabels: {\n\t\t\t\tif params.labels.value != _|_ {\n\t\t\t\t\tparams.labels.value\n\t\t\t\t}\n\t\t\t\t\"app.oam.dev/name\":      context.appName\n\t\t\t\t\"app.oam.dev/component\": context.name\n\t\t\t}\n\t\t\tif params.annotations.value != _|_ {\n\t\t\t\tannotations: params.annotations.value\n\t\t\t}\n\t\t}\n\t\tspec: {\n\t\t\tcontainers: [{\n\t\t\t\tname:  context.name\n\t\t\t\timage: params.image.value\n\t\t\t\tif params.imagePullPolicy.value != _|_ {\n\t\t\t\t\timagePullPolicy: params.imagePullPolicy.value\n\t\t\t\t}\n\t\t\t\tif params.cmd.value != _|_ {\n\t\t\t\t\tcommand: params.cmd.value\n\t\t\t\t}\n\t\t\t\tif params.env.value != _|_ {\n\t\t\t\t\tenv: params.env.value\n\t\t\t\t}\n\n\t\t\t\t// limit, where a workload declares it, raises the limit above the request.\n\t\t\t\tif params.cpu.value != _|_ {\n\t\t\t\t\tresources: {\n\t\t\t\t\t\trequests: cpu: params.cpu.value\n\t\t\t\t\t\tlimits: cpu: [if params.limit.value.cpu != _|_ {params.limit.value.cpu}, params.cpu.value][0]\n\t\t\t\t\t}\n\t\t\t\t}\n\t\t\t\tif params.memory.value != _|_ {\n\t\t\t\t\tresources: {\n\t\t\t\t\t\trequests: memory: params.memory.value\n\t\t\t\t\t\tlimits: memory: [if params.limit.value.memory != _|_ {params.limit.value.memory}, params.memory.value][0]\n\t\t\t\t\t}\n\t\t\t\t}\n\t\t\t\tif legacy {\n\t\t\t\t\tvolumeMounts: [for v in params.volumes.value {mountPath: v.mountPath, name: v.name}]\n\t\t\t\t}\n\t\t\t\tif params.volumeMounts.value != _|_ {\n\t\t\t\t\tvolumeMounts: mounts\n\t\t\t\t}\n\t\t\t\tif params.livenessProbe.value != _|_ {\n\t\t\t\t\tlivenessProbe: params.livenessProbe.value\n\t\t\t\t}\n\t\t\t\tif params.readinessProbe.value != _|_ {\n\t\t\t\t\treadinessProbe: params.readinessProbe.value\n\t\t\t\t}\n\t\t\t}]\n\t\t\tif params.imagePullSecrets.value != _|_ {\n\t\t\t\timagePullSecrets: [for v in params.imagePullSecrets.value {name: v}]\n\t\t\t}\n\t\t\tif legacy {\n\t\t\t\tvolumes: [for v in params.volumes.value {\n\t\t\t\t\tname: v.name\n\t\t\t\t\tif v.type == \"pvc\" {\n\t\t\t\t\t\tpersistentVolumeClaim: claimName: v.claimName\n\t\t\t\t\t}\n\t\t\t\t\tif v.type == \"configMap\" {\n\t\t\t\t\t\tconfigMap: {\n\t\t\t\t\t\t\tdefaultMode: v.defaultMode\n\t\t\t\t\t\t\tname:        v.cmName\n\t\t\t\t\t\t\tif v.items != _|_ {\n\t\t\t\t\t\t\t\titems: v.items\n\t\t\t\t\t\t\t}\n\t\t\t\t\t\t}\n\t\t\t\t\t}\n\t\t\t\t\tif v.type == \"secret\" {\n\t\t\t\t\t\tsecret: {\n\t\t\t\t\t\t\tdefaultMode: v.defaultMode\n\t\t\t\t\t\t\tsecretName:  v.secretName\n\t\t\t\t\t\t\tif v.items != _|_ {\n\t\t\t\t\t\t\t\titems: v.items\n\t\t\t\t\t\t\t}\n\t\t\t\t\t\t}\n\t\t\t\t\t}\n\t\t\t\t\tif v.type == \"emptyDir\" {\n\t\t\t\t\t\temptyDir: medium: v.medium\n\t\t\t\t\t}\n\t\t\t\t}]\n\t\t\t}\n\t\t\tif params.volumeMounts.value != _|_ {\n\t\t\t\tvolumes: podVolumes\n\t\t\t}\n\t\t}\n\t}\n}\n\n#ProbeBase: {\n\t// +usage=Instructions for assessing container health by executing a command. Either this attribute or the httpGet attribute or the tcpSocket attribute MUST be specified. This attribute is mutually exclusive with both the httpGet attribute and the tcpSocket attribute.\n\texec?: {\n\t\t// +usage=A command to be executed inside the container to assess its health. Each space delimited token of the command is a separate array element. Commands exiting 0 are considered to be successful probes, whilst all other exit codes are considered failures.\n\t\tcommand: [...string]\n\t}\n\n\t// +usage=Instructions for assessing container health by probing a TCP socket. Either this attribute or the exec attribute or the httpGet attribute MUST be specified. This attribute is mutually exclusive with both the exec attribute and the httpGet attribute.\n\ttcpSocket?: {\n\t\t// +usage=The TCP socket within the container that should be probed to assess container health.\n\t\tport: int\n\t}\n\n\t// +usage=Number of seconds after the container is started before the first probe is initiated.\n\tinitialDelaySeconds: *0 | int\n\n\t// +usage=How often, in seconds, to execute the probe.\n\tperiodSeconds: *10 | int\n\n\t// +usage=Number of seconds after which the probe times out.\n\ttimeoutSeconds: *1 | int\n\n\t// +usage=Minimum consecutive successes for the probe to be considered successful after having failed.\n\tsuccessThreshold: *1 | int\n\n\t// +usage=Number of consecutive failures required to determine the container is not alive (liveness probe) or not ready (readiness probe).\n\tfailureThreshold: *3 | int\n}\n\n#HTTPGet: {\n\t// +usage=The endpoint, relative to the port, to which the HTTP GET request should be directed.\n\tpath: string\n\t// +usage=The TCP socket within the container to which the HTTP GET request should be directed.\n\tport: int\n\thttpHeaders?: [...{\n\t\tname:  string\n\t\tvalue: string\n\t}]\n}\n\n// #HealthProbe is the probe of a job's container.\n#HealthProbe: {\n\t#ProbeBase\n\n\t// +usage=Instructions for assessing container health by executing an HTTP GET request. Either this attribute or the exec attribute or the tcpSocket attribute MUST be specified. This attribute is mutually exclusive with both the exec attribute and the tcpSocket attribute.\n\thttpGet?: #HTTPGet\n}\n\n#Env: [...{\n\t// +usage=Environment variable name\n\tname: string\n\t// +usage=The value of the environment variable\n\tvalue?: string\n\t// +usage=Specifies a source the value of this var should come from\n\tvalueFrom?: {\n\t\t// +usage=Selects a key of a secret in the pod's namespace\n\t\tsecretKeyRef?: {\n\t\t\t// +usage=The name of the secret in the pod's namespace to select from\n\t\t\tname: string\n\t\t\t// +usage=The key of the secret to select from. Must be a valid secret key\n\t\t\tkey: string\n\t\t}\n\t\t// +usage=Selects a key of a config map in the pod's namespace\n\t\tconfigMapKeyRef?: {\n\t\t\t// +usage=The name of the config map in the pod's namespace to select from\n\t\t\tname: string\n\t\t\t// +usage=The key of the config map to select from. Must be a valid secret key\n\t\t\tkey: string\n\t\t}\n\t}\n}]\n\n#Items: [...{\n\tkey:  string\n\tpath: string\n\tmode: *511 | int\n}]\n\n#VolumeMounts: {\n\t// +usage=Mount PVC type volume\n\tpvc?: [...{\n\t\tname:      string\n\t\tmountPath: string\n\t\tsubPath?:  string\n\t\t// +usage=The name of the PVC\n\t\tclaimName: string\n\t}]\n\t// +usage=Mount ConfigMap type volume\n\tconfigMap?: [...{\n\t\tname:        string\n\t\tmountPath:   string\n\t\tsubPath?:    string\n\t\tdefaultMode: *420 | int\n\t\tcmName:      string\n\t\titems?:      #Items\n\t}]\n\t// +usage=Mount Secret type volume\n\tsecret?: [...{\n\t\tname:        string\n\t\tmountPath:   string\n\t\tsubPath?:    string\n\t\tdefaultMode: *420 | int\n\t\tsecretName:  string\n\t\titems?:      #Items\n\t}]\n\t// +usage=Mount EmptyDir type volume\n\temptyDir?: [...{\n\t\tname:      string\n\t\tmountPath: string\n\t\tsubPath?:  string\n\t\tmedium:    *\"\" | \"Memory\"\n\t}]\n\t// +usage=Mount HostPath type volume\n\thostPath?: [...{\n\t\tname:      string\n\t\tmountPath: string\n\t\tsubPath?:  string\n\t\tpath:      string\n\t}]\n}\n\n#LegacyVolumes: [...{\n\tname:      string\n\tmountPath: string\n\t// +usage=Specify volume type, options: \"pvc\",\"configMap\",\"secret\",\"emptyDir\", default to emptyDir\n\ttype: *\"emptyDir\" | \"pvc\" | \"configMap\" | \"secret\"\n\tif type == \"pvc\" {\n\t\tclaimName: string\n\t}\n\tif type == \"configMap\" {\n\t\tdefaultMode: *420 | int\n\t\tcmName:      string\n\t\titems?:      #Items\n\t}\n\tif type == \"secret\" {\n\t\tdefaultMode: *420 | int\n\t\tsecretName:  string\n\t\titems?:      #Items\n\t}\n\tif type == \"emptyDir\" {\n\t\tmedium: *\"\" | \"Memory\"\n\t}\n}]\n\n#HostAliases: [...{\n\tip: string\n\thostnames: [...string]\n}]\n\n// #PodParams are the parameters every workload component shares; the probe and\n// volumeMounts types differ, so each mixin sets them.\n#PodParams: definition.#Params \u0026 {\n\tlabels: {type: [string]: string, description: \"Specify the labels in the workload\"}\n\tannotations: {type: [string]: string, description: \"Specify the annotations in the workload\"}\n\timage: {type: string, required: true, short: \"i\", description: \"Which image would you like to use for your service\"}\n\timagePullPolicy: {type: \"Always\" | \"Never\" | \"IfNotPresent\", description: \"Specify image pull policy for your service\"}\n\timagePullSecrets: {type: [...string], description: \"Specify image pull secrets for your service\"}\n\tcmd: {type: [...string], description: \"Commands to run in the container\"}\n\tenv: {type: #Env, description: \"Define arguments by using environment variables\"}\n\tcpu: {type: string, description: \"Number of CPU units for the service, like `0.5` (0.5 CPU core), `1` (1 CPU core)\"}\n\tmemory: {type: string, description: \"Specifies the attributes of the memory resource required for the container.\"}\n\tvolumes: {type: #LegacyVolumes, description: \"Deprecated field, use volumeMounts instead.\"}\n\tlivenessProbe: description:  \"Instructions for assessing whether the container is alive.\"\n\treadinessProbe: description: \"Instructions for assessing whether the container is in a suitable state to serve traffic.\"\n}\n",
+	prelude: {
+		// _Pod is a workload whose resource carries _pod, the pod template.
+		_Pod: all(cue("definition.#Component"), {
+			params: cue("#PodParams"),
+			[Let("vm")]: p.volumeMounts,
+			[Let("mounts")]: [
+				each(Clause("for kind in [\"pvc\", \"configMap\", \"secret\", \"emptyDir\", \"hostPath\"] if vm != _|_ if vm[kind] != _|_ for v in vm[kind]"), {
+					mountPath: cue("v.mountPath"),
+					[If(cue("v.subPath").isSet())]: {
+						subPath: cue("v.subPath"),
+					},
+					[If(cue("v.readOnly").isSet())]: {
+						readOnly: cue("v.readOnly"),
+					},
+					[If(cue("v.mountPropagation").isSet())]: {
+						mountPropagation: cue("v.mountPropagation"),
+					},
+					name: cue("v.name"),
+				}),
+			],
+			[Let("volumesList")]: [
+				each(Clause("if vm != _|_ if vm.pvc != _|_ for v in vm.pvc"), {
+					name: cue("v.name"),
+					persistentVolumeClaim: {
+						claimName: cue("v.claimName"),
+					},
+				}),
+				each(Clause("if vm != _|_ if vm.configMap != _|_ for v in vm.configMap"), {
+					name: cue("v.name"),
+					configMap: {
+						defaultMode: cue("v.defaultMode"),
+						name: cue("v.cmName"),
+						[If(cue("v.items").isSet())]: {
+							items: cue("v.items"),
+						},
+					},
+				}),
+				each(Clause("if vm != _|_ if vm.secret != _|_ for v in vm.secret"), {
+					name: cue("v.name"),
+					secret: {
+						defaultMode: cue("v.defaultMode"),
+						secretName: cue("v.secretName"),
+						[If(cue("v.items").isSet())]: {
+							items: cue("v.items"),
+						},
+					},
+				}),
+				each(Clause("if vm != _|_ if vm.emptyDir != _|_ for v in vm.emptyDir"), {
+					name: cue("v.name"),
+					emptyDir: {
+						medium: cue("v.medium"),
+					},
+				}),
+				each(Clause("if vm != _|_ if vm.hostPath != _|_ for v in vm.hostPath"), {
+					name: cue("v.name"),
+					hostPath: {
+						path: cue("v.path"),
+					},
+				}),
+			],
+			// The first volume of each name wins.
+			[Let("podVolumes")]: cue(String.raw`[
+	for i, vi in volumesList if len([for j, vj in volumesList if j < i && vj.name == vi.name {vj}]) == 0 {vi},
+]`),
+			[Let("legacy")]: and(p.volumes.isSet(), not(p.volumeMounts.isSet())),
+			_pod: {
+				metadata: {
+					labels: cue(String.raw`{
+	if params.labels.value != _|_ {
+		params.labels.value
+	}
+	"app.oam.dev/name":      context.appName
+	"app.oam.dev/component": context.name
+}`),
+					[If(p.annotations.isSet())]: {
+						annotations: p.annotations,
+					},
+				},
+				spec: {
+					containers: [
+						{
+							name: ctx.name,
+							image: p.image,
+							[If(p.imagePullPolicy.isSet())]: {
+								imagePullPolicy: p.imagePullPolicy,
+							},
+							[If(p.cmd.isSet())]: {
+								command: p.cmd,
+							},
+							[If(p.env.isSet())]: {
+								env: p.env,
+							},
+							[If(p.cpu.isSet())]: {
+								resources: {
+									requests: {
+										cpu: p.cpu,
+									},
+									limits: {
+										cpu: cue("[if params.limit.value.cpu != _|_ {params.limit.value.cpu}, params.cpu.value][0]"),
+									},
+								},
+							},
+							[If(p.memory.isSet())]: {
+								resources: {
+									requests: {
+										memory: p.memory,
+									},
+									limits: {
+										memory: cue("[if params.limit.value.memory != _|_ {params.limit.value.memory}, params.memory.value][0]"),
+									},
+								},
+							},
+							[If(cue("legacy"))]: {
+								volumeMounts: [
+									each(For("v", p.volumes), {
+										mountPath: cue("v.mountPath"),
+										name: cue("v.name"),
+									}),
+								],
+							},
+							[If(p.volumeMounts.isSet())]: {
+								volumeMounts: cue("mounts"),
+							},
+							[If(p.livenessProbe.isSet())]: {
+								livenessProbe: p.livenessProbe,
+							},
+							[If(p.readinessProbe.isSet())]: {
+								readinessProbe: p.readinessProbe,
+							},
+						},
+					],
+					[If(p.imagePullSecrets.isSet())]: {
+						imagePullSecrets: [
+							each(For("v", p.imagePullSecrets), {
+								name: cue("v"),
+							}),
+						],
+					},
+					[If(cue("legacy"))]: {
+						volumes: [
+							each(For("v", p.volumes), {
+								name: cue("v.name"),
+								[If(eq(cue("v.type"), "pvc"))]: {
+									persistentVolumeClaim: {
+										claimName: cue("v.claimName"),
+									},
+								},
+								[If(eq(cue("v.type"), "configMap"))]: {
+									configMap: {
+										defaultMode: cue("v.defaultMode"),
+										name: cue("v.cmName"),
+										[If(cue("v.items").isSet())]: {
+											items: cue("v.items"),
+										},
+									},
+								},
+								[If(eq(cue("v.type"), "secret"))]: {
+									secret: {
+										defaultMode: cue("v.defaultMode"),
+										secretName: cue("v.secretName"),
+										[If(cue("v.items").isSet())]: {
+											items: cue("v.items"),
+										},
+									},
+								},
+								[If(eq(cue("v.type"), "emptyDir"))]: {
+									emptyDir: {
+										medium: cue("v.medium"),
+									},
+								},
+							}),
+						],
+					},
+					[If(p.volumeMounts.isSet())]: {
+						volumes: cue("podVolumes"),
+					},
+				},
+			},
+		}),
+		"#ProbeBase": {
+			[Doc("exec?")]: "+usage=Instructions for assessing container health by executing a command. Either this attribute or the httpGet attribute or the tcpSocket attribute MUST be specified. This attribute is mutually exclusive with both the httpGet attribute and the tcpSocket attribute.",
+			"exec?": {
+				[Doc("command")]: "+usage=A command to be executed inside the container to assess its health. Each space delimited token of the command is a separate array element. Commands exiting 0 are considered to be successful probes, whilst all other exit codes are considered failures.",
+				command: cue("[...string]"),
+			},
+			[Doc("tcpSocket?")]: "+usage=Instructions for assessing container health by probing a TCP socket. Either this attribute or the exec attribute or the httpGet attribute MUST be specified. This attribute is mutually exclusive with both the exec attribute and the httpGet attribute.",
+			"tcpSocket?": {
+				[Doc("port")]: "+usage=The TCP socket within the container that should be probed to assess container health.",
+				port: cue("int"),
+			},
+			[Doc("initialDelaySeconds")]: "+usage=Number of seconds after the container is started before the first probe is initiated.",
+			initialDelaySeconds: cue("*0 | int"),
+			[Doc("periodSeconds")]: "+usage=How often, in seconds, to execute the probe.",
+			periodSeconds: cue("*10 | int"),
+			[Doc("timeoutSeconds")]: "+usage=Number of seconds after which the probe times out.",
+			timeoutSeconds: cue("*1 | int"),
+			[Doc("successThreshold")]: "+usage=Minimum consecutive successes for the probe to be considered successful after having failed.",
+			successThreshold: cue("*1 | int"),
+			[Doc("failureThreshold")]: "+usage=Number of consecutive failures required to determine the container is not alive (liveness probe) or not ready (readiness probe).",
+			failureThreshold: cue("*3 | int"),
+		},
+		"#HTTPGet": {
+			[Doc("path")]: "+usage=The endpoint, relative to the port, to which the HTTP GET request should be directed.",
+			path: cue("string"),
+			[Doc("port")]: "+usage=The TCP socket within the container to which the HTTP GET request should be directed.",
+			port: cue("int"),
+			"httpHeaders?": cue(String.raw`[...{
+	name:  string
+	value: string
+}]`),
+		},
+		// #HealthProbe is the probe of a job's container.
+		"#HealthProbe": cue(String.raw`{
+	#ProbeBase
+
+	// +usage=Instructions for assessing container health by executing an HTTP GET request. Either this attribute or the exec attribute or the tcpSocket attribute MUST be specified. This attribute is mutually exclusive with both the exec attribute and the tcpSocket attribute.
+	httpGet?: #HTTPGet
+}`),
+		"#Env": cue(String.raw`[...{
+	// +usage=Environment variable name
+	name: string
+	// +usage=The value of the environment variable
+	value?: string
+	// +usage=Specifies a source the value of this var should come from
+	valueFrom?: {
+		// +usage=Selects a key of a secret in the pod's namespace
+		secretKeyRef?: {
+			// +usage=The name of the secret in the pod's namespace to select from
+			name: string
+			// +usage=The key of the secret to select from. Must be a valid secret key
+			key: string
+		}
+		// +usage=Selects a key of a config map in the pod's namespace
+		configMapKeyRef?: {
+			// +usage=The name of the config map in the pod's namespace to select from
+			name: string
+			// +usage=The key of the config map to select from. Must be a valid secret key
+			key: string
+		}
+	}
+}]`),
+		"#Items": cue(String.raw`[...{
+	key:  string
+	path: string
+	mode: *511 | int
+}]`),
+		"#VolumeMounts": {
+			[Doc("pvc?")]: "+usage=Mount PVC type volume",
+			"pvc?": cue(String.raw`[...{
+	name:      string
+	mountPath: string
+	subPath?:  string
+	// +usage=The name of the PVC
+	claimName: string
+}]`),
+			[Doc("configMap?")]: "+usage=Mount ConfigMap type volume",
+			"configMap?": cue(String.raw`[...{
+	name:        string
+	mountPath:   string
+	subPath?:    string
+	defaultMode: *420 | int
+	cmName:      string
+	items?:      #Items
+}]`),
+			[Doc("secret?")]: "+usage=Mount Secret type volume",
+			"secret?": cue(String.raw`[...{
+	name:        string
+	mountPath:   string
+	subPath?:    string
+	defaultMode: *420 | int
+	secretName:  string
+	items?:      #Items
+}]`),
+			[Doc("emptyDir?")]: "+usage=Mount EmptyDir type volume",
+			"emptyDir?": cue(String.raw`[...{
+	name:      string
+	mountPath: string
+	subPath?:  string
+	medium:    *"" | "Memory"
+}]`),
+			[Doc("hostPath?")]: "+usage=Mount HostPath type volume",
+			"hostPath?": cue(String.raw`[...{
+	name:      string
+	mountPath: string
+	subPath?:  string
+	path:      string
+}]`),
+		},
+		"#LegacyVolumes": cue(String.raw`[...{
+	name:      string
+	mountPath: string
+	// +usage=Specify volume type, options: "pvc","configMap","secret","emptyDir", default to emptyDir
+	type: *"emptyDir" | "pvc" | "configMap" | "secret"
+	if type == "pvc" {
+		claimName: string
+	}
+	if type == "configMap" {
+		defaultMode: *420 | int
+		cmName:      string
+		items?:      #Items
+	}
+	if type == "secret" {
+		defaultMode: *420 | int
+		secretName:  string
+		items?:      #Items
+	}
+	if type == "emptyDir" {
+		medium: *"" | "Memory"
+	}
+}]`),
+		"#HostAliases": cue(String.raw`[...{
+	ip: string
+	hostnames: [...string]
+}]`),
+		// #PodParams are the parameters every workload component shares; the probe and
+		// volumeMounts types differ, so each mixin sets them.
+		"#PodParams": all(cue("definition.#Params"), {
+			labels: {
+				type: cue(String.raw`{
+	[string]: string
+}`),
+				description: "Specify the labels in the workload",
+			},
+			annotations: {
+				type: cue(String.raw`{
+	[string]: string
+}`),
+				description: "Specify the annotations in the workload",
+			},
+			image: {
+				type: cue("string"),
+				required: true,
+				short: "i",
+				description: "Which image would you like to use for your service",
+			},
+			imagePullPolicy: {
+				type: cue("\"Always\" | \"Never\" | \"IfNotPresent\""),
+				description: "Specify image pull policy for your service",
+			},
+			imagePullSecrets: {
+				type: cue("[...string]"),
+				description: "Specify image pull secrets for your service",
+			},
+			cmd: {
+				type: cue("[...string]"),
+				description: "Commands to run in the container",
+			},
+			env: {
+				type: cue("#Env"),
+				description: "Define arguments by using environment variables",
+			},
+			cpu: {
+				type: cue("string"),
+				description: "Number of CPU units for the service, like `0.5` (0.5 CPU core), `1` (1 CPU core)",
+			},
+			memory: {
+				type: cue("string"),
+				description: "Specifies the attributes of the memory resource required for the container.",
+			},
+			volumes: {
+				type: cue("#LegacyVolumes"),
+				description: "Deprecated field, use volumeMounts instead.",
+			},
+			livenessProbe: {
+				description: "Instructions for assessing whether the container is alive.",
+			},
+			readinessProbe: {
+				description: "Instructions for assessing whether the container is in a suitable state to serve traffic.",
+			},
+		}),
+	},
 	spec: all(cue("_Pod"), {
+		// The resource is a CronJob, checked field by field.
 		workload: {
-			resource: all(cue("k8s.#CronJob"), cue(String.raw`{
-	if context.clusterVersion.minor < 25 {
-		apiVersion: "batch/v1beta1"
-	}
-	if context.clusterVersion.minor >= 25 {
-		apiVersion: "batch/v1"
-	}
-	kind: "CronJob"
-	spec: {
-		schedule:                   params.schedule.value
-		concurrencyPolicy:          params.concurrencyPolicy.value
-		suspend:                    params.suspend.value
-		successfulJobsHistoryLimit: params.successfulJobsHistoryLimit.value
-		failedJobsHistoryLimit:     params.failedJobsHistoryLimit.value
-		if params.startingDeadlineSeconds.value != _|_ {
-			startingDeadlineSeconds: params.startingDeadlineSeconds.value
-		}
-		jobTemplate: {
-			metadata: _pod.metadata
-			spec: {
-				parallelism: params.count.value
-				completions: params.count.value
-				if params.ttlSecondsAfterFinished.value != _|_ {
-					ttlSecondsAfterFinished: params.ttlSecondsAfterFinished.value
-				}
-				if params.activeDeadlineSeconds.value != _|_ {
-					activeDeadlineSeconds: params.activeDeadlineSeconds.value
-				}
-				backoffLimit: params.backoffLimit.value
-				template:     _pod
-			}
-		}
-	}
-}`)),
+			resource: all(cue("k8s.#CronJob"), {
+				[If(cue("context.clusterVersion.minor \u003c 25"))]: {
+					apiVersion: "batch/v1beta1",
+				},
+				[If(cue("context.clusterVersion.minor \u003e= 25"))]: {
+					apiVersion: "batch/v1",
+				},
+				kind: "CronJob",
+				spec: {
+					schedule: p.schedule,
+					concurrencyPolicy: p.concurrencyPolicy,
+					suspend: p.suspend,
+					successfulJobsHistoryLimit: p.successfulJobsHistoryLimit,
+					failedJobsHistoryLimit: p.failedJobsHistoryLimit,
+					[If(p.startingDeadlineSeconds.isSet())]: {
+						startingDeadlineSeconds: p.startingDeadlineSeconds,
+					},
+					jobTemplate: {
+						metadata: cue("_pod.metadata"),
+						spec: {
+							parallelism: p.count,
+							completions: p.count,
+							[If(p.ttlSecondsAfterFinished.isSet())]: {
+								ttlSecondsAfterFinished: p.ttlSecondsAfterFinished,
+							},
+							[If(p.activeDeadlineSeconds.isSet())]: {
+								activeDeadlineSeconds: p.activeDeadlineSeconds,
+							},
+							backoffLimit: p.backoffLimit,
+							template: cue("_pod"),
+						},
+					},
+				},
+			}),
 			type: "autodetects.core.oam.dev",
 		},
 		description: "Describes cron jobs that run code or a script to completion.",
@@ -66,12 +437,17 @@ console.log(define({
 			"readinessProbe": t.cue("#HealthProbe").optional(),
 		}),
 		_pod: {
-			spec: cue(String.raw`{
-	restartPolicy: params.restart.value
-	if params.hostAliases.value != _|_ {
-		hostAliases: [for v in params.hostAliases.value {ip: v.ip, hostnames: v.hostnames}]
-	}
-}`),
+			spec: {
+				restartPolicy: p.restart,
+				[If(p.hostAliases.isSet())]: {
+					hostAliases: [
+						each(For("v", p.hostAliases), {
+							ip: cue("v.ip"),
+							hostnames: cue("v.hostnames"),
+						}),
+					],
+				},
+			},
 		},
 	}),
 }));

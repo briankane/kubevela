@@ -27,110 +27,112 @@ func Sidecar() ([]byte, error) {
 	return sdk.Define(sdk.Def{
 		Kind: "trait",
 		Name: "sidecar",
-		Prelude: `// A trait patching the pod template of the common pod-owning workloads, which
-// restarts their pods.
-let PodTrait = definition.#Trait & {
-	podDisruptive: true
-	appliesTo: *["deployments.apps", "statefulsets.apps", "daemonsets.apps", "jobs.batch"] | [...string]
-}
-
-#SecretKeyRef: {
-	// +usage=The name of the secret in the pod's namespace to select from
-	name: string
-	// +usage=The key of the secret to select from. Must be a valid secret key
-	key: string
-}
-
-#ConfigMapKeyRef: {
-	// +usage=The name of the config map in the pod's namespace to select from
-	name: string
-	// +usage=The key of the config map to select from. Must be a valid secret key
-	key: string
-}
-
-// One environment variable; open, so a trait can add sources of its own.
-let EnvVar = {
-	// +usage=Environment variable name
-	name: string
-	// +usage=The value of the environment variable
-	value?: string
-	// +usage=Specifies a source the value of this var should come from
-	valueFrom?: {
-		// +usage=Selects a key of a secret in the pod's namespace
-		secretKeyRef?: #SecretKeyRef
-		// +usage=Selects a key of a config map in the pod's namespace
-		configMapKeyRef?: #ConfigMapKeyRef
-	}
-}
-
-// A trait adding a container of its own to the pod, called a #kind container.
-let AddsContainer = PodTrait & {
-	#kind: string
-	params: {
-		name: {type: string, required: true, description: "Specify the name of \(#kind) container"}
-		image: {type: string, required: true, description: "Specify the image of \(#kind) container"}
-		cmd: type: [...string]
-		args: type: [...string]
-		env: type: [...EnvVar]
-	}
-	// #container is the fields of the added container the parameters above set.
-	#container: {
-		name:  params.name.value
-		image: params.image.value
-		if params.cmd.value != _|_ {
-			command: params.cmd.value
-		}
-		if params.args.value != _|_ {
-			args: params.args.value
-		}
-		if params.env.value != _|_ {
-			env: params.env.value
-		}
-	}
-}
-
-#HealthProbe: {
-
-	// +usage=Instructions for assessing container health by executing a command. Either this attribute or the httpGet attribute or the tcpSocket attribute MUST be specified. This attribute is mutually exclusive with both the httpGet attribute and the tcpSocket attribute.
-	exec?: {
-		// +usage=A command to be executed inside the container to assess its health. Each space delimited token of the command is a separate array element. Commands exiting 0 are considered to be successful probes, whilst all other exit codes are considered failures.
-		command: [...string]
-	}
-
-	// +usage=Instructions for assessing container health by executing an HTTP GET request. Either this attribute or the exec attribute or the tcpSocket attribute MUST be specified. This attribute is mutually exclusive with both the exec attribute and the tcpSocket attribute.
-	httpGet?: {
-		// +usage=The endpoint, relative to the port, to which the HTTP GET request should be directed.
-		path: string
-		// +usage=The TCP socket within the container to which the HTTP GET request should be directed.
-		port: int
-		httpHeaders?: [...{
-			name:  string
-			value: string
-		}]
-	}
-
-	// +usage=Instructions for assessing container health by probing a TCP socket. Either this attribute or the exec attribute or the httpGet attribute MUST be specified. This attribute is mutually exclusive with both the exec attribute and the httpGet attribute.
-	tcpSocket?: {
-		// +usage=The TCP socket within the container that should be probed to assess container health.
-		port: int
-	}
-
-	// +usage=Number of seconds after the container is started before the first probe is initiated.
-	initialDelaySeconds: *0 | int
-
-	// +usage=How often, in seconds, to execute the probe.
-	periodSeconds: *10 | int
-
-	// +usage=Number of seconds after which the probe times out.
-	timeoutSeconds: *1 | int
-
-	// +usage=Minimum consecutive successes for the probe to be considered successful after having failed.
-	successThreshold: *1 | int
-
-	// +usage=Number of consecutive failures required to determine the container is not alive (liveness probe) or not ready (readiness probe).
-	failureThreshold: *3 | int
-}
-`,
+		Prelude: sdk.Obj{
+			// A trait patching the pod template of the common pod-owning workloads, which
+			// restarts their pods.
+			{sdk.Let("PodTrait"), sdk.All(sdk.Raw("definition.#Trait"), sdk.Obj{
+				{"podDisruptive", true},
+				{"appliesTo", sdk.Raw("*[\"deployments.apps\", \"statefulsets.apps\", \"daemonsets.apps\", \"jobs.batch\"] | [...string]")},
+			})},
+			{"#SecretKeyRef", sdk.Obj{
+				{sdk.Doc("name"), "+usage=The name of the secret in the pod's namespace to select from"},
+				{"name", sdk.Raw("string")},
+				{sdk.Doc("key"), "+usage=The key of the secret to select from. Must be a valid secret key"},
+				{"key", sdk.Raw("string")},
+			}},
+			{"#ConfigMapKeyRef", sdk.Obj{
+				{sdk.Doc("name"), "+usage=The name of the config map in the pod's namespace to select from"},
+				{"name", sdk.Raw("string")},
+				{sdk.Doc("key"), "+usage=The key of the config map to select from. Must be a valid secret key"},
+				{"key", sdk.Raw("string")},
+			}},
+			// One environment variable; open, so a trait can add sources of its own.
+			{sdk.Let("EnvVar"), sdk.Obj{
+				{sdk.Doc("name"), "+usage=Environment variable name"},
+				{"name", sdk.Raw("string")},
+				{sdk.Doc("value?"), "+usage=The value of the environment variable"},
+				{"value?", sdk.Raw("string")},
+				{sdk.Doc("valueFrom?"), "+usage=Specifies a source the value of this var should come from"},
+				{"valueFrom?", sdk.Obj{
+					{sdk.Doc("secretKeyRef?"), "+usage=Selects a key of a secret in the pod's namespace"},
+					{"secretKeyRef?", sdk.Raw("#SecretKeyRef")},
+					{sdk.Doc("configMapKeyRef?"), "+usage=Selects a key of a config map in the pod's namespace"},
+					{"configMapKeyRef?", sdk.Raw("#ConfigMapKeyRef")},
+				}},
+			}},
+			// A trait adding a container of its own to the pod, called a #kind container.
+			{sdk.Let("AddsContainer"), sdk.All(sdk.Raw("PodTrait"), sdk.Obj{
+				{"#kind", sdk.Raw("string")},
+				{"params", sdk.Obj{
+					{"name", sdk.Obj{
+						{"type", sdk.Raw("string")},
+						{"required", true},
+						{"description", sdk.Raw("\"Specify the name of \\(#kind) container\"")},
+					}},
+					{"image", sdk.Obj{
+						{"type", sdk.Raw("string")},
+						{"required", true},
+						{"description", sdk.Raw("\"Specify the image of \\(#kind) container\"")},
+					}},
+					{"cmd", sdk.Obj{
+						{"type", sdk.Raw("[...string]")},
+					}},
+					{"args", sdk.Obj{
+						{"type", sdk.Raw("[...string]")},
+					}},
+					{"env", sdk.Obj{
+						{"type", sdk.Raw("[...EnvVar]")},
+					}},
+				}},
+				// #container is the fields of the added container the parameters above set.
+				{"#container", sdk.Obj{
+					{"name", sdk.P("name")},
+					{"image", sdk.P("image")},
+					{sdk.If(sdk.P("cmd").IsSet()), sdk.Obj{
+						{"command", sdk.P("cmd")},
+					}},
+					{sdk.If(sdk.P("args").IsSet()), sdk.Obj{
+						{"args", sdk.P("args")},
+					}},
+					{sdk.If(sdk.P("env").IsSet()), sdk.Obj{
+						{"env", sdk.P("env")},
+					}},
+				}},
+			})},
+			{"#HealthProbe", sdk.Obj{
+				{sdk.Doc("exec?"), "+usage=Instructions for assessing container health by executing a command. Either this attribute or the httpGet attribute or the tcpSocket attribute MUST be specified. This attribute is mutually exclusive with both the httpGet attribute and the tcpSocket attribute."},
+				{"exec?", sdk.Obj{
+					{sdk.Doc("command"), "+usage=A command to be executed inside the container to assess its health. Each space delimited token of the command is a separate array element. Commands exiting 0 are considered to be successful probes, whilst all other exit codes are considered failures."},
+					{"command", sdk.Raw("[...string]")},
+				}},
+				{sdk.Doc("httpGet?"), "+usage=Instructions for assessing container health by executing an HTTP GET request. Either this attribute or the exec attribute or the tcpSocket attribute MUST be specified. This attribute is mutually exclusive with both the exec attribute and the tcpSocket attribute."},
+				{"httpGet?", sdk.Obj{
+					{sdk.Doc("path"), "+usage=The endpoint, relative to the port, to which the HTTP GET request should be directed."},
+					{"path", sdk.Raw("string")},
+					{sdk.Doc("port"), "+usage=The TCP socket within the container to which the HTTP GET request should be directed."},
+					{"port", sdk.Raw("int")},
+					{"httpHeaders?", sdk.Raw(`[...{
+	name:  string
+	value: string
+}]`)},
+				}},
+				{sdk.Doc("tcpSocket?"), "+usage=Instructions for assessing container health by probing a TCP socket. Either this attribute or the exec attribute or the httpGet attribute MUST be specified. This attribute is mutually exclusive with both the exec attribute and the httpGet attribute."},
+				{"tcpSocket?", sdk.Obj{
+					{sdk.Doc("port"), "+usage=The TCP socket within the container that should be probed to assess container health."},
+					{"port", sdk.Raw("int")},
+				}},
+				{sdk.Doc("initialDelaySeconds"), "+usage=Number of seconds after the container is started before the first probe is initiated."},
+				{"initialDelaySeconds", sdk.Raw("*0 | int")},
+				{sdk.Doc("periodSeconds"), "+usage=How often, in seconds, to execute the probe."},
+				{"periodSeconds", sdk.Raw("*10 | int")},
+				{sdk.Doc("timeoutSeconds"), "+usage=Number of seconds after which the probe times out."},
+				{"timeoutSeconds", sdk.Raw("*1 | int")},
+				{sdk.Doc("successThreshold"), "+usage=Minimum consecutive successes for the probe to be considered successful after having failed."},
+				{"successThreshold", sdk.Raw("*1 | int")},
+				{sdk.Doc("failureThreshold"), "+usage=Number of consecutive failures required to determine the container is not alive (liveness probe) or not ready (readiness probe)."},
+				{"failureThreshold", sdk.Raw("*3 | int")},
+			}},
+		},
 		Spec: sdk.All(sdk.Raw("AddsContainer"), sdk.Obj{
 			{"#kind", "sidecar"},
 			{"description", "Inject a sidecar container to K8s pod for your workload which follows the pod spec in path 'spec.template'."},
@@ -167,23 +169,25 @@ let AddsContainer = PodTrait & {
 	hostPort?: int & >0 & <=65535
 }]`).Describe("Specify the ports of the sidecar container").Optional()},
 			})},
-			{"#container", sdk.Raw(`{
-	if params.volumes.value != _|_ {
-		volumeMounts: [for v in params.volumes.value {
-			mountPath: v.path
-			name:      v.name
-		}]
-	}
-	if params.livenessProbe.value != _|_ {
-		livenessProbe: params.livenessProbe.value
-	}
-	if params.readinessProbe.value != _|_ {
-		readinessProbe: params.readinessProbe.value
-	}
-	if params.ports.value != _|_ {
-		ports: params.ports.value
-	}
-}`)},
+			{"#container", sdk.Obj{
+				{sdk.If(sdk.P("volumes").IsSet()), sdk.Obj{
+					{"volumeMounts", sdk.Arr{
+						sdk.Each(sdk.For("v", sdk.P("volumes")), sdk.Obj{
+							{"mountPath", sdk.Raw("v.path")},
+							{"name", sdk.Raw("v.name")},
+						}),
+					}},
+				}},
+				{sdk.If(sdk.P("livenessProbe").IsSet()), sdk.Obj{
+					{"livenessProbe", sdk.P("livenessProbe")},
+				}},
+				{sdk.If(sdk.P("readinessProbe").IsSet()), sdk.Obj{
+					{"readinessProbe", sdk.P("readinessProbe")},
+				}},
+				{sdk.If(sdk.P("ports").IsSet()), sdk.Obj{
+					{"ports", sdk.P("ports")},
+				}},
+			}},
 			{"patch", sdk.Obj{
 				{sdk.Doc("spec"), "+patchKey=name"},
 				{"spec", sdk.Obj{

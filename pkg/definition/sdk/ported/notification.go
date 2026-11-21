@@ -28,109 +28,125 @@ func Notification() ([]byte, error) {
 		Kind:    "workflow-step",
 		Name:    "notification",
 		Imports: []string{"encoding/base64", "encoding/json", "vela/email", "vela/http", "vela/kube", "vela/util"},
-		Prelude: `// #SecretRef names a key of a Secret in the step's namespace.
-#SecretRef: {
-	// +usage=name is the name of the secret
-	name: string
-	// +usage=key is the key in the secret
-	key: string
-}
-
-// #Duration is a Go duration string, which the http provider bounds when the step runs.
-#Duration: string & =~"^(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+$"
-
-// #NotifyURL is a webhook URL given as is or read from a Secret.
-#NotifyURL: close({
+		Prelude: sdk.Obj{
+			// #SecretRef names a key of a Secret in the step's namespace.
+			{"#SecretRef", sdk.Obj{
+				{sdk.Doc("name"), "+usage=name is the name of the secret"},
+				{"name", sdk.Raw("string")},
+				{sdk.Doc("key"), "+usage=key is the key in the secret"},
+				{"key", sdk.Raw("string")},
+			}},
+			// #Duration is a Go duration string, which the http provider bounds when the step runs.
+			{"#Duration", sdk.Raw("string & =~\"^(([0-9]+(\\\\.[0-9]*)?|\\\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+$\"")},
+			// #NotifyURL is a webhook URL given as is or read from a Secret.
+			{"#NotifyURL", sdk.Raw(`close({
 	// +usage=the url address content in string
 	value: string
 }) | close({
 	secretRef: #SecretRef
-})
-
-// #SecretString reads one key of a Secret in the step's namespace, decoded.
-#SecretString: {
-	#ref: #SecretRef
-	read: kube.#Read & {
-		$params: value: {
-			apiVersion: "v1"
-			kind:       "Secret"
-			metadata: {
-				name:      #ref.name
-				namespace: context.namespace
-			}
-		}
+})`)},
+			// #SecretString reads one key of a Secret in the step's namespace, decoded.
+			{"#SecretString", sdk.Obj{
+				{"#ref", sdk.Raw("#SecretRef")},
+				{"read", sdk.All(sdk.Raw("kube.#Read"), sdk.Obj{
+					{"$params", sdk.Obj{
+						{"value", sdk.Obj{
+							{"apiVersion", "v1"},
+							{"kind", "Secret"},
+							{"metadata", sdk.Obj{
+								{"name", sdk.Raw("#ref.name")},
+								{"namespace", ctx.Get("namespace")},
+							}},
+						}},
+					}},
+				})},
+				{"stringValue", sdk.All(sdk.Raw("util.#ConvertString"), sdk.Obj{
+					{"$params", sdk.Obj{
+						{"bt", sdk.Raw("base64.Decode(null, read.$returns.value.data[#ref.key])")},
+					}},
+				})},
+				{"str", sdk.Raw("stringValue.$returns.str")},
+			}},
+			// #PostJSONTo posts #request, a body of JSON, to a URL given as is or read
+			// from a Secret; opts adds to the request. The body is passed in a struct so
+			// an error in it shows the expression it was built from.
+			{"#PostJSONTo", sdk.Obj{
+				{"#url", sdk.Raw("_")},
+				{"#request", sdk.Raw("{body: _, ...}")},
+				{"#opts", sdk.Raw("{...}")},
+				{sdk.Let("req"), sdk.All(sdk.Obj{
+					{"header", sdk.Obj{
+						{"Content-Type", "application/json"},
+					}},
+				}, sdk.Raw("#request"), sdk.Raw("#opts"))},
+				{sdk.If(sdk.Raw("#url.value").IsSet()), sdk.Obj{
+					{"post", sdk.All(sdk.Raw("http.#HTTPDo"), sdk.Obj{
+						{"$params", sdk.Obj{
+							{"method", "POST"},
+							{"url", sdk.Raw("#url.value")},
+							{"request", sdk.Raw("req")},
+						}},
+					})},
+				}},
+				{sdk.If(sdk.And(sdk.Raw("#url.secretRef").IsSet(), sdk.Not(sdk.Raw("#url.value").IsSet()))), sdk.Obj{
+					{"secret", sdk.All(sdk.Raw("#SecretString"), sdk.Obj{
+						{"#ref", sdk.Raw("#url.secretRef")},
+					})},
+					{"post", sdk.All(sdk.Raw("http.#HTTPDo"), sdk.Obj{
+						{"$params", sdk.Obj{
+							{"method", "POST"},
+							{"url", sdk.Raw("secret.str")},
+							{"request", sdk.Raw("req")},
+						}},
+					})},
+				}},
+			}},
+			{sdk.Let("slackText"), sdk.Obj{
+				{"type", sdk.Raw("string")},
+				{"text", sdk.Raw("string")},
+				{"emoji?", sdk.Raw("bool")},
+				{"verbatim?", sdk.Raw("bool")},
+			}},
+			{sdk.Let("slackOption"), sdk.Obj{
+				{"text", sdk.Raw("slackText")},
+				{"value", sdk.Raw("string")},
+				{"description?", sdk.Raw("slackText")},
+				{"url?", sdk.Raw("string")},
+			}},
+			{sdk.Let("slackBlock"), sdk.Obj{
+				{"type", sdk.Raw("string")},
+				{"block_id?", sdk.Raw("string")},
+				{"elements?", sdk.Raw(`[...{
+	type:       string
+	action_id?: string
+	url?:       string
+	value?:     string
+	style?:     string
+	text?:      slackText
+	confirm?: {
+		title:   slackText
+		text:    slackText
+		confirm: slackText
+		deny:    slackText
+		style?:  string
 	}
-	stringValue: util.#ConvertString & {$params: bt: base64.Decode(null, read.$returns.value.data[#ref.key])}
-	str: stringValue.$returns.str
-}
-
-// #PostJSONTo posts #request, a body of JSON, to a URL given as is or read
-// from a Secret; opts adds to the request. The body is passed in a struct so
-// an error in it shows the expression it was built from.
-#PostJSONTo: {
-	#url: _
-	#request: {body: _, ...}
-	#opts: {...}
-	let req = {
-		header: "Content-Type": "application/json"
-	} & #request & #opts
-	if #url.value != _|_ {
-		post: http.#HTTPDo & {$params: {method: "POST", url: #url.value, request: req}}
-	}
-	if #url.secretRef != _|_ && #url.value == _|_ {
-		secret: #SecretString & {#ref: #url.secretRef}
-		post: http.#HTTPDo & {$params: {method: "POST", url: secret.str, request: req}}
-	}
-}
-
-let slackText = {
-	type:      string
-	text:      string
-	emoji?:    bool
-	verbatim?: bool
-}
-
-let slackOption = {
-	text:         slackText
-	value:        string
-	description?: slackText
-	url?:         string
-}
-
-let slackBlock = {
-	type:      string
-	block_id?: string
-	elements?: [...{
-		type:       string
-		action_id?: string
-		url?:       string
-		value?:     string
-		style?:     string
-		text?:      slackText
-		confirm?: {
-			title:   slackText
-			text:    slackText
-			confirm: slackText
-			deny:    slackText
-			style?:  string
-		}
-		options?: [...slackOption]
-		initial_options?: [...slackOption]
-		placeholder?:  slackText
-		initial_date?: string
-		image_url?:    string
-		alt_text?:     string
-		option_groups?: [...slackOption]
-		max_selected_items?: int
-		initial_value?:      string
-		multiline?:          bool
-		min_length?:         int
-		max_length?:         int
-		dispatch_action_config?: trigger_actions_on?: [...string]
-		initial_time?: string
-	}]
-}
-`,
+	options?: [...slackOption]
+	initial_options?: [...slackOption]
+	placeholder?:  slackText
+	initial_date?: string
+	image_url?:    string
+	alt_text?:     string
+	option_groups?: [...slackOption]
+	max_selected_items?: int
+	initial_value?:      string
+	multiline?:          bool
+	min_length?:         int
+	max_length?:         int
+	dispatch_action_config?: trigger_actions_on?: [...string]
+	initial_time?: string
+}]`)},
+			}},
+		},
 		Spec: sdk.Obj{
 			{"description", "Send notifications to Email, DingTalk, Slack, Lark or webhook in your workflow."},
 			{"category", "External Integration"},
@@ -239,11 +255,11 @@ let slackBlock = {
 				{"timeout", sdk.CueType("#Duration").Describe("The timeout of HTTP notifications (Go duration string, e.g. \"30s\", \"2m\", \"500ms\"). Defaults to 3s when omitted; must be greater than 0 and at most the controller's maximum, 60s by default. Invalid values fail when the step runs.").Optional()},
 			})},
 			{"run", sdk.Obj{
-				{sdk.Let("opts"), sdk.Raw(`{
-	if params.timeout.value != _|_ {
-		timeout: params.timeout.value
-	}
-}`)},
+				{sdk.Let("opts"), sdk.Obj{
+					{sdk.If(sdk.P("timeout").IsSet()), sdk.Obj{
+						{"timeout", sdk.P("timeout")},
+					}},
+				}},
 				{"ding", sdk.Raw(`{
 	if params.dingding.value != _|_ {
 		#PostJSONTo & {#url: params.dingding.value.url, #request: body: json.Marshal(params.dingding.value.message), #opts: opts}
@@ -259,31 +275,45 @@ let slackBlock = {
 		#PostJSONTo & {#url: params.slack.value.url, #request: body: json.Marshal(params.slack.value.message), #opts: opts}
 	}
 }`)},
-				{"email0", sdk.Raw(`{
-	if params.email.value != _|_ {
-		let e = params.email.value
-		let pw = e.from.password
-		let mail = {
-			from: {
-				address: e.from.address
-				if e.from.alias != _|_ {
-					alias: e.from.alias
-				}
-				host: e.from.host
-				port: e.from.port
-			}
-			to:      e.to
-			content: e.content
-		}
-		if pw.value != _|_ {
-			send: email.#SendEmail & {$params: mail & {from: password: pw.value}}
-		}
-		if pw.secretRef != _|_ && pw.value == _|_ {
-			secret: #SecretString & {#ref: pw.secretRef}
-			send: email.#SendEmail & {$params: mail & {from: password: secret.str}}
-		}
-	}
-}`)},
+				{"email0", sdk.Obj{
+					{sdk.If(sdk.P("email").IsSet()), sdk.Obj{
+						{sdk.Let("e"), sdk.P("email")},
+						{sdk.Let("pw"), sdk.Raw("e.from.password")},
+						{sdk.Let("mail"), sdk.Obj{
+							{"from", sdk.Obj{
+								{"address", sdk.Raw("e.from.address")},
+								{sdk.If(sdk.Raw("e.from.alias").IsSet()), sdk.Obj{
+									{"alias", sdk.Raw("e.from.alias")},
+								}},
+								{"host", sdk.Raw("e.from.host")},
+								{"port", sdk.Raw("e.from.port")},
+							}},
+							{"to", sdk.Raw("e.to")},
+							{"content", sdk.Raw("e.content")},
+						}},
+						{sdk.If(sdk.Raw("pw.value").IsSet()), sdk.Obj{
+							{"send", sdk.All(sdk.Raw("email.#SendEmail"), sdk.Obj{
+								{"$params", sdk.All(sdk.Raw("mail"), sdk.Obj{
+									{"from", sdk.Obj{
+										{"password", sdk.Raw("pw.value")},
+									}},
+								})},
+							})},
+						}},
+						{sdk.If(sdk.And(sdk.Raw("pw.secretRef").IsSet(), sdk.Not(sdk.Raw("pw.value").IsSet()))), sdk.Obj{
+							{"secret", sdk.All(sdk.Raw("#SecretString"), sdk.Obj{
+								{"#ref", sdk.Raw("pw.secretRef")},
+							})},
+							{"send", sdk.All(sdk.Raw("email.#SendEmail"), sdk.Obj{
+								{"$params", sdk.All(sdk.Raw("mail"), sdk.Obj{
+									{"from", sdk.Obj{
+										{"password", sdk.Raw("secret.str")},
+									}},
+								})},
+							})},
+						}},
+					}},
+				}},
 			}},
 		},
 	})

@@ -55,13 +55,17 @@ func ServiceBinding() ([]byte, error) {
 								sdk.Obj{
 									{"name", ctx.Get("name")},
 									{sdk.Doc("env"), "+patchKey=name"},
-									{"env", sdk.Raw(`[for envName, v in params.envMappings.value {
-	name: envName
-	valueFrom: secretKeyRef: {
-		name: v.secret
-		key:  *v.key | envName
-	}
-}]`)},
+									{"env", sdk.Arr{
+										sdk.Each(sdk.For("envName, v", sdk.P("envMappings")), sdk.Obj{
+											{"name", sdk.Raw("envName")},
+											{"valueFrom", sdk.Obj{
+												{"secretKeyRef", sdk.Obj{
+													{"name", sdk.Raw("v.secret")},
+													{"key", sdk.Raw("*v.key | envName")},
+												}},
+											}},
+										}),
+									}},
 								},
 							}},
 						}},

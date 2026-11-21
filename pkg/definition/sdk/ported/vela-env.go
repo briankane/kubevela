@@ -47,13 +47,17 @@ func VelaEnv() ([]byte, error) {
 			}},
 			{"params", sdk.Decl(sdk.Obj{})},
 			{"run", sdk.Obj{
-				{"_ns", sdk.Raw(`kube.#Get & {
-	$params: resource: {
-		apiVersion: "v1"
-		kind:       "Namespace"
-		metadata: name: context.namespace
-	}
-}`)},
+				{"_ns", sdk.All(sdk.Raw("kube.#Get"), sdk.Obj{
+					{"$params", sdk.Obj{
+						{"resource", sdk.Obj{
+							{"apiVersion", "v1"},
+							{"kind", "Namespace"},
+							{"metadata", sdk.Obj{
+								{"name", ctx.Get("namespace")},
+							}},
+						}},
+					}},
+				})},
 				{"_labels", sdk.Raw("*_ns.$returns.metadata.labels | {}")},
 				{"output", sdk.Obj{
 					{"name", sdk.Raw("*_labels[\"namespace.oam.dev/env\"] | context.namespace")},

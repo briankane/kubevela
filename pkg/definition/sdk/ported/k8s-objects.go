@@ -27,27 +27,30 @@ func K8sObjects() ([]byte, error) {
 	return sdk.Define(sdk.Def{
 		Kind: "component",
 		Name: "k8s-objects",
-		Prelude: `// Objects is a component whose objects are given as properties: the first is
-// the output and the rest are outputs, numbered from one. Each definition gives
-// the objects param its type.
-let Objects = definition.#Component & {
-	params: objects: {}
-	workload: {
-		type: "autodetects.core.oam.dev"
-		resource: {
-			if params.objects.value != _|_ if len(params.objects.value) > 0 {
-				params.objects.value[0]
-			}
-			...
-		}
+		Prelude: sdk.Obj{
+			// Objects is a component whose objects are given as properties: the first is
+			// the output and the rest are outputs, numbered from one. Each definition gives
+			// the objects param its type.
+			{sdk.Let("Objects"), sdk.All(sdk.Raw("definition.#Component"), sdk.Obj{
+				{"params", sdk.Obj{
+					{"objects", sdk.Obj{}},
+				}},
+				{"workload", sdk.Obj{
+					{"type", "autodetects.core.oam.dev"},
+					{"resource", sdk.Raw(`{
+	if params.objects.value != _|_ if len(params.objects.value) > 0 {
+		params.objects.value[0]
 	}
-	outputs: {
-		if params.objects.value != _|_ for i, v in params.objects.value if i > 0 {
-			"objects-\(i)": resource: v
-		}
+	...
+}`)},
+				}},
+				{"outputs", sdk.Raw(`{
+	if params.objects.value != _|_ for i, v in params.objects.value if i > 0 {
+		"objects-\(i)": resource: v
 	}
-}
-`,
+}`)},
+			})},
+		},
 		Spec: sdk.All(sdk.Raw("Objects"), sdk.Obj{
 			{"description", "K8s-objects allow users to specify raw K8s objects in properties"},
 			{"params", sdk.Decl(sdk.Obj{

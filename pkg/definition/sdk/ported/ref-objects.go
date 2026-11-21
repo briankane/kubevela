@@ -27,28 +27,30 @@ func RefObjects() ([]byte, error) {
 	return sdk.Define(sdk.Def{
 		Kind: "component",
 		Name: "ref-objects",
-		Prelude: `// Objects is a component whose objects are given as properties: the first is
-// the output and the rest are outputs, numbered from one. Each definition gives
-// the objects param its type.
-let Objects = definition.#Component & {
-	params: objects: {}
-	workload: {
-		type: "autodetects.core.oam.dev"
-		resource: {
-			if params.objects.value != _|_ if len(params.objects.value) > 0 {
-				params.objects.value[0]
-			}
-			...
-		}
+		Prelude: sdk.Obj{
+			// Objects is a component whose objects are given as properties: the first is
+			// the output and the rest are outputs, numbered from one. Each definition gives
+			// the objects param its type.
+			{sdk.Let("Objects"), sdk.All(sdk.Raw("definition.#Component"), sdk.Obj{
+				{"params", sdk.Obj{
+					{"objects", sdk.Obj{}},
+				}},
+				{"workload", sdk.Obj{
+					{"type", "autodetects.core.oam.dev"},
+					{"resource", sdk.Raw(`{
+	if params.objects.value != _|_ if len(params.objects.value) > 0 {
+		params.objects.value[0]
 	}
-	outputs: {
-		if params.objects.value != _|_ for i, v in params.objects.value if i > 0 {
-			"objects-\(i)": resource: v
-		}
+	...
+}`)},
+				}},
+				{"outputs", sdk.Raw(`{
+	if params.objects.value != _|_ for i, v in params.objects.value if i > 0 {
+		"objects-\(i)": resource: v
 	}
-}
-
-#K8sObject: {
+}`)},
+			})},
+			{"#K8sObject", sdk.Raw(`{
 	// +usage=The resource type for the Kubernetes objects
 	resource?: string
 	// +usage=The group name for the Kubernetes objects
@@ -62,8 +64,8 @@ let Objects = definition.#Component & {
 	// +usage=If specified, fetch the Kubernetes objects according to the label selector, exclusive to name
 	labelSelector?: [string]: string
 	...
-}
-`,
+}`)},
+		},
 		Spec: sdk.All(sdk.Raw("Objects"), sdk.Obj{
 			{"description", "Ref-objects allow users to specify ref objects to use. Notice that this component type have special handle logic."},
 			{"labels", sdk.Obj{
@@ -73,6 +75,7 @@ let Objects = definition.#Component & {
 				{"objects", sdk.CueType("[...#K8sObject]").Describe("If specified, application will fetch native Kubernetes objects according to the object description").Optional()},
 				{"urls", sdk.ListOf(sdk.String()).Describe("If specified, the objects in the urls will be loaded.").Optional()},
 			})},
+			// A Deployment reports its replicas; anything else is healthy as it stands.
 			{"status", sdk.Obj{
 				{sdk.Let("out"), ctx.Get("output")},
 				{sdk.Let("deployment"), sdk.And(sdk.Eq(sdk.Raw("out.apiVersion"), "apps/v1"), sdk.Eq(sdk.Raw("out.kind"), "Deployment"))},

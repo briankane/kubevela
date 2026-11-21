@@ -7,47 +7,41 @@ const ctx = context();
 console.log(define({
 	kind: "component",
 	name: "task",
-	prelude: String.raw`#HealthProbe: {
-	// +usage=Instructions for assessing container health by executing a command. Either this attribute or the httpGet attribute or the tcpSocket attribute MUST be specified. This attribute is mutually exclusive with both the httpGet attribute and the tcpSocket attribute.
-	exec?: {
-		// +usage=A command to be executed inside the container to assess its health. Each space delimited token of the command is a separate array element. Commands exiting 0 are considered to be successful probes, whilst all other exit codes are considered failures.
-		command: [...string]
-	}
-
-	// +usage=Instructions for assessing container health by executing an HTTP GET request. Either this attribute or the exec attribute or the tcpSocket attribute MUST be specified. This attribute is mutually exclusive with both the exec attribute and the tcpSocket attribute.
-	httpGet?: {
-		// +usage=The endpoint, relative to the port, to which the HTTP GET request should be directed.
-		path: string
-		// +usage=The TCP socket within the container to which the HTTP GET request should be directed.
-		port: int
-		httpHeaders?: [...{
-			name:  string
-			value: string
-		}]
-	}
-
-	// +usage=Instructions for assessing container health by probing a TCP socket. Either this attribute or the exec attribute or the httpGet attribute MUST be specified. This attribute is mutually exclusive with both the exec attribute and the httpGet attribute.
-	tcpSocket?: {
-		// +usage=The TCP socket within the container that should be probed to assess container health.
-		port: int
-	}
-
-	// +usage=Number of seconds after the container is started before the first probe is initiated.
-	initialDelaySeconds: *0 | int
-
-	// +usage=How often, in seconds, to execute the probe.
-	periodSeconds: *10 | int
-
-	// +usage=Number of seconds after which the probe times out.
-	timeoutSeconds: *1 | int
-
-	// +usage=Minimum consecutive successes for the probe to be considered successful after having failed.
-	successThreshold: *1 | int
-
-	// +usage=Number of consecutive failures required to determine the container is not alive (liveness probe) or not ready (readiness probe).
-	failureThreshold: *3 | int
-}
-`,
+	prelude: {
+		"#HealthProbe": {
+			[Doc("exec?")]: "+usage=Instructions for assessing container health by executing a command. Either this attribute or the httpGet attribute or the tcpSocket attribute MUST be specified. This attribute is mutually exclusive with both the httpGet attribute and the tcpSocket attribute.",
+			"exec?": {
+				[Doc("command")]: "+usage=A command to be executed inside the container to assess its health. Each space delimited token of the command is a separate array element. Commands exiting 0 are considered to be successful probes, whilst all other exit codes are considered failures.",
+				command: cue("[...string]"),
+			},
+			[Doc("httpGet?")]: "+usage=Instructions for assessing container health by executing an HTTP GET request. Either this attribute or the exec attribute or the tcpSocket attribute MUST be specified. This attribute is mutually exclusive with both the exec attribute and the tcpSocket attribute.",
+			"httpGet?": {
+				[Doc("path")]: "+usage=The endpoint, relative to the port, to which the HTTP GET request should be directed.",
+				path: cue("string"),
+				[Doc("port")]: "+usage=The TCP socket within the container to which the HTTP GET request should be directed.",
+				port: cue("int"),
+				"httpHeaders?": cue(String.raw`[...{
+	name:  string
+	value: string
+}]`),
+			},
+			[Doc("tcpSocket?")]: "+usage=Instructions for assessing container health by probing a TCP socket. Either this attribute or the exec attribute or the httpGet attribute MUST be specified. This attribute is mutually exclusive with both the exec attribute and the httpGet attribute.",
+			"tcpSocket?": {
+				[Doc("port")]: "+usage=The TCP socket within the container that should be probed to assess container health.",
+				port: cue("int"),
+			},
+			[Doc("initialDelaySeconds")]: "+usage=Number of seconds after the container is started before the first probe is initiated.",
+			initialDelaySeconds: cue("*0 | int"),
+			[Doc("periodSeconds")]: "+usage=How often, in seconds, to execute the probe.",
+			periodSeconds: cue("*10 | int"),
+			[Doc("timeoutSeconds")]: "+usage=Number of seconds after which the probe times out.",
+			timeoutSeconds: cue("*1 | int"),
+			[Doc("successThreshold")]: "+usage=Minimum consecutive successes for the probe to be considered successful after having failed.",
+			successThreshold: cue("*1 | int"),
+			[Doc("failureThreshold")]: "+usage=Number of consecutive failures required to determine the container is not alive (liveness probe) or not ready (readiness probe).",
+			failureThreshold: cue("*3 | int"),
+		},
+	},
 	spec: {
 		description: "Describes jobs that run code or a script to completion.",
 		params: decl({
@@ -121,6 +115,7 @@ console.log(define({
 			"livenessProbe": t.cue("#HealthProbe").describe("Instructions for assessing whether the container is alive.").optional(),
 			"readinessProbe": t.cue("#HealthProbe").describe("Instructions for assessing whether the container is in a suitable state to serve traffic.").optional(),
 		}),
+		// Healthy once every parallel pod has succeeded.
 		status: {
 			[Let("st")]: ctx.output.status,
 			[Let("active")]: cue("[if st.active != _|_ {st.active}, 0][0]"),
@@ -145,95 +140,112 @@ console.log(define({
 					parallelism: p.count,
 					completions: p.count,
 					template: {
-						metadata: cue(String.raw`{
-	labels: {
-		if params.labels.value != _|_ {
-			params.labels.value
-		}
-		"app.oam.dev/name":      context.appName
-		"app.oam.dev/component": context.name
+						metadata: {
+							labels: cue(String.raw`{
+	if params.labels.value != _|_ {
+		params.labels.value
 	}
-	if params.annotations.value != _|_ {
-		annotations: params.annotations.value
-	}
+	"app.oam.dev/name":      context.appName
+	"app.oam.dev/component": context.name
 }`),
-						spec: cue(String.raw`{
-	restartPolicy: params.restart.value
-	containers: [{
-		name:  context.name
-		image: params.image.value
-
-		if params.imagePullPolicy.value != _|_ {
-			imagePullPolicy: params.imagePullPolicy.value
-		}
-		if params.cmd.value != _|_ {
-			command: params.cmd.value
-		}
-		if params.env.value != _|_ {
-			env: params.env.value
-		}
-		if params.cpu.value != _|_ {
-			resources: {
-				limits: cpu:   params.cpu.value
-				requests: cpu: params.cpu.value
-			}
-		}
-		if params.memory.value != _|_ {
-			resources: {
-				limits: memory:   params.memory.value
-				requests: memory: params.memory.value
-			}
-		}
-		if params.livenessProbe.value != _|_ {
-			livenessProbe: params.livenessProbe.value
-		}
-		if params.readinessProbe.value != _|_ {
-			readinessProbe: params.readinessProbe.value
-		}
-		if params.volumes.value != _|_ {
-			volumeMounts: [for v in params.volumes.value {
-				mountPath: v.mountPath
-				name:      v.name
-			}]
-		}
-	}]
-
-	if params.volumes.value != _|_ {
-		volumes: [for v in params.volumes.value {
-			name: v.name
-			if v.type == "pvc" {
-				persistentVolumeClaim: claimName: v.claimName
-			}
-			if v.type == "configMap" {
-				configMap: {
-					defaultMode: v.defaultMode
-					name:        v.cmName
-					if v.items != _|_ {
-						items: v.items
-					}
-				}
-			}
-			if v.type == "secret" {
-				secret: {
-					defaultMode: v.defaultMode
-					secretName:  v.secretName
-					if v.items != _|_ {
-						items: v.items
-					}
-				}
-			}
-			if v.type == "emptyDir" {
-				emptyDir: medium: v.medium
-			}
-		}]
-	}
-
-	if params.imagePullSecrets.value != _|_ {
-		imagePullSecrets: [for v in params.imagePullSecrets.value {
-			name: v
-		}]
-	}
-}`),
+							[If(p.annotations.isSet())]: {
+								annotations: p.annotations,
+							},
+						},
+						spec: {
+							restartPolicy: p.restart,
+							containers: [
+								{
+									name: ctx.name,
+									image: p.image,
+									[If(p.imagePullPolicy.isSet())]: {
+										imagePullPolicy: p.imagePullPolicy,
+									},
+									[If(p.cmd.isSet())]: {
+										command: p.cmd,
+									},
+									[If(p.env.isSet())]: {
+										env: p.env,
+									},
+									[If(p.cpu.isSet())]: {
+										resources: {
+											limits: {
+												cpu: p.cpu,
+											},
+											requests: {
+												cpu: p.cpu,
+											},
+										},
+									},
+									[If(p.memory.isSet())]: {
+										resources: {
+											limits: {
+												memory: p.memory,
+											},
+											requests: {
+												memory: p.memory,
+											},
+										},
+									},
+									[If(p.livenessProbe.isSet())]: {
+										livenessProbe: p.livenessProbe,
+									},
+									[If(p.readinessProbe.isSet())]: {
+										readinessProbe: p.readinessProbe,
+									},
+									[If(p.volumes.isSet())]: {
+										volumeMounts: [
+											each(For("v", p.volumes), {
+												mountPath: cue("v.mountPath"),
+												name: cue("v.name"),
+											}),
+										],
+									},
+								},
+							],
+							[If(p.volumes.isSet())]: {
+								volumes: [
+									each(For("v", p.volumes), {
+										name: cue("v.name"),
+										[If(eq(cue("v.type"), "pvc"))]: {
+											persistentVolumeClaim: {
+												claimName: cue("v.claimName"),
+											},
+										},
+										[If(eq(cue("v.type"), "configMap"))]: {
+											configMap: {
+												defaultMode: cue("v.defaultMode"),
+												name: cue("v.cmName"),
+												[If(cue("v.items").isSet())]: {
+													items: cue("v.items"),
+												},
+											},
+										},
+										[If(eq(cue("v.type"), "secret"))]: {
+											secret: {
+												defaultMode: cue("v.defaultMode"),
+												secretName: cue("v.secretName"),
+												[If(cue("v.items").isSet())]: {
+													items: cue("v.items"),
+												},
+											},
+										},
+										[If(eq(cue("v.type"), "emptyDir"))]: {
+											emptyDir: {
+												medium: cue("v.medium"),
+											},
+										},
+									}),
+								],
+							},
+							[If(p.imagePullSecrets.isSet())]: {
+								imagePullSecrets: [
+									each(For("v", p.imagePullSecrets), {
+										name: cue("v"),
+									}),
+								],
+							},
+						},
 					},
 				},
 			},

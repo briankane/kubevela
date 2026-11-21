@@ -28,58 +28,77 @@ func Webhook() ([]byte, error) {
 		Kind:    "workflow-step",
 		Name:    "webhook",
 		Imports: []string{"encoding/base64", "encoding/json", "vela/builtin", "vela/http", "vela/kube", "vela/util"},
-		Prelude: `// #SecretRef names a key of a Secret in the step's namespace.
-#SecretRef: {
-	// +usage=name is the name of the secret
-	name: string
-	// +usage=key is the key in the secret
-	key: string
-}
-
-// #Duration is a Go duration string, which the http provider bounds when the step runs.
-#Duration: string & =~"^(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+$"
-
-#RequestTimeout: definition.#Parameter & {
-	type:        #Duration
-	description: "The timeout of this request (Go duration string, e.g. \"30s\", \"2m\", \"500ms\"). Defaults to 3s when omitted; must be greater than 0 and at most the controller's maximum, 60s by default. Invalid values fail when the step runs."
-}
-
-// #SecretString reads one key of a Secret in the step's namespace, decoded.
-#SecretString: {
-	#ref: #SecretRef
-	read: kube.#Read & {
-		$params: value: {
-			apiVersion: "v1"
-			kind:       "Secret"
-			metadata: {
-				name:      #ref.name
-				namespace: context.namespace
-			}
-		}
-	}
-	stringValue: util.#ConvertString & {$params: bt: base64.Decode(null, read.$returns.value.data[#ref.key])}
-	str: stringValue.$returns.str
-}
-
-// #PostJSONTo posts #request, a body of JSON, to a URL given as is or read
-// from a Secret; opts adds to the request. The body is passed in a struct so
-// an error in it shows the expression it was built from.
-#PostJSONTo: {
-	#url: _
-	#request: {body: _, ...}
-	#opts: {...}
-	let req = {
-		header: "Content-Type": "application/json"
-	} & #request & #opts
-	if #url.value != _|_ {
-		post: http.#HTTPDo & {$params: {method: "POST", url: #url.value, request: req}}
-	}
-	if #url.secretRef != _|_ && #url.value == _|_ {
-		secret: #SecretString & {#ref: #url.secretRef}
-		post: http.#HTTPDo & {$params: {method: "POST", url: secret.str, request: req}}
-	}
-}
-`,
+		Prelude: sdk.Obj{
+			// #SecretRef names a key of a Secret in the step's namespace.
+			{"#SecretRef", sdk.Obj{
+				{sdk.Doc("name"), "+usage=name is the name of the secret"},
+				{"name", sdk.Raw("string")},
+				{sdk.Doc("key"), "+usage=key is the key in the secret"},
+				{"key", sdk.Raw("string")},
+			}},
+			// #Duration is a Go duration string, which the http provider bounds when the step runs.
+			{"#Duration", sdk.Raw("string & =~\"^(([0-9]+(\\\\.[0-9]*)?|\\\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+$\"")},
+			{"#RequestTimeout", sdk.All(sdk.Raw("definition.#Parameter"), sdk.Obj{
+				{"type", sdk.Raw("#Duration")},
+				{"description", "The timeout of this request (Go duration string, e.g. \"30s\", \"2m\", \"500ms\"). Defaults to 3s when omitted; must be greater than 0 and at most the controller's maximum, 60s by default. Invalid values fail when the step runs."},
+			})},
+			// #SecretString reads one key of a Secret in the step's namespace, decoded.
+			{"#SecretString", sdk.Obj{
+				{"#ref", sdk.Raw("#SecretRef")},
+				{"read", sdk.All(sdk.Raw("kube.#Read"), sdk.Obj{
+					{"$params", sdk.Obj{
+						{"value", sdk.Obj{
+							{"apiVersion", "v1"},
+							{"kind", "Secret"},
+							{"metadata", sdk.Obj{
+								{"name", sdk.Raw("#ref.name")},
+								{"namespace", ctx.Get("namespace")},
+							}},
+						}},
+					}},
+				})},
+				{"stringValue", sdk.All(sdk.Raw("util.#ConvertString"), sdk.Obj{
+					{"$params", sdk.Obj{
+						{"bt", sdk.Raw("base64.Decode(null, read.$returns.value.data[#ref.key])")},
+					}},
+				})},
+				{"str", sdk.Raw("stringValue.$returns.str")},
+			}},
+			// #PostJSONTo posts #request, a body of JSON, to a URL given as is or read
+			// from a Secret; opts adds to the request. The body is passed in a struct so
+			// an error in it shows the expression it was built from.
+			{"#PostJSONTo", sdk.Obj{
+				{"#url", sdk.Raw("_")},
+				{"#request", sdk.Raw("{body: _, ...}")},
+				{"#opts", sdk.Raw("{...}")},
+				{sdk.Let("req"), sdk.All(sdk.Obj{
+					{"header", sdk.Obj{
+						{"Content-Type", "application/json"},
+					}},
+				}, sdk.Raw("#request"), sdk.Raw("#opts"))},
+				{sdk.If(sdk.Raw("#url.value").IsSet()), sdk.Obj{
+					{"post", sdk.All(sdk.Raw("http.#HTTPDo"), sdk.Obj{
+						{"$params", sdk.Obj{
+							{"method", "POST"},
+							{"url", sdk.Raw("#url.value")},
+							{"request", sdk.Raw("req")},
+						}},
+					})},
+				}},
+				{sdk.If(sdk.And(sdk.Raw("#url.secretRef").IsSet(), sdk.Not(sdk.Raw("#url.value").IsSet()))), sdk.Obj{
+					{"secret", sdk.All(sdk.Raw("#SecretString"), sdk.Obj{
+						{"#ref", sdk.Raw("#url.secretRef")},
+					})},
+					{"post", sdk.All(sdk.Raw("http.#HTTPDo"), sdk.Obj{
+						{"$params", sdk.Obj{
+							{"method", "POST"},
+							{"url", sdk.Raw("secret.str")},
+							{"request", sdk.Raw("req")},
+						}},
+					})},
+				}},
+			}},
+		},
 		Spec: sdk.Obj{
 			{"description", "Send a POST request to the specified Webhook URL. If no request body is specified, the current Application body will be sent by default."},
 			{"category", "External Intergration"},
@@ -92,41 +111,46 @@ func Webhook() ([]byte, error) {
 				{"data", sdk.CueType("{...}").Describe("Specify the data you want to send").Optional()},
 				{"timeout", sdk.RawParam("#RequestTimeout")},
 			})},
-			{"run", sdk.Raw(`{
-	// url is required, but a missing one is unresolved rather than absent, so test both of its forms
-	if params.url.value.value == _|_ && params.url.value.secretRef == _|_ {
-		validateParams: builtin.#Fail & {
-			$params: message: "url is required: set url.value or url.secretRef"
-		}
-	}
-	data: {
-		if params.data.value == _|_ {
-			read: kube.#Read & {
-				$params: value: {
-					apiVersion: "core.oam.dev/v1beta1"
-					kind:       "Application"
-					metadata: {
-						name:      context.name
-						namespace: context.namespace
-					}
-				}
-			}
-			value: json.Marshal(read.$returns.value)
-		}
-		if params.data.value != _|_ {
-			value: json.Marshal(params.data.value)
-		}
-	}
-	webhook: #PostJSONTo & {
-		#url: params.url.value
-		#request: body: data.value
-		#opts: {
-			if params.timeout.value != _|_ {
-				timeout: params.timeout.value
-			}
-		}
-	}
-}`)},
+			{"run", sdk.Obj{
+				{sdk.If(sdk.And(sdk.Not(sdk.P("url").Get("value").IsSet()), sdk.Not(sdk.P("url").Get("secretRef").IsSet()))), sdk.Obj{
+					{"validateParams", sdk.All(sdk.Raw("builtin.#Fail"), sdk.Obj{
+						{"$params", sdk.Obj{
+							{"message", "url is required: set url.value or url.secretRef"},
+						}},
+					})},
+				}},
+				{"data", sdk.Obj{
+					{sdk.If(sdk.Not(sdk.P("data").IsSet())), sdk.Obj{
+						{"read", sdk.All(sdk.Raw("kube.#Read"), sdk.Obj{
+							{"$params", sdk.Obj{
+								{"value", sdk.Obj{
+									{"apiVersion", "core.oam.dev/v1beta1"},
+									{"kind", "Application"},
+									{"metadata", sdk.Obj{
+										{"name", ctx.Get("name")},
+										{"namespace", ctx.Get("namespace")},
+									}},
+								}},
+							}},
+						})},
+						{"value", sdk.Raw("json.Marshal(read.$returns.value)")},
+					}},
+					{sdk.If(sdk.P("data").IsSet()), sdk.Obj{
+						{"value", sdk.Raw("json.Marshal(params.data.value)")},
+					}},
+				}},
+				{"webhook", sdk.All(sdk.Raw("#PostJSONTo"), sdk.Obj{
+					{"#url", sdk.P("url")},
+					{"#request", sdk.Obj{
+						{"body", sdk.Raw("data.value")},
+					}},
+					{"#opts", sdk.Obj{
+						{sdk.If(sdk.P("timeout").IsSet()), sdk.Obj{
+							{"timeout", sdk.P("timeout")},
+						}},
+					}},
+				})},
+			}},
 		},
 	})
 }

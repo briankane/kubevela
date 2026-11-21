@@ -13,30 +13,42 @@ print(define(
 		"description": "Read a config, whichever holds it: a Config's Secret or a legacy one",
 		"params": cue("#ConfigParams"),
 		"run": {
-			"output": cue("config.#ReadConfig \u0026 {$params: #ConfigRef \u0026 {#params: params}}"),
+			"output": all_of(cue("config.#ReadConfig"), {
+				"$params": all_of(cue("#ConfigRef"), {
+					"#params": cue("params"),
+				}),
+			}),
 		},
 	}),
 	imports=["vela/config"],
-	prelude=r'''#ConfigName: definition.#Parameter & {type: string, required: true, description: "Specify the name of the config."}
-
-// A default read from the context is not concrete when the schema is
-// published, so required keeps the parameter listed as required there.
-#ConfigNamespace: definition.#Parameter & {type: string, default: context.namespace, required: true, description: "Specify the namespace of the config."}
-
-// The parameters naming one config.
-#ConfigParams: definition.#Params & {
-	name:      #ConfigName
-	namespace: #ConfigNamespace
-}
-
-// The $params naming one config, from a step's params.
-#ConfigRef: {
+	prelude={
+		"#ConfigName": all_of(cue("definition.#Parameter"), {
+			"type": cue("string"),
+			"required": True,
+			"description": "Specify the name of the config.",
+		}),
+		# A default read from the context is not concrete when the schema is
+		# published, so required keeps the parameter listed as required there.
+		"#ConfigNamespace": all_of(cue("definition.#Parameter"), {
+			"type": cue("string"),
+			"default": ctx.namespace,
+			"required": True,
+			"description": "Specify the namespace of the config.",
+		}),
+		# The parameters naming one config.
+		"#ConfigParams": all_of(cue("definition.#Params"), {
+			"name": cue("#ConfigName"),
+			"namespace": cue("#ConfigNamespace"),
+		}),
+		# The $params naming one config, from a step's params.
+		"#ConfigRef": cue(r'''{
 	#params:   _
 	name:      #params.name.value
 	namespace: #params.namespace.value
 	...
-}
-
-let ConfigStep = definition.#WorkflowStep & {category: "Config Management"}
-''',
+}'''),
+		Let("ConfigStep"): all_of(cue("definition.#WorkflowStep"), {
+			"category": "Config Management",
+		}),
+	},
 ))

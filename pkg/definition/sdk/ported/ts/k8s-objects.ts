@@ -7,27 +7,30 @@ const ctx = context();
 console.log(define({
 	kind: "component",
 	name: "k8s-objects",
-	prelude: String.raw`// Objects is a component whose objects are given as properties: the first is
-// the output and the rest are outputs, numbered from one. Each definition gives
-// the objects param its type.
-let Objects = definition.#Component & {
-	params: objects: {}
-	workload: {
-		type: "autodetects.core.oam.dev"
-		resource: {
-			if params.objects.value != _|_ if len(params.objects.value) > 0 {
-				params.objects.value[0]
-			}
-			...
-		}
+	prelude: {
+		// Objects is a component whose objects are given as properties: the first is
+		// the output and the rest are outputs, numbered from one. Each definition gives
+		// the objects param its type.
+		[Let("Objects")]: all(cue("definition.#Component"), {
+			params: {
+				objects: {},
+			},
+			workload: {
+				type: "autodetects.core.oam.dev",
+				resource: cue(String.raw`{
+	if params.objects.value != _|_ if len(params.objects.value) > 0 {
+		params.objects.value[0]
 	}
-	outputs: {
-		if params.objects.value != _|_ for i, v in params.objects.value if i > 0 {
-			"objects-\(i)": resource: v
-		}
+	...
+}`),
+			},
+			outputs: cue(String.raw`{
+	if params.objects.value != _|_ for i, v in params.objects.value if i > 0 {
+		"objects-\(i)": resource: v
 	}
-}
-`,
+}`),
+		}),
+	},
 	spec: all(cue("Objects"), {
 		description: "K8s-objects allow users to specify raw K8s objects in properties",
 		params: decl({

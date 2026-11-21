@@ -16,16 +16,16 @@ console.log(define({
 			"message": t.string().describe("The suspend message to show").optional(),
 		}),
 		run: {
-			suspend: cue(String.raw`builtin.#Suspend & {
-	$params: {
-		if params.duration.value != _|_ {
-			duration: params.duration.value
-		}
-		if params.message.value != _|_ {
-			message: params.message.value
-		}
-	}
-}`),
+			suspend: all(cue("builtin.#Suspend"), {
+				$params: {
+					[If(p.duration.isSet())]: {
+						duration: p.duration,
+					},
+					[If(p.message.isSet())]: {
+						message: p.message,
+					},
+				},
+			}),
 		},
 	},
 }));

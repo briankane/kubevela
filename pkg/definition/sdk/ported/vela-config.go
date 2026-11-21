@@ -33,16 +33,16 @@ func VelaConfig() ([]byte, error) {
 			{"schema", sdk.Obj{
 				{sdk.Doc("properties"), "+sensitive"},
 				{"properties", sdk.Raw("_")},
-				{"template", sdk.Raw(`{
-	name:       string
-	namespace?: string
-}`)},
-				{"output", sdk.Raw(`{
-	apiVersion: string
-	kind:       string
-	name:       string
-	namespace?: string
-}`)},
+				{"template", sdk.Obj{
+					{"name", sdk.Raw("string")},
+					{"namespace?", sdk.Raw("string")},
+				}},
+				{"output", sdk.Obj{
+					{"apiVersion", sdk.Raw("string")},
+					{"kind", sdk.Raw("string")},
+					{"name", sdk.Raw("string")},
+					{"namespace?", sdk.Raw("string")},
+				}},
 				{"outputs", sdk.Raw(`{
 	[string]: {
 		apiVersion: string
@@ -61,15 +61,17 @@ func VelaConfig() ([]byte, error) {
 				{"namespace", sdk.String().Describe("Namespace it lives in. Defaults to vela-system.").Optional()},
 			})},
 			{"run", sdk.Obj{
+				// Which configs a source may read depends on the namespace of the Application it resolves
+				// for, so the resolved value is cached per namespace rather than shared across them.
 				{"_consumerNamespace", ctx.Get("appNamespace")},
-				{"_cfg", sdk.Raw(`velaconfig.#Read & {
-	$params: {
-		name: params.name.value
-		if params.namespace.value != _|_ {
-			namespace: params.namespace.value
-		}
-	}
-}`)},
+				{"_cfg", sdk.All(sdk.Raw("velaconfig.#Read"), sdk.Obj{
+					{"$params", sdk.Obj{
+						{"name", sdk.P("name")},
+						{sdk.If(sdk.P("namespace").IsSet()), sdk.Obj{
+							{"namespace", sdk.P("namespace")},
+						}},
+					}},
+				})},
 				{"output", sdk.Obj{
 					{"properties", sdk.Raw("_cfg.$returns.properties")},
 					{"template", sdk.Raw("_cfg.$returns.template")},

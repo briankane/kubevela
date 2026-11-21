@@ -13,16 +13,16 @@ console.log(define({
 		schema: {
 			[Doc("properties")]: "+sensitive",
 			properties: cue("_"),
-			template: cue(String.raw`{
-	name:       string
-	namespace?: string
-}`),
-			output: cue(String.raw`{
-	apiVersion: string
-	kind:       string
-	name:       string
-	namespace?: string
-}`),
+			template: {
+				name: cue("string"),
+				"namespace?": cue("string"),
+			},
+			output: {
+				apiVersion: cue("string"),
+				kind: cue("string"),
+				name: cue("string"),
+				"namespace?": cue("string"),
+			},
 			outputs: cue(String.raw`{
 	[string]: {
 		apiVersion: string
@@ -41,15 +41,17 @@ console.log(define({
 			"namespace": t.string().describe("Namespace it lives in. Defaults to vela-system.").optional(),
 		}),
 		run: {
+			// Which configs a source may read depends on the namespace of the Application it resolves
+			// for, so the resolved value is cached per namespace rather than shared across them.
 			_consumerNamespace: ctx.appNamespace,
-			_cfg: cue(String.raw`velaconfig.#Read & {
-	$params: {
-		name: params.name.value
-		if params.namespace.value != _|_ {
-			namespace: params.namespace.value
-		}
-	}
-}`),
+			_cfg: all(cue("velaconfig.#Read"), {
+				$params: {
+					name: p.name,
+					[If(p.namespace.isSet())]: {
+						namespace: p.namespace,
+					},
+				},
+			}),
 			output: {
 				properties: cue("_cfg.$returns.properties"),
 				template: cue("_cfg.$returns.template"),

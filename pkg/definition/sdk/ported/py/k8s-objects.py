@@ -15,25 +15,28 @@ print(define(
 			"objects": cue_type("[...{}]"),
 		}),
 	}),
-	prelude=r'''// Objects is a component whose objects are given as properties: the first is
-// the output and the rest are outputs, numbered from one. Each definition gives
-// the objects param its type.
-let Objects = definition.#Component & {
-	params: objects: {}
-	workload: {
-		type: "autodetects.core.oam.dev"
-		resource: {
-			if params.objects.value != _|_ if len(params.objects.value) > 0 {
-				params.objects.value[0]
-			}
-			...
-		}
+	prelude={
+		# Objects is a component whose objects are given as properties: the first is
+		# the output and the rest are outputs, numbered from one. Each definition gives
+		# the objects param its type.
+		Let("Objects"): all_of(cue("definition.#Component"), {
+			"params": {
+				"objects": {},
+			},
+			"workload": {
+				"type": "autodetects.core.oam.dev",
+				"resource": cue(r'''{
+	if params.objects.value != _|_ if len(params.objects.value) > 0 {
+		params.objects.value[0]
 	}
-	outputs: {
-		if params.objects.value != _|_ for i, v in params.objects.value if i > 0 {
-			"objects-\(i)": resource: v
-		}
+	...
+}'''),
+			},
+			"outputs": cue(r'''{
+	if params.objects.value != _|_ for i, v in params.objects.value if i > 0 {
+		"objects-\(i)": resource: v
 	}
-}
-''',
+}'''),
+		}),
+	},
 ))

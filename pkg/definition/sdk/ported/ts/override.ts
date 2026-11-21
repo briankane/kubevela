@@ -7,24 +7,25 @@ const ctx = context();
 console.log(define({
 	kind: "policy",
 	name: "override",
-	prelude: String.raw`#PatchParams: {
-	// +usage=Specify the name of the patch component, if empty, all components will be merged
-	name?: string
-	// +usage=Specify the type of the patch component.
-	type?: string
+	prelude: {
+		"#PatchParams": {
+			[Doc("name?")]: "+usage=Specify the name of the patch component, if empty, all components will be merged",
+			"name?": cue("string"),
+			[Doc("type?")]: "+usage=Specify the type of the patch component.",
+			"type?": cue("string"),
+			[Doc("properties?")]: "+usage=Specify the properties to override.",
+			"properties?": cue("{...}"),
+			[Doc("traits?")]: "+usage=Specify the traits to override.",
+			"traits?": cue(String.raw`[...{
+	// +usage=Specify the type of the trait to be patched.
+	type: string
 	// +usage=Specify the properties to override.
 	properties?: {...}
-	// +usage=Specify the traits to override.
-	traits?: [...{
-		// +usage=Specify the type of the trait to be patched.
-		type: string
-		// +usage=Specify the properties to override.
-		properties?: {...}
-		// +usage=Specify if the trait should be remove, default false
-		disable: *false | bool
-	}]
-}
-`,
+	// +usage=Specify if the trait should be remove, default false
+	disable: *false | bool
+}]`),
+		},
+	},
 	spec: {
 		description: "Describe the configuration to override when deploying resources, it only works with specified `deploy` step in workflow.",
 		params: decl({

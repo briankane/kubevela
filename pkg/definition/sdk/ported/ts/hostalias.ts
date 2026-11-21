@@ -23,6 +23,8 @@ console.log(define({
 	hostnames: [...string]
 }]`).describe("Specify the hostAliases to add"),
 		}),
+		// each IP appears once, in order: the pod's aliases first, then the trait's, with every hostname listed once.
+		// The patch is checked without context, so its values reach the pod's aliases only through loop variables.
 		[Let("aliases")]: p.hostAliases,
 		[Let("existing")]: cue("[if context.output.spec.template.spec.hostAliases != _|_ {context.output.spec.template.spec.hostAliases}, []][0]"),
 		[Let("existingIPs")]: cue("[for e in existing {e.ip}]"),

@@ -8,13 +8,13 @@ console.log(define({
 	kind: "source",
 	name: "vela-component",
 	imports: ["strings", "vela/kube"],
-	prelude: String.raw`#ApplicationKind: {
-	apiVersion: "core.oam.dev/v1beta1"
-	kind:       "Application"
-}
-
-// An Application by name and namespace, as kube.#Get takes it.
-#Application: {
+	prelude: {
+		"#ApplicationKind": {
+			apiVersion: "core.oam.dev/v1beta1",
+			kind: "Application",
+		},
+		// An Application by name and namespace, as kube.#Get takes it.
+		"#Application": cue(String.raw`{
 	#ApplicationKind
 	#name:      string
 	#namespace: string
@@ -22,19 +22,20 @@ console.log(define({
 		name:      #name
 		namespace: #namespace
 	}
-}
-
-// The cluster an Application's service entry is placed in, the hub reporting none.
-#ClusterOf: {
-	#service: _
-	out: [if (*#service.cluster | "") != "" {*#service.cluster | ""}, "local"][0]
-}
-
-// A source reporting live status: kept for a minute, and never served stale.
-let LiveStatus = definition.#Source & {
-	storage: {storageTTL: "1m", onStaleFailure: "fail"}
-}
-`,
+}`),
+		// The cluster an Application's service entry is placed in, the hub reporting none.
+		"#ClusterOf": {
+			"#service": cue("_"),
+			out: cue("[if (*#service.cluster | \"\") != \"\" {*#service.cluster | \"\"}, \"local\"][0]"),
+		},
+		// A source reporting live status: kept for a minute, and never served stale.
+		[Let("LiveStatus")]: all(cue("definition.#Source"), {
+			storage: {
+				storageTTL: "1m",
+				onStaleFailure: "fail",
+			},
+		}),
+	},
 	spec: all(cue("LiveStatus"), {
 		description: "The status of one placement of one component of a KubeVela Application - health, message, details and traits keyed by type, the first of each type where a component carries more than one. Status only; never its spec.",
 		schema: {
@@ -64,15 +65,22 @@ let LiveStatus = definition.#Source & {
 		}),
 		run: {
 			_ns: cue("*params.namespace.value | context.namespace"),
-			_app: cue(String.raw`kube.#Get & {
-	$params: resource: #Application & {#name: params.app.value, #namespace: _ns}
-}`),
+			_app: all(cue("kube.#Get"), {
+				$params: {
+					resource: all(cue("#Application"), {
+						"#name": p.app,
+						"#namespace": cue("_ns"),
+					}),
+				},
+			}),
 			_cluster: cue("*params.cluster.value | \"local\""),
 			_services: cue("*_app.$returns.status.services | []"),
-			_named: cue(String.raw`[for s in _services if s.name == params.component.value {
-	cluster: (#ClusterOf & {#service: s}).out
-	svc: s
-}]`),
+			_named: [
+				each(Clause("for s in _services if s.name == params.component.value"), {
+					cluster: cue("(#ClusterOf \u0026 {#service: s}).out"),
+					svc: cue("s"),
+				}),
+			],
 			_matches: cue("[for p in _named if p.cluster == _cluster {p}]"),
 			errs: cue(String.raw`[
 	if len(_named) == 0 {
@@ -93,6 +101,8 @@ let LiveStatus = definition.#Source & {
 				details: cue("*_svc.details | {}"),
 				cluster: cue("_cluster"),
 				namespace: cue("*_svc.namespace | _ns"),
+				// Keyed by type, so where a component carries two traits of one type the first wins:
+				// the guard emits an entry only at the first index of its type.
 				traits: cue(String.raw`{
 	for i, t in _traits if [for j, u in _traits if u.type == t.type {j}][0] == i {
 		"\(t.type)": {

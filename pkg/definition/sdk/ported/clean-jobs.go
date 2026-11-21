@@ -36,42 +36,45 @@ func CleanJobs() ([]byte, error) {
 				{"namespace", sdk.String().DefaultCue("context.namespace")},
 			})},
 			{"run", sdk.Obj{
+				// Interpolating resolves the parameter's default before it meets kube.#Delete's own default.
 				{sdk.Let("targetNamespace"), sdk.Raw("\"\\(params.namespace.value)\"")},
-				{sdk.Let("filter"), sdk.Raw(`{
-	namespace: targetNamespace
-	if params.labelselector.value != _|_ {
-		matchingLabels: params.labelselector.value
-	}
-	if params.labelselector.value == _|_ {
-		matchingLabels: "workflow.oam.dev/name": context.name
-	}
-}`)},
-				{"cleanJobs", sdk.Raw(`kube.#Delete & {
-	$params: {
-		value: {
-			apiVersion: "batch/v1"
-			kind:       "Job"
-			metadata: {
-				name:      context.name
-				namespace: targetNamespace
-			}
-		}
-		"filter": filter
-	}
-}`)},
-				{"cleanPods", sdk.Raw(`kube.#Delete & {
-	$params: {
-		value: {
-			apiVersion: "v1"
-			kind:       "pod"
-			metadata: {
-				name:      context.name
-				namespace: targetNamespace
-			}
-		}
-		"filter": filter
-	}
-}`)},
+				{sdk.Let("filter"), sdk.Obj{
+					{"namespace", sdk.Raw("targetNamespace")},
+					{sdk.If(sdk.P("labelselector").IsSet()), sdk.Obj{
+						{"matchingLabels", sdk.P("labelselector")},
+					}},
+					{sdk.If(sdk.Not(sdk.P("labelselector").IsSet())), sdk.Obj{
+						{"matchingLabels", sdk.Obj{
+							{"workflow.oam.dev/name", ctx.Get("name")},
+						}},
+					}},
+				}},
+				{"cleanJobs", sdk.All(sdk.Raw("kube.#Delete"), sdk.Obj{
+					{"$params", sdk.Obj{
+						{"value", sdk.Obj{
+							{"apiVersion", "batch/v1"},
+							{"kind", "Job"},
+							{"metadata", sdk.Obj{
+								{"name", ctx.Get("name")},
+								{"namespace", sdk.Raw("targetNamespace")},
+							}},
+						}},
+						{"filter", sdk.Raw("filter")},
+					}},
+				})},
+				{"cleanPods", sdk.All(sdk.Raw("kube.#Delete"), sdk.Obj{
+					{"$params", sdk.Obj{
+						{"value", sdk.Obj{
+							{"apiVersion", "v1"},
+							{"kind", "pod"},
+							{"metadata", sdk.Obj{
+								{"name", ctx.Get("name")},
+								{"namespace", sdk.Raw("targetNamespace")},
+							}},
+						}},
+						{"filter", sdk.Raw("filter")},
+					}},
+				})},
 			}},
 		},
 	})

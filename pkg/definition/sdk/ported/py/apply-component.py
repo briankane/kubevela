@@ -17,10 +17,11 @@ print(define(
 			"namespace": string().describe("Specify the namespace").default(""),
 		}),
 	}),
-	prelude=r'''// A step delivering the Application's own components.
-let DeliveryStep = definition.#WorkflowStep & {
-	category: "Application Delivery"
-	scope:    "Application"
-}
-''',
+	prelude={
+		# A step delivering the Application's own components.
+		Let("DeliveryStep"): all_of(cue("definition.#WorkflowStep"), {
+			"category": "Application Delivery",
+			"scope": "Application",
+		}),
+	},
 ))

@@ -32,46 +32,52 @@ print(define(
 			"jobEnv": cue_type("{...}").describe("the envs for job").optional(),
 			"forceDelete": boolean().describe("forceDelete will force delete Configuration no matter which state it is or whether it has provisioned some resources").default(False),
 		}),
-		"run": cue(r'''{
-	// source is required, but a missing one is unresolved rather than absent, so test both of its forms
-	if params.source.value.hcl == _|_ && params.source.value.remote == _|_ {
-		validateParams: builtin.#Fail & {
-			$params: message: "source is required: set source.hcl, or source.remote with an optional source.path"
-		}
+		"run": {
+			If(and_(not_(p.source.hcl.is_set()), not_(p.source.remote.is_set()))): {
+				"validateParams": all_of(cue("builtin.#Fail"), {
+					"$params": {
+						"message": "source is required: set source.hcl, or source.remote with an optional source.path",
+					},
+				}),
+			},
+			"apply": all_of(cue("kube.#Apply"), {
+				"$params": {
+					"value": {
+						"apiVersion": "terraform.core.oam.dev/v1beta2",
+						"kind": "Configuration",
+						"metadata": {
+							"name": cue("\"\\(context.name)-\\(context.stepName)\""),
+							"namespace": ctx.namespace,
+						},
+						"spec": cue(r'''{
+	deleteResource: params.deleteResource.value
+	variable:       params.variable.value
+	forceDelete:    params.forceDelete.value
+	for f in ["path", "remote", "hcl"] if params.source.value[f] != _|_ {
+		(f): params.source.value[f]
 	}
-	apply: kube.#Apply & {
-		$params: value: {
-			apiVersion: "terraform.core.oam.dev/v1beta2"
-			kind:       "Configuration"
-			metadata: {
-				name:      "\(context.name)-\(context.stepName)"
-				namespace: context.namespace
-			}
-			spec: {
-				deleteResource: params.deleteResource.value
-				variable:       params.variable.value
-				forceDelete:    params.forceDelete.value
-				for f in ["path", "remote", "hcl"] if params.source.value[f] != _|_ {
-					(f): params.source.value[f]
-				}
-				for f in ["providerRef", "jobEnv", "writeConnectionSecretToRef", "region"] if params[f].value != _|_ {
-					(f): params[f].value
-				}
-			}
-		}
-	}
-	check: builtin.#ConditionalWait & {
-		if apply.$returns.value.status != _|_ if apply.$returns.value.status.apply != _|_ {
-			$params: continue: apply.$returns.value.status.apply.state == "Available"
-		}
+	for f in ["providerRef", "jobEnv", "writeConnectionSecretToRef", "region"] if params[f].value != _|_ {
+		(f): params[f].value
 	}
 }'''),
+					},
+				},
+			}),
+			"check": all_of(cue("builtin.#ConditionalWait"), {
+				Clause("if apply.$returns.value.status != _|_ if apply.$returns.value.status.apply != _|_"): {
+					"$params": {
+						"continue": eq(cue("apply.$returns.value.status.apply.state"), "Available"),
+					},
+				},
+			}),
+		},
 	},
 	imports=["vela/builtin", "vela/kube"],
-	prelude=r'''// #NamespacedRef names an object, in the step's namespace unless given.
-#NamespacedRef: {
-	name:      string
-	namespace: *context.namespace | string
-}
-''',
+	prelude={
+		# #NamespacedRef names an object, in the step's namespace unless given.
+		"#NamespacedRef": {
+			"name": cue("string"),
+			"namespace": cue("*context.namespace | string"),
+		},
+	},
 ))

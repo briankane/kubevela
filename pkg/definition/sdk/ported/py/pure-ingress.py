@@ -38,13 +38,18 @@ print(define(
 							{
 								"host": p.domain,
 								"http": {
-									"paths": cue(r'''[for k, v in params.http.value {
-	path: k
-	if !#Legacy {
-		pathType: "ImplementationSpecific"
-	}
-	backend: #Backend & {#service: context.name, #port: v}
-}]'''),
+									"paths": [
+										each(For("k, v", p.http), {
+											"path": cue("k"),
+											If(not_(cue("#Legacy"))): {
+												"pathType": "ImplementationSpecific",
+											},
+											"backend": all_of(cue("#Backend"), {
+												"#service": ctx.name,
+												"#port": cue("v"),
+											}),
+										}),
+									],
 								},
 							},
 						],
@@ -63,33 +68,37 @@ print(define(
 ][0]'''),
 		},
 	},
-	prelude=r'''// Clusters before 1.19 serve only the beta Ingress API.
-#Legacy: context.clusterVersion.minor < 19
-
-#IngressAPIVersion: [if #Legacy {"networking.k8s.io/v1beta1"}, "networking.k8s.io/v1"][0]
-
-// The backend an Ingress path routes to, in the shape its API version takes.
-#Backend: {
-	#service: string
-	#port:    int
-	if #Legacy {
-		serviceName: #service
-		servicePort: #port
-	}
-	if !#Legacy {
-		service: {
-			name: #service
-			port: number: #port
-		}
-	}
-}
-
-#Domain: definition.#Parameter & {type: string, description: "Specify the domain you want to expose"}
-
-#HTTP: definition.#Parameter & {
-	type: [string]: int
-	required:    true
-	description: "Specify the mapping relationship between the http path and the workload port"
-}
-''',
+	prelude={
+		# Clusters before 1.19 serve only the beta Ingress API.
+		"#Legacy": cue("context.clusterVersion.minor \u003c 19"),
+		"#IngressAPIVersion": cue("[if #Legacy {\"networking.k8s.io/v1beta1\"}, \"networking.k8s.io/v1\"][0]"),
+		# The backend an Ingress path routes to, in the shape its API version takes.
+		"#Backend": {
+			"#service": cue("string"),
+			"#port": cue("int"),
+			If(cue("#Legacy")): {
+				"serviceName": cue("#service"),
+				"servicePort": cue("#port"),
+			},
+			If(not_(cue("#Legacy"))): {
+				"service": {
+					"name": cue("#service"),
+					"port": {
+						"number": cue("#port"),
+					},
+				},
+			},
+		},
+		"#Domain": all_of(cue("definition.#Parameter"), {
+			"type": cue("string"),
+			"description": "Specify the domain you want to expose",
+		}),
+		"#HTTP": all_of(cue("definition.#Parameter"), {
+			"type": cue(r'''{
+	[string]: int
+}'''),
+			"required": True,
+			"description": "Specify the mapping relationship between the http path and the workload port",
+		}),
+	},
 ))

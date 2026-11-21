@@ -18,27 +18,27 @@ print(define(
 			"after": cue_type("string \u0026 =~\"^[0-9]+(s|m|h|d)$\"").describe("Schedule restart after a relative duration from now (e.g., \"5m\", \"1h\", \"2d\")").optional(),
 			"every": cue_type("string \u0026 =~\"^[0-9]+(s|m|h|d)$\"").describe("Schedule recurring restarts every specified duration (e.g., \"5m\", \"1h\", \"24h\")").optional(),
 		}),
-		"run": cue(r'''{
-	_paramCount: len([for k in ["at", "after", "every"] if params[k].value != _|_ {1}])
-
-	if _paramCount != 1 {
-		validateParams: builtin.#Fail & {
-			$params: message: "Exactly one of 'at', 'after', or 'every' parameters must be specified (found \(_paramCount))"
-		}
-	}
-
-	// The annotation value the script sets, in VALUE.
-	_script: string
-	if params.at.value != _|_ {
-		// A fixed timestamp, as given.
-		_script: """
+		"run": {
+			"_paramCount": cue("len([for k in [\"at\", \"after\", \"every\"] if params[k].value != _|_ {1}])"),
+			If(ne(cue("_paramCount"), 1)): {
+				"validateParams": all_of(cue("builtin.#Fail"), {
+					"$params": {
+						"message": cue("\"Exactly one of 'at', 'after', or 'every' parameters must be specified (found \\(_paramCount))\""),
+					},
+				}),
+			},
+			# The annotation value the script sets, in VALUE.
+			"_script": cue("string"),
+			If(p.at.is_set()): {
+				# A fixed timestamp, as given.
+				"_script": cue(r'''"""
 				VALUE="\(params.at.value)"
 				kubectl annotate application \(context.name) -n \(context.namespace) app.oam.dev/restart-workflow="$VALUE" --overwrite
-				"""
-	}
-	if params.after.value != _|_ {
-		// A duration from now, as a timestamp.
-		_script: """
+				"""'''),
+			},
+			If(p.after.is_set()): {
+				# A duration from now, as a timestamp.
+				"_script": cue(r'''"""
 				DURATION="\(params.after.value)"
 
 				# Convert duration to seconds
@@ -60,52 +60,64 @@ print(define(
 				VALUE=$(date -u -d "@$(($(date +%s) + SECONDS))" +%Y-%m-%dT%H:%M:%SZ)
 				echo "Calculated timestamp for after '$DURATION' ($SECONDS seconds): $VALUE"
 				kubectl annotate application \(context.name) -n \(context.namespace) app.oam.dev/restart-workflow="$VALUE" --overwrite
-				"""
-	}
-	if params.every.value != _|_ {
-		// A recurring interval, passed as the duration.
-		_script: """
+				"""'''),
+			},
+			If(p.every.is_set()): {
+				# A recurring interval, passed as the duration.
+				"_script": cue(r'''"""
 				VALUE="\(params.every.value)"
 				kubectl annotate application \(context.name) -n \(context.namespace) app.oam.dev/restart-workflow="$VALUE" --overwrite
-				"""
-	}
-
-	job: kube.#Apply & {
-		$params: value: {
-			apiVersion: "batch/v1"
-			kind:       "Job"
-			metadata: {
-				name:      "\(context.name)-restart-workflow-\(context.stepSessionID)"
-				namespace: "vela-system"
-			}
-			spec: {
-				backoffLimit: 3
-				template: spec: {
-					containers: [{
-						name:  "kubectl-annotate"
-						image: "bitnami/kubectl:latest"
-						command: ["/bin/sh", "-c"]
-						args: [_script]
-					}]
-					restartPolicy:      "Never"
-					serviceAccountName: "kubevela-vela-core"
-				}
-			}
-		}
-	}
-
-	wait: #Succeeded & {#job: job}
-}'''),
+				"""'''),
+			},
+			"job": all_of(cue("kube.#Apply"), {
+				"$params": {
+					"value": {
+						"apiVersion": "batch/v1",
+						"kind": "Job",
+						"metadata": {
+							"name": cue("\"\\(context.name)-restart-workflow-\\(context.stepSessionID)\""),
+							"namespace": "vela-system",
+						},
+						"spec": {
+							"backoffLimit": 3,
+							"template": {
+								"spec": {
+									"containers": [
+										{
+											"name": "kubectl-annotate",
+											"image": "bitnami/kubectl:latest",
+											"command": [
+												"/bin/sh",
+												"-c",
+											],
+											"args": [
+												cue("_script"),
+											],
+										},
+									],
+									"restartPolicy": "Never",
+									"serviceAccountName": "kubevela-vela-core",
+								},
+							},
+						},
+					},
+				},
+			}),
+			"wait": all_of(cue("#Succeeded"), {
+				"#job": cue("job"),
+			}),
+		},
 	},
 	imports=["vela/builtin", "vela/kube"],
-	prelude=r'''// #Succeeded waits until the Job applied as job has a succeeded pod.
-#Succeeded: {
+	prelude={
+		# #Succeeded waits until the Job applied as job has a succeeded pod.
+		"#Succeeded": cue(r'''{
 	#job: _
 	builtin.#ConditionalWait & {
 		if #job.$returns.value.status != _|_ if #job.$returns.value.status.succeeded != _|_ {
 			$params: continue: #job.$returns.value.status.succeeded > 0
 		}
 	}
-}
-''',
+}'''),
+	},
 ))

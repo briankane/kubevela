@@ -8,12 +8,19 @@ console.log(define({
 	kind: "workflow-step",
 	name: "list-config",
 	imports: ["vela/config"],
-	prelude: String.raw`// A default read from the context is not concrete when the schema is
-// published, so required keeps the parameter listed as required there.
-#ConfigNamespace: definition.#Parameter & {type: string, default: context.namespace, required: true, description: "Specify the namespace of the config."}
-
-let ConfigStep = definition.#WorkflowStep & {category: "Config Management"}
-`,
+	prelude: {
+		// A default read from the context is not concrete when the schema is
+		// published, so required keeps the parameter listed as required there.
+		"#ConfigNamespace": all(cue("definition.#Parameter"), {
+			type: cue("string"),
+			default: ctx.namespace,
+			required: true,
+			description: "Specify the namespace of the config.",
+		}),
+		[Let("ConfigStep")]: all(cue("definition.#WorkflowStep"), {
+			category: "Config Management",
+		}),
+	},
 	spec: all(cue("ConfigStep"), {
 		description: "List the configs of a template, Config-backed and legacy, each once",
 		params: decl({
@@ -21,12 +28,12 @@ let ConfigStep = definition.#WorkflowStep & {category: "Config Management"}
 			"namespace": rawParam("#ConfigNamespace"),
 		}),
 		run: {
-			output: cue(String.raw`config.#ListConfig & {
-	$params: {
-		template:  params.template.value
-		namespace: params.namespace.value
-	}
-}`),
+			output: all(cue("config.#ListConfig"), {
+				$params: {
+					template: p.template,
+					namespace: p.namespace,
+				},
+			}),
 		},
 	}),
 }));

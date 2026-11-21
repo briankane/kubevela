@@ -8,15 +8,16 @@ console.log(define({
 	kind: "trait",
 	name: "nocalhost",
 	imports: ["encoding/json"],
-	prelude: String.raw`// The dev image for each language nocalhost ships one for.
-#DevImages: {
-	go:     "nocalhost-docker.pkg.coding.net/nocalhost/dev-images/golang:latest"
-	java:   "nocalhost-docker.pkg.coding.net/nocalhost/dev-images/java:latest"
-	python: "nocalhost-docker.pkg.coding.net/nocalhost/dev-images/python:latest"
-	node:   "nocalhost-docker.pkg.coding.net/nocalhost/dev-images/node:latest"
-	ruby:   "nocalhost-docker.pkg.coding.net/nocalhost/dev-images/ruby:latest"
-}
-`,
+	prelude: {
+		// The dev image for each language nocalhost ships one for.
+		"#DevImages": {
+			go: "nocalhost-docker.pkg.coding.net/nocalhost/dev-images/golang:latest",
+			java: "nocalhost-docker.pkg.coding.net/nocalhost/dev-images/java:latest",
+			python: "nocalhost-docker.pkg.coding.net/nocalhost/dev-images/python:latest",
+			node: "nocalhost-docker.pkg.coding.net/nocalhost/dev-images/node:latest",
+			ruby: "nocalhost-docker.pkg.coding.net/nocalhost/dev-images/ruby:latest",
+		},
+	},
 	spec: {
 		description: "nocalhost develop configuration.",
 		labels: {
@@ -95,6 +96,7 @@ console.log(define({
 				},
 			},
 		},
+		// json.Marshal keeps field order, and a parameter's value arrives in its own order, so each object is spelled out.
 		patch: {
 			metadata: {
 				annotations: {

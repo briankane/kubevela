@@ -30,8 +30,9 @@ type Def struct {
 	Kind    string
 	Name    string
 	Imports []string
-	// Prelude is CUE the spec reads: shared pieces, such as #definitions.
-	Prelude string
+	// Prelude is the fields the spec shares, such as #definitions: an Obj
+	// built like the spec, or CUE as a string.
+	Prelude any
 	Spec    any
 }
 

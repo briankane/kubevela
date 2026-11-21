@@ -27,16 +27,32 @@ func Cpuscaler() ([]byte, error) {
 	return sdk.Define(sdk.Def{
 		Kind: "trait",
 		Name: "cpuscaler",
-		Prelude: `// The replica bounds and scale target every HorizontalPodAutoscaler trait takes.
-#ScaleParams: definition.#Params & {
-	min: {type: int, default: 1, description: "Specify the minimal number of replicas to which the autoscaler can scale down"}
-	max: {type: int, default: 10, description: "Specify the maximum number of of replicas to which the autoscaler can scale up"}
-	targetAPIVersion: {type: string, default: "apps/v1", description: "Specify the apiVersion of scale target"}
-	targetKind: {type: string, default: "Deployment", description: "Specify the kind of scale target"}
-}
-
-// The spec fields of a HorizontalPodAutoscaler set from #ScaleParams.
-#ScaleSpec: {
+		Prelude: sdk.Obj{
+			// The replica bounds and scale target every HorizontalPodAutoscaler trait takes.
+			{"#ScaleParams", sdk.All(sdk.Raw("definition.#Params"), sdk.Obj{
+				{"min", sdk.Obj{
+					{"type", sdk.Raw("int")},
+					{"default", 1},
+					{"description", "Specify the minimal number of replicas to which the autoscaler can scale down"},
+				}},
+				{"max", sdk.Obj{
+					{"type", sdk.Raw("int")},
+					{"default", 10},
+					{"description", "Specify the maximum number of of replicas to which the autoscaler can scale up"},
+				}},
+				{"targetAPIVersion", sdk.Obj{
+					{"type", sdk.Raw("string")},
+					{"default", "apps/v1"},
+					{"description", "Specify the apiVersion of scale target"},
+				}},
+				{"targetKind", sdk.Obj{
+					{"type", sdk.Raw("string")},
+					{"default", "Deployment"},
+					{"description", "Specify the kind of scale target"},
+				}},
+			})},
+			// The spec fields of a HorizontalPodAutoscaler set from #ScaleParams.
+			{"#ScaleSpec", sdk.Raw(`{
 	#params: _
 	scaleTargetRef: {
 		apiVersion: #params.targetAPIVersion.value
@@ -46,13 +62,15 @@ func Cpuscaler() ([]byte, error) {
 	minReplicas: #params.min.value
 	maxReplicas: #params.max.value
 	...
-}
-
-let Autoscaler = definition.#Trait & {
-	appliesTo: ["deployments.apps", "statefulsets.apps"]
-	params: #ScaleParams
-}
-`,
+}`)},
+			{sdk.Let("Autoscaler"), sdk.All(sdk.Raw("definition.#Trait"), sdk.Obj{
+				{"appliesTo", sdk.Arr{
+					"deployments.apps",
+					"statefulsets.apps",
+				}},
+				{"params", sdk.Raw("#ScaleParams")},
+			})},
+		},
 		Spec: sdk.All(sdk.Raw("Autoscaler"), sdk.Obj{
 			{"description", "Automatically scale the component based on CPU usage."},
 			{"params", sdk.Decl(sdk.Obj{
@@ -66,7 +84,9 @@ let Autoscaler = definition.#Trait & {
 						{"metadata", sdk.Obj{
 							{"name", ctx.Get("name")},
 						}},
-						{"spec", sdk.All(sdk.Raw("#ScaleSpec & {#params: params}"), sdk.Obj{
+						{"spec", sdk.All(sdk.All(sdk.Raw("#ScaleSpec"), sdk.Obj{
+							{"#params", sdk.Raw("params")},
+						}), sdk.Obj{
 							{"targetCPUUtilizationPercentage", sdk.P("cpuUtil")},
 						})},
 					}},

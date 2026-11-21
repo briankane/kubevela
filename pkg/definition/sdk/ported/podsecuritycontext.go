@@ -27,19 +27,19 @@ func Podsecuritycontext() ([]byte, error) {
 	return sdk.Define(sdk.Def{
 		Kind: "trait",
 		Name: "podsecuritycontext",
-		Prelude: `// A trait patching the pod template of the common pod-owning workloads, which
-// restarts their pods.
-let PodTrait = definition.#Trait & {
-	podDisruptive: true
-	appliesTo: *["deployments.apps", "statefulsets.apps", "daemonsets.apps", "jobs.batch"] | [...string]
-}
-
-#SecurityProfile: {
-	type: "RuntimeDefault" | "Unconfined" | "Localhost"
-	// +usage:  localhostProfile is required when type is 'Localhost'
-	localhostProfile?: string
-}
-`,
+		Prelude: sdk.Obj{
+			// A trait patching the pod template of the common pod-owning workloads, which
+			// restarts their pods.
+			{sdk.Let("PodTrait"), sdk.All(sdk.Raw("definition.#Trait"), sdk.Obj{
+				{"podDisruptive", true},
+				{"appliesTo", sdk.Raw("*[\"deployments.apps\", \"statefulsets.apps\", \"daemonsets.apps\", \"jobs.batch\"] | [...string]")},
+			})},
+			{"#SecurityProfile", sdk.Obj{
+				{"type", sdk.Raw("\"RuntimeDefault\" | \"Unconfined\" | \"Localhost\"")},
+				{sdk.Doc("localhostProfile?"), "+usage:  localhostProfile is required when type is 'Localhost'"},
+				{"localhostProfile?", sdk.Raw("string")},
+			}},
+		},
 		Spec: sdk.All(sdk.Raw("PodTrait"), sdk.Obj{
 			{"description", "Adds security context to the pod spec in path 'spec.template.spec.securityContext'."},
 			{"params", sdk.Decl(sdk.Obj{

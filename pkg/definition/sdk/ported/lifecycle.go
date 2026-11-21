@@ -27,33 +27,34 @@ func Lifecycle() ([]byte, error) {
 	return sdk.Define(sdk.Def{
 		Kind: "trait",
 		Name: "lifecycle",
-		Prelude: `// A trait patching the pod template of the common pod-owning workloads, which
-// restarts their pods.
-let PodTrait = definition.#Trait & {
-	podDisruptive: true
-	appliesTo: *["deployments.apps", "statefulsets.apps", "daemonsets.apps", "jobs.batch"] | [...string]
-}
-
-#Port: int & >=1 & <=65535
-
-#LifeCycleHandler: {
-	exec?: command: [...string]
-	httpGet?: {
-		path?:  string
-		port:   #Port
-		host?:  string
-		scheme: *"HTTP" | "HTTPS"
-		httpHeaders?: [...{
-			name:  string
-			value: string
-		}]
-	}
-	tcpSocket?: {
-		port:  #Port
-		host?: string
-	}
-}
-`,
+		Prelude: sdk.Obj{
+			// A trait patching the pod template of the common pod-owning workloads, which
+			// restarts their pods.
+			{sdk.Let("PodTrait"), sdk.All(sdk.Raw("definition.#Trait"), sdk.Obj{
+				{"podDisruptive", true},
+				{"appliesTo", sdk.Raw("*[\"deployments.apps\", \"statefulsets.apps\", \"daemonsets.apps\", \"jobs.batch\"] | [...string]")},
+			})},
+			{"#Port", sdk.Raw("int & >=1 & <=65535")},
+			{"#LifeCycleHandler", sdk.Obj{
+				{"exec?", sdk.Obj{
+					{"command", sdk.Raw("[...string]")},
+				}},
+				{"httpGet?", sdk.Obj{
+					{"path?", sdk.Raw("string")},
+					{"port", sdk.Raw("#Port")},
+					{"host?", sdk.Raw("string")},
+					{"scheme", sdk.Raw("*\"HTTP\" | \"HTTPS\"")},
+					{"httpHeaders?", sdk.Raw(`[...{
+	name:  string
+	value: string
+}]`)},
+				}},
+				{"tcpSocket?", sdk.Obj{
+					{"port", sdk.Raw("#Port")},
+					{"host?", sdk.Raw("string")},
+				}},
+			}},
+		},
 		Spec: sdk.All(sdk.Raw("PodTrait"), sdk.Obj{
 			{"description", "Add lifecycle hooks for every container of K8s pod for your workload which follows the pod spec in path 'spec.template'."},
 			{"params", sdk.Decl(sdk.Obj{

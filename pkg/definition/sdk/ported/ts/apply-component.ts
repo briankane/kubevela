@@ -7,12 +7,13 @@ const ctx = context();
 console.log(define({
 	kind: "workflow-step",
 	name: "apply-component",
-	prelude: String.raw`// A step delivering the Application's own components.
-let DeliveryStep = definition.#WorkflowStep & {
-	category: "Application Delivery"
-	scope:    "Application"
-}
-`,
+	prelude: {
+		// A step delivering the Application's own components.
+		[Let("DeliveryStep")]: all(cue("definition.#WorkflowStep"), {
+			category: "Application Delivery",
+			scope: "Application",
+		}),
+	},
 	spec: all(cue("DeliveryStep"), {
 		description: "Apply a specific component and its corresponding traits in application",
 		params: decl({

@@ -28,16 +28,19 @@ func VelaAddon() ([]byte, error) {
 		Kind:    "source",
 		Name:    "vela-addon",
 		Imports: []string{"vela/kube"},
-		Prelude: `#ApplicationKind: {
-	apiVersion: "core.oam.dev/v1beta1"
-	kind:       "Application"
-}
-
-// A source reporting live status: kept for a minute, and never served stale.
-let LiveStatus = definition.#Source & {
-	storage: {storageTTL: "1m", onStaleFailure: "fail"}
-}
-`,
+		Prelude: sdk.Obj{
+			{"#ApplicationKind", sdk.Obj{
+				{"apiVersion", "core.oam.dev/v1beta1"},
+				{"kind", "Application"},
+			}},
+			// A source reporting live status: kept for a minute, and never served stale.
+			{sdk.Let("LiveStatus"), sdk.All(sdk.Raw("definition.#Source"), sdk.Obj{
+				{"storage", sdk.Obj{
+					{"storageTTL", "1m"},
+					{"onStaleFailure", "fail"},
+				}},
+			})},
+		},
 		Spec: sdk.All(sdk.Raw("LiveStatus"), sdk.Obj{
 			{"description", "Whether a KubeVela addon is installed and running, and the name and namespace of the Application it built - chain into vela-app for the detail."},
 			{"schema", sdk.Obj{
@@ -51,16 +54,19 @@ let LiveStatus = definition.#Source & {
 				{"namespace", sdk.String().Describe("Namespace addon Applications are installed into. Set it where the chart was installed with a non-default systemDefinitionNamespace.").Default("vela-system")},
 			})},
 			{"run", sdk.Obj{
+				// interpolated, so the parameter's default is settled before it meets kube.#List's own default for filter.namespace
 				{"_addonNamespace", sdk.Raw("\"\\(params.namespace.value)\"")},
-				{"_apps", sdk.Raw(`kube.#List & {
-	$params: {
-		resource: #ApplicationKind
-		filter: {
-			namespace: _addonNamespace
-			matchingLabels: "addons.oam.dev/name": params.name.value
-		}
-	}
-}`)},
+				{"_apps", sdk.All(sdk.Raw("kube.#List"), sdk.Obj{
+					{"$params", sdk.Obj{
+						{"resource", sdk.Raw("#ApplicationKind")},
+						{"filter", sdk.Obj{
+							{"namespace", sdk.Raw("_addonNamespace")},
+							{"matchingLabels", sdk.Obj{
+								{"addons.oam.dev/name", sdk.P("name")},
+							}},
+						}},
+					}},
+				})},
 				{"_items", sdk.Raw("*_apps.$returns.items | []")},
 				{"_found", sdk.Raw("len(_items) > 0")},
 				{"output", sdk.Obj{

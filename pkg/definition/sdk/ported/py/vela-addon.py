@@ -22,16 +22,19 @@ print(define(
 			"namespace": string().describe("Namespace addon Applications are installed into. Set it where the chart was installed with a non-default systemDefinitionNamespace.").default("vela-system"),
 		}),
 		"run": {
+			# interpolated, so the parameter's default is settled before it meets kube.#List's own default for filter.namespace
 			"_addonNamespace": cue("\"\\(params.namespace.value)\""),
-			"_apps": cue(r'''kube.#List & {
-	$params: {
-		resource: #ApplicationKind
-		filter: {
-			namespace: _addonNamespace
-			matchingLabels: "addons.oam.dev/name": params.name.value
-		}
-	}
-}'''),
+			"_apps": all_of(cue("kube.#List"), {
+				"$params": {
+					"resource": cue("#ApplicationKind"),
+					"filter": {
+						"namespace": cue("_addonNamespace"),
+						"matchingLabels": {
+							"addons.oam.dev/name": p.name,
+						},
+					},
+				},
+			}),
 			"_items": cue("*_apps.$returns.items | []"),
 			"_found": cue("len(_items) \u003e 0"),
 			"output": {
@@ -43,14 +46,17 @@ print(define(
 		},
 	}),
 	imports=["vela/kube"],
-	prelude=r'''#ApplicationKind: {
-	apiVersion: "core.oam.dev/v1beta1"
-	kind:       "Application"
-}
-
-// A source reporting live status: kept for a minute, and never served stale.
-let LiveStatus = definition.#Source & {
-	storage: {storageTTL: "1m", onStaleFailure: "fail"}
-}
-''',
+	prelude={
+		"#ApplicationKind": {
+			"apiVersion": "core.oam.dev/v1beta1",
+			"kind": "Application",
+		},
+		# A source reporting live status: kept for a minute, and never served stale.
+		Let("LiveStatus"): all_of(cue("definition.#Source"), {
+			"storage": {
+				"storageTTL": "1m",
+				"onStaleFailure": "fail",
+			},
+		}),
+	},
 ))

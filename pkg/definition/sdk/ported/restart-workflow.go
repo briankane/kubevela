@@ -28,16 +28,17 @@ func RestartWorkflow() ([]byte, error) {
 		Kind:    "workflow-step",
 		Name:    "restart-workflow",
 		Imports: []string{"vela/builtin", "vela/kube"},
-		Prelude: `// #Succeeded waits until the Job applied as job has a succeeded pod.
-#Succeeded: {
+		Prelude: sdk.Obj{
+			// #Succeeded waits until the Job applied as job has a succeeded pod.
+			{"#Succeeded", sdk.Raw(`{
 	#job: _
 	builtin.#ConditionalWait & {
 		if #job.$returns.value.status != _|_ if #job.$returns.value.status.succeeded != _|_ {
 			$params: continue: #job.$returns.value.status.succeeded > 0
 		}
 	}
-}
-`,
+}`)},
+		},
 		Spec: sdk.Obj{
 			{"description", "Schedule the current Application's workflow to restart at a specific time, after a duration, or at recurring intervals"},
 			{"category", "Workflow Control"},
@@ -47,27 +48,27 @@ func RestartWorkflow() ([]byte, error) {
 				{"after", sdk.CueType("string & =~\"^[0-9]+(s|m|h|d)$\"").Describe("Schedule restart after a relative duration from now (e.g., \"5m\", \"1h\", \"2d\")").Optional()},
 				{"every", sdk.CueType("string & =~\"^[0-9]+(s|m|h|d)$\"").Describe("Schedule recurring restarts every specified duration (e.g., \"5m\", \"1h\", \"24h\")").Optional()},
 			})},
-			{"run", sdk.Raw(`{
-	_paramCount: len([for k in ["at", "after", "every"] if params[k].value != _|_ {1}])
-
-	if _paramCount != 1 {
-		validateParams: builtin.#Fail & {
-			$params: message: "Exactly one of 'at', 'after', or 'every' parameters must be specified (found \(_paramCount))"
-		}
-	}
-
-	// The annotation value the script sets, in VALUE.
-	_script: string
-	if params.at.value != _|_ {
-		// A fixed timestamp, as given.
-		_script: """
+			{"run", sdk.Obj{
+				{"_paramCount", sdk.Raw("len([for k in [\"at\", \"after\", \"every\"] if params[k].value != _|_ {1}])")},
+				{sdk.If(sdk.Ne(sdk.Raw("_paramCount"), 1)), sdk.Obj{
+					{"validateParams", sdk.All(sdk.Raw("builtin.#Fail"), sdk.Obj{
+						{"$params", sdk.Obj{
+							{"message", sdk.Raw("\"Exactly one of 'at', 'after', or 'every' parameters must be specified (found \\(_paramCount))\"")},
+						}},
+					})},
+				}},
+				// The annotation value the script sets, in VALUE.
+				{"_script", sdk.Raw("string")},
+				{sdk.If(sdk.P("at").IsSet()), sdk.Obj{
+					// A fixed timestamp, as given.
+					{"_script", sdk.Raw(`"""
 				VALUE="\(params.at.value)"
 				kubectl annotate application \(context.name) -n \(context.namespace) app.oam.dev/restart-workflow="$VALUE" --overwrite
-				"""
-	}
-	if params.after.value != _|_ {
-		// A duration from now, as a timestamp.
-		_script: """
+				"""`)},
+				}},
+				{sdk.If(sdk.P("after").IsSet()), sdk.Obj{
+					// A duration from now, as a timestamp.
+					{"_script", sdk.Raw(`"""
 				DURATION="\(params.after.value)"
 
 				# Convert duration to seconds
@@ -89,42 +90,53 @@ func RestartWorkflow() ([]byte, error) {
 				VALUE=$(date -u -d "@$(($(date +%s) + SECONDS))" +%Y-%m-%dT%H:%M:%SZ)
 				echo "Calculated timestamp for after '$DURATION' ($SECONDS seconds): $VALUE"
 				kubectl annotate application \(context.name) -n \(context.namespace) app.oam.dev/restart-workflow="$VALUE" --overwrite
-				"""
-	}
-	if params.every.value != _|_ {
-		// A recurring interval, passed as the duration.
-		_script: """
+				"""`)},
+				}},
+				{sdk.If(sdk.P("every").IsSet()), sdk.Obj{
+					// A recurring interval, passed as the duration.
+					{"_script", sdk.Raw(`"""
 				VALUE="\(params.every.value)"
 				kubectl annotate application \(context.name) -n \(context.namespace) app.oam.dev/restart-workflow="$VALUE" --overwrite
-				"""
-	}
-
-	job: kube.#Apply & {
-		$params: value: {
-			apiVersion: "batch/v1"
-			kind:       "Job"
-			metadata: {
-				name:      "\(context.name)-restart-workflow-\(context.stepSessionID)"
-				namespace: "vela-system"
-			}
-			spec: {
-				backoffLimit: 3
-				template: spec: {
-					containers: [{
-						name:  "kubectl-annotate"
-						image: "bitnami/kubectl:latest"
-						command: ["/bin/sh", "-c"]
-						args: [_script]
-					}]
-					restartPolicy:      "Never"
-					serviceAccountName: "kubevela-vela-core"
-				}
-			}
-		}
-	}
-
-	wait: #Succeeded & {#job: job}
-}`)},
+				"""`)},
+				}},
+				{"job", sdk.All(sdk.Raw("kube.#Apply"), sdk.Obj{
+					{"$params", sdk.Obj{
+						{"value", sdk.Obj{
+							{"apiVersion", "batch/v1"},
+							{"kind", "Job"},
+							{"metadata", sdk.Obj{
+								{"name", sdk.Raw("\"\\(context.name)-restart-workflow-\\(context.stepSessionID)\"")},
+								{"namespace", "vela-system"},
+							}},
+							{"spec", sdk.Obj{
+								{"backoffLimit", 3},
+								{"template", sdk.Obj{
+									{"spec", sdk.Obj{
+										{"containers", sdk.Arr{
+											sdk.Obj{
+												{"name", "kubectl-annotate"},
+												{"image", "bitnami/kubectl:latest"},
+												{"command", sdk.Arr{
+													"/bin/sh",
+													"-c",
+												}},
+												{"args", sdk.Arr{
+													sdk.Raw("_script"),
+												}},
+											},
+										}},
+										{"restartPolicy", "Never"},
+										{"serviceAccountName", "kubevela-vela-core"},
+									}},
+								}},
+							}},
+						}},
+					}},
+				})},
+				{"wait", sdk.All(sdk.Raw("#Succeeded"), sdk.Obj{
+					{"#job", sdk.Raw("job")},
+				})},
+			}},
 		},
 	})
 }

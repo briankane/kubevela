@@ -8,33 +8,41 @@ console.log(define({
 	kind: "workflow-step",
 	name: "deploy-cloud-resource",
 	imports: ["vela/op"],
-	prelude: String.raw`// The env-binding policy and env a cloud resource is delivered through.
-#EnvBindingParams: definition.#Params & {
-	policy: {type: string, default: "", description: "Declare the name of the env-binding policy, if empty, the first env-binding policy will be used"}
-	env: {type: string, required: true, description: "Declare the name of the env in policy"}
-}
-
-// The Application the step runs in.
-#ThisApp: {
+	prelude: {
+		// The env-binding policy and env a cloud resource is delivered through.
+		"#EnvBindingParams": all(cue("definition.#Params"), {
+			policy: {
+				type: cue("string"),
+				default: "",
+				description: "Declare the name of the env-binding policy, if empty, the first env-binding policy will be used",
+			},
+			env: {
+				type: cue("string"),
+				required: true,
+				description: "Declare the name of the env in policy",
+			},
+		}),
+		// The Application the step runs in.
+		"#ThisApp": cue(String.raw`{
 	namespace: context.namespace
 	name:      context.name
 	...
-}
-
-let CloudResourceStep = definition.#WorkflowStep & {
-	category: "Application Delivery"
-	scope:    "Application"
-	params:   #EnvBindingParams
-}
-`,
+}`),
+		[Let("CloudResourceStep")]: all(cue("definition.#WorkflowStep"), {
+			category: "Application Delivery",
+			scope: "Application",
+			params: cue("#EnvBindingParams"),
+		}),
+	},
 	spec: all(cue("CloudResourceStep"), {
 		description: "Deploy cloud resource and deliver secret to multi clusters.",
+		// Declared here so run can read it: a reference resolves lexically.
 		params: cue("#EnvBindingParams"),
 		run: {
-			app: cue(String.raw`op.#DeployCloudResource & #ThisApp & {
-	env:    params.env.value
-	policy: params.policy.value
-}`),
+			app: all(cue("op.#DeployCloudResource"), cue("#ThisApp"), {
+				env: p.env,
+				policy: p.policy,
+			}),
 		},
 	}),
 }));

@@ -28,12 +28,13 @@ func BuildPushImage() ([]byte, error) {
 		Kind:    "workflow-step",
 		Name:    "build-push-image",
 		Imports: []string{"strings", "vela/builtin", "vela/kube", "vela/util"},
-		Prelude: `// #Git is a build context in a branch of a git repository.
-#Git: {
-	git:    string
-	branch: *"master" | string
-}
-`,
+		Prelude: sdk.Obj{
+			// #Git is a build context in a branch of a git repository.
+			{"#Git", sdk.Obj{
+				{"git", sdk.Raw("string")},
+				{"branch", sdk.Raw("*\"master\" | string")},
+			}},
+		},
 		Spec: sdk.Obj{
 			{"description", "Build and push image from git url"},
 			{"alias", ""},
@@ -68,93 +69,117 @@ func BuildPushImage() ([]byte, error) {
 				{sdk.Let("build"), sdk.P("context")},
 				{sdk.Let("creds"), sdk.P("credentials")},
 				{sdk.Let("pod"), sdk.Raw("\"\\(context.name)-\\(context.stepSessionID)-kaniko\"")},
-				{"url", sdk.Raw(`{
-	if build.git != _|_ {
-		address: strings.TrimPrefix(build.git, "git://")
-		value:   "git://\(address)#refs/heads/\(build.branch)"
-	}
-	if build.git == _|_ {
-		value: build
-	}
-}`)},
-				{"kaniko", sdk.Raw(`kube.#Apply & {
-	$params: value: {
-		apiVersion: "v1"
-		kind:       "Pod"
-		metadata: {
-			name:      pod
-			namespace: context.namespace
-		}
-		spec: {
-			containers: [{
-				args: [
-					"--dockerfile=\(params.dockerfile.value)",
-					"--context=\(url.value)",
-					"--destination=\(params.image.value)",
-					"--verbosity=\(params.verbosity.value)",
-					if params.platform.value != _|_ {
-						"--customPlatform=\(params.platform.value)"
-					},
-					if params.buildArgs.value != _|_ for arg in params.buildArgs.value {
-						"--build-arg=\(arg)"
-					},
-				]
-				image: params.kanikoExecutor.value
-				name:  "kaniko"
-				if creds != _|_ if creds.image != _|_ {
-					volumeMounts: [{
-						mountPath: "/kaniko/.docker/"
-						name:      creds.image.name
-					}]
-				}
-				if creds != _|_ if creds.git != _|_ {
-					env: [{
-						name: "GIT_TOKEN"
-						valueFrom: secretKeyRef: {
-							key:  creds.git.key
-							name: creds.git.name
-						}
-					}]
-				}
-			}]
-			if creds != _|_ if creds.image != _|_ {
-				volumes: [{
-					name: creds.image.name
-					secret: {
-						defaultMode: 420
-						items: [{
-							key:  creds.image.key
-							path: "config.json"
-						}]
-						secretName: creds.image.name
-					}
-				}]
-			}
-			restartPolicy: "Never"
-		}
-	}
-}`)},
-				{"log", sdk.Raw(`util.#Log & {
-	$params: source: resources: [{
-		name:      pod
-		namespace: context.namespace
-	}]
-}`)},
-				{"read", sdk.Raw(`kube.#Read & {
-	$params: value: {
-		apiVersion: "v1"
-		kind:       "Pod"
-		metadata: {
-			name:      pod
-			namespace: context.namespace
-		}
-	}
-}`)},
-				{"wait", sdk.Raw(`builtin.#ConditionalWait & {
-	if read.$returns.value.status != _|_ {
-		$params: continue: read.$returns.value.status.phase == "Succeeded"
-	}
-}`)},
+				{"url", sdk.Obj{
+					{sdk.If(sdk.Raw("build.git").IsSet()), sdk.Obj{
+						{"address", sdk.Raw("strings.TrimPrefix(build.git, \"git://\")")},
+						{"value", sdk.Raw("\"git://\\(address)#refs/heads/\\(build.branch)\"")},
+					}},
+					{sdk.If(sdk.Not(sdk.Raw("build.git").IsSet())), sdk.Obj{
+						{"value", sdk.Raw("build")},
+					}},
+				}},
+				{"kaniko", sdk.All(sdk.Raw("kube.#Apply"), sdk.Obj{
+					{"$params", sdk.Obj{
+						{"value", sdk.Obj{
+							{"apiVersion", "v1"},
+							{"kind", "Pod"},
+							{"metadata", sdk.Obj{
+								{"name", sdk.Raw("pod")},
+								{"namespace", ctx.Get("namespace")},
+							}},
+							{"spec", sdk.Obj{
+								{"containers", sdk.Arr{
+									sdk.Obj{
+										{"args", sdk.Raw(`[
+	"--dockerfile=\(params.dockerfile.value)",
+	"--context=\(url.value)",
+	"--destination=\(params.image.value)",
+	"--verbosity=\(params.verbosity.value)",
+	if params.platform.value != _|_ {
+		"--customPlatform=\(params.platform.value)"
+	},
+	if params.buildArgs.value != _|_ for arg in params.buildArgs.value {
+		"--build-arg=\(arg)"
+	},
+]`)},
+										{"image", sdk.P("kanikoExecutor")},
+										{"name", "kaniko"},
+										{sdk.Clause("if creds != _|_ if creds.image != _|_"), sdk.Obj{
+											{"volumeMounts", sdk.Arr{
+												sdk.Obj{
+													{"mountPath", "/kaniko/.docker/"},
+													{"name", sdk.Raw("creds.image.name")},
+												},
+											}},
+										}},
+										{sdk.Clause("if creds != _|_ if creds.git != _|_"), sdk.Obj{
+											{"env", sdk.Arr{
+												sdk.Obj{
+													{"name", "GIT_TOKEN"},
+													{"valueFrom", sdk.Obj{
+														{"secretKeyRef", sdk.Obj{
+															{"key", sdk.Raw("creds.git.key")},
+															{"name", sdk.Raw("creds.git.name")},
+														}},
+													}},
+												},
+											}},
+										}},
+									},
+								}},
+								{sdk.Clause("if creds != _|_ if creds.image != _|_"), sdk.Obj{
+									{"volumes", sdk.Arr{
+										sdk.Obj{
+											{"name", sdk.Raw("creds.image.name")},
+											{"secret", sdk.Obj{
+												{"defaultMode", 420},
+												{"items", sdk.Arr{
+													sdk.Obj{
+														{"key", sdk.Raw("creds.image.key")},
+														{"path", "config.json"},
+													},
+												}},
+												{"secretName", sdk.Raw("creds.image.name")},
+											}},
+										},
+									}},
+								}},
+								{"restartPolicy", "Never"},
+							}},
+						}},
+					}},
+				})},
+				{"log", sdk.All(sdk.Raw("util.#Log"), sdk.Obj{
+					{"$params", sdk.Obj{
+						{"source", sdk.Obj{
+							{"resources", sdk.Arr{
+								sdk.Obj{
+									{"name", sdk.Raw("pod")},
+									{"namespace", ctx.Get("namespace")},
+								},
+							}},
+						}},
+					}},
+				})},
+				{"read", sdk.All(sdk.Raw("kube.#Read"), sdk.Obj{
+					{"$params", sdk.Obj{
+						{"value", sdk.Obj{
+							{"apiVersion", "v1"},
+							{"kind", "Pod"},
+							{"metadata", sdk.Obj{
+								{"name", sdk.Raw("pod")},
+								{"namespace", ctx.Get("namespace")},
+							}},
+						}},
+					}},
+				})},
+				{"wait", sdk.All(sdk.Raw("builtin.#ConditionalWait"), sdk.Obj{
+					{sdk.If(sdk.Raw("read.$returns.value.status").IsSet()), sdk.Obj{
+						{"$params", sdk.Obj{
+							{"continue", sdk.Eq(sdk.Raw("read.$returns.value.status.phase"), "Succeeded")},
+						}},
+					}},
+				})},
 			}},
 		},
 	})

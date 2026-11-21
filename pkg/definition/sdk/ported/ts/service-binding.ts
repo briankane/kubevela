@@ -35,13 +35,17 @@ console.log(define({
 							{
 								name: ctx.name,
 								[Doc("env")]: "+patchKey=name",
-								env: cue(String.raw`[for envName, v in params.envMappings.value {
-	name: envName
-	valueFrom: secretKeyRef: {
-		name: v.secret
-		key:  *v.key | envName
-	}
-}]`),
+								env: [
+									each(For("envName, v", p.envMappings), {
+										name: cue("envName"),
+										valueFrom: {
+											secretKeyRef: {
+												name: cue("v.secret"),
+												key: cue("*v.key | envName"),
+											},
+										},
+									}),
+								],
 							},
 						],
 					},

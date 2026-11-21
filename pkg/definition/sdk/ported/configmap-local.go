@@ -43,19 +43,19 @@ func ConfigmapLocal() ([]byte, error) {
 				{"name", sdk.String().Describe("Name of the ConfigMap, read from the Application's own namespace")},
 			})},
 			{"run", sdk.Obj{
-				{"_cm", sdk.Raw(`kube.#Get & {
-	$params: {
-		cluster: context.cluster
-		resource: {
-			apiVersion: "v1"
-			kind:       "ConfigMap"
-			metadata: {
-				name:      params.name.value
-				namespace: context.namespace
-			}
-		}
-	}
-}`)},
+				{"_cm", sdk.All(sdk.Raw("kube.#Get"), sdk.Obj{
+					{"$params", sdk.Obj{
+						{"cluster", ctx.Get("cluster")},
+						{"resource", sdk.Obj{
+							{"apiVersion", "v1"},
+							{"kind", "ConfigMap"},
+							{"metadata", sdk.Obj{
+								{"name", sdk.P("name")},
+								{"namespace", ctx.Get("namespace")},
+							}},
+						}},
+					}},
+				})},
 				{"output", sdk.Obj{
 					{"data", sdk.Raw("_cm.$returns.data")},
 				}},

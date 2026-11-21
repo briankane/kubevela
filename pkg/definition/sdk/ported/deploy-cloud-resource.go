@@ -28,33 +28,41 @@ func DeployCloudResource() ([]byte, error) {
 		Kind:    "workflow-step",
 		Name:    "deploy-cloud-resource",
 		Imports: []string{"vela/op"},
-		Prelude: `// The env-binding policy and env a cloud resource is delivered through.
-#EnvBindingParams: definition.#Params & {
-	policy: {type: string, default: "", description: "Declare the name of the env-binding policy, if empty, the first env-binding policy will be used"}
-	env: {type: string, required: true, description: "Declare the name of the env in policy"}
-}
-
-// The Application the step runs in.
-#ThisApp: {
+		Prelude: sdk.Obj{
+			// The env-binding policy and env a cloud resource is delivered through.
+			{"#EnvBindingParams", sdk.All(sdk.Raw("definition.#Params"), sdk.Obj{
+				{"policy", sdk.Obj{
+					{"type", sdk.Raw("string")},
+					{"default", ""},
+					{"description", "Declare the name of the env-binding policy, if empty, the first env-binding policy will be used"},
+				}},
+				{"env", sdk.Obj{
+					{"type", sdk.Raw("string")},
+					{"required", true},
+					{"description", "Declare the name of the env in policy"},
+				}},
+			})},
+			// The Application the step runs in.
+			{"#ThisApp", sdk.Raw(`{
 	namespace: context.namespace
 	name:      context.name
 	...
-}
-
-let CloudResourceStep = definition.#WorkflowStep & {
-	category: "Application Delivery"
-	scope:    "Application"
-	params:   #EnvBindingParams
-}
-`,
+}`)},
+			{sdk.Let("CloudResourceStep"), sdk.All(sdk.Raw("definition.#WorkflowStep"), sdk.Obj{
+				{"category", "Application Delivery"},
+				{"scope", "Application"},
+				{"params", sdk.Raw("#EnvBindingParams")},
+			})},
+		},
 		Spec: sdk.All(sdk.Raw("CloudResourceStep"), sdk.Obj{
 			{"description", "Deploy cloud resource and deliver secret to multi clusters."},
+			// Declared here so run can read it: a reference resolves lexically.
 			{"params", sdk.Raw("#EnvBindingParams")},
 			{"run", sdk.Obj{
-				{"app", sdk.Raw(`op.#DeployCloudResource & #ThisApp & {
-	env:    params.env.value
-	policy: params.policy.value
-}`)},
+				{"app", sdk.All(sdk.Raw("op.#DeployCloudResource"), sdk.Raw("#ThisApp"), sdk.Obj{
+					{"env", sdk.P("env")},
+					{"policy", sdk.P("policy")},
+				})},
 			}},
 		}),
 	})

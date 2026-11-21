@@ -82,6 +82,7 @@ type lang struct {
 	names               map[string]string   // helper names
 	computed            func(string) string // a key from a helper, in an object
 	builder             func(p gParam) string
+	comment             string // a line comment's start
 }
 
 var identRE = regexp.MustCompile(`^[A-Za-z_$][A-Za-z0-9_$]*$`)
@@ -139,6 +140,9 @@ func (l lang) node(n gNode, ind string) string {
 		var b strings.Builder
 		b.WriteString(l.objOpen + "\n")
 		for _, f := range x.fields {
+			for _, line := range f.note {
+				b.WriteString(strings.TrimRight(in+l.comment+" "+line, " \t") + "\n")
+			}
 			if len(f.doc) > 0 && f.kind == fPlain {
 				b.WriteString(in + l.kv(l.computed(l.call(l.names["doc"], l.str(f.key))), l.str(strings.Join(f.doc, "\n"))) + ",\n")
 			}
@@ -179,6 +183,14 @@ func (l lang) clauseKey(f gField, ind string) string {
 		return l.call(l.names["for"], l.str(f.vars), l.node(f.src, ind))
 	}
 	return l.call(l.names["clause"], l.str(f.key))
+}
+
+// prelude is a definition's prelude as code: built like the spec, or CUE as is.
+func (l lang) prelude(n gNode, ind string) string {
+	if r, ok := n.(gRaw); ok {
+		return l.rawStr(r.src)
+	}
+	return l.node(n, ind)
 }
 
 // modifiers are a parameter's builder calls after its type, in each SDK's
@@ -225,6 +237,7 @@ func jsString(s string) string {
 // ---- TypeScript
 
 var tsLang = lang{
+	comment:  "//",
 	str:      jsString,
 	null:     "null",
 	boolLit:  strconv.FormatBool,
@@ -319,8 +332,8 @@ func emitTS(d *sdkDef) string {
 		}
 		b.WriteString("\timports: [" + strings.Join(q, ", ") + "],\n")
 	}
-	if d.prelude != "" {
-		b.WriteString("\tprelude: " + tsLang.rawStr(d.prelude) + ",\n")
+	if d.prelude != nil {
+		b.WriteString("\tprelude: " + tsLang.prelude(d.prelude, "\t") + ",\n")
 	}
 	b.WriteString("\tspec: " + tsLang.node(d.spec, "\t") + ",\n}));\n")
 	// Indented with tabs: a tab inside CUE as is may be part of a description.
@@ -339,8 +352,9 @@ var pyReserved = map[string]bool{"False": true, "None": true, "True": true, "and
 	"and_": true, "or_": true, "not_": true, "cue": true}
 
 var pyLang = lang{
-	str:  jsString,
-	null: "NULL",
+	comment: "#",
+	str:     jsString,
+	null:    "NULL",
 	boolLit: func(b bool) string {
 		if b {
 			return "True"
@@ -407,8 +421,8 @@ func emitPy(d *sdkDef) string {
 		}
 		b.WriteString("\timports=[" + strings.Join(q, ", ") + "],\n")
 	}
-	if d.prelude != "" {
-		b.WriteString("\tprelude=" + pyLang.rawStr(d.prelude) + ",\n")
+	if d.prelude != nil {
+		b.WriteString("\tprelude=" + pyLang.prelude(d.prelude, "\t") + ",\n")
 	}
 	b.WriteString("))\n")
 	return b.String()
@@ -417,6 +431,7 @@ func emitPy(d *sdkDef) string {
 // ---- Go
 
 var goLang = lang{
+	comment:  "//",
 	str:      strconv.Quote,
 	null:     "nil",
 	boolLit:  strconv.FormatBool,
@@ -495,8 +510,8 @@ func emitGo(d *sdkDef, fn string) string {
 		}
 		b.WriteString("\t\tImports: []string{" + strings.Join(q, ", ") + "},\n")
 	}
-	if d.prelude != "" {
-		b.WriteString("\t\tPrelude: " + goLang.rawStr(d.prelude) + ",\n")
+	if d.prelude != nil {
+		b.WriteString("\t\tPrelude: " + goLang.prelude(d.prelude, "\t\t") + ",\n")
 	}
 	b.WriteString("\t\tSpec: " + goLang.node(d.spec, "\t\t") + ",\n\t})\n}\n")
 	return b.String()

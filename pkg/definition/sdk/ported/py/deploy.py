@@ -17,24 +17,29 @@ print(define(
 			"parallelism": integer().describe("Maximum number of concurrent delivered components.").default(5),
 			"ignoreTerraformComponent": boolean().describe("If set false, this step will apply the components with the terraform workload.").default(True),
 		}),
-		"run": cue(r'''{
-	if params.auto.value == false {
-		suspend: builtin.#Suspend & {$params: message: "Waiting approval to the deploy step \"\(context.stepName)\""}
-	}
-	deploy: multicluster.#Deploy & {
-		$params: {
-			policies:                 params.policies.value
-			parallelism:              params.parallelism.value
-			ignoreTerraformComponent: params.ignoreTerraformComponent.value
-		}
-	}
-}'''),
+		"run": {
+			If(eq(p.auto, False)): {
+				"suspend": all_of(cue("builtin.#Suspend"), {
+					"$params": {
+						"message": cue("\"Waiting approval to the deploy step \\\"\\(context.stepName)\\\"\""),
+					},
+				}),
+			},
+			"deploy": all_of(cue("multicluster.#Deploy"), {
+				"$params": {
+					"policies": p.policies,
+					"parallelism": p.parallelism,
+					"ignoreTerraformComponent": p.ignoreTerraformComponent,
+				},
+			}),
+		},
 	}),
 	imports=["vela/builtin", "vela/multicluster"],
-	prelude=r'''// A step delivering the Application's own components.
-let DeliveryStep = definition.#WorkflowStep & {
-	category: "Application Delivery"
-	scope:    "Application"
-}
-''',
+	prelude={
+		# A step delivering the Application's own components.
+		Let("DeliveryStep"): all_of(cue("definition.#WorkflowStep"), {
+			"category": "Application Delivery",
+			"scope": "Application",
+		}),
+	},
 ))

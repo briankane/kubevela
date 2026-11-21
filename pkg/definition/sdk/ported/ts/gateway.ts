@@ -8,35 +8,39 @@ console.log(define({
 	kind: "trait",
 	name: "gateway",
 	imports: ["strconv"],
-	prelude: String.raw`// Clusters before 1.19 serve only the beta Ingress API.
-#Legacy: context.clusterVersion.minor < 19
-
-#IngressAPIVersion: [if #Legacy {"networking.k8s.io/v1beta1"}, "networking.k8s.io/v1"][0]
-
-// The backend an Ingress path routes to, in the shape its API version takes.
-#Backend: {
-	#service: string
-	#port:    int
-	if #Legacy {
-		serviceName: #service
-		servicePort: #port
-	}
-	if !#Legacy {
-		service: {
-			name: #service
-			port: number: #port
-		}
-	}
-}
-
-#Domain: definition.#Parameter & {type: string, description: "Specify the domain you want to expose"}
-
-#HTTP: definition.#Parameter & {
-	type: [string]: int
-	required:    true
-	description: "Specify the mapping relationship between the http path and the workload port"
-}
-`,
+	prelude: {
+		// Clusters before 1.19 serve only the beta Ingress API.
+		"#Legacy": cue("context.clusterVersion.minor \u003c 19"),
+		"#IngressAPIVersion": cue("[if #Legacy {\"networking.k8s.io/v1beta1\"}, \"networking.k8s.io/v1\"][0]"),
+		// The backend an Ingress path routes to, in the shape its API version takes.
+		"#Backend": {
+			"#service": cue("string"),
+			"#port": cue("int"),
+			[If(cue("#Legacy"))]: {
+				serviceName: cue("#service"),
+				servicePort: cue("#port"),
+			},
+			[If(not(cue("#Legacy")))]: {
+				service: {
+					name: cue("#service"),
+					port: {
+						number: cue("#port"),
+					},
+				},
+			},
+		},
+		"#Domain": all(cue("definition.#Parameter"), {
+			type: cue("string"),
+			description: "Specify the domain you want to expose",
+		}),
+		"#HTTP": all(cue("definition.#Parameter"), {
+			type: cue(String.raw`{
+	[string]: int
+}`),
+			required: true,
+			description: "Specify the mapping relationship between the http path and the workload port",
+		}),
+	},
 	spec: {
 		description: "Enable public web traffic for the component, the ingress API matches K8s v1.20+.",
 		podDisruptive: false,
@@ -61,6 +65,7 @@ console.log(define({
 }`).describe("Specify the labels to be added to the ingress").optional(),
 			"existingServiceName": t.string().describe("If specified, use an existing Service rather than creating one").optional(),
 		}),
+		// a name suffixes every object, so several gateways can sit on one component
 		[Let("suffix")]: cue("[if params.name.value != _|_ {\"-\" + params.name.value}, \"\"][0]"),
 		[Let("serviceName")]: cue("*params.existingServiceName.value | context.name+suffix"),
 		[Let("ingressName")]: cue("context.name + suffix"),

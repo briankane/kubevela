@@ -27,59 +27,76 @@ func ServiceAccount() ([]byte, error) {
 	return sdk.Define(sdk.Def{
 		Kind: "trait",
 		Name: "service-account",
-		Prelude: `// What one RBAC rule allows.
-#Privileges: {
-	// +usage=Specify the verbs to be allowed for the resource
-	verbs: [...string]
-	// +usage=Specify the apiGroups of the resource
-	apiGroups?: [...string]
-	// +usage=Specify the resources to be allowed
-	resources?: [...string]
-	// +usage=Specify the resourceNames to be allowed
-	resourceNames?: [...string]
-	// +usage=Specify the resource url to be allowed
-	nonResourceURLs?: [...string]
-	// +usage=Specify the scope of the privileges, default to be namespace scope
-	scope: *"namespace" | "cluster"
-}
-
-// A Role or ClusterRole granting the privileges given.
-#Role: {
-	#kind: "Role" | "ClusterRole"
-	#name: string
-	#privileges: [...#Privileges]
-	apiVersion: "rbac.authorization.k8s.io/v1"
-	kind:       #kind
-	metadata: name: #name
-	rules: [for p in #privileges {
-		verbs: p.verbs
-		if p.apiGroups != _|_ {apiGroups: p.apiGroups}
-		if p.resources != _|_ {resources: p.resources}
-		if p.resourceNames != _|_ {resourceNames: p.resourceNames}
-		if p.nonResourceURLs != _|_ {nonResourceURLs: p.nonResourceURLs}
-	}]
-}
-
-// A RoleBinding or ClusterRoleBinding of the role of the same name to the ServiceAccount.
-#Binding: {
-	#kind:      "Role" | "ClusterRole"
-	#name:      string
-	#account:   string
-	apiVersion: "rbac.authorization.k8s.io/v1"
-	kind:       #kind + "Binding"
-	metadata: name: #name
-	roleRef: {
-		apiGroup: "rbac.authorization.k8s.io"
-		kind:     #kind
-		name:     #name
-	}
-	subjects: [{
-		kind: "ServiceAccount"
-		name: #account
-		if #kind == "ClusterRole" {namespace: context.namespace}
-	}]
-}
-`,
+		Prelude: sdk.Obj{
+			// What one RBAC rule allows.
+			{"#Privileges", sdk.Obj{
+				{sdk.Doc("verbs"), "+usage=Specify the verbs to be allowed for the resource"},
+				{"verbs", sdk.Raw("[...string]")},
+				{sdk.Doc("apiGroups?"), "+usage=Specify the apiGroups of the resource"},
+				{"apiGroups?", sdk.Raw("[...string]")},
+				{sdk.Doc("resources?"), "+usage=Specify the resources to be allowed"},
+				{"resources?", sdk.Raw("[...string]")},
+				{sdk.Doc("resourceNames?"), "+usage=Specify the resourceNames to be allowed"},
+				{"resourceNames?", sdk.Raw("[...string]")},
+				{sdk.Doc("nonResourceURLs?"), "+usage=Specify the resource url to be allowed"},
+				{"nonResourceURLs?", sdk.Raw("[...string]")},
+				{sdk.Doc("scope"), "+usage=Specify the scope of the privileges, default to be namespace scope"},
+				{"scope", sdk.Raw("*\"namespace\" | \"cluster\"")},
+			}},
+			// A Role or ClusterRole granting the privileges given.
+			{"#Role", sdk.Obj{
+				{"#kind", sdk.Raw("\"Role\" | \"ClusterRole\"")},
+				{"#name", sdk.Raw("string")},
+				{"#privileges", sdk.Raw("[...#Privileges]")},
+				{"apiVersion", "rbac.authorization.k8s.io/v1"},
+				{"kind", sdk.Raw("#kind")},
+				{"metadata", sdk.Obj{
+					{"name", sdk.Raw("#name")},
+				}},
+				{"rules", sdk.Arr{
+					sdk.Each(sdk.For("p", sdk.Raw("#privileges")), sdk.Obj{
+						{"verbs", sdk.Raw("p.verbs")},
+						{sdk.If(sdk.Raw("p.apiGroups").IsSet()), sdk.Obj{
+							{"apiGroups", sdk.Raw("p.apiGroups")},
+						}},
+						{sdk.If(sdk.Raw("p.resources").IsSet()), sdk.Obj{
+							{"resources", sdk.Raw("p.resources")},
+						}},
+						{sdk.If(sdk.Raw("p.resourceNames").IsSet()), sdk.Obj{
+							{"resourceNames", sdk.Raw("p.resourceNames")},
+						}},
+						{sdk.If(sdk.Raw("p.nonResourceURLs").IsSet()), sdk.Obj{
+							{"nonResourceURLs", sdk.Raw("p.nonResourceURLs")},
+						}},
+					}),
+				}},
+			}},
+			// A RoleBinding or ClusterRoleBinding of the role of the same name to the ServiceAccount.
+			{"#Binding", sdk.Obj{
+				{"#kind", sdk.Raw("\"Role\" | \"ClusterRole\"")},
+				{"#name", sdk.Raw("string")},
+				{"#account", sdk.Raw("string")},
+				{"apiVersion", "rbac.authorization.k8s.io/v1"},
+				{"kind", sdk.Raw("#kind + \"Binding\"")},
+				{"metadata", sdk.Obj{
+					{"name", sdk.Raw("#name")},
+				}},
+				{"roleRef", sdk.Obj{
+					{"apiGroup", "rbac.authorization.k8s.io"},
+					{"kind", sdk.Raw("#kind")},
+					{"name", sdk.Raw("#name")},
+				}},
+				{"subjects", sdk.Arr{
+					sdk.Obj{
+						{"kind", "ServiceAccount"},
+						{"name", sdk.Raw("#account")},
+						{sdk.If(sdk.Eq(sdk.Raw("#kind"), "ClusterRole")), sdk.Obj{
+							{"namespace", ctx.Get("namespace")},
+						}},
+					},
+				}},
+			}},
+		},
 		Spec: sdk.Obj{
 			{"description", "Specify serviceAccount for your workload which follows the pod spec in path 'spec.template'."},
 			{"podDisruptive", false},
@@ -122,19 +139,35 @@ func ServiceAccount() ([]byte, error) {
 				}},
 				{"cluster-role", sdk.Obj{
 					{"when", sdk.Raw("len(cluster) > 0")},
-					{"resource", sdk.Raw("#Role & {#kind: \"ClusterRole\", #name: clusterName, #privileges: cluster}")},
+					{"resource", sdk.All(sdk.Raw("#Role"), sdk.Obj{
+						{"#kind", "ClusterRole"},
+						{"#name", sdk.Raw("clusterName")},
+						{"#privileges", sdk.Raw("cluster")},
+					})},
 				}},
 				{"cluster-role-binding", sdk.Obj{
 					{"when", sdk.Raw("len(cluster) > 0")},
-					{"resource", sdk.Raw("#Binding & {#kind: \"ClusterRole\", #name: clusterName, #account: account}")},
+					{"resource", sdk.All(sdk.Raw("#Binding"), sdk.Obj{
+						{"#kind", "ClusterRole"},
+						{"#name", sdk.Raw("clusterName")},
+						{"#account", sdk.Raw("account")},
+					})},
 				}},
 				{"role", sdk.Obj{
 					{"when", sdk.Raw("len(namespaced) > 0")},
-					{"resource", sdk.Raw("#Role & {#kind: \"Role\", #name: account, #privileges: namespaced}")},
+					{"resource", sdk.All(sdk.Raw("#Role"), sdk.Obj{
+						{"#kind", "Role"},
+						{"#name", sdk.Raw("account")},
+						{"#privileges", sdk.Raw("namespaced")},
+					})},
 				}},
 				{"role-binding", sdk.Obj{
 					{"when", sdk.Raw("len(namespaced) > 0")},
-					{"resource", sdk.Raw("#Binding & {#kind: \"Role\", #name: account, #account: account}")},
+					{"resource", sdk.All(sdk.Raw("#Binding"), sdk.Obj{
+						{"#kind", "Role"},
+						{"#name", sdk.Raw("account")},
+						{"#account", sdk.Raw("account")},
+					})},
 				}},
 			}},
 		},

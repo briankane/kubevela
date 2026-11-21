@@ -28,44 +28,59 @@ func CreateConfig() ([]byte, error) {
 		Kind:    "workflow-step",
 		Name:    "create-config",
 		Imports: []string{"vela/config"},
-		Prelude: `#ConfigName: definition.#Parameter & {type: string, required: true, description: "Specify the name of the config."}
-
-// A default read from the context is not concrete when the schema is
-// published, so required keeps the parameter listed as required there.
-#ConfigNamespace: definition.#Parameter & {type: string, default: context.namespace, required: true, description: "Specify the namespace of the config."}
-
-// The parameters naming one config.
-#ConfigParams: definition.#Params & {
-	name:      #ConfigName
-	namespace: #ConfigNamespace
-}
-
-// The $params naming one config, from a step's params.
-#ConfigRef: {
+		Prelude: sdk.Obj{
+			{"#ConfigName", sdk.All(sdk.Raw("definition.#Parameter"), sdk.Obj{
+				{"type", sdk.Raw("string")},
+				{"required", true},
+				{"description", "Specify the name of the config."},
+			})},
+			// A default read from the context is not concrete when the schema is
+			// published, so required keeps the parameter listed as required there.
+			{"#ConfigNamespace", sdk.All(sdk.Raw("definition.#Parameter"), sdk.Obj{
+				{"type", sdk.Raw("string")},
+				{"default", ctx.Get("namespace")},
+				{"required", true},
+				{"description", "Specify the namespace of the config."},
+			})},
+			// The parameters naming one config.
+			{"#ConfigParams", sdk.All(sdk.Raw("definition.#Params"), sdk.Obj{
+				{"name", sdk.Raw("#ConfigName")},
+				{"namespace", sdk.Raw("#ConfigNamespace")},
+			})},
+			// The $params naming one config, from a step's params.
+			{"#ConfigRef", sdk.Raw(`{
 	#params:   _
 	name:      #params.name.value
 	namespace: #params.namespace.value
 	...
-}
-
-let ConfigStep = definition.#WorkflowStep & {category: "Config Management"}
-`,
+}`)},
+			{sdk.Let("ConfigStep"), sdk.All(sdk.Raw("definition.#WorkflowStep"), sdk.Obj{
+				{"category", "Config Management"},
+			})},
+		},
 		Spec: sdk.All(sdk.Raw("ConfigStep"), sdk.Obj{
 			{"description", "Create or update a config: a Config the Config controller renders into its Secret, written through the application and garbage-collected with it (a legacy Secret where the cluster does not serve the Config kind)"},
-			{"params", sdk.Raw(`#ConfigParams & {
-	template: {type: string, description: "Specify the template of the config."}
-	config: {type: {...}, required: true, description: "Specify the content of the config."}
-}`)},
+			{"params", sdk.All(sdk.Raw("#ConfigParams"), sdk.Obj{
+				{"template", sdk.Obj{
+					{"type", sdk.Raw("string")},
+					{"description", "Specify the template of the config."},
+				}},
+				{"config", sdk.Obj{
+					{"type", sdk.Raw("{...}")},
+					{"required", true},
+					{"description", "Specify the content of the config."},
+				}},
+			})},
 			{"run", sdk.Obj{
-				{"deploy", sdk.Raw(`config.#CreateConfig & {
-	$params: #ConfigRef & {
-		#params: params
-		if params.template.value != _|_ {
-			template: params.template.value
-		}
-		config: params.config.value
-	}
-}`)},
+				{"deploy", sdk.All(sdk.Raw("config.#CreateConfig"), sdk.Obj{
+					{"$params", sdk.All(sdk.Raw("#ConfigRef"), sdk.Obj{
+						{"#params", sdk.Raw("params")},
+						{sdk.If(sdk.P("template").IsSet()), sdk.Obj{
+							{"template", sdk.P("template")},
+						}},
+						{"config", sdk.P("config")},
+					})},
+				})},
 			}},
 		}),
 	})

@@ -29,44 +29,54 @@ print(define(
 }''').describe("Specify the docker data").optional(),
 		}),
 		"run": {
-			"secret": cue(r'''{
-	data: *params.data.value | {}
-	if params.kind.value == "docker-registry" && params.dockerRegistry.value != _|_ {
-		let registry = params.dockerRegistry.value
-		registryData: auths: "\(registry.server)": {
-			username: registry.username
-			password: registry.password
-			auth:     base64.Encode(null, "\(registry.username):\(registry.password)")
-		}
-		data: ".dockerconfigjson": json.Marshal(registryData)
-	}
-	apply: kube.#Apply & {
-		$params: {
-			value: {
-				apiVersion: "v1"
-				kind:       "Secret"
-				if params.type.value == _|_ && params.kind.value == "docker-registry" {
-					type: "kubernetes.io/dockerconfigjson"
-				}
-				if params.type.value != _|_ {
-					type: params.type.value
-				}
-				metadata: {
-					namespace: *context.namespace | string
-					name:      params.secretName.value
-					if params.namespace.value != _|_ {
-						namespace: params.namespace.value
-					}
-				}
-				stringData: data
-			}
-			cluster: params.cluster.value
-		}
+			"secret": {
+				"data": cue("*params.data.value | {}"),
+				If(and_(eq(p.kind, "docker-registry"), p.dockerRegistry.is_set())): {
+					Let("registry"): p.dockerRegistry,
+					"registryData": {
+						"auths": cue(r'''{
+	"\(registry.server)": {
+		username: registry.username
+		password: registry.password
+		auth:     base64.Encode(null, "\(registry.username):\(registry.password)")
 	}
 }'''),
+					},
+					"data": {
+						".dockerconfigjson": cue("json.Marshal(registryData)"),
+					},
+				},
+				"apply": all_of(cue("kube.#Apply"), {
+					"$params": {
+						"value": {
+							"apiVersion": "v1",
+							"kind": "Secret",
+							If(and_(not_(p.type.is_set()), eq(p.kind, "docker-registry"))): {
+								"type": "kubernetes.io/dockerconfigjson",
+							},
+							If(p.type.is_set()): {
+								"type": p.type,
+							},
+							"metadata": {
+								"namespace": cue("*context.namespace | string"),
+								"name": p.secretName,
+								If(p.namespace.is_set()): {
+									"namespace": p.namespace,
+								},
+							},
+							"stringData": cue("data"),
+						},
+						"cluster": p.cluster,
+					},
+				}),
+			},
 		},
 	},
 	imports=["encoding/base64", "encoding/json", "vela/kube"],
-	prelude=r'''#ExportCluster: definition.#Parameter & {type: string, default: ""}
-''',
+	prelude={
+		"#ExportCluster": all_of(cue("definition.#Parameter"), {
+			"type": cue("string"),
+			"default": "",
+		}),
+	},
 ))

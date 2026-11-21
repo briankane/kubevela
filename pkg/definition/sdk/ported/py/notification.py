@@ -117,11 +117,11 @@ print(define(
 			"timeout": cue_type("#Duration").describe("The timeout of HTTP notifications (Go duration string, e.g. \"30s\", \"2m\", \"500ms\"). Defaults to 3s when omitted; must be greater than 0 and at most the controller's maximum, 60s by default. Invalid values fail when the step runs.").optional(),
 		}),
 		"run": {
-			Let("opts"): cue(r'''{
-	if params.timeout.value != _|_ {
-		timeout: params.timeout.value
-	}
-}'''),
+			Let("opts"): {
+				If(p.timeout.is_set()): {
+					"timeout": p.timeout,
+				},
+			},
 			"ding": cue(r'''{
 	if params.dingding.value != _|_ {
 		#PostJSONTo & {#url: params.dingding.value.url, #request: body: json.Marshal(params.dingding.value.message), #opts: opts}
@@ -137,135 +137,165 @@ print(define(
 		#PostJSONTo & {#url: params.slack.value.url, #request: body: json.Marshal(params.slack.value.message), #opts: opts}
 	}
 }'''),
-			"email0": cue(r'''{
-	if params.email.value != _|_ {
-		let e = params.email.value
-		let pw = e.from.password
-		let mail = {
-			from: {
-				address: e.from.address
-				if e.from.alias != _|_ {
-					alias: e.from.alias
-				}
-				host: e.from.host
-				port: e.from.port
-			}
-			to:      e.to
-			content: e.content
-		}
-		if pw.value != _|_ {
-			send: email.#SendEmail & {$params: mail & {from: password: pw.value}}
-		}
-		if pw.secretRef != _|_ && pw.value == _|_ {
-			secret: #SecretString & {#ref: pw.secretRef}
-			send: email.#SendEmail & {$params: mail & {from: password: secret.str}}
-		}
-	}
-}'''),
+			"email0": {
+				If(p.email.is_set()): {
+					Let("e"): p.email,
+					Let("pw"): cue("e.from.password"),
+					Let("mail"): {
+						"from": {
+							"address": cue("e.from.address"),
+							If(cue("e.from.alias").is_set()): {
+								"alias": cue("e.from.alias"),
+							},
+							"host": cue("e.from.host"),
+							"port": cue("e.from.port"),
+						},
+						"to": cue("e.to"),
+						"content": cue("e.content"),
+					},
+					If(cue("pw.value").is_set()): {
+						"send": all_of(cue("email.#SendEmail"), {
+							"$params": all_of(cue("mail"), {
+								"from": {
+									"password": cue("pw.value"),
+								},
+							}),
+						}),
+					},
+					If(and_(cue("pw.secretRef").is_set(), not_(cue("pw.value").is_set()))): {
+						"secret": all_of(cue("#SecretString"), {
+							"#ref": cue("pw.secretRef"),
+						}),
+						"send": all_of(cue("email.#SendEmail"), {
+							"$params": all_of(cue("mail"), {
+								"from": {
+									"password": cue("secret.str"),
+								},
+							}),
+						}),
+					},
+				},
+			},
 		},
 	},
 	imports=["encoding/base64", "encoding/json", "vela/email", "vela/http", "vela/kube", "vela/util"],
-	prelude=r'''// #SecretRef names a key of a Secret in the step's namespace.
-#SecretRef: {
-	// +usage=name is the name of the secret
-	name: string
-	// +usage=key is the key in the secret
-	key: string
-}
-
-// #Duration is a Go duration string, which the http provider bounds when the step runs.
-#Duration: string & =~"^(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+$"
-
-// #NotifyURL is a webhook URL given as is or read from a Secret.
-#NotifyURL: close({
+	prelude={
+		# #SecretRef names a key of a Secret in the step's namespace.
+		"#SecretRef": {
+			Doc("name"): "+usage=name is the name of the secret",
+			"name": cue("string"),
+			Doc("key"): "+usage=key is the key in the secret",
+			"key": cue("string"),
+		},
+		# #Duration is a Go duration string, which the http provider bounds when the step runs.
+		"#Duration": cue("string \u0026 =~\"^(([0-9]+(\\\\.[0-9]*)?|\\\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+$\""),
+		# #NotifyURL is a webhook URL given as is or read from a Secret.
+		"#NotifyURL": cue(r'''close({
 	// +usage=the url address content in string
 	value: string
 }) | close({
 	secretRef: #SecretRef
-})
-
-// #SecretString reads one key of a Secret in the step's namespace, decoded.
-#SecretString: {
-	#ref: #SecretRef
-	read: kube.#Read & {
-		$params: value: {
-			apiVersion: "v1"
-			kind:       "Secret"
-			metadata: {
-				name:      #ref.name
-				namespace: context.namespace
-			}
-		}
+})'''),
+		# #SecretString reads one key of a Secret in the step's namespace, decoded.
+		"#SecretString": {
+			"#ref": cue("#SecretRef"),
+			"read": all_of(cue("kube.#Read"), {
+				"$params": {
+					"value": {
+						"apiVersion": "v1",
+						"kind": "Secret",
+						"metadata": {
+							"name": cue("#ref.name"),
+							"namespace": ctx.namespace,
+						},
+					},
+				},
+			}),
+			"stringValue": all_of(cue("util.#ConvertString"), {
+				"$params": {
+					"bt": cue("base64.Decode(null, read.$returns.value.data[#ref.key])"),
+				},
+			}),
+			"str": cue("stringValue.$returns.str"),
+		},
+		# #PostJSONTo posts #request, a body of JSON, to a URL given as is or read
+		# from a Secret; opts adds to the request. The body is passed in a struct so
+		# an error in it shows the expression it was built from.
+		"#PostJSONTo": {
+			"#url": cue("_"),
+			"#request": cue("{body: _, ...}"),
+			"#opts": cue("{...}"),
+			Let("req"): all_of({
+				"header": {
+					"Content-Type": "application/json",
+				},
+			}, cue("#request"), cue("#opts")),
+			If(cue("#url.value").is_set()): {
+				"post": all_of(cue("http.#HTTPDo"), {
+					"$params": {
+						"method": "POST",
+						"url": cue("#url.value"),
+						"request": cue("req"),
+					},
+				}),
+			},
+			If(and_(cue("#url.secretRef").is_set(), not_(cue("#url.value").is_set()))): {
+				"secret": all_of(cue("#SecretString"), {
+					"#ref": cue("#url.secretRef"),
+				}),
+				"post": all_of(cue("http.#HTTPDo"), {
+					"$params": {
+						"method": "POST",
+						"url": cue("secret.str"),
+						"request": cue("req"),
+					},
+				}),
+			},
+		},
+		Let("slackText"): {
+			"type": cue("string"),
+			"text": cue("string"),
+			"emoji?": cue("bool"),
+			"verbatim?": cue("bool"),
+		},
+		Let("slackOption"): {
+			"text": cue("slackText"),
+			"value": cue("string"),
+			"description?": cue("slackText"),
+			"url?": cue("string"),
+		},
+		Let("slackBlock"): {
+			"type": cue("string"),
+			"block_id?": cue("string"),
+			"elements?": cue(r'''[...{
+	type:       string
+	action_id?: string
+	url?:       string
+	value?:     string
+	style?:     string
+	text?:      slackText
+	confirm?: {
+		title:   slackText
+		text:    slackText
+		confirm: slackText
+		deny:    slackText
+		style?:  string
 	}
-	stringValue: util.#ConvertString & {$params: bt: base64.Decode(null, read.$returns.value.data[#ref.key])}
-	str: stringValue.$returns.str
-}
-
-// #PostJSONTo posts #request, a body of JSON, to a URL given as is or read
-// from a Secret; opts adds to the request. The body is passed in a struct so
-// an error in it shows the expression it was built from.
-#PostJSONTo: {
-	#url: _
-	#request: {body: _, ...}
-	#opts: {...}
-	let req = {
-		header: "Content-Type": "application/json"
-	} & #request & #opts
-	if #url.value != _|_ {
-		post: http.#HTTPDo & {$params: {method: "POST", url: #url.value, request: req}}
-	}
-	if #url.secretRef != _|_ && #url.value == _|_ {
-		secret: #SecretString & {#ref: #url.secretRef}
-		post: http.#HTTPDo & {$params: {method: "POST", url: secret.str, request: req}}
-	}
-}
-
-let slackText = {
-	type:      string
-	text:      string
-	emoji?:    bool
-	verbatim?: bool
-}
-
-let slackOption = {
-	text:         slackText
-	value:        string
-	description?: slackText
-	url?:         string
-}
-
-let slackBlock = {
-	type:      string
-	block_id?: string
-	elements?: [...{
-		type:       string
-		action_id?: string
-		url?:       string
-		value?:     string
-		style?:     string
-		text?:      slackText
-		confirm?: {
-			title:   slackText
-			text:    slackText
-			confirm: slackText
-			deny:    slackText
-			style?:  string
-		}
-		options?: [...slackOption]
-		initial_options?: [...slackOption]
-		placeholder?:  slackText
-		initial_date?: string
-		image_url?:    string
-		alt_text?:     string
-		option_groups?: [...slackOption]
-		max_selected_items?: int
-		initial_value?:      string
-		multiline?:          bool
-		min_length?:         int
-		max_length?:         int
-		dispatch_action_config?: trigger_actions_on?: [...string]
-		initial_time?: string
-	}]
-}
-''',
+	options?: [...slackOption]
+	initial_options?: [...slackOption]
+	placeholder?:  slackText
+	initial_date?: string
+	image_url?:    string
+	alt_text?:     string
+	option_groups?: [...slackOption]
+	max_selected_items?: int
+	initial_value?:      string
+	multiline?:          bool
+	min_length?:         int
+	max_length?:         int
+	dispatch_action_config?: trigger_actions_on?: [...string]
+	initial_time?: string
+}]'''),
+		},
+	},
 ))

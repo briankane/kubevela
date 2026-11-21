@@ -35,9 +35,11 @@ func PrintMessageInStatus() ([]byte, error) {
 				{"message", sdk.String()},
 			})},
 			{"run", sdk.Obj{
-				{"msg", sdk.Raw(`builtin.#Message & {
-	$params: message: params.message.value
-}`)},
+				{"msg", sdk.All(sdk.Raw("builtin.#Message"), sdk.Obj{
+					{"$params", sdk.Obj{
+						{"message", sdk.P("message")},
+					}},
+				})},
 			}},
 		},
 	})

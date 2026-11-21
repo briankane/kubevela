@@ -28,18 +28,19 @@ func HttpGet() ([]byte, error) {
 		Kind:    "source",
 		Name:    "http-get",
 		Imports: []string{"encoding/json", "encoding/yaml", "strings", "vela/http"},
-		Prelude: `// Text decoded as JSON or YAML when it is marked as such, and kept as a string otherwise.
-#Decoded: {
-	#text: string
-	#json: bool
-	#yaml: bool
-	out: [
-		if #json {json.Unmarshal(#text)},
-		if #yaml {yaml.Unmarshal(#text)},
-		#text,
-	][0]
-}
-`,
+		Prelude: sdk.Obj{
+			// Text decoded as JSON or YAML when it is marked as such, and kept as a string otherwise.
+			{"#Decoded", sdk.Obj{
+				{"#text", sdk.Raw("string")},
+				{"#json", sdk.Raw("bool")},
+				{"#yaml", sdk.Raw("bool")},
+				{"out", sdk.Raw(`[
+	if #json {json.Unmarshal(#text)},
+	if #yaml {yaml.Unmarshal(#text)},
+	#text,
+][0]`)},
+			}},
+		},
 		Spec: sdk.Obj{
 			{"description", "GETs a URL. The response is parsed when Content-Type says JSON or YAML; a non-2xx fails the source rather than becoming its value."},
 			{"schema", sdk.Obj{
@@ -54,9 +55,11 @@ func HttpGet() ([]byte, error) {
 				{"url", sdk.String().Describe("The URL to GET")},
 			})},
 			{"run", sdk.Obj{
-				{"_res", sdk.Raw(`http.#Get & {
-	$params: url: params.url.value
-}`)},
+				{"_res", sdk.All(sdk.Raw("http.#Get"), sdk.Obj{
+					{"$params", sdk.Obj{
+						{"url", sdk.P("url")},
+					}},
+				})},
 				{"_status", sdk.Raw("_res.$returns.statusCode")},
 				{"errs", sdk.Raw("[if _status < 200 || _status > 299 {\"GET \\(params.url.value) returned \\(_status)\"}]")},
 				{"_contentType", sdk.Raw("*strings.ToLower(_res.$returns.header[\"Content-Type\"][0]) | \"\"")},

@@ -45,46 +45,50 @@ console.log(define({
 						name: ctx.name,
 						annotations: p.annotations,
 					},
-					spec: cue(String.raw`{
-	if params.matchLabels.value == _|_ {
-		selector: "app.oam.dev/component": context.name
-	}
-	if params.matchLabels.value != _|_ {
-		selector: params.matchLabels.value
-	}
-
-	// compatible with the old way
-	if params.port.value != _|_ if params.ports.value == _|_ {
-		ports: [for p in params.port.value {
-			name:       "port-" + strconv.FormatInt(p, 10)
-			port:       p
-			targetPort: p
-		}]
-	}
-	if params.ports.value != _|_ {
-		ports: [for v in params.ports.value {
-			port:       v.port
-			targetPort: v.port
-			if v.name != _|_ {
-				name: v.name
-			}
-			if v.name == _|_ {
-				_name: "port-" + strconv.FormatInt(v.port, 10)
-				name:  *_name | string
-				if v.protocol != "TCP" {
-					name: _name + "-" + strings.ToLower(v.protocol)
-				}
-			}
-			if v.nodePort != _|_ if params.type.value == "NodePort" {
-				nodePort: v.nodePort
-			}
-			if v.protocol != _|_ {
-				protocol: v.protocol
-			}
-		}]
-	}
-	type: params.type.value
-}`),
+					spec: {
+						[If(not(p.matchLabels.isSet()))]: {
+							selector: {
+								"app.oam.dev/component": ctx.name,
+							},
+						},
+						[If(p.matchLabels.isSet())]: {
+							selector: p.matchLabels,
+						},
+						[Clause("if params.port.value != _|_ if params.ports.value == _|_")]: {
+							ports: [
+								each(For("p", p.port), {
+									name: cue("\"port-\" + strconv.FormatInt(p, 10)"),
+									port: cue("p"),
+									targetPort: cue("p"),
+								}),
+							],
+						},
+						[If(p.ports.isSet())]: {
+							ports: [
+								each(For("v", p.ports), {
+									port: cue("v.port"),
+									targetPort: cue("v.port"),
+									[If(cue("v.name").isSet())]: {
+										name: cue("v.name"),
+									},
+									[If(not(cue("v.name").isSet()))]: {
+										_name: cue("\"port-\" + strconv.FormatInt(v.port, 10)"),
+										name: cue("*_name | string"),
+										[If(ne(cue("v.protocol"), "TCP"))]: {
+											name: cue("_name + \"-\" + strings.ToLower(v.protocol)"),
+										},
+									},
+									[Clause("if v.nodePort != _|_ if params.type.value == \"NodePort\"")]: {
+										nodePort: cue("v.nodePort"),
+									},
+									[If(cue("v.protocol").isSet())]: {
+										protocol: cue("v.protocol"),
+									},
+								}),
+							],
+						},
+						type: p.type,
+					},
 				},
 			},
 		},

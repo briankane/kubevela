@@ -17,16 +17,16 @@ print(define(
 			"message": string().describe("The suspend message to show").optional(),
 		}),
 		"run": {
-			"suspend": cue(r'''builtin.#Suspend & {
-	$params: {
-		if params.duration.value != _|_ {
-			duration: params.duration.value
-		}
-		if params.message.value != _|_ {
-			message: params.message.value
-		}
-	}
-}'''),
+			"suspend": all_of(cue("builtin.#Suspend"), {
+				"$params": {
+					If(p.duration.is_set()): {
+						"duration": p.duration,
+					},
+					If(p.message.is_set()): {
+						"message": p.message,
+					},
+				},
+			}),
 		},
 	},
 	imports=["vela/builtin"],

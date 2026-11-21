@@ -28,12 +28,13 @@ func DeployComponents() ([]byte, error) {
 		Kind:    "workflow-step",
 		Name:    "deploy-components",
 		Imports: []string{"list", "strings", "vela/builtin", "vela/multicluster", "vela/oam"},
-		Prelude: `// A step delivering the Application's own components.
-let DeliveryStep = definition.#WorkflowStep & {
-	category: "Application Delivery"
-	scope:    "Application"
-}
-`,
+		Prelude: sdk.Obj{
+			// A step delivering the Application's own components.
+			{sdk.Let("DeliveryStep"), sdk.All(sdk.Raw("definition.#WorkflowStep"), sdk.Obj{
+				{"category", "Application Delivery"},
+				{"scope", "Application"},
+			})},
+		},
 		Spec: sdk.All(sdk.Raw("DeliveryStep"), sdk.Obj{
 			{"description", "Deploy each component to the cluster(s) resolved from its own topology policies. Applies are executed sequentially, one at a time -- unlike \"deploy\", there is no parallelism setting to configure."},
 			{"params", sdk.Decl(sdk.Obj{
@@ -44,39 +45,34 @@ let DeliveryStep = definition.#WorkflowStep & {
 	policies: [...string]
 }]`).Describe("Per-component mapping of which topology policies determine its target cluster(s)")},
 			})},
-			{"run", sdk.Raw(`{
-	components: oam.#LoadComponets
-
-	// Iterating (not an indexed lookup) avoids evaluating before "components" resolves.
-	_loadedNames: [for name, _ in components.$returns.value {name}]
-
-	_missingComponents: [for entry in params.components.value if !list.Contains(_loadedNames, entry.name) {entry.name}]
-
-	if len(_missingComponents) > 0 {
-		validateComponents: builtin.#Fail & {
-			$params: message: "component(s) not found in application: \(strings.Join(_missingComponents, ", "))"
-		}
-	}
-
-	// Gated so nothing is applied unless every component name is valid.
-	if len(_missingComponents) == 0 {
-		deploy: {
-			// "comp", not "value": "value" would shadow the $params.value field below.
-			for name, comp in components.$returns.value {
-				for entry in params.components.value if entry.name == name {
-					"\(name)": {
-						placements: multicluster.#GetPlacementsFromTopologyPolicies & {
-							$params: policies: entry.policies
-						}
-						apply: {
-							for p in placements.$returns.placements {
-								"\(p.cluster)-\(p.namespace)": oam.#ApplyComponent & {
-									$params: {
-										value:     comp
-										cluster:   p.cluster
-										namespace: p.namespace
-									}
-								}
+			{"run", sdk.Obj{
+				{"components", sdk.Raw("oam.#LoadComponets")},
+				// Iterating (not an indexed lookup) avoids evaluating before "components" resolves.
+				{"_loadedNames", sdk.Raw("[for name, _ in components.$returns.value {name}]")},
+				{"_missingComponents", sdk.Raw("[for entry in params.components.value if !list.Contains(_loadedNames, entry.name) {entry.name}]")},
+				{sdk.If(sdk.Raw("len(_missingComponents) > 0")), sdk.Obj{
+					{"validateComponents", sdk.All(sdk.Raw("builtin.#Fail"), sdk.Obj{
+						{"$params", sdk.Obj{
+							{"message", sdk.Raw("\"component(s) not found in application: \\(strings.Join(_missingComponents, \", \"))\"")},
+						}},
+					})},
+				}},
+				{sdk.If(sdk.Eq(sdk.Raw("len(_missingComponents)"), 0)), sdk.Obj{
+					{"deploy", sdk.Raw(`{
+	// "comp", not "value": "value" would shadow the $params.value field below.
+	for name, comp in components.$returns.value {
+		for entry in params.components.value if entry.name == name {
+			"\(name)": {
+				placements: multicluster.#GetPlacementsFromTopologyPolicies & {
+					$params: policies: entry.policies
+				}
+				apply: {
+					for p in placements.$returns.placements {
+						"\(p.cluster)-\(p.namespace)": oam.#ApplyComponent & {
+							$params: {
+								value:     comp
+								cluster:   p.cluster
+								namespace: p.namespace
 							}
 						}
 					}
@@ -85,6 +81,8 @@ let DeliveryStep = definition.#WorkflowStep & {
 		}
 	}
 }`)},
+				}},
+			}},
 		}),
 	})
 }

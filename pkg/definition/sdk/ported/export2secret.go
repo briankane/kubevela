@@ -28,8 +28,12 @@ func Export2secret() ([]byte, error) {
 		Kind:    "workflow-step",
 		Name:    "export2secret",
 		Imports: []string{"encoding/base64", "encoding/json", "vela/kube"},
-		Prelude: `#ExportCluster: definition.#Parameter & {type: string, default: ""}
-`,
+		Prelude: sdk.Obj{
+			{"#ExportCluster", sdk.All(sdk.Raw("definition.#Parameter"), sdk.Obj{
+				{"type", sdk.Raw("string")},
+				{"default", ""},
+			})},
+		},
 		Spec: sdk.Obj{
 			{"description", "Export data to Kubernetes Secret in your workflow."},
 			{"category", "Resource Management"},
@@ -50,41 +54,47 @@ func Export2secret() ([]byte, error) {
 }`).Describe("Specify the docker data").Optional()},
 			})},
 			{"run", sdk.Obj{
-				{"secret", sdk.Raw(`{
-	data: *params.data.value | {}
-	if params.kind.value == "docker-registry" && params.dockerRegistry.value != _|_ {
-		let registry = params.dockerRegistry.value
-		registryData: auths: "\(registry.server)": {
-			username: registry.username
-			password: registry.password
-			auth:     base64.Encode(null, "\(registry.username):\(registry.password)")
-		}
-		data: ".dockerconfigjson": json.Marshal(registryData)
-	}
-	apply: kube.#Apply & {
-		$params: {
-			value: {
-				apiVersion: "v1"
-				kind:       "Secret"
-				if params.type.value == _|_ && params.kind.value == "docker-registry" {
-					type: "kubernetes.io/dockerconfigjson"
-				}
-				if params.type.value != _|_ {
-					type: params.type.value
-				}
-				metadata: {
-					namespace: *context.namespace | string
-					name:      params.secretName.value
-					if params.namespace.value != _|_ {
-						namespace: params.namespace.value
-					}
-				}
-				stringData: data
-			}
-			cluster: params.cluster.value
-		}
+				{"secret", sdk.Obj{
+					{"data", sdk.Raw("*params.data.value | {}")},
+					{sdk.If(sdk.And(sdk.Eq(sdk.P("kind"), "docker-registry"), sdk.P("dockerRegistry").IsSet())), sdk.Obj{
+						{sdk.Let("registry"), sdk.P("dockerRegistry")},
+						{"registryData", sdk.Obj{
+							{"auths", sdk.Raw(`{
+	"\(registry.server)": {
+		username: registry.username
+		password: registry.password
+		auth:     base64.Encode(null, "\(registry.username):\(registry.password)")
 	}
 }`)},
+						}},
+						{"data", sdk.Obj{
+							{".dockerconfigjson", sdk.Raw("json.Marshal(registryData)")},
+						}},
+					}},
+					{"apply", sdk.All(sdk.Raw("kube.#Apply"), sdk.Obj{
+						{"$params", sdk.Obj{
+							{"value", sdk.Obj{
+								{"apiVersion", "v1"},
+								{"kind", "Secret"},
+								{sdk.If(sdk.And(sdk.Not(sdk.P("type").IsSet()), sdk.Eq(sdk.P("kind"), "docker-registry"))), sdk.Obj{
+									{"type", "kubernetes.io/dockerconfigjson"},
+								}},
+								{sdk.If(sdk.P("type").IsSet()), sdk.Obj{
+									{"type", sdk.P("type")},
+								}},
+								{"metadata", sdk.Obj{
+									{"namespace", sdk.Raw("*context.namespace | string")},
+									{"name", sdk.P("secretName")},
+									{sdk.If(sdk.P("namespace").IsSet()), sdk.Obj{
+										{"namespace", sdk.P("namespace")},
+									}},
+								}},
+								{"stringData", sdk.Raw("data")},
+							}},
+							{"cluster", sdk.P("cluster")},
+						}},
+					})},
+				}},
 			}},
 		},
 	})

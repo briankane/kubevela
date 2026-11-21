@@ -8,8 +8,12 @@ console.log(define({
 	kind: "workflow-step",
 	name: "export2secret",
 	imports: ["encoding/base64", "encoding/json", "vela/kube"],
-	prelude: String.raw`#ExportCluster: definition.#Parameter & {type: string, default: ""}
-`,
+	prelude: {
+		"#ExportCluster": all(cue("definition.#Parameter"), {
+			type: cue("string"),
+			default: "",
+		}),
+	},
 	spec: {
 		description: "Export data to Kubernetes Secret in your workflow.",
 		category: "Resource Management",
@@ -30,41 +34,47 @@ console.log(define({
 }`).describe("Specify the docker data").optional(),
 		}),
 		run: {
-			secret: cue(String.raw`{
-	data: *params.data.value | {}
-	if params.kind.value == "docker-registry" && params.dockerRegistry.value != _|_ {
-		let registry = params.dockerRegistry.value
-		registryData: auths: "\(registry.server)": {
-			username: registry.username
-			password: registry.password
-			auth:     base64.Encode(null, "\(registry.username):\(registry.password)")
-		}
-		data: ".dockerconfigjson": json.Marshal(registryData)
-	}
-	apply: kube.#Apply & {
-		$params: {
-			value: {
-				apiVersion: "v1"
-				kind:       "Secret"
-				if params.type.value == _|_ && params.kind.value == "docker-registry" {
-					type: "kubernetes.io/dockerconfigjson"
-				}
-				if params.type.value != _|_ {
-					type: params.type.value
-				}
-				metadata: {
-					namespace: *context.namespace | string
-					name:      params.secretName.value
-					if params.namespace.value != _|_ {
-						namespace: params.namespace.value
-					}
-				}
-				stringData: data
-			}
-			cluster: params.cluster.value
-		}
+			secret: {
+				data: cue("*params.data.value | {}"),
+				[If(and(eq(p.kind, "docker-registry"), p.dockerRegistry.isSet()))]: {
+					[Let("registry")]: p.dockerRegistry,
+					registryData: {
+						auths: cue(String.raw`{
+	"\(registry.server)": {
+		username: registry.username
+		password: registry.password
+		auth:     base64.Encode(null, "\(registry.username):\(registry.password)")
 	}
 }`),
+					},
+					data: {
+						".dockerconfigjson": cue("json.Marshal(registryData)"),
+					},
+				},
+				apply: all(cue("kube.#Apply"), {
+					$params: {
+						value: {
+							apiVersion: "v1",
+							kind: "Secret",
+							[If(and(not(p.type.isSet()), eq(p.kind, "docker-registry")))]: {
+								type: "kubernetes.io/dockerconfigjson",
+							},
+							[If(p.type.isSet())]: {
+								type: p.type,
+							},
+							metadata: {
+								namespace: cue("*context.namespace | string"),
+								name: p.secretName,
+								[If(p.namespace.isSet())]: {
+									namespace: p.namespace,
+								},
+							},
+							stringData: cue("data"),
+						},
+						cluster: p.cluster,
+					},
+				}),
+			},
 		},
 	},
 }));

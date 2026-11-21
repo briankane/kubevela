@@ -7,13 +7,14 @@ const ctx = context();
 console.log(define({
 	kind: "trait",
 	name: "k8s-update-strategy",
-	prelude: String.raw`// The rolling update bounds, each defaulted when left out.
-#Rolling: {
-	maxSurge:       *"25%" | string
-	maxUnavailable: *"25%" | string
-	partition:      *0 | int
-}
-`,
+	prelude: {
+		// The rolling update bounds, each defaulted when left out.
+		"#Rolling": {
+			maxSurge: cue("*\"25%\" | string"),
+			maxUnavailable: cue("*\"25%\" | string"),
+			partition: cue("*0 | int"),
+		},
+	},
 	spec: {
 		description: "Set k8s update strategy for Deployment/DaemonSet/StatefulSet",
 		alias: "",
@@ -39,41 +40,43 @@ console.log(define({
 		[Let("target")]: p.targetKind,
 		[Let("rolling")]: cue("#Rolling \u0026 {if s.rollingStrategy != _|_ {s.rollingStrategy}}"),
 		patch: {
-			spec: cue(String.raw`{
-	if target == "Deployment" && s.type != "OnDelete" {
-		// +patchStrategy=retainKeys
-		strategy: {
-			type: s.type
-			if s.type == "RollingUpdate" {
-				rollingUpdate: {
-					maxSurge:       rolling.maxSurge
-					maxUnavailable: rolling.maxUnavailable
-				}
-			}
-		}
-	}
-	if target == "StatefulSet" && s.type != "Recreate" {
-		// +patchStrategy=retainKeys
-		updateStrategy: {
-			type: s.type
-			if s.type == "RollingUpdate" {
-				rollingUpdate: partition: rolling.partition
-			}
-		}
-	}
-	if target == "DaemonSet" && s.type != "Recreate" {
-		// +patchStrategy=retainKeys
-		updateStrategy: {
-			type: s.type
-			if s.type == "RollingUpdate" {
-				rollingUpdate: {
-					maxSurge:       rolling.maxSurge
-					maxUnavailable: rolling.maxUnavailable
-				}
-			}
-		}
-	}
-}`),
+			spec: {
+				[If(and(eq(cue("target"), "Deployment"), ne(cue("s.type"), "OnDelete")))]: {
+					[Doc("strategy")]: "+patchStrategy=retainKeys",
+					strategy: {
+						type: cue("s.type"),
+						[If(eq(cue("s.type"), "RollingUpdate"))]: {
+							rollingUpdate: {
+								maxSurge: cue("rolling.maxSurge"),
+								maxUnavailable: cue("rolling.maxUnavailable"),
+							},
+						},
+					},
+				},
+				[If(and(eq(cue("target"), "StatefulSet"), ne(cue("s.type"), "Recreate")))]: {
+					[Doc("updateStrategy")]: "+patchStrategy=retainKeys",
+					updateStrategy: {
+						type: cue("s.type"),
+						[If(eq(cue("s.type"), "RollingUpdate"))]: {
+							rollingUpdate: {
+								partition: cue("rolling.partition"),
+							},
+						},
+					},
+				},
+				[If(and(eq(cue("target"), "DaemonSet"), ne(cue("s.type"), "Recreate")))]: {
+					[Doc("updateStrategy")]: "+patchStrategy=retainKeys",
+					updateStrategy: {
+						type: cue("s.type"),
+						[If(eq(cue("s.type"), "RollingUpdate"))]: {
+							rollingUpdate: {
+								maxSurge: cue("rolling.maxSurge"),
+								maxUnavailable: cue("rolling.maxUnavailable"),
+							},
+						},
+					},
+				},
+			},
 		},
 	},
 }));

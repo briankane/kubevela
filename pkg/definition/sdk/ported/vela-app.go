@@ -28,13 +28,13 @@ func VelaApp() ([]byte, error) {
 		Kind:    "source",
 		Name:    "vela-app",
 		Imports: []string{"vela/kube"},
-		Prelude: `#ApplicationKind: {
-	apiVersion: "core.oam.dev/v1beta1"
-	kind:       "Application"
-}
-
-// An Application by name and namespace, as kube.#Get takes it.
-#Application: {
+		Prelude: sdk.Obj{
+			{"#ApplicationKind", sdk.Obj{
+				{"apiVersion", "core.oam.dev/v1beta1"},
+				{"kind", "Application"},
+			}},
+			// An Application by name and namespace, as kube.#Get takes it.
+			{"#Application", sdk.Raw(`{
 	#ApplicationKind
 	#name:      string
 	#namespace: string
@@ -42,38 +42,40 @@ func VelaApp() ([]byte, error) {
 		name:      #name
 		namespace: #namespace
 	}
-}
-
-// The cluster an Application's service entry is placed in, the hub reporting none.
-#ClusterOf: {
-	#service: _
-	out: [if (*#service.cluster | "") != "" {*#service.cluster | ""}, "local"][0]
-}
-
-// A source reporting live status: kept for a minute, and never served stale.
-let LiveStatus = definition.#Source & {
-	storage: {storageTTL: "1m", onStaleFailure: "fail"}
-}
-`,
+}`)},
+			// The cluster an Application's service entry is placed in, the hub reporting none.
+			{"#ClusterOf", sdk.Obj{
+				{"#service", sdk.Raw("_")},
+				{"out", sdk.Raw("[if (*#service.cluster | \"\") != \"\" {*#service.cluster | \"\"}, \"local\"][0]")},
+			}},
+			// A source reporting live status: kept for a minute, and never served stale.
+			{sdk.Let("LiveStatus"), sdk.All(sdk.Raw("definition.#Source"), sdk.Obj{
+				{"storage", sdk.Obj{
+					{"storageTTL", "1m"},
+					{"onStaleFailure", "fail"},
+				}},
+			})},
+		},
 		Spec: sdk.All(sdk.Raw("LiveStatus"), sdk.Obj{
 			{"description", "The status of another KubeVela Application - phase, overall health, workflow state, and per-component status broken down by the cluster each is placed in. Status only; never its spec."},
-			{"schema", sdk.Raw(`{
-	name:      string
-	namespace: string
-	phase:     string
-	healthy:   bool
-	revision?: string
-	workflow?: {
-		mode:       string
-		phase:      string
-		suspend:    bool
-		terminated: bool
-		finished:   bool
-		message:    string
-	}
-	components: [...string]
-	clusters: [...string]
-	services: [string]: {
+			{"schema", sdk.Obj{
+				{"name", sdk.Raw("string")},
+				{"namespace", sdk.Raw("string")},
+				{"phase", sdk.Raw("string")},
+				{"healthy", sdk.Raw("bool")},
+				{"revision?", sdk.Raw("string")},
+				{"workflow?", sdk.Obj{
+					{"mode", sdk.Raw("string")},
+					{"phase", sdk.Raw("string")},
+					{"suspend", sdk.Raw("bool")},
+					{"terminated", sdk.Raw("bool")},
+					{"finished", sdk.Raw("bool")},
+					{"message", sdk.Raw("string")},
+				}},
+				{"components", sdk.Raw("[...string]")},
+				{"clusters", sdk.Raw("[...string]")},
+				{"services", sdk.Raw(`{
+	[string]: {
 		healthy: bool
 		clusters: [string]: {
 			healthy:   bool
@@ -82,63 +84,71 @@ let LiveStatus = definition.#Source & {
 		}
 	}
 }`)},
+			}},
 			{"params", sdk.Decl(sdk.Obj{
 				{"name", sdk.String().Describe("Name of the Application to read")},
 				{"namespace", sdk.String().Describe("Namespace it lives in. Defaults to the consuming Application's own.").Optional()},
 			})},
 			{"run", sdk.Obj{
 				{"_ns", sdk.Raw("*params.namespace.value | context.namespace")},
-				{"_app", sdk.Raw(`kube.#Get & {
-	$params: resource: #Application & {#name: params.name.value, #namespace: _ns}
-}`)},
+				{"_app", sdk.All(sdk.Raw("kube.#Get"), sdk.Obj{
+					{"$params", sdk.Obj{
+						{"resource", sdk.All(sdk.Raw("#Application"), sdk.Obj{
+							{"#name", sdk.P("name")},
+							{"#namespace", sdk.Raw("_ns")},
+						})},
+					}},
+				})},
 				{"_status", sdk.Raw("*_app.$returns.status | {}")},
 				{"_services", sdk.Raw("*_status.services | []")},
-				{"_placed", sdk.Raw(`[for s in _services {
-	name: s.name
-	cluster: (#ClusterOf & {#service: s}).out
-	healthy:   s.healthy
-	message:   *s.message | ""
-	namespace: *s.namespace | ""
-}]`)},
+				{"_placed", sdk.Arr{
+					sdk.Each(sdk.For("s", sdk.Raw("_services")), sdk.Obj{
+						{"name", sdk.Raw("s.name")},
+						{"cluster", sdk.Raw("(#ClusterOf & {#service: s}).out")},
+						{"healthy", sdk.Raw("s.healthy")},
+						{"message", sdk.Raw("*s.message | \"\"")},
+						{"namespace", sdk.Raw("*s.namespace | \"\"")},
+					}),
+				}},
 				{"_names", sdk.Raw("[for n in {for p in _placed {\"\\(p.name)\": p.name}} {n}]")},
 				{"_clusters", sdk.Raw("[for c in {for p in _placed {\"\\(p.cluster)\": p.cluster}} {c}]")},
-				{"output", sdk.Raw(`{
-	name:      params.name.value
-	namespace: _ns
-	phase:     *_status.status | "unknown"
-	healthy: len(_services) > 0 && len([for s in _services if !s.healthy {s}]) == 0
-	if _status.latestRevision != _|_ {
-		revision: _status.latestRevision.name
-	}
-	if _status.workflow != _|_ {
-		workflow: {
-			mode:       *_status.workflow.mode | ""
-			phase:      *_status.workflow.status | "unknown"
-			suspend:    *_status.workflow.suspend | false
-			terminated: *_status.workflow.terminated | false
-			finished:   *_status.workflow.finished | false
-			message:    *_status.workflow.message | ""
-		}
-	}
-	components: _names
-	clusters:   _clusters
-	services: {
-		for n in _names {
-			"\(n)": {
-				healthy: len([for p in _placed if p.name == n if !p.healthy {p}]) == 0
-				clusters: {
-					for p in _placed if p.name == n {
-						"\(p.cluster)": {
-							healthy:   p.healthy
-							message:   p.message
-							namespace: p.namespace
-						}
+				{"output", sdk.Obj{
+					{"name", sdk.P("name")},
+					{"namespace", sdk.Raw("_ns")},
+					{"phase", sdk.Raw("*_status.status | \"unknown\"")},
+					{"healthy", sdk.And(sdk.Raw("(len(_services) > 0)"), sdk.Eq(sdk.Raw("len([for s in _services if !s.healthy {s}])"), 0))},
+					{sdk.If(sdk.Raw("_status.latestRevision").IsSet()), sdk.Obj{
+						{"revision", sdk.Raw("_status.latestRevision.name")},
+					}},
+					{sdk.If(sdk.Raw("_status.workflow").IsSet()), sdk.Obj{
+						{"workflow", sdk.Obj{
+							{"mode", sdk.Raw("*_status.workflow.mode | \"\"")},
+							{"phase", sdk.Raw("*_status.workflow.status | \"unknown\"")},
+							{"suspend", sdk.Raw("*_status.workflow.suspend | false")},
+							{"terminated", sdk.Raw("*_status.workflow.terminated | false")},
+							{"finished", sdk.Raw("*_status.workflow.finished | false")},
+							{"message", sdk.Raw("*_status.workflow.message | \"\"")},
+						}},
+					}},
+					{"components", sdk.Raw("_names")},
+					{"clusters", sdk.Raw("_clusters")},
+					{"services", sdk.Raw(`{
+	for n in _names {
+		"\(n)": {
+			healthy: len([for p in _placed if p.name == n if !p.healthy {p}]) == 0
+			clusters: {
+				for p in _placed if p.name == n {
+					"\(p.cluster)": {
+						healthy:   p.healthy
+						message:   p.message
+						namespace: p.namespace
 					}
 				}
 			}
 		}
 	}
 }`)},
+				}},
 			}},
 		}),
 	})

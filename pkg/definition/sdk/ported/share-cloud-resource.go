@@ -28,25 +28,32 @@ func ShareCloudResource() ([]byte, error) {
 		Kind:    "workflow-step",
 		Name:    "share-cloud-resource",
 		Imports: []string{"vela/op"},
-		Prelude: `// The env-binding policy and env a cloud resource is delivered through.
-#EnvBindingParams: definition.#Params & {
-	policy: {type: string, default: "", description: "Declare the name of the env-binding policy, if empty, the first env-binding policy will be used"}
-	env: {type: string, required: true, description: "Declare the name of the env in policy"}
-}
-
-// The Application the step runs in.
-#ThisApp: {
+		Prelude: sdk.Obj{
+			// The env-binding policy and env a cloud resource is delivered through.
+			{"#EnvBindingParams", sdk.All(sdk.Raw("definition.#Params"), sdk.Obj{
+				{"policy", sdk.Obj{
+					{"type", sdk.Raw("string")},
+					{"default", ""},
+					{"description", "Declare the name of the env-binding policy, if empty, the first env-binding policy will be used"},
+				}},
+				{"env", sdk.Obj{
+					{"type", sdk.Raw("string")},
+					{"required", true},
+					{"description", "Declare the name of the env in policy"},
+				}},
+			})},
+			// The Application the step runs in.
+			{"#ThisApp", sdk.Raw(`{
 	namespace: context.namespace
 	name:      context.name
 	...
-}
-
-let CloudResourceStep = definition.#WorkflowStep & {
-	category: "Application Delivery"
-	scope:    "Application"
-	params:   #EnvBindingParams
-}
-`,
+}`)},
+			{sdk.Let("CloudResourceStep"), sdk.All(sdk.Raw("definition.#WorkflowStep"), sdk.Obj{
+				{"category", "Application Delivery"},
+				{"scope", "Application"},
+				{"params", sdk.Raw("#EnvBindingParams")},
+			})},
+		},
 		Spec: sdk.All(sdk.Raw("CloudResourceStep"), sdk.Obj{
 			{"description", "Sync secrets created by terraform component to runtime clusters so that runtime clusters can share the created cloud resource."},
 			{"params", sdk.Decl(sdk.Obj{
@@ -56,11 +63,11 @@ let CloudResourceStep = definition.#WorkflowStep & {
 }]`).Describe("Declare the location to bind")},
 			})},
 			{"run", sdk.Obj{
-				{"app", sdk.Raw(`op.#ShareCloudResource & #ThisApp & {
-	env:        params.env.value
-	policy:     params.policy.value
-	placements: params.placements.value
-}`)},
+				{"app", sdk.All(sdk.Raw("op.#ShareCloudResource"), sdk.Raw("#ThisApp"), sdk.Obj{
+					{"env", sdk.P("env")},
+					{"policy", sdk.P("policy")},
+					{"placements", sdk.P("placements")},
+				})},
 			}},
 		}),
 	})

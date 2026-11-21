@@ -28,12 +28,13 @@ func Deploy() ([]byte, error) {
 		Kind:    "workflow-step",
 		Name:    "deploy",
 		Imports: []string{"vela/builtin", "vela/multicluster"},
-		Prelude: `// A step delivering the Application's own components.
-let DeliveryStep = definition.#WorkflowStep & {
-	category: "Application Delivery"
-	scope:    "Application"
-}
-`,
+		Prelude: sdk.Obj{
+			// A step delivering the Application's own components.
+			{sdk.Let("DeliveryStep"), sdk.All(sdk.Raw("definition.#WorkflowStep"), sdk.Obj{
+				{"category", "Application Delivery"},
+				{"scope", "Application"},
+			})},
+		},
 		Spec: sdk.All(sdk.Raw("DeliveryStep"), sdk.Obj{
 			{"description", "A powerful and unified deploy step for components multi-cluster delivery with policies."},
 			{"params", sdk.Decl(sdk.Obj{
@@ -42,18 +43,22 @@ let DeliveryStep = definition.#WorkflowStep & {
 				{"parallelism", sdk.Int().Describe("Maximum number of concurrent delivered components.").Default(5)},
 				{"ignoreTerraformComponent", sdk.Bool().Describe("If set false, this step will apply the components with the terraform workload.").Default(true)},
 			})},
-			{"run", sdk.Raw(`{
-	if params.auto.value == false {
-		suspend: builtin.#Suspend & {$params: message: "Waiting approval to the deploy step \"\(context.stepName)\""}
-	}
-	deploy: multicluster.#Deploy & {
-		$params: {
-			policies:                 params.policies.value
-			parallelism:              params.parallelism.value
-			ignoreTerraformComponent: params.ignoreTerraformComponent.value
-		}
-	}
-}`)},
+			{"run", sdk.Obj{
+				{sdk.If(sdk.Eq(sdk.P("auto"), false)), sdk.Obj{
+					{"suspend", sdk.All(sdk.Raw("builtin.#Suspend"), sdk.Obj{
+						{"$params", sdk.Obj{
+							{"message", sdk.Raw("\"Waiting approval to the deploy step \\\"\\(context.stepName)\\\"\"")},
+						}},
+					})},
+				}},
+				{"deploy", sdk.All(sdk.Raw("multicluster.#Deploy"), sdk.Obj{
+					{"$params", sdk.Obj{
+						{"policies", sdk.P("policies")},
+						{"parallelism", sdk.P("parallelism")},
+						{"ignoreTerraformComponent", sdk.P("ignoreTerraformComponent")},
+					}},
+				})},
+			}},
 		}),
 	})
 }

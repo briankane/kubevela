@@ -16,19 +16,26 @@ print(define(
 			"namespace": raw_param("#ConfigNamespace"),
 		}),
 		"run": {
-			"output": cue(r'''config.#ListConfig & {
-	$params: {
-		template:  params.template.value
-		namespace: params.namespace.value
-	}
-}'''),
+			"output": all_of(cue("config.#ListConfig"), {
+				"$params": {
+					"template": p.template,
+					"namespace": p.namespace,
+				},
+			}),
 		},
 	}),
 	imports=["vela/config"],
-	prelude=r'''// A default read from the context is not concrete when the schema is
-// published, so required keeps the parameter listed as required there.
-#ConfigNamespace: definition.#Parameter & {type: string, default: context.namespace, required: true, description: "Specify the namespace of the config."}
-
-let ConfigStep = definition.#WorkflowStep & {category: "Config Management"}
-''',
+	prelude={
+		# A default read from the context is not concrete when the schema is
+		# published, so required keeps the parameter listed as required there.
+		"#ConfigNamespace": all_of(cue("definition.#Parameter"), {
+			"type": cue("string"),
+			"default": ctx.namespace,
+			"required": True,
+			"description": "Specify the namespace of the config.",
+		}),
+		Let("ConfigStep"): all_of(cue("definition.#WorkflowStep"), {
+			"category": "Config Management",
+		}),
+	},
 ))

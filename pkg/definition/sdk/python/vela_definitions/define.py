@@ -125,6 +125,7 @@ def decl(params: Dict[str, Any]) -> Dict[str, Any]:
     return out
 
 
-def define(kind: str, name: str, spec: Any, imports: Sequence[str] = (), prelude: str = "") -> str:
-    """The document of a definition of any role."""
-    return json.dumps({"kind": kind, "name": name, "imports": list(imports), "prelude": prelude, "spec": _publish(spec)})
+def define(kind: str, name: str, spec: Any, imports: Sequence[str] = (), prelude: Any = "") -> str:
+    """The document of a definition of any role: prelude is the fields the spec
+    shares, such as #definitions, built like the spec or written as CUE."""
+    return json.dumps({"kind": kind, "name": name, "imports": list(imports), "prelude": prelude if isinstance(prelude, str) else _publish(prelude), "spec": _publish(spec)})

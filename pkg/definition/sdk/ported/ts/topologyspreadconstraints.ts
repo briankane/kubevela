@@ -7,22 +7,24 @@ const ctx = context();
 console.log(define({
 	kind: "trait",
 	name: "topologyspreadconstraints",
-	prelude: String.raw`// A trait patching the pod template of the common pod-owning workloads, which
-// restarts their pods.
-let PodTrait = definition.#Trait & {
-	podDisruptive: true
-	appliesTo: *["deployments.apps", "statefulsets.apps", "daemonsets.apps", "jobs.batch"] | [...string]
-}
-
-#LabelSelector: {
-	matchLabels?: [string]: string
-	matchExpressions?: [...{
-		key:      string
-		operator: *"In" | "NotIn" | "Exists" | "DoesNotExist"
-		values?: [...string]
-	}]
-}
-`,
+	prelude: {
+		// A trait patching the pod template of the common pod-owning workloads, which
+		// restarts their pods.
+		[Let("PodTrait")]: all(cue("definition.#Trait"), {
+			podDisruptive: true,
+			appliesTo: cue("*[\"deployments.apps\", \"statefulsets.apps\", \"daemonsets.apps\", \"jobs.batch\"] | [...string]"),
+		}),
+		"#LabelSelector": {
+			"matchLabels?": cue(String.raw`{
+	[string]: string
+}`),
+			"matchExpressions?": cue(String.raw`[...{
+	key:      string
+	operator: *"In" | "NotIn" | "Exists" | "DoesNotExist"
+	values?: [...string]
+}]`),
+		},
+	},
 	spec: all(cue("PodTrait"), {
 		description: "Add topology spread constraints hooks for every container of K8s pod for your workload which follows the pod spec in path 'spec.template'.",
 		params: decl({

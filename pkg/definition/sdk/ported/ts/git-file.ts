@@ -8,18 +8,19 @@ console.log(define({
 	kind: "source",
 	name: "git-file",
 	imports: ["encoding/json", "encoding/yaml", "strings", "vela/registry"],
-	prelude: String.raw`// Text decoded as JSON or YAML when it is marked as such, and kept as a string otherwise.
-#Decoded: {
-	#text: string
-	#json: bool
-	#yaml: bool
-	out: [
-		if #json {json.Unmarshal(#text)},
-		if #yaml {yaml.Unmarshal(#text)},
-		#text,
-	][0]
-}
-`,
+	prelude: {
+		// Text decoded as JSON or YAML when it is marked as such, and kept as a string otherwise.
+		"#Decoded": {
+			"#text": cue("string"),
+			"#json": cue("bool"),
+			"#yaml": cue("bool"),
+			out: cue(String.raw`[
+	if #json {json.Unmarshal(#text)},
+	if #yaml {yaml.Unmarshal(#text)},
+	#text,
+][0]`),
+		},
+	},
 	spec: {
 		description: "Reads a file from a registry configured in this cluster, optionally at a given branch or tag. YAML and JSON are parsed; anything else comes back as a string.",
 		schema: {
@@ -37,15 +38,15 @@ console.log(define({
 			"required": t.bool().describe("Fail resolution when the file is absent. Set false to read an optional file, which then resolves with found: false and content: null.").default(true),
 		}),
 		run: {
-			_file: cue(String.raw`registry.#ReadFile & {
-	$params: {
-		registry: params.registry.value
-		path:     params.path.value
-		if params.ref.value != _|_ {
-			ref: params.ref.value
-		}
-	}
-}`),
+			_file: all(cue("registry.#ReadFile"), {
+				$params: {
+					registry: p.registry,
+					path: p.path,
+					[If(p.ref.isSet())]: {
+						ref: p.ref,
+					},
+				},
+			}),
 			errs: cue(String.raw`[if params.required.value && !_file.$returns.found {
 	"required file \"\(params.path.value)\" is not in registry \"\(params.registry.value)\"; set required: false to read it as an optional file"
 }]`),

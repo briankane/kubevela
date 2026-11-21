@@ -41,61 +41,64 @@ func CollectServiceEndpoints() ([]byte, error) {
 				{"protocal", sdk.Enum("http", "https").Describe("The protocal of endpoint url").Default("http")},
 			})},
 			{"run", sdk.Obj{
-				{"collect", sdk.Raw(`query.#CollectServiceEndpoints & {
-	$params: app: {
-		name:      params.name.value
-		namespace: params.namespace.value
-		filter: {
-			if params.components.value != _|_ {
-				components: params.components.value
-			}
-		}
+				{"collect", sdk.All(sdk.Raw("query.#CollectServiceEndpoints"), sdk.Obj{
+					{"$params", sdk.Obj{
+						{"app", sdk.Obj{
+							{"name", sdk.P("name")},
+							{"namespace", sdk.P("namespace")},
+							{"filter", sdk.Obj{
+								{sdk.If(sdk.P("components").IsSet()), sdk.Obj{
+									{"components", sdk.P("components")},
+								}},
+							}},
+						}},
+					}},
+				})},
+				{"outputs", sdk.Obj{
+					{"eps_port_name_filtered", sdk.Raw("*[] | [...]")},
+					{sdk.If(sdk.Not(sdk.P("portName").IsSet())), sdk.Obj{
+						{"eps_port_name_filtered", sdk.Raw("collect.$returns.list")},
+					}},
+					{sdk.If(sdk.P("portName").IsSet()), sdk.Obj{
+						{"eps_port_name_filtered", sdk.Raw("[for ep in collect.$returns.list if params.portName.value == ep.endpoint.portName {ep}]")},
+					}},
+					{"eps_port_filtered", sdk.Raw("*[] | [...]")},
+					{sdk.If(sdk.Not(sdk.P("port").IsSet())), sdk.Obj{
+						{"eps_port_filtered", sdk.Raw("eps_port_name_filtered")},
+					}},
+					{sdk.If(sdk.P("port").IsSet()), sdk.Obj{
+						{"eps_port_filtered", sdk.Raw("[for ep in eps_port_name_filtered if params.port.value == ep.endpoint.port {ep}]")},
+					}},
+					{"eps", sdk.Raw("eps_port_filtered")},
+					{"endpoints", sdk.Raw("*[] | [...]")},
+					{sdk.If(sdk.P("outer").IsSet()), sdk.Obj{
+						{"tmps", sdk.Raw(`[for ep in eps {
+	ep
+	if ep.endpoint.inner == _|_ {
+		outer: true
 	}
-}`)},
-				{"outputs", sdk.Raw(`{
-	eps_port_name_filtered: *[] | [...]
-	if params.portName.value == _|_ {
-		eps_port_name_filtered: collect.$returns.list
+	if ep.endpoint.inner != _|_ {
+		outer: !ep.endpoint.inner
 	}
-	if params.portName.value != _|_ {
-		eps_port_name_filtered: [for ep in collect.$returns.list if params.portName.value == ep.endpoint.portName {ep}]
-	}
-
-	eps_port_filtered: *[] | [...]
-	if params.port.value == _|_ {
-		eps_port_filtered: eps_port_name_filtered
-	}
-	if params.port.value != _|_ {
-		eps_port_filtered: [for ep in eps_port_name_filtered if params.port.value == ep.endpoint.port {ep}]
-	}
-	eps: eps_port_filtered
-	endpoints: *[] | [...]
-	if params.outer.value != _|_ {
-		tmps: [for ep in eps {
-			ep
-			if ep.endpoint.inner == _|_ {
-				outer: true
-			}
-			if ep.endpoint.inner != _|_ {
-				outer: !ep.endpoint.inner
-			}
-		}]
-		endpoints: [for ep in tmps if (!params.outer.value || ep.outer) {ep}]
-	}
-	if params.outer.value == _|_ {
-		endpoints: eps_port_filtered
-	}
-}`)},
-				{"wait", sdk.Raw(`builtin.#ConditionalWait & {
-	$params: continue: len(outputs.endpoints) > 0
-}`)},
-				{"value", sdk.Raw(`{
-	if len(outputs.endpoints) > 0 {
-		endpoint: outputs.endpoints[0].endpoint
-		_portStr: strconv.FormatInt(endpoint.port, 10)
-		url:      "\(params.protocal.value)://\(endpoint.host):\(_portStr)"
-	}
-}`)},
+}]`)},
+						{"endpoints", sdk.Raw("[for ep in tmps if (!params.outer.value || ep.outer) {ep}]")},
+					}},
+					{sdk.If(sdk.Not(sdk.P("outer").IsSet())), sdk.Obj{
+						{"endpoints", sdk.Raw("eps_port_filtered")},
+					}},
+				}},
+				{"wait", sdk.All(sdk.Raw("builtin.#ConditionalWait"), sdk.Obj{
+					{"$params", sdk.Obj{
+						{"continue", sdk.Raw("len(outputs.endpoints) > 0")},
+					}},
+				})},
+				{"value", sdk.Obj{
+					{sdk.If(sdk.Raw("len(outputs.endpoints) > 0")), sdk.Obj{
+						{"endpoint", sdk.Raw("outputs.endpoints[0].endpoint")},
+						{"_portStr", sdk.Raw("strconv.FormatInt(endpoint.port, 10)")},
+						{"url", sdk.Raw("\"\\(params.protocal.value)://\\(endpoint.host):\\(_portStr)\"")},
+					}},
+				}},
 			}},
 		},
 	})

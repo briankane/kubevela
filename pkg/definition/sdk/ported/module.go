@@ -28,44 +28,48 @@ func Module() ([]byte, error) {
 		Kind:    "component",
 		Name:    "module",
 		Imports: []string{"vela/module"},
-		Prelude: `// #OwnedAppStatus reports the owned Application's health: Ready:<healthy>/<total>
-// of its components, the shape webservice reports, naming the first failing one.
-#OwnedAppStatus: definition.#Status & {
-	let st = context.output.status
-	let phase = [if st.status != _|_ {st.status}, ""][0]
-	let services = [if st.services != _|_ {st.services}, []][0]
-	let unhealthy = [for s in services if !s.healthy {s}]
-	let first = [if len(unhealthy) > 0 if unhealthy[0].name != _|_ {unhealthy[0].name}, ""][0]
-	let reason = [
-		if len(unhealthy) > 0 {" \(first) unhealthy"},
-		if phase != "running" && phase != "" {" \(phase)"},
-		"",
-	][0]
-	healthy: phase == "running" && len(unhealthy) == 0
-	// With nothing to count yet, the phase is all there is to report.
-	message: [
-		if len(services) > 0 {"Ready:\(len(services)-len(unhealthy))/\(len(services))\(reason)"},
-		if phase == "" {"pending"},
-		phase,
-	][0]
-}
-
-#Placement: {
-	clusters?: [...string]
-	clusterLabelSelector?: [string]: string
-	allowEmpty?: bool
-}
-
-// Registry is a component rendering an owned Application. What it renders can
-// change while the properties stay the same (a new tag, or a tag re-pushed), so
-// every workflow run applies it again.
-let Registry = definition.#Component & {
-	annotations: "definition.oam.dev/redispatch-on-workflow-run": "true"
-
-	workload: type: "autodetects.core.oam.dev"
-	status: #OwnedAppStatus
-}
-`,
+		Prelude: sdk.Obj{
+			// #OwnedAppStatus reports the owned Application's health: Ready:<healthy>/<total>
+			// of its components, the shape webservice reports, naming the first failing one.
+			{"#OwnedAppStatus", sdk.All(sdk.Raw("definition.#Status"), sdk.Obj{
+				{sdk.Let("st"), ctx.Get("output").Get("status")},
+				{sdk.Let("phase"), sdk.Raw("[if st.status != _|_ {st.status}, \"\"][0]")},
+				{sdk.Let("services"), sdk.Raw("[if st.services != _|_ {st.services}, []][0]")},
+				{sdk.Let("unhealthy"), sdk.Raw("[for s in services if !s.healthy {s}]")},
+				{sdk.Let("first"), sdk.Raw("[if len(unhealthy) > 0 if unhealthy[0].name != _|_ {unhealthy[0].name}, \"\"][0]")},
+				{sdk.Let("reason"), sdk.Raw(`[
+	if len(unhealthy) > 0 {" \(first) unhealthy"},
+	if phase != "running" && phase != "" {" \(phase)"},
+	"",
+][0]`)},
+				{"healthy", sdk.And(sdk.Eq(sdk.Raw("phase"), "running"), sdk.Eq(sdk.Raw("len(unhealthy)"), 0))},
+				// With nothing to count yet, the phase is all there is to report.
+				{"message", sdk.Raw(`[
+	if len(services) > 0 {"Ready:\(len(services)-len(unhealthy))/\(len(services))\(reason)"},
+	if phase == "" {"pending"},
+	phase,
+][0]`)},
+			})},
+			{"#Placement", sdk.Obj{
+				{"clusters?", sdk.Raw("[...string]")},
+				{"clusterLabelSelector?", sdk.Raw(`{
+	[string]: string
+}`)},
+				{"allowEmpty?", sdk.Raw("bool")},
+			}},
+			// Registry is a component rendering an owned Application. What it renders can
+			// change while the properties stay the same (a new tag, or a tag re-pushed), so
+			// every workflow run applies it again.
+			{sdk.Let("Registry"), sdk.All(sdk.Raw("definition.#Component"), sdk.Obj{
+				{"annotations", sdk.Obj{
+					{"definition.oam.dev/redispatch-on-workflow-run", "true"},
+				}},
+				{"workload", sdk.Obj{
+					{"type", "autodetects.core.oam.dev"},
+				}},
+				{"status", sdk.Raw("#OwnedAppStatus")},
+			})},
+		},
 		Spec: sdk.All(sdk.Raw("Registry"), sdk.Obj{
 			{"description", "Install a module: fetch it and render its owned Application"},
 			{"params", sdk.Decl(sdk.Obj{
@@ -75,19 +79,23 @@ let Registry = definition.#Component & {
 				{"placement", sdk.CueType("#Placement").Describe("Where objects marked runtime are installed. Unmarked objects and\ndefinitions stay on the hub. Set clusters or clusterLabelSelector.").Optional()},
 				{"namespace", sdk.CueType("_").Optional().Removed("namespace is no longer accepted: a module's definitions install into the namespace of the Application that installs it")},
 			})},
+			// The definitions install into the namespace of the Application installing
+			// the module. An owned addon Application lives in vela-system, so it carries
+			// the installing namespace in an annotation, honoured only there.
 			{sdk.Let("fromAddon"), sdk.And(ctx.Get("appLabels").Get("addons.oam.dev/name").IsSet(), ctx.Get("appAnnotations").Get("modules.oam.dev/install-namespace").IsSet())},
 			{"_namespace", sdk.Raw("[if fromAddon {context.appAnnotations[\"modules.oam.dev/install-namespace\"]}, context.namespace][0]")},
-			{"_render", sdk.Raw(`module.#Render & {
-	$params: {
-		module:    params.module.value
-		registry:  params.registry.value
-		namespace: _namespace
-		version:   params.version.value
-		if params.placement.value != _|_ {
-			placement: params.placement.value
-		}
-	}
-}`)},
+			// The provider checks placement, during admission too.
+			{"_render", sdk.All(sdk.Raw("module.#Render"), sdk.Obj{
+				{"$params", sdk.Obj{
+					{"module", sdk.P("module")},
+					{"registry", sdk.P("registry")},
+					{"namespace", sdk.Raw("_namespace")},
+					{"version", sdk.P("version")},
+					{sdk.If(sdk.P("placement").IsSet()), sdk.Obj{
+						{"placement", sdk.P("placement")},
+					}},
+				}},
+			})},
 			{"workload", sdk.Obj{
 				{"resource", sdk.Raw("_render.$returns.application")},
 			}},

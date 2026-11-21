@@ -28,18 +28,19 @@ func GitFile() ([]byte, error) {
 		Kind:    "source",
 		Name:    "git-file",
 		Imports: []string{"encoding/json", "encoding/yaml", "strings", "vela/registry"},
-		Prelude: `// Text decoded as JSON or YAML when it is marked as such, and kept as a string otherwise.
-#Decoded: {
-	#text: string
-	#json: bool
-	#yaml: bool
-	out: [
-		if #json {json.Unmarshal(#text)},
-		if #yaml {yaml.Unmarshal(#text)},
-		#text,
-	][0]
-}
-`,
+		Prelude: sdk.Obj{
+			// Text decoded as JSON or YAML when it is marked as such, and kept as a string otherwise.
+			{"#Decoded", sdk.Obj{
+				{"#text", sdk.Raw("string")},
+				{"#json", sdk.Raw("bool")},
+				{"#yaml", sdk.Raw("bool")},
+				{"out", sdk.Raw(`[
+	if #json {json.Unmarshal(#text)},
+	if #yaml {yaml.Unmarshal(#text)},
+	#text,
+][0]`)},
+			}},
+		},
 		Spec: sdk.Obj{
 			{"description", "Reads a file from a registry configured in this cluster, optionally at a given branch or tag. YAML and JSON are parsed; anything else comes back as a string."},
 			{"schema", sdk.Obj{
@@ -57,15 +58,15 @@ func GitFile() ([]byte, error) {
 				{"required", sdk.Bool().Describe("Fail resolution when the file is absent. Set false to read an optional file, which then resolves with found: false and content: null.").Default(true)},
 			})},
 			{"run", sdk.Obj{
-				{"_file", sdk.Raw(`registry.#ReadFile & {
-	$params: {
-		registry: params.registry.value
-		path:     params.path.value
-		if params.ref.value != _|_ {
-			ref: params.ref.value
-		}
-	}
-}`)},
+				{"_file", sdk.All(sdk.Raw("registry.#ReadFile"), sdk.Obj{
+					{"$params", sdk.Obj{
+						{"registry", sdk.P("registry")},
+						{"path", sdk.P("path")},
+						{sdk.If(sdk.P("ref").IsSet()), sdk.Obj{
+							{"ref", sdk.P("ref")},
+						}},
+					}},
+				})},
 				{"errs", sdk.Raw(`[if params.required.value && !_file.$returns.found {
 	"required file \"\(params.path.value)\" is not in registry \"\(params.registry.value)\"; set required: false to read it as an optional file"
 }]`)},

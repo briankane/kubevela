@@ -40,32 +40,34 @@ func ExportData() ([]byte, error) {
 				{"topology", sdk.String().Describe("Specify the topology to export").Optional()},
 			})},
 			{"run", sdk.Obj{
-				{"object", sdk.Raw(`{
-	apiVersion: "v1"
-	kind:       params.kind.value
-	metadata: {
-		namespace: *context.namespace | string
-		name:      *context.name | string
-		if params.name.value != _|_ {
-			name: params.name.value
-		}
-		if params.namespace.value != _|_ {
-			namespace: params.namespace.value
-		}
-	}
-	if params.kind.value == "ConfigMap" {
-		data: params.data.value
-	}
-	if params.kind.value == "Secret" {
-		stringData: params.data.value
-	}
-}`)},
-				{"getPlacements", sdk.Raw(`op.#GetPlacementsFromTopologyPolicies & {
-	policies: *[] | [...string]
-	if params.topology.value != _|_ {
-		policies: [params.topology.value]
-	}
-}`)},
+				{"object", sdk.Obj{
+					{"apiVersion", "v1"},
+					{"kind", sdk.P("kind")},
+					{"metadata", sdk.Obj{
+						{"namespace", sdk.Raw("*context.namespace | string")},
+						{"name", sdk.Raw("*context.name | string")},
+						{sdk.If(sdk.P("name").IsSet()), sdk.Obj{
+							{"name", sdk.P("name")},
+						}},
+						{sdk.If(sdk.P("namespace").IsSet()), sdk.Obj{
+							{"namespace", sdk.P("namespace")},
+						}},
+					}},
+					{sdk.If(sdk.Eq(sdk.P("kind"), "ConfigMap")), sdk.Obj{
+						{"data", sdk.P("data")},
+					}},
+					{sdk.If(sdk.Eq(sdk.P("kind"), "Secret")), sdk.Obj{
+						{"stringData", sdk.P("data")},
+					}},
+				}},
+				{"getPlacements", sdk.All(sdk.Raw("op.#GetPlacementsFromTopologyPolicies"), sdk.Obj{
+					{"policies", sdk.Raw("*[] | [...string]")},
+					{sdk.If(sdk.P("topology").IsSet()), sdk.Obj{
+						{"policies", sdk.Arr{
+							sdk.P("topology"),
+						}},
+					}},
+				})},
 				{"apply", sdk.Raw(`{
 	for p in getPlacements.placements {
 		(p.cluster): kube.#Apply & {

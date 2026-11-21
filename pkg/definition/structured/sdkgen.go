@@ -40,11 +40,12 @@ type (
 	gAll   struct{ items []gNode }
 	gField struct {
 		kind fieldKind
-		key  string // a field's name, a let's name, or a clause as CUE
-		cond gNode  // fIf
-		vars string // fFor
-		src  gNode  // fFor
-		doc  []string
+		key  string   // a field's name, a let's name, or a clause as CUE
+		cond gNode    // fIf
+		vars string   // fFor
+		src  gNode    // fFor
+		doc  []string // markers, which the document carries
+		note []string // the rest of the doc comment, as the code's comment
 		val  gNode
 	}
 	// gEach is a list's element for each value a clause gives.
@@ -83,9 +84,10 @@ const (
 
 // sdkDef is a definition as the SDKs build it.
 type sdkDef struct {
-	kind, name, prelude string
-	imports             []string
-	spec                gNode
+	kind, name string
+	imports    []string
+	prelude    gNode // nil when there is none
+	spec       gNode
 }
 
 // readSDKDef reads one definition's source, as Split or LoadDir writes it.
@@ -136,13 +138,18 @@ func readSDKDef(src string) (*sdkDef, error) {
 	if d.kind, _, err = roleMarkers(role); err != nil {
 		return nil, err
 	}
-	if len(rest) > 0 {
-		if d.prelude, err = nodeText(&ast.File{Decls: rest}); err != nil {
-			return nil, err
-		}
-		d.prelude = strings.TrimSpace(d.prelude) + "\n"
-	}
 	c := &converter{alias: alias}
+	if len(rest) > 0 {
+		if o, ok := c.object(&ast.StructLit{Elts: rest}, false); ok {
+			d.prelude = o
+		} else {
+			t, err := nodeText(&ast.File{Decls: rest})
+			if err != nil {
+				return nil, err
+			}
+			d.prelude = gRaw{strings.TrimSpace(t) + "\n"}
+		}
+	}
 	var parts []gNode
 	for _, x := range conjuncts(def.Value) {
 		if sel, ok := x.(*ast.SelectorExpr); ok && isIdentNamed(sel.X, alias) {
@@ -258,6 +265,17 @@ func (c *converter) value(e ast.Expr) gNode {
 	case *ast.BinaryExpr:
 		_, bottomY := x.Y.(*ast.BottomLit)
 		switch {
+		case x.Op == token.AND:
+			var items []gNode
+			native := false
+			for _, p := range conjuncts(x) {
+				v := c.value(p)
+				native = native || !isRaw(v)
+				items = append(items, v)
+			}
+			if native {
+				return gAll{items}
+			}
 		case (x.Op == token.NEQ || x.Op == token.EQL) && bottomY:
 			if v := c.operand(x.X); boolish(v) {
 				set := gOp{"isSet", []gNode{v}}
@@ -375,15 +393,17 @@ func (c *converter) list(l *ast.ListLit) (gList, bool) {
 // clause is a comprehension's clauses as a field's key: one if or one for
 // read as SDK code, anything else as CUE.
 func (c *converter) clause(clauses []ast.Clause) (gField, bool) {
-	var texts []string
-	for _, cl := range clauses {
-		t, err := nodeText(cl)
-		if err != nil {
-			return gField{}, false
-		}
-		texts = append(texts, strings.TrimSpace(t))
+	// format prints a clause only inside a comprehension.
+	t, err := nodeText(&ast.ListLit{Elts: []ast.Expr{&ast.Comprehension{Clauses: clauses, Value: &ast.StructLit{}}}})
+	if err != nil {
+		return gField{}, false
 	}
-	f := gField{kind: fClause, key: strings.Join(texts, " ")}
+	text, ok := strings.CutSuffix(strings.TrimSpace(t), "{}]")
+	text = strings.TrimSpace(strings.TrimPrefix(text, "["))
+	if !ok || strings.Contains(text, "\n") {
+		return gField{}, false
+	}
+	f := gField{kind: fClause, key: strings.TrimSpace(text)}
 	if len(clauses) == 1 {
 		switch x := clauses[0].(type) {
 		case *ast.IfClause:
@@ -405,14 +425,21 @@ func (c *converter) object(s *ast.StructLit, top bool) (gObj, bool) {
 		switch x := e.(type) {
 		case *ast.CommentGroup:
 		case *ast.Field:
-			if x.Constraint != token.ILLEGAL || len(x.Attrs) > 0 {
+			if len(x.Attrs) > 0 {
 				return gObj{}, false
 			}
 			name, ok := plainLabel(x.Label)
 			if !ok {
 				return gObj{}, false
 			}
-			f := gField{kind: fPlain, key: name, doc: markerDoc(x)}
+			switch x.Constraint {
+			case token.OPTION:
+				name += "?"
+			case token.NOT:
+				name += "!"
+			}
+			doc, note := docOf(x)
+			f := gField{kind: fPlain, key: name, doc: doc, note: note}
 			if ps, ok := x.Value.(*ast.StructLit); ok && top && name == "params" {
 				if p, ok := c.params(ps); ok {
 					f.val = p
@@ -423,7 +450,8 @@ func (c *converter) object(s *ast.StructLit, top bool) (gObj, bool) {
 			f.val = c.value(x.Value)
 			fields = append(fields, f)
 		case *ast.LetClause:
-			fields = append(fields, gField{kind: fLet, key: x.Ident.Name, val: c.value(x.Expr)})
+			_, note := docOf(x)
+			fields = append(fields, gField{kind: fLet, key: x.Ident.Name, note: note, val: c.value(x.Expr)})
 		case *ast.Comprehension:
 			s, ok := x.Value.(*ast.StructLit)
 			if !ok {
@@ -460,21 +488,23 @@ func plainLabel(l ast.Label) (string, bool) {
 	return "", false
 }
 
-// markerDoc is a field's doc comment lines that are markers, such as
-// +patchKey=name: the ones the engine reads.
-func markerDoc(f *ast.Field) []string {
-	var out []string
-	for _, cg := range ast.Comments(f) {
+// docOf is a doc comment's lines: the markers, such as +patchKey=name, which
+// the engine reads, and the rest.
+func docOf(n ast.Node) (markers, rest []string) {
+	for _, cg := range ast.Comments(n) {
 		if !cg.Doc {
 			continue
 		}
 		for _, cm := range cg.List {
-			if t := strings.TrimSpace(strings.TrimPrefix(cm.Text, "//")); strings.HasPrefix(t, "+") {
-				out = append(out, t)
+			t := strings.TrimPrefix(strings.TrimPrefix(cm.Text, "//"), " ")
+			if strings.HasPrefix(strings.TrimSpace(t), "+") {
+				markers = append(markers, strings.TrimSpace(t))
+			} else {
+				rest = append(rest, t)
 			}
 		}
 	}
-	return out
+	return markers, rest
 }
 
 // merge joins fields of one name, or one clause, as CUE unifies them: two
@@ -492,6 +522,7 @@ func merge(fields []gField) []gField {
 		}
 		prev := &out[i]
 		prev.doc = append(prev.doc, f.doc...)
+		prev.note = append(prev.note, f.note...)
 		a, aok := prev.val.(gObj)
 		b, bok := f.val.(gObj)
 		if aok && bok {

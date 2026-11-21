@@ -28,12 +28,19 @@ func ListConfig() ([]byte, error) {
 		Kind:    "workflow-step",
 		Name:    "list-config",
 		Imports: []string{"vela/config"},
-		Prelude: `// A default read from the context is not concrete when the schema is
-// published, so required keeps the parameter listed as required there.
-#ConfigNamespace: definition.#Parameter & {type: string, default: context.namespace, required: true, description: "Specify the namespace of the config."}
-
-let ConfigStep = definition.#WorkflowStep & {category: "Config Management"}
-`,
+		Prelude: sdk.Obj{
+			// A default read from the context is not concrete when the schema is
+			// published, so required keeps the parameter listed as required there.
+			{"#ConfigNamespace", sdk.All(sdk.Raw("definition.#Parameter"), sdk.Obj{
+				{"type", sdk.Raw("string")},
+				{"default", ctx.Get("namespace")},
+				{"required", true},
+				{"description", "Specify the namespace of the config."},
+			})},
+			{sdk.Let("ConfigStep"), sdk.All(sdk.Raw("definition.#WorkflowStep"), sdk.Obj{
+				{"category", "Config Management"},
+			})},
+		},
 		Spec: sdk.All(sdk.Raw("ConfigStep"), sdk.Obj{
 			{"description", "List the configs of a template, Config-backed and legacy, each once"},
 			{"params", sdk.Decl(sdk.Obj{
@@ -41,12 +48,12 @@ let ConfigStep = definition.#WorkflowStep & {category: "Config Management"}
 				{"namespace", sdk.RawParam("#ConfigNamespace")},
 			})},
 			{"run", sdk.Obj{
-				{"output", sdk.Raw(`config.#ListConfig & {
-	$params: {
-		template:  params.template.value
-		namespace: params.namespace.value
-	}
-}`)},
+				{"output", sdk.All(sdk.Raw("config.#ListConfig"), sdk.Obj{
+					{"$params", sdk.Obj{
+						{"template", sdk.P("template")},
+						{"namespace", sdk.P("namespace")},
+					}},
+				})},
 			}},
 		}),
 	})

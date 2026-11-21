@@ -27,22 +27,24 @@ func Topologyspreadconstraints() ([]byte, error) {
 	return sdk.Define(sdk.Def{
 		Kind: "trait",
 		Name: "topologyspreadconstraints",
-		Prelude: `// A trait patching the pod template of the common pod-owning workloads, which
-// restarts their pods.
-let PodTrait = definition.#Trait & {
-	podDisruptive: true
-	appliesTo: *["deployments.apps", "statefulsets.apps", "daemonsets.apps", "jobs.batch"] | [...string]
-}
-
-#LabelSelector: {
-	matchLabels?: [string]: string
-	matchExpressions?: [...{
-		key:      string
-		operator: *"In" | "NotIn" | "Exists" | "DoesNotExist"
-		values?: [...string]
-	}]
-}
-`,
+		Prelude: sdk.Obj{
+			// A trait patching the pod template of the common pod-owning workloads, which
+			// restarts their pods.
+			{sdk.Let("PodTrait"), sdk.All(sdk.Raw("definition.#Trait"), sdk.Obj{
+				{"podDisruptive", true},
+				{"appliesTo", sdk.Raw("*[\"deployments.apps\", \"statefulsets.apps\", \"daemonsets.apps\", \"jobs.batch\"] | [...string]")},
+			})},
+			{"#LabelSelector", sdk.Obj{
+				{"matchLabels?", sdk.Raw(`{
+	[string]: string
+}`)},
+				{"matchExpressions?", sdk.Raw(`[...{
+	key:      string
+	operator: *"In" | "NotIn" | "Exists" | "DoesNotExist"
+	values?: [...string]
+}]`)},
+			}},
+		},
 		Spec: sdk.All(sdk.Raw("PodTrait"), sdk.Obj{
 			{"description", "Add topology spread constraints hooks for every container of K8s pod for your workload which follows the pod spec in path 'spec.template'."},
 			{"params", sdk.Decl(sdk.Obj{

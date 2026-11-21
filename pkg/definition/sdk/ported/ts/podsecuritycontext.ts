@@ -7,19 +7,19 @@ const ctx = context();
 console.log(define({
 	kind: "trait",
 	name: "podsecuritycontext",
-	prelude: String.raw`// A trait patching the pod template of the common pod-owning workloads, which
-// restarts their pods.
-let PodTrait = definition.#Trait & {
-	podDisruptive: true
-	appliesTo: *["deployments.apps", "statefulsets.apps", "daemonsets.apps", "jobs.batch"] | [...string]
-}
-
-#SecurityProfile: {
-	type: "RuntimeDefault" | "Unconfined" | "Localhost"
-	// +usage:  localhostProfile is required when type is 'Localhost'
-	localhostProfile?: string
-}
-`,
+	prelude: {
+		// A trait patching the pod template of the common pod-owning workloads, which
+		// restarts their pods.
+		[Let("PodTrait")]: all(cue("definition.#Trait"), {
+			podDisruptive: true,
+			appliesTo: cue("*[\"deployments.apps\", \"statefulsets.apps\", \"daemonsets.apps\", \"jobs.batch\"] | [...string]"),
+		}),
+		"#SecurityProfile": {
+			type: cue("\"RuntimeDefault\" | \"Unconfined\" | \"Localhost\""),
+			[Doc("localhostProfile?")]: "+usage:  localhostProfile is required when type is 'Localhost'",
+			"localhostProfile?": cue("string"),
+		},
+	},
 	spec: all(cue("PodTrait"), {
 		description: "Adds security context to the pod spec in path 'spec.template.spec.securityContext'.",
 		params: decl({

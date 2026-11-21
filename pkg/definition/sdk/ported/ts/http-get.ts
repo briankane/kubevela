@@ -8,18 +8,19 @@ console.log(define({
 	kind: "source",
 	name: "http-get",
 	imports: ["encoding/json", "encoding/yaml", "strings", "vela/http"],
-	prelude: String.raw`// Text decoded as JSON or YAML when it is marked as such, and kept as a string otherwise.
-#Decoded: {
-	#text: string
-	#json: bool
-	#yaml: bool
-	out: [
-		if #json {json.Unmarshal(#text)},
-		if #yaml {yaml.Unmarshal(#text)},
-		#text,
-	][0]
-}
-`,
+	prelude: {
+		// Text decoded as JSON or YAML when it is marked as such, and kept as a string otherwise.
+		"#Decoded": {
+			"#text": cue("string"),
+			"#json": cue("bool"),
+			"#yaml": cue("bool"),
+			out: cue(String.raw`[
+	if #json {json.Unmarshal(#text)},
+	if #yaml {yaml.Unmarshal(#text)},
+	#text,
+][0]`),
+		},
+	},
 	spec: {
 		description: "GETs a URL. The response is parsed when Content-Type says JSON or YAML; a non-2xx fails the source rather than becoming its value.",
 		schema: {
@@ -34,9 +35,11 @@ console.log(define({
 			"url": t.string().describe("The URL to GET"),
 		}),
 		run: {
-			_res: cue(String.raw`http.#Get & {
-	$params: url: params.url.value
-}`),
+			_res: all(cue("http.#Get"), {
+				$params: {
+					url: p.url,
+				},
+			}),
 			_status: cue("_res.$returns.statusCode"),
 			errs: cue("[if _status \u003c 200 || _status \u003e 299 {\"GET \\(params.url.value) returned \\(_status)\"}]"),
 			_contentType: cue("*strings.ToLower(_res.$returns.header[\"Content-Type\"][0]) | \"\""),

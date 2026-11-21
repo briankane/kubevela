@@ -15,9 +15,11 @@ console.log(define({
 			"message": t.string(),
 		}),
 		run: {
-			msg: cue(String.raw`builtin.#Message & {
-	$params: message: params.message.value
-}`),
+			msg: all(cue("builtin.#Message"), {
+				$params: {
+					message: p.message,
+				},
+			}),
 		},
 	},
 }));

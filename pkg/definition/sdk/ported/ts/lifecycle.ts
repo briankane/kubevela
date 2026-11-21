@@ -7,33 +7,34 @@ const ctx = context();
 console.log(define({
 	kind: "trait",
 	name: "lifecycle",
-	prelude: String.raw`// A trait patching the pod template of the common pod-owning workloads, which
-// restarts their pods.
-let PodTrait = definition.#Trait & {
-	podDisruptive: true
-	appliesTo: *["deployments.apps", "statefulsets.apps", "daemonsets.apps", "jobs.batch"] | [...string]
-}
-
-#Port: int & >=1 & <=65535
-
-#LifeCycleHandler: {
-	exec?: command: [...string]
-	httpGet?: {
-		path?:  string
-		port:   #Port
-		host?:  string
-		scheme: *"HTTP" | "HTTPS"
-		httpHeaders?: [...{
-			name:  string
-			value: string
-		}]
-	}
-	tcpSocket?: {
-		port:  #Port
-		host?: string
-	}
-}
-`,
+	prelude: {
+		// A trait patching the pod template of the common pod-owning workloads, which
+		// restarts their pods.
+		[Let("PodTrait")]: all(cue("definition.#Trait"), {
+			podDisruptive: true,
+			appliesTo: cue("*[\"deployments.apps\", \"statefulsets.apps\", \"daemonsets.apps\", \"jobs.batch\"] | [...string]"),
+		}),
+		"#Port": cue("int \u0026 \u003e=1 \u0026 \u003c=65535"),
+		"#LifeCycleHandler": {
+			"exec?": {
+				command: cue("[...string]"),
+			},
+			"httpGet?": {
+				"path?": cue("string"),
+				port: cue("#Port"),
+				"host?": cue("string"),
+				scheme: cue("*\"HTTP\" | \"HTTPS\""),
+				"httpHeaders?": cue(String.raw`[...{
+	name:  string
+	value: string
+}]`),
+			},
+			"tcpSocket?": {
+				port: cue("#Port"),
+				"host?": cue("string"),
+			},
+		},
+	},
 	spec: all(cue("PodTrait"), {
 		description: "Add lifecycle hooks for every container of K8s pod for your workload which follows the pod spec in path 'spec.template'.",
 		params: decl({

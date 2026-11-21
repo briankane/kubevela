@@ -28,15 +28,16 @@ func Nocalhost() ([]byte, error) {
 		Kind:    "trait",
 		Name:    "nocalhost",
 		Imports: []string{"encoding/json"},
-		Prelude: `// The dev image for each language nocalhost ships one for.
-#DevImages: {
-	go:     "nocalhost-docker.pkg.coding.net/nocalhost/dev-images/golang:latest"
-	java:   "nocalhost-docker.pkg.coding.net/nocalhost/dev-images/java:latest"
-	python: "nocalhost-docker.pkg.coding.net/nocalhost/dev-images/python:latest"
-	node:   "nocalhost-docker.pkg.coding.net/nocalhost/dev-images/node:latest"
-	ruby:   "nocalhost-docker.pkg.coding.net/nocalhost/dev-images/ruby:latest"
-}
-`,
+		Prelude: sdk.Obj{
+			// The dev image for each language nocalhost ships one for.
+			{"#DevImages", sdk.Obj{
+				{"go", "nocalhost-docker.pkg.coding.net/nocalhost/dev-images/golang:latest"},
+				{"java", "nocalhost-docker.pkg.coding.net/nocalhost/dev-images/java:latest"},
+				{"python", "nocalhost-docker.pkg.coding.net/nocalhost/dev-images/python:latest"},
+				{"node", "nocalhost-docker.pkg.coding.net/nocalhost/dev-images/node:latest"},
+				{"ruby", "nocalhost-docker.pkg.coding.net/nocalhost/dev-images/ruby:latest"},
+			}},
+		},
 		Spec: sdk.Obj{
 			{"description", "nocalhost develop configuration."},
 			{"labels", sdk.Obj{
@@ -115,6 +116,7 @@ func Nocalhost() ([]byte, error) {
 					}},
 				}},
 			}},
+			// json.Marshal keeps field order, and a parameter's value arrives in its own order, so each object is spelled out.
 			{"patch", sdk.Obj{
 				{"metadata", sdk.Obj{
 					{"annotations", sdk.Obj{

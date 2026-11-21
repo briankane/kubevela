@@ -16,9 +16,12 @@ console.log(define({
 			"cluster": t.string().describe("The cluster you want to apply the resource to, default is the current control plane cluster").default(""),
 		}),
 		run: {
-			apply: cue(String.raw`kube.#Apply & {
-	$params: {value: params.value.value, cluster: params.cluster.value}
-}`),
+			apply: all(cue("kube.#Apply"), {
+				$params: {
+					value: p.value,
+					cluster: p.cluster,
+				},
+			}),
 		},
 	},
 }));

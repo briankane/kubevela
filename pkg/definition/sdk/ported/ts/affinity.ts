@@ -8,84 +8,83 @@ console.log(define({
 	kind: "trait",
 	name: "affinity",
 	imports: ["list", "strings"],
-	prelude: String.raw`#LabelSelector: {
-	matchLabels?: [string]: string
-	matchExpressions?: [...{
-		key:      string
-		operator: *"In" | "NotIn" | "Exists" | "DoesNotExist"
-		values?: [...string]
-	}]
-}
-
-#PodAffinityTerm: {
-	labelSelector?: #LabelSelector
-	namespace?:     string
-	namespaces?: [...string]
-	topologyKey:        string
-	namespaceSelector?: #LabelSelector
-}
-
-// Pod affinity or anti-affinity rules, as the trait takes them.
-#PodAffinityRules: {
-	required?: [...#PodAffinityTerm]
-	preferred?: [...{
-		weight:          int & >=1 & <=100
-		podAffinityTerm: #PodAffinityTerm
-	}]
-}
-
-#NodeSelectorReq: {
+	prelude: {
+		"#LabelSelector": {
+			"matchLabels?": cue(String.raw`{
+	[string]: string
+}`),
+			"matchExpressions?": cue(String.raw`[...{
 	key:      string
-	operator: *"In" | "NotIn" | "Exists" | "DoesNotExist" | "Gt" | "Lt"
+	operator: *"In" | "NotIn" | "Exists" | "DoesNotExist"
 	values?: [...string]
-}
-
-#NodeSelectorTerm: {
-	matchExpressions?: [...#NodeSelectorReq]
-	matchFields?: [...#NodeSelectorReq]
-}
-
-// Named type so SDK gen-api emits AffinityRules, not Affinity (which would clash with the Affinity() constructor).
-#AffinityRules: {
-	nodeAffinity?: {...}
-	podAffinity?: {...}
-	podAntiAffinity?: {...}
-}
-
-// Namespace helpers are k8s-objects named *-ns / *-namespace (addon
-// convention). A webservice named backend-ns is not skipped. raw is skipped.
-#SkipScheduling: {
-	name: string
-	type: string
-	skip: type == "raw" || (type == "k8s-objects" && (strings.HasSuffix(name, "-ns") || strings.HasSuffix(name, "-namespace")))
-}
-
-// The pod affinity rules in Kubernetes' spelling.
-#PodAffinity: {
-	#rules: #PodAffinityRules
-	if #rules.required != _|_ {
-		requiredDuringSchedulingIgnoredDuringExecution: [for k in #rules.required {
-			for f in ["labelSelector", "namespace", "namespaces"] if k[f] != _|_ {(f): k[f]}
-			topologyKey: k.topologyKey
-			if k.namespaceSelector != _|_ {
-				namespaceSelector: k.namespaceSelector
-			}
-		}]
+}]`),
+		},
+		"#PodAffinityTerm": {
+			"labelSelector?": cue("#LabelSelector"),
+			"namespace?": cue("string"),
+			"namespaces?": cue("[...string]"),
+			topologyKey: cue("string"),
+			"namespaceSelector?": cue("#LabelSelector"),
+		},
+		// Pod affinity or anti-affinity rules, as the trait takes them.
+		"#PodAffinityRules": {
+			"required?": cue("[...#PodAffinityTerm]"),
+			"preferred?": cue(String.raw`[...{
+	weight:          int & >=1 & <=100
+	podAffinityTerm: #PodAffinityTerm
+}]`),
+		},
+		"#NodeSelectorReq": {
+			key: cue("string"),
+			operator: cue("*\"In\" | \"NotIn\" | \"Exists\" | \"DoesNotExist\" | \"Gt\" | \"Lt\""),
+			"values?": cue("[...string]"),
+		},
+		"#NodeSelectorTerm": {
+			"matchExpressions?": cue("[...#NodeSelectorReq]"),
+			"matchFields?": cue("[...#NodeSelectorReq]"),
+		},
+		// Named type so SDK gen-api emits AffinityRules, not Affinity (which would clash with the Affinity() constructor).
+		"#AffinityRules": {
+			"nodeAffinity?": cue("{...}"),
+			"podAffinity?": cue("{...}"),
+			"podAntiAffinity?": cue("{...}"),
+		},
+		// Namespace helpers are k8s-objects named *-ns / *-namespace (addon
+		// convention). A webservice named backend-ns is not skipped. raw is skipped.
+		"#SkipScheduling": {
+			name: cue("string"),
+			type: cue("string"),
+			skip: or(eq(cue("type"), "raw"), and(eq(cue("type"), "k8s-objects"), or(cue("strings.HasSuffix(name, \"-ns\")"), cue("strings.HasSuffix(name, \"-namespace\")")))),
+		},
+		// The pod affinity rules in Kubernetes' spelling.
+		"#PodAffinity": {
+			"#rules": cue("#PodAffinityRules"),
+			[If(cue("#rules.required").isSet())]: {
+				requiredDuringSchedulingIgnoredDuringExecution: cue(String.raw`[for k in #rules.required {
+	for f in ["labelSelector", "namespace", "namespaces"] if k[f] != _|_ {(f): k[f]}
+	topologyKey: k.topologyKey
+	if k.namespaceSelector != _|_ {
+		namespaceSelector: k.namespaceSelector
 	}
-	if #rules.preferred != _|_ {
-		preferredDuringSchedulingIgnoredDuringExecution: [for k in #rules.preferred {
-			weight:          k.weight
-			podAffinityTerm: k.podAffinityTerm
-		}]
-	}
-}
-`,
+}]`),
+			},
+			[If(cue("#rules.preferred").isSet())]: {
+				preferredDuringSchedulingIgnoredDuringExecution: [
+					each(For("k", cue("#rules.preferred")), {
+						weight: cue("k.weight"),
+						podAffinityTerm: cue("k.podAffinityTerm"),
+					}),
+				],
+			},
+		},
+	},
 	spec: {
 		description: "Universal pod scheduling trait (nodeSelector, affinity, tolerations, …). Patches workloads with spec.template, helmchart chart resources, and when the component output is an Application (type: addon / type: module) upserts itself onto that Application's components and overlays auxiliary controller Deployments. Trait fields overlay any values already present.",
 		labels: {
 			"ui-hidden": "true",
 		},
 		podDisruptive: true,
+		// "*" so helmchart, type: addon, and type: module (Application primary) can carry the trait.
 		appliesTo: [
 			"*",
 		],
@@ -128,6 +127,7 @@ console.log(define({
 	nodeTaintsPolicy?:   *"Honor" | "Ignore"
 }]`).describe("Standard Kubernetes topologySpreadConstraints; overlays any existing constraints").optional(),
 		}),
+		// The parameters the author set, which pass to the pod spec as they are.
 		[Let("given")]: cue("{for k, p in params if p.value != _|_ {(k): p.value}}"),
 		[Let("passed")]: [
 			"nodeSelector",
@@ -136,6 +136,9 @@ console.log(define({
 			"priorityClassName",
 			"topologySpreadConstraints",
 		],
+		// Shared PodSpec scheduling fields. Applied to the primary workload via patch
+		// and to every auxiliary with a pod template via patchOutputs (helmchart
+		// helm-resource-N, etc.). Trait fields overlay chart values / prior specs.
 		[Let("podSpec")]: cue(String.raw`{
 	for k in passed if given[k] != _|_ {(k): given[k]}
 	if given.affinity == _|_ {
@@ -175,6 +178,8 @@ console.log(define({
 		}]
 	}
 }`),
+		// PodSpec scheduling keys the trait may overlay; dropped from an embedded
+		// object before podSpec is applied so CUE does not conflict with prior values.
 		[Let("schedKeys")]: [
 			"nodeSelector",
 			"affinity",
@@ -183,11 +188,17 @@ console.log(define({
 			"priorityClassName",
 			"topologySpreadConstraints",
 		],
+		// A pod spec with the scheduling keys replaced by the trait's.
 		[Let("scheduled")]: cue(String.raw`{
 	#spec: {...}
 	for k, v in #spec if !list.Contains(schedKeys, k) {(k): v}
 	podSpec
 }`),
+		// For Application outputs (type: addon / type: module):
+		// 1) upsert this affinity trait onto each non-skipped component so child
+		//    workloads (webservice, helmchart, nested module, …) honor it;
+		// 2) overlay PodSpec fields onto any k8s-objects that already embed a
+		//    pod template (module aux controllers).
 		[Let("scheduleAppComponents")]: {
 			components: cue("_"),
 			out: cue(String.raw`[
@@ -256,20 +267,36 @@ console.log(define({
 	},
 ]`),
 		},
+		// Trait fields overlay chart values / prior specs (author intent wins).
 		[Doc("patch")]: "+patchStrategy=jsonMergePatch",
-		patch: cue(String.raw`{
-	if context.output.spec != _|_ && context.output.spec.template != _|_ {
-		spec: template: spec: podSpec
-	}
-	if context.output.spec != _|_ && context.output.spec.jobTemplate != _|_ && context.output.spec.jobTemplate.spec != _|_ && context.output.spec.jobTemplate.spec.template != _|_ {
-		spec: jobTemplate: spec: template: spec: podSpec
-	}
-
-	// type: module (and inline modules as k8s-objects) render an Application.
-	if context.output.kind == "Application" && context.output.spec != _|_ && context.output.spec.components != _|_ {
-		spec: components: (scheduleAppComponents & {components: context.output.spec.components}).out
-	}
-}`),
+		patch: {
+			[If(and(ctx.output.spec.isSet(), ctx.output.spec.template.isSet()))]: {
+				spec: {
+					template: {
+						spec: cue("podSpec"),
+					},
+				},
+			},
+			[If(and(and(and(ctx.output.spec.isSet(), ctx.output.spec.jobTemplate.isSet()), ctx.output.spec.jobTemplate.spec.isSet()), ctx.output.spec.jobTemplate.spec.template.isSet()))]: {
+				spec: {
+					jobTemplate: {
+						spec: {
+							template: {
+								spec: cue("podSpec"),
+							},
+						},
+					},
+				},
+			},
+			[If(and(and(eq(ctx.output.kind, "Application"), ctx.output.spec.isSet()), ctx.output.spec.components.isSet()))]: {
+				spec: {
+					components: cue("(scheduleAppComponents \u0026 {components: context.output.spec.components}).out"),
+				},
+			},
+		},
+		// Overlay the same fields onto every auxiliary that has a pod template
+		// (helmchart chart resources, CronJobs) and onto Application auxiliaries (rare).
+		// Named keys must match context.outputs.
 		[Doc("patchOutputs")]: "+patchStrategy=jsonMergePatch",
 		patchOutputs: cue(String.raw`{
 	for name, o in context.outputs {

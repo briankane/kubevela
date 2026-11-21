@@ -19,19 +19,19 @@ console.log(define({
 			"cluster": t.string().describe("The cluster you want to apply the resource to, default is the current control plane cluster").default(""),
 		}),
 		run: {
-			output: cue(String.raw`kube.#Read & {
-	$params: {
-		cluster: params.cluster.value
-		value: {
-			apiVersion: params.apiVersion.value
-			kind:       params.kind.value
-			metadata: {
-				name:      params.name.value
-				namespace: params.namespace.value
-			}
-		}
-	}
-}`),
+			output: all(cue("kube.#Read"), {
+				$params: {
+					cluster: p.cluster,
+					value: {
+						apiVersion: p.apiVersion,
+						kind: p.kind,
+						metadata: {
+							name: p.name,
+							namespace: p.namespace,
+						},
+					},
+				},
+			}),
 		},
 	},
 }));

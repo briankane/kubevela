@@ -27,13 +27,14 @@ func K8sUpdateStrategy() ([]byte, error) {
 	return sdk.Define(sdk.Def{
 		Kind: "trait",
 		Name: "k8s-update-strategy",
-		Prelude: `// The rolling update bounds, each defaulted when left out.
-#Rolling: {
-	maxSurge:       *"25%" | string
-	maxUnavailable: *"25%" | string
-	partition:      *0 | int
-}
-`,
+		Prelude: sdk.Obj{
+			// The rolling update bounds, each defaulted when left out.
+			{"#Rolling", sdk.Obj{
+				{"maxSurge", sdk.Raw("*\"25%\" | string")},
+				{"maxUnavailable", sdk.Raw("*\"25%\" | string")},
+				{"partition", sdk.Raw("*0 | int")},
+			}},
+		},
 		Spec: sdk.Obj{
 			{"description", "Set k8s update strategy for Deployment/DaemonSet/StatefulSet"},
 			{"alias", ""},
@@ -59,41 +60,43 @@ func K8sUpdateStrategy() ([]byte, error) {
 			{sdk.Let("target"), sdk.P("targetKind")},
 			{sdk.Let("rolling"), sdk.Raw("#Rolling & {if s.rollingStrategy != _|_ {s.rollingStrategy}}")},
 			{"patch", sdk.Obj{
-				{"spec", sdk.Raw(`{
-	if target == "Deployment" && s.type != "OnDelete" {
-		// +patchStrategy=retainKeys
-		strategy: {
-			type: s.type
-			if s.type == "RollingUpdate" {
-				rollingUpdate: {
-					maxSurge:       rolling.maxSurge
-					maxUnavailable: rolling.maxUnavailable
-				}
-			}
-		}
-	}
-	if target == "StatefulSet" && s.type != "Recreate" {
-		// +patchStrategy=retainKeys
-		updateStrategy: {
-			type: s.type
-			if s.type == "RollingUpdate" {
-				rollingUpdate: partition: rolling.partition
-			}
-		}
-	}
-	if target == "DaemonSet" && s.type != "Recreate" {
-		// +patchStrategy=retainKeys
-		updateStrategy: {
-			type: s.type
-			if s.type == "RollingUpdate" {
-				rollingUpdate: {
-					maxSurge:       rolling.maxSurge
-					maxUnavailable: rolling.maxUnavailable
-				}
-			}
-		}
-	}
-}`)},
+				{"spec", sdk.Obj{
+					{sdk.If(sdk.And(sdk.Eq(sdk.Raw("target"), "Deployment"), sdk.Ne(sdk.Raw("s.type"), "OnDelete"))), sdk.Obj{
+						{sdk.Doc("strategy"), "+patchStrategy=retainKeys"},
+						{"strategy", sdk.Obj{
+							{"type", sdk.Raw("s.type")},
+							{sdk.If(sdk.Eq(sdk.Raw("s.type"), "RollingUpdate")), sdk.Obj{
+								{"rollingUpdate", sdk.Obj{
+									{"maxSurge", sdk.Raw("rolling.maxSurge")},
+									{"maxUnavailable", sdk.Raw("rolling.maxUnavailable")},
+								}},
+							}},
+						}},
+					}},
+					{sdk.If(sdk.And(sdk.Eq(sdk.Raw("target"), "StatefulSet"), sdk.Ne(sdk.Raw("s.type"), "Recreate"))), sdk.Obj{
+						{sdk.Doc("updateStrategy"), "+patchStrategy=retainKeys"},
+						{"updateStrategy", sdk.Obj{
+							{"type", sdk.Raw("s.type")},
+							{sdk.If(sdk.Eq(sdk.Raw("s.type"), "RollingUpdate")), sdk.Obj{
+								{"rollingUpdate", sdk.Obj{
+									{"partition", sdk.Raw("rolling.partition")},
+								}},
+							}},
+						}},
+					}},
+					{sdk.If(sdk.And(sdk.Eq(sdk.Raw("target"), "DaemonSet"), sdk.Ne(sdk.Raw("s.type"), "Recreate"))), sdk.Obj{
+						{sdk.Doc("updateStrategy"), "+patchStrategy=retainKeys"},
+						{"updateStrategy", sdk.Obj{
+							{"type", sdk.Raw("s.type")},
+							{sdk.If(sdk.Eq(sdk.Raw("s.type"), "RollingUpdate")), sdk.Obj{
+								{"rollingUpdate", sdk.Obj{
+									{"maxSurge", sdk.Raw("rolling.maxSurge")},
+									{"maxUnavailable", sdk.Raw("rolling.maxUnavailable")},
+								}},
+							}},
+						}},
+					}},
+				}},
 			}},
 		},
 	})

@@ -16,42 +16,45 @@ console.log(define({
 			"namespace": t.string().default(cue("context.namespace")),
 		}),
 		run: {
+			// Interpolating resolves the parameter's default before it meets kube.#Delete's own default.
 			[Let("targetNamespace")]: cue("\"\\(params.namespace.value)\""),
-			[Let("filter")]: cue(String.raw`{
-	namespace: targetNamespace
-	if params.labelselector.value != _|_ {
-		matchingLabels: params.labelselector.value
-	}
-	if params.labelselector.value == _|_ {
-		matchingLabels: "workflow.oam.dev/name": context.name
-	}
-}`),
-			cleanJobs: cue(String.raw`kube.#Delete & {
-	$params: {
-		value: {
-			apiVersion: "batch/v1"
-			kind:       "Job"
-			metadata: {
-				name:      context.name
-				namespace: targetNamespace
-			}
-		}
-		"filter": filter
-	}
-}`),
-			cleanPods: cue(String.raw`kube.#Delete & {
-	$params: {
-		value: {
-			apiVersion: "v1"
-			kind:       "pod"
-			metadata: {
-				name:      context.name
-				namespace: targetNamespace
-			}
-		}
-		"filter": filter
-	}
-}`),
+			[Let("filter")]: {
+				namespace: cue("targetNamespace"),
+				[If(p.labelselector.isSet())]: {
+					matchingLabels: p.labelselector,
+				},
+				[If(not(p.labelselector.isSet()))]: {
+					matchingLabels: {
+						"workflow.oam.dev/name": ctx.name,
+					},
+				},
+			},
+			cleanJobs: all(cue("kube.#Delete"), {
+				$params: {
+					value: {
+						apiVersion: "batch/v1",
+						kind: "Job",
+						metadata: {
+							name: ctx.name,
+							namespace: cue("targetNamespace"),
+						},
+					},
+					filter: cue("filter"),
+				},
+			}),
+			cleanPods: all(cue("kube.#Delete"), {
+				$params: {
+					value: {
+						apiVersion: "v1",
+						kind: "pod",
+						metadata: {
+							name: ctx.name,
+							namespace: cue("targetNamespace"),
+						},
+					},
+					filter: cue("filter"),
+				},
+			}),
 		},
 	},
 }));

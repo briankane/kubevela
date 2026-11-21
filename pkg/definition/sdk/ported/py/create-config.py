@@ -11,43 +11,58 @@ print(define(
 	"create-config",
 	all_of(cue("ConfigStep"), {
 		"description": "Create or update a config: a Config the Config controller renders into its Secret, written through the application and garbage-collected with it (a legacy Secret where the cluster does not serve the Config kind)",
-		"params": cue(r'''#ConfigParams & {
-	template: {type: string, description: "Specify the template of the config."}
-	config: {type: {...}, required: true, description: "Specify the content of the config."}
-}'''),
+		"params": all_of(cue("#ConfigParams"), {
+			"template": {
+				"type": cue("string"),
+				"description": "Specify the template of the config.",
+			},
+			"config": {
+				"type": cue("{...}"),
+				"required": True,
+				"description": "Specify the content of the config.",
+			},
+		}),
 		"run": {
-			"deploy": cue(r'''config.#CreateConfig & {
-	$params: #ConfigRef & {
-		#params: params
-		if params.template.value != _|_ {
-			template: params.template.value
-		}
-		config: params.config.value
-	}
-}'''),
+			"deploy": all_of(cue("config.#CreateConfig"), {
+				"$params": all_of(cue("#ConfigRef"), {
+					"#params": cue("params"),
+					If(p.template.is_set()): {
+						"template": p.template,
+					},
+					"config": p.config,
+				}),
+			}),
 		},
 	}),
 	imports=["vela/config"],
-	prelude=r'''#ConfigName: definition.#Parameter & {type: string, required: true, description: "Specify the name of the config."}
-
-// A default read from the context is not concrete when the schema is
-// published, so required keeps the parameter listed as required there.
-#ConfigNamespace: definition.#Parameter & {type: string, default: context.namespace, required: true, description: "Specify the namespace of the config."}
-
-// The parameters naming one config.
-#ConfigParams: definition.#Params & {
-	name:      #ConfigName
-	namespace: #ConfigNamespace
-}
-
-// The $params naming one config, from a step's params.
-#ConfigRef: {
+	prelude={
+		"#ConfigName": all_of(cue("definition.#Parameter"), {
+			"type": cue("string"),
+			"required": True,
+			"description": "Specify the name of the config.",
+		}),
+		# A default read from the context is not concrete when the schema is
+		# published, so required keeps the parameter listed as required there.
+		"#ConfigNamespace": all_of(cue("definition.#Parameter"), {
+			"type": cue("string"),
+			"default": ctx.namespace,
+			"required": True,
+			"description": "Specify the namespace of the config.",
+		}),
+		# The parameters naming one config.
+		"#ConfigParams": all_of(cue("definition.#Params"), {
+			"name": cue("#ConfigName"),
+			"namespace": cue("#ConfigNamespace"),
+		}),
+		# The $params naming one config, from a step's params.
+		"#ConfigRef": cue(r'''{
 	#params:   _
 	name:      #params.name.value
 	namespace: #params.namespace.value
 	...
-}
-
-let ConfigStep = definition.#WorkflowStep & {category: "Config Management"}
-''',
+}'''),
+		Let("ConfigStep"): all_of(cue("definition.#WorkflowStep"), {
+			"category": "Config Management",
+		}),
+	},
 ))

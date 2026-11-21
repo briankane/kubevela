@@ -155,48 +155,54 @@ console.log(define({
 	}
 }`),
 		}),
-		[Let("rel")]: cue(String.raw`{
-	name:      *context.name | string
-	namespace: *context.namespace | string
-	if params.release.value != _|_ {
-		if params.release.value.name != _|_ {
-			name: params.release.value.name
-		}
-		if params.release.value.namespace != _|_ {
-			namespace: params.release.value.namespace
-		}
-	}
-}`),
+		// The release name and namespace default independently.
+		[Let("rel")]: {
+			name: cue("*context.name | string"),
+			namespace: cue("*context.namespace | string"),
+			[If(p.release.isSet())]: {
+				[If(p.release.name.isSet())]: {
+					name: p.release.name,
+				},
+				[If(p.release.namespace.isSet())]: {
+					namespace: p.release.namespace,
+				},
+			},
+		},
+		// The cache key defaults to the Application and component.
 		[Let("opts")]: cue(String.raw`{
 	if params.options.value != _|_ {
 		params.options.value
 	}
 	cache: key: *"\(context.appName)-\(context.name)" | string
 }`),
-		[Let("velaContext")]: cue(String.raw`{
-	appName:      context.appName
-	appNamespace: context.appNamespace
-	name:         context.name
-	namespace:    context.namespace
-	if context.cluster != _|_ {
-		cluster: context.cluster
-	}
-}`),
-		_rendered: cue(String.raw`helm.#Render & {
-	$params: {
-		chart:   params.chart.value
-		release: rel
-		if params.values.value != _|_ {
-			values: params.values.value
-		}
-		if params.valuesFrom.value != _|_ {
-			valuesFrom: params.valuesFrom.value
-		}
-		options: opts
-		// The ownership context the provider labels the resources with.
-		"context": velaContext
-	}
-}`),
+		// Taken outside $params, whose own context field would otherwise be what
+		// context reads there.
+		[Let("velaContext")]: {
+			appName: ctx.appName,
+			appNamespace: ctx.appNamespace,
+			name: ctx.name,
+			namespace: ctx.namespace,
+			[If(ctx.cluster.isSet())]: {
+				cluster: ctx.cluster,
+			},
+		},
+		_rendered: all(cue("helm.#Render"), {
+			$params: {
+				chart: p.chart,
+				release: cue("rel"),
+				[If(p.values.isSet())]: {
+					values: p.values,
+				},
+				[If(p.valuesFrom.isSet())]: {
+					valuesFrom: p.valuesFrom,
+				},
+				options: cue("opts"),
+				// The ownership context the provider labels the resources with.
+				context: cue("velaContext"),
+			},
+		}),
+		// The output is a ConfigMap recording the release, a stable primary
+		// resource whatever the chart holds and in whatever order it renders.
 		workload: {
 			type: "autodetects.core.oam.dev",
 			resource: {
@@ -205,30 +211,40 @@ console.log(define({
 				metadata: {
 					name: cue("\"\\(rel.name)-helm-release\""),
 					namespace: cue("rel.namespace"),
-					labels: cue("{\n\t\"app.oam.dev/name\":      context.appName\n\t\"app.oam.dev/namespace\": context.namespace\n\t\"app.oam.dev/component\": context.name\n\t// Only a source that is a valid label value (1-63 chars,\n\t// alphanumeric and `.-_`, starting and ending alphanumeric) is a\n\t// label; the annotation always carries it.\n\tif params.chart.value.source =~ \"^[A-Za-z0-9]([A-Za-z0-9._-]{0,61}[A-Za-z0-9])?$\" {\n\t\t\"helm.oam.dev/chart\": params.chart.value.source\n\t}\n}"),
+					labels: {
+						"app.oam.dev/name": ctx.appName,
+						"app.oam.dev/namespace": ctx.namespace,
+						"app.oam.dev/component": ctx.name,
+						[If(cue("params.chart.value.source =~ \"^[A-Za-z0-9]([A-Za-z0-9._-]{0,61}[A-Za-z0-9])?$\""))]: {
+							"helm.oam.dev/chart": p.chart.source,
+						},
+					},
 					annotations: {
 						"helm.oam.dev/chart": p.chart.source,
 					},
 				},
-				data: cue(String.raw`{
-	chartSource:      params.chart.value.source
-	releaseName:      rel.name
-	releaseNamespace: rel.namespace
-	if params.chart.value.repoURL != _|_ {
-		repoURL: params.chart.value.repoURL
-	}
-	if params.chart.value.version != _|_ {
-		chartVersion: params.chart.value.version
-	}
-	resourceCount: "\(len(_rendered.$returns.resources))"
-}`),
+				data: {
+					chartSource: p.chart.source,
+					releaseName: cue("rel.name"),
+					releaseNamespace: cue("rel.namespace"),
+					[If(p.chart.repoURL.isSet())]: {
+						repoURL: p.chart.repoURL,
+					},
+					[If(p.chart.version.isSet())]: {
+						chartVersion: p.chart.version,
+					},
+					resourceCount: cue("\"\\(len(_rendered.$returns.resources))\""),
+				},
 			},
 		},
+		// Every rendered resource is an output, keyed by its position.
 		outputs: cue(String.raw`{
 	if _rendered.$returns.resources != _|_ for i, res in _rendered.$returns.resources {
 		"helm-resource-\(i)": resource: res
 	}
 }`),
+		// Healthy when every healthStatus criterion holds: the first output of the
+		// kind (and name, if given) carries the condition with the expected status.
 		status: {
 			[Let("criteria")]: cue("[if params.healthStatus.value != _|_ {params.healthStatus.value}, []][0]"),
 			[Let("failed")]: cue(String.raw`[for c in criteria

@@ -18,6 +18,7 @@ print(define(
 			"objects": cue_type("[...#K8sObject]").describe("If specified, application will fetch native Kubernetes objects according to the object description").optional(),
 			"urls": list_of(string()).describe("If specified, the objects in the urls will be loaded.").optional(),
 		}),
+		# A Deployment reports its replicas; anything else is healthy as it stands.
 		"status": {
 			Let("out"): ctx.output,
 			Let("deployment"): and_(eq(cue("out.apiVersion"), "apps/v1"), eq(cue("out.kind"), "Deployment")),
@@ -32,28 +33,30 @@ print(define(
 			"message": cue("[if deployment {\"Ready:\\(ready)/\\(out.spec.replicas)\"}, \"\"][0]"),
 		},
 	}),
-	prelude=r'''// Objects is a component whose objects are given as properties: the first is
-// the output and the rest are outputs, numbered from one. Each definition gives
-// the objects param its type.
-let Objects = definition.#Component & {
-	params: objects: {}
-	workload: {
-		type: "autodetects.core.oam.dev"
-		resource: {
-			if params.objects.value != _|_ if len(params.objects.value) > 0 {
-				params.objects.value[0]
-			}
-			...
-		}
+	prelude={
+		# Objects is a component whose objects are given as properties: the first is
+		# the output and the rest are outputs, numbered from one. Each definition gives
+		# the objects param its type.
+		Let("Objects"): all_of(cue("definition.#Component"), {
+			"params": {
+				"objects": {},
+			},
+			"workload": {
+				"type": "autodetects.core.oam.dev",
+				"resource": cue(r'''{
+	if params.objects.value != _|_ if len(params.objects.value) > 0 {
+		params.objects.value[0]
 	}
-	outputs: {
-		if params.objects.value != _|_ for i, v in params.objects.value if i > 0 {
-			"objects-\(i)": resource: v
-		}
+	...
+}'''),
+			},
+			"outputs": cue(r'''{
+	if params.objects.value != _|_ for i, v in params.objects.value if i > 0 {
+		"objects-\(i)": resource: v
 	}
-}
-
-#K8sObject: {
+}'''),
+		}),
+		"#K8sObject": cue(r'''{
 	// +usage=The resource type for the Kubernetes objects
 	resource?: string
 	// +usage=The group name for the Kubernetes objects
@@ -67,6 +70,6 @@ let Objects = definition.#Component & {
 	// +usage=If specified, fetch the Kubernetes objects according to the label selector, exclusive to name
 	labelSelector?: [string]: string
 	...
-}
-''',
+}'''),
+	},
 ))

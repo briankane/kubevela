@@ -17,9 +17,12 @@ print(define(
 			"cluster": string().describe("The cluster you want to apply the resource to, default is the current control plane cluster").default(""),
 		}),
 		"run": {
-			"apply": cue(r'''kube.#Apply & {
-	$params: {value: params.value.value, cluster: params.cluster.value}
-}'''),
+			"apply": all_of(cue("kube.#Apply"), {
+				"$params": {
+					"value": p.value,
+					"cluster": p.cluster,
+				},
+			}),
 		},
 	},
 	imports=["vela/kube"],

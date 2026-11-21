@@ -27,33 +27,36 @@ func SharedResource() ([]byte, error) {
 	return sdk.Define(sdk.Def{
 		Kind: "policy",
 		Name: "shared-resource",
-		Prelude: `// #RuleSelector picks the resources a rule of the resource policies applies to.
-#RuleSelector: {
-	// +usage=Select resources by component names
-	componentNames?: [...string]
-	// +usage=Select resources by component types
-	componentTypes?: [...string]
-	// +usage=Select resources by oamTypes (COMPONENT or TRAIT)
-	oamTypes?: [...string]
-	// +usage=Select resources by trait types
-	traitTypes?: [...string]
-	// +usage=Select resources by resource types (like Deployment)
-	resourceTypes?: [...string]
-	// +usage=Select resources by their names
-	resourceNames?: [...string]
-}
-
-// #SelectorRule is a rule that is only its selector.
-#SelectorRule: {
-	// +usage=Specify how to select the targets of the rule
-	selector: #RuleSelector
-}
-
-// SelectorRules is a policy whose rules are only selectors.
-let SelectorRules = definition.#Policy & {
-	params: rules: type: [...#SelectorRule]
-}
-`,
+		Prelude: sdk.Obj{
+			// #RuleSelector picks the resources a rule of the resource policies applies to.
+			{"#RuleSelector", sdk.Obj{
+				{sdk.Doc("componentNames?"), "+usage=Select resources by component names"},
+				{"componentNames?", sdk.Raw("[...string]")},
+				{sdk.Doc("componentTypes?"), "+usage=Select resources by component types"},
+				{"componentTypes?", sdk.Raw("[...string]")},
+				{sdk.Doc("oamTypes?"), "+usage=Select resources by oamTypes (COMPONENT or TRAIT)"},
+				{"oamTypes?", sdk.Raw("[...string]")},
+				{sdk.Doc("traitTypes?"), "+usage=Select resources by trait types"},
+				{"traitTypes?", sdk.Raw("[...string]")},
+				{sdk.Doc("resourceTypes?"), "+usage=Select resources by resource types (like Deployment)"},
+				{"resourceTypes?", sdk.Raw("[...string]")},
+				{sdk.Doc("resourceNames?"), "+usage=Select resources by their names"},
+				{"resourceNames?", sdk.Raw("[...string]")},
+			}},
+			// #SelectorRule is a rule that is only its selector.
+			{"#SelectorRule", sdk.Obj{
+				{sdk.Doc("selector"), "+usage=Specify how to select the targets of the rule"},
+				{"selector", sdk.Raw("#RuleSelector")},
+			}},
+			// SelectorRules is a policy whose rules are only selectors.
+			{sdk.Let("SelectorRules"), sdk.All(sdk.Raw("definition.#Policy"), sdk.Obj{
+				{"params", sdk.Obj{
+					{"rules", sdk.Obj{
+						{"type", sdk.Raw("[...#SelectorRule]")},
+					}},
+				}},
+			})},
+		},
 		Spec: sdk.All(sdk.Raw("SelectorRules"), sdk.Obj{
 			{"description", "Configure the resources to be sharable across applications."},
 			{"params", sdk.Decl(sdk.Obj{

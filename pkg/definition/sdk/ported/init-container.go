@@ -28,68 +28,79 @@ func InitContainer() ([]byte, error) {
 		Kind:    "trait",
 		Name:    "init-container",
 		Imports: []string{"list"},
-		Prelude: `// A trait patching the pod template of the common pod-owning workloads, which
-// restarts their pods.
-let PodTrait = definition.#Trait & {
-	podDisruptive: true
-	appliesTo: *["deployments.apps", "statefulsets.apps", "daemonsets.apps", "jobs.batch"] | [...string]
-}
-
-#SecretKeyRef: {
-	// +usage=The name of the secret in the pod's namespace to select from
-	name: string
-	// +usage=The key of the secret to select from. Must be a valid secret key
-	key: string
-}
-
-#ConfigMapKeyRef: {
-	// +usage=The name of the config map in the pod's namespace to select from
-	name: string
-	// +usage=The key of the config map to select from. Must be a valid secret key
-	key: string
-}
-
-// One environment variable; open, so a trait can add sources of its own.
-let EnvVar = {
-	// +usage=Environment variable name
-	name: string
-	// +usage=The value of the environment variable
-	value?: string
-	// +usage=Specifies a source the value of this var should come from
-	valueFrom?: {
-		// +usage=Selects a key of a secret in the pod's namespace
-		secretKeyRef?: #SecretKeyRef
-		// +usage=Selects a key of a config map in the pod's namespace
-		configMapKeyRef?: #ConfigMapKeyRef
-	}
-}
-
-// A trait adding a container of its own to the pod, called a #kind container.
-let AddsContainer = PodTrait & {
-	#kind: string
-	params: {
-		name: {type: string, required: true, description: "Specify the name of \(#kind) container"}
-		image: {type: string, required: true, description: "Specify the image of \(#kind) container"}
-		cmd: type: [...string]
-		args: type: [...string]
-		env: type: [...EnvVar]
-	}
-	// #container is the fields of the added container the parameters above set.
-	#container: {
-		name:  params.name.value
-		image: params.image.value
-		if params.cmd.value != _|_ {
-			command: params.cmd.value
-		}
-		if params.args.value != _|_ {
-			args: params.args.value
-		}
-		if params.env.value != _|_ {
-			env: params.env.value
-		}
-	}
-}
-`,
+		Prelude: sdk.Obj{
+			// A trait patching the pod template of the common pod-owning workloads, which
+			// restarts their pods.
+			{sdk.Let("PodTrait"), sdk.All(sdk.Raw("definition.#Trait"), sdk.Obj{
+				{"podDisruptive", true},
+				{"appliesTo", sdk.Raw("*[\"deployments.apps\", \"statefulsets.apps\", \"daemonsets.apps\", \"jobs.batch\"] | [...string]")},
+			})},
+			{"#SecretKeyRef", sdk.Obj{
+				{sdk.Doc("name"), "+usage=The name of the secret in the pod's namespace to select from"},
+				{"name", sdk.Raw("string")},
+				{sdk.Doc("key"), "+usage=The key of the secret to select from. Must be a valid secret key"},
+				{"key", sdk.Raw("string")},
+			}},
+			{"#ConfigMapKeyRef", sdk.Obj{
+				{sdk.Doc("name"), "+usage=The name of the config map in the pod's namespace to select from"},
+				{"name", sdk.Raw("string")},
+				{sdk.Doc("key"), "+usage=The key of the config map to select from. Must be a valid secret key"},
+				{"key", sdk.Raw("string")},
+			}},
+			// One environment variable; open, so a trait can add sources of its own.
+			{sdk.Let("EnvVar"), sdk.Obj{
+				{sdk.Doc("name"), "+usage=Environment variable name"},
+				{"name", sdk.Raw("string")},
+				{sdk.Doc("value?"), "+usage=The value of the environment variable"},
+				{"value?", sdk.Raw("string")},
+				{sdk.Doc("valueFrom?"), "+usage=Specifies a source the value of this var should come from"},
+				{"valueFrom?", sdk.Obj{
+					{sdk.Doc("secretKeyRef?"), "+usage=Selects a key of a secret in the pod's namespace"},
+					{"secretKeyRef?", sdk.Raw("#SecretKeyRef")},
+					{sdk.Doc("configMapKeyRef?"), "+usage=Selects a key of a config map in the pod's namespace"},
+					{"configMapKeyRef?", sdk.Raw("#ConfigMapKeyRef")},
+				}},
+			}},
+			// A trait adding a container of its own to the pod, called a #kind container.
+			{sdk.Let("AddsContainer"), sdk.All(sdk.Raw("PodTrait"), sdk.Obj{
+				{"#kind", sdk.Raw("string")},
+				{"params", sdk.Obj{
+					{"name", sdk.Obj{
+						{"type", sdk.Raw("string")},
+						{"required", true},
+						{"description", sdk.Raw("\"Specify the name of \\(#kind) container\"")},
+					}},
+					{"image", sdk.Obj{
+						{"type", sdk.Raw("string")},
+						{"required", true},
+						{"description", sdk.Raw("\"Specify the image of \\(#kind) container\"")},
+					}},
+					{"cmd", sdk.Obj{
+						{"type", sdk.Raw("[...string]")},
+					}},
+					{"args", sdk.Obj{
+						{"type", sdk.Raw("[...string]")},
+					}},
+					{"env", sdk.Obj{
+						{"type", sdk.Raw("[...EnvVar]")},
+					}},
+				}},
+				// #container is the fields of the added container the parameters above set.
+				{"#container", sdk.Obj{
+					{"name", sdk.P("name")},
+					{"image", sdk.P("image")},
+					{sdk.If(sdk.P("cmd").IsSet()), sdk.Obj{
+						{"command", sdk.P("cmd")},
+					}},
+					{sdk.If(sdk.P("args").IsSet()), sdk.Obj{
+						{"args", sdk.P("args")},
+					}},
+					{sdk.If(sdk.P("env").IsSet()), sdk.Obj{
+						{"env", sdk.P("env")},
+					}},
+				}},
+			})},
+		},
 		Spec: sdk.All(sdk.Raw("AddsContainer"), sdk.Obj{
 			{"#kind", "init"},
 			{"description", "add an init container and use shared volume with pod"},
@@ -114,6 +125,8 @@ let AddsContainer = PodTrait & {
 	mountPath: string
 }]`).Describe("Specify the extra volume mounts for the init container")},
 			})},
+			// The patcher matches entries on a concrete name and does not resolve
+			// defaults, so mountName is interpolated wherever it is a patch key.
 			{sdk.Let("mount"), sdk.Raw("\"\\(params.mountName.value)\"")},
 			{"#container", sdk.Obj{
 				{"imagePullPolicy", sdk.P("imagePullPolicy")},

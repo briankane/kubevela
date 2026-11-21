@@ -8,12 +8,13 @@ console.log(define({
 	kind: "workflow-step",
 	name: "build-push-image",
 	imports: ["strings", "vela/builtin", "vela/kube", "vela/util"],
-	prelude: String.raw`// #Git is a build context in a branch of a git repository.
-#Git: {
-	git:    string
-	branch: *"master" | string
-}
-`,
+	prelude: {
+		// #Git is a build context in a branch of a git repository.
+		"#Git": {
+			git: cue("string"),
+			branch: cue("*\"master\" | string"),
+		},
+	},
 	spec: {
 		description: "Build and push image from git url",
 		alias: "",
@@ -48,93 +49,117 @@ console.log(define({
 			[Let("build")]: p.context,
 			[Let("creds")]: p.credentials,
 			[Let("pod")]: cue("\"\\(context.name)-\\(context.stepSessionID)-kaniko\""),
-			url: cue(String.raw`{
-	if build.git != _|_ {
-		address: strings.TrimPrefix(build.git, "git://")
-		value:   "git://\(address)#refs/heads/\(build.branch)"
-	}
-	if build.git == _|_ {
-		value: build
-	}
-}`),
-			kaniko: cue(String.raw`kube.#Apply & {
-	$params: value: {
-		apiVersion: "v1"
-		kind:       "Pod"
-		metadata: {
-			name:      pod
-			namespace: context.namespace
-		}
-		spec: {
-			containers: [{
-				args: [
-					"--dockerfile=\(params.dockerfile.value)",
-					"--context=\(url.value)",
-					"--destination=\(params.image.value)",
-					"--verbosity=\(params.verbosity.value)",
-					if params.platform.value != _|_ {
-						"--customPlatform=\(params.platform.value)"
+			url: {
+				[If(cue("build.git").isSet())]: {
+					address: cue("strings.TrimPrefix(build.git, \"git://\")"),
+					value: cue("\"git://\\(address)#refs/heads/\\(build.branch)\""),
+				},
+				[If(not(cue("build.git").isSet()))]: {
+					value: cue("build"),
+				},
+			},
+			kaniko: all(cue("kube.#Apply"), {
+				$params: {
+					value: {
+						apiVersion: "v1",
+						kind: "Pod",
+						metadata: {
+							name: cue("pod"),
+							namespace: ctx.namespace,
+						},
+						spec: {
+							containers: [
+								{
+									args: cue(String.raw`[
+	"--dockerfile=\(params.dockerfile.value)",
+	"--context=\(url.value)",
+	"--destination=\(params.image.value)",
+	"--verbosity=\(params.verbosity.value)",
+	if params.platform.value != _|_ {
+		"--customPlatform=\(params.platform.value)"
+	},
+	if params.buildArgs.value != _|_ for arg in params.buildArgs.value {
+		"--build-arg=\(arg)"
+	},
+]`),
+									image: p.kanikoExecutor,
+									name: "kaniko",
+									[Clause("if creds != _|_ if creds.image != _|_")]: {
+										volumeMounts: [
+											{
+												mountPath: "/kaniko/.docker/",
+												name: cue("creds.image.name"),
+											},
+										],
+									},
+									[Clause("if creds != _|_ if creds.git != _|_")]: {
+										env: [
+											{
+												name: "GIT_TOKEN",
+												valueFrom: {
+													secretKeyRef: {
+														key: cue("creds.git.key"),
+														name: cue("creds.git.name"),
+													},
+												},
+											},
+										],
+									},
+								},
+							],
+							[Clause("if creds != _|_ if creds.image != _|_")]: {
+								volumes: [
+									{
+										name: cue("creds.image.name"),
+										secret: {
+											defaultMode: 420,
+											items: [
+												{
+													key: cue("creds.image.key"),
+													path: "config.json",
+												},
+											],
+											secretName: cue("creds.image.name"),
+										},
+									},
+								],
+							},
+							restartPolicy: "Never",
+						},
 					},
-					if params.buildArgs.value != _|_ for arg in params.buildArgs.value {
-						"--build-arg=\(arg)"
+				},
+			}),
+			log: all(cue("util.#Log"), {
+				$params: {
+					source: {
+						resources: [
+							{
+								name: cue("pod"),
+								namespace: ctx.namespace,
+							},
+						],
 					},
-				]
-				image: params.kanikoExecutor.value
-				name:  "kaniko"
-				if creds != _|_ if creds.image != _|_ {
-					volumeMounts: [{
-						mountPath: "/kaniko/.docker/"
-						name:      creds.image.name
-					}]
-				}
-				if creds != _|_ if creds.git != _|_ {
-					env: [{
-						name: "GIT_TOKEN"
-						valueFrom: secretKeyRef: {
-							key:  creds.git.key
-							name: creds.git.name
-						}
-					}]
-				}
-			}]
-			if creds != _|_ if creds.image != _|_ {
-				volumes: [{
-					name: creds.image.name
-					secret: {
-						defaultMode: 420
-						items: [{
-							key:  creds.image.key
-							path: "config.json"
-						}]
-						secretName: creds.image.name
-					}
-				}]
-			}
-			restartPolicy: "Never"
-		}
-	}
-}`),
-			log: cue(String.raw`util.#Log & {
-	$params: source: resources: [{
-		name:      pod
-		namespace: context.namespace
-	}]
-}`),
-			read: cue(String.raw`kube.#Read & {
-	$params: value: {
-		apiVersion: "v1"
-		kind:       "Pod"
-		metadata: {
-			name:      pod
-			namespace: context.namespace
-		}
-	}
-}`),
-			wait: cue(String.raw`builtin.#ConditionalWait & {
-	if read.$returns.value.status != _|_ {
-		$params: continue: read.$returns.value.status.phase == "Succeeded"
-	}
-}`),
+				},
+			}),
+			read: all(cue("kube.#Read"), {
+				$params: {
+					value: {
+						apiVersion: "v1",
+						kind: "Pod",
+						metadata: {
+							name: cue("pod"),
+							namespace: ctx.namespace,
+						},
+					},
+				},
+			}),
+			wait: all(cue("builtin.#ConditionalWait"), {
+				[If(cue("read.$returns.value.status").isSet())]: {
+					$params: {
+						continue: eq(cue("read.$returns.value.status.phase"), "Succeeded"),
+					},
+				},
+			}),
 		},
 	},
 }));

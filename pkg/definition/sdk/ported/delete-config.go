@@ -28,33 +28,45 @@ func DeleteConfig() ([]byte, error) {
 		Kind:    "workflow-step",
 		Name:    "delete-config",
 		Imports: []string{"vela/config"},
-		Prelude: `#ConfigName: definition.#Parameter & {type: string, required: true, description: "Specify the name of the config."}
-
-// A default read from the context is not concrete when the schema is
-// published, so required keeps the parameter listed as required there.
-#ConfigNamespace: definition.#Parameter & {type: string, default: context.namespace, required: true, description: "Specify the namespace of the config."}
-
-// The parameters naming one config.
-#ConfigParams: definition.#Params & {
-	name:      #ConfigName
-	namespace: #ConfigNamespace
-}
-
-// The $params naming one config, from a step's params.
-#ConfigRef: {
+		Prelude: sdk.Obj{
+			{"#ConfigName", sdk.All(sdk.Raw("definition.#Parameter"), sdk.Obj{
+				{"type", sdk.Raw("string")},
+				{"required", true},
+				{"description", "Specify the name of the config."},
+			})},
+			// A default read from the context is not concrete when the schema is
+			// published, so required keeps the parameter listed as required there.
+			{"#ConfigNamespace", sdk.All(sdk.Raw("definition.#Parameter"), sdk.Obj{
+				{"type", sdk.Raw("string")},
+				{"default", ctx.Get("namespace")},
+				{"required", true},
+				{"description", "Specify the namespace of the config."},
+			})},
+			// The parameters naming one config.
+			{"#ConfigParams", sdk.All(sdk.Raw("definition.#Params"), sdk.Obj{
+				{"name", sdk.Raw("#ConfigName")},
+				{"namespace", sdk.Raw("#ConfigNamespace")},
+			})},
+			// The $params naming one config, from a step's params.
+			{"#ConfigRef", sdk.Raw(`{
 	#params:   _
 	name:      #params.name.value
 	namespace: #params.namespace.value
 	...
-}
-
-let ConfigStep = definition.#WorkflowStep & {category: "Config Management"}
-`,
+}`)},
+			{sdk.Let("ConfigStep"), sdk.All(sdk.Raw("definition.#WorkflowStep"), sdk.Obj{
+				{"category", "Config Management"},
+			})},
+		},
 		Spec: sdk.All(sdk.Raw("ConfigStep"), sdk.Obj{
 			{"description", "Delete a config: the Config, and with it its Secret and outputs, or the legacy Secret and its outputs"},
 			{"params", sdk.Raw("#ConfigParams")},
 			{"run", sdk.Obj{
-				{"deploy", sdk.Raw("config.#DeleteConfig & {$params: #ConfigRef & {#params: params}}")},
+				{"deploy", sdk.All(sdk.Raw("config.#DeleteConfig"), sdk.Obj{
+					{"$params", sdk.All(sdk.Raw("#ConfigRef"), sdk.Obj{
+						{"#params", sdk.Raw("params")},
+					})},
+				})},
 			}},
 		}),
 	})

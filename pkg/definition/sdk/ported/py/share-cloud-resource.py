@@ -18,31 +18,38 @@ print(define(
 }]''').describe("Declare the location to bind"),
 		}),
 		"run": {
-			"app": cue(r'''op.#ShareCloudResource & #ThisApp & {
-	env:        params.env.value
-	policy:     params.policy.value
-	placements: params.placements.value
-}'''),
+			"app": all_of(cue("op.#ShareCloudResource"), cue("#ThisApp"), {
+				"env": p.env,
+				"policy": p.policy,
+				"placements": p.placements,
+			}),
 		},
 	}),
 	imports=["vela/op"],
-	prelude=r'''// The env-binding policy and env a cloud resource is delivered through.
-#EnvBindingParams: definition.#Params & {
-	policy: {type: string, default: "", description: "Declare the name of the env-binding policy, if empty, the first env-binding policy will be used"}
-	env: {type: string, required: true, description: "Declare the name of the env in policy"}
-}
-
-// The Application the step runs in.
-#ThisApp: {
+	prelude={
+		# The env-binding policy and env a cloud resource is delivered through.
+		"#EnvBindingParams": all_of(cue("definition.#Params"), {
+			"policy": {
+				"type": cue("string"),
+				"default": "",
+				"description": "Declare the name of the env-binding policy, if empty, the first env-binding policy will be used",
+			},
+			"env": {
+				"type": cue("string"),
+				"required": True,
+				"description": "Declare the name of the env in policy",
+			},
+		}),
+		# The Application the step runs in.
+		"#ThisApp": cue(r'''{
 	namespace: context.namespace
 	name:      context.name
 	...
-}
-
-let CloudResourceStep = definition.#WorkflowStep & {
-	category: "Application Delivery"
-	scope:    "Application"
-	params:   #EnvBindingParams
-}
-''',
+}'''),
+		Let("CloudResourceStep"): all_of(cue("definition.#WorkflowStep"), {
+			"category": "Application Delivery",
+			"scope": "Application",
+			"params": cue("#EnvBindingParams"),
+		}),
+	},
 ))

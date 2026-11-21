@@ -28,44 +28,48 @@ func Addon() ([]byte, error) {
 		Kind:    "component",
 		Name:    "addon",
 		Imports: []string{"vela/addon"},
-		Prelude: `// #OwnedAppStatus reports the owned Application's health: Ready:<healthy>/<total>
-// of its components, the shape webservice reports, naming the first failing one.
-#OwnedAppStatus: definition.#Status & {
-	let st = context.output.status
-	let phase = [if st.status != _|_ {st.status}, ""][0]
-	let services = [if st.services != _|_ {st.services}, []][0]
-	let unhealthy = [for s in services if !s.healthy {s}]
-	let first = [if len(unhealthy) > 0 if unhealthy[0].name != _|_ {unhealthy[0].name}, ""][0]
-	let reason = [
-		if len(unhealthy) > 0 {" \(first) unhealthy"},
-		if phase != "running" && phase != "" {" \(phase)"},
-		"",
-	][0]
-	healthy: phase == "running" && len(unhealthy) == 0
-	// With nothing to count yet, the phase is all there is to report.
-	message: [
-		if len(services) > 0 {"Ready:\(len(services)-len(unhealthy))/\(len(services))\(reason)"},
-		if phase == "" {"pending"},
-		phase,
-	][0]
-}
-
-#Placement: {
-	clusters?: [...string]
-	clusterLabelSelector?: [string]: string
-	allowEmpty?: bool
-}
-
-// Registry is a component rendering an owned Application. What it renders can
-// change while the properties stay the same (a new tag, or a tag re-pushed), so
-// every workflow run applies it again.
-let Registry = definition.#Component & {
-	annotations: "definition.oam.dev/redispatch-on-workflow-run": "true"
-
-	workload: type: "autodetects.core.oam.dev"
-	status: #OwnedAppStatus
-}
-`,
+		Prelude: sdk.Obj{
+			// #OwnedAppStatus reports the owned Application's health: Ready:<healthy>/<total>
+			// of its components, the shape webservice reports, naming the first failing one.
+			{"#OwnedAppStatus", sdk.All(sdk.Raw("definition.#Status"), sdk.Obj{
+				{sdk.Let("st"), ctx.Get("output").Get("status")},
+				{sdk.Let("phase"), sdk.Raw("[if st.status != _|_ {st.status}, \"\"][0]")},
+				{sdk.Let("services"), sdk.Raw("[if st.services != _|_ {st.services}, []][0]")},
+				{sdk.Let("unhealthy"), sdk.Raw("[for s in services if !s.healthy {s}]")},
+				{sdk.Let("first"), sdk.Raw("[if len(unhealthy) > 0 if unhealthy[0].name != _|_ {unhealthy[0].name}, \"\"][0]")},
+				{sdk.Let("reason"), sdk.Raw(`[
+	if len(unhealthy) > 0 {" \(first) unhealthy"},
+	if phase != "running" && phase != "" {" \(phase)"},
+	"",
+][0]`)},
+				{"healthy", sdk.And(sdk.Eq(sdk.Raw("phase"), "running"), sdk.Eq(sdk.Raw("len(unhealthy)"), 0))},
+				// With nothing to count yet, the phase is all there is to report.
+				{"message", sdk.Raw(`[
+	if len(services) > 0 {"Ready:\(len(services)-len(unhealthy))/\(len(services))\(reason)"},
+	if phase == "" {"pending"},
+	phase,
+][0]`)},
+			})},
+			{"#Placement", sdk.Obj{
+				{"clusters?", sdk.Raw("[...string]")},
+				{"clusterLabelSelector?", sdk.Raw(`{
+	[string]: string
+}`)},
+				{"allowEmpty?", sdk.Raw("bool")},
+			}},
+			// Registry is a component rendering an owned Application. What it renders can
+			// change while the properties stay the same (a new tag, or a tag re-pushed), so
+			// every workflow run applies it again.
+			{sdk.Let("Registry"), sdk.All(sdk.Raw("definition.#Component"), sdk.Obj{
+				{"annotations", sdk.Obj{
+					{"definition.oam.dev/redispatch-on-workflow-run", "true"},
+				}},
+				{"workload", sdk.Obj{
+					{"type", "autodetects.core.oam.dev"},
+				}},
+				{"status", sdk.Raw("#OwnedAppStatus")},
+			})},
+		},
 		Spec: sdk.All(sdk.Raw("Registry"), sdk.Obj{
 			{"description", "Install an addon as a component; the addon's Application is tracked by this Application."},
 			{"params", sdk.Decl(sdk.Obj{
@@ -76,21 +80,21 @@ let Registry = definition.#Component & {
 				{"skipVersionValidation", sdk.Bool().Describe("Skip the addon's vela/kubernetes SystemRequirements check (mirrors the\nimperative skipVersionValidate escape hatch). Defaults to enforcing it.").Default(false)},
 				{"placement", sdk.CueType("#Placement").Describe("Where the addon installs, in the same form as a type: module\ncomponent's placement. Its imported modules follow it, keeping their\nhub objects on the hub. Set clusters or clusterLabelSelector. Refused\nfor an addon that defines its own topology policy or workflow.").Optional()},
 			})},
-			{"_render", sdk.Raw(`addon.#Render & {
-	$params: {
-		addon:               params.addon.value
-		version:             params.version.value
-		registry:            params.registry.value
-		properties:          params.properties.value
-		skipVersionValidate: params.skipVersionValidation.value
-		// The owned Application lives in vela-system, so this is the only
-		// record of where its modules install their definitions.
-		namespace: context.namespace
-		if params.placement.value != _|_ {
-			placement: params.placement.value
-		}
-	}
-}`)},
+			{"_render", sdk.All(sdk.Raw("addon.#Render"), sdk.Obj{
+				{"$params", sdk.Obj{
+					{"addon", sdk.P("addon")},
+					{"version", sdk.P("version")},
+					{"registry", sdk.P("registry")},
+					{"properties", sdk.P("properties")},
+					{"skipVersionValidate", sdk.P("skipVersionValidation")},
+					// The owned Application lives in vela-system, so this is the only
+					// record of where its modules install their definitions.
+					{"namespace", ctx.Get("namespace")},
+					{sdk.If(sdk.P("placement").IsSet()), sdk.Obj{
+						{"placement", sdk.P("placement")},
+					}},
+				}},
+			})},
 			{"workload", sdk.Obj{
 				{"resource", sdk.Raw("_render.$returns.application")},
 			}},

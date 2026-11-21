@@ -8,14 +8,14 @@ console.log(define({
 	kind: "workflow-step",
 	name: "request",
 	imports: ["encoding/json", "vela/http", "vela/op"],
-	prelude: String.raw`// #Duration is a Go duration string, which the http provider bounds when the step runs.
-#Duration: string & =~"^(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+$"
-
-#RequestTimeout: definition.#Parameter & {
-	type:        #Duration
-	description: "The timeout of this request (Go duration string, e.g. \"30s\", \"2m\", \"500ms\"). Defaults to 3s when omitted; must be greater than 0 and at most the controller's maximum, 60s by default. Invalid values fail when the step runs."
-}
-`,
+	prelude: {
+		// #Duration is a Go duration string, which the http provider bounds when the step runs.
+		"#Duration": cue("string \u0026 =~\"^(([0-9]+(\\\\.[0-9]*)?|\\\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+$\""),
+		"#RequestTimeout": all(cue("definition.#Parameter"), {
+			type: cue("#Duration"),
+			description: "The timeout of this request (Go duration string, e.g. \"30s\", \"2m\", \"500ms\"). Defaults to 3s when omitted; must be greater than 0 and at most the controller's maximum, 60s by default. Invalid values fail when the step runs.",
+		}),
+	},
 	spec: {
 		description: "Send request to the url",
 		alias: "",
@@ -44,43 +44,38 @@ console.log(define({
 	period: string & =~"^(0|(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+)$"
 }`).describe("The rate limiter of the request").optional(),
 		}),
-		run: cue(String.raw`{
-	req: http.#HTTPDo & {
-		$params: {
-			method: params.method.value
-			url:    params.url.value
-			request: {
-				if params.body.value != _|_ {
-					body: json.Marshal(params.body.value)
-				}
-				for f in ["header", "timeout", "headersFromSecret", "ratelimiter"] if params[f].value != _|_ {
-					(f): params[f].value
-				}
-			}
-		}
+		run: {
+			req: all(cue("http.#HTTPDo"), {
+				$params: {
+					method: p.method,
+					url: p.url,
+					request: cue(String.raw`{
+	if params.body.value != _|_ {
+		body: json.Marshal(params.body.value)
 	}
-
-	wait: op.#ConditionalWait & {
-		continue: req.$returns != _|_
-		message:  "Waiting for response from \(params.url.value)"
-	}
-
-	fail: op.#Steps & {
-		if req.$returns.statusCode >= 400 {
-			requestFail: op.#Fail & {
-				message: "request of \(params.url.value) is fail: \(req.$returns.statusCode)"
-			}
-		}
-	}
-
-	// The body is kept as sent; response holds it parsed, only when it is JSON, so an empty
-	// or text reply succeeds rather than failing the step after the request has been made.
-	if req.$returns != _|_ {
-		responseBody: req.$returns.body
-		if json.Valid(req.$returns.body) {
-			response: json.Unmarshal(req.$returns.body)
-		}
+	for f in ["header", "timeout", "headersFromSecret", "ratelimiter"] if params[f].value != _|_ {
+		(f): params[f].value
 	}
 }`),
+				},
+			}),
+			wait: all(cue("op.#ConditionalWait"), {
+				continue: cue("req.$returns").isSet(),
+				message: cue("\"Waiting for response from \\(params.url.value)\""),
+			}),
+			fail: all(cue("op.#Steps"), {
+				[If(cue("req.$returns.statusCode \u003e= 400"))]: {
+					requestFail: all(cue("op.#Fail"), {
+						message: cue("\"request of \\(params.url.value) is fail: \\(req.$returns.statusCode)\""),
+					}),
+				},
+			}),
+			[If(cue("req.$returns").isSet())]: {
+				responseBody: cue("req.$returns.body"),
+				[If(cue("json.Valid(req.$returns.body)"))]: {
+					response: cue("json.Unmarshal(req.$returns.body)"),
+				},
+			},
+		},
 	},
 }));

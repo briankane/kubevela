@@ -27,12 +27,13 @@ func ApplyComponent() ([]byte, error) {
 	return sdk.Define(sdk.Def{
 		Kind: "workflow-step",
 		Name: "apply-component",
-		Prelude: `// A step delivering the Application's own components.
-let DeliveryStep = definition.#WorkflowStep & {
-	category: "Application Delivery"
-	scope:    "Application"
-}
-`,
+		Prelude: sdk.Obj{
+			// A step delivering the Application's own components.
+			{sdk.Let("DeliveryStep"), sdk.All(sdk.Raw("definition.#WorkflowStep"), sdk.Obj{
+				{"category", "Application Delivery"},
+				{"scope", "Application"},
+			})},
+		},
 		Spec: sdk.All(sdk.Raw("DeliveryStep"), sdk.Obj{
 			{"description", "Apply a specific component and its corresponding traits in application"},
 			{"params", sdk.Decl(sdk.Obj{

@@ -8,12 +8,13 @@ console.log(define({
 	kind: "workflow-step",
 	name: "deploy",
 	imports: ["vela/builtin", "vela/multicluster"],
-	prelude: String.raw`// A step delivering the Application's own components.
-let DeliveryStep = definition.#WorkflowStep & {
-	category: "Application Delivery"
-	scope:    "Application"
-}
-`,
+	prelude: {
+		// A step delivering the Application's own components.
+		[Let("DeliveryStep")]: all(cue("definition.#WorkflowStep"), {
+			category: "Application Delivery",
+			scope: "Application",
+		}),
+	},
 	spec: all(cue("DeliveryStep"), {
 		description: "A powerful and unified deploy step for components multi-cluster delivery with policies.",
 		params: decl({
@@ -22,17 +23,21 @@ let DeliveryStep = definition.#WorkflowStep & {
 			"parallelism": t.int().describe("Maximum number of concurrent delivered components.").default(5),
 			"ignoreTerraformComponent": t.bool().describe("If set false, this step will apply the components with the terraform workload.").default(true),
 		}),
-		run: cue(String.raw`{
-	if params.auto.value == false {
-		suspend: builtin.#Suspend & {$params: message: "Waiting approval to the deploy step \"\(context.stepName)\""}
-	}
-	deploy: multicluster.#Deploy & {
-		$params: {
-			policies:                 params.policies.value
-			parallelism:              params.parallelism.value
-			ignoreTerraformComponent: params.ignoreTerraformComponent.value
-		}
-	}
-}`),
+		run: {
+			[If(eq(p.auto, false))]: {
+				suspend: all(cue("builtin.#Suspend"), {
+					$params: {
+						message: cue("\"Waiting approval to the deploy step \\\"\\(context.stepName)\\\"\""),
+					},
+				}),
+			},
+			deploy: all(cue("multicluster.#Deploy"), {
+				$params: {
+					policies: p.policies,
+					parallelism: p.parallelism,
+					ignoreTerraformComponent: p.ignoreTerraformComponent,
+				},
+			}),
+		},
 	}),
 }));

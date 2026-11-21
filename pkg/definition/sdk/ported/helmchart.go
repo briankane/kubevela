@@ -175,48 +175,54 @@ func Helmchart() ([]byte, error) {
 	}
 }`)},
 			})},
-			{sdk.Let("rel"), sdk.Raw(`{
-	name:      *context.name | string
-	namespace: *context.namespace | string
-	if params.release.value != _|_ {
-		if params.release.value.name != _|_ {
-			name: params.release.value.name
-		}
-		if params.release.value.namespace != _|_ {
-			namespace: params.release.value.namespace
-		}
-	}
-}`)},
+			// The release name and namespace default independently.
+			{sdk.Let("rel"), sdk.Obj{
+				{"name", sdk.Raw("*context.name | string")},
+				{"namespace", sdk.Raw("*context.namespace | string")},
+				{sdk.If(sdk.P("release").IsSet()), sdk.Obj{
+					{sdk.If(sdk.P("release").Get("name").IsSet()), sdk.Obj{
+						{"name", sdk.P("release").Get("name")},
+					}},
+					{sdk.If(sdk.P("release").Get("namespace").IsSet()), sdk.Obj{
+						{"namespace", sdk.P("release").Get("namespace")},
+					}},
+				}},
+			}},
+			// The cache key defaults to the Application and component.
 			{sdk.Let("opts"), sdk.Raw(`{
 	if params.options.value != _|_ {
 		params.options.value
 	}
 	cache: key: *"\(context.appName)-\(context.name)" | string
 }`)},
-			{sdk.Let("velaContext"), sdk.Raw(`{
-	appName:      context.appName
-	appNamespace: context.appNamespace
-	name:         context.name
-	namespace:    context.namespace
-	if context.cluster != _|_ {
-		cluster: context.cluster
-	}
-}`)},
-			{"_rendered", sdk.Raw(`helm.#Render & {
-	$params: {
-		chart:   params.chart.value
-		release: rel
-		if params.values.value != _|_ {
-			values: params.values.value
-		}
-		if params.valuesFrom.value != _|_ {
-			valuesFrom: params.valuesFrom.value
-		}
-		options: opts
-		// The ownership context the provider labels the resources with.
-		"context": velaContext
-	}
-}`)},
+			// Taken outside $params, whose own context field would otherwise be what
+			// context reads there.
+			{sdk.Let("velaContext"), sdk.Obj{
+				{"appName", ctx.Get("appName")},
+				{"appNamespace", ctx.Get("appNamespace")},
+				{"name", ctx.Get("name")},
+				{"namespace", ctx.Get("namespace")},
+				{sdk.If(ctx.Get("cluster").IsSet()), sdk.Obj{
+					{"cluster", ctx.Get("cluster")},
+				}},
+			}},
+			{"_rendered", sdk.All(sdk.Raw("helm.#Render"), sdk.Obj{
+				{"$params", sdk.Obj{
+					{"chart", sdk.P("chart")},
+					{"release", sdk.Raw("rel")},
+					{sdk.If(sdk.P("values").IsSet()), sdk.Obj{
+						{"values", sdk.P("values")},
+					}},
+					{sdk.If(sdk.P("valuesFrom").IsSet()), sdk.Obj{
+						{"valuesFrom", sdk.P("valuesFrom")},
+					}},
+					{"options", sdk.Raw("opts")},
+					// The ownership context the provider labels the resources with.
+					{"context", sdk.Raw("velaContext")},
+				}},
+			})},
+			// The output is a ConfigMap recording the release, a stable primary
+			// resource whatever the chart holds and in whatever order it renders.
 			{"workload", sdk.Obj{
 				{"type", "autodetects.core.oam.dev"},
 				{"resource", sdk.Obj{
@@ -225,30 +231,40 @@ func Helmchart() ([]byte, error) {
 					{"metadata", sdk.Obj{
 						{"name", sdk.Raw("\"\\(rel.name)-helm-release\"")},
 						{"namespace", sdk.Raw("rel.namespace")},
-						{"labels", sdk.Raw("{\n\t\"app.oam.dev/name\":      context.appName\n\t\"app.oam.dev/namespace\": context.namespace\n\t\"app.oam.dev/component\": context.name\n\t// Only a source that is a valid label value (1-63 chars,\n\t// alphanumeric and `.-_`, starting and ending alphanumeric) is a\n\t// label; the annotation always carries it.\n\tif params.chart.value.source =~ \"^[A-Za-z0-9]([A-Za-z0-9._-]{0,61}[A-Za-z0-9])?$\" {\n\t\t\"helm.oam.dev/chart\": params.chart.value.source\n\t}\n}")},
+						{"labels", sdk.Obj{
+							{"app.oam.dev/name", ctx.Get("appName")},
+							{"app.oam.dev/namespace", ctx.Get("namespace")},
+							{"app.oam.dev/component", ctx.Get("name")},
+							{sdk.If(sdk.Raw("params.chart.value.source =~ \"^[A-Za-z0-9]([A-Za-z0-9._-]{0,61}[A-Za-z0-9])?$\"")), sdk.Obj{
+								{"helm.oam.dev/chart", sdk.P("chart").Get("source")},
+							}},
+						}},
 						{"annotations", sdk.Obj{
 							{"helm.oam.dev/chart", sdk.P("chart").Get("source")},
 						}},
 					}},
-					{"data", sdk.Raw(`{
-	chartSource:      params.chart.value.source
-	releaseName:      rel.name
-	releaseNamespace: rel.namespace
-	if params.chart.value.repoURL != _|_ {
-		repoURL: params.chart.value.repoURL
-	}
-	if params.chart.value.version != _|_ {
-		chartVersion: params.chart.value.version
-	}
-	resourceCount: "\(len(_rendered.$returns.resources))"
-}`)},
+					{"data", sdk.Obj{
+						{"chartSource", sdk.P("chart").Get("source")},
+						{"releaseName", sdk.Raw("rel.name")},
+						{"releaseNamespace", sdk.Raw("rel.namespace")},
+						{sdk.If(sdk.P("chart").Get("repoURL").IsSet()), sdk.Obj{
+							{"repoURL", sdk.P("chart").Get("repoURL")},
+						}},
+						{sdk.If(sdk.P("chart").Get("version").IsSet()), sdk.Obj{
+							{"chartVersion", sdk.P("chart").Get("version")},
+						}},
+						{"resourceCount", sdk.Raw("\"\\(len(_rendered.$returns.resources))\"")},
+					}},
 				}},
 			}},
+			// Every rendered resource is an output, keyed by its position.
 			{"outputs", sdk.Raw(`{
 	if _rendered.$returns.resources != _|_ for i, res in _rendered.$returns.resources {
 		"helm-resource-\(i)": resource: res
 	}
 }`)},
+			// Healthy when every healthStatus criterion holds: the first output of the
+			// kind (and name, if given) carries the condition with the expected status.
 			{"status", sdk.Obj{
 				{sdk.Let("criteria"), sdk.Raw("[if params.healthStatus.value != _|_ {params.healthStatus.value}, []][0]")},
 				{sdk.Let("failed"), sdk.Raw(`[for c in criteria

@@ -8,25 +8,32 @@ console.log(define({
 	kind: "workflow-step",
 	name: "share-cloud-resource",
 	imports: ["vela/op"],
-	prelude: String.raw`// The env-binding policy and env a cloud resource is delivered through.
-#EnvBindingParams: definition.#Params & {
-	policy: {type: string, default: "", description: "Declare the name of the env-binding policy, if empty, the first env-binding policy will be used"}
-	env: {type: string, required: true, description: "Declare the name of the env in policy"}
-}
-
-// The Application the step runs in.
-#ThisApp: {
+	prelude: {
+		// The env-binding policy and env a cloud resource is delivered through.
+		"#EnvBindingParams": all(cue("definition.#Params"), {
+			policy: {
+				type: cue("string"),
+				default: "",
+				description: "Declare the name of the env-binding policy, if empty, the first env-binding policy will be used",
+			},
+			env: {
+				type: cue("string"),
+				required: true,
+				description: "Declare the name of the env in policy",
+			},
+		}),
+		// The Application the step runs in.
+		"#ThisApp": cue(String.raw`{
 	namespace: context.namespace
 	name:      context.name
 	...
-}
-
-let CloudResourceStep = definition.#WorkflowStep & {
-	category: "Application Delivery"
-	scope:    "Application"
-	params:   #EnvBindingParams
-}
-`,
+}`),
+		[Let("CloudResourceStep")]: all(cue("definition.#WorkflowStep"), {
+			category: "Application Delivery",
+			scope: "Application",
+			params: cue("#EnvBindingParams"),
+		}),
+	},
 	spec: all(cue("CloudResourceStep"), {
 		description: "Sync secrets created by terraform component to runtime clusters so that runtime clusters can share the created cloud resource.",
 		params: decl({
@@ -36,11 +43,11 @@ let CloudResourceStep = definition.#WorkflowStep & {
 }]`).describe("Declare the location to bind"),
 		}),
 		run: {
-			app: cue(String.raw`op.#ShareCloudResource & #ThisApp & {
-	env:        params.env.value
-	policy:     params.policy.value
-	placements: params.placements.value
-}`),
+			app: all(cue("op.#ShareCloudResource"), cue("#ThisApp"), {
+				env: p.env,
+				policy: p.policy,
+				placements: p.placements,
+			}),
 		},
 	}),
 }));

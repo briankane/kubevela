@@ -28,13 +28,17 @@ console.log(define({
 		params: decl({
 		}),
 		run: {
-			_ns: cue(String.raw`kube.#Get & {
-	$params: resource: {
-		apiVersion: "v1"
-		kind:       "Namespace"
-		metadata: name: context.namespace
-	}
-}`),
+			_ns: all(cue("kube.#Get"), {
+				$params: {
+					resource: {
+						apiVersion: "v1",
+						kind: "Namespace",
+						metadata: {
+							name: ctx.namespace,
+						},
+					},
+				},
+			}),
 			_labels: cue("*_ns.$returns.metadata.labels | {}"),
 			output: {
 				name: cue("*_labels[\"namespace.oam.dev/env\"] | context.namespace"),

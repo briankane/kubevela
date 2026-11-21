@@ -19,26 +19,30 @@ print(define(
 			"cluster": raw_param("#ExportCluster \u0026 {description: \"Specify the cluster of the config map\"}"),
 		}),
 		"run": {
-			"apply": cue(r'''kube.#Apply & {
-	$params: {
-		value: {
-			apiVersion: "v1"
-			kind:       "ConfigMap"
-			metadata: {
-				namespace: *context.namespace | string
-				name:      params.configName.value
-				if params.namespace.value != _|_ {
-					namespace: params.namespace.value
-				}
-			}
-			data: params.data.value
-		}
-		cluster: params.cluster.value
-	}
-}'''),
+			"apply": all_of(cue("kube.#Apply"), {
+				"$params": {
+					"value": {
+						"apiVersion": "v1",
+						"kind": "ConfigMap",
+						"metadata": {
+							"namespace": cue("*context.namespace | string"),
+							"name": p.configName,
+							If(p.namespace.is_set()): {
+								"namespace": p.namespace,
+							},
+						},
+						"data": p.data,
+					},
+					"cluster": p.cluster,
+				},
+			}),
 		},
 	},
 	imports=["vela/kube"],
-	prelude=r'''#ExportCluster: definition.#Parameter & {type: string, default: ""}
-''',
+	prelude={
+		"#ExportCluster": all_of(cue("definition.#Parameter"), {
+			"type": cue("string"),
+			"default": "",
+		}),
+	},
 ))

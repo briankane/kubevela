@@ -28,13 +28,13 @@ func VelaComponent() ([]byte, error) {
 		Kind:    "source",
 		Name:    "vela-component",
 		Imports: []string{"strings", "vela/kube"},
-		Prelude: `#ApplicationKind: {
-	apiVersion: "core.oam.dev/v1beta1"
-	kind:       "Application"
-}
-
-// An Application by name and namespace, as kube.#Get takes it.
-#Application: {
+		Prelude: sdk.Obj{
+			{"#ApplicationKind", sdk.Obj{
+				{"apiVersion", "core.oam.dev/v1beta1"},
+				{"kind", "Application"},
+			}},
+			// An Application by name and namespace, as kube.#Get takes it.
+			{"#Application", sdk.Raw(`{
 	#ApplicationKind
 	#name:      string
 	#namespace: string
@@ -42,19 +42,20 @@ func VelaComponent() ([]byte, error) {
 		name:      #name
 		namespace: #namespace
 	}
-}
-
-// The cluster an Application's service entry is placed in, the hub reporting none.
-#ClusterOf: {
-	#service: _
-	out: [if (*#service.cluster | "") != "" {*#service.cluster | ""}, "local"][0]
-}
-
-// A source reporting live status: kept for a minute, and never served stale.
-let LiveStatus = definition.#Source & {
-	storage: {storageTTL: "1m", onStaleFailure: "fail"}
-}
-`,
+}`)},
+			// The cluster an Application's service entry is placed in, the hub reporting none.
+			{"#ClusterOf", sdk.Obj{
+				{"#service", sdk.Raw("_")},
+				{"out", sdk.Raw("[if (*#service.cluster | \"\") != \"\" {*#service.cluster | \"\"}, \"local\"][0]")},
+			}},
+			// A source reporting live status: kept for a minute, and never served stale.
+			{sdk.Let("LiveStatus"), sdk.All(sdk.Raw("definition.#Source"), sdk.Obj{
+				{"storage", sdk.Obj{
+					{"storageTTL", "1m"},
+					{"onStaleFailure", "fail"},
+				}},
+			})},
+		},
 		Spec: sdk.All(sdk.Raw("LiveStatus"), sdk.Obj{
 			{"description", "The status of one placement of one component of a KubeVela Application - health, message, details and traits keyed by type, the first of each type where a component carries more than one. Status only; never its spec."},
 			{"schema", sdk.Obj{
@@ -84,15 +85,22 @@ let LiveStatus = definition.#Source & {
 			})},
 			{"run", sdk.Obj{
 				{"_ns", sdk.Raw("*params.namespace.value | context.namespace")},
-				{"_app", sdk.Raw(`kube.#Get & {
-	$params: resource: #Application & {#name: params.app.value, #namespace: _ns}
-}`)},
+				{"_app", sdk.All(sdk.Raw("kube.#Get"), sdk.Obj{
+					{"$params", sdk.Obj{
+						{"resource", sdk.All(sdk.Raw("#Application"), sdk.Obj{
+							{"#name", sdk.P("app")},
+							{"#namespace", sdk.Raw("_ns")},
+						})},
+					}},
+				})},
 				{"_cluster", sdk.Raw("*params.cluster.value | \"local\"")},
 				{"_services", sdk.Raw("*_app.$returns.status.services | []")},
-				{"_named", sdk.Raw(`[for s in _services if s.name == params.component.value {
-	cluster: (#ClusterOf & {#service: s}).out
-	svc: s
-}]`)},
+				{"_named", sdk.Arr{
+					sdk.Each(sdk.Clause("for s in _services if s.name == params.component.value"), sdk.Obj{
+						{"cluster", sdk.Raw("(#ClusterOf & {#service: s}).out")},
+						{"svc", sdk.Raw("s")},
+					}),
+				}},
 				{"_matches", sdk.Raw("[for p in _named if p.cluster == _cluster {p}]")},
 				{"errs", sdk.Raw(`[
 	if len(_named) == 0 {
@@ -113,6 +121,8 @@ let LiveStatus = definition.#Source & {
 					{"details", sdk.Raw("*_svc.details | {}")},
 					{"cluster", sdk.Raw("_cluster")},
 					{"namespace", sdk.Raw("*_svc.namespace | _ns")},
+					// Keyed by type, so where a component carries two traits of one type the first wins:
+					// the guard emits an entry only at the first index of its type.
 					{"traits", sdk.Raw(`{
 	for i, t in _traits if [for j, u in _traits if u.type == t.type {j}][0] == i {
 		"\(t.type)": {

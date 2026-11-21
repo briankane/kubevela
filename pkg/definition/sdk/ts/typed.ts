@@ -314,12 +314,12 @@ export interface DefineDoc {
   kind: string;
   name: string;
   imports?: string[];
-  /** prelude is CUE the spec reads: shared pieces, such as #definitions. */
-  prelude?: string;
+  /** prelude is the fields the spec shares, such as #definitions, built like the spec or written as CUE. */
+  prelude?: string | object;
   spec: object;
 }
 
 /** define publishes a definition of any role as the document the engine reads. */
 export function define(d: DefineDoc): string {
-  return JSON.stringify({ kind: d.kind, name: d.name, imports: d.imports ?? [], prelude: d.prelude ?? "", spec: publishable(d.spec) });
+  return JSON.stringify({ kind: d.kind, name: d.name, imports: d.imports ?? [], prelude: typeof d.prelude === "object" ? publishable(d.prelude) : d.prelude ?? "", spec: publishable(d.spec) });
 }

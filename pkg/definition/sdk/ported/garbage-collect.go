@@ -27,22 +27,23 @@ func GarbageCollect() ([]byte, error) {
 	return sdk.Define(sdk.Def{
 		Kind: "policy",
 		Name: "garbage-collect",
-		Prelude: `// #RuleSelector picks the resources a rule of the resource policies applies to.
-#RuleSelector: {
-	// +usage=Select resources by component names
-	componentNames?: [...string]
-	// +usage=Select resources by component types
-	componentTypes?: [...string]
-	// +usage=Select resources by oamTypes (COMPONENT or TRAIT)
-	oamTypes?: [...string]
-	// +usage=Select resources by trait types
-	traitTypes?: [...string]
-	// +usage=Select resources by resource types (like Deployment)
-	resourceTypes?: [...string]
-	// +usage=Select resources by their names
-	resourceNames?: [...string]
-}
-`,
+		Prelude: sdk.Obj{
+			// #RuleSelector picks the resources a rule of the resource policies applies to.
+			{"#RuleSelector", sdk.Obj{
+				{sdk.Doc("componentNames?"), "+usage=Select resources by component names"},
+				{"componentNames?", sdk.Raw("[...string]")},
+				{sdk.Doc("componentTypes?"), "+usage=Select resources by component types"},
+				{"componentTypes?", sdk.Raw("[...string]")},
+				{sdk.Doc("oamTypes?"), "+usage=Select resources by oamTypes (COMPONENT or TRAIT)"},
+				{"oamTypes?", sdk.Raw("[...string]")},
+				{sdk.Doc("traitTypes?"), "+usage=Select resources by trait types"},
+				{"traitTypes?", sdk.Raw("[...string]")},
+				{sdk.Doc("resourceTypes?"), "+usage=Select resources by resource types (like Deployment)"},
+				{"resourceTypes?", sdk.Raw("[...string]")},
+				{sdk.Doc("resourceNames?"), "+usage=Select resources by their names"},
+				{"resourceNames?", sdk.Raw("[...string]")},
+			}},
+		},
 		Spec: sdk.Obj{
 			{"description", "Configure the garbage collect behaviour for the application."},
 			{"params", sdk.Decl(sdk.Obj{

@@ -19,37 +19,52 @@ console.log(define({
 			"cmd": t.list(t.string()).optional(),
 		}),
 		run: {
-			output: cue(String.raw`kube.#Apply & {
-	$params: {
-		cluster: params.cluster.value
-		value: {
-			apiVersion: "apps/v1"
-			kind:       "Deployment"
-			metadata: {
-				name:      context.stepName
-				namespace: context.namespace
-			}
-			spec: {
-				selector: matchLabels: "workflow.oam.dev/step-name": "\(context.name)-\(context.stepName)"
-				replicas: params.replicas.value
-				template: {
-					metadata: labels: "workflow.oam.dev/step-name": "\(context.name)-\(context.stepName)"
-					spec: containers: [{
-						name:  context.stepName
-						image: params.image.value
-						if params.cmd.value != _|_ {
-							command: params.cmd.value
-						}
-					}]
-				}
-			}
-		}
-	}
-}`),
+			output: all(cue("kube.#Apply"), {
+				$params: {
+					cluster: p.cluster,
+					value: {
+						apiVersion: "apps/v1",
+						kind: "Deployment",
+						metadata: {
+							name: ctx.stepName,
+							namespace: ctx.namespace,
+						},
+						spec: {
+							selector: {
+								matchLabels: {
+									"workflow.oam.dev/step-name": cue("\"\\(context.name)-\\(context.stepName)\""),
+								},
+							},
+							replicas: p.replicas,
+							template: {
+								metadata: {
+									labels: {
+										"workflow.oam.dev/step-name": cue("\"\\(context.name)-\\(context.stepName)\""),
+									},
+								},
+								spec: {
+									containers: [
+										{
+											name: ctx.stepName,
+											image: p.image,
+											[If(p.cmd.isSet())]: {
+												command: p.cmd,
+											},
+										},
+									],
+								},
+							},
+						},
+					},
+				},
+			}),
+			// Kubernetes omits readyReplicas while it is zero.
 			[Let("readyReplicas")]: cue("[if output.$returns.value.status.readyReplicas != _|_ {output.$returns.value.status.readyReplicas}, 0][0]"),
-			wait: cue(String.raw`builtin.#ConditionalWait & {
-	$params: continue: readyReplicas == params.replicas.value
-}`),
+			wait: all(cue("builtin.#ConditionalWait"), {
+				$params: {
+					continue: eq(cue("readyReplicas"), p.replicas),
+				},
+			}),
 		},
 	},
 }));

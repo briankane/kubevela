@@ -28,35 +28,39 @@ func Gateway() ([]byte, error) {
 		Kind:    "trait",
 		Name:    "gateway",
 		Imports: []string{"strconv"},
-		Prelude: `// Clusters before 1.19 serve only the beta Ingress API.
-#Legacy: context.clusterVersion.minor < 19
-
-#IngressAPIVersion: [if #Legacy {"networking.k8s.io/v1beta1"}, "networking.k8s.io/v1"][0]
-
-// The backend an Ingress path routes to, in the shape its API version takes.
-#Backend: {
-	#service: string
-	#port:    int
-	if #Legacy {
-		serviceName: #service
-		servicePort: #port
-	}
-	if !#Legacy {
-		service: {
-			name: #service
-			port: number: #port
-		}
-	}
-}
-
-#Domain: definition.#Parameter & {type: string, description: "Specify the domain you want to expose"}
-
-#HTTP: definition.#Parameter & {
-	type: [string]: int
-	required:    true
-	description: "Specify the mapping relationship between the http path and the workload port"
-}
-`,
+		Prelude: sdk.Obj{
+			// Clusters before 1.19 serve only the beta Ingress API.
+			{"#Legacy", sdk.Raw("context.clusterVersion.minor < 19")},
+			{"#IngressAPIVersion", sdk.Raw("[if #Legacy {\"networking.k8s.io/v1beta1\"}, \"networking.k8s.io/v1\"][0]")},
+			// The backend an Ingress path routes to, in the shape its API version takes.
+			{"#Backend", sdk.Obj{
+				{"#service", sdk.Raw("string")},
+				{"#port", sdk.Raw("int")},
+				{sdk.If(sdk.Raw("#Legacy")), sdk.Obj{
+					{"serviceName", sdk.Raw("#service")},
+					{"servicePort", sdk.Raw("#port")},
+				}},
+				{sdk.If(sdk.Not(sdk.Raw("#Legacy"))), sdk.Obj{
+					{"service", sdk.Obj{
+						{"name", sdk.Raw("#service")},
+						{"port", sdk.Obj{
+							{"number", sdk.Raw("#port")},
+						}},
+					}},
+				}},
+			}},
+			{"#Domain", sdk.All(sdk.Raw("definition.#Parameter"), sdk.Obj{
+				{"type", sdk.Raw("string")},
+				{"description", "Specify the domain you want to expose"},
+			})},
+			{"#HTTP", sdk.All(sdk.Raw("definition.#Parameter"), sdk.Obj{
+				{"type", sdk.Raw(`{
+	[string]: int
+}`)},
+				{"required", true},
+				{"description", "Specify the mapping relationship between the http path and the workload port"},
+			})},
+		},
 		Spec: sdk.Obj{
 			{"description", "Enable public web traffic for the component, the ingress API matches K8s v1.20+."},
 			{"podDisruptive", false},
@@ -81,6 +85,7 @@ func Gateway() ([]byte, error) {
 }`).Describe("Specify the labels to be added to the ingress").Optional()},
 				{"existingServiceName", sdk.String().Describe("If specified, use an existing Service rather than creating one").Optional()},
 			})},
+			// a name suffixes every object, so several gateways can sit on one component
 			{sdk.Let("suffix"), sdk.Raw("[if params.name.value != _|_ {\"-\" + params.name.value}, \"\"][0]")},
 			{sdk.Let("serviceName"), sdk.Raw("*params.existingServiceName.value | context.name+suffix")},
 			{sdk.Let("ingressName"), sdk.Raw("context.name + suffix")},

@@ -16,9 +16,11 @@ print(define(
 			"message": string(),
 		}),
 		"run": {
-			"msg": cue(r'''builtin.#Message & {
-	$params: message: params.message.value
-}'''),
+			"msg": all_of(cue("builtin.#Message"), {
+				"$params": {
+					"message": p.message,
+				},
+			}),
 		},
 	},
 	imports=["vela/builtin"],

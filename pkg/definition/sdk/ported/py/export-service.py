@@ -22,16 +22,16 @@ print(define(
 			"topology": string().describe("Specify the topology to export").optional(),
 		}),
 		"run": {
-			"meta": cue(r'''{
-	name:      *context.name | string
-	namespace: *context.namespace | string
-	if params.name.value != _|_ {
-		name: params.name.value
-	}
-	if params.namespace.value != _|_ {
-		namespace: params.namespace.value
-	}
-}'''),
+			"meta": {
+				"name": cue("*context.name | string"),
+				"namespace": cue("*context.namespace | string"),
+				If(p.name.is_set()): {
+					"name": p.name,
+				},
+				If(p.namespace.is_set()): {
+					"namespace": p.namespace,
+				},
+			},
 			"objects": [
 				{
 					"apiVersion": "v1",
@@ -68,12 +68,14 @@ print(define(
 					],
 				},
 			],
-			"getPlacements": cue(r'''op.#GetPlacementsFromTopologyPolicies & {
-	policies: *[] | [...string]
-	if params.topology.value != _|_ {
-		policies: [params.topology.value]
-	}
-}'''),
+			"getPlacements": all_of(cue("op.#GetPlacementsFromTopologyPolicies"), {
+				"policies": cue("*[] | [...string]"),
+				If(p.topology.is_set()): {
+					"policies": [
+						p.topology,
+					],
+				},
+			}),
 			"apply": cue(r'''{
 	for p in getPlacements.placements {
 		for o in objects {

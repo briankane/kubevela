@@ -14,6 +14,7 @@ print(define(
 		"category": "Process Control",
 		"params": decl({
 		}),
+		# The engine runs the sub steps; nop keeps the template from being empty, which is invalid.
 		"run": {
 			"nop": {},
 		},

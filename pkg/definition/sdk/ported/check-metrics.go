@@ -42,30 +42,36 @@ func CheckMetrics() ([]byte, error) {
 				{"failDuration", sdk.String().Describe("FailDuration is the duration of time that, if the check fails, will result in the step being marked as failed.").Default("2m").Optional()},
 			})},
 			{"run", sdk.Obj{
-				{"check", sdk.Raw(`metrics.#PromCheck & {
-	$params: {
-		query: params.query.value
-		metricEndpoint: [if params.metricEndpoint.value != _|_ {params.metricEndpoint.value}, "http://prometheus-server.o11y-system.svc:9090"][0]
-		condition: params.condition.value
-		duration: [if params.duration.value != _|_ {params.duration.value}, "5m"][0]
-		failDuration: [if params.failDuration.value != _|_ {params.failDuration.value}, "2m"][0]
-	}
-}`)},
-				{"fail", sdk.Raw(`{
-	if check.$returns.failed != _|_ {
-		if check.$returns.failed == true {
-			breakWorkflow: builtin.#Fail & {
-				$params: message: check.$returns.message
-			}
-		}
-	}
-}`)},
-				{"wait", sdk.Raw(`builtin.#ConditionalWait & {
-	$params: continue: check.$returns.result
-	if check.$returns.message != _|_ {
-		$params: message: check.$returns.message
-	}
-}`)},
+				{"check", sdk.All(sdk.Raw("metrics.#PromCheck"), sdk.Obj{
+					{"$params", sdk.Obj{
+						{"query", sdk.P("query")},
+						{"metricEndpoint", sdk.Raw("[if params.metricEndpoint.value != _|_ {params.metricEndpoint.value}, \"http://prometheus-server.o11y-system.svc:9090\"][0]")},
+						{"condition", sdk.P("condition")},
+						{"duration", sdk.Raw("[if params.duration.value != _|_ {params.duration.value}, \"5m\"][0]")},
+						{"failDuration", sdk.Raw("[if params.failDuration.value != _|_ {params.failDuration.value}, \"2m\"][0]")},
+					}},
+				})},
+				{"fail", sdk.Obj{
+					{sdk.If(sdk.Raw("check.$returns.failed").IsSet()), sdk.Obj{
+						{sdk.If(sdk.Eq(sdk.Raw("check.$returns.failed"), true)), sdk.Obj{
+							{"breakWorkflow", sdk.All(sdk.Raw("builtin.#Fail"), sdk.Obj{
+								{"$params", sdk.Obj{
+									{"message", sdk.Raw("check.$returns.message")},
+								}},
+							})},
+						}},
+					}},
+				}},
+				{"wait", sdk.All(sdk.Raw("builtin.#ConditionalWait"), sdk.Obj{
+					{"$params", sdk.Obj{
+						{"continue", sdk.Raw("check.$returns.result")},
+					}},
+					{sdk.If(sdk.Raw("check.$returns.message").IsSet()), sdk.Obj{
+						{"$params", sdk.Obj{
+							{"message", sdk.Raw("check.$returns.message")},
+						}},
+					}},
+				})},
 			}},
 		},
 	})

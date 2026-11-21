@@ -23,19 +23,19 @@ console.log(define({
 			"name": t.string().describe("Name of the ConfigMap, read from the Application's own namespace"),
 		}),
 		run: {
-			_cm: cue(String.raw`kube.#Get & {
-	$params: {
-		cluster: context.cluster
-		resource: {
-			apiVersion: "v1"
-			kind:       "ConfigMap"
-			metadata: {
-				name:      params.name.value
-				namespace: context.namespace
-			}
-		}
-	}
-}`),
+			_cm: all(cue("kube.#Get"), {
+				$params: {
+					cluster: ctx.cluster,
+					resource: {
+						apiVersion: "v1",
+						kind: "ConfigMap",
+						metadata: {
+							name: p.name,
+							namespace: ctx.namespace,
+						},
+					},
+				},
+			}),
 			output: {
 				data: cue("_cm.$returns.data"),
 			},

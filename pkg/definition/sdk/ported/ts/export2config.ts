@@ -8,8 +8,12 @@ console.log(define({
 	kind: "workflow-step",
 	name: "export2config",
 	imports: ["vela/kube"],
-	prelude: String.raw`#ExportCluster: definition.#Parameter & {type: string, default: ""}
-`,
+	prelude: {
+		"#ExportCluster": all(cue("definition.#Parameter"), {
+			type: cue("string"),
+			default: "",
+		}),
+	},
 	spec: {
 		description: "Export data to specified Kubernetes ConfigMap in your workflow.",
 		category: "Resource Management",
@@ -20,23 +24,23 @@ console.log(define({
 			"cluster": rawParam("#ExportCluster \u0026 {description: \"Specify the cluster of the config map\"}"),
 		}),
 		run: {
-			apply: cue(String.raw`kube.#Apply & {
-	$params: {
-		value: {
-			apiVersion: "v1"
-			kind:       "ConfigMap"
-			metadata: {
-				namespace: *context.namespace | string
-				name:      params.configName.value
-				if params.namespace.value != _|_ {
-					namespace: params.namespace.value
-				}
-			}
-			data: params.data.value
-		}
-		cluster: params.cluster.value
-	}
-}`),
+			apply: all(cue("kube.#Apply"), {
+				$params: {
+					value: {
+						apiVersion: "v1",
+						kind: "ConfigMap",
+						metadata: {
+							namespace: cue("*context.namespace | string"),
+							name: p.configName,
+							[If(p.namespace.isSet())]: {
+								namespace: p.namespace,
+							},
+						},
+						data: p.data,
+					},
+					cluster: p.cluster,
+				},
+			}),
 		},
 	},
 }));

@@ -23,9 +23,11 @@ print(define(
 			"url": string().describe("The URL to GET"),
 		}),
 		"run": {
-			"_res": cue(r'''http.#Get & {
-	$params: url: params.url.value
-}'''),
+			"_res": all_of(cue("http.#Get"), {
+				"$params": {
+					"url": p.url,
+				},
+			}),
 			"_status": cue("_res.$returns.statusCode"),
 			"errs": cue("[if _status \u003c 200 || _status \u003e 299 {\"GET \\(params.url.value) returned \\(_status)\"}]"),
 			"_contentType": cue("*strings.ToLower(_res.$returns.header[\"Content-Type\"][0]) | \"\""),
@@ -40,16 +42,17 @@ print(define(
 		},
 	},
 	imports=["encoding/json", "encoding/yaml", "strings", "vela/http"],
-	prelude=r'''// Text decoded as JSON or YAML when it is marked as such, and kept as a string otherwise.
-#Decoded: {
-	#text: string
-	#json: bool
-	#yaml: bool
-	out: [
-		if #json {json.Unmarshal(#text)},
-		if #yaml {yaml.Unmarshal(#text)},
-		#text,
-	][0]
-}
-''',
+	prelude={
+		# Text decoded as JSON or YAML when it is marked as such, and kept as a string otherwise.
+		"#Decoded": {
+			"#text": cue("string"),
+			"#json": cue("bool"),
+			"#yaml": cue("bool"),
+			"out": cue(r'''[
+	if #json {json.Unmarshal(#text)},
+	if #yaml {yaml.Unmarshal(#text)},
+	#text,
+][0]'''),
+		},
+	},
 ))
