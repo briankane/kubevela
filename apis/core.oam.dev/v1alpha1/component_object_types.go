@@ -1,0 +1,221 @@
+/*
+Copyright 2026 The KubeVela Authors.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+package v1alpha1
+
+import (
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
+)
+
+// Component is one component's rendered resources for one cluster, signed by the hub that
+// rendered them. vela-agent in the target cluster verifies, applies, tracks and health-checks
+// them, and reports back through status.
+// +kubebuilder:object:root=true
+// +kubebuilder:resource:categories={oam}
+// +kubebuilder:subresource:status
+// +kubebuilder:printcolumn:name="CLUSTER",type=string,JSONPath=`.spec.target.cluster`
+// +kubebuilder:printcolumn:name="REVISION",type=integer,JSONPath=`.spec.revision`
+// +kubebuilder:printcolumn:name="OBSERVED",type=integer,JSONPath=`.status.observedRevision`
+// +kubebuilder:printcolumn:name="HEALTHY",type=boolean,JSONPath=`.status.health.healthy`
+// +kubebuilder:printcolumn:name="AGE",type=date,JSONPath=`.metadata.creationTimestamp`
+// +genclient
+// +k8s:deepcopy-gen:interfaces=k8s.io/apimachinery/pkg/runtime.Object
+type Component struct {
+	metav1.TypeMeta   `json:",inline"`
+	metav1.ObjectMeta `json:"metadata,omitempty"`
+
+	Spec   ComponentSpec   `json:"spec"`
+	Status ComponentStatus `json:"status,omitempty"`
+}
+
+// +kubebuilder:object:root=true
+
+// ComponentList contains a list of Component.
+// +k8s:deepcopy-gen:interfaces=k8s.io/apimachinery/pkg/runtime.Object
+type ComponentList struct {
+	metav1.TypeMeta `json:",inline"`
+	metav1.ListMeta `json:"metadata,omitempty"`
+	Items           []Component `json:"items"`
+}
+
+// ComponentSpec is everything the hub signs. vela-agent refuses a spec whose signature does
+// not verify, so every field here is covered by spec.signature.
+// +kubebuilder:validation:XValidation:rule="(has(self.delete) && self.delete) || has(self.payload)",message="payload is required unless delete is set"
+type ComponentSpec struct {
+	// Target is the cluster this Component is addressed to.
+	Target ComponentTarget `json:"target"`
+
+	// Revision increases with every change the hub dispatches. vela-agent refuses a
+	// revision lower than the last one it applied.
+	// +kubebuilder:validation:Minimum=1
+	Revision int64 `json:"revision"`
+
+	// Delete marks a tombstone: vela-agent garbage-collects what this Component tracks.
+	// +optional
+	Delete bool `json:"delete,omitempty"`
+
+	// Resources lists what the payload holds, so the applied set is readable without it.
+	// +optional
+	Resources []ComponentResource `json:"resources,omitempty"`
+
+	// Apply holds the apply-time policies the hub resolved for this component.
+	// +optional
+	Apply ComponentApply `json:"apply,omitempty"`
+
+	// Health is evaluated against the live resources.
+	// +optional
+	Health ComponentHealth `json:"health,omitempty"`
+
+	// StatusPaths name live fields copied into status.outputs for the hub to read.
+	// +optional
+	StatusPaths []ComponentStatusPath `json:"statusPaths,omitempty"`
+
+	// Payload locates the rendered resources. Absent on a tombstone.
+	// +optional
+	Payload *ComponentPayload `json:"payload,omitempty"`
+
+	// Signature is the hub's signature over the rest of the spec.
+	Signature ComponentSignature `json:"signature"`
+}
+
+// ComponentTarget is the cluster a Component is addressed to.
+type ComponentTarget struct {
+	// +kubebuilder:validation:MinLength=1
+	Cluster string `json:"cluster"`
+}
+
+// ComponentResource identifies one rendered resource and its content hash.
+type ComponentResource struct {
+	APIVersion string `json:"apiVersion"`
+	Kind       string `json:"kind"`
+	// +optional
+	Namespace string `json:"namespace,omitempty"`
+	Name      string `json:"name"`
+	// Role is how health CUE refers to the resource: "output", or "outputs.<name>".
+	// +optional
+	Role string `json:"role,omitempty"`
+	// Trait is the type of the trait that rendered the resource; empty for the workload.
+	// +optional
+	Trait string `json:"trait,omitempty"`
+	// SHA256 is the hash of the resource as it appears in the payload.
+	SHA256 string `json:"sha256"`
+}
+
+// ComponentApply holds the apply-time policies, in the shapes an Application declares them.
+type ComponentApply struct {
+	// +optional
+	ApplyOnce *ApplyOncePolicySpec `json:"applyOnce,omitempty"`
+	// +optional
+	GarbageCollect *GarbageCollectPolicySpec `json:"garbageCollect,omitempty"`
+	// +optional
+	SharedResource *SharedResourcePolicySpec `json:"sharedResource,omitempty"`
+	// +optional
+	TakeOver *TakeOverPolicySpec `json:"takeOver,omitempty"`
+	// +optional
+	ReadOnly *ReadOnlyPolicySpec `json:"readOnly,omitempty"`
+	// +optional
+	ResourceUpdate *ResourceUpdatePolicySpec `json:"resourceUpdate,omitempty"`
+}
+
+// ComponentHealth is the rendered health of a component: its workload, then its traits.
+type ComponentHealth struct {
+	// Context holds the render-time values health CUE reads as context.*.
+	// +optional
+	Context map[string]string `json:"context,omitempty"`
+	// Workload is absent when the workload is not applied (a trait manages it).
+	// +optional
+	Workload *ComponentHealthSubject `json:"workload,omitempty"`
+	// +optional
+	Traits []ComponentTraitHealth `json:"traits,omitempty"`
+}
+
+// HealthSnippets are one definition's health, customStatus and details CUE.
+type HealthSnippets struct {
+	// +optional
+	HealthPolicy string `json:"healthPolicy,omitempty"`
+	// +optional
+	CustomStatus string `json:"customStatus,omitempty"`
+	// +optional
+	Details string `json:"details,omitempty"`
+}
+
+// ComponentHealthSubject is a workload or trait whose health is evaluated.
+type ComponentHealthSubject struct {
+	HealthSnippets `json:",inline"`
+	// Parameter is what the health CUE reads as parameter.
+	// +optional
+	// +kubebuilder:pruning:PreserveUnknownFields
+	Parameter *runtime.RawExtension `json:"parameter,omitempty"`
+	// Ancestors are the snippets of the definitions this one extends, nearest parent first.
+	// +optional
+	Ancestors []HealthSnippets `json:"ancestors,omitempty"`
+}
+
+// ComponentTraitHealth is a trait's health subject, with its type.
+type ComponentTraitHealth struct {
+	Type                   string `json:"type"`
+	ComponentHealthSubject `json:",inline"`
+}
+
+// ComponentStatusPath names one live field to report in status.outputs.<output>.<name>.
+type ComponentStatusPath struct {
+	// Output is the resource's role without its "outputs." prefix, or "output".
+	Output string `json:"output"`
+	Name   string `json:"name"`
+	// Path is a JSONPath into the live resource, e.g. ".status.readyReplicas".
+	Path string `json:"path"`
+}
+
+// ComponentPayload locates the compressed rendered resources.
+type ComponentPayload struct {
+	SecretRef ComponentSecretReference `json:"secretRef"`
+	// Format names the encoding, e.g. "gzip+yaml/v1".
+	Format string `json:"format"`
+	// SHA256 is the hash of the payload data; vela-agent refuses a payload that differs.
+	SHA256 string `json:"sha256"`
+}
+
+// ComponentSecretReference names a Secret in the Component's namespace.
+type ComponentSecretReference struct {
+	Name string `json:"name"`
+}
+
+// ComponentSignature is the hub's signature over the spec.
+type ComponentSignature struct {
+	KeyID string `json:"keyID"`
+	Value string `json:"value"`
+}
+
+// ComponentStatus is what vela-agent reports.
+type ComponentStatus struct {
+	// ObservedRevision is the last revision vela-agent verified and applied.
+	// +optional
+	ObservedRevision int64 `json:"observedRevision,omitempty"`
+	// +optional
+	// +listType=map
+	// +listMapKey=type
+	Conditions []metav1.Condition `json:"conditions,omitempty"`
+	// Health is in the shape of an Application's status.services entry.
+	// +optional
+	Health *common.ApplicationComponentStatus `json:"health,omitempty"`
+	// Outputs holds the fields spec.statusPaths asked for, by output.
+	// +optional
+	// +kubebuilder:pruning:PreserveUnknownFields
+	Outputs map[string]runtime.RawExtension `json:"outputs,omitempty"`
+}
