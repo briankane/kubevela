@@ -21,6 +21,7 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -605,4 +606,69 @@ func TestAppliesOnceTheHubsKeyIsTrusted(t *testing.T) {
 		return cond != nil && cond.Status == metav1.ConditionTrue
 	}, 10*time.Second, 100*time.Millisecond, "applied once the key is trusted")
 	require.Equal(t, "yes", h.configMap("settings").Data["ready"])
+}
+
+// unreadableKeys is a trust Secret the API server cannot return just now.
+type unreadableKeys struct{}
+
+func (unreadableKeys) TrustedKeys(context.Context) (componentdispatch.TrustedKeys, error) {
+	return nil, errors.New("the server was unable to return a response in the time allotted")
+}
+
+func (unreadableKeys) SealingKeys(context.Context) (componentdispatch.SealingKeys, error) {
+	return componentdispatch.SealingKeys{}, nil
+}
+
+// A tombstoned Component deleted while the trusted keys cannot be read waits for them: it is
+// not a bare delete, which would leave its resources behind with nothing to collect them.
+func TestATombstoneWaitsForTheKeysWhenDeleted(t *testing.T) {
+	h := newHub(t)
+	h.dispatch(h.component("backend", 1, ready(h, "yes"), nil))
+	h.settle("backend")
+	h.dispatch(h.component("backend", 2, nil, func(c *v1alpha1.Component) {
+		c.Spec.Delete = true
+		c.Spec.Payload = nil
+		c.Spec.Health = v1alpha1.ComponentHealth{}
+		c.Spec.Observe = nil
+	}))
+	require.NoError(t, testClient.Delete(context.Background(), h.get("backend")))
+
+	h.reconc.Keys = unreadableKeys{}
+	_, err := h.reconc.Reconcile(context.Background(), ctrl.Request{NamespacedName: types.NamespacedName{Namespace: h.ns, Name: "backend"}})
+	require.Error(t, err, "retried, not treated as unsigned")
+	require.NotEmpty(t, h.trackers("backend"), "nothing is forgotten while the keys are unknown")
+	require.Contains(t, h.get("backend").Finalizers, Finalizer)
+
+	h.reconc.Keys = StaticKeys(h.keys)
+	h.settle("backend")
+	require.Nil(t, h.configMap("settings"), "collected through the tombstone once the keys are read")
+}
+
+// A tracker left by an earlier Component of the same name is reported on the Component, and
+// never holds up its deletion.
+func TestReportsATrackerOfAnEarlierComponent(t *testing.T) {
+	h := newHub(t)
+	h.dispatch(h.component("backend", 1, ready(h, "yes"), nil))
+	h.settle("backend")
+	stale := h.trackers("backend")
+	require.NotEmpty(t, stale)
+
+	// The finalizer is taken off by hand, and the hub creates the Component again.
+	c := h.get("backend")
+	c.Finalizers = nil
+	require.NoError(t, testClient.Update(context.Background(), c))
+	require.NoError(t, testClient.Delete(context.Background(), c))
+	h.dispatch(h.component("backend", 2, ready(h, "yes"), nil))
+
+	h.settle("backend")
+	applied := h.condition("backend", ConditionApplied)
+	require.NotNil(t, applied)
+	require.Equal(t, ReasonStaleTracker, applied.Reason)
+	require.Contains(t, applied.Message, stale[0].Name)
+
+	require.NoError(t, testClient.Delete(context.Background(), h.get("backend")))
+	h.settle("backend")
+	err := testClient.Get(context.Background(), types.NamespacedName{Namespace: h.ns, Name: "backend"}, &v1alpha1.Component{})
+	require.True(t, kerrors.IsNotFound(err), "deleted despite the stale tracker")
+	require.NotEmpty(t, h.trackers("backend"), "the stale tracker is not this Component's to drop")
 }
