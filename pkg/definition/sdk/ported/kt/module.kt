@@ -2,6 +2,7 @@
 package ported
 
 import io.kubevela.definitions.*
+import io.kubevela.definitions.workload.*
 
 private val ownedAppStatus = def("OwnedAppStatus")
 private val placement = def("Placement")
@@ -63,7 +64,7 @@ fun module(): String = defineComponent(
 		Let("fromAddon") to and(ctx["appLabels"]["addons.oam.dev/name"].isSet(), ctx["appAnnotations"]["modules.oam.dev/install-namespace"].isSet()),
 		namespace to cue("[if fromAddon {context.appAnnotations[\"modules.oam.dev/install-namespace\"]}, context.namespace][0]"),
 		// The provider checks placement, during admission too.
-		render to all(cue("module.#Render"), obj(
+		render to all(ModuleRender, obj(
 			"\$params" to obj(
 				"module" to p("module"),
 				"registry" to p("registry"),

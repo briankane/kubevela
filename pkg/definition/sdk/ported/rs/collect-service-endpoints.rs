@@ -23,7 +23,7 @@ pub fn collect_service_endpoints() -> String {
 			"protocal" => t::one_of(&["http", "https"]).describe("The protocal of endpoint url").default("http"),
 		}).into(),
 		run: obj! {
-			"collect" => all!(cue("query.#CollectServiceEndpoints"), obj! {
+			"collect" => all!(QUERY_COLLECT_SERVICE_ENDPOINTS, obj! {
 				"$params" => obj! {
 					"app" => obj! {
 						"name" => p("name"),

@@ -118,7 +118,10 @@ fun and(a: Any?, b: Any?): Ref<Boolean> = Ref("(" + cueOf(a) + " && " + cueOf(b)
 fun or(a: Any?, b: Any?): Ref<Boolean> = Ref("(" + cueOf(a) + " || " + cueOf(b) + ")")
 
 /** Action is a function of a package: what it takes, P, and returns, R. */
-class Action<P, R>(val pkg: String, val action: String)
+class Action<P, R>(val pkg: String, val action: String) : Published {
+    /** An action as a value, unified with what sets its params where call cannot build them. */
+    override fun publish(): Any? = mapOf("\$cue" to action)
+}
 
 /** call is a package function called with params: list its package in imports. */
 fun <P, R> call(action: Action<P, R>, params: P): Obj = all(cue(action.action), obj("\$params" to params))

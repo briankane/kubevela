@@ -2,6 +2,7 @@
 package ported
 
 import io.kubevela.definitions.*
+import io.kubevela.definitions.providers.*
 
 private val configName = def("ConfigName")
 private val configNamespace = def("ConfigNamespace")
@@ -59,7 +60,7 @@ fun createConfig(): String = defineWorkflowStep(
 		),
 	)),
 	run = obj(
-		"deploy" to all(cue("config.#CreateConfig"), obj(
+		"deploy" to all(ConfigCreateConfig, obj(
 			"\$params" to all(configRef, obj(
 				params to params_,
 				If(p("template").isSet()) to obj(

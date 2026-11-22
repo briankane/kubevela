@@ -2,6 +2,7 @@
 package ported
 
 import io.kubevela.definitions.*
+import io.kubevela.definitions.providers.*
 
 private val configName = def("ConfigName")
 private val configNamespace = def("ConfigNamespace")
@@ -49,7 +50,7 @@ fun readConfig(): String = defineWorkflowStep(
 	description = "Read a config, whichever holds it: a Config's Secret or a legacy one",
 	params = configParams,
 	run = obj(
-		"output" to all(cue("config.#ReadConfig"), obj(
+		"output" to all(ConfigReadConfig, obj(
 			"\$params" to all(configRef, obj(
 				params to params_,
 			)),

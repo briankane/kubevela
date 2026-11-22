@@ -1,7 +1,7 @@
 // collect-service-endpoints, generated from its CUE by structured.GenerateSDK.
 import { all, and, anyType, call, Clause, context, cue, decl, Doc, each, eq, For, hidden, If, Let, listType, local, ne, not, oneOf, or, paramRefs, rawParam, t } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
-import { builtin } from "../../ts/providers";
+import { builtin, query } from "../../ts/providers";
 
 const p = paramRefs();
 const ctx = context();
@@ -25,7 +25,7 @@ console.log(defineWorkflowStep({
 		"protocal": t.enum("http", "https").describe("The protocal of endpoint url").default("http"),
 	}),
 	run: {
-		collect: all(cue("query.#CollectServiceEndpoints"), {
+		collect: all(query.CollectServiceEndpoints, {
 			$params: {
 				app: {
 					name: p.name,

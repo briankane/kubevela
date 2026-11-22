@@ -1,5 +1,6 @@
 // suspend, generated from its CUE by structured.GenerateSDK.
 use vela_definitions::*;
+use vela_definitions::providers::*;
 
 /// suspend publishes suspend.
 pub fn suspend() -> String {
@@ -13,7 +14,7 @@ pub fn suspend() -> String {
 			"message" => t::string().describe("The suspend message to show").optional(),
 		}).into(),
 		run: obj! {
-			"suspend" => all!(cue("builtin.#Suspend"), obj! {
+			"suspend" => all!(BUILTIN_SUSPEND, obj! {
 				"$params" => obj! {
 					If(p("duration").is_set()) => obj! {
 						"duration" => p("duration"),

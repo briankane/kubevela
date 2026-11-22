@@ -1,5 +1,6 @@
 // helmchart, generated from its CUE by structured.GenerateSDK.
 use vela_definitions::*;
+use vela_definitions::workload::*;
 
 /// helmchart publishes helmchart.
 pub fn helmchart() -> String {
@@ -42,7 +43,7 @@ pub fn helmchart() -> String {
 					"cluster" => ctx().get("cluster"),
 				},
 			},
-			rendered => all!(cue("helm.#Render"), obj! {
+			rendered => all!(HELM_RENDER, obj! {
 				"$params" => obj! {
 					"chart" => p("chart"),
 					"release" => rel.clone(),
@@ -69,7 +70,7 @@ pub fn helmchart() -> String {
 			Doc(optional("repoURL")) => "Repository URL for repository-based charts",
 			optional("repoURL") => string_type(),
 			Doc(optional("version")) => "Version/tag for repository and OCI charts (ignored for direct URLs)",
-			optional("version") => cue("string | *\"latest\""),
+			optional("version") => string_type().default("latest"),
 			Doc(optional("auth")) => "Authentication for private chart repositories.\n\nThe referenced Secret MUST be one of:\n  - kubernetes.io/basic-auth       (keys: username, password)\n  - kubernetes.io/dockerconfigjson (key:  .dockerconfigjson)\n  - kubernetes.io/tls              (keys: tls.crt, tls.key; optional ca.crt)\n  - Opaque                         (keys: username+password OR token,\n                                    optionally caFile/certFile/keyFile/insecureSkipTLS,\n                                    plus insecurePlainHTTP for OCI sources only)\n\nBearer tokens (RFC 6750) are honored on any HTTPS chart source\n(Helm repositories and direct .tgz URLs).\nThey MUST NOT be combined with insecureSkipTLS (RFC 6750 mandates TLS),\nMUST NOT be set alongside basic-auth keys in the same Secret, and\nMUST NOT be used with OCI sources (the registry performs its own\nBasic->Bearer exchange per the OCI Distribution Spec).\n\nToken values are passed opaquely per RFC 7519; KubeVela does not\ndecode, validate, or inspect JWT structure or claims. Token freshness,\naudience, and revocation remain the user's responsibility.\n\nThe Secret MUST live in the Application namespace. Any other is\nrejected, the release namespace included (mirrors the valuesFrom\npolicy).",
 			optional("auth") => obj! {
 				Doc(optional("secretRef")) => "Reference to a Kubernetes Secret containing credentials.",
@@ -86,9 +87,9 @@ pub fn helmchart() -> String {
 			}, obj! {
 				"type" => obj! {
 					Doc(optional("name")) => "Release name (defaults to component name)",
-					optional("name") => cue("string | *context.name"),
+					optional("name") => string_type().default(ctx().get("name")),
 					Doc(optional("namespace")) => "Target namespace (defaults to Application namespace)",
-					optional("namespace") => cue("string | *context.namespace"),
+					optional("namespace") => string_type().default(ctx().get("namespace")),
 				},
 			}),
 			"values" => param_of(object_type()).describe("Inline values merged with the highest priority; override everything in valuesFrom.").optional(),
@@ -102,7 +103,7 @@ pub fn helmchart() -> String {
 			Doc(optional("key")) => usage("Key inside .data whose value is parsed as YAML. Defaults to \"values.yaml\" (FluxCD / Helm convention). Only ConfigMap.data and Secret.data are read; ConfigMap.binaryData is rejected."),
 			optional("key") => string_type(),
 			Doc(optional("optional")) => usage("If true, a missing Secret/ConfigMap or missing key is skipped silently. Parse errors and permission errors still fail the render."),
-			optional("optional") => cue("bool | *false"),
+			optional("optional") => bool_type().default(false),
 		})).describe("Additional values sources merged in array order. Later entries override earlier ones on conflict, and inline `values` override everything in valuesFrom. Deep-merges map keys; arrays are replaced (not concatenated); null is preserved. On every reconcile the controller computes a content fingerprint over all referenced sources and folds it into the workflow revision; an external edit to a referenced ConfigMap/Secret triggers a `helm upgrade` on the next reconcile (default resync ~5 min). Sources are read from the control-plane cluster regardless of where the chart is deployed. Suppressed when the `app.oam.dev/publishVersion` annotation is set so explicit pins remain hard.").optional(),
 			"healthStatus" => all!(obj! {
 				"description" => "Health status criteria - defines when the Helm deployment is considered healthy",
@@ -127,17 +128,17 @@ pub fn helmchart() -> String {
 				"description" => "Rendering options",
 			}, obj! {
 				"type" => obj! {
-					optional("includeCRDs") => cue("bool | *true"),
-					optional("skipTests") => cue("bool | *true"),
-					optional("skipHooks") => cue("bool | *false"),
-					optional("createNamespace") => cue("bool | *true"),
-					optional("timeout") => cue("string | *\"5m\""),
-					optional("maxHistory") => cue("int | *10"),
-					optional("atomic") => cue("bool | *false"),
-					optional("wait") => cue("bool | *false"),
-					optional("force") => cue("bool | *false"),
-					optional("recreatePods") => cue("bool | *false"),
-					optional("cleanupOnFail") => cue("bool | *false"),
+					optional("includeCRDs") => bool_type().default(true),
+					optional("skipTests") => bool_type().default(true),
+					optional("skipHooks") => bool_type().default(false),
+					optional("createNamespace") => bool_type().default(true),
+					optional("timeout") => string_type().default("5m"),
+					optional("maxHistory") => int_type().default(10),
+					optional("atomic") => bool_type().default(false),
+					optional("wait") => bool_type().default(false),
+					optional("force") => bool_type().default(false),
+					optional("recreatePods") => bool_type().default(false),
+					optional("cleanupOnFail") => bool_type().default(false),
 					// Post-rendering - Future enhancement
 					// Planned: CUE-based post-rendering for resource transformation
 					// Would allow users to write CUE templates to modify rendered resources

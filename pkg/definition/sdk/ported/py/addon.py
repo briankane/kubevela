@@ -5,6 +5,7 @@ from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, an
                                      object_type, optional, or_, or_else, param_of, param_refs, raw_param,
                                      status_schema, string_type)
 from vela_definitions.roles import define_component
+from vela_definitions.workload import AddonRender
 
 p = param_refs()
 ctx = context()
@@ -60,7 +61,7 @@ print(define_component(
 	},
 	with_=[registry],
 	more={
-		render: all_of(cue("addon.#Render"), {
+		render: all_of(AddonRender, {
 			"$params": {
 				"addon": p.addon,
 				"version": p.version,

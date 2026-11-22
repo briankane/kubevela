@@ -5,6 +5,7 @@ from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, an
                                      map_type, ne, not_, optional, or_, or_else, param_of, param_refs, raw_param,
                                      status_schema, string_type)
 from vela_definitions.roles import define_component
+from vela_definitions.workload import ModuleRender
 
 p = param_refs()
 ctx = context()
@@ -67,7 +68,7 @@ print(define_component(
 		Let("fromAddon"): and_(ctx.appLabels["addons.oam.dev/name"].is_set(), ctx.appAnnotations["modules.oam.dev/install-namespace"].is_set()),
 		namespace: cue("[if fromAddon {context.appAnnotations[\"modules.oam.dev/install-namespace\"]}, context.namespace][0]"),
 		# The provider checks placement, during admission too.
-		render: all_of(cue("module.#Render"), {
+		render: all_of(ModuleRender, {
 			"$params": {
 				"module": p.module,
 				"registry": p.registry,

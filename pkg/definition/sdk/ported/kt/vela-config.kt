@@ -2,6 +2,7 @@
 package ported
 
 import io.kubevela.definitions.*
+import io.kubevela.definitions.source.*
 
 private val cfg = hidden("cfg")
 private val consumerNamespace = hidden("consumerNamespace")
@@ -43,7 +44,7 @@ fun velaConfig(): String = defineSource(
 		// Which configs a source may read depends on the namespace of the Application it resolves
 		// for, so the resolved value is cached per namespace rather than shared across them.
 		consumerNamespace to ctx["appNamespace"],
-		cfg to all(cue("velaconfig.#Read"), obj(
+		cfg to all(VelaconfigRead, obj(
 			"\$params" to obj(
 				"name" to p("name"),
 				If(p("namespace").isSet()) to obj(

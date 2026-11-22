@@ -3,7 +3,7 @@ from vela_definitions.core import boolean, cue_type, enum, integer, list_of, num
 from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, any_type, call, context, cue, decl,
                                      each, eq, hidden, list_type, local, ne, not_, one_of, or_, param_refs, raw_param)
 from vela_definitions.roles import define_workflow_step
-from vela_definitions.providers import BuiltinConditionalWait, BuiltinConditionalWaitParams
+from vela_definitions.providers import BuiltinConditionalWait, BuiltinConditionalWaitParams, QueryCollectServiceEndpoints
 
 p = param_refs()
 ctx = context()
@@ -27,7 +27,7 @@ print(define_workflow_step(
 		"protocal": enum("http", "https").describe("The protocal of endpoint url").default("http"),
 	}),
 	run={
-		"collect": all_of(cue("query.#CollectServiceEndpoints"), {
+		"collect": all_of(QueryCollectServiceEndpoints, {
 			"$params": {
 				"app": {
 					"name": p.name,

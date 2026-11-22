@@ -1,5 +1,6 @@
 // addon, generated from its CUE by structured.GenerateSDK.
 use vela_definitions::*;
+use vela_definitions::workload::*;
 
 /// addon publishes addon.
 pub fn addon() -> String {
@@ -54,7 +55,7 @@ pub fn addon() -> String {
 		}.into_value()),
 		with: vec![registry.clone().into_value()],
 		more: obj! {
-			render => all!(cue("addon.#Render"), obj! {
+			render => all!(ADDON_RENDER, obj! {
 				"$params" => obj! {
 					"addon" => p("addon"),
 					"version" => p("version"),

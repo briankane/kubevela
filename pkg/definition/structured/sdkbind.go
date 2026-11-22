@@ -81,11 +81,26 @@ func roleSet(kind string) string {
 var sdkModule = map[string]string{"workflow": "providers", "workload": "workload", "source": "source"}
 
 // gCall is a bound package function called with params: pkg.#Fn & {$params: {...}}.
+// A bare one is the function as a value, unified with whatever sets its
+// params.
 type gCall struct {
 	path, fn string
 	t        *genType // what it takes
 	params   gObj
 	rest     []gField // the call's fields beside $params
+	bare     bool
+}
+
+// action is sel as a bound package function, as a value.
+func (c *converter) action(sel *ast.SelectorExpr) (gCall, bool) {
+	id, ok := sel.X.(*ast.Ident)
+	if !ok {
+		return gCall{}, false
+	}
+	path := c.imports[id.Name]
+	fn := strings.TrimPrefix(labelName(sel.Sel), "#")
+	t := c.bind[path][fn]
+	return gCall{path: path, fn: fn, t: t, bare: true}, t != nil
 }
 
 // call is x as a bound call, when every param it sets is one the binding has.
@@ -201,6 +216,9 @@ var goTypeName = regexp.MustCompile(`\b[A-Z]\w*`)
 // goBound is c in Go: q is the package its bindings are in.
 func goBound(l lang, c gCall, q, ind string) string {
 	name := bindName(c.path, c.fn)
+	if c.bare {
+		return q + "." + name
+	}
 	out := "sdk.Call(" + q + "." + name + ", " + goLiteral(l, q, name+"Params", c.t, c.params, ind) + ")"
 	if len(c.rest) > 0 {
 		out = "sdk.All(" + out + ", " + l.node(gObj{c.rest}, ind) + ")"
@@ -251,6 +269,9 @@ func literalFits(lit gLit, plain string) bool {
 // tsBound is c in TypeScript.
 func tsBound(l lang, c gCall, ind string) string {
 	ns := c.path[strings.LastIndex(c.path, "/")+1:]
+	if c.bare {
+		return ns + "." + c.fn
+	}
 	out := "call(" + ns + "." + c.fn + ", " + l.node(c.params, ind) + ")"
 	if len(c.rest) > 0 {
 		out = "all(" + out + ", " + l.node(gObj{c.rest}, ind) + ")"
@@ -262,6 +283,9 @@ func tsBound(l lang, c gCall, ind string) string {
 func pyBound(l lang, c gCall, ind string, use func(string)) string {
 	name := bindName(c.path, c.fn)
 	use(name)
+	if c.bare {
+		return name
+	}
 	out := "call(" + name + ", " + pyStruct(l, name+"Params", c.t, c.params, ind, use) + ")"
 	if len(c.rest) > 0 {
 		out = "all_of(" + out + ", " + l.node(gObj{c.rest}, ind) + ")"

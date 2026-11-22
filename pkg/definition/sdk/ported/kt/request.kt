@@ -58,13 +58,13 @@ fun request(): String = defineWorkflowStep(
 	}
 }"""),
 		)),
-		"wait" to all(cue("op.#ConditionalWait"), obj(
+		"wait" to all(OpConditionalWait, obj(
 			"continue" to req["\$returns"].isSet(),
 			"message" to cue("\"Waiting for response from \\(params.url.value)\""),
 		)),
 		"fail" to all(cue("op.#Steps"), obj(
 			If(cue("req.\$returns.statusCode >= 400")) to obj(
-				"requestFail" to all(cue("op.#Fail"), obj(
+				"requestFail" to all(OpFail, obj(
 					"message" to cue("\"request of \\(params.url.value) is fail: \\(req.\$returns.statusCode)\""),
 				)),
 			),

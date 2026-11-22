@@ -1,5 +1,6 @@
 // read-config, generated from its CUE by structured.GenerateSDK.
 use vela_definitions::*;
+use vela_definitions::providers::*;
 
 /// read_config publishes read-config.
 pub fn read_config() -> String {
@@ -47,7 +48,7 @@ pub fn read_config() -> String {
 		description: "Read a config, whichever holds it: a Config's Secret or a legacy one".into(),
 		params: configParams.clone().into(),
 		run: obj! {
-			"output" => all!(cue("config.#ReadConfig"), obj! {
+			"output" => all!(CONFIG_READ_CONFIG, obj! {
 				"$params" => all!(configRef.clone(), obj! {
 					params => params_.clone(),
 				}),

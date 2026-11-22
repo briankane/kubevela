@@ -7,6 +7,7 @@ import { ComponentContext, Cue, Dyn, Expr, Params, Parameter, Unified, Workflows
 const REF = Symbol("ref");
 const OPTIONAL = Symbol("optional");
 const WHEN = Symbol("when");
+const PROVIDER = Symbol("provider");
 
 type Inner<T> = T extends Cue<infer U> ? U : T;
 // A read of an Expr is of its typed members: the untyped ones it accepts add nothing to read.
@@ -190,6 +191,8 @@ function publishable(v: unknown): unknown {
   if (v === null || typeof v !== "object") return v;
   const r = v as Record<string | symbol, unknown>;
   if (r[REF]) return { $cue: (v as Cue).$cue };
+  // An action as a value, unified with what sets its params where call cannot build them.
+  if (r[PROVIDER]) return { $cue: r.action };
   if (v instanceof SchemaType) return publishable(v.toJSON());
   if (Array.isArray(v)) return v.map(publishable);
   const out: Record<string, unknown> = {};
@@ -221,7 +224,7 @@ export interface Provider<Params, Returns> {
 
 /** provider is an action, as generated from its package. */
 export function provider<Params, Returns>(pkg: string, action: string): Provider<Params, Returns> {
-  const p = { pkg, action, of: () => p };
+  const p = { pkg, action, of: () => p, [PROVIDER]: true };
   return p as unknown as Provider<Params, Returns>;
 }
 

@@ -6,7 +6,7 @@ from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, an
                                      usage)
 from vela_definitions.roles import define_workflow_step
 from vela_definitions.kinds import secret
-from vela_definitions.providers import HttpHTTPDo, HttpHTTPDoParams, KubeRead, KubeReadParams, UtilConvertString, UtilConvertStringParams
+from vela_definitions.providers import EmailSendEmail, HttpHTTPDo, HttpHTTPDoParams, KubeRead, KubeReadParams, UtilConvertString, UtilConvertStringParams
 
 p = param_refs()
 ctx = context()
@@ -287,7 +287,7 @@ print(define_workflow_step(
 					"content": e.content,
 				},
 				If(pw.value.is_set()): {
-					"send": all_of(cue("email.#SendEmail"), {
+					"send": all_of(EmailSendEmail, {
 						"$params": all_of(mail, {
 							"from": {
 								"password": pw.value,
@@ -299,7 +299,7 @@ print(define_workflow_step(
 					"secret": all_of(secretString, {
 						ref: pw.secretRef,
 					}),
-					"send": all_of(cue("email.#SendEmail"), {
+					"send": all_of(EmailSendEmail, {
 						"$params": all_of(mail, {
 							"from": {
 								"password": secret_.str,

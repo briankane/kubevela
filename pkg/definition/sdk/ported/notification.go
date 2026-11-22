@@ -300,7 +300,7 @@ func Notification() ([]byte, error) {
 						{"content", e.Get("content")},
 					}},
 					{sdk.If(pw.Get("value").IsSet()), sdk.Obj{
-						{"send", sdk.All(sdk.Raw("email.#SendEmail"), sdk.Obj{
+						{"send", sdk.All(sdk.EmailSendEmail, sdk.Obj{
 							{"$params", sdk.All(mail, sdk.Obj{
 								{"from", sdk.Obj{
 									{"password", pw.Get("value")},
@@ -312,7 +312,7 @@ func Notification() ([]byte, error) {
 						{"secret", sdk.All(secretString, sdk.Obj{
 							{ref, pw.Get("secretRef")},
 						})},
-						{"send", sdk.All(sdk.Raw("email.#SendEmail"), sdk.Obj{
+						{"send", sdk.All(sdk.EmailSendEmail, sdk.Obj{
 							{"$params", sdk.All(mail, sdk.Obj{
 								{"from", sdk.Obj{
 									{"password", secret.Get("str")},

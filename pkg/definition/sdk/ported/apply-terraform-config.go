@@ -85,7 +85,7 @@ func ApplyTerraformConfig() ([]byte, error) {
 }`)},
 				}),
 			})},
-			{"check", sdk.All(sdk.Raw("builtin.#ConditionalWait"), sdk.Obj{
+			{"check", sdk.All(sdk.BuiltinConditionalWait, sdk.Obj{
 				{sdk.Clause("if apply.$returns.value.status != _|_ if apply.$returns.value.status.apply != _|_"), sdk.Obj{
 					{"$params", sdk.Obj{
 						{"continue", sdk.Eq(apply.Get("$returns").Get("value").Get("status").Get("apply").Get("state"), "Available")},

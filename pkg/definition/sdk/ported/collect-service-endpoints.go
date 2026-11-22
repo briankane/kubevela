@@ -43,7 +43,7 @@ func CollectServiceEndpoints() ([]byte, error) {
 			{"protocal", sdk.Enum("http", "https").Describe("The protocal of endpoint url").Default("http")},
 		}),
 		Run: sdk.Obj{
-			{"collect", sdk.All(sdk.Raw("query.#CollectServiceEndpoints"), sdk.Obj{
+			{"collect", sdk.All(sdk.QueryCollectServiceEndpoints, sdk.Obj{
 				{"$params", sdk.Obj{
 					{"app", sdk.Obj{
 						{"name", sdk.P("name")},

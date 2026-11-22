@@ -18,7 +18,10 @@ limitations under the License.
 
 package ported
 
-import "github.com/oam-dev/kubevela/pkg/definition/sdk"
+import (
+	"github.com/oam-dev/kubevela/pkg/definition/sdk"
+	"github.com/oam-dev/kubevela/pkg/definition/sdk/workload"
+)
 
 // Module publishes module.
 func Module() ([]byte, error) {
@@ -82,7 +85,7 @@ func Module() ([]byte, error) {
 			{sdk.Let("fromAddon"), sdk.And(ctx.Get("appLabels").Get("addons.oam.dev/name").IsSet(), ctx.Get("appAnnotations").Get("modules.oam.dev/install-namespace").IsSet())},
 			{namespace, sdk.Raw("[if fromAddon {context.appAnnotations[\"modules.oam.dev/install-namespace\"]}, context.namespace][0]")},
 			// The provider checks placement, during admission too.
-			{render, sdk.All(sdk.Raw("module.#Render"), sdk.Obj{
+			{render, sdk.All(workload.ModuleRender, sdk.Obj{
 				{"$params", sdk.Obj{
 					{"module", sdk.P("module")},
 					{"registry", sdk.P("registry")},

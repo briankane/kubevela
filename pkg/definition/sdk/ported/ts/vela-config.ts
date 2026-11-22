@@ -1,6 +1,7 @@
 // vela-config, generated from its CUE by structured.GenerateSDK.
 import { all, and, anyType, call, Clause, context, cue, decl, Doc, each, eq, For, hidden, If, Let, mapType, ne, not, optional, or, paramRefs, rawParam, sensitive, stringType, t } from "../../ts/typed";
 import { defineSource } from "../../ts/roles";
+import { velaconfig } from "../../ts/source";
 
 const p = paramRefs();
 const ctx = context();
@@ -43,7 +44,7 @@ console.log(defineSource({
 		// Which configs a source may read depends on the namespace of the Application it resolves
 		// for, so the resolved value is cached per namespace rather than shared across them.
 		[consumerNamespace]: ctx.appNamespace,
-		[cfg]: all(cue("velaconfig.#Read"), {
+		[cfg]: all(velaconfig.Read, {
 			$params: {
 				name: p.name,
 				[If(p.namespace.isSet())]: {

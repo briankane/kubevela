@@ -1,5 +1,6 @@
 // vela-config, generated from its CUE by structured.GenerateSDK.
 use vela_definitions::*;
+use vela_definitions::source::*;
 
 /// vela_config publishes vela-config.
 pub fn vela_config() -> String {
@@ -41,7 +42,7 @@ pub fn vela_config() -> String {
 			// Which configs a source may read depends on the namespace of the Application it resolves
 			// for, so the resolved value is cached per namespace rather than shared across them.
 			consumerNamespace => ctx().get("appNamespace"),
-			cfg => all!(cue("velaconfig.#Read"), obj! {
+			cfg => all!(VELACONFIG_READ, obj! {
 				"$params" => obj! {
 					"name" => p("name"),
 					If(p("namespace").is_set()) => obj! {

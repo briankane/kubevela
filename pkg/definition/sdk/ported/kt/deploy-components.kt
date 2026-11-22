@@ -30,7 +30,7 @@ fun deployComponents(): String = defineWorkflowStep(
 		))).describe("Per-component mapping of which topology policies determine its target cluster(s)"),
 	)),
 	run = obj(
-		"components" to cue("oam.#LoadComponets"),
+		"components" to OamLoadComponets,
 		// Iterating (not an indexed lookup) avoids evaluating before "components" resolves.
 		loadedNames to cue("[for name, _ in components.\$returns.value {name}]"),
 		missingComponents to cue("[for entry in params.components.value if !list.Contains(_loadedNames, entry.name) {entry.name}]"),

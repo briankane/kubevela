@@ -2,7 +2,7 @@
 import { all, and, call, Clause, context, cue, decl, def, Doc, each, eq, For, If, Let, local, ne, not, oneOf, optional, or, paramOf, paramRefs, rawParam, stringType, t, usage } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
 import { pod } from "../../ts/kinds";
-import { kube, util } from "../../ts/providers";
+import { builtin, kube, util } from "../../ts/providers";
 
 const p = paramRefs();
 const ctx = context();
@@ -149,7 +149,7 @@ console.log(defineWorkflowStep({
 				},
 			}),
 		}),
-		wait: all(cue("builtin.#ConditionalWait"), {
+		wait: all(builtin.ConditionalWait, {
 			[If(read.$returns.value.status.isSet())]: {
 				$params: {
 					continue: eq(read.$returns.value.status.phase, "Succeeded"),

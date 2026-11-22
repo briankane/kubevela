@@ -4,6 +4,7 @@ from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, an
                                      list_type, local, ne, not_, or_, param_refs, raw_param, string_type)
 from vela_definitions.roles import define_workflow_step
 from vela_definitions.kinds import endpoints, service
+from vela_definitions.providers import OpGetPlacementsFromTopologyPolicies
 
 p = param_refs()
 ctx = context()
@@ -66,7 +67,7 @@ print(define_workflow_step(
 				],
 			}),
 		],
-		"getPlacements": all_of(cue("op.#GetPlacementsFromTopologyPolicies"), {
+		"getPlacements": all_of(OpGetPlacementsFromTopologyPolicies, {
 			"policies": list_type(string_type).default([]),
 			If(p.topology.is_set()): {
 				"policies": [

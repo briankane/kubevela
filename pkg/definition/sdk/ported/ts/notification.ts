@@ -2,7 +2,7 @@
 import { all, and, anyType, boolType, call, Clause, closed, context, cue, decl, def, Doc, each, eq, For, If, intType, Let, listType, local, ne, not, objectType, oneOf, optional, or, paramOf, paramRefs, rawParam, stringType, t, usage } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
 import { secret } from "../../ts/kinds";
-import { http, kube, util } from "../../ts/providers";
+import { email, http, kube, util } from "../../ts/providers";
 
 const p = paramRefs();
 const ctx = context();
@@ -283,7 +283,7 @@ console.log(defineWorkflowStep({
 					content: e.content,
 				},
 				[If(pw.value.isSet())]: {
-					send: all(cue("email.#SendEmail"), {
+					send: all(email.SendEmail, {
 						$params: all(mail, {
 							from: {
 								password: pw.value,
@@ -295,7 +295,7 @@ console.log(defineWorkflowStep({
 					secret: all(secretString, {
 						[ref]: pw.secretRef,
 					}),
-					send: all(cue("email.#SendEmail"), {
+					send: all(email.SendEmail, {
 						$params: all(mail, {
 							from: {
 								password: secret_.str,

@@ -78,7 +78,7 @@ func CreateConfig() ([]byte, error) {
 			}},
 		}),
 		Run: sdk.Obj{
-			{"deploy", sdk.All(sdk.Raw("config.#CreateConfig"), sdk.Obj{
+			{"deploy", sdk.All(sdk.ConfigCreateConfig, sdk.Obj{
 				{"$params", sdk.All(configRef, sdk.Obj{
 					{params, params_},
 					{sdk.If(sdk.P("template").IsSet()), sdk.Obj{

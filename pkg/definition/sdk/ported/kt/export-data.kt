@@ -2,6 +2,7 @@
 package ported
 
 import io.kubevela.definitions.*
+import io.kubevela.definitions.providers.*
 
 /** exportData publishes export-data. */
 fun exportData(): String = defineWorkflowStep(
@@ -38,7 +39,7 @@ fun exportData(): String = defineWorkflowStep(
 				"stringData" to p("data"),
 			),
 		),
-		"getPlacements" to all(cue("op.#GetPlacementsFromTopologyPolicies"), obj(
+		"getPlacements" to all(OpGetPlacementsFromTopologyPolicies, obj(
 			"policies" to listType(stringType).default(arr()),
 			If(p("topology").isSet()) to obj(
 				"policies" to arr(

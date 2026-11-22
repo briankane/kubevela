@@ -3,6 +3,7 @@ from vela_definitions.core import boolean, cue_type, enum, integer, list_of, num
 from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, each, eq,
                                      ne, not_, or_, param_refs, raw_param)
 from vela_definitions.roles import define_workflow_step
+from vela_definitions.providers import BuiltinSuspend
 
 p = param_refs()
 ctx = context()
@@ -17,7 +18,7 @@ print(define_workflow_step(
 		"message": string().describe("The suspend message to show").optional(),
 	}),
 	run={
-		"suspend": all_of(cue("builtin.#Suspend"), {
+		"suspend": all_of(BuiltinSuspend, {
 			"$params": {
 				If(p.duration.is_set()): {
 					"duration": p.duration,

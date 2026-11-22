@@ -165,6 +165,9 @@ func emitKt(d *sdkDef, fn string) (string, error) {
 // compile.
 func ktBound(l lang, c gCall, ind string) string {
 	name := bindName(c.path, c.fn)
+	if c.bare {
+		return name
+	}
 	out := "call(" + name + ", " + ktLiteral(l, name+"Params", c.t, c.params, ind) + ")"
 	if len(c.rest) > 0 {
 		out = "all(" + out + ", " + l.node(gObj{c.rest}, ind) + ")"

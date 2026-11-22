@@ -1,7 +1,8 @@
 // helmchart, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, Doc, each, enumType, eq, For, hidden, If, labelAppComponent, labelAppName, labelAppNamespace, Let, listType, local, ne, not, objectType, optional, or, orElse, paramOf, paramRefs, rawParam, stringType, t, usage } from "../../ts/typed";
+import { all, and, boolType, call, Clause, context, cue, decl, Doc, each, enumType, eq, For, hidden, If, intType, labelAppComponent, labelAppName, labelAppNamespace, Let, listType, local, ne, not, objectType, optional, or, orElse, paramOf, paramRefs, rawParam, stringType, t, usage } from "../../ts/typed";
 import { defineComponent } from "../../ts/roles";
 import { configMap } from "../../ts/kinds";
+import { helm } from "../../ts/workload";
 
 const p = paramRefs();
 const ctx = context();
@@ -45,7 +46,7 @@ console.log(defineComponent({
 				cluster: ctx.cluster,
 			},
 		},
-		[rendered]: all(cue("helm.#Render"), {
+		[rendered]: all(helm.Render, {
 			$params: {
 				chart: p.chart,
 				release: rel,
@@ -72,7 +73,7 @@ console.log(defineComponent({
 	[Doc(optional("repoURL"))]: "Repository URL for repository-based charts",
 	[optional("repoURL")]: stringType,
 	[Doc(optional("version"))]: "Version/tag for repository and OCI charts (ignored for direct URLs)",
-	[optional("version")]: cue("string | *\"latest\""),
+	[optional("version")]: stringType.default("latest"),
 	[Doc(optional("auth"))]: "Authentication for private chart repositories.\n\nThe referenced Secret MUST be one of:\n  - kubernetes.io/basic-auth       (keys: username, password)\n  - kubernetes.io/dockerconfigjson (key:  .dockerconfigjson)\n  - kubernetes.io/tls              (keys: tls.crt, tls.key; optional ca.crt)\n  - Opaque                         (keys: username+password OR token,\n                                    optionally caFile/certFile/keyFile/insecureSkipTLS,\n                                    plus insecurePlainHTTP for OCI sources only)\n\nBearer tokens (RFC 6750) are honored on any HTTPS chart source\n(Helm repositories and direct .tgz URLs).\nThey MUST NOT be combined with insecureSkipTLS (RFC 6750 mandates TLS),\nMUST NOT be set alongside basic-auth keys in the same Secret, and\nMUST NOT be used with OCI sources (the registry performs its own\nBasic-\u003eBearer exchange per the OCI Distribution Spec).\n\nToken values are passed opaquely per RFC 7519; KubeVela does not\ndecode, validate, or inspect JWT structure or claims. Token freshness,\naudience, and revocation remain the user's responsibility.\n\nThe Secret MUST live in the Application namespace. Any other is\nrejected, the release namespace included (mirrors the valuesFrom\npolicy).",
 	[optional("auth")]: {
 		[Doc(optional("secretRef"))]: "Reference to a Kubernetes Secret containing credentials.",
@@ -89,9 +90,9 @@ console.log(defineComponent({
 		}, {
 			type: {
 				[Doc(optional("name"))]: "Release name (defaults to component name)",
-				[optional("name")]: cue("string | *context.name"),
+				[optional("name")]: stringType.default(ctx.name),
 				[Doc(optional("namespace"))]: "Target namespace (defaults to Application namespace)",
-				[optional("namespace")]: cue("string | *context.namespace"),
+				[optional("namespace")]: stringType.default(ctx.namespace),
 			},
 		}),
 		"values": paramOf(objectType).describe("Inline values merged with the highest priority; override everything in valuesFrom.").optional(),
@@ -105,7 +106,7 @@ console.log(defineComponent({
 	[Doc(optional("key"))]: usage("Key inside .data whose value is parsed as YAML. Defaults to \"values.yaml\" (FluxCD / Helm convention). Only ConfigMap.data and Secret.data are read; ConfigMap.binaryData is rejected."),
 	[optional("key")]: stringType,
 	[Doc(optional("optional"))]: usage("If true, a missing Secret/ConfigMap or missing key is skipped silently. Parse errors and permission errors still fail the render."),
-	[optional("optional")]: cue("bool | *false"),
+	[optional("optional")]: boolType.default(false),
 })).describe("Additional values sources merged in array order. Later entries override earlier ones on conflict, and inline `values` override everything in valuesFrom. Deep-merges map keys; arrays are replaced (not concatenated); null is preserved. On every reconcile the controller computes a content fingerprint over all referenced sources and folds it into the workflow revision; an external edit to a referenced ConfigMap/Secret triggers a `helm upgrade` on the next reconcile (default resync ~5 min). Sources are read from the control-plane cluster regardless of where the chart is deployed. Suppressed when the `app.oam.dev/publishVersion` annotation is set so explicit pins remain hard.").optional(),
 		"healthStatus": all({
 			description: "Health status criteria - defines when the Helm deployment is considered healthy",
@@ -130,17 +131,17 @@ console.log(defineComponent({
 			description: "Rendering options",
 		}, {
 			type: {
-				[optional("includeCRDs")]: cue("bool | *true"),
-				[optional("skipTests")]: cue("bool | *true"),
-				[optional("skipHooks")]: cue("bool | *false"),
-				[optional("createNamespace")]: cue("bool | *true"),
-				[optional("timeout")]: cue("string | *\"5m\""),
-				[optional("maxHistory")]: cue("int | *10"),
-				[optional("atomic")]: cue("bool | *false"),
-				[optional("wait")]: cue("bool | *false"),
-				[optional("force")]: cue("bool | *false"),
-				[optional("recreatePods")]: cue("bool | *false"),
-				[optional("cleanupOnFail")]: cue("bool | *false"),
+				[optional("includeCRDs")]: boolType.default(true),
+				[optional("skipTests")]: boolType.default(true),
+				[optional("skipHooks")]: boolType.default(false),
+				[optional("createNamespace")]: boolType.default(true),
+				[optional("timeout")]: stringType.default("5m"),
+				[optional("maxHistory")]: intType.default(10),
+				[optional("atomic")]: boolType.default(false),
+				[optional("wait")]: boolType.default(false),
+				[optional("force")]: boolType.default(false),
+				[optional("recreatePods")]: boolType.default(false),
+				[optional("cleanupOnFail")]: boolType.default(false),
 				// Post-rendering - Future enhancement
 				// Planned: CUE-based post-rendering for resource transformation
 				// Would allow users to write CUE templates to modify rendered resources

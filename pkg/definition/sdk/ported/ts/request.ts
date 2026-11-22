@@ -1,7 +1,7 @@
 // request, generated from its CUE by structured.GenerateSDK.
 import { all, and, call, Clause, context, cue, decl, def, Doc, each, eq, For, If, intType, Let, listType, local, mapType, ne, not, objectType, or, parameterSchema, paramOf, paramRefs, rawParam, stringType, t, usage } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
-import { http } from "../../ts/providers";
+import { http, op } from "../../ts/providers";
 
 const p = paramRefs();
 const ctx = context();
@@ -58,13 +58,13 @@ console.log(defineWorkflowStep({
 	}
 }`),
 		}),
-		wait: all(cue("op.#ConditionalWait"), {
+		wait: all(op.ConditionalWait, {
 			continue: req.$returns.isSet(),
 			message: cue("\"Waiting for response from \\(params.url.value)\""),
 		}),
 		fail: all(cue("op.#Steps"), {
 			[If(cue("req.$returns.statusCode \u003e= 400"))]: {
-				requestFail: all(cue("op.#Fail"), {
+				requestFail: all(op.Fail, {
 					message: cue("\"request of \\(params.url.value) is fail: \\(req.$returns.statusCode)\""),
 				}),
 			},

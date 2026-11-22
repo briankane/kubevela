@@ -18,7 +18,10 @@ limitations under the License.
 
 package ported
 
-import "github.com/oam-dev/kubevela/pkg/definition/sdk"
+import (
+	"github.com/oam-dev/kubevela/pkg/definition/sdk"
+	"github.com/oam-dev/kubevela/pkg/definition/sdk/source"
+)
 
 // VelaConfig publishes vela-config.
 func VelaConfig() ([]byte, error) {
@@ -62,7 +65,7 @@ func VelaConfig() ([]byte, error) {
 			// Which configs a source may read depends on the namespace of the Application it resolves
 			// for, so the resolved value is cached per namespace rather than shared across them.
 			{consumerNamespace, ctx.Get("appNamespace")},
-			{cfg, sdk.All(sdk.Raw("velaconfig.#Read"), sdk.Obj{
+			{cfg, sdk.All(source.VelaconfigRead, sdk.Obj{
 				{"$params", sdk.Obj{
 					{"name", sdk.P("name")},
 					{sdk.If(sdk.P("namespace").IsSet()), sdk.Obj{

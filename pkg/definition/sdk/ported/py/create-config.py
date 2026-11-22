@@ -4,6 +4,7 @@ from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, an
                                      each, eq, local, ne, not_, object_type, or_, param_refs, parameter_schema,
                                      params_schema, raw_param, string_type, workflow_step_schema)
 from vela_definitions.roles import define_workflow_step
+from vela_definitions.providers import ConfigCreateConfig
 
 p = param_refs()
 ctx = context()
@@ -62,7 +63,7 @@ print(define_workflow_step(
 		},
 	}),
 	run={
-		"deploy": all_of(cue("config.#CreateConfig"), {
+		"deploy": all_of(ConfigCreateConfig, {
 			"$params": all_of(configRef, {
 				params: params_,
 				If(p.template.is_set()): {

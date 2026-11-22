@@ -4,6 +4,7 @@ from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, an
                                      each, eq, local, ne, not_, or_, param_refs, parameter_schema, params_schema,
                                      raw_param, string_type, workflow_step_schema)
 from vela_definitions.roles import define_workflow_step
+from vela_definitions.providers import ConfigDeleteConfig
 
 p = param_refs()
 ctx = context()
@@ -52,7 +53,7 @@ print(define_workflow_step(
 	description="Delete a config: the Config, and with it its Secret and outputs, or the legacy Secret and its outputs",
 	params=configParams,
 	run={
-		"deploy": all_of(cue("config.#DeleteConfig"), {
+		"deploy": all_of(ConfigDeleteConfig, {
 			"$params": all_of(configRef, {
 				params: params_,
 			}),

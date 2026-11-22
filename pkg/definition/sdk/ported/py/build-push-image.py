@@ -5,7 +5,7 @@ from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, an
                                      string_type, usage)
 from vela_definitions.roles import define_workflow_step
 from vela_definitions.kinds import pod
-from vela_definitions.providers import KubeApply, KubeApplyParams, KubeRead, KubeReadParams, UtilLog, UtilLogParams
+from vela_definitions.providers import BuiltinConditionalWait, KubeApply, KubeApplyParams, KubeRead, KubeReadParams, UtilLog, UtilLogParams
 
 p = param_refs()
 ctx = context()
@@ -152,7 +152,7 @@ print(define_workflow_step(
 				},
 			}),
 		)),
-		"wait": all_of(cue("builtin.#ConditionalWait"), {
+		"wait": all_of(BuiltinConditionalWait, {
 			If(read["$returns"].value.status.is_set()): {
 				"$params": {
 					"continue": eq(read["$returns"].value.status.phase, "Succeeded"),

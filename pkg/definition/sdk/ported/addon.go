@@ -18,7 +18,10 @@ limitations under the License.
 
 package ported
 
-import "github.com/oam-dev/kubevela/pkg/definition/sdk"
+import (
+	"github.com/oam-dev/kubevela/pkg/definition/sdk"
+	"github.com/oam-dev/kubevela/pkg/definition/sdk/workload"
+)
 
 // Addon publishes addon.
 func Addon() ([]byte, error) {
@@ -75,7 +78,7 @@ func Addon() ([]byte, error) {
 		},
 		With: []any{registry},
 		More: sdk.Obj{
-			{render, sdk.All(sdk.Raw("addon.#Render"), sdk.Obj{
+			{render, sdk.All(workload.AddonRender, sdk.Obj{
 				{"$params", sdk.Obj{
 					{"addon", sdk.P("addon")},
 					{"version", sdk.P("version")},

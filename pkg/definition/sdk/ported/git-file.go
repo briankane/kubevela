@@ -18,7 +18,10 @@ limitations under the License.
 
 package ported
 
-import "github.com/oam-dev/kubevela/pkg/definition/sdk"
+import (
+	"github.com/oam-dev/kubevela/pkg/definition/sdk"
+	"github.com/oam-dev/kubevela/pkg/definition/sdk/source"
+)
 
 // GitFile publishes git-file.
 func GitFile() ([]byte, error) {
@@ -62,7 +65,7 @@ func GitFile() ([]byte, error) {
 			{"required", sdk.Bool().Describe("Fail resolution when the file is absent. Set false to read an optional file, which then resolves with found: false and content: null.").Default(true)},
 		}),
 		Run: sdk.Obj{
-			{file, sdk.All(sdk.Raw("registry.#ReadFile"), sdk.Obj{
+			{file, sdk.All(source.RegistryReadFile, sdk.Obj{
 				{"$params", sdk.Obj{
 					{"registry", sdk.P("registry")},
 					{"path", sdk.P("path")},

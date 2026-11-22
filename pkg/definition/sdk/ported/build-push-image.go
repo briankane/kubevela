@@ -166,7 +166,7 @@ func BuildPushImage() ([]byte, error) {
 					}},
 				})),
 			})},
-			{"wait", sdk.All(sdk.Raw("builtin.#ConditionalWait"), sdk.Obj{
+			{"wait", sdk.All(sdk.BuiltinConditionalWait, sdk.Obj{
 				{sdk.If(read.Get("$returns").Get("value").Get("status").IsSet()), sdk.Obj{
 					{"$params", sdk.Obj{
 						{"continue", sdk.Eq(read.Get("$returns").Get("value").Get("status").Get("phase"), "Succeeded")},

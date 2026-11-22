@@ -1,6 +1,7 @@
 // create-config, generated from its CUE by structured.GenerateSDK.
 import { all, and, call, Clause, context, cue, decl, def, Doc, each, eq, For, If, Let, local, ne, not, objectType, or, parameterSchema, paramRefs, paramsSchema, rawParam, stringType, t, workflowStepSchema } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
+import { config } from "../../ts/providers";
 
 const p = paramRefs();
 const ctx = context();
@@ -59,7 +60,7 @@ console.log(defineWorkflowStep({
 		},
 	}),
 	run: {
-		deploy: all(cue("config.#CreateConfig"), {
+		deploy: all(config.CreateConfig, {
 			$params: all(configRef, {
 				[params]: params_,
 				[If(p.template.isSet())]: {

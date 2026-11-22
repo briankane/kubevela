@@ -2,6 +2,7 @@
 import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, listType, local, ne, not, or, paramRefs, rawParam, stringType, t } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
 import { endpoints, service } from "../../ts/kinds";
+import { op } from "../../ts/providers";
 
 const p = paramRefs();
 const ctx = context();
@@ -64,7 +65,7 @@ console.log(defineWorkflowStep({
 				],
 			}),
 		],
-		getPlacements: all(cue("op.#GetPlacementsFromTopologyPolicies"), {
+		getPlacements: all(op.GetPlacementsFromTopologyPolicies, {
 			policies: listType(stringType).default([]),
 			[If(p.topology.isSet())]: {
 				policies: [

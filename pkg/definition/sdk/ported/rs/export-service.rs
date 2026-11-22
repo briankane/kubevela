@@ -1,5 +1,6 @@
 // export-service, generated from its CUE by structured.GenerateSDK.
 use vela_definitions::*;
+use vela_definitions::providers::*;
 
 /// export_service publishes export-service.
 pub fn export_service() -> String {
@@ -61,7 +62,7 @@ pub fn export_service() -> String {
 					],
 				}),
 			],
-			"getPlacements" => all!(cue("op.#GetPlacementsFromTopologyPolicies"), obj! {
+			"getPlacements" => all!(OP_GET_PLACEMENTS_FROM_TOPOLOGY_POLICIES, obj! {
 				"policies" => list_type(string_type()).default(arr![]),
 				If(p("topology").is_set()) => obj! {
 					"policies" => arr![

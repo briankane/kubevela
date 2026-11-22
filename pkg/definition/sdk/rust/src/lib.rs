@@ -374,6 +374,14 @@ pub struct Action<P, R> {
     _t: PhantomData<fn(P) -> R>,
 }
 
+/// An action as a value, unified with what sets its params where call
+/// cannot build them.
+impl<P, R> IntoValue for Action<P, R> {
+    fn into_value(self) -> Value {
+        Value::Cue(self.action.to_string())
+    }
+}
+
 impl<P, R> Action<P, R> {
     pub const fn new(pkg: &'static str, action: &'static str) -> Self {
         Action { pkg, action, _t: PhantomData }

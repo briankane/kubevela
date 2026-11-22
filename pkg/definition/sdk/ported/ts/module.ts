@@ -1,6 +1,7 @@
 // module, generated from its CUE by structured.GenerateSDK.
 import { all, and, anyType, boolType, call, Clause, componentSchema, context, cue, decl, def, Doc, each, eq, For, hidden, If, Let, listType, local, mapType, ne, not, optional, or, orElse, paramOf, paramRefs, rawParam, statusSchema, stringType, t } from "../../ts/typed";
 import { defineComponent } from "../../ts/roles";
+import { module } from "../../ts/workload";
 
 const p = paramRefs();
 const ctx = context();
@@ -63,7 +64,7 @@ console.log(defineComponent({
 		[Let("fromAddon")]: and(ctx.appLabels["addons.oam.dev/name"].isSet(), ctx.appAnnotations["modules.oam.dev/install-namespace"].isSet()),
 		[namespace]: cue("[if fromAddon {context.appAnnotations[\"modules.oam.dev/install-namespace\"]}, context.namespace][0]"),
 		// The provider checks placement, during admission too.
-		[render]: all(cue("module.#Render"), {
+		[render]: all(module.Render, {
 			$params: {
 				module: p.module,
 				registry: p.registry,

@@ -145,6 +145,9 @@ def _publish(v: Any) -> Any:
     conditionally under a "$if <condition>" key."""
     if isinstance(v, Ref):
         return {"$cue": v._path}
+    if isinstance(v, Action):
+        # An action as a value, unified with what sets its params where call cannot build them.
+        return {"$cue": v.action}
     if hasattr(v, "_document"):
         return _publish(v._document())
     if isinstance(v, _When):

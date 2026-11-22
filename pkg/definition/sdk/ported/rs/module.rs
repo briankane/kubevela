@@ -1,5 +1,6 @@
 // module, generated from its CUE by structured.GenerateSDK.
 use vela_definitions::*;
+use vela_definitions::workload::*;
 
 /// module publishes module.
 pub fn module() -> String {
@@ -61,7 +62,7 @@ pub fn module() -> String {
 			Let("fromAddon") => and(ctx().get("appLabels").get("addons.oam.dev/name").is_set(), ctx().get("appAnnotations").get("modules.oam.dev/install-namespace").is_set()),
 			namespace => cue("[if fromAddon {context.appAnnotations[\"modules.oam.dev/install-namespace\"]}, context.namespace][0]"),
 			// The provider checks placement, during admission too.
-			render => all!(cue("module.#Render"), obj! {
+			render => all!(MODULE_RENDER, obj! {
 				"$params" => obj! {
 					"module" => p("module"),
 					"registry" => p("registry"),

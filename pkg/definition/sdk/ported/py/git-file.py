@@ -4,6 +4,7 @@ from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, an
                                      cue, decl, def_, each, eq, hidden, ne, not_, or_, param_refs, raw_param,
                                      string_type)
 from vela_definitions.roles import define_source
+from vela_definitions.source import RegistryReadFile
 
 p = param_refs()
 ctx = context()
@@ -46,7 +47,7 @@ print(define_source(
 		"required": boolean().describe("Fail resolution when the file is absent. Set false to read an optional file, which then resolves with found: false and content: null.").default(True),
 	}),
 	run={
-		file: all_of(cue("registry.#ReadFile"), {
+		file: all_of(RegistryReadFile, {
 			"$params": {
 				"registry": p.registry,
 				"path": p.path,

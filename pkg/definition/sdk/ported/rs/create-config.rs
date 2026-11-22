@@ -1,5 +1,6 @@
 // create-config, generated from its CUE by structured.GenerateSDK.
 use vela_definitions::*;
+use vela_definitions::providers::*;
 
 /// create_config publishes create-config.
 pub fn create_config() -> String {
@@ -57,7 +58,7 @@ pub fn create_config() -> String {
 			},
 		}).into(),
 		run: obj! {
-			"deploy" => all!(cue("config.#CreateConfig"), obj! {
+			"deploy" => all!(CONFIG_CREATE_CONFIG, obj! {
 				"$params" => all!(configRef.clone(), obj! {
 					params => params_.clone(),
 					If(p("template").is_set()) => obj! {

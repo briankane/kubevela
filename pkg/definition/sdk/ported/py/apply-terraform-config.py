@@ -4,7 +4,7 @@ from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, an
                                      def_, each, eq, local, ne, not_, object_type, one_of, optional, or_, param_of,
                                      param_refs, raw_param, string_type, usage)
 from vela_definitions.roles import define_workflow_step
-from vela_definitions.providers import BuiltinFail, BuiltinFailParams, KubeApply, KubeApplyParams
+from vela_definitions.providers import BuiltinConditionalWait, BuiltinFail, BuiltinFailParams, KubeApply, KubeApplyParams
 
 p = param_refs()
 ctx = context()
@@ -70,7 +70,7 @@ print(define_workflow_step(
 }'''),
 			},
 		)),
-		"check": all_of(cue("builtin.#ConditionalWait"), {
+		"check": all_of(BuiltinConditionalWait, {
 			Clause("if apply.$returns.value.status != _|_ if apply.$returns.value.status.apply != _|_"): {
 				"$params": {
 					"continue": eq(apply["$returns"].value.status.apply.state, "Available"),

@@ -1,5 +1,6 @@
 // export-data, generated from its CUE by structured.GenerateSDK.
 use vela_definitions::*;
+use vela_definitions::providers::*;
 
 /// export_data publishes export-data.
 pub fn export_data() -> String {
@@ -37,7 +38,7 @@ pub fn export_data() -> String {
 					"stringData" => p("data"),
 				},
 			},
-			"getPlacements" => all!(cue("op.#GetPlacementsFromTopologyPolicies"), obj! {
+			"getPlacements" => all!(OP_GET_PLACEMENTS_FROM_TOPOLOGY_POLICIES, obj! {
 				"policies" => list_type(string_type()).default(arr![]),
 				If(p("topology").is_set()) => obj! {
 					"policies" => arr![

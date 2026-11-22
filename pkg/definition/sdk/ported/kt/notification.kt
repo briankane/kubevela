@@ -282,7 +282,7 @@ fun notification(): String = defineWorkflowStep(
 					"content" to e["content"],
 				),
 				If(pw["value"].isSet()) to obj(
-					"send" to all(cue("email.#SendEmail"), obj(
+					"send" to all(EmailSendEmail, obj(
 						"\$params" to all(mail, obj(
 							"from" to obj(
 								"password" to pw["value"],
@@ -294,7 +294,7 @@ fun notification(): String = defineWorkflowStep(
 					"secret" to all(secretString, obj(
 						ref to pw["secretRef"],
 					)),
-					"send" to all(cue("email.#SendEmail"), obj(
+					"send" to all(EmailSendEmail, obj(
 						"\$params" to all(mail, obj(
 							"from" to obj(
 								"password" to secret_["str"],

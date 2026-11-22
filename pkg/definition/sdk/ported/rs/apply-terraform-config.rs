@@ -67,7 +67,7 @@ pub fn apply_terraform_config() -> String {
 				}),
 				..Default::default()
 			}),
-			"check" => all!(cue("builtin.#ConditionalWait"), obj! {
+			"check" => all!(BUILTIN_CONDITIONAL_WAIT, obj! {
 				Clause("if apply.$returns.value.status != _|_ if apply.$returns.value.status.apply != _|_") => obj! {
 					"$params" => obj! {
 						"continue" => eq(apply.get("$returns").get("value").get("status").get("apply").get("state"), "Available"),

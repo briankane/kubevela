@@ -148,7 +148,7 @@ fun buildPushImage(): String = defineWorkflowStep(
 				),
 			))),
 		)),
-		"wait" to all(cue("builtin.#ConditionalWait"), obj(
+		"wait" to all(BuiltinConditionalWait, obj(
 			If(read["\$returns"]["value"]["status"].isSet()) to obj(
 				"\$params" to obj(
 					"continue" to eq(read["\$returns"]["value"]["status"]["phase"], "Succeeded"),

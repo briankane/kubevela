@@ -1,5 +1,6 @@
 // delete-config, generated from its CUE by structured.GenerateSDK.
 use vela_definitions::*;
+use vela_definitions::providers::*;
 
 /// delete_config publishes delete-config.
 pub fn delete_config() -> String {
@@ -47,7 +48,7 @@ pub fn delete_config() -> String {
 		description: "Delete a config: the Config, and with it its Secret and outputs, or the legacy Secret and its outputs".into(),
 		params: configParams.clone().into(),
 		run: obj! {
-			"deploy" => all!(cue("config.#DeleteConfig"), obj! {
+			"deploy" => all!(CONFIG_DELETE_CONFIG, obj! {
 				"$params" => all!(configRef.clone(), obj! {
 					params => params_.clone(),
 				}),

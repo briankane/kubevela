@@ -2,6 +2,7 @@
 package ported
 
 import io.kubevela.definitions.*
+import io.kubevela.definitions.providers.*
 
 private val configName = def("ConfigName")
 private val configNamespace = def("ConfigNamespace")
@@ -49,7 +50,7 @@ fun deleteConfig(): String = defineWorkflowStep(
 	description = "Delete a config: the Config, and with it its Secret and outputs, or the legacy Secret and its outputs",
 	params = configParams,
 	run = obj(
-		"deploy" to all(cue("config.#DeleteConfig"), obj(
+		"deploy" to all(ConfigDeleteConfig, obj(
 			"\$params" to all(configRef, obj(
 				params to params_,
 			)),

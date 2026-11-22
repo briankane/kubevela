@@ -1,7 +1,7 @@
 // deploy-components, generated from its CUE by structured.GenerateSDK.
 import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, hidden, If, Let, listType, local, ne, not, or, paramOf, paramRefs, rawParam, stringType, t, usage, workflowStepSchema } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
-import { builtin } from "../../ts/providers";
+import { builtin, oam } from "../../ts/providers";
 
 const p = paramRefs();
 const ctx = context();
@@ -30,7 +30,7 @@ console.log(defineWorkflowStep({
 })).describe("Per-component mapping of which topology policies determine its target cluster(s)"),
 	}),
 	run: {
-		components: cue("oam.#LoadComponets"),
+		components: oam.LoadComponets,
 		// Iterating (not an indexed lookup) avoids evaluating before "components" resolves.
 		[loadedNames]: cue("[for name, _ in components.$returns.value {name}]"),
 		[missingComponents]: cue("[for entry in params.components.value if !list.Contains(_loadedNames, entry.name) {entry.name}]"),

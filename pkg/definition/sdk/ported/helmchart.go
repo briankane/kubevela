@@ -18,7 +18,10 @@ limitations under the License.
 
 package ported
 
-import "github.com/oam-dev/kubevela/pkg/definition/sdk"
+import (
+	"github.com/oam-dev/kubevela/pkg/definition/sdk"
+	"github.com/oam-dev/kubevela/pkg/definition/sdk/workload"
+)
 
 // Helmchart publishes helmchart.
 func Helmchart() ([]byte, error) {
@@ -63,7 +66,7 @@ func Helmchart() ([]byte, error) {
 					{"cluster", ctx.Get("cluster")},
 				}},
 			}},
-			{rendered, sdk.All(sdk.Raw("helm.#Render"), sdk.Obj{
+			{rendered, sdk.All(workload.HelmRender, sdk.Obj{
 				{"$params", sdk.Obj{
 					{"chart", sdk.P("chart")},
 					{"release", rel},
@@ -90,7 +93,7 @@ func Helmchart() ([]byte, error) {
 				{sdk.Doc(sdk.Optional("repoURL")), "Repository URL for repository-based charts"},
 				{sdk.Optional("repoURL"), sdk.StringType},
 				{sdk.Doc(sdk.Optional("version")), "Version/tag for repository and OCI charts (ignored for direct URLs)"},
-				{sdk.Optional("version"), sdk.Raw("string | *\"latest\"")},
+				{sdk.Optional("version"), sdk.StringType.Default("latest")},
 				{sdk.Doc(sdk.Optional("auth")), "Authentication for private chart repositories.\n\nThe referenced Secret MUST be one of:\n  - kubernetes.io/basic-auth       (keys: username, password)\n  - kubernetes.io/dockerconfigjson (key:  .dockerconfigjson)\n  - kubernetes.io/tls              (keys: tls.crt, tls.key; optional ca.crt)\n  - Opaque                         (keys: username+password OR token,\n                                    optionally caFile/certFile/keyFile/insecureSkipTLS,\n                                    plus insecurePlainHTTP for OCI sources only)\n\nBearer tokens (RFC 6750) are honored on any HTTPS chart source\n(Helm repositories and direct .tgz URLs).\nThey MUST NOT be combined with insecureSkipTLS (RFC 6750 mandates TLS),\nMUST NOT be set alongside basic-auth keys in the same Secret, and\nMUST NOT be used with OCI sources (the registry performs its own\nBasic->Bearer exchange per the OCI Distribution Spec).\n\nToken values are passed opaquely per RFC 7519; KubeVela does not\ndecode, validate, or inspect JWT structure or claims. Token freshness,\naudience, and revocation remain the user's responsibility.\n\nThe Secret MUST live in the Application namespace. Any other is\nrejected, the release namespace included (mirrors the valuesFrom\npolicy)."},
 				{sdk.Optional("auth"), sdk.Obj{
 					{sdk.Doc(sdk.Optional("secretRef")), "Reference to a Kubernetes Secret containing credentials."},
@@ -107,9 +110,9 @@ func Helmchart() ([]byte, error) {
 			}, sdk.Obj{
 				{"type", sdk.Obj{
 					{sdk.Doc(sdk.Optional("name")), "Release name (defaults to component name)"},
-					{sdk.Optional("name"), sdk.Raw("string | *context.name")},
+					{sdk.Optional("name"), sdk.StringType.Default(ctx.Get("name"))},
 					{sdk.Doc(sdk.Optional("namespace")), "Target namespace (defaults to Application namespace)"},
-					{sdk.Optional("namespace"), sdk.Raw("string | *context.namespace")},
+					{sdk.Optional("namespace"), sdk.StringType.Default(ctx.Get("namespace"))},
 				}},
 			})},
 			{"values", sdk.ParamOf(sdk.ObjectType).Describe("Inline values merged with the highest priority; override everything in valuesFrom.").Optional()},
@@ -123,7 +126,7 @@ func Helmchart() ([]byte, error) {
 				{sdk.Doc(sdk.Optional("key")), sdk.Usage("Key inside .data whose value is parsed as YAML. Defaults to \"values.yaml\" (FluxCD / Helm convention). Only ConfigMap.data and Secret.data are read; ConfigMap.binaryData is rejected.")},
 				{sdk.Optional("key"), sdk.StringType},
 				{sdk.Doc(sdk.Optional("optional")), sdk.Usage("If true, a missing Secret/ConfigMap or missing key is skipped silently. Parse errors and permission errors still fail the render.")},
-				{sdk.Optional("optional"), sdk.Raw("bool | *false")},
+				{sdk.Optional("optional"), sdk.BoolType.Default(false)},
 			})).Describe("Additional values sources merged in array order. Later entries override earlier ones on conflict, and inline `values` override everything in valuesFrom. Deep-merges map keys; arrays are replaced (not concatenated); null is preserved. On every reconcile the controller computes a content fingerprint over all referenced sources and folds it into the workflow revision; an external edit to a referenced ConfigMap/Secret triggers a `helm upgrade` on the next reconcile (default resync ~5 min). Sources are read from the control-plane cluster regardless of where the chart is deployed. Suppressed when the `app.oam.dev/publishVersion` annotation is set so explicit pins remain hard.").Optional()},
 			{"healthStatus", sdk.All(sdk.Obj{
 				{"description", "Health status criteria - defines when the Helm deployment is considered healthy"},
@@ -148,17 +151,17 @@ func Helmchart() ([]byte, error) {
 				{"description", "Rendering options"},
 			}, sdk.Obj{
 				{"type", sdk.Obj{
-					{sdk.Optional("includeCRDs"), sdk.Raw("bool | *true")},
-					{sdk.Optional("skipTests"), sdk.Raw("bool | *true")},
-					{sdk.Optional("skipHooks"), sdk.Raw("bool | *false")},
-					{sdk.Optional("createNamespace"), sdk.Raw("bool | *true")},
-					{sdk.Optional("timeout"), sdk.Raw("string | *\"5m\"")},
-					{sdk.Optional("maxHistory"), sdk.Raw("int | *10")},
-					{sdk.Optional("atomic"), sdk.Raw("bool | *false")},
-					{sdk.Optional("wait"), sdk.Raw("bool | *false")},
-					{sdk.Optional("force"), sdk.Raw("bool | *false")},
-					{sdk.Optional("recreatePods"), sdk.Raw("bool | *false")},
-					{sdk.Optional("cleanupOnFail"), sdk.Raw("bool | *false")},
+					{sdk.Optional("includeCRDs"), sdk.BoolType.Default(true)},
+					{sdk.Optional("skipTests"), sdk.BoolType.Default(true)},
+					{sdk.Optional("skipHooks"), sdk.BoolType.Default(false)},
+					{sdk.Optional("createNamespace"), sdk.BoolType.Default(true)},
+					{sdk.Optional("timeout"), sdk.StringType.Default("5m")},
+					{sdk.Optional("maxHistory"), sdk.IntType.Default(10)},
+					{sdk.Optional("atomic"), sdk.BoolType.Default(false)},
+					{sdk.Optional("wait"), sdk.BoolType.Default(false)},
+					{sdk.Optional("force"), sdk.BoolType.Default(false)},
+					{sdk.Optional("recreatePods"), sdk.BoolType.Default(false)},
+					{sdk.Optional("cleanupOnFail"), sdk.BoolType.Default(false)},
 					// Post-rendering - Future enhancement
 					// Planned: CUE-based post-rendering for resource transformation
 					// Would allow users to write CUE templates to modify rendered resources

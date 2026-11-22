@@ -2,6 +2,7 @@
 package ported
 
 import io.kubevela.definitions.*
+import io.kubevela.definitions.workload.*
 
 private val ownedAppStatus = def("OwnedAppStatus")
 private val placement = def("Placement")
@@ -56,7 +57,7 @@ fun addon(): String = defineComponent(
 	),
 	with = listOf(registry),
 	more = obj(
-		render to all(cue("addon.#Render"), obj(
+		render to all(AddonRender, obj(
 			"\$params" to obj(
 				"addon" to p("addon"),
 				"version" to p("version"),

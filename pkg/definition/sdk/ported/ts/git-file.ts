@@ -1,6 +1,7 @@
 // git-file, generated from its CUE by structured.GenerateSDK.
 import { all, and, anyType, boolType, call, Clause, context, cue, decl, def, Doc, each, eq, For, hidden, If, Let, ne, not, or, paramRefs, rawParam, stringType, t } from "../../ts/typed";
 import { defineSource } from "../../ts/roles";
+import { registry } from "../../ts/source";
 
 const p = paramRefs();
 const ctx = context();
@@ -43,7 +44,7 @@ console.log(defineSource({
 		"required": t.bool().describe("Fail resolution when the file is absent. Set false to read an optional file, which then resolves with found: false and content: null.").default(true),
 	}),
 	run: {
-		[file]: all(cue("registry.#ReadFile"), {
+		[file]: all(registry.ReadFile, {
 			$params: {
 				registry: p.registry,
 				path: p.path,

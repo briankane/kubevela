@@ -76,13 +76,13 @@ func Request() ([]byte, error) {
 	}
 }`)),
 			})},
-			{"wait", sdk.All(sdk.Raw("op.#ConditionalWait"), sdk.Obj{
+			{"wait", sdk.All(sdk.OpConditionalWait, sdk.Obj{
 				{"continue", req.Get("$returns").IsSet()},
 				{"message", sdk.Raw("\"Waiting for response from \\(params.url.value)\"")},
 			})},
 			{"fail", sdk.All(sdk.Raw("op.#Steps"), sdk.Obj{
 				{sdk.If(sdk.Raw("req.$returns.statusCode >= 400")), sdk.Obj{
-					{"requestFail", sdk.All(sdk.Raw("op.#Fail"), sdk.Obj{
+					{"requestFail", sdk.All(sdk.OpFail, sdk.Obj{
 						{"message", sdk.Raw("\"request of \\(params.url.value) is fail: \\(req.$returns.statusCode)\"")},
 					})},
 				}},

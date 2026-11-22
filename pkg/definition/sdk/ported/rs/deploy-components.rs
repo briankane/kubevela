@@ -28,7 +28,7 @@ pub fn deploy_components() -> String {
 		})).describe("Per-component mapping of which topology policies determine its target cluster(s)"),
 		}).into(),
 		run: obj! {
-			"components" => cue("oam.#LoadComponets"),
+			"components" => OAM_LOAD_COMPONETS,
 			// Iterating (not an indexed lookup) avoids evaluating before "components" resolves.
 			loadedNames => cue("[for name, _ in components.$returns.value {name}]"),
 			missingComponents => cue("[for entry in params.components.value if !list.Contains(_loadedNames, entry.name) {entry.name}]"),

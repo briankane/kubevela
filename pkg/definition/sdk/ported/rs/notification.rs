@@ -284,7 +284,7 @@ pub fn notification() -> String {
 						"content" => e.get("content"),
 					},
 					If(pw.get("value").is_set()) => obj! {
-						"send" => all!(cue("email.#SendEmail"), obj! {
+						"send" => all!(EMAIL_SEND_EMAIL, obj! {
 							"$params" => all!(mail.clone(), obj! {
 								"from" => obj! {
 									"password" => pw.get("value"),
@@ -296,7 +296,7 @@ pub fn notification() -> String {
 						"secret" => all!(secretString.clone(), obj! {
 							ref_ => pw.get("secretRef"),
 						}),
-						"send" => all!(cue("email.#SendEmail"), obj! {
+						"send" => all!(EMAIL_SEND_EMAIL, obj! {
 							"$params" => all!(mail.clone(), obj! {
 								"from" => obj! {
 									"password" => secret_.get("str"),

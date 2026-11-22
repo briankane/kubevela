@@ -4,7 +4,7 @@ from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, an
                                      hidden, list_type, local, ne, not_, or_, param_of, param_refs, raw_param,
                                      string_type, usage, workflow_step_schema)
 from vela_definitions.roles import define_workflow_step
-from vela_definitions.providers import BuiltinFail, BuiltinFailParams
+from vela_definitions.providers import BuiltinFail, BuiltinFailParams, OamLoadComponets
 
 p = param_refs()
 ctx = context()
@@ -33,7 +33,7 @@ print(define_workflow_step(
 })).describe("Per-component mapping of which topology policies determine its target cluster(s)"),
 	}),
 	run={
-		"components": cue("oam.#LoadComponets"),
+		"components": OamLoadComponets,
 		# Iterating (not an indexed lookup) avoids evaluating before "components" resolves.
 		loadedNames: cue("[for name, _ in components.$returns.value {name}]"),
 		missingComponents: cue("[for entry in params.components.value if !list.Contains(_loadedNames, entry.name) {entry.name}]"),

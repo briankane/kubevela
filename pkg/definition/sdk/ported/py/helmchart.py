@@ -1,11 +1,12 @@
 """helmchart, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
 from vela_definitions.define import (Clause, Doc, For, If, LABEL_APP_COMPONENT, LABEL_APP_NAME, LABEL_APP_NAMESPACE,
-                                     Let, NULL, all_of, and_, call, context, cue, decl, each, enum_type, eq, hidden,
-                                     list_type, local, ne, not_, object_type, optional, or_, or_else, param_of,
-                                     param_refs, raw_param, string_type, usage)
+                                     Let, NULL, all_of, and_, bool_type, call, context, cue, decl, each, enum_type, eq,
+                                     hidden, int_type, list_type, local, ne, not_, object_type, optional, or_, or_else,
+                                     param_of, param_refs, raw_param, string_type, usage)
 from vela_definitions.roles import define_component
 from vela_definitions.kinds import config_map
+from vela_definitions.workload import HelmRender
 
 p = param_refs()
 ctx = context()
@@ -49,7 +50,7 @@ print(define_component(
 				"cluster": ctx.cluster,
 			},
 		},
-		rendered: all_of(cue("helm.#Render"), {
+		rendered: all_of(HelmRender, {
 			"$params": {
 				"chart": p.chart,
 				"release": rel,
@@ -76,7 +77,7 @@ print(define_component(
 	Doc(optional("repoURL")): "Repository URL for repository-based charts",
 	optional("repoURL"): string_type,
 	Doc(optional("version")): "Version/tag for repository and OCI charts (ignored for direct URLs)",
-	optional("version"): cue("string | *\"latest\""),
+	optional("version"): string_type.default("latest"),
 	Doc(optional("auth")): "Authentication for private chart repositories.\n\nThe referenced Secret MUST be one of:\n  - kubernetes.io/basic-auth       (keys: username, password)\n  - kubernetes.io/dockerconfigjson (key:  .dockerconfigjson)\n  - kubernetes.io/tls              (keys: tls.crt, tls.key; optional ca.crt)\n  - Opaque                         (keys: username+password OR token,\n                                    optionally caFile/certFile/keyFile/insecureSkipTLS,\n                                    plus insecurePlainHTTP for OCI sources only)\n\nBearer tokens (RFC 6750) are honored on any HTTPS chart source\n(Helm repositories and direct .tgz URLs).\nThey MUST NOT be combined with insecureSkipTLS (RFC 6750 mandates TLS),\nMUST NOT be set alongside basic-auth keys in the same Secret, and\nMUST NOT be used with OCI sources (the registry performs its own\nBasic-\u003eBearer exchange per the OCI Distribution Spec).\n\nToken values are passed opaquely per RFC 7519; KubeVela does not\ndecode, validate, or inspect JWT structure or claims. Token freshness,\naudience, and revocation remain the user's responsibility.\n\nThe Secret MUST live in the Application namespace. Any other is\nrejected, the release namespace included (mirrors the valuesFrom\npolicy).",
 	optional("auth"): {
 		Doc(optional("secretRef")): "Reference to a Kubernetes Secret containing credentials.",
@@ -93,9 +94,9 @@ print(define_component(
 		}, {
 			"type": {
 				Doc(optional("name")): "Release name (defaults to component name)",
-				optional("name"): cue("string | *context.name"),
+				optional("name"): string_type.default(ctx.name),
 				Doc(optional("namespace")): "Target namespace (defaults to Application namespace)",
-				optional("namespace"): cue("string | *context.namespace"),
+				optional("namespace"): string_type.default(ctx.namespace),
 			},
 		}),
 		"values": param_of(object_type).describe("Inline values merged with the highest priority; override everything in valuesFrom.").optional(),
@@ -109,7 +110,7 @@ print(define_component(
 	Doc(optional("key")): usage("Key inside .data whose value is parsed as YAML. Defaults to \"values.yaml\" (FluxCD / Helm convention). Only ConfigMap.data and Secret.data are read; ConfigMap.binaryData is rejected."),
 	optional("key"): string_type,
 	Doc(optional("optional")): usage("If true, a missing Secret/ConfigMap or missing key is skipped silently. Parse errors and permission errors still fail the render."),
-	optional("optional"): cue("bool | *false"),
+	optional("optional"): bool_type.default(False),
 })).describe("Additional values sources merged in array order. Later entries override earlier ones on conflict, and inline `values` override everything in valuesFrom. Deep-merges map keys; arrays are replaced (not concatenated); null is preserved. On every reconcile the controller computes a content fingerprint over all referenced sources and folds it into the workflow revision; an external edit to a referenced ConfigMap/Secret triggers a `helm upgrade` on the next reconcile (default resync ~5 min). Sources are read from the control-plane cluster regardless of where the chart is deployed. Suppressed when the `app.oam.dev/publishVersion` annotation is set so explicit pins remain hard.").optional(),
 		"healthStatus": all_of({
 			"description": "Health status criteria - defines when the Helm deployment is considered healthy",
@@ -134,17 +135,17 @@ print(define_component(
 			"description": "Rendering options",
 		}, {
 			"type": {
-				optional("includeCRDs"): cue("bool | *true"),
-				optional("skipTests"): cue("bool | *true"),
-				optional("skipHooks"): cue("bool | *false"),
-				optional("createNamespace"): cue("bool | *true"),
-				optional("timeout"): cue("string | *\"5m\""),
-				optional("maxHistory"): cue("int | *10"),
-				optional("atomic"): cue("bool | *false"),
-				optional("wait"): cue("bool | *false"),
-				optional("force"): cue("bool | *false"),
-				optional("recreatePods"): cue("bool | *false"),
-				optional("cleanupOnFail"): cue("bool | *false"),
+				optional("includeCRDs"): bool_type.default(True),
+				optional("skipTests"): bool_type.default(True),
+				optional("skipHooks"): bool_type.default(False),
+				optional("createNamespace"): bool_type.default(True),
+				optional("timeout"): string_type.default("5m"),
+				optional("maxHistory"): int_type.default(10),
+				optional("atomic"): bool_type.default(False),
+				optional("wait"): bool_type.default(False),
+				optional("force"): bool_type.default(False),
+				optional("recreatePods"): bool_type.default(False),
+				optional("cleanupOnFail"): bool_type.default(False),
 				# Post-rendering - Future enhancement
 				# Planned: CUE-based post-rendering for resource transformation
 				# Would allow users to write CUE templates to modify rendered resources

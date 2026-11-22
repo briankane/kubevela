@@ -1,6 +1,7 @@
 // addon, generated from its CUE by structured.GenerateSDK.
 import { all, and, boolType, call, Clause, componentSchema, context, cue, decl, def, Doc, each, eq, For, hidden, If, Let, listType, local, mapType, ne, not, objectType, optional, or, orElse, paramOf, paramRefs, rawParam, statusSchema, stringType, t } from "../../ts/typed";
 import { defineComponent } from "../../ts/roles";
+import { addon } from "../../ts/workload";
 
 const p = paramRefs();
 const ctx = context();
@@ -56,7 +57,7 @@ console.log(defineComponent({
 	},
 	with: [registry],
 	more: {
-		[render]: all(cue("addon.#Render"), {
+		[render]: all(addon.Render, {
 			$params: {
 				addon: p.addon,
 				version: p.version,

@@ -67,7 +67,7 @@ console.log(defineWorkflowStep({
 }`),
 			},
 		}),
-		check: all(cue("builtin.#ConditionalWait"), {
+		check: all(builtin.ConditionalWait, {
 			[Clause("if apply.$returns.value.status != _|_ if apply.$returns.value.status.apply != _|_")]: {
 				$params: {
 					continue: eq(apply.$returns.value.status.apply.state, "Available"),

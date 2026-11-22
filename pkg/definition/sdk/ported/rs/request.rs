@@ -57,13 +57,13 @@ pub fn request() -> String {
 }"#).into(),
 				..Default::default()
 			}),
-			"wait" => all!(cue("op.#ConditionalWait"), obj! {
+			"wait" => all!(OP_CONDITIONAL_WAIT, obj! {
 				"continue" => req.get("$returns").is_set(),
 				"message" => cue("\"Waiting for response from \\(params.url.value)\""),
 			}),
 			"fail" => all!(cue("op.#Steps"), obj! {
 				If(cue("req.$returns.statusCode >= 400")) => obj! {
-					"requestFail" => all!(cue("op.#Fail"), obj! {
+					"requestFail" => all!(OP_FAIL, obj! {
 						"message" => cue("\"request of \\(params.url.value) is fail: \\(req.$returns.statusCode)\""),
 					}),
 				},

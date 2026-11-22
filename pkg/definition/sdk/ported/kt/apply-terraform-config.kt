@@ -67,7 +67,7 @@ fun applyTerraformConfig(): String = defineWorkflowStep(
 }"""),
 			)),
 		)),
-		"check" to all(cue("builtin.#ConditionalWait"), obj(
+		"check" to all(BuiltinConditionalWait, obj(
 			Clause("if apply.\$returns.value.status != _|_ if apply.\$returns.value.status.apply != _|_") to obj(
 				"\$params" to obj(
 					"continue" to eq(apply["\$returns"]["value"]["status"]["apply"]["state"], "Available"),

@@ -1,5 +1,6 @@
 // git-file, generated from its CUE by structured.GenerateSDK.
 use vela_definitions::*;
+use vela_definitions::source::*;
 
 /// git_file publishes git-file.
 pub fn git_file() -> String {
@@ -41,7 +42,7 @@ pub fn git_file() -> String {
 			"required" => t::bool().describe("Fail resolution when the file is absent. Set false to read an optional file, which then resolves with found: false and content: null.").default(true),
 		}).into(),
 		run: obj! {
-			file => all!(cue("registry.#ReadFile"), obj! {
+			file => all!(REGISTRY_READ_FILE, obj! {
 				"$params" => obj! {
 					"registry" => p("registry"),
 					"path" => p("path"),

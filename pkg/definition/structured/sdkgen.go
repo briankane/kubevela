@@ -287,6 +287,9 @@ func (c *converter) value(e ast.Expr) gNode {
 		if isIdentNamed(x.X, c.alias) && schemaNames[labelName(x.Sel)] {
 			return gSchema{strings.TrimPrefix(labelName(x.Sel), "#")}
 		}
+		if a, ok := c.action(x); ok {
+			return a
+		}
 	case *ast.CallExpr:
 		if isIdentNamed(x.Fun, "close") && len(x.Args) == 1 {
 			if v := c.value(x.Args[0]); !isRaw(v) {
@@ -488,10 +491,12 @@ func (c *converter) disjunction(x *ast.BinaryExpr) (gNode, bool) {
 	}
 	flat(x)
 	if len(ds) == 2 {
-		if u, ok := ds[0].(*ast.UnaryExpr); ok && u.Op == token.MUL {
-			if t, ok := c.value(ds[1]).(gType); ok && t.def == nil {
-				if d := c.value(u.X); !isRaw(d) && !isType(d) {
-					return gType{typ: t.typ, def: d}, true
+		for i := range ds {
+			if u, ok := ds[i].(*ast.UnaryExpr); ok && u.Op == token.MUL {
+				if t, ok := c.value(ds[1-i]).(gType); ok && t.def == nil {
+					if d := c.value(u.X); !isRaw(d) && !isType(d) {
+						return gType{typ: t.typ, def: d}, true
+					}
 				}
 			}
 		}
@@ -511,12 +516,12 @@ func (c *converter) disjunction(x *ast.BinaryExpr) (gNode, bool) {
 			return gType{typ: t}, true
 		}
 	}
-	// Any other: one of the alternatives, the default first if it has one.
+	// Any other: one of the alternatives, and the default if it has one.
 	var def gNode
 	var alts []gNode
-	for i, d := range ds {
+	for _, d := range ds {
 		if u, ok := d.(*ast.UnaryExpr); ok && u.Op == token.MUL {
-			if i != 0 || def != nil {
+			if def != nil {
 				return nil, false
 			}
 			d = u.X

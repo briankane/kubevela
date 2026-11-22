@@ -432,6 +432,10 @@ type Action[P, R any] struct{ pkg, action string }
 // it (kube.#Delete): what a package's generated code declares.
 func NewAction[P, R any](pkg, action string) Action[P, R] { return Action[P, R]{pkg, action} }
 
+// Cue is the action as a value, for unifying with what sets its params
+// where Call cannot build them.
+func (a Action[P, R]) Cue() string { return a.action }
+
 // ValOf, embedded, makes a generated struct a Val of itself. Val is sealed,
 // and this is how a struct generated outside this package joins it.
 type ValOf[T any] struct{}

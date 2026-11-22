@@ -2,6 +2,7 @@
 package ported
 
 import io.kubevela.definitions.*
+import io.kubevela.definitions.source.*
 
 private val decoded = def("Decoded")
 private val json = def("json")
@@ -43,7 +44,7 @@ fun gitFile(): String = defineSource(
 		"required" to t.bool().describe("Fail resolution when the file is absent. Set false to read an optional file, which then resolves with found: false and content: null.").default(true),
 	)),
 	run = obj(
-		file to all(cue("registry.#ReadFile"), obj(
+		file to all(RegistryReadFile, obj(
 			"\$params" to obj(
 				"registry" to p("registry"),
 				"path" to p("path"),

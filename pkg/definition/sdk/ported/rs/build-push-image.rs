@@ -149,7 +149,7 @@ pub fn build_push_image() -> String {
 				})),
 				..Default::default()
 			}),
-			"wait" => all!(cue("builtin.#ConditionalWait"), obj! {
+			"wait" => all!(BUILTIN_CONDITIONAL_WAIT, obj! {
 				If(read.get("$returns").get("value").get("status").is_set()) => obj! {
 					"$params" => obj! {
 						"continue" => eq(read.get("$returns").get("value").get("status").get("phase"), "Succeeded"),

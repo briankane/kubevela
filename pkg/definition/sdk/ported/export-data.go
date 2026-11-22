@@ -58,7 +58,7 @@ func ExportData() ([]byte, error) {
 					{"stringData", sdk.P("data")},
 				}},
 			}},
-			{"getPlacements", sdk.All(sdk.Raw("op.#GetPlacementsFromTopologyPolicies"), sdk.Obj{
+			{"getPlacements", sdk.All(sdk.OpGetPlacementsFromTopologyPolicies, sdk.Obj{
 				{"policies", sdk.ListType(sdk.StringType).Default(sdk.Arr{})},
 				{sdk.If(sdk.P("topology").IsSet()), sdk.Obj{
 					{"policies", sdk.Arr{

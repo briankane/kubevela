@@ -48,7 +48,7 @@ func DeployComponents() ([]byte, error) {
 			})).Describe("Per-component mapping of which topology policies determine its target cluster(s)")},
 		}),
 		Run: sdk.Obj{
-			{"components", sdk.Raw("oam.#LoadComponets")},
+			{"components", sdk.OamLoadComponets},
 			// Iterating (not an indexed lookup) avoids evaluating before "components" resolves.
 			{loadedNames, sdk.Raw("[for name, _ in components.$returns.value {name}]")},
 			{missingComponents, sdk.Raw("[for entry in params.components.value if !list.Contains(_loadedNames, entry.name) {entry.name}]")},

@@ -195,6 +195,9 @@ func emitRs(d *sdkDef, fn string) (string, error) {
 // compile.
 func rsBound(l lang, c gCall, ind string) string {
 	name := bindName(c.path, c.fn)
+	if c.bare {
+		return rsConst(name)
+	}
 	out := "call(" + rsConst(name) + ", " + rsLiteral(l, name+"Params", c.t, c.params, ind) + ")"
 	if len(c.rest) > 0 {
 		out = "all!(" + out + ", " + l.node(gObj{c.rest}, ind) + ")"

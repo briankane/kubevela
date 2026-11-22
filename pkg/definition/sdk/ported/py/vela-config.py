@@ -4,6 +4,7 @@ from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, an
                                      each, eq, hidden, map_type, ne, not_, optional, or_, param_refs, raw_param,
                                      sensitive, string_type)
 from vela_definitions.roles import define_source
+from vela_definitions.source import VelaconfigRead
 
 p = param_refs()
 ctx = context()
@@ -46,7 +47,7 @@ print(define_source(
 		# Which configs a source may read depends on the namespace of the Application it resolves
 		# for, so the resolved value is cached per namespace rather than shared across them.
 		consumerNamespace: ctx.appNamespace,
-		cfg: all_of(cue("velaconfig.#Read"), {
+		cfg: all_of(VelaconfigRead, {
 			"$params": {
 				"name": p.name,
 				If(p.namespace.is_set()): {

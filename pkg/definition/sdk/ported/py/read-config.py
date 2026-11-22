@@ -4,6 +4,7 @@ from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, an
                                      each, eq, local, ne, not_, or_, param_refs, parameter_schema, params_schema,
                                      raw_param, string_type, workflow_step_schema)
 from vela_definitions.roles import define_workflow_step
+from vela_definitions.providers import ConfigReadConfig
 
 p = param_refs()
 ctx = context()
@@ -52,7 +53,7 @@ print(define_workflow_step(
 	description="Read a config, whichever holds it: a Config's Secret or a legacy one",
 	params=configParams,
 	run={
-		"output": all_of(cue("config.#ReadConfig"), {
+		"output": all_of(ConfigReadConfig, {
 			"$params": all_of(configRef, {
 				params: params_,
 			}),
