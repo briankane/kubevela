@@ -35,10 +35,14 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/client-go/rest"
 	"k8s.io/client-go/tools/record"
+	"k8s.io/utils/ptr"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/config"
 	"sigs.k8s.io/controller-runtime/pkg/envtest"
+	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
@@ -47,7 +51,10 @@ import (
 	"github.com/oam-dev/kubevela/pkg/utils/common"
 )
 
-var testClient client.Client
+var (
+	testClient client.Client
+	testConfig *rest.Config
+)
 
 func TestMain(m *testing.M) {
 	if os.Getenv("KUBEBUILDER_ASSETS") == "" {
@@ -67,6 +74,7 @@ func TestMain(m *testing.M) {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
+	testConfig = cfg
 	testClient, err = client.New(cfg, client.Options{Scheme: common.Scheme})
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -561,4 +569,40 @@ func TestAdoptsResourcesFromTheNamedOwner(t *testing.T) {
 	cm := h.configMap("settings")
 	require.Equal(t, existing.UID, cm.UID, "adopted in place")
 	require.Equal(t, v1alpha1.ComponentKind, cm.Labels[oam.LabelOwnerKind])
+}
+
+// A Component refused because the hub's key is not trusted yet is applied once the trust Secret
+// arrives, not at the next resync: a cluster just joined, or a rotation the push has not reached.
+func TestAppliesOnceTheHubsKeyIsTrusted(t *testing.T) {
+	h := newHub(t)
+	mgr, err := ctrl.NewManager(testConfig, ctrl.Options{
+		Scheme:                 common.Scheme,
+		Metrics:                metricsserver.Options{BindAddress: "0"},
+		HealthProbeBindAddress: "0",
+		Controller:             config.Controller{SkipNameValidation: ptr.To(true)},
+	})
+	require.NoError(t, err)
+	r := &Reconciler{Client: mgr.GetClient(), Keys: SecretKeySource{Reader: mgr.GetAPIReader(), Namespace: h.ns},
+		TrustNamespace: h.ns, Cluster: "local", Recorder: h.events, Resync: time.Hour}
+	require.NoError(t, r.SetupWithManager(mgr))
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go func() { _ = mgr.Start(ctx) }()
+
+	h.dispatch(h.component("backend", 1, ready(h, "yes"), nil))
+	require.Eventually(t, func() bool {
+		cond := h.condition("backend", ConditionVerified)
+		return cond != nil && cond.Reason == ReasonUntrustedKey
+	}, 10*time.Second, 100*time.Millisecond, "refused while the hub's key is unknown here")
+
+	ring := &componentdispatch.KeyRing{Active: h.signer.KeyID, Keys: map[string]ed25519.PrivateKey{h.signer.KeyID: h.signer.Key}}
+	require.NoError(t, testClient.Create(ctx, &corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{Namespace: h.ns, Name: componentdispatch.TrustSecret},
+		Data:       componentdispatch.TrustSecretData(ring),
+	}))
+	require.Eventually(t, func() bool {
+		cond := h.condition("backend", ConditionVerified)
+		return cond != nil && cond.Status == metav1.ConditionTrue
+	}, 10*time.Second, 100*time.Millisecond, "applied once the key is trusted")
+	require.Equal(t, "yes", h.configMap("settings").Data["ready"])
 }
