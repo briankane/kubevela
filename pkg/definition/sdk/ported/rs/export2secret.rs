@@ -6,6 +6,7 @@ use vela_definitions::providers::*;
 pub fn export2secret() -> String {
 	let exportCluster = def("ExportCluster");
 	let data = local("data");
+	let registry = local("registry");
 	let registryData = local("registryData");
 	WorkflowStepDefinition {
 		name: "export2secret",
@@ -42,13 +43,13 @@ pub fn export2secret() -> String {
 				If(and(eq(p("kind"), "docker-registry"), p("dockerRegistry").is_set())) => obj! {
 					Let("registry") => p("dockerRegistry"),
 					"registryData" => obj! {
-						"auths" => cue(r#"{
-	"\(registry.server)": {
-		username: registry.username
-		password: registry.password
-		auth:     base64.Encode(null, "\(registry.username):\(registry.password)")
-	}
-}"#),
+						"auths" => obj! {
+							key(fmt!("{}", registry.get("server"))) => obj! {
+								"username" => registry.get("username"),
+								"password" => registry.get("password"),
+								"auth" => base64::encode(Value::Null, fmt!("{}:{}", registry.get("username"), registry.get("password"))),
+							},
+						},
 					},
 					"data" => obj! {
 						".dockerconfigjson" => json::marshal(registryData.clone()),

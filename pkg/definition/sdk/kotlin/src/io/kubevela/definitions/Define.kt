@@ -96,6 +96,17 @@ fun For(vars: String, src: Any?): String = "\$for $vars in " + cueOf(src)
 /** Clause is the key of fields under comprehension clauses written as CUE: "for v in x if v.on". */
 fun Clause(text: String): String = "\$" + text
 
+/** clauses is the key of fields under clauses one after another, each an If or a For. */
+fun clauses(vararg keys: String): String = "\$" + keys.joinToString(" ") { it.removePrefix("\$") }
+
+/** key is the key of the field named by v, such as a variable's value. */
+fun key(v: Any?): String = "\$key " + cueOf(v)
+
+private var embeds = 0
+
+/** embed is the key of a value embedded in the object: the object is the value, with its other fields added. */
+fun embed(): String = "\$embed " + (++embeds)
+
 /** Let is the key of a let the object's fields read. */
 fun Let(name: String): String = "\$let $name"
 
@@ -355,6 +366,9 @@ fun oneOf(vararg types: Any?): SchemaType = SchemaType(obj("\$oneOf" to types.to
 
 /** closed is the object type o with no fields but its own. */
 fun closed(o: Any?): SchemaType = SchemaType(obj("\$closed" to o))
+
+/** open is the object o allowing any other field. */
+fun open(o: Any?): SchemaType = SchemaType(obj("\$open" to o))
 
 /** enumType is one of values. */
 fun enumType(vararg values: String): SchemaType = SchemaType(cue(values.joinToString(" | ") { quote(it) }))

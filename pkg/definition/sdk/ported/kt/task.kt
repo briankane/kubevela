@@ -138,13 +138,13 @@ fun task(): String = defineComponent(
 				"completions" to p("count"),
 				"template" to obj(
 					"metadata" to obj(
-						"labels" to cue("""{
-	if params.labels.value != _|_ {
-		params.labels.value
-	}
-	"app.oam.dev/name":      context.appName
-	"app.oam.dev/component": context.name
-}"""),
+						"labels" to obj(
+							If(p("labels").isSet()) to obj(
+								embed() to p("labels"),
+							),
+							labelAppName to ctx["appName"],
+							labelAppComponent to ctx["name"],
+						),
 						If(p("annotations").isSet()) to obj(
 							"annotations" to p("annotations"),
 						),

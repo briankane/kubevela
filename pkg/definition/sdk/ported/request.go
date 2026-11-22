@@ -26,6 +26,7 @@ func Request() ([]byte, error) {
 	_ = ctx
 	duration := sdk.Definition("Duration")
 	requestTimeout := sdk.Definition("RequestTimeout")
+	f := sdk.Local("f")
 	req := sdk.Local("req")
 	return sdk.WorkflowStepDefinition{
 		Name:    "request",
@@ -64,17 +65,24 @@ func Request() ([]byte, error) {
 			}).Describe("The rate limiter of the request").Optional()},
 		}),
 		Run: sdk.Obj{
-			{"req", sdk.Call(sdk.HttpHTTPDo, sdk.HttpHTTPDoParams{
-				Method: sdk.As[string](sdk.P("method")),
-				Url:    sdk.As[string](sdk.P("url")),
-				Request: sdk.As[sdk.HttpHTTPDoParamsRequest](sdk.Raw(`{
-	if params.body.value != _|_ {
-		body: json.Marshal(params.body.value)
-	}
-	for f in ["header", "timeout", "headersFromSecret", "ratelimiter"] if params[f].value != _|_ {
-		(f): params[f].value
-	}
-}`)),
+			{"req", sdk.All(sdk.HttpHTTPDo, sdk.Obj{
+				{"$params", sdk.Obj{
+					{"method", sdk.P("method")},
+					{"url", sdk.P("url")},
+					{"request", sdk.Obj{
+						{sdk.If(sdk.P("body").IsSet()), sdk.Obj{
+							{"body", sdk.JSON.Marshal(sdk.P("body"))},
+						}},
+						{sdk.Clauses(sdk.For("f", sdk.Arr{
+							"header",
+							"timeout",
+							"headersFromSecret",
+							"ratelimiter",
+						}), sdk.If(sdk.Raw("params[f].value").IsSet())), sdk.Obj{
+							{sdk.Key(f), sdk.Raw("params[f].value")},
+						}},
+					}},
+				}},
 			})},
 			{"wait", sdk.All(sdk.OpConditionalWait, sdk.Obj{
 				{"continue", req.Get("$returns").IsSet()},

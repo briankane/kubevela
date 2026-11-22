@@ -14,12 +14,18 @@ pub fn cron_task() -> String {
 	let volumeMounts = def("VolumeMounts");
 	let pod = hidden("Pod");
 	let pod_ = hidden("pod");
+	let i = local("i");
+	let j = local("j");
+	let kind = local("kind");
 	let legacy = local("legacy");
 	let mounts = local("mounts");
 	let podVolumes = local("podVolumes");
 	let type_ = local("type");
 	let v = local("v");
 	let vi = local("vi");
+	let vj = local("vj");
+	let vm = local("vm");
+	let volumesList = local("volumesList");
 	ComponentDefinition {
 		name: "cron-task",
 		imports: vec!["vela/k8s"],
@@ -29,7 +35,13 @@ pub fn cron_task() -> String {
 				"params" => podParams.clone(),
 				Let("vm") => p("volumeMounts"),
 				Let("mounts") => arr![
-					each(Clause("for kind in [\"pvc\", \"configMap\", \"secret\", \"emptyDir\", \"hostPath\"] if vm != _|_ if vm[kind] != _|_ for v in vm[kind]"), obj! {
+					each(clauses!(For("kind", arr![
+						"pvc",
+						"configMap",
+						"secret",
+						"emptyDir",
+						"hostPath",
+					]), If(vm.clone().is_set()), If(at(vm.clone(), kind.clone()).is_set()), For("v", at(vm.clone(), kind.clone()))), obj! {
 						"mountPath" => v.get("mountPath"),
 						If(v.get("subPath").is_set()) => obj! {
 							"subPath" => v.get("subPath"),
@@ -44,13 +56,13 @@ pub fn cron_task() -> String {
 					}),
 				],
 				Let("volumesList") => arr![
-					each(Clause("if vm != _|_ if vm.pvc != _|_ for v in vm.pvc"), obj! {
+					each(clauses!(If(vm.clone().is_set()), If(vm.get("pvc").is_set()), For("v", vm.get("pvc"))), obj! {
 						"name" => v.get("name"),
 						"persistentVolumeClaim" => obj! {
 							"claimName" => v.get("claimName"),
 						},
 					}),
-					each(Clause("if vm != _|_ if vm.configMap != _|_ for v in vm.configMap"), obj! {
+					each(clauses!(If(vm.clone().is_set()), If(vm.get("configMap").is_set()), For("v", vm.get("configMap"))), obj! {
 						"name" => v.get("name"),
 						"configMap" => obj! {
 							"defaultMode" => v.get("defaultMode"),
@@ -60,7 +72,7 @@ pub fn cron_task() -> String {
 							},
 						},
 					}),
-					each(Clause("if vm != _|_ if vm.secret != _|_ for v in vm.secret"), obj! {
+					each(clauses!(If(vm.clone().is_set()), If(vm.get("secret").is_set()), For("v", vm.get("secret"))), obj! {
 						"name" => v.get("name"),
 						"secret" => obj! {
 							"defaultMode" => v.get("defaultMode"),
@@ -70,13 +82,13 @@ pub fn cron_task() -> String {
 							},
 						},
 					}),
-					each(Clause("if vm != _|_ if vm.emptyDir != _|_ for v in vm.emptyDir"), obj! {
+					each(clauses!(If(vm.clone().is_set()), If(vm.get("emptyDir").is_set()), For("v", vm.get("emptyDir"))), obj! {
 						"name" => v.get("name"),
 						"emptyDir" => obj! {
 							"medium" => v.get("medium"),
 						},
 					}),
-					each(Clause("if vm != _|_ if vm.hostPath != _|_ for v in vm.hostPath"), obj! {
+					each(clauses!(If(vm.clone().is_set()), If(vm.get("hostPath").is_set()), For("v", vm.get("hostPath"))), obj! {
 						"name" => v.get("name"),
 						"hostPath" => obj! {
 							"path" => v.get("path"),
@@ -85,18 +97,20 @@ pub fn cron_task() -> String {
 				],
 				// The first volume of each name wins.
 				Let("podVolumes") => arr![
-					each(Clause("for i, vi in volumesList if len([for j, vj in volumesList if j < i && vj.name == vi.name {vj}]) == 0"), vi.clone()),
+					each(clauses!(For("i, vi", volumesList.clone()), If(eq(len(arr![
+						each(clauses!(For("j, vj", volumesList.clone()), If(and(lt(j.clone(), i.clone()), eq(vj.get("name"), vi.get("name"))))), vj.clone()),
+					]), 0))), vi.clone()),
 				],
 				Let("legacy") => and(p("volumes").is_set(), not(p("volumeMounts").is_set())),
 				pod_ => obj! {
 					"metadata" => obj! {
-						"labels" => cue(r#"{
-	if params.labels.value != _|_ {
-		params.labels.value
-	}
-	"app.oam.dev/name":      context.appName
-	"app.oam.dev/component": context.name
-}"#),
+						"labels" => obj! {
+							If(p("labels").is_set()) => obj! {
+								embed() => p("labels"),
+							},
+							LABEL_APP_NAME => ctx().get("appName"),
+							LABEL_APP_COMPONENT => ctx().get("name"),
+						},
 						If(p("annotations").is_set()) => obj! {
 							"annotations" => p("annotations"),
 						},
@@ -235,12 +249,11 @@ pub fn cron_task() -> String {
 				}),
 			},
 			// #HealthProbe is the probe of a job's container.
-			healthProbe => cue(r#"{
-	#ProbeBase
-
-	// +usage=Instructions for assessing container health by executing an HTTP GET request. Either this attribute or the exec attribute or the tcpSocket attribute MUST be specified. This attribute is mutually exclusive with both the exec attribute and the tcpSocket attribute.
-	httpGet?: #HTTPGet
-}"#),
+			healthProbe => obj! {
+				embed() => probeBase.clone(),
+				Doc(optional("httpGet")) => usage("Instructions for assessing container health by executing an HTTP GET request. Either this attribute or the exec attribute or the tcpSocket attribute MUST be specified. This attribute is mutually exclusive with both the exec attribute and the tcpSocket attribute."),
+				optional("httpGet") => httpGet.clone(),
+			},
 			env => list_type(obj! {
 				Doc("name") => usage("Environment variable name"),
 				"name" => string_type(),

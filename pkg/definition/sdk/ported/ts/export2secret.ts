@@ -1,14 +1,15 @@
 // export2secret, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, def, Doc, each, eq, For, If, Let, local, ne, not, oneOf, or, parameterSchema, paramOf, paramRefs, rawParam, stringType, t, usage } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, def, Doc, each, eq, fmt, For, If, key, Let, local, ne, not, oneOf, or, parameterSchema, paramOf, paramRefs, rawParam, stringType, t, usage } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
 import { secret } from "../../ts/kinds";
-import { json } from "../../ts/stdlib";
+import { base64, json } from "../../ts/stdlib";
 import { kube } from "../../ts/providers";
 
 const p = paramRefs();
 const ctx = context();
 const exportCluster = def("ExportCluster");
 const data = local("data");
+const registry = local("registry");
 const registryData = local("registryData");
 
 console.log(defineWorkflowStep({
@@ -46,13 +47,13 @@ console.log(defineWorkflowStep({
 			[If(and(eq(p.kind, "docker-registry"), p.dockerRegistry.isSet()))]: {
 				[Let("registry")]: p.dockerRegistry,
 				registryData: {
-					auths: cue(String.raw`{
-	"\(registry.server)": {
-		username: registry.username
-		password: registry.password
-		auth:     base64.Encode(null, "\(registry.username):\(registry.password)")
-	}
-}`),
+					auths: {
+						[key(fmt`${registry.server}`)]: {
+							username: registry.username,
+							password: registry.password,
+							auth: base64.encode(null, fmt`${registry.username}:${registry.password}`),
+						},
+					},
 				},
 				data: {
 					".dockerconfigjson": json.marshal(registryData),

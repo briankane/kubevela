@@ -1,16 +1,19 @@
 // hostalias, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, Doc, each, eq, fmt, For, If, Let, listType, local, ne, not, or, orElse, paramOf, paramRefs, patchStrategy, rawParam, stringType, t } from "../../ts/typed";
+import { all, and, call, Clause, clauses, context, cue, decl, Doc, each, eq, fmt, For, If, Let, listType, local, ne, not, or, orElse, paramOf, paramRefs, patchStrategy, rawParam, stringType, t } from "../../ts/typed";
 import { defineTrait } from "../../ts/roles";
 import { list, strings } from "../../ts/stdlib";
 
 const p = paramRefs();
 const ctx = context();
 const a = local("a");
+const aliases = local("aliases");
 const b = local("b");
 const e = local("e");
 const existing = local("existing");
+const extra = local("extra");
 const h = local("h");
 const have = local("have");
+const names = local("names");
 
 console.log(defineTrait({
 	name: "hostalias",
@@ -38,7 +41,7 @@ console.log(defineTrait({
 })).describe("Specify the hostAliases to add"),
 	}),
 	errors: [
-		each(Clause("for a in aliases if a.ip == _|_"), fmt`a host alias needs an ip: ${strings.join(a.hostnames, ", ")}`),
+		each(clauses(For("a", aliases), If(not(a.ip.isSet()))), fmt`a host alias needs an ip: ${strings.join(a.hostnames, ", ")}`),
 	],
 	patch: {
 		spec: {
@@ -51,25 +54,25 @@ console.log(defineTrait({
 								// a pod's alias may have no hostnames
 								[Let("have")]: orElse(e.hostnames, []),
 								[Let("extra")]: list.concat([
-									each(Clause("for a in aliases if a.ip == e.ip"), a.hostnames),
+									each(clauses(For("a", aliases), If(eq(a.ip, e.ip))), a.hostnames),
 								]),
 								ip: e.ip,
 								hostnames: list.concat([
 									have,
 									[
-										each(Clause("for i, h in extra if !list.Contains(have, h) \u0026\u0026 !list.Contains(list.Slice(extra, 0, i), h)"), h),
+										each(clauses(For("i, h", extra), If(and(cue("(!list.Contains(have, h))"), cue("(!list.Contains(list.Slice(extra, 0, i), h))")))), h),
 									],
 								]),
 							}),
 						],
 						[
-							each(Clause("for i, a in aliases if !list.Contains(existingIPs, a.ip) \u0026\u0026 !list.Contains([for b in list.Slice(aliases, 0, i) {b.ip}], a.ip)"), {
+							each(clauses(For("i, a", aliases), If(and(cue("(!list.Contains(existingIPs, a.ip))"), cue("(!list.Contains([for b in list.Slice(aliases, 0, i) {b.ip}], a.ip))")))), {
 								[Let("names")]: list.concat([
-									each(Clause("for b in aliases if b.ip == a.ip"), b.hostnames),
+									each(clauses(For("b", aliases), If(eq(b.ip, a.ip))), b.hostnames),
 								]),
 								ip: a.ip,
 								hostnames: [
-									each(Clause("for j, h in names if !list.Contains(list.Slice(names, 0, j), h)"), h),
+									each(clauses(For("j, h", names), If(cue("!list.Contains(list.Slice(names, 0, j), h)"))), h),
 								],
 							}),
 						],

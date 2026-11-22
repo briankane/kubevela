@@ -42,6 +42,9 @@ func Daemon() ([]byte, error) {
 	pod_ := sdk.Hidden("pod")
 	current := sdk.Local("current")
 	desired := sdk.Local("desired")
+	i := sdk.Local("i")
+	j := sdk.Local("j")
+	kind_ := sdk.Local("kind")
 	legacy := sdk.Local("legacy")
 	mounts := sdk.Local("mounts")
 	observed := sdk.Local("observed")
@@ -54,6 +57,9 @@ func Daemon() ([]byte, error) {
 	updated := sdk.Local("updated")
 	v := sdk.Local("v")
 	vi := sdk.Local("vi")
+	vj := sdk.Local("vj")
+	vm := sdk.Local("vm")
+	volumesList := sdk.Local("volumesList")
 	return sdk.ComponentDefinition{
 		Name:    "daemon",
 		Imports: []string{"vela/k8s"},
@@ -63,7 +69,13 @@ func Daemon() ([]byte, error) {
 				{"params", podParams},
 				{sdk.Let("vm"), sdk.P("volumeMounts")},
 				{sdk.Let("mounts"), sdk.Arr{
-					sdk.Each(sdk.Clause("for kind in [\"pvc\", \"configMap\", \"secret\", \"emptyDir\", \"hostPath\"] if vm != _|_ if vm[kind] != _|_ for v in vm[kind]"), sdk.Obj{
+					sdk.Each(sdk.Clauses(sdk.For("kind", sdk.Arr{
+						"pvc",
+						"configMap",
+						"secret",
+						"emptyDir",
+						"hostPath",
+					}), sdk.If(vm.IsSet()), sdk.If(sdk.At(vm, kind_).IsSet()), sdk.For("v", sdk.At(vm, kind_))), sdk.Obj{
 						{"mountPath", v.Get("mountPath")},
 						{sdk.If(v.Get("subPath").IsSet()), sdk.Obj{
 							{"subPath", v.Get("subPath")},
@@ -78,13 +90,13 @@ func Daemon() ([]byte, error) {
 					}),
 				}},
 				{sdk.Let("volumesList"), sdk.Arr{
-					sdk.Each(sdk.Clause("if vm != _|_ if vm.pvc != _|_ for v in vm.pvc"), sdk.Obj{
+					sdk.Each(sdk.Clauses(sdk.If(vm.IsSet()), sdk.If(vm.Get("pvc").IsSet()), sdk.For("v", vm.Get("pvc"))), sdk.Obj{
 						{"name", v.Get("name")},
 						{"persistentVolumeClaim", sdk.Obj{
 							{"claimName", v.Get("claimName")},
 						}},
 					}),
-					sdk.Each(sdk.Clause("if vm != _|_ if vm.configMap != _|_ for v in vm.configMap"), sdk.Obj{
+					sdk.Each(sdk.Clauses(sdk.If(vm.IsSet()), sdk.If(vm.Get("configMap").IsSet()), sdk.For("v", vm.Get("configMap"))), sdk.Obj{
 						{"name", v.Get("name")},
 						{"configMap", sdk.Obj{
 							{"defaultMode", v.Get("defaultMode")},
@@ -94,7 +106,7 @@ func Daemon() ([]byte, error) {
 							}},
 						}},
 					}),
-					sdk.Each(sdk.Clause("if vm != _|_ if vm.secret != _|_ for v in vm.secret"), sdk.Obj{
+					sdk.Each(sdk.Clauses(sdk.If(vm.IsSet()), sdk.If(vm.Get("secret").IsSet()), sdk.For("v", vm.Get("secret"))), sdk.Obj{
 						{"name", v.Get("name")},
 						{"secret", sdk.Obj{
 							{"defaultMode", v.Get("defaultMode")},
@@ -104,13 +116,13 @@ func Daemon() ([]byte, error) {
 							}},
 						}},
 					}),
-					sdk.Each(sdk.Clause("if vm != _|_ if vm.emptyDir != _|_ for v in vm.emptyDir"), sdk.Obj{
+					sdk.Each(sdk.Clauses(sdk.If(vm.IsSet()), sdk.If(vm.Get("emptyDir").IsSet()), sdk.For("v", vm.Get("emptyDir"))), sdk.Obj{
 						{"name", v.Get("name")},
 						{"emptyDir", sdk.Obj{
 							{"medium", v.Get("medium")},
 						}},
 					}),
-					sdk.Each(sdk.Clause("if vm != _|_ if vm.hostPath != _|_ for v in vm.hostPath"), sdk.Obj{
+					sdk.Each(sdk.Clauses(sdk.If(vm.IsSet()), sdk.If(vm.Get("hostPath").IsSet()), sdk.For("v", vm.Get("hostPath"))), sdk.Obj{
 						{"name", v.Get("name")},
 						{"hostPath", sdk.Obj{
 							{"path", v.Get("path")},
@@ -119,18 +131,20 @@ func Daemon() ([]byte, error) {
 				}},
 				// The first volume of each name wins.
 				{sdk.Let("podVolumes"), sdk.Arr{
-					sdk.Each(sdk.Clause("for i, vi in volumesList if len([for j, vj in volumesList if j < i && vj.name == vi.name {vj}]) == 0"), vi),
+					sdk.Each(sdk.Clauses(sdk.For("i, vi", volumesList), sdk.If(sdk.Eq(sdk.Len(sdk.Arr{
+						sdk.Each(sdk.Clauses(sdk.For("j, vj", volumesList), sdk.If(sdk.And(sdk.Lt(j, i), sdk.Eq(vj.Get("name"), vi.Get("name"))))), vj),
+					}), 0))), vi),
 				}},
 				{sdk.Let("legacy"), sdk.And(sdk.P("volumes").IsSet(), sdk.Not(sdk.P("volumeMounts").IsSet()))},
 				{pod_, sdk.Obj{
 					{"metadata", sdk.Obj{
-						{"labels", sdk.Raw(`{
-	if params.labels.value != _|_ {
-		params.labels.value
-	}
-	"app.oam.dev/name":      context.appName
-	"app.oam.dev/component": context.name
-}`)},
+						{"labels", sdk.Obj{
+							{sdk.If(sdk.P("labels").IsSet()), sdk.Obj{
+								{sdk.Embed(), sdk.P("labels")},
+							}},
+							{sdk.LabelAppName, ctx.Get("appName")},
+							{sdk.LabelAppComponent, ctx.Get("name")},
+						}},
 						{sdk.If(sdk.P("annotations").IsSet()), sdk.Obj{
 							{"annotations", sdk.P("annotations")},
 						}},
@@ -267,7 +281,7 @@ func Daemon() ([]byte, error) {
 					{"spec", sdk.Obj{
 						{"containers", sdk.Arr{
 							sdk.Obj{
-								{sdk.Clause("if params.port.value != _|_ if params.ports.value == _|_"), sdk.Obj{
+								{sdk.Clauses(sdk.If(sdk.P("port").IsSet()), sdk.If(sdk.Not(sdk.P("ports").IsSet()))), sdk.Obj{
 									{"ports", sdk.Arr{
 										sdk.Obj{
 											{"containerPort", sdk.P("port")},
@@ -283,21 +297,23 @@ func Daemon() ([]byte, error) {
 					}},
 				}},
 				{exposed, sdk.ListType(sdk.AnyType)},
-				{"outputs", sdk.Raw(`{
-	(#expose): {
-		when: len(_exposed) != 0
-		resource: k8s.#Service & {
-			apiVersion: "v1"
-			kind:       "Service"
-			metadata: name: context.name
-			spec: {
-				selector: "app.oam.dev/component": context.name
-				ports: _exposed
-				type:  params.exposeType.value
-			}
-		}
-	}
-}`)},
+				{"outputs", sdk.Obj{
+					{sdk.Key(expose), sdk.Obj{
+						{"when", sdk.Ne(sdk.Len(exposed), 0)},
+						{"resource", sdk.All(sdk.Raw("k8s.#Service"), sdk.NewService(sdk.Obj{
+							{"metadata", sdk.Obj{
+								{"name", ctx.Get("name")},
+							}},
+							{"spec", sdk.Obj{
+								{"selector", sdk.Obj{
+									{sdk.LabelAppComponent, ctx.Get("name")},
+								}},
+								{"ports", exposed},
+								{"type", sdk.P("exposeType")},
+							}},
+						}))},
+					}},
+				}},
 			})},
 			{probeBase, sdk.Obj{
 				{sdk.Doc(sdk.Optional("exec")), sdk.Usage("Instructions for assessing container health by executing a command. Either this attribute or the httpGet attribute or the tcpSocket attribute MUST be specified. This attribute is mutually exclusive with both the httpGet attribute and the tcpSocket attribute.")},
@@ -332,16 +348,15 @@ func Daemon() ([]byte, error) {
 				})},
 			}},
 			// #ServiceProbe is the probe of a long-running container, which may name the host and scheme.
-			{serviceProbe, sdk.Raw(`{
-	#ProbeBase
-
-	// +usage=Instructions for assessing container health by executing an HTTP GET request. Either this attribute or the exec attribute or the tcpSocket attribute MUST be specified. This attribute is mutually exclusive with both the exec attribute and the tcpSocket attribute.
-	httpGet?: {
-		#HTTPGet
-		host?:   string
-		scheme?: *"HTTP" | string
-	}
-}`)},
+			{serviceProbe, sdk.Obj{
+				{sdk.Embed(), probeBase},
+				{sdk.Doc(sdk.Optional("httpGet")), sdk.Usage("Instructions for assessing container health by executing an HTTP GET request. Either this attribute or the exec attribute or the tcpSocket attribute MUST be specified. This attribute is mutually exclusive with both the exec attribute and the tcpSocket attribute.")},
+				{sdk.Optional("httpGet"), sdk.Obj{
+					{sdk.Embed(), httpGet},
+					{sdk.Optional("host"), sdk.StringType},
+					{sdk.Optional("scheme"), sdk.StringType.Default("HTTP")},
+				}},
+			}},
 			{env, sdk.ListType(sdk.Obj{
 				{sdk.Doc("name"), sdk.Usage("Environment variable name")},
 				{"name", sdk.StringType},
@@ -522,7 +537,7 @@ func Daemon() ([]byte, error) {
 			{kind, "DaemonSet"},
 			{expose, "webserviceExpose"},
 			{sdk.Let("portList"), sdk.Arr{
-				sdk.Each(sdk.Clause("if params.ports.value != _|_ for v in params.ports.value"), sdk.Obj{
+				sdk.Each(sdk.Clauses(sdk.If(sdk.P("ports").IsSet()), sdk.For("v", sdk.P("ports"))), sdk.Obj{
 					{"port", v.Get("port")},
 					{"expose", v.Get("expose")},
 					{"protocol", v.Get("protocol")},
@@ -547,7 +562,7 @@ func Daemon() ([]byte, error) {
 				}},
 			}},
 			{exposed, sdk.Arr{
-				sdk.Each(sdk.Clause("for p in portList if p.expose"), sdk.Obj{
+				sdk.Each(sdk.Clauses(sdk.For("p", portList), sdk.If(p_.Get("expose"))), sdk.Obj{
 					{"port", p_.Get("port")},
 					{"targetPort", p_.Get("port")},
 					{"protocol", p_.Get("protocol")},

@@ -6,11 +6,13 @@ import io.kubevela.definitions.*
 private val k8sObject = def("K8sObject")
 private val objects = local("Objects")
 private val deployment = local("deployment")
+private val i = local("i")
 private val observed = local("observed")
 private val out = local("out")
 private val ready = local("ready")
 private val replicas = local("replicas")
 private val updated = local("updated")
+private val v_ = local("v")
 
 /** refObjects publishes ref-objects. */
 fun refObjects(): String = defineComponent(
@@ -25,34 +27,34 @@ fun refObjects(): String = defineComponent(
 			),
 			"workload" to obj(
 				"type" to "autodetects.core.oam.dev",
-				"resource" to cue("""{
-	if params.objects.value != _|_ if len(params.objects.value) > 0 {
-		params.objects.value[0]
-	}
-	...
-}"""),
+				"resource" to open(obj(
+					clauses(If(p("objects").isSet()), If(gt(len(p("objects")), 0))) to obj(
+						embed() to at(p("objects"), 0),
+					),
+				)),
 			),
-			"outputs" to cue("""{
-	if params.objects.value != _|_ for i, v in params.objects.value if i > 0 {
-		"objects-\(i)": resource: v
-	}
-}"""),
+			"outputs" to obj(
+				clauses(If(p("objects").isSet()), For("i, v", p("objects")), If(gt(i, 0))) to obj(
+					key(fmt("objects-{}", i)) to obj(
+						"resource" to v_,
+					),
+				),
+			),
 		)),
-		k8sObject to cue("""{
-	// +usage=The resource type for the Kubernetes objects
-	resource?: string
-	// +usage=The group name for the Kubernetes objects
-	group?: string
-	// +usage=If specified, fetch the Kubernetes objects with the name, exclusive to labelSelector
-	name?: string
-	// +usage=If specified, fetch the Kubernetes objects from the namespace. Otherwise, fetch from the application's namespace.
-	namespace?: string
-	// +usage=If specified, fetch the Kubernetes objects from the cluster. Otherwise, fetch from the local cluster.
-	cluster?: string
-	// +usage=If specified, fetch the Kubernetes objects according to the label selector, exclusive to name
-	labelSelector?: [string]: string
-	...
-}"""),
+		k8sObject to open(obj(
+			Doc(optional("resource")) to usage("The resource type for the Kubernetes objects"),
+			optional("resource") to stringType,
+			Doc(optional("group")) to usage("The group name for the Kubernetes objects"),
+			optional("group") to stringType,
+			Doc(optional("name")) to usage("If specified, fetch the Kubernetes objects with the name, exclusive to labelSelector"),
+			optional("name") to stringType,
+			Doc(optional("namespace")) to usage("If specified, fetch the Kubernetes objects from the namespace. Otherwise, fetch from the application's namespace."),
+			optional("namespace") to stringType,
+			Doc(optional("cluster")) to usage("If specified, fetch the Kubernetes objects from the cluster. Otherwise, fetch from the local cluster."),
+			optional("cluster") to stringType,
+			Doc(optional("labelSelector")) to usage("If specified, fetch the Kubernetes objects according to the label selector, exclusive to name"),
+			optional("labelSelector") to mapType(stringType),
+		)),
 	),
 	with = listOf(objects),
 	description = "Ref-objects allow users to specify ref objects to use. Notice that this component type have special handle logic.",

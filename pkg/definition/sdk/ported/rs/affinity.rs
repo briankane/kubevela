@@ -12,9 +12,22 @@ pub fn affinity() -> String {
 	let podAffinityTerm = def("PodAffinityTerm");
 	let skipScheduling = def("SkipScheduling");
 	let rules = def("rules");
+	let spec = def("spec");
+	let c = local("c");
+	let components = local("components");
+	let f = local("f");
+	let given = local("given");
 	let k = local("k");
+	let name = local("name");
+	let o = local("o");
+	let p_ = local("p");
+	let params = local("params");
+	let passed = local("passed");
 	let podSpec = local("podSpec");
+	let scheduled = local("scheduled");
+	let t_ = local("t");
 	let type_ = local("type");
+	let v = local("v");
 	TraitDefinition {
 		name: "affinity",
 		helpers: Some(obj! {
@@ -67,13 +80,21 @@ pub fn affinity() -> String {
 			podAffinity => obj! {
 				rules => podAffinityRules.clone(),
 				If(rules.get("required").is_set()) => obj! {
-					"requiredDuringSchedulingIgnoredDuringExecution" => cue(r#"[for k in #rules.required {
-	for f in ["labelSelector", "namespace", "namespaces"] if k[f] != _|_ {(f): k[f]}
-	topologyKey: k.topologyKey
-	if k.namespaceSelector != _|_ {
-		namespaceSelector: k.namespaceSelector
-	}
-}]"#),
+					"requiredDuringSchedulingIgnoredDuringExecution" => arr![
+						each(For("k", rules.get("required")), obj! {
+							clauses!(For("f", arr![
+								"labelSelector",
+								"namespace",
+								"namespaces",
+							]), If(at(k.clone(), f.clone()).is_set())) => obj! {
+								key(f.clone()) => at(k.clone(), f.clone()),
+							},
+							"topologyKey" => k.get("topologyKey"),
+							If(k.get("namespaceSelector").is_set()) => obj! {
+								"namespaceSelector" => k.get("namespaceSelector"),
+							},
+						}),
+					],
 				},
 				If(rules.get("preferred").is_set()) => obj! {
 					"preferredDuringSchedulingIgnoredDuringExecution" => arr![
@@ -87,7 +108,11 @@ pub fn affinity() -> String {
 		}.into_value()),
 		more: obj! {
 			// The parameters the author set, which pass to the pod spec as they are.
-			Let("given") => cue("{for k, p in params if p.value != _|_ {(k): p.value}}"),
+			Let("given") => obj! {
+				clauses!(For("k, p", params.clone()), If(p_.get("value").is_set())) => obj! {
+					key(k.clone()) => p_.get("value"),
+				},
+			},
 			Let("passed") => arr![
 				"nodeSelector",
 				"affinity",
@@ -98,45 +123,75 @@ pub fn affinity() -> String {
 			// Shared PodSpec scheduling fields. Applied to the primary workload via patch
 			// and to every auxiliary with a pod template via patchOutputs (helmchart
 			// helm-resource-N, etc.). Trait fields overlay chart values / prior specs.
-			Let("podSpec") => cue(r#"{
-	for k in passed if given[k] != _|_ {(k): given[k]}
-	if given.affinity == _|_ {
-		if given.podAffinity != _|_ {
-			affinity: podAffinity: #PodAffinity & {#rules: given.podAffinity}
-		}
-		if given.podAntiAffinity != _|_ {
-			affinity: podAntiAffinity: #PodAffinity & {#rules: given.podAntiAffinity}
-		}
-		if given.nodeAffinity != _|_ {
-			affinity: nodeAffinity: {
-				if given.nodeAffinity.required != _|_ {
-					requiredDuringSchedulingIgnoredDuringExecution: nodeSelectorTerms: [
-						for k in given.nodeAffinity.required.nodeSelectorTerms {
-							for f in ["matchExpressions", "matchFields"] if k[f] != _|_ {(f): k[f]}
-						}]
-				}
-				if given.nodeAffinity.preferred != _|_ {
-					preferredDuringSchedulingIgnoredDuringExecution: [
-						for k in given.nodeAffinity.preferred {
-							weight:     k.weight
-							preference: k.preference
-						}]
-				}
-			}
-		}
-	}
-	if given.tolerations != _|_ {
-		tolerations: [for k in given.tolerations {
-			for f in ["key", "effect", "value", "tolerationSeconds"] if k[f] != _|_ {(f): k[f]}
-			if k.operator != _|_ {
-				operator: "\(k.operator)"
-			}
-			if k.operator == _|_ {
-				operator: "equal"
-			}
-		}]
-	}
-}"#),
+			Let("podSpec") => obj! {
+				clauses!(For("k", passed.clone()), If(at(given.clone(), k.clone()).is_set())) => obj! {
+					key(k.clone()) => at(given.clone(), k.clone()),
+				},
+				If(not(given.get("affinity").is_set())) => obj! {
+					If(given.get("podAffinity").is_set()) => obj! {
+						"affinity" => obj! {
+							"podAffinity" => all!(podAffinity.clone(), obj! {
+								rules => given.get("podAffinity"),
+							}),
+						},
+					},
+					If(given.get("podAntiAffinity").is_set()) => obj! {
+						"affinity" => obj! {
+							"podAntiAffinity" => all!(podAffinity.clone(), obj! {
+								rules => given.get("podAntiAffinity"),
+							}),
+						},
+					},
+					If(given.get("nodeAffinity").is_set()) => obj! {
+						"affinity" => obj! {
+							"nodeAffinity" => obj! {
+								If(given.get("nodeAffinity").get("required").is_set()) => obj! {
+									"requiredDuringSchedulingIgnoredDuringExecution" => obj! {
+										"nodeSelectorTerms" => arr![
+											each(For("k", given.get("nodeAffinity").get("required").get("nodeSelectorTerms")), obj! {
+												clauses!(For("f", arr![
+													"matchExpressions",
+													"matchFields",
+												]), If(at(k.clone(), f.clone()).is_set())) => obj! {
+													key(f.clone()) => at(k.clone(), f.clone()),
+												},
+											}),
+										],
+									},
+								},
+								If(given.get("nodeAffinity").get("preferred").is_set()) => obj! {
+									"preferredDuringSchedulingIgnoredDuringExecution" => arr![
+										each(For("k", given.get("nodeAffinity").get("preferred")), obj! {
+											"weight" => k.get("weight"),
+											"preference" => k.get("preference"),
+										}),
+									],
+								},
+							},
+						},
+					},
+				},
+				If(given.get("tolerations").is_set()) => obj! {
+					"tolerations" => arr![
+						each(For("k", given.get("tolerations")), obj! {
+							clauses!(For("f", arr![
+								"key",
+								"effect",
+								"value",
+								"tolerationSeconds",
+							]), If(at(k.clone(), f.clone()).is_set())) => obj! {
+								key(f.clone()) => at(k.clone(), f.clone()),
+							},
+							If(k.get("operator").is_set()) => obj! {
+								"operator" => fmt!("{}", k.get("operator")),
+							},
+							If(not(k.get("operator").is_set())) => obj! {
+								"operator" => "equal",
+							},
+						}),
+					],
+				},
+			},
 			// PodSpec scheduling keys the trait may overlay; dropped from an embedded
 			// object before podSpec is applied so CUE does not conflict with prior values.
 			Let("schedKeys") => arr![
@@ -148,11 +203,13 @@ pub fn affinity() -> String {
 				"topologySpreadConstraints",
 			],
 			// A pod spec with the scheduling keys replaced by the trait's.
-			Let("scheduled") => cue(r#"{
-	#spec: {...}
-	for k, v in #spec if !list.Contains(schedKeys, k) {(k): v}
-	podSpec
-}"#),
+			Let("scheduled") => obj! {
+				spec => object_type(),
+				clauses!(For("k, v", spec.clone()), If(cue("!list.Contains(schedKeys, k)"))) => obj! {
+					key(k.clone()) => v.clone(),
+				},
+				embed() => podSpec.clone(),
+			},
 			// For Application outputs (type: addon / type: module):
 			// 1) upsert this affinity trait onto each non-skipped component so child
 			//    workloads (webservice, helmchart, nested module, …) honor it;
@@ -160,71 +217,97 @@ pub fn affinity() -> String {
 			//    pod template (module aux controllers).
 			Let("scheduleAppComponents") => obj! {
 				"components" => any_type(),
-				"out" => cue(r#"[
-	for c in components {
-		if (#SkipScheduling & {name: c.name, type: c.type}).skip {
-			c
-		}
-		if !(#SkipScheduling & {name: c.name, type: c.type}).skip {
-			{
-				// Preserve every ApplicationComponent field; only replace
-				// traits and (when present) properties.objects.
-				for k, v in c if k != "traits" && k != "properties" {(k): v}
-				if c.properties != _|_ {
-					properties: {
-						for k, v in c.properties if k != "objects" {(k): v}
-						if c.properties.objects != _|_ {
-							objects: [
-								for o in c.properties.objects {
-									if o.spec != _|_ && o.spec.template != _|_ && o.spec.template.spec != _|_ {
-										{
-											for k, v in o if k != "spec" {(k): v}
-											spec: {
-												for k, v in o.spec if k != "template" {(k): v}
-												template: {
-													for k, v in o.spec.template if k != "spec" {(k): v}
-													spec: scheduled & {#spec: o.spec.template.spec}
-												}
-											}
-										}
-									}
-									if o.spec != _|_ && o.spec.jobTemplate != _|_ && o.spec.jobTemplate.spec != _|_ && o.spec.jobTemplate.spec.template != _|_ && o.spec.jobTemplate.spec.template.spec != _|_ {
-										{
-											for k, v in o if k != "spec" {(k): v}
-											spec: {
-												for k, v in o.spec if k != "jobTemplate" {(k): v}
-												jobTemplate: {
-													for k, v in o.spec.jobTemplate if k != "spec" {(k): v}
-													spec: {
-														for k, v in o.spec.jobTemplate.spec if k != "template" {(k): v}
-														template: {
-															for k, v in o.spec.jobTemplate.spec.template if k != "spec" {(k): v}
-															spec: scheduled & {#spec: o.spec.jobTemplate.spec.template.spec}
-														}
-													}
-												}
-											}
-										}
-									}
-									if (o.spec == _|_ || o.spec.template == _|_ || o.spec.template.spec == _|_) && (o.spec == _|_ || o.spec.jobTemplate == _|_ || o.spec.jobTemplate.spec == _|_ || o.spec.jobTemplate.spec.template == _|_ || o.spec.jobTemplate.spec.template.spec == _|_) {
-										o
-									}
+				"out" => arr![
+					each(For("c", components.clone()), obj! {
+						If(cue("(#SkipScheduling & {name: c.name, type: c.type}).skip")) => obj! {
+							embed() => c.clone(),
+						},
+						If(not(cue("(#SkipScheduling & {name: c.name, type: c.type}).skip"))) => obj! {
+							embed() => obj! {
+								clauses!(For("k, v", c.clone()), If(and(ne(k.clone(), "traits"), ne(k.clone(), "properties")))) => obj! {
+									key(k.clone()) => v.clone(),
 								},
-							]
-						}
-					}
-				}
-				traits: list.Concat([
-					[if c.traits != _|_ for t in c.traits if t.type != "affinity" && t.type != "scheduling" {t}],
-					// Trait properties copied onto owned Application components (same
-					// fields the author set on this trait). Child components then apply
-					// scheduling when they render (webservice, helmchart, type: module, …).
-					[{type: "affinity", properties: given}],
-				])
-			}
-		}
-	},
-]"#),
+								If(c.get("properties").is_set()) => obj! {
+									"properties" => obj! {
+										clauses!(For("k, v", c.get("properties")), If(ne(k.clone(), "objects"))) => obj! {
+											key(k.clone()) => v.clone(),
+										},
+										If(c.get("properties").get("objects").is_set()) => obj! {
+											"objects" => arr![
+												each(For("o", c.get("properties").get("objects")), obj! {
+													If(and(and(o.get("spec").is_set(), o.get("spec").get("template").is_set()), o.get("spec").get("template").get("spec").is_set())) => obj! {
+														embed() => obj! {
+															clauses!(For("k, v", o.clone()), If(ne(k.clone(), "spec"))) => obj! {
+																key(k.clone()) => v.clone(),
+															},
+															"spec" => obj! {
+																clauses!(For("k, v", o.get("spec")), If(ne(k.clone(), "template"))) => obj! {
+																	key(k.clone()) => v.clone(),
+																},
+																"template" => obj! {
+																	clauses!(For("k, v", o.get("spec").get("template")), If(ne(k.clone(), "spec"))) => obj! {
+																		key(k.clone()) => v.clone(),
+																	},
+																	"spec" => all!(scheduled.clone(), obj! {
+																		spec => o.get("spec").get("template").get("spec"),
+																	}),
+																},
+															},
+														},
+													},
+													If(and(and(and(and(o.get("spec").is_set(), o.get("spec").get("jobTemplate").is_set()), o.get("spec").get("jobTemplate").get("spec").is_set()), o.get("spec").get("jobTemplate").get("spec").get("template").is_set()), o.get("spec").get("jobTemplate").get("spec").get("template").get("spec").is_set())) => obj! {
+														embed() => obj! {
+															clauses!(For("k, v", o.clone()), If(ne(k.clone(), "spec"))) => obj! {
+																key(k.clone()) => v.clone(),
+															},
+															"spec" => obj! {
+																clauses!(For("k, v", o.get("spec")), If(ne(k.clone(), "jobTemplate"))) => obj! {
+																	key(k.clone()) => v.clone(),
+																},
+																"jobTemplate" => obj! {
+																	clauses!(For("k, v", o.get("spec").get("jobTemplate")), If(ne(k.clone(), "spec"))) => obj! {
+																		key(k.clone()) => v.clone(),
+																	},
+																	"spec" => obj! {
+																		clauses!(For("k, v", o.get("spec").get("jobTemplate").get("spec")), If(ne(k.clone(), "template"))) => obj! {
+																			key(k.clone()) => v.clone(),
+																		},
+																		"template" => obj! {
+																			clauses!(For("k, v", o.get("spec").get("jobTemplate").get("spec").get("template")), If(ne(k.clone(), "spec"))) => obj! {
+																				key(k.clone()) => v.clone(),
+																			},
+																			"spec" => all!(scheduled.clone(), obj! {
+																				spec => o.get("spec").get("jobTemplate").get("spec").get("template").get("spec"),
+																			}),
+																		},
+																	},
+																},
+															},
+														},
+													},
+													If(and(or(or(not(o.get("spec").is_set()), not(o.get("spec").get("template").is_set())), not(o.get("spec").get("template").get("spec").is_set())), or(or(or(or(not(o.get("spec").is_set()), not(o.get("spec").get("jobTemplate").is_set())), not(o.get("spec").get("jobTemplate").get("spec").is_set())), not(o.get("spec").get("jobTemplate").get("spec").get("template").is_set())), not(o.get("spec").get("jobTemplate").get("spec").get("template").get("spec").is_set())))) => obj! {
+														embed() => o.clone(),
+													},
+												}),
+											],
+										},
+									},
+								},
+								"traits" => list::concat(arr![
+									arr![
+										each(clauses!(If(c.get("traits").is_set()), For("t", c.get("traits")), If(and(ne(t_.get("type"), "affinity"), ne(t_.get("type"), "scheduling")))), t_.clone()),
+									],
+									arr![
+										obj! {
+											"type" => "affinity",
+											"properties" => given.clone(),
+										},
+									],
+								]),
+							},
+						},
+					}),
+				],
 			},
 			Doc("patch") => patch_strategy("jsonMergePatch"),
 			Doc("patchOutputs") => patch_strategy("jsonMergePatch"),
@@ -304,19 +387,39 @@ pub fn affinity() -> String {
 		// Overlay the same fields onto every auxiliary that has a pod template
 		// (helmchart chart resources, CronJobs) and onto Application auxiliaries (rare).
 		// Named keys must match context.outputs.
-		patch_outputs: cue(r#"{
-	for name, o in context.outputs {
-		if o.spec != _|_ && o.spec.template != _|_ {
-			(name): spec: template: spec: podSpec
-		}
-		if o.spec != _|_ && o.spec.jobTemplate != _|_ && o.spec.jobTemplate.spec != _|_ && o.spec.jobTemplate.spec.template != _|_ {
-			(name): spec: jobTemplate: spec: template: spec: podSpec
-		}
-		if o.kind == "Application" && o.spec != _|_ && o.spec.components != _|_ {
-			(name): spec: components: (scheduleAppComponents & {components: o.spec.components}).out
-		}
-	}
-}"#).into(),
+		patch_outputs: obj! {
+			For("name, o", ctx().get("outputs")) => obj! {
+				If(and(o.get("spec").is_set(), o.get("spec").get("template").is_set())) => obj! {
+					key(name.clone()) => obj! {
+						"spec" => obj! {
+							"template" => obj! {
+								"spec" => podSpec.clone(),
+							},
+						},
+					},
+				},
+				If(and(and(and(o.get("spec").is_set(), o.get("spec").get("jobTemplate").is_set()), o.get("spec").get("jobTemplate").get("spec").is_set()), o.get("spec").get("jobTemplate").get("spec").get("template").is_set())) => obj! {
+					key(name.clone()) => obj! {
+						"spec" => obj! {
+							"jobTemplate" => obj! {
+								"spec" => obj! {
+									"template" => obj! {
+										"spec" => podSpec.clone(),
+									},
+								},
+							},
+						},
+					},
+				},
+				If(and(and(eq(o.get("kind"), "Application"), o.get("spec").is_set()), o.get("spec").get("components").is_set())) => obj! {
+					key(name.clone()) => obj! {
+						"spec" => obj! {
+							"components" => cue("(scheduleAppComponents & {components: o.spec.components}).out"),
+						},
+					},
+				},
+			},
+		}.into(),
 		..Default::default()
 	}
 	.publish()

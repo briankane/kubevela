@@ -41,7 +41,11 @@ func K8sUpdateStrategy() ([]byte, error) {
 		More: sdk.Obj{
 			{sdk.Let("s"), sdk.P("strategy")},
 			{sdk.Let("target"), sdk.P("targetKind")},
-			{sdk.Let("rolling"), sdk.All(rolling, sdk.Raw("{if s.rollingStrategy != _|_ {s.rollingStrategy}}"))},
+			{sdk.Let("rolling"), sdk.All(rolling, sdk.Obj{
+				{sdk.If(s.Get("rollingStrategy").IsSet()), sdk.Obj{
+					{sdk.Embed(), s.Get("rollingStrategy")},
+				}},
+			})},
 		},
 		Description:   "Set k8s update strategy for Deployment/DaemonSet/StatefulSet",
 		Alias:         "",

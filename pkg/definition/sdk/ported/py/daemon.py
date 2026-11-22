@@ -1,11 +1,13 @@
 """daemon, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, fmt, integer, list_of, number, string
-from vela_definitions.define import (Clause, Doc, For, If, LABEL_APP_COMPONENT, LABEL_APP_COMPONENT_REVISION, Let, NULL,
-                                     add, all_of, and_, any_type, bool_type, call, component_schema, context, cue, decl,
-                                     def_, each, enum_type, eq, ge, hidden, int_type, list_type, local, map_type, ne,
-                                     not_, one_of, optional, or_, or_else, param_of, param_refs, params_schema,
-                                     patch_key, raw_param, string_type, usage)
+from vela_definitions.define import (Clause, Doc, For, If, LABEL_APP_COMPONENT, LABEL_APP_COMPONENT_REVISION,
+                                     LABEL_APP_NAME, Let, NULL, add, all_of, and_, any_type, at, bool_type, call,
+                                     clauses, component_schema, context, cue, decl, def_, each, embed, enum_type, eq,
+                                     ge, hidden, int_type, key, len_, list_type, local, lt, map_type, ne, not_, one_of,
+                                     optional, or_, or_else, param_of, param_refs, params_schema, patch_key, raw_param,
+                                     string_type, usage)
 from vela_definitions.roles import define_component
+from vela_definitions.kinds import service
 from vela_definitions.stdlib import strconv
 
 p = param_refs()
@@ -23,11 +25,14 @@ serviceProbe = def_("ServiceProbe")
 expose = def_("expose")
 kind = def_("kind")
 pod = hidden("Pod")
-service = hidden("Service")
+service_ = hidden("Service")
 exposed = hidden("exposed")
 pod_ = hidden("pod")
 current = local("current")
 desired = local("desired")
+i = local("i")
+j = local("j")
+kind_ = local("kind")
 legacy = local("legacy")
 mounts = local("mounts")
 observed = local("observed")
@@ -40,6 +45,9 @@ type = local("type")
 updated = local("updated")
 v = local("v")
 vi = local("vi")
+vj = local("vj")
+vm = local("vm")
+volumesList = local("volumesList")
 
 print(define_component(
 	"daemon",
@@ -50,7 +58,13 @@ print(define_component(
 			"params": podParams,
 			Let("vm"): p.volumeMounts,
 			Let("mounts"): [
-				each(Clause("for kind in [\"pvc\", \"configMap\", \"secret\", \"emptyDir\", \"hostPath\"] if vm != _|_ if vm[kind] != _|_ for v in vm[kind]"), {
+				each(clauses(For("kind", [
+					"pvc",
+					"configMap",
+					"secret",
+					"emptyDir",
+					"hostPath",
+				]), If(vm.is_set()), If(at(vm, kind_).is_set()), For("v", at(vm, kind_))), {
 					"mountPath": v.mountPath,
 					If(v.subPath.is_set()): {
 						"subPath": v.subPath,
@@ -65,13 +79,13 @@ print(define_component(
 				}),
 			],
 			Let("volumesList"): [
-				each(Clause("if vm != _|_ if vm.pvc != _|_ for v in vm.pvc"), {
+				each(clauses(If(vm.is_set()), If(vm.pvc.is_set()), For("v", vm.pvc)), {
 					"name": v.name,
 					"persistentVolumeClaim": {
 						"claimName": v.claimName,
 					},
 				}),
-				each(Clause("if vm != _|_ if vm.configMap != _|_ for v in vm.configMap"), {
+				each(clauses(If(vm.is_set()), If(vm.configMap.is_set()), For("v", vm.configMap)), {
 					"name": v.name,
 					"configMap": {
 						"defaultMode": v.defaultMode,
@@ -81,7 +95,7 @@ print(define_component(
 						},
 					},
 				}),
-				each(Clause("if vm != _|_ if vm.secret != _|_ for v in vm.secret"), {
+				each(clauses(If(vm.is_set()), If(vm.secret.is_set()), For("v", vm.secret)), {
 					"name": v.name,
 					"secret": {
 						"defaultMode": v.defaultMode,
@@ -91,13 +105,13 @@ print(define_component(
 						},
 					},
 				}),
-				each(Clause("if vm != _|_ if vm.emptyDir != _|_ for v in vm.emptyDir"), {
+				each(clauses(If(vm.is_set()), If(vm.emptyDir.is_set()), For("v", vm.emptyDir)), {
 					"name": v.name,
 					"emptyDir": {
 						"medium": v.medium,
 					},
 				}),
-				each(Clause("if vm != _|_ if vm.hostPath != _|_ for v in vm.hostPath"), {
+				each(clauses(If(vm.is_set()), If(vm.hostPath.is_set()), For("v", vm.hostPath)), {
 					"name": v.name,
 					"hostPath": {
 						"path": v.path,
@@ -106,18 +120,20 @@ print(define_component(
 			],
 			# The first volume of each name wins.
 			Let("podVolumes"): [
-				each(Clause("for i, vi in volumesList if len([for j, vj in volumesList if j \u003c i \u0026\u0026 vj.name == vi.name {vj}]) == 0"), vi),
+				each(clauses(For("i, vi", volumesList), If(eq(len_([
+					each(clauses(For("j, vj", volumesList), If(and_(lt(j, i), eq(vj.name, vi.name)))), vj),
+				]), 0))), vi),
 			],
 			Let("legacy"): and_(p.volumes.is_set(), not_(p.volumeMounts.is_set())),
 			pod_: {
 				"metadata": {
-					"labels": cue(r'''{
-	if params.labels.value != _|_ {
-		params.labels.value
-	}
-	"app.oam.dev/name":      context.appName
-	"app.oam.dev/component": context.name
-}'''),
+					"labels": {
+						If(p.labels.is_set()): {
+							embed(): p.labels,
+						},
+						LABEL_APP_NAME: ctx.appName,
+						LABEL_APP_COMPONENT: ctx.name,
+					},
 					If(p.annotations.is_set()): {
 						"annotations": p.annotations,
 					},
@@ -225,7 +241,7 @@ print(define_component(
 		}),
 		# _Service is a long-running apps/v1 workload of kind #kind, its exposed ports
 		# published as the Service #expose.
-		service: all_of(pod, {
+		service_: all_of(pod, {
 			kind: string_type,
 			expose: string_type,
 			"params": serviceParams,
@@ -254,7 +270,7 @@ print(define_component(
 				"spec": {
 					"containers": [
 						{
-							Clause("if params.port.value != _|_ if params.ports.value == _|_"): {
+							clauses(If(p.port.is_set()), If(not_(p.ports.is_set()))): {
 								"ports": [
 									{
 										"containerPort": p.port,
@@ -270,21 +286,23 @@ print(define_component(
 				},
 			},
 			exposed: list_type(any_type),
-			"outputs": cue(r'''{
-	(#expose): {
-		when: len(_exposed) != 0
-		resource: k8s.#Service & {
-			apiVersion: "v1"
-			kind:       "Service"
-			metadata: name: context.name
-			spec: {
-				selector: "app.oam.dev/component": context.name
-				ports: _exposed
-				type:  params.exposeType.value
-			}
-		}
-	}
-}'''),
+			"outputs": {
+				key(expose): {
+					"when": ne(len_(exposed), 0),
+					"resource": all_of(cue("k8s.#Service"), service({
+						"metadata": {
+							"name": ctx.name,
+						},
+						"spec": {
+							"selector": {
+								LABEL_APP_COMPONENT: ctx.name,
+							},
+							"ports": exposed,
+							"type": p.exposeType,
+						},
+					})),
+				},
+			},
 		}),
 		probeBase: {
 			Doc(optional("exec")): usage("Instructions for assessing container health by executing a command. Either this attribute or the httpGet attribute or the tcpSocket attribute MUST be specified. This attribute is mutually exclusive with both the httpGet attribute and the tcpSocket attribute."),
@@ -319,16 +337,15 @@ print(define_component(
 			}),
 		},
 		# #ServiceProbe is the probe of a long-running container, which may name the host and scheme.
-		serviceProbe: cue(r'''{
-	#ProbeBase
-
-	// +usage=Instructions for assessing container health by executing an HTTP GET request. Either this attribute or the exec attribute or the tcpSocket attribute MUST be specified. This attribute is mutually exclusive with both the exec attribute and the tcpSocket attribute.
-	httpGet?: {
-		#HTTPGet
-		host?:   string
-		scheme?: *"HTTP" | string
-	}
-}'''),
+		serviceProbe: {
+			embed(): probeBase,
+			Doc(optional("httpGet")): usage("Instructions for assessing container health by executing an HTTP GET request. Either this attribute or the exec attribute or the tcpSocket attribute MUST be specified. This attribute is mutually exclusive with both the exec attribute and the tcpSocket attribute."),
+			optional("httpGet"): {
+				embed(): httpGet,
+				optional("host"): string_type,
+				optional("scheme"): string_type.default("HTTP"),
+			},
+		},
 		env: list_type({
 			Doc("name"): usage("Environment variable name"),
 			"name": string_type,
@@ -504,12 +521,12 @@ print(define_component(
 			},
 		}),
 	},
-	with_=[service],
+	with_=[service_],
 	more={
 		kind: "DaemonSet",
 		expose: "webserviceExpose",
 		Let("portList"): [
-			each(Clause("if params.ports.value != _|_ for v in params.ports.value"), {
+			each(clauses(If(p.ports.is_set()), For("v", p.ports)), {
 				"port": v.port,
 				"expose": v.expose,
 				"protocol": v.protocol,
@@ -534,7 +551,7 @@ print(define_component(
 			},
 		},
 		exposed: [
-			each(Clause("for p in portList if p.expose"), {
+			each(clauses(For("p", portList), If(p_.expose)), {
 				"port": p_.port,
 				"targetPort": p_.port,
 				"protocol": p_.protocol,

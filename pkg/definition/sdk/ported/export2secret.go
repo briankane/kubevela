@@ -26,6 +26,7 @@ func Export2secret() ([]byte, error) {
 	_ = ctx
 	exportCluster := sdk.Definition("ExportCluster")
 	data := sdk.Local("data")
+	registry := sdk.Local("registry")
 	registryData := sdk.Local("registryData")
 	return sdk.WorkflowStepDefinition{
 		Name:    "export2secret",
@@ -62,13 +63,13 @@ func Export2secret() ([]byte, error) {
 				{sdk.If(sdk.And(sdk.Eq(sdk.P("kind"), "docker-registry"), sdk.P("dockerRegistry").IsSet())), sdk.Obj{
 					{sdk.Let("registry"), sdk.P("dockerRegistry")},
 					{"registryData", sdk.Obj{
-						{"auths", sdk.Raw(`{
-	"\(registry.server)": {
-		username: registry.username
-		password: registry.password
-		auth:     base64.Encode(null, "\(registry.username):\(registry.password)")
-	}
-}`)},
+						{"auths", sdk.Obj{
+							{sdk.Key(sdk.Fmt("%v", registry.Get("server"))), sdk.Obj{
+								{"username", registry.Get("username")},
+								{"password", registry.Get("password")},
+								{"auth", sdk.Base64.Encode(nil, sdk.Fmt("%v:%v", registry.Get("username"), registry.Get("password")))},
+							}},
+						}},
 					}},
 					{"data", sdk.Obj{
 						{".dockerconfigjson", sdk.JSON.Marshal(registryData)},

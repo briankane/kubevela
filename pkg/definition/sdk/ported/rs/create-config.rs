@@ -34,12 +34,11 @@ pub fn create_config() -> String {
 				"namespace" => configNamespace.clone(),
 			}),
 			// The $params naming one config, from a step's params.
-			configRef => cue(r#"{
-	#params:   _
-	name:      #params.name.value
-	namespace: #params.namespace.value
-	...
-}"#),
+			configRef => open(obj! {
+				params => any_type(),
+				"name" => params.get("name").get("value"),
+				"namespace" => params.get("namespace").get("value"),
+			}),
 			Let("ConfigStep") => all!(workflow_step_schema(), obj! {
 				"category" => "Config Management",
 			}),

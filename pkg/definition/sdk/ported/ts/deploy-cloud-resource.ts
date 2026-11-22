@@ -1,5 +1,5 @@
 // deploy-cloud-resource, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, def, Doc, each, eq, For, If, Let, local, ne, not, or, paramRefs, paramsSchema, rawParam, stringType, t, workflowStepSchema } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, def, Doc, each, eq, For, If, Let, local, ne, not, open, or, paramRefs, paramsSchema, rawParam, stringType, t, workflowStepSchema } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
 
 const p = paramRefs();
@@ -26,11 +26,10 @@ console.log(defineWorkflowStep({
 			},
 		}),
 		// The Application the step runs in.
-		[thisApp]: cue(String.raw`{
-	namespace: context.namespace
-	name:      context.name
-	...
-}`),
+		[thisApp]: open({
+			namespace: ctx.namespace,
+			name: ctx.name,
+		}),
 		[Let("CloudResourceStep")]: all(workflowStepSchema, {
 			category: "Application Delivery",
 			scope: "Application",

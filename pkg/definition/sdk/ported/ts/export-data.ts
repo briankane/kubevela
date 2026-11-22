@@ -1,10 +1,13 @@
 // export-data, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, listType, ne, not, or, paramOf, paramRefs, rawParam, stringType, t } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, key, Let, listType, local, ne, not, or, paramOf, paramRefs, rawParam, stringType, t } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
-import { op } from "../../ts/providers";
+import { kube, op } from "../../ts/providers";
 
 const p = paramRefs();
 const ctx = context();
+const getPlacements = local("getPlacements");
+const object = local("object");
+const p_ = local("p");
 
 console.log(defineWorkflowStep({
 	name: "export-data",
@@ -48,15 +51,13 @@ console.log(defineWorkflowStep({
 				],
 			},
 		}),
-		apply: cue(String.raw`{
-	for p in getPlacements.placements {
-		(p.cluster): kube.#Apply & {
-			$params: {
-				value:   object
-				cluster: p.cluster
-			}
-		}
-	}
-}`),
+		apply: {
+			[For("p", getPlacements.placements)]: {
+				[key(p_.cluster)]: call(kube.Apply, {
+					value: object,
+					cluster: p_.cluster,
+				}),
+			},
+		},
 	},
 }));

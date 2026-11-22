@@ -335,6 +335,33 @@ pub fn Clause(text: &str) -> String {
     format!("${text}")
 }
 
+/// clauses_of is the key of fields under clauses one after another, each
+/// an If or a For; clauses! takes them as arguments.
+pub fn clauses_of(keys: Vec<String>) -> String {
+    format!("${}", keys.iter().map(|k| k.trim_start_matches('$')).collect::<Vec<_>>().join(" "))
+}
+
+/// clauses! is the key of fields under its clauses, one after another.
+#[macro_export]
+macro_rules! clauses {
+    ($($k:expr),* $(,)?) => {
+        $crate::clauses_of(vec![$(::std::string::String::from($k)),*])
+    };
+}
+
+/// key is the key of the field named by v, such as a variable's value.
+pub fn key(v: impl IntoValue) -> String {
+    format!("$key {}", cue_of(v.into_value()))
+}
+
+static EMBEDS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// embed is the key of a value embedded in the object: the object is the
+/// value, with its other fields added.
+pub fn embed() -> String {
+    format!("$embed {}", EMBEDS.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1)
+}
+
 /// Let is the key of a let the object's fields read.
 pub fn Let(name: &str) -> String {
     format!("$let {name}")
@@ -809,6 +836,11 @@ macro_rules! one_of {
 /// closed is the object type o with no fields but its own.
 pub fn closed(o: impl IntoValue) -> SchemaType {
     SchemaType(obj! {"$closed" => o})
+}
+
+/// open is the object o allowing any other field.
+pub fn open(o: impl IntoValue) -> SchemaType {
+    SchemaType(obj! {"$open" => o})
 }
 
 /// enum_type_of is one of values; enum_type! takes them as arguments.

@@ -4,7 +4,11 @@ use vela_definitions::providers::*;
 
 /// export_service publishes export-service.
 pub fn export_service() -> String {
+	let getPlacements = local("getPlacements");
 	let meta = local("meta");
+	let o = local("o");
+	let objects = local("objects");
+	let p_ = local("p");
 	WorkflowStepDefinition {
 		name: "export-service",
 		imports: vec!["vela/kube", "vela/op"],
@@ -70,18 +74,17 @@ pub fn export_service() -> String {
 					],
 				},
 			}),
-			"apply" => cue(r#"{
-	for p in getPlacements.placements {
-		for o in objects {
-			"\(p.cluster)-\(o.kind)": kube.#Apply & {
-				$params: {
-					value:   o
-					cluster: p.cluster
-				}
-			}
-		}
-	}
-}"#),
+			"apply" => obj! {
+				For("p", getPlacements.get("placements")) => obj! {
+					For("o", objects.clone()) => obj! {
+						key(fmt!("{}-{}", p_.get("cluster"), o.get("kind"))) => call(KUBE_APPLY, KubeApplyParams {
+							value: o.clone().into(),
+							cluster: p_.get("cluster").into(),
+							..Default::default()
+						}),
+					},
+				},
+			},
 		}.into(),
 		..Default::default()
 	}

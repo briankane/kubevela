@@ -13,6 +13,7 @@ private val privileges_ = def("privileges")
 private val account_ = local("account")
 private val cluster = local("cluster")
 private val clusterName = local("clusterName")
+private val granted = local("granted")
 private val namespaced = local("namespaced")
 private val p_ = local("p")
 
@@ -95,10 +96,10 @@ fun serviceAccount(): String = defineTrait(
 		Let("clusterName") to fmt("{}:{}", ctx["namespace"], account_),
 		Let("granted") to oneOf(arr()).default(p("privileges")),
 		Let("cluster") to arr(
-			each(Clause("for p in granted if p.scope == \"cluster\""), p_),
+			each(clauses(For("p", granted), If(eq(p_["scope"], "cluster"))), p_),
 		),
 		Let("namespaced") to arr(
-			each(Clause("for p in granted if p.scope == \"namespace\""), p_),
+			each(clauses(For("p", granted), If(eq(p_["scope"], "namespace"))), p_),
 		),
 	),
 	description = "Specify serviceAccount for your workload which follows the pod spec in path 'spec.template'.",

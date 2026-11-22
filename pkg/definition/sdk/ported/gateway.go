@@ -33,11 +33,16 @@ func Gateway() ([]byte, error) {
 	service := sdk.Definition("service")
 	hosts := sdk.Local("hosts")
 	i := sdk.Local("i")
+	ig := sdk.Local("ig")
+	ingressName := sdk.Local("ingressName")
 	ingresses := sdk.Local("ingresses")
+	k := sdk.Local("k")
 	lb := sdk.Local("lb")
 	lbs := sdk.Local("lbs")
 	r := sdk.Local("r")
+	serviceName := sdk.Local("serviceName")
 	suffix := sdk.Local("suffix")
+	v := sdk.Local("v")
 	return sdk.TraitDefinition{
 		Name: "gateway",
 		Helpers: sdk.Obj{
@@ -96,81 +101,99 @@ func Gateway() ([]byte, error) {
 			{"labels", sdk.ParamOf(sdk.MapType(sdk.StringType)).Describe("Specify the labels to be added to the ingress").Optional()},
 			{"existingServiceName", sdk.String().Describe("If specified, use an existing Service rather than creating one").Optional()},
 		}),
-		Outputs: sdk.All(sdk.Raw(`{
-	("service" + suffix): {
-		when: params.existingServiceName.value == _|_
-		resource: {
-			apiVersion: "v1"
-			kind:       "Service"
-			metadata: name: serviceName
-			spec: {
-				selector: "app.oam.dev/component": context.name
-				ports: [for _, v in params.http.value {
-					name:       "port-" + strconv.FormatInt(v, 10)
-					port:       v
-					targetPort: v
-				}]
-			}
-		}
-	}
-}`), sdk.Raw(`{
-	("ingress" + suffix): resource: {
-		apiVersion: #IngressAPIVersion
-		kind:       "Ingress"
-		metadata: {
-			name: ingressName
-			annotations: {
-				if !params.classInSpec.value {
-					"kubernetes.io/ingress.class": params.class.value
-				}
-				if params.gatewayHost.value != _|_ {
-					"ingress.controller/host": params.gatewayHost.value
-				}
-				if params.annotations.value != _|_ for k, v in params.annotations.value {
-					"\(k)": "\(v)"
-				}
-			}
-			labels: {
-				if params.labels.value != _|_ for k, v in params.labels.value {
-					"\(k)": "\(v)"
-				}
-			}
-		}
-		spec: {
-			if params.classInSpec.value {
-				ingressClassName: params.class.value
-			}
-			if params.secretName.value != _|_ {
-				tls: [{
-					hosts: [params.domain.value]
-					secretName: params.secretName.value
-				}]
-			}
-			rules: [{
-				if params.domain.value != _|_ {
-					host: params.domain.value
-				}
-				http: paths: [for k, v in params.http.value {
-					path:     k
-					pathType: params.pathType.value
-					backend: #Backend & {#service: serviceName, #port: v}
-				}]
-			}]
-		}
-	}
-}`)),
+		Outputs: sdk.Obj{
+			{sdk.Key(sdk.Add("service", suffix)), sdk.Obj{
+				{"when", sdk.Not(sdk.P("existingServiceName").IsSet())},
+				{"resource", sdk.NewService(sdk.Obj{
+					{"metadata", sdk.Obj{
+						{"name", serviceName},
+					}},
+					{"spec", sdk.Obj{
+						{"selector", sdk.Obj{
+							{sdk.LabelAppComponent, ctx.Get("name")},
+						}},
+						{"ports", sdk.Arr{
+							sdk.Each(sdk.For("_, v", sdk.P("http")), sdk.Obj{
+								{"name", sdk.Add("port-", sdk.Strconv.FormatInt(v, 10))},
+								{"port", v},
+								{"targetPort", v},
+							}),
+						}},
+					}},
+				})},
+			}},
+			{sdk.Key(sdk.Add("ingress", suffix)), sdk.Obj{
+				{"resource", sdk.Obj{
+					{"apiVersion", ingressAPIVersion},
+					{"kind", "Ingress"},
+					{"metadata", sdk.Obj{
+						{"name", ingressName},
+						{"annotations", sdk.Obj{
+							{sdk.If(sdk.Not(sdk.P("classInSpec"))), sdk.Obj{
+								{"kubernetes.io/ingress.class", sdk.P("class")},
+							}},
+							{sdk.If(sdk.P("gatewayHost").IsSet()), sdk.Obj{
+								{"ingress.controller/host", sdk.P("gatewayHost")},
+							}},
+							{sdk.Clauses(sdk.If(sdk.P("annotations").IsSet()), sdk.For("k, v", sdk.P("annotations"))), sdk.Obj{
+								{sdk.Key(sdk.Fmt("%v", k)), sdk.Fmt("%v", v)},
+							}},
+						}},
+						{"labels", sdk.Obj{
+							{sdk.Clauses(sdk.If(sdk.P("labels").IsSet()), sdk.For("k, v", sdk.P("labels"))), sdk.Obj{
+								{sdk.Key(sdk.Fmt("%v", k)), sdk.Fmt("%v", v)},
+							}},
+						}},
+					}},
+					{"spec", sdk.Obj{
+						{sdk.If(sdk.P("classInSpec")), sdk.Obj{
+							{"ingressClassName", sdk.P("class")},
+						}},
+						{sdk.If(sdk.P("secretName").IsSet()), sdk.Obj{
+							{"tls", sdk.Arr{
+								sdk.Obj{
+									{"hosts", sdk.Arr{
+										sdk.P("domain"),
+									}},
+									{"secretName", sdk.P("secretName")},
+								},
+							}},
+						}},
+						{"rules", sdk.Arr{
+							sdk.Obj{
+								{sdk.If(sdk.P("domain").IsSet()), sdk.Obj{
+									{"host", sdk.P("domain")},
+								}},
+								{"http", sdk.Obj{
+									{"paths", sdk.Arr{
+										sdk.Each(sdk.For("k, v", sdk.P("http")), sdk.Obj{
+											{"path", k},
+											{"pathType", sdk.P("pathType")},
+											{"backend", sdk.All(backend, sdk.Obj{
+												{service, serviceName},
+												{port, v},
+											})},
+										}),
+									}},
+								}},
+							},
+						}},
+					}},
+				}},
+			}},
+		},
 		Status: sdk.Obj{
 			{sdk.Let("ingresses"), sdk.Arr{
-				sdk.Each(sdk.Clause("for i in context.outputs if i.kind == \"Ingress\" if i.metadata.name == ingressName"), i),
+				sdk.Each(sdk.Clauses(sdk.For("i", ctx.Get("outputs")), sdk.If(sdk.Eq(i.Get("kind"), "Ingress")), sdk.If(sdk.Eq(i.Get("metadata").Get("name"), ingressName))), i),
 			}},
 			{sdk.Let("lbs"), sdk.Arr{
-				sdk.Each(sdk.Clause("for ig in ingresses if ig.status.loadBalancer.ingress != _|_ for lb in ig.status.loadBalancer.ingress"), lb),
+				sdk.Each(sdk.Clauses(sdk.For("ig", ingresses), sdk.If(ig.Get("status").Get("loadBalancer").Get("ingress").IsSet()), sdk.For("lb", ig.Get("status").Get("loadBalancer").Get("ingress"))), lb),
 			}},
 			{sdk.Let("hosts"), sdk.Arr{
-				sdk.Each(sdk.Clause("for ig in ingresses if ig.spec.rules != _|_ for r in ig.spec.rules if r.host != _|_"), r.Get("host")),
+				sdk.Each(sdk.Clauses(sdk.For("ig", ingresses), sdk.If(ig.Get("spec").Get("rules").IsSet()), sdk.For("r", ig.Get("spec").Get("rules")), sdk.If(r.Get("host").IsSet())), r.Get("host")),
 			}},
 			{"healthy", sdk.Gt(sdk.Len(ingresses), 0)},
-			{"message", sdk.FirstOf(sdk.Each(sdk.If(sdk.Eq(sdk.Len(lbs), 0)), sdk.Add(sdk.Add("No loadBalancer found, visiting by using 'vela port-forward ", ctx.Get("appName")), "'\n")), sdk.Each(sdk.Clause("if lbs[0].ip != _|_ if len(hosts) > 0"), sdk.Fmt("Visiting URL: %v, IP: %v\n", sdk.At(hosts, 0), sdk.Raw("lbs[0].ip"))), sdk.Each(sdk.If(sdk.Raw("lbs[0].ip").IsSet()), sdk.Fmt("Host not specified, visit the cluster or load balancer in front of the cluster, IP: %v\n", sdk.Raw("lbs[0].ip"))), sdk.Each(sdk.If(sdk.Gt(sdk.Len(hosts), 0)), sdk.Fmt("Visiting URL: %v\n", sdk.At(hosts, 0))), "Host not specified, visit the cluster or load balancer in front of the cluster\n")},
+			{"message", sdk.FirstOf(sdk.Each(sdk.If(sdk.Eq(sdk.Len(lbs), 0)), sdk.Add(sdk.Add("No loadBalancer found, visiting by using 'vela port-forward ", ctx.Get("appName")), "'\n")), sdk.Each(sdk.Clauses(sdk.If(sdk.Raw("lbs[0].ip").IsSet()), sdk.If(sdk.Gt(sdk.Len(hosts), 0))), sdk.Fmt("Visiting URL: %v, IP: %v\n", sdk.At(hosts, 0), sdk.Raw("lbs[0].ip"))), sdk.Each(sdk.If(sdk.Raw("lbs[0].ip").IsSet()), sdk.Fmt("Host not specified, visit the cluster or load balancer in front of the cluster, IP: %v\n", sdk.Raw("lbs[0].ip"))), sdk.Each(sdk.If(sdk.Gt(sdk.Len(hosts), 0)), sdk.Fmt("Visiting URL: %v\n", sdk.At(hosts, 0))), "Host not specified, visit the cluster or load balancer in front of the cluster\n")},
 		},
 	}.Publish()
 }

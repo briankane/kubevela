@@ -1,9 +1,9 @@
 """hpa, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
-from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, any_type, call, context, cue, decl,
-                                     def_, each, enum_type, eq, first_of, int_type, list_type, local, lt, ne, not_,
-                                     one_of, or_, param_of, param_refs, params_schema, raw_param, string_type,
-                                     trait_schema, usage)
+from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, any_type, call, clauses, context,
+                                     cue, decl, def_, each, enum_type, eq, first_of, int_type, list_type, local, lt, ne,
+                                     not_, one_of, open_, or_, param_of, param_refs, params_schema, raw_param,
+                                     string_type, trait_schema, usage)
 from vela_definitions.roles import define_trait
 
 p = param_refs()
@@ -45,17 +45,16 @@ print(define_trait(
 			},
 		}),
 		# The spec fields of a HorizontalPodAutoscaler set from #ScaleParams.
-		scaleSpec: cue(r'''{
-	#params: _
-	scaleTargetRef: {
-		apiVersion: #params.targetAPIVersion.value
-		kind:       #params.targetKind.value
-		name:       context.name
-	}
-	minReplicas: #params.min.value
-	maxReplicas: #params.max.value
-	...
-}'''),
+		scaleSpec: open_({
+			params: any_type,
+			"scaleTargetRef": {
+				"apiVersion": params.targetAPIVersion.value,
+				"kind": params.targetKind.value,
+				"name": ctx.name,
+			},
+			"minReplicas": params.min.value,
+			"maxReplicas": params.max.value,
+		}),
 		# A metric target: a percentage of the request, or a direct value.
 		target: {
 			type: enum_type("Utilization", "AverageValue"),
@@ -131,7 +130,7 @@ print(define_trait(
 								}),
 							},
 						}),
-						each(Clause("if params.podCustomMetrics.value != _|_ for m in params.podCustomMetrics.value"), {
+						each(clauses(If(p.podCustomMetrics.is_set()), For("m", p.podCustomMetrics)), {
 							"type": "Pods",
 							"pods": {
 								"metric": {

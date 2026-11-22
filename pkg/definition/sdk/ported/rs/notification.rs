@@ -16,6 +16,7 @@ pub fn notification() -> String {
 	let url = def("url");
 	let e = local("e");
 	let mail = local("mail");
+	let opts_ = local("opts");
 	let pw = local("pw");
 	let read = local("read");
 	let req = local("req");
@@ -67,7 +68,9 @@ pub fn notification() -> String {
 			// an error in it shows the expression it was built from.
 			postJSONTo => obj! {
 				url => any_type(),
-				request => cue("{body: _, ...}"),
+				request => open(obj! {
+					"body" => any_type(),
+				}),
 				opts => object_type(),
 				Let("req") => all!(obj! {
 					"header" => obj! {
@@ -253,21 +256,39 @@ pub fn notification() -> String {
 					"timeout" => p("timeout"),
 				},
 			},
-			"ding" => cue(r#"{
-	if params.dingding.value != _|_ {
-		#PostJSONTo & {#url: params.dingding.value.url, #request: body: json.Marshal(params.dingding.value.message), #opts: opts}
-	}
-}"#),
-			"lark" => cue(r#"{
-	if params.lark.value != _|_ {
-		#PostJSONTo & {#url: params.lark.value.url, #request: body: json.Marshal(params.lark.value.message), #opts: opts}
-	}
-}"#),
-			"slack" => cue(r#"{
-	if params.slack.value != _|_ {
-		#PostJSONTo & {#url: params.slack.value.url, #request: body: json.Marshal(params.slack.value.message), #opts: opts}
-	}
-}"#),
+			"ding" => obj! {
+				If(p("dingding").is_set()) => obj! {
+					embed() => all!(postJSONTo.clone(), obj! {
+						url => p("dingding").get("url"),
+						request => obj! {
+							"body" => json::marshal(p("dingding").get("message")),
+						},
+						opts => opts_.clone(),
+					}),
+				},
+			},
+			"lark" => obj! {
+				If(p("lark").is_set()) => obj! {
+					embed() => all!(postJSONTo.clone(), obj! {
+						url => p("lark").get("url"),
+						request => obj! {
+							"body" => json::marshal(p("lark").get("message")),
+						},
+						opts => opts_.clone(),
+					}),
+				},
+			},
+			"slack" => obj! {
+				If(p("slack").is_set()) => obj! {
+					embed() => all!(postJSONTo.clone(), obj! {
+						url => p("slack").get("url"),
+						request => obj! {
+							"body" => json::marshal(p("slack").get("message")),
+						},
+						opts => opts_.clone(),
+					}),
+				},
+			},
 			"email0" => obj! {
 				If(p("email").is_set()) => obj! {
 					Let("e") => p("email"),

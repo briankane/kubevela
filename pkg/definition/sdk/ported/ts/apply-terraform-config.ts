@@ -1,5 +1,5 @@
 // apply-terraform-config, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, closed, context, cue, decl, def, Doc, each, eq, fmt, For, If, Let, local, ne, not, objectType, oneOf, optional, or, paramOf, paramRefs, rawParam, stringType, t, usage } from "../../ts/typed";
+import { all, and, at, call, Clause, clauses, closed, context, cue, decl, def, Doc, each, eq, fmt, For, If, key, Let, local, ne, not, objectType, oneOf, optional, or, paramOf, paramRefs, rawParam, stringType, t, usage } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
 import { builtin, kube } from "../../ts/providers";
 
@@ -7,6 +7,7 @@ const p = paramRefs();
 const ctx = context();
 const namespacedRef = def("NamespacedRef");
 const apply = local("apply");
+const f = local("f");
 
 console.log(defineWorkflowStep({
 	name: "apply-terraform-config",
@@ -54,21 +55,30 @@ console.log(defineWorkflowStep({
 					name: fmt`${ctx.name}-${ctx.stepName}`,
 					namespace: ctx.namespace,
 				},
-				spec: cue(String.raw`{
-	deleteResource: params.deleteResource.value
-	variable:       params.variable.value
-	forceDelete:    params.forceDelete.value
-	for f in ["path", "remote", "hcl"] if params.source.value[f] != _|_ {
-		(f): params.source.value[f]
-	}
-	for f in ["providerRef", "jobEnv", "writeConnectionSecretToRef", "region"] if params[f].value != _|_ {
-		(f): params[f].value
-	}
-}`),
+				spec: {
+					deleteResource: p.deleteResource,
+					variable: p.variable,
+					forceDelete: p.forceDelete,
+					[clauses(For("f", [
+						"path",
+						"remote",
+						"hcl",
+					]), If(at(p.source, f).isSet()))]: {
+						[key(f)]: at(p.source, f),
+					},
+					[clauses(For("f", [
+						"providerRef",
+						"jobEnv",
+						"writeConnectionSecretToRef",
+						"region",
+					]), If(cue("params[f].value").isSet()))]: {
+						[key(f)]: cue("params[f].value"),
+					},
+				},
 			},
 		}),
 		check: all(builtin.ConditionalWait, {
-			[Clause("if apply.$returns.value.status != _|_ if apply.$returns.value.status.apply != _|_")]: {
+			[clauses(If(apply.$returns.value.status.isSet()), If(apply.$returns.value.status.apply.isSet()))]: {
 				$params: {
 					continue: eq(apply.$returns.value.status.apply.state, "Available"),
 				},

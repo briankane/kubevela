@@ -157,13 +157,13 @@ func Task() ([]byte, error) {
 					{"completions", sdk.P("count")},
 					{"template", sdk.Obj{
 						{"metadata", sdk.Obj{
-							{"labels", sdk.Raw(`{
-	if params.labels.value != _|_ {
-		params.labels.value
-	}
-	"app.oam.dev/name":      context.appName
-	"app.oam.dev/component": context.name
-}`)},
+							{"labels", sdk.Obj{
+								{sdk.If(sdk.P("labels").IsSet()), sdk.Obj{
+									{sdk.Embed(), sdk.P("labels")},
+								}},
+								{sdk.LabelAppName, ctx.Get("appName")},
+								{sdk.LabelAppComponent, ctx.Get("name")},
+							}},
 							{sdk.If(sdk.P("annotations").IsSet()), sdk.Obj{
 								{"annotations", sdk.P("annotations")},
 							}},

@@ -6,6 +6,7 @@ import io.kubevela.definitions.providers.*
 
 private val namespacedRef = def("NamespacedRef")
 private val apply = local("apply")
+private val f = local("f")
 
 /** applyTerraformConfig publishes apply-terraform-config. */
 fun applyTerraformConfig(): String = defineWorkflowStep(
@@ -54,21 +55,30 @@ fun applyTerraformConfig(): String = defineWorkflowStep(
 					"name" to fmt("{}-{}", ctx["name"], ctx["stepName"]),
 					"namespace" to ctx["namespace"],
 				),
-				"spec" to cue("""{
-	deleteResource: params.deleteResource.value
-	variable:       params.variable.value
-	forceDelete:    params.forceDelete.value
-	for f in ["path", "remote", "hcl"] if params.source.value[f] != _|_ {
-		(f): params.source.value[f]
-	}
-	for f in ["providerRef", "jobEnv", "writeConnectionSecretToRef", "region"] if params[f].value != _|_ {
-		(f): params[f].value
-	}
-}"""),
+				"spec" to obj(
+					"deleteResource" to p("deleteResource"),
+					"variable" to p("variable"),
+					"forceDelete" to p("forceDelete"),
+					clauses(For("f", arr(
+						"path",
+						"remote",
+						"hcl",
+					)), If(at(p("source"), f).isSet())) to obj(
+						key(f) to at(p("source"), f),
+					),
+					clauses(For("f", arr(
+						"providerRef",
+						"jobEnv",
+						"writeConnectionSecretToRef",
+						"region",
+					)), If(cue("params[f].value").isSet())) to obj(
+						key(f) to cue("params[f].value"),
+					),
+				),
 			)),
 		)),
 		"check" to all(BuiltinConditionalWait, obj(
-			Clause("if apply.\$returns.value.status != _|_ if apply.\$returns.value.status.apply != _|_") to obj(
+			clauses(If(apply["\$returns"]["value"]["status"].isSet()), If(apply["\$returns"]["value"]["status"]["apply"].isSet())) to obj(
 				"\$params" to obj(
 					"continue" to eq(apply["\$returns"]["value"]["status"]["apply"]["state"], "Available"),
 				),

@@ -1,5 +1,5 @@
 // webhook, generated from its CUE by structured.GenerateSDK.
-import { all, and, anyType, at, call, Clause, closed, context, cue, decl, def, Doc, each, eq, For, If, Let, local, ne, not, objectType, oneOf, or, parameterSchema, paramOf, paramRefs, rawParam, stringType, t, usage } from "../../ts/typed";
+import { all, and, anyType, at, call, Clause, closed, context, cue, decl, def, Doc, each, eq, For, If, Let, local, ne, not, objectType, oneOf, open, or, parameterSchema, paramOf, paramRefs, rawParam, stringType, t, usage } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
 import { application, secret } from "../../ts/kinds";
 import { base64, json } from "../../ts/stdlib";
@@ -60,7 +60,9 @@ console.log(defineWorkflowStep({
 		// an error in it shows the expression it was built from.
 		[postJSONTo]: {
 			[url]: anyType,
-			[request]: cue("{body: _, ...}"),
+			[request]: open({
+				body: anyType,
+			}),
 			[opts]: objectType,
 			[Let("req")]: all({
 				header: {

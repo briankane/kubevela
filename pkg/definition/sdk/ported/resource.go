@@ -136,7 +136,7 @@ func Resource() ([]byte, error) {
 			}).Describe("Specify the resources in limits").Optional()},
 		}),
 		Patch: sdk.Obj{
-			{sdk.Clause("if context.output.spec != _|_ if context.output.spec.template != _|_"), sdk.Obj{
+			{sdk.Clauses(sdk.If(ctx.Get("output").Get("spec").IsSet()), sdk.If(ctx.Get("output").Get("spec").Get("template").IsSet())), sdk.Obj{
 				{"spec", sdk.Obj{
 					{"template", sdk.Obj{
 						{"spec", sdk.Obj{
@@ -148,7 +148,7 @@ func Resource() ([]byte, error) {
 					}},
 				}},
 			}},
-			{sdk.Clause("if context.output.spec != _|_ if context.output.spec.jobTemplate != _|_"), sdk.Obj{
+			{sdk.Clauses(sdk.If(ctx.Get("output").Get("spec").IsSet()), sdk.If(ctx.Get("output").Get("spec").Get("jobTemplate").IsSet())), sdk.Obj{
 				{"spec", sdk.Obj{
 					{"jobTemplate", sdk.Obj{
 						{"spec", sdk.Obj{

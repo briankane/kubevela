@@ -9,12 +9,15 @@ private val volumeSource = def("VolumeSource")
 private val prefix = def("prefix")
 private val v_ = def("v")
 private val podTrait = local("PodTrait")
+private val configMaps = local("configMaps")
 private val emptyDirs = local("emptyDirs")
 private val hostPaths = local("hostPaths")
 private val k = local("k")
 private val mountOf = local("mountOf")
 private val pvcs = local("pvcs")
+private val secrets = local("secrets")
 private val v__ = local("v")
+private val vols = local("vols")
 
 /** storage publishes storage. */
 fun storage(): String = defineTrait(
@@ -62,7 +65,7 @@ fun storage(): String = defineTrait(
 				)),
 			),
 			arr(
-				each(Clause("for v in configMaps if v.mountPath != _|_"), obj(
+				each(clauses(For("v", configMaps), If(v__["mountPath"].isSet())), obj(
 					"name" to add("configmap-", v__["name"]),
 					"configMap" to obj(
 						"defaultMode" to v__["defaultMode"],
@@ -74,7 +77,7 @@ fun storage(): String = defineTrait(
 				)),
 			),
 			arr(
-				each(Clause("for v in secrets if v.mountPath != _|_"), obj(
+				each(clauses(For("v", secrets), If(v__["mountPath"].isSet())), obj(
 					"name" to add("secret-", v__["name"]),
 					"secret" to obj(
 						"defaultMode" to v__["defaultMode"],
@@ -112,25 +115,25 @@ fun storage(): String = defineTrait(
 			If(v_["subPath"].isSet()) to obj(
 				"subPath" to v_["subPath"],
 			),
-			Clause("if #v.readOnly != _|_ if #v.readOnly") to obj(
+			clauses(If(v_["readOnly"].isSet()), If(v_["readOnly"])) to obj(
 				"readOnly" to true,
 			),
 		),
 		Let("mounts") to list.concat(arr(
 			arr(
-				each(Clause("for v in pvcs if v.volumeMode == \"Filesystem\""), all(mountOf, obj(
+				each(clauses(For("v", pvcs), If(eq(v__["volumeMode"], "Filesystem"))), all(mountOf, obj(
 					prefix to "pvc-",
 					v_ to v__,
 				))),
 			),
 			arr(
-				each(Clause("for v in configMaps if v.mountPath != _|_"), all(mountOf, obj(
+				each(clauses(For("v", configMaps), If(v__["mountPath"].isSet())), all(mountOf, obj(
 					prefix to "configmap-",
 					v_ to v__,
 				))),
 			),
 			arr(
-				each(Clause("for v in secrets if v.mountPath != _|_"), all(mountOf, obj(
+				each(clauses(For("v", secrets), If(v__["mountPath"].isSet())), all(mountOf, obj(
 					prefix to "secret-",
 					v_ to v__,
 				))),
@@ -151,7 +154,7 @@ fun storage(): String = defineTrait(
 		// Each key fed to an environment variable, as [name, source, key].
 		Let("envKeys") to list.concat(arr(
 			arr(
-				each(Clause("for v in configMaps if v.mountToEnv != _|_"), arr(
+				each(clauses(For("v", configMaps), If(v__["mountToEnv"].isSet())), arr(
 					v__["mountToEnv"]["envName"],
 					"configMapKeyRef",
 					v__["name"],
@@ -159,7 +162,7 @@ fun storage(): String = defineTrait(
 				)),
 			),
 			arr(
-				each(Clause("for v in configMaps if v.mountToEnvs != _|_ for k in v.mountToEnvs"), arr(
+				each(clauses(For("v", configMaps), If(v__["mountToEnvs"].isSet()), For("k", v__["mountToEnvs"])), arr(
 					k["envName"],
 					"configMapKeyRef",
 					v__["name"],
@@ -167,7 +170,7 @@ fun storage(): String = defineTrait(
 				)),
 			),
 			arr(
-				each(Clause("for v in secrets if v.mountToEnv != _|_"), arr(
+				each(clauses(For("v", secrets), If(v__["mountToEnv"].isSet())), arr(
 					v__["mountToEnv"]["envName"],
 					"secretKeyRef",
 					v__["name"],
@@ -175,7 +178,7 @@ fun storage(): String = defineTrait(
 				)),
 			),
 			arr(
-				each(Clause("for v in secrets if v.mountToEnvs != _|_ for k in v.mountToEnvs"), arr(
+				each(clauses(For("v", secrets), If(v__["mountToEnvs"].isSet()), For("k", v__["mountToEnvs"])), arr(
 					k["envName"],
 					"secretKeyRef",
 					v__["name"],
@@ -184,7 +187,7 @@ fun storage(): String = defineTrait(
 			),
 		)),
 		Let("devices") to arr(
-			each(Clause("for v in pvcs if v.volumeMode == \"Block\""), obj(
+			each(clauses(For("v", pvcs), If(eq(v__["volumeMode"], "Block"))), obj(
 				"name" to add("pvc-", v__["name"]),
 				"devicePath" to v__["mountPath"],
 				If(v__["subPath"].isSet()) to obj(
@@ -281,7 +284,7 @@ fun storage(): String = defineTrait(
 				"spec" to obj(
 					Doc("volumes") to patchKey("name"),
 					"volumes" to arr(
-						each(Clause("for i, v in vols if !list.Contains([for w in list.Slice(vols, 0, i) {w.name}], v.name)"), v__),
+						each(clauses(For("i, v", vols), If(cue("!list.Contains([for w in list.Slice(vols, 0, i) {w.name}], v.name)"))), v__),
 					),
 					"containers" to cue("""[{
 	// +patchKey=name
@@ -296,40 +299,67 @@ fun storage(): String = defineTrait(
 			),
 		),
 	),
-	outputs = cue("""{
-	for v in pvcs if v.mountOnly == false {
-		"pvc-\(v.name)": resource: {
-			apiVersion: "v1"
-			kind:       "PersistentVolumeClaim"
-			metadata: name: v.name
-			spec: {
-				accessModes: v.accessModes
-				volumeMode:  v.volumeMode
-				for k in ["volumeName", "storageClassName", "dataSourceRef", "dataSource", "selector"] if v[k] != _|_ {(k): v[k]}
-				resources: requests: storage: [if v.resources.requests.storage != _|_ {v.resources.requests.storage}, "8Gi"][0]
-				if v.resources.limits.storage != _|_ {
-					resources: limits: storage: v.resources.limits.storage
-				}
-			}
-		}
-	}
-	for v in configMaps if v.mountOnly == false {
-		"configmap-\(v.name)": resource: {
-			apiVersion: "v1"
-			kind:       "ConfigMap"
-			metadata: name: v.name
-			if v.data != _|_ {
-				data: v.data
-			}
-		}
-	}
-	for v in secrets if v.mountOnly == false {
-		"secret-\(v.name)": resource: {
-			apiVersion: "v1"
-			kind:       "Secret"
-			metadata: name: v.name
-			for k in ["data", "stringData"] if v[k] != _|_ {(k): v[k]}
-		}
-	}
-}"""),
+	outputs = obj(
+		clauses(For("v", pvcs), If(eq(v__["mountOnly"], false))) to obj(
+			key(fmt("pvc-{}", v__["name"])) to obj(
+				"resource" to persistentVolumeClaim(obj(
+					"metadata" to obj(
+						"name" to v__["name"],
+					),
+					"spec" to obj(
+						"accessModes" to v__["accessModes"],
+						"volumeMode" to v__["volumeMode"],
+						clauses(For("k", arr(
+							"volumeName",
+							"storageClassName",
+							"dataSourceRef",
+							"dataSource",
+							"selector",
+						)), If(at(v__, k).isSet())) to obj(
+							key(k) to at(v__, k),
+						),
+						"resources" to obj(
+							"requests" to obj(
+								"storage" to orElse(v__["resources"]["requests"]["storage"], "8Gi"),
+							),
+						),
+						If(v__["resources"]["limits"]["storage"].isSet()) to obj(
+							"resources" to obj(
+								"limits" to obj(
+									"storage" to v__["resources"]["limits"]["storage"],
+								),
+							),
+						),
+					),
+				)),
+			),
+		),
+		clauses(For("v", configMaps), If(eq(v__["mountOnly"], false))) to obj(
+			key(fmt("configmap-{}", v__["name"])) to obj(
+				"resource" to configMap(obj(
+					"metadata" to obj(
+						"name" to v__["name"],
+					),
+					If(v__["data"].isSet()) to obj(
+						"data" to v__["data"],
+					),
+				)),
+			),
+		),
+		clauses(For("v", secrets), If(eq(v__["mountOnly"], false))) to obj(
+			key(fmt("secret-{}", v__["name"])) to obj(
+				"resource" to secret(obj(
+					"metadata" to obj(
+						"name" to v__["name"],
+					),
+					clauses(For("k", arr(
+						"data",
+						"stringData",
+					)), If(at(v__, k).isSet())) to obj(
+						key(k) to at(v__, k),
+					),
+				)),
+			),
+		),
+	),
 )

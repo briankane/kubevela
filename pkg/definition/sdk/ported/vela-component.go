@@ -42,23 +42,27 @@ func VelaComponent() ([]byte, error) {
 	services := sdk.Hidden("services")
 	svc := sdk.Hidden("svc")
 	traits := sdk.Hidden("traits")
+	i := sdk.Local("i")
+	j := sdk.Local("j")
 	p_ := sdk.Local("p")
 	s := sdk.Local("s")
+	t_ := sdk.Local("t")
+	u := sdk.Local("u")
 	return sdk.SourceDefinition{
 		Name:    "vela-component",
 		Imports: []string{"vela/kube"},
 		Helpers: sdk.Obj{
 			{applicationKind, sdk.NewApplication(sdk.Obj{})},
 			// An Application by name and namespace, as kube.#Get takes it.
-			{application, sdk.Raw(`{
-	#ApplicationKind
-	#name:      string
-	#namespace: string
-	metadata: {
-		name:      #name
-		namespace: #namespace
-	}
-}`)},
+			{application, sdk.Obj{
+				{sdk.Embed(), applicationKind},
+				{name, sdk.StringType},
+				{namespace, sdk.StringType},
+				{"metadata", sdk.Obj{
+					{"name", name},
+					{"namespace", namespace},
+				}},
+			}},
 			// The cluster an Application's service entry is placed in, the hub reporting none.
 			{clusterOf, sdk.Obj{
 				{service, sdk.AnyType},
@@ -106,13 +110,13 @@ func VelaComponent() ([]byte, error) {
 			{cluster, sdk.OneOf("local").Default(sdk.P("cluster"))},
 			{services, sdk.OneOf(sdk.Arr{}).Default(app.Get("$returns").Get("status").Get("services"))},
 			{named, sdk.Arr{
-				sdk.Each(sdk.Clause("for s in _services if s.name == params.component.value"), sdk.Obj{
+				sdk.Each(sdk.Clauses(sdk.For("s", services), sdk.If(sdk.Eq(s.Get("name"), sdk.P("component")))), sdk.Obj{
 					{"cluster", sdk.Raw("(#ClusterOf & {#service: s}).out")},
 					{"svc", s},
 				}),
 			}},
 			{matches, sdk.Arr{
-				sdk.Each(sdk.Clause("for p in _named if p.cluster == _cluster"), p_),
+				sdk.Each(sdk.Clauses(sdk.For("p", named), sdk.If(sdk.Eq(p_.Get("cluster"), cluster))), p_),
 			}},
 			{"errs", sdk.Arr{
 				sdk.Each(sdk.If(sdk.Eq(sdk.Len(named), 0)), sdk.Fmt("application %v/%v reports no component %v", ns, sdk.P("app"), sdk.P("component"))),
@@ -132,16 +136,16 @@ func VelaComponent() ([]byte, error) {
 				{"namespace", sdk.OneOf(ns).Default(svc.Get("namespace"))},
 				// Keyed by type, so where a component carries two traits of one type the first wins:
 				// the guard emits an entry only at the first index of its type.
-				{"traits", sdk.Raw(`{
-	for i, t in _traits if [for j, u in _traits if u.type == t.type {j}][0] == i {
-		"\(t.type)": {
-			healthy: t.healthy
-			pending: *t.pending | false
-			message: *t.message | ""
-			details: *t.details | {}
-		}
-	}
-}`)},
+				{"traits", sdk.Obj{
+					{sdk.Clauses(sdk.For("i, t", traits), sdk.If(sdk.Eq(sdk.FirstOf(sdk.Each(sdk.Clauses(sdk.For("j, u", traits), sdk.If(sdk.Eq(u.Get("type"), t_.Get("type")))), j)), i))), sdk.Obj{
+						{sdk.Key(sdk.Fmt("%v", t_.Get("type"))), sdk.Obj{
+							{"healthy", t_.Get("healthy")},
+							{"pending", sdk.OneOf(false).Default(t_.Get("pending"))},
+							{"message", sdk.OneOf("").Default(t_.Get("message"))},
+							{"details", sdk.OneOf(sdk.Obj{}).Default(t_.Get("details"))},
+						}},
+					}},
+				}},
 			}},
 		},
 	}.Publish()

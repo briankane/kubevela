@@ -36,12 +36,11 @@ fun deleteConfig(): String = defineWorkflowStep(
 			"namespace" to configNamespace,
 		)),
 		// The $params naming one config, from a step's params.
-		configRef to cue("""{
-	#params:   _
-	name:      #params.name.value
-	namespace: #params.namespace.value
-	...
-}"""),
+		configRef to open(obj(
+			params to anyType,
+			"name" to params["name"]["value"],
+			"namespace" to params["namespace"]["value"],
+		)),
 		Let("ConfigStep") to all(workflowStepSchema, obj(
 			"category" to "Config Management",
 		)),

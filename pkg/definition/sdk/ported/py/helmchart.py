@@ -1,9 +1,10 @@
 """helmchart, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, fmt, integer, list_of, number, string
 from vela_definitions.define import (Clause, Doc, For, If, LABEL_APP_COMPONENT, LABEL_APP_NAME, LABEL_APP_NAMESPACE,
-                                     Let, NULL, all_of, and_, bool_type, call, context, cue, decl, each, enum_type, eq,
-                                     first_of, hidden, int_type, len_, list_type, local, matches, ne, not_, object_type,
-                                     optional, or_, or_else, param_of, param_refs, raw_param, string_type, usage)
+                                     Let, NULL, all_of, and_, bool_type, call, clauses, context, cue, decl, each, embed,
+                                     enum_type, eq, first_of, hidden, int_type, key, len_, list_type, local, matches,
+                                     ne, not_, object_type, optional, or_, or_else, param_of, param_refs, raw_param,
+                                     string_type, usage)
 from vela_definitions.roles import define_component
 from vela_definitions.kinds import config_map
 from vela_definitions.workload import HelmRender
@@ -12,8 +13,10 @@ p = param_refs()
 ctx = context()
 rendered = hidden("rendered")
 failed = local("failed")
+i = local("i")
 opts = local("opts")
 rel = local("rel")
+res = local("res")
 velaContext = local("velaContext")
 
 print(define_component(
@@ -34,12 +37,14 @@ print(define_component(
 			},
 		},
 		# The cache key defaults to the Application and component.
-		Let("opts"): cue(r'''{
-	if params.options.value != _|_ {
-		params.options.value
-	}
-	cache: key: *"\(context.appName)-\(context.name)" | string
-}'''),
+		Let("opts"): {
+			If(p.options.is_set()): {
+				embed(): p.options,
+			},
+			"cache": {
+				"key": string_type.default(fmt("{}-{}", ctx.appName, ctx.name)),
+			},
+		},
 		# Taken outside $params, whose own context field would otherwise be what
 		# context reads there.
 		Let("velaContext"): {
@@ -203,11 +208,13 @@ print(define_component(
 		}),
 	},
 	# Every rendered resource is an output, keyed by its position.
-	outputs=cue(r'''{
-	if _rendered.$returns.resources != _|_ for i, res in _rendered.$returns.resources {
-		"helm-resource-\(i)": resource: res
-	}
-}'''),
+	outputs={
+		clauses(If(rendered["$returns"].resources.is_set()), For("i, res", rendered["$returns"].resources)): {
+			key(fmt("helm-resource-{}", i)): {
+				"resource": res,
+			},
+		},
+	},
 	# Healthy when every healthStatus criterion holds: the first output of the
 	# kind (and name, if given) carries the condition with the expected status.
 	status={

@@ -51,7 +51,7 @@ fun expose(): String = defineTrait(
 					If(p("matchLabels").isSet()) to obj(
 						"selector" to p("matchLabels"),
 					),
-					Clause("if params.port.value != _|_ if params.ports.value == _|_") to obj(
+					clauses(If(p("port").isSet()), If(not(p("ports").isSet()))) to obj(
 						"ports" to arr(
 							each(For("p", p("port")), obj(
 								"name" to add("port-", strconv.formatInt(p_, 10)),
@@ -75,7 +75,7 @@ fun expose(): String = defineTrait(
 										"name" to add(add(name, "-"), strings.toLower(v_["protocol"])),
 									),
 								),
-								Clause("if v.nodePort != _|_ if params.type.value == \"NodePort\"") to obj(
+								clauses(If(v_["nodePort"].isSet()), If(eq(p("type"), "NodePort"))) to obj(
 									"nodePort" to v_["nodePort"],
 								),
 								If(v_["protocol"].isSet()) to obj(

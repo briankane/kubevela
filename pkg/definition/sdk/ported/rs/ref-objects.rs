@@ -6,11 +6,13 @@ pub fn ref_objects() -> String {
 	let k8sObject = def("K8sObject");
 	let objects = local("Objects");
 	let deployment = local("deployment");
+	let i = local("i");
 	let observed = local("observed");
 	let out = local("out");
 	let ready = local("ready");
 	let replicas = local("replicas");
 	let updated = local("updated");
+	let v = local("v");
 	ComponentDefinition {
 		name: "ref-objects",
 		helpers: Some(obj! {
@@ -23,34 +25,34 @@ pub fn ref_objects() -> String {
 				},
 				"workload" => obj! {
 					"type" => "autodetects.core.oam.dev",
-					"resource" => cue(r#"{
-	if params.objects.value != _|_ if len(params.objects.value) > 0 {
-		params.objects.value[0]
-	}
-	...
-}"#),
+					"resource" => open(obj! {
+						clauses!(If(p("objects").is_set()), If(gt(len(p("objects")), 0))) => obj! {
+							embed() => at(p("objects"), 0),
+						},
+					}),
 				},
-				"outputs" => cue(r#"{
-	if params.objects.value != _|_ for i, v in params.objects.value if i > 0 {
-		"objects-\(i)": resource: v
-	}
-}"#),
+				"outputs" => obj! {
+					clauses!(If(p("objects").is_set()), For("i, v", p("objects")), If(gt(i.clone(), 0))) => obj! {
+						key(fmt!("objects-{}", i.clone())) => obj! {
+							"resource" => v.clone(),
+						},
+					},
+				},
 			}),
-			k8sObject => cue(r#"{
-	// +usage=The resource type for the Kubernetes objects
-	resource?: string
-	// +usage=The group name for the Kubernetes objects
-	group?: string
-	// +usage=If specified, fetch the Kubernetes objects with the name, exclusive to labelSelector
-	name?: string
-	// +usage=If specified, fetch the Kubernetes objects from the namespace. Otherwise, fetch from the application's namespace.
-	namespace?: string
-	// +usage=If specified, fetch the Kubernetes objects from the cluster. Otherwise, fetch from the local cluster.
-	cluster?: string
-	// +usage=If specified, fetch the Kubernetes objects according to the label selector, exclusive to name
-	labelSelector?: [string]: string
-	...
-}"#),
+			k8sObject => open(obj! {
+				Doc(optional("resource")) => usage("The resource type for the Kubernetes objects"),
+				optional("resource") => string_type(),
+				Doc(optional("group")) => usage("The group name for the Kubernetes objects"),
+				optional("group") => string_type(),
+				Doc(optional("name")) => usage("If specified, fetch the Kubernetes objects with the name, exclusive to labelSelector"),
+				optional("name") => string_type(),
+				Doc(optional("namespace")) => usage("If specified, fetch the Kubernetes objects from the namespace. Otherwise, fetch from the application's namespace."),
+				optional("namespace") => string_type(),
+				Doc(optional("cluster")) => usage("If specified, fetch the Kubernetes objects from the cluster. Otherwise, fetch from the local cluster."),
+				optional("cluster") => string_type(),
+				Doc(optional("labelSelector")) => usage("If specified, fetch the Kubernetes objects according to the label selector, exclusive to name"),
+				optional("labelSelector") => map_type(string_type()),
+			}),
 		}.into_value()),
 		with: vec![objects.clone().into_value()],
 		description: "Ref-objects allow users to specify ref objects to use. Notice that this component type have special handle logic.".into(),

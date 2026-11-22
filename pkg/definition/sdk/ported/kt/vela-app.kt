@@ -20,6 +20,7 @@ private val services = hidden("services")
 private val status = hidden("status")
 private val c = local("c")
 private val n = local("n")
+private val p_ = local("p")
 private val s = local("s")
 
 /** velaApp publishes vela-app. */
@@ -29,15 +30,15 @@ fun velaApp(): String = defineSource(
 	helpers = obj(
 		applicationKind to application(obj()),
 		// An Application by name and namespace, as kube.#Get takes it.
-		application_ to cue("""{
-	#ApplicationKind
-	#name:      string
-	#namespace: string
-	metadata: {
-		name:      #name
-		namespace: #namespace
-	}
-}"""),
+		application_ to obj(
+			embed() to applicationKind,
+			name to stringType,
+			namespace to stringType,
+			"metadata" to obj(
+				"name" to name,
+				"namespace" to namespace,
+			),
+		),
 		// The cluster an Application's service entry is placed in, the hub reporting none.
 		clusterOf to obj(
 			service to anyType,
@@ -102,17 +103,25 @@ fun velaApp(): String = defineSource(
 			)),
 		),
 		names to arr(
-			each(For("n", cue("{for p in _placed {\"\\(p.name)\": p.name}}")), n),
+			each(For("n", obj(
+				For("p", placed) to obj(
+					key(fmt("{}", p_["name"])) to p_["name"],
+				),
+			)), n),
 		),
 		clusters to arr(
-			each(For("c", cue("{for p in _placed {\"\\(p.cluster)\": p.cluster}}")), c),
+			each(For("c", obj(
+				For("p", placed) to obj(
+					key(fmt("{}", p_["cluster"])) to p_["cluster"],
+				),
+			)), c),
 		),
 		"output" to obj(
 			"name" to p("name"),
 			"namespace" to ns,
 			"phase" to oneOf("unknown").default(status["status"]),
 			"healthy" to and(gt(len(services), 0), eq(len(arr(
-				each(Clause("for s in _services if !s.healthy"), s),
+				each(clauses(For("s", services), If(not(s["healthy"]))), s),
 			)), 0)),
 			If(status["latestRevision"].isSet()) to obj(
 				"revision" to status["latestRevision"]["name"],
@@ -129,22 +138,24 @@ fun velaApp(): String = defineSource(
 			),
 			"components" to names,
 			"clusters" to clusters,
-			"services" to cue("""{
-	for n in _names {
-		"\(n)": {
-			healthy: len([for p in _placed if p.name == n if !p.healthy {p}]) == 0
-			clusters: {
-				for p in _placed if p.name == n {
-					"\(p.cluster)": {
-						healthy:   p.healthy
-						message:   p.message
-						namespace: p.namespace
-					}
-				}
-			}
-		}
-	}
-}"""),
+			"services" to obj(
+				For("n", names) to obj(
+					key(fmt("{}", n)) to obj(
+						"healthy" to eq(len(arr(
+							each(clauses(For("p", placed), If(eq(p_["name"], n)), If(not(p_["healthy"]))), p_),
+						)), 0),
+						"clusters" to obj(
+							clauses(For("p", placed), If(eq(p_["name"], n))) to obj(
+								key(fmt("{}", p_["cluster"])) to obj(
+									"healthy" to p_["healthy"],
+									"message" to p_["message"],
+									"namespace" to p_["namespace"],
+								),
+							),
+						),
+					),
+				),
+			),
 		),
 	),
 )

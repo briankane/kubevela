@@ -25,6 +25,8 @@ func K8sObjects() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
 	objects := sdk.Local("Objects")
+	i := sdk.Local("i")
+	v := sdk.Local("v")
 	return sdk.ComponentDefinition{
 		Name: "k8s-objects",
 		Helpers: sdk.Obj{
@@ -37,18 +39,19 @@ func K8sObjects() ([]byte, error) {
 				}},
 				{"workload", sdk.Obj{
 					{"type", "autodetects.core.oam.dev"},
-					{"resource", sdk.Raw(`{
-	if params.objects.value != _|_ if len(params.objects.value) > 0 {
-		params.objects.value[0]
-	}
-	...
-}`)},
+					{"resource", sdk.Open(sdk.Obj{
+						{sdk.Clauses(sdk.If(sdk.P("objects").IsSet()), sdk.If(sdk.Gt(sdk.Len(sdk.P("objects")), 0))), sdk.Obj{
+							{sdk.Embed(), sdk.At(sdk.P("objects"), 0)},
+						}},
+					})},
 				}},
-				{"outputs", sdk.Raw(`{
-	if params.objects.value != _|_ for i, v in params.objects.value if i > 0 {
-		"objects-\(i)": resource: v
-	}
-}`)},
+				{"outputs", sdk.Obj{
+					{sdk.Clauses(sdk.If(sdk.P("objects").IsSet()), sdk.For("i, v", sdk.P("objects")), sdk.If(sdk.Gt(i, 0))), sdk.Obj{
+						{sdk.Key(sdk.Fmt("objects-%v", i)), sdk.Obj{
+							{"resource", v},
+						}},
+					}},
+				}},
 			})},
 		},
 		With:        []any{objects},

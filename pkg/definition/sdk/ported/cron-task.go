@@ -35,12 +35,18 @@ func CronTask() ([]byte, error) {
 	volumeMounts := sdk.Definition("VolumeMounts")
 	pod := sdk.Hidden("Pod")
 	pod_ := sdk.Hidden("pod")
+	i := sdk.Local("i")
+	j := sdk.Local("j")
+	kind := sdk.Local("kind")
 	legacy := sdk.Local("legacy")
 	mounts := sdk.Local("mounts")
 	podVolumes := sdk.Local("podVolumes")
 	type_ := sdk.Local("type")
 	v := sdk.Local("v")
 	vi := sdk.Local("vi")
+	vj := sdk.Local("vj")
+	vm := sdk.Local("vm")
+	volumesList := sdk.Local("volumesList")
 	return sdk.ComponentDefinition{
 		Name:    "cron-task",
 		Imports: []string{"vela/k8s"},
@@ -50,7 +56,13 @@ func CronTask() ([]byte, error) {
 				{"params", podParams},
 				{sdk.Let("vm"), sdk.P("volumeMounts")},
 				{sdk.Let("mounts"), sdk.Arr{
-					sdk.Each(sdk.Clause("for kind in [\"pvc\", \"configMap\", \"secret\", \"emptyDir\", \"hostPath\"] if vm != _|_ if vm[kind] != _|_ for v in vm[kind]"), sdk.Obj{
+					sdk.Each(sdk.Clauses(sdk.For("kind", sdk.Arr{
+						"pvc",
+						"configMap",
+						"secret",
+						"emptyDir",
+						"hostPath",
+					}), sdk.If(vm.IsSet()), sdk.If(sdk.At(vm, kind).IsSet()), sdk.For("v", sdk.At(vm, kind))), sdk.Obj{
 						{"mountPath", v.Get("mountPath")},
 						{sdk.If(v.Get("subPath").IsSet()), sdk.Obj{
 							{"subPath", v.Get("subPath")},
@@ -65,13 +77,13 @@ func CronTask() ([]byte, error) {
 					}),
 				}},
 				{sdk.Let("volumesList"), sdk.Arr{
-					sdk.Each(sdk.Clause("if vm != _|_ if vm.pvc != _|_ for v in vm.pvc"), sdk.Obj{
+					sdk.Each(sdk.Clauses(sdk.If(vm.IsSet()), sdk.If(vm.Get("pvc").IsSet()), sdk.For("v", vm.Get("pvc"))), sdk.Obj{
 						{"name", v.Get("name")},
 						{"persistentVolumeClaim", sdk.Obj{
 							{"claimName", v.Get("claimName")},
 						}},
 					}),
-					sdk.Each(sdk.Clause("if vm != _|_ if vm.configMap != _|_ for v in vm.configMap"), sdk.Obj{
+					sdk.Each(sdk.Clauses(sdk.If(vm.IsSet()), sdk.If(vm.Get("configMap").IsSet()), sdk.For("v", vm.Get("configMap"))), sdk.Obj{
 						{"name", v.Get("name")},
 						{"configMap", sdk.Obj{
 							{"defaultMode", v.Get("defaultMode")},
@@ -81,7 +93,7 @@ func CronTask() ([]byte, error) {
 							}},
 						}},
 					}),
-					sdk.Each(sdk.Clause("if vm != _|_ if vm.secret != _|_ for v in vm.secret"), sdk.Obj{
+					sdk.Each(sdk.Clauses(sdk.If(vm.IsSet()), sdk.If(vm.Get("secret").IsSet()), sdk.For("v", vm.Get("secret"))), sdk.Obj{
 						{"name", v.Get("name")},
 						{"secret", sdk.Obj{
 							{"defaultMode", v.Get("defaultMode")},
@@ -91,13 +103,13 @@ func CronTask() ([]byte, error) {
 							}},
 						}},
 					}),
-					sdk.Each(sdk.Clause("if vm != _|_ if vm.emptyDir != _|_ for v in vm.emptyDir"), sdk.Obj{
+					sdk.Each(sdk.Clauses(sdk.If(vm.IsSet()), sdk.If(vm.Get("emptyDir").IsSet()), sdk.For("v", vm.Get("emptyDir"))), sdk.Obj{
 						{"name", v.Get("name")},
 						{"emptyDir", sdk.Obj{
 							{"medium", v.Get("medium")},
 						}},
 					}),
-					sdk.Each(sdk.Clause("if vm != _|_ if vm.hostPath != _|_ for v in vm.hostPath"), sdk.Obj{
+					sdk.Each(sdk.Clauses(sdk.If(vm.IsSet()), sdk.If(vm.Get("hostPath").IsSet()), sdk.For("v", vm.Get("hostPath"))), sdk.Obj{
 						{"name", v.Get("name")},
 						{"hostPath", sdk.Obj{
 							{"path", v.Get("path")},
@@ -106,18 +118,20 @@ func CronTask() ([]byte, error) {
 				}},
 				// The first volume of each name wins.
 				{sdk.Let("podVolumes"), sdk.Arr{
-					sdk.Each(sdk.Clause("for i, vi in volumesList if len([for j, vj in volumesList if j < i && vj.name == vi.name {vj}]) == 0"), vi),
+					sdk.Each(sdk.Clauses(sdk.For("i, vi", volumesList), sdk.If(sdk.Eq(sdk.Len(sdk.Arr{
+						sdk.Each(sdk.Clauses(sdk.For("j, vj", volumesList), sdk.If(sdk.And(sdk.Lt(j, i), sdk.Eq(vj.Get("name"), vi.Get("name"))))), vj),
+					}), 0))), vi),
 				}},
 				{sdk.Let("legacy"), sdk.And(sdk.P("volumes").IsSet(), sdk.Not(sdk.P("volumeMounts").IsSet()))},
 				{pod_, sdk.Obj{
 					{"metadata", sdk.Obj{
-						{"labels", sdk.Raw(`{
-	if params.labels.value != _|_ {
-		params.labels.value
-	}
-	"app.oam.dev/name":      context.appName
-	"app.oam.dev/component": context.name
-}`)},
+						{"labels", sdk.Obj{
+							{sdk.If(sdk.P("labels").IsSet()), sdk.Obj{
+								{sdk.Embed(), sdk.P("labels")},
+							}},
+							{sdk.LabelAppName, ctx.Get("appName")},
+							{sdk.LabelAppComponent, ctx.Get("name")},
+						}},
 						{sdk.If(sdk.P("annotations").IsSet()), sdk.Obj{
 							{"annotations", sdk.P("annotations")},
 						}},
@@ -256,12 +270,11 @@ func CronTask() ([]byte, error) {
 				})},
 			}},
 			// #HealthProbe is the probe of a job's container.
-			{healthProbe, sdk.Raw(`{
-	#ProbeBase
-
-	// +usage=Instructions for assessing container health by executing an HTTP GET request. Either this attribute or the exec attribute or the tcpSocket attribute MUST be specified. This attribute is mutually exclusive with both the exec attribute and the tcpSocket attribute.
-	httpGet?: #HTTPGet
-}`)},
+			{healthProbe, sdk.Obj{
+				{sdk.Embed(), probeBase},
+				{sdk.Doc(sdk.Optional("httpGet")), sdk.Usage("Instructions for assessing container health by executing an HTTP GET request. Either this attribute or the exec attribute or the tcpSocket attribute MUST be specified. This attribute is mutually exclusive with both the exec attribute and the tcpSocket attribute.")},
+				{sdk.Optional("httpGet"), httpGet},
+			}},
 			{env, sdk.ListType(sdk.Obj{
 				{sdk.Doc("name"), sdk.Usage("Environment variable name")},
 				{"name", sdk.StringType},

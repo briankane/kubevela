@@ -54,35 +54,35 @@ fun worker(): String = defineComponent(
 	),
 	more = obj(
 		Let("mountsArray") to arr(
-			each(Clause("if params.volumeMounts.value != _|_ && params.volumeMounts.value.pvc != _|_ for v in params.volumeMounts.value.pvc"), obj(
+			each(clauses(If(and(p("volumeMounts").isSet(), p("volumeMounts")["pvc"].isSet())), For("v", p("volumeMounts")["pvc"])), obj(
 				"mountPath" to v_["mountPath"],
 				If(v_["subPath"].isSet()) to obj(
 					"subPath" to v_["subPath"],
 				),
 				"name" to v_["name"],
 			)),
-			each(Clause("if params.volumeMounts.value != _|_ && params.volumeMounts.value.configMap != _|_ for v in params.volumeMounts.value.configMap"), obj(
+			each(clauses(If(and(p("volumeMounts").isSet(), p("volumeMounts")["configMap"].isSet())), For("v", p("volumeMounts")["configMap"])), obj(
 				"mountPath" to v_["mountPath"],
 				If(v_["subPath"].isSet()) to obj(
 					"subPath" to v_["subPath"],
 				),
 				"name" to v_["name"],
 			)),
-			each(Clause("if params.volumeMounts.value != _|_ && params.volumeMounts.value.secret != _|_ for v in params.volumeMounts.value.secret"), obj(
+			each(clauses(If(and(p("volumeMounts").isSet(), p("volumeMounts")["secret"].isSet())), For("v", p("volumeMounts")["secret"])), obj(
 				"mountPath" to v_["mountPath"],
 				If(v_["subPath"].isSet()) to obj(
 					"subPath" to v_["subPath"],
 				),
 				"name" to v_["name"],
 			)),
-			each(Clause("if params.volumeMounts.value != _|_ && params.volumeMounts.value.emptyDir != _|_ for v in params.volumeMounts.value.emptyDir"), obj(
+			each(clauses(If(and(p("volumeMounts").isSet(), p("volumeMounts")["emptyDir"].isSet())), For("v", p("volumeMounts")["emptyDir"])), obj(
 				"mountPath" to v_["mountPath"],
 				If(v_["subPath"].isSet()) to obj(
 					"subPath" to v_["subPath"],
 				),
 				"name" to v_["name"],
 			)),
-			each(Clause("if params.volumeMounts.value != _|_ && params.volumeMounts.value.hostPath != _|_ for v in params.volumeMounts.value.hostPath"), obj(
+			each(clauses(If(and(p("volumeMounts").isSet(), p("volumeMounts")["hostPath"].isSet())), For("v", p("volumeMounts")["hostPath"])), obj(
 				"mountPath" to v_["mountPath"],
 				If(v_["subPath"].isSet()) to obj(
 					"subPath" to v_["subPath"],
@@ -91,13 +91,13 @@ fun worker(): String = defineComponent(
 			)),
 		),
 		Let("volumesList") to arr(
-			each(Clause("if params.volumeMounts.value != _|_ && params.volumeMounts.value.pvc != _|_ for v in params.volumeMounts.value.pvc"), obj(
+			each(clauses(If(and(p("volumeMounts").isSet(), p("volumeMounts")["pvc"].isSet())), For("v", p("volumeMounts")["pvc"])), obj(
 				"name" to v_["name"],
 				"persistentVolumeClaim" to obj(
 					"claimName" to v_["claimName"],
 				),
 			)),
-			each(Clause("if params.volumeMounts.value != _|_ && params.volumeMounts.value.configMap != _|_ for v in params.volumeMounts.value.configMap"), obj(
+			each(clauses(If(and(p("volumeMounts").isSet(), p("volumeMounts")["configMap"].isSet())), For("v", p("volumeMounts")["configMap"])), obj(
 				"name" to v_["name"],
 				"configMap" to obj(
 					"defaultMode" to v_["defaultMode"],
@@ -107,7 +107,7 @@ fun worker(): String = defineComponent(
 					),
 				),
 			)),
-			each(Clause("if params.volumeMounts.value != _|_ && params.volumeMounts.value.secret != _|_ for v in params.volumeMounts.value.secret"), obj(
+			each(clauses(If(and(p("volumeMounts").isSet(), p("volumeMounts")["secret"].isSet())), For("v", p("volumeMounts")["secret"])), obj(
 				"name" to v_["name"],
 				"secret" to obj(
 					"defaultMode" to v_["defaultMode"],
@@ -117,13 +117,13 @@ fun worker(): String = defineComponent(
 					),
 				),
 			)),
-			each(Clause("if params.volumeMounts.value != _|_ && params.volumeMounts.value.emptyDir != _|_ for v in params.volumeMounts.value.emptyDir"), obj(
+			each(clauses(If(and(p("volumeMounts").isSet(), p("volumeMounts")["emptyDir"].isSet())), For("v", p("volumeMounts")["emptyDir"])), obj(
 				"name" to v_["name"],
 				"emptyDir" to obj(
 					"medium" to v_["medium"],
 				),
 			)),
-			each(Clause("if params.volumeMounts.value != _|_ && params.volumeMounts.value.hostPath != _|_ for v in params.volumeMounts.value.hostPath"), obj(
+			each(clauses(If(and(p("volumeMounts").isSet(), p("volumeMounts")["hostPath"].isSet())), For("v", p("volumeMounts")["hostPath"])), obj(
 				"name" to v_["name"],
 				"hostPath" to obj(
 					"path" to v_["path"],

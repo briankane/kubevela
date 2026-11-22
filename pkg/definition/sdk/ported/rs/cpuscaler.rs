@@ -35,17 +35,16 @@ pub fn cpuscaler() -> String {
 				},
 			}),
 			// The spec fields of a HorizontalPodAutoscaler set from #ScaleParams.
-			scaleSpec => cue(r#"{
-	#params: _
-	scaleTargetRef: {
-		apiVersion: #params.targetAPIVersion.value
-		kind:       #params.targetKind.value
-		name:       context.name
-	}
-	minReplicas: #params.min.value
-	maxReplicas: #params.max.value
-	...
-}"#),
+			scaleSpec => open(obj! {
+				params => any_type(),
+				"scaleTargetRef" => obj! {
+					"apiVersion" => params.get("targetAPIVersion").get("value"),
+					"kind" => params.get("targetKind").get("value"),
+					"name" => ctx().get("name"),
+				},
+				"minReplicas" => params.get("min").get("value"),
+				"maxReplicas" => params.get("max").get("value"),
+			}),
 			Let("Autoscaler") => all!(trait_schema(), obj! {
 				"appliesTo" => arr![
 					"deployments.apps",

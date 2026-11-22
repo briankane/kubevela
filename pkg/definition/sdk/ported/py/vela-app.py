@@ -1,8 +1,9 @@
 """vela-app, generated from its CUE by structured.GenerateSDK."""
-from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
-from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, any_type, bool_type, call, context,
-                                     cue, decl, def_, each, eq, first_of, gt, hidden, len_, list_type, local, map_type,
-                                     ne, not_, one_of, optional, or_, param_refs, raw_param, source_schema, string_type)
+from vela_definitions.core import boolean, cue_type, enum, fmt, integer, list_of, number, string
+from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, any_type, bool_type, call, clauses,
+                                     context, cue, decl, def_, each, embed, eq, first_of, gt, hidden, key, len_,
+                                     list_type, local, map_type, ne, not_, one_of, optional, or_, param_refs, raw_param,
+                                     source_schema, string_type)
 from vela_definitions.roles import define_source
 from vela_definitions.kinds import application
 from vela_definitions.source import KubeGet, KubeGetParams
@@ -25,6 +26,7 @@ services = hidden("services")
 status = hidden("status")
 c = local("c")
 n = local("n")
+p_ = local("p")
 s = local("s")
 
 print(define_source(
@@ -33,15 +35,15 @@ print(define_source(
 	helpers={
 		applicationKind: application({}),
 		# An Application by name and namespace, as kube.#Get takes it.
-		application_: cue(r'''{
-	#ApplicationKind
-	#name:      string
-	#namespace: string
-	metadata: {
-		name:      #name
-		namespace: #namespace
-	}
-}'''),
+		application_: {
+			embed(): applicationKind,
+			name: string_type,
+			namespace: string_type,
+			"metadata": {
+				"name": name,
+				"namespace": namespace,
+			},
+		},
 		# The cluster an Application's service entry is placed in, the hub reporting none.
 		clusterOf: {
 			service: any_type,
@@ -106,17 +108,25 @@ print(define_source(
 			}),
 		],
 		names: [
-			each(For("n", cue("{for p in _placed {\"\\(p.name)\": p.name}}")), n),
+			each(For("n", {
+				For("p", placed): {
+					key(fmt("{}", p_.name)): p_.name,
+				},
+			}), n),
 		],
 		clusters: [
-			each(For("c", cue("{for p in _placed {\"\\(p.cluster)\": p.cluster}}")), c),
+			each(For("c", {
+				For("p", placed): {
+					key(fmt("{}", p_.cluster)): p_.cluster,
+				},
+			}), c),
 		],
 		"output": {
 			"name": p.name,
 			"namespace": ns,
 			"phase": one_of("unknown").default(status.status),
 			"healthy": and_(gt(len_(services), 0), eq(len_([
-				each(Clause("for s in _services if !s.healthy"), s),
+				each(clauses(For("s", services), If(not_(s.healthy))), s),
 			]), 0)),
 			If(status.latestRevision.is_set()): {
 				"revision": status.latestRevision.name,
@@ -133,22 +143,24 @@ print(define_source(
 			},
 			"components": names,
 			"clusters": clusters,
-			"services": cue(r'''{
-	for n in _names {
-		"\(n)": {
-			healthy: len([for p in _placed if p.name == n if !p.healthy {p}]) == 0
-			clusters: {
-				for p in _placed if p.name == n {
-					"\(p.cluster)": {
-						healthy:   p.healthy
-						message:   p.message
-						namespace: p.namespace
-					}
-				}
-			}
-		}
-	}
-}'''),
+			"services": {
+				For("n", names): {
+					key(fmt("{}", n)): {
+						"healthy": eq(len_([
+							each(clauses(For("p", placed), If(eq(p_.name, n)), If(not_(p_.healthy))), p_),
+						]), 0),
+						"clusters": {
+							clauses(For("p", placed), If(eq(p_.name, n))): {
+								key(fmt("{}", p_.cluster)): {
+									"healthy": p_.healthy,
+									"message": p_.message,
+									"namespace": p_.namespace,
+								},
+							},
+						},
+					},
+				},
+			},
 		},
 	},
 ))

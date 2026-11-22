@@ -56,17 +56,16 @@ func Cpuscaler() ([]byte, error) {
 				}},
 			})},
 			// The spec fields of a HorizontalPodAutoscaler set from #ScaleParams.
-			{scaleSpec, sdk.Raw(`{
-	#params: _
-	scaleTargetRef: {
-		apiVersion: #params.targetAPIVersion.value
-		kind:       #params.targetKind.value
-		name:       context.name
-	}
-	minReplicas: #params.min.value
-	maxReplicas: #params.max.value
-	...
-}`)},
+			{scaleSpec, sdk.Open(sdk.Obj{
+				{params, sdk.AnyType},
+				{"scaleTargetRef", sdk.Obj{
+					{"apiVersion", params.Get("targetAPIVersion").Get("value")},
+					{"kind", params.Get("targetKind").Get("value")},
+					{"name", ctx.Get("name")},
+				}},
+				{"minReplicas", params.Get("min").Get("value")},
+				{"maxReplicas", params.Get("max").Get("value")},
+			})},
 			{sdk.Let("Autoscaler"), sdk.All(sdk.TraitSchema, sdk.Obj{
 				{"appliesTo", sdk.Arr{
 					"deployments.apps",

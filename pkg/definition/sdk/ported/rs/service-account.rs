@@ -13,6 +13,7 @@ pub fn service_account() -> String {
 	let account_ = local("account");
 	let cluster = local("cluster");
 	let clusterName = local("clusterName");
+	let granted = local("granted");
 	let namespaced = local("namespaced");
 	let p_ = local("p");
 	TraitDefinition {
@@ -93,10 +94,10 @@ pub fn service_account() -> String {
 			Let("clusterName") => fmt!("{}:{}", ctx().get("namespace"), account_.clone()),
 			Let("granted") => one_of!(arr![]).default(p("privileges")),
 			Let("cluster") => arr![
-				each(Clause("for p in granted if p.scope == \"cluster\""), p_.clone()),
+				each(clauses!(For("p", granted.clone()), If(eq(p_.get("scope"), "cluster"))), p_.clone()),
 			],
 			Let("namespaced") => arr![
-				each(Clause("for p in granted if p.scope == \"namespace\""), p_.clone()),
+				each(clauses!(For("p", granted.clone()), If(eq(p_.get("scope"), "namespace"))), p_.clone()),
 			],
 		},
 		description: "Specify serviceAccount for your workload which follows the pod spec in path 'spec.template'.".into(),

@@ -1,5 +1,5 @@
 // k8s-update-strategy, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, def, Doc, each, eq, For, If, intType, Let, local, ne, not, oneOf, optional, or, paramOf, paramRefs, patchStrategy, rawParam, stringType, t, usage } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, def, Doc, each, embed, eq, For, If, intType, Let, local, ne, not, oneOf, optional, or, paramOf, paramRefs, patchStrategy, rawParam, stringType, t, usage } from "../../ts/typed";
 import { defineTrait } from "../../ts/roles";
 
 const p = paramRefs();
@@ -22,7 +22,11 @@ console.log(defineTrait({
 	more: {
 		[Let("s")]: p.strategy,
 		[Let("target")]: p.targetKind,
-		[Let("rolling")]: all(rolling, cue("{if s.rollingStrategy != _|_ {s.rollingStrategy}}")),
+		[Let("rolling")]: all(rolling, {
+			[If(s.rollingStrategy.isSet())]: {
+				[embed()]: s.rollingStrategy,
+			},
+		}),
 	},
 	description: "Set k8s update strategy for Deployment/DaemonSet/StatefulSet",
 	alias: "",

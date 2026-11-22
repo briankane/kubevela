@@ -1,8 +1,8 @@
 """create-config, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
-from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, def_,
-                                     each, eq, local, ne, not_, object_type, or_, param_refs, parameter_schema,
-                                     params_schema, raw_param, string_type, workflow_step_schema)
+from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, any_type, call, context, cue, decl,
+                                     def_, each, eq, local, ne, not_, object_type, open_, or_, param_refs,
+                                     parameter_schema, params_schema, raw_param, string_type, workflow_step_schema)
 from vela_definitions.roles import define_workflow_step
 from vela_definitions.providers import ConfigCreateConfig
 
@@ -39,12 +39,11 @@ print(define_workflow_step(
 			"namespace": configNamespace,
 		}),
 		# The $params naming one config, from a step's params.
-		configRef: cue(r'''{
-	#params:   _
-	name:      #params.name.value
-	namespace: #params.namespace.value
-	...
-}'''),
+		configRef: open_({
+			params: any_type,
+			"name": params.name.value,
+			"namespace": params.namespace.value,
+		}),
 		Let("ConfigStep"): all_of(workflow_step_schema, {
 			"category": "Config Management",
 		}),

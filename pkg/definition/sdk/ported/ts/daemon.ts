@@ -1,6 +1,7 @@
 // daemon, generated from its CUE by structured.GenerateSDK.
-import { add, all, and, anyType, boolType, call, Clause, componentSchema, context, cue, decl, def, Doc, each, enumType, eq, fmt, For, ge, hidden, If, intType, labelAppComponent, labelAppComponentRevision, Let, listType, local, mapType, ne, not, oneOf, optional, or, orElse, paramOf, paramRefs, paramsSchema, patchKey, rawParam, stringType, t, usage } from "../../ts/typed";
+import { add, all, and, anyType, at, boolType, call, Clause, clauses, componentSchema, context, cue, decl, def, Doc, each, embed, enumType, eq, fmt, For, ge, hidden, If, intType, key, labelAppComponent, labelAppComponentRevision, labelAppName, len, Let, listType, local, lt, mapType, ne, not, oneOf, optional, or, orElse, paramOf, paramRefs, paramsSchema, patchKey, rawParam, stringType, t, usage } from "../../ts/typed";
 import { defineComponent } from "../../ts/roles";
+import { service } from "../../ts/kinds";
 import { strconv } from "../../ts/stdlib";
 
 const p = paramRefs();
@@ -18,11 +19,14 @@ const serviceProbe = def("ServiceProbe");
 const expose = def("expose");
 const kind = def("kind");
 const pod = hidden("Pod");
-const service = hidden("Service");
+const service_ = hidden("Service");
 const exposed = hidden("exposed");
 const pod_ = hidden("pod");
 const current = local("current");
 const desired = local("desired");
+const i = local("i");
+const j = local("j");
+const kind_ = local("kind");
 const legacy = local("legacy");
 const mounts = local("mounts");
 const observed = local("observed");
@@ -35,6 +39,9 @@ const type = local("type");
 const updated = local("updated");
 const v = local("v");
 const vi = local("vi");
+const vj = local("vj");
+const vm = local("vm");
+const volumesList = local("volumesList");
 
 console.log(defineComponent({
 	name: "daemon",
@@ -45,7 +52,13 @@ console.log(defineComponent({
 			params: podParams,
 			[Let("vm")]: p.volumeMounts,
 			[Let("mounts")]: [
-				each(Clause("for kind in [\"pvc\", \"configMap\", \"secret\", \"emptyDir\", \"hostPath\"] if vm != _|_ if vm[kind] != _|_ for v in vm[kind]"), {
+				each(clauses(For("kind", [
+					"pvc",
+					"configMap",
+					"secret",
+					"emptyDir",
+					"hostPath",
+				]), If(vm.isSet()), If(at(vm, kind_).isSet()), For("v", at(vm, kind_))), {
 					mountPath: v.mountPath,
 					[If(v.subPath.isSet())]: {
 						subPath: v.subPath,
@@ -60,13 +73,13 @@ console.log(defineComponent({
 				}),
 			],
 			[Let("volumesList")]: [
-				each(Clause("if vm != _|_ if vm.pvc != _|_ for v in vm.pvc"), {
+				each(clauses(If(vm.isSet()), If(vm.pvc.isSet()), For("v", vm.pvc)), {
 					name: v.name,
 					persistentVolumeClaim: {
 						claimName: v.claimName,
 					},
 				}),
-				each(Clause("if vm != _|_ if vm.configMap != _|_ for v in vm.configMap"), {
+				each(clauses(If(vm.isSet()), If(vm.configMap.isSet()), For("v", vm.configMap)), {
 					name: v.name,
 					configMap: {
 						defaultMode: v.defaultMode,
@@ -76,7 +89,7 @@ console.log(defineComponent({
 						},
 					},
 				}),
-				each(Clause("if vm != _|_ if vm.secret != _|_ for v in vm.secret"), {
+				each(clauses(If(vm.isSet()), If(vm.secret.isSet()), For("v", vm.secret)), {
 					name: v.name,
 					secret: {
 						defaultMode: v.defaultMode,
@@ -86,13 +99,13 @@ console.log(defineComponent({
 						},
 					},
 				}),
-				each(Clause("if vm != _|_ if vm.emptyDir != _|_ for v in vm.emptyDir"), {
+				each(clauses(If(vm.isSet()), If(vm.emptyDir.isSet()), For("v", vm.emptyDir)), {
 					name: v.name,
 					emptyDir: {
 						medium: v.medium,
 					},
 				}),
-				each(Clause("if vm != _|_ if vm.hostPath != _|_ for v in vm.hostPath"), {
+				each(clauses(If(vm.isSet()), If(vm.hostPath.isSet()), For("v", vm.hostPath)), {
 					name: v.name,
 					hostPath: {
 						path: v.path,
@@ -101,18 +114,20 @@ console.log(defineComponent({
 			],
 			// The first volume of each name wins.
 			[Let("podVolumes")]: [
-				each(Clause("for i, vi in volumesList if len([for j, vj in volumesList if j \u003c i \u0026\u0026 vj.name == vi.name {vj}]) == 0"), vi),
+				each(clauses(For("i, vi", volumesList), If(eq(len([
+					each(clauses(For("j, vj", volumesList), If(and(lt(j, i), eq(vj.name, vi.name)))), vj),
+				]), 0))), vi),
 			],
 			[Let("legacy")]: and(p.volumes.isSet(), not(p.volumeMounts.isSet())),
 			[pod_]: {
 				metadata: {
-					labels: cue(String.raw`{
-	if params.labels.value != _|_ {
-		params.labels.value
-	}
-	"app.oam.dev/name":      context.appName
-	"app.oam.dev/component": context.name
-}`),
+					labels: {
+						[If(p.labels.isSet())]: {
+							[embed()]: p.labels,
+						},
+						[labelAppName]: ctx.appName,
+						[labelAppComponent]: ctx.name,
+					},
 					[If(p.annotations.isSet())]: {
 						annotations: p.annotations,
 					},
@@ -220,7 +235,7 @@ console.log(defineComponent({
 		}),
 		// _Service is a long-running apps/v1 workload of kind #kind, its exposed ports
 		// published as the Service #expose.
-		[service]: all(pod, {
+		[service_]: all(pod, {
 			[kind]: stringType,
 			[expose]: stringType,
 			params: serviceParams,
@@ -249,7 +264,7 @@ console.log(defineComponent({
 				spec: {
 					containers: [
 						{
-							[Clause("if params.port.value != _|_ if params.ports.value == _|_")]: {
+							[clauses(If(p.port.isSet()), If(not(p.ports.isSet())))]: {
 								ports: [
 									{
 										containerPort: p.port,
@@ -265,21 +280,23 @@ console.log(defineComponent({
 				},
 			},
 			[exposed]: listType(anyType),
-			outputs: cue(String.raw`{
-	(#expose): {
-		when: len(_exposed) != 0
-		resource: k8s.#Service & {
-			apiVersion: "v1"
-			kind:       "Service"
-			metadata: name: context.name
-			spec: {
-				selector: "app.oam.dev/component": context.name
-				ports: _exposed
-				type:  params.exposeType.value
-			}
-		}
-	}
-}`),
+			outputs: {
+				[key(expose)]: {
+					when: ne(len(exposed), 0),
+					resource: all(cue("k8s.#Service"), service({
+						metadata: {
+							name: ctx.name,
+						},
+						spec: {
+							selector: {
+								[labelAppComponent]: ctx.name,
+							},
+							ports: exposed,
+							type: p.exposeType,
+						},
+					})),
+				},
+			},
 		}),
 		[probeBase]: {
 			[Doc(optional("exec"))]: usage("Instructions for assessing container health by executing a command. Either this attribute or the httpGet attribute or the tcpSocket attribute MUST be specified. This attribute is mutually exclusive with both the httpGet attribute and the tcpSocket attribute."),
@@ -314,16 +331,15 @@ console.log(defineComponent({
 			}),
 		},
 		// #ServiceProbe is the probe of a long-running container, which may name the host and scheme.
-		[serviceProbe]: cue(String.raw`{
-	#ProbeBase
-
-	// +usage=Instructions for assessing container health by executing an HTTP GET request. Either this attribute or the exec attribute or the tcpSocket attribute MUST be specified. This attribute is mutually exclusive with both the exec attribute and the tcpSocket attribute.
-	httpGet?: {
-		#HTTPGet
-		host?:   string
-		scheme?: *"HTTP" | string
-	}
-}`),
+		[serviceProbe]: {
+			[embed()]: probeBase,
+			[Doc(optional("httpGet"))]: usage("Instructions for assessing container health by executing an HTTP GET request. Either this attribute or the exec attribute or the tcpSocket attribute MUST be specified. This attribute is mutually exclusive with both the exec attribute and the tcpSocket attribute."),
+			[optional("httpGet")]: {
+				[embed()]: httpGet,
+				[optional("host")]: stringType,
+				[optional("scheme")]: stringType.default("HTTP"),
+			},
+		},
 		[env]: listType({
 			[Doc("name")]: usage("Environment variable name"),
 			name: stringType,
@@ -499,12 +515,12 @@ console.log(defineComponent({
 			},
 		}),
 	},
-	with: [service],
+	with: [service_],
 	more: {
 		[kind]: "DaemonSet",
 		[expose]: "webserviceExpose",
 		[Let("portList")]: [
-			each(Clause("if params.ports.value != _|_ for v in params.ports.value"), {
+			each(clauses(If(p.ports.isSet()), For("v", p.ports)), {
 				port: v.port,
 				expose: v.expose,
 				protocol: v.protocol,
@@ -529,7 +545,7 @@ console.log(defineComponent({
 			},
 		},
 		[exposed]: [
-			each(Clause("for p in portList if p.expose"), {
+			each(clauses(For("p", portList), If(p_.expose)), {
 				port: p_.port,
 				targetPort: p_.port,
 				protocol: p_.protocol,

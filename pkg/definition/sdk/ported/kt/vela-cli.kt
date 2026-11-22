@@ -7,6 +7,7 @@ import io.kubevela.definitions.providers.*
 private val stepLog = def("StepLog")
 private val succeeded = def("Succeeded")
 private val job_ = def("job")
+private val account = local("account")
 private val deDupVolumesArray = local("deDupVolumesArray")
 private val hostPaths = local("hostPaths")
 private val job__ = local("job")
@@ -20,7 +21,16 @@ fun velaCli(): String = defineWorkflowStep(
 	imports = listOf("vela/builtin", "vela/kube", "vela/util"),
 	helpers = obj(
 		// #Succeeded waits until the Job applied as job has a succeeded pod.
-		succeeded to cue("{\n\t#job: _\n\tbuiltin.#ConditionalWait & {\n\t\tif #job.\$returns.value.status != _|_ if #job.\$returns.value.status.succeeded != _|_ {\n\t\t\t\$params: continue: #job.\$returns.value.status.succeeded > 0\n\t\t}\n\t}\n}"),
+		succeeded to obj(
+			job_ to anyType,
+			embed() to all(BuiltinConditionalWait, obj(
+				clauses(If(job_["\$returns"]["value"]["status"].isSet()), If(job_["\$returns"]["value"]["status"]["succeeded"].isSet())) to obj(
+					"\$params" to obj(
+						"continue" to gt(job_["\$returns"]["value"]["status"]["succeeded"], 0),
+					),
+				),
+			)),
+		),
 		// #StepLog streams the logs of the pods labelled with the step's name.
 		stepLog to call(UtilLog, UtilLogParams(
 			source = As<Any?>(obj(
@@ -65,10 +75,10 @@ fun velaCli(): String = defineWorkflowStep(
 	)),
 	run = obj(
 		Let("secrets") to arr(
-			each(Clause("if params.storage.value != _|_ if params.storage.value.secret != _|_ for v in params.storage.value.secret"), v_),
+			each(clauses(If(p("storage").isSet()), If(p("storage")["secret"].isSet()), For("v", p("storage")["secret"])), v_),
 		),
 		Let("hostPaths") to arr(
-			each(Clause("if params.storage.value != _|_ if params.storage.value.hostPath != _|_ for v in params.storage.value.hostPath"), v_),
+			each(clauses(If(p("storage").isSet()), If(p("storage")["hostPath"].isSet()), For("v", p("storage")["hostPath"])), v_),
 		),
 		"mountsArray" to arr(
 			each(For("v", secrets), obj(
@@ -126,7 +136,7 @@ fun velaCli(): String = defineWorkflowStep(
 			))),
 		)),
 		"noAccount" to obj(
-			Clause("if account.\$returns.err != _|_ if strings.Contains(account.\$returns.err, \"not found\")") to obj(
+			clauses(If(account["\$returns"]["err"].isSet()), If(strings.contains(account["\$returns"]["err"], "not found"))) to obj(
 				"breakWorkflow" to call(BuiltinFail, BuiltinFailParams(
 					message = As<String>(fmt("service account {} not found in namespace {}: the vela-cli Job runs as it", p("serviceAccountName"), ctx["namespace"])),
 				)),
@@ -167,7 +177,7 @@ fun velaCli(): String = defineWorkflowStep(
 		)),
 		"log" to stepLog,
 		"fail" to obj(
-			Clause("if job.\$returns.value.status != _|_ if job.\$returns.value.status.failed != _|_") to obj(
+			clauses(If(job__["\$returns"]["value"]["status"].isSet()), If(job__["\$returns"]["value"]["status"]["failed"].isSet())) to obj(
 				If(gt(job__["\$returns"]["value"]["status"]["failed"], 2)) to obj(
 					"breakWorkflow" to call(BuiltinFail, BuiltinFailParams(
 						message = v<String>("failed to execute vela command"),

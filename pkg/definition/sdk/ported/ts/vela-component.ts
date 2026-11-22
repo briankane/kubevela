@@ -1,5 +1,5 @@
 // vela-component, generated from its CUE by structured.GenerateSDK.
-import { add, all, and, anyType, boolType, call, Clause, context, cue, decl, def, Doc, each, eq, firstOf, fmt, For, gt, hidden, If, len, Let, local, mapType, ne, not, oneOf, or, paramRefs, rawParam, sourceSchema, stringType, t } from "../../ts/typed";
+import { add, all, and, anyType, boolType, call, Clause, clauses, context, cue, decl, def, Doc, each, embed, eq, firstOf, fmt, For, gt, hidden, If, key, len, Let, local, mapType, ne, not, oneOf, or, paramRefs, rawParam, sourceSchema, stringType, t } from "../../ts/typed";
 import { defineSource } from "../../ts/roles";
 import { application } from "../../ts/kinds";
 import { strings } from "../../ts/stdlib";
@@ -22,8 +22,12 @@ const ns = hidden("ns");
 const services = hidden("services");
 const svc = hidden("svc");
 const traits = hidden("traits");
+const i = local("i");
+const j = local("j");
 const p_ = local("p");
 const s = local("s");
+const t_ = local("t");
+const u = local("u");
 
 console.log(defineSource({
 	name: "vela-component",
@@ -31,15 +35,15 @@ console.log(defineSource({
 	helpers: {
 		[applicationKind]: application({}),
 		// An Application by name and namespace, as kube.#Get takes it.
-		[application_]: cue(String.raw`{
-	#ApplicationKind
-	#name:      string
-	#namespace: string
-	metadata: {
-		name:      #name
-		namespace: #namespace
-	}
-}`),
+		[application_]: {
+			[embed()]: applicationKind,
+			[name]: stringType,
+			[namespace]: stringType,
+			metadata: {
+				name: name,
+				namespace: namespace,
+			},
+		},
 		// The cluster an Application's service entry is placed in, the hub reporting none.
 		[clusterOf]: {
 			[service]: anyType,
@@ -87,13 +91,13 @@ console.log(defineSource({
 		[cluster]: oneOf("local").default(p.cluster),
 		[services]: oneOf([]).default(app.$returns.status.services),
 		[named]: [
-			each(Clause("for s in _services if s.name == params.component.value"), {
+			each(clauses(For("s", services), If(eq(s.name, p.component))), {
 				cluster: cue("(#ClusterOf \u0026 {#service: s}).out"),
 				svc: s,
 			}),
 		],
 		[matches_]: [
-			each(Clause("for p in _named if p.cluster == _cluster"), p_),
+			each(clauses(For("p", named), If(eq(p_.cluster, cluster))), p_),
 		],
 		errs: [
 			each(If(eq(len(named), 0)), fmt`application ${ns}/${p.app} reports no component ${p.component}`),
@@ -113,16 +117,16 @@ console.log(defineSource({
 			namespace: oneOf(ns).default(svc.namespace),
 			// Keyed by type, so where a component carries two traits of one type the first wins:
 			// the guard emits an entry only at the first index of its type.
-			traits: cue(String.raw`{
-	for i, t in _traits if [for j, u in _traits if u.type == t.type {j}][0] == i {
-		"\(t.type)": {
-			healthy: t.healthy
-			pending: *t.pending | false
-			message: *t.message | ""
-			details: *t.details | {}
-		}
-	}
-}`),
+			traits: {
+				[clauses(For("i, t", traits), If(eq(firstOf(each(clauses(For("j, u", traits), If(eq(u.type, t_.type))), j)), i)))]: {
+					[key(fmt`${t_.type}`)]: {
+						healthy: t_.healthy,
+						pending: oneOf(false).default(t_.pending),
+						message: oneOf("").default(t_.message),
+						details: oneOf({}).default(t_.details),
+					},
+				},
+			},
 		},
 	},
 }));

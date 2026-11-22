@@ -1,10 +1,11 @@
 """storage, generated from its CUE by structured.GenerateSDK."""
-from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
-from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, add, all_of, and_, bool_type, call, context, cue,
-                                     decl, def_, each, eq, int_type, list_type, local, map_type, ne, not_, object_type,
-                                     one_of, optional, or_, or_else, param_of, param_refs, patch_key, raw_param,
-                                     string_type, trait_schema)
+from vela_definitions.core import boolean, cue_type, enum, fmt, integer, list_of, number, string
+from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, add, all_of, and_, at, bool_type, call, clauses,
+                                     context, cue, decl, def_, each, eq, int_type, key, list_type, local, map_type, ne,
+                                     not_, object_type, one_of, optional, or_, or_else, param_of, param_refs, patch_key,
+                                     raw_param, string_type, trait_schema)
 from vela_definitions.roles import define_trait
+from vela_definitions.kinds import config_map, persistent_volume_claim, secret
 from vela_definitions.stdlib import list_
 
 p = param_refs()
@@ -15,12 +16,15 @@ volumeSource = def_("VolumeSource")
 prefix = def_("prefix")
 v = def_("v")
 podTrait = local("PodTrait")
+configMaps = local("configMaps")
 emptyDirs = local("emptyDirs")
 hostPaths = local("hostPaths")
 k = local("k")
 mountOf = local("mountOf")
 pvcs = local("pvcs")
+secrets = local("secrets")
 v_ = local("v")
+vols = local("vols")
 
 print(define_trait(
 	"storage",
@@ -67,7 +71,7 @@ print(define_trait(
 				}),
 			],
 			[
-				each(Clause("for v in configMaps if v.mountPath != _|_"), {
+				each(clauses(For("v", configMaps), If(v_.mountPath.is_set())), {
 					"name": add("configmap-", v_.name),
 					"configMap": {
 						"defaultMode": v_.defaultMode,
@@ -79,7 +83,7 @@ print(define_trait(
 				}),
 			],
 			[
-				each(Clause("for v in secrets if v.mountPath != _|_"), {
+				each(clauses(For("v", secrets), If(v_.mountPath.is_set())), {
 					"name": add("secret-", v_.name),
 					"secret": {
 						"defaultMode": v_.defaultMode,
@@ -117,25 +121,25 @@ print(define_trait(
 			If(v.subPath.is_set()): {
 				"subPath": v.subPath,
 			},
-			Clause("if #v.readOnly != _|_ if #v.readOnly"): {
+			clauses(If(v.readOnly.is_set()), If(v.readOnly)): {
 				"readOnly": True,
 			},
 		},
 		Let("mounts"): list_.concat([
 			[
-				each(Clause("for v in pvcs if v.volumeMode == \"Filesystem\""), all_of(mountOf, {
+				each(clauses(For("v", pvcs), If(eq(v_.volumeMode, "Filesystem"))), all_of(mountOf, {
 					prefix: "pvc-",
 					v: v_,
 				})),
 			],
 			[
-				each(Clause("for v in configMaps if v.mountPath != _|_"), all_of(mountOf, {
+				each(clauses(For("v", configMaps), If(v_.mountPath.is_set())), all_of(mountOf, {
 					prefix: "configmap-",
 					v: v_,
 				})),
 			],
 			[
-				each(Clause("for v in secrets if v.mountPath != _|_"), all_of(mountOf, {
+				each(clauses(For("v", secrets), If(v_.mountPath.is_set())), all_of(mountOf, {
 					prefix: "secret-",
 					v: v_,
 				})),
@@ -156,7 +160,7 @@ print(define_trait(
 		# Each key fed to an environment variable, as [name, source, key].
 		Let("envKeys"): list_.concat([
 			[
-				each(Clause("for v in configMaps if v.mountToEnv != _|_"), [
+				each(clauses(For("v", configMaps), If(v_.mountToEnv.is_set())), [
 					v_.mountToEnv.envName,
 					"configMapKeyRef",
 					v_.name,
@@ -164,7 +168,7 @@ print(define_trait(
 				]),
 			],
 			[
-				each(Clause("for v in configMaps if v.mountToEnvs != _|_ for k in v.mountToEnvs"), [
+				each(clauses(For("v", configMaps), If(v_.mountToEnvs.is_set()), For("k", v_.mountToEnvs)), [
 					k.envName,
 					"configMapKeyRef",
 					v_.name,
@@ -172,7 +176,7 @@ print(define_trait(
 				]),
 			],
 			[
-				each(Clause("for v in secrets if v.mountToEnv != _|_"), [
+				each(clauses(For("v", secrets), If(v_.mountToEnv.is_set())), [
 					v_.mountToEnv.envName,
 					"secretKeyRef",
 					v_.name,
@@ -180,7 +184,7 @@ print(define_trait(
 				]),
 			],
 			[
-				each(Clause("for v in secrets if v.mountToEnvs != _|_ for k in v.mountToEnvs"), [
+				each(clauses(For("v", secrets), If(v_.mountToEnvs.is_set()), For("k", v_.mountToEnvs)), [
 					k.envName,
 					"secretKeyRef",
 					v_.name,
@@ -189,7 +193,7 @@ print(define_trait(
 			],
 		]),
 		Let("devices"): [
-			each(Clause("for v in pvcs if v.volumeMode == \"Block\""), {
+			each(clauses(For("v", pvcs), If(eq(v_.volumeMode, "Block"))), {
 				"name": add("pvc-", v_.name),
 				"devicePath": v_.mountPath,
 				If(v_.subPath.is_set()): {
@@ -286,7 +290,7 @@ print(define_trait(
 				"spec": {
 					Doc("volumes"): patch_key("name"),
 					"volumes": [
-						each(Clause("for i, v in vols if !list.Contains([for w in list.Slice(vols, 0, i) {w.name}], v.name)"), v_),
+						each(clauses(For("i, v", vols), If(cue("!list.Contains([for w in list.Slice(vols, 0, i) {w.name}], v.name)"))), v_),
 					],
 					"containers": cue(r'''[{
 	// +patchKey=name
@@ -301,40 +305,67 @@ print(define_trait(
 			},
 		},
 	},
-	outputs=cue(r'''{
-	for v in pvcs if v.mountOnly == false {
-		"pvc-\(v.name)": resource: {
-			apiVersion: "v1"
-			kind:       "PersistentVolumeClaim"
-			metadata: name: v.name
-			spec: {
-				accessModes: v.accessModes
-				volumeMode:  v.volumeMode
-				for k in ["volumeName", "storageClassName", "dataSourceRef", "dataSource", "selector"] if v[k] != _|_ {(k): v[k]}
-				resources: requests: storage: [if v.resources.requests.storage != _|_ {v.resources.requests.storage}, "8Gi"][0]
-				if v.resources.limits.storage != _|_ {
-					resources: limits: storage: v.resources.limits.storage
-				}
-			}
-		}
-	}
-	for v in configMaps if v.mountOnly == false {
-		"configmap-\(v.name)": resource: {
-			apiVersion: "v1"
-			kind:       "ConfigMap"
-			metadata: name: v.name
-			if v.data != _|_ {
-				data: v.data
-			}
-		}
-	}
-	for v in secrets if v.mountOnly == false {
-		"secret-\(v.name)": resource: {
-			apiVersion: "v1"
-			kind:       "Secret"
-			metadata: name: v.name
-			for k in ["data", "stringData"] if v[k] != _|_ {(k): v[k]}
-		}
-	}
-}'''),
+	outputs={
+		clauses(For("v", pvcs), If(eq(v_.mountOnly, False))): {
+			key(fmt("pvc-{}", v_.name)): {
+				"resource": persistent_volume_claim({
+					"metadata": {
+						"name": v_.name,
+					},
+					"spec": {
+						"accessModes": v_.accessModes,
+						"volumeMode": v_.volumeMode,
+						clauses(For("k", [
+							"volumeName",
+							"storageClassName",
+							"dataSourceRef",
+							"dataSource",
+							"selector",
+						]), If(at(v_, k).is_set())): {
+							key(k): at(v_, k),
+						},
+						"resources": {
+							"requests": {
+								"storage": or_else(v_.resources.requests.storage, "8Gi"),
+							},
+						},
+						If(v_.resources.limits.storage.is_set()): {
+							"resources": {
+								"limits": {
+									"storage": v_.resources.limits.storage,
+								},
+							},
+						},
+					},
+				}),
+			},
+		},
+		clauses(For("v", configMaps), If(eq(v_.mountOnly, False))): {
+			key(fmt("configmap-{}", v_.name)): {
+				"resource": config_map({
+					"metadata": {
+						"name": v_.name,
+					},
+					If(v_.data.is_set()): {
+						"data": v_.data,
+					},
+				}),
+			},
+		},
+		clauses(For("v", secrets), If(eq(v_.mountOnly, False))): {
+			key(fmt("secret-{}", v_.name)): {
+				"resource": secret({
+					"metadata": {
+						"name": v_.name,
+					},
+					clauses(For("k", [
+						"data",
+						"stringData",
+					]), If(at(v_, k).is_set())): {
+						key(k): at(v_, k),
+					},
+				}),
+			},
+		},
+	},
 ))

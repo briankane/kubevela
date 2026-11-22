@@ -13,6 +13,7 @@ private val service = def("service")
 private val host = local("host")
 private val k = local("k")
 private val lb = local("lb")
+private val rules = local("rules")
 private val v_ = local("v")
 
 /** pureIngress publishes pure-ingress. */
@@ -101,7 +102,7 @@ fun pureIngress(): String = defineTrait(
 	status = obj(
 		Let("lb") to ctx["outputs"]["ingress"]["status"]["loadBalancer"],
 		Let("rules") to ctx["outputs"]["ingress"]["spec"]["rules"],
-		Let("host") to firstOf(each(Clause("if rules != _|_ if len(rules) > 0 if rules[0].host != _|_"), cue("rules[0].host")), ""),
-		"message" to firstOf(each(If(not(lb["ingress"].isSet())), add(add("No loadBalancer found, visiting by using 'vela port-forward ", ctx["appName"]), " --route'\n")), each(Clause("if lb.ingress != _|_ if len(lb.ingress) > 0 if lb.ingress[0].ip != _|_"), add(add(add("Visiting URL: ", host), ", IP: "), cue("lb.ingress[0].ip"))), each(Clause("if lb.ingress != _|_ if len(lb.ingress) > 0"), add("Visiting URL: ", host))),
+		Let("host") to firstOf(each(clauses(If(rules.isSet()), If(gt(len(rules), 0)), If(cue("rules[0].host").isSet())), cue("rules[0].host")), ""),
+		"message" to firstOf(each(If(not(lb["ingress"].isSet())), add(add("No loadBalancer found, visiting by using 'vela port-forward ", ctx["appName"]), " --route'\n")), each(clauses(If(lb["ingress"].isSet()), If(gt(len(lb["ingress"]), 0)), If(cue("lb.ingress[0].ip").isSet())), add(add(add("Visiting URL: ", host), ", IP: "), cue("lb.ingress[0].ip"))), each(clauses(If(lb["ingress"].isSet()), If(gt(len(lb["ingress"]), 0))), add("Visiting URL: ", host))),
 	),
 )

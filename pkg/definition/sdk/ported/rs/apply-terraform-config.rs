@@ -6,6 +6,7 @@ use vela_definitions::providers::*;
 pub fn apply_terraform_config() -> String {
 	let namespacedRef = def("NamespacedRef");
 	let apply = local("apply");
+	let f = local("f");
 	WorkflowStepDefinition {
 		name: "apply-terraform-config",
 		imports: vec!["vela/builtin", "vela/kube"],
@@ -53,22 +54,31 @@ pub fn apply_terraform_config() -> String {
 						"name" => fmt!("{}-{}", ctx().get("name"), ctx().get("stepName")),
 						"namespace" => ctx().get("namespace"),
 					},
-					"spec" => cue(r#"{
-	deleteResource: params.deleteResource.value
-	variable:       params.variable.value
-	forceDelete:    params.forceDelete.value
-	for f in ["path", "remote", "hcl"] if params.source.value[f] != _|_ {
-		(f): params.source.value[f]
-	}
-	for f in ["providerRef", "jobEnv", "writeConnectionSecretToRef", "region"] if params[f].value != _|_ {
-		(f): params[f].value
-	}
-}"#),
+					"spec" => obj! {
+						"deleteResource" => p("deleteResource"),
+						"variable" => p("variable"),
+						"forceDelete" => p("forceDelete"),
+						clauses!(For("f", arr![
+							"path",
+							"remote",
+							"hcl",
+						]), If(at(p("source"), f.clone()).is_set())) => obj! {
+							key(f.clone()) => at(p("source"), f.clone()),
+						},
+						clauses!(For("f", arr![
+							"providerRef",
+							"jobEnv",
+							"writeConnectionSecretToRef",
+							"region",
+						]), If(cue("params[f].value").is_set())) => obj! {
+							key(f.clone()) => cue("params[f].value"),
+						},
+					},
 				}),
 				..Default::default()
 			}),
 			"check" => all!(BUILTIN_CONDITIONAL_WAIT, obj! {
-				Clause("if apply.$returns.value.status != _|_ if apply.$returns.value.status.apply != _|_") => obj! {
+				clauses!(If(apply.get("$returns").get("value").get("status").is_set()), If(apply.get("$returns").get("value").get("status").get("apply").is_set())) => obj! {
 					"$params" => obj! {
 						"continue" => eq(apply.get("$returns").get("value").get("status").get("apply").get("state"), "Available"),
 					},

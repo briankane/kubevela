@@ -43,6 +43,7 @@ func VelaApp() ([]byte, error) {
 	status := sdk.Hidden("status")
 	c := sdk.Local("c")
 	n := sdk.Local("n")
+	p_ := sdk.Local("p")
 	s := sdk.Local("s")
 	return sdk.SourceDefinition{
 		Name:    "vela-app",
@@ -50,15 +51,15 @@ func VelaApp() ([]byte, error) {
 		Helpers: sdk.Obj{
 			{applicationKind, sdk.NewApplication(sdk.Obj{})},
 			// An Application by name and namespace, as kube.#Get takes it.
-			{application, sdk.Raw(`{
-	#ApplicationKind
-	#name:      string
-	#namespace: string
-	metadata: {
-		name:      #name
-		namespace: #namespace
-	}
-}`)},
+			{application, sdk.Obj{
+				{sdk.Embed(), applicationKind},
+				{name, sdk.StringType},
+				{namespace, sdk.StringType},
+				{"metadata", sdk.Obj{
+					{"name", name},
+					{"namespace", namespace},
+				}},
+			}},
 			// The cluster an Application's service entry is placed in, the hub reporting none.
 			{clusterOf, sdk.Obj{
 				{service, sdk.AnyType},
@@ -123,17 +124,25 @@ func VelaApp() ([]byte, error) {
 				}),
 			}},
 			{names, sdk.Arr{
-				sdk.Each(sdk.For("n", sdk.Raw("{for p in _placed {\"\\(p.name)\": p.name}}")), n),
+				sdk.Each(sdk.For("n", sdk.Obj{
+					{sdk.For("p", placed), sdk.Obj{
+						{sdk.Key(sdk.Fmt("%v", p_.Get("name"))), p_.Get("name")},
+					}},
+				}), n),
 			}},
 			{clusters, sdk.Arr{
-				sdk.Each(sdk.For("c", sdk.Raw("{for p in _placed {\"\\(p.cluster)\": p.cluster}}")), c),
+				sdk.Each(sdk.For("c", sdk.Obj{
+					{sdk.For("p", placed), sdk.Obj{
+						{sdk.Key(sdk.Fmt("%v", p_.Get("cluster"))), p_.Get("cluster")},
+					}},
+				}), c),
 			}},
 			{"output", sdk.Obj{
 				{"name", sdk.P("name")},
 				{"namespace", ns},
 				{"phase", sdk.OneOf("unknown").Default(status.Get("status"))},
 				{"healthy", sdk.And(sdk.Gt(sdk.Len(services), 0), sdk.Eq(sdk.Len(sdk.Arr{
-					sdk.Each(sdk.Clause("for s in _services if !s.healthy"), s),
+					sdk.Each(sdk.Clauses(sdk.For("s", services), sdk.If(sdk.Not(s.Get("healthy")))), s),
 				}), 0))},
 				{sdk.If(status.Get("latestRevision").IsSet()), sdk.Obj{
 					{"revision", status.Get("latestRevision").Get("name")},
@@ -150,22 +159,24 @@ func VelaApp() ([]byte, error) {
 				}},
 				{"components", names},
 				{"clusters", clusters},
-				{"services", sdk.Raw(`{
-	for n in _names {
-		"\(n)": {
-			healthy: len([for p in _placed if p.name == n if !p.healthy {p}]) == 0
-			clusters: {
-				for p in _placed if p.name == n {
-					"\(p.cluster)": {
-						healthy:   p.healthy
-						message:   p.message
-						namespace: p.namespace
-					}
-				}
-			}
-		}
-	}
-}`)},
+				{"services", sdk.Obj{
+					{sdk.For("n", names), sdk.Obj{
+						{sdk.Key(sdk.Fmt("%v", n)), sdk.Obj{
+							{"healthy", sdk.Eq(sdk.Len(sdk.Arr{
+								sdk.Each(sdk.Clauses(sdk.For("p", placed), sdk.If(sdk.Eq(p_.Get("name"), n)), sdk.If(sdk.Not(p_.Get("healthy")))), p_),
+							}), 0)},
+							{"clusters", sdk.Obj{
+								{sdk.Clauses(sdk.For("p", placed), sdk.If(sdk.Eq(p_.Get("name"), n))), sdk.Obj{
+									{sdk.Key(sdk.Fmt("%v", p_.Get("cluster"))), sdk.Obj{
+										{"healthy", p_.Get("healthy")},
+										{"message", p_.Get("message")},
+										{"namespace", p_.Get("namespace")},
+									}},
+								}},
+							}},
+						}},
+					}},
+				}},
 			}},
 		},
 	}.Publish()

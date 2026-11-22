@@ -6,6 +6,7 @@ use vela_definitions::providers::*;
 pub fn request() -> String {
 	let duration = def("Duration");
 	let requestTimeout = def("RequestTimeout");
+	let f = local("f");
 	let req = local("req");
 	WorkflowStepDefinition {
 		name: "request",
@@ -44,18 +45,24 @@ pub fn request() -> String {
 		}).describe("The rate limiter of the request").optional(),
 		}).into(),
 		run: obj! {
-			"req" => call(HTTP_HTTP_DO, HttpHTTPDoParams {
-				method: p("method").into(),
-				url: p("url").into(),
-				request: cue(r#"{
-	if params.body.value != _|_ {
-		body: json.Marshal(params.body.value)
-	}
-	for f in ["header", "timeout", "headersFromSecret", "ratelimiter"] if params[f].value != _|_ {
-		(f): params[f].value
-	}
-}"#).into(),
-				..Default::default()
+			"req" => all!(HTTP_HTTP_DO, obj! {
+				"$params" => obj! {
+					"method" => p("method"),
+					"url" => p("url"),
+					"request" => obj! {
+						If(p("body").is_set()) => obj! {
+							"body" => json::marshal(p("body")),
+						},
+						clauses!(For("f", arr![
+							"header",
+							"timeout",
+							"headersFromSecret",
+							"ratelimiter",
+						]), If(cue("params[f].value").is_set())) => obj! {
+							key(f.clone()) => cue("params[f].value"),
+						},
+					},
+				},
 			}),
 			"wait" => all!(OP_CONDITIONAL_WAIT, obj! {
 				"continue" => req.get("$returns").is_set(),

@@ -1,5 +1,5 @@
 // collect-service-endpoints, generated from its CUE by structured.GenerateSDK.
-import { all, and, anyType, call, Clause, context, cue, decl, Doc, each, eq, fmt, For, gt, hidden, If, len, Let, listType, local, ne, not, oneOf, or, paramRefs, rawParam, t } from "../../ts/typed";
+import { all, and, anyType, call, Clause, clauses, context, cue, decl, Doc, each, embed, eq, fmt, For, gt, hidden, If, len, Let, listType, local, ne, not, oneOf, or, paramRefs, rawParam, t } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
 import { strconv } from "../../ts/stdlib";
 import { builtin, query } from "../../ts/providers";
@@ -10,9 +10,11 @@ const portStr = hidden("portStr");
 const collect = local("collect");
 const endpoint = local("endpoint");
 const ep = local("ep");
+const eps = local("eps");
 const eps_port_filtered = local("eps_port_filtered");
 const eps_port_name_filtered = local("eps_port_name_filtered");
 const outputs = local("outputs");
+const tmps = local("tmps");
 
 console.log(defineWorkflowStep({
 	name: "collect-service-endpoints",
@@ -49,7 +51,7 @@ console.log(defineWorkflowStep({
 			},
 			[If(p.portName.isSet())]: {
 				eps_port_name_filtered: [
-					each(Clause("for ep in collect.$returns.list if params.portName.value == ep.endpoint.portName"), ep),
+					each(clauses(For("ep", collect.$returns.list), If(eq(p.portName, ep.endpoint.portName))), ep),
 				],
 			},
 			eps_port_filtered: oneOf(listType(anyType)).default([]),
@@ -58,23 +60,25 @@ console.log(defineWorkflowStep({
 			},
 			[If(p.port.isSet())]: {
 				eps_port_filtered: [
-					each(Clause("for ep in eps_port_name_filtered if params.port.value == ep.endpoint.port"), ep),
+					each(clauses(For("ep", eps_port_name_filtered), If(eq(p.port, ep.endpoint.port))), ep),
 				],
 			},
 			eps: eps_port_filtered,
 			endpoints: oneOf(listType(anyType)).default([]),
 			[If(p.outer.isSet())]: {
-				tmps: cue(String.raw`[for ep in eps {
-	ep
-	if ep.endpoint.inner == _|_ {
-		outer: true
-	}
-	if ep.endpoint.inner != _|_ {
-		outer: !ep.endpoint.inner
-	}
-}]`),
+				tmps: [
+					each(For("ep", eps), {
+						[embed()]: ep,
+						[If(not(ep.endpoint.inner.isSet()))]: {
+							outer: true,
+						},
+						[If(ep.endpoint.inner.isSet())]: {
+							outer: not(ep.endpoint.inner),
+						},
+					}),
+				],
 				endpoints: [
-					each(Clause("for ep in tmps if (!params.outer.value || ep.outer)"), ep),
+					each(clauses(For("ep", tmps), If(or(not(p.outer), ep.outer))), ep),
 				],
 			},
 			[If(not(p.outer.isSet()))]: {

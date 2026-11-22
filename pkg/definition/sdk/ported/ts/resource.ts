@@ -1,5 +1,5 @@
 // resource, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, def, Doc, each, eq, firstOf, For, If, Let, listType, local, ne, not, numberType, oneOf, or, paramOf, paramRefs, patchKey, patchStrategy, rawParam, stringType, t, traitSchema, usage } from "../../ts/typed";
+import { all, and, call, Clause, clauses, context, cue, decl, def, Doc, each, eq, firstOf, For, If, Let, listType, local, ne, not, numberType, oneOf, or, paramOf, paramRefs, patchKey, patchStrategy, rawParam, stringType, t, traitSchema, usage } from "../../ts/typed";
 import { defineTrait } from "../../ts/roles";
 
 const p = paramRefs();
@@ -117,7 +117,7 @@ console.log(defineTrait({
 }).describe("Specify the resources in limits").optional(),
 	}),
 	patch: {
-		[Clause("if context.output.spec != _|_ if context.output.spec.template != _|_")]: {
+		[clauses(If(ctx.output.spec.isSet()), If(ctx.output.spec.template.isSet()))]: {
 			spec: {
 				template: {
 					spec: {
@@ -129,7 +129,7 @@ console.log(defineTrait({
 				},
 			},
 		},
-		[Clause("if context.output.spec != _|_ if context.output.spec.jobTemplate != _|_")]: {
+		[clauses(If(ctx.output.spec.isSet()), If(ctx.output.spec.jobTemplate.isSet()))]: {
 			spec: {
 				jobTemplate: {
 					spec: {

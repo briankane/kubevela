@@ -23,6 +23,7 @@ import (
 	"reflect"
 	"strconv"
 	"strings"
+	"sync/atomic"
 )
 
 // Def is a definition of any role, built as data: its spec is an Obj whose
@@ -165,6 +166,25 @@ func For(vars string, src any) string { return "$for " + vars + " in " + cueOf(s
 // "for v in x if v.on".
 func Clause(text string) string { return "$" + text }
 
+// Clauses is the key of fields under clauses one after another, each an If
+// or a For: Clauses(For("v", x), If(c)) is for each v of x where c holds.
+func Clauses(keys ...string) string {
+	q := make([]string, len(keys))
+	for i, k := range keys {
+		q[i] = strings.TrimPrefix(k, "$")
+	}
+	return "$" + strings.Join(q, " ")
+}
+
+// Key is the key of the field named by v, such as a variable's value.
+func Key(v any) string { return "$key " + cueOf(v) }
+
+var embeds atomic.Int64
+
+// Embed is the key of a value embedded in the object: the object is the
+// value, with its other fields added.
+func Embed() string { return "$embed " + strconv.FormatInt(embeds.Add(1), 10) }
+
 // Let is the key of a let the object's fields read.
 func Let(name string) string { return "$let " + name }
 
@@ -283,6 +303,9 @@ func OneOf(types ...any) Type { return Type{Obj{{"$oneOf", Arr(types)}}} }
 
 // Closed is the object type o with no fields but its own.
 func Closed(o any) Type { return Type{Obj{{"$closed", o}}} }
+
+// Open is the object o allowing any other field.
+func Open(o any) Type { return Type{Obj{{"$open", o}}} }
 
 // EnumType is one of values.
 func EnumType(values ...string) Type {

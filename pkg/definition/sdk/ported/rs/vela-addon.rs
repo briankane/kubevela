@@ -53,7 +53,7 @@ pub fn vela_addon() -> String {
 			found => gt(len(items.clone()), 0),
 			"output" => obj! {
 				"installed" => found.clone(),
-				"running" => first_of!(each(Clause("if _found if (*_items[0].status.status | \"\") == \"running\""), true), false),
+				"running" => first_of!(each(clauses!(If(found.clone()), If(eq(cue("(*_items[0].status.status | \"\")"), "running"))), true), false),
 				"app" => first_of!(each(If(found.clone()), cue("_items[0].metadata.name")), ""),
 				"namespace" => addonNamespace.clone(),
 			},

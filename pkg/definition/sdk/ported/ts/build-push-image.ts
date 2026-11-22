@@ -1,5 +1,5 @@
 // build-push-image, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, def, Doc, each, eq, fmt, For, If, Let, local, ne, not, oneOf, optional, or, paramOf, paramRefs, rawParam, stringType, t, usage } from "../../ts/typed";
+import { all, and, call, Clause, clauses, context, cue, decl, def, Doc, each, eq, fmt, For, If, Let, local, ne, not, oneOf, optional, or, paramOf, paramRefs, rawParam, stringType, t, usage } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
 import { pod } from "../../ts/kinds";
 import { strings } from "../../ts/stdlib";
@@ -83,11 +83,11 @@ console.log(defineWorkflowStep({
 								fmt`--destination=${p.image}`,
 								fmt`--verbosity=${p.verbosity}`,
 								each(If(p.platform.isSet()), fmt`--customPlatform=${p.platform}`),
-								each(Clause("if params.buildArgs.value != _|_ for arg in params.buildArgs.value"), fmt`--build-arg=${arg}`),
+								each(clauses(If(p.buildArgs.isSet()), For("arg", p.buildArgs)), fmt`--build-arg=${arg}`),
 							],
 							image: p.kanikoExecutor,
 							name: "kaniko",
-							[Clause("if creds != _|_ if creds.image != _|_")]: {
+							[clauses(If(creds.isSet()), If(creds.image.isSet()))]: {
 								volumeMounts: [
 									{
 										mountPath: "/kaniko/.docker/",
@@ -95,7 +95,7 @@ console.log(defineWorkflowStep({
 									},
 								],
 							},
-							[Clause("if creds != _|_ if creds.git != _|_")]: {
+							[clauses(If(creds.isSet()), If(creds.git.isSet()))]: {
 								env: [
 									{
 										name: "GIT_TOKEN",
@@ -110,7 +110,7 @@ console.log(defineWorkflowStep({
 							},
 						},
 					],
-					[Clause("if creds != _|_ if creds.image != _|_")]: {
+					[clauses(If(creds.isSet()), If(creds.image.isSet()))]: {
 						volumes: [
 							{
 								name: creds.image.name,

@@ -1,8 +1,8 @@
 """pure-ingress, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
-from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, add, all_of, and_, call, context, cue, decl, def_,
-                                     each, eq, first_of, int_type, local, lt, map_type, ne, not_, or_, param_refs,
-                                     parameter_schema, raw_param, string_type)
+from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, add, all_of, and_, call, clauses, context, cue,
+                                     decl, def_, each, eq, first_of, gt, int_type, len_, local, lt, map_type, ne, not_,
+                                     or_, param_refs, parameter_schema, raw_param, string_type)
 from vela_definitions.roles import define_trait
 
 p = param_refs()
@@ -17,6 +17,7 @@ service = def_("service")
 host = local("host")
 k = local("k")
 lb = local("lb")
+rules = local("rules")
 v = local("v")
 
 print(define_trait(
@@ -104,7 +105,7 @@ print(define_trait(
 	status={
 		Let("lb"): ctx.outputs.ingress.status.loadBalancer,
 		Let("rules"): ctx.outputs.ingress.spec.rules,
-		Let("host"): first_of(each(Clause("if rules != _|_ if len(rules) \u003e 0 if rules[0].host != _|_"), cue("rules[0].host")), ""),
-		"message": first_of(each(If(not_(lb.ingress.is_set())), add(add("No loadBalancer found, visiting by using 'vela port-forward ", ctx.appName), " --route'\n")), each(Clause("if lb.ingress != _|_ if len(lb.ingress) \u003e 0 if lb.ingress[0].ip != _|_"), add(add(add("Visiting URL: ", host), ", IP: "), cue("lb.ingress[0].ip"))), each(Clause("if lb.ingress != _|_ if len(lb.ingress) \u003e 0"), add("Visiting URL: ", host))),
+		Let("host"): first_of(each(clauses(If(rules.is_set()), If(gt(len_(rules), 0)), If(cue("rules[0].host").is_set())), cue("rules[0].host")), ""),
+		"message": first_of(each(If(not_(lb.ingress.is_set())), add(add("No loadBalancer found, visiting by using 'vela port-forward ", ctx.appName), " --route'\n")), each(clauses(If(lb.ingress.is_set()), If(gt(len_(lb.ingress), 0)), If(cue("lb.ingress[0].ip").is_set())), add(add(add("Visiting URL: ", host), ", IP: "), cue("lb.ingress[0].ip"))), each(clauses(If(lb.ingress.is_set()), If(gt(len_(lb.ingress), 0))), add("Visiting URL: ", host))),
 	},
 ))

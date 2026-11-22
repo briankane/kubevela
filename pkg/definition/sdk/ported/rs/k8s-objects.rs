@@ -4,6 +4,8 @@ use vela_definitions::*;
 /// k8s_objects publishes k8s-objects.
 pub fn k8s_objects() -> String {
 	let objects = local("Objects");
+	let i = local("i");
+	let v = local("v");
 	ComponentDefinition {
 		name: "k8s-objects",
 		helpers: Some(obj! {
@@ -16,18 +18,19 @@ pub fn k8s_objects() -> String {
 				},
 				"workload" => obj! {
 					"type" => "autodetects.core.oam.dev",
-					"resource" => cue(r#"{
-	if params.objects.value != _|_ if len(params.objects.value) > 0 {
-		params.objects.value[0]
-	}
-	...
-}"#),
+					"resource" => open(obj! {
+						clauses!(If(p("objects").is_set()), If(gt(len(p("objects")), 0))) => obj! {
+							embed() => at(p("objects"), 0),
+						},
+					}),
 				},
-				"outputs" => cue(r#"{
-	if params.objects.value != _|_ for i, v in params.objects.value if i > 0 {
-		"objects-\(i)": resource: v
-	}
-}"#),
+				"outputs" => obj! {
+					clauses!(If(p("objects").is_set()), For("i, v", p("objects")), If(gt(i.clone(), 0))) => obj! {
+						key(fmt!("objects-{}", i.clone())) => obj! {
+							"resource" => v.clone(),
+						},
+					},
+				},
 			}),
 		}.into_value()),
 		with: vec![objects.clone().into_value()],

@@ -14,14 +14,16 @@ pub fn restart_workflow() -> String {
 		imports: vec!["vela/builtin", "vela/kube"],
 		helpers: Some(obj! {
 			// #Succeeded waits until the Job applied as job has a succeeded pod.
-			succeeded => cue(r#"{
-	#job: _
-	builtin.#ConditionalWait & {
-		if #job.$returns.value.status != _|_ if #job.$returns.value.status.succeeded != _|_ {
-			$params: continue: #job.$returns.value.status.succeeded > 0
-		}
-	}
-}"#),
+			succeeded => obj! {
+				job_ => any_type(),
+				embed() => all!(BUILTIN_CONDITIONAL_WAIT, obj! {
+					clauses!(If(job_.get("$returns").get("value").get("status").is_set()), If(job_.get("$returns").get("value").get("status").get("succeeded").is_set())) => obj! {
+						"$params" => obj! {
+							"continue" => gt(job_.get("$returns").get("value").get("status").get("succeeded"), 0),
+						},
+					},
+				}),
+			},
 		}.into_value()),
 		description: "Schedule the current Application's workflow to restart at a specific time, after a duration, or at recurring intervals".into(),
 		category: "Workflow Control".into(),
@@ -33,7 +35,11 @@ pub fn restart_workflow() -> String {
 		}).into(),
 		run: obj! {
 			paramCount => len(arr![
-				each(Clause("for k in [\"at\", \"after\", \"every\"] if params[k].value != _|_"), 1),
+				each(clauses!(For("k", arr![
+					"at",
+					"after",
+					"every",
+				]), If(cue("params[k].value").is_set())), 1),
 			]),
 			If(ne(paramCount.clone(), 1)) => obj! {
 				"validateParams" => call(BUILTIN_FAIL, BuiltinFailParams {

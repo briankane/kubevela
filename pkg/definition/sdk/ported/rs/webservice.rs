@@ -18,11 +18,14 @@ pub fn webservice() -> String {
 	let kind = def("kind");
 	let pod = hidden("Pod");
 	let routed = hidden("Routed");
-	let service = hidden("Service");
+	let service_ = hidden("Service");
 	let exposed = hidden("exposed");
 	let pod_ = hidden("pod");
 	let auto = local("auto");
 	let disabled = local("disabled");
+	let i = local("i");
+	let j = local("j");
+	let kind_ = local("kind");
 	let legacy = local("legacy");
 	let mounts = local("mounts");
 	let observed = local("observed");
@@ -37,6 +40,9 @@ pub fn webservice() -> String {
 	let updated = local("updated");
 	let v = local("v");
 	let vi = local("vi");
+	let vj = local("vj");
+	let vm = local("vm");
+	let volumesList = local("volumesList");
 	ComponentDefinition {
 		name: "webservice",
 		imports: vec!["vela/k8s"],
@@ -46,7 +52,13 @@ pub fn webservice() -> String {
 				"params" => podParams.clone(),
 				Let("vm") => p("volumeMounts"),
 				Let("mounts") => arr![
-					each(Clause("for kind in [\"pvc\", \"configMap\", \"secret\", \"emptyDir\", \"hostPath\"] if vm != _|_ if vm[kind] != _|_ for v in vm[kind]"), obj! {
+					each(clauses!(For("kind", arr![
+						"pvc",
+						"configMap",
+						"secret",
+						"emptyDir",
+						"hostPath",
+					]), If(vm.clone().is_set()), If(at(vm.clone(), kind_.clone()).is_set()), For("v", at(vm.clone(), kind_.clone()))), obj! {
 						"mountPath" => v.get("mountPath"),
 						If(v.get("subPath").is_set()) => obj! {
 							"subPath" => v.get("subPath"),
@@ -61,13 +73,13 @@ pub fn webservice() -> String {
 					}),
 				],
 				Let("volumesList") => arr![
-					each(Clause("if vm != _|_ if vm.pvc != _|_ for v in vm.pvc"), obj! {
+					each(clauses!(If(vm.clone().is_set()), If(vm.get("pvc").is_set()), For("v", vm.get("pvc"))), obj! {
 						"name" => v.get("name"),
 						"persistentVolumeClaim" => obj! {
 							"claimName" => v.get("claimName"),
 						},
 					}),
-					each(Clause("if vm != _|_ if vm.configMap != _|_ for v in vm.configMap"), obj! {
+					each(clauses!(If(vm.clone().is_set()), If(vm.get("configMap").is_set()), For("v", vm.get("configMap"))), obj! {
 						"name" => v.get("name"),
 						"configMap" => obj! {
 							"defaultMode" => v.get("defaultMode"),
@@ -77,7 +89,7 @@ pub fn webservice() -> String {
 							},
 						},
 					}),
-					each(Clause("if vm != _|_ if vm.secret != _|_ for v in vm.secret"), obj! {
+					each(clauses!(If(vm.clone().is_set()), If(vm.get("secret").is_set()), For("v", vm.get("secret"))), obj! {
 						"name" => v.get("name"),
 						"secret" => obj! {
 							"defaultMode" => v.get("defaultMode"),
@@ -87,13 +99,13 @@ pub fn webservice() -> String {
 							},
 						},
 					}),
-					each(Clause("if vm != _|_ if vm.emptyDir != _|_ for v in vm.emptyDir"), obj! {
+					each(clauses!(If(vm.clone().is_set()), If(vm.get("emptyDir").is_set()), For("v", vm.get("emptyDir"))), obj! {
 						"name" => v.get("name"),
 						"emptyDir" => obj! {
 							"medium" => v.get("medium"),
 						},
 					}),
-					each(Clause("if vm != _|_ if vm.hostPath != _|_ for v in vm.hostPath"), obj! {
+					each(clauses!(If(vm.clone().is_set()), If(vm.get("hostPath").is_set()), For("v", vm.get("hostPath"))), obj! {
 						"name" => v.get("name"),
 						"hostPath" => obj! {
 							"path" => v.get("path"),
@@ -102,18 +114,20 @@ pub fn webservice() -> String {
 				],
 				// The first volume of each name wins.
 				Let("podVolumes") => arr![
-					each(Clause("for i, vi in volumesList if len([for j, vj in volumesList if j < i && vj.name == vi.name {vj}]) == 0"), vi.clone()),
+					each(clauses!(For("i, vi", volumesList.clone()), If(eq(len(arr![
+						each(clauses!(For("j, vj", volumesList.clone()), If(and(lt(j.clone(), i.clone()), eq(vj.get("name"), vi.get("name"))))), vj.clone()),
+					]), 0))), vi.clone()),
 				],
 				Let("legacy") => and(p("volumes").is_set(), not(p("volumeMounts").is_set())),
 				pod_ => obj! {
 					"metadata" => obj! {
-						"labels" => cue(r#"{
-	if params.labels.value != _|_ {
-		params.labels.value
-	}
-	"app.oam.dev/name":      context.appName
-	"app.oam.dev/component": context.name
-}"#),
+						"labels" => obj! {
+							If(p("labels").is_set()) => obj! {
+								embed() => p("labels"),
+							},
+							LABEL_APP_NAME => ctx().get("appName"),
+							LABEL_APP_COMPONENT => ctx().get("name"),
+						},
 						If(p("annotations").is_set()) => obj! {
 							"annotations" => p("annotations"),
 						},
@@ -221,7 +235,7 @@ pub fn webservice() -> String {
 			}),
 			// _Service is a long-running apps/v1 workload of kind #kind, its exposed ports
 			// published as the Service #expose.
-			service => all!(pod.clone(), obj! {
+			service_ => all!(pod.clone(), obj! {
 				kind => string_type(),
 				expose => string_type(),
 				"params" => serviceParams.clone(),
@@ -250,7 +264,7 @@ pub fn webservice() -> String {
 					"spec" => obj! {
 						"containers" => arr![
 							obj! {
-								Clause("if params.port.value != _|_ if params.ports.value == _|_") => obj! {
+								clauses!(If(p("port").is_set()), If(not(p("ports").is_set()))) => obj! {
 									"ports" => arr![
 										obj! {
 											"containerPort" => p("port"),
@@ -266,24 +280,26 @@ pub fn webservice() -> String {
 					},
 				},
 				exposed => list_type(any_type()),
-				"outputs" => cue(r#"{
-	(#expose): {
-		when: len(_exposed) != 0
-		resource: k8s.#Service & {
-			apiVersion: "v1"
-			kind:       "Service"
-			metadata: name: context.name
-			spec: {
-				selector: "app.oam.dev/component": context.name
-				ports: _exposed
-				type:  params.exposeType.value
-			}
-		}
-	}
-}"#),
+				"outputs" => obj! {
+					key(expose.clone()) => obj! {
+						"when" => ne(len(exposed.clone()), 0),
+						"resource" => all!(cue("k8s.#Service"), service(obj! {
+							"metadata" => obj! {
+								"name" => ctx().get("name"),
+							},
+							"spec" => obj! {
+								"selector" => obj! {
+									LABEL_APP_COMPONENT => ctx().get("name"),
+								},
+								"ports" => exposed.clone(),
+								"type" => p("exposeType"),
+							},
+						})),
+					},
+				},
 			}),
 			// _Routed is a _Service whose ports may target another container port and pin a node port.
-			routed => all!(service.clone(), obj! {
+			routed => all!(service_.clone(), obj! {
 				"params" => obj! {
 					"ports" => obj! {
 						"type" => list_type(obj! {
@@ -313,7 +329,7 @@ pub fn webservice() -> String {
 					},
 				},
 				Let("portList") => arr![
-					each(Clause("if params.ports.value != _|_ for v in params.ports.value"), obj! {
+					each(clauses!(If(p("ports").is_set()), For("v", p("ports"))), obj! {
 						Let("target") => or_else(v.get("containerPort"), v.get("port")),
 						Let("auto") => add("port-", strconv::format_int(target.clone(), 10)),
 						"port" => v.get("port"),
@@ -321,7 +337,7 @@ pub fn webservice() -> String {
 						"targetPort" => target.clone(),
 						"protocol" => v.get("protocol"),
 						"name" => first_of!(each(If(v.get("name").is_set()), v.get("name")), each(If(ne(v.get("protocol"), "TCP")), add(add(auto.clone(), "-"), strings::to_lower(v.get("protocol")))), auto.clone()),
-						Clause("if v.nodePort != _|_ if params.exposeType.value == \"NodePort\"") => obj! {
+						clauses!(If(v.get("nodePort").is_set()), If(eq(p("exposeType"), "NodePort"))) => obj! {
 							"nodePort" => v.get("nodePort"),
 						},
 					}),
@@ -347,7 +363,7 @@ pub fn webservice() -> String {
 					},
 				},
 				exposed => arr![
-					each(Clause("for p in portList if p.expose"), obj! {
+					each(clauses!(For("p", portList.clone()), If(p_.get("expose"))), obj! {
 						"port" => p_.get("port"),
 						"targetPort" => p_.get("targetPort"),
 						"name" => p_.get("name"),
@@ -391,16 +407,15 @@ pub fn webservice() -> String {
 				}),
 			},
 			// #ServiceProbe is the probe of a long-running container, which may name the host and scheme.
-			serviceProbe => cue(r#"{
-	#ProbeBase
-
-	// +usage=Instructions for assessing container health by executing an HTTP GET request. Either this attribute or the exec attribute or the tcpSocket attribute MUST be specified. This attribute is mutually exclusive with both the exec attribute and the tcpSocket attribute.
-	httpGet?: {
-		#HTTPGet
-		host?:   string
-		scheme?: *"HTTP" | string
-	}
-}"#),
+			serviceProbe => obj! {
+				embed() => probeBase.clone(),
+				Doc(optional("httpGet")) => usage("Instructions for assessing container health by executing an HTTP GET request. Either this attribute or the exec attribute or the tcpSocket attribute MUST be specified. This attribute is mutually exclusive with both the exec attribute and the tcpSocket attribute."),
+				optional("httpGet") => obj! {
+					embed() => httpGet.clone(),
+					optional("host") => string_type(),
+					optional("scheme") => string_type().default("HTTP"),
+				},
+			},
 			env => list_type(obj! {
 				Doc("name") => usage("Environment variable name"),
 				"name" => string_type(),

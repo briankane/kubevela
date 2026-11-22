@@ -1,14 +1,18 @@
 """export-service, generated from its CUE by structured.GenerateSDK."""
-from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
+from vela_definitions.core import boolean, cue_type, enum, fmt, integer, list_of, number, string
 from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, each, eq,
-                                     list_type, local, ne, not_, or_, param_refs, raw_param, string_type)
+                                     key, list_type, local, ne, not_, or_, param_refs, raw_param, string_type)
 from vela_definitions.roles import define_workflow_step
 from vela_definitions.kinds import endpoints, service
-from vela_definitions.providers import OpGetPlacementsFromTopologyPolicies
+from vela_definitions.providers import KubeApply, KubeApplyParams, OpGetPlacementsFromTopologyPolicies
 
 p = param_refs()
 ctx = context()
+getPlacements = local("getPlacements")
 meta = local("meta")
+o = local("o")
+objects = local("objects")
+p_ = local("p")
 
 print(define_workflow_step(
 	"export-service",
@@ -75,17 +79,15 @@ print(define_workflow_step(
 				],
 			},
 		}),
-		"apply": cue(r'''{
-	for p in getPlacements.placements {
-		for o in objects {
-			"\(p.cluster)-\(o.kind)": kube.#Apply & {
-				$params: {
-					value:   o
-					cluster: p.cluster
-				}
-			}
-		}
-	}
-}'''),
+		"apply": {
+			For("p", getPlacements.placements): {
+				For("o", objects): {
+					key(fmt("{}-{}", p_.cluster, o.kind)): call(KubeApply, KubeApplyParams(
+						value=o,
+						cluster=p_.cluster,
+					)),
+				},
+			},
+		},
 	},
 ))

@@ -1,10 +1,11 @@
 """affinity, generated from its CUE by structured.GenerateSDK."""
-from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
-from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, any_type, call, context, cue, decl,
-                                     def_, each, enum_type, eq, int_type, list_type, local, map_type, ne, not_,
-                                     object_type, one_of, optional, or_, param_of, param_refs, patch_strategy,
-                                     raw_param, string_type, usage)
+from vela_definitions.core import boolean, cue_type, enum, fmt, integer, list_of, number, string
+from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, any_type, at, call, clauses,
+                                     context, cue, decl, def_, each, embed, enum_type, eq, int_type, key, list_type,
+                                     local, map_type, ne, not_, object_type, one_of, optional, or_, param_of,
+                                     param_refs, patch_strategy, raw_param, string_type, usage)
 from vela_definitions.roles import define_trait
+from vela_definitions.stdlib import list_
 
 p = param_refs()
 ctx = context()
@@ -17,9 +18,22 @@ podAffinityRules = def_("PodAffinityRules")
 podAffinityTerm = def_("PodAffinityTerm")
 skipScheduling = def_("SkipScheduling")
 rules = def_("rules")
+spec = def_("spec")
+c = local("c")
+components = local("components")
+f = local("f")
+given = local("given")
 k = local("k")
+name = local("name")
+o = local("o")
+p_ = local("p")
+params = local("params")
+passed = local("passed")
 podSpec = local("podSpec")
+scheduled = local("scheduled")
+t_ = local("t")
 type = local("type")
+v = local("v")
 
 print(define_trait(
 	"affinity",
@@ -73,13 +87,21 @@ print(define_trait(
 		podAffinity: {
 			rules: podAffinityRules,
 			If(rules.required.is_set()): {
-				"requiredDuringSchedulingIgnoredDuringExecution": cue(r'''[for k in #rules.required {
-	for f in ["labelSelector", "namespace", "namespaces"] if k[f] != _|_ {(f): k[f]}
-	topologyKey: k.topologyKey
-	if k.namespaceSelector != _|_ {
-		namespaceSelector: k.namespaceSelector
-	}
-}]'''),
+				"requiredDuringSchedulingIgnoredDuringExecution": [
+					each(For("k", rules.required), {
+						clauses(For("f", [
+							"labelSelector",
+							"namespace",
+							"namespaces",
+						]), If(at(k, f).is_set())): {
+							key(f): at(k, f),
+						},
+						"topologyKey": k.topologyKey,
+						If(k.namespaceSelector.is_set()): {
+							"namespaceSelector": k.namespaceSelector,
+						},
+					}),
+				],
 			},
 			If(rules.preferred.is_set()): {
 				"preferredDuringSchedulingIgnoredDuringExecution": [
@@ -93,7 +115,11 @@ print(define_trait(
 	},
 	more={
 		# The parameters the author set, which pass to the pod spec as they are.
-		Let("given"): cue("{for k, p in params if p.value != _|_ {(k): p.value}}"),
+		Let("given"): {
+			clauses(For("k, p", params), If(p_.value.is_set())): {
+				key(k): p_.value,
+			},
+		},
 		Let("passed"): [
 			"nodeSelector",
 			"affinity",
@@ -104,45 +130,75 @@ print(define_trait(
 		# Shared PodSpec scheduling fields. Applied to the primary workload via patch
 		# and to every auxiliary with a pod template via patchOutputs (helmchart
 		# helm-resource-N, etc.). Trait fields overlay chart values / prior specs.
-		Let("podSpec"): cue(r'''{
-	for k in passed if given[k] != _|_ {(k): given[k]}
-	if given.affinity == _|_ {
-		if given.podAffinity != _|_ {
-			affinity: podAffinity: #PodAffinity & {#rules: given.podAffinity}
-		}
-		if given.podAntiAffinity != _|_ {
-			affinity: podAntiAffinity: #PodAffinity & {#rules: given.podAntiAffinity}
-		}
-		if given.nodeAffinity != _|_ {
-			affinity: nodeAffinity: {
-				if given.nodeAffinity.required != _|_ {
-					requiredDuringSchedulingIgnoredDuringExecution: nodeSelectorTerms: [
-						for k in given.nodeAffinity.required.nodeSelectorTerms {
-							for f in ["matchExpressions", "matchFields"] if k[f] != _|_ {(f): k[f]}
-						}]
-				}
-				if given.nodeAffinity.preferred != _|_ {
-					preferredDuringSchedulingIgnoredDuringExecution: [
-						for k in given.nodeAffinity.preferred {
-							weight:     k.weight
-							preference: k.preference
-						}]
-				}
-			}
-		}
-	}
-	if given.tolerations != _|_ {
-		tolerations: [for k in given.tolerations {
-			for f in ["key", "effect", "value", "tolerationSeconds"] if k[f] != _|_ {(f): k[f]}
-			if k.operator != _|_ {
-				operator: "\(k.operator)"
-			}
-			if k.operator == _|_ {
-				operator: "equal"
-			}
-		}]
-	}
-}'''),
+		Let("podSpec"): {
+			clauses(For("k", passed), If(at(given, k).is_set())): {
+				key(k): at(given, k),
+			},
+			If(not_(given.affinity.is_set())): {
+				If(given.podAffinity.is_set()): {
+					"affinity": {
+						"podAffinity": all_of(podAffinity, {
+							rules: given.podAffinity,
+						}),
+					},
+				},
+				If(given.podAntiAffinity.is_set()): {
+					"affinity": {
+						"podAntiAffinity": all_of(podAffinity, {
+							rules: given.podAntiAffinity,
+						}),
+					},
+				},
+				If(given.nodeAffinity.is_set()): {
+					"affinity": {
+						"nodeAffinity": {
+							If(given.nodeAffinity.required.is_set()): {
+								"requiredDuringSchedulingIgnoredDuringExecution": {
+									"nodeSelectorTerms": [
+										each(For("k", given.nodeAffinity.required.nodeSelectorTerms), {
+											clauses(For("f", [
+												"matchExpressions",
+												"matchFields",
+											]), If(at(k, f).is_set())): {
+												key(f): at(k, f),
+											},
+										}),
+									],
+								},
+							},
+							If(given.nodeAffinity.preferred.is_set()): {
+								"preferredDuringSchedulingIgnoredDuringExecution": [
+									each(For("k", given.nodeAffinity.preferred), {
+										"weight": k.weight,
+										"preference": k.preference,
+									}),
+								],
+							},
+						},
+					},
+				},
+			},
+			If(given.tolerations.is_set()): {
+				"tolerations": [
+					each(For("k", given.tolerations), {
+						clauses(For("f", [
+							"key",
+							"effect",
+							"value",
+							"tolerationSeconds",
+						]), If(at(k, f).is_set())): {
+							key(f): at(k, f),
+						},
+						If(k.operator.is_set()): {
+							"operator": fmt("{}", k.operator),
+						},
+						If(not_(k.operator.is_set())): {
+							"operator": "equal",
+						},
+					}),
+				],
+			},
+		},
 		# PodSpec scheduling keys the trait may overlay; dropped from an embedded
 		# object before podSpec is applied so CUE does not conflict with prior values.
 		Let("schedKeys"): [
@@ -154,11 +210,13 @@ print(define_trait(
 			"topologySpreadConstraints",
 		],
 		# A pod spec with the scheduling keys replaced by the trait's.
-		Let("scheduled"): cue(r'''{
-	#spec: {...}
-	for k, v in #spec if !list.Contains(schedKeys, k) {(k): v}
-	podSpec
-}'''),
+		Let("scheduled"): {
+			spec: object_type,
+			clauses(For("k, v", spec), If(cue("!list.Contains(schedKeys, k)"))): {
+				key(k): v,
+			},
+			embed(): podSpec,
+		},
 		# For Application outputs (type: addon / type: module):
 		# 1) upsert this affinity trait onto each non-skipped component so child
 		#    workloads (webservice, helmchart, nested module, …) honor it;
@@ -166,71 +224,97 @@ print(define_trait(
 		#    pod template (module aux controllers).
 		Let("scheduleAppComponents"): {
 			"components": any_type,
-			"out": cue(r'''[
-	for c in components {
-		if (#SkipScheduling & {name: c.name, type: c.type}).skip {
-			c
-		}
-		if !(#SkipScheduling & {name: c.name, type: c.type}).skip {
-			{
-				// Preserve every ApplicationComponent field; only replace
-				// traits and (when present) properties.objects.
-				for k, v in c if k != "traits" && k != "properties" {(k): v}
-				if c.properties != _|_ {
-					properties: {
-						for k, v in c.properties if k != "objects" {(k): v}
-						if c.properties.objects != _|_ {
-							objects: [
-								for o in c.properties.objects {
-									if o.spec != _|_ && o.spec.template != _|_ && o.spec.template.spec != _|_ {
-										{
-											for k, v in o if k != "spec" {(k): v}
-											spec: {
-												for k, v in o.spec if k != "template" {(k): v}
-												template: {
-													for k, v in o.spec.template if k != "spec" {(k): v}
-													spec: scheduled & {#spec: o.spec.template.spec}
-												}
-											}
-										}
-									}
-									if o.spec != _|_ && o.spec.jobTemplate != _|_ && o.spec.jobTemplate.spec != _|_ && o.spec.jobTemplate.spec.template != _|_ && o.spec.jobTemplate.spec.template.spec != _|_ {
-										{
-											for k, v in o if k != "spec" {(k): v}
-											spec: {
-												for k, v in o.spec if k != "jobTemplate" {(k): v}
-												jobTemplate: {
-													for k, v in o.spec.jobTemplate if k != "spec" {(k): v}
-													spec: {
-														for k, v in o.spec.jobTemplate.spec if k != "template" {(k): v}
-														template: {
-															for k, v in o.spec.jobTemplate.spec.template if k != "spec" {(k): v}
-															spec: scheduled & {#spec: o.spec.jobTemplate.spec.template.spec}
-														}
-													}
-												}
-											}
-										}
-									}
-									if (o.spec == _|_ || o.spec.template == _|_ || o.spec.template.spec == _|_) && (o.spec == _|_ || o.spec.jobTemplate == _|_ || o.spec.jobTemplate.spec == _|_ || o.spec.jobTemplate.spec.template == _|_ || o.spec.jobTemplate.spec.template.spec == _|_) {
-										o
-									}
+			"out": [
+				each(For("c", components), {
+					If(cue("(#SkipScheduling \u0026 {name: c.name, type: c.type}).skip")): {
+						embed(): c,
+					},
+					If(not_(cue("(#SkipScheduling \u0026 {name: c.name, type: c.type}).skip"))): {
+						embed(): {
+							clauses(For("k, v", c), If(and_(ne(k, "traits"), ne(k, "properties")))): {
+								key(k): v,
+							},
+							If(c.properties.is_set()): {
+								"properties": {
+									clauses(For("k, v", c.properties), If(ne(k, "objects"))): {
+										key(k): v,
+									},
+									If(c.properties.objects.is_set()): {
+										"objects": [
+											each(For("o", c.properties.objects), {
+												If(and_(and_(o.spec.is_set(), o.spec.template.is_set()), o.spec.template.spec.is_set())): {
+													embed(): {
+														clauses(For("k, v", o), If(ne(k, "spec"))): {
+															key(k): v,
+														},
+														"spec": {
+															clauses(For("k, v", o.spec), If(ne(k, "template"))): {
+																key(k): v,
+															},
+															"template": {
+																clauses(For("k, v", o.spec.template), If(ne(k, "spec"))): {
+																	key(k): v,
+																},
+																"spec": all_of(scheduled, {
+																	spec: o.spec.template.spec,
+																}),
+															},
+														},
+													},
+												},
+												If(and_(and_(and_(and_(o.spec.is_set(), o.spec.jobTemplate.is_set()), o.spec.jobTemplate.spec.is_set()), o.spec.jobTemplate.spec.template.is_set()), o.spec.jobTemplate.spec.template.spec.is_set())): {
+													embed(): {
+														clauses(For("k, v", o), If(ne(k, "spec"))): {
+															key(k): v,
+														},
+														"spec": {
+															clauses(For("k, v", o.spec), If(ne(k, "jobTemplate"))): {
+																key(k): v,
+															},
+															"jobTemplate": {
+																clauses(For("k, v", o.spec.jobTemplate), If(ne(k, "spec"))): {
+																	key(k): v,
+																},
+																"spec": {
+																	clauses(For("k, v", o.spec.jobTemplate.spec), If(ne(k, "template"))): {
+																		key(k): v,
+																	},
+																	"template": {
+																		clauses(For("k, v", o.spec.jobTemplate.spec.template), If(ne(k, "spec"))): {
+																			key(k): v,
+																		},
+																		"spec": all_of(scheduled, {
+																			spec: o.spec.jobTemplate.spec.template.spec,
+																		}),
+																	},
+																},
+															},
+														},
+													},
+												},
+												If(and_(or_(or_(not_(o.spec.is_set()), not_(o.spec.template.is_set())), not_(o.spec.template.spec.is_set())), or_(or_(or_(or_(not_(o.spec.is_set()), not_(o.spec.jobTemplate.is_set())), not_(o.spec.jobTemplate.spec.is_set())), not_(o.spec.jobTemplate.spec.template.is_set())), not_(o.spec.jobTemplate.spec.template.spec.is_set())))): {
+													embed(): o,
+												},
+											}),
+										],
+									},
 								},
-							]
-						}
-					}
-				}
-				traits: list.Concat([
-					[if c.traits != _|_ for t in c.traits if t.type != "affinity" && t.type != "scheduling" {t}],
-					// Trait properties copied onto owned Application components (same
-					// fields the author set on this trait). Child components then apply
-					// scheduling when they render (webservice, helmchart, type: module, …).
-					[{type: "affinity", properties: given}],
-				])
-			}
-		}
-	},
-]'''),
+							},
+							"traits": list_.concat([
+								[
+									each(clauses(If(c.traits.is_set()), For("t", c.traits), If(and_(ne(t_.type, "affinity"), ne(t_.type, "scheduling")))), t_),
+								],
+								[
+									{
+										"type": "affinity",
+										"properties": given,
+									},
+								],
+							]),
+						},
+					},
+				}),
+			],
 		},
 		Doc("patch"): patch_strategy("jsonMergePatch"),
 		Doc("patchOutputs"): patch_strategy("jsonMergePatch"),
@@ -310,17 +394,37 @@ print(define_trait(
 	# Overlay the same fields onto every auxiliary that has a pod template
 	# (helmchart chart resources, CronJobs) and onto Application auxiliaries (rare).
 	# Named keys must match context.outputs.
-	patchOutputs=cue(r'''{
-	for name, o in context.outputs {
-		if o.spec != _|_ && o.spec.template != _|_ {
-			(name): spec: template: spec: podSpec
-		}
-		if o.spec != _|_ && o.spec.jobTemplate != _|_ && o.spec.jobTemplate.spec != _|_ && o.spec.jobTemplate.spec.template != _|_ {
-			(name): spec: jobTemplate: spec: template: spec: podSpec
-		}
-		if o.kind == "Application" && o.spec != _|_ && o.spec.components != _|_ {
-			(name): spec: components: (scheduleAppComponents & {components: o.spec.components}).out
-		}
-	}
-}'''),
+	patchOutputs={
+		For("name, o", ctx.outputs): {
+			If(and_(o.spec.is_set(), o.spec.template.is_set())): {
+				key(name): {
+					"spec": {
+						"template": {
+							"spec": podSpec,
+						},
+					},
+				},
+			},
+			If(and_(and_(and_(o.spec.is_set(), o.spec.jobTemplate.is_set()), o.spec.jobTemplate.spec.is_set()), o.spec.jobTemplate.spec.template.is_set())): {
+				key(name): {
+					"spec": {
+						"jobTemplate": {
+							"spec": {
+								"template": {
+									"spec": podSpec,
+								},
+							},
+						},
+					},
+				},
+			},
+			If(and_(and_(eq(o.kind, "Application"), o.spec.is_set()), o.spec.components.is_set())): {
+				key(name): {
+					"spec": {
+						"components": cue("(scheduleAppComponents \u0026 {components: o.spec.components}).out"),
+					},
+				},
+			},
+		},
+	},
 ))

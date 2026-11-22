@@ -1,8 +1,9 @@
 """resource, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
-from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, def_,
-                                     each, eq, first_of, list_type, local, ne, not_, number_type, one_of, or_, param_of,
-                                     param_refs, patch_key, patch_strategy, raw_param, string_type, trait_schema, usage)
+from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, clauses, context, cue, decl,
+                                     def_, each, eq, first_of, list_type, local, ne, not_, number_type, one_of, or_,
+                                     param_of, param_refs, patch_key, patch_strategy, raw_param, string_type,
+                                     trait_schema, usage)
 from vela_definitions.roles import define_trait
 
 p = param_refs()
@@ -120,7 +121,7 @@ print(define_trait(
 }).describe("Specify the resources in limits").optional(),
 	}),
 	patch={
-		Clause("if context.output.spec != _|_ if context.output.spec.template != _|_"): {
+		clauses(If(ctx.output.spec.is_set()), If(ctx.output.spec.template.is_set())): {
 			"spec": {
 				"template": {
 					"spec": {
@@ -132,7 +133,7 @@ print(define_trait(
 				},
 			},
 		},
-		Clause("if context.output.spec != _|_ if context.output.spec.jobTemplate != _|_"): {
+		clauses(If(ctx.output.spec.is_set()), If(ctx.output.spec.jobTemplate.is_set())): {
 			"spec": {
 				"jobTemplate": {
 					"spec": {

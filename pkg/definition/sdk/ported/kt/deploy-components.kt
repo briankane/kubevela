@@ -7,9 +7,12 @@ import io.kubevela.definitions.providers.*
 private val deliveryStep = local("DeliveryStep")
 private val loadedNames = hidden("loadedNames")
 private val missingComponents = hidden("missingComponents")
+private val comp = local("comp")
 private val components = local("components")
 private val entry = local("entry")
 private val name = local("name")
+private val p_ = local("p")
+private val placements = local("placements")
 
 /** deployComponents publishes deploy-components. */
 fun deployComponents(): String = defineWorkflowStep(
@@ -39,7 +42,7 @@ fun deployComponents(): String = defineWorkflowStep(
 			each(For("name, _", components["\$returns"]["value"]), name),
 		),
 		missingComponents to arr(
-			each(Clause("for entry in params.components.value if !list.Contains(_loadedNames, entry.name)"), entry["name"]),
+			each(clauses(For("entry", p("components")), If(cue("!list.Contains(_loadedNames, entry.name)"))), entry["name"]),
 		),
 		If(gt(len(missingComponents), 0)) to obj(
 			"validateComponents" to call(BuiltinFail, BuiltinFailParams(
@@ -47,7 +50,26 @@ fun deployComponents(): String = defineWorkflowStep(
 			)),
 		),
 		If(eq(len(missingComponents), 0)) to obj(
-			"deploy" to cue("{\n\t// \"comp\", not \"value\": \"value\" would shadow the \$params.value field below.\n\tfor name, comp in components.\$returns.value {\n\t\tfor entry in params.components.value if entry.name == name {\n\t\t\t\"\\(name)\": {\n\t\t\t\tplacements: multicluster.#GetPlacementsFromTopologyPolicies & {\n\t\t\t\t\t\$params: policies: entry.policies\n\t\t\t\t}\n\t\t\t\tapply: {\n\t\t\t\t\tfor p in placements.\$returns.placements {\n\t\t\t\t\t\t\"\\(p.cluster)-\\(p.namespace)\": oam.#ApplyComponent & {\n\t\t\t\t\t\t\t\$params: {\n\t\t\t\t\t\t\t\tvalue:     comp\n\t\t\t\t\t\t\t\tcluster:   p.cluster\n\t\t\t\t\t\t\t\tnamespace: p.namespace\n\t\t\t\t\t\t\t}\n\t\t\t\t\t\t}\n\t\t\t\t\t}\n\t\t\t\t}\n\t\t\t}\n\t\t}\n\t}\n}"),
+			"deploy" to obj(
+				For("name, comp", components["\$returns"]["value"]) to obj(
+					clauses(For("entry", p("components")), If(eq(entry["name"], name))) to obj(
+						key(fmt("{}", name)) to obj(
+							"placements" to call(MulticlusterGetPlacementsFromTopologyPolicies, MulticlusterGetPlacementsFromTopologyPoliciesParams(
+								policies = entry["policies"],
+							)),
+							"apply" to obj(
+								For("p", placements["\$returns"]["placements"]) to obj(
+									key(fmt("{}-{}", p_["cluster"], p_["namespace"])) to call(OamApplyComponent, OamApplyComponentParams(
+										value = comp,
+										cluster = p_["cluster"],
+										namespace = p_["namespace"],
+									)),
+								),
+							),
+						),
+					),
+				),
+			),
 		),
 	),
 )

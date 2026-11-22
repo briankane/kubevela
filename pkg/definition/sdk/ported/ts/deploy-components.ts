@@ -1,17 +1,20 @@
 // deploy-components, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, Doc, each, eq, fmt, For, gt, hidden, If, len, Let, listType, local, ne, not, or, paramOf, paramRefs, rawParam, stringType, t, usage, workflowStepSchema } from "../../ts/typed";
+import { all, and, call, Clause, clauses, context, cue, decl, Doc, each, eq, fmt, For, gt, hidden, If, key, len, Let, listType, local, ne, not, or, paramOf, paramRefs, rawParam, stringType, t, usage, workflowStepSchema } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
 import { strings } from "../../ts/stdlib";
-import { builtin, oam } from "../../ts/providers";
+import { builtin, multicluster, oam } from "../../ts/providers";
 
 const p = paramRefs();
 const ctx = context();
 const deliveryStep = local("DeliveryStep");
 const loadedNames = hidden("loadedNames");
 const missingComponents = hidden("missingComponents");
+const comp = local("comp");
 const components = local("components");
 const entry = local("entry");
 const name = local("name");
+const p_ = local("p");
+const placements = local("placements");
 
 console.log(defineWorkflowStep({
 	name: "deploy-components",
@@ -40,7 +43,7 @@ console.log(defineWorkflowStep({
 			each(For("name, _", components.$returns.value), name),
 		],
 		[missingComponents]: [
-			each(Clause("for entry in params.components.value if !list.Contains(_loadedNames, entry.name)"), entry.name),
+			each(clauses(For("entry", p.components), If(cue("!list.Contains(_loadedNames, entry.name)"))), entry.name),
 		],
 		[If(gt(len(missingComponents), 0))]: {
 			validateComponents: call(builtin.Fail, {
@@ -48,29 +51,26 @@ console.log(defineWorkflowStep({
 			}),
 		},
 		[If(eq(len(missingComponents), 0))]: {
-			deploy: cue(String.raw`{
-	// "comp", not "value": "value" would shadow the $params.value field below.
-	for name, comp in components.$returns.value {
-		for entry in params.components.value if entry.name == name {
-			"\(name)": {
-				placements: multicluster.#GetPlacementsFromTopologyPolicies & {
-					$params: policies: entry.policies
-				}
-				apply: {
-					for p in placements.$returns.placements {
-						"\(p.cluster)-\(p.namespace)": oam.#ApplyComponent & {
-							$params: {
-								value:     comp
-								cluster:   p.cluster
-								namespace: p.namespace
-							}
-						}
-					}
-				}
-			}
-		}
-	}
-}`),
+			deploy: {
+				[For("name, comp", components.$returns.value)]: {
+					[clauses(For("entry", p.components), If(eq(entry.name, name)))]: {
+						[key(fmt`${name}`)]: {
+							placements: call(multicluster.GetPlacementsFromTopologyPolicies, {
+								policies: entry.policies,
+							}),
+							apply: {
+								[For("p", placements.$returns.placements)]: {
+									[key(fmt`${p_.cluster}-${p_.namespace}`)]: call(oam.ApplyComponent, {
+										value: comp,
+										cluster: p_.cluster,
+										namespace: p_.namespace,
+									}),
+								},
+							},
+						},
+					},
+				},
+			},
 		},
 	},
 }));

@@ -1,5 +1,5 @@
 // worker, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, def, Doc, each, eq, fmt, For, ge, If, intType, labelAppComponent, labelAppName, Let, listType, local, ne, not, oneOf, optional, or, orElse, paramOf, paramRefs, rawParam, stringType, t, usage } from "../../ts/typed";
+import { all, and, call, Clause, clauses, context, cue, decl, def, Doc, each, eq, fmt, For, ge, If, intType, labelAppComponent, labelAppName, Let, listType, local, ne, not, oneOf, optional, or, orElse, paramOf, paramRefs, rawParam, stringType, t, usage } from "../../ts/typed";
 import { defineComponent } from "../../ts/roles";
 import { deployment } from "../../ts/kinds";
 
@@ -55,35 +55,35 @@ console.log(defineComponent({
 	},
 	more: {
 		[Let("mountsArray")]: [
-			each(Clause("if params.volumeMounts.value != _|_ \u0026\u0026 params.volumeMounts.value.pvc != _|_ for v in params.volumeMounts.value.pvc"), {
+			each(clauses(If(and(p.volumeMounts.isSet(), p.volumeMounts.pvc.isSet())), For("v", p.volumeMounts.pvc)), {
 				mountPath: v.mountPath,
 				[If(v.subPath.isSet())]: {
 					subPath: v.subPath,
 				},
 				name: v.name,
 			}),
-			each(Clause("if params.volumeMounts.value != _|_ \u0026\u0026 params.volumeMounts.value.configMap != _|_ for v in params.volumeMounts.value.configMap"), {
+			each(clauses(If(and(p.volumeMounts.isSet(), p.volumeMounts.configMap.isSet())), For("v", p.volumeMounts.configMap)), {
 				mountPath: v.mountPath,
 				[If(v.subPath.isSet())]: {
 					subPath: v.subPath,
 				},
 				name: v.name,
 			}),
-			each(Clause("if params.volumeMounts.value != _|_ \u0026\u0026 params.volumeMounts.value.secret != _|_ for v in params.volumeMounts.value.secret"), {
+			each(clauses(If(and(p.volumeMounts.isSet(), p.volumeMounts.secret.isSet())), For("v", p.volumeMounts.secret)), {
 				mountPath: v.mountPath,
 				[If(v.subPath.isSet())]: {
 					subPath: v.subPath,
 				},
 				name: v.name,
 			}),
-			each(Clause("if params.volumeMounts.value != _|_ \u0026\u0026 params.volumeMounts.value.emptyDir != _|_ for v in params.volumeMounts.value.emptyDir"), {
+			each(clauses(If(and(p.volumeMounts.isSet(), p.volumeMounts.emptyDir.isSet())), For("v", p.volumeMounts.emptyDir)), {
 				mountPath: v.mountPath,
 				[If(v.subPath.isSet())]: {
 					subPath: v.subPath,
 				},
 				name: v.name,
 			}),
-			each(Clause("if params.volumeMounts.value != _|_ \u0026\u0026 params.volumeMounts.value.hostPath != _|_ for v in params.volumeMounts.value.hostPath"), {
+			each(clauses(If(and(p.volumeMounts.isSet(), p.volumeMounts.hostPath.isSet())), For("v", p.volumeMounts.hostPath)), {
 				mountPath: v.mountPath,
 				[If(v.subPath.isSet())]: {
 					subPath: v.subPath,
@@ -92,13 +92,13 @@ console.log(defineComponent({
 			}),
 		],
 		[Let("volumesList")]: [
-			each(Clause("if params.volumeMounts.value != _|_ \u0026\u0026 params.volumeMounts.value.pvc != _|_ for v in params.volumeMounts.value.pvc"), {
+			each(clauses(If(and(p.volumeMounts.isSet(), p.volumeMounts.pvc.isSet())), For("v", p.volumeMounts.pvc)), {
 				name: v.name,
 				persistentVolumeClaim: {
 					claimName: v.claimName,
 				},
 			}),
-			each(Clause("if params.volumeMounts.value != _|_ \u0026\u0026 params.volumeMounts.value.configMap != _|_ for v in params.volumeMounts.value.configMap"), {
+			each(clauses(If(and(p.volumeMounts.isSet(), p.volumeMounts.configMap.isSet())), For("v", p.volumeMounts.configMap)), {
 				name: v.name,
 				configMap: {
 					defaultMode: v.defaultMode,
@@ -108,7 +108,7 @@ console.log(defineComponent({
 					},
 				},
 			}),
-			each(Clause("if params.volumeMounts.value != _|_ \u0026\u0026 params.volumeMounts.value.secret != _|_ for v in params.volumeMounts.value.secret"), {
+			each(clauses(If(and(p.volumeMounts.isSet(), p.volumeMounts.secret.isSet())), For("v", p.volumeMounts.secret)), {
 				name: v.name,
 				secret: {
 					defaultMode: v.defaultMode,
@@ -118,13 +118,13 @@ console.log(defineComponent({
 					},
 				},
 			}),
-			each(Clause("if params.volumeMounts.value != _|_ \u0026\u0026 params.volumeMounts.value.emptyDir != _|_ for v in params.volumeMounts.value.emptyDir"), {
+			each(clauses(If(and(p.volumeMounts.isSet(), p.volumeMounts.emptyDir.isSet())), For("v", p.volumeMounts.emptyDir)), {
 				name: v.name,
 				emptyDir: {
 					medium: v.medium,
 				},
 			}),
-			each(Clause("if params.volumeMounts.value != _|_ \u0026\u0026 params.volumeMounts.value.hostPath != _|_ for v in params.volumeMounts.value.hostPath"), {
+			each(clauses(If(and(p.volumeMounts.isSet(), p.volumeMounts.hostPath.isSet())), For("v", p.volumeMounts.hostPath)), {
 				name: v.name,
 				hostPath: {
 					path: v.path,

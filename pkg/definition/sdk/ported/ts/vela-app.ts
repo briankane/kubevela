@@ -1,5 +1,5 @@
 // vela-app, generated from its CUE by structured.GenerateSDK.
-import { all, and, anyType, boolType, call, Clause, context, cue, decl, def, Doc, each, eq, firstOf, For, gt, hidden, If, len, Let, listType, local, mapType, ne, not, oneOf, optional, or, paramRefs, rawParam, sourceSchema, stringType, t } from "../../ts/typed";
+import { all, and, anyType, boolType, call, Clause, clauses, context, cue, decl, def, Doc, each, embed, eq, firstOf, fmt, For, gt, hidden, If, key, len, Let, listType, local, mapType, ne, not, oneOf, optional, or, paramRefs, rawParam, sourceSchema, stringType, t } from "../../ts/typed";
 import { defineSource } from "../../ts/roles";
 import { application } from "../../ts/kinds";
 import { kube } from "../../ts/source";
@@ -22,6 +22,7 @@ const services = hidden("services");
 const status = hidden("status");
 const c = local("c");
 const n = local("n");
+const p_ = local("p");
 const s = local("s");
 
 console.log(defineSource({
@@ -30,15 +31,15 @@ console.log(defineSource({
 	helpers: {
 		[applicationKind]: application({}),
 		// An Application by name and namespace, as kube.#Get takes it.
-		[application_]: cue(String.raw`{
-	#ApplicationKind
-	#name:      string
-	#namespace: string
-	metadata: {
-		name:      #name
-		namespace: #namespace
-	}
-}`),
+		[application_]: {
+			[embed()]: applicationKind,
+			[name]: stringType,
+			[namespace]: stringType,
+			metadata: {
+				name: name,
+				namespace: namespace,
+			},
+		},
 		// The cluster an Application's service entry is placed in, the hub reporting none.
 		[clusterOf]: {
 			[service]: anyType,
@@ -103,17 +104,25 @@ console.log(defineSource({
 			}),
 		],
 		[names]: [
-			each(For("n", cue("{for p in _placed {\"\\(p.name)\": p.name}}")), n),
+			each(For("n", {
+				[For("p", placed)]: {
+					[key(fmt`${p_.name}`)]: p_.name,
+				},
+			}), n),
 		],
 		[clusters]: [
-			each(For("c", cue("{for p in _placed {\"\\(p.cluster)\": p.cluster}}")), c),
+			each(For("c", {
+				[For("p", placed)]: {
+					[key(fmt`${p_.cluster}`)]: p_.cluster,
+				},
+			}), c),
 		],
 		output: {
 			name: p.name,
 			namespace: ns,
 			phase: oneOf("unknown").default(status.status),
 			healthy: and(gt(len(services), 0), eq(len([
-				each(Clause("for s in _services if !s.healthy"), s),
+				each(clauses(For("s", services), If(not(s.healthy))), s),
 			]), 0)),
 			[If(status.latestRevision.isSet())]: {
 				revision: status.latestRevision.name,
@@ -130,22 +139,24 @@ console.log(defineSource({
 			},
 			components: names,
 			clusters: clusters,
-			services: cue(String.raw`{
-	for n in _names {
-		"\(n)": {
-			healthy: len([for p in _placed if p.name == n if !p.healthy {p}]) == 0
-			clusters: {
-				for p in _placed if p.name == n {
-					"\(p.cluster)": {
-						healthy:   p.healthy
-						message:   p.message
-						namespace: p.namespace
-					}
-				}
-			}
-		}
-	}
-}`),
+			services: {
+				[For("n", names)]: {
+					[key(fmt`${n}`)]: {
+						healthy: eq(len([
+							each(clauses(For("p", placed), If(eq(p_.name, n)), If(not(p_.healthy))), p_),
+						]), 0),
+						clusters: {
+							[clauses(For("p", placed), If(eq(p_.name, n)))]: {
+								[key(fmt`${p_.cluster}`)]: {
+									healthy: p_.healthy,
+									message: p_.message,
+									namespace: p_.namespace,
+								},
+							},
+						},
+					},
+				},
+			},
 		},
 	},
 }));

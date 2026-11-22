@@ -328,6 +328,17 @@ export function If(cond: unknown): string { return "$if " + cueOf(cond); }
 export function For(vars: string, src: unknown): string { return `$for ${vars} in ${cueOf(src)}`; }
 /** Clause is the key of fields under clauses written as CUE: "for v in x if v.on". */
 export function Clause(text: string): string { return "$" + text; }
+
+/** clauses is the key of fields under clauses one after another, each an If or a For. */
+export function clauses(...keys: string[]): string { return "$" + keys.map((k) => k.replace(/^\$/, "")).join(" "); }
+
+/** key is the key of the field named by v, such as a variable's value. */
+export function key(v: unknown): string { return "$key " + cueOf(v); }
+
+let embeds = 0;
+
+/** embed is the key of a value embedded in the object: the object is the value, with its other fields added. */
+export function embed(): string { return "$embed " + ++embeds; }
 /** Let is the key of a let the object's fields read. */
 export function Let(name: string): string { return "$let " + name; }
 /** Doc is the key of a field's doc comment, such as +patchKey=name. */
@@ -441,6 +452,9 @@ export function oneOf(...types: unknown[]): SchemaType { return new SchemaType({
 
 /** closed is the object type o with no fields but its own. */
 export function closed(o: unknown): SchemaType { return new SchemaType({ $closed: o }); }
+
+/** open is the object o allowing any other field. */
+export function open(o: unknown): SchemaType { return new SchemaType({ $open: o }); }
 
 /** enumType is one of values. */
 export function enumType(...values: string[]): SchemaType {

@@ -34,14 +34,16 @@ func RestartWorkflow() ([]byte, error) {
 		Imports: []string{"vela/builtin", "vela/kube"},
 		Helpers: sdk.Obj{
 			// #Succeeded waits until the Job applied as job has a succeeded pod.
-			{succeeded, sdk.Raw(`{
-	#job: _
-	builtin.#ConditionalWait & {
-		if #job.$returns.value.status != _|_ if #job.$returns.value.status.succeeded != _|_ {
-			$params: continue: #job.$returns.value.status.succeeded > 0
-		}
-	}
-}`)},
+			{succeeded, sdk.Obj{
+				{job, sdk.AnyType},
+				{sdk.Embed(), sdk.All(sdk.BuiltinConditionalWait, sdk.Obj{
+					{sdk.Clauses(sdk.If(job.Get("$returns").Get("value").Get("status").IsSet()), sdk.If(job.Get("$returns").Get("value").Get("status").Get("succeeded").IsSet())), sdk.Obj{
+						{"$params", sdk.Obj{
+							{"continue", sdk.Gt(job.Get("$returns").Get("value").Get("status").Get("succeeded"), 0)},
+						}},
+					}},
+				})},
+			}},
 		},
 		Description: "Schedule the current Application's workflow to restart at a specific time, after a duration, or at recurring intervals",
 		Category:    "Workflow Control",
@@ -53,7 +55,11 @@ func RestartWorkflow() ([]byte, error) {
 		}),
 		Run: sdk.Obj{
 			{paramCount, sdk.Len(sdk.Arr{
-				sdk.Each(sdk.Clause("for k in [\"at\", \"after\", \"every\"] if params[k].value != _|_"), 1),
+				sdk.Each(sdk.Clauses(sdk.For("k", sdk.Arr{
+					"at",
+					"after",
+					"every",
+				}), sdk.If(sdk.Raw("params[k].value").IsSet())), 1),
 			})},
 			{sdk.If(sdk.Ne(paramCount, 1)), sdk.Obj{
 				{"validateParams", sdk.Call(sdk.BuiltinFail, sdk.BuiltinFailParams{

@@ -4,6 +4,9 @@ use vela_definitions::providers::*;
 
 /// export_data publishes export-data.
 pub fn export_data() -> String {
+	let getPlacements = local("getPlacements");
+	let object = local("object");
+	let p_ = local("p");
 	WorkflowStepDefinition {
 		name: "export-data",
 		imports: vec!["vela/kube", "vela/op"],
@@ -46,16 +49,15 @@ pub fn export_data() -> String {
 					],
 				},
 			}),
-			"apply" => cue(r#"{
-	for p in getPlacements.placements {
-		(p.cluster): kube.#Apply & {
-			$params: {
-				value:   object
-				cluster: p.cluster
-			}
-		}
-	}
-}"#),
+			"apply" => obj! {
+				For("p", getPlacements.get("placements")) => obj! {
+					key(p_.get("cluster")) => call(KUBE_APPLY, KubeApplyParams {
+						value: object.clone().into(),
+						cluster: p_.get("cluster").into(),
+						..Default::default()
+					}),
+				},
+			},
 		}.into(),
 		..Default::default()
 	}

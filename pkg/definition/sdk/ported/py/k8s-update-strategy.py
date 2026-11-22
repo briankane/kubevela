@@ -1,8 +1,8 @@
 """k8s-update-strategy, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
 from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, def_,
-                                     each, eq, int_type, local, ne, not_, one_of, optional, or_, param_of, param_refs,
-                                     patch_strategy, raw_param, string_type, usage)
+                                     each, embed, eq, int_type, local, ne, not_, one_of, optional, or_, param_of,
+                                     param_refs, patch_strategy, raw_param, string_type, usage)
 from vela_definitions.roles import define_trait
 
 p = param_refs()
@@ -25,7 +25,11 @@ print(define_trait(
 	more={
 		Let("s"): p.strategy,
 		Let("target"): p.targetKind,
-		Let("rolling"): all_of(rolling, cue("{if s.rollingStrategy != _|_ {s.rollingStrategy}}")),
+		Let("rolling"): all_of(rolling, {
+			If(s.rollingStrategy.is_set()): {
+				embed(): s.rollingStrategy,
+			},
+		}),
 	},
 	description="Set k8s update strategy for Deployment/DaemonSet/StatefulSet",
 	alias="",

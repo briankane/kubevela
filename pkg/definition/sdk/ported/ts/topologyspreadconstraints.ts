@@ -1,11 +1,13 @@
 // topologyspreadconstraints, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, def, Doc, each, eq, For, If, intType, Let, listType, local, mapType, ne, not, oneOf, optional, or, paramOf, paramRefs, rawParam, stringType, t, traitSchema, usage } from "../../ts/typed";
+import { all, and, at, call, Clause, clauses, context, cue, decl, def, Doc, each, eq, For, If, intType, key, Let, listType, local, mapType, ne, not, oneOf, optional, or, paramOf, paramRefs, rawParam, stringType, t, traitSchema, usage } from "../../ts/typed";
 import { defineTrait } from "../../ts/roles";
 
 const p = paramRefs();
 const ctx = context();
 const labelSelector = def("LabelSelector");
 const podTrait = local("PodTrait");
+const k = local("k");
+const v = local("v");
 
 console.log(defineTrait({
 	name: "topologyspreadconstraints",
@@ -56,13 +58,22 @@ console.log(defineTrait({
 		spec: {
 			template: {
 				spec: {
-					topologySpreadConstraints: cue(String.raw`[for v in params.constraints.value {
-	maxSkew:           v.maxSkew
-	topologyKey:       v.topologyKey
-	whenUnsatisfiable: v.whenUnsatisfiable
-	labelSelector:     v.labelSelector
-	for k in ["nodeAffinityPolicy", "nodeTaintsPolicy", "minDomains", "matchLabelKeys"] if v[k] != _|_ {(k): v[k]}
-}]`),
+					topologySpreadConstraints: [
+						each(For("v", p.constraints), {
+							maxSkew: v.maxSkew,
+							topologyKey: v.topologyKey,
+							whenUnsatisfiable: v.whenUnsatisfiable,
+							labelSelector: v.labelSelector,
+							[clauses(For("k", [
+								"nodeAffinityPolicy",
+								"nodeTaintsPolicy",
+								"minDomains",
+								"matchLabelKeys",
+							]), If(at(v, k).isSet()))]: {
+								[key(k)]: at(v, k),
+							},
+						}),
+					],
 				},
 			},
 		},

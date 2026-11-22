@@ -34,6 +34,7 @@ func ServiceAccount() ([]byte, error) {
 	account_ := sdk.Local("account")
 	cluster := sdk.Local("cluster")
 	clusterName := sdk.Local("clusterName")
+	granted := sdk.Local("granted")
 	namespaced := sdk.Local("namespaced")
 	p_ := sdk.Local("p")
 	return sdk.TraitDefinition{
@@ -114,10 +115,10 @@ func ServiceAccount() ([]byte, error) {
 			{sdk.Let("clusterName"), sdk.Fmt("%v:%v", ctx.Get("namespace"), account_)},
 			{sdk.Let("granted"), sdk.OneOf(sdk.Arr{}).Default(sdk.P("privileges"))},
 			{sdk.Let("cluster"), sdk.Arr{
-				sdk.Each(sdk.Clause("for p in granted if p.scope == \"cluster\""), p_),
+				sdk.Each(sdk.Clauses(sdk.For("p", granted), sdk.If(sdk.Eq(p_.Get("scope"), "cluster"))), p_),
 			}},
 			{sdk.Let("namespaced"), sdk.Arr{
-				sdk.Each(sdk.Clause("for p in granted if p.scope == \"namespace\""), p_),
+				sdk.Each(sdk.Clauses(sdk.For("p", granted), sdk.If(sdk.Eq(p_.Get("scope"), "namespace"))), p_),
 			}},
 		},
 		Description:   "Specify serviceAccount for your workload which follows the pod spec in path 'spec.template'.",

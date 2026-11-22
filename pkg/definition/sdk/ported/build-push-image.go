@@ -99,11 +99,11 @@ func BuildPushImage() ([]byte, error) {
 									sdk.Fmt("--destination=%v", sdk.P("image")),
 									sdk.Fmt("--verbosity=%v", sdk.P("verbosity")),
 									sdk.Each(sdk.If(sdk.P("platform").IsSet()), sdk.Fmt("--customPlatform=%v", sdk.P("platform"))),
-									sdk.Each(sdk.Clause("if params.buildArgs.value != _|_ for arg in params.buildArgs.value"), sdk.Fmt("--build-arg=%v", arg)),
+									sdk.Each(sdk.Clauses(sdk.If(sdk.P("buildArgs").IsSet()), sdk.For("arg", sdk.P("buildArgs"))), sdk.Fmt("--build-arg=%v", arg)),
 								}},
 								{"image", sdk.P("kanikoExecutor")},
 								{"name", "kaniko"},
-								{sdk.Clause("if creds != _|_ if creds.image != _|_"), sdk.Obj{
+								{sdk.Clauses(sdk.If(creds.IsSet()), sdk.If(creds.Get("image").IsSet())), sdk.Obj{
 									{"volumeMounts", sdk.Arr{
 										sdk.Obj{
 											{"mountPath", "/kaniko/.docker/"},
@@ -111,7 +111,7 @@ func BuildPushImage() ([]byte, error) {
 										},
 									}},
 								}},
-								{sdk.Clause("if creds != _|_ if creds.git != _|_"), sdk.Obj{
+								{sdk.Clauses(sdk.If(creds.IsSet()), sdk.If(creds.Get("git").IsSet())), sdk.Obj{
 									{"env", sdk.Arr{
 										sdk.Obj{
 											{"name", "GIT_TOKEN"},
@@ -126,7 +126,7 @@ func BuildPushImage() ([]byte, error) {
 								}},
 							},
 						}},
-						{sdk.Clause("if creds != _|_ if creds.image != _|_"), sdk.Obj{
+						{sdk.Clauses(sdk.If(creds.IsSet()), sdk.If(creds.Get("image").IsSet())), sdk.Obj{
 							{"volumes", sdk.Arr{
 								sdk.Obj{
 									{"name", creds.Get("image").Get("name")},

@@ -27,11 +27,13 @@ func RefObjects() ([]byte, error) {
 	k8sObject := sdk.Definition("K8sObject")
 	objects := sdk.Local("Objects")
 	deployment := sdk.Local("deployment")
+	i := sdk.Local("i")
 	observed := sdk.Local("observed")
 	out := sdk.Local("out")
 	ready := sdk.Local("ready")
 	replicas := sdk.Local("replicas")
 	updated := sdk.Local("updated")
+	v := sdk.Local("v")
 	return sdk.ComponentDefinition{
 		Name: "ref-objects",
 		Helpers: sdk.Obj{
@@ -44,34 +46,34 @@ func RefObjects() ([]byte, error) {
 				}},
 				{"workload", sdk.Obj{
 					{"type", "autodetects.core.oam.dev"},
-					{"resource", sdk.Raw(`{
-	if params.objects.value != _|_ if len(params.objects.value) > 0 {
-		params.objects.value[0]
-	}
-	...
-}`)},
+					{"resource", sdk.Open(sdk.Obj{
+						{sdk.Clauses(sdk.If(sdk.P("objects").IsSet()), sdk.If(sdk.Gt(sdk.Len(sdk.P("objects")), 0))), sdk.Obj{
+							{sdk.Embed(), sdk.At(sdk.P("objects"), 0)},
+						}},
+					})},
 				}},
-				{"outputs", sdk.Raw(`{
-	if params.objects.value != _|_ for i, v in params.objects.value if i > 0 {
-		"objects-\(i)": resource: v
-	}
-}`)},
+				{"outputs", sdk.Obj{
+					{sdk.Clauses(sdk.If(sdk.P("objects").IsSet()), sdk.For("i, v", sdk.P("objects")), sdk.If(sdk.Gt(i, 0))), sdk.Obj{
+						{sdk.Key(sdk.Fmt("objects-%v", i)), sdk.Obj{
+							{"resource", v},
+						}},
+					}},
+				}},
 			})},
-			{k8sObject, sdk.Raw(`{
-	// +usage=The resource type for the Kubernetes objects
-	resource?: string
-	// +usage=The group name for the Kubernetes objects
-	group?: string
-	// +usage=If specified, fetch the Kubernetes objects with the name, exclusive to labelSelector
-	name?: string
-	// +usage=If specified, fetch the Kubernetes objects from the namespace. Otherwise, fetch from the application's namespace.
-	namespace?: string
-	// +usage=If specified, fetch the Kubernetes objects from the cluster. Otherwise, fetch from the local cluster.
-	cluster?: string
-	// +usage=If specified, fetch the Kubernetes objects according to the label selector, exclusive to name
-	labelSelector?: [string]: string
-	...
-}`)},
+			{k8sObject, sdk.Open(sdk.Obj{
+				{sdk.Doc(sdk.Optional("resource")), sdk.Usage("The resource type for the Kubernetes objects")},
+				{sdk.Optional("resource"), sdk.StringType},
+				{sdk.Doc(sdk.Optional("group")), sdk.Usage("The group name for the Kubernetes objects")},
+				{sdk.Optional("group"), sdk.StringType},
+				{sdk.Doc(sdk.Optional("name")), sdk.Usage("If specified, fetch the Kubernetes objects with the name, exclusive to labelSelector")},
+				{sdk.Optional("name"), sdk.StringType},
+				{sdk.Doc(sdk.Optional("namespace")), sdk.Usage("If specified, fetch the Kubernetes objects from the namespace. Otherwise, fetch from the application's namespace.")},
+				{sdk.Optional("namespace"), sdk.StringType},
+				{sdk.Doc(sdk.Optional("cluster")), sdk.Usage("If specified, fetch the Kubernetes objects from the cluster. Otherwise, fetch from the local cluster.")},
+				{sdk.Optional("cluster"), sdk.StringType},
+				{sdk.Doc(sdk.Optional("labelSelector")), sdk.Usage("If specified, fetch the Kubernetes objects according to the label selector, exclusive to name")},
+				{sdk.Optional("labelSelector"), sdk.MapType(sdk.StringType)},
+			})},
 		},
 		With:        []any{objects},
 		Description: "Ref-objects allow users to specify ref objects to use. Notice that this component type have special handle logic.",

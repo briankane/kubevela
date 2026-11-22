@@ -7,6 +7,7 @@ pub fn vela_cli() -> String {
 	let stepLog = def("StepLog");
 	let succeeded = def("Succeeded");
 	let job_ = def("job");
+	let account = local("account");
 	let deDupVolumesArray = local("deDupVolumesArray");
 	let hostPaths = local("hostPaths");
 	let job__ = local("job");
@@ -18,14 +19,16 @@ pub fn vela_cli() -> String {
 		imports: vec!["vela/builtin", "vela/kube", "vela/util"],
 		helpers: Some(obj! {
 			// #Succeeded waits until the Job applied as job has a succeeded pod.
-			succeeded => cue(r#"{
-	#job: _
-	builtin.#ConditionalWait & {
-		if #job.$returns.value.status != _|_ if #job.$returns.value.status.succeeded != _|_ {
-			$params: continue: #job.$returns.value.status.succeeded > 0
-		}
-	}
-}"#),
+			succeeded => obj! {
+				job_ => any_type(),
+				embed() => all!(BUILTIN_CONDITIONAL_WAIT, obj! {
+					clauses!(If(job_.get("$returns").get("value").get("status").is_set()), If(job_.get("$returns").get("value").get("status").get("succeeded").is_set())) => obj! {
+						"$params" => obj! {
+							"continue" => gt(job_.get("$returns").get("value").get("status").get("succeeded"), 0),
+						},
+					},
+				}),
+			},
 			// #StepLog streams the logs of the pods labelled with the step's name.
 			stepLog => call(UTIL_LOG, UtilLogParams {
 				source: as_val(obj! {
@@ -71,10 +74,10 @@ pub fn vela_cli() -> String {
 		}).into(),
 		run: obj! {
 			Let("secrets") => arr![
-				each(Clause("if params.storage.value != _|_ if params.storage.value.secret != _|_ for v in params.storage.value.secret"), v.clone()),
+				each(clauses!(If(p("storage").is_set()), If(p("storage").get("secret").is_set()), For("v", p("storage").get("secret"))), v.clone()),
 			],
 			Let("hostPaths") => arr![
-				each(Clause("if params.storage.value != _|_ if params.storage.value.hostPath != _|_ for v in params.storage.value.hostPath"), v.clone()),
+				each(clauses!(If(p("storage").is_set()), If(p("storage").get("hostPath").is_set()), For("v", p("storage").get("hostPath"))), v.clone()),
 			],
 			"mountsArray" => arr![
 				each(For("v", secrets.clone()), obj! {
@@ -133,7 +136,7 @@ pub fn vela_cli() -> String {
 				..Default::default()
 			}),
 			"noAccount" => obj! {
-				Clause("if account.$returns.err != _|_ if strings.Contains(account.$returns.err, \"not found\")") => obj! {
+				clauses!(If(account.get("$returns").get("err").is_set()), If(strings::contains(account.get("$returns").get("err"), "not found"))) => obj! {
 					"breakWorkflow" => call(BUILTIN_FAIL, BuiltinFailParams {
 						message: as_val(fmt!("service account {} not found in namespace {}: the vela-cli Job runs as it", p("serviceAccountName"), ctx().get("namespace"))),
 						..Default::default()
@@ -176,7 +179,7 @@ pub fn vela_cli() -> String {
 			}),
 			"log" => stepLog.clone(),
 			"fail" => obj! {
-				Clause("if job.$returns.value.status != _|_ if job.$returns.value.status.failed != _|_") => obj! {
+				clauses!(If(job__.get("$returns").get("value").get("status").is_set()), If(job__.get("$returns").get("value").get("status").get("failed").is_set())) => obj! {
 					If(gt(job__.get("$returns").get("value").get("status").get("failed"), 2)) => obj! {
 						"breakWorkflow" => call(BUILTIN_FAIL, BuiltinFailParams {
 							message: "failed to execute vela command".into(),

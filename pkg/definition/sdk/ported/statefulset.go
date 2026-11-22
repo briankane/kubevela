@@ -44,6 +44,9 @@ func Statefulset() ([]byte, error) {
 	pod_ := sdk.Hidden("pod")
 	auto := sdk.Local("auto")
 	disabled := sdk.Local("disabled")
+	i := sdk.Local("i")
+	j := sdk.Local("j")
+	kind_ := sdk.Local("kind")
 	legacy := sdk.Local("legacy")
 	mounts := sdk.Local("mounts")
 	observed := sdk.Local("observed")
@@ -58,6 +61,9 @@ func Statefulset() ([]byte, error) {
 	updated := sdk.Local("updated")
 	v := sdk.Local("v")
 	vi := sdk.Local("vi")
+	vj := sdk.Local("vj")
+	vm := sdk.Local("vm")
+	volumesList := sdk.Local("volumesList")
 	return sdk.ComponentDefinition{
 		Name:    "statefulset",
 		Imports: []string{"vela/k8s"},
@@ -67,7 +73,13 @@ func Statefulset() ([]byte, error) {
 				{"params", podParams},
 				{sdk.Let("vm"), sdk.P("volumeMounts")},
 				{sdk.Let("mounts"), sdk.Arr{
-					sdk.Each(sdk.Clause("for kind in [\"pvc\", \"configMap\", \"secret\", \"emptyDir\", \"hostPath\"] if vm != _|_ if vm[kind] != _|_ for v in vm[kind]"), sdk.Obj{
+					sdk.Each(sdk.Clauses(sdk.For("kind", sdk.Arr{
+						"pvc",
+						"configMap",
+						"secret",
+						"emptyDir",
+						"hostPath",
+					}), sdk.If(vm.IsSet()), sdk.If(sdk.At(vm, kind_).IsSet()), sdk.For("v", sdk.At(vm, kind_))), sdk.Obj{
 						{"mountPath", v.Get("mountPath")},
 						{sdk.If(v.Get("subPath").IsSet()), sdk.Obj{
 							{"subPath", v.Get("subPath")},
@@ -82,13 +94,13 @@ func Statefulset() ([]byte, error) {
 					}),
 				}},
 				{sdk.Let("volumesList"), sdk.Arr{
-					sdk.Each(sdk.Clause("if vm != _|_ if vm.pvc != _|_ for v in vm.pvc"), sdk.Obj{
+					sdk.Each(sdk.Clauses(sdk.If(vm.IsSet()), sdk.If(vm.Get("pvc").IsSet()), sdk.For("v", vm.Get("pvc"))), sdk.Obj{
 						{"name", v.Get("name")},
 						{"persistentVolumeClaim", sdk.Obj{
 							{"claimName", v.Get("claimName")},
 						}},
 					}),
-					sdk.Each(sdk.Clause("if vm != _|_ if vm.configMap != _|_ for v in vm.configMap"), sdk.Obj{
+					sdk.Each(sdk.Clauses(sdk.If(vm.IsSet()), sdk.If(vm.Get("configMap").IsSet()), sdk.For("v", vm.Get("configMap"))), sdk.Obj{
 						{"name", v.Get("name")},
 						{"configMap", sdk.Obj{
 							{"defaultMode", v.Get("defaultMode")},
@@ -98,7 +110,7 @@ func Statefulset() ([]byte, error) {
 							}},
 						}},
 					}),
-					sdk.Each(sdk.Clause("if vm != _|_ if vm.secret != _|_ for v in vm.secret"), sdk.Obj{
+					sdk.Each(sdk.Clauses(sdk.If(vm.IsSet()), sdk.If(vm.Get("secret").IsSet()), sdk.For("v", vm.Get("secret"))), sdk.Obj{
 						{"name", v.Get("name")},
 						{"secret", sdk.Obj{
 							{"defaultMode", v.Get("defaultMode")},
@@ -108,13 +120,13 @@ func Statefulset() ([]byte, error) {
 							}},
 						}},
 					}),
-					sdk.Each(sdk.Clause("if vm != _|_ if vm.emptyDir != _|_ for v in vm.emptyDir"), sdk.Obj{
+					sdk.Each(sdk.Clauses(sdk.If(vm.IsSet()), sdk.If(vm.Get("emptyDir").IsSet()), sdk.For("v", vm.Get("emptyDir"))), sdk.Obj{
 						{"name", v.Get("name")},
 						{"emptyDir", sdk.Obj{
 							{"medium", v.Get("medium")},
 						}},
 					}),
-					sdk.Each(sdk.Clause("if vm != _|_ if vm.hostPath != _|_ for v in vm.hostPath"), sdk.Obj{
+					sdk.Each(sdk.Clauses(sdk.If(vm.IsSet()), sdk.If(vm.Get("hostPath").IsSet()), sdk.For("v", vm.Get("hostPath"))), sdk.Obj{
 						{"name", v.Get("name")},
 						{"hostPath", sdk.Obj{
 							{"path", v.Get("path")},
@@ -123,18 +135,20 @@ func Statefulset() ([]byte, error) {
 				}},
 				// The first volume of each name wins.
 				{sdk.Let("podVolumes"), sdk.Arr{
-					sdk.Each(sdk.Clause("for i, vi in volumesList if len([for j, vj in volumesList if j < i && vj.name == vi.name {vj}]) == 0"), vi),
+					sdk.Each(sdk.Clauses(sdk.For("i, vi", volumesList), sdk.If(sdk.Eq(sdk.Len(sdk.Arr{
+						sdk.Each(sdk.Clauses(sdk.For("j, vj", volumesList), sdk.If(sdk.And(sdk.Lt(j, i), sdk.Eq(vj.Get("name"), vi.Get("name"))))), vj),
+					}), 0))), vi),
 				}},
 				{sdk.Let("legacy"), sdk.And(sdk.P("volumes").IsSet(), sdk.Not(sdk.P("volumeMounts").IsSet()))},
 				{pod_, sdk.Obj{
 					{"metadata", sdk.Obj{
-						{"labels", sdk.Raw(`{
-	if params.labels.value != _|_ {
-		params.labels.value
-	}
-	"app.oam.dev/name":      context.appName
-	"app.oam.dev/component": context.name
-}`)},
+						{"labels", sdk.Obj{
+							{sdk.If(sdk.P("labels").IsSet()), sdk.Obj{
+								{sdk.Embed(), sdk.P("labels")},
+							}},
+							{sdk.LabelAppName, ctx.Get("appName")},
+							{sdk.LabelAppComponent, ctx.Get("name")},
+						}},
 						{sdk.If(sdk.P("annotations").IsSet()), sdk.Obj{
 							{"annotations", sdk.P("annotations")},
 						}},
@@ -271,7 +285,7 @@ func Statefulset() ([]byte, error) {
 					{"spec", sdk.Obj{
 						{"containers", sdk.Arr{
 							sdk.Obj{
-								{sdk.Clause("if params.port.value != _|_ if params.ports.value == _|_"), sdk.Obj{
+								{sdk.Clauses(sdk.If(sdk.P("port").IsSet()), sdk.If(sdk.Not(sdk.P("ports").IsSet()))), sdk.Obj{
 									{"ports", sdk.Arr{
 										sdk.Obj{
 											{"containerPort", sdk.P("port")},
@@ -287,21 +301,23 @@ func Statefulset() ([]byte, error) {
 					}},
 				}},
 				{exposed, sdk.ListType(sdk.AnyType)},
-				{"outputs", sdk.Raw(`{
-	(#expose): {
-		when: len(_exposed) != 0
-		resource: k8s.#Service & {
-			apiVersion: "v1"
-			kind:       "Service"
-			metadata: name: context.name
-			spec: {
-				selector: "app.oam.dev/component": context.name
-				ports: _exposed
-				type:  params.exposeType.value
-			}
-		}
-	}
-}`)},
+				{"outputs", sdk.Obj{
+					{sdk.Key(expose), sdk.Obj{
+						{"when", sdk.Ne(sdk.Len(exposed), 0)},
+						{"resource", sdk.All(sdk.Raw("k8s.#Service"), sdk.NewService(sdk.Obj{
+							{"metadata", sdk.Obj{
+								{"name", ctx.Get("name")},
+							}},
+							{"spec", sdk.Obj{
+								{"selector", sdk.Obj{
+									{sdk.LabelAppComponent, ctx.Get("name")},
+								}},
+								{"ports", exposed},
+								{"type", sdk.P("exposeType")},
+							}},
+						}))},
+					}},
+				}},
 			})},
 			// _Routed is a _Service whose ports may target another container port and pin a node port.
 			{routed, sdk.All(service, sdk.Obj{
@@ -334,7 +350,7 @@ func Statefulset() ([]byte, error) {
 					}},
 				}},
 				{sdk.Let("portList"), sdk.Arr{
-					sdk.Each(sdk.Clause("if params.ports.value != _|_ for v in params.ports.value"), sdk.Obj{
+					sdk.Each(sdk.Clauses(sdk.If(sdk.P("ports").IsSet()), sdk.For("v", sdk.P("ports"))), sdk.Obj{
 						{sdk.Let("target"), sdk.OrElse(v.Get("containerPort"), v.Get("port"))},
 						{sdk.Let("auto"), sdk.Add("port-", sdk.Strconv.FormatInt(target, 10))},
 						{"port", v.Get("port")},
@@ -342,7 +358,7 @@ func Statefulset() ([]byte, error) {
 						{"targetPort", target},
 						{"protocol", v.Get("protocol")},
 						{"name", sdk.FirstOf(sdk.Each(sdk.If(v.Get("name").IsSet()), v.Get("name")), sdk.Each(sdk.If(sdk.Ne(v.Get("protocol"), "TCP")), sdk.Add(sdk.Add(auto, "-"), sdk.Strings.ToLower(v.Get("protocol")))), auto)},
-						{sdk.Clause("if v.nodePort != _|_ if params.exposeType.value == \"NodePort\""), sdk.Obj{
+						{sdk.Clauses(sdk.If(v.Get("nodePort").IsSet()), sdk.If(sdk.Eq(sdk.P("exposeType"), "NodePort"))), sdk.Obj{
 							{"nodePort", v.Get("nodePort")},
 						}},
 					}),
@@ -368,7 +384,7 @@ func Statefulset() ([]byte, error) {
 					}},
 				}},
 				{exposed, sdk.Arr{
-					sdk.Each(sdk.Clause("for p in portList if p.expose"), sdk.Obj{
+					sdk.Each(sdk.Clauses(sdk.For("p", portList), sdk.If(p_.Get("expose"))), sdk.Obj{
 						{"port", p_.Get("port")},
 						{"targetPort", p_.Get("targetPort")},
 						{"name", p_.Get("name")},
@@ -412,16 +428,15 @@ func Statefulset() ([]byte, error) {
 				})},
 			}},
 			// #ServiceProbe is the probe of a long-running container, which may name the host and scheme.
-			{serviceProbe, sdk.Raw(`{
-	#ProbeBase
-
-	// +usage=Instructions for assessing container health by executing an HTTP GET request. Either this attribute or the exec attribute or the tcpSocket attribute MUST be specified. This attribute is mutually exclusive with both the exec attribute and the tcpSocket attribute.
-	httpGet?: {
-		#HTTPGet
-		host?:   string
-		scheme?: *"HTTP" | string
-	}
-}`)},
+			{serviceProbe, sdk.Obj{
+				{sdk.Embed(), probeBase},
+				{sdk.Doc(sdk.Optional("httpGet")), sdk.Usage("Instructions for assessing container health by executing an HTTP GET request. Either this attribute or the exec attribute or the tcpSocket attribute MUST be specified. This attribute is mutually exclusive with both the exec attribute and the tcpSocket attribute.")},
+				{sdk.Optional("httpGet"), sdk.Obj{
+					{sdk.Embed(), httpGet},
+					{sdk.Optional("host"), sdk.StringType},
+					{sdk.Optional("scheme"), sdk.StringType.Default("HTTP")},
+				}},
+			}},
 			{env, sdk.ListType(sdk.Obj{
 				{sdk.Doc("name"), sdk.Usage("Environment variable name")},
 				{"name", sdk.StringType},

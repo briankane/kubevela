@@ -1,9 +1,9 @@
 """worker, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, fmt, integer, list_of, number, string
 from vela_definitions.define import (Clause, Doc, For, If, LABEL_APP_COMPONENT, LABEL_APP_NAME, Let, NULL, all_of, and_,
-                                     call, context, cue, decl, def_, each, eq, ge, int_type, list_type, local, ne, not_,
-                                     one_of, optional, or_, or_else, param_of, param_refs, raw_param, string_type,
-                                     usage)
+                                     call, clauses, context, cue, decl, def_, each, eq, ge, int_type, list_type, local,
+                                     ne, not_, one_of, optional, or_, or_else, param_of, param_refs, raw_param,
+                                     string_type, usage)
 from vela_definitions.roles import define_component
 from vela_definitions.kinds import deployment
 
@@ -59,35 +59,35 @@ print(define_component(
 	},
 	more={
 		Let("mountsArray"): [
-			each(Clause("if params.volumeMounts.value != _|_ \u0026\u0026 params.volumeMounts.value.pvc != _|_ for v in params.volumeMounts.value.pvc"), {
+			each(clauses(If(and_(p.volumeMounts.is_set(), p.volumeMounts.pvc.is_set())), For("v", p.volumeMounts.pvc)), {
 				"mountPath": v.mountPath,
 				If(v.subPath.is_set()): {
 					"subPath": v.subPath,
 				},
 				"name": v.name,
 			}),
-			each(Clause("if params.volumeMounts.value != _|_ \u0026\u0026 params.volumeMounts.value.configMap != _|_ for v in params.volumeMounts.value.configMap"), {
+			each(clauses(If(and_(p.volumeMounts.is_set(), p.volumeMounts.configMap.is_set())), For("v", p.volumeMounts.configMap)), {
 				"mountPath": v.mountPath,
 				If(v.subPath.is_set()): {
 					"subPath": v.subPath,
 				},
 				"name": v.name,
 			}),
-			each(Clause("if params.volumeMounts.value != _|_ \u0026\u0026 params.volumeMounts.value.secret != _|_ for v in params.volumeMounts.value.secret"), {
+			each(clauses(If(and_(p.volumeMounts.is_set(), p.volumeMounts.secret.is_set())), For("v", p.volumeMounts.secret)), {
 				"mountPath": v.mountPath,
 				If(v.subPath.is_set()): {
 					"subPath": v.subPath,
 				},
 				"name": v.name,
 			}),
-			each(Clause("if params.volumeMounts.value != _|_ \u0026\u0026 params.volumeMounts.value.emptyDir != _|_ for v in params.volumeMounts.value.emptyDir"), {
+			each(clauses(If(and_(p.volumeMounts.is_set(), p.volumeMounts.emptyDir.is_set())), For("v", p.volumeMounts.emptyDir)), {
 				"mountPath": v.mountPath,
 				If(v.subPath.is_set()): {
 					"subPath": v.subPath,
 				},
 				"name": v.name,
 			}),
-			each(Clause("if params.volumeMounts.value != _|_ \u0026\u0026 params.volumeMounts.value.hostPath != _|_ for v in params.volumeMounts.value.hostPath"), {
+			each(clauses(If(and_(p.volumeMounts.is_set(), p.volumeMounts.hostPath.is_set())), For("v", p.volumeMounts.hostPath)), {
 				"mountPath": v.mountPath,
 				If(v.subPath.is_set()): {
 					"subPath": v.subPath,
@@ -96,13 +96,13 @@ print(define_component(
 			}),
 		],
 		Let("volumesList"): [
-			each(Clause("if params.volumeMounts.value != _|_ \u0026\u0026 params.volumeMounts.value.pvc != _|_ for v in params.volumeMounts.value.pvc"), {
+			each(clauses(If(and_(p.volumeMounts.is_set(), p.volumeMounts.pvc.is_set())), For("v", p.volumeMounts.pvc)), {
 				"name": v.name,
 				"persistentVolumeClaim": {
 					"claimName": v.claimName,
 				},
 			}),
-			each(Clause("if params.volumeMounts.value != _|_ \u0026\u0026 params.volumeMounts.value.configMap != _|_ for v in params.volumeMounts.value.configMap"), {
+			each(clauses(If(and_(p.volumeMounts.is_set(), p.volumeMounts.configMap.is_set())), For("v", p.volumeMounts.configMap)), {
 				"name": v.name,
 				"configMap": {
 					"defaultMode": v.defaultMode,
@@ -112,7 +112,7 @@ print(define_component(
 					},
 				},
 			}),
-			each(Clause("if params.volumeMounts.value != _|_ \u0026\u0026 params.volumeMounts.value.secret != _|_ for v in params.volumeMounts.value.secret"), {
+			each(clauses(If(and_(p.volumeMounts.is_set(), p.volumeMounts.secret.is_set())), For("v", p.volumeMounts.secret)), {
 				"name": v.name,
 				"secret": {
 					"defaultMode": v.defaultMode,
@@ -122,13 +122,13 @@ print(define_component(
 					},
 				},
 			}),
-			each(Clause("if params.volumeMounts.value != _|_ \u0026\u0026 params.volumeMounts.value.emptyDir != _|_ for v in params.volumeMounts.value.emptyDir"), {
+			each(clauses(If(and_(p.volumeMounts.is_set(), p.volumeMounts.emptyDir.is_set())), For("v", p.volumeMounts.emptyDir)), {
 				"name": v.name,
 				"emptyDir": {
 					"medium": v.medium,
 				},
 			}),
-			each(Clause("if params.volumeMounts.value != _|_ \u0026\u0026 params.volumeMounts.value.hostPath != _|_ for v in params.volumeMounts.value.hostPath"), {
+			each(clauses(If(and_(p.volumeMounts.is_set(), p.volumeMounts.hostPath.is_set())), For("v", p.volumeMounts.hostPath)), {
 				"name": v.name,
 				"hostPath": {
 					"path": v.path,

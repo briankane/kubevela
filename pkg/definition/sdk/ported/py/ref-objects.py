@@ -1,8 +1,9 @@
 """ref-objects, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, fmt, integer, list_of, number, string
-from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, component_schema, context,
-                                     cue, decl, def_, each, eq, first_of, ge, list_type, local, ne, not_, or_, or_else,
-                                     param_of, param_refs, raw_param)
+from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, at, call, clauses, component_schema,
+                                     context, cue, decl, def_, each, embed, eq, first_of, ge, gt, key, len_, list_type,
+                                     local, map_type, ne, not_, open_, optional, or_, or_else, param_of, param_refs,
+                                     raw_param, string_type, usage)
 from vela_definitions.roles import define_component
 
 p = param_refs()
@@ -10,11 +11,13 @@ ctx = context()
 k8sObject = def_("K8sObject")
 objects = local("Objects")
 deployment = local("deployment")
+i = local("i")
 observed = local("observed")
 out = local("out")
 ready = local("ready")
 replicas = local("replicas")
 updated = local("updated")
+v = local("v")
 
 print(define_component(
 	"ref-objects",
@@ -28,34 +31,34 @@ print(define_component(
 			},
 			"workload": {
 				"type": "autodetects.core.oam.dev",
-				"resource": cue(r'''{
-	if params.objects.value != _|_ if len(params.objects.value) > 0 {
-		params.objects.value[0]
-	}
-	...
-}'''),
+				"resource": open_({
+					clauses(If(p.objects.is_set()), If(gt(len_(p.objects), 0))): {
+						embed(): at(p.objects, 0),
+					},
+				}),
 			},
-			"outputs": cue(r'''{
-	if params.objects.value != _|_ for i, v in params.objects.value if i > 0 {
-		"objects-\(i)": resource: v
-	}
-}'''),
+			"outputs": {
+				clauses(If(p.objects.is_set()), For("i, v", p.objects), If(gt(i, 0))): {
+					key(fmt("objects-{}", i)): {
+						"resource": v,
+					},
+				},
+			},
 		}),
-		k8sObject: cue(r'''{
-	// +usage=The resource type for the Kubernetes objects
-	resource?: string
-	// +usage=The group name for the Kubernetes objects
-	group?: string
-	// +usage=If specified, fetch the Kubernetes objects with the name, exclusive to labelSelector
-	name?: string
-	// +usage=If specified, fetch the Kubernetes objects from the namespace. Otherwise, fetch from the application's namespace.
-	namespace?: string
-	// +usage=If specified, fetch the Kubernetes objects from the cluster. Otherwise, fetch from the local cluster.
-	cluster?: string
-	// +usage=If specified, fetch the Kubernetes objects according to the label selector, exclusive to name
-	labelSelector?: [string]: string
-	...
-}'''),
+		k8sObject: open_({
+			Doc(optional("resource")): usage("The resource type for the Kubernetes objects"),
+			optional("resource"): string_type,
+			Doc(optional("group")): usage("The group name for the Kubernetes objects"),
+			optional("group"): string_type,
+			Doc(optional("name")): usage("If specified, fetch the Kubernetes objects with the name, exclusive to labelSelector"),
+			optional("name"): string_type,
+			Doc(optional("namespace")): usage("If specified, fetch the Kubernetes objects from the namespace. Otherwise, fetch from the application's namespace."),
+			optional("namespace"): string_type,
+			Doc(optional("cluster")): usage("If specified, fetch the Kubernetes objects from the cluster. Otherwise, fetch from the local cluster."),
+			optional("cluster"): string_type,
+			Doc(optional("labelSelector")): usage("If specified, fetch the Kubernetes objects according to the label selector, exclusive to name"),
+			optional("labelSelector"): map_type(string_type),
+		}),
 	},
 	with_=[objects],
 	description="Ref-objects allow users to specify ref objects to use. Notice that this component type have special handle logic.",

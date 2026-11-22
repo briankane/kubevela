@@ -1,5 +1,5 @@
 // restart-workflow, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, def, Doc, each, eq, fmt, For, hidden, If, len, Let, local, ne, not, or, paramOf, paramRefs, rawParam, stringType, t } from "../../ts/typed";
+import { all, and, anyType, call, Clause, clauses, context, cue, decl, def, Doc, each, embed, eq, fmt, For, gt, hidden, If, len, Let, local, ne, not, or, paramOf, paramRefs, rawParam, stringType, t } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
 import { job } from "../../ts/kinds";
 import { builtin, kube } from "../../ts/providers";
@@ -17,14 +17,16 @@ console.log(defineWorkflowStep({
 	imports: ["vela/builtin", "vela/kube"],
 	helpers: {
 		// #Succeeded waits until the Job applied as job has a succeeded pod.
-		[succeeded]: cue(String.raw`{
-	#job: _
-	builtin.#ConditionalWait & {
-		if #job.$returns.value.status != _|_ if #job.$returns.value.status.succeeded != _|_ {
-			$params: continue: #job.$returns.value.status.succeeded > 0
-		}
-	}
-}`),
+		[succeeded]: {
+			[job_]: anyType,
+			[embed()]: all(builtin.ConditionalWait, {
+				[clauses(If(job_.$returns.value.status.isSet()), If(job_.$returns.value.status.succeeded.isSet()))]: {
+					$params: {
+						continue: gt(job_.$returns.value.status.succeeded, 0),
+					},
+				},
+			}),
+		},
 	},
 	description: "Schedule the current Application's workflow to restart at a specific time, after a duration, or at recurring intervals",
 	category: "Workflow Control",
@@ -36,7 +38,11 @@ console.log(defineWorkflowStep({
 	}),
 	run: {
 		[paramCount]: len([
-			each(Clause("for k in [\"at\", \"after\", \"every\"] if params[k].value != _|_"), 1),
+			each(clauses(For("k", [
+				"at",
+				"after",
+				"every",
+			]), If(cue("params[k].value").isSet())), 1),
 		]),
 		[If(ne(paramCount, 1))]: {
 			validateParams: call(builtin.Fail, {

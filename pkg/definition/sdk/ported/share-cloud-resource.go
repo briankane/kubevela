@@ -45,11 +45,10 @@ func ShareCloudResource() ([]byte, error) {
 				}},
 			})},
 			// The Application the step runs in.
-			{thisApp, sdk.Raw(`{
-	namespace: context.namespace
-	name:      context.name
-	...
-}`)},
+			{thisApp, sdk.Open(sdk.Obj{
+				{"namespace", ctx.Get("namespace")},
+				{"name", ctx.Get("name")},
+			})},
 			{sdk.Let("CloudResourceStep"), sdk.All(sdk.WorkflowStepSchema, sdk.Obj{
 				{"category", "Application Delivery"},
 				{"scope", "Application"},

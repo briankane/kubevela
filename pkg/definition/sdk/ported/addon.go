@@ -49,9 +49,9 @@ func Addon() ([]byte, error) {
 				{sdk.Let("phase"), sdk.OrElse(st.Get("status"), "")},
 				{sdk.Let("services"), sdk.OrElse(st.Get("services"), sdk.Arr{})},
 				{sdk.Let("unhealthy"), sdk.Arr{
-					sdk.Each(sdk.Clause("for s in services if !s.healthy"), s),
+					sdk.Each(sdk.Clauses(sdk.For("s", services), sdk.If(sdk.Not(s.Get("healthy")))), s),
 				}},
-				{sdk.Let("first"), sdk.FirstOf(sdk.Each(sdk.Clause("if len(unhealthy) > 0 if unhealthy[0].name != _|_"), sdk.Raw("unhealthy[0].name")), "")},
+				{sdk.Let("first"), sdk.FirstOf(sdk.Each(sdk.Clauses(sdk.If(sdk.Gt(sdk.Len(unhealthy), 0)), sdk.If(sdk.Raw("unhealthy[0].name").IsSet())), sdk.Raw("unhealthy[0].name")), "")},
 				{sdk.Let("reason"), sdk.FirstOf(sdk.Each(sdk.If(sdk.Gt(sdk.Len(unhealthy), 0)), sdk.Fmt(" %v unhealthy", first)), sdk.Each(sdk.If(sdk.And(sdk.Ne(phase, "running"), sdk.Ne(phase, ""))), sdk.Fmt(" %v", phase)), "")},
 				{"healthy", sdk.And(sdk.Eq(phase, "running"), sdk.Eq(sdk.Len(unhealthy), 0))},
 				// With nothing to count yet, the phase is all there is to report.

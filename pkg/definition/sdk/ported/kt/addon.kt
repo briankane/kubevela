@@ -28,9 +28,9 @@ fun addon(): String = defineComponent(
 			Let("phase") to orElse(st["status"], ""),
 			Let("services") to orElse(st["services"], arr()),
 			Let("unhealthy") to arr(
-				each(Clause("for s in services if !s.healthy"), s),
+				each(clauses(For("s", services), If(not(s["healthy"]))), s),
 			),
-			Let("first") to firstOf(each(Clause("if len(unhealthy) > 0 if unhealthy[0].name != _|_"), cue("unhealthy[0].name")), ""),
+			Let("first") to firstOf(each(clauses(If(gt(len(unhealthy), 0)), If(cue("unhealthy[0].name").isSet())), cue("unhealthy[0].name")), ""),
 			Let("reason") to firstOf(each(If(gt(len(unhealthy), 0)), fmt(" {} unhealthy", first)), each(If(and(ne(phase, "running"), ne(phase, ""))), fmt(" {}", phase)), ""),
 			"healthy" to and(eq(phase, "running"), eq(len(unhealthy), 0)),
 			// With nothing to count yet, the phase is all there is to report.

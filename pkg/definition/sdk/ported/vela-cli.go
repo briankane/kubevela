@@ -27,6 +27,7 @@ func VelaCli() ([]byte, error) {
 	stepLog := sdk.Definition("StepLog")
 	succeeded := sdk.Definition("Succeeded")
 	job := sdk.Definition("job")
+	account := sdk.Local("account")
 	deDupVolumesArray := sdk.Local("deDupVolumesArray")
 	hostPaths := sdk.Local("hostPaths")
 	job_ := sdk.Local("job")
@@ -38,14 +39,16 @@ func VelaCli() ([]byte, error) {
 		Imports: []string{"vela/builtin", "vela/kube", "vela/util"},
 		Helpers: sdk.Obj{
 			// #Succeeded waits until the Job applied as job has a succeeded pod.
-			{succeeded, sdk.Raw(`{
-	#job: _
-	builtin.#ConditionalWait & {
-		if #job.$returns.value.status != _|_ if #job.$returns.value.status.succeeded != _|_ {
-			$params: continue: #job.$returns.value.status.succeeded > 0
-		}
-	}
-}`)},
+			{succeeded, sdk.Obj{
+				{job, sdk.AnyType},
+				{sdk.Embed(), sdk.All(sdk.BuiltinConditionalWait, sdk.Obj{
+					{sdk.Clauses(sdk.If(job.Get("$returns").Get("value").Get("status").IsSet()), sdk.If(job.Get("$returns").Get("value").Get("status").Get("succeeded").IsSet())), sdk.Obj{
+						{"$params", sdk.Obj{
+							{"continue", sdk.Gt(job.Get("$returns").Get("value").Get("status").Get("succeeded"), 0)},
+						}},
+					}},
+				})},
+			}},
 			// #StepLog streams the logs of the pods labelled with the step's name.
 			{stepLog, sdk.Call(sdk.UtilLog, sdk.UtilLogParams{
 				Source: sdk.As[any](sdk.Obj{
@@ -90,10 +93,10 @@ func VelaCli() ([]byte, error) {
 		}),
 		Run: sdk.Obj{
 			{sdk.Let("secrets"), sdk.Arr{
-				sdk.Each(sdk.Clause("if params.storage.value != _|_ if params.storage.value.secret != _|_ for v in params.storage.value.secret"), v),
+				sdk.Each(sdk.Clauses(sdk.If(sdk.P("storage").IsSet()), sdk.If(sdk.P("storage").Get("secret").IsSet()), sdk.For("v", sdk.P("storage").Get("secret"))), v),
 			}},
 			{sdk.Let("hostPaths"), sdk.Arr{
-				sdk.Each(sdk.Clause("if params.storage.value != _|_ if params.storage.value.hostPath != _|_ for v in params.storage.value.hostPath"), v),
+				sdk.Each(sdk.Clauses(sdk.If(sdk.P("storage").IsSet()), sdk.If(sdk.P("storage").Get("hostPath").IsSet()), sdk.For("v", sdk.P("storage").Get("hostPath"))), v),
 			}},
 			{"mountsArray", sdk.Arr{
 				sdk.Each(sdk.For("v", secrets), sdk.Obj{
@@ -151,7 +154,7 @@ func VelaCli() ([]byte, error) {
 				})),
 			})},
 			{"noAccount", sdk.Obj{
-				{sdk.Clause("if account.$returns.err != _|_ if strings.Contains(account.$returns.err, \"not found\")"), sdk.Obj{
+				{sdk.Clauses(sdk.If(account.Get("$returns").Get("err").IsSet()), sdk.If(sdk.Strings.Contains(account.Get("$returns").Get("err"), "not found"))), sdk.Obj{
 					{"breakWorkflow", sdk.Call(sdk.BuiltinFail, sdk.BuiltinFailParams{
 						Message: sdk.As[string](sdk.Fmt("service account %v not found in namespace %v: the vela-cli Job runs as it", sdk.P("serviceAccountName"), ctx.Get("namespace"))),
 					})},
@@ -192,7 +195,7 @@ func VelaCli() ([]byte, error) {
 			})},
 			{"log", stepLog},
 			{"fail", sdk.Obj{
-				{sdk.Clause("if job.$returns.value.status != _|_ if job.$returns.value.status.failed != _|_"), sdk.Obj{
+				{sdk.Clauses(sdk.If(job_.Get("$returns").Get("value").Get("status").IsSet()), sdk.If(job_.Get("$returns").Get("value").Get("status").Get("failed").IsSet())), sdk.Obj{
 					{sdk.If(sdk.Gt(job_.Get("$returns").Get("value").Get("status").Get("failed"), 2)), sdk.Obj{
 						{"breakWorkflow", sdk.Call(sdk.BuiltinFail, sdk.BuiltinFailParams{
 							Message: sdk.V[string]("failed to execute vela command"),

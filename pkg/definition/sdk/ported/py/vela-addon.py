@@ -1,8 +1,8 @@
 """vela-addon, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, fmt, integer, list_of, number, string
-from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, bool_type, call, context, cue, decl,
-                                     def_, each, eq, first_of, gt, hidden, len_, local, ne, not_, one_of, or_,
-                                     param_refs, raw_param, source_schema, string_type)
+from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, bool_type, call, clauses, context,
+                                     cue, decl, def_, each, eq, first_of, gt, hidden, len_, local, ne, not_, one_of,
+                                     or_, param_refs, raw_param, source_schema, string_type)
 from vela_definitions.roles import define_source
 from vela_definitions.kinds import application
 from vela_definitions.source import KubeList, KubeListParams, KubeListParamsFilter
@@ -57,7 +57,7 @@ print(define_source(
 		found: gt(len_(items), 0),
 		"output": {
 			"installed": found,
-			"running": first_of(each(Clause("if _found if (*_items[0].status.status | \"\") == \"running\""), True), False),
+			"running": first_of(each(clauses(If(found), If(eq(cue("(*_items[0].status.status | \"\")"), "running"))), True), False),
 			"app": first_of(each(If(found), cue("_items[0].metadata.name")), ""),
 			"namespace": addonNamespace,
 		},

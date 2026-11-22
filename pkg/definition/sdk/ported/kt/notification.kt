@@ -16,6 +16,7 @@ private val request = def("request")
 private val url = def("url")
 private val e = local("e")
 private val mail = local("mail")
+private val opts_ = local("opts")
 private val pw = local("pw")
 private val read = local("read")
 private val req = local("req")
@@ -67,7 +68,9 @@ fun notification(): String = defineWorkflowStep(
 		// an error in it shows the expression it was built from.
 		postJSONTo to obj(
 			url to anyType,
-			request to cue("{body: _, ...}"),
+			request to open(obj(
+				"body" to anyType,
+			)),
 			opts to objectType,
 			Let("req") to all(obj(
 				"header" to obj(
@@ -251,21 +254,39 @@ fun notification(): String = defineWorkflowStep(
 				"timeout" to p("timeout"),
 			),
 		),
-		"ding" to cue("""{
-	if params.dingding.value != _|_ {
-		#PostJSONTo & {#url: params.dingding.value.url, #request: body: json.Marshal(params.dingding.value.message), #opts: opts}
-	}
-}"""),
-		"lark" to cue("""{
-	if params.lark.value != _|_ {
-		#PostJSONTo & {#url: params.lark.value.url, #request: body: json.Marshal(params.lark.value.message), #opts: opts}
-	}
-}"""),
-		"slack" to cue("""{
-	if params.slack.value != _|_ {
-		#PostJSONTo & {#url: params.slack.value.url, #request: body: json.Marshal(params.slack.value.message), #opts: opts}
-	}
-}"""),
+		"ding" to obj(
+			If(p("dingding").isSet()) to obj(
+				embed() to all(postJSONTo, obj(
+					url to p("dingding")["url"],
+					request to obj(
+						"body" to json.marshal(p("dingding")["message"]),
+					),
+					opts to opts_,
+				)),
+			),
+		),
+		"lark" to obj(
+			If(p("lark").isSet()) to obj(
+				embed() to all(postJSONTo, obj(
+					url to p("lark")["url"],
+					request to obj(
+						"body" to json.marshal(p("lark")["message"]),
+					),
+					opts to opts_,
+				)),
+			),
+		),
+		"slack" to obj(
+			If(p("slack").isSet()) to obj(
+				embed() to all(postJSONTo, obj(
+					url to p("slack")["url"],
+					request to obj(
+						"body" to json.marshal(p("slack")["message"]),
+					),
+					opts to opts_,
+				)),
+			),
+		),
 		"email0" to obj(
 			If(p("email").isSet()) to obj(
 				Let("e") to p("email"),

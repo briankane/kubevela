@@ -6,8 +6,10 @@ use vela_definitions::workload::*;
 pub fn helmchart() -> String {
 	let rendered = hidden("rendered");
 	let failed = local("failed");
+	let i = local("i");
 	let opts = local("opts");
 	let rel = local("rel");
+	let res = local("res");
 	let velaContext = local("velaContext");
 	ComponentDefinition {
 		name: "helmchart",
@@ -27,12 +29,14 @@ pub fn helmchart() -> String {
 				},
 			},
 			// The cache key defaults to the Application and component.
-			Let("opts") => cue(r#"{
-	if params.options.value != _|_ {
-		params.options.value
-	}
-	cache: key: *"\(context.appName)-\(context.name)" | string
-}"#),
+			Let("opts") => obj! {
+				If(p("options").is_set()) => obj! {
+					embed() => p("options"),
+				},
+				"cache" => obj! {
+					"key" => string_type().default(fmt!("{}-{}", ctx().get("appName"), ctx().get("name"))),
+				},
+			},
 			// Taken outside $params, whose own context field would otherwise be what
 			// context reads there.
 			Let("velaContext") => obj! {
@@ -196,11 +200,13 @@ pub fn helmchart() -> String {
 			}),
 		}.into(),
 		// Every rendered resource is an output, keyed by its position.
-		outputs: cue(r#"{
-	if _rendered.$returns.resources != _|_ for i, res in _rendered.$returns.resources {
-		"helm-resource-\(i)": resource: res
-	}
-}"#).into(),
+		outputs: obj! {
+			clauses!(If(rendered.get("$returns").get("resources").is_set()), For("i, res", rendered.get("$returns").get("resources"))) => obj! {
+				key(fmt!("helm-resource-{}", i.clone())) => obj! {
+					"resource" => res.clone(),
+				},
+			},
+		}.into(),
 		// Healthy when every healthStatus criterion holds: the first output of the
 		// kind (and name, if given) carries the condition with the expected status.
 		status: obj! {

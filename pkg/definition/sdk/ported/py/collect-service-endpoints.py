@@ -1,8 +1,8 @@
 """collect-service-endpoints, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, fmt, integer, list_of, number, string
-from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, any_type, call, context, cue, decl,
-                                     each, eq, gt, hidden, len_, list_type, local, ne, not_, one_of, or_, param_refs,
-                                     raw_param)
+from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, any_type, call, clauses, context,
+                                     cue, decl, each, embed, eq, gt, hidden, len_, list_type, local, ne, not_, one_of,
+                                     or_, param_refs, raw_param)
 from vela_definitions.roles import define_workflow_step
 from vela_definitions.stdlib import strconv
 from vela_definitions.providers import BuiltinConditionalWait, BuiltinConditionalWaitParams, QueryCollectServiceEndpoints
@@ -13,9 +13,11 @@ portStr = hidden("portStr")
 collect = local("collect")
 endpoint = local("endpoint")
 ep = local("ep")
+eps = local("eps")
 eps_port_filtered = local("eps_port_filtered")
 eps_port_name_filtered = local("eps_port_name_filtered")
 outputs = local("outputs")
+tmps = local("tmps")
 
 print(define_workflow_step(
 	"collect-service-endpoints",
@@ -52,7 +54,7 @@ print(define_workflow_step(
 			},
 			If(p.portName.is_set()): {
 				"eps_port_name_filtered": [
-					each(Clause("for ep in collect.$returns.list if params.portName.value == ep.endpoint.portName"), ep),
+					each(clauses(For("ep", collect["$returns"].list), If(eq(p.portName, ep.endpoint.portName))), ep),
 				],
 			},
 			"eps_port_filtered": one_of(list_type(any_type)).default([]),
@@ -61,23 +63,25 @@ print(define_workflow_step(
 			},
 			If(p.port.is_set()): {
 				"eps_port_filtered": [
-					each(Clause("for ep in eps_port_name_filtered if params.port.value == ep.endpoint.port"), ep),
+					each(clauses(For("ep", eps_port_name_filtered), If(eq(p.port, ep.endpoint.port))), ep),
 				],
 			},
 			"eps": eps_port_filtered,
 			"endpoints": one_of(list_type(any_type)).default([]),
 			If(p.outer.is_set()): {
-				"tmps": cue(r'''[for ep in eps {
-	ep
-	if ep.endpoint.inner == _|_ {
-		outer: true
-	}
-	if ep.endpoint.inner != _|_ {
-		outer: !ep.endpoint.inner
-	}
-}]'''),
+				"tmps": [
+					each(For("ep", eps), {
+						embed(): ep,
+						If(not_(ep.endpoint.inner.is_set())): {
+							"outer": True,
+						},
+						If(ep.endpoint.inner.is_set()): {
+							"outer": not_(ep.endpoint.inner),
+						},
+					}),
+				],
 				"endpoints": [
-					each(Clause("for ep in tmps if (!params.outer.value || ep.outer)"), ep),
+					each(clauses(For("ep", tmps), If(or_(not_(p.outer), ep.outer))), ep),
 				],
 			},
 			If(not_(p.outer.is_set())): {

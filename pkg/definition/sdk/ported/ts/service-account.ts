@@ -1,5 +1,5 @@
 // service-account, generated from its CUE by structured.GenerateSDK.
-import { add, all, and, call, Clause, context, cue, decl, def, Doc, each, enumType, eq, fmt, For, gt, If, len, Let, listType, local, ne, not, oneOf, optional, or, paramOf, paramRefs, patchStrategy, rawParam, stringType, t, usage } from "../../ts/typed";
+import { add, all, and, call, Clause, clauses, context, cue, decl, def, Doc, each, enumType, eq, fmt, For, gt, If, len, Let, listType, local, ne, not, oneOf, optional, or, paramOf, paramRefs, patchStrategy, rawParam, stringType, t, usage } from "../../ts/typed";
 import { defineTrait } from "../../ts/roles";
 import { serviceAccount } from "../../ts/kinds";
 
@@ -15,6 +15,7 @@ const privileges_ = def("privileges");
 const account_ = local("account");
 const cluster = local("cluster");
 const clusterName = local("clusterName");
+const granted = local("granted");
 const namespaced = local("namespaced");
 const p_ = local("p");
 
@@ -96,10 +97,10 @@ console.log(defineTrait({
 		[Let("clusterName")]: fmt`${ctx.namespace}:${account_}`,
 		[Let("granted")]: oneOf([]).default(p.privileges),
 		[Let("cluster")]: [
-			each(Clause("for p in granted if p.scope == \"cluster\""), p_),
+			each(clauses(For("p", granted), If(eq(p_.scope, "cluster"))), p_),
 		],
 		[Let("namespaced")]: [
-			each(Clause("for p in granted if p.scope == \"namespace\""), p_),
+			each(clauses(For("p", granted), If(eq(p_.scope, "namespace"))), p_),
 		],
 	},
 	description: "Specify serviceAccount for your workload which follows the pod spec in path 'spec.template'.",

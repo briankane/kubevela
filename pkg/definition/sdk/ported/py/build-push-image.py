@@ -1,8 +1,8 @@
 """build-push-image, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, fmt, integer, list_of, number, string
-from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, def_,
-                                     each, eq, local, ne, not_, one_of, optional, or_, param_of, param_refs, raw_param,
-                                     string_type, usage)
+from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, clauses, context, cue, decl,
+                                     def_, each, eq, local, ne, not_, one_of, optional, or_, param_of, param_refs,
+                                     raw_param, string_type, usage)
 from vela_definitions.roles import define_workflow_step
 from vela_definitions.kinds import pod
 from vela_definitions.stdlib import strings
@@ -86,11 +86,11 @@ print(define_workflow_step(
 								fmt("--destination={}", p.image),
 								fmt("--verbosity={}", p.verbosity),
 								each(If(p.platform.is_set()), fmt("--customPlatform={}", p.platform)),
-								each(Clause("if params.buildArgs.value != _|_ for arg in params.buildArgs.value"), fmt("--build-arg={}", arg)),
+								each(clauses(If(p.buildArgs.is_set()), For("arg", p.buildArgs)), fmt("--build-arg={}", arg)),
 							],
 							"image": p.kanikoExecutor,
 							"name": "kaniko",
-							Clause("if creds != _|_ if creds.image != _|_"): {
+							clauses(If(creds.is_set()), If(creds.image.is_set())): {
 								"volumeMounts": [
 									{
 										"mountPath": "/kaniko/.docker/",
@@ -98,7 +98,7 @@ print(define_workflow_step(
 									},
 								],
 							},
-							Clause("if creds != _|_ if creds.git != _|_"): {
+							clauses(If(creds.is_set()), If(creds.git.is_set())): {
 								"env": [
 									{
 										"name": "GIT_TOKEN",
@@ -113,7 +113,7 @@ print(define_workflow_step(
 							},
 						},
 					],
-					Clause("if creds != _|_ if creds.image != _|_"): {
+					clauses(If(creds.is_set()), If(creds.image.is_set())): {
 						"volumes": [
 							{
 								"name": creds.image.name,

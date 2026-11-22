@@ -79,11 +79,11 @@ pub fn build_push_image() -> String {
 									fmt!("--destination={}", p("image")),
 									fmt!("--verbosity={}", p("verbosity")),
 									each(If(p("platform").is_set()), fmt!("--customPlatform={}", p("platform"))),
-									each(Clause("if params.buildArgs.value != _|_ for arg in params.buildArgs.value"), fmt!("--build-arg={}", arg.clone())),
+									each(clauses!(If(p("buildArgs").is_set()), For("arg", p("buildArgs"))), fmt!("--build-arg={}", arg.clone())),
 								],
 								"image" => p("kanikoExecutor"),
 								"name" => "kaniko",
-								Clause("if creds != _|_ if creds.image != _|_") => obj! {
+								clauses!(If(creds.clone().is_set()), If(creds.get("image").is_set())) => obj! {
 									"volumeMounts" => arr![
 										obj! {
 											"mountPath" => "/kaniko/.docker/",
@@ -91,7 +91,7 @@ pub fn build_push_image() -> String {
 										},
 									],
 								},
-								Clause("if creds != _|_ if creds.git != _|_") => obj! {
+								clauses!(If(creds.clone().is_set()), If(creds.get("git").is_set())) => obj! {
 									"env" => arr![
 										obj! {
 											"name" => "GIT_TOKEN",
@@ -106,7 +106,7 @@ pub fn build_push_image() -> String {
 								},
 							},
 						],
-						Clause("if creds != _|_ if creds.image != _|_") => obj! {
+						clauses!(If(creds.clone().is_set()), If(creds.get("image").is_set())) => obj! {
 							"volumes" => arr![
 								obj! {
 									"name" => creds.get("image").get("name"),

@@ -81,11 +81,11 @@ fun buildPushImage(): String = defineWorkflowStep(
 								fmt("--destination={}", p("image")),
 								fmt("--verbosity={}", p("verbosity")),
 								each(If(p("platform").isSet()), fmt("--customPlatform={}", p("platform"))),
-								each(Clause("if params.buildArgs.value != _|_ for arg in params.buildArgs.value"), fmt("--build-arg={}", arg)),
+								each(clauses(If(p("buildArgs").isSet()), For("arg", p("buildArgs"))), fmt("--build-arg={}", arg)),
 							),
 							"image" to p("kanikoExecutor"),
 							"name" to "kaniko",
-							Clause("if creds != _|_ if creds.image != _|_") to obj(
+							clauses(If(creds.isSet()), If(creds["image"].isSet())) to obj(
 								"volumeMounts" to arr(
 									obj(
 										"mountPath" to "/kaniko/.docker/",
@@ -93,7 +93,7 @@ fun buildPushImage(): String = defineWorkflowStep(
 									),
 								),
 							),
-							Clause("if creds != _|_ if creds.git != _|_") to obj(
+							clauses(If(creds.isSet()), If(creds["git"].isSet())) to obj(
 								"env" to arr(
 									obj(
 										"name" to "GIT_TOKEN",
@@ -108,7 +108,7 @@ fun buildPushImage(): String = defineWorkflowStep(
 							),
 						),
 					),
-					Clause("if creds != _|_ if creds.image != _|_") to obj(
+					clauses(If(creds.isSet()), If(creds["image"].isSet())) to obj(
 						"volumes" to arr(
 							obj(
 								"name" to creds["image"]["name"],

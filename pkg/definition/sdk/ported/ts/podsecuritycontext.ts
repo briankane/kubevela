@@ -1,11 +1,14 @@
 // podsecuritycontext, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, def, Doc, each, enumType, eq, For, If, Let, listType, local, ne, not, optional, or, paramOf, paramRefs, rawParam, stringType, t, traitSchema } from "../../ts/typed";
+import { all, and, call, Clause, clauses, context, cue, decl, def, Doc, each, enumType, eq, For, If, key, Let, listType, local, ne, not, optional, or, paramOf, paramRefs, rawParam, stringType, t, traitSchema } from "../../ts/typed";
 import { defineTrait } from "../../ts/roles";
 
 const p = paramRefs();
 const ctx = context();
 const securityProfile = def("SecurityProfile");
 const podTrait = local("PodTrait");
+const k = local("k");
+const p_ = local("p");
+const params = local("params");
 
 console.log(defineTrait({
 	name: "podsecuritycontext",
@@ -41,9 +44,11 @@ console.log(defineTrait({
 		spec: {
 			template: {
 				spec: {
-					securityContext: cue(String.raw`{
-	for k, p in params if p.value != _|_ {(k): p.value}
-}`),
+					securityContext: {
+						[clauses(For("k, p", params), If(p_.value.isSet()))]: {
+							[key(k)]: p_.value,
+						},
+					},
 				},
 			},
 		},

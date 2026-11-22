@@ -6,6 +6,7 @@ import io.kubevela.definitions.providers.*
 
 private val exportCluster = def("ExportCluster")
 private val data = local("data")
+private val registry = local("registry")
 private val registryData = local("registryData")
 
 /** export2secret publishes export2secret. */
@@ -44,13 +45,13 @@ fun export2secret(): String = defineWorkflowStep(
 			If(and(eq(p("kind"), "docker-registry"), p("dockerRegistry").isSet())) to obj(
 				Let("registry") to p("dockerRegistry"),
 				"registryData" to obj(
-					"auths" to cue("""{
-	"\(registry.server)": {
-		username: registry.username
-		password: registry.password
-		auth:     base64.Encode(null, "\(registry.username):\(registry.password)")
-	}
-}"""),
+					"auths" to obj(
+						key(fmt("{}", registry["server"])) to obj(
+							"username" to registry["username"],
+							"password" to registry["password"],
+							"auth" to base64.encode(null, fmt("{}:{}", registry["username"], registry["password"])),
+						),
+					),
 				),
 				"data" to obj(
 					".dockerconfigjson" to json.marshal(registryData),

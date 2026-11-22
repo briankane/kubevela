@@ -58,7 +58,9 @@ fun webhook(): String = defineWorkflowStep(
 		// an error in it shows the expression it was built from.
 		postJSONTo to obj(
 			url to anyType,
-			request to cue("{body: _, ...}"),
+			request to open(obj(
+				"body" to anyType,
+			)),
 			opts to objectType,
 			Let("req") to all(obj(
 				"header" to obj(

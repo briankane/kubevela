@@ -25,11 +25,14 @@ func Hostalias() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
 	a := sdk.Local("a")
+	aliases := sdk.Local("aliases")
 	b := sdk.Local("b")
 	e := sdk.Local("e")
 	existing := sdk.Local("existing")
+	extra := sdk.Local("extra")
 	h := sdk.Local("h")
 	have := sdk.Local("have")
+	names := sdk.Local("names")
 	return sdk.TraitDefinition{
 		Name: "hostalias",
 		More: sdk.Obj{
@@ -56,7 +59,7 @@ func Hostalias() ([]byte, error) {
 			})).Describe("Specify the hostAliases to add")},
 		}),
 		Errors: sdk.Arr{
-			sdk.Each(sdk.Clause("for a in aliases if a.ip == _|_"), sdk.Fmt("a host alias needs an ip: %v", sdk.Strings.Join(a.Get("hostnames"), ", "))),
+			sdk.Each(sdk.Clauses(sdk.For("a", aliases), sdk.If(sdk.Not(a.Get("ip").IsSet()))), sdk.Fmt("a host alias needs an ip: %v", sdk.Strings.Join(a.Get("hostnames"), ", "))),
 		},
 		Patch: sdk.Obj{
 			{"spec", sdk.Obj{
@@ -69,25 +72,25 @@ func Hostalias() ([]byte, error) {
 									// a pod's alias may have no hostnames
 									{sdk.Let("have"), sdk.OrElse(e.Get("hostnames"), sdk.Arr{})},
 									{sdk.Let("extra"), sdk.Lists.Concat(sdk.Arr{
-										sdk.Each(sdk.Clause("for a in aliases if a.ip == e.ip"), a.Get("hostnames")),
+										sdk.Each(sdk.Clauses(sdk.For("a", aliases), sdk.If(sdk.Eq(a.Get("ip"), e.Get("ip")))), a.Get("hostnames")),
 									})},
 									{"ip", e.Get("ip")},
 									{"hostnames", sdk.Lists.Concat(sdk.Arr{
 										have,
 										sdk.Arr{
-											sdk.Each(sdk.Clause("for i, h in extra if !list.Contains(have, h) && !list.Contains(list.Slice(extra, 0, i), h)"), h),
+											sdk.Each(sdk.Clauses(sdk.For("i, h", extra), sdk.If(sdk.And(sdk.Raw("(!list.Contains(have, h))"), sdk.Raw("(!list.Contains(list.Slice(extra, 0, i), h))")))), h),
 										},
 									})},
 								}),
 							},
 							sdk.Arr{
-								sdk.Each(sdk.Clause("for i, a in aliases if !list.Contains(existingIPs, a.ip) && !list.Contains([for b in list.Slice(aliases, 0, i) {b.ip}], a.ip)"), sdk.Obj{
+								sdk.Each(sdk.Clauses(sdk.For("i, a", aliases), sdk.If(sdk.And(sdk.Raw("(!list.Contains(existingIPs, a.ip))"), sdk.Raw("(!list.Contains([for b in list.Slice(aliases, 0, i) {b.ip}], a.ip))")))), sdk.Obj{
 									{sdk.Let("names"), sdk.Lists.Concat(sdk.Arr{
-										sdk.Each(sdk.Clause("for b in aliases if b.ip == a.ip"), b.Get("hostnames")),
+										sdk.Each(sdk.Clauses(sdk.For("b", aliases), sdk.If(sdk.Eq(b.Get("ip"), a.Get("ip")))), b.Get("hostnames")),
 									})},
 									{"ip", a.Get("ip")},
 									{"hostnames", sdk.Arr{
-										sdk.Each(sdk.Clause("for j, h in names if !list.Contains(list.Slice(names, 0, j), h)"), h),
+										sdk.Each(sdk.Clauses(sdk.For("j, h", names), sdk.If(sdk.Raw("!list.Contains(list.Slice(names, 0, j), h)"))), h),
 									}},
 								}),
 							},

@@ -1,5 +1,5 @@
 // ref-objects, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, componentSchema, context, cue, decl, def, Doc, each, eq, firstOf, fmt, For, ge, If, Let, listType, local, ne, not, or, orElse, paramOf, paramRefs, rawParam, t } from "../../ts/typed";
+import { all, and, at, call, Clause, clauses, componentSchema, context, cue, decl, def, Doc, each, embed, eq, firstOf, fmt, For, ge, gt, If, key, len, Let, listType, local, mapType, ne, not, open, optional, or, orElse, paramOf, paramRefs, rawParam, stringType, t, usage } from "../../ts/typed";
 import { defineComponent } from "../../ts/roles";
 
 const p = paramRefs();
@@ -7,11 +7,13 @@ const ctx = context();
 const k8sObject = def("K8sObject");
 const objects = local("Objects");
 const deployment = local("deployment");
+const i = local("i");
 const observed = local("observed");
 const out = local("out");
 const ready = local("ready");
 const replicas = local("replicas");
 const updated = local("updated");
+const v = local("v");
 
 console.log(defineComponent({
 	name: "ref-objects",
@@ -25,34 +27,34 @@ console.log(defineComponent({
 			},
 			workload: {
 				type: "autodetects.core.oam.dev",
-				resource: cue(String.raw`{
-	if params.objects.value != _|_ if len(params.objects.value) > 0 {
-		params.objects.value[0]
-	}
-	...
-}`),
+				resource: open({
+					[clauses(If(p.objects.isSet()), If(gt(len(p.objects), 0)))]: {
+						[embed()]: at(p.objects, 0),
+					},
+				}),
 			},
-			outputs: cue(String.raw`{
-	if params.objects.value != _|_ for i, v in params.objects.value if i > 0 {
-		"objects-\(i)": resource: v
-	}
-}`),
+			outputs: {
+				[clauses(If(p.objects.isSet()), For("i, v", p.objects), If(gt(i, 0)))]: {
+					[key(fmt`objects-${i}`)]: {
+						resource: v,
+					},
+				},
+			},
 		}),
-		[k8sObject]: cue(String.raw`{
-	// +usage=The resource type for the Kubernetes objects
-	resource?: string
-	// +usage=The group name for the Kubernetes objects
-	group?: string
-	// +usage=If specified, fetch the Kubernetes objects with the name, exclusive to labelSelector
-	name?: string
-	// +usage=If specified, fetch the Kubernetes objects from the namespace. Otherwise, fetch from the application's namespace.
-	namespace?: string
-	// +usage=If specified, fetch the Kubernetes objects from the cluster. Otherwise, fetch from the local cluster.
-	cluster?: string
-	// +usage=If specified, fetch the Kubernetes objects according to the label selector, exclusive to name
-	labelSelector?: [string]: string
-	...
-}`),
+		[k8sObject]: open({
+			[Doc(optional("resource"))]: usage("The resource type for the Kubernetes objects"),
+			[optional("resource")]: stringType,
+			[Doc(optional("group"))]: usage("The group name for the Kubernetes objects"),
+			[optional("group")]: stringType,
+			[Doc(optional("name"))]: usage("If specified, fetch the Kubernetes objects with the name, exclusive to labelSelector"),
+			[optional("name")]: stringType,
+			[Doc(optional("namespace"))]: usage("If specified, fetch the Kubernetes objects from the namespace. Otherwise, fetch from the application's namespace."),
+			[optional("namespace")]: stringType,
+			[Doc(optional("cluster"))]: usage("If specified, fetch the Kubernetes objects from the cluster. Otherwise, fetch from the local cluster."),
+			[optional("cluster")]: stringType,
+			[Doc(optional("labelSelector"))]: usage("If specified, fetch the Kubernetes objects according to the label selector, exclusive to name"),
+			[optional("labelSelector")]: mapType(stringType),
+		}),
 	},
 	with: [objects],
 	description: "Ref-objects allow users to specify ref objects to use. Notice that this component type have special handle logic.",

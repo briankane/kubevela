@@ -1,5 +1,5 @@
 // task, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, def, Doc, each, eq, fmt, For, If, intType, Let, listType, local, mapType, ne, not, oneOf, optional, or, orElse, paramOf, paramRefs, rawParam, stringType, t, usage } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, def, Doc, each, embed, eq, fmt, For, If, intType, labelAppComponent, labelAppName, Let, listType, local, mapType, ne, not, oneOf, optional, or, orElse, paramOf, paramRefs, rawParam, stringType, t, usage } from "../../ts/typed";
 import { defineComponent } from "../../ts/roles";
 import { job } from "../../ts/kinds";
 
@@ -139,13 +139,13 @@ console.log(defineComponent({
 				completions: p.count,
 				template: {
 					metadata: {
-						labels: cue(String.raw`{
-	if params.labels.value != _|_ {
-		params.labels.value
-	}
-	"app.oam.dev/name":      context.appName
-	"app.oam.dev/component": context.name
-}`),
+						labels: {
+							[If(p.labels.isSet())]: {
+								[embed()]: p.labels,
+							},
+							[labelAppName]: ctx.appName,
+							[labelAppComponent]: ctx.name,
+						},
 						[If(p.annotations.isSet())]: {
 							annotations: p.annotations,
 						},

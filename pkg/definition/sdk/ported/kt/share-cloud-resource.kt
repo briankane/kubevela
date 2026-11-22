@@ -26,11 +26,10 @@ fun shareCloudResource(): String = defineWorkflowStep(
 			),
 		)),
 		// The Application the step runs in.
-		thisApp to cue("""{
-	namespace: context.namespace
-	name:      context.name
-	...
-}"""),
+		thisApp to open(obj(
+			"namespace" to ctx["namespace"],
+			"name" to ctx["name"],
+		)),
 		Let("CloudResourceStep") to all(workflowStepSchema, obj(
 			"category" to "Application Delivery",
 			"scope" to "Application",

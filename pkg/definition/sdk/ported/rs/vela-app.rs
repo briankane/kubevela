@@ -20,6 +20,7 @@ pub fn vela_app() -> String {
 	let status = hidden("status");
 	let c = local("c");
 	let n = local("n");
+	let p_ = local("p");
 	let s = local("s");
 	SourceDefinition {
 		name: "vela-app",
@@ -27,15 +28,15 @@ pub fn vela_app() -> String {
 		helpers: Some(obj! {
 			applicationKind => application(obj! {}),
 			// An Application by name and namespace, as kube.#Get takes it.
-			application_ => cue(r#"{
-	#ApplicationKind
-	#name:      string
-	#namespace: string
-	metadata: {
-		name:      #name
-		namespace: #namespace
-	}
-}"#),
+			application_ => obj! {
+				embed() => applicationKind.clone(),
+				name => string_type(),
+				namespace => string_type(),
+				"metadata" => obj! {
+					"name" => name.clone(),
+					"namespace" => namespace.clone(),
+				},
+			},
 			// The cluster an Application's service entry is placed in, the hub reporting none.
 			clusterOf => obj! {
 				service => any_type(),
@@ -101,17 +102,25 @@ pub fn vela_app() -> String {
 				}),
 			],
 			names => arr![
-				each(For("n", cue("{for p in _placed {\"\\(p.name)\": p.name}}")), n.clone()),
+				each(For("n", obj! {
+					For("p", placed.clone()) => obj! {
+						key(fmt!("{}", p_.get("name"))) => p_.get("name"),
+					},
+				}), n.clone()),
 			],
 			clusters => arr![
-				each(For("c", cue("{for p in _placed {\"\\(p.cluster)\": p.cluster}}")), c.clone()),
+				each(For("c", obj! {
+					For("p", placed.clone()) => obj! {
+						key(fmt!("{}", p_.get("cluster"))) => p_.get("cluster"),
+					},
+				}), c.clone()),
 			],
 			"output" => obj! {
 				"name" => p("name"),
 				"namespace" => ns.clone(),
 				"phase" => one_of!("unknown").default(status.get("status")),
 				"healthy" => and(gt(len(services.clone()), 0), eq(len(arr![
-					each(Clause("for s in _services if !s.healthy"), s.clone()),
+					each(clauses!(For("s", services.clone()), If(not(s.get("healthy")))), s.clone()),
 				]), 0)),
 				If(status.get("latestRevision").is_set()) => obj! {
 					"revision" => status.get("latestRevision").get("name"),
@@ -128,22 +137,24 @@ pub fn vela_app() -> String {
 				},
 				"components" => names.clone(),
 				"clusters" => clusters.clone(),
-				"services" => cue(r#"{
-	for n in _names {
-		"\(n)": {
-			healthy: len([for p in _placed if p.name == n if !p.healthy {p}]) == 0
-			clusters: {
-				for p in _placed if p.name == n {
-					"\(p.cluster)": {
-						healthy:   p.healthy
-						message:   p.message
-						namespace: p.namespace
-					}
-				}
-			}
-		}
-	}
-}"#),
+				"services" => obj! {
+					For("n", names.clone()) => obj! {
+						key(fmt!("{}", n.clone())) => obj! {
+							"healthy" => eq(len(arr![
+								each(clauses!(For("p", placed.clone()), If(eq(p_.get("name"), n.clone())), If(not(p_.get("healthy")))), p_.clone()),
+							]), 0),
+							"clusters" => obj! {
+								clauses!(For("p", placed.clone()), If(eq(p_.get("name"), n.clone()))) => obj! {
+									key(fmt!("{}", p_.get("cluster"))) => obj! {
+										"healthy" => p_.get("healthy"),
+										"message" => p_.get("message"),
+										"namespace" => p_.get("namespace"),
+									},
+								},
+							},
+						},
+					},
+				},
 			},
 		}.into(),
 		..Default::default()

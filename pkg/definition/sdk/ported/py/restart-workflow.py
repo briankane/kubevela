@@ -1,11 +1,11 @@
 """restart-workflow, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, fmt, integer, list_of, number, string
-from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, def_,
-                                     each, eq, hidden, len_, local, ne, not_, or_, param_of, param_refs, raw_param,
-                                     string_type)
+from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, any_type, call, clauses, context,
+                                     cue, decl, def_, each, embed, eq, gt, hidden, len_, local, ne, not_, or_, param_of,
+                                     param_refs, raw_param, string_type)
 from vela_definitions.roles import define_workflow_step
 from vela_definitions.kinds import job
-from vela_definitions.providers import BuiltinFail, BuiltinFailParams, KubeApply, KubeApplyParams
+from vela_definitions.providers import BuiltinConditionalWait, BuiltinFail, BuiltinFailParams, KubeApply, KubeApplyParams
 
 p = param_refs()
 ctx = context()
@@ -20,14 +20,16 @@ print(define_workflow_step(
 	imports=["vela/builtin", "vela/kube"],
 	helpers={
 		# #Succeeded waits until the Job applied as job has a succeeded pod.
-		succeeded: cue(r'''{
-	#job: _
-	builtin.#ConditionalWait & {
-		if #job.$returns.value.status != _|_ if #job.$returns.value.status.succeeded != _|_ {
-			$params: continue: #job.$returns.value.status.succeeded > 0
-		}
-	}
-}'''),
+		succeeded: {
+			job_: any_type,
+			embed(): all_of(BuiltinConditionalWait, {
+				clauses(If(job_["$returns"].value.status.is_set()), If(job_["$returns"].value.status.succeeded.is_set())): {
+					"$params": {
+						"continue": gt(job_["$returns"].value.status.succeeded, 0),
+					},
+				},
+			}),
+		},
 	},
 	description="Schedule the current Application's workflow to restart at a specific time, after a duration, or at recurring intervals",
 	category="Workflow Control",
@@ -39,7 +41,11 @@ print(define_workflow_step(
 	}),
 	run={
 		paramCount: len_([
-			each(Clause("for k in [\"at\", \"after\", \"every\"] if params[k].value != _|_"), 1),
+			each(clauses(For("k", [
+				"at",
+				"after",
+				"every",
+			]), If(cue("params[k].value").is_set())), 1),
 		]),
 		If(ne(paramCount, 1)): {
 			"validateParams": call(BuiltinFail, BuiltinFailParams(

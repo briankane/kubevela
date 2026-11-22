@@ -1,5 +1,5 @@
 // cron-task, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, componentSchema, context, cue, decl, def, Doc, each, enumType, eq, For, ge, hidden, If, intType, Let, listType, local, lt, mapType, ne, not, oneOf, optional, or, orElse, paramOf, paramRefs, paramsSchema, rawParam, stringType, t, usage } from "../../ts/typed";
+import { all, and, at, call, Clause, clauses, componentSchema, context, cue, decl, def, Doc, each, embed, enumType, eq, For, ge, hidden, If, intType, labelAppComponent, labelAppName, len, Let, listType, local, lt, mapType, ne, not, oneOf, optional, or, orElse, paramOf, paramRefs, paramsSchema, rawParam, stringType, t, usage } from "../../ts/typed";
 import { defineComponent } from "../../ts/roles";
 
 const p = paramRefs();
@@ -15,12 +15,18 @@ const probeBase = def("ProbeBase");
 const volumeMounts = def("VolumeMounts");
 const pod = hidden("Pod");
 const pod_ = hidden("pod");
+const i = local("i");
+const j = local("j");
+const kind = local("kind");
 const legacy = local("legacy");
 const mounts = local("mounts");
 const podVolumes = local("podVolumes");
 const type = local("type");
 const v = local("v");
 const vi = local("vi");
+const vj = local("vj");
+const vm = local("vm");
+const volumesList = local("volumesList");
 
 console.log(defineComponent({
 	name: "cron-task",
@@ -31,7 +37,13 @@ console.log(defineComponent({
 			params: podParams,
 			[Let("vm")]: p.volumeMounts,
 			[Let("mounts")]: [
-				each(Clause("for kind in [\"pvc\", \"configMap\", \"secret\", \"emptyDir\", \"hostPath\"] if vm != _|_ if vm[kind] != _|_ for v in vm[kind]"), {
+				each(clauses(For("kind", [
+					"pvc",
+					"configMap",
+					"secret",
+					"emptyDir",
+					"hostPath",
+				]), If(vm.isSet()), If(at(vm, kind).isSet()), For("v", at(vm, kind))), {
 					mountPath: v.mountPath,
 					[If(v.subPath.isSet())]: {
 						subPath: v.subPath,
@@ -46,13 +58,13 @@ console.log(defineComponent({
 				}),
 			],
 			[Let("volumesList")]: [
-				each(Clause("if vm != _|_ if vm.pvc != _|_ for v in vm.pvc"), {
+				each(clauses(If(vm.isSet()), If(vm.pvc.isSet()), For("v", vm.pvc)), {
 					name: v.name,
 					persistentVolumeClaim: {
 						claimName: v.claimName,
 					},
 				}),
-				each(Clause("if vm != _|_ if vm.configMap != _|_ for v in vm.configMap"), {
+				each(clauses(If(vm.isSet()), If(vm.configMap.isSet()), For("v", vm.configMap)), {
 					name: v.name,
 					configMap: {
 						defaultMode: v.defaultMode,
@@ -62,7 +74,7 @@ console.log(defineComponent({
 						},
 					},
 				}),
-				each(Clause("if vm != _|_ if vm.secret != _|_ for v in vm.secret"), {
+				each(clauses(If(vm.isSet()), If(vm.secret.isSet()), For("v", vm.secret)), {
 					name: v.name,
 					secret: {
 						defaultMode: v.defaultMode,
@@ -72,13 +84,13 @@ console.log(defineComponent({
 						},
 					},
 				}),
-				each(Clause("if vm != _|_ if vm.emptyDir != _|_ for v in vm.emptyDir"), {
+				each(clauses(If(vm.isSet()), If(vm.emptyDir.isSet()), For("v", vm.emptyDir)), {
 					name: v.name,
 					emptyDir: {
 						medium: v.medium,
 					},
 				}),
-				each(Clause("if vm != _|_ if vm.hostPath != _|_ for v in vm.hostPath"), {
+				each(clauses(If(vm.isSet()), If(vm.hostPath.isSet()), For("v", vm.hostPath)), {
 					name: v.name,
 					hostPath: {
 						path: v.path,
@@ -87,18 +99,20 @@ console.log(defineComponent({
 			],
 			// The first volume of each name wins.
 			[Let("podVolumes")]: [
-				each(Clause("for i, vi in volumesList if len([for j, vj in volumesList if j \u003c i \u0026\u0026 vj.name == vi.name {vj}]) == 0"), vi),
+				each(clauses(For("i, vi", volumesList), If(eq(len([
+					each(clauses(For("j, vj", volumesList), If(and(lt(j, i), eq(vj.name, vi.name)))), vj),
+				]), 0))), vi),
 			],
 			[Let("legacy")]: and(p.volumes.isSet(), not(p.volumeMounts.isSet())),
 			[pod_]: {
 				metadata: {
-					labels: cue(String.raw`{
-	if params.labels.value != _|_ {
-		params.labels.value
-	}
-	"app.oam.dev/name":      context.appName
-	"app.oam.dev/component": context.name
-}`),
+					labels: {
+						[If(p.labels.isSet())]: {
+							[embed()]: p.labels,
+						},
+						[labelAppName]: ctx.appName,
+						[labelAppComponent]: ctx.name,
+					},
 					[If(p.annotations.isSet())]: {
 						annotations: p.annotations,
 					},
@@ -237,12 +251,11 @@ console.log(defineComponent({
 			}),
 		},
 		// #HealthProbe is the probe of a job's container.
-		[healthProbe]: cue(String.raw`{
-	#ProbeBase
-
-	// +usage=Instructions for assessing container health by executing an HTTP GET request. Either this attribute or the exec attribute or the tcpSocket attribute MUST be specified. This attribute is mutually exclusive with both the exec attribute and the tcpSocket attribute.
-	httpGet?: #HTTPGet
-}`),
+		[healthProbe]: {
+			[embed()]: probeBase,
+			[Doc(optional("httpGet"))]: usage("Instructions for assessing container health by executing an HTTP GET request. Either this attribute or the exec attribute or the tcpSocket attribute MUST be specified. This attribute is mutually exclusive with both the exec attribute and the tcpSocket attribute."),
+			[optional("httpGet")]: httpGet,
+		},
 		[env]: listType({
 			[Doc("name")]: usage("Environment variable name"),
 			name: stringType,

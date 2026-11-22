@@ -1,9 +1,10 @@
 """cron-task, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
-from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, component_schema, context,
-                                     cue, decl, def_, each, enum_type, eq, ge, hidden, int_type, list_type, local, lt,
-                                     map_type, ne, not_, one_of, optional, or_, or_else, param_of, param_refs,
-                                     params_schema, raw_param, string_type, usage)
+from vela_definitions.define import (Clause, Doc, For, If, LABEL_APP_COMPONENT, LABEL_APP_NAME, Let, NULL, all_of, and_,
+                                     at, call, clauses, component_schema, context, cue, decl, def_, each, embed,
+                                     enum_type, eq, ge, hidden, int_type, len_, list_type, local, lt, map_type, ne,
+                                     not_, one_of, optional, or_, or_else, param_of, param_refs, params_schema,
+                                     raw_param, string_type, usage)
 from vela_definitions.roles import define_component
 
 p = param_refs()
@@ -19,12 +20,18 @@ probeBase = def_("ProbeBase")
 volumeMounts = def_("VolumeMounts")
 pod = hidden("Pod")
 pod_ = hidden("pod")
+i = local("i")
+j = local("j")
+kind = local("kind")
 legacy = local("legacy")
 mounts = local("mounts")
 podVolumes = local("podVolumes")
 type = local("type")
 v = local("v")
 vi = local("vi")
+vj = local("vj")
+vm = local("vm")
+volumesList = local("volumesList")
 
 print(define_component(
 	"cron-task",
@@ -35,7 +42,13 @@ print(define_component(
 			"params": podParams,
 			Let("vm"): p.volumeMounts,
 			Let("mounts"): [
-				each(Clause("for kind in [\"pvc\", \"configMap\", \"secret\", \"emptyDir\", \"hostPath\"] if vm != _|_ if vm[kind] != _|_ for v in vm[kind]"), {
+				each(clauses(For("kind", [
+					"pvc",
+					"configMap",
+					"secret",
+					"emptyDir",
+					"hostPath",
+				]), If(vm.is_set()), If(at(vm, kind).is_set()), For("v", at(vm, kind))), {
 					"mountPath": v.mountPath,
 					If(v.subPath.is_set()): {
 						"subPath": v.subPath,
@@ -50,13 +63,13 @@ print(define_component(
 				}),
 			],
 			Let("volumesList"): [
-				each(Clause("if vm != _|_ if vm.pvc != _|_ for v in vm.pvc"), {
+				each(clauses(If(vm.is_set()), If(vm.pvc.is_set()), For("v", vm.pvc)), {
 					"name": v.name,
 					"persistentVolumeClaim": {
 						"claimName": v.claimName,
 					},
 				}),
-				each(Clause("if vm != _|_ if vm.configMap != _|_ for v in vm.configMap"), {
+				each(clauses(If(vm.is_set()), If(vm.configMap.is_set()), For("v", vm.configMap)), {
 					"name": v.name,
 					"configMap": {
 						"defaultMode": v.defaultMode,
@@ -66,7 +79,7 @@ print(define_component(
 						},
 					},
 				}),
-				each(Clause("if vm != _|_ if vm.secret != _|_ for v in vm.secret"), {
+				each(clauses(If(vm.is_set()), If(vm.secret.is_set()), For("v", vm.secret)), {
 					"name": v.name,
 					"secret": {
 						"defaultMode": v.defaultMode,
@@ -76,13 +89,13 @@ print(define_component(
 						},
 					},
 				}),
-				each(Clause("if vm != _|_ if vm.emptyDir != _|_ for v in vm.emptyDir"), {
+				each(clauses(If(vm.is_set()), If(vm.emptyDir.is_set()), For("v", vm.emptyDir)), {
 					"name": v.name,
 					"emptyDir": {
 						"medium": v.medium,
 					},
 				}),
-				each(Clause("if vm != _|_ if vm.hostPath != _|_ for v in vm.hostPath"), {
+				each(clauses(If(vm.is_set()), If(vm.hostPath.is_set()), For("v", vm.hostPath)), {
 					"name": v.name,
 					"hostPath": {
 						"path": v.path,
@@ -91,18 +104,20 @@ print(define_component(
 			],
 			# The first volume of each name wins.
 			Let("podVolumes"): [
-				each(Clause("for i, vi in volumesList if len([for j, vj in volumesList if j \u003c i \u0026\u0026 vj.name == vi.name {vj}]) == 0"), vi),
+				each(clauses(For("i, vi", volumesList), If(eq(len_([
+					each(clauses(For("j, vj", volumesList), If(and_(lt(j, i), eq(vj.name, vi.name)))), vj),
+				]), 0))), vi),
 			],
 			Let("legacy"): and_(p.volumes.is_set(), not_(p.volumeMounts.is_set())),
 			pod_: {
 				"metadata": {
-					"labels": cue(r'''{
-	if params.labels.value != _|_ {
-		params.labels.value
-	}
-	"app.oam.dev/name":      context.appName
-	"app.oam.dev/component": context.name
-}'''),
+					"labels": {
+						If(p.labels.is_set()): {
+							embed(): p.labels,
+						},
+						LABEL_APP_NAME: ctx.appName,
+						LABEL_APP_COMPONENT: ctx.name,
+					},
 					If(p.annotations.is_set()): {
 						"annotations": p.annotations,
 					},
@@ -241,12 +256,11 @@ print(define_component(
 			}),
 		},
 		# #HealthProbe is the probe of a job's container.
-		healthProbe: cue(r'''{
-	#ProbeBase
-
-	// +usage=Instructions for assessing container health by executing an HTTP GET request. Either this attribute or the exec attribute or the tcpSocket attribute MUST be specified. This attribute is mutually exclusive with both the exec attribute and the tcpSocket attribute.
-	httpGet?: #HTTPGet
-}'''),
+		healthProbe: {
+			embed(): probeBase,
+			Doc(optional("httpGet")): usage("Instructions for assessing container health by executing an HTTP GET request. Either this attribute or the exec attribute or the tcpSocket attribute MUST be specified. This attribute is mutually exclusive with both the exec attribute and the tcpSocket attribute."),
+			optional("httpGet"): httpGet,
+		},
 		env: list_type({
 			Doc("name"): usage("Environment variable name"),
 			"name": string_type,

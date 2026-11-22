@@ -53,7 +53,7 @@ fun velaAddon(): String = defineSource(
 		found to gt(len(items), 0),
 		"output" to obj(
 			"installed" to found,
-			"running" to firstOf(each(Clause("if _found if (*_items[0].status.status | \"\") == \"running\""), true), false),
+			"running" to firstOf(each(clauses(If(found), If(eq(cue("(*_items[0].status.status | \"\")"), "running"))), true), false),
 			"app" to firstOf(each(If(found), cue("_items[0].metadata.name")), ""),
 			"namespace" to addonNamespace,
 		),

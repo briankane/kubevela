@@ -4,11 +4,14 @@ package ported
 import io.kubevela.definitions.*
 
 private val a = local("a")
+private val aliases = local("aliases")
 private val b = local("b")
 private val e = local("e")
 private val existing = local("existing")
+private val extra = local("extra")
 private val h = local("h")
 private val have = local("have")
+private val names = local("names")
 
 /** hostalias publishes hostalias. */
 fun hostalias(): String = defineTrait(
@@ -37,7 +40,7 @@ fun hostalias(): String = defineTrait(
 		))).describe("Specify the hostAliases to add"),
 	)),
 	errors = arr(
-		each(Clause("for a in aliases if a.ip == _|_"), fmt("a host alias needs an ip: {}", strings.join(a["hostnames"], ", "))),
+		each(clauses(For("a", aliases), If(not(a["ip"].isSet()))), fmt("a host alias needs an ip: {}", strings.join(a["hostnames"], ", "))),
 	),
 	patch = obj(
 		"spec" to obj(
@@ -50,25 +53,25 @@ fun hostalias(): String = defineTrait(
 								// a pod's alias may have no hostnames
 								Let("have") to orElse(e["hostnames"], arr()),
 								Let("extra") to list.concat(arr(
-									each(Clause("for a in aliases if a.ip == e.ip"), a["hostnames"]),
+									each(clauses(For("a", aliases), If(eq(a["ip"], e["ip"]))), a["hostnames"]),
 								)),
 								"ip" to e["ip"],
 								"hostnames" to list.concat(arr(
 									have,
 									arr(
-										each(Clause("for i, h in extra if !list.Contains(have, h) && !list.Contains(list.Slice(extra, 0, i), h)"), h),
+										each(clauses(For("i, h", extra), If(and(cue("(!list.Contains(have, h))"), cue("(!list.Contains(list.Slice(extra, 0, i), h))")))), h),
 									),
 								)),
 							)),
 						),
 						arr(
-							each(Clause("for i, a in aliases if !list.Contains(existingIPs, a.ip) && !list.Contains([for b in list.Slice(aliases, 0, i) {b.ip}], a.ip)"), obj(
+							each(clauses(For("i, a", aliases), If(and(cue("(!list.Contains(existingIPs, a.ip))"), cue("(!list.Contains([for b in list.Slice(aliases, 0, i) {b.ip}], a.ip))")))), obj(
 								Let("names") to list.concat(arr(
-									each(Clause("for b in aliases if b.ip == a.ip"), b["hostnames"]),
+									each(clauses(For("b", aliases), If(eq(b["ip"], a["ip"]))), b["hostnames"]),
 								)),
 								"ip" to a["ip"],
 								"hostnames" to arr(
-									each(Clause("for j, h in names if !list.Contains(list.Slice(names, 0, j), h)"), h),
+									each(clauses(For("j, h", names), If(cue("!list.Contains(list.Slice(names, 0, j), h)"))), h),
 								),
 							)),
 						),

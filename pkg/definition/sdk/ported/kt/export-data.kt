@@ -4,6 +4,10 @@ package ported
 import io.kubevela.definitions.*
 import io.kubevela.definitions.providers.*
 
+private val getPlacements = local("getPlacements")
+private val object_ = local("object")
+private val p_ = local("p")
+
 /** exportData publishes export-data. */
 fun exportData(): String = defineWorkflowStep(
 	name = "export-data",
@@ -47,6 +51,13 @@ fun exportData(): String = defineWorkflowStep(
 				),
 			),
 		)),
-		"apply" to cue("{\n\tfor p in getPlacements.placements {\n\t\t(p.cluster): kube.#Apply & {\n\t\t\t\$params: {\n\t\t\t\tvalue:   object\n\t\t\t\tcluster: p.cluster\n\t\t\t}\n\t\t}\n\t}\n}"),
+		"apply" to obj(
+			For("p", getPlacements["placements"]) to obj(
+				key(p_["cluster"]) to call(KubeApply, KubeApplyParams(
+					value = object_,
+					cluster = p_["cluster"],
+				)),
+			),
+		),
 	),
 )

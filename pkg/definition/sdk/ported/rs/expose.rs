@@ -49,7 +49,7 @@ pub fn expose() -> String {
 						If(p("matchLabels").is_set()) => obj! {
 							"selector" => p("matchLabels"),
 						},
-						Clause("if params.port.value != _|_ if params.ports.value == _|_") => obj! {
+						clauses!(If(p("port").is_set()), If(not(p("ports").is_set()))) => obj! {
 							"ports" => arr![
 								each(For("p", p("port")), obj! {
 									"name" => add("port-", strconv::format_int(p_.clone(), 10)),
@@ -73,7 +73,7 @@ pub fn expose() -> String {
 											"name" => add(add(name.clone(), "-"), strings::to_lower(v.get("protocol"))),
 										},
 									},
-									Clause("if v.nodePort != _|_ if params.type.value == \"NodePort\"") => obj! {
+									clauses!(If(v.get("nodePort").is_set()), If(eq(p("type"), "NodePort"))) => obj! {
 										"nodePort" => v.get("nodePort"),
 									},
 									If(v.get("protocol").is_set()) => obj! {

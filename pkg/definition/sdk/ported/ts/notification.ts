@@ -1,8 +1,8 @@
 // notification, generated from its CUE by structured.GenerateSDK.
-import { all, and, anyType, at, boolType, call, Clause, closed, context, cue, decl, def, Doc, each, eq, For, If, intType, Let, listType, local, ne, not, objectType, oneOf, optional, or, paramOf, paramRefs, rawParam, stringType, t, usage } from "../../ts/typed";
+import { all, and, anyType, at, boolType, call, Clause, closed, context, cue, decl, def, Doc, each, embed, eq, For, If, intType, Let, listType, local, ne, not, objectType, oneOf, open, optional, or, paramOf, paramRefs, rawParam, stringType, t, usage } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
 import { secret } from "../../ts/kinds";
-import { base64 } from "../../ts/stdlib";
+import { base64, json } from "../../ts/stdlib";
 import { email, http, kube, util } from "../../ts/providers";
 
 const p = paramRefs();
@@ -19,6 +19,7 @@ const request = def("request");
 const url = def("url");
 const e = local("e");
 const mail = local("mail");
+const opts_ = local("opts");
 const pw = local("pw");
 const read = local("read");
 const req = local("req");
@@ -69,7 +70,9 @@ console.log(defineWorkflowStep({
 		// an error in it shows the expression it was built from.
 		[postJSONTo]: {
 			[url]: anyType,
-			[request]: cue("{body: _, ...}"),
+			[request]: open({
+				body: anyType,
+			}),
 			[opts]: objectType,
 			[Let("req")]: all({
 				header: {
@@ -253,21 +256,39 @@ console.log(defineWorkflowStep({
 				timeout: p.timeout,
 			},
 		},
-		ding: cue(String.raw`{
-	if params.dingding.value != _|_ {
-		#PostJSONTo & {#url: params.dingding.value.url, #request: body: json.Marshal(params.dingding.value.message), #opts: opts}
-	}
-}`),
-		lark: cue(String.raw`{
-	if params.lark.value != _|_ {
-		#PostJSONTo & {#url: params.lark.value.url, #request: body: json.Marshal(params.lark.value.message), #opts: opts}
-	}
-}`),
-		slack: cue(String.raw`{
-	if params.slack.value != _|_ {
-		#PostJSONTo & {#url: params.slack.value.url, #request: body: json.Marshal(params.slack.value.message), #opts: opts}
-	}
-}`),
+		ding: {
+			[If(p.dingding.isSet())]: {
+				[embed()]: all(postJSONTo, {
+					[url]: p.dingding.url,
+					[request]: {
+						body: json.marshal(p.dingding.message),
+					},
+					[opts]: opts_,
+				}),
+			},
+		},
+		lark: {
+			[If(p.lark.isSet())]: {
+				[embed()]: all(postJSONTo, {
+					[url]: p.lark.url,
+					[request]: {
+						body: json.marshal(p.lark.message),
+					},
+					[opts]: opts_,
+				}),
+			},
+		},
+		slack: {
+			[If(p.slack.isSet())]: {
+				[embed()]: all(postJSONTo, {
+					[url]: p.slack.url,
+					[request]: {
+						body: json.marshal(p.slack.message),
+					},
+					[opts]: opts_,
+				}),
+			},
+		},
 		email0: {
 			[If(p.email.isSet())]: {
 				[Let("e")]: p.email,

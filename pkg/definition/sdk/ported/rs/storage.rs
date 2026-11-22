@@ -9,12 +9,15 @@ pub fn storage() -> String {
 	let prefix = def("prefix");
 	let v = def("v");
 	let podTrait = local("PodTrait");
+	let configMaps = local("configMaps");
 	let emptyDirs = local("emptyDirs");
 	let hostPaths = local("hostPaths");
 	let k = local("k");
 	let mountOf = local("mountOf");
 	let pvcs = local("pvcs");
+	let secrets = local("secrets");
 	let v_ = local("v");
+	let vols = local("vols");
 	TraitDefinition {
 		name: "storage",
 		helpers: Some(obj! {
@@ -60,7 +63,7 @@ pub fn storage() -> String {
 					}),
 				],
 				arr![
-					each(Clause("for v in configMaps if v.mountPath != _|_"), obj! {
+					each(clauses!(For("v", configMaps.clone()), If(v_.get("mountPath").is_set())), obj! {
 						"name" => add("configmap-", v_.get("name")),
 						"configMap" => obj! {
 							"defaultMode" => v_.get("defaultMode"),
@@ -72,7 +75,7 @@ pub fn storage() -> String {
 					}),
 				],
 				arr![
-					each(Clause("for v in secrets if v.mountPath != _|_"), obj! {
+					each(clauses!(For("v", secrets.clone()), If(v_.get("mountPath").is_set())), obj! {
 						"name" => add("secret-", v_.get("name")),
 						"secret" => obj! {
 							"defaultMode" => v_.get("defaultMode"),
@@ -110,25 +113,25 @@ pub fn storage() -> String {
 				If(v.get("subPath").is_set()) => obj! {
 					"subPath" => v.get("subPath"),
 				},
-				Clause("if #v.readOnly != _|_ if #v.readOnly") => obj! {
+				clauses!(If(v.get("readOnly").is_set()), If(v.get("readOnly"))) => obj! {
 					"readOnly" => true,
 				},
 			},
 			Let("mounts") => list::concat(arr![
 				arr![
-					each(Clause("for v in pvcs if v.volumeMode == \"Filesystem\""), all!(mountOf.clone(), obj! {
+					each(clauses!(For("v", pvcs.clone()), If(eq(v_.get("volumeMode"), "Filesystem"))), all!(mountOf.clone(), obj! {
 						prefix => "pvc-",
 						v => v_.clone(),
 					})),
 				],
 				arr![
-					each(Clause("for v in configMaps if v.mountPath != _|_"), all!(mountOf.clone(), obj! {
+					each(clauses!(For("v", configMaps.clone()), If(v_.get("mountPath").is_set())), all!(mountOf.clone(), obj! {
 						prefix => "configmap-",
 						v => v_.clone(),
 					})),
 				],
 				arr![
-					each(Clause("for v in secrets if v.mountPath != _|_"), all!(mountOf.clone(), obj! {
+					each(clauses!(For("v", secrets.clone()), If(v_.get("mountPath").is_set())), all!(mountOf.clone(), obj! {
 						prefix => "secret-",
 						v => v_.clone(),
 					})),
@@ -149,7 +152,7 @@ pub fn storage() -> String {
 			// Each key fed to an environment variable, as [name, source, key].
 			Let("envKeys") => list::concat(arr![
 				arr![
-					each(Clause("for v in configMaps if v.mountToEnv != _|_"), arr![
+					each(clauses!(For("v", configMaps.clone()), If(v_.get("mountToEnv").is_set())), arr![
 						v_.get("mountToEnv").get("envName"),
 						"configMapKeyRef",
 						v_.get("name"),
@@ -157,7 +160,7 @@ pub fn storage() -> String {
 					]),
 				],
 				arr![
-					each(Clause("for v in configMaps if v.mountToEnvs != _|_ for k in v.mountToEnvs"), arr![
+					each(clauses!(For("v", configMaps.clone()), If(v_.get("mountToEnvs").is_set()), For("k", v_.get("mountToEnvs"))), arr![
 						k.get("envName"),
 						"configMapKeyRef",
 						v_.get("name"),
@@ -165,7 +168,7 @@ pub fn storage() -> String {
 					]),
 				],
 				arr![
-					each(Clause("for v in secrets if v.mountToEnv != _|_"), arr![
+					each(clauses!(For("v", secrets.clone()), If(v_.get("mountToEnv").is_set())), arr![
 						v_.get("mountToEnv").get("envName"),
 						"secretKeyRef",
 						v_.get("name"),
@@ -173,7 +176,7 @@ pub fn storage() -> String {
 					]),
 				],
 				arr![
-					each(Clause("for v in secrets if v.mountToEnvs != _|_ for k in v.mountToEnvs"), arr![
+					each(clauses!(For("v", secrets.clone()), If(v_.get("mountToEnvs").is_set()), For("k", v_.get("mountToEnvs"))), arr![
 						k.get("envName"),
 						"secretKeyRef",
 						v_.get("name"),
@@ -182,7 +185,7 @@ pub fn storage() -> String {
 				],
 			]),
 			Let("devices") => arr![
-				each(Clause("for v in pvcs if v.volumeMode == \"Block\""), obj! {
+				each(clauses!(For("v", pvcs.clone()), If(eq(v_.get("volumeMode"), "Block"))), obj! {
 					"name" => add("pvc-", v_.get("name")),
 					"devicePath" => v_.get("mountPath"),
 					If(v_.get("subPath").is_set()) => obj! {
@@ -279,7 +282,7 @@ pub fn storage() -> String {
 					"spec" => obj! {
 						Doc("volumes") => patch_key("name"),
 						"volumes" => arr![
-							each(Clause("for i, v in vols if !list.Contains([for w in list.Slice(vols, 0, i) {w.name}], v.name)"), v_.clone()),
+							each(clauses!(For("i, v", vols.clone()), If(cue("!list.Contains([for w in list.Slice(vols, 0, i) {w.name}], v.name)"))), v_.clone()),
 						],
 						"containers" => cue(r#"[{
 	// +patchKey=name
@@ -294,42 +297,69 @@ pub fn storage() -> String {
 				},
 			},
 		}.into(),
-		outputs: cue(r#"{
-	for v in pvcs if v.mountOnly == false {
-		"pvc-\(v.name)": resource: {
-			apiVersion: "v1"
-			kind:       "PersistentVolumeClaim"
-			metadata: name: v.name
-			spec: {
-				accessModes: v.accessModes
-				volumeMode:  v.volumeMode
-				for k in ["volumeName", "storageClassName", "dataSourceRef", "dataSource", "selector"] if v[k] != _|_ {(k): v[k]}
-				resources: requests: storage: [if v.resources.requests.storage != _|_ {v.resources.requests.storage}, "8Gi"][0]
-				if v.resources.limits.storage != _|_ {
-					resources: limits: storage: v.resources.limits.storage
-				}
-			}
-		}
-	}
-	for v in configMaps if v.mountOnly == false {
-		"configmap-\(v.name)": resource: {
-			apiVersion: "v1"
-			kind:       "ConfigMap"
-			metadata: name: v.name
-			if v.data != _|_ {
-				data: v.data
-			}
-		}
-	}
-	for v in secrets if v.mountOnly == false {
-		"secret-\(v.name)": resource: {
-			apiVersion: "v1"
-			kind:       "Secret"
-			metadata: name: v.name
-			for k in ["data", "stringData"] if v[k] != _|_ {(k): v[k]}
-		}
-	}
-}"#).into(),
+		outputs: obj! {
+			clauses!(For("v", pvcs.clone()), If(eq(v_.get("mountOnly"), false))) => obj! {
+				key(fmt!("pvc-{}", v_.get("name"))) => obj! {
+					"resource" => persistent_volume_claim(obj! {
+						"metadata" => obj! {
+							"name" => v_.get("name"),
+						},
+						"spec" => obj! {
+							"accessModes" => v_.get("accessModes"),
+							"volumeMode" => v_.get("volumeMode"),
+							clauses!(For("k", arr![
+								"volumeName",
+								"storageClassName",
+								"dataSourceRef",
+								"dataSource",
+								"selector",
+							]), If(at(v_.clone(), k.clone()).is_set())) => obj! {
+								key(k.clone()) => at(v_.clone(), k.clone()),
+							},
+							"resources" => obj! {
+								"requests" => obj! {
+									"storage" => or_else(v_.get("resources").get("requests").get("storage"), "8Gi"),
+								},
+							},
+							If(v_.get("resources").get("limits").get("storage").is_set()) => obj! {
+								"resources" => obj! {
+									"limits" => obj! {
+										"storage" => v_.get("resources").get("limits").get("storage"),
+									},
+								},
+							},
+						},
+					}),
+				},
+			},
+			clauses!(For("v", configMaps.clone()), If(eq(v_.get("mountOnly"), false))) => obj! {
+				key(fmt!("configmap-{}", v_.get("name"))) => obj! {
+					"resource" => config_map(obj! {
+						"metadata" => obj! {
+							"name" => v_.get("name"),
+						},
+						If(v_.get("data").is_set()) => obj! {
+							"data" => v_.get("data"),
+						},
+					}),
+				},
+			},
+			clauses!(For("v", secrets.clone()), If(eq(v_.get("mountOnly"), false))) => obj! {
+				key(fmt!("secret-{}", v_.get("name"))) => obj! {
+					"resource" => secret(obj! {
+						"metadata" => obj! {
+							"name" => v_.get("name"),
+						},
+						clauses!(For("k", arr![
+							"data",
+							"stringData",
+						]), If(at(v_.clone(), k.clone()).is_set())) => obj! {
+							key(k.clone()) => at(v_.clone(), k.clone()),
+						},
+					}),
+				},
+			},
+		}.into(),
 		..Default::default()
 	}
 	.publish()

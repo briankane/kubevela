@@ -16,7 +16,16 @@ fun restartWorkflow(): String = defineWorkflowStep(
 	imports = listOf("vela/builtin", "vela/kube"),
 	helpers = obj(
 		// #Succeeded waits until the Job applied as job has a succeeded pod.
-		succeeded to cue("{\n\t#job: _\n\tbuiltin.#ConditionalWait & {\n\t\tif #job.\$returns.value.status != _|_ if #job.\$returns.value.status.succeeded != _|_ {\n\t\t\t\$params: continue: #job.\$returns.value.status.succeeded > 0\n\t\t}\n\t}\n}"),
+		succeeded to obj(
+			job_ to anyType,
+			embed() to all(BuiltinConditionalWait, obj(
+				clauses(If(job_["\$returns"]["value"]["status"].isSet()), If(job_["\$returns"]["value"]["status"]["succeeded"].isSet())) to obj(
+					"\$params" to obj(
+						"continue" to gt(job_["\$returns"]["value"]["status"]["succeeded"], 0),
+					),
+				),
+			)),
+		),
 	),
 	description = "Schedule the current Application's workflow to restart at a specific time, after a duration, or at recurring intervals",
 	category = "Workflow Control",
@@ -28,7 +37,11 @@ fun restartWorkflow(): String = defineWorkflowStep(
 	)),
 	run = obj(
 		paramCount to len(arr(
-			each(Clause("for k in [\"at\", \"after\", \"every\"] if params[k].value != _|_"), 1),
+			each(clauses(For("k", arr(
+				"at",
+				"after",
+				"every",
+			)), If(cue("params[k].value").isSet())), 1),
 		)),
 		If(ne(paramCount, 1)) to obj(
 			"validateParams" to call(BuiltinFail, BuiltinFailParams(

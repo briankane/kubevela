@@ -1,17 +1,18 @@
 """export2secret, generated from its CUE by structured.GenerateSDK."""
-from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
+from vela_definitions.core import boolean, cue_type, enum, fmt, integer, list_of, number, string
 from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, def_,
-                                     each, eq, local, ne, not_, one_of, or_, param_of, param_refs, parameter_schema,
-                                     raw_param, string_type, usage)
+                                     each, eq, key, local, ne, not_, one_of, or_, param_of, param_refs,
+                                     parameter_schema, raw_param, string_type, usage)
 from vela_definitions.roles import define_workflow_step
 from vela_definitions.kinds import secret
-from vela_definitions.stdlib import json_
+from vela_definitions.stdlib import base64_, json_
 from vela_definitions.providers import KubeApply, KubeApplyParams
 
 p = param_refs()
 ctx = context()
 exportCluster = def_("ExportCluster")
 data = local("data")
+registry = local("registry")
 registryData = local("registryData")
 
 print(define_workflow_step(
@@ -49,13 +50,13 @@ print(define_workflow_step(
 			If(and_(eq(p.kind, "docker-registry"), p.dockerRegistry.is_set())): {
 				Let("registry"): p.dockerRegistry,
 				"registryData": {
-					"auths": cue(r'''{
-	"\(registry.server)": {
-		username: registry.username
-		password: registry.password
-		auth:     base64.Encode(null, "\(registry.username):\(registry.password)")
-	}
-}'''),
+					"auths": {
+						key(fmt("{}", registry.server)): {
+							"username": registry.username,
+							"password": registry.password,
+							"auth": base64_.encode(NULL, fmt("{}:{}", registry.username, registry.password)),
+						},
+					},
 				},
 				"data": {
 					".dockerconfigjson": json_.marshal(registryData),

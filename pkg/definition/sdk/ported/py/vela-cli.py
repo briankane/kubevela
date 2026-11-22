@@ -1,17 +1,19 @@
 """vela-cli, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, fmt, integer, list_of, number, string
-from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, add, all_of, and_, call, context, cue, decl, def_,
-                                     each, eq, gt, int_type, list_type, local, ne, not_, one_of, optional, or_,
-                                     param_of, param_refs, raw_param, string_type, usage)
+from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, add, all_of, and_, any_type, call, clauses,
+                                     context, cue, decl, def_, each, embed, eq, gt, int_type, list_type, local, ne,
+                                     not_, one_of, optional, or_, param_of, param_refs, raw_param, string_type, usage)
 from vela_definitions.roles import define_workflow_step
 from vela_definitions.kinds import job, service_account
-from vela_definitions.providers import BuiltinFail, BuiltinFailParams, KubeApply, KubeApplyParams, KubeRead, KubeReadParams, UtilLog, UtilLogParams
+from vela_definitions.stdlib import strings
+from vela_definitions.providers import BuiltinConditionalWait, BuiltinFail, BuiltinFailParams, KubeApply, KubeApplyParams, KubeRead, KubeReadParams, UtilLog, UtilLogParams
 
 p = param_refs()
 ctx = context()
 stepLog = def_("StepLog")
 succeeded = def_("Succeeded")
 job_ = def_("job")
+account = local("account")
 deDupVolumesArray = local("deDupVolumesArray")
 hostPaths = local("hostPaths")
 job__ = local("job")
@@ -24,14 +26,16 @@ print(define_workflow_step(
 	imports=["vela/builtin", "vela/kube", "vela/util"],
 	helpers={
 		# #Succeeded waits until the Job applied as job has a succeeded pod.
-		succeeded: cue(r'''{
-	#job: _
-	builtin.#ConditionalWait & {
-		if #job.$returns.value.status != _|_ if #job.$returns.value.status.succeeded != _|_ {
-			$params: continue: #job.$returns.value.status.succeeded > 0
-		}
-	}
-}'''),
+		succeeded: {
+			job_: any_type,
+			embed(): all_of(BuiltinConditionalWait, {
+				clauses(If(job_["$returns"].value.status.is_set()), If(job_["$returns"].value.status.succeeded.is_set())): {
+					"$params": {
+						"continue": gt(job_["$returns"].value.status.succeeded, 0),
+					},
+				},
+			}),
+		},
 		# #StepLog streams the logs of the pods labelled with the step's name.
 		stepLog: call(UtilLog, UtilLogParams(
 			source={
@@ -76,10 +80,10 @@ print(define_workflow_step(
 	}),
 	run={
 		Let("secrets"): [
-			each(Clause("if params.storage.value != _|_ if params.storage.value.secret != _|_ for v in params.storage.value.secret"), v),
+			each(clauses(If(p.storage.is_set()), If(p.storage.secret.is_set()), For("v", p.storage.secret)), v),
 		],
 		Let("hostPaths"): [
-			each(Clause("if params.storage.value != _|_ if params.storage.value.hostPath != _|_ for v in params.storage.value.hostPath"), v),
+			each(clauses(If(p.storage.is_set()), If(p.storage.hostPath.is_set()), For("v", p.storage.hostPath)), v),
 		],
 		"mountsArray": [
 			each(For("v", secrets), {
@@ -137,7 +141,7 @@ print(define_workflow_step(
 			}),
 		)),
 		"noAccount": {
-			Clause("if account.$returns.err != _|_ if strings.Contains(account.$returns.err, \"not found\")"): {
+			clauses(If(account["$returns"].err.is_set()), If(strings.contains(account["$returns"].err, "not found"))): {
 				"breakWorkflow": call(BuiltinFail, BuiltinFailParams(
 					message=fmt("service account {} not found in namespace {}: the vela-cli Job runs as it", p.serviceAccountName, ctx.namespace),
 				)),
@@ -178,7 +182,7 @@ print(define_workflow_step(
 		)),
 		"log": stepLog,
 		"fail": {
-			Clause("if job.$returns.value.status != _|_ if job.$returns.value.status.failed != _|_"): {
+			clauses(If(job__["$returns"].value.status.is_set()), If(job__["$returns"].value.status.failed.is_set())): {
 				If(gt(job__["$returns"].value.status.failed, 2)): {
 					"breakWorkflow": call(BuiltinFail, BuiltinFailParams(
 						message="failed to execute vela command",

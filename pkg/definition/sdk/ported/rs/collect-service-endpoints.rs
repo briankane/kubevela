@@ -8,9 +8,11 @@ pub fn collect_service_endpoints() -> String {
 	let collect = local("collect");
 	let endpoint = local("endpoint");
 	let ep = local("ep");
+	let eps = local("eps");
 	let eps_port_filtered = local("eps_port_filtered");
 	let eps_port_name_filtered = local("eps_port_name_filtered");
 	let outputs = local("outputs");
+	let tmps = local("tmps");
 	WorkflowStepDefinition {
 		name: "collect-service-endpoints",
 		imports: vec!["vela/builtin", "vela/query"],
@@ -46,7 +48,7 @@ pub fn collect_service_endpoints() -> String {
 				},
 				If(p("portName").is_set()) => obj! {
 					"eps_port_name_filtered" => arr![
-						each(Clause("for ep in collect.$returns.list if params.portName.value == ep.endpoint.portName"), ep.clone()),
+						each(clauses!(For("ep", collect.get("$returns").get("list")), If(eq(p("portName"), ep.get("endpoint").get("portName")))), ep.clone()),
 					],
 				},
 				"eps_port_filtered" => one_of!(list_type(any_type())).default(arr![]),
@@ -55,23 +57,25 @@ pub fn collect_service_endpoints() -> String {
 				},
 				If(p("port").is_set()) => obj! {
 					"eps_port_filtered" => arr![
-						each(Clause("for ep in eps_port_name_filtered if params.port.value == ep.endpoint.port"), ep.clone()),
+						each(clauses!(For("ep", eps_port_name_filtered.clone()), If(eq(p("port"), ep.get("endpoint").get("port")))), ep.clone()),
 					],
 				},
 				"eps" => eps_port_filtered.clone(),
 				"endpoints" => one_of!(list_type(any_type())).default(arr![]),
 				If(p("outer").is_set()) => obj! {
-					"tmps" => cue(r#"[for ep in eps {
-	ep
-	if ep.endpoint.inner == _|_ {
-		outer: true
-	}
-	if ep.endpoint.inner != _|_ {
-		outer: !ep.endpoint.inner
-	}
-}]"#),
+					"tmps" => arr![
+						each(For("ep", eps.clone()), obj! {
+							embed() => ep.clone(),
+							If(not(ep.get("endpoint").get("inner").is_set())) => obj! {
+								"outer" => true,
+							},
+							If(ep.get("endpoint").get("inner").is_set()) => obj! {
+								"outer" => not(ep.get("endpoint").get("inner")),
+							},
+						}),
+					],
 					"endpoints" => arr![
-						each(Clause("for ep in tmps if (!params.outer.value || ep.outer)"), ep.clone()),
+						each(clauses!(For("ep", tmps.clone()), If(or(not(p("outer")), ep.get("outer")))), ep.clone()),
 					],
 				},
 				If(not(p("outer").is_set())) => obj! {

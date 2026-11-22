@@ -26,6 +26,8 @@ func Topologyspreadconstraints() ([]byte, error) {
 	_ = ctx
 	labelSelector := sdk.Definition("LabelSelector")
 	podTrait := sdk.Local("PodTrait")
+	k := sdk.Local("k")
+	v := sdk.Local("v")
 	return sdk.TraitDefinition{
 		Name: "topologyspreadconstraints",
 		Helpers: sdk.Obj{
@@ -75,13 +77,22 @@ func Topologyspreadconstraints() ([]byte, error) {
 			{"spec", sdk.Obj{
 				{"template", sdk.Obj{
 					{"spec", sdk.Obj{
-						{"topologySpreadConstraints", sdk.Raw(`[for v in params.constraints.value {
-	maxSkew:           v.maxSkew
-	topologyKey:       v.topologyKey
-	whenUnsatisfiable: v.whenUnsatisfiable
-	labelSelector:     v.labelSelector
-	for k in ["nodeAffinityPolicy", "nodeTaintsPolicy", "minDomains", "matchLabelKeys"] if v[k] != _|_ {(k): v[k]}
-}]`)},
+						{"topologySpreadConstraints", sdk.Arr{
+							sdk.Each(sdk.For("v", sdk.P("constraints")), sdk.Obj{
+								{"maxSkew", v.Get("maxSkew")},
+								{"topologyKey", v.Get("topologyKey")},
+								{"whenUnsatisfiable", v.Get("whenUnsatisfiable")},
+								{"labelSelector", v.Get("labelSelector")},
+								{sdk.Clauses(sdk.For("k", sdk.Arr{
+									"nodeAffinityPolicy",
+									"nodeTaintsPolicy",
+									"minDomains",
+									"matchLabelKeys",
+								}), sdk.If(sdk.At(v, k).IsSet())), sdk.Obj{
+									{sdk.Key(k), sdk.At(v, k)},
+								}},
+							}),
+						}},
 					}},
 				}},
 			}},

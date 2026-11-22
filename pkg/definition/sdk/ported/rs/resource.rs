@@ -115,7 +115,7 @@ pub fn resource() -> String {
 		}).describe("Specify the resources in limits").optional(),
 		}).into(),
 		patch: obj! {
-			Clause("if context.output.spec != _|_ if context.output.spec.template != _|_") => obj! {
+			clauses!(If(ctx().get("output").get("spec").is_set()), If(ctx().get("output").get("spec").get("template").is_set())) => obj! {
 				"spec" => obj! {
 					"template" => obj! {
 						"spec" => obj! {
@@ -127,7 +127,7 @@ pub fn resource() -> String {
 					},
 				},
 			},
-			Clause("if context.output.spec != _|_ if context.output.spec.jobTemplate != _|_") => obj! {
+			clauses!(If(ctx().get("output").get("spec").is_set()), If(ctx().get("output").get("spec").get("jobTemplate").is_set())) => obj! {
 				"spec" => obj! {
 					"jobTemplate" => obj! {
 						"spec" => obj! {

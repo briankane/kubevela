@@ -70,7 +70,7 @@ func Expose() ([]byte, error) {
 						{sdk.If(sdk.P("matchLabels").IsSet()), sdk.Obj{
 							{"selector", sdk.P("matchLabels")},
 						}},
-						{sdk.Clause("if params.port.value != _|_ if params.ports.value == _|_"), sdk.Obj{
+						{sdk.Clauses(sdk.If(sdk.P("port").IsSet()), sdk.If(sdk.Not(sdk.P("ports").IsSet()))), sdk.Obj{
 							{"ports", sdk.Arr{
 								sdk.Each(sdk.For("p", sdk.P("port")), sdk.Obj{
 									{"name", sdk.Add("port-", sdk.Strconv.FormatInt(p_, 10))},
@@ -94,7 +94,7 @@ func Expose() ([]byte, error) {
 											{"name", sdk.Add(sdk.Add(name, "-"), sdk.Strings.ToLower(v.Get("protocol")))},
 										}},
 									}},
-									{sdk.Clause("if v.nodePort != _|_ if params.type.value == \"NodePort\""), sdk.Obj{
+									{sdk.Clauses(sdk.If(v.Get("nodePort").IsSet()), sdk.If(sdk.Eq(sdk.P("type"), "NodePort"))), sdk.Obj{
 										{"nodePort", v.Get("nodePort")},
 									}},
 									{sdk.If(v.Get("protocol").IsSet()), sdk.Obj{

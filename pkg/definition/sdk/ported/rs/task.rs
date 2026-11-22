@@ -136,13 +136,13 @@ pub fn task() -> String {
 					"completions" => p("count"),
 					"template" => obj! {
 						"metadata" => obj! {
-							"labels" => cue(r#"{
-	if params.labels.value != _|_ {
-		params.labels.value
-	}
-	"app.oam.dev/name":      context.appName
-	"app.oam.dev/component": context.name
-}"#),
+							"labels" => obj! {
+								If(p("labels").is_set()) => obj! {
+									embed() => p("labels"),
+								},
+								LABEL_APP_NAME => ctx().get("appName"),
+								LABEL_APP_COMPONENT => ctx().get("name"),
+							},
 							If(p("annotations").is_set()) => obj! {
 								"annotations" => p("annotations"),
 							},

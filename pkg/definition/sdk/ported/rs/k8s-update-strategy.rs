@@ -20,7 +20,11 @@ pub fn k8s_update_strategy() -> String {
 		more: obj! {
 			Let("s") => p("strategy"),
 			Let("target") => p("targetKind"),
-			Let("rolling") => all!(rolling.clone(), cue("{if s.rollingStrategy != _|_ {s.rollingStrategy}}")),
+			Let("rolling") => all!(rolling.clone(), obj! {
+				If(s.get("rollingStrategy").is_set()) => obj! {
+					embed() => s.get("rollingStrategy"),
+				},
+			}),
 		},
 		description: "Set k8s update strategy for Deployment/DaemonSet/StatefulSet".into(),
 		alias: "".into(),

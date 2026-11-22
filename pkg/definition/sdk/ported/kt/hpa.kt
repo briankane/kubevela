@@ -41,17 +41,16 @@ fun hpa(): String = defineTrait(
 			),
 		)),
 		// The spec fields of a HorizontalPodAutoscaler set from #ScaleParams.
-		scaleSpec to cue("""{
-	#params: _
-	scaleTargetRef: {
-		apiVersion: #params.targetAPIVersion.value
-		kind:       #params.targetKind.value
-		name:       context.name
-	}
-	minReplicas: #params.min.value
-	maxReplicas: #params.max.value
-	...
-}"""),
+		scaleSpec to open(obj(
+			params to anyType,
+			"scaleTargetRef" to obj(
+				"apiVersion" to params["targetAPIVersion"]["value"],
+				"kind" to params["targetKind"]["value"],
+				"name" to ctx["name"],
+			),
+			"minReplicas" to params["min"]["value"],
+			"maxReplicas" to params["max"]["value"],
+		)),
 		// A metric target: a percentage of the request, or a direct value.
 		target to obj(
 			type to enumType("Utilization", "AverageValue"),
@@ -127,7 +126,7 @@ fun hpa(): String = defineTrait(
 								)),
 							),
 						)),
-						each(Clause("if params.podCustomMetrics.value != _|_ for m in params.podCustomMetrics.value"), obj(
+						each(clauses(If(p("podCustomMetrics").isSet()), For("m", p("podCustomMetrics"))), obj(
 							"type" to "Pods",
 							"pods" to obj(
 								"metric" to obj(

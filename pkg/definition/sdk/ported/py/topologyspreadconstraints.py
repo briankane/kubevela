@@ -1,14 +1,16 @@
 """topologyspreadconstraints, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
-from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, def_,
-                                     each, eq, int_type, list_type, local, map_type, ne, not_, one_of, optional, or_,
-                                     param_of, param_refs, raw_param, string_type, trait_schema, usage)
+from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, at, call, clauses, context, cue,
+                                     decl, def_, each, eq, int_type, key, list_type, local, map_type, ne, not_, one_of,
+                                     optional, or_, param_of, param_refs, raw_param, string_type, trait_schema, usage)
 from vela_definitions.roles import define_trait
 
 p = param_refs()
 ctx = context()
 labelSelector = def_("LabelSelector")
 podTrait = local("PodTrait")
+k = local("k")
+v = local("v")
 
 print(define_trait(
 	"topologyspreadconstraints",
@@ -59,13 +61,22 @@ print(define_trait(
 		"spec": {
 			"template": {
 				"spec": {
-					"topologySpreadConstraints": cue(r'''[for v in params.constraints.value {
-	maxSkew:           v.maxSkew
-	topologyKey:       v.topologyKey
-	whenUnsatisfiable: v.whenUnsatisfiable
-	labelSelector:     v.labelSelector
-	for k in ["nodeAffinityPolicy", "nodeTaintsPolicy", "minDomains", "matchLabelKeys"] if v[k] != _|_ {(k): v[k]}
-}]'''),
+					"topologySpreadConstraints": [
+						each(For("v", p.constraints), {
+							"maxSkew": v.maxSkew,
+							"topologyKey": v.topologyKey,
+							"whenUnsatisfiable": v.whenUnsatisfiable,
+							"labelSelector": v.labelSelector,
+							clauses(For("k", [
+								"nodeAffinityPolicy",
+								"nodeTaintsPolicy",
+								"minDomains",
+								"matchLabelKeys",
+							]), If(at(v, k).is_set())): {
+								key(k): at(v, k),
+							},
+						}),
+					],
 				},
 			},
 		},

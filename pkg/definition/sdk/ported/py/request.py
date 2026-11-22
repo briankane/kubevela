@@ -1,16 +1,18 @@
 """request, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, fmt, integer, list_of, number, string
-from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, def_,
-                                     each, eq, ge, int_type, list_type, local, map_type, ne, not_, object_type, or_,
-                                     param_of, param_refs, parameter_schema, raw_param, string_type, usage)
+from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, clauses, context, cue, decl,
+                                     def_, each, eq, ge, int_type, key, list_type, local, map_type, ne, not_,
+                                     object_type, or_, param_of, param_refs, parameter_schema, raw_param, string_type,
+                                     usage)
 from vela_definitions.roles import define_workflow_step
 from vela_definitions.stdlib import json_
-from vela_definitions.providers import HttpHTTPDo, HttpHTTPDoParams, OpConditionalWait, OpFail
+from vela_definitions.providers import HttpHTTPDo, OpConditionalWait, OpFail
 
 p = param_refs()
 ctx = context()
 duration = def_("Duration")
 requestTimeout = def_("RequestTimeout")
+f = local("f")
 req = local("req")
 
 print(define_workflow_step(
@@ -50,18 +52,25 @@ print(define_workflow_step(
 }).describe("The rate limiter of the request").optional(),
 	}),
 	run={
-		"req": call(HttpHTTPDo, HttpHTTPDoParams(
-			method=p.method,
-			url=p.url,
-			request=cue(r'''{
-	if params.body.value != _|_ {
-		body: json.Marshal(params.body.value)
-	}
-	for f in ["header", "timeout", "headersFromSecret", "ratelimiter"] if params[f].value != _|_ {
-		(f): params[f].value
-	}
-}'''),
-		)),
+		"req": all_of(HttpHTTPDo, {
+			"$params": {
+				"method": p.method,
+				"url": p.url,
+				"request": {
+					If(p.body.is_set()): {
+						"body": json_.marshal(p.body),
+					},
+					clauses(For("f", [
+						"header",
+						"timeout",
+						"headersFromSecret",
+						"ratelimiter",
+					]), If(cue("params[f].value").is_set())): {
+						key(f): cue("params[f].value"),
+					},
+				},
+			},
+		}),
 		"wait": all_of(OpConditionalWait, {
 			"continue": req["$returns"].is_set(),
 			"message": fmt("Waiting for response from {}", p.url),

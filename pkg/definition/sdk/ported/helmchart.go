@@ -29,8 +29,10 @@ func Helmchart() ([]byte, error) {
 	_ = ctx
 	rendered := sdk.Hidden("rendered")
 	failed := sdk.Local("failed")
+	i := sdk.Local("i")
 	opts := sdk.Local("opts")
 	rel := sdk.Local("rel")
+	res := sdk.Local("res")
 	velaContext := sdk.Local("velaContext")
 	return sdk.ComponentDefinition{
 		Name:    "helmchart",
@@ -50,12 +52,14 @@ func Helmchart() ([]byte, error) {
 				}},
 			}},
 			// The cache key defaults to the Application and component.
-			{sdk.Let("opts"), sdk.Raw(`{
-	if params.options.value != _|_ {
-		params.options.value
-	}
-	cache: key: *"\(context.appName)-\(context.name)" | string
-}`)},
+			{sdk.Let("opts"), sdk.Obj{
+				{sdk.If(sdk.P("options").IsSet()), sdk.Obj{
+					{sdk.Embed(), sdk.P("options")},
+				}},
+				{"cache", sdk.Obj{
+					{"key", sdk.StringType.Default(sdk.Fmt("%v-%v", ctx.Get("appName"), ctx.Get("name")))},
+				}},
+			}},
 			// Taken outside $params, whose own context field would otherwise be what
 			// context reads there.
 			{sdk.Let("velaContext"), sdk.Obj{
@@ -219,11 +223,13 @@ func Helmchart() ([]byte, error) {
 			})},
 		},
 		// Every rendered resource is an output, keyed by its position.
-		Outputs: sdk.Raw(`{
-	if _rendered.$returns.resources != _|_ for i, res in _rendered.$returns.resources {
-		"helm-resource-\(i)": resource: res
-	}
-}`),
+		Outputs: sdk.Obj{
+			{sdk.Clauses(sdk.If(rendered.Get("$returns").Get("resources").IsSet()), sdk.For("i, res", rendered.Get("$returns").Get("resources"))), sdk.Obj{
+				{sdk.Key(sdk.Fmt("helm-resource-%v", i)), sdk.Obj{
+					{"resource", res},
+				}},
+			}},
+		},
 		// Healthy when every healthStatus criterion holds: the first output of the
 		// kind (and name, if given) carries the condition with the expected status.
 		Status: sdk.Obj{

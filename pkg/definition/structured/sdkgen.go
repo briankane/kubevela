@@ -41,9 +41,11 @@ type (
 	gField struct {
 		kind fieldKind
 		key  string   // a field's name, a let's name, or a clause as CUE
-		cond gNode    // fIf
+		cond gNode    // fIf; fKey's name
 		vars string   // fFor
 		src  gNode    // fFor
+		// chain is the clauses of an fChain, each an fIf or fFor, in order.
+		chain []gField
 		doc  []string // markers, which the document carries
 		note []string // the rest of the doc comment, as the code's comment
 		val  gNode
@@ -112,7 +114,10 @@ const (
 	fFor
 	fClause
 	fLet
-	fDoc // a field's markers, kept apart from the field: val is their text
+	fDoc   // a field's markers, kept apart from the field: val is their text
+	fKey   // a field named by a value, cond
+	fEmbed // a value embedded in the object
+	fChain // clauses one after another, such as for then if
 )
 
 // sdkDef is a definition as the SDKs build it.
@@ -337,6 +342,12 @@ func (c *converter) value(e ast.Expr) gNode {
 	case *ast.StructLit:
 		if t, ok := c.structType(x); ok {
 			return t
+		}
+		if rest, ok := openStruct(x); ok {
+			if o, ok := c.object(rest, false); ok {
+				return gTypeOp{op: "open", args: []gNode{o}}
+			}
+			break
 		}
 		if o, ok := c.object(x, false); ok {
 			return kubeObject(o)
@@ -805,6 +816,18 @@ func (c *converter) clause(clauses []ast.Clause) (gField, bool) {
 		return gField{}, false
 	}
 	f := gField{kind: fClause, key: strings.TrimSpace(text)}
+	if len(clauses) > 1 {
+		chain := make([]gField, len(clauses))
+		for i, cl := range clauses {
+			one, ok := c.clause([]ast.Clause{cl})
+			if !ok || (one.kind != fIf && one.kind != fFor) {
+				return f, true
+			}
+			chain[i] = one
+		}
+		f.kind, f.chain = fChain, chain
+		return f, true
+	}
 	if len(clauses) == 1 {
 		switch x := clauses[0].(type) {
 		case *ast.IfClause:
@@ -838,7 +861,17 @@ func (c *converter) object(s *ast.StructLit, top bool) (gObj, bool) {
 			}
 			name, ok := plainLabel(x.Label)
 			if !ok {
-				return gObj{}, false
+				k, isKey := keyLabel(x.Label)
+				if !isKey || x.Constraint != token.ILLEGAL {
+					return gObj{}, false
+				}
+				t, err := nodeText(x.Label)
+				if err != nil {
+					return gObj{}, false
+				}
+				_, note := docOf(x)
+				fields = append(fields, gField{kind: fKey, key: t, cond: c.value(k), note: note, val: c.value(x.Value)})
+				continue
 			}
 			switch x.Constraint {
 			case token.OPTION:
@@ -863,6 +896,9 @@ func (c *converter) object(s *ast.StructLit, top bool) (gObj, bool) {
 		case *ast.LetClause:
 			_, note := docOf(x)
 			fields = append(fields, gField{kind: fLet, key: x.Ident.Name, note: note, val: c.value(x.Expr)})
+		case *ast.EmbedDecl:
+			_, note := docOf(x)
+			fields = append(fields, gField{kind: fEmbed, key: fmt.Sprint(len(fields)), note: note, val: c.value(x.Expr)})
 		case *ast.Comprehension:
 			s, ok := x.Value.(*ast.StructLit)
 			if !ok {
@@ -942,6 +978,37 @@ func clauseVars(clauses []ast.Clause) []string {
 		}
 	}
 	return out
+}
+
+// openStruct is s without its ..., when s has one and nothing after it.
+func openStruct(s *ast.StructLit) (*ast.StructLit, bool) {
+	if len(s.Elts) == 0 {
+		return nil, false
+	}
+	last := len(s.Elts) - 1
+	for last > 0 {
+		if _, isComment := s.Elts[last].(*ast.CommentGroup); !isComment {
+			break
+		}
+		last--
+	}
+	e, ok := s.Elts[last].(*ast.Ellipsis)
+	if !ok || e.Type != nil || last == 0 {
+		return nil, false
+	}
+	return &ast.StructLit{Elts: s.Elts[:last]}, true
+}
+
+// keyLabel is the value a computed label names its field by: (k) or an
+// interpolated string.
+func keyLabel(l ast.Label) (ast.Expr, bool) {
+	switch x := l.(type) {
+	case *ast.ParenExpr:
+		return x.X, true
+	case *ast.Interpolation:
+		return x, true
+	}
+	return nil, false
 }
 
 func plainLabel(l ast.Label) (string, bool) {

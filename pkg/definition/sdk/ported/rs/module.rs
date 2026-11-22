@@ -28,9 +28,9 @@ pub fn module() -> String {
 				Let("phase") => or_else(st.get("status"), ""),
 				Let("services") => or_else(st.get("services"), arr![]),
 				Let("unhealthy") => arr![
-					each(Clause("for s in services if !s.healthy"), s.clone()),
+					each(clauses!(For("s", services.clone()), If(not(s.get("healthy")))), s.clone()),
 				],
-				Let("first") => first_of!(each(Clause("if len(unhealthy) > 0 if unhealthy[0].name != _|_"), cue("unhealthy[0].name")), ""),
+				Let("first") => first_of!(each(clauses!(If(gt(len(unhealthy.clone()), 0)), If(cue("unhealthy[0].name").is_set())), cue("unhealthy[0].name")), ""),
 				Let("reason") => first_of!(each(If(gt(len(unhealthy.clone()), 0)), fmt!(" {} unhealthy", first.clone())), each(If(and(ne(phase.clone(), "running"), ne(phase.clone(), ""))), fmt!(" {}", phase.clone())), ""),
 				"healthy" => and(eq(phase.clone(), "running"), eq(len(unhealthy.clone()), 0)),
 				// With nothing to count yet, the phase is all there is to report.

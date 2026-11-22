@@ -4,11 +4,14 @@ use vela_definitions::*;
 /// hostalias publishes hostalias.
 pub fn hostalias() -> String {
 	let a = local("a");
+	let aliases = local("aliases");
 	let b = local("b");
 	let e = local("e");
 	let existing = local("existing");
+	let extra = local("extra");
 	let h = local("h");
 	let have = local("have");
+	let names = local("names");
 	TraitDefinition {
 		name: "hostalias",
 		more: obj! {
@@ -35,7 +38,7 @@ pub fn hostalias() -> String {
 		})).describe("Specify the hostAliases to add"),
 		}).into(),
 		errors: arr![
-			each(Clause("for a in aliases if a.ip == _|_"), fmt!("a host alias needs an ip: {}", strings::join(a.get("hostnames"), ", "))),
+			each(clauses!(For("a", aliases.clone()), If(not(a.get("ip").is_set()))), fmt!("a host alias needs an ip: {}", strings::join(a.get("hostnames"), ", "))),
 		].into(),
 		patch: obj! {
 			"spec" => obj! {
@@ -48,25 +51,25 @@ pub fn hostalias() -> String {
 									// a pod's alias may have no hostnames
 									Let("have") => or_else(e.get("hostnames"), arr![]),
 									Let("extra") => list::concat(arr![
-										each(Clause("for a in aliases if a.ip == e.ip"), a.get("hostnames")),
+										each(clauses!(For("a", aliases.clone()), If(eq(a.get("ip"), e.get("ip")))), a.get("hostnames")),
 									]),
 									"ip" => e.get("ip"),
 									"hostnames" => list::concat(arr![
 										have.clone(),
 										arr![
-											each(Clause("for i, h in extra if !list.Contains(have, h) && !list.Contains(list.Slice(extra, 0, i), h)"), h.clone()),
+											each(clauses!(For("i, h", extra.clone()), If(and(cue("(!list.Contains(have, h))"), cue("(!list.Contains(list.Slice(extra, 0, i), h))")))), h.clone()),
 										],
 									]),
 								}),
 							],
 							arr![
-								each(Clause("for i, a in aliases if !list.Contains(existingIPs, a.ip) && !list.Contains([for b in list.Slice(aliases, 0, i) {b.ip}], a.ip)"), obj! {
+								each(clauses!(For("i, a", aliases.clone()), If(and(cue("(!list.Contains(existingIPs, a.ip))"), cue("(!list.Contains([for b in list.Slice(aliases, 0, i) {b.ip}], a.ip))")))), obj! {
 									Let("names") => list::concat(arr![
-										each(Clause("for b in aliases if b.ip == a.ip"), b.get("hostnames")),
+										each(clauses!(For("b", aliases.clone()), If(eq(b.get("ip"), a.get("ip")))), b.get("hostnames")),
 									]),
 									"ip" => a.get("ip"),
 									"hostnames" => arr![
-										each(Clause("for j, h in names if !list.Contains(list.Slice(names, 0, j), h)"), h.clone()),
+										each(clauses!(For("j, h", names.clone()), If(cue("!list.Contains(list.Slice(names, 0, j), h)"))), h.clone()),
 									],
 								}),
 							],

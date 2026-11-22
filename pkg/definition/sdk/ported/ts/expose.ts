@@ -1,5 +1,5 @@
 // expose, generated from its CUE by structured.GenerateSDK.
-import { add, all, and, call, Clause, context, cue, decl, Doc, each, eq, firstOf, fmt, For, hidden, If, intType, labelAppComponent, Let, listType, local, mapType, ne, not, oneOf, optional, or, paramOf, paramRefs, rawParam, stringType, t, usage } from "../../ts/typed";
+import { add, all, and, call, Clause, clauses, context, cue, decl, Doc, each, eq, firstOf, fmt, For, hidden, If, intType, labelAppComponent, Let, listType, local, mapType, ne, not, oneOf, optional, or, paramOf, paramRefs, rawParam, stringType, t, usage } from "../../ts/typed";
 import { defineTrait } from "../../ts/roles";
 import { service } from "../../ts/kinds";
 import { strconv, strings } from "../../ts/stdlib";
@@ -53,7 +53,7 @@ console.log(defineTrait({
 					[If(p.matchLabels.isSet())]: {
 						selector: p.matchLabels,
 					},
-					[Clause("if params.port.value != _|_ if params.ports.value == _|_")]: {
+					[clauses(If(p.port.isSet()), If(not(p.ports.isSet())))]: {
 						ports: [
 							each(For("p", p.port), {
 								name: add("port-", strconv.formatInt(p_, 10)),
@@ -77,7 +77,7 @@ console.log(defineTrait({
 										name: add(add(name, "-"), strings.toLower(v.protocol)),
 									},
 								},
-								[Clause("if v.nodePort != _|_ if params.type.value == \"NodePort\"")]: {
+								[clauses(If(v.nodePort.isSet()), If(eq(p.type, "NodePort")))]: {
 									nodePort: v.nodePort,
 								},
 								[If(v.protocol.isSet())]: {

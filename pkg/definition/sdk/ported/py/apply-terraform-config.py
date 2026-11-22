@@ -1,8 +1,8 @@
 """apply-terraform-config, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, fmt, integer, list_of, number, string
-from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, closed, context, cue, decl,
-                                     def_, each, eq, local, ne, not_, object_type, one_of, optional, or_, param_of,
-                                     param_refs, raw_param, string_type, usage)
+from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, at, call, clauses, closed, context,
+                                     cue, decl, def_, each, eq, key, local, ne, not_, object_type, one_of, optional,
+                                     or_, param_of, param_refs, raw_param, string_type, usage)
 from vela_definitions.roles import define_workflow_step
 from vela_definitions.providers import BuiltinConditionalWait, BuiltinFail, BuiltinFailParams, KubeApply, KubeApplyParams
 
@@ -10,6 +10,7 @@ p = param_refs()
 ctx = context()
 namespacedRef = def_("NamespacedRef")
 apply = local("apply")
+f = local("f")
 
 print(define_workflow_step(
 	"apply-terraform-config",
@@ -57,21 +58,30 @@ print(define_workflow_step(
 					"name": fmt("{}-{}", ctx.name, ctx.stepName),
 					"namespace": ctx.namespace,
 				},
-				"spec": cue(r'''{
-	deleteResource: params.deleteResource.value
-	variable:       params.variable.value
-	forceDelete:    params.forceDelete.value
-	for f in ["path", "remote", "hcl"] if params.source.value[f] != _|_ {
-		(f): params.source.value[f]
-	}
-	for f in ["providerRef", "jobEnv", "writeConnectionSecretToRef", "region"] if params[f].value != _|_ {
-		(f): params[f].value
-	}
-}'''),
+				"spec": {
+					"deleteResource": p.deleteResource,
+					"variable": p.variable,
+					"forceDelete": p.forceDelete,
+					clauses(For("f", [
+						"path",
+						"remote",
+						"hcl",
+					]), If(at(p.source, f).is_set())): {
+						key(f): at(p.source, f),
+					},
+					clauses(For("f", [
+						"providerRef",
+						"jobEnv",
+						"writeConnectionSecretToRef",
+						"region",
+					]), If(cue("params[f].value").is_set())): {
+						key(f): cue("params[f].value"),
+					},
+				},
 			},
 		)),
 		"check": all_of(BuiltinConditionalWait, {
-			Clause("if apply.$returns.value.status != _|_ if apply.$returns.value.status.apply != _|_"): {
+			clauses(If(apply["$returns"].value.status.is_set()), If(apply["$returns"].value.status.apply.is_set())): {
 				"$params": {
 					"continue": eq(apply["$returns"].value.status.apply.state, "Available"),
 				},

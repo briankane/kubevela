@@ -1,8 +1,8 @@
 """service-account, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, fmt, integer, list_of, number, string
-from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, add, all_of, and_, call, context, cue, decl, def_,
-                                     each, enum_type, eq, gt, len_, list_type, local, ne, not_, one_of, optional, or_,
-                                     param_of, param_refs, patch_strategy, raw_param, string_type, usage)
+from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, add, all_of, and_, call, clauses, context, cue,
+                                     decl, def_, each, enum_type, eq, gt, len_, list_type, local, ne, not_, one_of,
+                                     optional, or_, param_of, param_refs, patch_strategy, raw_param, string_type, usage)
 from vela_definitions.roles import define_trait
 from vela_definitions.kinds import service_account
 
@@ -18,6 +18,7 @@ privileges_ = def_("privileges")
 account_ = local("account")
 cluster = local("cluster")
 clusterName = local("clusterName")
+granted = local("granted")
 namespaced = local("namespaced")
 p_ = local("p")
 
@@ -99,10 +100,10 @@ print(define_trait(
 		Let("clusterName"): fmt("{}:{}", ctx.namespace, account_),
 		Let("granted"): one_of([]).default(p.privileges),
 		Let("cluster"): [
-			each(Clause("for p in granted if p.scope == \"cluster\""), p_),
+			each(clauses(For("p", granted), If(eq(p_.scope, "cluster"))), p_),
 		],
 		Let("namespaced"): [
-			each(Clause("for p in granted if p.scope == \"namespace\""), p_),
+			each(clauses(For("p", granted), If(eq(p_.scope, "namespace"))), p_),
 		],
 	},
 	description="Specify serviceAccount for your workload which follows the pod spec in path 'spec.template'.",

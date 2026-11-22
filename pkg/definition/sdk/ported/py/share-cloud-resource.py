@@ -1,7 +1,7 @@
 """share-cloud-resource, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
 from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, def_,
-                                     each, eq, list_type, local, ne, not_, optional, or_, param_of, param_refs,
+                                     each, eq, list_type, local, ne, not_, open_, optional, or_, param_of, param_refs,
                                      params_schema, raw_param, string_type, workflow_step_schema)
 from vela_definitions.roles import define_workflow_step
 
@@ -29,11 +29,10 @@ print(define_workflow_step(
 			},
 		}),
 		# The Application the step runs in.
-		thisApp: cue(r'''{
-	namespace: context.namespace
-	name:      context.name
-	...
-}'''),
+		thisApp: open_({
+			"namespace": ctx.namespace,
+			"name": ctx.name,
+		}),
 		Let("CloudResourceStep"): all_of(workflow_step_schema, {
 			"category": "Application Delivery",
 			"scope": "Application",

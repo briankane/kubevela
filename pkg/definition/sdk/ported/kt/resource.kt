@@ -117,7 +117,7 @@ fun resource(): String = defineTrait(
 		)).describe("Specify the resources in limits").optional(),
 	)),
 	patch = obj(
-		Clause("if context.output.spec != _|_ if context.output.spec.template != _|_") to obj(
+		clauses(If(ctx["output"]["spec"].isSet()), If(ctx["output"]["spec"]["template"].isSet())) to obj(
 			"spec" to obj(
 				"template" to obj(
 					"spec" to obj(
@@ -129,7 +129,7 @@ fun resource(): String = defineTrait(
 				),
 			),
 		),
-		Clause("if context.output.spec != _|_ if context.output.spec.jobTemplate != _|_") to obj(
+		clauses(If(ctx["output"]["spec"].isSet()), If(ctx["output"]["spec"]["jobTemplate"].isSet())) to obj(
 			"spec" to obj(
 				"jobTemplate" to obj(
 					"spec" to obj(

@@ -162,6 +162,27 @@ def Clause(text: str) -> str:  # noqa: N802
     return "$" + text
 
 
+def clauses(*keys: str) -> str:
+    """The key of fields under clauses one after another, each an If or a
+    For."""
+    return "$" + " ".join(k[1:] if k.startswith("$") else k for k in keys)
+
+
+def key(v: Any) -> str:
+    """The key of the field named by v, such as a variable's value."""
+    return "$key " + _cue(v)
+
+
+_embeds = [0]
+
+
+def embed() -> str:
+    """The key of a value embedded in the dict: the dict is the value, with
+    its other fields added."""
+    _embeds[0] += 1
+    return f"$embed {_embeds[0]}"
+
+
 def Let(name: str) -> str:  # noqa: N802
     """The key of a let the dict's fields read."""
     return "$let " + name
@@ -301,6 +322,11 @@ def one_of(*types: Any) -> SchemaType:
 def closed(o: Any) -> SchemaType:
     """The object type o with no fields but its own."""
     return SchemaType({"$closed": o})
+
+
+def open_(o: Any) -> SchemaType:
+    """The object o allowing any other field."""
+    return SchemaType({"$open": o})
 
 
 def enum_type(*values: str) -> SchemaType:

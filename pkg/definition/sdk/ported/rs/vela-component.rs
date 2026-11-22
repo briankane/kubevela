@@ -19,23 +19,27 @@ pub fn vela_component() -> String {
 	let services = hidden("services");
 	let svc = hidden("svc");
 	let traits = hidden("traits");
+	let i = local("i");
+	let j = local("j");
 	let p_ = local("p");
 	let s = local("s");
+	let t_ = local("t");
+	let u = local("u");
 	SourceDefinition {
 		name: "vela-component",
 		imports: vec!["vela/kube"],
 		helpers: Some(obj! {
 			applicationKind => application(obj! {}),
 			// An Application by name and namespace, as kube.#Get takes it.
-			application_ => cue(r#"{
-	#ApplicationKind
-	#name:      string
-	#namespace: string
-	metadata: {
-		name:      #name
-		namespace: #namespace
-	}
-}"#),
+			application_ => obj! {
+				embed() => applicationKind.clone(),
+				name => string_type(),
+				namespace => string_type(),
+				"metadata" => obj! {
+					"name" => name.clone(),
+					"namespace" => namespace.clone(),
+				},
+			},
 			// The cluster an Application's service entry is placed in, the hub reporting none.
 			clusterOf => obj! {
 				service => any_type(),
@@ -84,13 +88,13 @@ pub fn vela_component() -> String {
 			cluster => one_of!("local").default(p("cluster")),
 			services => one_of!(arr![]).default(app.get("$returns").get("status").get("services")),
 			named => arr![
-				each(Clause("for s in _services if s.name == params.component.value"), obj! {
+				each(clauses!(For("s", services.clone()), If(eq(s.get("name"), p("component")))), obj! {
 					"cluster" => cue("(#ClusterOf & {#service: s}).out"),
 					"svc" => s.clone(),
 				}),
 			],
 			matches_ => arr![
-				each(Clause("for p in _named if p.cluster == _cluster"), p_.clone()),
+				each(clauses!(For("p", named.clone()), If(eq(p_.get("cluster"), cluster.clone()))), p_.clone()),
 			],
 			"errs" => arr![
 				each(If(eq(len(named.clone()), 0)), fmt!("application {}/{} reports no component {}", ns.clone(), p("app"), p("component"))),
@@ -110,16 +114,16 @@ pub fn vela_component() -> String {
 				"namespace" => one_of!(ns.clone()).default(svc.get("namespace")),
 				// Keyed by type, so where a component carries two traits of one type the first wins:
 				// the guard emits an entry only at the first index of its type.
-				"traits" => cue(r#"{
-	for i, t in _traits if [for j, u in _traits if u.type == t.type {j}][0] == i {
-		"\(t.type)": {
-			healthy: t.healthy
-			pending: *t.pending | false
-			message: *t.message | ""
-			details: *t.details | {}
-		}
-	}
-}"#),
+				"traits" => obj! {
+					clauses!(For("i, t", traits.clone()), If(eq(first_of!(each(clauses!(For("j, u", traits.clone()), If(eq(u.get("type"), t_.get("type")))), j.clone())), i.clone()))) => obj! {
+						key(fmt!("{}", t_.get("type"))) => obj! {
+							"healthy" => t_.get("healthy"),
+							"pending" => one_of!(false).default(t_.get("pending")),
+							"message" => one_of!("").default(t_.get("message")),
+							"details" => one_of!(obj! {}).default(t_.get("details")),
+						},
+					},
+				},
 			},
 		}.into(),
 		..Default::default()

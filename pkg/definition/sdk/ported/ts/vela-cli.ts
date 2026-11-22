@@ -1,7 +1,8 @@
 // vela-cli, generated from its CUE by structured.GenerateSDK.
-import { add, all, and, call, Clause, context, cue, decl, def, Doc, each, eq, fmt, For, gt, If, intType, Let, listType, local, ne, not, oneOf, optional, or, paramOf, paramRefs, rawParam, stringType, t, usage } from "../../ts/typed";
+import { add, all, and, anyType, call, Clause, clauses, context, cue, decl, def, Doc, each, embed, eq, fmt, For, gt, If, intType, Let, listType, local, ne, not, oneOf, optional, or, paramOf, paramRefs, rawParam, stringType, t, usage } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
 import { job, serviceAccount } from "../../ts/kinds";
+import { strings } from "../../ts/stdlib";
 import { builtin, kube, util } from "../../ts/providers";
 
 const p = paramRefs();
@@ -9,6 +10,7 @@ const ctx = context();
 const stepLog = def("StepLog");
 const succeeded = def("Succeeded");
 const job_ = def("job");
+const account = local("account");
 const deDupVolumesArray = local("deDupVolumesArray");
 const hostPaths = local("hostPaths");
 const job__ = local("job");
@@ -21,14 +23,16 @@ console.log(defineWorkflowStep({
 	imports: ["vela/builtin", "vela/kube", "vela/util"],
 	helpers: {
 		// #Succeeded waits until the Job applied as job has a succeeded pod.
-		[succeeded]: cue(String.raw`{
-	#job: _
-	builtin.#ConditionalWait & {
-		if #job.$returns.value.status != _|_ if #job.$returns.value.status.succeeded != _|_ {
-			$params: continue: #job.$returns.value.status.succeeded > 0
-		}
-	}
-}`),
+		[succeeded]: {
+			[job_]: anyType,
+			[embed()]: all(builtin.ConditionalWait, {
+				[clauses(If(job_.$returns.value.status.isSet()), If(job_.$returns.value.status.succeeded.isSet()))]: {
+					$params: {
+						continue: gt(job_.$returns.value.status.succeeded, 0),
+					},
+				},
+			}),
+		},
 		// #StepLog streams the logs of the pods labelled with the step's name.
 		[stepLog]: call(util.Log, {
 			source: {
@@ -73,10 +77,10 @@ console.log(defineWorkflowStep({
 	}),
 	run: {
 		[Let("secrets")]: [
-			each(Clause("if params.storage.value != _|_ if params.storage.value.secret != _|_ for v in params.storage.value.secret"), v),
+			each(clauses(If(p.storage.isSet()), If(p.storage.secret.isSet()), For("v", p.storage.secret)), v),
 		],
 		[Let("hostPaths")]: [
-			each(Clause("if params.storage.value != _|_ if params.storage.value.hostPath != _|_ for v in params.storage.value.hostPath"), v),
+			each(clauses(If(p.storage.isSet()), If(p.storage.hostPath.isSet()), For("v", p.storage.hostPath)), v),
 		],
 		mountsArray: [
 			each(For("v", secrets), {
@@ -134,7 +138,7 @@ console.log(defineWorkflowStep({
 			}),
 		}),
 		noAccount: {
-			[Clause("if account.$returns.err != _|_ if strings.Contains(account.$returns.err, \"not found\")")]: {
+			[clauses(If(account.$returns.err.isSet()), If(strings.contains(account.$returns.err, "not found")))]: {
 				breakWorkflow: call(builtin.Fail, {
 					message: fmt`service account ${p.serviceAccountName} not found in namespace ${ctx.namespace}: the vela-cli Job runs as it`,
 				}),
@@ -175,7 +179,7 @@ console.log(defineWorkflowStep({
 		}),
 		log: stepLog,
 		fail: {
-			[Clause("if job.$returns.value.status != _|_ if job.$returns.value.status.failed != _|_")]: {
+			[clauses(If(job__.$returns.value.status.isSet()), If(job__.$returns.value.status.failed.isSet()))]: {
 				[If(gt(job__.$returns.value.status.failed, 2))]: {
 					breakWorkflow: call(builtin.Fail, {
 						message: "failed to execute vela command",

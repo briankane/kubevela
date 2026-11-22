@@ -16,11 +16,14 @@ private val serviceProbe = def("ServiceProbe")
 private val expose = def("expose")
 private val kind = def("kind")
 private val pod = hidden("Pod")
-private val service = hidden("Service")
+private val service_ = hidden("Service")
 private val exposed = hidden("exposed")
 private val pod_ = hidden("pod")
 private val current = local("current")
 private val desired = local("desired")
+private val i = local("i")
+private val j = local("j")
+private val kind_ = local("kind")
 private val legacy = local("legacy")
 private val mounts = local("mounts")
 private val observed = local("observed")
@@ -33,6 +36,9 @@ private val type = local("type")
 private val updated = local("updated")
 private val v_ = local("v")
 private val vi = local("vi")
+private val vj = local("vj")
+private val vm = local("vm")
+private val volumesList = local("volumesList")
 
 /** daemon publishes daemon. */
 fun daemon(): String = defineComponent(
@@ -44,7 +50,13 @@ fun daemon(): String = defineComponent(
 			"params" to podParams,
 			Let("vm") to p("volumeMounts"),
 			Let("mounts") to arr(
-				each(Clause("for kind in [\"pvc\", \"configMap\", \"secret\", \"emptyDir\", \"hostPath\"] if vm != _|_ if vm[kind] != _|_ for v in vm[kind]"), obj(
+				each(clauses(For("kind", arr(
+					"pvc",
+					"configMap",
+					"secret",
+					"emptyDir",
+					"hostPath",
+				)), If(vm.isSet()), If(at(vm, kind_).isSet()), For("v", at(vm, kind_))), obj(
 					"mountPath" to v_["mountPath"],
 					If(v_["subPath"].isSet()) to obj(
 						"subPath" to v_["subPath"],
@@ -59,13 +71,13 @@ fun daemon(): String = defineComponent(
 				)),
 			),
 			Let("volumesList") to arr(
-				each(Clause("if vm != _|_ if vm.pvc != _|_ for v in vm.pvc"), obj(
+				each(clauses(If(vm.isSet()), If(vm["pvc"].isSet()), For("v", vm["pvc"])), obj(
 					"name" to v_["name"],
 					"persistentVolumeClaim" to obj(
 						"claimName" to v_["claimName"],
 					),
 				)),
-				each(Clause("if vm != _|_ if vm.configMap != _|_ for v in vm.configMap"), obj(
+				each(clauses(If(vm.isSet()), If(vm["configMap"].isSet()), For("v", vm["configMap"])), obj(
 					"name" to v_["name"],
 					"configMap" to obj(
 						"defaultMode" to v_["defaultMode"],
@@ -75,7 +87,7 @@ fun daemon(): String = defineComponent(
 						),
 					),
 				)),
-				each(Clause("if vm != _|_ if vm.secret != _|_ for v in vm.secret"), obj(
+				each(clauses(If(vm.isSet()), If(vm["secret"].isSet()), For("v", vm["secret"])), obj(
 					"name" to v_["name"],
 					"secret" to obj(
 						"defaultMode" to v_["defaultMode"],
@@ -85,13 +97,13 @@ fun daemon(): String = defineComponent(
 						),
 					),
 				)),
-				each(Clause("if vm != _|_ if vm.emptyDir != _|_ for v in vm.emptyDir"), obj(
+				each(clauses(If(vm.isSet()), If(vm["emptyDir"].isSet()), For("v", vm["emptyDir"])), obj(
 					"name" to v_["name"],
 					"emptyDir" to obj(
 						"medium" to v_["medium"],
 					),
 				)),
-				each(Clause("if vm != _|_ if vm.hostPath != _|_ for v in vm.hostPath"), obj(
+				each(clauses(If(vm.isSet()), If(vm["hostPath"].isSet()), For("v", vm["hostPath"])), obj(
 					"name" to v_["name"],
 					"hostPath" to obj(
 						"path" to v_["path"],
@@ -100,18 +112,20 @@ fun daemon(): String = defineComponent(
 			),
 			// The first volume of each name wins.
 			Let("podVolumes") to arr(
-				each(Clause("for i, vi in volumesList if len([for j, vj in volumesList if j < i && vj.name == vi.name {vj}]) == 0"), vi),
+				each(clauses(For("i, vi", volumesList), If(eq(len(arr(
+					each(clauses(For("j, vj", volumesList), If(and(lt(j, i), eq(vj["name"], vi["name"])))), vj),
+				)), 0))), vi),
 			),
 			Let("legacy") to and(p("volumes").isSet(), not(p("volumeMounts").isSet())),
 			pod_ to obj(
 				"metadata" to obj(
-					"labels" to cue("""{
-	if params.labels.value != _|_ {
-		params.labels.value
-	}
-	"app.oam.dev/name":      context.appName
-	"app.oam.dev/component": context.name
-}"""),
+					"labels" to obj(
+						If(p("labels").isSet()) to obj(
+							embed() to p("labels"),
+						),
+						labelAppName to ctx["appName"],
+						labelAppComponent to ctx["name"],
+					),
 					If(p("annotations").isSet()) to obj(
 						"annotations" to p("annotations"),
 					),
@@ -219,7 +233,7 @@ fun daemon(): String = defineComponent(
 		)),
 		// _Service is a long-running apps/v1 workload of kind #kind, its exposed ports
 		// published as the Service #expose.
-		service to all(pod, obj(
+		service_ to all(pod, obj(
 			kind to stringType,
 			expose to stringType,
 			"params" to serviceParams,
@@ -248,7 +262,7 @@ fun daemon(): String = defineComponent(
 				"spec" to obj(
 					"containers" to arr(
 						obj(
-							Clause("if params.port.value != _|_ if params.ports.value == _|_") to obj(
+							clauses(If(p("port").isSet()), If(not(p("ports").isSet()))) to obj(
 								"ports" to arr(
 									obj(
 										"containerPort" to p("port"),
@@ -264,21 +278,23 @@ fun daemon(): String = defineComponent(
 				),
 			),
 			exposed to listType(anyType),
-			"outputs" to cue("""{
-	(#expose): {
-		when: len(_exposed) != 0
-		resource: k8s.#Service & {
-			apiVersion: "v1"
-			kind:       "Service"
-			metadata: name: context.name
-			spec: {
-				selector: "app.oam.dev/component": context.name
-				ports: _exposed
-				type:  params.exposeType.value
-			}
-		}
-	}
-}"""),
+			"outputs" to obj(
+				key(expose) to obj(
+					"when" to ne(len(exposed), 0),
+					"resource" to all(cue("k8s.#Service"), service(obj(
+						"metadata" to obj(
+							"name" to ctx["name"],
+						),
+						"spec" to obj(
+							"selector" to obj(
+								labelAppComponent to ctx["name"],
+							),
+							"ports" to exposed,
+							"type" to p("exposeType"),
+						),
+					))),
+				),
+			),
 		)),
 		probeBase to obj(
 			Doc(optional("exec")) to usage("Instructions for assessing container health by executing a command. Either this attribute or the httpGet attribute or the tcpSocket attribute MUST be specified. This attribute is mutually exclusive with both the httpGet attribute and the tcpSocket attribute."),
@@ -313,16 +329,15 @@ fun daemon(): String = defineComponent(
 			)),
 		),
 		// #ServiceProbe is the probe of a long-running container, which may name the host and scheme.
-		serviceProbe to cue("""{
-	#ProbeBase
-
-	// +usage=Instructions for assessing container health by executing an HTTP GET request. Either this attribute or the exec attribute or the tcpSocket attribute MUST be specified. This attribute is mutually exclusive with both the exec attribute and the tcpSocket attribute.
-	httpGet?: {
-		#HTTPGet
-		host?:   string
-		scheme?: *"HTTP" | string
-	}
-}"""),
+		serviceProbe to obj(
+			embed() to probeBase,
+			Doc(optional("httpGet")) to usage("Instructions for assessing container health by executing an HTTP GET request. Either this attribute or the exec attribute or the tcpSocket attribute MUST be specified. This attribute is mutually exclusive with both the exec attribute and the tcpSocket attribute."),
+			optional("httpGet") to obj(
+				embed() to httpGet,
+				optional("host") to stringType,
+				optional("scheme") to stringType.default("HTTP"),
+			),
+		),
 		env to listType(obj(
 			Doc("name") to usage("Environment variable name"),
 			"name" to stringType,
@@ -498,12 +513,12 @@ fun daemon(): String = defineComponent(
 			),
 		)),
 	),
-	with = listOf(service),
+	with = listOf(service_),
 	more = obj(
 		kind to "DaemonSet",
 		expose to "webserviceExpose",
 		Let("portList") to arr(
-			each(Clause("if params.ports.value != _|_ for v in params.ports.value"), obj(
+			each(clauses(If(p("ports").isSet()), For("v", p("ports"))), obj(
 				"port" to v_["port"],
 				"expose" to v_["expose"],
 				"protocol" to v_["protocol"],
@@ -528,7 +543,7 @@ fun daemon(): String = defineComponent(
 			),
 		),
 		exposed to arr(
-			each(Clause("for p in portList if p.expose"), obj(
+			each(clauses(For("p", portList), If(p_["expose"])), obj(
 				"port" to p_["port"],
 				"targetPort" to p_["port"],
 				"protocol" to p_["protocol"],

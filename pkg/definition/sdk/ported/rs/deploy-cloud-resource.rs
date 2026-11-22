@@ -24,11 +24,10 @@ pub fn deploy_cloud_resource() -> String {
 				},
 			}),
 			// The Application the step runs in.
-			thisApp => cue(r#"{
-	namespace: context.namespace
-	name:      context.name
-	...
-}"#),
+			thisApp => open(obj! {
+				"namespace" => ctx().get("namespace"),
+				"name" => ctx().get("name"),
+			}),
 			Let("CloudResourceStep") => all!(workflow_step_schema(), obj! {
 				"category" => "Application Delivery",
 				"scope" => "Application",

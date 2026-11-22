@@ -1,5 +1,5 @@
 // request, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, def, Doc, each, eq, fmt, For, ge, If, intType, Let, listType, local, mapType, ne, not, objectType, or, parameterSchema, paramOf, paramRefs, rawParam, stringType, t, usage } from "../../ts/typed";
+import { all, and, call, Clause, clauses, context, cue, decl, def, Doc, each, eq, fmt, For, ge, If, intType, key, Let, listType, local, mapType, ne, not, objectType, or, parameterSchema, paramOf, paramRefs, rawParam, stringType, t, usage } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
 import { json } from "../../ts/stdlib";
 import { http, op } from "../../ts/providers";
@@ -8,6 +8,7 @@ const p = paramRefs();
 const ctx = context();
 const duration = def("Duration");
 const requestTimeout = def("RequestTimeout");
+const f = local("f");
 const req = local("req");
 
 console.log(defineWorkflowStep({
@@ -47,17 +48,24 @@ console.log(defineWorkflowStep({
 }).describe("The rate limiter of the request").optional(),
 	}),
 	run: {
-		req: call(http.HTTPDo, {
-			method: p.method,
-			url: p.url,
-			request: cue(String.raw`{
-	if params.body.value != _|_ {
-		body: json.Marshal(params.body.value)
-	}
-	for f in ["header", "timeout", "headersFromSecret", "ratelimiter"] if params[f].value != _|_ {
-		(f): params[f].value
-	}
-}`),
+		req: all(http.HTTPDo, {
+			$params: {
+				method: p.method,
+				url: p.url,
+				request: {
+					[If(p.body.isSet())]: {
+						body: json.marshal(p.body),
+					},
+					[clauses(For("f", [
+						"header",
+						"timeout",
+						"headersFromSecret",
+						"ratelimiter",
+					]), If(cue("params[f].value").isSet()))]: {
+						[key(f)]: cue("params[f].value"),
+					},
+				},
+			},
 		}),
 		wait: all(op.ConditionalWait, {
 			continue: req.$returns.isSet(),

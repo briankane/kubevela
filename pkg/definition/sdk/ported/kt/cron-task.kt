@@ -14,12 +14,18 @@ private val probeBase = def("ProbeBase")
 private val volumeMounts = def("VolumeMounts")
 private val pod = hidden("Pod")
 private val pod_ = hidden("pod")
+private val i = local("i")
+private val j = local("j")
+private val kind = local("kind")
 private val legacy = local("legacy")
 private val mounts = local("mounts")
 private val podVolumes = local("podVolumes")
 private val type = local("type")
 private val v_ = local("v")
 private val vi = local("vi")
+private val vj = local("vj")
+private val vm = local("vm")
+private val volumesList = local("volumesList")
 
 /** cronTask publishes cron-task. */
 fun cronTask(): String = defineComponent(
@@ -31,7 +37,13 @@ fun cronTask(): String = defineComponent(
 			"params" to podParams,
 			Let("vm") to p("volumeMounts"),
 			Let("mounts") to arr(
-				each(Clause("for kind in [\"pvc\", \"configMap\", \"secret\", \"emptyDir\", \"hostPath\"] if vm != _|_ if vm[kind] != _|_ for v in vm[kind]"), obj(
+				each(clauses(For("kind", arr(
+					"pvc",
+					"configMap",
+					"secret",
+					"emptyDir",
+					"hostPath",
+				)), If(vm.isSet()), If(at(vm, kind).isSet()), For("v", at(vm, kind))), obj(
 					"mountPath" to v_["mountPath"],
 					If(v_["subPath"].isSet()) to obj(
 						"subPath" to v_["subPath"],
@@ -46,13 +58,13 @@ fun cronTask(): String = defineComponent(
 				)),
 			),
 			Let("volumesList") to arr(
-				each(Clause("if vm != _|_ if vm.pvc != _|_ for v in vm.pvc"), obj(
+				each(clauses(If(vm.isSet()), If(vm["pvc"].isSet()), For("v", vm["pvc"])), obj(
 					"name" to v_["name"],
 					"persistentVolumeClaim" to obj(
 						"claimName" to v_["claimName"],
 					),
 				)),
-				each(Clause("if vm != _|_ if vm.configMap != _|_ for v in vm.configMap"), obj(
+				each(clauses(If(vm.isSet()), If(vm["configMap"].isSet()), For("v", vm["configMap"])), obj(
 					"name" to v_["name"],
 					"configMap" to obj(
 						"defaultMode" to v_["defaultMode"],
@@ -62,7 +74,7 @@ fun cronTask(): String = defineComponent(
 						),
 					),
 				)),
-				each(Clause("if vm != _|_ if vm.secret != _|_ for v in vm.secret"), obj(
+				each(clauses(If(vm.isSet()), If(vm["secret"].isSet()), For("v", vm["secret"])), obj(
 					"name" to v_["name"],
 					"secret" to obj(
 						"defaultMode" to v_["defaultMode"],
@@ -72,13 +84,13 @@ fun cronTask(): String = defineComponent(
 						),
 					),
 				)),
-				each(Clause("if vm != _|_ if vm.emptyDir != _|_ for v in vm.emptyDir"), obj(
+				each(clauses(If(vm.isSet()), If(vm["emptyDir"].isSet()), For("v", vm["emptyDir"])), obj(
 					"name" to v_["name"],
 					"emptyDir" to obj(
 						"medium" to v_["medium"],
 					),
 				)),
-				each(Clause("if vm != _|_ if vm.hostPath != _|_ for v in vm.hostPath"), obj(
+				each(clauses(If(vm.isSet()), If(vm["hostPath"].isSet()), For("v", vm["hostPath"])), obj(
 					"name" to v_["name"],
 					"hostPath" to obj(
 						"path" to v_["path"],
@@ -87,18 +99,20 @@ fun cronTask(): String = defineComponent(
 			),
 			// The first volume of each name wins.
 			Let("podVolumes") to arr(
-				each(Clause("for i, vi in volumesList if len([for j, vj in volumesList if j < i && vj.name == vi.name {vj}]) == 0"), vi),
+				each(clauses(For("i, vi", volumesList), If(eq(len(arr(
+					each(clauses(For("j, vj", volumesList), If(and(lt(j, i), eq(vj["name"], vi["name"])))), vj),
+				)), 0))), vi),
 			),
 			Let("legacy") to and(p("volumes").isSet(), not(p("volumeMounts").isSet())),
 			pod_ to obj(
 				"metadata" to obj(
-					"labels" to cue("""{
-	if params.labels.value != _|_ {
-		params.labels.value
-	}
-	"app.oam.dev/name":      context.appName
-	"app.oam.dev/component": context.name
-}"""),
+					"labels" to obj(
+						If(p("labels").isSet()) to obj(
+							embed() to p("labels"),
+						),
+						labelAppName to ctx["appName"],
+						labelAppComponent to ctx["name"],
+					),
 					If(p("annotations").isSet()) to obj(
 						"annotations" to p("annotations"),
 					),
@@ -237,12 +251,11 @@ fun cronTask(): String = defineComponent(
 			)),
 		),
 		// #HealthProbe is the probe of a job's container.
-		healthProbe to cue("""{
-	#ProbeBase
-
-	// +usage=Instructions for assessing container health by executing an HTTP GET request. Either this attribute or the exec attribute or the tcpSocket attribute MUST be specified. This attribute is mutually exclusive with both the exec attribute and the tcpSocket attribute.
-	httpGet?: #HTTPGet
-}"""),
+		healthProbe to obj(
+			embed() to probeBase,
+			Doc(optional("httpGet")) to usage("Instructions for assessing container health by executing an HTTP GET request. Either this attribute or the exec attribute or the tcpSocket attribute MUST be specified. This attribute is mutually exclusive with both the exec attribute and the tcpSocket attribute."),
+			optional("httpGet") to httpGet,
+		),
 		env to listType(obj(
 			Doc("name") to usage("Environment variable name"),
 			"name" to stringType,

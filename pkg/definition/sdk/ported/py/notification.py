@@ -1,12 +1,12 @@
 """notification, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
 from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, any_type, at, bool_type, call,
-                                     closed, context, cue, decl, def_, each, eq, int_type, list_type, local, ne, not_,
-                                     object_type, one_of, optional, or_, param_of, param_refs, raw_param, string_type,
-                                     usage)
+                                     closed, context, cue, decl, def_, each, embed, eq, int_type, list_type, local, ne,
+                                     not_, object_type, one_of, open_, optional, or_, param_of, param_refs, raw_param,
+                                     string_type, usage)
 from vela_definitions.roles import define_workflow_step
 from vela_definitions.kinds import secret
-from vela_definitions.stdlib import base64_
+from vela_definitions.stdlib import base64_, json_
 from vela_definitions.providers import EmailSendEmail, HttpHTTPDo, HttpHTTPDoParams, KubeRead, KubeReadParams, UtilConvertString, UtilConvertStringParams
 
 p = param_refs()
@@ -23,6 +23,7 @@ request = def_("request")
 url = def_("url")
 e = local("e")
 mail = local("mail")
+opts_ = local("opts")
 pw = local("pw")
 read = local("read")
 req = local("req")
@@ -73,7 +74,9 @@ print(define_workflow_step(
 		# an error in it shows the expression it was built from.
 		postJSONTo: {
 			url: any_type,
-			request: cue("{body: _, ...}"),
+			request: open_({
+				"body": any_type,
+			}),
 			opts: object_type,
 			Let("req"): all_of({
 				"header": {
@@ -257,21 +260,39 @@ print(define_workflow_step(
 				"timeout": p.timeout,
 			},
 		},
-		"ding": cue(r'''{
-	if params.dingding.value != _|_ {
-		#PostJSONTo & {#url: params.dingding.value.url, #request: body: json.Marshal(params.dingding.value.message), #opts: opts}
-	}
-}'''),
-		"lark": cue(r'''{
-	if params.lark.value != _|_ {
-		#PostJSONTo & {#url: params.lark.value.url, #request: body: json.Marshal(params.lark.value.message), #opts: opts}
-	}
-}'''),
-		"slack": cue(r'''{
-	if params.slack.value != _|_ {
-		#PostJSONTo & {#url: params.slack.value.url, #request: body: json.Marshal(params.slack.value.message), #opts: opts}
-	}
-}'''),
+		"ding": {
+			If(p.dingding.is_set()): {
+				embed(): all_of(postJSONTo, {
+					url: p.dingding.url,
+					request: {
+						"body": json_.marshal(p.dingding.message),
+					},
+					opts: opts_,
+				}),
+			},
+		},
+		"lark": {
+			If(p.lark.is_set()): {
+				embed(): all_of(postJSONTo, {
+					url: p.lark.url,
+					request: {
+						"body": json_.marshal(p.lark.message),
+					},
+					opts: opts_,
+				}),
+			},
+		},
+		"slack": {
+			If(p.slack.is_set()): {
+				embed(): all_of(postJSONTo, {
+					url: p.slack.url,
+					request: {
+						"body": json_.marshal(p.slack.message),
+					},
+					opts: opts_,
+				}),
+			},
+		},
 		"email0": {
 			If(p.email.is_set()): {
 				Let("e"): p.email,

@@ -1,6 +1,8 @@
 // gateway, generated from its CUE by structured.GenerateSDK.
-import { add, all, and, at, call, Clause, context, cue, decl, def, Doc, each, eq, firstOf, fmt, For, gt, If, intType, len, Let, local, lt, mapType, ne, not, oneOf, or, parameterSchema, paramOf, paramRefs, rawParam, stringType, t } from "../../ts/typed";
+import { add, all, and, at, call, Clause, clauses, context, cue, decl, def, Doc, each, eq, firstOf, fmt, For, gt, If, intType, key, labelAppComponent, len, Let, local, lt, mapType, ne, not, oneOf, or, parameterSchema, paramOf, paramRefs, rawParam, stringType, t } from "../../ts/typed";
 import { defineTrait } from "../../ts/roles";
+import { service } from "../../ts/kinds";
+import { strconv } from "../../ts/stdlib";
 
 const p = paramRefs();
 const ctx = context();
@@ -10,14 +12,19 @@ const http = def("HTTP");
 const ingressAPIVersion = def("IngressAPIVersion");
 const legacy = def("Legacy");
 const port = def("port");
-const service = def("service");
+const service_ = def("service");
 const hosts = local("hosts");
 const i = local("i");
+const ig = local("ig");
+const ingressName = local("ingressName");
 const ingresses = local("ingresses");
+const k = local("k");
 const lb = local("lb");
 const lbs = local("lbs");
 const r = local("r");
+const serviceName = local("serviceName");
 const suffix = local("suffix");
+const v = local("v");
 
 console.log(defineTrait({
 	name: "gateway",
@@ -27,15 +34,15 @@ console.log(defineTrait({
 		[ingressAPIVersion]: firstOf(each(If(legacy), "networking.k8s.io/v1beta1"), "networking.k8s.io/v1"),
 		// The backend an Ingress path routes to, in the shape its API version takes.
 		[backend]: {
-			[service]: stringType,
+			[service_]: stringType,
 			[port]: intType,
 			[If(legacy)]: {
-				serviceName: service,
+				serviceName: service_,
 				servicePort: port,
 			},
 			[If(not(legacy))]: {
 				service: {
-					name: service,
+					name: service_,
 					port: {
 						number: port,
 					},
@@ -77,80 +84,98 @@ console.log(defineTrait({
 		"labels": paramOf(mapType(stringType)).describe("Specify the labels to be added to the ingress").optional(),
 		"existingServiceName": t.string().describe("If specified, use an existing Service rather than creating one").optional(),
 	}),
-	outputs: all(cue(String.raw`{
-	("service" + suffix): {
-		when: params.existingServiceName.value == _|_
-		resource: {
-			apiVersion: "v1"
-			kind:       "Service"
-			metadata: name: serviceName
-			spec: {
-				selector: "app.oam.dev/component": context.name
-				ports: [for _, v in params.http.value {
-					name:       "port-" + strconv.FormatInt(v, 10)
-					port:       v
-					targetPort: v
-				}]
-			}
-		}
-	}
-}`), cue(String.raw`{
-	("ingress" + suffix): resource: {
-		apiVersion: #IngressAPIVersion
-		kind:       "Ingress"
-		metadata: {
-			name: ingressName
-			annotations: {
-				if !params.classInSpec.value {
-					"kubernetes.io/ingress.class": params.class.value
-				}
-				if params.gatewayHost.value != _|_ {
-					"ingress.controller/host": params.gatewayHost.value
-				}
-				if params.annotations.value != _|_ for k, v in params.annotations.value {
-					"\(k)": "\(v)"
-				}
-			}
-			labels: {
-				if params.labels.value != _|_ for k, v in params.labels.value {
-					"\(k)": "\(v)"
-				}
-			}
-		}
-		spec: {
-			if params.classInSpec.value {
-				ingressClassName: params.class.value
-			}
-			if params.secretName.value != _|_ {
-				tls: [{
-					hosts: [params.domain.value]
-					secretName: params.secretName.value
-				}]
-			}
-			rules: [{
-				if params.domain.value != _|_ {
-					host: params.domain.value
-				}
-				http: paths: [for k, v in params.http.value {
-					path:     k
-					pathType: params.pathType.value
-					backend: #Backend & {#service: serviceName, #port: v}
-				}]
-			}]
-		}
-	}
-}`)),
+	outputs: {
+		[key(add("service", suffix))]: {
+			when: not(p.existingServiceName.isSet()),
+			resource: service({
+				metadata: {
+					name: serviceName,
+				},
+				spec: {
+					selector: {
+						[labelAppComponent]: ctx.name,
+					},
+					ports: [
+						each(For("_, v", p.http), {
+							name: add("port-", strconv.formatInt(v, 10)),
+							port: v,
+							targetPort: v,
+						}),
+					],
+				},
+			}),
+		},
+		[key(add("ingress", suffix))]: {
+			resource: {
+				apiVersion: ingressAPIVersion,
+				kind: "Ingress",
+				metadata: {
+					name: ingressName,
+					annotations: {
+						[If(not(p.classInSpec))]: {
+							"kubernetes.io/ingress.class": p.class,
+						},
+						[If(p.gatewayHost.isSet())]: {
+							"ingress.controller/host": p.gatewayHost,
+						},
+						[clauses(If(p.annotations.isSet()), For("k, v", p.annotations))]: {
+							[key(fmt`${k}`)]: fmt`${v}`,
+						},
+					},
+					labels: {
+						[clauses(If(p.labels.isSet()), For("k, v", p.labels))]: {
+							[key(fmt`${k}`)]: fmt`${v}`,
+						},
+					},
+				},
+				spec: {
+					[If(p.classInSpec)]: {
+						ingressClassName: p.class,
+					},
+					[If(p.secretName.isSet())]: {
+						tls: [
+							{
+								hosts: [
+									p.domain,
+								],
+								secretName: p.secretName,
+							},
+						],
+					},
+					rules: [
+						{
+							[If(p.domain.isSet())]: {
+								host: p.domain,
+							},
+							http: {
+								paths: [
+									each(For("k, v", p.http), {
+										path: k,
+										pathType: p.pathType,
+										backend: all(backend, {
+											[service_]: serviceName,
+											[port]: v,
+										}),
+									}),
+								],
+							},
+						},
+					],
+				},
+			},
+		},
+	},
 	status: {
 		[Let("ingresses")]: [
-			each(Clause("for i in context.outputs if i.kind == \"Ingress\" if i.metadata.name == ingressName"), i),
+			each(clauses(For("i", ctx.outputs), If(eq(i.kind, "Ingress")), If(eq(i.metadata.name, ingressName))), i),
 		],
 		[Let("lbs")]: [
-			each(Clause("for ig in ingresses if ig.status.loadBalancer.ingress != _|_ for lb in ig.status.loadBalancer.ingress"), lb),
+			each(clauses(For("ig", ingresses), If(ig.status.loadBalancer.ingress.isSet()), For("lb", ig.status.loadBalancer.ingress)), lb),
 		],
 		[Let("hosts")]: [
-			each(Clause("for ig in ingresses if ig.spec.rules != _|_ for r in ig.spec.rules if r.host != _|_"), r.host),
+			each(clauses(For("ig", ingresses), If(ig.spec.rules.isSet()), For("r", ig.spec.rules), If(r.host.isSet())), r.host),
 		],
 		healthy: gt(len(ingresses), 0),
-		message: firstOf(each(If(eq(len(lbs), 0)), add(add("No loadBalancer found, visiting by using 'vela port-forward ", ctx.appName), "'\n")), each(Clause("if lbs[0].ip != _|_ if len(hosts) \u003e 0"), fmt`Visiting URL: ${at(hosts, 0)}, IP: ${cue("lbs[0].ip")}\n`), each(If(cue("lbs[0].ip").isSet()), fmt`Host not specified, visit the cluster or load balancer in front of the cluster, IP: ${cue("lbs[0].ip")}\n`), each(If(gt(len(hosts), 0)), fmt`Visiting URL: ${at(hosts, 0)}\n`), "Host not specified, visit the cluster or load balancer in front of the cluster\n"),
+		message: firstOf(each(If(eq(len(lbs), 0)), add(add("No loadBalancer found, visiting by using 'vela port-forward ", ctx.appName), "'\n")), each(clauses(If(cue("lbs[0].ip").isSet()), If(gt(len(hosts), 0))), fmt`Visiting URL: ${at(hosts, 0)}, IP: ${cue("lbs[0].ip")}\n`), each(If(cue("lbs[0].ip").isSet()), fmt`Host not specified, visit the cluster or load balancer in front of the cluster, IP: ${cue("lbs[0].ip")}\n`), each(If(gt(len(hosts), 0)), fmt`Visiting URL: ${at(hosts, 0)}\n`), "Host not specified, visit the cluster or load balancer in front of the cluster\n"),
 	},
 }));

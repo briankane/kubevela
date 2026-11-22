@@ -13,6 +13,7 @@ pub fn pure_ingress() -> String {
 	let host = local("host");
 	let k = local("k");
 	let lb = local("lb");
+	let rules = local("rules");
 	let v = local("v");
 	TraitDefinition {
 		name: "pure-ingress",
@@ -99,8 +100,8 @@ pub fn pure_ingress() -> String {
 		status: obj! {
 			Let("lb") => ctx().get("outputs").get("ingress").get("status").get("loadBalancer"),
 			Let("rules") => ctx().get("outputs").get("ingress").get("spec").get("rules"),
-			Let("host") => first_of!(each(Clause("if rules != _|_ if len(rules) > 0 if rules[0].host != _|_"), cue("rules[0].host")), ""),
-			"message" => first_of!(each(If(not(lb.get("ingress").is_set())), add(add("No loadBalancer found, visiting by using 'vela port-forward ", ctx().get("appName")), " --route'\n")), each(Clause("if lb.ingress != _|_ if len(lb.ingress) > 0 if lb.ingress[0].ip != _|_"), add(add(add("Visiting URL: ", host.clone()), ", IP: "), cue("lb.ingress[0].ip"))), each(Clause("if lb.ingress != _|_ if len(lb.ingress) > 0"), add("Visiting URL: ", host.clone()))),
+			Let("host") => first_of!(each(clauses!(If(rules.clone().is_set()), If(gt(len(rules.clone()), 0)), If(cue("rules[0].host").is_set())), cue("rules[0].host")), ""),
+			"message" => first_of!(each(If(not(lb.get("ingress").is_set())), add(add("No loadBalancer found, visiting by using 'vela port-forward ", ctx().get("appName")), " --route'\n")), each(clauses!(If(lb.get("ingress").is_set()), If(gt(len(lb.get("ingress")), 0)), If(cue("lb.ingress[0].ip").is_set())), add(add(add("Visiting URL: ", host.clone()), ", IP: "), cue("lb.ingress[0].ip"))), each(clauses!(If(lb.get("ingress").is_set()), If(gt(len(lb.get("ingress")), 0))), add("Visiting URL: ", host.clone()))),
 		}.into(),
 		..Default::default()
 	}

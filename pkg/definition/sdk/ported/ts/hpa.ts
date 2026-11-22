@@ -1,5 +1,5 @@
 // hpa, generated from its CUE by structured.GenerateSDK.
-import { all, and, anyType, call, Clause, context, cue, decl, def, Doc, each, enumType, eq, firstOf, For, If, intType, Let, listType, local, lt, ne, not, oneOf, or, paramOf, paramRefs, paramsSchema, rawParam, stringType, t, traitSchema, usage } from "../../ts/typed";
+import { all, and, anyType, call, Clause, clauses, context, cue, decl, def, Doc, each, enumType, eq, firstOf, For, If, intType, Let, listType, local, lt, ne, not, oneOf, open, or, paramOf, paramRefs, paramsSchema, rawParam, stringType, t, traitSchema, usage } from "../../ts/typed";
 import { defineTrait } from "../../ts/roles";
 
 const p = paramRefs();
@@ -41,17 +41,16 @@ console.log(defineTrait({
 			},
 		}),
 		// The spec fields of a HorizontalPodAutoscaler set from #ScaleParams.
-		[scaleSpec]: cue(String.raw`{
-	#params: _
-	scaleTargetRef: {
-		apiVersion: #params.targetAPIVersion.value
-		kind:       #params.targetKind.value
-		name:       context.name
-	}
-	minReplicas: #params.min.value
-	maxReplicas: #params.max.value
-	...
-}`),
+		[scaleSpec]: open({
+			[params]: anyType,
+			scaleTargetRef: {
+				apiVersion: params.targetAPIVersion.value,
+				kind: params.targetKind.value,
+				name: ctx.name,
+			},
+			minReplicas: params.min.value,
+			maxReplicas: params.max.value,
+		}),
 		// A metric target: a percentage of the request, or a direct value.
 		[target]: {
 			[type]: enumType("Utilization", "AverageValue"),
@@ -127,7 +126,7 @@ console.log(defineTrait({
 								}),
 							},
 						}),
-						each(Clause("if params.podCustomMetrics.value != _|_ for m in params.podCustomMetrics.value"), {
+						each(clauses(If(p.podCustomMetrics.isSet()), For("m", p.podCustomMetrics)), {
 							type: "Pods",
 							pods: {
 								metric: {

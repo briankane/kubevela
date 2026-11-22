@@ -22,7 +22,11 @@ fun k8sUpdateStrategy(): String = defineTrait(
 	more = obj(
 		Let("s") to p("strategy"),
 		Let("target") to p("targetKind"),
-		Let("rolling") to all(rolling, cue("{if s.rollingStrategy != _|_ {s.rollingStrategy}}")),
+		Let("rolling") to all(rolling, obj(
+			If(s["rollingStrategy"].isSet()) to obj(
+				embed() to s["rollingStrategy"],
+			),
+		)),
 	),
 	description = "Set k8s update strategy for Deployment/DaemonSet/StatefulSet",
 	alias = "",

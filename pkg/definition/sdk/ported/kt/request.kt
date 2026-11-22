@@ -6,6 +6,7 @@ import io.kubevela.definitions.providers.*
 
 private val duration = def("Duration")
 private val requestTimeout = def("RequestTimeout")
+private val f = local("f")
 private val req = local("req")
 
 /** request publishes request. */
@@ -46,17 +47,24 @@ fun request(): String = defineWorkflowStep(
 		)).describe("The rate limiter of the request").optional(),
 	)),
 	run = obj(
-		"req" to call(HttpHTTPDo, HttpHTTPDoParams(
-			method = p("method"),
-			url = p("url"),
-			request = cue("""{
-	if params.body.value != _|_ {
-		body: json.Marshal(params.body.value)
-	}
-	for f in ["header", "timeout", "headersFromSecret", "ratelimiter"] if params[f].value != _|_ {
-		(f): params[f].value
-	}
-}"""),
+		"req" to all(HttpHTTPDo, obj(
+			"\$params" to obj(
+				"method" to p("method"),
+				"url" to p("url"),
+				"request" to obj(
+					If(p("body").isSet()) to obj(
+						"body" to json.marshal(p("body")),
+					),
+					clauses(For("f", arr(
+						"header",
+						"timeout",
+						"headersFromSecret",
+						"ratelimiter",
+					)), If(cue("params[f].value").isSet())) to obj(
+						key(f) to cue("params[f].value"),
+					),
+				),
+			),
 		)),
 		"wait" to all(OpConditionalWait, obj(
 			"continue" to req["\$returns"].isSet(),

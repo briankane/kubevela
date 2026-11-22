@@ -1,8 +1,8 @@
 """expose, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, fmt, integer, list_of, number, string
 from vela_definitions.define import (Clause, Doc, For, If, LABEL_APP_COMPONENT, Let, NULL, add, all_of, and_, call,
-                                     context, cue, decl, each, eq, first_of, hidden, int_type, list_type, local,
-                                     map_type, ne, not_, one_of, optional, or_, param_of, param_refs, raw_param,
+                                     clauses, context, cue, decl, each, eq, first_of, hidden, int_type, list_type,
+                                     local, map_type, ne, not_, one_of, optional, or_, param_of, param_refs, raw_param,
                                      string_type, usage)
 from vela_definitions.roles import define_trait
 from vela_definitions.kinds import service
@@ -57,7 +57,7 @@ print(define_trait(
 					If(p.matchLabels.is_set()): {
 						"selector": p.matchLabels,
 					},
-					Clause("if params.port.value != _|_ if params.ports.value == _|_"): {
+					clauses(If(p.port.is_set()), If(not_(p.ports.is_set()))): {
 						"ports": [
 							each(For("p", p.port), {
 								"name": add("port-", strconv.format_int(p_, 10)),
@@ -81,7 +81,7 @@ print(define_trait(
 										"name": add(add(name, "-"), strings.to_lower(v.protocol)),
 									},
 								},
-								Clause("if v.nodePort != _|_ if params.type.value == \"NodePort\""): {
+								clauses(If(v.nodePort.is_set()), If(eq(p.type, "NodePort"))): {
 									"nodePort": v.nodePort,
 								},
 								If(v.protocol.is_set()): {

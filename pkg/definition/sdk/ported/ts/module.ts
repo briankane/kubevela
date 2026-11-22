@@ -1,5 +1,5 @@
 // module, generated from its CUE by structured.GenerateSDK.
-import { all, and, anyType, at, boolType, call, Clause, componentSchema, context, cue, decl, def, Doc, each, eq, firstOf, fmt, For, gt, hidden, If, len, Let, listType, local, mapType, ne, not, optional, or, orElse, paramOf, paramRefs, rawParam, statusSchema, stringType, sub, t } from "../../ts/typed";
+import { all, and, anyType, at, boolType, call, Clause, clauses, componentSchema, context, cue, decl, def, Doc, each, eq, firstOf, fmt, For, gt, hidden, If, len, Let, listType, local, mapType, ne, not, optional, or, orElse, paramOf, paramRefs, rawParam, statusSchema, stringType, sub, t } from "../../ts/typed";
 import { defineComponent } from "../../ts/roles";
 import { module_ } from "../../ts/workload";
 
@@ -30,9 +30,9 @@ console.log(defineComponent({
 			[Let("phase")]: orElse(st.status, ""),
 			[Let("services")]: orElse(st.services, []),
 			[Let("unhealthy")]: [
-				each(Clause("for s in services if !s.healthy"), s),
+				each(clauses(For("s", services), If(not(s.healthy))), s),
 			],
-			[Let("first")]: firstOf(each(Clause("if len(unhealthy) \u003e 0 if unhealthy[0].name != _|_"), cue("unhealthy[0].name")), ""),
+			[Let("first")]: firstOf(each(clauses(If(gt(len(unhealthy), 0)), If(cue("unhealthy[0].name").isSet())), cue("unhealthy[0].name")), ""),
 			[Let("reason")]: firstOf(each(If(gt(len(unhealthy), 0)), fmt` ${first} unhealthy`), each(If(and(ne(phase, "running"), ne(phase, ""))), fmt` ${phase}`), ""),
 			healthy: and(eq(phase, "running"), eq(len(unhealthy), 0)),
 			// With nothing to count yet, the phase is all there is to report.

@@ -1,8 +1,9 @@
 """task, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, fmt, integer, list_of, number, string
-from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, def_,
-                                     each, eq, int_type, list_type, local, map_type, ne, not_, one_of, optional, or_,
-                                     or_else, param_of, param_refs, raw_param, string_type, usage)
+from vela_definitions.define import (Clause, Doc, For, If, LABEL_APP_COMPONENT, LABEL_APP_NAME, Let, NULL, all_of, and_,
+                                     call, context, cue, decl, def_, each, embed, eq, int_type, list_type, local,
+                                     map_type, ne, not_, one_of, optional, or_, or_else, param_of, param_refs,
+                                     raw_param, string_type, usage)
 from vela_definitions.roles import define_component
 from vela_definitions.kinds import job
 
@@ -142,13 +143,13 @@ print(define_component(
 				"completions": p.count,
 				"template": {
 					"metadata": {
-						"labels": cue(r'''{
-	if params.labels.value != _|_ {
-		params.labels.value
-	}
-	"app.oam.dev/name":      context.appName
-	"app.oam.dev/component": context.name
-}'''),
+						"labels": {
+							If(p.labels.is_set()): {
+								embed(): p.labels,
+							},
+							LABEL_APP_NAME: ctx.appName,
+							LABEL_APP_COMPONENT: ctx.name,
+						},
 						If(p.annotations.is_set()): {
 							"annotations": p.annotations,
 						},

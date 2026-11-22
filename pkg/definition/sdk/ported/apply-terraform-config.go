@@ -26,6 +26,7 @@ func ApplyTerraformConfig() ([]byte, error) {
 	_ = ctx
 	namespacedRef := sdk.Definition("NamespacedRef")
 	apply := sdk.Local("apply")
+	f := sdk.Local("f")
 	return sdk.WorkflowStepDefinition{
 		Name:    "apply-terraform-config",
 		Imports: []string{"vela/builtin", "vela/kube"},
@@ -72,21 +73,30 @@ func ApplyTerraformConfig() ([]byte, error) {
 						{"name", sdk.Fmt("%v-%v", ctx.Get("name"), ctx.Get("stepName"))},
 						{"namespace", ctx.Get("namespace")},
 					}},
-					{"spec", sdk.Raw(`{
-	deleteResource: params.deleteResource.value
-	variable:       params.variable.value
-	forceDelete:    params.forceDelete.value
-	for f in ["path", "remote", "hcl"] if params.source.value[f] != _|_ {
-		(f): params.source.value[f]
-	}
-	for f in ["providerRef", "jobEnv", "writeConnectionSecretToRef", "region"] if params[f].value != _|_ {
-		(f): params[f].value
-	}
-}`)},
+					{"spec", sdk.Obj{
+						{"deleteResource", sdk.P("deleteResource")},
+						{"variable", sdk.P("variable")},
+						{"forceDelete", sdk.P("forceDelete")},
+						{sdk.Clauses(sdk.For("f", sdk.Arr{
+							"path",
+							"remote",
+							"hcl",
+						}), sdk.If(sdk.At(sdk.P("source"), f).IsSet())), sdk.Obj{
+							{sdk.Key(f), sdk.At(sdk.P("source"), f)},
+						}},
+						{sdk.Clauses(sdk.For("f", sdk.Arr{
+							"providerRef",
+							"jobEnv",
+							"writeConnectionSecretToRef",
+							"region",
+						}), sdk.If(sdk.Raw("params[f].value").IsSet())), sdk.Obj{
+							{sdk.Key(f), sdk.Raw("params[f].value")},
+						}},
+					}},
 				}),
 			})},
 			{"check", sdk.All(sdk.BuiltinConditionalWait, sdk.Obj{
-				{sdk.Clause("if apply.$returns.value.status != _|_ if apply.$returns.value.status.apply != _|_"), sdk.Obj{
+				{sdk.Clauses(sdk.If(apply.Get("$returns").Get("value").Get("status").IsSet()), sdk.If(apply.Get("$returns").Get("value").Get("status").Get("apply").IsSet())), sdk.Obj{
 					{"$params", sdk.Obj{
 						{"continue", sdk.Eq(apply.Get("$returns").Get("value").Get("status").Get("apply").Get("state"), "Available")},
 					}},

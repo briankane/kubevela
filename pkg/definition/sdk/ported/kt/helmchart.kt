@@ -6,8 +6,10 @@ import io.kubevela.definitions.workload.*
 
 private val rendered = hidden("rendered")
 private val failed = local("failed")
+private val i = local("i")
 private val opts = local("opts")
 private val rel = local("rel")
+private val res = local("res")
 private val velaContext = local("velaContext")
 
 /** helmchart publishes helmchart. */
@@ -29,12 +31,14 @@ fun helmchart(): String = defineComponent(
 			),
 		),
 		// The cache key defaults to the Application and component.
-		Let("opts") to cue("""{
-	if params.options.value != _|_ {
-		params.options.value
-	}
-	cache: key: *"\(context.appName)-\(context.name)" | string
-}"""),
+		Let("opts") to obj(
+			If(p("options").isSet()) to obj(
+				embed() to p("options"),
+			),
+			"cache" to obj(
+				"key" to stringType.default(fmt("{}-{}", ctx["appName"], ctx["name"])),
+			),
+		),
 		// Taken outside $params, whose own context field would otherwise be what
 		// context reads there.
 		Let("velaContext") to obj(
@@ -198,7 +202,13 @@ fun helmchart(): String = defineComponent(
 		)),
 	),
 	// Every rendered resource is an output, keyed by its position.
-	outputs = cue("{\n\tif _rendered.\$returns.resources != _|_ for i, res in _rendered.\$returns.resources {\n\t\t\"helm-resource-\\(i)\": resource: res\n\t}\n}"),
+	outputs = obj(
+		clauses(If(rendered["\$returns"]["resources"].isSet()), For("i, res", rendered["\$returns"]["resources"])) to obj(
+			key(fmt("helm-resource-{}", i)) to obj(
+				"resource" to res,
+			),
+		),
+	),
 	// Healthy when every healthStatus criterion holds: the first output of the
 	// kind (and name, if given) carries the condition with the expected status.
 	status = obj(

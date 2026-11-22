@@ -36,6 +36,7 @@ func Notification() ([]byte, error) {
 	url := sdk.Definition("url")
 	e := sdk.Local("e")
 	mail := sdk.Local("mail")
+	opts_ := sdk.Local("opts")
 	pw := sdk.Local("pw")
 	read := sdk.Local("read")
 	req := sdk.Local("req")
@@ -85,7 +86,9 @@ func Notification() ([]byte, error) {
 			// an error in it shows the expression it was built from.
 			{postJSONTo, sdk.Obj{
 				{url, sdk.AnyType},
-				{request, sdk.Raw("{body: _, ...}")},
+				{request, sdk.Open(sdk.Obj{
+					{"body", sdk.AnyType},
+				})},
 				{opts, sdk.ObjectType},
 				{sdk.Let("req"), sdk.All(sdk.Obj{
 					{"header", sdk.Obj{
@@ -269,21 +272,39 @@ func Notification() ([]byte, error) {
 					{"timeout", sdk.P("timeout")},
 				}},
 			}},
-			{"ding", sdk.Raw(`{
-	if params.dingding.value != _|_ {
-		#PostJSONTo & {#url: params.dingding.value.url, #request: body: json.Marshal(params.dingding.value.message), #opts: opts}
-	}
-}`)},
-			{"lark", sdk.Raw(`{
-	if params.lark.value != _|_ {
-		#PostJSONTo & {#url: params.lark.value.url, #request: body: json.Marshal(params.lark.value.message), #opts: opts}
-	}
-}`)},
-			{"slack", sdk.Raw(`{
-	if params.slack.value != _|_ {
-		#PostJSONTo & {#url: params.slack.value.url, #request: body: json.Marshal(params.slack.value.message), #opts: opts}
-	}
-}`)},
+			{"ding", sdk.Obj{
+				{sdk.If(sdk.P("dingding").IsSet()), sdk.Obj{
+					{sdk.Embed(), sdk.All(postJSONTo, sdk.Obj{
+						{url, sdk.P("dingding").Get("url")},
+						{request, sdk.Obj{
+							{"body", sdk.JSON.Marshal(sdk.P("dingding").Get("message"))},
+						}},
+						{opts, opts_},
+					})},
+				}},
+			}},
+			{"lark", sdk.Obj{
+				{sdk.If(sdk.P("lark").IsSet()), sdk.Obj{
+					{sdk.Embed(), sdk.All(postJSONTo, sdk.Obj{
+						{url, sdk.P("lark").Get("url")},
+						{request, sdk.Obj{
+							{"body", sdk.JSON.Marshal(sdk.P("lark").Get("message"))},
+						}},
+						{opts, opts_},
+					})},
+				}},
+			}},
+			{"slack", sdk.Obj{
+				{sdk.If(sdk.P("slack").IsSet()), sdk.Obj{
+					{sdk.Embed(), sdk.All(postJSONTo, sdk.Obj{
+						{url, sdk.P("slack").Get("url")},
+						{request, sdk.Obj{
+							{"body", sdk.JSON.Marshal(sdk.P("slack").Get("message"))},
+						}},
+						{opts, opts_},
+					})},
+				}},
+			}},
 			{"email0", sdk.Obj{
 				{sdk.If(sdk.P("email").IsSet()), sdk.Obj{
 					{sdk.Let("e"), sdk.P("email")},

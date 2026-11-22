@@ -58,7 +58,9 @@ pub fn webhook() -> String {
 			// an error in it shows the expression it was built from.
 			postJSONTo => obj! {
 				url => any_type(),
-				request => cue("{body: _, ...}"),
+				request => open(obj! {
+					"body" => any_type(),
+				}),
 				opts => object_type(),
 				Let("req") => all!(obj! {
 					"header" => obj! {

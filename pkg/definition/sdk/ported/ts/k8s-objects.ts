@@ -1,10 +1,12 @@
 // k8s-objects, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, componentSchema, context, cue, decl, Doc, each, eq, For, If, Let, listType, local, ne, not, or, paramOf, paramRefs, rawParam, t } from "../../ts/typed";
+import { all, and, at, call, Clause, clauses, componentSchema, context, cue, decl, Doc, each, embed, eq, fmt, For, gt, If, key, len, Let, listType, local, ne, not, open, or, paramOf, paramRefs, rawParam, t } from "../../ts/typed";
 import { defineComponent } from "../../ts/roles";
 
 const p = paramRefs();
 const ctx = context();
 const objects = local("Objects");
+const i = local("i");
+const v = local("v");
 
 console.log(defineComponent({
 	name: "k8s-objects",
@@ -18,18 +20,19 @@ console.log(defineComponent({
 			},
 			workload: {
 				type: "autodetects.core.oam.dev",
-				resource: cue(String.raw`{
-	if params.objects.value != _|_ if len(params.objects.value) > 0 {
-		params.objects.value[0]
-	}
-	...
-}`),
+				resource: open({
+					[clauses(If(p.objects.isSet()), If(gt(len(p.objects), 0)))]: {
+						[embed()]: at(p.objects, 0),
+					},
+				}),
 			},
-			outputs: cue(String.raw`{
-	if params.objects.value != _|_ for i, v in params.objects.value if i > 0 {
-		"objects-\(i)": resource: v
-	}
-}`),
+			outputs: {
+				[clauses(If(p.objects.isSet()), For("i, v", p.objects), If(gt(i, 0)))]: {
+					[key(fmt`objects-${i}`)]: {
+						resource: v,
+					},
+				},
+			},
 		}),
 	},
 	with: [objects],

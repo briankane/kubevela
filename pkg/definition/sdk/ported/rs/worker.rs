@@ -52,35 +52,35 @@ pub fn worker() -> String {
 		}.into_value()),
 		more: obj! {
 			Let("mountsArray") => arr![
-				each(Clause("if params.volumeMounts.value != _|_ && params.volumeMounts.value.pvc != _|_ for v in params.volumeMounts.value.pvc"), obj! {
+				each(clauses!(If(and(p("volumeMounts").is_set(), p("volumeMounts").get("pvc").is_set())), For("v", p("volumeMounts").get("pvc"))), obj! {
 					"mountPath" => v.get("mountPath"),
 					If(v.get("subPath").is_set()) => obj! {
 						"subPath" => v.get("subPath"),
 					},
 					"name" => v.get("name"),
 				}),
-				each(Clause("if params.volumeMounts.value != _|_ && params.volumeMounts.value.configMap != _|_ for v in params.volumeMounts.value.configMap"), obj! {
+				each(clauses!(If(and(p("volumeMounts").is_set(), p("volumeMounts").get("configMap").is_set())), For("v", p("volumeMounts").get("configMap"))), obj! {
 					"mountPath" => v.get("mountPath"),
 					If(v.get("subPath").is_set()) => obj! {
 						"subPath" => v.get("subPath"),
 					},
 					"name" => v.get("name"),
 				}),
-				each(Clause("if params.volumeMounts.value != _|_ && params.volumeMounts.value.secret != _|_ for v in params.volumeMounts.value.secret"), obj! {
+				each(clauses!(If(and(p("volumeMounts").is_set(), p("volumeMounts").get("secret").is_set())), For("v", p("volumeMounts").get("secret"))), obj! {
 					"mountPath" => v.get("mountPath"),
 					If(v.get("subPath").is_set()) => obj! {
 						"subPath" => v.get("subPath"),
 					},
 					"name" => v.get("name"),
 				}),
-				each(Clause("if params.volumeMounts.value != _|_ && params.volumeMounts.value.emptyDir != _|_ for v in params.volumeMounts.value.emptyDir"), obj! {
+				each(clauses!(If(and(p("volumeMounts").is_set(), p("volumeMounts").get("emptyDir").is_set())), For("v", p("volumeMounts").get("emptyDir"))), obj! {
 					"mountPath" => v.get("mountPath"),
 					If(v.get("subPath").is_set()) => obj! {
 						"subPath" => v.get("subPath"),
 					},
 					"name" => v.get("name"),
 				}),
-				each(Clause("if params.volumeMounts.value != _|_ && params.volumeMounts.value.hostPath != _|_ for v in params.volumeMounts.value.hostPath"), obj! {
+				each(clauses!(If(and(p("volumeMounts").is_set(), p("volumeMounts").get("hostPath").is_set())), For("v", p("volumeMounts").get("hostPath"))), obj! {
 					"mountPath" => v.get("mountPath"),
 					If(v.get("subPath").is_set()) => obj! {
 						"subPath" => v.get("subPath"),
@@ -89,13 +89,13 @@ pub fn worker() -> String {
 				}),
 			],
 			Let("volumesList") => arr![
-				each(Clause("if params.volumeMounts.value != _|_ && params.volumeMounts.value.pvc != _|_ for v in params.volumeMounts.value.pvc"), obj! {
+				each(clauses!(If(and(p("volumeMounts").is_set(), p("volumeMounts").get("pvc").is_set())), For("v", p("volumeMounts").get("pvc"))), obj! {
 					"name" => v.get("name"),
 					"persistentVolumeClaim" => obj! {
 						"claimName" => v.get("claimName"),
 					},
 				}),
-				each(Clause("if params.volumeMounts.value != _|_ && params.volumeMounts.value.configMap != _|_ for v in params.volumeMounts.value.configMap"), obj! {
+				each(clauses!(If(and(p("volumeMounts").is_set(), p("volumeMounts").get("configMap").is_set())), For("v", p("volumeMounts").get("configMap"))), obj! {
 					"name" => v.get("name"),
 					"configMap" => obj! {
 						"defaultMode" => v.get("defaultMode"),
@@ -105,7 +105,7 @@ pub fn worker() -> String {
 						},
 					},
 				}),
-				each(Clause("if params.volumeMounts.value != _|_ && params.volumeMounts.value.secret != _|_ for v in params.volumeMounts.value.secret"), obj! {
+				each(clauses!(If(and(p("volumeMounts").is_set(), p("volumeMounts").get("secret").is_set())), For("v", p("volumeMounts").get("secret"))), obj! {
 					"name" => v.get("name"),
 					"secret" => obj! {
 						"defaultMode" => v.get("defaultMode"),
@@ -115,13 +115,13 @@ pub fn worker() -> String {
 						},
 					},
 				}),
-				each(Clause("if params.volumeMounts.value != _|_ && params.volumeMounts.value.emptyDir != _|_ for v in params.volumeMounts.value.emptyDir"), obj! {
+				each(clauses!(If(and(p("volumeMounts").is_set(), p("volumeMounts").get("emptyDir").is_set())), For("v", p("volumeMounts").get("emptyDir"))), obj! {
 					"name" => v.get("name"),
 					"emptyDir" => obj! {
 						"medium" => v.get("medium"),
 					},
 				}),
-				each(Clause("if params.volumeMounts.value != _|_ && params.volumeMounts.value.hostPath != _|_ for v in params.volumeMounts.value.hostPath"), obj! {
+				each(clauses!(If(and(p("volumeMounts").is_set(), p("volumeMounts").get("hostPath").is_set())), For("v", p("volumeMounts").get("hostPath"))), obj! {
 					"name" => v.get("name"),
 					"hostPath" => obj! {
 						"path" => v.get("path"),

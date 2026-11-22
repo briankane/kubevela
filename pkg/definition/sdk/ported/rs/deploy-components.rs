@@ -7,9 +7,12 @@ pub fn deploy_components() -> String {
 	let deliveryStep = local("DeliveryStep");
 	let loadedNames = hidden("loadedNames");
 	let missingComponents = hidden("missingComponents");
+	let comp = local("comp");
 	let components = local("components");
 	let entry = local("entry");
 	let name = local("name");
+	let p_ = local("p");
+	let placements = local("placements");
 	WorkflowStepDefinition {
 		name: "deploy-components",
 		imports: vec!["vela/builtin", "vela/multicluster", "vela/oam"],
@@ -37,7 +40,7 @@ pub fn deploy_components() -> String {
 				each(For("name, _", components.get("$returns").get("value")), name.clone()),
 			],
 			missingComponents => arr![
-				each(Clause("for entry in params.components.value if !list.Contains(_loadedNames, entry.name)"), entry.get("name")),
+				each(clauses!(For("entry", p("components")), If(cue("!list.Contains(_loadedNames, entry.name)"))), entry.get("name")),
 			],
 			If(gt(len(missingComponents.clone()), 0)) => obj! {
 				"validateComponents" => call(BUILTIN_FAIL, BuiltinFailParams {
@@ -46,29 +49,28 @@ pub fn deploy_components() -> String {
 				}),
 			},
 			If(eq(len(missingComponents.clone()), 0)) => obj! {
-				"deploy" => cue(r#"{
-	// "comp", not "value": "value" would shadow the $params.value field below.
-	for name, comp in components.$returns.value {
-		for entry in params.components.value if entry.name == name {
-			"\(name)": {
-				placements: multicluster.#GetPlacementsFromTopologyPolicies & {
-					$params: policies: entry.policies
-				}
-				apply: {
-					for p in placements.$returns.placements {
-						"\(p.cluster)-\(p.namespace)": oam.#ApplyComponent & {
-							$params: {
-								value:     comp
-								cluster:   p.cluster
-								namespace: p.namespace
-							}
-						}
-					}
-				}
-			}
-		}
-	}
-}"#),
+				"deploy" => obj! {
+					For("name, comp", components.get("$returns").get("value")) => obj! {
+						clauses!(For("entry", p("components")), If(eq(entry.get("name"), name.clone()))) => obj! {
+							key(fmt!("{}", name.clone())) => obj! {
+								"placements" => call(MULTICLUSTER_GET_PLACEMENTS_FROM_TOPOLOGY_POLICIES, MulticlusterGetPlacementsFromTopologyPoliciesParams {
+									policies: entry.get("policies").into(),
+									..Default::default()
+								}),
+								"apply" => obj! {
+									For("p", placements.get("$returns").get("placements")) => obj! {
+										key(fmt!("{}-{}", p_.get("cluster"), p_.get("namespace"))) => call(OAM_APPLY_COMPONENT, OamApplyComponentParams {
+											value: comp.clone().into(),
+											cluster: p_.get("cluster").into(),
+											namespace: p_.get("namespace").into(),
+											..Default::default()
+										}),
+									},
+								},
+							},
+						},
+					},
+				},
 			},
 		}.into(),
 		..Default::default()

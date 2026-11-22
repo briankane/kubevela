@@ -1,8 +1,8 @@
 """cpuscaler, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
-from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, def_,
-                                     each, eq, int_type, local, ne, not_, or_, param_refs, params_schema, raw_param,
-                                     string_type, trait_schema)
+from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, any_type, call, context, cue, decl,
+                                     def_, each, eq, int_type, local, ne, not_, open_, or_, param_refs, params_schema,
+                                     raw_param, string_type, trait_schema)
 from vela_definitions.roles import define_trait
 
 p = param_refs()
@@ -40,17 +40,16 @@ print(define_trait(
 			},
 		}),
 		# The spec fields of a HorizontalPodAutoscaler set from #ScaleParams.
-		scaleSpec: cue(r'''{
-	#params: _
-	scaleTargetRef: {
-		apiVersion: #params.targetAPIVersion.value
-		kind:       #params.targetKind.value
-		name:       context.name
-	}
-	minReplicas: #params.min.value
-	maxReplicas: #params.max.value
-	...
-}'''),
+		scaleSpec: open_({
+			params: any_type,
+			"scaleTargetRef": {
+				"apiVersion": params.targetAPIVersion.value,
+				"kind": params.targetKind.value,
+				"name": ctx.name,
+			},
+			"minReplicas": params.min.value,
+			"maxReplicas": params.max.value,
+		}),
 		Let("Autoscaler"): all_of(trait_schema, {
 			"appliesTo": [
 				"deployments.apps",

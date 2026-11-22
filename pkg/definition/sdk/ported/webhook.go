@@ -76,7 +76,9 @@ func Webhook() ([]byte, error) {
 			// an error in it shows the expression it was built from.
 			{postJSONTo, sdk.Obj{
 				{url, sdk.AnyType},
-				{request, sdk.Raw("{body: _, ...}")},
+				{request, sdk.Open(sdk.Obj{
+					{"body", sdk.AnyType},
+				})},
 				{opts, sdk.ObjectType},
 				{sdk.Let("req"), sdk.All(sdk.Obj{
 					{"header", sdk.Obj{

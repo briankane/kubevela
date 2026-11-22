@@ -1,5 +1,5 @@
 // cpuscaler, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, def, Doc, each, eq, For, If, intType, Let, local, ne, not, or, paramRefs, paramsSchema, rawParam, stringType, t, traitSchema } from "../../ts/typed";
+import { all, and, anyType, call, Clause, context, cue, decl, def, Doc, each, eq, For, If, intType, Let, local, ne, not, open, or, paramRefs, paramsSchema, rawParam, stringType, t, traitSchema } from "../../ts/typed";
 import { defineTrait } from "../../ts/roles";
 
 const p = paramRefs();
@@ -37,17 +37,16 @@ console.log(defineTrait({
 			},
 		}),
 		// The spec fields of a HorizontalPodAutoscaler set from #ScaleParams.
-		[scaleSpec]: cue(String.raw`{
-	#params: _
-	scaleTargetRef: {
-		apiVersion: #params.targetAPIVersion.value
-		kind:       #params.targetKind.value
-		name:       context.name
-	}
-	minReplicas: #params.min.value
-	maxReplicas: #params.max.value
-	...
-}`),
+		[scaleSpec]: open({
+			[params]: anyType,
+			scaleTargetRef: {
+				apiVersion: params.targetAPIVersion.value,
+				kind: params.targetKind.value,
+				name: ctx.name,
+			},
+			minReplicas: params.min.value,
+			maxReplicas: params.max.value,
+		}),
 		[Let("Autoscaler")]: all(traitSchema, {
 			appliesTo: [
 				"deployments.apps",

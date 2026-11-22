@@ -38,14 +38,18 @@ import (
 // optional or a required field, and:
 //
 //	"$if <condition>"   fields present when the condition holds
-//	"$for <clause>"     fields for each value: "$for k, v in <list>"
+//	"$for <clause>"     fields for each value: "$for k, v in <list>"; a
+//	                    clause may follow another: "$for v in <list> if <c>"
 //	"$let <name>"       a let the object's fields read
 //	"$doc <field>"      the field's doc comment, such as +patchKey=name
+//	"$key <value>"      the field named by the value
+//	"$embed..."         the value embedded: the object is it, with the
+//	                    other fields added
 //
 // Types are values too: {"$listOf": T} is a list of T, {"$mapOf": T} a
 // struct of T by name, {"$oneOf": [...]} any of the values, {"$default":
-// [d, T]} T taking d when nothing else is given, and {"$closed": T} T with
-// no fields but its own.
+// [d, T]} T taking d when nothing else is given, {"$closed": T} T with
+// no fields but its own, and {"$open": T} T allowing any other field.
 //
 // In a list, an object whose one key is "$list <clauses>" is a comprehension:
 // {"$list for v in <list>": {...}} is the element for each value.
@@ -287,6 +291,15 @@ func jsonObject(dec *json.Decoder, inList bool, lets []string) (string, error) {
 			return only(key, "*"+items[0]+" | "+items[1])
 		case key == "$closed":
 			return only(key, "close("+val+")")
+		case key == "$open":
+			// The object with any other field allowed.
+			if !strings.HasPrefix(val, "{") || !strings.HasSuffix(val, "}") {
+				return "", fmt.Errorf("$open takes an object")
+			}
+			if inner := strings.TrimSpace(val[1 : len(val)-1]); inner != "" {
+				return only(key, "{\n"+inner+"\n...\n}")
+			}
+			return only(key, "{...}")
 		case strings.HasPrefix(key, "$list ") && inList && len(entries) == 0:
 			// An element that is not an object is embedded in one.
 			if !strings.HasPrefix(val, "{") {
@@ -297,6 +310,10 @@ func jsonObject(dec *json.Decoder, inList bool, lets []string) (string, error) {
 			entries = append(entries, entry{"", strings.TrimPrefix(key, "$") + " " + val})
 		case strings.HasPrefix(key, "$let "):
 			entries = append(entries, entry{"", "let " + strings.TrimPrefix(key, "$let ") + " = " + val})
+		case strings.HasPrefix(key, "$embed"):
+			entries = append(entries, entry{"", val})
+		case strings.HasPrefix(key, "$key "):
+			entries = append(entries, entry{key, "(" + strings.TrimPrefix(key, "$key ") + "): " + shorthand(val)})
 		default:
 			entries = append(entries, entry{key, fieldLabel(key, lets) + ": " + shorthand(val)})
 		}

@@ -5,6 +5,8 @@ use vela_definitions::*;
 pub fn topologyspreadconstraints() -> String {
 	let labelSelector = def("LabelSelector");
 	let podTrait = local("PodTrait");
+	let k = local("k");
+	let v = local("v");
 	TraitDefinition {
 		name: "topologyspreadconstraints",
 		helpers: Some(obj! {
@@ -54,13 +56,22 @@ pub fn topologyspreadconstraints() -> String {
 			"spec" => obj! {
 				"template" => obj! {
 					"spec" => obj! {
-						"topologySpreadConstraints" => cue(r#"[for v in params.constraints.value {
-	maxSkew:           v.maxSkew
-	topologyKey:       v.topologyKey
-	whenUnsatisfiable: v.whenUnsatisfiable
-	labelSelector:     v.labelSelector
-	for k in ["nodeAffinityPolicy", "nodeTaintsPolicy", "minDomains", "matchLabelKeys"] if v[k] != _|_ {(k): v[k]}
-}]"#),
+						"topologySpreadConstraints" => arr![
+							each(For("v", p("constraints")), obj! {
+								"maxSkew" => v.get("maxSkew"),
+								"topologyKey" => v.get("topologyKey"),
+								"whenUnsatisfiable" => v.get("whenUnsatisfiable"),
+								"labelSelector" => v.get("labelSelector"),
+								clauses!(For("k", arr![
+									"nodeAffinityPolicy",
+									"nodeTaintsPolicy",
+									"minDomains",
+									"matchLabelKeys",
+								]), If(at(v.clone(), k.clone()).is_set())) => obj! {
+									key(k.clone()) => at(v.clone(), k.clone()),
+								},
+							}),
+						],
 					},
 				},
 			},

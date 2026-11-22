@@ -19,8 +19,12 @@ private val ns = hidden("ns")
 private val services = hidden("services")
 private val svc = hidden("svc")
 private val traits = hidden("traits")
+private val i = local("i")
+private val j = local("j")
 private val p_ = local("p")
 private val s = local("s")
+private val t_ = local("t")
+private val u = local("u")
 
 /** velaComponent publishes vela-component. */
 fun velaComponent(): String = defineSource(
@@ -29,15 +33,15 @@ fun velaComponent(): String = defineSource(
 	helpers = obj(
 		applicationKind to application(obj()),
 		// An Application by name and namespace, as kube.#Get takes it.
-		application_ to cue("""{
-	#ApplicationKind
-	#name:      string
-	#namespace: string
-	metadata: {
-		name:      #name
-		namespace: #namespace
-	}
-}"""),
+		application_ to obj(
+			embed() to applicationKind,
+			name to stringType,
+			namespace to stringType,
+			"metadata" to obj(
+				"name" to name,
+				"namespace" to namespace,
+			),
+		),
 		// The cluster an Application's service entry is placed in, the hub reporting none.
 		clusterOf to obj(
 			service to anyType,
@@ -85,13 +89,13 @@ fun velaComponent(): String = defineSource(
 		cluster to oneOf("local").default(p("cluster")),
 		services to oneOf(arr()).default(app["\$returns"]["status"]["services"]),
 		named to arr(
-			each(Clause("for s in _services if s.name == params.component.value"), obj(
+			each(clauses(For("s", services), If(eq(s["name"], p("component")))), obj(
 				"cluster" to cue("(#ClusterOf & {#service: s}).out"),
 				"svc" to s,
 			)),
 		),
 		matches_ to arr(
-			each(Clause("for p in _named if p.cluster == _cluster"), p_),
+			each(clauses(For("p", named), If(eq(p_["cluster"], cluster))), p_),
 		),
 		"errs" to arr(
 			each(If(eq(len(named), 0)), fmt("application {}/{} reports no component {}", ns, p("app"), p("component"))),
@@ -111,16 +115,16 @@ fun velaComponent(): String = defineSource(
 			"namespace" to oneOf(ns).default(svc["namespace"]),
 			// Keyed by type, so where a component carries two traits of one type the first wins:
 			// the guard emits an entry only at the first index of its type.
-			"traits" to cue("""{
-	for i, t in _traits if [for j, u in _traits if u.type == t.type {j}][0] == i {
-		"\(t.type)": {
-			healthy: t.healthy
-			pending: *t.pending | false
-			message: *t.message | ""
-			details: *t.details | {}
-		}
-	}
-}"""),
+			"traits" to obj(
+				clauses(For("i, t", traits), If(eq(firstOf(each(clauses(For("j, u", traits), If(eq(u["type"], t_["type"]))), j)), i))) to obj(
+					key(fmt("{}", t_["type"])) to obj(
+						"healthy" to t_["healthy"],
+						"pending" to oneOf(false).default(t_["pending"]),
+						"message" to oneOf("").default(t_["message"]),
+						"details" to oneOf(obj()).default(t_["details"]),
+					),
+				),
+			),
 		),
 	),
 )

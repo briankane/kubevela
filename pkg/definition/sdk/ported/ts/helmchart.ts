@@ -1,5 +1,5 @@
 // helmchart, generated from its CUE by structured.GenerateSDK.
-import { all, and, boolType, call, Clause, context, cue, decl, Doc, each, enumType, eq, firstOf, fmt, For, hidden, If, intType, labelAppComponent, labelAppName, labelAppNamespace, len, Let, listType, local, matches, ne, not, objectType, optional, or, orElse, paramOf, paramRefs, rawParam, stringType, t, usage } from "../../ts/typed";
+import { all, and, boolType, call, Clause, clauses, context, cue, decl, Doc, each, embed, enumType, eq, firstOf, fmt, For, hidden, If, intType, key, labelAppComponent, labelAppName, labelAppNamespace, len, Let, listType, local, matches, ne, not, objectType, optional, or, orElse, paramOf, paramRefs, rawParam, stringType, t, usage } from "../../ts/typed";
 import { defineComponent } from "../../ts/roles";
 import { configMap } from "../../ts/kinds";
 import { helm } from "../../ts/workload";
@@ -8,8 +8,10 @@ const p = paramRefs();
 const ctx = context();
 const rendered = hidden("rendered");
 const failed = local("failed");
+const i = local("i");
 const opts = local("opts");
 const rel = local("rel");
+const res = local("res");
 const velaContext = local("velaContext");
 
 console.log(defineComponent({
@@ -30,12 +32,14 @@ console.log(defineComponent({
 			},
 		},
 		// The cache key defaults to the Application and component.
-		[Let("opts")]: cue(String.raw`{
-	if params.options.value != _|_ {
-		params.options.value
-	}
-	cache: key: *"\(context.appName)-\(context.name)" | string
-}`),
+		[Let("opts")]: {
+			[If(p.options.isSet())]: {
+				[embed()]: p.options,
+			},
+			cache: {
+				key: stringType.default(fmt`${ctx.appName}-${ctx.name}`),
+			},
+		},
 		// Taken outside $params, whose own context field would otherwise be what
 		// context reads there.
 		[Let("velaContext")]: {
@@ -199,11 +203,13 @@ console.log(defineComponent({
 		}),
 	},
 	// Every rendered resource is an output, keyed by its position.
-	outputs: cue(String.raw`{
-	if _rendered.$returns.resources != _|_ for i, res in _rendered.$returns.resources {
-		"helm-resource-\(i)": resource: res
-	}
-}`),
+	outputs: {
+		[clauses(If(rendered.$returns.resources.isSet()), For("i, res", rendered.$returns.resources))]: {
+			[key(fmt`helm-resource-${i}`)]: {
+				resource: res,
+			},
+		},
+	},
 	// Healthy when every healthStatus criterion holds: the first output of the
 	// kind (and name, if given) carries the condition with the expected status.
 	status: {
