@@ -296,7 +296,7 @@ export type Task = <Params, Returns>(
   name: string,
   action: Provider<Params, Returns>,
   params: Params,
-) => Ref<{ $returns: Returns }>;
+) => Ref<Returns>;
 
 /** StepDef is a workflow step: its tasks run in the order they read each other. */
 export interface StepDef<D> {
@@ -315,7 +315,7 @@ export function step<D>(def: StepDef<D>): string {
   const task: Task = (name, action, params) => {
     imports.add(action.pkg);
     run[name] = { $and: [{ $cue: action.action }, { $params: params }] };
-    return ref(name);
+    return ref(selector(name, "$returns"));
   };
   def.run(def.params.refs, ref<WorkflowstepTemplateContext>("context"), task);
   const spec = { description: def.description, category: def.category, scope: def.scope, params: def.params.decl, run };

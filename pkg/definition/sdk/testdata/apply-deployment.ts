@@ -37,7 +37,7 @@ console.log(step({
     });
     // Kubernetes omits readyReplicas while it is zero.
     task("wait", builtin.ConditionalWait, {
-      continue: output.$returns.value.status.readyReplicas.default(0).eq(p.replicas),
+      continue: output.value.status.readyReplicas.default(0).eq(p.replicas),
     });
   },
 }));

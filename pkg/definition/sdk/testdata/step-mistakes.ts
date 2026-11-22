@@ -26,11 +26,11 @@ step({
     });
     task("wait", builtin.ConditionalWait, {
       // @ts-expect-error a count is not whether to continue
-      continue: output.$returns.value.status.readyReplicas.default(0),
+      continue: output.value.status.readyReplicas.default(0),
     });
     task("again", builtin.ConditionalWait, {
       // @ts-expect-error a Deployment's status has no readyReplica
-      continue: output.$returns.value.status.readyReplica.eq(1),
+      continue: output.value.status.readyReplica.eq(1),
     });
     // @ts-expect-error kube.Apply needs the resource to apply
     task("bare", kube.Apply, { cluster: "local" });
