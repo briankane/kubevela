@@ -180,7 +180,7 @@ func Worker() ([]byte, error) {
 					{sdk.Embed(), vi},
 				}
 			}), func(val sdk.Dyn) any {
-				return sdk.OnlyIf(sdk.Not(val.Get("_ignore").IsSet()), val)
+				return sdk.OnlyIf(val.Get("_ignore").IsUnset(), val)
 			})},
 		},
 		Description: "Describes long-running, scalable, containerized services that running at backend. They do NOT have network endpoint to receive external network traffic.",
@@ -297,12 +297,12 @@ func Worker() ([]byte, error) {
 		}),
 		Status: sdk.Obj{
 			{sdk.Let("out"), ctx.Get("output")},
-			{sdk.Let("ready"), sdk.OrElse(out.Get("status").Get("readyReplicas"), 0)},
-			{sdk.Let("updated"), sdk.OrElse(out.Get("status").Get("updatedReplicas"), 0)},
-			{sdk.Let("replicas"), sdk.OrElse(out.Get("status").Get("replicas"), 0)},
-			{sdk.Let("observed"), sdk.OrElse(out.Get("status").Get("observedGeneration"), 0)},
-			{"healthy", sdk.And(sdk.And(sdk.And(sdk.Eq(out.Get("spec").Get("replicas"), ready), sdk.Eq(out.Get("spec").Get("replicas"), updated)), sdk.Eq(out.Get("spec").Get("replicas"), replicas)), sdk.Ge(observed, out.Get("metadata").Get("generation")))},
-			{"message", sdk.Fmt("Ready:%v/%v", ready, out.Get("spec").Get("replicas"))},
+			{sdk.Let("ready"), sdk.OrElse(out.Get("status", "readyReplicas"), 0)},
+			{sdk.Let("updated"), sdk.OrElse(out.Get("status", "updatedReplicas"), 0)},
+			{sdk.Let("replicas"), sdk.OrElse(out.Get("status", "replicas"), 0)},
+			{sdk.Let("observed"), sdk.OrElse(out.Get("status", "observedGeneration"), 0)},
+			{"healthy", sdk.And(sdk.And(sdk.And(sdk.Eq(out.Get("spec", "replicas"), ready), sdk.Eq(out.Get("spec", "replicas"), updated)), sdk.Eq(out.Get("spec", "replicas"), replicas)), sdk.Ge(observed, out.Get("metadata", "generation")))},
+			{"message", sdk.Fmt("Ready:%v/%v", ready, out.Get("spec", "replicas"))},
 		},
 		Workload: sdk.Obj{
 			{"type", "deployments.apps"},
@@ -354,7 +354,7 @@ func Worker() ([]byte, error) {
 											}},
 										}},
 									}},
-									{sdk.If(sdk.And(sdk.P("volumes").IsSet(), sdk.Not(sdk.P("volumeMounts").IsSet()))), sdk.Obj{
+									{sdk.If(sdk.And(sdk.P("volumes").IsSet(), sdk.P("volumeMounts").IsUnset())), sdk.Obj{
 										{"volumeMounts", sdk.ListFor(sdk.P("volumes"), func(v sdk.Dyn) any {
 											return sdk.Obj{
 												{"mountPath", v.Get("mountPath")},
@@ -380,7 +380,7 @@ func Worker() ([]byte, error) {
 									}
 								})},
 							}},
-							{sdk.If(sdk.And(sdk.P("volumes").IsSet(), sdk.Not(sdk.P("volumeMounts").IsSet()))), sdk.Obj{
+							{sdk.If(sdk.And(sdk.P("volumes").IsSet(), sdk.P("volumeMounts").IsUnset())), sdk.Obj{
 								{"volumes", sdk.ListFor(sdk.P("volumes"), func(v sdk.Dyn) any {
 									return sdk.Obj{
 										{"name", v.Get("name")},

@@ -41,7 +41,7 @@ func Gateway() ([]byte, error) {
 		Name: "gateway",
 		Helpers: sdk.Obj{
 			// Clusters before 1.19 serve only the beta Ingress API.
-			{legacy, sdk.Lt(ctx.Get("clusterVersion").Get("minor"), 19)},
+			{legacy, sdk.Lt(ctx.Get("clusterVersion", "minor"), 19)},
 			{ingressAPIVersion, sdk.FirstOf(sdk.OnlyIf(legacy, "networking.k8s.io/v1beta1"), "networking.k8s.io/v1")},
 			// The backend an Ingress path routes to, in the shape its API version takes.
 			{backend, sdk.Obj{
@@ -97,7 +97,7 @@ func Gateway() ([]byte, error) {
 		}),
 		Outputs: sdk.Obj{
 			{sdk.Key(sdk.Add("service", suffix)), sdk.Obj{
-				{"when", sdk.Not(sdk.P("existingServiceName").IsSet())},
+				{"when", sdk.P("existingServiceName").IsUnset()},
 				{"resource", sdk.NewService(sdk.Obj{
 					{"metadata", sdk.Obj{
 						{"name", serviceName},
@@ -182,15 +182,15 @@ func Gateway() ([]byte, error) {
 		},
 		Status: sdk.Obj{
 			{sdk.Let("ingresses"), sdk.ListFor(ctx.Get("outputs"), func(i sdk.Dyn) any {
-				return sdk.OnlyIf(sdk.Eq(i.Get("kind"), "Ingress"), sdk.OnlyIf(sdk.Eq(i.Get("metadata").Get("name"), ingressName), i))
+				return sdk.OnlyIf(sdk.Eq(i.Get("kind"), "Ingress"), sdk.OnlyIf(sdk.Eq(i.Get("metadata", "name"), ingressName), i))
 			})},
 			{sdk.Let("lbs"), sdk.ListFor(ingresses, func(ig sdk.Dyn) any {
-				return sdk.OnlyIf(ig.Get("status").Get("loadBalancer").Get("ingress").IsSet(), sdk.ThenFor(ig.Get("status").Get("loadBalancer").Get("ingress"), func(lb sdk.Dyn) any {
+				return sdk.OnlyIf(ig.Get("status", "loadBalancer", "ingress").IsSet(), sdk.ThenFor(ig.Get("status", "loadBalancer", "ingress"), func(lb sdk.Dyn) any {
 					return lb
 				}))
 			})},
 			{sdk.Let("hosts"), sdk.ListFor(ingresses, func(ig sdk.Dyn) any {
-				return sdk.OnlyIf(ig.Get("spec").Get("rules").IsSet(), sdk.ThenFor(ig.Get("spec").Get("rules"), func(r sdk.Dyn) any {
+				return sdk.OnlyIf(ig.Get("spec", "rules").IsSet(), sdk.ThenFor(ig.Get("spec", "rules"), func(r sdk.Dyn) any {
 					return sdk.OnlyIf(r.Get("host").IsSet(), r.Get("host"))
 				}))
 			})},

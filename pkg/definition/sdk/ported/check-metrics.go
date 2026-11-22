@@ -49,20 +49,20 @@ func CheckMetrics() ([]byte, error) {
 				FailDuration:   sdk.As[string](sdk.OrElse(sdk.P("failDuration"), "2m")),
 			})},
 			{"fail", sdk.Obj{
-				{sdk.If(check.Get("$returns").Get("failed").IsSet()), sdk.Obj{
-					{sdk.If(sdk.Eq(check.Get("$returns").Get("failed"), true)), sdk.Obj{
+				{sdk.If(check.Get("$returns", "failed").IsSet()), sdk.Obj{
+					{sdk.If(sdk.Eq(check.Get("$returns", "failed"), true)), sdk.Obj{
 						{"breakWorkflow", sdk.Call(sdk.BuiltinFail, sdk.BuiltinFailParams{
-							Message: sdk.As[string](check.Get("$returns").Get("message")),
+							Message: sdk.As[string](check.Get("$returns", "message")),
 						})},
 					}},
 				}},
 			}},
 			{"wait", sdk.All(sdk.Call(sdk.BuiltinConditionalWait, sdk.BuiltinConditionalWaitParams{
-				Continue: sdk.As[bool](check.Get("$returns").Get("result")),
+				Continue: sdk.As[bool](check.Get("$returns", "result")),
 			}), sdk.Obj{
-				{sdk.If(check.Get("$returns").Get("message").IsSet()), sdk.Obj{
+				{sdk.If(check.Get("$returns", "message").IsSet()), sdk.Obj{
 					{"$params", sdk.Obj{
-						{"message", check.Get("$returns").Get("message")},
+						{"message", check.Get("$returns", "message")},
 					}},
 				}},
 			})},

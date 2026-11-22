@@ -116,11 +116,11 @@ pub fn task() -> String {
 		}).into(),
 		// Healthy once every parallel pod has succeeded.
 		status: obj! {
-			Let("st") => ctx().get("output").get("status"),
+			Let("st") => ctx().get(["output", "status"]),
 			Let("active") => or_else(st.get("active"), 0),
 			Let("failed") => or_else(st.get("failed"), 0),
 			Let("succeeded") => or_else(st.get("succeeded"), 0),
-			"healthy" => eq(succeeded.clone(), ctx().get("output").get("spec").get("parallelism")),
+			"healthy" => eq(succeeded.clone(), ctx().get(["output", "spec", "parallelism"])),
 			"message" => fmt!("Active/Failed/Succeeded:{}/{}/{}", active.clone(), failed.clone(), succeeded.clone()),
 		}.into(),
 		workload: obj! {

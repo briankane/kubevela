@@ -49,9 +49,9 @@ fun webhook(): String = defineWorkflowStep(
 				))),
 			)),
 			"stringValue" to call(UtilConvertString, UtilConvertStringParams(
-				bt = As<Any?>(base64.decode(null, at(read["\$returns"]["value"]["data"], ref["key"]))),
+				bt = As<Any?>(base64.decode(null, at(read["\$returns", "value", "data"], ref["key"]))),
 			)),
-			"str" to stringValue["\$returns"]["str"],
+			"str" to stringValue["\$returns", "str"],
 		),
 		// #PostJSONTo posts #request, a body of JSON, to a URL given as is or read
 		// from a Secret; opts adds to the request. The body is passed in a struct so
@@ -74,7 +74,7 @@ fun webhook(): String = defineWorkflowStep(
 					request = req,
 				)),
 			),
-			If(and(url["secretRef"].isSet(), not(url["value"].isSet()))) to obj(
+			If(and(url["secretRef"].isSet(), url["value"].isUnset())) to obj(
 				"secret" to all(secretString, obj(
 					ref to url["secretRef"],
 				)),
@@ -98,13 +98,13 @@ fun webhook(): String = defineWorkflowStep(
 		"timeout" to requestTimeout,
 	)),
 	run = obj(
-		If(and(not(p("url")["value"].isSet()), not(p("url")["secretRef"].isSet()))) to obj(
+		If(and(p("url")["value"].isUnset(), p("url")["secretRef"].isUnset())) to obj(
 			"validateParams" to call(BuiltinFail, BuiltinFailParams(
 				message = v<String>("url is required: set url.value or url.secretRef"),
 			)),
 		),
 		"data" to obj(
-			If(not(p("data").isSet())) to obj(
+			If(p("data").isUnset()) to obj(
 				"read" to call(KubeRead, KubeReadParams(
 					value = As<Map<String, Val<Any?>>>(application(obj(
 						"metadata" to obj(
@@ -113,7 +113,7 @@ fun webhook(): String = defineWorkflowStep(
 						),
 					))),
 				)),
-				"value" to json.marshal(read["\$returns"]["value"]),
+				"value" to json.marshal(read["\$returns", "value"]),
 			),
 			If(p("data").isSet()) to obj(
 				"value" to json.marshal(p("data")),

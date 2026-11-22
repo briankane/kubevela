@@ -25,7 +25,7 @@ fun cleanJobs(): String = defineWorkflowStep(
 			If(p("labelselector").isSet()) to obj(
 				"matchingLabels" to p("labelselector"),
 			),
-			If(not(p("labelselector").isSet())) to obj(
+			If(p("labelselector").isUnset()) to obj(
 				"matchingLabels" to obj(
 					"workflow.oam.dev/name" to ctx["name"],
 				),

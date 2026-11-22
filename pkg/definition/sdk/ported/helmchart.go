@@ -217,13 +217,13 @@ func Helmchart() ([]byte, error) {
 					{sdk.If(sdk.P("chart").Get("version").IsSet()), sdk.Obj{
 						{"chartVersion", sdk.P("chart").Get("version")},
 					}},
-					{"resourceCount", sdk.Fmt("%v", sdk.Len(rendered.Get("$returns").Get("resources")))},
+					{"resourceCount", sdk.Fmt("%v", sdk.Len(rendered.Get("$returns", "resources")))},
 				}},
 			})},
 		},
 		// Every rendered resource is an output, keyed by its position.
 		Outputs: sdk.Obj{
-			{sdk.Embed(), sdk.OnlyIf(rendered.Get("$returns").Get("resources").IsSet(), sdk.ObjForKV(rendered.Get("$returns").Get("resources"), func(i, res sdk.Dyn) any {
+			{sdk.Embed(), sdk.OnlyIf(rendered.Get("$returns", "resources").IsSet(), sdk.ObjForKV(rendered.Get("$returns", "resources"), func(i, res sdk.Dyn) any {
 				return sdk.Obj{
 					{sdk.Key(sdk.Fmt("helm-resource-%v", i)), sdk.Obj{
 						{"resource", res},
@@ -236,13 +236,13 @@ func Helmchart() ([]byte, error) {
 		Status: sdk.Obj{
 			{sdk.Let("criteria"), sdk.OrElse(sdk.P("healthStatus"), sdk.Arr{})},
 			{sdk.Let("failed"), sdk.ListFor(criteria, func(c sdk.Dyn) any {
-				return sdk.LetIn(sdk.OrElse(c.Get("resource").Get("name"), ""), func(name sdk.Dyn) any {
-					return sdk.LetIn(sdk.OrElse(c.Get("condition").Get("status"), "True"), func(want sdk.Dyn) any {
+				return sdk.LetIn(sdk.OrElse(c.Get("resource", "name"), ""), func(name sdk.Dyn) any {
+					return sdk.LetIn(sdk.OrElse(c.Get("condition", "status"), "True"), func(want sdk.Dyn) any {
 						return sdk.LetIn(sdk.ListForKV(ctx.Get("outputs"), func(_, r sdk.Dyn) any {
-							return sdk.OnlyIf(sdk.And(sdk.Eq(r.Get("kind"), c.Get("resource").Get("kind")), sdk.Or(sdk.Eq(name, ""), sdk.Eq(r.Get("metadata").Get("name"), name))), r)
+							return sdk.OnlyIf(sdk.And(sdk.Eq(r.Get("kind"), c.Get("resource", "kind")), sdk.Or(sdk.Eq(name, ""), sdk.Eq(r.Get("metadata", "name"), name))), r)
 						}), func(matching sdk.Dyn) any {
 							return sdk.LetIn(sdk.FirstOf(sdk.OnlyIf(sdk.Gt(sdk.Len(matching), 0), sdk.OnlyIf(sdk.Field(sdk.At(matching, 0), "status", "conditions").IsSet(), sdk.Gt(sdk.Len(sdk.ListFor(sdk.Field(sdk.At(matching, 0), "status", "conditions"), func(cond sdk.Dyn) any {
-								return sdk.OnlyIf(sdk.And(sdk.Eq(cond.Get("type"), c.Get("condition").Get("type")), sdk.Eq(cond.Get("status"), want)), cond)
+								return sdk.OnlyIf(sdk.And(sdk.Eq(cond.Get("type"), c.Get("condition", "type")), sdk.Eq(cond.Get("status"), want)), cond)
 							})), 0))), false), func(met sdk.Dyn) any {
 								return sdk.OnlyIf(sdk.Not(met), c)
 							})
@@ -251,7 +251,7 @@ func Helmchart() ([]byte, error) {
 				})
 			})},
 			{"healthy", sdk.Eq(sdk.Len(failed), 0)},
-			{"message", sdk.FirstOf(sdk.OnlyIf(ctx.Get("status").Get("healthy"), "Deployed"), "Deploying")},
+			{"message", sdk.FirstOf(sdk.OnlyIf(ctx.Get("status", "healthy"), "Deployed"), "Deploying")},
 		},
 	}.Publish()
 }

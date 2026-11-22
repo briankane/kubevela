@@ -44,7 +44,7 @@ func Addon() ([]byte, error) {
 			// #OwnedAppStatus reports the owned Application's health: Ready:<healthy>/<total>
 			// of its components, the shape webservice reports, naming the first failing one.
 			{ownedAppStatus, sdk.All(sdk.StatusSchema, sdk.Obj{
-				{sdk.Let("st"), ctx.Get("output").Get("status")},
+				{sdk.Let("st"), ctx.Get("output", "status")},
 				{sdk.Let("phase"), sdk.OrElse(st.Get("status"), "")},
 				{sdk.Let("services"), sdk.OrElse(st.Get("services"), sdk.Arr{})},
 				{sdk.Let("unhealthy"), sdk.ListFor(services, func(s sdk.Dyn) any {
@@ -102,7 +102,7 @@ func Addon() ([]byte, error) {
 			{"placement", sdk.ParamOf(placement).Describe("Where the addon installs, in the same form as a type: module\ncomponent's placement. Its imported modules follow it, keeping their\nhub objects on the hub. Set clusters or clusterLabelSelector. Refused\nfor an addon that defines its own topology policy or workflow.").Optional()},
 		}),
 		Workload: sdk.Obj{
-			{"resource", render.Get("$returns").Get("application")},
+			{"resource", render.Get("$returns", "application")},
 		},
 	}.Publish()
 }

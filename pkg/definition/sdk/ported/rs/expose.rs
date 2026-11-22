@@ -39,7 +39,7 @@ pub fn expose() -> String {
 						"annotations" => p("annotations"),
 					},
 					"spec" => obj! {
-						If(not(p("matchLabels").is_set())) => obj! {
+						If(p("matchLabels").is_unset()) => obj! {
 							"selector" => obj! {
 								LABEL_APP_COMPONENT => ctx().get("name"),
 							},
@@ -48,7 +48,7 @@ pub fn expose() -> String {
 							"selector" => p("matchLabels"),
 						},
 						If(p("port").is_set()) => obj! {
-							If(not(p("ports").is_set())) => obj! {
+							If(p("ports").is_unset()) => obj! {
 								"ports" => list_for(p("port"), |p_| obj! {
 										"name" => add("port-", strconv::format_int(p_.clone(), 10)),
 										"port" => p_.clone(),
@@ -63,7 +63,7 @@ pub fn expose() -> String {
 									If(v.get("name").is_set()) => obj! {
 										"name" => v.get("name"),
 									},
-									If(not(v.get("name").is_set())) => obj! {
+									If(v.get("name").is_unset()) => obj! {
 										name => add("port-", strconv::format_int(v.get("port"), 10)),
 										"name" => string_type().default(name.clone()),
 										If(ne(v.get("protocol"), "TCP")) => obj! {
@@ -86,10 +86,10 @@ pub fn expose() -> String {
 			},
 		}.into(),
 		status: obj! {
-			Let("svc") => ctx().get("outputs").get("service"),
-			Let("ip") => or_else(field!(at(svc.get("status").get("loadBalancer").get("ingress"), 0), "ip"), ""),
-			"healthy" => or(ne(svc.get("spec").get("type"), "LoadBalancer"), ne(ip.clone(), "")),
-			"message" => first_of!(only_if(eq(svc.get("spec").get("type"), "ClusterIP"), fmt!("ClusterIP: {}", svc.get("spec").get("clusterIP"))), only_if(and(eq(svc.get("spec").get("type"), "LoadBalancer"), ne(ip.clone(), "")), fmt!("ExternalIP: {}", ip.clone())), only_if(eq(svc.get("spec").get("type"), "LoadBalancer"), "ExternalIP: Pending"), ""),
+			Let("svc") => ctx().get(["outputs", "service"]),
+			Let("ip") => or_else(field!(at(svc.get(["status", "loadBalancer", "ingress"]), 0), "ip"), ""),
+			"healthy" => or(ne(svc.get(["spec", "type"]), "LoadBalancer"), ne(ip.clone(), "")),
+			"message" => first_of!(only_if(eq(svc.get(["spec", "type"]), "ClusterIP"), fmt!("ClusterIP: {}", svc.get(["spec", "clusterIP"]))), only_if(and(eq(svc.get(["spec", "type"]), "LoadBalancer"), ne(ip.clone(), "")), fmt!("ExternalIP: {}", ip.clone())), only_if(eq(svc.get(["spec", "type"]), "LoadBalancer"), "ExternalIP: Pending"), ""),
 		}.into(),
 		..Default::default()
 	}

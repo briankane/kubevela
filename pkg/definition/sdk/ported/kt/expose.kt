@@ -41,7 +41,7 @@ fun expose(): String = defineTrait(
 					"annotations" to p("annotations"),
 				),
 				"spec" to obj(
-					If(not(p("matchLabels").isSet())) to obj(
+					If(p("matchLabels").isUnset()) to obj(
 						"selector" to obj(
 							labelAppComponent to ctx["name"],
 						),
@@ -50,7 +50,7 @@ fun expose(): String = defineTrait(
 						"selector" to p("matchLabels"),
 					),
 					If(p("port").isSet()) to obj(
-						If(not(p("ports").isSet())) to obj(
+						If(p("ports").isUnset()) to obj(
 							"ports" to listFor(p("port"), { p_ -> obj(
 									"name" to add("port-", strconv.formatInt(p_, 10)),
 									"port" to p_,
@@ -65,7 +65,7 @@ fun expose(): String = defineTrait(
 								If(v_["name"].isSet()) to obj(
 									"name" to v_["name"],
 								),
-								If(not(v_["name"].isSet())) to obj(
+								If(v_["name"].isUnset()) to obj(
 									name to add("port-", strconv.formatInt(v_["port"], 10)),
 									"name" to stringType.default(name),
 									If(ne(v_["protocol"], "TCP")) to obj(
@@ -88,9 +88,9 @@ fun expose(): String = defineTrait(
 		),
 	),
 	status = obj(
-		Let("svc") to ctx["outputs"]["service"],
-		Let("ip") to orElse(field(at(svc["status"]["loadBalancer"]["ingress"], 0), "ip"), ""),
-		"healthy" to or(ne(svc["spec"]["type"], "LoadBalancer"), ne(ip, "")),
-		"message" to firstOf(onlyIf(eq(svc["spec"]["type"], "ClusterIP"), fmt("ClusterIP: {}", svc["spec"]["clusterIP"])), onlyIf(and(eq(svc["spec"]["type"], "LoadBalancer"), ne(ip, "")), fmt("ExternalIP: {}", ip)), onlyIf(eq(svc["spec"]["type"], "LoadBalancer"), "ExternalIP: Pending"), ""),
+		Let("svc") to ctx["outputs", "service"],
+		Let("ip") to orElse(field(at(svc["status", "loadBalancer", "ingress"], 0), "ip"), ""),
+		"healthy" to or(ne(svc["spec", "type"], "LoadBalancer"), ne(ip, "")),
+		"message" to firstOf(onlyIf(eq(svc["spec", "type"], "ClusterIP"), fmt("ClusterIP: {}", svc["spec", "clusterIP"])), onlyIf(and(eq(svc["spec", "type"], "LoadBalancer"), ne(ip, "")), fmt("ExternalIP: {}", ip)), onlyIf(eq(svc["spec", "type"], "LoadBalancer"), "ExternalIP: Pending"), ""),
 	),
 )

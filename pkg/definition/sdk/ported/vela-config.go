@@ -74,10 +74,10 @@ func VelaConfig() ([]byte, error) {
 				}},
 			})},
 			{"output", sdk.Obj{
-				{"properties", cfg.Get("$returns").Get("properties")},
-				{"template", cfg.Get("$returns").Get("template")},
-				{"output", cfg.Get("$returns").Get("output")},
-				{"outputs", cfg.Get("$returns").Get("outputs")},
+				{"properties", cfg.Get("$returns", "properties")},
+				{"template", cfg.Get("$returns", "template")},
+				{"output", cfg.Get("$returns", "output")},
+				{"outputs", cfg.Get("$returns", "outputs")},
 			}},
 		},
 	}.Publish()

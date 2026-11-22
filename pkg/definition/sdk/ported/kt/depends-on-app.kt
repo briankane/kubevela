@@ -30,7 +30,7 @@ fun dependsOnApp(): String = defineWorkflowStep(
 		)),
 		// An Application has no status.status until it is first reconciled, and the step waits for it.
 		"load" to obj(
-			If(dependsOn["\$returns"]["err"].isSet()) to obj(
+			If(dependsOn["\$returns", "err"].isSet()) to obj(
 				"configMap" to call(KubeRead, KubeReadParams(
 					value = As<Map<String, Val<Any?>>>(configMap(obj(
 						"metadata" to obj(
@@ -39,17 +39,17 @@ fun dependsOnApp(): String = defineWorkflowStep(
 						),
 					))),
 				)),
-				"template" to at(configMap_["\$returns"]["value"]["data"], "application"),
+				"template" to at(configMap_["\$returns", "value", "data"], "application"),
 				"apply" to call(KubeApply, KubeApplyParams(
 					value = As<Map<String, Val<Any?>>>(yaml.unmarshal(template)),
 				)),
 				"wait" to call(BuiltinConditionalWait, BuiltinConditionalWaitParams(
-					`continue` = As<Boolean>(firstOf(onlyIf(apply["\$returns"]["value"]["status"]["status"].isSet(), eq(apply["\$returns"]["value"]["status"]["status"], "running")), false)),
+					`continue` = As<Boolean>(firstOf(onlyIf(apply["\$returns", "value", "status", "status"].isSet(), eq(apply["\$returns", "value", "status", "status"], "running")), false)),
 				)),
 			),
-			If(not(dependsOn["\$returns"]["err"].isSet())) to obj(
+			If(dependsOn["\$returns", "err"].isUnset()) to obj(
 				"wait" to call(BuiltinConditionalWait, BuiltinConditionalWaitParams(
-					`continue` = As<Boolean>(firstOf(onlyIf(dependsOn["\$returns"]["value"]["status"]["status"].isSet(), eq(dependsOn["\$returns"]["value"]["status"]["status"], "running")), false)),
+					`continue` = As<Boolean>(firstOf(onlyIf(dependsOn["\$returns", "value", "status", "status"].isSet(), eq(dependsOn["\$returns", "value", "status", "status"], "running")), false)),
 				)),
 			),
 		),

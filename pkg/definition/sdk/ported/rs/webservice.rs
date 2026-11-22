@@ -106,7 +106,7 @@ pub fn webservice() -> String {
 				],
 				// The first volume of each name wins.
 				Let("podVolumes") => list_for_kv(volumesList.clone(), |i, vi| only_if(eq(len(list_for_kv(volumesList.clone(), |j, vj| only_if(and(lt(j.clone(), i.clone()), eq(vj.get("name"), vi.get("name"))), vj.clone()))), 0), vi.clone())),
-				Let("legacy") => and(p("volumes").is_set(), not(p("volumeMounts").is_set())),
+				Let("legacy") => and(p("volumes").is_set(), p("volumeMounts").is_unset()),
 				pod_ => obj! {
 					"metadata" => obj! {
 						"labels" => obj! {
@@ -247,7 +247,7 @@ pub fn webservice() -> String {
 						"containers" => arr![
 							obj! {
 								If(p("port").is_set()) => obj! {
-									If(not(p("ports").is_set())) => obj! {
+									If(p("ports").is_unset()) => obj! {
 										"ports" => arr![
 											obj! {
 												"containerPort" => p("port"),
@@ -577,18 +577,18 @@ pub fn webservice() -> String {
 			// #ReplicaHealth is the health of a Deployment or StatefulSet.
 			replicaHealth => all!(status_schema(), obj! {
 				Let("out") => ctx().get("output"),
-				Let("ready") => or_else(out.get("status").get("readyReplicas"), 0),
-				Let("updated") => or_else(out.get("status").get("updatedReplicas"), 0),
-				Let("replicas") => or_else(out.get("status").get("replicas"), 0),
-				Let("observed") => or_else(out.get("status").get("observedGeneration"), 0),
-				Let("disabled") => at(out.get("metadata").get("annotations"), "app.oam.dev/disable-health-check").is_set(),
+				Let("ready") => or_else(out.get(["status", "readyReplicas"]), 0),
+				Let("updated") => or_else(out.get(["status", "updatedReplicas"]), 0),
+				Let("replicas") => or_else(out.get(["status", "replicas"]), 0),
+				Let("observed") => or_else(out.get(["status", "observedGeneration"]), 0),
+				Let("disabled") => at(out.get(["metadata", "annotations"]), "app.oam.dev/disable-health-check").is_set(),
 				If(disabled.clone()) => obj! {
 					"healthy" => true,
 				},
 				If(not(disabled.clone())) => obj! {
-					"healthy" => and(and(and(eq(out.get("spec").get("replicas"), ready.clone()), eq(out.get("spec").get("replicas"), updated.clone())), eq(out.get("spec").get("replicas"), replicas.clone())), ge(observed.clone(), out.get("metadata").get("generation"))),
+					"healthy" => and(and(and(eq(out.get(["spec", "replicas"]), ready.clone()), eq(out.get(["spec", "replicas"]), updated.clone())), eq(out.get(["spec", "replicas"]), replicas.clone())), ge(observed.clone(), out.get(["metadata", "generation"]))),
 				},
-				"message" => fmt!("Ready:{}/{}", ready.clone(), out.get("spec").get("replicas")),
+				"message" => fmt!("Ready:{}/{}", ready.clone(), out.get(["spec", "replicas"])),
 			}),
 		}.into_value()),
 		with: vec![routed.clone().into_value()],

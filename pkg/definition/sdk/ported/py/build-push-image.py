@@ -1,6 +1,6 @@
 """build-push-image, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import enum, fmt, list_of, string
-from vela_definitions.define import (Doc, If, Let, all_of, call, context, decl, def_, eq, list_for, local, not_, one_of,
+from vela_definitions.define import (Doc, If, Let, all_of, call, context, decl, def_, eq, list_for, local, one_of,
                                      only_if, optional, param_of, param_refs, string_type, usage)
 from vela_definitions.roles import define_workflow_step
 from vela_definitions.kinds import pod
@@ -65,7 +65,7 @@ print(define_workflow_step(
 				"address": strings.trim_prefix(build.git, "git://"),
 				"value": fmt("git://{}#refs/heads/{}", address, build.branch),
 			},
-			If(not_(build.git.is_set())): {
+			If(build.git.is_unset()): {
 				"value": build,
 			},
 		},

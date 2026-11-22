@@ -104,7 +104,7 @@ fun daemon(): String = defineComponent(
 			),
 			// The first volume of each name wins.
 			Let("podVolumes") to listForKV(volumesList, { i, vi -> onlyIf(eq(len(listForKV(volumesList, { j, vj -> onlyIf(and(lt(j, i), eq(vj["name"], vi["name"])), vj) })), 0), vi) }),
-			Let("legacy") to and(p("volumes").isSet(), not(p("volumeMounts").isSet())),
+			Let("legacy") to and(p("volumes").isSet(), p("volumeMounts").isUnset()),
 			pod_ to obj(
 				"metadata" to obj(
 					"labels" to obj(
@@ -245,7 +245,7 @@ fun daemon(): String = defineComponent(
 					"containers" to arr(
 						obj(
 							If(p("port").isSet()) to obj(
-								If(not(p("ports").isSet())) to obj(
+								If(p("ports").isUnset()) to obj(
 									"ports" to arr(
 										obj(
 											"containerPort" to p("port"),
@@ -553,12 +553,12 @@ fun daemon(): String = defineComponent(
 	)),
 	status = obj(
 		Let("out") to ctx["output"],
-		Let("ready") to orElse(out["status"]["numberReady"], 0),
-		Let("desired") to orElse(out["status"]["desiredNumberScheduled"], 0),
-		Let("current") to orElse(out["status"]["currentNumberScheduled"], 0),
-		Let("updated") to orElse(out["status"]["updatedNumberScheduled"], 0),
-		Let("observed") to orElse(out["status"]["observedGeneration"], 0),
-		"healthy" to and(and(and(eq(desired, ready), eq(desired, updated)), eq(desired, current)), ge(observed, out["metadata"]["generation"])),
+		Let("ready") to orElse(out["status", "numberReady"], 0),
+		Let("desired") to orElse(out["status", "desiredNumberScheduled"], 0),
+		Let("current") to orElse(out["status", "currentNumberScheduled"], 0),
+		Let("updated") to orElse(out["status", "updatedNumberScheduled"], 0),
+		Let("observed") to orElse(out["status", "observedGeneration"], 0),
+		"healthy" to and(and(and(eq(desired, ready), eq(desired, updated)), eq(desired, current)), ge(observed, out["metadata", "generation"])),
 		"message" to fmt("Ready:{}/{}", ready, desired),
 	),
 )

@@ -58,10 +58,10 @@ pub fn notification() -> String {
 					..Default::default()
 				}),
 				"stringValue" => call(UTIL_CONVERT_STRING, UtilConvertStringParams {
-					bt: as_val(base64::decode(Value::Null, at(read.get("$returns").get("value").get("data"), ref_.get("key")))),
+					bt: as_val(base64::decode(Value::Null, at(read.get(["$returns", "value", "data"]), ref_.get("key")))),
 					..Default::default()
 				}),
-				"str" => stringValue.get("$returns").get("str"),
+				"str" => stringValue.get(["$returns", "str"]),
 			},
 			// #PostJSONTo posts #request, a body of JSON, to a URL given as is or read
 			// from a Secret; opts adds to the request. The body is passed in a struct so
@@ -85,7 +85,7 @@ pub fn notification() -> String {
 						..Default::default()
 					}),
 				},
-				If(and(url.get("secretRef").is_set(), not(url.get("value").is_set()))) => obj! {
+				If(and(url.get("secretRef").is_set(), url.get("value").is_unset())) => obj! {
 					"secret" => all!(secretString.clone(), obj! {
 						ref_ => url.get("secretRef"),
 					}),
@@ -292,15 +292,15 @@ pub fn notification() -> String {
 			"email0" => obj! {
 				If(p("email").is_set()) => obj! {
 					Let("e") => p("email"),
-					Let("pw") => e.get("from").get("password"),
+					Let("pw") => e.get(["from", "password"]),
 					Let("mail") => obj! {
 						"from" => obj! {
-							"address" => e.get("from").get("address"),
-							If(e.get("from").get("alias").is_set()) => obj! {
-								"alias" => e.get("from").get("alias"),
+							"address" => e.get(["from", "address"]),
+							If(e.get(["from", "alias"]).is_set()) => obj! {
+								"alias" => e.get(["from", "alias"]),
 							},
-							"host" => e.get("from").get("host"),
-							"port" => e.get("from").get("port"),
+							"host" => e.get(["from", "host"]),
+							"port" => e.get(["from", "port"]),
 						},
 						"to" => e.get("to"),
 						"content" => e.get("content"),
@@ -314,7 +314,7 @@ pub fn notification() -> String {
 							}),
 						}),
 					},
-					If(and(pw.get("secretRef").is_set(), not(pw.get("value").is_set()))) => obj! {
+					If(and(pw.get("secretRef").is_set(), pw.get("value").is_unset())) => obj! {
 						"secret" => all!(secretString.clone(), obj! {
 							ref_ => pw.get("secretRef"),
 						}),

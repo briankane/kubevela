@@ -91,16 +91,16 @@ func Request() ([]byte, error) {
 				{"message", sdk.Fmt("Waiting for response from %v", sdk.P("url"))},
 			})},
 			{"fail", sdk.All(sdk.OpSteps, sdk.Obj{
-				{sdk.If(sdk.Ge(req.Get("$returns").Get("statusCode"), 400)), sdk.Obj{
+				{sdk.If(sdk.Ge(req.Get("$returns", "statusCode"), 400)), sdk.Obj{
 					{"requestFail", sdk.All(sdk.OpFail, sdk.Obj{
-						{"message", sdk.Fmt("request of %v is fail: %v", sdk.P("url"), req.Get("$returns").Get("statusCode"))},
+						{"message", sdk.Fmt("request of %v is fail: %v", sdk.P("url"), req.Get("$returns", "statusCode"))},
 					})},
 				}},
 			})},
 			{sdk.If(req.Get("$returns").IsSet()), sdk.Obj{
-				{"responseBody", req.Get("$returns").Get("body")},
-				{sdk.If(sdk.JSON.Valid(req.Get("$returns").Get("body"))), sdk.Obj{
-					{"response", sdk.JSON.Unmarshal(req.Get("$returns").Get("body"))},
+				{"responseBody", req.Get("$returns", "body")},
+				{sdk.If(sdk.JSON.Valid(req.Get("$returns", "body"))), sdk.Obj{
+					{"response", sdk.JSON.Unmarshal(req.Get("$returns", "body"))},
 				}},
 			}},
 		},

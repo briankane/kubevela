@@ -147,7 +147,7 @@ func Statefulset() ([]byte, error) {
 						return sdk.OnlyIf(sdk.And(sdk.Lt(j, i), sdk.Eq(vj.Get("name"), vi.Get("name"))), vj)
 					})), 0), vi)
 				})},
-				{sdk.Let("legacy"), sdk.And(sdk.P("volumes").IsSet(), sdk.Not(sdk.P("volumeMounts").IsSet()))},
+				{sdk.Let("legacy"), sdk.And(sdk.P("volumes").IsSet(), sdk.P("volumeMounts").IsUnset())},
 				{pod_, sdk.Obj{
 					{"metadata", sdk.Obj{
 						{"labels", sdk.Obj{
@@ -294,7 +294,7 @@ func Statefulset() ([]byte, error) {
 						{"containers", sdk.Arr{
 							sdk.Obj{
 								{sdk.If(sdk.P("port").IsSet()), sdk.Obj{
-									{sdk.If(sdk.Not(sdk.P("ports").IsSet())), sdk.Obj{
+									{sdk.If(sdk.P("ports").IsUnset()), sdk.Obj{
 										{"ports", sdk.Arr{
 											sdk.Obj{
 												{"containerPort", sdk.P("port")},
@@ -630,18 +630,18 @@ func Statefulset() ([]byte, error) {
 			// #ReplicaHealth is the health of a Deployment or StatefulSet.
 			{replicaHealth, sdk.All(sdk.StatusSchema, sdk.Obj{
 				{sdk.Let("out"), ctx.Get("output")},
-				{sdk.Let("ready"), sdk.OrElse(out.Get("status").Get("readyReplicas"), 0)},
-				{sdk.Let("updated"), sdk.OrElse(out.Get("status").Get("updatedReplicas"), 0)},
-				{sdk.Let("replicas"), sdk.OrElse(out.Get("status").Get("replicas"), 0)},
-				{sdk.Let("observed"), sdk.OrElse(out.Get("status").Get("observedGeneration"), 0)},
-				{sdk.Let("disabled"), sdk.At(out.Get("metadata").Get("annotations"), "app.oam.dev/disable-health-check").IsSet()},
+				{sdk.Let("ready"), sdk.OrElse(out.Get("status", "readyReplicas"), 0)},
+				{sdk.Let("updated"), sdk.OrElse(out.Get("status", "updatedReplicas"), 0)},
+				{sdk.Let("replicas"), sdk.OrElse(out.Get("status", "replicas"), 0)},
+				{sdk.Let("observed"), sdk.OrElse(out.Get("status", "observedGeneration"), 0)},
+				{sdk.Let("disabled"), sdk.At(out.Get("metadata", "annotations"), "app.oam.dev/disable-health-check").IsSet()},
 				{sdk.If(disabled), sdk.Obj{
 					{"healthy", true},
 				}},
 				{sdk.If(sdk.Not(disabled)), sdk.Obj{
-					{"healthy", sdk.And(sdk.And(sdk.And(sdk.Eq(out.Get("spec").Get("replicas"), ready), sdk.Eq(out.Get("spec").Get("replicas"), updated)), sdk.Eq(out.Get("spec").Get("replicas"), replicas)), sdk.Ge(observed, out.Get("metadata").Get("generation")))},
+					{"healthy", sdk.And(sdk.And(sdk.And(sdk.Eq(out.Get("spec", "replicas"), ready), sdk.Eq(out.Get("spec", "replicas"), updated)), sdk.Eq(out.Get("spec", "replicas"), replicas)), sdk.Ge(observed, out.Get("metadata", "generation")))},
 				}},
-				{"message", sdk.Fmt("Ready:%v/%v", ready, out.Get("spec").Get("replicas"))},
+				{"message", sdk.Fmt("Ready:%v/%v", ready, out.Get("spec", "replicas"))},
 			})},
 		},
 		With: []any{routed},

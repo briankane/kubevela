@@ -92,7 +92,7 @@ fun cronTask(): String = defineComponent(
 			),
 			// The first volume of each name wins.
 			Let("podVolumes") to listForKV(volumesList, { i, vi -> onlyIf(eq(len(listForKV(volumesList, { j, vj -> onlyIf(and(lt(j, i), eq(vj["name"], vi["name"])), vj) })), 0), vi) }),
-			Let("legacy") to and(p("volumes").isSet(), not(p("volumeMounts").isSet())),
+			Let("legacy") to and(p("volumes").isSet(), p("volumeMounts").isUnset()),
 			pod_ to obj(
 				"metadata" to obj(
 					"labels" to obj(
@@ -405,10 +405,10 @@ fun cronTask(): String = defineComponent(
 	// The resource is a CronJob, checked field by field.
 	workload = obj(
 		"resource" to all(K8sCronJob, obj(
-			If(lt(ctx["clusterVersion"]["minor"], 25)) to obj(
+			If(lt(ctx["clusterVersion", "minor"], 25)) to obj(
 				"apiVersion" to "batch/v1beta1",
 			),
-			If(ge(ctx["clusterVersion"]["minor"], 25)) to obj(
+			If(ge(ctx["clusterVersion", "minor"], 25)) to obj(
 				"apiVersion" to "batch/v1",
 			),
 			"kind" to "CronJob",

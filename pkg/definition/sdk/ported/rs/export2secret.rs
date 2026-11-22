@@ -57,7 +57,7 @@ pub fn export2secret() -> String {
 				},
 				"apply" => call(KUBE_APPLY, KubeApplyParams {
 					value: as_val(secret(obj! {
-						If(and(not(p("type").is_set()), eq(p("kind"), "docker-registry"))) => obj! {
+						If(and(p("type").is_unset(), eq(p("kind"), "docker-registry"))) => obj! {
 							"type" => "kubernetes.io/dockerconfigjson",
 						},
 						If(p("type").is_set()) => obj! {

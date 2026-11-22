@@ -1,5 +1,5 @@
 // build-push-image, generated from its CUE by structured.GenerateSDK.
-import { all, call, context, decl, def, Doc, eq, fmt, If, Let, listFor, local, not, oneOf, onlyIf, optional, paramOf, paramRefs, stringType, t, usage } from "../../ts/typed";
+import { all, call, context, decl, def, Doc, eq, fmt, If, Let, listFor, local, oneOf, onlyIf, optional, paramOf, paramRefs, stringType, t, usage } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
 import { pod } from "../../ts/kinds";
 import { strings } from "../../ts/stdlib";
@@ -63,7 +63,7 @@ console.log(defineWorkflowStep({
 				address: strings.trimPrefix(build.git, "git://"),
 				value: fmt`git://${address}#refs/heads/${build.branch}`,
 			},
-			[If(not(build.git.isSet()))]: {
+			[If(build.git.isUnset())]: {
 				value: build,
 			},
 		},

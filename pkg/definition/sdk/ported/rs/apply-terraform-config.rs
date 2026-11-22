@@ -40,7 +40,7 @@ pub fn apply_terraform_config() -> String {
 			"forceDelete" => t::bool().describe("forceDelete will force delete Configuration no matter which state it is or whether it has provisioned some resources").default(false),
 		}).into(),
 		run: obj! {
-			If(and(not(p("source").get("hcl").is_set()), not(p("source").get("remote").is_set()))) => obj! {
+			If(and(p("source").get("hcl").is_unset(), p("source").get("remote").is_unset())) => obj! {
 				"validateParams" => call(BUILTIN_FAIL, BuiltinFailParams {
 					message: "source is required: set source.hcl, or source.remote with an optional source.path".into(),
 					..Default::default()
@@ -78,10 +78,10 @@ pub fn apply_terraform_config() -> String {
 				..Default::default()
 			}),
 			"check" => all!(BUILTIN_CONDITIONAL_WAIT, obj! {
-				If(apply.get("$returns").get("value").get("status").is_set()) => obj! {
-					If(apply.get("$returns").get("value").get("status").get("apply").is_set()) => obj! {
+				If(apply.get(["$returns", "value", "status"]).is_set()) => obj! {
+					If(apply.get(["$returns", "value", "status", "apply"]).is_set()) => obj! {
 						"$params" => obj! {
-							"continue" => eq(apply.get("$returns").get("value").get("status").get("apply").get("state"), "Available"),
+							"continue" => eq(apply.get(["$returns", "value", "status", "apply", "state"]), "Available"),
 						},
 					},
 				},

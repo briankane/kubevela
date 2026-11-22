@@ -1,5 +1,5 @@
 // clean-jobs, generated from its CUE by structured.GenerateSDK.
-import { call, context, decl, fmt, If, Let, local, not, objectType, paramOf, paramRefs, t } from "../../ts/typed";
+import { call, context, decl, fmt, If, Let, local, objectType, paramOf, paramRefs, t } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
 import { job } from "../../ts/kinds";
 import { kube } from "../../ts/providers";
@@ -26,7 +26,7 @@ console.log(defineWorkflowStep({
 			[If(p.labelselector.isSet())]: {
 				matchingLabels: p.labelselector,
 			},
-			[If(not(p.labelselector.isSet()))]: {
+			[If(p.labelselector.isUnset())]: {
 				matchingLabels: {
 					"workflow.oam.dev/name": ctx.name,
 				},

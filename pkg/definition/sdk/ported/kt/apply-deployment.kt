@@ -57,7 +57,7 @@ fun applyDeployment(): String = defineWorkflowStep(
 			))),
 		)),
 		// Kubernetes omits readyReplicas while it is zero.
-		Let("readyReplicas") to orElse(output["\$returns"]["value"]["status"]["readyReplicas"], 0),
+		Let("readyReplicas") to orElse(output["\$returns", "value", "status", "readyReplicas"], 0),
 		"wait" to call(BuiltinConditionalWait, BuiltinConditionalWaitParams(
 			`continue` = As<Boolean>(eq(readyReplicas, p("replicas"))),
 		)),

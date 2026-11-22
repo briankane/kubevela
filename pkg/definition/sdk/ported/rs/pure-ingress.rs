@@ -17,7 +17,7 @@ pub fn pure_ingress() -> String {
 		name: "pure-ingress",
 		helpers: Some(obj! {
 			// Clusters before 1.19 serve only the beta Ingress API.
-			legacy => lt(ctx().get("clusterVersion").get("minor"), 19),
+			legacy => lt(ctx().get(["clusterVersion", "minor"]), 19),
 			ingressAPIVersion => first_of!(only_if(legacy.clone(), "networking.k8s.io/v1beta1"), "networking.k8s.io/v1"),
 			// The backend an Ingress path routes to, in the shape its API version takes.
 			backend => obj! {
@@ -94,10 +94,10 @@ pub fn pure_ingress() -> String {
 			},
 		}.into(),
 		status: obj! {
-			Let("lb") => ctx().get("outputs").get("ingress").get("status").get("loadBalancer"),
-			Let("rules") => ctx().get("outputs").get("ingress").get("spec").get("rules"),
+			Let("lb") => ctx().get(["outputs", "ingress", "status", "loadBalancer"]),
+			Let("rules") => ctx().get(["outputs", "ingress", "spec", "rules"]),
 			Let("host") => first_of!(only_if(rules.clone().is_set(), only_if(gt(len(rules.clone()), 0), only_if(field!(at(rules.clone(), 0), "host").is_set(), field!(at(rules.clone(), 0), "host")))), ""),
-			"message" => first_of!(only_if(not(lb.get("ingress").is_set()), add(add("No loadBalancer found, visiting by using 'vela port-forward ", ctx().get("appName")), " --route'\n")), only_if(lb.get("ingress").is_set(), only_if(gt(len(lb.get("ingress")), 0), only_if(field!(at(lb.get("ingress"), 0), "ip").is_set(), add(add(add("Visiting URL: ", host.clone()), ", IP: "), field!(at(lb.get("ingress"), 0), "ip"))))), only_if(lb.get("ingress").is_set(), only_if(gt(len(lb.get("ingress")), 0), add("Visiting URL: ", host.clone())))),
+			"message" => first_of!(only_if(lb.get("ingress").is_unset(), add(add("No loadBalancer found, visiting by using 'vela port-forward ", ctx().get("appName")), " --route'\n")), only_if(lb.get("ingress").is_set(), only_if(gt(len(lb.get("ingress")), 0), only_if(field!(at(lb.get("ingress"), 0), "ip").is_set(), add(add(add("Visiting URL: ", host.clone()), ", IP: "), field!(at(lb.get("ingress"), 0), "ip"))))), only_if(lb.get("ingress").is_set(), only_if(gt(len(lb.get("ingress")), 0), add("Visiting URL: ", host.clone())))),
 		}.into(),
 		..Default::default()
 	}

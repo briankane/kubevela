@@ -1,5 +1,5 @@
 // export2secret, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, context, decl, def, Doc, eq, fmt, If, key, Let, local, not, oneOf, parameterSchema, paramOf, paramRefs, stringType, t, usage } from "../../ts/typed";
+import { all, and, call, context, decl, def, Doc, eq, fmt, If, key, Let, local, oneOf, parameterSchema, paramOf, paramRefs, stringType, t, usage } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
 import { secret } from "../../ts/kinds";
 import { base64, json } from "../../ts/stdlib";
@@ -61,7 +61,7 @@ console.log(defineWorkflowStep({
 			},
 			apply: call(kube.Apply, {
 				value: secret({
-					[If(and(not(p.type.isSet()), eq(p.kind, "docker-registry")))]: {
+					[If(and(p.type.isUnset(), eq(p.kind, "docker-registry")))]: {
 						type: "kubernetes.io/dockerconfigjson",
 					},
 					[If(p.type.isSet())]: {

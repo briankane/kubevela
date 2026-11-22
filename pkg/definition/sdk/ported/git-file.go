@@ -71,13 +71,13 @@ func GitFile() ([]byte, error) {
 				}},
 			})},
 			{"errs", sdk.Arr{
-				sdk.OnlyIf(sdk.And(sdk.P("required"), sdk.Not(file.Get("$returns").Get("found"))), sdk.Fmt("required file \"%v\" is not in registry \"%v\"; set required: false to read it as an optional file", sdk.P("path"), sdk.P("registry"))),
+				sdk.OnlyIf(sdk.And(sdk.P("required"), sdk.Not(file.Get("$returns", "found"))), sdk.Fmt("required file \"%v\" is not in registry \"%v\"; set required: false to read it as an optional file", sdk.P("path"), sdk.P("registry"))),
 			}},
 			{path, sdk.P("path")},
 			{"output", sdk.Obj{
-				{"found", file.Get("$returns").Get("found")},
-				{"content", sdk.FirstOf(sdk.OnlyIf(sdk.Not(file.Get("$returns").Get("found")), nil), sdk.Field(sdk.All(decoded, sdk.Obj{
-					{text, file.Get("$returns").Get("content")},
+				{"found", file.Get("$returns", "found")},
+				{"content", sdk.FirstOf(sdk.OnlyIf(sdk.Not(file.Get("$returns", "found")), nil), sdk.Field(sdk.All(decoded, sdk.Obj{
+					{text, file.Get("$returns", "content")},
 					{json, sdk.Strings.HasSuffix(path, ".json")},
 					{yaml, sdk.Or(sdk.Strings.HasSuffix(path, ".yaml"), sdk.Strings.HasSuffix(path, ".yml"))},
 				}), "out"))},

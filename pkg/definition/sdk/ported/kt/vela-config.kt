@@ -53,10 +53,10 @@ fun velaConfig(): String = defineSource(
 			),
 		)),
 		"output" to obj(
-			"properties" to cfg["\$returns"]["properties"],
-			"template" to cfg["\$returns"]["template"],
-			"output" to cfg["\$returns"]["output"],
-			"outputs" to cfg["\$returns"]["outputs"],
+			"properties" to cfg["\$returns", "properties"],
+			"template" to cfg["\$returns", "template"],
+			"output" to cfg["\$returns", "output"],
+			"outputs" to cfg["\$returns", "outputs"],
 		),
 	),
 )

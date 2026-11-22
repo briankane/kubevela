@@ -116,7 +116,7 @@ print(define_component(
 			],
 			# The first volume of each name wins.
 			Let("podVolumes"): list_for_kv(volumesList, lambda i, vi: only_if(eq(len_(list_for_kv(volumesList, lambda j, vj: only_if(and_(lt(j, i), eq(vj.name, vi.name)), vj))), 0), vi)),
-			Let("legacy"): and_(p.volumes.is_set(), not_(p.volumeMounts.is_set())),
+			Let("legacy"): and_(p.volumes.is_set(), p.volumeMounts.is_unset()),
 			pod_: {
 				"metadata": {
 					"labels": {
@@ -257,7 +257,7 @@ print(define_component(
 					"containers": [
 						{
 							If(p.port.is_set()): {
-								If(not_(p.ports.is_set())): {
+								If(p.ports.is_unset()): {
 									"ports": [
 										{
 											"containerPort": p.port,

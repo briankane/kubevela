@@ -118,11 +118,11 @@ fun task(): String = defineComponent(
 	)),
 	// Healthy once every parallel pod has succeeded.
 	status = obj(
-		Let("st") to ctx["output"]["status"],
+		Let("st") to ctx["output", "status"],
 		Let("active") to orElse(st["active"], 0),
 		Let("failed") to orElse(st["failed"], 0),
 		Let("succeeded") to orElse(st["succeeded"], 0),
-		"healthy" to eq(succeeded, ctx["output"]["spec"]["parallelism"]),
+		"healthy" to eq(succeeded, ctx["output", "spec", "parallelism"]),
 		"message" to fmt("Active/Failed/Succeeded:{}/{}/{}", active, failed, succeeded),
 	),
 	workload = obj(

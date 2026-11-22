@@ -32,7 +32,7 @@ pub fn generate_jdbc_connection() -> String {
 				})),
 				..Default::default()
 			}),
-			Let("data") => output.get("$returns").get("value").get("data"),
+			Let("data") => output.get(["$returns", "value", "data"]),
 			"dbHost" => call(UTIL_CONVERT_STRING, UtilConvertStringParams {
 				bt: as_val(base64::decode(Value::Null, at(data.clone(), "DB_HOST"))),
 				..Default::default()
@@ -56,15 +56,15 @@ pub fn generate_jdbc_connection() -> String {
 			"env" => arr![
 				obj! {
 					"name" => "url",
-					"value" => add(add(add(add(add(add("jdbc://", dbHost.get("$returns").get("str")), ":"), dbPort.get("$returns").get("str")), "/"), dbName.get("$returns").get("str")), "?characterEncoding=utf8&useSSL=false"),
+					"value" => add(add(add(add(add(add("jdbc://", dbHost.get(["$returns", "str"])), ":"), dbPort.get(["$returns", "str"])), "/"), dbName.get(["$returns", "str"])), "?characterEncoding=utf8&useSSL=false"),
 				},
 				obj! {
 					"name" => "username",
-					"value" => username.get("$returns").get("str"),
+					"value" => username.get(["$returns", "str"]),
 				},
 				obj! {
 					"name" => "password",
-					"value" => password.get("$returns").get("str"),
+					"value" => password.get(["$returns", "str"]),
 				},
 			],
 		}.into(),

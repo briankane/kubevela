@@ -41,15 +41,15 @@ pub fn http_get() -> String {
 					"url" => p("url"),
 				},
 			}),
-			status => res.get("$returns").get("statusCode"),
+			status => res.get(["$returns", "statusCode"]),
 			"errs" => arr![
 				only_if(or(lt(status.clone(), 200), gt(status.clone(), 299)), fmt!("GET {} returned {}", p("url"), status.clone())),
 			],
-			contentType => one_of!("").default(strings::to_lower(at(at(res.get("$returns").get("header"), "Content-Type"), 0))),
+			contentType => one_of!("").default(strings::to_lower(at(at(res.get(["$returns", "header"]), "Content-Type"), 0))),
 			"output" => obj! {
 				"statusCode" => status.clone(),
 				"content" => field!(all!(decoded.clone(), obj! {
-					text => one_of!("").default(res.get("$returns").get("body")),
+					text => one_of!("").default(res.get(["$returns", "body"])),
 					json_ => strings::contains(contentType.clone(), "json"),
 					yaml_ => or(strings::contains(contentType.clone(), "yaml"), strings::contains(contentType.clone(), "yml")),
 				}), "out"),

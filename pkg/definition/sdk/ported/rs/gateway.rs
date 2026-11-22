@@ -20,7 +20,7 @@ pub fn gateway() -> String {
 		name: "gateway",
 		helpers: Some(obj! {
 			// Clusters before 1.19 serve only the beta Ingress API.
-			legacy => lt(ctx().get("clusterVersion").get("minor"), 19),
+			legacy => lt(ctx().get(["clusterVersion", "minor"]), 19),
 			ingressAPIVersion => first_of!(only_if(legacy.clone(), "networking.k8s.io/v1beta1"), "networking.k8s.io/v1"),
 			// The backend an Ingress path routes to, in the shape its API version takes.
 			backend => obj! {
@@ -76,7 +76,7 @@ pub fn gateway() -> String {
 		}).into(),
 		outputs: obj! {
 			key(add("service", suffix.clone())) => obj! {
-				"when" => not(p("existingServiceName").is_set()),
+				"when" => p("existingServiceName").is_unset(),
 				"resource" => service(obj! {
 					"metadata" => obj! {
 						"name" => serviceName.clone(),
@@ -152,9 +152,9 @@ pub fn gateway() -> String {
 			},
 		}.into(),
 		status: obj! {
-			Let("ingresses") => list_for(ctx().get("outputs"), |i| only_if(eq(i.get("kind"), "Ingress"), only_if(eq(i.get("metadata").get("name"), ingressName.clone()), i.clone()))),
-			Let("lbs") => list_for(ingresses.clone(), |ig| only_if(ig.get("status").get("loadBalancer").get("ingress").is_set(), then_for(ig.get("status").get("loadBalancer").get("ingress"), |lb| lb.clone()))),
-			Let("hosts") => list_for(ingresses.clone(), |ig| only_if(ig.get("spec").get("rules").is_set(), then_for(ig.get("spec").get("rules"), |r| only_if(r.get("host").is_set(), r.get("host"))))),
+			Let("ingresses") => list_for(ctx().get("outputs"), |i| only_if(eq(i.get("kind"), "Ingress"), only_if(eq(i.get(["metadata", "name"]), ingressName.clone()), i.clone()))),
+			Let("lbs") => list_for(ingresses.clone(), |ig| only_if(ig.get(["status", "loadBalancer", "ingress"]).is_set(), then_for(ig.get(["status", "loadBalancer", "ingress"]), |lb| lb.clone()))),
+			Let("hosts") => list_for(ingresses.clone(), |ig| only_if(ig.get(["spec", "rules"]).is_set(), then_for(ig.get(["spec", "rules"]), |r| only_if(r.get("host").is_set(), r.get("host"))))),
 			"healthy" => gt(len(ingresses.clone()), 0),
 			"message" => first_of!(only_if(eq(len(lbs.clone()), 0), add(add("No loadBalancer found, visiting by using 'vela port-forward ", ctx().get("appName")), "'\n")), only_if(field!(at(lbs.clone(), 0), "ip").is_set(), only_if(gt(len(hosts.clone()), 0), fmt!("Visiting URL: {}, IP: {}\n", at(hosts.clone(), 0), field!(at(lbs.clone(), 0), "ip")))), only_if(field!(at(lbs.clone(), 0), "ip").is_set(), fmt!("Host not specified, visit the cluster or load balancer in front of the cluster, IP: {}\n", field!(at(lbs.clone(), 0), "ip"))), only_if(gt(len(hosts.clone()), 0), fmt!("Visiting URL: {}\n", at(hosts.clone(), 0))), "Host not specified, visit the cluster or load balancer in front of the cluster\n"),
 		}.into(),

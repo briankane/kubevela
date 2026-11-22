@@ -142,8 +142,13 @@ func P(name string) Dyn { return Dyn{selector("params", name) + ".value"} }
 // Ctx reads the context.
 func Ctx() Dyn { return Dyn{"context"} }
 
-// Get reads the field key.
-func (d Dyn) Get(key string) Dyn { return Dyn{selector(d.path, key)} }
+// Get reads the field at keys, one inside the next: Get("spec", "template").
+func (d Dyn) Get(keys ...string) Dyn {
+	for _, k := range keys {
+		d = Dyn{selector(d.path, k)}
+	}
+	return d
+}
 
 // Cue is the CUE the reference reads.
 func (d Dyn) Cue() string { return d.path }
@@ -155,6 +160,9 @@ func (Dyn) val(bool) {}
 
 // IsSet is whether the value is set.
 func (d Dyn) IsSet() Ref[bool] { return Ref[bool]{path: "(" + d.path + " != _|_)"} }
+
+// IsUnset is whether the value is not set.
+func (d Dyn) IsUnset() Ref[bool] { return Ref[bool]{path: "(" + d.path + " == _|_)"} }
 
 // Eq and Ne compare the value with v.
 func (d Dyn) Eq(v any) Ref[bool] { return Ref[bool]{path: "(" + d.path + " == " + cueOf(v) + ")"} }

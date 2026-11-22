@@ -51,7 +51,7 @@ func GenerateJdbcConnection() ([]byte, error) {
 					}},
 				})),
 			})},
-			{sdk.Let("data"), output.Get("$returns").Get("value").Get("data")},
+			{sdk.Let("data"), output.Get("$returns", "value", "data")},
 			{"dbHost", sdk.Call(sdk.UtilConvertString, sdk.UtilConvertStringParams{
 				Bt: sdk.As[any](sdk.Base64.Decode(nil, sdk.At(data, "DB_HOST"))),
 			})},
@@ -70,15 +70,15 @@ func GenerateJdbcConnection() ([]byte, error) {
 			{"env", sdk.Arr{
 				sdk.Obj{
 					{"name", "url"},
-					{"value", sdk.Add(sdk.Add(sdk.Add(sdk.Add(sdk.Add(sdk.Add("jdbc://", dbHost.Get("$returns").Get("str")), ":"), dbPort.Get("$returns").Get("str")), "/"), dbName.Get("$returns").Get("str")), "?characterEncoding=utf8&useSSL=false")},
+					{"value", sdk.Add(sdk.Add(sdk.Add(sdk.Add(sdk.Add(sdk.Add("jdbc://", dbHost.Get("$returns", "str")), ":"), dbPort.Get("$returns", "str")), "/"), dbName.Get("$returns", "str")), "?characterEncoding=utf8&useSSL=false")},
 				},
 				sdk.Obj{
 					{"name", "username"},
-					{"value", username.Get("$returns").Get("str")},
+					{"value", username.Get("$returns", "str")},
 				},
 				sdk.Obj{
 					{"name", "password"},
-					{"value", password.Get("$returns").Get("str")},
+					{"value", password.Get("$returns", "str")},
 				},
 			}},
 		},

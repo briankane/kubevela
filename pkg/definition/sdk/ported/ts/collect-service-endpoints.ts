@@ -45,14 +45,14 @@ console.log(defineWorkflowStep({
 		}),
 		outputs: {
 			eps_port_name_filtered: oneOf(listType(anyType)).default([]),
-			[If(not(p.portName.isSet()))]: {
+			[If(p.portName.isUnset())]: {
 				eps_port_name_filtered: collect.$returns.list,
 			},
 			[If(p.portName.isSet())]: {
 				eps_port_name_filtered: listFor(collect.$returns.list, (ep) => onlyIf(eq(p.portName, ep.endpoint.portName), ep)),
 			},
 			eps_port_filtered: oneOf(listType(anyType)).default([]),
-			[If(not(p.port.isSet()))]: {
+			[If(p.port.isUnset())]: {
 				eps_port_filtered: eps_port_name_filtered,
 			},
 			[If(p.port.isSet())]: {
@@ -63,7 +63,7 @@ console.log(defineWorkflowStep({
 			[If(p.outer.isSet())]: {
 				tmps: listFor(eps, (ep) => ({
 						[embed()]: ep,
-						[If(not(ep.endpoint.inner.isSet()))]: {
+						[If(ep.endpoint.inner.isUnset())]: {
 							outer: true,
 						},
 						[If(ep.endpoint.inner.isSet())]: {
@@ -72,7 +72,7 @@ console.log(defineWorkflowStep({
 					})),
 				endpoints: listFor(tmps, (ep) => onlyIf(or(not(p.outer), ep.outer), ep)),
 			},
-			[If(not(p.outer.isSet()))]: {
+			[If(p.outer.isUnset())]: {
 				endpoints: eps_port_filtered,
 			},
 		},

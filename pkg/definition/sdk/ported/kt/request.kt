@@ -71,16 +71,16 @@ fun request(): String = defineWorkflowStep(
 			"message" to fmt("Waiting for response from {}", p("url")),
 		)),
 		"fail" to all(OpSteps, obj(
-			If(ge(req["\$returns"]["statusCode"], 400)) to obj(
+			If(ge(req["\$returns", "statusCode"], 400)) to obj(
 				"requestFail" to all(OpFail, obj(
-					"message" to fmt("request of {} is fail: {}", p("url"), req["\$returns"]["statusCode"]),
+					"message" to fmt("request of {} is fail: {}", p("url"), req["\$returns", "statusCode"]),
 				)),
 			),
 		)),
 		If(req["\$returns"].isSet()) to obj(
-			"responseBody" to req["\$returns"]["body"],
-			If(json.valid(req["\$returns"]["body"])) to obj(
-				"response" to json.unmarshal(req["\$returns"]["body"]),
+			"responseBody" to req["\$returns", "body"],
+			If(json.valid(req["\$returns", "body"])) to obj(
+				"response" to json.unmarshal(req["\$returns", "body"]),
 			),
 		),
 	),

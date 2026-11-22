@@ -15,7 +15,7 @@ pub fn hostalias() -> String {
 			// each IP appears once, in order: the pod's aliases first, then the trait's, with every hostname listed once.
 			// The patch is checked without context, so its values reach the pod's aliases only through loop variables.
 			Let("aliases") => p("hostAliases"),
-			Let("existing") => or_else(ctx().get("output").get("spec").get("template").get("spec").get("hostAliases"), arr![]),
+			Let("existing") => or_else(ctx().get(["output", "spec", "template", "spec", "hostAliases"]), arr![]),
 			Let("existingIPs") => list_for(existing.clone(), |e| e.get("ip")),
 		},
 		description: "Add host aliases on K8s pod for your workload which follows the pod spec in path 'spec.template'.".into(),
@@ -32,7 +32,7 @@ pub fn hostalias() -> String {
 			"hostnames" => list_type(string_type()),
 		})).describe("Specify the hostAliases to add"),
 		}).into(),
-		errors: list_for(aliases.clone(), |a| only_if(not(a.get("ip").is_set()), fmt!("a host alias needs an ip: {}", strings::join(a.get("hostnames"), ", ")))).into(),
+		errors: list_for(aliases.clone(), |a| only_if(a.get("ip").is_unset(), fmt!("a host alias needs an ip: {}", strings::join(a.get("hostnames"), ", ")))).into(),
 		patch: obj! {
 			"spec" => obj! {
 				"template" => obj! {

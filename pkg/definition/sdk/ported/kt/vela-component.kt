@@ -81,7 +81,7 @@ fun velaComponent(): String = defineSource(
 			))),
 		)),
 		cluster to oneOf("local").default(p("cluster")),
-		services to oneOf(arr()).default(app["\$returns"]["status"]["services"]),
+		services to oneOf(arr()).default(app["\$returns", "status", "services"]),
 		named to listFor(services, { s -> onlyIf(eq(s["name"], p("component")), obj(
 				"cluster" to field(all(clusterOf, obj(
 					service to s,

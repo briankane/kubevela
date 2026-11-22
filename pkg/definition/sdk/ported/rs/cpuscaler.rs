@@ -38,12 +38,12 @@ pub fn cpuscaler() -> String {
 			scaleSpec => open(obj! {
 				params => any_type(),
 				"scaleTargetRef" => obj! {
-					"apiVersion" => params.get("targetAPIVersion").get("value"),
-					"kind" => params.get("targetKind").get("value"),
+					"apiVersion" => params.get(["targetAPIVersion", "value"]),
+					"kind" => params.get(["targetKind", "value"]),
 					"name" => ctx().get("name"),
 				},
-				"minReplicas" => params.get("min").get("value"),
-				"maxReplicas" => params.get("max").get("value"),
+				"minReplicas" => params.get(["min", "value"]),
+				"maxReplicas" => params.get(["max", "value"]),
 			}),
 			Let("Autoscaler") => all!(trait_schema(), obj! {
 				"appliesTo" => arr![

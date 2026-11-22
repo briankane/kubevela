@@ -108,7 +108,7 @@ fun webservice(): String = defineComponent(
 			),
 			// The first volume of each name wins.
 			Let("podVolumes") to listForKV(volumesList, { i, vi -> onlyIf(eq(len(listForKV(volumesList, { j, vj -> onlyIf(and(lt(j, i), eq(vj["name"], vi["name"])), vj) })), 0), vi) }),
-			Let("legacy") to and(p("volumes").isSet(), not(p("volumeMounts").isSet())),
+			Let("legacy") to and(p("volumes").isSet(), p("volumeMounts").isUnset()),
 			pod_ to obj(
 				"metadata" to obj(
 					"labels" to obj(
@@ -249,7 +249,7 @@ fun webservice(): String = defineComponent(
 					"containers" to arr(
 						obj(
 							If(p("port").isSet()) to obj(
-								If(not(p("ports").isSet())) to obj(
+								If(p("ports").isUnset()) to obj(
 									"ports" to arr(
 										obj(
 											"containerPort" to p("port"),
@@ -579,18 +579,18 @@ fun webservice(): String = defineComponent(
 		// #ReplicaHealth is the health of a Deployment or StatefulSet.
 		replicaHealth to all(statusSchema, obj(
 			Let("out") to ctx["output"],
-			Let("ready") to orElse(out["status"]["readyReplicas"], 0),
-			Let("updated") to orElse(out["status"]["updatedReplicas"], 0),
-			Let("replicas") to orElse(out["status"]["replicas"], 0),
-			Let("observed") to orElse(out["status"]["observedGeneration"], 0),
-			Let("disabled") to at(out["metadata"]["annotations"], "app.oam.dev/disable-health-check").isSet(),
+			Let("ready") to orElse(out["status", "readyReplicas"], 0),
+			Let("updated") to orElse(out["status", "updatedReplicas"], 0),
+			Let("replicas") to orElse(out["status", "replicas"], 0),
+			Let("observed") to orElse(out["status", "observedGeneration"], 0),
+			Let("disabled") to at(out["metadata", "annotations"], "app.oam.dev/disable-health-check").isSet(),
 			If(disabled) to obj(
 				"healthy" to true,
 			),
 			If(not(disabled)) to obj(
-				"healthy" to and(and(and(eq(out["spec"]["replicas"], ready), eq(out["spec"]["replicas"], updated)), eq(out["spec"]["replicas"], replicas)), ge(observed, out["metadata"]["generation"])),
+				"healthy" to and(and(and(eq(out["spec", "replicas"], ready), eq(out["spec", "replicas"], updated)), eq(out["spec", "replicas"], replicas)), ge(observed, out["metadata", "generation"])),
 			),
-			"message" to fmt("Ready:{}/{}", ready, out["spec"]["replicas"]),
+			"message" to fmt("Ready:{}/{}", ready, out["spec", "replicas"]),
 		)),
 	),
 	with = listOf(routed),

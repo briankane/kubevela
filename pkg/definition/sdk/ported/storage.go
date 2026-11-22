@@ -198,10 +198,10 @@ func Storage() ([]byte, error) {
 				sdk.Arr{
 					sdk.ListFor(configMaps, func(v_ sdk.Dyn) any {
 						return sdk.OnlyIf(v_.Get("mountToEnv").IsSet(), sdk.Arr{
-							v_.Get("mountToEnv").Get("envName"),
+							v_.Get("mountToEnv", "envName"),
 							"configMapKeyRef",
 							v_.Get("name"),
-							v_.Get("mountToEnv").Get("configMapKey"),
+							v_.Get("mountToEnv", "configMapKey"),
 						})
 					}),
 				},
@@ -220,10 +220,10 @@ func Storage() ([]byte, error) {
 				sdk.Arr{
 					sdk.ListFor(secrets, func(v_ sdk.Dyn) any {
 						return sdk.OnlyIf(v_.Get("mountToEnv").IsSet(), sdk.Arr{
-							v_.Get("mountToEnv").Get("envName"),
+							v_.Get("mountToEnv", "envName"),
 							"secretKeyRef",
 							v_.Get("name"),
-							v_.Get("mountToEnv").Get("secretKey"),
+							v_.Get("mountToEnv", "secretKey"),
 						})
 					}),
 				},
@@ -391,13 +391,13 @@ func Storage() ([]byte, error) {
 								})},
 								{"resources", sdk.Obj{
 									{"requests", sdk.Obj{
-										{"storage", sdk.OrElse(v_.Get("resources").Get("requests").Get("storage"), "8Gi")},
+										{"storage", sdk.OrElse(v_.Get("resources", "requests", "storage"), "8Gi")},
 									}},
 								}},
-								{sdk.If(v_.Get("resources").Get("limits").Get("storage").IsSet()), sdk.Obj{
+								{sdk.If(v_.Get("resources", "limits", "storage").IsSet()), sdk.Obj{
 									{"resources", sdk.Obj{
 										{"limits", sdk.Obj{
-											{"storage", v_.Get("resources").Get("limits").Get("storage")},
+											{"storage", v_.Get("resources", "limits", "storage")},
 										}},
 									}},
 								}},

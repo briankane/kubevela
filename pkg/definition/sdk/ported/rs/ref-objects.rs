@@ -67,12 +67,12 @@ pub fn ref_objects() -> String {
 		status: obj! {
 			Let("out") => ctx().get("output"),
 			Let("deployment") => and(eq(out.get("apiVersion"), "apps/v1"), eq(out.get("kind"), "Deployment")),
-			Let("ready") => or_else(out.get("status").get("readyReplicas"), 0),
-			Let("updated") => or_else(out.get("status").get("updatedReplicas"), 0),
-			Let("replicas") => or_else(out.get("status").get("replicas"), 0),
-			Let("observed") => or_else(out.get("status").get("observedGeneration"), 0),
-			"healthy" => first_of!(only_if(deployment.clone(), and(and(and(eq(out.get("spec").get("replicas"), ready.clone()), eq(out.get("spec").get("replicas"), updated.clone())), eq(out.get("spec").get("replicas"), replicas.clone())), ge(observed.clone(), out.get("metadata").get("generation")))), true),
-			"message" => first_of!(only_if(deployment.clone(), fmt!("Ready:{}/{}", ready.clone(), out.get("spec").get("replicas"))), ""),
+			Let("ready") => or_else(out.get(["status", "readyReplicas"]), 0),
+			Let("updated") => or_else(out.get(["status", "updatedReplicas"]), 0),
+			Let("replicas") => or_else(out.get(["status", "replicas"]), 0),
+			Let("observed") => or_else(out.get(["status", "observedGeneration"]), 0),
+			"healthy" => first_of!(only_if(deployment.clone(), and(and(and(eq(out.get(["spec", "replicas"]), ready.clone()), eq(out.get(["spec", "replicas"]), updated.clone())), eq(out.get(["spec", "replicas"]), replicas.clone())), ge(observed.clone(), out.get(["metadata", "generation"])))), true),
+			"message" => first_of!(only_if(deployment.clone(), fmt!("Ready:{}/{}", ready.clone(), out.get(["spec", "replicas"]))), ""),
 		}.into(),
 		..Default::default()
 	}

@@ -154,12 +154,12 @@ func Nocalhost() ([]byte, error) {
 									}},
 									{"resources", sdk.Obj{
 										{"limits", sdk.Obj{
-											{"memory", sdk.P("resources").Get("limits").Get("memory")},
-											{"cpu", sdk.P("resources").Get("limits").Get("cpu")},
+											{"memory", sdk.P("resources").Get("limits", "memory")},
+											{"cpu", sdk.P("resources").Get("limits", "cpu")},
 										}},
 										{"requests", sdk.Obj{
-											{"memory", sdk.P("resources").Get("requests").Get("memory")},
-											{"cpu", sdk.P("resources").Get("requests").Get("cpu")},
+											{"memory", sdk.P("resources").Get("requests", "memory")},
+											{"cpu", sdk.P("resources").Get("requests", "cpu")},
 										}},
 									}},
 									{sdk.If(sdk.P("persistentVolumeDirs").IsSet()), sdk.Obj{

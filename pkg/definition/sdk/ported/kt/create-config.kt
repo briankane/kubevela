@@ -38,8 +38,8 @@ fun createConfig(): String = defineWorkflowStep(
 		// The $params naming one config, from a step's params.
 		configRef to open(obj(
 			params to anyType,
-			"name" to params["name"]["value"],
-			"namespace" to params["namespace"]["value"],
+			"name" to params["name", "value"],
+			"namespace" to params["namespace", "value"],
 		)),
 		Let("ConfigStep") to all(workflowStepSchema, obj(
 			"category" to "Config Management",

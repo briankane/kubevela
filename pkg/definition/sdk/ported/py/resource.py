@@ -41,7 +41,7 @@ print(define_trait(
 		Let("lim"): p.limits,
 		Let("both"): {
 			"resources": {
-				If(and_(and_(and_(c.is_set(), m.is_set()), not_(req.is_set())), not_(lim.is_set()))): {
+				If(and_(and_(and_(c.is_set(), m.is_set()), req.is_unset()), lim.is_unset())): {
 					Doc("requests"): patch_strategy("retainKeys"),
 					"requests": {
 						"cpu": c,
@@ -73,7 +73,7 @@ print(define_trait(
 		# the other. It is a patch of its own because CUE carries a field's
 		# patch-strategy comment from every branch that declares it, taken or not,
 		# and retainKeys would drop the other.
-		Let("onlyOne"): and_(and_(ne(c.is_set(), m.is_set()), not_(req.is_set())), not_(lim.is_set())),
+		Let("onlyOne"): and_(and_(ne(c.is_set(), m.is_set()), req.is_unset()), lim.is_unset()),
 		# retainKeys on a scalar replaces it in place, where a plain patch would conflict.
 		Let("one"): {
 			If(c.is_set()): {

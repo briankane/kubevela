@@ -38,7 +38,7 @@ func PureIngress() ([]byte, error) {
 		Name: "pure-ingress",
 		Helpers: sdk.Obj{
 			// Clusters before 1.19 serve only the beta Ingress API.
-			{legacy, sdk.Lt(ctx.Get("clusterVersion").Get("minor"), 19)},
+			{legacy, sdk.Lt(ctx.Get("clusterVersion", "minor"), 19)},
 			{ingressAPIVersion, sdk.FirstOf(sdk.OnlyIf(legacy, "networking.k8s.io/v1beta1"), "networking.k8s.io/v1")},
 			// The backend an Ingress path routes to, in the shape its API version takes.
 			{backend, sdk.Obj{
@@ -117,10 +117,10 @@ func PureIngress() ([]byte, error) {
 			}},
 		},
 		Status: sdk.Obj{
-			{sdk.Let("lb"), ctx.Get("outputs").Get("ingress").Get("status").Get("loadBalancer")},
-			{sdk.Let("rules"), ctx.Get("outputs").Get("ingress").Get("spec").Get("rules")},
+			{sdk.Let("lb"), ctx.Get("outputs", "ingress", "status", "loadBalancer")},
+			{sdk.Let("rules"), ctx.Get("outputs", "ingress", "spec", "rules")},
 			{sdk.Let("host"), sdk.FirstOf(sdk.OnlyIf(rules.IsSet(), sdk.OnlyIf(sdk.Gt(sdk.Len(rules), 0), sdk.OnlyIf(sdk.Field(sdk.At(rules, 0), "host").IsSet(), sdk.Field(sdk.At(rules, 0), "host")))), "")},
-			{"message", sdk.FirstOf(sdk.OnlyIf(sdk.Not(lb.Get("ingress").IsSet()), sdk.Add(sdk.Add("No loadBalancer found, visiting by using 'vela port-forward ", ctx.Get("appName")), " --route'\n")), sdk.OnlyIf(lb.Get("ingress").IsSet(), sdk.OnlyIf(sdk.Gt(sdk.Len(lb.Get("ingress")), 0), sdk.OnlyIf(sdk.Field(sdk.At(lb.Get("ingress"), 0), "ip").IsSet(), sdk.Add(sdk.Add(sdk.Add("Visiting URL: ", host), ", IP: "), sdk.Field(sdk.At(lb.Get("ingress"), 0), "ip"))))), sdk.OnlyIf(lb.Get("ingress").IsSet(), sdk.OnlyIf(sdk.Gt(sdk.Len(lb.Get("ingress")), 0), sdk.Add("Visiting URL: ", host))))},
+			{"message", sdk.FirstOf(sdk.OnlyIf(lb.Get("ingress").IsUnset(), sdk.Add(sdk.Add("No loadBalancer found, visiting by using 'vela port-forward ", ctx.Get("appName")), " --route'\n")), sdk.OnlyIf(lb.Get("ingress").IsSet(), sdk.OnlyIf(sdk.Gt(sdk.Len(lb.Get("ingress")), 0), sdk.OnlyIf(sdk.Field(sdk.At(lb.Get("ingress"), 0), "ip").IsSet(), sdk.Add(sdk.Add(sdk.Add("Visiting URL: ", host), ", IP: "), sdk.Field(sdk.At(lb.Get("ingress"), 0), "ip"))))), sdk.OnlyIf(lb.Get("ingress").IsSet(), sdk.OnlyIf(sdk.Gt(sdk.Len(lb.Get("ingress")), 0), sdk.Add("Visiting URL: ", host))))},
 		},
 	}.Publish()
 }

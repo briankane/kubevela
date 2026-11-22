@@ -1,7 +1,7 @@
 """worker, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import fmt, list_of, string
 from vela_definitions.define import (Doc, If, LABEL_APP_COMPONENT, LABEL_APP_NAME, Let, and_, context, decl, def_,
-                                     embed, eq, ge, hidden, int_type, list_for, list_for_kv, list_type, local, lt, not_,
+                                     embed, eq, ge, hidden, int_type, list_for, list_for_kv, list_type, local, lt,
                                      obj_for_kv, one_of, only_if, optional, or_else, param_of, param_refs, string_type,
                                      usage)
 from vela_definitions.roles import define_component
@@ -141,7 +141,7 @@ print(define_component(
 						ignore: True,
 					})),
 				embed(): vi,
-			}), lambda val: only_if(not_(val["_ignore"].is_set()), val)),
+			}), lambda val: only_if(val["_ignore"].is_unset(), val)),
 	},
 	description="Describes long-running, scalable, containerized services that running at backend. They do NOT have network endpoint to receive external network traffic.",
 	labels={
@@ -314,7 +314,7 @@ print(define_component(
 										},
 									},
 								},
-								If(and_(p.volumes.is_set(), not_(p.volumeMounts.is_set()))): {
+								If(and_(p.volumes.is_set(), p.volumeMounts.is_unset())): {
 									"volumeMounts": list_for(p.volumes, lambda v: {
 											"mountPath": v.mountPath,
 											"name": v.name,
@@ -336,7 +336,7 @@ print(define_component(
 									"name": v,
 								}),
 						},
-						If(and_(p.volumes.is_set(), not_(p.volumeMounts.is_set()))): {
+						If(and_(p.volumes.is_set(), p.volumeMounts.is_unset())): {
 							"volumes": list_for(p.volumes, lambda v: {
 									"name": v.name,
 									If(eq(v.type, "pvc")): {

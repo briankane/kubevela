@@ -110,7 +110,7 @@ console.log(defineComponent({
 			],
 			// The first volume of each name wins.
 			[Let("podVolumes")]: listForKV(volumesList, (i, vi) => onlyIf(eq(len(listForKV(volumesList, (j, vj) => onlyIf(and(lt(j, i), eq(vj.name, vi.name)), vj))), 0), vi)),
-			[Let("legacy")]: and(p.volumes.isSet(), not(p.volumeMounts.isSet())),
+			[Let("legacy")]: and(p.volumes.isSet(), p.volumeMounts.isUnset()),
 			[pod_]: {
 				metadata: {
 					labels: {
@@ -251,7 +251,7 @@ console.log(defineComponent({
 					containers: [
 						{
 							[If(p.port.isSet())]: {
-								[If(not(p.ports.isSet()))]: {
+								[If(p.ports.isUnset())]: {
 									ports: [
 										{
 											containerPort: p.port,

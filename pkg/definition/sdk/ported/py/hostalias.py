@@ -37,7 +37,7 @@ print(define_trait(
 	"hostnames": list_type(string_type),
 })).describe("Specify the hostAliases to add"),
 	}),
-	errors=list_for(aliases, lambda a: only_if(not_(a.ip.is_set()), fmt("a host alias needs an ip: {}", strings.join(a.hostnames, ", ")))),
+	errors=list_for(aliases, lambda a: only_if(a.ip.is_unset(), fmt("a host alias needs an ip: {}", strings.join(a.hostnames, ", ")))),
 	patch={
 		"spec": {
 			"template": {

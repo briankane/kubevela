@@ -99,6 +99,6 @@ console.log(defineTrait({
 		[Let("lb")]: ctx.outputs.ingress.status.loadBalancer,
 		[Let("rules")]: ctx.outputs.ingress.spec.rules,
 		[Let("host")]: firstOf(onlyIf(rules.isSet(), onlyIf(gt(len(rules), 0), onlyIf(field(at(rules, 0), "host").isSet(), field(at(rules, 0), "host")))), ""),
-		message: firstOf(onlyIf(not(lb.ingress.isSet()), add(add("No loadBalancer found, visiting by using 'vela port-forward ", ctx.appName), " --route'\n")), onlyIf(lb.ingress.isSet(), onlyIf(gt(len(lb.ingress), 0), onlyIf(field(at(lb.ingress, 0), "ip").isSet(), add(add(add("Visiting URL: ", host), ", IP: "), field(at(lb.ingress, 0), "ip"))))), onlyIf(lb.ingress.isSet(), onlyIf(gt(len(lb.ingress), 0), add("Visiting URL: ", host)))),
+		message: firstOf(onlyIf(lb.ingress.isUnset(), add(add("No loadBalancer found, visiting by using 'vela port-forward ", ctx.appName), " --route'\n")), onlyIf(lb.ingress.isSet(), onlyIf(gt(len(lb.ingress), 0), onlyIf(field(at(lb.ingress, 0), "ip").isSet(), add(add(add("Visiting URL: ", host), ", IP: "), field(at(lb.ingress, 0), "ip"))))), onlyIf(lb.ingress.isSet(), onlyIf(gt(len(lb.ingress), 0), add("Visiting URL: ", host)))),
 	},
 }));

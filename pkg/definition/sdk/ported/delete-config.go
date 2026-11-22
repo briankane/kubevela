@@ -56,8 +56,8 @@ func DeleteConfig() ([]byte, error) {
 			// The $params naming one config, from a step's params.
 			{configRef, sdk.Open(sdk.Obj{
 				{params, sdk.AnyType},
-				{"name", params.Get("name").Get("value")},
-				{"namespace", params.Get("namespace").Get("value")},
+				{"name", params.Get("name", "value")},
+				{"namespace", params.Get("namespace", "value")},
 			})},
 			{sdk.Let("ConfigStep"), sdk.All(sdk.WorkflowStepSchema, sdk.Obj{
 				{"category", "Config Management"},

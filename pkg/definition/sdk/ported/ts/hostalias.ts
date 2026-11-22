@@ -35,7 +35,7 @@ console.log(defineTrait({
 	hostnames: listType(stringType),
 })).describe("Specify the hostAliases to add"),
 	}),
-	errors: listFor(aliases, (a) => onlyIf(not(a.ip.isSet()), fmt`a host alias needs an ip: ${strings.join(a.hostnames, ", ")}`)),
+	errors: listFor(aliases, (a) => onlyIf(a.ip.isUnset(), fmt`a host alias needs an ip: ${strings.join(a.hostnames, ", ")}`)),
 	patch: {
 		spec: {
 			template: {

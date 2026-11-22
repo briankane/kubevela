@@ -31,7 +31,7 @@ pub fn configmap_local() -> String {
 				..Default::default()
 			}),
 			"output" => obj! {
-				"data" => cm.get("$returns").get("data"),
+				"data" => cm.get(["$returns", "data"]),
 			},
 		}.into(),
 		..Default::default()

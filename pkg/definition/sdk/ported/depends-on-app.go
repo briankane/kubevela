@@ -48,7 +48,7 @@ func DependsOnApp() ([]byte, error) {
 			})},
 			// An Application has no status.status until it is first reconciled, and the step waits for it.
 			{"load", sdk.Obj{
-				{sdk.If(dependsOn.Get("$returns").Get("err").IsSet()), sdk.Obj{
+				{sdk.If(dependsOn.Get("$returns", "err").IsSet()), sdk.Obj{
 					{"configMap", sdk.Call(sdk.KubeRead, sdk.KubeReadParams{
 						Value: sdk.As[map[string]any](sdk.NewConfigMap(sdk.Obj{
 							{"metadata", sdk.Obj{
@@ -57,17 +57,17 @@ func DependsOnApp() ([]byte, error) {
 							}},
 						})),
 					})},
-					{"template", sdk.At(configMap.Get("$returns").Get("value").Get("data"), "application")},
+					{"template", sdk.At(configMap.Get("$returns", "value", "data"), "application")},
 					{"apply", sdk.Call(sdk.KubeApply, sdk.KubeApplyParams{
 						Value: sdk.As[map[string]any](sdk.YAML.Unmarshal(template)),
 					})},
 					{"wait", sdk.Call(sdk.BuiltinConditionalWait, sdk.BuiltinConditionalWaitParams{
-						Continue: sdk.As[bool](sdk.FirstOf(sdk.OnlyIf(apply.Get("$returns").Get("value").Get("status").Get("status").IsSet(), sdk.Eq(apply.Get("$returns").Get("value").Get("status").Get("status"), "running")), false)),
+						Continue: sdk.As[bool](sdk.FirstOf(sdk.OnlyIf(apply.Get("$returns", "value", "status", "status").IsSet(), sdk.Eq(apply.Get("$returns", "value", "status", "status"), "running")), false)),
 					})},
 				}},
-				{sdk.If(sdk.Not(dependsOn.Get("$returns").Get("err").IsSet())), sdk.Obj{
+				{sdk.If(dependsOn.Get("$returns", "err").IsUnset()), sdk.Obj{
 					{"wait", sdk.Call(sdk.BuiltinConditionalWait, sdk.BuiltinConditionalWaitParams{
-						Continue: sdk.As[bool](sdk.FirstOf(sdk.OnlyIf(dependsOn.Get("$returns").Get("value").Get("status").Get("status").IsSet(), sdk.Eq(dependsOn.Get("$returns").Get("value").Get("status").Get("status"), "running")), false)),
+						Continue: sdk.As[bool](sdk.FirstOf(sdk.OnlyIf(dependsOn.Get("$returns", "value", "status", "status").IsSet(), sdk.Eq(dependsOn.Get("$returns", "value", "status", "status"), "running")), false)),
 					})},
 				}},
 			}},

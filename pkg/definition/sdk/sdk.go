@@ -88,6 +88,9 @@ func (r Ref[T]) Ne(o Val[T]) Ref[bool] {
 // IsSet is whether the value is set.
 func (r Ref[T]) IsSet() Ref[bool] { return Ref[bool]{path: "(" + r.path + " != _|_)"} }
 
+// IsUnset is whether the value is not set.
+func (r Ref[T]) IsUnset() Ref[bool] { return Ref[bool]{path: "(" + r.path + " == _|_)"} }
+
 // Child is the field name of r, for generated accessors.
 func Child[F, T any](r Ref[T], name string) Ref[F] { return Ref[F]{path: selector(r.path, name)} }
 

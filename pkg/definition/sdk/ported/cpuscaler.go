@@ -59,12 +59,12 @@ func Cpuscaler() ([]byte, error) {
 			{scaleSpec, sdk.Open(sdk.Obj{
 				{params, sdk.AnyType},
 				{"scaleTargetRef", sdk.Obj{
-					{"apiVersion", params.Get("targetAPIVersion").Get("value")},
-					{"kind", params.Get("targetKind").Get("value")},
+					{"apiVersion", params.Get("targetAPIVersion", "value")},
+					{"kind", params.Get("targetKind", "value")},
 					{"name", ctx.Get("name")},
 				}},
-				{"minReplicas", params.Get("min").Get("value")},
-				{"maxReplicas", params.Get("max").Get("value")},
+				{"minReplicas", params.Get("min", "value")},
+				{"maxReplicas", params.Get("max", "value")},
 			})},
 			{sdk.Let("Autoscaler"), sdk.All(sdk.TraitSchema, sdk.Obj{
 				{"appliesTo", sdk.Arr{

@@ -32,7 +32,7 @@ fun configmapLocal(): String = defineSource(
 			))),
 		)),
 		"output" to obj(
-			"data" to cm["\$returns"]["data"],
+			"data" to cm["\$returns", "data"],
 		),
 	),
 )

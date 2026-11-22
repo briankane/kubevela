@@ -64,7 +64,7 @@ var rsLang = lang{
 	key:    rsString,
 	call:   func(fn string, args ...string) string { return fn + "(" + strings.Join(args, ", ") + ")" },
 	method: func(recv, m string) string { return recv + "." + m },
-	names: map[string]string{"cue": "cue", "isSet": "is_set()", "eq": "eq", "ne": "ne", "not": "not", "and": "and", "or": "or",
+	names: map[string]string{"cue": "cue", "isSet": "is_set()", "isUnset": "is_unset()", "eq": "eq", "ne": "ne", "not": "not", "and": "and", "or": "or",
 		"all": "all!", "doc": "Doc", "let": "Let", "if": "If", "rawParam": "raw_param", "decl": "decl", "orElse": "or_else", "optional": "optional", "required": "required", "markers": "markers!", "usage": "usage", "patchKey": "patch_key",
 		"patchStrategy": "patch_strategy", "sensitive": "sensitive", "defaultFrom": "default_from",
 		"add": "add", "sub": "sub", "mul": "mul", "div": "div", "neg": "neg", "gt": "gt", "ge": "ge", "lt": "lt", "le": "le", "matches": "matches", "notMatches": "not_matches", "len": "len", "at": "at", "listFor": "list_for", "listForKV": "list_for_kv", "objFor": "obj_for", "objForKV": "obj_for_kv", "thenFor": "then_for", "thenForKV": "then_for_kv", "onlyIf": "only_if", "letIn": "let_in",
@@ -108,8 +108,16 @@ func init() {
 			}
 			out = l.local(r.name)
 		}
-		for _, p := range r.path {
-			out += ".get(" + rsString(p) + ")"
+		switch len(r.path) {
+		case 0:
+		case 1:
+			out += ".get(" + rsString(r.path[0]) + ")"
+		default:
+			keys := make([]string, len(r.path))
+			for i, p := range r.path {
+				keys[i] = rsString(p)
+			}
+			out += ".get([" + strings.Join(keys, ", ") + "])"
 		}
 		return out
 	}

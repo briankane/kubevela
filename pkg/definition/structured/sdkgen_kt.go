@@ -56,7 +56,7 @@ var ktLang = lang{
 	key:    ktString,
 	call:   func(fn string, args ...string) string { return fn + "(" + strings.Join(args, ", ") + ")" },
 	method: func(recv, m string) string { return recv + "." + m },
-	names: map[string]string{"cue": "cue", "isSet": "isSet()", "eq": "eq", "ne": "ne", "not": "not", "and": "and", "or": "or",
+	names: map[string]string{"cue": "cue", "isSet": "isSet()", "isUnset": "isUnset()", "eq": "eq", "ne": "ne", "not": "not", "and": "and", "or": "or",
 		"all": "all", "doc": "Doc", "let": "Let", "if": "If", "rawParam": "rawParam", "decl": "decl", "orElse": "orElse", "optional": "optional", "required": "required", "markers": "markers", "usage": "usage", "patchKey": "patchKey",
 		"patchStrategy": "patchStrategy", "sensitive": "sensitive", "defaultFrom": "defaultFrom",
 		"add": "add", "sub": "sub", "mul": "mul", "div": "div", "neg": "neg", "gt": "gt", "ge": "ge", "lt": "lt", "le": "le", "matches": "matches", "notMatches": "notMatches", "len": "len", "at": "at", "listFor": "listFor", "listForKV": "listForKV", "objFor": "objFor", "objForKV": "objForKV", "thenFor": "thenFor", "thenForKV": "thenForKV", "onlyIf": "onlyIf", "letIn": "letIn",
@@ -92,8 +92,12 @@ func init() {
 		case "local":
 			out = l.local(r.name)
 		}
-		for _, p := range r.path {
-			out += "[" + ktString(p) + "]"
+		if len(r.path) > 0 {
+			keys := make([]string, len(r.path))
+			for i, p := range r.path {
+				keys[i] = ktString(p)
+			}
+			out += "[" + strings.Join(keys, ", ") + "]"
 		}
 		return out
 	}

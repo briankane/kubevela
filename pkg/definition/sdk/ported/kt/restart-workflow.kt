@@ -20,10 +20,10 @@ fun restartWorkflow(): String = defineWorkflowStep(
 		succeeded to obj(
 			job_ to anyType,
 			embed() to all(BuiltinConditionalWait, obj(
-				If(job_["\$returns"]["value"]["status"].isSet()) to obj(
-					If(job_["\$returns"]["value"]["status"]["succeeded"].isSet()) to obj(
+				If(job_["\$returns", "value", "status"].isSet()) to obj(
+					If(job_["\$returns", "value", "status", "succeeded"].isSet()) to obj(
 						"\$params" to obj(
-							"continue" to gt(job_["\$returns"]["value"]["status"]["succeeded"], 0),
+							"continue" to gt(job_["\$returns", "value", "status", "succeeded"], 0),
 						),
 					),
 				),

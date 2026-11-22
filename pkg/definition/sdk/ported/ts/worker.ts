@@ -1,5 +1,5 @@
 // worker, generated from its CUE by structured.GenerateSDK.
-import { and, context, decl, def, Doc, embed, eq, fmt, ge, hidden, If, intType, labelAppComponent, labelAppName, Let, listFor, listForKV, listType, local, lt, not, objForKV, oneOf, onlyIf, optional, orElse, paramOf, paramRefs, stringType, t, usage } from "../../ts/typed";
+import { and, context, decl, def, Doc, embed, eq, fmt, ge, hidden, If, intType, labelAppComponent, labelAppName, Let, listFor, listForKV, listType, local, lt, objForKV, oneOf, onlyIf, optional, orElse, paramOf, paramRefs, stringType, t, usage } from "../../ts/typed";
 import { defineComponent } from "../../ts/roles";
 import { deployment } from "../../ts/kinds";
 
@@ -137,7 +137,7 @@ console.log(defineComponent({
 						[ignore]: true,
 					})),
 				[embed()]: vi,
-			})), (val) => onlyIf(not(val._ignore.isSet()), val)),
+			})), (val) => onlyIf(val._ignore.isUnset(), val)),
 	},
 	description: "Describes long-running, scalable, containerized services that running at backend. They do NOT have network endpoint to receive external network traffic.",
 	labels: {
@@ -310,7 +310,7 @@ console.log(defineComponent({
 										},
 									},
 								},
-								[If(and(p.volumes.isSet(), not(p.volumeMounts.isSet())))]: {
+								[If(and(p.volumes.isSet(), p.volumeMounts.isUnset()))]: {
 									volumeMounts: listFor(p.volumes, (v) => ({
 											mountPath: v.mountPath,
 											name: v.name,
@@ -332,7 +332,7 @@ console.log(defineComponent({
 									name: v,
 								})),
 						},
-						[If(and(p.volumes.isSet(), not(p.volumeMounts.isSet())))]: {
+						[If(and(p.volumes.isSet(), p.volumeMounts.isUnset()))]: {
 							volumes: listFor(p.volumes, (v) => ({
 									name: v.name,
 									[If(eq(v.type, "pvc"))]: {

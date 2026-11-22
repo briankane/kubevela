@@ -39,7 +39,7 @@ fun resource(): String = defineTrait(
 		Let("lim") to p("limits"),
 		Let("both") to obj(
 			"resources" to obj(
-				If(and(and(and(c.isSet(), m.isSet()), not(req.isSet())), not(lim.isSet()))) to obj(
+				If(and(and(and(c.isSet(), m.isSet()), req.isUnset()), lim.isUnset())) to obj(
 					Doc("requests") to patchStrategy("retainKeys"),
 					"requests" to obj(
 						"cpu" to c,
@@ -71,7 +71,7 @@ fun resource(): String = defineTrait(
 		// the other. It is a patch of its own because CUE carries a field's
 		// patch-strategy comment from every branch that declares it, taken or not,
 		// and retainKeys would drop the other.
-		Let("onlyOne") to and(and(ne(c.isSet(), m.isSet()), not(req.isSet())), not(lim.isSet())),
+		Let("onlyOne") to and(and(ne(c.isSet(), m.isSet()), req.isUnset()), lim.isUnset()),
 		// retainKeys on a scalar replaces it in place, where a plain patch would conflict.
 		Let("one") to obj(
 			If(c.isSet()) to obj(
@@ -117,8 +117,8 @@ fun resource(): String = defineTrait(
 		)).describe("Specify the resources in limits").optional(),
 	)),
 	patch = obj(
-		If(ctx["output"]["spec"].isSet()) to obj(
-			If(ctx["output"]["spec"]["template"].isSet()) to obj(
+		If(ctx["output", "spec"].isSet()) to obj(
+			If(ctx["output", "spec", "template"].isSet()) to obj(
 				"spec" to obj(
 					"template" to obj(
 						"spec" to obj(
@@ -130,7 +130,7 @@ fun resource(): String = defineTrait(
 					),
 				),
 			),
-			If(ctx["output"]["spec"]["jobTemplate"].isSet()) to obj(
+			If(ctx["output", "spec", "jobTemplate"].isSet()) to obj(
 				"spec" to obj(
 					"jobTemplate" to obj(
 						"spec" to obj(

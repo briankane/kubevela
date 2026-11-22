@@ -41,12 +41,12 @@ pub fn hpa() -> String {
 			scaleSpec => open(obj! {
 				params => any_type(),
 				"scaleTargetRef" => obj! {
-					"apiVersion" => params.get("targetAPIVersion").get("value"),
-					"kind" => params.get("targetKind").get("value"),
+					"apiVersion" => params.get(["targetAPIVersion", "value"]),
+					"kind" => params.get(["targetKind", "value"]),
 					"name" => ctx().get("name"),
 				},
-				"minReplicas" => params.get("min").get("value"),
-				"maxReplicas" => params.get("max").get("value"),
+				"minReplicas" => params.get(["min", "value"]),
+				"maxReplicas" => params.get(["max", "value"]),
 			}),
 			// A metric target: a percentage of the request, or a direct value.
 			target => obj! {
@@ -94,7 +94,7 @@ pub fn hpa() -> String {
 		outputs: obj! {
 			"hpa" => obj! {
 				"resource" => obj! {
-					"apiVersion" => first_of!(only_if(lt(ctx().get("clusterVersion").get("minor"), 23), "autoscaling/v2beta2"), "autoscaling/v2"),
+					"apiVersion" => first_of!(only_if(lt(ctx().get(["clusterVersion", "minor"]), 23), "autoscaling/v2beta2"), "autoscaling/v2"),
 					"kind" => "HorizontalPodAutoscaler",
 					"metadata" => obj! {
 						"name" => ctx().get("name"),

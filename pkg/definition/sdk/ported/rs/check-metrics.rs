@@ -30,22 +30,22 @@ pub fn check_metrics() -> String {
 				..Default::default()
 			}),
 			"fail" => obj! {
-				If(check.get("$returns").get("failed").is_set()) => obj! {
-					If(eq(check.get("$returns").get("failed"), true)) => obj! {
+				If(check.get(["$returns", "failed"]).is_set()) => obj! {
+					If(eq(check.get(["$returns", "failed"]), true)) => obj! {
 						"breakWorkflow" => call(BUILTIN_FAIL, BuiltinFailParams {
-							message: check.get("$returns").get("message").into(),
+							message: check.get(["$returns", "message"]).into(),
 							..Default::default()
 						}),
 					},
 				},
 			},
 			"wait" => all!(call(BUILTIN_CONDITIONAL_WAIT, BuiltinConditionalWaitParams {
-				r#continue: check.get("$returns").get("result").into(),
+				r#continue: check.get(["$returns", "result"]).into(),
 				..Default::default()
 			}), obj! {
-				If(check.get("$returns").get("message").is_set()) => obj! {
+				If(check.get(["$returns", "message"]).is_set()) => obj! {
 					"$params" => obj! {
-						"message" => check.get("$returns").get("message"),
+						"message" => check.get(["$returns", "message"]),
 					},
 				},
 			}),

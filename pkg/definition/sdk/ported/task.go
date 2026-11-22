@@ -137,11 +137,11 @@ func Task() ([]byte, error) {
 		}),
 		// Healthy once every parallel pod has succeeded.
 		Status: sdk.Obj{
-			{sdk.Let("st"), ctx.Get("output").Get("status")},
+			{sdk.Let("st"), ctx.Get("output", "status")},
 			{sdk.Let("active"), sdk.OrElse(st.Get("active"), 0)},
 			{sdk.Let("failed"), sdk.OrElse(st.Get("failed"), 0)},
 			{sdk.Let("succeeded"), sdk.OrElse(st.Get("succeeded"), 0)},
-			{"healthy", sdk.Eq(succeeded, ctx.Get("output").Get("spec").Get("parallelism"))},
+			{"healthy", sdk.Eq(succeeded, ctx.Get("output", "spec", "parallelism"))},
 			{"message", sdk.Fmt("Active/Failed/Succeeded:%v/%v/%v", active, failed, succeeded)},
 		},
 		Workload: sdk.Obj{

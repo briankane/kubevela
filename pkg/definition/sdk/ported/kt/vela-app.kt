@@ -87,7 +87,7 @@ fun velaApp(): String = defineSource(
 				namespace to ns,
 			))),
 		)),
-		status to oneOf(obj()).default(app["\$returns"]["status"]),
+		status to oneOf(obj()).default(app["\$returns", "status"]),
 		services to oneOf(arr()).default(status["services"]),
 		placed to listFor(services, { s -> obj(
 				"name" to s["name"],
@@ -114,16 +114,16 @@ fun velaApp(): String = defineSource(
 			"phase" to oneOf("unknown").default(status["status"]),
 			"healthy" to and(gt(len(services), 0), eq(len(listFor(services, { s -> onlyIf(not(s["healthy"]), s) })), 0)),
 			If(status["latestRevision"].isSet()) to obj(
-				"revision" to status["latestRevision"]["name"],
+				"revision" to status["latestRevision", "name"],
 			),
 			If(status["workflow"].isSet()) to obj(
 				"workflow" to obj(
-					"mode" to oneOf("").default(status["workflow"]["mode"]),
-					"phase" to oneOf("unknown").default(status["workflow"]["status"]),
-					"suspend" to oneOf(false).default(status["workflow"]["suspend"]),
-					"terminated" to oneOf(false).default(status["workflow"]["terminated"]),
-					"finished" to oneOf(false).default(status["workflow"]["finished"]),
-					"message" to oneOf("").default(status["workflow"]["message"]),
+					"mode" to oneOf("").default(status["workflow", "mode"]),
+					"phase" to oneOf("unknown").default(status["workflow", "status"]),
+					"suspend" to oneOf(false).default(status["workflow", "suspend"]),
+					"terminated" to oneOf(false).default(status["workflow", "terminated"]),
+					"finished" to oneOf(false).default(status["workflow", "finished"]),
+					"message" to oneOf("").default(status["workflow", "message"]),
 				),
 			),
 			"components" to names,

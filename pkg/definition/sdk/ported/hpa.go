@@ -62,12 +62,12 @@ func Hpa() ([]byte, error) {
 			{scaleSpec, sdk.Open(sdk.Obj{
 				{params, sdk.AnyType},
 				{"scaleTargetRef", sdk.Obj{
-					{"apiVersion", params.Get("targetAPIVersion").Get("value")},
-					{"kind", params.Get("targetKind").Get("value")},
+					{"apiVersion", params.Get("targetAPIVersion", "value")},
+					{"kind", params.Get("targetKind", "value")},
 					{"name", ctx.Get("name")},
 				}},
-				{"minReplicas", params.Get("min").Get("value")},
-				{"maxReplicas", params.Get("max").Get("value")},
+				{"minReplicas", params.Get("min", "value")},
+				{"maxReplicas", params.Get("max", "value")},
 			})},
 			// A metric target: a percentage of the request, or a direct value.
 			{target, sdk.Obj{
@@ -115,7 +115,7 @@ func Hpa() ([]byte, error) {
 		Outputs: sdk.Obj{
 			{"hpa", sdk.Obj{
 				{"resource", sdk.Obj{
-					{"apiVersion", sdk.FirstOf(sdk.OnlyIf(sdk.Lt(ctx.Get("clusterVersion").Get("minor"), 23), "autoscaling/v2beta2"), "autoscaling/v2")},
+					{"apiVersion", sdk.FirstOf(sdk.OnlyIf(sdk.Lt(ctx.Get("clusterVersion", "minor"), 23), "autoscaling/v2beta2"), "autoscaling/v2")},
 					{"kind", "HorizontalPodAutoscaler"},
 					{"metadata", sdk.Obj{
 						{"name", ctx.Get("name")},

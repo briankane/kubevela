@@ -67,9 +67,9 @@ func Webhook() ([]byte, error) {
 					})),
 				})},
 				{"stringValue", sdk.Call(sdk.UtilConvertString, sdk.UtilConvertStringParams{
-					Bt: sdk.As[any](sdk.Base64.Decode(nil, sdk.At(read.Get("$returns").Get("value").Get("data"), ref.Get("key")))),
+					Bt: sdk.As[any](sdk.Base64.Decode(nil, sdk.At(read.Get("$returns", "value", "data"), ref.Get("key")))),
 				})},
-				{"str", stringValue.Get("$returns").Get("str")},
+				{"str", stringValue.Get("$returns", "str")},
 			}},
 			// #PostJSONTo posts #request, a body of JSON, to a URL given as is or read
 			// from a Secret; opts adds to the request. The body is passed in a struct so
@@ -92,7 +92,7 @@ func Webhook() ([]byte, error) {
 						Request: sdk.As[sdk.HttpHTTPDoParamsRequest](req),
 					})},
 				}},
-				{sdk.If(sdk.And(url.Get("secretRef").IsSet(), sdk.Not(url.Get("value").IsSet()))), sdk.Obj{
+				{sdk.If(sdk.And(url.Get("secretRef").IsSet(), url.Get("value").IsUnset())), sdk.Obj{
 					{"secret", sdk.All(secretString, sdk.Obj{
 						{ref, url.Get("secretRef")},
 					})},
@@ -116,13 +116,13 @@ func Webhook() ([]byte, error) {
 			{"timeout", requestTimeout},
 		}),
 		Run: sdk.Obj{
-			{sdk.If(sdk.And(sdk.Not(sdk.P("url").Get("value").IsSet()), sdk.Not(sdk.P("url").Get("secretRef").IsSet()))), sdk.Obj{
+			{sdk.If(sdk.And(sdk.P("url").Get("value").IsUnset(), sdk.P("url").Get("secretRef").IsUnset())), sdk.Obj{
 				{"validateParams", sdk.Call(sdk.BuiltinFail, sdk.BuiltinFailParams{
 					Message: sdk.V[string]("url is required: set url.value or url.secretRef"),
 				})},
 			}},
 			{"data", sdk.Obj{
-				{sdk.If(sdk.Not(sdk.P("data").IsSet())), sdk.Obj{
+				{sdk.If(sdk.P("data").IsUnset()), sdk.Obj{
 					{"read", sdk.Call(sdk.KubeRead, sdk.KubeReadParams{
 						Value: sdk.As[map[string]any](sdk.NewApplication(sdk.Obj{
 							{"metadata", sdk.Obj{
@@ -131,7 +131,7 @@ func Webhook() ([]byte, error) {
 							}},
 						})),
 					})},
-					{"value", sdk.JSON.Marshal(read.Get("$returns").Get("value"))},
+					{"value", sdk.JSON.Marshal(read.Get("$returns", "value"))},
 				}},
 				{sdk.If(sdk.P("data").IsSet()), sdk.Obj{
 					{"value", sdk.JSON.Marshal(sdk.P("data"))},

@@ -37,13 +37,15 @@ interface Published {
  */
 class Ref<out T>(val cue: String, val optional: Boolean = false) : Val<T>, Published {
     /** get reads the field key. */
-    operator fun get(key: String): Ref<Nothing> = Ref(selector(cue, key))
+    operator fun get(vararg keys: String): Ref<Nothing> = Ref(keys.fold(cue, ::selector))
 
     /** child reads the field key as a value of type U. */
     fun <U> child(key: String): Ref<U> = Ref(selector(cue, key))
 
     /** isSet is whether the value is set. */
     fun isSet(): Ref<Boolean> = Ref("($cue != _|_)")
+    /** isUnset is whether the value is not set. */
+    fun isUnset(): Ref<Boolean> = Ref("($cue == _|_)")
 
     override fun publish(): Any? = mapOf("\$cue" to cue)
 }

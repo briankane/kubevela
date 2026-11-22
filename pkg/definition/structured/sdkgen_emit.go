@@ -169,8 +169,8 @@ func (l lang) node(n gNode, ind string) string {
 		for i, a := range x.args {
 			args[i] = l.node(a, ind)
 		}
-		if x.op == "isSet" {
-			return l.method(args[0], l.names["isSet"])
+		if x.op == "isSet" || x.op == "isUnset" {
+			return l.method(args[0], l.names[x.op])
 		}
 		return l.call(l.used(l.names[x.op]), args...)
 	case gAll:
@@ -637,7 +637,7 @@ var tsLang = lang{
 	},
 	call:   func(fn string, args ...string) string { return fn + "(" + strings.Join(args, ", ") + ")" },
 	method: func(recv, m string) string { return recv + "." + m },
-	names: map[string]string{"cue": "cue", "isSet": "isSet()", "eq": "eq", "ne": "ne", "not": "not", "and": "and", "or": "or",
+	names: map[string]string{"cue": "cue", "isSet": "isSet()", "isUnset": "isUnset()", "eq": "eq", "ne": "ne", "not": "not", "and": "and", "or": "or",
 		"all": "all", "doc": "Doc", "let": "Let", "if": "If", "rawParam": "rawParam", "decl": "decl", "orElse": "orElse", "optional": "optional", "required": "required",
 		"markers": "markers", "usage": "usage", "patchKey": "patchKey", "patchStrategy": "patchStrategy", "sensitive": "sensitive", "defaultFrom": "default",
 		"add": "add", "sub": "sub", "mul": "mul", "div": "div", "neg": "neg", "gt": "gt", "ge": "ge", "lt": "lt", "le": "le", "matches": "matches", "notMatches": "notMatches", "len": "len", "at": "at", "listFor": "listFor", "listForKV": "listForKV", "objFor": "objFor", "objForKV": "objForKV", "thenFor": "thenFor", "thenForKV": "thenForKV", "onlyIf": "onlyIf", "letIn": "letIn",
@@ -661,9 +661,6 @@ func init() {
 	}
 
 	tsLang.method = func(recv, m string) string {
-		if m == "isSet()" {
-			return recv + ".isSet()"
-		}
 		return recv + "." + m
 	}
 	tsLang.builder = func(l lang, p gParam) string {
@@ -841,7 +838,7 @@ var pyLang = lang{
 	key:    jsString,
 	call:   func(fn string, args ...string) string { return fn + "(" + strings.Join(args, ", ") + ")" },
 	method: func(recv, m string) string { return recv + "." + m },
-	names: map[string]string{"cue": "cue", "isSet": "is_set()", "eq": "eq", "ne": "ne", "not": "not_", "and": "and_", "or": "or_",
+	names: map[string]string{"cue": "cue", "isSet": "is_set()", "isUnset": "is_unset()", "eq": "eq", "ne": "ne", "not": "not_", "and": "and_", "or": "or_",
 		"all": "all_of", "doc": "Doc", "let": "Let", "if": "If", "rawParam": "raw_param", "decl": "decl", "orElse": "or_else", "optional": "optional", "required": "required",
 		"markers": "markers", "usage": "usage", "patchKey": "patch_key", "patchStrategy": "patch_strategy", "sensitive": "sensitive", "defaultFrom": "default",
 		"add": "add", "sub": "sub", "mul": "mul", "div": "div", "neg": "neg", "gt": "gt", "ge": "ge", "lt": "lt", "le": "le", "matches": "matches", "notMatches": "not_matches", "len": "len_", "at": "at", "listFor": "list_for", "listForKV": "list_for_kv", "objFor": "obj_for", "objForKV": "obj_for_kv", "thenFor": "then_for", "thenForKV": "then_for_kv", "onlyIf": "only_if", "letIn": "let_in",
@@ -1016,7 +1013,7 @@ var goLang = lang{
 	key:    strconv.Quote,
 	call:   func(fn string, args ...string) string { return fn + "(" + strings.Join(args, ", ") + ")" },
 	method: func(recv, m string) string { return recv + "." + m },
-	names: map[string]string{"cue": "sdk.Raw", "isSet": "IsSet()", "eq": "sdk.Eq", "ne": "sdk.Ne", "not": "sdk.Not", "and": "sdk.And",
+	names: map[string]string{"cue": "sdk.Raw", "isSet": "IsSet()", "isUnset": "IsUnset()", "eq": "sdk.Eq", "ne": "sdk.Ne", "not": "sdk.Not", "and": "sdk.And",
 		"or": "sdk.Or", "all": "sdk.All", "doc": "sdk.Doc", "let": "sdk.Let", "if": "sdk.If", "rawParam": "sdk.RawParam", "decl": "sdk.Decl", "orElse": "sdk.OrElse", "optional": "sdk.Optional",
 		"required": "sdk.Required", "markers": "sdk.Markers", "usage": "sdk.Usage", "patchKey": "sdk.PatchKey",
 		"patchStrategy": "sdk.PatchStrategy", "sensitive": "sdk.Sensitive", "defaultFrom": "DefaultFrom", "add": "sdk.Add", "sub": "sdk.Sub", "mul": "sdk.Mul", "div": "sdk.Div", "neg": "sdk.Neg", "gt": "sdk.Gt", "ge": "sdk.Ge", "lt": "sdk.Lt", "le": "sdk.Le", "matches": "sdk.Matches", "notMatches": "sdk.NotMatches", "len": "sdk.Len", "at": "sdk.At", "listFor": "sdk.ListFor", "listForKV": "sdk.ListForKV", "objFor": "sdk.ObjFor", "objForKV": "sdk.ObjForKV", "thenFor": "sdk.ThenFor", "thenForKV": "sdk.ThenForKV", "onlyIf": "sdk.OnlyIf", "letIn": "sdk.LetIn",
@@ -1048,8 +1045,12 @@ func init() {
 		default:
 			out = "ctx"
 		}
-		for _, p := range r.path {
-			out += ".Get(" + strconv.Quote(p) + ")"
+		if len(r.path) > 0 {
+			keys := make([]string, len(r.path))
+			for i, p := range r.path {
+				keys[i] = strconv.Quote(p)
+			}
+			out += ".Get(" + strings.Join(keys, ", ") + ")"
 		}
 		return out
 	}

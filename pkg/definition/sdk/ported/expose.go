@@ -60,7 +60,7 @@ func Expose() ([]byte, error) {
 						{"annotations", sdk.P("annotations")},
 					}},
 					{"spec", sdk.Obj{
-						{sdk.If(sdk.Not(sdk.P("matchLabels").IsSet())), sdk.Obj{
+						{sdk.If(sdk.P("matchLabels").IsUnset()), sdk.Obj{
 							{"selector", sdk.Obj{
 								{sdk.LabelAppComponent, ctx.Get("name")},
 							}},
@@ -69,7 +69,7 @@ func Expose() ([]byte, error) {
 							{"selector", sdk.P("matchLabels")},
 						}},
 						{sdk.If(sdk.P("port").IsSet()), sdk.Obj{
-							{sdk.If(sdk.Not(sdk.P("ports").IsSet())), sdk.Obj{
+							{sdk.If(sdk.P("ports").IsUnset()), sdk.Obj{
 								{"ports", sdk.ListFor(sdk.P("port"), func(p_ sdk.Dyn) any {
 									return sdk.Obj{
 										{"name", sdk.Add("port-", sdk.Strconv.FormatInt(p_, 10))},
@@ -87,7 +87,7 @@ func Expose() ([]byte, error) {
 									{sdk.If(v.Get("name").IsSet()), sdk.Obj{
 										{"name", v.Get("name")},
 									}},
-									{sdk.If(sdk.Not(v.Get("name").IsSet())), sdk.Obj{
+									{sdk.If(v.Get("name").IsUnset()), sdk.Obj{
 										{name, sdk.Add("port-", sdk.Strconv.FormatInt(v.Get("port"), 10))},
 										{"name", sdk.StringType.Default(name)},
 										{sdk.If(sdk.Ne(v.Get("protocol"), "TCP")), sdk.Obj{
@@ -111,10 +111,10 @@ func Expose() ([]byte, error) {
 			}},
 		},
 		Status: sdk.Obj{
-			{sdk.Let("svc"), ctx.Get("outputs").Get("service")},
-			{sdk.Let("ip"), sdk.OrElse(sdk.Field(sdk.At(svc.Get("status").Get("loadBalancer").Get("ingress"), 0), "ip"), "")},
-			{"healthy", sdk.Or(sdk.Ne(svc.Get("spec").Get("type"), "LoadBalancer"), sdk.Ne(ip, ""))},
-			{"message", sdk.FirstOf(sdk.OnlyIf(sdk.Eq(svc.Get("spec").Get("type"), "ClusterIP"), sdk.Fmt("ClusterIP: %v", svc.Get("spec").Get("clusterIP"))), sdk.OnlyIf(sdk.And(sdk.Eq(svc.Get("spec").Get("type"), "LoadBalancer"), sdk.Ne(ip, "")), sdk.Fmt("ExternalIP: %v", ip)), sdk.OnlyIf(sdk.Eq(svc.Get("spec").Get("type"), "LoadBalancer"), "ExternalIP: Pending"), "")},
+			{sdk.Let("svc"), ctx.Get("outputs", "service")},
+			{sdk.Let("ip"), sdk.OrElse(sdk.Field(sdk.At(svc.Get("status", "loadBalancer", "ingress"), 0), "ip"), "")},
+			{"healthy", sdk.Or(sdk.Ne(svc.Get("spec", "type"), "LoadBalancer"), sdk.Ne(ip, ""))},
+			{"message", sdk.FirstOf(sdk.OnlyIf(sdk.Eq(svc.Get("spec", "type"), "ClusterIP"), sdk.Fmt("ClusterIP: %v", svc.Get("spec", "clusterIP"))), sdk.OnlyIf(sdk.And(sdk.Eq(svc.Get("spec", "type"), "LoadBalancer"), sdk.Ne(ip, "")), sdk.Fmt("ExternalIP: %v", ip)), sdk.OnlyIf(sdk.Eq(svc.Get("spec", "type"), "LoadBalancer"), "ExternalIP: Pending"), "")},
 		},
 	}.Publish()
 }

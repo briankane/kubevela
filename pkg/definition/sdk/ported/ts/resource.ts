@@ -39,7 +39,7 @@ console.log(defineTrait({
 		[Let("lim")]: p.limits,
 		[Let("both")]: {
 			resources: {
-				[If(and(and(and(c.isSet(), m.isSet()), not(req.isSet())), not(lim.isSet())))]: {
+				[If(and(and(and(c.isSet(), m.isSet()), req.isUnset()), lim.isUnset()))]: {
 					[Doc("requests")]: patchStrategy("retainKeys"),
 					requests: {
 						cpu: c,
@@ -71,7 +71,7 @@ console.log(defineTrait({
 		// the other. It is a patch of its own because CUE carries a field's
 		// patch-strategy comment from every branch that declares it, taken or not,
 		// and retainKeys would drop the other.
-		[Let("onlyOne")]: and(and(ne(c.isSet(), m.isSet()), not(req.isSet())), not(lim.isSet())),
+		[Let("onlyOne")]: and(and(ne(c.isSet(), m.isSet()), req.isUnset()), lim.isUnset()),
 		// retainKeys on a scalar replaces it in place, where a plain patch would conflict.
 		[Let("one")]: {
 			[If(c.isSet())]: {

@@ -1,5 +1,5 @@
 // expose, generated from its CUE by structured.GenerateSDK.
-import { add, and, at, context, decl, Doc, eq, field, firstOf, fmt, hidden, If, intType, labelAppComponent, Let, listFor, listType, local, mapType, ne, not, oneOf, onlyIf, optional, or, orElse, paramOf, paramRefs, stringType, t, usage } from "../../ts/typed";
+import { add, and, at, context, decl, Doc, eq, field, firstOf, fmt, hidden, If, intType, labelAppComponent, Let, listFor, listType, local, mapType, ne, oneOf, onlyIf, optional, or, orElse, paramOf, paramRefs, stringType, t, usage } from "../../ts/typed";
 import { defineTrait } from "../../ts/roles";
 import { service } from "../../ts/kinds";
 import { strconv, strings } from "../../ts/stdlib";
@@ -43,7 +43,7 @@ console.log(defineTrait({
 					annotations: p.annotations,
 				},
 				spec: {
-					[If(not(p.matchLabels.isSet()))]: {
+					[If(p.matchLabels.isUnset())]: {
 						selector: {
 							[labelAppComponent]: ctx.name,
 						},
@@ -52,7 +52,7 @@ console.log(defineTrait({
 						selector: p.matchLabels,
 					},
 					[If(p.port.isSet())]: {
-						[If(not(p.ports.isSet()))]: {
+						[If(p.ports.isUnset())]: {
 							ports: listFor(p.port, (p_) => ({
 									name: add("port-", strconv.formatInt(p_, 10)),
 									port: p_,
@@ -67,7 +67,7 @@ console.log(defineTrait({
 								[If(v.name.isSet())]: {
 									name: v.name,
 								},
-								[If(not(v.name.isSet()))]: {
+								[If(v.name.isUnset())]: {
 									[name]: add("port-", strconv.formatInt(v.port, 10)),
 									name: stringType.default(name),
 									[If(ne(v.protocol, "TCP"))]: {

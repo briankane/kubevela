@@ -23,7 +23,7 @@ fun addon(): String = defineComponent(
 		// #OwnedAppStatus reports the owned Application's health: Ready:<healthy>/<total>
 		// of its components, the shape webservice reports, naming the first failing one.
 		ownedAppStatus to all(statusSchema, obj(
-			Let("st") to ctx["output"]["status"],
+			Let("st") to ctx["output", "status"],
 			Let("phase") to orElse(st["status"], ""),
 			Let("services") to orElse(st["services"], arr()),
 			Let("unhealthy") to listFor(services, { s -> onlyIf(not(s["healthy"]), s) }),
@@ -79,6 +79,6 @@ fun addon(): String = defineComponent(
 		"placement" to paramOf(placement).describe("Where the addon installs, in the same form as a type: module\ncomponent's placement. Its imported modules follow it, keeping their\nhub objects on the hub. Set clusters or clusterLabelSelector. Refused\nfor an addon that defines its own topology policy or workflow.").optional(),
 	)),
 	workload = obj(
-		"resource" to render["\$returns"]["application"],
+		"resource" to render["\$returns", "application"],
 	),
 )

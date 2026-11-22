@@ -102,7 +102,7 @@ func VelaComponent() ([]byte, error) {
 				})),
 			})},
 			{cluster, sdk.OneOf("local").Default(sdk.P("cluster"))},
-			{services, sdk.OneOf(sdk.Arr{}).Default(app.Get("$returns").Get("status").Get("services"))},
+			{services, sdk.OneOf(sdk.Arr{}).Default(app.Get("$returns", "status", "services"))},
 			{named, sdk.ListFor(services, func(s sdk.Dyn) any {
 				return sdk.OnlyIf(sdk.Eq(s.Get("name"), sdk.P("component")), sdk.Obj{
 					{"cluster", sdk.Field(sdk.All(clusterOf, sdk.Obj{

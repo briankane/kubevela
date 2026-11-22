@@ -134,7 +134,7 @@ pub fn worker() -> String {
 							ignore => true,
 						})),
 					embed() => vi.clone(),
-				}), |val| only_if(not(val.get("_ignore").is_set()), val.clone())),
+				}), |val| only_if(val.get("_ignore").is_unset(), val.clone())),
 		},
 		description: "Describes long-running, scalable, containerized services that running at backend. They do NOT have network endpoint to receive external network traffic.".into(),
 		labels: obj! {
@@ -250,12 +250,12 @@ pub fn worker() -> String {
 		}).into(),
 		status: obj! {
 			Let("out") => ctx().get("output"),
-			Let("ready") => or_else(out.get("status").get("readyReplicas"), 0),
-			Let("updated") => or_else(out.get("status").get("updatedReplicas"), 0),
-			Let("replicas") => or_else(out.get("status").get("replicas"), 0),
-			Let("observed") => or_else(out.get("status").get("observedGeneration"), 0),
-			"healthy" => and(and(and(eq(out.get("spec").get("replicas"), ready.clone()), eq(out.get("spec").get("replicas"), updated.clone())), eq(out.get("spec").get("replicas"), replicas.clone())), ge(observed.clone(), out.get("metadata").get("generation"))),
-			"message" => fmt!("Ready:{}/{}", ready.clone(), out.get("spec").get("replicas")),
+			Let("ready") => or_else(out.get(["status", "readyReplicas"]), 0),
+			Let("updated") => or_else(out.get(["status", "updatedReplicas"]), 0),
+			Let("replicas") => or_else(out.get(["status", "replicas"]), 0),
+			Let("observed") => or_else(out.get(["status", "observedGeneration"]), 0),
+			"healthy" => and(and(and(eq(out.get(["spec", "replicas"]), ready.clone()), eq(out.get(["spec", "replicas"]), updated.clone())), eq(out.get(["spec", "replicas"]), replicas.clone())), ge(observed.clone(), out.get(["metadata", "generation"]))),
+			"message" => fmt!("Ready:{}/{}", ready.clone(), out.get(["spec", "replicas"])),
 		}.into(),
 		workload: obj! {
 			"type" => "deployments.apps",
@@ -307,7 +307,7 @@ pub fn worker() -> String {
 											},
 										},
 									},
-									If(and(p("volumes").is_set(), not(p("volumeMounts").is_set()))) => obj! {
+									If(and(p("volumes").is_set(), p("volumeMounts").is_unset())) => obj! {
 										"volumeMounts" => list_for(p("volumes"), |v| obj! {
 												"mountPath" => v.get("mountPath"),
 												"name" => v.get("name"),
@@ -329,7 +329,7 @@ pub fn worker() -> String {
 										"name" => v.clone(),
 									}),
 							},
-							If(and(p("volumes").is_set(), not(p("volumeMounts").is_set()))) => obj! {
+							If(and(p("volumes").is_set(), p("volumeMounts").is_unset())) => obj! {
 								"volumes" => list_for(p("volumes"), |v| obj! {
 										"name" => v.get("name"),
 										If(eq(v.get("type"), "pvc")) => obj! {

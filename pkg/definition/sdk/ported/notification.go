@@ -77,9 +77,9 @@ func Notification() ([]byte, error) {
 					})),
 				})},
 				{"stringValue", sdk.Call(sdk.UtilConvertString, sdk.UtilConvertStringParams{
-					Bt: sdk.As[any](sdk.Base64.Decode(nil, sdk.At(read.Get("$returns").Get("value").Get("data"), ref.Get("key")))),
+					Bt: sdk.As[any](sdk.Base64.Decode(nil, sdk.At(read.Get("$returns", "value", "data"), ref.Get("key")))),
 				})},
-				{"str", stringValue.Get("$returns").Get("str")},
+				{"str", stringValue.Get("$returns", "str")},
 			}},
 			// #PostJSONTo posts #request, a body of JSON, to a URL given as is or read
 			// from a Secret; opts adds to the request. The body is passed in a struct so
@@ -102,7 +102,7 @@ func Notification() ([]byte, error) {
 						Request: sdk.As[sdk.HttpHTTPDoParamsRequest](req),
 					})},
 				}},
-				{sdk.If(sdk.And(url.Get("secretRef").IsSet(), sdk.Not(url.Get("value").IsSet()))), sdk.Obj{
+				{sdk.If(sdk.And(url.Get("secretRef").IsSet(), url.Get("value").IsUnset())), sdk.Obj{
 					{"secret", sdk.All(secretString, sdk.Obj{
 						{ref, url.Get("secretRef")},
 					})},
@@ -308,15 +308,15 @@ func Notification() ([]byte, error) {
 			{"email0", sdk.Obj{
 				{sdk.If(sdk.P("email").IsSet()), sdk.Obj{
 					{sdk.Let("e"), sdk.P("email")},
-					{sdk.Let("pw"), e.Get("from").Get("password")},
+					{sdk.Let("pw"), e.Get("from", "password")},
 					{sdk.Let("mail"), sdk.Obj{
 						{"from", sdk.Obj{
-							{"address", e.Get("from").Get("address")},
-							{sdk.If(e.Get("from").Get("alias").IsSet()), sdk.Obj{
-								{"alias", e.Get("from").Get("alias")},
+							{"address", e.Get("from", "address")},
+							{sdk.If(e.Get("from", "alias").IsSet()), sdk.Obj{
+								{"alias", e.Get("from", "alias")},
 							}},
-							{"host", e.Get("from").Get("host")},
-							{"port", e.Get("from").Get("port")},
+							{"host", e.Get("from", "host")},
+							{"port", e.Get("from", "port")},
 						}},
 						{"to", e.Get("to")},
 						{"content", e.Get("content")},
@@ -330,7 +330,7 @@ func Notification() ([]byte, error) {
 							})},
 						})},
 					}},
-					{sdk.If(sdk.And(pw.Get("secretRef").IsSet(), sdk.Not(pw.Get("value").IsSet()))), sdk.Obj{
+					{sdk.If(sdk.And(pw.Get("secretRef").IsSet(), pw.Get("value").IsUnset())), sdk.Obj{
 						{"secret", sdk.All(secretString, sdk.Obj{
 							{ref, pw.Get("secretRef")},
 						})},

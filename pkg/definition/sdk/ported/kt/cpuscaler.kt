@@ -40,12 +40,12 @@ fun cpuscaler(): String = defineTrait(
 		scaleSpec to open(obj(
 			params to anyType,
 			"scaleTargetRef" to obj(
-				"apiVersion" to params["targetAPIVersion"]["value"],
-				"kind" to params["targetKind"]["value"],
+				"apiVersion" to params["targetAPIVersion", "value"],
+				"kind" to params["targetKind", "value"],
 				"name" to ctx["name"],
 			),
-			"minReplicas" to params["min"]["value"],
-			"maxReplicas" to params["max"]["value"],
+			"minReplicas" to params["min", "value"],
+			"maxReplicas" to params["max", "value"],
 		)),
 		Let("Autoscaler") to all(traitSchema, obj(
 			"appliesTo" to arr(

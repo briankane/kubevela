@@ -1,5 +1,5 @@
 // webhook, generated from its CUE by structured.GenerateSDK.
-import { all, and, anyType, at, call, closed, context, decl, def, Doc, If, Let, local, not, objectType, oneOf, open, parameterSchema, paramOf, paramRefs, stringType, usage } from "../../ts/typed";
+import { all, and, anyType, at, call, closed, context, decl, def, Doc, If, Let, local, objectType, oneOf, open, parameterSchema, paramOf, paramRefs, stringType, usage } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
 import { application, secret } from "../../ts/kinds";
 import { base64, json } from "../../ts/stdlib";
@@ -76,7 +76,7 @@ console.log(defineWorkflowStep({
 					request: req,
 				}),
 			},
-			[If(and(url.secretRef.isSet(), not(url.value.isSet())))]: {
+			[If(and(url.secretRef.isSet(), url.value.isUnset()))]: {
 				secret: all(secretString, {
 					[ref]: url.secretRef,
 				}),
@@ -100,13 +100,13 @@ console.log(defineWorkflowStep({
 		"timeout": requestTimeout,
 	}),
 	run: {
-		[If(and(not(p.url.value.isSet()), not(p.url.secretRef.isSet())))]: {
+		[If(and(p.url.value.isUnset(), p.url.secretRef.isUnset()))]: {
 			validateParams: call(builtin.Fail, {
 				message: "url is required: set url.value or url.secretRef",
 			}),
 		},
 		data: {
-			[If(not(p.data.isSet()))]: {
+			[If(p.data.isUnset())]: {
 				read: call(kube.Read, {
 					value: application({
 						metadata: {

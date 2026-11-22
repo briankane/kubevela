@@ -1,6 +1,6 @@
 """clean-jobs, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import fmt, string
-from vela_definitions.define import (If, Let, call, context, decl, local, not_, object_type, param_of, param_refs)
+from vela_definitions.define import (If, Let, call, context, decl, local, object_type, param_of, param_refs)
 from vela_definitions.roles import define_workflow_step
 from vela_definitions.kinds import job
 from vela_definitions.providers import KubeDelete, KubeDeleteParams, KubeDeleteParamsValue, KubeDeleteParamsValueMetadata
@@ -27,7 +27,7 @@ print(define_workflow_step(
 			If(p.labelselector.is_set()): {
 				"matchingLabels": p.labelselector,
 			},
-			If(not_(p.labelselector.is_set())): {
+			If(p.labelselector.is_unset()): {
 				"matchingLabels": {
 					"workflow.oam.dev/name": ctx.name,
 				},

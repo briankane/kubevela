@@ -69,16 +69,16 @@ pub fn request() -> String {
 				"message" => fmt!("Waiting for response from {}", p("url")),
 			}),
 			"fail" => all!(OP_STEPS, obj! {
-				If(ge(req.get("$returns").get("statusCode"), 400)) => obj! {
+				If(ge(req.get(["$returns", "statusCode"]), 400)) => obj! {
 					"requestFail" => all!(OP_FAIL, obj! {
-						"message" => fmt!("request of {} is fail: {}", p("url"), req.get("$returns").get("statusCode")),
+						"message" => fmt!("request of {} is fail: {}", p("url"), req.get(["$returns", "statusCode"])),
 					}),
 				},
 			}),
 			If(req.get("$returns").is_set()) => obj! {
-				"responseBody" => req.get("$returns").get("body"),
-				If(json::valid(req.get("$returns").get("body"))) => obj! {
-					"response" => json::unmarshal(req.get("$returns").get("body")),
+				"responseBody" => req.get(["$returns", "body"]),
+				If(json::valid(req.get(["$returns", "body"]))) => obj! {
+					"response" => json::unmarshal(req.get(["$returns", "body"])),
 				},
 			},
 		}.into(),

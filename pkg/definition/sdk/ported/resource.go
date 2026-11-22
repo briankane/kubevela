@@ -58,7 +58,7 @@ func Resource() ([]byte, error) {
 			{sdk.Let("lim"), sdk.P("limits")},
 			{sdk.Let("both"), sdk.Obj{
 				{"resources", sdk.Obj{
-					{sdk.If(sdk.And(sdk.And(sdk.And(c.IsSet(), m.IsSet()), sdk.Not(req.IsSet())), sdk.Not(lim.IsSet()))), sdk.Obj{
+					{sdk.If(sdk.And(sdk.And(sdk.And(c.IsSet(), m.IsSet()), req.IsUnset()), lim.IsUnset())), sdk.Obj{
 						{sdk.Doc("requests"), sdk.PatchStrategy("retainKeys")},
 						{"requests", sdk.Obj{
 							{"cpu", c},
@@ -90,7 +90,7 @@ func Resource() ([]byte, error) {
 			// the other. It is a patch of its own because CUE carries a field's
 			// patch-strategy comment from every branch that declares it, taken or not,
 			// and retainKeys would drop the other.
-			{sdk.Let("onlyOne"), sdk.And(sdk.And(sdk.Ne(c.IsSet(), m.IsSet()), sdk.Not(req.IsSet())), sdk.Not(lim.IsSet()))},
+			{sdk.Let("onlyOne"), sdk.And(sdk.And(sdk.Ne(c.IsSet(), m.IsSet()), req.IsUnset()), lim.IsUnset())},
 			// retainKeys on a scalar replaces it in place, where a plain patch would conflict.
 			{sdk.Let("one"), sdk.Obj{
 				{sdk.If(c.IsSet()), sdk.Obj{
@@ -136,8 +136,8 @@ func Resource() ([]byte, error) {
 			}).Describe("Specify the resources in limits").Optional()},
 		}),
 		Patch: sdk.Obj{
-			{sdk.If(ctx.Get("output").Get("spec").IsSet()), sdk.Obj{
-				{sdk.If(ctx.Get("output").Get("spec").Get("template").IsSet()), sdk.Obj{
+			{sdk.If(ctx.Get("output", "spec").IsSet()), sdk.Obj{
+				{sdk.If(ctx.Get("output", "spec", "template").IsSet()), sdk.Obj{
 					{"spec", sdk.Obj{
 						{"template", sdk.Obj{
 							{"spec", sdk.Obj{
@@ -149,7 +149,7 @@ func Resource() ([]byte, error) {
 						}},
 					}},
 				}},
-				{sdk.If(ctx.Get("output").Get("spec").Get("jobTemplate").IsSet()), sdk.Obj{
+				{sdk.If(ctx.Get("output", "spec", "jobTemplate").IsSet()), sdk.Obj{
 					{"spec", sdk.Obj{
 						{"jobTemplate", sdk.Obj{
 							{"spec", sdk.Obj{

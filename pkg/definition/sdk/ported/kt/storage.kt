@@ -158,10 +158,10 @@ fun storage(): String = defineTrait(
 		Let("envKeys") to list.concat(arr(
 			arr(
 				listFor(configMaps, { v__ -> onlyIf(v__["mountToEnv"].isSet(), arr(
-						v__["mountToEnv"]["envName"],
+						v__["mountToEnv", "envName"],
 						"configMapKeyRef",
 						v__["name"],
-						v__["mountToEnv"]["configMapKey"],
+						v__["mountToEnv", "configMapKey"],
 					)) }),
 			),
 			arr(
@@ -174,10 +174,10 @@ fun storage(): String = defineTrait(
 			),
 			arr(
 				listFor(secrets, { v__ -> onlyIf(v__["mountToEnv"].isSet(), arr(
-						v__["mountToEnv"]["envName"],
+						v__["mountToEnv", "envName"],
 						"secretKeyRef",
 						v__["name"],
-						v__["mountToEnv"]["secretKey"],
+						v__["mountToEnv", "secretKey"],
 					)) }),
 			),
 			arr(
@@ -329,13 +329,13 @@ fun storage(): String = defineTrait(
 								)) }),
 							"resources" to obj(
 								"requests" to obj(
-									"storage" to orElse(v__["resources"]["requests"]["storage"], "8Gi"),
+									"storage" to orElse(v__["resources", "requests", "storage"], "8Gi"),
 								),
 							),
-							If(v__["resources"]["limits"]["storage"].isSet()) to obj(
+							If(v__["resources", "limits", "storage"].isSet()) to obj(
 								"resources" to obj(
 									"limits" to obj(
-										"storage" to v__["resources"]["limits"]["storage"],
+										"storage" to v__["resources", "limits", "storage"],
 									),
 								),
 							),

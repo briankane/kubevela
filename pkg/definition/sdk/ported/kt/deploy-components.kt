@@ -34,7 +34,7 @@ fun deployComponents(): String = defineWorkflowStep(
 	run = obj(
 		"components" to OamLoadComponets,
 		// Iterating (not an indexed lookup) avoids evaluating before "components" resolves.
-		loadedNames to listForKV(components["\$returns"]["value"], { name, _ -> name }),
+		loadedNames to listForKV(components["\$returns", "value"], { name, _ -> name }),
 		missingComponents to listFor(p("components"), { entry -> onlyIf(not(list.contains(loadedNames, entry["name"])), entry["name"]) }),
 		If(gt(len(missingComponents), 0)) to obj(
 			"validateComponents" to call(BuiltinFail, BuiltinFailParams(
@@ -43,14 +43,14 @@ fun deployComponents(): String = defineWorkflowStep(
 		),
 		If(eq(len(missingComponents), 0)) to obj(
 			"deploy" to obj(
-				embed() to objForKV(components["\$returns"]["value"], { name, comp -> obj(
+				embed() to objForKV(components["\$returns", "value"], { name, comp -> obj(
 						embed() to objFor(p("components"), { entry -> onlyIf(eq(entry["name"], name), obj(
 								key(fmt("{}", name)) to obj(
 									"placements" to call(MulticlusterGetPlacementsFromTopologyPolicies, MulticlusterGetPlacementsFromTopologyPoliciesParams(
 										policies = entry["policies"],
 									)),
 									"apply" to obj(
-										embed() to objFor(placements["\$returns"]["placements"], { p_ -> obj(
+										embed() to objFor(placements["\$returns", "placements"], { p_ -> obj(
 												key(fmt("{}-{}", p_["cluster"], p_["namespace"])) to call(OamApplyComponent, OamApplyComponentParams(
 													value = comp,
 													cluster = p_["cluster"],

@@ -49,7 +49,7 @@ pub fn vela_addon() -> String {
 				}.into(),
 				..Default::default()
 			}),
-			items => one_of!(arr![]).default(apps.get("$returns").get("items")),
+			items => one_of!(arr![]).default(apps.get(["$returns", "items"])),
 			found => gt(len(items.clone()), 0),
 			"output" => obj! {
 				"installed" => found.clone(),

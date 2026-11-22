@@ -86,7 +86,7 @@ pub fn vela_app() -> String {
 				})),
 				..Default::default()
 			}),
-			status => one_of!(obj! {}).default(app.get("$returns").get("status")),
+			status => one_of!(obj! {}).default(app.get(["$returns", "status"])),
 			services => one_of!(arr![]).default(status.get("services")),
 			placed => list_for(services.clone(), |s| obj! {
 					"name" => s.get("name"),
@@ -113,16 +113,16 @@ pub fn vela_app() -> String {
 				"phase" => one_of!("unknown").default(status.get("status")),
 				"healthy" => and(gt(len(services.clone()), 0), eq(len(list_for(services.clone(), |s| only_if(not(s.get("healthy")), s.clone()))), 0)),
 				If(status.get("latestRevision").is_set()) => obj! {
-					"revision" => status.get("latestRevision").get("name"),
+					"revision" => status.get(["latestRevision", "name"]),
 				},
 				If(status.get("workflow").is_set()) => obj! {
 					"workflow" => obj! {
-						"mode" => one_of!("").default(status.get("workflow").get("mode")),
-						"phase" => one_of!("unknown").default(status.get("workflow").get("status")),
-						"suspend" => one_of!(false).default(status.get("workflow").get("suspend")),
-						"terminated" => one_of!(false).default(status.get("workflow").get("terminated")),
-						"finished" => one_of!(false).default(status.get("workflow").get("finished")),
-						"message" => one_of!("").default(status.get("workflow").get("message")),
+						"mode" => one_of!("").default(status.get(["workflow", "mode"])),
+						"phase" => one_of!("unknown").default(status.get(["workflow", "status"])),
+						"suspend" => one_of!(false).default(status.get(["workflow", "suspend"])),
+						"terminated" => one_of!(false).default(status.get(["workflow", "terminated"])),
+						"finished" => one_of!(false).default(status.get(["workflow", "finished"])),
+						"message" => one_of!("").default(status.get(["workflow", "message"])),
 					},
 				},
 				"components" => names.clone(),

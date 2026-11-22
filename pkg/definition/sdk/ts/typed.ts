@@ -22,6 +22,8 @@ interface Ops<T> {
   ne(other: Expr<T>): Ref<boolean>;
   /** isSet is whether the value is set. */
   isSet(): Ref<boolean>;
+  /** isUnset is whether the value is not set. */
+  isUnset(): Ref<boolean>;
   /** map builds a value from this one, present only when this one is set. */
   map<U>(fn: (v: Ref<NonNullable<T>>) => U): U;
 }
@@ -85,6 +87,7 @@ function ref<T>(path: string, optional = false): Ref<T> {
     or: (o: unknown) => ref(`(${path} || ${cueOf(o)})`),
     not: () => ref(`!(${path})`),
     isSet: () => ref(`(${path} != _|_)`),
+    isUnset: () => ref(`(${path} == _|_)`),
     map: (fn: (v: unknown) => object) => {
       const built = fn(ref(path));
       Object.defineProperty(built, WHEN, { value: `${path} != _|_` });

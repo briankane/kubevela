@@ -80,7 +80,7 @@ pub fn vela_component() -> String {
 				..Default::default()
 			}),
 			cluster => one_of!("local").default(p("cluster")),
-			services => one_of!(arr![]).default(app.get("$returns").get("status").get("services")),
+			services => one_of!(arr![]).default(app.get(["$returns", "status", "services"])),
 			named => list_for(services.clone(), |s| only_if(eq(s.get("name"), p("component")), obj! {
 					"cluster" => field!(all!(clusterOf.clone(), obj! {
 						service => s.clone(),

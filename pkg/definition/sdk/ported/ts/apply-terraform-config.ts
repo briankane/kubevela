@@ -1,5 +1,5 @@
 // apply-terraform-config, generated from its CUE by structured.GenerateSDK.
-import { all, and, at, call, closed, context, decl, def, Doc, embed, eq, field, fmt, If, key, local, not, objectType, objFor, oneOf, onlyIf, optional, paramOf, paramRefs, stringType, t, usage } from "../../ts/typed";
+import { all, and, at, call, closed, context, decl, def, Doc, embed, eq, field, fmt, If, key, local, objectType, objFor, oneOf, onlyIf, optional, paramOf, paramRefs, stringType, t, usage } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
 import { builtin, kube } from "../../ts/providers";
 
@@ -42,7 +42,7 @@ console.log(defineWorkflowStep({
 		"forceDelete": t.bool().describe("forceDelete will force delete Configuration no matter which state it is or whether it has provisioned some resources").default(false),
 	}),
 	run: {
-		[If(and(not(p.source.hcl.isSet()), not(p.source.remote.isSet())))]: {
+		[If(and(p.source.hcl.isUnset(), p.source.remote.isUnset()))]: {
 			validateParams: call(builtin.Fail, {
 				message: "source is required: set source.hcl, or source.remote with an optional source.path",
 			}),

@@ -42,7 +42,7 @@ fun applyTerraformConfig(): String = defineWorkflowStep(
 		"forceDelete" to t.bool().describe("forceDelete will force delete Configuration no matter which state it is or whether it has provisioned some resources").default(false),
 	)),
 	run = obj(
-		If(and(not(p("source")["hcl"].isSet()), not(p("source")["remote"].isSet()))) to obj(
+		If(and(p("source")["hcl"].isUnset(), p("source")["remote"].isUnset())) to obj(
 			"validateParams" to call(BuiltinFail, BuiltinFailParams(
 				message = v<String>("source is required: set source.hcl, or source.remote with an optional source.path"),
 			)),
@@ -78,10 +78,10 @@ fun applyTerraformConfig(): String = defineWorkflowStep(
 			)),
 		)),
 		"check" to all(BuiltinConditionalWait, obj(
-			If(apply["\$returns"]["value"]["status"].isSet()) to obj(
-				If(apply["\$returns"]["value"]["status"]["apply"].isSet()) to obj(
+			If(apply["\$returns", "value", "status"].isSet()) to obj(
+				If(apply["\$returns", "value", "status", "apply"].isSet()) to obj(
 					"\$params" to obj(
-						"continue" to eq(apply["\$returns"]["value"]["status"]["apply"]["state"], "Available"),
+						"continue" to eq(apply["\$returns", "value", "status", "apply", "state"], "Available"),
 					),
 				),
 			),

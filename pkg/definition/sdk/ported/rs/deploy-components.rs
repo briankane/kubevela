@@ -32,7 +32,7 @@ pub fn deploy_components() -> String {
 		run: obj! {
 			"components" => OAM_LOAD_COMPONETS,
 			// Iterating (not an indexed lookup) avoids evaluating before "components" resolves.
-			loadedNames => list_for_kv(components.get("$returns").get("value"), |name, _| name.clone()),
+			loadedNames => list_for_kv(components.get(["$returns", "value"]), |name, _| name.clone()),
 			missingComponents => list_for(p("components"), |entry| only_if(not(list::contains(loadedNames.clone(), entry.get("name"))), entry.get("name"))),
 			If(gt(len(missingComponents.clone()), 0)) => obj! {
 				"validateComponents" => call(BUILTIN_FAIL, BuiltinFailParams {
@@ -42,7 +42,7 @@ pub fn deploy_components() -> String {
 			},
 			If(eq(len(missingComponents.clone()), 0)) => obj! {
 				"deploy" => obj! {
-					embed() => obj_for_kv(components.get("$returns").get("value"), |name, comp| obj! {
+					embed() => obj_for_kv(components.get(["$returns", "value"]), |name, comp| obj! {
 							embed() => obj_for(p("components"), |entry| only_if(eq(entry.get("name"), name.clone()), obj! {
 									key(fmt!("{}", name.clone())) => obj! {
 										"placements" => call(MULTICLUSTER_GET_PLACEMENTS_FROM_TOPOLOGY_POLICIES, MulticlusterGetPlacementsFromTopologyPoliciesParams {
@@ -50,7 +50,7 @@ pub fn deploy_components() -> String {
 											..Default::default()
 										}),
 										"apply" => obj! {
-											embed() => obj_for(placements.get("$returns").get("placements"), |p_| obj! {
+											embed() => obj_for(placements.get(["$returns", "placements"]), |p_| obj! {
 													key(fmt!("{}-{}", p_.get("cluster"), p_.get("namespace"))) => call(OAM_APPLY_COMPONENT, OamApplyComponentParams {
 														value: comp.clone().into(),
 														cluster: p_.get("cluster").into(),

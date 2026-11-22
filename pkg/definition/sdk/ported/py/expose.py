@@ -1,7 +1,7 @@
 """expose, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import enum, fmt, integer, list_of
 from vela_definitions.define import (Doc, If, LABEL_APP_COMPONENT, Let, add, and_, at, context, decl, eq, field,
-                                     first_of, hidden, int_type, list_for, list_type, local, map_type, ne, not_, one_of,
+                                     first_of, hidden, int_type, list_for, list_type, local, map_type, ne, one_of,
                                      only_if, optional, or_, or_else, param_of, param_refs, string_type, usage)
 from vela_definitions.roles import define_trait
 from vela_definitions.kinds import service
@@ -46,7 +46,7 @@ print(define_trait(
 					"annotations": p.annotations,
 				},
 				"spec": {
-					If(not_(p.matchLabels.is_set())): {
+					If(p.matchLabels.is_unset()): {
 						"selector": {
 							LABEL_APP_COMPONENT: ctx.name,
 						},
@@ -55,7 +55,7 @@ print(define_trait(
 						"selector": p.matchLabels,
 					},
 					If(p.port.is_set()): {
-						If(not_(p.ports.is_set())): {
+						If(p.ports.is_unset()): {
 							"ports": list_for(p.port, lambda p_: {
 									"name": add("port-", strconv.format_int(p_, 10)),
 									"port": p_,
@@ -70,7 +70,7 @@ print(define_trait(
 								If(v.name.is_set()): {
 									"name": v.name,
 								},
-								If(not_(v.name.is_set())): {
+								If(v.name.is_unset()): {
 									name: add("port-", strconv.format_int(v.port, 10)),
 									"name": string_type.default(name),
 									If(ne(v.protocol, "TCP")): {

@@ -132,13 +132,33 @@ value_from!(&str, String, bool, i32, i64, f64);
 pub struct Cue(pub String);
 
 impl Cue {
-    /// get reads the field key.
-    pub fn get(&self, key: &str) -> Cue {
-        Cue(selector(&self.0, key))
+    /// get reads the field at keys: one key, or an array of them, one inside
+    /// the next: get(["spec", "template"]).
+    pub fn get(&self, keys: impl Keys) -> Cue {
+        Cue(keys.keys().iter().fold(self.0.clone(), |p, k| selector(&p, k)))
     }
     /// is_set is whether the value is set.
     pub fn is_set(&self) -> Cue {
         Cue(format!("({} != _|_)", self.0))
+    }
+    /// is_unset is whether the value is not set.
+    pub fn is_unset(&self) -> Cue {
+        Cue(format!("({} == _|_)", self.0))
+    }
+}
+
+/// Keys is the path get reads: one key, or an array of them.
+pub trait Keys {
+    fn keys(&self) -> Vec<&str>;
+}
+impl Keys for &str {
+    fn keys(&self) -> Vec<&str> {
+        vec![self]
+    }
+}
+impl<const N: usize> Keys for [&str; N] {
+    fn keys(&self) -> Vec<&str> {
+        self.to_vec()
     }
 }
 
@@ -172,6 +192,10 @@ impl<T> Ref<T> {
     /// is_set is whether the value is set.
     pub fn is_set(&self) -> Ref<bool> {
         Ref::new(format!("({} != _|_)", self.cue))
+    }
+    /// is_unset is whether the value is not set.
+    pub fn is_unset(&self) -> Ref<bool> {
+        Ref::new(format!("({} == _|_)", self.cue))
     }
 }
 

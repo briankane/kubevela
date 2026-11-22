@@ -37,7 +37,7 @@ pub fn resource() -> String {
 			Let("lim") => p("limits"),
 			Let("both") => obj! {
 				"resources" => obj! {
-					If(and(and(and(c.clone().is_set(), m.clone().is_set()), not(req.clone().is_set())), not(lim.clone().is_set()))) => obj! {
+					If(and(and(and(c.clone().is_set(), m.clone().is_set()), req.clone().is_unset()), lim.clone().is_unset())) => obj! {
 						Doc("requests") => patch_strategy("retainKeys"),
 						"requests" => obj! {
 							"cpu" => c.clone(),
@@ -69,7 +69,7 @@ pub fn resource() -> String {
 			// the other. It is a patch of its own because CUE carries a field's
 			// patch-strategy comment from every branch that declares it, taken or not,
 			// and retainKeys would drop the other.
-			Let("onlyOne") => and(and(ne(c.clone().is_set(), m.clone().is_set()), not(req.clone().is_set())), not(lim.clone().is_set())),
+			Let("onlyOne") => and(and(ne(c.clone().is_set(), m.clone().is_set()), req.clone().is_unset()), lim.clone().is_unset()),
 			// retainKeys on a scalar replaces it in place, where a plain patch would conflict.
 			Let("one") => obj! {
 				If(c.clone().is_set()) => obj! {
@@ -115,8 +115,8 @@ pub fn resource() -> String {
 		}).describe("Specify the resources in limits").optional(),
 		}).into(),
 		patch: obj! {
-			If(ctx().get("output").get("spec").is_set()) => obj! {
-				If(ctx().get("output").get("spec").get("template").is_set()) => obj! {
+			If(ctx().get(["output", "spec"]).is_set()) => obj! {
+				If(ctx().get(["output", "spec", "template"]).is_set()) => obj! {
 					"spec" => obj! {
 						"template" => obj! {
 							"spec" => obj! {
@@ -128,7 +128,7 @@ pub fn resource() -> String {
 						},
 					},
 				},
-				If(ctx().get("output").get("spec").get("jobTemplate").is_set()) => obj! {
+				If(ctx().get(["output", "spec", "jobTemplate"]).is_set()) => obj! {
 					"spec" => obj! {
 						"jobTemplate" => obj! {
 							"spec" => obj! {

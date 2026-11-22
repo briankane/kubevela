@@ -52,7 +52,7 @@ func DeployComponents() ([]byte, error) {
 		Run: sdk.Obj{
 			{"components", sdk.OamLoadComponets},
 			// Iterating (not an indexed lookup) avoids evaluating before "components" resolves.
-			{loadedNames, sdk.ListForKV(components.Get("$returns").Get("value"), func(name, _ sdk.Dyn) any {
+			{loadedNames, sdk.ListForKV(components.Get("$returns", "value"), func(name, _ sdk.Dyn) any {
 				return name
 			})},
 			{missingComponents, sdk.ListFor(sdk.P("components"), func(entry sdk.Dyn) any {
@@ -65,7 +65,7 @@ func DeployComponents() ([]byte, error) {
 			}},
 			{sdk.If(sdk.Eq(sdk.Len(missingComponents), 0)), sdk.Obj{
 				{"deploy", sdk.Obj{
-					{sdk.Embed(), sdk.ObjForKV(components.Get("$returns").Get("value"), func(name, comp sdk.Dyn) any {
+					{sdk.Embed(), sdk.ObjForKV(components.Get("$returns", "value"), func(name, comp sdk.Dyn) any {
 						return sdk.Obj{
 							{sdk.Embed(), sdk.ObjFor(sdk.P("components"), func(entry sdk.Dyn) any {
 								return sdk.OnlyIf(sdk.Eq(entry.Get("name"), name), sdk.Obj{
@@ -74,7 +74,7 @@ func DeployComponents() ([]byte, error) {
 											Policies: sdk.As[[]string](entry.Get("policies")),
 										})},
 										{"apply", sdk.Obj{
-											{sdk.Embed(), sdk.ObjFor(placements.Get("$returns").Get("placements"), func(p_ sdk.Dyn) any {
+											{sdk.Embed(), sdk.ObjFor(placements.Get("$returns", "placements"), func(p_ sdk.Dyn) any {
 												return sdk.Obj{
 													{sdk.Key(sdk.Fmt("%v-%v", p_.Get("cluster"), p_.Get("namespace"))), sdk.Call(sdk.OamApplyComponent, sdk.OamApplyComponentParams{
 														Value:     sdk.As[map[string]any](comp),

@@ -36,7 +36,7 @@ func Hostalias() ([]byte, error) {
 			// each IP appears once, in order: the pod's aliases first, then the trait's, with every hostname listed once.
 			// The patch is checked without context, so its values reach the pod's aliases only through loop variables.
 			{sdk.Let("aliases"), sdk.P("hostAliases")},
-			{sdk.Let("existing"), sdk.OrElse(ctx.Get("output").Get("spec").Get("template").Get("spec").Get("hostAliases"), sdk.Arr{})},
+			{sdk.Let("existing"), sdk.OrElse(ctx.Get("output", "spec", "template", "spec", "hostAliases"), sdk.Arr{})},
 			{sdk.Let("existingIPs"), sdk.ListFor(existing, func(e sdk.Dyn) any {
 				return e.Get("ip")
 			})},
@@ -56,7 +56,7 @@ func Hostalias() ([]byte, error) {
 			})).Describe("Specify the hostAliases to add")},
 		}),
 		Errors: sdk.ListFor(aliases, func(a sdk.Dyn) any {
-			return sdk.OnlyIf(sdk.Not(a.Get("ip").IsSet()), sdk.Fmt("a host alias needs an ip: %v", sdk.Strings.Join(a.Get("hostnames"), ", ")))
+			return sdk.OnlyIf(a.Get("ip").IsUnset(), sdk.Fmt("a host alias needs an ip: %v", sdk.Strings.Join(a.Get("hostnames"), ", ")))
 		}),
 		Patch: sdk.Obj{
 			{"spec", sdk.Obj{

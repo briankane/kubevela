@@ -25,10 +25,10 @@ fun velaCli(): String = defineWorkflowStep(
 		succeeded to obj(
 			job_ to anyType,
 			embed() to all(BuiltinConditionalWait, obj(
-				If(job_["\$returns"]["value"]["status"].isSet()) to obj(
-					If(job_["\$returns"]["value"]["status"]["succeeded"].isSet()) to obj(
+				If(job_["\$returns", "value", "status"].isSet()) to obj(
+					If(job_["\$returns", "value", "status", "succeeded"].isSet()) to obj(
 						"\$params" to obj(
-							"continue" to gt(job_["\$returns"]["value"]["status"]["succeeded"], 0),
+							"continue" to gt(job_["\$returns", "value", "status", "succeeded"], 0),
 						),
 					),
 				),
@@ -120,7 +120,7 @@ fun velaCli(): String = defineWorkflowStep(
 						ignore to true,
 					)) }),
 				embed() to vi,
-			) }), { val_ -> onlyIf(not(val_["_ignore"].isSet()), val_) }),
+			) }), { val_ -> onlyIf(val_["_ignore"].isUnset(), val_) }),
 		// The Job runs as this account in the Application's namespace. Without it the Job creates no
 		// pod and never finishes, so the step fails at once instead. Any other read error (a requester
 		// who may not get service accounts) leaves the check to the Job itself.
@@ -133,8 +133,8 @@ fun velaCli(): String = defineWorkflowStep(
 			))),
 		)),
 		"noAccount" to obj(
-			If(account["\$returns"]["err"].isSet()) to obj(
-				If(strings.contains(account["\$returns"]["err"], "not found")) to obj(
+			If(account["\$returns", "err"].isSet()) to obj(
+				If(strings.contains(account["\$returns", "err"], "not found")) to obj(
 					"breakWorkflow" to call(BuiltinFail, BuiltinFailParams(
 						message = As<String>(fmt("service account {} not found in namespace {}: the vela-cli Job runs as it", p("serviceAccountName"), ctx["namespace"])),
 					)),
@@ -176,9 +176,9 @@ fun velaCli(): String = defineWorkflowStep(
 		)),
 		"log" to stepLog,
 		"fail" to obj(
-			If(job__["\$returns"]["value"]["status"].isSet()) to obj(
-				If(job__["\$returns"]["value"]["status"]["failed"].isSet()) to obj(
-					If(gt(job__["\$returns"]["value"]["status"]["failed"], 2)) to obj(
+			If(job__["\$returns", "value", "status"].isSet()) to obj(
+				If(job__["\$returns", "value", "status", "failed"].isSet()) to obj(
+					If(gt(job__["\$returns", "value", "status", "failed"], 2)) to obj(
 						"breakWorkflow" to call(BuiltinFail, BuiltinFailParams(
 							message = v<String>("failed to execute vela command"),
 						)),

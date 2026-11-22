@@ -43,15 +43,15 @@ fun httpGet(): String = defineSource(
 				"url" to p("url"),
 			),
 		)),
-		status to res["\$returns"]["statusCode"],
+		status to res["\$returns", "statusCode"],
 		"errs" to arr(
 			onlyIf(or(lt(status, 200), gt(status, 299)), fmt("GET {} returned {}", p("url"), status)),
 		),
-		contentType to oneOf("").default(strings.toLower(at(at(res["\$returns"]["header"], "Content-Type"), 0))),
+		contentType to oneOf("").default(strings.toLower(at(at(res["\$returns", "header"], "Content-Type"), 0))),
 		"output" to obj(
 			"statusCode" to status,
 			"content" to field(all(decoded, obj(
-				text to oneOf("").default(res["\$returns"]["body"]),
+				text to oneOf("").default(res["\$returns", "body"]),
 				json_ to strings.contains(contentType, "json"),
 				yaml_ to or(strings.contains(contentType, "yaml"), strings.contains(contentType, "yml")),
 			)), "out"),

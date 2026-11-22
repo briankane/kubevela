@@ -79,7 +79,7 @@ func BuildPushImage() ([]byte, error) {
 					{"address", sdk.Strings.TrimPrefix(build.Get("git"), "git://")},
 					{"value", sdk.Fmt("git://%v#refs/heads/%v", address, build.Get("branch"))},
 				}},
-				{sdk.If(sdk.Not(build.Get("git").IsSet())), sdk.Obj{
+				{sdk.If(build.Get("git").IsUnset()), sdk.Obj{
 					{"value", build},
 				}},
 			}},
@@ -109,7 +109,7 @@ func BuildPushImage() ([]byte, error) {
 										{"volumeMounts", sdk.Arr{
 											sdk.Obj{
 												{"mountPath", "/kaniko/.docker/"},
-												{"name", creds.Get("image").Get("name")},
+												{"name", creds.Get("image", "name")},
 											},
 										}},
 									}},
@@ -119,8 +119,8 @@ func BuildPushImage() ([]byte, error) {
 												{"name", "GIT_TOKEN"},
 												{"valueFrom", sdk.Obj{
 													{"secretKeyRef", sdk.Obj{
-														{"key", creds.Get("git").Get("key")},
-														{"name", creds.Get("git").Get("name")},
+														{"key", creds.Get("git", "key")},
+														{"name", creds.Get("git", "name")},
 													}},
 												}},
 											},
@@ -133,16 +133,16 @@ func BuildPushImage() ([]byte, error) {
 							{sdk.If(creds.Get("image").IsSet()), sdk.Obj{
 								{"volumes", sdk.Arr{
 									sdk.Obj{
-										{"name", creds.Get("image").Get("name")},
+										{"name", creds.Get("image", "name")},
 										{"secret", sdk.Obj{
 											{"defaultMode", 420},
 											{"items", sdk.Arr{
 												sdk.Obj{
-													{"key", creds.Get("image").Get("key")},
+													{"key", creds.Get("image", "key")},
 													{"path", "config.json"},
 												},
 											}},
-											{"secretName", creds.Get("image").Get("name")},
+											{"secretName", creds.Get("image", "name")},
 										}},
 									},
 								}},
@@ -171,9 +171,9 @@ func BuildPushImage() ([]byte, error) {
 				})),
 			})},
 			{"wait", sdk.All(sdk.BuiltinConditionalWait, sdk.Obj{
-				{sdk.If(read.Get("$returns").Get("value").Get("status").IsSet()), sdk.Obj{
+				{sdk.If(read.Get("$returns", "value", "status").IsSet()), sdk.Obj{
 					{"$params", sdk.Obj{
-						{"continue", sdk.Eq(read.Get("$returns").Get("value").Get("status").Get("phase"), "Succeeded")},
+						{"continue", sdk.Eq(read.Get("$returns", "value", "status", "phase"), "Succeeded")},
 					}},
 				}},
 			})},

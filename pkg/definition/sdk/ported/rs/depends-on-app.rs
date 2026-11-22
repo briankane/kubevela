@@ -29,7 +29,7 @@ pub fn depends_on_app() -> String {
 			}),
 			// An Application has no status.status until it is first reconciled, and the step waits for it.
 			"load" => obj! {
-				If(dependsOn.get("$returns").get("err").is_set()) => obj! {
+				If(dependsOn.get(["$returns", "err"]).is_set()) => obj! {
 					"configMap" => call(KUBE_READ, KubeReadParams {
 						value: as_val(config_map(obj! {
 							"metadata" => obj! {
@@ -39,19 +39,19 @@ pub fn depends_on_app() -> String {
 						})),
 						..Default::default()
 					}),
-					"template" => at(configMap.get("$returns").get("value").get("data"), "application"),
+					"template" => at(configMap.get(["$returns", "value", "data"]), "application"),
 					"apply" => call(KUBE_APPLY, KubeApplyParams {
 						value: as_val(yaml::unmarshal(template.clone())),
 						..Default::default()
 					}),
 					"wait" => call(BUILTIN_CONDITIONAL_WAIT, BuiltinConditionalWaitParams {
-						r#continue: as_val(first_of!(only_if(apply.get("$returns").get("value").get("status").get("status").is_set(), eq(apply.get("$returns").get("value").get("status").get("status"), "running")), false)),
+						r#continue: as_val(first_of!(only_if(apply.get(["$returns", "value", "status", "status"]).is_set(), eq(apply.get(["$returns", "value", "status", "status"]), "running")), false)),
 						..Default::default()
 					}),
 				},
-				If(not(dependsOn.get("$returns").get("err").is_set())) => obj! {
+				If(dependsOn.get(["$returns", "err"]).is_unset()) => obj! {
 					"wait" => call(BUILTIN_CONDITIONAL_WAIT, BuiltinConditionalWaitParams {
-						r#continue: as_val(first_of!(only_if(dependsOn.get("$returns").get("value").get("status").get("status").is_set(), eq(dependsOn.get("$returns").get("value").get("status").get("status"), "running")), false)),
+						r#continue: as_val(first_of!(only_if(dependsOn.get(["$returns", "value", "status", "status"]).is_set(), eq(dependsOn.get(["$returns", "value", "status", "status"]), "running")), false)),
 						..Default::default()
 					}),
 				},

@@ -125,7 +125,7 @@ print(define_trait(
 			embed(): obj_for(passed, lambda k: only_if(at(given, k).is_set(), {
 					key(k): at(given, k),
 				})),
-			If(not_(given.affinity.is_set())): {
+			If(given.affinity.is_unset()): {
 				If(given.podAffinity.is_set()): {
 					"affinity": {
 						"podAffinity": all_of(podAffinity, {
@@ -178,7 +178,7 @@ print(define_trait(
 						If(k.operator.is_set()): {
 							"operator": fmt("{}", k.operator),
 						},
-						If(not_(k.operator.is_set())): {
+						If(k.operator.is_unset()): {
 							"operator": "equal",
 						},
 					}),
@@ -281,7 +281,7 @@ print(define_trait(
 														},
 													},
 												},
-												If(and_(or_(or_(not_(o.spec.is_set()), not_(o.spec.template.is_set())), not_(o.spec.template.spec.is_set())), or_(or_(or_(or_(not_(o.spec.is_set()), not_(o.spec.jobTemplate.is_set())), not_(o.spec.jobTemplate.spec.is_set())), not_(o.spec.jobTemplate.spec.template.is_set())), not_(o.spec.jobTemplate.spec.template.spec.is_set())))): {
+												If(and_(or_(or_(o.spec.is_unset(), o.spec.template.is_unset()), o.spec.template.spec.is_unset()), or_(or_(or_(or_(o.spec.is_unset(), o.spec.jobTemplate.is_unset()), o.spec.jobTemplate.spec.is_unset()), o.spec.jobTemplate.spec.template.is_unset()), o.spec.jobTemplate.spec.template.spec.is_unset()))): {
 													embed(): o,
 												},
 											}),

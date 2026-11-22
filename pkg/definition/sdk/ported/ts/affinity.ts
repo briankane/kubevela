@@ -121,7 +121,7 @@ console.log(defineTrait({
 			[embed()]: objFor(passed, (k) => onlyIf(at(given, k).isSet(), {
 					[key(k)]: at(given, k),
 				})),
-			[If(not(given.affinity.isSet()))]: {
+			[If(given.affinity.isUnset())]: {
 				[If(given.podAffinity.isSet())]: {
 					affinity: {
 						podAffinity: all(podAffinity, {
@@ -174,7 +174,7 @@ console.log(defineTrait({
 						[If(k.operator.isSet())]: {
 							operator: fmt`${k.operator}`,
 						},
-						[If(not(k.operator.isSet()))]: {
+						[If(k.operator.isUnset())]: {
 							operator: "equal",
 						},
 					})),
@@ -277,7 +277,7 @@ console.log(defineTrait({
 														},
 													},
 												},
-												[If(and(or(or(not(o.spec.isSet()), not(o.spec.template.isSet())), not(o.spec.template.spec.isSet())), or(or(or(or(not(o.spec.isSet()), not(o.spec.jobTemplate.isSet())), not(o.spec.jobTemplate.spec.isSet())), not(o.spec.jobTemplate.spec.template.isSet())), not(o.spec.jobTemplate.spec.template.spec.isSet()))))]: {
+												[If(and(or(or(o.spec.isUnset(), o.spec.template.isUnset()), o.spec.template.spec.isUnset()), or(or(or(or(o.spec.isUnset(), o.spec.jobTemplate.isUnset()), o.spec.jobTemplate.spec.isUnset()), o.spec.jobTemplate.spec.template.isUnset()), o.spec.jobTemplate.spec.template.spec.isUnset())))]: {
 													[embed()]: o,
 												},
 											})),

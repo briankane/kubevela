@@ -56,7 +56,7 @@ pub fn apply_deployment() -> String {
 				..Default::default()
 			}),
 			// Kubernetes omits readyReplicas while it is zero.
-			Let("readyReplicas") => or_else(output.get("$returns").get("value").get("status").get("readyReplicas"), 0),
+			Let("readyReplicas") => or_else(output.get(["$returns", "value", "status", "readyReplicas"]), 0),
 			"wait" => call(BUILTIN_CONDITIONAL_WAIT, BuiltinConditionalWaitParams {
 				r#continue: as_val(eq(readyReplicas.clone(), p("replicas"))),
 				..Default::default()

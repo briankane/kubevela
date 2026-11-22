@@ -38,10 +38,10 @@ func RestartWorkflow() ([]byte, error) {
 			{succeeded, sdk.Obj{
 				{job, sdk.AnyType},
 				{sdk.Embed(), sdk.All(sdk.BuiltinConditionalWait, sdk.Obj{
-					{sdk.If(job.Get("$returns").Get("value").Get("status").IsSet()), sdk.Obj{
-						{sdk.If(job.Get("$returns").Get("value").Get("status").Get("succeeded").IsSet()), sdk.Obj{
+					{sdk.If(job.Get("$returns", "value", "status").IsSet()), sdk.Obj{
+						{sdk.If(job.Get("$returns", "value", "status", "succeeded").IsSet()), sdk.Obj{
 							{"$params", sdk.Obj{
-								{"continue", sdk.Gt(job.Get("$returns").Get("value").Get("status").Get("succeeded"), 0)},
+								{"continue", sdk.Gt(job.Get("$returns", "value", "status", "succeeded"), 0)},
 							}},
 						}},
 					}},

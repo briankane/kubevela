@@ -1,6 +1,6 @@
 """notification, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.define import (Doc, If, Let, NULL, all_of, and_, any_type, at, bool_type, call, closed, context,
-                                     decl, def_, embed, int_type, list_type, local, not_, object_type, one_of, open_,
+                                     decl, def_, embed, int_type, list_type, local, object_type, one_of, open_,
                                      optional, param_of, param_refs, string_type, usage)
 from vela_definitions.roles import define_workflow_step
 from vela_definitions.kinds import secret
@@ -88,7 +88,7 @@ print(define_workflow_step(
 					request=req,
 				)),
 			},
-			If(and_(url.secretRef.is_set(), not_(url.value.is_set()))): {
+			If(and_(url.secretRef.is_set(), url.value.is_unset())): {
 				"secret": all_of(secretString, {
 					ref: url.secretRef,
 				}),
@@ -316,7 +316,7 @@ print(define_workflow_step(
 						}),
 					}),
 				},
-				If(and_(pw.secretRef.is_set(), not_(pw.value.is_set()))): {
+				If(and_(pw.secretRef.is_set(), pw.value.is_unset())): {
 					"secret": all_of(secretString, {
 						ref: pw.secretRef,
 					}),

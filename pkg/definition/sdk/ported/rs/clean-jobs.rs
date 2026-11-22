@@ -23,7 +23,7 @@ pub fn clean_jobs() -> String {
 				If(p("labelselector").is_set()) => obj! {
 					"matchingLabels" => p("labelselector"),
 				},
-				If(not(p("labelselector").is_set())) => obj! {
+				If(p("labelselector").is_unset()) => obj! {
 					"matchingLabels" => obj! {
 						"workflow.oam.dev/name" => ctx().get("name"),
 					},

@@ -23,10 +23,10 @@ pub fn vela_cli() -> String {
 			succeeded => obj! {
 				job_ => any_type(),
 				embed() => all!(BUILTIN_CONDITIONAL_WAIT, obj! {
-					If(job_.get("$returns").get("value").get("status").is_set()) => obj! {
-						If(job_.get("$returns").get("value").get("status").get("succeeded").is_set()) => obj! {
+					If(job_.get(["$returns", "value", "status"]).is_set()) => obj! {
+						If(job_.get(["$returns", "value", "status", "succeeded"]).is_set()) => obj! {
 							"$params" => obj! {
-								"continue" => gt(job_.get("$returns").get("value").get("status").get("succeeded"), 0),
+								"continue" => gt(job_.get(["$returns", "value", "status", "succeeded"]), 0),
 							},
 						},
 					},
@@ -119,7 +119,7 @@ pub fn vela_cli() -> String {
 							ignore => true,
 						})),
 					embed() => vi.clone(),
-				}), |val| only_if(not(val.get("_ignore").is_set()), val.clone())),
+				}), |val| only_if(val.get("_ignore").is_unset(), val.clone())),
 			// The Job runs as this account in the Application's namespace. Without it the Job creates no
 			// pod and never finishes, so the step fails at once instead. Any other read error (a requester
 			// who may not get service accounts) leaves the check to the Job itself.
@@ -133,8 +133,8 @@ pub fn vela_cli() -> String {
 				..Default::default()
 			}),
 			"noAccount" => obj! {
-				If(account.get("$returns").get("err").is_set()) => obj! {
-					If(strings::contains(account.get("$returns").get("err"), "not found")) => obj! {
+				If(account.get(["$returns", "err"]).is_set()) => obj! {
+					If(strings::contains(account.get(["$returns", "err"]), "not found")) => obj! {
 						"breakWorkflow" => call(BUILTIN_FAIL, BuiltinFailParams {
 							message: as_val(fmt!("service account {} not found in namespace {}: the vela-cli Job runs as it", p("serviceAccountName"), ctx().get("namespace"))),
 							..Default::default()
@@ -178,9 +178,9 @@ pub fn vela_cli() -> String {
 			}),
 			"log" => stepLog.clone(),
 			"fail" => obj! {
-				If(job__.get("$returns").get("value").get("status").is_set()) => obj! {
-					If(job__.get("$returns").get("value").get("status").get("failed").is_set()) => obj! {
-						If(gt(job__.get("$returns").get("value").get("status").get("failed"), 2)) => obj! {
+				If(job__.get(["$returns", "value", "status"]).is_set()) => obj! {
+					If(job__.get(["$returns", "value", "status", "failed"]).is_set()) => obj! {
+						If(gt(job__.get(["$returns", "value", "status", "failed"]), 2)) => obj! {
 							"breakWorkflow" => call(BUILTIN_FAIL, BuiltinFailParams {
 								message: "failed to execute vela command".into(),
 								..Default::default()

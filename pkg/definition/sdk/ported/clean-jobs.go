@@ -43,7 +43,7 @@ func CleanJobs() ([]byte, error) {
 				{sdk.If(sdk.P("labelselector").IsSet()), sdk.Obj{
 					{"matchingLabels", sdk.P("labelselector")},
 				}},
-				{sdk.If(sdk.Not(sdk.P("labelselector").IsSet())), sdk.Obj{
+				{sdk.If(sdk.P("labelselector").IsUnset()), sdk.Obj{
 					{"matchingLabels", sdk.Obj{
 						{"workflow.oam.dev/name", ctx.Get("name")},
 					}},

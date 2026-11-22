@@ -48,10 +48,10 @@ pub fn webhook() -> String {
 					..Default::default()
 				}),
 				"stringValue" => call(UTIL_CONVERT_STRING, UtilConvertStringParams {
-					bt: as_val(base64::decode(Value::Null, at(read.get("$returns").get("value").get("data"), ref_.get("key")))),
+					bt: as_val(base64::decode(Value::Null, at(read.get(["$returns", "value", "data"]), ref_.get("key")))),
 					..Default::default()
 				}),
-				"str" => stringValue.get("$returns").get("str"),
+				"str" => stringValue.get(["$returns", "str"]),
 			},
 			// #PostJSONTo posts #request, a body of JSON, to a URL given as is or read
 			// from a Secret; opts adds to the request. The body is passed in a struct so
@@ -75,7 +75,7 @@ pub fn webhook() -> String {
 						..Default::default()
 					}),
 				},
-				If(and(url.get("secretRef").is_set(), not(url.get("value").is_set()))) => obj! {
+				If(and(url.get("secretRef").is_set(), url.get("value").is_unset())) => obj! {
 					"secret" => all!(secretString.clone(), obj! {
 						ref_ => url.get("secretRef"),
 					}),
@@ -100,14 +100,14 @@ pub fn webhook() -> String {
 			"timeout" => requestTimeout.clone(),
 		}).into(),
 		run: obj! {
-			If(and(not(p("url").get("value").is_set()), not(p("url").get("secretRef").is_set()))) => obj! {
+			If(and(p("url").get("value").is_unset(), p("url").get("secretRef").is_unset())) => obj! {
 				"validateParams" => call(BUILTIN_FAIL, BuiltinFailParams {
 					message: "url is required: set url.value or url.secretRef".into(),
 					..Default::default()
 				}),
 			},
 			"data" => obj! {
-				If(not(p("data").is_set())) => obj! {
+				If(p("data").is_unset()) => obj! {
 					"read" => call(KUBE_READ, KubeReadParams {
 						value: as_val(application(obj! {
 							"metadata" => obj! {
@@ -117,7 +117,7 @@ pub fn webhook() -> String {
 						})),
 						..Default::default()
 					}),
-					"value" => json::marshal(read.get("$returns").get("value")),
+					"value" => json::marshal(read.get(["$returns", "value"])),
 				},
 				If(p("data").is_set()) => obj! {
 					"value" => json::marshal(p("data")),

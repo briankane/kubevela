@@ -133,12 +133,12 @@ pub fn nocalhost() -> String {
 									},
 									"resources" => obj! {
 										"limits" => obj! {
-											"memory" => p("resources").get("limits").get("memory"),
-											"cpu" => p("resources").get("limits").get("cpu"),
+											"memory" => p("resources").get(["limits", "memory"]),
+											"cpu" => p("resources").get(["limits", "cpu"]),
 										},
 										"requests" => obj! {
-											"memory" => p("resources").get("requests").get("memory"),
-											"cpu" => p("resources").get("requests").get("cpu"),
+											"memory" => p("resources").get(["requests", "memory"]),
+											"cpu" => p("resources").get(["requests", "cpu"]),
 										},
 									},
 									If(p("persistentVolumeDirs").is_set()) => obj! {

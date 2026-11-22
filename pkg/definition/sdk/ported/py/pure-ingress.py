@@ -101,6 +101,6 @@ print(define_trait(
 		Let("lb"): ctx.outputs.ingress.status.loadBalancer,
 		Let("rules"): ctx.outputs.ingress.spec.rules,
 		Let("host"): first_of(only_if(rules.is_set(), only_if(gt(len_(rules), 0), only_if(field(at(rules, 0), "host").is_set(), field(at(rules, 0), "host")))), ""),
-		"message": first_of(only_if(not_(lb.ingress.is_set()), add(add("No loadBalancer found, visiting by using 'vela port-forward ", ctx.appName), " --route'\n")), only_if(lb.ingress.is_set(), only_if(gt(len_(lb.ingress), 0), only_if(field(at(lb.ingress, 0), "ip").is_set(), add(add(add("Visiting URL: ", host), ", IP: "), field(at(lb.ingress, 0), "ip"))))), only_if(lb.ingress.is_set(), only_if(gt(len_(lb.ingress), 0), add("Visiting URL: ", host)))),
+		"message": first_of(only_if(lb.ingress.is_unset(), add(add("No loadBalancer found, visiting by using 'vela port-forward ", ctx.appName), " --route'\n")), only_if(lb.ingress.is_set(), only_if(gt(len_(lb.ingress), 0), only_if(field(at(lb.ingress, 0), "ip").is_set(), add(add(add("Visiting URL: ", host), ", IP: "), field(at(lb.ingress, 0), "ip"))))), only_if(lb.ingress.is_set(), only_if(gt(len_(lb.ingress), 0), add("Visiting URL: ", host)))),
 	},
 ))

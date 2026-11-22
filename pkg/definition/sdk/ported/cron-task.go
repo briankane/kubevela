@@ -131,7 +131,7 @@ func CronTask() ([]byte, error) {
 						return sdk.OnlyIf(sdk.And(sdk.Lt(j, i), sdk.Eq(vj.Get("name"), vi.Get("name"))), vj)
 					})), 0), vi)
 				})},
-				{sdk.Let("legacy"), sdk.And(sdk.P("volumes").IsSet(), sdk.Not(sdk.P("volumeMounts").IsSet()))},
+				{sdk.Let("legacy"), sdk.And(sdk.P("volumes").IsSet(), sdk.P("volumeMounts").IsUnset())},
 				{pod_, sdk.Obj{
 					{"metadata", sdk.Obj{
 						{"labels", sdk.Obj{
@@ -452,10 +452,10 @@ func CronTask() ([]byte, error) {
 		// The resource is a CronJob, checked field by field.
 		Workload: sdk.Obj{
 			{"resource", sdk.All(workload.K8sCronJob, sdk.Obj{
-				{sdk.If(sdk.Lt(ctx.Get("clusterVersion").Get("minor"), 25)), sdk.Obj{
+				{sdk.If(sdk.Lt(ctx.Get("clusterVersion", "minor"), 25)), sdk.Obj{
 					{"apiVersion", "batch/v1beta1"},
 				}},
-				{sdk.If(sdk.Ge(ctx.Get("clusterVersion").Get("minor"), 25)), sdk.Obj{
+				{sdk.If(sdk.Ge(ctx.Get("clusterVersion", "minor"), 25)), sdk.Obj{
 					{"apiVersion", "batch/v1"},
 				}},
 				{"kind", "CronJob"},

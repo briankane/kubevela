@@ -1,6 +1,6 @@
 """depends-on-app, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import string
-from vela_definitions.define import (If, at, call, context, decl, eq, first_of, local, not_, only_if, param_refs)
+from vela_definitions.define import (If, at, call, context, decl, eq, first_of, local, only_if, param_refs)
 from vela_definitions.roles import define_workflow_step
 from vela_definitions.kinds import application, config_map
 from vela_definitions.stdlib import yaml
@@ -50,7 +50,7 @@ print(define_workflow_step(
 					continue_=first_of(only_if(apply["$returns"].value.status.status.is_set(), eq(apply["$returns"].value.status.status, "running")), False),
 				)),
 			},
-			If(not_(dependsOn["$returns"].err.is_set())): {
+			If(dependsOn["$returns"].err.is_unset()): {
 				"wait": call(BuiltinConditionalWait, BuiltinConditionalWaitParams(
 					continue_=first_of(only_if(dependsOn["$returns"].value.status.status.is_set(), eq(dependsOn["$returns"].value.status.status, "running")), False),
 				)),

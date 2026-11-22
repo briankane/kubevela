@@ -108,7 +108,7 @@ func VelaApp() ([]byte, error) {
 					{namespace, ns},
 				})),
 			})},
-			{status, sdk.OneOf(sdk.Obj{}).Default(app.Get("$returns").Get("status"))},
+			{status, sdk.OneOf(sdk.Obj{}).Default(app.Get("$returns", "status"))},
 			{services, sdk.OneOf(sdk.Arr{}).Default(status.Get("services"))},
 			{placed, sdk.ListFor(services, func(s sdk.Dyn) any {
 				return sdk.Obj{
@@ -147,16 +147,16 @@ func VelaApp() ([]byte, error) {
 					return sdk.OnlyIf(sdk.Not(s.Get("healthy")), s)
 				})), 0))},
 				{sdk.If(status.Get("latestRevision").IsSet()), sdk.Obj{
-					{"revision", status.Get("latestRevision").Get("name")},
+					{"revision", status.Get("latestRevision", "name")},
 				}},
 				{sdk.If(status.Get("workflow").IsSet()), sdk.Obj{
 					{"workflow", sdk.Obj{
-						{"mode", sdk.OneOf("").Default(status.Get("workflow").Get("mode"))},
-						{"phase", sdk.OneOf("unknown").Default(status.Get("workflow").Get("status"))},
-						{"suspend", sdk.OneOf(false).Default(status.Get("workflow").Get("suspend"))},
-						{"terminated", sdk.OneOf(false).Default(status.Get("workflow").Get("terminated"))},
-						{"finished", sdk.OneOf(false).Default(status.Get("workflow").Get("finished"))},
-						{"message", sdk.OneOf("").Default(status.Get("workflow").Get("message"))},
+						{"mode", sdk.OneOf("").Default(status.Get("workflow", "mode"))},
+						{"phase", sdk.OneOf("unknown").Default(status.Get("workflow", "status"))},
+						{"suspend", sdk.OneOf(false).Default(status.Get("workflow", "suspend"))},
+						{"terminated", sdk.OneOf(false).Default(status.Get("workflow", "terminated"))},
+						{"finished", sdk.OneOf(false).Default(status.Get("workflow", "finished"))},
+						{"message", sdk.OneOf("").Default(status.Get("workflow", "message"))},
 					}},
 				}},
 				{"components", names},

@@ -2,7 +2,7 @@
 from vela_definitions.core import boolean, enum, integer, string
 from vela_definitions.define import (Doc, If, LABEL_APP_COMPONENT, LABEL_APP_NAME, Let, all_of, and_, at,
                                      component_schema, context, decl, def_, embed, enum_type, eq, ge, hidden, int_type,
-                                     len_, list_for, list_for_kv, list_type, local, lt, map_type, not_, one_of, only_if,
+                                     len_, list_for, list_for_kv, list_type, local, lt, map_type, one_of, only_if,
                                      optional, or_else, param_of, param_refs, params_schema, string_type, then_for,
                                      usage)
 from vela_definitions.roles import define_component
@@ -97,7 +97,7 @@ print(define_component(
 			],
 			# The first volume of each name wins.
 			Let("podVolumes"): list_for_kv(volumesList, lambda i, vi: only_if(eq(len_(list_for_kv(volumesList, lambda j, vj: only_if(and_(lt(j, i), eq(vj.name, vi.name)), vj))), 0), vi)),
-			Let("legacy"): and_(p.volumes.is_set(), not_(p.volumeMounts.is_set())),
+			Let("legacy"): and_(p.volumes.is_set(), p.volumeMounts.is_unset()),
 			pod_: {
 				"metadata": {
 					"labels": {

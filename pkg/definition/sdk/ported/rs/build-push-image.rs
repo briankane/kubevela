@@ -59,7 +59,7 @@ pub fn build_push_image() -> String {
 					"address" => strings::trim_prefix(build.get("git"), "git://"),
 					"value" => fmt!("git://{}#refs/heads/{}", address.clone(), build.get("branch")),
 				},
-				If(not(build.get("git").is_set())) => obj! {
+				If(build.get("git").is_unset()) => obj! {
 					"value" => build.clone(),
 				},
 			},
@@ -87,7 +87,7 @@ pub fn build_push_image() -> String {
 										"volumeMounts" => arr![
 											obj! {
 												"mountPath" => "/kaniko/.docker/",
-												"name" => creds.get("image").get("name"),
+												"name" => creds.get(["image", "name"]),
 											},
 										],
 									},
@@ -97,8 +97,8 @@ pub fn build_push_image() -> String {
 												"name" => "GIT_TOKEN",
 												"valueFrom" => obj! {
 													"secretKeyRef" => obj! {
-														"key" => creds.get("git").get("key"),
-														"name" => creds.get("git").get("name"),
+														"key" => creds.get(["git", "key"]),
+														"name" => creds.get(["git", "name"]),
 													},
 												},
 											},
@@ -111,16 +111,16 @@ pub fn build_push_image() -> String {
 							If(creds.get("image").is_set()) => obj! {
 								"volumes" => arr![
 									obj! {
-										"name" => creds.get("image").get("name"),
+										"name" => creds.get(["image", "name"]),
 										"secret" => obj! {
 											"defaultMode" => 420,
 											"items" => arr![
 												obj! {
-													"key" => creds.get("image").get("key"),
+													"key" => creds.get(["image", "key"]),
 													"path" => "config.json",
 												},
 											],
-											"secretName" => creds.get("image").get("name"),
+											"secretName" => creds.get(["image", "name"]),
 										},
 									},
 								],
@@ -152,9 +152,9 @@ pub fn build_push_image() -> String {
 				..Default::default()
 			}),
 			"wait" => all!(BUILTIN_CONDITIONAL_WAIT, obj! {
-				If(read.get("$returns").get("value").get("status").is_set()) => obj! {
+				If(read.get(["$returns", "value", "status"]).is_set()) => obj! {
 					"$params" => obj! {
-						"continue" => eq(read.get("$returns").get("value").get("status").get("phase"), "Succeeded"),
+						"continue" => eq(read.get(["$returns", "value", "status", "phase"]), "Succeeded"),
 					},
 				},
 			}),

@@ -3,8 +3,8 @@ from vela_definitions.core import enum, fmt
 from vela_definitions.define import (Doc, If, LABEL_APP_COMPONENT, LABEL_APP_COMPONENT_REVISION, LABEL_APP_NAME, Let,
                                      add, all_of, and_, any_type, at, bool_type, component_schema, context, decl, def_,
                                      embed, enum_type, eq, ge, hidden, int_type, key, len_, list_for, list_for_kv,
-                                     list_type, local, lt, map_type, ne, not_, one_of, only_if, optional, or_else,
-                                     param_of, param_refs, params_schema, patch_key, string_type, then_for, usage)
+                                     list_type, local, lt, map_type, ne, one_of, only_if, optional, or_else, param_of,
+                                     param_refs, params_schema, patch_key, string_type, then_for, usage)
 from vela_definitions.roles import define_component
 from vela_definitions.kinds import service
 from vela_definitions.stdlib import strconv
@@ -111,7 +111,7 @@ print(define_component(
 			],
 			# The first volume of each name wins.
 			Let("podVolumes"): list_for_kv(volumesList, lambda i, vi: only_if(eq(len_(list_for_kv(volumesList, lambda j, vj: only_if(and_(lt(j, i), eq(vj.name, vi.name)), vj))), 0), vi)),
-			Let("legacy"): and_(p.volumes.is_set(), not_(p.volumeMounts.is_set())),
+			Let("legacy"): and_(p.volumes.is_set(), p.volumeMounts.is_unset()),
 			pod_: {
 				"metadata": {
 					"labels": {
@@ -252,7 +252,7 @@ print(define_component(
 					"containers": [
 						{
 							If(p.port.is_set()): {
-								If(not_(p.ports.is_set())): {
+								If(p.ports.is_unset()): {
 									"ports": [
 										{
 											"containerPort": p.port,

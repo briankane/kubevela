@@ -36,8 +36,8 @@ pub fn create_config() -> String {
 			// The $params naming one config, from a step's params.
 			configRef => open(obj! {
 				params => any_type(),
-				"name" => params.get("name").get("value"),
-				"namespace" => params.get("namespace").get("value"),
+				"name" => params.get(["name", "value"]),
+				"namespace" => params.get(["namespace", "value"]),
 			}),
 			Let("ConfigStep") => all!(workflow_step_schema(), obj! {
 				"category" => "Config Management",

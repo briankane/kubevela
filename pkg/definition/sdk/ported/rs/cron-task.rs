@@ -90,7 +90,7 @@ pub fn cron_task() -> String {
 				],
 				// The first volume of each name wins.
 				Let("podVolumes") => list_for_kv(volumesList.clone(), |i, vi| only_if(eq(len(list_for_kv(volumesList.clone(), |j, vj| only_if(and(lt(j.clone(), i.clone()), eq(vj.get("name"), vi.get("name"))), vj.clone()))), 0), vi.clone())),
-				Let("legacy") => and(p("volumes").is_set(), not(p("volumeMounts").is_set())),
+				Let("legacy") => and(p("volumes").is_set(), p("volumeMounts").is_unset()),
 				pod_ => obj! {
 					"metadata" => obj! {
 						"labels" => obj! {
@@ -403,10 +403,10 @@ pub fn cron_task() -> String {
 		// The resource is a CronJob, checked field by field.
 		workload: obj! {
 			"resource" => all!(K8S_CRON_JOB, obj! {
-				If(lt(ctx().get("clusterVersion").get("minor"), 25)) => obj! {
+				If(lt(ctx().get(["clusterVersion", "minor"]), 25)) => obj! {
 					"apiVersion" => "batch/v1beta1",
 				},
-				If(ge(ctx().get("clusterVersion").get("minor"), 25)) => obj! {
+				If(ge(ctx().get(["clusterVersion", "minor"]), 25)) => obj! {
 					"apiVersion" => "batch/v1",
 				},
 				"kind" => "CronJob",

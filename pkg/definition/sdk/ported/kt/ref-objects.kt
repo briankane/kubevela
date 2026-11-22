@@ -69,11 +69,11 @@ fun refObjects(): String = defineComponent(
 	status = obj(
 		Let("out") to ctx["output"],
 		Let("deployment") to and(eq(out["apiVersion"], "apps/v1"), eq(out["kind"], "Deployment")),
-		Let("ready") to orElse(out["status"]["readyReplicas"], 0),
-		Let("updated") to orElse(out["status"]["updatedReplicas"], 0),
-		Let("replicas") to orElse(out["status"]["replicas"], 0),
-		Let("observed") to orElse(out["status"]["observedGeneration"], 0),
-		"healthy" to firstOf(onlyIf(deployment, and(and(and(eq(out["spec"]["replicas"], ready), eq(out["spec"]["replicas"], updated)), eq(out["spec"]["replicas"], replicas)), ge(observed, out["metadata"]["generation"]))), true),
-		"message" to firstOf(onlyIf(deployment, fmt("Ready:{}/{}", ready, out["spec"]["replicas"])), ""),
+		Let("ready") to orElse(out["status", "readyReplicas"], 0),
+		Let("updated") to orElse(out["status", "updatedReplicas"], 0),
+		Let("replicas") to orElse(out["status", "replicas"], 0),
+		Let("observed") to orElse(out["status", "observedGeneration"], 0),
+		"healthy" to firstOf(onlyIf(deployment, and(and(and(eq(out["spec", "replicas"], ready), eq(out["spec", "replicas"], updated)), eq(out["spec", "replicas"], replicas)), ge(observed, out["metadata", "generation"]))), true),
+		"message" to firstOf(onlyIf(deployment, fmt("Ready:{}/{}", ready, out["spec", "replicas"])), ""),
 	),
 )

@@ -18,10 +18,10 @@ pub fn restart_workflow() -> String {
 			succeeded => obj! {
 				job_ => any_type(),
 				embed() => all!(BUILTIN_CONDITIONAL_WAIT, obj! {
-					If(job_.get("$returns").get("value").get("status").is_set()) => obj! {
-						If(job_.get("$returns").get("value").get("status").get("succeeded").is_set()) => obj! {
+					If(job_.get(["$returns", "value", "status"]).is_set()) => obj! {
+						If(job_.get(["$returns", "value", "status", "succeeded"]).is_set()) => obj! {
 							"$params" => obj! {
-								"continue" => gt(job_.get("$returns").get("value").get("status").get("succeeded"), 0),
+								"continue" => gt(job_.get(["$returns", "value", "status", "succeeded"]), 0),
 							},
 						},
 					},

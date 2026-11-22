@@ -60,7 +60,7 @@ func ApplyTerraformConfig() ([]byte, error) {
 			{"forceDelete", sdk.Bool().Describe("forceDelete will force delete Configuration no matter which state it is or whether it has provisioned some resources").Default(false)},
 		}),
 		Run: sdk.Obj{
-			{sdk.If(sdk.And(sdk.Not(sdk.P("source").Get("hcl").IsSet()), sdk.Not(sdk.P("source").Get("remote").IsSet()))), sdk.Obj{
+			{sdk.If(sdk.And(sdk.P("source").Get("hcl").IsUnset(), sdk.P("source").Get("remote").IsUnset())), sdk.Obj{
 				{"validateParams", sdk.Call(sdk.BuiltinFail, sdk.BuiltinFailParams{
 					Message: sdk.V[string]("source is required: set source.hcl, or source.remote with an optional source.path"),
 				})},
@@ -100,10 +100,10 @@ func ApplyTerraformConfig() ([]byte, error) {
 				}),
 			})},
 			{"check", sdk.All(sdk.BuiltinConditionalWait, sdk.Obj{
-				{sdk.If(apply.Get("$returns").Get("value").Get("status").IsSet()), sdk.Obj{
-					{sdk.If(apply.Get("$returns").Get("value").Get("status").Get("apply").IsSet()), sdk.Obj{
+				{sdk.If(apply.Get("$returns", "value", "status").IsSet()), sdk.Obj{
+					{sdk.If(apply.Get("$returns", "value", "status", "apply").IsSet()), sdk.Obj{
 						{"$params", sdk.Obj{
-							{"continue", sdk.Eq(apply.Get("$returns").Get("value").Get("status").Get("apply").Get("state"), "Available")},
+							{"continue", sdk.Eq(apply.Get("$returns", "value", "status", "apply", "state"), "Available")},
 						}},
 					}},
 				}},

@@ -135,12 +135,12 @@ fun nocalhost(): String = defineTrait(
 								),
 								"resources" to obj(
 									"limits" to obj(
-										"memory" to p("resources")["limits"]["memory"],
-										"cpu" to p("resources")["limits"]["cpu"],
+										"memory" to p("resources")["limits", "memory"],
+										"cpu" to p("resources")["limits", "cpu"],
 									),
 									"requests" to obj(
-										"memory" to p("resources")["requests"]["memory"],
-										"cpu" to p("resources")["requests"]["cpu"],
+										"memory" to p("resources")["requests", "memory"],
+										"cpu" to p("resources")["requests", "cpu"],
 									),
 								),
 								If(p("persistentVolumeDirs").isSet()) to obj(

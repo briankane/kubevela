@@ -43,12 +43,12 @@ fun hpa(): String = defineTrait(
 		scaleSpec to open(obj(
 			params to anyType,
 			"scaleTargetRef" to obj(
-				"apiVersion" to params["targetAPIVersion"]["value"],
-				"kind" to params["targetKind"]["value"],
+				"apiVersion" to params["targetAPIVersion", "value"],
+				"kind" to params["targetKind", "value"],
 				"name" to ctx["name"],
 			),
-			"minReplicas" to params["min"]["value"],
-			"maxReplicas" to params["max"]["value"],
+			"minReplicas" to params["min", "value"],
+			"maxReplicas" to params["max", "value"],
 		)),
 		// A metric target: a percentage of the request, or a direct value.
 		target to obj(
@@ -96,7 +96,7 @@ fun hpa(): String = defineTrait(
 	outputs = obj(
 		"hpa" to obj(
 			"resource" to obj(
-				"apiVersion" to firstOf(onlyIf(lt(ctx["clusterVersion"]["minor"], 23), "autoscaling/v2beta2"), "autoscaling/v2"),
+				"apiVersion" to firstOf(onlyIf(lt(ctx["clusterVersion", "minor"], 23), "autoscaling/v2beta2"), "autoscaling/v2"),
 				"kind" to "HorizontalPodAutoscaler",
 				"metadata" to obj(
 					"name" to ctx["name"],

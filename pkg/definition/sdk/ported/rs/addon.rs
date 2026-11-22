@@ -21,7 +21,7 @@ pub fn addon() -> String {
 			// #OwnedAppStatus reports the owned Application's health: Ready:<healthy>/<total>
 			// of its components, the shape webservice reports, naming the first failing one.
 			ownedAppStatus => all!(status_schema(), obj! {
-				Let("st") => ctx().get("output").get("status"),
+				Let("st") => ctx().get(["output", "status"]),
 				Let("phase") => or_else(st.get("status"), ""),
 				Let("services") => or_else(st.get("services"), arr![]),
 				Let("unhealthy") => list_for(services.clone(), |s| only_if(not(s.get("healthy")), s.clone())),
@@ -77,7 +77,7 @@ pub fn addon() -> String {
 			"placement" => param_of(placement.clone()).describe("Where the addon installs, in the same form as a type: module\ncomponent's placement. Its imported modules follow it, keeping their\nhub objects on the hub. Set clusters or clusterLabelSelector. Refused\nfor an addon that defines its own topology policy or workflow.").optional(),
 		}).into(),
 		workload: obj! {
-			"resource" => render.get("$returns").get("application"),
+			"resource" => render.get(["$returns", "application"]),
 		}.into(),
 		..Default::default()
 	}

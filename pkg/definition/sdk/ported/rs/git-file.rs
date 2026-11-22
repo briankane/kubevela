@@ -48,13 +48,13 @@ pub fn git_file() -> String {
 				},
 			}),
 			"errs" => arr![
-				only_if(and(p("required"), not(file.get("$returns").get("found"))), fmt!("required file \"{}\" is not in registry \"{}\"; set required: false to read it as an optional file", p("path"), p("registry"))),
+				only_if(and(p("required"), not(file.get(["$returns", "found"]))), fmt!("required file \"{}\" is not in registry \"{}\"; set required: false to read it as an optional file", p("path"), p("registry"))),
 			],
 			path => p("path"),
 			"output" => obj! {
-				"found" => file.get("$returns").get("found"),
-				"content" => first_of!(only_if(not(file.get("$returns").get("found")), Value::Null), field!(all!(decoded.clone(), obj! {
-					text => file.get("$returns").get("content"),
+				"found" => file.get(["$returns", "found"]),
+				"content" => first_of!(only_if(not(file.get(["$returns", "found"])), Value::Null), field!(all!(decoded.clone(), obj! {
+					text => file.get(["$returns", "content"]),
 					json_ => strings::has_suffix(path.clone(), ".json"),
 					yaml_ => or(strings::has_suffix(path.clone(), ".yaml"), strings::has_suffix(path.clone(), ".yml")),
 				}), "out")),

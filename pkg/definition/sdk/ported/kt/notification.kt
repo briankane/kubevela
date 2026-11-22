@@ -59,9 +59,9 @@ fun notification(): String = defineWorkflowStep(
 				))),
 			)),
 			"stringValue" to call(UtilConvertString, UtilConvertStringParams(
-				bt = As<Any?>(base64.decode(null, at(read["\$returns"]["value"]["data"], ref["key"]))),
+				bt = As<Any?>(base64.decode(null, at(read["\$returns", "value", "data"], ref["key"]))),
 			)),
-			"str" to stringValue["\$returns"]["str"],
+			"str" to stringValue["\$returns", "str"],
 		),
 		// #PostJSONTo posts #request, a body of JSON, to a URL given as is or read
 		// from a Secret; opts adds to the request. The body is passed in a struct so
@@ -84,7 +84,7 @@ fun notification(): String = defineWorkflowStep(
 					request = req,
 				)),
 			),
-			If(and(url["secretRef"].isSet(), not(url["value"].isSet()))) to obj(
+			If(and(url["secretRef"].isSet(), url["value"].isUnset())) to obj(
 				"secret" to all(secretString, obj(
 					ref to url["secretRef"],
 				)),
@@ -290,15 +290,15 @@ fun notification(): String = defineWorkflowStep(
 		"email0" to obj(
 			If(p("email").isSet()) to obj(
 				Let("e") to p("email"),
-				Let("pw") to e["from"]["password"],
+				Let("pw") to e["from", "password"],
 				Let("mail") to obj(
 					"from" to obj(
-						"address" to e["from"]["address"],
-						If(e["from"]["alias"].isSet()) to obj(
-							"alias" to e["from"]["alias"],
+						"address" to e["from", "address"],
+						If(e["from", "alias"].isSet()) to obj(
+							"alias" to e["from", "alias"],
 						),
-						"host" to e["from"]["host"],
-						"port" to e["from"]["port"],
+						"host" to e["from", "host"],
+						"port" to e["from", "port"],
 					),
 					"to" to e["to"],
 					"content" to e["content"],
@@ -312,7 +312,7 @@ fun notification(): String = defineWorkflowStep(
 						)),
 					)),
 				),
-				If(and(pw["secretRef"].isSet(), not(pw["value"].isSet()))) to obj(
+				If(and(pw["secretRef"].isSet(), pw["value"].isUnset())) to obj(
 					"secret" to all(secretString, obj(
 						ref to pw["secretRef"],
 					)),

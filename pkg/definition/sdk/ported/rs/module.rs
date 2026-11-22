@@ -23,7 +23,7 @@ pub fn module() -> String {
 			// #OwnedAppStatus reports the owned Application's health: Ready:<healthy>/<total>
 			// of its components, the shape webservice reports, naming the first failing one.
 			ownedAppStatus => all!(status_schema(), obj! {
-				Let("st") => ctx().get("output").get("status"),
+				Let("st") => ctx().get(["output", "status"]),
 				Let("phase") => or_else(st.get("status"), ""),
 				Let("services") => or_else(st.get("services"), arr![]),
 				Let("unhealthy") => list_for(services.clone(), |s| only_if(not(s.get("healthy")), s.clone())),
@@ -80,7 +80,7 @@ pub fn module() -> String {
 			"namespace" => param_of(any_type()).optional().removed("namespace is no longer accepted: a module's definitions install into the namespace of the Application that installs it"),
 		}).into(),
 		workload: obj! {
-			"resource" => render.get("$returns").get("application"),
+			"resource" => render.get(["$returns", "application"]),
 		}.into(),
 		..Default::default()
 	}

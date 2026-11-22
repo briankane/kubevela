@@ -156,10 +156,10 @@ pub fn storage() -> String {
 			Let("envKeys") => list::concat(arr![
 				arr![
 					list_for(configMaps.clone(), |v_| only_if(v_.get("mountToEnv").is_set(), arr![
-							v_.get("mountToEnv").get("envName"),
+							v_.get(["mountToEnv", "envName"]),
 							"configMapKeyRef",
 							v_.get("name"),
-							v_.get("mountToEnv").get("configMapKey"),
+							v_.get(["mountToEnv", "configMapKey"]),
 						])),
 				],
 				arr![
@@ -172,10 +172,10 @@ pub fn storage() -> String {
 				],
 				arr![
 					list_for(secrets.clone(), |v_| only_if(v_.get("mountToEnv").is_set(), arr![
-							v_.get("mountToEnv").get("envName"),
+							v_.get(["mountToEnv", "envName"]),
 							"secretKeyRef",
 							v_.get("name"),
-							v_.get("mountToEnv").get("secretKey"),
+							v_.get(["mountToEnv", "secretKey"]),
 						])),
 				],
 				arr![
@@ -327,13 +327,13 @@ pub fn storage() -> String {
 									})),
 								"resources" => obj! {
 									"requests" => obj! {
-										"storage" => or_else(v_.get("resources").get("requests").get("storage"), "8Gi"),
+										"storage" => or_else(v_.get(["resources", "requests", "storage"]), "8Gi"),
 									},
 								},
-								If(v_.get("resources").get("limits").get("storage").is_set()) => obj! {
+								If(v_.get(["resources", "limits", "storage"]).is_set()) => obj! {
 									"resources" => obj! {
 										"limits" => obj! {
-											"storage" => v_.get("resources").get("limits").get("storage"),
+											"storage" => v_.get(["resources", "limits", "storage"]),
 										},
 									},
 								},

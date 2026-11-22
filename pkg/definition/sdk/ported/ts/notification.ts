@@ -1,5 +1,5 @@
 // notification, generated from its CUE by structured.GenerateSDK.
-import { all, and, anyType, at, boolType, call, closed, context, decl, def, Doc, embed, If, intType, Let, listType, local, not, objectType, oneOf, open, optional, paramOf, paramRefs, stringType, usage } from "../../ts/typed";
+import { all, and, anyType, at, boolType, call, closed, context, decl, def, Doc, embed, If, intType, Let, listType, local, objectType, oneOf, open, optional, paramOf, paramRefs, stringType, usage } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
 import { secret } from "../../ts/kinds";
 import { base64, json } from "../../ts/stdlib";
@@ -86,7 +86,7 @@ console.log(defineWorkflowStep({
 					request: req,
 				}),
 			},
-			[If(and(url.secretRef.isSet(), not(url.value.isSet())))]: {
+			[If(and(url.secretRef.isSet(), url.value.isUnset()))]: {
 				secret: all(secretString, {
 					[ref]: url.secretRef,
 				}),
@@ -314,7 +314,7 @@ console.log(defineWorkflowStep({
 						}),
 					}),
 				},
-				[If(and(pw.secretRef.isSet(), not(pw.value.isSet())))]: {
+				[If(and(pw.secretRef.isSet(), pw.value.isUnset()))]: {
 					secret: all(secretString, {
 						[ref]: pw.secretRef,
 					}),

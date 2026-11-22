@@ -84,7 +84,7 @@ print(define_trait(
 	}),
 	outputs={
 		key(add("service", suffix)): {
-			"when": not_(p.existingServiceName.is_set()),
+			"when": p.existingServiceName.is_unset(),
 			"resource": service({
 				"metadata": {
 					"name": serviceName,

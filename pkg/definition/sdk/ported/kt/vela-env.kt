@@ -33,13 +33,13 @@ fun velaEnv(): String = defineSource(
 				),
 			))),
 		)),
-		labels to oneOf(obj()).default(ns["\$returns"]["metadata"]["labels"]),
+		labels to oneOf(obj()).default(ns["\$returns", "metadata", "labels"]),
 		"output" to obj(
 			"name" to oneOf(ctx["namespace"]).default(at(labels, "namespace.oam.dev/env")),
 			"namespace" to ctx["namespace"],
 			"managed" to firstOf(onlyIf(at(labels, "namespace.oam.dev/env").isSet(), true), false),
 			"labels" to labels,
-			"annotations" to oneOf(obj()).default(ns["\$returns"]["metadata"]["annotations"]),
+			"annotations" to oneOf(obj()).default(ns["\$returns", "metadata", "annotations"]),
 		),
 	),
 )

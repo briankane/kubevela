@@ -1,8 +1,8 @@
 """apply-terraform-config, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, fmt, string
 from vela_definitions.define import (Doc, If, all_of, and_, at, call, closed, context, decl, def_, embed, eq, field,
-                                     key, local, not_, obj_for, object_type, one_of, only_if, optional, param_of,
-                                     param_refs, string_type, usage)
+                                     key, local, obj_for, object_type, one_of, only_if, optional, param_of, param_refs,
+                                     string_type, usage)
 from vela_definitions.roles import define_workflow_step
 from vela_definitions.providers import BuiltinConditionalWait, BuiltinFail, BuiltinFailParams, KubeApply, KubeApplyParams
 
@@ -45,7 +45,7 @@ print(define_workflow_step(
 		"forceDelete": boolean().describe("forceDelete will force delete Configuration no matter which state it is or whether it has provisioned some resources").default(False),
 	}),
 	run={
-		If(and_(not_(p.source.hcl.is_set()), not_(p.source.remote.is_set()))): {
+		If(and_(p.source.hcl.is_unset(), p.source.remote.is_unset())): {
 			"validateParams": call(BuiltinFail, BuiltinFailParams(
 				message="source is required: set source.hcl, or source.remote with an optional source.path",
 			)),

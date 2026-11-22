@@ -17,7 +17,7 @@ fun hostalias(): String = defineTrait(
 		// each IP appears once, in order: the pod's aliases first, then the trait's, with every hostname listed once.
 		// The patch is checked without context, so its values reach the pod's aliases only through loop variables.
 		Let("aliases") to p("hostAliases"),
-		Let("existing") to orElse(ctx["output"]["spec"]["template"]["spec"]["hostAliases"], arr()),
+		Let("existing") to orElse(ctx["output", "spec", "template", "spec", "hostAliases"], arr()),
 		Let("existingIPs") to listFor(existing, { e -> e["ip"] }),
 	),
 	description = "Add host aliases on K8s pod for your workload which follows the pod spec in path 'spec.template'.",
@@ -34,7 +34,7 @@ fun hostalias(): String = defineTrait(
 			"hostnames" to listType(stringType),
 		))).describe("Specify the hostAliases to add"),
 	)),
-	errors = listFor(aliases, { a -> onlyIf(not(a["ip"].isSet()), fmt("a host alias needs an ip: {}", strings.join(a["hostnames"], ", "))) }),
+	errors = listFor(aliases, { a -> onlyIf(a["ip"].isUnset(), fmt("a host alias needs an ip: {}", strings.join(a["hostnames"], ", "))) }),
 	patch = obj(
 		"spec" to obj(
 			"template" to obj(

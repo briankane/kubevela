@@ -61,7 +61,7 @@ fun buildPushImage(): String = defineWorkflowStep(
 				"address" to strings.trimPrefix(build["git"], "git://"),
 				"value" to fmt("git://{}#refs/heads/{}", address, build["branch"]),
 			),
-			If(not(build["git"].isSet())) to obj(
+			If(build["git"].isUnset()) to obj(
 				"value" to build,
 			),
 		),
@@ -89,7 +89,7 @@ fun buildPushImage(): String = defineWorkflowStep(
 									"volumeMounts" to arr(
 										obj(
 											"mountPath" to "/kaniko/.docker/",
-											"name" to creds["image"]["name"],
+											"name" to creds["image", "name"],
 										),
 									),
 								),
@@ -99,8 +99,8 @@ fun buildPushImage(): String = defineWorkflowStep(
 											"name" to "GIT_TOKEN",
 											"valueFrom" to obj(
 												"secretKeyRef" to obj(
-													"key" to creds["git"]["key"],
-													"name" to creds["git"]["name"],
+													"key" to creds["git", "key"],
+													"name" to creds["git", "name"],
 												),
 											),
 										),
@@ -113,16 +113,16 @@ fun buildPushImage(): String = defineWorkflowStep(
 						If(creds["image"].isSet()) to obj(
 							"volumes" to arr(
 								obj(
-									"name" to creds["image"]["name"],
+									"name" to creds["image", "name"],
 									"secret" to obj(
 										"defaultMode" to 420,
 										"items" to arr(
 											obj(
-												"key" to creds["image"]["key"],
+												"key" to creds["image", "key"],
 												"path" to "config.json",
 											),
 										),
-										"secretName" to creds["image"]["name"],
+										"secretName" to creds["image", "name"],
 									),
 								),
 							),
@@ -151,9 +151,9 @@ fun buildPushImage(): String = defineWorkflowStep(
 			))),
 		)),
 		"wait" to all(BuiltinConditionalWait, obj(
-			If(read["\$returns"]["value"]["status"].isSet()) to obj(
+			If(read["\$returns", "value", "status"].isSet()) to obj(
 				"\$params" to obj(
-					"continue" to eq(read["\$returns"]["value"]["status"]["phase"], "Succeeded"),
+					"continue" to eq(read["\$returns", "value", "status", "phase"], "Succeeded"),
 				),
 			),
 		)),

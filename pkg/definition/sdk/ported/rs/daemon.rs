@@ -102,7 +102,7 @@ pub fn daemon() -> String {
 				],
 				// The first volume of each name wins.
 				Let("podVolumes") => list_for_kv(volumesList.clone(), |i, vi| only_if(eq(len(list_for_kv(volumesList.clone(), |j, vj| only_if(and(lt(j.clone(), i.clone()), eq(vj.get("name"), vi.get("name"))), vj.clone()))), 0), vi.clone())),
-				Let("legacy") => and(p("volumes").is_set(), not(p("volumeMounts").is_set())),
+				Let("legacy") => and(p("volumes").is_set(), p("volumeMounts").is_unset()),
 				pod_ => obj! {
 					"metadata" => obj! {
 						"labels" => obj! {
@@ -243,7 +243,7 @@ pub fn daemon() -> String {
 						"containers" => arr![
 							obj! {
 								If(p("port").is_set()) => obj! {
-									If(not(p("ports").is_set())) => obj! {
+									If(p("ports").is_unset()) => obj! {
 										"ports" => arr![
 											obj! {
 												"containerPort" => p("port"),
@@ -551,12 +551,12 @@ pub fn daemon() -> String {
 		}).into(),
 		status: obj! {
 			Let("out") => ctx().get("output"),
-			Let("ready") => or_else(out.get("status").get("numberReady"), 0),
-			Let("desired") => or_else(out.get("status").get("desiredNumberScheduled"), 0),
-			Let("current") => or_else(out.get("status").get("currentNumberScheduled"), 0),
-			Let("updated") => or_else(out.get("status").get("updatedNumberScheduled"), 0),
-			Let("observed") => or_else(out.get("status").get("observedGeneration"), 0),
-			"healthy" => and(and(and(eq(desired.clone(), ready.clone()), eq(desired.clone(), updated.clone())), eq(desired.clone(), current.clone())), ge(observed.clone(), out.get("metadata").get("generation"))),
+			Let("ready") => or_else(out.get(["status", "numberReady"]), 0),
+			Let("desired") => or_else(out.get(["status", "desiredNumberScheduled"]), 0),
+			Let("current") => or_else(out.get(["status", "currentNumberScheduled"]), 0),
+			Let("updated") => or_else(out.get(["status", "updatedNumberScheduled"]), 0),
+			Let("observed") => or_else(out.get(["status", "observedGeneration"]), 0),
+			"healthy" => and(and(and(eq(desired.clone(), ready.clone()), eq(desired.clone(), updated.clone())), eq(desired.clone(), current.clone())), ge(observed.clone(), out.get(["metadata", "generation"]))),
 			"message" => fmt!("Ready:{}/{}", ready.clone(), desired.clone()),
 		}.into(),
 		..Default::default()

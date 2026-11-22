@@ -90,12 +90,12 @@ func RefObjects() ([]byte, error) {
 		Status: sdk.Obj{
 			{sdk.Let("out"), ctx.Get("output")},
 			{sdk.Let("deployment"), sdk.And(sdk.Eq(out.Get("apiVersion"), "apps/v1"), sdk.Eq(out.Get("kind"), "Deployment"))},
-			{sdk.Let("ready"), sdk.OrElse(out.Get("status").Get("readyReplicas"), 0)},
-			{sdk.Let("updated"), sdk.OrElse(out.Get("status").Get("updatedReplicas"), 0)},
-			{sdk.Let("replicas"), sdk.OrElse(out.Get("status").Get("replicas"), 0)},
-			{sdk.Let("observed"), sdk.OrElse(out.Get("status").Get("observedGeneration"), 0)},
-			{"healthy", sdk.FirstOf(sdk.OnlyIf(deployment, sdk.And(sdk.And(sdk.And(sdk.Eq(out.Get("spec").Get("replicas"), ready), sdk.Eq(out.Get("spec").Get("replicas"), updated)), sdk.Eq(out.Get("spec").Get("replicas"), replicas)), sdk.Ge(observed, out.Get("metadata").Get("generation")))), true)},
-			{"message", sdk.FirstOf(sdk.OnlyIf(deployment, sdk.Fmt("Ready:%v/%v", ready, out.Get("spec").Get("replicas"))), "")},
+			{sdk.Let("ready"), sdk.OrElse(out.Get("status", "readyReplicas"), 0)},
+			{sdk.Let("updated"), sdk.OrElse(out.Get("status", "updatedReplicas"), 0)},
+			{sdk.Let("replicas"), sdk.OrElse(out.Get("status", "replicas"), 0)},
+			{sdk.Let("observed"), sdk.OrElse(out.Get("status", "observedGeneration"), 0)},
+			{"healthy", sdk.FirstOf(sdk.OnlyIf(deployment, sdk.And(sdk.And(sdk.And(sdk.Eq(out.Get("spec", "replicas"), ready), sdk.Eq(out.Get("spec", "replicas"), updated)), sdk.Eq(out.Get("spec", "replicas"), replicas)), sdk.Ge(observed, out.Get("metadata", "generation")))), true)},
+			{"message", sdk.FirstOf(sdk.OnlyIf(deployment, sdk.Fmt("Ready:%v/%v", ready, out.Get("spec", "replicas"))), "")},
 		},
 	}.Publish()
 }

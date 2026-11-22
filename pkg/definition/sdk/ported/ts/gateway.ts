@@ -80,7 +80,7 @@ console.log(defineTrait({
 	}),
 	outputs: {
 		[key(add("service", suffix))]: {
-			when: not(p.existingServiceName.isSet()),
+			when: p.existingServiceName.isUnset(),
 			resource: service({
 				metadata: {
 					name: serviceName,

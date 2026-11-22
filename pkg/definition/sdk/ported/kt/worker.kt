@@ -136,7 +136,7 @@ fun worker(): String = defineComponent(
 						ignore to true,
 					)) }),
 				embed() to vi,
-			) }), { val_ -> onlyIf(not(val_["_ignore"].isSet()), val_) }),
+			) }), { val_ -> onlyIf(val_["_ignore"].isUnset(), val_) }),
 	),
 	description = "Describes long-running, scalable, containerized services that running at backend. They do NOT have network endpoint to receive external network traffic.",
 	labels = obj(
@@ -252,12 +252,12 @@ fun worker(): String = defineComponent(
 	)),
 	status = obj(
 		Let("out") to ctx["output"],
-		Let("ready") to orElse(out["status"]["readyReplicas"], 0),
-		Let("updated") to orElse(out["status"]["updatedReplicas"], 0),
-		Let("replicas") to orElse(out["status"]["replicas"], 0),
-		Let("observed") to orElse(out["status"]["observedGeneration"], 0),
-		"healthy" to and(and(and(eq(out["spec"]["replicas"], ready), eq(out["spec"]["replicas"], updated)), eq(out["spec"]["replicas"], replicas)), ge(observed, out["metadata"]["generation"])),
-		"message" to fmt("Ready:{}/{}", ready, out["spec"]["replicas"]),
+		Let("ready") to orElse(out["status", "readyReplicas"], 0),
+		Let("updated") to orElse(out["status", "updatedReplicas"], 0),
+		Let("replicas") to orElse(out["status", "replicas"], 0),
+		Let("observed") to orElse(out["status", "observedGeneration"], 0),
+		"healthy" to and(and(and(eq(out["spec", "replicas"], ready), eq(out["spec", "replicas"], updated)), eq(out["spec", "replicas"], replicas)), ge(observed, out["metadata", "generation"])),
+		"message" to fmt("Ready:{}/{}", ready, out["spec", "replicas"]),
 	),
 	workload = obj(
 		"type" to "deployments.apps",
@@ -309,7 +309,7 @@ fun worker(): String = defineComponent(
 										),
 									),
 								),
-								If(and(p("volumes").isSet(), not(p("volumeMounts").isSet()))) to obj(
+								If(and(p("volumes").isSet(), p("volumeMounts").isUnset())) to obj(
 									"volumeMounts" to listFor(p("volumes"), { v_ -> obj(
 											"mountPath" to v_["mountPath"],
 											"name" to v_["name"],
@@ -331,7 +331,7 @@ fun worker(): String = defineComponent(
 									"name" to v_,
 								) }),
 						),
-						If(and(p("volumes").isSet(), not(p("volumeMounts").isSet()))) to obj(
+						If(and(p("volumes").isSet(), p("volumeMounts").isUnset())) to obj(
 							"volumes" to listFor(p("volumes"), { v_ -> obj(
 									"name" to v_["name"],
 									If(eq(v_["type"], "pvc")) to obj(

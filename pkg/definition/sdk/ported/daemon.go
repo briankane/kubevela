@@ -143,7 +143,7 @@ func Daemon() ([]byte, error) {
 						return sdk.OnlyIf(sdk.And(sdk.Lt(j, i), sdk.Eq(vj.Get("name"), vi.Get("name"))), vj)
 					})), 0), vi)
 				})},
-				{sdk.Let("legacy"), sdk.And(sdk.P("volumes").IsSet(), sdk.Not(sdk.P("volumeMounts").IsSet()))},
+				{sdk.Let("legacy"), sdk.And(sdk.P("volumes").IsSet(), sdk.P("volumeMounts").IsUnset())},
 				{pod_, sdk.Obj{
 					{"metadata", sdk.Obj{
 						{"labels", sdk.Obj{
@@ -290,7 +290,7 @@ func Daemon() ([]byte, error) {
 						{"containers", sdk.Arr{
 							sdk.Obj{
 								{sdk.If(sdk.P("port").IsSet()), sdk.Obj{
-									{sdk.If(sdk.Not(sdk.P("ports").IsSet())), sdk.Obj{
+									{sdk.If(sdk.P("ports").IsUnset()), sdk.Obj{
 										{"ports", sdk.Arr{
 											sdk.Obj{
 												{"containerPort", sdk.P("port")},
@@ -604,12 +604,12 @@ func Daemon() ([]byte, error) {
 		}),
 		Status: sdk.Obj{
 			{sdk.Let("out"), ctx.Get("output")},
-			{sdk.Let("ready"), sdk.OrElse(out.Get("status").Get("numberReady"), 0)},
-			{sdk.Let("desired"), sdk.OrElse(out.Get("status").Get("desiredNumberScheduled"), 0)},
-			{sdk.Let("current"), sdk.OrElse(out.Get("status").Get("currentNumberScheduled"), 0)},
-			{sdk.Let("updated"), sdk.OrElse(out.Get("status").Get("updatedNumberScheduled"), 0)},
-			{sdk.Let("observed"), sdk.OrElse(out.Get("status").Get("observedGeneration"), 0)},
-			{"healthy", sdk.And(sdk.And(sdk.And(sdk.Eq(desired, ready), sdk.Eq(desired, updated)), sdk.Eq(desired, current)), sdk.Ge(observed, out.Get("metadata").Get("generation")))},
+			{sdk.Let("ready"), sdk.OrElse(out.Get("status", "numberReady"), 0)},
+			{sdk.Let("desired"), sdk.OrElse(out.Get("status", "desiredNumberScheduled"), 0)},
+			{sdk.Let("current"), sdk.OrElse(out.Get("status", "currentNumberScheduled"), 0)},
+			{sdk.Let("updated"), sdk.OrElse(out.Get("status", "updatedNumberScheduled"), 0)},
+			{sdk.Let("observed"), sdk.OrElse(out.Get("status", "observedGeneration"), 0)},
+			{"healthy", sdk.And(sdk.And(sdk.And(sdk.Eq(desired, ready), sdk.Eq(desired, updated)), sdk.Eq(desired, current)), sdk.Ge(observed, out.Get("metadata", "generation")))},
 			{"message", sdk.Fmt("Ready:%v/%v", ready, desired)},
 		},
 	}.Publish()

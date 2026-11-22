@@ -434,11 +434,10 @@ func (c *converter) value(e ast.Expr) gNode {
 			}
 		case (x.Op == token.NEQ || x.Op == token.EQL) && bottomY:
 			if v := c.operand(x.X); boolish(v) {
-				set := gOp{"isSet", []gNode{v}}
 				if x.Op == token.EQL {
-					return gOp{"not", []gNode{set}}
+					return gOp{"isUnset", []gNode{v}}
 				}
-				return set
+				return gOp{"isSet", []gNode{v}}
 			}
 		case x.Op == token.EQL || x.Op == token.NEQ:
 			op := "eq"
@@ -721,7 +720,7 @@ func isLit(n gNode) bool {
 
 // opNames are the methods a TypeScript reference answers itself, so a field
 // of one of these names is not read through one.
-var opNames = map[string]bool{"default": true, "eq": true, "ne": true, "isSet": true, "map": true, "gt": true,
+var opNames = map[string]bool{"default": true, "eq": true, "ne": true, "isSet": true, "isUnset": true, "map": true, "gt": true,
 	"ge": true, "lt": true, "le": true, "and": true, "or": true, "not": true, "toJSON": true, "$cue": true}
 
 // field reads a field of a value that is not itself a reference, such as an

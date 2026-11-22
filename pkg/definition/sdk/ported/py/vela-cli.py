@@ -1,8 +1,8 @@
 """vela-cli, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import fmt, list_of, string
 from vela_definitions.define import (Doc, If, Let, add, all_of, and_, any_type, call, context, decl, def_, embed, eq,
-                                     gt, hidden, int_type, list_for, list_for_kv, list_type, local, lt, not_,
-                                     obj_for_kv, one_of, only_if, optional, param_of, param_refs, string_type, usage)
+                                     gt, hidden, int_type, list_for, list_for_kv, list_type, local, lt, obj_for_kv,
+                                     one_of, only_if, optional, param_of, param_refs, string_type, usage)
 from vela_definitions.roles import define_workflow_step
 from vela_definitions.kinds import job, service_account
 from vela_definitions.stdlib import strings
@@ -125,7 +125,7 @@ print(define_workflow_step(
 						ignore: True,
 					})),
 				embed(): vi,
-			}), lambda val: only_if(not_(val["_ignore"].is_set()), val)),
+			}), lambda val: only_if(val["_ignore"].is_unset(), val)),
 		# The Job runs as this account in the Application's namespace. Without it the Job creates no
 		# pod and never finishes, so the step fails at once instead. Any other read error (a requester
 		# who may not get service accounts) leaves the check to the Job itself.

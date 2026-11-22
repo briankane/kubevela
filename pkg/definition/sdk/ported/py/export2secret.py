@@ -1,6 +1,6 @@
 """export2secret, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import enum, fmt, string
-from vela_definitions.define import (Doc, If, Let, NULL, all_of, and_, call, context, decl, def_, eq, key, local, not_,
+from vela_definitions.define import (Doc, If, Let, NULL, all_of, and_, call, context, decl, def_, eq, key, local,
                                      one_of, param_of, param_refs, parameter_schema, string_type, usage)
 from vela_definitions.roles import define_workflow_step
 from vela_definitions.kinds import secret
@@ -63,7 +63,7 @@ print(define_workflow_step(
 			},
 			"apply": call(KubeApply, KubeApplyParams(
 				value=secret({
-					If(and_(not_(p.type.is_set()), eq(p.kind, "docker-registry"))): {
+					If(and_(p.type.is_unset(), eq(p.kind, "docker-registry"))): {
 						"type": "kubernetes.io/dockerconfigjson",
 					},
 					If(p.type.is_set()): {

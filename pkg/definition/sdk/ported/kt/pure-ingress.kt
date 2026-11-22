@@ -19,7 +19,7 @@ fun pureIngress(): String = defineTrait(
 	name = "pure-ingress",
 	helpers = obj(
 		// Clusters before 1.19 serve only the beta Ingress API.
-		legacy to lt(ctx["clusterVersion"]["minor"], 19),
+		legacy to lt(ctx["clusterVersion", "minor"], 19),
 		ingressAPIVersion to firstOf(onlyIf(legacy, "networking.k8s.io/v1beta1"), "networking.k8s.io/v1"),
 		// The backend an Ingress path routes to, in the shape its API version takes.
 		backend to obj(
@@ -96,9 +96,9 @@ fun pureIngress(): String = defineTrait(
 		),
 	),
 	status = obj(
-		Let("lb") to ctx["outputs"]["ingress"]["status"]["loadBalancer"],
-		Let("rules") to ctx["outputs"]["ingress"]["spec"]["rules"],
+		Let("lb") to ctx["outputs", "ingress", "status", "loadBalancer"],
+		Let("rules") to ctx["outputs", "ingress", "spec", "rules"],
 		Let("host") to firstOf(onlyIf(rules.isSet(), onlyIf(gt(len(rules), 0), onlyIf(field(at(rules, 0), "host").isSet(), field(at(rules, 0), "host")))), ""),
-		"message" to firstOf(onlyIf(not(lb["ingress"].isSet()), add(add("No loadBalancer found, visiting by using 'vela port-forward ", ctx["appName"]), " --route'\n")), onlyIf(lb["ingress"].isSet(), onlyIf(gt(len(lb["ingress"]), 0), onlyIf(field(at(lb["ingress"], 0), "ip").isSet(), add(add(add("Visiting URL: ", host), ", IP: "), field(at(lb["ingress"], 0), "ip"))))), onlyIf(lb["ingress"].isSet(), onlyIf(gt(len(lb["ingress"]), 0), add("Visiting URL: ", host)))),
+		"message" to firstOf(onlyIf(lb["ingress"].isUnset(), add(add("No loadBalancer found, visiting by using 'vela port-forward ", ctx["appName"]), " --route'\n")), onlyIf(lb["ingress"].isSet(), onlyIf(gt(len(lb["ingress"]), 0), onlyIf(field(at(lb["ingress"], 0), "ip").isSet(), add(add(add("Visiting URL: ", host), ", IP: "), field(at(lb["ingress"], 0), "ip"))))), onlyIf(lb["ingress"].isSet(), onlyIf(gt(len(lb["ingress"]), 0), add("Visiting URL: ", host)))),
 	),
 )

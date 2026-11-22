@@ -25,7 +25,7 @@ fun module(): String = defineComponent(
 		// #OwnedAppStatus reports the owned Application's health: Ready:<healthy>/<total>
 		// of its components, the shape webservice reports, naming the first failing one.
 		ownedAppStatus to all(statusSchema, obj(
-			Let("st") to ctx["output"]["status"],
+			Let("st") to ctx["output", "status"],
 			Let("phase") to orElse(st["status"], ""),
 			Let("services") to orElse(st["services"], arr()),
 			Let("unhealthy") to listFor(services, { s -> onlyIf(not(s["healthy"]), s) }),
@@ -82,6 +82,6 @@ fun module(): String = defineComponent(
 		"namespace" to paramOf(anyType).optional().removed("namespace is no longer accepted: a module's definitions install into the namespace of the Application that installs it"),
 	)),
 	workload = obj(
-		"resource" to render["\$returns"]["application"],
+		"resource" to render["\$returns", "application"],
 	),
 )

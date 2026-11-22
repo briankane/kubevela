@@ -64,15 +64,15 @@ func HttpGet() ([]byte, error) {
 					{"url", sdk.P("url")},
 				}},
 			})},
-			{status, res.Get("$returns").Get("statusCode")},
+			{status, res.Get("$returns", "statusCode")},
 			{"errs", sdk.Arr{
 				sdk.OnlyIf(sdk.Or(sdk.Lt(status, 200), sdk.Gt(status, 299)), sdk.Fmt("GET %v returned %v", sdk.P("url"), status)),
 			}},
-			{contentType, sdk.OneOf("").Default(sdk.Strings.ToLower(sdk.At(sdk.At(res.Get("$returns").Get("header"), "Content-Type"), 0)))},
+			{contentType, sdk.OneOf("").Default(sdk.Strings.ToLower(sdk.At(sdk.At(res.Get("$returns", "header"), "Content-Type"), 0)))},
 			{"output", sdk.Obj{
 				{"statusCode", status},
 				{"content", sdk.Field(sdk.All(decoded, sdk.Obj{
-					{text, sdk.OneOf("").Default(res.Get("$returns").Get("body"))},
+					{text, sdk.OneOf("").Default(res.Get("$returns", "body"))},
 					{json, sdk.Strings.Contains(contentType, "json")},
 					{yaml, sdk.Or(sdk.Strings.Contains(contentType, "yaml"), sdk.Strings.Contains(contentType, "yml"))},
 				}), "out")},

@@ -1,6 +1,6 @@
 """webhook, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.define import (Doc, If, Let, NULL, all_of, and_, any_type, at, call, closed, context, decl, def_,
-                                     local, not_, object_type, one_of, open_, param_of, param_refs, parameter_schema,
+                                     local, object_type, one_of, open_, param_of, param_refs, parameter_schema,
                                      string_type, usage)
 from vela_definitions.roles import define_workflow_step
 from vela_definitions.kinds import application, secret
@@ -78,7 +78,7 @@ print(define_workflow_step(
 					request=req,
 				)),
 			},
-			If(and_(url.secretRef.is_set(), not_(url.value.is_set()))): {
+			If(and_(url.secretRef.is_set(), url.value.is_unset())): {
 				"secret": all_of(secretString, {
 					ref: url.secretRef,
 				}),
@@ -102,13 +102,13 @@ print(define_workflow_step(
 		"timeout": requestTimeout,
 	}),
 	run={
-		If(and_(not_(p.url.value.is_set()), not_(p.url.secretRef.is_set()))): {
+		If(and_(p.url.value.is_unset(), p.url.secretRef.is_unset())): {
 			"validateParams": call(BuiltinFail, BuiltinFailParams(
 				message="url is required: set url.value or url.secretRef",
 			)),
 		},
 		"data": {
-			If(not_(p.data.is_set())): {
+			If(p.data.is_unset()): {
 				"read": call(KubeRead, KubeReadParams(
 					value=application({
 						"metadata": {

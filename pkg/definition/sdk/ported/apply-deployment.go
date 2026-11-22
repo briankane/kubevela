@@ -75,7 +75,7 @@ func ApplyDeployment() ([]byte, error) {
 				})),
 			})},
 			// Kubernetes omits readyReplicas while it is zero.
-			{sdk.Let("readyReplicas"), sdk.OrElse(output.Get("$returns").Get("value").Get("status").Get("readyReplicas"), 0)},
+			{sdk.Let("readyReplicas"), sdk.OrElse(output.Get("$returns", "value", "status", "readyReplicas"), 0)},
 			{"wait", sdk.Call(sdk.BuiltinConditionalWait, sdk.BuiltinConditionalWaitParams{
 				Continue: sdk.As[bool](sdk.Eq(readyReplicas, sdk.P("replicas"))),
 			})},

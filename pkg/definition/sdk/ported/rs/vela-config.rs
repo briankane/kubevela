@@ -51,10 +51,10 @@ pub fn vela_config() -> String {
 				},
 			}),
 			"output" => obj! {
-				"properties" => cfg.get("$returns").get("properties"),
-				"template" => cfg.get("$returns").get("template"),
-				"output" => cfg.get("$returns").get("output"),
-				"outputs" => cfg.get("$returns").get("outputs"),
+				"properties" => cfg.get(["$returns", "properties"]),
+				"template" => cfg.get(["$returns", "template"]),
+				"output" => cfg.get(["$returns", "output"]),
+				"outputs" => cfg.get(["$returns", "outputs"]),
 			},
 		}.into(),
 		..Default::default()

@@ -44,34 +44,34 @@ fun collectServiceEndpoints(): String = defineWorkflowStep(
 		)),
 		"outputs" to obj(
 			"eps_port_name_filtered" to oneOf(listType(anyType)).default(arr()),
-			If(not(p("portName").isSet())) to obj(
-				"eps_port_name_filtered" to collect["\$returns"]["list"],
+			If(p("portName").isUnset()) to obj(
+				"eps_port_name_filtered" to collect["\$returns", "list"],
 			),
 			If(p("portName").isSet()) to obj(
-				"eps_port_name_filtered" to listFor(collect["\$returns"]["list"], { ep -> onlyIf(eq(p("portName"), ep["endpoint"]["portName"]), ep) }),
+				"eps_port_name_filtered" to listFor(collect["\$returns", "list"], { ep -> onlyIf(eq(p("portName"), ep["endpoint", "portName"]), ep) }),
 			),
 			"eps_port_filtered" to oneOf(listType(anyType)).default(arr()),
-			If(not(p("port").isSet())) to obj(
+			If(p("port").isUnset()) to obj(
 				"eps_port_filtered" to eps_port_name_filtered,
 			),
 			If(p("port").isSet()) to obj(
-				"eps_port_filtered" to listFor(eps_port_name_filtered, { ep -> onlyIf(eq(p("port"), ep["endpoint"]["port"]), ep) }),
+				"eps_port_filtered" to listFor(eps_port_name_filtered, { ep -> onlyIf(eq(p("port"), ep["endpoint", "port"]), ep) }),
 			),
 			"eps" to eps_port_filtered,
 			"endpoints" to oneOf(listType(anyType)).default(arr()),
 			If(p("outer").isSet()) to obj(
 				"tmps" to listFor(eps, { ep -> obj(
 						embed() to ep,
-						If(not(ep["endpoint"]["inner"].isSet())) to obj(
+						If(ep["endpoint", "inner"].isUnset()) to obj(
 							"outer" to true,
 						),
-						If(ep["endpoint"]["inner"].isSet()) to obj(
-							"outer" to not(ep["endpoint"]["inner"]),
+						If(ep["endpoint", "inner"].isSet()) to obj(
+							"outer" to not(ep["endpoint", "inner"]),
 						),
 					) }),
 				"endpoints" to listFor(tmps, { ep -> onlyIf(or(not(p("outer")), ep["outer"]), ep) }),
 			),
-			If(not(p("outer").isSet())) to obj(
+			If(p("outer").isUnset()) to obj(
 				"endpoints" to eps_port_filtered,
 			),
 		),

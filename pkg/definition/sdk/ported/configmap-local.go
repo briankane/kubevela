@@ -53,7 +53,7 @@ func ConfigmapLocal() ([]byte, error) {
 				})),
 			})},
 			{"output", sdk.Obj{
-				{"data", cm.Get("$returns").Get("data")},
+				{"data", cm.Get("$returns", "data")},
 			}},
 		},
 	}.Publish()

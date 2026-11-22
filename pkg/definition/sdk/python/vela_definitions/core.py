@@ -64,6 +64,10 @@ class Ref(Generic[T_co]):
     def is_set(self) -> Ref[bool]:
         return Ref(f"({self._path} != _|_)")
 
+    def is_unset(self) -> Ref[bool]:
+        """Whether the value is not set."""
+        return Ref(f"({self._path} == _|_)")
+
     def gt(self: Ref[int], other: Val[int]) -> Ref[bool]:
         return Ref(f"({self._path} > {_cue(other)})")
 

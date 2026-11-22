@@ -196,13 +196,13 @@ fun helmchart(): String = defineComponent(
 				If(p("chart")["version"].isSet()) to obj(
 					"chartVersion" to p("chart")["version"],
 				),
-				"resourceCount" to fmt("{}", len(rendered["\$returns"]["resources"])),
+				"resourceCount" to fmt("{}", len(rendered["\$returns", "resources"])),
 			),
 		)),
 	),
 	// Every rendered resource is an output, keyed by its position.
 	outputs = obj(
-		embed() to onlyIf(rendered["\$returns"]["resources"].isSet(), objForKV(rendered["\$returns"]["resources"], { i, res -> obj(
+		embed() to onlyIf(rendered["\$returns", "resources"].isSet(), objForKV(rendered["\$returns", "resources"], { i, res -> obj(
 				key(fmt("helm-resource-{}", i)) to obj(
 					"resource" to res,
 				),
@@ -212,8 +212,8 @@ fun helmchart(): String = defineComponent(
 	// kind (and name, if given) carries the condition with the expected status.
 	status = obj(
 		Let("criteria") to orElse(p("healthStatus"), arr()),
-		Let("failed") to listFor(criteria, { c -> letIn(orElse(c["resource"]["name"], ""), { name -> letIn(orElse(c["condition"]["status"], "True"), { want -> letIn(listForKV(ctx["outputs"], { _, r -> onlyIf(and(eq(r["kind"], c["resource"]["kind"]), or(eq(name, ""), eq(r["metadata"]["name"], name))), r) }), { matching -> letIn(firstOf(onlyIf(gt(len(matching), 0), onlyIf(field(at(matching, 0), "status", "conditions").isSet(), gt(len(listFor(field(at(matching, 0), "status", "conditions"), { cond -> onlyIf(and(eq(cond["type"], c["condition"]["type"]), eq(cond["status"], want)), cond) })), 0))), false), { met -> onlyIf(not(met), c) }) }) }) }) }),
+		Let("failed") to listFor(criteria, { c -> letIn(orElse(c["resource", "name"], ""), { name -> letIn(orElse(c["condition", "status"], "True"), { want -> letIn(listForKV(ctx["outputs"], { _, r -> onlyIf(and(eq(r["kind"], c["resource", "kind"]), or(eq(name, ""), eq(r["metadata", "name"], name))), r) }), { matching -> letIn(firstOf(onlyIf(gt(len(matching), 0), onlyIf(field(at(matching, 0), "status", "conditions").isSet(), gt(len(listFor(field(at(matching, 0), "status", "conditions"), { cond -> onlyIf(and(eq(cond["type"], c["condition", "type"]), eq(cond["status"], want)), cond) })), 0))), false), { met -> onlyIf(not(met), c) }) }) }) }) }),
 		"healthy" to eq(len(failed), 0),
-		"message" to firstOf(onlyIf(ctx["status"]["healthy"], "Deployed"), "Deploying"),
+		"message" to firstOf(onlyIf(ctx["status", "healthy"], "Deployed"), "Deploying"),
 	),
 )

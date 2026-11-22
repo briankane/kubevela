@@ -62,21 +62,21 @@ func CollectServiceEndpoints() ([]byte, error) {
 			})},
 			{"outputs", sdk.Obj{
 				{"eps_port_name_filtered", sdk.OneOf(sdk.ListType(sdk.AnyType)).Default(sdk.Arr{})},
-				{sdk.If(sdk.Not(sdk.P("portName").IsSet())), sdk.Obj{
-					{"eps_port_name_filtered", collect.Get("$returns").Get("list")},
+				{sdk.If(sdk.P("portName").IsUnset()), sdk.Obj{
+					{"eps_port_name_filtered", collect.Get("$returns", "list")},
 				}},
 				{sdk.If(sdk.P("portName").IsSet()), sdk.Obj{
-					{"eps_port_name_filtered", sdk.ListFor(collect.Get("$returns").Get("list"), func(ep sdk.Dyn) any {
-						return sdk.OnlyIf(sdk.Eq(sdk.P("portName"), ep.Get("endpoint").Get("portName")), ep)
+					{"eps_port_name_filtered", sdk.ListFor(collect.Get("$returns", "list"), func(ep sdk.Dyn) any {
+						return sdk.OnlyIf(sdk.Eq(sdk.P("portName"), ep.Get("endpoint", "portName")), ep)
 					})},
 				}},
 				{"eps_port_filtered", sdk.OneOf(sdk.ListType(sdk.AnyType)).Default(sdk.Arr{})},
-				{sdk.If(sdk.Not(sdk.P("port").IsSet())), sdk.Obj{
+				{sdk.If(sdk.P("port").IsUnset()), sdk.Obj{
 					{"eps_port_filtered", eps_port_name_filtered},
 				}},
 				{sdk.If(sdk.P("port").IsSet()), sdk.Obj{
 					{"eps_port_filtered", sdk.ListFor(eps_port_name_filtered, func(ep sdk.Dyn) any {
-						return sdk.OnlyIf(sdk.Eq(sdk.P("port"), ep.Get("endpoint").Get("port")), ep)
+						return sdk.OnlyIf(sdk.Eq(sdk.P("port"), ep.Get("endpoint", "port")), ep)
 					})},
 				}},
 				{"eps", eps_port_filtered},
@@ -85,11 +85,11 @@ func CollectServiceEndpoints() ([]byte, error) {
 					{"tmps", sdk.ListFor(eps, func(ep sdk.Dyn) any {
 						return sdk.Obj{
 							{sdk.Embed(), ep},
-							{sdk.If(sdk.Not(ep.Get("endpoint").Get("inner").IsSet())), sdk.Obj{
+							{sdk.If(ep.Get("endpoint", "inner").IsUnset()), sdk.Obj{
 								{"outer", true},
 							}},
-							{sdk.If(ep.Get("endpoint").Get("inner").IsSet()), sdk.Obj{
-								{"outer", sdk.Not(ep.Get("endpoint").Get("inner"))},
+							{sdk.If(ep.Get("endpoint", "inner").IsSet()), sdk.Obj{
+								{"outer", sdk.Not(ep.Get("endpoint", "inner"))},
 							}},
 						}
 					})},
@@ -97,7 +97,7 @@ func CollectServiceEndpoints() ([]byte, error) {
 						return sdk.OnlyIf(sdk.Or(sdk.Not(sdk.P("outer")), ep.Get("outer")), ep)
 					})},
 				}},
-				{sdk.If(sdk.Not(sdk.P("outer").IsSet())), sdk.Obj{
+				{sdk.If(sdk.P("outer").IsUnset()), sdk.Obj{
 					{"endpoints", eps_port_filtered},
 				}},
 			}},
