@@ -22,6 +22,7 @@ import (
 	"fmt"
 	"strings"
 
+	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -30,6 +31,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
+	"github.com/oam-dev/kubevela/pkg/componentdispatch"
 	"github.com/oam-dev/kubevela/pkg/componenthealth"
 	"github.com/oam-dev/kubevela/pkg/cue/definition/health"
 )
@@ -52,7 +54,7 @@ func (r *Reconciler) reportHealth(ctx context.Context, comp *v1alpha1.Component)
 	default:
 		setCondition(comp, ConditionHealthy, metav1.ConditionFalse, "Unhealthy", comp.Status.Health.Message)
 	}
-	comp.Status.Outputs = r.statusOutputs(ctx, comp)
+	r.observe(ctx, comp)
 }
 
 // healthSpec maps spec.health onto the resources it reads: the workload's are those with no
@@ -106,75 +108,103 @@ func healthSubject(s v1alpha1.ComponentHealthSubject, resources []v1alpha1.Compo
 	return subject, nil
 }
 
-// statusOutputs reads each spec.statusPaths field from its live resource. A field that is
-// absent, or a resource that cannot be read, is left out.
-func (r *Reconciler) statusOutputs(ctx context.Context, comp *v1alpha1.Component) map[string]runtime.RawExtension {
-	values := map[string]map[string]interface{}{}
+// observe reads each spec.observe field from its live resource into status.observed, or
+// sealed into status.sealedObserved when sensitive. A field that is absent, a resource that
+// cannot be read, or a sensitive value with no sealing key to seal it to, is left out: the
+// hub reads a missing field as not there yet.
+func (r *Reconciler) observe(ctx context.Context, comp *v1alpha1.Component) {
+	comp.Status.Observed, comp.Status.SealedObserved, comp.Status.SealedWith = nil, nil, ""
+	plain := map[string]map[string]interface{}{}
+	sealed := map[string]map[string]string{}
 	live := map[string]*unstructured.Unstructured{}
-	for _, p := range comp.Spec.StatusPaths {
-		res, ok := resourceForOutput(comp.Spec.Resources, p.Output)
+	var sealing componentdispatch.SealingKeys
+	keyID := comp.Spec.Signature.KeyID
+	for _, o := range comp.Spec.Observe {
+		obj, ok := live[o.Resource]
 		if !ok {
-			continue
-		}
-		obj, ok := live[p.Output]
-		if !ok {
-			obj = &unstructured.Unstructured{}
-			obj.SetGroupVersionKind(schema.FromAPIVersionAndKind(res.APIVersion, res.Kind))
-			if err := r.Get(ctx, client.ObjectKey{Namespace: res.Namespace, Name: res.Name}, obj); err != nil {
-				obj = nil
-			}
-			live[p.Output] = obj
+			obj = r.liveResource(ctx, comp.Spec.Resources, o.Resource)
+			live[o.Resource] = obj
 		}
 		if obj == nil {
 			continue
 		}
-		if v, found := lookup(obj.Object, p.Path); found {
-			if values[p.Output] == nil {
-				values[p.Output] = map[string]interface{}{}
-			}
-			values[p.Output][p.Name] = v
+		v, found := lookup(obj.Object, o.Path)
+		if !found {
+			continue
 		}
+		if !o.Sensitive {
+			if plain[o.Resource] == nil {
+				plain[o.Resource] = map[string]interface{}{}
+			}
+			plain[o.Resource][o.Name] = v
+			continue
+		}
+		if sealing == nil {
+			keys, err := r.Keys.SealingKeys(ctx)
+			if err != nil || keys == nil {
+				keys = componentdispatch.SealingKeys{}
+			}
+			sealing = keys
+		}
+		raw, err := json.Marshal(v)
+		if err != nil {
+			continue
+		}
+		box, err := sealing.Seal(keyID, raw)
+		if err != nil {
+			r.Recorder.Eventf(comp, corev1.EventTypeWarning, "CannotSeal", "%s %s left out: %v", o.Resource, o.Name, err)
+			continue
+		}
+		if sealed[o.Resource] == nil {
+			sealed[o.Resource] = map[string]string{}
+		}
+		sealed[o.Resource][o.Name] = box
 	}
-	if len(values) == 0 {
-		return nil
-	}
-	out := make(map[string]runtime.RawExtension, len(values))
-	for output, fields := range values {
+	for role, fields := range plain {
 		raw, err := json.Marshal(fields)
 		if err != nil {
 			continue
 		}
-		out[output] = runtime.RawExtension{Raw: raw}
+		if comp.Status.Observed == nil {
+			comp.Status.Observed = map[string]runtime.RawExtension{}
+		}
+		comp.Status.Observed[role] = runtime.RawExtension{Raw: raw}
 	}
-	return out
+	if len(sealed) > 0 {
+		comp.Status.SealedObserved, comp.Status.SealedWith = sealed, keyID
+	}
 }
 
-// resourceForOutput finds the resource an output name refers to, preferring the workload's
-// over a trait's of the same name.
-func resourceForOutput(resources []v1alpha1.ComponentResource, output string) (v1alpha1.ComponentResource, bool) {
-	role := outputsPrefix + output
-	if output == "output" {
-		role = "output"
-	}
-	var fallback *v1alpha1.ComponentResource
-	for i, res := range resources {
-		if res.Role != role {
+// liveResource reads the resource with role, preferring the workload's over a trait's of the
+// same role; nil if there is none or it cannot be read.
+func (r *Reconciler) liveResource(ctx context.Context, resources []v1alpha1.ComponentResource, role string) *unstructured.Unstructured {
+	var res *v1alpha1.ComponentResource
+	for i := range resources {
+		if resources[i].Role != role {
 			continue
 		}
-		if res.Trait == "" {
-			return res, true
-		}
-		if fallback == nil {
-			fallback = &resources[i]
+		if res == nil || (res.Trait != "" && resources[i].Trait == "") {
+			res = &resources[i]
 		}
 	}
-	if fallback != nil {
-		return *fallback, true
+	if res == nil {
+		return nil
 	}
-	return v1alpha1.ComponentResource{}, false
+	obj := &unstructured.Unstructured{}
+	obj.SetGroupVersionKind(schema.FromAPIVersionAndKind(res.APIVersion, res.Kind))
+	if err := r.Get(ctx, client.ObjectKey{Namespace: res.Namespace, Name: res.Name}, obj); err != nil {
+		return nil
+	}
+	return obj
 }
 
+// lookup reads path from obj. An empty path is the whole object, without its managed fields.
 func lookup(obj map[string]interface{}, path string) (interface{}, bool) {
+	if path == "" {
+		whole := (&unstructured.Unstructured{Object: obj}).DeepCopy()
+		unstructured.RemoveNestedField(whole.Object, "metadata", "managedFields")
+		return whole.Object, true
+	}
 	jp := jsonpath.New("statusPath").AllowMissingKeys(true)
 	if err := jp.Parse("{" + path + "}"); err != nil {
 		return nil, false

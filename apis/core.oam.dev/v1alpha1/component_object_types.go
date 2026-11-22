@@ -82,9 +82,10 @@ type ComponentSpec struct {
 	// +optional
 	Health ComponentHealth `json:"health,omitempty"`
 
-	// StatusPaths name live fields copied into status.outputs for the hub to read.
+	// Observe names live fields vela-agent reports in status.observed (or sealed, in
+	// status.sealedObserved) for the hub to read.
 	// +optional
-	StatusPaths []ComponentStatusPath `json:"statusPaths,omitempty"`
+	Observe []ComponentObservation `json:"observe,omitempty"`
 
 	// Payload locates the rendered resources. Absent on a tombstone.
 	// +optional
@@ -177,13 +178,17 @@ type ComponentTraitHealth struct {
 	ComponentHealthSubject `json:",inline"`
 }
 
-// ComponentStatusPath names one live field to report in status.outputs.<output>.<name>.
-type ComponentStatusPath struct {
-	// Output is the resource's role without its "outputs." prefix, or "output".
-	Output string `json:"output"`
-	Name   string `json:"name"`
+// ComponentObservation names one live field to report, under its resource's role and name.
+type ComponentObservation struct {
+	// Resource is the role of a resource in spec.resources: "output", or "outputs.<name>".
+	Resource string `json:"resource"`
+	Name     string `json:"name"`
 	// Path is a JSONPath into the live resource, e.g. ".status.readyReplicas".
 	Path string `json:"path"`
+	// Sensitive values are sealed to the hub's sealing key and reported in
+	// status.sealedObserved, never in plain text.
+	// +optional
+	Sensitive bool `json:"sensitive,omitempty"`
 }
 
 // ComponentPayload locates the compressed rendered resources.
@@ -218,8 +223,17 @@ type ComponentStatus struct {
 	// Health is in the shape of an Application's status.services entry.
 	// +optional
 	Health *common.ApplicationComponentStatus `json:"health,omitempty"`
-	// Outputs holds the fields spec.statusPaths asked for, by output.
+	// Observed holds the fields spec.observe asked for that are not sensitive: by resource
+	// role, an object of name to value.
 	// +optional
 	// +kubebuilder:pruning:PreserveUnknownFields
-	Outputs map[string]runtime.RawExtension `json:"outputs,omitempty"`
+	Observed map[string]runtime.RawExtension `json:"observed,omitempty"`
+	// SealedObserved holds the sensitive ones: by resource role, then name, the value's JSON
+	// sealed to the sealing key of SealedWith.
+	// +optional
+	SealedObserved map[string]map[string]string `json:"sealedObserved,omitempty"`
+	// SealedWith is the hub key ID whose sealing key the sealed values are sealed to: the key
+	// that signed the spec they were observed for.
+	// +optional
+	SealedWith string `json:"sealedWith,omitempty"`
 }

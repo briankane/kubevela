@@ -33,7 +33,7 @@ Hub application-controller
   ├─ sign + package ──► Component ──► vela-agent (target cluster)
   │                                     ├─ apply, drift correction
   │                                     ├─ ResourceTracker + GC
-  │                                     └─ health, statusPaths ──► Component.status
+  │                                     └─ health, observe ──► Component.status    
   └─ reads Component.status ──► workflow, dependsOn, Application.status
 ```
 
@@ -73,7 +73,7 @@ Step 4 is not free with today's transport. cluster-gateway proxies with an upgra
 2. deploy / apply-component step, per component per target cluster:
    a. render workload and traits (PostDispatch traits held back, see below)
    b. resolve apply-time policies into spec.apply
-   c. render health into spec.health; collect statusPaths
+   c. render health into spec.health; collect what to observe into spec.observe
    d. write the payload Secret, then the Component, signed, at the next revision
 3. Record the Component in the Application's ResourceTracker
 4. Read Component.status: observedRevision, health, outputs
@@ -119,7 +119,7 @@ Rendering is today's: the hub resolves each component's `ComponentDefinition` an
 | Workload and trait resources | Compressed into the payload; identities and sha256 into `spec.resources` |
 | Apply-time policies (`garbage-collect`, `apply-once`, `take-over`, `read-only`, `shared-resource`, `resource-update`) | `spec.apply` |
 | Health, customStatus and details CUE, their parameters and context | `spec.health` |
-| Live fields that PostDispatch traits, `$(component.<name>)` reads and exports need | `spec.statusPaths` |
+| Live fields that PostDispatch traits, `$(component.<name>)` reads and exports need | `spec.observe` (sensitive ones sealed) |
 
 `topology`, `override`, `replication`, `env-binding` and `debug` are resolved here and never reach the Component.
 
@@ -129,11 +129,11 @@ Health that today is special-cased in Go (Terraform's `Configuration` status) is
 
 Some rendering reads a component's live state. The hub no longer reads live objects; it reads what the Component reports:
 
-1. Dispatch the Component without its PostDispatch traits, with `statusPaths` for what they will read.
-2. Wait until `status.health` reports the workload healthy and `status.outputs` carries those fields.
+1. Dispatch the Component without its PostDispatch traits, observing the workload's `.status`.
+2. Wait until `status.health` reports the workload healthy and `status.observed` carries it.
 3. Render the PostDispatch traits against them and dispatch the next revision.
 
-`$(component.<name>)` reads in later components and workflow steps read `status.outputs` the same way.
+`$(component.<name>)` reads in later components and workflow steps are observed the same way: each read's path becomes an observation on the producer's Component, and a read of a Secret (or a `+sensitive` path) is sealed, so only the hub reads it.
 
 ---
 
@@ -183,7 +183,7 @@ The payload Secret is written before the Component. A reader that sees the new S
 
 ## Watching Component.status
 
-The hub reads `Component.status` through the Dispatcher. For cluster-gateway that is a direct read of the Component through the proxy; for OCM, `ManifestWork` feedback rules carry `observedRevision`, `health` and `status.outputs` back.
+The hub reads `Component.status` through the Dispatcher. For cluster-gateway that is a direct read of the Component through the proxy; for OCM, `ManifestWork` feedback rules carry `observedRevision`, `health` and `status.observed` back.
 
 A Component whose `observedRevision` stays empty past a timeout means nothing in its cluster is reconciling it. The Application reports that by cluster, rather than waiting silently at its deploy step.
 
@@ -216,13 +216,13 @@ This is populated from `Component.status.health` as read through the Dispatcher.
 
 1. The hub dispatches upstream components first (determined by the dependency graph)
 2. The hub watches the upstream `Component.status.health`
-3. Once healthy, the hub evaluates the upstream's `exports` from its `Component.status.outputs`
+3. Once healthy, the hub evaluates the upstream's `exports` from its `Component.status.observed`
 4. The hub injects the imported values into the downstream Component's `spec.properties` (replacing the `fromDependency` directives)
 5. The hub dispatches the downstream Component
 
 Dependent Components receive their imports in `context.parameters` — transparent to the Definition template.
 
-For OCM, the `statusPaths` behind those exports are `ManifestWork` feedback rules on `Component.status.outputs`.
+For OCM, the `statusPaths` behind those exports are `ManifestWork` feedback rules on `Component.status.observed`.
 
 **Schema validation at admission:** The `from*` family is validated at admission time — the hub admission webhook resolves both the consuming component's `parameter{}` schema and the supplying Definition's `exports{}` schema and validates type compatibility between the two. See the cross-KEP section below.
 

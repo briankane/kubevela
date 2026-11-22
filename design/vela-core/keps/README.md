@@ -54,7 +54,7 @@ The vNext Roadmap is an ambitious architectural evolution across nine major area
 - **Hub (application-controller)**: parses, applies policies, runs workflows and renders, as today; packages each rendered component per target cluster as a signed `Component`, dispatches it, reads its status back
 - **vela-agent**: runs in each target cluster (inside vela-core first, then as its own binary); verifies, applies, corrects drift, keeps the `ResourceTracker`, garbage-collects on signed tombstones, evaluates health. No rendering
 - **Delivery phases**: local (hub dispatches to itself), then push through cluster-gateway, then pull (OCM, agent pull); the controller is the same in each
-- **OCM simplified**: hub wraps one `Component` in a `ManifestWork`; feedback carries `observedRevision`, health and the declared `statusPaths`
+- **OCM simplified**: hub wraps one `Component` in a `ManifestWork`; feedback carries `observedRevision`, health and the declared observations
 
 ### 3. Trait & Policy Model
 - **Traits own behaviour** — anything that modifies a component's operational behaviour is a trait (`apply-once`, `gc`, `read-only`, `ownership`)
@@ -172,7 +172,7 @@ OAM Scopes are not addressed in this proposal. Topology (placement) is handled v
 - Parses Applications, applies policies, runs workflows, renders definitions
 - Packages each rendered component, per target cluster, as a signed `Component`
 - Dispatches it through a Dispatcher; tracks it in the Application's `ResourceTracker`
-- Reads `Component.status` (health, `statusPaths` outputs) for workflow gating, dependsOn, PostDispatch traits and `Application.status`
+- Reads `Component.status` (health, `observed` fields) for workflow gating, dependsOn, PostDispatch traits and `Application.status`
 
 ### vela-agent
 
@@ -322,7 +322,7 @@ This subsumes the current workaround of maintaining manual RBAC groups per defin
 - [ ] Key storage strategy: hub signing key in a `vela-system` Secret today; KMS-backed later?
 - [ ] `run-job` output capture — convention for Jobs writing structured results back to the controller (ConfigMap written by job, read by controller after completion)
 - [ ] vela-agent installation and upgrade lifecycle: how is it distributed to spokes?
-- [ ] Export federation for OCM: ManifestWork feedback rules for `Component.status.outputs`
+- [ ] Export federation for OCM: ManifestWork feedback rules for `Component.status.observed`
 - [ ] `fromSource` / `fromDependency` / `fromParameter` in trait and policy properties — currently specified for component properties only; determine whether the same substitution model applies throughout. KEP-2.16 shipped `$( )` property expressions in place of `fromSource`, covering components, traits, workflow steps and resource-rendering policies, so the `from*` family needs revisiting against what that established
 - [ ] Config distribution alignment (KEP-2.18 × KEP-2.4) — the existing Config distribution mechanism (push to target clusters) is a parallel delivery path to the Dispatcher; needs rationalisation: should platform-engineer-authored `Config` CRDs be dispatched via the same Dispatcher path as Components, or retain a separate distribution reconciler? Spoke access model (hub read via cluster-gateway vs replica on spoke), ownership when a spoke has GitOps-applied Configs of its own, and whether `SourceDefinition` cache Configs (hub-local by definition) should be excluded from distribution entirely all need design decisions before KEP-2.18 is complete.
 

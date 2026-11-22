@@ -187,7 +187,7 @@ With Component dispatch, packaging and delivery are two layers:
 
 | Layer | Owns | Written in |
 |---|---|---|
-| Component packaging (KEP-2.3) | One `Component` per component per target: resource index, apply options, health, `statusPaths`, payload Secret, signature, revision, tombstones | Go, in the application-controller. Never in a template, so no template can alter what is signed |
+| Component packaging (KEP-2.3) | One `Component` per component per target: resource index, apply options, health, observations, payload Secret, signature, revision, tombstones | Go, in the application-controller. Never in a template, so no template can alter what is signed |
 | Dispatcher (this KEP) | Which targets (`targetsTemplate`), and how the Component and its payload reach each one (`dispatchTemplate`): written locally, written through cluster-gateway, or wrapped in a `ManifestWork` | CUE |
 | vela-agent (KEP-2.2) | Verifying, applying, tracking, health | Go, in the target cluster |
 
@@ -204,7 +204,7 @@ output: {...}          // what to write: the pair itself, or an envelope around 
 
 A template may wrap the pair but must not change it: anything it alters fails verification at vela-agent.
 
-`statusMappingTemplate` and `healthOverrideTemplate` read the delivered `Component.status` (directly, or from envelope feedback such as `ManifestWork` status) and map it to `observedRevision`, health and `status.outputs`. Since every Component has the same status shape, one mapping serves every component type.
+`statusMappingTemplate` and `healthOverrideTemplate` read the delivered `Component.status` (directly, or from envelope feedback such as `ManifestWork` status) and map it to `observedRevision`, health and `status.observed`. Since every Component has the same status shape, one mapping serves every component type.
 
 Which path an Application takes is still its own choice: the per-Application opt-in in KEP-2.3. Dispatcher selection, below, is unchanged by it.
 
@@ -397,7 +397,7 @@ In this model, OCM concerns (work namespace, naming, feedback rules, condition i
 
 ### Health/status implication
 
-> With Component dispatch, the `ManifestWork` carries one `Component` and its payload, and feedback rules only ever need the Component's own status fields (`observedRevision`, health, `status.outputs`). vela-agent evaluates health against the real resources on the managed cluster, and the hub asks for specific live fields through `statusPaths`. That removes both constraints below: no per-kind status recovery, and no JSONPaths against CUE-shaped resources. The rest of this section describes the baseline without Component dispatch.
+> With Component dispatch, the `ManifestWork` carries one `Component` and its payload, and feedback rules only ever need the Component's own status fields (`observedRevision`, health, `status.observed`). vela-agent evaluates health against the real resources on the managed cluster, and the hub asks for specific live fields through `spec.observe`. That removes both constraints below: no per-kind status recovery, and no JSONPaths against CUE-shaped resources. The rest of this section describes the baseline without Component dispatch.
 
 When dispatch target is `ManifestWork`, native workload health (`Deployment` status, etc.) is not always directly available in the same shape expected by default component health templates.
 

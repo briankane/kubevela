@@ -66,7 +66,7 @@ func TestComponentRoundTrip(t *testing.T) {
 					HealthSnippets: HealthSnippets{HealthPolicy: "isHealth: true"},
 				}}},
 			},
-			StatusPaths: []ComponentStatusPath{{Output: "output", Name: "readyReplicas", Path: ".status.readyReplicas"}},
+			Observe: []ComponentObservation{{Resource: "output", Name: "readyReplicas", Path: ".status.readyReplicas"}},
 			Payload: &ComponentPayload{
 				SecretRef: ComponentSecretReference{Name: "shop-backend-prod-use1-payload"},
 				Format:    "gzip+json/v1",
@@ -78,7 +78,7 @@ func TestComponentRoundTrip(t *testing.T) {
 			ObservedRevision: 7,
 			Conditions:       []metav1.Condition{{Type: "Verified", Status: metav1.ConditionTrue, Reason: "Signed", LastTransitionTime: metav1.Unix(1, 0).Rfc3339Copy()}},
 			Health:           &common.ApplicationComponentStatus{Name: "backend", Healthy: true},
-			Outputs:          map[string]runtime.RawExtension{"output": {Raw: []byte(`{"readyReplicas":2}`)}},
+			Observed:         map[string]runtime.RawExtension{"output": {Raw: []byte(`{"readyReplicas":2}`)}},
 		},
 	}
 
