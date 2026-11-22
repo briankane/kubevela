@@ -45,6 +45,7 @@ These hold for every entry below, so the entries do not repeat them.
 | Addressing an object | `object` takes `apiVersion`, `kind`, `metadata.name` and optionally `metadata.namespace` (the scenario's by default), so a full manifest works as its own address |
 | Durations | Go duration strings: `"30s"`, `"2m"` |
 | Identity | Every step runs as the runner unless it sets [`as`](#as) |
+| Cluster | Every step takes `cluster?`, the local cluster by default. Reserved for multi-cluster: any other value is refused for now |
 | Cleanup | What a step creates is deleted, newest first, when the scenario ends (or the file, from a hook), pass or fail; what it changes is restored. Deleting an Application waits for it to go, so the resources it manages go with it. A cleanup that fails fails the scenario. Nothing needs deleting by hand |
 | No sleeping | There is no `#Sleep`. Anything worth waiting for is a check |
 
@@ -320,7 +321,7 @@ steady: test.#Consistently & {actual: _shop.components.web.#Pods, should: test.#
 ```
 
 A request to the component's Service through the API server's service proxy, so no port-forward or ingress is
-needed. Needs containers.
+needed. Plain HTTP only. Needs containers.
 
 ```cue
 serves: test.#Eventually & {actual: _shop.components.web.#HTTP & {path: "/healthz"}, should: status: 200}
@@ -623,8 +624,13 @@ test.#Policy & {type: string, properties?: {...}, enabled?: *true | bool}
 
 Components, traits and policies are keyed, so a base extends by unifying: CUE cannot unify two lists of different
 lengths. The builder turns keys back into the Application's lists. `enabled: false` leaves a trait or policy out,
-which is how a variant removes one. `type` is always written by the author; `properties` are checked by
-admission when the step runs, not at evaluation.
+which is how a variant removes one. `type` is always written by the author; with `#Component`, `properties`
+are checked by admission when the step runs, not at evaluation.
+
+Each definition the run loads also gets a closed builder named for it, built in memory from its `parameter`:
+`test.#Webservice & {properties: imge: "..."}` fails at evaluation as `field not allowed`, before anything
+reaches the cluster. A defkit module's definitions get the same. `vela def lsp` builds them too, so an editor
+completes and checks properties; nothing is generated on disk.
 
 ```cue
 _shop: test.#App & {
@@ -886,6 +892,7 @@ app failing, and undeletable, until granted them.
 ```cue
 test.#HelmScenario & {
 	chart?:    string                       // a chart path or name; the project's own by default
+	helm?:     {version: string}            // the Helm to run, fetched and cached; --helm-version overrides
 	versions?: {from?: string, to?: string} // as on #UpgradeScenario, checked against the stages' releases
 	stages: [...#Stage]                     // run in order, each one Helm change then its checks
 }
@@ -915,6 +922,7 @@ scenario with its reason.
 ```cue
 "configs survive 1.11 -> branch -> a gate -> rollback": test.#HelmScenario & {
 	versions: {from: "<1.12.0-0"}
+	helm: version: "3.6.3"  // CI's; the first rollback fails differently under Helm 4
 	stages: [{
 		install: version: "1.11.0"
 		then: seed: _seed.#Steps
@@ -1032,6 +1040,14 @@ Install actions (`#DefApply`, `#AddonEnable`, `#ModulePublish`) run the CLI's ow
 newer CLI against an older controller is what a user with a newer laptop than cluster does; the report names
 both versions.
 
+### Commands
+
+| Command | Runs |
+| --- | --- |
+| `vela def test --e2e <dir>` | Scenarios beside definitions, defkit modules and addons |
+| `vela test <dir>` | A team's own application scenarios, a folder of `*_e2e_test.cue`; the same runner and flags |
+| `vela cuex package test --e2e` | A package project's scenarios |
+
 ### Flags
 
 | Flag | Does |
@@ -1043,7 +1059,7 @@ both versions.
 | `--focus`, `--skip`, `--label-filter`, `--focus-file` | As Ginkgo's |
 | `--procs n` | Scenarios in parallel per controller |
 | `--keep` | Skips cleanup, leaves clusters running, and prints what was left |
-| `--e2e-replace` | Lets an install replace a version already on the cluster, reinstalled afterwards |
+| `--e2e-replace` | Lets an install replace a version already on the cluster, reinstalled afterwards; on a cluster the runner did not make, refused without `--e2e-allow-context` |
 | `--e2e-registry name=url` | Swaps a `#Registry` for a real one |
 | `--default-eventually-timeout`, `--default-eventually-polling-interval`, `--default-consistently-duration`, `--default-consistently-polling-interval` | Check defaults: 2m, 1s, 10s, 1s |
 | `--json` | Results and failure diagnostics as JSON |
@@ -1053,7 +1069,7 @@ both versions.
 | `--max-memory`, `--max-cpu` | Memory and cores for clusters and controllers; default 4Gi and 80% of the cores Docker has free, measured at start; a larger `--max-cpu` is capped at what is free, with a warning |
 | `--cpu-ceiling` | Back-pressure: while every container together is above this share of Docker's cores, new scenarios wait; default 0.9 |
 | `--shard i/N` | Runs the i-th of N parts of the plan, for CI matrix jobs; `--merge` joins their JSON reports |
-| `--helm-version` | The Helm a `#HelmScenario` runs; default the one the CLI vendors |
+| `--helm-version` | The Helm every `#HelmScenario` runs, over a scenario's `helm.version`; with neither, the one the CLI vendors |
 | `--controllers-per-cluster`, `--cluster-inflight` | How much one cluster's API server takes: default 4 controllers and 120 scenarios in flight |
 | `--reserved-controllers` | Controllers kept up for the whole run; default one per version in use, or only the busiest version's when the budget cannot hold them all |
 

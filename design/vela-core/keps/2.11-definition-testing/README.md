@@ -4,6 +4,7 @@
 
 **Status:** Drafting (Not ready for consumption)
 **Parent:** [vNext Roadmap](../README.md)
+**Extended by:** [KEP-2.28](../2.28-definition-e2e-tests/README.md) (end-to-end scenarios on a running KubeVela, the tier above these unit cases)
 
 The most significant gap for platform engineers adopting 2.0. Without a testing framework, Definition authors cannot confidently publish definitions. This should be a first-class part of the Definition authoring CLI.
 
