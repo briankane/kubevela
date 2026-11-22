@@ -685,7 +685,7 @@ authorization:
 
 ## @param agent.only Run vela-core as vela-agent alone, on a cluster a hub dispatches Components to: installs only vela-core and the Component webhook. Every CRD still installs (Helm cannot skip some), but only Component and ResourceTracker are used. Needs featureGates.enableComponentDispatch
 ## @param agent.clusterName This cluster's name as the hub addresses it; vela-agent refuses Components addressed elsewhere
-## @param agent.producers Identities besides vela-core's own service account that may create, change and delete Components (usernames, or group:<name>); on a cluster a hub pushes to, the identity the hub joined it with
+## @param agent.producers Identities besides vela-core's own service account that may create Components and change their spec (usernames, or group:<name>); on a cluster a hub pushes to, the identity the hub joined it with
 agent:
   only: false
   clusterName: local

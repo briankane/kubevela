@@ -262,7 +262,7 @@ webhooks:
   - apiGroups: ["core.oam.dev"]
     apiVersions: ["v1alpha1"]
     resources: ["components"]
-    operations: ["CREATE", "UPDATE", "DELETE"]
+    operations: ["CREATE", "UPDATE"]
   admissionReviewVersions: ["v1", "v1beta1"]
   sideEffects: None
   failurePolicy: Fail

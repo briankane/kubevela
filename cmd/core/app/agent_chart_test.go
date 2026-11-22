@@ -36,7 +36,10 @@ type renderedObject struct {
 		Name string `json:"name"`
 	} `json:"metadata"`
 	Webhooks []struct {
-		Name string `json:"name"`
+		Name  string `json:"name"`
+		Rules []struct {
+			Operations []string `json:"operations"`
+		} `json:"rules"`
 	} `json:"webhooks"`
 	Spec json.RawMessage `json:"spec"`
 }
@@ -121,6 +124,9 @@ func TestChartInstallsOnlyVelaAgentWhenAgentOnly(t *testing.T) {
 		hooks = append(hooks, h.Name)
 	}
 	require.Equal(t, []string{"validating.core.oam-dev.v1alpha1.components"}, hooks)
+	// A delete is let through: the namespace and garbage collectors must be able to make one.
+	require.Equal(t, []string{"CREATE", "UPDATE"},
+		objects["admission-webhooks/validatingWebhookConfiguration.yaml ValidatingWebhookConfiguration"][0].Webhooks[0].Rules[0].Operations)
 
 	for _, arg := range controllerArgs(t, objects) {
 		require.NotContains(t, arg, "cluster-gateway", "vela-agent never reaches other clusters, and there is no cluster-gateway to wait for")

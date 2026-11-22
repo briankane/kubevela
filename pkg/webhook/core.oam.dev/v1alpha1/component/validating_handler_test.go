@@ -88,7 +88,6 @@ func TestOthersMayNotWriteTheSpec(t *testing.T) {
 	for name, req := range map[string]admission.Request{
 		"create":      request(t, admissionv1.Create, alice, nil, comp(1)),
 		"spec update": request(t, admissionv1.Update, alice, comp(1), comp(2)),
-		"delete":      request(t, admissionv1.Delete, alice, comp(1), nil),
 	} {
 		t.Run(name, func(t *testing.T) {
 			resp := h.Handle(context.Background(), req)
@@ -97,6 +96,15 @@ func TestOthersMayNotWriteTheSpec(t *testing.T) {
 			require.Contains(t, resp.Result.Message, "producer")
 		})
 	}
+}
+
+// Anyone RBAC lets delete a Component may, the namespace and garbage collectors among them:
+// without a signed tombstone vela-agent leaves its resources in place, and the hub recreates it.
+func TestOthersMayDelete(t *testing.T) {
+	h := handler(t, hubSA)
+	gc := authenticationv1.UserInfo{Username: "system:serviceaccount:kube-system:namespace-controller"}
+	resp := h.Handle(context.Background(), request(t, admissionv1.Delete, gc, comp(1), nil))
+	require.True(t, resp.Allowed, "%v", resp.Result)
 }
 
 // vela-agent adds and removes its finalizer with an ordinary update.
