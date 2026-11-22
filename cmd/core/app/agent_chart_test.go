@@ -17,6 +17,7 @@ limitations under the License.
 package app
 
 import (
+	"encoding/json"
 	"path"
 	"sort"
 	"strings"
@@ -37,6 +38,25 @@ type renderedObject struct {
 	Webhooks []struct {
 		Name string `json:"name"`
 	} `json:"webhooks"`
+	Spec json.RawMessage `json:"spec"`
+}
+
+// controllerArgs is vela-core's command line, as the chart renders it.
+func controllerArgs(t *testing.T, objects map[string][]renderedObject) []string {
+	t.Helper()
+	deployments := objects["kubevela-controller.yaml Deployment"]
+	require.Len(t, deployments, 1)
+	var spec struct {
+		Template struct {
+			Spec struct {
+				Containers []struct {
+					Args []string `json:"args"`
+				} `json:"containers"`
+			} `json:"spec"`
+		} `json:"template"`
+	}
+	require.NoError(t, json.Unmarshal(deployments[0].Spec, &spec))
+	return spec.Template.Spec.Containers[0].Args
 }
 
 // renderChartObjects renders the vela-core chart with values, as objects keyed "<template> <kind>".
@@ -101,6 +121,11 @@ func TestChartInstallsOnlyVelaAgentWhenAgentOnly(t *testing.T) {
 		hooks = append(hooks, h.Name)
 	}
 	require.Equal(t, []string{"validating.core.oam-dev.v1alpha1.components"}, hooks)
+
+	for _, arg := range controllerArgs(t, objects) {
+		require.NotContains(t, arg, "cluster-gateway", "vela-agent never reaches other clusters, and there is no cluster-gateway to wait for")
+		require.NotContains(t, arg, "cluster-metrics")
+	}
 }
 
 // vela-core refuses --agent-only without the gate, so the chart refuses it at install instead
@@ -118,4 +143,5 @@ func TestChartInstallsTheHubWhenNotAgentOnly(t *testing.T) {
 	require.Contains(t, objects, "builtin-definitions/jobs.yaml Job")
 	require.Contains(t, objects, "velaql/resourceTree.yaml ConfigMap")
 	require.Greater(t, len(objects["admission-webhooks/validatingWebhookConfiguration.yaml ValidatingWebhookConfiguration"][0].Webhooks), 1)
+	require.Contains(t, controllerArgs(t, objects), "--enable-cluster-gateway")
 }
