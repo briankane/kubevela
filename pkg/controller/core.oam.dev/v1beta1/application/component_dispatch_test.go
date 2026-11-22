@@ -76,7 +76,21 @@ func TestComponentNames(t *testing.T) {
 	require.Equal(t, "shop-web-prod-use1", target.name())
 	target.replicaKey = "beijing"
 	require.Equal(t, "shop-web-beijing-prod-use1", target.name())
-	require.Equal(t, "shop-web-beijing-prod-use1-cp", target.controlPlane().name())
+	require.Regexp(t, `^shop-web-beijing-prod-use1-prod-[0-9a-f]{8}-cp$`, (componentTarget{app: "shop", component: "web", replicaKey: "beijing",
+		cluster: "prod-use1", namespace: "prod"}).controlPlane().name())
+}
+
+// Hub control-plane Components all live in the Application's namespace, so each placement's
+// name must differ from every other's, including where the dash-joined parts read the same.
+func TestControlPlaneNamesAreOnePerPlacement(t *testing.T) {
+	cp := func(app, component, replicaKey, cluster, namespace string) string {
+		return componentTarget{app: app, appNamespace: "default", component: component, replicaKey: replicaKey,
+			cluster: cluster, namespace: namespace}.controlPlane().name()
+	}
+	require.NotEqual(t, cp("shop", "web", "", "spoke", "prod"), cp("shop", "web", "", "spoke", "staging"), "two namespaces on one cluster")
+	require.NotEqual(t, cp("shop", "web", "", "a-b", "c"), cp("shop", "web", "", "a", "b-c"), "dashes in the cluster and namespace")
+	require.NotEqual(t, cp("shop", "web", "", "spoke", "prod"), cp("shop-web", "", "", "spoke", "prod"), "dashes in the app and component")
+	require.Equal(t, cp("shop", "web", "", "spoke", "prod"), cp("shop", "web", "", "spoke", "prod"))
 }
 
 func TestPackagesOneComponentOnTheHub(t *testing.T) {
@@ -106,7 +120,7 @@ func TestSplitsControlPlaneResourcesOffASpoke(t *testing.T) {
 	require.Equal(t, []string{"gateway"}, traitTypes(spoke.health))
 	require.NotNil(t, spoke.health.Workload)
 
-	require.Equal(t, "shop-web-prod-use1-cp", hub.target.name())
+	require.Regexp(t, `^shop-web-prod-use1-prod-[0-9a-f]{8}-cp$`, hub.target.name())
 	require.Equal(t, "local", hub.target.cluster)
 	require.Equal(t, "default", hub.target.namespace, "the hub Component lives with the Application")
 	require.Equal(t, "prod-use1", hub.target.controlPlaneFor)
@@ -124,7 +138,7 @@ func TestBuildsASignedComponentAndItsPayload(t *testing.T) {
 	comp, secret, err := packages[1].build(3)
 	require.NoError(t, err)
 
-	require.Equal(t, "shop-web-prod-use1-cp", comp.Name)
+	require.Regexp(t, `^shop-web-prod-use1-prod-[0-9a-f]{8}-cp$`, comp.Name)
 	require.Equal(t, "default", comp.Namespace)
 	require.Equal(t, v1alpha1.ComponentGroupVersionKind, comp.GroupVersionKind())
 	require.Equal(t, map[string]string{
