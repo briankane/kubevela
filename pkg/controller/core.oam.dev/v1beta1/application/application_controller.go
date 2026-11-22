@@ -115,6 +115,9 @@ type Reconciler struct {
 	// APIReader reads Applications from the API server, past the cache. Without it a reconcile
 	// trusts the cache, and a status write that conflicts is not retried.
 	APIReader client.Reader
+	// ClusterReader reads past the cache from the cluster a context names, as reads of
+	// dispatched Components must. Without it they go through APIReader, which reads the hub.
+	ClusterReader client.Reader
 	// ComponentKeys signs the Components dispatched for Applications that opt in
 	// (oam.AnnotationDispatch), and opens what vela-agent sealed. Nil when Component
 	// dispatch is off.
@@ -1690,6 +1693,11 @@ func Setup(mgr ctrl.Manager, args core.Args) error {
 	}
 	if args.ComponentKeysNamespace != "" {
 		reconciler.ComponentKeys = componentdispatch.HubKeys{Client: mgr.GetClient(), Reader: mgr.GetAPIReader(), Namespace: args.ComponentKeysNamespace}
+		clusterReader, err := multicluster.NewClusterReader(mgr.GetConfig(), mgr.GetRESTMapper())
+		if err != nil {
+			return err
+		}
+		reconciler.ClusterReader = clusterReader
 	}
 	return reconciler.SetupWithManager(mgr)
 }

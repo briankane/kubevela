@@ -56,9 +56,13 @@ func setupComponentDispatch(manager ctrl.Manager, coreOptions *options.CoreOptio
 		return err
 	}
 	klog.InfoS("Setting up the component signing key push")
+	clusterReader, err := multicluster.NewClusterReader(manager.GetConfig(), manager.GetRESTMapper())
+	if err != nil {
+		return err
+	}
 	return manager.Add(&component.TrustPusher{
 		Client:    manager.GetClient(),
-		Reader:    manager.GetAPIReader(),
+		Reader:    clusterReader,
 		Namespace: resolveControllerNamespace(coreOptions.Server.LeaderElectionNamespace),
 		Clusters:  joinedClusters(manager.GetClient()),
 		Recorder:  manager.GetEventRecorderFor("vela-core"), //nolint:staticcheck // the application controller records with the same API

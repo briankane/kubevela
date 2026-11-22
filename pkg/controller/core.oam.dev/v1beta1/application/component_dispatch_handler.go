@@ -64,8 +64,12 @@ func (h *AppHandler) dispatchesComponents() bool {
 		h.app.GetAnnotations()[oam.AnnotationDispatch] == oam.DispatchComponent
 }
 
-// reader reads past the cache, as reads of another cluster must.
+// reader reads past the cache from the cluster a context names, as reads of dispatched
+// Components must.
 func (h *AppHandler) reader() client.Reader {
+	if h.clusterReader != nil {
+		return h.clusterReader
+	}
 	if h.apiReader != nil {
 		return h.apiReader
 	}
