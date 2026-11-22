@@ -178,7 +178,7 @@ func NewAppHandler(ctx context.Context, r *Reconciler, app *v1beta1.Application)
 // Dispatch apply manifests into k8s.
 func (h *AppHandler) Dispatch(ctx context.Context, _ client.Client, cluster string, owner string, manifests ...*unstructured.Unstructured) error {
 	manifests = multicluster.ResourcesWithClusterName(cluster, manifests...)
-	if err := h.resourceKeeper.Dispatch(ctx, manifests, nil); err != nil {
+	if err := h.resourceKeeper.Dispatch(ctx, manifests, adoptFromContext(ctx)); err != nil {
 		return h.keepRecordRefusal(err)
 	}
 	for _, mf := range manifests {

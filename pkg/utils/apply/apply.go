@@ -21,6 +21,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -64,7 +65,7 @@ type Applicator interface {
 
 type applyAction struct {
 	takeOver         bool
-	adoptFrom        string
+	adoptFrom        []string
 	readOnly         bool
 	isShared         bool
 	sharer           string
@@ -456,11 +457,11 @@ func TakeOver() ApplyOption {
 	}
 }
 
-// AdoptFrom lets the applying owner take over objects controlled by the owner with key, and
-// only those. It must run before MustBeControlledBy.
-func AdoptFrom(key string) ApplyOption {
+// AdoptFrom lets the applying owner take over objects controlled by an owner with one of keys,
+// and only those. It must run before MustBeControlledBy.
+func AdoptFrom(keys ...string) ApplyOption {
 	return func(act *applyAction, _, _ client.Object) error {
-		act.adoptFrom = key
+		act.adoptFrom = append(act.adoptFrom, keys...)
 		return nil
 	}
 }
@@ -528,7 +529,7 @@ func MustBeControlledBy(owner Owner) ApplyOption {
 		if by == "" && !legacyOwnerValidation() && existing.GetResourceVersion() != "" && !act.takeOver {
 			return fmt.Errorf("%s %s/%s exists but not managed by any %s now", existing.GetObjectKind().GroupVersionKind().Kind, existing.GetNamespace(), existing.GetName(), strings.ToLower(kind))
 		}
-		if by != "" && !sameOwner(by, key) && (act.adoptFrom == "" || !sameOwner(by, act.adoptFrom)) {
+		if by != "" && !sameOwner(by, key) && !slices.ContainsFunc(act.adoptFrom, func(k string) bool { return sameOwner(by, k) }) {
 			return fmt.Errorf("existing object %s %s/%s is managed by other %s %s", existing.GetObjectKind().GroupVersionKind().Kind, existing.GetNamespace(), existing.GetName(), strings.ToLower(kind), by)
 		}
 		return nil

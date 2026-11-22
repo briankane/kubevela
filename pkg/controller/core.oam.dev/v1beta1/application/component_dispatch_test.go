@@ -289,6 +289,15 @@ func TestReadsTheRenderedWorkloadWithItsObservedStatus(t *testing.T) {
 	require.NotContains(t, rendered.Object, "status", "rendered is left as it was")
 }
 
+func TestADispatchModeIsANewRevision(t *testing.T) {
+	inProcess, err := withDispatchMode("acdeb07100e572c", "")
+	require.NoError(t, err)
+	require.Equal(t, "acdeb07100e572c", inProcess, "an in-process Application's revisions keep their hashes")
+	dispatched, err := withDispatchMode("acdeb07100e572c", oam.DispatchComponent)
+	require.NoError(t, err)
+	require.NotEqual(t, inProcess, dispatched)
+}
+
 func TestRefusesATerraformComponent(t *testing.T) {
 	r := shop("local")
 	r.terraform = true
