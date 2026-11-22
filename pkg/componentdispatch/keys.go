@@ -84,6 +84,15 @@ func (k HubKeys) Signer(ctx context.Context) (Signer, error) {
 	return ring.Signer(), nil
 }
 
+// Open opens a value sealed to the sealing key of keyID.
+func (k HubKeys) Open(ctx context.Context, keyID, sealed string) ([]byte, error) {
+	ring, err := EnsureSigningKeys(pkgmulticluster.WithCluster(ctx, pkgmulticluster.Local), ReadThrough{Client: k.Client, Reader: k.Reader}, k.Namespace)
+	if err != nil {
+		return nil, err
+	}
+	return ring.Open(keyID, sealed)
+}
+
 // ReadThrough is a client whose Gets go to Reader.
 type ReadThrough struct {
 	client.Client

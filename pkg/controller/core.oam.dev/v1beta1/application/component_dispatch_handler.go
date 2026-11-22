@@ -43,9 +43,11 @@ import (
 	"github.com/oam-dev/kubevela/pkg/resourcekeeper"
 )
 
-// ComponentSigner signs the Components the hub dispatches.
-type ComponentSigner interface {
+// ComponentKeys signs the Components the hub dispatches, and opens what vela-agent sealed
+// to the hub.
+type ComponentKeys interface {
 	Signer(ctx context.Context) (componentdispatch.Signer, error)
+	Open(ctx context.Context, keyID, sealed string) ([]byte, error)
 }
 
 // dispatchesComponents reports whether this Application's components are delivered as
@@ -210,10 +212,10 @@ func (h *AppHandler) deliver(ctx context.Context, p componentPackage) (delivered
 			comp.Spec.Revision++
 		}
 	}
-	if h.componentSigner == nil {
+	if h.componentKeys == nil {
 		return deliveredComponent{}, errors.New("component dispatch is on, but the controller has no component signing keys")
 	}
-	signer, err := h.componentSigner.Signer(ctx)
+	signer, err := h.componentKeys.Signer(ctx)
 	if err != nil {
 		return deliveredComponent{}, errors.WithMessage(err, "loading the component signing key")
 	}
@@ -317,7 +319,7 @@ func toManifest(obj runtime.Object) (*unstructured.Unstructured, error) {
 // it applied. Without signing keys there is nothing to sign a tombstone with, and a delete goes
 // straight through, which vela-agent treats as leaving the resources in place.
 func (h *AppHandler) keeperOptions(opts *resourcekeeper.Options) {
-	if h.componentSigner != nil {
+	if h.componentKeys != nil {
 		opts.BeforeDelete = h.tombstoneFirst
 	}
 }
@@ -347,7 +349,7 @@ func (h *AppHandler) tombstoneFirst(ctx context.Context, obj *unstructured.Unstr
 			Delete:   true,
 			Apply:    live.Spec.Apply,
 		}
-		signer, err := h.componentSigner.Signer(ctx)
+		signer, err := h.componentKeys.Signer(ctx)
 		if err != nil {
 			return false, errors.WithMessage(err, "loading the component signing key")
 		}
