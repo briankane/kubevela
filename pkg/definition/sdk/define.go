@@ -176,6 +176,10 @@ func Clauses(keys ...string) string {
 	return "$" + strings.Join(q, " ")
 }
 
+// LetIn is a clause of Clauses binding name to v for the clauses after it,
+// each time round: Clauses(For("c", x), LetIn("n", c.Get("name")), If(...)).
+func LetIn(name string, v any) string { return "$let " + name + " = " + cueOf(v) }
+
 // Key is the key of the field named by v, such as a variable's value.
 func Key(v any) string { return "$key " + cueOf(v) }
 

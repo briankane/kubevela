@@ -1,5 +1,5 @@
 // helmchart, generated from its CUE by structured.GenerateSDK.
-import { all, and, boolType, call, Clause, clauses, context, cue, decl, Doc, each, embed, enumType, eq, firstOf, fmt, For, hidden, If, intType, key, labelAppComponent, labelAppName, labelAppNamespace, len, Let, listType, local, matches, ne, not, objectType, optional, or, orElse, paramOf, paramRefs, rawParam, stringType, t, usage } from "../../ts/typed";
+import { all, and, at, boolType, call, Clause, clauses, context, cue, decl, Doc, each, embed, enumType, eq, field, firstOf, fmt, For, gt, hidden, If, intType, key, labelAppComponent, labelAppName, labelAppNamespace, len, Let, letIn, listType, local, matches, ne, not, objectType, optional, or, orElse, paramOf, paramRefs, rawParam, stringType, t, usage } from "../../ts/typed";
 import { defineComponent } from "../../ts/roles";
 import { configMap } from "../../ts/kinds";
 import { helm } from "../../ts/workload";
@@ -7,12 +7,20 @@ import { helm } from "../../ts/workload";
 const p = paramRefs();
 const ctx = context();
 const rendered = hidden("rendered");
+const c = local("c");
+const cond = local("cond");
+const criteria = local("criteria");
 const failed = local("failed");
 const i = local("i");
+const matching = local("matching");
+const met = local("met");
+const name = local("name");
 const opts = local("opts");
+const r = local("r");
 const rel = local("rel");
 const res = local("res");
 const velaContext = local("velaContext");
+const want = local("want");
 
 console.log(defineComponent({
 	name: "helmchart",
@@ -214,17 +222,13 @@ console.log(defineComponent({
 	// kind (and name, if given) carries the condition with the expected status.
 	status: {
 		[Let("criteria")]: orElse(p.healthStatus, []),
-		[Let("failed")]: cue(String.raw`[for c in criteria
-	let name = [if c.resource.name != _|_ {c.resource.name}, ""][0]
-	let want = [if c.condition.status != _|_ {c.condition.status}, "True"][0]
-	let matching = [for _, r in context.outputs if r.kind == c.resource.kind && (name == "" || r.metadata.name == name) {r}]
-	let met = [
-		if len(matching) > 0 if matching[0].status.conditions != _|_ {
-			len([for cond in matching[0].status.conditions if cond.type == c.condition.type && cond.status == want {cond}]) > 0
-		},
-		false,
-	][0]
-	if !met {c}]`),
+		[Let("failed")]: [
+			each(clauses(For("c", criteria), letIn("name", orElse(c.resource.name, "")), letIn("want", orElse(c.condition.status, "True")), letIn("matching", [
+				each(clauses(For("_, r", ctx.outputs), If(and(eq(r.kind, c.resource.kind), or(eq(name, ""), eq(r.metadata.name, name))))), r),
+			]), letIn("met", firstOf(each(clauses(If(gt(len(matching), 0)), If(field(at(matching, 0), "status", "conditions").isSet())), gt(len([
+				each(clauses(For("cond", field(at(matching, 0), "status", "conditions")), If(and(eq(cond.type, c.condition.type), eq(cond.status, want)))), cond),
+			]), 0)), false)), If(not(met))), c),
+		],
 		healthy: eq(len(failed), 0),
 		message: firstOf(each(If(ctx.status.healthy), "Deployed"), "Deploying"),
 	},

@@ -4,7 +4,10 @@ package ported
 import io.kubevela.definitions.*
 
 private val healthProbe = def("HealthProbe")
+private val ignore = hidden("ignore")
 private val deDupVolumesArray = local("deDupVolumesArray")
+private val i = local("i")
+private val j = local("j")
 private val mountsArray = local("mountsArray")
 private val observed = local("observed")
 private val out = local("out")
@@ -13,6 +16,10 @@ private val replicas = local("replicas")
 private val type = local("type")
 private val updated = local("updated")
 private val v_ = local("v")
+private val val_ = local("val")
+private val vi = local("vi")
+private val vj = local("vj")
+private val volumesList = local("volumesList")
 
 /** worker publishes worker. */
 fun worker(): String = defineComponent(
@@ -130,18 +137,16 @@ fun worker(): String = defineComponent(
 				),
 			)),
 		),
-		Let("deDupVolumesArray") to cue("""[
-	for val in [
-		for i, vi in volumesList {
-			for j, vj in volumesList if j < i && vi.name == vj.name {
-				_ignore: true
-			}
-			vi
-		},
-	] if val._ignore == _|_ {
-		val
-	},
-]"""),
+		Let("deDupVolumesArray") to arr(
+			each(clauses(For("val", arr(
+				each(For("i, vi", volumesList), obj(
+					clauses(For("j, vj", volumesList), If(and(lt(j, i), eq(vi["name"], vj["name"])))) to obj(
+						ignore to true,
+					),
+					embed() to vi,
+				)),
+			)), If(not(val_["_ignore"].isSet()))), val_),
+		),
 	),
 	description = "Describes long-running, scalable, containerized services that running at backend. They do NOT have network endpoint to receive external network traffic.",
 	labels = obj(

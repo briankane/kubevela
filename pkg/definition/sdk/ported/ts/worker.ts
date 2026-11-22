@@ -1,12 +1,15 @@
 // worker, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, clauses, context, cue, decl, def, Doc, each, eq, fmt, For, ge, If, intType, labelAppComponent, labelAppName, Let, listType, local, ne, not, oneOf, optional, or, orElse, paramOf, paramRefs, rawParam, stringType, t, usage } from "../../ts/typed";
+import { all, and, call, Clause, clauses, context, cue, decl, def, Doc, each, embed, eq, fmt, For, ge, hidden, If, intType, labelAppComponent, labelAppName, Let, listType, local, lt, ne, not, oneOf, optional, or, orElse, paramOf, paramRefs, rawParam, stringType, t, usage } from "../../ts/typed";
 import { defineComponent } from "../../ts/roles";
 import { deployment } from "../../ts/kinds";
 
 const p = paramRefs();
 const ctx = context();
 const healthProbe = def("HealthProbe");
+const ignore = hidden("ignore");
 const deDupVolumesArray = local("deDupVolumesArray");
+const i = local("i");
+const j = local("j");
 const mountsArray = local("mountsArray");
 const observed = local("observed");
 const out = local("out");
@@ -15,6 +18,10 @@ const replicas = local("replicas");
 const type = local("type");
 const updated = local("updated");
 const v = local("v");
+const val = local("val");
+const vi = local("vi");
+const vj = local("vj");
+const volumesList = local("volumesList");
 
 console.log(defineComponent({
 	name: "worker",
@@ -131,18 +138,16 @@ console.log(defineComponent({
 				},
 			}),
 		],
-		[Let("deDupVolumesArray")]: cue(String.raw`[
-	for val in [
-		for i, vi in volumesList {
-			for j, vj in volumesList if j < i && vi.name == vj.name {
-				_ignore: true
-			}
-			vi
-		},
-	] if val._ignore == _|_ {
-		val
-	},
-]`),
+		[Let("deDupVolumesArray")]: [
+			each(clauses(For("val", [
+				each(For("i, vi", volumesList), {
+					[clauses(For("j, vj", volumesList), If(and(lt(j, i), eq(vi.name, vj.name))))]: {
+						[ignore]: true,
+					},
+					[embed()]: vi,
+				}),
+			]), If(not(val._ignore.isSet()))), val),
+		],
 	},
 	description: "Describes long-running, scalable, containerized services that running at backend. They do NOT have network endpoint to receive external network traffic.",
 	labels: {

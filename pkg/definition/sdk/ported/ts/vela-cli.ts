@@ -1,5 +1,5 @@
 // vela-cli, generated from its CUE by structured.GenerateSDK.
-import { add, all, and, anyType, call, Clause, clauses, context, cue, decl, def, Doc, each, embed, eq, fmt, For, gt, If, intType, Let, listType, local, ne, not, oneOf, optional, or, paramOf, paramRefs, rawParam, stringType, t, usage } from "../../ts/typed";
+import { add, all, and, anyType, call, Clause, clauses, context, cue, decl, def, Doc, each, embed, eq, fmt, For, gt, hidden, If, intType, Let, listType, local, lt, ne, not, oneOf, optional, or, paramOf, paramRefs, rawParam, stringType, t, usage } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
 import { job, serviceAccount } from "../../ts/kinds";
 import { strings } from "../../ts/stdlib";
@@ -10,13 +10,20 @@ const ctx = context();
 const stepLog = def("StepLog");
 const succeeded = def("Succeeded");
 const job_ = def("job");
+const ignore = hidden("ignore");
 const account = local("account");
 const deDupVolumesArray = local("deDupVolumesArray");
 const hostPaths = local("hostPaths");
+const i = local("i");
+const j = local("j");
 const job__ = local("job");
 const mountsArray = local("mountsArray");
 const secrets = local("secrets");
 const v = local("v");
+const val = local("val");
+const vi = local("vi");
+const vj = local("vj");
+const volumesList = local("volumesList");
 
 console.log(defineWorkflowStep({
 	name: "vela-cli",
@@ -114,18 +121,16 @@ console.log(defineWorkflowStep({
 				},
 			}),
 		],
-		deDupVolumesArray: cue(String.raw`[
-	for val in [
-		for i, vi in volumesList {
-			for j, vj in volumesList if j < i && vi.name == vj.name {
-				_ignore: true
-			}
-			vi
-		},
-	] if val._ignore == _|_ {
-		val
-	},
-]`),
+		deDupVolumesArray: [
+			each(clauses(For("val", [
+				each(For("i, vi", volumesList), {
+					[clauses(For("j, vj", volumesList), If(and(lt(j, i), eq(vi.name, vj.name))))]: {
+						[ignore]: true,
+					},
+					[embed()]: vi,
+				}),
+			]), If(not(val._ignore.isSet()))), val),
+		],
 		// The Job runs as this account in the Application's namespace. Without it the Job creates no
 		// pod and never finishes, so the step fails at once instead. Any other read error (a requester
 		// who may not get service accounts) leaves the check to the Job itself.

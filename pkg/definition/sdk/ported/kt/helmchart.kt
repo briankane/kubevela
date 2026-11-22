@@ -5,12 +5,20 @@ import io.kubevela.definitions.*
 import io.kubevela.definitions.workload.*
 
 private val rendered = hidden("rendered")
+private val c = local("c")
+private val cond = local("cond")
+private val criteria = local("criteria")
 private val failed = local("failed")
 private val i = local("i")
+private val matching = local("matching")
+private val met = local("met")
+private val name = local("name")
 private val opts = local("opts")
+private val r = local("r")
 private val rel = local("rel")
 private val res = local("res")
 private val velaContext = local("velaContext")
+private val want = local("want")
 
 /** helmchart publishes helmchart. */
 fun helmchart(): String = defineComponent(
@@ -213,17 +221,13 @@ fun helmchart(): String = defineComponent(
 	// kind (and name, if given) carries the condition with the expected status.
 	status = obj(
 		Let("criteria") to orElse(p("healthStatus"), arr()),
-		Let("failed") to cue("""[for c in criteria
-	let name = [if c.resource.name != _|_ {c.resource.name}, ""][0]
-	let want = [if c.condition.status != _|_ {c.condition.status}, "True"][0]
-	let matching = [for _, r in context.outputs if r.kind == c.resource.kind && (name == "" || r.metadata.name == name) {r}]
-	let met = [
-		if len(matching) > 0 if matching[0].status.conditions != _|_ {
-			len([for cond in matching[0].status.conditions if cond.type == c.condition.type && cond.status == want {cond}]) > 0
-		},
-		false,
-	][0]
-	if !met {c}]"""),
+		Let("failed") to arr(
+			each(clauses(For("c", criteria), letIn("name", orElse(c["resource"]["name"], "")), letIn("want", orElse(c["condition"]["status"], "True")), letIn("matching", arr(
+				each(clauses(For("_, r", ctx["outputs"]), If(and(eq(r["kind"], c["resource"]["kind"]), or(eq(name, ""), eq(r["metadata"]["name"], name))))), r),
+			)), letIn("met", firstOf(each(clauses(If(gt(len(matching), 0)), If(field(at(matching, 0), "status", "conditions").isSet())), gt(len(arr(
+				each(clauses(For("cond", field(at(matching, 0), "status", "conditions")), If(and(eq(cond["type"], c["condition"]["type"]), eq(cond["status"], want)))), cond),
+			)), 0)), false)), If(not(met))), c),
+		),
 		"healthy" to eq(len(failed), 0),
 		"message" to firstOf(each(If(ctx["status"]["healthy"]), "Deployed"), "Deploying"),
 	),

@@ -4,7 +4,10 @@ use vela_definitions::*;
 /// worker publishes worker.
 pub fn worker() -> String {
 	let healthProbe = def("HealthProbe");
+	let ignore = hidden("ignore");
 	let deDupVolumesArray = local("deDupVolumesArray");
+	let i = local("i");
+	let j = local("j");
 	let mountsArray = local("mountsArray");
 	let observed = local("observed");
 	let out = local("out");
@@ -13,6 +16,10 @@ pub fn worker() -> String {
 	let type_ = local("type");
 	let updated = local("updated");
 	let v = local("v");
+	let val = local("val");
+	let vi = local("vi");
+	let vj = local("vj");
+	let volumesList = local("volumesList");
 	ComponentDefinition {
 		name: "worker",
 		helpers: Some(obj! {
@@ -128,18 +135,16 @@ pub fn worker() -> String {
 					},
 				}),
 			],
-			Let("deDupVolumesArray") => cue(r#"[
-	for val in [
-		for i, vi in volumesList {
-			for j, vj in volumesList if j < i && vi.name == vj.name {
-				_ignore: true
-			}
-			vi
-		},
-	] if val._ignore == _|_ {
-		val
-	},
-]"#),
+			Let("deDupVolumesArray") => arr![
+				each(clauses!(For("val", arr![
+					each(For("i, vi", volumesList.clone()), obj! {
+						clauses!(For("j, vj", volumesList.clone()), If(and(lt(j.clone(), i.clone()), eq(vi.get("name"), vj.get("name"))))) => obj! {
+							ignore => true,
+						},
+						embed() => vi.clone(),
+					}),
+				]), If(not(val.get("_ignore").is_set()))), val.clone()),
+			],
 		},
 		description: "Describes long-running, scalable, containerized services that running at backend. They do NOT have network endpoint to receive external network traffic.".into(),
 		labels: obj! {

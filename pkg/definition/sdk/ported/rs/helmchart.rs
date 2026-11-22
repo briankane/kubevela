@@ -5,12 +5,20 @@ use vela_definitions::workload::*;
 /// helmchart publishes helmchart.
 pub fn helmchart() -> String {
 	let rendered = hidden("rendered");
+	let c = local("c");
+	let cond = local("cond");
+	let criteria = local("criteria");
 	let failed = local("failed");
 	let i = local("i");
+	let matching = local("matching");
+	let met = local("met");
+	let name = local("name");
 	let opts = local("opts");
+	let r = local("r");
 	let rel = local("rel");
 	let res = local("res");
 	let velaContext = local("velaContext");
+	let want = local("want");
 	ComponentDefinition {
 		name: "helmchart",
 		imports: vec!["vela/helm"],
@@ -211,17 +219,13 @@ pub fn helmchart() -> String {
 		// kind (and name, if given) carries the condition with the expected status.
 		status: obj! {
 			Let("criteria") => or_else(p("healthStatus"), arr![]),
-			Let("failed") => cue(r#"[for c in criteria
-	let name = [if c.resource.name != _|_ {c.resource.name}, ""][0]
-	let want = [if c.condition.status != _|_ {c.condition.status}, "True"][0]
-	let matching = [for _, r in context.outputs if r.kind == c.resource.kind && (name == "" || r.metadata.name == name) {r}]
-	let met = [
-		if len(matching) > 0 if matching[0].status.conditions != _|_ {
-			len([for cond in matching[0].status.conditions if cond.type == c.condition.type && cond.status == want {cond}]) > 0
-		},
-		false,
-	][0]
-	if !met {c}]"#),
+			Let("failed") => arr![
+				each(clauses!(For("c", criteria.clone()), let_in("name", or_else(c.get("resource").get("name"), "")), let_in("want", or_else(c.get("condition").get("status"), "True")), let_in("matching", arr![
+					each(clauses!(For("_, r", ctx().get("outputs")), If(and(eq(r.get("kind"), c.get("resource").get("kind")), or(eq(name.clone(), ""), eq(r.get("metadata").get("name"), name.clone()))))), r.clone()),
+				]), let_in("met", first_of!(each(clauses!(If(gt(len(matching.clone()), 0)), If(field!(at(matching.clone(), 0), "status", "conditions").is_set())), gt(len(arr![
+					each(clauses!(For("cond", field!(at(matching.clone(), 0), "status", "conditions")), If(and(eq(cond.get("type"), c.get("condition").get("type")), eq(cond.get("status"), want.clone())))), cond.clone()),
+				]), 0)), false)), If(not(met.clone()))), c.clone()),
+			],
 			"healthy" => eq(len(failed.clone()), 0),
 			"message" => first_of!(each(If(ctx().get("status").get("healthy")), "Deployed"), "Deploying"),
 		}.into(),

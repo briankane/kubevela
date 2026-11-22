@@ -27,13 +27,20 @@ func VelaCli() ([]byte, error) {
 	stepLog := sdk.Definition("StepLog")
 	succeeded := sdk.Definition("Succeeded")
 	job := sdk.Definition("job")
+	ignore := sdk.Hidden("ignore")
 	account := sdk.Local("account")
 	deDupVolumesArray := sdk.Local("deDupVolumesArray")
 	hostPaths := sdk.Local("hostPaths")
+	i := sdk.Local("i")
+	j := sdk.Local("j")
 	job_ := sdk.Local("job")
 	mountsArray := sdk.Local("mountsArray")
 	secrets := sdk.Local("secrets")
 	v := sdk.Local("v")
+	val := sdk.Local("val")
+	vi := sdk.Local("vi")
+	vj := sdk.Local("vj")
+	volumesList := sdk.Local("volumesList")
 	return sdk.WorkflowStepDefinition{
 		Name:    "vela-cli",
 		Imports: []string{"vela/builtin", "vela/kube", "vela/util"},
@@ -130,18 +137,16 @@ func VelaCli() ([]byte, error) {
 					}},
 				}),
 			}},
-			{"deDupVolumesArray", sdk.Raw(`[
-	for val in [
-		for i, vi in volumesList {
-			for j, vj in volumesList if j < i && vi.name == vj.name {
-				_ignore: true
-			}
-			vi
-		},
-	] if val._ignore == _|_ {
-		val
-	},
-]`)},
+			{"deDupVolumesArray", sdk.Arr{
+				sdk.Each(sdk.Clauses(sdk.For("val", sdk.Arr{
+					sdk.Each(sdk.For("i, vi", volumesList), sdk.Obj{
+						{sdk.Clauses(sdk.For("j, vj", volumesList), sdk.If(sdk.And(sdk.Lt(j, i), sdk.Eq(vi.Get("name"), vj.Get("name"))))), sdk.Obj{
+							{ignore, true},
+						}},
+						{sdk.Embed(), vi},
+					}),
+				}), sdk.If(sdk.Not(val.Get("_ignore").IsSet()))), val),
+			}},
 			// The Job runs as this account in the Application's namespace. Without it the Job creates no
 			// pod and never finishes, so the step fails at once instead. Any other read error (a requester
 			// who may not get service accounts) leaves the check to the Job itself.

@@ -25,7 +25,10 @@ func Worker() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
 	healthProbe := sdk.Definition("HealthProbe")
+	ignore := sdk.Hidden("ignore")
 	deDupVolumesArray := sdk.Local("deDupVolumesArray")
+	i := sdk.Local("i")
+	j := sdk.Local("j")
 	mountsArray := sdk.Local("mountsArray")
 	observed := sdk.Local("observed")
 	out := sdk.Local("out")
@@ -34,6 +37,10 @@ func Worker() ([]byte, error) {
 	type_ := sdk.Local("type")
 	updated := sdk.Local("updated")
 	v := sdk.Local("v")
+	val := sdk.Local("val")
+	vi := sdk.Local("vi")
+	vj := sdk.Local("vj")
+	volumesList := sdk.Local("volumesList")
 	return sdk.ComponentDefinition{
 		Name: "worker",
 		Helpers: sdk.Obj{
@@ -149,18 +156,16 @@ func Worker() ([]byte, error) {
 					}},
 				}),
 			}},
-			{sdk.Let("deDupVolumesArray"), sdk.Raw(`[
-	for val in [
-		for i, vi in volumesList {
-			for j, vj in volumesList if j < i && vi.name == vj.name {
-				_ignore: true
-			}
-			vi
-		},
-	] if val._ignore == _|_ {
-		val
-	},
-]`)},
+			{sdk.Let("deDupVolumesArray"), sdk.Arr{
+				sdk.Each(sdk.Clauses(sdk.For("val", sdk.Arr{
+					sdk.Each(sdk.For("i, vi", volumesList), sdk.Obj{
+						{sdk.Clauses(sdk.For("j, vj", volumesList), sdk.If(sdk.And(sdk.Lt(j, i), sdk.Eq(vi.Get("name"), vj.Get("name"))))), sdk.Obj{
+							{ignore, true},
+						}},
+						{sdk.Embed(), vi},
+					}),
+				}), sdk.If(sdk.Not(val.Get("_ignore").IsSet()))), val),
+			}},
 		},
 		Description: "Describes long-running, scalable, containerized services that running at backend. They do NOT have network endpoint to receive external network traffic.",
 		Labels: sdk.Obj{

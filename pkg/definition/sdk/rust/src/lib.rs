@@ -349,6 +349,12 @@ macro_rules! clauses {
     };
 }
 
+/// let_in is a clause of clauses! binding name to v for the clauses after
+/// it, each time round.
+pub fn let_in(name: &str, v: impl IntoValue) -> String {
+    format!("$let {name} = {}", cue_of(v.into_value()))
+}
+
 /// key is the key of the field named by v, such as a variable's value.
 pub fn key(v: impl IntoValue) -> String {
     format!("$key {}", cue_of(v.into_value()))

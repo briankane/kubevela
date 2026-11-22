@@ -1,16 +1,19 @@
 """worker, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, fmt, integer, list_of, number, string
 from vela_definitions.define import (Clause, Doc, For, If, LABEL_APP_COMPONENT, LABEL_APP_NAME, Let, NULL, all_of, and_,
-                                     call, clauses, context, cue, decl, def_, each, eq, ge, int_type, list_type, local,
-                                     ne, not_, one_of, optional, or_, or_else, param_of, param_refs, raw_param,
-                                     string_type, usage)
+                                     call, clauses, context, cue, decl, def_, each, embed, eq, ge, hidden, int_type,
+                                     list_type, local, lt, ne, not_, one_of, optional, or_, or_else, param_of,
+                                     param_refs, raw_param, string_type, usage)
 from vela_definitions.roles import define_component
 from vela_definitions.kinds import deployment
 
 p = param_refs()
 ctx = context()
 healthProbe = def_("HealthProbe")
+ignore = hidden("ignore")
 deDupVolumesArray = local("deDupVolumesArray")
+i = local("i")
+j = local("j")
 mountsArray = local("mountsArray")
 observed = local("observed")
 out = local("out")
@@ -19,6 +22,10 @@ replicas = local("replicas")
 type = local("type")
 updated = local("updated")
 v = local("v")
+val = local("val")
+vi = local("vi")
+vj = local("vj")
+volumesList = local("volumesList")
 
 print(define_component(
 	"worker",
@@ -135,18 +142,16 @@ print(define_component(
 				},
 			}),
 		],
-		Let("deDupVolumesArray"): cue(r'''[
-	for val in [
-		for i, vi in volumesList {
-			for j, vj in volumesList if j < i && vi.name == vj.name {
-				_ignore: true
-			}
-			vi
-		},
-	] if val._ignore == _|_ {
-		val
-	},
-]'''),
+		Let("deDupVolumesArray"): [
+			each(clauses(For("val", [
+				each(For("i, vi", volumesList), {
+					clauses(For("j, vj", volumesList), If(and_(lt(j, i), eq(vi.name, vj.name)))): {
+						ignore: True,
+					},
+					embed(): vi,
+				}),
+			]), If(not_(val["_ignore"].is_set()))), val),
+		],
 	},
 	description="Describes long-running, scalable, containerized services that running at backend. They do NOT have network endpoint to receive external network traffic.",
 	labels={

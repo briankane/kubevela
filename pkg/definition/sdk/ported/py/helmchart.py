@@ -1,10 +1,10 @@
 """helmchart, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, fmt, integer, list_of, number, string
 from vela_definitions.define import (Clause, Doc, For, If, LABEL_APP_COMPONENT, LABEL_APP_NAME, LABEL_APP_NAMESPACE,
-                                     Let, NULL, all_of, and_, bool_type, call, clauses, context, cue, decl, each, embed,
-                                     enum_type, eq, first_of, hidden, int_type, key, len_, list_type, local, matches,
-                                     ne, not_, object_type, optional, or_, or_else, param_of, param_refs, raw_param,
-                                     string_type, usage)
+                                     Let, NULL, all_of, and_, at, bool_type, call, clauses, context, cue, decl, each,
+                                     embed, enum_type, eq, field, first_of, gt, hidden, int_type, key, len_, let_in,
+                                     list_type, local, matches, ne, not_, object_type, optional, or_, or_else, param_of,
+                                     param_refs, raw_param, string_type, usage)
 from vela_definitions.roles import define_component
 from vela_definitions.kinds import config_map
 from vela_definitions.workload import HelmRender
@@ -12,12 +12,20 @@ from vela_definitions.workload import HelmRender
 p = param_refs()
 ctx = context()
 rendered = hidden("rendered")
+c = local("c")
+cond = local("cond")
+criteria = local("criteria")
 failed = local("failed")
 i = local("i")
+matching = local("matching")
+met = local("met")
+name = local("name")
 opts = local("opts")
+r = local("r")
 rel = local("rel")
 res = local("res")
 velaContext = local("velaContext")
+want = local("want")
 
 print(define_component(
 	"helmchart",
@@ -219,17 +227,13 @@ print(define_component(
 	# kind (and name, if given) carries the condition with the expected status.
 	status={
 		Let("criteria"): or_else(p.healthStatus, []),
-		Let("failed"): cue(r'''[for c in criteria
-	let name = [if c.resource.name != _|_ {c.resource.name}, ""][0]
-	let want = [if c.condition.status != _|_ {c.condition.status}, "True"][0]
-	let matching = [for _, r in context.outputs if r.kind == c.resource.kind && (name == "" || r.metadata.name == name) {r}]
-	let met = [
-		if len(matching) > 0 if matching[0].status.conditions != _|_ {
-			len([for cond in matching[0].status.conditions if cond.type == c.condition.type && cond.status == want {cond}]) > 0
-		},
-		false,
-	][0]
-	if !met {c}]'''),
+		Let("failed"): [
+			each(clauses(For("c", criteria), let_in("name", or_else(c.resource.name, "")), let_in("want", or_else(c.condition.status, "True")), let_in("matching", [
+				each(clauses(For("_, r", ctx.outputs), If(and_(eq(r.kind, c.resource.kind), or_(eq(name, ""), eq(r.metadata.name, name))))), r),
+			]), let_in("met", first_of(each(clauses(If(gt(len_(matching), 0)), If(field(at(matching, 0), "status", "conditions").is_set())), gt(len_([
+				each(clauses(For("cond", field(at(matching, 0), "status", "conditions")), If(and_(eq(cond.type, c.condition.type), eq(cond.status, want)))), cond),
+			]), 0)), False)), If(not_(met))), c),
+		],
 		"healthy": eq(len_(failed), 0),
 		"message": first_of(each(If(ctx.status.healthy), "Deployed"), "Deploying"),
 	},

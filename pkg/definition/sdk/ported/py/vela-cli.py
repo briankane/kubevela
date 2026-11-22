@@ -1,8 +1,9 @@
 """vela-cli, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, fmt, integer, list_of, number, string
 from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, add, all_of, and_, any_type, call, clauses,
-                                     context, cue, decl, def_, each, embed, eq, gt, int_type, list_type, local, ne,
-                                     not_, one_of, optional, or_, param_of, param_refs, raw_param, string_type, usage)
+                                     context, cue, decl, def_, each, embed, eq, gt, hidden, int_type, list_type, local,
+                                     lt, ne, not_, one_of, optional, or_, param_of, param_refs, raw_param, string_type,
+                                     usage)
 from vela_definitions.roles import define_workflow_step
 from vela_definitions.kinds import job, service_account
 from vela_definitions.stdlib import strings
@@ -13,13 +14,20 @@ ctx = context()
 stepLog = def_("StepLog")
 succeeded = def_("Succeeded")
 job_ = def_("job")
+ignore = hidden("ignore")
 account = local("account")
 deDupVolumesArray = local("deDupVolumesArray")
 hostPaths = local("hostPaths")
+i = local("i")
+j = local("j")
 job__ = local("job")
 mountsArray = local("mountsArray")
 secrets = local("secrets")
 v = local("v")
+val = local("val")
+vi = local("vi")
+vj = local("vj")
+volumesList = local("volumesList")
 
 print(define_workflow_step(
 	"vela-cli",
@@ -117,18 +125,16 @@ print(define_workflow_step(
 				},
 			}),
 		],
-		"deDupVolumesArray": cue(r'''[
-	for val in [
-		for i, vi in volumesList {
-			for j, vj in volumesList if j < i && vi.name == vj.name {
-				_ignore: true
-			}
-			vi
-		},
-	] if val._ignore == _|_ {
-		val
-	},
-]'''),
+		"deDupVolumesArray": [
+			each(clauses(For("val", [
+				each(For("i, vi", volumesList), {
+					clauses(For("j, vj", volumesList), If(and_(lt(j, i), eq(vi.name, vj.name)))): {
+						ignore: True,
+					},
+					embed(): vi,
+				}),
+			]), If(not_(val["_ignore"].is_set()))), val),
+		],
 		# The Job runs as this account in the Application's namespace. Without it the Job creates no
 		# pod and never finishes, so the step fails at once instead. Any other read error (a requester
 		# who may not get service accounts) leaves the check to the Job itself.

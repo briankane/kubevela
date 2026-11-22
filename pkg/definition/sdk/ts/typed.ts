@@ -337,6 +337,9 @@ export function Clause(text: string): string { return "$" + text; }
 /** clauses is the key of fields under clauses one after another, each an If or a For. */
 export function clauses(...keys: string[]): string { return "$" + keys.map((k) => k.replace(/^\$/, "")).join(" "); }
 
+/** letIn is a clause of clauses binding name to v for the clauses after it, each time round. */
+export function letIn(name: string, v: unknown): string { return `$let ${name} = ${cueOf(v)}`; }
+
 /** key is the key of the field named by v, such as a variable's value. */
 export function key(v: unknown): string { return "$key " + cueOf(v); }
 

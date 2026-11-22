@@ -178,6 +178,12 @@ def clauses(*keys: str) -> str:
     return "$" + " ".join(k[1:] if k.startswith("$") else k for k in keys)
 
 
+def let_in(name: str, v: Any) -> str:
+    """A clause of clauses binding name to v for the clauses after it, each
+    time round."""
+    return f"$let {name} = {_cue(v)}"
+
+
 def key(v: Any) -> str:
     """The key of the field named by v, such as a variable's value."""
     return "$key " + _cue(v)

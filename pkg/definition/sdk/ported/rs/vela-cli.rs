@@ -7,13 +7,20 @@ pub fn vela_cli() -> String {
 	let stepLog = def("StepLog");
 	let succeeded = def("Succeeded");
 	let job_ = def("job");
+	let ignore = hidden("ignore");
 	let account = local("account");
 	let deDupVolumesArray = local("deDupVolumesArray");
 	let hostPaths = local("hostPaths");
+	let i = local("i");
+	let j = local("j");
 	let job__ = local("job");
 	let mountsArray = local("mountsArray");
 	let secrets = local("secrets");
 	let v = local("v");
+	let val = local("val");
+	let vi = local("vi");
+	let vj = local("vj");
+	let volumesList = local("volumesList");
 	WorkflowStepDefinition {
 		name: "vela-cli",
 		imports: vec!["vela/builtin", "vela/kube", "vela/util"],
@@ -111,18 +118,16 @@ pub fn vela_cli() -> String {
 					},
 				}),
 			],
-			"deDupVolumesArray" => cue(r#"[
-	for val in [
-		for i, vi in volumesList {
-			for j, vj in volumesList if j < i && vi.name == vj.name {
-				_ignore: true
-			}
-			vi
-		},
-	] if val._ignore == _|_ {
-		val
-	},
-]"#),
+			"deDupVolumesArray" => arr![
+				each(clauses!(For("val", arr![
+					each(For("i, vi", volumesList.clone()), obj! {
+						clauses!(For("j, vj", volumesList.clone()), If(and(lt(j.clone(), i.clone()), eq(vi.get("name"), vj.get("name"))))) => obj! {
+							ignore => true,
+						},
+						embed() => vi.clone(),
+					}),
+				]), If(not(val.get("_ignore").is_set()))), val.clone()),
+			],
 			// The Job runs as this account in the Application's namespace. Without it the Job creates no
 			// pod and never finishes, so the step fails at once instead. Any other read error (a requester
 			// who may not get service accounts) leaves the check to the Job itself.

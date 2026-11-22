@@ -7,13 +7,20 @@ import io.kubevela.definitions.providers.*
 private val stepLog = def("StepLog")
 private val succeeded = def("Succeeded")
 private val job_ = def("job")
+private val ignore = hidden("ignore")
 private val account = local("account")
 private val deDupVolumesArray = local("deDupVolumesArray")
 private val hostPaths = local("hostPaths")
+private val i = local("i")
+private val j = local("j")
 private val job__ = local("job")
 private val mountsArray = local("mountsArray")
 private val secrets = local("secrets")
 private val v_ = local("v")
+private val val_ = local("val")
+private val vi = local("vi")
+private val vj = local("vj")
+private val volumesList = local("volumesList")
 
 /** velaCli publishes vela-cli. */
 fun velaCli(): String = defineWorkflowStep(
@@ -112,18 +119,16 @@ fun velaCli(): String = defineWorkflowStep(
 				),
 			)),
 		),
-		"deDupVolumesArray" to cue("""[
-	for val in [
-		for i, vi in volumesList {
-			for j, vj in volumesList if j < i && vi.name == vj.name {
-				_ignore: true
-			}
-			vi
-		},
-	] if val._ignore == _|_ {
-		val
-	},
-]"""),
+		"deDupVolumesArray" to arr(
+			each(clauses(For("val", arr(
+				each(For("i, vi", volumesList), obj(
+					clauses(For("j, vj", volumesList), If(and(lt(j, i), eq(vi["name"], vj["name"])))) to obj(
+						ignore to true,
+					),
+					embed() to vi,
+				)),
+			)), If(not(val_["_ignore"].isSet()))), val_),
+		),
 		// The Job runs as this account in the Application's namespace. Without it the Job creates no
 		// pod and never finishes, so the step fails at once instead. Any other read error (a requester
 		// who may not get service accounts) leaves the check to the Job itself.

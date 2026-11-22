@@ -99,6 +99,9 @@ fun Clause(text: String): String = "\$" + text
 /** clauses is the key of fields under clauses one after another, each an If or a For. */
 fun clauses(vararg keys: String): String = "\$" + keys.joinToString(" ") { it.removePrefix("\$") }
 
+/** letIn is a clause of clauses binding name to v for the clauses after it, each time round. */
+fun letIn(name: String, v: Any?): String = "\$let $name = " + cueOf(v)
+
 /** key is the key of the field named by v, such as a variable's value. */
 fun key(v: Any?): String = "\$key " + cueOf(v)
 

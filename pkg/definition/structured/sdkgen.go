@@ -118,6 +118,7 @@ const (
 	fKey   // a field named by a value, cond
 	fEmbed // a value embedded in the object
 	fChain // clauses one after another, such as for then if
+	fLetIn // a let clause among them: vars is its name, src its value
 )
 
 // sdkDef is a definition as the SDKs build it.
@@ -840,8 +841,9 @@ func embedOnly(s *ast.StructLit) (ast.Expr, bool) {
 	return e, e != nil
 }
 
-// clause is a comprehension's clauses as a field's key: one if or one for
-// read as SDK code, anything else as CUE.
+// clause is a comprehension's clauses as a field's key: if, for and let
+// clauses read as SDK code, anything else as CUE. key is the clauses' text,
+// by which merge tells one clause field from another.
 func (c *converter) clause(clauses []ast.Clause) (gField, bool) {
 	// format prints a clause only inside a comprehension.
 	t, err := nodeText(&ast.ListLit{Elts: []ast.Expr{&ast.Comprehension{Clauses: clauses, Value: &ast.StructLit{}}}})
@@ -849,36 +851,38 @@ func (c *converter) clause(clauses []ast.Clause) (gField, bool) {
 		return gField{}, false
 	}
 	text, ok := strings.CutSuffix(strings.TrimSpace(t), "{}]")
-	text = strings.TrimSpace(strings.TrimPrefix(text, "["))
-	if !ok || strings.Contains(text, "\n") {
+	if !ok {
 		return gField{}, false
 	}
-	f := gField{kind: fClause, key: strings.TrimSpace(text)}
-	if len(clauses) > 1 {
-		chain := make([]gField, len(clauses))
-		for i, cl := range clauses {
-			one, ok := c.clause([]ast.Clause{cl})
-			if !ok || (one.kind != fIf && one.kind != fFor) {
-				return f, true
-			}
-			chain[i] = one
-		}
-		f.kind, f.chain = fChain, chain
-		return f, true
-	}
+	text = strings.TrimSpace(strings.TrimPrefix(text, "["))
 	if len(clauses) == 1 {
 		switch x := clauses[0].(type) {
 		case *ast.IfClause:
-			f.kind, f.cond = fIf, c.value(x.Condition)
+			return gField{kind: fIf, key: text, cond: c.value(x.Condition)}, true
 		case *ast.ForClause:
-			if x.Key == nil {
-				f.kind, f.vars, f.src = fFor, x.Value.Name, c.value(x.Source)
-			} else {
-				f.kind, f.vars, f.src = fFor, x.Key.Name+", "+x.Value.Name, c.value(x.Source)
+			vars := x.Value.Name
+			if x.Key != nil {
+				vars = x.Key.Name + ", " + vars
 			}
+			return gField{kind: fFor, key: text, vars: vars, src: c.value(x.Source)}, true
+		case *ast.LetClause:
+			return gField{kind: fLetIn, key: text, vars: x.Ident.Name, src: c.value(x.Expr)}, true
 		}
 	}
-	return f, true
+	chain := make([]gField, len(clauses))
+	for i, cl := range clauses {
+		if chain[i], ok = c.clause([]ast.Clause{cl}); !ok || chain[i].kind == fClause {
+			chain = nil
+			break
+		}
+	}
+	if chain != nil {
+		return gField{kind: fChain, key: text, chain: chain}, true
+	}
+	if strings.Contains(text, "\n") {
+		return gField{}, false
+	}
+	return gField{kind: fClause, key: text}, true
 }
 
 func (c *converter) object(s *ast.StructLit, top bool) (gObj, bool) {
