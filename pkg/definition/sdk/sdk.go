@@ -518,6 +518,17 @@ func NewAction[P, R any](pkg, action string) Action[P, R] { return Action[P, R]{
 // where Call cannot build them.
 func (a Action[P, R]) Cue() string { return a.action }
 
+// PackageSchema is a definition of a package that is not an action, such as
+// k8s.#Service: a type, or a value unified with others.
+type PackageSchema struct{ pkg, def string }
+
+// NewPackageSchema is the definition of the package at pkg, written as CUE
+// refers to it (k8s.#Service): what a package's generated code declares.
+func NewPackageSchema(pkg, def string) PackageSchema { return PackageSchema{pkg, def} }
+
+// Cue is the definition as a value.
+func (s PackageSchema) Cue() string { return s.def }
+
 // ValOf, embedded, makes a generated struct a Val of itself. Val is sealed,
 // and this is how a struct generated outside this package joins it.
 type ValOf[T any] struct{}

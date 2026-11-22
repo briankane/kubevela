@@ -2,6 +2,7 @@
 package ported
 
 import io.kubevela.definitions.*
+import io.kubevela.definitions.workload.*
 
 private val env = def("Env")
 private val httpGet = def("HTTPGet")
@@ -285,7 +286,7 @@ fun webservice(): String = defineComponent(
 			"outputs" to obj(
 				key(expose) to obj(
 					"when" to ne(len(exposed), 0),
-					"resource" to all(cue("k8s.#Service"), service(obj(
+					"resource" to all(K8sService, service(obj(
 						"metadata" to obj(
 							"name" to ctx["name"],
 						),
@@ -618,7 +619,7 @@ fun webservice(): String = defineComponent(
 	),
 	// The resource is a Deployment, checked field by field.
 	workload = obj(
-		"resource" to cue("k8s.#Deployment"),
+		"resource" to K8sDeployment,
 		"type" to "deployments.apps",
 	),
 	description = "Describes long-running, scalable, containerized services that have a stable network endpoint to receive external network traffic from customers.",

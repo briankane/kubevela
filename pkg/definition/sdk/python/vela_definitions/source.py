@@ -4,6 +4,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping, Optional, Sequence
 
+from .define import SchemaType, package_schema
 from .core import Action, Ref, TypeOf, Val
 
 
@@ -461,3 +462,43 @@ class VelaconfigReadReturnsRef(Ref["VelaconfigReadReturns"]):
 
 VelaconfigRead: Action[VelaconfigReadParams, VelaconfigReadReturnsRef] = Action("vela/velaconfig", "velaconfig.#Read", VelaconfigReadReturnsRef)
 """The action velaconfig.#Read of vela/velaconfig."""
+
+
+HttpGet: SchemaType = package_schema("vela/http", "http.#Get")
+"""The definition http.#Get of vela/http."""
+
+
+HttpPost: SchemaType = package_schema("vela/http", "http.#Post")
+"""The definition http.#Post of vela/http."""
+
+
+HttpPut: SchemaType = package_schema("vela/http", "http.#Put")
+"""The definition http.#Put of vela/http."""
+
+
+HttpPatch: SchemaType = package_schema("vela/http", "http.#Patch")
+"""The definition http.#Patch of vela/http."""
+
+
+HttpDelete: SchemaType = package_schema("vela/http", "http.#Delete")
+"""The definition http.#Delete of vela/http."""
+
+
+HttpConnect: SchemaType = package_schema("vela/http", "http.#Connect")
+"""The definition http.#Connect of vela/http."""
+
+
+HttpOPTIONS: SchemaType = package_schema("vela/http", "http.#OPTIONS")
+"""The definition http.#OPTIONS of vela/http."""
+
+
+HttpTRACE: SchemaType = package_schema("vela/http", "http.#TRACE")
+"""The definition http.#TRACE of vela/http."""
+
+
+RegistryMustReadFile: SchemaType = package_schema("vela/registry", "registry.#MustReadFile")
+"""The definition registry.#MustReadFile of vela/registry."""
+
+
+VelaconfigObjectRef: SchemaType = package_schema("vela/velaconfig", "velaconfig.#ObjectRef")
+"""The definition velaconfig.#ObjectRef of vela/velaconfig."""

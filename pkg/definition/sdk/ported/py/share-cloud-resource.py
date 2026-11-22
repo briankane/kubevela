@@ -4,6 +4,7 @@ from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, an
                                      each, eq, list_type, local, ne, not_, open_, optional, or_, param_of, param_refs,
                                      params_schema, raw_param, string_type, workflow_step_schema)
 from vela_definitions.roles import define_workflow_step
+from vela_definitions.providers import OpShareCloudResource
 
 p = param_refs()
 ctx = context()
@@ -48,7 +49,7 @@ print(define_workflow_step(
 })).describe("Declare the location to bind"),
 	}),
 	run={
-		"app": all_of(cue("op.#ShareCloudResource"), thisApp, {
+		"app": all_of(OpShareCloudResource, thisApp, {
 			"env": p.env,
 			"policy": p.policy,
 			"placements": p.placements,

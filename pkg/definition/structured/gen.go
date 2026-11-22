@@ -553,7 +553,7 @@ func GenerateTSProviders(pkgs map[string]string) (string, error) {
 	var b strings.Builder
 	b.WriteString("// Code generated from the provider packages; DO NOT EDIT.\n")
 	b.WriteString("import { Expr } from \"./types\";\n")
-	b.WriteString("import { provider } from \"./typed\";\n")
+	b.WriteString("import { packageSchema, provider } from \"./typed\";\n")
 	for _, path := range paths {
 		f, err := parser.ParseFile(path, pkgs[path], parser.ParseComments)
 		if err != nil {
@@ -614,6 +614,12 @@ func GenerateTSProviders(pkgs map[string]string) (string, error) {
 				doc = "  /** " + doc + " */\n"
 			}
 			actions = append(actions, fmt.Sprintf("%s  export const %s = provider<%s, %s>(%q, %q);\n", doc, name, params, returns, path, ns+".#"+name))
+		}
+		if err := packageSchemas(map[string]string{path: pkgs[path]}, func(_, _, def string) {
+			name := def[strings.Index(def, "#")+1:]
+			actions = append(actions, fmt.Sprintf("  /** The definition %s of %s. */\n  export const %s = packageSchema(%q, %q);\n", def, path, name, path, def))
+		}); err != nil {
+			return "", err
 		}
 		if len(actions) == 0 {
 			continue

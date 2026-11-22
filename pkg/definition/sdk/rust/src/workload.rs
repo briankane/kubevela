@@ -1,7 +1,7 @@
 //! Code generated from the provider packages; DO NOT EDIT.
 #![allow(clippy::all, dead_code, non_camel_case_types, unused_imports)]
 
-use crate::{IntoValue, Ref, Val, Value, Action, as_val, fields};
+use crate::{IntoValue, Ref, Val, Value, Action, PackageSchema, as_val, fields};
 
 /// AddonRenderParamsPlacement is generated.
 #[derive(Default)]
@@ -1985,3 +1985,756 @@ impl VelaconfigReadReturnsRef {
 
 /// The action velaconfig.#Read of vela/velaconfig.
 pub const VELACONFIG_READ: Action<VelaconfigReadParams, VelaconfigReadReturns> = Action::new("vela/velaconfig", "velaconfig.#Read");
+
+/// The definition http.#Get of vela/http.
+pub const HTTP_GET: PackageSchema = PackageSchema::new("vela/http", "http.#Get");
+
+/// The definition http.#Post of vela/http.
+pub const HTTP_POST: PackageSchema = PackageSchema::new("vela/http", "http.#Post");
+
+/// The definition http.#Put of vela/http.
+pub const HTTP_PUT: PackageSchema = PackageSchema::new("vela/http", "http.#Put");
+
+/// The definition http.#Patch of vela/http.
+pub const HTTP_PATCH: PackageSchema = PackageSchema::new("vela/http", "http.#Patch");
+
+/// The definition http.#Delete of vela/http.
+pub const HTTP_DELETE: PackageSchema = PackageSchema::new("vela/http", "http.#Delete");
+
+/// The definition http.#Connect of vela/http.
+pub const HTTP_CONNECT: PackageSchema = PackageSchema::new("vela/http", "http.#Connect");
+
+/// The definition http.#OPTIONS of vela/http.
+pub const HTTP_OPTIONS: PackageSchema = PackageSchema::new("vela/http", "http.#OPTIONS");
+
+/// The definition http.#TRACE of vela/http.
+pub const HTTP_TRACE: PackageSchema = PackageSchema::new("vela/http", "http.#TRACE");
+
+/// The definition k8s.#AWSElasticBlockStoreVolumeSource of vela/k8s.
+pub const K8S_AWS_ELASTIC_BLOCK_STORE_VOLUME_SOURCE: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#AWSElasticBlockStoreVolumeSource");
+
+/// The definition k8s.#Affinity of vela/k8s.
+pub const K8S_AFFINITY: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#Affinity");
+
+/// The definition k8s.#AppArmorProfile of vela/k8s.
+pub const K8S_APP_ARMOR_PROFILE: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#AppArmorProfile");
+
+/// The definition k8s.#AzureDiskVolumeSource of vela/k8s.
+pub const K8S_AZURE_DISK_VOLUME_SOURCE: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#AzureDiskVolumeSource");
+
+/// The definition k8s.#AzureFileVolumeSource of vela/k8s.
+pub const K8S_AZURE_FILE_VOLUME_SOURCE: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#AzureFileVolumeSource");
+
+/// The definition k8s.#CSIVolumeSource of vela/k8s.
+pub const K8S_CSI_VOLUME_SOURCE: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#CSIVolumeSource");
+
+/// The definition k8s.#Capabilities of vela/k8s.
+pub const K8S_CAPABILITIES: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#Capabilities");
+
+/// The definition k8s.#CephFSVolumeSource of vela/k8s.
+pub const K8S_CEPH_FS_VOLUME_SOURCE: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#CephFSVolumeSource");
+
+/// The definition k8s.#CinderVolumeSource of vela/k8s.
+pub const K8S_CINDER_VOLUME_SOURCE: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#CinderVolumeSource");
+
+/// The definition k8s.#ClientIPConfig of vela/k8s.
+pub const K8S_CLIENT_IP_CONFIG: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#ClientIPConfig");
+
+/// The definition k8s.#ClusterTrustBundleProjection of vela/k8s.
+pub const K8S_CLUSTER_TRUST_BUNDLE_PROJECTION: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#ClusterTrustBundleProjection");
+
+/// The definition k8s.#Condition of vela/k8s.
+pub const K8S_CONDITION: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#Condition");
+
+/// The definition k8s.#ConfigMap of vela/k8s.
+pub const K8S_CONFIG_MAP: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#ConfigMap");
+
+/// The definition k8s.#ConfigMapEnvSource of vela/k8s.
+pub const K8S_CONFIG_MAP_ENV_SOURCE: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#ConfigMapEnvSource");
+
+/// The definition k8s.#ConfigMapKeySelector of vela/k8s.
+pub const K8S_CONFIG_MAP_KEY_SELECTOR: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#ConfigMapKeySelector");
+
+/// The definition k8s.#ConfigMapProjection of vela/k8s.
+pub const K8S_CONFIG_MAP_PROJECTION: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#ConfigMapProjection");
+
+/// The definition k8s.#ConfigMapVolumeSource of vela/k8s.
+pub const K8S_CONFIG_MAP_VOLUME_SOURCE: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#ConfigMapVolumeSource");
+
+/// The definition k8s.#Container of vela/k8s.
+pub const K8S_CONTAINER: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#Container");
+
+/// The definition k8s.#ContainerExtendedResourceRequest of vela/k8s.
+pub const K8S_CONTAINER_EXTENDED_RESOURCE_REQUEST: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#ContainerExtendedResourceRequest");
+
+/// The definition k8s.#ContainerPort of vela/k8s.
+pub const K8S_CONTAINER_PORT: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#ContainerPort");
+
+/// The definition k8s.#ContainerResizePolicy of vela/k8s.
+pub const K8S_CONTAINER_RESIZE_POLICY: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#ContainerResizePolicy");
+
+/// The definition k8s.#ContainerResourceMetricSource of vela/k8s.
+pub const K8S_CONTAINER_RESOURCE_METRIC_SOURCE: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#ContainerResourceMetricSource");
+
+/// The definition k8s.#ContainerResourceMetricStatus of vela/k8s.
+pub const K8S_CONTAINER_RESOURCE_METRIC_STATUS: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#ContainerResourceMetricStatus");
+
+/// The definition k8s.#ContainerRestartRule of vela/k8s.
+pub const K8S_CONTAINER_RESTART_RULE: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#ContainerRestartRule");
+
+/// The definition k8s.#ContainerRestartRuleOnExitCodes of vela/k8s.
+pub const K8S_CONTAINER_RESTART_RULE_ON_EXIT_CODES: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#ContainerRestartRuleOnExitCodes");
+
+/// The definition k8s.#ContainerState of vela/k8s.
+pub const K8S_CONTAINER_STATE: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#ContainerState");
+
+/// The definition k8s.#ContainerStateRunning of vela/k8s.
+pub const K8S_CONTAINER_STATE_RUNNING: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#ContainerStateRunning");
+
+/// The definition k8s.#ContainerStateTerminated of vela/k8s.
+pub const K8S_CONTAINER_STATE_TERMINATED: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#ContainerStateTerminated");
+
+/// The definition k8s.#ContainerStateWaiting of vela/k8s.
+pub const K8S_CONTAINER_STATE_WAITING: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#ContainerStateWaiting");
+
+/// The definition k8s.#ContainerStatus of vela/k8s.
+pub const K8S_CONTAINER_STATUS: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#ContainerStatus");
+
+/// The definition k8s.#ContainerUser of vela/k8s.
+pub const K8S_CONTAINER_USER: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#ContainerUser");
+
+/// The definition k8s.#CronJob of vela/k8s.
+pub const K8S_CRON_JOB: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#CronJob");
+
+/// The definition k8s.#CronJobSpec of vela/k8s.
+pub const K8S_CRON_JOB_SPEC: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#CronJobSpec");
+
+/// The definition k8s.#CronJobStatus of vela/k8s.
+pub const K8S_CRON_JOB_STATUS: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#CronJobStatus");
+
+/// The definition k8s.#CrossVersionObjectReference of vela/k8s.
+pub const K8S_CROSS_VERSION_OBJECT_REFERENCE: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#CrossVersionObjectReference");
+
+/// The definition k8s.#DaemonSet of vela/k8s.
+pub const K8S_DAEMON_SET: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#DaemonSet");
+
+/// The definition k8s.#DaemonSetCondition of vela/k8s.
+pub const K8S_DAEMON_SET_CONDITION: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#DaemonSetCondition");
+
+/// The definition k8s.#DaemonSetSpec of vela/k8s.
+pub const K8S_DAEMON_SET_SPEC: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#DaemonSetSpec");
+
+/// The definition k8s.#DaemonSetStatus of vela/k8s.
+pub const K8S_DAEMON_SET_STATUS: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#DaemonSetStatus");
+
+/// The definition k8s.#DaemonSetUpdateStrategy of vela/k8s.
+pub const K8S_DAEMON_SET_UPDATE_STRATEGY: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#DaemonSetUpdateStrategy");
+
+/// The definition k8s.#Deployment of vela/k8s.
+pub const K8S_DEPLOYMENT: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#Deployment");
+
+/// The definition k8s.#DeploymentCondition of vela/k8s.
+pub const K8S_DEPLOYMENT_CONDITION: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#DeploymentCondition");
+
+/// The definition k8s.#DeploymentSpec of vela/k8s.
+pub const K8S_DEPLOYMENT_SPEC: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#DeploymentSpec");
+
+/// The definition k8s.#DeploymentStatus of vela/k8s.
+pub const K8S_DEPLOYMENT_STATUS: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#DeploymentStatus");
+
+/// The definition k8s.#DeploymentStrategy of vela/k8s.
+pub const K8S_DEPLOYMENT_STRATEGY: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#DeploymentStrategy");
+
+/// The definition k8s.#DownwardAPIProjection of vela/k8s.
+pub const K8S_DOWNWARD_API_PROJECTION: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#DownwardAPIProjection");
+
+/// The definition k8s.#DownwardAPIVolumeFile of vela/k8s.
+pub const K8S_DOWNWARD_API_VOLUME_FILE: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#DownwardAPIVolumeFile");
+
+/// The definition k8s.#DownwardAPIVolumeSource of vela/k8s.
+pub const K8S_DOWNWARD_API_VOLUME_SOURCE: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#DownwardAPIVolumeSource");
+
+/// The definition k8s.#EmptyDirVolumeSource of vela/k8s.
+pub const K8S_EMPTY_DIR_VOLUME_SOURCE: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#EmptyDirVolumeSource");
+
+/// The definition k8s.#EnvFromSource of vela/k8s.
+pub const K8S_ENV_FROM_SOURCE: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#EnvFromSource");
+
+/// The definition k8s.#EnvVar of vela/k8s.
+pub const K8S_ENV_VAR: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#EnvVar");
+
+/// The definition k8s.#EnvVarSource of vela/k8s.
+pub const K8S_ENV_VAR_SOURCE: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#EnvVarSource");
+
+/// The definition k8s.#EphemeralContainer of vela/k8s.
+pub const K8S_EPHEMERAL_CONTAINER: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#EphemeralContainer");
+
+/// The definition k8s.#EphemeralContainerCommon of vela/k8s.
+pub const K8S_EPHEMERAL_CONTAINER_COMMON: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#EphemeralContainerCommon");
+
+/// The definition k8s.#EphemeralVolumeSource of vela/k8s.
+pub const K8S_EPHEMERAL_VOLUME_SOURCE: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#EphemeralVolumeSource");
+
+/// The definition k8s.#EvictionResponder of vela/k8s.
+pub const K8S_EVICTION_RESPONDER: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#EvictionResponder");
+
+/// The definition k8s.#ExecAction of vela/k8s.
+pub const K8S_EXEC_ACTION: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#ExecAction");
+
+/// The definition k8s.#ExternalMetricSource of vela/k8s.
+pub const K8S_EXTERNAL_METRIC_SOURCE: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#ExternalMetricSource");
+
+/// The definition k8s.#ExternalMetricStatus of vela/k8s.
+pub const K8S_EXTERNAL_METRIC_STATUS: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#ExternalMetricStatus");
+
+/// The definition k8s.#FCVolumeSource of vela/k8s.
+pub const K8S_FC_VOLUME_SOURCE: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#FCVolumeSource");
+
+/// The definition k8s.#FieldsV1 of vela/k8s.
+pub const K8S_FIELDS_V1: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#FieldsV1");
+
+/// The definition k8s.#FileKeySelector of vela/k8s.
+pub const K8S_FILE_KEY_SELECTOR: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#FileKeySelector");
+
+/// The definition k8s.#FlexVolumeSource of vela/k8s.
+pub const K8S_FLEX_VOLUME_SOURCE: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#FlexVolumeSource");
+
+/// The definition k8s.#FlockerVolumeSource of vela/k8s.
+pub const K8S_FLOCKER_VOLUME_SOURCE: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#FlockerVolumeSource");
+
+/// The definition k8s.#GCEPersistentDiskVolumeSource of vela/k8s.
+pub const K8S_GCE_PERSISTENT_DISK_VOLUME_SOURCE: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#GCEPersistentDiskVolumeSource");
+
+/// The definition k8s.#GRPCAction of vela/k8s.
+pub const K8S_GRPC_ACTION: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#GRPCAction");
+
+/// The definition k8s.#GitRepoVolumeSource of vela/k8s.
+pub const K8S_GIT_REPO_VOLUME_SOURCE: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#GitRepoVolumeSource");
+
+/// The definition k8s.#GlusterfsVolumeSource of vela/k8s.
+pub const K8S_GLUSTERFS_VOLUME_SOURCE: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#GlusterfsVolumeSource");
+
+/// The definition k8s.#HPAScalingPolicy of vela/k8s.
+pub const K8S_HPA_SCALING_POLICY: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#HPAScalingPolicy");
+
+/// The definition k8s.#HPAScalingRules of vela/k8s.
+pub const K8S_HPA_SCALING_RULES: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#HPAScalingRules");
+
+/// The definition k8s.#HTTPGetAction of vela/k8s.
+pub const K8S_HTTP_GET_ACTION: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#HTTPGetAction");
+
+/// The definition k8s.#HTTPHeader of vela/k8s.
+pub const K8S_HTTP_HEADER: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#HTTPHeader");
+
+/// The definition k8s.#HTTPIngressPath of vela/k8s.
+pub const K8S_HTTP_INGRESS_PATH: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#HTTPIngressPath");
+
+/// The definition k8s.#HTTPIngressRuleValue of vela/k8s.
+pub const K8S_HTTP_INGRESS_RULE_VALUE: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#HTTPIngressRuleValue");
+
+/// The definition k8s.#HorizontalPodAutoscaler of vela/k8s.
+pub const K8S_HORIZONTAL_POD_AUTOSCALER: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#HorizontalPodAutoscaler");
+
+/// The definition k8s.#HorizontalPodAutoscalerBehavior of vela/k8s.
+pub const K8S_HORIZONTAL_POD_AUTOSCALER_BEHAVIOR: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#HorizontalPodAutoscalerBehavior");
+
+/// The definition k8s.#HorizontalPodAutoscalerCondition of vela/k8s.
+pub const K8S_HORIZONTAL_POD_AUTOSCALER_CONDITION: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#HorizontalPodAutoscalerCondition");
+
+/// The definition k8s.#HorizontalPodAutoscalerSpec of vela/k8s.
+pub const K8S_HORIZONTAL_POD_AUTOSCALER_SPEC: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#HorizontalPodAutoscalerSpec");
+
+/// The definition k8s.#HorizontalPodAutoscalerStatus of vela/k8s.
+pub const K8S_HORIZONTAL_POD_AUTOSCALER_STATUS: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#HorizontalPodAutoscalerStatus");
+
+/// The definition k8s.#HostAlias of vela/k8s.
+pub const K8S_HOST_ALIAS: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#HostAlias");
+
+/// The definition k8s.#HostIP of vela/k8s.
+pub const K8S_HOST_IP: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#HostIP");
+
+/// The definition k8s.#HostPathVolumeSource of vela/k8s.
+pub const K8S_HOST_PATH_VOLUME_SOURCE: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#HostPathVolumeSource");
+
+/// The definition k8s.#ISCSIVolumeSource of vela/k8s.
+pub const K8S_ISCSI_VOLUME_SOURCE: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#ISCSIVolumeSource");
+
+/// The definition k8s.#ImageVolumeSource of vela/k8s.
+pub const K8S_IMAGE_VOLUME_SOURCE: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#ImageVolumeSource");
+
+/// The definition k8s.#ImageVolumeStatus of vela/k8s.
+pub const K8S_IMAGE_VOLUME_STATUS: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#ImageVolumeStatus");
+
+/// The definition k8s.#Ingress of vela/k8s.
+pub const K8S_INGRESS: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#Ingress");
+
+/// The definition k8s.#IngressBackend of vela/k8s.
+pub const K8S_INGRESS_BACKEND: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#IngressBackend");
+
+/// The definition k8s.#IngressLoadBalancerIngress of vela/k8s.
+pub const K8S_INGRESS_LOAD_BALANCER_INGRESS: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#IngressLoadBalancerIngress");
+
+/// The definition k8s.#IngressLoadBalancerStatus of vela/k8s.
+pub const K8S_INGRESS_LOAD_BALANCER_STATUS: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#IngressLoadBalancerStatus");
+
+/// The definition k8s.#IngressPortStatus of vela/k8s.
+pub const K8S_INGRESS_PORT_STATUS: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#IngressPortStatus");
+
+/// The definition k8s.#IngressRule of vela/k8s.
+pub const K8S_INGRESS_RULE: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#IngressRule");
+
+/// The definition k8s.#IngressRuleValue of vela/k8s.
+pub const K8S_INGRESS_RULE_VALUE: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#IngressRuleValue");
+
+/// The definition k8s.#IngressServiceBackend of vela/k8s.
+pub const K8S_INGRESS_SERVICE_BACKEND: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#IngressServiceBackend");
+
+/// The definition k8s.#IngressSpec of vela/k8s.
+pub const K8S_INGRESS_SPEC: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#IngressSpec");
+
+/// The definition k8s.#IngressStatus of vela/k8s.
+pub const K8S_INGRESS_STATUS: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#IngressStatus");
+
+/// The definition k8s.#IngressTLS of vela/k8s.
+pub const K8S_INGRESS_TLS: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#IngressTLS");
+
+/// The definition k8s.#Job of vela/k8s.
+pub const K8S_JOB: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#Job");
+
+/// The definition k8s.#JobCondition of vela/k8s.
+pub const K8S_JOB_CONDITION: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#JobCondition");
+
+/// The definition k8s.#JobSchedulingConfiguration of vela/k8s.
+pub const K8S_JOB_SCHEDULING_CONFIGURATION: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#JobSchedulingConfiguration");
+
+/// The definition k8s.#JobSpec of vela/k8s.
+pub const K8S_JOB_SPEC: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#JobSpec");
+
+/// The definition k8s.#JobStatus of vela/k8s.
+pub const K8S_JOB_STATUS: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#JobStatus");
+
+/// The definition k8s.#JobTemplateSpec of vela/k8s.
+pub const K8S_JOB_TEMPLATE_SPEC: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#JobTemplateSpec");
+
+/// The definition k8s.#KeyToPath of vela/k8s.
+pub const K8S_KEY_TO_PATH: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#KeyToPath");
+
+/// The definition k8s.#LabelSelector of vela/k8s.
+pub const K8S_LABEL_SELECTOR: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#LabelSelector");
+
+/// The definition k8s.#LabelSelectorRequirement of vela/k8s.
+pub const K8S_LABEL_SELECTOR_REQUIREMENT: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#LabelSelectorRequirement");
+
+/// The definition k8s.#Lifecycle of vela/k8s.
+pub const K8S_LIFECYCLE: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#Lifecycle");
+
+/// The definition k8s.#LifecycleHandler of vela/k8s.
+pub const K8S_LIFECYCLE_HANDLER: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#LifecycleHandler");
+
+/// The definition k8s.#LinuxContainerUser of vela/k8s.
+pub const K8S_LINUX_CONTAINER_USER: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#LinuxContainerUser");
+
+/// The definition k8s.#LoadBalancerIngress of vela/k8s.
+pub const K8S_LOAD_BALANCER_INGRESS: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#LoadBalancerIngress");
+
+/// The definition k8s.#LoadBalancerStatus of vela/k8s.
+pub const K8S_LOAD_BALANCER_STATUS: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#LoadBalancerStatus");
+
+/// The definition k8s.#LocalObjectReference of vela/k8s.
+pub const K8S_LOCAL_OBJECT_REFERENCE: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#LocalObjectReference");
+
+/// The definition k8s.#ManagedFieldsEntry of vela/k8s.
+pub const K8S_MANAGED_FIELDS_ENTRY: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#ManagedFieldsEntry");
+
+/// The definition k8s.#MetricIdentifier of vela/k8s.
+pub const K8S_METRIC_IDENTIFIER: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#MetricIdentifier");
+
+/// The definition k8s.#MetricSpec of vela/k8s.
+pub const K8S_METRIC_SPEC: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#MetricSpec");
+
+/// The definition k8s.#MetricStatus of vela/k8s.
+pub const K8S_METRIC_STATUS: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#MetricStatus");
+
+/// The definition k8s.#MetricTarget of vela/k8s.
+pub const K8S_METRIC_TARGET: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#MetricTarget");
+
+/// The definition k8s.#MetricValueStatus of vela/k8s.
+pub const K8S_METRIC_VALUE_STATUS: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#MetricValueStatus");
+
+/// The definition k8s.#ModifyVolumeStatus of vela/k8s.
+pub const K8S_MODIFY_VOLUME_STATUS: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#ModifyVolumeStatus");
+
+/// The definition k8s.#NFSVolumeSource of vela/k8s.
+pub const K8S_NFS_VOLUME_SOURCE: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#NFSVolumeSource");
+
+/// The definition k8s.#NodeAffinity of vela/k8s.
+pub const K8S_NODE_AFFINITY: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#NodeAffinity");
+
+/// The definition k8s.#NodeAllocatableMappedResources of vela/k8s.
+pub const K8S_NODE_ALLOCATABLE_MAPPED_RESOURCES: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#NodeAllocatableMappedResources");
+
+/// The definition k8s.#NodeAllocatableOverheadResources of vela/k8s.
+pub const K8S_NODE_ALLOCATABLE_OVERHEAD_RESOURCES: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#NodeAllocatableOverheadResources");
+
+/// The definition k8s.#NodeAllocatableResourceClaimStatus of vela/k8s.
+pub const K8S_NODE_ALLOCATABLE_RESOURCE_CLAIM_STATUS: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#NodeAllocatableResourceClaimStatus");
+
+/// The definition k8s.#NodeSelector of vela/k8s.
+pub const K8S_NODE_SELECTOR: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#NodeSelector");
+
+/// The definition k8s.#NodeSelectorRequirement of vela/k8s.
+pub const K8S_NODE_SELECTOR_REQUIREMENT: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#NodeSelectorRequirement");
+
+/// The definition k8s.#NodeSelectorTerm of vela/k8s.
+pub const K8S_NODE_SELECTOR_TERM: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#NodeSelectorTerm");
+
+/// The definition k8s.#ObjectFieldSelector of vela/k8s.
+pub const K8S_OBJECT_FIELD_SELECTOR: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#ObjectFieldSelector");
+
+/// The definition k8s.#ObjectMeta of vela/k8s.
+pub const K8S_OBJECT_META: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#ObjectMeta");
+
+/// The definition k8s.#ObjectMetricSource of vela/k8s.
+pub const K8S_OBJECT_METRIC_SOURCE: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#ObjectMetricSource");
+
+/// The definition k8s.#ObjectMetricStatus of vela/k8s.
+pub const K8S_OBJECT_METRIC_STATUS: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#ObjectMetricStatus");
+
+/// The definition k8s.#ObjectReference of vela/k8s.
+pub const K8S_OBJECT_REFERENCE: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#ObjectReference");
+
+/// The definition k8s.#OwnerReference of vela/k8s.
+pub const K8S_OWNER_REFERENCE: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#OwnerReference");
+
+/// The definition k8s.#PersistentVolumeClaim of vela/k8s.
+pub const K8S_PERSISTENT_VOLUME_CLAIM: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#PersistentVolumeClaim");
+
+/// The definition k8s.#PersistentVolumeClaimCondition of vela/k8s.
+pub const K8S_PERSISTENT_VOLUME_CLAIM_CONDITION: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#PersistentVolumeClaimCondition");
+
+/// The definition k8s.#PersistentVolumeClaimSpec of vela/k8s.
+pub const K8S_PERSISTENT_VOLUME_CLAIM_SPEC: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#PersistentVolumeClaimSpec");
+
+/// The definition k8s.#PersistentVolumeClaimStatus of vela/k8s.
+pub const K8S_PERSISTENT_VOLUME_CLAIM_STATUS: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#PersistentVolumeClaimStatus");
+
+/// The definition k8s.#PersistentVolumeClaimTemplate of vela/k8s.
+pub const K8S_PERSISTENT_VOLUME_CLAIM_TEMPLATE: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#PersistentVolumeClaimTemplate");
+
+/// The definition k8s.#PersistentVolumeClaimVolumeSource of vela/k8s.
+pub const K8S_PERSISTENT_VOLUME_CLAIM_VOLUME_SOURCE: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#PersistentVolumeClaimVolumeSource");
+
+/// The definition k8s.#PhotonPersistentDiskVolumeSource of vela/k8s.
+pub const K8S_PHOTON_PERSISTENT_DISK_VOLUME_SOURCE: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#PhotonPersistentDiskVolumeSource");
+
+/// The definition k8s.#Pod of vela/k8s.
+pub const K8S_POD: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#Pod");
+
+/// The definition k8s.#PodAffinity of vela/k8s.
+pub const K8S_POD_AFFINITY: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#PodAffinity");
+
+/// The definition k8s.#PodAffinityTerm of vela/k8s.
+pub const K8S_POD_AFFINITY_TERM: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#PodAffinityTerm");
+
+/// The definition k8s.#PodAntiAffinity of vela/k8s.
+pub const K8S_POD_ANTI_AFFINITY: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#PodAntiAffinity");
+
+/// The definition k8s.#PodCertificateProjection of vela/k8s.
+pub const K8S_POD_CERTIFICATE_PROJECTION: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#PodCertificateProjection");
+
+/// The definition k8s.#PodCondition of vela/k8s.
+pub const K8S_POD_CONDITION: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#PodCondition");
+
+/// The definition k8s.#PodDNSConfig of vela/k8s.
+pub const K8S_POD_DNS_CONFIG: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#PodDNSConfig");
+
+/// The definition k8s.#PodDNSConfigOption of vela/k8s.
+pub const K8S_POD_DNS_CONFIG_OPTION: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#PodDNSConfigOption");
+
+/// The definition k8s.#PodExtendedResourceClaimStatus of vela/k8s.
+pub const K8S_POD_EXTENDED_RESOURCE_CLAIM_STATUS: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#PodExtendedResourceClaimStatus");
+
+/// The definition k8s.#PodFailurePolicy of vela/k8s.
+pub const K8S_POD_FAILURE_POLICY: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#PodFailurePolicy");
+
+/// The definition k8s.#PodFailurePolicyOnExitCodesRequirement of vela/k8s.
+pub const K8S_POD_FAILURE_POLICY_ON_EXIT_CODES_REQUIREMENT: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#PodFailurePolicyOnExitCodesRequirement");
+
+/// The definition k8s.#PodFailurePolicyOnPodConditionsPattern of vela/k8s.
+pub const K8S_POD_FAILURE_POLICY_ON_POD_CONDITIONS_PATTERN: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#PodFailurePolicyOnPodConditionsPattern");
+
+/// The definition k8s.#PodFailurePolicyRule of vela/k8s.
+pub const K8S_POD_FAILURE_POLICY_RULE: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#PodFailurePolicyRule");
+
+/// The definition k8s.#PodIP of vela/k8s.
+pub const K8S_POD_IP: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#PodIP");
+
+/// The definition k8s.#PodOS of vela/k8s.
+pub const K8S_POD_OS: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#PodOS");
+
+/// The definition k8s.#PodReadinessGate of vela/k8s.
+pub const K8S_POD_READINESS_GATE: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#PodReadinessGate");
+
+/// The definition k8s.#PodResourceClaim of vela/k8s.
+pub const K8S_POD_RESOURCE_CLAIM: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#PodResourceClaim");
+
+/// The definition k8s.#PodResourceClaimStatus of vela/k8s.
+pub const K8S_POD_RESOURCE_CLAIM_STATUS: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#PodResourceClaimStatus");
+
+/// The definition k8s.#PodSchedulingGate of vela/k8s.
+pub const K8S_POD_SCHEDULING_GATE: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#PodSchedulingGate");
+
+/// The definition k8s.#PodSchedulingGroup of vela/k8s.
+pub const K8S_POD_SCHEDULING_GROUP: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#PodSchedulingGroup");
+
+/// The definition k8s.#PodSecurityContext of vela/k8s.
+pub const K8S_POD_SECURITY_CONTEXT: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#PodSecurityContext");
+
+/// The definition k8s.#PodSpec of vela/k8s.
+pub const K8S_POD_SPEC: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#PodSpec");
+
+/// The definition k8s.#PodStatus of vela/k8s.
+pub const K8S_POD_STATUS: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#PodStatus");
+
+/// The definition k8s.#PodTemplateSpec of vela/k8s.
+pub const K8S_POD_TEMPLATE_SPEC: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#PodTemplateSpec");
+
+/// The definition k8s.#PodVolumeHealth of vela/k8s.
+pub const K8S_POD_VOLUME_HEALTH: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#PodVolumeHealth");
+
+/// The definition k8s.#PodsMetricSource of vela/k8s.
+pub const K8S_PODS_METRIC_SOURCE: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#PodsMetricSource");
+
+/// The definition k8s.#PodsMetricStatus of vela/k8s.
+pub const K8S_PODS_METRIC_STATUS: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#PodsMetricStatus");
+
+/// The definition k8s.#PortStatus of vela/k8s.
+pub const K8S_PORT_STATUS: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#PortStatus");
+
+/// The definition k8s.#PortworxVolumeSource of vela/k8s.
+pub const K8S_PORTWORX_VOLUME_SOURCE: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#PortworxVolumeSource");
+
+/// The definition k8s.#PreferredSchedulingTerm of vela/k8s.
+pub const K8S_PREFERRED_SCHEDULING_TERM: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#PreferredSchedulingTerm");
+
+/// The definition k8s.#Probe of vela/k8s.
+pub const K8S_PROBE: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#Probe");
+
+/// The definition k8s.#ProbeHandler of vela/k8s.
+pub const K8S_PROBE_HANDLER: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#ProbeHandler");
+
+/// The definition k8s.#ProjectedVolumeSource of vela/k8s.
+pub const K8S_PROJECTED_VOLUME_SOURCE: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#ProjectedVolumeSource");
+
+/// The definition k8s.#QuobyteVolumeSource of vela/k8s.
+pub const K8S_QUOBYTE_VOLUME_SOURCE: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#QuobyteVolumeSource");
+
+/// The definition k8s.#RBDVolumeSource of vela/k8s.
+pub const K8S_RBD_VOLUME_SOURCE: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#RBDVolumeSource");
+
+/// The definition k8s.#ResourceClaim of vela/k8s.
+pub const K8S_RESOURCE_CLAIM: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#ResourceClaim");
+
+/// The definition k8s.#ResourceFieldSelector of vela/k8s.
+pub const K8S_RESOURCE_FIELD_SELECTOR: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#ResourceFieldSelector");
+
+/// The definition k8s.#ResourceHealth of vela/k8s.
+pub const K8S_RESOURCE_HEALTH: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#ResourceHealth");
+
+/// The definition k8s.#ResourceMetricSource of vela/k8s.
+pub const K8S_RESOURCE_METRIC_SOURCE: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#ResourceMetricSource");
+
+/// The definition k8s.#ResourceMetricStatus of vela/k8s.
+pub const K8S_RESOURCE_METRIC_STATUS: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#ResourceMetricStatus");
+
+/// The definition k8s.#ResourceRequirements of vela/k8s.
+pub const K8S_RESOURCE_REQUIREMENTS: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#ResourceRequirements");
+
+/// The definition k8s.#ResourceStatus of vela/k8s.
+pub const K8S_RESOURCE_STATUS: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#ResourceStatus");
+
+/// The definition k8s.#RollingUpdateDaemonSet of vela/k8s.
+pub const K8S_ROLLING_UPDATE_DAEMON_SET: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#RollingUpdateDaemonSet");
+
+/// The definition k8s.#RollingUpdateDeployment of vela/k8s.
+pub const K8S_ROLLING_UPDATE_DEPLOYMENT: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#RollingUpdateDeployment");
+
+/// The definition k8s.#RollingUpdateStatefulSetStrategy of vela/k8s.
+pub const K8S_ROLLING_UPDATE_STATEFUL_SET_STRATEGY: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#RollingUpdateStatefulSetStrategy");
+
+/// The definition k8s.#SELinuxOptions of vela/k8s.
+pub const K8S_SE_LINUX_OPTIONS: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#SELinuxOptions");
+
+/// The definition k8s.#ScaleIOVolumeSource of vela/k8s.
+pub const K8S_SCALE_IO_VOLUME_SOURCE: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#ScaleIOVolumeSource");
+
+/// The definition k8s.#SeccompProfile of vela/k8s.
+pub const K8S_SECCOMP_PROFILE: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#SeccompProfile");
+
+/// The definition k8s.#Secret of vela/k8s.
+pub const K8S_SECRET: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#Secret");
+
+/// The definition k8s.#SecretEnvSource of vela/k8s.
+pub const K8S_SECRET_ENV_SOURCE: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#SecretEnvSource");
+
+/// The definition k8s.#SecretKeySelector of vela/k8s.
+pub const K8S_SECRET_KEY_SELECTOR: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#SecretKeySelector");
+
+/// The definition k8s.#SecretProjection of vela/k8s.
+pub const K8S_SECRET_PROJECTION: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#SecretProjection");
+
+/// The definition k8s.#SecretVolumeSource of vela/k8s.
+pub const K8S_SECRET_VOLUME_SOURCE: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#SecretVolumeSource");
+
+/// The definition k8s.#SecurityContext of vela/k8s.
+pub const K8S_SECURITY_CONTEXT: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#SecurityContext");
+
+/// The definition k8s.#Service of vela/k8s.
+pub const K8S_SERVICE: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#Service");
+
+/// The definition k8s.#ServiceAccountTokenProjection of vela/k8s.
+pub const K8S_SERVICE_ACCOUNT_TOKEN_PROJECTION: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#ServiceAccountTokenProjection");
+
+/// The definition k8s.#ServiceBackendPort of vela/k8s.
+pub const K8S_SERVICE_BACKEND_PORT: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#ServiceBackendPort");
+
+/// The definition k8s.#ServicePort of vela/k8s.
+pub const K8S_SERVICE_PORT: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#ServicePort");
+
+/// The definition k8s.#ServiceSpec of vela/k8s.
+pub const K8S_SERVICE_SPEC: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#ServiceSpec");
+
+/// The definition k8s.#ServiceStatus of vela/k8s.
+pub const K8S_SERVICE_STATUS: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#ServiceStatus");
+
+/// The definition k8s.#SessionAffinityConfig of vela/k8s.
+pub const K8S_SESSION_AFFINITY_CONFIG: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#SessionAffinityConfig");
+
+/// The definition k8s.#SleepAction of vela/k8s.
+pub const K8S_SLEEP_ACTION: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#SleepAction");
+
+/// The definition k8s.#StatefulSet of vela/k8s.
+pub const K8S_STATEFUL_SET: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#StatefulSet");
+
+/// The definition k8s.#StatefulSetCondition of vela/k8s.
+pub const K8S_STATEFUL_SET_CONDITION: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#StatefulSetCondition");
+
+/// The definition k8s.#StatefulSetOrdinals of vela/k8s.
+pub const K8S_STATEFUL_SET_ORDINALS: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#StatefulSetOrdinals");
+
+/// The definition k8s.#StatefulSetPersistentVolumeClaimRetentionPolicy of vela/k8s.
+pub const K8S_STATEFUL_SET_PERSISTENT_VOLUME_CLAIM_RETENTION_POLICY: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#StatefulSetPersistentVolumeClaimRetentionPolicy");
+
+/// The definition k8s.#StatefulSetSpec of vela/k8s.
+pub const K8S_STATEFUL_SET_SPEC: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#StatefulSetSpec");
+
+/// The definition k8s.#StatefulSetStatus of vela/k8s.
+pub const K8S_STATEFUL_SET_STATUS: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#StatefulSetStatus");
+
+/// The definition k8s.#StatefulSetUpdateStrategy of vela/k8s.
+pub const K8S_STATEFUL_SET_UPDATE_STRATEGY: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#StatefulSetUpdateStrategy");
+
+/// The definition k8s.#StorageOSVolumeSource of vela/k8s.
+pub const K8S_STORAGE_OS_VOLUME_SOURCE: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#StorageOSVolumeSource");
+
+/// The definition k8s.#SuccessPolicy of vela/k8s.
+pub const K8S_SUCCESS_POLICY: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#SuccessPolicy");
+
+/// The definition k8s.#SuccessPolicyRule of vela/k8s.
+pub const K8S_SUCCESS_POLICY_RULE: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#SuccessPolicyRule");
+
+/// The definition k8s.#Sysctl of vela/k8s.
+pub const K8S_SYSCTL: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#Sysctl");
+
+/// The definition k8s.#TCPSocketAction of vela/k8s.
+pub const K8S_TCP_SOCKET_ACTION: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#TCPSocketAction");
+
+/// The definition k8s.#Toleration of vela/k8s.
+pub const K8S_TOLERATION: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#Toleration");
+
+/// The definition k8s.#TopologyConstraint of vela/k8s.
+pub const K8S_TOPOLOGY_CONSTRAINT: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#TopologyConstraint");
+
+/// The definition k8s.#TopologySpreadConstraint of vela/k8s.
+pub const K8S_TOPOLOGY_SPREAD_CONSTRAINT: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#TopologySpreadConstraint");
+
+/// The definition k8s.#TypeMeta of vela/k8s.
+pub const K8S_TYPE_META: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#TypeMeta");
+
+/// The definition k8s.#TypedLocalObjectReference of vela/k8s.
+pub const K8S_TYPED_LOCAL_OBJECT_REFERENCE: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#TypedLocalObjectReference");
+
+/// The definition k8s.#TypedObjectReference of vela/k8s.
+pub const K8S_TYPED_OBJECT_REFERENCE: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#TypedObjectReference");
+
+/// The definition k8s.#UncountedTerminatedPods of vela/k8s.
+pub const K8S_UNCOUNTED_TERMINATED_PODS: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#UncountedTerminatedPods");
+
+/// The definition k8s.#Volume of vela/k8s.
+pub const K8S_VOLUME: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#Volume");
+
+/// The definition k8s.#VolumeDevice of vela/k8s.
+pub const K8S_VOLUME_DEVICE: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#VolumeDevice");
+
+/// The definition k8s.#VolumeHealthCondition of vela/k8s.
+pub const K8S_VOLUME_HEALTH_CONDITION: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#VolumeHealthCondition");
+
+/// The definition k8s.#VolumeHealthStatus of vela/k8s.
+pub const K8S_VOLUME_HEALTH_STATUS: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#VolumeHealthStatus");
+
+/// The definition k8s.#VolumeMount of vela/k8s.
+pub const K8S_VOLUME_MOUNT: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#VolumeMount");
+
+/// The definition k8s.#VolumeMountStatus of vela/k8s.
+pub const K8S_VOLUME_MOUNT_STATUS: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#VolumeMountStatus");
+
+/// The definition k8s.#VolumeProjection of vela/k8s.
+pub const K8S_VOLUME_PROJECTION: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#VolumeProjection");
+
+/// The definition k8s.#VolumeResourceRequirements of vela/k8s.
+pub const K8S_VOLUME_RESOURCE_REQUIREMENTS: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#VolumeResourceRequirements");
+
+/// The definition k8s.#VolumeSource of vela/k8s.
+pub const K8S_VOLUME_SOURCE: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#VolumeSource");
+
+/// The definition k8s.#VolumeStatus of vela/k8s.
+pub const K8S_VOLUME_STATUS: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#VolumeStatus");
+
+/// The definition k8s.#VsphereVirtualDiskVolumeSource of vela/k8s.
+pub const K8S_VSPHERE_VIRTUAL_DISK_VOLUME_SOURCE: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#VsphereVirtualDiskVolumeSource");
+
+/// The definition k8s.#WeightedPodAffinityTerm of vela/k8s.
+pub const K8S_WEIGHTED_POD_AFFINITY_TERM: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#WeightedPodAffinityTerm");
+
+/// The definition k8s.#WindowsSecurityContextOptions of vela/k8s.
+pub const K8S_WINDOWS_SECURITY_CONTEXT_OPTIONS: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#WindowsSecurityContextOptions");
+
+/// The definition k8s.#WorkloadPodGroupAllDisruptionMode of vela/k8s.
+pub const K8S_WORKLOAD_POD_GROUP_ALL_DISRUPTION_MODE: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#WorkloadPodGroupAllDisruptionMode");
+
+/// The definition k8s.#WorkloadPodGroupBasicSchedulingPolicy of vela/k8s.
+pub const K8S_WORKLOAD_POD_GROUP_BASIC_SCHEDULING_POLICY: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#WorkloadPodGroupBasicSchedulingPolicy");
+
+/// The definition k8s.#WorkloadPodGroupDisruptionMode of vela/k8s.
+pub const K8S_WORKLOAD_POD_GROUP_DISRUPTION_MODE: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#WorkloadPodGroupDisruptionMode");
+
+/// The definition k8s.#WorkloadPodGroupGangSchedulingPolicy of vela/k8s.
+pub const K8S_WORKLOAD_POD_GROUP_GANG_SCHEDULING_POLICY: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#WorkloadPodGroupGangSchedulingPolicy");
+
+/// The definition k8s.#WorkloadPodGroupResourceClaim of vela/k8s.
+pub const K8S_WORKLOAD_POD_GROUP_RESOURCE_CLAIM: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#WorkloadPodGroupResourceClaim");
+
+/// The definition k8s.#WorkloadPodGroupSchedulingConstraints of vela/k8s.
+pub const K8S_WORKLOAD_POD_GROUP_SCHEDULING_CONSTRAINTS: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#WorkloadPodGroupSchedulingConstraints");
+
+/// The definition k8s.#WorkloadPodGroupSchedulingPolicy of vela/k8s.
+pub const K8S_WORKLOAD_POD_GROUP_SCHEDULING_POLICY: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#WorkloadPodGroupSchedulingPolicy");
+
+/// The definition k8s.#WorkloadPodGroupSingleDisruptionMode of vela/k8s.
+pub const K8S_WORKLOAD_POD_GROUP_SINGLE_DISRUPTION_MODE: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#WorkloadPodGroupSingleDisruptionMode");
+
+/// The definition registry.#MustReadFile of vela/registry.
+pub const REGISTRY_MUST_READ_FILE: PackageSchema = PackageSchema::new("vela/registry", "registry.#MustReadFile");
+
+/// The definition velaconfig.#ObjectRef of vela/velaconfig.
+pub const VELACONFIG_OBJECT_REF: PackageSchema = PackageSchema::new("vela/velaconfig", "velaconfig.#ObjectRef");

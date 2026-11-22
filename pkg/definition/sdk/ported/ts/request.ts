@@ -72,7 +72,7 @@ console.log(defineWorkflowStep({
 			continue: req.$returns.isSet(),
 			message: fmt`Waiting for response from ${p.url}`,
 		}),
-		fail: all(cue("op.#Steps"), {
+		fail: all(op.Steps, {
 			[If(ge(req.$returns.statusCode, 400))]: {
 				requestFail: all(op.Fail, {
 					message: fmt`request of ${p.url} is fail: ${req.$returns.statusCode}`,

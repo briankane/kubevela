@@ -1,6 +1,7 @@
 // share-cloud-resource, generated from its CUE by structured.GenerateSDK.
 import { all, and, call, Clause, context, cue, decl, def, Doc, each, eq, For, If, Let, listType, local, ne, not, open, optional, or, paramOf, paramRefs, paramsSchema, rawParam, stringType, t, workflowStepSchema } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
+import { op } from "../../ts/providers";
 
 const p = paramRefs();
 const ctx = context();
@@ -45,7 +46,7 @@ console.log(defineWorkflowStep({
 })).describe("Declare the location to bind"),
 	}),
 	run: {
-		app: all(cue("op.#ShareCloudResource"), thisApp, {
+		app: all(op.ShareCloudResource, thisApp, {
 			env: p.env,
 			policy: p.policy,
 			placements: p.placements,

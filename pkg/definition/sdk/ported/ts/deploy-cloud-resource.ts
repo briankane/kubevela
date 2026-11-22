@@ -1,6 +1,7 @@
 // deploy-cloud-resource, generated from its CUE by structured.GenerateSDK.
 import { all, and, call, Clause, context, cue, decl, def, Doc, each, eq, For, If, Let, local, ne, not, open, or, paramRefs, paramsSchema, rawParam, stringType, t, workflowStepSchema } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
+import { op } from "../../ts/providers";
 
 const p = paramRefs();
 const ctx = context();
@@ -41,7 +42,7 @@ console.log(defineWorkflowStep({
 	// Declared here so run can read it: a reference resolves lexically.
 	params: envBindingParams,
 	run: {
-		app: all(cue("op.#DeployCloudResource"), thisApp, {
+		app: all(op.DeployCloudResource, thisApp, {
 			env: p.env,
 			policy: p.policy,
 		}),

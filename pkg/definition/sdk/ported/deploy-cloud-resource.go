@@ -60,7 +60,7 @@ func DeployCloudResource() ([]byte, error) {
 		// Declared here so run can read it: a reference resolves lexically.
 		Params: envBindingParams,
 		Run: sdk.Obj{
-			{"app", sdk.All(sdk.Raw("op.#DeployCloudResource"), thisApp, sdk.Obj{
+			{"app", sdk.All(sdk.OpDeployCloudResource, thisApp, sdk.Obj{
 				{"env", sdk.P("env")},
 				{"policy", sdk.P("policy")},
 			})},

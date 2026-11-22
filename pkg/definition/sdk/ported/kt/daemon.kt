@@ -2,6 +2,7 @@
 package ported
 
 import io.kubevela.definitions.*
+import io.kubevela.definitions.workload.*
 
 private val daemonVolumeMounts = def("DaemonVolumeMounts")
 private val env = def("Env")
@@ -281,7 +282,7 @@ fun daemon(): String = defineComponent(
 			"outputs" to obj(
 				key(expose) to obj(
 					"when" to ne(len(exposed), 0),
-					"resource" to all(cue("k8s.#Service"), service(obj(
+					"resource" to all(K8sService, service(obj(
 						"metadata" to obj(
 							"name" to ctx["name"],
 						),
@@ -553,7 +554,7 @@ fun daemon(): String = defineComponent(
 	),
 	// The resource is a DaemonSet, checked field by field.
 	workload = obj(
-		"resource" to cue("k8s.#DaemonSet"),
+		"resource" to K8sDaemonSet,
 		"type" to "daemonsets.apps",
 	),
 	description = "Describes daemonset services in Kubernetes.",

@@ -9,6 +9,7 @@ from vela_definitions.define import (Clause, Doc, For, If, LABEL_APP_COMPONENT, 
 from vela_definitions.roles import define_component
 from vela_definitions.kinds import service
 from vela_definitions.stdlib import strconv, strings
+from vela_definitions.workload import K8sService, K8sStatefulSet
 
 p = param_refs()
 ctx = context()
@@ -293,7 +294,7 @@ print(define_component(
 			"outputs": {
 				key(expose): {
 					"when": ne(len_(exposed), 0),
-					"resource": all_of(cue("k8s.#Service"), service({
+					"resource": all_of(K8sService, service({
 						"metadata": {
 							"name": ctx.name,
 						},
@@ -626,7 +627,7 @@ print(define_component(
 	},
 	# The resource is a StatefulSet, checked field by field.
 	workload={
-		"resource": cue("k8s.#StatefulSet"),
+		"resource": K8sStatefulSet,
 		"type": "statefulsets.apps",
 	},
 	description="Describes long-running, scalable, containerized services used to manage stateful application, like database.",

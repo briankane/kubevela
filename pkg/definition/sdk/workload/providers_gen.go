@@ -1590,3 +1590,756 @@ func (r VelaconfigReadReturnsRef) Outputs() sdk.Ref[map[string]any] {
 
 // VelaconfigRead is the action velaconfig.#Read of vela/velaconfig.
 var VelaconfigRead = sdk.NewAction[VelaconfigReadParams, VelaconfigReadReturns]("vela/velaconfig", "velaconfig.#Read")
+
+// HttpGet is the definition http.#Get of vela/http.
+var HttpGet = sdk.NewPackageSchema("vela/http", "http.#Get")
+
+// HttpPost is the definition http.#Post of vela/http.
+var HttpPost = sdk.NewPackageSchema("vela/http", "http.#Post")
+
+// HttpPut is the definition http.#Put of vela/http.
+var HttpPut = sdk.NewPackageSchema("vela/http", "http.#Put")
+
+// HttpPatch is the definition http.#Patch of vela/http.
+var HttpPatch = sdk.NewPackageSchema("vela/http", "http.#Patch")
+
+// HttpDelete is the definition http.#Delete of vela/http.
+var HttpDelete = sdk.NewPackageSchema("vela/http", "http.#Delete")
+
+// HttpConnect is the definition http.#Connect of vela/http.
+var HttpConnect = sdk.NewPackageSchema("vela/http", "http.#Connect")
+
+// HttpOPTIONS is the definition http.#OPTIONS of vela/http.
+var HttpOPTIONS = sdk.NewPackageSchema("vela/http", "http.#OPTIONS")
+
+// HttpTRACE is the definition http.#TRACE of vela/http.
+var HttpTRACE = sdk.NewPackageSchema("vela/http", "http.#TRACE")
+
+// K8sAWSElasticBlockStoreVolumeSource is the definition k8s.#AWSElasticBlockStoreVolumeSource of vela/k8s.
+var K8sAWSElasticBlockStoreVolumeSource = sdk.NewPackageSchema("vela/k8s", "k8s.#AWSElasticBlockStoreVolumeSource")
+
+// K8sAffinity is the definition k8s.#Affinity of vela/k8s.
+var K8sAffinity = sdk.NewPackageSchema("vela/k8s", "k8s.#Affinity")
+
+// K8sAppArmorProfile is the definition k8s.#AppArmorProfile of vela/k8s.
+var K8sAppArmorProfile = sdk.NewPackageSchema("vela/k8s", "k8s.#AppArmorProfile")
+
+// K8sAzureDiskVolumeSource is the definition k8s.#AzureDiskVolumeSource of vela/k8s.
+var K8sAzureDiskVolumeSource = sdk.NewPackageSchema("vela/k8s", "k8s.#AzureDiskVolumeSource")
+
+// K8sAzureFileVolumeSource is the definition k8s.#AzureFileVolumeSource of vela/k8s.
+var K8sAzureFileVolumeSource = sdk.NewPackageSchema("vela/k8s", "k8s.#AzureFileVolumeSource")
+
+// K8sCSIVolumeSource is the definition k8s.#CSIVolumeSource of vela/k8s.
+var K8sCSIVolumeSource = sdk.NewPackageSchema("vela/k8s", "k8s.#CSIVolumeSource")
+
+// K8sCapabilities is the definition k8s.#Capabilities of vela/k8s.
+var K8sCapabilities = sdk.NewPackageSchema("vela/k8s", "k8s.#Capabilities")
+
+// K8sCephFSVolumeSource is the definition k8s.#CephFSVolumeSource of vela/k8s.
+var K8sCephFSVolumeSource = sdk.NewPackageSchema("vela/k8s", "k8s.#CephFSVolumeSource")
+
+// K8sCinderVolumeSource is the definition k8s.#CinderVolumeSource of vela/k8s.
+var K8sCinderVolumeSource = sdk.NewPackageSchema("vela/k8s", "k8s.#CinderVolumeSource")
+
+// K8sClientIPConfig is the definition k8s.#ClientIPConfig of vela/k8s.
+var K8sClientIPConfig = sdk.NewPackageSchema("vela/k8s", "k8s.#ClientIPConfig")
+
+// K8sClusterTrustBundleProjection is the definition k8s.#ClusterTrustBundleProjection of vela/k8s.
+var K8sClusterTrustBundleProjection = sdk.NewPackageSchema("vela/k8s", "k8s.#ClusterTrustBundleProjection")
+
+// K8sCondition is the definition k8s.#Condition of vela/k8s.
+var K8sCondition = sdk.NewPackageSchema("vela/k8s", "k8s.#Condition")
+
+// K8sConfigMap is the definition k8s.#ConfigMap of vela/k8s.
+var K8sConfigMap = sdk.NewPackageSchema("vela/k8s", "k8s.#ConfigMap")
+
+// K8sConfigMapEnvSource is the definition k8s.#ConfigMapEnvSource of vela/k8s.
+var K8sConfigMapEnvSource = sdk.NewPackageSchema("vela/k8s", "k8s.#ConfigMapEnvSource")
+
+// K8sConfigMapKeySelector is the definition k8s.#ConfigMapKeySelector of vela/k8s.
+var K8sConfigMapKeySelector = sdk.NewPackageSchema("vela/k8s", "k8s.#ConfigMapKeySelector")
+
+// K8sConfigMapProjection is the definition k8s.#ConfigMapProjection of vela/k8s.
+var K8sConfigMapProjection = sdk.NewPackageSchema("vela/k8s", "k8s.#ConfigMapProjection")
+
+// K8sConfigMapVolumeSource is the definition k8s.#ConfigMapVolumeSource of vela/k8s.
+var K8sConfigMapVolumeSource = sdk.NewPackageSchema("vela/k8s", "k8s.#ConfigMapVolumeSource")
+
+// K8sContainer is the definition k8s.#Container of vela/k8s.
+var K8sContainer = sdk.NewPackageSchema("vela/k8s", "k8s.#Container")
+
+// K8sContainerExtendedResourceRequest is the definition k8s.#ContainerExtendedResourceRequest of vela/k8s.
+var K8sContainerExtendedResourceRequest = sdk.NewPackageSchema("vela/k8s", "k8s.#ContainerExtendedResourceRequest")
+
+// K8sContainerPort is the definition k8s.#ContainerPort of vela/k8s.
+var K8sContainerPort = sdk.NewPackageSchema("vela/k8s", "k8s.#ContainerPort")
+
+// K8sContainerResizePolicy is the definition k8s.#ContainerResizePolicy of vela/k8s.
+var K8sContainerResizePolicy = sdk.NewPackageSchema("vela/k8s", "k8s.#ContainerResizePolicy")
+
+// K8sContainerResourceMetricSource is the definition k8s.#ContainerResourceMetricSource of vela/k8s.
+var K8sContainerResourceMetricSource = sdk.NewPackageSchema("vela/k8s", "k8s.#ContainerResourceMetricSource")
+
+// K8sContainerResourceMetricStatus is the definition k8s.#ContainerResourceMetricStatus of vela/k8s.
+var K8sContainerResourceMetricStatus = sdk.NewPackageSchema("vela/k8s", "k8s.#ContainerResourceMetricStatus")
+
+// K8sContainerRestartRule is the definition k8s.#ContainerRestartRule of vela/k8s.
+var K8sContainerRestartRule = sdk.NewPackageSchema("vela/k8s", "k8s.#ContainerRestartRule")
+
+// K8sContainerRestartRuleOnExitCodes is the definition k8s.#ContainerRestartRuleOnExitCodes of vela/k8s.
+var K8sContainerRestartRuleOnExitCodes = sdk.NewPackageSchema("vela/k8s", "k8s.#ContainerRestartRuleOnExitCodes")
+
+// K8sContainerState is the definition k8s.#ContainerState of vela/k8s.
+var K8sContainerState = sdk.NewPackageSchema("vela/k8s", "k8s.#ContainerState")
+
+// K8sContainerStateRunning is the definition k8s.#ContainerStateRunning of vela/k8s.
+var K8sContainerStateRunning = sdk.NewPackageSchema("vela/k8s", "k8s.#ContainerStateRunning")
+
+// K8sContainerStateTerminated is the definition k8s.#ContainerStateTerminated of vela/k8s.
+var K8sContainerStateTerminated = sdk.NewPackageSchema("vela/k8s", "k8s.#ContainerStateTerminated")
+
+// K8sContainerStateWaiting is the definition k8s.#ContainerStateWaiting of vela/k8s.
+var K8sContainerStateWaiting = sdk.NewPackageSchema("vela/k8s", "k8s.#ContainerStateWaiting")
+
+// K8sContainerStatus is the definition k8s.#ContainerStatus of vela/k8s.
+var K8sContainerStatus = sdk.NewPackageSchema("vela/k8s", "k8s.#ContainerStatus")
+
+// K8sContainerUser is the definition k8s.#ContainerUser of vela/k8s.
+var K8sContainerUser = sdk.NewPackageSchema("vela/k8s", "k8s.#ContainerUser")
+
+// K8sCronJob is the definition k8s.#CronJob of vela/k8s.
+var K8sCronJob = sdk.NewPackageSchema("vela/k8s", "k8s.#CronJob")
+
+// K8sCronJobSpec is the definition k8s.#CronJobSpec of vela/k8s.
+var K8sCronJobSpec = sdk.NewPackageSchema("vela/k8s", "k8s.#CronJobSpec")
+
+// K8sCronJobStatus is the definition k8s.#CronJobStatus of vela/k8s.
+var K8sCronJobStatus = sdk.NewPackageSchema("vela/k8s", "k8s.#CronJobStatus")
+
+// K8sCrossVersionObjectReference is the definition k8s.#CrossVersionObjectReference of vela/k8s.
+var K8sCrossVersionObjectReference = sdk.NewPackageSchema("vela/k8s", "k8s.#CrossVersionObjectReference")
+
+// K8sDaemonSet is the definition k8s.#DaemonSet of vela/k8s.
+var K8sDaemonSet = sdk.NewPackageSchema("vela/k8s", "k8s.#DaemonSet")
+
+// K8sDaemonSetCondition is the definition k8s.#DaemonSetCondition of vela/k8s.
+var K8sDaemonSetCondition = sdk.NewPackageSchema("vela/k8s", "k8s.#DaemonSetCondition")
+
+// K8sDaemonSetSpec is the definition k8s.#DaemonSetSpec of vela/k8s.
+var K8sDaemonSetSpec = sdk.NewPackageSchema("vela/k8s", "k8s.#DaemonSetSpec")
+
+// K8sDaemonSetStatus is the definition k8s.#DaemonSetStatus of vela/k8s.
+var K8sDaemonSetStatus = sdk.NewPackageSchema("vela/k8s", "k8s.#DaemonSetStatus")
+
+// K8sDaemonSetUpdateStrategy is the definition k8s.#DaemonSetUpdateStrategy of vela/k8s.
+var K8sDaemonSetUpdateStrategy = sdk.NewPackageSchema("vela/k8s", "k8s.#DaemonSetUpdateStrategy")
+
+// K8sDeployment is the definition k8s.#Deployment of vela/k8s.
+var K8sDeployment = sdk.NewPackageSchema("vela/k8s", "k8s.#Deployment")
+
+// K8sDeploymentCondition is the definition k8s.#DeploymentCondition of vela/k8s.
+var K8sDeploymentCondition = sdk.NewPackageSchema("vela/k8s", "k8s.#DeploymentCondition")
+
+// K8sDeploymentSpec is the definition k8s.#DeploymentSpec of vela/k8s.
+var K8sDeploymentSpec = sdk.NewPackageSchema("vela/k8s", "k8s.#DeploymentSpec")
+
+// K8sDeploymentStatus is the definition k8s.#DeploymentStatus of vela/k8s.
+var K8sDeploymentStatus = sdk.NewPackageSchema("vela/k8s", "k8s.#DeploymentStatus")
+
+// K8sDeploymentStrategy is the definition k8s.#DeploymentStrategy of vela/k8s.
+var K8sDeploymentStrategy = sdk.NewPackageSchema("vela/k8s", "k8s.#DeploymentStrategy")
+
+// K8sDownwardAPIProjection is the definition k8s.#DownwardAPIProjection of vela/k8s.
+var K8sDownwardAPIProjection = sdk.NewPackageSchema("vela/k8s", "k8s.#DownwardAPIProjection")
+
+// K8sDownwardAPIVolumeFile is the definition k8s.#DownwardAPIVolumeFile of vela/k8s.
+var K8sDownwardAPIVolumeFile = sdk.NewPackageSchema("vela/k8s", "k8s.#DownwardAPIVolumeFile")
+
+// K8sDownwardAPIVolumeSource is the definition k8s.#DownwardAPIVolumeSource of vela/k8s.
+var K8sDownwardAPIVolumeSource = sdk.NewPackageSchema("vela/k8s", "k8s.#DownwardAPIVolumeSource")
+
+// K8sEmptyDirVolumeSource is the definition k8s.#EmptyDirVolumeSource of vela/k8s.
+var K8sEmptyDirVolumeSource = sdk.NewPackageSchema("vela/k8s", "k8s.#EmptyDirVolumeSource")
+
+// K8sEnvFromSource is the definition k8s.#EnvFromSource of vela/k8s.
+var K8sEnvFromSource = sdk.NewPackageSchema("vela/k8s", "k8s.#EnvFromSource")
+
+// K8sEnvVar is the definition k8s.#EnvVar of vela/k8s.
+var K8sEnvVar = sdk.NewPackageSchema("vela/k8s", "k8s.#EnvVar")
+
+// K8sEnvVarSource is the definition k8s.#EnvVarSource of vela/k8s.
+var K8sEnvVarSource = sdk.NewPackageSchema("vela/k8s", "k8s.#EnvVarSource")
+
+// K8sEphemeralContainer is the definition k8s.#EphemeralContainer of vela/k8s.
+var K8sEphemeralContainer = sdk.NewPackageSchema("vela/k8s", "k8s.#EphemeralContainer")
+
+// K8sEphemeralContainerCommon is the definition k8s.#EphemeralContainerCommon of vela/k8s.
+var K8sEphemeralContainerCommon = sdk.NewPackageSchema("vela/k8s", "k8s.#EphemeralContainerCommon")
+
+// K8sEphemeralVolumeSource is the definition k8s.#EphemeralVolumeSource of vela/k8s.
+var K8sEphemeralVolumeSource = sdk.NewPackageSchema("vela/k8s", "k8s.#EphemeralVolumeSource")
+
+// K8sEvictionResponder is the definition k8s.#EvictionResponder of vela/k8s.
+var K8sEvictionResponder = sdk.NewPackageSchema("vela/k8s", "k8s.#EvictionResponder")
+
+// K8sExecAction is the definition k8s.#ExecAction of vela/k8s.
+var K8sExecAction = sdk.NewPackageSchema("vela/k8s", "k8s.#ExecAction")
+
+// K8sExternalMetricSource is the definition k8s.#ExternalMetricSource of vela/k8s.
+var K8sExternalMetricSource = sdk.NewPackageSchema("vela/k8s", "k8s.#ExternalMetricSource")
+
+// K8sExternalMetricStatus is the definition k8s.#ExternalMetricStatus of vela/k8s.
+var K8sExternalMetricStatus = sdk.NewPackageSchema("vela/k8s", "k8s.#ExternalMetricStatus")
+
+// K8sFCVolumeSource is the definition k8s.#FCVolumeSource of vela/k8s.
+var K8sFCVolumeSource = sdk.NewPackageSchema("vela/k8s", "k8s.#FCVolumeSource")
+
+// K8sFieldsV1 is the definition k8s.#FieldsV1 of vela/k8s.
+var K8sFieldsV1 = sdk.NewPackageSchema("vela/k8s", "k8s.#FieldsV1")
+
+// K8sFileKeySelector is the definition k8s.#FileKeySelector of vela/k8s.
+var K8sFileKeySelector = sdk.NewPackageSchema("vela/k8s", "k8s.#FileKeySelector")
+
+// K8sFlexVolumeSource is the definition k8s.#FlexVolumeSource of vela/k8s.
+var K8sFlexVolumeSource = sdk.NewPackageSchema("vela/k8s", "k8s.#FlexVolumeSource")
+
+// K8sFlockerVolumeSource is the definition k8s.#FlockerVolumeSource of vela/k8s.
+var K8sFlockerVolumeSource = sdk.NewPackageSchema("vela/k8s", "k8s.#FlockerVolumeSource")
+
+// K8sGCEPersistentDiskVolumeSource is the definition k8s.#GCEPersistentDiskVolumeSource of vela/k8s.
+var K8sGCEPersistentDiskVolumeSource = sdk.NewPackageSchema("vela/k8s", "k8s.#GCEPersistentDiskVolumeSource")
+
+// K8sGRPCAction is the definition k8s.#GRPCAction of vela/k8s.
+var K8sGRPCAction = sdk.NewPackageSchema("vela/k8s", "k8s.#GRPCAction")
+
+// K8sGitRepoVolumeSource is the definition k8s.#GitRepoVolumeSource of vela/k8s.
+var K8sGitRepoVolumeSource = sdk.NewPackageSchema("vela/k8s", "k8s.#GitRepoVolumeSource")
+
+// K8sGlusterfsVolumeSource is the definition k8s.#GlusterfsVolumeSource of vela/k8s.
+var K8sGlusterfsVolumeSource = sdk.NewPackageSchema("vela/k8s", "k8s.#GlusterfsVolumeSource")
+
+// K8sHPAScalingPolicy is the definition k8s.#HPAScalingPolicy of vela/k8s.
+var K8sHPAScalingPolicy = sdk.NewPackageSchema("vela/k8s", "k8s.#HPAScalingPolicy")
+
+// K8sHPAScalingRules is the definition k8s.#HPAScalingRules of vela/k8s.
+var K8sHPAScalingRules = sdk.NewPackageSchema("vela/k8s", "k8s.#HPAScalingRules")
+
+// K8sHTTPGetAction is the definition k8s.#HTTPGetAction of vela/k8s.
+var K8sHTTPGetAction = sdk.NewPackageSchema("vela/k8s", "k8s.#HTTPGetAction")
+
+// K8sHTTPHeader is the definition k8s.#HTTPHeader of vela/k8s.
+var K8sHTTPHeader = sdk.NewPackageSchema("vela/k8s", "k8s.#HTTPHeader")
+
+// K8sHTTPIngressPath is the definition k8s.#HTTPIngressPath of vela/k8s.
+var K8sHTTPIngressPath = sdk.NewPackageSchema("vela/k8s", "k8s.#HTTPIngressPath")
+
+// K8sHTTPIngressRuleValue is the definition k8s.#HTTPIngressRuleValue of vela/k8s.
+var K8sHTTPIngressRuleValue = sdk.NewPackageSchema("vela/k8s", "k8s.#HTTPIngressRuleValue")
+
+// K8sHorizontalPodAutoscaler is the definition k8s.#HorizontalPodAutoscaler of vela/k8s.
+var K8sHorizontalPodAutoscaler = sdk.NewPackageSchema("vela/k8s", "k8s.#HorizontalPodAutoscaler")
+
+// K8sHorizontalPodAutoscalerBehavior is the definition k8s.#HorizontalPodAutoscalerBehavior of vela/k8s.
+var K8sHorizontalPodAutoscalerBehavior = sdk.NewPackageSchema("vela/k8s", "k8s.#HorizontalPodAutoscalerBehavior")
+
+// K8sHorizontalPodAutoscalerCondition is the definition k8s.#HorizontalPodAutoscalerCondition of vela/k8s.
+var K8sHorizontalPodAutoscalerCondition = sdk.NewPackageSchema("vela/k8s", "k8s.#HorizontalPodAutoscalerCondition")
+
+// K8sHorizontalPodAutoscalerSpec is the definition k8s.#HorizontalPodAutoscalerSpec of vela/k8s.
+var K8sHorizontalPodAutoscalerSpec = sdk.NewPackageSchema("vela/k8s", "k8s.#HorizontalPodAutoscalerSpec")
+
+// K8sHorizontalPodAutoscalerStatus is the definition k8s.#HorizontalPodAutoscalerStatus of vela/k8s.
+var K8sHorizontalPodAutoscalerStatus = sdk.NewPackageSchema("vela/k8s", "k8s.#HorizontalPodAutoscalerStatus")
+
+// K8sHostAlias is the definition k8s.#HostAlias of vela/k8s.
+var K8sHostAlias = sdk.NewPackageSchema("vela/k8s", "k8s.#HostAlias")
+
+// K8sHostIP is the definition k8s.#HostIP of vela/k8s.
+var K8sHostIP = sdk.NewPackageSchema("vela/k8s", "k8s.#HostIP")
+
+// K8sHostPathVolumeSource is the definition k8s.#HostPathVolumeSource of vela/k8s.
+var K8sHostPathVolumeSource = sdk.NewPackageSchema("vela/k8s", "k8s.#HostPathVolumeSource")
+
+// K8sISCSIVolumeSource is the definition k8s.#ISCSIVolumeSource of vela/k8s.
+var K8sISCSIVolumeSource = sdk.NewPackageSchema("vela/k8s", "k8s.#ISCSIVolumeSource")
+
+// K8sImageVolumeSource is the definition k8s.#ImageVolumeSource of vela/k8s.
+var K8sImageVolumeSource = sdk.NewPackageSchema("vela/k8s", "k8s.#ImageVolumeSource")
+
+// K8sImageVolumeStatus is the definition k8s.#ImageVolumeStatus of vela/k8s.
+var K8sImageVolumeStatus = sdk.NewPackageSchema("vela/k8s", "k8s.#ImageVolumeStatus")
+
+// K8sIngress is the definition k8s.#Ingress of vela/k8s.
+var K8sIngress = sdk.NewPackageSchema("vela/k8s", "k8s.#Ingress")
+
+// K8sIngressBackend is the definition k8s.#IngressBackend of vela/k8s.
+var K8sIngressBackend = sdk.NewPackageSchema("vela/k8s", "k8s.#IngressBackend")
+
+// K8sIngressLoadBalancerIngress is the definition k8s.#IngressLoadBalancerIngress of vela/k8s.
+var K8sIngressLoadBalancerIngress = sdk.NewPackageSchema("vela/k8s", "k8s.#IngressLoadBalancerIngress")
+
+// K8sIngressLoadBalancerStatus is the definition k8s.#IngressLoadBalancerStatus of vela/k8s.
+var K8sIngressLoadBalancerStatus = sdk.NewPackageSchema("vela/k8s", "k8s.#IngressLoadBalancerStatus")
+
+// K8sIngressPortStatus is the definition k8s.#IngressPortStatus of vela/k8s.
+var K8sIngressPortStatus = sdk.NewPackageSchema("vela/k8s", "k8s.#IngressPortStatus")
+
+// K8sIngressRule is the definition k8s.#IngressRule of vela/k8s.
+var K8sIngressRule = sdk.NewPackageSchema("vela/k8s", "k8s.#IngressRule")
+
+// K8sIngressRuleValue is the definition k8s.#IngressRuleValue of vela/k8s.
+var K8sIngressRuleValue = sdk.NewPackageSchema("vela/k8s", "k8s.#IngressRuleValue")
+
+// K8sIngressServiceBackend is the definition k8s.#IngressServiceBackend of vela/k8s.
+var K8sIngressServiceBackend = sdk.NewPackageSchema("vela/k8s", "k8s.#IngressServiceBackend")
+
+// K8sIngressSpec is the definition k8s.#IngressSpec of vela/k8s.
+var K8sIngressSpec = sdk.NewPackageSchema("vela/k8s", "k8s.#IngressSpec")
+
+// K8sIngressStatus is the definition k8s.#IngressStatus of vela/k8s.
+var K8sIngressStatus = sdk.NewPackageSchema("vela/k8s", "k8s.#IngressStatus")
+
+// K8sIngressTLS is the definition k8s.#IngressTLS of vela/k8s.
+var K8sIngressTLS = sdk.NewPackageSchema("vela/k8s", "k8s.#IngressTLS")
+
+// K8sJob is the definition k8s.#Job of vela/k8s.
+var K8sJob = sdk.NewPackageSchema("vela/k8s", "k8s.#Job")
+
+// K8sJobCondition is the definition k8s.#JobCondition of vela/k8s.
+var K8sJobCondition = sdk.NewPackageSchema("vela/k8s", "k8s.#JobCondition")
+
+// K8sJobSchedulingConfiguration is the definition k8s.#JobSchedulingConfiguration of vela/k8s.
+var K8sJobSchedulingConfiguration = sdk.NewPackageSchema("vela/k8s", "k8s.#JobSchedulingConfiguration")
+
+// K8sJobSpec is the definition k8s.#JobSpec of vela/k8s.
+var K8sJobSpec = sdk.NewPackageSchema("vela/k8s", "k8s.#JobSpec")
+
+// K8sJobStatus is the definition k8s.#JobStatus of vela/k8s.
+var K8sJobStatus = sdk.NewPackageSchema("vela/k8s", "k8s.#JobStatus")
+
+// K8sJobTemplateSpec is the definition k8s.#JobTemplateSpec of vela/k8s.
+var K8sJobTemplateSpec = sdk.NewPackageSchema("vela/k8s", "k8s.#JobTemplateSpec")
+
+// K8sKeyToPath is the definition k8s.#KeyToPath of vela/k8s.
+var K8sKeyToPath = sdk.NewPackageSchema("vela/k8s", "k8s.#KeyToPath")
+
+// K8sLabelSelector is the definition k8s.#LabelSelector of vela/k8s.
+var K8sLabelSelector = sdk.NewPackageSchema("vela/k8s", "k8s.#LabelSelector")
+
+// K8sLabelSelectorRequirement is the definition k8s.#LabelSelectorRequirement of vela/k8s.
+var K8sLabelSelectorRequirement = sdk.NewPackageSchema("vela/k8s", "k8s.#LabelSelectorRequirement")
+
+// K8sLifecycle is the definition k8s.#Lifecycle of vela/k8s.
+var K8sLifecycle = sdk.NewPackageSchema("vela/k8s", "k8s.#Lifecycle")
+
+// K8sLifecycleHandler is the definition k8s.#LifecycleHandler of vela/k8s.
+var K8sLifecycleHandler = sdk.NewPackageSchema("vela/k8s", "k8s.#LifecycleHandler")
+
+// K8sLinuxContainerUser is the definition k8s.#LinuxContainerUser of vela/k8s.
+var K8sLinuxContainerUser = sdk.NewPackageSchema("vela/k8s", "k8s.#LinuxContainerUser")
+
+// K8sLoadBalancerIngress is the definition k8s.#LoadBalancerIngress of vela/k8s.
+var K8sLoadBalancerIngress = sdk.NewPackageSchema("vela/k8s", "k8s.#LoadBalancerIngress")
+
+// K8sLoadBalancerStatus is the definition k8s.#LoadBalancerStatus of vela/k8s.
+var K8sLoadBalancerStatus = sdk.NewPackageSchema("vela/k8s", "k8s.#LoadBalancerStatus")
+
+// K8sLocalObjectReference is the definition k8s.#LocalObjectReference of vela/k8s.
+var K8sLocalObjectReference = sdk.NewPackageSchema("vela/k8s", "k8s.#LocalObjectReference")
+
+// K8sManagedFieldsEntry is the definition k8s.#ManagedFieldsEntry of vela/k8s.
+var K8sManagedFieldsEntry = sdk.NewPackageSchema("vela/k8s", "k8s.#ManagedFieldsEntry")
+
+// K8sMetricIdentifier is the definition k8s.#MetricIdentifier of vela/k8s.
+var K8sMetricIdentifier = sdk.NewPackageSchema("vela/k8s", "k8s.#MetricIdentifier")
+
+// K8sMetricSpec is the definition k8s.#MetricSpec of vela/k8s.
+var K8sMetricSpec = sdk.NewPackageSchema("vela/k8s", "k8s.#MetricSpec")
+
+// K8sMetricStatus is the definition k8s.#MetricStatus of vela/k8s.
+var K8sMetricStatus = sdk.NewPackageSchema("vela/k8s", "k8s.#MetricStatus")
+
+// K8sMetricTarget is the definition k8s.#MetricTarget of vela/k8s.
+var K8sMetricTarget = sdk.NewPackageSchema("vela/k8s", "k8s.#MetricTarget")
+
+// K8sMetricValueStatus is the definition k8s.#MetricValueStatus of vela/k8s.
+var K8sMetricValueStatus = sdk.NewPackageSchema("vela/k8s", "k8s.#MetricValueStatus")
+
+// K8sModifyVolumeStatus is the definition k8s.#ModifyVolumeStatus of vela/k8s.
+var K8sModifyVolumeStatus = sdk.NewPackageSchema("vela/k8s", "k8s.#ModifyVolumeStatus")
+
+// K8sNFSVolumeSource is the definition k8s.#NFSVolumeSource of vela/k8s.
+var K8sNFSVolumeSource = sdk.NewPackageSchema("vela/k8s", "k8s.#NFSVolumeSource")
+
+// K8sNodeAffinity is the definition k8s.#NodeAffinity of vela/k8s.
+var K8sNodeAffinity = sdk.NewPackageSchema("vela/k8s", "k8s.#NodeAffinity")
+
+// K8sNodeAllocatableMappedResources is the definition k8s.#NodeAllocatableMappedResources of vela/k8s.
+var K8sNodeAllocatableMappedResources = sdk.NewPackageSchema("vela/k8s", "k8s.#NodeAllocatableMappedResources")
+
+// K8sNodeAllocatableOverheadResources is the definition k8s.#NodeAllocatableOverheadResources of vela/k8s.
+var K8sNodeAllocatableOverheadResources = sdk.NewPackageSchema("vela/k8s", "k8s.#NodeAllocatableOverheadResources")
+
+// K8sNodeAllocatableResourceClaimStatus is the definition k8s.#NodeAllocatableResourceClaimStatus of vela/k8s.
+var K8sNodeAllocatableResourceClaimStatus = sdk.NewPackageSchema("vela/k8s", "k8s.#NodeAllocatableResourceClaimStatus")
+
+// K8sNodeSelector is the definition k8s.#NodeSelector of vela/k8s.
+var K8sNodeSelector = sdk.NewPackageSchema("vela/k8s", "k8s.#NodeSelector")
+
+// K8sNodeSelectorRequirement is the definition k8s.#NodeSelectorRequirement of vela/k8s.
+var K8sNodeSelectorRequirement = sdk.NewPackageSchema("vela/k8s", "k8s.#NodeSelectorRequirement")
+
+// K8sNodeSelectorTerm is the definition k8s.#NodeSelectorTerm of vela/k8s.
+var K8sNodeSelectorTerm = sdk.NewPackageSchema("vela/k8s", "k8s.#NodeSelectorTerm")
+
+// K8sObjectFieldSelector is the definition k8s.#ObjectFieldSelector of vela/k8s.
+var K8sObjectFieldSelector = sdk.NewPackageSchema("vela/k8s", "k8s.#ObjectFieldSelector")
+
+// K8sObjectMeta is the definition k8s.#ObjectMeta of vela/k8s.
+var K8sObjectMeta = sdk.NewPackageSchema("vela/k8s", "k8s.#ObjectMeta")
+
+// K8sObjectMetricSource is the definition k8s.#ObjectMetricSource of vela/k8s.
+var K8sObjectMetricSource = sdk.NewPackageSchema("vela/k8s", "k8s.#ObjectMetricSource")
+
+// K8sObjectMetricStatus is the definition k8s.#ObjectMetricStatus of vela/k8s.
+var K8sObjectMetricStatus = sdk.NewPackageSchema("vela/k8s", "k8s.#ObjectMetricStatus")
+
+// K8sObjectReference is the definition k8s.#ObjectReference of vela/k8s.
+var K8sObjectReference = sdk.NewPackageSchema("vela/k8s", "k8s.#ObjectReference")
+
+// K8sOwnerReference is the definition k8s.#OwnerReference of vela/k8s.
+var K8sOwnerReference = sdk.NewPackageSchema("vela/k8s", "k8s.#OwnerReference")
+
+// K8sPersistentVolumeClaim is the definition k8s.#PersistentVolumeClaim of vela/k8s.
+var K8sPersistentVolumeClaim = sdk.NewPackageSchema("vela/k8s", "k8s.#PersistentVolumeClaim")
+
+// K8sPersistentVolumeClaimCondition is the definition k8s.#PersistentVolumeClaimCondition of vela/k8s.
+var K8sPersistentVolumeClaimCondition = sdk.NewPackageSchema("vela/k8s", "k8s.#PersistentVolumeClaimCondition")
+
+// K8sPersistentVolumeClaimSpec is the definition k8s.#PersistentVolumeClaimSpec of vela/k8s.
+var K8sPersistentVolumeClaimSpec = sdk.NewPackageSchema("vela/k8s", "k8s.#PersistentVolumeClaimSpec")
+
+// K8sPersistentVolumeClaimStatus is the definition k8s.#PersistentVolumeClaimStatus of vela/k8s.
+var K8sPersistentVolumeClaimStatus = sdk.NewPackageSchema("vela/k8s", "k8s.#PersistentVolumeClaimStatus")
+
+// K8sPersistentVolumeClaimTemplate is the definition k8s.#PersistentVolumeClaimTemplate of vela/k8s.
+var K8sPersistentVolumeClaimTemplate = sdk.NewPackageSchema("vela/k8s", "k8s.#PersistentVolumeClaimTemplate")
+
+// K8sPersistentVolumeClaimVolumeSource is the definition k8s.#PersistentVolumeClaimVolumeSource of vela/k8s.
+var K8sPersistentVolumeClaimVolumeSource = sdk.NewPackageSchema("vela/k8s", "k8s.#PersistentVolumeClaimVolumeSource")
+
+// K8sPhotonPersistentDiskVolumeSource is the definition k8s.#PhotonPersistentDiskVolumeSource of vela/k8s.
+var K8sPhotonPersistentDiskVolumeSource = sdk.NewPackageSchema("vela/k8s", "k8s.#PhotonPersistentDiskVolumeSource")
+
+// K8sPod is the definition k8s.#Pod of vela/k8s.
+var K8sPod = sdk.NewPackageSchema("vela/k8s", "k8s.#Pod")
+
+// K8sPodAffinity is the definition k8s.#PodAffinity of vela/k8s.
+var K8sPodAffinity = sdk.NewPackageSchema("vela/k8s", "k8s.#PodAffinity")
+
+// K8sPodAffinityTerm is the definition k8s.#PodAffinityTerm of vela/k8s.
+var K8sPodAffinityTerm = sdk.NewPackageSchema("vela/k8s", "k8s.#PodAffinityTerm")
+
+// K8sPodAntiAffinity is the definition k8s.#PodAntiAffinity of vela/k8s.
+var K8sPodAntiAffinity = sdk.NewPackageSchema("vela/k8s", "k8s.#PodAntiAffinity")
+
+// K8sPodCertificateProjection is the definition k8s.#PodCertificateProjection of vela/k8s.
+var K8sPodCertificateProjection = sdk.NewPackageSchema("vela/k8s", "k8s.#PodCertificateProjection")
+
+// K8sPodCondition is the definition k8s.#PodCondition of vela/k8s.
+var K8sPodCondition = sdk.NewPackageSchema("vela/k8s", "k8s.#PodCondition")
+
+// K8sPodDNSConfig is the definition k8s.#PodDNSConfig of vela/k8s.
+var K8sPodDNSConfig = sdk.NewPackageSchema("vela/k8s", "k8s.#PodDNSConfig")
+
+// K8sPodDNSConfigOption is the definition k8s.#PodDNSConfigOption of vela/k8s.
+var K8sPodDNSConfigOption = sdk.NewPackageSchema("vela/k8s", "k8s.#PodDNSConfigOption")
+
+// K8sPodExtendedResourceClaimStatus is the definition k8s.#PodExtendedResourceClaimStatus of vela/k8s.
+var K8sPodExtendedResourceClaimStatus = sdk.NewPackageSchema("vela/k8s", "k8s.#PodExtendedResourceClaimStatus")
+
+// K8sPodFailurePolicy is the definition k8s.#PodFailurePolicy of vela/k8s.
+var K8sPodFailurePolicy = sdk.NewPackageSchema("vela/k8s", "k8s.#PodFailurePolicy")
+
+// K8sPodFailurePolicyOnExitCodesRequirement is the definition k8s.#PodFailurePolicyOnExitCodesRequirement of vela/k8s.
+var K8sPodFailurePolicyOnExitCodesRequirement = sdk.NewPackageSchema("vela/k8s", "k8s.#PodFailurePolicyOnExitCodesRequirement")
+
+// K8sPodFailurePolicyOnPodConditionsPattern is the definition k8s.#PodFailurePolicyOnPodConditionsPattern of vela/k8s.
+var K8sPodFailurePolicyOnPodConditionsPattern = sdk.NewPackageSchema("vela/k8s", "k8s.#PodFailurePolicyOnPodConditionsPattern")
+
+// K8sPodFailurePolicyRule is the definition k8s.#PodFailurePolicyRule of vela/k8s.
+var K8sPodFailurePolicyRule = sdk.NewPackageSchema("vela/k8s", "k8s.#PodFailurePolicyRule")
+
+// K8sPodIP is the definition k8s.#PodIP of vela/k8s.
+var K8sPodIP = sdk.NewPackageSchema("vela/k8s", "k8s.#PodIP")
+
+// K8sPodOS is the definition k8s.#PodOS of vela/k8s.
+var K8sPodOS = sdk.NewPackageSchema("vela/k8s", "k8s.#PodOS")
+
+// K8sPodReadinessGate is the definition k8s.#PodReadinessGate of vela/k8s.
+var K8sPodReadinessGate = sdk.NewPackageSchema("vela/k8s", "k8s.#PodReadinessGate")
+
+// K8sPodResourceClaim is the definition k8s.#PodResourceClaim of vela/k8s.
+var K8sPodResourceClaim = sdk.NewPackageSchema("vela/k8s", "k8s.#PodResourceClaim")
+
+// K8sPodResourceClaimStatus is the definition k8s.#PodResourceClaimStatus of vela/k8s.
+var K8sPodResourceClaimStatus = sdk.NewPackageSchema("vela/k8s", "k8s.#PodResourceClaimStatus")
+
+// K8sPodSchedulingGate is the definition k8s.#PodSchedulingGate of vela/k8s.
+var K8sPodSchedulingGate = sdk.NewPackageSchema("vela/k8s", "k8s.#PodSchedulingGate")
+
+// K8sPodSchedulingGroup is the definition k8s.#PodSchedulingGroup of vela/k8s.
+var K8sPodSchedulingGroup = sdk.NewPackageSchema("vela/k8s", "k8s.#PodSchedulingGroup")
+
+// K8sPodSecurityContext is the definition k8s.#PodSecurityContext of vela/k8s.
+var K8sPodSecurityContext = sdk.NewPackageSchema("vela/k8s", "k8s.#PodSecurityContext")
+
+// K8sPodSpec is the definition k8s.#PodSpec of vela/k8s.
+var K8sPodSpec = sdk.NewPackageSchema("vela/k8s", "k8s.#PodSpec")
+
+// K8sPodStatus is the definition k8s.#PodStatus of vela/k8s.
+var K8sPodStatus = sdk.NewPackageSchema("vela/k8s", "k8s.#PodStatus")
+
+// K8sPodTemplateSpec is the definition k8s.#PodTemplateSpec of vela/k8s.
+var K8sPodTemplateSpec = sdk.NewPackageSchema("vela/k8s", "k8s.#PodTemplateSpec")
+
+// K8sPodVolumeHealth is the definition k8s.#PodVolumeHealth of vela/k8s.
+var K8sPodVolumeHealth = sdk.NewPackageSchema("vela/k8s", "k8s.#PodVolumeHealth")
+
+// K8sPodsMetricSource is the definition k8s.#PodsMetricSource of vela/k8s.
+var K8sPodsMetricSource = sdk.NewPackageSchema("vela/k8s", "k8s.#PodsMetricSource")
+
+// K8sPodsMetricStatus is the definition k8s.#PodsMetricStatus of vela/k8s.
+var K8sPodsMetricStatus = sdk.NewPackageSchema("vela/k8s", "k8s.#PodsMetricStatus")
+
+// K8sPortStatus is the definition k8s.#PortStatus of vela/k8s.
+var K8sPortStatus = sdk.NewPackageSchema("vela/k8s", "k8s.#PortStatus")
+
+// K8sPortworxVolumeSource is the definition k8s.#PortworxVolumeSource of vela/k8s.
+var K8sPortworxVolumeSource = sdk.NewPackageSchema("vela/k8s", "k8s.#PortworxVolumeSource")
+
+// K8sPreferredSchedulingTerm is the definition k8s.#PreferredSchedulingTerm of vela/k8s.
+var K8sPreferredSchedulingTerm = sdk.NewPackageSchema("vela/k8s", "k8s.#PreferredSchedulingTerm")
+
+// K8sProbe is the definition k8s.#Probe of vela/k8s.
+var K8sProbe = sdk.NewPackageSchema("vela/k8s", "k8s.#Probe")
+
+// K8sProbeHandler is the definition k8s.#ProbeHandler of vela/k8s.
+var K8sProbeHandler = sdk.NewPackageSchema("vela/k8s", "k8s.#ProbeHandler")
+
+// K8sProjectedVolumeSource is the definition k8s.#ProjectedVolumeSource of vela/k8s.
+var K8sProjectedVolumeSource = sdk.NewPackageSchema("vela/k8s", "k8s.#ProjectedVolumeSource")
+
+// K8sQuobyteVolumeSource is the definition k8s.#QuobyteVolumeSource of vela/k8s.
+var K8sQuobyteVolumeSource = sdk.NewPackageSchema("vela/k8s", "k8s.#QuobyteVolumeSource")
+
+// K8sRBDVolumeSource is the definition k8s.#RBDVolumeSource of vela/k8s.
+var K8sRBDVolumeSource = sdk.NewPackageSchema("vela/k8s", "k8s.#RBDVolumeSource")
+
+// K8sResourceClaim is the definition k8s.#ResourceClaim of vela/k8s.
+var K8sResourceClaim = sdk.NewPackageSchema("vela/k8s", "k8s.#ResourceClaim")
+
+// K8sResourceFieldSelector is the definition k8s.#ResourceFieldSelector of vela/k8s.
+var K8sResourceFieldSelector = sdk.NewPackageSchema("vela/k8s", "k8s.#ResourceFieldSelector")
+
+// K8sResourceHealth is the definition k8s.#ResourceHealth of vela/k8s.
+var K8sResourceHealth = sdk.NewPackageSchema("vela/k8s", "k8s.#ResourceHealth")
+
+// K8sResourceMetricSource is the definition k8s.#ResourceMetricSource of vela/k8s.
+var K8sResourceMetricSource = sdk.NewPackageSchema("vela/k8s", "k8s.#ResourceMetricSource")
+
+// K8sResourceMetricStatus is the definition k8s.#ResourceMetricStatus of vela/k8s.
+var K8sResourceMetricStatus = sdk.NewPackageSchema("vela/k8s", "k8s.#ResourceMetricStatus")
+
+// K8sResourceRequirements is the definition k8s.#ResourceRequirements of vela/k8s.
+var K8sResourceRequirements = sdk.NewPackageSchema("vela/k8s", "k8s.#ResourceRequirements")
+
+// K8sResourceStatus is the definition k8s.#ResourceStatus of vela/k8s.
+var K8sResourceStatus = sdk.NewPackageSchema("vela/k8s", "k8s.#ResourceStatus")
+
+// K8sRollingUpdateDaemonSet is the definition k8s.#RollingUpdateDaemonSet of vela/k8s.
+var K8sRollingUpdateDaemonSet = sdk.NewPackageSchema("vela/k8s", "k8s.#RollingUpdateDaemonSet")
+
+// K8sRollingUpdateDeployment is the definition k8s.#RollingUpdateDeployment of vela/k8s.
+var K8sRollingUpdateDeployment = sdk.NewPackageSchema("vela/k8s", "k8s.#RollingUpdateDeployment")
+
+// K8sRollingUpdateStatefulSetStrategy is the definition k8s.#RollingUpdateStatefulSetStrategy of vela/k8s.
+var K8sRollingUpdateStatefulSetStrategy = sdk.NewPackageSchema("vela/k8s", "k8s.#RollingUpdateStatefulSetStrategy")
+
+// K8sSELinuxOptions is the definition k8s.#SELinuxOptions of vela/k8s.
+var K8sSELinuxOptions = sdk.NewPackageSchema("vela/k8s", "k8s.#SELinuxOptions")
+
+// K8sScaleIOVolumeSource is the definition k8s.#ScaleIOVolumeSource of vela/k8s.
+var K8sScaleIOVolumeSource = sdk.NewPackageSchema("vela/k8s", "k8s.#ScaleIOVolumeSource")
+
+// K8sSeccompProfile is the definition k8s.#SeccompProfile of vela/k8s.
+var K8sSeccompProfile = sdk.NewPackageSchema("vela/k8s", "k8s.#SeccompProfile")
+
+// K8sSecret is the definition k8s.#Secret of vela/k8s.
+var K8sSecret = sdk.NewPackageSchema("vela/k8s", "k8s.#Secret")
+
+// K8sSecretEnvSource is the definition k8s.#SecretEnvSource of vela/k8s.
+var K8sSecretEnvSource = sdk.NewPackageSchema("vela/k8s", "k8s.#SecretEnvSource")
+
+// K8sSecretKeySelector is the definition k8s.#SecretKeySelector of vela/k8s.
+var K8sSecretKeySelector = sdk.NewPackageSchema("vela/k8s", "k8s.#SecretKeySelector")
+
+// K8sSecretProjection is the definition k8s.#SecretProjection of vela/k8s.
+var K8sSecretProjection = sdk.NewPackageSchema("vela/k8s", "k8s.#SecretProjection")
+
+// K8sSecretVolumeSource is the definition k8s.#SecretVolumeSource of vela/k8s.
+var K8sSecretVolumeSource = sdk.NewPackageSchema("vela/k8s", "k8s.#SecretVolumeSource")
+
+// K8sSecurityContext is the definition k8s.#SecurityContext of vela/k8s.
+var K8sSecurityContext = sdk.NewPackageSchema("vela/k8s", "k8s.#SecurityContext")
+
+// K8sService is the definition k8s.#Service of vela/k8s.
+var K8sService = sdk.NewPackageSchema("vela/k8s", "k8s.#Service")
+
+// K8sServiceAccountTokenProjection is the definition k8s.#ServiceAccountTokenProjection of vela/k8s.
+var K8sServiceAccountTokenProjection = sdk.NewPackageSchema("vela/k8s", "k8s.#ServiceAccountTokenProjection")
+
+// K8sServiceBackendPort is the definition k8s.#ServiceBackendPort of vela/k8s.
+var K8sServiceBackendPort = sdk.NewPackageSchema("vela/k8s", "k8s.#ServiceBackendPort")
+
+// K8sServicePort is the definition k8s.#ServicePort of vela/k8s.
+var K8sServicePort = sdk.NewPackageSchema("vela/k8s", "k8s.#ServicePort")
+
+// K8sServiceSpec is the definition k8s.#ServiceSpec of vela/k8s.
+var K8sServiceSpec = sdk.NewPackageSchema("vela/k8s", "k8s.#ServiceSpec")
+
+// K8sServiceStatus is the definition k8s.#ServiceStatus of vela/k8s.
+var K8sServiceStatus = sdk.NewPackageSchema("vela/k8s", "k8s.#ServiceStatus")
+
+// K8sSessionAffinityConfig is the definition k8s.#SessionAffinityConfig of vela/k8s.
+var K8sSessionAffinityConfig = sdk.NewPackageSchema("vela/k8s", "k8s.#SessionAffinityConfig")
+
+// K8sSleepAction is the definition k8s.#SleepAction of vela/k8s.
+var K8sSleepAction = sdk.NewPackageSchema("vela/k8s", "k8s.#SleepAction")
+
+// K8sStatefulSet is the definition k8s.#StatefulSet of vela/k8s.
+var K8sStatefulSet = sdk.NewPackageSchema("vela/k8s", "k8s.#StatefulSet")
+
+// K8sStatefulSetCondition is the definition k8s.#StatefulSetCondition of vela/k8s.
+var K8sStatefulSetCondition = sdk.NewPackageSchema("vela/k8s", "k8s.#StatefulSetCondition")
+
+// K8sStatefulSetOrdinals is the definition k8s.#StatefulSetOrdinals of vela/k8s.
+var K8sStatefulSetOrdinals = sdk.NewPackageSchema("vela/k8s", "k8s.#StatefulSetOrdinals")
+
+// K8sStatefulSetPersistentVolumeClaimRetentionPolicy is the definition k8s.#StatefulSetPersistentVolumeClaimRetentionPolicy of vela/k8s.
+var K8sStatefulSetPersistentVolumeClaimRetentionPolicy = sdk.NewPackageSchema("vela/k8s", "k8s.#StatefulSetPersistentVolumeClaimRetentionPolicy")
+
+// K8sStatefulSetSpec is the definition k8s.#StatefulSetSpec of vela/k8s.
+var K8sStatefulSetSpec = sdk.NewPackageSchema("vela/k8s", "k8s.#StatefulSetSpec")
+
+// K8sStatefulSetStatus is the definition k8s.#StatefulSetStatus of vela/k8s.
+var K8sStatefulSetStatus = sdk.NewPackageSchema("vela/k8s", "k8s.#StatefulSetStatus")
+
+// K8sStatefulSetUpdateStrategy is the definition k8s.#StatefulSetUpdateStrategy of vela/k8s.
+var K8sStatefulSetUpdateStrategy = sdk.NewPackageSchema("vela/k8s", "k8s.#StatefulSetUpdateStrategy")
+
+// K8sStorageOSVolumeSource is the definition k8s.#StorageOSVolumeSource of vela/k8s.
+var K8sStorageOSVolumeSource = sdk.NewPackageSchema("vela/k8s", "k8s.#StorageOSVolumeSource")
+
+// K8sSuccessPolicy is the definition k8s.#SuccessPolicy of vela/k8s.
+var K8sSuccessPolicy = sdk.NewPackageSchema("vela/k8s", "k8s.#SuccessPolicy")
+
+// K8sSuccessPolicyRule is the definition k8s.#SuccessPolicyRule of vela/k8s.
+var K8sSuccessPolicyRule = sdk.NewPackageSchema("vela/k8s", "k8s.#SuccessPolicyRule")
+
+// K8sSysctl is the definition k8s.#Sysctl of vela/k8s.
+var K8sSysctl = sdk.NewPackageSchema("vela/k8s", "k8s.#Sysctl")
+
+// K8sTCPSocketAction is the definition k8s.#TCPSocketAction of vela/k8s.
+var K8sTCPSocketAction = sdk.NewPackageSchema("vela/k8s", "k8s.#TCPSocketAction")
+
+// K8sToleration is the definition k8s.#Toleration of vela/k8s.
+var K8sToleration = sdk.NewPackageSchema("vela/k8s", "k8s.#Toleration")
+
+// K8sTopologyConstraint is the definition k8s.#TopologyConstraint of vela/k8s.
+var K8sTopologyConstraint = sdk.NewPackageSchema("vela/k8s", "k8s.#TopologyConstraint")
+
+// K8sTopologySpreadConstraint is the definition k8s.#TopologySpreadConstraint of vela/k8s.
+var K8sTopologySpreadConstraint = sdk.NewPackageSchema("vela/k8s", "k8s.#TopologySpreadConstraint")
+
+// K8sTypeMeta is the definition k8s.#TypeMeta of vela/k8s.
+var K8sTypeMeta = sdk.NewPackageSchema("vela/k8s", "k8s.#TypeMeta")
+
+// K8sTypedLocalObjectReference is the definition k8s.#TypedLocalObjectReference of vela/k8s.
+var K8sTypedLocalObjectReference = sdk.NewPackageSchema("vela/k8s", "k8s.#TypedLocalObjectReference")
+
+// K8sTypedObjectReference is the definition k8s.#TypedObjectReference of vela/k8s.
+var K8sTypedObjectReference = sdk.NewPackageSchema("vela/k8s", "k8s.#TypedObjectReference")
+
+// K8sUncountedTerminatedPods is the definition k8s.#UncountedTerminatedPods of vela/k8s.
+var K8sUncountedTerminatedPods = sdk.NewPackageSchema("vela/k8s", "k8s.#UncountedTerminatedPods")
+
+// K8sVolume is the definition k8s.#Volume of vela/k8s.
+var K8sVolume = sdk.NewPackageSchema("vela/k8s", "k8s.#Volume")
+
+// K8sVolumeDevice is the definition k8s.#VolumeDevice of vela/k8s.
+var K8sVolumeDevice = sdk.NewPackageSchema("vela/k8s", "k8s.#VolumeDevice")
+
+// K8sVolumeHealthCondition is the definition k8s.#VolumeHealthCondition of vela/k8s.
+var K8sVolumeHealthCondition = sdk.NewPackageSchema("vela/k8s", "k8s.#VolumeHealthCondition")
+
+// K8sVolumeHealthStatus is the definition k8s.#VolumeHealthStatus of vela/k8s.
+var K8sVolumeHealthStatus = sdk.NewPackageSchema("vela/k8s", "k8s.#VolumeHealthStatus")
+
+// K8sVolumeMount is the definition k8s.#VolumeMount of vela/k8s.
+var K8sVolumeMount = sdk.NewPackageSchema("vela/k8s", "k8s.#VolumeMount")
+
+// K8sVolumeMountStatus is the definition k8s.#VolumeMountStatus of vela/k8s.
+var K8sVolumeMountStatus = sdk.NewPackageSchema("vela/k8s", "k8s.#VolumeMountStatus")
+
+// K8sVolumeProjection is the definition k8s.#VolumeProjection of vela/k8s.
+var K8sVolumeProjection = sdk.NewPackageSchema("vela/k8s", "k8s.#VolumeProjection")
+
+// K8sVolumeResourceRequirements is the definition k8s.#VolumeResourceRequirements of vela/k8s.
+var K8sVolumeResourceRequirements = sdk.NewPackageSchema("vela/k8s", "k8s.#VolumeResourceRequirements")
+
+// K8sVolumeSource is the definition k8s.#VolumeSource of vela/k8s.
+var K8sVolumeSource = sdk.NewPackageSchema("vela/k8s", "k8s.#VolumeSource")
+
+// K8sVolumeStatus is the definition k8s.#VolumeStatus of vela/k8s.
+var K8sVolumeStatus = sdk.NewPackageSchema("vela/k8s", "k8s.#VolumeStatus")
+
+// K8sVsphereVirtualDiskVolumeSource is the definition k8s.#VsphereVirtualDiskVolumeSource of vela/k8s.
+var K8sVsphereVirtualDiskVolumeSource = sdk.NewPackageSchema("vela/k8s", "k8s.#VsphereVirtualDiskVolumeSource")
+
+// K8sWeightedPodAffinityTerm is the definition k8s.#WeightedPodAffinityTerm of vela/k8s.
+var K8sWeightedPodAffinityTerm = sdk.NewPackageSchema("vela/k8s", "k8s.#WeightedPodAffinityTerm")
+
+// K8sWindowsSecurityContextOptions is the definition k8s.#WindowsSecurityContextOptions of vela/k8s.
+var K8sWindowsSecurityContextOptions = sdk.NewPackageSchema("vela/k8s", "k8s.#WindowsSecurityContextOptions")
+
+// K8sWorkloadPodGroupAllDisruptionMode is the definition k8s.#WorkloadPodGroupAllDisruptionMode of vela/k8s.
+var K8sWorkloadPodGroupAllDisruptionMode = sdk.NewPackageSchema("vela/k8s", "k8s.#WorkloadPodGroupAllDisruptionMode")
+
+// K8sWorkloadPodGroupBasicSchedulingPolicy is the definition k8s.#WorkloadPodGroupBasicSchedulingPolicy of vela/k8s.
+var K8sWorkloadPodGroupBasicSchedulingPolicy = sdk.NewPackageSchema("vela/k8s", "k8s.#WorkloadPodGroupBasicSchedulingPolicy")
+
+// K8sWorkloadPodGroupDisruptionMode is the definition k8s.#WorkloadPodGroupDisruptionMode of vela/k8s.
+var K8sWorkloadPodGroupDisruptionMode = sdk.NewPackageSchema("vela/k8s", "k8s.#WorkloadPodGroupDisruptionMode")
+
+// K8sWorkloadPodGroupGangSchedulingPolicy is the definition k8s.#WorkloadPodGroupGangSchedulingPolicy of vela/k8s.
+var K8sWorkloadPodGroupGangSchedulingPolicy = sdk.NewPackageSchema("vela/k8s", "k8s.#WorkloadPodGroupGangSchedulingPolicy")
+
+// K8sWorkloadPodGroupResourceClaim is the definition k8s.#WorkloadPodGroupResourceClaim of vela/k8s.
+var K8sWorkloadPodGroupResourceClaim = sdk.NewPackageSchema("vela/k8s", "k8s.#WorkloadPodGroupResourceClaim")
+
+// K8sWorkloadPodGroupSchedulingConstraints is the definition k8s.#WorkloadPodGroupSchedulingConstraints of vela/k8s.
+var K8sWorkloadPodGroupSchedulingConstraints = sdk.NewPackageSchema("vela/k8s", "k8s.#WorkloadPodGroupSchedulingConstraints")
+
+// K8sWorkloadPodGroupSchedulingPolicy is the definition k8s.#WorkloadPodGroupSchedulingPolicy of vela/k8s.
+var K8sWorkloadPodGroupSchedulingPolicy = sdk.NewPackageSchema("vela/k8s", "k8s.#WorkloadPodGroupSchedulingPolicy")
+
+// K8sWorkloadPodGroupSingleDisruptionMode is the definition k8s.#WorkloadPodGroupSingleDisruptionMode of vela/k8s.
+var K8sWorkloadPodGroupSingleDisruptionMode = sdk.NewPackageSchema("vela/k8s", "k8s.#WorkloadPodGroupSingleDisruptionMode")
+
+// RegistryMustReadFile is the definition registry.#MustReadFile of vela/registry.
+var RegistryMustReadFile = sdk.NewPackageSchema("vela/registry", "registry.#MustReadFile")
+
+// VelaconfigObjectRef is the definition velaconfig.#ObjectRef of vela/velaconfig.
+var VelaconfigObjectRef = sdk.NewPackageSchema("vela/velaconfig", "velaconfig.#ObjectRef")

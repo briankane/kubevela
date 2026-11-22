@@ -519,3 +519,33 @@ func (r VelaconfigReadReturnsRef) Outputs() sdk.Ref[map[string]any] {
 
 // VelaconfigRead is the action velaconfig.#Read of vela/velaconfig.
 var VelaconfigRead = sdk.NewAction[VelaconfigReadParams, VelaconfigReadReturns]("vela/velaconfig", "velaconfig.#Read")
+
+// HttpGet is the definition http.#Get of vela/http.
+var HttpGet = sdk.NewPackageSchema("vela/http", "http.#Get")
+
+// HttpPost is the definition http.#Post of vela/http.
+var HttpPost = sdk.NewPackageSchema("vela/http", "http.#Post")
+
+// HttpPut is the definition http.#Put of vela/http.
+var HttpPut = sdk.NewPackageSchema("vela/http", "http.#Put")
+
+// HttpPatch is the definition http.#Patch of vela/http.
+var HttpPatch = sdk.NewPackageSchema("vela/http", "http.#Patch")
+
+// HttpDelete is the definition http.#Delete of vela/http.
+var HttpDelete = sdk.NewPackageSchema("vela/http", "http.#Delete")
+
+// HttpConnect is the definition http.#Connect of vela/http.
+var HttpConnect = sdk.NewPackageSchema("vela/http", "http.#Connect")
+
+// HttpOPTIONS is the definition http.#OPTIONS of vela/http.
+var HttpOPTIONS = sdk.NewPackageSchema("vela/http", "http.#OPTIONS")
+
+// HttpTRACE is the definition http.#TRACE of vela/http.
+var HttpTRACE = sdk.NewPackageSchema("vela/http", "http.#TRACE")
+
+// RegistryMustReadFile is the definition registry.#MustReadFile of vela/registry.
+var RegistryMustReadFile = sdk.NewPackageSchema("vela/registry", "registry.#MustReadFile")
+
+// VelaconfigObjectRef is the definition velaconfig.#ObjectRef of vela/velaconfig.
+var VelaconfigObjectRef = sdk.NewPackageSchema("vela/velaconfig", "velaconfig.#ObjectRef")

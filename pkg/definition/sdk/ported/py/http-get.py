@@ -5,6 +5,7 @@ from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, an
                                      not_, one_of, or_, param_refs, raw_param, string_type)
 from vela_definitions.roles import define_source
 from vela_definitions.stdlib import json_, strings, yaml
+from vela_definitions.source import HttpGet
 
 p = param_refs()
 ctx = context()
@@ -41,7 +42,7 @@ print(define_source(
 		"url": string().describe("The URL to GET"),
 	}),
 	run={
-		res: all_of(cue("http.#Get"), {
+		res: all_of(HttpGet, {
 			"$params": {
 				"url": p.url,
 			},

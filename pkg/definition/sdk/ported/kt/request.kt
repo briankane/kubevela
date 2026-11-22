@@ -71,7 +71,7 @@ fun request(): String = defineWorkflowStep(
 			"continue" to req["\$returns"].isSet(),
 			"message" to fmt("Waiting for response from {}", p("url")),
 		)),
-		"fail" to all(cue("op.#Steps"), obj(
+		"fail" to all(OpSteps, obj(
 			If(ge(req["\$returns"]["statusCode"], 400)) to obj(
 				"requestFail" to all(OpFail, obj(
 					"message" to fmt("request of {} is fail: {}", p("url"), req["\$returns"]["statusCode"]),

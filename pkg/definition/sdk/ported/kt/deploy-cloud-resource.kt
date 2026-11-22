@@ -2,6 +2,7 @@
 package ported
 
 import io.kubevela.definitions.*
+import io.kubevela.definitions.providers.*
 
 private val envBindingParams = def("EnvBindingParams")
 private val thisApp = def("ThisApp")
@@ -41,7 +42,7 @@ fun deployCloudResource(): String = defineWorkflowStep(
 	// Declared here so run can read it: a reference resolves lexically.
 	params = envBindingParams,
 	run = obj(
-		"app" to all(cue("op.#DeployCloudResource"), thisApp, obj(
+		"app" to all(OpDeployCloudResource, thisApp, obj(
 			"env" to p("env"),
 			"policy" to p("policy"),
 		)),

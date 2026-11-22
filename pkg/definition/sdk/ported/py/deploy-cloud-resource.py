@@ -4,6 +4,7 @@ from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, an
                                      each, eq, local, ne, not_, open_, or_, param_refs, params_schema, raw_param,
                                      string_type, workflow_step_schema)
 from vela_definitions.roles import define_workflow_step
+from vela_definitions.providers import OpDeployCloudResource
 
 p = param_refs()
 ctx = context()
@@ -44,7 +45,7 @@ print(define_workflow_step(
 	# Declared here so run can read it: a reference resolves lexically.
 	params=envBindingParams,
 	run={
-		"app": all_of(cue("op.#DeployCloudResource"), thisApp, {
+		"app": all_of(OpDeployCloudResource, thisApp, {
 			"env": p.env,
 			"policy": p.policy,
 		}),

@@ -233,6 +233,10 @@ export interface Provider<Params, Returns> {
 }
 
 /** provider is an action, as generated from its package. */
+/** packageSchema is the definition of the package at pkg that is not an action, written as CUE refers to it
+ * (k8s.#Service): a type, or a value unified with others. */
+export function packageSchema(pkg: string, def: string): SchemaType { return new SchemaType({ $cue: def }); }
+
 export function provider<Params, Returns>(pkg: string, action: string): Provider<Params, Returns> {
   const p = { pkg, action, of: () => p, [PROVIDER]: true };
   return p as unknown as Provider<Params, Returns>;

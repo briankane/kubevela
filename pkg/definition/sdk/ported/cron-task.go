@@ -18,7 +18,10 @@ limitations under the License.
 
 package ported
 
-import "github.com/oam-dev/kubevela/pkg/definition/sdk"
+import (
+	"github.com/oam-dev/kubevela/pkg/definition/sdk"
+	"github.com/oam-dev/kubevela/pkg/definition/sdk/workload"
+)
 
 // CronTask publishes cron-task.
 func CronTask() ([]byte, error) {
@@ -442,7 +445,7 @@ func CronTask() ([]byte, error) {
 		},
 		// The resource is a CronJob, checked field by field.
 		Workload: sdk.Obj{
-			{"resource", sdk.All(sdk.Raw("k8s.#CronJob"), sdk.Obj{
+			{"resource", sdk.All(workload.K8sCronJob, sdk.Obj{
 				{sdk.If(sdk.Lt(ctx.Get("clusterVersion").Get("minor"), 25)), sdk.Obj{
 					{"apiVersion", "batch/v1beta1"},
 				}},

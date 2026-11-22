@@ -89,7 +89,7 @@ func Request() ([]byte, error) {
 				{"continue", req.Get("$returns").IsSet()},
 				{"message", sdk.Fmt("Waiting for response from %v", sdk.P("url"))},
 			})},
-			{"fail", sdk.All(sdk.Raw("op.#Steps"), sdk.Obj{
+			{"fail", sdk.All(sdk.OpSteps, sdk.Obj{
 				{sdk.If(sdk.Ge(req.Get("$returns").Get("statusCode"), 400)), sdk.Obj{
 					{"requestFail", sdk.All(sdk.OpFail, sdk.Obj{
 						{"message", sdk.Fmt("request of %v is fail: %v", sdk.P("url"), req.Get("$returns").Get("statusCode"))},

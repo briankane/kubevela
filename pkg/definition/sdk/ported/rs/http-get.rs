@@ -1,5 +1,6 @@
 // http-get, generated from its CUE by structured.GenerateSDK.
 use vela_definitions::*;
+use vela_definitions::source::*;
 
 /// http_get publishes http-get.
 pub fn http_get() -> String {
@@ -35,7 +36,7 @@ pub fn http_get() -> String {
 			"url" => t::string().describe("The URL to GET"),
 		}).into(),
 		run: obj! {
-			res => all!(cue("http.#Get"), obj! {
+			res => all!(HTTP_GET, obj! {
 				"$params" => obj! {
 					"url" => p("url"),
 				},

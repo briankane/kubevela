@@ -377,6 +377,13 @@ fun closed(o: Any?): SchemaType = SchemaType(obj("\$closed" to o))
 /** rest, a list's last element, allows any more elements after the others. */
 val rest: Obj = obj("\$rest" to true)
 
+/**
+ * packageSchema is the definition of the package at pkg that is not an action, written as CUE refers to it
+ * (k8s.#Service): a type, or a value unified with others.
+ */
+@Suppress("UNUSED_PARAMETER")
+fun packageSchema(pkg: String, def: String): SchemaType = SchemaType(obj("\$cue" to def))
+
 /** open is the object o allowing any other field. */
 fun open(o: Any?): SchemaType = SchemaType(obj("\$open" to o))
 

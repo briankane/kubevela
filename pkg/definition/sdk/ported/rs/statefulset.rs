@@ -1,5 +1,6 @@
 // statefulset, generated from its CUE by structured.GenerateSDK.
 use vela_definitions::*;
+use vela_definitions::workload::*;
 
 /// statefulset publishes statefulset.
 pub fn statefulset() -> String {
@@ -283,7 +284,7 @@ pub fn statefulset() -> String {
 				"outputs" => obj! {
 					key(expose.clone()) => obj! {
 						"when" => ne(len(exposed.clone()), 0),
-						"resource" => all!(cue("k8s.#Service"), service(obj! {
+						"resource" => all!(K8S_SERVICE, service(obj! {
 							"metadata" => obj! {
 								"name" => ctx().get("name"),
 							},
@@ -616,7 +617,7 @@ pub fn statefulset() -> String {
 		},
 		// The resource is a StatefulSet, checked field by field.
 		workload: obj! {
-			"resource" => cue("k8s.#StatefulSet"),
+			"resource" => K8S_STATEFUL_SET,
 			"type" => "statefulsets.apps",
 		}.into(),
 		description: "Describes long-running, scalable, containerized services used to manage stateful application, like database.".into(),

@@ -136,7 +136,7 @@ func writeMirrorRs(b *strings.Builder, name, doc string, fields []mirrorField) {
 	b.WriteString("}\n")
 }
 
-const rsHeader = "//! Code generated from %s; DO NOT EDIT.\n#![allow(clippy::all, dead_code, non_camel_case_types, unused_imports)]\n\nuse %s::{IntoValue, Ref, Val, Value, Action, as_val, fields};\n"
+const rsHeader = "//! Code generated from %s; DO NOT EDIT.\n#![allow(clippy::all, dead_code, non_camel_case_types, unused_imports)]\n\nuse %s::{IntoValue, Ref, Val, Value, Action, PackageSchema, as_val, fields};\n"
 
 // GenerateRsSchema writes the schema's built-in types, the status, and the
 // context registry's types as a Rust module of the SDK.
@@ -183,6 +183,12 @@ func GenerateRsProviders(sdk string, pkgs map[string]string) (string, error) {
 		mb.write(name+"Params", "is what "+name+" takes.", pt)
 		mb.write(name+"Returns", "is what "+name+" returns.", rt)
 		fmt.Fprintf(&b, "\n/// The action %s of %s.\npub const %s: Action<%sParams, %sReturns> = Action::new(%q, %q);\n", action, path, rsConst(name), name, name, path, action)
+	})
+	if err != nil {
+		return "", err
+	}
+	err = packageSchemas(pkgs, func(path, name, def string) {
+		fmt.Fprintf(&b, "\n/// The definition %s of %s.\npub const %s: PackageSchema = PackageSchema::new(%q, %q);\n", def, path, rsConst(name), path, def)
 	})
 	return b.String(), err
 }

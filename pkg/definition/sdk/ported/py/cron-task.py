@@ -6,6 +6,7 @@ from vela_definitions.define import (Clause, Doc, For, If, LABEL_APP_COMPONENT, 
                                      not_, one_of, optional, or_, or_else, param_of, param_refs, params_schema,
                                      raw_param, string_type, usage)
 from vela_definitions.roles import define_component
+from vela_definitions.workload import K8sCronJob
 
 p = param_refs()
 ctx = context()
@@ -428,7 +429,7 @@ print(define_component(
 	},
 	# The resource is a CronJob, checked field by field.
 	workload={
-		"resource": all_of(cue("k8s.#CronJob"), {
+		"resource": all_of(K8sCronJob, {
 			If(lt(ctx.clusterVersion.minor, 25)): {
 				"apiVersion": "batch/v1beta1",
 			},

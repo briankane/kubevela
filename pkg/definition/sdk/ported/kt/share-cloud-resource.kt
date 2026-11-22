@@ -2,6 +2,7 @@
 package ported
 
 import io.kubevela.definitions.*
+import io.kubevela.definitions.providers.*
 
 private val envBindingParams = def("EnvBindingParams")
 private val thisApp = def("ThisApp")
@@ -45,7 +46,7 @@ fun shareCloudResource(): String = defineWorkflowStep(
 		))).describe("Declare the location to bind"),
 	)),
 	run = obj(
-		"app" to all(cue("op.#ShareCloudResource"), thisApp, obj(
+		"app" to all(OpShareCloudResource, thisApp, obj(
 			"env" to p("env"),
 			"policy" to p("policy"),
 			"placements" to p("placements"),

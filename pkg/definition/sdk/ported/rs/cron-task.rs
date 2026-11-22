@@ -1,5 +1,6 @@
 // cron-task, generated from its CUE by structured.GenerateSDK.
 use vela_definitions::*;
+use vela_definitions::workload::*;
 
 /// cron_task publishes cron-task.
 pub fn cron_task() -> String {
@@ -421,7 +422,7 @@ pub fn cron_task() -> String {
 		},
 		// The resource is a CronJob, checked field by field.
 		workload: obj! {
-			"resource" => all!(cue("k8s.#CronJob"), obj! {
+			"resource" => all!(K8S_CRON_JOB, obj! {
 				If(lt(ctx().get("clusterVersion").get("minor"), 25)) => obj! {
 					"apiVersion" => "batch/v1beta1",
 				},

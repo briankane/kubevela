@@ -987,3 +987,756 @@ class VelaconfigReadReturnsRef(val ref: Ref<VelaconfigReadReturns>) {
 
 /** The action velaconfig.#Read of vela/velaconfig. */
 val VelaconfigRead: Action<VelaconfigReadParams, VelaconfigReadReturns> = Action("vela/velaconfig", "velaconfig.#Read")
+
+/** The definition http.#Get of vela/http. */
+val HttpGet: SchemaType = packageSchema("vela/http", "http.#Get")
+
+/** The definition http.#Post of vela/http. */
+val HttpPost: SchemaType = packageSchema("vela/http", "http.#Post")
+
+/** The definition http.#Put of vela/http. */
+val HttpPut: SchemaType = packageSchema("vela/http", "http.#Put")
+
+/** The definition http.#Patch of vela/http. */
+val HttpPatch: SchemaType = packageSchema("vela/http", "http.#Patch")
+
+/** The definition http.#Delete of vela/http. */
+val HttpDelete: SchemaType = packageSchema("vela/http", "http.#Delete")
+
+/** The definition http.#Connect of vela/http. */
+val HttpConnect: SchemaType = packageSchema("vela/http", "http.#Connect")
+
+/** The definition http.#OPTIONS of vela/http. */
+val HttpOPTIONS: SchemaType = packageSchema("vela/http", "http.#OPTIONS")
+
+/** The definition http.#TRACE of vela/http. */
+val HttpTRACE: SchemaType = packageSchema("vela/http", "http.#TRACE")
+
+/** The definition k8s.#AWSElasticBlockStoreVolumeSource of vela/k8s. */
+val K8sAWSElasticBlockStoreVolumeSource: SchemaType = packageSchema("vela/k8s", "k8s.#AWSElasticBlockStoreVolumeSource")
+
+/** The definition k8s.#Affinity of vela/k8s. */
+val K8sAffinity: SchemaType = packageSchema("vela/k8s", "k8s.#Affinity")
+
+/** The definition k8s.#AppArmorProfile of vela/k8s. */
+val K8sAppArmorProfile: SchemaType = packageSchema("vela/k8s", "k8s.#AppArmorProfile")
+
+/** The definition k8s.#AzureDiskVolumeSource of vela/k8s. */
+val K8sAzureDiskVolumeSource: SchemaType = packageSchema("vela/k8s", "k8s.#AzureDiskVolumeSource")
+
+/** The definition k8s.#AzureFileVolumeSource of vela/k8s. */
+val K8sAzureFileVolumeSource: SchemaType = packageSchema("vela/k8s", "k8s.#AzureFileVolumeSource")
+
+/** The definition k8s.#CSIVolumeSource of vela/k8s. */
+val K8sCSIVolumeSource: SchemaType = packageSchema("vela/k8s", "k8s.#CSIVolumeSource")
+
+/** The definition k8s.#Capabilities of vela/k8s. */
+val K8sCapabilities: SchemaType = packageSchema("vela/k8s", "k8s.#Capabilities")
+
+/** The definition k8s.#CephFSVolumeSource of vela/k8s. */
+val K8sCephFSVolumeSource: SchemaType = packageSchema("vela/k8s", "k8s.#CephFSVolumeSource")
+
+/** The definition k8s.#CinderVolumeSource of vela/k8s. */
+val K8sCinderVolumeSource: SchemaType = packageSchema("vela/k8s", "k8s.#CinderVolumeSource")
+
+/** The definition k8s.#ClientIPConfig of vela/k8s. */
+val K8sClientIPConfig: SchemaType = packageSchema("vela/k8s", "k8s.#ClientIPConfig")
+
+/** The definition k8s.#ClusterTrustBundleProjection of vela/k8s. */
+val K8sClusterTrustBundleProjection: SchemaType = packageSchema("vela/k8s", "k8s.#ClusterTrustBundleProjection")
+
+/** The definition k8s.#Condition of vela/k8s. */
+val K8sCondition: SchemaType = packageSchema("vela/k8s", "k8s.#Condition")
+
+/** The definition k8s.#ConfigMap of vela/k8s. */
+val K8sConfigMap: SchemaType = packageSchema("vela/k8s", "k8s.#ConfigMap")
+
+/** The definition k8s.#ConfigMapEnvSource of vela/k8s. */
+val K8sConfigMapEnvSource: SchemaType = packageSchema("vela/k8s", "k8s.#ConfigMapEnvSource")
+
+/** The definition k8s.#ConfigMapKeySelector of vela/k8s. */
+val K8sConfigMapKeySelector: SchemaType = packageSchema("vela/k8s", "k8s.#ConfigMapKeySelector")
+
+/** The definition k8s.#ConfigMapProjection of vela/k8s. */
+val K8sConfigMapProjection: SchemaType = packageSchema("vela/k8s", "k8s.#ConfigMapProjection")
+
+/** The definition k8s.#ConfigMapVolumeSource of vela/k8s. */
+val K8sConfigMapVolumeSource: SchemaType = packageSchema("vela/k8s", "k8s.#ConfigMapVolumeSource")
+
+/** The definition k8s.#Container of vela/k8s. */
+val K8sContainer: SchemaType = packageSchema("vela/k8s", "k8s.#Container")
+
+/** The definition k8s.#ContainerExtendedResourceRequest of vela/k8s. */
+val K8sContainerExtendedResourceRequest: SchemaType = packageSchema("vela/k8s", "k8s.#ContainerExtendedResourceRequest")
+
+/** The definition k8s.#ContainerPort of vela/k8s. */
+val K8sContainerPort: SchemaType = packageSchema("vela/k8s", "k8s.#ContainerPort")
+
+/** The definition k8s.#ContainerResizePolicy of vela/k8s. */
+val K8sContainerResizePolicy: SchemaType = packageSchema("vela/k8s", "k8s.#ContainerResizePolicy")
+
+/** The definition k8s.#ContainerResourceMetricSource of vela/k8s. */
+val K8sContainerResourceMetricSource: SchemaType = packageSchema("vela/k8s", "k8s.#ContainerResourceMetricSource")
+
+/** The definition k8s.#ContainerResourceMetricStatus of vela/k8s. */
+val K8sContainerResourceMetricStatus: SchemaType = packageSchema("vela/k8s", "k8s.#ContainerResourceMetricStatus")
+
+/** The definition k8s.#ContainerRestartRule of vela/k8s. */
+val K8sContainerRestartRule: SchemaType = packageSchema("vela/k8s", "k8s.#ContainerRestartRule")
+
+/** The definition k8s.#ContainerRestartRuleOnExitCodes of vela/k8s. */
+val K8sContainerRestartRuleOnExitCodes: SchemaType = packageSchema("vela/k8s", "k8s.#ContainerRestartRuleOnExitCodes")
+
+/** The definition k8s.#ContainerState of vela/k8s. */
+val K8sContainerState: SchemaType = packageSchema("vela/k8s", "k8s.#ContainerState")
+
+/** The definition k8s.#ContainerStateRunning of vela/k8s. */
+val K8sContainerStateRunning: SchemaType = packageSchema("vela/k8s", "k8s.#ContainerStateRunning")
+
+/** The definition k8s.#ContainerStateTerminated of vela/k8s. */
+val K8sContainerStateTerminated: SchemaType = packageSchema("vela/k8s", "k8s.#ContainerStateTerminated")
+
+/** The definition k8s.#ContainerStateWaiting of vela/k8s. */
+val K8sContainerStateWaiting: SchemaType = packageSchema("vela/k8s", "k8s.#ContainerStateWaiting")
+
+/** The definition k8s.#ContainerStatus of vela/k8s. */
+val K8sContainerStatus: SchemaType = packageSchema("vela/k8s", "k8s.#ContainerStatus")
+
+/** The definition k8s.#ContainerUser of vela/k8s. */
+val K8sContainerUser: SchemaType = packageSchema("vela/k8s", "k8s.#ContainerUser")
+
+/** The definition k8s.#CronJob of vela/k8s. */
+val K8sCronJob: SchemaType = packageSchema("vela/k8s", "k8s.#CronJob")
+
+/** The definition k8s.#CronJobSpec of vela/k8s. */
+val K8sCronJobSpec: SchemaType = packageSchema("vela/k8s", "k8s.#CronJobSpec")
+
+/** The definition k8s.#CronJobStatus of vela/k8s. */
+val K8sCronJobStatus: SchemaType = packageSchema("vela/k8s", "k8s.#CronJobStatus")
+
+/** The definition k8s.#CrossVersionObjectReference of vela/k8s. */
+val K8sCrossVersionObjectReference: SchemaType = packageSchema("vela/k8s", "k8s.#CrossVersionObjectReference")
+
+/** The definition k8s.#DaemonSet of vela/k8s. */
+val K8sDaemonSet: SchemaType = packageSchema("vela/k8s", "k8s.#DaemonSet")
+
+/** The definition k8s.#DaemonSetCondition of vela/k8s. */
+val K8sDaemonSetCondition: SchemaType = packageSchema("vela/k8s", "k8s.#DaemonSetCondition")
+
+/** The definition k8s.#DaemonSetSpec of vela/k8s. */
+val K8sDaemonSetSpec: SchemaType = packageSchema("vela/k8s", "k8s.#DaemonSetSpec")
+
+/** The definition k8s.#DaemonSetStatus of vela/k8s. */
+val K8sDaemonSetStatus: SchemaType = packageSchema("vela/k8s", "k8s.#DaemonSetStatus")
+
+/** The definition k8s.#DaemonSetUpdateStrategy of vela/k8s. */
+val K8sDaemonSetUpdateStrategy: SchemaType = packageSchema("vela/k8s", "k8s.#DaemonSetUpdateStrategy")
+
+/** The definition k8s.#Deployment of vela/k8s. */
+val K8sDeployment: SchemaType = packageSchema("vela/k8s", "k8s.#Deployment")
+
+/** The definition k8s.#DeploymentCondition of vela/k8s. */
+val K8sDeploymentCondition: SchemaType = packageSchema("vela/k8s", "k8s.#DeploymentCondition")
+
+/** The definition k8s.#DeploymentSpec of vela/k8s. */
+val K8sDeploymentSpec: SchemaType = packageSchema("vela/k8s", "k8s.#DeploymentSpec")
+
+/** The definition k8s.#DeploymentStatus of vela/k8s. */
+val K8sDeploymentStatus: SchemaType = packageSchema("vela/k8s", "k8s.#DeploymentStatus")
+
+/** The definition k8s.#DeploymentStrategy of vela/k8s. */
+val K8sDeploymentStrategy: SchemaType = packageSchema("vela/k8s", "k8s.#DeploymentStrategy")
+
+/** The definition k8s.#DownwardAPIProjection of vela/k8s. */
+val K8sDownwardAPIProjection: SchemaType = packageSchema("vela/k8s", "k8s.#DownwardAPIProjection")
+
+/** The definition k8s.#DownwardAPIVolumeFile of vela/k8s. */
+val K8sDownwardAPIVolumeFile: SchemaType = packageSchema("vela/k8s", "k8s.#DownwardAPIVolumeFile")
+
+/** The definition k8s.#DownwardAPIVolumeSource of vela/k8s. */
+val K8sDownwardAPIVolumeSource: SchemaType = packageSchema("vela/k8s", "k8s.#DownwardAPIVolumeSource")
+
+/** The definition k8s.#EmptyDirVolumeSource of vela/k8s. */
+val K8sEmptyDirVolumeSource: SchemaType = packageSchema("vela/k8s", "k8s.#EmptyDirVolumeSource")
+
+/** The definition k8s.#EnvFromSource of vela/k8s. */
+val K8sEnvFromSource: SchemaType = packageSchema("vela/k8s", "k8s.#EnvFromSource")
+
+/** The definition k8s.#EnvVar of vela/k8s. */
+val K8sEnvVar: SchemaType = packageSchema("vela/k8s", "k8s.#EnvVar")
+
+/** The definition k8s.#EnvVarSource of vela/k8s. */
+val K8sEnvVarSource: SchemaType = packageSchema("vela/k8s", "k8s.#EnvVarSource")
+
+/** The definition k8s.#EphemeralContainer of vela/k8s. */
+val K8sEphemeralContainer: SchemaType = packageSchema("vela/k8s", "k8s.#EphemeralContainer")
+
+/** The definition k8s.#EphemeralContainerCommon of vela/k8s. */
+val K8sEphemeralContainerCommon: SchemaType = packageSchema("vela/k8s", "k8s.#EphemeralContainerCommon")
+
+/** The definition k8s.#EphemeralVolumeSource of vela/k8s. */
+val K8sEphemeralVolumeSource: SchemaType = packageSchema("vela/k8s", "k8s.#EphemeralVolumeSource")
+
+/** The definition k8s.#EvictionResponder of vela/k8s. */
+val K8sEvictionResponder: SchemaType = packageSchema("vela/k8s", "k8s.#EvictionResponder")
+
+/** The definition k8s.#ExecAction of vela/k8s. */
+val K8sExecAction: SchemaType = packageSchema("vela/k8s", "k8s.#ExecAction")
+
+/** The definition k8s.#ExternalMetricSource of vela/k8s. */
+val K8sExternalMetricSource: SchemaType = packageSchema("vela/k8s", "k8s.#ExternalMetricSource")
+
+/** The definition k8s.#ExternalMetricStatus of vela/k8s. */
+val K8sExternalMetricStatus: SchemaType = packageSchema("vela/k8s", "k8s.#ExternalMetricStatus")
+
+/** The definition k8s.#FCVolumeSource of vela/k8s. */
+val K8sFCVolumeSource: SchemaType = packageSchema("vela/k8s", "k8s.#FCVolumeSource")
+
+/** The definition k8s.#FieldsV1 of vela/k8s. */
+val K8sFieldsV1: SchemaType = packageSchema("vela/k8s", "k8s.#FieldsV1")
+
+/** The definition k8s.#FileKeySelector of vela/k8s. */
+val K8sFileKeySelector: SchemaType = packageSchema("vela/k8s", "k8s.#FileKeySelector")
+
+/** The definition k8s.#FlexVolumeSource of vela/k8s. */
+val K8sFlexVolumeSource: SchemaType = packageSchema("vela/k8s", "k8s.#FlexVolumeSource")
+
+/** The definition k8s.#FlockerVolumeSource of vela/k8s. */
+val K8sFlockerVolumeSource: SchemaType = packageSchema("vela/k8s", "k8s.#FlockerVolumeSource")
+
+/** The definition k8s.#GCEPersistentDiskVolumeSource of vela/k8s. */
+val K8sGCEPersistentDiskVolumeSource: SchemaType = packageSchema("vela/k8s", "k8s.#GCEPersistentDiskVolumeSource")
+
+/** The definition k8s.#GRPCAction of vela/k8s. */
+val K8sGRPCAction: SchemaType = packageSchema("vela/k8s", "k8s.#GRPCAction")
+
+/** The definition k8s.#GitRepoVolumeSource of vela/k8s. */
+val K8sGitRepoVolumeSource: SchemaType = packageSchema("vela/k8s", "k8s.#GitRepoVolumeSource")
+
+/** The definition k8s.#GlusterfsVolumeSource of vela/k8s. */
+val K8sGlusterfsVolumeSource: SchemaType = packageSchema("vela/k8s", "k8s.#GlusterfsVolumeSource")
+
+/** The definition k8s.#HPAScalingPolicy of vela/k8s. */
+val K8sHPAScalingPolicy: SchemaType = packageSchema("vela/k8s", "k8s.#HPAScalingPolicy")
+
+/** The definition k8s.#HPAScalingRules of vela/k8s. */
+val K8sHPAScalingRules: SchemaType = packageSchema("vela/k8s", "k8s.#HPAScalingRules")
+
+/** The definition k8s.#HTTPGetAction of vela/k8s. */
+val K8sHTTPGetAction: SchemaType = packageSchema("vela/k8s", "k8s.#HTTPGetAction")
+
+/** The definition k8s.#HTTPHeader of vela/k8s. */
+val K8sHTTPHeader: SchemaType = packageSchema("vela/k8s", "k8s.#HTTPHeader")
+
+/** The definition k8s.#HTTPIngressPath of vela/k8s. */
+val K8sHTTPIngressPath: SchemaType = packageSchema("vela/k8s", "k8s.#HTTPIngressPath")
+
+/** The definition k8s.#HTTPIngressRuleValue of vela/k8s. */
+val K8sHTTPIngressRuleValue: SchemaType = packageSchema("vela/k8s", "k8s.#HTTPIngressRuleValue")
+
+/** The definition k8s.#HorizontalPodAutoscaler of vela/k8s. */
+val K8sHorizontalPodAutoscaler: SchemaType = packageSchema("vela/k8s", "k8s.#HorizontalPodAutoscaler")
+
+/** The definition k8s.#HorizontalPodAutoscalerBehavior of vela/k8s. */
+val K8sHorizontalPodAutoscalerBehavior: SchemaType = packageSchema("vela/k8s", "k8s.#HorizontalPodAutoscalerBehavior")
+
+/** The definition k8s.#HorizontalPodAutoscalerCondition of vela/k8s. */
+val K8sHorizontalPodAutoscalerCondition: SchemaType = packageSchema("vela/k8s", "k8s.#HorizontalPodAutoscalerCondition")
+
+/** The definition k8s.#HorizontalPodAutoscalerSpec of vela/k8s. */
+val K8sHorizontalPodAutoscalerSpec: SchemaType = packageSchema("vela/k8s", "k8s.#HorizontalPodAutoscalerSpec")
+
+/** The definition k8s.#HorizontalPodAutoscalerStatus of vela/k8s. */
+val K8sHorizontalPodAutoscalerStatus: SchemaType = packageSchema("vela/k8s", "k8s.#HorizontalPodAutoscalerStatus")
+
+/** The definition k8s.#HostAlias of vela/k8s. */
+val K8sHostAlias: SchemaType = packageSchema("vela/k8s", "k8s.#HostAlias")
+
+/** The definition k8s.#HostIP of vela/k8s. */
+val K8sHostIP: SchemaType = packageSchema("vela/k8s", "k8s.#HostIP")
+
+/** The definition k8s.#HostPathVolumeSource of vela/k8s. */
+val K8sHostPathVolumeSource: SchemaType = packageSchema("vela/k8s", "k8s.#HostPathVolumeSource")
+
+/** The definition k8s.#ISCSIVolumeSource of vela/k8s. */
+val K8sISCSIVolumeSource: SchemaType = packageSchema("vela/k8s", "k8s.#ISCSIVolumeSource")
+
+/** The definition k8s.#ImageVolumeSource of vela/k8s. */
+val K8sImageVolumeSource: SchemaType = packageSchema("vela/k8s", "k8s.#ImageVolumeSource")
+
+/** The definition k8s.#ImageVolumeStatus of vela/k8s. */
+val K8sImageVolumeStatus: SchemaType = packageSchema("vela/k8s", "k8s.#ImageVolumeStatus")
+
+/** The definition k8s.#Ingress of vela/k8s. */
+val K8sIngress: SchemaType = packageSchema("vela/k8s", "k8s.#Ingress")
+
+/** The definition k8s.#IngressBackend of vela/k8s. */
+val K8sIngressBackend: SchemaType = packageSchema("vela/k8s", "k8s.#IngressBackend")
+
+/** The definition k8s.#IngressLoadBalancerIngress of vela/k8s. */
+val K8sIngressLoadBalancerIngress: SchemaType = packageSchema("vela/k8s", "k8s.#IngressLoadBalancerIngress")
+
+/** The definition k8s.#IngressLoadBalancerStatus of vela/k8s. */
+val K8sIngressLoadBalancerStatus: SchemaType = packageSchema("vela/k8s", "k8s.#IngressLoadBalancerStatus")
+
+/** The definition k8s.#IngressPortStatus of vela/k8s. */
+val K8sIngressPortStatus: SchemaType = packageSchema("vela/k8s", "k8s.#IngressPortStatus")
+
+/** The definition k8s.#IngressRule of vela/k8s. */
+val K8sIngressRule: SchemaType = packageSchema("vela/k8s", "k8s.#IngressRule")
+
+/** The definition k8s.#IngressRuleValue of vela/k8s. */
+val K8sIngressRuleValue: SchemaType = packageSchema("vela/k8s", "k8s.#IngressRuleValue")
+
+/** The definition k8s.#IngressServiceBackend of vela/k8s. */
+val K8sIngressServiceBackend: SchemaType = packageSchema("vela/k8s", "k8s.#IngressServiceBackend")
+
+/** The definition k8s.#IngressSpec of vela/k8s. */
+val K8sIngressSpec: SchemaType = packageSchema("vela/k8s", "k8s.#IngressSpec")
+
+/** The definition k8s.#IngressStatus of vela/k8s. */
+val K8sIngressStatus: SchemaType = packageSchema("vela/k8s", "k8s.#IngressStatus")
+
+/** The definition k8s.#IngressTLS of vela/k8s. */
+val K8sIngressTLS: SchemaType = packageSchema("vela/k8s", "k8s.#IngressTLS")
+
+/** The definition k8s.#Job of vela/k8s. */
+val K8sJob: SchemaType = packageSchema("vela/k8s", "k8s.#Job")
+
+/** The definition k8s.#JobCondition of vela/k8s. */
+val K8sJobCondition: SchemaType = packageSchema("vela/k8s", "k8s.#JobCondition")
+
+/** The definition k8s.#JobSchedulingConfiguration of vela/k8s. */
+val K8sJobSchedulingConfiguration: SchemaType = packageSchema("vela/k8s", "k8s.#JobSchedulingConfiguration")
+
+/** The definition k8s.#JobSpec of vela/k8s. */
+val K8sJobSpec: SchemaType = packageSchema("vela/k8s", "k8s.#JobSpec")
+
+/** The definition k8s.#JobStatus of vela/k8s. */
+val K8sJobStatus: SchemaType = packageSchema("vela/k8s", "k8s.#JobStatus")
+
+/** The definition k8s.#JobTemplateSpec of vela/k8s. */
+val K8sJobTemplateSpec: SchemaType = packageSchema("vela/k8s", "k8s.#JobTemplateSpec")
+
+/** The definition k8s.#KeyToPath of vela/k8s. */
+val K8sKeyToPath: SchemaType = packageSchema("vela/k8s", "k8s.#KeyToPath")
+
+/** The definition k8s.#LabelSelector of vela/k8s. */
+val K8sLabelSelector: SchemaType = packageSchema("vela/k8s", "k8s.#LabelSelector")
+
+/** The definition k8s.#LabelSelectorRequirement of vela/k8s. */
+val K8sLabelSelectorRequirement: SchemaType = packageSchema("vela/k8s", "k8s.#LabelSelectorRequirement")
+
+/** The definition k8s.#Lifecycle of vela/k8s. */
+val K8sLifecycle: SchemaType = packageSchema("vela/k8s", "k8s.#Lifecycle")
+
+/** The definition k8s.#LifecycleHandler of vela/k8s. */
+val K8sLifecycleHandler: SchemaType = packageSchema("vela/k8s", "k8s.#LifecycleHandler")
+
+/** The definition k8s.#LinuxContainerUser of vela/k8s. */
+val K8sLinuxContainerUser: SchemaType = packageSchema("vela/k8s", "k8s.#LinuxContainerUser")
+
+/** The definition k8s.#LoadBalancerIngress of vela/k8s. */
+val K8sLoadBalancerIngress: SchemaType = packageSchema("vela/k8s", "k8s.#LoadBalancerIngress")
+
+/** The definition k8s.#LoadBalancerStatus of vela/k8s. */
+val K8sLoadBalancerStatus: SchemaType = packageSchema("vela/k8s", "k8s.#LoadBalancerStatus")
+
+/** The definition k8s.#LocalObjectReference of vela/k8s. */
+val K8sLocalObjectReference: SchemaType = packageSchema("vela/k8s", "k8s.#LocalObjectReference")
+
+/** The definition k8s.#ManagedFieldsEntry of vela/k8s. */
+val K8sManagedFieldsEntry: SchemaType = packageSchema("vela/k8s", "k8s.#ManagedFieldsEntry")
+
+/** The definition k8s.#MetricIdentifier of vela/k8s. */
+val K8sMetricIdentifier: SchemaType = packageSchema("vela/k8s", "k8s.#MetricIdentifier")
+
+/** The definition k8s.#MetricSpec of vela/k8s. */
+val K8sMetricSpec: SchemaType = packageSchema("vela/k8s", "k8s.#MetricSpec")
+
+/** The definition k8s.#MetricStatus of vela/k8s. */
+val K8sMetricStatus: SchemaType = packageSchema("vela/k8s", "k8s.#MetricStatus")
+
+/** The definition k8s.#MetricTarget of vela/k8s. */
+val K8sMetricTarget: SchemaType = packageSchema("vela/k8s", "k8s.#MetricTarget")
+
+/** The definition k8s.#MetricValueStatus of vela/k8s. */
+val K8sMetricValueStatus: SchemaType = packageSchema("vela/k8s", "k8s.#MetricValueStatus")
+
+/** The definition k8s.#ModifyVolumeStatus of vela/k8s. */
+val K8sModifyVolumeStatus: SchemaType = packageSchema("vela/k8s", "k8s.#ModifyVolumeStatus")
+
+/** The definition k8s.#NFSVolumeSource of vela/k8s. */
+val K8sNFSVolumeSource: SchemaType = packageSchema("vela/k8s", "k8s.#NFSVolumeSource")
+
+/** The definition k8s.#NodeAffinity of vela/k8s. */
+val K8sNodeAffinity: SchemaType = packageSchema("vela/k8s", "k8s.#NodeAffinity")
+
+/** The definition k8s.#NodeAllocatableMappedResources of vela/k8s. */
+val K8sNodeAllocatableMappedResources: SchemaType = packageSchema("vela/k8s", "k8s.#NodeAllocatableMappedResources")
+
+/** The definition k8s.#NodeAllocatableOverheadResources of vela/k8s. */
+val K8sNodeAllocatableOverheadResources: SchemaType = packageSchema("vela/k8s", "k8s.#NodeAllocatableOverheadResources")
+
+/** The definition k8s.#NodeAllocatableResourceClaimStatus of vela/k8s. */
+val K8sNodeAllocatableResourceClaimStatus: SchemaType = packageSchema("vela/k8s", "k8s.#NodeAllocatableResourceClaimStatus")
+
+/** The definition k8s.#NodeSelector of vela/k8s. */
+val K8sNodeSelector: SchemaType = packageSchema("vela/k8s", "k8s.#NodeSelector")
+
+/** The definition k8s.#NodeSelectorRequirement of vela/k8s. */
+val K8sNodeSelectorRequirement: SchemaType = packageSchema("vela/k8s", "k8s.#NodeSelectorRequirement")
+
+/** The definition k8s.#NodeSelectorTerm of vela/k8s. */
+val K8sNodeSelectorTerm: SchemaType = packageSchema("vela/k8s", "k8s.#NodeSelectorTerm")
+
+/** The definition k8s.#ObjectFieldSelector of vela/k8s. */
+val K8sObjectFieldSelector: SchemaType = packageSchema("vela/k8s", "k8s.#ObjectFieldSelector")
+
+/** The definition k8s.#ObjectMeta of vela/k8s. */
+val K8sObjectMeta: SchemaType = packageSchema("vela/k8s", "k8s.#ObjectMeta")
+
+/** The definition k8s.#ObjectMetricSource of vela/k8s. */
+val K8sObjectMetricSource: SchemaType = packageSchema("vela/k8s", "k8s.#ObjectMetricSource")
+
+/** The definition k8s.#ObjectMetricStatus of vela/k8s. */
+val K8sObjectMetricStatus: SchemaType = packageSchema("vela/k8s", "k8s.#ObjectMetricStatus")
+
+/** The definition k8s.#ObjectReference of vela/k8s. */
+val K8sObjectReference: SchemaType = packageSchema("vela/k8s", "k8s.#ObjectReference")
+
+/** The definition k8s.#OwnerReference of vela/k8s. */
+val K8sOwnerReference: SchemaType = packageSchema("vela/k8s", "k8s.#OwnerReference")
+
+/** The definition k8s.#PersistentVolumeClaim of vela/k8s. */
+val K8sPersistentVolumeClaim: SchemaType = packageSchema("vela/k8s", "k8s.#PersistentVolumeClaim")
+
+/** The definition k8s.#PersistentVolumeClaimCondition of vela/k8s. */
+val K8sPersistentVolumeClaimCondition: SchemaType = packageSchema("vela/k8s", "k8s.#PersistentVolumeClaimCondition")
+
+/** The definition k8s.#PersistentVolumeClaimSpec of vela/k8s. */
+val K8sPersistentVolumeClaimSpec: SchemaType = packageSchema("vela/k8s", "k8s.#PersistentVolumeClaimSpec")
+
+/** The definition k8s.#PersistentVolumeClaimStatus of vela/k8s. */
+val K8sPersistentVolumeClaimStatus: SchemaType = packageSchema("vela/k8s", "k8s.#PersistentVolumeClaimStatus")
+
+/** The definition k8s.#PersistentVolumeClaimTemplate of vela/k8s. */
+val K8sPersistentVolumeClaimTemplate: SchemaType = packageSchema("vela/k8s", "k8s.#PersistentVolumeClaimTemplate")
+
+/** The definition k8s.#PersistentVolumeClaimVolumeSource of vela/k8s. */
+val K8sPersistentVolumeClaimVolumeSource: SchemaType = packageSchema("vela/k8s", "k8s.#PersistentVolumeClaimVolumeSource")
+
+/** The definition k8s.#PhotonPersistentDiskVolumeSource of vela/k8s. */
+val K8sPhotonPersistentDiskVolumeSource: SchemaType = packageSchema("vela/k8s", "k8s.#PhotonPersistentDiskVolumeSource")
+
+/** The definition k8s.#Pod of vela/k8s. */
+val K8sPod: SchemaType = packageSchema("vela/k8s", "k8s.#Pod")
+
+/** The definition k8s.#PodAffinity of vela/k8s. */
+val K8sPodAffinity: SchemaType = packageSchema("vela/k8s", "k8s.#PodAffinity")
+
+/** The definition k8s.#PodAffinityTerm of vela/k8s. */
+val K8sPodAffinityTerm: SchemaType = packageSchema("vela/k8s", "k8s.#PodAffinityTerm")
+
+/** The definition k8s.#PodAntiAffinity of vela/k8s. */
+val K8sPodAntiAffinity: SchemaType = packageSchema("vela/k8s", "k8s.#PodAntiAffinity")
+
+/** The definition k8s.#PodCertificateProjection of vela/k8s. */
+val K8sPodCertificateProjection: SchemaType = packageSchema("vela/k8s", "k8s.#PodCertificateProjection")
+
+/** The definition k8s.#PodCondition of vela/k8s. */
+val K8sPodCondition: SchemaType = packageSchema("vela/k8s", "k8s.#PodCondition")
+
+/** The definition k8s.#PodDNSConfig of vela/k8s. */
+val K8sPodDNSConfig: SchemaType = packageSchema("vela/k8s", "k8s.#PodDNSConfig")
+
+/** The definition k8s.#PodDNSConfigOption of vela/k8s. */
+val K8sPodDNSConfigOption: SchemaType = packageSchema("vela/k8s", "k8s.#PodDNSConfigOption")
+
+/** The definition k8s.#PodExtendedResourceClaimStatus of vela/k8s. */
+val K8sPodExtendedResourceClaimStatus: SchemaType = packageSchema("vela/k8s", "k8s.#PodExtendedResourceClaimStatus")
+
+/** The definition k8s.#PodFailurePolicy of vela/k8s. */
+val K8sPodFailurePolicy: SchemaType = packageSchema("vela/k8s", "k8s.#PodFailurePolicy")
+
+/** The definition k8s.#PodFailurePolicyOnExitCodesRequirement of vela/k8s. */
+val K8sPodFailurePolicyOnExitCodesRequirement: SchemaType = packageSchema("vela/k8s", "k8s.#PodFailurePolicyOnExitCodesRequirement")
+
+/** The definition k8s.#PodFailurePolicyOnPodConditionsPattern of vela/k8s. */
+val K8sPodFailurePolicyOnPodConditionsPattern: SchemaType = packageSchema("vela/k8s", "k8s.#PodFailurePolicyOnPodConditionsPattern")
+
+/** The definition k8s.#PodFailurePolicyRule of vela/k8s. */
+val K8sPodFailurePolicyRule: SchemaType = packageSchema("vela/k8s", "k8s.#PodFailurePolicyRule")
+
+/** The definition k8s.#PodIP of vela/k8s. */
+val K8sPodIP: SchemaType = packageSchema("vela/k8s", "k8s.#PodIP")
+
+/** The definition k8s.#PodOS of vela/k8s. */
+val K8sPodOS: SchemaType = packageSchema("vela/k8s", "k8s.#PodOS")
+
+/** The definition k8s.#PodReadinessGate of vela/k8s. */
+val K8sPodReadinessGate: SchemaType = packageSchema("vela/k8s", "k8s.#PodReadinessGate")
+
+/** The definition k8s.#PodResourceClaim of vela/k8s. */
+val K8sPodResourceClaim: SchemaType = packageSchema("vela/k8s", "k8s.#PodResourceClaim")
+
+/** The definition k8s.#PodResourceClaimStatus of vela/k8s. */
+val K8sPodResourceClaimStatus: SchemaType = packageSchema("vela/k8s", "k8s.#PodResourceClaimStatus")
+
+/** The definition k8s.#PodSchedulingGate of vela/k8s. */
+val K8sPodSchedulingGate: SchemaType = packageSchema("vela/k8s", "k8s.#PodSchedulingGate")
+
+/** The definition k8s.#PodSchedulingGroup of vela/k8s. */
+val K8sPodSchedulingGroup: SchemaType = packageSchema("vela/k8s", "k8s.#PodSchedulingGroup")
+
+/** The definition k8s.#PodSecurityContext of vela/k8s. */
+val K8sPodSecurityContext: SchemaType = packageSchema("vela/k8s", "k8s.#PodSecurityContext")
+
+/** The definition k8s.#PodSpec of vela/k8s. */
+val K8sPodSpec: SchemaType = packageSchema("vela/k8s", "k8s.#PodSpec")
+
+/** The definition k8s.#PodStatus of vela/k8s. */
+val K8sPodStatus: SchemaType = packageSchema("vela/k8s", "k8s.#PodStatus")
+
+/** The definition k8s.#PodTemplateSpec of vela/k8s. */
+val K8sPodTemplateSpec: SchemaType = packageSchema("vela/k8s", "k8s.#PodTemplateSpec")
+
+/** The definition k8s.#PodVolumeHealth of vela/k8s. */
+val K8sPodVolumeHealth: SchemaType = packageSchema("vela/k8s", "k8s.#PodVolumeHealth")
+
+/** The definition k8s.#PodsMetricSource of vela/k8s. */
+val K8sPodsMetricSource: SchemaType = packageSchema("vela/k8s", "k8s.#PodsMetricSource")
+
+/** The definition k8s.#PodsMetricStatus of vela/k8s. */
+val K8sPodsMetricStatus: SchemaType = packageSchema("vela/k8s", "k8s.#PodsMetricStatus")
+
+/** The definition k8s.#PortStatus of vela/k8s. */
+val K8sPortStatus: SchemaType = packageSchema("vela/k8s", "k8s.#PortStatus")
+
+/** The definition k8s.#PortworxVolumeSource of vela/k8s. */
+val K8sPortworxVolumeSource: SchemaType = packageSchema("vela/k8s", "k8s.#PortworxVolumeSource")
+
+/** The definition k8s.#PreferredSchedulingTerm of vela/k8s. */
+val K8sPreferredSchedulingTerm: SchemaType = packageSchema("vela/k8s", "k8s.#PreferredSchedulingTerm")
+
+/** The definition k8s.#Probe of vela/k8s. */
+val K8sProbe: SchemaType = packageSchema("vela/k8s", "k8s.#Probe")
+
+/** The definition k8s.#ProbeHandler of vela/k8s. */
+val K8sProbeHandler: SchemaType = packageSchema("vela/k8s", "k8s.#ProbeHandler")
+
+/** The definition k8s.#ProjectedVolumeSource of vela/k8s. */
+val K8sProjectedVolumeSource: SchemaType = packageSchema("vela/k8s", "k8s.#ProjectedVolumeSource")
+
+/** The definition k8s.#QuobyteVolumeSource of vela/k8s. */
+val K8sQuobyteVolumeSource: SchemaType = packageSchema("vela/k8s", "k8s.#QuobyteVolumeSource")
+
+/** The definition k8s.#RBDVolumeSource of vela/k8s. */
+val K8sRBDVolumeSource: SchemaType = packageSchema("vela/k8s", "k8s.#RBDVolumeSource")
+
+/** The definition k8s.#ResourceClaim of vela/k8s. */
+val K8sResourceClaim: SchemaType = packageSchema("vela/k8s", "k8s.#ResourceClaim")
+
+/** The definition k8s.#ResourceFieldSelector of vela/k8s. */
+val K8sResourceFieldSelector: SchemaType = packageSchema("vela/k8s", "k8s.#ResourceFieldSelector")
+
+/** The definition k8s.#ResourceHealth of vela/k8s. */
+val K8sResourceHealth: SchemaType = packageSchema("vela/k8s", "k8s.#ResourceHealth")
+
+/** The definition k8s.#ResourceMetricSource of vela/k8s. */
+val K8sResourceMetricSource: SchemaType = packageSchema("vela/k8s", "k8s.#ResourceMetricSource")
+
+/** The definition k8s.#ResourceMetricStatus of vela/k8s. */
+val K8sResourceMetricStatus: SchemaType = packageSchema("vela/k8s", "k8s.#ResourceMetricStatus")
+
+/** The definition k8s.#ResourceRequirements of vela/k8s. */
+val K8sResourceRequirements: SchemaType = packageSchema("vela/k8s", "k8s.#ResourceRequirements")
+
+/** The definition k8s.#ResourceStatus of vela/k8s. */
+val K8sResourceStatus: SchemaType = packageSchema("vela/k8s", "k8s.#ResourceStatus")
+
+/** The definition k8s.#RollingUpdateDaemonSet of vela/k8s. */
+val K8sRollingUpdateDaemonSet: SchemaType = packageSchema("vela/k8s", "k8s.#RollingUpdateDaemonSet")
+
+/** The definition k8s.#RollingUpdateDeployment of vela/k8s. */
+val K8sRollingUpdateDeployment: SchemaType = packageSchema("vela/k8s", "k8s.#RollingUpdateDeployment")
+
+/** The definition k8s.#RollingUpdateStatefulSetStrategy of vela/k8s. */
+val K8sRollingUpdateStatefulSetStrategy: SchemaType = packageSchema("vela/k8s", "k8s.#RollingUpdateStatefulSetStrategy")
+
+/** The definition k8s.#SELinuxOptions of vela/k8s. */
+val K8sSELinuxOptions: SchemaType = packageSchema("vela/k8s", "k8s.#SELinuxOptions")
+
+/** The definition k8s.#ScaleIOVolumeSource of vela/k8s. */
+val K8sScaleIOVolumeSource: SchemaType = packageSchema("vela/k8s", "k8s.#ScaleIOVolumeSource")
+
+/** The definition k8s.#SeccompProfile of vela/k8s. */
+val K8sSeccompProfile: SchemaType = packageSchema("vela/k8s", "k8s.#SeccompProfile")
+
+/** The definition k8s.#Secret of vela/k8s. */
+val K8sSecret: SchemaType = packageSchema("vela/k8s", "k8s.#Secret")
+
+/** The definition k8s.#SecretEnvSource of vela/k8s. */
+val K8sSecretEnvSource: SchemaType = packageSchema("vela/k8s", "k8s.#SecretEnvSource")
+
+/** The definition k8s.#SecretKeySelector of vela/k8s. */
+val K8sSecretKeySelector: SchemaType = packageSchema("vela/k8s", "k8s.#SecretKeySelector")
+
+/** The definition k8s.#SecretProjection of vela/k8s. */
+val K8sSecretProjection: SchemaType = packageSchema("vela/k8s", "k8s.#SecretProjection")
+
+/** The definition k8s.#SecretVolumeSource of vela/k8s. */
+val K8sSecretVolumeSource: SchemaType = packageSchema("vela/k8s", "k8s.#SecretVolumeSource")
+
+/** The definition k8s.#SecurityContext of vela/k8s. */
+val K8sSecurityContext: SchemaType = packageSchema("vela/k8s", "k8s.#SecurityContext")
+
+/** The definition k8s.#Service of vela/k8s. */
+val K8sService: SchemaType = packageSchema("vela/k8s", "k8s.#Service")
+
+/** The definition k8s.#ServiceAccountTokenProjection of vela/k8s. */
+val K8sServiceAccountTokenProjection: SchemaType = packageSchema("vela/k8s", "k8s.#ServiceAccountTokenProjection")
+
+/** The definition k8s.#ServiceBackendPort of vela/k8s. */
+val K8sServiceBackendPort: SchemaType = packageSchema("vela/k8s", "k8s.#ServiceBackendPort")
+
+/** The definition k8s.#ServicePort of vela/k8s. */
+val K8sServicePort: SchemaType = packageSchema("vela/k8s", "k8s.#ServicePort")
+
+/** The definition k8s.#ServiceSpec of vela/k8s. */
+val K8sServiceSpec: SchemaType = packageSchema("vela/k8s", "k8s.#ServiceSpec")
+
+/** The definition k8s.#ServiceStatus of vela/k8s. */
+val K8sServiceStatus: SchemaType = packageSchema("vela/k8s", "k8s.#ServiceStatus")
+
+/** The definition k8s.#SessionAffinityConfig of vela/k8s. */
+val K8sSessionAffinityConfig: SchemaType = packageSchema("vela/k8s", "k8s.#SessionAffinityConfig")
+
+/** The definition k8s.#SleepAction of vela/k8s. */
+val K8sSleepAction: SchemaType = packageSchema("vela/k8s", "k8s.#SleepAction")
+
+/** The definition k8s.#StatefulSet of vela/k8s. */
+val K8sStatefulSet: SchemaType = packageSchema("vela/k8s", "k8s.#StatefulSet")
+
+/** The definition k8s.#StatefulSetCondition of vela/k8s. */
+val K8sStatefulSetCondition: SchemaType = packageSchema("vela/k8s", "k8s.#StatefulSetCondition")
+
+/** The definition k8s.#StatefulSetOrdinals of vela/k8s. */
+val K8sStatefulSetOrdinals: SchemaType = packageSchema("vela/k8s", "k8s.#StatefulSetOrdinals")
+
+/** The definition k8s.#StatefulSetPersistentVolumeClaimRetentionPolicy of vela/k8s. */
+val K8sStatefulSetPersistentVolumeClaimRetentionPolicy: SchemaType = packageSchema("vela/k8s", "k8s.#StatefulSetPersistentVolumeClaimRetentionPolicy")
+
+/** The definition k8s.#StatefulSetSpec of vela/k8s. */
+val K8sStatefulSetSpec: SchemaType = packageSchema("vela/k8s", "k8s.#StatefulSetSpec")
+
+/** The definition k8s.#StatefulSetStatus of vela/k8s. */
+val K8sStatefulSetStatus: SchemaType = packageSchema("vela/k8s", "k8s.#StatefulSetStatus")
+
+/** The definition k8s.#StatefulSetUpdateStrategy of vela/k8s. */
+val K8sStatefulSetUpdateStrategy: SchemaType = packageSchema("vela/k8s", "k8s.#StatefulSetUpdateStrategy")
+
+/** The definition k8s.#StorageOSVolumeSource of vela/k8s. */
+val K8sStorageOSVolumeSource: SchemaType = packageSchema("vela/k8s", "k8s.#StorageOSVolumeSource")
+
+/** The definition k8s.#SuccessPolicy of vela/k8s. */
+val K8sSuccessPolicy: SchemaType = packageSchema("vela/k8s", "k8s.#SuccessPolicy")
+
+/** The definition k8s.#SuccessPolicyRule of vela/k8s. */
+val K8sSuccessPolicyRule: SchemaType = packageSchema("vela/k8s", "k8s.#SuccessPolicyRule")
+
+/** The definition k8s.#Sysctl of vela/k8s. */
+val K8sSysctl: SchemaType = packageSchema("vela/k8s", "k8s.#Sysctl")
+
+/** The definition k8s.#TCPSocketAction of vela/k8s. */
+val K8sTCPSocketAction: SchemaType = packageSchema("vela/k8s", "k8s.#TCPSocketAction")
+
+/** The definition k8s.#Toleration of vela/k8s. */
+val K8sToleration: SchemaType = packageSchema("vela/k8s", "k8s.#Toleration")
+
+/** The definition k8s.#TopologyConstraint of vela/k8s. */
+val K8sTopologyConstraint: SchemaType = packageSchema("vela/k8s", "k8s.#TopologyConstraint")
+
+/** The definition k8s.#TopologySpreadConstraint of vela/k8s. */
+val K8sTopologySpreadConstraint: SchemaType = packageSchema("vela/k8s", "k8s.#TopologySpreadConstraint")
+
+/** The definition k8s.#TypeMeta of vela/k8s. */
+val K8sTypeMeta: SchemaType = packageSchema("vela/k8s", "k8s.#TypeMeta")
+
+/** The definition k8s.#TypedLocalObjectReference of vela/k8s. */
+val K8sTypedLocalObjectReference: SchemaType = packageSchema("vela/k8s", "k8s.#TypedLocalObjectReference")
+
+/** The definition k8s.#TypedObjectReference of vela/k8s. */
+val K8sTypedObjectReference: SchemaType = packageSchema("vela/k8s", "k8s.#TypedObjectReference")
+
+/** The definition k8s.#UncountedTerminatedPods of vela/k8s. */
+val K8sUncountedTerminatedPods: SchemaType = packageSchema("vela/k8s", "k8s.#UncountedTerminatedPods")
+
+/** The definition k8s.#Volume of vela/k8s. */
+val K8sVolume: SchemaType = packageSchema("vela/k8s", "k8s.#Volume")
+
+/** The definition k8s.#VolumeDevice of vela/k8s. */
+val K8sVolumeDevice: SchemaType = packageSchema("vela/k8s", "k8s.#VolumeDevice")
+
+/** The definition k8s.#VolumeHealthCondition of vela/k8s. */
+val K8sVolumeHealthCondition: SchemaType = packageSchema("vela/k8s", "k8s.#VolumeHealthCondition")
+
+/** The definition k8s.#VolumeHealthStatus of vela/k8s. */
+val K8sVolumeHealthStatus: SchemaType = packageSchema("vela/k8s", "k8s.#VolumeHealthStatus")
+
+/** The definition k8s.#VolumeMount of vela/k8s. */
+val K8sVolumeMount: SchemaType = packageSchema("vela/k8s", "k8s.#VolumeMount")
+
+/** The definition k8s.#VolumeMountStatus of vela/k8s. */
+val K8sVolumeMountStatus: SchemaType = packageSchema("vela/k8s", "k8s.#VolumeMountStatus")
+
+/** The definition k8s.#VolumeProjection of vela/k8s. */
+val K8sVolumeProjection: SchemaType = packageSchema("vela/k8s", "k8s.#VolumeProjection")
+
+/** The definition k8s.#VolumeResourceRequirements of vela/k8s. */
+val K8sVolumeResourceRequirements: SchemaType = packageSchema("vela/k8s", "k8s.#VolumeResourceRequirements")
+
+/** The definition k8s.#VolumeSource of vela/k8s. */
+val K8sVolumeSource: SchemaType = packageSchema("vela/k8s", "k8s.#VolumeSource")
+
+/** The definition k8s.#VolumeStatus of vela/k8s. */
+val K8sVolumeStatus: SchemaType = packageSchema("vela/k8s", "k8s.#VolumeStatus")
+
+/** The definition k8s.#VsphereVirtualDiskVolumeSource of vela/k8s. */
+val K8sVsphereVirtualDiskVolumeSource: SchemaType = packageSchema("vela/k8s", "k8s.#VsphereVirtualDiskVolumeSource")
+
+/** The definition k8s.#WeightedPodAffinityTerm of vela/k8s. */
+val K8sWeightedPodAffinityTerm: SchemaType = packageSchema("vela/k8s", "k8s.#WeightedPodAffinityTerm")
+
+/** The definition k8s.#WindowsSecurityContextOptions of vela/k8s. */
+val K8sWindowsSecurityContextOptions: SchemaType = packageSchema("vela/k8s", "k8s.#WindowsSecurityContextOptions")
+
+/** The definition k8s.#WorkloadPodGroupAllDisruptionMode of vela/k8s. */
+val K8sWorkloadPodGroupAllDisruptionMode: SchemaType = packageSchema("vela/k8s", "k8s.#WorkloadPodGroupAllDisruptionMode")
+
+/** The definition k8s.#WorkloadPodGroupBasicSchedulingPolicy of vela/k8s. */
+val K8sWorkloadPodGroupBasicSchedulingPolicy: SchemaType = packageSchema("vela/k8s", "k8s.#WorkloadPodGroupBasicSchedulingPolicy")
+
+/** The definition k8s.#WorkloadPodGroupDisruptionMode of vela/k8s. */
+val K8sWorkloadPodGroupDisruptionMode: SchemaType = packageSchema("vela/k8s", "k8s.#WorkloadPodGroupDisruptionMode")
+
+/** The definition k8s.#WorkloadPodGroupGangSchedulingPolicy of vela/k8s. */
+val K8sWorkloadPodGroupGangSchedulingPolicy: SchemaType = packageSchema("vela/k8s", "k8s.#WorkloadPodGroupGangSchedulingPolicy")
+
+/** The definition k8s.#WorkloadPodGroupResourceClaim of vela/k8s. */
+val K8sWorkloadPodGroupResourceClaim: SchemaType = packageSchema("vela/k8s", "k8s.#WorkloadPodGroupResourceClaim")
+
+/** The definition k8s.#WorkloadPodGroupSchedulingConstraints of vela/k8s. */
+val K8sWorkloadPodGroupSchedulingConstraints: SchemaType = packageSchema("vela/k8s", "k8s.#WorkloadPodGroupSchedulingConstraints")
+
+/** The definition k8s.#WorkloadPodGroupSchedulingPolicy of vela/k8s. */
+val K8sWorkloadPodGroupSchedulingPolicy: SchemaType = packageSchema("vela/k8s", "k8s.#WorkloadPodGroupSchedulingPolicy")
+
+/** The definition k8s.#WorkloadPodGroupSingleDisruptionMode of vela/k8s. */
+val K8sWorkloadPodGroupSingleDisruptionMode: SchemaType = packageSchema("vela/k8s", "k8s.#WorkloadPodGroupSingleDisruptionMode")
+
+/** The definition registry.#MustReadFile of vela/registry. */
+val RegistryMustReadFile: SchemaType = packageSchema("vela/registry", "registry.#MustReadFile")
+
+/** The definition velaconfig.#ObjectRef of vela/velaconfig. */
+val VelaconfigObjectRef: SchemaType = packageSchema("vela/velaconfig", "velaconfig.#ObjectRef")

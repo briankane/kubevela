@@ -346,6 +346,11 @@ func GenerateGoProviders(pkg string, pkgs map[string]string) (string, error) {
 			fmt.Fprintf(&b, "\n// %s is the action %s of %s.\nvar %s = NewAction[%sParams, %sReturns](%q, %q)\n", name, action, path, name, name, name, path, action)
 		}
 	}
+	if err := packageSchemas(pkgs, func(path, name, def string) {
+		fmt.Fprintf(&b, "\n// %s is the definition %s of %s.\nvar %s = NewPackageSchema(%q, %q)\n", name, def, path, name, path, def)
+	}); err != nil {
+		return "", err
+	}
 	if pkg != "sdk" {
 		return qualifySDK(b.String())
 	}

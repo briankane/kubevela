@@ -508,6 +508,28 @@ pub struct Action<P, R> {
     _t: PhantomData<fn(P) -> R>,
 }
 
+/// PackageSchema is a definition of a package that is not an action, such
+/// as k8s.#Service: a type, or a value unified with others.
+#[derive(Clone, Copy)]
+pub struct PackageSchema {
+    pub pkg: &'static str,
+    pub def: &'static str,
+}
+
+impl PackageSchema {
+    /// new is the definition of the package at pkg, written as CUE refers
+    /// to it: what a package's generated code declares.
+    pub const fn new(pkg: &'static str, def: &'static str) -> Self {
+        PackageSchema { pkg, def }
+    }
+}
+
+impl IntoValue for PackageSchema {
+    fn into_value(self) -> Value {
+        Value::Cue(self.def.to_string())
+    }
+}
+
 /// An action as a value, unified with what sets its params where call
 /// cannot build them.
 impl<P, R> IntoValue for Action<P, R> {

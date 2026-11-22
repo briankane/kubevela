@@ -38,7 +38,7 @@ import (
 const sdkImport = "github.com/oam-dev/kubevela/pkg/definition/sdk"
 
 // sdkNames are the SDK's identifiers that generated code uses.
-var sdkNames = map[string]bool{"Val": true, "Ref": true, "Child": true, "Action": true, "NewAction": true,
+var sdkNames = map[string]bool{"Val": true, "Ref": true, "Child": true, "Action": true, "NewAction": true, "NewPackageSchema": true,
 	"ValOf": true, "Cue": true, "CueOf": true, "V": true, "List": true, "Map": true}
 
 // qualifySDK is generated Go for a package other than the SDK: the SDK's

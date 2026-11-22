@@ -18,7 +18,10 @@ limitations under the License.
 
 package ported
 
-import "github.com/oam-dev/kubevela/pkg/definition/sdk"
+import (
+	"github.com/oam-dev/kubevela/pkg/definition/sdk"
+	"github.com/oam-dev/kubevela/pkg/definition/sdk/workload"
+)
 
 // Statefulset publishes statefulset.
 func Statefulset() ([]byte, error) {
@@ -304,7 +307,7 @@ func Statefulset() ([]byte, error) {
 				{"outputs", sdk.Obj{
 					{sdk.Key(expose), sdk.Obj{
 						{"when", sdk.Ne(sdk.Len(exposed), 0)},
-						{"resource", sdk.All(sdk.Raw("k8s.#Service"), sdk.NewService(sdk.Obj{
+						{"resource", sdk.All(workload.K8sService, sdk.NewService(sdk.Obj{
 							{"metadata", sdk.Obj{
 								{"name", ctx.Get("name")},
 							}},
@@ -637,7 +640,7 @@ func Statefulset() ([]byte, error) {
 		},
 		// The resource is a StatefulSet, checked field by field.
 		Workload: sdk.Obj{
-			{"resource", sdk.Raw("k8s.#StatefulSet")},
+			{"resource", workload.K8sStatefulSet},
 			{"type", "statefulsets.apps"},
 		},
 		Description: "Describes long-running, scalable, containerized services used to manage stateful application, like database.",

@@ -47,7 +47,14 @@ func NewBindings(sets map[string]map[string]string) (Bindings, error) {
 				}
 				s, ok := fd.Value.(*ast.StructLit)
 				name := strings.TrimPrefix(labelName(fd.Label), "#")
-				if !ok || !hasField(s, "#do") || fns[name] != nil {
+				if !ok || !hasField(s, "#do") {
+					// A definition that is no action is a value.
+					if fns[name] == nil {
+						fns[name] = schemaBinding
+					}
+					continue
+				}
+				if fns[name] != nil && fns[name] != schemaBinding {
 					continue
 				}
 				pt := &genType{kind: "struct"}
@@ -65,6 +72,10 @@ func NewBindings(sets map[string]map[string]string) (Bindings, error) {
 	}
 	return out, nil
 }
+
+// schemaBinding marks a package definition that is not an action, such as
+// k8s.#Service: a value, never called.
+var schemaBinding = &genType{kind: "schema"}
 
 // roleSet is the package set a role renders with.
 func roleSet(kind string) string {
@@ -133,7 +144,7 @@ func (c *converter) call(x ast.Expr) (gNode, bool) {
 	path := c.imports[id.Name]
 	fn := strings.TrimPrefix(labelName(sel.Sel), "#")
 	t := c.bind[path][fn]
-	if t == nil {
+	if t == nil || t == schemaBinding {
 		return nil, false
 	}
 	o, ok := c.object(lit, false)

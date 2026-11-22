@@ -1,5 +1,6 @@
 // webservice, generated from its CUE by structured.GenerateSDK.
 use vela_definitions::*;
+use vela_definitions::workload::*;
 
 /// webservice publishes webservice.
 pub fn webservice() -> String {
@@ -283,7 +284,7 @@ pub fn webservice() -> String {
 				"outputs" => obj! {
 					key(expose.clone()) => obj! {
 						"when" => ne(len(exposed.clone()), 0),
-						"resource" => all!(cue("k8s.#Service"), service(obj! {
+						"resource" => all!(K8S_SERVICE, service(obj! {
 							"metadata" => obj! {
 								"name" => ctx().get("name"),
 							},
@@ -616,7 +617,7 @@ pub fn webservice() -> String {
 		},
 		// The resource is a Deployment, checked field by field.
 		workload: obj! {
-			"resource" => cue("k8s.#Deployment"),
+			"resource" => K8S_DEPLOYMENT,
 			"type" => "deployments.apps",
 		}.into(),
 		description: "Describes long-running, scalable, containerized services that have a stable network endpoint to receive external network traffic from customers.".into(),

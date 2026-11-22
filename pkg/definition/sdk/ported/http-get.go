@@ -18,7 +18,10 @@ limitations under the License.
 
 package ported
 
-import "github.com/oam-dev/kubevela/pkg/definition/sdk"
+import (
+	"github.com/oam-dev/kubevela/pkg/definition/sdk"
+	"github.com/oam-dev/kubevela/pkg/definition/sdk/source"
+)
 
 // HttpGet publishes http-get.
 func HttpGet() ([]byte, error) {
@@ -56,7 +59,7 @@ func HttpGet() ([]byte, error) {
 			{"url", sdk.String().Describe("The URL to GET")},
 		}),
 		Run: sdk.Obj{
-			{res, sdk.All(sdk.Raw("http.#Get"), sdk.Obj{
+			{res, sdk.All(source.HttpGet, sdk.Obj{
 				{"$params", sdk.Obj{
 					{"url", sdk.P("url")},
 				}},

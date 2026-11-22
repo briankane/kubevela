@@ -347,3 +347,33 @@ class VelaconfigReadReturnsRef(val ref: Ref<VelaconfigReadReturns>) {
 
 /** The action velaconfig.#Read of vela/velaconfig. */
 val VelaconfigRead: Action<VelaconfigReadParams, VelaconfigReadReturns> = Action("vela/velaconfig", "velaconfig.#Read")
+
+/** The definition http.#Get of vela/http. */
+val HttpGet: SchemaType = packageSchema("vela/http", "http.#Get")
+
+/** The definition http.#Post of vela/http. */
+val HttpPost: SchemaType = packageSchema("vela/http", "http.#Post")
+
+/** The definition http.#Put of vela/http. */
+val HttpPut: SchemaType = packageSchema("vela/http", "http.#Put")
+
+/** The definition http.#Patch of vela/http. */
+val HttpPatch: SchemaType = packageSchema("vela/http", "http.#Patch")
+
+/** The definition http.#Delete of vela/http. */
+val HttpDelete: SchemaType = packageSchema("vela/http", "http.#Delete")
+
+/** The definition http.#Connect of vela/http. */
+val HttpConnect: SchemaType = packageSchema("vela/http", "http.#Connect")
+
+/** The definition http.#OPTIONS of vela/http. */
+val HttpOPTIONS: SchemaType = packageSchema("vela/http", "http.#OPTIONS")
+
+/** The definition http.#TRACE of vela/http. */
+val HttpTRACE: SchemaType = packageSchema("vela/http", "http.#TRACE")
+
+/** The definition registry.#MustReadFile of vela/registry. */
+val RegistryMustReadFile: SchemaType = packageSchema("vela/registry", "registry.#MustReadFile")
+
+/** The definition velaconfig.#ObjectRef of vela/velaconfig. */
+val VelaconfigObjectRef: SchemaType = packageSchema("vela/velaconfig", "velaconfig.#ObjectRef")

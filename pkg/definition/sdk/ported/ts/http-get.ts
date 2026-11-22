@@ -2,6 +2,7 @@
 import { all, and, anyType, at, boolType, call, Clause, context, cue, decl, def, Doc, each, eq, field, firstOf, fmt, For, gt, hidden, If, intType, Let, lt, ne, not, oneOf, or, paramRefs, rawParam, stringType, t } from "../../ts/typed";
 import { defineSource } from "../../ts/roles";
 import { json, strings, yaml } from "../../ts/stdlib";
+import { http } from "../../ts/source";
 
 const p = paramRefs();
 const ctx = context();
@@ -38,7 +39,7 @@ console.log(defineSource({
 		"url": t.string().describe("The URL to GET"),
 	}),
 	run: {
-		[res]: all(cue("http.#Get"), {
+		[res]: all(http.Get, {
 			$params: {
 				url: p.url,
 			},

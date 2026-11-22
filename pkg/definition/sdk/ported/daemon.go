@@ -18,7 +18,10 @@ limitations under the License.
 
 package ported
 
-import "github.com/oam-dev/kubevela/pkg/definition/sdk"
+import (
+	"github.com/oam-dev/kubevela/pkg/definition/sdk"
+	"github.com/oam-dev/kubevela/pkg/definition/sdk/workload"
+)
 
 // Daemon publishes daemon.
 func Daemon() ([]byte, error) {
@@ -300,7 +303,7 @@ func Daemon() ([]byte, error) {
 				{"outputs", sdk.Obj{
 					{sdk.Key(expose), sdk.Obj{
 						{"when", sdk.Ne(sdk.Len(exposed), 0)},
-						{"resource", sdk.All(sdk.Raw("k8s.#Service"), sdk.NewService(sdk.Obj{
+						{"resource", sdk.All(workload.K8sService, sdk.NewService(sdk.Obj{
 							{"metadata", sdk.Obj{
 								{"name", ctx.Get("name")},
 							}},
@@ -572,7 +575,7 @@ func Daemon() ([]byte, error) {
 		},
 		// The resource is a DaemonSet, checked field by field.
 		Workload: sdk.Obj{
-			{"resource", sdk.Raw("k8s.#DaemonSet")},
+			{"resource", workload.K8sDaemonSet},
 			{"type", "daemonsets.apps"},
 		},
 		Description: "Describes daemonset services in Kubernetes.",

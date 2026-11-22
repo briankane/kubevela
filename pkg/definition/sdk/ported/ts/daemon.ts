@@ -3,6 +3,7 @@ import { add, all, and, anyType, at, boolType, call, Clause, clauses, componentS
 import { defineComponent } from "../../ts/roles";
 import { service } from "../../ts/kinds";
 import { strconv } from "../../ts/stdlib";
+import { k8s } from "../../ts/workload";
 
 const p = paramRefs();
 const ctx = context();
@@ -283,7 +284,7 @@ console.log(defineComponent({
 			outputs: {
 				[key(expose)]: {
 					when: ne(len(exposed), 0),
-					resource: all(cue("k8s.#Service"), service({
+					resource: all(k8s.Service, service({
 						metadata: {
 							name: ctx.name,
 						},
@@ -555,7 +556,7 @@ console.log(defineComponent({
 	},
 	// The resource is a DaemonSet, checked field by field.
 	workload: {
-		resource: cue("k8s.#DaemonSet"),
+		resource: k8s.DaemonSet,
 		type: "daemonsets.apps",
 	},
 	description: "Describes daemonset services in Kubernetes.",

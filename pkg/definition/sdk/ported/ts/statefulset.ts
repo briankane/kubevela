@@ -3,6 +3,7 @@ import { add, all, and, anyType, at, boolType, call, Clause, clauses, componentS
 import { defineComponent } from "../../ts/roles";
 import { service } from "../../ts/kinds";
 import { strconv, strings } from "../../ts/stdlib";
+import { k8s } from "../../ts/workload";
 
 const p = paramRefs();
 const ctx = context();
@@ -287,7 +288,7 @@ console.log(defineComponent({
 			outputs: {
 				[key(expose)]: {
 					when: ne(len(exposed), 0),
-					resource: all(cue("k8s.#Service"), service({
+					resource: all(k8s.Service, service({
 						metadata: {
 							name: ctx.name,
 						},
@@ -620,7 +621,7 @@ console.log(defineComponent({
 	},
 	// The resource is a StatefulSet, checked field by field.
 	workload: {
-		resource: cue("k8s.#StatefulSet"),
+		resource: k8s.StatefulSet,
 		type: "statefulsets.apps",
 	},
 	description: "Describes long-running, scalable, containerized services used to manage stateful application, like database.",

@@ -158,5 +158,11 @@ func GenerateKtProviders(pkg string, pkgs map[string]string) (string, error) {
 		mb.write(name+"Returns", "is what "+name+" returns.", rt)
 		fmt.Fprintf(&b, "\n/** The action %s of %s. */\nval %s: Action<%sParams, %sReturns> = Action(%q, %q)\n", action, path, name, name, name, path, action)
 	})
+	if err != nil {
+		return "", err
+	}
+	err = packageSchemas(pkgs, func(path, name, def string) {
+		fmt.Fprintf(&b, "\n/** The definition %s of %s. */\nval %s: SchemaType = packageSchema(%q, %q)\n", def, path, name, path, def)
+	})
 	return b.String(), err
 }

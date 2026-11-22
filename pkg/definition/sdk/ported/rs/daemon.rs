@@ -1,5 +1,6 @@
 // daemon, generated from its CUE by structured.GenerateSDK.
 use vela_definitions::*;
+use vela_definitions::workload::*;
 
 /// daemon publishes daemon.
 pub fn daemon() -> String {
@@ -279,7 +280,7 @@ pub fn daemon() -> String {
 				"outputs" => obj! {
 					key(expose.clone()) => obj! {
 						"when" => ne(len(exposed.clone()), 0),
-						"resource" => all!(cue("k8s.#Service"), service(obj! {
+						"resource" => all!(K8S_SERVICE, service(obj! {
 							"metadata" => obj! {
 								"name" => ctx().get("name"),
 							},
@@ -551,7 +552,7 @@ pub fn daemon() -> String {
 		},
 		// The resource is a DaemonSet, checked field by field.
 		workload: obj! {
-			"resource" => cue("k8s.#DaemonSet"),
+			"resource" => K8S_DAEMON_SET,
 			"type" => "daemonsets.apps",
 		}.into(),
 		description: "Describes daemonset services in Kubernetes.".into(),

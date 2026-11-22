@@ -18,7 +18,10 @@ limitations under the License.
 
 package ported
 
-import "github.com/oam-dev/kubevela/pkg/definition/sdk"
+import (
+	"github.com/oam-dev/kubevela/pkg/definition/sdk"
+	"github.com/oam-dev/kubevela/pkg/definition/sdk/workload"
+)
 
 // Webservice publishes webservice.
 func Webservice() ([]byte, error) {
@@ -304,7 +307,7 @@ func Webservice() ([]byte, error) {
 				{"outputs", sdk.Obj{
 					{sdk.Key(expose), sdk.Obj{
 						{"when", sdk.Ne(sdk.Len(exposed), 0)},
-						{"resource", sdk.All(sdk.Raw("k8s.#Service"), sdk.NewService(sdk.Obj{
+						{"resource", sdk.All(workload.K8sService, sdk.NewService(sdk.Obj{
 							{"metadata", sdk.Obj{
 								{"name", ctx.Get("name")},
 							}},
@@ -637,7 +640,7 @@ func Webservice() ([]byte, error) {
 		},
 		// The resource is a Deployment, checked field by field.
 		Workload: sdk.Obj{
-			{"resource", sdk.Raw("k8s.#Deployment")},
+			{"resource", workload.K8sDeployment},
 			{"type", "deployments.apps"},
 		},
 		Description: "Describes long-running, scalable, containerized services that have a stable network endpoint to receive external network traffic from customers.",

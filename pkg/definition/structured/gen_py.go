@@ -169,7 +169,18 @@ func GeneratePyProviders(pkgs map[string]string) (string, error) {
 		mb.write(name+"Returns", "is what "+name+" returns.", rt)
 		fmt.Fprintf(&b, "\n\n%s: Action[%sParams, %sReturnsRef] = Action(%q, %q, %sReturnsRef)\n\"\"\"The action %s of %s.\"\"\"\n", name, name, name, path, action, name, action, path)
 	})
-	return b.String(), err
+	if err != nil {
+		return "", err
+	}
+	var schemas strings.Builder
+	err = packageSchemas(pkgs, func(path, name, def string) {
+		fmt.Fprintf(&schemas, "\n\n%s: SchemaType = package_schema(%q, %q)\n\"\"\"The definition %s of %s.\"\"\"\n", name, path, def, def, path)
+	})
+	if schemas.Len() == 0 {
+		return b.String(), err
+	}
+	out := strings.Replace(b.String(), "from .core import", "from .define import SchemaType, package_schema\nfrom .core import", 1)
+	return out + schemas.String(), err
 }
 
 // schemaMirrors writes the schema's and the context registry's types with
@@ -202,6 +213,45 @@ func schemaMirrors(b *strings.Builder, emit func(name, doc string, fields []mirr
 	}
 	sort.Strings(builtins)
 	return builtins, nil
+}
+
+// packageSchemas calls each with every definition of pkgs that is not an
+// action, such as k8s.#Service, keyed by import path, in order: its binding
+// name and its CUE name.
+func packageSchemas(pkgs map[string]string, each func(path, name, def string)) error {
+	paths := make([]string, 0, len(pkgs))
+	for p := range pkgs {
+		paths = append(paths, p)
+	}
+	sort.Strings(paths)
+	for _, path := range paths {
+		f, err := parser.ParseFile(path, pkgs[path], parser.ParseComments)
+		if err != nil {
+			return err
+		}
+		last := path[strings.LastIndex(path, "/")+1:]
+		seen := map[string]bool{}
+		for _, d := range f.Decls {
+			if fd, ok := d.(*ast.Field); ok && isAction(fd) {
+				seen[labelName(fd.Label)] = true
+			}
+		}
+		for _, d := range f.Decls {
+			fd, ok := d.(*ast.Field)
+			if !ok || !isDefinition(fd.Label) || seen[labelName(fd.Label)] {
+				continue
+			}
+			seen[labelName(fd.Label)] = true
+			each(path, exported(last)+strings.TrimPrefix(labelName(fd.Label), "#"), last+"."+labelName(fd.Label))
+		}
+	}
+	return nil
+}
+
+// isAction is whether fd declares an action: a definition with #do.
+func isAction(fd *ast.Field) bool {
+	s, ok := fd.Value.(*ast.StructLit)
+	return ok && isDefinition(fd.Label) && hasField(s, "#do")
 }
 
 // providerActions calls each with every action of pkgs, keyed by import

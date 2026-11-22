@@ -2,6 +2,7 @@
 package ported
 
 import io.kubevela.definitions.*
+import io.kubevela.definitions.source.*
 
 private val decoded = def("Decoded")
 private val json_ = def("json")
@@ -37,7 +38,7 @@ fun httpGet(): String = defineSource(
 		"url" to t.string().describe("The URL to GET"),
 	)),
 	run = obj(
-		res to all(cue("http.#Get"), obj(
+		res to all(HttpGet, obj(
 			"\$params" to obj(
 				"url" to p("url"),
 			),

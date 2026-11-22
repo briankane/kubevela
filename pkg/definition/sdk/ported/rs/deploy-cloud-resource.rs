@@ -1,5 +1,6 @@
 // deploy-cloud-resource, generated from its CUE by structured.GenerateSDK.
 use vela_definitions::*;
+use vela_definitions::providers::*;
 
 /// deploy_cloud_resource publishes deploy-cloud-resource.
 pub fn deploy_cloud_resource() -> String {
@@ -39,7 +40,7 @@ pub fn deploy_cloud_resource() -> String {
 		// Declared here so run can read it: a reference resolves lexically.
 		params: envBindingParams.clone().into(),
 		run: obj! {
-			"app" => all!(cue("op.#DeployCloudResource"), thisApp.clone(), obj! {
+			"app" => all!(OP_DEPLOY_CLOUD_RESOURCE, thisApp.clone(), obj! {
 				"env" => p("env"),
 				"policy" => p("policy"),
 			}),

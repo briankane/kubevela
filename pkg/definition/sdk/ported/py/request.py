@@ -6,7 +6,7 @@ from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, an
                                      string_type, usage)
 from vela_definitions.roles import define_workflow_step
 from vela_definitions.stdlib import json_
-from vela_definitions.providers import HttpHTTPDo, OpConditionalWait, OpFail
+from vela_definitions.providers import HttpHTTPDo, OpConditionalWait, OpFail, OpSteps
 
 p = param_refs()
 ctx = context()
@@ -76,7 +76,7 @@ print(define_workflow_step(
 			"continue": req["$returns"].is_set(),
 			"message": fmt("Waiting for response from {}", p.url),
 		}),
-		"fail": all_of(cue("op.#Steps"), {
+		"fail": all_of(OpSteps, {
 			If(ge(req["$returns"].statusCode, 400)): {
 				"requestFail": all_of(OpFail, {
 					"message": fmt("request of {} is fail: {}", p.url, req["$returns"].statusCode),

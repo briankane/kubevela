@@ -64,7 +64,7 @@ func ShareCloudResource() ([]byte, error) {
 			})).Describe("Declare the location to bind")},
 		}),
 		Run: sdk.Obj{
-			{"app", sdk.All(sdk.Raw("op.#ShareCloudResource"), thisApp, sdk.Obj{
+			{"app", sdk.All(sdk.OpShareCloudResource, thisApp, sdk.Obj{
 				{"env", sdk.P("env")},
 				{"policy", sdk.P("policy")},
 				{"placements", sdk.P("placements")},

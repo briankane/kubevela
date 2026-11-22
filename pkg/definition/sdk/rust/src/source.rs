@@ -1,7 +1,7 @@
 //! Code generated from the provider packages; DO NOT EDIT.
 #![allow(clippy::all, dead_code, non_camel_case_types, unused_imports)]
 
-use crate::{IntoValue, Ref, Val, Value, Action, as_val, fields};
+use crate::{IntoValue, Ref, Val, Value, Action, PackageSchema, as_val, fields};
 
 /// Base64EncodeParams is what Base64Encode takes.
 #[derive(Default)]
@@ -702,3 +702,33 @@ impl VelaconfigReadReturnsRef {
 
 /// The action velaconfig.#Read of vela/velaconfig.
 pub const VELACONFIG_READ: Action<VelaconfigReadParams, VelaconfigReadReturns> = Action::new("vela/velaconfig", "velaconfig.#Read");
+
+/// The definition http.#Get of vela/http.
+pub const HTTP_GET: PackageSchema = PackageSchema::new("vela/http", "http.#Get");
+
+/// The definition http.#Post of vela/http.
+pub const HTTP_POST: PackageSchema = PackageSchema::new("vela/http", "http.#Post");
+
+/// The definition http.#Put of vela/http.
+pub const HTTP_PUT: PackageSchema = PackageSchema::new("vela/http", "http.#Put");
+
+/// The definition http.#Patch of vela/http.
+pub const HTTP_PATCH: PackageSchema = PackageSchema::new("vela/http", "http.#Patch");
+
+/// The definition http.#Delete of vela/http.
+pub const HTTP_DELETE: PackageSchema = PackageSchema::new("vela/http", "http.#Delete");
+
+/// The definition http.#Connect of vela/http.
+pub const HTTP_CONNECT: PackageSchema = PackageSchema::new("vela/http", "http.#Connect");
+
+/// The definition http.#OPTIONS of vela/http.
+pub const HTTP_OPTIONS: PackageSchema = PackageSchema::new("vela/http", "http.#OPTIONS");
+
+/// The definition http.#TRACE of vela/http.
+pub const HTTP_TRACE: PackageSchema = PackageSchema::new("vela/http", "http.#TRACE");
+
+/// The definition registry.#MustReadFile of vela/registry.
+pub const REGISTRY_MUST_READ_FILE: PackageSchema = PackageSchema::new("vela/registry", "registry.#MustReadFile");
+
+/// The definition velaconfig.#ObjectRef of vela/velaconfig.
+pub const VELACONFIG_OBJECT_REF: PackageSchema = PackageSchema::new("vela/velaconfig", "velaconfig.#ObjectRef");

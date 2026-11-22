@@ -310,6 +310,13 @@ class SchemaType:
         return SchemaType({"$and": [self, {"$cue": op + _cue(v)}]})
 
 
+def package_schema(pkg: str, d: str) -> SchemaType:
+    """The definition of the package at pkg that is not an action, written as
+    CUE refers to it (k8s.#Service): a type, or a value unified with
+    others."""
+    return SchemaType({"$cue": d})
+
+
 string_type = SchemaType({"$cue": "string"})
 int_type = SchemaType({"$cue": "int"})
 bool_type = SchemaType({"$cue": "bool"})

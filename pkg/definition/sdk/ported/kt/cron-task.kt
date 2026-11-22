@@ -2,6 +2,7 @@
 package ported
 
 import io.kubevela.definitions.*
+import io.kubevela.definitions.workload.*
 
 private val env = def("Env")
 private val httpGet = def("HTTPGet")
@@ -423,7 +424,7 @@ fun cronTask(): String = defineComponent(
 	),
 	// The resource is a CronJob, checked field by field.
 	workload = obj(
-		"resource" to all(cue("k8s.#CronJob"), obj(
+		"resource" to all(K8sCronJob, obj(
 			If(lt(ctx["clusterVersion"]["minor"], 25)) to obj(
 				"apiVersion" to "batch/v1beta1",
 			),

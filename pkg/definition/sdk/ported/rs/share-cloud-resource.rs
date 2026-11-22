@@ -1,5 +1,6 @@
 // share-cloud-resource, generated from its CUE by structured.GenerateSDK.
 use vela_definitions::*;
+use vela_definitions::providers::*;
 
 /// share_cloud_resource publishes share-cloud-resource.
 pub fn share_cloud_resource() -> String {
@@ -43,7 +44,7 @@ pub fn share_cloud_resource() -> String {
 		})).describe("Declare the location to bind"),
 		}).into(),
 		run: obj! {
-			"app" => all!(cue("op.#ShareCloudResource"), thisApp.clone(), obj! {
+			"app" => all!(OP_SHARE_CLOUD_RESOURCE, thisApp.clone(), obj! {
 				"env" => p("env"),
 				"policy" => p("policy"),
 				"placements" => p("placements"),

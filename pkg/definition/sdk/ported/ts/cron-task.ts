@@ -1,6 +1,7 @@
 // cron-task, generated from its CUE by structured.GenerateSDK.
 import { all, and, at, call, Clause, clauses, componentSchema, context, cue, decl, def, Doc, each, embed, enumType, eq, For, ge, hidden, If, intType, labelAppComponent, labelAppName, len, Let, listType, local, lt, mapType, ne, not, oneOf, optional, or, orElse, paramOf, paramRefs, paramsSchema, rawParam, stringType, t, usage } from "../../ts/typed";
 import { defineComponent } from "../../ts/roles";
+import { k8s } from "../../ts/workload";
 
 const p = paramRefs();
 const ctx = context();
@@ -423,7 +424,7 @@ console.log(defineComponent({
 	},
 	// The resource is a CronJob, checked field by field.
 	workload: {
-		resource: all(cue("k8s.#CronJob"), {
+		resource: all(k8s.CronJob, {
 			[If(lt(ctx.clusterVersion.minor, 25))]: {
 				apiVersion: "batch/v1beta1",
 			},

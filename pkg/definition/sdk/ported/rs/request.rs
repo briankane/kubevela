@@ -69,7 +69,7 @@ pub fn request() -> String {
 				"continue" => req.get("$returns").is_set(),
 				"message" => fmt!("Waiting for response from {}", p("url")),
 			}),
-			"fail" => all!(cue("op.#Steps"), obj! {
+			"fail" => all!(OP_STEPS, obj! {
 				If(ge(req.get("$returns").get("statusCode"), 400)) => obj! {
 					"requestFail" => all!(OP_FAIL, obj! {
 						"message" => fmt!("request of {} is fail: {}", p("url"), req.get("$returns").get("statusCode")),
