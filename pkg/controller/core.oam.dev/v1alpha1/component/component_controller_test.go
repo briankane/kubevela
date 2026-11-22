@@ -26,6 +26,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
@@ -188,14 +189,16 @@ func (h *hub) reconcile(name string) ctrl.Result {
 	return res
 }
 
-// settle reconciles until nothing is left to do now, as requeues would.
-func (h *hub) settle(name string) {
+// settle reconciles until nothing is left to do now: requeues of a second or less (garbage
+// collection still running) are followed, longer ones are left to time.
+func (h *hub) settle(name string) ctrl.Result {
 	for i := 0; i < 10; i++ {
-		if res := h.reconcile(name); !res.Requeue && res.RequeueAfter == 0 || res.RequeueAfter >= h.reconc.resync() {
-			return
+		if res := h.reconcile(name); !res.Requeue && (res.RequeueAfter == 0 || res.RequeueAfter > time.Second) {
+			return res
 		}
 	}
 	h.t.Fatalf("component %s did not settle", name)
+	return ctrl.Result{}
 }
 
 func (h *hub) get(name string) *v1alpha1.Component {
@@ -246,7 +249,7 @@ func ready(h *hub, value string) []rendered {
 func TestAppliesAndReportsHealth(t *testing.T) {
 	h := newHub(t)
 	h.dispatch(h.component("backend", 1, ready(h, "yes"), nil))
-	h.settle("backend")
+	require.Equal(t, h.reconc.resync(), h.settle("backend").RequeueAfter, "a healthy Component waits for the resync")
 
 	cm := h.configMap("settings")
 	require.NotNil(t, cm)
@@ -269,7 +272,8 @@ func TestAppliesAndReportsHealth(t *testing.T) {
 func TestReportsUnhealthy(t *testing.T) {
 	h := newHub(t)
 	h.dispatch(h.component("backend", 1, ready(h, "no"), nil))
-	h.settle("backend")
+	res := h.settle("backend")
+	require.Less(t, res.RequeueAfter, h.reconc.resync(), "an unhealthy Component is checked again soon, not at the next resync")
 
 	c := h.get("backend")
 	require.False(t, c.Status.Health.Healthy)

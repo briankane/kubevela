@@ -62,7 +62,10 @@ const (
 	ReasonPayloadMissing  = "PayloadMissing"
 )
 
-const defaultResync = 5 * time.Minute
+const (
+	defaultResync        = 5 * time.Minute
+	defaultHealthRecheck = 10 * time.Second
+)
 
 // KeySource supplies the hub keys this cluster trusts.
 type KeySource interface {
@@ -84,8 +87,11 @@ type Reconciler struct {
 	// Cluster is this cluster's name, as the hub addresses it.
 	Cluster  string
 	Recorder record.EventRecorder
-	// Resync is how often an applied Component is re-applied and its health re-evaluated.
+	// Resync is how often a healthy Component is re-applied and its health re-evaluated.
 	Resync time.Duration
+	// HealthRecheck is how soon a Component that is not healthy is evaluated again. Nothing
+	// watches the resources it applied, so this is how it notices them becoming ready.
+	HealthRecheck time.Duration
 }
 
 // refusal is a Component vela-agent will not act on, with the reason it reports.
@@ -213,6 +219,9 @@ func (r *Reconciler) apply(ctx context.Context, comp *v1alpha1.Component) (ctrl.
 	if !finished {
 		return ctrl.Result{RequeueAfter: time.Second}, nil
 	}
+	if comp.Status.Health == nil || !comp.Status.Health.Healthy {
+		return ctrl.Result{RequeueAfter: r.healthRecheck()}, nil
+	}
 	return ctrl.Result{RequeueAfter: r.resync()}, nil
 }
 
@@ -320,6 +329,13 @@ func (r *Reconciler) resync() time.Duration {
 		return r.Resync
 	}
 	return defaultResync
+}
+
+func (r *Reconciler) healthRecheck() time.Duration {
+	if r.HealthRecheck > 0 {
+		return r.HealthRecheck
+	}
+	return defaultHealthRecheck
 }
 
 // tracked is the Component as a ResourceTracker owner. Its revision is the tracker
