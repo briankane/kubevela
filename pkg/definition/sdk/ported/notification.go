@@ -51,17 +51,14 @@ func Notification() ([]byte, error) {
 		Helpers: sdk.Obj{
 			// #SecretRef names a key of a Secret in the step's namespace.
 			{secretRef, sdk.Obj{
-				{sdk.Doc("name"), sdk.Usage("name is the name of the secret")},
-				{"name", sdk.StringType},
-				{sdk.Doc("key"), sdk.Usage("key is the key in the secret")},
-				{"key", sdk.StringType},
+				{"name", sdk.Marked(sdk.StringType).Usage("name is the name of the secret")},
+				{"key", sdk.Marked(sdk.StringType).Usage("key is the key in the secret")},
 			}},
 			// #Duration is a Go duration string, which the http provider bounds when the step runs.
 			{duration, sdk.StringType.Matches("^(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+$")},
 			// #NotifyURL is a webhook URL given as is or read from a Secret.
 			{notifyURL, sdk.OneOf(sdk.Closed(sdk.Obj{
-				{sdk.Doc("value"), sdk.Usage("the url address content in string")},
-				{"value", sdk.StringType},
+				{"value", sdk.Marked(sdk.StringType).Usage("the url address content in string")},
 			}), sdk.Closed(sdk.Obj{
 				{"secretRef", secretRef},
 			}))},
@@ -165,27 +162,19 @@ func Notification() ([]byte, error) {
 		Category:    "External Integration",
 		Params: sdk.Decl(sdk.Obj{
 			{"lark", sdk.ParamOf(sdk.Obj{
-				{sdk.Doc("url"), sdk.Usage("Specify the the lark url, you can either sepcify it in value or use secretRef")},
-				{"url", notifyURL},
-				{sdk.Doc("message"), sdk.Usage("Specify the message that you want to sent, refer to [Lark messaging](https://open.feishu.cn/document/ukTMukTMukTM/ucTM5YjL3ETO24yNxkjN#8b0f2a1b).")},
-				{"message", sdk.Obj{
-					{sdk.Doc("msg_type"), sdk.Usage("msg_type can be text, post, image, interactive, share_chat, share_user, audio, media, file, sticker")},
-					{"msg_type", sdk.StringType},
-					{sdk.Doc("content"), sdk.Usage("content should be json encode string")},
-					{"content", sdk.StringType},
-				}},
+				{"url", sdk.Marked(notifyURL).Usage("Specify the the lark url, you can either sepcify it in value or use secretRef")},
+				{"message", sdk.Marked(sdk.Obj{
+					{"msg_type", sdk.Marked(sdk.StringType).Usage("msg_type can be text, post, image, interactive, share_chat, share_user, audio, media, file, sticker")},
+					{"content", sdk.Marked(sdk.StringType).Usage("content should be json encode string")},
+				}).Usage("Specify the message that you want to sent, refer to [Lark messaging](https://open.feishu.cn/document/ukTMukTMukTM/ucTM5YjL3ETO24yNxkjN#8b0f2a1b).")},
 			}).Describe("Please fulfill its url and message if you want to send Lark messages").Optional()},
 			{"dingding", sdk.ParamOf(sdk.Obj{
-				{sdk.Doc("url"), sdk.Usage("Specify the the dingding url, you can either sepcify it in value or use secretRef")},
-				{"url", notifyURL},
-				{sdk.Doc("message"), sdk.Usage("Specify the message that you want to sent, refer to [dingtalk messaging](https://developers.dingtalk.com/document/robots/custom-robot-access/title-72m-8ag-pqw)")},
-				{"message", sdk.Obj{
-					{sdk.Doc(sdk.Optional("text")), sdk.Usage("Specify the message content of dingtalk notification")},
-					{sdk.Optional("text"), sdk.Closed(sdk.Obj{
+				{"url", sdk.Marked(notifyURL).Usage("Specify the the dingding url, you can either sepcify it in value or use secretRef")},
+				{"message", sdk.Marked(sdk.Obj{
+					{sdk.Optional("text"), sdk.Marked(sdk.Closed(sdk.Obj{
 						{"content", sdk.StringType},
-					})},
-					{sdk.Doc("msgtype"), sdk.Usage("msgType can be text, link, mardown, actionCard, feedCard")},
-					{"msgtype", sdk.OneOf("link", "markdown", "actionCard", "feedCard").Default("text")},
+					})).Usage("Specify the message content of dingtalk notification")},
+					{"msgtype", sdk.Marked(sdk.OneOf("link", "markdown", "actionCard", "feedCard").Default("text")).Usage("msgType can be text, link, mardown, actionCard, feedCard")},
 					{link, sdk.Obj{
 						{sdk.Optional("text"), sdk.StringType},
 						{sdk.Optional("title"), sdk.StringType},
@@ -216,53 +205,38 @@ func Notification() ([]byte, error) {
 					{sdk.Optional("feedCard"), sdk.Closed(sdk.Obj{
 						{"links", sdk.ListType(link)},
 					})},
-				}},
+				}).Usage("Specify the message that you want to sent, refer to [dingtalk messaging](https://developers.dingtalk.com/document/robots/custom-robot-access/title-72m-8ag-pqw)")},
 			}).Describe("Please fulfill its url and message if you want to send DingTalk messages").Optional()},
 			{"slack", sdk.ParamOf(sdk.Obj{
-				{sdk.Doc("url"), sdk.Usage("Specify the the slack url, you can either sepcify it in value or use secretRef")},
-				{"url", notifyURL},
-				{sdk.Doc("message"), sdk.Usage("Specify the message that you want to sent, refer to [slack messaging](https://api.slack.com/reference/messaging/payload)")},
-				{"message", sdk.Obj{
-					{sdk.Doc("text"), sdk.Usage("Specify the message text for slack notification")},
-					{"text", sdk.StringType},
+				{"url", sdk.Marked(notifyURL).Usage("Specify the the slack url, you can either sepcify it in value or use secretRef")},
+				{"message", sdk.Marked(sdk.Obj{
+					{"text", sdk.Marked(sdk.StringType).Usage("Specify the message text for slack notification")},
 					{sdk.Optional("blocks"), sdk.ListType(slackBlock)},
 					{sdk.Optional("attachments"), sdk.Closed(sdk.Obj{
 						{sdk.Optional("blocks"), sdk.ListType(slackBlock)},
 						{sdk.Optional("color"), sdk.StringType},
 					})},
 					{sdk.Optional("thread_ts"), sdk.StringType},
-					{sdk.Doc(sdk.Optional("mrkdwn")), sdk.Usage("Specify the message text format in markdown for slack notification")},
-					{sdk.Optional("mrkdwn"), sdk.BoolType.Default(true)},
-				}},
+					{sdk.Optional("mrkdwn"), sdk.Marked(sdk.BoolType.Default(true)).Usage("Specify the message text format in markdown for slack notification")},
+				}).Usage("Specify the message that you want to sent, refer to [slack messaging](https://api.slack.com/reference/messaging/payload)")},
 			}).Describe("Please fulfill its url and message if you want to send Slack messages").Optional()},
 			{"email", sdk.ParamOf(sdk.Obj{
-				{sdk.Doc("from"), sdk.Usage("Specify the email info that you want to send from")},
-				{"from", sdk.Obj{
-					{sdk.Doc("address"), sdk.Usage("Specify the email address that you want to send from")},
-					{"address", sdk.StringType},
-					{sdk.Doc(sdk.Optional("alias")), sdk.Usage("The alias is the email alias to show after sending the email")},
-					{sdk.Optional("alias"), sdk.StringType},
-					{sdk.Doc("password"), sdk.Usage("Specify the password of the email, you can either sepcify it in value or use secretRef")},
-					{"password", sdk.OneOf(sdk.Closed(sdk.Obj{
-						{sdk.Doc("value"), sdk.Usage("the password content in string")},
-						{"value", sdk.StringType},
+				{"from", sdk.Marked(sdk.Obj{
+					{"address", sdk.Marked(sdk.StringType).Usage("Specify the email address that you want to send from")},
+					{sdk.Optional("alias"), sdk.Marked(sdk.StringType).Usage("The alias is the email alias to show after sending the email")},
+					{"password", sdk.Marked(sdk.OneOf(sdk.Closed(sdk.Obj{
+						{"value", sdk.Marked(sdk.StringType).Usage("the password content in string")},
 					}), sdk.Closed(sdk.Obj{
 						{"secretRef", secretRef},
-					}))},
-					{sdk.Doc("host"), sdk.Usage("Specify the host of your email")},
-					{"host", sdk.StringType},
-					{sdk.Doc("port"), sdk.Usage("Specify the port of the email host, default to 587")},
-					{"port", sdk.IntType.Default(587)},
-				}},
-				{sdk.Doc("to"), sdk.Usage("Specify the email address that you want to send to")},
-				{"to", sdk.ListType(sdk.StringType)},
-				{sdk.Doc("content"), sdk.Usage("Specify the content of the email")},
-				{"content", sdk.Obj{
-					{sdk.Doc("subject"), sdk.Usage("Specify the subject of the email")},
-					{"subject", sdk.StringType},
-					{sdk.Doc("body"), sdk.Usage("Specify the context body of the email")},
-					{"body", sdk.StringType},
-				}},
+					}))).Usage("Specify the password of the email, you can either sepcify it in value or use secretRef")},
+					{"host", sdk.Marked(sdk.StringType).Usage("Specify the host of your email")},
+					{"port", sdk.Marked(sdk.IntType.Default(587)).Usage("Specify the port of the email host, default to 587")},
+				}).Usage("Specify the email info that you want to send from")},
+				{"to", sdk.Marked(sdk.ListType(sdk.StringType)).Usage("Specify the email address that you want to send to")},
+				{"content", sdk.Marked(sdk.Obj{
+					{"subject", sdk.Marked(sdk.StringType).Usage("Specify the subject of the email")},
+					{"body", sdk.Marked(sdk.StringType).Usage("Specify the context body of the email")},
+				}).Usage("Specify the content of the email")},
 			}).Describe("Please fulfill its from, to and content if you want to send email").Optional()},
 			{"timeout", sdk.ParamOf(duration).Describe("The timeout of HTTP notifications (Go duration string, e.g. \"30s\", \"2m\", \"500ms\"). Defaults to 3s when omitted; must be greater than 0 and at most the controller's maximum, 60s by default. Invalid values fail when the step runs.").Optional()},
 		}),

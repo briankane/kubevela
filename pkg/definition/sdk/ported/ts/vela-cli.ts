@@ -1,5 +1,5 @@
 // vela-cli, generated from its CUE by structured.GenerateSDK.
-import { add, all, and, anyType, call, context, decl, def, Doc, eq, fmt, gt, hidden, If, intType, Let, listFor, listForKV, listType, local, lt, objForKV, oneOf, onlyIf, optional, paramOf, paramRefs, spread, stringType, t, usage } from "../../ts/typed";
+import { add, all, and, anyType, call, context, decl, def, eq, fmt, gt, hidden, If, intType, Let, listFor, listForKV, listType, local, lt, marked, objForKV, oneOf, onlyIf, optional, paramOf, paramRefs, spread, stringType, t } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
 import { job, serviceAccount } from "../../ts/kinds";
 import { strings } from "../../ts/stdlib";
@@ -56,8 +56,7 @@ console.log(defineWorkflowStep({
 		"image": t.string().describe("Specify the image").default("oamdev/vela-cli:v1.6.4"),
 		"serviceAccountName": t.string().describe("The service account the Job runs as, in the Application's namespace").default("default"),
 		"storage": paramOf({
-	[Doc(optional("secret"))]: usage("Mount Secret type storage"),
-	[optional("secret")]: listType({
+	[optional("secret")]: marked(listType({
 		name: stringType,
 		mountPath: stringType,
 		[optional("subPath")]: stringType,
@@ -68,14 +67,13 @@ console.log(defineWorkflowStep({
 			path: stringType,
 			mode: intType.default(511),
 		}),
-	}),
-	[Doc(optional("hostPath"))]: usage("Declare host path type storage"),
-	[optional("hostPath")]: listType({
+	})).usage("Mount Secret type storage"),
+	[optional("hostPath")]: marked(listType({
 		name: stringType,
 		path: stringType,
 		mountPath: stringType,
 		type: oneOf("DirectoryOrCreate", "FileOrCreate", "File", "Socket", "CharDevice", "BlockDevice").default("Directory"),
-	}),
+	})).usage("Declare host path type storage"),
 }).optional(),
 	}),
 	run: {

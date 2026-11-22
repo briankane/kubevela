@@ -1,7 +1,7 @@
 """k8s-update-strategy, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import enum, string
-from vela_definitions.define import (Doc, If, Let, and_, context, decl, def_, eq, int_type, local, ne, one_of, optional,
-                                     param_of, param_refs, patch_strategy, spread, string_type, usage)
+from vela_definitions.define import (If, Let, and_, context, decl, def_, eq, int_type, local, marked, ne, one_of,
+                                     optional, param_of, param_refs, spread, string_type)
 from vela_definitions.roles import define_trait
 
 p = param_refs()
@@ -44,17 +44,14 @@ print(define_trait(
 		"targetAPIVersion": string().describe("Specify the apiVersion of target").default("apps/v1"),
 		"targetKind": enum("Deployment", "StatefulSet", "DaemonSet").describe("Specify the kind of target").default("Deployment"),
 		"strategy": param_of({
-	Doc("type"): usage("Specify the strategy type"),
-	"type": one_of("Recreate", "OnDelete").default("RollingUpdate"),
-	Doc(optional("rollingStrategy")): usage("Specify the parameters of rollong update strategy"),
-	optional("rollingStrategy"): rolling,
+	"type": marked(one_of("Recreate", "OnDelete").default("RollingUpdate")).usage("Specify the strategy type"),
+	optional("rollingStrategy"): marked(rolling).usage("Specify the parameters of rollong update strategy"),
 }).describe("Specify the strategy of update"),
 	}),
 	patch={
 		"spec": {
 			If(and_(eq(target, "Deployment"), ne(s.type, "OnDelete"))): {
-				Doc("strategy"): patch_strategy("retainKeys"),
-				"strategy": {
+				"strategy": marked({
 					"type": s.type,
 					If(eq(s.type, "RollingUpdate")): {
 						"rollingUpdate": {
@@ -62,22 +59,20 @@ print(define_trait(
 							"maxUnavailable": rolling_.maxUnavailable,
 						},
 					},
-				},
+				}).patch_strategy("retainKeys"),
 			},
 			If(and_(eq(target, "StatefulSet"), ne(s.type, "Recreate"))): {
-				Doc("updateStrategy"): patch_strategy("retainKeys"),
-				"updateStrategy": {
+				"updateStrategy": marked({
 					"type": s.type,
 					If(eq(s.type, "RollingUpdate")): {
 						"rollingUpdate": {
 							"partition": rolling_.partition,
 						},
 					},
-				},
+				}).patch_strategy("retainKeys"),
 			},
 			If(and_(eq(target, "DaemonSet"), ne(s.type, "Recreate"))): {
-				Doc("updateStrategy"): patch_strategy("retainKeys"),
-				"updateStrategy": {
+				"updateStrategy": marked({
 					"type": s.type,
 					If(eq(s.type, "RollingUpdate")): {
 						"rollingUpdate": {
@@ -85,7 +80,7 @@ print(define_trait(
 							"maxUnavailable": rolling_.maxUnavailable,
 						},
 					},
-				},
+				}).patch_strategy("retainKeys"),
 			},
 		},
 	},

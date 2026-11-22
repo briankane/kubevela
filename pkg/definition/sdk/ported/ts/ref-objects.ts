@@ -1,5 +1,5 @@
 // ref-objects, generated from its CUE by structured.GenerateSDK.
-import { and, at, componentSchema, context, decl, def, Doc, eq, firstOf, fmt, ge, gt, If, key, len, Let, listType, local, mapType, objForKV, onlyIf, open, optional, orElse, paramOf, paramRefs, spread, stringType, t, usage } from "../../ts/typed";
+import { and, at, componentSchema, context, decl, def, eq, firstOf, fmt, ge, gt, If, key, len, Let, listType, local, mapType, marked, objForKV, onlyIf, open, optional, orElse, paramOf, paramRefs, spread, stringType, t } from "../../ts/typed";
 import { defineComponent } from "../../ts/roles";
 
 const p = paramRefs();
@@ -42,18 +42,12 @@ console.log(defineComponent({
 			},
 		}),
 		[k8sObject]: open({
-			[Doc(optional("resource"))]: usage("The resource type for the Kubernetes objects"),
-			[optional("resource")]: stringType,
-			[Doc(optional("group"))]: usage("The group name for the Kubernetes objects"),
-			[optional("group")]: stringType,
-			[Doc(optional("name"))]: usage("If specified, fetch the Kubernetes objects with the name, exclusive to labelSelector"),
-			[optional("name")]: stringType,
-			[Doc(optional("namespace"))]: usage("If specified, fetch the Kubernetes objects from the namespace. Otherwise, fetch from the application's namespace."),
-			[optional("namespace")]: stringType,
-			[Doc(optional("cluster"))]: usage("If specified, fetch the Kubernetes objects from the cluster. Otherwise, fetch from the local cluster."),
-			[optional("cluster")]: stringType,
-			[Doc(optional("labelSelector"))]: usage("If specified, fetch the Kubernetes objects according to the label selector, exclusive to name"),
-			[optional("labelSelector")]: mapType(stringType),
+			[optional("resource")]: marked(stringType).usage("The resource type for the Kubernetes objects"),
+			[optional("group")]: marked(stringType).usage("The group name for the Kubernetes objects"),
+			[optional("name")]: marked(stringType).usage("If specified, fetch the Kubernetes objects with the name, exclusive to labelSelector"),
+			[optional("namespace")]: marked(stringType).usage("If specified, fetch the Kubernetes objects from the namespace. Otherwise, fetch from the application's namespace."),
+			[optional("cluster")]: marked(stringType).usage("If specified, fetch the Kubernetes objects from the cluster. Otherwise, fetch from the local cluster."),
+			[optional("labelSelector")]: marked(mapType(stringType)).usage("If specified, fetch the Kubernetes objects according to the label selector, exclusive to name"),
 		}),
 	},
 	with: [objects],

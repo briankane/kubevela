@@ -53,20 +53,14 @@ func BuildPushImage() ([]byte, error) {
 			{"platform", sdk.String().Describe("Specify the platform to build").Optional()},
 			{"buildArgs", sdk.ListOf(sdk.String()).Describe("Specify the build args").Optional()},
 			{"credentials", sdk.ParamOf(sdk.Obj{
-				{sdk.Doc(sdk.Optional("git")), sdk.Usage("Specify the credentials to access git")},
-				{sdk.Optional("git"), sdk.Obj{
-					{sdk.Doc("name"), sdk.Usage("Specify the secret name")},
-					{"name", sdk.StringType},
-					{sdk.Doc("key"), sdk.Usage("Specify the secret key")},
-					{"key", sdk.StringType},
-				}},
-				{sdk.Doc(sdk.Optional("image")), sdk.Usage("Specify the credentials to access image registry")},
-				{sdk.Optional("image"), sdk.Obj{
-					{sdk.Doc("name"), sdk.Usage("Specify the secret name")},
-					{"name", sdk.StringType},
-					{sdk.Doc("key"), sdk.Usage("Specify the secret key")},
-					{"key", sdk.StringType.Default(".dockerconfigjson")},
-				}},
+				{sdk.Optional("git"), sdk.Marked(sdk.Obj{
+					{"name", sdk.Marked(sdk.StringType).Usage("Specify the secret name")},
+					{"key", sdk.Marked(sdk.StringType).Usage("Specify the secret key")},
+				}).Usage("Specify the credentials to access git")},
+				{sdk.Optional("image"), sdk.Marked(sdk.Obj{
+					{"name", sdk.Marked(sdk.StringType).Usage("Specify the secret name")},
+					{"key", sdk.Marked(sdk.StringType.Default(".dockerconfigjson")).Usage("Specify the secret key")},
+				}).Usage("Specify the credentials to access image registry")},
 			}).Describe("Specify the credentials to access git and image registry").Optional()},
 			{"verbosity", sdk.Enum("panic", "fatal", "error", "warn", "debug", "trace", "info").Describe("Specify the verbosity level").Default("info")},
 		}),

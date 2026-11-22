@@ -1,9 +1,9 @@
 """storage, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import fmt
-from vela_definitions.define import (Doc, If, Let, add, any_type, at, bool_type, context, decl, def_, eq, int_type, key,
-                                     list_for, list_for_kv, list_type, local, map_type, markers, not_, obj_for,
-                                     object_type, one_of, only_if, optional, or_else, param_of, param_refs, patch_key,
-                                     patch_strategy, rest, spread, string_type, then_for, trait_schema)
+from vela_definitions.define import (If, Let, add, any_type, at, bool_type, context, decl, def_, eq, int_type, key,
+                                     list_for, list_for_kv, list_type, local, map_type, marked, not_, obj_for,
+                                     object_type, one_of, only_if, optional, or_else, param_of, param_refs, rest,
+                                     spread, string_type, then_for, trait_schema)
 from vela_definitions.roles import define_trait
 from vela_definitions.kinds import config_map, persistent_volume_claim, secret
 from vela_definitions.stdlib import list_
@@ -289,12 +289,10 @@ print(define_trait(
 		"spec": {
 			"template": {
 				"spec": {
-					Doc("volumes"): patch_key("name"),
-					"volumes": list_for_kv(vols, lambda i, v_: only_if(not_(list_.contains(list_for(list_.slice(vols, 0, i), lambda w: w.name), v_.name)), v_)),
+					"volumes": marked(list_for_kv(vols, lambda i, v_: only_if(not_(list_.contains(list_for(list_.slice(vols, 0, i), lambda w: w.name), v_.name)), v_))).patch_key("name"),
 					"containers": [
 						{
-							Doc("env"): markers(patch_key("name"), patch_strategy("retainKeys")),
-							"env": list_for(envKeys, lambda e: {
+							"env": marked(list_for(envKeys, lambda e: {
 									"name": at(e, 0),
 									"valueFrom": {
 										key(at(e, 1)): {
@@ -302,11 +300,9 @@ print(define_trait(
 											"key": at(e, 3),
 										},
 									},
-								}),
-							Doc("volumeDevices"): patch_key("name"),
-							"volumeDevices": devices,
-							Doc("volumeMounts"): patch_key("name"),
-							"volumeMounts": mounts,
+								})).patch_key("name").patch_strategy("retainKeys"),
+							"volumeDevices": marked(devices).patch_key("name"),
+							"volumeMounts": marked(mounts).patch_key("name"),
 						},
 						rest,
 					],

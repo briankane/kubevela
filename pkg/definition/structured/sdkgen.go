@@ -118,7 +118,6 @@ const (
 	fPlain fieldKind = iota
 	fIf
 	fLet
-	fDoc   // a field's markers, kept apart from the field: val is their text
 	fKey   // a field named by a value, cond
 	fEmbed // a value embedded in the object
 )

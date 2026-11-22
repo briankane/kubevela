@@ -69,61 +69,42 @@ pub fn helmchart() -> String {
 		}.into(),
 		params: decl(obj! {
 			"chart" => param_of(obj! {
-			Doc("source") => "Chart location - automatically detected based on format:\n- OCI: \"oci://ghcr.io/org/charts/app\"\n- Direct URL: \"https://example.com/charts/app-1.0.0.tgz\"\n- Repo chart: \"postgresql\" (requires repoURL to be set)",
-			"source" => string_type(),
-			Doc(optional("repoURL")) => "Repository URL for repository-based charts",
-			optional("repoURL") => string_type(),
-			Doc(optional("version")) => "Version/tag for repository and OCI charts (ignored for direct URLs)",
-			optional("version") => string_type().default("latest"),
-			Doc(optional("auth")) => "Authentication for private chart repositories.\n\nThe referenced Secret MUST be one of:\n  - kubernetes.io/basic-auth       (keys: username, password)\n  - kubernetes.io/dockerconfigjson (key:  .dockerconfigjson)\n  - kubernetes.io/tls              (keys: tls.crt, tls.key; optional ca.crt)\n  - Opaque                         (keys: username+password OR token,\n                                    optionally caFile/certFile/keyFile/insecureSkipTLS,\n                                    plus insecurePlainHTTP for OCI sources only)\n\nBearer tokens (RFC 6750) are honored on any HTTPS chart source\n(Helm repositories and direct .tgz URLs).\nThey MUST NOT be combined with insecureSkipTLS (RFC 6750 mandates TLS),\nMUST NOT be set alongside basic-auth keys in the same Secret, and\nMUST NOT be used with OCI sources (the registry performs its own\nBasic->Bearer exchange per the OCI Distribution Spec).\n\nToken values are passed opaquely per RFC 7519; KubeVela does not\ndecode, validate, or inspect JWT structure or claims. Token freshness,\naudience, and revocation remain the user's responsibility.\n\nThe Secret MUST live in the Application namespace. Any other is\nrejected, the release namespace included (mirrors the valuesFrom\npolicy).",
-			optional("auth") => obj! {
-				Doc(optional("secretRef")) => "Reference to a Kubernetes Secret containing credentials.",
-				optional("secretRef") => obj! {
-					Doc("name") => "Secret name.",
-					"name" => string_type(),
-					Doc(optional("namespace")) => "Secret namespace. MAY be omitted (defaults to the Application namespace).",
-					optional("namespace") => string_type(),
-				},
-			},
+			"source" => marked(string_type()).comment("Chart location - automatically detected based on format:\n- OCI: \"oci://ghcr.io/org/charts/app\"\n- Direct URL: \"https://example.com/charts/app-1.0.0.tgz\"\n- Repo chart: \"postgresql\" (requires repoURL to be set)"),
+			optional("repoURL") => marked(string_type()).comment("Repository URL for repository-based charts"),
+			optional("version") => marked(string_type().default("latest")).comment("Version/tag for repository and OCI charts (ignored for direct URLs)"),
+			optional("auth") => marked(obj! {
+				optional("secretRef") => marked(obj! {
+					"name" => marked(string_type()).comment("Secret name."),
+					optional("namespace") => marked(string_type()).comment("Secret namespace. MAY be omitted (defaults to the Application namespace)."),
+				}).comment("Reference to a Kubernetes Secret containing credentials."),
+			}).comment("Authentication for private chart repositories.\n\nThe referenced Secret MUST be one of:\n  - kubernetes.io/basic-auth       (keys: username, password)\n  - kubernetes.io/dockerconfigjson (key:  .dockerconfigjson)\n  - kubernetes.io/tls              (keys: tls.crt, tls.key; optional ca.crt)\n  - Opaque                         (keys: username+password OR token,\n                                    optionally caFile/certFile/keyFile/insecureSkipTLS,\n                                    plus insecurePlainHTTP for OCI sources only)\n\nBearer tokens (RFC 6750) are honored on any HTTPS chart source\n(Helm repositories and direct .tgz URLs).\nThey MUST NOT be combined with insecureSkipTLS (RFC 6750 mandates TLS),\nMUST NOT be set alongside basic-auth keys in the same Secret, and\nMUST NOT be used with OCI sources (the registry performs its own\nBasic->Bearer exchange per the OCI Distribution Spec).\n\nToken values are passed opaquely per RFC 7519; KubeVela does not\ndecode, validate, or inspect JWT structure or claims. Token freshness,\naudience, and revocation remain the user's responsibility.\n\nThe Secret MUST live in the Application namespace. Any other is\nrejected, the release namespace included (mirrors the valuesFrom\npolicy)."),
 		}).describe("Chart source configuration"),
 			"release" => obj! {
 				"description" => "Release configuration (optional - uses context defaults)",
 				"type" => obj! {
-					Doc(optional("name")) => "Release name (defaults to component name)",
-					optional("name") => string_type().default(ctx().get("name")),
-					Doc(optional("namespace")) => "Target namespace (defaults to Application namespace)",
-					optional("namespace") => string_type().default(ctx().get("namespace")),
+					optional("name") => marked(string_type().default(ctx().get("name"))).comment("Release name (defaults to component name)"),
+					optional("namespace") => marked(string_type().default(ctx().get("namespace"))).comment("Target namespace (defaults to Application namespace)"),
 				},
 			},
 			"values" => param_of(object_type()).describe("Inline values merged with the highest priority; override everything in valuesFrom.").optional(),
 			"valuesFrom" => param_of(list_type(obj! {
-			Doc("kind") => usage("Source kind. Only Secret and ConfigMap are supported; OCIRepository is reserved for a future release."),
-			"kind" => enum_type!("Secret", "ConfigMap"),
-			Doc("name") => usage("Name of the Secret or ConfigMap."),
-			"name" => string_type(),
-			Doc(optional("namespace")) => usage("Namespace of the Secret or ConfigMap. Defaults to, and MUST be, the Application's own namespace. Any other is rejected, the release namespace included, to prevent cross-tenant reads via the controller's cluster-wide RBAC."),
-			optional("namespace") => string_type(),
-			Doc(optional("key")) => usage("Key inside .data whose value is parsed as YAML. Defaults to \"values.yaml\" (FluxCD / Helm convention). Only ConfigMap.data and Secret.data are read; ConfigMap.binaryData is rejected."),
-			optional("key") => string_type(),
-			Doc(optional("optional")) => usage("If true, a missing Secret/ConfigMap or missing key is skipped silently. Parse errors and permission errors still fail the render."),
-			optional("optional") => bool_type().default(false),
+			"kind" => marked(enum_type!("Secret", "ConfigMap")).usage("Source kind. Only Secret and ConfigMap are supported; OCIRepository is reserved for a future release."),
+			"name" => marked(string_type()).usage("Name of the Secret or ConfigMap."),
+			optional("namespace") => marked(string_type()).usage("Namespace of the Secret or ConfigMap. Defaults to, and MUST be, the Application's own namespace. Any other is rejected, the release namespace included, to prevent cross-tenant reads via the controller's cluster-wide RBAC."),
+			optional("key") => marked(string_type()).usage("Key inside .data whose value is parsed as YAML. Defaults to \"values.yaml\" (FluxCD / Helm convention). Only ConfigMap.data and Secret.data are read; ConfigMap.binaryData is rejected."),
+			optional("optional") => marked(bool_type().default(false)).usage("If true, a missing Secret/ConfigMap or missing key is skipped silently. Parse errors and permission errors still fail the render."),
 		})).describe("Additional values sources merged in array order. Later entries override earlier ones on conflict, and inline `values` override everything in valuesFrom. Deep-merges map keys; arrays are replaced (not concatenated); null is preserved. On every reconcile the controller computes a content fingerprint over all referenced sources and folds it into the workflow revision; an external edit to a referenced ConfigMap/Secret triggers a `helm upgrade` on the next reconcile (default resync ~5 min). Sources are read from the control-plane cluster regardless of where the chart is deployed. Suppressed when the `app.oam.dev/publishVersion` annotation is set so explicit pins remain hard.").optional(),
 			"healthStatus" => obj! {
 				"description" => "Health status criteria - defines when the Helm deployment is considered healthy",
 				"type" => list_type(obj! {
-					Doc("resource") => "Resource to check",
-					"resource" => obj! {
-						Doc("kind") => "Resource kind (e.g., \"Deployment\", \"StatefulSet\", \"Job\", \"Service\")",
-						"kind" => string_type(),
-						Doc(optional("name")) => "Optional: specific resource name (if not specified, checks first of kind)",
-						optional("name") => string_type(),
-					},
-					Doc("condition") => "Health condition to verify.\nThe type must match an actual Kubernetes .status.conditions[].type value.\nCommon condition types by resource kind:\n  Deployment:  \"Available\", \"Progressing\"\n  StatefulSet: \"Available\"\n  Pod:         \"Ready\", \"ContainersReady\", \"Initialized\", \"PodScheduled\"\n  Job:         \"Complete\", \"Failed\"\n  Node:        \"Ready\"\nNote: resources without .status.conditions (e.g., Service, ConfigMap)\nwill always evaluate to unhealthy — do not use them as health criteria.",
-					"condition" => obj! {
+					"resource" => marked(obj! {
+						"kind" => marked(string_type()).comment("Resource kind (e.g., \"Deployment\", \"StatefulSet\", \"Job\", \"Service\")"),
+						optional("name") => marked(string_type()).comment("Optional: specific resource name (if not specified, checks first of kind)"),
+					}).comment("Resource to check"),
+					"condition" => marked(obj! {
 						"type" => string_type(),
-						Doc(optional("status")) => "Expected status (default: \"True\", use \"False\" for conditions like Progressing)",
-						optional("status") => enum_type!("True", "False"),
-					},
+						optional("status") => marked(enum_type!("True", "False")).comment("Expected status (default: \"True\", use \"False\" for conditions like Progressing)"),
+					}).comment("Health condition to verify.\nThe type must match an actual Kubernetes .status.conditions[].type value.\nCommon condition types by resource kind:\n  Deployment:  \"Available\", \"Progressing\"\n  StatefulSet: \"Available\"\n  Pod:         \"Ready\", \"ContainersReady\", \"Initialized\", \"PodScheduled\"\n  Job:         \"Complete\", \"Failed\"\n  Node:        \"Ready\"\nNote: resources without .status.conditions (e.g., Service, ConfigMap)\nwill always evaluate to unhealthy — do not use them as health criteria."),
 				}),
 			},
 			"options" => obj! {
@@ -148,16 +129,12 @@ pub fn helmchart() -> String {
 					// postRender?: {
 					// 	template: string  // CUE template for transforming resources
 					// }
-					Doc(optional("cache")) => "Cache configuration",
-					optional("cache") => obj! {
-						Doc(optional("key")) => "Cache key prefix (defaults to \"{context.appName}-{context.name}\")\nExamples: \"shared\", \"dev-cluster\", \"prod-env\"",
-						optional("key") => string_type(),
-						Doc(optional("ttl")) => "TTL for this specific chart (overrides automatic detection)\nExamples: \"24h\", \"5m\", \"30s\", \"0\" (disable cache)",
-						optional("ttl") => string_type(),
-						Doc(optional("immutableTTL")) => "Or specify different TTLs for immutable vs mutable versions.\nWhen omitted, the controller's cluster-wide defaults apply\n(--helm-cache-immutable-ttl default \"24h\",\n--helm-cache-mutable-ttl default \"5m\").",
-						optional("immutableTTL") => string_type(),
+					optional("cache") => marked(obj! {
+						optional("key") => marked(string_type()).comment("Cache key prefix (defaults to \"{context.appName}-{context.name}\")\nExamples: \"shared\", \"dev-cluster\", \"prod-env\""),
+						optional("ttl") => marked(string_type()).comment("TTL for this specific chart (overrides automatic detection)\nExamples: \"24h\", \"5m\", \"30s\", \"0\" (disable cache)"),
+						optional("immutableTTL") => marked(string_type()).comment("Or specify different TTLs for immutable vs mutable versions.\nWhen omitted, the controller's cluster-wide defaults apply\n(--helm-cache-immutable-ttl default \"24h\",\n--helm-cache-mutable-ttl default \"5m\")."),
 						optional("mutableTTL") => string_type(),
-					},
+					}).comment("Cache configuration"),
 				},
 			},
 		}).into(),

@@ -1,5 +1,5 @@
 // build-push-image, generated from its CUE by structured.GenerateSDK.
-import { all, call, context, decl, def, Doc, eq, fmt, If, Let, listFor, local, oneOf, onlyIf, optional, paramOf, paramRefs, stringType, t, usage } from "../../ts/typed";
+import { all, call, context, decl, def, eq, fmt, If, Let, listFor, local, marked, oneOf, onlyIf, optional, paramOf, paramRefs, stringType, t } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
 import { pod } from "../../ts/kinds";
 import { strings } from "../../ts/stdlib";
@@ -37,20 +37,14 @@ console.log(defineWorkflowStep({
 		"platform": t.string().describe("Specify the platform to build").optional(),
 		"buildArgs": t.list(t.string()).describe("Specify the build args").optional(),
 		"credentials": paramOf({
-	[Doc(optional("git"))]: usage("Specify the credentials to access git"),
-	[optional("git")]: {
-		[Doc("name")]: usage("Specify the secret name"),
-		name: stringType,
-		[Doc("key")]: usage("Specify the secret key"),
-		key: stringType,
-	},
-	[Doc(optional("image"))]: usage("Specify the credentials to access image registry"),
-	[optional("image")]: {
-		[Doc("name")]: usage("Specify the secret name"),
-		name: stringType,
-		[Doc("key")]: usage("Specify the secret key"),
-		key: stringType.default(".dockerconfigjson"),
-	},
+	[optional("git")]: marked({
+		name: marked(stringType).usage("Specify the secret name"),
+		key: marked(stringType).usage("Specify the secret key"),
+	}).usage("Specify the credentials to access git"),
+	[optional("image")]: marked({
+		name: marked(stringType).usage("Specify the secret name"),
+		key: marked(stringType.default(".dockerconfigjson")).usage("Specify the secret key"),
+	}).usage("Specify the credentials to access image registry"),
 }).describe("Specify the credentials to access git and image registry").optional(),
 		"verbosity": t.enum("panic", "fatal", "error", "warn", "debug", "trace", "info").describe("Specify the verbosity level").default("info"),
 	}),

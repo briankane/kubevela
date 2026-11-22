@@ -47,30 +47,21 @@ func InitContainer() ([]byte, error) {
 				})},
 			})},
 			{secretKeyRef, sdk.Obj{
-				{sdk.Doc("name"), sdk.Usage("The name of the secret in the pod's namespace to select from")},
-				{"name", sdk.StringType},
-				{sdk.Doc("key"), sdk.Usage("The key of the secret to select from. Must be a valid secret key")},
-				{"key", sdk.StringType},
+				{"name", sdk.Marked(sdk.StringType).Usage("The name of the secret in the pod's namespace to select from")},
+				{"key", sdk.Marked(sdk.StringType).Usage("The key of the secret to select from. Must be a valid secret key")},
 			}},
 			{configMapKeyRef, sdk.Obj{
-				{sdk.Doc("name"), sdk.Usage("The name of the config map in the pod's namespace to select from")},
-				{"name", sdk.StringType},
-				{sdk.Doc("key"), sdk.Usage("The key of the config map to select from. Must be a valid secret key")},
-				{"key", sdk.StringType},
+				{"name", sdk.Marked(sdk.StringType).Usage("The name of the config map in the pod's namespace to select from")},
+				{"key", sdk.Marked(sdk.StringType).Usage("The key of the config map to select from. Must be a valid secret key")},
 			}},
 			// One environment variable; open, so a trait can add sources of its own.
 			{sdk.Let("EnvVar"), sdk.Obj{
-				{sdk.Doc("name"), sdk.Usage("Environment variable name")},
-				{"name", sdk.StringType},
-				{sdk.Doc(sdk.Optional("value")), sdk.Usage("The value of the environment variable")},
-				{sdk.Optional("value"), sdk.StringType},
-				{sdk.Doc(sdk.Optional("valueFrom")), sdk.Usage("Specifies a source the value of this var should come from")},
-				{sdk.Optional("valueFrom"), sdk.Obj{
-					{sdk.Doc(sdk.Optional("secretKeyRef")), sdk.Usage("Selects a key of a secret in the pod's namespace")},
-					{sdk.Optional("secretKeyRef"), secretKeyRef},
-					{sdk.Doc(sdk.Optional("configMapKeyRef")), sdk.Usage("Selects a key of a config map in the pod's namespace")},
-					{sdk.Optional("configMapKeyRef"), configMapKeyRef},
-				}},
+				{"name", sdk.Marked(sdk.StringType).Usage("Environment variable name")},
+				{sdk.Optional("value"), sdk.Marked(sdk.StringType).Usage("The value of the environment variable")},
+				{sdk.Optional("valueFrom"), sdk.Marked(sdk.Obj{
+					{sdk.Optional("secretKeyRef"), sdk.Marked(secretKeyRef).Usage("Selects a key of a secret in the pod's namespace")},
+					{sdk.Optional("configMapKeyRef"), sdk.Marked(configMapKeyRef).Usage("Selects a key of a config map in the pod's namespace")},
+				}).Usage("Specifies a source the value of this var should come from")},
 			}},
 			// A trait adding a container of its own to the pod, called a #kind container.
 			{sdk.Let("AddsContainer"), podTrait.With(sdk.Obj{
@@ -120,8 +111,7 @@ func InitContainer() ([]byte, error) {
 			{sdk.Let("mount"), sdk.Fmt("%v", sdk.P("mountName"))},
 			{container, sdk.Obj{
 				{"imagePullPolicy", sdk.P("imagePullPolicy")},
-				{sdk.Doc("volumeMounts"), sdk.PatchKey("name")},
-				{"volumeMounts", sdk.Lists.Concat(sdk.Arr{
+				{"volumeMounts", sdk.Marked(sdk.Lists.Concat(sdk.Arr{
 					sdk.Arr{
 						sdk.Obj{
 							{"name", mount},
@@ -129,7 +119,7 @@ func InitContainer() ([]byte, error) {
 						},
 					},
 					sdk.P("extraVolumeMounts"),
-				})},
+				})).PatchKey("name")},
 			}},
 		},
 		Description: "add an init container and use shared volume with pod",
@@ -148,40 +138,34 @@ func InitContainer() ([]byte, error) {
 			{"appMountPath", sdk.String().Describe("Specify the mount path of app container")},
 			{"initMountPath", sdk.String().Describe("Specify the mount path of init container")},
 			{"extraVolumeMounts", sdk.ParamOf(sdk.ListType(sdk.Obj{
-				{sdk.Doc("name"), sdk.Usage("The name of the volume to be mounted")},
-				{"name", sdk.StringType},
-				{sdk.Doc("mountPath"), sdk.Usage("The mountPath for mount in the init container")},
-				{"mountPath", sdk.StringType},
+				{"name", sdk.Marked(sdk.StringType).Usage("The name of the volume to be mounted")},
+				{"mountPath", sdk.Marked(sdk.StringType).Usage("The mountPath for mount in the init container")},
 			})).Describe("Specify the extra volume mounts for the init container")},
 		}),
 		Patch: sdk.Obj{
 			{"spec", sdk.Obj{
 				{"template", sdk.Obj{
 					{"spec", sdk.Obj{
-						{sdk.Doc("containers"), sdk.PatchKey("name")},
-						{"containers", sdk.Arr{
+						{"containers", sdk.Marked(sdk.Arr{
 							sdk.Obj{
 								{"name", ctx.Get("name")},
-								{sdk.Doc("volumeMounts"), sdk.PatchKey("name")},
-								{"volumeMounts", sdk.Arr{
+								{"volumeMounts", sdk.Marked(sdk.Arr{
 									sdk.Obj{
 										{"name", mount},
 										{"mountPath", sdk.P("appMountPath")},
 									},
-								}},
+								}).PatchKey("name")},
 							},
-						}},
-						{sdk.Doc("initContainers"), sdk.PatchKey("name")},
-						{"initContainers", sdk.Arr{
+						}).PatchKey("name")},
+						{"initContainers", sdk.Marked(sdk.Arr{
 							container,
-						}},
-						{sdk.Doc("volumes"), sdk.PatchKey("name")},
-						{"volumes", sdk.Arr{
+						}).PatchKey("name")},
+						{"volumes", sdk.Marked(sdk.Arr{
 							sdk.Obj{
 								{"name", mount},
 								{"emptyDir", sdk.Obj{}},
 							},
-						}},
+						}).PatchKey("name")},
 					}},
 				}},
 			}},

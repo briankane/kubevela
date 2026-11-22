@@ -39,14 +39,10 @@ func Expose() ([]byte, error) {
 		Params: sdk.Decl(sdk.Obj{
 			{"port", sdk.ListOf(sdk.Int()).Describe("Deprecated, the old way to specify the exposion ports").Optional()},
 			{"ports", sdk.ParamOf(sdk.ListType(sdk.Obj{
-				{sdk.Doc("port"), sdk.Usage("Number of port to expose on the pod's IP address")},
-				{"port", sdk.IntType},
-				{sdk.Doc(sdk.Optional("name")), sdk.Usage("Name of the port")},
-				{sdk.Optional("name"), sdk.StringType},
-				{sdk.Doc("protocol"), sdk.Usage("Protocol for port. Must be UDP, TCP, or SCTP")},
-				{"protocol", sdk.OneOf("UDP", "SCTP").Default("TCP")},
-				{sdk.Doc(sdk.Optional("nodePort")), sdk.Usage("exposed node port. Only Valid when exposeType is NodePort")},
-				{sdk.Optional("nodePort"), sdk.IntType},
+				{"port", sdk.Marked(sdk.IntType).Usage("Number of port to expose on the pod's IP address")},
+				{sdk.Optional("name"), sdk.Marked(sdk.StringType).Usage("Name of the port")},
+				{"protocol", sdk.Marked(sdk.OneOf("UDP", "SCTP").Default("TCP")).Usage("Protocol for port. Must be UDP, TCP, or SCTP")},
+				{sdk.Optional("nodePort"), sdk.Marked(sdk.IntType).Usage("exposed node port. Only Valid when exposeType is NodePort")},
 			})).Describe("Specify portsyou want customer traffic sent to").Optional()},
 			{"annotations", sdk.ParamOf(sdk.MapType(sdk.StringType)).Describe("Specify the annotations of the exposed service")},
 			{"matchLabels", sdk.ParamOf(sdk.MapType(sdk.StringType)).Optional()},

@@ -40,17 +40,14 @@ pub fn k8s_update_strategy() -> String {
 			"targetAPIVersion" => t::string().describe("Specify the apiVersion of target").default("apps/v1"),
 			"targetKind" => t::one_of(&["Deployment", "StatefulSet", "DaemonSet"]).describe("Specify the kind of target").default("Deployment"),
 			"strategy" => param_of(obj! {
-			Doc("type") => usage("Specify the strategy type"),
-			"type" => one_of!("Recreate", "OnDelete").default("RollingUpdate"),
-			Doc(optional("rollingStrategy")) => usage("Specify the parameters of rollong update strategy"),
-			optional("rollingStrategy") => rolling.clone(),
+			"type" => marked(one_of!("Recreate", "OnDelete").default("RollingUpdate")).usage("Specify the strategy type"),
+			optional("rollingStrategy") => marked(rolling.clone()).usage("Specify the parameters of rollong update strategy"),
 		}).describe("Specify the strategy of update"),
 		}).into(),
 		patch: obj! {
 			"spec" => obj! {
 				If(and(eq(target.clone(), "Deployment"), ne(s.get("type"), "OnDelete"))) => obj! {
-					Doc("strategy") => patch_strategy("retainKeys"),
-					"strategy" => obj! {
+					"strategy" => marked(obj! {
 						"type" => s.get("type"),
 						If(eq(s.get("type"), "RollingUpdate")) => obj! {
 							"rollingUpdate" => obj! {
@@ -58,22 +55,20 @@ pub fn k8s_update_strategy() -> String {
 								"maxUnavailable" => rolling_.get("maxUnavailable"),
 							},
 						},
-					},
+					}).patch_strategy("retainKeys"),
 				},
 				If(and(eq(target.clone(), "StatefulSet"), ne(s.get("type"), "Recreate"))) => obj! {
-					Doc("updateStrategy") => patch_strategy("retainKeys"),
-					"updateStrategy" => obj! {
+					"updateStrategy" => marked(obj! {
 						"type" => s.get("type"),
 						If(eq(s.get("type"), "RollingUpdate")) => obj! {
 							"rollingUpdate" => obj! {
 								"partition" => rolling_.get("partition"),
 							},
 						},
-					},
+					}).patch_strategy("retainKeys"),
 				},
 				If(and(eq(target.clone(), "DaemonSet"), ne(s.get("type"), "Recreate"))) => obj! {
-					Doc("updateStrategy") => patch_strategy("retainKeys"),
-					"updateStrategy" => obj! {
+					"updateStrategy" => marked(obj! {
 						"type" => s.get("type"),
 						If(eq(s.get("type"), "RollingUpdate")) => obj! {
 							"rollingUpdate" => obj! {
@@ -81,7 +76,7 @@ pub fn k8s_update_strategy() -> String {
 								"maxUnavailable" => rolling_.get("maxUnavailable"),
 							},
 						},
-					},
+					}).patch_strategy("retainKeys"),
 				},
 			},
 		}.into(),

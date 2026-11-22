@@ -13,23 +13,16 @@ fun takeOver(): String = definePolicy(
 	helpers = obj(
 		// #RuleSelector picks the resources a rule of the resource policies applies to.
 		ruleSelector to obj(
-			Doc(optional("componentNames")) to usage("Select resources by component names"),
-			optional("componentNames") to listType(stringType),
-			Doc(optional("componentTypes")) to usage("Select resources by component types"),
-			optional("componentTypes") to listType(stringType),
-			Doc(optional("oamTypes")) to usage("Select resources by oamTypes (COMPONENT or TRAIT)"),
-			optional("oamTypes") to listType(stringType),
-			Doc(optional("traitTypes")) to usage("Select resources by trait types"),
-			optional("traitTypes") to listType(stringType),
-			Doc(optional("resourceTypes")) to usage("Select resources by resource types (like Deployment)"),
-			optional("resourceTypes") to listType(stringType),
-			Doc(optional("resourceNames")) to usage("Select resources by their names"),
-			optional("resourceNames") to listType(stringType),
+			optional("componentNames") to marked(listType(stringType)).usage("Select resources by component names"),
+			optional("componentTypes") to marked(listType(stringType)).usage("Select resources by component types"),
+			optional("oamTypes") to marked(listType(stringType)).usage("Select resources by oamTypes (COMPONENT or TRAIT)"),
+			optional("traitTypes") to marked(listType(stringType)).usage("Select resources by trait types"),
+			optional("resourceTypes") to marked(listType(stringType)).usage("Select resources by resource types (like Deployment)"),
+			optional("resourceNames") to marked(listType(stringType)).usage("Select resources by their names"),
 		),
 		// #SelectorRule is a rule that is only its selector.
 		selectorRule to obj(
-			Doc("selector") to usage("Specify how to select the targets of the rule"),
-			"selector" to ruleSelector,
+			"selector" to marked(ruleSelector).usage("Specify how to select the targets of the rule"),
 		),
 		// SelectorRules is a policy whose rules are only selectors.
 		Let("SelectorRules") to policySchema.with(obj(

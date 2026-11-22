@@ -62,8 +62,7 @@ func Hostalias() ([]byte, error) {
 			{"spec", sdk.Obj{
 				{"template", sdk.Obj{
 					{"spec", sdk.Obj{
-						{sdk.Doc("hostAliases"), sdk.PatchStrategy("replace")},
-						{"hostAliases", sdk.Lists.Concat(sdk.Arr{
+						{"hostAliases", sdk.Marked(sdk.Lists.Concat(sdk.Arr{
 							sdk.Arr{
 								sdk.ListFor(existing, func(e sdk.Dyn) any {
 									return sdk.Obj{
@@ -99,7 +98,7 @@ func Hostalias() ([]byte, error) {
 									})
 								}),
 							},
-						})},
+						})).PatchStrategy("replace")},
 					}},
 				}},
 			}},

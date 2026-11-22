@@ -1,5 +1,5 @@
 // expose, generated from its CUE by structured.GenerateSDK.
-import { add, and, at, context, decl, Doc, eq, field, firstOf, fmt, hidden, If, intType, labelAppComponent, Let, listFor, listType, local, mapType, ne, oneOf, onlyIf, optional, or, orElse, paramOf, paramRefs, stringType, t, usage } from "../../ts/typed";
+import { add, and, at, context, decl, eq, field, firstOf, fmt, hidden, If, intType, labelAppComponent, Let, listFor, listType, local, mapType, marked, ne, oneOf, onlyIf, optional, or, orElse, paramOf, paramRefs, stringType, t } from "../../ts/typed";
 import { defineTrait } from "../../ts/roles";
 import { service } from "../../ts/kinds";
 import { strconv, strings } from "../../ts/stdlib";
@@ -22,14 +22,10 @@ console.log(defineTrait({
 	params: decl({
 		"port": t.list(t.int()).describe("Deprecated, the old way to specify the exposion ports").optional(),
 		"ports": paramOf(listType({
-	[Doc("port")]: usage("Number of port to expose on the pod's IP address"),
-	port: intType,
-	[Doc(optional("name"))]: usage("Name of the port"),
-	[optional("name")]: stringType,
-	[Doc("protocol")]: usage("Protocol for port. Must be UDP, TCP, or SCTP"),
-	protocol: oneOf("UDP", "SCTP").default("TCP"),
-	[Doc(optional("nodePort"))]: usage("exposed node port. Only Valid when exposeType is NodePort"),
-	[optional("nodePort")]: intType,
+	port: marked(intType).usage("Number of port to expose on the pod's IP address"),
+	[optional("name")]: marked(stringType).usage("Name of the port"),
+	protocol: marked(oneOf("UDP", "SCTP").default("TCP")).usage("Protocol for port. Must be UDP, TCP, or SCTP"),
+	[optional("nodePort")]: marked(intType).usage("exposed node port. Only Valid when exposeType is NodePort"),
 })).describe("Specify portsyou want customer traffic sent to").optional(),
 		"annotations": paramOf(mapType(stringType)).describe("Specify the annotations of the exposed service"),
 		"matchLabels": paramOf(mapType(stringType)).optional(),

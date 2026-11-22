@@ -34,8 +34,7 @@ func VelaConfig() ([]byte, error) {
 		Imports:     []string{"vela/velaconfig"},
 		Description: "Reads a KubeVela Config: its properties, the ConfigTemplate it satisfies, and references to the Secret and named objects that template produced. Output values are never returned, only their references. A Config marked sensitive is refused.",
 		Schema: sdk.Obj{
-			{sdk.Doc("properties"), sdk.Sensitive()},
-			{"properties", sdk.AnyType},
+			{"properties", sdk.Marked(sdk.AnyType).Sensitive()},
 			{"template", sdk.Obj{
 				{"name", sdk.StringType},
 				{sdk.Optional("namespace"), sdk.StringType},

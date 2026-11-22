@@ -1,8 +1,7 @@
 """service-account, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, fmt, string
-from vela_definitions.define import (Doc, If, Let, add, context, decl, def_, enum_type, eq, gt, len_, list_for,
-                                     list_type, local, one_of, only_if, optional, param_of, param_refs, patch_strategy,
-                                     string_type, usage)
+from vela_definitions.define import (If, Let, add, context, decl, def_, enum_type, eq, gt, len_, list_for, list_type,
+                                     local, marked, one_of, only_if, optional, param_of, param_refs, string_type)
 from vela_definitions.roles import define_trait
 from vela_definitions.kinds import service_account
 
@@ -26,18 +25,12 @@ print(define_trait(
 	helpers={
 		# What one RBAC rule allows.
 		privileges: {
-			Doc("verbs"): usage("Specify the verbs to be allowed for the resource"),
-			"verbs": list_type(string_type),
-			Doc(optional("apiGroups")): usage("Specify the apiGroups of the resource"),
-			optional("apiGroups"): list_type(string_type),
-			Doc(optional("resources")): usage("Specify the resources to be allowed"),
-			optional("resources"): list_type(string_type),
-			Doc(optional("resourceNames")): usage("Specify the resourceNames to be allowed"),
-			optional("resourceNames"): list_type(string_type),
-			Doc(optional("nonResourceURLs")): usage("Specify the resource url to be allowed"),
-			optional("nonResourceURLs"): list_type(string_type),
-			Doc("scope"): usage("Specify the scope of the privileges, default to be namespace scope"),
-			"scope": one_of("cluster").default("namespace"),
+			"verbs": marked(list_type(string_type)).usage("Specify the verbs to be allowed for the resource"),
+			optional("apiGroups"): marked(list_type(string_type)).usage("Specify the apiGroups of the resource"),
+			optional("resources"): marked(list_type(string_type)).usage("Specify the resources to be allowed"),
+			optional("resourceNames"): marked(list_type(string_type)).usage("Specify the resourceNames to be allowed"),
+			optional("nonResourceURLs"): marked(list_type(string_type)).usage("Specify the resource url to be allowed"),
+			"scope": marked(one_of("cluster").default("namespace")).usage("Specify the scope of the privileges, default to be namespace scope"),
 		},
 		# A Role or ClusterRole granting the privileges given.
 		role: {
@@ -92,7 +85,15 @@ print(define_trait(
 		},
 	},
 	more={
-		Doc("patch"): patch_strategy("retainKeys"),
+		"patch": marked({
+			"spec": {
+				"template": {
+					"spec": {
+						"serviceAccountName": p.name,
+					},
+				},
+			},
+		}).patch_strategy("retainKeys"),
 		Let("account"): p.name,
 		Let("clusterName"): fmt("{}:{}", ctx.namespace, account_),
 		Let("granted"): one_of([]).default(p.privileges),
@@ -112,15 +113,6 @@ print(define_trait(
 		"create": boolean().describe("Specify whether to create new ServiceAccount or not").default(False),
 		"privileges": param_of(list_type(privileges)).describe("Specify the privileges of the ServiceAccount, if not empty, RoleBindings(ClusterRoleBindings) will be created").optional(),
 	}),
-	patch={
-		"spec": {
-			"template": {
-				"spec": {
-					"serviceAccountName": p.name,
-				},
-			},
-		},
-	},
 	outputs={
 		"service-account": {
 			"when": p.create,

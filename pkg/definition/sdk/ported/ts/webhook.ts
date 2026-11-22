@@ -1,5 +1,5 @@
 // webhook, generated from its CUE by structured.GenerateSDK.
-import { and, anyType, at, call, closed, context, decl, def, Doc, If, Let, local, objectType, oneOf, open, parameterSchema, paramOf, paramRefs, stringType, usage } from "../../ts/typed";
+import { and, anyType, at, call, closed, context, decl, def, If, Let, local, marked, objectType, oneOf, open, parameterSchema, paramOf, paramRefs, stringType } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
 import { application, secret } from "../../ts/kinds";
 import { base64, json } from "../../ts/stdlib";
@@ -28,10 +28,8 @@ console.log(defineWorkflowStep({
 	helpers: {
 		// #SecretRef names a key of a Secret in the step's namespace.
 		[secretRef]: {
-			[Doc("name")]: usage("name is the name of the secret"),
-			name: stringType,
-			[Doc("key")]: usage("key is the key in the secret"),
-			key: stringType,
+			name: marked(stringType).usage("name is the name of the secret"),
+			key: marked(stringType).usage("key is the key in the secret"),
 		},
 		// #Duration is a Go duration string, which the http provider bounds when the step runs.
 		[duration]: stringType.matches("^(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+$"),

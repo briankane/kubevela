@@ -30,32 +30,22 @@ func ResourceUpdate() ([]byte, error) {
 		Helpers: sdk.Obj{
 			// #RuleSelector picks the resources a rule of the resource policies applies to.
 			{ruleSelector, sdk.Obj{
-				{sdk.Doc(sdk.Optional("componentNames")), sdk.Usage("Select resources by component names")},
-				{sdk.Optional("componentNames"), sdk.ListType(sdk.StringType)},
-				{sdk.Doc(sdk.Optional("componentTypes")), sdk.Usage("Select resources by component types")},
-				{sdk.Optional("componentTypes"), sdk.ListType(sdk.StringType)},
-				{sdk.Doc(sdk.Optional("oamTypes")), sdk.Usage("Select resources by oamTypes (COMPONENT or TRAIT)")},
-				{sdk.Optional("oamTypes"), sdk.ListType(sdk.StringType)},
-				{sdk.Doc(sdk.Optional("traitTypes")), sdk.Usage("Select resources by trait types")},
-				{sdk.Optional("traitTypes"), sdk.ListType(sdk.StringType)},
-				{sdk.Doc(sdk.Optional("resourceTypes")), sdk.Usage("Select resources by resource types (like Deployment)")},
-				{sdk.Optional("resourceTypes"), sdk.ListType(sdk.StringType)},
-				{sdk.Doc(sdk.Optional("resourceNames")), sdk.Usage("Select resources by their names")},
-				{sdk.Optional("resourceNames"), sdk.ListType(sdk.StringType)},
+				{sdk.Optional("componentNames"), sdk.Marked(sdk.ListType(sdk.StringType)).Usage("Select resources by component names")},
+				{sdk.Optional("componentTypes"), sdk.Marked(sdk.ListType(sdk.StringType)).Usage("Select resources by component types")},
+				{sdk.Optional("oamTypes"), sdk.Marked(sdk.ListType(sdk.StringType)).Usage("Select resources by oamTypes (COMPONENT or TRAIT)")},
+				{sdk.Optional("traitTypes"), sdk.Marked(sdk.ListType(sdk.StringType)).Usage("Select resources by trait types")},
+				{sdk.Optional("resourceTypes"), sdk.Marked(sdk.ListType(sdk.StringType)).Usage("Select resources by resource types (like Deployment)")},
+				{sdk.Optional("resourceNames"), sdk.Marked(sdk.ListType(sdk.StringType)).Usage("Select resources by their names")},
 			}},
 		},
 		Description: "Configure the update strategy for selected resources.",
 		Params: sdk.Decl(sdk.Obj{
 			{"rules", sdk.ParamOf(sdk.ListType(sdk.Obj{
-				{sdk.Doc("selector"), sdk.Usage("Specify how to select the targets of the rule")},
-				{"selector", ruleSelector},
-				{sdk.Doc("strategy"), sdk.Usage("The update strategy for the target resources")},
-				{"strategy", sdk.Obj{
-					{sdk.Doc("op"), sdk.Usage("Specify the op for updating target resources")},
-					{"op", sdk.OneOf("replace").Default("patch")},
-					{sdk.Doc(sdk.Optional("recreateFields")), sdk.Usage("Specify which fields would trigger recreation when updated")},
-					{sdk.Optional("recreateFields"), sdk.ListType(sdk.StringType)},
-				}},
+				{"selector", sdk.Marked(ruleSelector).Usage("Specify how to select the targets of the rule")},
+				{"strategy", sdk.Marked(sdk.Obj{
+					{"op", sdk.Marked(sdk.OneOf("replace").Default("patch")).Usage("Specify the op for updating target resources")},
+					{sdk.Optional("recreateFields"), sdk.Marked(sdk.ListType(sdk.StringType)).Usage("Specify which fields would trigger recreation when updated")},
+				}).Usage("The update strategy for the target resources")},
 			})).Describe("Specify the list of rules to control resource update strategy at resource level.").Optional()},
 		}),
 	}.Publish()

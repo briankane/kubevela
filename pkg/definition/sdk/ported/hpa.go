@@ -94,22 +94,16 @@ func Hpa() ([]byte, error) {
 		PodDisruptive: false,
 		Params: sdk.Decl(sdk.Obj{
 			{"cpu", sdk.ParamOf(sdk.Obj{
-				{sdk.Doc("type"), sdk.Usage("Specify resource metrics in terms of percentage(\"Utilization\") or direct value(\"AverageValue\")")},
-				{"type", sdk.OneOf("AverageValue").Default("Utilization")},
-				{sdk.Doc("value"), sdk.Usage("Specify the value of CPU utilization or averageValue")},
-				{"value", sdk.IntType.Default(50)},
+				{"type", sdk.Marked(sdk.OneOf("AverageValue").Default("Utilization")).Usage("Specify resource metrics in terms of percentage(\"Utilization\") or direct value(\"AverageValue\")")},
+				{"value", sdk.Marked(sdk.IntType.Default(50)).Usage("Specify the value of CPU utilization or averageValue")},
 			})},
 			{"mem", sdk.ParamOf(sdk.Obj{
-				{sdk.Doc("type"), sdk.Usage("Specify resource metrics in terms of percentage(\"Utilization\") or direct value(\"AverageValue\")")},
-				{"type", sdk.OneOf("AverageValue").Default("Utilization")},
-				{sdk.Doc("value"), sdk.Usage("Specify  the value of MEM utilization or averageValue")},
-				{"value", sdk.IntType.Default(50)},
+				{"type", sdk.Marked(sdk.OneOf("AverageValue").Default("Utilization")).Usage("Specify resource metrics in terms of percentage(\"Utilization\") or direct value(\"AverageValue\")")},
+				{"value", sdk.Marked(sdk.IntType.Default(50)).Usage("Specify  the value of MEM utilization or averageValue")},
 			}).Optional()},
 			{"podCustomMetrics", sdk.ParamOf(sdk.ListType(sdk.Obj{
-				{sdk.Doc("name"), sdk.Usage("Specify name of custom metrics")},
-				{"name", sdk.StringType},
-				{sdk.Doc("value"), sdk.Usage("Specify target value of custom metrics")},
-				{"value", sdk.StringType},
+				{"name", sdk.Marked(sdk.StringType).Usage("Specify name of custom metrics")},
+				{"value", sdk.Marked(sdk.StringType).Usage("Specify target value of custom metrics")},
 			})).Describe("Specify custom metrics of pod type").Optional()},
 		}),
 		Outputs: sdk.Obj{

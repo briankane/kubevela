@@ -1,5 +1,5 @@
 // resource, generated from its CUE by structured.GenerateSDK.
-import { and, anyType, context, decl, def, Doc, firstOf, If, Let, listType, local, ne, not, numberType, oneOf, onlyIf, paramOf, paramRefs, patchKey, patchStrategy, stringType, traitSchema, usage } from "../../ts/typed";
+import { and, anyType, context, decl, def, firstOf, If, Let, listType, local, marked, ne, not, numberType, oneOf, onlyIf, paramOf, paramRefs, stringType, traitSchema } from "../../ts/typed";
 import { defineTrait } from "../../ts/roles";
 
 const p = paramRefs();
@@ -40,30 +40,26 @@ console.log(defineTrait({
 		[Let("both")]: {
 			resources: {
 				[If(and(and(and(c.isSet(), m.isSet()), req.isUnset()), lim.isUnset()))]: {
-					[Doc("requests")]: patchStrategy("retainKeys"),
-					requests: {
+					requests: marked({
 						cpu: c,
 						memory: m,
-					},
-					[Doc("limits")]: patchStrategy("retainKeys"),
-					limits: {
+					}).patchStrategy("retainKeys"),
+					limits: marked({
 						cpu: c,
 						memory: m,
-					},
+					}).patchStrategy("retainKeys"),
 				},
 				[If(req.isSet())]: {
-					[Doc("requests")]: patchStrategy("retainKeys"),
-					requests: {
+					requests: marked({
 						cpu: req.cpu,
 						memory: req.memory,
-					},
+					}).patchStrategy("retainKeys"),
 				},
 				[If(lim.isSet())]: {
-					[Doc("limits")]: patchStrategy("retainKeys"),
-					limits: {
+					limits: marked({
 						cpu: lim.cpu,
 						memory: lim.memory,
-					},
+					}).patchStrategy("retainKeys"),
 				},
 			},
 		},
@@ -75,12 +71,10 @@ console.log(defineTrait({
 		// retainKeys on a scalar replaces it in place, where a plain patch would conflict.
 		[Let("one")]: {
 			[If(c.isSet())]: {
-				[Doc("cpu")]: patchStrategy("retainKeys"),
-				cpu: c,
+				cpu: marked(c).patchStrategy("retainKeys"),
 			},
 			[If(m.isSet())]: {
-				[Doc("memory")]: patchStrategy("retainKeys"),
-				memory: m,
+				memory: marked(m).patchStrategy("retainKeys"),
 			},
 		},
 		[Let("content")]: firstOf(onlyIf(onlyOne, {
@@ -104,16 +98,12 @@ console.log(defineTrait({
 		"cpu": paramOf(oneOf(numberType, stringType).default(1)).describe("Specify the amount of cpu for requests and limits; set alone, memory is left as the workload sets it").optional(),
 		"memory": paramOf(oneOf(quantity).default("2048Mi")).describe("Specify the amount of memory for requests and limits; set alone, cpu is left as the workload sets it").optional(),
 		"requests": paramOf({
-	[Doc("cpu")]: usage("Specify the amount of cpu for requests"),
-	cpu: oneOf(numberType, stringType).default(1),
-	[Doc("memory")]: usage("Specify the amount of memory for requests"),
-	memory: oneOf(quantity).default("2048Mi"),
+	cpu: marked(oneOf(numberType, stringType).default(1)).usage("Specify the amount of cpu for requests"),
+	memory: marked(oneOf(quantity).default("2048Mi")).usage("Specify the amount of memory for requests"),
 }).describe("Specify the resources in requests").optional(),
 		"limits": paramOf({
-	[Doc("cpu")]: usage("Specify the amount of cpu for limits"),
-	cpu: oneOf(numberType, stringType).default(1),
-	[Doc("memory")]: usage("Specify the amount of memory for limits"),
-	memory: oneOf(quantity).default("2048Mi"),
+	cpu: marked(oneOf(numberType, stringType).default(1)).usage("Specify the amount of cpu for limits"),
+	memory: marked(oneOf(quantity).default("2048Mi")).usage("Specify the amount of memory for limits"),
 }).describe("Specify the resources in limits").optional(),
 	}),
 	patch: {
@@ -122,10 +112,9 @@ console.log(defineTrait({
 				spec: {
 					template: {
 						spec: {
-							[Doc("containers")]: patchKey("name"),
-							containers: [
+							containers: marked([
 								content,
-							],
+							]).patchKey("name"),
 						},
 					},
 				},
@@ -136,10 +125,9 @@ console.log(defineTrait({
 						spec: {
 							template: {
 								spec: {
-									[Doc("containers")]: patchKey("name"),
-									containers: [
+									containers: marked([
 										content,
-									],
+									]).patchKey("name"),
 								},
 							},
 						},

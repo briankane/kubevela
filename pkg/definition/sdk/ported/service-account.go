@@ -41,18 +41,12 @@ func ServiceAccount() ([]byte, error) {
 		Helpers: sdk.Obj{
 			// What one RBAC rule allows.
 			{privileges, sdk.Obj{
-				{sdk.Doc("verbs"), sdk.Usage("Specify the verbs to be allowed for the resource")},
-				{"verbs", sdk.ListType(sdk.StringType)},
-				{sdk.Doc(sdk.Optional("apiGroups")), sdk.Usage("Specify the apiGroups of the resource")},
-				{sdk.Optional("apiGroups"), sdk.ListType(sdk.StringType)},
-				{sdk.Doc(sdk.Optional("resources")), sdk.Usage("Specify the resources to be allowed")},
-				{sdk.Optional("resources"), sdk.ListType(sdk.StringType)},
-				{sdk.Doc(sdk.Optional("resourceNames")), sdk.Usage("Specify the resourceNames to be allowed")},
-				{sdk.Optional("resourceNames"), sdk.ListType(sdk.StringType)},
-				{sdk.Doc(sdk.Optional("nonResourceURLs")), sdk.Usage("Specify the resource url to be allowed")},
-				{sdk.Optional("nonResourceURLs"), sdk.ListType(sdk.StringType)},
-				{sdk.Doc("scope"), sdk.Usage("Specify the scope of the privileges, default to be namespace scope")},
-				{"scope", sdk.OneOf("cluster").Default("namespace")},
+				{"verbs", sdk.Marked(sdk.ListType(sdk.StringType)).Usage("Specify the verbs to be allowed for the resource")},
+				{sdk.Optional("apiGroups"), sdk.Marked(sdk.ListType(sdk.StringType)).Usage("Specify the apiGroups of the resource")},
+				{sdk.Optional("resources"), sdk.Marked(sdk.ListType(sdk.StringType)).Usage("Specify the resources to be allowed")},
+				{sdk.Optional("resourceNames"), sdk.Marked(sdk.ListType(sdk.StringType)).Usage("Specify the resourceNames to be allowed")},
+				{sdk.Optional("nonResourceURLs"), sdk.Marked(sdk.ListType(sdk.StringType)).Usage("Specify the resource url to be allowed")},
+				{"scope", sdk.Marked(sdk.OneOf("cluster").Default("namespace")).Usage("Specify the scope of the privileges, default to be namespace scope")},
 			}},
 			// A Role or ClusterRole granting the privileges given.
 			{role, sdk.Obj{
@@ -109,7 +103,15 @@ func ServiceAccount() ([]byte, error) {
 			}},
 		},
 		More: sdk.Obj{
-			{sdk.Doc("patch"), sdk.PatchStrategy("retainKeys")},
+			{"patch", sdk.Marked(sdk.Obj{
+				{"spec", sdk.Obj{
+					{"template", sdk.Obj{
+						{"spec", sdk.Obj{
+							{"serviceAccountName", sdk.P("name")},
+						}},
+					}},
+				}},
+			}).PatchStrategy("retainKeys")},
 			{sdk.Let("account"), sdk.P("name")},
 			{sdk.Let("clusterName"), sdk.Fmt("%v:%v", ctx.Get("namespace"), account_)},
 			{sdk.Let("granted"), sdk.OneOf(sdk.Arr{}).Default(sdk.P("privileges"))},
@@ -133,15 +135,6 @@ func ServiceAccount() ([]byte, error) {
 			{"create", sdk.Bool().Describe("Specify whether to create new ServiceAccount or not").Default(false)},
 			{"privileges", sdk.ParamOf(sdk.ListType(privileges)).Describe("Specify the privileges of the ServiceAccount, if not empty, RoleBindings(ClusterRoleBindings) will be created").Optional()},
 		}),
-		Patch: sdk.Obj{
-			{"spec", sdk.Obj{
-				{"template", sdk.Obj{
-					{"spec", sdk.Obj{
-						{"serviceAccountName", sdk.P("name")},
-					}},
-				}},
-			}},
-		},
 		Outputs: sdk.Obj{
 			{"service-account", sdk.Obj{
 				{"when", sdk.P("create")},

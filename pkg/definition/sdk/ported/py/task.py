@@ -1,8 +1,8 @@
 """task, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import enum, fmt, integer, list_of, string
-from vela_definitions.define import (Doc, If, LABEL_APP_COMPONENT, LABEL_APP_NAME, Let, context, decl, def_, eq,
-                                     int_type, list_for, list_type, local, map_type, one_of, optional, or_else,
-                                     param_of, param_refs, spread, string_type, usage)
+from vela_definitions.define import (If, LABEL_APP_COMPONENT, LABEL_APP_NAME, Let, context, decl, def_, eq, int_type,
+                                     list_for, list_type, local, map_type, marked, one_of, optional, or_else, param_of,
+                                     param_refs, spread, string_type)
 from vela_definitions.roles import define_component
 from vela_definitions.kinds import job
 
@@ -19,37 +19,25 @@ print(define_component(
 	"task",
 	helpers={
 		healthProbe: {
-			Doc(optional("exec")): usage("Instructions for assessing container health by executing a command. Either this attribute or the httpGet attribute or the tcpSocket attribute MUST be specified. This attribute is mutually exclusive with both the httpGet attribute and the tcpSocket attribute."),
-			optional("exec"): {
-				Doc("command"): usage("A command to be executed inside the container to assess its health. Each space delimited token of the command is a separate array element. Commands exiting 0 are considered to be successful probes, whilst all other exit codes are considered failures."),
-				"command": list_type(string_type),
-			},
-			Doc(optional("httpGet")): usage("Instructions for assessing container health by executing an HTTP GET request. Either this attribute or the exec attribute or the tcpSocket attribute MUST be specified. This attribute is mutually exclusive with both the exec attribute and the tcpSocket attribute."),
-			optional("httpGet"): {
-				Doc("path"): usage("The endpoint, relative to the port, to which the HTTP GET request should be directed."),
-				"path": string_type,
-				Doc("port"): usage("The TCP socket within the container to which the HTTP GET request should be directed."),
-				"port": int_type,
+			optional("exec"): marked({
+				"command": marked(list_type(string_type)).usage("A command to be executed inside the container to assess its health. Each space delimited token of the command is a separate array element. Commands exiting 0 are considered to be successful probes, whilst all other exit codes are considered failures."),
+			}).usage("Instructions for assessing container health by executing a command. Either this attribute or the httpGet attribute or the tcpSocket attribute MUST be specified. This attribute is mutually exclusive with both the httpGet attribute and the tcpSocket attribute."),
+			optional("httpGet"): marked({
+				"path": marked(string_type).usage("The endpoint, relative to the port, to which the HTTP GET request should be directed."),
+				"port": marked(int_type).usage("The TCP socket within the container to which the HTTP GET request should be directed."),
 				optional("httpHeaders"): list_type({
 					"name": string_type,
 					"value": string_type,
 				}),
-			},
-			Doc(optional("tcpSocket")): usage("Instructions for assessing container health by probing a TCP socket. Either this attribute or the exec attribute or the httpGet attribute MUST be specified. This attribute is mutually exclusive with both the exec attribute and the httpGet attribute."),
-			optional("tcpSocket"): {
-				Doc("port"): usage("The TCP socket within the container that should be probed to assess container health."),
-				"port": int_type,
-			},
-			Doc("initialDelaySeconds"): usage("Number of seconds after the container is started before the first probe is initiated."),
-			"initialDelaySeconds": int_type.default(0),
-			Doc("periodSeconds"): usage("How often, in seconds, to execute the probe."),
-			"periodSeconds": int_type.default(10),
-			Doc("timeoutSeconds"): usage("Number of seconds after which the probe times out."),
-			"timeoutSeconds": int_type.default(1),
-			Doc("successThreshold"): usage("Minimum consecutive successes for the probe to be considered successful after having failed."),
-			"successThreshold": int_type.default(1),
-			Doc("failureThreshold"): usage("Number of consecutive failures required to determine the container is not alive (liveness probe) or not ready (readiness probe)."),
-			"failureThreshold": int_type.default(3),
+			}).usage("Instructions for assessing container health by executing an HTTP GET request. Either this attribute or the exec attribute or the tcpSocket attribute MUST be specified. This attribute is mutually exclusive with both the exec attribute and the tcpSocket attribute."),
+			optional("tcpSocket"): marked({
+				"port": marked(int_type).usage("The TCP socket within the container that should be probed to assess container health."),
+			}).usage("Instructions for assessing container health by probing a TCP socket. Either this attribute or the exec attribute or the httpGet attribute MUST be specified. This attribute is mutually exclusive with both the exec attribute and the httpGet attribute."),
+			"initialDelaySeconds": marked(int_type.default(0)).usage("Number of seconds after the container is started before the first probe is initiated."),
+			"periodSeconds": marked(int_type.default(10)).usage("How often, in seconds, to execute the probe."),
+			"timeoutSeconds": marked(int_type.default(1)).usage("Number of seconds after which the probe times out."),
+			"successThreshold": marked(int_type.default(1)).usage("Minimum consecutive successes for the probe to be considered successful after having failed."),
+			"failureThreshold": marked(int_type.default(3)).usage("Number of consecutive failures required to determine the container is not alive (liveness probe) or not ready (readiness probe)."),
 		},
 	},
 	description="Describes jobs that run code or a script to completion.",
@@ -63,35 +51,25 @@ print(define_component(
 		"restart": string().describe("Define the job restart policy, the value can only be Never or OnFailure. By default, it's Never.").default("Never"),
 		"cmd": list_of(string()).describe("Commands to run in the container").optional(),
 		"env": param_of(list_type({
-	Doc("name"): usage("Environment variable name"),
-	"name": string_type,
-	Doc(optional("value")): usage("The value of the environment variable"),
-	optional("value"): string_type,
-	Doc(optional("valueFrom")): usage("Specifies a source the value of this var should come from"),
-	optional("valueFrom"): {
-		Doc(optional("secretKeyRef")): usage("Selects a key of a secret in the pod's namespace"),
-		optional("secretKeyRef"): {
-			Doc("name"): usage("The name of the secret in the pod's namespace to select from"),
-			"name": string_type,
-			Doc("key"): usage("The key of the secret to select from. Must be a valid secret key"),
-			"key": string_type,
-		},
-		Doc(optional("configMapKeyRef")): usage("Selects a key of a config map in the pod's namespace"),
-		optional("configMapKeyRef"): {
-			Doc("name"): usage("The name of the config map in the pod's namespace to select from"),
-			"name": string_type,
-			Doc("key"): usage("The key of the config map to select from. Must be a valid secret key"),
-			"key": string_type,
-		},
-	},
+	"name": marked(string_type).usage("Environment variable name"),
+	optional("value"): marked(string_type).usage("The value of the environment variable"),
+	optional("valueFrom"): marked({
+		optional("secretKeyRef"): marked({
+			"name": marked(string_type).usage("The name of the secret in the pod's namespace to select from"),
+			"key": marked(string_type).usage("The key of the secret to select from. Must be a valid secret key"),
+		}).usage("Selects a key of a secret in the pod's namespace"),
+		optional("configMapKeyRef"): marked({
+			"name": marked(string_type).usage("The name of the config map in the pod's namespace to select from"),
+			"key": marked(string_type).usage("The key of the config map to select from. Must be a valid secret key"),
+		}).usage("Selects a key of a config map in the pod's namespace"),
+	}).usage("Specifies a source the value of this var should come from"),
 })).describe("Define arguments by using environment variables").optional(),
 		"cpu": string().describe("Number of CPU units for the service, like `0.5` (0.5 CPU core), `1` (1 CPU core)").optional(),
 		"memory": string().describe("Specifies the attributes of the memory resource required for the container.").optional(),
 		"volumes": param_of(list_type({
 	"name": string_type,
 	"mountPath": string_type,
-	Doc("type"): usage("Specify volume type, options: \"pvc\",\"configMap\",\"secret\",\"emptyDir\", default to emptyDir"),
-	"type": one_of("pvc", "configMap", "secret").default("emptyDir"),
+	"type": marked(one_of("pvc", "configMap", "secret").default("emptyDir")).usage("Specify volume type, options: \"pvc\",\"configMap\",\"secret\",\"emptyDir\", default to emptyDir"),
 	If(eq(type, "pvc")): {
 		"claimName": string_type,
 	},

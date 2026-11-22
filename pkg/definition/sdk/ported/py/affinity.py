@@ -1,9 +1,9 @@
 """affinity, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import fmt, string
-from vela_definitions.define import (Doc, If, Let, and_, any_type, at, context, decl, def_, enum_type, eq, field,
-                                     int_type, key, list_for, list_type, local, map_type, ne, not_, obj_for, obj_for_kv,
-                                     object_type, one_of, only_if, optional, or_, param_of, param_refs, patch_strategy,
-                                     spread, string_type, usage)
+from vela_definitions.define import (If, Let, and_, any_type, at, context, decl, def_, enum_type, eq, field, int_type,
+                                     key, list_for, list_type, local, map_type, marked, ne, not_, obj_for, obj_for_kv,
+                                     object_type, one_of, only_if, optional, or_, param_of, param_refs, spread,
+                                     string_type)
 from vela_definitions.roles import define_trait
 from vela_definitions.stdlib import list_, strings
 
@@ -303,8 +303,72 @@ print(define_trait(
 					},
 				}),
 		},
-		Doc("patch"): patch_strategy("jsonMergePatch"),
-		Doc("patchOutputs"): patch_strategy("jsonMergePatch"),
+		# Trait fields overlay chart values / prior specs (author intent wins).
+		"patch": marked({
+			If(and_(ctx.output.spec.is_set(), ctx.output.spec.template.is_set())): {
+				"spec": {
+					"template": {
+						"spec": podSpec,
+					},
+				},
+			},
+			If(and_(and_(and_(ctx.output.spec.is_set(), ctx.output.spec.jobTemplate.is_set()), ctx.output.spec.jobTemplate.spec.is_set()), ctx.output.spec.jobTemplate.spec.template.is_set())): {
+				"spec": {
+					"jobTemplate": {
+						"spec": {
+							"template": {
+								"spec": podSpec,
+							},
+						},
+					},
+				},
+			},
+			If(and_(and_(eq(ctx.output.kind, "Application"), ctx.output.spec.is_set()), ctx.output.spec.components.is_set())): {
+				"spec": {
+					"components": field(scheduleAppComponents.with_({
+						"components": ctx.output.spec.components,
+					}), "out"),
+				},
+			},
+		}).patch_strategy("jsonMergePatch"),
+		# Overlay the same fields onto every auxiliary that has a pod template
+		# (helmchart chart resources, CronJobs) and onto Application auxiliaries (rare).
+		# Named keys must match context.outputs.
+		"patchOutputs": marked({
+			**spread(obj_for_kv(ctx.outputs, lambda name, o: {
+					If(and_(o.spec.is_set(), o.spec.template.is_set())): {
+						key(name): {
+							"spec": {
+								"template": {
+									"spec": podSpec,
+								},
+							},
+						},
+					},
+					If(and_(and_(and_(o.spec.is_set(), o.spec.jobTemplate.is_set()), o.spec.jobTemplate.spec.is_set()), o.spec.jobTemplate.spec.template.is_set())): {
+						key(name): {
+							"spec": {
+								"jobTemplate": {
+									"spec": {
+										"template": {
+											"spec": podSpec,
+										},
+									},
+								},
+							},
+						},
+					},
+					If(and_(and_(eq(o.kind, "Application"), o.spec.is_set()), o.spec.components.is_set())): {
+						key(name): {
+							"spec": {
+								"components": field(scheduleAppComponents.with_({
+									"components": o.spec.components,
+								}), "out"),
+							},
+						},
+					},
+				})),
+		}).patch_strategy("jsonMergePatch"),
 	},
 	description="Universal pod scheduling trait (nodeSelector, affinity, tolerations, …). Patches workloads with spec.template, helmchart chart resources, and when the component output is an Application (type: addon / type: module) upserts itself onto that Application's components and overlays auxiliary controller Deployments. Trait fields overlay any values already present.",
 	labels={
@@ -334,88 +398,19 @@ print(define_trait(
 	optional("operator"): one_of("Exists").default("equal"),
 	optional("value"): string_type,
 	optional("effect"): enum_type("NoSchedule", "PreferNoSchedule", "NoExecute"),
-	Doc(optional("tolerationSeconds")): usage("Specify the period of time the toleration"),
-	optional("tolerationSeconds"): int_type,
+	optional("tolerationSeconds"): marked(int_type).usage("Specify the period of time the toleration"),
 })).describe("Standard Kubernetes tolerations; overlays any existing tolerations").optional(),
 		"schedulerName": string().describe("Name of the scheduler to use").optional(),
 		"priorityClassName": string().describe("PriorityClass name for the pod").optional(),
 		"topologySpreadConstraints": param_of(list_type({
-	Doc("maxSkew"): "Kubernetes rejects maxSkew \u003c 1",
-	"maxSkew": int_type.min(1),
+	"maxSkew": marked(int_type.min(1)).comment("Kubernetes rejects maxSkew \u003c 1"),
 	"topologyKey": string_type,
 	"whenUnsatisfiable": one_of("ScheduleAnyway").default("DoNotSchedule"),
 	optional("labelSelector"): labelSelector,
-	Doc(optional("minDomains")): "Kubernetes rejects minDomains \u003c 1; only meaningful with DoNotSchedule",
-	optional("minDomains"): int_type.min(1),
+	optional("minDomains"): marked(int_type.min(1)).comment("Kubernetes rejects minDomains \u003c 1; only meaningful with DoNotSchedule"),
 	optional("matchLabelKeys"): list_type(string_type),
 	optional("nodeAffinityPolicy"): one_of("Ignore").default("Honor"),
 	optional("nodeTaintsPolicy"): one_of("Ignore").default("Honor"),
 })).describe("Standard Kubernetes topologySpreadConstraints; overlays any existing constraints").optional(),
 	}),
-	# Trait fields overlay chart values / prior specs (author intent wins).
-	patch={
-		If(and_(ctx.output.spec.is_set(), ctx.output.spec.template.is_set())): {
-			"spec": {
-				"template": {
-					"spec": podSpec,
-				},
-			},
-		},
-		If(and_(and_(and_(ctx.output.spec.is_set(), ctx.output.spec.jobTemplate.is_set()), ctx.output.spec.jobTemplate.spec.is_set()), ctx.output.spec.jobTemplate.spec.template.is_set())): {
-			"spec": {
-				"jobTemplate": {
-					"spec": {
-						"template": {
-							"spec": podSpec,
-						},
-					},
-				},
-			},
-		},
-		If(and_(and_(eq(ctx.output.kind, "Application"), ctx.output.spec.is_set()), ctx.output.spec.components.is_set())): {
-			"spec": {
-				"components": field(scheduleAppComponents.with_({
-					"components": ctx.output.spec.components,
-				}), "out"),
-			},
-		},
-	},
-	# Overlay the same fields onto every auxiliary that has a pod template
-	# (helmchart chart resources, CronJobs) and onto Application auxiliaries (rare).
-	# Named keys must match context.outputs.
-	patchOutputs={
-		**spread(obj_for_kv(ctx.outputs, lambda name, o: {
-				If(and_(o.spec.is_set(), o.spec.template.is_set())): {
-					key(name): {
-						"spec": {
-							"template": {
-								"spec": podSpec,
-							},
-						},
-					},
-				},
-				If(and_(and_(and_(o.spec.is_set(), o.spec.jobTemplate.is_set()), o.spec.jobTemplate.spec.is_set()), o.spec.jobTemplate.spec.template.is_set())): {
-					key(name): {
-						"spec": {
-							"jobTemplate": {
-								"spec": {
-									"template": {
-										"spec": podSpec,
-									},
-								},
-							},
-						},
-					},
-				},
-				If(and_(and_(eq(o.kind, "Application"), o.spec.is_set()), o.spec.components.is_set())): {
-					key(name): {
-						"spec": {
-							"components": field(scheduleAppComponents.with_({
-								"components": o.spec.components,
-							}), "out"),
-						},
-					},
-				},
-			})),
-	},
 ))

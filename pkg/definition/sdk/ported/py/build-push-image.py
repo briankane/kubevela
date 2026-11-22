@@ -1,7 +1,7 @@
 """build-push-image, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import enum, fmt, list_of, string
-from vela_definitions.define import (Doc, If, Let, all_of, call, context, decl, def_, eq, list_for, local, one_of,
-                                     only_if, optional, param_of, param_refs, string_type, usage)
+from vela_definitions.define import (If, Let, all_of, call, context, decl, def_, eq, list_for, local, marked, one_of,
+                                     only_if, optional, param_of, param_refs, string_type)
 from vela_definitions.roles import define_workflow_step
 from vela_definitions.kinds import pod
 from vela_definitions.stdlib import strings
@@ -39,20 +39,14 @@ print(define_workflow_step(
 		"platform": string().describe("Specify the platform to build").optional(),
 		"buildArgs": list_of(string()).describe("Specify the build args").optional(),
 		"credentials": param_of({
-	Doc(optional("git")): usage("Specify the credentials to access git"),
-	optional("git"): {
-		Doc("name"): usage("Specify the secret name"),
-		"name": string_type,
-		Doc("key"): usage("Specify the secret key"),
-		"key": string_type,
-	},
-	Doc(optional("image")): usage("Specify the credentials to access image registry"),
-	optional("image"): {
-		Doc("name"): usage("Specify the secret name"),
-		"name": string_type,
-		Doc("key"): usage("Specify the secret key"),
-		"key": string_type.default(".dockerconfigjson"),
-	},
+	optional("git"): marked({
+		"name": marked(string_type).usage("Specify the secret name"),
+		"key": marked(string_type).usage("Specify the secret key"),
+	}).usage("Specify the credentials to access git"),
+	optional("image"): marked({
+		"name": marked(string_type).usage("Specify the secret name"),
+		"key": marked(string_type.default(".dockerconfigjson")).usage("Specify the secret key"),
+	}).usage("Specify the credentials to access image registry"),
 }).describe("Specify the credentials to access git and image registry").optional(),
 		"verbosity": enum("panic", "fatal", "error", "warn", "debug", "trace", "info").describe("Specify the verbosity level").default("info"),
 	}),

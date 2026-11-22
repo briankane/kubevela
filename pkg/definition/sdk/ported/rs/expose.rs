@@ -18,14 +18,10 @@ pub fn expose() -> String {
 		params: decl(obj! {
 			"port" => t::list(t::int()).describe("Deprecated, the old way to specify the exposion ports").optional(),
 			"ports" => param_of(list_type(obj! {
-			Doc("port") => usage("Number of port to expose on the pod's IP address"),
-			"port" => int_type(),
-			Doc(optional("name")) => usage("Name of the port"),
-			optional("name") => string_type(),
-			Doc("protocol") => usage("Protocol for port. Must be UDP, TCP, or SCTP"),
-			"protocol" => one_of!("UDP", "SCTP").default("TCP"),
-			Doc(optional("nodePort")) => usage("exposed node port. Only Valid when exposeType is NodePort"),
-			optional("nodePort") => int_type(),
+			"port" => marked(int_type()).usage("Number of port to expose on the pod's IP address"),
+			optional("name") => marked(string_type()).usage("Name of the port"),
+			"protocol" => marked(one_of!("UDP", "SCTP").default("TCP")).usage("Protocol for port. Must be UDP, TCP, or SCTP"),
+			optional("nodePort") => marked(int_type()).usage("exposed node port. Only Valid when exposeType is NodePort"),
 		})).describe("Specify portsyou want customer traffic sent to").optional(),
 			"annotations" => param_of(map_type(string_type())).describe("Specify the annotations of the exposed service"),
 			"matchLabels" => param_of(map_type(string_type())).optional(),

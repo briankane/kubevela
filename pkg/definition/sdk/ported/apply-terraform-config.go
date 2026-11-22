@@ -43,13 +43,10 @@ func ApplyTerraformConfig() ([]byte, error) {
 		Category:    "Terraform",
 		Params: sdk.Decl(sdk.Obj{
 			{"source", sdk.ParamOf(sdk.OneOf(sdk.Closed(sdk.Obj{
-				{sdk.Doc("hcl"), sdk.Usage("directly specify the hcl of the terraform configuration")},
-				{"hcl", sdk.StringType},
+				{"hcl", sdk.Marked(sdk.StringType).Usage("directly specify the hcl of the terraform configuration")},
 			}), sdk.Closed(sdk.Obj{
-				{sdk.Doc("remote"), sdk.Usage("specify the remote url of the terraform configuration")},
-				{"remote", sdk.StringType.Default("https://github.com/kubevela-contrib/terraform-modules.git")},
-				{sdk.Doc(sdk.Optional("path")), sdk.Usage("specify the path of the terraform configuration")},
-				{sdk.Optional("path"), sdk.StringType},
+				{"remote", sdk.Marked(sdk.StringType.Default("https://github.com/kubevela-contrib/terraform-modules.git")).Usage("specify the remote url of the terraform configuration")},
+				{sdk.Optional("path"), sdk.Marked(sdk.StringType).Usage("specify the path of the terraform configuration")},
 			}))).Describe("specify the source of the terraform configuration")},
 			{"deleteResource", sdk.Bool().Describe("whether to delete resource").Default(true)},
 			{"variable", sdk.ParamOf(sdk.ObjectType).Describe("the variable in the configuration")},

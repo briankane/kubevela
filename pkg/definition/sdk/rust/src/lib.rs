@@ -55,6 +55,8 @@ pub enum Value {
     Loop(bool, Vec<String>, Box<Value>),
     /// A clause carrying on a loop: a let, or a further for.
     Carried(String, Box<Value>),
+    /// A field's value with the field's doc comment.
+    Noted(String, Box<Value>),
 }
 
 /// IntoValue is anything with a document form.
@@ -527,11 +529,6 @@ pub fn Let(name: &str) -> String {
     format!("$let {name}")
 }
 
-/// Doc is the key of a field's doc comment, such as +patchKey=name.
-pub fn Doc(field: impl AsRef<str>) -> String {
-    format!("$doc {}", field.as_ref())
-}
-
 /// eq and ne compare any two values.
 pub fn eq(a: impl IntoValue, b: impl IntoValue) -> Cue {
     Cue(format!("({} == {})", cue_of(a), cue_of(b)))
@@ -892,7 +889,7 @@ pub(crate) fn selector(path: &str, key: &str) -> String {
 pub(crate) fn cue_of(v: impl IntoValue) -> String {
     match v.into_value() {
         Value::Cue(s) => s,
-        Value::When(_, inner) => cue_of(*inner),
+        Value::When(_, inner) | Value::Noted(_, inner) => cue_of(*inner),
         Value::List(xs) => {
             // A list holding a loop or a conditional element is a document.
             let loops = xs.iter().any(|x| matches!(x, Value::Loop(..) | Value::When(..) | Value::Carried(..)));
@@ -937,7 +934,7 @@ pub fn to_json(v: &Value) -> String {
         Value::Float(f) => f.to_string(),
         Value::Str(s) => quote(s),
         Value::Cue(s) => format!("{{\"$cue\":{}}}", quote(s)),
-        Value::When(_, inner) => to_json(inner),
+        Value::When(_, inner) | Value::Noted(_, inner) => to_json(inner),
         Value::Loop(true, clauses, body) => format!("{{{}:{}}}", quote(&format!("${}", clauses.join(" "))), to_json(body)),
         Value::Loop(false, ..) | Value::Carried(..) => format!("[{}]", to_json(&list_element(v))),
         Value::List(xs) => format!("[{}]", xs.iter().map(|x| to_json(&list_element(x))).collect::<Vec<_>>().join(",")),
@@ -945,9 +942,13 @@ pub fn to_json(v: &Value) -> String {
         Value::Obj(fs) => format!(
             "{{{}}}",
             fs.iter()
-                .map(|(k, x)| match x {
-                    Value::When(c, inner) => format!("{}:{{{}:{}}}", quote(&format!("$if {c}")), quote(k), to_json(inner)),
-                    x => format!("{}:{}", quote(k), to_json(x)),
+                .flat_map(|(k, x)| match x {
+                    Value::Noted(doc, inner) => vec![(format!("$doc {k}"), Value::Str(doc.clone())), (k.clone(), (**inner).clone())],
+                    x => vec![(k.clone(), x.clone())],
+                })
+                .map(|(k, x)| match &x {
+                    Value::When(c, inner) => format!("{}:{{{}:{}}}", quote(&format!("$if {c}")), quote(&k), to_json(inner)),
+                    x => format!("{}:{}", quote(&k), to_json(x)),
                 })
                 .collect::<Vec<_>>()
                 .join(",")
@@ -1156,25 +1157,46 @@ pub fn required(name: &str) -> String {
     format!("{name}!")
 }
 
-/// usage, patch_key, patch_strategy and sensitive are a field's markers, the
-/// value of its Doc key; markers! joins several.
-pub fn usage(text: &str) -> String {
-    format!("+usage={text}")
-}
-pub fn patch_key(key: &str) -> String {
-    format!("+patchKey={key}")
-}
-pub fn patch_strategy(s: &str) -> String {
-    format!("+patchStrategy={s}")
-}
-pub fn sensitive() -> String {
-    "+sensitive".to_string()
+/// Marked is a field's value with the field's markers and comments, as
+/// marked builds it.
+#[derive(Clone, Debug)]
+pub struct Marked {
+    value: Value,
+    lines: Vec<String>,
 }
 
-/// markers! is several markers for one field.
-#[macro_export]
-macro_rules! markers {
-    ($($m:expr),* $(,)?) => {
-        [$($m),*].join("\n")
-    };
+/// marked is v as a field's value, with the field's markers added by
+/// Marked's methods: marked(env).patch_key("name").
+pub fn marked(v: impl IntoValue) -> Marked {
+    Marked { value: v.into_value(), lines: Vec::new() }
+}
+
+impl Marked {
+    fn line(mut self, l: String) -> Marked {
+        self.lines.push(l);
+        self
+    }
+    /// usage, patch_key, patch_strategy and sensitive add the field's markers.
+    pub fn usage(self, text: &str) -> Marked {
+        self.line(format!("+usage={text}"))
+    }
+    pub fn patch_key(self, key: &str) -> Marked {
+        self.line(format!("+patchKey={key}"))
+    }
+    pub fn patch_strategy(self, s: &str) -> Marked {
+        self.line(format!("+patchStrategy={s}"))
+    }
+    pub fn sensitive(self) -> Marked {
+        self.line("+sensitive".to_string())
+    }
+    /// comment adds text to the field's doc comment.
+    pub fn comment(self, text: &str) -> Marked {
+        self.line(text.to_string())
+    }
+}
+
+impl IntoValue for Marked {
+    fn into_value(self) -> Value {
+        Value::Noted(self.lines.join("\n"), Box::new(self.value))
+    }
 }

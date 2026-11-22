@@ -61,17 +61,14 @@ func K8sUpdateStrategy() ([]byte, error) {
 			{"targetAPIVersion", sdk.String().Describe("Specify the apiVersion of target").Default("apps/v1")},
 			{"targetKind", sdk.Enum("Deployment", "StatefulSet", "DaemonSet").Describe("Specify the kind of target").Default("Deployment")},
 			{"strategy", sdk.ParamOf(sdk.Obj{
-				{sdk.Doc("type"), sdk.Usage("Specify the strategy type")},
-				{"type", sdk.OneOf("Recreate", "OnDelete").Default("RollingUpdate")},
-				{sdk.Doc(sdk.Optional("rollingStrategy")), sdk.Usage("Specify the parameters of rollong update strategy")},
-				{sdk.Optional("rollingStrategy"), rolling},
+				{"type", sdk.Marked(sdk.OneOf("Recreate", "OnDelete").Default("RollingUpdate")).Usage("Specify the strategy type")},
+				{sdk.Optional("rollingStrategy"), sdk.Marked(rolling).Usage("Specify the parameters of rollong update strategy")},
 			}).Describe("Specify the strategy of update")},
 		}),
 		Patch: sdk.Obj{
 			{"spec", sdk.Obj{
 				{sdk.If(sdk.And(sdk.Eq(target, "Deployment"), sdk.Ne(s.Get("type"), "OnDelete"))), sdk.Obj{
-					{sdk.Doc("strategy"), sdk.PatchStrategy("retainKeys")},
-					{"strategy", sdk.Obj{
+					{"strategy", sdk.Marked(sdk.Obj{
 						{"type", s.Get("type")},
 						{sdk.If(sdk.Eq(s.Get("type"), "RollingUpdate")), sdk.Obj{
 							{"rollingUpdate", sdk.Obj{
@@ -79,22 +76,20 @@ func K8sUpdateStrategy() ([]byte, error) {
 								{"maxUnavailable", rolling_.Get("maxUnavailable")},
 							}},
 						}},
-					}},
+					}).PatchStrategy("retainKeys")},
 				}},
 				{sdk.If(sdk.And(sdk.Eq(target, "StatefulSet"), sdk.Ne(s.Get("type"), "Recreate"))), sdk.Obj{
-					{sdk.Doc("updateStrategy"), sdk.PatchStrategy("retainKeys")},
-					{"updateStrategy", sdk.Obj{
+					{"updateStrategy", sdk.Marked(sdk.Obj{
 						{"type", s.Get("type")},
 						{sdk.If(sdk.Eq(s.Get("type"), "RollingUpdate")), sdk.Obj{
 							{"rollingUpdate", sdk.Obj{
 								{"partition", rolling_.Get("partition")},
 							}},
 						}},
-					}},
+					}).PatchStrategy("retainKeys")},
 				}},
 				{sdk.If(sdk.And(sdk.Eq(target, "DaemonSet"), sdk.Ne(s.Get("type"), "Recreate"))), sdk.Obj{
-					{sdk.Doc("updateStrategy"), sdk.PatchStrategy("retainKeys")},
-					{"updateStrategy", sdk.Obj{
+					{"updateStrategy", sdk.Marked(sdk.Obj{
 						{"type", s.Get("type")},
 						{sdk.If(sdk.Eq(s.Get("type"), "RollingUpdate")), sdk.Obj{
 							{"rollingUpdate", sdk.Obj{
@@ -102,7 +97,7 @@ func K8sUpdateStrategy() ([]byte, error) {
 								{"maxUnavailable", rolling_.Get("maxUnavailable")},
 							}},
 						}},
-					}},
+					}).PatchStrategy("retainKeys")},
 				}},
 			}},
 		},

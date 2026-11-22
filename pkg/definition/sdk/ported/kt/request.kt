@@ -32,18 +32,13 @@ fun request(): String = defineWorkflowStep(
 		"header" to paramOf(mapType(stringType)).optional(),
 		"timeout" to requestTimeout,
 		"headersFromSecret" to paramOf(listType(obj(
-			Doc("header") to usage("The HTTP header name to set"),
-			"header" to stringType,
-			Doc("secret") to usage("The name of the Kubernetes Secret"),
-			"secret" to stringType,
-			Doc("key") to usage("The key within Secret.Data whose value becomes the header value"),
-			"key" to stringType,
+			"header" to marked(stringType).usage("The HTTP header name to set"),
+			"secret" to marked(stringType).usage("The name of the Kubernetes Secret"),
+			"key" to marked(stringType).usage("The key within Secret.Data whose value becomes the header value"),
 		))).describe("Headers whose values are sourced from Kubernetes Secrets").optional(),
 		"ratelimiter" to paramOf(obj(
-			Doc("limit") to usage("The maximum number of requests allowed within the period. Must be greater than 0."),
-			"limit" to intType.above(0),
-			Doc("period") to usage("The time window for rate limiting (Go duration string, e.g. \"1s\", \"100ms\")."),
-			"period" to stringType.matches("^(0|(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+)\$"),
+			"limit" to marked(intType.above(0)).usage("The maximum number of requests allowed within the period. Must be greater than 0."),
+			"period" to marked(stringType.matches("^(0|(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+)\$")).usage("The time window for rate limiting (Go duration string, e.g. \"1s\", \"100ms\")."),
 		)).describe("The rate limiter of the request").optional(),
 	)),
 	run = obj(

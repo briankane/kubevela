@@ -1,6 +1,6 @@
 """service-binding, generated from its CUE by structured.GenerateSDK."""
-from vela_definitions.define import (Doc, context, decl, list_for_kv, map_type, one_of, optional, param_of, param_refs,
-                                     patch_key, string_type)
+from vela_definitions.define import (context, decl, list_for_kv, map_type, marked, one_of, optional, param_of,
+                                     param_refs, string_type)
 from vela_definitions.roles import define_trait
 
 p = param_refs()
@@ -28,12 +28,10 @@ print(define_trait(
 		"spec": {
 			"template": {
 				"spec": {
-					Doc("containers"): patch_key("name"),
-					"containers": [
+					"containers": marked([
 						{
 							"name": ctx.name,
-							Doc("env"): patch_key("name"),
-							"env": list_for_kv(p.envMappings, lambda envName, v: {
+							"env": marked(list_for_kv(p.envMappings, lambda envName, v: {
 									"name": envName,
 									"valueFrom": {
 										"secretKeyRef": {
@@ -41,9 +39,9 @@ print(define_trait(
 											"key": one_of(envName).default(v.key),
 										},
 									},
-								}),
+								})).patch_key("name"),
 						},
-					],
+					]).patch_key("name"),
 				},
 			},
 		},

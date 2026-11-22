@@ -20,37 +20,25 @@ fun worker(): String = defineComponent(
 	name = "worker",
 	helpers = obj(
 		healthProbe to obj(
-			Doc(optional("exec")) to usage("Instructions for assessing container health by executing a command. Either this attribute or the httpGet attribute or the tcpSocket attribute MUST be specified. This attribute is mutually exclusive with both the httpGet attribute and the tcpSocket attribute."),
-			optional("exec") to obj(
-				Doc("command") to usage("A command to be executed inside the container to assess its health. Each space delimited token of the command is a separate array element. Commands exiting 0 are considered to be successful probes, whilst all other exit codes are considered failures."),
-				"command" to listType(stringType),
-			),
-			Doc(optional("httpGet")) to usage("Instructions for assessing container health by executing an HTTP GET request. Either this attribute or the exec attribute or the tcpSocket attribute MUST be specified. This attribute is mutually exclusive with both the exec attribute and the tcpSocket attribute."),
-			optional("httpGet") to obj(
-				Doc("path") to usage("The endpoint, relative to the port, to which the HTTP GET request should be directed."),
-				"path" to stringType,
-				Doc("port") to usage("The TCP socket within the container to which the HTTP GET request should be directed."),
-				"port" to intType,
+			optional("exec") to marked(obj(
+				"command" to marked(listType(stringType)).usage("A command to be executed inside the container to assess its health. Each space delimited token of the command is a separate array element. Commands exiting 0 are considered to be successful probes, whilst all other exit codes are considered failures."),
+			)).usage("Instructions for assessing container health by executing a command. Either this attribute or the httpGet attribute or the tcpSocket attribute MUST be specified. This attribute is mutually exclusive with both the httpGet attribute and the tcpSocket attribute."),
+			optional("httpGet") to marked(obj(
+				"path" to marked(stringType).usage("The endpoint, relative to the port, to which the HTTP GET request should be directed."),
+				"port" to marked(intType).usage("The TCP socket within the container to which the HTTP GET request should be directed."),
 				optional("httpHeaders") to listType(obj(
 					"name" to stringType,
 					"value" to stringType,
 				)),
-			),
-			Doc(optional("tcpSocket")) to usage("Instructions for assessing container health by probing a TCP socket. Either this attribute or the exec attribute or the httpGet attribute MUST be specified. This attribute is mutually exclusive with both the exec attribute and the httpGet attribute."),
-			optional("tcpSocket") to obj(
-				Doc("port") to usage("The TCP socket within the container that should be probed to assess container health."),
-				"port" to intType,
-			),
-			Doc("initialDelaySeconds") to usage("Number of seconds after the container is started before the first probe is initiated."),
-			"initialDelaySeconds" to intType.default(0),
-			Doc("periodSeconds") to usage("How often, in seconds, to execute the probe."),
-			"periodSeconds" to intType.default(10),
-			Doc("timeoutSeconds") to usage("Number of seconds after which the probe times out."),
-			"timeoutSeconds" to intType.default(1),
-			Doc("successThreshold") to usage("Minimum consecutive successes for the probe to be considered successful after having failed."),
-			"successThreshold" to intType.default(1),
-			Doc("failureThreshold") to usage("Number of consecutive failures required to determine the container is not alive (liveness probe) or not ready (readiness probe)."),
-			"failureThreshold" to intType.default(3),
+			)).usage("Instructions for assessing container health by executing an HTTP GET request. Either this attribute or the exec attribute or the tcpSocket attribute MUST be specified. This attribute is mutually exclusive with both the exec attribute and the tcpSocket attribute."),
+			optional("tcpSocket") to marked(obj(
+				"port" to marked(intType).usage("The TCP socket within the container that should be probed to assess container health."),
+			)).usage("Instructions for assessing container health by probing a TCP socket. Either this attribute or the exec attribute or the httpGet attribute MUST be specified. This attribute is mutually exclusive with both the exec attribute and the httpGet attribute."),
+			"initialDelaySeconds" to marked(intType.default(0)).usage("Number of seconds after the container is started before the first probe is initiated."),
+			"periodSeconds" to marked(intType.default(10)).usage("How often, in seconds, to execute the probe."),
+			"timeoutSeconds" to marked(intType.default(1)).usage("Number of seconds after which the probe times out."),
+			"successThreshold" to marked(intType.default(1)).usage("Minimum consecutive successes for the probe to be considered successful after having failed."),
+			"failureThreshold" to marked(intType.default(3)).usage("Number of consecutive failures required to determine the container is not alive (liveness probe) or not ready (readiness probe)."),
 		),
 	),
 	more = obj(
@@ -148,40 +136,28 @@ fun worker(): String = defineComponent(
 		"imagePullSecrets" to t.list(t.string()).describe("Specify image pull secrets for your service").optional(),
 		"cmd" to t.list(t.string()).describe("Commands to run in the container").optional(),
 		"env" to paramOf(listType(obj(
-			Doc("name") to usage("Environment variable name"),
-			"name" to stringType,
-			Doc(optional("value")) to usage("The value of the environment variable"),
-			optional("value") to stringType,
-			Doc(optional("valueFrom")) to usage("Specifies a source the value of this var should come from"),
-			optional("valueFrom") to obj(
-				Doc(optional("secretKeyRef")) to usage("Selects a key of a secret in the pod's namespace"),
-				optional("secretKeyRef") to obj(
-					Doc("name") to usage("The name of the secret in the pod's namespace to select from"),
-					"name" to stringType,
-					Doc("key") to usage("The key of the secret to select from. Must be a valid secret key"),
-					"key" to stringType,
-				),
-				Doc(optional("configMapKeyRef")) to usage("Selects a key of a config map in the pod's namespace"),
-				optional("configMapKeyRef") to obj(
-					Doc("name") to usage("The name of the config map in the pod's namespace to select from"),
-					"name" to stringType,
-					Doc("key") to usage("The key of the config map to select from. Must be a valid secret key"),
-					"key" to stringType,
-				),
-			),
+			"name" to marked(stringType).usage("Environment variable name"),
+			optional("value") to marked(stringType).usage("The value of the environment variable"),
+			optional("valueFrom") to marked(obj(
+				optional("secretKeyRef") to marked(obj(
+					"name" to marked(stringType).usage("The name of the secret in the pod's namespace to select from"),
+					"key" to marked(stringType).usage("The key of the secret to select from. Must be a valid secret key"),
+				)).usage("Selects a key of a secret in the pod's namespace"),
+				optional("configMapKeyRef") to marked(obj(
+					"name" to marked(stringType).usage("The name of the config map in the pod's namespace to select from"),
+					"key" to marked(stringType).usage("The key of the config map to select from. Must be a valid secret key"),
+				)).usage("Selects a key of a config map in the pod's namespace"),
+			)).usage("Specifies a source the value of this var should come from"),
 		))).describe("Define arguments by using environment variables").optional(),
 		"cpu" to t.string().describe("Number of CPU units for the service, like `0.5` (0.5 CPU core), `1` (1 CPU core)").optional(),
 		"memory" to t.string().describe("Specifies the attributes of the memory resource required for the container.").optional(),
 		"volumeMounts" to paramOf(obj(
-			Doc(optional("pvc")) to usage("Mount PVC type volume"),
-			optional("pvc") to listType(obj(
+			optional("pvc") to marked(listType(obj(
 				"name" to stringType,
 				"mountPath" to stringType,
-				Doc("claimName") to usage("The name of the PVC"),
-				"claimName" to stringType,
-			)),
-			Doc(optional("configMap")) to usage("Mount ConfigMap type volume"),
-			optional("configMap") to listType(obj(
+				"claimName" to marked(stringType).usage("The name of the PVC"),
+			))).usage("Mount PVC type volume"),
+			optional("configMap") to marked(listType(obj(
 				"name" to stringType,
 				"mountPath" to stringType,
 				"defaultMode" to intType.default(420),
@@ -191,9 +167,8 @@ fun worker(): String = defineComponent(
 					"path" to stringType,
 					"mode" to intType.default(511),
 				)),
-			)),
-			Doc(optional("secret")) to usage("Mount Secret type volume"),
-			optional("secret") to listType(obj(
+			))).usage("Mount ConfigMap type volume"),
+			optional("secret") to marked(listType(obj(
 				"name" to stringType,
 				"mountPath" to stringType,
 				"defaultMode" to intType.default(420),
@@ -203,25 +178,22 @@ fun worker(): String = defineComponent(
 					"path" to stringType,
 					"mode" to intType.default(511),
 				)),
-			)),
-			Doc(optional("emptyDir")) to usage("Mount EmptyDir type volume"),
-			optional("emptyDir") to listType(obj(
+			))).usage("Mount Secret type volume"),
+			optional("emptyDir") to marked(listType(obj(
 				"name" to stringType,
 				"mountPath" to stringType,
 				"medium" to oneOf("Memory").default(""),
-			)),
-			Doc(optional("hostPath")) to usage("Mount HostPath type volume"),
-			optional("hostPath") to listType(obj(
+			))).usage("Mount EmptyDir type volume"),
+			optional("hostPath") to marked(listType(obj(
 				"name" to stringType,
 				"mountPath" to stringType,
 				"path" to stringType,
-			)),
+			))).usage("Mount HostPath type volume"),
 		)).optional(),
 		"volumes" to paramOf(listType(obj(
 			"name" to stringType,
 			"mountPath" to stringType,
-			Doc("type") to usage("Specify volume type, options: \"pvc\",\"configMap\",\"secret\",\"emptyDir\", default to emptyDir"),
-			"type" to oneOf("pvc", "configMap", "secret").default("emptyDir"),
+			"type" to marked(oneOf("pvc", "configMap", "secret").default("emptyDir")).usage("Specify volume type, options: \"pvc\",\"configMap\",\"secret\",\"emptyDir\", default to emptyDir"),
 			If(eq(type, "pvc")) to obj(
 				"claimName" to stringType,
 			),

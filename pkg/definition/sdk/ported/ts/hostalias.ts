@@ -1,5 +1,5 @@
 // hostalias, generated from its CUE by structured.GenerateSDK.
-import { and, context, decl, Doc, eq, fmt, Let, listFor, listForKV, listType, local, not, onlyIf, orElse, paramOf, paramRefs, patchStrategy, stringType } from "../../ts/typed";
+import { and, context, decl, eq, fmt, Let, listFor, listForKV, listType, local, marked, not, onlyIf, orElse, paramOf, paramRefs, stringType } from "../../ts/typed";
 import { defineTrait } from "../../ts/roles";
 import { list, strings } from "../../ts/stdlib";
 
@@ -40,8 +40,7 @@ console.log(defineTrait({
 		spec: {
 			template: {
 				spec: {
-					[Doc("hostAliases")]: patchStrategy("replace"),
-					hostAliases: list.concat([
+					hostAliases: marked(list.concat([
 						[
 							listFor(existing, (e) => ({
 									// a pod's alias may have no hostnames
@@ -63,7 +62,7 @@ console.log(defineTrait({
 									hostnames: listForKV(names, (j, h) => onlyIf(not(list.contains(list.slice(names, 0, j), h)), h)),
 								})),
 						],
-					]),
+					])).patchStrategy("replace"),
 				},
 			},
 		},

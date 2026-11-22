@@ -1,5 +1,5 @@
 // vela-config, generated from its CUE by structured.GenerateSDK.
-import { all, anyType, context, decl, Doc, hidden, If, mapType, optional, paramRefs, sensitive, stringType, t } from "../../ts/typed";
+import { all, anyType, context, decl, hidden, If, mapType, marked, optional, paramRefs, stringType, t } from "../../ts/typed";
 import { defineSource } from "../../ts/roles";
 import { velaconfig } from "../../ts/source";
 
@@ -13,8 +13,7 @@ console.log(defineSource({
 	imports: ["vela/velaconfig"],
 	description: "Reads a KubeVela Config: its properties, the ConfigTemplate it satisfies, and references to the Secret and named objects that template produced. Output values are never returned, only their references. A Config marked sensitive is refused.",
 	schema: {
-		[Doc("properties")]: sensitive(),
-		properties: anyType,
+		properties: marked(anyType).sensitive(),
 		template: {
 			name: stringType,
 			[optional("namespace")]: stringType,

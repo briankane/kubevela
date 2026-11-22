@@ -54,8 +54,7 @@ fun velaCli(): String = defineWorkflowStep(
 		"image" to t.string().describe("Specify the image").default("oamdev/vela-cli:v1.6.4"),
 		"serviceAccountName" to t.string().describe("The service account the Job runs as, in the Application's namespace").default("default"),
 		"storage" to paramOf(obj(
-			Doc(optional("secret")) to usage("Mount Secret type storage"),
-			optional("secret") to listType(obj(
+			optional("secret") to marked(listType(obj(
 				"name" to stringType,
 				"mountPath" to stringType,
 				optional("subPath") to stringType,
@@ -66,14 +65,13 @@ fun velaCli(): String = defineWorkflowStep(
 					"path" to stringType,
 					"mode" to intType.default(511),
 				)),
-			)),
-			Doc(optional("hostPath")) to usage("Declare host path type storage"),
-			optional("hostPath") to listType(obj(
+			))).usage("Mount Secret type storage"),
+			optional("hostPath") to marked(listType(obj(
 				"name" to stringType,
 				"path" to stringType,
 				"mountPath" to stringType,
 				"type" to oneOf("DirectoryOrCreate", "FileOrCreate", "File", "Socket", "CharDevice", "BlockDevice").default("Directory"),
-			)),
+			))).usage("Declare host path type storage"),
 		)).optional(),
 	)),
 	run = obj(

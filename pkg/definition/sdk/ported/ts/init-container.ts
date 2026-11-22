@@ -1,5 +1,5 @@
 // init-container, generated from its CUE by structured.GenerateSDK.
-import { context, decl, def, Doc, fmt, If, Let, listType, local, optional, paramOf, paramRefs, patchKey, stringType, t, traitSchema, usage } from "../../ts/typed";
+import { context, decl, def, fmt, If, Let, listType, local, marked, optional, paramOf, paramRefs, stringType, t, traitSchema } from "../../ts/typed";
 import { defineTrait } from "../../ts/roles";
 import { list } from "../../ts/stdlib";
 
@@ -29,30 +29,21 @@ console.log(defineTrait({
 			]),
 		}),
 		[secretKeyRef]: {
-			[Doc("name")]: usage("The name of the secret in the pod's namespace to select from"),
-			name: stringType,
-			[Doc("key")]: usage("The key of the secret to select from. Must be a valid secret key"),
-			key: stringType,
+			name: marked(stringType).usage("The name of the secret in the pod's namespace to select from"),
+			key: marked(stringType).usage("The key of the secret to select from. Must be a valid secret key"),
 		},
 		[configMapKeyRef]: {
-			[Doc("name")]: usage("The name of the config map in the pod's namespace to select from"),
-			name: stringType,
-			[Doc("key")]: usage("The key of the config map to select from. Must be a valid secret key"),
-			key: stringType,
+			name: marked(stringType).usage("The name of the config map in the pod's namespace to select from"),
+			key: marked(stringType).usage("The key of the config map to select from. Must be a valid secret key"),
 		},
 		// One environment variable; open, so a trait can add sources of its own.
 		[Let("EnvVar")]: {
-			[Doc("name")]: usage("Environment variable name"),
-			name: stringType,
-			[Doc(optional("value"))]: usage("The value of the environment variable"),
-			[optional("value")]: stringType,
-			[Doc(optional("valueFrom"))]: usage("Specifies a source the value of this var should come from"),
-			[optional("valueFrom")]: {
-				[Doc(optional("secretKeyRef"))]: usage("Selects a key of a secret in the pod's namespace"),
-				[optional("secretKeyRef")]: secretKeyRef,
-				[Doc(optional("configMapKeyRef"))]: usage("Selects a key of a config map in the pod's namespace"),
-				[optional("configMapKeyRef")]: configMapKeyRef,
-			},
+			name: marked(stringType).usage("Environment variable name"),
+			[optional("value")]: marked(stringType).usage("The value of the environment variable"),
+			[optional("valueFrom")]: marked({
+				[optional("secretKeyRef")]: marked(secretKeyRef).usage("Selects a key of a secret in the pod's namespace"),
+				[optional("configMapKeyRef")]: marked(configMapKeyRef).usage("Selects a key of a config map in the pod's namespace"),
+			}).usage("Specifies a source the value of this var should come from"),
 		},
 		// A trait adding a container of its own to the pod, called a #kind container.
 		[Let("AddsContainer")]: podTrait.with({
@@ -102,8 +93,7 @@ console.log(defineTrait({
 		[Let("mount")]: fmt`${p.mountName}`,
 		[container]: {
 			imagePullPolicy: p.imagePullPolicy,
-			[Doc("volumeMounts")]: patchKey("name"),
-			volumeMounts: list.concat([
+			volumeMounts: marked(list.concat([
 				[
 					{
 						name: mount,
@@ -111,7 +101,7 @@ console.log(defineTrait({
 					},
 				],
 				p.extraVolumeMounts,
-			]),
+			])).patchKey("name"),
 		},
 	},
 	description: "add an init container and use shared volume with pod",
@@ -130,40 +120,34 @@ console.log(defineTrait({
 		"appMountPath": t.string().describe("Specify the mount path of app container"),
 		"initMountPath": t.string().describe("Specify the mount path of init container"),
 		"extraVolumeMounts": paramOf(listType({
-	[Doc("name")]: usage("The name of the volume to be mounted"),
-	name: stringType,
-	[Doc("mountPath")]: usage("The mountPath for mount in the init container"),
-	mountPath: stringType,
+	name: marked(stringType).usage("The name of the volume to be mounted"),
+	mountPath: marked(stringType).usage("The mountPath for mount in the init container"),
 })).describe("Specify the extra volume mounts for the init container"),
 	}),
 	patch: {
 		spec: {
 			template: {
 				spec: {
-					[Doc("containers")]: patchKey("name"),
-					containers: [
+					containers: marked([
 						{
 							name: ctx.name,
-							[Doc("volumeMounts")]: patchKey("name"),
-							volumeMounts: [
+							volumeMounts: marked([
 								{
 									name: mount,
 									mountPath: p.appMountPath,
 								},
-							],
+							]).patchKey("name"),
 						},
-					],
-					[Doc("initContainers")]: patchKey("name"),
-					initContainers: [
+					]).patchKey("name"),
+					initContainers: marked([
 						container,
-					],
-					[Doc("volumes")]: patchKey("name"),
-					volumes: [
+					]).patchKey("name"),
+					volumes: marked([
 						{
 							name: mount,
 							emptyDir: {},
 						},
-					],
+					]).patchKey("name"),
 				},
 			},
 		},

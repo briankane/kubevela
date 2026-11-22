@@ -1,8 +1,8 @@
 """deploy-components, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import fmt
-from vela_definitions.define import (Doc, If, Let, call, context, decl, eq, gt, hidden, key, len_, list_for,
-                                     list_for_kv, list_type, local, not_, obj_for, obj_for_kv, only_if, param_of,
-                                     param_refs, spread, string_type, usage, workflow_step_schema)
+from vela_definitions.define import (If, Let, call, context, decl, eq, gt, hidden, key, len_, list_for, list_for_kv,
+                                     list_type, local, marked, not_, obj_for, obj_for_kv, only_if, param_of, param_refs,
+                                     spread, string_type, workflow_step_schema)
 from vela_definitions.roles import define_workflow_step
 from vela_definitions.stdlib import list_, strings
 from vela_definitions.providers import BuiltinFail, BuiltinFailParams, MulticlusterGetPlacementsFromTopologyPolicies, MulticlusterGetPlacementsFromTopologyPoliciesParams, OamApplyComponent, OamApplyComponentParams, OamLoadComponets
@@ -29,10 +29,8 @@ print(define_workflow_step(
 	description="Deploy each component to the cluster(s) resolved from its own topology policies. Applies are executed sequentially, one at a time -- unlike \"deploy\", there is no parallelism setting to configure.",
 	params=decl({
 		"components": param_of(list_type({
-	Doc("name"): usage("the name of the component in the application to apply"),
-	"name": string_type,
-	Doc("policies"): usage("names of topology policies (declared at the Application level) used to resolve this component's target cluster(s)"),
-	"policies": list_type(string_type),
+	"name": marked(string_type).usage("the name of the component in the application to apply"),
+	"policies": marked(list_type(string_type)).usage("names of topology policies (declared at the Application level) used to resolve this component's target cluster(s)"),
 })).describe("Per-component mapping of which topology policies determine its target cluster(s)"),
 	}),
 	run={

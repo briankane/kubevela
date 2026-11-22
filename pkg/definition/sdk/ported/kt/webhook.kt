@@ -26,10 +26,8 @@ fun webhook(): String = defineWorkflowStep(
 	helpers = obj(
 		// #SecretRef names a key of a Secret in the step's namespace.
 		secretRef to obj(
-			Doc("name") to usage("name is the name of the secret"),
-			"name" to stringType,
-			Doc("key") to usage("key is the key in the secret"),
-			"key" to stringType,
+			"name" to marked(stringType).usage("name is the name of the secret"),
+			"key" to marked(stringType).usage("key is the key in the secret"),
 		),
 		// #Duration is a Go duration string, which the http provider bounds when the step runs.
 		duration to stringType.matches("^(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+\$"),

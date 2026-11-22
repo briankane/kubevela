@@ -1,8 +1,8 @@
 """ref-objects, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import fmt, list_of, string
-from vela_definitions.define import (Doc, If, Let, and_, at, component_schema, context, decl, def_, eq, first_of, ge,
-                                     gt, key, len_, list_type, local, map_type, obj_for_kv, only_if, open_, optional,
-                                     or_else, param_of, param_refs, spread, string_type, usage)
+from vela_definitions.define import (If, Let, and_, at, component_schema, context, decl, def_, eq, first_of, ge, gt,
+                                     key, len_, list_type, local, map_type, marked, obj_for_kv, only_if, open_,
+                                     optional, or_else, param_of, param_refs, spread, string_type)
 from vela_definitions.roles import define_component
 
 p = param_refs()
@@ -45,18 +45,12 @@ print(define_component(
 			},
 		}),
 		k8sObject: open_({
-			Doc(optional("resource")): usage("The resource type for the Kubernetes objects"),
-			optional("resource"): string_type,
-			Doc(optional("group")): usage("The group name for the Kubernetes objects"),
-			optional("group"): string_type,
-			Doc(optional("name")): usage("If specified, fetch the Kubernetes objects with the name, exclusive to labelSelector"),
-			optional("name"): string_type,
-			Doc(optional("namespace")): usage("If specified, fetch the Kubernetes objects from the namespace. Otherwise, fetch from the application's namespace."),
-			optional("namespace"): string_type,
-			Doc(optional("cluster")): usage("If specified, fetch the Kubernetes objects from the cluster. Otherwise, fetch from the local cluster."),
-			optional("cluster"): string_type,
-			Doc(optional("labelSelector")): usage("If specified, fetch the Kubernetes objects according to the label selector, exclusive to name"),
-			optional("labelSelector"): map_type(string_type),
+			optional("resource"): marked(string_type).usage("The resource type for the Kubernetes objects"),
+			optional("group"): marked(string_type).usage("The group name for the Kubernetes objects"),
+			optional("name"): marked(string_type).usage("If specified, fetch the Kubernetes objects with the name, exclusive to labelSelector"),
+			optional("namespace"): marked(string_type).usage("If specified, fetch the Kubernetes objects from the namespace. Otherwise, fetch from the application's namespace."),
+			optional("cluster"): marked(string_type).usage("If specified, fetch the Kubernetes objects from the cluster. Otherwise, fetch from the local cluster."),
+			optional("labelSelector"): marked(map_type(string_type)).usage("If specified, fetch the Kubernetes objects according to the label selector, exclusive to name"),
 		}),
 	},
 	with_=[objects],

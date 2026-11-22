@@ -40,30 +40,26 @@ fun resource(): String = defineTrait(
 		Let("both") to obj(
 			"resources" to obj(
 				If(and(and(and(c.isSet(), m.isSet()), req.isUnset()), lim.isUnset())) to obj(
-					Doc("requests") to patchStrategy("retainKeys"),
-					"requests" to obj(
+					"requests" to marked(obj(
 						"cpu" to c,
 						"memory" to m,
-					),
-					Doc("limits") to patchStrategy("retainKeys"),
-					"limits" to obj(
+					)).patchStrategy("retainKeys"),
+					"limits" to marked(obj(
 						"cpu" to c,
 						"memory" to m,
-					),
+					)).patchStrategy("retainKeys"),
 				),
 				If(req.isSet()) to obj(
-					Doc("requests") to patchStrategy("retainKeys"),
-					"requests" to obj(
+					"requests" to marked(obj(
 						"cpu" to req["cpu"],
 						"memory" to req["memory"],
-					),
+					)).patchStrategy("retainKeys"),
 				),
 				If(lim.isSet()) to obj(
-					Doc("limits") to patchStrategy("retainKeys"),
-					"limits" to obj(
+					"limits" to marked(obj(
 						"cpu" to lim["cpu"],
 						"memory" to lim["memory"],
-					),
+					)).patchStrategy("retainKeys"),
 				),
 			),
 		),
@@ -75,12 +71,10 @@ fun resource(): String = defineTrait(
 		// retainKeys on a scalar replaces it in place, where a plain patch would conflict.
 		Let("one") to obj(
 			If(c.isSet()) to obj(
-				Doc("cpu") to patchStrategy("retainKeys"),
-				"cpu" to c,
+				"cpu" to marked(c).patchStrategy("retainKeys"),
 			),
 			If(m.isSet()) to obj(
-				Doc("memory") to patchStrategy("retainKeys"),
-				"memory" to m,
+				"memory" to marked(m).patchStrategy("retainKeys"),
 			),
 		),
 		Let("content") to firstOf(onlyIf(onlyOne, obj(
@@ -104,16 +98,12 @@ fun resource(): String = defineTrait(
 		"cpu" to paramOf(oneOf(numberType, stringType).default(1)).describe("Specify the amount of cpu for requests and limits; set alone, memory is left as the workload sets it").optional(),
 		"memory" to paramOf(oneOf(quantity).default("2048Mi")).describe("Specify the amount of memory for requests and limits; set alone, cpu is left as the workload sets it").optional(),
 		"requests" to paramOf(obj(
-			Doc("cpu") to usage("Specify the amount of cpu for requests"),
-			"cpu" to oneOf(numberType, stringType).default(1),
-			Doc("memory") to usage("Specify the amount of memory for requests"),
-			"memory" to oneOf(quantity).default("2048Mi"),
+			"cpu" to marked(oneOf(numberType, stringType).default(1)).usage("Specify the amount of cpu for requests"),
+			"memory" to marked(oneOf(quantity).default("2048Mi")).usage("Specify the amount of memory for requests"),
 		)).describe("Specify the resources in requests").optional(),
 		"limits" to paramOf(obj(
-			Doc("cpu") to usage("Specify the amount of cpu for limits"),
-			"cpu" to oneOf(numberType, stringType).default(1),
-			Doc("memory") to usage("Specify the amount of memory for limits"),
-			"memory" to oneOf(quantity).default("2048Mi"),
+			"cpu" to marked(oneOf(numberType, stringType).default(1)).usage("Specify the amount of cpu for limits"),
+			"memory" to marked(oneOf(quantity).default("2048Mi")).usage("Specify the amount of memory for limits"),
 		)).describe("Specify the resources in limits").optional(),
 	)),
 	patch = obj(
@@ -122,10 +112,9 @@ fun resource(): String = defineTrait(
 				"spec" to obj(
 					"template" to obj(
 						"spec" to obj(
-							Doc("containers") to patchKey("name"),
-							"containers" to arr(
+							"containers" to marked(arr(
 								content,
-							),
+							)).patchKey("name"),
 						),
 					),
 				),
@@ -136,10 +125,9 @@ fun resource(): String = defineTrait(
 						"spec" to obj(
 							"template" to obj(
 								"spec" to obj(
-									Doc("containers") to patchKey("name"),
-									"containers" to arr(
+									"containers" to marked(arr(
 										content,
-									),
+									)).patchKey("name"),
 								),
 							),
 						),

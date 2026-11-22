@@ -37,8 +37,7 @@ pub fn hostalias() -> String {
 			"spec" => obj! {
 				"template" => obj! {
 					"spec" => obj! {
-						Doc("hostAliases") => patch_strategy("replace"),
-						"hostAliases" => list::concat(arr![
+						"hostAliases" => marked(list::concat(arr![
 							arr![
 								list_for(existing.clone(), |e| obj! {
 										// a pod's alias may have no hostnames
@@ -60,7 +59,7 @@ pub fn hostalias() -> String {
 										"hostnames" => list_for_kv(names.clone(), |j, h| only_if(not(list::contains(list::slice(names.clone(), 0, j.clone()), h.clone())), h.clone())),
 									})),
 							],
-						]),
+						])).patch_strategy("replace"),
 					},
 				},
 			},

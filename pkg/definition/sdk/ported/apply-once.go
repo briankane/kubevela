@@ -30,33 +30,23 @@ func ApplyOnce() ([]byte, error) {
 		Helpers: sdk.Obj{
 			// #RuleSelector picks the resources a rule of the resource policies applies to.
 			{ruleSelector, sdk.Obj{
-				{sdk.Doc(sdk.Optional("componentNames")), sdk.Usage("Select resources by component names")},
-				{sdk.Optional("componentNames"), sdk.ListType(sdk.StringType)},
-				{sdk.Doc(sdk.Optional("componentTypes")), sdk.Usage("Select resources by component types")},
-				{sdk.Optional("componentTypes"), sdk.ListType(sdk.StringType)},
-				{sdk.Doc(sdk.Optional("oamTypes")), sdk.Usage("Select resources by oamTypes (COMPONENT or TRAIT)")},
-				{sdk.Optional("oamTypes"), sdk.ListType(sdk.StringType)},
-				{sdk.Doc(sdk.Optional("traitTypes")), sdk.Usage("Select resources by trait types")},
-				{sdk.Optional("traitTypes"), sdk.ListType(sdk.StringType)},
-				{sdk.Doc(sdk.Optional("resourceTypes")), sdk.Usage("Select resources by resource types (like Deployment)")},
-				{sdk.Optional("resourceTypes"), sdk.ListType(sdk.StringType)},
-				{sdk.Doc(sdk.Optional("resourceNames")), sdk.Usage("Select resources by their names")},
-				{sdk.Optional("resourceNames"), sdk.ListType(sdk.StringType)},
+				{sdk.Optional("componentNames"), sdk.Marked(sdk.ListType(sdk.StringType)).Usage("Select resources by component names")},
+				{sdk.Optional("componentTypes"), sdk.Marked(sdk.ListType(sdk.StringType)).Usage("Select resources by component types")},
+				{sdk.Optional("oamTypes"), sdk.Marked(sdk.ListType(sdk.StringType)).Usage("Select resources by oamTypes (COMPONENT or TRAIT)")},
+				{sdk.Optional("traitTypes"), sdk.Marked(sdk.ListType(sdk.StringType)).Usage("Select resources by trait types")},
+				{sdk.Optional("resourceTypes"), sdk.Marked(sdk.ListType(sdk.StringType)).Usage("Select resources by resource types (like Deployment)")},
+				{sdk.Optional("resourceNames"), sdk.Marked(sdk.ListType(sdk.StringType)).Usage("Select resources by their names")},
 			}},
 		},
 		Description: "Allow configuration drift for applied resources, delivery the resource without continuously reconciliation.",
 		Params: sdk.Decl(sdk.Obj{
 			{"enable", sdk.Bool().Describe("Whether to enable apply-once for the whole application").Default(false)},
 			{"rules", sdk.ParamOf(sdk.ListType(sdk.Obj{
-				{sdk.Doc(sdk.Optional("selector")), sdk.Usage("Specify how to select the targets of the rule")},
-				{sdk.Optional("selector"), ruleSelector},
-				{sdk.Doc("strategy"), sdk.Usage("Specify the strategy for configuring the resource level configuration drift behaviour")},
-				{"strategy", sdk.Obj{
-					{sdk.Doc(sdk.Optional("affect")), sdk.Usage("When the strategy takes effect,e.g. onUpdate、onStateKeep")},
-					{sdk.Optional("affect"), sdk.StringType},
-					{sdk.Doc("path"), sdk.Usage("Specify the path of the resource that allow configuration drift")},
-					{"path", sdk.ListType(sdk.StringType)},
-				}},
+				{sdk.Optional("selector"), sdk.Marked(ruleSelector).Usage("Specify how to select the targets of the rule")},
+				{"strategy", sdk.Marked(sdk.Obj{
+					{sdk.Optional("affect"), sdk.Marked(sdk.StringType).Usage("When the strategy takes effect,e.g. onUpdate、onStateKeep")},
+					{"path", sdk.Marked(sdk.ListType(sdk.StringType)).Usage("Specify the path of the resource that allow configuration drift")},
+				}).Usage("Specify the strategy for configuring the resource level configuration drift behaviour")},
 			})).Describe("Specify the rules for configuring apply-once policy in resource level").Optional()},
 		}),
 	}.Publish()

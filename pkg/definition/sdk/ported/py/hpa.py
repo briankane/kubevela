@@ -1,7 +1,7 @@
 """hpa, generated from its CUE by structured.GenerateSDK."""
-from vela_definitions.define import (Doc, If, Let, any_type, context, decl, def_, enum_type, eq, first_of, int_type,
-                                     list_for, list_type, local, lt, one_of, only_if, open_, param_of, param_refs,
-                                     params_schema, string_type, trait_schema, usage)
+from vela_definitions.define import (If, Let, any_type, context, decl, def_, enum_type, eq, first_of, int_type,
+                                     list_for, list_type, local, lt, marked, one_of, only_if, open_, param_of,
+                                     param_refs, params_schema, string_type, trait_schema)
 from vela_definitions.roles import define_trait
 
 p = param_refs()
@@ -77,22 +77,16 @@ print(define_trait(
 	podDisruptive=False,
 	params=decl({
 		"cpu": param_of({
-	Doc("type"): usage("Specify resource metrics in terms of percentage(\"Utilization\") or direct value(\"AverageValue\")"),
-	"type": one_of("AverageValue").default("Utilization"),
-	Doc("value"): usage("Specify the value of CPU utilization or averageValue"),
-	"value": int_type.default(50),
+	"type": marked(one_of("AverageValue").default("Utilization")).usage("Specify resource metrics in terms of percentage(\"Utilization\") or direct value(\"AverageValue\")"),
+	"value": marked(int_type.default(50)).usage("Specify the value of CPU utilization or averageValue"),
 }),
 		"mem": param_of({
-	Doc("type"): usage("Specify resource metrics in terms of percentage(\"Utilization\") or direct value(\"AverageValue\")"),
-	"type": one_of("AverageValue").default("Utilization"),
-	Doc("value"): usage("Specify  the value of MEM utilization or averageValue"),
-	"value": int_type.default(50),
+	"type": marked(one_of("AverageValue").default("Utilization")).usage("Specify resource metrics in terms of percentage(\"Utilization\") or direct value(\"AverageValue\")"),
+	"value": marked(int_type.default(50)).usage("Specify  the value of MEM utilization or averageValue"),
 }).optional(),
 		"podCustomMetrics": param_of(list_type({
-	Doc("name"): usage("Specify name of custom metrics"),
-	"name": string_type,
-	Doc("value"): usage("Specify target value of custom metrics"),
-	"value": string_type,
+	"name": marked(string_type).usage("Specify name of custom metrics"),
+	"value": marked(string_type).usage("Specify target value of custom metrics"),
 })).describe("Specify custom metrics of pod type").optional(),
 	}),
 	outputs={

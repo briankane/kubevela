@@ -72,8 +72,7 @@ func VelaCli() ([]byte, error) {
 			{"image", sdk.String().Describe("Specify the image").Default("oamdev/vela-cli:v1.6.4")},
 			{"serviceAccountName", sdk.String().Describe("The service account the Job runs as, in the Application's namespace").Default("default")},
 			{"storage", sdk.ParamOf(sdk.Obj{
-				{sdk.Doc(sdk.Optional("secret")), sdk.Usage("Mount Secret type storage")},
-				{sdk.Optional("secret"), sdk.ListType(sdk.Obj{
+				{sdk.Optional("secret"), sdk.Marked(sdk.ListType(sdk.Obj{
 					{"name", sdk.StringType},
 					{"mountPath", sdk.StringType},
 					{sdk.Optional("subPath"), sdk.StringType},
@@ -84,14 +83,13 @@ func VelaCli() ([]byte, error) {
 						{"path", sdk.StringType},
 						{"mode", sdk.IntType.Default(511)},
 					})},
-				})},
-				{sdk.Doc(sdk.Optional("hostPath")), sdk.Usage("Declare host path type storage")},
-				{sdk.Optional("hostPath"), sdk.ListType(sdk.Obj{
+				})).Usage("Mount Secret type storage")},
+				{sdk.Optional("hostPath"), sdk.Marked(sdk.ListType(sdk.Obj{
 					{"name", sdk.StringType},
 					{"path", sdk.StringType},
 					{"mountPath", sdk.StringType},
 					{"type", sdk.OneOf("DirectoryOrCreate", "FileOrCreate", "File", "Socket", "CharDevice", "BlockDevice").Default("Directory")},
-				})},
+				})).Usage("Declare host path type storage")},
 			}).Optional()},
 		}),
 		Run: sdk.Obj{

@@ -25,10 +25,8 @@ fun deployComponents(): String = defineWorkflowStep(
 	description = "Deploy each component to the cluster(s) resolved from its own topology policies. Applies are executed sequentially, one at a time -- unlike \"deploy\", there is no parallelism setting to configure.",
 	params = decl(obj(
 		"components" to paramOf(listType(obj(
-			Doc("name") to usage("the name of the component in the application to apply"),
-			"name" to stringType,
-			Doc("policies") to usage("names of topology policies (declared at the Application level) used to resolve this component's target cluster(s)"),
-			"policies" to listType(stringType),
+			"name" to marked(stringType).usage("the name of the component in the application to apply"),
+			"policies" to marked(listType(stringType)).usage("names of topology policies (declared at the Application level) used to resolve this component's target cluster(s)"),
 		))).describe("Per-component mapping of which topology policies determine its target cluster(s)"),
 	)),
 	run = obj(

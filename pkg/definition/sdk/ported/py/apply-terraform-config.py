@@ -1,8 +1,8 @@
 """apply-terraform-config, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, fmt, string
-from vela_definitions.define import (Doc, If, all_of, and_, at, call, closed, context, decl, def_, eq, field, key,
-                                     local, obj_for, object_type, one_of, only_if, optional, param_of, param_refs,
-                                     spread, string_type, usage)
+from vela_definitions.define import (If, all_of, and_, at, call, closed, context, decl, def_, eq, field, key, local,
+                                     marked, obj_for, object_type, one_of, only_if, optional, param_of, param_refs,
+                                     spread, string_type)
 from vela_definitions.roles import define_workflow_step
 from vela_definitions.providers import BuiltinConditionalWait, BuiltinFail, BuiltinFailParams, KubeApply, KubeApplyParams
 
@@ -28,13 +28,10 @@ print(define_workflow_step(
 	category="Terraform",
 	params=decl({
 		"source": param_of(one_of(closed({
-	Doc("hcl"): usage("directly specify the hcl of the terraform configuration"),
-	"hcl": string_type,
+	"hcl": marked(string_type).usage("directly specify the hcl of the terraform configuration"),
 }), closed({
-	Doc("remote"): usage("specify the remote url of the terraform configuration"),
-	"remote": string_type.default("https://github.com/kubevela-contrib/terraform-modules.git"),
-	Doc(optional("path")): usage("specify the path of the terraform configuration"),
-	optional("path"): string_type,
+	"remote": marked(string_type.default("https://github.com/kubevela-contrib/terraform-modules.git")).usage("specify the remote url of the terraform configuration"),
+	optional("path"): marked(string_type).usage("specify the path of the terraform configuration"),
 }))).describe("specify the source of the terraform configuration"),
 		"deleteResource": boolean().describe("whether to delete resource").default(True),
 		"variable": param_of(object_type).describe("the variable in the configuration"),

@@ -1,8 +1,8 @@
 """vela-cli, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import fmt, list_of, string
-from vela_definitions.define import (Doc, If, Let, add, all_of, and_, any_type, call, context, decl, def_, eq, gt,
-                                     hidden, int_type, list_for, list_for_kv, list_type, local, lt, obj_for_kv, one_of,
-                                     only_if, optional, param_of, param_refs, spread, string_type, usage)
+from vela_definitions.define import (If, Let, add, all_of, and_, any_type, call, context, decl, def_, eq, gt, hidden,
+                                     int_type, list_for, list_for_kv, list_type, local, lt, marked, obj_for_kv, one_of,
+                                     only_if, optional, param_of, param_refs, spread, string_type)
 from vela_definitions.roles import define_workflow_step
 from vela_definitions.kinds import job, service_account
 from vela_definitions.stdlib import strings
@@ -59,8 +59,7 @@ print(define_workflow_step(
 		"image": string().describe("Specify the image").default("oamdev/vela-cli:v1.6.4"),
 		"serviceAccountName": string().describe("The service account the Job runs as, in the Application's namespace").default("default"),
 		"storage": param_of({
-	Doc(optional("secret")): usage("Mount Secret type storage"),
-	optional("secret"): list_type({
+	optional("secret"): marked(list_type({
 		"name": string_type,
 		"mountPath": string_type,
 		optional("subPath"): string_type,
@@ -71,14 +70,13 @@ print(define_workflow_step(
 			"path": string_type,
 			"mode": int_type.default(511),
 		}),
-	}),
-	Doc(optional("hostPath")): usage("Declare host path type storage"),
-	optional("hostPath"): list_type({
+	})).usage("Mount Secret type storage"),
+	optional("hostPath"): marked(list_type({
 		"name": string_type,
 		"path": string_type,
 		"mountPath": string_type,
 		"type": one_of("DirectoryOrCreate", "FileOrCreate", "File", "Socket", "CharDevice", "BlockDevice").default("Directory"),
-	}),
+	})).usage("Declare host path type storage"),
 }).optional(),
 	}),
 	run={

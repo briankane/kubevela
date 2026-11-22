@@ -31,17 +31,14 @@ pub fn notification() -> String {
 		helpers: Some(obj! {
 			// #SecretRef names a key of a Secret in the step's namespace.
 			secretRef => obj! {
-				Doc("name") => usage("name is the name of the secret"),
-				"name" => string_type(),
-				Doc("key") => usage("key is the key in the secret"),
-				"key" => string_type(),
+				"name" => marked(string_type()).usage("name is the name of the secret"),
+				"key" => marked(string_type()).usage("key is the key in the secret"),
 			},
 			// #Duration is a Go duration string, which the http provider bounds when the step runs.
 			duration => string_type().matches("^(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+$"),
 			// #NotifyURL is a webhook URL given as is or read from a Secret.
 			notifyURL => one_of!(closed(obj! {
-				Doc("value") => usage("the url address content in string"),
-				"value" => string_type(),
+				"value" => marked(string_type()).usage("the url address content in string"),
 			}), closed(obj! {
 				"secretRef" => secretRef.clone(),
 			})),
@@ -149,27 +146,19 @@ pub fn notification() -> String {
 		category: "External Integration".into(),
 		params: decl(obj! {
 			"lark" => param_of(obj! {
-			Doc("url") => usage("Specify the the lark url, you can either sepcify it in value or use secretRef"),
-			"url" => notifyURL.clone(),
-			Doc("message") => usage("Specify the message that you want to sent, refer to [Lark messaging](https://open.feishu.cn/document/ukTMukTMukTM/ucTM5YjL3ETO24yNxkjN#8b0f2a1b)."),
-			"message" => obj! {
-				Doc("msg_type") => usage("msg_type can be text, post, image, interactive, share_chat, share_user, audio, media, file, sticker"),
-				"msg_type" => string_type(),
-				Doc("content") => usage("content should be json encode string"),
-				"content" => string_type(),
-			},
+			"url" => marked(notifyURL.clone()).usage("Specify the the lark url, you can either sepcify it in value or use secretRef"),
+			"message" => marked(obj! {
+				"msg_type" => marked(string_type()).usage("msg_type can be text, post, image, interactive, share_chat, share_user, audio, media, file, sticker"),
+				"content" => marked(string_type()).usage("content should be json encode string"),
+			}).usage("Specify the message that you want to sent, refer to [Lark messaging](https://open.feishu.cn/document/ukTMukTMukTM/ucTM5YjL3ETO24yNxkjN#8b0f2a1b)."),
 		}).describe("Please fulfill its url and message if you want to send Lark messages").optional(),
 			"dingding" => param_of(obj! {
-			Doc("url") => usage("Specify the the dingding url, you can either sepcify it in value or use secretRef"),
-			"url" => notifyURL.clone(),
-			Doc("message") => usage("Specify the message that you want to sent, refer to [dingtalk messaging](https://developers.dingtalk.com/document/robots/custom-robot-access/title-72m-8ag-pqw)"),
-			"message" => obj! {
-				Doc(optional("text")) => usage("Specify the message content of dingtalk notification"),
-				optional("text") => closed(obj! {
+			"url" => marked(notifyURL.clone()).usage("Specify the the dingding url, you can either sepcify it in value or use secretRef"),
+			"message" => marked(obj! {
+				optional("text") => marked(closed(obj! {
 					"content" => string_type(),
-				}),
-				Doc("msgtype") => usage("msgType can be text, link, mardown, actionCard, feedCard"),
-				"msgtype" => one_of!("link", "markdown", "actionCard", "feedCard").default("text"),
+				})).usage("Specify the message content of dingtalk notification"),
+				"msgtype" => marked(one_of!("link", "markdown", "actionCard", "feedCard").default("text")).usage("msgType can be text, link, mardown, actionCard, feedCard"),
 				link => obj! {
 					optional("text") => string_type(),
 					optional("title") => string_type(),
@@ -200,53 +189,38 @@ pub fn notification() -> String {
 				optional("feedCard") => closed(obj! {
 					"links" => list_type(link.clone()),
 				}),
-			},
+			}).usage("Specify the message that you want to sent, refer to [dingtalk messaging](https://developers.dingtalk.com/document/robots/custom-robot-access/title-72m-8ag-pqw)"),
 		}).describe("Please fulfill its url and message if you want to send DingTalk messages").optional(),
 			"slack" => param_of(obj! {
-			Doc("url") => usage("Specify the the slack url, you can either sepcify it in value or use secretRef"),
-			"url" => notifyURL.clone(),
-			Doc("message") => usage("Specify the message that you want to sent, refer to [slack messaging](https://api.slack.com/reference/messaging/payload)"),
-			"message" => obj! {
-				Doc("text") => usage("Specify the message text for slack notification"),
-				"text" => string_type(),
+			"url" => marked(notifyURL.clone()).usage("Specify the the slack url, you can either sepcify it in value or use secretRef"),
+			"message" => marked(obj! {
+				"text" => marked(string_type()).usage("Specify the message text for slack notification"),
 				optional("blocks") => list_type(slackBlock.clone()),
 				optional("attachments") => closed(obj! {
 					optional("blocks") => list_type(slackBlock.clone()),
 					optional("color") => string_type(),
 				}),
 				optional("thread_ts") => string_type(),
-				Doc(optional("mrkdwn")) => usage("Specify the message text format in markdown for slack notification"),
-				optional("mrkdwn") => bool_type().default(true),
-			},
+				optional("mrkdwn") => marked(bool_type().default(true)).usage("Specify the message text format in markdown for slack notification"),
+			}).usage("Specify the message that you want to sent, refer to [slack messaging](https://api.slack.com/reference/messaging/payload)"),
 		}).describe("Please fulfill its url and message if you want to send Slack messages").optional(),
 			"email" => param_of(obj! {
-			Doc("from") => usage("Specify the email info that you want to send from"),
-			"from" => obj! {
-				Doc("address") => usage("Specify the email address that you want to send from"),
-				"address" => string_type(),
-				Doc(optional("alias")) => usage("The alias is the email alias to show after sending the email"),
-				optional("alias") => string_type(),
-				Doc("password") => usage("Specify the password of the email, you can either sepcify it in value or use secretRef"),
-				"password" => one_of!(closed(obj! {
-					Doc("value") => usage("the password content in string"),
-					"value" => string_type(),
+			"from" => marked(obj! {
+				"address" => marked(string_type()).usage("Specify the email address that you want to send from"),
+				optional("alias") => marked(string_type()).usage("The alias is the email alias to show after sending the email"),
+				"password" => marked(one_of!(closed(obj! {
+					"value" => marked(string_type()).usage("the password content in string"),
 				}), closed(obj! {
 					"secretRef" => secretRef.clone(),
-				})),
-				Doc("host") => usage("Specify the host of your email"),
-				"host" => string_type(),
-				Doc("port") => usage("Specify the port of the email host, default to 587"),
-				"port" => int_type().default(587),
-			},
-			Doc("to") => usage("Specify the email address that you want to send to"),
-			"to" => list_type(string_type()),
-			Doc("content") => usage("Specify the content of the email"),
-			"content" => obj! {
-				Doc("subject") => usage("Specify the subject of the email"),
-				"subject" => string_type(),
-				Doc("body") => usage("Specify the context body of the email"),
-				"body" => string_type(),
-			},
+				}))).usage("Specify the password of the email, you can either sepcify it in value or use secretRef"),
+				"host" => marked(string_type()).usage("Specify the host of your email"),
+				"port" => marked(int_type().default(587)).usage("Specify the port of the email host, default to 587"),
+			}).usage("Specify the email info that you want to send from"),
+			"to" => marked(list_type(string_type())).usage("Specify the email address that you want to send to"),
+			"content" => marked(obj! {
+				"subject" => marked(string_type()).usage("Specify the subject of the email"),
+				"body" => marked(string_type()).usage("Specify the context body of the email"),
+			}).usage("Specify the content of the email"),
 		}).describe("Please fulfill its from, to and content if you want to send email").optional(),
 			"timeout" => param_of(duration.clone()).describe("The timeout of HTTP notifications (Go duration string, e.g. \"30s\", \"2m\", \"500ms\"). Defaults to 3s when omitted; must be greater than 0 and at most the controller's maximum, 60s by default. Invalid values fail when the step runs.").optional(),
 		}).into(),

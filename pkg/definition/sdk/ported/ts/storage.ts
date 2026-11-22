@@ -1,5 +1,5 @@
 // storage, generated from its CUE by structured.GenerateSDK.
-import { add, anyType, at, boolType, context, decl, def, Doc, eq, fmt, If, intType, key, Let, listFor, listForKV, listType, local, mapType, markers, not, objectType, objFor, oneOf, onlyIf, optional, orElse, paramOf, paramRefs, patchKey, patchStrategy, rest, spread, stringType, thenFor, traitSchema } from "../../ts/typed";
+import { add, anyType, at, boolType, context, decl, def, eq, fmt, If, intType, key, Let, listFor, listForKV, listType, local, mapType, marked, not, objectType, objFor, oneOf, onlyIf, optional, orElse, paramOf, paramRefs, rest, spread, stringType, thenFor, traitSchema } from "../../ts/typed";
 import { defineTrait } from "../../ts/roles";
 import { configMap, persistentVolumeClaim, secret } from "../../ts/kinds";
 import { list } from "../../ts/stdlib";
@@ -285,12 +285,10 @@ console.log(defineTrait({
 		spec: {
 			template: {
 				spec: {
-					[Doc("volumes")]: patchKey("name"),
-					volumes: listForKV(vols, (i, v_) => onlyIf(not(list.contains(listFor(list.slice(vols, 0, i), (w) => w.name), v_.name)), v_)),
+					volumes: marked(listForKV(vols, (i, v_) => onlyIf(not(list.contains(listFor(list.slice(vols, 0, i), (w) => w.name), v_.name)), v_))).patchKey("name"),
 					containers: [
 						{
-							[Doc("env")]: markers(patchKey("name"), patchStrategy("retainKeys")),
-							env: listFor(envKeys, (e) => ({
+							env: marked(listFor(envKeys, (e) => ({
 									name: at(e, 0),
 									valueFrom: {
 										[key(at(e, 1))]: {
@@ -298,11 +296,9 @@ console.log(defineTrait({
 											key: at(e, 3),
 										},
 									},
-								})),
-							[Doc("volumeDevices")]: patchKey("name"),
-							volumeDevices: devices,
-							[Doc("volumeMounts")]: patchKey("name"),
-							volumeMounts: mounts,
+								}))).patchKey("name").patchStrategy("retainKeys"),
+							volumeDevices: marked(devices).patchKey("name"),
+							volumeMounts: marked(mounts).patchKey("name"),
 						},
 						rest,
 					],

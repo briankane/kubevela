@@ -28,30 +28,21 @@ fun initContainer(): String = defineTrait(
 			)),
 		)),
 		secretKeyRef to obj(
-			Doc("name") to usage("The name of the secret in the pod's namespace to select from"),
-			"name" to stringType,
-			Doc("key") to usage("The key of the secret to select from. Must be a valid secret key"),
-			"key" to stringType,
+			"name" to marked(stringType).usage("The name of the secret in the pod's namespace to select from"),
+			"key" to marked(stringType).usage("The key of the secret to select from. Must be a valid secret key"),
 		),
 		configMapKeyRef to obj(
-			Doc("name") to usage("The name of the config map in the pod's namespace to select from"),
-			"name" to stringType,
-			Doc("key") to usage("The key of the config map to select from. Must be a valid secret key"),
-			"key" to stringType,
+			"name" to marked(stringType).usage("The name of the config map in the pod's namespace to select from"),
+			"key" to marked(stringType).usage("The key of the config map to select from. Must be a valid secret key"),
 		),
 		// One environment variable; open, so a trait can add sources of its own.
 		Let("EnvVar") to obj(
-			Doc("name") to usage("Environment variable name"),
-			"name" to stringType,
-			Doc(optional("value")) to usage("The value of the environment variable"),
-			optional("value") to stringType,
-			Doc(optional("valueFrom")) to usage("Specifies a source the value of this var should come from"),
-			optional("valueFrom") to obj(
-				Doc(optional("secretKeyRef")) to usage("Selects a key of a secret in the pod's namespace"),
-				optional("secretKeyRef") to secretKeyRef,
-				Doc(optional("configMapKeyRef")) to usage("Selects a key of a config map in the pod's namespace"),
-				optional("configMapKeyRef") to configMapKeyRef,
-			),
+			"name" to marked(stringType).usage("Environment variable name"),
+			optional("value") to marked(stringType).usage("The value of the environment variable"),
+			optional("valueFrom") to marked(obj(
+				optional("secretKeyRef") to marked(secretKeyRef).usage("Selects a key of a secret in the pod's namespace"),
+				optional("configMapKeyRef") to marked(configMapKeyRef).usage("Selects a key of a config map in the pod's namespace"),
+			)).usage("Specifies a source the value of this var should come from"),
 		),
 		// A trait adding a container of its own to the pod, called a #kind container.
 		Let("AddsContainer") to podTrait.with(obj(
@@ -101,8 +92,7 @@ fun initContainer(): String = defineTrait(
 		Let("mount") to fmt("{}", p("mountName")),
 		container to obj(
 			"imagePullPolicy" to p("imagePullPolicy"),
-			Doc("volumeMounts") to patchKey("name"),
-			"volumeMounts" to list.concat(arr(
+			"volumeMounts" to marked(list.concat(arr(
 				arr(
 					obj(
 						"name" to mount,
@@ -110,7 +100,7 @@ fun initContainer(): String = defineTrait(
 					),
 				),
 				p("extraVolumeMounts"),
-			)),
+			))).patchKey("name"),
 		),
 	),
 	description = "add an init container and use shared volume with pod",
@@ -129,40 +119,34 @@ fun initContainer(): String = defineTrait(
 		"appMountPath" to t.string().describe("Specify the mount path of app container"),
 		"initMountPath" to t.string().describe("Specify the mount path of init container"),
 		"extraVolumeMounts" to paramOf(listType(obj(
-			Doc("name") to usage("The name of the volume to be mounted"),
-			"name" to stringType,
-			Doc("mountPath") to usage("The mountPath for mount in the init container"),
-			"mountPath" to stringType,
+			"name" to marked(stringType).usage("The name of the volume to be mounted"),
+			"mountPath" to marked(stringType).usage("The mountPath for mount in the init container"),
 		))).describe("Specify the extra volume mounts for the init container"),
 	)),
 	patch = obj(
 		"spec" to obj(
 			"template" to obj(
 				"spec" to obj(
-					Doc("containers") to patchKey("name"),
-					"containers" to arr(
+					"containers" to marked(arr(
 						obj(
 							"name" to ctx["name"],
-							Doc("volumeMounts") to patchKey("name"),
-							"volumeMounts" to arr(
+							"volumeMounts" to marked(arr(
 								obj(
 									"name" to mount,
 									"mountPath" to p("appMountPath"),
 								),
-							),
+							)).patchKey("name"),
 						),
-					),
-					Doc("initContainers") to patchKey("name"),
-					"initContainers" to arr(
+					)).patchKey("name"),
+					"initContainers" to marked(arr(
 						container,
-					),
-					Doc("volumes") to patchKey("name"),
-					"volumes" to arr(
+					)).patchKey("name"),
+					"volumes" to marked(arr(
 						obj(
 							"name" to mount,
 							"emptyDir" to obj(),
 						),
-					),
+					)).patchKey("name"),
 				),
 			),
 		),

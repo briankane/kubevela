@@ -232,6 +232,11 @@ func init() {
 	pyLang.spread = func(fn, v string) string { return "**" + fn + "(" + v + ")" }
 	ktLang.spread = func(fn, v string) string { return fn + "(" + v + ")" }
 	rsLang.withChain = true
+	goLang.markMethod = upperFirst
+	tsLang.markMethod = func(n string) string { return n }
+	ktLang.markMethod = tsLang.markMethod
+	pyLang.markMethod = pySnake
+	rsLang.markMethod = pySnake
 	rsLang.spread = func(_, v string) string { return ".." + v }
 	goLang.std = func(p *stdPkg, fn string) string { return "sdk." + p.goName + "." + fn }
 	goLang.fmt = func(parts, args []string) string {

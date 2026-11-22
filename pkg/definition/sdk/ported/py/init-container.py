@@ -1,7 +1,7 @@
 """init-container, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import enum, fmt, string
-from vela_definitions.define import (Doc, If, Let, context, decl, def_, list_type, local, optional, param_of,
-                                     param_refs, patch_key, string_type, trait_schema, usage)
+from vela_definitions.define import (If, Let, context, decl, def_, list_type, local, marked, optional, param_of,
+                                     param_refs, string_type, trait_schema)
 from vela_definitions.roles import define_trait
 from vela_definitions.stdlib import list_
 
@@ -31,30 +31,21 @@ print(define_trait(
 			]),
 		}),
 		secretKeyRef: {
-			Doc("name"): usage("The name of the secret in the pod's namespace to select from"),
-			"name": string_type,
-			Doc("key"): usage("The key of the secret to select from. Must be a valid secret key"),
-			"key": string_type,
+			"name": marked(string_type).usage("The name of the secret in the pod's namespace to select from"),
+			"key": marked(string_type).usage("The key of the secret to select from. Must be a valid secret key"),
 		},
 		configMapKeyRef: {
-			Doc("name"): usage("The name of the config map in the pod's namespace to select from"),
-			"name": string_type,
-			Doc("key"): usage("The key of the config map to select from. Must be a valid secret key"),
-			"key": string_type,
+			"name": marked(string_type).usage("The name of the config map in the pod's namespace to select from"),
+			"key": marked(string_type).usage("The key of the config map to select from. Must be a valid secret key"),
 		},
 		# One environment variable; open, so a trait can add sources of its own.
 		Let("EnvVar"): {
-			Doc("name"): usage("Environment variable name"),
-			"name": string_type,
-			Doc(optional("value")): usage("The value of the environment variable"),
-			optional("value"): string_type,
-			Doc(optional("valueFrom")): usage("Specifies a source the value of this var should come from"),
-			optional("valueFrom"): {
-				Doc(optional("secretKeyRef")): usage("Selects a key of a secret in the pod's namespace"),
-				optional("secretKeyRef"): secretKeyRef,
-				Doc(optional("configMapKeyRef")): usage("Selects a key of a config map in the pod's namespace"),
-				optional("configMapKeyRef"): configMapKeyRef,
-			},
+			"name": marked(string_type).usage("Environment variable name"),
+			optional("value"): marked(string_type).usage("The value of the environment variable"),
+			optional("valueFrom"): marked({
+				optional("secretKeyRef"): marked(secretKeyRef).usage("Selects a key of a secret in the pod's namespace"),
+				optional("configMapKeyRef"): marked(configMapKeyRef).usage("Selects a key of a config map in the pod's namespace"),
+			}).usage("Specifies a source the value of this var should come from"),
 		},
 		# A trait adding a container of its own to the pod, called a #kind container.
 		Let("AddsContainer"): podTrait.with_({
@@ -104,8 +95,7 @@ print(define_trait(
 		Let("mount"): fmt("{}", p.mountName),
 		container: {
 			"imagePullPolicy": p.imagePullPolicy,
-			Doc("volumeMounts"): patch_key("name"),
-			"volumeMounts": list_.concat([
+			"volumeMounts": marked(list_.concat([
 				[
 					{
 						"name": mount,
@@ -113,7 +103,7 @@ print(define_trait(
 					},
 				],
 				p.extraVolumeMounts,
-			]),
+			])).patch_key("name"),
 		},
 	},
 	description="add an init container and use shared volume with pod",
@@ -132,40 +122,34 @@ print(define_trait(
 		"appMountPath": string().describe("Specify the mount path of app container"),
 		"initMountPath": string().describe("Specify the mount path of init container"),
 		"extraVolumeMounts": param_of(list_type({
-	Doc("name"): usage("The name of the volume to be mounted"),
-	"name": string_type,
-	Doc("mountPath"): usage("The mountPath for mount in the init container"),
-	"mountPath": string_type,
+	"name": marked(string_type).usage("The name of the volume to be mounted"),
+	"mountPath": marked(string_type).usage("The mountPath for mount in the init container"),
 })).describe("Specify the extra volume mounts for the init container"),
 	}),
 	patch={
 		"spec": {
 			"template": {
 				"spec": {
-					Doc("containers"): patch_key("name"),
-					"containers": [
+					"containers": marked([
 						{
 							"name": ctx.name,
-							Doc("volumeMounts"): patch_key("name"),
-							"volumeMounts": [
+							"volumeMounts": marked([
 								{
 									"name": mount,
 									"mountPath": p.appMountPath,
 								},
-							],
+							]).patch_key("name"),
 						},
-					],
-					Doc("initContainers"): patch_key("name"),
-					"initContainers": [
+					]).patch_key("name"),
+					"initContainers": marked([
 						container,
-					],
-					Doc("volumes"): patch_key("name"),
-					"volumes": [
+					]).patch_key("name"),
+					"volumes": marked([
 						{
 							"name": mount,
 							"emptyDir": {},
 						},
-					],
+					]).patch_key("name"),
 				},
 			},
 		},

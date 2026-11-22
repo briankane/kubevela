@@ -46,12 +46,10 @@ func ServiceBinding() ([]byte, error) {
 			{"spec", sdk.Obj{
 				{"template", sdk.Obj{
 					{"spec", sdk.Obj{
-						{sdk.Doc("containers"), sdk.PatchKey("name")},
-						{"containers", sdk.Arr{
+						{"containers", sdk.Marked(sdk.Arr{
 							sdk.Obj{
 								{"name", ctx.Get("name")},
-								{sdk.Doc("env"), sdk.PatchKey("name")},
-								{"env", sdk.ListForKV(sdk.P("envMappings"), func(envName, v sdk.Dyn) any {
+								{"env", sdk.Marked(sdk.ListForKV(sdk.P("envMappings"), func(envName, v sdk.Dyn) any {
 									return sdk.Obj{
 										{"name", envName},
 										{"valueFrom", sdk.Obj{
@@ -61,9 +59,9 @@ func ServiceBinding() ([]byte, error) {
 											}},
 										}},
 									}
-								})},
+								})).PatchKey("name")},
 							},
-						}},
+						}).PatchKey("name")},
 					}},
 				}},
 			}},

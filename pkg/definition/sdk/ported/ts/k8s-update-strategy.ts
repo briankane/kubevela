@@ -1,5 +1,5 @@
 // k8s-update-strategy, generated from its CUE by structured.GenerateSDK.
-import { and, context, decl, def, Doc, eq, If, intType, Let, local, ne, oneOf, optional, paramOf, paramRefs, patchStrategy, spread, stringType, t, usage } from "../../ts/typed";
+import { and, context, decl, def, eq, If, intType, Let, local, marked, ne, oneOf, optional, paramOf, paramRefs, spread, stringType, t } from "../../ts/typed";
 import { defineTrait } from "../../ts/roles";
 
 const p = paramRefs();
@@ -42,17 +42,14 @@ console.log(defineTrait({
 		"targetAPIVersion": t.string().describe("Specify the apiVersion of target").default("apps/v1"),
 		"targetKind": t.enum("Deployment", "StatefulSet", "DaemonSet").describe("Specify the kind of target").default("Deployment"),
 		"strategy": paramOf({
-	[Doc("type")]: usage("Specify the strategy type"),
-	type: oneOf("Recreate", "OnDelete").default("RollingUpdate"),
-	[Doc(optional("rollingStrategy"))]: usage("Specify the parameters of rollong update strategy"),
-	[optional("rollingStrategy")]: rolling,
+	type: marked(oneOf("Recreate", "OnDelete").default("RollingUpdate")).usage("Specify the strategy type"),
+	[optional("rollingStrategy")]: marked(rolling).usage("Specify the parameters of rollong update strategy"),
 }).describe("Specify the strategy of update"),
 	}),
 	patch: {
 		spec: {
 			[If(and(eq(target, "Deployment"), ne(s.type, "OnDelete")))]: {
-				[Doc("strategy")]: patchStrategy("retainKeys"),
-				strategy: {
+				strategy: marked({
 					type: s.type,
 					[If(eq(s.type, "RollingUpdate"))]: {
 						rollingUpdate: {
@@ -60,22 +57,20 @@ console.log(defineTrait({
 							maxUnavailable: rolling_.maxUnavailable,
 						},
 					},
-				},
+				}).patchStrategy("retainKeys"),
 			},
 			[If(and(eq(target, "StatefulSet"), ne(s.type, "Recreate")))]: {
-				[Doc("updateStrategy")]: patchStrategy("retainKeys"),
-				updateStrategy: {
+				updateStrategy: marked({
 					type: s.type,
 					[If(eq(s.type, "RollingUpdate"))]: {
 						rollingUpdate: {
 							partition: rolling_.partition,
 						},
 					},
-				},
+				}).patchStrategy("retainKeys"),
 			},
 			[If(and(eq(target, "DaemonSet"), ne(s.type, "Recreate")))]: {
-				[Doc("updateStrategy")]: patchStrategy("retainKeys"),
-				updateStrategy: {
+				updateStrategy: marked({
 					type: s.type,
 					[If(eq(s.type, "RollingUpdate"))]: {
 						rollingUpdate: {
@@ -83,7 +78,7 @@ console.log(defineTrait({
 							maxUnavailable: rolling_.maxUnavailable,
 						},
 					},
-				},
+				}).patchStrategy("retainKeys"),
 			},
 		},
 	},

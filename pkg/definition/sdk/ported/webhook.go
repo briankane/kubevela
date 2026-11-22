@@ -44,10 +44,8 @@ func Webhook() ([]byte, error) {
 		Helpers: sdk.Obj{
 			// #SecretRef names a key of a Secret in the step's namespace.
 			{secretRef, sdk.Obj{
-				{sdk.Doc("name"), sdk.Usage("name is the name of the secret")},
-				{"name", sdk.StringType},
-				{sdk.Doc("key"), sdk.Usage("key is the key in the secret")},
-				{"key", sdk.StringType},
+				{"name", sdk.Marked(sdk.StringType).Usage("name is the name of the secret")},
+				{"key", sdk.Marked(sdk.StringType).Usage("key is the key in the secret")},
 			}},
 			// #Duration is a Go duration string, which the http provider bounds when the step runs.
 			{duration, sdk.StringType.Matches("^(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+$")},

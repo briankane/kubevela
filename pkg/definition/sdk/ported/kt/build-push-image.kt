@@ -35,20 +35,14 @@ fun buildPushImage(): String = defineWorkflowStep(
 		"platform" to t.string().describe("Specify the platform to build").optional(),
 		"buildArgs" to t.list(t.string()).describe("Specify the build args").optional(),
 		"credentials" to paramOf(obj(
-			Doc(optional("git")) to usage("Specify the credentials to access git"),
-			optional("git") to obj(
-				Doc("name") to usage("Specify the secret name"),
-				"name" to stringType,
-				Doc("key") to usage("Specify the secret key"),
-				"key" to stringType,
-			),
-			Doc(optional("image")) to usage("Specify the credentials to access image registry"),
-			optional("image") to obj(
-				Doc("name") to usage("Specify the secret name"),
-				"name" to stringType,
-				Doc("key") to usage("Specify the secret key"),
-				"key" to stringType.default(".dockerconfigjson"),
-			),
+			optional("git") to marked(obj(
+				"name" to marked(stringType).usage("Specify the secret name"),
+				"key" to marked(stringType).usage("Specify the secret key"),
+			)).usage("Specify the credentials to access git"),
+			optional("image") to marked(obj(
+				"name" to marked(stringType).usage("Specify the secret name"),
+				"key" to marked(stringType.default(".dockerconfigjson")).usage("Specify the secret key"),
+			)).usage("Specify the credentials to access image registry"),
 		)).describe("Specify the credentials to access git and image registry").optional(),
 		"verbosity" to t.enum("panic", "fatal", "error", "warn", "debug", "trace", "info").describe("Specify the verbosity level").default("info"),
 	)),

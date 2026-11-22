@@ -336,16 +336,14 @@ func Storage() ([]byte, error) {
 			{"spec", sdk.Obj{
 				{"template", sdk.Obj{
 					{"spec", sdk.Obj{
-						{sdk.Doc("volumes"), sdk.PatchKey("name")},
-						{"volumes", sdk.ListForKV(vols, func(i, v_ sdk.Dyn) any {
+						{"volumes", sdk.Marked(sdk.ListForKV(vols, func(i, v_ sdk.Dyn) any {
 							return sdk.OnlyIf(sdk.Not(sdk.Lists.Contains(sdk.ListFor(sdk.Lists.Slice(vols, 0, i), func(w sdk.Dyn) any {
 								return w.Get("name")
 							}), v_.Get("name"))), v_)
-						})},
+						})).PatchKey("name")},
 						{"containers", sdk.Arr{
 							sdk.Obj{
-								{sdk.Doc("env"), sdk.Markers(sdk.PatchKey("name"), sdk.PatchStrategy("retainKeys"))},
-								{"env", sdk.ListFor(envKeys, func(e sdk.Dyn) any {
+								{"env", sdk.Marked(sdk.ListFor(envKeys, func(e sdk.Dyn) any {
 									return sdk.Obj{
 										{"name", sdk.At(e, 0)},
 										{"valueFrom", sdk.Obj{
@@ -355,11 +353,9 @@ func Storage() ([]byte, error) {
 											}},
 										}},
 									}
-								})},
-								{sdk.Doc("volumeDevices"), sdk.PatchKey("name")},
-								{"volumeDevices", devices},
-								{sdk.Doc("volumeMounts"), sdk.PatchKey("name")},
-								{"volumeMounts", mounts},
+								})).PatchKey("name").PatchStrategy("retainKeys")},
+								{"volumeDevices", sdk.Marked(devices).PatchKey("name")},
+								{"volumeMounts", sdk.Marked(mounts).PatchKey("name")},
 							},
 							sdk.Rest,
 						}},

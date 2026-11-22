@@ -49,12 +49,9 @@ func Export2secret() ([]byte, error) {
 			})},
 			{"kind", sdk.Enum("generic", "docker-registry").Describe("Specify the kind of the secret").Default("generic")},
 			{"dockerRegistry", sdk.ParamOf(sdk.Obj{
-				{sdk.Doc("username"), sdk.Usage("Specify the username of the docker registry")},
-				{"username", sdk.StringType},
-				{sdk.Doc("password"), sdk.Usage("Specify the password of the docker registry")},
-				{"password", sdk.StringType},
-				{sdk.Doc("server"), sdk.Usage("Specify the server of the docker registry")},
-				{"server", sdk.StringType.Default("https://index.docker.io/v1/")},
+				{"username", sdk.Marked(sdk.StringType).Usage("Specify the username of the docker registry")},
+				{"password", sdk.Marked(sdk.StringType).Usage("Specify the password of the docker registry")},
+				{"server", sdk.Marked(sdk.StringType.Default("https://index.docker.io/v1/")).Usage("Specify the server of the docker registry")},
 			}).Describe("Specify the docker data").Optional()},
 		}),
 		Run: sdk.Obj{

@@ -31,12 +31,9 @@ fun export2secret(): String = defineWorkflowStep(
 		)),
 		"kind" to t.enum("generic", "docker-registry").describe("Specify the kind of the secret").default("generic"),
 		"dockerRegistry" to paramOf(obj(
-			Doc("username") to usage("Specify the username of the docker registry"),
-			"username" to stringType,
-			Doc("password") to usage("Specify the password of the docker registry"),
-			"password" to stringType,
-			Doc("server") to usage("Specify the server of the docker registry"),
-			"server" to stringType.default("https://index.docker.io/v1/"),
+			"username" to marked(stringType).usage("Specify the username of the docker registry"),
+			"password" to marked(stringType).usage("Specify the password of the docker registry"),
+			"server" to marked(stringType.default("https://index.docker.io/v1/")).usage("Specify the server of the docker registry"),
 		)).describe("Specify the docker data").optional(),
 	)),
 	run = obj(

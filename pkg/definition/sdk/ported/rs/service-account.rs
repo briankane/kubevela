@@ -20,18 +20,12 @@ pub fn service_account() -> String {
 		helpers: Some(obj! {
 			// What one RBAC rule allows.
 			privileges => obj! {
-				Doc("verbs") => usage("Specify the verbs to be allowed for the resource"),
-				"verbs" => list_type(string_type()),
-				Doc(optional("apiGroups")) => usage("Specify the apiGroups of the resource"),
-				optional("apiGroups") => list_type(string_type()),
-				Doc(optional("resources")) => usage("Specify the resources to be allowed"),
-				optional("resources") => list_type(string_type()),
-				Doc(optional("resourceNames")) => usage("Specify the resourceNames to be allowed"),
-				optional("resourceNames") => list_type(string_type()),
-				Doc(optional("nonResourceURLs")) => usage("Specify the resource url to be allowed"),
-				optional("nonResourceURLs") => list_type(string_type()),
-				Doc("scope") => usage("Specify the scope of the privileges, default to be namespace scope"),
-				"scope" => one_of!("cluster").default("namespace"),
+				"verbs" => marked(list_type(string_type())).usage("Specify the verbs to be allowed for the resource"),
+				optional("apiGroups") => marked(list_type(string_type())).usage("Specify the apiGroups of the resource"),
+				optional("resources") => marked(list_type(string_type())).usage("Specify the resources to be allowed"),
+				optional("resourceNames") => marked(list_type(string_type())).usage("Specify the resourceNames to be allowed"),
+				optional("nonResourceURLs") => marked(list_type(string_type())).usage("Specify the resource url to be allowed"),
+				"scope" => marked(one_of!("cluster").default("namespace")).usage("Specify the scope of the privileges, default to be namespace scope"),
 			},
 			// A Role or ClusterRole granting the privileges given.
 			role => obj! {
@@ -86,7 +80,15 @@ pub fn service_account() -> String {
 			},
 		}.into_value()),
 		more: obj! {
-			Doc("patch") => patch_strategy("retainKeys"),
+			"patch" => marked(obj! {
+				"spec" => obj! {
+					"template" => obj! {
+						"spec" => obj! {
+							"serviceAccountName" => p("name"),
+						},
+					},
+				},
+			}).patch_strategy("retainKeys"),
 			Let("account") => p("name"),
 			Let("clusterName") => fmt!("{}:{}", ctx().get("namespace"), account_.clone()),
 			Let("granted") => one_of!(arr![]).default(p("privileges")),
@@ -106,15 +108,6 @@ pub fn service_account() -> String {
 			"create" => t::bool().describe("Specify whether to create new ServiceAccount or not").default(false),
 			"privileges" => param_of(list_type(privileges.clone())).describe("Specify the privileges of the ServiceAccount, if not empty, RoleBindings(ClusterRoleBindings) will be created").optional(),
 		}).into(),
-		patch: obj! {
-			"spec" => obj! {
-				"template" => obj! {
-					"spec" => obj! {
-						"serviceAccountName" => p("name"),
-					},
-				},
-			},
-		}.into(),
 		outputs: obj! {
 			"service-account" => obj! {
 				"when" => p("create"),

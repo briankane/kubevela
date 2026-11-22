@@ -1,5 +1,5 @@
 // service-account, generated from its CUE by structured.GenerateSDK.
-import { add, context, decl, def, Doc, enumType, eq, fmt, gt, If, len, Let, listFor, listType, local, oneOf, onlyIf, optional, paramOf, paramRefs, patchStrategy, stringType, t, usage } from "../../ts/typed";
+import { add, context, decl, def, enumType, eq, fmt, gt, If, len, Let, listFor, listType, local, marked, oneOf, onlyIf, optional, paramOf, paramRefs, stringType, t } from "../../ts/typed";
 import { defineTrait } from "../../ts/roles";
 import { serviceAccount } from "../../ts/kinds";
 
@@ -23,18 +23,12 @@ console.log(defineTrait({
 	helpers: {
 		// What one RBAC rule allows.
 		[privileges]: {
-			[Doc("verbs")]: usage("Specify the verbs to be allowed for the resource"),
-			verbs: listType(stringType),
-			[Doc(optional("apiGroups"))]: usage("Specify the apiGroups of the resource"),
-			[optional("apiGroups")]: listType(stringType),
-			[Doc(optional("resources"))]: usage("Specify the resources to be allowed"),
-			[optional("resources")]: listType(stringType),
-			[Doc(optional("resourceNames"))]: usage("Specify the resourceNames to be allowed"),
-			[optional("resourceNames")]: listType(stringType),
-			[Doc(optional("nonResourceURLs"))]: usage("Specify the resource url to be allowed"),
-			[optional("nonResourceURLs")]: listType(stringType),
-			[Doc("scope")]: usage("Specify the scope of the privileges, default to be namespace scope"),
-			scope: oneOf("cluster").default("namespace"),
+			verbs: marked(listType(stringType)).usage("Specify the verbs to be allowed for the resource"),
+			[optional("apiGroups")]: marked(listType(stringType)).usage("Specify the apiGroups of the resource"),
+			[optional("resources")]: marked(listType(stringType)).usage("Specify the resources to be allowed"),
+			[optional("resourceNames")]: marked(listType(stringType)).usage("Specify the resourceNames to be allowed"),
+			[optional("nonResourceURLs")]: marked(listType(stringType)).usage("Specify the resource url to be allowed"),
+			scope: marked(oneOf("cluster").default("namespace")).usage("Specify the scope of the privileges, default to be namespace scope"),
 		},
 		// A Role or ClusterRole granting the privileges given.
 		[role]: {
@@ -89,7 +83,15 @@ console.log(defineTrait({
 		},
 	},
 	more: {
-		[Doc("patch")]: patchStrategy("retainKeys"),
+		patch: marked({
+			spec: {
+				template: {
+					spec: {
+						serviceAccountName: p.name,
+					},
+				},
+			},
+		}).patchStrategy("retainKeys"),
 		[Let("account")]: p.name,
 		[Let("clusterName")]: fmt`${ctx.namespace}:${account_}`,
 		[Let("granted")]: oneOf([]).default(p.privileges),
@@ -109,15 +111,6 @@ console.log(defineTrait({
 		"create": t.bool().describe("Specify whether to create new ServiceAccount or not").default(false),
 		"privileges": paramOf(listType(privileges)).describe("Specify the privileges of the ServiceAccount, if not empty, RoleBindings(ClusterRoleBindings) will be created").optional(),
 	}),
-	patch: {
-		spec: {
-			template: {
-				spec: {
-					serviceAccountName: p.name,
-				},
-			},
-		},
-	},
 	outputs: {
 		"service-account": {
 			when: p.create,

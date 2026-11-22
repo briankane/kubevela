@@ -22,18 +22,12 @@ fun serviceAccount(): String = defineTrait(
 	helpers = obj(
 		// What one RBAC rule allows.
 		privileges to obj(
-			Doc("verbs") to usage("Specify the verbs to be allowed for the resource"),
-			"verbs" to listType(stringType),
-			Doc(optional("apiGroups")) to usage("Specify the apiGroups of the resource"),
-			optional("apiGroups") to listType(stringType),
-			Doc(optional("resources")) to usage("Specify the resources to be allowed"),
-			optional("resources") to listType(stringType),
-			Doc(optional("resourceNames")) to usage("Specify the resourceNames to be allowed"),
-			optional("resourceNames") to listType(stringType),
-			Doc(optional("nonResourceURLs")) to usage("Specify the resource url to be allowed"),
-			optional("nonResourceURLs") to listType(stringType),
-			Doc("scope") to usage("Specify the scope of the privileges, default to be namespace scope"),
-			"scope" to oneOf("cluster").default("namespace"),
+			"verbs" to marked(listType(stringType)).usage("Specify the verbs to be allowed for the resource"),
+			optional("apiGroups") to marked(listType(stringType)).usage("Specify the apiGroups of the resource"),
+			optional("resources") to marked(listType(stringType)).usage("Specify the resources to be allowed"),
+			optional("resourceNames") to marked(listType(stringType)).usage("Specify the resourceNames to be allowed"),
+			optional("nonResourceURLs") to marked(listType(stringType)).usage("Specify the resource url to be allowed"),
+			"scope" to marked(oneOf("cluster").default("namespace")).usage("Specify the scope of the privileges, default to be namespace scope"),
 		),
 		// A Role or ClusterRole granting the privileges given.
 		role to obj(
@@ -88,7 +82,15 @@ fun serviceAccount(): String = defineTrait(
 		),
 	),
 	more = obj(
-		Doc("patch") to patchStrategy("retainKeys"),
+		"patch" to marked(obj(
+			"spec" to obj(
+				"template" to obj(
+					"spec" to obj(
+						"serviceAccountName" to p("name"),
+					),
+				),
+			),
+		)).patchStrategy("retainKeys"),
 		Let("account") to p("name"),
 		Let("clusterName") to fmt("{}:{}", ctx["namespace"], account_),
 		Let("granted") to oneOf(arr()).default(p("privileges")),
@@ -108,15 +110,6 @@ fun serviceAccount(): String = defineTrait(
 		"create" to t.bool().describe("Specify whether to create new ServiceAccount or not").default(false),
 		"privileges" to paramOf(listType(privileges)).describe("Specify the privileges of the ServiceAccount, if not empty, RoleBindings(ClusterRoleBindings) will be created").optional(),
 	)),
-	patch = obj(
-		"spec" to obj(
-			"template" to obj(
-				"spec" to obj(
-					"serviceAccountName" to p("name"),
-				),
-			),
-		),
-	),
 	outputs = obj(
 		"service-account" to obj(
 			"when" to p("create"),

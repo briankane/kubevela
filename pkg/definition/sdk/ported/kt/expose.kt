@@ -20,14 +20,10 @@ fun expose(): String = defineTrait(
 	params = decl(obj(
 		"port" to t.list(t.int()).describe("Deprecated, the old way to specify the exposion ports").optional(),
 		"ports" to paramOf(listType(obj(
-			Doc("port") to usage("Number of port to expose on the pod's IP address"),
-			"port" to intType,
-			Doc(optional("name")) to usage("Name of the port"),
-			optional("name") to stringType,
-			Doc("protocol") to usage("Protocol for port. Must be UDP, TCP, or SCTP"),
-			"protocol" to oneOf("UDP", "SCTP").default("TCP"),
-			Doc(optional("nodePort")) to usage("exposed node port. Only Valid when exposeType is NodePort"),
-			optional("nodePort") to intType,
+			"port" to marked(intType).usage("Number of port to expose on the pod's IP address"),
+			optional("name") to marked(stringType).usage("Name of the port"),
+			"protocol" to marked(oneOf("UDP", "SCTP").default("TCP")).usage("Protocol for port. Must be UDP, TCP, or SCTP"),
+			optional("nodePort") to marked(intType).usage("exposed node port. Only Valid when exposeType is NodePort"),
 		))).describe("Specify portsyou want customer traffic sent to").optional(),
 		"annotations" to paramOf(mapType(stringType)).describe("Specify the annotations of the exposed service"),
 		"matchLabels" to paramOf(mapType(stringType)).optional(),

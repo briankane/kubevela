@@ -21,6 +21,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -62,7 +63,8 @@ func publishRole(kind, name string, imports []string, helpers any, with []any, m
 }
 
 // Obj is an object whose fields keep their order. A key is a field's name,
-// or a key from If, Key, Let or Doc; Spread adds another object's fields.
+// or a key from If, Key or Let; Spread adds another object's fields, and
+// Marked gives a field its doc comment.
 type Obj []KV
 
 // KV is one field of an Obj: its key, a string, and its value.
@@ -70,6 +72,7 @@ type KV [2]any
 
 // MarshalJSON writes the fields in order.
 func (o Obj) MarshalJSON() ([]byte, error) {
+	o = unnote(o)
 	var b bytes.Buffer
 	b.WriteByte('{')
 	for i, kv := range o {
@@ -190,9 +193,6 @@ func Spread(v any) KV { return KV{"$embed " + strconv.FormatInt(embeds.Add(1), 1
 
 // Let is the key of a let the object's fields read.
 func Let(name string) string { return "$let " + name }
-
-// Doc is the key of a field's doc comment, such as +patchKey=name.
-func Doc(field string) string { return "$doc " + field }
 
 // All is the values unified; a value's With is the same, read from the value.
 func All(vs ...any) Obj { return Obj{{"$and", Arr(vs)}} }
@@ -374,10 +374,41 @@ const (
 func Optional(name string) string { return name + "?" }
 func Required(name string) string { return name + "!" }
 
-// Usage, PatchKey, PatchStrategy and Sensitive are a field's markers, the
-// value of its Doc key; Markers joins several.
-func Usage(text string) string         { return "+usage=" + text }
-func PatchKey(key string) string       { return "+patchKey=" + key }
-func PatchStrategy(s string) string    { return "+patchStrategy=" + s }
-func Sensitive() string                { return "+sensitive" }
-func Markers(markers ...string) string { return strings.Join(markers, "\n") }
+// Noted is a field's value with the field's doc comment, as Marked builds it.
+type Noted struct {
+	v     any
+	lines []string
+}
+
+// Marked is v as a field's value, with the field's markers and comments
+// added by Noted's methods: sdk.Marked(env).PatchKey("name").
+func Marked(v any) Noted { return Noted{v: v} }
+
+func (n Noted) line(l string) Noted { return Noted{n.v, append(slices.Clone(n.lines), l)} }
+
+// Usage, PatchKey, PatchStrategy and Sensitive add the field's markers.
+func (n Noted) Usage(text string) Noted      { return n.line("+usage=" + text) }
+func (n Noted) PatchKey(key string) Noted    { return n.line("+patchKey=" + key) }
+func (n Noted) PatchStrategy(s string) Noted { return n.line("+patchStrategy=" + s) }
+func (n Noted) Sensitive() Noted             { return n.line("+sensitive") }
+
+// Comment adds text to the field's doc comment.
+func (n Noted) Comment(text string) Noted { return n.line(text) }
+
+// unnote is o with each Noted value as its field and the field's doc comment.
+func unnote(o Obj) Obj {
+	out := make(Obj, 0, len(o))
+	for _, kv := range o {
+		n, ok := kv[1].(Noted)
+		if !ok {
+			out = append(out, kv)
+			continue
+		}
+		key, _ := kv[0].(string)
+		if name, isName := kv[0].(interface{ Cue() string }); isName {
+			key = name.Cue()
+		}
+		out = append(out, KV{"$doc " + key, strings.Join(n.lines, "\n")}, KV{kv[0], n.v})
+	}
+	return out
+}

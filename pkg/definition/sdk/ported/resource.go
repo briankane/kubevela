@@ -59,30 +59,26 @@ func Resource() ([]byte, error) {
 			{sdk.Let("both"), sdk.Obj{
 				{"resources", sdk.Obj{
 					{sdk.If(sdk.And(sdk.And(sdk.And(c.IsSet(), m.IsSet()), req.IsUnset()), lim.IsUnset())), sdk.Obj{
-						{sdk.Doc("requests"), sdk.PatchStrategy("retainKeys")},
-						{"requests", sdk.Obj{
+						{"requests", sdk.Marked(sdk.Obj{
 							{"cpu", c},
 							{"memory", m},
-						}},
-						{sdk.Doc("limits"), sdk.PatchStrategy("retainKeys")},
-						{"limits", sdk.Obj{
+						}).PatchStrategy("retainKeys")},
+						{"limits", sdk.Marked(sdk.Obj{
 							{"cpu", c},
 							{"memory", m},
-						}},
+						}).PatchStrategy("retainKeys")},
 					}},
 					{sdk.If(req.IsSet()), sdk.Obj{
-						{sdk.Doc("requests"), sdk.PatchStrategy("retainKeys")},
-						{"requests", sdk.Obj{
+						{"requests", sdk.Marked(sdk.Obj{
 							{"cpu", req.Get("cpu")},
 							{"memory", req.Get("memory")},
-						}},
+						}).PatchStrategy("retainKeys")},
 					}},
 					{sdk.If(lim.IsSet()), sdk.Obj{
-						{sdk.Doc("limits"), sdk.PatchStrategy("retainKeys")},
-						{"limits", sdk.Obj{
+						{"limits", sdk.Marked(sdk.Obj{
 							{"cpu", lim.Get("cpu")},
 							{"memory", lim.Get("memory")},
-						}},
+						}).PatchStrategy("retainKeys")},
 					}},
 				}},
 			}},
@@ -94,12 +90,10 @@ func Resource() ([]byte, error) {
 			// retainKeys on a scalar replaces it in place, where a plain patch would conflict.
 			{sdk.Let("one"), sdk.Obj{
 				{sdk.If(c.IsSet()), sdk.Obj{
-					{sdk.Doc("cpu"), sdk.PatchStrategy("retainKeys")},
-					{"cpu", c},
+					{"cpu", sdk.Marked(c).PatchStrategy("retainKeys")},
 				}},
 				{sdk.If(m.IsSet()), sdk.Obj{
-					{sdk.Doc("memory"), sdk.PatchStrategy("retainKeys")},
-					{"memory", m},
+					{"memory", sdk.Marked(m).PatchStrategy("retainKeys")},
 				}},
 			}},
 			{sdk.Let("content"), sdk.FirstOf(sdk.OnlyIf(onlyOne, sdk.Obj{
@@ -123,16 +117,12 @@ func Resource() ([]byte, error) {
 			{"cpu", sdk.ParamOf(sdk.OneOf(sdk.NumberType, sdk.StringType).Default(1)).Describe("Specify the amount of cpu for requests and limits; set alone, memory is left as the workload sets it").Optional()},
 			{"memory", sdk.ParamOf(sdk.OneOf(quantity).Default("2048Mi")).Describe("Specify the amount of memory for requests and limits; set alone, cpu is left as the workload sets it").Optional()},
 			{"requests", sdk.ParamOf(sdk.Obj{
-				{sdk.Doc("cpu"), sdk.Usage("Specify the amount of cpu for requests")},
-				{"cpu", sdk.OneOf(sdk.NumberType, sdk.StringType).Default(1)},
-				{sdk.Doc("memory"), sdk.Usage("Specify the amount of memory for requests")},
-				{"memory", sdk.OneOf(quantity).Default("2048Mi")},
+				{"cpu", sdk.Marked(sdk.OneOf(sdk.NumberType, sdk.StringType).Default(1)).Usage("Specify the amount of cpu for requests")},
+				{"memory", sdk.Marked(sdk.OneOf(quantity).Default("2048Mi")).Usage("Specify the amount of memory for requests")},
 			}).Describe("Specify the resources in requests").Optional()},
 			{"limits", sdk.ParamOf(sdk.Obj{
-				{sdk.Doc("cpu"), sdk.Usage("Specify the amount of cpu for limits")},
-				{"cpu", sdk.OneOf(sdk.NumberType, sdk.StringType).Default(1)},
-				{sdk.Doc("memory"), sdk.Usage("Specify the amount of memory for limits")},
-				{"memory", sdk.OneOf(quantity).Default("2048Mi")},
+				{"cpu", sdk.Marked(sdk.OneOf(sdk.NumberType, sdk.StringType).Default(1)).Usage("Specify the amount of cpu for limits")},
+				{"memory", sdk.Marked(sdk.OneOf(quantity).Default("2048Mi")).Usage("Specify the amount of memory for limits")},
 			}).Describe("Specify the resources in limits").Optional()},
 		}),
 		Patch: sdk.Obj{
@@ -141,10 +131,9 @@ func Resource() ([]byte, error) {
 					{"spec", sdk.Obj{
 						{"template", sdk.Obj{
 							{"spec", sdk.Obj{
-								{sdk.Doc("containers"), sdk.PatchKey("name")},
-								{"containers", sdk.Arr{
+								{"containers", sdk.Marked(sdk.Arr{
 									content,
-								}},
+								}).PatchKey("name")},
 							}},
 						}},
 					}},
@@ -155,10 +144,9 @@ func Resource() ([]byte, error) {
 							{"spec", sdk.Obj{
 								{"template", sdk.Obj{
 									{"spec", sdk.Obj{
-										{sdk.Doc("containers"), sdk.PatchKey("name")},
-										{"containers", sdk.Arr{
+										{"containers", sdk.Marked(sdk.Arr{
 											content,
-										}},
+										}).PatchKey("name")},
 									}},
 								}},
 							}},

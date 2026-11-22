@@ -1,6 +1,6 @@
 """podsecuritycontext, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, integer
-from vela_definitions.define import (Doc, Let, context, decl, def_, enum_type, key, list_type, local, obj_for_kv,
+from vela_definitions.define import (Let, context, decl, def_, enum_type, key, list_type, local, marked, obj_for_kv,
                                      only_if, optional, param_of, param_refs, spread, string_type, trait_schema)
 from vela_definitions.roles import define_trait
 
@@ -26,8 +26,7 @@ print(define_trait(
 		}),
 		securityProfile: {
 			"type": enum_type("RuntimeDefault", "Unconfined", "Localhost"),
-			Doc(optional("localhostProfile")): "+usage:  localhostProfile is required when type is 'Localhost'",
-			optional("localhostProfile"): string_type,
+			optional("localhostProfile"): marked(string_type).comment("+usage:  localhostProfile is required when type is 'Localhost'"),
 		},
 	},
 	with_=[podTrait],

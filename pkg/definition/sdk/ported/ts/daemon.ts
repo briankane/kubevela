@@ -1,5 +1,5 @@
 // daemon, generated from its CUE by structured.GenerateSDK.
-import { add, and, anyType, at, boolType, componentSchema, context, decl, def, Doc, enumType, eq, fmt, ge, hidden, If, intType, key, labelAppComponent, labelAppComponentRevision, labelAppName, len, Let, listFor, listForKV, listType, local, lt, mapType, ne, oneOf, onlyIf, optional, orElse, paramOf, paramRefs, paramsSchema, patchKey, spread, stringType, t, thenFor, usage } from "../../ts/typed";
+import { add, and, anyType, at, boolType, componentSchema, context, decl, def, enumType, eq, fmt, ge, hidden, If, intType, key, labelAppComponent, labelAppComponentRevision, labelAppName, len, Let, listFor, listForKV, listType, local, lt, mapType, marked, ne, oneOf, onlyIf, optional, orElse, paramOf, paramRefs, paramsSchema, spread, stringType, t, thenFor } from "../../ts/typed";
 import { defineComponent } from "../../ts/roles";
 import { service } from "../../ts/kinds";
 import { strconv } from "../../ts/stdlib";
@@ -258,8 +258,7 @@ console.log(defineComponent({
 						},
 					],
 					[If(p.hostAliases.isSet())]: {
-						[Doc("hostAliases")]: patchKey("ip"),
-						hostAliases: p.hostAliases,
+						hostAliases: marked(p.hostAliases).patchKey("ip"),
 					},
 				},
 			},
@@ -283,32 +282,21 @@ console.log(defineComponent({
 			},
 		}),
 		[probeBase]: {
-			[Doc(optional("exec"))]: usage("Instructions for assessing container health by executing a command. Either this attribute or the httpGet attribute or the tcpSocket attribute MUST be specified. This attribute is mutually exclusive with both the httpGet attribute and the tcpSocket attribute."),
-			[optional("exec")]: {
-				[Doc("command")]: usage("A command to be executed inside the container to assess its health. Each space delimited token of the command is a separate array element. Commands exiting 0 are considered to be successful probes, whilst all other exit codes are considered failures."),
-				command: listType(stringType),
-			},
-			[Doc(optional("tcpSocket"))]: usage("Instructions for assessing container health by probing a TCP socket. Either this attribute or the exec attribute or the httpGet attribute MUST be specified. This attribute is mutually exclusive with both the exec attribute and the httpGet attribute."),
-			[optional("tcpSocket")]: {
-				[Doc("port")]: usage("The TCP socket within the container that should be probed to assess container health."),
-				port: intType,
-			},
-			[Doc("initialDelaySeconds")]: usage("Number of seconds after the container is started before the first probe is initiated."),
-			initialDelaySeconds: intType.default(0),
-			[Doc("periodSeconds")]: usage("How often, in seconds, to execute the probe."),
-			periodSeconds: intType.default(10),
-			[Doc("timeoutSeconds")]: usage("Number of seconds after which the probe times out."),
-			timeoutSeconds: intType.default(1),
-			[Doc("successThreshold")]: usage("Minimum consecutive successes for the probe to be considered successful after having failed."),
-			successThreshold: intType.default(1),
-			[Doc("failureThreshold")]: usage("Number of consecutive failures required to determine the container is not alive (liveness probe) or not ready (readiness probe)."),
-			failureThreshold: intType.default(3),
+			[optional("exec")]: marked({
+				command: marked(listType(stringType)).usage("A command to be executed inside the container to assess its health. Each space delimited token of the command is a separate array element. Commands exiting 0 are considered to be successful probes, whilst all other exit codes are considered failures."),
+			}).usage("Instructions for assessing container health by executing a command. Either this attribute or the httpGet attribute or the tcpSocket attribute MUST be specified. This attribute is mutually exclusive with both the httpGet attribute and the tcpSocket attribute."),
+			[optional("tcpSocket")]: marked({
+				port: marked(intType).usage("The TCP socket within the container that should be probed to assess container health."),
+			}).usage("Instructions for assessing container health by probing a TCP socket. Either this attribute or the exec attribute or the httpGet attribute MUST be specified. This attribute is mutually exclusive with both the exec attribute and the httpGet attribute."),
+			initialDelaySeconds: marked(intType.default(0)).usage("Number of seconds after the container is started before the first probe is initiated."),
+			periodSeconds: marked(intType.default(10)).usage("How often, in seconds, to execute the probe."),
+			timeoutSeconds: marked(intType.default(1)).usage("Number of seconds after which the probe times out."),
+			successThreshold: marked(intType.default(1)).usage("Minimum consecutive successes for the probe to be considered successful after having failed."),
+			failureThreshold: marked(intType.default(3)).usage("Number of consecutive failures required to determine the container is not alive (liveness probe) or not ready (readiness probe)."),
 		},
 		[httpGet]: {
-			[Doc("path")]: usage("The endpoint, relative to the port, to which the HTTP GET request should be directed."),
-			path: stringType,
-			[Doc("port")]: usage("The TCP socket within the container to which the HTTP GET request should be directed."),
-			port: intType,
+			path: marked(stringType).usage("The endpoint, relative to the port, to which the HTTP GET request should be directed."),
+			port: marked(intType).usage("The TCP socket within the container to which the HTTP GET request should be directed."),
 			[optional("httpHeaders")]: listType({
 				name: stringType,
 				value: stringType,
@@ -317,35 +305,25 @@ console.log(defineComponent({
 		// #ServiceProbe is the probe of a long-running container, which may name the host and scheme.
 		[serviceProbe]: {
 			...spread(probeBase),
-			[Doc(optional("httpGet"))]: usage("Instructions for assessing container health by executing an HTTP GET request. Either this attribute or the exec attribute or the tcpSocket attribute MUST be specified. This attribute is mutually exclusive with both the exec attribute and the tcpSocket attribute."),
-			[optional("httpGet")]: {
+			[optional("httpGet")]: marked({
 				...spread(httpGet),
 				[optional("host")]: stringType,
 				[optional("scheme")]: stringType.default("HTTP"),
-			},
+			}).usage("Instructions for assessing container health by executing an HTTP GET request. Either this attribute or the exec attribute or the tcpSocket attribute MUST be specified. This attribute is mutually exclusive with both the exec attribute and the tcpSocket attribute."),
 		},
 		[env]: listType({
-			[Doc("name")]: usage("Environment variable name"),
-			name: stringType,
-			[Doc(optional("value"))]: usage("The value of the environment variable"),
-			[optional("value")]: stringType,
-			[Doc(optional("valueFrom"))]: usage("Specifies a source the value of this var should come from"),
-			[optional("valueFrom")]: {
-				[Doc(optional("secretKeyRef"))]: usage("Selects a key of a secret in the pod's namespace"),
-				[optional("secretKeyRef")]: {
-					[Doc("name")]: usage("The name of the secret in the pod's namespace to select from"),
-					name: stringType,
-					[Doc("key")]: usage("The key of the secret to select from. Must be a valid secret key"),
-					key: stringType,
-				},
-				[Doc(optional("configMapKeyRef"))]: usage("Selects a key of a config map in the pod's namespace"),
-				[optional("configMapKeyRef")]: {
-					[Doc("name")]: usage("The name of the config map in the pod's namespace to select from"),
-					name: stringType,
-					[Doc("key")]: usage("The key of the config map to select from. Must be a valid secret key"),
-					key: stringType,
-				},
-			},
+			name: marked(stringType).usage("Environment variable name"),
+			[optional("value")]: marked(stringType).usage("The value of the environment variable"),
+			[optional("valueFrom")]: marked({
+				[optional("secretKeyRef")]: marked({
+					name: marked(stringType).usage("The name of the secret in the pod's namespace to select from"),
+					key: marked(stringType).usage("The key of the secret to select from. Must be a valid secret key"),
+				}).usage("Selects a key of a secret in the pod's namespace"),
+				[optional("configMapKeyRef")]: marked({
+					name: marked(stringType).usage("The name of the config map in the pod's namespace to select from"),
+					key: marked(stringType).usage("The key of the config map to select from. Must be a valid secret key"),
+				}).usage("Selects a key of a config map in the pod's namespace"),
+			}).usage("Specifies a source the value of this var should come from"),
 		}),
 		[items]: listType({
 			key: stringType,
@@ -354,49 +332,42 @@ console.log(defineComponent({
 		}),
 		// #DaemonVolumeMounts has no subPath, and a hostPath mount may be read-only or propagate.
 		[daemonVolumeMounts]: {
-			[Doc(optional("pvc"))]: usage("Mount PVC type volume"),
-			[optional("pvc")]: listType({
+			[optional("pvc")]: marked(listType({
 				name: stringType,
 				mountPath: stringType,
-				[Doc("claimName")]: usage("The name of the PVC"),
-				claimName: stringType,
-			}),
-			[Doc(optional("configMap"))]: usage("Mount ConfigMap type volume"),
-			[optional("configMap")]: listType({
+				claimName: marked(stringType).usage("The name of the PVC"),
+			})).usage("Mount PVC type volume"),
+			[optional("configMap")]: marked(listType({
 				name: stringType,
 				mountPath: stringType,
 				defaultMode: intType.default(420),
 				cmName: stringType,
 				[optional("items")]: items,
-			}),
-			[Doc(optional("secret"))]: usage("Mount Secret type volume"),
-			[optional("secret")]: listType({
+			})).usage("Mount ConfigMap type volume"),
+			[optional("secret")]: marked(listType({
 				name: stringType,
 				mountPath: stringType,
 				defaultMode: intType.default(420),
 				secretName: stringType,
 				[optional("items")]: items,
-			}),
-			[Doc(optional("emptyDir"))]: usage("Mount EmptyDir type volume"),
-			[optional("emptyDir")]: listType({
+			})).usage("Mount Secret type volume"),
+			[optional("emptyDir")]: marked(listType({
 				name: stringType,
 				mountPath: stringType,
 				medium: oneOf("Memory").default(""),
-			}),
-			[Doc(optional("hostPath"))]: usage("Mount HostPath type volume"),
-			[optional("hostPath")]: listType({
+			})).usage("Mount EmptyDir type volume"),
+			[optional("hostPath")]: marked(listType({
 				name: stringType,
 				mountPath: stringType,
 				[optional("mountPropagation")]: enumType("None", "HostToContainer", "Bidirectional"),
 				path: stringType,
 				[optional("readOnly")]: boolType,
-			}),
+			})).usage("Mount HostPath type volume"),
 		},
 		[legacyVolumes]: listType({
 			name: stringType,
 			mountPath: stringType,
-			[Doc("type")]: usage("Specify volume type, options: \"pvc\",\"configMap\",\"secret\",\"emptyDir\", default to emptyDir"),
-			type: oneOf("pvc", "configMap", "secret").default("emptyDir"),
+			type: marked(oneOf("pvc", "configMap", "secret").default("emptyDir")).usage("Specify volume type, options: \"pvc\",\"configMap\",\"secret\",\"emptyDir\", default to emptyDir"),
 			[If(eq(type, "pvc"))]: {
 				claimName: stringType,
 			},
@@ -542,14 +513,10 @@ console.log(defineComponent({
 	params: decl({
 		"volumeMounts": paramOf(daemonVolumeMounts).optional(),
 		"ports": paramOf(listType({
-	[Doc("port")]: usage("Number of port to expose on the pod's IP address"),
-	port: intType,
-	[Doc(optional("name"))]: usage("Name of the port"),
-	[optional("name")]: stringType,
-	[Doc("protocol")]: usage("Protocol for port. Must be UDP, TCP, or SCTP"),
-	protocol: oneOf("UDP", "SCTP").default("TCP"),
-	[Doc("expose")]: usage("Specify if the port should be exposed"),
-	expose: boolType.default(false),
+	port: marked(intType).usage("Number of port to expose on the pod's IP address"),
+	[optional("name")]: marked(stringType).usage("Name of the port"),
+	protocol: marked(oneOf("UDP", "SCTP").default("TCP")).usage("Protocol for port. Must be UDP, TCP, or SCTP"),
+	expose: marked(boolType.default(false)).usage("Specify if the port should be exposed"),
 })).optional(),
 		"exposeType": t.enum("ClusterIP", "NodePort", "LoadBalancer", "ExternalName").describe("Specify what kind of Service you want. options: \"ClusterIP\", \"NodePort\", \"LoadBalancer\", \"ExternalName\"").default("ClusterIP").hidden(),
 	}),

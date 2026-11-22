@@ -23,13 +23,10 @@ pub fn apply_terraform_config() -> String {
 		category: "Terraform".into(),
 		params: decl(obj! {
 			"source" => param_of(one_of!(closed(obj! {
-			Doc("hcl") => usage("directly specify the hcl of the terraform configuration"),
-			"hcl" => string_type(),
+			"hcl" => marked(string_type()).usage("directly specify the hcl of the terraform configuration"),
 		}), closed(obj! {
-			Doc("remote") => usage("specify the remote url of the terraform configuration"),
-			"remote" => string_type().default("https://github.com/kubevela-contrib/terraform-modules.git"),
-			Doc(optional("path")) => usage("specify the path of the terraform configuration"),
-			optional("path") => string_type(),
+			"remote" => marked(string_type().default("https://github.com/kubevela-contrib/terraform-modules.git")).usage("specify the remote url of the terraform configuration"),
+			optional("path") => marked(string_type()).usage("specify the path of the terraform configuration"),
 		}))).describe("specify the source of the terraform configuration"),
 			"deleteResource" => t::bool().describe("whether to delete resource").default(true),
 			"variable" => param_of(object_type()).describe("the variable in the configuration"),

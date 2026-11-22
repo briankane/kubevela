@@ -1,7 +1,7 @@
 """resource, generated from its CUE by structured.GenerateSDK."""
-from vela_definitions.define import (Doc, If, Let, and_, any_type, context, decl, def_, first_of, list_type, local, ne,
-                                     not_, number_type, one_of, only_if, param_of, param_refs, patch_key,
-                                     patch_strategy, string_type, trait_schema, usage)
+from vela_definitions.define import (If, Let, and_, any_type, context, decl, def_, first_of, list_type, local, marked,
+                                     ne, not_, number_type, one_of, only_if, param_of, param_refs, string_type,
+                                     trait_schema)
 from vela_definitions.roles import define_trait
 
 p = param_refs()
@@ -42,30 +42,26 @@ print(define_trait(
 		Let("both"): {
 			"resources": {
 				If(and_(and_(and_(c.is_set(), m.is_set()), req.is_unset()), lim.is_unset())): {
-					Doc("requests"): patch_strategy("retainKeys"),
-					"requests": {
+					"requests": marked({
 						"cpu": c,
 						"memory": m,
-					},
-					Doc("limits"): patch_strategy("retainKeys"),
-					"limits": {
+					}).patch_strategy("retainKeys"),
+					"limits": marked({
 						"cpu": c,
 						"memory": m,
-					},
+					}).patch_strategy("retainKeys"),
 				},
 				If(req.is_set()): {
-					Doc("requests"): patch_strategy("retainKeys"),
-					"requests": {
+					"requests": marked({
 						"cpu": req.cpu,
 						"memory": req.memory,
-					},
+					}).patch_strategy("retainKeys"),
 				},
 				If(lim.is_set()): {
-					Doc("limits"): patch_strategy("retainKeys"),
-					"limits": {
+					"limits": marked({
 						"cpu": lim.cpu,
 						"memory": lim.memory,
-					},
+					}).patch_strategy("retainKeys"),
 				},
 			},
 		},
@@ -77,12 +73,10 @@ print(define_trait(
 		# retainKeys on a scalar replaces it in place, where a plain patch would conflict.
 		Let("one"): {
 			If(c.is_set()): {
-				Doc("cpu"): patch_strategy("retainKeys"),
-				"cpu": c,
+				"cpu": marked(c).patch_strategy("retainKeys"),
 			},
 			If(m.is_set()): {
-				Doc("memory"): patch_strategy("retainKeys"),
-				"memory": m,
+				"memory": marked(m).patch_strategy("retainKeys"),
 			},
 		},
 		Let("content"): first_of(only_if(onlyOne, {
@@ -106,16 +100,12 @@ print(define_trait(
 		"cpu": param_of(one_of(number_type, string_type).default(1)).describe("Specify the amount of cpu for requests and limits; set alone, memory is left as the workload sets it").optional(),
 		"memory": param_of(one_of(quantity).default("2048Mi")).describe("Specify the amount of memory for requests and limits; set alone, cpu is left as the workload sets it").optional(),
 		"requests": param_of({
-	Doc("cpu"): usage("Specify the amount of cpu for requests"),
-	"cpu": one_of(number_type, string_type).default(1),
-	Doc("memory"): usage("Specify the amount of memory for requests"),
-	"memory": one_of(quantity).default("2048Mi"),
+	"cpu": marked(one_of(number_type, string_type).default(1)).usage("Specify the amount of cpu for requests"),
+	"memory": marked(one_of(quantity).default("2048Mi")).usage("Specify the amount of memory for requests"),
 }).describe("Specify the resources in requests").optional(),
 		"limits": param_of({
-	Doc("cpu"): usage("Specify the amount of cpu for limits"),
-	"cpu": one_of(number_type, string_type).default(1),
-	Doc("memory"): usage("Specify the amount of memory for limits"),
-	"memory": one_of(quantity).default("2048Mi"),
+	"cpu": marked(one_of(number_type, string_type).default(1)).usage("Specify the amount of cpu for limits"),
+	"memory": marked(one_of(quantity).default("2048Mi")).usage("Specify the amount of memory for limits"),
 }).describe("Specify the resources in limits").optional(),
 	}),
 	patch={
@@ -124,10 +114,9 @@ print(define_trait(
 				"spec": {
 					"template": {
 						"spec": {
-							Doc("containers"): patch_key("name"),
-							"containers": [
+							"containers": marked([
 								content,
-							],
+							]).patch_key("name"),
 						},
 					},
 				},
@@ -138,10 +127,9 @@ print(define_trait(
 						"spec": {
 							"template": {
 								"spec": {
-									Doc("containers"): patch_key("name"),
-									"containers": [
+									"containers": marked([
 										content,
-									],
+									]).patch_key("name"),
 								},
 							},
 						},

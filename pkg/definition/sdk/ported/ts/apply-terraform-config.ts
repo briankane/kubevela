@@ -1,5 +1,5 @@
 // apply-terraform-config, generated from its CUE by structured.GenerateSDK.
-import { all, and, at, call, closed, context, decl, def, Doc, eq, field, fmt, If, key, local, objectType, objFor, oneOf, onlyIf, optional, paramOf, paramRefs, spread, stringType, t, usage } from "../../ts/typed";
+import { all, and, at, call, closed, context, decl, def, eq, field, fmt, If, key, local, marked, objectType, objFor, oneOf, onlyIf, optional, paramOf, paramRefs, spread, stringType, t } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
 import { builtin, kube } from "../../ts/providers";
 
@@ -25,13 +25,10 @@ console.log(defineWorkflowStep({
 	category: "Terraform",
 	params: decl({
 		"source": paramOf(oneOf(closed({
-	[Doc("hcl")]: usage("directly specify the hcl of the terraform configuration"),
-	hcl: stringType,
+	hcl: marked(stringType).usage("directly specify the hcl of the terraform configuration"),
 }), closed({
-	[Doc("remote")]: usage("specify the remote url of the terraform configuration"),
-	remote: stringType.default("https://github.com/kubevela-contrib/terraform-modules.git"),
-	[Doc(optional("path"))]: usage("specify the path of the terraform configuration"),
-	[optional("path")]: stringType,
+	remote: marked(stringType.default("https://github.com/kubevela-contrib/terraform-modules.git")).usage("specify the remote url of the terraform configuration"),
+	[optional("path")]: marked(stringType).usage("specify the path of the terraform configuration"),
 }))).describe("specify the source of the terraform configuration"),
 		"deleteResource": t.bool().describe("whether to delete resource").default(true),
 		"variable": paramOf(objectType).describe("the variable in the configuration"),

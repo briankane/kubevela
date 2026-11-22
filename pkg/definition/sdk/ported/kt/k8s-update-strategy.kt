@@ -42,17 +42,14 @@ fun k8sUpdateStrategy(): String = defineTrait(
 		"targetAPIVersion" to t.string().describe("Specify the apiVersion of target").default("apps/v1"),
 		"targetKind" to t.enum("Deployment", "StatefulSet", "DaemonSet").describe("Specify the kind of target").default("Deployment"),
 		"strategy" to paramOf(obj(
-			Doc("type") to usage("Specify the strategy type"),
-			"type" to oneOf("Recreate", "OnDelete").default("RollingUpdate"),
-			Doc(optional("rollingStrategy")) to usage("Specify the parameters of rollong update strategy"),
-			optional("rollingStrategy") to rolling,
+			"type" to marked(oneOf("Recreate", "OnDelete").default("RollingUpdate")).usage("Specify the strategy type"),
+			optional("rollingStrategy") to marked(rolling).usage("Specify the parameters of rollong update strategy"),
 		)).describe("Specify the strategy of update"),
 	)),
 	patch = obj(
 		"spec" to obj(
 			If(and(eq(target, "Deployment"), ne(s["type"], "OnDelete"))) to obj(
-				Doc("strategy") to patchStrategy("retainKeys"),
-				"strategy" to obj(
+				"strategy" to marked(obj(
 					"type" to s["type"],
 					If(eq(s["type"], "RollingUpdate")) to obj(
 						"rollingUpdate" to obj(
@@ -60,22 +57,20 @@ fun k8sUpdateStrategy(): String = defineTrait(
 							"maxUnavailable" to rolling_["maxUnavailable"],
 						),
 					),
-				),
+				)).patchStrategy("retainKeys"),
 			),
 			If(and(eq(target, "StatefulSet"), ne(s["type"], "Recreate"))) to obj(
-				Doc("updateStrategy") to patchStrategy("retainKeys"),
-				"updateStrategy" to obj(
+				"updateStrategy" to marked(obj(
 					"type" to s["type"],
 					If(eq(s["type"], "RollingUpdate")) to obj(
 						"rollingUpdate" to obj(
 							"partition" to rolling_["partition"],
 						),
 					),
-				),
+				)).patchStrategy("retainKeys"),
 			),
 			If(and(eq(target, "DaemonSet"), ne(s["type"], "Recreate"))) to obj(
-				Doc("updateStrategy") to patchStrategy("retainKeys"),
-				"updateStrategy" to obj(
+				"updateStrategy" to marked(obj(
 					"type" to s["type"],
 					If(eq(s["type"], "RollingUpdate")) to obj(
 						"rollingUpdate" to obj(
@@ -83,7 +78,7 @@ fun k8sUpdateStrategy(): String = defineTrait(
 							"maxUnavailable" to rolling_["maxUnavailable"],
 						),
 					),
-				),
+				)).patchStrategy("retainKeys"),
 			),
 		),
 	),

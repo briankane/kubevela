@@ -25,12 +25,10 @@ pub fn service_binding() -> String {
 			"spec" => obj! {
 				"template" => obj! {
 					"spec" => obj! {
-						Doc("containers") => patch_key("name"),
-						"containers" => arr![
+						"containers" => marked(arr![
 							obj! {
 								"name" => ctx().get("name"),
-								Doc("env") => patch_key("name"),
-								"env" => list_for_kv(p("envMappings"), |envName, v| obj! {
+								"env" => marked(list_for_kv(p("envMappings"), |envName, v| obj! {
 										"name" => envName.clone(),
 										"valueFrom" => obj! {
 											"secretKeyRef" => obj! {
@@ -38,9 +36,9 @@ pub fn service_binding() -> String {
 												"key" => one_of!(envName.clone()).default(v.get("key")),
 											},
 										},
-									}),
+									})).patch_key("name"),
 							},
-						],
+						]).patch_key("name"),
 					},
 				},
 			},

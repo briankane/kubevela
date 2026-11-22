@@ -1,5 +1,5 @@
 // topologyspreadconstraints, generated from its CUE by structured.GenerateSDK.
-import { at, context, decl, def, Doc, intType, key, Let, listFor, listType, local, mapType, objFor, oneOf, onlyIf, optional, paramOf, paramRefs, spread, stringType, traitSchema, usage } from "../../ts/typed";
+import { at, context, decl, def, intType, key, Let, listFor, listType, local, mapType, marked, objFor, oneOf, onlyIf, optional, paramOf, paramRefs, spread, stringType, traitSchema } from "../../ts/typed";
 import { defineTrait } from "../../ts/roles";
 
 const p = paramRefs();
@@ -34,22 +34,14 @@ console.log(defineTrait({
 	description: "Add topology spread constraints hooks for every container of K8s pod for your workload which follows the pod spec in path 'spec.template'.",
 	params: decl({
 		"constraints": paramOf(listType({
-	[Doc("maxSkew")]: usage("Describe the degree to which Pods may be unevenly distributed"),
-	maxSkew: intType,
-	[Doc("topologyKey")]: usage("Specify the key of node labels"),
-	topologyKey: stringType,
-	[Doc("whenUnsatisfiable")]: usage("Indicate how to deal with a Pod if it doesn't satisfy the spread constraint"),
-	whenUnsatisfiable: oneOf("ScheduleAnyway").default("DoNotSchedule"),
-	[Doc("labelSelector")]: usage("labelSelector to find matching Pods"),
-	labelSelector: labelSelector,
-	[Doc(optional("minDomains"))]: usage("Indicate a minimum number of eligible domains"),
-	[optional("minDomains")]: intType,
-	[Doc(optional("matchLabelKeys"))]: usage("A list of pod label keys to select the pods over which spreading will be calculated"),
-	[optional("matchLabelKeys")]: listType(stringType),
-	[Doc(optional("nodeAffinityPolicy"))]: usage("Indicate how we will treat Pod's nodeAffinity/nodeSelector when calculating pod topology spread skew"),
-	[optional("nodeAffinityPolicy")]: oneOf("Ignore").default("Honor"),
-	[Doc(optional("nodeTaintsPolicy"))]: usage("Indicate how we will treat node taints when calculating pod topology spread skew"),
-	[optional("nodeTaintsPolicy")]: oneOf("Ignore").default("Honor"),
+	maxSkew: marked(intType).usage("Describe the degree to which Pods may be unevenly distributed"),
+	topologyKey: marked(stringType).usage("Specify the key of node labels"),
+	whenUnsatisfiable: marked(oneOf("ScheduleAnyway").default("DoNotSchedule")).usage("Indicate how to deal with a Pod if it doesn't satisfy the spread constraint"),
+	labelSelector: marked(labelSelector).usage("labelSelector to find matching Pods"),
+	[optional("minDomains")]: marked(intType).usage("Indicate a minimum number of eligible domains"),
+	[optional("matchLabelKeys")]: marked(listType(stringType)).usage("A list of pod label keys to select the pods over which spreading will be calculated"),
+	[optional("nodeAffinityPolicy")]: marked(oneOf("Ignore").default("Honor")).usage("Indicate how we will treat Pod's nodeAffinity/nodeSelector when calculating pod topology spread skew"),
+	[optional("nodeTaintsPolicy")]: marked(oneOf("Ignore").default("Honor")).usage("Indicate how we will treat node taints when calculating pod topology spread skew"),
 })),
 	}),
 	patch: {

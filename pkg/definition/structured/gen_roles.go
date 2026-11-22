@@ -135,13 +135,11 @@ func splitRole(d *sdkDef) (roleSpec, error) {
 		return out, nil
 	}
 	for _, f := range obj.fields {
-		if f.kind != fPlain || !role.has(f.key) {
+		// A role's field with a doc comment is written with More, where its
+		// value can carry the comment.
+		if f.kind != fPlain || !role.has(f.key) || len(f.doc) > 0 {
 			out.more.fields = append(out.more.fields, f)
 			continue
-		}
-		if len(f.doc) > 0 {
-			out.more.fields = append(out.more.fields, gField{kind: fDoc, key: f.key, val: gLit{strings.Join(f.doc, "\n")}})
-			f.doc = nil
 		}
 		out.fields = append(out.fields, f)
 	}

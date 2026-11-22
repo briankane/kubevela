@@ -24,8 +24,7 @@ fun podsecuritycontext(): String = defineTrait(
 		)),
 		securityProfile to obj(
 			"type" to enumType("RuntimeDefault", "Unconfined", "Localhost"),
-			Doc(optional("localhostProfile")) to "+usage:  localhostProfile is required when type is 'Localhost'",
-			optional("localhostProfile") to stringType,
+			optional("localhostProfile") to marked(stringType).comment("+usage:  localhostProfile is required when type is 'Localhost'"),
 		),
 	),
 	with = listOf(podTrait),

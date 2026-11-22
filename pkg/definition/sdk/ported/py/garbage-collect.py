@@ -1,7 +1,7 @@
 """garbage-collect, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, integer
-from vela_definitions.define import (Doc, If, context, decl, def_, enum_type, list_type, one_of, optional, param_of,
-                                     param_refs, string_type, usage)
+from vela_definitions.define import (If, context, decl, def_, enum_type, list_type, marked, one_of, optional, param_of,
+                                     param_refs, string_type)
 from vela_definitions.roles import define_policy
 
 p = param_refs()
@@ -13,18 +13,12 @@ print(define_policy(
 	helpers={
 		# #RuleSelector picks the resources a rule of the resource policies applies to.
 		ruleSelector: {
-			Doc(optional("componentNames")): usage("Select resources by component names"),
-			optional("componentNames"): list_type(string_type),
-			Doc(optional("componentTypes")): usage("Select resources by component types"),
-			optional("componentTypes"): list_type(string_type),
-			Doc(optional("oamTypes")): usage("Select resources by oamTypes (COMPONENT or TRAIT)"),
-			optional("oamTypes"): list_type(string_type),
-			Doc(optional("traitTypes")): usage("Select resources by trait types"),
-			optional("traitTypes"): list_type(string_type),
-			Doc(optional("resourceTypes")): usage("Select resources by resource types (like Deployment)"),
-			optional("resourceTypes"): list_type(string_type),
-			Doc(optional("resourceNames")): usage("Select resources by their names"),
-			optional("resourceNames"): list_type(string_type),
+			optional("componentNames"): marked(list_type(string_type)).usage("Select resources by component names"),
+			optional("componentTypes"): marked(list_type(string_type)).usage("Select resources by component types"),
+			optional("oamTypes"): marked(list_type(string_type)).usage("Select resources by oamTypes (COMPONENT or TRAIT)"),
+			optional("traitTypes"): marked(list_type(string_type)).usage("Select resources by trait types"),
+			optional("resourceTypes"): marked(list_type(string_type)).usage("Select resources by resource types (like Deployment)"),
+			optional("resourceNames"): marked(list_type(string_type)).usage("Select resources by their names"),
 		},
 	},
 	description="Configure the garbage collect behaviour for the application.",
@@ -33,12 +27,9 @@ print(define_policy(
 		"keepLegacyResource": boolean().describe("If is set, outdated versioned resourcetracker will not be recycled automatically, outdated resources will be kept until resourcetracker be deleted manually").default(False),
 		"continueOnFailure": boolean().describe("If is set, continue to execute gc when the workflow fails, by default gc will be executed only after the workflow succeeds").default(False),
 		"rules": param_of(list_type({
-	Doc("selector"): usage("Specify how to select the targets of the rule"),
-	"selector": ruleSelector,
-	Doc("strategy"): usage("Specify the strategy for target resource to recycle"),
-	"strategy": one_of("onAppDelete", "never").default("onAppUpdate"),
-	Doc(optional("propagation")): usage("Specify the deletion propagation strategy for target resource to delete"),
-	optional("propagation"): enum_type("orphan", "cascading"),
+	"selector": marked(ruleSelector).usage("Specify how to select the targets of the rule"),
+	"strategy": marked(one_of("onAppDelete", "never").default("onAppUpdate")).usage("Specify the strategy for target resource to recycle"),
+	optional("propagation"): marked(enum_type("orphan", "cascading")).usage("Specify the deletion propagation strategy for target resource to delete"),
 })).describe("Specify the list of rules to control gc strategy at resource level, if one resource is controlled by multiple rules, first rule will be used").optional(),
 	}),
 ))

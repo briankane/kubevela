@@ -29,12 +29,9 @@ pub fn export2secret() -> String {
 			}),
 			"kind" => t::one_of(&["generic", "docker-registry"]).describe("Specify the kind of the secret").default("generic"),
 			"dockerRegistry" => param_of(obj! {
-			Doc("username") => usage("Specify the username of the docker registry"),
-			"username" => string_type(),
-			Doc("password") => usage("Specify the password of the docker registry"),
-			"password" => string_type(),
-			Doc("server") => usage("Specify the server of the docker registry"),
-			"server" => string_type().default("https://index.docker.io/v1/"),
+			"username" => marked(string_type()).usage("Specify the username of the docker registry"),
+			"password" => marked(string_type()).usage("Specify the password of the docker registry"),
+			"server" => marked(string_type().default("https://index.docker.io/v1/")).usage("Specify the server of the docker registry"),
 		}).describe("Specify the docker data").optional(),
 		}).into(),
 		run: obj! {

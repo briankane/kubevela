@@ -216,7 +216,12 @@ function publishable(v: unknown): unknown {
   if (v instanceof Conditional) throw new Error("onlyIf is an element of a list or a field's value");
   if (Array.isArray(v)) return v.map((x) => publishable(listElement(x)));
   const out: Record<string, unknown> = {};
-  for (const [k, x] of Object.entries(v)) {
+  for (const [k, entry] of Object.entries(v)) {
+    let x = entry;
+    if (x instanceof Marked) {
+      out["$doc " + k] = x.lines.join("\n");
+      x = x.value;
+    }
     const xr = x as Record<string | symbol, unknown> | null;
     let when: string | undefined;
     if (xr && typeof xr === "object") {
@@ -468,8 +473,6 @@ let embeds = 0;
 export function spread(v: unknown): Record<string, unknown> { return { ["$embed " + ++embeds]: v }; }
 /** Let is the key of a let the object's fields read. */
 export function Let(name: string): string { return "$let " + name; }
-/** Doc is the key of a field's doc comment, such as +patchKey=name. */
-export function Doc(field: string): string { return "$doc " + field; }
 /** all is the values unified. */
 export function all(...values: unknown[]): Unified { return { $and: values }; }
 /** call is a package function called with params: list its package in imports. */
@@ -637,9 +640,18 @@ export const labelAppNamespace = "app.oam.dev/namespace";
 export function optional(name: string): string { return name + "?"; }
 export function required(name: string): string { return name + "!"; }
 
-/** usage, patchKey, patchStrategy and sensitive are a field's markers, the value of its Doc key; markers joins several. */
-export function usage(text: string): string { return "+usage=" + text; }
-export function patchKey(key: string): string { return "+patchKey=" + key; }
-export function patchStrategy(s: string): string { return "+patchStrategy=" + s; }
-export function sensitive(): string { return "+sensitive"; }
-export function markers(...ms: string[]): string { return ms.join("\n"); }
+/** Marked is a field's value with the field's markers and comments, as marked builds it. */
+export class Marked {
+  constructor(readonly value: unknown, readonly lines: readonly string[] = []) {}
+  private line(l: string): Marked { return new Marked(this.value, [...this.lines, l]); }
+  /** usage, patchKey, patchStrategy and sensitive add the field's markers. */
+  usage(text: string): Marked { return this.line("+usage=" + text); }
+  patchKey(key: string): Marked { return this.line("+patchKey=" + key); }
+  patchStrategy(s: string): Marked { return this.line("+patchStrategy=" + s); }
+  sensitive(): Marked { return this.line("+sensitive"); }
+  /** comment adds text to the field's doc comment. */
+  comment(text: string): Marked { return this.line(text); }
+}
+
+/** marked is v as a field's value, with the field's markers added by Marked's methods: marked(env).patchKey("name"). */
+export function marked(v: unknown): Marked { return new Marked(v); }

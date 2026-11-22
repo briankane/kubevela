@@ -1,7 +1,7 @@
 """vela-config, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import string
-from vela_definitions.define import (Doc, If, all_of, any_type, context, decl, hidden, map_type, optional, param_refs,
-                                     sensitive, string_type)
+from vela_definitions.define import (If, all_of, any_type, context, decl, hidden, map_type, marked, optional,
+                                     param_refs, string_type)
 from vela_definitions.roles import define_source
 from vela_definitions.source import VelaconfigRead
 
@@ -15,8 +15,7 @@ print(define_source(
 	imports=["vela/velaconfig"],
 	description="Reads a KubeVela Config: its properties, the ConfigTemplate it satisfies, and references to the Secret and named objects that template produced. Output values are never returned, only their references. A Config marked sensitive is refused.",
 	schema={
-		Doc("properties"): sensitive(),
-		"properties": any_type,
+		"properties": marked(any_type).sensitive(),
 		"template": {
 			"name": string_type,
 			optional("namespace"): string_type,

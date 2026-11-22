@@ -219,8 +219,6 @@ fun spread(v: Any?): Pair<String, Any?> = "\$embed " + (++embeds) to v
 /** Let is the key of a let the object's fields read. */
 fun Let(name: String): String = "\$let $name"
 
-/** Doc is the key of a field's doc comment, such as +patchKey=name. */
-fun Doc(field: String): String = "\$doc $field"
 
 /** all is the values unified. */
 fun all(vararg values: Any?): Obj = obj("\$and" to values.toList())
@@ -432,7 +430,8 @@ fun toJson(v: Any?): String = when (v) {
     is Float -> toJson(v.toDouble())
     is Number -> v.toString()
     // A value present only when a condition holds is its field under that condition.
-    is Obj -> v.fields.joinToString(",", "{", "}") { (k, x) ->
+    is Obj -> v.fields.flatMap { (k, x) -> if (x is Marked) listOf("\$doc $k" to x.lines.joinToString("\n"), k to x.value) else listOf(k to x) }
+        .joinToString(",", "{", "}") { (k, x) ->
         if (x is When<*>) quote("\$if " + x.cond) + ":" + toJson(obj(k to x.v)) else quote(k) + ":" + toJson(x)
     }
     is Published -> toJson(v.publish())
@@ -538,9 +537,17 @@ const val labelAppNamespace = "app.oam.dev/namespace"
 fun optional(name: String): String = "$name?"
 fun required(name: String): String = "$name!"
 
-/** usage, patchKey, patchStrategy and sensitive are a field's markers, the value of its Doc key; markers joins several. */
-fun usage(text: String): String = "+usage=$text"
-fun patchKey(key: String): String = "+patchKey=$key"
-fun patchStrategy(s: String): String = "+patchStrategy=$s"
-fun sensitive(): String = "+sensitive"
-fun markers(vararg ms: String): String = ms.joinToString("\n")
+/** Marked is a field's value with the field's markers and comments, as marked builds it. */
+class Marked internal constructor(val value: Any?, val lines: List<String> = listOf()) {
+    private fun line(l: String) = Marked(value, lines + l)
+    /** usage, patchKey, patchStrategy and sensitive add the field's markers. */
+    fun usage(text: String): Marked = line("+usage=$text")
+    fun patchKey(key: String): Marked = line("+patchKey=$key")
+    fun patchStrategy(s: String): Marked = line("+patchStrategy=$s")
+    fun sensitive(): Marked = line("+sensitive")
+    /** comment adds text to the field's doc comment. */
+    fun comment(text: String): Marked = line(text)
+}
+
+/** marked is v as a field's value, with the field's markers added by Marked's methods: marked(env).patchKey("name"). */
+fun marked(v: Any?): Marked = Marked(v)

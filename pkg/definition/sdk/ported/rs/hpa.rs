@@ -73,22 +73,16 @@ pub fn hpa() -> String {
 		pod_disruptive: false.into(),
 		params: decl(obj! {
 			"cpu" => param_of(obj! {
-			Doc("type") => usage("Specify resource metrics in terms of percentage(\"Utilization\") or direct value(\"AverageValue\")"),
-			"type" => one_of!("AverageValue").default("Utilization"),
-			Doc("value") => usage("Specify the value of CPU utilization or averageValue"),
-			"value" => int_type().default(50),
+			"type" => marked(one_of!("AverageValue").default("Utilization")).usage("Specify resource metrics in terms of percentage(\"Utilization\") or direct value(\"AverageValue\")"),
+			"value" => marked(int_type().default(50)).usage("Specify the value of CPU utilization or averageValue"),
 		}),
 			"mem" => param_of(obj! {
-			Doc("type") => usage("Specify resource metrics in terms of percentage(\"Utilization\") or direct value(\"AverageValue\")"),
-			"type" => one_of!("AverageValue").default("Utilization"),
-			Doc("value") => usage("Specify  the value of MEM utilization or averageValue"),
-			"value" => int_type().default(50),
+			"type" => marked(one_of!("AverageValue").default("Utilization")).usage("Specify resource metrics in terms of percentage(\"Utilization\") or direct value(\"AverageValue\")"),
+			"value" => marked(int_type().default(50)).usage("Specify  the value of MEM utilization or averageValue"),
 		}).optional(),
 			"podCustomMetrics" => param_of(list_type(obj! {
-			Doc("name") => usage("Specify name of custom metrics"),
-			"name" => string_type(),
-			Doc("value") => usage("Specify target value of custom metrics"),
-			"value" => string_type(),
+			"name" => marked(string_type()).usage("Specify name of custom metrics"),
+			"value" => marked(string_type()).usage("Specify target value of custom metrics"),
 		})).describe("Specify custom metrics of pod type").optional(),
 		}).into(),
 		outputs: obj! {

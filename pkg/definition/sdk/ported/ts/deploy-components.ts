@@ -1,5 +1,5 @@
 // deploy-components, generated from its CUE by structured.GenerateSDK.
-import { call, context, decl, Doc, eq, fmt, gt, hidden, If, key, len, Let, listFor, listForKV, listType, local, not, objFor, objForKV, onlyIf, paramOf, paramRefs, spread, stringType, usage, workflowStepSchema } from "../../ts/typed";
+import { call, context, decl, eq, fmt, gt, hidden, If, key, len, Let, listFor, listForKV, listType, local, marked, not, objFor, objForKV, onlyIf, paramOf, paramRefs, spread, stringType, workflowStepSchema } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
 import { list, strings } from "../../ts/stdlib";
 import { builtin, multicluster, oam } from "../../ts/providers";
@@ -26,10 +26,8 @@ console.log(defineWorkflowStep({
 	description: "Deploy each component to the cluster(s) resolved from its own topology policies. Applies are executed sequentially, one at a time -- unlike \"deploy\", there is no parallelism setting to configure.",
 	params: decl({
 		"components": paramOf(listType({
-	[Doc("name")]: usage("the name of the component in the application to apply"),
-	name: stringType,
-	[Doc("policies")]: usage("names of topology policies (declared at the Application level) used to resolve this component's target cluster(s)"),
-	policies: listType(stringType),
+	name: marked(stringType).usage("the name of the component in the application to apply"),
+	policies: marked(listType(stringType)).usage("names of topology policies (declared at the Application level) used to resolve this component's target cluster(s)"),
 })).describe("Per-component mapping of which topology policies determine its target cluster(s)"),
 	}),
 	run: {

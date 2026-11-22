@@ -22,8 +22,7 @@ pub fn podsecuritycontext() -> String {
 			}),
 			securityProfile => obj! {
 				"type" => enum_type!("RuntimeDefault", "Unconfined", "Localhost"),
-				Doc(optional("localhostProfile")) => "+usage:  localhostProfile is required when type is 'Localhost'",
-				optional("localhostProfile") => string_type(),
+				optional("localhostProfile") => marked(string_type()).comment("+usage:  localhostProfile is required when type is 'Localhost'"),
 			},
 		}.into_value()),
 		with: vec![podTrait.clone().into_value()],

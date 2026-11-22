@@ -1,5 +1,5 @@
 // request, generated from its CUE by structured.GenerateSDK.
-import { all, at, context, decl, def, Doc, field, fmt, ge, If, intType, key, listType, local, mapType, objectType, objFor, onlyIf, parameterSchema, paramOf, paramRefs, spread, stringType, t, usage } from "../../ts/typed";
+import { all, at, context, decl, def, field, fmt, ge, If, intType, key, listType, local, mapType, marked, objectType, objFor, onlyIf, parameterSchema, paramOf, paramRefs, spread, stringType, t } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
 import { json } from "../../ts/stdlib";
 import { http, op } from "../../ts/providers";
@@ -33,18 +33,13 @@ console.log(defineWorkflowStep({
 		"header": paramOf(mapType(stringType)).optional(),
 		"timeout": requestTimeout,
 		"headersFromSecret": paramOf(listType({
-	[Doc("header")]: usage("The HTTP header name to set"),
-	header: stringType,
-	[Doc("secret")]: usage("The name of the Kubernetes Secret"),
-	secret: stringType,
-	[Doc("key")]: usage("The key within Secret.Data whose value becomes the header value"),
-	key: stringType,
+	header: marked(stringType).usage("The HTTP header name to set"),
+	secret: marked(stringType).usage("The name of the Kubernetes Secret"),
+	key: marked(stringType).usage("The key within Secret.Data whose value becomes the header value"),
 })).describe("Headers whose values are sourced from Kubernetes Secrets").optional(),
 		"ratelimiter": paramOf({
-	[Doc("limit")]: usage("The maximum number of requests allowed within the period. Must be greater than 0."),
-	limit: intType.above(0),
-	[Doc("period")]: usage("The time window for rate limiting (Go duration string, e.g. \"1s\", \"100ms\")."),
-	period: stringType.matches("^(0|(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+)$"),
+	limit: marked(intType.above(0)).usage("The maximum number of requests allowed within the period. Must be greater than 0."),
+	period: marked(stringType.matches("^(0|(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+)$")).usage("The time window for rate limiting (Go duration string, e.g. \"1s\", \"100ms\")."),
 }).describe("The rate limiter of the request").optional(),
 	}),
 	run: {

@@ -6,7 +6,7 @@ import json
 import re
 from typing import Any, Callable, Dict, Sequence, Tuple
 
-from .core import Action, Loop, P, Ref, Val, _Carried, _cue, _loop_var, _name_loop_vars, _publish, _When
+from .core import Action, Loop, Marked, P, Ref, Val, _Carried, _cue, _loop_var, _name_loop_vars, _publish, _When, marked
 
 NULL: Ref[Any] = Ref("null")
 """CUE's null: a None is left out of a published dict."""
@@ -239,11 +239,6 @@ def Let(name: str) -> str:  # noqa: N802
     return "$let " + name
 
 
-def Doc(field: str) -> str:  # noqa: N802
-    """The key of a field's doc comment, such as +patchKey=name."""
-    return "$doc " + field
-
-
 def all_of(*values: Any) -> Dict[str, Any]:
     """The values unified."""
     return {"$and": list(values)}
@@ -452,26 +447,3 @@ def required(name: str) -> str:
     return name + "!"
 
 
-def usage(text: str) -> str:
-    """A field's usage marker, the value of its Doc key."""
-    return "+usage=" + text
-
-
-def patch_key(key: str) -> str:
-    """A field's patch key marker."""
-    return "+patchKey=" + key
-
-
-def patch_strategy(s: str) -> str:
-    """A field's patch strategy marker."""
-    return "+patchStrategy=" + s
-
-
-def sensitive() -> str:
-    """A field's sensitive marker."""
-    return "+sensitive"
-
-
-def markers(*ms: str) -> str:
-    """Several markers for one field."""
-    return "\n".join(ms)

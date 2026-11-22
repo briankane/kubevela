@@ -1,5 +1,5 @@
 // service-binding, generated from its CUE by structured.GenerateSDK.
-import { context, decl, Doc, listForKV, mapType, oneOf, optional, paramOf, paramRefs, patchKey, stringType } from "../../ts/typed";
+import { context, decl, listForKV, mapType, marked, oneOf, optional, paramOf, paramRefs, stringType } from "../../ts/typed";
 import { defineTrait } from "../../ts/roles";
 
 const p = paramRefs();
@@ -27,12 +27,10 @@ console.log(defineTrait({
 		spec: {
 			template: {
 				spec: {
-					[Doc("containers")]: patchKey("name"),
-					containers: [
+					containers: marked([
 						{
 							name: ctx.name,
-							[Doc("env")]: patchKey("name"),
-							env: listForKV(p.envMappings, (envName, v) => ({
+							env: marked(listForKV(p.envMappings, (envName, v) => ({
 									name: envName,
 									valueFrom: {
 										secretKeyRef: {
@@ -40,9 +38,9 @@ console.log(defineTrait({
 											key: oneOf(envName).default(v.key),
 										},
 									},
-								})),
+								}))).patchKey("name"),
 						},
-					],
+					]).patchKey("name"),
 				},
 			},
 		},

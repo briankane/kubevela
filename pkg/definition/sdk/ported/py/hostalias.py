@@ -1,7 +1,7 @@
 """hostalias, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import fmt
-from vela_definitions.define import (Doc, Let, and_, context, decl, eq, list_for, list_for_kv, list_type, local, not_,
-                                     only_if, or_else, param_of, param_refs, patch_strategy, string_type)
+from vela_definitions.define import (Let, and_, context, decl, eq, list_for, list_for_kv, list_type, local, marked,
+                                     not_, only_if, or_else, param_of, param_refs, string_type)
 from vela_definitions.roles import define_trait
 from vela_definitions.stdlib import list_, strings
 
@@ -42,8 +42,7 @@ print(define_trait(
 		"spec": {
 			"template": {
 				"spec": {
-					Doc("hostAliases"): patch_strategy("replace"),
-					"hostAliases": list_.concat([
+					"hostAliases": marked(list_.concat([
 						[
 							list_for(existing, lambda e: {
 									# a pod's alias may have no hostnames
@@ -65,7 +64,7 @@ print(define_trait(
 									"hostnames": list_for_kv(names, lambda j, h: only_if(not_(list_.contains(list_.slice(names, 0, j), h)), h)),
 								})),
 						],
-					]),
+					])).patch_strategy("replace"),
 				},
 			},
 		},

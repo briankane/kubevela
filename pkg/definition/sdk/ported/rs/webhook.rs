@@ -24,10 +24,8 @@ pub fn webhook() -> String {
 		helpers: Some(obj! {
 			// #SecretRef names a key of a Secret in the step's namespace.
 			secretRef => obj! {
-				Doc("name") => usage("name is the name of the secret"),
-				"name" => string_type(),
-				Doc("key") => usage("key is the key in the secret"),
-				"key" => string_type(),
+				"name" => marked(string_type()).usage("name is the name of the secret"),
+				"key" => marked(string_type()).usage("key is the key in the secret"),
 			},
 			// #Duration is a Go duration string, which the http provider bounds when the step runs.
 			duration => string_type().matches("^(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+$"),

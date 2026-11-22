@@ -92,61 +92,42 @@ func Helmchart() ([]byte, error) {
 		},
 		Params: sdk.Decl(sdk.Obj{
 			{"chart", sdk.ParamOf(sdk.Obj{
-				{sdk.Doc("source"), "Chart location - automatically detected based on format:\n- OCI: \"oci://ghcr.io/org/charts/app\"\n- Direct URL: \"https://example.com/charts/app-1.0.0.tgz\"\n- Repo chart: \"postgresql\" (requires repoURL to be set)"},
-				{"source", sdk.StringType},
-				{sdk.Doc(sdk.Optional("repoURL")), "Repository URL for repository-based charts"},
-				{sdk.Optional("repoURL"), sdk.StringType},
-				{sdk.Doc(sdk.Optional("version")), "Version/tag for repository and OCI charts (ignored for direct URLs)"},
-				{sdk.Optional("version"), sdk.StringType.Default("latest")},
-				{sdk.Doc(sdk.Optional("auth")), "Authentication for private chart repositories.\n\nThe referenced Secret MUST be one of:\n  - kubernetes.io/basic-auth       (keys: username, password)\n  - kubernetes.io/dockerconfigjson (key:  .dockerconfigjson)\n  - kubernetes.io/tls              (keys: tls.crt, tls.key; optional ca.crt)\n  - Opaque                         (keys: username+password OR token,\n                                    optionally caFile/certFile/keyFile/insecureSkipTLS,\n                                    plus insecurePlainHTTP for OCI sources only)\n\nBearer tokens (RFC 6750) are honored on any HTTPS chart source\n(Helm repositories and direct .tgz URLs).\nThey MUST NOT be combined with insecureSkipTLS (RFC 6750 mandates TLS),\nMUST NOT be set alongside basic-auth keys in the same Secret, and\nMUST NOT be used with OCI sources (the registry performs its own\nBasic->Bearer exchange per the OCI Distribution Spec).\n\nToken values are passed opaquely per RFC 7519; KubeVela does not\ndecode, validate, or inspect JWT structure or claims. Token freshness,\naudience, and revocation remain the user's responsibility.\n\nThe Secret MUST live in the Application namespace. Any other is\nrejected, the release namespace included (mirrors the valuesFrom\npolicy)."},
-				{sdk.Optional("auth"), sdk.Obj{
-					{sdk.Doc(sdk.Optional("secretRef")), "Reference to a Kubernetes Secret containing credentials."},
-					{sdk.Optional("secretRef"), sdk.Obj{
-						{sdk.Doc("name"), "Secret name."},
-						{"name", sdk.StringType},
-						{sdk.Doc(sdk.Optional("namespace")), "Secret namespace. MAY be omitted (defaults to the Application namespace)."},
-						{sdk.Optional("namespace"), sdk.StringType},
-					}},
-				}},
+				{"source", sdk.Marked(sdk.StringType).Comment("Chart location - automatically detected based on format:\n- OCI: \"oci://ghcr.io/org/charts/app\"\n- Direct URL: \"https://example.com/charts/app-1.0.0.tgz\"\n- Repo chart: \"postgresql\" (requires repoURL to be set)")},
+				{sdk.Optional("repoURL"), sdk.Marked(sdk.StringType).Comment("Repository URL for repository-based charts")},
+				{sdk.Optional("version"), sdk.Marked(sdk.StringType.Default("latest")).Comment("Version/tag for repository and OCI charts (ignored for direct URLs)")},
+				{sdk.Optional("auth"), sdk.Marked(sdk.Obj{
+					{sdk.Optional("secretRef"), sdk.Marked(sdk.Obj{
+						{"name", sdk.Marked(sdk.StringType).Comment("Secret name.")},
+						{sdk.Optional("namespace"), sdk.Marked(sdk.StringType).Comment("Secret namespace. MAY be omitted (defaults to the Application namespace).")},
+					}).Comment("Reference to a Kubernetes Secret containing credentials.")},
+				}).Comment("Authentication for private chart repositories.\n\nThe referenced Secret MUST be one of:\n  - kubernetes.io/basic-auth       (keys: username, password)\n  - kubernetes.io/dockerconfigjson (key:  .dockerconfigjson)\n  - kubernetes.io/tls              (keys: tls.crt, tls.key; optional ca.crt)\n  - Opaque                         (keys: username+password OR token,\n                                    optionally caFile/certFile/keyFile/insecureSkipTLS,\n                                    plus insecurePlainHTTP for OCI sources only)\n\nBearer tokens (RFC 6750) are honored on any HTTPS chart source\n(Helm repositories and direct .tgz URLs).\nThey MUST NOT be combined with insecureSkipTLS (RFC 6750 mandates TLS),\nMUST NOT be set alongside basic-auth keys in the same Secret, and\nMUST NOT be used with OCI sources (the registry performs its own\nBasic->Bearer exchange per the OCI Distribution Spec).\n\nToken values are passed opaquely per RFC 7519; KubeVela does not\ndecode, validate, or inspect JWT structure or claims. Token freshness,\naudience, and revocation remain the user's responsibility.\n\nThe Secret MUST live in the Application namespace. Any other is\nrejected, the release namespace included (mirrors the valuesFrom\npolicy).")},
 			}).Describe("Chart source configuration")},
 			{"release", sdk.Obj{
 				{"description", "Release configuration (optional - uses context defaults)"},
 				{"type", sdk.Obj{
-					{sdk.Doc(sdk.Optional("name")), "Release name (defaults to component name)"},
-					{sdk.Optional("name"), sdk.StringType.Default(ctx.Get("name"))},
-					{sdk.Doc(sdk.Optional("namespace")), "Target namespace (defaults to Application namespace)"},
-					{sdk.Optional("namespace"), sdk.StringType.Default(ctx.Get("namespace"))},
+					{sdk.Optional("name"), sdk.Marked(sdk.StringType.Default(ctx.Get("name"))).Comment("Release name (defaults to component name)")},
+					{sdk.Optional("namespace"), sdk.Marked(sdk.StringType.Default(ctx.Get("namespace"))).Comment("Target namespace (defaults to Application namespace)")},
 				}},
 			}},
 			{"values", sdk.ParamOf(sdk.ObjectType).Describe("Inline values merged with the highest priority; override everything in valuesFrom.").Optional()},
 			{"valuesFrom", sdk.ParamOf(sdk.ListType(sdk.Obj{
-				{sdk.Doc("kind"), sdk.Usage("Source kind. Only Secret and ConfigMap are supported; OCIRepository is reserved for a future release.")},
-				{"kind", sdk.EnumType("Secret", "ConfigMap")},
-				{sdk.Doc("name"), sdk.Usage("Name of the Secret or ConfigMap.")},
-				{"name", sdk.StringType},
-				{sdk.Doc(sdk.Optional("namespace")), sdk.Usage("Namespace of the Secret or ConfigMap. Defaults to, and MUST be, the Application's own namespace. Any other is rejected, the release namespace included, to prevent cross-tenant reads via the controller's cluster-wide RBAC.")},
-				{sdk.Optional("namespace"), sdk.StringType},
-				{sdk.Doc(sdk.Optional("key")), sdk.Usage("Key inside .data whose value is parsed as YAML. Defaults to \"values.yaml\" (FluxCD / Helm convention). Only ConfigMap.data and Secret.data are read; ConfigMap.binaryData is rejected.")},
-				{sdk.Optional("key"), sdk.StringType},
-				{sdk.Doc(sdk.Optional("optional")), sdk.Usage("If true, a missing Secret/ConfigMap or missing key is skipped silently. Parse errors and permission errors still fail the render.")},
-				{sdk.Optional("optional"), sdk.BoolType.Default(false)},
+				{"kind", sdk.Marked(sdk.EnumType("Secret", "ConfigMap")).Usage("Source kind. Only Secret and ConfigMap are supported; OCIRepository is reserved for a future release.")},
+				{"name", sdk.Marked(sdk.StringType).Usage("Name of the Secret or ConfigMap.")},
+				{sdk.Optional("namespace"), sdk.Marked(sdk.StringType).Usage("Namespace of the Secret or ConfigMap. Defaults to, and MUST be, the Application's own namespace. Any other is rejected, the release namespace included, to prevent cross-tenant reads via the controller's cluster-wide RBAC.")},
+				{sdk.Optional("key"), sdk.Marked(sdk.StringType).Usage("Key inside .data whose value is parsed as YAML. Defaults to \"values.yaml\" (FluxCD / Helm convention). Only ConfigMap.data and Secret.data are read; ConfigMap.binaryData is rejected.")},
+				{sdk.Optional("optional"), sdk.Marked(sdk.BoolType.Default(false)).Usage("If true, a missing Secret/ConfigMap or missing key is skipped silently. Parse errors and permission errors still fail the render.")},
 			})).Describe("Additional values sources merged in array order. Later entries override earlier ones on conflict, and inline `values` override everything in valuesFrom. Deep-merges map keys; arrays are replaced (not concatenated); null is preserved. On every reconcile the controller computes a content fingerprint over all referenced sources and folds it into the workflow revision; an external edit to a referenced ConfigMap/Secret triggers a `helm upgrade` on the next reconcile (default resync ~5 min). Sources are read from the control-plane cluster regardless of where the chart is deployed. Suppressed when the `app.oam.dev/publishVersion` annotation is set so explicit pins remain hard.").Optional()},
 			{"healthStatus", sdk.Obj{
 				{"description", "Health status criteria - defines when the Helm deployment is considered healthy"},
 				{"type", sdk.ListType(sdk.Obj{
-					{sdk.Doc("resource"), "Resource to check"},
-					{"resource", sdk.Obj{
-						{sdk.Doc("kind"), "Resource kind (e.g., \"Deployment\", \"StatefulSet\", \"Job\", \"Service\")"},
-						{"kind", sdk.StringType},
-						{sdk.Doc(sdk.Optional("name")), "Optional: specific resource name (if not specified, checks first of kind)"},
-						{sdk.Optional("name"), sdk.StringType},
-					}},
-					{sdk.Doc("condition"), "Health condition to verify.\nThe type must match an actual Kubernetes .status.conditions[].type value.\nCommon condition types by resource kind:\n  Deployment:  \"Available\", \"Progressing\"\n  StatefulSet: \"Available\"\n  Pod:         \"Ready\", \"ContainersReady\", \"Initialized\", \"PodScheduled\"\n  Job:         \"Complete\", \"Failed\"\n  Node:        \"Ready\"\nNote: resources without .status.conditions (e.g., Service, ConfigMap)\nwill always evaluate to unhealthy — do not use them as health criteria."},
-					{"condition", sdk.Obj{
+					{"resource", sdk.Marked(sdk.Obj{
+						{"kind", sdk.Marked(sdk.StringType).Comment("Resource kind (e.g., \"Deployment\", \"StatefulSet\", \"Job\", \"Service\")")},
+						{sdk.Optional("name"), sdk.Marked(sdk.StringType).Comment("Optional: specific resource name (if not specified, checks first of kind)")},
+					}).Comment("Resource to check")},
+					{"condition", sdk.Marked(sdk.Obj{
 						{"type", sdk.StringType},
-						{sdk.Doc(sdk.Optional("status")), "Expected status (default: \"True\", use \"False\" for conditions like Progressing)"},
-						{sdk.Optional("status"), sdk.EnumType("True", "False")},
-					}},
+						{sdk.Optional("status"), sdk.Marked(sdk.EnumType("True", "False")).Comment("Expected status (default: \"True\", use \"False\" for conditions like Progressing)")},
+					}).Comment("Health condition to verify.\nThe type must match an actual Kubernetes .status.conditions[].type value.\nCommon condition types by resource kind:\n  Deployment:  \"Available\", \"Progressing\"\n  StatefulSet: \"Available\"\n  Pod:         \"Ready\", \"ContainersReady\", \"Initialized\", \"PodScheduled\"\n  Job:         \"Complete\", \"Failed\"\n  Node:        \"Ready\"\nNote: resources without .status.conditions (e.g., Service, ConfigMap)\nwill always evaluate to unhealthy — do not use them as health criteria.")},
 				})},
 			}},
 			{"options", sdk.Obj{
@@ -171,16 +152,12 @@ func Helmchart() ([]byte, error) {
 					// postRender?: {
 					// 	template: string  // CUE template for transforming resources
 					// }
-					{sdk.Doc(sdk.Optional("cache")), "Cache configuration"},
-					{sdk.Optional("cache"), sdk.Obj{
-						{sdk.Doc(sdk.Optional("key")), "Cache key prefix (defaults to \"{context.appName}-{context.name}\")\nExamples: \"shared\", \"dev-cluster\", \"prod-env\""},
-						{sdk.Optional("key"), sdk.StringType},
-						{sdk.Doc(sdk.Optional("ttl")), "TTL for this specific chart (overrides automatic detection)\nExamples: \"24h\", \"5m\", \"30s\", \"0\" (disable cache)"},
-						{sdk.Optional("ttl"), sdk.StringType},
-						{sdk.Doc(sdk.Optional("immutableTTL")), "Or specify different TTLs for immutable vs mutable versions.\nWhen omitted, the controller's cluster-wide defaults apply\n(--helm-cache-immutable-ttl default \"24h\",\n--helm-cache-mutable-ttl default \"5m\")."},
-						{sdk.Optional("immutableTTL"), sdk.StringType},
+					{sdk.Optional("cache"), sdk.Marked(sdk.Obj{
+						{sdk.Optional("key"), sdk.Marked(sdk.StringType).Comment("Cache key prefix (defaults to \"{context.appName}-{context.name}\")\nExamples: \"shared\", \"dev-cluster\", \"prod-env\"")},
+						{sdk.Optional("ttl"), sdk.Marked(sdk.StringType).Comment("TTL for this specific chart (overrides automatic detection)\nExamples: \"24h\", \"5m\", \"30s\", \"0\" (disable cache)")},
+						{sdk.Optional("immutableTTL"), sdk.Marked(sdk.StringType).Comment("Or specify different TTLs for immutable vs mutable versions.\nWhen omitted, the controller's cluster-wide defaults apply\n(--helm-cache-immutable-ttl default \"24h\",\n--helm-cache-mutable-ttl default \"5m\").")},
 						{sdk.Optional("mutableTTL"), sdk.StringType},
-					}},
+					}).Comment("Cache configuration")},
 				}},
 			}},
 		}),

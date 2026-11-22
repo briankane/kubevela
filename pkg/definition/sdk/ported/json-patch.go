@@ -27,7 +27,9 @@ func JsonPatch() ([]byte, error) {
 	return sdk.TraitDefinition{
 		Name: "json-patch",
 		More: sdk.Obj{
-			{sdk.Doc("patch"), sdk.PatchStrategy("jsonPatch")},
+			{"patch", sdk.Marked(sdk.Obj{
+				{"operations", sdk.P("operations")},
+			}).PatchStrategy("jsonPatch")},
 		},
 		Description: "Patch the output following Json Patch strategy, following RFC 6902.",
 		Labels: sdk.Obj{
@@ -40,8 +42,5 @@ func JsonPatch() ([]byte, error) {
 		Params: sdk.Decl(sdk.Obj{
 			{"operations", sdk.ParamOf(sdk.ListType(sdk.ObjectType))},
 		}),
-		Patch: sdk.Obj{
-			{"operations", sdk.P("operations")},
-		},
 	}.Publish()
 }

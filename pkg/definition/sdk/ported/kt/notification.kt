@@ -33,17 +33,14 @@ fun notification(): String = defineWorkflowStep(
 	helpers = obj(
 		// #SecretRef names a key of a Secret in the step's namespace.
 		secretRef to obj(
-			Doc("name") to usage("name is the name of the secret"),
-			"name" to stringType,
-			Doc("key") to usage("key is the key in the secret"),
-			"key" to stringType,
+			"name" to marked(stringType).usage("name is the name of the secret"),
+			"key" to marked(stringType).usage("key is the key in the secret"),
 		),
 		// #Duration is a Go duration string, which the http provider bounds when the step runs.
 		duration to stringType.matches("^(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+\$"),
 		// #NotifyURL is a webhook URL given as is or read from a Secret.
 		notifyURL to oneOf(closed(obj(
-			Doc("value") to usage("the url address content in string"),
-			"value" to stringType,
+			"value" to marked(stringType).usage("the url address content in string"),
 		)), closed(obj(
 			"secretRef" to secretRef,
 		))),
@@ -147,27 +144,19 @@ fun notification(): String = defineWorkflowStep(
 	category = "External Integration",
 	params = decl(obj(
 		"lark" to paramOf(obj(
-			Doc("url") to usage("Specify the the lark url, you can either sepcify it in value or use secretRef"),
-			"url" to notifyURL,
-			Doc("message") to usage("Specify the message that you want to sent, refer to [Lark messaging](https://open.feishu.cn/document/ukTMukTMukTM/ucTM5YjL3ETO24yNxkjN#8b0f2a1b)."),
-			"message" to obj(
-				Doc("msg_type") to usage("msg_type can be text, post, image, interactive, share_chat, share_user, audio, media, file, sticker"),
-				"msg_type" to stringType,
-				Doc("content") to usage("content should be json encode string"),
-				"content" to stringType,
-			),
+			"url" to marked(notifyURL).usage("Specify the the lark url, you can either sepcify it in value or use secretRef"),
+			"message" to marked(obj(
+				"msg_type" to marked(stringType).usage("msg_type can be text, post, image, interactive, share_chat, share_user, audio, media, file, sticker"),
+				"content" to marked(stringType).usage("content should be json encode string"),
+			)).usage("Specify the message that you want to sent, refer to [Lark messaging](https://open.feishu.cn/document/ukTMukTMukTM/ucTM5YjL3ETO24yNxkjN#8b0f2a1b)."),
 		)).describe("Please fulfill its url and message if you want to send Lark messages").optional(),
 		"dingding" to paramOf(obj(
-			Doc("url") to usage("Specify the the dingding url, you can either sepcify it in value or use secretRef"),
-			"url" to notifyURL,
-			Doc("message") to usage("Specify the message that you want to sent, refer to [dingtalk messaging](https://developers.dingtalk.com/document/robots/custom-robot-access/title-72m-8ag-pqw)"),
-			"message" to obj(
-				Doc(optional("text")) to usage("Specify the message content of dingtalk notification"),
-				optional("text") to closed(obj(
+			"url" to marked(notifyURL).usage("Specify the the dingding url, you can either sepcify it in value or use secretRef"),
+			"message" to marked(obj(
+				optional("text") to marked(closed(obj(
 					"content" to stringType,
-				)),
-				Doc("msgtype") to usage("msgType can be text, link, mardown, actionCard, feedCard"),
-				"msgtype" to oneOf("link", "markdown", "actionCard", "feedCard").default("text"),
+				))).usage("Specify the message content of dingtalk notification"),
+				"msgtype" to marked(oneOf("link", "markdown", "actionCard", "feedCard").default("text")).usage("msgType can be text, link, mardown, actionCard, feedCard"),
 				link to obj(
 					optional("text") to stringType,
 					optional("title") to stringType,
@@ -198,53 +187,38 @@ fun notification(): String = defineWorkflowStep(
 				optional("feedCard") to closed(obj(
 					"links" to listType(link),
 				)),
-			),
+			)).usage("Specify the message that you want to sent, refer to [dingtalk messaging](https://developers.dingtalk.com/document/robots/custom-robot-access/title-72m-8ag-pqw)"),
 		)).describe("Please fulfill its url and message if you want to send DingTalk messages").optional(),
 		"slack" to paramOf(obj(
-			Doc("url") to usage("Specify the the slack url, you can either sepcify it in value or use secretRef"),
-			"url" to notifyURL,
-			Doc("message") to usage("Specify the message that you want to sent, refer to [slack messaging](https://api.slack.com/reference/messaging/payload)"),
-			"message" to obj(
-				Doc("text") to usage("Specify the message text for slack notification"),
-				"text" to stringType,
+			"url" to marked(notifyURL).usage("Specify the the slack url, you can either sepcify it in value or use secretRef"),
+			"message" to marked(obj(
+				"text" to marked(stringType).usage("Specify the message text for slack notification"),
 				optional("blocks") to listType(slackBlock),
 				optional("attachments") to closed(obj(
 					optional("blocks") to listType(slackBlock),
 					optional("color") to stringType,
 				)),
 				optional("thread_ts") to stringType,
-				Doc(optional("mrkdwn")) to usage("Specify the message text format in markdown for slack notification"),
-				optional("mrkdwn") to boolType.default(true),
-			),
+				optional("mrkdwn") to marked(boolType.default(true)).usage("Specify the message text format in markdown for slack notification"),
+			)).usage("Specify the message that you want to sent, refer to [slack messaging](https://api.slack.com/reference/messaging/payload)"),
 		)).describe("Please fulfill its url and message if you want to send Slack messages").optional(),
 		"email" to paramOf(obj(
-			Doc("from") to usage("Specify the email info that you want to send from"),
-			"from" to obj(
-				Doc("address") to usage("Specify the email address that you want to send from"),
-				"address" to stringType,
-				Doc(optional("alias")) to usage("The alias is the email alias to show after sending the email"),
-				optional("alias") to stringType,
-				Doc("password") to usage("Specify the password of the email, you can either sepcify it in value or use secretRef"),
-				"password" to oneOf(closed(obj(
-					Doc("value") to usage("the password content in string"),
-					"value" to stringType,
+			"from" to marked(obj(
+				"address" to marked(stringType).usage("Specify the email address that you want to send from"),
+				optional("alias") to marked(stringType).usage("The alias is the email alias to show after sending the email"),
+				"password" to marked(oneOf(closed(obj(
+					"value" to marked(stringType).usage("the password content in string"),
 				)), closed(obj(
 					"secretRef" to secretRef,
-				))),
-				Doc("host") to usage("Specify the host of your email"),
-				"host" to stringType,
-				Doc("port") to usage("Specify the port of the email host, default to 587"),
-				"port" to intType.default(587),
-			),
-			Doc("to") to usage("Specify the email address that you want to send to"),
-			"to" to listType(stringType),
-			Doc("content") to usage("Specify the content of the email"),
-			"content" to obj(
-				Doc("subject") to usage("Specify the subject of the email"),
-				"subject" to stringType,
-				Doc("body") to usage("Specify the context body of the email"),
-				"body" to stringType,
-			),
+				)))).usage("Specify the password of the email, you can either sepcify it in value or use secretRef"),
+				"host" to marked(stringType).usage("Specify the host of your email"),
+				"port" to marked(intType.default(587)).usage("Specify the port of the email host, default to 587"),
+			)).usage("Specify the email info that you want to send from"),
+			"to" to marked(listType(stringType)).usage("Specify the email address that you want to send to"),
+			"content" to marked(obj(
+				"subject" to marked(stringType).usage("Specify the subject of the email"),
+				"body" to marked(stringType).usage("Specify the context body of the email"),
+			)).usage("Specify the content of the email"),
 		)).describe("Please fulfill its from, to and content if you want to send email").optional(),
 		"timeout" to paramOf(duration).describe("The timeout of HTTP notifications (Go duration string, e.g. \"30s\", \"2m\", \"500ms\"). Defaults to 3s when omitted; must be greater than 0 and at most the controller's maximum, 60s by default. Invalid values fail when the step runs.").optional(),
 	)),

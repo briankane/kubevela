@@ -1,7 +1,7 @@
 """notification, generated from its CUE by structured.GenerateSDK."""
-from vela_definitions.define import (Doc, If, Let, NULL, all_of, and_, any_type, at, bool_type, call, closed, context,
-                                     decl, def_, int_type, list_type, local, object_type, one_of, open_, optional,
-                                     param_of, param_refs, spread, string_type, usage)
+from vela_definitions.define import (If, Let, NULL, all_of, and_, any_type, at, bool_type, call, closed, context, decl,
+                                     def_, int_type, list_type, local, marked, object_type, one_of, open_, optional,
+                                     param_of, param_refs, spread, string_type)
 from vela_definitions.roles import define_workflow_step
 from vela_definitions.kinds import secret
 from vela_definitions.stdlib import base64_, json_
@@ -37,17 +37,14 @@ print(define_workflow_step(
 	helpers={
 		# #SecretRef names a key of a Secret in the step's namespace.
 		secretRef: {
-			Doc("name"): usage("name is the name of the secret"),
-			"name": string_type,
-			Doc("key"): usage("key is the key in the secret"),
-			"key": string_type,
+			"name": marked(string_type).usage("name is the name of the secret"),
+			"key": marked(string_type).usage("key is the key in the secret"),
 		},
 		# #Duration is a Go duration string, which the http provider bounds when the step runs.
 		duration: string_type.matches("^(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+$"),
 		# #NotifyURL is a webhook URL given as is or read from a Secret.
 		notifyURL: one_of(closed({
-			Doc("value"): usage("the url address content in string"),
-			"value": string_type,
+			"value": marked(string_type).usage("the url address content in string"),
 		}), closed({
 			"secretRef": secretRef,
 		})),
@@ -151,27 +148,19 @@ print(define_workflow_step(
 	category="External Integration",
 	params=decl({
 		"lark": param_of({
-	Doc("url"): usage("Specify the the lark url, you can either sepcify it in value or use secretRef"),
-	"url": notifyURL,
-	Doc("message"): usage("Specify the message that you want to sent, refer to [Lark messaging](https://open.feishu.cn/document/ukTMukTMukTM/ucTM5YjL3ETO24yNxkjN#8b0f2a1b)."),
-	"message": {
-		Doc("msg_type"): usage("msg_type can be text, post, image, interactive, share_chat, share_user, audio, media, file, sticker"),
-		"msg_type": string_type,
-		Doc("content"): usage("content should be json encode string"),
-		"content": string_type,
-	},
+	"url": marked(notifyURL).usage("Specify the the lark url, you can either sepcify it in value or use secretRef"),
+	"message": marked({
+		"msg_type": marked(string_type).usage("msg_type can be text, post, image, interactive, share_chat, share_user, audio, media, file, sticker"),
+		"content": marked(string_type).usage("content should be json encode string"),
+	}).usage("Specify the message that you want to sent, refer to [Lark messaging](https://open.feishu.cn/document/ukTMukTMukTM/ucTM5YjL3ETO24yNxkjN#8b0f2a1b)."),
 }).describe("Please fulfill its url and message if you want to send Lark messages").optional(),
 		"dingding": param_of({
-	Doc("url"): usage("Specify the the dingding url, you can either sepcify it in value or use secretRef"),
-	"url": notifyURL,
-	Doc("message"): usage("Specify the message that you want to sent, refer to [dingtalk messaging](https://developers.dingtalk.com/document/robots/custom-robot-access/title-72m-8ag-pqw)"),
-	"message": {
-		Doc(optional("text")): usage("Specify the message content of dingtalk notification"),
-		optional("text"): closed({
+	"url": marked(notifyURL).usage("Specify the the dingding url, you can either sepcify it in value or use secretRef"),
+	"message": marked({
+		optional("text"): marked(closed({
 			"content": string_type,
-		}),
-		Doc("msgtype"): usage("msgType can be text, link, mardown, actionCard, feedCard"),
-		"msgtype": one_of("link", "markdown", "actionCard", "feedCard").default("text"),
+		})).usage("Specify the message content of dingtalk notification"),
+		"msgtype": marked(one_of("link", "markdown", "actionCard", "feedCard").default("text")).usage("msgType can be text, link, mardown, actionCard, feedCard"),
 		link: {
 			optional("text"): string_type,
 			optional("title"): string_type,
@@ -202,53 +191,38 @@ print(define_workflow_step(
 		optional("feedCard"): closed({
 			"links": list_type(link),
 		}),
-	},
+	}).usage("Specify the message that you want to sent, refer to [dingtalk messaging](https://developers.dingtalk.com/document/robots/custom-robot-access/title-72m-8ag-pqw)"),
 }).describe("Please fulfill its url and message if you want to send DingTalk messages").optional(),
 		"slack": param_of({
-	Doc("url"): usage("Specify the the slack url, you can either sepcify it in value or use secretRef"),
-	"url": notifyURL,
-	Doc("message"): usage("Specify the message that you want to sent, refer to [slack messaging](https://api.slack.com/reference/messaging/payload)"),
-	"message": {
-		Doc("text"): usage("Specify the message text for slack notification"),
-		"text": string_type,
+	"url": marked(notifyURL).usage("Specify the the slack url, you can either sepcify it in value or use secretRef"),
+	"message": marked({
+		"text": marked(string_type).usage("Specify the message text for slack notification"),
 		optional("blocks"): list_type(slackBlock),
 		optional("attachments"): closed({
 			optional("blocks"): list_type(slackBlock),
 			optional("color"): string_type,
 		}),
 		optional("thread_ts"): string_type,
-		Doc(optional("mrkdwn")): usage("Specify the message text format in markdown for slack notification"),
-		optional("mrkdwn"): bool_type.default(True),
-	},
+		optional("mrkdwn"): marked(bool_type.default(True)).usage("Specify the message text format in markdown for slack notification"),
+	}).usage("Specify the message that you want to sent, refer to [slack messaging](https://api.slack.com/reference/messaging/payload)"),
 }).describe("Please fulfill its url and message if you want to send Slack messages").optional(),
 		"email": param_of({
-	Doc("from"): usage("Specify the email info that you want to send from"),
-	"from": {
-		Doc("address"): usage("Specify the email address that you want to send from"),
-		"address": string_type,
-		Doc(optional("alias")): usage("The alias is the email alias to show after sending the email"),
-		optional("alias"): string_type,
-		Doc("password"): usage("Specify the password of the email, you can either sepcify it in value or use secretRef"),
-		"password": one_of(closed({
-			Doc("value"): usage("the password content in string"),
-			"value": string_type,
+	"from": marked({
+		"address": marked(string_type).usage("Specify the email address that you want to send from"),
+		optional("alias"): marked(string_type).usage("The alias is the email alias to show after sending the email"),
+		"password": marked(one_of(closed({
+			"value": marked(string_type).usage("the password content in string"),
 		}), closed({
 			"secretRef": secretRef,
-		})),
-		Doc("host"): usage("Specify the host of your email"),
-		"host": string_type,
-		Doc("port"): usage("Specify the port of the email host, default to 587"),
-		"port": int_type.default(587),
-	},
-	Doc("to"): usage("Specify the email address that you want to send to"),
-	"to": list_type(string_type),
-	Doc("content"): usage("Specify the content of the email"),
-	"content": {
-		Doc("subject"): usage("Specify the subject of the email"),
-		"subject": string_type,
-		Doc("body"): usage("Specify the context body of the email"),
-		"body": string_type,
-	},
+		}))).usage("Specify the password of the email, you can either sepcify it in value or use secretRef"),
+		"host": marked(string_type).usage("Specify the host of your email"),
+		"port": marked(int_type.default(587)).usage("Specify the port of the email host, default to 587"),
+	}).usage("Specify the email info that you want to send from"),
+	"to": marked(list_type(string_type)).usage("Specify the email address that you want to send to"),
+	"content": marked({
+		"subject": marked(string_type).usage("Specify the subject of the email"),
+		"body": marked(string_type).usage("Specify the context body of the email"),
+	}).usage("Specify the content of the email"),
 }).describe("Please fulfill its from, to and content if you want to send email").optional(),
 		"timeout": param_of(duration).describe("The timeout of HTTP notifications (Go duration string, e.g. \"30s\", \"2m\", \"500ms\"). Defaults to 3s when omitted; must be greater than 0 and at most the controller's maximum, 60s by default. Invalid values fail when the step runs.").optional(),
 	}),

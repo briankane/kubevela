@@ -262,12 +262,54 @@ def _publish(v: Any) -> Any:
     return v
 
 
+class Marked:
+    """A field's value with the field's markers and comments, as marked
+    builds it."""
+
+    __slots__ = ("value", "lines")
+
+    def __init__(self, value: Any, lines: Sequence[str] = ()) -> None:
+        self.value, self.lines = value, list(lines)
+
+    def _line(self, line: str) -> Marked:
+        return Marked(self.value, [*self.lines, line])
+
+    def usage(self, text: str) -> Marked:
+        """Adds the field's usage marker."""
+        return self._line("+usage=" + text)
+
+    def patch_key(self, key: str) -> Marked:
+        """Adds the field's patch key marker."""
+        return self._line("+patchKey=" + key)
+
+    def patch_strategy(self, s: str) -> Marked:
+        """Adds the field's patch strategy marker."""
+        return self._line("+patchStrategy=" + s)
+
+    def sensitive(self) -> Marked:
+        """Adds the field's sensitive marker."""
+        return self._line("+sensitive")
+
+    def comment(self, text: str) -> Marked:
+        """Adds text to the field's doc comment."""
+        return self._line(text)
+
+
+def marked(v: Any) -> Marked:
+    """v as a field's value, with the field's markers added by Marked's
+    methods: marked(env).patch_key("name")."""
+    return Marked(v)
+
+
 def _publish_fields(fields: Dict[str, Any]) -> Dict[str, Any]:
     out: Dict[str, Any] = {}
     for key, x in fields.items():
         name = key._path if isinstance(key, Ref) else key
         if x is None:
             continue
+        if isinstance(x, Marked):
+            out["$doc " + name] = "\n".join(x.lines)
+            x = x.value
         cond = _condition(x)
         if cond:
             group = out.setdefault("$if " + cond, {})

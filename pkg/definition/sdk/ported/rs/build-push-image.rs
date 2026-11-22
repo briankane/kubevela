@@ -33,20 +33,14 @@ pub fn build_push_image() -> String {
 			"platform" => t::string().describe("Specify the platform to build").optional(),
 			"buildArgs" => t::list(t::string()).describe("Specify the build args").optional(),
 			"credentials" => param_of(obj! {
-			Doc(optional("git")) => usage("Specify the credentials to access git"),
-			optional("git") => obj! {
-				Doc("name") => usage("Specify the secret name"),
-				"name" => string_type(),
-				Doc("key") => usage("Specify the secret key"),
-				"key" => string_type(),
-			},
-			Doc(optional("image")) => usage("Specify the credentials to access image registry"),
-			optional("image") => obj! {
-				Doc("name") => usage("Specify the secret name"),
-				"name" => string_type(),
-				Doc("key") => usage("Specify the secret key"),
-				"key" => string_type().default(".dockerconfigjson"),
-			},
+			optional("git") => marked(obj! {
+				"name" => marked(string_type()).usage("Specify the secret name"),
+				"key" => marked(string_type()).usage("Specify the secret key"),
+			}).usage("Specify the credentials to access git"),
+			optional("image") => marked(obj! {
+				"name" => marked(string_type()).usage("Specify the secret name"),
+				"key" => marked(string_type().default(".dockerconfigjson")).usage("Specify the secret key"),
+			}).usage("Specify the credentials to access image registry"),
 		}).describe("Specify the credentials to access git and image registry").optional(),
 			"verbosity" => t::one_of(&["panic", "fatal", "error", "warn", "debug", "trace", "info"]).describe("Specify the verbosity level").default("info"),
 		}).into(),

@@ -26,30 +26,21 @@ pub fn init_container() -> String {
 				]),
 			}),
 			secretKeyRef => obj! {
-				Doc("name") => usage("The name of the secret in the pod's namespace to select from"),
-				"name" => string_type(),
-				Doc("key") => usage("The key of the secret to select from. Must be a valid secret key"),
-				"key" => string_type(),
+				"name" => marked(string_type()).usage("The name of the secret in the pod's namespace to select from"),
+				"key" => marked(string_type()).usage("The key of the secret to select from. Must be a valid secret key"),
 			},
 			configMapKeyRef => obj! {
-				Doc("name") => usage("The name of the config map in the pod's namespace to select from"),
-				"name" => string_type(),
-				Doc("key") => usage("The key of the config map to select from. Must be a valid secret key"),
-				"key" => string_type(),
+				"name" => marked(string_type()).usage("The name of the config map in the pod's namespace to select from"),
+				"key" => marked(string_type()).usage("The key of the config map to select from. Must be a valid secret key"),
 			},
 			// One environment variable; open, so a trait can add sources of its own.
 			Let("EnvVar") => obj! {
-				Doc("name") => usage("Environment variable name"),
-				"name" => string_type(),
-				Doc(optional("value")) => usage("The value of the environment variable"),
-				optional("value") => string_type(),
-				Doc(optional("valueFrom")) => usage("Specifies a source the value of this var should come from"),
-				optional("valueFrom") => obj! {
-					Doc(optional("secretKeyRef")) => usage("Selects a key of a secret in the pod's namespace"),
-					optional("secretKeyRef") => secretKeyRef.clone(),
-					Doc(optional("configMapKeyRef")) => usage("Selects a key of a config map in the pod's namespace"),
-					optional("configMapKeyRef") => configMapKeyRef.clone(),
-				},
+				"name" => marked(string_type()).usage("Environment variable name"),
+				optional("value") => marked(string_type()).usage("The value of the environment variable"),
+				optional("valueFrom") => marked(obj! {
+					optional("secretKeyRef") => marked(secretKeyRef.clone()).usage("Selects a key of a secret in the pod's namespace"),
+					optional("configMapKeyRef") => marked(configMapKeyRef.clone()).usage("Selects a key of a config map in the pod's namespace"),
+				}).usage("Specifies a source the value of this var should come from"),
 			},
 			// A trait adding a container of its own to the pod, called a #kind container.
 			Let("AddsContainer") => podTrait.clone().with(obj! {
@@ -99,8 +90,7 @@ pub fn init_container() -> String {
 			Let("mount") => fmt!("{}", p("mountName")),
 			container => obj! {
 				"imagePullPolicy" => p("imagePullPolicy"),
-				Doc("volumeMounts") => patch_key("name"),
-				"volumeMounts" => list::concat(arr![
+				"volumeMounts" => marked(list::concat(arr![
 					arr![
 						obj! {
 							"name" => mount.clone(),
@@ -108,7 +98,7 @@ pub fn init_container() -> String {
 						},
 					],
 					p("extraVolumeMounts"),
-				]),
+				])).patch_key("name"),
 			},
 		},
 		description: "add an init container and use shared volume with pod".into(),
@@ -127,40 +117,34 @@ pub fn init_container() -> String {
 			"appMountPath" => t::string().describe("Specify the mount path of app container"),
 			"initMountPath" => t::string().describe("Specify the mount path of init container"),
 			"extraVolumeMounts" => param_of(list_type(obj! {
-			Doc("name") => usage("The name of the volume to be mounted"),
-			"name" => string_type(),
-			Doc("mountPath") => usage("The mountPath for mount in the init container"),
-			"mountPath" => string_type(),
+			"name" => marked(string_type()).usage("The name of the volume to be mounted"),
+			"mountPath" => marked(string_type()).usage("The mountPath for mount in the init container"),
 		})).describe("Specify the extra volume mounts for the init container"),
 		}).into(),
 		patch: obj! {
 			"spec" => obj! {
 				"template" => obj! {
 					"spec" => obj! {
-						Doc("containers") => patch_key("name"),
-						"containers" => arr![
+						"containers" => marked(arr![
 							obj! {
 								"name" => ctx().get("name"),
-								Doc("volumeMounts") => patch_key("name"),
-								"volumeMounts" => arr![
+								"volumeMounts" => marked(arr![
 									obj! {
 										"name" => mount.clone(),
 										"mountPath" => p("appMountPath"),
 									},
-								],
+								]).patch_key("name"),
 							},
-						],
-						Doc("initContainers") => patch_key("name"),
-						"initContainers" => arr![
+						]).patch_key("name"),
+						"initContainers" => marked(arr![
 							container.clone(),
-						],
-						Doc("volumes") => patch_key("name"),
-						"volumes" => arr![
+						]).patch_key("name"),
+						"volumes" => marked(arr![
 							obj! {
 								"name" => mount.clone(),
 								"emptyDir" => obj! {},
 							},
-						],
+						]).patch_key("name"),
 					},
 				},
 			},

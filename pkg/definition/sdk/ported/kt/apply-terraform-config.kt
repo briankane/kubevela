@@ -25,13 +25,10 @@ fun applyTerraformConfig(): String = defineWorkflowStep(
 	category = "Terraform",
 	params = decl(obj(
 		"source" to paramOf(oneOf(closed(obj(
-			Doc("hcl") to usage("directly specify the hcl of the terraform configuration"),
-			"hcl" to stringType,
+			"hcl" to marked(stringType).usage("directly specify the hcl of the terraform configuration"),
 		)), closed(obj(
-			Doc("remote") to usage("specify the remote url of the terraform configuration"),
-			"remote" to stringType.default("https://github.com/kubevela-contrib/terraform-modules.git"),
-			Doc(optional("path")) to usage("specify the path of the terraform configuration"),
-			optional("path") to stringType,
+			"remote" to marked(stringType.default("https://github.com/kubevela-contrib/terraform-modules.git")).usage("specify the remote url of the terraform configuration"),
+			optional("path") to marked(stringType).usage("specify the path of the terraform configuration"),
 		)))).describe("specify the source of the terraform configuration"),
 		"deleteResource" to t.bool().describe("whether to delete resource").default(true),
 		"variable" to paramOf(objectType).describe("the variable in the configuration"),

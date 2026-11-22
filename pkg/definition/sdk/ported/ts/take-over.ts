@@ -1,5 +1,5 @@
 // take-over, generated from its CUE by structured.GenerateSDK.
-import { context, decl, def, Doc, Let, listType, local, optional, paramRefs, policySchema, stringType, usage } from "../../ts/typed";
+import { context, decl, def, Let, listType, local, marked, optional, paramRefs, policySchema, stringType } from "../../ts/typed";
 import { definePolicy } from "../../ts/roles";
 
 const p = paramRefs();
@@ -13,23 +13,16 @@ console.log(definePolicy({
 	helpers: {
 		// #RuleSelector picks the resources a rule of the resource policies applies to.
 		[ruleSelector]: {
-			[Doc(optional("componentNames"))]: usage("Select resources by component names"),
-			[optional("componentNames")]: listType(stringType),
-			[Doc(optional("componentTypes"))]: usage("Select resources by component types"),
-			[optional("componentTypes")]: listType(stringType),
-			[Doc(optional("oamTypes"))]: usage("Select resources by oamTypes (COMPONENT or TRAIT)"),
-			[optional("oamTypes")]: listType(stringType),
-			[Doc(optional("traitTypes"))]: usage("Select resources by trait types"),
-			[optional("traitTypes")]: listType(stringType),
-			[Doc(optional("resourceTypes"))]: usage("Select resources by resource types (like Deployment)"),
-			[optional("resourceTypes")]: listType(stringType),
-			[Doc(optional("resourceNames"))]: usage("Select resources by their names"),
-			[optional("resourceNames")]: listType(stringType),
+			[optional("componentNames")]: marked(listType(stringType)).usage("Select resources by component names"),
+			[optional("componentTypes")]: marked(listType(stringType)).usage("Select resources by component types"),
+			[optional("oamTypes")]: marked(listType(stringType)).usage("Select resources by oamTypes (COMPONENT or TRAIT)"),
+			[optional("traitTypes")]: marked(listType(stringType)).usage("Select resources by trait types"),
+			[optional("resourceTypes")]: marked(listType(stringType)).usage("Select resources by resource types (like Deployment)"),
+			[optional("resourceNames")]: marked(listType(stringType)).usage("Select resources by their names"),
 		},
 		// #SelectorRule is a rule that is only its selector.
 		[selectorRule]: {
-			[Doc("selector")]: usage("Specify how to select the targets of the rule"),
-			selector: ruleSelector,
+			selector: marked(ruleSelector).usage("Specify how to select the targets of the rule"),
 		},
 		// SelectorRules is a policy whose rules are only selectors.
 		[Let("SelectorRules")]: policySchema.with({

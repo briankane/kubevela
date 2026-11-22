@@ -50,18 +50,13 @@ func Request() ([]byte, error) {
 			{"header", sdk.ParamOf(sdk.MapType(sdk.StringType)).Optional()},
 			{"timeout", requestTimeout},
 			{"headersFromSecret", sdk.ParamOf(sdk.ListType(sdk.Obj{
-				{sdk.Doc("header"), sdk.Usage("The HTTP header name to set")},
-				{"header", sdk.StringType},
-				{sdk.Doc("secret"), sdk.Usage("The name of the Kubernetes Secret")},
-				{"secret", sdk.StringType},
-				{sdk.Doc("key"), sdk.Usage("The key within Secret.Data whose value becomes the header value")},
-				{"key", sdk.StringType},
+				{"header", sdk.Marked(sdk.StringType).Usage("The HTTP header name to set")},
+				{"secret", sdk.Marked(sdk.StringType).Usage("The name of the Kubernetes Secret")},
+				{"key", sdk.Marked(sdk.StringType).Usage("The key within Secret.Data whose value becomes the header value")},
 			})).Describe("Headers whose values are sourced from Kubernetes Secrets").Optional()},
 			{"ratelimiter", sdk.ParamOf(sdk.Obj{
-				{sdk.Doc("limit"), sdk.Usage("The maximum number of requests allowed within the period. Must be greater than 0.")},
-				{"limit", sdk.IntType.Above(0)},
-				{sdk.Doc("period"), sdk.Usage("The time window for rate limiting (Go duration string, e.g. \"1s\", \"100ms\").")},
-				{"period", sdk.StringType.Matches("^(0|(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+)$")},
+				{"limit", sdk.Marked(sdk.IntType.Above(0)).Usage("The maximum number of requests allowed within the period. Must be greater than 0.")},
+				{"period", sdk.Marked(sdk.StringType.Matches("^(0|(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+)$")).Usage("The time window for rate limiting (Go duration string, e.g. \"1s\", \"100ms\").")},
 			}).Describe("The rate limiter of the request").Optional()},
 		}),
 		Run: sdk.Obj{

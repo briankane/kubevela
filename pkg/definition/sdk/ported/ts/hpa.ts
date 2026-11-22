@@ -1,5 +1,5 @@
 // hpa, generated from its CUE by structured.GenerateSDK.
-import { anyType, context, decl, def, Doc, enumType, eq, firstOf, If, intType, Let, listFor, listType, local, lt, oneOf, onlyIf, open, paramOf, paramRefs, paramsSchema, stringType, traitSchema, usage } from "../../ts/typed";
+import { anyType, context, decl, def, enumType, eq, firstOf, If, intType, Let, listFor, listType, local, lt, marked, oneOf, onlyIf, open, paramOf, paramRefs, paramsSchema, stringType, traitSchema } from "../../ts/typed";
 import { defineTrait } from "../../ts/roles";
 
 const p = paramRefs();
@@ -75,22 +75,16 @@ console.log(defineTrait({
 	podDisruptive: false,
 	params: decl({
 		"cpu": paramOf({
-	[Doc("type")]: usage("Specify resource metrics in terms of percentage(\"Utilization\") or direct value(\"AverageValue\")"),
-	type: oneOf("AverageValue").default("Utilization"),
-	[Doc("value")]: usage("Specify the value of CPU utilization or averageValue"),
-	value: intType.default(50),
+	type: marked(oneOf("AverageValue").default("Utilization")).usage("Specify resource metrics in terms of percentage(\"Utilization\") or direct value(\"AverageValue\")"),
+	value: marked(intType.default(50)).usage("Specify the value of CPU utilization or averageValue"),
 }),
 		"mem": paramOf({
-	[Doc("type")]: usage("Specify resource metrics in terms of percentage(\"Utilization\") or direct value(\"AverageValue\")"),
-	type: oneOf("AverageValue").default("Utilization"),
-	[Doc("value")]: usage("Specify  the value of MEM utilization or averageValue"),
-	value: intType.default(50),
+	type: marked(oneOf("AverageValue").default("Utilization")).usage("Specify resource metrics in terms of percentage(\"Utilization\") or direct value(\"AverageValue\")"),
+	value: marked(intType.default(50)).usage("Specify  the value of MEM utilization or averageValue"),
 }).optional(),
 		"podCustomMetrics": paramOf(listType({
-	[Doc("name")]: usage("Specify name of custom metrics"),
-	name: stringType,
-	[Doc("value")]: usage("Specify target value of custom metrics"),
-	value: stringType,
+	name: marked(stringType).usage("Specify name of custom metrics"),
+	value: marked(stringType).usage("Specify target value of custom metrics"),
 })).describe("Specify custom metrics of pod type").optional(),
 	}),
 	outputs: {

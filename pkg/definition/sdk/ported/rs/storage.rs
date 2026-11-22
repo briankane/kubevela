@@ -281,12 +281,10 @@ pub fn storage() -> String {
 			"spec" => obj! {
 				"template" => obj! {
 					"spec" => obj! {
-						Doc("volumes") => patch_key("name"),
-						"volumes" => list_for_kv(vols.clone(), |i, v_| only_if(not(list::contains(list_for(list::slice(vols.clone(), 0, i.clone()), |w| w.get("name")), v_.get("name"))), v_.clone())),
+						"volumes" => marked(list_for_kv(vols.clone(), |i, v_| only_if(not(list::contains(list_for(list::slice(vols.clone(), 0, i.clone()), |w| w.get("name")), v_.get("name"))), v_.clone()))).patch_key("name"),
 						"containers" => arr![
 							obj! {
-								Doc("env") => markers!(patch_key("name"), patch_strategy("retainKeys")),
-								"env" => list_for(envKeys.clone(), |e| obj! {
+								"env" => marked(list_for(envKeys.clone(), |e| obj! {
 										"name" => at(e.clone(), 0),
 										"valueFrom" => obj! {
 											key(at(e.clone(), 1)) => obj! {
@@ -294,11 +292,9 @@ pub fn storage() -> String {
 												"key" => at(e.clone(), 3),
 											},
 										},
-									}),
-								Doc("volumeDevices") => patch_key("name"),
-								"volumeDevices" => devices.clone(),
-								Doc("volumeMounts") => patch_key("name"),
-								"volumeMounts" => mounts.clone(),
+									})).patch_key("name").patch_strategy("retainKeys"),
+								"volumeDevices" => marked(devices.clone()).patch_key("name"),
+								"volumeMounts" => marked(mounts.clone()).patch_key("name"),
 							},
 							rest(),
 						],

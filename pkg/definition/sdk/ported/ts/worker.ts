@@ -1,5 +1,5 @@
 // worker, generated from its CUE by structured.GenerateSDK.
-import { and, context, decl, def, Doc, eq, fmt, ge, hidden, If, intType, labelAppComponent, labelAppName, Let, listFor, listForKV, listType, local, lt, objForKV, oneOf, onlyIf, optional, orElse, paramOf, paramRefs, spread, stringType, t, usage } from "../../ts/typed";
+import { and, context, decl, def, eq, fmt, ge, hidden, If, intType, labelAppComponent, labelAppName, Let, listFor, listForKV, listType, local, lt, marked, objForKV, oneOf, onlyIf, optional, orElse, paramOf, paramRefs, spread, stringType, t } from "../../ts/typed";
 import { defineComponent } from "../../ts/roles";
 import { deployment } from "../../ts/kinds";
 
@@ -21,37 +21,25 @@ console.log(defineComponent({
 	name: "worker",
 	helpers: {
 		[healthProbe]: {
-			[Doc(optional("exec"))]: usage("Instructions for assessing container health by executing a command. Either this attribute or the httpGet attribute or the tcpSocket attribute MUST be specified. This attribute is mutually exclusive with both the httpGet attribute and the tcpSocket attribute."),
-			[optional("exec")]: {
-				[Doc("command")]: usage("A command to be executed inside the container to assess its health. Each space delimited token of the command is a separate array element. Commands exiting 0 are considered to be successful probes, whilst all other exit codes are considered failures."),
-				command: listType(stringType),
-			},
-			[Doc(optional("httpGet"))]: usage("Instructions for assessing container health by executing an HTTP GET request. Either this attribute or the exec attribute or the tcpSocket attribute MUST be specified. This attribute is mutually exclusive with both the exec attribute and the tcpSocket attribute."),
-			[optional("httpGet")]: {
-				[Doc("path")]: usage("The endpoint, relative to the port, to which the HTTP GET request should be directed."),
-				path: stringType,
-				[Doc("port")]: usage("The TCP socket within the container to which the HTTP GET request should be directed."),
-				port: intType,
+			[optional("exec")]: marked({
+				command: marked(listType(stringType)).usage("A command to be executed inside the container to assess its health. Each space delimited token of the command is a separate array element. Commands exiting 0 are considered to be successful probes, whilst all other exit codes are considered failures."),
+			}).usage("Instructions for assessing container health by executing a command. Either this attribute or the httpGet attribute or the tcpSocket attribute MUST be specified. This attribute is mutually exclusive with both the httpGet attribute and the tcpSocket attribute."),
+			[optional("httpGet")]: marked({
+				path: marked(stringType).usage("The endpoint, relative to the port, to which the HTTP GET request should be directed."),
+				port: marked(intType).usage("The TCP socket within the container to which the HTTP GET request should be directed."),
 				[optional("httpHeaders")]: listType({
 					name: stringType,
 					value: stringType,
 				}),
-			},
-			[Doc(optional("tcpSocket"))]: usage("Instructions for assessing container health by probing a TCP socket. Either this attribute or the exec attribute or the httpGet attribute MUST be specified. This attribute is mutually exclusive with both the exec attribute and the httpGet attribute."),
-			[optional("tcpSocket")]: {
-				[Doc("port")]: usage("The TCP socket within the container that should be probed to assess container health."),
-				port: intType,
-			},
-			[Doc("initialDelaySeconds")]: usage("Number of seconds after the container is started before the first probe is initiated."),
-			initialDelaySeconds: intType.default(0),
-			[Doc("periodSeconds")]: usage("How often, in seconds, to execute the probe."),
-			periodSeconds: intType.default(10),
-			[Doc("timeoutSeconds")]: usage("Number of seconds after which the probe times out."),
-			timeoutSeconds: intType.default(1),
-			[Doc("successThreshold")]: usage("Minimum consecutive successes for the probe to be considered successful after having failed."),
-			successThreshold: intType.default(1),
-			[Doc("failureThreshold")]: usage("Number of consecutive failures required to determine the container is not alive (liveness probe) or not ready (readiness probe)."),
-			failureThreshold: intType.default(3),
+			}).usage("Instructions for assessing container health by executing an HTTP GET request. Either this attribute or the exec attribute or the tcpSocket attribute MUST be specified. This attribute is mutually exclusive with both the exec attribute and the tcpSocket attribute."),
+			[optional("tcpSocket")]: marked({
+				port: marked(intType).usage("The TCP socket within the container that should be probed to assess container health."),
+			}).usage("Instructions for assessing container health by probing a TCP socket. Either this attribute or the exec attribute or the httpGet attribute MUST be specified. This attribute is mutually exclusive with both the exec attribute and the httpGet attribute."),
+			initialDelaySeconds: marked(intType.default(0)).usage("Number of seconds after the container is started before the first probe is initiated."),
+			periodSeconds: marked(intType.default(10)).usage("How often, in seconds, to execute the probe."),
+			timeoutSeconds: marked(intType.default(1)).usage("Number of seconds after which the probe times out."),
+			successThreshold: marked(intType.default(1)).usage("Minimum consecutive successes for the probe to be considered successful after having failed."),
+			failureThreshold: marked(intType.default(3)).usage("Number of consecutive failures required to determine the container is not alive (liveness probe) or not ready (readiness probe)."),
 		},
 	},
 	more: {
@@ -149,40 +137,28 @@ console.log(defineComponent({
 		"imagePullSecrets": t.list(t.string()).describe("Specify image pull secrets for your service").optional(),
 		"cmd": t.list(t.string()).describe("Commands to run in the container").optional(),
 		"env": paramOf(listType({
-	[Doc("name")]: usage("Environment variable name"),
-	name: stringType,
-	[Doc(optional("value"))]: usage("The value of the environment variable"),
-	[optional("value")]: stringType,
-	[Doc(optional("valueFrom"))]: usage("Specifies a source the value of this var should come from"),
-	[optional("valueFrom")]: {
-		[Doc(optional("secretKeyRef"))]: usage("Selects a key of a secret in the pod's namespace"),
-		[optional("secretKeyRef")]: {
-			[Doc("name")]: usage("The name of the secret in the pod's namespace to select from"),
-			name: stringType,
-			[Doc("key")]: usage("The key of the secret to select from. Must be a valid secret key"),
-			key: stringType,
-		},
-		[Doc(optional("configMapKeyRef"))]: usage("Selects a key of a config map in the pod's namespace"),
-		[optional("configMapKeyRef")]: {
-			[Doc("name")]: usage("The name of the config map in the pod's namespace to select from"),
-			name: stringType,
-			[Doc("key")]: usage("The key of the config map to select from. Must be a valid secret key"),
-			key: stringType,
-		},
-	},
+	name: marked(stringType).usage("Environment variable name"),
+	[optional("value")]: marked(stringType).usage("The value of the environment variable"),
+	[optional("valueFrom")]: marked({
+		[optional("secretKeyRef")]: marked({
+			name: marked(stringType).usage("The name of the secret in the pod's namespace to select from"),
+			key: marked(stringType).usage("The key of the secret to select from. Must be a valid secret key"),
+		}).usage("Selects a key of a secret in the pod's namespace"),
+		[optional("configMapKeyRef")]: marked({
+			name: marked(stringType).usage("The name of the config map in the pod's namespace to select from"),
+			key: marked(stringType).usage("The key of the config map to select from. Must be a valid secret key"),
+		}).usage("Selects a key of a config map in the pod's namespace"),
+	}).usage("Specifies a source the value of this var should come from"),
 })).describe("Define arguments by using environment variables").optional(),
 		"cpu": t.string().describe("Number of CPU units for the service, like `0.5` (0.5 CPU core), `1` (1 CPU core)").optional(),
 		"memory": t.string().describe("Specifies the attributes of the memory resource required for the container.").optional(),
 		"volumeMounts": paramOf({
-	[Doc(optional("pvc"))]: usage("Mount PVC type volume"),
-	[optional("pvc")]: listType({
+	[optional("pvc")]: marked(listType({
 		name: stringType,
 		mountPath: stringType,
-		[Doc("claimName")]: usage("The name of the PVC"),
-		claimName: stringType,
-	}),
-	[Doc(optional("configMap"))]: usage("Mount ConfigMap type volume"),
-	[optional("configMap")]: listType({
+		claimName: marked(stringType).usage("The name of the PVC"),
+	})).usage("Mount PVC type volume"),
+	[optional("configMap")]: marked(listType({
 		name: stringType,
 		mountPath: stringType,
 		defaultMode: intType.default(420),
@@ -192,9 +168,8 @@ console.log(defineComponent({
 			path: stringType,
 			mode: intType.default(511),
 		}),
-	}),
-	[Doc(optional("secret"))]: usage("Mount Secret type volume"),
-	[optional("secret")]: listType({
+	})).usage("Mount ConfigMap type volume"),
+	[optional("secret")]: marked(listType({
 		name: stringType,
 		mountPath: stringType,
 		defaultMode: intType.default(420),
@@ -204,25 +179,22 @@ console.log(defineComponent({
 			path: stringType,
 			mode: intType.default(511),
 		}),
-	}),
-	[Doc(optional("emptyDir"))]: usage("Mount EmptyDir type volume"),
-	[optional("emptyDir")]: listType({
+	})).usage("Mount Secret type volume"),
+	[optional("emptyDir")]: marked(listType({
 		name: stringType,
 		mountPath: stringType,
 		medium: oneOf("Memory").default(""),
-	}),
-	[Doc(optional("hostPath"))]: usage("Mount HostPath type volume"),
-	[optional("hostPath")]: listType({
+	})).usage("Mount EmptyDir type volume"),
+	[optional("hostPath")]: marked(listType({
 		name: stringType,
 		mountPath: stringType,
 		path: stringType,
-	}),
+	})).usage("Mount HostPath type volume"),
 }).optional(),
 		"volumes": paramOf(listType({
 	name: stringType,
 	mountPath: stringType,
-	[Doc("type")]: usage("Specify volume type, options: \"pvc\",\"configMap\",\"secret\",\"emptyDir\", default to emptyDir"),
-	type: oneOf("pvc", "configMap", "secret").default("emptyDir"),
+	type: marked(oneOf("pvc", "configMap", "secret").default("emptyDir")).usage("Specify volume type, options: \"pvc\",\"configMap\",\"secret\",\"emptyDir\", default to emptyDir"),
 	[If(eq(type, "pvc"))]: {
 		claimName: stringType,
 	},

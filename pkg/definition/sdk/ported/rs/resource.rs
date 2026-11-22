@@ -38,30 +38,26 @@ pub fn resource() -> String {
 			Let("both") => obj! {
 				"resources" => obj! {
 					If(and(and(and(c.clone().is_set(), m.clone().is_set()), req.clone().is_unset()), lim.clone().is_unset())) => obj! {
-						Doc("requests") => patch_strategy("retainKeys"),
-						"requests" => obj! {
+						"requests" => marked(obj! {
 							"cpu" => c.clone(),
 							"memory" => m.clone(),
-						},
-						Doc("limits") => patch_strategy("retainKeys"),
-						"limits" => obj! {
+						}).patch_strategy("retainKeys"),
+						"limits" => marked(obj! {
 							"cpu" => c.clone(),
 							"memory" => m.clone(),
-						},
+						}).patch_strategy("retainKeys"),
 					},
 					If(req.clone().is_set()) => obj! {
-						Doc("requests") => patch_strategy("retainKeys"),
-						"requests" => obj! {
+						"requests" => marked(obj! {
 							"cpu" => req.get("cpu"),
 							"memory" => req.get("memory"),
-						},
+						}).patch_strategy("retainKeys"),
 					},
 					If(lim.clone().is_set()) => obj! {
-						Doc("limits") => patch_strategy("retainKeys"),
-						"limits" => obj! {
+						"limits" => marked(obj! {
 							"cpu" => lim.get("cpu"),
 							"memory" => lim.get("memory"),
-						},
+						}).patch_strategy("retainKeys"),
 					},
 				},
 			},
@@ -73,12 +69,10 @@ pub fn resource() -> String {
 			// retainKeys on a scalar replaces it in place, where a plain patch would conflict.
 			Let("one") => obj! {
 				If(c.clone().is_set()) => obj! {
-					Doc("cpu") => patch_strategy("retainKeys"),
-					"cpu" => c.clone(),
+					"cpu" => marked(c.clone()).patch_strategy("retainKeys"),
 				},
 				If(m.clone().is_set()) => obj! {
-					Doc("memory") => patch_strategy("retainKeys"),
-					"memory" => m.clone(),
+					"memory" => marked(m.clone()).patch_strategy("retainKeys"),
 				},
 			},
 			Let("content") => first_of!(only_if(onlyOne.clone(), obj! {
@@ -102,16 +96,12 @@ pub fn resource() -> String {
 			"cpu" => param_of(one_of!(number_type(), string_type()).default(1)).describe("Specify the amount of cpu for requests and limits; set alone, memory is left as the workload sets it").optional(),
 			"memory" => param_of(one_of!(quantity.clone()).default("2048Mi")).describe("Specify the amount of memory for requests and limits; set alone, cpu is left as the workload sets it").optional(),
 			"requests" => param_of(obj! {
-			Doc("cpu") => usage("Specify the amount of cpu for requests"),
-			"cpu" => one_of!(number_type(), string_type()).default(1),
-			Doc("memory") => usage("Specify the amount of memory for requests"),
-			"memory" => one_of!(quantity.clone()).default("2048Mi"),
+			"cpu" => marked(one_of!(number_type(), string_type()).default(1)).usage("Specify the amount of cpu for requests"),
+			"memory" => marked(one_of!(quantity.clone()).default("2048Mi")).usage("Specify the amount of memory for requests"),
 		}).describe("Specify the resources in requests").optional(),
 			"limits" => param_of(obj! {
-			Doc("cpu") => usage("Specify the amount of cpu for limits"),
-			"cpu" => one_of!(number_type(), string_type()).default(1),
-			Doc("memory") => usage("Specify the amount of memory for limits"),
-			"memory" => one_of!(quantity.clone()).default("2048Mi"),
+			"cpu" => marked(one_of!(number_type(), string_type()).default(1)).usage("Specify the amount of cpu for limits"),
+			"memory" => marked(one_of!(quantity.clone()).default("2048Mi")).usage("Specify the amount of memory for limits"),
 		}).describe("Specify the resources in limits").optional(),
 		}).into(),
 		patch: obj! {
@@ -120,10 +110,9 @@ pub fn resource() -> String {
 					"spec" => obj! {
 						"template" => obj! {
 							"spec" => obj! {
-								Doc("containers") => patch_key("name"),
-								"containers" => arr![
+								"containers" => marked(arr![
 									content.clone(),
-								],
+								]).patch_key("name"),
 							},
 						},
 					},
@@ -134,10 +123,9 @@ pub fn resource() -> String {
 							"spec" => obj! {
 								"template" => obj! {
 									"spec" => obj! {
-										Doc("containers") => patch_key("name"),
-										"containers" => arr![
+										"containers" => marked(arr![
 											content.clone(),
-										],
+										]).patch_key("name"),
 									},
 								},
 							},

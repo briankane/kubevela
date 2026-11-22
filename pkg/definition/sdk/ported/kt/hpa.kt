@@ -75,22 +75,16 @@ fun hpa(): String = defineTrait(
 	podDisruptive = false,
 	params = decl(obj(
 		"cpu" to paramOf(obj(
-			Doc("type") to usage("Specify resource metrics in terms of percentage(\"Utilization\") or direct value(\"AverageValue\")"),
-			"type" to oneOf("AverageValue").default("Utilization"),
-			Doc("value") to usage("Specify the value of CPU utilization or averageValue"),
-			"value" to intType.default(50),
+			"type" to marked(oneOf("AverageValue").default("Utilization")).usage("Specify resource metrics in terms of percentage(\"Utilization\") or direct value(\"AverageValue\")"),
+			"value" to marked(intType.default(50)).usage("Specify the value of CPU utilization or averageValue"),
 		)),
 		"mem" to paramOf(obj(
-			Doc("type") to usage("Specify resource metrics in terms of percentage(\"Utilization\") or direct value(\"AverageValue\")"),
-			"type" to oneOf("AverageValue").default("Utilization"),
-			Doc("value") to usage("Specify  the value of MEM utilization or averageValue"),
-			"value" to intType.default(50),
+			"type" to marked(oneOf("AverageValue").default("Utilization")).usage("Specify resource metrics in terms of percentage(\"Utilization\") or direct value(\"AverageValue\")"),
+			"value" to marked(intType.default(50)).usage("Specify  the value of MEM utilization or averageValue"),
 		)).optional(),
 		"podCustomMetrics" to paramOf(listType(obj(
-			Doc("name") to usage("Specify name of custom metrics"),
-			"name" to stringType,
-			Doc("value") to usage("Specify target value of custom metrics"),
-			"value" to stringType,
+			"name" to marked(stringType).usage("Specify name of custom metrics"),
+			"value" to marked(stringType).usage("Specify target value of custom metrics"),
 		))).describe("Specify custom metrics of pod type").optional(),
 	)),
 	outputs = obj(

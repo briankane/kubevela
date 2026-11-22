@@ -1,7 +1,7 @@
 """export2secret, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import enum, fmt, string
-from vela_definitions.define import (Doc, If, Let, NULL, and_, call, context, decl, def_, eq, key, local, one_of,
-                                     param_of, param_refs, parameter_schema, string_type, usage)
+from vela_definitions.define import (If, Let, NULL, and_, call, context, decl, def_, eq, key, local, marked, one_of,
+                                     param_of, param_refs, parameter_schema, string_type)
 from vela_definitions.roles import define_workflow_step
 from vela_definitions.kinds import secret
 from vela_definitions.stdlib import base64_, json_
@@ -35,12 +35,9 @@ print(define_workflow_step(
 		}),
 		"kind": enum("generic", "docker-registry").describe("Specify the kind of the secret").default("generic"),
 		"dockerRegistry": param_of({
-	Doc("username"): usage("Specify the username of the docker registry"),
-	"username": string_type,
-	Doc("password"): usage("Specify the password of the docker registry"),
-	"password": string_type,
-	Doc("server"): usage("Specify the server of the docker registry"),
-	"server": string_type.default("https://index.docker.io/v1/"),
+	"username": marked(string_type).usage("Specify the username of the docker registry"),
+	"password": marked(string_type).usage("Specify the password of the docker registry"),
+	"server": marked(string_type.default("https://index.docker.io/v1/")).usage("Specify the server of the docker registry"),
 }).describe("Specify the docker data").optional(),
 	}),
 	run={

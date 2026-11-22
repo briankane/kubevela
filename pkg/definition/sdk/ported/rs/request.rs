@@ -30,18 +30,13 @@ pub fn request() -> String {
 			"header" => param_of(map_type(string_type())).optional(),
 			"timeout" => requestTimeout.clone(),
 			"headersFromSecret" => param_of(list_type(obj! {
-			Doc("header") => usage("The HTTP header name to set"),
-			"header" => string_type(),
-			Doc("secret") => usage("The name of the Kubernetes Secret"),
-			"secret" => string_type(),
-			Doc("key") => usage("The key within Secret.Data whose value becomes the header value"),
-			"key" => string_type(),
+			"header" => marked(string_type()).usage("The HTTP header name to set"),
+			"secret" => marked(string_type()).usage("The name of the Kubernetes Secret"),
+			"key" => marked(string_type()).usage("The key within Secret.Data whose value becomes the header value"),
 		})).describe("Headers whose values are sourced from Kubernetes Secrets").optional(),
 			"ratelimiter" => param_of(obj! {
-			Doc("limit") => usage("The maximum number of requests allowed within the period. Must be greater than 0."),
-			"limit" => int_type().above(0),
-			Doc("period") => usage("The time window for rate limiting (Go duration string, e.g. \"1s\", \"100ms\")."),
-			"period" => string_type().matches("^(0|(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+)$"),
+			"limit" => marked(int_type().above(0)).usage("The maximum number of requests allowed within the period. Must be greater than 0."),
+			"period" => marked(string_type().matches("^(0|(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+)$")).usage("The time window for rate limiting (Go duration string, e.g. \"1s\", \"100ms\")."),
 		}).describe("The rate limiter of the request").optional(),
 		}).into(),
 		run: obj! {

@@ -296,8 +296,72 @@ pub fn affinity() -> String {
 						},
 					}),
 			},
-			Doc("patch") => patch_strategy("jsonMergePatch"),
-			Doc("patchOutputs") => patch_strategy("jsonMergePatch"),
+			// Trait fields overlay chart values / prior specs (author intent wins).
+			"patch" => marked(obj! {
+				If(and(ctx().get(["output", "spec"]).is_set(), ctx().get(["output", "spec", "template"]).is_set())) => obj! {
+					"spec" => obj! {
+						"template" => obj! {
+							"spec" => podSpec.clone(),
+						},
+					},
+				},
+				If(and(and(and(ctx().get(["output", "spec"]).is_set(), ctx().get(["output", "spec", "jobTemplate"]).is_set()), ctx().get(["output", "spec", "jobTemplate", "spec"]).is_set()), ctx().get(["output", "spec", "jobTemplate", "spec", "template"]).is_set())) => obj! {
+					"spec" => obj! {
+						"jobTemplate" => obj! {
+							"spec" => obj! {
+								"template" => obj! {
+									"spec" => podSpec.clone(),
+								},
+							},
+						},
+					},
+				},
+				If(and(and(eq(ctx().get(["output", "kind"]), "Application"), ctx().get(["output", "spec"]).is_set()), ctx().get(["output", "spec", "components"]).is_set())) => obj! {
+					"spec" => obj! {
+						"components" => field!(scheduleAppComponents.clone().with(obj! {
+							"components" => ctx().get(["output", "spec", "components"]),
+						}), "out"),
+					},
+				},
+			}).patch_strategy("jsonMergePatch"),
+			// Overlay the same fields onto every auxiliary that has a pod template
+			// (helmchart chart resources, CronJobs) and onto Application auxiliaries (rare).
+			// Named keys must match context.outputs.
+			"patchOutputs" => marked(obj! {
+				..obj_for_kv(ctx().get("outputs"), |name, o| obj! {
+						If(and(o.get("spec").is_set(), o.get(["spec", "template"]).is_set())) => obj! {
+							key(name.clone()) => obj! {
+								"spec" => obj! {
+									"template" => obj! {
+										"spec" => podSpec.clone(),
+									},
+								},
+							},
+						},
+						If(and(and(and(o.get("spec").is_set(), o.get(["spec", "jobTemplate"]).is_set()), o.get(["spec", "jobTemplate", "spec"]).is_set()), o.get(["spec", "jobTemplate", "spec", "template"]).is_set())) => obj! {
+							key(name.clone()) => obj! {
+								"spec" => obj! {
+									"jobTemplate" => obj! {
+										"spec" => obj! {
+											"template" => obj! {
+												"spec" => podSpec.clone(),
+											},
+										},
+									},
+								},
+							},
+						},
+						If(and(and(eq(o.get("kind"), "Application"), o.get("spec").is_set()), o.get(["spec", "components"]).is_set())) => obj! {
+							key(name.clone()) => obj! {
+								"spec" => obj! {
+									"components" => field!(scheduleAppComponents.clone().with(obj! {
+										"components" => o.get(["spec", "components"]),
+									}), "out"),
+								},
+							},
+						},
+					}),
+			}).patch_strategy("jsonMergePatch"),
 		},
 		description: "Universal pod scheduling trait (nodeSelector, affinity, tolerations, …). Patches workloads with spec.template, helmchart chart resources, and when the component output is an Application (type: addon / type: module) upserts itself onto that Application's components and overlays auxiliary controller Deployments. Trait fields overlay any values already present.".into(),
 		labels: obj! {
@@ -327,90 +391,21 @@ pub fn affinity() -> String {
 			optional("operator") => one_of!("Exists").default("equal"),
 			optional("value") => string_type(),
 			optional("effect") => enum_type!("NoSchedule", "PreferNoSchedule", "NoExecute"),
-			Doc(optional("tolerationSeconds")) => usage("Specify the period of time the toleration"),
-			optional("tolerationSeconds") => int_type(),
+			optional("tolerationSeconds") => marked(int_type()).usage("Specify the period of time the toleration"),
 		})).describe("Standard Kubernetes tolerations; overlays any existing tolerations").optional(),
 			"schedulerName" => t::string().describe("Name of the scheduler to use").optional(),
 			"priorityClassName" => t::string().describe("PriorityClass name for the pod").optional(),
 			"topologySpreadConstraints" => param_of(list_type(obj! {
-			Doc("maxSkew") => "Kubernetes rejects maxSkew < 1",
-			"maxSkew" => int_type().min(1),
+			"maxSkew" => marked(int_type().min(1)).comment("Kubernetes rejects maxSkew < 1"),
 			"topologyKey" => string_type(),
 			"whenUnsatisfiable" => one_of!("ScheduleAnyway").default("DoNotSchedule"),
 			optional("labelSelector") => labelSelector.clone(),
-			Doc(optional("minDomains")) => "Kubernetes rejects minDomains < 1; only meaningful with DoNotSchedule",
-			optional("minDomains") => int_type().min(1),
+			optional("minDomains") => marked(int_type().min(1)).comment("Kubernetes rejects minDomains < 1; only meaningful with DoNotSchedule"),
 			optional("matchLabelKeys") => list_type(string_type()),
 			optional("nodeAffinityPolicy") => one_of!("Ignore").default("Honor"),
 			optional("nodeTaintsPolicy") => one_of!("Ignore").default("Honor"),
 		})).describe("Standard Kubernetes topologySpreadConstraints; overlays any existing constraints").optional(),
 		}).into(),
-		// Trait fields overlay chart values / prior specs (author intent wins).
-		patch: obj! {
-			If(and(ctx().get(["output", "spec"]).is_set(), ctx().get(["output", "spec", "template"]).is_set())) => obj! {
-				"spec" => obj! {
-					"template" => obj! {
-						"spec" => podSpec.clone(),
-					},
-				},
-			},
-			If(and(and(and(ctx().get(["output", "spec"]).is_set(), ctx().get(["output", "spec", "jobTemplate"]).is_set()), ctx().get(["output", "spec", "jobTemplate", "spec"]).is_set()), ctx().get(["output", "spec", "jobTemplate", "spec", "template"]).is_set())) => obj! {
-				"spec" => obj! {
-					"jobTemplate" => obj! {
-						"spec" => obj! {
-							"template" => obj! {
-								"spec" => podSpec.clone(),
-							},
-						},
-					},
-				},
-			},
-			If(and(and(eq(ctx().get(["output", "kind"]), "Application"), ctx().get(["output", "spec"]).is_set()), ctx().get(["output", "spec", "components"]).is_set())) => obj! {
-				"spec" => obj! {
-					"components" => field!(scheduleAppComponents.clone().with(obj! {
-						"components" => ctx().get(["output", "spec", "components"]),
-					}), "out"),
-				},
-			},
-		}.into(),
-		// Overlay the same fields onto every auxiliary that has a pod template
-		// (helmchart chart resources, CronJobs) and onto Application auxiliaries (rare).
-		// Named keys must match context.outputs.
-		patch_outputs: obj! {
-			..obj_for_kv(ctx().get("outputs"), |name, o| obj! {
-					If(and(o.get("spec").is_set(), o.get(["spec", "template"]).is_set())) => obj! {
-						key(name.clone()) => obj! {
-							"spec" => obj! {
-								"template" => obj! {
-									"spec" => podSpec.clone(),
-								},
-							},
-						},
-					},
-					If(and(and(and(o.get("spec").is_set(), o.get(["spec", "jobTemplate"]).is_set()), o.get(["spec", "jobTemplate", "spec"]).is_set()), o.get(["spec", "jobTemplate", "spec", "template"]).is_set())) => obj! {
-						key(name.clone()) => obj! {
-							"spec" => obj! {
-								"jobTemplate" => obj! {
-									"spec" => obj! {
-										"template" => obj! {
-											"spec" => podSpec.clone(),
-										},
-									},
-								},
-							},
-						},
-					},
-					If(and(and(eq(o.get("kind"), "Application"), o.get("spec").is_set()), o.get(["spec", "components"]).is_set())) => obj! {
-						key(name.clone()) => obj! {
-							"spec" => obj! {
-								"components" => field!(scheduleAppComponents.clone().with(obj! {
-									"components" => o.get(["spec", "components"]),
-								}), "out"),
-							},
-						},
-					},
-				}),
-		}.into(),
 		..Default::default()
 	}
 	.publish()

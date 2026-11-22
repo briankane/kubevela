@@ -1,5 +1,5 @@
 // export2secret, generated from its CUE by structured.GenerateSDK.
-import { and, call, context, decl, def, Doc, eq, fmt, If, key, Let, local, oneOf, parameterSchema, paramOf, paramRefs, stringType, t, usage } from "../../ts/typed";
+import { and, call, context, decl, def, eq, fmt, If, key, Let, local, marked, oneOf, parameterSchema, paramOf, paramRefs, stringType, t } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
 import { secret } from "../../ts/kinds";
 import { base64, json } from "../../ts/stdlib";
@@ -33,12 +33,9 @@ console.log(defineWorkflowStep({
 		}),
 		"kind": t.enum("generic", "docker-registry").describe("Specify the kind of the secret").default("generic"),
 		"dockerRegistry": paramOf({
-	[Doc("username")]: usage("Specify the username of the docker registry"),
-	username: stringType,
-	[Doc("password")]: usage("Specify the password of the docker registry"),
-	password: stringType,
-	[Doc("server")]: usage("Specify the server of the docker registry"),
-	server: stringType.default("https://index.docker.io/v1/"),
+	username: marked(stringType).usage("Specify the username of the docker registry"),
+	password: marked(stringType).usage("Specify the password of the docker registry"),
+	server: marked(stringType.default("https://index.docker.io/v1/")).usage("Specify the server of the docker registry"),
 }).describe("Specify the docker data").optional(),
 	}),
 	run: {

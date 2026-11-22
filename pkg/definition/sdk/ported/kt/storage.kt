@@ -283,12 +283,10 @@ fun storage(): String = defineTrait(
 		"spec" to obj(
 			"template" to obj(
 				"spec" to obj(
-					Doc("volumes") to patchKey("name"),
-					"volumes" to listForKV(vols, { i, v__ -> onlyIf(not(list.contains(listFor(list.slice(vols, 0, i), { w -> w["name"] }), v__["name"])), v__) }),
+					"volumes" to marked(listForKV(vols, { i, v__ -> onlyIf(not(list.contains(listFor(list.slice(vols, 0, i), { w -> w["name"] }), v__["name"])), v__) })).patchKey("name"),
 					"containers" to arr(
 						obj(
-							Doc("env") to markers(patchKey("name"), patchStrategy("retainKeys")),
-							"env" to listFor(envKeys, { e -> obj(
+							"env" to marked(listFor(envKeys, { e -> obj(
 									"name" to at(e, 0),
 									"valueFrom" to obj(
 										key(at(e, 1)) to obj(
@@ -296,11 +294,9 @@ fun storage(): String = defineTrait(
 											"key" to at(e, 3),
 										),
 									),
-								) }),
-							Doc("volumeDevices") to patchKey("name"),
-							"volumeDevices" to devices,
-							Doc("volumeMounts") to patchKey("name"),
-							"volumeMounts" to mounts,
+								) })).patchKey("name").patchStrategy("retainKeys"),
+							"volumeDevices" to marked(devices).patchKey("name"),
+							"volumeMounts" to marked(mounts).patchKey("name"),
 						),
 						rest,
 					),

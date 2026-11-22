@@ -298,8 +298,72 @@ fun affinity(): String = defineTrait(
 					),
 				) }),
 		),
-		Doc("patch") to patchStrategy("jsonMergePatch"),
-		Doc("patchOutputs") to patchStrategy("jsonMergePatch"),
+		// Trait fields overlay chart values / prior specs (author intent wins).
+		"patch" to marked(obj(
+			If(and(ctx["output", "spec"].isSet(), ctx["output", "spec", "template"].isSet())) to obj(
+				"spec" to obj(
+					"template" to obj(
+						"spec" to podSpec,
+					),
+				),
+			),
+			If(and(and(and(ctx["output", "spec"].isSet(), ctx["output", "spec", "jobTemplate"].isSet()), ctx["output", "spec", "jobTemplate", "spec"].isSet()), ctx["output", "spec", "jobTemplate", "spec", "template"].isSet())) to obj(
+				"spec" to obj(
+					"jobTemplate" to obj(
+						"spec" to obj(
+							"template" to obj(
+								"spec" to podSpec,
+							),
+						),
+					),
+				),
+			),
+			If(and(and(eq(ctx["output", "kind"], "Application"), ctx["output", "spec"].isSet()), ctx["output", "spec", "components"].isSet())) to obj(
+				"spec" to obj(
+					"components" to field(scheduleAppComponents.with(obj(
+						"components" to ctx["output", "spec", "components"],
+					)), "out"),
+				),
+			),
+		)).patchStrategy("jsonMergePatch"),
+		// Overlay the same fields onto every auxiliary that has a pod template
+		// (helmchart chart resources, CronJobs) and onto Application auxiliaries (rare).
+		// Named keys must match context.outputs.
+		"patchOutputs" to marked(obj(
+			spread(objForKV(ctx["outputs"], { name, o -> obj(
+					If(and(o["spec"].isSet(), o["spec", "template"].isSet())) to obj(
+						key(name) to obj(
+							"spec" to obj(
+								"template" to obj(
+									"spec" to podSpec,
+								),
+							),
+						),
+					),
+					If(and(and(and(o["spec"].isSet(), o["spec", "jobTemplate"].isSet()), o["spec", "jobTemplate", "spec"].isSet()), o["spec", "jobTemplate", "spec", "template"].isSet())) to obj(
+						key(name) to obj(
+							"spec" to obj(
+								"jobTemplate" to obj(
+									"spec" to obj(
+										"template" to obj(
+											"spec" to podSpec,
+										),
+									),
+								),
+							),
+						),
+					),
+					If(and(and(eq(o["kind"], "Application"), o["spec"].isSet()), o["spec", "components"].isSet())) to obj(
+						key(name) to obj(
+							"spec" to obj(
+								"components" to field(scheduleAppComponents.with(obj(
+									"components" to o["spec", "components"],
+								)), "out"),
+							),
+						),
+					),
+				) })),
+		)).patchStrategy("jsonMergePatch"),
 	),
 	description = "Universal pod scheduling trait (nodeSelector, affinity, tolerations, …). Patches workloads with spec.template, helmchart chart resources, and when the component output is an Application (type: addon / type: module) upserts itself onto that Application's components and overlays auxiliary controller Deployments. Trait fields overlay any values already present.",
 	labels = obj(
@@ -329,88 +393,19 @@ fun affinity(): String = defineTrait(
 			optional("operator") to oneOf("Exists").default("equal"),
 			optional("value") to stringType,
 			optional("effect") to enumType("NoSchedule", "PreferNoSchedule", "NoExecute"),
-			Doc(optional("tolerationSeconds")) to usage("Specify the period of time the toleration"),
-			optional("tolerationSeconds") to intType,
+			optional("tolerationSeconds") to marked(intType).usage("Specify the period of time the toleration"),
 		))).describe("Standard Kubernetes tolerations; overlays any existing tolerations").optional(),
 		"schedulerName" to t.string().describe("Name of the scheduler to use").optional(),
 		"priorityClassName" to t.string().describe("PriorityClass name for the pod").optional(),
 		"topologySpreadConstraints" to paramOf(listType(obj(
-			Doc("maxSkew") to "Kubernetes rejects maxSkew < 1",
-			"maxSkew" to intType.min(1),
+			"maxSkew" to marked(intType.min(1)).comment("Kubernetes rejects maxSkew < 1"),
 			"topologyKey" to stringType,
 			"whenUnsatisfiable" to oneOf("ScheduleAnyway").default("DoNotSchedule"),
 			optional("labelSelector") to labelSelector,
-			Doc(optional("minDomains")) to "Kubernetes rejects minDomains < 1; only meaningful with DoNotSchedule",
-			optional("minDomains") to intType.min(1),
+			optional("minDomains") to marked(intType.min(1)).comment("Kubernetes rejects minDomains < 1; only meaningful with DoNotSchedule"),
 			optional("matchLabelKeys") to listType(stringType),
 			optional("nodeAffinityPolicy") to oneOf("Ignore").default("Honor"),
 			optional("nodeTaintsPolicy") to oneOf("Ignore").default("Honor"),
 		))).describe("Standard Kubernetes topologySpreadConstraints; overlays any existing constraints").optional(),
 	)),
-	// Trait fields overlay chart values / prior specs (author intent wins).
-	patch = obj(
-		If(and(ctx["output", "spec"].isSet(), ctx["output", "spec", "template"].isSet())) to obj(
-			"spec" to obj(
-				"template" to obj(
-					"spec" to podSpec,
-				),
-			),
-		),
-		If(and(and(and(ctx["output", "spec"].isSet(), ctx["output", "spec", "jobTemplate"].isSet()), ctx["output", "spec", "jobTemplate", "spec"].isSet()), ctx["output", "spec", "jobTemplate", "spec", "template"].isSet())) to obj(
-			"spec" to obj(
-				"jobTemplate" to obj(
-					"spec" to obj(
-						"template" to obj(
-							"spec" to podSpec,
-						),
-					),
-				),
-			),
-		),
-		If(and(and(eq(ctx["output", "kind"], "Application"), ctx["output", "spec"].isSet()), ctx["output", "spec", "components"].isSet())) to obj(
-			"spec" to obj(
-				"components" to field(scheduleAppComponents.with(obj(
-					"components" to ctx["output", "spec", "components"],
-				)), "out"),
-			),
-		),
-	),
-	// Overlay the same fields onto every auxiliary that has a pod template
-	// (helmchart chart resources, CronJobs) and onto Application auxiliaries (rare).
-	// Named keys must match context.outputs.
-	patchOutputs = obj(
-		spread(objForKV(ctx["outputs"], { name, o -> obj(
-				If(and(o["spec"].isSet(), o["spec", "template"].isSet())) to obj(
-					key(name) to obj(
-						"spec" to obj(
-							"template" to obj(
-								"spec" to podSpec,
-							),
-						),
-					),
-				),
-				If(and(and(and(o["spec"].isSet(), o["spec", "jobTemplate"].isSet()), o["spec", "jobTemplate", "spec"].isSet()), o["spec", "jobTemplate", "spec", "template"].isSet())) to obj(
-					key(name) to obj(
-						"spec" to obj(
-							"jobTemplate" to obj(
-								"spec" to obj(
-									"template" to obj(
-										"spec" to podSpec,
-									),
-								),
-							),
-						),
-					),
-				),
-				If(and(and(eq(o["kind"], "Application"), o["spec"].isSet()), o["spec", "components"].isSet())) to obj(
-					key(name) to obj(
-						"spec" to obj(
-							"components" to field(scheduleAppComponents.with(obj(
-								"components" to o["spec", "components"],
-							)), "out"),
-						),
-					),
-				),
-			) })),
-	),
 )

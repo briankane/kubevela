@@ -99,6 +99,8 @@ type lang struct {
 	loopVars map[string]int
 	// lambda is a callback taking params and giving body.
 	lambda func(params []string, body, ind string) string
+	// markMethod is a Marked method's name, from its name in TypeScript.
+	markMethod func(string) string
 	// withChain is whether With takes one value, so several are chained.
 	withChain bool
 	// spread is an object's entry adding v's fields, fn being the spread function.
@@ -260,11 +262,11 @@ func (l lang) node(n gNode, ind string) string {
 			for _, line := range f.note {
 				b.WriteString(strings.TrimRight(in+l.comment+" "+line, " \t") + "\n")
 			}
-			if len(f.doc) > 0 && f.kind == fPlain {
-				b.WriteString(in + l.kv(l.computed(l.call(l.used(l.names["doc"]), l.fieldName(f.key))), l.markers(f.doc)) + ",\n")
-			}
 			var k string
 			v := l.node(f.val, in)
+			if len(f.doc) > 0 && f.kind == fPlain {
+				v = l.marked(v, f.doc)
+			}
 			switch f.kind {
 			case fPlain:
 				k = l.fieldKey(f.key)
@@ -275,13 +277,6 @@ func (l lang) node(n gNode, ind string) string {
 			case fEmbed:
 				b.WriteString(in + l.spread(l.used(l.names["spread"]), v) + ",\n")
 				continue
-			case fDoc:
-				k = l.computed(l.call(l.used(l.names["doc"]), l.fieldName(f.key)))
-				if lit, ok := f.val.(gLit); ok {
-					if s, ok := lit.v.(string); ok {
-						v = l.markers(strings.Split(s, "\n"))
-					}
-				}
 			default:
 				k = l.computed(l.clauseKey(f, in))
 			}
@@ -343,14 +338,14 @@ func (l lang) fieldKey(key string) string {
 var markerFuncs = map[string]string{"usage": "usage", "patchKey": "patchKey", "patchStrategy": "patchStrategy",
 	"sensitive": "sensitive"}
 
-// markers is a field's markers as the SDK's calls: +usage=text is
-// usage(text), several are joined by markers(...).
-func (l lang) markers(ms []string) string {
-	var parts []string
-	var text []string // lines of text, written as one string
+// marked is v with a field's markers and comments, as the SDK's methods:
+// +usage=text is marked(v).usage(text); lines of text are one comment.
+func (l lang) marked(v string, ms []string) string {
+	out := l.call(l.used(l.names["marked"]), v)
+	var text []string
 	flush := func() {
 		if len(text) > 0 {
-			parts = append(parts, l.str(strings.Join(text, "\n")))
+			out = l.method(out, l.markMethod("comment")+"("+l.str(strings.Join(text, "\n"))+")")
 			text = nil
 		}
 	}
@@ -362,17 +357,14 @@ func (l lang) markers(ms []string) string {
 			continue
 		}
 		flush()
+		arg := ""
 		if hasVal {
-			parts = append(parts, l.call(l.used(l.names[fn]), l.str(val)))
-		} else {
-			parts = append(parts, l.call(l.used(l.names[fn])))
+			arg = l.str(val)
 		}
+		out = l.method(out, l.markMethod(fn)+"("+arg+")")
 	}
 	flush()
-	if len(parts) == 1 {
-		return parts[0]
-	}
-	return l.call(l.used(l.names["markers"]), parts...)
+	return out
 }
 
 // oamLabels are the label keys KubeVela sets, by their names in pkg/oam.
@@ -660,7 +652,7 @@ var tsLang = lang{
 	call:   func(fn string, args ...string) string { return fn + "(" + strings.Join(args, ", ") + ")" },
 	method: func(recv, m string) string { return recv + "." + m },
 	names: map[string]string{"cue": "cue", "isSet": "isSet()", "isUnset": "isUnset()", "eq": "eq", "ne": "ne", "not": "not", "and": "and", "or": "or",
-		"all": "all", "with": "with", "doc": "Doc", "let": "Let", "if": "If", "rawParam": "rawParam", "decl": "decl", "orElse": "orElse", "optional": "optional", "required": "required",
+		"all": "all", "with": "with", "marked": "marked", "let": "Let", "if": "If", "rawParam": "rawParam", "decl": "decl", "orElse": "orElse", "optional": "optional", "required": "required",
 		"markers": "markers", "usage": "usage", "patchKey": "patchKey", "patchStrategy": "patchStrategy", "sensitive": "sensitive", "defaultFrom": "default",
 		"add": "add", "sub": "sub", "mul": "mul", "div": "div", "neg": "neg", "gt": "gt", "ge": "ge", "lt": "lt", "le": "le", "matches": "matches", "notMatches": "notMatches", "len": "len", "at": "at", "listFor": "listFor", "listForKV": "listForKV", "objFor": "objFor", "objForKV": "objForKV", "thenFor": "thenFor", "thenForKV": "thenForKV", "onlyIf": "onlyIf", "letIn": "letIn",
 		"firstOf": "firstOf", "rest": "rest", "field": "field", "key": "key", "spread": "spread", "open": "open"},
@@ -802,7 +794,7 @@ func emitTS(d *sdkDef) (string, error) {
 // and the types, schemas and operators it uses.
 func tsImports(used map[string]bool, code string) []string {
 	names := map[string]bool{"context": true, "paramRefs": true}
-	for _, n := range []string{"all", "and", "call", "cue", "decl", "Doc", "eq", "If", "Let",
+	for _, n := range []string{"all", "and", "call", "cue", "decl", "eq", "If", "Let",
 		"ne", "not", "or", "rawParam", "t"} {
 		if regexp.MustCompile(`\b` + n + `[(.]`).MatchString(code) {
 			names[n] = true
@@ -866,7 +858,7 @@ var pyLang = lang{
 	call:   func(fn string, args ...string) string { return fn + "(" + strings.Join(args, ", ") + ")" },
 	method: func(recv, m string) string { return recv + "." + m },
 	names: map[string]string{"cue": "cue", "isSet": "is_set()", "isUnset": "is_unset()", "eq": "eq", "ne": "ne", "not": "not_", "and": "and_", "or": "or_",
-		"all": "all_of", "with": "with_", "doc": "Doc", "let": "Let", "if": "If", "rawParam": "raw_param", "decl": "decl", "orElse": "or_else", "optional": "optional", "required": "required",
+		"all": "all_of", "with": "with_", "marked": "marked", "let": "Let", "if": "If", "rawParam": "raw_param", "decl": "decl", "orElse": "or_else", "optional": "optional", "required": "required",
 		"markers": "markers", "usage": "usage", "patchKey": "patch_key", "patchStrategy": "patch_strategy", "sensitive": "sensitive", "defaultFrom": "default",
 		"add": "add", "sub": "sub", "mul": "mul", "div": "div", "neg": "neg", "gt": "gt", "ge": "ge", "lt": "lt", "le": "le", "matches": "matches", "notMatches": "not_matches", "len": "len_", "at": "at", "listFor": "list_for", "listForKV": "list_for_kv", "objFor": "obj_for", "objForKV": "obj_for_kv", "thenFor": "then_for", "thenForKV": "then_for_kv", "onlyIf": "only_if", "letIn": "let_in",
 		"firstOf": "first_of", "rest": "rest", "field": "field", "key": "key", "spread": "spread", "open": "open_"},
@@ -918,7 +910,7 @@ func init() {
 // calls, and the types, schemas and operators it uses.
 func pyImports(used map[string]bool, code string) []string {
 	names := map[string]bool{"context": true, "param_refs": true}
-	for _, n := range []string{"NULL", "Doc", "If", "Let", "all_of", "and_", "call", "cue", "decl", "eq", "ne", "not_", "or_",
+	for _, n := range []string{"NULL", "If", "Let", "all_of", "and_", "call", "cue", "decl", "eq", "ne", "not_", "or_",
 		"raw_param"} {
 		if regexp.MustCompile(`\b` + n + `\b`).MatchString(code) {
 			names[n] = true
@@ -1041,7 +1033,7 @@ var goLang = lang{
 	call:   func(fn string, args ...string) string { return fn + "(" + strings.Join(args, ", ") + ")" },
 	method: func(recv, m string) string { return recv + "." + m },
 	names: map[string]string{"cue": "sdk.Raw", "isSet": "IsSet()", "isUnset": "IsUnset()", "eq": "sdk.Eq", "ne": "sdk.Ne", "not": "sdk.Not", "and": "sdk.And",
-		"or": "sdk.Or", "all": "sdk.All", "with": "With", "doc": "sdk.Doc", "let": "sdk.Let", "if": "sdk.If", "rawParam": "sdk.RawParam", "decl": "sdk.Decl", "orElse": "sdk.OrElse", "optional": "sdk.Optional",
+		"or": "sdk.Or", "all": "sdk.All", "with": "With", "marked": "sdk.Marked", "let": "sdk.Let", "if": "sdk.If", "rawParam": "sdk.RawParam", "decl": "sdk.Decl", "orElse": "sdk.OrElse", "optional": "sdk.Optional",
 		"required": "sdk.Required", "markers": "sdk.Markers", "usage": "sdk.Usage", "patchKey": "sdk.PatchKey",
 		"patchStrategy": "sdk.PatchStrategy", "sensitive": "sdk.Sensitive", "defaultFrom": "DefaultFrom", "add": "sdk.Add", "sub": "sdk.Sub", "mul": "sdk.Mul", "div": "sdk.Div", "neg": "sdk.Neg", "gt": "sdk.Gt", "ge": "sdk.Ge", "lt": "sdk.Lt", "le": "sdk.Le", "matches": "sdk.Matches", "notMatches": "sdk.NotMatches", "len": "sdk.Len", "at": "sdk.At", "listFor": "sdk.ListFor", "listForKV": "sdk.ListForKV", "objFor": "sdk.ObjFor", "objForKV": "sdk.ObjForKV", "thenFor": "sdk.ThenFor", "thenForKV": "sdk.ThenForKV", "onlyIf": "sdk.OnlyIf", "letIn": "sdk.LetIn",
 		"firstOf": "sdk.FirstOf", "rest": "sdk.Rest", "field": "sdk.Field", "key": "sdk.Key", "spread": "sdk.Spread", "open": "sdk.Open"},

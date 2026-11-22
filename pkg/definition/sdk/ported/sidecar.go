@@ -47,30 +47,21 @@ func Sidecar() ([]byte, error) {
 				})},
 			})},
 			{secretKeyRef, sdk.Obj{
-				{sdk.Doc("name"), sdk.Usage("The name of the secret in the pod's namespace to select from")},
-				{"name", sdk.StringType},
-				{sdk.Doc("key"), sdk.Usage("The key of the secret to select from. Must be a valid secret key")},
-				{"key", sdk.StringType},
+				{"name", sdk.Marked(sdk.StringType).Usage("The name of the secret in the pod's namespace to select from")},
+				{"key", sdk.Marked(sdk.StringType).Usage("The key of the secret to select from. Must be a valid secret key")},
 			}},
 			{configMapKeyRef, sdk.Obj{
-				{sdk.Doc("name"), sdk.Usage("The name of the config map in the pod's namespace to select from")},
-				{"name", sdk.StringType},
-				{sdk.Doc("key"), sdk.Usage("The key of the config map to select from. Must be a valid secret key")},
-				{"key", sdk.StringType},
+				{"name", sdk.Marked(sdk.StringType).Usage("The name of the config map in the pod's namespace to select from")},
+				{"key", sdk.Marked(sdk.StringType).Usage("The key of the config map to select from. Must be a valid secret key")},
 			}},
 			// One environment variable; open, so a trait can add sources of its own.
 			{sdk.Let("EnvVar"), sdk.Obj{
-				{sdk.Doc("name"), sdk.Usage("Environment variable name")},
-				{"name", sdk.StringType},
-				{sdk.Doc(sdk.Optional("value")), sdk.Usage("The value of the environment variable")},
-				{sdk.Optional("value"), sdk.StringType},
-				{sdk.Doc(sdk.Optional("valueFrom")), sdk.Usage("Specifies a source the value of this var should come from")},
-				{sdk.Optional("valueFrom"), sdk.Obj{
-					{sdk.Doc(sdk.Optional("secretKeyRef")), sdk.Usage("Selects a key of a secret in the pod's namespace")},
-					{sdk.Optional("secretKeyRef"), secretKeyRef},
-					{sdk.Doc(sdk.Optional("configMapKeyRef")), sdk.Usage("Selects a key of a config map in the pod's namespace")},
-					{sdk.Optional("configMapKeyRef"), configMapKeyRef},
-				}},
+				{"name", sdk.Marked(sdk.StringType).Usage("Environment variable name")},
+				{sdk.Optional("value"), sdk.Marked(sdk.StringType).Usage("The value of the environment variable")},
+				{sdk.Optional("valueFrom"), sdk.Marked(sdk.Obj{
+					{sdk.Optional("secretKeyRef"), sdk.Marked(secretKeyRef).Usage("Selects a key of a secret in the pod's namespace")},
+					{sdk.Optional("configMapKeyRef"), sdk.Marked(configMapKeyRef).Usage("Selects a key of a config map in the pod's namespace")},
+				}).Usage("Specifies a source the value of this var should come from")},
 			}},
 			// A trait adding a container of its own to the pod, called a #kind container.
 			{sdk.Let("AddsContainer"), podTrait.With(sdk.Obj{
@@ -112,37 +103,25 @@ func Sidecar() ([]byte, error) {
 				}},
 			})},
 			{healthProbe, sdk.Obj{
-				{sdk.Doc(sdk.Optional("exec")), sdk.Usage("Instructions for assessing container health by executing a command. Either this attribute or the httpGet attribute or the tcpSocket attribute MUST be specified. This attribute is mutually exclusive with both the httpGet attribute and the tcpSocket attribute.")},
-				{sdk.Optional("exec"), sdk.Obj{
-					{sdk.Doc("command"), sdk.Usage("A command to be executed inside the container to assess its health. Each space delimited token of the command is a separate array element. Commands exiting 0 are considered to be successful probes, whilst all other exit codes are considered failures.")},
-					{"command", sdk.ListType(sdk.StringType)},
-				}},
-				{sdk.Doc(sdk.Optional("httpGet")), sdk.Usage("Instructions for assessing container health by executing an HTTP GET request. Either this attribute or the exec attribute or the tcpSocket attribute MUST be specified. This attribute is mutually exclusive with both the exec attribute and the tcpSocket attribute.")},
-				{sdk.Optional("httpGet"), sdk.Obj{
-					{sdk.Doc("path"), sdk.Usage("The endpoint, relative to the port, to which the HTTP GET request should be directed.")},
-					{"path", sdk.StringType},
-					{sdk.Doc("port"), sdk.Usage("The TCP socket within the container to which the HTTP GET request should be directed.")},
-					{"port", sdk.IntType},
+				{sdk.Optional("exec"), sdk.Marked(sdk.Obj{
+					{"command", sdk.Marked(sdk.ListType(sdk.StringType)).Usage("A command to be executed inside the container to assess its health. Each space delimited token of the command is a separate array element. Commands exiting 0 are considered to be successful probes, whilst all other exit codes are considered failures.")},
+				}).Usage("Instructions for assessing container health by executing a command. Either this attribute or the httpGet attribute or the tcpSocket attribute MUST be specified. This attribute is mutually exclusive with both the httpGet attribute and the tcpSocket attribute.")},
+				{sdk.Optional("httpGet"), sdk.Marked(sdk.Obj{
+					{"path", sdk.Marked(sdk.StringType).Usage("The endpoint, relative to the port, to which the HTTP GET request should be directed.")},
+					{"port", sdk.Marked(sdk.IntType).Usage("The TCP socket within the container to which the HTTP GET request should be directed.")},
 					{sdk.Optional("httpHeaders"), sdk.ListType(sdk.Obj{
 						{"name", sdk.StringType},
 						{"value", sdk.StringType},
 					})},
-				}},
-				{sdk.Doc(sdk.Optional("tcpSocket")), sdk.Usage("Instructions for assessing container health by probing a TCP socket. Either this attribute or the exec attribute or the httpGet attribute MUST be specified. This attribute is mutually exclusive with both the exec attribute and the httpGet attribute.")},
-				{sdk.Optional("tcpSocket"), sdk.Obj{
-					{sdk.Doc("port"), sdk.Usage("The TCP socket within the container that should be probed to assess container health.")},
-					{"port", sdk.IntType},
-				}},
-				{sdk.Doc("initialDelaySeconds"), sdk.Usage("Number of seconds after the container is started before the first probe is initiated.")},
-				{"initialDelaySeconds", sdk.IntType.Default(0)},
-				{sdk.Doc("periodSeconds"), sdk.Usage("How often, in seconds, to execute the probe.")},
-				{"periodSeconds", sdk.IntType.Default(10)},
-				{sdk.Doc("timeoutSeconds"), sdk.Usage("Number of seconds after which the probe times out.")},
-				{"timeoutSeconds", sdk.IntType.Default(1)},
-				{sdk.Doc("successThreshold"), sdk.Usage("Minimum consecutive successes for the probe to be considered successful after having failed.")},
-				{"successThreshold", sdk.IntType.Default(1)},
-				{sdk.Doc("failureThreshold"), sdk.Usage("Number of consecutive failures required to determine the container is not alive (liveness probe) or not ready (readiness probe).")},
-				{"failureThreshold", sdk.IntType.Default(3)},
+				}).Usage("Instructions for assessing container health by executing an HTTP GET request. Either this attribute or the exec attribute or the tcpSocket attribute MUST be specified. This attribute is mutually exclusive with both the exec attribute and the tcpSocket attribute.")},
+				{sdk.Optional("tcpSocket"), sdk.Marked(sdk.Obj{
+					{"port", sdk.Marked(sdk.IntType).Usage("The TCP socket within the container that should be probed to assess container health.")},
+				}).Usage("Instructions for assessing container health by probing a TCP socket. Either this attribute or the exec attribute or the httpGet attribute MUST be specified. This attribute is mutually exclusive with both the exec attribute and the httpGet attribute.")},
+				{"initialDelaySeconds", sdk.Marked(sdk.IntType.Default(0)).Usage("Number of seconds after the container is started before the first probe is initiated.")},
+				{"periodSeconds", sdk.Marked(sdk.IntType.Default(10)).Usage("How often, in seconds, to execute the probe.")},
+				{"timeoutSeconds", sdk.Marked(sdk.IntType.Default(1)).Usage("Number of seconds after which the probe times out.")},
+				{"successThreshold", sdk.Marked(sdk.IntType.Default(1)).Usage("Minimum consecutive successes for the probe to be considered successful after having failed.")},
+				{"failureThreshold", sdk.Marked(sdk.IntType.Default(3)).Usage("Number of consecutive failures required to determine the container is not alive (liveness probe) or not ready (readiness probe).")},
 			}},
 		},
 		With: []any{addsContainer},
@@ -178,11 +157,9 @@ func Sidecar() ([]byte, error) {
 			}},
 			{"env", sdk.ParamOf(sdk.ListType(sdk.Obj{
 				{sdk.Optional("valueFrom"), sdk.Obj{
-					{sdk.Doc(sdk.Optional("fieldRef")), sdk.Usage("Specify the field reference for env")},
-					{sdk.Optional("fieldRef"), sdk.Obj{
-						{sdk.Doc("fieldPath"), sdk.Usage("Specify the field path for env")},
-						{"fieldPath", sdk.StringType},
-					}},
+					{sdk.Optional("fieldRef"), sdk.Marked(sdk.Obj{
+						{"fieldPath", sdk.Marked(sdk.StringType).Usage("Specify the field path for env")},
+					}).Usage("Specify the field reference for env")},
 				}},
 			})).Describe("Specify the env in the sidecar").Optional()},
 			{"volumes", sdk.ParamOf(sdk.ListType(sdk.Obj{
@@ -192,19 +169,14 @@ func Sidecar() ([]byte, error) {
 			{"livenessProbe", sdk.ParamOf(healthProbe).Describe("Instructions for assessing whether the container is alive.").Optional()},
 			{"readinessProbe", sdk.ParamOf(healthProbe).Describe("Instructions for assessing whether the container is in a suitable state to serve traffic.").Optional()},
 			{"ports", sdk.ParamOf(sdk.ListType(sdk.Obj{
-				{sdk.Doc("containerPort"), sdk.Usage("The port that the container exposes")},
-				{"containerPort", sdk.IntType.Above(0).Max(65535)},
-				{sdk.Doc("protocol"), sdk.Usage("The protocol for the port")},
-				{"protocol", sdk.OneOf("UDP", "SCTP").Default("TCP")},
-				{sdk.Doc(sdk.Optional("name")), sdk.Usage("The name for the port")},
-				{sdk.Optional("name"), sdk.StringType},
-				{sdk.Doc(sdk.Optional("hostPort")), sdk.Usage("The host port to map to the container port")},
-				{sdk.Optional("hostPort"), sdk.IntType.Above(0).Max(65535)},
+				{"containerPort", sdk.Marked(sdk.IntType.Above(0).Max(65535)).Usage("The port that the container exposes")},
+				{"protocol", sdk.Marked(sdk.OneOf("UDP", "SCTP").Default("TCP")).Usage("The protocol for the port")},
+				{sdk.Optional("name"), sdk.Marked(sdk.StringType).Usage("The name for the port")},
+				{sdk.Optional("hostPort"), sdk.Marked(sdk.IntType.Above(0).Max(65535)).Usage("The host port to map to the container port")},
 			})).Describe("Specify the ports of the sidecar container").Optional()},
 		}),
 		Patch: sdk.Obj{
-			{sdk.Doc("spec"), sdk.PatchKey("name")},
-			{"spec", sdk.Obj{
+			{"spec", sdk.Marked(sdk.Obj{
 				{"template", sdk.Obj{
 					{"spec", sdk.Obj{
 						{"containers", sdk.Arr{
@@ -212,7 +184,7 @@ func Sidecar() ([]byte, error) {
 						}},
 					}},
 				}},
-			}},
+			}).PatchKey("name")},
 		},
 	}.Publish()
 }

@@ -39,8 +39,7 @@ fun hostalias(): String = defineTrait(
 		"spec" to obj(
 			"template" to obj(
 				"spec" to obj(
-					Doc("hostAliases") to patchStrategy("replace"),
-					"hostAliases" to list.concat(arr(
+					"hostAliases" to marked(list.concat(arr(
 						arr(
 							listFor(existing, { e -> obj(
 									// a pod's alias may have no hostnames
@@ -62,7 +61,7 @@ fun hostalias(): String = defineTrait(
 									"hostnames" to listForKV(names, { j, h -> onlyIf(not(list.contains(list.slice(names, 0, j), h)), h) }),
 								)) }),
 						),
-					)),
+					))).patchStrategy("replace"),
 				),
 			),
 		),

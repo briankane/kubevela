@@ -1,5 +1,5 @@
 // affinity, generated from its CUE by structured.GenerateSDK.
-import { and, anyType, at, context, decl, def, Doc, enumType, eq, field, fmt, If, intType, key, Let, listFor, listType, local, mapType, ne, not, objectType, objFor, objForKV, oneOf, onlyIf, optional, or, paramOf, paramRefs, patchStrategy, spread, stringType, t, usage } from "../../ts/typed";
+import { and, anyType, at, context, decl, def, enumType, eq, field, fmt, If, intType, key, Let, listFor, listType, local, mapType, marked, ne, not, objectType, objFor, objForKV, oneOf, onlyIf, optional, or, paramOf, paramRefs, spread, stringType, t } from "../../ts/typed";
 import { defineTrait } from "../../ts/roles";
 import { list, strings } from "../../ts/stdlib";
 
@@ -299,8 +299,72 @@ console.log(defineTrait({
 					},
 				})),
 		},
-		[Doc("patch")]: patchStrategy("jsonMergePatch"),
-		[Doc("patchOutputs")]: patchStrategy("jsonMergePatch"),
+		// Trait fields overlay chart values / prior specs (author intent wins).
+		patch: marked({
+			[If(and(ctx.output.spec.isSet(), ctx.output.spec.template.isSet()))]: {
+				spec: {
+					template: {
+						spec: podSpec,
+					},
+				},
+			},
+			[If(and(and(and(ctx.output.spec.isSet(), ctx.output.spec.jobTemplate.isSet()), ctx.output.spec.jobTemplate.spec.isSet()), ctx.output.spec.jobTemplate.spec.template.isSet()))]: {
+				spec: {
+					jobTemplate: {
+						spec: {
+							template: {
+								spec: podSpec,
+							},
+						},
+					},
+				},
+			},
+			[If(and(and(eq(ctx.output.kind, "Application"), ctx.output.spec.isSet()), ctx.output.spec.components.isSet()))]: {
+				spec: {
+					components: field(scheduleAppComponents.with({
+						components: ctx.output.spec.components,
+					}), "out"),
+				},
+			},
+		}).patchStrategy("jsonMergePatch"),
+		// Overlay the same fields onto every auxiliary that has a pod template
+		// (helmchart chart resources, CronJobs) and onto Application auxiliaries (rare).
+		// Named keys must match context.outputs.
+		patchOutputs: marked({
+			...spread(objForKV(ctx.outputs, (name, o) => ({
+					[If(and(o.spec.isSet(), o.spec.template.isSet()))]: {
+						[key(name)]: {
+							spec: {
+								template: {
+									spec: podSpec,
+								},
+							},
+						},
+					},
+					[If(and(and(and(o.spec.isSet(), o.spec.jobTemplate.isSet()), o.spec.jobTemplate.spec.isSet()), o.spec.jobTemplate.spec.template.isSet()))]: {
+						[key(name)]: {
+							spec: {
+								jobTemplate: {
+									spec: {
+										template: {
+											spec: podSpec,
+										},
+									},
+								},
+							},
+						},
+					},
+					[If(and(and(eq(o.kind, "Application"), o.spec.isSet()), o.spec.components.isSet()))]: {
+						[key(name)]: {
+							spec: {
+								components: field(scheduleAppComponents.with({
+									components: o.spec.components,
+								}), "out"),
+							},
+						},
+					},
+				}))),
+		}).patchStrategy("jsonMergePatch"),
 	},
 	description: "Universal pod scheduling trait (nodeSelector, affinity, tolerations, …). Patches workloads with spec.template, helmchart chart resources, and when the component output is an Application (type: addon / type: module) upserts itself onto that Application's components and overlays auxiliary controller Deployments. Trait fields overlay any values already present.",
 	labels: {
@@ -330,88 +394,19 @@ console.log(defineTrait({
 	[optional("operator")]: oneOf("Exists").default("equal"),
 	[optional("value")]: stringType,
 	[optional("effect")]: enumType("NoSchedule", "PreferNoSchedule", "NoExecute"),
-	[Doc(optional("tolerationSeconds"))]: usage("Specify the period of time the toleration"),
-	[optional("tolerationSeconds")]: intType,
+	[optional("tolerationSeconds")]: marked(intType).usage("Specify the period of time the toleration"),
 })).describe("Standard Kubernetes tolerations; overlays any existing tolerations").optional(),
 		"schedulerName": t.string().describe("Name of the scheduler to use").optional(),
 		"priorityClassName": t.string().describe("PriorityClass name for the pod").optional(),
 		"topologySpreadConstraints": paramOf(listType({
-	[Doc("maxSkew")]: "Kubernetes rejects maxSkew \u003c 1",
-	maxSkew: intType.min(1),
+	maxSkew: marked(intType.min(1)).comment("Kubernetes rejects maxSkew \u003c 1"),
 	topologyKey: stringType,
 	whenUnsatisfiable: oneOf("ScheduleAnyway").default("DoNotSchedule"),
 	[optional("labelSelector")]: labelSelector,
-	[Doc(optional("minDomains"))]: "Kubernetes rejects minDomains \u003c 1; only meaningful with DoNotSchedule",
-	[optional("minDomains")]: intType.min(1),
+	[optional("minDomains")]: marked(intType.min(1)).comment("Kubernetes rejects minDomains \u003c 1; only meaningful with DoNotSchedule"),
 	[optional("matchLabelKeys")]: listType(stringType),
 	[optional("nodeAffinityPolicy")]: oneOf("Ignore").default("Honor"),
 	[optional("nodeTaintsPolicy")]: oneOf("Ignore").default("Honor"),
 })).describe("Standard Kubernetes topologySpreadConstraints; overlays any existing constraints").optional(),
 	}),
-	// Trait fields overlay chart values / prior specs (author intent wins).
-	patch: {
-		[If(and(ctx.output.spec.isSet(), ctx.output.spec.template.isSet()))]: {
-			spec: {
-				template: {
-					spec: podSpec,
-				},
-			},
-		},
-		[If(and(and(and(ctx.output.spec.isSet(), ctx.output.spec.jobTemplate.isSet()), ctx.output.spec.jobTemplate.spec.isSet()), ctx.output.spec.jobTemplate.spec.template.isSet()))]: {
-			spec: {
-				jobTemplate: {
-					spec: {
-						template: {
-							spec: podSpec,
-						},
-					},
-				},
-			},
-		},
-		[If(and(and(eq(ctx.output.kind, "Application"), ctx.output.spec.isSet()), ctx.output.spec.components.isSet()))]: {
-			spec: {
-				components: field(scheduleAppComponents.with({
-					components: ctx.output.spec.components,
-				}), "out"),
-			},
-		},
-	},
-	// Overlay the same fields onto every auxiliary that has a pod template
-	// (helmchart chart resources, CronJobs) and onto Application auxiliaries (rare).
-	// Named keys must match context.outputs.
-	patchOutputs: {
-		...spread(objForKV(ctx.outputs, (name, o) => ({
-				[If(and(o.spec.isSet(), o.spec.template.isSet()))]: {
-					[key(name)]: {
-						spec: {
-							template: {
-								spec: podSpec,
-							},
-						},
-					},
-				},
-				[If(and(and(and(o.spec.isSet(), o.spec.jobTemplate.isSet()), o.spec.jobTemplate.spec.isSet()), o.spec.jobTemplate.spec.template.isSet()))]: {
-					[key(name)]: {
-						spec: {
-							jobTemplate: {
-								spec: {
-									template: {
-										spec: podSpec,
-									},
-								},
-							},
-						},
-					},
-				},
-				[If(and(and(eq(o.kind, "Application"), o.spec.isSet()), o.spec.components.isSet()))]: {
-					[key(name)]: {
-						spec: {
-							components: field(scheduleAppComponents.with({
-								components: o.spec.components,
-							}), "out"),
-						},
-					},
-				},
-			}))),
-	},
 }));

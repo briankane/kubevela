@@ -53,8 +53,7 @@ pub fn vela_cli() -> String {
 			"image" => t::string().describe("Specify the image").default("oamdev/vela-cli:v1.6.4"),
 			"serviceAccountName" => t::string().describe("The service account the Job runs as, in the Application's namespace").default("default"),
 			"storage" => param_of(obj! {
-			Doc(optional("secret")) => usage("Mount Secret type storage"),
-			optional("secret") => list_type(obj! {
+			optional("secret") => marked(list_type(obj! {
 				"name" => string_type(),
 				"mountPath" => string_type(),
 				optional("subPath") => string_type(),
@@ -65,14 +64,13 @@ pub fn vela_cli() -> String {
 					"path" => string_type(),
 					"mode" => int_type().default(511),
 				}),
-			}),
-			Doc(optional("hostPath")) => usage("Declare host path type storage"),
-			optional("hostPath") => list_type(obj! {
+			})).usage("Mount Secret type storage"),
+			optional("hostPath") => marked(list_type(obj! {
 				"name" => string_type(),
 				"path" => string_type(),
 				"mountPath" => string_type(),
 				"type" => one_of!("DirectoryOrCreate", "FileOrCreate", "File", "Socket", "CharDevice", "BlockDevice").default("Directory"),
-			}),
+			})).usage("Declare host path type storage"),
 		}).optional(),
 		}).into(),
 		run: obj! {
