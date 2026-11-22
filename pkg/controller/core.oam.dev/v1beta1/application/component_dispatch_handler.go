@@ -21,6 +21,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"sort"
+	"strings"
 
 	monitorContext "github.com/kubevela/pkg/monitor/context"
 	"github.com/pkg/errors"
@@ -545,41 +546,44 @@ func splitTracked(tracked []v1beta1.ManagedResource) (inProcess, dispatched []v1
 	return inProcess, dispatched
 }
 
-// completeHandover finishes a change of dispatch mode, once the workflow has succeeded. A
-// dispatched component's Application forgets the resources its Components have adopted, and
-// once none is left to adopt, dispatches the component again without adoptFrom. A healthy
-// in-process component retires the Components it was dispatched as: payloads first, then
-// each Component through its tombstone, which vela-agent collects without touching the
-// resources the Application has taken back.
-func (h *AppHandler) completeHandover(ctx monitorContext.Context, appParser *appfile.Parser, af *appfile.Appfile) error {
+// completeHandover finishes a change of dispatch mode, before each state keep. It reports
+// whether one is in progress, and what it waits on. A dispatched component's Application forgets the resources its
+// Components have adopted, collects what none of them carries, and once nothing is left
+// dispatches the component again without adoptFrom. A healthy in-process component retires
+// the Components it was dispatched as: payloads first, then each Component through its
+// tombstone, which vela-agent collects without touching the resources the Application has
+// taken back.
+func (h *AppHandler) completeHandover(ctx monitorContext.Context, appParser *appfile.Parser, af *appfile.Appfile) (bool, []string, error) {
 	var errs []error
+	var waits []string
+	inProgress := false
 	redispatch := map[string]common.ApplicationComponent{}
 	for _, comp := range h.app.Spec.Components {
 		inProcess, dispatched := splitTracked(h.resourceKeeper.TrackedComponentResources(comp.Name))
 		if h.dispatchesComponents() {
-			if len(inProcess) > 0 {
-				forgotten, err := h.resourceKeeper.ForgetTakenOver(ctx, inProcess)
-				if err != nil {
-					errs = append(errs, errors.WithMessagef(err, "handing component %s to its Components", comp.Name))
-					continue
-				}
-				if len(forgotten) < len(inProcess) {
-					continue
-				}
-			}
-			adopting, err := h.adopting(ctx, dispatched)
-			if err != nil {
-				errs = append(errs, err)
-			} else if adopting {
+			wait, again, err := h.handOver(ctx, comp.Name, inProcess, dispatched)
+			inProgress = inProgress || len(inProcess) > 0 || again
+			switch {
+			case err != nil:
+				errs = append(errs, errors.WithMessagef(err, "handing component %s to its Components", comp.Name))
+			case wait != "":
+				waits = append(waits, wait)
+			case again:
 				redispatch[comp.Name] = comp
 			}
 			continue
 		}
-		if len(dispatched) == 0 || !h.healthyEverywhere(comp.Name) {
+		if len(dispatched) == 0 {
+			continue
+		}
+		inProgress = true
+		if !h.healthyEverywhere(comp.Name) {
+			waits = append(waits, fmt.Sprintf("component %s: waiting for it to be healthy before retiring its Components", comp.Name))
 			continue
 		}
 		sort.SliceStable(dispatched, func(i, j int) bool { return !isComponentRecord(dispatched[i]) && isComponentRecord(dispatched[j]) })
 		for _, mr := range dispatched {
+			// A Component waiting on its tombstone is reported by the tombstone hook.
 			err := h.resourceKeeper.Delete(ctx, []*unstructured.Unstructured{mr.ToUnstructured()})
 			if err != nil && !errors.Is(err, resourcekeeper.ErrDeletePending) {
 				errs = append(errs, errors.WithMessagef(err, "retiring the Components of component %s", comp.Name))
@@ -598,11 +602,62 @@ func (h *AppHandler) completeHandover(ctx monitorContext.Context, appParser *app
 			}
 		}
 	}
-	return velaerrors.AggregateErrors(errs)
+	return inProgress, waits, velaerrors.AggregateErrors(errs)
 }
 
-// adopting reports whether any of the recorded Components still carries adoptFrom.
-func (h *AppHandler) adopting(ctx context.Context, dispatched []v1beta1.ManagedResource) (bool, error) {
+// handOver moves one component's resources from its Application to its Components. It says
+// what it waits on, or whether the component is to be dispatched again without adoptFrom.
+func (h *AppHandler) handOver(ctx context.Context, component string, inProcess, dispatched []v1beta1.ManagedResource) (string, bool, error) {
+	comps, err := h.liveComponents(ctx, dispatched)
+	if err != nil {
+		return "", false, err
+	}
+	if len(inProcess) > 0 {
+		forgotten, err := h.resourceKeeper.ForgetTakenOver(ctx, inProcess)
+		if err != nil {
+			return "", false, err
+		}
+		gone := map[string]bool{}
+		for _, mr := range forgotten {
+			gone[mr.ResourceKey()] = true
+		}
+		var remaining []v1beta1.ManagedResource
+		for _, mr := range inProcess {
+			if !gone[mr.ResourceKey()] {
+				remaining = append(remaining, mr)
+			}
+		}
+		if len(remaining) > 0 {
+			if !adoptionApplied(comps) {
+				return fmt.Sprintf("component %s: waiting for vela-agent to adopt its resources", component), false, nil
+			}
+			var carried []string
+			for _, mr := range remaining {
+				if c := carrier(mr, comps); c != nil {
+					carried = append(carried, fmt.Sprintf("%s %s/%s (Component %s/%s)", mr.Kind, mr.Namespace, mr.Name, c.Namespace, c.Name))
+					continue
+				}
+				// No Component carries it: a resource the component no longer renders.
+				if err := h.resourceKeeper.Delete(ctx, []*unstructured.Unstructured{mr.ToUnstructured()}); err != nil {
+					return "", false, err
+				}
+			}
+			if len(carried) > 0 {
+				return fmt.Sprintf("component %s: waiting for vela-agent to adopt %s", component, strings.Join(carried, ", ")), false, nil
+			}
+		}
+	}
+	for _, c := range comps {
+		if c.Spec.Apply.AdoptFrom != "" {
+			return "", true, nil
+		}
+	}
+	return "", false, nil
+}
+
+// liveComponents reads the recorded Components that still exist.
+func (h *AppHandler) liveComponents(ctx context.Context, dispatched []v1beta1.ManagedResource) ([]*v1alpha1.Component, error) {
+	var out []*v1alpha1.Component
 	for _, mr := range dispatched {
 		if !isComponentRecord(mr) {
 			continue
@@ -613,13 +668,37 @@ func (h *AppHandler) adopting(ctx context.Context, dispatched []v1beta1.ManagedR
 			continue
 		}
 		if err != nil {
-			return false, errors.WithMessagef(err, "reading component %s on cluster %s", mr.NamespacedName(), mr.Cluster)
+			return nil, errors.WithMessagef(err, "reading component %s on cluster %s", mr.NamespacedName(), mr.Cluster)
 		}
-		if live.Spec.Apply.AdoptFrom != "" {
-			return true, nil
+		out = append(out, live)
+	}
+	return out, nil
+}
+
+// adoptionApplied reports whether vela-agent has applied, on every Component, a revision
+// that adopts from the Application.
+func adoptionApplied(comps []*v1alpha1.Component) bool {
+	for _, c := range comps {
+		if c.Spec.Apply.AdoptFrom == "" || c.Spec.Revision == 0 || c.Status.ObservedRevision != c.Spec.Revision {
+			return false
 		}
 	}
-	return false, nil
+	return len(comps) > 0
+}
+
+// carrier is the Component whose resources include mr's, if any.
+func carrier(mr v1beta1.ManagedResource, comps []*v1alpha1.Component) *v1alpha1.Component {
+	for _, c := range comps {
+		if normaliseCluster(c.Spec.Target.Cluster) != normaliseCluster(mr.Cluster) {
+			continue
+		}
+		for _, r := range c.Spec.Resources {
+			if r.APIVersion == mr.APIVersion && r.Kind == mr.Kind && r.Namespace == mr.Namespace && r.Name == mr.Name {
+				return c
+			}
+		}
+	}
+	return nil
 }
 
 // healthyEverywhere reports whether component is placed, and healthy wherever it is.

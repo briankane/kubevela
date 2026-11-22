@@ -41,12 +41,14 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 	"sigs.k8s.io/yaml"
 
+	wfTypesv1alpha1 "github.com/kubevela/pkg/apis/oam/v1alpha1"
 	monitorContext "github.com/kubevela/pkg/monitor/context"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/pkg/appfile"
+	"github.com/oam-dev/kubevela/pkg/appkeeper"
 	"github.com/oam-dev/kubevela/pkg/componentdispatch"
 	"github.com/oam-dev/kubevela/pkg/controller/core.oam.dev/v1alpha1/component"
 	"github.com/oam-dev/kubevela/pkg/features"
@@ -668,6 +670,16 @@ var _ = Describe("Component dispatch", func() {
 		Eventually(func() bool { reconcileAll(); return running() }, "15s", "100ms").Should(BeTrue())
 		uid := configMap().UID
 		Expect(configMap().Labels).To(HaveKeyWithValue(oam.LabelOwnerKind, v1beta1.ApplicationKind))
+		// web-extra stands for a resource the in-process render had and the dispatched one has not.
+		extra := &unstructured.Unstructured{}
+		extra.SetAPIVersion("v1")
+		extra.SetKind("ConfigMap")
+		extra.SetNamespace(ns)
+		extra.SetName("web-extra")
+		extra.SetLabels(map[string]string{oam.LabelAppName: "shop", oam.LabelAppNamespace: ns, oam.LabelAppComponent: "web"})
+		inProcess, err := appkeeper.New(ctx, k8sClient, app)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(inProcess.Dispatch(ctx, []*unstructured.Unstructured{extra}, nil)).To(Succeed())
 
 		By("dispatching it hands the ConfigMap to its Component in place")
 		setDispatch(true)
@@ -687,9 +699,19 @@ var _ = Describe("Component dispatch", func() {
 		Eventually(func() bool { reconcileAll(); return running() }, "15s", "100ms").Should(BeTrue())
 		Expect(configMap().UID).To(Equal(uid))
 		Expect(configMap().Labels).To(HaveKeyWithValue(oam.LabelOwnerKind, v1alpha1.ComponentKind))
+		Expect(kerrors.IsNotFound(k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: "web-extra"}, &corev1.ConfigMap{}))).
+			To(BeTrue(), "what no Component carries is collected, as a resource no longer rendered")
+		Expect(app.Status.GetCondition(handoverCondition).Status).To(Equal(corev1.ConditionTrue))
 
 		By("dropping the annotation hands it back to the Application in place, and retires the Component")
 		setDispatch(false)
+		Eventually(func() string {
+			_, err := testutil.ReconcileOnceAfterFinalizer(reconciler, reconcile.Request{NamespacedName: appKey})
+			Expect(err).NotTo(HaveOccurred())
+			Expect(k8sClient.Get(ctx, appKey, app)).To(Succeed())
+			return app.Status.GetCondition(handoverCondition).Message
+		}, "15s", "100ms").Should(ContainSubstring("vela-agent on cluster local to collect the resources of Component "+ns+"/shop-web-local"),
+			"the Application says what the hand-back waits on")
 		Eventually(func() bool {
 			reconcileAll()
 			return kerrors.IsNotFound(k8sClient.Get(ctx, compKey, &v1alpha1.Component{}))
@@ -698,6 +720,72 @@ var _ = Describe("Component dispatch", func() {
 		Expect(configMap().UID).To(Equal(uid))
 		Expect(configMap().Labels).To(HaveKeyWithValue(oam.LabelOwnerKind, v1beta1.ApplicationKind))
 		Expect(configMap().Data).To(HaveKeyWithValue("ready", "yes"))
+		Expect(app.Status.GetCondition(handoverCondition).Status).To(Equal(corev1.ConditionTrue))
+	})
+
+	It("finishes handing a component over while its workflow is suspended", func() {
+		featuregatetesting.SetFeatureGateDuringTest(GinkgoT(), utilfeature.DefaultFeatureGate, features.EnableComponentDispatch, true)
+		pub, priv, err := ed25519.GenerateKey(rand.Reader)
+		Expect(err).NotTo(HaveOccurred())
+		reconciler.ComponentKeys = newRingKeys(priv)
+		DeferCleanup(func() { reconciler.ComponentKeys = nil })
+		agent := &component.Reconciler{Client: k8sClient, Keys: component.StaticKeys{"hub-1": pub}, Cluster: "local", Recorder: record.NewFakeRecorder(100)}
+
+		ns := "component-handover-suspended"
+		Expect(k8sClient.Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: ns}})).Should(SatisfyAny(BeNil(), &util.AlreadyExistMatcher{}))
+		def := &v1beta1.ComponentDefinition{}
+		defJSON, err := yaml.YAMLToJSON([]byte(dispatchConfigDefinition))
+		Expect(err).NotTo(HaveOccurred())
+		Expect(json.Unmarshal(defJSON, def)).To(Succeed())
+		Expect(k8sClient.Create(ctx, def)).Should(SatisfyAny(BeNil(), &util.AlreadyExistMatcher{}))
+
+		app := &v1beta1.Application{
+			ObjectMeta: metav1.ObjectMeta{Name: "shop", Namespace: ns},
+			Spec: v1beta1.ApplicationSpec{
+				Components: []common.ApplicationComponent{
+					{Name: "web", Type: "dispatch-config", Properties: &runtime.RawExtension{Raw: []byte(`{"ready":"yes"}`)}}},
+				Workflow: &v1beta1.Workflow{Steps: []wfTypesv1alpha1.WorkflowStep{
+					{WorkflowStepBase: wfTypesv1alpha1.WorkflowStepBase{Name: "deploy", Type: "apply-component",
+						Properties: &runtime.RawExtension{Raw: []byte(`{"component":"web"}`)}}},
+					{WorkflowStepBase: wfTypesv1alpha1.WorkflowStepBase{Name: "gate", Type: "suspend"}},
+				}},
+			},
+		}
+		Expect(k8sClient.Create(ctx, app)).To(Succeed())
+		appKey := client.ObjectKeyFromObject(app)
+		compKey := types.NamespacedName{Namespace: ns, Name: "shop-web-local"}
+		reconcileAll := func() {
+			_, err := testutil.ReconcileOnceAfterFinalizer(reconciler, reconcile.Request{NamespacedName: appKey})
+			Expect(err).NotTo(HaveOccurred())
+			_, err = agent.Reconcile(ctx, ctrl.Request{NamespacedName: compKey})
+			Expect(err).NotTo(HaveOccurred())
+		}
+		suspended := func() bool {
+			Expect(k8sClient.Get(ctx, appKey, app)).To(Succeed())
+			return app.Status.Workflow != nil && app.Status.Workflow.Suspend
+		}
+		Eventually(func() bool { reconcileAll(); return suspended() }, "15s", "100ms").Should(BeTrue())
+
+		Eventually(func() error {
+			Expect(k8sClient.Get(ctx, appKey, app)).To(Succeed())
+			metav1.SetMetaDataAnnotation(&app.ObjectMeta, oam.AnnotationDispatch, oam.DispatchComponent)
+			return k8sClient.Update(ctx, app)
+		}, "5s", "100ms").Should(Succeed())
+		comp := &v1alpha1.Component{}
+		Eventually(func() string {
+			reconcileAll()
+			if err := k8sClient.Get(ctx, compKey, comp); err != nil {
+				return "no Component yet"
+			}
+			if comp.Spec.Apply.AdoptFrom != "" {
+				return "adopting"
+			}
+			return "handed over"
+		}, "20s", "100ms").Should(Equal("handed over"), "and dispatched again without adoptFrom")
+		Expect(suspended()).To(BeTrue(), "while the workflow waits at its gate")
+		cm := &corev1.ConfigMap{}
+		Expect(k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: "web"}, cm)).To(Succeed())
+		Expect(cm.Labels).To(HaveKeyWithValue(oam.LabelOwnerKind, v1alpha1.ComponentKind))
 	})
 
 	It("collects a removed component, and a deleted Application, through signed tombstones", func() {

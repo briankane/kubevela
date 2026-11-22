@@ -433,7 +433,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (res ctrl.
 			return r.result(err).requeue(duration).ret()
 		}
 		if !workflow.IsFailedAfterRetry(app) || !feature.DefaultMutableFeatureGate.Enabled(wffeatures.EnableSuspendOnFailure) {
-			r.stateKeep(logCtx, handler, app)
+			r.handoverAndStateKeep(logCtx, handler, appParser, appFile, app)
 		}
 		return r.gcResourceTrackers(logCtx, handler, common.ApplicationWorkflowSuspending, false, workflowUpdated)
 	case workflowv1alpha1.WorkflowStateTerminated:
@@ -506,11 +506,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (res ctrl.
 		phase = common.ApplicationUnhealthy
 	}
 
-	if err := handler.completeHandover(logCtx, appParser, appFile); err != nil {
-		logCtx.Error(err, "Failed to complete a change of dispatch mode")
-		r.Recorder.Event(app, event.Warning(velatypes.ReasonFailedGC, err))
-	}
-	r.stateKeep(logCtx, handler, app)
+	r.handoverAndStateKeep(logCtx, handler, appParser, appFile, app)
 
 	opts := []resourcekeeper.GCOption{
 		resourcekeeper.RevisionLimitGCOption(r.appRevisionLimit),
@@ -855,6 +851,39 @@ func withoutKeys(values map[string]string, keys []string) map[string]string {
 		delete(out, k)
 	}
 	return out
+}
+
+// handoverCondition reports a change of dispatch mode still in progress, and what it waits on.
+const handoverCondition condition.ConditionType = "Handover"
+
+// handoverAndStateKeep finishes what it can of a change of dispatch mode, then keeps state,
+// which would otherwise re-apply the previous owner's records. The Handover condition says
+// what is left, including Components whose tombstones state keep found still waiting.
+func (r *Reconciler) handoverAndStateKeep(logCtx monitorContext.Context, handler *AppHandler, appParser *appfile.Parser, af *appfile.Appfile, app *v1beta1.Application) {
+	inProgress, waits, err := handler.completeHandover(logCtx, appParser, af)
+	if err != nil {
+		logCtx.Error(err, "Failed to complete a change of dispatch mode")
+		r.Recorder.Event(app, event.Warning(velatypes.ReasonFailedGC, err))
+	}
+	r.stateKeep(logCtx, handler, app)
+
+	previous := app.Status.GetCondition(handoverCondition)
+	underway := previous.Type == handoverCondition && previous.Status != corev1.ConditionTrue
+	if underway {
+		waits = append(waits, handler.tombstoneWaits...)
+	}
+	switch {
+	case inProgress || err != nil || len(waits) > 0:
+		message := strings.Join(waits, "; ")
+		if message == "" {
+			message = "moving resources to their new owner"
+		}
+		app.Status.SetConditions(condition.Condition{Type: handoverCondition, Status: corev1.ConditionFalse,
+			Reason: "InProgress", Message: message, LastTransitionTime: metav1.Now()})
+	case previous.Type == handoverCondition:
+		app.Status.SetConditions(condition.Condition{Type: handoverCondition, Status: corev1.ConditionTrue,
+			Reason: "Complete", LastTransitionTime: metav1.Now()})
+	}
 }
 
 func (r *Reconciler) stateKeep(logCtx monitorContext.Context, handler *AppHandler, app *v1beta1.Application) {
