@@ -453,7 +453,8 @@ func normaliseCluster(c string) string {
 }
 
 // componentReads is this reconcile's delivery, reading producers from what the
-// resource tracker records and resolving policies as the deploy step does.
+// resource tracker records, or for dispatched components from what vela-agent
+// observed, and resolving policies as the deploy step does.
 func (h *AppHandler) componentReads() *componentReadDelivery {
 	h.readDeliveryOnce.Do(func() {
 		// A component whose step finished in an earlier reconcile is placed but only
@@ -470,6 +471,9 @@ func (h *AppHandler) componentReads() *componentReadDelivery {
 				return mergePlacements(h.services, stored)
 			},
 			func(ctx context.Context, component, cluster, ns string, counts placementCounts) ([]*unstructured.Unstructured, []*unstructured.Unstructured, error) {
+				if h.dispatchesComponents() {
+					return h.observedObjects(ctx, component, cluster, ns, counts)
+				}
 				return h.componentObjects(ctx, component, cluster, ns, counts, controlPlaneOnly)
 			})
 		h.readDelivery.clusterRegistered = h.clusterRegistered()
