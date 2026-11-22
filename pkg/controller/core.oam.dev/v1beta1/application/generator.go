@@ -342,14 +342,18 @@ func (h *AppHandler) checkComponentHealth(appParser *appfile.Parser, af *appfile
 		}
 		h.renderAsRequester(ctx, wl)
 
-		if h.dispatchesComponents() {
-			isHealth, status, err := h.componentHealthCheck(ctx, wl, clusterName, overrideNamespace, comp.ReplicaKey)
-			return isHealth, status, nil, nil, err
-		}
-
 		readyWorkload, readyTraits, err := renderComponentsAndTraits(manifest, h.currentAppRev, clusterName, overrideNamespace)
 		if err != nil {
 			return false, nil, nil, nil, err
+		}
+		if h.dispatchesComponents() {
+			checkSkipApplyWorkload(wl)
+			dispatched, err := h.componentDispatched(ctx, wl, readyWorkload, readyTraits, af.Components, clusterName, overrideNamespace, comp.ReplicaKey)
+			if err != nil || !dispatched {
+				return false, nil, nil, nil, err
+			}
+			isHealth, status, err := h.componentHealthCheck(ctx, wl, clusterName, overrideNamespace, comp.ReplicaKey)
+			return isHealth, status, nil, nil, err
 		}
 		checkSkipApplyWorkload(wl)
 

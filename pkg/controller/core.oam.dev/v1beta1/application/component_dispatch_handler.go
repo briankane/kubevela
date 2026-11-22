@@ -107,6 +107,37 @@ func (h *AppHandler) dispatchComponent(ctx context.Context, wl *appfile.Componen
 	return status.Healthy, late, nil
 }
 
+// componentDispatched reports whether the Components on the cluster already carry this
+// render of the component, so there is nothing to dispatch.
+func (h *AppHandler) componentDispatched(ctx context.Context, wl *appfile.Component, workload *unstructured.Unstructured,
+	traits []*unstructured.Unstructured, all []common.ApplicationComponent, cluster, overrideNamespace, replicaKey string) (bool, error) {
+	rendered, err := h.renderedComponent(wl, workload, traits, cluster, overrideNamespace, replicaKey)
+	if err != nil {
+		return false, err
+	}
+	if rendered.reads, err = h.readsOfProducer(wl.Name, all); err != nil {
+		return false, err
+	}
+	packages, err := rendered.packages()
+	if err != nil {
+		return false, err
+	}
+	for _, p := range packages {
+		live, err := h.liveComponent(ctx, p.target)
+		if err != nil || live == nil {
+			return false, err
+		}
+		comp, _, err := p.build(live.Spec.Revision)
+		if err != nil {
+			return false, err
+		}
+		if same, err := componentdispatch.SameSpec(live, comp); err != nil || !same {
+			return false, err
+		}
+	}
+	return true, nil
+}
+
 // componentHealthCheck reads the health of a component's Components without dispatching.
 func (h *AppHandler) componentHealthCheck(ctx context.Context, wl *appfile.Component, cluster, overrideNamespace, replicaKey string) (bool, *common.ApplicationComponentStatus, error) {
 	target := h.componentTarget(wl, cluster, overrideNamespace, replicaKey)
