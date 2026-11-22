@@ -1,10 +1,15 @@
 // notification, generated from its CUE by structured.GenerateSDK.
-import { all, and, boolType, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, stringType, t } from "../../ts/typed";
+import { all, and, boolType, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, local, ne, not, or, paramRefs, rawParam, stringType, t } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
 import { http, kube, util } from "../../ts/providers";
 
 const p = paramRefs();
 const ctx = context();
+const e = local("e");
+const mail = local("mail");
+const pw = local("pw");
+const req = local("req");
+const slackText = local("slackText");
 
 console.log(defineWorkflowStep({
 	name: "notification",
@@ -60,7 +65,7 @@ console.log(defineWorkflowStep({
 				post: call(http.HTTPDo, {
 					method: "POST",
 					url: cue("#url.value"),
-					request: cue("req"),
+					request: req,
 				}),
 			},
 			[If(and(cue("#url.secretRef").isSet(), not(cue("#url.value").isSet())))]: {
@@ -70,7 +75,7 @@ console.log(defineWorkflowStep({
 				post: call(http.HTTPDo, {
 					method: "POST",
 					url: cue("secret.str"),
-					request: cue("req"),
+					request: req,
 				}),
 			},
 		},
@@ -81,9 +86,9 @@ console.log(defineWorkflowStep({
 			"verbatim?": boolType,
 		},
 		[Let("slackOption")]: {
-			text: cue("slackText"),
+			text: slackText,
 			value: stringType,
-			"description?": cue("slackText"),
+			"description?": slackText,
 			"url?": stringType,
 		},
 		[Let("slackBlock")]: {
@@ -250,34 +255,34 @@ console.log(defineWorkflowStep({
 		email0: {
 			[If(p.email.isSet())]: {
 				[Let("e")]: p.email,
-				[Let("pw")]: cue("e.from.password"),
+				[Let("pw")]: e.from.password,
 				[Let("mail")]: {
 					from: {
-						address: cue("e.from.address"),
-						[If(cue("e.from.alias").isSet())]: {
-							alias: cue("e.from.alias"),
+						address: e.from.address,
+						[If(e.from.alias.isSet())]: {
+							alias: e.from.alias,
 						},
-						host: cue("e.from.host"),
-						port: cue("e.from.port"),
+						host: e.from.host,
+						port: e.from.port,
 					},
-					to: cue("e.to"),
-					content: cue("e.content"),
+					to: e.to,
+					content: e.content,
 				},
-				[If(cue("pw.value").isSet())]: {
+				[If(pw.value.isSet())]: {
 					send: all(cue("email.#SendEmail"), {
-						$params: all(cue("mail"), {
+						$params: all(mail, {
 							from: {
-								password: cue("pw.value"),
+								password: pw.value,
 							},
 						}),
 					}),
 				},
-				[If(and(cue("pw.secretRef").isSet(), not(cue("pw.value").isSet())))]: {
+				[If(and(pw.secretRef.isSet(), not(pw.value.isSet())))]: {
 					secret: all(cue("#SecretString"), {
-						"#ref": cue("pw.secretRef"),
+						"#ref": pw.secretRef,
 					}),
 					send: all(cue("email.#SendEmail"), {
-						$params: all(cue("mail"), {
+						$params: all(mail, {
 							from: {
 								password: cue("secret.str"),
 							},

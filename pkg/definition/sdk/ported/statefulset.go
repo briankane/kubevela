@@ -24,6 +24,18 @@ import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 func Statefulset() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
+	disabled := sdk.Local("disabled")
+	legacy := sdk.Local("legacy")
+	mounts := sdk.Local("mounts")
+	out := sdk.Local("out")
+	p_ := sdk.Local("p")
+	podVolumes := sdk.Local("podVolumes")
+	portList := sdk.Local("portList")
+	ready := sdk.Local("ready")
+	replicas := sdk.Local("replicas")
+	target := sdk.Local("target")
+	updated := sdk.Local("updated")
+	v := sdk.Local("v")
 	return sdk.ComponentDefinition{
 		Name:    "statefulset",
 		Imports: []string{"strconv", "strings", "vela/k8s"},
@@ -34,56 +46,56 @@ func Statefulset() ([]byte, error) {
 				{sdk.Let("vm"), sdk.P("volumeMounts")},
 				{sdk.Let("mounts"), sdk.Arr{
 					sdk.Each(sdk.Clause("for kind in [\"pvc\", \"configMap\", \"secret\", \"emptyDir\", \"hostPath\"] if vm != _|_ if vm[kind] != _|_ for v in vm[kind]"), sdk.Obj{
-						{"mountPath", sdk.Raw("v.mountPath")},
-						{sdk.If(sdk.Raw("v.subPath").IsSet()), sdk.Obj{
-							{"subPath", sdk.Raw("v.subPath")},
+						{"mountPath", v.Get("mountPath")},
+						{sdk.If(v.Get("subPath").IsSet()), sdk.Obj{
+							{"subPath", v.Get("subPath")},
 						}},
-						{sdk.If(sdk.Raw("v.readOnly").IsSet()), sdk.Obj{
-							{"readOnly", sdk.Raw("v.readOnly")},
+						{sdk.If(v.Get("readOnly").IsSet()), sdk.Obj{
+							{"readOnly", v.Get("readOnly")},
 						}},
-						{sdk.If(sdk.Raw("v.mountPropagation").IsSet()), sdk.Obj{
-							{"mountPropagation", sdk.Raw("v.mountPropagation")},
+						{sdk.If(v.Get("mountPropagation").IsSet()), sdk.Obj{
+							{"mountPropagation", v.Get("mountPropagation")},
 						}},
-						{"name", sdk.Raw("v.name")},
+						{"name", v.Get("name")},
 					}),
 				}},
 				{sdk.Let("volumesList"), sdk.Arr{
 					sdk.Each(sdk.Clause("if vm != _|_ if vm.pvc != _|_ for v in vm.pvc"), sdk.Obj{
-						{"name", sdk.Raw("v.name")},
+						{"name", v.Get("name")},
 						{"persistentVolumeClaim", sdk.Obj{
-							{"claimName", sdk.Raw("v.claimName")},
+							{"claimName", v.Get("claimName")},
 						}},
 					}),
 					sdk.Each(sdk.Clause("if vm != _|_ if vm.configMap != _|_ for v in vm.configMap"), sdk.Obj{
-						{"name", sdk.Raw("v.name")},
+						{"name", v.Get("name")},
 						{"configMap", sdk.Obj{
-							{"defaultMode", sdk.Raw("v.defaultMode")},
-							{"name", sdk.Raw("v.cmName")},
-							{sdk.If(sdk.Raw("v.items").IsSet()), sdk.Obj{
-								{"items", sdk.Raw("v.items")},
+							{"defaultMode", v.Get("defaultMode")},
+							{"name", v.Get("cmName")},
+							{sdk.If(v.Get("items").IsSet()), sdk.Obj{
+								{"items", v.Get("items")},
 							}},
 						}},
 					}),
 					sdk.Each(sdk.Clause("if vm != _|_ if vm.secret != _|_ for v in vm.secret"), sdk.Obj{
-						{"name", sdk.Raw("v.name")},
+						{"name", v.Get("name")},
 						{"secret", sdk.Obj{
-							{"defaultMode", sdk.Raw("v.defaultMode")},
-							{"secretName", sdk.Raw("v.secretName")},
-							{sdk.If(sdk.Raw("v.items").IsSet()), sdk.Obj{
-								{"items", sdk.Raw("v.items")},
+							{"defaultMode", v.Get("defaultMode")},
+							{"secretName", v.Get("secretName")},
+							{sdk.If(v.Get("items").IsSet()), sdk.Obj{
+								{"items", v.Get("items")},
 							}},
 						}},
 					}),
 					sdk.Each(sdk.Clause("if vm != _|_ if vm.emptyDir != _|_ for v in vm.emptyDir"), sdk.Obj{
-						{"name", sdk.Raw("v.name")},
+						{"name", v.Get("name")},
 						{"emptyDir", sdk.Obj{
-							{"medium", sdk.Raw("v.medium")},
+							{"medium", v.Get("medium")},
 						}},
 					}),
 					sdk.Each(sdk.Clause("if vm != _|_ if vm.hostPath != _|_ for v in vm.hostPath"), sdk.Obj{
-						{"name", sdk.Raw("v.name")},
+						{"name", v.Get("name")},
 						{"hostPath", sdk.Obj{
-							{"path", sdk.Raw("v.path")},
+							{"path", v.Get("path")},
 						}},
 					}),
 				}},
@@ -139,16 +151,16 @@ func Statefulset() ([]byte, error) {
 										}},
 									}},
 								}},
-								{sdk.If(sdk.Raw("legacy")), sdk.Obj{
+								{sdk.If(legacy), sdk.Obj{
 									{"volumeMounts", sdk.Arr{
 										sdk.Each(sdk.For("v", sdk.P("volumes")), sdk.Obj{
-											{"mountPath", sdk.Raw("v.mountPath")},
-											{"name", sdk.Raw("v.name")},
+											{"mountPath", v.Get("mountPath")},
+											{"name", v.Get("name")},
 										}),
 									}},
 								}},
 								{sdk.If(sdk.P("volumeMounts").IsSet()), sdk.Obj{
-									{"volumeMounts", sdk.Raw("mounts")},
+									{"volumeMounts", mounts},
 								}},
 								{sdk.If(sdk.P("livenessProbe").IsSet()), sdk.Obj{
 									{"livenessProbe", sdk.P("livenessProbe")},
@@ -161,47 +173,47 @@ func Statefulset() ([]byte, error) {
 						{sdk.If(sdk.P("imagePullSecrets").IsSet()), sdk.Obj{
 							{"imagePullSecrets", sdk.Arr{
 								sdk.Each(sdk.For("v", sdk.P("imagePullSecrets")), sdk.Obj{
-									{"name", sdk.Raw("v")},
+									{"name", v},
 								}),
 							}},
 						}},
-						{sdk.If(sdk.Raw("legacy")), sdk.Obj{
+						{sdk.If(legacy), sdk.Obj{
 							{"volumes", sdk.Arr{
 								sdk.Each(sdk.For("v", sdk.P("volumes")), sdk.Obj{
-									{"name", sdk.Raw("v.name")},
-									{sdk.If(sdk.Eq(sdk.Raw("v.type"), "pvc")), sdk.Obj{
+									{"name", v.Get("name")},
+									{sdk.If(sdk.Eq(v.Get("type"), "pvc")), sdk.Obj{
 										{"persistentVolumeClaim", sdk.Obj{
-											{"claimName", sdk.Raw("v.claimName")},
+											{"claimName", v.Get("claimName")},
 										}},
 									}},
-									{sdk.If(sdk.Eq(sdk.Raw("v.type"), "configMap")), sdk.Obj{
+									{sdk.If(sdk.Eq(v.Get("type"), "configMap")), sdk.Obj{
 										{"configMap", sdk.Obj{
-											{"defaultMode", sdk.Raw("v.defaultMode")},
-											{"name", sdk.Raw("v.cmName")},
-											{sdk.If(sdk.Raw("v.items").IsSet()), sdk.Obj{
-												{"items", sdk.Raw("v.items")},
+											{"defaultMode", v.Get("defaultMode")},
+											{"name", v.Get("cmName")},
+											{sdk.If(v.Get("items").IsSet()), sdk.Obj{
+												{"items", v.Get("items")},
 											}},
 										}},
 									}},
-									{sdk.If(sdk.Eq(sdk.Raw("v.type"), "secret")), sdk.Obj{
+									{sdk.If(sdk.Eq(v.Get("type"), "secret")), sdk.Obj{
 										{"secret", sdk.Obj{
-											{"defaultMode", sdk.Raw("v.defaultMode")},
-											{"secretName", sdk.Raw("v.secretName")},
-											{sdk.If(sdk.Raw("v.items").IsSet()), sdk.Obj{
-												{"items", sdk.Raw("v.items")},
+											{"defaultMode", v.Get("defaultMode")},
+											{"secretName", v.Get("secretName")},
+											{sdk.If(v.Get("items").IsSet()), sdk.Obj{
+												{"items", v.Get("items")},
 											}},
 										}},
 									}},
-									{sdk.If(sdk.Eq(sdk.Raw("v.type"), "emptyDir")), sdk.Obj{
+									{sdk.If(sdk.Eq(v.Get("type"), "emptyDir")), sdk.Obj{
 										{"emptyDir", sdk.Obj{
-											{"medium", sdk.Raw("v.medium")},
+											{"medium", v.Get("medium")},
 										}},
 									}},
 								}),
 							}},
 						}},
 						{sdk.If(sdk.P("volumeMounts").IsSet()), sdk.Obj{
-							{"volumes", sdk.Raw("podVolumes")},
+							{"volumes", podVolumes},
 						}},
 					}},
 				}},
@@ -301,19 +313,19 @@ func Statefulset() ([]byte, error) {
 				}},
 				{sdk.Let("portList"), sdk.Arr{
 					sdk.Each(sdk.Clause("if params.ports.value != _|_ for v in params.ports.value"), sdk.Obj{
-						{sdk.Let("target"), sdk.Raw("[if v.containerPort != _|_ {v.containerPort}, v.port][0]")},
+						{sdk.Let("target"), sdk.OrElse(v.Get("containerPort"), v.Get("port"))},
 						{sdk.Let("auto"), sdk.Raw("\"port-\" + strconv.FormatInt(target, 10)")},
-						{"port", sdk.Raw("v.port")},
-						{"expose", sdk.Raw("v.expose")},
-						{"targetPort", sdk.Raw("target")},
-						{"protocol", sdk.Raw("v.protocol")},
+						{"port", v.Get("port")},
+						{"expose", v.Get("expose")},
+						{"targetPort", target},
+						{"protocol", v.Get("protocol")},
 						{"name", sdk.Raw(`[
 	if v.name != _|_ {v.name},
 	if v.protocol != "TCP" {auto + "-" + strings.ToLower(v.protocol)},
 	auto,
 ][0]`)},
 						{sdk.Clause("if v.nodePort != _|_ if params.exposeType.value == \"NodePort\""), sdk.Obj{
-							{"nodePort", sdk.Raw("v.nodePort")},
+							{"nodePort", v.Get("nodePort")},
 						}},
 					}),
 				}},
@@ -323,10 +335,10 @@ func Statefulset() ([]byte, error) {
 							sdk.Obj{
 								{sdk.If(sdk.P("ports").IsSet()), sdk.Obj{
 									{"ports", sdk.Arr{
-										sdk.Each(sdk.For("p", sdk.Raw("portList")), sdk.Obj{
-											{"containerPort", sdk.Raw("p.targetPort")},
-											{"protocol", sdk.Raw("p.protocol")},
-											{"name", sdk.Raw("p.name")},
+										sdk.Each(sdk.For("p", portList), sdk.Obj{
+											{"containerPort", p_.Get("targetPort")},
+											{"protocol", p_.Get("protocol")},
+											{"name", p_.Get("name")},
 										}),
 									}},
 								}},
@@ -339,12 +351,12 @@ func Statefulset() ([]byte, error) {
 				}},
 				{"_exposed", sdk.Arr{
 					sdk.Each(sdk.Clause("for p in portList if p.expose"), sdk.Obj{
-						{"port", sdk.Raw("p.port")},
-						{"targetPort", sdk.Raw("p.targetPort")},
-						{"name", sdk.Raw("p.name")},
-						{"protocol", sdk.Raw("p.protocol")},
-						{sdk.If(sdk.Raw("p.nodePort").IsSet()), sdk.Obj{
-							{"nodePort", sdk.Raw("p.nodePort")},
+						{"port", p_.Get("port")},
+						{"targetPort", p_.Get("targetPort")},
+						{"name", p_.Get("name")},
+						{"protocol", p_.Get("protocol")},
+						{sdk.If(p_.Get("nodePort").IsSet()), sdk.Obj{
+							{"nodePort", p_.Get("nodePort")},
 						}},
 					}),
 				}},
@@ -575,16 +587,16 @@ func Statefulset() ([]byte, error) {
 			// #ReplicaHealth is the health of a Deployment or StatefulSet.
 			{"#ReplicaHealth", sdk.All(sdk.StatusSchema, sdk.Obj{
 				{sdk.Let("out"), ctx.Get("output")},
-				{sdk.Let("ready"), sdk.Raw("[if out.status.readyReplicas != _|_ {out.status.readyReplicas}, 0][0]")},
-				{sdk.Let("updated"), sdk.Raw("[if out.status.updatedReplicas != _|_ {out.status.updatedReplicas}, 0][0]")},
-				{sdk.Let("replicas"), sdk.Raw("[if out.status.replicas != _|_ {out.status.replicas}, 0][0]")},
-				{sdk.Let("observed"), sdk.Raw("[if out.status.observedGeneration != _|_ {out.status.observedGeneration}, 0][0]")},
-				{sdk.Let("disabled"), sdk.Raw("out.metadata.annotations[\"app.oam.dev/disable-health-check\"]").IsSet()},
-				{sdk.If(sdk.Raw("disabled")), sdk.Obj{
+				{sdk.Let("ready"), sdk.OrElse(out.Get("status").Get("readyReplicas"), 0)},
+				{sdk.Let("updated"), sdk.OrElse(out.Get("status").Get("updatedReplicas"), 0)},
+				{sdk.Let("replicas"), sdk.OrElse(out.Get("status").Get("replicas"), 0)},
+				{sdk.Let("observed"), sdk.OrElse(out.Get("status").Get("observedGeneration"), 0)},
+				{sdk.Let("disabled"), out.Get("metadata").Get("annotations").Get("app.oam.dev/disable-health-check").IsSet()},
+				{sdk.If(disabled), sdk.Obj{
 					{"healthy", true},
 				}},
-				{sdk.If(sdk.Not(sdk.Raw("disabled"))), sdk.Obj{
-					{"healthy", sdk.And(sdk.And(sdk.And(sdk.Eq(sdk.Raw("out.spec.replicas"), sdk.Raw("ready")), sdk.Eq(sdk.Raw("out.spec.replicas"), sdk.Raw("updated"))), sdk.Eq(sdk.Raw("out.spec.replicas"), sdk.Raw("replicas"))), sdk.Raw("(observed >= out.metadata.generation)"))},
+				{sdk.If(sdk.Not(disabled)), sdk.Obj{
+					{"healthy", sdk.And(sdk.And(sdk.And(sdk.Eq(out.Get("spec").Get("replicas"), ready), sdk.Eq(out.Get("spec").Get("replicas"), updated)), sdk.Eq(out.Get("spec").Get("replicas"), replicas)), sdk.Raw("(observed >= out.metadata.generation)"))},
 				}},
 				{"message", sdk.Raw("\"Ready:\\(ready)/\\(out.spec.replicas)\"")},
 			})},

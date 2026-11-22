@@ -4,6 +4,9 @@ use vela_definitions::providers::*;
 
 /// vela_cli publishes vela-cli.
 pub fn vela_cli() -> String {
+	let hostPaths = local("hostPaths");
+	let secrets = local("secrets");
+	let v = local("v");
 	WorkflowStepDefinition {
 		name: "vela-cli",
 		imports: vec!["strings", "vela/builtin", "vela/kube", "vela/util"],
@@ -64,34 +67,34 @@ pub fn vela_cli() -> String {
 			Let("secrets") => cue("[if params.storage.value != _|_ if params.storage.value.secret != _|_ for v in params.storage.value.secret {v}]"),
 			Let("hostPaths") => cue("[if params.storage.value != _|_ if params.storage.value.hostPath != _|_ for v in params.storage.value.hostPath {v}]"),
 			"mountsArray" => arr![
-				each(For("v", cue("secrets")), obj! {
+				each(For("v", secrets.clone()), obj! {
 					"name" => cue("\"secret-\" + v.name"),
-					"mountPath" => cue("v.mountPath"),
-					If(cue("v.subPath").is_set()) => obj! {
-						"subPath" => cue("v.subPath"),
+					"mountPath" => v.get("mountPath"),
+					If(v.get("subPath").is_set()) => obj! {
+						"subPath" => v.get("subPath"),
 					},
 				}),
-				each(For("v", cue("hostPaths")), obj! {
+				each(For("v", hostPaths.clone()), obj! {
 					"name" => cue("\"hostpath-\" + v.name"),
-					"mountPath" => cue("v.mountPath"),
+					"mountPath" => v.get("mountPath"),
 				}),
 			],
 			"volumesList" => arr![
-				each(For("v", cue("secrets")), obj! {
+				each(For("v", secrets.clone()), obj! {
 					"name" => cue("\"secret-\" + v.name"),
 					"secret" => obj! {
-						"defaultMode" => cue("v.defaultMode"),
-						"secretName" => cue("v.secretName"),
-						If(cue("v.items").is_set()) => obj! {
-							"items" => cue("v.items"),
+						"defaultMode" => v.get("defaultMode"),
+						"secretName" => v.get("secretName"),
+						If(v.get("items").is_set()) => obj! {
+							"items" => v.get("items"),
 						},
 					},
 				}),
-				each(For("v", cue("hostPaths")), obj! {
+				each(For("v", hostPaths.clone()), obj! {
 					"name" => cue("\"hostpath-\" + v.name"),
 					"hostPath" => obj! {
-						"path" => cue("v.path"),
-						"type" => cue("v.type"),
+						"path" => v.get("path"),
+						"type" => v.get("type"),
 					},
 				}),
 			],

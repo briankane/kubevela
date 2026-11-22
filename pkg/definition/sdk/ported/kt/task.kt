@@ -3,6 +3,10 @@ package ported
 
 import io.kubevela.definitions.*
 
+private val st = local("st")
+private val succeeded = local("succeeded")
+private val v_ = local("v")
+
 /** task publishes task. */
 fun task(): String = defineComponent(
 	name = "task",
@@ -116,10 +120,10 @@ fun task(): String = defineComponent(
 	// Healthy once every parallel pod has succeeded.
 	status = obj(
 		Let("st") to ctx["output"]["status"],
-		Let("active") to cue("[if st.active != _|_ {st.active}, 0][0]"),
-		Let("failed") to cue("[if st.failed != _|_ {st.failed}, 0][0]"),
-		Let("succeeded") to cue("[if st.succeeded != _|_ {st.succeeded}, 0][0]"),
-		"healthy" to eq(cue("succeeded"), ctx["output"]["spec"]["parallelism"]),
+		Let("active") to orElse(st["active"], 0),
+		Let("failed") to orElse(st["failed"], 0),
+		Let("succeeded") to orElse(st["succeeded"], 0),
+		"healthy" to eq(succeeded, ctx["output"]["spec"]["parallelism"]),
 		"message" to cue("\"Active/Failed/Succeeded:\\(active)/\\(failed)/\\(succeeded)\""),
 	),
 	workload = obj(
@@ -194,8 +198,8 @@ fun task(): String = defineComponent(
 								If(p("volumes").isSet()) to obj(
 									"volumeMounts" to arr(
 										each(For("v", p("volumes")), obj(
-											"mountPath" to cue("v.mountPath"),
-											"name" to cue("v.name"),
+											"mountPath" to v_["mountPath"],
+											"name" to v_["name"],
 										)),
 									),
 								),
@@ -204,33 +208,33 @@ fun task(): String = defineComponent(
 						If(p("volumes").isSet()) to obj(
 							"volumes" to arr(
 								each(For("v", p("volumes")), obj(
-									"name" to cue("v.name"),
-									If(eq(cue("v.type"), "pvc")) to obj(
+									"name" to v_["name"],
+									If(eq(v_["type"], "pvc")) to obj(
 										"persistentVolumeClaim" to obj(
-											"claimName" to cue("v.claimName"),
+											"claimName" to v_["claimName"],
 										),
 									),
-									If(eq(cue("v.type"), "configMap")) to obj(
+									If(eq(v_["type"], "configMap")) to obj(
 										"configMap" to obj(
-											"defaultMode" to cue("v.defaultMode"),
-											"name" to cue("v.cmName"),
-											If(cue("v.items").isSet()) to obj(
-												"items" to cue("v.items"),
+											"defaultMode" to v_["defaultMode"],
+											"name" to v_["cmName"],
+											If(v_["items"].isSet()) to obj(
+												"items" to v_["items"],
 											),
 										),
 									),
-									If(eq(cue("v.type"), "secret")) to obj(
+									If(eq(v_["type"], "secret")) to obj(
 										"secret" to obj(
-											"defaultMode" to cue("v.defaultMode"),
-											"secretName" to cue("v.secretName"),
-											If(cue("v.items").isSet()) to obj(
-												"items" to cue("v.items"),
+											"defaultMode" to v_["defaultMode"],
+											"secretName" to v_["secretName"],
+											If(v_["items"].isSet()) to obj(
+												"items" to v_["items"],
 											),
 										),
 									),
-									If(eq(cue("v.type"), "emptyDir")) to obj(
+									If(eq(v_["type"], "emptyDir")) to obj(
 										"emptyDir" to obj(
-											"medium" to cue("v.medium"),
+											"medium" to v_["medium"],
 										),
 									),
 								)),
@@ -239,7 +243,7 @@ fun task(): String = defineComponent(
 						If(p("imagePullSecrets").isSet()) to obj(
 							"imagePullSecrets" to arr(
 								each(For("v", p("imagePullSecrets")), obj(
-									"name" to cue("v"),
+									"name" to v_,
 								)),
 							),
 						),

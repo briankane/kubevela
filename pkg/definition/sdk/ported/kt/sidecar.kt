@@ -3,6 +3,9 @@ package ported
 
 import io.kubevela.definitions.*
 
+private val PodTrait = local("PodTrait")
+private val v_ = local("v")
+
 /** sidecar publishes sidecar. */
 fun sidecar(): String = defineTrait(
 	name = "sidecar",
@@ -45,7 +48,7 @@ fun sidecar(): String = defineTrait(
 			),
 		),
 		// A trait adding a container of its own to the pod, called a #kind container.
-		Let("AddsContainer") to all(cue("PodTrait"), obj(
+		Let("AddsContainer") to all(PodTrait, obj(
 			"#kind" to stringType,
 			"params" to obj(
 				"name" to obj(
@@ -124,8 +127,8 @@ fun sidecar(): String = defineTrait(
 			If(p("volumes").isSet()) to obj(
 				"volumeMounts" to arr(
 					each(For("v", p("volumes")), obj(
-						"mountPath" to cue("v.path"),
-						"name" to cue("v.name"),
+						"mountPath" to v_["path"],
+						"name" to v_["name"],
 					)),
 				),
 			),

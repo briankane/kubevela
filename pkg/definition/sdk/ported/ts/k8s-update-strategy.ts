@@ -1,9 +1,12 @@
 // k8s-update-strategy, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, intType, Let, ne, not, or, paramRefs, rawParam, stringType, t } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, intType, Let, local, ne, not, or, paramRefs, rawParam, stringType, t } from "../../ts/typed";
 import { defineTrait } from "../../ts/roles";
 
 const p = paramRefs();
 const ctx = context();
+const rolling = local("rolling");
+const s = local("s");
+const target = local("target");
 
 console.log(defineTrait({
 	name: "k8s-update-strategy",
@@ -42,37 +45,37 @@ console.log(defineTrait({
 	}),
 	patch: {
 		spec: {
-			[If(and(eq(cue("target"), "Deployment"), ne(cue("s.type"), "OnDelete")))]: {
+			[If(and(eq(target, "Deployment"), ne(s.type, "OnDelete")))]: {
 				[Doc("strategy")]: "+patchStrategy=retainKeys",
 				strategy: {
-					type: cue("s.type"),
-					[If(eq(cue("s.type"), "RollingUpdate"))]: {
+					type: s.type,
+					[If(eq(s.type, "RollingUpdate"))]: {
 						rollingUpdate: {
-							maxSurge: cue("rolling.maxSurge"),
-							maxUnavailable: cue("rolling.maxUnavailable"),
+							maxSurge: rolling.maxSurge,
+							maxUnavailable: rolling.maxUnavailable,
 						},
 					},
 				},
 			},
-			[If(and(eq(cue("target"), "StatefulSet"), ne(cue("s.type"), "Recreate")))]: {
+			[If(and(eq(target, "StatefulSet"), ne(s.type, "Recreate")))]: {
 				[Doc("updateStrategy")]: "+patchStrategy=retainKeys",
 				updateStrategy: {
-					type: cue("s.type"),
-					[If(eq(cue("s.type"), "RollingUpdate"))]: {
+					type: s.type,
+					[If(eq(s.type, "RollingUpdate"))]: {
 						rollingUpdate: {
-							partition: cue("rolling.partition"),
+							partition: rolling.partition,
 						},
 					},
 				},
 			},
-			[If(and(eq(cue("target"), "DaemonSet"), ne(cue("s.type"), "Recreate")))]: {
+			[If(and(eq(target, "DaemonSet"), ne(s.type, "Recreate")))]: {
 				[Doc("updateStrategy")]: "+patchStrategy=retainKeys",
 				updateStrategy: {
-					type: cue("s.type"),
-					[If(eq(cue("s.type"), "RollingUpdate"))]: {
+					type: s.type,
+					[If(eq(s.type, "RollingUpdate"))]: {
 						rollingUpdate: {
-							maxSurge: cue("rolling.maxSurge"),
-							maxUnavailable: cue("rolling.maxUnavailable"),
+							maxSurge: rolling.maxSurge,
+							maxUnavailable: rolling.maxUnavailable,
 						},
 					},
 				},

@@ -24,6 +24,7 @@ import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 func ApplyDeployment() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
+	readyReplicas := sdk.Local("readyReplicas")
 	return sdk.WorkflowStepDefinition{
 		Name:        "apply-deployment",
 		Imports:     []string{"vela/builtin", "vela/kube"},
@@ -77,7 +78,7 @@ func ApplyDeployment() ([]byte, error) {
 			// Kubernetes omits readyReplicas while it is zero.
 			{sdk.Let("readyReplicas"), sdk.Raw("[if output.$returns.value.status.readyReplicas != _|_ {output.$returns.value.status.readyReplicas}, 0][0]")},
 			{"wait", sdk.Call(sdk.BuiltinConditionalWait, sdk.BuiltinConditionalWaitParams{
-				Continue: sdk.As[bool](sdk.Eq(sdk.Raw("readyReplicas"), sdk.P("replicas"))),
+				Continue: sdk.As[bool](sdk.Eq(readyReplicas, sdk.P("replicas"))),
 			})},
 		},
 	}.Publish()

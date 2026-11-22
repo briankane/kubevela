@@ -1,9 +1,11 @@
 // addon, generated from its CUE by structured.GenerateSDK.
-import { all, and, boolType, call, Clause, componentSchema, context, cue, decl, Doc, each, eq, For, If, Let, listType, ne, not, or, paramRefs, rawParam, statusSchema, stringType, t } from "../../ts/typed";
+import { all, and, boolType, call, Clause, componentSchema, context, cue, decl, Doc, each, eq, For, If, Let, listType, local, ne, not, or, orElse, paramRefs, rawParam, statusSchema, stringType, t } from "../../ts/typed";
 import { defineComponent } from "../../ts/roles";
 
 const p = paramRefs();
 const ctx = context();
+const phase = local("phase");
+const st = local("st");
 
 console.log(defineComponent({
 	name: "addon",
@@ -13,8 +15,8 @@ console.log(defineComponent({
 		// of its components, the shape webservice reports, naming the first failing one.
 		"#OwnedAppStatus": all(statusSchema, {
 			[Let("st")]: ctx.output.status,
-			[Let("phase")]: cue("[if st.status != _|_ {st.status}, \"\"][0]"),
-			[Let("services")]: cue("[if st.services != _|_ {st.services}, []][0]"),
+			[Let("phase")]: orElse(st.status, ""),
+			[Let("services")]: orElse(st.services, []),
 			[Let("unhealthy")]: cue("[for s in services if !s.healthy {s}]"),
 			[Let("first")]: cue("[if len(unhealthy) \u003e 0 if unhealthy[0].name != _|_ {unhealthy[0].name}, \"\"][0]"),
 			[Let("reason")]: cue(String.raw`[
@@ -22,7 +24,7 @@ console.log(defineComponent({
 	if phase != "running" && phase != "" {" \(phase)"},
 	"",
 ][0]`),
-			healthy: and(eq(cue("phase"), "running"), eq(cue("len(unhealthy)"), 0)),
+			healthy: and(eq(phase, "running"), eq(cue("len(unhealthy)"), 0)),
 			// With nothing to count yet, the phase is all there is to report.
 			message: cue(String.raw`[
 	if len(services) > 0 {"Ready:\(len(services)-len(unhealthy))/\(len(services))\(reason)"},

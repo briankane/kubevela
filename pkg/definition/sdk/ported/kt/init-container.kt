@@ -3,6 +3,9 @@ package ported
 
 import io.kubevela.definitions.*
 
+private val PodTrait = local("PodTrait")
+private val mount = local("mount")
+
 /** initContainer publishes init-container. */
 fun initContainer(): String = defineTrait(
 	name = "init-container",
@@ -46,7 +49,7 @@ fun initContainer(): String = defineTrait(
 			),
 		),
 		// A trait adding a container of its own to the pod, called a #kind container.
-		Let("AddsContainer") to all(cue("PodTrait"), obj(
+		Let("AddsContainer") to all(PodTrait, obj(
 			"#kind" to stringType,
 			"params" to obj(
 				"name" to obj(
@@ -130,7 +133,7 @@ fun initContainer(): String = defineTrait(
 							Doc("volumeMounts") to "+patchKey=name",
 							"volumeMounts" to arr(
 								obj(
-									"name" to cue("mount"),
+									"name" to mount,
 									"mountPath" to p("appMountPath"),
 								),
 							),
@@ -143,7 +146,7 @@ fun initContainer(): String = defineTrait(
 					Doc("volumes") to "+patchKey=name",
 					"volumes" to arr(
 						obj(
-							"name" to cue("mount"),
+							"name" to mount,
 							"emptyDir" to obj(),
 						),
 					),

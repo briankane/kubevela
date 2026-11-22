@@ -1,9 +1,14 @@
 // service-account, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, Doc, each, enumType, eq, For, If, Let, listType, ne, not, or, paramRefs, rawParam, stringType, t } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, Doc, each, enumType, eq, For, If, Let, listType, local, ne, not, or, paramRefs, rawParam, stringType, t } from "../../ts/typed";
 import { defineTrait } from "../../ts/roles";
 
 const p = paramRefs();
 const ctx = context();
+const account = local("account");
+const cluster = local("cluster");
+const clusterName = local("clusterName");
+const namespaced = local("namespaced");
+const p_ = local("p");
 
 console.log(defineTrait({
 	name: "service-account",
@@ -35,18 +40,18 @@ console.log(defineTrait({
 			},
 			rules: [
 				each(For("p", cue("#privileges")), {
-					verbs: cue("p.verbs"),
-					[If(cue("p.apiGroups").isSet())]: {
-						apiGroups: cue("p.apiGroups"),
+					verbs: p_.verbs,
+					[If(p_.apiGroups.isSet())]: {
+						apiGroups: p_.apiGroups,
 					},
-					[If(cue("p.resources").isSet())]: {
-						resources: cue("p.resources"),
+					[If(p_.resources.isSet())]: {
+						resources: p_.resources,
 					},
-					[If(cue("p.resourceNames").isSet())]: {
-						resourceNames: cue("p.resourceNames"),
+					[If(p_.resourceNames.isSet())]: {
+						resourceNames: p_.resourceNames,
 					},
-					[If(cue("p.nonResourceURLs").isSet())]: {
-						nonResourceURLs: cue("p.nonResourceURLs"),
+					[If(p_.nonResourceURLs.isSet())]: {
+						nonResourceURLs: p_.nonResourceURLs,
 					},
 				}),
 			],
@@ -114,7 +119,7 @@ console.log(defineTrait({
 				apiVersion: "v1",
 				kind: "ServiceAccount",
 				metadata: {
-					name: cue("account"),
+					name: account,
 				},
 			},
 		},
@@ -122,32 +127,32 @@ console.log(defineTrait({
 			when: cue("len(cluster) \u003e 0"),
 			resource: all(cue("#Role"), {
 				"#kind": "ClusterRole",
-				"#name": cue("clusterName"),
-				"#privileges": cue("cluster"),
+				"#name": clusterName,
+				"#privileges": cluster,
 			}),
 		},
 		"cluster-role-binding": {
 			when: cue("len(cluster) \u003e 0"),
 			resource: all(cue("#Binding"), {
 				"#kind": "ClusterRole",
-				"#name": cue("clusterName"),
-				"#account": cue("account"),
+				"#name": clusterName,
+				"#account": account,
 			}),
 		},
 		role: {
 			when: cue("len(namespaced) \u003e 0"),
 			resource: all(cue("#Role"), {
 				"#kind": "Role",
-				"#name": cue("account"),
-				"#privileges": cue("namespaced"),
+				"#name": account,
+				"#privileges": namespaced,
 			}),
 		},
 		"role-binding": {
 			when: cue("len(namespaced) \u003e 0"),
 			resource: all(cue("#Binding"), {
 				"#kind": "Role",
-				"#name": cue("account"),
-				"#account": cue("account"),
+				"#name": account,
+				"#account": account,
 			}),
 		},
 	},

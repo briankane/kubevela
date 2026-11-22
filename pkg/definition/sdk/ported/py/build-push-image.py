@@ -1,12 +1,15 @@
 """build-push-image, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
 from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, each, eq,
-                                     ne, not_, or_, param_refs, raw_param, string_type)
+                                     local, ne, not_, or_, param_refs, raw_param, string_type)
 from vela_definitions.roles import define_workflow_step
 from vela_definitions.providers import KubeApply, KubeApplyParams, KubeRead, KubeReadParams, UtilLog, UtilLogParams
 
 p = param_refs()
 ctx = context()
+build = local("build")
+creds = local("creds")
+pod = local("pod")
 
 print(define_workflow_step(
 	"build-push-image",
@@ -52,12 +55,12 @@ print(define_workflow_step(
 		Let("creds"): p.credentials,
 		Let("pod"): cue("\"\\(context.name)-\\(context.stepSessionID)-kaniko\""),
 		"url": {
-			If(cue("build.git").is_set()): {
+			If(build.git.is_set()): {
 				"address": cue("strings.TrimPrefix(build.git, \"git://\")"),
 				"value": cue("\"git://\\(address)#refs/heads/\\(build.branch)\""),
 			},
-			If(not_(cue("build.git").is_set())): {
-				"value": cue("build"),
+			If(not_(build.git.is_set())): {
+				"value": build,
 			},
 		},
 		"kaniko": call(KubeApply, KubeApplyParams(
@@ -65,7 +68,7 @@ print(define_workflow_step(
 				"apiVersion": "v1",
 				"kind": "Pod",
 				"metadata": {
-					"name": cue("pod"),
+					"name": pod,
 					"namespace": ctx.namespace,
 				},
 				"spec": {
@@ -89,7 +92,7 @@ print(define_workflow_step(
 								"volumeMounts": [
 									{
 										"mountPath": "/kaniko/.docker/",
-										"name": cue("creds.image.name"),
+										"name": creds.image.name,
 									},
 								],
 							},
@@ -99,8 +102,8 @@ print(define_workflow_step(
 										"name": "GIT_TOKEN",
 										"valueFrom": {
 											"secretKeyRef": {
-												"key": cue("creds.git.key"),
-												"name": cue("creds.git.name"),
+												"key": creds.git.key,
+												"name": creds.git.name,
 											},
 										},
 									},
@@ -111,16 +114,16 @@ print(define_workflow_step(
 					Clause("if creds != _|_ if creds.image != _|_"): {
 						"volumes": [
 							{
-								"name": cue("creds.image.name"),
+								"name": creds.image.name,
 								"secret": {
 									"defaultMode": 420,
 									"items": [
 										{
-											"key": cue("creds.image.key"),
+											"key": creds.image.key,
 											"path": "config.json",
 										},
 									],
-									"secretName": cue("creds.image.name"),
+									"secretName": creds.image.name,
 								},
 							},
 						],
@@ -133,7 +136,7 @@ print(define_workflow_step(
 			source={
 				"resources": [
 					{
-						"name": cue("pod"),
+						"name": pod,
 						"namespace": ctx.namespace,
 					},
 				],
@@ -144,7 +147,7 @@ print(define_workflow_step(
 				"apiVersion": "v1",
 				"kind": "Pod",
 				"metadata": {
-					"name": cue("pod"),
+					"name": pod,
 					"namespace": ctx.namespace,
 				},
 			},

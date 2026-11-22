@@ -1,12 +1,14 @@
 """sidecar, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
 from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, each, eq,
-                                     int_type, list_type, ne, not_, or_, param_refs, raw_param, string_type,
+                                     int_type, list_type, local, ne, not_, or_, param_refs, raw_param, string_type,
                                      trait_schema)
 from vela_definitions.roles import define_trait
 
 p = param_refs()
 ctx = context()
+PodTrait = local("PodTrait")
+v = local("v")
 
 print(define_trait(
 	"sidecar",
@@ -49,7 +51,7 @@ print(define_trait(
 			},
 		},
 		# A trait adding a container of its own to the pod, called a #kind container.
-		Let("AddsContainer"): all_of(cue("PodTrait"), {
+		Let("AddsContainer"): all_of(PodTrait, {
 			"#kind": string_type,
 			"params": {
 				"name": {
@@ -128,8 +130,8 @@ print(define_trait(
 			If(p.volumes.is_set()): {
 				"volumeMounts": [
 					each(For("v", p.volumes), {
-						"mountPath": cue("v.path"),
-						"name": cue("v.name"),
+						"mountPath": v.path,
+						"name": v.name,
 					}),
 				],
 			},

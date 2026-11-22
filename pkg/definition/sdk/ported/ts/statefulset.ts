@@ -1,9 +1,21 @@
 // statefulset, generated from its CUE by structured.GenerateSDK.
-import { all, and, boolType, call, Clause, componentSchema, context, cue, decl, Doc, each, enumType, eq, For, If, intType, Let, listType, ne, not, or, orElse, paramRefs, paramsSchema, rawParam, statusSchema, stringType, t } from "../../ts/typed";
+import { all, and, boolType, call, Clause, componentSchema, context, cue, decl, Doc, each, enumType, eq, For, If, intType, Let, listType, local, ne, not, or, orElse, paramRefs, paramsSchema, rawParam, statusSchema, stringType, t } from "../../ts/typed";
 import { defineComponent } from "../../ts/roles";
 
 const p = paramRefs();
 const ctx = context();
+const disabled = local("disabled");
+const legacy = local("legacy");
+const mounts = local("mounts");
+const out = local("out");
+const p_ = local("p");
+const podVolumes = local("podVolumes");
+const portList = local("portList");
+const ready = local("ready");
+const replicas = local("replicas");
+const target = local("target");
+const updated = local("updated");
+const v = local("v");
 
 console.log(defineComponent({
 	name: "statefulset",
@@ -15,56 +27,56 @@ console.log(defineComponent({
 			[Let("vm")]: p.volumeMounts,
 			[Let("mounts")]: [
 				each(Clause("for kind in [\"pvc\", \"configMap\", \"secret\", \"emptyDir\", \"hostPath\"] if vm != _|_ if vm[kind] != _|_ for v in vm[kind]"), {
-					mountPath: cue("v.mountPath"),
-					[If(cue("v.subPath").isSet())]: {
-						subPath: cue("v.subPath"),
+					mountPath: v.mountPath,
+					[If(v.subPath.isSet())]: {
+						subPath: v.subPath,
 					},
-					[If(cue("v.readOnly").isSet())]: {
-						readOnly: cue("v.readOnly"),
+					[If(v.readOnly.isSet())]: {
+						readOnly: v.readOnly,
 					},
-					[If(cue("v.mountPropagation").isSet())]: {
-						mountPropagation: cue("v.mountPropagation"),
+					[If(v.mountPropagation.isSet())]: {
+						mountPropagation: v.mountPropagation,
 					},
-					name: cue("v.name"),
+					name: v.name,
 				}),
 			],
 			[Let("volumesList")]: [
 				each(Clause("if vm != _|_ if vm.pvc != _|_ for v in vm.pvc"), {
-					name: cue("v.name"),
+					name: v.name,
 					persistentVolumeClaim: {
-						claimName: cue("v.claimName"),
+						claimName: v.claimName,
 					},
 				}),
 				each(Clause("if vm != _|_ if vm.configMap != _|_ for v in vm.configMap"), {
-					name: cue("v.name"),
+					name: v.name,
 					configMap: {
-						defaultMode: cue("v.defaultMode"),
-						name: cue("v.cmName"),
-						[If(cue("v.items").isSet())]: {
-							items: cue("v.items"),
+						defaultMode: v.defaultMode,
+						name: v.cmName,
+						[If(v.items.isSet())]: {
+							items: v.items,
 						},
 					},
 				}),
 				each(Clause("if vm != _|_ if vm.secret != _|_ for v in vm.secret"), {
-					name: cue("v.name"),
+					name: v.name,
 					secret: {
-						defaultMode: cue("v.defaultMode"),
-						secretName: cue("v.secretName"),
-						[If(cue("v.items").isSet())]: {
-							items: cue("v.items"),
+						defaultMode: v.defaultMode,
+						secretName: v.secretName,
+						[If(v.items.isSet())]: {
+							items: v.items,
 						},
 					},
 				}),
 				each(Clause("if vm != _|_ if vm.emptyDir != _|_ for v in vm.emptyDir"), {
-					name: cue("v.name"),
+					name: v.name,
 					emptyDir: {
-						medium: cue("v.medium"),
+						medium: v.medium,
 					},
 				}),
 				each(Clause("if vm != _|_ if vm.hostPath != _|_ for v in vm.hostPath"), {
-					name: cue("v.name"),
+					name: v.name,
 					hostPath: {
-						path: cue("v.path"),
+						path: v.path,
 					},
 				}),
 			],
@@ -120,16 +132,16 @@ console.log(defineComponent({
 									},
 								},
 							},
-							[If(cue("legacy"))]: {
+							[If(legacy)]: {
 								volumeMounts: [
 									each(For("v", p.volumes), {
-										mountPath: cue("v.mountPath"),
-										name: cue("v.name"),
+										mountPath: v.mountPath,
+										name: v.name,
 									}),
 								],
 							},
 							[If(p.volumeMounts.isSet())]: {
-								volumeMounts: cue("mounts"),
+								volumeMounts: mounts,
 							},
 							[If(p.livenessProbe.isSet())]: {
 								livenessProbe: p.livenessProbe,
@@ -142,47 +154,47 @@ console.log(defineComponent({
 					[If(p.imagePullSecrets.isSet())]: {
 						imagePullSecrets: [
 							each(For("v", p.imagePullSecrets), {
-								name: cue("v"),
+								name: v,
 							}),
 						],
 					},
-					[If(cue("legacy"))]: {
+					[If(legacy)]: {
 						volumes: [
 							each(For("v", p.volumes), {
-								name: cue("v.name"),
-								[If(eq(cue("v.type"), "pvc"))]: {
+								name: v.name,
+								[If(eq(v.type, "pvc"))]: {
 									persistentVolumeClaim: {
-										claimName: cue("v.claimName"),
+										claimName: v.claimName,
 									},
 								},
-								[If(eq(cue("v.type"), "configMap"))]: {
+								[If(eq(v.type, "configMap"))]: {
 									configMap: {
-										defaultMode: cue("v.defaultMode"),
-										name: cue("v.cmName"),
-										[If(cue("v.items").isSet())]: {
-											items: cue("v.items"),
+										defaultMode: v.defaultMode,
+										name: v.cmName,
+										[If(v.items.isSet())]: {
+											items: v.items,
 										},
 									},
 								},
-								[If(eq(cue("v.type"), "secret"))]: {
+								[If(eq(v.type, "secret"))]: {
 									secret: {
-										defaultMode: cue("v.defaultMode"),
-										secretName: cue("v.secretName"),
-										[If(cue("v.items").isSet())]: {
-											items: cue("v.items"),
+										defaultMode: v.defaultMode,
+										secretName: v.secretName,
+										[If(v.items.isSet())]: {
+											items: v.items,
 										},
 									},
 								},
-								[If(eq(cue("v.type"), "emptyDir"))]: {
+								[If(eq(v.type, "emptyDir"))]: {
 									emptyDir: {
-										medium: cue("v.medium"),
+										medium: v.medium,
 									},
 								},
 							}),
 						],
 					},
 					[If(p.volumeMounts.isSet())]: {
-						volumes: cue("podVolumes"),
+						volumes: podVolumes,
 					},
 				},
 			},
@@ -282,19 +294,19 @@ console.log(defineComponent({
 			},
 			[Let("portList")]: [
 				each(Clause("if params.ports.value != _|_ for v in params.ports.value"), {
-					[Let("target")]: cue("[if v.containerPort != _|_ {v.containerPort}, v.port][0]"),
+					[Let("target")]: orElse(v.containerPort, v.port),
 					[Let("auto")]: cue("\"port-\" + strconv.FormatInt(target, 10)"),
-					port: cue("v.port"),
-					expose: cue("v.expose"),
-					targetPort: cue("target"),
-					protocol: cue("v.protocol"),
+					port: v.port,
+					expose: v.expose,
+					targetPort: target,
+					protocol: v.protocol,
 					name: cue(String.raw`[
 	if v.name != _|_ {v.name},
 	if v.protocol != "TCP" {auto + "-" + strings.ToLower(v.protocol)},
 	auto,
 ][0]`),
 					[Clause("if v.nodePort != _|_ if params.exposeType.value == \"NodePort\"")]: {
-						nodePort: cue("v.nodePort"),
+						nodePort: v.nodePort,
 					},
 				}),
 			],
@@ -304,10 +316,10 @@ console.log(defineComponent({
 						{
 							[If(p.ports.isSet())]: {
 								ports: [
-									each(For("p", cue("portList")), {
-										containerPort: cue("p.targetPort"),
-										protocol: cue("p.protocol"),
-										name: cue("p.name"),
+									each(For("p", portList), {
+										containerPort: p_.targetPort,
+										protocol: p_.protocol,
+										name: p_.name,
 									}),
 								],
 							},
@@ -320,12 +332,12 @@ console.log(defineComponent({
 			},
 			_exposed: [
 				each(Clause("for p in portList if p.expose"), {
-					port: cue("p.port"),
-					targetPort: cue("p.targetPort"),
-					name: cue("p.name"),
-					protocol: cue("p.protocol"),
-					[If(cue("p.nodePort").isSet())]: {
-						nodePort: cue("p.nodePort"),
+					port: p_.port,
+					targetPort: p_.targetPort,
+					name: p_.name,
+					protocol: p_.protocol,
+					[If(p_.nodePort.isSet())]: {
+						nodePort: p_.nodePort,
 					},
 				}),
 			],
@@ -556,16 +568,16 @@ console.log(defineComponent({
 		// #ReplicaHealth is the health of a Deployment or StatefulSet.
 		"#ReplicaHealth": all(statusSchema, {
 			[Let("out")]: ctx.output,
-			[Let("ready")]: cue("[if out.status.readyReplicas != _|_ {out.status.readyReplicas}, 0][0]"),
-			[Let("updated")]: cue("[if out.status.updatedReplicas != _|_ {out.status.updatedReplicas}, 0][0]"),
-			[Let("replicas")]: cue("[if out.status.replicas != _|_ {out.status.replicas}, 0][0]"),
-			[Let("observed")]: cue("[if out.status.observedGeneration != _|_ {out.status.observedGeneration}, 0][0]"),
-			[Let("disabled")]: cue("out.metadata.annotations[\"app.oam.dev/disable-health-check\"]").isSet(),
-			[If(cue("disabled"))]: {
+			[Let("ready")]: orElse(out.status.readyReplicas, 0),
+			[Let("updated")]: orElse(out.status.updatedReplicas, 0),
+			[Let("replicas")]: orElse(out.status.replicas, 0),
+			[Let("observed")]: orElse(out.status.observedGeneration, 0),
+			[Let("disabled")]: out.metadata.annotations["app.oam.dev/disable-health-check"].isSet(),
+			[If(disabled)]: {
 				healthy: true,
 			},
-			[If(not(cue("disabled")))]: {
-				healthy: and(and(and(eq(cue("out.spec.replicas"), cue("ready")), eq(cue("out.spec.replicas"), cue("updated"))), eq(cue("out.spec.replicas"), cue("replicas"))), cue("(observed \u003e= out.metadata.generation)")),
+			[If(not(disabled))]: {
+				healthy: and(and(and(eq(out.spec.replicas, ready), eq(out.spec.replicas, updated)), eq(out.spec.replicas, replicas)), cue("(observed \u003e= out.metadata.generation)")),
 			},
 			message: cue("\"Ready:\\(ready)/\\(out.spec.replicas)\""),
 		}),

@@ -24,6 +24,8 @@ import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 func InitContainer() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
+	PodTrait := sdk.Local("PodTrait")
+	mount := sdk.Local("mount")
 	return sdk.TraitDefinition{
 		Name:    "init-container",
 		Imports: []string{"list"},
@@ -66,7 +68,7 @@ func InitContainer() ([]byte, error) {
 				}},
 			}},
 			// A trait adding a container of its own to the pod, called a #kind container.
-			{sdk.Let("AddsContainer"), sdk.All(sdk.Raw("PodTrait"), sdk.Obj{
+			{sdk.Let("AddsContainer"), sdk.All(PodTrait, sdk.Obj{
 				{"#kind", sdk.StringType},
 				{"params", sdk.Obj{
 					{"name", sdk.Obj{
@@ -150,7 +152,7 @@ func InitContainer() ([]byte, error) {
 								{sdk.Doc("volumeMounts"), "+patchKey=name"},
 								{"volumeMounts", sdk.Arr{
 									sdk.Obj{
-										{"name", sdk.Raw("mount")},
+										{"name", mount},
 										{"mountPath", sdk.P("appMountPath")},
 									},
 								}},
@@ -163,7 +165,7 @@ func InitContainer() ([]byte, error) {
 						{sdk.Doc("volumes"), "+patchKey=name"},
 						{"volumes", sdk.Arr{
 							sdk.Obj{
-								{"name", sdk.Raw("mount")},
+								{"name", mount},
 								{"emptyDir", sdk.Obj{}},
 							},
 						}},

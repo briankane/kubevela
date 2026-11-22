@@ -4,6 +4,10 @@ package ported
 import io.kubevela.definitions.*
 import io.kubevela.definitions.providers.*
 
+private val hostPaths = local("hostPaths")
+private val secrets = local("secrets")
+private val v_ = local("v")
+
 /** velaCli publishes vela-cli. */
 fun velaCli(): String = defineWorkflowStep(
 	name = "vela-cli",
@@ -57,34 +61,34 @@ fun velaCli(): String = defineWorkflowStep(
 		Let("secrets") to cue("[if params.storage.value != _|_ if params.storage.value.secret != _|_ for v in params.storage.value.secret {v}]"),
 		Let("hostPaths") to cue("[if params.storage.value != _|_ if params.storage.value.hostPath != _|_ for v in params.storage.value.hostPath {v}]"),
 		"mountsArray" to arr(
-			each(For("v", cue("secrets")), obj(
+			each(For("v", secrets), obj(
 				"name" to cue("\"secret-\" + v.name"),
-				"mountPath" to cue("v.mountPath"),
-				If(cue("v.subPath").isSet()) to obj(
-					"subPath" to cue("v.subPath"),
+				"mountPath" to v_["mountPath"],
+				If(v_["subPath"].isSet()) to obj(
+					"subPath" to v_["subPath"],
 				),
 			)),
-			each(For("v", cue("hostPaths")), obj(
+			each(For("v", hostPaths), obj(
 				"name" to cue("\"hostpath-\" + v.name"),
-				"mountPath" to cue("v.mountPath"),
+				"mountPath" to v_["mountPath"],
 			)),
 		),
 		"volumesList" to arr(
-			each(For("v", cue("secrets")), obj(
+			each(For("v", secrets), obj(
 				"name" to cue("\"secret-\" + v.name"),
 				"secret" to obj(
-					"defaultMode" to cue("v.defaultMode"),
-					"secretName" to cue("v.secretName"),
-					If(cue("v.items").isSet()) to obj(
-						"items" to cue("v.items"),
+					"defaultMode" to v_["defaultMode"],
+					"secretName" to v_["secretName"],
+					If(v_["items"].isSet()) to obj(
+						"items" to v_["items"],
 					),
 				),
 			)),
-			each(For("v", cue("hostPaths")), obj(
+			each(For("v", hostPaths), obj(
 				"name" to cue("\"hostpath-\" + v.name"),
 				"hostPath" to obj(
-					"path" to cue("v.path"),
-					"type" to cue("v.type"),
+					"path" to v_["path"],
+					"type" to v_["type"],
 				),
 			)),
 		),

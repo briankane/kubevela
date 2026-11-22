@@ -1,12 +1,23 @@
 """daemon, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
 from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, bool_type, call, component_schema,
-                                     context, cue, decl, each, enum_type, eq, int_type, list_type, ne, not_, or_,
+                                     context, cue, decl, each, enum_type, eq, int_type, list_type, local, ne, not_, or_,
                                      or_else, param_refs, params_schema, raw_param, string_type)
 from vela_definitions.roles import define_component
 
 p = param_refs()
 ctx = context()
+current = local("current")
+desired = local("desired")
+legacy = local("legacy")
+mounts = local("mounts")
+out = local("out")
+p_ = local("p")
+podVolumes = local("podVolumes")
+portList = local("portList")
+ready = local("ready")
+updated = local("updated")
+v = local("v")
 
 print(define_component(
 	"daemon",
@@ -18,56 +29,56 @@ print(define_component(
 			Let("vm"): p.volumeMounts,
 			Let("mounts"): [
 				each(Clause("for kind in [\"pvc\", \"configMap\", \"secret\", \"emptyDir\", \"hostPath\"] if vm != _|_ if vm[kind] != _|_ for v in vm[kind]"), {
-					"mountPath": cue("v.mountPath"),
-					If(cue("v.subPath").is_set()): {
-						"subPath": cue("v.subPath"),
+					"mountPath": v.mountPath,
+					If(v.subPath.is_set()): {
+						"subPath": v.subPath,
 					},
-					If(cue("v.readOnly").is_set()): {
-						"readOnly": cue("v.readOnly"),
+					If(v.readOnly.is_set()): {
+						"readOnly": v.readOnly,
 					},
-					If(cue("v.mountPropagation").is_set()): {
-						"mountPropagation": cue("v.mountPropagation"),
+					If(v.mountPropagation.is_set()): {
+						"mountPropagation": v.mountPropagation,
 					},
-					"name": cue("v.name"),
+					"name": v.name,
 				}),
 			],
 			Let("volumesList"): [
 				each(Clause("if vm != _|_ if vm.pvc != _|_ for v in vm.pvc"), {
-					"name": cue("v.name"),
+					"name": v.name,
 					"persistentVolumeClaim": {
-						"claimName": cue("v.claimName"),
+						"claimName": v.claimName,
 					},
 				}),
 				each(Clause("if vm != _|_ if vm.configMap != _|_ for v in vm.configMap"), {
-					"name": cue("v.name"),
+					"name": v.name,
 					"configMap": {
-						"defaultMode": cue("v.defaultMode"),
-						"name": cue("v.cmName"),
-						If(cue("v.items").is_set()): {
-							"items": cue("v.items"),
+						"defaultMode": v.defaultMode,
+						"name": v.cmName,
+						If(v.items.is_set()): {
+							"items": v.items,
 						},
 					},
 				}),
 				each(Clause("if vm != _|_ if vm.secret != _|_ for v in vm.secret"), {
-					"name": cue("v.name"),
+					"name": v.name,
 					"secret": {
-						"defaultMode": cue("v.defaultMode"),
-						"secretName": cue("v.secretName"),
-						If(cue("v.items").is_set()): {
-							"items": cue("v.items"),
+						"defaultMode": v.defaultMode,
+						"secretName": v.secretName,
+						If(v.items.is_set()): {
+							"items": v.items,
 						},
 					},
 				}),
 				each(Clause("if vm != _|_ if vm.emptyDir != _|_ for v in vm.emptyDir"), {
-					"name": cue("v.name"),
+					"name": v.name,
 					"emptyDir": {
-						"medium": cue("v.medium"),
+						"medium": v.medium,
 					},
 				}),
 				each(Clause("if vm != _|_ if vm.hostPath != _|_ for v in vm.hostPath"), {
-					"name": cue("v.name"),
+					"name": v.name,
 					"hostPath": {
-						"path": cue("v.path"),
+						"path": v.path,
 					},
 				}),
 			],
@@ -123,16 +134,16 @@ print(define_component(
 									},
 								},
 							},
-							If(cue("legacy")): {
+							If(legacy): {
 								"volumeMounts": [
 									each(For("v", p.volumes), {
-										"mountPath": cue("v.mountPath"),
-										"name": cue("v.name"),
+										"mountPath": v.mountPath,
+										"name": v.name,
 									}),
 								],
 							},
 							If(p.volumeMounts.is_set()): {
-								"volumeMounts": cue("mounts"),
+								"volumeMounts": mounts,
 							},
 							If(p.livenessProbe.is_set()): {
 								"livenessProbe": p.livenessProbe,
@@ -145,47 +156,47 @@ print(define_component(
 					If(p.imagePullSecrets.is_set()): {
 						"imagePullSecrets": [
 							each(For("v", p.imagePullSecrets), {
-								"name": cue("v"),
+								"name": v,
 							}),
 						],
 					},
-					If(cue("legacy")): {
+					If(legacy): {
 						"volumes": [
 							each(For("v", p.volumes), {
-								"name": cue("v.name"),
-								If(eq(cue("v.type"), "pvc")): {
+								"name": v.name,
+								If(eq(v.type, "pvc")): {
 									"persistentVolumeClaim": {
-										"claimName": cue("v.claimName"),
+										"claimName": v.claimName,
 									},
 								},
-								If(eq(cue("v.type"), "configMap")): {
+								If(eq(v.type, "configMap")): {
 									"configMap": {
-										"defaultMode": cue("v.defaultMode"),
-										"name": cue("v.cmName"),
-										If(cue("v.items").is_set()): {
-											"items": cue("v.items"),
+										"defaultMode": v.defaultMode,
+										"name": v.cmName,
+										If(v.items.is_set()): {
+											"items": v.items,
 										},
 									},
 								},
-								If(eq(cue("v.type"), "secret")): {
+								If(eq(v.type, "secret")): {
 									"secret": {
-										"defaultMode": cue("v.defaultMode"),
-										"secretName": cue("v.secretName"),
-										If(cue("v.items").is_set()): {
-											"items": cue("v.items"),
+										"defaultMode": v.defaultMode,
+										"secretName": v.secretName,
+										If(v.items.is_set()): {
+											"items": v.items,
 										},
 									},
 								},
-								If(eq(cue("v.type"), "emptyDir")): {
+								If(eq(v.type, "emptyDir")): {
 									"emptyDir": {
-										"medium": cue("v.medium"),
+										"medium": v.medium,
 									},
 								},
 							}),
 						],
 					},
 					If(p.volumeMounts.is_set()): {
-						"volumes": cue("podVolumes"),
+						"volumes": podVolumes,
 					},
 				},
 			},
@@ -481,10 +492,10 @@ print(define_component(
 		"#expose": "webserviceExpose",
 		Let("portList"): [
 			each(Clause("if params.ports.value != _|_ for v in params.ports.value"), {
-				"port": cue("v.port"),
-				"expose": cue("v.expose"),
-				"protocol": cue("v.protocol"),
-				"name": cue("[if v.name != _|_ {v.name}, \"port-\" + strconv.FormatInt(v.port, 10)][0]"),
+				"port": v.port,
+				"expose": v.expose,
+				"protocol": v.protocol,
+				"name": or_else(v.name, cue("\"port-\" + strconv.FormatInt(v.port, 10)")),
 			}),
 		],
 		"_pod": {
@@ -493,10 +504,10 @@ print(define_component(
 					{
 						If(p.ports.is_set()): {
 							"ports": [
-								each(For("p", cue("portList")), {
-									"containerPort": cue("p.port"),
-									"protocol": cue("p.protocol"),
-									"name": cue("p.name"),
+								each(For("p", portList), {
+									"containerPort": p_.port,
+									"protocol": p_.protocol,
+									"name": p_.name,
 								}),
 							],
 						},
@@ -506,10 +517,10 @@ print(define_component(
 		},
 		"_exposed": [
 			each(Clause("for p in portList if p.expose"), {
-				"port": cue("p.port"),
-				"targetPort": cue("p.port"),
-				"protocol": cue("p.protocol"),
-				"name": cue("p.name"),
+				"port": p_.port,
+				"targetPort": p_.port,
+				"protocol": p_.protocol,
+				"name": p_.name,
 			}),
 		],
 	},
@@ -535,12 +546,12 @@ print(define_component(
 	}),
 	status={
 		Let("out"): ctx.output,
-		Let("ready"): cue("[if out.status.numberReady != _|_ {out.status.numberReady}, 0][0]"),
-		Let("desired"): cue("[if out.status.desiredNumberScheduled != _|_ {out.status.desiredNumberScheduled}, 0][0]"),
-		Let("current"): cue("[if out.status.currentNumberScheduled != _|_ {out.status.currentNumberScheduled}, 0][0]"),
-		Let("updated"): cue("[if out.status.updatedNumberScheduled != _|_ {out.status.updatedNumberScheduled}, 0][0]"),
-		Let("observed"): cue("[if out.status.observedGeneration != _|_ {out.status.observedGeneration}, 0][0]"),
-		"healthy": and_(and_(and_(eq(cue("desired"), cue("ready")), eq(cue("desired"), cue("updated"))), eq(cue("desired"), cue("current"))), cue("(observed \u003e= out.metadata.generation)")),
+		Let("ready"): or_else(out.status.numberReady, 0),
+		Let("desired"): or_else(out.status.desiredNumberScheduled, 0),
+		Let("current"): or_else(out.status.currentNumberScheduled, 0),
+		Let("updated"): or_else(out.status.updatedNumberScheduled, 0),
+		Let("observed"): or_else(out.status.observedGeneration, 0),
+		"healthy": and_(and_(and_(eq(desired, ready), eq(desired, updated)), eq(desired, current)), cue("(observed \u003e= out.metadata.generation)")),
 		"message": cue("\"Ready:\\(ready)/\\(desired)\""),
 	},
 ))

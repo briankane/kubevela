@@ -4,6 +4,9 @@ use vela_definitions::providers::*;
 
 /// build_push_image publishes build-push-image.
 pub fn build_push_image() -> String {
+	let build = local("build");
+	let creds = local("creds");
+	let pod = local("pod");
 	WorkflowStepDefinition {
 		name: "build-push-image",
 		imports: vec!["strings", "vela/builtin", "vela/kube", "vela/util"],
@@ -48,12 +51,12 @@ pub fn build_push_image() -> String {
 			Let("creds") => p("credentials"),
 			Let("pod") => cue("\"\\(context.name)-\\(context.stepSessionID)-kaniko\""),
 			"url" => obj! {
-				If(cue("build.git").is_set()) => obj! {
+				If(build.get("git").is_set()) => obj! {
 					"address" => cue("strings.TrimPrefix(build.git, \"git://\")"),
 					"value" => cue("\"git://\\(address)#refs/heads/\\(build.branch)\""),
 				},
-				If(not(cue("build.git").is_set())) => obj! {
-					"value" => cue("build"),
+				If(not(build.get("git").is_set())) => obj! {
+					"value" => build.clone(),
 				},
 			},
 			"kaniko" => call(KUBE_APPLY, KubeApplyParams {
@@ -61,7 +64,7 @@ pub fn build_push_image() -> String {
 					"apiVersion" => "v1",
 					"kind" => "Pod",
 					"metadata" => obj! {
-						"name" => cue("pod"),
+						"name" => pod.clone(),
 						"namespace" => ctx().get("namespace"),
 					},
 					"spec" => obj! {
@@ -85,7 +88,7 @@ pub fn build_push_image() -> String {
 									"volumeMounts" => arr![
 										obj! {
 											"mountPath" => "/kaniko/.docker/",
-											"name" => cue("creds.image.name"),
+											"name" => creds.get("image").get("name"),
 										},
 									],
 								},
@@ -95,8 +98,8 @@ pub fn build_push_image() -> String {
 											"name" => "GIT_TOKEN",
 											"valueFrom" => obj! {
 												"secretKeyRef" => obj! {
-													"key" => cue("creds.git.key"),
-													"name" => cue("creds.git.name"),
+													"key" => creds.get("git").get("key"),
+													"name" => creds.get("git").get("name"),
 												},
 											},
 										},
@@ -107,16 +110,16 @@ pub fn build_push_image() -> String {
 						Clause("if creds != _|_ if creds.image != _|_") => obj! {
 							"volumes" => arr![
 								obj! {
-									"name" => cue("creds.image.name"),
+									"name" => creds.get("image").get("name"),
 									"secret" => obj! {
 										"defaultMode" => 420,
 										"items" => arr![
 											obj! {
-												"key" => cue("creds.image.key"),
+												"key" => creds.get("image").get("key"),
 												"path" => "config.json",
 											},
 										],
-										"secretName" => cue("creds.image.name"),
+										"secretName" => creds.get("image").get("name"),
 									},
 								},
 							],
@@ -130,7 +133,7 @@ pub fn build_push_image() -> String {
 				source: as_val(obj! {
 					"resources" => arr![
 						obj! {
-							"name" => cue("pod"),
+							"name" => pod.clone(),
 							"namespace" => ctx().get("namespace"),
 						},
 					],
@@ -142,7 +145,7 @@ pub fn build_push_image() -> String {
 					"apiVersion" => "v1",
 					"kind" => "Pod",
 					"metadata" => obj! {
-						"name" => cue("pod"),
+						"name" => pod.clone(),
 						"namespace" => ctx().get("namespace"),
 					},
 				}),

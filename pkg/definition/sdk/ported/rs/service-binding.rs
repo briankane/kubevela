@@ -3,6 +3,8 @@ use vela_definitions::*;
 
 /// service_binding publishes service-binding.
 pub fn service_binding() -> String {
+	let envName = local("envName");
+	let v = local("v");
 	TraitDefinition {
 		name: "service-binding",
 		description: "Binding secrets of cloud resources to component env. This definition is DEPRECATED, please use 'storage' instead.".into(),
@@ -34,10 +36,10 @@ pub fn service_binding() -> String {
 								Doc("env") => "+patchKey=name",
 								"env" => arr![
 									each(For("envName, v", p("envMappings")), obj! {
-										"name" => cue("envName"),
+										"name" => envName.clone(),
 										"valueFrom" => obj! {
 											"secretKeyRef" => obj! {
-												"name" => cue("v.secret"),
+												"name" => v.get("secret"),
 												"key" => cue("*v.key | envName"),
 											},
 										},

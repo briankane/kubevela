@@ -1,9 +1,14 @@
 // resource, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, listType, ne, not, or, paramRefs, rawParam, stringType, t, traitSchema } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, listType, local, ne, not, or, paramRefs, rawParam, stringType, t, traitSchema } from "../../ts/typed";
 import { defineTrait } from "../../ts/roles";
 
 const p = paramRefs();
 const ctx = context();
+const c = local("c");
+const content = local("content");
+const lim = local("lim");
+const m = local("m");
+const req = local("req");
 
 console.log(defineTrait({
 	name: "resource",
@@ -29,30 +34,30 @@ console.log(defineTrait({
 		[Let("lim")]: p.limits,
 		[Let("both")]: {
 			resources: {
-				[If(and(and(and(cue("c").isSet(), cue("m").isSet()), not(cue("req").isSet())), not(cue("lim").isSet())))]: {
+				[If(and(and(and(c.isSet(), m.isSet()), not(req.isSet())), not(lim.isSet())))]: {
 					[Doc("requests")]: "+patchStrategy=retainKeys",
 					requests: {
-						cpu: cue("c"),
-						memory: cue("m"),
+						cpu: c,
+						memory: m,
 					},
 					[Doc("limits")]: "+patchStrategy=retainKeys",
 					limits: {
-						cpu: cue("c"),
-						memory: cue("m"),
+						cpu: c,
+						memory: m,
 					},
 				},
-				[If(cue("req").isSet())]: {
+				[If(req.isSet())]: {
 					[Doc("requests")]: "+patchStrategy=retainKeys",
 					requests: {
-						cpu: cue("req.cpu"),
-						memory: cue("req.memory"),
+						cpu: req.cpu,
+						memory: req.memory,
 					},
 				},
-				[If(cue("lim").isSet())]: {
+				[If(lim.isSet())]: {
 					[Doc("limits")]: "+patchStrategy=retainKeys",
 					limits: {
-						cpu: cue("lim.cpu"),
-						memory: cue("lim.memory"),
+						cpu: lim.cpu,
+						memory: lim.memory,
 					},
 				},
 			},
@@ -61,16 +66,16 @@ console.log(defineTrait({
 		// the other. It is a patch of its own because CUE carries a field's
 		// patch-strategy comment from every branch that declares it, taken or not,
 		// and retainKeys would drop the other.
-		[Let("onlyOne")]: and(and(ne(cue("c").isSet(), cue("m").isSet()), not(cue("req").isSet())), not(cue("lim").isSet())),
+		[Let("onlyOne")]: and(and(ne(c.isSet(), m.isSet()), not(req.isSet())), not(lim.isSet())),
 		// retainKeys on a scalar replaces it in place, where a plain patch would conflict.
 		[Let("one")]: {
-			[If(cue("c").isSet())]: {
+			[If(c.isSet())]: {
 				[Doc("cpu")]: "+patchStrategy=retainKeys",
-				cpu: cue("c"),
+				cpu: c,
 			},
-			[If(cue("m").isSet())]: {
+			[If(m.isSet())]: {
 				[Doc("memory")]: "+patchStrategy=retainKeys",
-				memory: cue("m"),
+				memory: m,
 			},
 		},
 		[Let("content")]: cue("[if onlyOne {{resources: {requests: one, limits: one}}}, if !onlyOne {both}][0]"),
@@ -108,7 +113,7 @@ console.log(defineTrait({
 					spec: {
 						[Doc("containers")]: "+patchKey=name",
 						containers: [
-							cue("content"),
+							content,
 						],
 					},
 				},
@@ -122,7 +127,7 @@ console.log(defineTrait({
 							spec: {
 								[Doc("containers")]: "+patchKey=name",
 								containers: [
-									cue("content"),
+									content,
 								],
 							},
 						},

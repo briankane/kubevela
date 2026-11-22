@@ -303,3 +303,6 @@ fun orElse(v: Any?, d: Any?): Ref<Nothing> {
     val src = cueOf(v)
     return Ref("[if $src != _|_ {$src}, " + cueOf(d) + "][0]")
 }
+
+/** local reads the let or for variable name. */
+fun local(name: String): Ref<Nothing> = Ref(name)

@@ -3,6 +3,9 @@ use vela_definitions::*;
 
 /// helmchart publishes helmchart.
 pub fn helmchart() -> String {
+	let opts = local("opts");
+	let rel = local("rel");
+	let velaContext = local("velaContext");
 	ComponentDefinition {
 		name: "helmchart",
 		imports: vec!["vela/helm"],
@@ -41,16 +44,16 @@ pub fn helmchart() -> String {
 			"_rendered" => all!(cue("helm.#Render"), obj! {
 				"$params" => obj! {
 					"chart" => p("chart"),
-					"release" => cue("rel"),
+					"release" => rel.clone(),
 					If(p("values").is_set()) => obj! {
 						"values" => p("values"),
 					},
 					If(p("valuesFrom").is_set()) => obj! {
 						"valuesFrom" => p("valuesFrom"),
 					},
-					"options" => cue("opts"),
+					"options" => opts.clone(),
 					// The ownership context the provider labels the resources with.
-					"context" => cue("velaContext"),
+					"context" => velaContext.clone(),
 				},
 			}),
 		},
@@ -209,7 +212,7 @@ pub fn helmchart() -> String {
 				"kind" => "ConfigMap",
 				"metadata" => obj! {
 					"name" => cue("\"\\(rel.name)-helm-release\""),
-					"namespace" => cue("rel.namespace"),
+					"namespace" => rel.get("namespace"),
 					"labels" => obj! {
 						"app.oam.dev/name" => ctx().get("appName"),
 						"app.oam.dev/namespace" => ctx().get("namespace"),
@@ -224,8 +227,8 @@ pub fn helmchart() -> String {
 				},
 				"data" => obj! {
 					"chartSource" => p("chart").get("source"),
-					"releaseName" => cue("rel.name"),
-					"releaseNamespace" => cue("rel.namespace"),
+					"releaseName" => rel.get("name"),
+					"releaseNamespace" => rel.get("namespace"),
 					If(p("chart").get("repoURL").is_set()) => obj! {
 						"repoURL" => p("chart").get("repoURL"),
 					},

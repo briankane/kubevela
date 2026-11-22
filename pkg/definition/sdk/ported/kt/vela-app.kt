@@ -4,6 +4,8 @@ package ported
 import io.kubevela.definitions.*
 import io.kubevela.definitions.source.*
 
+private val s = local("s")
+
 /** velaApp publishes vela-app. */
 fun velaApp(): String = defineSource(
 	name = "vela-app",
@@ -81,9 +83,9 @@ fun velaApp(): String = defineSource(
 		"_services" to cue("*_status.services | []"),
 		"_placed" to arr(
 			each(For("s", cue("_services")), obj(
-				"name" to cue("s.name"),
+				"name" to s["name"],
 				"cluster" to cue("(#ClusterOf & {#service: s}).out"),
-				"healthy" to cue("s.healthy"),
+				"healthy" to s["healthy"],
 				"message" to cue("*s.message | \"\""),
 				"namespace" to cue("*s.namespace | \"\""),
 			)),

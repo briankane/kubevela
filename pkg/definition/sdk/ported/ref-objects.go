@@ -24,6 +24,7 @@ import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 func RefObjects() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
+	out := sdk.Local("out")
 	return sdk.ComponentDefinition{
 		Name: "ref-objects",
 		Helpers: sdk.Obj{
@@ -77,11 +78,11 @@ func RefObjects() ([]byte, error) {
 		// A Deployment reports its replicas; anything else is healthy as it stands.
 		Status: sdk.Obj{
 			{sdk.Let("out"), ctx.Get("output")},
-			{sdk.Let("deployment"), sdk.And(sdk.Eq(sdk.Raw("out.apiVersion"), "apps/v1"), sdk.Eq(sdk.Raw("out.kind"), "Deployment"))},
-			{sdk.Let("ready"), sdk.Raw("[if out.status.readyReplicas != _|_ {out.status.readyReplicas}, 0][0]")},
-			{sdk.Let("updated"), sdk.Raw("[if out.status.updatedReplicas != _|_ {out.status.updatedReplicas}, 0][0]")},
-			{sdk.Let("replicas"), sdk.Raw("[if out.status.replicas != _|_ {out.status.replicas}, 0][0]")},
-			{sdk.Let("observed"), sdk.Raw("[if out.status.observedGeneration != _|_ {out.status.observedGeneration}, 0][0]")},
+			{sdk.Let("deployment"), sdk.And(sdk.Eq(out.Get("apiVersion"), "apps/v1"), sdk.Eq(out.Get("kind"), "Deployment"))},
+			{sdk.Let("ready"), sdk.OrElse(out.Get("status").Get("readyReplicas"), 0)},
+			{sdk.Let("updated"), sdk.OrElse(out.Get("status").Get("updatedReplicas"), 0)},
+			{sdk.Let("replicas"), sdk.OrElse(out.Get("status").Get("replicas"), 0)},
+			{sdk.Let("observed"), sdk.OrElse(out.Get("status").Get("observedGeneration"), 0)},
 			{"healthy", sdk.Raw(`[
 	if deployment {out.spec.replicas == ready && out.spec.replicas == updated && out.spec.replicas == replicas && observed >= out.metadata.generation},
 	true,

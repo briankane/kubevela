@@ -24,6 +24,8 @@ import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 func PureIngress() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
+	k := sdk.Local("k")
+	v := sdk.Local("v")
 	return sdk.TraitDefinition{
 		Name: "pure-ingress",
 		Helpers: sdk.Obj{
@@ -89,13 +91,13 @@ func PureIngress() ([]byte, error) {
 								{"http", sdk.Obj{
 									{"paths", sdk.Arr{
 										sdk.Each(sdk.For("k, v", sdk.P("http")), sdk.Obj{
-											{"path", sdk.Raw("k")},
+											{"path", k},
 											{sdk.If(sdk.Not(sdk.Raw("#Legacy"))), sdk.Obj{
 												{"pathType", "ImplementationSpecific"},
 											}},
 											{"backend", sdk.All(sdk.Raw("#Backend"), sdk.Obj{
 												{"#service", ctx.Get("name")},
-												{"#port", sdk.Raw("v")},
+												{"#port", v},
 											})},
 										}),
 									}},

@@ -53,7 +53,8 @@ type (
 		clause gField
 		val    gNode
 	}
-	// gRef reads params.<name>.value or context, then path.
+	// gRef reads params.<name>.value, context, or the let or for variable
+	// name, then path.
 	gRef struct {
 		root string
 		name string
@@ -153,7 +154,7 @@ func readSDKDef(src string, bindings Bindings) (*sdkDef, error) {
 	if d.kind, _, err = roleMarkers(role); err != nil {
 		return nil, err
 	}
-	c := &converter{alias: alias, imports: aliases, bind: bindings[roleSet(d.kind)]}
+	c := &converter{scope: map[string]int{}, alias: alias, imports: aliases, bind: bindings[roleSet(d.kind)]}
 	if len(rest) > 0 {
 		if o, ok := c.object(&ast.StructLit{Elts: rest}, false); ok {
 			d.helpers = o
@@ -202,6 +203,7 @@ func conjuncts(e ast.Expr) []ast.Expr {
 }
 
 type converter struct {
+	scope   map[string]int // the let and for variables in scope
 	alias   string
 	imports map[string]string              // import path by the name the file uses
 	bind    map[string]map[string]*genType // what each package function takes
@@ -345,7 +347,7 @@ func (c *converter) value(e ast.Expr) gNode {
 			}
 		}
 	}
-	if r, ok := refOf(e); ok {
+	if r, ok := c.refOf(e); ok {
 		return r
 	}
 	return c.raw(e)
@@ -467,8 +469,8 @@ func isLit(n gNode) bool {
 var opNames = map[string]bool{"default": true, "eq": true, "ne": true, "isSet": true, "map": true, "gt": true,
 	"ge": true, "lt": true, "le": true, "and": true, "or": true, "not": true, "toJSON": true, "$cue": true}
 
-// refOf reads params.<name>.value... or context... .
-func refOf(e ast.Expr) (gRef, bool) {
+// refOf reads params.<name>.value..., context... or a variable in scope.
+func (c *converter) refOf(e ast.Expr) (gRef, bool) {
 	var path []string
 	for {
 		switch x := e.(type) {
@@ -499,6 +501,8 @@ func refOf(e ast.Expr) (gRef, bool) {
 				return gRef{root: "context", path: path}, true
 			case x.Name == "params" && len(path) >= 2 && path[1] == "value":
 				return gRef{root: "params", name: path[0], path: path[2:]}, true
+			case c.scope[x.Name] > 0:
+				return gRef{root: "local", name: x.Name, path: path}, true
 			}
 		}
 		return gRef{}, false
@@ -516,11 +520,14 @@ func (c *converter) list(l *ast.ListLit) (gList, bool) {
 			if !ok {
 				return gList{}, false
 			}
+			unbind := c.enter(clauseVars(x.Clauses))
 			cl, ok := c.clause(x.Clauses)
 			if !ok {
+				unbind()
 				return gList{}, false
 			}
 			o, ok := c.object(s, false)
+			unbind()
 			if !ok {
 				return gList{}, false
 			}
@@ -562,6 +569,13 @@ func (c *converter) clause(clauses []ast.Clause) (gField, bool) {
 }
 
 func (c *converter) object(s *ast.StructLit, top bool) (gObj, bool) {
+	var lets []string
+	for _, e := range s.Elts {
+		if l, ok := e.(*ast.LetClause); ok {
+			lets = append(lets, l.Ident.Name)
+		}
+	}
+	defer c.enter(lets)()
 	var fields []gField
 	for _, e := range s.Elts {
 		switch x := e.(type) {
@@ -599,11 +613,14 @@ func (c *converter) object(s *ast.StructLit, top bool) (gObj, bool) {
 			if !ok {
 				return gObj{}, false
 			}
+			unbind := c.enter(clauseVars(x.Clauses))
 			f, ok := c.clause(x.Clauses)
 			if !ok {
+				unbind()
 				return gObj{}, false
 			}
 			o, ok := c.object(s, false)
+			unbind()
 			if !ok {
 				return gObj{}, false
 			}
@@ -614,6 +631,35 @@ func (c *converter) object(s *ast.StructLit, top bool) (gObj, bool) {
 		}
 	}
 	return gObj{merge(fields)}, true
+}
+
+// enter puts names in scope until the returned func is called.
+func (c *converter) enter(names []string) func() {
+	for _, n := range names {
+		c.scope[n]++
+	}
+	return func() {
+		for _, n := range names {
+			c.scope[n]--
+		}
+	}
+}
+
+// clauseVars are the variables a comprehension's clauses bind.
+func clauseVars(clauses []ast.Clause) []string {
+	var out []string
+	for _, cl := range clauses {
+		switch x := cl.(type) {
+		case *ast.ForClause:
+			if x.Key != nil {
+				out = append(out, x.Key.Name)
+			}
+			out = append(out, x.Value.Name)
+		case *ast.LetClause:
+			out = append(out, x.Ident.Name)
+		}
+	}
+	return out
 }
 
 func plainLabel(l ast.Label) (string, bool) {

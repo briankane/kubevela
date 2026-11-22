@@ -24,6 +24,11 @@ import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 func ServiceAccount() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
+	account := sdk.Local("account")
+	cluster := sdk.Local("cluster")
+	clusterName := sdk.Local("clusterName")
+	namespaced := sdk.Local("namespaced")
+	p_ := sdk.Local("p")
 	return sdk.TraitDefinition{
 		Name: "service-account",
 		Helpers: sdk.Obj{
@@ -54,18 +59,18 @@ func ServiceAccount() ([]byte, error) {
 				}},
 				{"rules", sdk.Arr{
 					sdk.Each(sdk.For("p", sdk.Raw("#privileges")), sdk.Obj{
-						{"verbs", sdk.Raw("p.verbs")},
-						{sdk.If(sdk.Raw("p.apiGroups").IsSet()), sdk.Obj{
-							{"apiGroups", sdk.Raw("p.apiGroups")},
+						{"verbs", p_.Get("verbs")},
+						{sdk.If(p_.Get("apiGroups").IsSet()), sdk.Obj{
+							{"apiGroups", p_.Get("apiGroups")},
 						}},
-						{sdk.If(sdk.Raw("p.resources").IsSet()), sdk.Obj{
-							{"resources", sdk.Raw("p.resources")},
+						{sdk.If(p_.Get("resources").IsSet()), sdk.Obj{
+							{"resources", p_.Get("resources")},
 						}},
-						{sdk.If(sdk.Raw("p.resourceNames").IsSet()), sdk.Obj{
-							{"resourceNames", sdk.Raw("p.resourceNames")},
+						{sdk.If(p_.Get("resourceNames").IsSet()), sdk.Obj{
+							{"resourceNames", p_.Get("resourceNames")},
 						}},
-						{sdk.If(sdk.Raw("p.nonResourceURLs").IsSet()), sdk.Obj{
-							{"nonResourceURLs", sdk.Raw("p.nonResourceURLs")},
+						{sdk.If(p_.Get("nonResourceURLs").IsSet()), sdk.Obj{
+							{"nonResourceURLs", p_.Get("nonResourceURLs")},
 						}},
 					}),
 				}},
@@ -133,7 +138,7 @@ func ServiceAccount() ([]byte, error) {
 					{"apiVersion", "v1"},
 					{"kind", "ServiceAccount"},
 					{"metadata", sdk.Obj{
-						{"name", sdk.Raw("account")},
+						{"name", account},
 					}},
 				}},
 			}},
@@ -141,32 +146,32 @@ func ServiceAccount() ([]byte, error) {
 				{"when", sdk.Raw("len(cluster) > 0")},
 				{"resource", sdk.All(sdk.Raw("#Role"), sdk.Obj{
 					{"#kind", "ClusterRole"},
-					{"#name", sdk.Raw("clusterName")},
-					{"#privileges", sdk.Raw("cluster")},
+					{"#name", clusterName},
+					{"#privileges", cluster},
 				})},
 			}},
 			{"cluster-role-binding", sdk.Obj{
 				{"when", sdk.Raw("len(cluster) > 0")},
 				{"resource", sdk.All(sdk.Raw("#Binding"), sdk.Obj{
 					{"#kind", "ClusterRole"},
-					{"#name", sdk.Raw("clusterName")},
-					{"#account", sdk.Raw("account")},
+					{"#name", clusterName},
+					{"#account", account},
 				})},
 			}},
 			{"role", sdk.Obj{
 				{"when", sdk.Raw("len(namespaced) > 0")},
 				{"resource", sdk.All(sdk.Raw("#Role"), sdk.Obj{
 					{"#kind", "Role"},
-					{"#name", sdk.Raw("account")},
-					{"#privileges", sdk.Raw("namespaced")},
+					{"#name", account},
+					{"#privileges", namespaced},
 				})},
 			}},
 			{"role-binding", sdk.Obj{
 				{"when", sdk.Raw("len(namespaced) > 0")},
 				{"resource", sdk.All(sdk.Raw("#Binding"), sdk.Obj{
 					{"#kind", "Role"},
-					{"#name", sdk.Raw("account")},
-					{"#account", sdk.Raw("account")},
+					{"#name", account},
+					{"#account", account},
 				})},
 			}},
 		},

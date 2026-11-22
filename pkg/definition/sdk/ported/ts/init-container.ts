@@ -1,9 +1,11 @@
 // init-container, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, listType, ne, not, or, paramRefs, rawParam, stringType, t, traitSchema } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, listType, local, ne, not, or, paramRefs, rawParam, stringType, t, traitSchema } from "../../ts/typed";
 import { defineTrait } from "../../ts/roles";
 
 const p = paramRefs();
 const ctx = context();
+const PodTrait = local("PodTrait");
+const mount = local("mount");
 
 console.log(defineTrait({
 	name: "init-container",
@@ -47,7 +49,7 @@ console.log(defineTrait({
 			},
 		},
 		// A trait adding a container of its own to the pod, called a #kind container.
-		[Let("AddsContainer")]: all(cue("PodTrait"), {
+		[Let("AddsContainer")]: all(PodTrait, {
 			"#kind": stringType,
 			params: {
 				name: {
@@ -131,7 +133,7 @@ console.log(defineTrait({
 							[Doc("volumeMounts")]: "+patchKey=name",
 							volumeMounts: [
 								{
-									name: cue("mount"),
+									name: mount,
 									mountPath: p.appMountPath,
 								},
 							],
@@ -144,7 +146,7 @@ console.log(defineTrait({
 					[Doc("volumes")]: "+patchKey=name",
 					volumes: [
 						{
-							name: cue("mount"),
+							name: mount,
 							emptyDir: {},
 						},
 					],

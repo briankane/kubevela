@@ -1,9 +1,16 @@
 // worker, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, intType, Let, listType, ne, not, or, paramRefs, rawParam, stringType, t } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, intType, Let, listType, local, ne, not, or, orElse, paramRefs, rawParam, stringType, t } from "../../ts/typed";
 import { defineComponent } from "../../ts/roles";
 
 const p = paramRefs();
 const ctx = context();
+const deDupVolumesArray = local("deDupVolumesArray");
+const mountsArray = local("mountsArray");
+const out = local("out");
+const ready = local("ready");
+const replicas = local("replicas");
+const updated = local("updated");
+const v = local("v");
 
 console.log(defineComponent({
 	name: "worker",
@@ -271,11 +278,11 @@ console.log(defineComponent({
 	}),
 	status: {
 		[Let("out")]: ctx.output,
-		[Let("ready")]: cue("[if out.status.readyReplicas != _|_ {out.status.readyReplicas}, 0][0]"),
-		[Let("updated")]: cue("[if out.status.updatedReplicas != _|_ {out.status.updatedReplicas}, 0][0]"),
-		[Let("replicas")]: cue("[if out.status.replicas != _|_ {out.status.replicas}, 0][0]"),
-		[Let("observed")]: cue("[if out.status.observedGeneration != _|_ {out.status.observedGeneration}, 0][0]"),
-		healthy: and(and(and(eq(cue("out.spec.replicas"), cue("ready")), eq(cue("out.spec.replicas"), cue("updated"))), eq(cue("out.spec.replicas"), cue("replicas"))), cue("(observed \u003e= out.metadata.generation)")),
+		[Let("ready")]: orElse(out.status.readyReplicas, 0),
+		[Let("updated")]: orElse(out.status.updatedReplicas, 0),
+		[Let("replicas")]: orElse(out.status.replicas, 0),
+		[Let("observed")]: orElse(out.status.observedGeneration, 0),
+		healthy: and(and(and(eq(out.spec.replicas, ready), eq(out.spec.replicas, updated)), eq(out.spec.replicas, replicas)), cue("(observed \u003e= out.metadata.generation)")),
 		message: cue("\"Ready:\\(ready)/\\(out.spec.replicas)\""),
 	},
 	workload: {
@@ -338,7 +345,7 @@ console.log(defineComponent({
 	}}]`),
 								},
 								[If(p.volumeMounts.isSet())]: {
-									volumeMounts: cue("mountsArray"),
+									volumeMounts: mountsArray,
 								},
 								[If(p.livenessProbe.isSet())]: {
 									livenessProbe: p.livenessProbe,
@@ -351,7 +358,7 @@ console.log(defineComponent({
 						[If(p.imagePullSecrets.isSet())]: {
 							imagePullSecrets: [
 								each(For("v", p.imagePullSecrets), {
-									name: cue("v"),
+									name: v,
 								}),
 							],
 						},
@@ -387,7 +394,7 @@ console.log(defineComponent({
 }]`),
 						},
 						[If(p.volumeMounts.isSet())]: {
-							volumes: cue("deDupVolumesArray"),
+							volumes: deDupVolumesArray,
 						},
 					},
 				},

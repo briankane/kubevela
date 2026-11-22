@@ -1,11 +1,15 @@
 """task, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
 from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, each, eq,
-                                     int_type, list_type, ne, not_, or_, param_refs, raw_param, string_type)
+                                     int_type, list_type, local, ne, not_, or_, or_else, param_refs, raw_param,
+                                     string_type)
 from vela_definitions.roles import define_component
 
 p = param_refs()
 ctx = context()
+st = local("st")
+succeeded = local("succeeded")
+v = local("v")
 
 print(define_component(
 	"task",
@@ -119,10 +123,10 @@ print(define_component(
 	# Healthy once every parallel pod has succeeded.
 	status={
 		Let("st"): ctx.output.status,
-		Let("active"): cue("[if st.active != _|_ {st.active}, 0][0]"),
-		Let("failed"): cue("[if st.failed != _|_ {st.failed}, 0][0]"),
-		Let("succeeded"): cue("[if st.succeeded != _|_ {st.succeeded}, 0][0]"),
-		"healthy": eq(cue("succeeded"), ctx.output.spec.parallelism),
+		Let("active"): or_else(st.active, 0),
+		Let("failed"): or_else(st.failed, 0),
+		Let("succeeded"): or_else(st.succeeded, 0),
+		"healthy": eq(succeeded, ctx.output.spec.parallelism),
 		"message": cue("\"Active/Failed/Succeeded:\\(active)/\\(failed)/\\(succeeded)\""),
 	},
 	workload={
@@ -197,8 +201,8 @@ print(define_component(
 								If(p.volumes.is_set()): {
 									"volumeMounts": [
 										each(For("v", p.volumes), {
-											"mountPath": cue("v.mountPath"),
-											"name": cue("v.name"),
+											"mountPath": v.mountPath,
+											"name": v.name,
 										}),
 									],
 								},
@@ -207,33 +211,33 @@ print(define_component(
 						If(p.volumes.is_set()): {
 							"volumes": [
 								each(For("v", p.volumes), {
-									"name": cue("v.name"),
-									If(eq(cue("v.type"), "pvc")): {
+									"name": v.name,
+									If(eq(v.type, "pvc")): {
 										"persistentVolumeClaim": {
-											"claimName": cue("v.claimName"),
+											"claimName": v.claimName,
 										},
 									},
-									If(eq(cue("v.type"), "configMap")): {
+									If(eq(v.type, "configMap")): {
 										"configMap": {
-											"defaultMode": cue("v.defaultMode"),
-											"name": cue("v.cmName"),
-											If(cue("v.items").is_set()): {
-												"items": cue("v.items"),
+											"defaultMode": v.defaultMode,
+											"name": v.cmName,
+											If(v.items.is_set()): {
+												"items": v.items,
 											},
 										},
 									},
-									If(eq(cue("v.type"), "secret")): {
+									If(eq(v.type, "secret")): {
 										"secret": {
-											"defaultMode": cue("v.defaultMode"),
-											"secretName": cue("v.secretName"),
-											If(cue("v.items").is_set()): {
-												"items": cue("v.items"),
+											"defaultMode": v.defaultMode,
+											"secretName": v.secretName,
+											If(v.items.is_set()): {
+												"items": v.items,
 											},
 										},
 									},
-									If(eq(cue("v.type"), "emptyDir")): {
+									If(eq(v.type, "emptyDir")): {
 										"emptyDir": {
-											"medium": cue("v.medium"),
+											"medium": v.medium,
 										},
 									},
 								}),
@@ -242,7 +246,7 @@ print(define_component(
 						If(p.imagePullSecrets.is_set()): {
 							"imagePullSecrets": [
 								each(For("v", p.imagePullSecrets), {
-									"name": cue("v"),
+									"name": v,
 								}),
 							],
 						},

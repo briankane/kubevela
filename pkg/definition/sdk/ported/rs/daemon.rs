@@ -3,6 +3,17 @@ use vela_definitions::*;
 
 /// daemon publishes daemon.
 pub fn daemon() -> String {
+	let current = local("current");
+	let desired = local("desired");
+	let legacy = local("legacy");
+	let mounts = local("mounts");
+	let out = local("out");
+	let p_ = local("p");
+	let podVolumes = local("podVolumes");
+	let portList = local("portList");
+	let ready = local("ready");
+	let updated = local("updated");
+	let v = local("v");
 	ComponentDefinition {
 		name: "daemon",
 		imports: vec!["strconv", "vela/k8s"],
@@ -13,56 +24,56 @@ pub fn daemon() -> String {
 				Let("vm") => p("volumeMounts"),
 				Let("mounts") => arr![
 					each(Clause("for kind in [\"pvc\", \"configMap\", \"secret\", \"emptyDir\", \"hostPath\"] if vm != _|_ if vm[kind] != _|_ for v in vm[kind]"), obj! {
-						"mountPath" => cue("v.mountPath"),
-						If(cue("v.subPath").is_set()) => obj! {
-							"subPath" => cue("v.subPath"),
+						"mountPath" => v.get("mountPath"),
+						If(v.get("subPath").is_set()) => obj! {
+							"subPath" => v.get("subPath"),
 						},
-						If(cue("v.readOnly").is_set()) => obj! {
-							"readOnly" => cue("v.readOnly"),
+						If(v.get("readOnly").is_set()) => obj! {
+							"readOnly" => v.get("readOnly"),
 						},
-						If(cue("v.mountPropagation").is_set()) => obj! {
-							"mountPropagation" => cue("v.mountPropagation"),
+						If(v.get("mountPropagation").is_set()) => obj! {
+							"mountPropagation" => v.get("mountPropagation"),
 						},
-						"name" => cue("v.name"),
+						"name" => v.get("name"),
 					}),
 				],
 				Let("volumesList") => arr![
 					each(Clause("if vm != _|_ if vm.pvc != _|_ for v in vm.pvc"), obj! {
-						"name" => cue("v.name"),
+						"name" => v.get("name"),
 						"persistentVolumeClaim" => obj! {
-							"claimName" => cue("v.claimName"),
+							"claimName" => v.get("claimName"),
 						},
 					}),
 					each(Clause("if vm != _|_ if vm.configMap != _|_ for v in vm.configMap"), obj! {
-						"name" => cue("v.name"),
+						"name" => v.get("name"),
 						"configMap" => obj! {
-							"defaultMode" => cue("v.defaultMode"),
-							"name" => cue("v.cmName"),
-							If(cue("v.items").is_set()) => obj! {
-								"items" => cue("v.items"),
+							"defaultMode" => v.get("defaultMode"),
+							"name" => v.get("cmName"),
+							If(v.get("items").is_set()) => obj! {
+								"items" => v.get("items"),
 							},
 						},
 					}),
 					each(Clause("if vm != _|_ if vm.secret != _|_ for v in vm.secret"), obj! {
-						"name" => cue("v.name"),
+						"name" => v.get("name"),
 						"secret" => obj! {
-							"defaultMode" => cue("v.defaultMode"),
-							"secretName" => cue("v.secretName"),
-							If(cue("v.items").is_set()) => obj! {
-								"items" => cue("v.items"),
+							"defaultMode" => v.get("defaultMode"),
+							"secretName" => v.get("secretName"),
+							If(v.get("items").is_set()) => obj! {
+								"items" => v.get("items"),
 							},
 						},
 					}),
 					each(Clause("if vm != _|_ if vm.emptyDir != _|_ for v in vm.emptyDir"), obj! {
-						"name" => cue("v.name"),
+						"name" => v.get("name"),
 						"emptyDir" => obj! {
-							"medium" => cue("v.medium"),
+							"medium" => v.get("medium"),
 						},
 					}),
 					each(Clause("if vm != _|_ if vm.hostPath != _|_ for v in vm.hostPath"), obj! {
-						"name" => cue("v.name"),
+						"name" => v.get("name"),
 						"hostPath" => obj! {
-							"path" => cue("v.path"),
+							"path" => v.get("path"),
 						},
 					}),
 				],
@@ -118,16 +129,16 @@ pub fn daemon() -> String {
 										},
 									},
 								},
-								If(cue("legacy")) => obj! {
+								If(legacy.clone()) => obj! {
 									"volumeMounts" => arr![
 										each(For("v", p("volumes")), obj! {
-											"mountPath" => cue("v.mountPath"),
-											"name" => cue("v.name"),
+											"mountPath" => v.get("mountPath"),
+											"name" => v.get("name"),
 										}),
 									],
 								},
 								If(p("volumeMounts").is_set()) => obj! {
-									"volumeMounts" => cue("mounts"),
+									"volumeMounts" => mounts.clone(),
 								},
 								If(p("livenessProbe").is_set()) => obj! {
 									"livenessProbe" => p("livenessProbe"),
@@ -140,47 +151,47 @@ pub fn daemon() -> String {
 						If(p("imagePullSecrets").is_set()) => obj! {
 							"imagePullSecrets" => arr![
 								each(For("v", p("imagePullSecrets")), obj! {
-									"name" => cue("v"),
+									"name" => v.clone(),
 								}),
 							],
 						},
-						If(cue("legacy")) => obj! {
+						If(legacy.clone()) => obj! {
 							"volumes" => arr![
 								each(For("v", p("volumes")), obj! {
-									"name" => cue("v.name"),
-									If(eq(cue("v.type"), "pvc")) => obj! {
+									"name" => v.get("name"),
+									If(eq(v.get("type"), "pvc")) => obj! {
 										"persistentVolumeClaim" => obj! {
-											"claimName" => cue("v.claimName"),
+											"claimName" => v.get("claimName"),
 										},
 									},
-									If(eq(cue("v.type"), "configMap")) => obj! {
+									If(eq(v.get("type"), "configMap")) => obj! {
 										"configMap" => obj! {
-											"defaultMode" => cue("v.defaultMode"),
-											"name" => cue("v.cmName"),
-											If(cue("v.items").is_set()) => obj! {
-												"items" => cue("v.items"),
+											"defaultMode" => v.get("defaultMode"),
+											"name" => v.get("cmName"),
+											If(v.get("items").is_set()) => obj! {
+												"items" => v.get("items"),
 											},
 										},
 									},
-									If(eq(cue("v.type"), "secret")) => obj! {
+									If(eq(v.get("type"), "secret")) => obj! {
 										"secret" => obj! {
-											"defaultMode" => cue("v.defaultMode"),
-											"secretName" => cue("v.secretName"),
-											If(cue("v.items").is_set()) => obj! {
-												"items" => cue("v.items"),
+											"defaultMode" => v.get("defaultMode"),
+											"secretName" => v.get("secretName"),
+											If(v.get("items").is_set()) => obj! {
+												"items" => v.get("items"),
 											},
 										},
 									},
-									If(eq(cue("v.type"), "emptyDir")) => obj! {
+									If(eq(v.get("type"), "emptyDir")) => obj! {
 										"emptyDir" => obj! {
-											"medium" => cue("v.medium"),
+											"medium" => v.get("medium"),
 										},
 									},
 								}),
 							],
 						},
 						If(p("volumeMounts").is_set()) => obj! {
-							"volumes" => cue("podVolumes"),
+							"volumes" => podVolumes.clone(),
 						},
 					},
 				},
@@ -476,10 +487,10 @@ pub fn daemon() -> String {
 			"#expose" => "webserviceExpose",
 			Let("portList") => arr![
 				each(Clause("if params.ports.value != _|_ for v in params.ports.value"), obj! {
-					"port" => cue("v.port"),
-					"expose" => cue("v.expose"),
-					"protocol" => cue("v.protocol"),
-					"name" => cue("[if v.name != _|_ {v.name}, \"port-\" + strconv.FormatInt(v.port, 10)][0]"),
+					"port" => v.get("port"),
+					"expose" => v.get("expose"),
+					"protocol" => v.get("protocol"),
+					"name" => or_else(v.get("name"), cue("\"port-\" + strconv.FormatInt(v.port, 10)")),
 				}),
 			],
 			"_pod" => obj! {
@@ -488,10 +499,10 @@ pub fn daemon() -> String {
 						obj! {
 							If(p("ports").is_set()) => obj! {
 								"ports" => arr![
-									each(For("p", cue("portList")), obj! {
-										"containerPort" => cue("p.port"),
-										"protocol" => cue("p.protocol"),
-										"name" => cue("p.name"),
+									each(For("p", portList.clone()), obj! {
+										"containerPort" => p_.get("port"),
+										"protocol" => p_.get("protocol"),
+										"name" => p_.get("name"),
 									}),
 								],
 							},
@@ -501,10 +512,10 @@ pub fn daemon() -> String {
 			},
 			"_exposed" => arr![
 				each(Clause("for p in portList if p.expose"), obj! {
-					"port" => cue("p.port"),
-					"targetPort" => cue("p.port"),
-					"protocol" => cue("p.protocol"),
-					"name" => cue("p.name"),
+					"port" => p_.get("port"),
+					"targetPort" => p_.get("port"),
+					"protocol" => p_.get("protocol"),
+					"name" => p_.get("name"),
 				}),
 			],
 		},
@@ -530,12 +541,12 @@ pub fn daemon() -> String {
 		}).into(),
 		status: obj! {
 			Let("out") => ctx().get("output"),
-			Let("ready") => cue("[if out.status.numberReady != _|_ {out.status.numberReady}, 0][0]"),
-			Let("desired") => cue("[if out.status.desiredNumberScheduled != _|_ {out.status.desiredNumberScheduled}, 0][0]"),
-			Let("current") => cue("[if out.status.currentNumberScheduled != _|_ {out.status.currentNumberScheduled}, 0][0]"),
-			Let("updated") => cue("[if out.status.updatedNumberScheduled != _|_ {out.status.updatedNumberScheduled}, 0][0]"),
-			Let("observed") => cue("[if out.status.observedGeneration != _|_ {out.status.observedGeneration}, 0][0]"),
-			"healthy" => and(and(and(eq(cue("desired"), cue("ready")), eq(cue("desired"), cue("updated"))), eq(cue("desired"), cue("current"))), cue("(observed >= out.metadata.generation)")),
+			Let("ready") => or_else(out.get("status").get("numberReady"), 0),
+			Let("desired") => or_else(out.get("status").get("desiredNumberScheduled"), 0),
+			Let("current") => or_else(out.get("status").get("currentNumberScheduled"), 0),
+			Let("updated") => or_else(out.get("status").get("updatedNumberScheduled"), 0),
+			Let("observed") => or_else(out.get("status").get("observedGeneration"), 0),
+			"healthy" => and(and(and(eq(desired.clone(), ready.clone()), eq(desired.clone(), updated.clone())), eq(desired.clone(), current.clone())), cue("(observed >= out.metadata.generation)")),
 			"message" => cue("\"Ready:\\(ready)/\\(desired)\""),
 		}.into(),
 		..Default::default()

@@ -1,9 +1,11 @@
 // pure-ingress, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, intType, Let, ne, not, or, parameterSchema, paramRefs, rawParam, stringType, t } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, intType, Let, local, ne, not, or, parameterSchema, paramRefs, rawParam, stringType, t } from "../../ts/typed";
 import { defineTrait } from "../../ts/roles";
 
 const p = paramRefs();
 const ctx = context();
+const k = local("k");
+const v = local("v");
 
 console.log(defineTrait({
 	name: "pure-ingress",
@@ -70,13 +72,13 @@ console.log(defineTrait({
 							http: {
 								paths: [
 									each(For("k, v", p.http), {
-										path: cue("k"),
+										path: k,
 										[If(not(cue("#Legacy")))]: {
 											pathType: "ImplementationSpecific",
 										},
 										backend: all(cue("#Backend"), {
 											"#service": ctx.name,
-											"#port": cue("v"),
+											"#port": v,
 										}),
 									}),
 								],

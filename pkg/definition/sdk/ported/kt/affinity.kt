@@ -3,6 +3,9 @@ package ported
 
 import io.kubevela.definitions.*
 
+private val k = local("k")
+private val podSpec = local("podSpec")
+
 /** affinity publishes affinity. */
 fun affinity(): String = defineTrait(
 	name = "affinity",
@@ -70,8 +73,8 @@ fun affinity(): String = defineTrait(
 			If(cue("#rules.preferred").isSet()) to obj(
 				"preferredDuringSchedulingIgnoredDuringExecution" to arr(
 					each(For("k", cue("#rules.preferred")), obj(
-						"weight" to cue("k.weight"),
-						"podAffinityTerm" to cue("k.podAffinityTerm"),
+						"weight" to k["weight"],
+						"podAffinityTerm" to k["podAffinityTerm"],
 					)),
 				),
 			),
@@ -274,7 +277,7 @@ fun affinity(): String = defineTrait(
 		If(and(ctx["output"]["spec"].isSet(), ctx["output"]["spec"]["template"].isSet())) to obj(
 			"spec" to obj(
 				"template" to obj(
-					"spec" to cue("podSpec"),
+					"spec" to podSpec,
 				),
 			),
 		),
@@ -283,7 +286,7 @@ fun affinity(): String = defineTrait(
 				"jobTemplate" to obj(
 					"spec" to obj(
 						"template" to obj(
-							"spec" to cue("podSpec"),
+							"spec" to podSpec,
 						),
 					),
 				),

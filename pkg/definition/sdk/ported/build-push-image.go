@@ -24,6 +24,9 @@ import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 func BuildPushImage() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
+	build := sdk.Local("build")
+	creds := sdk.Local("creds")
+	pod := sdk.Local("pod")
 	return sdk.WorkflowStepDefinition{
 		Name:    "build-push-image",
 		Imports: []string{"strings", "vela/builtin", "vela/kube", "vela/util"},
@@ -68,12 +71,12 @@ func BuildPushImage() ([]byte, error) {
 			{sdk.Let("creds"), sdk.P("credentials")},
 			{sdk.Let("pod"), sdk.Raw("\"\\(context.name)-\\(context.stepSessionID)-kaniko\"")},
 			{"url", sdk.Obj{
-				{sdk.If(sdk.Raw("build.git").IsSet()), sdk.Obj{
+				{sdk.If(build.Get("git").IsSet()), sdk.Obj{
 					{"address", sdk.Raw("strings.TrimPrefix(build.git, \"git://\")")},
 					{"value", sdk.Raw("\"git://\\(address)#refs/heads/\\(build.branch)\"")},
 				}},
-				{sdk.If(sdk.Not(sdk.Raw("build.git").IsSet())), sdk.Obj{
-					{"value", sdk.Raw("build")},
+				{sdk.If(sdk.Not(build.Get("git").IsSet())), sdk.Obj{
+					{"value", build},
 				}},
 			}},
 			{"kaniko", sdk.Call(sdk.KubeApply, sdk.KubeApplyParams{
@@ -81,7 +84,7 @@ func BuildPushImage() ([]byte, error) {
 					{"apiVersion", "v1"},
 					{"kind", "Pod"},
 					{"metadata", sdk.Obj{
-						{"name", sdk.Raw("pod")},
+						{"name", pod},
 						{"namespace", ctx.Get("namespace")},
 					}},
 					{"spec", sdk.Obj{
@@ -105,7 +108,7 @@ func BuildPushImage() ([]byte, error) {
 									{"volumeMounts", sdk.Arr{
 										sdk.Obj{
 											{"mountPath", "/kaniko/.docker/"},
-											{"name", sdk.Raw("creds.image.name")},
+											{"name", creds.Get("image").Get("name")},
 										},
 									}},
 								}},
@@ -115,8 +118,8 @@ func BuildPushImage() ([]byte, error) {
 											{"name", "GIT_TOKEN"},
 											{"valueFrom", sdk.Obj{
 												{"secretKeyRef", sdk.Obj{
-													{"key", sdk.Raw("creds.git.key")},
-													{"name", sdk.Raw("creds.git.name")},
+													{"key", creds.Get("git").Get("key")},
+													{"name", creds.Get("git").Get("name")},
 												}},
 											}},
 										},
@@ -127,16 +130,16 @@ func BuildPushImage() ([]byte, error) {
 						{sdk.Clause("if creds != _|_ if creds.image != _|_"), sdk.Obj{
 							{"volumes", sdk.Arr{
 								sdk.Obj{
-									{"name", sdk.Raw("creds.image.name")},
+									{"name", creds.Get("image").Get("name")},
 									{"secret", sdk.Obj{
 										{"defaultMode", 420},
 										{"items", sdk.Arr{
 											sdk.Obj{
-												{"key", sdk.Raw("creds.image.key")},
+												{"key", creds.Get("image").Get("key")},
 												{"path", "config.json"},
 											},
 										}},
-										{"secretName", sdk.Raw("creds.image.name")},
+										{"secretName", creds.Get("image").Get("name")},
 									}},
 								},
 							}},
@@ -149,7 +152,7 @@ func BuildPushImage() ([]byte, error) {
 				Source: sdk.As[any](sdk.Obj{
 					{"resources", sdk.Arr{
 						sdk.Obj{
-							{"name", sdk.Raw("pod")},
+							{"name", pod},
 							{"namespace", ctx.Get("namespace")},
 						},
 					}},
@@ -160,7 +163,7 @@ func BuildPushImage() ([]byte, error) {
 					{"apiVersion", "v1"},
 					{"kind", "Pod"},
 					{"metadata", sdk.Obj{
-						{"name", sdk.Raw("pod")},
+						{"name", pod},
 						{"namespace", ctx.Get("namespace")},
 					}},
 				}),

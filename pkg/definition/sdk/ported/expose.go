@@ -24,6 +24,10 @@ import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 func Expose() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
+	ip := sdk.Local("ip")
+	p_ := sdk.Local("p")
+	svc := sdk.Local("svc")
+	v := sdk.Local("v")
 	return sdk.TraitDefinition{
 		Name:          "expose",
 		Imports:       []string{"strconv", "strings"},
@@ -76,31 +80,31 @@ func Expose() ([]byte, error) {
 							{"ports", sdk.Arr{
 								sdk.Each(sdk.For("p", sdk.P("port")), sdk.Obj{
 									{"name", sdk.Raw("\"port-\" + strconv.FormatInt(p, 10)")},
-									{"port", sdk.Raw("p")},
-									{"targetPort", sdk.Raw("p")},
+									{"port", p_},
+									{"targetPort", p_},
 								}),
 							}},
 						}},
 						{sdk.If(sdk.P("ports").IsSet()), sdk.Obj{
 							{"ports", sdk.Arr{
 								sdk.Each(sdk.For("v", sdk.P("ports")), sdk.Obj{
-									{"port", sdk.Raw("v.port")},
-									{"targetPort", sdk.Raw("v.port")},
-									{sdk.If(sdk.Raw("v.name").IsSet()), sdk.Obj{
-										{"name", sdk.Raw("v.name")},
+									{"port", v.Get("port")},
+									{"targetPort", v.Get("port")},
+									{sdk.If(v.Get("name").IsSet()), sdk.Obj{
+										{"name", v.Get("name")},
 									}},
-									{sdk.If(sdk.Not(sdk.Raw("v.name").IsSet())), sdk.Obj{
+									{sdk.If(sdk.Not(v.Get("name").IsSet())), sdk.Obj{
 										{"_name", sdk.Raw("\"port-\" + strconv.FormatInt(v.port, 10)")},
 										{"name", sdk.Raw("*_name | string")},
-										{sdk.If(sdk.Ne(sdk.Raw("v.protocol"), "TCP")), sdk.Obj{
+										{sdk.If(sdk.Ne(v.Get("protocol"), "TCP")), sdk.Obj{
 											{"name", sdk.Raw("_name + \"-\" + strings.ToLower(v.protocol)")},
 										}},
 									}},
 									{sdk.Clause("if v.nodePort != _|_ if params.type.value == \"NodePort\""), sdk.Obj{
-										{"nodePort", sdk.Raw("v.nodePort")},
+										{"nodePort", v.Get("nodePort")},
 									}},
-									{sdk.If(sdk.Raw("v.protocol").IsSet()), sdk.Obj{
-										{"protocol", sdk.Raw("v.protocol")},
+									{sdk.If(v.Get("protocol").IsSet()), sdk.Obj{
+										{"protocol", v.Get("protocol")},
 									}},
 								}),
 							}},
@@ -113,7 +117,7 @@ func Expose() ([]byte, error) {
 		Status: sdk.Obj{
 			{sdk.Let("svc"), ctx.Get("outputs").Get("service")},
 			{sdk.Let("ip"), sdk.Raw("[if svc.status.loadBalancer.ingress[0].ip != _|_ {svc.status.loadBalancer.ingress[0].ip}, \"\"][0]")},
-			{"healthy", sdk.Or(sdk.Ne(sdk.Raw("svc.spec.type"), "LoadBalancer"), sdk.Ne(sdk.Raw("ip"), ""))},
+			{"healthy", sdk.Or(sdk.Ne(svc.Get("spec").Get("type"), "LoadBalancer"), sdk.Ne(ip, ""))},
 			{"message", sdk.Raw(`[
 	if svc.spec.type == "ClusterIP" {"ClusterIP: \(svc.spec.clusterIP)"},
 	if svc.spec.type == "LoadBalancer" && ip != "" {"ExternalIP: \(ip)"},

@@ -3,6 +3,19 @@ package ported
 
 import io.kubevela.definitions.*
 
+private val disabled = local("disabled")
+private val legacy = local("legacy")
+private val mounts = local("mounts")
+private val out = local("out")
+private val p_ = local("p")
+private val podVolumes = local("podVolumes")
+private val portList = local("portList")
+private val ready = local("ready")
+private val replicas = local("replicas")
+private val target = local("target")
+private val updated = local("updated")
+private val v_ = local("v")
+
 /** statefulset publishes statefulset. */
 fun statefulset(): String = defineComponent(
 	name = "statefulset",
@@ -14,56 +27,56 @@ fun statefulset(): String = defineComponent(
 			Let("vm") to p("volumeMounts"),
 			Let("mounts") to arr(
 				each(Clause("for kind in [\"pvc\", \"configMap\", \"secret\", \"emptyDir\", \"hostPath\"] if vm != _|_ if vm[kind] != _|_ for v in vm[kind]"), obj(
-					"mountPath" to cue("v.mountPath"),
-					If(cue("v.subPath").isSet()) to obj(
-						"subPath" to cue("v.subPath"),
+					"mountPath" to v_["mountPath"],
+					If(v_["subPath"].isSet()) to obj(
+						"subPath" to v_["subPath"],
 					),
-					If(cue("v.readOnly").isSet()) to obj(
-						"readOnly" to cue("v.readOnly"),
+					If(v_["readOnly"].isSet()) to obj(
+						"readOnly" to v_["readOnly"],
 					),
-					If(cue("v.mountPropagation").isSet()) to obj(
-						"mountPropagation" to cue("v.mountPropagation"),
+					If(v_["mountPropagation"].isSet()) to obj(
+						"mountPropagation" to v_["mountPropagation"],
 					),
-					"name" to cue("v.name"),
+					"name" to v_["name"],
 				)),
 			),
 			Let("volumesList") to arr(
 				each(Clause("if vm != _|_ if vm.pvc != _|_ for v in vm.pvc"), obj(
-					"name" to cue("v.name"),
+					"name" to v_["name"],
 					"persistentVolumeClaim" to obj(
-						"claimName" to cue("v.claimName"),
+						"claimName" to v_["claimName"],
 					),
 				)),
 				each(Clause("if vm != _|_ if vm.configMap != _|_ for v in vm.configMap"), obj(
-					"name" to cue("v.name"),
+					"name" to v_["name"],
 					"configMap" to obj(
-						"defaultMode" to cue("v.defaultMode"),
-						"name" to cue("v.cmName"),
-						If(cue("v.items").isSet()) to obj(
-							"items" to cue("v.items"),
+						"defaultMode" to v_["defaultMode"],
+						"name" to v_["cmName"],
+						If(v_["items"].isSet()) to obj(
+							"items" to v_["items"],
 						),
 					),
 				)),
 				each(Clause("if vm != _|_ if vm.secret != _|_ for v in vm.secret"), obj(
-					"name" to cue("v.name"),
+					"name" to v_["name"],
 					"secret" to obj(
-						"defaultMode" to cue("v.defaultMode"),
-						"secretName" to cue("v.secretName"),
-						If(cue("v.items").isSet()) to obj(
-							"items" to cue("v.items"),
+						"defaultMode" to v_["defaultMode"],
+						"secretName" to v_["secretName"],
+						If(v_["items"].isSet()) to obj(
+							"items" to v_["items"],
 						),
 					),
 				)),
 				each(Clause("if vm != _|_ if vm.emptyDir != _|_ for v in vm.emptyDir"), obj(
-					"name" to cue("v.name"),
+					"name" to v_["name"],
 					"emptyDir" to obj(
-						"medium" to cue("v.medium"),
+						"medium" to v_["medium"],
 					),
 				)),
 				each(Clause("if vm != _|_ if vm.hostPath != _|_ for v in vm.hostPath"), obj(
-					"name" to cue("v.name"),
+					"name" to v_["name"],
 					"hostPath" to obj(
-						"path" to cue("v.path"),
+						"path" to v_["path"],
 					),
 				)),
 			),
@@ -119,16 +132,16 @@ fun statefulset(): String = defineComponent(
 									),
 								),
 							),
-							If(cue("legacy")) to obj(
+							If(legacy) to obj(
 								"volumeMounts" to arr(
 									each(For("v", p("volumes")), obj(
-										"mountPath" to cue("v.mountPath"),
-										"name" to cue("v.name"),
+										"mountPath" to v_["mountPath"],
+										"name" to v_["name"],
 									)),
 								),
 							),
 							If(p("volumeMounts").isSet()) to obj(
-								"volumeMounts" to cue("mounts"),
+								"volumeMounts" to mounts,
 							),
 							If(p("livenessProbe").isSet()) to obj(
 								"livenessProbe" to p("livenessProbe"),
@@ -141,47 +154,47 @@ fun statefulset(): String = defineComponent(
 					If(p("imagePullSecrets").isSet()) to obj(
 						"imagePullSecrets" to arr(
 							each(For("v", p("imagePullSecrets")), obj(
-								"name" to cue("v"),
+								"name" to v_,
 							)),
 						),
 					),
-					If(cue("legacy")) to obj(
+					If(legacy) to obj(
 						"volumes" to arr(
 							each(For("v", p("volumes")), obj(
-								"name" to cue("v.name"),
-								If(eq(cue("v.type"), "pvc")) to obj(
+								"name" to v_["name"],
+								If(eq(v_["type"], "pvc")) to obj(
 									"persistentVolumeClaim" to obj(
-										"claimName" to cue("v.claimName"),
+										"claimName" to v_["claimName"],
 									),
 								),
-								If(eq(cue("v.type"), "configMap")) to obj(
+								If(eq(v_["type"], "configMap")) to obj(
 									"configMap" to obj(
-										"defaultMode" to cue("v.defaultMode"),
-										"name" to cue("v.cmName"),
-										If(cue("v.items").isSet()) to obj(
-											"items" to cue("v.items"),
+										"defaultMode" to v_["defaultMode"],
+										"name" to v_["cmName"],
+										If(v_["items"].isSet()) to obj(
+											"items" to v_["items"],
 										),
 									),
 								),
-								If(eq(cue("v.type"), "secret")) to obj(
+								If(eq(v_["type"], "secret")) to obj(
 									"secret" to obj(
-										"defaultMode" to cue("v.defaultMode"),
-										"secretName" to cue("v.secretName"),
-										If(cue("v.items").isSet()) to obj(
-											"items" to cue("v.items"),
+										"defaultMode" to v_["defaultMode"],
+										"secretName" to v_["secretName"],
+										If(v_["items"].isSet()) to obj(
+											"items" to v_["items"],
 										),
 									),
 								),
-								If(eq(cue("v.type"), "emptyDir")) to obj(
+								If(eq(v_["type"], "emptyDir")) to obj(
 									"emptyDir" to obj(
-										"medium" to cue("v.medium"),
+										"medium" to v_["medium"],
 									),
 								),
 							)),
 						),
 					),
 					If(p("volumeMounts").isSet()) to obj(
-						"volumes" to cue("podVolumes"),
+						"volumes" to podVolumes,
 					),
 				),
 			),
@@ -281,19 +294,19 @@ fun statefulset(): String = defineComponent(
 			),
 			Let("portList") to arr(
 				each(Clause("if params.ports.value != _|_ for v in params.ports.value"), obj(
-					Let("target") to cue("[if v.containerPort != _|_ {v.containerPort}, v.port][0]"),
+					Let("target") to orElse(v_["containerPort"], v_["port"]),
 					Let("auto") to cue("\"port-\" + strconv.FormatInt(target, 10)"),
-					"port" to cue("v.port"),
-					"expose" to cue("v.expose"),
-					"targetPort" to cue("target"),
-					"protocol" to cue("v.protocol"),
+					"port" to v_["port"],
+					"expose" to v_["expose"],
+					"targetPort" to target,
+					"protocol" to v_["protocol"],
 					"name" to cue("""[
 	if v.name != _|_ {v.name},
 	if v.protocol != "TCP" {auto + "-" + strings.ToLower(v.protocol)},
 	auto,
 ][0]"""),
 					Clause("if v.nodePort != _|_ if params.exposeType.value == \"NodePort\"") to obj(
-						"nodePort" to cue("v.nodePort"),
+						"nodePort" to v_["nodePort"],
 					),
 				)),
 			),
@@ -303,10 +316,10 @@ fun statefulset(): String = defineComponent(
 						obj(
 							If(p("ports").isSet()) to obj(
 								"ports" to arr(
-									each(For("p", cue("portList")), obj(
-										"containerPort" to cue("p.targetPort"),
-										"protocol" to cue("p.protocol"),
-										"name" to cue("p.name"),
+									each(For("p", portList), obj(
+										"containerPort" to p_["targetPort"],
+										"protocol" to p_["protocol"],
+										"name" to p_["name"],
 									)),
 								),
 							),
@@ -319,12 +332,12 @@ fun statefulset(): String = defineComponent(
 			),
 			"_exposed" to arr(
 				each(Clause("for p in portList if p.expose"), obj(
-					"port" to cue("p.port"),
-					"targetPort" to cue("p.targetPort"),
-					"name" to cue("p.name"),
-					"protocol" to cue("p.protocol"),
-					If(cue("p.nodePort").isSet()) to obj(
-						"nodePort" to cue("p.nodePort"),
+					"port" to p_["port"],
+					"targetPort" to p_["targetPort"],
+					"name" to p_["name"],
+					"protocol" to p_["protocol"],
+					If(p_["nodePort"].isSet()) to obj(
+						"nodePort" to p_["nodePort"],
 					),
 				)),
 			),
@@ -555,16 +568,16 @@ fun statefulset(): String = defineComponent(
 		// #ReplicaHealth is the health of a Deployment or StatefulSet.
 		"#ReplicaHealth" to all(statusSchema, obj(
 			Let("out") to ctx["output"],
-			Let("ready") to cue("[if out.status.readyReplicas != _|_ {out.status.readyReplicas}, 0][0]"),
-			Let("updated") to cue("[if out.status.updatedReplicas != _|_ {out.status.updatedReplicas}, 0][0]"),
-			Let("replicas") to cue("[if out.status.replicas != _|_ {out.status.replicas}, 0][0]"),
-			Let("observed") to cue("[if out.status.observedGeneration != _|_ {out.status.observedGeneration}, 0][0]"),
-			Let("disabled") to cue("out.metadata.annotations[\"app.oam.dev/disable-health-check\"]").isSet(),
-			If(cue("disabled")) to obj(
+			Let("ready") to orElse(out["status"]["readyReplicas"], 0),
+			Let("updated") to orElse(out["status"]["updatedReplicas"], 0),
+			Let("replicas") to orElse(out["status"]["replicas"], 0),
+			Let("observed") to orElse(out["status"]["observedGeneration"], 0),
+			Let("disabled") to out["metadata"]["annotations"]["app.oam.dev/disable-health-check"].isSet(),
+			If(disabled) to obj(
 				"healthy" to true,
 			),
-			If(not(cue("disabled"))) to obj(
-				"healthy" to and(and(and(eq(cue("out.spec.replicas"), cue("ready")), eq(cue("out.spec.replicas"), cue("updated"))), eq(cue("out.spec.replicas"), cue("replicas"))), cue("(observed >= out.metadata.generation)")),
+			If(not(disabled)) to obj(
+				"healthy" to and(and(and(eq(out["spec"]["replicas"], ready), eq(out["spec"]["replicas"], updated)), eq(out["spec"]["replicas"], replicas)), cue("(observed >= out.metadata.generation)")),
 			),
 			"message" to cue("\"Ready:\\(ready)/\\(out.spec.replicas)\""),
 		)),

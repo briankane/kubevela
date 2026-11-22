@@ -1,11 +1,14 @@
 """k8s-update-strategy, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
 from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, each, eq,
-                                     int_type, ne, not_, or_, param_refs, raw_param, string_type)
+                                     int_type, local, ne, not_, or_, param_refs, raw_param, string_type)
 from vela_definitions.roles import define_trait
 
 p = param_refs()
 ctx = context()
+rolling = local("rolling")
+s = local("s")
+target = local("target")
 
 print(define_trait(
 	"k8s-update-strategy",
@@ -44,37 +47,37 @@ print(define_trait(
 	}),
 	patch={
 		"spec": {
-			If(and_(eq(cue("target"), "Deployment"), ne(cue("s.type"), "OnDelete"))): {
+			If(and_(eq(target, "Deployment"), ne(s.type, "OnDelete"))): {
 				Doc("strategy"): "+patchStrategy=retainKeys",
 				"strategy": {
-					"type": cue("s.type"),
-					If(eq(cue("s.type"), "RollingUpdate")): {
+					"type": s.type,
+					If(eq(s.type, "RollingUpdate")): {
 						"rollingUpdate": {
-							"maxSurge": cue("rolling.maxSurge"),
-							"maxUnavailable": cue("rolling.maxUnavailable"),
+							"maxSurge": rolling.maxSurge,
+							"maxUnavailable": rolling.maxUnavailable,
 						},
 					},
 				},
 			},
-			If(and_(eq(cue("target"), "StatefulSet"), ne(cue("s.type"), "Recreate"))): {
+			If(and_(eq(target, "StatefulSet"), ne(s.type, "Recreate"))): {
 				Doc("updateStrategy"): "+patchStrategy=retainKeys",
 				"updateStrategy": {
-					"type": cue("s.type"),
-					If(eq(cue("s.type"), "RollingUpdate")): {
+					"type": s.type,
+					If(eq(s.type, "RollingUpdate")): {
 						"rollingUpdate": {
-							"partition": cue("rolling.partition"),
+							"partition": rolling.partition,
 						},
 					},
 				},
 			},
-			If(and_(eq(cue("target"), "DaemonSet"), ne(cue("s.type"), "Recreate"))): {
+			If(and_(eq(target, "DaemonSet"), ne(s.type, "Recreate"))): {
 				Doc("updateStrategy"): "+patchStrategy=retainKeys",
 				"updateStrategy": {
-					"type": cue("s.type"),
-					If(eq(cue("s.type"), "RollingUpdate")): {
+					"type": s.type,
+					If(eq(s.type, "RollingUpdate")): {
 						"rollingUpdate": {
-							"maxSurge": cue("rolling.maxSurge"),
-							"maxUnavailable": cue("rolling.maxUnavailable"),
+							"maxSurge": rolling.maxSurge,
+							"maxUnavailable": rolling.maxUnavailable,
 						},
 					},
 				},

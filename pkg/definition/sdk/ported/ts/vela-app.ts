@@ -1,10 +1,11 @@
 // vela-app, generated from its CUE by structured.GenerateSDK.
-import { all, and, boolType, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, listType, ne, not, or, paramRefs, rawParam, sourceSchema, stringType, t } from "../../ts/typed";
+import { all, and, boolType, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, listType, local, ne, not, or, paramRefs, rawParam, sourceSchema, stringType, t } from "../../ts/typed";
 import { defineSource } from "../../ts/roles";
 import { kube } from "../../ts/source";
 
 const p = paramRefs();
 const ctx = context();
+const s = local("s");
 
 console.log(defineSource({
 	name: "vela-app",
@@ -82,9 +83,9 @@ console.log(defineSource({
 		_services: cue("*_status.services | []"),
 		_placed: [
 			each(For("s", cue("_services")), {
-				name: cue("s.name"),
+				name: s.name,
 				cluster: cue("(#ClusterOf \u0026 {#service: s}).out"),
-				healthy: cue("s.healthy"),
+				healthy: s.healthy,
 				message: cue("*s.message | \"\""),
 				namespace: cue("*s.namespace | \"\""),
 			}),

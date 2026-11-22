@@ -24,6 +24,11 @@ import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 func Notification() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
+	e := sdk.Local("e")
+	mail := sdk.Local("mail")
+	pw := sdk.Local("pw")
+	req := sdk.Local("req")
+	slackText := sdk.Local("slackText")
 	return sdk.WorkflowStepDefinition{
 		Name:    "notification",
 		Imports: []string{"encoding/base64", "encoding/json", "vela/email", "vela/http", "vela/kube", "vela/util"},
@@ -78,7 +83,7 @@ func Notification() ([]byte, error) {
 					{"post", sdk.Call(sdk.HttpHTTPDo, sdk.HttpHTTPDoParams{
 						Method:  sdk.V[string]("POST"),
 						Url:     sdk.As[string](sdk.Raw("#url.value")),
-						Request: sdk.As[sdk.HttpHTTPDoParamsRequest](sdk.Raw("req")),
+						Request: sdk.As[sdk.HttpHTTPDoParamsRequest](req),
 					})},
 				}},
 				{sdk.If(sdk.And(sdk.Raw("#url.secretRef").IsSet(), sdk.Not(sdk.Raw("#url.value").IsSet()))), sdk.Obj{
@@ -88,7 +93,7 @@ func Notification() ([]byte, error) {
 					{"post", sdk.Call(sdk.HttpHTTPDo, sdk.HttpHTTPDoParams{
 						Method:  sdk.V[string]("POST"),
 						Url:     sdk.As[string](sdk.Raw("secret.str")),
-						Request: sdk.As[sdk.HttpHTTPDoParamsRequest](sdk.Raw("req")),
+						Request: sdk.As[sdk.HttpHTTPDoParamsRequest](req),
 					})},
 				}},
 			}},
@@ -99,9 +104,9 @@ func Notification() ([]byte, error) {
 				{"verbatim?", sdk.BoolType},
 			}},
 			{sdk.Let("slackOption"), sdk.Obj{
-				{"text", sdk.Raw("slackText")},
+				{"text", slackText},
 				{"value", sdk.StringType},
-				{"description?", sdk.Raw("slackText")},
+				{"description?", slackText},
 				{"url?", sdk.StringType},
 			}},
 			{sdk.Let("slackBlock"), sdk.Obj{
@@ -268,34 +273,34 @@ func Notification() ([]byte, error) {
 			{"email0", sdk.Obj{
 				{sdk.If(sdk.P("email").IsSet()), sdk.Obj{
 					{sdk.Let("e"), sdk.P("email")},
-					{sdk.Let("pw"), sdk.Raw("e.from.password")},
+					{sdk.Let("pw"), e.Get("from").Get("password")},
 					{sdk.Let("mail"), sdk.Obj{
 						{"from", sdk.Obj{
-							{"address", sdk.Raw("e.from.address")},
-							{sdk.If(sdk.Raw("e.from.alias").IsSet()), sdk.Obj{
-								{"alias", sdk.Raw("e.from.alias")},
+							{"address", e.Get("from").Get("address")},
+							{sdk.If(e.Get("from").Get("alias").IsSet()), sdk.Obj{
+								{"alias", e.Get("from").Get("alias")},
 							}},
-							{"host", sdk.Raw("e.from.host")},
-							{"port", sdk.Raw("e.from.port")},
+							{"host", e.Get("from").Get("host")},
+							{"port", e.Get("from").Get("port")},
 						}},
-						{"to", sdk.Raw("e.to")},
-						{"content", sdk.Raw("e.content")},
+						{"to", e.Get("to")},
+						{"content", e.Get("content")},
 					}},
-					{sdk.If(sdk.Raw("pw.value").IsSet()), sdk.Obj{
+					{sdk.If(pw.Get("value").IsSet()), sdk.Obj{
 						{"send", sdk.All(sdk.Raw("email.#SendEmail"), sdk.Obj{
-							{"$params", sdk.All(sdk.Raw("mail"), sdk.Obj{
+							{"$params", sdk.All(mail, sdk.Obj{
 								{"from", sdk.Obj{
-									{"password", sdk.Raw("pw.value")},
+									{"password", pw.Get("value")},
 								}},
 							})},
 						})},
 					}},
-					{sdk.If(sdk.And(sdk.Raw("pw.secretRef").IsSet(), sdk.Not(sdk.Raw("pw.value").IsSet()))), sdk.Obj{
+					{sdk.If(sdk.And(pw.Get("secretRef").IsSet(), sdk.Not(pw.Get("value").IsSet()))), sdk.Obj{
 						{"secret", sdk.All(sdk.Raw("#SecretString"), sdk.Obj{
-							{"#ref", sdk.Raw("pw.secretRef")},
+							{"#ref", pw.Get("secretRef")},
 						})},
 						{"send", sdk.All(sdk.Raw("email.#SendEmail"), sdk.Obj{
-							{"$params", sdk.All(sdk.Raw("mail"), sdk.Obj{
+							{"$params", sdk.All(mail, sdk.Obj{
 								{"from", sdk.Obj{
 									{"password", sdk.Raw("secret.str")},
 								}},

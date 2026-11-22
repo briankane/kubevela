@@ -24,6 +24,9 @@ import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 func K8sUpdateStrategy() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
+	rolling := sdk.Local("rolling")
+	s := sdk.Local("s")
+	target := sdk.Local("target")
 	return sdk.TraitDefinition{
 		Name: "k8s-update-strategy",
 		Helpers: sdk.Obj{
@@ -61,37 +64,37 @@ func K8sUpdateStrategy() ([]byte, error) {
 		}),
 		Patch: sdk.Obj{
 			{"spec", sdk.Obj{
-				{sdk.If(sdk.And(sdk.Eq(sdk.Raw("target"), "Deployment"), sdk.Ne(sdk.Raw("s.type"), "OnDelete"))), sdk.Obj{
+				{sdk.If(sdk.And(sdk.Eq(target, "Deployment"), sdk.Ne(s.Get("type"), "OnDelete"))), sdk.Obj{
 					{sdk.Doc("strategy"), "+patchStrategy=retainKeys"},
 					{"strategy", sdk.Obj{
-						{"type", sdk.Raw("s.type")},
-						{sdk.If(sdk.Eq(sdk.Raw("s.type"), "RollingUpdate")), sdk.Obj{
+						{"type", s.Get("type")},
+						{sdk.If(sdk.Eq(s.Get("type"), "RollingUpdate")), sdk.Obj{
 							{"rollingUpdate", sdk.Obj{
-								{"maxSurge", sdk.Raw("rolling.maxSurge")},
-								{"maxUnavailable", sdk.Raw("rolling.maxUnavailable")},
+								{"maxSurge", rolling.Get("maxSurge")},
+								{"maxUnavailable", rolling.Get("maxUnavailable")},
 							}},
 						}},
 					}},
 				}},
-				{sdk.If(sdk.And(sdk.Eq(sdk.Raw("target"), "StatefulSet"), sdk.Ne(sdk.Raw("s.type"), "Recreate"))), sdk.Obj{
+				{sdk.If(sdk.And(sdk.Eq(target, "StatefulSet"), sdk.Ne(s.Get("type"), "Recreate"))), sdk.Obj{
 					{sdk.Doc("updateStrategy"), "+patchStrategy=retainKeys"},
 					{"updateStrategy", sdk.Obj{
-						{"type", sdk.Raw("s.type")},
-						{sdk.If(sdk.Eq(sdk.Raw("s.type"), "RollingUpdate")), sdk.Obj{
+						{"type", s.Get("type")},
+						{sdk.If(sdk.Eq(s.Get("type"), "RollingUpdate")), sdk.Obj{
 							{"rollingUpdate", sdk.Obj{
-								{"partition", sdk.Raw("rolling.partition")},
+								{"partition", rolling.Get("partition")},
 							}},
 						}},
 					}},
 				}},
-				{sdk.If(sdk.And(sdk.Eq(sdk.Raw("target"), "DaemonSet"), sdk.Ne(sdk.Raw("s.type"), "Recreate"))), sdk.Obj{
+				{sdk.If(sdk.And(sdk.Eq(target, "DaemonSet"), sdk.Ne(s.Get("type"), "Recreate"))), sdk.Obj{
 					{sdk.Doc("updateStrategy"), "+patchStrategy=retainKeys"},
 					{"updateStrategy", sdk.Obj{
-						{"type", sdk.Raw("s.type")},
-						{sdk.If(sdk.Eq(sdk.Raw("s.type"), "RollingUpdate")), sdk.Obj{
+						{"type", s.Get("type")},
+						{sdk.If(sdk.Eq(s.Get("type"), "RollingUpdate")), sdk.Obj{
 							{"rollingUpdate", sdk.Obj{
-								{"maxSurge", sdk.Raw("rolling.maxSurge")},
-								{"maxUnavailable", sdk.Raw("rolling.maxUnavailable")},
+								{"maxSurge", rolling.Get("maxSurge")},
+								{"maxUnavailable", rolling.Get("maxUnavailable")},
 							}},
 						}},
 					}},

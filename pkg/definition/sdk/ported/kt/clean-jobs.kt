@@ -4,6 +4,9 @@ package ported
 import io.kubevela.definitions.*
 import io.kubevela.definitions.providers.*
 
+private val filter = local("filter")
+private val targetNamespace = local("targetNamespace")
+
 /** cleanJobs publishes clean-jobs. */
 fun cleanJobs(): String = defineWorkflowStep(
 	name = "clean-jobs",
@@ -18,7 +21,7 @@ fun cleanJobs(): String = defineWorkflowStep(
 		// Interpolating resolves the parameter's default before it meets kube.#Delete's own default.
 		Let("targetNamespace") to cue("\"\\(params.namespace.value)\""),
 		Let("filter") to obj(
-			"namespace" to cue("targetNamespace"),
+			"namespace" to targetNamespace,
 			If(p("labelselector").isSet()) to obj(
 				"matchingLabels" to p("labelselector"),
 			),
@@ -34,10 +37,10 @@ fun cleanJobs(): String = defineWorkflowStep(
 				kind = v<String>("Job"),
 				metadata = KubeDeleteParamsValueMetadata(
 					name = ctx["name"],
-					namespace = cue("targetNamespace"),
+					namespace = targetNamespace,
 				),
 			),
-			filter = cue("filter"),
+			filter = filter,
 		)),
 		"cleanPods" to call(KubeDelete, KubeDeleteParams(
 			value = KubeDeleteParamsValue(
@@ -45,10 +48,10 @@ fun cleanJobs(): String = defineWorkflowStep(
 				kind = v<String>("pod"),
 				metadata = KubeDeleteParamsValueMetadata(
 					name = ctx["name"],
-					namespace = cue("targetNamespace"),
+					namespace = targetNamespace,
 				),
 			),
-			filter = cue("filter"),
+			filter = filter,
 		)),
 	),
 )

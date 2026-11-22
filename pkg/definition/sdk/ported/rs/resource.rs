@@ -3,6 +3,11 @@ use vela_definitions::*;
 
 /// resource publishes resource.
 pub fn resource() -> String {
+	let c = local("c");
+	let content = local("content");
+	let lim = local("lim");
+	let m = local("m");
+	let req = local("req");
 	TraitDefinition {
 		name: "resource",
 		helpers: Some(obj! {
@@ -27,30 +32,30 @@ pub fn resource() -> String {
 			Let("lim") => p("limits"),
 			Let("both") => obj! {
 				"resources" => obj! {
-					If(and(and(and(cue("c").is_set(), cue("m").is_set()), not(cue("req").is_set())), not(cue("lim").is_set()))) => obj! {
+					If(and(and(and(c.clone().is_set(), m.clone().is_set()), not(req.clone().is_set())), not(lim.clone().is_set()))) => obj! {
 						Doc("requests") => "+patchStrategy=retainKeys",
 						"requests" => obj! {
-							"cpu" => cue("c"),
-							"memory" => cue("m"),
+							"cpu" => c.clone(),
+							"memory" => m.clone(),
 						},
 						Doc("limits") => "+patchStrategy=retainKeys",
 						"limits" => obj! {
-							"cpu" => cue("c"),
-							"memory" => cue("m"),
+							"cpu" => c.clone(),
+							"memory" => m.clone(),
 						},
 					},
-					If(cue("req").is_set()) => obj! {
+					If(req.clone().is_set()) => obj! {
 						Doc("requests") => "+patchStrategy=retainKeys",
 						"requests" => obj! {
-							"cpu" => cue("req.cpu"),
-							"memory" => cue("req.memory"),
+							"cpu" => req.get("cpu"),
+							"memory" => req.get("memory"),
 						},
 					},
-					If(cue("lim").is_set()) => obj! {
+					If(lim.clone().is_set()) => obj! {
 						Doc("limits") => "+patchStrategy=retainKeys",
 						"limits" => obj! {
-							"cpu" => cue("lim.cpu"),
-							"memory" => cue("lim.memory"),
+							"cpu" => lim.get("cpu"),
+							"memory" => lim.get("memory"),
 						},
 					},
 				},
@@ -59,16 +64,16 @@ pub fn resource() -> String {
 			// the other. It is a patch of its own because CUE carries a field's
 			// patch-strategy comment from every branch that declares it, taken or not,
 			// and retainKeys would drop the other.
-			Let("onlyOne") => and(and(ne(cue("c").is_set(), cue("m").is_set()), not(cue("req").is_set())), not(cue("lim").is_set())),
+			Let("onlyOne") => and(and(ne(c.clone().is_set(), m.clone().is_set()), not(req.clone().is_set())), not(lim.clone().is_set())),
 			// retainKeys on a scalar replaces it in place, where a plain patch would conflict.
 			Let("one") => obj! {
-				If(cue("c").is_set()) => obj! {
+				If(c.clone().is_set()) => obj! {
 					Doc("cpu") => "+patchStrategy=retainKeys",
-					"cpu" => cue("c"),
+					"cpu" => c.clone(),
 				},
-				If(cue("m").is_set()) => obj! {
+				If(m.clone().is_set()) => obj! {
 					Doc("memory") => "+patchStrategy=retainKeys",
-					"memory" => cue("m"),
+					"memory" => m.clone(),
 				},
 			},
 			Let("content") => cue("[if onlyOne {{resources: {requests: one, limits: one}}}, if !onlyOne {both}][0]"),
@@ -106,7 +111,7 @@ pub fn resource() -> String {
 						"spec" => obj! {
 							Doc("containers") => "+patchKey=name",
 							"containers" => arr![
-								cue("content"),
+								content.clone(),
 							],
 						},
 					},
@@ -120,7 +125,7 @@ pub fn resource() -> String {
 								"spec" => obj! {
 									Doc("containers") => "+patchKey=name",
 									"containers" => arr![
-										cue("content"),
+										content.clone(),
 									],
 								},
 							},

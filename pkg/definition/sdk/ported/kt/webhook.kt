@@ -4,6 +4,8 @@ package ported
 import io.kubevela.definitions.*
 import io.kubevela.definitions.providers.*
 
+private val req = local("req")
+
 /** webhook publishes webhook. */
 fun webhook(): String = defineWorkflowStep(
 	name = "webhook",
@@ -56,7 +58,7 @@ fun webhook(): String = defineWorkflowStep(
 				"post" to call(HttpHTTPDo, HttpHTTPDoParams(
 					method = v<String>("POST"),
 					url = cue("#url.value"),
-					request = cue("req"),
+					request = req,
 				)),
 			),
 			If(and(cue("#url.secretRef").isSet(), not(cue("#url.value").isSet()))) to obj(
@@ -66,7 +68,7 @@ fun webhook(): String = defineWorkflowStep(
 				"post" to call(HttpHTTPDo, HttpHTTPDoParams(
 					method = v<String>("POST"),
 					url = cue("secret.str"),
-					request = cue("req"),
+					request = req,
 				)),
 			),
 		),

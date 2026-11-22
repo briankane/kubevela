@@ -3,6 +3,18 @@ use vela_definitions::*;
 
 /// statefulset publishes statefulset.
 pub fn statefulset() -> String {
+	let disabled = local("disabled");
+	let legacy = local("legacy");
+	let mounts = local("mounts");
+	let out = local("out");
+	let p_ = local("p");
+	let podVolumes = local("podVolumes");
+	let portList = local("portList");
+	let ready = local("ready");
+	let replicas = local("replicas");
+	let target = local("target");
+	let updated = local("updated");
+	let v = local("v");
 	ComponentDefinition {
 		name: "statefulset",
 		imports: vec!["strconv", "strings", "vela/k8s"],
@@ -13,56 +25,56 @@ pub fn statefulset() -> String {
 				Let("vm") => p("volumeMounts"),
 				Let("mounts") => arr![
 					each(Clause("for kind in [\"pvc\", \"configMap\", \"secret\", \"emptyDir\", \"hostPath\"] if vm != _|_ if vm[kind] != _|_ for v in vm[kind]"), obj! {
-						"mountPath" => cue("v.mountPath"),
-						If(cue("v.subPath").is_set()) => obj! {
-							"subPath" => cue("v.subPath"),
+						"mountPath" => v.get("mountPath"),
+						If(v.get("subPath").is_set()) => obj! {
+							"subPath" => v.get("subPath"),
 						},
-						If(cue("v.readOnly").is_set()) => obj! {
-							"readOnly" => cue("v.readOnly"),
+						If(v.get("readOnly").is_set()) => obj! {
+							"readOnly" => v.get("readOnly"),
 						},
-						If(cue("v.mountPropagation").is_set()) => obj! {
-							"mountPropagation" => cue("v.mountPropagation"),
+						If(v.get("mountPropagation").is_set()) => obj! {
+							"mountPropagation" => v.get("mountPropagation"),
 						},
-						"name" => cue("v.name"),
+						"name" => v.get("name"),
 					}),
 				],
 				Let("volumesList") => arr![
 					each(Clause("if vm != _|_ if vm.pvc != _|_ for v in vm.pvc"), obj! {
-						"name" => cue("v.name"),
+						"name" => v.get("name"),
 						"persistentVolumeClaim" => obj! {
-							"claimName" => cue("v.claimName"),
+							"claimName" => v.get("claimName"),
 						},
 					}),
 					each(Clause("if vm != _|_ if vm.configMap != _|_ for v in vm.configMap"), obj! {
-						"name" => cue("v.name"),
+						"name" => v.get("name"),
 						"configMap" => obj! {
-							"defaultMode" => cue("v.defaultMode"),
-							"name" => cue("v.cmName"),
-							If(cue("v.items").is_set()) => obj! {
-								"items" => cue("v.items"),
+							"defaultMode" => v.get("defaultMode"),
+							"name" => v.get("cmName"),
+							If(v.get("items").is_set()) => obj! {
+								"items" => v.get("items"),
 							},
 						},
 					}),
 					each(Clause("if vm != _|_ if vm.secret != _|_ for v in vm.secret"), obj! {
-						"name" => cue("v.name"),
+						"name" => v.get("name"),
 						"secret" => obj! {
-							"defaultMode" => cue("v.defaultMode"),
-							"secretName" => cue("v.secretName"),
-							If(cue("v.items").is_set()) => obj! {
-								"items" => cue("v.items"),
+							"defaultMode" => v.get("defaultMode"),
+							"secretName" => v.get("secretName"),
+							If(v.get("items").is_set()) => obj! {
+								"items" => v.get("items"),
 							},
 						},
 					}),
 					each(Clause("if vm != _|_ if vm.emptyDir != _|_ for v in vm.emptyDir"), obj! {
-						"name" => cue("v.name"),
+						"name" => v.get("name"),
 						"emptyDir" => obj! {
-							"medium" => cue("v.medium"),
+							"medium" => v.get("medium"),
 						},
 					}),
 					each(Clause("if vm != _|_ if vm.hostPath != _|_ for v in vm.hostPath"), obj! {
-						"name" => cue("v.name"),
+						"name" => v.get("name"),
 						"hostPath" => obj! {
-							"path" => cue("v.path"),
+							"path" => v.get("path"),
 						},
 					}),
 				],
@@ -118,16 +130,16 @@ pub fn statefulset() -> String {
 										},
 									},
 								},
-								If(cue("legacy")) => obj! {
+								If(legacy.clone()) => obj! {
 									"volumeMounts" => arr![
 										each(For("v", p("volumes")), obj! {
-											"mountPath" => cue("v.mountPath"),
-											"name" => cue("v.name"),
+											"mountPath" => v.get("mountPath"),
+											"name" => v.get("name"),
 										}),
 									],
 								},
 								If(p("volumeMounts").is_set()) => obj! {
-									"volumeMounts" => cue("mounts"),
+									"volumeMounts" => mounts.clone(),
 								},
 								If(p("livenessProbe").is_set()) => obj! {
 									"livenessProbe" => p("livenessProbe"),
@@ -140,47 +152,47 @@ pub fn statefulset() -> String {
 						If(p("imagePullSecrets").is_set()) => obj! {
 							"imagePullSecrets" => arr![
 								each(For("v", p("imagePullSecrets")), obj! {
-									"name" => cue("v"),
+									"name" => v.clone(),
 								}),
 							],
 						},
-						If(cue("legacy")) => obj! {
+						If(legacy.clone()) => obj! {
 							"volumes" => arr![
 								each(For("v", p("volumes")), obj! {
-									"name" => cue("v.name"),
-									If(eq(cue("v.type"), "pvc")) => obj! {
+									"name" => v.get("name"),
+									If(eq(v.get("type"), "pvc")) => obj! {
 										"persistentVolumeClaim" => obj! {
-											"claimName" => cue("v.claimName"),
+											"claimName" => v.get("claimName"),
 										},
 									},
-									If(eq(cue("v.type"), "configMap")) => obj! {
+									If(eq(v.get("type"), "configMap")) => obj! {
 										"configMap" => obj! {
-											"defaultMode" => cue("v.defaultMode"),
-											"name" => cue("v.cmName"),
-											If(cue("v.items").is_set()) => obj! {
-												"items" => cue("v.items"),
+											"defaultMode" => v.get("defaultMode"),
+											"name" => v.get("cmName"),
+											If(v.get("items").is_set()) => obj! {
+												"items" => v.get("items"),
 											},
 										},
 									},
-									If(eq(cue("v.type"), "secret")) => obj! {
+									If(eq(v.get("type"), "secret")) => obj! {
 										"secret" => obj! {
-											"defaultMode" => cue("v.defaultMode"),
-											"secretName" => cue("v.secretName"),
-											If(cue("v.items").is_set()) => obj! {
-												"items" => cue("v.items"),
+											"defaultMode" => v.get("defaultMode"),
+											"secretName" => v.get("secretName"),
+											If(v.get("items").is_set()) => obj! {
+												"items" => v.get("items"),
 											},
 										},
 									},
-									If(eq(cue("v.type"), "emptyDir")) => obj! {
+									If(eq(v.get("type"), "emptyDir")) => obj! {
 										"emptyDir" => obj! {
-											"medium" => cue("v.medium"),
+											"medium" => v.get("medium"),
 										},
 									},
 								}),
 							],
 						},
 						If(p("volumeMounts").is_set()) => obj! {
-							"volumes" => cue("podVolumes"),
+							"volumes" => podVolumes.clone(),
 						},
 					},
 				},
@@ -280,19 +292,19 @@ pub fn statefulset() -> String {
 				},
 				Let("portList") => arr![
 					each(Clause("if params.ports.value != _|_ for v in params.ports.value"), obj! {
-						Let("target") => cue("[if v.containerPort != _|_ {v.containerPort}, v.port][0]"),
+						Let("target") => or_else(v.get("containerPort"), v.get("port")),
 						Let("auto") => cue("\"port-\" + strconv.FormatInt(target, 10)"),
-						"port" => cue("v.port"),
-						"expose" => cue("v.expose"),
-						"targetPort" => cue("target"),
-						"protocol" => cue("v.protocol"),
+						"port" => v.get("port"),
+						"expose" => v.get("expose"),
+						"targetPort" => target.clone(),
+						"protocol" => v.get("protocol"),
 						"name" => cue(r#"[
 	if v.name != _|_ {v.name},
 	if v.protocol != "TCP" {auto + "-" + strings.ToLower(v.protocol)},
 	auto,
 ][0]"#),
 						Clause("if v.nodePort != _|_ if params.exposeType.value == \"NodePort\"") => obj! {
-							"nodePort" => cue("v.nodePort"),
+							"nodePort" => v.get("nodePort"),
 						},
 					}),
 				],
@@ -302,10 +314,10 @@ pub fn statefulset() -> String {
 							obj! {
 								If(p("ports").is_set()) => obj! {
 									"ports" => arr![
-										each(For("p", cue("portList")), obj! {
-											"containerPort" => cue("p.targetPort"),
-											"protocol" => cue("p.protocol"),
-											"name" => cue("p.name"),
+										each(For("p", portList.clone()), obj! {
+											"containerPort" => p_.get("targetPort"),
+											"protocol" => p_.get("protocol"),
+											"name" => p_.get("name"),
 										}),
 									],
 								},
@@ -318,12 +330,12 @@ pub fn statefulset() -> String {
 				},
 				"_exposed" => arr![
 					each(Clause("for p in portList if p.expose"), obj! {
-						"port" => cue("p.port"),
-						"targetPort" => cue("p.targetPort"),
-						"name" => cue("p.name"),
-						"protocol" => cue("p.protocol"),
-						If(cue("p.nodePort").is_set()) => obj! {
-							"nodePort" => cue("p.nodePort"),
+						"port" => p_.get("port"),
+						"targetPort" => p_.get("targetPort"),
+						"name" => p_.get("name"),
+						"protocol" => p_.get("protocol"),
+						If(p_.get("nodePort").is_set()) => obj! {
+							"nodePort" => p_.get("nodePort"),
 						},
 					}),
 				],
@@ -554,16 +566,16 @@ pub fn statefulset() -> String {
 			// #ReplicaHealth is the health of a Deployment or StatefulSet.
 			"#ReplicaHealth" => all!(status_schema(), obj! {
 				Let("out") => ctx().get("output"),
-				Let("ready") => cue("[if out.status.readyReplicas != _|_ {out.status.readyReplicas}, 0][0]"),
-				Let("updated") => cue("[if out.status.updatedReplicas != _|_ {out.status.updatedReplicas}, 0][0]"),
-				Let("replicas") => cue("[if out.status.replicas != _|_ {out.status.replicas}, 0][0]"),
-				Let("observed") => cue("[if out.status.observedGeneration != _|_ {out.status.observedGeneration}, 0][0]"),
-				Let("disabled") => cue("out.metadata.annotations[\"app.oam.dev/disable-health-check\"]").is_set(),
-				If(cue("disabled")) => obj! {
+				Let("ready") => or_else(out.get("status").get("readyReplicas"), 0),
+				Let("updated") => or_else(out.get("status").get("updatedReplicas"), 0),
+				Let("replicas") => or_else(out.get("status").get("replicas"), 0),
+				Let("observed") => or_else(out.get("status").get("observedGeneration"), 0),
+				Let("disabled") => out.get("metadata").get("annotations").get("app.oam.dev/disable-health-check").is_set(),
+				If(disabled.clone()) => obj! {
 					"healthy" => true,
 				},
-				If(not(cue("disabled"))) => obj! {
-					"healthy" => and(and(and(eq(cue("out.spec.replicas"), cue("ready")), eq(cue("out.spec.replicas"), cue("updated"))), eq(cue("out.spec.replicas"), cue("replicas"))), cue("(observed >= out.metadata.generation)")),
+				If(not(disabled.clone())) => obj! {
+					"healthy" => and(and(and(eq(out.get("spec").get("replicas"), ready.clone()), eq(out.get("spec").get("replicas"), updated.clone())), eq(out.get("spec").get("replicas"), replicas.clone())), cue("(observed >= out.metadata.generation)")),
 				},
 				"message" => cue("\"Ready:\\(ready)/\\(out.spec.replicas)\""),
 			}),

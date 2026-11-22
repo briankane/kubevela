@@ -24,6 +24,7 @@ import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 func Storage() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
+	v := sdk.Local("v")
 	return sdk.TraitDefinition{
 		Name:    "storage",
 		Imports: []string{"list"},
@@ -115,9 +116,9 @@ func Storage() ([]byte, error) {
 			{sdk.Let("devices"), sdk.Arr{
 				sdk.Each(sdk.Clause("for v in pvcs if v.volumeMode == \"Block\""), sdk.Obj{
 					{"name", sdk.Raw("\"pvc-\" + v.name")},
-					{"devicePath", sdk.Raw("v.mountPath")},
-					{sdk.If(sdk.Raw("v.subPath").IsSet()), sdk.Obj{
-						{"subPath", sdk.Raw("v.subPath")},
+					{"devicePath", v.Get("mountPath")},
+					{sdk.If(v.Get("subPath").IsSet()), sdk.Obj{
+						{"subPath", v.Get("subPath")},
 					}},
 				}),
 			}},

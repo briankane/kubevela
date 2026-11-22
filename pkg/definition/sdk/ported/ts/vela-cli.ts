@@ -1,10 +1,13 @@
 // vela-cli, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, local, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
 import { builtin, kube, util } from "../../ts/providers";
 
 const p = paramRefs();
 const ctx = context();
+const hostPaths = local("hostPaths");
+const secrets = local("secrets");
+const v = local("v");
 
 console.log(defineWorkflowStep({
 	name: "vela-cli",
@@ -65,34 +68,34 @@ console.log(defineWorkflowStep({
 		[Let("secrets")]: cue("[if params.storage.value != _|_ if params.storage.value.secret != _|_ for v in params.storage.value.secret {v}]"),
 		[Let("hostPaths")]: cue("[if params.storage.value != _|_ if params.storage.value.hostPath != _|_ for v in params.storage.value.hostPath {v}]"),
 		mountsArray: [
-			each(For("v", cue("secrets")), {
+			each(For("v", secrets), {
 				name: cue("\"secret-\" + v.name"),
-				mountPath: cue("v.mountPath"),
-				[If(cue("v.subPath").isSet())]: {
-					subPath: cue("v.subPath"),
+				mountPath: v.mountPath,
+				[If(v.subPath.isSet())]: {
+					subPath: v.subPath,
 				},
 			}),
-			each(For("v", cue("hostPaths")), {
+			each(For("v", hostPaths), {
 				name: cue("\"hostpath-\" + v.name"),
-				mountPath: cue("v.mountPath"),
+				mountPath: v.mountPath,
 			}),
 		],
 		volumesList: [
-			each(For("v", cue("secrets")), {
+			each(For("v", secrets), {
 				name: cue("\"secret-\" + v.name"),
 				secret: {
-					defaultMode: cue("v.defaultMode"),
-					secretName: cue("v.secretName"),
-					[If(cue("v.items").isSet())]: {
-						items: cue("v.items"),
+					defaultMode: v.defaultMode,
+					secretName: v.secretName,
+					[If(v.items.isSet())]: {
+						items: v.items,
 					},
 				},
 			}),
-			each(For("v", cue("hostPaths")), {
+			each(For("v", hostPaths), {
 				name: cue("\"hostpath-\" + v.name"),
 				hostPath: {
-					path: cue("v.path"),
-					type: cue("v.type"),
+					path: v.path,
+					type: v.type,
 				},
 			}),
 		],

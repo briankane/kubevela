@@ -3,6 +3,14 @@ package ported
 
 import io.kubevela.definitions.*
 
+private val deDupVolumesArray = local("deDupVolumesArray")
+private val mountsArray = local("mountsArray")
+private val out = local("out")
+private val ready = local("ready")
+private val replicas = local("replicas")
+private val updated = local("updated")
+private val v_ = local("v")
+
 /** worker publishes worker. */
 fun worker(): String = defineComponent(
 	name = "worker",
@@ -270,11 +278,11 @@ fun worker(): String = defineComponent(
 	)),
 	status = obj(
 		Let("out") to ctx["output"],
-		Let("ready") to cue("[if out.status.readyReplicas != _|_ {out.status.readyReplicas}, 0][0]"),
-		Let("updated") to cue("[if out.status.updatedReplicas != _|_ {out.status.updatedReplicas}, 0][0]"),
-		Let("replicas") to cue("[if out.status.replicas != _|_ {out.status.replicas}, 0][0]"),
-		Let("observed") to cue("[if out.status.observedGeneration != _|_ {out.status.observedGeneration}, 0][0]"),
-		"healthy" to and(and(and(eq(cue("out.spec.replicas"), cue("ready")), eq(cue("out.spec.replicas"), cue("updated"))), eq(cue("out.spec.replicas"), cue("replicas"))), cue("(observed >= out.metadata.generation)")),
+		Let("ready") to orElse(out["status"]["readyReplicas"], 0),
+		Let("updated") to orElse(out["status"]["updatedReplicas"], 0),
+		Let("replicas") to orElse(out["status"]["replicas"], 0),
+		Let("observed") to orElse(out["status"]["observedGeneration"], 0),
+		"healthy" to and(and(and(eq(out["spec"]["replicas"], ready), eq(out["spec"]["replicas"], updated)), eq(out["spec"]["replicas"], replicas)), cue("(observed >= out.metadata.generation)")),
 		"message" to cue("\"Ready:\\(ready)/\\(out.spec.replicas)\""),
 	),
 	workload = obj(
@@ -337,7 +345,7 @@ fun worker(): String = defineComponent(
 	}}]"""),
 								),
 								If(p("volumeMounts").isSet()) to obj(
-									"volumeMounts" to cue("mountsArray"),
+									"volumeMounts" to mountsArray,
 								),
 								If(p("livenessProbe").isSet()) to obj(
 									"livenessProbe" to p("livenessProbe"),
@@ -350,7 +358,7 @@ fun worker(): String = defineComponent(
 						If(p("imagePullSecrets").isSet()) to obj(
 							"imagePullSecrets" to arr(
 								each(For("v", p("imagePullSecrets")), obj(
-									"name" to cue("v"),
+									"name" to v_,
 								)),
 							),
 						),
@@ -386,7 +394,7 @@ fun worker(): String = defineComponent(
 }]"""),
 						),
 						If(p("volumeMounts").isSet()) to obj(
-							"volumes" to cue("deDupVolumesArray"),
+							"volumes" to deDupVolumesArray,
 						),
 					),
 				),

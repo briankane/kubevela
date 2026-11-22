@@ -3,6 +3,7 @@ use vela_definitions::*;
 
 /// ref_objects publishes ref-objects.
 pub fn ref_objects() -> String {
+	let out = local("out");
 	ComponentDefinition {
 		name: "ref-objects",
 		helpers: Some(obj! {
@@ -56,11 +57,11 @@ pub fn ref_objects() -> String {
 		// A Deployment reports its replicas; anything else is healthy as it stands.
 		status: obj! {
 			Let("out") => ctx().get("output"),
-			Let("deployment") => and(eq(cue("out.apiVersion"), "apps/v1"), eq(cue("out.kind"), "Deployment")),
-			Let("ready") => cue("[if out.status.readyReplicas != _|_ {out.status.readyReplicas}, 0][0]"),
-			Let("updated") => cue("[if out.status.updatedReplicas != _|_ {out.status.updatedReplicas}, 0][0]"),
-			Let("replicas") => cue("[if out.status.replicas != _|_ {out.status.replicas}, 0][0]"),
-			Let("observed") => cue("[if out.status.observedGeneration != _|_ {out.status.observedGeneration}, 0][0]"),
+			Let("deployment") => and(eq(out.get("apiVersion"), "apps/v1"), eq(out.get("kind"), "Deployment")),
+			Let("ready") => or_else(out.get("status").get("readyReplicas"), 0),
+			Let("updated") => or_else(out.get("status").get("updatedReplicas"), 0),
+			Let("replicas") => or_else(out.get("status").get("replicas"), 0),
+			Let("observed") => or_else(out.get("status").get("observedGeneration"), 0),
 			"healthy" => cue(r#"[
 	if deployment {out.spec.replicas == ready && out.spec.replicas == updated && out.spec.replicas == replicas && observed >= out.metadata.generation},
 	true,

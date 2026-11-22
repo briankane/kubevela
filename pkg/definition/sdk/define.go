@@ -271,3 +271,6 @@ func OrElse(v, d any) Dyn {
 	src := cueOf(v)
 	return Dyn{"[if " + src + " != _|_ {" + src + "}, " + cueOf(d) + "][0]"}
 }
+
+// Local reads the let or for variable name.
+func Local(name string) Dyn { return Dyn{name} }

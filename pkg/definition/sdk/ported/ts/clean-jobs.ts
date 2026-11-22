@@ -1,10 +1,12 @@
 // clean-jobs, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, local, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
 import { kube } from "../../ts/providers";
 
 const p = paramRefs();
 const ctx = context();
+const filter = local("filter");
+const targetNamespace = local("targetNamespace");
 
 console.log(defineWorkflowStep({
 	name: "clean-jobs",
@@ -19,7 +21,7 @@ console.log(defineWorkflowStep({
 		// Interpolating resolves the parameter's default before it meets kube.#Delete's own default.
 		[Let("targetNamespace")]: cue("\"\\(params.namespace.value)\""),
 		[Let("filter")]: {
-			namespace: cue("targetNamespace"),
+			namespace: targetNamespace,
 			[If(p.labelselector.isSet())]: {
 				matchingLabels: p.labelselector,
 			},
@@ -35,10 +37,10 @@ console.log(defineWorkflowStep({
 				kind: "Job",
 				metadata: {
 					name: ctx.name,
-					namespace: cue("targetNamespace"),
+					namespace: targetNamespace,
 				},
 			},
-			filter: cue("filter"),
+			filter: filter,
 		}),
 		cleanPods: call(kube.Delete, {
 			value: {
@@ -46,10 +48,10 @@ console.log(defineWorkflowStep({
 				kind: "pod",
 				metadata: {
 					name: ctx.name,
-					namespace: cue("targetNamespace"),
+					namespace: targetNamespace,
 				},
 			},
-			filter: cue("filter"),
+			filter: filter,
 		}),
 	},
 }));

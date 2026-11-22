@@ -1,10 +1,11 @@
 // webhook, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, ne, not, or, parameterSchema, paramRefs, rawParam, stringType, t } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, local, ne, not, or, parameterSchema, paramRefs, rawParam, stringType, t } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
 import { builtin, http, kube, util } from "../../ts/providers";
 
 const p = paramRefs();
 const ctx = context();
+const req = local("req");
 
 console.log(defineWorkflowStep({
 	name: "webhook",
@@ -57,7 +58,7 @@ console.log(defineWorkflowStep({
 				post: call(http.HTTPDo, {
 					method: "POST",
 					url: cue("#url.value"),
-					request: cue("req"),
+					request: req,
 				}),
 			},
 			[If(and(cue("#url.secretRef").isSet(), not(cue("#url.value").isSet())))]: {
@@ -67,7 +68,7 @@ console.log(defineWorkflowStep({
 				post: call(http.HTTPDo, {
 					method: "POST",
 					url: cue("secret.str"),
-					request: cue("req"),
+					request: req,
 				}),
 			},
 		},

@@ -1,11 +1,14 @@
 """pure-ingress, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
 from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, each, eq,
-                                     int_type, ne, not_, or_, param_refs, parameter_schema, raw_param, string_type)
+                                     int_type, local, ne, not_, or_, param_refs, parameter_schema, raw_param,
+                                     string_type)
 from vela_definitions.roles import define_trait
 
 p = param_refs()
 ctx = context()
+k = local("k")
+v = local("v")
 
 print(define_trait(
 	"pure-ingress",
@@ -72,13 +75,13 @@ print(define_trait(
 							"http": {
 								"paths": [
 									each(For("k, v", p.http), {
-										"path": cue("k"),
+										"path": k,
 										If(not_(cue("#Legacy"))): {
 											"pathType": "ImplementationSpecific",
 										},
 										"backend": all_of(cue("#Backend"), {
 											"#service": ctx.name,
-											"#port": cue("v"),
+											"#port": v,
 										}),
 									}),
 								],

@@ -1,12 +1,13 @@
 """webhook, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
 from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, each, eq,
-                                     ne, not_, or_, param_refs, parameter_schema, raw_param, string_type)
+                                     local, ne, not_, or_, param_refs, parameter_schema, raw_param, string_type)
 from vela_definitions.roles import define_workflow_step
 from vela_definitions.providers import BuiltinFail, BuiltinFailParams, HttpHTTPDo, HttpHTTPDoParams, KubeRead, KubeReadParams, UtilConvertString, UtilConvertStringParams
 
 p = param_refs()
 ctx = context()
+req = local("req")
 
 print(define_workflow_step(
 	"webhook",
@@ -59,7 +60,7 @@ print(define_workflow_step(
 				"post": call(HttpHTTPDo, HttpHTTPDoParams(
 					method="POST",
 					url=cue("#url.value"),
-					request=cue("req"),
+					request=req,
 				)),
 			},
 			If(and_(cue("#url.secretRef").is_set(), not_(cue("#url.value").is_set()))): {
@@ -69,7 +70,7 @@ print(define_workflow_step(
 				"post": call(HttpHTTPDo, HttpHTTPDoParams(
 					method="POST",
 					url=cue("secret.str"),
-					request=cue("req"),
+					request=req,
 				)),
 			},
 		},

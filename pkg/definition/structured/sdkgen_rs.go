@@ -92,10 +92,17 @@ func init() {
 		}
 		return "r" + hashes + `"` + s + `"` + hashes
 	}
-	rsLang.ref = func(r gRef) string {
+	rsLang.ref = func(l lang, r gRef) string {
 		out := "ctx()"
-		if r.root == "params" {
+		switch r.root {
+		case "params":
 			out = "p(" + rsString(r.name) + ")"
+		case "local":
+			// A variable is read as a copy, so it can be read again.
+			if len(r.path) == 0 {
+				return l.local(r.name) + ".clone()"
+			}
+			out = l.local(r.name)
 		}
 		for _, p := range r.path {
 			out += ".get(" + rsString(p) + ")"
@@ -130,6 +137,7 @@ func init() {
 
 func emitRs(d *sdkDef, fn string) (string, error) {
 	l := rsLang
+	l.locs = map[string]bool{}
 	usesSet := false
 	l.bound = func(c gCall, ind string) string {
 		usesSet = true
@@ -159,11 +167,14 @@ func emitRs(d *sdkDef, fn string) (string, error) {
 		return "vec![" + strings.Join(xs, ", ") + "]"
 	}, func(xs []string) string { return "vec![" + strings.Join(xs, ", ") + "]" }))
 	b.WriteString("\t\t..Default::default()\n\t}\n\t.publish()\n}\n")
+	code, decls := declareLocals(b.String(), l.locs, l.taken(rsKeywords, map[string]bool{"obj": true, "arr": true, "all": true, fn: true}),
+		func(id, n string) string { return "\tlet " + id + " = local(" + rsString(n) + ");\n" })
+	code = strings.Replace(code, "() -> String {\n", "() -> String {\n"+decls, 1)
 	head := "// " + d.name + ", generated from its CUE by structured.GenerateSDK.\nuse " + RustCrate + "::*;\n"
 	if usesSet {
 		head += "use " + RustCrate + "::" + sdkModule[roleSet(d.kind)] + "::*;\n"
 	}
-	return head + "\n" + b.String(), nil
+	return head + "\n" + code, nil
 }
 
 // rsBound is c in Rust: its params a struct, so a wrong field fails to

@@ -3,6 +3,13 @@ use vela_definitions::*;
 
 /// worker publishes worker.
 pub fn worker() -> String {
+	let deDupVolumesArray = local("deDupVolumesArray");
+	let mountsArray = local("mountsArray");
+	let out = local("out");
+	let ready = local("ready");
+	let replicas = local("replicas");
+	let updated = local("updated");
+	let v = local("v");
 	ComponentDefinition {
 		name: "worker",
 		helpers: Some(obj! {
@@ -269,11 +276,11 @@ pub fn worker() -> String {
 		}).into(),
 		status: obj! {
 			Let("out") => ctx().get("output"),
-			Let("ready") => cue("[if out.status.readyReplicas != _|_ {out.status.readyReplicas}, 0][0]"),
-			Let("updated") => cue("[if out.status.updatedReplicas != _|_ {out.status.updatedReplicas}, 0][0]"),
-			Let("replicas") => cue("[if out.status.replicas != _|_ {out.status.replicas}, 0][0]"),
-			Let("observed") => cue("[if out.status.observedGeneration != _|_ {out.status.observedGeneration}, 0][0]"),
-			"healthy" => and(and(and(eq(cue("out.spec.replicas"), cue("ready")), eq(cue("out.spec.replicas"), cue("updated"))), eq(cue("out.spec.replicas"), cue("replicas"))), cue("(observed >= out.metadata.generation)")),
+			Let("ready") => or_else(out.get("status").get("readyReplicas"), 0),
+			Let("updated") => or_else(out.get("status").get("updatedReplicas"), 0),
+			Let("replicas") => or_else(out.get("status").get("replicas"), 0),
+			Let("observed") => or_else(out.get("status").get("observedGeneration"), 0),
+			"healthy" => and(and(and(eq(out.get("spec").get("replicas"), ready.clone()), eq(out.get("spec").get("replicas"), updated.clone())), eq(out.get("spec").get("replicas"), replicas.clone())), cue("(observed >= out.metadata.generation)")),
 			"message" => cue("\"Ready:\\(ready)/\\(out.spec.replicas)\""),
 		}.into(),
 		workload: obj! {
@@ -336,7 +343,7 @@ pub fn worker() -> String {
 	}}]"#),
 									},
 									If(p("volumeMounts").is_set()) => obj! {
-										"volumeMounts" => cue("mountsArray"),
+										"volumeMounts" => mountsArray.clone(),
 									},
 									If(p("livenessProbe").is_set()) => obj! {
 										"livenessProbe" => p("livenessProbe"),
@@ -349,7 +356,7 @@ pub fn worker() -> String {
 							If(p("imagePullSecrets").is_set()) => obj! {
 								"imagePullSecrets" => arr![
 									each(For("v", p("imagePullSecrets")), obj! {
-										"name" => cue("v"),
+										"name" => v.clone(),
 									}),
 								],
 							},
@@ -385,7 +392,7 @@ pub fn worker() -> String {
 }]"#),
 							},
 							If(p("volumeMounts").is_set()) => obj! {
-								"volumes" => cue("deDupVolumesArray"),
+								"volumes" => deDupVolumesArray.clone(),
 							},
 						},
 					},

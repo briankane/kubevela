@@ -24,6 +24,9 @@ import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 func VelaCli() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
+	hostPaths := sdk.Local("hostPaths")
+	secrets := sdk.Local("secrets")
+	v := sdk.Local("v")
 	return sdk.WorkflowStepDefinition{
 		Name:    "vela-cli",
 		Imports: []string{"strings", "vela/builtin", "vela/kube", "vela/util"},
@@ -83,34 +86,34 @@ func VelaCli() ([]byte, error) {
 			{sdk.Let("secrets"), sdk.Raw("[if params.storage.value != _|_ if params.storage.value.secret != _|_ for v in params.storage.value.secret {v}]")},
 			{sdk.Let("hostPaths"), sdk.Raw("[if params.storage.value != _|_ if params.storage.value.hostPath != _|_ for v in params.storage.value.hostPath {v}]")},
 			{"mountsArray", sdk.Arr{
-				sdk.Each(sdk.For("v", sdk.Raw("secrets")), sdk.Obj{
+				sdk.Each(sdk.For("v", secrets), sdk.Obj{
 					{"name", sdk.Raw("\"secret-\" + v.name")},
-					{"mountPath", sdk.Raw("v.mountPath")},
-					{sdk.If(sdk.Raw("v.subPath").IsSet()), sdk.Obj{
-						{"subPath", sdk.Raw("v.subPath")},
+					{"mountPath", v.Get("mountPath")},
+					{sdk.If(v.Get("subPath").IsSet()), sdk.Obj{
+						{"subPath", v.Get("subPath")},
 					}},
 				}),
-				sdk.Each(sdk.For("v", sdk.Raw("hostPaths")), sdk.Obj{
+				sdk.Each(sdk.For("v", hostPaths), sdk.Obj{
 					{"name", sdk.Raw("\"hostpath-\" + v.name")},
-					{"mountPath", sdk.Raw("v.mountPath")},
+					{"mountPath", v.Get("mountPath")},
 				}),
 			}},
 			{"volumesList", sdk.Arr{
-				sdk.Each(sdk.For("v", sdk.Raw("secrets")), sdk.Obj{
+				sdk.Each(sdk.For("v", secrets), sdk.Obj{
 					{"name", sdk.Raw("\"secret-\" + v.name")},
 					{"secret", sdk.Obj{
-						{"defaultMode", sdk.Raw("v.defaultMode")},
-						{"secretName", sdk.Raw("v.secretName")},
-						{sdk.If(sdk.Raw("v.items").IsSet()), sdk.Obj{
-							{"items", sdk.Raw("v.items")},
+						{"defaultMode", v.Get("defaultMode")},
+						{"secretName", v.Get("secretName")},
+						{sdk.If(v.Get("items").IsSet()), sdk.Obj{
+							{"items", v.Get("items")},
 						}},
 					}},
 				}),
-				sdk.Each(sdk.For("v", sdk.Raw("hostPaths")), sdk.Obj{
+				sdk.Each(sdk.For("v", hostPaths), sdk.Obj{
 					{"name", sdk.Raw("\"hostpath-\" + v.name")},
 					{"hostPath", sdk.Obj{
-						{"path", sdk.Raw("v.path")},
-						{"type", sdk.Raw("v.type")},
+						{"path", v.Get("path")},
+						{"type", v.Get("type")},
 					}},
 				}),
 			}},

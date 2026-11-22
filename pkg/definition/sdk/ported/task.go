@@ -24,6 +24,9 @@ import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 func Task() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
+	st := sdk.Local("st")
+	succeeded := sdk.Local("succeeded")
+	v := sdk.Local("v")
 	return sdk.ComponentDefinition{
 		Name: "task",
 		Helpers: sdk.Obj{
@@ -136,10 +139,10 @@ func Task() ([]byte, error) {
 		// Healthy once every parallel pod has succeeded.
 		Status: sdk.Obj{
 			{sdk.Let("st"), ctx.Get("output").Get("status")},
-			{sdk.Let("active"), sdk.Raw("[if st.active != _|_ {st.active}, 0][0]")},
-			{sdk.Let("failed"), sdk.Raw("[if st.failed != _|_ {st.failed}, 0][0]")},
-			{sdk.Let("succeeded"), sdk.Raw("[if st.succeeded != _|_ {st.succeeded}, 0][0]")},
-			{"healthy", sdk.Eq(sdk.Raw("succeeded"), ctx.Get("output").Get("spec").Get("parallelism"))},
+			{sdk.Let("active"), sdk.OrElse(st.Get("active"), 0)},
+			{sdk.Let("failed"), sdk.OrElse(st.Get("failed"), 0)},
+			{sdk.Let("succeeded"), sdk.OrElse(st.Get("succeeded"), 0)},
+			{"healthy", sdk.Eq(succeeded, ctx.Get("output").Get("spec").Get("parallelism"))},
 			{"message", sdk.Raw("\"Active/Failed/Succeeded:\\(active)/\\(failed)/\\(succeeded)\"")},
 		},
 		Workload: sdk.Obj{
@@ -214,8 +217,8 @@ func Task() ([]byte, error) {
 									{sdk.If(sdk.P("volumes").IsSet()), sdk.Obj{
 										{"volumeMounts", sdk.Arr{
 											sdk.Each(sdk.For("v", sdk.P("volumes")), sdk.Obj{
-												{"mountPath", sdk.Raw("v.mountPath")},
-												{"name", sdk.Raw("v.name")},
+												{"mountPath", v.Get("mountPath")},
+												{"name", v.Get("name")},
 											}),
 										}},
 									}},
@@ -224,33 +227,33 @@ func Task() ([]byte, error) {
 							{sdk.If(sdk.P("volumes").IsSet()), sdk.Obj{
 								{"volumes", sdk.Arr{
 									sdk.Each(sdk.For("v", sdk.P("volumes")), sdk.Obj{
-										{"name", sdk.Raw("v.name")},
-										{sdk.If(sdk.Eq(sdk.Raw("v.type"), "pvc")), sdk.Obj{
+										{"name", v.Get("name")},
+										{sdk.If(sdk.Eq(v.Get("type"), "pvc")), sdk.Obj{
 											{"persistentVolumeClaim", sdk.Obj{
-												{"claimName", sdk.Raw("v.claimName")},
+												{"claimName", v.Get("claimName")},
 											}},
 										}},
-										{sdk.If(sdk.Eq(sdk.Raw("v.type"), "configMap")), sdk.Obj{
+										{sdk.If(sdk.Eq(v.Get("type"), "configMap")), sdk.Obj{
 											{"configMap", sdk.Obj{
-												{"defaultMode", sdk.Raw("v.defaultMode")},
-												{"name", sdk.Raw("v.cmName")},
-												{sdk.If(sdk.Raw("v.items").IsSet()), sdk.Obj{
-													{"items", sdk.Raw("v.items")},
+												{"defaultMode", v.Get("defaultMode")},
+												{"name", v.Get("cmName")},
+												{sdk.If(v.Get("items").IsSet()), sdk.Obj{
+													{"items", v.Get("items")},
 												}},
 											}},
 										}},
-										{sdk.If(sdk.Eq(sdk.Raw("v.type"), "secret")), sdk.Obj{
+										{sdk.If(sdk.Eq(v.Get("type"), "secret")), sdk.Obj{
 											{"secret", sdk.Obj{
-												{"defaultMode", sdk.Raw("v.defaultMode")},
-												{"secretName", sdk.Raw("v.secretName")},
-												{sdk.If(sdk.Raw("v.items").IsSet()), sdk.Obj{
-													{"items", sdk.Raw("v.items")},
+												{"defaultMode", v.Get("defaultMode")},
+												{"secretName", v.Get("secretName")},
+												{sdk.If(v.Get("items").IsSet()), sdk.Obj{
+													{"items", v.Get("items")},
 												}},
 											}},
 										}},
-										{sdk.If(sdk.Eq(sdk.Raw("v.type"), "emptyDir")), sdk.Obj{
+										{sdk.If(sdk.Eq(v.Get("type"), "emptyDir")), sdk.Obj{
 											{"emptyDir", sdk.Obj{
-												{"medium", sdk.Raw("v.medium")},
+												{"medium", v.Get("medium")},
 											}},
 										}},
 									}),
@@ -259,7 +262,7 @@ func Task() ([]byte, error) {
 							{sdk.If(sdk.P("imagePullSecrets").IsSet()), sdk.Obj{
 								{"imagePullSecrets", sdk.Arr{
 									sdk.Each(sdk.For("v", sdk.P("imagePullSecrets")), sdk.Obj{
-										{"name", sdk.Raw("v")},
+										{"name", v},
 									}),
 								}},
 							}},

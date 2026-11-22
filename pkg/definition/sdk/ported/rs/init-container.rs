@@ -3,6 +3,8 @@ use vela_definitions::*;
 
 /// init_container publishes init-container.
 pub fn init_container() -> String {
+	let PodTrait = local("PodTrait");
+	let mount = local("mount");
 	TraitDefinition {
 		name: "init-container",
 		imports: vec!["list"],
@@ -45,7 +47,7 @@ pub fn init_container() -> String {
 				},
 			},
 			// A trait adding a container of its own to the pod, called a #kind container.
-			Let("AddsContainer") => all!(cue("PodTrait"), obj! {
+			Let("AddsContainer") => all!(PodTrait.clone(), obj! {
 				"#kind" => string_type(),
 				"params" => obj! {
 					"name" => obj! {
@@ -129,7 +131,7 @@ pub fn init_container() -> String {
 								Doc("volumeMounts") => "+patchKey=name",
 								"volumeMounts" => arr![
 									obj! {
-										"name" => cue("mount"),
+										"name" => mount.clone(),
 										"mountPath" => p("appMountPath"),
 									},
 								],
@@ -142,7 +144,7 @@ pub fn init_container() -> String {
 						Doc("volumes") => "+patchKey=name",
 						"volumes" => arr![
 							obj! {
-								"name" => cue("mount"),
+								"name" => mount.clone(),
 								"emptyDir" => obj! {},
 							},
 						],

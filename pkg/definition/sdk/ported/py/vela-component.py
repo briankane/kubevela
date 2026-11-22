@@ -1,12 +1,13 @@
 """vela-component, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
 from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, bool_type, call, context, cue, decl,
-                                     each, eq, ne, not_, or_, param_refs, raw_param, source_schema, string_type)
+                                     each, eq, local, ne, not_, or_, param_refs, raw_param, source_schema, string_type)
 from vela_definitions.roles import define_source
 from vela_definitions.source import KubeGet, KubeGetParams
 
 p = param_refs()
 ctx = context()
+s = local("s")
 
 print(define_source(
 	"vela-component",
@@ -79,7 +80,7 @@ print(define_source(
 		"_named": [
 			each(Clause("for s in _services if s.name == params.component.value"), {
 				"cluster": cue("(#ClusterOf \u0026 {#service: s}).out"),
-				"svc": cue("s"),
+				"svc": s,
 			}),
 		],
 		"_matches": cue("[for p in _named if p.cluster == _cluster {p}]"),

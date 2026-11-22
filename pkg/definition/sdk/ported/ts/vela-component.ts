@@ -1,10 +1,11 @@
 // vela-component, generated from its CUE by structured.GenerateSDK.
-import { all, and, boolType, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, sourceSchema, stringType, t } from "../../ts/typed";
+import { all, and, boolType, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, local, ne, not, or, paramRefs, rawParam, sourceSchema, stringType, t } from "../../ts/typed";
 import { defineSource } from "../../ts/roles";
 import { kube } from "../../ts/source";
 
 const p = paramRefs();
 const ctx = context();
+const s = local("s");
 
 console.log(defineSource({
 	name: "vela-component",
@@ -77,7 +78,7 @@ console.log(defineSource({
 		_named: [
 			each(Clause("for s in _services if s.name == params.component.value"), {
 				cluster: cue("(#ClusterOf \u0026 {#service: s}).out"),
-				svc: cue("s"),
+				svc: s,
 			}),
 		],
 		_matches: cue("[for p in _named if p.cluster == _cluster {p}]"),

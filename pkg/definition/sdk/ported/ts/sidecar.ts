@@ -1,9 +1,11 @@
 // sidecar, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, intType, Let, listType, ne, not, or, paramRefs, rawParam, stringType, t, traitSchema } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, intType, Let, listType, local, ne, not, or, paramRefs, rawParam, stringType, t, traitSchema } from "../../ts/typed";
 import { defineTrait } from "../../ts/roles";
 
 const p = paramRefs();
 const ctx = context();
+const PodTrait = local("PodTrait");
+const v = local("v");
 
 console.log(defineTrait({
 	name: "sidecar",
@@ -46,7 +48,7 @@ console.log(defineTrait({
 			},
 		},
 		// A trait adding a container of its own to the pod, called a #kind container.
-		[Let("AddsContainer")]: all(cue("PodTrait"), {
+		[Let("AddsContainer")]: all(PodTrait, {
 			"#kind": stringType,
 			params: {
 				name: {
@@ -125,8 +127,8 @@ console.log(defineTrait({
 			[If(p.volumes.isSet())]: {
 				volumeMounts: [
 					each(For("v", p.volumes), {
-						mountPath: cue("v.path"),
-						name: cue("v.name"),
+						mountPath: v.path,
+						name: v.name,
 					}),
 				],
 			},

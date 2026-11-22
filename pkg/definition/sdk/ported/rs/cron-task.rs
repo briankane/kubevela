@@ -3,6 +3,10 @@ use vela_definitions::*;
 
 /// cron_task publishes cron-task.
 pub fn cron_task() -> String {
+	let legacy = local("legacy");
+	let mounts = local("mounts");
+	let podVolumes = local("podVolumes");
+	let v = local("v");
 	ComponentDefinition {
 		name: "cron-task",
 		imports: vec!["vela/k8s"],
@@ -13,56 +17,56 @@ pub fn cron_task() -> String {
 				Let("vm") => p("volumeMounts"),
 				Let("mounts") => arr![
 					each(Clause("for kind in [\"pvc\", \"configMap\", \"secret\", \"emptyDir\", \"hostPath\"] if vm != _|_ if vm[kind] != _|_ for v in vm[kind]"), obj! {
-						"mountPath" => cue("v.mountPath"),
-						If(cue("v.subPath").is_set()) => obj! {
-							"subPath" => cue("v.subPath"),
+						"mountPath" => v.get("mountPath"),
+						If(v.get("subPath").is_set()) => obj! {
+							"subPath" => v.get("subPath"),
 						},
-						If(cue("v.readOnly").is_set()) => obj! {
-							"readOnly" => cue("v.readOnly"),
+						If(v.get("readOnly").is_set()) => obj! {
+							"readOnly" => v.get("readOnly"),
 						},
-						If(cue("v.mountPropagation").is_set()) => obj! {
-							"mountPropagation" => cue("v.mountPropagation"),
+						If(v.get("mountPropagation").is_set()) => obj! {
+							"mountPropagation" => v.get("mountPropagation"),
 						},
-						"name" => cue("v.name"),
+						"name" => v.get("name"),
 					}),
 				],
 				Let("volumesList") => arr![
 					each(Clause("if vm != _|_ if vm.pvc != _|_ for v in vm.pvc"), obj! {
-						"name" => cue("v.name"),
+						"name" => v.get("name"),
 						"persistentVolumeClaim" => obj! {
-							"claimName" => cue("v.claimName"),
+							"claimName" => v.get("claimName"),
 						},
 					}),
 					each(Clause("if vm != _|_ if vm.configMap != _|_ for v in vm.configMap"), obj! {
-						"name" => cue("v.name"),
+						"name" => v.get("name"),
 						"configMap" => obj! {
-							"defaultMode" => cue("v.defaultMode"),
-							"name" => cue("v.cmName"),
-							If(cue("v.items").is_set()) => obj! {
-								"items" => cue("v.items"),
+							"defaultMode" => v.get("defaultMode"),
+							"name" => v.get("cmName"),
+							If(v.get("items").is_set()) => obj! {
+								"items" => v.get("items"),
 							},
 						},
 					}),
 					each(Clause("if vm != _|_ if vm.secret != _|_ for v in vm.secret"), obj! {
-						"name" => cue("v.name"),
+						"name" => v.get("name"),
 						"secret" => obj! {
-							"defaultMode" => cue("v.defaultMode"),
-							"secretName" => cue("v.secretName"),
-							If(cue("v.items").is_set()) => obj! {
-								"items" => cue("v.items"),
+							"defaultMode" => v.get("defaultMode"),
+							"secretName" => v.get("secretName"),
+							If(v.get("items").is_set()) => obj! {
+								"items" => v.get("items"),
 							},
 						},
 					}),
 					each(Clause("if vm != _|_ if vm.emptyDir != _|_ for v in vm.emptyDir"), obj! {
-						"name" => cue("v.name"),
+						"name" => v.get("name"),
 						"emptyDir" => obj! {
-							"medium" => cue("v.medium"),
+							"medium" => v.get("medium"),
 						},
 					}),
 					each(Clause("if vm != _|_ if vm.hostPath != _|_ for v in vm.hostPath"), obj! {
-						"name" => cue("v.name"),
+						"name" => v.get("name"),
 						"hostPath" => obj! {
-							"path" => cue("v.path"),
+							"path" => v.get("path"),
 						},
 					}),
 				],
@@ -118,16 +122,16 @@ pub fn cron_task() -> String {
 										},
 									},
 								},
-								If(cue("legacy")) => obj! {
+								If(legacy.clone()) => obj! {
 									"volumeMounts" => arr![
 										each(For("v", p("volumes")), obj! {
-											"mountPath" => cue("v.mountPath"),
-											"name" => cue("v.name"),
+											"mountPath" => v.get("mountPath"),
+											"name" => v.get("name"),
 										}),
 									],
 								},
 								If(p("volumeMounts").is_set()) => obj! {
-									"volumeMounts" => cue("mounts"),
+									"volumeMounts" => mounts.clone(),
 								},
 								If(p("livenessProbe").is_set()) => obj! {
 									"livenessProbe" => p("livenessProbe"),
@@ -140,47 +144,47 @@ pub fn cron_task() -> String {
 						If(p("imagePullSecrets").is_set()) => obj! {
 							"imagePullSecrets" => arr![
 								each(For("v", p("imagePullSecrets")), obj! {
-									"name" => cue("v"),
+									"name" => v.clone(),
 								}),
 							],
 						},
-						If(cue("legacy")) => obj! {
+						If(legacy.clone()) => obj! {
 							"volumes" => arr![
 								each(For("v", p("volumes")), obj! {
-									"name" => cue("v.name"),
-									If(eq(cue("v.type"), "pvc")) => obj! {
+									"name" => v.get("name"),
+									If(eq(v.get("type"), "pvc")) => obj! {
 										"persistentVolumeClaim" => obj! {
-											"claimName" => cue("v.claimName"),
+											"claimName" => v.get("claimName"),
 										},
 									},
-									If(eq(cue("v.type"), "configMap")) => obj! {
+									If(eq(v.get("type"), "configMap")) => obj! {
 										"configMap" => obj! {
-											"defaultMode" => cue("v.defaultMode"),
-											"name" => cue("v.cmName"),
-											If(cue("v.items").is_set()) => obj! {
-												"items" => cue("v.items"),
+											"defaultMode" => v.get("defaultMode"),
+											"name" => v.get("cmName"),
+											If(v.get("items").is_set()) => obj! {
+												"items" => v.get("items"),
 											},
 										},
 									},
-									If(eq(cue("v.type"), "secret")) => obj! {
+									If(eq(v.get("type"), "secret")) => obj! {
 										"secret" => obj! {
-											"defaultMode" => cue("v.defaultMode"),
-											"secretName" => cue("v.secretName"),
-											If(cue("v.items").is_set()) => obj! {
-												"items" => cue("v.items"),
+											"defaultMode" => v.get("defaultMode"),
+											"secretName" => v.get("secretName"),
+											If(v.get("items").is_set()) => obj! {
+												"items" => v.get("items"),
 											},
 										},
 									},
-									If(eq(cue("v.type"), "emptyDir")) => obj! {
+									If(eq(v.get("type"), "emptyDir")) => obj! {
 										"emptyDir" => obj! {
-											"medium" => cue("v.medium"),
+											"medium" => v.get("medium"),
 										},
 									},
 								}),
 							],
 						},
 						If(p("volumeMounts").is_set()) => obj! {
-							"volumes" => cue("podVolumes"),
+							"volumes" => podVolumes.clone(),
 						},
 					},
 				},
@@ -385,8 +389,8 @@ pub fn cron_task() -> String {
 					If(p("hostAliases").is_set()) => obj! {
 						"hostAliases" => arr![
 							each(For("v", p("hostAliases")), obj! {
-								"ip" => cue("v.ip"),
-								"hostnames" => cue("v.hostnames"),
+								"ip" => v.get("ip"),
+								"hostnames" => v.get("hostnames"),
 							}),
 						],
 					},

@@ -1,11 +1,14 @@
 """helmchart, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
 from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, each, eq,
-                                     ne, not_, or_, or_else, param_refs, raw_param, string_type)
+                                     local, ne, not_, or_, or_else, param_refs, raw_param, string_type)
 from vela_definitions.roles import define_component
 
 p = param_refs()
 ctx = context()
+opts = local("opts")
+rel = local("rel")
+velaContext = local("velaContext")
 
 print(define_component(
 	"helmchart",
@@ -45,16 +48,16 @@ print(define_component(
 		"_rendered": all_of(cue("helm.#Render"), {
 			"$params": {
 				"chart": p.chart,
-				"release": cue("rel"),
+				"release": rel,
 				If(p.values.is_set()): {
 					"values": p.values,
 				},
 				If(p.valuesFrom.is_set()): {
 					"valuesFrom": p.valuesFrom,
 				},
-				"options": cue("opts"),
+				"options": opts,
 				# The ownership context the provider labels the resources with.
-				"context": cue("velaContext"),
+				"context": velaContext,
 			},
 		}),
 	},
@@ -213,7 +216,7 @@ print(define_component(
 			"kind": "ConfigMap",
 			"metadata": {
 				"name": cue("\"\\(rel.name)-helm-release\""),
-				"namespace": cue("rel.namespace"),
+				"namespace": rel.namespace,
 				"labels": {
 					"app.oam.dev/name": ctx.appName,
 					"app.oam.dev/namespace": ctx.namespace,
@@ -228,8 +231,8 @@ print(define_component(
 			},
 			"data": {
 				"chartSource": p.chart.source,
-				"releaseName": cue("rel.name"),
-				"releaseNamespace": cue("rel.namespace"),
+				"releaseName": rel.name,
+				"releaseNamespace": rel.namespace,
 				If(p.chart.repoURL.is_set()): {
 					"repoURL": p.chart.repoURL,
 				},

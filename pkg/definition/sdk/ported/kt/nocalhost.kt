@@ -3,6 +3,8 @@ package ported
 
 import io.kubevela.definitions.*
 
+private val servicePort = local("servicePort")
+
 /** nocalhost publishes nocalhost. */
 fun nocalhost(): String = defineTrait(
 	name = "nocalhost",
@@ -87,8 +89,8 @@ fun nocalhost(): String = defineTrait(
 					),
 					"ports" to arr(
 						obj(
-							"port" to cue("servicePort"),
-							"targetPort" to cue("servicePort"),
+							"port" to servicePort,
+							"targetPort" to servicePort,
 						),
 					),
 					"type" to "ClusterIP",

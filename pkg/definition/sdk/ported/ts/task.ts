@@ -1,9 +1,12 @@
 // task, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, intType, Let, listType, ne, not, or, paramRefs, rawParam, stringType, t } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, intType, Let, listType, local, ne, not, or, orElse, paramRefs, rawParam, stringType, t } from "../../ts/typed";
 import { defineComponent } from "../../ts/roles";
 
 const p = paramRefs();
 const ctx = context();
+const st = local("st");
+const succeeded = local("succeeded");
+const v = local("v");
 
 console.log(defineComponent({
 	name: "task",
@@ -117,10 +120,10 @@ console.log(defineComponent({
 	// Healthy once every parallel pod has succeeded.
 	status: {
 		[Let("st")]: ctx.output.status,
-		[Let("active")]: cue("[if st.active != _|_ {st.active}, 0][0]"),
-		[Let("failed")]: cue("[if st.failed != _|_ {st.failed}, 0][0]"),
-		[Let("succeeded")]: cue("[if st.succeeded != _|_ {st.succeeded}, 0][0]"),
-		healthy: eq(cue("succeeded"), ctx.output.spec.parallelism),
+		[Let("active")]: orElse(st.active, 0),
+		[Let("failed")]: orElse(st.failed, 0),
+		[Let("succeeded")]: orElse(st.succeeded, 0),
+		healthy: eq(succeeded, ctx.output.spec.parallelism),
 		message: cue("\"Active/Failed/Succeeded:\\(active)/\\(failed)/\\(succeeded)\""),
 	},
 	workload: {
@@ -195,8 +198,8 @@ console.log(defineComponent({
 								[If(p.volumes.isSet())]: {
 									volumeMounts: [
 										each(For("v", p.volumes), {
-											mountPath: cue("v.mountPath"),
-											name: cue("v.name"),
+											mountPath: v.mountPath,
+											name: v.name,
 										}),
 									],
 								},
@@ -205,33 +208,33 @@ console.log(defineComponent({
 						[If(p.volumes.isSet())]: {
 							volumes: [
 								each(For("v", p.volumes), {
-									name: cue("v.name"),
-									[If(eq(cue("v.type"), "pvc"))]: {
+									name: v.name,
+									[If(eq(v.type, "pvc"))]: {
 										persistentVolumeClaim: {
-											claimName: cue("v.claimName"),
+											claimName: v.claimName,
 										},
 									},
-									[If(eq(cue("v.type"), "configMap"))]: {
+									[If(eq(v.type, "configMap"))]: {
 										configMap: {
-											defaultMode: cue("v.defaultMode"),
-											name: cue("v.cmName"),
-											[If(cue("v.items").isSet())]: {
-												items: cue("v.items"),
+											defaultMode: v.defaultMode,
+											name: v.cmName,
+											[If(v.items.isSet())]: {
+												items: v.items,
 											},
 										},
 									},
-									[If(eq(cue("v.type"), "secret"))]: {
+									[If(eq(v.type, "secret"))]: {
 										secret: {
-											defaultMode: cue("v.defaultMode"),
-											secretName: cue("v.secretName"),
-											[If(cue("v.items").isSet())]: {
-												items: cue("v.items"),
+											defaultMode: v.defaultMode,
+											secretName: v.secretName,
+											[If(v.items.isSet())]: {
+												items: v.items,
 											},
 										},
 									},
-									[If(eq(cue("v.type"), "emptyDir"))]: {
+									[If(eq(v.type, "emptyDir"))]: {
 										emptyDir: {
-											medium: cue("v.medium"),
+											medium: v.medium,
 										},
 									},
 								}),
@@ -240,7 +243,7 @@ console.log(defineComponent({
 						[If(p.imagePullSecrets.isSet())]: {
 							imagePullSecrets: [
 								each(For("v", p.imagePullSecrets), {
-									name: cue("v"),
+									name: v,
 								}),
 							],
 						},

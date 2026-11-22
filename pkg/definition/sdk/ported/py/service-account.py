@@ -1,11 +1,16 @@
 """service-account, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
 from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, each,
-                                     enum_type, eq, list_type, ne, not_, or_, param_refs, raw_param, string_type)
+                                     enum_type, eq, list_type, local, ne, not_, or_, param_refs, raw_param, string_type)
 from vela_definitions.roles import define_trait
 
 p = param_refs()
 ctx = context()
+account = local("account")
+cluster = local("cluster")
+clusterName = local("clusterName")
+namespaced = local("namespaced")
+p_ = local("p")
 
 print(define_trait(
 	"service-account",
@@ -37,18 +42,18 @@ print(define_trait(
 			},
 			"rules": [
 				each(For("p", cue("#privileges")), {
-					"verbs": cue("p.verbs"),
-					If(cue("p.apiGroups").is_set()): {
-						"apiGroups": cue("p.apiGroups"),
+					"verbs": p_.verbs,
+					If(p_.apiGroups.is_set()): {
+						"apiGroups": p_.apiGroups,
 					},
-					If(cue("p.resources").is_set()): {
-						"resources": cue("p.resources"),
+					If(p_.resources.is_set()): {
+						"resources": p_.resources,
 					},
-					If(cue("p.resourceNames").is_set()): {
-						"resourceNames": cue("p.resourceNames"),
+					If(p_.resourceNames.is_set()): {
+						"resourceNames": p_.resourceNames,
 					},
-					If(cue("p.nonResourceURLs").is_set()): {
-						"nonResourceURLs": cue("p.nonResourceURLs"),
+					If(p_.nonResourceURLs.is_set()): {
+						"nonResourceURLs": p_.nonResourceURLs,
 					},
 				}),
 			],
@@ -116,7 +121,7 @@ print(define_trait(
 				"apiVersion": "v1",
 				"kind": "ServiceAccount",
 				"metadata": {
-					"name": cue("account"),
+					"name": account,
 				},
 			},
 		},
@@ -124,32 +129,32 @@ print(define_trait(
 			"when": cue("len(cluster) \u003e 0"),
 			"resource": all_of(cue("#Role"), {
 				"#kind": "ClusterRole",
-				"#name": cue("clusterName"),
-				"#privileges": cue("cluster"),
+				"#name": clusterName,
+				"#privileges": cluster,
 			}),
 		},
 		"cluster-role-binding": {
 			"when": cue("len(cluster) \u003e 0"),
 			"resource": all_of(cue("#Binding"), {
 				"#kind": "ClusterRole",
-				"#name": cue("clusterName"),
-				"#account": cue("account"),
+				"#name": clusterName,
+				"#account": account,
 			}),
 		},
 		"role": {
 			"when": cue("len(namespaced) \u003e 0"),
 			"resource": all_of(cue("#Role"), {
 				"#kind": "Role",
-				"#name": cue("account"),
-				"#privileges": cue("namespaced"),
+				"#name": account,
+				"#privileges": namespaced,
 			}),
 		},
 		"role-binding": {
 			"when": cue("len(namespaced) \u003e 0"),
 			"resource": all_of(cue("#Binding"), {
 				"#kind": "Role",
-				"#name": cue("account"),
-				"#account": cue("account"),
+				"#name": account,
+				"#account": account,
 			}),
 		},
 	},

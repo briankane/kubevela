@@ -188,3 +188,8 @@ def or_else(v: Any, d: Any) -> Dyn:
     """v when it is set, otherwise d."""
     src = _cue(v)
     return Dyn(f"[if {src} != _|_ {{{src}}}, {_cue(d)}][0]")
+
+
+def local(name: str) -> Dyn:
+    """Reads the let or for variable name."""
+    return Dyn(name)

@@ -3,6 +3,8 @@ package ported
 
 import io.kubevela.definitions.*
 
+private val v_ = local("v")
+
 /** storage publishes storage. */
 fun storage(): String = defineTrait(
 	name = "storage",
@@ -95,9 +97,9 @@ fun storage(): String = defineTrait(
 		Let("devices") to arr(
 			each(Clause("for v in pvcs if v.volumeMode == \"Block\""), obj(
 				"name" to cue("\"pvc-\" + v.name"),
-				"devicePath" to cue("v.mountPath"),
-				If(cue("v.subPath").isSet()) to obj(
-					"subPath" to cue("v.subPath"),
+				"devicePath" to v_["mountPath"],
+				If(v_["subPath"].isSet()) to obj(
+					"subPath" to v_["subPath"],
 				),
 			)),
 		),

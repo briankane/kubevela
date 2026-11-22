@@ -3,6 +3,8 @@ use vela_definitions::*;
 
 /// addon publishes addon.
 pub fn addon() -> String {
+	let phase = local("phase");
+	let st = local("st");
 	ComponentDefinition {
 		name: "addon",
 		imports: vec!["vela/addon"],
@@ -11,8 +13,8 @@ pub fn addon() -> String {
 			// of its components, the shape webservice reports, naming the first failing one.
 			"#OwnedAppStatus" => all!(status_schema(), obj! {
 				Let("st") => ctx().get("output").get("status"),
-				Let("phase") => cue("[if st.status != _|_ {st.status}, \"\"][0]"),
-				Let("services") => cue("[if st.services != _|_ {st.services}, []][0]"),
+				Let("phase") => or_else(st.get("status"), ""),
+				Let("services") => or_else(st.get("services"), arr![]),
 				Let("unhealthy") => cue("[for s in services if !s.healthy {s}]"),
 				Let("first") => cue("[if len(unhealthy) > 0 if unhealthy[0].name != _|_ {unhealthy[0].name}, \"\"][0]"),
 				Let("reason") => cue(r#"[
@@ -20,7 +22,7 @@ pub fn addon() -> String {
 	if phase != "running" && phase != "" {" \(phase)"},
 	"",
 ][0]"#),
-				"healthy" => and(eq(cue("phase"), "running"), eq(cue("len(unhealthy)"), 0)),
+				"healthy" => and(eq(phase.clone(), "running"), eq(cue("len(unhealthy)"), 0)),
 				// With nothing to count yet, the phase is all there is to report.
 				"message" => cue(r#"[
 	if len(services) > 0 {"Ready:\(len(services)-len(unhealthy))/\(len(services))\(reason)"},

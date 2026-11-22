@@ -4,6 +4,10 @@ package ported
 import io.kubevela.definitions.*
 import io.kubevela.definitions.providers.*
 
+private val build = local("build")
+private val creds = local("creds")
+private val pod = local("pod")
+
 /** buildPushImage publishes build-push-image. */
 fun buildPushImage(): String = defineWorkflowStep(
 	name = "build-push-image",
@@ -49,12 +53,12 @@ fun buildPushImage(): String = defineWorkflowStep(
 		Let("creds") to p("credentials"),
 		Let("pod") to cue("\"\\(context.name)-\\(context.stepSessionID)-kaniko\""),
 		"url" to obj(
-			If(cue("build.git").isSet()) to obj(
+			If(build["git"].isSet()) to obj(
 				"address" to cue("strings.TrimPrefix(build.git, \"git://\")"),
 				"value" to cue("\"git://\\(address)#refs/heads/\\(build.branch)\""),
 			),
-			If(not(cue("build.git").isSet())) to obj(
-				"value" to cue("build"),
+			If(not(build["git"].isSet())) to obj(
+				"value" to build,
 			),
 		),
 		"kaniko" to call(KubeApply, KubeApplyParams(
@@ -62,7 +66,7 @@ fun buildPushImage(): String = defineWorkflowStep(
 				"apiVersion" to "v1",
 				"kind" to "Pod",
 				"metadata" to obj(
-					"name" to cue("pod"),
+					"name" to pod,
 					"namespace" to ctx["namespace"],
 				),
 				"spec" to obj(
@@ -86,7 +90,7 @@ fun buildPushImage(): String = defineWorkflowStep(
 								"volumeMounts" to arr(
 									obj(
 										"mountPath" to "/kaniko/.docker/",
-										"name" to cue("creds.image.name"),
+										"name" to creds["image"]["name"],
 									),
 								),
 							),
@@ -96,8 +100,8 @@ fun buildPushImage(): String = defineWorkflowStep(
 										"name" to "GIT_TOKEN",
 										"valueFrom" to obj(
 											"secretKeyRef" to obj(
-												"key" to cue("creds.git.key"),
-												"name" to cue("creds.git.name"),
+												"key" to creds["git"]["key"],
+												"name" to creds["git"]["name"],
 											),
 										),
 									),
@@ -108,16 +112,16 @@ fun buildPushImage(): String = defineWorkflowStep(
 					Clause("if creds != _|_ if creds.image != _|_") to obj(
 						"volumes" to arr(
 							obj(
-								"name" to cue("creds.image.name"),
+								"name" to creds["image"]["name"],
 								"secret" to obj(
 									"defaultMode" to 420,
 									"items" to arr(
 										obj(
-											"key" to cue("creds.image.key"),
+											"key" to creds["image"]["key"],
 											"path" to "config.json",
 										),
 									),
-									"secretName" to cue("creds.image.name"),
+									"secretName" to creds["image"]["name"],
 								),
 							),
 						),
@@ -130,7 +134,7 @@ fun buildPushImage(): String = defineWorkflowStep(
 			source = As<Any?>(obj(
 				"resources" to arr(
 					obj(
-						"name" to cue("pod"),
+						"name" to pod,
 						"namespace" to ctx["namespace"],
 					),
 				),
@@ -141,7 +145,7 @@ fun buildPushImage(): String = defineWorkflowStep(
 				"apiVersion" to "v1",
 				"kind" to "Pod",
 				"metadata" to obj(
-					"name" to cue("pod"),
+					"name" to pod,
 					"namespace" to ctx["namespace"],
 				),
 			)),

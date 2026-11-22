@@ -1,10 +1,13 @@
 // build-push-image, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, stringType, t } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, local, ne, not, or, paramRefs, rawParam, stringType, t } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
 import { kube, util } from "../../ts/providers";
 
 const p = paramRefs();
 const ctx = context();
+const build = local("build");
+const creds = local("creds");
+const pod = local("pod");
 
 console.log(defineWorkflowStep({
 	name: "build-push-image",
@@ -50,12 +53,12 @@ console.log(defineWorkflowStep({
 		[Let("creds")]: p.credentials,
 		[Let("pod")]: cue("\"\\(context.name)-\\(context.stepSessionID)-kaniko\""),
 		url: {
-			[If(cue("build.git").isSet())]: {
+			[If(build.git.isSet())]: {
 				address: cue("strings.TrimPrefix(build.git, \"git://\")"),
 				value: cue("\"git://\\(address)#refs/heads/\\(build.branch)\""),
 			},
-			[If(not(cue("build.git").isSet()))]: {
-				value: cue("build"),
+			[If(not(build.git.isSet()))]: {
+				value: build,
 			},
 		},
 		kaniko: call(kube.Apply, {
@@ -63,7 +66,7 @@ console.log(defineWorkflowStep({
 				apiVersion: "v1",
 				kind: "Pod",
 				metadata: {
-					name: cue("pod"),
+					name: pod,
 					namespace: ctx.namespace,
 				},
 				spec: {
@@ -87,7 +90,7 @@ console.log(defineWorkflowStep({
 								volumeMounts: [
 									{
 										mountPath: "/kaniko/.docker/",
-										name: cue("creds.image.name"),
+										name: creds.image.name,
 									},
 								],
 							},
@@ -97,8 +100,8 @@ console.log(defineWorkflowStep({
 										name: "GIT_TOKEN",
 										valueFrom: {
 											secretKeyRef: {
-												key: cue("creds.git.key"),
-												name: cue("creds.git.name"),
+												key: creds.git.key,
+												name: creds.git.name,
 											},
 										},
 									},
@@ -109,16 +112,16 @@ console.log(defineWorkflowStep({
 					[Clause("if creds != _|_ if creds.image != _|_")]: {
 						volumes: [
 							{
-								name: cue("creds.image.name"),
+								name: creds.image.name,
 								secret: {
 									defaultMode: 420,
 									items: [
 										{
-											key: cue("creds.image.key"),
+											key: creds.image.key,
 											path: "config.json",
 										},
 									],
-									secretName: cue("creds.image.name"),
+									secretName: creds.image.name,
 								},
 							},
 						],
@@ -131,7 +134,7 @@ console.log(defineWorkflowStep({
 			source: {
 				resources: [
 					{
-						name: cue("pod"),
+						name: pod,
 						namespace: ctx.namespace,
 					},
 				],
@@ -142,7 +145,7 @@ console.log(defineWorkflowStep({
 				apiVersion: "v1",
 				kind: "Pod",
 				metadata: {
-					name: cue("pod"),
+					name: pod,
 					namespace: ctx.namespace,
 				},
 			},

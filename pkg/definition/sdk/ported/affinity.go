@@ -24,6 +24,8 @@ import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 func Affinity() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
+	k := sdk.Local("k")
+	podSpec := sdk.Local("podSpec")
 	return sdk.TraitDefinition{
 		Name:    "affinity",
 		Imports: []string{"list", "strings"},
@@ -90,8 +92,8 @@ func Affinity() ([]byte, error) {
 				{sdk.If(sdk.Raw("#rules.preferred").IsSet()), sdk.Obj{
 					{"preferredDuringSchedulingIgnoredDuringExecution", sdk.Arr{
 						sdk.Each(sdk.For("k", sdk.Raw("#rules.preferred")), sdk.Obj{
-							{"weight", sdk.Raw("k.weight")},
-							{"podAffinityTerm", sdk.Raw("k.podAffinityTerm")},
+							{"weight", k.Get("weight")},
+							{"podAffinityTerm", k.Get("podAffinityTerm")},
 						}),
 					}},
 				}},
@@ -294,7 +296,7 @@ func Affinity() ([]byte, error) {
 			{sdk.If(sdk.And(ctx.Get("output").Get("spec").IsSet(), ctx.Get("output").Get("spec").Get("template").IsSet())), sdk.Obj{
 				{"spec", sdk.Obj{
 					{"template", sdk.Obj{
-						{"spec", sdk.Raw("podSpec")},
+						{"spec", podSpec},
 					}},
 				}},
 			}},
@@ -303,7 +305,7 @@ func Affinity() ([]byte, error) {
 					{"jobTemplate", sdk.Obj{
 						{"spec", sdk.Obj{
 							{"template", sdk.Obj{
-								{"spec", sdk.Raw("podSpec")},
+								{"spec", podSpec},
 							}},
 						}},
 					}},

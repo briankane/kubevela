@@ -3,6 +3,12 @@ package ported
 
 import io.kubevela.definitions.*
 
+private val c = local("c")
+private val content = local("content")
+private val lim = local("lim")
+private val m = local("m")
+private val req = local("req")
+
 /** resource publishes resource. */
 fun resource(): String = defineTrait(
 	name = "resource",
@@ -28,30 +34,30 @@ fun resource(): String = defineTrait(
 		Let("lim") to p("limits"),
 		Let("both") to obj(
 			"resources" to obj(
-				If(and(and(and(cue("c").isSet(), cue("m").isSet()), not(cue("req").isSet())), not(cue("lim").isSet()))) to obj(
+				If(and(and(and(c.isSet(), m.isSet()), not(req.isSet())), not(lim.isSet()))) to obj(
 					Doc("requests") to "+patchStrategy=retainKeys",
 					"requests" to obj(
-						"cpu" to cue("c"),
-						"memory" to cue("m"),
+						"cpu" to c,
+						"memory" to m,
 					),
 					Doc("limits") to "+patchStrategy=retainKeys",
 					"limits" to obj(
-						"cpu" to cue("c"),
-						"memory" to cue("m"),
+						"cpu" to c,
+						"memory" to m,
 					),
 				),
-				If(cue("req").isSet()) to obj(
+				If(req.isSet()) to obj(
 					Doc("requests") to "+patchStrategy=retainKeys",
 					"requests" to obj(
-						"cpu" to cue("req.cpu"),
-						"memory" to cue("req.memory"),
+						"cpu" to req["cpu"],
+						"memory" to req["memory"],
 					),
 				),
-				If(cue("lim").isSet()) to obj(
+				If(lim.isSet()) to obj(
 					Doc("limits") to "+patchStrategy=retainKeys",
 					"limits" to obj(
-						"cpu" to cue("lim.cpu"),
-						"memory" to cue("lim.memory"),
+						"cpu" to lim["cpu"],
+						"memory" to lim["memory"],
 					),
 				),
 			),
@@ -60,16 +66,16 @@ fun resource(): String = defineTrait(
 		// the other. It is a patch of its own because CUE carries a field's
 		// patch-strategy comment from every branch that declares it, taken or not,
 		// and retainKeys would drop the other.
-		Let("onlyOne") to and(and(ne(cue("c").isSet(), cue("m").isSet()), not(cue("req").isSet())), not(cue("lim").isSet())),
+		Let("onlyOne") to and(and(ne(c.isSet(), m.isSet()), not(req.isSet())), not(lim.isSet())),
 		// retainKeys on a scalar replaces it in place, where a plain patch would conflict.
 		Let("one") to obj(
-			If(cue("c").isSet()) to obj(
+			If(c.isSet()) to obj(
 				Doc("cpu") to "+patchStrategy=retainKeys",
-				"cpu" to cue("c"),
+				"cpu" to c,
 			),
-			If(cue("m").isSet()) to obj(
+			If(m.isSet()) to obj(
 				Doc("memory") to "+patchStrategy=retainKeys",
-				"memory" to cue("m"),
+				"memory" to m,
 			),
 		),
 		Let("content") to cue("[if onlyOne {{resources: {requests: one, limits: one}}}, if !onlyOne {both}][0]"),
@@ -107,7 +113,7 @@ fun resource(): String = defineTrait(
 					"spec" to obj(
 						Doc("containers") to "+patchKey=name",
 						"containers" to arr(
-							cue("content"),
+							content,
 						),
 					),
 				),
@@ -121,7 +127,7 @@ fun resource(): String = defineTrait(
 							"spec" to obj(
 								Doc("containers") to "+patchKey=name",
 								"containers" to arr(
-									cue("content"),
+									content,
 								),
 							),
 						),

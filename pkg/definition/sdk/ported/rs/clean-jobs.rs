@@ -4,6 +4,8 @@ use vela_definitions::providers::*;
 
 /// clean_jobs publishes clean-jobs.
 pub fn clean_jobs() -> String {
+	let filter = local("filter");
+	let targetNamespace = local("targetNamespace");
 	WorkflowStepDefinition {
 		name: "clean-jobs",
 		imports: vec!["vela/kube"],
@@ -17,7 +19,7 @@ pub fn clean_jobs() -> String {
 			// Interpolating resolves the parameter's default before it meets kube.#Delete's own default.
 			Let("targetNamespace") => cue("\"\\(params.namespace.value)\""),
 			Let("filter") => obj! {
-				"namespace" => cue("targetNamespace"),
+				"namespace" => targetNamespace.clone(),
 				If(p("labelselector").is_set()) => obj! {
 					"matchingLabels" => p("labelselector"),
 				},
@@ -33,12 +35,12 @@ pub fn clean_jobs() -> String {
 					kind: "Job".into(),
 					metadata: KubeDeleteParamsValueMetadata {
 						name: ctx().get("name").into(),
-						namespace: cue("targetNamespace").into(),
+						namespace: targetNamespace.clone().into(),
 						..Default::default()
 					}.into(),
 					..Default::default()
 				}.into(),
-				filter: cue("filter").into(),
+				filter: filter.clone().into(),
 				..Default::default()
 			}),
 			"cleanPods" => call(KUBE_DELETE, KubeDeleteParams {
@@ -47,12 +49,12 @@ pub fn clean_jobs() -> String {
 					kind: "pod".into(),
 					metadata: KubeDeleteParamsValueMetadata {
 						name: ctx().get("name").into(),
-						namespace: cue("targetNamespace").into(),
+						namespace: targetNamespace.clone().into(),
 						..Default::default()
 					}.into(),
 					..Default::default()
 				}.into(),
-				filter: cue("filter").into(),
+				filter: filter.clone().into(),
 				..Default::default()
 			}),
 		}.into(),

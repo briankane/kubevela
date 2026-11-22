@@ -4,6 +4,11 @@ use vela_definitions::providers::*;
 
 /// notification publishes notification.
 pub fn notification() -> String {
+	let e = local("e");
+	let mail = local("mail");
+	let pw = local("pw");
+	let req = local("req");
+	let slackText = local("slackText");
 	WorkflowStepDefinition {
 		name: "notification",
 		imports: vec!["encoding/base64", "encoding/json", "vela/email", "vela/http", "vela/kube", "vela/util"],
@@ -60,7 +65,7 @@ pub fn notification() -> String {
 					"post" => call(HTTP_HTTP_DO, HttpHTTPDoParams {
 						method: "POST".into(),
 						url: cue("#url.value").into(),
-						request: cue("req").into(),
+						request: req.clone().into(),
 						..Default::default()
 					}),
 				},
@@ -71,7 +76,7 @@ pub fn notification() -> String {
 					"post" => call(HTTP_HTTP_DO, HttpHTTPDoParams {
 						method: "POST".into(),
 						url: cue("secret.str").into(),
-						request: cue("req").into(),
+						request: req.clone().into(),
 						..Default::default()
 					}),
 				},
@@ -83,9 +88,9 @@ pub fn notification() -> String {
 				"verbatim?" => bool_type(),
 			},
 			Let("slackOption") => obj! {
-				"text" => cue("slackText"),
+				"text" => slackText.clone(),
 				"value" => string_type(),
-				"description?" => cue("slackText"),
+				"description?" => slackText.clone(),
 				"url?" => string_type(),
 			},
 			Let("slackBlock") => obj! {
@@ -252,34 +257,34 @@ pub fn notification() -> String {
 			"email0" => obj! {
 				If(p("email").is_set()) => obj! {
 					Let("e") => p("email"),
-					Let("pw") => cue("e.from.password"),
+					Let("pw") => e.get("from").get("password"),
 					Let("mail") => obj! {
 						"from" => obj! {
-							"address" => cue("e.from.address"),
-							If(cue("e.from.alias").is_set()) => obj! {
-								"alias" => cue("e.from.alias"),
+							"address" => e.get("from").get("address"),
+							If(e.get("from").get("alias").is_set()) => obj! {
+								"alias" => e.get("from").get("alias"),
 							},
-							"host" => cue("e.from.host"),
-							"port" => cue("e.from.port"),
+							"host" => e.get("from").get("host"),
+							"port" => e.get("from").get("port"),
 						},
-						"to" => cue("e.to"),
-						"content" => cue("e.content"),
+						"to" => e.get("to"),
+						"content" => e.get("content"),
 					},
-					If(cue("pw.value").is_set()) => obj! {
+					If(pw.get("value").is_set()) => obj! {
 						"send" => all!(cue("email.#SendEmail"), obj! {
-							"$params" => all!(cue("mail"), obj! {
+							"$params" => all!(mail.clone(), obj! {
 								"from" => obj! {
-									"password" => cue("pw.value"),
+									"password" => pw.get("value"),
 								},
 							}),
 						}),
 					},
-					If(and(cue("pw.secretRef").is_set(), not(cue("pw.value").is_set()))) => obj! {
+					If(and(pw.get("secretRef").is_set(), not(pw.get("value").is_set()))) => obj! {
 						"secret" => all!(cue("#SecretString"), obj! {
-							"#ref" => cue("pw.secretRef"),
+							"#ref" => pw.get("secretRef"),
 						}),
 						"send" => all!(cue("email.#SendEmail"), obj! {
-							"$params" => all!(cue("mail"), obj! {
+							"$params" => all!(mail.clone(), obj! {
 								"from" => obj! {
 									"password" => cue("secret.str"),
 								},

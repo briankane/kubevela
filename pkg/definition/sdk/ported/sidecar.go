@@ -24,6 +24,8 @@ import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 func Sidecar() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
+	PodTrait := sdk.Local("PodTrait")
+	v := sdk.Local("v")
 	return sdk.TraitDefinition{
 		Name: "sidecar",
 		Helpers: sdk.Obj{
@@ -65,7 +67,7 @@ func Sidecar() ([]byte, error) {
 				}},
 			}},
 			// A trait adding a container of its own to the pod, called a #kind container.
-			{sdk.Let("AddsContainer"), sdk.All(sdk.Raw("PodTrait"), sdk.Obj{
+			{sdk.Let("AddsContainer"), sdk.All(PodTrait, sdk.Obj{
 				{"#kind", sdk.StringType},
 				{"params", sdk.Obj{
 					{"name", sdk.Obj{
@@ -144,8 +146,8 @@ func Sidecar() ([]byte, error) {
 				{sdk.If(sdk.P("volumes").IsSet()), sdk.Obj{
 					{"volumeMounts", sdk.Arr{
 						sdk.Each(sdk.For("v", sdk.P("volumes")), sdk.Obj{
-							{"mountPath", sdk.Raw("v.path")},
-							{"name", sdk.Raw("v.name")},
+							{"mountPath", v.Get("path")},
+							{"name", v.Get("name")},
 						}),
 					}},
 				}},

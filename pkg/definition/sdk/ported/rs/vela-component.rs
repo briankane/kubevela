@@ -4,6 +4,7 @@ use vela_definitions::source::*;
 
 /// vela_component publishes vela-component.
 pub fn vela_component() -> String {
+	let s = local("s");
 	SourceDefinition {
 		name: "vela-component",
 		imports: vec!["strings", "vela/kube"],
@@ -76,7 +77,7 @@ pub fn vela_component() -> String {
 			"_named" => arr![
 				each(Clause("for s in _services if s.name == params.component.value"), obj! {
 					"cluster" => cue("(#ClusterOf & {#service: s}).out"),
-					"svc" => cue("s"),
+					"svc" => s.clone(),
 				}),
 			],
 			"_matches" => cue("[for p in _named if p.cluster == _cluster {p}]"),

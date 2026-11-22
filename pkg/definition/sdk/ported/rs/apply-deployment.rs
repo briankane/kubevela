@@ -4,6 +4,7 @@ use vela_definitions::providers::*;
 
 /// apply_deployment publishes apply-deployment.
 pub fn apply_deployment() -> String {
+	let readyReplicas = local("readyReplicas");
 	WorkflowStepDefinition {
 		name: "apply-deployment",
 		imports: vec!["vela/builtin", "vela/kube"],
@@ -58,7 +59,7 @@ pub fn apply_deployment() -> String {
 			// Kubernetes omits readyReplicas while it is zero.
 			Let("readyReplicas") => cue("[if output.$returns.value.status.readyReplicas != _|_ {output.$returns.value.status.readyReplicas}, 0][0]"),
 			"wait" => call(BUILTIN_CONDITIONAL_WAIT, BuiltinConditionalWaitParams {
-				r#continue: as_val(eq(cue("readyReplicas"), p("replicas"))),
+				r#continue: as_val(eq(readyReplicas.clone(), p("replicas"))),
 				..Default::default()
 			}),
 		}.into(),

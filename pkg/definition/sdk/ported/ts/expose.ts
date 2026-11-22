@@ -1,9 +1,13 @@
 // expose, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, local, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
 import { defineTrait } from "../../ts/roles";
 
 const p = paramRefs();
 const ctx = context();
+const ip = local("ip");
+const p_ = local("p");
+const svc = local("svc");
+const v = local("v");
 
 console.log(defineTrait({
 	name: "expose",
@@ -57,31 +61,31 @@ console.log(defineTrait({
 						ports: [
 							each(For("p", p.port), {
 								name: cue("\"port-\" + strconv.FormatInt(p, 10)"),
-								port: cue("p"),
-								targetPort: cue("p"),
+								port: p_,
+								targetPort: p_,
 							}),
 						],
 					},
 					[If(p.ports.isSet())]: {
 						ports: [
 							each(For("v", p.ports), {
-								port: cue("v.port"),
-								targetPort: cue("v.port"),
-								[If(cue("v.name").isSet())]: {
-									name: cue("v.name"),
+								port: v.port,
+								targetPort: v.port,
+								[If(v.name.isSet())]: {
+									name: v.name,
 								},
-								[If(not(cue("v.name").isSet()))]: {
+								[If(not(v.name.isSet()))]: {
 									_name: cue("\"port-\" + strconv.FormatInt(v.port, 10)"),
 									name: cue("*_name | string"),
-									[If(ne(cue("v.protocol"), "TCP"))]: {
+									[If(ne(v.protocol, "TCP"))]: {
 										name: cue("_name + \"-\" + strings.ToLower(v.protocol)"),
 									},
 								},
 								[Clause("if v.nodePort != _|_ if params.type.value == \"NodePort\"")]: {
-									nodePort: cue("v.nodePort"),
+									nodePort: v.nodePort,
 								},
-								[If(cue("v.protocol").isSet())]: {
-									protocol: cue("v.protocol"),
+								[If(v.protocol.isSet())]: {
+									protocol: v.protocol,
 								},
 							}),
 						],
@@ -94,7 +98,7 @@ console.log(defineTrait({
 	status: {
 		[Let("svc")]: ctx.outputs.service,
 		[Let("ip")]: cue("[if svc.status.loadBalancer.ingress[0].ip != _|_ {svc.status.loadBalancer.ingress[0].ip}, \"\"][0]"),
-		healthy: or(ne(cue("svc.spec.type"), "LoadBalancer"), ne(cue("ip"), "")),
+		healthy: or(ne(svc.spec.type, "LoadBalancer"), ne(ip, "")),
 		message: cue(String.raw`[
 	if svc.spec.type == "ClusterIP" {"ClusterIP: \(svc.spec.clusterIP)"},
 	if svc.spec.type == "LoadBalancer" && ip != "" {"ExternalIP: \(ip)"},

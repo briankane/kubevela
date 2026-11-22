@@ -4,6 +4,12 @@ package ported
 import io.kubevela.definitions.*
 import io.kubevela.definitions.providers.*
 
+private val e = local("e")
+private val mail = local("mail")
+private val pw = local("pw")
+private val req = local("req")
+private val slackText = local("slackText")
+
 /** notification publishes notification. */
 fun notification(): String = defineWorkflowStep(
 	name = "notification",
@@ -59,7 +65,7 @@ fun notification(): String = defineWorkflowStep(
 				"post" to call(HttpHTTPDo, HttpHTTPDoParams(
 					method = v<String>("POST"),
 					url = cue("#url.value"),
-					request = cue("req"),
+					request = req,
 				)),
 			),
 			If(and(cue("#url.secretRef").isSet(), not(cue("#url.value").isSet()))) to obj(
@@ -69,7 +75,7 @@ fun notification(): String = defineWorkflowStep(
 				"post" to call(HttpHTTPDo, HttpHTTPDoParams(
 					method = v<String>("POST"),
 					url = cue("secret.str"),
-					request = cue("req"),
+					request = req,
 				)),
 			),
 		),
@@ -80,9 +86,9 @@ fun notification(): String = defineWorkflowStep(
 			"verbatim?" to boolType,
 		),
 		Let("slackOption") to obj(
-			"text" to cue("slackText"),
+			"text" to slackText,
 			"value" to stringType,
-			"description?" to cue("slackText"),
+			"description?" to slackText,
 			"url?" to stringType,
 		),
 		Let("slackBlock") to obj(
@@ -249,34 +255,34 @@ fun notification(): String = defineWorkflowStep(
 		"email0" to obj(
 			If(p("email").isSet()) to obj(
 				Let("e") to p("email"),
-				Let("pw") to cue("e.from.password"),
+				Let("pw") to e["from"]["password"],
 				Let("mail") to obj(
 					"from" to obj(
-						"address" to cue("e.from.address"),
-						If(cue("e.from.alias").isSet()) to obj(
-							"alias" to cue("e.from.alias"),
+						"address" to e["from"]["address"],
+						If(e["from"]["alias"].isSet()) to obj(
+							"alias" to e["from"]["alias"],
 						),
-						"host" to cue("e.from.host"),
-						"port" to cue("e.from.port"),
+						"host" to e["from"]["host"],
+						"port" to e["from"]["port"],
 					),
-					"to" to cue("e.to"),
-					"content" to cue("e.content"),
+					"to" to e["to"],
+					"content" to e["content"],
 				),
-				If(cue("pw.value").isSet()) to obj(
+				If(pw["value"].isSet()) to obj(
 					"send" to all(cue("email.#SendEmail"), obj(
-						"\$params" to all(cue("mail"), obj(
+						"\$params" to all(mail, obj(
 							"from" to obj(
-								"password" to cue("pw.value"),
+								"password" to pw["value"],
 							),
 						)),
 					)),
 				),
-				If(and(cue("pw.secretRef").isSet(), not(cue("pw.value").isSet()))) to obj(
+				If(and(pw["secretRef"].isSet(), not(pw["value"].isSet()))) to obj(
 					"secret" to all(cue("#SecretString"), obj(
-						"#ref" to cue("pw.secretRef"),
+						"#ref" to pw["secretRef"],
 					)),
 					"send" to all(cue("email.#SendEmail"), obj(
-						"\$params" to all(cue("mail"), obj(
+						"\$params" to all(mail, obj(
 							"from" to obj(
 								"password" to cue("secret.str"),
 							),

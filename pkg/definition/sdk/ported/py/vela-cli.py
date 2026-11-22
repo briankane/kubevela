@@ -1,12 +1,15 @@
 """vela-cli, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
 from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, each, eq,
-                                     ne, not_, or_, param_refs, raw_param)
+                                     local, ne, not_, or_, param_refs, raw_param)
 from vela_definitions.roles import define_workflow_step
 from vela_definitions.providers import BuiltinFail, BuiltinFailParams, KubeApply, KubeApplyParams, KubeRead, KubeReadParams, UtilLog, UtilLogParams
 
 p = param_refs()
 ctx = context()
+hostPaths = local("hostPaths")
+secrets = local("secrets")
+v = local("v")
 
 print(define_workflow_step(
 	"vela-cli",
@@ -67,34 +70,34 @@ print(define_workflow_step(
 		Let("secrets"): cue("[if params.storage.value != _|_ if params.storage.value.secret != _|_ for v in params.storage.value.secret {v}]"),
 		Let("hostPaths"): cue("[if params.storage.value != _|_ if params.storage.value.hostPath != _|_ for v in params.storage.value.hostPath {v}]"),
 		"mountsArray": [
-			each(For("v", cue("secrets")), {
+			each(For("v", secrets), {
 				"name": cue("\"secret-\" + v.name"),
-				"mountPath": cue("v.mountPath"),
-				If(cue("v.subPath").is_set()): {
-					"subPath": cue("v.subPath"),
+				"mountPath": v.mountPath,
+				If(v.subPath.is_set()): {
+					"subPath": v.subPath,
 				},
 			}),
-			each(For("v", cue("hostPaths")), {
+			each(For("v", hostPaths), {
 				"name": cue("\"hostpath-\" + v.name"),
-				"mountPath": cue("v.mountPath"),
+				"mountPath": v.mountPath,
 			}),
 		],
 		"volumesList": [
-			each(For("v", cue("secrets")), {
+			each(For("v", secrets), {
 				"name": cue("\"secret-\" + v.name"),
 				"secret": {
-					"defaultMode": cue("v.defaultMode"),
-					"secretName": cue("v.secretName"),
-					If(cue("v.items").is_set()): {
-						"items": cue("v.items"),
+					"defaultMode": v.defaultMode,
+					"secretName": v.secretName,
+					If(v.items.is_set()): {
+						"items": v.items,
 					},
 				},
 			}),
-			each(For("v", cue("hostPaths")), {
+			each(For("v", hostPaths), {
 				"name": cue("\"hostpath-\" + v.name"),
 				"hostPath": {
-					"path": cue("v.path"),
-					"type": cue("v.type"),
+					"path": v.path,
+					"type": v.type,
 				},
 			}),
 		],

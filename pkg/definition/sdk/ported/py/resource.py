@@ -1,11 +1,16 @@
 """resource, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
 from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, each, eq,
-                                     list_type, ne, not_, or_, param_refs, raw_param, string_type, trait_schema)
+                                     list_type, local, ne, not_, or_, param_refs, raw_param, string_type, trait_schema)
 from vela_definitions.roles import define_trait
 
 p = param_refs()
 ctx = context()
+c = local("c")
+content = local("content")
+lim = local("lim")
+m = local("m")
+req = local("req")
 
 print(define_trait(
 	"resource",
@@ -31,30 +36,30 @@ print(define_trait(
 		Let("lim"): p.limits,
 		Let("both"): {
 			"resources": {
-				If(and_(and_(and_(cue("c").is_set(), cue("m").is_set()), not_(cue("req").is_set())), not_(cue("lim").is_set()))): {
+				If(and_(and_(and_(c.is_set(), m.is_set()), not_(req.is_set())), not_(lim.is_set()))): {
 					Doc("requests"): "+patchStrategy=retainKeys",
 					"requests": {
-						"cpu": cue("c"),
-						"memory": cue("m"),
+						"cpu": c,
+						"memory": m,
 					},
 					Doc("limits"): "+patchStrategy=retainKeys",
 					"limits": {
-						"cpu": cue("c"),
-						"memory": cue("m"),
+						"cpu": c,
+						"memory": m,
 					},
 				},
-				If(cue("req").is_set()): {
+				If(req.is_set()): {
 					Doc("requests"): "+patchStrategy=retainKeys",
 					"requests": {
-						"cpu": cue("req.cpu"),
-						"memory": cue("req.memory"),
+						"cpu": req.cpu,
+						"memory": req.memory,
 					},
 				},
-				If(cue("lim").is_set()): {
+				If(lim.is_set()): {
 					Doc("limits"): "+patchStrategy=retainKeys",
 					"limits": {
-						"cpu": cue("lim.cpu"),
-						"memory": cue("lim.memory"),
+						"cpu": lim.cpu,
+						"memory": lim.memory,
 					},
 				},
 			},
@@ -63,16 +68,16 @@ print(define_trait(
 		# the other. It is a patch of its own because CUE carries a field's
 		# patch-strategy comment from every branch that declares it, taken or not,
 		# and retainKeys would drop the other.
-		Let("onlyOne"): and_(and_(ne(cue("c").is_set(), cue("m").is_set()), not_(cue("req").is_set())), not_(cue("lim").is_set())),
+		Let("onlyOne"): and_(and_(ne(c.is_set(), m.is_set()), not_(req.is_set())), not_(lim.is_set())),
 		# retainKeys on a scalar replaces it in place, where a plain patch would conflict.
 		Let("one"): {
-			If(cue("c").is_set()): {
+			If(c.is_set()): {
 				Doc("cpu"): "+patchStrategy=retainKeys",
-				"cpu": cue("c"),
+				"cpu": c,
 			},
-			If(cue("m").is_set()): {
+			If(m.is_set()): {
 				Doc("memory"): "+patchStrategy=retainKeys",
-				"memory": cue("m"),
+				"memory": m,
 			},
 		},
 		Let("content"): cue("[if onlyOne {{resources: {requests: one, limits: one}}}, if !onlyOne {both}][0]"),
@@ -110,7 +115,7 @@ print(define_trait(
 					"spec": {
 						Doc("containers"): "+patchKey=name",
 						"containers": [
-							cue("content"),
+							content,
 						],
 					},
 				},
@@ -124,7 +129,7 @@ print(define_trait(
 							"spec": {
 								Doc("containers"): "+patchKey=name",
 								"containers": [
-									cue("content"),
+									content,
 								],
 							},
 						},

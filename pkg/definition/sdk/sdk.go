@@ -26,8 +26,8 @@ package sdk
 import (
 	"encoding/json"
 	"fmt"
-	"go/token"
 	"reflect"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -156,8 +156,10 @@ type Map[T any] map[string]Val[T]
 
 func (Map[T]) val(map[string]T) {}
 
+var identRE = regexp.MustCompile(`^[A-Za-z_$][A-Za-z0-9_$]*$`)
+
 func selector(path, key string) string {
-	if token.IsIdentifier(key) {
+	if identRE.MatchString(key) {
 		return path + "." + key
 	}
 	return path + "[" + strconv.Quote(key) + "]"

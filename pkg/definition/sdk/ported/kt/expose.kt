@@ -3,6 +3,11 @@ package ported
 
 import io.kubevela.definitions.*
 
+private val ip = local("ip")
+private val p_ = local("p")
+private val svc = local("svc")
+private val v_ = local("v")
+
 /** expose publishes expose. */
 fun expose(): String = defineTrait(
 	name = "expose",
@@ -56,31 +61,31 @@ fun expose(): String = defineTrait(
 						"ports" to arr(
 							each(For("p", p("port")), obj(
 								"name" to cue("\"port-\" + strconv.FormatInt(p, 10)"),
-								"port" to cue("p"),
-								"targetPort" to cue("p"),
+								"port" to p_,
+								"targetPort" to p_,
 							)),
 						),
 					),
 					If(p("ports").isSet()) to obj(
 						"ports" to arr(
 							each(For("v", p("ports")), obj(
-								"port" to cue("v.port"),
-								"targetPort" to cue("v.port"),
-								If(cue("v.name").isSet()) to obj(
-									"name" to cue("v.name"),
+								"port" to v_["port"],
+								"targetPort" to v_["port"],
+								If(v_["name"].isSet()) to obj(
+									"name" to v_["name"],
 								),
-								If(not(cue("v.name").isSet())) to obj(
+								If(not(v_["name"].isSet())) to obj(
 									"_name" to cue("\"port-\" + strconv.FormatInt(v.port, 10)"),
 									"name" to cue("*_name | string"),
-									If(ne(cue("v.protocol"), "TCP")) to obj(
+									If(ne(v_["protocol"], "TCP")) to obj(
 										"name" to cue("_name + \"-\" + strings.ToLower(v.protocol)"),
 									),
 								),
 								Clause("if v.nodePort != _|_ if params.type.value == \"NodePort\"") to obj(
-									"nodePort" to cue("v.nodePort"),
+									"nodePort" to v_["nodePort"],
 								),
-								If(cue("v.protocol").isSet()) to obj(
-									"protocol" to cue("v.protocol"),
+								If(v_["protocol"].isSet()) to obj(
+									"protocol" to v_["protocol"],
 								),
 							)),
 						),
@@ -93,7 +98,7 @@ fun expose(): String = defineTrait(
 	status = obj(
 		Let("svc") to ctx["outputs"]["service"],
 		Let("ip") to cue("[if svc.status.loadBalancer.ingress[0].ip != _|_ {svc.status.loadBalancer.ingress[0].ip}, \"\"][0]"),
-		"healthy" to or(ne(cue("svc.spec.type"), "LoadBalancer"), ne(cue("ip"), "")),
+		"healthy" to or(ne(svc["spec"]["type"], "LoadBalancer"), ne(ip, "")),
 		"message" to cue("""[
 	if svc.spec.type == "ClusterIP" {"ClusterIP: \(svc.spec.clusterIP)"},
 	if svc.spec.type == "LoadBalancer" && ip != "" {"ExternalIP: \(ip)"},

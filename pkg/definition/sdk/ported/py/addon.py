@@ -1,12 +1,14 @@
 """addon, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
 from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, bool_type, call, component_schema,
-                                     context, cue, decl, each, eq, list_type, ne, not_, or_, param_refs, raw_param,
-                                     status_schema, string_type)
+                                     context, cue, decl, each, eq, list_type, local, ne, not_, or_, or_else, param_refs,
+                                     raw_param, status_schema, string_type)
 from vela_definitions.roles import define_component
 
 p = param_refs()
 ctx = context()
+phase = local("phase")
+st = local("st")
 
 print(define_component(
 	"addon",
@@ -16,8 +18,8 @@ print(define_component(
 		# of its components, the shape webservice reports, naming the first failing one.
 		"#OwnedAppStatus": all_of(status_schema, {
 			Let("st"): ctx.output.status,
-			Let("phase"): cue("[if st.status != _|_ {st.status}, \"\"][0]"),
-			Let("services"): cue("[if st.services != _|_ {st.services}, []][0]"),
+			Let("phase"): or_else(st.status, ""),
+			Let("services"): or_else(st.services, []),
 			Let("unhealthy"): cue("[for s in services if !s.healthy {s}]"),
 			Let("first"): cue("[if len(unhealthy) \u003e 0 if unhealthy[0].name != _|_ {unhealthy[0].name}, \"\"][0]"),
 			Let("reason"): cue(r'''[
@@ -25,7 +27,7 @@ print(define_component(
 	if phase != "running" && phase != "" {" \(phase)"},
 	"",
 ][0]'''),
-			"healthy": and_(eq(cue("phase"), "running"), eq(cue("len(unhealthy)"), 0)),
+			"healthy": and_(eq(phase, "running"), eq(cue("len(unhealthy)"), 0)),
 			# With nothing to count yet, the phase is all there is to report.
 			"message": cue(r'''[
 	if len(services) > 0 {"Ready:\(len(services)-len(unhealthy))/\(len(services))\(reason)"},

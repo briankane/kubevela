@@ -1,9 +1,12 @@
 // helmchart, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, ne, not, or, orElse, paramRefs, rawParam, stringType, t } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, local, ne, not, or, orElse, paramRefs, rawParam, stringType, t } from "../../ts/typed";
 import { defineComponent } from "../../ts/roles";
 
 const p = paramRefs();
 const ctx = context();
+const opts = local("opts");
+const rel = local("rel");
+const velaContext = local("velaContext");
 
 console.log(defineComponent({
 	name: "helmchart",
@@ -43,16 +46,16 @@ console.log(defineComponent({
 		_rendered: all(cue("helm.#Render"), {
 			$params: {
 				chart: p.chart,
-				release: cue("rel"),
+				release: rel,
 				[If(p.values.isSet())]: {
 					values: p.values,
 				},
 				[If(p.valuesFrom.isSet())]: {
 					valuesFrom: p.valuesFrom,
 				},
-				options: cue("opts"),
+				options: opts,
 				// The ownership context the provider labels the resources with.
-				context: cue("velaContext"),
+				context: velaContext,
 			},
 		}),
 	},
@@ -211,7 +214,7 @@ console.log(defineComponent({
 			kind: "ConfigMap",
 			metadata: {
 				name: cue("\"\\(rel.name)-helm-release\""),
-				namespace: cue("rel.namespace"),
+				namespace: rel.namespace,
 				labels: {
 					"app.oam.dev/name": ctx.appName,
 					"app.oam.dev/namespace": ctx.namespace,
@@ -226,8 +229,8 @@ console.log(defineComponent({
 			},
 			data: {
 				chartSource: p.chart.source,
-				releaseName: cue("rel.name"),
-				releaseNamespace: cue("rel.namespace"),
+				releaseName: rel.name,
+				releaseNamespace: rel.namespace,
 				[If(p.chart.repoURL.isSet())]: {
 					repoURL: p.chart.repoURL,
 				},

@@ -3,6 +3,18 @@ package ported
 
 import io.kubevela.definitions.*
 
+private val current = local("current")
+private val desired = local("desired")
+private val legacy = local("legacy")
+private val mounts = local("mounts")
+private val out = local("out")
+private val p_ = local("p")
+private val podVolumes = local("podVolumes")
+private val portList = local("portList")
+private val ready = local("ready")
+private val updated = local("updated")
+private val v_ = local("v")
+
 /** daemon publishes daemon. */
 fun daemon(): String = defineComponent(
 	name = "daemon",
@@ -14,56 +26,56 @@ fun daemon(): String = defineComponent(
 			Let("vm") to p("volumeMounts"),
 			Let("mounts") to arr(
 				each(Clause("for kind in [\"pvc\", \"configMap\", \"secret\", \"emptyDir\", \"hostPath\"] if vm != _|_ if vm[kind] != _|_ for v in vm[kind]"), obj(
-					"mountPath" to cue("v.mountPath"),
-					If(cue("v.subPath").isSet()) to obj(
-						"subPath" to cue("v.subPath"),
+					"mountPath" to v_["mountPath"],
+					If(v_["subPath"].isSet()) to obj(
+						"subPath" to v_["subPath"],
 					),
-					If(cue("v.readOnly").isSet()) to obj(
-						"readOnly" to cue("v.readOnly"),
+					If(v_["readOnly"].isSet()) to obj(
+						"readOnly" to v_["readOnly"],
 					),
-					If(cue("v.mountPropagation").isSet()) to obj(
-						"mountPropagation" to cue("v.mountPropagation"),
+					If(v_["mountPropagation"].isSet()) to obj(
+						"mountPropagation" to v_["mountPropagation"],
 					),
-					"name" to cue("v.name"),
+					"name" to v_["name"],
 				)),
 			),
 			Let("volumesList") to arr(
 				each(Clause("if vm != _|_ if vm.pvc != _|_ for v in vm.pvc"), obj(
-					"name" to cue("v.name"),
+					"name" to v_["name"],
 					"persistentVolumeClaim" to obj(
-						"claimName" to cue("v.claimName"),
+						"claimName" to v_["claimName"],
 					),
 				)),
 				each(Clause("if vm != _|_ if vm.configMap != _|_ for v in vm.configMap"), obj(
-					"name" to cue("v.name"),
+					"name" to v_["name"],
 					"configMap" to obj(
-						"defaultMode" to cue("v.defaultMode"),
-						"name" to cue("v.cmName"),
-						If(cue("v.items").isSet()) to obj(
-							"items" to cue("v.items"),
+						"defaultMode" to v_["defaultMode"],
+						"name" to v_["cmName"],
+						If(v_["items"].isSet()) to obj(
+							"items" to v_["items"],
 						),
 					),
 				)),
 				each(Clause("if vm != _|_ if vm.secret != _|_ for v in vm.secret"), obj(
-					"name" to cue("v.name"),
+					"name" to v_["name"],
 					"secret" to obj(
-						"defaultMode" to cue("v.defaultMode"),
-						"secretName" to cue("v.secretName"),
-						If(cue("v.items").isSet()) to obj(
-							"items" to cue("v.items"),
+						"defaultMode" to v_["defaultMode"],
+						"secretName" to v_["secretName"],
+						If(v_["items"].isSet()) to obj(
+							"items" to v_["items"],
 						),
 					),
 				)),
 				each(Clause("if vm != _|_ if vm.emptyDir != _|_ for v in vm.emptyDir"), obj(
-					"name" to cue("v.name"),
+					"name" to v_["name"],
 					"emptyDir" to obj(
-						"medium" to cue("v.medium"),
+						"medium" to v_["medium"],
 					),
 				)),
 				each(Clause("if vm != _|_ if vm.hostPath != _|_ for v in vm.hostPath"), obj(
-					"name" to cue("v.name"),
+					"name" to v_["name"],
 					"hostPath" to obj(
-						"path" to cue("v.path"),
+						"path" to v_["path"],
 					),
 				)),
 			),
@@ -119,16 +131,16 @@ fun daemon(): String = defineComponent(
 									),
 								),
 							),
-							If(cue("legacy")) to obj(
+							If(legacy) to obj(
 								"volumeMounts" to arr(
 									each(For("v", p("volumes")), obj(
-										"mountPath" to cue("v.mountPath"),
-										"name" to cue("v.name"),
+										"mountPath" to v_["mountPath"],
+										"name" to v_["name"],
 									)),
 								),
 							),
 							If(p("volumeMounts").isSet()) to obj(
-								"volumeMounts" to cue("mounts"),
+								"volumeMounts" to mounts,
 							),
 							If(p("livenessProbe").isSet()) to obj(
 								"livenessProbe" to p("livenessProbe"),
@@ -141,47 +153,47 @@ fun daemon(): String = defineComponent(
 					If(p("imagePullSecrets").isSet()) to obj(
 						"imagePullSecrets" to arr(
 							each(For("v", p("imagePullSecrets")), obj(
-								"name" to cue("v"),
+								"name" to v_,
 							)),
 						),
 					),
-					If(cue("legacy")) to obj(
+					If(legacy) to obj(
 						"volumes" to arr(
 							each(For("v", p("volumes")), obj(
-								"name" to cue("v.name"),
-								If(eq(cue("v.type"), "pvc")) to obj(
+								"name" to v_["name"],
+								If(eq(v_["type"], "pvc")) to obj(
 									"persistentVolumeClaim" to obj(
-										"claimName" to cue("v.claimName"),
+										"claimName" to v_["claimName"],
 									),
 								),
-								If(eq(cue("v.type"), "configMap")) to obj(
+								If(eq(v_["type"], "configMap")) to obj(
 									"configMap" to obj(
-										"defaultMode" to cue("v.defaultMode"),
-										"name" to cue("v.cmName"),
-										If(cue("v.items").isSet()) to obj(
-											"items" to cue("v.items"),
+										"defaultMode" to v_["defaultMode"],
+										"name" to v_["cmName"],
+										If(v_["items"].isSet()) to obj(
+											"items" to v_["items"],
 										),
 									),
 								),
-								If(eq(cue("v.type"), "secret")) to obj(
+								If(eq(v_["type"], "secret")) to obj(
 									"secret" to obj(
-										"defaultMode" to cue("v.defaultMode"),
-										"secretName" to cue("v.secretName"),
-										If(cue("v.items").isSet()) to obj(
-											"items" to cue("v.items"),
+										"defaultMode" to v_["defaultMode"],
+										"secretName" to v_["secretName"],
+										If(v_["items"].isSet()) to obj(
+											"items" to v_["items"],
 										),
 									),
 								),
-								If(eq(cue("v.type"), "emptyDir")) to obj(
+								If(eq(v_["type"], "emptyDir")) to obj(
 									"emptyDir" to obj(
-										"medium" to cue("v.medium"),
+										"medium" to v_["medium"],
 									),
 								),
 							)),
 						),
 					),
 					If(p("volumeMounts").isSet()) to obj(
-						"volumes" to cue("podVolumes"),
+						"volumes" to podVolumes,
 					),
 				),
 			),
@@ -477,10 +489,10 @@ fun daemon(): String = defineComponent(
 		"#expose" to "webserviceExpose",
 		Let("portList") to arr(
 			each(Clause("if params.ports.value != _|_ for v in params.ports.value"), obj(
-				"port" to cue("v.port"),
-				"expose" to cue("v.expose"),
-				"protocol" to cue("v.protocol"),
-				"name" to cue("[if v.name != _|_ {v.name}, \"port-\" + strconv.FormatInt(v.port, 10)][0]"),
+				"port" to v_["port"],
+				"expose" to v_["expose"],
+				"protocol" to v_["protocol"],
+				"name" to orElse(v_["name"], cue("\"port-\" + strconv.FormatInt(v.port, 10)")),
 			)),
 		),
 		"_pod" to obj(
@@ -489,10 +501,10 @@ fun daemon(): String = defineComponent(
 					obj(
 						If(p("ports").isSet()) to obj(
 							"ports" to arr(
-								each(For("p", cue("portList")), obj(
-									"containerPort" to cue("p.port"),
-									"protocol" to cue("p.protocol"),
-									"name" to cue("p.name"),
+								each(For("p", portList), obj(
+									"containerPort" to p_["port"],
+									"protocol" to p_["protocol"],
+									"name" to p_["name"],
 								)),
 							),
 						),
@@ -502,10 +514,10 @@ fun daemon(): String = defineComponent(
 		),
 		"_exposed" to arr(
 			each(Clause("for p in portList if p.expose"), obj(
-				"port" to cue("p.port"),
-				"targetPort" to cue("p.port"),
-				"protocol" to cue("p.protocol"),
-				"name" to cue("p.name"),
+				"port" to p_["port"],
+				"targetPort" to p_["port"],
+				"protocol" to p_["protocol"],
+				"name" to p_["name"],
 			)),
 		),
 	),
@@ -531,12 +543,12 @@ fun daemon(): String = defineComponent(
 	)),
 	status = obj(
 		Let("out") to ctx["output"],
-		Let("ready") to cue("[if out.status.numberReady != _|_ {out.status.numberReady}, 0][0]"),
-		Let("desired") to cue("[if out.status.desiredNumberScheduled != _|_ {out.status.desiredNumberScheduled}, 0][0]"),
-		Let("current") to cue("[if out.status.currentNumberScheduled != _|_ {out.status.currentNumberScheduled}, 0][0]"),
-		Let("updated") to cue("[if out.status.updatedNumberScheduled != _|_ {out.status.updatedNumberScheduled}, 0][0]"),
-		Let("observed") to cue("[if out.status.observedGeneration != _|_ {out.status.observedGeneration}, 0][0]"),
-		"healthy" to and(and(and(eq(cue("desired"), cue("ready")), eq(cue("desired"), cue("updated"))), eq(cue("desired"), cue("current"))), cue("(observed >= out.metadata.generation)")),
+		Let("ready") to orElse(out["status"]["numberReady"], 0),
+		Let("desired") to orElse(out["status"]["desiredNumberScheduled"], 0),
+		Let("current") to orElse(out["status"]["currentNumberScheduled"], 0),
+		Let("updated") to orElse(out["status"]["updatedNumberScheduled"], 0),
+		Let("observed") to orElse(out["status"]["observedGeneration"], 0),
+		"healthy" to and(and(and(eq(desired, ready), eq(desired, updated)), eq(desired, current)), cue("(observed >= out.metadata.generation)")),
 		"message" to cue("\"Ready:\\(ready)/\\(desired)\""),
 	),
 )

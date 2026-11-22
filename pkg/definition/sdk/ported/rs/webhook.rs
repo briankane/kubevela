@@ -4,6 +4,7 @@ use vela_definitions::providers::*;
 
 /// webhook publishes webhook.
 pub fn webhook() -> String {
+	let req = local("req");
 	WorkflowStepDefinition {
 		name: "webhook",
 		imports: vec!["encoding/base64", "encoding/json", "vela/builtin", "vela/http", "vela/kube", "vela/util"],
@@ -57,7 +58,7 @@ pub fn webhook() -> String {
 					"post" => call(HTTP_HTTP_DO, HttpHTTPDoParams {
 						method: "POST".into(),
 						url: cue("#url.value").into(),
-						request: cue("req").into(),
+						request: req.clone().into(),
 						..Default::default()
 					}),
 				},
@@ -68,7 +69,7 @@ pub fn webhook() -> String {
 					"post" => call(HTTP_HTTP_DO, HttpHTTPDoParams {
 						method: "POST".into(),
 						url: cue("secret.str").into(),
-						request: cue("req").into(),
+						request: req.clone().into(),
 						..Default::default()
 					}),
 				},

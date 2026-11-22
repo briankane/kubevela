@@ -1,9 +1,10 @@
 // storage, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, listType, ne, not, or, orElse, paramRefs, rawParam, stringType, t, traitSchema } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, listType, local, ne, not, or, orElse, paramRefs, rawParam, stringType, t, traitSchema } from "../../ts/typed";
 import { defineTrait } from "../../ts/roles";
 
 const p = paramRefs();
 const ctx = context();
+const v = local("v");
 
 console.log(defineTrait({
 	name: "storage",
@@ -96,9 +97,9 @@ console.log(defineTrait({
 		[Let("devices")]: [
 			each(Clause("for v in pvcs if v.volumeMode == \"Block\""), {
 				name: cue("\"pvc-\" + v.name"),
-				devicePath: cue("v.mountPath"),
-				[If(cue("v.subPath").isSet())]: {
-					subPath: cue("v.subPath"),
+				devicePath: v.mountPath,
+				[If(v.subPath.isSet())]: {
+					subPath: v.subPath,
 				},
 			}),
 		],

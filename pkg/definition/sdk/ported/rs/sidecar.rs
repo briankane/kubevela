@@ -3,6 +3,8 @@ use vela_definitions::*;
 
 /// sidecar publishes sidecar.
 pub fn sidecar() -> String {
+	let PodTrait = local("PodTrait");
+	let v = local("v");
 	TraitDefinition {
 		name: "sidecar",
 		helpers: Some(obj! {
@@ -44,7 +46,7 @@ pub fn sidecar() -> String {
 				},
 			},
 			// A trait adding a container of its own to the pod, called a #kind container.
-			Let("AddsContainer") => all!(cue("PodTrait"), obj! {
+			Let("AddsContainer") => all!(PodTrait.clone(), obj! {
 				"#kind" => string_type(),
 				"params" => obj! {
 					"name" => obj! {
@@ -123,8 +125,8 @@ pub fn sidecar() -> String {
 				If(p("volumes").is_set()) => obj! {
 					"volumeMounts" => arr![
 						each(For("v", p("volumes")), obj! {
-							"mountPath" => cue("v.path"),
-							"name" => cue("v.name"),
+							"mountPath" => v.get("path"),
+							"name" => v.get("name"),
 						}),
 					],
 				},

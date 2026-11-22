@@ -1,9 +1,11 @@
 // affinity, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, listType, ne, not, or, paramRefs, rawParam, stringType, t } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, listType, local, ne, not, or, paramRefs, rawParam, stringType, t } from "../../ts/typed";
 import { defineTrait } from "../../ts/roles";
 
 const p = paramRefs();
 const ctx = context();
+const k = local("k");
+const podSpec = local("podSpec");
 
 console.log(defineTrait({
 	name: "affinity",
@@ -71,8 +73,8 @@ console.log(defineTrait({
 			[If(cue("#rules.preferred").isSet())]: {
 				preferredDuringSchedulingIgnoredDuringExecution: [
 					each(For("k", cue("#rules.preferred")), {
-						weight: cue("k.weight"),
-						podAffinityTerm: cue("k.podAffinityTerm"),
+						weight: k.weight,
+						podAffinityTerm: k.podAffinityTerm,
 					}),
 				],
 			},
@@ -275,7 +277,7 @@ console.log(defineTrait({
 		[If(and(ctx.output.spec.isSet(), ctx.output.spec.template.isSet()))]: {
 			spec: {
 				template: {
-					spec: cue("podSpec"),
+					spec: podSpec,
 				},
 			},
 		},
@@ -284,7 +286,7 @@ console.log(defineTrait({
 				jobTemplate: {
 					spec: {
 						template: {
-							spec: cue("podSpec"),
+							spec: podSpec,
 						},
 					},
 				},

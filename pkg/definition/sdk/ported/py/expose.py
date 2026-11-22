@@ -1,11 +1,15 @@
 """expose, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
 from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, each, eq,
-                                     ne, not_, or_, param_refs, raw_param)
+                                     local, ne, not_, or_, param_refs, raw_param)
 from vela_definitions.roles import define_trait
 
 p = param_refs()
 ctx = context()
+ip = local("ip")
+p_ = local("p")
+svc = local("svc")
+v = local("v")
 
 print(define_trait(
 	"expose",
@@ -59,31 +63,31 @@ print(define_trait(
 						"ports": [
 							each(For("p", p.port), {
 								"name": cue("\"port-\" + strconv.FormatInt(p, 10)"),
-								"port": cue("p"),
-								"targetPort": cue("p"),
+								"port": p_,
+								"targetPort": p_,
 							}),
 						],
 					},
 					If(p.ports.is_set()): {
 						"ports": [
 							each(For("v", p.ports), {
-								"port": cue("v.port"),
-								"targetPort": cue("v.port"),
-								If(cue("v.name").is_set()): {
-									"name": cue("v.name"),
+								"port": v.port,
+								"targetPort": v.port,
+								If(v.name.is_set()): {
+									"name": v.name,
 								},
-								If(not_(cue("v.name").is_set())): {
+								If(not_(v.name.is_set())): {
 									"_name": cue("\"port-\" + strconv.FormatInt(v.port, 10)"),
 									"name": cue("*_name | string"),
-									If(ne(cue("v.protocol"), "TCP")): {
+									If(ne(v.protocol, "TCP")): {
 										"name": cue("_name + \"-\" + strings.ToLower(v.protocol)"),
 									},
 								},
 								Clause("if v.nodePort != _|_ if params.type.value == \"NodePort\""): {
-									"nodePort": cue("v.nodePort"),
+									"nodePort": v.nodePort,
 								},
-								If(cue("v.protocol").is_set()): {
-									"protocol": cue("v.protocol"),
+								If(v.protocol.is_set()): {
+									"protocol": v.protocol,
 								},
 							}),
 						],
@@ -96,7 +100,7 @@ print(define_trait(
 	status={
 		Let("svc"): ctx.outputs.service,
 		Let("ip"): cue("[if svc.status.loadBalancer.ingress[0].ip != _|_ {svc.status.loadBalancer.ingress[0].ip}, \"\"][0]"),
-		"healthy": or_(ne(cue("svc.spec.type"), "LoadBalancer"), ne(cue("ip"), "")),
+		"healthy": or_(ne(svc.spec.type, "LoadBalancer"), ne(ip, "")),
 		"message": cue(r'''[
 	if svc.spec.type == "ClusterIP" {"ClusterIP: \(svc.spec.clusterIP)"},
 	if svc.spec.type == "LoadBalancer" && ip != "" {"ExternalIP: \(ip)"},

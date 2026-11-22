@@ -24,6 +24,8 @@ import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 func CleanJobs() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
+	filter := sdk.Local("filter")
+	targetNamespace := sdk.Local("targetNamespace")
 	return sdk.WorkflowStepDefinition{
 		Name:        "clean-jobs",
 		Imports:     []string{"vela/kube"},
@@ -37,7 +39,7 @@ func CleanJobs() ([]byte, error) {
 			// Interpolating resolves the parameter's default before it meets kube.#Delete's own default.
 			{sdk.Let("targetNamespace"), sdk.Raw("\"\\(params.namespace.value)\"")},
 			{sdk.Let("filter"), sdk.Obj{
-				{"namespace", sdk.Raw("targetNamespace")},
+				{"namespace", targetNamespace},
 				{sdk.If(sdk.P("labelselector").IsSet()), sdk.Obj{
 					{"matchingLabels", sdk.P("labelselector")},
 				}},
@@ -53,10 +55,10 @@ func CleanJobs() ([]byte, error) {
 					Kind:       sdk.V[string]("Job"),
 					Metadata: sdk.KubeDeleteParamsValueMetadata{
 						Name:      sdk.As[string](ctx.Get("name")),
-						Namespace: sdk.As[string](sdk.Raw("targetNamespace")),
+						Namespace: sdk.As[string](targetNamespace),
 					},
 				},
-				Filter: sdk.As[sdk.KubeDeleteParamsFilter](sdk.Raw("filter")),
+				Filter: sdk.As[sdk.KubeDeleteParamsFilter](filter),
 			})},
 			{"cleanPods", sdk.Call(sdk.KubeDelete, sdk.KubeDeleteParams{
 				Value: sdk.KubeDeleteParamsValue{
@@ -64,10 +66,10 @@ func CleanJobs() ([]byte, error) {
 					Kind:       sdk.V[string]("pod"),
 					Metadata: sdk.KubeDeleteParamsValueMetadata{
 						Name:      sdk.As[string](ctx.Get("name")),
-						Namespace: sdk.As[string](sdk.Raw("targetNamespace")),
+						Namespace: sdk.As[string](targetNamespace),
 					},
 				},
-				Filter: sdk.As[sdk.KubeDeleteParamsFilter](sdk.Raw("filter")),
+				Filter: sdk.As[sdk.KubeDeleteParamsFilter](filter),
 			})},
 		},
 	}.Publish()

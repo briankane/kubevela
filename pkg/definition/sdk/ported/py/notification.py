@@ -1,12 +1,17 @@
 """notification, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
 from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, bool_type, call, context, cue, decl,
-                                     each, eq, ne, not_, or_, param_refs, raw_param, string_type)
+                                     each, eq, local, ne, not_, or_, param_refs, raw_param, string_type)
 from vela_definitions.roles import define_workflow_step
 from vela_definitions.providers import HttpHTTPDo, HttpHTTPDoParams, KubeRead, KubeReadParams, UtilConvertString, UtilConvertStringParams
 
 p = param_refs()
 ctx = context()
+e = local("e")
+mail = local("mail")
+pw = local("pw")
+req = local("req")
+slackText = local("slackText")
 
 print(define_workflow_step(
 	"notification",
@@ -62,7 +67,7 @@ print(define_workflow_step(
 				"post": call(HttpHTTPDo, HttpHTTPDoParams(
 					method="POST",
 					url=cue("#url.value"),
-					request=cue("req"),
+					request=req,
 				)),
 			},
 			If(and_(cue("#url.secretRef").is_set(), not_(cue("#url.value").is_set()))): {
@@ -72,7 +77,7 @@ print(define_workflow_step(
 				"post": call(HttpHTTPDo, HttpHTTPDoParams(
 					method="POST",
 					url=cue("secret.str"),
-					request=cue("req"),
+					request=req,
 				)),
 			},
 		},
@@ -83,9 +88,9 @@ print(define_workflow_step(
 			"verbatim?": bool_type,
 		},
 		Let("slackOption"): {
-			"text": cue("slackText"),
+			"text": slackText,
 			"value": string_type,
-			"description?": cue("slackText"),
+			"description?": slackText,
 			"url?": string_type,
 		},
 		Let("slackBlock"): {
@@ -252,34 +257,34 @@ print(define_workflow_step(
 		"email0": {
 			If(p.email.is_set()): {
 				Let("e"): p.email,
-				Let("pw"): cue("e.from.password"),
+				Let("pw"): e["from"].password,
 				Let("mail"): {
 					"from": {
-						"address": cue("e.from.address"),
-						If(cue("e.from.alias").is_set()): {
-							"alias": cue("e.from.alias"),
+						"address": e["from"].address,
+						If(e["from"].alias.is_set()): {
+							"alias": e["from"].alias,
 						},
-						"host": cue("e.from.host"),
-						"port": cue("e.from.port"),
+						"host": e["from"].host,
+						"port": e["from"].port,
 					},
-					"to": cue("e.to"),
-					"content": cue("e.content"),
+					"to": e.to,
+					"content": e.content,
 				},
-				If(cue("pw.value").is_set()): {
+				If(pw.value.is_set()): {
 					"send": all_of(cue("email.#SendEmail"), {
-						"$params": all_of(cue("mail"), {
+						"$params": all_of(mail, {
 							"from": {
-								"password": cue("pw.value"),
+								"password": pw.value,
 							},
 						}),
 					}),
 				},
-				If(and_(cue("pw.secretRef").is_set(), not_(cue("pw.value").is_set()))): {
+				If(and_(pw.secretRef.is_set(), not_(pw.value.is_set()))): {
 					"secret": all_of(cue("#SecretString"), {
-						"#ref": cue("pw.secretRef"),
+						"#ref": pw.secretRef,
 					}),
 					"send": all_of(cue("email.#SendEmail"), {
-						"$params": all_of(cue("mail"), {
+						"$params": all_of(mail, {
 							"from": {
 								"password": cue("secret.str"),
 							},

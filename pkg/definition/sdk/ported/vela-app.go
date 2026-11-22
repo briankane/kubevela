@@ -27,6 +27,7 @@ import (
 func VelaApp() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
+	s := sdk.Local("s")
 	return sdk.SourceDefinition{
 		Name:    "vela-app",
 		Imports: []string{"vela/kube"},
@@ -103,9 +104,9 @@ func VelaApp() ([]byte, error) {
 			{"_services", sdk.Raw("*_status.services | []")},
 			{"_placed", sdk.Arr{
 				sdk.Each(sdk.For("s", sdk.Raw("_services")), sdk.Obj{
-					{"name", sdk.Raw("s.name")},
+					{"name", s.Get("name")},
 					{"cluster", sdk.Raw("(#ClusterOf & {#service: s}).out")},
-					{"healthy", sdk.Raw("s.healthy")},
+					{"healthy", s.Get("healthy")},
 					{"message", sdk.Raw("*s.message | \"\"")},
 					{"namespace", sdk.Raw("*s.namespace | \"\"")},
 				}),

@@ -27,6 +27,7 @@ import (
 func VelaComponent() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
+	s := sdk.Local("s")
 	return sdk.SourceDefinition{
 		Name:    "vela-component",
 		Imports: []string{"strings", "vela/kube"},
@@ -98,7 +99,7 @@ func VelaComponent() ([]byte, error) {
 			{"_named", sdk.Arr{
 				sdk.Each(sdk.Clause("for s in _services if s.name == params.component.value"), sdk.Obj{
 					{"cluster", sdk.Raw("(#ClusterOf & {#service: s}).out")},
-					{"svc", sdk.Raw("s")},
+					{"svc", s},
 				}),
 			}},
 			{"_matches", sdk.Raw("[for p in _named if p.cluster == _cluster {p}]")},

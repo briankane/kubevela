@@ -3,6 +3,9 @@ package ported
 
 import io.kubevela.definitions.*
 
+private val phase = local("phase")
+private val st = local("st")
+
 /** module publishes module. */
 fun module(): String = defineComponent(
 	name = "module",
@@ -12,8 +15,8 @@ fun module(): String = defineComponent(
 		// of its components, the shape webservice reports, naming the first failing one.
 		"#OwnedAppStatus" to all(statusSchema, obj(
 			Let("st") to ctx["output"]["status"],
-			Let("phase") to cue("[if st.status != _|_ {st.status}, \"\"][0]"),
-			Let("services") to cue("[if st.services != _|_ {st.services}, []][0]"),
+			Let("phase") to orElse(st["status"], ""),
+			Let("services") to orElse(st["services"], arr()),
 			Let("unhealthy") to cue("[for s in services if !s.healthy {s}]"),
 			Let("first") to cue("[if len(unhealthy) > 0 if unhealthy[0].name != _|_ {unhealthy[0].name}, \"\"][0]"),
 			Let("reason") to cue("""[
@@ -21,7 +24,7 @@ fun module(): String = defineComponent(
 	if phase != "running" && phase != "" {" \(phase)"},
 	"",
 ][0]"""),
-			"healthy" to and(eq(cue("phase"), "running"), eq(cue("len(unhealthy)"), 0)),
+			"healthy" to and(eq(phase, "running"), eq(cue("len(unhealthy)"), 0)),
 			// With nothing to count yet, the phase is all there is to report.
 			"message" to cue("""[
 	if len(services) > 0 {"Ready:\(len(services)-len(unhealthy))/\(len(services))\(reason)"},

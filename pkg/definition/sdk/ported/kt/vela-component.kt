@@ -4,6 +4,8 @@ package ported
 import io.kubevela.definitions.*
 import io.kubevela.definitions.source.*
 
+private val s = local("s")
+
 /** velaComponent publishes vela-component. */
 fun velaComponent(): String = defineSource(
 	name = "vela-component",
@@ -76,7 +78,7 @@ fun velaComponent(): String = defineSource(
 		"_named" to arr(
 			each(Clause("for s in _services if s.name == params.component.value"), obj(
 				"cluster" to cue("(#ClusterOf & {#service: s}).out"),
-				"svc" to cue("s"),
+				"svc" to s,
 			)),
 		),
 		"_matches" to cue("[for p in _named if p.cluster == _cluster {p}]"),

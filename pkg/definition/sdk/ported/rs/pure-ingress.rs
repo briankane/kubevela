@@ -3,6 +3,8 @@ use vela_definitions::*;
 
 /// pure_ingress publishes pure-ingress.
 pub fn pure_ingress() -> String {
+	let k = local("k");
+	let v = local("v");
 	TraitDefinition {
 		name: "pure-ingress",
 		helpers: Some(obj! {
@@ -68,13 +70,13 @@ pub fn pure_ingress() -> String {
 								"http" => obj! {
 									"paths" => arr![
 										each(For("k, v", p("http")), obj! {
-											"path" => cue("k"),
+											"path" => k.clone(),
 											If(not(cue("#Legacy"))) => obj! {
 												"pathType" => "ImplementationSpecific",
 											},
 											"backend" => all!(cue("#Backend"), obj! {
 												"#service" => ctx().get("name"),
-												"#port" => cue("v"),
+												"#port" => v.clone(),
 											}),
 										}),
 									],

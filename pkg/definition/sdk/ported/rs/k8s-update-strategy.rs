@@ -3,6 +3,9 @@ use vela_definitions::*;
 
 /// k8s_update_strategy publishes k8s-update-strategy.
 pub fn k8s_update_strategy() -> String {
+	let rolling = local("rolling");
+	let s = local("s");
+	let target = local("target");
 	TraitDefinition {
 		name: "k8s-update-strategy",
 		helpers: Some(obj! {
@@ -40,37 +43,37 @@ pub fn k8s_update_strategy() -> String {
 		}).into(),
 		patch: obj! {
 			"spec" => obj! {
-				If(and(eq(cue("target"), "Deployment"), ne(cue("s.type"), "OnDelete"))) => obj! {
+				If(and(eq(target.clone(), "Deployment"), ne(s.get("type"), "OnDelete"))) => obj! {
 					Doc("strategy") => "+patchStrategy=retainKeys",
 					"strategy" => obj! {
-						"type" => cue("s.type"),
-						If(eq(cue("s.type"), "RollingUpdate")) => obj! {
+						"type" => s.get("type"),
+						If(eq(s.get("type"), "RollingUpdate")) => obj! {
 							"rollingUpdate" => obj! {
-								"maxSurge" => cue("rolling.maxSurge"),
-								"maxUnavailable" => cue("rolling.maxUnavailable"),
+								"maxSurge" => rolling.get("maxSurge"),
+								"maxUnavailable" => rolling.get("maxUnavailable"),
 							},
 						},
 					},
 				},
-				If(and(eq(cue("target"), "StatefulSet"), ne(cue("s.type"), "Recreate"))) => obj! {
+				If(and(eq(target.clone(), "StatefulSet"), ne(s.get("type"), "Recreate"))) => obj! {
 					Doc("updateStrategy") => "+patchStrategy=retainKeys",
 					"updateStrategy" => obj! {
-						"type" => cue("s.type"),
-						If(eq(cue("s.type"), "RollingUpdate")) => obj! {
+						"type" => s.get("type"),
+						If(eq(s.get("type"), "RollingUpdate")) => obj! {
 							"rollingUpdate" => obj! {
-								"partition" => cue("rolling.partition"),
+								"partition" => rolling.get("partition"),
 							},
 						},
 					},
 				},
-				If(and(eq(cue("target"), "DaemonSet"), ne(cue("s.type"), "Recreate"))) => obj! {
+				If(and(eq(target.clone(), "DaemonSet"), ne(s.get("type"), "Recreate"))) => obj! {
 					Doc("updateStrategy") => "+patchStrategy=retainKeys",
 					"updateStrategy" => obj! {
-						"type" => cue("s.type"),
-						If(eq(cue("s.type"), "RollingUpdate")) => obj! {
+						"type" => s.get("type"),
+						If(eq(s.get("type"), "RollingUpdate")) => obj! {
 							"rollingUpdate" => obj! {
-								"maxSurge" => cue("rolling.maxSurge"),
-								"maxUnavailable" => cue("rolling.maxUnavailable"),
+								"maxSurge" => rolling.get("maxSurge"),
+								"maxUnavailable" => rolling.get("maxUnavailable"),
 							},
 						},
 					},

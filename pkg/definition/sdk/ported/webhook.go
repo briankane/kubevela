@@ -24,6 +24,7 @@ import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 func Webhook() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
+	req := sdk.Local("req")
 	return sdk.WorkflowStepDefinition{
 		Name:    "webhook",
 		Imports: []string{"encoding/base64", "encoding/json", "vela/builtin", "vela/http", "vela/kube", "vela/util"},
@@ -75,7 +76,7 @@ func Webhook() ([]byte, error) {
 					{"post", sdk.Call(sdk.HttpHTTPDo, sdk.HttpHTTPDoParams{
 						Method:  sdk.V[string]("POST"),
 						Url:     sdk.As[string](sdk.Raw("#url.value")),
-						Request: sdk.As[sdk.HttpHTTPDoParamsRequest](sdk.Raw("req")),
+						Request: sdk.As[sdk.HttpHTTPDoParamsRequest](req),
 					})},
 				}},
 				{sdk.If(sdk.And(sdk.Raw("#url.secretRef").IsSet(), sdk.Not(sdk.Raw("#url.value").IsSet()))), sdk.Obj{
@@ -85,7 +86,7 @@ func Webhook() ([]byte, error) {
 					{"post", sdk.Call(sdk.HttpHTTPDo, sdk.HttpHTTPDoParams{
 						Method:  sdk.V[string]("POST"),
 						Url:     sdk.As[string](sdk.Raw("secret.str")),
-						Request: sdk.As[sdk.HttpHTTPDoParamsRequest](sdk.Raw("req")),
+						Request: sdk.As[sdk.HttpHTTPDoParamsRequest](req),
 					})},
 				}},
 			}},

@@ -3,6 +3,12 @@ package ported
 
 import io.kubevela.definitions.*
 
+private val account = local("account")
+private val cluster = local("cluster")
+private val clusterName = local("clusterName")
+private val namespaced = local("namespaced")
+private val p_ = local("p")
+
 /** serviceAccount publishes service-account. */
 fun serviceAccount(): String = defineTrait(
 	name = "service-account",
@@ -34,18 +40,18 @@ fun serviceAccount(): String = defineTrait(
 			),
 			"rules" to arr(
 				each(For("p", cue("#privileges")), obj(
-					"verbs" to cue("p.verbs"),
-					If(cue("p.apiGroups").isSet()) to obj(
-						"apiGroups" to cue("p.apiGroups"),
+					"verbs" to p_["verbs"],
+					If(p_["apiGroups"].isSet()) to obj(
+						"apiGroups" to p_["apiGroups"],
 					),
-					If(cue("p.resources").isSet()) to obj(
-						"resources" to cue("p.resources"),
+					If(p_["resources"].isSet()) to obj(
+						"resources" to p_["resources"],
 					),
-					If(cue("p.resourceNames").isSet()) to obj(
-						"resourceNames" to cue("p.resourceNames"),
+					If(p_["resourceNames"].isSet()) to obj(
+						"resourceNames" to p_["resourceNames"],
 					),
-					If(cue("p.nonResourceURLs").isSet()) to obj(
-						"nonResourceURLs" to cue("p.nonResourceURLs"),
+					If(p_["nonResourceURLs"].isSet()) to obj(
+						"nonResourceURLs" to p_["nonResourceURLs"],
 					),
 				)),
 			),
@@ -113,7 +119,7 @@ fun serviceAccount(): String = defineTrait(
 				"apiVersion" to "v1",
 				"kind" to "ServiceAccount",
 				"metadata" to obj(
-					"name" to cue("account"),
+					"name" to account,
 				),
 			),
 		),
@@ -121,32 +127,32 @@ fun serviceAccount(): String = defineTrait(
 			"when" to cue("len(cluster) > 0"),
 			"resource" to all(cue("#Role"), obj(
 				"#kind" to "ClusterRole",
-				"#name" to cue("clusterName"),
-				"#privileges" to cue("cluster"),
+				"#name" to clusterName,
+				"#privileges" to cluster,
 			)),
 		),
 		"cluster-role-binding" to obj(
 			"when" to cue("len(cluster) > 0"),
 			"resource" to all(cue("#Binding"), obj(
 				"#kind" to "ClusterRole",
-				"#name" to cue("clusterName"),
-				"#account" to cue("account"),
+				"#name" to clusterName,
+				"#account" to account,
 			)),
 		),
 		"role" to obj(
 			"when" to cue("len(namespaced) > 0"),
 			"resource" to all(cue("#Role"), obj(
 				"#kind" to "Role",
-				"#name" to cue("account"),
-				"#privileges" to cue("namespaced"),
+				"#name" to account,
+				"#privileges" to namespaced,
 			)),
 		),
 		"role-binding" to obj(
 			"when" to cue("len(namespaced) > 0"),
 			"resource" to all(cue("#Binding"), obj(
 				"#kind" to "Role",
-				"#name" to cue("account"),
-				"#account" to cue("account"),
+				"#name" to account,
+				"#account" to account,
 			)),
 		),
 	),

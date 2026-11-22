@@ -684,3 +684,8 @@ pub fn or_else(v: impl IntoValue, d: impl IntoValue) -> Cue {
     let src = cue_of(v);
     Cue(format!("[if {src} != _|_ {{{src}}}, {}][0]", cue_of(d)))
 }
+
+/// local reads the let or for variable name.
+pub fn local(name: &str) -> Cue {
+    cue(name)
+}

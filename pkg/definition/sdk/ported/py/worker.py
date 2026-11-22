@@ -1,11 +1,19 @@
 """worker, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
 from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, each, eq,
-                                     int_type, list_type, ne, not_, or_, param_refs, raw_param, string_type)
+                                     int_type, list_type, local, ne, not_, or_, or_else, param_refs, raw_param,
+                                     string_type)
 from vela_definitions.roles import define_component
 
 p = param_refs()
 ctx = context()
+deDupVolumesArray = local("deDupVolumesArray")
+mountsArray = local("mountsArray")
+out = local("out")
+ready = local("ready")
+replicas = local("replicas")
+updated = local("updated")
+v = local("v")
 
 print(define_component(
 	"worker",
@@ -273,11 +281,11 @@ print(define_component(
 	}),
 	status={
 		Let("out"): ctx.output,
-		Let("ready"): cue("[if out.status.readyReplicas != _|_ {out.status.readyReplicas}, 0][0]"),
-		Let("updated"): cue("[if out.status.updatedReplicas != _|_ {out.status.updatedReplicas}, 0][0]"),
-		Let("replicas"): cue("[if out.status.replicas != _|_ {out.status.replicas}, 0][0]"),
-		Let("observed"): cue("[if out.status.observedGeneration != _|_ {out.status.observedGeneration}, 0][0]"),
-		"healthy": and_(and_(and_(eq(cue("out.spec.replicas"), cue("ready")), eq(cue("out.spec.replicas"), cue("updated"))), eq(cue("out.spec.replicas"), cue("replicas"))), cue("(observed \u003e= out.metadata.generation)")),
+		Let("ready"): or_else(out.status.readyReplicas, 0),
+		Let("updated"): or_else(out.status.updatedReplicas, 0),
+		Let("replicas"): or_else(out.status.replicas, 0),
+		Let("observed"): or_else(out.status.observedGeneration, 0),
+		"healthy": and_(and_(and_(eq(out.spec.replicas, ready), eq(out.spec.replicas, updated)), eq(out.spec.replicas, replicas)), cue("(observed \u003e= out.metadata.generation)")),
 		"message": cue("\"Ready:\\(ready)/\\(out.spec.replicas)\""),
 	},
 	workload={
@@ -340,7 +348,7 @@ print(define_component(
 	}}]'''),
 								},
 								If(p.volumeMounts.is_set()): {
-									"volumeMounts": cue("mountsArray"),
+									"volumeMounts": mountsArray,
 								},
 								If(p.livenessProbe.is_set()): {
 									"livenessProbe": p.livenessProbe,
@@ -353,7 +361,7 @@ print(define_component(
 						If(p.imagePullSecrets.is_set()): {
 							"imagePullSecrets": [
 								each(For("v", p.imagePullSecrets), {
-									"name": cue("v"),
+									"name": v,
 								}),
 							],
 						},
@@ -389,7 +397,7 @@ print(define_component(
 }]'''),
 						},
 						If(p.volumeMounts.is_set()): {
-							"volumes": cue("deDupVolumesArray"),
+							"volumes": deDupVolumesArray,
 						},
 					},
 				},

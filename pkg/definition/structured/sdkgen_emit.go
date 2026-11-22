@@ -91,7 +91,7 @@ type lang struct {
 	kv                  func(k, v string) string
 	listOpen, listClose string
 	key                 func(string) string // a plain field's key
-	ref                 func(r gRef) string
+	ref                 func(l lang, r gRef) string
 	call                func(fn string, args ...string) string
 	method              func(recv, m string) string
 	names               map[string]string   // helper names
@@ -107,6 +107,9 @@ type lang struct {
 	withDef func(t, def string) string
 	// use records a name the code uses, for its imports.
 	use func(name string) string
+	// locs is the let and for variables the code reads, written as
+	// localToken until declareLocals names them.
+	locs map[string]bool
 }
 
 var identRE = regexp.MustCompile(`^[A-Za-z_$][A-Za-z0-9_$]*$`)
@@ -131,7 +134,7 @@ func (l lang) node(n gNode, ind string) string {
 	case gRaw:
 		return l.call(l.names["cue"], l.rawStr(x.src))
 	case gRef:
-		return l.ref(x)
+		return l.ref(l, x)
 	case gOp:
 		args := make([]string, len(x.args))
 		for i, a := range x.args {
@@ -230,6 +233,48 @@ func (l lang) schemaType(t string) string {
 	return l.used(l.types[kind])
 }
 
+// local is the variable name, as a token declareLocals replaces.
+func (l lang) local(name string) string {
+	l.locs[name] = true
+	return "\x00" + name + "\x00"
+}
+
+var localToken = regexp.MustCompile("\x00([^\x00]+)\x00")
+
+// declareLocals names each variable code reads: its CUE name, or with _ after
+// it where that is taken, as a keyword or a name the code uses. decl is one
+// variable's declaration.
+func declareLocals(code string, locs, taken map[string]bool, decl func(ident, name string) string) (string, string) {
+	idents := map[string]string{}
+	var b strings.Builder
+	for _, n := range sortedSet(locs) {
+		id := strings.ReplaceAll(n, "$", "_")
+		for taken[id] {
+			id += "_"
+		}
+		idents[n] = id
+		b.WriteString(decl(id, n))
+	}
+	return localToken.ReplaceAllStringFunc(code, func(m string) string { return idents[strings.Trim(m, "\x00")] }), b.String()
+}
+
+// taken is the names a variable cannot have in l's code: keywords, and the
+// SDK's own names the code may use.
+func (l lang) taken(more ...map[string]bool) map[string]bool {
+	out := map[string]bool{"p": true, "ctx": true, "local": true, "t": true}
+	for _, m := range []map[string]string{l.names, l.types} {
+		for _, n := range m {
+			out[strings.TrimSuffix(strings.TrimSuffix(strings.TrimPrefix(n, "sdk."), "()"), "!")] = true
+		}
+	}
+	for _, m := range more {
+		for n := range m {
+			out[n] = true
+		}
+	}
+	return out
+}
+
 func (l lang) used(name string) string {
 	if l.use != nil {
 		return l.use(name)
@@ -326,13 +371,14 @@ var tsLang = lang{
 }
 
 func init() {
+	tsLang.ref = func(l lang, r gRef) string { return refPath(l, r, "p", "ctx", tsLang.key, false) }
 	tsLang.rawStr = func(s string) string {
 		if strings.Contains(s, "\n") && !strings.ContainsAny(s, "`") && !strings.Contains(s, "${") {
 			return "String.raw`" + s + "`"
 		}
 		return jsString(s)
 	}
-	tsLang.ref = func(r gRef) string { return refPath(r, "p", "ctx", tsLang.key, false) }
+
 	tsLang.method = func(recv, m string) string {
 		if m == "isSet()" {
 			return recv + ".isSet()"
@@ -362,7 +408,7 @@ func init() {
 
 // refPath writes a read of params or context: p.name.field, or by index for
 // a name that is not an identifier.
-func refPath(r gRef, params, ctx string, key func(string) string, pyItems bool) string {
+func refPath(l lang, r gRef, params, ctx string, key func(string) string, pyItems bool) string {
 	sel := func(base, k string) string {
 		if key(k) == k && !pyItems {
 			return base + "." + k
@@ -373,9 +419,12 @@ func refPath(r gRef, params, ctx string, key func(string) string, pyItems bool) 
 		return base + "[" + jsString(k) + "]"
 	}
 	var out string
-	if r.root == "params" {
+	switch r.root {
+	case "params":
 		out = sel(params, r.name)
-	} else {
+	case "local":
+		out = l.local(r.name)
+	default:
 		out = ctx
 	}
 	for _, p := range r.path {
@@ -386,6 +435,7 @@ func refPath(r gRef, params, ctx string, key func(string) string, pyItems bool) 
 
 func emitTS(d *sdkDef) (string, error) {
 	l := tsLang
+	l.locs = map[string]bool{}
 	used := map[string]bool{}
 	names := map[string]bool{}
 	l.use = func(n string) string { names[n] = true; return n }
@@ -403,14 +453,24 @@ func emitTS(d *sdkDef) (string, error) {
 	b.WriteString(roleLiteral(l, d, s, "\t", func(k, v string) string { return k + ": " + v + "," }, tsKey,
 		func(xs []string) string { return "[" + strings.Join(xs, ", ") + "]" }, func(xs []string) string { return "[" + strings.Join(xs, ", ") + "]" }))
 	b.WriteString("}));\n")
+	if len(l.locs) > 0 {
+		names["local"] = true
+	}
+	imports := tsImports(names)
+	importSet := map[string]bool{}
+	for _, n := range imports {
+		importSet[n] = true
+	}
+	body, decls := declareLocals(b.String(), l.locs, l.taken(words(tsKeywords), importSet, used, map[string]bool{fn: true}),
+		func(id, n string) string { return "const " + id + " = local(" + jsString(n) + ");\n" })
 	// Indented with tabs: a tab inside CUE as is may be part of a description.
 	head := "// " + d.name + ", generated from its CUE by structured.GenerateSDK.\n" +
-		"import { " + strings.Join(tsImports(names), ", ") + " } from \"../../ts/typed\";\n" +
+		"import { " + strings.Join(imports, ", ") + " } from \"../../ts/typed\";\n" +
 		"import { " + fn + " } from \"../../ts/roles\";\n"
 	if len(used) > 0 {
 		head += "import { " + strings.Join(sortedSet(used), ", ") + " } from \"../../ts/" + sdkModule[roleSet(d.kind)] + "\";\n"
 	}
-	return head + "\nconst p = paramRefs();\nconst ctx = context();\n\n" + b.String(), nil
+	return head + "\nconst p = paramRefs();\nconst ctx = context();\n" + decls + "\n" + body, nil
 }
 
 // tsImports are the typed module's names a port uses: those every port may,
@@ -426,6 +486,18 @@ func tsImports(used map[string]bool) []string {
 	}
 	out := sortedSet(names)
 	sort.Slice(out, func(i, j int) bool { return strings.ToLower(out[i]) < strings.ToLower(out[j]) })
+	return out
+}
+
+const tsKeywords = `break case catch class const continue debugger default delete do else enum export extends false finally
+for function if import in instanceof new null return super switch this throw true try typeof var void while with yield let
+static implements interface package private protected public await arguments eval undefined NaN Infinity`
+
+func words(s string) map[string]bool {
+	out := map[string]bool{}
+	for _, w := range strings.Fields(s) {
+		out[w] = true
+	}
 	return out
 }
 
@@ -477,13 +549,14 @@ var pyLang = lang{
 }
 
 func init() {
+	pyLang.ref = func(l lang, r gRef) string { return refPath(l, r, "p", "ctx", jsString, true) }
 	pyLang.rawStr = func(s string) string {
 		if strings.Contains(s, "\n") && !strings.Contains(s, "'''") && !strings.HasSuffix(s, "\\") && !strings.HasSuffix(s, "'") {
 			return "r'''" + s + "'''"
 		}
 		return jsString(s)
 	}
-	pyLang.ref = func(r gRef) string { return refPath(r, "p", "ctx", jsString, true) }
+
 	pyLang.builder = func(p gParam) string {
 		kind, args := builder(p.typ)
 		names := map[string]string{"string": "string", "int": "integer", "bool": "boolean", "number": "number"}
@@ -547,6 +620,7 @@ func pyImport(mod string, names []string) string {
 
 func emitPy(d *sdkDef) (string, error) {
 	l := pyLang
+	l.locs = map[string]bool{}
 	used := map[string]bool{}
 	names := map[string]bool{}
 	l.use = func(n string) string { names[n] = true; return n }
@@ -566,14 +640,24 @@ func emitPy(d *sdkDef) (string, error) {
 	lit = strings.Replace(lit, "\tname=", "\t", 1)
 	lit = strings.Replace(lit, "\twith=", "\twith_=", 1)
 	b.WriteString(lit + "))\n")
+	if len(l.locs) > 0 {
+		names["local"] = true
+	}
+	imports := pyImports(names)
+	core := []string{"boolean", "cue_type", "enum", "integer", "list_of", "number", "string"}
+	taken := l.taken(pyReserved, words(strings.Join(core, " ")), used, map[string]bool{fn: true})
+	for _, n := range imports {
+		taken[n] = true
+	}
+	body, decls := declareLocals(b.String(), l.locs, taken, func(id, n string) string { return id + " = local(" + jsString(n) + ")\n" })
 	head := `"""` + d.name + `, generated from its CUE by structured.GenerateSDK."""` + "\n" +
 		"from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string\n" +
-		pyImport("vela_definitions.define", pyImports(names)) +
+		pyImport("vela_definitions.define", imports) +
 		"from vela_definitions.roles import " + fn + "\n"
 	if len(used) > 0 {
 		head += "from vela_definitions." + sdkModule[roleSet(d.kind)] + " import " + strings.Join(sortedSet(used), ", ") + "\n"
 	}
-	return head + "\np = param_refs()\nctx = context()\n\n" + b.String(), nil
+	return head + "\np = param_refs()\nctx = context()\n" + decls + "\n" + body, nil
 }
 
 // ---- Go
@@ -607,11 +691,14 @@ func init() {
 		}
 		return strconv.Quote(s)
 	}
-	goLang.ref = func(r gRef) string {
+	goLang.ref = func(l lang, r gRef) string {
 		var out string
-		if r.root == "params" {
+		switch r.root {
+		case "params":
 			out = "sdk.P(" + strconv.Quote(r.name) + ")"
-		} else {
+		case "local":
+			out = l.local(r.name)
+		default:
 			out = "ctx"
 		}
 		for _, p := range r.path {
@@ -647,8 +734,14 @@ func init() {
 	}
 }
 
+const goKeywords = `break default func interface select case defer go map struct chan else goto package switch const
+fallthrough if range type continue for import return var any bool byte comparable complex64 complex128 error float32 float64
+int int8 int16 int32 int64 rune string uint uint8 uint16 uint32 uint64 uintptr true false iota nil append cap clear close
+complex copy delete imag len make max min new panic print println real recover sdk`
+
 func emitGo(d *sdkDef, fn string) (string, error) {
 	l := goLang
+	l.locs = map[string]bool{}
 	set := roleSet(d.kind)
 	q := "sdk"
 	if set != "workflow" {
@@ -670,9 +763,12 @@ func emitGo(d *sdkDef, fn string) (string, error) {
 	b.WriteString(roleLiteral(l, d, s, "\t\t", func(k, v string) string { return exported(k) + ": " + v + "," }, goIdent,
 		func(xs []string) string { return "[]any{" + strings.Join(xs, ", ") + "}" }, func(xs []string) string { return "[]string{" + strings.Join(xs, ", ") + "}" }))
 	b.WriteString("\t}.Publish()\n}\n")
+	code, decls := declareLocals(b.String(), l.locs, l.taken(words(goKeywords), map[string]bool{q: true}),
+		func(id, n string) string { return "\t" + id + " := sdk.Local(" + strconv.Quote(n) + ")\n" })
+	code = strings.Replace(code, "\t_ = ctx\n", "\t_ = ctx\n"+decls, 1)
 	imports := "import \"" + sdkImport + "\"\n\n"
 	if usesSet && q != "sdk" {
 		imports = "import (\n\t\"" + sdkImport + "\"\n\t\"" + sdkImport + "/" + q + "\"\n)\n\n"
 	}
-	return "// Code generated by structured.GenerateSDK from the CUE port. DO NOT EDIT.\n\npackage ported\n\n" + imports + b.String(), nil
+	return "// Code generated by structured.GenerateSDK from the CUE port. DO NOT EDIT.\n\npackage ported\n\n" + imports + code, nil
 }

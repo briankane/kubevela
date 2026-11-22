@@ -80,10 +80,13 @@ func init() {
 		}
 		return ktString(s)
 	}
-	ktLang.ref = func(r gRef) string {
+	ktLang.ref = func(l lang, r gRef) string {
 		out := "ctx"
-		if r.root == "params" {
+		switch r.root {
+		case "params":
 			out = "p(" + ktString(r.name) + ")"
+		case "local":
+			out = l.local(r.name)
 		}
 		for _, p := range r.path {
 			out += "[" + ktString(p) + "]"
@@ -122,6 +125,7 @@ func init() {
 
 func emitKt(d *sdkDef, fn string) (string, error) {
 	l := ktLang
+	l.locs = map[string]bool{}
 	usesSet := false
 	l.bound = func(c gCall, ind string) string {
 		usesSet = true
@@ -137,11 +141,17 @@ func emitKt(d *sdkDef, fn string) (string, error) {
 	b.WriteString(roleLiteral(l, d, s, "\t", func(k, v string) string { return k + " = " + v + "," }, ktName,
 		func(xs []string) string { return "listOf(" + strings.Join(xs, ", ") + ")" }, func(xs []string) string { return "listOf(" + strings.Join(xs, ", ") + ")" }))
 	b.WriteString(")\n")
+	// A port's variables are private to its file, as each is its own.
+	code, decls := declareLocals(b.String(), l.locs, l.taken(ktKeywords, map[string]bool{"obj": true, "arr": true, "v": true, strings.Trim(fn, "`"): true}),
+		func(id, n string) string { return "private val " + id + " = local(" + ktString(n) + ")\n" })
+	if decls != "" {
+		code = decls + "\n" + code
+	}
 	head := "// " + d.name + ", generated from its CUE by structured.GenerateSDK.\npackage ported\n\nimport " + KotlinPackage + ".*\n"
 	if usesSet {
 		head += "import " + KotlinPackage + "." + sdkModule[roleSet(d.kind)] + ".*\n"
 	}
-	return head + "\n" + b.String(), nil
+	return head + "\n" + code, nil
 }
 
 // ktBound is c in Kotlin: its params built by name, so a wrong one fails to

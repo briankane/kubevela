@@ -3,6 +3,9 @@ package ported
 
 import io.kubevela.definitions.*
 
+private val k = local("k")
+private val v_ = local("v")
+
 /** pureIngress publishes pure-ingress. */
 fun pureIngress(): String = defineTrait(
 	name = "pure-ingress",
@@ -69,13 +72,13 @@ fun pureIngress(): String = defineTrait(
 							"http" to obj(
 								"paths" to arr(
 									each(For("k, v", p("http")), obj(
-										"path" to cue("k"),
+										"path" to k,
 										If(not(cue("#Legacy"))) to obj(
 											"pathType" to "ImplementationSpecific",
 										),
 										"backend" to all(cue("#Backend"), obj(
 											"#service" to ctx["name"],
-											"#port" to cue("v"),
+											"#port" to v_,
 										)),
 									)),
 								),

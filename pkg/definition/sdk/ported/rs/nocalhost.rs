@@ -3,6 +3,7 @@ use vela_definitions::*;
 
 /// nocalhost publishes nocalhost.
 pub fn nocalhost() -> String {
+	let servicePort = local("servicePort");
 	TraitDefinition {
 		name: "nocalhost",
 		imports: vec!["encoding/json"],
@@ -86,8 +87,8 @@ pub fn nocalhost() -> String {
 						},
 						"ports" => arr![
 							obj! {
-								"port" => cue("servicePort"),
-								"targetPort" => cue("servicePort"),
+								"port" => servicePort.clone(),
+								"targetPort" => servicePort.clone(),
 							},
 						],
 						"type" => "ClusterIP",

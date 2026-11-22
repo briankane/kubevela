@@ -3,6 +3,7 @@ use vela_definitions::*;
 
 /// storage publishes storage.
 pub fn storage() -> String {
+	let v = local("v");
 	TraitDefinition {
 		name: "storage",
 		imports: vec!["list"],
@@ -94,9 +95,9 @@ pub fn storage() -> String {
 			Let("devices") => arr![
 				each(Clause("for v in pvcs if v.volumeMode == \"Block\""), obj! {
 					"name" => cue("\"pvc-\" + v.name"),
-					"devicePath" => cue("v.mountPath"),
-					If(cue("v.subPath").is_set()) => obj! {
-						"subPath" => cue("v.subPath"),
+					"devicePath" => v.get("mountPath"),
+					If(v.get("subPath").is_set()) => obj! {
+						"subPath" => v.get("subPath"),
 					},
 				}),
 			],

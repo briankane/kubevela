@@ -3,6 +3,11 @@ use vela_definitions::*;
 
 /// service_account publishes service-account.
 pub fn service_account() -> String {
+	let account = local("account");
+	let cluster = local("cluster");
+	let clusterName = local("clusterName");
+	let namespaced = local("namespaced");
+	let p_ = local("p");
 	TraitDefinition {
 		name: "service-account",
 		helpers: Some(obj! {
@@ -33,18 +38,18 @@ pub fn service_account() -> String {
 				},
 				"rules" => arr![
 					each(For("p", cue("#privileges")), obj! {
-						"verbs" => cue("p.verbs"),
-						If(cue("p.apiGroups").is_set()) => obj! {
-							"apiGroups" => cue("p.apiGroups"),
+						"verbs" => p_.get("verbs"),
+						If(p_.get("apiGroups").is_set()) => obj! {
+							"apiGroups" => p_.get("apiGroups"),
 						},
-						If(cue("p.resources").is_set()) => obj! {
-							"resources" => cue("p.resources"),
+						If(p_.get("resources").is_set()) => obj! {
+							"resources" => p_.get("resources"),
 						},
-						If(cue("p.resourceNames").is_set()) => obj! {
-							"resourceNames" => cue("p.resourceNames"),
+						If(p_.get("resourceNames").is_set()) => obj! {
+							"resourceNames" => p_.get("resourceNames"),
 						},
-						If(cue("p.nonResourceURLs").is_set()) => obj! {
-							"nonResourceURLs" => cue("p.nonResourceURLs"),
+						If(p_.get("nonResourceURLs").is_set()) => obj! {
+							"nonResourceURLs" => p_.get("nonResourceURLs"),
 						},
 					}),
 				],
@@ -112,7 +117,7 @@ pub fn service_account() -> String {
 					"apiVersion" => "v1",
 					"kind" => "ServiceAccount",
 					"metadata" => obj! {
-						"name" => cue("account"),
+						"name" => account.clone(),
 					},
 				},
 			},
@@ -120,32 +125,32 @@ pub fn service_account() -> String {
 				"when" => cue("len(cluster) > 0"),
 				"resource" => all!(cue("#Role"), obj! {
 					"#kind" => "ClusterRole",
-					"#name" => cue("clusterName"),
-					"#privileges" => cue("cluster"),
+					"#name" => clusterName.clone(),
+					"#privileges" => cluster.clone(),
 				}),
 			},
 			"cluster-role-binding" => obj! {
 				"when" => cue("len(cluster) > 0"),
 				"resource" => all!(cue("#Binding"), obj! {
 					"#kind" => "ClusterRole",
-					"#name" => cue("clusterName"),
-					"#account" => cue("account"),
+					"#name" => clusterName.clone(),
+					"#account" => account.clone(),
 				}),
 			},
 			"role" => obj! {
 				"when" => cue("len(namespaced) > 0"),
 				"resource" => all!(cue("#Role"), obj! {
 					"#kind" => "Role",
-					"#name" => cue("account"),
-					"#privileges" => cue("namespaced"),
+					"#name" => account.clone(),
+					"#privileges" => namespaced.clone(),
 				}),
 			},
 			"role-binding" => obj! {
 				"when" => cue("len(namespaced) > 0"),
 				"resource" => all!(cue("#Binding"), obj! {
 					"#kind" => "Role",
-					"#name" => cue("account"),
-					"#account" => cue("account"),
+					"#name" => account.clone(),
+					"#account" => account.clone(),
 				}),
 			},
 		}.into(),

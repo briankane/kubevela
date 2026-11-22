@@ -24,6 +24,7 @@ import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 func Nocalhost() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
+	servicePort := sdk.Local("servicePort")
 	return sdk.TraitDefinition{
 		Name:    "nocalhost",
 		Imports: []string{"encoding/json"},
@@ -107,8 +108,8 @@ func Nocalhost() ([]byte, error) {
 						}},
 						{"ports", sdk.Arr{
 							sdk.Obj{
-								{"port", sdk.Raw("servicePort")},
-								{"targetPort", sdk.Raw("servicePort")},
+								{"port", servicePort},
+								{"targetPort", servicePort},
 							},
 						}},
 						{"type", "ClusterIP"},

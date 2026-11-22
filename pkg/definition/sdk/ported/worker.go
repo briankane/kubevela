@@ -24,6 +24,13 @@ import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 func Worker() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
+	deDupVolumesArray := sdk.Local("deDupVolumesArray")
+	mountsArray := sdk.Local("mountsArray")
+	out := sdk.Local("out")
+	ready := sdk.Local("ready")
+	replicas := sdk.Local("replicas")
+	updated := sdk.Local("updated")
+	v := sdk.Local("v")
 	return sdk.ComponentDefinition{
 		Name: "worker",
 		Helpers: sdk.Obj{
@@ -290,11 +297,11 @@ func Worker() ([]byte, error) {
 		}),
 		Status: sdk.Obj{
 			{sdk.Let("out"), ctx.Get("output")},
-			{sdk.Let("ready"), sdk.Raw("[if out.status.readyReplicas != _|_ {out.status.readyReplicas}, 0][0]")},
-			{sdk.Let("updated"), sdk.Raw("[if out.status.updatedReplicas != _|_ {out.status.updatedReplicas}, 0][0]")},
-			{sdk.Let("replicas"), sdk.Raw("[if out.status.replicas != _|_ {out.status.replicas}, 0][0]")},
-			{sdk.Let("observed"), sdk.Raw("[if out.status.observedGeneration != _|_ {out.status.observedGeneration}, 0][0]")},
-			{"healthy", sdk.And(sdk.And(sdk.And(sdk.Eq(sdk.Raw("out.spec.replicas"), sdk.Raw("ready")), sdk.Eq(sdk.Raw("out.spec.replicas"), sdk.Raw("updated"))), sdk.Eq(sdk.Raw("out.spec.replicas"), sdk.Raw("replicas"))), sdk.Raw("(observed >= out.metadata.generation)"))},
+			{sdk.Let("ready"), sdk.OrElse(out.Get("status").Get("readyReplicas"), 0)},
+			{sdk.Let("updated"), sdk.OrElse(out.Get("status").Get("updatedReplicas"), 0)},
+			{sdk.Let("replicas"), sdk.OrElse(out.Get("status").Get("replicas"), 0)},
+			{sdk.Let("observed"), sdk.OrElse(out.Get("status").Get("observedGeneration"), 0)},
+			{"healthy", sdk.And(sdk.And(sdk.And(sdk.Eq(out.Get("spec").Get("replicas"), ready), sdk.Eq(out.Get("spec").Get("replicas"), updated)), sdk.Eq(out.Get("spec").Get("replicas"), replicas)), sdk.Raw("(observed >= out.metadata.generation)"))},
 			{"message", sdk.Raw("\"Ready:\\(ready)/\\(out.spec.replicas)\"")},
 		},
 		Workload: sdk.Obj{
@@ -357,7 +364,7 @@ func Worker() ([]byte, error) {
 	}}]`)},
 									}},
 									{sdk.If(sdk.P("volumeMounts").IsSet()), sdk.Obj{
-										{"volumeMounts", sdk.Raw("mountsArray")},
+										{"volumeMounts", mountsArray},
 									}},
 									{sdk.If(sdk.P("livenessProbe").IsSet()), sdk.Obj{
 										{"livenessProbe", sdk.P("livenessProbe")},
@@ -370,7 +377,7 @@ func Worker() ([]byte, error) {
 							{sdk.If(sdk.P("imagePullSecrets").IsSet()), sdk.Obj{
 								{"imagePullSecrets", sdk.Arr{
 									sdk.Each(sdk.For("v", sdk.P("imagePullSecrets")), sdk.Obj{
-										{"name", sdk.Raw("v")},
+										{"name", v},
 									}),
 								}},
 							}},
@@ -406,7 +413,7 @@ func Worker() ([]byte, error) {
 }]`)},
 							}},
 							{sdk.If(sdk.P("volumeMounts").IsSet()), sdk.Obj{
-								{"volumes", sdk.Raw("deDupVolumesArray")},
+								{"volumes", deDupVolumesArray},
 							}},
 						}},
 					}},

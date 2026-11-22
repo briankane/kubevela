@@ -3,6 +3,9 @@ use vela_definitions::*;
 
 /// task publishes task.
 pub fn task() -> String {
+	let st = local("st");
+	let succeeded = local("succeeded");
+	let v = local("v");
 	ComponentDefinition {
 		name: "task",
 		helpers: Some(obj! {
@@ -115,10 +118,10 @@ pub fn task() -> String {
 		// Healthy once every parallel pod has succeeded.
 		status: obj! {
 			Let("st") => ctx().get("output").get("status"),
-			Let("active") => cue("[if st.active != _|_ {st.active}, 0][0]"),
-			Let("failed") => cue("[if st.failed != _|_ {st.failed}, 0][0]"),
-			Let("succeeded") => cue("[if st.succeeded != _|_ {st.succeeded}, 0][0]"),
-			"healthy" => eq(cue("succeeded"), ctx().get("output").get("spec").get("parallelism")),
+			Let("active") => or_else(st.get("active"), 0),
+			Let("failed") => or_else(st.get("failed"), 0),
+			Let("succeeded") => or_else(st.get("succeeded"), 0),
+			"healthy" => eq(succeeded.clone(), ctx().get("output").get("spec").get("parallelism")),
 			"message" => cue("\"Active/Failed/Succeeded:\\(active)/\\(failed)/\\(succeeded)\""),
 		}.into(),
 		workload: obj! {
@@ -193,8 +196,8 @@ pub fn task() -> String {
 									If(p("volumes").is_set()) => obj! {
 										"volumeMounts" => arr![
 											each(For("v", p("volumes")), obj! {
-												"mountPath" => cue("v.mountPath"),
-												"name" => cue("v.name"),
+												"mountPath" => v.get("mountPath"),
+												"name" => v.get("name"),
 											}),
 										],
 									},
@@ -203,33 +206,33 @@ pub fn task() -> String {
 							If(p("volumes").is_set()) => obj! {
 								"volumes" => arr![
 									each(For("v", p("volumes")), obj! {
-										"name" => cue("v.name"),
-										If(eq(cue("v.type"), "pvc")) => obj! {
+										"name" => v.get("name"),
+										If(eq(v.get("type"), "pvc")) => obj! {
 											"persistentVolumeClaim" => obj! {
-												"claimName" => cue("v.claimName"),
+												"claimName" => v.get("claimName"),
 											},
 										},
-										If(eq(cue("v.type"), "configMap")) => obj! {
+										If(eq(v.get("type"), "configMap")) => obj! {
 											"configMap" => obj! {
-												"defaultMode" => cue("v.defaultMode"),
-												"name" => cue("v.cmName"),
-												If(cue("v.items").is_set()) => obj! {
-													"items" => cue("v.items"),
+												"defaultMode" => v.get("defaultMode"),
+												"name" => v.get("cmName"),
+												If(v.get("items").is_set()) => obj! {
+													"items" => v.get("items"),
 												},
 											},
 										},
-										If(eq(cue("v.type"), "secret")) => obj! {
+										If(eq(v.get("type"), "secret")) => obj! {
 											"secret" => obj! {
-												"defaultMode" => cue("v.defaultMode"),
-												"secretName" => cue("v.secretName"),
-												If(cue("v.items").is_set()) => obj! {
-													"items" => cue("v.items"),
+												"defaultMode" => v.get("defaultMode"),
+												"secretName" => v.get("secretName"),
+												If(v.get("items").is_set()) => obj! {
+													"items" => v.get("items"),
 												},
 											},
 										},
-										If(eq(cue("v.type"), "emptyDir")) => obj! {
+										If(eq(v.get("type"), "emptyDir")) => obj! {
 											"emptyDir" => obj! {
-												"medium" => cue("v.medium"),
+												"medium" => v.get("medium"),
 											},
 										},
 									}),
@@ -238,7 +241,7 @@ pub fn task() -> String {
 							If(p("imagePullSecrets").is_set()) => obj! {
 								"imagePullSecrets" => arr![
 									each(For("v", p("imagePullSecrets")), obj! {
-										"name" => cue("v"),
+										"name" => v.clone(),
 									}),
 								],
 							},

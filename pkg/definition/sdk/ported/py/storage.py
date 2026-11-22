@@ -1,12 +1,13 @@
 """storage, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
 from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, each, eq,
-                                     list_type, ne, not_, or_, or_else, param_refs, raw_param, string_type,
+                                     list_type, local, ne, not_, or_, or_else, param_refs, raw_param, string_type,
                                      trait_schema)
 from vela_definitions.roles import define_trait
 
 p = param_refs()
 ctx = context()
+v = local("v")
 
 print(define_trait(
 	"storage",
@@ -99,9 +100,9 @@ print(define_trait(
 		Let("devices"): [
 			each(Clause("for v in pvcs if v.volumeMode == \"Block\""), {
 				"name": cue("\"pvc-\" + v.name"),
-				"devicePath": cue("v.mountPath"),
-				If(cue("v.subPath").is_set()): {
-					"subPath": cue("v.subPath"),
+				"devicePath": v.mountPath,
+				If(v.subPath.is_set()): {
+					"subPath": v.subPath,
 				},
 			}),
 		],

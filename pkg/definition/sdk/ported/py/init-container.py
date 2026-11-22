@@ -1,11 +1,13 @@
 """init-container, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
 from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, each, eq,
-                                     list_type, ne, not_, or_, param_refs, raw_param, string_type, trait_schema)
+                                     list_type, local, ne, not_, or_, param_refs, raw_param, string_type, trait_schema)
 from vela_definitions.roles import define_trait
 
 p = param_refs()
 ctx = context()
+PodTrait = local("PodTrait")
+mount = local("mount")
 
 print(define_trait(
 	"init-container",
@@ -49,7 +51,7 @@ print(define_trait(
 			},
 		},
 		# A trait adding a container of its own to the pod, called a #kind container.
-		Let("AddsContainer"): all_of(cue("PodTrait"), {
+		Let("AddsContainer"): all_of(PodTrait, {
 			"#kind": string_type,
 			"params": {
 				"name": {
@@ -133,7 +135,7 @@ print(define_trait(
 							Doc("volumeMounts"): "+patchKey=name",
 							"volumeMounts": [
 								{
-									"name": cue("mount"),
+									"name": mount,
 									"mountPath": p.appMountPath,
 								},
 							],
@@ -146,7 +148,7 @@ print(define_trait(
 					Doc("volumes"): "+patchKey=name",
 					"volumes": [
 						{
-							"name": cue("mount"),
+							"name": mount,
 							"emptyDir": {},
 						},
 					],

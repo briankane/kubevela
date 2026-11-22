@@ -3,6 +3,8 @@ package ported
 
 import io.kubevela.definitions.*
 
+private val out = local("out")
+
 /** refObjects publishes ref-objects. */
 fun refObjects(): String = defineComponent(
 	name = "ref-objects",
@@ -57,11 +59,11 @@ fun refObjects(): String = defineComponent(
 	// A Deployment reports its replicas; anything else is healthy as it stands.
 	status = obj(
 		Let("out") to ctx["output"],
-		Let("deployment") to and(eq(cue("out.apiVersion"), "apps/v1"), eq(cue("out.kind"), "Deployment")),
-		Let("ready") to cue("[if out.status.readyReplicas != _|_ {out.status.readyReplicas}, 0][0]"),
-		Let("updated") to cue("[if out.status.updatedReplicas != _|_ {out.status.updatedReplicas}, 0][0]"),
-		Let("replicas") to cue("[if out.status.replicas != _|_ {out.status.replicas}, 0][0]"),
-		Let("observed") to cue("[if out.status.observedGeneration != _|_ {out.status.observedGeneration}, 0][0]"),
+		Let("deployment") to and(eq(out["apiVersion"], "apps/v1"), eq(out["kind"], "Deployment")),
+		Let("ready") to orElse(out["status"]["readyReplicas"], 0),
+		Let("updated") to orElse(out["status"]["updatedReplicas"], 0),
+		Let("replicas") to orElse(out["status"]["replicas"], 0),
+		Let("observed") to orElse(out["status"]["observedGeneration"], 0),
 		"healthy" to cue("""[
 	if deployment {out.spec.replicas == ready && out.spec.replicas == updated && out.spec.replicas == replicas && observed >= out.metadata.generation},
 	true,

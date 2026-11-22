@@ -1,11 +1,12 @@
 """ref-objects, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
 from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, component_schema, context,
-                                     cue, decl, each, eq, ne, not_, or_, param_refs, raw_param)
+                                     cue, decl, each, eq, local, ne, not_, or_, or_else, param_refs, raw_param)
 from vela_definitions.roles import define_component
 
 p = param_refs()
 ctx = context()
+out = local("out")
 
 print(define_component(
 	"ref-objects",
@@ -60,11 +61,11 @@ print(define_component(
 	# A Deployment reports its replicas; anything else is healthy as it stands.
 	status={
 		Let("out"): ctx.output,
-		Let("deployment"): and_(eq(cue("out.apiVersion"), "apps/v1"), eq(cue("out.kind"), "Deployment")),
-		Let("ready"): cue("[if out.status.readyReplicas != _|_ {out.status.readyReplicas}, 0][0]"),
-		Let("updated"): cue("[if out.status.updatedReplicas != _|_ {out.status.updatedReplicas}, 0][0]"),
-		Let("replicas"): cue("[if out.status.replicas != _|_ {out.status.replicas}, 0][0]"),
-		Let("observed"): cue("[if out.status.observedGeneration != _|_ {out.status.observedGeneration}, 0][0]"),
+		Let("deployment"): and_(eq(out.apiVersion, "apps/v1"), eq(out.kind, "Deployment")),
+		Let("ready"): or_else(out.status.readyReplicas, 0),
+		Let("updated"): or_else(out.status.updatedReplicas, 0),
+		Let("replicas"): or_else(out.status.replicas, 0),
+		Let("observed"): or_else(out.status.observedGeneration, 0),
 		"healthy": cue(r'''[
 	if deployment {out.spec.replicas == ready && out.spec.replicas == updated && out.spec.replicas == replicas && observed >= out.metadata.generation},
 	true,

@@ -24,6 +24,9 @@ import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 func Helmchart() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
+	opts := sdk.Local("opts")
+	rel := sdk.Local("rel")
+	velaContext := sdk.Local("velaContext")
 	return sdk.ComponentDefinition{
 		Name:    "helmchart",
 		Imports: []string{"vela/helm"},
@@ -62,16 +65,16 @@ func Helmchart() ([]byte, error) {
 			{"_rendered", sdk.All(sdk.Raw("helm.#Render"), sdk.Obj{
 				{"$params", sdk.Obj{
 					{"chart", sdk.P("chart")},
-					{"release", sdk.Raw("rel")},
+					{"release", rel},
 					{sdk.If(sdk.P("values").IsSet()), sdk.Obj{
 						{"values", sdk.P("values")},
 					}},
 					{sdk.If(sdk.P("valuesFrom").IsSet()), sdk.Obj{
 						{"valuesFrom", sdk.P("valuesFrom")},
 					}},
-					{"options", sdk.Raw("opts")},
+					{"options", opts},
 					// The ownership context the provider labels the resources with.
-					{"context", sdk.Raw("velaContext")},
+					{"context", velaContext},
 				}},
 			})},
 		},
@@ -230,7 +233,7 @@ func Helmchart() ([]byte, error) {
 				{"kind", "ConfigMap"},
 				{"metadata", sdk.Obj{
 					{"name", sdk.Raw("\"\\(rel.name)-helm-release\"")},
-					{"namespace", sdk.Raw("rel.namespace")},
+					{"namespace", rel.Get("namespace")},
 					{"labels", sdk.Obj{
 						{"app.oam.dev/name", ctx.Get("appName")},
 						{"app.oam.dev/namespace", ctx.Get("namespace")},
@@ -245,8 +248,8 @@ func Helmchart() ([]byte, error) {
 				}},
 				{"data", sdk.Obj{
 					{"chartSource", sdk.P("chart").Get("source")},
-					{"releaseName", sdk.Raw("rel.name")},
-					{"releaseNamespace", sdk.Raw("rel.namespace")},
+					{"releaseName", rel.Get("name")},
+					{"releaseNamespace", rel.Get("namespace")},
 					{sdk.If(sdk.P("chart").Get("repoURL").IsSet()), sdk.Obj{
 						{"repoURL", sdk.P("chart").Get("repoURL")},
 					}},

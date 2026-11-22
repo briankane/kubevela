@@ -24,6 +24,8 @@ import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 func Addon() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
+	phase := sdk.Local("phase")
+	st := sdk.Local("st")
 	return sdk.ComponentDefinition{
 		Name:    "addon",
 		Imports: []string{"vela/addon"},
@@ -32,8 +34,8 @@ func Addon() ([]byte, error) {
 			// of its components, the shape webservice reports, naming the first failing one.
 			{"#OwnedAppStatus", sdk.All(sdk.StatusSchema, sdk.Obj{
 				{sdk.Let("st"), ctx.Get("output").Get("status")},
-				{sdk.Let("phase"), sdk.Raw("[if st.status != _|_ {st.status}, \"\"][0]")},
-				{sdk.Let("services"), sdk.Raw("[if st.services != _|_ {st.services}, []][0]")},
+				{sdk.Let("phase"), sdk.OrElse(st.Get("status"), "")},
+				{sdk.Let("services"), sdk.OrElse(st.Get("services"), sdk.Arr{})},
 				{sdk.Let("unhealthy"), sdk.Raw("[for s in services if !s.healthy {s}]")},
 				{sdk.Let("first"), sdk.Raw("[if len(unhealthy) > 0 if unhealthy[0].name != _|_ {unhealthy[0].name}, \"\"][0]")},
 				{sdk.Let("reason"), sdk.Raw(`[
@@ -41,7 +43,7 @@ func Addon() ([]byte, error) {
 	if phase != "running" && phase != "" {" \(phase)"},
 	"",
 ][0]`)},
-				{"healthy", sdk.And(sdk.Eq(sdk.Raw("phase"), "running"), sdk.Eq(sdk.Raw("len(unhealthy)"), 0))},
+				{"healthy", sdk.And(sdk.Eq(phase, "running"), sdk.Eq(sdk.Raw("len(unhealthy)"), 0))},
 				// With nothing to count yet, the phase is all there is to report.
 				{"message", sdk.Raw(`[
 	if len(services) > 0 {"Ready:\(len(services)-len(unhealthy))/\(len(services))\(reason)"},

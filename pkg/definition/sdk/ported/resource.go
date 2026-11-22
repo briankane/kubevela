@@ -24,6 +24,11 @@ import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 func Resource() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
+	c := sdk.Local("c")
+	content := sdk.Local("content")
+	lim := sdk.Local("lim")
+	m := sdk.Local("m")
+	req := sdk.Local("req")
 	return sdk.TraitDefinition{
 		Name: "resource",
 		Helpers: sdk.Obj{
@@ -48,30 +53,30 @@ func Resource() ([]byte, error) {
 			{sdk.Let("lim"), sdk.P("limits")},
 			{sdk.Let("both"), sdk.Obj{
 				{"resources", sdk.Obj{
-					{sdk.If(sdk.And(sdk.And(sdk.And(sdk.Raw("c").IsSet(), sdk.Raw("m").IsSet()), sdk.Not(sdk.Raw("req").IsSet())), sdk.Not(sdk.Raw("lim").IsSet()))), sdk.Obj{
+					{sdk.If(sdk.And(sdk.And(sdk.And(c.IsSet(), m.IsSet()), sdk.Not(req.IsSet())), sdk.Not(lim.IsSet()))), sdk.Obj{
 						{sdk.Doc("requests"), "+patchStrategy=retainKeys"},
 						{"requests", sdk.Obj{
-							{"cpu", sdk.Raw("c")},
-							{"memory", sdk.Raw("m")},
+							{"cpu", c},
+							{"memory", m},
 						}},
 						{sdk.Doc("limits"), "+patchStrategy=retainKeys"},
 						{"limits", sdk.Obj{
-							{"cpu", sdk.Raw("c")},
-							{"memory", sdk.Raw("m")},
+							{"cpu", c},
+							{"memory", m},
 						}},
 					}},
-					{sdk.If(sdk.Raw("req").IsSet()), sdk.Obj{
+					{sdk.If(req.IsSet()), sdk.Obj{
 						{sdk.Doc("requests"), "+patchStrategy=retainKeys"},
 						{"requests", sdk.Obj{
-							{"cpu", sdk.Raw("req.cpu")},
-							{"memory", sdk.Raw("req.memory")},
+							{"cpu", req.Get("cpu")},
+							{"memory", req.Get("memory")},
 						}},
 					}},
-					{sdk.If(sdk.Raw("lim").IsSet()), sdk.Obj{
+					{sdk.If(lim.IsSet()), sdk.Obj{
 						{sdk.Doc("limits"), "+patchStrategy=retainKeys"},
 						{"limits", sdk.Obj{
-							{"cpu", sdk.Raw("lim.cpu")},
-							{"memory", sdk.Raw("lim.memory")},
+							{"cpu", lim.Get("cpu")},
+							{"memory", lim.Get("memory")},
 						}},
 					}},
 				}},
@@ -80,16 +85,16 @@ func Resource() ([]byte, error) {
 			// the other. It is a patch of its own because CUE carries a field's
 			// patch-strategy comment from every branch that declares it, taken or not,
 			// and retainKeys would drop the other.
-			{sdk.Let("onlyOne"), sdk.And(sdk.And(sdk.Ne(sdk.Raw("c").IsSet(), sdk.Raw("m").IsSet()), sdk.Not(sdk.Raw("req").IsSet())), sdk.Not(sdk.Raw("lim").IsSet()))},
+			{sdk.Let("onlyOne"), sdk.And(sdk.And(sdk.Ne(c.IsSet(), m.IsSet()), sdk.Not(req.IsSet())), sdk.Not(lim.IsSet()))},
 			// retainKeys on a scalar replaces it in place, where a plain patch would conflict.
 			{sdk.Let("one"), sdk.Obj{
-				{sdk.If(sdk.Raw("c").IsSet()), sdk.Obj{
+				{sdk.If(c.IsSet()), sdk.Obj{
 					{sdk.Doc("cpu"), "+patchStrategy=retainKeys"},
-					{"cpu", sdk.Raw("c")},
+					{"cpu", c},
 				}},
-				{sdk.If(sdk.Raw("m").IsSet()), sdk.Obj{
+				{sdk.If(m.IsSet()), sdk.Obj{
 					{sdk.Doc("memory"), "+patchStrategy=retainKeys"},
-					{"memory", sdk.Raw("m")},
+					{"memory", m},
 				}},
 			}},
 			{sdk.Let("content"), sdk.Raw("[if onlyOne {{resources: {requests: one, limits: one}}}, if !onlyOne {both}][0]")},
@@ -127,7 +132,7 @@ func Resource() ([]byte, error) {
 						{"spec", sdk.Obj{
 							{sdk.Doc("containers"), "+patchKey=name"},
 							{"containers", sdk.Arr{
-								sdk.Raw("content"),
+								content,
 							}},
 						}},
 					}},
@@ -141,7 +146,7 @@ func Resource() ([]byte, error) {
 								{"spec", sdk.Obj{
 									{sdk.Doc("containers"), "+patchKey=name"},
 									{"containers", sdk.Arr{
-										sdk.Raw("content"),
+										content,
 									}},
 								}},
 							}},

@@ -3,6 +3,10 @@ package ported
 
 import io.kubevela.definitions.*
 
+private val rolling = local("rolling")
+private val s = local("s")
+private val target = local("target")
+
 /** k8sUpdateStrategy publishes k8s-update-strategy. */
 fun k8sUpdateStrategy(): String = defineTrait(
 	name = "k8s-update-strategy",
@@ -41,37 +45,37 @@ fun k8sUpdateStrategy(): String = defineTrait(
 	)),
 	patch = obj(
 		"spec" to obj(
-			If(and(eq(cue("target"), "Deployment"), ne(cue("s.type"), "OnDelete"))) to obj(
+			If(and(eq(target, "Deployment"), ne(s["type"], "OnDelete"))) to obj(
 				Doc("strategy") to "+patchStrategy=retainKeys",
 				"strategy" to obj(
-					"type" to cue("s.type"),
-					If(eq(cue("s.type"), "RollingUpdate")) to obj(
+					"type" to s["type"],
+					If(eq(s["type"], "RollingUpdate")) to obj(
 						"rollingUpdate" to obj(
-							"maxSurge" to cue("rolling.maxSurge"),
-							"maxUnavailable" to cue("rolling.maxUnavailable"),
+							"maxSurge" to rolling["maxSurge"],
+							"maxUnavailable" to rolling["maxUnavailable"],
 						),
 					),
 				),
 			),
-			If(and(eq(cue("target"), "StatefulSet"), ne(cue("s.type"), "Recreate"))) to obj(
+			If(and(eq(target, "StatefulSet"), ne(s["type"], "Recreate"))) to obj(
 				Doc("updateStrategy") to "+patchStrategy=retainKeys",
 				"updateStrategy" to obj(
-					"type" to cue("s.type"),
-					If(eq(cue("s.type"), "RollingUpdate")) to obj(
+					"type" to s["type"],
+					If(eq(s["type"], "RollingUpdate")) to obj(
 						"rollingUpdate" to obj(
-							"partition" to cue("rolling.partition"),
+							"partition" to rolling["partition"],
 						),
 					),
 				),
 			),
-			If(and(eq(cue("target"), "DaemonSet"), ne(cue("s.type"), "Recreate"))) to obj(
+			If(and(eq(target, "DaemonSet"), ne(s["type"], "Recreate"))) to obj(
 				Doc("updateStrategy") to "+patchStrategy=retainKeys",
 				"updateStrategy" to obj(
-					"type" to cue("s.type"),
-					If(eq(cue("s.type"), "RollingUpdate")) to obj(
+					"type" to s["type"],
+					If(eq(s["type"], "RollingUpdate")) to obj(
 						"rollingUpdate" to obj(
-							"maxSurge" to cue("rolling.maxSurge"),
-							"maxUnavailable" to cue("rolling.maxUnavailable"),
+							"maxSurge" to rolling["maxSurge"],
+							"maxUnavailable" to rolling["maxUnavailable"],
 						),
 					),
 				),

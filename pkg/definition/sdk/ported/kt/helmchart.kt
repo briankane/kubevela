@@ -3,6 +3,10 @@ package ported
 
 import io.kubevela.definitions.*
 
+private val opts = local("opts")
+private val rel = local("rel")
+private val velaContext = local("velaContext")
+
 /** helmchart publishes helmchart. */
 fun helmchart(): String = defineComponent(
 	name = "helmchart",
@@ -42,16 +46,16 @@ fun helmchart(): String = defineComponent(
 		"_rendered" to all(cue("helm.#Render"), obj(
 			"\$params" to obj(
 				"chart" to p("chart"),
-				"release" to cue("rel"),
+				"release" to rel,
 				If(p("values").isSet()) to obj(
 					"values" to p("values"),
 				),
 				If(p("valuesFrom").isSet()) to obj(
 					"valuesFrom" to p("valuesFrom"),
 				),
-				"options" to cue("opts"),
+				"options" to opts,
 				// The ownership context the provider labels the resources with.
-				"context" to cue("velaContext"),
+				"context" to velaContext,
 			),
 		)),
 	),
@@ -210,7 +214,7 @@ fun helmchart(): String = defineComponent(
 			"kind" to "ConfigMap",
 			"metadata" to obj(
 				"name" to cue("\"\\(rel.name)-helm-release\""),
-				"namespace" to cue("rel.namespace"),
+				"namespace" to rel["namespace"],
 				"labels" to obj(
 					"app.oam.dev/name" to ctx["appName"],
 					"app.oam.dev/namespace" to ctx["namespace"],
@@ -225,8 +229,8 @@ fun helmchart(): String = defineComponent(
 			),
 			"data" to obj(
 				"chartSource" to p("chart")["source"],
-				"releaseName" to cue("rel.name"),
-				"releaseNamespace" to cue("rel.namespace"),
+				"releaseName" to rel["name"],
+				"releaseNamespace" to rel["namespace"],
 				If(p("chart")["repoURL"].isSet()) to obj(
 					"repoURL" to p("chart")["repoURL"],
 				),

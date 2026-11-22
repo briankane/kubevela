@@ -4,6 +4,7 @@ use vela_definitions::source::*;
 
 /// vela_app publishes vela-app.
 pub fn vela_app() -> String {
+	let s = local("s");
 	SourceDefinition {
 		name: "vela-app",
 		imports: vec!["vela/kube"],
@@ -81,9 +82,9 @@ pub fn vela_app() -> String {
 			"_services" => cue("*_status.services | []"),
 			"_placed" => arr![
 				each(For("s", cue("_services")), obj! {
-					"name" => cue("s.name"),
+					"name" => s.get("name"),
 					"cluster" => cue("(#ClusterOf & {#service: s}).out"),
-					"healthy" => cue("s.healthy"),
+					"healthy" => s.get("healthy"),
 					"message" => cue("*s.message | \"\""),
 					"namespace" => cue("*s.namespace | \"\""),
 				}),

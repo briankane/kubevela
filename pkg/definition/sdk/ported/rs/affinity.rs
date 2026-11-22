@@ -3,6 +3,8 @@ use vela_definitions::*;
 
 /// affinity publishes affinity.
 pub fn affinity() -> String {
+	let k = local("k");
+	let podSpec = local("podSpec");
 	TraitDefinition {
 		name: "affinity",
 		imports: vec!["list", "strings"],
@@ -69,8 +71,8 @@ pub fn affinity() -> String {
 				If(cue("#rules.preferred").is_set()) => obj! {
 					"preferredDuringSchedulingIgnoredDuringExecution" => arr![
 						each(For("k", cue("#rules.preferred")), obj! {
-							"weight" => cue("k.weight"),
-							"podAffinityTerm" => cue("k.podAffinityTerm"),
+							"weight" => k.get("weight"),
+							"podAffinityTerm" => k.get("podAffinityTerm"),
 						}),
 					],
 				},
@@ -273,7 +275,7 @@ pub fn affinity() -> String {
 			If(and(ctx().get("output").get("spec").is_set(), ctx().get("output").get("spec").get("template").is_set())) => obj! {
 				"spec" => obj! {
 					"template" => obj! {
-						"spec" => cue("podSpec"),
+						"spec" => podSpec.clone(),
 					},
 				},
 			},
@@ -282,7 +284,7 @@ pub fn affinity() -> String {
 					"jobTemplate" => obj! {
 						"spec" => obj! {
 							"template" => obj! {
-								"spec" => cue("podSpec"),
+								"spec" => podSpec.clone(),
 							},
 						},
 					},

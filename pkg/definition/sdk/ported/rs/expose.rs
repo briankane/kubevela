@@ -3,6 +3,10 @@ use vela_definitions::*;
 
 /// expose publishes expose.
 pub fn expose() -> String {
+	let ip = local("ip");
+	let p_ = local("p");
+	let svc = local("svc");
+	let v = local("v");
 	TraitDefinition {
 		name: "expose",
 		imports: vec!["strconv", "strings"],
@@ -55,31 +59,31 @@ pub fn expose() -> String {
 							"ports" => arr![
 								each(For("p", p("port")), obj! {
 									"name" => cue("\"port-\" + strconv.FormatInt(p, 10)"),
-									"port" => cue("p"),
-									"targetPort" => cue("p"),
+									"port" => p_.clone(),
+									"targetPort" => p_.clone(),
 								}),
 							],
 						},
 						If(p("ports").is_set()) => obj! {
 							"ports" => arr![
 								each(For("v", p("ports")), obj! {
-									"port" => cue("v.port"),
-									"targetPort" => cue("v.port"),
-									If(cue("v.name").is_set()) => obj! {
-										"name" => cue("v.name"),
+									"port" => v.get("port"),
+									"targetPort" => v.get("port"),
+									If(v.get("name").is_set()) => obj! {
+										"name" => v.get("name"),
 									},
-									If(not(cue("v.name").is_set())) => obj! {
+									If(not(v.get("name").is_set())) => obj! {
 										"_name" => cue("\"port-\" + strconv.FormatInt(v.port, 10)"),
 										"name" => cue("*_name | string"),
-										If(ne(cue("v.protocol"), "TCP")) => obj! {
+										If(ne(v.get("protocol"), "TCP")) => obj! {
 											"name" => cue("_name + \"-\" + strings.ToLower(v.protocol)"),
 										},
 									},
 									Clause("if v.nodePort != _|_ if params.type.value == \"NodePort\"") => obj! {
-										"nodePort" => cue("v.nodePort"),
+										"nodePort" => v.get("nodePort"),
 									},
-									If(cue("v.protocol").is_set()) => obj! {
-										"protocol" => cue("v.protocol"),
+									If(v.get("protocol").is_set()) => obj! {
+										"protocol" => v.get("protocol"),
 									},
 								}),
 							],
@@ -92,7 +96,7 @@ pub fn expose() -> String {
 		status: obj! {
 			Let("svc") => ctx().get("outputs").get("service"),
 			Let("ip") => cue("[if svc.status.loadBalancer.ingress[0].ip != _|_ {svc.status.loadBalancer.ingress[0].ip}, \"\"][0]"),
-			"healthy" => or(ne(cue("svc.spec.type"), "LoadBalancer"), ne(cue("ip"), "")),
+			"healthy" => or(ne(svc.get("spec").get("type"), "LoadBalancer"), ne(ip.clone(), "")),
 			"message" => cue(r#"[
 	if svc.spec.type == "ClusterIP" {"ClusterIP: \(svc.spec.clusterIP)"},
 	if svc.spec.type == "LoadBalancer" && ip != "" {"ExternalIP: \(ip)"},
