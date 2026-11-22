@@ -18,6 +18,7 @@ package config
 
 import (
 	"testing"
+	"time"
 
 	"github.com/spf13/pflag"
 	"github.com/stretchr/testify/require"
@@ -50,4 +51,18 @@ func TestAgentOnlyNeedsTheGate(t *testing.T) {
 
 	c.ClusterName = ""
 	require.ErrorContains(t, c.Validate(), "--agent-cluster-name")
+}
+
+func TestSigningKeyMaxAge(t *testing.T) {
+	c := NewAgentConfig()
+	require.Zero(t, c.SigningKeyMaxAge, "keys rotate only when asked, by default")
+
+	fs := pflag.NewFlagSet("agent", pflag.ContinueOnError)
+	c.AddFlags(fs)
+	require.NoError(t, fs.Parse([]string{"--component-signing-key-max-age=2160h"}))
+	require.Equal(t, 90*24*time.Hour, c.SigningKeyMaxAge)
+	require.NoError(t, c.Validate())
+
+	c.SigningKeyMaxAge = -time.Hour
+	require.ErrorContains(t, c.Validate(), "--component-signing-key-max-age")
 }

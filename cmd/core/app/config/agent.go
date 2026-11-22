@@ -18,6 +18,7 @@ package config
 
 import (
 	"errors"
+	"time"
 
 	"github.com/spf13/pflag"
 	utilfeature "k8s.io/apiserver/pkg/util/feature"
@@ -25,14 +26,18 @@ import (
 	"github.com/oam-dev/kubevela/pkg/features"
 )
 
-// AgentConfig configures vela-agent, the Component reconciler, inside vela-core.
+// AgentConfig configures Component dispatch in vela-core: vela-agent, the Component
+// reconciler, and the hub's signing keys.
 type AgentConfig struct {
 	// AgentOnly runs vela-core as vela-agent alone, on a cluster the hub dispatches to.
 	AgentOnly bool
 	// ClusterName is this cluster's name as the hub addresses it.
 	ClusterName string
-	// Producers may create, change and delete Components: usernames, and group:<name>.
+	// Producers may create Components and change their spec: usernames, and group:<name>.
 	Producers []string
+	// SigningKeyMaxAge, on the hub, rotates the signing key once it has been active this long;
+	// zero rotates only when asked.
+	SigningKeyMaxAge time.Duration
 }
 
 // NewAgentConfig returns the defaults: the full controller, on the hub ("local").
@@ -47,7 +52,9 @@ func (c *AgentConfig) AddFlags(fs *pflag.FlagSet) {
 	fs.StringVar(&c.ClusterName, "agent-cluster-name", c.ClusterName,
 		"This cluster's name as the hub addresses it. vela-agent refuses Components addressed to any other cluster.")
 	fs.StringSliceVar(&c.Producers, "component-producers", c.Producers,
-		"Identities allowed to create, change the spec of, and delete Components: usernames (e.g. system:serviceaccount:vela-system:kubevela-vela-core) and group:<name> entries. On a cluster a hub pushes to, the identity the hub joined it with. With none, every such write is refused.")
+		"Identities allowed to create Components and change their spec: usernames (e.g. system:serviceaccount:vela-system:kubevela-vela-core) and group:<name> entries. On a cluster a hub pushes to, the identity the hub joined it with. With none, every such write is refused.")
+	fs.DurationVar(&c.SigningKeyMaxAge, "component-signing-key-max-age", c.SigningKeyMaxAge,
+		"On the hub, rotate the Component signing key once it has been active this long. Zero rotates only when the vela-component-signing-keys Secret is annotated with component.oam.dev/rotate-signing-key.")
 }
 
 // Validate checks the agent flags against the feature gate.
@@ -57,6 +64,9 @@ func (c *AgentConfig) Validate() error {
 	}
 	if c.ClusterName == "" {
 		return errors.New("--agent-cluster-name cannot be empty")
+	}
+	if c.SigningKeyMaxAge < 0 {
+		return errors.New("--component-signing-key-max-age cannot be negative")
 	}
 	return nil
 }

@@ -19,6 +19,7 @@ package componentdispatch
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
@@ -95,4 +96,67 @@ func TestNoTrustedKeysSaysSo(t *testing.T) {
 	err := TrustedKeys{}.Verify(c)
 	require.ErrorIs(t, err, ErrUntrustedKey)
 	require.ErrorContains(t, err, "trusts no hub keys")
+}
+
+func activeSince(t *testing.T, cli client.Client) time.Time {
+	secret := &corev1.Secret{}
+	require.NoError(t, cli.Get(context.Background(), client.ObjectKey{Namespace: "vela-system", Name: SigningKeysSecret}, secret))
+	since, err := time.Parse(time.RFC3339, secret.Annotations[AnnotationActiveSince])
+	require.NoError(t, err, "the active key says when it became active")
+	return since
+}
+
+func setKeysAnnotation(t *testing.T, cli client.Client, key, value string) {
+	secret := &corev1.Secret{}
+	require.NoError(t, cli.Get(context.Background(), client.ObjectKey{Namespace: "vela-system", Name: SigningKeysSecret}, secret))
+	if value == "" {
+		delete(secret.Annotations, key)
+	} else {
+		metav1.SetMetaDataAnnotation(&secret.ObjectMeta, key, value)
+	}
+	require.NoError(t, cli.Update(context.Background(), secret))
+}
+
+func TestTheActiveKeySaysWhenItBecameActive(t *testing.T) {
+	ctx, cli := context.Background(), fakeClient(t)
+	_, err := EnsureSigningKeys(ctx, cli, "vela-system")
+	require.NoError(t, err)
+	require.WithinDuration(t, time.Now(), activeSince(t, cli), time.Minute)
+
+	setKeysAnnotation(t, cli, AnnotationActiveSince, time.Now().Add(-48*time.Hour).UTC().Format(time.RFC3339))
+	_, err = RotateSigningKey(ctx, cli, "vela-system")
+	require.NoError(t, err)
+	require.WithinDuration(t, time.Now(), activeSince(t, cli), time.Minute, "a rotation restarts the clock")
+
+	setKeysAnnotation(t, cli, AnnotationActiveSince, time.Now().Add(-48*time.Hour).UTC().Format(time.RFC3339))
+	setKeysAnnotation(t, cli, AnnotationRotateSigningKey, "now")
+	rotated, err := RotateIfRequested(ctx, cli, "vela-system")
+	require.NoError(t, err)
+	require.True(t, rotated)
+	require.WithinDuration(t, time.Now(), activeSince(t, cli), time.Minute, "so does a requested one")
+}
+
+func TestRequestsARotationOnceTheActiveKeyIsTooOld(t *testing.T) {
+	ctx, cli := context.Background(), fakeClient(t)
+	_, err := EnsureSigningKeys(ctx, cli, "vela-system")
+	require.NoError(t, err)
+	requested := func() bool {
+		secret := &corev1.Secret{}
+		require.NoError(t, cli.Get(ctx, client.ObjectKey{Namespace: "vela-system", Name: SigningKeysSecret}, secret))
+		_, ok := secret.Annotations[AnnotationRotateSigningKey]
+		return ok
+	}
+
+	require.NoError(t, RequestRotationIfOlder(ctx, cli, "vela-system", 24*time.Hour))
+	require.False(t, requested(), "a young key stays")
+
+	setKeysAnnotation(t, cli, AnnotationActiveSince, time.Now().Add(-48*time.Hour).UTC().Format(time.RFC3339))
+	require.NoError(t, RequestRotationIfOlder(ctx, cli, "vela-system", 24*time.Hour))
+	require.True(t, requested(), "an old one is rotated the way an operator asks for it")
+
+	setKeysAnnotation(t, cli, AnnotationRotateSigningKey, "")
+	setKeysAnnotation(t, cli, AnnotationActiveSince, "")
+	require.NoError(t, RequestRotationIfOlder(ctx, cli, "vela-system", 24*time.Hour))
+	require.False(t, requested(), "a key of unknown age is not rotated at once")
+	require.WithinDuration(t, time.Now(), activeSince(t, cli), time.Minute, "its clock starts now")
 }
