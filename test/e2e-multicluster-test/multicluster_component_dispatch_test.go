@@ -104,6 +104,18 @@ var _ = Describe("Component dispatch across clusters", Label("component-dispatch
 		}
 	}
 
+	// controlPlaneApplied is applied for the hub Component holding the control-plane resources of
+	// component placed on the worker, found by its labels.
+	controlPlaneApplied := func(app, component string) func(g Gomega) int64 {
+		return func(g Gomega) int64 {
+			list := &v1alpha1.ComponentList{}
+			g.Expect(k8sClient.List(hubCtx, list, client.InNamespace(namespace), client.MatchingLabels{
+				oam.LabelAppName: app, oam.LabelAppComponent: component, oam.LabelControlPlaneFor: WorkerClusterName})).To(Succeed())
+			g.Expect(list.Items).To(HaveLen(1))
+			return applied(hubCtx, list.Items[0].Name)(g)
+		}
+	}
+
 	ownerKind := func(ctx context.Context, name string, obj client.Object) func() (string, error) {
 		return func() (string, error) {
 			if err := get(ctx, name, obj); err != nil {
@@ -234,7 +246,7 @@ spec:
 `, true)
 		Eventually(running(app)).WithTimeout(3 * time.Minute).WithPolling(3 * time.Second).Should(Succeed())
 		Eventually(applied(workerCtx, "dispatch-cp-api-"+WorkerClusterName)).WithTimeout(time.Minute).Should(BeNumerically(">=", 1))
-		Eventually(applied(hubCtx, "dispatch-cp-api-"+WorkerClusterName+"-cp")).WithTimeout(time.Minute).Should(BeNumerically(">=", 1))
+		Eventually(controlPlaneApplied("dispatch-cp", "api")).WithTimeout(time.Minute).Should(BeNumerically(">=", 1))
 		Expect(get(workerCtx, "api", &appsv1.Deployment{})).To(Succeed())
 		Expect(ownerKind(hubCtx, "api-record", &corev1.ConfigMap{})()).To(Equal(v1alpha1.ComponentKind))
 		Expect(kerrors.IsNotFound(get(workerCtx, "api-record", &corev1.ConfigMap{}))).To(BeTrue(), "the record is the hub's alone")

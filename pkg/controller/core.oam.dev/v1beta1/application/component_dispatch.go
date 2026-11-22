@@ -17,6 +17,8 @@ limitations under the License.
 package application
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"sort"
@@ -49,26 +51,24 @@ type componentTarget struct {
 	replicaKey        string
 	cluster           string
 	namespace         string
-	// controlPlaneFor is set on a hub Component holding the control-plane-only resources of
-	// the component placed on that cluster.
-	controlPlaneFor string
+	// controlPlaneFor and controlPlaneNamespace are set on a hub Component holding the
+	// control-plane-only resources of the component placed on that cluster, in that namespace.
+	controlPlaneFor, controlPlaneNamespace string
 }
 
 // name is <app>-<component>-<cluster>, with the replica key before the cluster when replicated.
+// A hub control-plane Component adds the placement's namespace and a hash of every part, then
+// -cp: they all live in the Application's namespace, where dash-joined parts can read the same.
 func (t componentTarget) name() string {
 	parts := []string{t.app, t.component}
 	if t.replicaKey != "" {
 		parts = append(parts, t.replicaKey)
 	}
-	cluster := t.cluster
-	if t.controlPlaneFor != "" {
-		cluster = t.controlPlaneFor
+	if t.controlPlaneFor == "" {
+		return strings.Join(append(parts, t.cluster), "-")
 	}
-	name := strings.Join(append(parts, cluster), "-")
-	if t.controlPlaneFor != "" {
-		name += controlPlaneSuffix
-	}
-	return name
+	sum := sha256.Sum256([]byte(strings.Join([]string{t.app, t.component, t.replicaKey, t.controlPlaneFor, t.controlPlaneNamespace}, "/")))
+	return strings.Join(append(parts, t.controlPlaneFor, t.controlPlaneNamespace, hex.EncodeToString(sum[:4])), "-") + controlPlaneSuffix
 }
 
 // controlPlane is the hub Component for this one's control-plane-only resources. It lives
@@ -77,7 +77,7 @@ func (t componentTarget) controlPlane() componentTarget {
 	cp := t
 	cp.cluster = multicluster.ClusterLocalName
 	cp.namespace = t.appNamespace
-	cp.controlPlaneFor = t.cluster
+	cp.controlPlaneFor, cp.controlPlaneNamespace = t.cluster, t.namespace
 	return cp
 }
 
