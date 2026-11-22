@@ -51,7 +51,7 @@ func VelaComponent() ([]byte, error) {
 				{"out", sdk.Raw("[if (*#service.cluster | \"\") != \"\" {*#service.cluster | \"\"}, \"local\"][0]")},
 			}},
 			// A source reporting live status: kept for a minute, and never served stale.
-			{sdk.Let("LiveStatus"), sdk.All(sdk.Raw("definition.#Source"), sdk.Obj{
+			{sdk.Let("LiveStatus"), sdk.All(sdk.SourceSchema, sdk.Obj{
 				{"storage", sdk.Obj{
 					{"storageTTL", "1m"},
 					{"onStaleFailure", "fail"},
@@ -61,15 +61,15 @@ func VelaComponent() ([]byte, error) {
 		With:        []any{sdk.Raw("LiveStatus")},
 		Description: "The status of one placement of one component of a KubeVela Application - health, message, details and traits keyed by type, the first of each type where a component carries more than one. Status only; never its spec.",
 		Schema: sdk.Obj{
-			{"name", sdk.Raw("string")},
-			{"healthy", sdk.Raw("bool")},
-			{"workloadHealthy", sdk.Raw("bool")},
-			{"message", sdk.Raw("string")},
+			{"name", sdk.StringType},
+			{"healthy", sdk.BoolType},
+			{"workloadHealthy", sdk.BoolType},
+			{"message", sdk.StringType},
 			{"details", sdk.Raw(`{
 	[string]: string
 }`)},
-			{"cluster", sdk.Raw("string")},
-			{"namespace", sdk.Raw("string")},
+			{"cluster", sdk.StringType},
+			{"namespace", sdk.StringType},
 			{"traits", sdk.Raw(`{
 	[string]: {
 		healthy: bool

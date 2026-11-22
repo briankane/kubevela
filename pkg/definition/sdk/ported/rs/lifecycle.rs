@@ -8,19 +8,24 @@ pub fn lifecycle() -> String {
 		helpers: Some(obj! {
 			// A trait patching the pod template of the common pod-owning workloads, which
 			// restarts their pods.
-			Let("PodTrait") => all!(cue("definition.#Trait"), obj! {
+			Let("PodTrait") => all!(trait_schema(), obj! {
 				"podDisruptive" => true,
-				"appliesTo" => cue("*[\"deployments.apps\", \"statefulsets.apps\", \"daemonsets.apps\", \"jobs.batch\"] | [...string]"),
+				"appliesTo" => list_type(string_type()).default(arr![
+					"deployments.apps",
+					"statefulsets.apps",
+					"daemonsets.apps",
+					"jobs.batch",
+				]),
 			}),
-			"#Port" => cue("int & >=1 & <=65535"),
+			"#Port" => all!(int_type(), cue(">=1"), cue("<=65535")),
 			"#LifeCycleHandler" => obj! {
 				"exec?" => obj! {
-					"command" => cue("[...string]"),
+					"command" => list_type(string_type()),
 				},
 				"httpGet?" => obj! {
-					"path?" => cue("string"),
+					"path?" => string_type(),
 					"port" => cue("#Port"),
-					"host?" => cue("string"),
+					"host?" => string_type(),
 					"scheme" => cue("*\"HTTP\" | \"HTTPS\""),
 					"httpHeaders?" => cue(r#"[...{
 	name:  string
@@ -29,7 +34,7 @@ pub fn lifecycle() -> String {
 				},
 				"tcpSocket?" => obj! {
 					"port" => cue("#Port"),
-					"host?" => cue("string"),
+					"host?" => string_type(),
 				},
 			},
 		}.into_value()),

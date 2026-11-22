@@ -1,5 +1,5 @@
 // ref-objects, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
+import { all, and, call, Clause, componentSchema, context, cue, decl, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
 import { defineComponent } from "../../ts/roles";
 
 const p = paramRefs();
@@ -11,7 +11,7 @@ console.log(defineComponent({
 		// Objects is a component whose objects are given as properties: the first is
 		// the output and the rest are outputs, numbered from one. Each definition gives
 		// the objects param its type.
-		[Let("Objects")]: all(cue("definition.#Component"), {
+		[Let("Objects")]: all(componentSchema, {
 			params: {
 				objects: {},
 			},

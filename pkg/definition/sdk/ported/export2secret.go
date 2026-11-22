@@ -28,8 +28,8 @@ func Export2secret() ([]byte, error) {
 		Name:    "export2secret",
 		Imports: []string{"encoding/base64", "encoding/json", "vela/kube"},
 		Helpers: sdk.Obj{
-			{"#ExportCluster", sdk.All(sdk.Raw("definition.#Parameter"), sdk.Obj{
-				{"type", sdk.Raw("string")},
+			{"#ExportCluster", sdk.All(sdk.ParameterSchema, sdk.Obj{
+				{"type", sdk.StringType},
 				{"default", ""},
 			})},
 		},
@@ -80,7 +80,7 @@ func Export2secret() ([]byte, error) {
 							{"type", sdk.P("type")},
 						}},
 						{"metadata", sdk.Obj{
-							{"namespace", sdk.Raw("*context.namespace | string")},
+							{"namespace", sdk.StringType.Default(ctx.Get("namespace"))},
 							{"name", sdk.P("secretName")},
 							{sdk.If(sdk.P("namespace").IsSet()), sdk.Obj{
 								{"namespace", sdk.P("namespace")},

@@ -7,21 +7,21 @@ pub fn create_config() -> String {
 		name: "create-config",
 		imports: vec!["vela/config"],
 		helpers: Some(obj! {
-			"#ConfigName" => all!(cue("definition.#Parameter"), obj! {
-				"type" => cue("string"),
+			"#ConfigName" => all!(parameter_schema(), obj! {
+				"type" => string_type(),
 				"required" => true,
 				"description" => "Specify the name of the config.",
 			}),
 			// A default read from the context is not concrete when the schema is
 			// published, so required keeps the parameter listed as required there.
-			"#ConfigNamespace" => all!(cue("definition.#Parameter"), obj! {
-				"type" => cue("string"),
+			"#ConfigNamespace" => all!(parameter_schema(), obj! {
+				"type" => string_type(),
 				"default" => ctx().get("namespace"),
 				"required" => true,
 				"description" => "Specify the namespace of the config.",
 			}),
 			// The parameters naming one config.
-			"#ConfigParams" => all!(cue("definition.#Params"), obj! {
+			"#ConfigParams" => all!(params_schema(), obj! {
 				"name" => cue("#ConfigName"),
 				"namespace" => cue("#ConfigNamespace"),
 			}),
@@ -32,7 +32,7 @@ pub fn create_config() -> String {
 	namespace: #params.namespace.value
 	...
 }"#),
-			Let("ConfigStep") => all!(cue("definition.#WorkflowStep"), obj! {
+			Let("ConfigStep") => all!(workflow_step_schema(), obj! {
 				"category" => "Config Management",
 			}),
 		}.into_value()),
@@ -40,7 +40,7 @@ pub fn create_config() -> String {
 		description: "Create or update a config: a Config the Config controller renders into its Secret, written through the application and garbage-collected with it (a legacy Secret where the cluster does not serve the Config kind)".into(),
 		params: all!(cue("#ConfigParams"), obj! {
 			"template" => obj! {
-				"type" => cue("string"),
+				"type" => string_type(),
 				"description" => "Specify the template of the config.",
 			},
 			"config" => obj! {

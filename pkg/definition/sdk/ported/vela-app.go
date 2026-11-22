@@ -51,7 +51,7 @@ func VelaApp() ([]byte, error) {
 				{"out", sdk.Raw("[if (*#service.cluster | \"\") != \"\" {*#service.cluster | \"\"}, \"local\"][0]")},
 			}},
 			// A source reporting live status: kept for a minute, and never served stale.
-			{sdk.Let("LiveStatus"), sdk.All(sdk.Raw("definition.#Source"), sdk.Obj{
+			{sdk.Let("LiveStatus"), sdk.All(sdk.SourceSchema, sdk.Obj{
 				{"storage", sdk.Obj{
 					{"storageTTL", "1m"},
 					{"onStaleFailure", "fail"},
@@ -61,21 +61,21 @@ func VelaApp() ([]byte, error) {
 		With:        []any{sdk.Raw("LiveStatus")},
 		Description: "The status of another KubeVela Application - phase, overall health, workflow state, and per-component status broken down by the cluster each is placed in. Status only; never its spec.",
 		Schema: sdk.Obj{
-			{"name", sdk.Raw("string")},
-			{"namespace", sdk.Raw("string")},
-			{"phase", sdk.Raw("string")},
-			{"healthy", sdk.Raw("bool")},
-			{"revision?", sdk.Raw("string")},
+			{"name", sdk.StringType},
+			{"namespace", sdk.StringType},
+			{"phase", sdk.StringType},
+			{"healthy", sdk.BoolType},
+			{"revision?", sdk.StringType},
 			{"workflow?", sdk.Obj{
-				{"mode", sdk.Raw("string")},
-				{"phase", sdk.Raw("string")},
-				{"suspend", sdk.Raw("bool")},
-				{"terminated", sdk.Raw("bool")},
-				{"finished", sdk.Raw("bool")},
-				{"message", sdk.Raw("string")},
+				{"mode", sdk.StringType},
+				{"phase", sdk.StringType},
+				{"suspend", sdk.BoolType},
+				{"terminated", sdk.BoolType},
+				{"finished", sdk.BoolType},
+				{"message", sdk.StringType},
 			}},
-			{"components", sdk.Raw("[...string]")},
-			{"clusters", sdk.Raw("[...string]")},
+			{"components", sdk.ListType(sdk.StringType)},
+			{"clusters", sdk.ListType(sdk.StringType)},
 			{"services", sdk.Raw(`{
 	[string]: {
 		healthy: bool

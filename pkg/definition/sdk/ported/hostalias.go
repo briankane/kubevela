@@ -31,7 +31,7 @@ func Hostalias() ([]byte, error) {
 			// each IP appears once, in order: the pod's aliases first, then the trait's, with every hostname listed once.
 			// The patch is checked without context, so its values reach the pod's aliases only through loop variables.
 			{sdk.Let("aliases"), sdk.P("hostAliases")},
-			{sdk.Let("existing"), sdk.Raw("[if context.output.spec.template.spec.hostAliases != _|_ {context.output.spec.template.spec.hostAliases}, []][0]")},
+			{sdk.Let("existing"), sdk.OrElse(ctx.Get("output").Get("spec").Get("template").Get("spec").Get("hostAliases"), sdk.Arr{})},
 			{sdk.Let("existingIPs"), sdk.Raw("[for e in existing {e.ip}]")},
 		},
 		Description:   "Add host aliases on K8s pod for your workload which follows the pod spec in path 'spec.template'.",

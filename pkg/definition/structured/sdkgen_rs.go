@@ -66,8 +66,12 @@ var rsLang = lang{
 	method: func(recv, m string) string { return recv + "." + m },
 	names: map[string]string{"cue": "cue", "isSet": "is_set()", "eq": "eq", "ne": "ne", "not": "not", "and": "and", "or": "or",
 		"all": "all!", "each": "each", "doc": "Doc", "let": "Let", "if": "If", "for": "For", "clause": "Clause",
-		"rawParam": "raw_param", "decl": "decl"},
+		"rawParam": "raw_param", "decl": "decl", "orElse": "or_else"},
 	computed: func(k string) string { return k },
+	types: map[string]string{"string": "string_type()", "int": "int_type()", "bool": "bool_type()", "number": "number_type()",
+		"list": "list_type", "enum": "enum_type!"},
+	schema:  func(n string) string { return pySnake(n) + "_schema()" },
+	withDef: func(t, d string) string { return t + ".default(" + d + ")" },
 	// An integer past i32's range, which a bare literal is, is an i64.
 	num: func(n string) string {
 		if i, err := strconv.ParseInt(n, 10, 64); err == nil && (i > math.MaxInt32 || i < math.MinInt32) {

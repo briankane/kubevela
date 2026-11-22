@@ -1,5 +1,5 @@
 // git-file, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
+import { all, and, boolType, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, stringType, t } from "../../ts/typed";
 import { defineSource } from "../../ts/roles";
 
 const p = paramRefs();
@@ -11,9 +11,9 @@ console.log(defineSource({
 	helpers: {
 		// Text decoded as JSON or YAML when it is marked as such, and kept as a string otherwise.
 		"#Decoded": {
-			"#text": cue("string"),
-			"#json": cue("bool"),
-			"#yaml": cue("bool"),
+			"#text": stringType,
+			"#json": boolType,
+			"#yaml": boolType,
 			out: cue(String.raw`[
 	if #json {json.Unmarshal(#text)},
 	if #yaml {yaml.Unmarshal(#text)},
@@ -24,7 +24,7 @@ console.log(defineSource({
 	description: "Reads a file from a registry configured in this cluster, optionally at a given branch or tag. YAML and JSON are parsed; anything else comes back as a string.",
 	schema: {
 		content: cue("_"),
-		found: cue("bool"),
+		found: boolType,
 	},
 	storage: {
 		storageTTL: "30m",

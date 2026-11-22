@@ -1,5 +1,5 @@
 // vela-component, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
+import { all, and, boolType, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, sourceSchema, stringType, t } from "../../ts/typed";
 import { defineSource } from "../../ts/roles";
 import { kube } from "../../ts/source";
 
@@ -30,7 +30,7 @@ console.log(defineSource({
 			out: cue("[if (*#service.cluster | \"\") != \"\" {*#service.cluster | \"\"}, \"local\"][0]"),
 		},
 		// A source reporting live status: kept for a minute, and never served stale.
-		[Let("LiveStatus")]: all(cue("definition.#Source"), {
+		[Let("LiveStatus")]: all(sourceSchema, {
 			storage: {
 				storageTTL: "1m",
 				onStaleFailure: "fail",
@@ -40,15 +40,15 @@ console.log(defineSource({
 	with: [cue("LiveStatus")],
 	description: "The status of one placement of one component of a KubeVela Application - health, message, details and traits keyed by type, the first of each type where a component carries more than one. Status only; never its spec.",
 	schema: {
-		name: cue("string"),
-		healthy: cue("bool"),
-		workloadHealthy: cue("bool"),
-		message: cue("string"),
+		name: stringType,
+		healthy: boolType,
+		workloadHealthy: boolType,
+		message: stringType,
 		details: cue(String.raw`{
 	[string]: string
 }`),
-		cluster: cue("string"),
-		namespace: cue("string"),
+		cluster: stringType,
+		namespace: stringType,
 		traits: cue(String.raw`{
 	[string]: {
 		healthy: bool

@@ -1,5 +1,5 @@
 // apply-terraform-config, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, stringType, t } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
 import { builtin, kube } from "../../ts/providers";
 
@@ -12,8 +12,8 @@ console.log(defineWorkflowStep({
 	helpers: {
 		// #NamespacedRef names an object, in the step's namespace unless given.
 		"#NamespacedRef": {
-			name: cue("string"),
-			namespace: cue("*context.namespace | string"),
+			name: stringType,
+			namespace: stringType.default(ctx.namespace),
 		},
 	},
 	description: "Apply terraform configuration in the step",

@@ -1,7 +1,8 @@
 """deploy-cloud-resource, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
-from vela_definitions.define import (NULL, Clause, Doc, For, If, Let, all_of, and_, call, context, cue, decl, each, eq,
-                                     ne, not_, or_, param_refs, raw_param)
+from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, each, eq,
+                                     ne, not_, or_, param_refs, params_schema, raw_param, string_type,
+                                     workflow_step_schema)
 from vela_definitions.roles import define_workflow_step
 
 p = param_refs()
@@ -12,14 +13,14 @@ print(define_workflow_step(
 	imports=["vela/op"],
 	helpers={
 		# The env-binding policy and env a cloud resource is delivered through.
-		"#EnvBindingParams": all_of(cue("definition.#Params"), {
+		"#EnvBindingParams": all_of(params_schema, {
 			"policy": {
-				"type": cue("string"),
+				"type": string_type,
 				"default": "",
 				"description": "Declare the name of the env-binding policy, if empty, the first env-binding policy will be used",
 			},
 			"env": {
-				"type": cue("string"),
+				"type": string_type,
 				"required": True,
 				"description": "Declare the name of the env in policy",
 			},
@@ -30,7 +31,7 @@ print(define_workflow_step(
 	name:      context.name
 	...
 }'''),
-		Let("CloudResourceStep"): all_of(cue("definition.#WorkflowStep"), {
+		Let("CloudResourceStep"): all_of(workflow_step_schema, {
 			"category": "Application Delivery",
 			"scope": "Application",
 			"params": cue("#EnvBindingParams"),

@@ -1,7 +1,7 @@
 """check-metrics, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
-from vela_definitions.define import (NULL, Clause, Doc, For, If, Let, all_of, and_, call, context, cue, decl, each, eq,
-                                     ne, not_, or_, param_refs, raw_param)
+from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, each, eq,
+                                     ne, not_, or_, or_else, param_refs, raw_param)
 from vela_definitions.roles import define_workflow_step
 from vela_definitions.providers import BuiltinConditionalWait, BuiltinConditionalWaitParams, BuiltinFail, BuiltinFailParams, MetricsPromCheck, MetricsPromCheckParams
 
@@ -26,10 +26,10 @@ print(define_workflow_step(
 	run={
 		"check": call(MetricsPromCheck, MetricsPromCheckParams(
 			query=p.query,
-			metricEndpoint=cue("[if params.metricEndpoint.value != _|_ {params.metricEndpoint.value}, \"http://prometheus-server.o11y-system.svc:9090\"][0]"),
+			metricEndpoint=or_else(p.metricEndpoint, "http://prometheus-server.o11y-system.svc:9090"),
 			condition=p.condition,
-			duration=cue("[if params.duration.value != _|_ {params.duration.value}, \"5m\"][0]"),
-			failDuration=cue("[if params.failDuration.value != _|_ {params.failDuration.value}, \"2m\"][0]"),
+			duration=or_else(p.duration, "5m"),
+			failDuration=or_else(p.failDuration, "2m"),
 		)),
 		"fail": {
 			If(cue("check.$returns.failed").is_set()): {

@@ -1,7 +1,8 @@
 """storage, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
-from vela_definitions.define import (NULL, Clause, Doc, For, If, Let, all_of, and_, call, context, cue, decl, each, eq,
-                                     ne, not_, or_, param_refs, raw_param)
+from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, each, eq,
+                                     list_type, ne, not_, or_, or_else, param_refs, raw_param, string_type,
+                                     trait_schema)
 from vela_definitions.roles import define_trait
 
 p = param_refs()
@@ -13,16 +14,21 @@ print(define_trait(
 	helpers={
 		# A trait patching the pod template of the common pod-owning workloads, which
 		# restarts their pods.
-		Let("PodTrait"): all_of(cue("definition.#Trait"), {
+		Let("PodTrait"): all_of(trait_schema, {
 			"podDisruptive": True,
-			"appliesTo": cue("*[\"deployments.apps\", \"statefulsets.apps\", \"daemonsets.apps\", \"jobs.batch\"] | [...string]"),
+			"appliesTo": list_type(string_type).default([
+				"deployments.apps",
+				"statefulsets.apps",
+				"daemonsets.apps",
+				"jobs.batch",
+			]),
 		}),
 		"#Size": cue("=~\"^([1-9][0-9]{0,63})(E|P|T|G|M|K|Ei|Pi|Ti|Gi|Mi|Ki)$\""),
 		# A data source for a PVC.
 		"#VolumeSource": {
-			"name": cue("string"),
-			"kind": cue("string"),
-			"apiGroup": cue("string"),
+			"name": string_type,
+			"kind": string_type,
+			"apiGroup": string_type,
 		},
 		# Keys of a ConfigMap or Secret projected into the volume.
 		"#Items": cue(r'''[...{
@@ -33,11 +39,11 @@ print(define_trait(
 	},
 	with_=[cue("PodTrait")],
 	more={
-		Let("pvcs"): cue("[if params.pvc.value != _|_ {params.pvc.value}, []][0]"),
-		Let("configMaps"): cue("[if params.configMap.value != _|_ {params.configMap.value}, []][0]"),
-		Let("secrets"): cue("[if params.secret.value != _|_ {params.secret.value}, []][0]"),
-		Let("emptyDirs"): cue("[if params.emptyDir.value != _|_ {params.emptyDir.value}, []][0]"),
-		Let("hostPaths"): cue("[if params.hostPath.value != _|_ {params.hostPath.value}, []][0]"),
+		Let("pvcs"): or_else(p.pvc, []),
+		Let("configMaps"): or_else(p.configMap, []),
+		Let("secrets"): or_else(p.secret, []),
+		Let("emptyDirs"): or_else(p.emptyDir, []),
+		Let("hostPaths"): or_else(p.hostPath, []),
 		Let("vols"): cue(r'''list.Concat([
 	[for v in pvcs {name: "pvc-" + v.name, persistentVolumeClaim: claimName: v.name}],
 	[for v in configMaps if v.mountPath != _|_ {
@@ -65,7 +71,7 @@ print(define_trait(
 ])'''),
 		# A mount of the volume named prefix + v.name, read-only if v asks for it.
 		Let("mountOf"): {
-			"#prefix": cue("string"),
+			"#prefix": string_type,
 			"#v": cue("{...}"),
 			"name": cue("#prefix + #v.name"),
 			"mountPath": cue("#v.mountPath"),

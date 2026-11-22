@@ -10,9 +10,9 @@ fun gitFile(): String = defineSource(
 	helpers = obj(
 		// Text decoded as JSON or YAML when it is marked as such, and kept as a string otherwise.
 		"#Decoded" to obj(
-			"#text" to cue("string"),
-			"#json" to cue("bool"),
-			"#yaml" to cue("bool"),
+			"#text" to stringType,
+			"#json" to boolType,
+			"#yaml" to boolType,
 			"out" to cue("""[
 	if #json {json.Unmarshal(#text)},
 	if #yaml {yaml.Unmarshal(#text)},
@@ -23,7 +23,7 @@ fun gitFile(): String = defineSource(
 	description = "Reads a file from a registry configured in this cluster, optionally at a given branch or tag. YAML and JSON are parsed; anything else comes back as a string.",
 	schema = obj(
 		"content" to cue("_"),
-		"found" to cue("bool"),
+		"found" to boolType,
 	),
 	storage = obj(
 		"storageTTL" to "30m",

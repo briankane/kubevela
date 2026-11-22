@@ -10,13 +10,13 @@ pub fn list_config() -> String {
 		helpers: Some(obj! {
 			// A default read from the context is not concrete when the schema is
 			// published, so required keeps the parameter listed as required there.
-			"#ConfigNamespace" => all!(cue("definition.#Parameter"), obj! {
-				"type" => cue("string"),
+			"#ConfigNamespace" => all!(parameter_schema(), obj! {
+				"type" => string_type(),
 				"default" => ctx().get("namespace"),
 				"required" => true,
 				"description" => "Specify the namespace of the config.",
 			}),
-			Let("ConfigStep") => all!(cue("definition.#WorkflowStep"), obj! {
+			Let("ConfigStep") => all!(workflow_step_schema(), obj! {
 				"category" => "Config Management",
 			}),
 		}.into_value()),

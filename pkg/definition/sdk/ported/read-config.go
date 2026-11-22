@@ -28,21 +28,21 @@ func ReadConfig() ([]byte, error) {
 		Name:    "read-config",
 		Imports: []string{"vela/config"},
 		Helpers: sdk.Obj{
-			{"#ConfigName", sdk.All(sdk.Raw("definition.#Parameter"), sdk.Obj{
-				{"type", sdk.Raw("string")},
+			{"#ConfigName", sdk.All(sdk.ParameterSchema, sdk.Obj{
+				{"type", sdk.StringType},
 				{"required", true},
 				{"description", "Specify the name of the config."},
 			})},
 			// A default read from the context is not concrete when the schema is
 			// published, so required keeps the parameter listed as required there.
-			{"#ConfigNamespace", sdk.All(sdk.Raw("definition.#Parameter"), sdk.Obj{
-				{"type", sdk.Raw("string")},
+			{"#ConfigNamespace", sdk.All(sdk.ParameterSchema, sdk.Obj{
+				{"type", sdk.StringType},
 				{"default", ctx.Get("namespace")},
 				{"required", true},
 				{"description", "Specify the namespace of the config."},
 			})},
 			// The parameters naming one config.
-			{"#ConfigParams", sdk.All(sdk.Raw("definition.#Params"), sdk.Obj{
+			{"#ConfigParams", sdk.All(sdk.ParamsSchema, sdk.Obj{
 				{"name", sdk.Raw("#ConfigName")},
 				{"namespace", sdk.Raw("#ConfigNamespace")},
 			})},
@@ -53,7 +53,7 @@ func ReadConfig() ([]byte, error) {
 	namespace: #params.namespace.value
 	...
 }`)},
-			{sdk.Let("ConfigStep"), sdk.All(sdk.Raw("definition.#WorkflowStep"), sdk.Obj{
+			{sdk.Let("ConfigStep"), sdk.All(sdk.WorkflowStepSchema, sdk.Obj{
 				{"category", "Config Management"},
 			})},
 		},

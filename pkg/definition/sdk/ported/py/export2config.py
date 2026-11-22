@@ -1,7 +1,7 @@
 """export2config, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
-from vela_definitions.define import (NULL, Clause, Doc, For, If, Let, all_of, and_, call, context, cue, decl, each, eq,
-                                     ne, not_, or_, param_refs, raw_param)
+from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, each, eq,
+                                     ne, not_, or_, param_refs, parameter_schema, raw_param, string_type)
 from vela_definitions.roles import define_workflow_step
 from vela_definitions.providers import KubeApply, KubeApplyParams
 
@@ -12,8 +12,8 @@ print(define_workflow_step(
 	"export2config",
 	imports=["vela/kube"],
 	helpers={
-		"#ExportCluster": all_of(cue("definition.#Parameter"), {
-			"type": cue("string"),
+		"#ExportCluster": all_of(parameter_schema, {
+			"type": string_type,
 			"default": "",
 		}),
 	},
@@ -31,7 +31,7 @@ print(define_workflow_step(
 				"apiVersion": "v1",
 				"kind": "ConfigMap",
 				"metadata": {
-					"namespace": cue("*context.namespace | string"),
+					"namespace": string_type.default(ctx.namespace),
 					"name": p.configName,
 					If(p.namespace.is_set()): {
 						"namespace": p.namespace,

@@ -21,8 +21,8 @@ pub fn export_data() -> String {
 				"apiVersion" => "v1",
 				"kind" => p("kind"),
 				"metadata" => obj! {
-					"namespace" => cue("*context.namespace | string"),
-					"name" => cue("*context.name | string"),
+					"namespace" => string_type().default(ctx().get("namespace")),
+					"name" => string_type().default(ctx().get("name")),
 					If(p("name").is_set()) => obj! {
 						"name" => p("name"),
 					},
@@ -38,7 +38,7 @@ pub fn export_data() -> String {
 				},
 			},
 			"getPlacements" => all!(cue("op.#GetPlacementsFromTopologyPolicies"), obj! {
-				"policies" => cue("*[] | [...string]"),
+				"policies" => list_type(string_type()).default(arr![]),
 				If(p("topology").is_set()) => obj! {
 					"policies" => arr![
 						p("topology"),

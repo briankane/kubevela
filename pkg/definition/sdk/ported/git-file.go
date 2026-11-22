@@ -30,9 +30,9 @@ func GitFile() ([]byte, error) {
 		Helpers: sdk.Obj{
 			// Text decoded as JSON or YAML when it is marked as such, and kept as a string otherwise.
 			{"#Decoded", sdk.Obj{
-				{"#text", sdk.Raw("string")},
-				{"#json", sdk.Raw("bool")},
-				{"#yaml", sdk.Raw("bool")},
+				{"#text", sdk.StringType},
+				{"#json", sdk.BoolType},
+				{"#yaml", sdk.BoolType},
 				{"out", sdk.Raw(`[
 	if #json {json.Unmarshal(#text)},
 	if #yaml {yaml.Unmarshal(#text)},
@@ -43,7 +43,7 @@ func GitFile() ([]byte, error) {
 		Description: "Reads a file from a registry configured in this cluster, optionally at a given branch or tag. YAML and JSON are parsed; anything else comes back as a string.",
 		Schema: sdk.Obj{
 			{"content", sdk.Raw("_")},
-			{"found", sdk.Raw("bool")},
+			{"found", sdk.BoolType},
 		},
 		Storage: sdk.Obj{
 			{"storageTTL", "30m"},

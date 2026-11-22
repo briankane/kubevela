@@ -602,3 +602,85 @@ pub fn to_json(v: &Value) -> String {
         Value::Obj(fs) => format!("{{{}}}", fs.iter().map(|(k, x)| format!("{}:{}", quote(k), to_json(x))).collect::<Vec<_>>().join(",")),
     }
 }
+
+/// SchemaType is a CUE type where a schema names one, such as a helper's field.
+#[derive(Clone, Debug)]
+pub struct SchemaType(pub String);
+
+impl SchemaType {
+    /// default is the type, taking v when nothing else is given.
+    pub fn default(self, v: impl IntoValue) -> SchemaType {
+        SchemaType(format!("*{} | {}", cue_of(v), self.0))
+    }
+}
+
+impl IntoValue for SchemaType {
+    fn into_value(self) -> Value {
+        Value::Cue(self.0)
+    }
+}
+
+/// string_type, int_type, bool_type and number_type are CUE's own types.
+pub fn string_type() -> SchemaType {
+    SchemaType("string".to_string())
+}
+pub fn int_type() -> SchemaType {
+    SchemaType("int".to_string())
+}
+pub fn bool_type() -> SchemaType {
+    SchemaType("bool".to_string())
+}
+pub fn number_type() -> SchemaType {
+    SchemaType("number".to_string())
+}
+
+/// list_type is a list of elem.
+pub fn list_type(elem: SchemaType) -> SchemaType {
+    SchemaType(format!("[...{}]", elem.0))
+}
+
+/// enum_type_of is one of values; enum_type! takes them as arguments.
+pub fn enum_type_of(values: &[&str]) -> SchemaType {
+    SchemaType(values.iter().map(|v| quote(v)).collect::<Vec<_>>().join(" | "))
+}
+
+/// enum_type! is one of its arguments: enum_type!("a", "b").
+#[macro_export]
+macro_rules! enum_type {
+    ($($v:expr),* $(,)?) => {
+        $crate::enum_type_of(&[$($v),*])
+    };
+}
+
+/// The definition package's schemas: a role, a parameter, a role's
+/// parameters and a status.
+pub fn component_schema() -> Cue {
+    cue("definition.#Component")
+}
+pub fn trait_schema() -> Cue {
+    cue("definition.#Trait")
+}
+pub fn policy_schema() -> Cue {
+    cue("definition.#Policy")
+}
+pub fn workflow_step_schema() -> Cue {
+    cue("definition.#WorkflowStep")
+}
+pub fn source_schema() -> Cue {
+    cue("definition.#Source")
+}
+pub fn parameter_schema() -> Cue {
+    cue("definition.#Parameter")
+}
+pub fn params_schema() -> Cue {
+    cue("definition.#Params")
+}
+pub fn status_schema() -> Cue {
+    cue("definition.#Status")
+}
+
+/// or_else is v when it is set, otherwise d.
+pub fn or_else(v: impl IntoValue, d: impl IntoValue) -> Cue {
+    let src = cue_of(v);
+    Cue(format!("[if {src} != _|_ {{{src}}}, {}][0]", cue_of(d)))
+}

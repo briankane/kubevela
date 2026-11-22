@@ -7,21 +7,21 @@ pub fn read_config() -> String {
 		name: "read-config",
 		imports: vec!["vela/config"],
 		helpers: Some(obj! {
-			"#ConfigName" => all!(cue("definition.#Parameter"), obj! {
-				"type" => cue("string"),
+			"#ConfigName" => all!(parameter_schema(), obj! {
+				"type" => string_type(),
 				"required" => true,
 				"description" => "Specify the name of the config.",
 			}),
 			// A default read from the context is not concrete when the schema is
 			// published, so required keeps the parameter listed as required there.
-			"#ConfigNamespace" => all!(cue("definition.#Parameter"), obj! {
-				"type" => cue("string"),
+			"#ConfigNamespace" => all!(parameter_schema(), obj! {
+				"type" => string_type(),
 				"default" => ctx().get("namespace"),
 				"required" => true,
 				"description" => "Specify the namespace of the config.",
 			}),
 			// The parameters naming one config.
-			"#ConfigParams" => all!(cue("definition.#Params"), obj! {
+			"#ConfigParams" => all!(params_schema(), obj! {
 				"name" => cue("#ConfigName"),
 				"namespace" => cue("#ConfigNamespace"),
 			}),
@@ -32,7 +32,7 @@ pub fn read_config() -> String {
 	namespace: #params.namespace.value
 	...
 }"#),
-			Let("ConfigStep") => all!(cue("definition.#WorkflowStep"), obj! {
+			Let("ConfigStep") => all!(workflow_step_schema(), obj! {
 				"category" => "Config Management",
 			}),
 		}.into_value()),

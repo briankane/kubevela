@@ -10,17 +10,17 @@ fun takeOver(): String = definePolicy(
 		// #RuleSelector picks the resources a rule of the resource policies applies to.
 		"#RuleSelector" to obj(
 			Doc("componentNames?") to "+usage=Select resources by component names",
-			"componentNames?" to cue("[...string]"),
+			"componentNames?" to listType(stringType),
 			Doc("componentTypes?") to "+usage=Select resources by component types",
-			"componentTypes?" to cue("[...string]"),
+			"componentTypes?" to listType(stringType),
 			Doc("oamTypes?") to "+usage=Select resources by oamTypes (COMPONENT or TRAIT)",
-			"oamTypes?" to cue("[...string]"),
+			"oamTypes?" to listType(stringType),
 			Doc("traitTypes?") to "+usage=Select resources by trait types",
-			"traitTypes?" to cue("[...string]"),
+			"traitTypes?" to listType(stringType),
 			Doc("resourceTypes?") to "+usage=Select resources by resource types (like Deployment)",
-			"resourceTypes?" to cue("[...string]"),
+			"resourceTypes?" to listType(stringType),
 			Doc("resourceNames?") to "+usage=Select resources by their names",
-			"resourceNames?" to cue("[...string]"),
+			"resourceNames?" to listType(stringType),
 		),
 		// #SelectorRule is a rule that is only its selector.
 		"#SelectorRule" to obj(
@@ -28,7 +28,7 @@ fun takeOver(): String = definePolicy(
 			"selector" to cue("#RuleSelector"),
 		),
 		// SelectorRules is a policy whose rules are only selectors.
-		Let("SelectorRules") to all(cue("definition.#Policy"), obj(
+		Let("SelectorRules") to all(policySchema, obj(
 			"params" to obj(
 				"rules" to obj(
 					"type" to cue("[...#SelectorRule]"),

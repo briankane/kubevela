@@ -1,7 +1,8 @@
 """list-config, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
-from vela_definitions.define import (NULL, Clause, Doc, For, If, Let, all_of, and_, call, context, cue, decl, each, eq,
-                                     ne, not_, or_, param_refs, raw_param)
+from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, each, eq,
+                                     ne, not_, or_, param_refs, parameter_schema, raw_param, string_type,
+                                     workflow_step_schema)
 from vela_definitions.roles import define_workflow_step
 from vela_definitions.providers import ConfigListConfig, ConfigListConfigParams
 
@@ -14,13 +15,13 @@ print(define_workflow_step(
 	helpers={
 		# A default read from the context is not concrete when the schema is
 		# published, so required keeps the parameter listed as required there.
-		"#ConfigNamespace": all_of(cue("definition.#Parameter"), {
-			"type": cue("string"),
+		"#ConfigNamespace": all_of(parameter_schema, {
+			"type": string_type,
 			"default": ctx.namespace,
 			"required": True,
 			"description": "Specify the namespace of the config.",
 		}),
-		Let("ConfigStep"): all_of(cue("definition.#WorkflowStep"), {
+		Let("ConfigStep"): all_of(workflow_step_schema, {
 			"category": "Config Management",
 		}),
 	},

@@ -268,3 +268,38 @@ fun toJson(v: Any?): String = when (v) {
     is Array<*> -> v.joinToString(",", "[", "]") { toJson(it) }
     else -> throw IllegalArgumentException("no document form for " + v::class)
 }
+
+/** SchemaType is a CUE type where a schema names one, such as a helper's field. */
+class SchemaType(val cue: String) : Published {
+    /** default is the type, taking v when nothing else is given. */
+    fun default(v: Any?): SchemaType = SchemaType("*" + cueOf(v) + " | " + cue)
+    override fun publish(): Any? = mapOf("\$cue" to cue)
+}
+
+/** stringType, intType, boolType and numberType are CUE's own types. */
+@JvmField val stringType = SchemaType("string")
+@JvmField val intType = SchemaType("int")
+@JvmField val boolType = SchemaType("bool")
+@JvmField val numberType = SchemaType("number")
+
+/** listType is a list of elem. */
+fun listType(elem: SchemaType): SchemaType = SchemaType("[..." + elem.cue + "]")
+
+/** enumType is one of values. */
+fun enumType(vararg values: String): SchemaType = SchemaType(values.joinToString(" | ") { quote(it) })
+
+/** The definition package's schemas: a role, a parameter, a role's parameters and a status. */
+@JvmField val componentSchema = cue("definition.#Component")
+@JvmField val traitSchema = cue("definition.#Trait")
+@JvmField val policySchema = cue("definition.#Policy")
+@JvmField val workflowStepSchema = cue("definition.#WorkflowStep")
+@JvmField val sourceSchema = cue("definition.#Source")
+@JvmField val parameterSchema = cue("definition.#Parameter")
+@JvmField val paramsSchema = cue("definition.#Params")
+@JvmField val statusSchema = cue("definition.#Status")
+
+/** orElse is v when it is set, otherwise d. */
+fun orElse(v: Any?, d: Any?): Ref<Nothing> {
+    val src = cueOf(v)
+    return Ref("[if $src != _|_ {$src}, " + cueOf(d) + "][0]")
+}

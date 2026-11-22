@@ -1,7 +1,7 @@
 """init-container, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
-from vela_definitions.define import (NULL, Clause, Doc, For, If, Let, all_of, and_, call, context, cue, decl, each, eq,
-                                     ne, not_, or_, param_refs, raw_param)
+from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, each, eq,
+                                     list_type, ne, not_, or_, param_refs, raw_param, string_type, trait_schema)
 from vela_definitions.roles import define_trait
 
 p = param_refs()
@@ -13,28 +13,33 @@ print(define_trait(
 	helpers={
 		# A trait patching the pod template of the common pod-owning workloads, which
 		# restarts their pods.
-		Let("PodTrait"): all_of(cue("definition.#Trait"), {
+		Let("PodTrait"): all_of(trait_schema, {
 			"podDisruptive": True,
-			"appliesTo": cue("*[\"deployments.apps\", \"statefulsets.apps\", \"daemonsets.apps\", \"jobs.batch\"] | [...string]"),
+			"appliesTo": list_type(string_type).default([
+				"deployments.apps",
+				"statefulsets.apps",
+				"daemonsets.apps",
+				"jobs.batch",
+			]),
 		}),
 		"#SecretKeyRef": {
 			Doc("name"): "+usage=The name of the secret in the pod's namespace to select from",
-			"name": cue("string"),
+			"name": string_type,
 			Doc("key"): "+usage=The key of the secret to select from. Must be a valid secret key",
-			"key": cue("string"),
+			"key": string_type,
 		},
 		"#ConfigMapKeyRef": {
 			Doc("name"): "+usage=The name of the config map in the pod's namespace to select from",
-			"name": cue("string"),
+			"name": string_type,
 			Doc("key"): "+usage=The key of the config map to select from. Must be a valid secret key",
-			"key": cue("string"),
+			"key": string_type,
 		},
 		# One environment variable; open, so a trait can add sources of its own.
 		Let("EnvVar"): {
 			Doc("name"): "+usage=Environment variable name",
-			"name": cue("string"),
+			"name": string_type,
 			Doc("value?"): "+usage=The value of the environment variable",
-			"value?": cue("string"),
+			"value?": string_type,
 			Doc("valueFrom?"): "+usage=Specifies a source the value of this var should come from",
 			"valueFrom?": {
 				Doc("secretKeyRef?"): "+usage=Selects a key of a secret in the pod's namespace",
@@ -45,23 +50,23 @@ print(define_trait(
 		},
 		# A trait adding a container of its own to the pod, called a #kind container.
 		Let("AddsContainer"): all_of(cue("PodTrait"), {
-			"#kind": cue("string"),
+			"#kind": string_type,
 			"params": {
 				"name": {
-					"type": cue("string"),
+					"type": string_type,
 					"required": True,
 					"description": cue("\"Specify the name of \\(#kind) container\""),
 				},
 				"image": {
-					"type": cue("string"),
+					"type": string_type,
 					"required": True,
 					"description": cue("\"Specify the image of \\(#kind) container\""),
 				},
 				"cmd": {
-					"type": cue("[...string]"),
+					"type": list_type(string_type),
 				},
 				"args": {
-					"type": cue("[...string]"),
+					"type": list_type(string_type),
 				},
 				"env": {
 					"type": cue("[...EnvVar]"),

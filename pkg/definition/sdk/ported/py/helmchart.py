@@ -1,7 +1,7 @@
 """helmchart, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
-from vela_definitions.define import (NULL, Clause, Doc, For, If, Let, all_of, and_, call, context, cue, decl, each, eq,
-                                     ne, not_, or_, param_refs, raw_param)
+from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, each, eq,
+                                     ne, not_, or_, or_else, param_refs, raw_param, string_type)
 from vela_definitions.roles import define_component
 
 p = param_refs()
@@ -13,8 +13,8 @@ print(define_component(
 	more={
 		# The release name and namespace default independently.
 		Let("rel"): {
-			"name": cue("*context.name | string"),
-			"namespace": cue("*context.namespace | string"),
+			"name": string_type.default(ctx.name),
+			"namespace": string_type.default(ctx.namespace),
 			If(p.release.is_set()): {
 				If(p.release.name.is_set()): {
 					"name": p.release.name,
@@ -249,7 +249,7 @@ print(define_component(
 	# Healthy when every healthStatus criterion holds: the first output of the
 	# kind (and name, if given) carries the condition with the expected status.
 	status={
-		Let("criteria"): cue("[if params.healthStatus.value != _|_ {params.healthStatus.value}, []][0]"),
+		Let("criteria"): or_else(p.healthStatus, []),
 		Let("failed"): cue(r'''[for c in criteria
 	let name = [if c.resource.name != _|_ {c.resource.name}, ""][0]
 	let want = [if c.condition.status != _|_ {c.condition.status}, "True"][0]

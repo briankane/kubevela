@@ -1,5 +1,5 @@
 // check-metrics, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, ne, not, or, orElse, paramRefs, rawParam, t } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
 import { builtin, metrics } from "../../ts/providers";
 
@@ -24,10 +24,10 @@ console.log(defineWorkflowStep({
 	run: {
 		check: call(metrics.PromCheck, {
 			query: p.query,
-			metricEndpoint: cue("[if params.metricEndpoint.value != _|_ {params.metricEndpoint.value}, \"http://prometheus-server.o11y-system.svc:9090\"][0]"),
+			metricEndpoint: orElse(p.metricEndpoint, "http://prometheus-server.o11y-system.svc:9090"),
 			condition: p.condition,
-			duration: cue("[if params.duration.value != _|_ {params.duration.value}, \"5m\"][0]"),
-			failDuration: cue("[if params.failDuration.value != _|_ {params.failDuration.value}, \"2m\"][0]"),
+			duration: orElse(p.duration, "5m"),
+			failDuration: orElse(p.failDuration, "2m"),
 		}),
 		fail: {
 			[If(cue("check.$returns.failed").isSet())]: {

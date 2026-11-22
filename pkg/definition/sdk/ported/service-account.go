@@ -30,22 +30,22 @@ func ServiceAccount() ([]byte, error) {
 			// What one RBAC rule allows.
 			{"#Privileges", sdk.Obj{
 				{sdk.Doc("verbs"), "+usage=Specify the verbs to be allowed for the resource"},
-				{"verbs", sdk.Raw("[...string]")},
+				{"verbs", sdk.ListType(sdk.StringType)},
 				{sdk.Doc("apiGroups?"), "+usage=Specify the apiGroups of the resource"},
-				{"apiGroups?", sdk.Raw("[...string]")},
+				{"apiGroups?", sdk.ListType(sdk.StringType)},
 				{sdk.Doc("resources?"), "+usage=Specify the resources to be allowed"},
-				{"resources?", sdk.Raw("[...string]")},
+				{"resources?", sdk.ListType(sdk.StringType)},
 				{sdk.Doc("resourceNames?"), "+usage=Specify the resourceNames to be allowed"},
-				{"resourceNames?", sdk.Raw("[...string]")},
+				{"resourceNames?", sdk.ListType(sdk.StringType)},
 				{sdk.Doc("nonResourceURLs?"), "+usage=Specify the resource url to be allowed"},
-				{"nonResourceURLs?", sdk.Raw("[...string]")},
+				{"nonResourceURLs?", sdk.ListType(sdk.StringType)},
 				{sdk.Doc("scope"), "+usage=Specify the scope of the privileges, default to be namespace scope"},
 				{"scope", sdk.Raw("*\"namespace\" | \"cluster\"")},
 			}},
 			// A Role or ClusterRole granting the privileges given.
 			{"#Role", sdk.Obj{
-				{"#kind", sdk.Raw("\"Role\" | \"ClusterRole\"")},
-				{"#name", sdk.Raw("string")},
+				{"#kind", sdk.EnumType("Role", "ClusterRole")},
+				{"#name", sdk.StringType},
 				{"#privileges", sdk.Raw("[...#Privileges]")},
 				{"apiVersion", "rbac.authorization.k8s.io/v1"},
 				{"kind", sdk.Raw("#kind")},
@@ -72,9 +72,9 @@ func ServiceAccount() ([]byte, error) {
 			}},
 			// A RoleBinding or ClusterRoleBinding of the role of the same name to the ServiceAccount.
 			{"#Binding", sdk.Obj{
-				{"#kind", sdk.Raw("\"Role\" | \"ClusterRole\"")},
-				{"#name", sdk.Raw("string")},
-				{"#account", sdk.Raw("string")},
+				{"#kind", sdk.EnumType("Role", "ClusterRole")},
+				{"#name", sdk.StringType},
+				{"#account", sdk.StringType},
 				{"apiVersion", "rbac.authorization.k8s.io/v1"},
 				{"kind", sdk.Raw("#kind + \"Binding\"")},
 				{"metadata", sdk.Obj{

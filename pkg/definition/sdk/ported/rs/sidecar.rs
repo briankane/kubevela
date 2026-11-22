@@ -8,28 +8,33 @@ pub fn sidecar() -> String {
 		helpers: Some(obj! {
 			// A trait patching the pod template of the common pod-owning workloads, which
 			// restarts their pods.
-			Let("PodTrait") => all!(cue("definition.#Trait"), obj! {
+			Let("PodTrait") => all!(trait_schema(), obj! {
 				"podDisruptive" => true,
-				"appliesTo" => cue("*[\"deployments.apps\", \"statefulsets.apps\", \"daemonsets.apps\", \"jobs.batch\"] | [...string]"),
+				"appliesTo" => list_type(string_type()).default(arr![
+					"deployments.apps",
+					"statefulsets.apps",
+					"daemonsets.apps",
+					"jobs.batch",
+				]),
 			}),
 			"#SecretKeyRef" => obj! {
 				Doc("name") => "+usage=The name of the secret in the pod's namespace to select from",
-				"name" => cue("string"),
+				"name" => string_type(),
 				Doc("key") => "+usage=The key of the secret to select from. Must be a valid secret key",
-				"key" => cue("string"),
+				"key" => string_type(),
 			},
 			"#ConfigMapKeyRef" => obj! {
 				Doc("name") => "+usage=The name of the config map in the pod's namespace to select from",
-				"name" => cue("string"),
+				"name" => string_type(),
 				Doc("key") => "+usage=The key of the config map to select from. Must be a valid secret key",
-				"key" => cue("string"),
+				"key" => string_type(),
 			},
 			// One environment variable; open, so a trait can add sources of its own.
 			Let("EnvVar") => obj! {
 				Doc("name") => "+usage=Environment variable name",
-				"name" => cue("string"),
+				"name" => string_type(),
 				Doc("value?") => "+usage=The value of the environment variable",
-				"value?" => cue("string"),
+				"value?" => string_type(),
 				Doc("valueFrom?") => "+usage=Specifies a source the value of this var should come from",
 				"valueFrom?" => obj! {
 					Doc("secretKeyRef?") => "+usage=Selects a key of a secret in the pod's namespace",
@@ -40,23 +45,23 @@ pub fn sidecar() -> String {
 			},
 			// A trait adding a container of its own to the pod, called a #kind container.
 			Let("AddsContainer") => all!(cue("PodTrait"), obj! {
-				"#kind" => cue("string"),
+				"#kind" => string_type(),
 				"params" => obj! {
 					"name" => obj! {
-						"type" => cue("string"),
+						"type" => string_type(),
 						"required" => true,
 						"description" => cue("\"Specify the name of \\(#kind) container\""),
 					},
 					"image" => obj! {
-						"type" => cue("string"),
+						"type" => string_type(),
 						"required" => true,
 						"description" => cue("\"Specify the image of \\(#kind) container\""),
 					},
 					"cmd" => obj! {
-						"type" => cue("[...string]"),
+						"type" => list_type(string_type()),
 					},
 					"args" => obj! {
-						"type" => cue("[...string]"),
+						"type" => list_type(string_type()),
 					},
 					"env" => obj! {
 						"type" => cue("[...EnvVar]"),
@@ -81,14 +86,14 @@ pub fn sidecar() -> String {
 				Doc("exec?") => "+usage=Instructions for assessing container health by executing a command. Either this attribute or the httpGet attribute or the tcpSocket attribute MUST be specified. This attribute is mutually exclusive with both the httpGet attribute and the tcpSocket attribute.",
 				"exec?" => obj! {
 					Doc("command") => "+usage=A command to be executed inside the container to assess its health. Each space delimited token of the command is a separate array element. Commands exiting 0 are considered to be successful probes, whilst all other exit codes are considered failures.",
-					"command" => cue("[...string]"),
+					"command" => list_type(string_type()),
 				},
 				Doc("httpGet?") => "+usage=Instructions for assessing container health by executing an HTTP GET request. Either this attribute or the exec attribute or the tcpSocket attribute MUST be specified. This attribute is mutually exclusive with both the exec attribute and the tcpSocket attribute.",
 				"httpGet?" => obj! {
 					Doc("path") => "+usage=The endpoint, relative to the port, to which the HTTP GET request should be directed.",
-					"path" => cue("string"),
+					"path" => string_type(),
 					Doc("port") => "+usage=The TCP socket within the container to which the HTTP GET request should be directed.",
-					"port" => cue("int"),
+					"port" => int_type(),
 					"httpHeaders?" => cue(r#"[...{
 	name:  string
 	value: string
@@ -97,18 +102,18 @@ pub fn sidecar() -> String {
 				Doc("tcpSocket?") => "+usage=Instructions for assessing container health by probing a TCP socket. Either this attribute or the exec attribute or the httpGet attribute MUST be specified. This attribute is mutually exclusive with both the exec attribute and the httpGet attribute.",
 				"tcpSocket?" => obj! {
 					Doc("port") => "+usage=The TCP socket within the container that should be probed to assess container health.",
-					"port" => cue("int"),
+					"port" => int_type(),
 				},
 				Doc("initialDelaySeconds") => "+usage=Number of seconds after the container is started before the first probe is initiated.",
-				"initialDelaySeconds" => cue("*0 | int"),
+				"initialDelaySeconds" => int_type().default(0),
 				Doc("periodSeconds") => "+usage=How often, in seconds, to execute the probe.",
-				"periodSeconds" => cue("*10 | int"),
+				"periodSeconds" => int_type().default(10),
 				Doc("timeoutSeconds") => "+usage=Number of seconds after which the probe times out.",
-				"timeoutSeconds" => cue("*1 | int"),
+				"timeoutSeconds" => int_type().default(1),
 				Doc("successThreshold") => "+usage=Minimum consecutive successes for the probe to be considered successful after having failed.",
-				"successThreshold" => cue("*1 | int"),
+				"successThreshold" => int_type().default(1),
 				Doc("failureThreshold") => "+usage=Number of consecutive failures required to determine the container is not alive (liveness probe) or not ready (readiness probe).",
-				"failureThreshold" => cue("*3 | int"),
+				"failureThreshold" => int_type().default(3),
 			},
 		}.into_value()),
 		with: vec![cue("AddsContainer").into_value()],

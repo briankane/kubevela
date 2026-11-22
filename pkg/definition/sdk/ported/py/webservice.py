@@ -1,7 +1,8 @@
 """webservice, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
-from vela_definitions.define import (NULL, Clause, Doc, For, If, Let, all_of, and_, call, context, cue, decl, each, eq,
-                                     ne, not_, or_, param_refs, raw_param)
+from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, bool_type, call, component_schema,
+                                     context, cue, decl, each, enum_type, eq, int_type, list_type, ne, not_, or_,
+                                     or_else, param_refs, params_schema, raw_param, status_schema, string_type)
 from vela_definitions.roles import define_component
 
 p = param_refs()
@@ -12,7 +13,7 @@ print(define_component(
 	imports=["strconv", "strings", "vela/k8s"],
 	helpers={
 		# _Pod is a workload whose resource carries _pod, the pod template.
-		"_Pod": all_of(cue("definition.#Component"), {
+		"_Pod": all_of(component_schema, {
 			"params": cue("#PodParams"),
 			Let("vm"): p.volumeMounts,
 			Let("mounts"): [
@@ -108,7 +109,7 @@ print(define_component(
 										"cpu": p.cpu,
 									},
 									"limits": {
-										"cpu": cue("[if params.limit.value.cpu != _|_ {params.limit.value.cpu}, params.cpu.value][0]"),
+										"cpu": or_else(p.limit.cpu, p.cpu),
 									},
 								},
 							},
@@ -118,7 +119,7 @@ print(define_component(
 										"memory": p.memory,
 									},
 									"limits": {
-										"memory": cue("[if params.limit.value.memory != _|_ {params.limit.value.memory}, params.memory.value][0]"),
+										"memory": or_else(p.limit.memory, p.memory),
 									},
 								},
 							},
@@ -192,8 +193,8 @@ print(define_component(
 		# _Service is a long-running apps/v1 workload of kind #kind, its exposed ports
 		# published as the Service #expose.
 		"_Service": all_of(cue("_Pod"), {
-			"#kind": cue("string"),
-			"#expose": cue("string"),
+			"#kind": string_type,
+			"#expose": string_type,
 			"params": cue("#ServiceParams"),
 			"workload": {
 				"resource": {
@@ -272,13 +273,13 @@ print(define_component(
 }]'''),
 				},
 				"exposeType": {
-					"type": cue("\"ClusterIP\" | \"NodePort\" | \"LoadBalancer\""),
+					"type": enum_type("ClusterIP", "NodePort", "LoadBalancer"),
 					"default": "ClusterIP",
 					"hidden": True,
 					"description": cue("#\"Specify what kind of Service you want. options: \"ClusterIP\", \"NodePort\", \"LoadBalancer\"\"#"),
 				},
 				"args": {
-					"type": cue("[...string]"),
+					"type": list_type(string_type),
 					"description": "Arguments to the entrypoint",
 				},
 			},
@@ -336,29 +337,29 @@ print(define_component(
 			Doc("exec?"): "+usage=Instructions for assessing container health by executing a command. Either this attribute or the httpGet attribute or the tcpSocket attribute MUST be specified. This attribute is mutually exclusive with both the httpGet attribute and the tcpSocket attribute.",
 			"exec?": {
 				Doc("command"): "+usage=A command to be executed inside the container to assess its health. Each space delimited token of the command is a separate array element. Commands exiting 0 are considered to be successful probes, whilst all other exit codes are considered failures.",
-				"command": cue("[...string]"),
+				"command": list_type(string_type),
 			},
 			Doc("tcpSocket?"): "+usage=Instructions for assessing container health by probing a TCP socket. Either this attribute or the exec attribute or the httpGet attribute MUST be specified. This attribute is mutually exclusive with both the exec attribute and the httpGet attribute.",
 			"tcpSocket?": {
 				Doc("port"): "+usage=The TCP socket within the container that should be probed to assess container health.",
-				"port": cue("int"),
+				"port": int_type,
 			},
 			Doc("initialDelaySeconds"): "+usage=Number of seconds after the container is started before the first probe is initiated.",
-			"initialDelaySeconds": cue("*0 | int"),
+			"initialDelaySeconds": int_type.default(0),
 			Doc("periodSeconds"): "+usage=How often, in seconds, to execute the probe.",
-			"periodSeconds": cue("*10 | int"),
+			"periodSeconds": int_type.default(10),
 			Doc("timeoutSeconds"): "+usage=Number of seconds after which the probe times out.",
-			"timeoutSeconds": cue("*1 | int"),
+			"timeoutSeconds": int_type.default(1),
 			Doc("successThreshold"): "+usage=Minimum consecutive successes for the probe to be considered successful after having failed.",
-			"successThreshold": cue("*1 | int"),
+			"successThreshold": int_type.default(1),
 			Doc("failureThreshold"): "+usage=Number of consecutive failures required to determine the container is not alive (liveness probe) or not ready (readiness probe).",
-			"failureThreshold": cue("*3 | int"),
+			"failureThreshold": int_type.default(3),
 		},
 		"#HTTPGet": {
 			Doc("path"): "+usage=The endpoint, relative to the port, to which the HTTP GET request should be directed.",
-			"path": cue("string"),
+			"path": string_type,
 			Doc("port"): "+usage=The TCP socket within the container to which the HTTP GET request should be directed.",
-			"port": cue("int"),
+			"port": int_type,
 			"httpHeaders?": cue(r'''[...{
 	name:  string
 	value: string
@@ -473,7 +474,7 @@ print(define_component(
 }]'''),
 		# #PodParams are the parameters every workload component shares; the probe and
 		# volumeMounts types differ, so each mixin sets them.
-		"#PodParams": all_of(cue("definition.#Params"), {
+		"#PodParams": all_of(params_schema, {
 			"labels": {
 				"type": cue(r'''{
 	[string]: string
@@ -487,21 +488,21 @@ print(define_component(
 				"description": "Specify the annotations in the workload",
 			},
 			"image": {
-				"type": cue("string"),
+				"type": string_type,
 				"required": True,
 				"short": "i",
 				"description": "Which image would you like to use for your service",
 			},
 			"imagePullPolicy": {
-				"type": cue("\"Always\" | \"Never\" | \"IfNotPresent\""),
+				"type": enum_type("Always", "Never", "IfNotPresent"),
 				"description": "Specify image pull policy for your service",
 			},
 			"imagePullSecrets": {
-				"type": cue("[...string]"),
+				"type": list_type(string_type),
 				"description": "Specify image pull secrets for your service",
 			},
 			"cmd": {
-				"type": cue("[...string]"),
+				"type": list_type(string_type),
 				"description": "Commands to run in the container",
 			},
 			"env": {
@@ -509,11 +510,11 @@ print(define_component(
 				"description": "Define arguments by using environment variables",
 			},
 			"cpu": {
-				"type": cue("string"),
+				"type": string_type,
 				"description": "Number of CPU units for the service, like `0.5` (0.5 CPU core), `1` (1 CPU core)",
 			},
 			"memory": {
-				"type": cue("string"),
+				"type": string_type,
 				"description": "Specifies the attributes of the memory resource required for the container.",
 			},
 			"volumes": {
@@ -528,9 +529,9 @@ print(define_component(
 			},
 		}),
 		# #ServiceParams are what the long-running workloads add.
-		"#ServiceParams": all_of(cue("definition.#Params"), {
+		"#ServiceParams": all_of(params_schema, {
 			"port": {
-				"type": cue("int"),
+				"type": int_type,
 				"hidden": True,
 				"short": "p",
 				"description": "Deprecated field, please use ports instead",
@@ -539,7 +540,7 @@ print(define_component(
 				"description": "Which ports do you want customer traffic sent to, defaults to 80",
 			},
 			"addRevisionLabel": {
-				"type": cue("bool"),
+				"type": bool_type,
 				"default": False,
 				"hidden": True,
 				"description": "If addRevisionLabel is true, the revision label will be added to the underlying pods",
@@ -556,7 +557,7 @@ print(define_component(
 			},
 		}),
 		# #ReplicaHealth is the health of a Deployment or StatefulSet.
-		"#ReplicaHealth": all_of(cue("definition.#Status"), {
+		"#ReplicaHealth": all_of(status_schema, {
 			Let("out"): ctx.output,
 			Let("ready"): cue("[if out.status.readyReplicas != _|_ {out.status.readyReplicas}, 0][0]"),
 			Let("updated"): cue("[if out.status.updatedReplicas != _|_ {out.status.updatedReplicas}, 0][0]"),

@@ -1,7 +1,7 @@
 """vela-addon, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
-from vela_definitions.define import (NULL, Clause, Doc, For, If, Let, all_of, and_, call, context, cue, decl, each, eq,
-                                     ne, not_, or_, param_refs, raw_param)
+from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, bool_type, call, context, cue, decl,
+                                     each, eq, ne, not_, or_, param_refs, raw_param, source_schema, string_type)
 from vela_definitions.roles import define_source
 from vela_definitions.source import KubeList, KubeListParams, KubeListParamsFilter
 
@@ -17,7 +17,7 @@ print(define_source(
 			"kind": "Application",
 		},
 		# A source reporting live status: kept for a minute, and never served stale.
-		Let("LiveStatus"): all_of(cue("definition.#Source"), {
+		Let("LiveStatus"): all_of(source_schema, {
 			"storage": {
 				"storageTTL": "1m",
 				"onStaleFailure": "fail",
@@ -27,10 +27,10 @@ print(define_source(
 	with_=[cue("LiveStatus")],
 	description="Whether a KubeVela addon is installed and running, and the name and namespace of the Application it built - chain into vela-app for the detail.",
 	schema={
-		"installed": cue("bool"),
-		"running": cue("bool"),
-		"app": cue("string"),
-		"namespace": cue("string"),
+		"installed": bool_type,
+		"running": bool_type,
+		"app": string_type,
+		"namespace": string_type,
 	},
 	params=decl({
 		"name": string().describe("Name of the addon, as `vela addon list` reports it"),

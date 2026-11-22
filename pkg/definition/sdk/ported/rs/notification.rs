@@ -11,12 +11,12 @@ pub fn notification() -> String {
 			// #SecretRef names a key of a Secret in the step's namespace.
 			"#SecretRef" => obj! {
 				Doc("name") => "+usage=name is the name of the secret",
-				"name" => cue("string"),
+				"name" => string_type(),
 				Doc("key") => "+usage=key is the key in the secret",
-				"key" => cue("string"),
+				"key" => string_type(),
 			},
 			// #Duration is a Go duration string, which the http provider bounds when the step runs.
-			"#Duration" => cue("string & =~\"^(([0-9]+(\\\\.[0-9]*)?|\\\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+$\""),
+			"#Duration" => all!(string_type(), cue("=~\"^(([0-9]+(\\\\.[0-9]*)?|\\\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+$\"")),
 			// #NotifyURL is a webhook URL given as is or read from a Secret.
 			"#NotifyURL" => cue(r#"close({
 	// +usage=the url address content in string
@@ -77,20 +77,20 @@ pub fn notification() -> String {
 				},
 			},
 			Let("slackText") => obj! {
-				"type" => cue("string"),
-				"text" => cue("string"),
-				"emoji?" => cue("bool"),
-				"verbatim?" => cue("bool"),
+				"type" => string_type(),
+				"text" => string_type(),
+				"emoji?" => bool_type(),
+				"verbatim?" => bool_type(),
 			},
 			Let("slackOption") => obj! {
 				"text" => cue("slackText"),
-				"value" => cue("string"),
+				"value" => string_type(),
 				"description?" => cue("slackText"),
-				"url?" => cue("string"),
+				"url?" => string_type(),
 			},
 			Let("slackBlock") => obj! {
-				"type" => cue("string"),
-				"block_id?" => cue("string"),
+				"type" => string_type(),
+				"block_id?" => string_type(),
 				"elements?" => cue(r#"[...{
 	type:       string
 	action_id?: string

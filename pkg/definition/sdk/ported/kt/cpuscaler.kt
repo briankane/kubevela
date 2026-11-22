@@ -8,24 +8,24 @@ fun cpuscaler(): String = defineTrait(
 	name = "cpuscaler",
 	helpers = obj(
 		// The replica bounds and scale target every HorizontalPodAutoscaler trait takes.
-		"#ScaleParams" to all(cue("definition.#Params"), obj(
+		"#ScaleParams" to all(paramsSchema, obj(
 			"min" to obj(
-				"type" to cue("int"),
+				"type" to intType,
 				"default" to 1,
 				"description" to "Specify the minimal number of replicas to which the autoscaler can scale down",
 			),
 			"max" to obj(
-				"type" to cue("int"),
+				"type" to intType,
 				"default" to 10,
 				"description" to "Specify the maximum number of of replicas to which the autoscaler can scale up",
 			),
 			"targetAPIVersion" to obj(
-				"type" to cue("string"),
+				"type" to stringType,
 				"default" to "apps/v1",
 				"description" to "Specify the apiVersion of scale target",
 			),
 			"targetKind" to obj(
-				"type" to cue("string"),
+				"type" to stringType,
 				"default" to "Deployment",
 				"description" to "Specify the kind of scale target",
 			),
@@ -42,7 +42,7 @@ fun cpuscaler(): String = defineTrait(
 	maxReplicas: #params.max.value
 	...
 }"""),
-		Let("Autoscaler") to all(cue("definition.#Trait"), obj(
+		Let("Autoscaler") to all(traitSchema, obj(
 			"appliesTo" to arr(
 				"deployments.apps",
 				"statefulsets.apps",

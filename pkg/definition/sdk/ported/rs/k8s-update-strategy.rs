@@ -8,9 +8,9 @@ pub fn k8s_update_strategy() -> String {
 		helpers: Some(obj! {
 			// The rolling update bounds, each defaulted when left out.
 			"#Rolling" => obj! {
-				"maxSurge" => cue("*\"25%\" | string"),
-				"maxUnavailable" => cue("*\"25%\" | string"),
-				"partition" => cue("*0 | int"),
+				"maxSurge" => string_type().default("25%"),
+				"maxUnavailable" => string_type().default("25%"),
+				"partition" => int_type().default(0),
 			},
 		}.into_value()),
 		more: obj! {

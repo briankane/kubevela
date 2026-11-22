@@ -35,7 +35,7 @@ pub fn restart_workflow() -> String {
 				}),
 			},
 			// The annotation value the script sets, in VALUE.
-			"_script" => cue("string"),
+			"_script" => string_type(),
 			If(p("at").is_set()) => obj! {
 				// A fixed timestamp, as given.
 				"_script" => cue(r#""""

@@ -7,24 +7,24 @@ pub fn hpa() -> String {
 		name: "hpa",
 		helpers: Some(obj! {
 			// The replica bounds and scale target every HorizontalPodAutoscaler trait takes.
-			"#ScaleParams" => all!(cue("definition.#Params"), obj! {
+			"#ScaleParams" => all!(params_schema(), obj! {
 				"min" => obj! {
-					"type" => cue("int"),
+					"type" => int_type(),
 					"default" => 1,
 					"description" => "Specify the minimal number of replicas to which the autoscaler can scale down",
 				},
 				"max" => obj! {
-					"type" => cue("int"),
+					"type" => int_type(),
 					"default" => 10,
 					"description" => "Specify the maximum number of of replicas to which the autoscaler can scale up",
 				},
 				"targetAPIVersion" => obj! {
-					"type" => cue("string"),
+					"type" => string_type(),
 					"default" => "apps/v1",
 					"description" => "Specify the apiVersion of scale target",
 				},
 				"targetKind" => obj! {
-					"type" => cue("string"),
+					"type" => string_type(),
 					"default" => "Deployment",
 					"description" => "Specify the kind of scale target",
 				},
@@ -43,7 +43,7 @@ pub fn hpa() -> String {
 }"#),
 			// A metric target: a percentage of the request, or a direct value.
 			"#Target" => obj! {
-				"#type" => cue("\"Utilization\" | \"AverageValue\""),
+				"#type" => enum_type!("Utilization", "AverageValue"),
 				"#value" => cue("_"),
 				"type" => cue("#type"),
 				If(eq(cue("#type"), "Utilization")) => obj! {
@@ -53,7 +53,7 @@ pub fn hpa() -> String {
 					"averageValue" => cue("#value"),
 				},
 			},
-			Let("Autoscaler") => all!(cue("definition.#Trait"), obj! {
+			Let("Autoscaler") => all!(trait_schema(), obj! {
 				"appliesTo" => arr![
 					"deployments.apps",
 					"statefulsets.apps",

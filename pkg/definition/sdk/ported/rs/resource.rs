@@ -8,9 +8,14 @@ pub fn resource() -> String {
 		helpers: Some(obj! {
 			// A trait patching the pod template of the common pod-owning workloads, which
 			// restarts their pods.
-			Let("PodTrait") => all!(cue("definition.#Trait"), obj! {
+			Let("PodTrait") => all!(trait_schema(), obj! {
 				"podDisruptive" => true,
-				"appliesTo" => cue("*[\"deployments.apps\", \"statefulsets.apps\", \"daemonsets.apps\", \"jobs.batch\"] | [...string]"),
+				"appliesTo" => list_type(string_type()).default(arr![
+					"deployments.apps",
+					"statefulsets.apps",
+					"daemonsets.apps",
+					"jobs.batch",
+				]),
 			}),
 			"#Quantity" => cue("=~\"^([1-9][0-9]{0,63})(E|P|T|G|M|K|Ei|Pi|Ti|Gi|Mi|Ki)$\""),
 		}.into_value()),

@@ -29,19 +29,24 @@ func Lifecycle() ([]byte, error) {
 		Helpers: sdk.Obj{
 			// A trait patching the pod template of the common pod-owning workloads, which
 			// restarts their pods.
-			{sdk.Let("PodTrait"), sdk.All(sdk.Raw("definition.#Trait"), sdk.Obj{
+			{sdk.Let("PodTrait"), sdk.All(sdk.TraitSchema, sdk.Obj{
 				{"podDisruptive", true},
-				{"appliesTo", sdk.Raw("*[\"deployments.apps\", \"statefulsets.apps\", \"daemonsets.apps\", \"jobs.batch\"] | [...string]")},
+				{"appliesTo", sdk.ListType(sdk.StringType).Default(sdk.Arr{
+					"deployments.apps",
+					"statefulsets.apps",
+					"daemonsets.apps",
+					"jobs.batch",
+				})},
 			})},
-			{"#Port", sdk.Raw("int & >=1 & <=65535")},
+			{"#Port", sdk.All(sdk.IntType, sdk.Raw(">=1"), sdk.Raw("<=65535"))},
 			{"#LifeCycleHandler", sdk.Obj{
 				{"exec?", sdk.Obj{
-					{"command", sdk.Raw("[...string]")},
+					{"command", sdk.ListType(sdk.StringType)},
 				}},
 				{"httpGet?", sdk.Obj{
-					{"path?", sdk.Raw("string")},
+					{"path?", sdk.StringType},
 					{"port", sdk.Raw("#Port")},
-					{"host?", sdk.Raw("string")},
+					{"host?", sdk.StringType},
 					{"scheme", sdk.Raw("*\"HTTP\" | \"HTTPS\"")},
 					{"httpHeaders?", sdk.Raw(`[...{
 	name:  string
@@ -50,7 +55,7 @@ func Lifecycle() ([]byte, error) {
 				}},
 				{"tcpSocket?", sdk.Obj{
 					{"port", sdk.Raw("#Port")},
-					{"host?", sdk.Raw("string")},
+					{"host?", sdk.StringType},
 				}},
 			}},
 		},

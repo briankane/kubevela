@@ -42,10 +42,10 @@ func CheckMetrics() ([]byte, error) {
 		Run: sdk.Obj{
 			{"check", sdk.Call(sdk.MetricsPromCheck, sdk.MetricsPromCheckParams{
 				Query:          sdk.As[string](sdk.P("query")),
-				MetricEndpoint: sdk.As[string](sdk.Raw("[if params.metricEndpoint.value != _|_ {params.metricEndpoint.value}, \"http://prometheus-server.o11y-system.svc:9090\"][0]")),
+				MetricEndpoint: sdk.As[string](sdk.OrElse(sdk.P("metricEndpoint"), "http://prometheus-server.o11y-system.svc:9090")),
 				Condition:      sdk.As[string](sdk.P("condition")),
-				Duration:       sdk.As[string](sdk.Raw("[if params.duration.value != _|_ {params.duration.value}, \"5m\"][0]")),
-				FailDuration:   sdk.As[string](sdk.Raw("[if params.failDuration.value != _|_ {params.failDuration.value}, \"2m\"][0]")),
+				Duration:       sdk.As[string](sdk.OrElse(sdk.P("duration"), "5m")),
+				FailDuration:   sdk.As[string](sdk.OrElse(sdk.P("failDuration"), "2m")),
 			})},
 			{"fail", sdk.Obj{
 				{sdk.If(sdk.Raw("check.$returns.failed").IsSet()), sdk.Obj{

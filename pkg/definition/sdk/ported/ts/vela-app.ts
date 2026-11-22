@@ -1,5 +1,5 @@
 // vela-app, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
+import { all, and, boolType, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, listType, ne, not, or, paramRefs, rawParam, sourceSchema, stringType, t } from "../../ts/typed";
 import { defineSource } from "../../ts/roles";
 import { kube } from "../../ts/source";
 
@@ -30,7 +30,7 @@ console.log(defineSource({
 			out: cue("[if (*#service.cluster | \"\") != \"\" {*#service.cluster | \"\"}, \"local\"][0]"),
 		},
 		// A source reporting live status: kept for a minute, and never served stale.
-		[Let("LiveStatus")]: all(cue("definition.#Source"), {
+		[Let("LiveStatus")]: all(sourceSchema, {
 			storage: {
 				storageTTL: "1m",
 				onStaleFailure: "fail",
@@ -40,21 +40,21 @@ console.log(defineSource({
 	with: [cue("LiveStatus")],
 	description: "The status of another KubeVela Application - phase, overall health, workflow state, and per-component status broken down by the cluster each is placed in. Status only; never its spec.",
 	schema: {
-		name: cue("string"),
-		namespace: cue("string"),
-		phase: cue("string"),
-		healthy: cue("bool"),
-		"revision?": cue("string"),
+		name: stringType,
+		namespace: stringType,
+		phase: stringType,
+		healthy: boolType,
+		"revision?": stringType,
 		"workflow?": {
-			mode: cue("string"),
-			phase: cue("string"),
-			suspend: cue("bool"),
-			terminated: cue("bool"),
-			finished: cue("bool"),
-			message: cue("string"),
+			mode: stringType,
+			phase: stringType,
+			suspend: boolType,
+			terminated: boolType,
+			finished: boolType,
+			message: stringType,
 		},
-		components: cue("[...string]"),
-		clusters: cue("[...string]"),
+		components: listType(stringType),
+		clusters: listType(stringType),
 		services: cue(String.raw`{
 	[string]: {
 		healthy: bool

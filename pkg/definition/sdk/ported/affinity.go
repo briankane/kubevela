@@ -40,9 +40,9 @@ func Affinity() ([]byte, error) {
 			}},
 			{"#PodAffinityTerm", sdk.Obj{
 				{"labelSelector?", sdk.Raw("#LabelSelector")},
-				{"namespace?", sdk.Raw("string")},
-				{"namespaces?", sdk.Raw("[...string]")},
-				{"topologyKey", sdk.Raw("string")},
+				{"namespace?", sdk.StringType},
+				{"namespaces?", sdk.ListType(sdk.StringType)},
+				{"topologyKey", sdk.StringType},
 				{"namespaceSelector?", sdk.Raw("#LabelSelector")},
 			}},
 			// Pod affinity or anti-affinity rules, as the trait takes them.
@@ -54,9 +54,9 @@ func Affinity() ([]byte, error) {
 }]`)},
 			}},
 			{"#NodeSelectorReq", sdk.Obj{
-				{"key", sdk.Raw("string")},
+				{"key", sdk.StringType},
 				{"operator", sdk.Raw("*\"In\" | \"NotIn\" | \"Exists\" | \"DoesNotExist\" | \"Gt\" | \"Lt\"")},
-				{"values?", sdk.Raw("[...string]")},
+				{"values?", sdk.ListType(sdk.StringType)},
 			}},
 			{"#NodeSelectorTerm", sdk.Obj{
 				{"matchExpressions?", sdk.Raw("[...#NodeSelectorReq]")},
@@ -71,8 +71,8 @@ func Affinity() ([]byte, error) {
 			// Namespace helpers are k8s-objects named *-ns / *-namespace (addon
 			// convention). A webservice named backend-ns is not skipped. raw is skipped.
 			{"#SkipScheduling", sdk.Obj{
-				{"name", sdk.Raw("string")},
-				{"type", sdk.Raw("string")},
+				{"name", sdk.StringType},
+				{"type", sdk.StringType},
 				{"skip", sdk.Or(sdk.Eq(sdk.Raw("type"), "raw"), sdk.And(sdk.Eq(sdk.Raw("type"), "k8s-objects"), sdk.Or(sdk.Raw("strings.HasSuffix(name, \"-ns\")"), sdk.Raw("strings.HasSuffix(name, \"-namespace\")"))))},
 			}},
 			// The pod affinity rules in Kubernetes' spelling.

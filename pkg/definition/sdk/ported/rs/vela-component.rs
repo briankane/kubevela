@@ -28,7 +28,7 @@ pub fn vela_component() -> String {
 				"out" => cue("[if (*#service.cluster | \"\") != \"\" {*#service.cluster | \"\"}, \"local\"][0]"),
 			},
 			// A source reporting live status: kept for a minute, and never served stale.
-			Let("LiveStatus") => all!(cue("definition.#Source"), obj! {
+			Let("LiveStatus") => all!(source_schema(), obj! {
 				"storage" => obj! {
 					"storageTTL" => "1m",
 					"onStaleFailure" => "fail",
@@ -38,15 +38,15 @@ pub fn vela_component() -> String {
 		with: vec![cue("LiveStatus").into_value()],
 		description: "The status of one placement of one component of a KubeVela Application - health, message, details and traits keyed by type, the first of each type where a component carries more than one. Status only; never its spec.".into(),
 		schema: obj! {
-			"name" => cue("string"),
-			"healthy" => cue("bool"),
-			"workloadHealthy" => cue("bool"),
-			"message" => cue("string"),
+			"name" => string_type(),
+			"healthy" => bool_type(),
+			"workloadHealthy" => bool_type(),
+			"message" => string_type(),
 			"details" => cue(r#"{
 	[string]: string
 }"#),
-			"cluster" => cue("string"),
-			"namespace" => cue("string"),
+			"cluster" => string_type(),
+			"namespace" => string_type(),
 			"traits" => cue(r#"{
 	[string]: {
 		healthy: bool

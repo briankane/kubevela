@@ -1,5 +1,5 @@
 // vela-config, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, stringType, t } from "../../ts/typed";
 import { defineSource } from "../../ts/roles";
 
 const p = paramRefs();
@@ -13,14 +13,14 @@ console.log(defineSource({
 		[Doc("properties")]: "+sensitive",
 		properties: cue("_"),
 		template: {
-			name: cue("string"),
-			"namespace?": cue("string"),
+			name: stringType,
+			"namespace?": stringType,
 		},
 		output: {
-			apiVersion: cue("string"),
-			kind: cue("string"),
-			name: cue("string"),
-			"namespace?": cue("string"),
+			apiVersion: stringType,
+			kind: stringType,
+			name: stringType,
+			"namespace?": stringType,
 		},
 		outputs: cue(String.raw`{
 	[string]: {

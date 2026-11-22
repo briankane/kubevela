@@ -10,9 +10,9 @@ fun httpGet(): String = defineSource(
 	helpers = obj(
 		// Text decoded as JSON or YAML when it is marked as such, and kept as a string otherwise.
 		"#Decoded" to obj(
-			"#text" to cue("string"),
-			"#json" to cue("bool"),
-			"#yaml" to cue("bool"),
+			"#text" to stringType,
+			"#json" to boolType,
+			"#yaml" to boolType,
 			"out" to cue("""[
 	if #json {json.Unmarshal(#text)},
 	if #yaml {yaml.Unmarshal(#text)},
@@ -23,7 +23,7 @@ fun httpGet(): String = defineSource(
 	description = "GETs a URL. The response is parsed when Content-Type says JSON or YAML; a non-2xx fails the source rather than becoming its value.",
 	schema = obj(
 		"content" to cue("_"),
-		"statusCode" to cue("int"),
+		"statusCode" to intType,
 	),
 	storage = obj(
 		"storageTTL" to "5m",

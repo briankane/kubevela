@@ -8,21 +8,21 @@ fun createConfig(): String = defineWorkflowStep(
 	name = "create-config",
 	imports = listOf("vela/config"),
 	helpers = obj(
-		"#ConfigName" to all(cue("definition.#Parameter"), obj(
-			"type" to cue("string"),
+		"#ConfigName" to all(parameterSchema, obj(
+			"type" to stringType,
 			"required" to true,
 			"description" to "Specify the name of the config.",
 		)),
 		// A default read from the context is not concrete when the schema is
 		// published, so required keeps the parameter listed as required there.
-		"#ConfigNamespace" to all(cue("definition.#Parameter"), obj(
-			"type" to cue("string"),
+		"#ConfigNamespace" to all(parameterSchema, obj(
+			"type" to stringType,
 			"default" to ctx["namespace"],
 			"required" to true,
 			"description" to "Specify the namespace of the config.",
 		)),
 		// The parameters naming one config.
-		"#ConfigParams" to all(cue("definition.#Params"), obj(
+		"#ConfigParams" to all(paramsSchema, obj(
 			"name" to cue("#ConfigName"),
 			"namespace" to cue("#ConfigNamespace"),
 		)),
@@ -33,7 +33,7 @@ fun createConfig(): String = defineWorkflowStep(
 	namespace: #params.namespace.value
 	...
 }"""),
-		Let("ConfigStep") to all(cue("definition.#WorkflowStep"), obj(
+		Let("ConfigStep") to all(workflowStepSchema, obj(
 			"category" to "Config Management",
 		)),
 	),
@@ -41,7 +41,7 @@ fun createConfig(): String = defineWorkflowStep(
 	description = "Create or update a config: a Config the Config controller renders into its Secret, written through the application and garbage-collected with it (a legacy Secret where the cluster does not serve the Config kind)",
 	params = all(cue("#ConfigParams"), obj(
 		"template" to obj(
-			"type" to cue("string"),
+			"type" to stringType,
 			"description" to "Specify the template of the config.",
 		),
 		"config" to obj(

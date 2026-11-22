@@ -30,8 +30,8 @@ func Helmchart() ([]byte, error) {
 		More: sdk.Obj{
 			// The release name and namespace default independently.
 			{sdk.Let("rel"), sdk.Obj{
-				{"name", sdk.Raw("*context.name | string")},
-				{"namespace", sdk.Raw("*context.namespace | string")},
+				{"name", sdk.StringType.Default(ctx.Get("name"))},
+				{"namespace", sdk.StringType.Default(ctx.Get("namespace"))},
 				{sdk.If(sdk.P("release").IsSet()), sdk.Obj{
 					{sdk.If(sdk.P("release").Get("name").IsSet()), sdk.Obj{
 						{"name", sdk.P("release").Get("name")},
@@ -266,7 +266,7 @@ func Helmchart() ([]byte, error) {
 		// Healthy when every healthStatus criterion holds: the first output of the
 		// kind (and name, if given) carries the condition with the expected status.
 		Status: sdk.Obj{
-			{sdk.Let("criteria"), sdk.Raw("[if params.healthStatus.value != _|_ {params.healthStatus.value}, []][0]")},
+			{sdk.Let("criteria"), sdk.OrElse(sdk.P("healthStatus"), sdk.Arr{})},
 			{sdk.Let("failed"), sdk.Raw(`[for c in criteria
 	let name = [if c.resource.name != _|_ {c.resource.name}, ""][0]
 	let want = [if c.condition.status != _|_ {c.condition.status}, "True"][0]

@@ -12,14 +12,14 @@ fun velaConfig(): String = defineSource(
 		Doc("properties") to "+sensitive",
 		"properties" to cue("_"),
 		"template" to obj(
-			"name" to cue("string"),
-			"namespace?" to cue("string"),
+			"name" to stringType,
+			"namespace?" to stringType,
 		),
 		"output" to obj(
-			"apiVersion" to cue("string"),
-			"kind" to cue("string"),
-			"name" to cue("string"),
-			"namespace?" to cue("string"),
+			"apiVersion" to stringType,
+			"kind" to stringType,
+			"name" to stringType,
+			"namespace?" to stringType,
 		),
 		"outputs" to cue("""{
 	[string]: {

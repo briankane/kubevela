@@ -8,8 +8,8 @@ pub fn export2secret() -> String {
 		name: "export2secret",
 		imports: vec!["encoding/base64", "encoding/json", "vela/kube"],
 		helpers: Some(obj! {
-			"#ExportCluster" => all!(cue("definition.#Parameter"), obj! {
-				"type" => cue("string"),
+			"#ExportCluster" => all!(parameter_schema(), obj! {
+				"type" => string_type(),
 				"default" => "",
 			}),
 		}.into_value()),
@@ -60,7 +60,7 @@ pub fn export2secret() -> String {
 							"type" => p("type"),
 						},
 						"metadata" => obj! {
-							"namespace" => cue("*context.namespace | string"),
+							"namespace" => string_type().default(ctx().get("namespace")),
 							"name" => p("secretName"),
 							If(p("namespace").is_set()) => obj! {
 								"namespace" => p("namespace"),

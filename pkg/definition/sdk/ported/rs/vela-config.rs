@@ -11,14 +11,14 @@ pub fn vela_config() -> String {
 			Doc("properties") => "+sensitive",
 			"properties" => cue("_"),
 			"template" => obj! {
-				"name" => cue("string"),
-				"namespace?" => cue("string"),
+				"name" => string_type(),
+				"namespace?" => string_type(),
 			},
 			"output" => obj! {
-				"apiVersion" => cue("string"),
-				"kind" => cue("string"),
-				"name" => cue("string"),
-				"namespace?" => cue("string"),
+				"apiVersion" => string_type(),
+				"kind" => string_type(),
+				"name" => string_type(),
+				"namespace?" => string_type(),
 			},
 			"outputs" => cue(r#"{
 	[string]: {

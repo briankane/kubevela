@@ -1,5 +1,5 @@
 // task, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, intType, Let, listType, ne, not, or, paramRefs, rawParam, stringType, t } from "../../ts/typed";
 import { defineComponent } from "../../ts/roles";
 
 const p = paramRefs();
@@ -12,14 +12,14 @@ console.log(defineComponent({
 			[Doc("exec?")]: "+usage=Instructions for assessing container health by executing a command. Either this attribute or the httpGet attribute or the tcpSocket attribute MUST be specified. This attribute is mutually exclusive with both the httpGet attribute and the tcpSocket attribute.",
 			"exec?": {
 				[Doc("command")]: "+usage=A command to be executed inside the container to assess its health. Each space delimited token of the command is a separate array element. Commands exiting 0 are considered to be successful probes, whilst all other exit codes are considered failures.",
-				command: cue("[...string]"),
+				command: listType(stringType),
 			},
 			[Doc("httpGet?")]: "+usage=Instructions for assessing container health by executing an HTTP GET request. Either this attribute or the exec attribute or the tcpSocket attribute MUST be specified. This attribute is mutually exclusive with both the exec attribute and the tcpSocket attribute.",
 			"httpGet?": {
 				[Doc("path")]: "+usage=The endpoint, relative to the port, to which the HTTP GET request should be directed.",
-				path: cue("string"),
+				path: stringType,
 				[Doc("port")]: "+usage=The TCP socket within the container to which the HTTP GET request should be directed.",
-				port: cue("int"),
+				port: intType,
 				"httpHeaders?": cue(String.raw`[...{
 	name:  string
 	value: string
@@ -28,18 +28,18 @@ console.log(defineComponent({
 			[Doc("tcpSocket?")]: "+usage=Instructions for assessing container health by probing a TCP socket. Either this attribute or the exec attribute or the httpGet attribute MUST be specified. This attribute is mutually exclusive with both the exec attribute and the httpGet attribute.",
 			"tcpSocket?": {
 				[Doc("port")]: "+usage=The TCP socket within the container that should be probed to assess container health.",
-				port: cue("int"),
+				port: intType,
 			},
 			[Doc("initialDelaySeconds")]: "+usage=Number of seconds after the container is started before the first probe is initiated.",
-			initialDelaySeconds: cue("*0 | int"),
+			initialDelaySeconds: intType.default(0),
 			[Doc("periodSeconds")]: "+usage=How often, in seconds, to execute the probe.",
-			periodSeconds: cue("*10 | int"),
+			periodSeconds: intType.default(10),
 			[Doc("timeoutSeconds")]: "+usage=Number of seconds after which the probe times out.",
-			timeoutSeconds: cue("*1 | int"),
+			timeoutSeconds: intType.default(1),
 			[Doc("successThreshold")]: "+usage=Minimum consecutive successes for the probe to be considered successful after having failed.",
-			successThreshold: cue("*1 | int"),
+			successThreshold: intType.default(1),
 			[Doc("failureThreshold")]: "+usage=Number of consecutive failures required to determine the container is not alive (liveness probe) or not ready (readiness probe).",
-			failureThreshold: cue("*3 | int"),
+			failureThreshold: intType.default(3),
 		},
 	},
 	description: "Describes jobs that run code or a script to completion.",

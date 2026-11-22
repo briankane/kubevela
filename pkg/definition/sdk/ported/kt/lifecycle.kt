@@ -9,19 +9,24 @@ fun lifecycle(): String = defineTrait(
 	helpers = obj(
 		// A trait patching the pod template of the common pod-owning workloads, which
 		// restarts their pods.
-		Let("PodTrait") to all(cue("definition.#Trait"), obj(
+		Let("PodTrait") to all(traitSchema, obj(
 			"podDisruptive" to true,
-			"appliesTo" to cue("*[\"deployments.apps\", \"statefulsets.apps\", \"daemonsets.apps\", \"jobs.batch\"] | [...string]"),
+			"appliesTo" to listType(stringType).default(arr(
+				"deployments.apps",
+				"statefulsets.apps",
+				"daemonsets.apps",
+				"jobs.batch",
+			)),
 		)),
-		"#Port" to cue("int & >=1 & <=65535"),
+		"#Port" to all(intType, cue(">=1"), cue("<=65535")),
 		"#LifeCycleHandler" to obj(
 			"exec?" to obj(
-				"command" to cue("[...string]"),
+				"command" to listType(stringType),
 			),
 			"httpGet?" to obj(
-				"path?" to cue("string"),
+				"path?" to stringType,
 				"port" to cue("#Port"),
-				"host?" to cue("string"),
+				"host?" to stringType,
 				"scheme" to cue("*\"HTTP\" | \"HTTPS\""),
 				"httpHeaders?" to cue("""[...{
 	name:  string
@@ -30,7 +35,7 @@ fun lifecycle(): String = defineTrait(
 			),
 			"tcpSocket?" to obj(
 				"port" to cue("#Port"),
-				"host?" to cue("string"),
+				"host?" to stringType,
 			),
 		),
 	),

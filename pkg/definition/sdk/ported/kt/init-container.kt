@@ -10,28 +10,33 @@ fun initContainer(): String = defineTrait(
 	helpers = obj(
 		// A trait patching the pod template of the common pod-owning workloads, which
 		// restarts their pods.
-		Let("PodTrait") to all(cue("definition.#Trait"), obj(
+		Let("PodTrait") to all(traitSchema, obj(
 			"podDisruptive" to true,
-			"appliesTo" to cue("*[\"deployments.apps\", \"statefulsets.apps\", \"daemonsets.apps\", \"jobs.batch\"] | [...string]"),
+			"appliesTo" to listType(stringType).default(arr(
+				"deployments.apps",
+				"statefulsets.apps",
+				"daemonsets.apps",
+				"jobs.batch",
+			)),
 		)),
 		"#SecretKeyRef" to obj(
 			Doc("name") to "+usage=The name of the secret in the pod's namespace to select from",
-			"name" to cue("string"),
+			"name" to stringType,
 			Doc("key") to "+usage=The key of the secret to select from. Must be a valid secret key",
-			"key" to cue("string"),
+			"key" to stringType,
 		),
 		"#ConfigMapKeyRef" to obj(
 			Doc("name") to "+usage=The name of the config map in the pod's namespace to select from",
-			"name" to cue("string"),
+			"name" to stringType,
 			Doc("key") to "+usage=The key of the config map to select from. Must be a valid secret key",
-			"key" to cue("string"),
+			"key" to stringType,
 		),
 		// One environment variable; open, so a trait can add sources of its own.
 		Let("EnvVar") to obj(
 			Doc("name") to "+usage=Environment variable name",
-			"name" to cue("string"),
+			"name" to stringType,
 			Doc("value?") to "+usage=The value of the environment variable",
-			"value?" to cue("string"),
+			"value?" to stringType,
 			Doc("valueFrom?") to "+usage=Specifies a source the value of this var should come from",
 			"valueFrom?" to obj(
 				Doc("secretKeyRef?") to "+usage=Selects a key of a secret in the pod's namespace",
@@ -42,23 +47,23 @@ fun initContainer(): String = defineTrait(
 		),
 		// A trait adding a container of its own to the pod, called a #kind container.
 		Let("AddsContainer") to all(cue("PodTrait"), obj(
-			"#kind" to cue("string"),
+			"#kind" to stringType,
 			"params" to obj(
 				"name" to obj(
-					"type" to cue("string"),
+					"type" to stringType,
 					"required" to true,
 					"description" to cue("\"Specify the name of \\(#kind) container\""),
 				),
 				"image" to obj(
-					"type" to cue("string"),
+					"type" to stringType,
 					"required" to true,
 					"description" to cue("\"Specify the image of \\(#kind) container\""),
 				),
 				"cmd" to obj(
-					"type" to cue("[...string]"),
+					"type" to listType(stringType),
 				),
 				"args" to obj(
-					"type" to cue("[...string]"),
+					"type" to listType(stringType),
 				),
 				"env" to obj(
 					"type" to cue("[...EnvVar]"),

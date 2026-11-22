@@ -12,12 +12,12 @@ fun notification(): String = defineWorkflowStep(
 		// #SecretRef names a key of a Secret in the step's namespace.
 		"#SecretRef" to obj(
 			Doc("name") to "+usage=name is the name of the secret",
-			"name" to cue("string"),
+			"name" to stringType,
 			Doc("key") to "+usage=key is the key in the secret",
-			"key" to cue("string"),
+			"key" to stringType,
 		),
 		// #Duration is a Go duration string, which the http provider bounds when the step runs.
-		"#Duration" to cue("string & =~\"^(([0-9]+(\\\\.[0-9]*)?|\\\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+\$\""),
+		"#Duration" to all(stringType, cue("=~\"^(([0-9]+(\\\\.[0-9]*)?|\\\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+\$\"")),
 		// #NotifyURL is a webhook URL given as is or read from a Secret.
 		"#NotifyURL" to cue("""close({
 	// +usage=the url address content in string
@@ -74,20 +74,20 @@ fun notification(): String = defineWorkflowStep(
 			),
 		),
 		Let("slackText") to obj(
-			"type" to cue("string"),
-			"text" to cue("string"),
-			"emoji?" to cue("bool"),
-			"verbatim?" to cue("bool"),
+			"type" to stringType,
+			"text" to stringType,
+			"emoji?" to boolType,
+			"verbatim?" to boolType,
 		),
 		Let("slackOption") to obj(
 			"text" to cue("slackText"),
-			"value" to cue("string"),
+			"value" to stringType,
 			"description?" to cue("slackText"),
-			"url?" to cue("string"),
+			"url?" to stringType,
 		),
 		Let("slackBlock") to obj(
-			"type" to cue("string"),
-			"block_id?" to cue("string"),
+			"type" to stringType,
+			"block_id?" to stringType,
 			"elements?" to cue("""[...{
 	type:       string
 	action_id?: string

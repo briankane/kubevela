@@ -1,5 +1,5 @@
 // service-account, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, Doc, each, enumType, eq, For, If, Let, listType, ne, not, or, paramRefs, rawParam, stringType, t } from "../../ts/typed";
 import { defineTrait } from "../../ts/roles";
 
 const p = paramRefs();
@@ -11,22 +11,22 @@ console.log(defineTrait({
 		// What one RBAC rule allows.
 		"#Privileges": {
 			[Doc("verbs")]: "+usage=Specify the verbs to be allowed for the resource",
-			verbs: cue("[...string]"),
+			verbs: listType(stringType),
 			[Doc("apiGroups?")]: "+usage=Specify the apiGroups of the resource",
-			"apiGroups?": cue("[...string]"),
+			"apiGroups?": listType(stringType),
 			[Doc("resources?")]: "+usage=Specify the resources to be allowed",
-			"resources?": cue("[...string]"),
+			"resources?": listType(stringType),
 			[Doc("resourceNames?")]: "+usage=Specify the resourceNames to be allowed",
-			"resourceNames?": cue("[...string]"),
+			"resourceNames?": listType(stringType),
 			[Doc("nonResourceURLs?")]: "+usage=Specify the resource url to be allowed",
-			"nonResourceURLs?": cue("[...string]"),
+			"nonResourceURLs?": listType(stringType),
 			[Doc("scope")]: "+usage=Specify the scope of the privileges, default to be namespace scope",
 			scope: cue("*\"namespace\" | \"cluster\""),
 		},
 		// A Role or ClusterRole granting the privileges given.
 		"#Role": {
-			"#kind": cue("\"Role\" | \"ClusterRole\""),
-			"#name": cue("string"),
+			"#kind": enumType("Role", "ClusterRole"),
+			"#name": stringType,
 			"#privileges": cue("[...#Privileges]"),
 			apiVersion: "rbac.authorization.k8s.io/v1",
 			kind: cue("#kind"),
@@ -53,9 +53,9 @@ console.log(defineTrait({
 		},
 		// A RoleBinding or ClusterRoleBinding of the role of the same name to the ServiceAccount.
 		"#Binding": {
-			"#kind": cue("\"Role\" | \"ClusterRole\""),
-			"#name": cue("string"),
-			"#account": cue("string"),
+			"#kind": enumType("Role", "ClusterRole"),
+			"#name": stringType,
+			"#account": stringType,
 			apiVersion: "rbac.authorization.k8s.io/v1",
 			kind: cue("#kind + \"Binding\""),
 			metadata: {

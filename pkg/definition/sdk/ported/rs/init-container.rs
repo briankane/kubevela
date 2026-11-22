@@ -9,28 +9,33 @@ pub fn init_container() -> String {
 		helpers: Some(obj! {
 			// A trait patching the pod template of the common pod-owning workloads, which
 			// restarts their pods.
-			Let("PodTrait") => all!(cue("definition.#Trait"), obj! {
+			Let("PodTrait") => all!(trait_schema(), obj! {
 				"podDisruptive" => true,
-				"appliesTo" => cue("*[\"deployments.apps\", \"statefulsets.apps\", \"daemonsets.apps\", \"jobs.batch\"] | [...string]"),
+				"appliesTo" => list_type(string_type()).default(arr![
+					"deployments.apps",
+					"statefulsets.apps",
+					"daemonsets.apps",
+					"jobs.batch",
+				]),
 			}),
 			"#SecretKeyRef" => obj! {
 				Doc("name") => "+usage=The name of the secret in the pod's namespace to select from",
-				"name" => cue("string"),
+				"name" => string_type(),
 				Doc("key") => "+usage=The key of the secret to select from. Must be a valid secret key",
-				"key" => cue("string"),
+				"key" => string_type(),
 			},
 			"#ConfigMapKeyRef" => obj! {
 				Doc("name") => "+usage=The name of the config map in the pod's namespace to select from",
-				"name" => cue("string"),
+				"name" => string_type(),
 				Doc("key") => "+usage=The key of the config map to select from. Must be a valid secret key",
-				"key" => cue("string"),
+				"key" => string_type(),
 			},
 			// One environment variable; open, so a trait can add sources of its own.
 			Let("EnvVar") => obj! {
 				Doc("name") => "+usage=Environment variable name",
-				"name" => cue("string"),
+				"name" => string_type(),
 				Doc("value?") => "+usage=The value of the environment variable",
-				"value?" => cue("string"),
+				"value?" => string_type(),
 				Doc("valueFrom?") => "+usage=Specifies a source the value of this var should come from",
 				"valueFrom?" => obj! {
 					Doc("secretKeyRef?") => "+usage=Selects a key of a secret in the pod's namespace",
@@ -41,23 +46,23 @@ pub fn init_container() -> String {
 			},
 			// A trait adding a container of its own to the pod, called a #kind container.
 			Let("AddsContainer") => all!(cue("PodTrait"), obj! {
-				"#kind" => cue("string"),
+				"#kind" => string_type(),
 				"params" => obj! {
 					"name" => obj! {
-						"type" => cue("string"),
+						"type" => string_type(),
 						"required" => true,
 						"description" => cue("\"Specify the name of \\(#kind) container\""),
 					},
 					"image" => obj! {
-						"type" => cue("string"),
+						"type" => string_type(),
 						"required" => true,
 						"description" => cue("\"Specify the image of \\(#kind) container\""),
 					},
 					"cmd" => obj! {
-						"type" => cue("[...string]"),
+						"type" => list_type(string_type()),
 					},
 					"args" => obj! {
-						"type" => cue("[...string]"),
+						"type" => list_type(string_type()),
 					},
 					"env" => obj! {
 						"type" => cue("[...EnvVar]"),

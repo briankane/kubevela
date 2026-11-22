@@ -8,21 +8,21 @@ fun deleteConfig(): String = defineWorkflowStep(
 	name = "delete-config",
 	imports = listOf("vela/config"),
 	helpers = obj(
-		"#ConfigName" to all(cue("definition.#Parameter"), obj(
-			"type" to cue("string"),
+		"#ConfigName" to all(parameterSchema, obj(
+			"type" to stringType,
 			"required" to true,
 			"description" to "Specify the name of the config.",
 		)),
 		// A default read from the context is not concrete when the schema is
 		// published, so required keeps the parameter listed as required there.
-		"#ConfigNamespace" to all(cue("definition.#Parameter"), obj(
-			"type" to cue("string"),
+		"#ConfigNamespace" to all(parameterSchema, obj(
+			"type" to stringType,
 			"default" to ctx["namespace"],
 			"required" to true,
 			"description" to "Specify the namespace of the config.",
 		)),
 		// The parameters naming one config.
-		"#ConfigParams" to all(cue("definition.#Params"), obj(
+		"#ConfigParams" to all(paramsSchema, obj(
 			"name" to cue("#ConfigName"),
 			"namespace" to cue("#ConfigNamespace"),
 		)),
@@ -33,7 +33,7 @@ fun deleteConfig(): String = defineWorkflowStep(
 	namespace: #params.namespace.value
 	...
 }"""),
-		Let("ConfigStep") to all(cue("definition.#WorkflowStep"), obj(
+		Let("ConfigStep") to all(workflowStepSchema, obj(
 			"category" to "Config Management",
 		)),
 	),

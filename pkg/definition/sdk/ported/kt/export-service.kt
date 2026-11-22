@@ -20,8 +20,8 @@ fun exportService(): String = defineWorkflowStep(
 	)),
 	run = obj(
 		"meta" to obj(
-			"name" to cue("*context.name | string"),
-			"namespace" to cue("*context.namespace | string"),
+			"name" to stringType.default(ctx["name"]),
+			"namespace" to stringType.default(ctx["namespace"]),
 			If(p("name").isSet()) to obj(
 				"name" to p("name"),
 			),
@@ -66,7 +66,7 @@ fun exportService(): String = defineWorkflowStep(
 			),
 		),
 		"getPlacements" to all(cue("op.#GetPlacementsFromTopologyPolicies"), obj(
-			"policies" to cue("*[] | [...string]"),
+			"policies" to listType(stringType).default(arr()),
 			If(p("topology").isSet()) to obj(
 				"policies" to arr(
 					p("topology"),

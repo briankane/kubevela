@@ -30,13 +30,13 @@ func ListConfig() ([]byte, error) {
 		Helpers: sdk.Obj{
 			// A default read from the context is not concrete when the schema is
 			// published, so required keeps the parameter listed as required there.
-			{"#ConfigNamespace", sdk.All(sdk.Raw("definition.#Parameter"), sdk.Obj{
-				{"type", sdk.Raw("string")},
+			{"#ConfigNamespace", sdk.All(sdk.ParameterSchema, sdk.Obj{
+				{"type", sdk.StringType},
 				{"default", ctx.Get("namespace")},
 				{"required", true},
 				{"description", "Specify the namespace of the config."},
 			})},
-			{sdk.Let("ConfigStep"), sdk.All(sdk.Raw("definition.#WorkflowStep"), sdk.Obj{
+			{sdk.Let("ConfigStep"), sdk.All(sdk.WorkflowStepSchema, sdk.Obj{
 				{"category", "Config Management"},
 			})},
 		},

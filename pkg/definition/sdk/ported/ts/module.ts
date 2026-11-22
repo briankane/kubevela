@@ -1,5 +1,5 @@
 // module, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
+import { all, and, boolType, call, Clause, componentSchema, context, cue, decl, Doc, each, eq, For, If, Let, listType, ne, not, or, paramRefs, rawParam, statusSchema, stringType, t } from "../../ts/typed";
 import { defineComponent } from "../../ts/roles";
 
 const p = paramRefs();
@@ -11,7 +11,7 @@ console.log(defineComponent({
 	helpers: {
 		// #OwnedAppStatus reports the owned Application's health: Ready:<healthy>/<total>
 		// of its components, the shape webservice reports, naming the first failing one.
-		"#OwnedAppStatus": all(cue("definition.#Status"), {
+		"#OwnedAppStatus": all(statusSchema, {
 			[Let("st")]: ctx.output.status,
 			[Let("phase")]: cue("[if st.status != _|_ {st.status}, \"\"][0]"),
 			[Let("services")]: cue("[if st.services != _|_ {st.services}, []][0]"),
@@ -31,16 +31,16 @@ console.log(defineComponent({
 ][0]`),
 		}),
 		"#Placement": {
-			"clusters?": cue("[...string]"),
+			"clusters?": listType(stringType),
 			"clusterLabelSelector?": cue(String.raw`{
 	[string]: string
 }`),
-			"allowEmpty?": cue("bool"),
+			"allowEmpty?": boolType,
 		},
 		// Registry is a component rendering an owned Application. What it renders can
 		// change while the properties stay the same (a new tag, or a tag re-pushed), so
 		// every workflow run applies it again.
-		[Let("Registry")]: all(cue("definition.#Component"), {
+		[Let("Registry")]: all(componentSchema, {
 			annotations: {
 				"definition.oam.dev/redispatch-on-workflow-run": "true",
 			},

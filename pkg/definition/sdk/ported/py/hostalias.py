@@ -1,7 +1,7 @@
 """hostalias, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
-from vela_definitions.define import (NULL, Clause, Doc, For, If, Let, all_of, and_, call, context, cue, decl, each, eq,
-                                     ne, not_, or_, param_refs, raw_param)
+from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, each, eq,
+                                     ne, not_, or_, or_else, param_refs, raw_param)
 from vela_definitions.roles import define_trait
 
 p = param_refs()
@@ -14,7 +14,7 @@ print(define_trait(
 		# each IP appears once, in order: the pod's aliases first, then the trait's, with every hostname listed once.
 		# The patch is checked without context, so its values reach the pod's aliases only through loop variables.
 		Let("aliases"): p.hostAliases,
-		Let("existing"): cue("[if context.output.spec.template.spec.hostAliases != _|_ {context.output.spec.template.spec.hostAliases}, []][0]"),
+		Let("existing"): or_else(ctx.output.spec.template.spec.hostAliases, []),
 		Let("existingIPs"): cue("[for e in existing {e.ip}]"),
 	},
 	description="Add host aliases on K8s pod for your workload which follows the pod spec in path 'spec.template'.",

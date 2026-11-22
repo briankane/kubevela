@@ -8,8 +8,8 @@ pub fn export2config() -> String {
 		name: "export2config",
 		imports: vec!["vela/kube"],
 		helpers: Some(obj! {
-			"#ExportCluster" => all!(cue("definition.#Parameter"), obj! {
-				"type" => cue("string"),
+			"#ExportCluster" => all!(parameter_schema(), obj! {
+				"type" => string_type(),
 				"default" => "",
 			}),
 		}.into_value()),
@@ -27,7 +27,7 @@ pub fn export2config() -> String {
 					"apiVersion" => "v1",
 					"kind" => "ConfigMap",
 					"metadata" => obj! {
-						"namespace" => cue("*context.namespace | string"),
+						"namespace" => string_type().default(ctx().get("namespace")),
 						"name" => p("configName"),
 						If(p("namespace").is_set()) => obj! {
 							"namespace" => p("namespace"),

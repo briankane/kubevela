@@ -9,9 +9,9 @@ pub fn http_get() -> String {
 		helpers: Some(obj! {
 			// Text decoded as JSON or YAML when it is marked as such, and kept as a string otherwise.
 			"#Decoded" => obj! {
-				"#text" => cue("string"),
-				"#json" => cue("bool"),
-				"#yaml" => cue("bool"),
+				"#text" => string_type(),
+				"#json" => bool_type(),
+				"#yaml" => bool_type(),
 				"out" => cue(r#"[
 	if #json {json.Unmarshal(#text)},
 	if #yaml {yaml.Unmarshal(#text)},
@@ -22,7 +22,7 @@ pub fn http_get() -> String {
 		description: "GETs a URL. The response is parsed when Content-Type says JSON or YAML; a non-2xx fails the source rather than becoming its value.".into(),
 		schema: obj! {
 			"content" => cue("_"),
-			"statusCode" => cue("int"),
+			"statusCode" => int_type(),
 		}.into(),
 		storage: obj! {
 			"storageTTL" => "5m",

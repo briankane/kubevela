@@ -30,8 +30,8 @@ func BuildPushImage() ([]byte, error) {
 		Helpers: sdk.Obj{
 			// #Git is a build context in a branch of a git repository.
 			{"#Git", sdk.Obj{
-				{"git", sdk.Raw("string")},
-				{"branch", sdk.Raw("*\"master\" | string")},
+				{"git", sdk.StringType},
+				{"branch", sdk.StringType.Default("master")},
 			}},
 		},
 		Description: "Build and push image from git url",

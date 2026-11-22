@@ -1,7 +1,8 @@
 """cpuscaler, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
-from vela_definitions.define import (NULL, Clause, Doc, For, If, Let, all_of, and_, call, context, cue, decl, each, eq,
-                                     ne, not_, or_, param_refs, raw_param)
+from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, each, eq,
+                                     int_type, ne, not_, or_, param_refs, params_schema, raw_param, string_type,
+                                     trait_schema)
 from vela_definitions.roles import define_trait
 
 p = param_refs()
@@ -11,24 +12,24 @@ print(define_trait(
 	"cpuscaler",
 	helpers={
 		# The replica bounds and scale target every HorizontalPodAutoscaler trait takes.
-		"#ScaleParams": all_of(cue("definition.#Params"), {
+		"#ScaleParams": all_of(params_schema, {
 			"min": {
-				"type": cue("int"),
+				"type": int_type,
 				"default": 1,
 				"description": "Specify the minimal number of replicas to which the autoscaler can scale down",
 			},
 			"max": {
-				"type": cue("int"),
+				"type": int_type,
 				"default": 10,
 				"description": "Specify the maximum number of of replicas to which the autoscaler can scale up",
 			},
 			"targetAPIVersion": {
-				"type": cue("string"),
+				"type": string_type,
 				"default": "apps/v1",
 				"description": "Specify the apiVersion of scale target",
 			},
 			"targetKind": {
-				"type": cue("string"),
+				"type": string_type,
 				"default": "Deployment",
 				"description": "Specify the kind of scale target",
 			},
@@ -45,7 +46,7 @@ print(define_trait(
 	maxReplicas: #params.max.value
 	...
 }'''),
-		Let("Autoscaler"): all_of(cue("definition.#Trait"), {
+		Let("Autoscaler"): all_of(trait_schema, {
 			"appliesTo": [
 				"deployments.apps",
 				"statefulsets.apps",

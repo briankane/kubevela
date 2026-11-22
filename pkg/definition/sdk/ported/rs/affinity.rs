@@ -19,9 +19,9 @@ pub fn affinity() -> String {
 			},
 			"#PodAffinityTerm" => obj! {
 				"labelSelector?" => cue("#LabelSelector"),
-				"namespace?" => cue("string"),
-				"namespaces?" => cue("[...string]"),
-				"topologyKey" => cue("string"),
+				"namespace?" => string_type(),
+				"namespaces?" => list_type(string_type()),
+				"topologyKey" => string_type(),
 				"namespaceSelector?" => cue("#LabelSelector"),
 			},
 			// Pod affinity or anti-affinity rules, as the trait takes them.
@@ -33,9 +33,9 @@ pub fn affinity() -> String {
 }]"#),
 			},
 			"#NodeSelectorReq" => obj! {
-				"key" => cue("string"),
+				"key" => string_type(),
 				"operator" => cue("*\"In\" | \"NotIn\" | \"Exists\" | \"DoesNotExist\" | \"Gt\" | \"Lt\""),
-				"values?" => cue("[...string]"),
+				"values?" => list_type(string_type()),
 			},
 			"#NodeSelectorTerm" => obj! {
 				"matchExpressions?" => cue("[...#NodeSelectorReq]"),
@@ -50,8 +50,8 @@ pub fn affinity() -> String {
 			// Namespace helpers are k8s-objects named *-ns / *-namespace (addon
 			// convention). A webservice named backend-ns is not skipped. raw is skipped.
 			"#SkipScheduling" => obj! {
-				"name" => cue("string"),
-				"type" => cue("string"),
+				"name" => string_type(),
+				"type" => string_type(),
 				"skip" => or(eq(cue("type"), "raw"), and(eq(cue("type"), "k8s-objects"), or(cue("strings.HasSuffix(name, \"-ns\")"), cue("strings.HasSuffix(name, \"-namespace\")")))),
 			},
 			// The pod affinity rules in Kubernetes' spelling.

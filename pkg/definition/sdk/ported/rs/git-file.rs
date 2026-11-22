@@ -9,9 +9,9 @@ pub fn git_file() -> String {
 		helpers: Some(obj! {
 			// Text decoded as JSON or YAML when it is marked as such, and kept as a string otherwise.
 			"#Decoded" => obj! {
-				"#text" => cue("string"),
-				"#json" => cue("bool"),
-				"#yaml" => cue("bool"),
+				"#text" => string_type(),
+				"#json" => bool_type(),
+				"#yaml" => bool_type(),
 				"out" => cue(r#"[
 	if #json {json.Unmarshal(#text)},
 	if #yaml {yaml.Unmarshal(#text)},
@@ -22,7 +22,7 @@ pub fn git_file() -> String {
 		description: "Reads a file from a registry configured in this cluster, optionally at a given branch or tag. YAML and JSON are parsed; anything else comes back as a string.".into(),
 		schema: obj! {
 			"content" => cue("_"),
-			"found" => cue("bool"),
+			"found" => bool_type(),
 		}.into(),
 		storage: obj! {
 			"storageTTL" => "30m",

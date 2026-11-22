@@ -1,7 +1,8 @@
 """addon, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
-from vela_definitions.define import (NULL, Clause, Doc, For, If, Let, all_of, and_, call, context, cue, decl, each, eq,
-                                     ne, not_, or_, param_refs, raw_param)
+from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, bool_type, call, component_schema,
+                                     context, cue, decl, each, eq, list_type, ne, not_, or_, param_refs, raw_param,
+                                     status_schema, string_type)
 from vela_definitions.roles import define_component
 
 p = param_refs()
@@ -13,7 +14,7 @@ print(define_component(
 	helpers={
 		# #OwnedAppStatus reports the owned Application's health: Ready:<healthy>/<total>
 		# of its components, the shape webservice reports, naming the first failing one.
-		"#OwnedAppStatus": all_of(cue("definition.#Status"), {
+		"#OwnedAppStatus": all_of(status_schema, {
 			Let("st"): ctx.output.status,
 			Let("phase"): cue("[if st.status != _|_ {st.status}, \"\"][0]"),
 			Let("services"): cue("[if st.services != _|_ {st.services}, []][0]"),
@@ -33,16 +34,16 @@ print(define_component(
 ][0]'''),
 		}),
 		"#Placement": {
-			"clusters?": cue("[...string]"),
+			"clusters?": list_type(string_type),
 			"clusterLabelSelector?": cue(r'''{
 	[string]: string
 }'''),
-			"allowEmpty?": cue("bool"),
+			"allowEmpty?": bool_type,
 		},
 		# Registry is a component rendering an owned Application. What it renders can
 		# change while the properties stay the same (a new tag, or a tag re-pushed), so
 		# every workflow run applies it again.
-		Let("Registry"): all_of(cue("definition.#Component"), {
+		Let("Registry"): all_of(component_schema, {
 			"annotations": {
 				"definition.oam.dev/redispatch-on-workflow-run": "true",
 			},

@@ -1,7 +1,7 @@
 """build-push-image, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
-from vela_definitions.define import (NULL, Clause, Doc, For, If, Let, all_of, and_, call, context, cue, decl, each, eq,
-                                     ne, not_, or_, param_refs, raw_param)
+from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, each, eq,
+                                     ne, not_, or_, param_refs, raw_param, string_type)
 from vela_definitions.roles import define_workflow_step
 from vela_definitions.providers import KubeApply, KubeApplyParams, KubeRead, KubeReadParams, UtilLog, UtilLogParams
 
@@ -14,8 +14,8 @@ print(define_workflow_step(
 	helpers={
 		# #Git is a build context in a branch of a git repository.
 		"#Git": {
-			"git": cue("string"),
-			"branch": cue("*\"master\" | string"),
+			"git": string_type,
+			"branch": string_type.default("master"),
 		},
 	},
 	description="Build and push image from git url",

@@ -1,5 +1,5 @@
 // create-config, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, ne, not, or, parameterSchema, paramRefs, paramsSchema, rawParam, stringType, t, workflowStepSchema } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
 
 const p = paramRefs();
@@ -9,21 +9,21 @@ console.log(defineWorkflowStep({
 	name: "create-config",
 	imports: ["vela/config"],
 	helpers: {
-		"#ConfigName": all(cue("definition.#Parameter"), {
-			type: cue("string"),
+		"#ConfigName": all(parameterSchema, {
+			type: stringType,
 			required: true,
 			description: "Specify the name of the config.",
 		}),
 		// A default read from the context is not concrete when the schema is
 		// published, so required keeps the parameter listed as required there.
-		"#ConfigNamespace": all(cue("definition.#Parameter"), {
-			type: cue("string"),
+		"#ConfigNamespace": all(parameterSchema, {
+			type: stringType,
 			default: ctx.namespace,
 			required: true,
 			description: "Specify the namespace of the config.",
 		}),
 		// The parameters naming one config.
-		"#ConfigParams": all(cue("definition.#Params"), {
+		"#ConfigParams": all(paramsSchema, {
 			name: cue("#ConfigName"),
 			namespace: cue("#ConfigNamespace"),
 		}),
@@ -34,7 +34,7 @@ console.log(defineWorkflowStep({
 	namespace: #params.namespace.value
 	...
 }`),
-		[Let("ConfigStep")]: all(cue("definition.#WorkflowStep"), {
+		[Let("ConfigStep")]: all(workflowStepSchema, {
 			category: "Config Management",
 		}),
 	},
@@ -42,7 +42,7 @@ console.log(defineWorkflowStep({
 	description: "Create or update a config: a Config the Config controller renders into its Secret, written through the application and garbage-collected with it (a legacy Secret where the cluster does not serve the Config kind)",
 	params: all(cue("#ConfigParams"), {
 		template: {
-			type: cue("string"),
+			type: stringType,
 			description: "Specify the template of the config.",
 		},
 		config: {

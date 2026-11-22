@@ -19,8 +19,8 @@ pub fn export_service() -> String {
 		}).into(),
 		run: obj! {
 			"meta" => obj! {
-				"name" => cue("*context.name | string"),
-				"namespace" => cue("*context.namespace | string"),
+				"name" => string_type().default(ctx().get("name")),
+				"namespace" => string_type().default(ctx().get("namespace")),
 				If(p("name").is_set()) => obj! {
 					"name" => p("name"),
 				},
@@ -65,7 +65,7 @@ pub fn export_service() -> String {
 				},
 			],
 			"getPlacements" => all!(cue("op.#GetPlacementsFromTopologyPolicies"), obj! {
-				"policies" => cue("*[] | [...string]"),
+				"policies" => list_type(string_type()).default(arr![]),
 				If(p("topology").is_set()) => obj! {
 					"policies" => arr![
 						p("topology"),

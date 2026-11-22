@@ -29,14 +29,19 @@ func Podsecuritycontext() ([]byte, error) {
 		Helpers: sdk.Obj{
 			// A trait patching the pod template of the common pod-owning workloads, which
 			// restarts their pods.
-			{sdk.Let("PodTrait"), sdk.All(sdk.Raw("definition.#Trait"), sdk.Obj{
+			{sdk.Let("PodTrait"), sdk.All(sdk.TraitSchema, sdk.Obj{
 				{"podDisruptive", true},
-				{"appliesTo", sdk.Raw("*[\"deployments.apps\", \"statefulsets.apps\", \"daemonsets.apps\", \"jobs.batch\"] | [...string]")},
+				{"appliesTo", sdk.ListType(sdk.StringType).Default(sdk.Arr{
+					"deployments.apps",
+					"statefulsets.apps",
+					"daemonsets.apps",
+					"jobs.batch",
+				})},
 			})},
 			{"#SecurityProfile", sdk.Obj{
-				{"type", sdk.Raw("\"RuntimeDefault\" | \"Unconfined\" | \"Localhost\"")},
+				{"type", sdk.EnumType("RuntimeDefault", "Unconfined", "Localhost")},
 				{sdk.Doc("localhostProfile?"), "+usage:  localhostProfile is required when type is 'Localhost'"},
-				{"localhostProfile?", sdk.Raw("string")},
+				{"localhostProfile?", sdk.StringType},
 			}},
 		},
 		With:        []any{sdk.Raw("PodTrait")},

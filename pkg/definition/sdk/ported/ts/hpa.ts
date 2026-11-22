@@ -1,5 +1,5 @@
 // hpa, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, Doc, each, enumType, eq, For, If, intType, Let, ne, not, or, paramRefs, paramsSchema, rawParam, stringType, t, traitSchema } from "../../ts/typed";
 import { defineTrait } from "../../ts/roles";
 
 const p = paramRefs();
@@ -9,24 +9,24 @@ console.log(defineTrait({
 	name: "hpa",
 	helpers: {
 		// The replica bounds and scale target every HorizontalPodAutoscaler trait takes.
-		"#ScaleParams": all(cue("definition.#Params"), {
+		"#ScaleParams": all(paramsSchema, {
 			min: {
-				type: cue("int"),
+				type: intType,
 				default: 1,
 				description: "Specify the minimal number of replicas to which the autoscaler can scale down",
 			},
 			max: {
-				type: cue("int"),
+				type: intType,
 				default: 10,
 				description: "Specify the maximum number of of replicas to which the autoscaler can scale up",
 			},
 			targetAPIVersion: {
-				type: cue("string"),
+				type: stringType,
 				default: "apps/v1",
 				description: "Specify the apiVersion of scale target",
 			},
 			targetKind: {
-				type: cue("string"),
+				type: stringType,
 				default: "Deployment",
 				description: "Specify the kind of scale target",
 			},
@@ -45,7 +45,7 @@ console.log(defineTrait({
 }`),
 		// A metric target: a percentage of the request, or a direct value.
 		"#Target": {
-			"#type": cue("\"Utilization\" | \"AverageValue\""),
+			"#type": enumType("Utilization", "AverageValue"),
 			"#value": cue("_"),
 			type: cue("#type"),
 			[If(eq(cue("#type"), "Utilization"))]: {
@@ -55,7 +55,7 @@ console.log(defineTrait({
 				averageValue: cue("#value"),
 			},
 		},
-		[Let("Autoscaler")]: all(cue("definition.#Trait"), {
+		[Let("Autoscaler")]: all(traitSchema, {
 			appliesTo: [
 				"deployments.apps",
 				"statefulsets.apps",

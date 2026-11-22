@@ -32,14 +32,14 @@ func VelaConfig() ([]byte, error) {
 			{sdk.Doc("properties"), "+sensitive"},
 			{"properties", sdk.Raw("_")},
 			{"template", sdk.Obj{
-				{"name", sdk.Raw("string")},
-				{"namespace?", sdk.Raw("string")},
+				{"name", sdk.StringType},
+				{"namespace?", sdk.StringType},
 			}},
 			{"output", sdk.Obj{
-				{"apiVersion", sdk.Raw("string")},
-				{"kind", sdk.Raw("string")},
-				{"name", sdk.Raw("string")},
-				{"namespace?", sdk.Raw("string")},
+				{"apiVersion", sdk.StringType},
+				{"kind", sdk.StringType},
+				{"name", sdk.StringType},
+				{"namespace?", sdk.StringType},
 			}},
 			{"outputs", sdk.Raw(`{
 	[string]: {

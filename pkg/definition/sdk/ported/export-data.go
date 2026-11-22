@@ -42,8 +42,8 @@ func ExportData() ([]byte, error) {
 				{"apiVersion", "v1"},
 				{"kind", sdk.P("kind")},
 				{"metadata", sdk.Obj{
-					{"namespace", sdk.Raw("*context.namespace | string")},
-					{"name", sdk.Raw("*context.name | string")},
+					{"namespace", sdk.StringType.Default(ctx.Get("namespace"))},
+					{"name", sdk.StringType.Default(ctx.Get("name"))},
 					{sdk.If(sdk.P("name").IsSet()), sdk.Obj{
 						{"name", sdk.P("name")},
 					}},
@@ -59,7 +59,7 @@ func ExportData() ([]byte, error) {
 				}},
 			}},
 			{"getPlacements", sdk.All(sdk.Raw("op.#GetPlacementsFromTopologyPolicies"), sdk.Obj{
-				{"policies", sdk.Raw("*[] | [...string]")},
+				{"policies", sdk.ListType(sdk.StringType).Default(sdk.Arr{})},
 				{sdk.If(sdk.P("topology").IsSet()), sdk.Obj{
 					{"policies", sdk.Arr{
 						sdk.P("topology"),

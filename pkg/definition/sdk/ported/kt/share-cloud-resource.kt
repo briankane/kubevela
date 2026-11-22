@@ -9,14 +9,14 @@ fun shareCloudResource(): String = defineWorkflowStep(
 	imports = listOf("vela/op"),
 	helpers = obj(
 		// The env-binding policy and env a cloud resource is delivered through.
-		"#EnvBindingParams" to all(cue("definition.#Params"), obj(
+		"#EnvBindingParams" to all(paramsSchema, obj(
 			"policy" to obj(
-				"type" to cue("string"),
+				"type" to stringType,
 				"default" to "",
 				"description" to "Declare the name of the env-binding policy, if empty, the first env-binding policy will be used",
 			),
 			"env" to obj(
-				"type" to cue("string"),
+				"type" to stringType,
 				"required" to true,
 				"description" to "Declare the name of the env in policy",
 			),
@@ -27,7 +27,7 @@ fun shareCloudResource(): String = defineWorkflowStep(
 	name:      context.name
 	...
 }"""),
-		Let("CloudResourceStep") to all(cue("definition.#WorkflowStep"), obj(
+		Let("CloudResourceStep") to all(workflowStepSchema, obj(
 			"category" to "Application Delivery",
 			"scope" to "Application",
 			"params" to cue("#EnvBindingParams"),

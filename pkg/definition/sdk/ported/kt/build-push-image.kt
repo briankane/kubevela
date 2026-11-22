@@ -11,8 +11,8 @@ fun buildPushImage(): String = defineWorkflowStep(
 	helpers = obj(
 		// #Git is a build context in a branch of a git repository.
 		"#Git" to obj(
-			"git" to cue("string"),
-			"branch" to cue("*\"master\" | string"),
+			"git" to stringType,
+			"branch" to stringType.default("master"),
 		),
 	),
 	description = "Build and push image from git url",

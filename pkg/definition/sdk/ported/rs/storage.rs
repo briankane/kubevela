@@ -9,16 +9,21 @@ pub fn storage() -> String {
 		helpers: Some(obj! {
 			// A trait patching the pod template of the common pod-owning workloads, which
 			// restarts their pods.
-			Let("PodTrait") => all!(cue("definition.#Trait"), obj! {
+			Let("PodTrait") => all!(trait_schema(), obj! {
 				"podDisruptive" => true,
-				"appliesTo" => cue("*[\"deployments.apps\", \"statefulsets.apps\", \"daemonsets.apps\", \"jobs.batch\"] | [...string]"),
+				"appliesTo" => list_type(string_type()).default(arr![
+					"deployments.apps",
+					"statefulsets.apps",
+					"daemonsets.apps",
+					"jobs.batch",
+				]),
 			}),
 			"#Size" => cue("=~\"^([1-9][0-9]{0,63})(E|P|T|G|M|K|Ei|Pi|Ti|Gi|Mi|Ki)$\""),
 			// A data source for a PVC.
 			"#VolumeSource" => obj! {
-				"name" => cue("string"),
-				"kind" => cue("string"),
-				"apiGroup" => cue("string"),
+				"name" => string_type(),
+				"kind" => string_type(),
+				"apiGroup" => string_type(),
 			},
 			// Keys of a ConfigMap or Secret projected into the volume.
 			"#Items" => cue(r#"[...{
@@ -29,11 +34,11 @@ pub fn storage() -> String {
 		}.into_value()),
 		with: vec![cue("PodTrait").into_value()],
 		more: obj! {
-			Let("pvcs") => cue("[if params.pvc.value != _|_ {params.pvc.value}, []][0]"),
-			Let("configMaps") => cue("[if params.configMap.value != _|_ {params.configMap.value}, []][0]"),
-			Let("secrets") => cue("[if params.secret.value != _|_ {params.secret.value}, []][0]"),
-			Let("emptyDirs") => cue("[if params.emptyDir.value != _|_ {params.emptyDir.value}, []][0]"),
-			Let("hostPaths") => cue("[if params.hostPath.value != _|_ {params.hostPath.value}, []][0]"),
+			Let("pvcs") => or_else(p("pvc"), arr![]),
+			Let("configMaps") => or_else(p("configMap"), arr![]),
+			Let("secrets") => or_else(p("secret"), arr![]),
+			Let("emptyDirs") => or_else(p("emptyDir"), arr![]),
+			Let("hostPaths") => or_else(p("hostPath"), arr![]),
 			Let("vols") => cue(r#"list.Concat([
 	[for v in pvcs {name: "pvc-" + v.name, persistentVolumeClaim: claimName: v.name}],
 	[for v in configMaps if v.mountPath != _|_ {
@@ -61,7 +66,7 @@ pub fn storage() -> String {
 ])"#),
 			// A mount of the volume named prefix + v.name, read-only if v asks for it.
 			Let("mountOf") => obj! {
-				"#prefix" => cue("string"),
+				"#prefix" => string_type(),
 				"#v" => cue("{...}"),
 				"name" => cue("#prefix + #v.name"),
 				"mountPath" => cue("#v.mountPath"),

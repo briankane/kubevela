@@ -1,5 +1,5 @@
 // affinity, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, listType, ne, not, or, paramRefs, rawParam, stringType, t } from "../../ts/typed";
 import { defineTrait } from "../../ts/roles";
 
 const p = paramRefs();
@@ -21,9 +21,9 @@ console.log(defineTrait({
 		},
 		"#PodAffinityTerm": {
 			"labelSelector?": cue("#LabelSelector"),
-			"namespace?": cue("string"),
-			"namespaces?": cue("[...string]"),
-			topologyKey: cue("string"),
+			"namespace?": stringType,
+			"namespaces?": listType(stringType),
+			topologyKey: stringType,
 			"namespaceSelector?": cue("#LabelSelector"),
 		},
 		// Pod affinity or anti-affinity rules, as the trait takes them.
@@ -35,9 +35,9 @@ console.log(defineTrait({
 }]`),
 		},
 		"#NodeSelectorReq": {
-			key: cue("string"),
+			key: stringType,
 			operator: cue("*\"In\" | \"NotIn\" | \"Exists\" | \"DoesNotExist\" | \"Gt\" | \"Lt\""),
-			"values?": cue("[...string]"),
+			"values?": listType(stringType),
 		},
 		"#NodeSelectorTerm": {
 			"matchExpressions?": cue("[...#NodeSelectorReq]"),
@@ -52,8 +52,8 @@ console.log(defineTrait({
 		// Namespace helpers are k8s-objects named *-ns / *-namespace (addon
 		// convention). A webservice named backend-ns is not skipped. raw is skipped.
 		"#SkipScheduling": {
-			name: cue("string"),
-			type: cue("string"),
+			name: stringType,
+			type: stringType,
 			skip: or(eq(cue("type"), "raw"), and(eq(cue("type"), "k8s-objects"), or(cue("strings.HasSuffix(name, \"-ns\")"), cue("strings.HasSuffix(name, \"-namespace\")")))),
 		},
 		// The pod affinity rules in Kubernetes' spelling.

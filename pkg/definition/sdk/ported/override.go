@@ -29,9 +29,9 @@ func Override() ([]byte, error) {
 		Helpers: sdk.Obj{
 			{"#PatchParams", sdk.Obj{
 				{sdk.Doc("name?"), "+usage=Specify the name of the patch component, if empty, all components will be merged"},
-				{"name?", sdk.Raw("string")},
+				{"name?", sdk.StringType},
 				{sdk.Doc("type?"), "+usage=Specify the type of the patch component."},
-				{"type?", sdk.Raw("string")},
+				{"type?", sdk.StringType},
 				{sdk.Doc("properties?"), "+usage=Specify the properties to override."},
 				{"properties?", sdk.Raw("{...}")},
 				{sdk.Doc("traits?"), "+usage=Specify the traits to override."},

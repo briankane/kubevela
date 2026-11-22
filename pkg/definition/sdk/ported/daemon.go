@@ -29,7 +29,7 @@ func Daemon() ([]byte, error) {
 		Imports: []string{"strconv", "vela/k8s"},
 		Helpers: sdk.Obj{
 			// _Pod is a workload whose resource carries _pod, the pod template.
-			{"_Pod", sdk.All(sdk.Raw("definition.#Component"), sdk.Obj{
+			{"_Pod", sdk.All(sdk.ComponentSchema, sdk.Obj{
 				{"params", sdk.Raw("#PodParams")},
 				{sdk.Let("vm"), sdk.P("volumeMounts")},
 				{sdk.Let("mounts"), sdk.Arr{
@@ -125,7 +125,7 @@ func Daemon() ([]byte, error) {
 											{"cpu", sdk.P("cpu")},
 										}},
 										{"limits", sdk.Obj{
-											{"cpu", sdk.Raw("[if params.limit.value.cpu != _|_ {params.limit.value.cpu}, params.cpu.value][0]")},
+											{"cpu", sdk.OrElse(sdk.P("limit").Get("cpu"), sdk.P("cpu"))},
 										}},
 									}},
 								}},
@@ -135,7 +135,7 @@ func Daemon() ([]byte, error) {
 											{"memory", sdk.P("memory")},
 										}},
 										{"limits", sdk.Obj{
-											{"memory", sdk.Raw("[if params.limit.value.memory != _|_ {params.limit.value.memory}, params.memory.value][0]")},
+											{"memory", sdk.OrElse(sdk.P("limit").Get("memory"), sdk.P("memory"))},
 										}},
 									}},
 								}},
@@ -209,8 +209,8 @@ func Daemon() ([]byte, error) {
 			// _Service is a long-running apps/v1 workload of kind #kind, its exposed ports
 			// published as the Service #expose.
 			{"_Service", sdk.All(sdk.Raw("_Pod"), sdk.Obj{
-				{"#kind", sdk.Raw("string")},
-				{"#expose", sdk.Raw("string")},
+				{"#kind", sdk.StringType},
+				{"#expose", sdk.StringType},
 				{"params", sdk.Raw("#ServiceParams")},
 				{"workload", sdk.Obj{
 					{"resource", sdk.Obj{
@@ -273,29 +273,29 @@ func Daemon() ([]byte, error) {
 				{sdk.Doc("exec?"), "+usage=Instructions for assessing container health by executing a command. Either this attribute or the httpGet attribute or the tcpSocket attribute MUST be specified. This attribute is mutually exclusive with both the httpGet attribute and the tcpSocket attribute."},
 				{"exec?", sdk.Obj{
 					{sdk.Doc("command"), "+usage=A command to be executed inside the container to assess its health. Each space delimited token of the command is a separate array element. Commands exiting 0 are considered to be successful probes, whilst all other exit codes are considered failures."},
-					{"command", sdk.Raw("[...string]")},
+					{"command", sdk.ListType(sdk.StringType)},
 				}},
 				{sdk.Doc("tcpSocket?"), "+usage=Instructions for assessing container health by probing a TCP socket. Either this attribute or the exec attribute or the httpGet attribute MUST be specified. This attribute is mutually exclusive with both the exec attribute and the httpGet attribute."},
 				{"tcpSocket?", sdk.Obj{
 					{sdk.Doc("port"), "+usage=The TCP socket within the container that should be probed to assess container health."},
-					{"port", sdk.Raw("int")},
+					{"port", sdk.IntType},
 				}},
 				{sdk.Doc("initialDelaySeconds"), "+usage=Number of seconds after the container is started before the first probe is initiated."},
-				{"initialDelaySeconds", sdk.Raw("*0 | int")},
+				{"initialDelaySeconds", sdk.IntType.Default(0)},
 				{sdk.Doc("periodSeconds"), "+usage=How often, in seconds, to execute the probe."},
-				{"periodSeconds", sdk.Raw("*10 | int")},
+				{"periodSeconds", sdk.IntType.Default(10)},
 				{sdk.Doc("timeoutSeconds"), "+usage=Number of seconds after which the probe times out."},
-				{"timeoutSeconds", sdk.Raw("*1 | int")},
+				{"timeoutSeconds", sdk.IntType.Default(1)},
 				{sdk.Doc("successThreshold"), "+usage=Minimum consecutive successes for the probe to be considered successful after having failed."},
-				{"successThreshold", sdk.Raw("*1 | int")},
+				{"successThreshold", sdk.IntType.Default(1)},
 				{sdk.Doc("failureThreshold"), "+usage=Number of consecutive failures required to determine the container is not alive (liveness probe) or not ready (readiness probe)."},
-				{"failureThreshold", sdk.Raw("*3 | int")},
+				{"failureThreshold", sdk.IntType.Default(3)},
 			}},
 			{"#HTTPGet", sdk.Obj{
 				{sdk.Doc("path"), "+usage=The endpoint, relative to the port, to which the HTTP GET request should be directed."},
-				{"path", sdk.Raw("string")},
+				{"path", sdk.StringType},
 				{sdk.Doc("port"), "+usage=The TCP socket within the container to which the HTTP GET request should be directed."},
-				{"port", sdk.Raw("int")},
+				{"port", sdk.IntType},
 				{"httpHeaders?", sdk.Raw(`[...{
 	name:  string
 	value: string
@@ -408,7 +408,7 @@ func Daemon() ([]byte, error) {
 }]`)},
 			// #PodParams are the parameters every workload component shares; the probe and
 			// volumeMounts types differ, so each mixin sets them.
-			{"#PodParams", sdk.All(sdk.Raw("definition.#Params"), sdk.Obj{
+			{"#PodParams", sdk.All(sdk.ParamsSchema, sdk.Obj{
 				{"labels", sdk.Obj{
 					{"type", sdk.Raw(`{
 	[string]: string
@@ -422,21 +422,21 @@ func Daemon() ([]byte, error) {
 					{"description", "Specify the annotations in the workload"},
 				}},
 				{"image", sdk.Obj{
-					{"type", sdk.Raw("string")},
+					{"type", sdk.StringType},
 					{"required", true},
 					{"short", "i"},
 					{"description", "Which image would you like to use for your service"},
 				}},
 				{"imagePullPolicy", sdk.Obj{
-					{"type", sdk.Raw("\"Always\" | \"Never\" | \"IfNotPresent\"")},
+					{"type", sdk.EnumType("Always", "Never", "IfNotPresent")},
 					{"description", "Specify image pull policy for your service"},
 				}},
 				{"imagePullSecrets", sdk.Obj{
-					{"type", sdk.Raw("[...string]")},
+					{"type", sdk.ListType(sdk.StringType)},
 					{"description", "Specify image pull secrets for your service"},
 				}},
 				{"cmd", sdk.Obj{
-					{"type", sdk.Raw("[...string]")},
+					{"type", sdk.ListType(sdk.StringType)},
 					{"description", "Commands to run in the container"},
 				}},
 				{"env", sdk.Obj{
@@ -444,11 +444,11 @@ func Daemon() ([]byte, error) {
 					{"description", "Define arguments by using environment variables"},
 				}},
 				{"cpu", sdk.Obj{
-					{"type", sdk.Raw("string")},
+					{"type", sdk.StringType},
 					{"description", "Number of CPU units for the service, like `0.5` (0.5 CPU core), `1` (1 CPU core)"},
 				}},
 				{"memory", sdk.Obj{
-					{"type", sdk.Raw("string")},
+					{"type", sdk.StringType},
 					{"description", "Specifies the attributes of the memory resource required for the container."},
 				}},
 				{"volumes", sdk.Obj{
@@ -463,9 +463,9 @@ func Daemon() ([]byte, error) {
 				}},
 			})},
 			// #ServiceParams are what the long-running workloads add.
-			{"#ServiceParams", sdk.All(sdk.Raw("definition.#Params"), sdk.Obj{
+			{"#ServiceParams", sdk.All(sdk.ParamsSchema, sdk.Obj{
 				{"port", sdk.Obj{
-					{"type", sdk.Raw("int")},
+					{"type", sdk.IntType},
 					{"hidden", true},
 					{"short", "p"},
 					{"description", "Deprecated field, please use ports instead"},
@@ -474,7 +474,7 @@ func Daemon() ([]byte, error) {
 					{"description", "Which ports do you want customer traffic sent to, defaults to 80"},
 				}},
 				{"addRevisionLabel", sdk.Obj{
-					{"type", sdk.Raw("bool")},
+					{"type", sdk.BoolType},
 					{"default", false},
 					{"hidden", true},
 					{"description", "If addRevisionLabel is true, the revision label will be added to the underlying pods"},

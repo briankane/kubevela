@@ -9,28 +9,33 @@ fun sidecar(): String = defineTrait(
 	helpers = obj(
 		// A trait patching the pod template of the common pod-owning workloads, which
 		// restarts their pods.
-		Let("PodTrait") to all(cue("definition.#Trait"), obj(
+		Let("PodTrait") to all(traitSchema, obj(
 			"podDisruptive" to true,
-			"appliesTo" to cue("*[\"deployments.apps\", \"statefulsets.apps\", \"daemonsets.apps\", \"jobs.batch\"] | [...string]"),
+			"appliesTo" to listType(stringType).default(arr(
+				"deployments.apps",
+				"statefulsets.apps",
+				"daemonsets.apps",
+				"jobs.batch",
+			)),
 		)),
 		"#SecretKeyRef" to obj(
 			Doc("name") to "+usage=The name of the secret in the pod's namespace to select from",
-			"name" to cue("string"),
+			"name" to stringType,
 			Doc("key") to "+usage=The key of the secret to select from. Must be a valid secret key",
-			"key" to cue("string"),
+			"key" to stringType,
 		),
 		"#ConfigMapKeyRef" to obj(
 			Doc("name") to "+usage=The name of the config map in the pod's namespace to select from",
-			"name" to cue("string"),
+			"name" to stringType,
 			Doc("key") to "+usage=The key of the config map to select from. Must be a valid secret key",
-			"key" to cue("string"),
+			"key" to stringType,
 		),
 		// One environment variable; open, so a trait can add sources of its own.
 		Let("EnvVar") to obj(
 			Doc("name") to "+usage=Environment variable name",
-			"name" to cue("string"),
+			"name" to stringType,
 			Doc("value?") to "+usage=The value of the environment variable",
-			"value?" to cue("string"),
+			"value?" to stringType,
 			Doc("valueFrom?") to "+usage=Specifies a source the value of this var should come from",
 			"valueFrom?" to obj(
 				Doc("secretKeyRef?") to "+usage=Selects a key of a secret in the pod's namespace",
@@ -41,23 +46,23 @@ fun sidecar(): String = defineTrait(
 		),
 		// A trait adding a container of its own to the pod, called a #kind container.
 		Let("AddsContainer") to all(cue("PodTrait"), obj(
-			"#kind" to cue("string"),
+			"#kind" to stringType,
 			"params" to obj(
 				"name" to obj(
-					"type" to cue("string"),
+					"type" to stringType,
 					"required" to true,
 					"description" to cue("\"Specify the name of \\(#kind) container\""),
 				),
 				"image" to obj(
-					"type" to cue("string"),
+					"type" to stringType,
 					"required" to true,
 					"description" to cue("\"Specify the image of \\(#kind) container\""),
 				),
 				"cmd" to obj(
-					"type" to cue("[...string]"),
+					"type" to listType(stringType),
 				),
 				"args" to obj(
-					"type" to cue("[...string]"),
+					"type" to listType(stringType),
 				),
 				"env" to obj(
 					"type" to cue("[...EnvVar]"),
@@ -82,14 +87,14 @@ fun sidecar(): String = defineTrait(
 			Doc("exec?") to "+usage=Instructions for assessing container health by executing a command. Either this attribute or the httpGet attribute or the tcpSocket attribute MUST be specified. This attribute is mutually exclusive with both the httpGet attribute and the tcpSocket attribute.",
 			"exec?" to obj(
 				Doc("command") to "+usage=A command to be executed inside the container to assess its health. Each space delimited token of the command is a separate array element. Commands exiting 0 are considered to be successful probes, whilst all other exit codes are considered failures.",
-				"command" to cue("[...string]"),
+				"command" to listType(stringType),
 			),
 			Doc("httpGet?") to "+usage=Instructions for assessing container health by executing an HTTP GET request. Either this attribute or the exec attribute or the tcpSocket attribute MUST be specified. This attribute is mutually exclusive with both the exec attribute and the tcpSocket attribute.",
 			"httpGet?" to obj(
 				Doc("path") to "+usage=The endpoint, relative to the port, to which the HTTP GET request should be directed.",
-				"path" to cue("string"),
+				"path" to stringType,
 				Doc("port") to "+usage=The TCP socket within the container to which the HTTP GET request should be directed.",
-				"port" to cue("int"),
+				"port" to intType,
 				"httpHeaders?" to cue("""[...{
 	name:  string
 	value: string
@@ -98,18 +103,18 @@ fun sidecar(): String = defineTrait(
 			Doc("tcpSocket?") to "+usage=Instructions for assessing container health by probing a TCP socket. Either this attribute or the exec attribute or the httpGet attribute MUST be specified. This attribute is mutually exclusive with both the exec attribute and the httpGet attribute.",
 			"tcpSocket?" to obj(
 				Doc("port") to "+usage=The TCP socket within the container that should be probed to assess container health.",
-				"port" to cue("int"),
+				"port" to intType,
 			),
 			Doc("initialDelaySeconds") to "+usage=Number of seconds after the container is started before the first probe is initiated.",
-			"initialDelaySeconds" to cue("*0 | int"),
+			"initialDelaySeconds" to intType.default(0),
 			Doc("periodSeconds") to "+usage=How often, in seconds, to execute the probe.",
-			"periodSeconds" to cue("*10 | int"),
+			"periodSeconds" to intType.default(10),
 			Doc("timeoutSeconds") to "+usage=Number of seconds after which the probe times out.",
-			"timeoutSeconds" to cue("*1 | int"),
+			"timeoutSeconds" to intType.default(1),
 			Doc("successThreshold") to "+usage=Minimum consecutive successes for the probe to be considered successful after having failed.",
-			"successThreshold" to cue("*1 | int"),
+			"successThreshold" to intType.default(1),
 			Doc("failureThreshold") to "+usage=Number of consecutive failures required to determine the container is not alive (liveness probe) or not ready (readiness probe).",
-			"failureThreshold" to cue("*3 | int"),
+			"failureThreshold" to intType.default(3),
 		),
 	),
 	with = listOf(cue("AddsContainer")),

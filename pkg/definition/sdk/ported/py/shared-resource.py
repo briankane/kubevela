@@ -1,7 +1,7 @@
 """shared-resource, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
-from vela_definitions.define import (NULL, Clause, Doc, For, If, Let, all_of, and_, call, context, cue, decl, each, eq,
-                                     ne, not_, or_, param_refs, raw_param)
+from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, each, eq,
+                                     list_type, ne, not_, or_, param_refs, policy_schema, raw_param, string_type)
 from vela_definitions.roles import define_policy
 
 p = param_refs()
@@ -13,17 +13,17 @@ print(define_policy(
 		# #RuleSelector picks the resources a rule of the resource policies applies to.
 		"#RuleSelector": {
 			Doc("componentNames?"): "+usage=Select resources by component names",
-			"componentNames?": cue("[...string]"),
+			"componentNames?": list_type(string_type),
 			Doc("componentTypes?"): "+usage=Select resources by component types",
-			"componentTypes?": cue("[...string]"),
+			"componentTypes?": list_type(string_type),
 			Doc("oamTypes?"): "+usage=Select resources by oamTypes (COMPONENT or TRAIT)",
-			"oamTypes?": cue("[...string]"),
+			"oamTypes?": list_type(string_type),
 			Doc("traitTypes?"): "+usage=Select resources by trait types",
-			"traitTypes?": cue("[...string]"),
+			"traitTypes?": list_type(string_type),
 			Doc("resourceTypes?"): "+usage=Select resources by resource types (like Deployment)",
-			"resourceTypes?": cue("[...string]"),
+			"resourceTypes?": list_type(string_type),
 			Doc("resourceNames?"): "+usage=Select resources by their names",
-			"resourceNames?": cue("[...string]"),
+			"resourceNames?": list_type(string_type),
 		},
 		# #SelectorRule is a rule that is only its selector.
 		"#SelectorRule": {
@@ -31,7 +31,7 @@ print(define_policy(
 			"selector": cue("#RuleSelector"),
 		},
 		# SelectorRules is a policy whose rules are only selectors.
-		Let("SelectorRules"): all_of(cue("definition.#Policy"), {
+		Let("SelectorRules"): all_of(policy_schema, {
 			"params": {
 				"rules": {
 					"type": cue("[...#SelectorRule]"),

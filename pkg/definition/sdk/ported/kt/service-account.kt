@@ -10,22 +10,22 @@ fun serviceAccount(): String = defineTrait(
 		// What one RBAC rule allows.
 		"#Privileges" to obj(
 			Doc("verbs") to "+usage=Specify the verbs to be allowed for the resource",
-			"verbs" to cue("[...string]"),
+			"verbs" to listType(stringType),
 			Doc("apiGroups?") to "+usage=Specify the apiGroups of the resource",
-			"apiGroups?" to cue("[...string]"),
+			"apiGroups?" to listType(stringType),
 			Doc("resources?") to "+usage=Specify the resources to be allowed",
-			"resources?" to cue("[...string]"),
+			"resources?" to listType(stringType),
 			Doc("resourceNames?") to "+usage=Specify the resourceNames to be allowed",
-			"resourceNames?" to cue("[...string]"),
+			"resourceNames?" to listType(stringType),
 			Doc("nonResourceURLs?") to "+usage=Specify the resource url to be allowed",
-			"nonResourceURLs?" to cue("[...string]"),
+			"nonResourceURLs?" to listType(stringType),
 			Doc("scope") to "+usage=Specify the scope of the privileges, default to be namespace scope",
 			"scope" to cue("*\"namespace\" | \"cluster\""),
 		),
 		// A Role or ClusterRole granting the privileges given.
 		"#Role" to obj(
-			"#kind" to cue("\"Role\" | \"ClusterRole\""),
-			"#name" to cue("string"),
+			"#kind" to enumType("Role", "ClusterRole"),
+			"#name" to stringType,
 			"#privileges" to cue("[...#Privileges]"),
 			"apiVersion" to "rbac.authorization.k8s.io/v1",
 			"kind" to cue("#kind"),
@@ -52,9 +52,9 @@ fun serviceAccount(): String = defineTrait(
 		),
 		// A RoleBinding or ClusterRoleBinding of the role of the same name to the ServiceAccount.
 		"#Binding" to obj(
-			"#kind" to cue("\"Role\" | \"ClusterRole\""),
-			"#name" to cue("string"),
-			"#account" to cue("string"),
+			"#kind" to enumType("Role", "ClusterRole"),
+			"#name" to stringType,
+			"#account" to stringType,
 			"apiVersion" to "rbac.authorization.k8s.io/v1",
 			"kind" to cue("#kind + \"Binding\""),
 			"metadata" to obj(

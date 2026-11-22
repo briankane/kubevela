@@ -58,8 +58,12 @@ var ktLang = lang{
 	method: func(recv, m string) string { return recv + "." + m },
 	names: map[string]string{"cue": "cue", "isSet": "isSet()", "eq": "eq", "ne": "ne", "not": "not", "and": "and", "or": "or",
 		"all": "all", "each": "each", "doc": "Doc", "let": "Let", "if": "If", "for": "For", "clause": "Clause",
-		"rawParam": "rawParam", "decl": "decl"},
+		"rawParam": "rawParam", "decl": "decl", "orElse": "orElse"},
 	computed: func(k string) string { return k },
+	types: map[string]string{"string": "stringType", "int": "intType", "bool": "boolType", "number": "numberType",
+		"list": "listType", "enum": "enumType"},
+	schema:  func(n string) string { return strings.ToLower(n[:1]) + n[1:] + "Schema" },
+	withDef: func(t, d string) string { return t + ".default(" + d + ")" },
 	// An integer past Int's range is a Long.
 	num: func(n string) string {
 		if i, err := strconv.ParseInt(n, 10, 64); err == nil && (i > math.MaxInt32 || i < math.MinInt32) {

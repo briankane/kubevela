@@ -29,7 +29,7 @@ fun velaComponent(): String = defineSource(
 			"out" to cue("[if (*#service.cluster | \"\") != \"\" {*#service.cluster | \"\"}, \"local\"][0]"),
 		),
 		// A source reporting live status: kept for a minute, and never served stale.
-		Let("LiveStatus") to all(cue("definition.#Source"), obj(
+		Let("LiveStatus") to all(sourceSchema, obj(
 			"storage" to obj(
 				"storageTTL" to "1m",
 				"onStaleFailure" to "fail",
@@ -39,15 +39,15 @@ fun velaComponent(): String = defineSource(
 	with = listOf(cue("LiveStatus")),
 	description = "The status of one placement of one component of a KubeVela Application - health, message, details and traits keyed by type, the first of each type where a component carries more than one. Status only; never its spec.",
 	schema = obj(
-		"name" to cue("string"),
-		"healthy" to cue("bool"),
-		"workloadHealthy" to cue("bool"),
-		"message" to cue("string"),
+		"name" to stringType,
+		"healthy" to boolType,
+		"workloadHealthy" to boolType,
+		"message" to stringType,
 		"details" to cue("""{
 	[string]: string
 }"""),
-		"cluster" to cue("string"),
-		"namespace" to cue("string"),
+		"cluster" to stringType,
+		"namespace" to stringType,
 		"traits" to cue("""{
 	[string]: {
 		healthy: bool

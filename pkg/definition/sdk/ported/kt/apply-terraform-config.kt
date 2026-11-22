@@ -11,8 +11,8 @@ fun applyTerraformConfig(): String = defineWorkflowStep(
 	helpers = obj(
 		// #NamespacedRef names an object, in the step's namespace unless given.
 		"#NamespacedRef" to obj(
-			"name" to cue("string"),
-			"namespace" to cue("*context.namespace | string"),
+			"name" to stringType,
+			"namespace" to stringType.default(ctx["namespace"]),
 		),
 	),
 	description = "Apply terraform configuration in the step",

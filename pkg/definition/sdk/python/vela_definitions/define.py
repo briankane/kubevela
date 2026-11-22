@@ -144,3 +144,47 @@ def publish_role(kind: str, name: str, imports: Sequence[str], helpers: Any, wit
 def call(action: Action[Any, Any], params: Any) -> Dict[str, Any]:
     """A package function called with params: list its package in imports."""
     return {"$and": [{"$cue": action.action}, {"$params": _publish(params)}]}
+
+
+class SchemaType(Ref[Any]):
+    """A CUE type where a schema names one, such as a helper's field."""
+
+    __slots__ = ()
+
+    def default(self, d: Any) -> SchemaType:
+        """The type, taking d when nothing else is given."""
+        return SchemaType(f"*{_cue(d)} | {self._path}")
+
+
+string_type = SchemaType("string")
+int_type = SchemaType("int")
+bool_type = SchemaType("bool")
+number_type = SchemaType("number")
+
+
+def list_type(elem: SchemaType) -> SchemaType:
+    """A list of elem."""
+    return SchemaType(f"[...{elem._path}]")
+
+
+def enum_type(*values: str) -> SchemaType:
+    """One of values."""
+    return SchemaType(" | ".join(json.dumps(v) for v in values))
+
+
+# The definition package's schemas: a role, a parameter, a role's parameters
+# and a status.
+component_schema = Dyn("definition.#Component")
+trait_schema = Dyn("definition.#Trait")
+policy_schema = Dyn("definition.#Policy")
+workflow_step_schema = Dyn("definition.#WorkflowStep")
+source_schema = Dyn("definition.#Source")
+parameter_schema = Dyn("definition.#Parameter")
+params_schema = Dyn("definition.#Params")
+status_schema = Dyn("definition.#Status")
+
+
+def or_else(v: Any, d: Any) -> Dyn:
+    """v when it is set, otherwise d."""
+    src = _cue(v)
+    return Dyn(f"[if {src} != _|_ {{{src}}}, {_cue(d)}][0]")

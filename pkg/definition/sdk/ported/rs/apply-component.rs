@@ -7,7 +7,7 @@ pub fn apply_component() -> String {
 		name: "apply-component",
 		helpers: Some(obj! {
 			// A step delivering the Application's own components.
-			Let("DeliveryStep") => all!(cue("definition.#WorkflowStep"), obj! {
+			Let("DeliveryStep") => all!(workflow_step_schema(), obj! {
 				"category" => "Application Delivery",
 				"scope" => "Application",
 			}),

@@ -10,7 +10,7 @@ pub fn hostalias() -> String {
 			// each IP appears once, in order: the pod's aliases first, then the trait's, with every hostname listed once.
 			// The patch is checked without context, so its values reach the pod's aliases only through loop variables.
 			Let("aliases") => p("hostAliases"),
-			Let("existing") => cue("[if context.output.spec.template.spec.hostAliases != _|_ {context.output.spec.template.spec.hostAliases}, []][0]"),
+			Let("existing") => or_else(ctx().get("output").get("spec").get("template").get("spec").get("hostAliases"), arr![]),
 			Let("existingIPs") => cue("[for e in existing {e.ip}]"),
 		},
 		description: "Add host aliases on K8s pod for your workload which follows the pod spec in path 'spec.template'.".into(),

@@ -32,9 +32,9 @@ func VelaEnv() ([]byte, error) {
 		Imports:     []string{"vela/kube"},
 		Description: "The KubeVela environment an Application is deployed into - its name, namespace, whether the namespace is a managed env, and the labels and annotations a platform keeps there. Reads the Application's own namespace only.",
 		Schema: sdk.Obj{
-			{"name", sdk.Raw("string")},
-			{"namespace", sdk.Raw("string")},
-			{"managed", sdk.Raw("bool")},
+			{"name", sdk.StringType},
+			{"namespace", sdk.StringType},
+			{"managed", sdk.BoolType},
 			{"labels", sdk.Raw(`{
 	[string]: string
 }`)},

@@ -9,8 +9,8 @@ fun export2secret(): String = defineWorkflowStep(
 	name = "export2secret",
 	imports = listOf("encoding/base64", "encoding/json", "vela/kube"),
 	helpers = obj(
-		"#ExportCluster" to all(cue("definition.#Parameter"), obj(
-			"type" to cue("string"),
+		"#ExportCluster" to all(parameterSchema, obj(
+			"type" to stringType,
 			"default" to "",
 		)),
 	),
@@ -61,7 +61,7 @@ fun export2secret(): String = defineWorkflowStep(
 						"type" to p("type"),
 					),
 					"metadata" to obj(
-						"namespace" to cue("*context.namespace | string"),
+						"namespace" to stringType.default(ctx["namespace"]),
 						"name" to p("secretName"),
 						If(p("namespace").isSet()) to obj(
 							"namespace" to p("namespace"),

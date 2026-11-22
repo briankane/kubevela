@@ -1,7 +1,7 @@
 """export-data, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
-from vela_definitions.define import (NULL, Clause, Doc, For, If, Let, all_of, and_, call, context, cue, decl, each, eq,
-                                     ne, not_, or_, param_refs, raw_param)
+from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, each, eq,
+                                     list_type, ne, not_, or_, param_refs, raw_param, string_type)
 from vela_definitions.roles import define_workflow_step
 
 p = param_refs()
@@ -25,8 +25,8 @@ print(define_workflow_step(
 			"apiVersion": "v1",
 			"kind": p.kind,
 			"metadata": {
-				"namespace": cue("*context.namespace | string"),
-				"name": cue("*context.name | string"),
+				"namespace": string_type.default(ctx.namespace),
+				"name": string_type.default(ctx.name),
 				If(p.name.is_set()): {
 					"name": p.name,
 				},
@@ -42,7 +42,7 @@ print(define_workflow_step(
 			},
 		},
 		"getPlacements": all_of(cue("op.#GetPlacementsFromTopologyPolicies"), {
-			"policies": cue("*[] | [...string]"),
+			"policies": list_type(string_type).default([]),
 			If(p.topology.is_set()): {
 				"policies": [
 					p.topology,

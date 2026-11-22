@@ -1,7 +1,7 @@
 """notification, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
-from vela_definitions.define import (NULL, Clause, Doc, For, If, Let, all_of, and_, call, context, cue, decl, each, eq,
-                                     ne, not_, or_, param_refs, raw_param)
+from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, bool_type, call, context, cue, decl,
+                                     each, eq, ne, not_, or_, param_refs, raw_param, string_type)
 from vela_definitions.roles import define_workflow_step
 from vela_definitions.providers import HttpHTTPDo, HttpHTTPDoParams, KubeRead, KubeReadParams, UtilConvertString, UtilConvertStringParams
 
@@ -15,12 +15,12 @@ print(define_workflow_step(
 		# #SecretRef names a key of a Secret in the step's namespace.
 		"#SecretRef": {
 			Doc("name"): "+usage=name is the name of the secret",
-			"name": cue("string"),
+			"name": string_type,
 			Doc("key"): "+usage=key is the key in the secret",
-			"key": cue("string"),
+			"key": string_type,
 		},
 		# #Duration is a Go duration string, which the http provider bounds when the step runs.
-		"#Duration": cue("string \u0026 =~\"^(([0-9]+(\\\\.[0-9]*)?|\\\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+$\""),
+		"#Duration": all_of(string_type, cue("=~\"^(([0-9]+(\\\\.[0-9]*)?|\\\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+$\"")),
 		# #NotifyURL is a webhook URL given as is or read from a Secret.
 		"#NotifyURL": cue(r'''close({
 	// +usage=the url address content in string
@@ -77,20 +77,20 @@ print(define_workflow_step(
 			},
 		},
 		Let("slackText"): {
-			"type": cue("string"),
-			"text": cue("string"),
-			"emoji?": cue("bool"),
-			"verbatim?": cue("bool"),
+			"type": string_type,
+			"text": string_type,
+			"emoji?": bool_type,
+			"verbatim?": bool_type,
 		},
 		Let("slackOption"): {
 			"text": cue("slackText"),
-			"value": cue("string"),
+			"value": string_type,
 			"description?": cue("slackText"),
-			"url?": cue("string"),
+			"url?": string_type,
 		},
 		Let("slackBlock"): {
-			"type": cue("string"),
-			"block_id?": cue("string"),
+			"type": string_type,
+			"block_id?": string_type,
 			"elements?": cue(r'''[...{
 	type:       string
 	action_id?: string

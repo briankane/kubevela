@@ -1,5 +1,5 @@
 // cron-task, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
+import { all, and, call, Clause, componentSchema, context, cue, decl, Doc, each, enumType, eq, For, If, intType, Let, listType, ne, not, or, orElse, paramRefs, paramsSchema, rawParam, stringType, t } from "../../ts/typed";
 import { defineComponent } from "../../ts/roles";
 
 const p = paramRefs();
@@ -10,7 +10,7 @@ console.log(defineComponent({
 	imports: ["vela/k8s"],
 	helpers: {
 		// _Pod is a workload whose resource carries _pod, the pod template.
-		_Pod: all(cue("definition.#Component"), {
+		_Pod: all(componentSchema, {
 			params: cue("#PodParams"),
 			[Let("vm")]: p.volumeMounts,
 			[Let("mounts")]: [
@@ -106,7 +106,7 @@ console.log(defineComponent({
 										cpu: p.cpu,
 									},
 									limits: {
-										cpu: cue("[if params.limit.value.cpu != _|_ {params.limit.value.cpu}, params.cpu.value][0]"),
+										cpu: orElse(p.limit.cpu, p.cpu),
 									},
 								},
 							},
@@ -116,7 +116,7 @@ console.log(defineComponent({
 										memory: p.memory,
 									},
 									limits: {
-										memory: cue("[if params.limit.value.memory != _|_ {params.limit.value.memory}, params.memory.value][0]"),
+										memory: orElse(p.limit.memory, p.memory),
 									},
 								},
 							},
@@ -191,29 +191,29 @@ console.log(defineComponent({
 			[Doc("exec?")]: "+usage=Instructions for assessing container health by executing a command. Either this attribute or the httpGet attribute or the tcpSocket attribute MUST be specified. This attribute is mutually exclusive with both the httpGet attribute and the tcpSocket attribute.",
 			"exec?": {
 				[Doc("command")]: "+usage=A command to be executed inside the container to assess its health. Each space delimited token of the command is a separate array element. Commands exiting 0 are considered to be successful probes, whilst all other exit codes are considered failures.",
-				command: cue("[...string]"),
+				command: listType(stringType),
 			},
 			[Doc("tcpSocket?")]: "+usage=Instructions for assessing container health by probing a TCP socket. Either this attribute or the exec attribute or the httpGet attribute MUST be specified. This attribute is mutually exclusive with both the exec attribute and the httpGet attribute.",
 			"tcpSocket?": {
 				[Doc("port")]: "+usage=The TCP socket within the container that should be probed to assess container health.",
-				port: cue("int"),
+				port: intType,
 			},
 			[Doc("initialDelaySeconds")]: "+usage=Number of seconds after the container is started before the first probe is initiated.",
-			initialDelaySeconds: cue("*0 | int"),
+			initialDelaySeconds: intType.default(0),
 			[Doc("periodSeconds")]: "+usage=How often, in seconds, to execute the probe.",
-			periodSeconds: cue("*10 | int"),
+			periodSeconds: intType.default(10),
 			[Doc("timeoutSeconds")]: "+usage=Number of seconds after which the probe times out.",
-			timeoutSeconds: cue("*1 | int"),
+			timeoutSeconds: intType.default(1),
 			[Doc("successThreshold")]: "+usage=Minimum consecutive successes for the probe to be considered successful after having failed.",
-			successThreshold: cue("*1 | int"),
+			successThreshold: intType.default(1),
 			[Doc("failureThreshold")]: "+usage=Number of consecutive failures required to determine the container is not alive (liveness probe) or not ready (readiness probe).",
-			failureThreshold: cue("*3 | int"),
+			failureThreshold: intType.default(3),
 		},
 		"#HTTPGet": {
 			[Doc("path")]: "+usage=The endpoint, relative to the port, to which the HTTP GET request should be directed.",
-			path: cue("string"),
+			path: stringType,
 			[Doc("port")]: "+usage=The TCP socket within the container to which the HTTP GET request should be directed.",
-			port: cue("int"),
+			port: intType,
 			"httpHeaders?": cue(String.raw`[...{
 	name:  string
 	value: string
@@ -324,7 +324,7 @@ console.log(defineComponent({
 }]`),
 		// #PodParams are the parameters every workload component shares; the probe and
 		// volumeMounts types differ, so each mixin sets them.
-		"#PodParams": all(cue("definition.#Params"), {
+		"#PodParams": all(paramsSchema, {
 			labels: {
 				type: cue(String.raw`{
 	[string]: string
@@ -338,21 +338,21 @@ console.log(defineComponent({
 				description: "Specify the annotations in the workload",
 			},
 			image: {
-				type: cue("string"),
+				type: stringType,
 				required: true,
 				short: "i",
 				description: "Which image would you like to use for your service",
 			},
 			imagePullPolicy: {
-				type: cue("\"Always\" | \"Never\" | \"IfNotPresent\""),
+				type: enumType("Always", "Never", "IfNotPresent"),
 				description: "Specify image pull policy for your service",
 			},
 			imagePullSecrets: {
-				type: cue("[...string]"),
+				type: listType(stringType),
 				description: "Specify image pull secrets for your service",
 			},
 			cmd: {
-				type: cue("[...string]"),
+				type: listType(stringType),
 				description: "Commands to run in the container",
 			},
 			env: {
@@ -360,11 +360,11 @@ console.log(defineComponent({
 				description: "Define arguments by using environment variables",
 			},
 			cpu: {
-				type: cue("string"),
+				type: stringType,
 				description: "Number of CPU units for the service, like `0.5` (0.5 CPU core), `1` (1 CPU core)",
 			},
 			memory: {
-				type: cue("string"),
+				type: stringType,
 				description: "Specifies the attributes of the memory resource required for the container.",
 			},
 			volumes: {

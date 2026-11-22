@@ -28,7 +28,7 @@ fun restartWorkflow(): String = defineWorkflowStep(
 			)),
 		),
 		// The annotation value the script sets, in VALUE.
-		"_script" to cue("string"),
+		"_script" to stringType,
 		If(p("at").isSet()) to obj(
 			// A fixed timestamp, as given.
 			"_script" to cue("\"\"\"\n\t\t\t\tVALUE=\"\\(params.at.value)\"\n\t\t\t\tkubectl annotate application \\(context.name) -n \\(context.namespace) app.oam.dev/restart-workflow=\"\$VALUE\" --overwrite\n\t\t\t\t\"\"\""),

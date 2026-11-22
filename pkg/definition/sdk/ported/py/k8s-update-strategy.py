@@ -1,7 +1,7 @@
 """k8s-update-strategy, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
-from vela_definitions.define import (NULL, Clause, Doc, For, If, Let, all_of, and_, call, context, cue, decl, each, eq,
-                                     ne, not_, or_, param_refs, raw_param)
+from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, each, eq,
+                                     int_type, ne, not_, or_, param_refs, raw_param, string_type)
 from vela_definitions.roles import define_trait
 
 p = param_refs()
@@ -12,9 +12,9 @@ print(define_trait(
 	helpers={
 		# The rolling update bounds, each defaulted when left out.
 		"#Rolling": {
-			"maxSurge": cue("*\"25%\" | string"),
-			"maxUnavailable": cue("*\"25%\" | string"),
-			"partition": cue("*0 | int"),
+			"maxSurge": string_type.default("25%"),
+			"maxUnavailable": string_type.default("25%"),
+			"partition": int_type.default(0),
 		},
 	},
 	more={

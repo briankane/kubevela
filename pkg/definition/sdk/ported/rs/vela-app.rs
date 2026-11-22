@@ -28,7 +28,7 @@ pub fn vela_app() -> String {
 				"out" => cue("[if (*#service.cluster | \"\") != \"\" {*#service.cluster | \"\"}, \"local\"][0]"),
 			},
 			// A source reporting live status: kept for a minute, and never served stale.
-			Let("LiveStatus") => all!(cue("definition.#Source"), obj! {
+			Let("LiveStatus") => all!(source_schema(), obj! {
 				"storage" => obj! {
 					"storageTTL" => "1m",
 					"onStaleFailure" => "fail",
@@ -38,21 +38,21 @@ pub fn vela_app() -> String {
 		with: vec![cue("LiveStatus").into_value()],
 		description: "The status of another KubeVela Application - phase, overall health, workflow state, and per-component status broken down by the cluster each is placed in. Status only; never its spec.".into(),
 		schema: obj! {
-			"name" => cue("string"),
-			"namespace" => cue("string"),
-			"phase" => cue("string"),
-			"healthy" => cue("bool"),
-			"revision?" => cue("string"),
+			"name" => string_type(),
+			"namespace" => string_type(),
+			"phase" => string_type(),
+			"healthy" => bool_type(),
+			"revision?" => string_type(),
 			"workflow?" => obj! {
-				"mode" => cue("string"),
-				"phase" => cue("string"),
-				"suspend" => cue("bool"),
-				"terminated" => cue("bool"),
-				"finished" => cue("bool"),
-				"message" => cue("string"),
+				"mode" => string_type(),
+				"phase" => string_type(),
+				"suspend" => bool_type(),
+				"terminated" => bool_type(),
+				"finished" => bool_type(),
+				"message" => string_type(),
 			},
-			"components" => cue("[...string]"),
-			"clusters" => cue("[...string]"),
+			"components" => list_type(string_type()),
+			"clusters" => list_type(string_type()),
 			"services" => cue(r#"{
 	[string]: {
 		healthy: bool

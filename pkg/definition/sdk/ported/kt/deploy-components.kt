@@ -10,7 +10,7 @@ fun deployComponents(): String = defineWorkflowStep(
 	imports = listOf("list", "strings", "vela/builtin", "vela/multicluster", "vela/oam"),
 	helpers = obj(
 		// A step delivering the Application's own components.
-		Let("DeliveryStep") to all(cue("definition.#WorkflowStep"), obj(
+		Let("DeliveryStep") to all(workflowStepSchema, obj(
 			"category" to "Application Delivery",
 			"scope" to "Application",
 		)),

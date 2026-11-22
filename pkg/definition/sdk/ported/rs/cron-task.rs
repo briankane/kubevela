@@ -8,7 +8,7 @@ pub fn cron_task() -> String {
 		imports: vec!["vela/k8s"],
 		helpers: Some(obj! {
 			// _Pod is a workload whose resource carries _pod, the pod template.
-			"_Pod" => all!(cue("definition.#Component"), obj! {
+			"_Pod" => all!(component_schema(), obj! {
 				"params" => cue("#PodParams"),
 				Let("vm") => p("volumeMounts"),
 				Let("mounts") => arr![
@@ -104,7 +104,7 @@ pub fn cron_task() -> String {
 											"cpu" => p("cpu"),
 										},
 										"limits" => obj! {
-											"cpu" => cue("[if params.limit.value.cpu != _|_ {params.limit.value.cpu}, params.cpu.value][0]"),
+											"cpu" => or_else(p("limit").get("cpu"), p("cpu")),
 										},
 									},
 								},
@@ -114,7 +114,7 @@ pub fn cron_task() -> String {
 											"memory" => p("memory"),
 										},
 										"limits" => obj! {
-											"memory" => cue("[if params.limit.value.memory != _|_ {params.limit.value.memory}, params.memory.value][0]"),
+											"memory" => or_else(p("limit").get("memory"), p("memory")),
 										},
 									},
 								},
@@ -189,29 +189,29 @@ pub fn cron_task() -> String {
 				Doc("exec?") => "+usage=Instructions for assessing container health by executing a command. Either this attribute or the httpGet attribute or the tcpSocket attribute MUST be specified. This attribute is mutually exclusive with both the httpGet attribute and the tcpSocket attribute.",
 				"exec?" => obj! {
 					Doc("command") => "+usage=A command to be executed inside the container to assess its health. Each space delimited token of the command is a separate array element. Commands exiting 0 are considered to be successful probes, whilst all other exit codes are considered failures.",
-					"command" => cue("[...string]"),
+					"command" => list_type(string_type()),
 				},
 				Doc("tcpSocket?") => "+usage=Instructions for assessing container health by probing a TCP socket. Either this attribute or the exec attribute or the httpGet attribute MUST be specified. This attribute is mutually exclusive with both the exec attribute and the httpGet attribute.",
 				"tcpSocket?" => obj! {
 					Doc("port") => "+usage=The TCP socket within the container that should be probed to assess container health.",
-					"port" => cue("int"),
+					"port" => int_type(),
 				},
 				Doc("initialDelaySeconds") => "+usage=Number of seconds after the container is started before the first probe is initiated.",
-				"initialDelaySeconds" => cue("*0 | int"),
+				"initialDelaySeconds" => int_type().default(0),
 				Doc("periodSeconds") => "+usage=How often, in seconds, to execute the probe.",
-				"periodSeconds" => cue("*10 | int"),
+				"periodSeconds" => int_type().default(10),
 				Doc("timeoutSeconds") => "+usage=Number of seconds after which the probe times out.",
-				"timeoutSeconds" => cue("*1 | int"),
+				"timeoutSeconds" => int_type().default(1),
 				Doc("successThreshold") => "+usage=Minimum consecutive successes for the probe to be considered successful after having failed.",
-				"successThreshold" => cue("*1 | int"),
+				"successThreshold" => int_type().default(1),
 				Doc("failureThreshold") => "+usage=Number of consecutive failures required to determine the container is not alive (liveness probe) or not ready (readiness probe).",
-				"failureThreshold" => cue("*3 | int"),
+				"failureThreshold" => int_type().default(3),
 			},
 			"#HTTPGet" => obj! {
 				Doc("path") => "+usage=The endpoint, relative to the port, to which the HTTP GET request should be directed.",
-				"path" => cue("string"),
+				"path" => string_type(),
 				Doc("port") => "+usage=The TCP socket within the container to which the HTTP GET request should be directed.",
-				"port" => cue("int"),
+				"port" => int_type(),
 				"httpHeaders?" => cue(r#"[...{
 	name:  string
 	value: string
@@ -322,7 +322,7 @@ pub fn cron_task() -> String {
 }]"#),
 			// #PodParams are the parameters every workload component shares; the probe and
 			// volumeMounts types differ, so each mixin sets them.
-			"#PodParams" => all!(cue("definition.#Params"), obj! {
+			"#PodParams" => all!(params_schema(), obj! {
 				"labels" => obj! {
 					"type" => cue(r#"{
 	[string]: string
@@ -336,21 +336,21 @@ pub fn cron_task() -> String {
 					"description" => "Specify the annotations in the workload",
 				},
 				"image" => obj! {
-					"type" => cue("string"),
+					"type" => string_type(),
 					"required" => true,
 					"short" => "i",
 					"description" => "Which image would you like to use for your service",
 				},
 				"imagePullPolicy" => obj! {
-					"type" => cue("\"Always\" | \"Never\" | \"IfNotPresent\""),
+					"type" => enum_type!("Always", "Never", "IfNotPresent"),
 					"description" => "Specify image pull policy for your service",
 				},
 				"imagePullSecrets" => obj! {
-					"type" => cue("[...string]"),
+					"type" => list_type(string_type()),
 					"description" => "Specify image pull secrets for your service",
 				},
 				"cmd" => obj! {
-					"type" => cue("[...string]"),
+					"type" => list_type(string_type()),
 					"description" => "Commands to run in the container",
 				},
 				"env" => obj! {
@@ -358,11 +358,11 @@ pub fn cron_task() -> String {
 					"description" => "Define arguments by using environment variables",
 				},
 				"cpu" => obj! {
-					"type" => cue("string"),
+					"type" => string_type(),
 					"description" => "Number of CPU units for the service, like `0.5` (0.5 CPU core), `1` (1 CPU core)",
 				},
 				"memory" => obj! {
-					"type" => cue("string"),
+					"type" => string_type(),
 					"description" => "Specifies the attributes of the memory resource required for the container.",
 				},
 				"volumes" => obj! {

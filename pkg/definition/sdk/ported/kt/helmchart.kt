@@ -10,8 +10,8 @@ fun helmchart(): String = defineComponent(
 	more = obj(
 		// The release name and namespace default independently.
 		Let("rel") to obj(
-			"name" to cue("*context.name | string"),
-			"namespace" to cue("*context.namespace | string"),
+			"name" to stringType.default(ctx["name"]),
+			"namespace" to stringType.default(ctx["namespace"]),
 			If(p("release").isSet()) to obj(
 				If(p("release")["name"].isSet()) to obj(
 					"name" to p("release")["name"],
@@ -242,7 +242,7 @@ fun helmchart(): String = defineComponent(
 	// Healthy when every healthStatus criterion holds: the first output of the
 	// kind (and name, if given) carries the condition with the expected status.
 	status = obj(
-		Let("criteria") to cue("[if params.healthStatus.value != _|_ {params.healthStatus.value}, []][0]"),
+		Let("criteria") to orElse(p("healthStatus"), arr()),
 		Let("failed") to cue("""[for c in criteria
 	let name = [if c.resource.name != _|_ {c.resource.name}, ""][0]
 	let want = [if c.condition.status != _|_ {c.condition.status}, "True"][0]

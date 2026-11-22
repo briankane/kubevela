@@ -1,5 +1,5 @@
 // notification, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
+import { all, and, boolType, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, stringType, t } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
 import { http, kube, util } from "../../ts/providers";
 
@@ -13,12 +13,12 @@ console.log(defineWorkflowStep({
 		// #SecretRef names a key of a Secret in the step's namespace.
 		"#SecretRef": {
 			[Doc("name")]: "+usage=name is the name of the secret",
-			name: cue("string"),
+			name: stringType,
 			[Doc("key")]: "+usage=key is the key in the secret",
-			key: cue("string"),
+			key: stringType,
 		},
 		// #Duration is a Go duration string, which the http provider bounds when the step runs.
-		"#Duration": cue("string \u0026 =~\"^(([0-9]+(\\\\.[0-9]*)?|\\\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+$\""),
+		"#Duration": all(stringType, cue("=~\"^(([0-9]+(\\\\.[0-9]*)?|\\\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+$\"")),
 		// #NotifyURL is a webhook URL given as is or read from a Secret.
 		"#NotifyURL": cue(String.raw`close({
 	// +usage=the url address content in string
@@ -75,20 +75,20 @@ console.log(defineWorkflowStep({
 			},
 		},
 		[Let("slackText")]: {
-			type: cue("string"),
-			text: cue("string"),
-			"emoji?": cue("bool"),
-			"verbatim?": cue("bool"),
+			type: stringType,
+			text: stringType,
+			"emoji?": boolType,
+			"verbatim?": boolType,
 		},
 		[Let("slackOption")]: {
 			text: cue("slackText"),
-			value: cue("string"),
+			value: stringType,
 			"description?": cue("slackText"),
-			"url?": cue("string"),
+			"url?": stringType,
 		},
 		[Let("slackBlock")]: {
-			type: cue("string"),
-			"block_id?": cue("string"),
+			type: stringType,
+			"block_id?": stringType,
 			"elements?": cue(String.raw`[...{
 	type:       string
 	action_id?: string

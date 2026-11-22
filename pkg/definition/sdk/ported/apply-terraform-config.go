@@ -30,8 +30,8 @@ func ApplyTerraformConfig() ([]byte, error) {
 		Helpers: sdk.Obj{
 			// #NamespacedRef names an object, in the step's namespace unless given.
 			{"#NamespacedRef", sdk.Obj{
-				{"name", sdk.Raw("string")},
-				{"namespace", sdk.Raw("*context.namespace | string")},
+				{"name", sdk.StringType},
+				{"namespace", sdk.StringType.Default(ctx.Get("namespace"))},
 			}},
 		},
 		Description: "Apply terraform configuration in the step",

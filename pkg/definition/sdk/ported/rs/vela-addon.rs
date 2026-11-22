@@ -13,7 +13,7 @@ pub fn vela_addon() -> String {
 				"kind" => "Application",
 			},
 			// A source reporting live status: kept for a minute, and never served stale.
-			Let("LiveStatus") => all!(cue("definition.#Source"), obj! {
+			Let("LiveStatus") => all!(source_schema(), obj! {
 				"storage" => obj! {
 					"storageTTL" => "1m",
 					"onStaleFailure" => "fail",
@@ -23,10 +23,10 @@ pub fn vela_addon() -> String {
 		with: vec![cue("LiveStatus").into_value()],
 		description: "Whether a KubeVela addon is installed and running, and the name and namespace of the Application it built - chain into vela-app for the detail.".into(),
 		schema: obj! {
-			"installed" => cue("bool"),
-			"running" => cue("bool"),
-			"app" => cue("string"),
-			"namespace" => cue("string"),
+			"installed" => bool_type(),
+			"running" => bool_type(),
+			"app" => string_type(),
+			"namespace" => string_type(),
 		}.into(),
 		params: decl(obj! {
 			"name" => t::string().describe("Name of the addon, as `vela addon list` reports it"),

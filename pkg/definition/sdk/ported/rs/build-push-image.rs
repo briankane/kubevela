@@ -10,8 +10,8 @@ pub fn build_push_image() -> String {
 		helpers: Some(obj! {
 			// #Git is a build context in a branch of a git repository.
 			"#Git" => obj! {
-				"git" => cue("string"),
-				"branch" => cue("*\"master\" | string"),
+				"git" => string_type(),
+				"branch" => string_type().default("master"),
 			},
 		}.into_value()),
 		description: "Build and push image from git url".into(),

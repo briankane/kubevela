@@ -30,28 +30,33 @@ func InitContainer() ([]byte, error) {
 		Helpers: sdk.Obj{
 			// A trait patching the pod template of the common pod-owning workloads, which
 			// restarts their pods.
-			{sdk.Let("PodTrait"), sdk.All(sdk.Raw("definition.#Trait"), sdk.Obj{
+			{sdk.Let("PodTrait"), sdk.All(sdk.TraitSchema, sdk.Obj{
 				{"podDisruptive", true},
-				{"appliesTo", sdk.Raw("*[\"deployments.apps\", \"statefulsets.apps\", \"daemonsets.apps\", \"jobs.batch\"] | [...string]")},
+				{"appliesTo", sdk.ListType(sdk.StringType).Default(sdk.Arr{
+					"deployments.apps",
+					"statefulsets.apps",
+					"daemonsets.apps",
+					"jobs.batch",
+				})},
 			})},
 			{"#SecretKeyRef", sdk.Obj{
 				{sdk.Doc("name"), "+usage=The name of the secret in the pod's namespace to select from"},
-				{"name", sdk.Raw("string")},
+				{"name", sdk.StringType},
 				{sdk.Doc("key"), "+usage=The key of the secret to select from. Must be a valid secret key"},
-				{"key", sdk.Raw("string")},
+				{"key", sdk.StringType},
 			}},
 			{"#ConfigMapKeyRef", sdk.Obj{
 				{sdk.Doc("name"), "+usage=The name of the config map in the pod's namespace to select from"},
-				{"name", sdk.Raw("string")},
+				{"name", sdk.StringType},
 				{sdk.Doc("key"), "+usage=The key of the config map to select from. Must be a valid secret key"},
-				{"key", sdk.Raw("string")},
+				{"key", sdk.StringType},
 			}},
 			// One environment variable; open, so a trait can add sources of its own.
 			{sdk.Let("EnvVar"), sdk.Obj{
 				{sdk.Doc("name"), "+usage=Environment variable name"},
-				{"name", sdk.Raw("string")},
+				{"name", sdk.StringType},
 				{sdk.Doc("value?"), "+usage=The value of the environment variable"},
-				{"value?", sdk.Raw("string")},
+				{"value?", sdk.StringType},
 				{sdk.Doc("valueFrom?"), "+usage=Specifies a source the value of this var should come from"},
 				{"valueFrom?", sdk.Obj{
 					{sdk.Doc("secretKeyRef?"), "+usage=Selects a key of a secret in the pod's namespace"},
@@ -62,23 +67,23 @@ func InitContainer() ([]byte, error) {
 			}},
 			// A trait adding a container of its own to the pod, called a #kind container.
 			{sdk.Let("AddsContainer"), sdk.All(sdk.Raw("PodTrait"), sdk.Obj{
-				{"#kind", sdk.Raw("string")},
+				{"#kind", sdk.StringType},
 				{"params", sdk.Obj{
 					{"name", sdk.Obj{
-						{"type", sdk.Raw("string")},
+						{"type", sdk.StringType},
 						{"required", true},
 						{"description", sdk.Raw("\"Specify the name of \\(#kind) container\"")},
 					}},
 					{"image", sdk.Obj{
-						{"type", sdk.Raw("string")},
+						{"type", sdk.StringType},
 						{"required", true},
 						{"description", sdk.Raw("\"Specify the image of \\(#kind) container\"")},
 					}},
 					{"cmd", sdk.Obj{
-						{"type", sdk.Raw("[...string]")},
+						{"type", sdk.ListType(sdk.StringType)},
 					}},
 					{"args", sdk.Obj{
-						{"type", sdk.Raw("[...string]")},
+						{"type", sdk.ListType(sdk.StringType)},
 					}},
 					{"env", sdk.Obj{
 						{"type", sdk.Raw("[...EnvVar]")},

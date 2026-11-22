@@ -1,7 +1,8 @@
 """lifecycle, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
-from vela_definitions.define import (NULL, Clause, Doc, For, If, Let, all_of, and_, call, context, cue, decl, each, eq,
-                                     ne, not_, or_, param_refs, raw_param)
+from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, each, eq,
+                                     int_type, list_type, ne, not_, or_, param_refs, raw_param, string_type,
+                                     trait_schema)
 from vela_definitions.roles import define_trait
 
 p = param_refs()
@@ -12,19 +13,24 @@ print(define_trait(
 	helpers={
 		# A trait patching the pod template of the common pod-owning workloads, which
 		# restarts their pods.
-		Let("PodTrait"): all_of(cue("definition.#Trait"), {
+		Let("PodTrait"): all_of(trait_schema, {
 			"podDisruptive": True,
-			"appliesTo": cue("*[\"deployments.apps\", \"statefulsets.apps\", \"daemonsets.apps\", \"jobs.batch\"] | [...string]"),
+			"appliesTo": list_type(string_type).default([
+				"deployments.apps",
+				"statefulsets.apps",
+				"daemonsets.apps",
+				"jobs.batch",
+			]),
 		}),
-		"#Port": cue("int \u0026 \u003e=1 \u0026 \u003c=65535"),
+		"#Port": all_of(int_type, cue("\u003e=1"), cue("\u003c=65535")),
 		"#LifeCycleHandler": {
 			"exec?": {
-				"command": cue("[...string]"),
+				"command": list_type(string_type),
 			},
 			"httpGet?": {
-				"path?": cue("string"),
+				"path?": string_type,
 				"port": cue("#Port"),
-				"host?": cue("string"),
+				"host?": string_type,
 				"scheme": cue("*\"HTTP\" | \"HTTPS\""),
 				"httpHeaders?": cue(r'''[...{
 	name:  string
@@ -33,7 +39,7 @@ print(define_trait(
 			},
 			"tcpSocket?": {
 				"port": cue("#Port"),
-				"host?": cue("string"),
+				"host?": string_type,
 			},
 		},
 	},

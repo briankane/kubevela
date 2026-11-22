@@ -9,8 +9,8 @@ fun export2config(): String = defineWorkflowStep(
 	name = "export2config",
 	imports = listOf("vela/kube"),
 	helpers = obj(
-		"#ExportCluster" to all(cue("definition.#Parameter"), obj(
-			"type" to cue("string"),
+		"#ExportCluster" to all(parameterSchema, obj(
+			"type" to stringType,
 			"default" to "",
 		)),
 	),
@@ -28,7 +28,7 @@ fun export2config(): String = defineWorkflowStep(
 				"apiVersion" to "v1",
 				"kind" to "ConfigMap",
 				"metadata" to obj(
-					"namespace" to cue("*context.namespace | string"),
+					"namespace" to stringType.default(ctx["namespace"]),
 					"name" to p("configName"),
 					If(p("namespace").isSet()) to obj(
 						"namespace" to p("namespace"),

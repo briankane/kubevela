@@ -1,5 +1,5 @@
 // build-push-image, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, stringType, t } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
 import { kube, util } from "../../ts/providers";
 
@@ -12,8 +12,8 @@ console.log(defineWorkflowStep({
 	helpers: {
 		// #Git is a build context in a branch of a git repository.
 		"#Git": {
-			git: cue("string"),
-			branch: cue("*\"master\" | string"),
+			git: stringType,
+			branch: stringType.default("master"),
 		},
 	},
 	description: "Build and push image from git url",

@@ -28,24 +28,24 @@ func Hpa() ([]byte, error) {
 		Name: "hpa",
 		Helpers: sdk.Obj{
 			// The replica bounds and scale target every HorizontalPodAutoscaler trait takes.
-			{"#ScaleParams", sdk.All(sdk.Raw("definition.#Params"), sdk.Obj{
+			{"#ScaleParams", sdk.All(sdk.ParamsSchema, sdk.Obj{
 				{"min", sdk.Obj{
-					{"type", sdk.Raw("int")},
+					{"type", sdk.IntType},
 					{"default", 1},
 					{"description", "Specify the minimal number of replicas to which the autoscaler can scale down"},
 				}},
 				{"max", sdk.Obj{
-					{"type", sdk.Raw("int")},
+					{"type", sdk.IntType},
 					{"default", 10},
 					{"description", "Specify the maximum number of of replicas to which the autoscaler can scale up"},
 				}},
 				{"targetAPIVersion", sdk.Obj{
-					{"type", sdk.Raw("string")},
+					{"type", sdk.StringType},
 					{"default", "apps/v1"},
 					{"description", "Specify the apiVersion of scale target"},
 				}},
 				{"targetKind", sdk.Obj{
-					{"type", sdk.Raw("string")},
+					{"type", sdk.StringType},
 					{"default", "Deployment"},
 					{"description", "Specify the kind of scale target"},
 				}},
@@ -64,7 +64,7 @@ func Hpa() ([]byte, error) {
 }`)},
 			// A metric target: a percentage of the request, or a direct value.
 			{"#Target", sdk.Obj{
-				{"#type", sdk.Raw("\"Utilization\" | \"AverageValue\"")},
+				{"#type", sdk.EnumType("Utilization", "AverageValue")},
 				{"#value", sdk.Raw("_")},
 				{"type", sdk.Raw("#type")},
 				{sdk.If(sdk.Eq(sdk.Raw("#type"), "Utilization")), sdk.Obj{
@@ -74,7 +74,7 @@ func Hpa() ([]byte, error) {
 					{"averageValue", sdk.Raw("#value")},
 				}},
 			}},
-			{sdk.Let("Autoscaler"), sdk.All(sdk.Raw("definition.#Trait"), sdk.Obj{
+			{sdk.Let("Autoscaler"), sdk.All(sdk.TraitSchema, sdk.Obj{
 				{"appliesTo", sdk.Arr{
 					"deployments.apps",
 					"statefulsets.apps",

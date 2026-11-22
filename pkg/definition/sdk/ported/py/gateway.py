@@ -1,7 +1,7 @@
 """gateway, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
-from vela_definitions.define import (NULL, Clause, Doc, For, If, Let, all_of, and_, call, context, cue, decl, each, eq,
-                                     ne, not_, or_, param_refs, raw_param)
+from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, each, eq,
+                                     int_type, ne, not_, or_, param_refs, parameter_schema, raw_param, string_type)
 from vela_definitions.roles import define_trait
 
 p = param_refs()
@@ -16,8 +16,8 @@ print(define_trait(
 		"#IngressAPIVersion": cue("[if #Legacy {\"networking.k8s.io/v1beta1\"}, \"networking.k8s.io/v1\"][0]"),
 		# The backend an Ingress path routes to, in the shape its API version takes.
 		"#Backend": {
-			"#service": cue("string"),
-			"#port": cue("int"),
+			"#service": string_type,
+			"#port": int_type,
 			If(cue("#Legacy")): {
 				"serviceName": cue("#service"),
 				"servicePort": cue("#port"),
@@ -31,11 +31,11 @@ print(define_trait(
 				},
 			},
 		},
-		"#Domain": all_of(cue("definition.#Parameter"), {
-			"type": cue("string"),
+		"#Domain": all_of(parameter_schema, {
+			"type": string_type,
 			"description": "Specify the domain you want to expose",
 		}),
-		"#HTTP": all_of(cue("definition.#Parameter"), {
+		"#HTTP": all_of(parameter_schema, {
 			"type": cue(r'''{
 	[string]: int
 }'''),

@@ -8,14 +8,14 @@ pub fn deploy_cloud_resource() -> String {
 		imports: vec!["vela/op"],
 		helpers: Some(obj! {
 			// The env-binding policy and env a cloud resource is delivered through.
-			"#EnvBindingParams" => all!(cue("definition.#Params"), obj! {
+			"#EnvBindingParams" => all!(params_schema(), obj! {
 				"policy" => obj! {
-					"type" => cue("string"),
+					"type" => string_type(),
 					"default" => "",
 					"description" => "Declare the name of the env-binding policy, if empty, the first env-binding policy will be used",
 				},
 				"env" => obj! {
-					"type" => cue("string"),
+					"type" => string_type(),
 					"required" => true,
 					"description" => "Declare the name of the env in policy",
 				},
@@ -26,7 +26,7 @@ pub fn deploy_cloud_resource() -> String {
 	name:      context.name
 	...
 }"#),
-			Let("CloudResourceStep") => all!(cue("definition.#WorkflowStep"), obj! {
+			Let("CloudResourceStep") => all!(workflow_step_schema(), obj! {
 				"category" => "Application Delivery",
 				"scope" => "Application",
 				"params" => cue("#EnvBindingParams"),

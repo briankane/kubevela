@@ -9,7 +9,7 @@ fun cronTask(): String = defineComponent(
 	imports = listOf("vela/k8s"),
 	helpers = obj(
 		// _Pod is a workload whose resource carries _pod, the pod template.
-		"_Pod" to all(cue("definition.#Component"), obj(
+		"_Pod" to all(componentSchema, obj(
 			"params" to cue("#PodParams"),
 			Let("vm") to p("volumeMounts"),
 			Let("mounts") to arr(
@@ -105,7 +105,7 @@ fun cronTask(): String = defineComponent(
 										"cpu" to p("cpu"),
 									),
 									"limits" to obj(
-										"cpu" to cue("[if params.limit.value.cpu != _|_ {params.limit.value.cpu}, params.cpu.value][0]"),
+										"cpu" to orElse(p("limit")["cpu"], p("cpu")),
 									),
 								),
 							),
@@ -115,7 +115,7 @@ fun cronTask(): String = defineComponent(
 										"memory" to p("memory"),
 									),
 									"limits" to obj(
-										"memory" to cue("[if params.limit.value.memory != _|_ {params.limit.value.memory}, params.memory.value][0]"),
+										"memory" to orElse(p("limit")["memory"], p("memory")),
 									),
 								),
 							),
@@ -190,29 +190,29 @@ fun cronTask(): String = defineComponent(
 			Doc("exec?") to "+usage=Instructions for assessing container health by executing a command. Either this attribute or the httpGet attribute or the tcpSocket attribute MUST be specified. This attribute is mutually exclusive with both the httpGet attribute and the tcpSocket attribute.",
 			"exec?" to obj(
 				Doc("command") to "+usage=A command to be executed inside the container to assess its health. Each space delimited token of the command is a separate array element. Commands exiting 0 are considered to be successful probes, whilst all other exit codes are considered failures.",
-				"command" to cue("[...string]"),
+				"command" to listType(stringType),
 			),
 			Doc("tcpSocket?") to "+usage=Instructions for assessing container health by probing a TCP socket. Either this attribute or the exec attribute or the httpGet attribute MUST be specified. This attribute is mutually exclusive with both the exec attribute and the httpGet attribute.",
 			"tcpSocket?" to obj(
 				Doc("port") to "+usage=The TCP socket within the container that should be probed to assess container health.",
-				"port" to cue("int"),
+				"port" to intType,
 			),
 			Doc("initialDelaySeconds") to "+usage=Number of seconds after the container is started before the first probe is initiated.",
-			"initialDelaySeconds" to cue("*0 | int"),
+			"initialDelaySeconds" to intType.default(0),
 			Doc("periodSeconds") to "+usage=How often, in seconds, to execute the probe.",
-			"periodSeconds" to cue("*10 | int"),
+			"periodSeconds" to intType.default(10),
 			Doc("timeoutSeconds") to "+usage=Number of seconds after which the probe times out.",
-			"timeoutSeconds" to cue("*1 | int"),
+			"timeoutSeconds" to intType.default(1),
 			Doc("successThreshold") to "+usage=Minimum consecutive successes for the probe to be considered successful after having failed.",
-			"successThreshold" to cue("*1 | int"),
+			"successThreshold" to intType.default(1),
 			Doc("failureThreshold") to "+usage=Number of consecutive failures required to determine the container is not alive (liveness probe) or not ready (readiness probe).",
-			"failureThreshold" to cue("*3 | int"),
+			"failureThreshold" to intType.default(3),
 		),
 		"#HTTPGet" to obj(
 			Doc("path") to "+usage=The endpoint, relative to the port, to which the HTTP GET request should be directed.",
-			"path" to cue("string"),
+			"path" to stringType,
 			Doc("port") to "+usage=The TCP socket within the container to which the HTTP GET request should be directed.",
-			"port" to cue("int"),
+			"port" to intType,
 			"httpHeaders?" to cue("""[...{
 	name:  string
 	value: string
@@ -323,7 +323,7 @@ fun cronTask(): String = defineComponent(
 }]"""),
 		// #PodParams are the parameters every workload component shares; the probe and
 		// volumeMounts types differ, so each mixin sets them.
-		"#PodParams" to all(cue("definition.#Params"), obj(
+		"#PodParams" to all(paramsSchema, obj(
 			"labels" to obj(
 				"type" to cue("""{
 	[string]: string
@@ -337,21 +337,21 @@ fun cronTask(): String = defineComponent(
 				"description" to "Specify the annotations in the workload",
 			),
 			"image" to obj(
-				"type" to cue("string"),
+				"type" to stringType,
 				"required" to true,
 				"short" to "i",
 				"description" to "Which image would you like to use for your service",
 			),
 			"imagePullPolicy" to obj(
-				"type" to cue("\"Always\" | \"Never\" | \"IfNotPresent\""),
+				"type" to enumType("Always", "Never", "IfNotPresent"),
 				"description" to "Specify image pull policy for your service",
 			),
 			"imagePullSecrets" to obj(
-				"type" to cue("[...string]"),
+				"type" to listType(stringType),
 				"description" to "Specify image pull secrets for your service",
 			),
 			"cmd" to obj(
-				"type" to cue("[...string]"),
+				"type" to listType(stringType),
 				"description" to "Commands to run in the container",
 			),
 			"env" to obj(
@@ -359,11 +359,11 @@ fun cronTask(): String = defineComponent(
 				"description" to "Define arguments by using environment variables",
 			),
 			"cpu" to obj(
-				"type" to cue("string"),
+				"type" to stringType,
 				"description" to "Number of CPU units for the service, like `0.5` (0.5 CPU core), `1` (1 CPU core)",
 			),
 			"memory" to obj(
-				"type" to cue("string"),
+				"type" to stringType,
 				"description" to "Specifies the attributes of the memory resource required for the container.",
 			),
 			"volumes" to obj(

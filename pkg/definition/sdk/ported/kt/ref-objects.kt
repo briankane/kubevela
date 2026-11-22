@@ -10,7 +10,7 @@ fun refObjects(): String = defineComponent(
 		// Objects is a component whose objects are given as properties: the first is
 		// the output and the rest are outputs, numbered from one. Each definition gives
 		// the objects param its type.
-		Let("Objects") to all(cue("definition.#Component"), obj(
+		Let("Objects") to all(componentSchema, obj(
 			"params" to obj(
 				"objects" to obj(),
 			),

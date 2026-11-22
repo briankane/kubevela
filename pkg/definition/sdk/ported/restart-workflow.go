@@ -54,7 +54,7 @@ func RestartWorkflow() ([]byte, error) {
 				})},
 			}},
 			// The annotation value the script sets, in VALUE.
-			{"_script", sdk.Raw("string")},
+			{"_script", sdk.StringType},
 			{sdk.If(sdk.P("at").IsSet()), sdk.Obj{
 				// A fixed timestamp, as given.
 				{"_script", sdk.Raw(`"""

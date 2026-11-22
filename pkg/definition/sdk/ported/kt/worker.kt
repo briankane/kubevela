@@ -11,14 +11,14 @@ fun worker(): String = defineComponent(
 			Doc("exec?") to "+usage=Instructions for assessing container health by executing a command. Either this attribute or the httpGet attribute or the tcpSocket attribute MUST be specified. This attribute is mutually exclusive with both the httpGet attribute and the tcpSocket attribute.",
 			"exec?" to obj(
 				Doc("command") to "+usage=A command to be executed inside the container to assess its health. Each space delimited token of the command is a separate array element. Commands exiting 0 are considered to be successful probes, whilst all other exit codes are considered failures.",
-				"command" to cue("[...string]"),
+				"command" to listType(stringType),
 			),
 			Doc("httpGet?") to "+usage=Instructions for assessing container health by executing an HTTP GET request. Either this attribute or the exec attribute or the tcpSocket attribute MUST be specified. This attribute is mutually exclusive with both the exec attribute and the tcpSocket attribute.",
 			"httpGet?" to obj(
 				Doc("path") to "+usage=The endpoint, relative to the port, to which the HTTP GET request should be directed.",
-				"path" to cue("string"),
+				"path" to stringType,
 				Doc("port") to "+usage=The TCP socket within the container to which the HTTP GET request should be directed.",
-				"port" to cue("int"),
+				"port" to intType,
 				"httpHeaders?" to cue("""[...{
 	name:  string
 	value: string
@@ -27,18 +27,18 @@ fun worker(): String = defineComponent(
 			Doc("tcpSocket?") to "+usage=Instructions for assessing container health by probing a TCP socket. Either this attribute or the exec attribute or the httpGet attribute MUST be specified. This attribute is mutually exclusive with both the exec attribute and the httpGet attribute.",
 			"tcpSocket?" to obj(
 				Doc("port") to "+usage=The TCP socket within the container that should be probed to assess container health.",
-				"port" to cue("int"),
+				"port" to intType,
 			),
 			Doc("initialDelaySeconds") to "+usage=Number of seconds after the container is started before the first probe is initiated.",
-			"initialDelaySeconds" to cue("*0 | int"),
+			"initialDelaySeconds" to intType.default(0),
 			Doc("periodSeconds") to "+usage=How often, in seconds, to execute the probe.",
-			"periodSeconds" to cue("*10 | int"),
+			"periodSeconds" to intType.default(10),
 			Doc("timeoutSeconds") to "+usage=Number of seconds after which the probe times out.",
-			"timeoutSeconds" to cue("*1 | int"),
+			"timeoutSeconds" to intType.default(1),
 			Doc("successThreshold") to "+usage=Minimum consecutive successes for the probe to be considered successful after having failed.",
-			"successThreshold" to cue("*1 | int"),
+			"successThreshold" to intType.default(1),
 			Doc("failureThreshold") to "+usage=Number of consecutive failures required to determine the container is not alive (liveness probe) or not ready (readiness probe).",
-			"failureThreshold" to cue("*3 | int"),
+			"failureThreshold" to intType.default(3),
 		),
 	),
 	more = obj(

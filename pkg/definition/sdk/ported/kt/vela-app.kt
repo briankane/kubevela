@@ -29,7 +29,7 @@ fun velaApp(): String = defineSource(
 			"out" to cue("[if (*#service.cluster | \"\") != \"\" {*#service.cluster | \"\"}, \"local\"][0]"),
 		),
 		// A source reporting live status: kept for a minute, and never served stale.
-		Let("LiveStatus") to all(cue("definition.#Source"), obj(
+		Let("LiveStatus") to all(sourceSchema, obj(
 			"storage" to obj(
 				"storageTTL" to "1m",
 				"onStaleFailure" to "fail",
@@ -39,21 +39,21 @@ fun velaApp(): String = defineSource(
 	with = listOf(cue("LiveStatus")),
 	description = "The status of another KubeVela Application - phase, overall health, workflow state, and per-component status broken down by the cluster each is placed in. Status only; never its spec.",
 	schema = obj(
-		"name" to cue("string"),
-		"namespace" to cue("string"),
-		"phase" to cue("string"),
-		"healthy" to cue("bool"),
-		"revision?" to cue("string"),
+		"name" to stringType,
+		"namespace" to stringType,
+		"phase" to stringType,
+		"healthy" to boolType,
+		"revision?" to stringType,
 		"workflow?" to obj(
-			"mode" to cue("string"),
-			"phase" to cue("string"),
-			"suspend" to cue("bool"),
-			"terminated" to cue("bool"),
-			"finished" to cue("bool"),
-			"message" to cue("string"),
+			"mode" to stringType,
+			"phase" to stringType,
+			"suspend" to boolType,
+			"terminated" to boolType,
+			"finished" to boolType,
+			"message" to stringType,
 		),
-		"components" to cue("[...string]"),
-		"clusters" to cue("[...string]"),
+		"components" to listType(stringType),
+		"clusters" to listType(stringType),
 		"services" to cue("""{
 	[string]: {
 		healthy: bool

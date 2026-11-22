@@ -10,7 +10,7 @@ fun module(): String = defineComponent(
 	helpers = obj(
 		// #OwnedAppStatus reports the owned Application's health: Ready:<healthy>/<total>
 		// of its components, the shape webservice reports, naming the first failing one.
-		"#OwnedAppStatus" to all(cue("definition.#Status"), obj(
+		"#OwnedAppStatus" to all(statusSchema, obj(
 			Let("st") to ctx["output"]["status"],
 			Let("phase") to cue("[if st.status != _|_ {st.status}, \"\"][0]"),
 			Let("services") to cue("[if st.services != _|_ {st.services}, []][0]"),
@@ -30,16 +30,16 @@ fun module(): String = defineComponent(
 ][0]"""),
 		)),
 		"#Placement" to obj(
-			"clusters?" to cue("[...string]"),
+			"clusters?" to listType(stringType),
 			"clusterLabelSelector?" to cue("""{
 	[string]: string
 }"""),
-			"allowEmpty?" to cue("bool"),
+			"allowEmpty?" to boolType,
 		),
 		// Registry is a component rendering an owned Application. What it renders can
 		// change while the properties stay the same (a new tag, or a tag re-pushed), so
 		// every workflow run applies it again.
-		Let("Registry") to all(cue("definition.#Component"), obj(
+		Let("Registry") to all(componentSchema, obj(
 			"annotations" to obj(
 				"definition.oam.dev/redispatch-on-workflow-run" to "true",
 			),

@@ -36,7 +36,7 @@ func VelaAddon() ([]byte, error) {
 				{"kind", "Application"},
 			}},
 			// A source reporting live status: kept for a minute, and never served stale.
-			{sdk.Let("LiveStatus"), sdk.All(sdk.Raw("definition.#Source"), sdk.Obj{
+			{sdk.Let("LiveStatus"), sdk.All(sdk.SourceSchema, sdk.Obj{
 				{"storage", sdk.Obj{
 					{"storageTTL", "1m"},
 					{"onStaleFailure", "fail"},
@@ -46,10 +46,10 @@ func VelaAddon() ([]byte, error) {
 		With:        []any{sdk.Raw("LiveStatus")},
 		Description: "Whether a KubeVela addon is installed and running, and the name and namespace of the Application it built - chain into vela-app for the detail.",
 		Schema: sdk.Obj{
-			{"installed", sdk.Raw("bool")},
-			{"running", sdk.Raw("bool")},
-			{"app", sdk.Raw("string")},
-			{"namespace", sdk.Raw("string")},
+			{"installed", sdk.BoolType},
+			{"running", sdk.BoolType},
+			{"app", sdk.StringType},
+			{"namespace", sdk.StringType},
 		},
 		Params: sdk.Decl(sdk.Obj{
 			{"name", sdk.String().Describe("Name of the addon, as `vela addon list` reports it")},

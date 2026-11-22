@@ -1,7 +1,7 @@
 """vela-component, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
-from vela_definitions.define import (NULL, Clause, Doc, For, If, Let, all_of, and_, call, context, cue, decl, each, eq,
-                                     ne, not_, or_, param_refs, raw_param)
+from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, bool_type, call, context, cue, decl,
+                                     each, eq, ne, not_, or_, param_refs, raw_param, source_schema, string_type)
 from vela_definitions.roles import define_source
 from vela_definitions.source import KubeGet, KubeGetParams
 
@@ -32,7 +32,7 @@ print(define_source(
 			"out": cue("[if (*#service.cluster | \"\") != \"\" {*#service.cluster | \"\"}, \"local\"][0]"),
 		},
 		# A source reporting live status: kept for a minute, and never served stale.
-		Let("LiveStatus"): all_of(cue("definition.#Source"), {
+		Let("LiveStatus"): all_of(source_schema, {
 			"storage": {
 				"storageTTL": "1m",
 				"onStaleFailure": "fail",
@@ -42,15 +42,15 @@ print(define_source(
 	with_=[cue("LiveStatus")],
 	description="The status of one placement of one component of a KubeVela Application - health, message, details and traits keyed by type, the first of each type where a component carries more than one. Status only; never its spec.",
 	schema={
-		"name": cue("string"),
-		"healthy": cue("bool"),
-		"workloadHealthy": cue("bool"),
-		"message": cue("string"),
+		"name": string_type,
+		"healthy": bool_type,
+		"workloadHealthy": bool_type,
+		"message": string_type,
 		"details": cue(r'''{
 	[string]: string
 }'''),
-		"cluster": cue("string"),
-		"namespace": cue("string"),
+		"cluster": string_type,
+		"namespace": string_type,
 		"traits": cue(r'''{
 	[string]: {
 		healthy: bool

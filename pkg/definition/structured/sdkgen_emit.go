@@ -100,6 +100,13 @@ type lang struct {
 	comment             string              // a line comment's start
 	num                 func(string) string // a number literal, when it is not written as JSON writes it
 	bound               func(c gCall, ind string) string
+	// types names the SDK's CUE types: string, int, bool, number, list and
+	// enum, a type with its default, and a definition package schema.
+	types   map[string]string
+	schema  func(name string) string
+	withDef func(t, def string) string
+	// use records a name the code uses, for its imports.
+	use func(name string) string
 }
 
 var identRE = regexp.MustCompile(`^[A-Za-z_$][A-Za-z0-9_$]*$`)
@@ -133,7 +140,7 @@ func (l lang) node(n gNode, ind string) string {
 		if x.op == "isSet" {
 			return l.method(args[0], l.names["isSet"])
 		}
-		return l.call(l.names[x.op], args...)
+		return l.call(l.used(l.names[x.op]), args...)
 	case gAll:
 		args := make([]string, len(x.items))
 		for i, a := range x.items {
@@ -153,6 +160,14 @@ func (l lang) node(n gNode, ind string) string {
 		return b.String()
 	case gCall:
 		return l.bound(x, ind)
+	case gType:
+		t := l.schemaType(x.typ)
+		if x.def != nil {
+			t = l.withDef(t, l.node(x.def, ind))
+		}
+		return t
+	case gSchema:
+		return l.used(l.schema(x.name))
 	case gEach:
 		return l.call(l.names["each"], l.clauseKey(x.clause, ind), l.node(x.val, ind))
 	case gObj:
@@ -197,6 +212,29 @@ func (l lang) node(n gNode, ind string) string {
 		return l.call(l.names["decl"], b.String())
 	}
 	panic(fmt.Sprintf("unexpected %T", n))
+}
+
+// schemaType is the SDK's spelling of a type builder reads as its own.
+func (l lang) schemaType(t string) string {
+	kind, args := builder(t)
+	switch kind {
+	case "list":
+		return l.call(l.used(l.types["list"]), l.used(l.types[args[0]]))
+	case "enum":
+		q := make([]string, len(args))
+		for i, a := range args {
+			q[i] = l.str(a)
+		}
+		return l.call(l.used(l.types["enum"]), q...)
+	}
+	return l.used(l.types[kind])
+}
+
+func (l lang) used(name string) string {
+	if l.use != nil {
+		return l.use(name)
+	}
+	return name
 }
 
 func (l lang) clauseKey(f gField, ind string) string {
@@ -279,8 +317,12 @@ var tsLang = lang{
 	method: func(recv, m string) string { return recv + "." + m },
 	names: map[string]string{"cue": "cue", "isSet": "isSet()", "eq": "eq", "ne": "ne", "not": "not", "and": "and", "or": "or",
 		"all": "all", "each": "each", "doc": "Doc", "let": "Let", "if": "If", "for": "For", "clause": "Clause",
-		"rawParam": "rawParam", "decl": "decl"},
+		"rawParam": "rawParam", "decl": "decl", "orElse": "orElse"},
 	computed: func(k string) string { return "[" + k + "]" },
+	types: map[string]string{"string": "stringType", "int": "intType", "bool": "boolType", "number": "numberType",
+		"list": "listType", "enum": "enumType"},
+	schema:  func(n string) string { return strings.ToLower(n[:1]) + n[1:] + "Schema" },
+	withDef: func(t, d string) string { return t + ".default(" + d + ")" },
 }
 
 func init() {
@@ -345,6 +387,8 @@ func refPath(r gRef, params, ctx string, key func(string) string, pyItems bool) 
 func emitTS(d *sdkDef) (string, error) {
 	l := tsLang
 	used := map[string]bool{}
+	names := map[string]bool{}
+	l.use = func(n string) string { names[n] = true; return n }
 	l.bound = func(c gCall, ind string) string {
 		used[c.path[strings.LastIndex(c.path, "/")+1:]] = true
 		return tsBound(l, c, ind)
@@ -361,12 +405,28 @@ func emitTS(d *sdkDef) (string, error) {
 	b.WriteString("}));\n")
 	// Indented with tabs: a tab inside CUE as is may be part of a description.
 	head := "// " + d.name + ", generated from its CUE by structured.GenerateSDK.\n" +
-		`import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";` + "\n" +
+		"import { " + strings.Join(tsImports(names), ", ") + " } from \"../../ts/typed\";\n" +
 		"import { " + fn + " } from \"../../ts/roles\";\n"
 	if len(used) > 0 {
 		head += "import { " + strings.Join(sortedSet(used), ", ") + " } from \"../../ts/" + sdkModule[roleSet(d.kind)] + "\";\n"
 	}
 	return head + "\nconst p = paramRefs();\nconst ctx = context();\n\n" + b.String(), nil
+}
+
+// tsImports are the typed module's names a port uses: those every port may,
+// and the types, schemas and operators it does.
+func tsImports(used map[string]bool) []string {
+	names := map[string]bool{}
+	for _, n := range []string{"all", "and", "call", "Clause", "context", "cue", "decl", "Doc", "each", "eq", "For", "If", "Let",
+		"ne", "not", "or", "paramRefs", "rawParam", "t"} {
+		names[n] = true
+	}
+	for n := range used {
+		names[n] = true
+	}
+	out := sortedSet(names)
+	sort.Slice(out, func(i, j int) bool { return strings.ToLower(out[i]) < strings.ToLower(out[j]) })
+	return out
 }
 
 func sortedSet(m map[string]bool) []string {
@@ -408,8 +468,12 @@ var pyLang = lang{
 	method: func(recv, m string) string { return recv + "." + m },
 	names: map[string]string{"cue": "cue", "isSet": "is_set()", "eq": "eq", "ne": "ne", "not": "not_", "and": "and_", "or": "or_",
 		"all": "all_of", "each": "each", "doc": "Doc", "let": "Let", "if": "If", "for": "For", "clause": "Clause",
-		"rawParam": "raw_param", "decl": "decl"},
+		"rawParam": "raw_param", "decl": "decl", "orElse": "or_else"},
 	computed: func(k string) string { return k },
+	types: map[string]string{"string": "string_type", "int": "int_type", "bool": "bool_type", "number": "number_type",
+		"list": "list_type", "enum": "enum_type"},
+	schema:  func(n string) string { return pySnake(n) + "_schema" },
+	withDef: func(t, d string) string { return t + ".default(" + d + ")" },
 }
 
 func init() {
@@ -442,9 +506,50 @@ func init() {
 	}
 }
 
+// pyImports are the define module's names a port uses: those every port may,
+// and the types, schemas and operators it does.
+func pyImports(used map[string]bool) []string {
+	names := map[string]bool{}
+	for _, n := range []string{"NULL", "Clause", "Doc", "For", "If", "Let", "all_of", "and_", "call", "context", "cue", "decl",
+		"each", "eq", "ne", "not_", "or_", "param_refs", "raw_param"} {
+		names[n] = true
+	}
+	for n := range used {
+		names[n] = true
+	}
+	return sortedSet(names)
+}
+
+// pyImport is from mod import names, wrapped as isort wraps it.
+func pyImport(mod string, names []string) string {
+	head := "from " + mod + " import ("
+	pad := strings.Repeat(" ", len(head))
+	var b strings.Builder
+	line := head
+	for i, n := range names {
+		item := n
+		if i < len(names)-1 {
+			item += ","
+		} else {
+			item += ")"
+		}
+		if line != head && line != pad && len(line)+1+len(item) > 120 {
+			b.WriteString(strings.TrimRight(line, " ") + "\n")
+			line = pad
+		}
+		if line != head && line != pad {
+			line += " "
+		}
+		line += item
+	}
+	return b.String() + line + "\n"
+}
+
 func emitPy(d *sdkDef) (string, error) {
 	l := pyLang
 	used := map[string]bool{}
+	names := map[string]bool{}
+	l.use = func(n string) string { names[n] = true; return n }
 	l.bound = func(c gCall, ind string) string {
 		return pyBound(l, c, ind, func(name string) { used[name] = true })
 	}
@@ -463,8 +568,7 @@ func emitPy(d *sdkDef) (string, error) {
 	b.WriteString(lit + "))\n")
 	head := `"""` + d.name + `, generated from its CUE by structured.GenerateSDK."""` + "\n" +
 		"from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string\n" +
-		"from vela_definitions.define import (NULL, Clause, Doc, For, If, Let, all_of, and_, call, context, cue, decl, each, eq,\n" +
-		"                                     ne, not_, or_, param_refs, raw_param)\n" +
+		pyImport("vela_definitions.define", pyImports(names)) +
 		"from vela_definitions.roles import " + fn + "\n"
 	if len(used) > 0 {
 		head += "from vela_definitions." + sdkModule[roleSet(d.kind)] + " import " + strings.Join(sortedSet(used), ", ") + "\n"
@@ -488,8 +592,12 @@ var goLang = lang{
 	method: func(recv, m string) string { return recv + "." + m },
 	names: map[string]string{"cue": "sdk.Raw", "isSet": "IsSet()", "eq": "sdk.Eq", "ne": "sdk.Ne", "not": "sdk.Not", "and": "sdk.And",
 		"or": "sdk.Or", "all": "sdk.All", "each": "sdk.Each", "doc": "sdk.Doc", "let": "sdk.Let", "if": "sdk.If", "for": "sdk.For",
-		"clause": "sdk.Clause", "rawParam": "sdk.RawParam", "decl": "sdk.Decl"},
+		"clause": "sdk.Clause", "rawParam": "sdk.RawParam", "decl": "sdk.Decl", "orElse": "sdk.OrElse"},
 	computed: func(k string) string { return k },
+	types: map[string]string{"string": "sdk.StringType", "int": "sdk.IntType", "bool": "sdk.BoolType", "number": "sdk.NumberType",
+		"list": "sdk.ListType", "enum": "sdk.EnumType"},
+	schema:  func(n string) string { return "sdk." + n + "Schema" },
+	withDef: func(t, d string) string { return t + ".Default(" + d + ")" },
 }
 
 func init() {

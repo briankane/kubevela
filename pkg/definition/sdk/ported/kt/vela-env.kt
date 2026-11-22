@@ -10,9 +10,9 @@ fun velaEnv(): String = defineSource(
 	imports = listOf("vela/kube"),
 	description = "The KubeVela environment an Application is deployed into - its name, namespace, whether the namespace is a managed env, and the labels and annotations a platform keeps there. Reads the Application's own namespace only.",
 	schema = obj(
-		"name" to cue("string"),
-		"namespace" to cue("string"),
-		"managed" to cue("bool"),
+		"name" to stringType,
+		"namespace" to stringType,
+		"managed" to boolType,
 		"labels" to cue("""{
 	[string]: string
 }"""),

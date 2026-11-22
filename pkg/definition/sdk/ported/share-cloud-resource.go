@@ -29,14 +29,14 @@ func ShareCloudResource() ([]byte, error) {
 		Imports: []string{"vela/op"},
 		Helpers: sdk.Obj{
 			// The env-binding policy and env a cloud resource is delivered through.
-			{"#EnvBindingParams", sdk.All(sdk.Raw("definition.#Params"), sdk.Obj{
+			{"#EnvBindingParams", sdk.All(sdk.ParamsSchema, sdk.Obj{
 				{"policy", sdk.Obj{
-					{"type", sdk.Raw("string")},
+					{"type", sdk.StringType},
 					{"default", ""},
 					{"description", "Declare the name of the env-binding policy, if empty, the first env-binding policy will be used"},
 				}},
 				{"env", sdk.Obj{
-					{"type", sdk.Raw("string")},
+					{"type", sdk.StringType},
 					{"required", true},
 					{"description", "Declare the name of the env in policy"},
 				}},
@@ -47,7 +47,7 @@ func ShareCloudResource() ([]byte, error) {
 	name:      context.name
 	...
 }`)},
-			{sdk.Let("CloudResourceStep"), sdk.All(sdk.Raw("definition.#WorkflowStep"), sdk.Obj{
+			{sdk.Let("CloudResourceStep"), sdk.All(sdk.WorkflowStepSchema, sdk.Obj{
 				{"category", "Application Delivery"},
 				{"scope", "Application"},
 				{"params", sdk.Raw("#EnvBindingParams")},

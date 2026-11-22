@@ -1,5 +1,5 @@
 // helmchart, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, ne, not, or, orElse, paramRefs, rawParam, stringType, t } from "../../ts/typed";
 import { defineComponent } from "../../ts/roles";
 
 const p = paramRefs();
@@ -11,8 +11,8 @@ console.log(defineComponent({
 	more: {
 		// The release name and namespace default independently.
 		[Let("rel")]: {
-			name: cue("*context.name | string"),
-			namespace: cue("*context.namespace | string"),
+			name: stringType.default(ctx.name),
+			namespace: stringType.default(ctx.namespace),
 			[If(p.release.isSet())]: {
 				[If(p.release.name.isSet())]: {
 					name: p.release.name,
@@ -247,7 +247,7 @@ console.log(defineComponent({
 	// Healthy when every healthStatus criterion holds: the first output of the
 	// kind (and name, if given) carries the condition with the expected status.
 	status: {
-		[Let("criteria")]: cue("[if params.healthStatus.value != _|_ {params.healthStatus.value}, []][0]"),
+		[Let("criteria")]: orElse(p.healthStatus, []),
 		[Let("failed")]: cue(String.raw`[for c in criteria
 	let name = [if c.resource.name != _|_ {c.resource.name}, ""][0]
 	let want = [if c.condition.status != _|_ {c.condition.status}, "True"][0]

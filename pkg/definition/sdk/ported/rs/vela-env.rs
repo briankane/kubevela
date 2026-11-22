@@ -9,9 +9,9 @@ pub fn vela_env() -> String {
 		imports: vec!["vela/kube"],
 		description: "The KubeVela environment an Application is deployed into - its name, namespace, whether the namespace is a managed env, and the labels and annotations a platform keeps there. Reads the Application's own namespace only.".into(),
 		schema: obj! {
-			"name" => cue("string"),
-			"namespace" => cue("string"),
-			"managed" => cue("bool"),
+			"name" => string_type(),
+			"namespace" => string_type(),
+			"managed" => bool_type(),
 			"labels" => cue(r#"{
 	[string]: string
 }"#),

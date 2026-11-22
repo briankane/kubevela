@@ -29,9 +29,14 @@ func Resource() ([]byte, error) {
 		Helpers: sdk.Obj{
 			// A trait patching the pod template of the common pod-owning workloads, which
 			// restarts their pods.
-			{sdk.Let("PodTrait"), sdk.All(sdk.Raw("definition.#Trait"), sdk.Obj{
+			{sdk.Let("PodTrait"), sdk.All(sdk.TraitSchema, sdk.Obj{
 				{"podDisruptive", true},
-				{"appliesTo", sdk.Raw("*[\"deployments.apps\", \"statefulsets.apps\", \"daemonsets.apps\", \"jobs.batch\"] | [...string]")},
+				{"appliesTo", sdk.ListType(sdk.StringType).Default(sdk.Arr{
+					"deployments.apps",
+					"statefulsets.apps",
+					"daemonsets.apps",
+					"jobs.batch",
+				})},
 			})},
 			{"#Quantity", sdk.Raw("=~\"^([1-9][0-9]{0,63})(E|P|T|G|M|K|Ei|Pi|Ti|Gi|Mi|Ki)$\"")},
 		},

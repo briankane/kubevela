@@ -29,9 +29,9 @@ func K8sUpdateStrategy() ([]byte, error) {
 		Helpers: sdk.Obj{
 			// The rolling update bounds, each defaulted when left out.
 			{"#Rolling", sdk.Obj{
-				{"maxSurge", sdk.Raw("*\"25%\" | string")},
-				{"maxUnavailable", sdk.Raw("*\"25%\" | string")},
-				{"partition", sdk.Raw("*0 | int")},
+				{"maxSurge", sdk.StringType.Default("25%")},
+				{"maxUnavailable", sdk.StringType.Default("25%")},
+				{"partition", sdk.IntType.Default(0)},
 			}},
 		},
 		More: sdk.Obj{

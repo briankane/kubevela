@@ -13,8 +13,8 @@ fun gateway(): String = defineTrait(
 		"#IngressAPIVersion" to cue("[if #Legacy {\"networking.k8s.io/v1beta1\"}, \"networking.k8s.io/v1\"][0]"),
 		// The backend an Ingress path routes to, in the shape its API version takes.
 		"#Backend" to obj(
-			"#service" to cue("string"),
-			"#port" to cue("int"),
+			"#service" to stringType,
+			"#port" to intType,
 			If(cue("#Legacy")) to obj(
 				"serviceName" to cue("#service"),
 				"servicePort" to cue("#port"),
@@ -28,11 +28,11 @@ fun gateway(): String = defineTrait(
 				),
 			),
 		),
-		"#Domain" to all(cue("definition.#Parameter"), obj(
-			"type" to cue("string"),
+		"#Domain" to all(parameterSchema, obj(
+			"type" to stringType,
 			"description" to "Specify the domain you want to expose",
 		)),
-		"#HTTP" to all(cue("definition.#Parameter"), obj(
+		"#HTTP" to all(parameterSchema, obj(
 			"type" to cue("""{
 	[string]: int
 }"""),

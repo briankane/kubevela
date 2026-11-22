@@ -1,5 +1,5 @@
 // export2secret, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, ne, not, or, parameterSchema, paramRefs, rawParam, stringType, t } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
 import { kube } from "../../ts/providers";
 
@@ -10,8 +10,8 @@ console.log(defineWorkflowStep({
 	name: "export2secret",
 	imports: ["encoding/base64", "encoding/json", "vela/kube"],
 	helpers: {
-		"#ExportCluster": all(cue("definition.#Parameter"), {
-			type: cue("string"),
+		"#ExportCluster": all(parameterSchema, {
+			type: stringType,
 			default: "",
 		}),
 	},
@@ -62,7 +62,7 @@ console.log(defineWorkflowStep({
 						type: p.type,
 					},
 					metadata: {
-						namespace: cue("*context.namespace | string"),
+						namespace: stringType.default(ctx.namespace),
 						name: p.secretName,
 						[If(p.namespace.isSet())]: {
 							namespace: p.namespace,

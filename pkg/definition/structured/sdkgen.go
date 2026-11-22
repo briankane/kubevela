@@ -63,6 +63,14 @@ type (
 		op   string // isSet, eq, ne, not, and, or
 		args []gNode
 	}
+	// gType is a CUE type builder reads as the SDK's own, and the default
+	// it takes when none is given.
+	gType struct {
+		typ string
+		def gNode // nil when there is none
+	}
+	// gSchema is one of the definition package's schemas, such as #Component.
+	gSchema struct{ name string }
 	gParams struct{ params []gParam }
 	gParam  struct {
 		name, raw, typ, desc, short, removed string
@@ -254,12 +262,27 @@ func (c *converter) value(e ast.Expr) gNode {
 			return gLit{false}
 		case "null":
 			return gLit{nil}
+		case "string", "int", "bool", "number":
+			return gType{typ: x.Name}
+		}
+	case *ast.SelectorExpr:
+		if isIdentNamed(x.X, c.alias) && schemaNames[labelName(x.Sel)] {
+			return gSchema{strings.TrimPrefix(labelName(x.Sel), "#")}
+		}
+	case *ast.IndexExpr:
+		if v, d, ok := orElse(x); ok {
+			if a := c.value(v); !isRaw(a) {
+				return gOp{"orElse", []gNode{a, c.value(d)}}
+			}
 		}
 	case *ast.StructLit:
 		if o, ok := c.object(x, false); ok {
 			return o
 		}
 	case *ast.ListLit:
+		if t, ok := typeText(x); ok {
+			return gType{typ: t}
+		}
 		if l, ok := c.list(x); ok {
 			return l
 		}
@@ -276,6 +299,10 @@ func (c *converter) value(e ast.Expr) gNode {
 	case *ast.BinaryExpr:
 		_, bottomY := x.Y.(*ast.BottomLit)
 		switch {
+		case x.Op == token.OR:
+			if t, ok := c.disjunction(x); ok {
+				return t
+			}
 		case x.Op == token.AND:
 			if call, ok := c.call(x); ok {
 				return call
@@ -322,6 +349,107 @@ func (c *converter) value(e ast.Expr) gNode {
 		return r
 	}
 	return c.raw(e)
+}
+
+// schemaNames are the definition package's schemas the SDKs name.
+var schemaNames = map[string]bool{"#Component": true, "#Trait": true, "#Policy": true, "#WorkflowStep": true,
+	"#Source": true, "#Parameter": true, "#Params": true, "#Status": true}
+
+// typeText is the type a list of one element type is, as builder reads it.
+func typeText(l *ast.ListLit) (string, bool) {
+	if len(l.Elts) != 1 {
+		return "", false
+	}
+	e, ok := l.Elts[0].(*ast.Ellipsis)
+	if !ok {
+		return "", false
+	}
+	id, ok := e.Type.(*ast.Ident)
+	if !ok {
+		return "", false
+	}
+	switch id.Name {
+	case "string", "int", "bool", "number":
+		return "[..." + id.Name + "]", true
+	}
+	return "", false
+}
+
+// disjunction is a type of the SDK's own with its default, *d | T, or an
+// enum of strings.
+func (c *converter) disjunction(x *ast.BinaryExpr) (gNode, bool) {
+	var ds []ast.Expr
+	var flat func(e ast.Expr)
+	flat = func(e ast.Expr) {
+		if b, ok := e.(*ast.BinaryExpr); ok && b.Op == token.OR {
+			flat(b.X)
+			flat(b.Y)
+			return
+		}
+		ds = append(ds, e)
+	}
+	flat(x)
+	if len(ds) == 2 {
+		if u, ok := ds[0].(*ast.UnaryExpr); ok && u.Op == token.MUL {
+			t, ok := c.value(ds[1]).(gType)
+			if !ok || t.def != nil {
+				return nil, false
+			}
+			d := c.value(u.X)
+			if isRaw(d) {
+				return nil, false
+			}
+			if _, isType := d.(gType); isType {
+				return nil, false
+			}
+			return gType{typ: t.typ, def: d}, true
+		}
+	}
+	texts := make([]string, len(ds))
+	for i, d := range ds {
+		b, ok := d.(*ast.BasicLit)
+		if !ok || b.Kind != token.STRING {
+			return nil, false
+		}
+		texts[i] = b.Value
+	}
+	t := strings.Join(texts, " | ")
+	if k, _ := builder(t); k != "enum" {
+		return nil, false
+	}
+	return gType{typ: t}, true
+}
+
+// orElse reads [if v != _|_ {v}, d][0]: v when it is set, otherwise d.
+func orElse(x *ast.IndexExpr) (v, d ast.Expr, ok bool) {
+	i, isLit := x.Index.(*ast.BasicLit)
+	l, isList := x.X.(*ast.ListLit)
+	if !isLit || i.Value != "0" || !isList || len(l.Elts) != 2 {
+		return nil, nil, false
+	}
+	cm, isComp := l.Elts[0].(*ast.Comprehension)
+	if !isComp || len(cm.Clauses) != 1 {
+		return nil, nil, false
+	}
+	ifc, isIf := cm.Clauses[0].(*ast.IfClause)
+	s, isStruct := cm.Value.(*ast.StructLit)
+	if !isIf || !isStruct || len(s.Elts) != 1 {
+		return nil, nil, false
+	}
+	cond, isBin := ifc.Condition.(*ast.BinaryExpr)
+	emb, isEmb := s.Elts[0].(*ast.EmbedDecl)
+	if !isBin || cond.Op != token.NEQ || !isEmb {
+		return nil, nil, false
+	}
+	if _, bottom := cond.Y.(*ast.BottomLit); !bottom {
+		return nil, nil, false
+	}
+	a, errA := nodeText(cond.X)
+	b, errB := nodeText(emb.Expr)
+	if errA != nil || errB != nil || a != b {
+		return nil, nil, false
+	}
+	return emb.Expr, l.Elts[1], true
 }
 
 func isRaw(n gNode) bool { _, ok := n.(gRaw); return ok }

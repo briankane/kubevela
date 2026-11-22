@@ -1,7 +1,7 @@
 """vela-config, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
-from vela_definitions.define import (NULL, Clause, Doc, For, If, Let, all_of, and_, call, context, cue, decl, each, eq,
-                                     ne, not_, or_, param_refs, raw_param)
+from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, each, eq,
+                                     ne, not_, or_, param_refs, raw_param, string_type)
 from vela_definitions.roles import define_source
 
 p = param_refs()
@@ -15,14 +15,14 @@ print(define_source(
 		Doc("properties"): "+sensitive",
 		"properties": cue("_"),
 		"template": {
-			"name": cue("string"),
-			"namespace?": cue("string"),
+			"name": string_type,
+			"namespace?": string_type,
 		},
 		"output": {
-			"apiVersion": cue("string"),
-			"kind": cue("string"),
-			"name": cue("string"),
-			"namespace?": cue("string"),
+			"apiVersion": string_type,
+			"kind": string_type,
+			"name": string_type,
+			"namespace?": string_type,
 		},
 		"outputs": cue(r'''{
 	[string]: {

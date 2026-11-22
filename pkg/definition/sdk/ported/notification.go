@@ -31,12 +31,12 @@ func Notification() ([]byte, error) {
 			// #SecretRef names a key of a Secret in the step's namespace.
 			{"#SecretRef", sdk.Obj{
 				{sdk.Doc("name"), "+usage=name is the name of the secret"},
-				{"name", sdk.Raw("string")},
+				{"name", sdk.StringType},
 				{sdk.Doc("key"), "+usage=key is the key in the secret"},
-				{"key", sdk.Raw("string")},
+				{"key", sdk.StringType},
 			}},
 			// #Duration is a Go duration string, which the http provider bounds when the step runs.
-			{"#Duration", sdk.Raw("string & =~\"^(([0-9]+(\\\\.[0-9]*)?|\\\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+$\"")},
+			{"#Duration", sdk.All(sdk.StringType, sdk.Raw("=~\"^(([0-9]+(\\\\.[0-9]*)?|\\\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+$\""))},
 			// #NotifyURL is a webhook URL given as is or read from a Secret.
 			{"#NotifyURL", sdk.Raw(`close({
 	// +usage=the url address content in string
@@ -93,20 +93,20 @@ func Notification() ([]byte, error) {
 				}},
 			}},
 			{sdk.Let("slackText"), sdk.Obj{
-				{"type", sdk.Raw("string")},
-				{"text", sdk.Raw("string")},
-				{"emoji?", sdk.Raw("bool")},
-				{"verbatim?", sdk.Raw("bool")},
+				{"type", sdk.StringType},
+				{"text", sdk.StringType},
+				{"emoji?", sdk.BoolType},
+				{"verbatim?", sdk.BoolType},
 			}},
 			{sdk.Let("slackOption"), sdk.Obj{
 				{"text", sdk.Raw("slackText")},
-				{"value", sdk.Raw("string")},
+				{"value", sdk.StringType},
 				{"description?", sdk.Raw("slackText")},
-				{"url?", sdk.Raw("string")},
+				{"url?", sdk.StringType},
 			}},
 			{sdk.Let("slackBlock"), sdk.Obj{
-				{"type", sdk.Raw("string")},
-				{"block_id?", sdk.Raw("string")},
+				{"type", sdk.StringType},
+				{"block_id?", sdk.StringType},
 				{"elements?", sdk.Raw(`[...{
 	type:       string
 	action_id?: string

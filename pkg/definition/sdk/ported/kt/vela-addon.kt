@@ -14,7 +14,7 @@ fun velaAddon(): String = defineSource(
 			"kind" to "Application",
 		),
 		// A source reporting live status: kept for a minute, and never served stale.
-		Let("LiveStatus") to all(cue("definition.#Source"), obj(
+		Let("LiveStatus") to all(sourceSchema, obj(
 			"storage" to obj(
 				"storageTTL" to "1m",
 				"onStaleFailure" to "fail",
@@ -24,10 +24,10 @@ fun velaAddon(): String = defineSource(
 	with = listOf(cue("LiveStatus")),
 	description = "Whether a KubeVela addon is installed and running, and the name and namespace of the Application it built - chain into vela-app for the detail.",
 	schema = obj(
-		"installed" to cue("bool"),
-		"running" to cue("bool"),
-		"app" to cue("string"),
-		"namespace" to cue("string"),
+		"installed" to boolType,
+		"running" to boolType,
+		"app" to stringType,
+		"namespace" to stringType,
 	),
 	params = decl(obj(
 		"name" to t.string().describe("Name of the addon, as `vela addon list` reports it"),

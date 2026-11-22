@@ -20,9 +20,9 @@ fun affinity(): String = defineTrait(
 		),
 		"#PodAffinityTerm" to obj(
 			"labelSelector?" to cue("#LabelSelector"),
-			"namespace?" to cue("string"),
-			"namespaces?" to cue("[...string]"),
-			"topologyKey" to cue("string"),
+			"namespace?" to stringType,
+			"namespaces?" to listType(stringType),
+			"topologyKey" to stringType,
 			"namespaceSelector?" to cue("#LabelSelector"),
 		),
 		// Pod affinity or anti-affinity rules, as the trait takes them.
@@ -34,9 +34,9 @@ fun affinity(): String = defineTrait(
 }]"""),
 		),
 		"#NodeSelectorReq" to obj(
-			"key" to cue("string"),
+			"key" to stringType,
 			"operator" to cue("*\"In\" | \"NotIn\" | \"Exists\" | \"DoesNotExist\" | \"Gt\" | \"Lt\""),
-			"values?" to cue("[...string]"),
+			"values?" to listType(stringType),
 		),
 		"#NodeSelectorTerm" to obj(
 			"matchExpressions?" to cue("[...#NodeSelectorReq]"),
@@ -51,8 +51,8 @@ fun affinity(): String = defineTrait(
 		// Namespace helpers are k8s-objects named *-ns / *-namespace (addon
 		// convention). A webservice named backend-ns is not skipped. raw is skipped.
 		"#SkipScheduling" to obj(
-			"name" to cue("string"),
-			"type" to cue("string"),
+			"name" to stringType,
+			"type" to stringType,
 			"skip" to or(eq(cue("type"), "raw"), and(eq(cue("type"), "k8s-objects"), or(cue("strings.HasSuffix(name, \"-ns\")"), cue("strings.HasSuffix(name, \"-namespace\")")))),
 		),
 		// The pod affinity rules in Kubernetes' spelling.

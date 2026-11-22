@@ -30,16 +30,21 @@ func Storage() ([]byte, error) {
 		Helpers: sdk.Obj{
 			// A trait patching the pod template of the common pod-owning workloads, which
 			// restarts their pods.
-			{sdk.Let("PodTrait"), sdk.All(sdk.Raw("definition.#Trait"), sdk.Obj{
+			{sdk.Let("PodTrait"), sdk.All(sdk.TraitSchema, sdk.Obj{
 				{"podDisruptive", true},
-				{"appliesTo", sdk.Raw("*[\"deployments.apps\", \"statefulsets.apps\", \"daemonsets.apps\", \"jobs.batch\"] | [...string]")},
+				{"appliesTo", sdk.ListType(sdk.StringType).Default(sdk.Arr{
+					"deployments.apps",
+					"statefulsets.apps",
+					"daemonsets.apps",
+					"jobs.batch",
+				})},
 			})},
 			{"#Size", sdk.Raw("=~\"^([1-9][0-9]{0,63})(E|P|T|G|M|K|Ei|Pi|Ti|Gi|Mi|Ki)$\"")},
 			// A data source for a PVC.
 			{"#VolumeSource", sdk.Obj{
-				{"name", sdk.Raw("string")},
-				{"kind", sdk.Raw("string")},
-				{"apiGroup", sdk.Raw("string")},
+				{"name", sdk.StringType},
+				{"kind", sdk.StringType},
+				{"apiGroup", sdk.StringType},
 			}},
 			// Keys of a ConfigMap or Secret projected into the volume.
 			{"#Items", sdk.Raw(`[...{
@@ -50,11 +55,11 @@ func Storage() ([]byte, error) {
 		},
 		With: []any{sdk.Raw("PodTrait")},
 		More: sdk.Obj{
-			{sdk.Let("pvcs"), sdk.Raw("[if params.pvc.value != _|_ {params.pvc.value}, []][0]")},
-			{sdk.Let("configMaps"), sdk.Raw("[if params.configMap.value != _|_ {params.configMap.value}, []][0]")},
-			{sdk.Let("secrets"), sdk.Raw("[if params.secret.value != _|_ {params.secret.value}, []][0]")},
-			{sdk.Let("emptyDirs"), sdk.Raw("[if params.emptyDir.value != _|_ {params.emptyDir.value}, []][0]")},
-			{sdk.Let("hostPaths"), sdk.Raw("[if params.hostPath.value != _|_ {params.hostPath.value}, []][0]")},
+			{sdk.Let("pvcs"), sdk.OrElse(sdk.P("pvc"), sdk.Arr{})},
+			{sdk.Let("configMaps"), sdk.OrElse(sdk.P("configMap"), sdk.Arr{})},
+			{sdk.Let("secrets"), sdk.OrElse(sdk.P("secret"), sdk.Arr{})},
+			{sdk.Let("emptyDirs"), sdk.OrElse(sdk.P("emptyDir"), sdk.Arr{})},
+			{sdk.Let("hostPaths"), sdk.OrElse(sdk.P("hostPath"), sdk.Arr{})},
 			{sdk.Let("vols"), sdk.Raw(`list.Concat([
 	[for v in pvcs {name: "pvc-" + v.name, persistentVolumeClaim: claimName: v.name}],
 	[for v in configMaps if v.mountPath != _|_ {
@@ -82,7 +87,7 @@ func Storage() ([]byte, error) {
 ])`)},
 			// A mount of the volume named prefix + v.name, read-only if v asks for it.
 			{sdk.Let("mountOf"), sdk.Obj{
-				{"#prefix", sdk.Raw("string")},
+				{"#prefix", sdk.StringType},
 				{"#v", sdk.Raw("{...}")},
 				{"name", sdk.Raw("#prefix + #v.name")},
 				{"mountPath", sdk.Raw("#v.mountPath")},

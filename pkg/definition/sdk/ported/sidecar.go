@@ -29,28 +29,33 @@ func Sidecar() ([]byte, error) {
 		Helpers: sdk.Obj{
 			// A trait patching the pod template of the common pod-owning workloads, which
 			// restarts their pods.
-			{sdk.Let("PodTrait"), sdk.All(sdk.Raw("definition.#Trait"), sdk.Obj{
+			{sdk.Let("PodTrait"), sdk.All(sdk.TraitSchema, sdk.Obj{
 				{"podDisruptive", true},
-				{"appliesTo", sdk.Raw("*[\"deployments.apps\", \"statefulsets.apps\", \"daemonsets.apps\", \"jobs.batch\"] | [...string]")},
+				{"appliesTo", sdk.ListType(sdk.StringType).Default(sdk.Arr{
+					"deployments.apps",
+					"statefulsets.apps",
+					"daemonsets.apps",
+					"jobs.batch",
+				})},
 			})},
 			{"#SecretKeyRef", sdk.Obj{
 				{sdk.Doc("name"), "+usage=The name of the secret in the pod's namespace to select from"},
-				{"name", sdk.Raw("string")},
+				{"name", sdk.StringType},
 				{sdk.Doc("key"), "+usage=The key of the secret to select from. Must be a valid secret key"},
-				{"key", sdk.Raw("string")},
+				{"key", sdk.StringType},
 			}},
 			{"#ConfigMapKeyRef", sdk.Obj{
 				{sdk.Doc("name"), "+usage=The name of the config map in the pod's namespace to select from"},
-				{"name", sdk.Raw("string")},
+				{"name", sdk.StringType},
 				{sdk.Doc("key"), "+usage=The key of the config map to select from. Must be a valid secret key"},
-				{"key", sdk.Raw("string")},
+				{"key", sdk.StringType},
 			}},
 			// One environment variable; open, so a trait can add sources of its own.
 			{sdk.Let("EnvVar"), sdk.Obj{
 				{sdk.Doc("name"), "+usage=Environment variable name"},
-				{"name", sdk.Raw("string")},
+				{"name", sdk.StringType},
 				{sdk.Doc("value?"), "+usage=The value of the environment variable"},
-				{"value?", sdk.Raw("string")},
+				{"value?", sdk.StringType},
 				{sdk.Doc("valueFrom?"), "+usage=Specifies a source the value of this var should come from"},
 				{"valueFrom?", sdk.Obj{
 					{sdk.Doc("secretKeyRef?"), "+usage=Selects a key of a secret in the pod's namespace"},
@@ -61,23 +66,23 @@ func Sidecar() ([]byte, error) {
 			}},
 			// A trait adding a container of its own to the pod, called a #kind container.
 			{sdk.Let("AddsContainer"), sdk.All(sdk.Raw("PodTrait"), sdk.Obj{
-				{"#kind", sdk.Raw("string")},
+				{"#kind", sdk.StringType},
 				{"params", sdk.Obj{
 					{"name", sdk.Obj{
-						{"type", sdk.Raw("string")},
+						{"type", sdk.StringType},
 						{"required", true},
 						{"description", sdk.Raw("\"Specify the name of \\(#kind) container\"")},
 					}},
 					{"image", sdk.Obj{
-						{"type", sdk.Raw("string")},
+						{"type", sdk.StringType},
 						{"required", true},
 						{"description", sdk.Raw("\"Specify the image of \\(#kind) container\"")},
 					}},
 					{"cmd", sdk.Obj{
-						{"type", sdk.Raw("[...string]")},
+						{"type", sdk.ListType(sdk.StringType)},
 					}},
 					{"args", sdk.Obj{
-						{"type", sdk.Raw("[...string]")},
+						{"type", sdk.ListType(sdk.StringType)},
 					}},
 					{"env", sdk.Obj{
 						{"type", sdk.Raw("[...EnvVar]")},
@@ -102,14 +107,14 @@ func Sidecar() ([]byte, error) {
 				{sdk.Doc("exec?"), "+usage=Instructions for assessing container health by executing a command. Either this attribute or the httpGet attribute or the tcpSocket attribute MUST be specified. This attribute is mutually exclusive with both the httpGet attribute and the tcpSocket attribute."},
 				{"exec?", sdk.Obj{
 					{sdk.Doc("command"), "+usage=A command to be executed inside the container to assess its health. Each space delimited token of the command is a separate array element. Commands exiting 0 are considered to be successful probes, whilst all other exit codes are considered failures."},
-					{"command", sdk.Raw("[...string]")},
+					{"command", sdk.ListType(sdk.StringType)},
 				}},
 				{sdk.Doc("httpGet?"), "+usage=Instructions for assessing container health by executing an HTTP GET request. Either this attribute or the exec attribute or the tcpSocket attribute MUST be specified. This attribute is mutually exclusive with both the exec attribute and the tcpSocket attribute."},
 				{"httpGet?", sdk.Obj{
 					{sdk.Doc("path"), "+usage=The endpoint, relative to the port, to which the HTTP GET request should be directed."},
-					{"path", sdk.Raw("string")},
+					{"path", sdk.StringType},
 					{sdk.Doc("port"), "+usage=The TCP socket within the container to which the HTTP GET request should be directed."},
-					{"port", sdk.Raw("int")},
+					{"port", sdk.IntType},
 					{"httpHeaders?", sdk.Raw(`[...{
 	name:  string
 	value: string
@@ -118,18 +123,18 @@ func Sidecar() ([]byte, error) {
 				{sdk.Doc("tcpSocket?"), "+usage=Instructions for assessing container health by probing a TCP socket. Either this attribute or the exec attribute or the httpGet attribute MUST be specified. This attribute is mutually exclusive with both the exec attribute and the httpGet attribute."},
 				{"tcpSocket?", sdk.Obj{
 					{sdk.Doc("port"), "+usage=The TCP socket within the container that should be probed to assess container health."},
-					{"port", sdk.Raw("int")},
+					{"port", sdk.IntType},
 				}},
 				{sdk.Doc("initialDelaySeconds"), "+usage=Number of seconds after the container is started before the first probe is initiated."},
-				{"initialDelaySeconds", sdk.Raw("*0 | int")},
+				{"initialDelaySeconds", sdk.IntType.Default(0)},
 				{sdk.Doc("periodSeconds"), "+usage=How often, in seconds, to execute the probe."},
-				{"periodSeconds", sdk.Raw("*10 | int")},
+				{"periodSeconds", sdk.IntType.Default(10)},
 				{sdk.Doc("timeoutSeconds"), "+usage=Number of seconds after which the probe times out."},
-				{"timeoutSeconds", sdk.Raw("*1 | int")},
+				{"timeoutSeconds", sdk.IntType.Default(1)},
 				{sdk.Doc("successThreshold"), "+usage=Minimum consecutive successes for the probe to be considered successful after having failed."},
-				{"successThreshold", sdk.Raw("*1 | int")},
+				{"successThreshold", sdk.IntType.Default(1)},
 				{sdk.Doc("failureThreshold"), "+usage=Number of consecutive failures required to determine the container is not alive (liveness probe) or not ready (readiness probe)."},
-				{"failureThreshold", sdk.Raw("*3 | int")},
+				{"failureThreshold", sdk.IntType.Default(3)},
 			}},
 		},
 		With: []any{sdk.Raw("AddsContainer")},

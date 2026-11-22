@@ -1,5 +1,5 @@
 // k8s-update-strategy, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, intType, Let, ne, not, or, paramRefs, rawParam, stringType, t } from "../../ts/typed";
 import { defineTrait } from "../../ts/roles";
 
 const p = paramRefs();
@@ -10,9 +10,9 @@ console.log(defineTrait({
 	helpers: {
 		// The rolling update bounds, each defaulted when left out.
 		"#Rolling": {
-			maxSurge: cue("*\"25%\" | string"),
-			maxUnavailable: cue("*\"25%\" | string"),
-			partition: cue("*0 | int"),
+			maxSurge: stringType.default("25%"),
+			maxUnavailable: stringType.default("25%"),
+			partition: intType.default(0),
 		},
 	},
 	more: {

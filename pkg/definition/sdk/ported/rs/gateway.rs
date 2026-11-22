@@ -12,8 +12,8 @@ pub fn gateway() -> String {
 			"#IngressAPIVersion" => cue("[if #Legacy {\"networking.k8s.io/v1beta1\"}, \"networking.k8s.io/v1\"][0]"),
 			// The backend an Ingress path routes to, in the shape its API version takes.
 			"#Backend" => obj! {
-				"#service" => cue("string"),
-				"#port" => cue("int"),
+				"#service" => string_type(),
+				"#port" => int_type(),
 				If(cue("#Legacy")) => obj! {
 					"serviceName" => cue("#service"),
 					"servicePort" => cue("#port"),
@@ -27,11 +27,11 @@ pub fn gateway() -> String {
 					},
 				},
 			},
-			"#Domain" => all!(cue("definition.#Parameter"), obj! {
-				"type" => cue("string"),
+			"#Domain" => all!(parameter_schema(), obj! {
+				"type" => string_type(),
 				"description" => "Specify the domain you want to expose",
 			}),
-			"#HTTP" => all!(cue("definition.#Parameter"), obj! {
+			"#HTTP" => all!(parameter_schema(), obj! {
 				"type" => cue(r#"{
 	[string]: int
 }"#),

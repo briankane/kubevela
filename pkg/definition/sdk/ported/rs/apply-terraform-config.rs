@@ -10,8 +10,8 @@ pub fn apply_terraform_config() -> String {
 		helpers: Some(obj! {
 			// #NamespacedRef names an object, in the step's namespace unless given.
 			"#NamespacedRef" => obj! {
-				"name" => cue("string"),
-				"namespace" => cue("*context.namespace | string"),
+				"name" => string_type(),
+				"namespace" => string_type().default(ctx().get("namespace")),
 			},
 		}.into_value()),
 		description: "Apply terraform configuration in the step".into(),

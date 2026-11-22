@@ -352,3 +352,41 @@ export interface DefineDoc {
 export function define(d: DefineDoc): string {
   return JSON.stringify({ kind: d.kind, name: d.name, imports: d.imports ?? [], helpers: typeof d.helpers === "object" ? publishable(d.helpers) : d.helpers ?? "", spec: publishable(d.spec) });
 }
+
+/** SchemaType is a CUE type where a schema names one, such as a helper's field. */
+export class SchemaType {
+  constructor(readonly $cue: string) {}
+  /** default is the type, taking v when nothing else is given. */
+  default(v: unknown): SchemaType { return new SchemaType(`*${cueOf(v)} | ${this.$cue}`); }
+  toJSON(): Cue<unknown> { return { $cue: this.$cue } as Cue<unknown>; }
+}
+
+/** stringType, intType, boolType and numberType are CUE's own types. */
+export const stringType = new SchemaType("string");
+export const intType = new SchemaType("int");
+export const boolType = new SchemaType("bool");
+export const numberType = new SchemaType("number");
+
+/** listType is a list of elem. */
+export function listType(elem: SchemaType): SchemaType { return new SchemaType(`[...${elem.$cue}]`); }
+
+/** enumType is one of values. */
+export function enumType(...values: string[]): SchemaType {
+  return new SchemaType(values.map((v) => JSON.stringify(v)).join(" | "));
+}
+
+/** The definition package's schemas: a role, a parameter, a role's parameters and a status. */
+export const componentSchema = cue("definition.#Component");
+export const traitSchema = cue("definition.#Trait");
+export const policySchema = cue("definition.#Policy");
+export const workflowStepSchema = cue("definition.#WorkflowStep");
+export const sourceSchema = cue("definition.#Source");
+export const parameterSchema = cue("definition.#Parameter");
+export const paramsSchema = cue("definition.#Params");
+export const statusSchema = cue("definition.#Status");
+
+/** orElse is v when it is set, otherwise d. */
+export function orElse(v: unknown, d: unknown): Ref<Dyn> {
+  const src = cueOf(v);
+  return cue(`[if ${src} != _|_ {${src}}, ${cueOf(d)}][0]`);
+}

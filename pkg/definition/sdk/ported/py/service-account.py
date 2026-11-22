@@ -1,7 +1,7 @@
 """service-account, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
-from vela_definitions.define import (NULL, Clause, Doc, For, If, Let, all_of, and_, call, context, cue, decl, each, eq,
-                                     ne, not_, or_, param_refs, raw_param)
+from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, each,
+                                     enum_type, eq, list_type, ne, not_, or_, param_refs, raw_param, string_type)
 from vela_definitions.roles import define_trait
 
 p = param_refs()
@@ -13,22 +13,22 @@ print(define_trait(
 		# What one RBAC rule allows.
 		"#Privileges": {
 			Doc("verbs"): "+usage=Specify the verbs to be allowed for the resource",
-			"verbs": cue("[...string]"),
+			"verbs": list_type(string_type),
 			Doc("apiGroups?"): "+usage=Specify the apiGroups of the resource",
-			"apiGroups?": cue("[...string]"),
+			"apiGroups?": list_type(string_type),
 			Doc("resources?"): "+usage=Specify the resources to be allowed",
-			"resources?": cue("[...string]"),
+			"resources?": list_type(string_type),
 			Doc("resourceNames?"): "+usage=Specify the resourceNames to be allowed",
-			"resourceNames?": cue("[...string]"),
+			"resourceNames?": list_type(string_type),
 			Doc("nonResourceURLs?"): "+usage=Specify the resource url to be allowed",
-			"nonResourceURLs?": cue("[...string]"),
+			"nonResourceURLs?": list_type(string_type),
 			Doc("scope"): "+usage=Specify the scope of the privileges, default to be namespace scope",
 			"scope": cue("*\"namespace\" | \"cluster\""),
 		},
 		# A Role or ClusterRole granting the privileges given.
 		"#Role": {
-			"#kind": cue("\"Role\" | \"ClusterRole\""),
-			"#name": cue("string"),
+			"#kind": enum_type("Role", "ClusterRole"),
+			"#name": string_type,
 			"#privileges": cue("[...#Privileges]"),
 			"apiVersion": "rbac.authorization.k8s.io/v1",
 			"kind": cue("#kind"),
@@ -55,9 +55,9 @@ print(define_trait(
 		},
 		# A RoleBinding or ClusterRoleBinding of the role of the same name to the ServiceAccount.
 		"#Binding": {
-			"#kind": cue("\"Role\" | \"ClusterRole\""),
-			"#name": cue("string"),
-			"#account": cue("string"),
+			"#kind": enum_type("Role", "ClusterRole"),
+			"#name": string_type,
+			"#account": string_type,
 			"apiVersion": "rbac.authorization.k8s.io/v1",
 			"kind": cue("#kind + \"Binding\""),
 			"metadata": {

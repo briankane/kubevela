@@ -21,6 +21,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"reflect"
+	"strconv"
 	"strings"
 )
 
@@ -218,4 +219,55 @@ func (p Param[T]) Immutable() Param[T]     { return p.with(func(x *Parameter) { 
 func (p Param[T]) Final() Param[T]         { return p.with(func(x *Parameter) { x.Final = true }) }
 func (p Param[T]) Removed(why string) Param[T] {
 	return p.with(func(x *Parameter) { x.Removed = why })
+}
+
+// Type is a CUE type where a schema names one, such as a helper's field.
+type Type struct{ cue string }
+
+// Cue is the type as CUE.
+func (t Type) Cue() string { return t.cue }
+
+// MarshalJSON publishes t as {"$cue": type}.
+func (t Type) MarshalJSON() ([]byte, error) { return json.Marshal(map[string]string{"$cue": t.cue}) }
+
+// Default is t, taking v when nothing else is given.
+func (t Type) Default(v any) Type { return Type{"*" + cueOf(v) + " | " + t.cue} }
+
+// StringType, IntType, BoolType and NumberType are CUE's own types.
+var (
+	StringType = Type{"string"}
+	IntType    = Type{"int"}
+	BoolType   = Type{"bool"}
+	NumberType = Type{"number"}
+)
+
+// ListType is a list of elem.
+func ListType(elem Type) Type { return Type{"[..." + elem.cue + "]"} }
+
+// EnumType is one of values.
+func EnumType(values ...string) Type {
+	q := make([]string, len(values))
+	for i, v := range values {
+		q[i] = strconv.Quote(v)
+	}
+	return Type{strings.Join(q, " | ")}
+}
+
+// The definition package's schemas: a role, a parameter, a role's
+// parameters and a status.
+var (
+	ComponentSchema    = Dyn{"definition.#Component"}
+	TraitSchema        = Dyn{"definition.#Trait"}
+	PolicySchema       = Dyn{"definition.#Policy"}
+	WorkflowStepSchema = Dyn{"definition.#WorkflowStep"}
+	SourceSchema       = Dyn{"definition.#Source"}
+	ParameterSchema    = Dyn{"definition.#Parameter"}
+	ParamsSchema       = Dyn{"definition.#Params"}
+	StatusSchema       = Dyn{"definition.#Status"}
+)
+
+// OrElse is v when it is set, otherwise d.
+func OrElse(v, d any) Dyn {
+	src := cueOf(v)
+	return Dyn{"[if " + src + " != _|_ {" + src + "}, " + cueOf(d) + "][0]"}
 }

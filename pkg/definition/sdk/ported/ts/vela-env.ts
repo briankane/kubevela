@@ -1,5 +1,5 @@
 // vela-env, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
+import { all, and, boolType, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, stringType, t } from "../../ts/typed";
 import { defineSource } from "../../ts/roles";
 import { kube } from "../../ts/source";
 
@@ -11,9 +11,9 @@ console.log(defineSource({
 	imports: ["vela/kube"],
 	description: "The KubeVela environment an Application is deployed into - its name, namespace, whether the namespace is a managed env, and the labels and annotations a platform keeps there. Reads the Application's own namespace only.",
 	schema: {
-		name: cue("string"),
-		namespace: cue("string"),
-		managed: cue("bool"),
+		name: stringType,
+		namespace: stringType,
+		managed: boolType,
 		labels: cue(String.raw`{
 	[string]: string
 }`),

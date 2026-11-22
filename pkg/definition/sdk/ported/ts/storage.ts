@@ -1,5 +1,5 @@
 // storage, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, listType, ne, not, or, orElse, paramRefs, rawParam, stringType, t, traitSchema } from "../../ts/typed";
 import { defineTrait } from "../../ts/roles";
 
 const p = paramRefs();
@@ -11,16 +11,21 @@ console.log(defineTrait({
 	helpers: {
 		// A trait patching the pod template of the common pod-owning workloads, which
 		// restarts their pods.
-		[Let("PodTrait")]: all(cue("definition.#Trait"), {
+		[Let("PodTrait")]: all(traitSchema, {
 			podDisruptive: true,
-			appliesTo: cue("*[\"deployments.apps\", \"statefulsets.apps\", \"daemonsets.apps\", \"jobs.batch\"] | [...string]"),
+			appliesTo: listType(stringType).default([
+				"deployments.apps",
+				"statefulsets.apps",
+				"daemonsets.apps",
+				"jobs.batch",
+			]),
 		}),
 		"#Size": cue("=~\"^([1-9][0-9]{0,63})(E|P|T|G|M|K|Ei|Pi|Ti|Gi|Mi|Ki)$\""),
 		// A data source for a PVC.
 		"#VolumeSource": {
-			name: cue("string"),
-			kind: cue("string"),
-			apiGroup: cue("string"),
+			name: stringType,
+			kind: stringType,
+			apiGroup: stringType,
 		},
 		// Keys of a ConfigMap or Secret projected into the volume.
 		"#Items": cue(String.raw`[...{
@@ -31,11 +36,11 @@ console.log(defineTrait({
 	},
 	with: [cue("PodTrait")],
 	more: {
-		[Let("pvcs")]: cue("[if params.pvc.value != _|_ {params.pvc.value}, []][0]"),
-		[Let("configMaps")]: cue("[if params.configMap.value != _|_ {params.configMap.value}, []][0]"),
-		[Let("secrets")]: cue("[if params.secret.value != _|_ {params.secret.value}, []][0]"),
-		[Let("emptyDirs")]: cue("[if params.emptyDir.value != _|_ {params.emptyDir.value}, []][0]"),
-		[Let("hostPaths")]: cue("[if params.hostPath.value != _|_ {params.hostPath.value}, []][0]"),
+		[Let("pvcs")]: orElse(p.pvc, []),
+		[Let("configMaps")]: orElse(p.configMap, []),
+		[Let("secrets")]: orElse(p.secret, []),
+		[Let("emptyDirs")]: orElse(p.emptyDir, []),
+		[Let("hostPaths")]: orElse(p.hostPath, []),
 		[Let("vols")]: cue(String.raw`list.Concat([
 	[for v in pvcs {name: "pvc-" + v.name, persistentVolumeClaim: claimName: v.name}],
 	[for v in configMaps if v.mountPath != _|_ {
@@ -63,7 +68,7 @@ console.log(defineTrait({
 ])`),
 		// A mount of the volume named prefix + v.name, read-only if v asks for it.
 		[Let("mountOf")]: {
-			"#prefix": cue("string"),
+			"#prefix": stringType,
 			"#v": cue("{...}"),
 			name: cue("#prefix + #v.name"),
 			mountPath: cue("#v.mountPath"),

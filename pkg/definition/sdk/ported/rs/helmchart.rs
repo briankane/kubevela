@@ -9,8 +9,8 @@ pub fn helmchart() -> String {
 		more: obj! {
 			// The release name and namespace default independently.
 			Let("rel") => obj! {
-				"name" => cue("*context.name | string"),
-				"namespace" => cue("*context.namespace | string"),
+				"name" => string_type().default(ctx().get("name")),
+				"namespace" => string_type().default(ctx().get("namespace")),
 				If(p("release").is_set()) => obj! {
 					If(p("release").get("name").is_set()) => obj! {
 						"name" => p("release").get("name"),
@@ -245,7 +245,7 @@ pub fn helmchart() -> String {
 		// Healthy when every healthStatus criterion holds: the first output of the
 		// kind (and name, if given) carries the condition with the expected status.
 		status: obj! {
-			Let("criteria") => cue("[if params.healthStatus.value != _|_ {params.healthStatus.value}, []][0]"),
+			Let("criteria") => or_else(p("healthStatus"), arr![]),
 			Let("failed") => cue(r#"[for c in criteria
 	let name = [if c.resource.name != _|_ {c.resource.name}, ""][0]
 	let want = [if c.condition.status != _|_ {c.condition.status}, "True"][0]

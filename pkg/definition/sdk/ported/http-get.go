@@ -30,9 +30,9 @@ func HttpGet() ([]byte, error) {
 		Helpers: sdk.Obj{
 			// Text decoded as JSON or YAML when it is marked as such, and kept as a string otherwise.
 			{"#Decoded", sdk.Obj{
-				{"#text", sdk.Raw("string")},
-				{"#json", sdk.Raw("bool")},
-				{"#yaml", sdk.Raw("bool")},
+				{"#text", sdk.StringType},
+				{"#json", sdk.BoolType},
+				{"#yaml", sdk.BoolType},
 				{"out", sdk.Raw(`[
 	if #json {json.Unmarshal(#text)},
 	if #yaml {yaml.Unmarshal(#text)},
@@ -43,7 +43,7 @@ func HttpGet() ([]byte, error) {
 		Description: "GETs a URL. The response is parsed when Content-Type says JSON or YAML; a non-2xx fails the source rather than becoming its value.",
 		Schema: sdk.Obj{
 			{"content", sdk.Raw("_")},
-			{"statusCode", sdk.Raw("int")},
+			{"statusCode", sdk.IntType},
 		},
 		Storage: sdk.Obj{
 			{"storageTTL", "5m"},

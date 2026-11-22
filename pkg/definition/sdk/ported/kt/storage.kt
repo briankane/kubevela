@@ -10,16 +10,21 @@ fun storage(): String = defineTrait(
 	helpers = obj(
 		// A trait patching the pod template of the common pod-owning workloads, which
 		// restarts their pods.
-		Let("PodTrait") to all(cue("definition.#Trait"), obj(
+		Let("PodTrait") to all(traitSchema, obj(
 			"podDisruptive" to true,
-			"appliesTo" to cue("*[\"deployments.apps\", \"statefulsets.apps\", \"daemonsets.apps\", \"jobs.batch\"] | [...string]"),
+			"appliesTo" to listType(stringType).default(arr(
+				"deployments.apps",
+				"statefulsets.apps",
+				"daemonsets.apps",
+				"jobs.batch",
+			)),
 		)),
 		"#Size" to cue("=~\"^([1-9][0-9]{0,63})(E|P|T|G|M|K|Ei|Pi|Ti|Gi|Mi|Ki)\$\""),
 		// A data source for a PVC.
 		"#VolumeSource" to obj(
-			"name" to cue("string"),
-			"kind" to cue("string"),
-			"apiGroup" to cue("string"),
+			"name" to stringType,
+			"kind" to stringType,
+			"apiGroup" to stringType,
 		),
 		// Keys of a ConfigMap or Secret projected into the volume.
 		"#Items" to cue("""[...{
@@ -30,11 +35,11 @@ fun storage(): String = defineTrait(
 	),
 	with = listOf(cue("PodTrait")),
 	more = obj(
-		Let("pvcs") to cue("[if params.pvc.value != _|_ {params.pvc.value}, []][0]"),
-		Let("configMaps") to cue("[if params.configMap.value != _|_ {params.configMap.value}, []][0]"),
-		Let("secrets") to cue("[if params.secret.value != _|_ {params.secret.value}, []][0]"),
-		Let("emptyDirs") to cue("[if params.emptyDir.value != _|_ {params.emptyDir.value}, []][0]"),
-		Let("hostPaths") to cue("[if params.hostPath.value != _|_ {params.hostPath.value}, []][0]"),
+		Let("pvcs") to orElse(p("pvc"), arr()),
+		Let("configMaps") to orElse(p("configMap"), arr()),
+		Let("secrets") to orElse(p("secret"), arr()),
+		Let("emptyDirs") to orElse(p("emptyDir"), arr()),
+		Let("hostPaths") to orElse(p("hostPath"), arr()),
 		Let("vols") to cue("""list.Concat([
 	[for v in pvcs {name: "pvc-" + v.name, persistentVolumeClaim: claimName: v.name}],
 	[for v in configMaps if v.mountPath != _|_ {
@@ -62,7 +67,7 @@ fun storage(): String = defineTrait(
 ])"""),
 		// A mount of the volume named prefix + v.name, read-only if v asks for it.
 		Let("mountOf") to obj(
-			"#prefix" to cue("string"),
+			"#prefix" to stringType,
 			"#v" to cue("{...}"),
 			"name" to cue("#prefix + #v.name"),
 			"mountPath" to cue("#v.mountPath"),

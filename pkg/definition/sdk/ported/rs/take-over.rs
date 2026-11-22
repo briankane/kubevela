@@ -9,17 +9,17 @@ pub fn take_over() -> String {
 			// #RuleSelector picks the resources a rule of the resource policies applies to.
 			"#RuleSelector" => obj! {
 				Doc("componentNames?") => "+usage=Select resources by component names",
-				"componentNames?" => cue("[...string]"),
+				"componentNames?" => list_type(string_type()),
 				Doc("componentTypes?") => "+usage=Select resources by component types",
-				"componentTypes?" => cue("[...string]"),
+				"componentTypes?" => list_type(string_type()),
 				Doc("oamTypes?") => "+usage=Select resources by oamTypes (COMPONENT or TRAIT)",
-				"oamTypes?" => cue("[...string]"),
+				"oamTypes?" => list_type(string_type()),
 				Doc("traitTypes?") => "+usage=Select resources by trait types",
-				"traitTypes?" => cue("[...string]"),
+				"traitTypes?" => list_type(string_type()),
 				Doc("resourceTypes?") => "+usage=Select resources by resource types (like Deployment)",
-				"resourceTypes?" => cue("[...string]"),
+				"resourceTypes?" => list_type(string_type()),
 				Doc("resourceNames?") => "+usage=Select resources by their names",
-				"resourceNames?" => cue("[...string]"),
+				"resourceNames?" => list_type(string_type()),
 			},
 			// #SelectorRule is a rule that is only its selector.
 			"#SelectorRule" => obj! {
@@ -27,7 +27,7 @@ pub fn take_over() -> String {
 				"selector" => cue("#RuleSelector"),
 			},
 			// SelectorRules is a policy whose rules are only selectors.
-			Let("SelectorRules") => all!(cue("definition.#Policy"), obj! {
+			Let("SelectorRules") => all!(policy_schema(), obj! {
 				"params" => obj! {
 					"rules" => obj! {
 						"type" => cue("[...#SelectorRule]"),

@@ -1,7 +1,8 @@
 """vela-app, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
-from vela_definitions.define import (NULL, Clause, Doc, For, If, Let, all_of, and_, call, context, cue, decl, each, eq,
-                                     ne, not_, or_, param_refs, raw_param)
+from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, bool_type, call, context, cue, decl,
+                                     each, eq, list_type, ne, not_, or_, param_refs, raw_param, source_schema,
+                                     string_type)
 from vela_definitions.roles import define_source
 from vela_definitions.source import KubeGet, KubeGetParams
 
@@ -32,7 +33,7 @@ print(define_source(
 			"out": cue("[if (*#service.cluster | \"\") != \"\" {*#service.cluster | \"\"}, \"local\"][0]"),
 		},
 		# A source reporting live status: kept for a minute, and never served stale.
-		Let("LiveStatus"): all_of(cue("definition.#Source"), {
+		Let("LiveStatus"): all_of(source_schema, {
 			"storage": {
 				"storageTTL": "1m",
 				"onStaleFailure": "fail",
@@ -42,21 +43,21 @@ print(define_source(
 	with_=[cue("LiveStatus")],
 	description="The status of another KubeVela Application - phase, overall health, workflow state, and per-component status broken down by the cluster each is placed in. Status only; never its spec.",
 	schema={
-		"name": cue("string"),
-		"namespace": cue("string"),
-		"phase": cue("string"),
-		"healthy": cue("bool"),
-		"revision?": cue("string"),
+		"name": string_type,
+		"namespace": string_type,
+		"phase": string_type,
+		"healthy": bool_type,
+		"revision?": string_type,
 		"workflow?": {
-			"mode": cue("string"),
-			"phase": cue("string"),
-			"suspend": cue("bool"),
-			"terminated": cue("bool"),
-			"finished": cue("bool"),
-			"message": cue("string"),
+			"mode": string_type,
+			"phase": string_type,
+			"suspend": bool_type,
+			"terminated": bool_type,
+			"finished": bool_type,
+			"message": string_type,
 		},
-		"components": cue("[...string]"),
-		"clusters": cue("[...string]"),
+		"components": list_type(string_type),
+		"clusters": list_type(string_type),
 		"services": cue(r'''{
 	[string]: {
 		healthy: bool

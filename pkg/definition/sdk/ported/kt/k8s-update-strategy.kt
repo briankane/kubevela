@@ -9,9 +9,9 @@ fun k8sUpdateStrategy(): String = defineTrait(
 	helpers = obj(
 		// The rolling update bounds, each defaulted when left out.
 		"#Rolling" to obj(
-			"maxSurge" to cue("*\"25%\" | string"),
-			"maxUnavailable" to cue("*\"25%\" | string"),
-			"partition" to cue("*0 | int"),
+			"maxSurge" to stringType.default("25%"),
+			"maxUnavailable" to stringType.default("25%"),
+			"partition" to intType.default(0),
 		),
 	),
 	more = obj(

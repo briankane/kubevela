@@ -30,17 +30,17 @@ func TakeOver() ([]byte, error) {
 			// #RuleSelector picks the resources a rule of the resource policies applies to.
 			{"#RuleSelector", sdk.Obj{
 				{sdk.Doc("componentNames?"), "+usage=Select resources by component names"},
-				{"componentNames?", sdk.Raw("[...string]")},
+				{"componentNames?", sdk.ListType(sdk.StringType)},
 				{sdk.Doc("componentTypes?"), "+usage=Select resources by component types"},
-				{"componentTypes?", sdk.Raw("[...string]")},
+				{"componentTypes?", sdk.ListType(sdk.StringType)},
 				{sdk.Doc("oamTypes?"), "+usage=Select resources by oamTypes (COMPONENT or TRAIT)"},
-				{"oamTypes?", sdk.Raw("[...string]")},
+				{"oamTypes?", sdk.ListType(sdk.StringType)},
 				{sdk.Doc("traitTypes?"), "+usage=Select resources by trait types"},
-				{"traitTypes?", sdk.Raw("[...string]")},
+				{"traitTypes?", sdk.ListType(sdk.StringType)},
 				{sdk.Doc("resourceTypes?"), "+usage=Select resources by resource types (like Deployment)"},
-				{"resourceTypes?", sdk.Raw("[...string]")},
+				{"resourceTypes?", sdk.ListType(sdk.StringType)},
 				{sdk.Doc("resourceNames?"), "+usage=Select resources by their names"},
-				{"resourceNames?", sdk.Raw("[...string]")},
+				{"resourceNames?", sdk.ListType(sdk.StringType)},
 			}},
 			// #SelectorRule is a rule that is only its selector.
 			{"#SelectorRule", sdk.Obj{
@@ -48,7 +48,7 @@ func TakeOver() ([]byte, error) {
 				{"selector", sdk.Raw("#RuleSelector")},
 			}},
 			// SelectorRules is a policy whose rules are only selectors.
-			{sdk.Let("SelectorRules"), sdk.All(sdk.Raw("definition.#Policy"), sdk.Obj{
+			{sdk.Let("SelectorRules"), sdk.All(sdk.PolicySchema, sdk.Obj{
 				{"params", sdk.Obj{
 					{"rules", sdk.Obj{
 						{"type", sdk.Raw("[...#SelectorRule]")},

@@ -9,14 +9,19 @@ fun podsecuritycontext(): String = defineTrait(
 	helpers = obj(
 		// A trait patching the pod template of the common pod-owning workloads, which
 		// restarts their pods.
-		Let("PodTrait") to all(cue("definition.#Trait"), obj(
+		Let("PodTrait") to all(traitSchema, obj(
 			"podDisruptive" to true,
-			"appliesTo" to cue("*[\"deployments.apps\", \"statefulsets.apps\", \"daemonsets.apps\", \"jobs.batch\"] | [...string]"),
+			"appliesTo" to listType(stringType).default(arr(
+				"deployments.apps",
+				"statefulsets.apps",
+				"daemonsets.apps",
+				"jobs.batch",
+			)),
 		)),
 		"#SecurityProfile" to obj(
-			"type" to cue("\"RuntimeDefault\" | \"Unconfined\" | \"Localhost\""),
+			"type" to enumType("RuntimeDefault", "Unconfined", "Localhost"),
 			Doc("localhostProfile?") to "+usage:  localhostProfile is required when type is 'Localhost'",
-			"localhostProfile?" to cue("string"),
+			"localhostProfile?" to stringType,
 		),
 	),
 	with = listOf(cue("PodTrait")),
