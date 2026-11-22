@@ -4,7 +4,9 @@ package ported
 import io.kubevela.definitions.*
 
 private val devImages = def("DevImages")
+private val devImage = local("devImage")
 private val servicePort = local("servicePort")
+private val v_ = local("v")
 
 /** nocalhost publishes nocalhost. */
 fun nocalhost(): String = defineTrait(
@@ -116,60 +118,68 @@ fun nocalhost(): String = defineTrait(
 			"annotations" to obj(
 				"dev.nocalhost/application-name" to ctx["appName"],
 				"dev.nocalhost/application-namespace" to ctx["namespace"],
-				"dev.nocalhost" to cue("""json.Marshal({
-	name:        context.name
-	serviceType: params.serviceType.value
-	containers: [{
-		name: context.name
-		dev: {
-			if params.gitUrl.value != _|_ {
-				gitUrl: params.gitUrl.value
-			}
-			image:   *#DevImages[devImage] | devImage
-			shell:   params.shell.value
-			workDir: params.workDir.value
-			if params.storageClass.value != _|_ {
-				storageClass: params.storageClass.value
-			}
-			resources: {
-				limits: {
-					memory: params.resources.value.limits.memory
-					cpu:    params.resources.value.limits.cpu
-				}
-				requests: {
-					memory: params.resources.value.requests.memory
-					cpu:    params.resources.value.requests.cpu
-				}
-			}
-			if params.persistentVolumeDirs.value != _|_ {
-				persistentVolumeDirs: [for v in params.persistentVolumeDirs.value {
-					path:     v.path
-					capacity: v.capacity
-				}]
-			}
-			command: {
-				run:   params.command.value.run
-				debug: params.command.value.debug
-			}
-			if params.debug.value != _|_ {
-				debug: params.debug.value
-			}
-			hotReload: params.hotReload.value
-			sync: {
-				type:              params.sync.value.type
-				filePattern:       params.sync.value.filePattern
-				ignoreFilePattern: params.sync.value.ignoreFilePattern
-			}
-			if params.env.value != _|_ {
-				env: [for v in params.env.value {
-					name:  v.name
-					value: v.value
-				}]
-			}
-			portForward: *params.portForward.value | ["\(servicePort):\(servicePort)"]
-		}
-	}]
-})"""),
+				"dev.nocalhost" to json.marshal(obj(
+					"name" to ctx["name"],
+					"serviceType" to p("serviceType"),
+					"containers" to arr(
+						obj(
+							"name" to ctx["name"],
+							"dev" to obj(
+								If(p("gitUrl").isSet()) to obj(
+									"gitUrl" to p("gitUrl"),
+								),
+								"image" to oneOf(devImage).default(at(devImages, devImage)),
+								"shell" to p("shell"),
+								"workDir" to p("workDir"),
+								If(p("storageClass").isSet()) to obj(
+									"storageClass" to p("storageClass"),
+								),
+								"resources" to obj(
+									"limits" to obj(
+										"memory" to p("resources")["limits"]["memory"],
+										"cpu" to p("resources")["limits"]["cpu"],
+									),
+									"requests" to obj(
+										"memory" to p("resources")["requests"]["memory"],
+										"cpu" to p("resources")["requests"]["cpu"],
+									),
+								),
+								If(p("persistentVolumeDirs").isSet()) to obj(
+									"persistentVolumeDirs" to arr(
+										each(For("v", p("persistentVolumeDirs")), obj(
+											"path" to v_["path"],
+											"capacity" to v_["capacity"],
+										)),
+									),
+								),
+								"command" to obj(
+									"run" to p("command")["run"],
+									"debug" to p("command")["debug"],
+								),
+								If(p("debug").isSet()) to obj(
+									"debug" to p("debug"),
+								),
+								"hotReload" to p("hotReload"),
+								"sync" to obj(
+									"type" to p("sync")["type"],
+									"filePattern" to p("sync")["filePattern"],
+									"ignoreFilePattern" to p("sync")["ignoreFilePattern"],
+								),
+								If(p("env").isSet()) to obj(
+									"env" to arr(
+										each(For("v", p("env")), obj(
+											"name" to v_["name"],
+											"value" to v_["value"],
+										)),
+									),
+								),
+								"portForward" to oneOf(arr(
+									fmt("{}:{}", servicePort, servicePort),
+								)).default(p("portForward")),
+							),
+						),
+					),
+				)),
 			),
 		),
 	),

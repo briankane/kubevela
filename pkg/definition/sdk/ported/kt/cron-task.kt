@@ -19,6 +19,7 @@ private val mounts = local("mounts")
 private val podVolumes = local("podVolumes")
 private val type = local("type")
 private val v_ = local("v")
+private val vi = local("vi")
 
 /** cronTask publishes cron-task. */
 fun cronTask(): String = defineComponent(
@@ -85,9 +86,9 @@ fun cronTask(): String = defineComponent(
 				)),
 			),
 			// The first volume of each name wins.
-			Let("podVolumes") to cue("""[
-	for i, vi in volumesList if len([for j, vj in volumesList if j < i && vj.name == vi.name {vj}]) == 0 {vi},
-]"""),
+			Let("podVolumes") to arr(
+				each(Clause("for i, vi in volumesList if len([for j, vj in volumesList if j < i && vj.name == vi.name {vj}]) == 0"), vi),
+			),
 			Let("legacy") to and(p("volumes").isSet(), not(p("volumeMounts").isSet())),
 			pod_ to obj(
 				"metadata" to obj(

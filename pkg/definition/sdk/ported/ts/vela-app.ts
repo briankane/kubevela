@@ -20,6 +20,8 @@ const ns = hidden("ns");
 const placed = hidden("placed");
 const services = hidden("services");
 const status = hidden("status");
+const c = local("c");
+const n = local("n");
 const s = local("s");
 
 console.log(defineSource({
@@ -100,13 +102,19 @@ console.log(defineSource({
 				namespace: oneOf("").default(s.namespace),
 			}),
 		],
-		[names]: cue("[for n in {for p in _placed {\"\\(p.name)\": p.name}} {n}]"),
-		[clusters]: cue("[for c in {for p in _placed {\"\\(p.cluster)\": p.cluster}} {c}]"),
+		[names]: [
+			each(For("n", cue("{for p in _placed {\"\\(p.name)\": p.name}}")), n),
+		],
+		[clusters]: [
+			each(For("c", cue("{for p in _placed {\"\\(p.cluster)\": p.cluster}}")), c),
+		],
 		output: {
 			name: p.name,
 			namespace: ns,
 			phase: oneOf("unknown").default(status.status),
-			healthy: and(gt(len(services), 0), eq(len(cue("[for s in _services if !s.healthy {s}]")), 0)),
+			healthy: and(gt(len(services), 0), eq(len([
+				each(Clause("for s in _services if !s.healthy"), s),
+			]), 0)),
 			[If(status.latestRevision.isSet())]: {
 				revision: status.latestRevision.name,
 			},

@@ -47,7 +47,9 @@ fun httpGet(): String = defineSource(
 			),
 		)),
 		status to res["\$returns"]["statusCode"],
-		"errs" to cue("[if _status < 200 || _status > 299 {\"GET \\(params.url.value) returned \\(_status)\"}]"),
+		"errs" to arr(
+			each(If(or(lt(status, 200), gt(status, 299))), fmt("GET {} returned {}", p("url"), status)),
+		),
 		contentType to oneOf("").default(strings.toLower(at(at(res["\$returns"]["header"], "Content-Type"), 0))),
 		"output" to obj(
 			"statusCode" to status,

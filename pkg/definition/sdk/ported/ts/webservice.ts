@@ -37,6 +37,7 @@ const target = local("target");
 const type = local("type");
 const updated = local("updated");
 const v = local("v");
+const vi = local("vi");
 
 console.log(defineComponent({
 	name: "webservice",
@@ -102,9 +103,9 @@ console.log(defineComponent({
 				}),
 			],
 			// The first volume of each name wins.
-			[Let("podVolumes")]: cue(String.raw`[
-	for i, vi in volumesList if len([for j, vj in volumesList if j < i && vj.name == vi.name {vj}]) == 0 {vi},
-]`),
+			[Let("podVolumes")]: [
+				each(Clause("for i, vi in volumesList if len([for j, vj in volumesList if j \u003c i \u0026\u0026 vj.name == vi.name {vj}]) == 0"), vi),
+			],
 			[Let("legacy")]: and(p.volumes.isSet(), not(p.volumeMounts.isSet())),
 			[pod_]: {
 				metadata: {

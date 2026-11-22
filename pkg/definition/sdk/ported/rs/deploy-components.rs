@@ -7,6 +7,9 @@ pub fn deploy_components() -> String {
 	let deliveryStep = local("DeliveryStep");
 	let loadedNames = hidden("loadedNames");
 	let missingComponents = hidden("missingComponents");
+	let components = local("components");
+	let entry = local("entry");
+	let name = local("name");
 	WorkflowStepDefinition {
 		name: "deploy-components",
 		imports: vec!["vela/builtin", "vela/multicluster", "vela/oam"],
@@ -30,8 +33,12 @@ pub fn deploy_components() -> String {
 		run: obj! {
 			"components" => OAM_LOAD_COMPONETS,
 			// Iterating (not an indexed lookup) avoids evaluating before "components" resolves.
-			loadedNames => cue("[for name, _ in components.$returns.value {name}]"),
-			missingComponents => cue("[for entry in params.components.value if !list.Contains(_loadedNames, entry.name) {entry.name}]"),
+			loadedNames => arr![
+				each(For("name, _", components.get("$returns").get("value")), name.clone()),
+			],
+			missingComponents => arr![
+				each(Clause("for entry in params.components.value if !list.Contains(_loadedNames, entry.name)"), entry.get("name")),
+			],
 			If(gt(len(missingComponents.clone()), 0)) => obj! {
 				"validateComponents" => call(BUILTIN_FAIL, BuiltinFailParams {
 					message: as_val(fmt!("component(s) not found in application: {}", strings::join(missingComponents.clone(), ", "))),

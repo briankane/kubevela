@@ -6,10 +6,12 @@ use vela_definitions::providers::*;
 pub fn build_push_image() -> String {
 	let git = def("Git");
 	let address = local("address");
+	let arg = local("arg");
 	let build = local("build");
 	let creds = local("creds");
 	let pod_ = local("pod");
 	let read = local("read");
+	let url = local("url");
 	WorkflowStepDefinition {
 		name: "build-push-image",
 		imports: vec!["vela/builtin", "vela/kube", "vela/util"],
@@ -71,18 +73,14 @@ pub fn build_push_image() -> String {
 					"spec" => obj! {
 						"containers" => arr![
 							obj! {
-								"args" => cue(r#"[
-	"--dockerfile=\(params.dockerfile.value)",
-	"--context=\(url.value)",
-	"--destination=\(params.image.value)",
-	"--verbosity=\(params.verbosity.value)",
-	if params.platform.value != _|_ {
-		"--customPlatform=\(params.platform.value)"
-	},
-	if params.buildArgs.value != _|_ for arg in params.buildArgs.value {
-		"--build-arg=\(arg)"
-	},
-]"#),
+								"args" => arr![
+									fmt!("--dockerfile={}", p("dockerfile")),
+									fmt!("--context={}", url.get("value")),
+									fmt!("--destination={}", p("image")),
+									fmt!("--verbosity={}", p("verbosity")),
+									each(If(p("platform").is_set()), fmt!("--customPlatform={}", p("platform"))),
+									each(Clause("if params.buildArgs.value != _|_ for arg in params.buildArgs.value"), fmt!("--build-arg={}", arg.clone())),
+								],
 								"image" => p("kanikoExecutor"),
 								"name" => "kaniko",
 								Clause("if creds != _|_ if creds.image != _|_") => obj! {

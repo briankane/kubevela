@@ -4,6 +4,7 @@ from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, an
                                      each, eq, list_type, local, ne, not_, optional, or_, param_of, param_refs,
                                      patch_key, raw_param, string_type, trait_schema, usage)
 from vela_definitions.roles import define_trait
+from vela_definitions.stdlib import list_
 
 p = param_refs()
 ctx = context()
@@ -105,7 +106,15 @@ print(define_trait(
 		container: {
 			"imagePullPolicy": p.imagePullPolicy,
 			Doc("volumeMounts"): patch_key("name"),
-			"volumeMounts": cue("list.Concat([[{name: mount, mountPath: params.initMountPath.value}], params.extraVolumeMounts.value])"),
+			"volumeMounts": list_.concat([
+				[
+					{
+						"name": mount,
+						"mountPath": p.initMountPath,
+					},
+				],
+				p.extraVolumeMounts,
+			]),
 		},
 	},
 	description="add an init container and use shared volume with pod",

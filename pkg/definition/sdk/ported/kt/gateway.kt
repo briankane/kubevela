@@ -10,7 +10,10 @@ private val ingressAPIVersion = def("IngressAPIVersion")
 private val legacy = def("Legacy")
 private val port = def("port")
 private val service = def("service")
+private val i = local("i")
 private val ingresses = local("ingresses")
+private val lb = local("lb")
+private val r = local("r")
 private val suffix = local("suffix")
 
 /** gateway publishes gateway. */
@@ -136,9 +139,15 @@ fun gateway(): String = defineTrait(
 	}
 }""")),
 	status = obj(
-		Let("ingresses") to cue("[for i in context.outputs if i.kind == \"Ingress\" if i.metadata.name == ingressName {i}]"),
-		Let("lbs") to cue("[for ig in ingresses if ig.status.loadBalancer.ingress != _|_ for lb in ig.status.loadBalancer.ingress {lb}]"),
-		Let("hosts") to cue("[for ig in ingresses if ig.spec.rules != _|_ for r in ig.spec.rules if r.host != _|_ {r.host}]"),
+		Let("ingresses") to arr(
+			each(Clause("for i in context.outputs if i.kind == \"Ingress\" if i.metadata.name == ingressName"), i),
+		),
+		Let("lbs") to arr(
+			each(Clause("for ig in ingresses if ig.status.loadBalancer.ingress != _|_ for lb in ig.status.loadBalancer.ingress"), lb),
+		),
+		Let("hosts") to arr(
+			each(Clause("for ig in ingresses if ig.spec.rules != _|_ for r in ig.spec.rules if r.host != _|_"), r["host"]),
+		),
 		"healthy" to gt(len(ingresses), 0),
 		"message" to cue("""[
 	if len(lbs) == 0 {"No loadBalancer found, visiting by using 'vela port-forward " + context.appName + "'\n"},

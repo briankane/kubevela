@@ -7,6 +7,7 @@ pub fn collect_service_endpoints() -> String {
 	let portStr = hidden("portStr");
 	let collect = local("collect");
 	let endpoint = local("endpoint");
+	let ep = local("ep");
 	let eps_port_filtered = local("eps_port_filtered");
 	let eps_port_name_filtered = local("eps_port_name_filtered");
 	let outputs = local("outputs");
@@ -44,14 +45,18 @@ pub fn collect_service_endpoints() -> String {
 					"eps_port_name_filtered" => collect.get("$returns").get("list"),
 				},
 				If(p("portName").is_set()) => obj! {
-					"eps_port_name_filtered" => cue("[for ep in collect.$returns.list if params.portName.value == ep.endpoint.portName {ep}]"),
+					"eps_port_name_filtered" => arr![
+						each(Clause("for ep in collect.$returns.list if params.portName.value == ep.endpoint.portName"), ep.clone()),
+					],
 				},
 				"eps_port_filtered" => one_of!(list_type(any_type())).default(arr![]),
 				If(not(p("port").is_set())) => obj! {
 					"eps_port_filtered" => eps_port_name_filtered.clone(),
 				},
 				If(p("port").is_set()) => obj! {
-					"eps_port_filtered" => cue("[for ep in eps_port_name_filtered if params.port.value == ep.endpoint.port {ep}]"),
+					"eps_port_filtered" => arr![
+						each(Clause("for ep in eps_port_name_filtered if params.port.value == ep.endpoint.port"), ep.clone()),
+					],
 				},
 				"eps" => eps_port_filtered.clone(),
 				"endpoints" => one_of!(list_type(any_type())).default(arr![]),
@@ -65,7 +70,9 @@ pub fn collect_service_endpoints() -> String {
 		outer: !ep.endpoint.inner
 	}
 }]"#),
-					"endpoints" => cue("[for ep in tmps if (!params.outer.value || ep.outer) {ep}]"),
+					"endpoints" => arr![
+						each(Clause("for ep in tmps if (!params.outer.value || ep.outer)"), ep.clone()),
+					],
 				},
 				If(not(p("outer").is_set())) => obj! {
 					"endpoints" => eps_port_filtered.clone(),

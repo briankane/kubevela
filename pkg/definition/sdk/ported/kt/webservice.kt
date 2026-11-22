@@ -35,6 +35,7 @@ private val target = local("target")
 private val type = local("type")
 private val updated = local("updated")
 private val v_ = local("v")
+private val vi = local("vi")
 
 /** webservice publishes webservice. */
 fun webservice(): String = defineComponent(
@@ -101,9 +102,9 @@ fun webservice(): String = defineComponent(
 				)),
 			),
 			// The first volume of each name wins.
-			Let("podVolumes") to cue("""[
-	for i, vi in volumesList if len([for j, vj in volumesList if j < i && vj.name == vi.name {vj}]) == 0 {vi},
-]"""),
+			Let("podVolumes") to arr(
+				each(Clause("for i, vi in volumesList if len([for j, vj in volumesList if j < i && vj.name == vi.name {vj}]) == 0"), vi),
+			),
 			Let("legacy") to and(p("volumes").isSet(), not(p("volumeMounts").isSet())),
 			pod_ to obj(
 				"metadata" to obj(

@@ -56,6 +56,7 @@ func Webservice() ([]byte, error) {
 	type_ := sdk.Local("type")
 	updated := sdk.Local("updated")
 	v := sdk.Local("v")
+	vi := sdk.Local("vi")
 	return sdk.ComponentDefinition{
 		Name:    "webservice",
 		Imports: []string{"vela/k8s"},
@@ -120,9 +121,9 @@ func Webservice() ([]byte, error) {
 					}),
 				}},
 				// The first volume of each name wins.
-				{sdk.Let("podVolumes"), sdk.Raw(`[
-	for i, vi in volumesList if len([for j, vj in volumesList if j < i && vj.name == vi.name {vj}]) == 0 {vi},
-]`)},
+				{sdk.Let("podVolumes"), sdk.Arr{
+					sdk.Each(sdk.Clause("for i, vi in volumesList if len([for j, vj in volumesList if j < i && vj.name == vi.name {vj}]) == 0"), vi),
+				}},
 				{sdk.Let("legacy"), sdk.And(sdk.P("volumes").IsSet(), sdk.Not(sdk.P("volumeMounts").IsSet()))},
 				{pod_, sdk.Obj{
 					{"metadata", sdk.Obj{

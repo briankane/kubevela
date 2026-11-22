@@ -239,7 +239,10 @@ func jsonObject(dec *json.Decoder, inList bool, lets []string) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		key := kt.(string)
+		key, err := expandDocs(kt.(string))
+		if err != nil {
+			return "", err
+		}
 		if name, ok := strings.CutPrefix(key, "$doc "); ok {
 			var text string
 			if err := dec.Decode(&text); err != nil {
@@ -258,7 +261,11 @@ func jsonObject(dec *json.Decoder, inList bool, lets []string) (string, error) {
 		switch {
 		case key == "$cue":
 			// An object whose only key is $cue is the expression.
-			return only(key, unquoteCUE(val))
+			text, err := expandDocs(unquoteCUE(val))
+			if err != nil {
+				return "", err
+			}
+			return only(key, text)
 		case key == "$and":
 			// The values unified: an action and its $params.
 			items := splitList(val)
@@ -281,6 +288,10 @@ func jsonObject(dec *json.Decoder, inList bool, lets []string) (string, error) {
 		case key == "$closed":
 			return only(key, "close("+val+")")
 		case strings.HasPrefix(key, "$list ") && inList && len(entries) == 0:
+			// An element that is not an object is embedded in one.
+			if !strings.HasPrefix(val, "{") {
+				val = "{" + val + "}"
+			}
 			return only(key, strings.TrimPrefix(key, "$list ")+" "+val)
 		case strings.HasPrefix(key, "$if "), strings.HasPrefix(key, "$for "):
 			entries = append(entries, entry{"", strings.TrimPrefix(key, "$") + " " + val})
@@ -368,6 +379,32 @@ func splitList(list string) []string {
 		out = append(out, t)
 	}
 	return out
+}
+
+// docMark brackets a document inside an expression's CUE: an SDK writes a
+// value that only a document can carry, such as an object or a
+// comprehension, as \x00<its JSON>\x00 where an operator or call reads it.
+const docMark = "\x00"
+
+// expandDocs is s with each document in it written as CUE.
+func expandDocs(s string) (string, error) {
+	var b strings.Builder
+	for {
+		i := strings.Index(s, docMark)
+		if i < 0 {
+			return b.String() + s, nil
+		}
+		j := strings.Index(s[i+1:], docMark)
+		if j < 0 {
+			return "", fmt.Errorf("a document in %q is not closed", s)
+		}
+		text, err := jsonToCUE(json.NewDecoder(strings.NewReader(s[i+1 : i+1+j])))
+		if err != nil {
+			return "", err
+		}
+		b.WriteString(s[:i] + text)
+		s = s[i+1+j+1:]
+	}
 }
 
 // parenDisjunction is x in brackets where it is a disjunction, which & binds

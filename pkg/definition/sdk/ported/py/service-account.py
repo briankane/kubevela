@@ -98,8 +98,12 @@ print(define_trait(
 		Let("account"): p.name,
 		Let("clusterName"): fmt("{}:{}", ctx.namespace, account_),
 		Let("granted"): one_of([]).default(p.privileges),
-		Let("cluster"): cue("[for p in granted if p.scope == \"cluster\" {p}]"),
-		Let("namespaced"): cue("[for p in granted if p.scope == \"namespace\" {p}]"),
+		Let("cluster"): [
+			each(Clause("for p in granted if p.scope == \"cluster\""), p_),
+		],
+		Let("namespaced"): [
+			each(Clause("for p in granted if p.scope == \"namespace\""), p_),
+		],
 	},
 	description="Specify serviceAccount for your workload which follows the pod spec in path 'spec.template'.",
 	podDisruptive=False,

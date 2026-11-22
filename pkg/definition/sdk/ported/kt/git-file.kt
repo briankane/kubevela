@@ -53,7 +53,9 @@ fun gitFile(): String = defineSource(
 				),
 			),
 		)),
-		"errs" to cue("[if params.required.value && !_file.\$returns.found {\n\t\"required file \\\"\\(params.path.value)\\\" is not in registry \\\"\\(params.registry.value)\\\"; set required: false to read it as an optional file\"\n}]"),
+		"errs" to arr(
+			each(If(and(p("required"), not(file["\$returns"]["found"]))), fmt("required file \"{}\" is not in registry \"{}\"; set required: false to read it as an optional file", p("path"), p("registry"))),
+		),
 		path to p("path"),
 		"output" to obj(
 			"found" to file["\$returns"]["found"],

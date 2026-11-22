@@ -311,9 +311,7 @@ func (c *converter) value(e ast.Expr) gNode {
 			}
 		}
 		if isIdentNamed(x.Fun, "len") && len(x.Args) == 1 && c.scope["len"] == 0 {
-			if a := c.operand(x.Args[0]); isExpr(a) {
-				return gOp{"len", []gNode{a}}
-			}
+			return gOp{"len", []gNode{c.operand(x.Args[0])}}
 		}
 		if s, ok := c.std(x); ok {
 			return s
@@ -329,9 +327,7 @@ func (c *converter) value(e ast.Expr) gNode {
 			}
 		}
 		if _, isList := x.X.(*ast.ListLit); !isList {
-			if a, i := c.operand(x.X), c.operand(x.Index); isExpr(a) && isExpr(i) {
-				return gOp{"at", []gNode{a, i}}
-			}
+			return gOp{"at", []gNode{c.operand(x.X), c.operand(x.Index)}}
 		}
 	case *ast.StructLit:
 		if t, ok := c.structType(x); ok {
@@ -370,9 +366,7 @@ func (c *converter) value(e ast.Expr) gNode {
 		}
 		if x.Op == token.SUB {
 			if _, isLit := x.X.(*ast.BasicLit); !isLit {
-				if a := c.operand(x.X); isExpr(a) {
-					return gOp{"neg", []gNode{a}}
-				}
+				return gOp{"neg", []gNode{c.operand(x.X)}}
 			}
 		}
 	case *ast.BinaryExpr:
@@ -417,9 +411,7 @@ func (c *converter) value(e ast.Expr) gNode {
 				return gOp{op, []gNode{a, b}}
 			}
 		case binaryOps[x.Op] != "":
-			if a, b := c.operand(x.X), c.operand(x.Y); isExpr(a) && isExpr(b) {
-				return gOp{binaryOps[x.Op], []gNode{a, b}}
-			}
+			return gOp{binaryOps[x.Op], []gNode{c.operand(x.X), c.operand(x.Y)}}
 		case x.Op == token.LAND || x.Op == token.LOR:
 			a, b := c.operand(x.X), c.operand(x.Y)
 			if boolish(a) && boolish(b) {
@@ -435,28 +427,6 @@ func (c *converter) value(e ast.Expr) gNode {
 		return r
 	}
 	return c.raw(e)
-}
-
-// isExpr is whether n is an expression each SDK writes as CUE inside
-// another: a reference, literal, operator or call, or a list of them, but no
-// object or comprehension, which only a document can carry.
-func isExpr(n gNode) bool {
-	switch x := n.(type) {
-	case gRef, gRaw, gOp, gStd, gFmt, gSchema:
-		return true
-	case gLit:
-		return true
-	case gCall:
-		return x.bare
-	case gList:
-		for _, it := range x.items {
-			if !isExpr(it) {
-				return false
-			}
-		}
-		return true
-	}
-	return false
 }
 
 // binaryOps are the SDK's functions for CUE's arithmetic, comparison and
@@ -481,9 +451,7 @@ func (c *converter) std(x *ast.CallExpr) (gNode, bool) {
 	}
 	args := make([]gNode, len(x.Args))
 	for i, a := range x.Args {
-		if args[i] = c.operand(a); !isExpr(args[i]) {
-			return nil, false
-		}
+		args[i] = c.operand(a)
 	}
 	return gStd{pkg: pkg.name, fn: fn.name, args: args}, true
 }
@@ -494,11 +462,7 @@ func (c *converter) interpolation(x *ast.Interpolation) (gNode, bool) {
 	var f gFmt
 	for i, e := range x.Elts {
 		if i%2 == 1 {
-			a := c.operand(e)
-			if !isExpr(a) {
-				return nil, false
-			}
-			f.args = append(f.args, a)
+			f.args = append(f.args, c.operand(e))
 			continue
 		}
 		b, ok := e.(*ast.BasicLit)
@@ -785,6 +749,12 @@ func (c *converter) list(l *ast.ListLit) (gList, bool) {
 				unbind()
 				return gList{}, false
 			}
+			// An element that is a value, not an object: {v.name}.
+			if e, isEmbed := embedOnly(s); isEmbed {
+				out.items = append(out.items, gEach{clause: cl, val: c.value(e)})
+				unbind()
+				continue
+			}
 			o, ok := c.object(s, false)
 			unbind()
 			if !ok {
@@ -796,6 +766,24 @@ func (c *converter) list(l *ast.ListLit) (gList, bool) {
 		}
 	}
 	return out, true
+}
+
+// embedOnly is the expression s embeds, when that is all s holds.
+func embedOnly(s *ast.StructLit) (ast.Expr, bool) {
+	var e ast.Expr
+	for _, el := range s.Elts {
+		switch x := el.(type) {
+		case *ast.CommentGroup:
+		case *ast.EmbedDecl:
+			if e != nil {
+				return nil, false
+			}
+			e = x.Expr
+		default:
+			return nil, false
+		}
+	}
+	return e, e != nil
 }
 
 // clause is a comprehension's clauses as a field's key: one if or one for

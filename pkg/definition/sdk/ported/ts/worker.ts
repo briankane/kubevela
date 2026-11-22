@@ -54,107 +54,83 @@ console.log(defineComponent({
 		},
 	},
 	more: {
-		[Let("mountsArray")]: cue(String.raw`[
-	if params.volumeMounts.value != _|_ && params.volumeMounts.value.pvc != _|_ for v in params.volumeMounts.value.pvc {
-		{
-			mountPath: v.mountPath
-			if v.subPath != _|_ {
-				subPath: v.subPath
-			}
-			name: v.name
-		}
-	},
-
-	if params.volumeMounts.value != _|_ && params.volumeMounts.value.configMap != _|_ for v in params.volumeMounts.value.configMap {
-		{
-			mountPath: v.mountPath
-			if v.subPath != _|_ {
-				subPath: v.subPath
-			}
-			name: v.name
-		}
-	},
-
-	if params.volumeMounts.value != _|_ && params.volumeMounts.value.secret != _|_ for v in params.volumeMounts.value.secret {
-		{
-			mountPath: v.mountPath
-			if v.subPath != _|_ {
-				subPath: v.subPath
-			}
-			name: v.name
-		}
-	},
-
-	if params.volumeMounts.value != _|_ && params.volumeMounts.value.emptyDir != _|_ for v in params.volumeMounts.value.emptyDir {
-		{
-			mountPath: v.mountPath
-			if v.subPath != _|_ {
-				subPath: v.subPath
-			}
-			name: v.name
-		}
-	},
-
-	if params.volumeMounts.value != _|_ && params.volumeMounts.value.hostPath != _|_ for v in params.volumeMounts.value.hostPath {
-		{
-			mountPath: v.mountPath
-			if v.subPath != _|_ {
-				subPath: v.subPath
-			}
-			name: v.name
-		}
-	},
-]`),
-		[Let("volumesList")]: cue(String.raw`[
-	if params.volumeMounts.value != _|_ && params.volumeMounts.value.pvc != _|_ for v in params.volumeMounts.value.pvc {
-		{
-			name: v.name
-			persistentVolumeClaim: claimName: v.claimName
-		}
-	},
-
-	if params.volumeMounts.value != _|_ && params.volumeMounts.value.configMap != _|_ for v in params.volumeMounts.value.configMap {
-		{
-			name: v.name
-			configMap: {
-				defaultMode: v.defaultMode
-				name:        v.cmName
-				if v.items != _|_ {
-					items: v.items
-				}
-			}
-		}
-	},
-
-	if params.volumeMounts.value != _|_ && params.volumeMounts.value.secret != _|_ for v in params.volumeMounts.value.secret {
-		{
-			name: v.name
-			secret: {
-				defaultMode: v.defaultMode
-				secretName:  v.secretName
-				if v.items != _|_ {
-					items: v.items
-				}
-			}
-		}
-	},
-
-	if params.volumeMounts.value != _|_ && params.volumeMounts.value.emptyDir != _|_ for v in params.volumeMounts.value.emptyDir {
-		{
-			name: v.name
-			emptyDir: medium: v.medium
-		}
-	},
-
-	if params.volumeMounts.value != _|_ && params.volumeMounts.value.hostPath != _|_ for v in params.volumeMounts.value.hostPath {
-		{
-			name: v.name
-			hostPath: {
-				path: v.path
-			}
-		}
-	},
-]`),
+		[Let("mountsArray")]: [
+			each(Clause("if params.volumeMounts.value != _|_ \u0026\u0026 params.volumeMounts.value.pvc != _|_ for v in params.volumeMounts.value.pvc"), {
+				mountPath: v.mountPath,
+				[If(v.subPath.isSet())]: {
+					subPath: v.subPath,
+				},
+				name: v.name,
+			}),
+			each(Clause("if params.volumeMounts.value != _|_ \u0026\u0026 params.volumeMounts.value.configMap != _|_ for v in params.volumeMounts.value.configMap"), {
+				mountPath: v.mountPath,
+				[If(v.subPath.isSet())]: {
+					subPath: v.subPath,
+				},
+				name: v.name,
+			}),
+			each(Clause("if params.volumeMounts.value != _|_ \u0026\u0026 params.volumeMounts.value.secret != _|_ for v in params.volumeMounts.value.secret"), {
+				mountPath: v.mountPath,
+				[If(v.subPath.isSet())]: {
+					subPath: v.subPath,
+				},
+				name: v.name,
+			}),
+			each(Clause("if params.volumeMounts.value != _|_ \u0026\u0026 params.volumeMounts.value.emptyDir != _|_ for v in params.volumeMounts.value.emptyDir"), {
+				mountPath: v.mountPath,
+				[If(v.subPath.isSet())]: {
+					subPath: v.subPath,
+				},
+				name: v.name,
+			}),
+			each(Clause("if params.volumeMounts.value != _|_ \u0026\u0026 params.volumeMounts.value.hostPath != _|_ for v in params.volumeMounts.value.hostPath"), {
+				mountPath: v.mountPath,
+				[If(v.subPath.isSet())]: {
+					subPath: v.subPath,
+				},
+				name: v.name,
+			}),
+		],
+		[Let("volumesList")]: [
+			each(Clause("if params.volumeMounts.value != _|_ \u0026\u0026 params.volumeMounts.value.pvc != _|_ for v in params.volumeMounts.value.pvc"), {
+				name: v.name,
+				persistentVolumeClaim: {
+					claimName: v.claimName,
+				},
+			}),
+			each(Clause("if params.volumeMounts.value != _|_ \u0026\u0026 params.volumeMounts.value.configMap != _|_ for v in params.volumeMounts.value.configMap"), {
+				name: v.name,
+				configMap: {
+					defaultMode: v.defaultMode,
+					name: v.cmName,
+					[If(v.items.isSet())]: {
+						items: v.items,
+					},
+				},
+			}),
+			each(Clause("if params.volumeMounts.value != _|_ \u0026\u0026 params.volumeMounts.value.secret != _|_ for v in params.volumeMounts.value.secret"), {
+				name: v.name,
+				secret: {
+					defaultMode: v.defaultMode,
+					secretName: v.secretName,
+					[If(v.items.isSet())]: {
+						items: v.items,
+					},
+				},
+			}),
+			each(Clause("if params.volumeMounts.value != _|_ \u0026\u0026 params.volumeMounts.value.emptyDir != _|_ for v in params.volumeMounts.value.emptyDir"), {
+				name: v.name,
+				emptyDir: {
+					medium: v.medium,
+				},
+			}),
+			each(Clause("if params.volumeMounts.value != _|_ \u0026\u0026 params.volumeMounts.value.hostPath != _|_ for v in params.volumeMounts.value.hostPath"), {
+				name: v.name,
+				hostPath: {
+					path: v.path,
+				},
+			}),
+		],
 		[Let("deDupVolumesArray")]: cue(String.raw`[
 	for val in [
 		for i, vi in volumesList {
@@ -340,11 +316,12 @@ console.log(defineComponent({
 									},
 								},
 								[If(and(p.volumes.isSet(), not(p.volumeMounts.isSet())))]: {
-									volumeMounts: cue(String.raw`[for v in params.volumes.value {
-	{
-		mountPath: v.mountPath
-		name:      v.name
-	}}]`),
+									volumeMounts: [
+										each(For("v", p.volumes), {
+											mountPath: v.mountPath,
+											name: v.name,
+										}),
+									],
 								},
 								[If(p.volumeMounts.isSet())]: {
 									volumeMounts: mountsArray,
@@ -365,35 +342,39 @@ console.log(defineComponent({
 							],
 						},
 						[If(and(p.volumes.isSet(), not(p.volumeMounts.isSet())))]: {
-							volumes: cue(String.raw`[for v in params.volumes.value {
-	{
-		name: v.name
-		if v.type == "pvc" {
-			persistentVolumeClaim: claimName: v.claimName
-		}
-		if v.type == "configMap" {
-			configMap: {
-				defaultMode: v.defaultMode
-				name:        v.cmName
-				if v.items != _|_ {
-					items: v.items
-				}
-			}
-		}
-		if v.type == "secret" {
-			secret: {
-				defaultMode: v.defaultMode
-				secretName:  v.secretName
-				if v.items != _|_ {
-					items: v.items
-				}
-			}
-		}
-		if v.type == "emptyDir" {
-			emptyDir: medium: v.medium
-		}
-	}
-}]`),
+							volumes: [
+								each(For("v", p.volumes), {
+									name: v.name,
+									[If(eq(v.type, "pvc"))]: {
+										persistentVolumeClaim: {
+											claimName: v.claimName,
+										},
+									},
+									[If(eq(v.type, "configMap"))]: {
+										configMap: {
+											defaultMode: v.defaultMode,
+											name: v.cmName,
+											[If(v.items.isSet())]: {
+												items: v.items,
+											},
+										},
+									},
+									[If(eq(v.type, "secret"))]: {
+										secret: {
+											defaultMode: v.defaultMode,
+											secretName: v.secretName,
+											[If(v.items.isSet())]: {
+												items: v.items,
+											},
+										},
+									},
+									[If(eq(v.type, "emptyDir"))]: {
+										emptyDir: {
+											medium: v.medium,
+										},
+									},
+								}),
+							],
 						},
 						[If(p.volumeMounts.isSet())]: {
 							volumes: deDupVolumesArray,

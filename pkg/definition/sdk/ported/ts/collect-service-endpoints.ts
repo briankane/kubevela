@@ -9,6 +9,7 @@ const ctx = context();
 const portStr = hidden("portStr");
 const collect = local("collect");
 const endpoint = local("endpoint");
+const ep = local("ep");
 const eps_port_filtered = local("eps_port_filtered");
 const eps_port_name_filtered = local("eps_port_name_filtered");
 const outputs = local("outputs");
@@ -47,14 +48,18 @@ console.log(defineWorkflowStep({
 				eps_port_name_filtered: collect.$returns.list,
 			},
 			[If(p.portName.isSet())]: {
-				eps_port_name_filtered: cue("[for ep in collect.$returns.list if params.portName.value == ep.endpoint.portName {ep}]"),
+				eps_port_name_filtered: [
+					each(Clause("for ep in collect.$returns.list if params.portName.value == ep.endpoint.portName"), ep),
+				],
 			},
 			eps_port_filtered: oneOf(listType(anyType)).default([]),
 			[If(not(p.port.isSet()))]: {
 				eps_port_filtered: eps_port_name_filtered,
 			},
 			[If(p.port.isSet())]: {
-				eps_port_filtered: cue("[for ep in eps_port_name_filtered if params.port.value == ep.endpoint.port {ep}]"),
+				eps_port_filtered: [
+					each(Clause("for ep in eps_port_name_filtered if params.port.value == ep.endpoint.port"), ep),
+				],
 			},
 			eps: eps_port_filtered,
 			endpoints: oneOf(listType(anyType)).default([]),
@@ -68,7 +73,9 @@ console.log(defineWorkflowStep({
 		outer: !ep.endpoint.inner
 	}
 }]`),
-				endpoints: cue("[for ep in tmps if (!params.outer.value || ep.outer) {ep}]"),
+				endpoints: [
+					each(Clause("for ep in tmps if (!params.outer.value || ep.outer)"), ep),
+				],
 			},
 			[If(not(p.outer.isSet()))]: {
 				endpoints: eps_port_filtered,

@@ -10,6 +10,7 @@ private val params = def("params")
 private val type = def("type")
 private val value = def("value")
 private val autoscaler = local("Autoscaler")
+private val m = local("m")
 private val params_ = local("params")
 
 /** hpa publishes hpa. */
@@ -105,34 +106,40 @@ fun hpa(): String = defineTrait(
 				"spec" to all(all(scaleSpec, obj(
 					params to params_,
 				)), obj(
-					"metrics" to cue("""[
-	{
-		type: "Resource"
-		resource: {
-			name: "cpu"
-			target: #Target & {#type: params.cpu.value.type, #value: params.cpu.value.value}
-		}
-	},
-	if params.mem.value != _|_ {
-		{
-			type: "Resource"
-			resource: {
-				name: "memory"
-				target: #Target & {#type: params.mem.value.type, #value: params.mem.value.value}
-			}
-		}
-	},
-	if params.podCustomMetrics.value != _|_ for m in params.podCustomMetrics.value {
-		type: "Pods"
-		pods: {
-			metric: name: m.name
-			target: {
-				type:         "AverageValue"
-				averageValue: m.value
-			}
-		}
-	},
-]"""),
+					"metrics" to arr(
+						obj(
+							"type" to "Resource",
+							"resource" to obj(
+								"name" to "cpu",
+								"target" to all(target, obj(
+									type to p("cpu")["type"],
+									value to p("cpu")["value"],
+								)),
+							),
+						),
+						each(If(p("mem").isSet()), obj(
+							"type" to "Resource",
+							"resource" to obj(
+								"name" to "memory",
+								"target" to all(target, obj(
+									type to p("mem")["type"],
+									value to p("mem")["value"],
+								)),
+							),
+						)),
+						each(Clause("if params.podCustomMetrics.value != _|_ for m in params.podCustomMetrics.value"), obj(
+							"type" to "Pods",
+							"pods" to obj(
+								"metric" to obj(
+									"name" to m["name"],
+								),
+								"target" to obj(
+									"type" to "AverageValue",
+									"averageValue" to m["value"],
+								),
+							),
+						)),
+					),
 				)),
 			),
 		),

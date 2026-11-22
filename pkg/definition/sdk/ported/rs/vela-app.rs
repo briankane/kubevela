@@ -18,6 +18,8 @@ pub fn vela_app() -> String {
 	let placed = hidden("placed");
 	let services = hidden("services");
 	let status = hidden("status");
+	let c = local("c");
+	let n = local("n");
 	let s = local("s");
 	SourceDefinition {
 		name: "vela-app",
@@ -98,13 +100,19 @@ pub fn vela_app() -> String {
 					"namespace" => one_of!("").default(s.get("namespace")),
 				}),
 			],
-			names => cue("[for n in {for p in _placed {\"\\(p.name)\": p.name}} {n}]"),
-			clusters => cue("[for c in {for p in _placed {\"\\(p.cluster)\": p.cluster}} {c}]"),
+			names => arr![
+				each(For("n", cue("{for p in _placed {\"\\(p.name)\": p.name}}")), n.clone()),
+			],
+			clusters => arr![
+				each(For("c", cue("{for p in _placed {\"\\(p.cluster)\": p.cluster}}")), c.clone()),
+			],
 			"output" => obj! {
 				"name" => p("name"),
 				"namespace" => ns.clone(),
 				"phase" => one_of!("unknown").default(status.get("status")),
-				"healthy" => and(gt(len(services.clone()), 0), eq(len(cue("[for s in _services if !s.healthy {s}]")), 0)),
+				"healthy" => and(gt(len(services.clone()), 0), eq(len(arr![
+					each(Clause("for s in _services if !s.healthy"), s.clone()),
+				]), 0)),
 				If(status.get("latestRevision").is_set()) => obj! {
 					"revision" => status.get("latestRevision").get("name"),
 				},

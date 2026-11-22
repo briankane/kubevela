@@ -51,9 +51,9 @@ pub fn git_file() -> String {
 					},
 				},
 			}),
-			"errs" => cue(r#"[if params.required.value && !_file.$returns.found {
-	"required file \"\(params.path.value)\" is not in registry \"\(params.registry.value)\"; set required: false to read it as an optional file"
-}]"#),
+			"errs" => arr![
+				each(If(and(p("required"), not(file.get("$returns").get("found")))), fmt!("required file \"{}\" is not in registry \"{}\"; set required: false to read it as an optional file", p("path"), p("registry"))),
+			],
 			path => p("path"),
 			"output" => obj! {
 				"found" => file.get("$returns").get("found"),

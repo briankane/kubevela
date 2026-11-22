@@ -19,6 +19,7 @@ private val ns = hidden("ns")
 private val services = hidden("services")
 private val svc = hidden("svc")
 private val traits = hidden("traits")
+private val p_ = local("p")
 private val s = local("s")
 
 /** velaComponent publishes vela-component. */
@@ -89,16 +90,15 @@ fun velaComponent(): String = defineSource(
 				"svc" to s,
 			)),
 		),
-		matches_ to cue("[for p in _named if p.cluster == _cluster {p}]"),
-		"errs" to cue("""[
-	if len(_named) == 0 {
-		"application \(_ns)/\(params.app.value) reports no component \(params.component.value)"
-	},
-	if len(_named) > 0 && len(_matches) == 0 {
-		"component \(params.component.value) of application \(_ns)/\(params.app.value) is not placed in cluster \(_cluster); it is in: " +
-		strings.Join([for p in _named {p.cluster}], ", ")
-	},
-]"""),
+		matches_ to arr(
+			each(Clause("for p in _named if p.cluster == _cluster"), p_),
+		),
+		"errs" to arr(
+			each(If(eq(len(named), 0)), fmt("application {}/{} reports no component {}", ns, p("app"), p("component"))),
+			each(If(and(gt(len(named), 0), eq(len(matches_), 0))), add(fmt("component {} of application {}/{} is not placed in cluster {}; it is in: ", p("component"), ns, p("app"), cluster), strings.join(arr(
+				each(For("p", named), p_["cluster"]),
+			), ", "))),
+		),
 		svc to cue("[if len(_matches) > 0 {_matches[0].svc}, {}][0]"),
 		traits to oneOf(arr()).default(svc["traits"]),
 		"output" to obj(

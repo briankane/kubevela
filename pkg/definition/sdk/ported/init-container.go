@@ -121,7 +121,15 @@ func InitContainer() ([]byte, error) {
 			{container, sdk.Obj{
 				{"imagePullPolicy", sdk.P("imagePullPolicy")},
 				{sdk.Doc("volumeMounts"), sdk.PatchKey("name")},
-				{"volumeMounts", sdk.Raw("list.Concat([[{name: mount, mountPath: params.initMountPath.value}], params.extraVolumeMounts.value])")},
+				{"volumeMounts", sdk.Lists.Concat(sdk.Arr{
+					sdk.Arr{
+						sdk.Obj{
+							{"name", mount},
+							{"mountPath", sdk.P("initMountPath")},
+						},
+					},
+					sdk.P("extraVolumeMounts"),
+				})},
 			}},
 		},
 		Description: "add an init container and use shared volume with pod",

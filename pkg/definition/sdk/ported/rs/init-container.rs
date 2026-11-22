@@ -100,7 +100,15 @@ pub fn init_container() -> String {
 			container => obj! {
 				"imagePullPolicy" => p("imagePullPolicy"),
 				Doc("volumeMounts") => patch_key("name"),
-				"volumeMounts" => cue("list.Concat([[{name: mount, mountPath: params.initMountPath.value}], params.extraVolumeMounts.value])"),
+				"volumeMounts" => list::concat(arr![
+					arr![
+						obj! {
+							"name" => mount.clone(),
+							"mountPath" => p("initMountPath"),
+						},
+					],
+					p("extraVolumeMounts"),
+				]),
 			},
 		},
 		description: "add an init container and use shared volume with pod".into(),

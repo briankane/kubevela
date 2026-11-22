@@ -64,8 +64,12 @@ fun velaCli(): String = defineWorkflowStep(
 		)).optional(),
 	)),
 	run = obj(
-		Let("secrets") to cue("[if params.storage.value != _|_ if params.storage.value.secret != _|_ for v in params.storage.value.secret {v}]"),
-		Let("hostPaths") to cue("[if params.storage.value != _|_ if params.storage.value.hostPath != _|_ for v in params.storage.value.hostPath {v}]"),
+		Let("secrets") to arr(
+			each(Clause("if params.storage.value != _|_ if params.storage.value.secret != _|_ for v in params.storage.value.secret"), v_),
+		),
+		Let("hostPaths") to arr(
+			each(Clause("if params.storage.value != _|_ if params.storage.value.hostPath != _|_ for v in params.storage.value.hostPath"), v_),
+		),
 		"mountsArray" to arr(
 			each(For("v", secrets), obj(
 				"name" to add("secret-", v_["name"]),

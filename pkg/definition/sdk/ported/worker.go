@@ -72,107 +72,83 @@ func Worker() ([]byte, error) {
 			}},
 		},
 		More: sdk.Obj{
-			{sdk.Let("mountsArray"), sdk.Raw(`[
-	if params.volumeMounts.value != _|_ && params.volumeMounts.value.pvc != _|_ for v in params.volumeMounts.value.pvc {
-		{
-			mountPath: v.mountPath
-			if v.subPath != _|_ {
-				subPath: v.subPath
-			}
-			name: v.name
-		}
-	},
-
-	if params.volumeMounts.value != _|_ && params.volumeMounts.value.configMap != _|_ for v in params.volumeMounts.value.configMap {
-		{
-			mountPath: v.mountPath
-			if v.subPath != _|_ {
-				subPath: v.subPath
-			}
-			name: v.name
-		}
-	},
-
-	if params.volumeMounts.value != _|_ && params.volumeMounts.value.secret != _|_ for v in params.volumeMounts.value.secret {
-		{
-			mountPath: v.mountPath
-			if v.subPath != _|_ {
-				subPath: v.subPath
-			}
-			name: v.name
-		}
-	},
-
-	if params.volumeMounts.value != _|_ && params.volumeMounts.value.emptyDir != _|_ for v in params.volumeMounts.value.emptyDir {
-		{
-			mountPath: v.mountPath
-			if v.subPath != _|_ {
-				subPath: v.subPath
-			}
-			name: v.name
-		}
-	},
-
-	if params.volumeMounts.value != _|_ && params.volumeMounts.value.hostPath != _|_ for v in params.volumeMounts.value.hostPath {
-		{
-			mountPath: v.mountPath
-			if v.subPath != _|_ {
-				subPath: v.subPath
-			}
-			name: v.name
-		}
-	},
-]`)},
-			{sdk.Let("volumesList"), sdk.Raw(`[
-	if params.volumeMounts.value != _|_ && params.volumeMounts.value.pvc != _|_ for v in params.volumeMounts.value.pvc {
-		{
-			name: v.name
-			persistentVolumeClaim: claimName: v.claimName
-		}
-	},
-
-	if params.volumeMounts.value != _|_ && params.volumeMounts.value.configMap != _|_ for v in params.volumeMounts.value.configMap {
-		{
-			name: v.name
-			configMap: {
-				defaultMode: v.defaultMode
-				name:        v.cmName
-				if v.items != _|_ {
-					items: v.items
-				}
-			}
-		}
-	},
-
-	if params.volumeMounts.value != _|_ && params.volumeMounts.value.secret != _|_ for v in params.volumeMounts.value.secret {
-		{
-			name: v.name
-			secret: {
-				defaultMode: v.defaultMode
-				secretName:  v.secretName
-				if v.items != _|_ {
-					items: v.items
-				}
-			}
-		}
-	},
-
-	if params.volumeMounts.value != _|_ && params.volumeMounts.value.emptyDir != _|_ for v in params.volumeMounts.value.emptyDir {
-		{
-			name: v.name
-			emptyDir: medium: v.medium
-		}
-	},
-
-	if params.volumeMounts.value != _|_ && params.volumeMounts.value.hostPath != _|_ for v in params.volumeMounts.value.hostPath {
-		{
-			name: v.name
-			hostPath: {
-				path: v.path
-			}
-		}
-	},
-]`)},
+			{sdk.Let("mountsArray"), sdk.Arr{
+				sdk.Each(sdk.Clause("if params.volumeMounts.value != _|_ && params.volumeMounts.value.pvc != _|_ for v in params.volumeMounts.value.pvc"), sdk.Obj{
+					{"mountPath", v.Get("mountPath")},
+					{sdk.If(v.Get("subPath").IsSet()), sdk.Obj{
+						{"subPath", v.Get("subPath")},
+					}},
+					{"name", v.Get("name")},
+				}),
+				sdk.Each(sdk.Clause("if params.volumeMounts.value != _|_ && params.volumeMounts.value.configMap != _|_ for v in params.volumeMounts.value.configMap"), sdk.Obj{
+					{"mountPath", v.Get("mountPath")},
+					{sdk.If(v.Get("subPath").IsSet()), sdk.Obj{
+						{"subPath", v.Get("subPath")},
+					}},
+					{"name", v.Get("name")},
+				}),
+				sdk.Each(sdk.Clause("if params.volumeMounts.value != _|_ && params.volumeMounts.value.secret != _|_ for v in params.volumeMounts.value.secret"), sdk.Obj{
+					{"mountPath", v.Get("mountPath")},
+					{sdk.If(v.Get("subPath").IsSet()), sdk.Obj{
+						{"subPath", v.Get("subPath")},
+					}},
+					{"name", v.Get("name")},
+				}),
+				sdk.Each(sdk.Clause("if params.volumeMounts.value != _|_ && params.volumeMounts.value.emptyDir != _|_ for v in params.volumeMounts.value.emptyDir"), sdk.Obj{
+					{"mountPath", v.Get("mountPath")},
+					{sdk.If(v.Get("subPath").IsSet()), sdk.Obj{
+						{"subPath", v.Get("subPath")},
+					}},
+					{"name", v.Get("name")},
+				}),
+				sdk.Each(sdk.Clause("if params.volumeMounts.value != _|_ && params.volumeMounts.value.hostPath != _|_ for v in params.volumeMounts.value.hostPath"), sdk.Obj{
+					{"mountPath", v.Get("mountPath")},
+					{sdk.If(v.Get("subPath").IsSet()), sdk.Obj{
+						{"subPath", v.Get("subPath")},
+					}},
+					{"name", v.Get("name")},
+				}),
+			}},
+			{sdk.Let("volumesList"), sdk.Arr{
+				sdk.Each(sdk.Clause("if params.volumeMounts.value != _|_ && params.volumeMounts.value.pvc != _|_ for v in params.volumeMounts.value.pvc"), sdk.Obj{
+					{"name", v.Get("name")},
+					{"persistentVolumeClaim", sdk.Obj{
+						{"claimName", v.Get("claimName")},
+					}},
+				}),
+				sdk.Each(sdk.Clause("if params.volumeMounts.value != _|_ && params.volumeMounts.value.configMap != _|_ for v in params.volumeMounts.value.configMap"), sdk.Obj{
+					{"name", v.Get("name")},
+					{"configMap", sdk.Obj{
+						{"defaultMode", v.Get("defaultMode")},
+						{"name", v.Get("cmName")},
+						{sdk.If(v.Get("items").IsSet()), sdk.Obj{
+							{"items", v.Get("items")},
+						}},
+					}},
+				}),
+				sdk.Each(sdk.Clause("if params.volumeMounts.value != _|_ && params.volumeMounts.value.secret != _|_ for v in params.volumeMounts.value.secret"), sdk.Obj{
+					{"name", v.Get("name")},
+					{"secret", sdk.Obj{
+						{"defaultMode", v.Get("defaultMode")},
+						{"secretName", v.Get("secretName")},
+						{sdk.If(v.Get("items").IsSet()), sdk.Obj{
+							{"items", v.Get("items")},
+						}},
+					}},
+				}),
+				sdk.Each(sdk.Clause("if params.volumeMounts.value != _|_ && params.volumeMounts.value.emptyDir != _|_ for v in params.volumeMounts.value.emptyDir"), sdk.Obj{
+					{"name", v.Get("name")},
+					{"emptyDir", sdk.Obj{
+						{"medium", v.Get("medium")},
+					}},
+				}),
+				sdk.Each(sdk.Clause("if params.volumeMounts.value != _|_ && params.volumeMounts.value.hostPath != _|_ for v in params.volumeMounts.value.hostPath"), sdk.Obj{
+					{"name", v.Get("name")},
+					{"hostPath", sdk.Obj{
+						{"path", v.Get("path")},
+					}},
+				}),
+			}},
 			{sdk.Let("deDupVolumesArray"), sdk.Raw(`[
 	for val in [
 		for i, vi in volumesList {
@@ -358,11 +334,12 @@ func Worker() ([]byte, error) {
 										}},
 									}},
 									{sdk.If(sdk.And(sdk.P("volumes").IsSet(), sdk.Not(sdk.P("volumeMounts").IsSet()))), sdk.Obj{
-										{"volumeMounts", sdk.Raw(`[for v in params.volumes.value {
-	{
-		mountPath: v.mountPath
-		name:      v.name
-	}}]`)},
+										{"volumeMounts", sdk.Arr{
+											sdk.Each(sdk.For("v", sdk.P("volumes")), sdk.Obj{
+												{"mountPath", v.Get("mountPath")},
+												{"name", v.Get("name")},
+											}),
+										}},
 									}},
 									{sdk.If(sdk.P("volumeMounts").IsSet()), sdk.Obj{
 										{"volumeMounts", mountsArray},
@@ -383,35 +360,39 @@ func Worker() ([]byte, error) {
 								}},
 							}},
 							{sdk.If(sdk.And(sdk.P("volumes").IsSet(), sdk.Not(sdk.P("volumeMounts").IsSet()))), sdk.Obj{
-								{"volumes", sdk.Raw(`[for v in params.volumes.value {
-	{
-		name: v.name
-		if v.type == "pvc" {
-			persistentVolumeClaim: claimName: v.claimName
-		}
-		if v.type == "configMap" {
-			configMap: {
-				defaultMode: v.defaultMode
-				name:        v.cmName
-				if v.items != _|_ {
-					items: v.items
-				}
-			}
-		}
-		if v.type == "secret" {
-			secret: {
-				defaultMode: v.defaultMode
-				secretName:  v.secretName
-				if v.items != _|_ {
-					items: v.items
-				}
-			}
-		}
-		if v.type == "emptyDir" {
-			emptyDir: medium: v.medium
-		}
-	}
-}]`)},
+								{"volumes", sdk.Arr{
+									sdk.Each(sdk.For("v", sdk.P("volumes")), sdk.Obj{
+										{"name", v.Get("name")},
+										{sdk.If(sdk.Eq(v.Get("type"), "pvc")), sdk.Obj{
+											{"persistentVolumeClaim", sdk.Obj{
+												{"claimName", v.Get("claimName")},
+											}},
+										}},
+										{sdk.If(sdk.Eq(v.Get("type"), "configMap")), sdk.Obj{
+											{"configMap", sdk.Obj{
+												{"defaultMode", v.Get("defaultMode")},
+												{"name", v.Get("cmName")},
+												{sdk.If(v.Get("items").IsSet()), sdk.Obj{
+													{"items", v.Get("items")},
+												}},
+											}},
+										}},
+										{sdk.If(sdk.Eq(v.Get("type"), "secret")), sdk.Obj{
+											{"secret", sdk.Obj{
+												{"defaultMode", v.Get("defaultMode")},
+												{"secretName", v.Get("secretName")},
+												{sdk.If(v.Get("items").IsSet()), sdk.Obj{
+													{"items", v.Get("items")},
+												}},
+											}},
+										}},
+										{sdk.If(sdk.Eq(v.Get("type"), "emptyDir")), sdk.Obj{
+											{"emptyDir", sdk.Obj{
+												{"medium", v.Get("medium")},
+											}},
+										}},
+									}),
+								}},
 							}},
 							{sdk.If(sdk.P("volumeMounts").IsSet()), sdk.Obj{
 								{"volumes", deDupVolumesArray},

@@ -9,10 +9,12 @@ const p = paramRefs();
 const ctx = context();
 const git = def("Git");
 const address = local("address");
+const arg = local("arg");
 const build = local("build");
 const creds = local("creds");
 const pod_ = local("pod");
 const read = local("read");
+const url = local("url");
 
 console.log(defineWorkflowStep({
 	name: "build-push-image",
@@ -75,18 +77,14 @@ console.log(defineWorkflowStep({
 				spec: {
 					containers: [
 						{
-							args: cue(String.raw`[
-	"--dockerfile=\(params.dockerfile.value)",
-	"--context=\(url.value)",
-	"--destination=\(params.image.value)",
-	"--verbosity=\(params.verbosity.value)",
-	if params.platform.value != _|_ {
-		"--customPlatform=\(params.platform.value)"
-	},
-	if params.buildArgs.value != _|_ for arg in params.buildArgs.value {
-		"--build-arg=\(arg)"
-	},
-]`),
+							args: [
+								fmt`--dockerfile=${p.dockerfile}`,
+								fmt`--context=${url.value}`,
+								fmt`--destination=${p.image}`,
+								fmt`--verbosity=${p.verbosity}`,
+								each(If(p.platform.isSet()), fmt`--customPlatform=${p.platform}`),
+								each(Clause("if params.buildArgs.value != _|_ for arg in params.buildArgs.value"), fmt`--build-arg=${arg}`),
+							],
 							image: p.kanikoExecutor,
 							name: "kaniko",
 							[Clause("if creds != _|_ if creds.image != _|_")]: {

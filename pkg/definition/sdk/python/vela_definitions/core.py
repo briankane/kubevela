@@ -130,8 +130,15 @@ def _cue(v: Any) -> str:
     if isinstance(v, Ref):
         return v._path
     if isinstance(v, (list, tuple)):
-        return "[" + ", ".join(_cue(x) for x in v) + "]"
-    return json.dumps(_publish(v), ensure_ascii=False)
+        out = "[" + ", ".join(_cue(x) for x in v) + "]"
+        # A list holding a document, such as a comprehension, is one.
+        if "\x00" not in out:
+            return out
+    doc = _publish(v)
+    if isinstance(doc, (dict, list)):
+        # A document in an expression, which FromJSON writes as CUE.
+        return "\x00" + json.dumps(doc, ensure_ascii=False) + "\x00"
+    return json.dumps(doc, ensure_ascii=False)
 
 
 def _condition(v: Any) -> Optional[str]:

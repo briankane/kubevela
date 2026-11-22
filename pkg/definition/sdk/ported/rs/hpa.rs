@@ -10,6 +10,7 @@ pub fn hpa() -> String {
 	let type_ = def("type");
 	let value = def("value");
 	let autoscaler = local("Autoscaler");
+	let m = local("m");
 	let params_ = local("params");
 	TraitDefinition {
 		name: "hpa",
@@ -103,34 +104,40 @@ pub fn hpa() -> String {
 					"spec" => all!(all!(scaleSpec.clone(), obj! {
 						params => params_.clone(),
 					}), obj! {
-						"metrics" => cue(r#"[
-	{
-		type: "Resource"
-		resource: {
-			name: "cpu"
-			target: #Target & {#type: params.cpu.value.type, #value: params.cpu.value.value}
-		}
-	},
-	if params.mem.value != _|_ {
-		{
-			type: "Resource"
-			resource: {
-				name: "memory"
-				target: #Target & {#type: params.mem.value.type, #value: params.mem.value.value}
-			}
-		}
-	},
-	if params.podCustomMetrics.value != _|_ for m in params.podCustomMetrics.value {
-		type: "Pods"
-		pods: {
-			metric: name: m.name
-			target: {
-				type:         "AverageValue"
-				averageValue: m.value
-			}
-		}
-	},
-]"#),
+						"metrics" => arr![
+							obj! {
+								"type" => "Resource",
+								"resource" => obj! {
+									"name" => "cpu",
+									"target" => all!(target.clone(), obj! {
+										type_ => p("cpu").get("type"),
+										value => p("cpu").get("value"),
+									}),
+								},
+							},
+							each(If(p("mem").is_set()), obj! {
+								"type" => "Resource",
+								"resource" => obj! {
+									"name" => "memory",
+									"target" => all!(target.clone(), obj! {
+										type_ => p("mem").get("type"),
+										value => p("mem").get("value"),
+									}),
+								},
+							}),
+							each(Clause("if params.podCustomMetrics.value != _|_ for m in params.podCustomMetrics.value"), obj! {
+								"type" => "Pods",
+								"pods" => obj! {
+									"metric" => obj! {
+										"name" => m.get("name"),
+									},
+									"target" => obj! {
+										"type" => "AverageValue",
+										"averageValue" => m.get("value"),
+									},
+								},
+							}),
+						],
 					}),
 				},
 			},

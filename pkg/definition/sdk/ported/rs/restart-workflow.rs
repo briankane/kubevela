@@ -32,7 +32,9 @@ pub fn restart_workflow() -> String {
 			"every" => param_of(string_type().matches("^[0-9]+(s|m|h|d)$")).describe("Schedule recurring restarts every specified duration (e.g., \"5m\", \"1h\", \"24h\")").optional(),
 		}).into(),
 		run: obj! {
-			paramCount => len(cue("[for k in [\"at\", \"after\", \"every\"] if params[k].value != _|_ {1}]")),
+			paramCount => len(arr![
+				each(Clause("for k in [\"at\", \"after\", \"every\"] if params[k].value != _|_"), 1),
+			]),
 			If(ne(paramCount.clone(), 1)) => obj! {
 				"validateParams" => call(BUILTIN_FAIL, BuiltinFailParams {
 					message: as_val(fmt!("Exactly one of 'at', 'after', or 'every' parameters must be specified (found {})", paramCount.clone())),

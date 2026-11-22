@@ -1,5 +1,5 @@
 // http-get, generated from its CUE by structured.GenerateSDK.
-import { all, and, anyType, at, boolType, call, Clause, context, cue, decl, def, Doc, each, eq, For, hidden, If, intType, Let, ne, not, oneOf, or, paramRefs, rawParam, stringType, t } from "../../ts/typed";
+import { all, and, anyType, at, boolType, call, Clause, context, cue, decl, def, Doc, each, eq, fmt, For, gt, hidden, If, intType, Let, lt, ne, not, oneOf, or, paramRefs, rawParam, stringType, t } from "../../ts/typed";
 import { defineSource } from "../../ts/roles";
 import { strings } from "../../ts/stdlib";
 
@@ -48,7 +48,9 @@ console.log(defineSource({
 			},
 		}),
 		[status]: res.$returns.statusCode,
-		errs: cue("[if _status \u003c 200 || _status \u003e 299 {\"GET \\(params.url.value) returned \\(_status)\"}]"),
+		errs: [
+			each(If(or(lt(status, 200), gt(status, 299))), fmt`GET ${p.url} returned ${status}`),
+		],
 		[contentType]: oneOf("").default(strings.toLower(at(at(res.$returns.header, "Content-Type"), 0))),
 		output: {
 			statusCode: status,

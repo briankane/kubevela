@@ -1,7 +1,8 @@
 // vela-component, generated from its CUE by structured.GenerateSDK.
-import { all, and, anyType, boolType, call, Clause, context, cue, decl, def, Doc, each, eq, For, hidden, If, Let, local, mapType, ne, not, oneOf, or, paramRefs, rawParam, sourceSchema, stringType, t } from "../../ts/typed";
+import { add, all, and, anyType, boolType, call, Clause, context, cue, decl, def, Doc, each, eq, fmt, For, gt, hidden, If, len, Let, local, mapType, ne, not, oneOf, or, paramRefs, rawParam, sourceSchema, stringType, t } from "../../ts/typed";
 import { defineSource } from "../../ts/roles";
 import { application } from "../../ts/kinds";
+import { strings } from "../../ts/stdlib";
 import { kube } from "../../ts/source";
 
 const p = paramRefs();
@@ -21,6 +22,7 @@ const ns = hidden("ns");
 const services = hidden("services");
 const svc = hidden("svc");
 const traits = hidden("traits");
+const p_ = local("p");
 const s = local("s");
 
 console.log(defineSource({
@@ -90,16 +92,15 @@ console.log(defineSource({
 				svc: s,
 			}),
 		],
-		[matches_]: cue("[for p in _named if p.cluster == _cluster {p}]"),
-		errs: cue(String.raw`[
-	if len(_named) == 0 {
-		"application \(_ns)/\(params.app.value) reports no component \(params.component.value)"
-	},
-	if len(_named) > 0 && len(_matches) == 0 {
-		"component \(params.component.value) of application \(_ns)/\(params.app.value) is not placed in cluster \(_cluster); it is in: " +
-		strings.Join([for p in _named {p.cluster}], ", ")
-	},
-]`),
+		[matches_]: [
+			each(Clause("for p in _named if p.cluster == _cluster"), p_),
+		],
+		errs: [
+			each(If(eq(len(named), 0)), fmt`application ${ns}/${p.app} reports no component ${p.component}`),
+			each(If(and(gt(len(named), 0), eq(len(matches_), 0))), add(fmt`component ${p.component} of application ${ns}/${p.app} is not placed in cluster ${cluster}; it is in: `, strings.join([
+				each(For("p", named), p_.cluster),
+			], ", "))),
+		],
 		[svc]: cue("[if len(_matches) \u003e 0 {_matches[0].svc}, {}][0]"),
 		[traits]: oneOf([]).default(svc.traits),
 		output: {

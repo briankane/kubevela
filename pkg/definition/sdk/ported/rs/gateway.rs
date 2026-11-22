@@ -10,7 +10,10 @@ pub fn gateway() -> String {
 	let legacy = def("Legacy");
 	let port = def("port");
 	let service = def("service");
+	let i = local("i");
 	let ingresses = local("ingresses");
+	let lb = local("lb");
+	let r = local("r");
 	let suffix = local("suffix");
 	TraitDefinition {
 		name: "gateway",
@@ -134,9 +137,15 @@ pub fn gateway() -> String {
 	}
 }"#)).into(),
 		status: obj! {
-			Let("ingresses") => cue("[for i in context.outputs if i.kind == \"Ingress\" if i.metadata.name == ingressName {i}]"),
-			Let("lbs") => cue("[for ig in ingresses if ig.status.loadBalancer.ingress != _|_ for lb in ig.status.loadBalancer.ingress {lb}]"),
-			Let("hosts") => cue("[for ig in ingresses if ig.spec.rules != _|_ for r in ig.spec.rules if r.host != _|_ {r.host}]"),
+			Let("ingresses") => arr![
+				each(Clause("for i in context.outputs if i.kind == \"Ingress\" if i.metadata.name == ingressName"), i.clone()),
+			],
+			Let("lbs") => arr![
+				each(Clause("for ig in ingresses if ig.status.loadBalancer.ingress != _|_ for lb in ig.status.loadBalancer.ingress"), lb.clone()),
+			],
+			Let("hosts") => arr![
+				each(Clause("for ig in ingresses if ig.spec.rules != _|_ for r in ig.spec.rules if r.host != _|_"), r.get("host")),
+			],
 			"healthy" => gt(len(ingresses.clone()), 0),
 			"message" => cue(r#"[
 	if len(lbs) == 0 {"No loadBalancer found, visiting by using 'vela port-forward " + context.appName + "'\n"},

@@ -10,6 +10,7 @@ pub fn module() -> String {
 	let namespace = hidden("namespace");
 	let render = hidden("render");
 	let phase = local("phase");
+	let s = local("s");
 	let st = local("st");
 	let unhealthy = local("unhealthy");
 	ComponentDefinition {
@@ -22,7 +23,9 @@ pub fn module() -> String {
 				Let("st") => ctx().get("output").get("status"),
 				Let("phase") => or_else(st.get("status"), ""),
 				Let("services") => or_else(st.get("services"), arr![]),
-				Let("unhealthy") => cue("[for s in services if !s.healthy {s}]"),
+				Let("unhealthy") => arr![
+					each(Clause("for s in services if !s.healthy"), s.clone()),
+				],
 				Let("first") => cue("[if len(unhealthy) > 0 if unhealthy[0].name != _|_ {unhealthy[0].name}, \"\"][0]"),
 				Let("reason") => cue(r#"[
 	if len(unhealthy) > 0 {" \(first) unhealthy"},

@@ -38,7 +38,9 @@ print(define_workflow_step(
 		"every": param_of(string_type.matches("^[0-9]+(s|m|h|d)$")).describe("Schedule recurring restarts every specified duration (e.g., \"5m\", \"1h\", \"24h\")").optional(),
 	}),
 	run={
-		paramCount: len_(cue("[for k in [\"at\", \"after\", \"every\"] if params[k].value != _|_ {1}]")),
+		paramCount: len_([
+			each(Clause("for k in [\"at\", \"after\", \"every\"] if params[k].value != _|_"), 1),
+		]),
 		If(ne(paramCount, 1)): {
 			"validateParams": call(BuiltinFail, BuiltinFailParams(
 				message=fmt("Exactly one of 'at', 'after', or 'every' parameters must be specified (found {})", paramCount),

@@ -12,6 +12,7 @@ ctx = context()
 portStr = hidden("portStr")
 collect = local("collect")
 endpoint = local("endpoint")
+ep = local("ep")
 eps_port_filtered = local("eps_port_filtered")
 eps_port_name_filtered = local("eps_port_name_filtered")
 outputs = local("outputs")
@@ -50,14 +51,18 @@ print(define_workflow_step(
 				"eps_port_name_filtered": collect["$returns"].list,
 			},
 			If(p.portName.is_set()): {
-				"eps_port_name_filtered": cue("[for ep in collect.$returns.list if params.portName.value == ep.endpoint.portName {ep}]"),
+				"eps_port_name_filtered": [
+					each(Clause("for ep in collect.$returns.list if params.portName.value == ep.endpoint.portName"), ep),
+				],
 			},
 			"eps_port_filtered": one_of(list_type(any_type)).default([]),
 			If(not_(p.port.is_set())): {
 				"eps_port_filtered": eps_port_name_filtered,
 			},
 			If(p.port.is_set()): {
-				"eps_port_filtered": cue("[for ep in eps_port_name_filtered if params.port.value == ep.endpoint.port {ep}]"),
+				"eps_port_filtered": [
+					each(Clause("for ep in eps_port_name_filtered if params.port.value == ep.endpoint.port"), ep),
+				],
 			},
 			"eps": eps_port_filtered,
 			"endpoints": one_of(list_type(any_type)).default([]),
@@ -71,7 +76,9 @@ print(define_workflow_step(
 		outer: !ep.endpoint.inner
 	}
 }]'''),
-				"endpoints": cue("[for ep in tmps if (!params.outer.value || ep.outer) {ep}]"),
+				"endpoints": [
+					each(Clause("for ep in tmps if (!params.outer.value || ep.outer)"), ep),
+				],
 			},
 			If(not_(p.outer.is_set())): {
 				"endpoints": eps_port_filtered,

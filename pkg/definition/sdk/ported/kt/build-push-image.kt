@@ -6,10 +6,12 @@ import io.kubevela.definitions.providers.*
 
 private val git = def("Git")
 private val address = local("address")
+private val arg = local("arg")
 private val build = local("build")
 private val creds = local("creds")
 private val pod_ = local("pod")
 private val read = local("read")
+private val url = local("url")
 
 /** buildPushImage publishes build-push-image. */
 fun buildPushImage(): String = defineWorkflowStep(
@@ -73,18 +75,14 @@ fun buildPushImage(): String = defineWorkflowStep(
 				"spec" to obj(
 					"containers" to arr(
 						obj(
-							"args" to cue("""[
-	"--dockerfile=\(params.dockerfile.value)",
-	"--context=\(url.value)",
-	"--destination=\(params.image.value)",
-	"--verbosity=\(params.verbosity.value)",
-	if params.platform.value != _|_ {
-		"--customPlatform=\(params.platform.value)"
-	},
-	if params.buildArgs.value != _|_ for arg in params.buildArgs.value {
-		"--build-arg=\(arg)"
-	},
-]"""),
+							"args" to arr(
+								fmt("--dockerfile={}", p("dockerfile")),
+								fmt("--context={}", url["value"]),
+								fmt("--destination={}", p("image")),
+								fmt("--verbosity={}", p("verbosity")),
+								each(If(p("platform").isSet()), fmt("--customPlatform={}", p("platform"))),
+								each(Clause("if params.buildArgs.value != _|_ for arg in params.buildArgs.value"), fmt("--build-arg={}", arg)),
+							),
 							"image" to p("kanikoExecutor"),
 							"name" to "kaniko",
 							Clause("if creds != _|_ if creds.image != _|_") to obj(

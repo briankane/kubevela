@@ -33,6 +33,7 @@ func Module() ([]byte, error) {
 	namespace := sdk.Hidden("namespace")
 	render := sdk.Hidden("render")
 	phase := sdk.Local("phase")
+	s := sdk.Local("s")
 	st := sdk.Local("st")
 	unhealthy := sdk.Local("unhealthy")
 	return sdk.ComponentDefinition{
@@ -45,7 +46,9 @@ func Module() ([]byte, error) {
 				{sdk.Let("st"), ctx.Get("output").Get("status")},
 				{sdk.Let("phase"), sdk.OrElse(st.Get("status"), "")},
 				{sdk.Let("services"), sdk.OrElse(st.Get("services"), sdk.Arr{})},
-				{sdk.Let("unhealthy"), sdk.Raw("[for s in services if !s.healthy {s}]")},
+				{sdk.Let("unhealthy"), sdk.Arr{
+					sdk.Each(sdk.Clause("for s in services if !s.healthy"), s),
+				}},
 				{sdk.Let("first"), sdk.Raw("[if len(unhealthy) > 0 if unhealthy[0].name != _|_ {unhealthy[0].name}, \"\"][0]")},
 				{sdk.Let("reason"), sdk.Raw(`[
 	if len(unhealthy) > 0 {" \(first) unhealthy"},

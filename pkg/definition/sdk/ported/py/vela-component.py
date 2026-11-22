@@ -1,10 +1,11 @@
 """vela-component, generated from its CUE by structured.GenerateSDK."""
-from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
-from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, any_type, bool_type, call, context,
-                                     cue, decl, def_, each, eq, hidden, local, map_type, ne, not_, one_of, or_,
-                                     param_refs, raw_param, source_schema, string_type)
+from vela_definitions.core import boolean, cue_type, enum, fmt, integer, list_of, number, string
+from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, add, all_of, and_, any_type, bool_type, call,
+                                     context, cue, decl, def_, each, eq, gt, hidden, len_, local, map_type, ne, not_,
+                                     one_of, or_, param_refs, raw_param, source_schema, string_type)
 from vela_definitions.roles import define_source
 from vela_definitions.kinds import application
+from vela_definitions.stdlib import strings
 from vela_definitions.source import KubeGet, KubeGetParams
 
 p = param_refs()
@@ -24,6 +25,7 @@ ns = hidden("ns")
 services = hidden("services")
 svc = hidden("svc")
 traits = hidden("traits")
+p_ = local("p")
 s = local("s")
 
 print(define_source(
@@ -93,16 +95,15 @@ print(define_source(
 				"svc": s,
 			}),
 		],
-		matches_: cue("[for p in _named if p.cluster == _cluster {p}]"),
-		"errs": cue(r'''[
-	if len(_named) == 0 {
-		"application \(_ns)/\(params.app.value) reports no component \(params.component.value)"
-	},
-	if len(_named) > 0 && len(_matches) == 0 {
-		"component \(params.component.value) of application \(_ns)/\(params.app.value) is not placed in cluster \(_cluster); it is in: " +
-		strings.Join([for p in _named {p.cluster}], ", ")
-	},
-]'''),
+		matches_: [
+			each(Clause("for p in _named if p.cluster == _cluster"), p_),
+		],
+		"errs": [
+			each(If(eq(len_(named), 0)), fmt("application {}/{} reports no component {}", ns, p.app, p.component)),
+			each(If(and_(gt(len_(named), 0), eq(len_(matches_), 0))), add(fmt("component {} of application {}/{} is not placed in cluster {}; it is in: ", p.component, ns, p.app, cluster), strings.join([
+				each(For("p", named), p_.cluster),
+			], ", "))),
+		],
 		svc: cue("[if len(_matches) \u003e 0 {_matches[0].svc}, {}][0]"),
 		traits: one_of([]).default(svc.traits),
 		"output": {

@@ -276,7 +276,10 @@ internal fun selector(path: String, key: String): String =
 
 internal fun cueOf(v: Any?): String = when (v) {
     is Ref<*> -> v.cue
-    is List<*> -> v.joinToString(", ", "[", "]") { cueOf(it) }
+    // A list holding a document, such as a comprehension, is one.
+    is List<*> -> v.joinToString(", ", "[", "]") { cueOf(it) }.let { if ('\u0000' in it) "\u0000" + toJson(v) + "\u0000" else it }
+    // A document in an expression, which FromJSON writes as CUE.
+    is Map<*, *>, is Published -> "\u0000" + toJson(v) + "\u0000"
     else -> toJson(v)
 }
 

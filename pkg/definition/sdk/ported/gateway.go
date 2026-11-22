@@ -31,7 +31,10 @@ func Gateway() ([]byte, error) {
 	legacy := sdk.Definition("Legacy")
 	port := sdk.Definition("port")
 	service := sdk.Definition("service")
+	i := sdk.Local("i")
 	ingresses := sdk.Local("ingresses")
+	lb := sdk.Local("lb")
+	r := sdk.Local("r")
 	suffix := sdk.Local("suffix")
 	return sdk.TraitDefinition{
 		Name: "gateway",
@@ -155,9 +158,15 @@ func Gateway() ([]byte, error) {
 	}
 }`)),
 		Status: sdk.Obj{
-			{sdk.Let("ingresses"), sdk.Raw("[for i in context.outputs if i.kind == \"Ingress\" if i.metadata.name == ingressName {i}]")},
-			{sdk.Let("lbs"), sdk.Raw("[for ig in ingresses if ig.status.loadBalancer.ingress != _|_ for lb in ig.status.loadBalancer.ingress {lb}]")},
-			{sdk.Let("hosts"), sdk.Raw("[for ig in ingresses if ig.spec.rules != _|_ for r in ig.spec.rules if r.host != _|_ {r.host}]")},
+			{sdk.Let("ingresses"), sdk.Arr{
+				sdk.Each(sdk.Clause("for i in context.outputs if i.kind == \"Ingress\" if i.metadata.name == ingressName"), i),
+			}},
+			{sdk.Let("lbs"), sdk.Arr{
+				sdk.Each(sdk.Clause("for ig in ingresses if ig.status.loadBalancer.ingress != _|_ for lb in ig.status.loadBalancer.ingress"), lb),
+			}},
+			{sdk.Let("hosts"), sdk.Arr{
+				sdk.Each(sdk.Clause("for ig in ingresses if ig.spec.rules != _|_ for r in ig.spec.rules if r.host != _|_"), r.Get("host")),
+			}},
 			{"healthy", sdk.Gt(sdk.Len(ingresses), 0)},
 			{"message", sdk.Raw(`[
 	if len(lbs) == 0 {"No loadBalancer found, visiting by using 'vela port-forward " + context.appName + "'\n"},

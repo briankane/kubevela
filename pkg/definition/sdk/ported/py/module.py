@@ -15,6 +15,7 @@ registry = local("Registry")
 namespace = hidden("namespace")
 render = hidden("render")
 phase = local("phase")
+s = local("s")
 st = local("st")
 unhealthy = local("unhealthy")
 
@@ -28,7 +29,9 @@ print(define_component(
 			Let("st"): ctx.output.status,
 			Let("phase"): or_else(st.status, ""),
 			Let("services"): or_else(st.services, []),
-			Let("unhealthy"): cue("[for s in services if !s.healthy {s}]"),
+			Let("unhealthy"): [
+				each(Clause("for s in services if !s.healthy"), s),
+			],
 			Let("first"): cue("[if len(unhealthy) \u003e 0 if unhealthy[0].name != _|_ {unhealthy[0].name}, \"\"][0]"),
 			Let("reason"): cue(r'''[
 	if len(unhealthy) > 0 {" \(first) unhealthy"},

@@ -32,6 +32,7 @@ pub fn daemon() -> String {
 	let type_ = local("type");
 	let updated = local("updated");
 	let v = local("v");
+	let vi = local("vi");
 	ComponentDefinition {
 		name: "daemon",
 		imports: vec!["vela/k8s"],
@@ -96,9 +97,9 @@ pub fn daemon() -> String {
 					}),
 				],
 				// The first volume of each name wins.
-				Let("podVolumes") => cue(r#"[
-	for i, vi in volumesList if len([for j, vj in volumesList if j < i && vj.name == vi.name {vj}]) == 0 {vi},
-]"#),
+				Let("podVolumes") => arr![
+					each(Clause("for i, vi in volumesList if len([for j, vj in volumesList if j < i && vj.name == vi.name {vj}]) == 0"), vi.clone()),
+				],
 				Let("legacy") => and(p("volumes").is_set(), not(p("volumeMounts").is_set())),
 				pod_ => obj! {
 					"metadata" => obj! {

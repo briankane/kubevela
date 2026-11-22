@@ -41,6 +41,8 @@ func VelaApp() ([]byte, error) {
 	placed := sdk.Hidden("placed")
 	services := sdk.Hidden("services")
 	status := sdk.Hidden("status")
+	c := sdk.Local("c")
+	n := sdk.Local("n")
 	s := sdk.Local("s")
 	return sdk.SourceDefinition{
 		Name:    "vela-app",
@@ -120,13 +122,19 @@ func VelaApp() ([]byte, error) {
 					{"namespace", sdk.OneOf("").Default(s.Get("namespace"))},
 				}),
 			}},
-			{names, sdk.Raw("[for n in {for p in _placed {\"\\(p.name)\": p.name}} {n}]")},
-			{clusters, sdk.Raw("[for c in {for p in _placed {\"\\(p.cluster)\": p.cluster}} {c}]")},
+			{names, sdk.Arr{
+				sdk.Each(sdk.For("n", sdk.Raw("{for p in _placed {\"\\(p.name)\": p.name}}")), n),
+			}},
+			{clusters, sdk.Arr{
+				sdk.Each(sdk.For("c", sdk.Raw("{for p in _placed {\"\\(p.cluster)\": p.cluster}}")), c),
+			}},
 			{"output", sdk.Obj{
 				{"name", sdk.P("name")},
 				{"namespace", ns},
 				{"phase", sdk.OneOf("unknown").Default(status.Get("status"))},
-				{"healthy", sdk.And(sdk.Gt(sdk.Len(services), 0), sdk.Eq(sdk.Len(sdk.Raw("[for s in _services if !s.healthy {s}]")), 0))},
+				{"healthy", sdk.And(sdk.Gt(sdk.Len(services), 0), sdk.Eq(sdk.Len(sdk.Arr{
+					sdk.Each(sdk.Clause("for s in _services if !s.healthy"), s),
+				}), 0))},
 				{sdk.If(status.Get("latestRevision").IsSet()), sdk.Obj{
 					{"revision", status.Get("latestRevision").Get("name")},
 				}},

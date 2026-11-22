@@ -18,6 +18,8 @@ private val ns = hidden("ns")
 private val placed = hidden("placed")
 private val services = hidden("services")
 private val status = hidden("status")
+private val c = local("c")
+private val n = local("n")
 private val s = local("s")
 
 /** velaApp publishes vela-app. */
@@ -99,13 +101,19 @@ fun velaApp(): String = defineSource(
 				"namespace" to oneOf("").default(s["namespace"]),
 			)),
 		),
-		names to cue("[for n in {for p in _placed {\"\\(p.name)\": p.name}} {n}]"),
-		clusters to cue("[for c in {for p in _placed {\"\\(p.cluster)\": p.cluster}} {c}]"),
+		names to arr(
+			each(For("n", cue("{for p in _placed {\"\\(p.name)\": p.name}}")), n),
+		),
+		clusters to arr(
+			each(For("c", cue("{for p in _placed {\"\\(p.cluster)\": p.cluster}}")), c),
+		),
 		"output" to obj(
 			"name" to p("name"),
 			"namespace" to ns,
 			"phase" to oneOf("unknown").default(status["status"]),
-			"healthy" to and(gt(len(services), 0), eq(len(cue("[for s in _services if !s.healthy {s}]")), 0)),
+			"healthy" to and(gt(len(services), 0), eq(len(arr(
+				each(Clause("for s in _services if !s.healthy"), s),
+			)), 0)),
 			If(status["latestRevision"].isSet()) to obj(
 				"revision" to status["latestRevision"]["name"],
 			),

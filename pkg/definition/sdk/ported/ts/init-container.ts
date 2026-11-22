@@ -1,6 +1,7 @@
 // init-container, generated from its CUE by structured.GenerateSDK.
 import { all, and, call, Clause, context, cue, decl, def, Doc, each, eq, fmt, For, If, Let, listType, local, ne, not, optional, or, paramOf, paramRefs, patchKey, rawParam, stringType, t, traitSchema, usage } from "../../ts/typed";
 import { defineTrait } from "../../ts/roles";
+import { list } from "../../ts/stdlib";
 
 const p = paramRefs();
 const ctx = context();
@@ -102,7 +103,15 @@ console.log(defineTrait({
 		[container]: {
 			imagePullPolicy: p.imagePullPolicy,
 			[Doc("volumeMounts")]: patchKey("name"),
-			volumeMounts: cue("list.Concat([[{name: mount, mountPath: params.initMountPath.value}], params.extraVolumeMounts.value])"),
+			volumeMounts: list.concat([
+				[
+					{
+						name: mount,
+						mountPath: p.initMountPath,
+					},
+				],
+				p.extraVolumeMounts,
+			]),
 		},
 	},
 	description: "add an init container and use shared volume with pod",

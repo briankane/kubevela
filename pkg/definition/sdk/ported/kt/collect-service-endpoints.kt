@@ -7,6 +7,7 @@ import io.kubevela.definitions.providers.*
 private val portStr = hidden("portStr")
 private val collect = local("collect")
 private val endpoint = local("endpoint")
+private val ep = local("ep")
 private val eps_port_filtered = local("eps_port_filtered")
 private val eps_port_name_filtered = local("eps_port_name_filtered")
 private val outputs = local("outputs")
@@ -46,14 +47,18 @@ fun collectServiceEndpoints(): String = defineWorkflowStep(
 				"eps_port_name_filtered" to collect["\$returns"]["list"],
 			),
 			If(p("portName").isSet()) to obj(
-				"eps_port_name_filtered" to cue("[for ep in collect.\$returns.list if params.portName.value == ep.endpoint.portName {ep}]"),
+				"eps_port_name_filtered" to arr(
+					each(Clause("for ep in collect.\$returns.list if params.portName.value == ep.endpoint.portName"), ep),
+				),
 			),
 			"eps_port_filtered" to oneOf(listType(anyType)).default(arr()),
 			If(not(p("port").isSet())) to obj(
 				"eps_port_filtered" to eps_port_name_filtered,
 			),
 			If(p("port").isSet()) to obj(
-				"eps_port_filtered" to cue("[for ep in eps_port_name_filtered if params.port.value == ep.endpoint.port {ep}]"),
+				"eps_port_filtered" to arr(
+					each(Clause("for ep in eps_port_name_filtered if params.port.value == ep.endpoint.port"), ep),
+				),
 			),
 			"eps" to eps_port_filtered,
 			"endpoints" to oneOf(listType(anyType)).default(arr()),
@@ -67,7 +72,9 @@ fun collectServiceEndpoints(): String = defineWorkflowStep(
 		outer: !ep.endpoint.inner
 	}
 }]"""),
-				"endpoints" to cue("[for ep in tmps if (!params.outer.value || ep.outer) {ep}]"),
+				"endpoints" to arr(
+					each(Clause("for ep in tmps if (!params.outer.value || ep.outer)"), ep),
+				),
 			),
 			If(not(p("outer").isSet())) to obj(
 				"endpoints" to eps_port_filtered,

@@ -1,5 +1,5 @@
 """git-file, generated from its CUE by structured.GenerateSDK."""
-from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
+from vela_definitions.core import boolean, cue_type, enum, fmt, integer, list_of, number, string
 from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, any_type, bool_type, call, context,
                                      cue, decl, def_, each, eq, hidden, ne, not_, or_, param_refs, raw_param,
                                      string_type)
@@ -56,9 +56,9 @@ print(define_source(
 				},
 			},
 		}),
-		"errs": cue(r'''[if params.required.value && !_file.$returns.found {
-	"required file \"\(params.path.value)\" is not in registry \"\(params.registry.value)\"; set required: false to read it as an optional file"
-}]'''),
+		"errs": [
+			each(If(and_(p.required, not_(file["$returns"].found))), fmt("required file \"{}\" is not in registry \"{}\"; set required: false to read it as an optional file", p.path, p.registry)),
+		],
 		path: p.path,
 		"output": {
 			"found": file["$returns"].found,

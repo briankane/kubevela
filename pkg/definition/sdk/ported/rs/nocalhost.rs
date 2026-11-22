@@ -4,7 +4,9 @@ use vela_definitions::*;
 /// nocalhost publishes nocalhost.
 pub fn nocalhost() -> String {
 	let devImages = def("DevImages");
+	let devImage = local("devImage");
 	let servicePort = local("servicePort");
+	let v = local("v");
 	TraitDefinition {
 		name: "nocalhost",
 		helpers: Some(obj! {
@@ -114,60 +116,68 @@ pub fn nocalhost() -> String {
 				"annotations" => obj! {
 					"dev.nocalhost/application-name" => ctx().get("appName"),
 					"dev.nocalhost/application-namespace" => ctx().get("namespace"),
-					"dev.nocalhost" => cue(r#"json.Marshal({
-	name:        context.name
-	serviceType: params.serviceType.value
-	containers: [{
-		name: context.name
-		dev: {
-			if params.gitUrl.value != _|_ {
-				gitUrl: params.gitUrl.value
-			}
-			image:   *#DevImages[devImage] | devImage
-			shell:   params.shell.value
-			workDir: params.workDir.value
-			if params.storageClass.value != _|_ {
-				storageClass: params.storageClass.value
-			}
-			resources: {
-				limits: {
-					memory: params.resources.value.limits.memory
-					cpu:    params.resources.value.limits.cpu
-				}
-				requests: {
-					memory: params.resources.value.requests.memory
-					cpu:    params.resources.value.requests.cpu
-				}
-			}
-			if params.persistentVolumeDirs.value != _|_ {
-				persistentVolumeDirs: [for v in params.persistentVolumeDirs.value {
-					path:     v.path
-					capacity: v.capacity
-				}]
-			}
-			command: {
-				run:   params.command.value.run
-				debug: params.command.value.debug
-			}
-			if params.debug.value != _|_ {
-				debug: params.debug.value
-			}
-			hotReload: params.hotReload.value
-			sync: {
-				type:              params.sync.value.type
-				filePattern:       params.sync.value.filePattern
-				ignoreFilePattern: params.sync.value.ignoreFilePattern
-			}
-			if params.env.value != _|_ {
-				env: [for v in params.env.value {
-					name:  v.name
-					value: v.value
-				}]
-			}
-			portForward: *params.portForward.value | ["\(servicePort):\(servicePort)"]
-		}
-	}]
-})"#),
+					"dev.nocalhost" => json::marshal(obj! {
+						"name" => ctx().get("name"),
+						"serviceType" => p("serviceType"),
+						"containers" => arr![
+							obj! {
+								"name" => ctx().get("name"),
+								"dev" => obj! {
+									If(p("gitUrl").is_set()) => obj! {
+										"gitUrl" => p("gitUrl"),
+									},
+									"image" => one_of!(devImage.clone()).default(at(devImages.clone(), devImage.clone())),
+									"shell" => p("shell"),
+									"workDir" => p("workDir"),
+									If(p("storageClass").is_set()) => obj! {
+										"storageClass" => p("storageClass"),
+									},
+									"resources" => obj! {
+										"limits" => obj! {
+											"memory" => p("resources").get("limits").get("memory"),
+											"cpu" => p("resources").get("limits").get("cpu"),
+										},
+										"requests" => obj! {
+											"memory" => p("resources").get("requests").get("memory"),
+											"cpu" => p("resources").get("requests").get("cpu"),
+										},
+									},
+									If(p("persistentVolumeDirs").is_set()) => obj! {
+										"persistentVolumeDirs" => arr![
+											each(For("v", p("persistentVolumeDirs")), obj! {
+												"path" => v.get("path"),
+												"capacity" => v.get("capacity"),
+											}),
+										],
+									},
+									"command" => obj! {
+										"run" => p("command").get("run"),
+										"debug" => p("command").get("debug"),
+									},
+									If(p("debug").is_set()) => obj! {
+										"debug" => p("debug"),
+									},
+									"hotReload" => p("hotReload"),
+									"sync" => obj! {
+										"type" => p("sync").get("type"),
+										"filePattern" => p("sync").get("filePattern"),
+										"ignoreFilePattern" => p("sync").get("ignoreFilePattern"),
+									},
+									If(p("env").is_set()) => obj! {
+										"env" => arr![
+											each(For("v", p("env")), obj! {
+												"name" => v.get("name"),
+												"value" => v.get("value"),
+											}),
+										],
+									},
+									"portForward" => one_of!(arr![
+										fmt!("{}:{}", servicePort.clone(), servicePort.clone()),
+									]).default(p("portForward")),
+								},
+							},
+						],
+					}),
 				},
 			},
 		}.into(),

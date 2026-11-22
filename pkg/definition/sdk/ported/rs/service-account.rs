@@ -92,8 +92,12 @@ pub fn service_account() -> String {
 			Let("account") => p("name"),
 			Let("clusterName") => fmt!("{}:{}", ctx().get("namespace"), account_.clone()),
 			Let("granted") => one_of!(arr![]).default(p("privileges")),
-			Let("cluster") => cue("[for p in granted if p.scope == \"cluster\" {p}]"),
-			Let("namespaced") => cue("[for p in granted if p.scope == \"namespace\" {p}]"),
+			Let("cluster") => arr![
+				each(Clause("for p in granted if p.scope == \"cluster\""), p_.clone()),
+			],
+			Let("namespaced") => arr![
+				each(Clause("for p in granted if p.scope == \"namespace\""), p_.clone()),
+			],
 		},
 		description: "Specify serviceAccount for your workload which follows the pod spec in path 'spec.template'.".into(),
 		pod_disruptive: false.into(),

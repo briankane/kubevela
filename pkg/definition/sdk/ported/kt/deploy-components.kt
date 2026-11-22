@@ -7,6 +7,9 @@ import io.kubevela.definitions.providers.*
 private val deliveryStep = local("DeliveryStep")
 private val loadedNames = hidden("loadedNames")
 private val missingComponents = hidden("missingComponents")
+private val components = local("components")
+private val entry = local("entry")
+private val name = local("name")
 
 /** deployComponents publishes deploy-components. */
 fun deployComponents(): String = defineWorkflowStep(
@@ -32,8 +35,12 @@ fun deployComponents(): String = defineWorkflowStep(
 	run = obj(
 		"components" to OamLoadComponets,
 		// Iterating (not an indexed lookup) avoids evaluating before "components" resolves.
-		loadedNames to cue("[for name, _ in components.\$returns.value {name}]"),
-		missingComponents to cue("[for entry in params.components.value if !list.Contains(_loadedNames, entry.name) {entry.name}]"),
+		loadedNames to arr(
+			each(For("name, _", components["\$returns"]["value"]), name),
+		),
+		missingComponents to arr(
+			each(Clause("for entry in params.components.value if !list.Contains(_loadedNames, entry.name)"), entry["name"]),
+		),
 		If(gt(len(missingComponents), 0)) to obj(
 			"validateComponents" to call(BuiltinFail, BuiltinFailParams(
 				message = As<String>(fmt("component(s) not found in application: {}", strings.join(missingComponents, ", "))),

@@ -11,7 +11,10 @@ const ingressAPIVersion = def("IngressAPIVersion");
 const legacy = def("Legacy");
 const port = def("port");
 const service = def("service");
+const i = local("i");
 const ingresses = local("ingresses");
+const lb = local("lb");
+const r = local("r");
 const suffix = local("suffix");
 
 console.log(defineTrait({
@@ -136,9 +139,15 @@ console.log(defineTrait({
 	}
 }`)),
 	status: {
-		[Let("ingresses")]: cue("[for i in context.outputs if i.kind == \"Ingress\" if i.metadata.name == ingressName {i}]"),
-		[Let("lbs")]: cue("[for ig in ingresses if ig.status.loadBalancer.ingress != _|_ for lb in ig.status.loadBalancer.ingress {lb}]"),
-		[Let("hosts")]: cue("[for ig in ingresses if ig.spec.rules != _|_ for r in ig.spec.rules if r.host != _|_ {r.host}]"),
+		[Let("ingresses")]: [
+			each(Clause("for i in context.outputs if i.kind == \"Ingress\" if i.metadata.name == ingressName"), i),
+		],
+		[Let("lbs")]: [
+			each(Clause("for ig in ingresses if ig.status.loadBalancer.ingress != _|_ for lb in ig.status.loadBalancer.ingress"), lb),
+		],
+		[Let("hosts")]: [
+			each(Clause("for ig in ingresses if ig.spec.rules != _|_ for r in ig.spec.rules if r.host != _|_"), r.host),
+		],
 		healthy: gt(len(ingresses), 0),
 		message: cue(String.raw`[
 	if len(lbs) == 0 {"No loadBalancer found, visiting by using 'vela port-forward " + context.appName + "'\n"},

@@ -27,6 +27,9 @@ func DeployComponents() ([]byte, error) {
 	deliveryStep := sdk.Local("DeliveryStep")
 	loadedNames := sdk.Hidden("loadedNames")
 	missingComponents := sdk.Hidden("missingComponents")
+	components := sdk.Local("components")
+	entry := sdk.Local("entry")
+	name := sdk.Local("name")
 	return sdk.WorkflowStepDefinition{
 		Name:    "deploy-components",
 		Imports: []string{"vela/builtin", "vela/multicluster", "vela/oam"},
@@ -50,8 +53,12 @@ func DeployComponents() ([]byte, error) {
 		Run: sdk.Obj{
 			{"components", sdk.OamLoadComponets},
 			// Iterating (not an indexed lookup) avoids evaluating before "components" resolves.
-			{loadedNames, sdk.Raw("[for name, _ in components.$returns.value {name}]")},
-			{missingComponents, sdk.Raw("[for entry in params.components.value if !list.Contains(_loadedNames, entry.name) {entry.name}]")},
+			{loadedNames, sdk.Arr{
+				sdk.Each(sdk.For("name, _", components.Get("$returns").Get("value")), name),
+			}},
+			{missingComponents, sdk.Arr{
+				sdk.Each(sdk.Clause("for entry in params.components.value if !list.Contains(_loadedNames, entry.name)"), entry.Get("name")),
+			}},
 			{sdk.If(sdk.Gt(sdk.Len(missingComponents), 0)), sdk.Obj{
 				{"validateComponents", sdk.Call(sdk.BuiltinFail, sdk.BuiltinFailParams{
 					Message: sdk.As[string](sdk.Fmt("component(s) not found in application: %v", sdk.Strings.Join(missingComponents, ", "))),

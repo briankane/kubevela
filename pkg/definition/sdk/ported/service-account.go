@@ -113,8 +113,12 @@ func ServiceAccount() ([]byte, error) {
 			{sdk.Let("account"), sdk.P("name")},
 			{sdk.Let("clusterName"), sdk.Fmt("%v:%v", ctx.Get("namespace"), account_)},
 			{sdk.Let("granted"), sdk.OneOf(sdk.Arr{}).Default(sdk.P("privileges"))},
-			{sdk.Let("cluster"), sdk.Raw("[for p in granted if p.scope == \"cluster\" {p}]")},
-			{sdk.Let("namespaced"), sdk.Raw("[for p in granted if p.scope == \"namespace\" {p}]")},
+			{sdk.Let("cluster"), sdk.Arr{
+				sdk.Each(sdk.Clause("for p in granted if p.scope == \"cluster\""), p_),
+			}},
+			{sdk.Let("namespaced"), sdk.Arr{
+				sdk.Each(sdk.Clause("for p in granted if p.scope == \"namespace\""), p_),
+			}},
 		},
 		Description:   "Specify serviceAccount for your workload which follows the pod spec in path 'spec.template'.",
 		PodDisruptive: false,

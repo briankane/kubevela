@@ -19,6 +19,7 @@ pub fn vela_component() -> String {
 	let services = hidden("services");
 	let svc = hidden("svc");
 	let traits = hidden("traits");
+	let p_ = local("p");
 	let s = local("s");
 	SourceDefinition {
 		name: "vela-component",
@@ -88,16 +89,15 @@ pub fn vela_component() -> String {
 					"svc" => s.clone(),
 				}),
 			],
-			matches_ => cue("[for p in _named if p.cluster == _cluster {p}]"),
-			"errs" => cue(r#"[
-	if len(_named) == 0 {
-		"application \(_ns)/\(params.app.value) reports no component \(params.component.value)"
-	},
-	if len(_named) > 0 && len(_matches) == 0 {
-		"component \(params.component.value) of application \(_ns)/\(params.app.value) is not placed in cluster \(_cluster); it is in: " +
-		strings.Join([for p in _named {p.cluster}], ", ")
-	},
-]"#),
+			matches_ => arr![
+				each(Clause("for p in _named if p.cluster == _cluster"), p_.clone()),
+			],
+			"errs" => arr![
+				each(If(eq(len(named.clone()), 0)), fmt!("application {}/{} reports no component {}", ns.clone(), p("app"), p("component"))),
+				each(If(and(gt(len(named.clone()), 0), eq(len(matches_.clone()), 0))), add(fmt!("component {} of application {}/{} is not placed in cluster {}; it is in: ", p("component"), ns.clone(), p("app"), cluster.clone()), strings::join(arr![
+					each(For("p", named.clone()), p_.get("cluster")),
+				], ", "))),
+			],
 			svc => cue("[if len(_matches) > 0 {_matches[0].svc}, {}][0]"),
 			traits => one_of!(arr![]).default(svc.get("traits")),
 			"output" => obj! {

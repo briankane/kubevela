@@ -66,7 +66,9 @@ func HttpGet() ([]byte, error) {
 				}},
 			})},
 			{status, res.Get("$returns").Get("statusCode")},
-			{"errs", sdk.Raw("[if _status < 200 || _status > 299 {\"GET \\(params.url.value) returned \\(_status)\"}]")},
+			{"errs", sdk.Arr{
+				sdk.Each(sdk.If(sdk.Or(sdk.Lt(status, 200), sdk.Gt(status, 299))), sdk.Fmt("GET %v returned %v", sdk.P("url"), status)),
+			}},
 			{contentType, sdk.OneOf("").Default(sdk.Strings.ToLower(sdk.At(sdk.At(res.Get("$returns").Get("header"), "Content-Type"), 0)))},
 			{"output", sdk.Obj{
 				{"statusCode", status},

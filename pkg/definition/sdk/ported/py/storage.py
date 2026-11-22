@@ -15,6 +15,11 @@ volumeSource = def_("VolumeSource")
 prefix = def_("prefix")
 v = def_("v")
 podTrait = local("PodTrait")
+emptyDirs = local("emptyDirs")
+hostPaths = local("hostPaths")
+k = local("k")
+mountOf = local("mountOf")
+pvcs = local("pvcs")
 v_ = local("v")
 
 print(define_trait(
@@ -52,31 +57,57 @@ print(define_trait(
 		Let("secrets"): or_else(p.secret, []),
 		Let("emptyDirs"): or_else(p.emptyDir, []),
 		Let("hostPaths"): or_else(p.hostPath, []),
-		Let("vols"): cue(r'''list.Concat([
-	[for v in pvcs {name: "pvc-" + v.name, persistentVolumeClaim: claimName: v.name}],
-	[for v in configMaps if v.mountPath != _|_ {
-		name: "configmap-" + v.name
-		configMap: {
-			defaultMode: v.defaultMode
-			name:        v.name
-			if v.items != _|_ {
-				items: v.items
-			}
-		}
-	}],
-	[for v in secrets if v.mountPath != _|_ {
-		name: "secret-" + v.name
-		secret: {
-			defaultMode: v.defaultMode
-			secretName:  v.name
-			if v.items != _|_ {
-				items: v.items
-			}
-		}
-	}],
-	[for v in emptyDirs {name: "emptydir-" + v.name, emptyDir: medium: v.medium}],
-	[for v in hostPaths {name: "hostpath-" + v.name, hostPath: {path: v.path, type: v.type}}],
-])'''),
+		Let("vols"): list_.concat([
+			[
+				each(For("v", pvcs), {
+					"name": add("pvc-", v_.name),
+					"persistentVolumeClaim": {
+						"claimName": v_.name,
+					},
+				}),
+			],
+			[
+				each(Clause("for v in configMaps if v.mountPath != _|_"), {
+					"name": add("configmap-", v_.name),
+					"configMap": {
+						"defaultMode": v_.defaultMode,
+						"name": v_.name,
+						If(v_.items.is_set()): {
+							"items": v_.items,
+						},
+					},
+				}),
+			],
+			[
+				each(Clause("for v in secrets if v.mountPath != _|_"), {
+					"name": add("secret-", v_.name),
+					"secret": {
+						"defaultMode": v_.defaultMode,
+						"secretName": v_.name,
+						If(v_.items.is_set()): {
+							"items": v_.items,
+						},
+					},
+				}),
+			],
+			[
+				each(For("v", emptyDirs), {
+					"name": add("emptydir-", v_.name),
+					"emptyDir": {
+						"medium": v_.medium,
+					},
+				}),
+			],
+			[
+				each(For("v", hostPaths), {
+					"name": add("hostpath-", v_.name),
+					"hostPath": {
+						"path": v_.path,
+						"type": v_.type,
+					},
+				}),
+			],
+		]),
 		# A mount of the volume named prefix + v.name, read-only if v asks for it.
 		Let("mountOf"): {
 			prefix: string_type,
@@ -90,19 +121,72 @@ print(define_trait(
 				"readOnly": True,
 			},
 		},
-		Let("mounts"): cue(r'''list.Concat([
-	[for v in pvcs if v.volumeMode == "Filesystem" {mountOf & {#prefix: "pvc-", #v: v}}],
-	[for v in configMaps if v.mountPath != _|_ {mountOf & {#prefix: "configmap-", #v: v}}],
-	[for v in secrets if v.mountPath != _|_ {mountOf & {#prefix: "secret-", #v: v}}],
-	[for v in emptyDirs {mountOf & {#prefix: "emptydir-", #v: v}}],
-	[for v in hostPaths {name: "hostpath-" + v.name, mountPath: v.mountPath}],
-])'''),
+		Let("mounts"): list_.concat([
+			[
+				each(Clause("for v in pvcs if v.volumeMode == \"Filesystem\""), all_of(mountOf, {
+					prefix: "pvc-",
+					v: v_,
+				})),
+			],
+			[
+				each(Clause("for v in configMaps if v.mountPath != _|_"), all_of(mountOf, {
+					prefix: "configmap-",
+					v: v_,
+				})),
+			],
+			[
+				each(Clause("for v in secrets if v.mountPath != _|_"), all_of(mountOf, {
+					prefix: "secret-",
+					v: v_,
+				})),
+			],
+			[
+				each(For("v", emptyDirs), all_of(mountOf, {
+					prefix: "emptydir-",
+					v: v_,
+				})),
+			],
+			[
+				each(For("v", hostPaths), {
+					"name": add("hostpath-", v_.name),
+					"mountPath": v_.mountPath,
+				}),
+			],
+		]),
 		# Each key fed to an environment variable, as [name, source, key].
 		Let("envKeys"): list_.concat([
-			cue("[for v in configMaps if v.mountToEnv != _|_ {[v.mountToEnv.envName, \"configMapKeyRef\", v.name, v.mountToEnv.configMapKey]}]"),
-			cue("[for v in configMaps if v.mountToEnvs != _|_ for k in v.mountToEnvs {[k.envName, \"configMapKeyRef\", v.name, k.configMapKey]}]"),
-			cue("[for v in secrets if v.mountToEnv != _|_ {[v.mountToEnv.envName, \"secretKeyRef\", v.name, v.mountToEnv.secretKey]}]"),
-			cue("[for v in secrets if v.mountToEnvs != _|_ for k in v.mountToEnvs {[k.envName, \"secretKeyRef\", v.name, k.secretKey]}]"),
+			[
+				each(Clause("for v in configMaps if v.mountToEnv != _|_"), [
+					v_.mountToEnv.envName,
+					"configMapKeyRef",
+					v_.name,
+					v_.mountToEnv.configMapKey,
+				]),
+			],
+			[
+				each(Clause("for v in configMaps if v.mountToEnvs != _|_ for k in v.mountToEnvs"), [
+					k.envName,
+					"configMapKeyRef",
+					v_.name,
+					k.configMapKey,
+				]),
+			],
+			[
+				each(Clause("for v in secrets if v.mountToEnv != _|_"), [
+					v_.mountToEnv.envName,
+					"secretKeyRef",
+					v_.name,
+					v_.mountToEnv.secretKey,
+				]),
+			],
+			[
+				each(Clause("for v in secrets if v.mountToEnvs != _|_ for k in v.mountToEnvs"), [
+					k.envName,
+					"secretKeyRef",
+					v_.name,
+					k.secretKey,
+				]),
+			],
 		]),
 		Let("devices"): [
 			each(Clause("for v in pvcs if v.volumeMode == \"Block\""), {
@@ -201,7 +285,9 @@ print(define_trait(
 			"template": {
 				"spec": {
 					Doc("volumes"): patch_key("name"),
-					"volumes": cue("[for i, v in vols if !list.Contains([for w in list.Slice(vols, 0, i) {w.name}], v.name) {v}]"),
+					"volumes": [
+						each(Clause("for i, v in vols if !list.Contains([for w in list.Slice(vols, 0, i) {w.name}], v.name)"), v_),
+					],
 					"containers": cue(r'''[{
 	// +patchKey=name
 	// +patchStrategy=retainKeys

@@ -35,7 +35,9 @@ console.log(defineWorkflowStep({
 		"every": paramOf(stringType.matches("^[0-9]+(s|m|h|d)$")).describe("Schedule recurring restarts every specified duration (e.g., \"5m\", \"1h\", \"24h\")").optional(),
 	}),
 	run: {
-		[paramCount]: len(cue("[for k in [\"at\", \"after\", \"every\"] if params[k].value != _|_ {1}]")),
+		[paramCount]: len([
+			each(Clause("for k in [\"at\", \"after\", \"every\"] if params[k].value != _|_"), 1),
+		]),
 		[If(ne(paramCount, 1))]: {
 			validateParams: call(builtin.Fail, {
 				message: fmt`Exactly one of 'at', 'after', or 'every' parameters must be specified (found ${paramCount})`,

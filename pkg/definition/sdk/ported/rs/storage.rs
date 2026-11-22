@@ -9,6 +9,11 @@ pub fn storage() -> String {
 	let prefix = def("prefix");
 	let v = def("v");
 	let podTrait = local("PodTrait");
+	let emptyDirs = local("emptyDirs");
+	let hostPaths = local("hostPaths");
+	let k = local("k");
+	let mountOf = local("mountOf");
+	let pvcs = local("pvcs");
 	let v_ = local("v");
 	TraitDefinition {
 		name: "storage",
@@ -45,31 +50,57 @@ pub fn storage() -> String {
 			Let("secrets") => or_else(p("secret"), arr![]),
 			Let("emptyDirs") => or_else(p("emptyDir"), arr![]),
 			Let("hostPaths") => or_else(p("hostPath"), arr![]),
-			Let("vols") => cue(r#"list.Concat([
-	[for v in pvcs {name: "pvc-" + v.name, persistentVolumeClaim: claimName: v.name}],
-	[for v in configMaps if v.mountPath != _|_ {
-		name: "configmap-" + v.name
-		configMap: {
-			defaultMode: v.defaultMode
-			name:        v.name
-			if v.items != _|_ {
-				items: v.items
-			}
-		}
-	}],
-	[for v in secrets if v.mountPath != _|_ {
-		name: "secret-" + v.name
-		secret: {
-			defaultMode: v.defaultMode
-			secretName:  v.name
-			if v.items != _|_ {
-				items: v.items
-			}
-		}
-	}],
-	[for v in emptyDirs {name: "emptydir-" + v.name, emptyDir: medium: v.medium}],
-	[for v in hostPaths {name: "hostpath-" + v.name, hostPath: {path: v.path, type: v.type}}],
-])"#),
+			Let("vols") => list::concat(arr![
+				arr![
+					each(For("v", pvcs.clone()), obj! {
+						"name" => add("pvc-", v_.get("name")),
+						"persistentVolumeClaim" => obj! {
+							"claimName" => v_.get("name"),
+						},
+					}),
+				],
+				arr![
+					each(Clause("for v in configMaps if v.mountPath != _|_"), obj! {
+						"name" => add("configmap-", v_.get("name")),
+						"configMap" => obj! {
+							"defaultMode" => v_.get("defaultMode"),
+							"name" => v_.get("name"),
+							If(v_.get("items").is_set()) => obj! {
+								"items" => v_.get("items"),
+							},
+						},
+					}),
+				],
+				arr![
+					each(Clause("for v in secrets if v.mountPath != _|_"), obj! {
+						"name" => add("secret-", v_.get("name")),
+						"secret" => obj! {
+							"defaultMode" => v_.get("defaultMode"),
+							"secretName" => v_.get("name"),
+							If(v_.get("items").is_set()) => obj! {
+								"items" => v_.get("items"),
+							},
+						},
+					}),
+				],
+				arr![
+					each(For("v", emptyDirs.clone()), obj! {
+						"name" => add("emptydir-", v_.get("name")),
+						"emptyDir" => obj! {
+							"medium" => v_.get("medium"),
+						},
+					}),
+				],
+				arr![
+					each(For("v", hostPaths.clone()), obj! {
+						"name" => add("hostpath-", v_.get("name")),
+						"hostPath" => obj! {
+							"path" => v_.get("path"),
+							"type" => v_.get("type"),
+						},
+					}),
+				],
+			]),
 			// A mount of the volume named prefix + v.name, read-only if v asks for it.
 			Let("mountOf") => obj! {
 				prefix => string_type(),
@@ -83,19 +114,72 @@ pub fn storage() -> String {
 					"readOnly" => true,
 				},
 			},
-			Let("mounts") => cue(r#"list.Concat([
-	[for v in pvcs if v.volumeMode == "Filesystem" {mountOf & {#prefix: "pvc-", #v: v}}],
-	[for v in configMaps if v.mountPath != _|_ {mountOf & {#prefix: "configmap-", #v: v}}],
-	[for v in secrets if v.mountPath != _|_ {mountOf & {#prefix: "secret-", #v: v}}],
-	[for v in emptyDirs {mountOf & {#prefix: "emptydir-", #v: v}}],
-	[for v in hostPaths {name: "hostpath-" + v.name, mountPath: v.mountPath}],
-])"#),
+			Let("mounts") => list::concat(arr![
+				arr![
+					each(Clause("for v in pvcs if v.volumeMode == \"Filesystem\""), all!(mountOf.clone(), obj! {
+						prefix => "pvc-",
+						v => v_.clone(),
+					})),
+				],
+				arr![
+					each(Clause("for v in configMaps if v.mountPath != _|_"), all!(mountOf.clone(), obj! {
+						prefix => "configmap-",
+						v => v_.clone(),
+					})),
+				],
+				arr![
+					each(Clause("for v in secrets if v.mountPath != _|_"), all!(mountOf.clone(), obj! {
+						prefix => "secret-",
+						v => v_.clone(),
+					})),
+				],
+				arr![
+					each(For("v", emptyDirs.clone()), all!(mountOf.clone(), obj! {
+						prefix => "emptydir-",
+						v => v_.clone(),
+					})),
+				],
+				arr![
+					each(For("v", hostPaths.clone()), obj! {
+						"name" => add("hostpath-", v_.get("name")),
+						"mountPath" => v_.get("mountPath"),
+					}),
+				],
+			]),
 			// Each key fed to an environment variable, as [name, source, key].
 			Let("envKeys") => list::concat(arr![
-				cue("[for v in configMaps if v.mountToEnv != _|_ {[v.mountToEnv.envName, \"configMapKeyRef\", v.name, v.mountToEnv.configMapKey]}]"),
-				cue("[for v in configMaps if v.mountToEnvs != _|_ for k in v.mountToEnvs {[k.envName, \"configMapKeyRef\", v.name, k.configMapKey]}]"),
-				cue("[for v in secrets if v.mountToEnv != _|_ {[v.mountToEnv.envName, \"secretKeyRef\", v.name, v.mountToEnv.secretKey]}]"),
-				cue("[for v in secrets if v.mountToEnvs != _|_ for k in v.mountToEnvs {[k.envName, \"secretKeyRef\", v.name, k.secretKey]}]"),
+				arr![
+					each(Clause("for v in configMaps if v.mountToEnv != _|_"), arr![
+						v_.get("mountToEnv").get("envName"),
+						"configMapKeyRef",
+						v_.get("name"),
+						v_.get("mountToEnv").get("configMapKey"),
+					]),
+				],
+				arr![
+					each(Clause("for v in configMaps if v.mountToEnvs != _|_ for k in v.mountToEnvs"), arr![
+						k.get("envName"),
+						"configMapKeyRef",
+						v_.get("name"),
+						k.get("configMapKey"),
+					]),
+				],
+				arr![
+					each(Clause("for v in secrets if v.mountToEnv != _|_"), arr![
+						v_.get("mountToEnv").get("envName"),
+						"secretKeyRef",
+						v_.get("name"),
+						v_.get("mountToEnv").get("secretKey"),
+					]),
+				],
+				arr![
+					each(Clause("for v in secrets if v.mountToEnvs != _|_ for k in v.mountToEnvs"), arr![
+						k.get("envName"),
+						"secretKeyRef",
+						v_.get("name"),
+						k.get("secretKey"),
+					]),
+				],
 			]),
 			Let("devices") => arr![
 				each(Clause("for v in pvcs if v.volumeMode == \"Block\""), obj! {
@@ -194,7 +278,9 @@ pub fn storage() -> String {
 				"template" => obj! {
 					"spec" => obj! {
 						Doc("volumes") => patch_key("name"),
-						"volumes" => cue("[for i, v in vols if !list.Contains([for w in list.Slice(vols, 0, i) {w.name}], v.name) {v}]"),
+						"volumes" => arr![
+							each(Clause("for i, v in vols if !list.Contains([for w in list.Slice(vols, 0, i) {w.name}], v.name)"), v_.clone()),
+						],
 						"containers" => cue(r#"[{
 	// +patchKey=name
 	// +patchStrategy=retainKeys

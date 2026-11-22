@@ -45,7 +45,9 @@ pub fn http_get() -> String {
 				},
 			}),
 			status => res.get("$returns").get("statusCode"),
-			"errs" => cue("[if _status < 200 || _status > 299 {\"GET \\(params.url.value) returned \\(_status)\"}]"),
+			"errs" => arr![
+				each(If(or(lt(status.clone(), 200), gt(status.clone(), 299))), fmt!("GET {} returned {}", p("url"), status.clone())),
+			],
 			contentType => one_of!("").default(strings::to_lower(at(at(res.get("$returns").get("header"), "Content-Type"), 0))),
 			"output" => obj! {
 				"statusCode" => status.clone(),

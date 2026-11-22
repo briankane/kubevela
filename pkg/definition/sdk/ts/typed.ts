@@ -52,10 +52,19 @@ export type Ref<T> = Cue<T> &
   (NonNullable<T> extends boolean ? BoolOps : unknown) &
   Fields<NonNullable<T>>;
 
+/** cueOf is a value's CUE: a reference's expression, a list of values', a literal's JSON, or any other value as
+ * its document between NULs, which FromJSON writes as CUE. */
 function cueOf(v: unknown): string {
-  if (Array.isArray(v)) return `[${v.map(cueOf).join(", ")}]`;
+  if (Array.isArray(v)) {
+    // A list holding a document, such as a comprehension, is one.
+    const out = `[${v.map(cueOf).join(", ")}]`;
+    if (!out.includes("\u0000")) return out;
+    return "\u0000" + JSON.stringify(publishable(v)) + "\u0000";
+  }
   const src = v !== null && typeof v === "object" ? (v as Cue).$cue : undefined;
-  return typeof src === "string" ? src : JSON.stringify(v);
+  if (typeof src === "string") return src;
+  if (v !== null && typeof v === "object") return "\u0000" + JSON.stringify(publishable(v)) + "\u0000";
+  return JSON.stringify(v);
 }
 
 function selector(path: string, key: string): string {

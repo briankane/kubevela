@@ -11,6 +11,7 @@ const params = def("params");
 const type = def("type");
 const value = def("value");
 const autoscaler = local("Autoscaler");
+const m = local("m");
 const params_ = local("params");
 
 console.log(defineTrait({
@@ -105,34 +106,40 @@ console.log(defineTrait({
 				spec: all(all(scaleSpec, {
 					[params]: params_,
 				}), {
-					metrics: cue(String.raw`[
-	{
-		type: "Resource"
-		resource: {
-			name: "cpu"
-			target: #Target & {#type: params.cpu.value.type, #value: params.cpu.value.value}
-		}
-	},
-	if params.mem.value != _|_ {
-		{
-			type: "Resource"
-			resource: {
-				name: "memory"
-				target: #Target & {#type: params.mem.value.type, #value: params.mem.value.value}
-			}
-		}
-	},
-	if params.podCustomMetrics.value != _|_ for m in params.podCustomMetrics.value {
-		type: "Pods"
-		pods: {
-			metric: name: m.name
-			target: {
-				type:         "AverageValue"
-				averageValue: m.value
-			}
-		}
-	},
-]`),
+					metrics: [
+						{
+							type: "Resource",
+							resource: {
+								name: "cpu",
+								target: all(target, {
+									[type]: p.cpu.type,
+									[value]: p.cpu.value,
+								}),
+							},
+						},
+						each(If(p.mem.isSet()), {
+							type: "Resource",
+							resource: {
+								name: "memory",
+								target: all(target, {
+									[type]: p.mem.type,
+									[value]: p.mem.value,
+								}),
+							},
+						}),
+						each(Clause("if params.podCustomMetrics.value != _|_ for m in params.podCustomMetrics.value"), {
+							type: "Pods",
+							pods: {
+								metric: {
+									name: m.name,
+								},
+								target: {
+									type: "AverageValue",
+									averageValue: m.value,
+								},
+							},
+						}),
+					],
 				}),
 			},
 		},

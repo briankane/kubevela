@@ -42,6 +42,7 @@ func VelaComponent() ([]byte, error) {
 	services := sdk.Hidden("services")
 	svc := sdk.Hidden("svc")
 	traits := sdk.Hidden("traits")
+	p_ := sdk.Local("p")
 	s := sdk.Local("s")
 	return sdk.SourceDefinition{
 		Name:    "vela-component",
@@ -110,16 +111,15 @@ func VelaComponent() ([]byte, error) {
 					{"svc", s},
 				}),
 			}},
-			{matches, sdk.Raw("[for p in _named if p.cluster == _cluster {p}]")},
-			{"errs", sdk.Raw(`[
-	if len(_named) == 0 {
-		"application \(_ns)/\(params.app.value) reports no component \(params.component.value)"
-	},
-	if len(_named) > 0 && len(_matches) == 0 {
-		"component \(params.component.value) of application \(_ns)/\(params.app.value) is not placed in cluster \(_cluster); it is in: " +
-		strings.Join([for p in _named {p.cluster}], ", ")
-	},
-]`)},
+			{matches, sdk.Arr{
+				sdk.Each(sdk.Clause("for p in _named if p.cluster == _cluster"), p_),
+			}},
+			{"errs", sdk.Arr{
+				sdk.Each(sdk.If(sdk.Eq(sdk.Len(named), 0)), sdk.Fmt("application %v/%v reports no component %v", ns, sdk.P("app"), sdk.P("component"))),
+				sdk.Each(sdk.If(sdk.And(sdk.Gt(sdk.Len(named), 0), sdk.Eq(sdk.Len(matches), 0))), sdk.Add(sdk.Fmt("component %v of application %v/%v is not placed in cluster %v; it is in: ", sdk.P("component"), ns, sdk.P("app"), cluster), sdk.Strings.Join(sdk.Arr{
+					sdk.Each(sdk.For("p", named), p_.Get("cluster")),
+				}, ", "))),
+			}},
 			{svc, sdk.Raw("[if len(_matches) > 0 {_matches[0].svc}, {}][0]")},
 			{traits, sdk.OneOf(sdk.Arr{}).Default(svc.Get("traits"))},
 			{"output", sdk.Obj{

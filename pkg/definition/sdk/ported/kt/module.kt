@@ -10,6 +10,7 @@ private val registry = local("Registry")
 private val namespace = hidden("namespace")
 private val render = hidden("render")
 private val phase = local("phase")
+private val s = local("s")
 private val st = local("st")
 private val unhealthy = local("unhealthy")
 
@@ -24,7 +25,9 @@ fun module(): String = defineComponent(
 			Let("st") to ctx["output"]["status"],
 			Let("phase") to orElse(st["status"], ""),
 			Let("services") to orElse(st["services"], arr()),
-			Let("unhealthy") to cue("[for s in services if !s.healthy {s}]"),
+			Let("unhealthy") to arr(
+				each(Clause("for s in services if !s.healthy"), s),
+			),
 			Let("first") to cue("[if len(unhealthy) > 0 if unhealthy[0].name != _|_ {unhealthy[0].name}, \"\"][0]"),
 			Let("reason") to cue("""[
 	if len(unhealthy) > 0 {" \(first) unhealthy"},

@@ -102,7 +102,15 @@ fun initContainer(): String = defineTrait(
 		container to obj(
 			"imagePullPolicy" to p("imagePullPolicy"),
 			Doc("volumeMounts") to patchKey("name"),
-			"volumeMounts" to cue("list.Concat([[{name: mount, mountPath: params.initMountPath.value}], params.extraVolumeMounts.value])"),
+			"volumeMounts" to list.concat(arr(
+				arr(
+					obj(
+						"name" to mount,
+						"mountPath" to p("initMountPath"),
+					),
+				),
+				p("extraVolumeMounts"),
+			)),
 		),
 	),
 	description = "add an init container and use shared volume with pod",

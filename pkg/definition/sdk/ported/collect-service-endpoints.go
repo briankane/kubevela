@@ -27,6 +27,7 @@ func CollectServiceEndpoints() ([]byte, error) {
 	portStr := sdk.Hidden("portStr")
 	collect := sdk.Local("collect")
 	endpoint := sdk.Local("endpoint")
+	ep := sdk.Local("ep")
 	eps_port_filtered := sdk.Local("eps_port_filtered")
 	eps_port_name_filtered := sdk.Local("eps_port_name_filtered")
 	outputs := sdk.Local("outputs")
@@ -64,14 +65,18 @@ func CollectServiceEndpoints() ([]byte, error) {
 					{"eps_port_name_filtered", collect.Get("$returns").Get("list")},
 				}},
 				{sdk.If(sdk.P("portName").IsSet()), sdk.Obj{
-					{"eps_port_name_filtered", sdk.Raw("[for ep in collect.$returns.list if params.portName.value == ep.endpoint.portName {ep}]")},
+					{"eps_port_name_filtered", sdk.Arr{
+						sdk.Each(sdk.Clause("for ep in collect.$returns.list if params.portName.value == ep.endpoint.portName"), ep),
+					}},
 				}},
 				{"eps_port_filtered", sdk.OneOf(sdk.ListType(sdk.AnyType)).Default(sdk.Arr{})},
 				{sdk.If(sdk.Not(sdk.P("port").IsSet())), sdk.Obj{
 					{"eps_port_filtered", eps_port_name_filtered},
 				}},
 				{sdk.If(sdk.P("port").IsSet()), sdk.Obj{
-					{"eps_port_filtered", sdk.Raw("[for ep in eps_port_name_filtered if params.port.value == ep.endpoint.port {ep}]")},
+					{"eps_port_filtered", sdk.Arr{
+						sdk.Each(sdk.Clause("for ep in eps_port_name_filtered if params.port.value == ep.endpoint.port"), ep),
+					}},
 				}},
 				{"eps", eps_port_filtered},
 				{"endpoints", sdk.OneOf(sdk.ListType(sdk.AnyType)).Default(sdk.Arr{})},
@@ -85,7 +90,9 @@ func CollectServiceEndpoints() ([]byte, error) {
 		outer: !ep.endpoint.inner
 	}
 }]`)},
-					{"endpoints", sdk.Raw("[for ep in tmps if (!params.outer.value || ep.outer) {ep}]")},
+					{"endpoints", sdk.Arr{
+						sdk.Each(sdk.Clause("for ep in tmps if (!params.outer.value || ep.outer)"), ep),
+					}},
 				}},
 				{sdk.If(sdk.Not(sdk.P("outer").IsSet())), sdk.Obj{
 					{"endpoints", eps_port_filtered},

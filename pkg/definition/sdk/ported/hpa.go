@@ -31,6 +31,7 @@ func Hpa() ([]byte, error) {
 	type_ := sdk.Definition("type")
 	value := sdk.Definition("value")
 	autoscaler := sdk.Local("Autoscaler")
+	m := sdk.Local("m")
 	params_ := sdk.Local("params")
 	return sdk.TraitDefinition{
 		Name: "hpa",
@@ -124,34 +125,40 @@ func Hpa() ([]byte, error) {
 					{"spec", sdk.All(sdk.All(scaleSpec, sdk.Obj{
 						{params, params_},
 					}), sdk.Obj{
-						{"metrics", sdk.Raw(`[
-	{
-		type: "Resource"
-		resource: {
-			name: "cpu"
-			target: #Target & {#type: params.cpu.value.type, #value: params.cpu.value.value}
-		}
-	},
-	if params.mem.value != _|_ {
-		{
-			type: "Resource"
-			resource: {
-				name: "memory"
-				target: #Target & {#type: params.mem.value.type, #value: params.mem.value.value}
-			}
-		}
-	},
-	if params.podCustomMetrics.value != _|_ for m in params.podCustomMetrics.value {
-		type: "Pods"
-		pods: {
-			metric: name: m.name
-			target: {
-				type:         "AverageValue"
-				averageValue: m.value
-			}
-		}
-	},
-]`)},
+						{"metrics", sdk.Arr{
+							sdk.Obj{
+								{"type", "Resource"},
+								{"resource", sdk.Obj{
+									{"name", "cpu"},
+									{"target", sdk.All(target, sdk.Obj{
+										{type_, sdk.P("cpu").Get("type")},
+										{value, sdk.P("cpu").Get("value")},
+									})},
+								}},
+							},
+							sdk.Each(sdk.If(sdk.P("mem").IsSet()), sdk.Obj{
+								{"type", "Resource"},
+								{"resource", sdk.Obj{
+									{"name", "memory"},
+									{"target", sdk.All(target, sdk.Obj{
+										{type_, sdk.P("mem").Get("type")},
+										{value, sdk.P("mem").Get("value")},
+									})},
+								}},
+							}),
+							sdk.Each(sdk.Clause("if params.podCustomMetrics.value != _|_ for m in params.podCustomMetrics.value"), sdk.Obj{
+								{"type", "Pods"},
+								{"pods", sdk.Obj{
+									{"metric", sdk.Obj{
+										{"name", m.Get("name")},
+									}},
+									{"target", sdk.Obj{
+										{"type", "AverageValue"},
+										{"averageValue", m.Get("value")},
+									}},
+								}},
+							}),
+						}},
 					})},
 				}},
 			}},

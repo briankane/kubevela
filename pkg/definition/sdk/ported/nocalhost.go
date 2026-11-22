@@ -25,7 +25,9 @@ func Nocalhost() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
 	devImages := sdk.Definition("DevImages")
+	devImage := sdk.Local("devImage")
 	servicePort := sdk.Local("servicePort")
+	v := sdk.Local("v")
 	return sdk.TraitDefinition{
 		Name: "nocalhost",
 		Helpers: sdk.Obj{
@@ -135,60 +137,68 @@ func Nocalhost() ([]byte, error) {
 				{"annotations", sdk.Obj{
 					{"dev.nocalhost/application-name", ctx.Get("appName")},
 					{"dev.nocalhost/application-namespace", ctx.Get("namespace")},
-					{"dev.nocalhost", sdk.Raw(`json.Marshal({
-	name:        context.name
-	serviceType: params.serviceType.value
-	containers: [{
-		name: context.name
-		dev: {
-			if params.gitUrl.value != _|_ {
-				gitUrl: params.gitUrl.value
-			}
-			image:   *#DevImages[devImage] | devImage
-			shell:   params.shell.value
-			workDir: params.workDir.value
-			if params.storageClass.value != _|_ {
-				storageClass: params.storageClass.value
-			}
-			resources: {
-				limits: {
-					memory: params.resources.value.limits.memory
-					cpu:    params.resources.value.limits.cpu
-				}
-				requests: {
-					memory: params.resources.value.requests.memory
-					cpu:    params.resources.value.requests.cpu
-				}
-			}
-			if params.persistentVolumeDirs.value != _|_ {
-				persistentVolumeDirs: [for v in params.persistentVolumeDirs.value {
-					path:     v.path
-					capacity: v.capacity
-				}]
-			}
-			command: {
-				run:   params.command.value.run
-				debug: params.command.value.debug
-			}
-			if params.debug.value != _|_ {
-				debug: params.debug.value
-			}
-			hotReload: params.hotReload.value
-			sync: {
-				type:              params.sync.value.type
-				filePattern:       params.sync.value.filePattern
-				ignoreFilePattern: params.sync.value.ignoreFilePattern
-			}
-			if params.env.value != _|_ {
-				env: [for v in params.env.value {
-					name:  v.name
-					value: v.value
-				}]
-			}
-			portForward: *params.portForward.value | ["\(servicePort):\(servicePort)"]
-		}
-	}]
-})`)},
+					{"dev.nocalhost", sdk.JSON.Marshal(sdk.Obj{
+						{"name", ctx.Get("name")},
+						{"serviceType", sdk.P("serviceType")},
+						{"containers", sdk.Arr{
+							sdk.Obj{
+								{"name", ctx.Get("name")},
+								{"dev", sdk.Obj{
+									{sdk.If(sdk.P("gitUrl").IsSet()), sdk.Obj{
+										{"gitUrl", sdk.P("gitUrl")},
+									}},
+									{"image", sdk.OneOf(devImage).Default(sdk.At(devImages, devImage))},
+									{"shell", sdk.P("shell")},
+									{"workDir", sdk.P("workDir")},
+									{sdk.If(sdk.P("storageClass").IsSet()), sdk.Obj{
+										{"storageClass", sdk.P("storageClass")},
+									}},
+									{"resources", sdk.Obj{
+										{"limits", sdk.Obj{
+											{"memory", sdk.P("resources").Get("limits").Get("memory")},
+											{"cpu", sdk.P("resources").Get("limits").Get("cpu")},
+										}},
+										{"requests", sdk.Obj{
+											{"memory", sdk.P("resources").Get("requests").Get("memory")},
+											{"cpu", sdk.P("resources").Get("requests").Get("cpu")},
+										}},
+									}},
+									{sdk.If(sdk.P("persistentVolumeDirs").IsSet()), sdk.Obj{
+										{"persistentVolumeDirs", sdk.Arr{
+											sdk.Each(sdk.For("v", sdk.P("persistentVolumeDirs")), sdk.Obj{
+												{"path", v.Get("path")},
+												{"capacity", v.Get("capacity")},
+											}),
+										}},
+									}},
+									{"command", sdk.Obj{
+										{"run", sdk.P("command").Get("run")},
+										{"debug", sdk.P("command").Get("debug")},
+									}},
+									{sdk.If(sdk.P("debug").IsSet()), sdk.Obj{
+										{"debug", sdk.P("debug")},
+									}},
+									{"hotReload", sdk.P("hotReload")},
+									{"sync", sdk.Obj{
+										{"type", sdk.P("sync").Get("type")},
+										{"filePattern", sdk.P("sync").Get("filePattern")},
+										{"ignoreFilePattern", sdk.P("sync").Get("ignoreFilePattern")},
+									}},
+									{sdk.If(sdk.P("env").IsSet()), sdk.Obj{
+										{"env", sdk.Arr{
+											sdk.Each(sdk.For("v", sdk.P("env")), sdk.Obj{
+												{"name", v.Get("name")},
+												{"value", v.Get("value")},
+											}),
+										}},
+									}},
+									{"portForward", sdk.OneOf(sdk.Arr{
+										sdk.Fmt("%v:%v", servicePort, servicePort),
+									}).Default(sdk.P("portForward"))},
+								}},
+							},
+						}},
+					})},
 				}},
 			}},
 		},

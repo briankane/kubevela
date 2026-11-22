@@ -94,8 +94,12 @@ fun serviceAccount(): String = defineTrait(
 		Let("account") to p("name"),
 		Let("clusterName") to fmt("{}:{}", ctx["namespace"], account_),
 		Let("granted") to oneOf(arr()).default(p("privileges")),
-		Let("cluster") to cue("[for p in granted if p.scope == \"cluster\" {p}]"),
-		Let("namespaced") to cue("[for p in granted if p.scope == \"namespace\" {p}]"),
+		Let("cluster") to arr(
+			each(Clause("for p in granted if p.scope == \"cluster\""), p_),
+		),
+		Let("namespaced") to arr(
+			each(Clause("for p in granted if p.scope == \"namespace\""), p_),
+		),
 	),
 	description = "Specify serviceAccount for your workload which follows the pod spec in path 'spec.template'.",
 	podDisruptive = false,

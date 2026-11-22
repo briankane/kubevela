@@ -1,5 +1,5 @@
 // git-file, generated from its CUE by structured.GenerateSDK.
-import { all, and, anyType, boolType, call, Clause, context, cue, decl, def, Doc, each, eq, For, hidden, If, Let, ne, not, or, paramRefs, rawParam, stringType, t } from "../../ts/typed";
+import { all, and, anyType, boolType, call, Clause, context, cue, decl, def, Doc, each, eq, fmt, For, hidden, If, Let, ne, not, or, paramRefs, rawParam, stringType, t } from "../../ts/typed";
 import { defineSource } from "../../ts/roles";
 import { registry } from "../../ts/source";
 
@@ -53,9 +53,9 @@ console.log(defineSource({
 				},
 			},
 		}),
-		errs: cue(String.raw`[if params.required.value && !_file.$returns.found {
-	"required file \"\(params.path.value)\" is not in registry \"\(params.registry.value)\"; set required: false to read it as an optional file"
-}]`),
+		errs: [
+			each(If(and(p.required, not(file.$returns.found))), fmt`required file \"${p.path}\" is not in registry \"${p.registry}\"; set required: false to read it as an optional file`),
+		],
 		[path]: p.path,
 		output: {
 			found: file.$returns.found,

@@ -74,9 +74,9 @@ func GitFile() ([]byte, error) {
 					}},
 				}},
 			})},
-			{"errs", sdk.Raw(`[if params.required.value && !_file.$returns.found {
-	"required file \"\(params.path.value)\" is not in registry \"\(params.registry.value)\"; set required: false to read it as an optional file"
-}]`)},
+			{"errs", sdk.Arr{
+				sdk.Each(sdk.If(sdk.And(sdk.P("required"), sdk.Not(file.Get("$returns").Get("found")))), sdk.Fmt("required file \"%v\" is not in registry \"%v\"; set required: false to read it as an optional file", sdk.P("path"), sdk.P("registry"))),
+			}},
 			{path, sdk.P("path")},
 			{"output", sdk.Obj{
 				{"found", file.Get("$returns").Get("found")},

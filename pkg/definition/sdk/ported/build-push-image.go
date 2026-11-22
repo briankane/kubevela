@@ -26,10 +26,12 @@ func BuildPushImage() ([]byte, error) {
 	_ = ctx
 	git := sdk.Definition("Git")
 	address := sdk.Local("address")
+	arg := sdk.Local("arg")
 	build := sdk.Local("build")
 	creds := sdk.Local("creds")
 	pod := sdk.Local("pod")
 	read := sdk.Local("read")
+	url := sdk.Local("url")
 	return sdk.WorkflowStepDefinition{
 		Name:    "build-push-image",
 		Imports: []string{"vela/builtin", "vela/kube", "vela/util"},
@@ -91,18 +93,14 @@ func BuildPushImage() ([]byte, error) {
 					{"spec", sdk.Obj{
 						{"containers", sdk.Arr{
 							sdk.Obj{
-								{"args", sdk.Raw(`[
-	"--dockerfile=\(params.dockerfile.value)",
-	"--context=\(url.value)",
-	"--destination=\(params.image.value)",
-	"--verbosity=\(params.verbosity.value)",
-	if params.platform.value != _|_ {
-		"--customPlatform=\(params.platform.value)"
-	},
-	if params.buildArgs.value != _|_ for arg in params.buildArgs.value {
-		"--build-arg=\(arg)"
-	},
-]`)},
+								{"args", sdk.Arr{
+									sdk.Fmt("--dockerfile=%v", sdk.P("dockerfile")),
+									sdk.Fmt("--context=%v", url.Get("value")),
+									sdk.Fmt("--destination=%v", sdk.P("image")),
+									sdk.Fmt("--verbosity=%v", sdk.P("verbosity")),
+									sdk.Each(sdk.If(sdk.P("platform").IsSet()), sdk.Fmt("--customPlatform=%v", sdk.P("platform"))),
+									sdk.Each(sdk.Clause("if params.buildArgs.value != _|_ for arg in params.buildArgs.value"), sdk.Fmt("--build-arg=%v", arg)),
+								}},
 								{"image", sdk.P("kanikoExecutor")},
 								{"name", "kaniko"},
 								{sdk.Clause("if creds != _|_ if creds.image != _|_"), sdk.Obj{

@@ -9,6 +9,9 @@ const ctx = context();
 const deliveryStep = local("DeliveryStep");
 const loadedNames = hidden("loadedNames");
 const missingComponents = hidden("missingComponents");
+const components = local("components");
+const entry = local("entry");
+const name = local("name");
 
 console.log(defineWorkflowStep({
 	name: "deploy-components",
@@ -33,8 +36,12 @@ console.log(defineWorkflowStep({
 	run: {
 		components: oam.LoadComponets,
 		// Iterating (not an indexed lookup) avoids evaluating before "components" resolves.
-		[loadedNames]: cue("[for name, _ in components.$returns.value {name}]"),
-		[missingComponents]: cue("[for entry in params.components.value if !list.Contains(_loadedNames, entry.name) {entry.name}]"),
+		[loadedNames]: [
+			each(For("name, _", components.$returns.value), name),
+		],
+		[missingComponents]: [
+			each(Clause("for entry in params.components.value if !list.Contains(_loadedNames, entry.name)"), entry.name),
+		],
 		[If(gt(len(missingComponents), 0))]: {
 			validateComponents: call(builtin.Fail, {
 				message: fmt`component(s) not found in application: ${strings.join(missingComponents, ", ")}`,

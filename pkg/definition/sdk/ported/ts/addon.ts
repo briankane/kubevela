@@ -10,6 +10,7 @@ const placement = def("Placement");
 const registry = local("Registry");
 const render = hidden("render");
 const phase = local("phase");
+const s = local("s");
 const st = local("st");
 const unhealthy = local("unhealthy");
 
@@ -23,7 +24,9 @@ console.log(defineComponent({
 			[Let("st")]: ctx.output.status,
 			[Let("phase")]: orElse(st.status, ""),
 			[Let("services")]: orElse(st.services, []),
-			[Let("unhealthy")]: cue("[for s in services if !s.healthy {s}]"),
+			[Let("unhealthy")]: [
+				each(Clause("for s in services if !s.healthy"), s),
+			],
 			[Let("first")]: cue("[if len(unhealthy) \u003e 0 if unhealthy[0].name != _|_ {unhealthy[0].name}, \"\"][0]"),
 			[Let("reason")]: cue(String.raw`[
 	if len(unhealthy) > 0 {" \(first) unhealthy"},

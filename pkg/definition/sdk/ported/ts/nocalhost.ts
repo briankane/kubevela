@@ -1,12 +1,15 @@
 // nocalhost, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, def, Doc, each, eq, For, If, intType, labelAppComponent, Let, listType, local, ne, not, oneOf, optional, or, paramOf, paramRefs, rawParam, stringType, t } from "../../ts/typed";
+import { all, and, at, call, Clause, context, cue, decl, def, Doc, each, eq, fmt, For, If, intType, labelAppComponent, Let, listType, local, ne, not, oneOf, optional, or, paramOf, paramRefs, rawParam, stringType, t } from "../../ts/typed";
 import { defineTrait } from "../../ts/roles";
 import { service } from "../../ts/kinds";
+import { json } from "../../ts/stdlib";
 
 const p = paramRefs();
 const ctx = context();
 const devImages = def("DevImages");
+const devImage = local("devImage");
 const servicePort = local("servicePort");
+const v = local("v");
 
 console.log(defineTrait({
 	name: "nocalhost",
@@ -117,60 +120,68 @@ console.log(defineTrait({
 			annotations: {
 				"dev.nocalhost/application-name": ctx.appName,
 				"dev.nocalhost/application-namespace": ctx.namespace,
-				"dev.nocalhost": cue(String.raw`json.Marshal({
-	name:        context.name
-	serviceType: params.serviceType.value
-	containers: [{
-		name: context.name
-		dev: {
-			if params.gitUrl.value != _|_ {
-				gitUrl: params.gitUrl.value
-			}
-			image:   *#DevImages[devImage] | devImage
-			shell:   params.shell.value
-			workDir: params.workDir.value
-			if params.storageClass.value != _|_ {
-				storageClass: params.storageClass.value
-			}
-			resources: {
-				limits: {
-					memory: params.resources.value.limits.memory
-					cpu:    params.resources.value.limits.cpu
-				}
-				requests: {
-					memory: params.resources.value.requests.memory
-					cpu:    params.resources.value.requests.cpu
-				}
-			}
-			if params.persistentVolumeDirs.value != _|_ {
-				persistentVolumeDirs: [for v in params.persistentVolumeDirs.value {
-					path:     v.path
-					capacity: v.capacity
-				}]
-			}
-			command: {
-				run:   params.command.value.run
-				debug: params.command.value.debug
-			}
-			if params.debug.value != _|_ {
-				debug: params.debug.value
-			}
-			hotReload: params.hotReload.value
-			sync: {
-				type:              params.sync.value.type
-				filePattern:       params.sync.value.filePattern
-				ignoreFilePattern: params.sync.value.ignoreFilePattern
-			}
-			if params.env.value != _|_ {
-				env: [for v in params.env.value {
-					name:  v.name
-					value: v.value
-				}]
-			}
-			portForward: *params.portForward.value | ["\(servicePort):\(servicePort)"]
-		}
-	}]
-})`),
+				"dev.nocalhost": json.marshal({
+					name: ctx.name,
+					serviceType: p.serviceType,
+					containers: [
+						{
+							name: ctx.name,
+							dev: {
+								[If(p.gitUrl.isSet())]: {
+									gitUrl: p.gitUrl,
+								},
+								image: oneOf(devImage).default(at(devImages, devImage)),
+								shell: p.shell,
+								workDir: p.workDir,
+								[If(p.storageClass.isSet())]: {
+									storageClass: p.storageClass,
+								},
+								resources: {
+									limits: {
+										memory: p.resources.limits.memory,
+										cpu: p.resources.limits.cpu,
+									},
+									requests: {
+										memory: p.resources.requests.memory,
+										cpu: p.resources.requests.cpu,
+									},
+								},
+								[If(p.persistentVolumeDirs.isSet())]: {
+									persistentVolumeDirs: [
+										each(For("v", p.persistentVolumeDirs), {
+											path: v.path,
+											capacity: v.capacity,
+										}),
+									],
+								},
+								command: {
+									run: p.command.run,
+									debug: p.command.debug,
+								},
+								[If(p.debug.isSet())]: {
+									debug: p.debug,
+								},
+								hotReload: p.hotReload,
+								sync: {
+									type: p.sync.type,
+									filePattern: p.sync.filePattern,
+									ignoreFilePattern: p.sync.ignoreFilePattern,
+								},
+								[If(p.env.isSet())]: {
+									env: [
+										each(For("v", p.env), {
+											name: v.name,
+											value: v.value,
+										}),
+									],
+								},
+								portForward: oneOf([
+									fmt`${servicePort}:${servicePort}`,
+								]).default(p.portForward),
+							},
+						},
+					],
+				}),
 			},
 		},
 	},

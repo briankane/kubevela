@@ -12,10 +12,12 @@ p = param_refs()
 ctx = context()
 git = def_("Git")
 address = local("address")
+arg = local("arg")
 build = local("build")
 creds = local("creds")
 pod_ = local("pod")
 read = local("read")
+url = local("url")
 
 print(define_workflow_step(
 	"build-push-image",
@@ -78,18 +80,14 @@ print(define_workflow_step(
 				"spec": {
 					"containers": [
 						{
-							"args": cue(r'''[
-	"--dockerfile=\(params.dockerfile.value)",
-	"--context=\(url.value)",
-	"--destination=\(params.image.value)",
-	"--verbosity=\(params.verbosity.value)",
-	if params.platform.value != _|_ {
-		"--customPlatform=\(params.platform.value)"
-	},
-	if params.buildArgs.value != _|_ for arg in params.buildArgs.value {
-		"--build-arg=\(arg)"
-	},
-]'''),
+							"args": [
+								fmt("--dockerfile={}", p.dockerfile),
+								fmt("--context={}", url.value),
+								fmt("--destination={}", p.image),
+								fmt("--verbosity={}", p.verbosity),
+								each(If(p.platform.is_set()), fmt("--customPlatform={}", p.platform)),
+								each(Clause("if params.buildArgs.value != _|_ for arg in params.buildArgs.value"), fmt("--build-arg={}", arg)),
+							],
 							"image": p.kanikoExecutor,
 							"name": "kaniko",
 							Clause("if creds != _|_ if creds.image != _|_"): {

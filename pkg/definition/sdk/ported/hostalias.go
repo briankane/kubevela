@@ -24,6 +24,12 @@ import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 func Hostalias() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
+	a := sdk.Local("a")
+	b := sdk.Local("b")
+	e := sdk.Local("e")
+	existing := sdk.Local("existing")
+	h := sdk.Local("h")
+	have := sdk.Local("have")
 	return sdk.TraitDefinition{
 		Name: "hostalias",
 		More: sdk.Obj{
@@ -31,7 +37,9 @@ func Hostalias() ([]byte, error) {
 			// The patch is checked without context, so its values reach the pod's aliases only through loop variables.
 			{sdk.Let("aliases"), sdk.P("hostAliases")},
 			{sdk.Let("existing"), sdk.OrElse(ctx.Get("output").Get("spec").Get("template").Get("spec").Get("hostAliases"), sdk.Arr{})},
-			{sdk.Let("existingIPs"), sdk.Raw("[for e in existing {e.ip}]")},
+			{sdk.Let("existingIPs"), sdk.Arr{
+				sdk.Each(sdk.For("e", existing), e.Get("ip")),
+			}},
 		},
 		Description:   "Add host aliases on K8s pod for your workload which follows the pod spec in path 'spec.template'.",
 		PodDisruptive: false,
@@ -47,26 +55,43 @@ func Hostalias() ([]byte, error) {
 				{"hostnames", sdk.ListType(sdk.StringType)},
 			})).Describe("Specify the hostAliases to add")},
 		}),
-		Errors: sdk.Raw("[for a in aliases if a.ip == _|_ {\"a host alias needs an ip: \\(strings.Join(a.hostnames, \", \"))\"}]"),
+		Errors: sdk.Arr{
+			sdk.Each(sdk.Clause("for a in aliases if a.ip == _|_"), sdk.Fmt("a host alias needs an ip: %v", sdk.Strings.Join(a.Get("hostnames"), ", "))),
+		},
 		Patch: sdk.Obj{
 			{"spec", sdk.Obj{
 				{"template", sdk.Obj{
 					{"spec", sdk.Obj{
 						{sdk.Doc("hostAliases"), sdk.PatchStrategy("replace")},
-						{"hostAliases", sdk.Raw(`list.Concat([
-	[for e in existing {
-		// a pod's alias may have no hostnames
-		let have = [if e.hostnames != _|_ {e.hostnames}, []][0]
-		let extra = list.Concat([for a in aliases if a.ip == e.ip {a.hostnames}])
-		ip: e.ip
-		hostnames: list.Concat([have, [for i, h in extra if !list.Contains(have, h) && !list.Contains(list.Slice(extra, 0, i), h) {h}]])
-	}],
-	[for i, a in aliases if !list.Contains(existingIPs, a.ip) && !list.Contains([for b in list.Slice(aliases, 0, i) {b.ip}], a.ip) {
-		let names = list.Concat([for b in aliases if b.ip == a.ip {b.hostnames}])
-		ip: a.ip
-		hostnames: [for j, h in names if !list.Contains(list.Slice(names, 0, j), h) {h}]
-	}],
-])`)},
+						{"hostAliases", sdk.Lists.Concat(sdk.Arr{
+							sdk.Arr{
+								sdk.Each(sdk.For("e", existing), sdk.Obj{
+									// a pod's alias may have no hostnames
+									{sdk.Let("have"), sdk.OrElse(e.Get("hostnames"), sdk.Arr{})},
+									{sdk.Let("extra"), sdk.Lists.Concat(sdk.Arr{
+										sdk.Each(sdk.Clause("for a in aliases if a.ip == e.ip"), a.Get("hostnames")),
+									})},
+									{"ip", e.Get("ip")},
+									{"hostnames", sdk.Lists.Concat(sdk.Arr{
+										have,
+										sdk.Arr{
+											sdk.Each(sdk.Clause("for i, h in extra if !list.Contains(have, h) && !list.Contains(list.Slice(extra, 0, i), h)"), h),
+										},
+									})},
+								}),
+							},
+							sdk.Arr{
+								sdk.Each(sdk.Clause("for i, a in aliases if !list.Contains(existingIPs, a.ip) && !list.Contains([for b in list.Slice(aliases, 0, i) {b.ip}], a.ip)"), sdk.Obj{
+									{sdk.Let("names"), sdk.Lists.Concat(sdk.Arr{
+										sdk.Each(sdk.Clause("for b in aliases if b.ip == a.ip"), b.Get("hostnames")),
+									})},
+									{"ip", a.Get("ip")},
+									{"hostnames", sdk.Arr{
+										sdk.Each(sdk.Clause("for j, h in names if !list.Contains(list.Slice(names, 0, j), h)"), h),
+									}},
+								}),
+							},
+						})},
 					}},
 				}},
 			}},

@@ -194,8 +194,9 @@ func selector(path, key string) string {
 	return path + "[" + strconv.Quote(key) + "]"
 }
 
-// cueOf is a value's CUE: a reference's expression, a list of values', or a
-// literal's JSON.
+// cueOf is a value's CUE: a reference's expression, a list of values', a
+// literal's JSON, or any other value as its document between NULs, which
+// FromJSON writes as CUE.
 func cueOf(v any) string {
 	if r, ok := v.(interface{ Cue() string }); ok {
 		return r.Cue()
@@ -205,15 +206,25 @@ func cueOf(v any) string {
 		for i, x := range l {
 			q[i] = cueOf(x)
 		}
-		return "[" + strings.Join(q, ", ") + "]"
+		// A list holding a document, such as a comprehension, is one.
+		if out := "[" + strings.Join(q, ", ") + "]"; !strings.Contains(out, "\x00") {
+			return out
+		}
 	}
 	var b strings.Builder
 	enc := json.NewEncoder(&b)
 	enc.SetEscapeHTML(false)
-	if err := enc.Encode(publish(reflect.ValueOf(v))); err != nil {
+	doc := publish(reflect.ValueOf(v))
+	if err := enc.Encode(doc); err != nil {
 		panic(err)
 	}
-	return strings.TrimSuffix(b.String(), "\n")
+	out := strings.TrimSuffix(b.String(), "\n")
+	switch doc.(type) {
+	case map[string]any, []any, Obj, json.Marshaler:
+		// A document in an expression, which FromJSON writes as CUE.
+		return "\x00" + out + "\x00"
+	}
+	return out
 }
 
 // condition is when a value is present: an optional reference only when set,

@@ -24,6 +24,7 @@ mounts = local("mounts")
 podVolumes = local("podVolumes")
 type = local("type")
 v = local("v")
+vi = local("vi")
 
 print(define_component(
 	"cron-task",
@@ -89,9 +90,9 @@ print(define_component(
 				}),
 			],
 			# The first volume of each name wins.
-			Let("podVolumes"): cue(r'''[
-	for i, vi in volumesList if len([for j, vj in volumesList if j < i && vj.name == vi.name {vj}]) == 0 {vi},
-]'''),
+			Let("podVolumes"): [
+				each(Clause("for i, vi in volumesList if len([for j, vj in volumesList if j \u003c i \u0026\u0026 vj.name == vi.name {vj}]) == 0"), vi),
+			],
 			Let("legacy"): and_(p.volumes.is_set(), not_(p.volumeMounts.is_set())),
 			pod_: {
 				"metadata": {

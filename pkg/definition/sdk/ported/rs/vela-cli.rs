@@ -70,8 +70,12 @@ pub fn vela_cli() -> String {
 		}).optional(),
 		}).into(),
 		run: obj! {
-			Let("secrets") => cue("[if params.storage.value != _|_ if params.storage.value.secret != _|_ for v in params.storage.value.secret {v}]"),
-			Let("hostPaths") => cue("[if params.storage.value != _|_ if params.storage.value.hostPath != _|_ for v in params.storage.value.hostPath {v}]"),
+			Let("secrets") => arr![
+				each(Clause("if params.storage.value != _|_ if params.storage.value.secret != _|_ for v in params.storage.value.secret"), v.clone()),
+			],
+			Let("hostPaths") => arr![
+				each(Clause("if params.storage.value != _|_ if params.storage.value.hostPath != _|_ for v in params.storage.value.hostPath"), v.clone()),
+			],
 			"mountsArray" => arr![
 				each(For("v", secrets.clone()), obj! {
 					"name" => add("secret-", v.get("name")),

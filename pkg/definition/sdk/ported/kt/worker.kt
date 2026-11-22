@@ -53,107 +53,83 @@ fun worker(): String = defineComponent(
 		),
 	),
 	more = obj(
-		Let("mountsArray") to cue("""[
-	if params.volumeMounts.value != _|_ && params.volumeMounts.value.pvc != _|_ for v in params.volumeMounts.value.pvc {
-		{
-			mountPath: v.mountPath
-			if v.subPath != _|_ {
-				subPath: v.subPath
-			}
-			name: v.name
-		}
-	},
-
-	if params.volumeMounts.value != _|_ && params.volumeMounts.value.configMap != _|_ for v in params.volumeMounts.value.configMap {
-		{
-			mountPath: v.mountPath
-			if v.subPath != _|_ {
-				subPath: v.subPath
-			}
-			name: v.name
-		}
-	},
-
-	if params.volumeMounts.value != _|_ && params.volumeMounts.value.secret != _|_ for v in params.volumeMounts.value.secret {
-		{
-			mountPath: v.mountPath
-			if v.subPath != _|_ {
-				subPath: v.subPath
-			}
-			name: v.name
-		}
-	},
-
-	if params.volumeMounts.value != _|_ && params.volumeMounts.value.emptyDir != _|_ for v in params.volumeMounts.value.emptyDir {
-		{
-			mountPath: v.mountPath
-			if v.subPath != _|_ {
-				subPath: v.subPath
-			}
-			name: v.name
-		}
-	},
-
-	if params.volumeMounts.value != _|_ && params.volumeMounts.value.hostPath != _|_ for v in params.volumeMounts.value.hostPath {
-		{
-			mountPath: v.mountPath
-			if v.subPath != _|_ {
-				subPath: v.subPath
-			}
-			name: v.name
-		}
-	},
-]"""),
-		Let("volumesList") to cue("""[
-	if params.volumeMounts.value != _|_ && params.volumeMounts.value.pvc != _|_ for v in params.volumeMounts.value.pvc {
-		{
-			name: v.name
-			persistentVolumeClaim: claimName: v.claimName
-		}
-	},
-
-	if params.volumeMounts.value != _|_ && params.volumeMounts.value.configMap != _|_ for v in params.volumeMounts.value.configMap {
-		{
-			name: v.name
-			configMap: {
-				defaultMode: v.defaultMode
-				name:        v.cmName
-				if v.items != _|_ {
-					items: v.items
-				}
-			}
-		}
-	},
-
-	if params.volumeMounts.value != _|_ && params.volumeMounts.value.secret != _|_ for v in params.volumeMounts.value.secret {
-		{
-			name: v.name
-			secret: {
-				defaultMode: v.defaultMode
-				secretName:  v.secretName
-				if v.items != _|_ {
-					items: v.items
-				}
-			}
-		}
-	},
-
-	if params.volumeMounts.value != _|_ && params.volumeMounts.value.emptyDir != _|_ for v in params.volumeMounts.value.emptyDir {
-		{
-			name: v.name
-			emptyDir: medium: v.medium
-		}
-	},
-
-	if params.volumeMounts.value != _|_ && params.volumeMounts.value.hostPath != _|_ for v in params.volumeMounts.value.hostPath {
-		{
-			name: v.name
-			hostPath: {
-				path: v.path
-			}
-		}
-	},
-]"""),
+		Let("mountsArray") to arr(
+			each(Clause("if params.volumeMounts.value != _|_ && params.volumeMounts.value.pvc != _|_ for v in params.volumeMounts.value.pvc"), obj(
+				"mountPath" to v_["mountPath"],
+				If(v_["subPath"].isSet()) to obj(
+					"subPath" to v_["subPath"],
+				),
+				"name" to v_["name"],
+			)),
+			each(Clause("if params.volumeMounts.value != _|_ && params.volumeMounts.value.configMap != _|_ for v in params.volumeMounts.value.configMap"), obj(
+				"mountPath" to v_["mountPath"],
+				If(v_["subPath"].isSet()) to obj(
+					"subPath" to v_["subPath"],
+				),
+				"name" to v_["name"],
+			)),
+			each(Clause("if params.volumeMounts.value != _|_ && params.volumeMounts.value.secret != _|_ for v in params.volumeMounts.value.secret"), obj(
+				"mountPath" to v_["mountPath"],
+				If(v_["subPath"].isSet()) to obj(
+					"subPath" to v_["subPath"],
+				),
+				"name" to v_["name"],
+			)),
+			each(Clause("if params.volumeMounts.value != _|_ && params.volumeMounts.value.emptyDir != _|_ for v in params.volumeMounts.value.emptyDir"), obj(
+				"mountPath" to v_["mountPath"],
+				If(v_["subPath"].isSet()) to obj(
+					"subPath" to v_["subPath"],
+				),
+				"name" to v_["name"],
+			)),
+			each(Clause("if params.volumeMounts.value != _|_ && params.volumeMounts.value.hostPath != _|_ for v in params.volumeMounts.value.hostPath"), obj(
+				"mountPath" to v_["mountPath"],
+				If(v_["subPath"].isSet()) to obj(
+					"subPath" to v_["subPath"],
+				),
+				"name" to v_["name"],
+			)),
+		),
+		Let("volumesList") to arr(
+			each(Clause("if params.volumeMounts.value != _|_ && params.volumeMounts.value.pvc != _|_ for v in params.volumeMounts.value.pvc"), obj(
+				"name" to v_["name"],
+				"persistentVolumeClaim" to obj(
+					"claimName" to v_["claimName"],
+				),
+			)),
+			each(Clause("if params.volumeMounts.value != _|_ && params.volumeMounts.value.configMap != _|_ for v in params.volumeMounts.value.configMap"), obj(
+				"name" to v_["name"],
+				"configMap" to obj(
+					"defaultMode" to v_["defaultMode"],
+					"name" to v_["cmName"],
+					If(v_["items"].isSet()) to obj(
+						"items" to v_["items"],
+					),
+				),
+			)),
+			each(Clause("if params.volumeMounts.value != _|_ && params.volumeMounts.value.secret != _|_ for v in params.volumeMounts.value.secret"), obj(
+				"name" to v_["name"],
+				"secret" to obj(
+					"defaultMode" to v_["defaultMode"],
+					"secretName" to v_["secretName"],
+					If(v_["items"].isSet()) to obj(
+						"items" to v_["items"],
+					),
+				),
+			)),
+			each(Clause("if params.volumeMounts.value != _|_ && params.volumeMounts.value.emptyDir != _|_ for v in params.volumeMounts.value.emptyDir"), obj(
+				"name" to v_["name"],
+				"emptyDir" to obj(
+					"medium" to v_["medium"],
+				),
+			)),
+			each(Clause("if params.volumeMounts.value != _|_ && params.volumeMounts.value.hostPath != _|_ for v in params.volumeMounts.value.hostPath"), obj(
+				"name" to v_["name"],
+				"hostPath" to obj(
+					"path" to v_["path"],
+				),
+			)),
+		),
 		Let("deDupVolumesArray") to cue("""[
 	for val in [
 		for i, vi in volumesList {
@@ -339,11 +315,12 @@ fun worker(): String = defineComponent(
 									),
 								),
 								If(and(p("volumes").isSet(), not(p("volumeMounts").isSet()))) to obj(
-									"volumeMounts" to cue("""[for v in params.volumes.value {
-	{
-		mountPath: v.mountPath
-		name:      v.name
-	}}]"""),
+									"volumeMounts" to arr(
+										each(For("v", p("volumes")), obj(
+											"mountPath" to v_["mountPath"],
+											"name" to v_["name"],
+										)),
+									),
 								),
 								If(p("volumeMounts").isSet()) to obj(
 									"volumeMounts" to mountsArray,
@@ -364,35 +341,39 @@ fun worker(): String = defineComponent(
 							),
 						),
 						If(and(p("volumes").isSet(), not(p("volumeMounts").isSet()))) to obj(
-							"volumes" to cue("""[for v in params.volumes.value {
-	{
-		name: v.name
-		if v.type == "pvc" {
-			persistentVolumeClaim: claimName: v.claimName
-		}
-		if v.type == "configMap" {
-			configMap: {
-				defaultMode: v.defaultMode
-				name:        v.cmName
-				if v.items != _|_ {
-					items: v.items
-				}
-			}
-		}
-		if v.type == "secret" {
-			secret: {
-				defaultMode: v.defaultMode
-				secretName:  v.secretName
-				if v.items != _|_ {
-					items: v.items
-				}
-			}
-		}
-		if v.type == "emptyDir" {
-			emptyDir: medium: v.medium
-		}
-	}
-}]"""),
+							"volumes" to arr(
+								each(For("v", p("volumes")), obj(
+									"name" to v_["name"],
+									If(eq(v_["type"], "pvc")) to obj(
+										"persistentVolumeClaim" to obj(
+											"claimName" to v_["claimName"],
+										),
+									),
+									If(eq(v_["type"], "configMap")) to obj(
+										"configMap" to obj(
+											"defaultMode" to v_["defaultMode"],
+											"name" to v_["cmName"],
+											If(v_["items"].isSet()) to obj(
+												"items" to v_["items"],
+											),
+										),
+									),
+									If(eq(v_["type"], "secret")) to obj(
+										"secret" to obj(
+											"defaultMode" to v_["defaultMode"],
+											"secretName" to v_["secretName"],
+											If(v_["items"].isSet()) to obj(
+												"items" to v_["items"],
+											),
+										),
+									),
+									If(eq(v_["type"], "emptyDir")) to obj(
+										"emptyDir" to obj(
+											"medium" to v_["medium"],
+										),
+									),
+								)),
+							),
 						),
 						If(p("volumeMounts").isSet()) to obj(
 							"volumes" to deDupVolumesArray,

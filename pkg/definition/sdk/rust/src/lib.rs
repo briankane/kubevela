@@ -652,7 +652,17 @@ pub(crate) fn cue_of(v: impl IntoValue) -> String {
     match v.into_value() {
         Value::Cue(s) => s,
         Value::When(_, inner) => cue_of(*inner),
-        Value::List(xs) => format!("[{}]", xs.into_iter().map(cue_of).collect::<Vec<_>>().join(", ")),
+        Value::List(xs) => {
+            let out = format!("[{}]", xs.iter().cloned().map(cue_of).collect::<Vec<_>>().join(", "));
+            // A list holding a document, such as a comprehension, is one.
+            if out.contains('\u{0}') {
+                format!("\u{0}{}\u{0}", to_json(&Value::List(xs)))
+            } else {
+                out
+            }
+        }
+        // A document in an expression, which FromJSON writes as CUE.
+        obj @ Value::Obj(_) => format!("\u{0}{}\u{0}", to_json(&obj)),
         other => to_json(&other),
     }
 }

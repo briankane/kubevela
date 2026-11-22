@@ -14,7 +14,10 @@ ingressAPIVersion = def_("IngressAPIVersion")
 legacy = def_("Legacy")
 port = def_("port")
 service = def_("service")
+i = local("i")
 ingresses = local("ingresses")
+lb = local("lb")
+r = local("r")
 suffix = local("suffix")
 
 print(define_trait(
@@ -139,9 +142,15 @@ print(define_trait(
 	}
 }''')),
 	status={
-		Let("ingresses"): cue("[for i in context.outputs if i.kind == \"Ingress\" if i.metadata.name == ingressName {i}]"),
-		Let("lbs"): cue("[for ig in ingresses if ig.status.loadBalancer.ingress != _|_ for lb in ig.status.loadBalancer.ingress {lb}]"),
-		Let("hosts"): cue("[for ig in ingresses if ig.spec.rules != _|_ for r in ig.spec.rules if r.host != _|_ {r.host}]"),
+		Let("ingresses"): [
+			each(Clause("for i in context.outputs if i.kind == \"Ingress\" if i.metadata.name == ingressName"), i),
+		],
+		Let("lbs"): [
+			each(Clause("for ig in ingresses if ig.status.loadBalancer.ingress != _|_ for lb in ig.status.loadBalancer.ingress"), lb),
+		],
+		Let("hosts"): [
+			each(Clause("for ig in ingresses if ig.spec.rules != _|_ for r in ig.spec.rules if r.host != _|_"), r.host),
+		],
 		"healthy": gt(len_(ingresses), 0),
 		"message": cue(r'''[
 	if len(lbs) == 0 {"No loadBalancer found, visiting by using 'vela port-forward " + context.appName + "'\n"},

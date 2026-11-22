@@ -89,8 +89,12 @@ func VelaCli() ([]byte, error) {
 			}).Optional()},
 		}),
 		Run: sdk.Obj{
-			{sdk.Let("secrets"), sdk.Raw("[if params.storage.value != _|_ if params.storage.value.secret != _|_ for v in params.storage.value.secret {v}]")},
-			{sdk.Let("hostPaths"), sdk.Raw("[if params.storage.value != _|_ if params.storage.value.hostPath != _|_ for v in params.storage.value.hostPath {v}]")},
+			{sdk.Let("secrets"), sdk.Arr{
+				sdk.Each(sdk.Clause("if params.storage.value != _|_ if params.storage.value.secret != _|_ for v in params.storage.value.secret"), v),
+			}},
+			{sdk.Let("hostPaths"), sdk.Arr{
+				sdk.Each(sdk.Clause("if params.storage.value != _|_ if params.storage.value.hostPath != _|_ for v in params.storage.value.hostPath"), v),
+			}},
 			{"mountsArray", sdk.Arr{
 				sdk.Each(sdk.For("v", secrets), sdk.Obj{
 					{"name", sdk.Add("secret-", v.Get("name"))},

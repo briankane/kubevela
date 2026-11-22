@@ -23,6 +23,8 @@ ns = hidden("ns")
 placed = hidden("placed")
 services = hidden("services")
 status = hidden("status")
+c = local("c")
+n = local("n")
 s = local("s")
 
 print(define_source(
@@ -103,13 +105,19 @@ print(define_source(
 				"namespace": one_of("").default(s.namespace),
 			}),
 		],
-		names: cue("[for n in {for p in _placed {\"\\(p.name)\": p.name}} {n}]"),
-		clusters: cue("[for c in {for p in _placed {\"\\(p.cluster)\": p.cluster}} {c}]"),
+		names: [
+			each(For("n", cue("{for p in _placed {\"\\(p.name)\": p.name}}")), n),
+		],
+		clusters: [
+			each(For("c", cue("{for p in _placed {\"\\(p.cluster)\": p.cluster}}")), c),
+		],
 		"output": {
 			"name": p.name,
 			"namespace": ns,
 			"phase": one_of("unknown").default(status.status),
-			"healthy": and_(gt(len_(services), 0), eq(len_(cue("[for s in _services if !s.healthy {s}]")), 0)),
+			"healthy": and_(gt(len_(services), 0), eq(len_([
+				each(Clause("for s in _services if !s.healthy"), s),
+			]), 0)),
 			If(status.latestRevision.is_set()): {
 				"revision": status.latestRevision.name,
 			},
