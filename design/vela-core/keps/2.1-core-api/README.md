@@ -185,7 +185,7 @@ spec:
 
 **API version: `core.oam.dev/v1alpha1`.** `Component` is a new kind, not a new version of an existing one, and `v2alpha1` would imply a v2 API that does not exist yet.
 
-Namespace-scoped. One `Component` per component, per target cluster, named `<app>-<component>-<cluster>` in the Application's namespace (truncated with a hash suffix past 63 characters). The hub renders it ([KEP-2.3](../2.3-hub-controller/README.md)); vela-agent in the target cluster reconciles it ([KEP-2.2](../2.2-spoke-controller/README.md)).
+Namespace-scoped. One `Component` per component, per target cluster, named `<app>-<component>[-<replica>]-<cluster>-<hash>` in the Application's namespace: the readable parts trimmed to keep the name within 63 characters, and 8 hex characters of a hash over every part. The hub renders it ([KEP-2.3](../2.3-hub-controller/README.md)); vela-agent in the target cluster reconciles it ([KEP-2.2](../2.2-spoke-controller/README.md)).
 
 ```yaml
 apiVersion: core.oam.dev/v1alpha1

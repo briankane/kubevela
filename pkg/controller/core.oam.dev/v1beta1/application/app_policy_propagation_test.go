@@ -501,7 +501,7 @@ output: labels: {"gwcp/tag": _source.$returns.data.tag}
 				oam.AnnotationApplyDataChanges: "true", oam.AnnotationDispatch: oam.DispatchComponent})
 			Expect(k8sClient.Create(ctx, app)).Should(Succeed())
 			key := client.ObjectKeyFromObject(app)
-			compKey := types.NamespacedName{Namespace: namespace, Name: "gp-data-dispatch-gp-data-dispatch-comp-local"}
+			compKey := types.NamespacedName{Namespace: namespace, Name: componentName(namespace, "gp-data-dispatch", "gp-data-dispatch-comp")}
 			// The hub reconciles, then vela-agent applies what it dispatched.
 			until := func(cond func() bool) {
 				GinkgoHelper()

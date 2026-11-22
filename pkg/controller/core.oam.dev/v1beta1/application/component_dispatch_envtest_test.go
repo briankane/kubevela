@@ -272,7 +272,7 @@ var _ = Describe("Component dispatch", func() {
 		}
 		Expect(k8sClient.Create(ctx, app)).To(Succeed())
 		appKey := client.ObjectKeyFromObject(app)
-		compKey := types.NamespacedName{Namespace: ns, Name: "shop-web-local"}
+		compKey := types.NamespacedName{Namespace: ns, Name: componentName(ns, "shop", "web")}
 
 		reconcileApp := func() *v1beta1.Application {
 			_, err := testutil.ReconcileOnceAfterFinalizer(reconciler, reconcile.Request{NamespacedName: appKey})
@@ -309,7 +309,7 @@ var _ = Describe("Component dispatch", func() {
 		Expect(comp.Spec.Health.Workload.HealthPolicy).To(ContainSubstring(`context.output.data.ready == "yes"`))
 		Expect(comp.Spec.Health.Context).To(HaveKeyWithValue("name", "web"))
 		Expect(comp.Spec.Health.Context).To(HaveKeyWithValue("appName", "shop"))
-		Expect(k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: "shop-web-local-payload"}, &corev1.Secret{})).To(Succeed())
+		Expect(k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: componentName(ns, "shop", "web") + payloadSuffix}, &corev1.Secret{})).To(Succeed())
 		Expect(kerrors.IsNotFound(k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: "web"}, &corev1.ConfigMap{}))).To(BeTrue(),
 			"the workload is vela-agent's to apply")
 
@@ -393,7 +393,7 @@ var _ = Describe("Component dispatch", func() {
 				_, err := testutil.ReconcileOnceAfterFinalizer(reconciler, reconcile.Request{NamespacedName: key})
 				Expect(err).NotTo(HaveOccurred())
 				if dispatch {
-					_, err := agent.Reconcile(ctx, ctrl.Request{NamespacedName: types.NamespacedName{Namespace: ns, Name: "parity-web-local"}})
+					_, err := agent.Reconcile(ctx, ctrl.Request{NamespacedName: types.NamespacedName{Namespace: ns, Name: componentName(ns, "parity", "web")}})
 					Expect(err).NotTo(HaveOccurred())
 				}
 				Expect(k8sClient.Get(ctx, key, current)).To(Succeed())
@@ -455,7 +455,7 @@ var _ = Describe("Component dispatch", func() {
 		Expect(k8sClient.Create(ctx, app)).To(Succeed())
 		appKey := client.ObjectKeyFromObject(app)
 		compKey := func(name string) types.NamespacedName {
-			return types.NamespacedName{Namespace: ns, Name: "shop-" + name + "-local"}
+			return types.NamespacedName{Namespace: ns, Name: componentName(ns, "shop", name)}
 		}
 		Eventually(func() common.ApplicationPhase {
 			_, err := testutil.ReconcileOnceAfterFinalizer(reconciler, reconcile.Request{NamespacedName: appKey})
@@ -513,7 +513,7 @@ var _ = Describe("Component dispatch", func() {
 		}
 		Expect(k8sClient.Create(ctx, app)).To(Succeed())
 		appKey := client.ObjectKeyFromObject(app)
-		compKey := types.NamespacedName{Namespace: ns, Name: "shop-web-local"}
+		compKey := types.NamespacedName{Namespace: ns, Name: componentName(ns, "shop", "web")}
 		Eventually(func() common.ApplicationPhase {
 			_, err := testutil.ReconcileOnceAfterFinalizer(reconciler, reconcile.Request{NamespacedName: appKey})
 			Expect(err).NotTo(HaveOccurred())
@@ -533,7 +533,7 @@ var _ = Describe("Component dispatch", func() {
 		complete := reconciler.reapplyComponents(logCtx, handler, parser, af, app, map[string]common.ApplicationComponent{"web": web})
 
 		Expect(k8sClient.Get(ctx, compKey, &v1alpha1.Component{})).To(Succeed(), "the Component is what delivers web")
-		Expect(k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: "shop-web-local-payload"}, &corev1.Secret{})).To(Succeed())
+		Expect(k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: componentName(ns, "shop", "web") + payloadSuffix}, &corev1.Secret{})).To(Succeed())
 		Expect(complete).To(BeTrue())
 	})
 
@@ -565,7 +565,7 @@ var _ = Describe("Component dispatch", func() {
 		}
 		Expect(k8sClient.Create(ctx, app)).To(Succeed())
 		appKey := client.ObjectKeyFromObject(app)
-		compKey := types.NamespacedName{Namespace: ns, Name: "shop-web-local"}
+		compKey := types.NamespacedName{Namespace: ns, Name: componentName(ns, "shop", "web")}
 		hub := func() {
 			_, err := testutil.ReconcileOnceAfterFinalizer(reconciler, reconcile.Request{NamespacedName: appKey})
 			Expect(err).NotTo(HaveOccurred())
@@ -665,7 +665,7 @@ var _ = Describe("Component dispatch", func() {
 		}
 		Expect(k8sClient.Create(ctx, app)).To(Succeed())
 		appKey := client.ObjectKeyFromObject(app)
-		compKey := types.NamespacedName{Namespace: ns, Name: "shop-web-local"}
+		compKey := types.NamespacedName{Namespace: ns, Name: componentName(ns, "shop", "web")}
 		cmKey := types.NamespacedName{Namespace: ns, Name: "web"}
 		reconcileAll := func() {
 			_, err := testutil.ReconcileOnceAfterFinalizer(reconciler, reconcile.Request{NamespacedName: appKey})
@@ -751,7 +751,7 @@ var _ = Describe("Component dispatch", func() {
 			Expect(err).NotTo(HaveOccurred())
 			Expect(k8sClient.Get(ctx, appKey, app)).To(Succeed())
 			return app.Status.GetCondition(handoverCondition).Message
-		}, "15s", "100ms").Should(ContainSubstring("vela-agent on cluster local to collect the resources of Component "+ns+"/shop-web-local"),
+		}, "15s", "100ms").Should(ContainSubstring("vela-agent on cluster local to collect the resources of Component "+ns+"/"+componentName(ns, "shop", "web")),
 			"the Application says what the hand-back waits on")
 		Eventually(func() bool {
 			reconcileAll()
@@ -797,7 +797,7 @@ var _ = Describe("Component dispatch", func() {
 		}
 		Expect(k8sClient.Create(ctx, app)).To(Succeed())
 		appKey := client.ObjectKeyFromObject(app)
-		compKey := types.NamespacedName{Namespace: ns, Name: "shop-web-local"}
+		compKey := types.NamespacedName{Namespace: ns, Name: componentName(ns, "shop", "web")}
 		reconcileAll := func() {
 			_, err := testutil.ReconcileOnceAfterFinalizer(reconciler, reconcile.Request{NamespacedName: appKey})
 			Expect(err).NotTo(HaveOccurred())
@@ -861,7 +861,7 @@ var _ = Describe("Component dispatch", func() {
 		Expect(k8sClient.Create(ctx, app)).To(Succeed())
 		appKey := client.ObjectKeyFromObject(app)
 		compKey := func(name string) types.NamespacedName {
-			return types.NamespacedName{Namespace: ns, Name: "shop-" + name + "-local"}
+			return types.NamespacedName{Namespace: ns, Name: componentName(ns, "shop", name)}
 		}
 		configMapExists := func(name string) bool {
 			err := k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: name}, &corev1.ConfigMap{})
@@ -913,7 +913,7 @@ var _ = Describe("Component dispatch", func() {
 		for _, c := range current.Status.Conditions {
 			messages = append(messages, c.Message)
 		}
-		Expect(messages).To(ContainElement(ContainSubstring("Waiting for vela-agent on cluster local to collect the resources of Component " + ns + "/shop-api-local")))
+		Expect(messages).To(ContainElement(ContainSubstring("Waiting for vela-agent on cluster local to collect the resources of Component " + ns + "/" + componentName(ns, "shop", "api"))))
 
 		By("once vela-agent has collected, the hub deletes the Component")
 		Eventually(func() bool {
@@ -958,7 +958,7 @@ var _ = Describe("Component dispatch", func() {
 		}
 		Expect(k8sClient.Create(ctx, app)).To(Succeed())
 		appKey := client.ObjectKeyFromObject(app)
-		compKey := types.NamespacedName{Namespace: ns, Name: "shop-web-local"}
+		compKey := types.NamespacedName{Namespace: ns, Name: componentName(ns, "shop", "web")}
 		reconcileHub := func() {
 			_, err := testutil.ReconcileOnceAfterFinalizer(reconciler, reconcile.Request{NamespacedName: appKey})
 			Expect(err).NotTo(HaveOccurred())
@@ -983,7 +983,7 @@ var _ = Describe("Component dispatch", func() {
 
 		By("with no vela-agent, the Application says nothing on the cluster has reconciled the Component")
 		Eventually(stepMessage, "15s", "200ms").Should(MatchRegexp(
-			`^waiting since \S+ for anything on cluster local to reconcile Component ` + ns + `/shop-web-local: is vela-agent running there\?$`))
+			`^waiting since \S+ for anything on cluster local to reconcile Component ` + ns + "/" + componentName(ns, "shop", "web") + `: is vela-agent running there\?$`))
 		Expect(serviceMessage()).To(ContainSubstring("is vela-agent running there?"))
 		comp := &v1alpha1.Component{}
 		Expect(k8sClient.Get(ctx, compKey, comp)).To(Succeed())
@@ -1010,7 +1010,7 @@ var _ = Describe("Component dispatch", func() {
 			return k8sClient.Update(ctx, app)
 		}, "5s", "100ms").Should(Succeed())
 		Eventually(stepMessage, "15s", "200ms").Should(MatchRegexp(
-			`^waiting since \S+ for vela-agent on cluster local to apply revision 2 of Component ` + ns + `/shop-web-local \(last applied 1\)$`))
+			`^waiting since \S+ for vela-agent on cluster local to apply revision 2 of Component ` + ns + "/" + componentName(ns, "shop", "web") + ` \(last applied 1\)$`))
 		Expect(serviceMessage()).To(ContainSubstring("(last applied 1)"))
 	})
 
@@ -1046,7 +1046,7 @@ var _ = Describe("Component dispatch", func() {
 		}
 		Expect(k8sClient.Create(ctx, app)).To(Succeed())
 		appKey := client.ObjectKeyFromObject(app)
-		compKey := types.NamespacedName{Namespace: ns, Name: "shop-web-local"}
+		compKey := types.NamespacedName{Namespace: ns, Name: componentName(ns, "shop", "web")}
 		reconcileHub := func() {
 			_, err := testutil.ReconcileOnceAfterFinalizer(reconciler, reconcile.Request{NamespacedName: appKey})
 			Expect(err).NotTo(HaveOccurred())
