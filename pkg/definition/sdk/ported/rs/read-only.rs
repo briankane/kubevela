@@ -3,8 +3,7 @@ use vela_definitions::*;
 
 /// read_only publishes read-only.
 pub fn read_only() -> String {
-	Def {
-		kind: "policy",
+	PolicyDefinition {
 		name: "read-only",
 		helpers: Some(obj! {
 			// #RuleSelector picks the resources a rule of the resource policies applies to.
@@ -35,15 +34,14 @@ pub fn read_only() -> String {
 					},
 				},
 			}),
-		}),
-		spec: all!(cue("SelectorRules"), obj! {
-			"description" => "Configure the resources to be read-only in the application (no update / state-keep).",
-			"params" => decl(obj! {
-				"rules" => raw_param(r#"{
+		}.into_value()),
+		with: vec![cue("SelectorRules").into_value()],
+		description: "Configure the resources to be read-only in the application (no update / state-keep).".into(),
+		params: decl(obj! {
+			"rules" => raw_param(r#"{
 	description: "Specify the list of rules to control read only strategy at resource level.\nThe selected resource will be read-only to the current application. If the target resource does\nnot exist, error will be raised."
 }"#),
-			}),
-		}),
+		}).into(),
 		..Default::default()
 	}
 	.publish()

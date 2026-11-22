@@ -4,8 +4,7 @@ package ported
 import io.kubevela.definitions.*
 
 /** readConfig publishes read-config. */
-fun readConfig(): String = define(
-	kind = "workflow-step",
+fun readConfig(): String = defineWorkflowStep(
 	name = "read-config",
 	imports = listOf("vela/config"),
 	helpers = obj(
@@ -38,15 +37,14 @@ fun readConfig(): String = define(
 			"category" to "Config Management",
 		)),
 	),
-	spec = all(cue("ConfigStep"), obj(
-		"description" to "Read a config, whichever holds it: a Config's Secret or a legacy one",
-		"params" to cue("#ConfigParams"),
-		"run" to obj(
-			"output" to all(cue("config.#ReadConfig"), obj(
-				"\$params" to all(cue("#ConfigRef"), obj(
-					"#params" to cue("params"),
-				)),
+	with = listOf(cue("ConfigStep")),
+	description = "Read a config, whichever holds it: a Config's Secret or a legacy one",
+	params = cue("#ConfigParams"),
+	run = obj(
+		"output" to all(cue("config.#ReadConfig"), obj(
+			"\$params" to all(cue("#ConfigRef"), obj(
+				"#params" to cue("params"),
 			)),
-		),
-	)),
+		)),
+	),
 )

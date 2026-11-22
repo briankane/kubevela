@@ -5,8 +5,7 @@ import io.kubevela.definitions.*
 import io.kubevela.definitions.providers.*
 
 /** webhook publishes webhook. */
-fun webhook(): String = define(
-	kind = "workflow-step",
+fun webhook(): String = defineWorkflowStep(
 	name = "webhook",
 	imports = listOf("encoding/base64", "encoding/json", "vela/builtin", "vela/http", "vela/kube", "vela/util"),
 	helpers = obj(
@@ -72,53 +71,51 @@ fun webhook(): String = define(
 			),
 		),
 	),
-	spec = obj(
-		"description" to "Send a POST request to the specified Webhook URL. If no request body is specified, the current Application body will be sent by default.",
-		"category" to "External Intergration",
-		"params" to decl(obj(
-			"url" to t.cue("""close({
+	description = "Send a POST request to the specified Webhook URL. If no request body is specified, the current Application body will be sent by default.",
+	category = "External Intergration",
+	params = decl(obj(
+		"url" to t.cue("""close({
 	value: string
 }) | close({
 	secretRef: #SecretRef
 })""").describe("Specify the webhook url"),
-			"data" to t.cue("{...}").describe("Specify the data you want to send").optional(),
-			"timeout" to rawParam("#RequestTimeout"),
-		)),
-		"run" to obj(
-			If(and(not(p("url")["value"].isSet()), not(p("url")["secretRef"].isSet()))) to obj(
-				"validateParams" to call(BuiltinFail, BuiltinFailParams(
-					message = v<String>("url is required: set url.value or url.secretRef"),
-				)),
-			),
-			"data" to obj(
-				If(not(p("data").isSet())) to obj(
-					"read" to call(KubeRead, KubeReadParams(
-						value = As<Map<String, Val<Any?>>>(obj(
-							"apiVersion" to "core.oam.dev/v1beta1",
-							"kind" to "Application",
-							"metadata" to obj(
-								"name" to ctx["name"],
-								"namespace" to ctx["namespace"],
-							),
-						)),
-					)),
-					"value" to cue("json.Marshal(read.\$returns.value)"),
-				),
-				If(p("data").isSet()) to obj(
-					"value" to cue("json.Marshal(params.data.value)"),
-				),
-			),
-			"webhook" to all(cue("#PostJSONTo"), obj(
-				"#url" to p("url"),
-				"#request" to obj(
-					"body" to cue("data.value"),
-				),
-				"#opts" to obj(
-					If(p("timeout").isSet()) to obj(
-						"timeout" to p("timeout"),
-					),
-				),
+		"data" to t.cue("{...}").describe("Specify the data you want to send").optional(),
+		"timeout" to rawParam("#RequestTimeout"),
+	)),
+	run = obj(
+		If(and(not(p("url")["value"].isSet()), not(p("url")["secretRef"].isSet()))) to obj(
+			"validateParams" to call(BuiltinFail, BuiltinFailParams(
+				message = v<String>("url is required: set url.value or url.secretRef"),
 			)),
 		),
+		"data" to obj(
+			If(not(p("data").isSet())) to obj(
+				"read" to call(KubeRead, KubeReadParams(
+					value = As<Map<String, Val<Any?>>>(obj(
+						"apiVersion" to "core.oam.dev/v1beta1",
+						"kind" to "Application",
+						"metadata" to obj(
+							"name" to ctx["name"],
+							"namespace" to ctx["namespace"],
+						),
+					)),
+				)),
+				"value" to cue("json.Marshal(read.\$returns.value)"),
+			),
+			If(p("data").isSet()) to obj(
+				"value" to cue("json.Marshal(params.data.value)"),
+			),
+		),
+		"webhook" to all(cue("#PostJSONTo"), obj(
+			"#url" to p("url"),
+			"#request" to obj(
+				"body" to cue("data.value"),
+			),
+			"#opts" to obj(
+				If(p("timeout").isSet()) to obj(
+					"timeout" to p("timeout"),
+				),
+			),
+		)),
 	),
 )

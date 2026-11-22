@@ -195,6 +195,15 @@ fun decl(params: Obj): Obj = Obj(params.fields.map { (k, v) ->
 fun define(kind: String, name: String, spec: Any?, imports: List<String> = listOf(), helpers: Any? = ""): String =
     toJson(obj("kind" to kind, "name" to name, "imports" to imports, "helpers" to helpers, "spec" to spec))
 
+/** Absent is a definition type's field left out. */
+object Absent
+
+/** publishRole is the document of a definition of kind: its spec is the fields set and then more, unified with with. */
+fun publishRole(kind: String, name: String, imports: List<String>, helpers: Any?, with: List<Any?>, more: Obj, fields: List<Pair<String, Any?>>): String {
+    val spec = Obj(fields.filter { it.second !== Absent } + more.fields)
+    return define(kind, name, if (with.isEmpty()) spec else all(*(with + spec).toTypedArray()), imports, helpers)
+}
+
 /** When is a value present only when cond holds. */
 class When<out T>(val cond: String, val v: Any?) : Val<T>, Published {
     override fun publish(): Any? = v

@@ -1,11 +1,11 @@
 // storage, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, define, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
+import { defineTrait } from "../../ts/roles";
 
 const p = paramRefs();
 const ctx = context();
 
-console.log(define({
-	kind: "trait",
+console.log(defineTrait({
 	name: "storage",
 	imports: ["list"],
 	helpers: {
@@ -29,83 +29,8 @@ console.log(define({
 	mode: *511 | int
 }]`),
 	},
-	spec: all(cue("PodTrait"), {
-		description: "Add storages on K8s pod for your workload which follows the pod spec in path 'spec.template'.",
-		params: decl({
-			"pvc": t.cue(String.raw`[...{
-	name:        string
-	mountOnly:   *false | bool
-	mountPath:   string
-	subPath?:    string
-	volumeMode:  *"Filesystem" | string
-	volumeName?: string
-	accessModes: *["ReadWriteOnce"] | [...string]
-	storageClassName?: string
-	resources?: {
-		requests: storage: #Size
-		limits?: storage:  #Size
-	}
-	dataSourceRef?: #VolumeSource
-	dataSource?:    #VolumeSource
-	selector?: {
-		matchLabels?: [string]: string
-		matchExpressions?: [...{
-			key:      string
-			operator: string
-			values?: [...string]
-		}]
-	}
-}]`).describe("Declare pvc type storage").optional(),
-			"configMap": t.cue(String.raw`[...{
-	name:      string
-	mountOnly: *false | bool
-	mountToEnv?: {
-		envName:      string
-		configMapKey: string
-	}
-	mountToEnvs?: [...{
-		envName:      string
-		configMapKey: string
-	}]
-	mountPath?:  string
-	subPath?:    string
-	defaultMode: *420 | int
-	readOnly:    *false | bool
-	data?: {...}
-	items?: #Items
-}]`).describe("Declare config map type storage").optional(),
-			"secret": t.cue(String.raw`[...{
-	name:      string
-	mountOnly: *false | bool
-	mountToEnv?: {
-		envName:   string
-		secretKey: string
-	}
-	mountToEnvs?: [...{
-		envName:   string
-		secretKey: string
-	}]
-	mountPath:   string
-	subPath?:    string
-	defaultMode: *420 | int
-	readOnly:    *false | bool
-	stringData?: {...}
-	data?: {...}
-	items?: #Items
-}]`).describe("Declare secret type storage").optional(),
-			"emptyDir": t.cue(String.raw`[...{
-	name:      string
-	mountPath: string
-	subPath?:  string
-	medium:    *"" | "Memory"
-}]`).describe("Declare empty dir type storage").optional(),
-			"hostPath": t.cue(String.raw`[...{
-	name:      string
-	path:      string
-	mountPath: string
-	type:      *"Directory" | "DirectoryOrCreate" | "FileOrCreate" | "File" | "Socket" | "CharDevice" | "BlockDevice"
-}]`).describe("Declare host path type storage").optional(),
-		}),
+	with: [cue("PodTrait")],
+	more: {
 		[Let("pvcs")]: cue("[if params.pvc.value != _|_ {params.pvc.value}, []][0]"),
 		[Let("configMaps")]: cue("[if params.configMap.value != _|_ {params.configMap.value}, []][0]"),
 		[Let("secrets")]: cue("[if params.secret.value != _|_ {params.secret.value}, []][0]"),
@@ -172,13 +97,90 @@ console.log(define({
 				},
 			}),
 		],
-		patch: {
-			spec: {
-				template: {
-					spec: {
-						[Doc("volumes")]: "+patchKey=name",
-						volumes: cue("[for i, v in vols if !list.Contains([for w in list.Slice(vols, 0, i) {w.name}], v.name) {v}]"),
-						containers: cue(String.raw`[{
+	},
+	description: "Add storages on K8s pod for your workload which follows the pod spec in path 'spec.template'.",
+	params: decl({
+		"pvc": t.cue(String.raw`[...{
+	name:        string
+	mountOnly:   *false | bool
+	mountPath:   string
+	subPath?:    string
+	volumeMode:  *"Filesystem" | string
+	volumeName?: string
+	accessModes: *["ReadWriteOnce"] | [...string]
+	storageClassName?: string
+	resources?: {
+		requests: storage: #Size
+		limits?: storage:  #Size
+	}
+	dataSourceRef?: #VolumeSource
+	dataSource?:    #VolumeSource
+	selector?: {
+		matchLabels?: [string]: string
+		matchExpressions?: [...{
+			key:      string
+			operator: string
+			values?: [...string]
+		}]
+	}
+}]`).describe("Declare pvc type storage").optional(),
+		"configMap": t.cue(String.raw`[...{
+	name:      string
+	mountOnly: *false | bool
+	mountToEnv?: {
+		envName:      string
+		configMapKey: string
+	}
+	mountToEnvs?: [...{
+		envName:      string
+		configMapKey: string
+	}]
+	mountPath?:  string
+	subPath?:    string
+	defaultMode: *420 | int
+	readOnly:    *false | bool
+	data?: {...}
+	items?: #Items
+}]`).describe("Declare config map type storage").optional(),
+		"secret": t.cue(String.raw`[...{
+	name:      string
+	mountOnly: *false | bool
+	mountToEnv?: {
+		envName:   string
+		secretKey: string
+	}
+	mountToEnvs?: [...{
+		envName:   string
+		secretKey: string
+	}]
+	mountPath:   string
+	subPath?:    string
+	defaultMode: *420 | int
+	readOnly:    *false | bool
+	stringData?: {...}
+	data?: {...}
+	items?: #Items
+}]`).describe("Declare secret type storage").optional(),
+		"emptyDir": t.cue(String.raw`[...{
+	name:      string
+	mountPath: string
+	subPath?:  string
+	medium:    *"" | "Memory"
+}]`).describe("Declare empty dir type storage").optional(),
+		"hostPath": t.cue(String.raw`[...{
+	name:      string
+	path:      string
+	mountPath: string
+	type:      *"Directory" | "DirectoryOrCreate" | "FileOrCreate" | "File" | "Socket" | "CharDevice" | "BlockDevice"
+}]`).describe("Declare host path type storage").optional(),
+	}),
+	patch: {
+		spec: {
+			template: {
+				spec: {
+					[Doc("volumes")]: "+patchKey=name",
+					volumes: cue("[for i, v in vols if !list.Contains([for w in list.Slice(vols, 0, i) {w.name}], v.name) {v}]"),
+					containers: cue(String.raw`[{
 	// +patchKey=name
 	// +patchStrategy=retainKeys
 	env: [for e in envKeys {name: e[0], valueFrom: (e[1]): {name: e[2], key: e[3]}}]
@@ -187,11 +189,11 @@ console.log(define({
 	// +patchKey=name
 	volumeMounts: mounts
 }, ...]`),
-					},
 				},
 			},
 		},
-		outputs: cue(String.raw`{
+	},
+	outputs: cue(String.raw`{
 	for v in pvcs if v.mountOnly == false {
 		"pvc-\(v.name)": resource: {
 			apiVersion: "v1"
@@ -227,5 +229,4 @@ console.log(define({
 		}
 	}
 }`),
-	}),
 }));

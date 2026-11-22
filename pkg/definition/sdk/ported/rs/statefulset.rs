@@ -3,8 +3,7 @@ use vela_definitions::*;
 
 /// statefulset publishes statefulset.
 pub fn statefulset() -> String {
-	Def {
-		kind: "component",
+	ComponentDefinition {
 		name: "statefulset",
 		imports: vec!["strconv", "strings", "vela/k8s"],
 		helpers: Some(obj! {
@@ -568,21 +567,22 @@ pub fn statefulset() -> String {
 				},
 				"message" => cue("\"Ready:\\(ready)/\\(out.spec.replicas)\""),
 			}),
-		}),
-		spec: all!(cue("_Routed"), obj! {
-			// The resource is a StatefulSet, checked field by field.
-			"workload" => obj! {
-				"resource" => cue("k8s.#StatefulSet"),
-				"type" => "statefulsets.apps",
-			},
-			"description" => "Describes long-running, scalable, containerized services used to manage stateful application, like database.",
+		}.into_value()),
+		with: vec![cue("_Routed").into_value()],
+		more: obj! {
 			"#kind" => "StatefulSet",
 			"#expose" => "statefulsetsExpose",
-			"params" => decl(obj! {
-				"volumeMounts" => t::cue("#VolumeMounts").optional(),
-			}),
-			"status" => cue("#ReplicaHealth"),
-		}),
+		},
+		// The resource is a StatefulSet, checked field by field.
+		workload: obj! {
+			"resource" => cue("k8s.#StatefulSet"),
+			"type" => "statefulsets.apps",
+		}.into(),
+		description: "Describes long-running, scalable, containerized services used to manage stateful application, like database.".into(),
+		params: decl(obj! {
+			"volumeMounts" => t::cue("#VolumeMounts").optional(),
+		}).into(),
+		status: cue("#ReplicaHealth").into(),
 		..Default::default()
 	}
 	.publish()

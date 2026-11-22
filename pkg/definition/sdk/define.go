@@ -41,6 +41,23 @@ func Define(d Def) ([]byte, error) {
 	return json.Marshal(Obj{{"kind", d.Kind}, {"name", d.Name}, {"imports", d.Imports}, {"helpers", d.Helpers}, {"spec", d.Spec}})
 }
 
+// publishRole is the document of a definition of kind: its spec is the
+// fields set and then more, unified with with.
+func publishRole(kind, name string, imports []string, helpers any, with []any, more Obj, fields Obj) ([]byte, error) {
+	var spec Obj
+	for _, f := range fields {
+		if f[1] != nil {
+			spec = append(spec, f)
+		}
+	}
+	spec = append(spec, more...)
+	var s any = spec
+	if len(with) > 0 {
+		s = All(append(append([]any{}, with...), spec)...)
+	}
+	return Define(Def{Kind: kind, Name: name, Imports: imports, Helpers: helpers, Spec: s})
+}
+
 // Obj is an object whose fields keep their order. A key is a field's name,
 // or a key from If, For, Clause, Let or Doc.
 type Obj []KV

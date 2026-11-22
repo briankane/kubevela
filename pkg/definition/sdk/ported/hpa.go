@@ -24,8 +24,7 @@ import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 func Hpa() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
-	return sdk.Define(sdk.Def{
-		Kind: "trait",
+	return sdk.TraitDefinition{
 		Name: "hpa",
 		Helpers: sdk.Obj{
 			// The replica bounds and scale target every HorizontalPodAutoscaler trait takes.
@@ -83,41 +82,41 @@ func Hpa() ([]byte, error) {
 				{"params", sdk.Raw("#ScaleParams")},
 			})},
 		},
-		Spec: sdk.All(sdk.Raw("Autoscaler"), sdk.Obj{
-			{"description", "Configure k8s HPA for Deployment or Statefulsets"},
-			{"podDisruptive", false},
-			{"params", sdk.Decl(sdk.Obj{
-				{"cpu", sdk.CueType(`{
+		With:          []any{sdk.Raw("Autoscaler")},
+		Description:   "Configure k8s HPA for Deployment or Statefulsets",
+		PodDisruptive: false,
+		Params: sdk.Decl(sdk.Obj{
+			{"cpu", sdk.CueType(`{
 	// +usage=Specify resource metrics in terms of percentage("Utilization") or direct value("AverageValue")
 	type: *"Utilization" | "AverageValue"
 	// +usage=Specify the value of CPU utilization or averageValue
 	value: *50 | int
 }`)},
-				{"mem", sdk.CueType(`{
+			{"mem", sdk.CueType(`{
 	// +usage=Specify resource metrics in terms of percentage("Utilization") or direct value("AverageValue")
 	type: *"Utilization" | "AverageValue"
 	// +usage=Specify  the value of MEM utilization or averageValue
 	value: *50 | int
 }`).Optional()},
-				{"podCustomMetrics", sdk.CueType(`[...{
+			{"podCustomMetrics", sdk.CueType(`[...{
 	// +usage=Specify name of custom metrics
 	name: string
 	// +usage=Specify target value of custom metrics
 	value: string
 }]`).Describe("Specify custom metrics of pod type").Optional()},
-			})},
-			{"outputs", sdk.Obj{
-				{"hpa", sdk.Obj{
-					{"resource", sdk.Obj{
-						{"apiVersion", sdk.Raw("[if context.clusterVersion.minor < 23 {\"autoscaling/v2beta2\"}, \"autoscaling/v2\"][0]")},
-						{"kind", "HorizontalPodAutoscaler"},
-						{"metadata", sdk.Obj{
-							{"name", ctx.Get("name")},
-						}},
-						{"spec", sdk.All(sdk.All(sdk.Raw("#ScaleSpec"), sdk.Obj{
-							{"#params", sdk.Raw("params")},
-						}), sdk.Obj{
-							{"metrics", sdk.Raw(`[
+		}),
+		Outputs: sdk.Obj{
+			{"hpa", sdk.Obj{
+				{"resource", sdk.Obj{
+					{"apiVersion", sdk.Raw("[if context.clusterVersion.minor < 23 {\"autoscaling/v2beta2\"}, \"autoscaling/v2\"][0]")},
+					{"kind", "HorizontalPodAutoscaler"},
+					{"metadata", sdk.Obj{
+						{"name", ctx.Get("name")},
+					}},
+					{"spec", sdk.All(sdk.All(sdk.Raw("#ScaleSpec"), sdk.Obj{
+						{"#params", sdk.Raw("params")},
+					}), sdk.Obj{
+						{"metrics", sdk.Raw(`[
 	{
 		type: "Resource"
 		resource: {
@@ -145,10 +144,9 @@ func Hpa() ([]byte, error) {
 		}
 	},
 ]`)},
-						})},
-					}},
+					})},
 				}},
 			}},
-		}),
-	})
+		},
+	}.Publish()
 }

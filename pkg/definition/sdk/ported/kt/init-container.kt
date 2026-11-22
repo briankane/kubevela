@@ -4,8 +4,7 @@ package ported
 import io.kubevela.definitions.*
 
 /** initContainer publishes init-container. */
-fun initContainer(): String = define(
-	kind = "trait",
+fun initContainer(): String = defineTrait(
 	name = "init-container",
 	imports = listOf("list"),
 	helpers = obj(
@@ -81,30 +80,9 @@ fun initContainer(): String = define(
 			),
 		)),
 	),
-	spec = all(cue("AddsContainer"), obj(
+	with = listOf(cue("AddsContainer")),
+	more = obj(
 		"#kind" to "init",
-		"description" to "add an init container and use shared volume with pod",
-		"params" to decl(obj(
-			"imagePullPolicy" to t.enum("IfNotPresent", "Always", "Never").describe("Specify image pull policy for your service").default("IfNotPresent"),
-			"cmd" to rawParam("""{
-	description: "Specify the commands run in the init container"
-}"""),
-			"args" to rawParam("""{
-	description: "Specify the args run in the init container"
-}"""),
-			"env" to rawParam("""{
-	description: "Specify the env run in the init container"
-}"""),
-			"mountName" to t.string().describe("Specify the mount name of shared volume").default("workdir"),
-			"appMountPath" to t.string().describe("Specify the mount path of app container"),
-			"initMountPath" to t.string().describe("Specify the mount path of init container"),
-			"extraVolumeMounts" to t.cue("""[...{
-	// +usage=The name of the volume to be mounted
-	name: string
-	// +usage=The mountPath for mount in the init container
-	mountPath: string
-}]""").describe("Specify the extra volume mounts for the init container"),
-		)),
 		// The patcher matches entries on a concrete name and does not resolve
 		// defaults, so mountName is interpolated wherever it is a patch key.
 		Let("mount") to cue("\"\\(params.mountName.value)\""),
@@ -113,37 +91,59 @@ fun initContainer(): String = define(
 			Doc("volumeMounts") to "+patchKey=name",
 			"volumeMounts" to cue("list.Concat([[{name: mount, mountPath: params.initMountPath.value}], params.extraVolumeMounts.value])"),
 		),
-		"patch" to obj(
-			"spec" to obj(
-				"template" to obj(
-					"spec" to obj(
-						Doc("containers") to "+patchKey=name",
-						"containers" to arr(
-							obj(
-								"name" to ctx["name"],
-								Doc("volumeMounts") to "+patchKey=name",
-								"volumeMounts" to arr(
-									obj(
-										"name" to cue("mount"),
-										"mountPath" to p("appMountPath"),
-									),
+	),
+	description = "add an init container and use shared volume with pod",
+	params = decl(obj(
+		"imagePullPolicy" to t.enum("IfNotPresent", "Always", "Never").describe("Specify image pull policy for your service").default("IfNotPresent"),
+		"cmd" to rawParam("""{
+	description: "Specify the commands run in the init container"
+}"""),
+		"args" to rawParam("""{
+	description: "Specify the args run in the init container"
+}"""),
+		"env" to rawParam("""{
+	description: "Specify the env run in the init container"
+}"""),
+		"mountName" to t.string().describe("Specify the mount name of shared volume").default("workdir"),
+		"appMountPath" to t.string().describe("Specify the mount path of app container"),
+		"initMountPath" to t.string().describe("Specify the mount path of init container"),
+		"extraVolumeMounts" to t.cue("""[...{
+	// +usage=The name of the volume to be mounted
+	name: string
+	// +usage=The mountPath for mount in the init container
+	mountPath: string
+}]""").describe("Specify the extra volume mounts for the init container"),
+	)),
+	patch = obj(
+		"spec" to obj(
+			"template" to obj(
+				"spec" to obj(
+					Doc("containers") to "+patchKey=name",
+					"containers" to arr(
+						obj(
+							"name" to ctx["name"],
+							Doc("volumeMounts") to "+patchKey=name",
+							"volumeMounts" to arr(
+								obj(
+									"name" to cue("mount"),
+									"mountPath" to p("appMountPath"),
 								),
 							),
 						),
-						Doc("initContainers") to "+patchKey=name",
-						"initContainers" to arr(
-							cue("#container"),
-						),
-						Doc("volumes") to "+patchKey=name",
-						"volumes" to arr(
-							obj(
-								"name" to cue("mount"),
-								"emptyDir" to obj(),
-							),
+					),
+					Doc("initContainers") to "+patchKey=name",
+					"initContainers" to arr(
+						cue("#container"),
+					),
+					Doc("volumes") to "+patchKey=name",
+					"volumes" to arr(
+						obj(
+							"name" to cue("mount"),
+							"emptyDir" to obj(),
 						),
 					),
 				),
 			),
 		),
-	)),
+	),
 )

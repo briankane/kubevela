@@ -1,25 +1,14 @@
 """read-config, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
-from vela_definitions.define import (NULL, Clause, Doc, For, If, Let, all_of, and_, call, context, cue, decl, define,
-                                     each, eq, ne, not_, or_, param_refs, raw_param)
+from vela_definitions.define import (NULL, Clause, Doc, For, If, Let, all_of, and_, call, context, cue, decl, each, eq,
+                                     ne, not_, or_, param_refs, raw_param)
+from vela_definitions.roles import define_workflow_step
 
 p = param_refs()
 ctx = context()
 
-print(define(
-	"workflow-step",
+print(define_workflow_step(
 	"read-config",
-	all_of(cue("ConfigStep"), {
-		"description": "Read a config, whichever holds it: a Config's Secret or a legacy one",
-		"params": cue("#ConfigParams"),
-		"run": {
-			"output": all_of(cue("config.#ReadConfig"), {
-				"$params": all_of(cue("#ConfigRef"), {
-					"#params": cue("params"),
-				}),
-			}),
-		},
-	}),
 	imports=["vela/config"],
 	helpers={
 		"#ConfigName": all_of(cue("definition.#Parameter"), {
@@ -49,6 +38,16 @@ print(define(
 }'''),
 		Let("ConfigStep"): all_of(cue("definition.#WorkflowStep"), {
 			"category": "Config Management",
+		}),
+	},
+	with_=[cue("ConfigStep")],
+	description="Read a config, whichever holds it: a Config's Secret or a legacy one",
+	params=cue("#ConfigParams"),
+	run={
+		"output": all_of(cue("config.#ReadConfig"), {
+			"$params": all_of(cue("#ConfigRef"), {
+				"#params": cue("params"),
+			}),
 		}),
 	},
 ))

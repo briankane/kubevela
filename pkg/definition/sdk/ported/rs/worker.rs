@@ -3,8 +3,7 @@ use vela_definitions::*;
 
 /// worker publishes worker.
 pub fn worker() -> String {
-	Def {
-		kind: "component",
+	ComponentDefinition {
 		name: "worker",
 		helpers: Some(obj! {
 			"#HealthProbe" => obj! {
@@ -40,129 +39,8 @@ pub fn worker() -> String {
 				Doc("failureThreshold") => "+usage=Number of consecutive failures required to determine the container is not alive (liveness probe) or not ready (readiness probe).",
 				"failureThreshold" => cue("*3 | int"),
 			},
-		}),
-		spec: obj! {
-			"description" => "Describes long-running, scalable, containerized services that running at backend. They do NOT have network endpoint to receive external network traffic.",
-			"labels" => obj! {
-				"ui-hidden" => "true",
-			},
-			"params" => decl(obj! {
-				"image" => t::string().describe("Which image would you like to use for your service").short("i"),
-				"imagePullPolicy" => t::string().describe("Specify image pull policy for your service").optional(),
-				"imagePullSecrets" => t::list(t::string()).describe("Specify image pull secrets for your service").optional(),
-				"cmd" => t::list(t::string()).describe("Commands to run in the container").optional(),
-				"env" => t::cue(r#"[...{
-	// +usage=Environment variable name
-	name: string
-	// +usage=The value of the environment variable
-	value?: string
-	// +usage=Specifies a source the value of this var should come from
-	valueFrom?: {
-		// +usage=Selects a key of a secret in the pod's namespace
-		secretKeyRef?: {
-			// +usage=The name of the secret in the pod's namespace to select from
-			name: string
-			// +usage=The key of the secret to select from. Must be a valid secret key
-			key: string
-		}
-		// +usage=Selects a key of a config map in the pod's namespace
-		configMapKeyRef?: {
-			// +usage=The name of the config map in the pod's namespace to select from
-			name: string
-			// +usage=The key of the config map to select from. Must be a valid secret key
-			key: string
-		}
-	}
-}]"#).describe("Define arguments by using environment variables").optional(),
-				"cpu" => t::string().describe("Number of CPU units for the service, like `0.5` (0.5 CPU core), `1` (1 CPU core)").optional(),
-				"memory" => t::string().describe("Specifies the attributes of the memory resource required for the container.").optional(),
-				"volumeMounts" => t::cue(r#"{
-	// +usage=Mount PVC type volume
-	pvc?: [...{
-		name:      string
-		mountPath: string
-		// +usage=The name of the PVC
-		claimName: string
-	}]
-	// +usage=Mount ConfigMap type volume
-	configMap?: [...{
-		name:        string
-		mountPath:   string
-		defaultMode: *420 | int
-		cmName:      string
-		items?: [...{
-			key:  string
-			path: string
-			mode: *511 | int
-		}]
-	}]
-	// +usage=Mount Secret type volume
-	secret?: [...{
-		name:        string
-		mountPath:   string
-		defaultMode: *420 | int
-		secretName:  string
-		items?: [...{
-			key:  string
-			path: string
-			mode: *511 | int
-		}]
-	}]
-	// +usage=Mount EmptyDir type volume
-	emptyDir?: [...{
-		name:      string
-		mountPath: string
-		medium:    *"" | "Memory"
-	}]
-	// +usage=Mount HostPath type volume
-	hostPath?: [...{
-		name:      string
-		mountPath: string
-		path:      string
-	}]
-}"#).optional(),
-				"volumes" => t::cue(r#"[...{
-	name:      string
-	mountPath: string
-	// +usage=Specify volume type, options: "pvc","configMap","secret","emptyDir", default to emptyDir
-	type: *"emptyDir" | "pvc" | "configMap" | "secret"
-	if type == "pvc" {
-		claimName: string
-	}
-	if type == "configMap" {
-		defaultMode: *420 | int
-		cmName:      string
-		items?: [...{
-			key:  string
-			path: string
-			mode: *511 | int
-		}]
-	}
-	if type == "secret" {
-		defaultMode: *420 | int
-		secretName:  string
-		items?: [...{
-			key:  string
-			path: string
-			mode: *511 | int
-		}]
-	}
-	if type == "emptyDir" {
-		medium: *"" | "Memory"
-	}
-}]"#).describe("Deprecated field, use volumeMounts instead.").optional(),
-				"livenessProbe" => t::cue("#HealthProbe").describe("Instructions for assessing whether the container is alive.").optional(),
-				"readinessProbe" => t::cue("#HealthProbe").describe("Instructions for assessing whether the container is in a suitable state to serve traffic.").optional(),
-			}),
-			"status" => obj! {
-				Let("out") => ctx().get("output"),
-				Let("ready") => cue("[if out.status.readyReplicas != _|_ {out.status.readyReplicas}, 0][0]"),
-				Let("updated") => cue("[if out.status.updatedReplicas != _|_ {out.status.updatedReplicas}, 0][0]"),
-				Let("replicas") => cue("[if out.status.replicas != _|_ {out.status.replicas}, 0][0]"),
-				Let("observed") => cue("[if out.status.observedGeneration != _|_ {out.status.observedGeneration}, 0][0]"),
-				"healthy" => and(and(and(eq(cue("out.spec.replicas"), cue("ready")), eq(cue("out.spec.replicas"), cue("updated"))), eq(cue("out.spec.replicas"), cue("replicas"))), cue("(observed >= out.metadata.generation)")),
-				"message" => cue("\"Ready:\\(ready)/\\(out.spec.replicas)\""),
-			},
+		}.into_value()),
+		more: obj! {
 			Let("mountsArray") => cue(r#"[
 	if params.volumeMounts.value != _|_ && params.volumeMounts.value.pvc != _|_ for v in params.volumeMounts.value.pvc {
 		{
@@ -276,85 +154,207 @@ pub fn worker() -> String {
 		val
 	},
 ]"#),
-			"workload" => obj! {
-				"type" => "deployments.apps",
-				"resource" => obj! {
-					"apiVersion" => "apps/v1",
-					"kind" => "Deployment",
-					"spec" => obj! {
-						"selector" => obj! {
-							"matchLabels" => obj! {
+		},
+		description: "Describes long-running, scalable, containerized services that running at backend. They do NOT have network endpoint to receive external network traffic.".into(),
+		labels: obj! {
+			"ui-hidden" => "true",
+		}.into(),
+		params: decl(obj! {
+			"image" => t::string().describe("Which image would you like to use for your service").short("i"),
+			"imagePullPolicy" => t::string().describe("Specify image pull policy for your service").optional(),
+			"imagePullSecrets" => t::list(t::string()).describe("Specify image pull secrets for your service").optional(),
+			"cmd" => t::list(t::string()).describe("Commands to run in the container").optional(),
+			"env" => t::cue(r#"[...{
+	// +usage=Environment variable name
+	name: string
+	// +usage=The value of the environment variable
+	value?: string
+	// +usage=Specifies a source the value of this var should come from
+	valueFrom?: {
+		// +usage=Selects a key of a secret in the pod's namespace
+		secretKeyRef?: {
+			// +usage=The name of the secret in the pod's namespace to select from
+			name: string
+			// +usage=The key of the secret to select from. Must be a valid secret key
+			key: string
+		}
+		// +usage=Selects a key of a config map in the pod's namespace
+		configMapKeyRef?: {
+			// +usage=The name of the config map in the pod's namespace to select from
+			name: string
+			// +usage=The key of the config map to select from. Must be a valid secret key
+			key: string
+		}
+	}
+}]"#).describe("Define arguments by using environment variables").optional(),
+			"cpu" => t::string().describe("Number of CPU units for the service, like `0.5` (0.5 CPU core), `1` (1 CPU core)").optional(),
+			"memory" => t::string().describe("Specifies the attributes of the memory resource required for the container.").optional(),
+			"volumeMounts" => t::cue(r#"{
+	// +usage=Mount PVC type volume
+	pvc?: [...{
+		name:      string
+		mountPath: string
+		// +usage=The name of the PVC
+		claimName: string
+	}]
+	// +usage=Mount ConfigMap type volume
+	configMap?: [...{
+		name:        string
+		mountPath:   string
+		defaultMode: *420 | int
+		cmName:      string
+		items?: [...{
+			key:  string
+			path: string
+			mode: *511 | int
+		}]
+	}]
+	// +usage=Mount Secret type volume
+	secret?: [...{
+		name:        string
+		mountPath:   string
+		defaultMode: *420 | int
+		secretName:  string
+		items?: [...{
+			key:  string
+			path: string
+			mode: *511 | int
+		}]
+	}]
+	// +usage=Mount EmptyDir type volume
+	emptyDir?: [...{
+		name:      string
+		mountPath: string
+		medium:    *"" | "Memory"
+	}]
+	// +usage=Mount HostPath type volume
+	hostPath?: [...{
+		name:      string
+		mountPath: string
+		path:      string
+	}]
+}"#).optional(),
+			"volumes" => t::cue(r#"[...{
+	name:      string
+	mountPath: string
+	// +usage=Specify volume type, options: "pvc","configMap","secret","emptyDir", default to emptyDir
+	type: *"emptyDir" | "pvc" | "configMap" | "secret"
+	if type == "pvc" {
+		claimName: string
+	}
+	if type == "configMap" {
+		defaultMode: *420 | int
+		cmName:      string
+		items?: [...{
+			key:  string
+			path: string
+			mode: *511 | int
+		}]
+	}
+	if type == "secret" {
+		defaultMode: *420 | int
+		secretName:  string
+		items?: [...{
+			key:  string
+			path: string
+			mode: *511 | int
+		}]
+	}
+	if type == "emptyDir" {
+		medium: *"" | "Memory"
+	}
+}]"#).describe("Deprecated field, use volumeMounts instead.").optional(),
+			"livenessProbe" => t::cue("#HealthProbe").describe("Instructions for assessing whether the container is alive.").optional(),
+			"readinessProbe" => t::cue("#HealthProbe").describe("Instructions for assessing whether the container is in a suitable state to serve traffic.").optional(),
+		}).into(),
+		status: obj! {
+			Let("out") => ctx().get("output"),
+			Let("ready") => cue("[if out.status.readyReplicas != _|_ {out.status.readyReplicas}, 0][0]"),
+			Let("updated") => cue("[if out.status.updatedReplicas != _|_ {out.status.updatedReplicas}, 0][0]"),
+			Let("replicas") => cue("[if out.status.replicas != _|_ {out.status.replicas}, 0][0]"),
+			Let("observed") => cue("[if out.status.observedGeneration != _|_ {out.status.observedGeneration}, 0][0]"),
+			"healthy" => and(and(and(eq(cue("out.spec.replicas"), cue("ready")), eq(cue("out.spec.replicas"), cue("updated"))), eq(cue("out.spec.replicas"), cue("replicas"))), cue("(observed >= out.metadata.generation)")),
+			"message" => cue("\"Ready:\\(ready)/\\(out.spec.replicas)\""),
+		}.into(),
+		workload: obj! {
+			"type" => "deployments.apps",
+			"resource" => obj! {
+				"apiVersion" => "apps/v1",
+				"kind" => "Deployment",
+				"spec" => obj! {
+					"selector" => obj! {
+						"matchLabels" => obj! {
+							"app.oam.dev/component" => ctx().get("name"),
+						},
+					},
+					"template" => obj! {
+						"metadata" => obj! {
+							"labels" => obj! {
+								"app.oam.dev/name" => ctx().get("appName"),
 								"app.oam.dev/component" => ctx().get("name"),
 							},
 						},
-						"template" => obj! {
-							"metadata" => obj! {
-								"labels" => obj! {
-									"app.oam.dev/name" => ctx().get("appName"),
-									"app.oam.dev/component" => ctx().get("name"),
-								},
-							},
-							"spec" => obj! {
-								"containers" => arr![
-									obj! {
-										"name" => ctx().get("name"),
-										"image" => p("image"),
-										If(p("imagePullPolicy").is_set()) => obj! {
-											"imagePullPolicy" => p("imagePullPolicy"),
-										},
-										If(p("cmd").is_set()) => obj! {
-											"command" => p("cmd"),
-										},
-										If(p("env").is_set()) => obj! {
-											"env" => p("env"),
-										},
-										If(p("cpu").is_set()) => obj! {
-											"resources" => obj! {
-												"limits" => obj! {
-													"cpu" => p("cpu"),
-												},
-												"requests" => obj! {
-													"cpu" => p("cpu"),
-												},
+						"spec" => obj! {
+							"containers" => arr![
+								obj! {
+									"name" => ctx().get("name"),
+									"image" => p("image"),
+									If(p("imagePullPolicy").is_set()) => obj! {
+										"imagePullPolicy" => p("imagePullPolicy"),
+									},
+									If(p("cmd").is_set()) => obj! {
+										"command" => p("cmd"),
+									},
+									If(p("env").is_set()) => obj! {
+										"env" => p("env"),
+									},
+									If(p("cpu").is_set()) => obj! {
+										"resources" => obj! {
+											"limits" => obj! {
+												"cpu" => p("cpu"),
+											},
+											"requests" => obj! {
+												"cpu" => p("cpu"),
 											},
 										},
-										If(p("memory").is_set()) => obj! {
-											"resources" => obj! {
-												"limits" => obj! {
-													"memory" => p("memory"),
-												},
-												"requests" => obj! {
-													"memory" => p("memory"),
-												},
+									},
+									If(p("memory").is_set()) => obj! {
+										"resources" => obj! {
+											"limits" => obj! {
+												"memory" => p("memory"),
+											},
+											"requests" => obj! {
+												"memory" => p("memory"),
 											},
 										},
-										If(and(p("volumes").is_set(), not(p("volumeMounts").is_set()))) => obj! {
-											"volumeMounts" => cue(r#"[for v in params.volumes.value {
+									},
+									If(and(p("volumes").is_set(), not(p("volumeMounts").is_set()))) => obj! {
+										"volumeMounts" => cue(r#"[for v in params.volumes.value {
 	{
 		mountPath: v.mountPath
 		name:      v.name
 	}}]"#),
-										},
-										If(p("volumeMounts").is_set()) => obj! {
-											"volumeMounts" => cue("mountsArray"),
-										},
-										If(p("livenessProbe").is_set()) => obj! {
-											"livenessProbe" => p("livenessProbe"),
-										},
-										If(p("readinessProbe").is_set()) => obj! {
-											"readinessProbe" => p("readinessProbe"),
-										},
 									},
-								],
-								If(p("imagePullSecrets").is_set()) => obj! {
-									"imagePullSecrets" => arr![
-										each(For("v", p("imagePullSecrets")), obj! {
-											"name" => cue("v"),
-										}),
-									],
+									If(p("volumeMounts").is_set()) => obj! {
+										"volumeMounts" => cue("mountsArray"),
+									},
+									If(p("livenessProbe").is_set()) => obj! {
+										"livenessProbe" => p("livenessProbe"),
+									},
+									If(p("readinessProbe").is_set()) => obj! {
+										"readinessProbe" => p("readinessProbe"),
+									},
 								},
-								If(and(p("volumes").is_set(), not(p("volumeMounts").is_set()))) => obj! {
-									"volumes" => cue(r#"[for v in params.volumes.value {
+							],
+							If(p("imagePullSecrets").is_set()) => obj! {
+								"imagePullSecrets" => arr![
+									each(For("v", p("imagePullSecrets")), obj! {
+										"name" => cue("v"),
+									}),
+								],
+							},
+							If(and(p("volumes").is_set(), not(p("volumeMounts").is_set()))) => obj! {
+								"volumes" => cue(r#"[for v in params.volumes.value {
 	{
 		name: v.name
 		if v.type == "pvc" {
@@ -383,16 +383,15 @@ pub fn worker() -> String {
 		}
 	}
 }]"#),
-								},
-								If(p("volumeMounts").is_set()) => obj! {
-									"volumes" => cue("deDupVolumesArray"),
-								},
+							},
+							If(p("volumeMounts").is_set()) => obj! {
+								"volumes" => cue("deDupVolumesArray"),
 							},
 						},
 					},
 				},
 			},
-		},
+		}.into(),
 		..Default::default()
 	}
 	.publish()

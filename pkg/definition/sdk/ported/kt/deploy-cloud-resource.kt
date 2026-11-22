@@ -4,8 +4,7 @@ package ported
 import io.kubevela.definitions.*
 
 /** deployCloudResource publishes deploy-cloud-resource. */
-fun deployCloudResource(): String = define(
-	kind = "workflow-step",
+fun deployCloudResource(): String = defineWorkflowStep(
 	name = "deploy-cloud-resource",
 	imports = listOf("vela/op"),
 	helpers = obj(
@@ -34,15 +33,14 @@ fun deployCloudResource(): String = define(
 			"params" to cue("#EnvBindingParams"),
 		)),
 	),
-	spec = all(cue("CloudResourceStep"), obj(
-		"description" to "Deploy cloud resource and deliver secret to multi clusters.",
-		// Declared here so run can read it: a reference resolves lexically.
-		"params" to cue("#EnvBindingParams"),
-		"run" to obj(
-			"app" to all(cue("op.#DeployCloudResource"), cue("#ThisApp"), obj(
-				"env" to p("env"),
-				"policy" to p("policy"),
-			)),
-		),
-	)),
+	with = listOf(cue("CloudResourceStep")),
+	description = "Deploy cloud resource and deliver secret to multi clusters.",
+	// Declared here so run can read it: a reference resolves lexically.
+	params = cue("#EnvBindingParams"),
+	run = obj(
+		"app" to all(cue("op.#DeployCloudResource"), cue("#ThisApp"), obj(
+			"env" to p("env"),
+			"policy" to p("policy"),
+		)),
+	),
 )

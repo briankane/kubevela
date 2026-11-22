@@ -3,8 +3,7 @@ use vela_definitions::*;
 
 /// topologyspreadconstraints publishes topologyspreadconstraints.
 pub fn topologyspreadconstraints() -> String {
-	Def {
-		kind: "trait",
+	TraitDefinition {
 		name: "topologyspreadconstraints",
 		helpers: Some(obj! {
 			// A trait patching the pod template of the common pod-owning workloads, which
@@ -23,11 +22,11 @@ pub fn topologyspreadconstraints() -> String {
 	values?: [...string]
 }]"#),
 			},
-		}),
-		spec: all!(cue("PodTrait"), obj! {
-			"description" => "Add topology spread constraints hooks for every container of K8s pod for your workload which follows the pod spec in path 'spec.template'.",
-			"params" => decl(obj! {
-				"constraints" => t::cue(r#"[...{
+		}.into_value()),
+		with: vec![cue("PodTrait").into_value()],
+		description: "Add topology spread constraints hooks for every container of K8s pod for your workload which follows the pod spec in path 'spec.template'.".into(),
+		params: decl(obj! {
+			"constraints" => t::cue(r#"[...{
 	// +usage=Describe the degree to which Pods may be unevenly distributed
 	maxSkew: int
 	// +usage=Specify the key of node labels
@@ -45,23 +44,22 @@ pub fn topologyspreadconstraints() -> String {
 	// +usage=Indicate how we will treat node taints when calculating pod topology spread skew
 	nodeTaintsPolicy?: *"Honor" | "Ignore"
 }]"#),
-			}),
-			"patch" => obj! {
-				"spec" => obj! {
-					"template" => obj! {
-						"spec" => obj! {
-							"topologySpreadConstraints" => cue(r#"[for v in params.constraints.value {
+		}).into(),
+		patch: obj! {
+			"spec" => obj! {
+				"template" => obj! {
+					"spec" => obj! {
+						"topologySpreadConstraints" => cue(r#"[for v in params.constraints.value {
 	maxSkew:           v.maxSkew
 	topologyKey:       v.topologyKey
 	whenUnsatisfiable: v.whenUnsatisfiable
 	labelSelector:     v.labelSelector
 	for k in ["nodeAffinityPolicy", "nodeTaintsPolicy", "minDomains", "matchLabelKeys"] if v[k] != _|_ {(k): v[k]}
 }]"#),
-						},
 					},
 				},
 			},
-		}),
+		}.into(),
 		..Default::default()
 	}
 	.publish()

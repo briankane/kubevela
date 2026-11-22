@@ -4,8 +4,7 @@ use vela_definitions::source::*;
 
 /// vela_component publishes vela-component.
 pub fn vela_component() -> String {
-	Def {
-		kind: "source",
+	SourceDefinition {
 		name: "vela-component",
 		imports: vec!["strings", "vela/kube"],
 		helpers: Some(obj! {
@@ -35,20 +34,20 @@ pub fn vela_component() -> String {
 					"onStaleFailure" => "fail",
 				},
 			}),
-		}),
-		spec: all!(cue("LiveStatus"), obj! {
-			"description" => "The status of one placement of one component of a KubeVela Application - health, message, details and traits keyed by type, the first of each type where a component carries more than one. Status only; never its spec.",
-			"schema" => obj! {
-				"name" => cue("string"),
-				"healthy" => cue("bool"),
-				"workloadHealthy" => cue("bool"),
-				"message" => cue("string"),
-				"details" => cue(r#"{
+		}.into_value()),
+		with: vec![cue("LiveStatus").into_value()],
+		description: "The status of one placement of one component of a KubeVela Application - health, message, details and traits keyed by type, the first of each type where a component carries more than one. Status only; never its spec.".into(),
+		schema: obj! {
+			"name" => cue("string"),
+			"healthy" => cue("bool"),
+			"workloadHealthy" => cue("bool"),
+			"message" => cue("string"),
+			"details" => cue(r#"{
 	[string]: string
 }"#),
-				"cluster" => cue("string"),
-				"namespace" => cue("string"),
-				"traits" => cue(r#"{
+			"cluster" => cue("string"),
+			"namespace" => cue("string"),
+			"traits" => cue(r#"{
 	[string]: {
 		healthy: bool
 		pending: bool
@@ -56,32 +55,32 @@ pub fn vela_component() -> String {
 		details: [string]: string
 	}
 }"#),
-			},
-			"params" => decl(obj! {
-				"app" => t::string().describe("Name of the Application"),
-				"component" => t::string().describe("Name of the component within it"),
-				"namespace" => t::string().describe("Namespace the Application lives in. Defaults to the consumer's own.").optional(),
-				"cluster" => t::string().describe("Which placement of the component to read. Defaults to local, the hub.").optional(),
+		}.into(),
+		params: decl(obj! {
+			"app" => t::string().describe("Name of the Application"),
+			"component" => t::string().describe("Name of the component within it"),
+			"namespace" => t::string().describe("Namespace the Application lives in. Defaults to the consumer's own.").optional(),
+			"cluster" => t::string().describe("Which placement of the component to read. Defaults to local, the hub.").optional(),
+		}).into(),
+		run: obj! {
+			"_ns" => cue("*params.namespace.value | context.namespace"),
+			"_app" => call(KUBE_GET, KubeGetParams {
+				resource: as_val(all!(cue("#Application"), obj! {
+					"#name" => p("app"),
+					"#namespace" => cue("_ns"),
+				})),
+				..Default::default()
 			}),
-			"run" => obj! {
-				"_ns" => cue("*params.namespace.value | context.namespace"),
-				"_app" => call(KUBE_GET, KubeGetParams {
-					resource: as_val(all!(cue("#Application"), obj! {
-						"#name" => p("app"),
-						"#namespace" => cue("_ns"),
-					})),
-					..Default::default()
+			"_cluster" => cue("*params.cluster.value | \"local\""),
+			"_services" => cue("*_app.$returns.status.services | []"),
+			"_named" => arr![
+				each(Clause("for s in _services if s.name == params.component.value"), obj! {
+					"cluster" => cue("(#ClusterOf & {#service: s}).out"),
+					"svc" => cue("s"),
 				}),
-				"_cluster" => cue("*params.cluster.value | \"local\""),
-				"_services" => cue("*_app.$returns.status.services | []"),
-				"_named" => arr![
-					each(Clause("for s in _services if s.name == params.component.value"), obj! {
-						"cluster" => cue("(#ClusterOf & {#service: s}).out"),
-						"svc" => cue("s"),
-					}),
-				],
-				"_matches" => cue("[for p in _named if p.cluster == _cluster {p}]"),
-				"errs" => cue(r#"[
+			],
+			"_matches" => cue("[for p in _named if p.cluster == _cluster {p}]"),
+			"errs" => cue(r#"[
 	if len(_named) == 0 {
 		"application \(_ns)/\(params.app.value) reports no component \(params.component.value)"
 	},
@@ -90,19 +89,19 @@ pub fn vela_component() -> String {
 		strings.Join([for p in _named {p.cluster}], ", ")
 	},
 ]"#),
-				"_svc" => cue("[if len(_matches) > 0 {_matches[0].svc}, {}][0]"),
-				"_traits" => cue("*_svc.traits | []"),
-				"output" => obj! {
-					"name" => p("component"),
-					"healthy" => cue("*_svc.healthy | false"),
-					"workloadHealthy" => cue("*_svc.workloadHealthy | false"),
-					"message" => cue("*_svc.message | \"\""),
-					"details" => cue("*_svc.details | {}"),
-					"cluster" => cue("_cluster"),
-					"namespace" => cue("*_svc.namespace | _ns"),
-					// Keyed by type, so where a component carries two traits of one type the first wins:
-					// the guard emits an entry only at the first index of its type.
-					"traits" => cue(r#"{
+			"_svc" => cue("[if len(_matches) > 0 {_matches[0].svc}, {}][0]"),
+			"_traits" => cue("*_svc.traits | []"),
+			"output" => obj! {
+				"name" => p("component"),
+				"healthy" => cue("*_svc.healthy | false"),
+				"workloadHealthy" => cue("*_svc.workloadHealthy | false"),
+				"message" => cue("*_svc.message | \"\""),
+				"details" => cue("*_svc.details | {}"),
+				"cluster" => cue("_cluster"),
+				"namespace" => cue("*_svc.namespace | _ns"),
+				// Keyed by type, so where a component carries two traits of one type the first wins:
+				// the guard emits an entry only at the first index of its type.
+				"traits" => cue(r#"{
 	for i, t in _traits if [for j, u in _traits if u.type == t.type {j}][0] == i {
 		"\(t.type)": {
 			healthy: t.healthy
@@ -112,9 +111,8 @@ pub fn vela_component() -> String {
 		}
 	}
 }"#),
-				},
 			},
-		}),
+		}.into(),
 		..Default::default()
 	}
 	.publish()

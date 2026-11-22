@@ -24,17 +24,14 @@ import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 func StepGroup() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
-	return sdk.Define(sdk.Def{
-		Kind: "workflow-step",
-		Name: "step-group",
-		Spec: sdk.Obj{
-			{"description", "A special step that you can declare 'subSteps' in it, 'subSteps' is an array containing any step type whose valid parameters do not include the `step-group` step type itself. The sub steps were executed in parallel."},
-			{"category", "Process Control"},
-			{"params", sdk.Decl(sdk.Obj{})},
-			// The engine runs the sub steps; nop keeps the template from being empty, which is invalid.
-			{"run", sdk.Obj{
-				{"nop", sdk.Obj{}},
-			}},
+	return sdk.WorkflowStepDefinition{
+		Name:        "step-group",
+		Description: "A special step that you can declare 'subSteps' in it, 'subSteps' is an array containing any step type whose valid parameters do not include the `step-group` step type itself. The sub steps were executed in parallel.",
+		Category:    "Process Control",
+		Params:      sdk.Decl(sdk.Obj{}),
+		// The engine runs the sub steps; nop keeps the template from being empty, which is invalid.
+		Run: sdk.Obj{
+			{"nop", sdk.Obj{}},
 		},
-	})
+	}.Publish()
 }

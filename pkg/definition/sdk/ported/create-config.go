@@ -24,8 +24,7 @@ import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 func CreateConfig() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
-	return sdk.Define(sdk.Def{
-		Kind:    "workflow-step",
+	return sdk.WorkflowStepDefinition{
 		Name:    "create-config",
 		Imports: []string{"vela/config"},
 		Helpers: sdk.Obj{
@@ -58,30 +57,29 @@ func CreateConfig() ([]byte, error) {
 				{"category", "Config Management"},
 			})},
 		},
-		Spec: sdk.All(sdk.Raw("ConfigStep"), sdk.Obj{
-			{"description", "Create or update a config: a Config the Config controller renders into its Secret, written through the application and garbage-collected with it (a legacy Secret where the cluster does not serve the Config kind)"},
-			{"params", sdk.All(sdk.Raw("#ConfigParams"), sdk.Obj{
-				{"template", sdk.Obj{
-					{"type", sdk.Raw("string")},
-					{"description", "Specify the template of the config."},
-				}},
-				{"config", sdk.Obj{
-					{"type", sdk.Raw("{...}")},
-					{"required", true},
-					{"description", "Specify the content of the config."},
-				}},
-			})},
-			{"run", sdk.Obj{
-				{"deploy", sdk.All(sdk.Raw("config.#CreateConfig"), sdk.Obj{
-					{"$params", sdk.All(sdk.Raw("#ConfigRef"), sdk.Obj{
-						{"#params", sdk.Raw("params")},
-						{sdk.If(sdk.P("template").IsSet()), sdk.Obj{
-							{"template", sdk.P("template")},
-						}},
-						{"config", sdk.P("config")},
-					})},
-				})},
+		With:        []any{sdk.Raw("ConfigStep")},
+		Description: "Create or update a config: a Config the Config controller renders into its Secret, written through the application and garbage-collected with it (a legacy Secret where the cluster does not serve the Config kind)",
+		Params: sdk.All(sdk.Raw("#ConfigParams"), sdk.Obj{
+			{"template", sdk.Obj{
+				{"type", sdk.Raw("string")},
+				{"description", "Specify the template of the config."},
+			}},
+			{"config", sdk.Obj{
+				{"type", sdk.Raw("{...}")},
+				{"required", true},
+				{"description", "Specify the content of the config."},
 			}},
 		}),
-	})
+		Run: sdk.Obj{
+			{"deploy", sdk.All(sdk.Raw("config.#CreateConfig"), sdk.Obj{
+				{"$params", sdk.All(sdk.Raw("#ConfigRef"), sdk.Obj{
+					{"#params", sdk.Raw("params")},
+					{sdk.If(sdk.P("template").IsSet()), sdk.Obj{
+						{"template", sdk.P("template")},
+					}},
+					{"config", sdk.P("config")},
+				})},
+			})},
+		},
+	}.Publish()
 }

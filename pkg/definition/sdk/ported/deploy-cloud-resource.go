@@ -24,8 +24,7 @@ import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 func DeployCloudResource() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
-	return sdk.Define(sdk.Def{
-		Kind:    "workflow-step",
+	return sdk.WorkflowStepDefinition{
 		Name:    "deploy-cloud-resource",
 		Imports: []string{"vela/op"},
 		Helpers: sdk.Obj{
@@ -54,16 +53,15 @@ func DeployCloudResource() ([]byte, error) {
 				{"params", sdk.Raw("#EnvBindingParams")},
 			})},
 		},
-		Spec: sdk.All(sdk.Raw("CloudResourceStep"), sdk.Obj{
-			{"description", "Deploy cloud resource and deliver secret to multi clusters."},
-			// Declared here so run can read it: a reference resolves lexically.
-			{"params", sdk.Raw("#EnvBindingParams")},
-			{"run", sdk.Obj{
-				{"app", sdk.All(sdk.Raw("op.#DeployCloudResource"), sdk.Raw("#ThisApp"), sdk.Obj{
-					{"env", sdk.P("env")},
-					{"policy", sdk.P("policy")},
-				})},
-			}},
-		}),
-	})
+		With:        []any{sdk.Raw("CloudResourceStep")},
+		Description: "Deploy cloud resource and deliver secret to multi clusters.",
+		// Declared here so run can read it: a reference resolves lexically.
+		Params: sdk.Raw("#EnvBindingParams"),
+		Run: sdk.Obj{
+			{"app", sdk.All(sdk.Raw("op.#DeployCloudResource"), sdk.Raw("#ThisApp"), sdk.Obj{
+				{"env", sdk.P("env")},
+				{"policy", sdk.P("policy")},
+			})},
+		},
+	}.Publish()
 }

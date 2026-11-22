@@ -24,8 +24,7 @@ import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 func ReadOnly() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
-	return sdk.Define(sdk.Def{
-		Kind: "policy",
+	return sdk.PolicyDefinition{
 		Name: "read-only",
 		Helpers: sdk.Obj{
 			// #RuleSelector picks the resources a rule of the resource policies applies to.
@@ -57,13 +56,12 @@ func ReadOnly() ([]byte, error) {
 				}},
 			})},
 		},
-		Spec: sdk.All(sdk.Raw("SelectorRules"), sdk.Obj{
-			{"description", "Configure the resources to be read-only in the application (no update / state-keep)."},
-			{"params", sdk.Decl(sdk.Obj{
-				{"rules", sdk.RawParam(`{
+		With:        []any{sdk.Raw("SelectorRules")},
+		Description: "Configure the resources to be read-only in the application (no update / state-keep).",
+		Params: sdk.Decl(sdk.Obj{
+			{"rules", sdk.RawParam(`{
 	description: "Specify the list of rules to control read only strategy at resource level.\nThe selected resource will be read-only to the current application. If the target resource does\nnot exist, error will be raised."
 }`)},
-			})},
 		}),
-	})
+	}.Publish()
 }

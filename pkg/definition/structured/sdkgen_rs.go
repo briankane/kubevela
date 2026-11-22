@@ -124,7 +124,7 @@ func init() {
 	}
 }
 
-func emitRs(d *sdkDef, fn string) string {
+func emitRs(d *sdkDef, fn string) (string, error) {
 	l := rsLang
 	usesSet := false
 	l.bound = func(c gCall, ind string) string {
@@ -133,28 +133,33 @@ func emitRs(d *sdkDef, fn string) string {
 	}
 	var b strings.Builder
 	b.WriteString("/// " + fn + " publishes " + d.name + ".\n")
-	b.WriteString("pub fn " + fn + "() -> String {\n\tDef {\n")
-	b.WriteString("\t\tkind: " + rsString(d.kind) + ",\n\t\tname: " + rsString(d.name) + ",\n")
-	if len(d.imports) > 0 {
-		q := make([]string, len(d.imports))
-		for i, s := range d.imports {
-			q[i] = rsString(s)
-		}
-		b.WriteString("\t\timports: vec![" + strings.Join(q, ", ") + "],\n")
+	s, err := splitRole(d)
+	if err != nil {
+		return "", err
 	}
-	if d.helpers != nil {
-		h := l.helpers(d.helpers, "\t\t")
-		if _, raw := d.helpers.(gRaw); raw {
-			h += ".into()"
+	b.WriteString("pub fn " + fn + "() -> String {\n\t" + s.role.name + " {\n")
+	b.WriteString(roleLiteral(l, d, s, "\t\t", func(k, v string) string {
+		switch k {
+		case "name", "imports":
+			return k + ": " + v + ","
+		case "helpers":
+			return k + ": Some(" + v + ".into_value()),"
+		case "with", "more":
+			return k + ": " + v + ","
 		}
-		b.WriteString("\t\thelpers: Some(" + h + "),\n")
-	}
-	b.WriteString("\t\tspec: " + l.node(d.spec, "\t\t") + ",\n\t\t..Default::default()\n\t}\n\t.publish()\n}\n")
+		return k + ": " + v + ".into(),"
+	}, rsName, func(xs []string) string {
+		for i := range xs {
+			xs[i] += ".into_value()"
+		}
+		return "vec![" + strings.Join(xs, ", ") + "]"
+	}, func(xs []string) string { return "vec![" + strings.Join(xs, ", ") + "]" }))
+	b.WriteString("\t\t..Default::default()\n\t}\n\t.publish()\n}\n")
 	head := "// " + d.name + ", generated from its CUE by structured.GenerateSDK.\nuse " + RustCrate + "::*;\n"
 	if usesSet {
 		head += "use " + RustCrate + "::" + sdkModule[roleSet(d.kind)] + "::*;\n"
 	}
-	return head + "\n" + b.String()
+	return head + "\n" + b.String(), nil
 }
 
 // rsBound is c in Rust: its params a struct, so a wrong field fails to

@@ -3,8 +3,7 @@ use vela_definitions::*;
 
 /// take_over publishes take-over.
 pub fn take_over() -> String {
-	Def {
-		kind: "policy",
+	PolicyDefinition {
 		name: "take-over",
 		helpers: Some(obj! {
 			// #RuleSelector picks the resources a rule of the resource policies applies to.
@@ -35,15 +34,14 @@ pub fn take_over() -> String {
 					},
 				},
 			}),
-		}),
-		spec: all!(cue("SelectorRules"), obj! {
-			"description" => "Configure the resources to be able to take over when it belongs to no application.",
-			"params" => decl(obj! {
-				"rules" => raw_param(r#"{
+		}.into_value()),
+		with: vec![cue("SelectorRules").into_value()],
+		description: "Configure the resources to be able to take over when it belongs to no application.".into(),
+		params: decl(obj! {
+			"rules" => raw_param(r#"{
 	description: "Specify the list of rules to control take over strategy at resource level.\nThe selected resource will be able to be taken over by the current application when the resource belongs to no\none."
 }"#),
-			}),
-		}),
+		}).into(),
 		..Default::default()
 	}
 	.publish()

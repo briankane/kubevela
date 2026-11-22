@@ -38,6 +38,7 @@ fn mistakes(p: &Ps, ctx: &WorkflowstepTemplateContextRef, out: &DeploymentRef) {
     let _ = p.image().gt(1); // mistake: a string is not compared as a number
     let _ = call(KUBE_APPLY, KubeDeleteParams::default()); // mistake: the params of another function
     let _ = Container { imag: p.image().into(), ..Default::default() }; // mistake: no field imag
+    let _ = ComponentDefinition { name: "c", patch: obj! {}.into(), ..Default::default() }; // mistake: a component has no patch
 }
 
 fn main() {

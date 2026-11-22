@@ -24,8 +24,7 @@ import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 func GitFile() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
-	return sdk.Define(sdk.Def{
-		Kind:    "source",
+	return sdk.SourceDefinition{
 		Name:    "git-file",
 		Imports: []string{"encoding/json", "encoding/yaml", "strings", "vela/registry"},
 		Helpers: sdk.Obj{
@@ -41,39 +40,38 @@ func GitFile() ([]byte, error) {
 ][0]`)},
 			}},
 		},
-		Spec: sdk.Obj{
-			{"description", "Reads a file from a registry configured in this cluster, optionally at a given branch or tag. YAML and JSON are parsed; anything else comes back as a string."},
-			{"schema", sdk.Obj{
-				{"content", sdk.Raw("_")},
-				{"found", sdk.Raw("bool")},
-			}},
-			{"storage", sdk.Obj{
-				{"storageTTL", "30m"},
-				{"onStaleFailure", "use-stale"},
-			}},
-			{"params", sdk.Decl(sdk.Obj{
-				{"registry", sdk.String().Describe("Name of a registry configured in this cluster")},
-				{"path", sdk.String().Describe("Path of the file within that registry")},
-				{"ref", sdk.String().Describe("Branch, tag or commit to read at. Defaults to whatever the registry pinned.").Optional()},
-				{"required", sdk.Bool().Describe("Fail resolution when the file is absent. Set false to read an optional file, which then resolves with found: false and content: null.").Default(true)},
-			})},
-			{"run", sdk.Obj{
-				{"_file", sdk.All(sdk.Raw("registry.#ReadFile"), sdk.Obj{
-					{"$params", sdk.Obj{
-						{"registry", sdk.P("registry")},
-						{"path", sdk.P("path")},
-						{sdk.If(sdk.P("ref").IsSet()), sdk.Obj{
-							{"ref", sdk.P("ref")},
-						}},
+		Description: "Reads a file from a registry configured in this cluster, optionally at a given branch or tag. YAML and JSON are parsed; anything else comes back as a string.",
+		Schema: sdk.Obj{
+			{"content", sdk.Raw("_")},
+			{"found", sdk.Raw("bool")},
+		},
+		Storage: sdk.Obj{
+			{"storageTTL", "30m"},
+			{"onStaleFailure", "use-stale"},
+		},
+		Params: sdk.Decl(sdk.Obj{
+			{"registry", sdk.String().Describe("Name of a registry configured in this cluster")},
+			{"path", sdk.String().Describe("Path of the file within that registry")},
+			{"ref", sdk.String().Describe("Branch, tag or commit to read at. Defaults to whatever the registry pinned.").Optional()},
+			{"required", sdk.Bool().Describe("Fail resolution when the file is absent. Set false to read an optional file, which then resolves with found: false and content: null.").Default(true)},
+		}),
+		Run: sdk.Obj{
+			{"_file", sdk.All(sdk.Raw("registry.#ReadFile"), sdk.Obj{
+				{"$params", sdk.Obj{
+					{"registry", sdk.P("registry")},
+					{"path", sdk.P("path")},
+					{sdk.If(sdk.P("ref").IsSet()), sdk.Obj{
+						{"ref", sdk.P("ref")},
 					}},
-				})},
-				{"errs", sdk.Raw(`[if params.required.value && !_file.$returns.found {
+				}},
+			})},
+			{"errs", sdk.Raw(`[if params.required.value && !_file.$returns.found {
 	"required file \"\(params.path.value)\" is not in registry \"\(params.registry.value)\"; set required: false to read it as an optional file"
 }]`)},
-				{"_path", sdk.P("path")},
-				{"output", sdk.Obj{
-					{"found", sdk.Raw("_file.$returns.found")},
-					{"content", sdk.Raw(`[
+			{"_path", sdk.P("path")},
+			{"output", sdk.Obj{
+				{"found", sdk.Raw("_file.$returns.found")},
+				{"content", sdk.Raw(`[
 	if !_file.$returns.found {null},
 	(#Decoded & {
 		#text: _file.$returns.content
@@ -81,8 +79,7 @@ func GitFile() ([]byte, error) {
 		#yaml: strings.HasSuffix(_path, ".yaml") || strings.HasSuffix(_path, ".yml")
 	}).out,
 ][0]`)},
-				}},
 			}},
 		},
-	})
+	}.Publish()
 }

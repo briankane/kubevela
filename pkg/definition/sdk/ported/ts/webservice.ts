@@ -1,11 +1,11 @@
 // webservice, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, define, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
+import { defineComponent } from "../../ts/roles";
 
 const p = paramRefs();
 const ctx = context();
 
-console.log(define({
-	kind: "component",
+console.log(defineComponent({
 	name: "webservice",
 	imports: ["strconv", "strings", "vela/k8s"],
 	helpers: {
@@ -570,22 +570,23 @@ console.log(define({
 			message: cue("\"Ready:\\(ready)/\\(out.spec.replicas)\""),
 		}),
 	},
-	spec: all(cue("_Routed"), {
-		// The resource is a Deployment, checked field by field.
-		workload: {
-			resource: cue("k8s.#Deployment"),
-			type: "deployments.apps",
-		},
-		description: "Describes long-running, scalable, containerized services that have a stable network endpoint to receive external network traffic from customers.",
+	with: [cue("_Routed")],
+	more: {
 		"#kind": "Deployment",
 		"#expose": "webserviceExpose",
-		params: decl({
-			"volumeMounts": t.cue("#VolumeMounts").optional(),
-			"limit": t.cue(String.raw`{
+	},
+	// The resource is a Deployment, checked field by field.
+	workload: {
+		resource: cue("k8s.#Deployment"),
+		type: "deployments.apps",
+	},
+	description: "Describes long-running, scalable, containerized services that have a stable network endpoint to receive external network traffic from customers.",
+	params: decl({
+		"volumeMounts": t.cue("#VolumeMounts").optional(),
+		"limit": t.cue(String.raw`{
 	cpu?:    string
 	memory?: string
 }`).optional(),
-		}),
-		status: cue("#ReplicaHealth"),
 	}),
+	status: cue("#ReplicaHealth"),
 }));

@@ -4,8 +4,7 @@ package ported
 import io.kubevela.definitions.*
 
 /** webservice publishes webservice. */
-fun webservice(): String = define(
-	kind = "component",
+fun webservice(): String = defineComponent(
 	name = "webservice",
 	imports = listOf("strconv", "strings", "vela/k8s"),
 	helpers = obj(
@@ -570,22 +569,23 @@ fun webservice(): String = define(
 			"message" to cue("\"Ready:\\(ready)/\\(out.spec.replicas)\""),
 		)),
 	),
-	spec = all(cue("_Routed"), obj(
-		// The resource is a Deployment, checked field by field.
-		"workload" to obj(
-			"resource" to cue("k8s.#Deployment"),
-			"type" to "deployments.apps",
-		),
-		"description" to "Describes long-running, scalable, containerized services that have a stable network endpoint to receive external network traffic from customers.",
+	with = listOf(cue("_Routed")),
+	more = obj(
 		"#kind" to "Deployment",
 		"#expose" to "webserviceExpose",
-		"params" to decl(obj(
-			"volumeMounts" to t.cue("#VolumeMounts").optional(),
-			"limit" to t.cue("""{
+	),
+	// The resource is a Deployment, checked field by field.
+	workload = obj(
+		"resource" to cue("k8s.#Deployment"),
+		"type" to "deployments.apps",
+	),
+	description = "Describes long-running, scalable, containerized services that have a stable network endpoint to receive external network traffic from customers.",
+	params = decl(obj(
+		"volumeMounts" to t.cue("#VolumeMounts").optional(),
+		"limit" to t.cue("""{
 	cpu?:    string
 	memory?: string
 }""").optional(),
-		)),
-		"status" to cue("#ReplicaHealth"),
 	)),
+	status = cue("#ReplicaHealth"),
 )

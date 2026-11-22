@@ -3,8 +3,7 @@ use vela_definitions::*;
 
 /// apply_component publishes apply-component.
 pub fn apply_component() -> String {
-	Def {
-		kind: "workflow-step",
+	WorkflowStepDefinition {
 		name: "apply-component",
 		helpers: Some(obj! {
 			// A step delivering the Application's own components.
@@ -12,15 +11,14 @@ pub fn apply_component() -> String {
 				"category" => "Application Delivery",
 				"scope" => "Application",
 			}),
-		}),
-		spec: all!(cue("DeliveryStep"), obj! {
-			"description" => "Apply a specific component and its corresponding traits in application",
-			"params" => decl(obj! {
-				"component" => t::string().describe("Specify the component name to apply"),
-				"cluster" => t::string().describe("Specify the cluster").default(""),
-				"namespace" => t::string().describe("Specify the namespace").default(""),
-			}),
-		}),
+		}.into_value()),
+		with: vec![cue("DeliveryStep").into_value()],
+		description: "Apply a specific component and its corresponding traits in application".into(),
+		params: decl(obj! {
+			"component" => t::string().describe("Specify the component name to apply"),
+			"cluster" => t::string().describe("Specify the cluster").default(""),
+			"namespace" => t::string().describe("Specify the namespace").default(""),
+		}).into(),
 		..Default::default()
 	}
 	.publish()

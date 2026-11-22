@@ -24,8 +24,7 @@ import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 func ListConfig() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
-	return sdk.Define(sdk.Def{
-		Kind:    "workflow-step",
+	return sdk.WorkflowStepDefinition{
 		Name:    "list-config",
 		Imports: []string{"vela/config"},
 		Helpers: sdk.Obj{
@@ -41,18 +40,17 @@ func ListConfig() ([]byte, error) {
 				{"category", "Config Management"},
 			})},
 		},
-		Spec: sdk.All(sdk.Raw("ConfigStep"), sdk.Obj{
-			{"description", "List the configs of a template, Config-backed and legacy, each once"},
-			{"params", sdk.Decl(sdk.Obj{
-				{"template", sdk.String().Describe("Specify the template of the config.")},
-				{"namespace", sdk.RawParam("#ConfigNamespace")},
-			})},
-			{"run", sdk.Obj{
-				{"output", sdk.Call(sdk.ConfigListConfig, sdk.ConfigListConfigParams{
-					Template:  sdk.As[string](sdk.P("template")),
-					Namespace: sdk.As[string](sdk.P("namespace")),
-				})},
-			}},
+		With:        []any{sdk.Raw("ConfigStep")},
+		Description: "List the configs of a template, Config-backed and legacy, each once",
+		Params: sdk.Decl(sdk.Obj{
+			{"template", sdk.String().Describe("Specify the template of the config.")},
+			{"namespace", sdk.RawParam("#ConfigNamespace")},
 		}),
-	})
+		Run: sdk.Obj{
+			{"output", sdk.Call(sdk.ConfigListConfig, sdk.ConfigListConfigParams{
+				Template:  sdk.As[string](sdk.P("template")),
+				Namespace: sdk.As[string](sdk.P("namespace")),
+			})},
+		},
+	}.Publish()
 }

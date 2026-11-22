@@ -4,8 +4,7 @@ use vela_definitions::providers::*;
 
 /// list_config publishes list-config.
 pub fn list_config() -> String {
-	Def {
-		kind: "workflow-step",
+	WorkflowStepDefinition {
 		name: "list-config",
 		imports: vec!["vela/config"],
 		helpers: Some(obj! {
@@ -20,21 +19,20 @@ pub fn list_config() -> String {
 			Let("ConfigStep") => all!(cue("definition.#WorkflowStep"), obj! {
 				"category" => "Config Management",
 			}),
-		}),
-		spec: all!(cue("ConfigStep"), obj! {
-			"description" => "List the configs of a template, Config-backed and legacy, each once",
-			"params" => decl(obj! {
-				"template" => t::string().describe("Specify the template of the config."),
-				"namespace" => raw_param("#ConfigNamespace"),
+		}.into_value()),
+		with: vec![cue("ConfigStep").into_value()],
+		description: "List the configs of a template, Config-backed and legacy, each once".into(),
+		params: decl(obj! {
+			"template" => t::string().describe("Specify the template of the config."),
+			"namespace" => raw_param("#ConfigNamespace"),
+		}).into(),
+		run: obj! {
+			"output" => call(CONFIG_LIST_CONFIG, ConfigListConfigParams {
+				template: p("template").into(),
+				namespace: p("namespace").into(),
+				..Default::default()
 			}),
-			"run" => obj! {
-				"output" => call(CONFIG_LIST_CONFIG, ConfigListConfigParams {
-					template: p("template").into(),
-					namespace: p("namespace").into(),
-					..Default::default()
-				}),
-			},
-		}),
+		}.into(),
 		..Default::default()
 	}
 	.publish()

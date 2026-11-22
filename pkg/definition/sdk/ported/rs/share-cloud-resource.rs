@@ -3,8 +3,7 @@ use vela_definitions::*;
 
 /// share_cloud_resource publishes share-cloud-resource.
 pub fn share_cloud_resource() -> String {
-	Def {
-		kind: "workflow-step",
+	WorkflowStepDefinition {
 		name: "share-cloud-resource",
 		imports: vec!["vela/op"],
 		helpers: Some(obj! {
@@ -32,23 +31,22 @@ pub fn share_cloud_resource() -> String {
 				"scope" => "Application",
 				"params" => cue("#EnvBindingParams"),
 			}),
-		}),
-		spec: all!(cue("CloudResourceStep"), obj! {
-			"description" => "Sync secrets created by terraform component to runtime clusters so that runtime clusters can share the created cloud resource.",
-			"params" => decl(obj! {
-				"placements" => t::cue(r#"[...{
+		}.into_value()),
+		with: vec![cue("CloudResourceStep").into_value()],
+		description: "Sync secrets created by terraform component to runtime clusters so that runtime clusters can share the created cloud resource.".into(),
+		params: decl(obj! {
+			"placements" => t::cue(r#"[...{
 	namespace?: string
 	cluster?:   string
 }]"#).describe("Declare the location to bind"),
+		}).into(),
+		run: obj! {
+			"app" => all!(cue("op.#ShareCloudResource"), cue("#ThisApp"), obj! {
+				"env" => p("env"),
+				"policy" => p("policy"),
+				"placements" => p("placements"),
 			}),
-			"run" => obj! {
-				"app" => all!(cue("op.#ShareCloudResource"), cue("#ThisApp"), obj! {
-					"env" => p("env"),
-					"policy" => p("policy"),
-					"placements" => p("placements"),
-				}),
-			},
-		}),
+		}.into(),
 		..Default::default()
 	}
 	.publish()

@@ -1,12 +1,12 @@
 // notification, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, define, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
+import { defineWorkflowStep } from "../../ts/roles";
 import { http, kube, util } from "../../ts/providers";
 
 const p = paramRefs();
 const ctx = context();
 
-console.log(define({
-	kind: "workflow-step",
+console.log(defineWorkflowStep({
 	name: "notification",
 	imports: ["encoding/base64", "encoding/json", "vela/email", "vela/http", "vela/kube", "vela/util"],
 	helpers: {
@@ -120,11 +120,10 @@ console.log(define({
 }]`),
 		},
 	},
-	spec: {
-		description: "Send notifications to Email, DingTalk, Slack, Lark or webhook in your workflow.",
-		category: "External Integration",
-		params: decl({
-			"lark": t.cue(String.raw`{
+	description: "Send notifications to Email, DingTalk, Slack, Lark or webhook in your workflow.",
+	category: "External Integration",
+	params: decl({
+		"lark": t.cue(String.raw`{
 	// +usage=Specify the the lark url, you can either sepcify it in value or use secretRef
 	url: #NotifyURL
 	// +usage=Specify the message that you want to sent, refer to [Lark messaging](https://open.feishu.cn/document/ukTMukTMukTM/ucTM5YjL3ETO24yNxkjN#8b0f2a1b).
@@ -135,7 +134,7 @@ console.log(define({
 		content: string
 	}
 }`).describe("Please fulfill its url and message if you want to send Lark messages").optional(),
-			"dingding": t.cue(String.raw`{
+		"dingding": t.cue(String.raw`{
 	// +usage=Specify the the dingding url, you can either sepcify it in value or use secretRef
 	url: #NotifyURL
 	// +usage=Specify the message that you want to sent, refer to [dingtalk messaging](https://developers.dingtalk.com/document/robots/custom-robot-access/title-72m-8ag-pqw)
@@ -179,7 +178,7 @@ console.log(define({
 		})
 	}
 }`).describe("Please fulfill its url and message if you want to send DingTalk messages").optional(),
-			"slack": t.cue(String.raw`{
+		"slack": t.cue(String.raw`{
 	// +usage=Specify the the slack url, you can either sepcify it in value or use secretRef
 	url: #NotifyURL
 	// +usage=Specify the message that you want to sent, refer to [slack messaging](https://api.slack.com/reference/messaging/payload)
@@ -196,7 +195,7 @@ console.log(define({
 		mrkdwn?: *true | bool
 	}
 }`).describe("Please fulfill its url and message if you want to send Slack messages").optional(),
-			"email": t.cue(String.raw`{
+		"email": t.cue(String.raw`{
 	// +usage=Specify the email info that you want to send from
 	from: {
 		// +usage=Specify the email address that you want to send from
@@ -225,66 +224,65 @@ console.log(define({
 		body: string
 	}
 }`).describe("Please fulfill its from, to and content if you want to send email").optional(),
-			"timeout": t.cue("#Duration").describe("The timeout of HTTP notifications (Go duration string, e.g. \"30s\", \"2m\", \"500ms\"). Defaults to 3s when omitted; must be greater than 0 and at most the controller's maximum, 60s by default. Invalid values fail when the step runs.").optional(),
-		}),
-		run: {
-			[Let("opts")]: {
-				[If(p.timeout.isSet())]: {
-					timeout: p.timeout,
-				},
+		"timeout": t.cue("#Duration").describe("The timeout of HTTP notifications (Go duration string, e.g. \"30s\", \"2m\", \"500ms\"). Defaults to 3s when omitted; must be greater than 0 and at most the controller's maximum, 60s by default. Invalid values fail when the step runs.").optional(),
+	}),
+	run: {
+		[Let("opts")]: {
+			[If(p.timeout.isSet())]: {
+				timeout: p.timeout,
 			},
-			ding: cue(String.raw`{
+		},
+		ding: cue(String.raw`{
 	if params.dingding.value != _|_ {
 		#PostJSONTo & {#url: params.dingding.value.url, #request: body: json.Marshal(params.dingding.value.message), #opts: opts}
 	}
 }`),
-			lark: cue(String.raw`{
+		lark: cue(String.raw`{
 	if params.lark.value != _|_ {
 		#PostJSONTo & {#url: params.lark.value.url, #request: body: json.Marshal(params.lark.value.message), #opts: opts}
 	}
 }`),
-			slack: cue(String.raw`{
+		slack: cue(String.raw`{
 	if params.slack.value != _|_ {
 		#PostJSONTo & {#url: params.slack.value.url, #request: body: json.Marshal(params.slack.value.message), #opts: opts}
 	}
 }`),
-			email0: {
-				[If(p.email.isSet())]: {
-					[Let("e")]: p.email,
-					[Let("pw")]: cue("e.from.password"),
-					[Let("mail")]: {
-						from: {
-							address: cue("e.from.address"),
-							[If(cue("e.from.alias").isSet())]: {
-								alias: cue("e.from.alias"),
-							},
-							host: cue("e.from.host"),
-							port: cue("e.from.port"),
+		email0: {
+			[If(p.email.isSet())]: {
+				[Let("e")]: p.email,
+				[Let("pw")]: cue("e.from.password"),
+				[Let("mail")]: {
+					from: {
+						address: cue("e.from.address"),
+						[If(cue("e.from.alias").isSet())]: {
+							alias: cue("e.from.alias"),
 						},
-						to: cue("e.to"),
-						content: cue("e.content"),
+						host: cue("e.from.host"),
+						port: cue("e.from.port"),
 					},
-					[If(cue("pw.value").isSet())]: {
-						send: all(cue("email.#SendEmail"), {
-							$params: all(cue("mail"), {
-								from: {
-									password: cue("pw.value"),
-								},
-							}),
+					to: cue("e.to"),
+					content: cue("e.content"),
+				},
+				[If(cue("pw.value").isSet())]: {
+					send: all(cue("email.#SendEmail"), {
+						$params: all(cue("mail"), {
+							from: {
+								password: cue("pw.value"),
+							},
 						}),
-					},
-					[If(and(cue("pw.secretRef").isSet(), not(cue("pw.value").isSet())))]: {
-						secret: all(cue("#SecretString"), {
-							"#ref": cue("pw.secretRef"),
+					}),
+				},
+				[If(and(cue("pw.secretRef").isSet(), not(cue("pw.value").isSet())))]: {
+					secret: all(cue("#SecretString"), {
+						"#ref": cue("pw.secretRef"),
+					}),
+					send: all(cue("email.#SendEmail"), {
+						$params: all(cue("mail"), {
+							from: {
+								password: cue("secret.str"),
+							},
 						}),
-						send: all(cue("email.#SendEmail"), {
-							$params: all(cue("mail"), {
-								from: {
-									password: cue("secret.str"),
-								},
-							}),
-						}),
-					},
+					}),
 				},
 			},
 		},

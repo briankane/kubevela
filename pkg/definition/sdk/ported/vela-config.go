@@ -24,26 +24,24 @@ import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 func VelaConfig() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
-	return sdk.Define(sdk.Def{
-		Kind:    "source",
-		Name:    "vela-config",
-		Imports: []string{"vela/velaconfig"},
-		Spec: sdk.Obj{
-			{"description", "Reads a KubeVela Config: its properties, the ConfigTemplate it satisfies, and references to the Secret and named objects that template produced. Output values are never returned, only their references. A Config marked sensitive is refused."},
-			{"schema", sdk.Obj{
-				{sdk.Doc("properties"), "+sensitive"},
-				{"properties", sdk.Raw("_")},
-				{"template", sdk.Obj{
-					{"name", sdk.Raw("string")},
-					{"namespace?", sdk.Raw("string")},
-				}},
-				{"output", sdk.Obj{
-					{"apiVersion", sdk.Raw("string")},
-					{"kind", sdk.Raw("string")},
-					{"name", sdk.Raw("string")},
-					{"namespace?", sdk.Raw("string")},
-				}},
-				{"outputs", sdk.Raw(`{
+	return sdk.SourceDefinition{
+		Name:        "vela-config",
+		Imports:     []string{"vela/velaconfig"},
+		Description: "Reads a KubeVela Config: its properties, the ConfigTemplate it satisfies, and references to the Secret and named objects that template produced. Output values are never returned, only their references. A Config marked sensitive is refused.",
+		Schema: sdk.Obj{
+			{sdk.Doc("properties"), "+sensitive"},
+			{"properties", sdk.Raw("_")},
+			{"template", sdk.Obj{
+				{"name", sdk.Raw("string")},
+				{"namespace?", sdk.Raw("string")},
+			}},
+			{"output", sdk.Obj{
+				{"apiVersion", sdk.Raw("string")},
+				{"kind", sdk.Raw("string")},
+				{"name", sdk.Raw("string")},
+				{"namespace?", sdk.Raw("string")},
+			}},
+			{"outputs", sdk.Raw(`{
 	[string]: {
 		apiVersion: string
 		kind:       string
@@ -51,34 +49,33 @@ func VelaConfig() ([]byte, error) {
 		namespace?: string
 	}
 }`)},
-			}},
-			{"storage", sdk.Obj{
-				{"storageTTL", "5m"},
-				{"onStaleFailure", "use-stale"},
-			}},
-			{"params", sdk.Decl(sdk.Obj{
-				{"name", sdk.String().Describe("Name of the Config")},
-				{"namespace", sdk.String().Describe("Namespace it lives in. Defaults to vela-system.").Optional()},
-			})},
-			{"run", sdk.Obj{
-				// Which configs a source may read depends on the namespace of the Application it resolves
-				// for, so the resolved value is cached per namespace rather than shared across them.
-				{"_consumerNamespace", ctx.Get("appNamespace")},
-				{"_cfg", sdk.All(sdk.Raw("velaconfig.#Read"), sdk.Obj{
-					{"$params", sdk.Obj{
-						{"name", sdk.P("name")},
-						{sdk.If(sdk.P("namespace").IsSet()), sdk.Obj{
-							{"namespace", sdk.P("namespace")},
-						}},
+		},
+		Storage: sdk.Obj{
+			{"storageTTL", "5m"},
+			{"onStaleFailure", "use-stale"},
+		},
+		Params: sdk.Decl(sdk.Obj{
+			{"name", sdk.String().Describe("Name of the Config")},
+			{"namespace", sdk.String().Describe("Namespace it lives in. Defaults to vela-system.").Optional()},
+		}),
+		Run: sdk.Obj{
+			// Which configs a source may read depends on the namespace of the Application it resolves
+			// for, so the resolved value is cached per namespace rather than shared across them.
+			{"_consumerNamespace", ctx.Get("appNamespace")},
+			{"_cfg", sdk.All(sdk.Raw("velaconfig.#Read"), sdk.Obj{
+				{"$params", sdk.Obj{
+					{"name", sdk.P("name")},
+					{sdk.If(sdk.P("namespace").IsSet()), sdk.Obj{
+						{"namespace", sdk.P("namespace")},
 					}},
-				})},
-				{"output", sdk.Obj{
-					{"properties", sdk.Raw("_cfg.$returns.properties")},
-					{"template", sdk.Raw("_cfg.$returns.template")},
-					{"output", sdk.Raw("_cfg.$returns.output")},
-					{"outputs", sdk.Raw("_cfg.$returns.outputs")},
 				}},
+			})},
+			{"output", sdk.Obj{
+				{"properties", sdk.Raw("_cfg.$returns.properties")},
+				{"template", sdk.Raw("_cfg.$returns.template")},
+				{"output", sdk.Raw("_cfg.$returns.output")},
+				{"outputs", sdk.Raw("_cfg.$returns.outputs")},
 			}},
 		},
-	})
+	}.Publish()
 }

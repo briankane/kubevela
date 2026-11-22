@@ -4,8 +4,7 @@ package ported
 import io.kubevela.definitions.*
 
 /** gateway publishes gateway. */
-fun gateway(): String = define(
-	kind = "trait",
+fun gateway(): String = defineTrait(
 	name = "gateway",
 	imports = listOf("strconv"),
 	helpers = obj(
@@ -41,35 +40,36 @@ fun gateway(): String = define(
 			"description" to "Specify the mapping relationship between the http path and the workload port",
 		)),
 	),
-	spec = obj(
-		"description" to "Enable public web traffic for the component, the ingress API matches K8s v1.20+.",
-		"podDisruptive" to false,
-		"appliesTo" to arr(
-			"deployments.apps",
-			"statefulsets.apps",
-		),
-		"params" to decl(obj(
-			"domain" to rawParam("#Domain"),
-			"http" to rawParam("#HTTP"),
-			"class" to t.string().describe("Specify the class of ingress to use").default("nginx"),
-			"classInSpec" to t.bool().describe("Set ingress class in '.spec.ingressClassName' instead of 'kubernetes.io/ingress.class' annotation.").default(false),
-			"secretName" to t.string().describe("Specify the secret name you want to quote to use tls.").optional(),
-			"gatewayHost" to t.string().describe("Specify the host of the ingress gateway, which is used to generate the endpoints when the host is empty.").optional(),
-			"name" to t.string().describe("Specify a unique name for this gateway, required to support multiple gateway traits on a component").optional(),
-			"pathType" to t.enum("ImplementationSpecific", "Prefix", "Exact").describe("Specify a pathType for the ingress rules, defaults to \"ImplementationSpecific\"").default("ImplementationSpecific"),
-			"annotations" to t.cue("""{
-	[string]: string
-}""").describe("Specify the annotations to be added to the ingress").optional(),
-			"labels" to t.cue("""{
-	[string]: string
-}""").describe("Specify the labels to be added to the ingress").optional(),
-			"existingServiceName" to t.string().describe("If specified, use an existing Service rather than creating one").optional(),
-		)),
+	more = obj(
 		// a name suffixes every object, so several gateways can sit on one component
 		Let("suffix") to cue("[if params.name.value != _|_ {\"-\" + params.name.value}, \"\"][0]"),
 		Let("serviceName") to cue("*params.existingServiceName.value | context.name+suffix"),
 		Let("ingressName") to cue("context.name + suffix"),
-		"outputs" to all(cue("""{
+	),
+	description = "Enable public web traffic for the component, the ingress API matches K8s v1.20+.",
+	podDisruptive = false,
+	appliesTo = arr(
+		"deployments.apps",
+		"statefulsets.apps",
+	),
+	params = decl(obj(
+		"domain" to rawParam("#Domain"),
+		"http" to rawParam("#HTTP"),
+		"class" to t.string().describe("Specify the class of ingress to use").default("nginx"),
+		"classInSpec" to t.bool().describe("Set ingress class in '.spec.ingressClassName' instead of 'kubernetes.io/ingress.class' annotation.").default(false),
+		"secretName" to t.string().describe("Specify the secret name you want to quote to use tls.").optional(),
+		"gatewayHost" to t.string().describe("Specify the host of the ingress gateway, which is used to generate the endpoints when the host is empty.").optional(),
+		"name" to t.string().describe("Specify a unique name for this gateway, required to support multiple gateway traits on a component").optional(),
+		"pathType" to t.enum("ImplementationSpecific", "Prefix", "Exact").describe("Specify a pathType for the ingress rules, defaults to \"ImplementationSpecific\"").default("ImplementationSpecific"),
+		"annotations" to t.cue("""{
+	[string]: string
+}""").describe("Specify the annotations to be added to the ingress").optional(),
+		"labels" to t.cue("""{
+	[string]: string
+}""").describe("Specify the labels to be added to the ingress").optional(),
+		"existingServiceName" to t.string().describe("If specified, use an existing Service rather than creating one").optional(),
+	)),
+	outputs = all(cue("""{
 	("service" + suffix): {
 		when: params.existingServiceName.value == _|_
 		resource: {
@@ -132,18 +132,17 @@ fun gateway(): String = define(
 		}
 	}
 }""")),
-		"status" to obj(
-			Let("ingresses") to cue("[for i in context.outputs if i.kind == \"Ingress\" if i.metadata.name == ingressName {i}]"),
-			Let("lbs") to cue("[for ig in ingresses if ig.status.loadBalancer.ingress != _|_ for lb in ig.status.loadBalancer.ingress {lb}]"),
-			Let("hosts") to cue("[for ig in ingresses if ig.spec.rules != _|_ for r in ig.spec.rules if r.host != _|_ {r.host}]"),
-			"healthy" to cue("len(ingresses) > 0"),
-			"message" to cue("""[
+	status = obj(
+		Let("ingresses") to cue("[for i in context.outputs if i.kind == \"Ingress\" if i.metadata.name == ingressName {i}]"),
+		Let("lbs") to cue("[for ig in ingresses if ig.status.loadBalancer.ingress != _|_ for lb in ig.status.loadBalancer.ingress {lb}]"),
+		Let("hosts") to cue("[for ig in ingresses if ig.spec.rules != _|_ for r in ig.spec.rules if r.host != _|_ {r.host}]"),
+		"healthy" to cue("len(ingresses) > 0"),
+		"message" to cue("""[
 	if len(lbs) == 0 {"No loadBalancer found, visiting by using 'vela port-forward " + context.appName + "'\n"},
 	if lbs[0].ip != _|_ if len(hosts) > 0 {"Visiting URL: \(hosts[0]), IP: \(lbs[0].ip)\n"},
 	if lbs[0].ip != _|_ {"Host not specified, visit the cluster or load balancer in front of the cluster, IP: \(lbs[0].ip)\n"},
 	if len(hosts) > 0 {"Visiting URL: \(hosts[0])\n"},
 	"Host not specified, visit the cluster or load balancer in front of the cluster\n",
 ][0]"""),
-		),
 	),
 )

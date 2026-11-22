@@ -24,8 +24,7 @@ import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 func Podsecuritycontext() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
-	return sdk.Define(sdk.Def{
-		Kind: "trait",
+	return sdk.TraitDefinition{
 		Name: "podsecuritycontext",
 		Helpers: sdk.Obj{
 			// A trait patching the pod template of the common pod-owning workloads, which
@@ -40,27 +39,26 @@ func Podsecuritycontext() ([]byte, error) {
 				{"localhostProfile?", sdk.Raw("string")},
 			}},
 		},
-		Spec: sdk.All(sdk.Raw("PodTrait"), sdk.Obj{
-			{"description", "Adds security context to the pod spec in path 'spec.template.spec.securityContext'."},
-			{"params", sdk.Decl(sdk.Obj{
-				{"appArmorProfile", sdk.CueType("#SecurityProfile").Describe("Specify the AppArmor profile for the pod").Optional()},
-				{"fsGroup", sdk.Int().Optional()},
-				{"runAsGroup", sdk.Int().Optional()},
-				{"runAsUser", sdk.Int().Describe("Specify the UID to run the entrypoint of the container process").Optional()},
-				{"runAsNonRoot", sdk.Bool().Describe("Specify if the container runs as a non-root user").Default(true)},
-				{"seccompProfile", sdk.CueType("#SecurityProfile").Describe("Specify the seccomp profile for the pod").Optional()},
-			})},
-			{"patch", sdk.Obj{
-				{"spec", sdk.Obj{
-					{"template", sdk.Obj{
-						{"spec", sdk.Obj{
-							{"securityContext", sdk.Raw(`{
+		With:        []any{sdk.Raw("PodTrait")},
+		Description: "Adds security context to the pod spec in path 'spec.template.spec.securityContext'.",
+		Params: sdk.Decl(sdk.Obj{
+			{"appArmorProfile", sdk.CueType("#SecurityProfile").Describe("Specify the AppArmor profile for the pod").Optional()},
+			{"fsGroup", sdk.Int().Optional()},
+			{"runAsGroup", sdk.Int().Optional()},
+			{"runAsUser", sdk.Int().Describe("Specify the UID to run the entrypoint of the container process").Optional()},
+			{"runAsNonRoot", sdk.Bool().Describe("Specify if the container runs as a non-root user").Default(true)},
+			{"seccompProfile", sdk.CueType("#SecurityProfile").Describe("Specify the seccomp profile for the pod").Optional()},
+		}),
+		Patch: sdk.Obj{
+			{"spec", sdk.Obj{
+				{"template", sdk.Obj{
+					{"spec", sdk.Obj{
+						{"securityContext", sdk.Raw(`{
 	for k, p in params if p.value != _|_ {(k): p.value}
 }`)},
-						}},
 					}},
 				}},
 			}},
-		}),
-	})
+		},
+	}.Publish()
 }

@@ -7,6 +7,7 @@ from vela_definitions.core import Run, integer, string
 from vela_definitions.k8s import Container, Deployment, DeploymentRef
 from vela_definitions.providers import (BuiltinConditionalWait, BuiltinConditionalWaitParams, KubeApply,
                                         KubeApplyParams)
+from vela_definitions.roles import define_component
 from vela_definitions.schema import ComponentContextRef, Status, WorkflowstepTemplateContextRef
 
 
@@ -33,3 +34,4 @@ string().ref.gt(1)  # type: ignore[misc]  # a string is not compared as a number
 
 step("m", "mistakes", Ps, run)
 component("u", "unhealthy", Ps, lambda p, ctx: Deployment(), DeploymentRef, unhealthy)
+define_component("c", patch={})  # type: ignore[call-arg]  # a component has no patch

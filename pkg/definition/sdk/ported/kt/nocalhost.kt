@@ -4,8 +4,7 @@ package ported
 import io.kubevela.definitions.*
 
 /** nocalhost publishes nocalhost. */
-fun nocalhost(): String = define(
-	kind = "trait",
+fun nocalhost(): String = defineTrait(
 	name = "nocalhost",
 	imports = listOf("encoding/json"),
 	helpers = obj(
@@ -18,49 +17,52 @@ fun nocalhost(): String = define(
 			"ruby" to "nocalhost-docker.pkg.coding.net/nocalhost/dev-images/ruby:latest",
 		),
 	),
-	spec = obj(
-		"description" to "nocalhost develop configuration.",
-		"labels" to obj(
-			"ui-hidden" to "true",
-		),
-		"podDisruptive" to true,
-		"appliesTo" to arr(
-			"deployments.apps",
-			"statefulsets.apps",
-			"daemonsets.apps",
-			"jobs.batch",
-		),
-		"params" to decl(obj(
-			"port" to t.int(),
-			"serviceType" to t.string().default("deployment"),
-			"gitUrl" to t.string().optional(),
-			"image" to t.cue("\"go\" | \"java\" | \"python\" | \"node\" | \"ruby\" | string"),
-			"shell" to t.string().default("bash"),
-			"workDir" to t.string().default("/home/nocalhost-dev"),
-			"storageClass" to t.string().optional(),
-			"command" to t.cue("""{
+	more = obj(
+		Let("servicePort") to p("port"),
+		Let("devImage") to p("image"),
+	),
+	description = "nocalhost develop configuration.",
+	labels = obj(
+		"ui-hidden" to "true",
+	),
+	podDisruptive = true,
+	appliesTo = arr(
+		"deployments.apps",
+		"statefulsets.apps",
+		"daemonsets.apps",
+		"jobs.batch",
+	),
+	params = decl(obj(
+		"port" to t.int(),
+		"serviceType" to t.string().default("deployment"),
+		"gitUrl" to t.string().optional(),
+		"image" to t.cue("\"go\" | \"java\" | \"python\" | \"node\" | \"ruby\" | string"),
+		"shell" to t.string().default("bash"),
+		"workDir" to t.string().default("/home/nocalhost-dev"),
+		"storageClass" to t.string().optional(),
+		"command" to t.cue("""{
 	run: *["sh", "run.sh"] | [...string]
 	debug: *["sh", "debug.sh"] | [...string]
 }"""),
-			"debug" to t.cue("""{
+		"debug" to t.cue("""{
 	remoteDebugPort?: int
 }""").optional(),
-			"hotReload" to t.bool().default(true),
-			"sync" to t.cue("""{
+		"hotReload" to t.bool().default(true),
+		"sync" to t.cue("""{
 	type: *"send" | string
 	filePattern: *["./"] | [...string]
 	ignoreFilePattern: *[".git", ".vscode", ".idea", ".gradle", "build"] | [...string]
 }"""),
-			"env" to t.cue("""[...{
+		"env" to t.cue("""[...{
 	name:  string
 	value: string
 }]""").optional(),
-			"portForward" to t.list(t.string()).optional(),
-			"persistentVolumeDirs" to t.cue("""[...{
+		"portForward" to t.list(t.string()).optional(),
+		"persistentVolumeDirs" to t.cue("""[...{
 	path:     string
 	capacity: string
 }]""").optional(),
-			"resources" to t.cue("""{
+		"resources" to t.cue("""{
 	limits: {
 		memory: *"2Gi" | string
 		cpu:    *"2" | string
@@ -70,39 +72,37 @@ fun nocalhost(): String = define(
 		cpu:    *"0.5" | string
 	}
 }"""),
-		)),
-		Let("servicePort") to p("port"),
-		Let("devImage") to p("image"),
-		"outputs" to obj(
-			"nocalhostService" to obj(
-				"resource" to obj(
-					"apiVersion" to "v1",
-					"kind" to "Service",
-					"metadata" to obj(
-						"name" to ctx["name"],
+	)),
+	outputs = obj(
+		"nocalhostService" to obj(
+			"resource" to obj(
+				"apiVersion" to "v1",
+				"kind" to "Service",
+				"metadata" to obj(
+					"name" to ctx["name"],
+				),
+				"spec" to obj(
+					"selector" to obj(
+						"app.oam.dev/component" to ctx["name"],
 					),
-					"spec" to obj(
-						"selector" to obj(
-							"app.oam.dev/component" to ctx["name"],
+					"ports" to arr(
+						obj(
+							"port" to cue("servicePort"),
+							"targetPort" to cue("servicePort"),
 						),
-						"ports" to arr(
-							obj(
-								"port" to cue("servicePort"),
-								"targetPort" to cue("servicePort"),
-							),
-						),
-						"type" to "ClusterIP",
 					),
+					"type" to "ClusterIP",
 				),
 			),
 		),
-		// json.Marshal keeps field order, and a parameter's value arrives in its own order, so each object is spelled out.
-		"patch" to obj(
-			"metadata" to obj(
-				"annotations" to obj(
-					"dev.nocalhost/application-name" to ctx["appName"],
-					"dev.nocalhost/application-namespace" to ctx["namespace"],
-					"dev.nocalhost" to cue("""json.Marshal({
+	),
+	// json.Marshal keeps field order, and a parameter's value arrives in its own order, so each object is spelled out.
+	patch = obj(
+		"metadata" to obj(
+			"annotations" to obj(
+				"dev.nocalhost/application-name" to ctx["appName"],
+				"dev.nocalhost/application-namespace" to ctx["namespace"],
+				"dev.nocalhost" to cue("""json.Marshal({
 	name:        context.name
 	serviceType: params.serviceType.value
 	containers: [{
@@ -156,7 +156,6 @@ fun nocalhost(): String = define(
 		}
 	}]
 })"""),
-				),
 			),
 		),
 	),

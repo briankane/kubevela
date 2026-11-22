@@ -4,8 +4,7 @@ package ported
 import io.kubevela.definitions.*
 
 /** deleteConfig publishes delete-config. */
-fun deleteConfig(): String = define(
-	kind = "workflow-step",
+fun deleteConfig(): String = defineWorkflowStep(
 	name = "delete-config",
 	imports = listOf("vela/config"),
 	helpers = obj(
@@ -38,15 +37,14 @@ fun deleteConfig(): String = define(
 			"category" to "Config Management",
 		)),
 	),
-	spec = all(cue("ConfigStep"), obj(
-		"description" to "Delete a config: the Config, and with it its Secret and outputs, or the legacy Secret and its outputs",
-		"params" to cue("#ConfigParams"),
-		"run" to obj(
-			"deploy" to all(cue("config.#DeleteConfig"), obj(
-				"\$params" to all(cue("#ConfigRef"), obj(
-					"#params" to cue("params"),
-				)),
+	with = listOf(cue("ConfigStep")),
+	description = "Delete a config: the Config, and with it its Secret and outputs, or the legacy Secret and its outputs",
+	params = cue("#ConfigParams"),
+	run = obj(
+		"deploy" to all(cue("config.#DeleteConfig"), obj(
+			"\$params" to all(cue("#ConfigRef"), obj(
+				"#params" to cue("params"),
 			)),
-		),
-	)),
+		)),
+	),
 )

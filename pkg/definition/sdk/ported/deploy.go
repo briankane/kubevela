@@ -24,8 +24,7 @@ import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 func Deploy() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
-	return sdk.Define(sdk.Def{
-		Kind:    "workflow-step",
+	return sdk.WorkflowStepDefinition{
 		Name:    "deploy",
 		Imports: []string{"vela/builtin", "vela/multicluster"},
 		Helpers: sdk.Obj{
@@ -35,26 +34,25 @@ func Deploy() ([]byte, error) {
 				{"scope", "Application"},
 			})},
 		},
-		Spec: sdk.All(sdk.Raw("DeliveryStep"), sdk.Obj{
-			{"description", "A powerful and unified deploy step for components multi-cluster delivery with policies."},
-			{"params", sdk.Decl(sdk.Obj{
-				{"auto", sdk.Bool().Describe("If set to false, the workflow will suspend automatically before this step, default to be true.").Default(true)},
-				{"policies", sdk.ListOf(sdk.String()).Describe("Declare the policies that used for this deployment. If not specified, the components will be deployed to the hub cluster.").DefaultCue("[]")},
-				{"parallelism", sdk.Int().Describe("Maximum number of concurrent delivered components.").Default(5)},
-				{"ignoreTerraformComponent", sdk.Bool().Describe("If set false, this step will apply the components with the terraform workload.").Default(true)},
-			})},
-			{"run", sdk.Obj{
-				{sdk.If(sdk.Eq(sdk.P("auto"), false)), sdk.Obj{
-					{"suspend", sdk.Call(sdk.BuiltinSuspend, sdk.BuiltinSuspendParams{
-						Message: sdk.As[string](sdk.Raw("\"Waiting approval to the deploy step \\\"\\(context.stepName)\\\"\"")),
-					})},
-				}},
-				{"deploy", sdk.Call(sdk.MulticlusterDeploy, sdk.MulticlusterDeployParams{
-					Policies:                 sdk.As[[]string](sdk.P("policies")),
-					Parallelism:              sdk.As[int](sdk.P("parallelism")),
-					IgnoreTerraformComponent: sdk.As[bool](sdk.P("ignoreTerraformComponent")),
+		With:        []any{sdk.Raw("DeliveryStep")},
+		Description: "A powerful and unified deploy step for components multi-cluster delivery with policies.",
+		Params: sdk.Decl(sdk.Obj{
+			{"auto", sdk.Bool().Describe("If set to false, the workflow will suspend automatically before this step, default to be true.").Default(true)},
+			{"policies", sdk.ListOf(sdk.String()).Describe("Declare the policies that used for this deployment. If not specified, the components will be deployed to the hub cluster.").DefaultCue("[]")},
+			{"parallelism", sdk.Int().Describe("Maximum number of concurrent delivered components.").Default(5)},
+			{"ignoreTerraformComponent", sdk.Bool().Describe("If set false, this step will apply the components with the terraform workload.").Default(true)},
+		}),
+		Run: sdk.Obj{
+			{sdk.If(sdk.Eq(sdk.P("auto"), false)), sdk.Obj{
+				{"suspend", sdk.Call(sdk.BuiltinSuspend, sdk.BuiltinSuspendParams{
+					Message: sdk.As[string](sdk.Raw("\"Waiting approval to the deploy step \\\"\\(context.stepName)\\\"\"")),
 				})},
 			}},
-		}),
-	})
+			{"deploy", sdk.Call(sdk.MulticlusterDeploy, sdk.MulticlusterDeployParams{
+				Policies:                 sdk.As[[]string](sdk.P("policies")),
+				Parallelism:              sdk.As[int](sdk.P("parallelism")),
+				IgnoreTerraformComponent: sdk.As[bool](sdk.P("ignoreTerraformComponent")),
+			})},
+		},
+	}.Publish()
 }

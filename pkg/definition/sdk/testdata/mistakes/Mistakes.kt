@@ -38,4 +38,5 @@ fun mistakes(ctx: WorkflowstepTemplateContextRef, out: DeploymentRef) {
     Ps.image.gt(1) // mistake: a string is not compared as a number
     call(KubeApply, KubeDeleteParams()) // mistake: the params of another function
     Container(imag = Ps.image) // mistake: no field imag
+    defineComponent(name = "c", patch = obj()) // mistake: a component has no patch
 }

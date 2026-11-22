@@ -4,8 +4,7 @@ package ported
 import io.kubevela.definitions.*
 
 /** resourceUpdate publishes resource-update. */
-fun resourceUpdate(): String = define(
-	kind = "policy",
+fun resourceUpdate(): String = definePolicy(
 	name = "resource-update",
 	helpers = obj(
 		// #RuleSelector picks the resources a rule of the resource policies applies to.
@@ -24,10 +23,9 @@ fun resourceUpdate(): String = define(
 			"resourceNames?" to cue("[...string]"),
 		),
 	),
-	spec = obj(
-		"description" to "Configure the update strategy for selected resources.",
-		"params" to decl(obj(
-			"rules" to t.cue("""[...{
+	description = "Configure the update strategy for selected resources.",
+	params = decl(obj(
+		"rules" to t.cue("""[...{
 	// +usage=Specify how to select the targets of the rule
 	selector: #RuleSelector
 	// +usage=The update strategy for the target resources
@@ -38,6 +36,5 @@ fun resourceUpdate(): String = define(
 		recreateFields?: [...string]
 	}
 }]""").describe("Specify the list of rules to control resource update strategy at resource level.").optional(),
-		)),
-	),
+	)),
 )

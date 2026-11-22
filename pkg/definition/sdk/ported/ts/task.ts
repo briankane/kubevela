@@ -1,11 +1,11 @@
 // task, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, define, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
+import { defineComponent } from "../../ts/roles";
 
 const p = paramRefs();
 const ctx = context();
 
-console.log(define({
-	kind: "component",
+console.log(defineComponent({
 	name: "task",
 	helpers: {
 		"#HealthProbe": {
@@ -42,22 +42,21 @@ console.log(define({
 			failureThreshold: cue("*3 | int"),
 		},
 	},
-	spec: {
-		description: "Describes jobs that run code or a script to completion.",
-		params: decl({
-			"labels": t.cue(String.raw`{
+	description: "Describes jobs that run code or a script to completion.",
+	params: decl({
+		"labels": t.cue(String.raw`{
 	[string]: string
 }`).describe("Specify the labels in the workload").optional(),
-			"annotations": t.cue(String.raw`{
+		"annotations": t.cue(String.raw`{
 	[string]: string
 }`).describe("Specify the annotations in the workload").optional(),
-			"count": t.int().describe("Specify number of tasks to run in parallel").default(1).short("c"),
-			"image": t.string().describe("Which image would you like to use for your service").short("i"),
-			"imagePullPolicy": t.enum("Always", "Never", "IfNotPresent").describe("Specify image pull policy for your service").optional(),
-			"imagePullSecrets": t.list(t.string()).describe("Specify image pull secrets for your service").optional(),
-			"restart": t.string().describe("Define the job restart policy, the value can only be Never or OnFailure. By default, it's Never.").default("Never"),
-			"cmd": t.list(t.string()).describe("Commands to run in the container").optional(),
-			"env": t.cue(String.raw`[...{
+		"count": t.int().describe("Specify number of tasks to run in parallel").default(1).short("c"),
+		"image": t.string().describe("Which image would you like to use for your service").short("i"),
+		"imagePullPolicy": t.enum("Always", "Never", "IfNotPresent").describe("Specify image pull policy for your service").optional(),
+		"imagePullSecrets": t.list(t.string()).describe("Specify image pull secrets for your service").optional(),
+		"restart": t.string().describe("Define the job restart policy, the value can only be Never or OnFailure. By default, it's Never.").default("Never"),
+		"cmd": t.list(t.string()).describe("Commands to run in the container").optional(),
+		"env": t.cue(String.raw`[...{
 	// +usage=Environment variable name
 	name: string
 	// +usage=The value of the environment variable
@@ -80,9 +79,9 @@ console.log(define({
 		}
 	}
 }]`).describe("Define arguments by using environment variables").optional(),
-			"cpu": t.string().describe("Number of CPU units for the service, like `0.5` (0.5 CPU core), `1` (1 CPU core)").optional(),
-			"memory": t.string().describe("Specifies the attributes of the memory resource required for the container.").optional(),
-			"volumes": t.cue(String.raw`[...{
+		"cpu": t.string().describe("Number of CPU units for the service, like `0.5` (0.5 CPU core), `1` (1 CPU core)").optional(),
+		"memory": t.string().describe("Specifies the attributes of the memory resource required for the container.").optional(),
+		"volumes": t.cue(String.raw`[...{
 	name:      string
 	mountPath: string
 	// +usage=Specify volume type, options: "pvc","configMap","secret","emptyDir", default to emptyDir
@@ -112,139 +111,138 @@ console.log(define({
 		medium: *"" | "Memory"
 	}
 }]`).describe("Declare volumes and volumeMounts").optional(),
-			"livenessProbe": t.cue("#HealthProbe").describe("Instructions for assessing whether the container is alive.").optional(),
-			"readinessProbe": t.cue("#HealthProbe").describe("Instructions for assessing whether the container is in a suitable state to serve traffic.").optional(),
-		}),
-		// Healthy once every parallel pod has succeeded.
-		status: {
-			[Let("st")]: ctx.output.status,
-			[Let("active")]: cue("[if st.active != _|_ {st.active}, 0][0]"),
-			[Let("failed")]: cue("[if st.failed != _|_ {st.failed}, 0][0]"),
-			[Let("succeeded")]: cue("[if st.succeeded != _|_ {st.succeeded}, 0][0]"),
-			healthy: eq(cue("succeeded"), ctx.output.spec.parallelism),
-			message: cue("\"Active/Failed/Succeeded:\\(active)/\\(failed)/\\(succeeded)\""),
+		"livenessProbe": t.cue("#HealthProbe").describe("Instructions for assessing whether the container is alive.").optional(),
+		"readinessProbe": t.cue("#HealthProbe").describe("Instructions for assessing whether the container is in a suitable state to serve traffic.").optional(),
+	}),
+	// Healthy once every parallel pod has succeeded.
+	status: {
+		[Let("st")]: ctx.output.status,
+		[Let("active")]: cue("[if st.active != _|_ {st.active}, 0][0]"),
+		[Let("failed")]: cue("[if st.failed != _|_ {st.failed}, 0][0]"),
+		[Let("succeeded")]: cue("[if st.succeeded != _|_ {st.succeeded}, 0][0]"),
+		healthy: eq(cue("succeeded"), ctx.output.spec.parallelism),
+		message: cue("\"Active/Failed/Succeeded:\\(active)/\\(failed)/\\(succeeded)\""),
+	},
+	workload: {
+		definition: {
+			apiVersion: "batch/v1",
+			kind: "Job",
 		},
-		workload: {
-			definition: {
-				apiVersion: "batch/v1",
-				kind: "Job",
+		type: "jobs.batch",
+		resource: {
+			apiVersion: "batch/v1",
+			kind: "Job",
+			metadata: {
+				name: cue("\"\\(context.appName)-\\(context.name)\""),
 			},
-			type: "jobs.batch",
-			resource: {
-				apiVersion: "batch/v1",
-				kind: "Job",
-				metadata: {
-					name: cue("\"\\(context.appName)-\\(context.name)\""),
-				},
-				spec: {
-					parallelism: p.count,
-					completions: p.count,
-					template: {
-						metadata: {
-							labels: cue(String.raw`{
+			spec: {
+				parallelism: p.count,
+				completions: p.count,
+				template: {
+					metadata: {
+						labels: cue(String.raw`{
 	if params.labels.value != _|_ {
 		params.labels.value
 	}
 	"app.oam.dev/name":      context.appName
 	"app.oam.dev/component": context.name
 }`),
-							[If(p.annotations.isSet())]: {
-								annotations: p.annotations,
-							},
+						[If(p.annotations.isSet())]: {
+							annotations: p.annotations,
 						},
-						spec: {
-							restartPolicy: p.restart,
-							containers: [
-								{
-									name: ctx.name,
-									image: p.image,
-									[If(p.imagePullPolicy.isSet())]: {
-										imagePullPolicy: p.imagePullPolicy,
-									},
-									[If(p.cmd.isSet())]: {
-										command: p.cmd,
-									},
-									[If(p.env.isSet())]: {
-										env: p.env,
-									},
-									[If(p.cpu.isSet())]: {
-										resources: {
-											limits: {
-												cpu: p.cpu,
-											},
-											requests: {
-												cpu: p.cpu,
-											},
+					},
+					spec: {
+						restartPolicy: p.restart,
+						containers: [
+							{
+								name: ctx.name,
+								image: p.image,
+								[If(p.imagePullPolicy.isSet())]: {
+									imagePullPolicy: p.imagePullPolicy,
+								},
+								[If(p.cmd.isSet())]: {
+									command: p.cmd,
+								},
+								[If(p.env.isSet())]: {
+									env: p.env,
+								},
+								[If(p.cpu.isSet())]: {
+									resources: {
+										limits: {
+											cpu: p.cpu,
 										},
-									},
-									[If(p.memory.isSet())]: {
-										resources: {
-											limits: {
-												memory: p.memory,
-											},
-											requests: {
-												memory: p.memory,
-											},
+										requests: {
+											cpu: p.cpu,
 										},
-									},
-									[If(p.livenessProbe.isSet())]: {
-										livenessProbe: p.livenessProbe,
-									},
-									[If(p.readinessProbe.isSet())]: {
-										readinessProbe: p.readinessProbe,
-									},
-									[If(p.volumes.isSet())]: {
-										volumeMounts: [
-											each(For("v", p.volumes), {
-												mountPath: cue("v.mountPath"),
-												name: cue("v.name"),
-											}),
-										],
 									},
 								},
+								[If(p.memory.isSet())]: {
+									resources: {
+										limits: {
+											memory: p.memory,
+										},
+										requests: {
+											memory: p.memory,
+										},
+									},
+								},
+								[If(p.livenessProbe.isSet())]: {
+									livenessProbe: p.livenessProbe,
+								},
+								[If(p.readinessProbe.isSet())]: {
+									readinessProbe: p.readinessProbe,
+								},
+								[If(p.volumes.isSet())]: {
+									volumeMounts: [
+										each(For("v", p.volumes), {
+											mountPath: cue("v.mountPath"),
+											name: cue("v.name"),
+										}),
+									],
+								},
+							},
+						],
+						[If(p.volumes.isSet())]: {
+							volumes: [
+								each(For("v", p.volumes), {
+									name: cue("v.name"),
+									[If(eq(cue("v.type"), "pvc"))]: {
+										persistentVolumeClaim: {
+											claimName: cue("v.claimName"),
+										},
+									},
+									[If(eq(cue("v.type"), "configMap"))]: {
+										configMap: {
+											defaultMode: cue("v.defaultMode"),
+											name: cue("v.cmName"),
+											[If(cue("v.items").isSet())]: {
+												items: cue("v.items"),
+											},
+										},
+									},
+									[If(eq(cue("v.type"), "secret"))]: {
+										secret: {
+											defaultMode: cue("v.defaultMode"),
+											secretName: cue("v.secretName"),
+											[If(cue("v.items").isSet())]: {
+												items: cue("v.items"),
+											},
+										},
+									},
+									[If(eq(cue("v.type"), "emptyDir"))]: {
+										emptyDir: {
+											medium: cue("v.medium"),
+										},
+									},
+								}),
 							],
-							[If(p.volumes.isSet())]: {
-								volumes: [
-									each(For("v", p.volumes), {
-										name: cue("v.name"),
-										[If(eq(cue("v.type"), "pvc"))]: {
-											persistentVolumeClaim: {
-												claimName: cue("v.claimName"),
-											},
-										},
-										[If(eq(cue("v.type"), "configMap"))]: {
-											configMap: {
-												defaultMode: cue("v.defaultMode"),
-												name: cue("v.cmName"),
-												[If(cue("v.items").isSet())]: {
-													items: cue("v.items"),
-												},
-											},
-										},
-										[If(eq(cue("v.type"), "secret"))]: {
-											secret: {
-												defaultMode: cue("v.defaultMode"),
-												secretName: cue("v.secretName"),
-												[If(cue("v.items").isSet())]: {
-													items: cue("v.items"),
-												},
-											},
-										},
-										[If(eq(cue("v.type"), "emptyDir"))]: {
-											emptyDir: {
-												medium: cue("v.medium"),
-											},
-										},
-									}),
-								],
-							},
-							[If(p.imagePullSecrets.isSet())]: {
-								imagePullSecrets: [
-									each(For("v", p.imagePullSecrets), {
-										name: cue("v"),
-									}),
-								],
-							},
+						},
+						[If(p.imagePullSecrets.isSet())]: {
+							imagePullSecrets: [
+								each(For("v", p.imagePullSecrets), {
+									name: cue("v"),
+								}),
+							],
 						},
 					},
 				},

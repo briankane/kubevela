@@ -4,8 +4,7 @@ package ported
 import io.kubevela.definitions.*
 
 /** task publishes task. */
-fun task(): String = define(
-	kind = "component",
+fun task(): String = defineComponent(
 	name = "task",
 	helpers = obj(
 		"#HealthProbe" to obj(
@@ -42,22 +41,21 @@ fun task(): String = define(
 			"failureThreshold" to cue("*3 | int"),
 		),
 	),
-	spec = obj(
-		"description" to "Describes jobs that run code or a script to completion.",
-		"params" to decl(obj(
-			"labels" to t.cue("""{
+	description = "Describes jobs that run code or a script to completion.",
+	params = decl(obj(
+		"labels" to t.cue("""{
 	[string]: string
 }""").describe("Specify the labels in the workload").optional(),
-			"annotations" to t.cue("""{
+		"annotations" to t.cue("""{
 	[string]: string
 }""").describe("Specify the annotations in the workload").optional(),
-			"count" to t.int().describe("Specify number of tasks to run in parallel").default(1).short("c"),
-			"image" to t.string().describe("Which image would you like to use for your service").short("i"),
-			"imagePullPolicy" to t.enum("Always", "Never", "IfNotPresent").describe("Specify image pull policy for your service").optional(),
-			"imagePullSecrets" to t.list(t.string()).describe("Specify image pull secrets for your service").optional(),
-			"restart" to t.string().describe("Define the job restart policy, the value can only be Never or OnFailure. By default, it's Never.").default("Never"),
-			"cmd" to t.list(t.string()).describe("Commands to run in the container").optional(),
-			"env" to t.cue("""[...{
+		"count" to t.int().describe("Specify number of tasks to run in parallel").default(1).short("c"),
+		"image" to t.string().describe("Which image would you like to use for your service").short("i"),
+		"imagePullPolicy" to t.enum("Always", "Never", "IfNotPresent").describe("Specify image pull policy for your service").optional(),
+		"imagePullSecrets" to t.list(t.string()).describe("Specify image pull secrets for your service").optional(),
+		"restart" to t.string().describe("Define the job restart policy, the value can only be Never or OnFailure. By default, it's Never.").default("Never"),
+		"cmd" to t.list(t.string()).describe("Commands to run in the container").optional(),
+		"env" to t.cue("""[...{
 	// +usage=Environment variable name
 	name: string
 	// +usage=The value of the environment variable
@@ -80,9 +78,9 @@ fun task(): String = define(
 		}
 	}
 }]""").describe("Define arguments by using environment variables").optional(),
-			"cpu" to t.string().describe("Number of CPU units for the service, like `0.5` (0.5 CPU core), `1` (1 CPU core)").optional(),
-			"memory" to t.string().describe("Specifies the attributes of the memory resource required for the container.").optional(),
-			"volumes" to t.cue("""[...{
+		"cpu" to t.string().describe("Number of CPU units for the service, like `0.5` (0.5 CPU core), `1` (1 CPU core)").optional(),
+		"memory" to t.string().describe("Specifies the attributes of the memory resource required for the container.").optional(),
+		"volumes" to t.cue("""[...{
 	name:      string
 	mountPath: string
 	// +usage=Specify volume type, options: "pvc","configMap","secret","emptyDir", default to emptyDir
@@ -112,138 +110,137 @@ fun task(): String = define(
 		medium: *"" | "Memory"
 	}
 }]""").describe("Declare volumes and volumeMounts").optional(),
-			"livenessProbe" to t.cue("#HealthProbe").describe("Instructions for assessing whether the container is alive.").optional(),
-			"readinessProbe" to t.cue("#HealthProbe").describe("Instructions for assessing whether the container is in a suitable state to serve traffic.").optional(),
-		)),
-		// Healthy once every parallel pod has succeeded.
-		"status" to obj(
-			Let("st") to ctx["output"]["status"],
-			Let("active") to cue("[if st.active != _|_ {st.active}, 0][0]"),
-			Let("failed") to cue("[if st.failed != _|_ {st.failed}, 0][0]"),
-			Let("succeeded") to cue("[if st.succeeded != _|_ {st.succeeded}, 0][0]"),
-			"healthy" to eq(cue("succeeded"), ctx["output"]["spec"]["parallelism"]),
-			"message" to cue("\"Active/Failed/Succeeded:\\(active)/\\(failed)/\\(succeeded)\""),
+		"livenessProbe" to t.cue("#HealthProbe").describe("Instructions for assessing whether the container is alive.").optional(),
+		"readinessProbe" to t.cue("#HealthProbe").describe("Instructions for assessing whether the container is in a suitable state to serve traffic.").optional(),
+	)),
+	// Healthy once every parallel pod has succeeded.
+	status = obj(
+		Let("st") to ctx["output"]["status"],
+		Let("active") to cue("[if st.active != _|_ {st.active}, 0][0]"),
+		Let("failed") to cue("[if st.failed != _|_ {st.failed}, 0][0]"),
+		Let("succeeded") to cue("[if st.succeeded != _|_ {st.succeeded}, 0][0]"),
+		"healthy" to eq(cue("succeeded"), ctx["output"]["spec"]["parallelism"]),
+		"message" to cue("\"Active/Failed/Succeeded:\\(active)/\\(failed)/\\(succeeded)\""),
+	),
+	workload = obj(
+		"definition" to obj(
+			"apiVersion" to "batch/v1",
+			"kind" to "Job",
 		),
-		"workload" to obj(
-			"definition" to obj(
-				"apiVersion" to "batch/v1",
-				"kind" to "Job",
+		"type" to "jobs.batch",
+		"resource" to obj(
+			"apiVersion" to "batch/v1",
+			"kind" to "Job",
+			"metadata" to obj(
+				"name" to cue("\"\\(context.appName)-\\(context.name)\""),
 			),
-			"type" to "jobs.batch",
-			"resource" to obj(
-				"apiVersion" to "batch/v1",
-				"kind" to "Job",
-				"metadata" to obj(
-					"name" to cue("\"\\(context.appName)-\\(context.name)\""),
-				),
-				"spec" to obj(
-					"parallelism" to p("count"),
-					"completions" to p("count"),
-					"template" to obj(
-						"metadata" to obj(
-							"labels" to cue("""{
+			"spec" to obj(
+				"parallelism" to p("count"),
+				"completions" to p("count"),
+				"template" to obj(
+					"metadata" to obj(
+						"labels" to cue("""{
 	if params.labels.value != _|_ {
 		params.labels.value
 	}
 	"app.oam.dev/name":      context.appName
 	"app.oam.dev/component": context.name
 }"""),
-							If(p("annotations").isSet()) to obj(
-								"annotations" to p("annotations"),
+						If(p("annotations").isSet()) to obj(
+							"annotations" to p("annotations"),
+						),
+					),
+					"spec" to obj(
+						"restartPolicy" to p("restart"),
+						"containers" to arr(
+							obj(
+								"name" to ctx["name"],
+								"image" to p("image"),
+								If(p("imagePullPolicy").isSet()) to obj(
+									"imagePullPolicy" to p("imagePullPolicy"),
+								),
+								If(p("cmd").isSet()) to obj(
+									"command" to p("cmd"),
+								),
+								If(p("env").isSet()) to obj(
+									"env" to p("env"),
+								),
+								If(p("cpu").isSet()) to obj(
+									"resources" to obj(
+										"limits" to obj(
+											"cpu" to p("cpu"),
+										),
+										"requests" to obj(
+											"cpu" to p("cpu"),
+										),
+									),
+								),
+								If(p("memory").isSet()) to obj(
+									"resources" to obj(
+										"limits" to obj(
+											"memory" to p("memory"),
+										),
+										"requests" to obj(
+											"memory" to p("memory"),
+										),
+									),
+								),
+								If(p("livenessProbe").isSet()) to obj(
+									"livenessProbe" to p("livenessProbe"),
+								),
+								If(p("readinessProbe").isSet()) to obj(
+									"readinessProbe" to p("readinessProbe"),
+								),
+								If(p("volumes").isSet()) to obj(
+									"volumeMounts" to arr(
+										each(For("v", p("volumes")), obj(
+											"mountPath" to cue("v.mountPath"),
+											"name" to cue("v.name"),
+										)),
+									),
+								),
 							),
 						),
-						"spec" to obj(
-							"restartPolicy" to p("restart"),
-							"containers" to arr(
-								obj(
-									"name" to ctx["name"],
-									"image" to p("image"),
-									If(p("imagePullPolicy").isSet()) to obj(
-										"imagePullPolicy" to p("imagePullPolicy"),
+						If(p("volumes").isSet()) to obj(
+							"volumes" to arr(
+								each(For("v", p("volumes")), obj(
+									"name" to cue("v.name"),
+									If(eq(cue("v.type"), "pvc")) to obj(
+										"persistentVolumeClaim" to obj(
+											"claimName" to cue("v.claimName"),
+										),
 									),
-									If(p("cmd").isSet()) to obj(
-										"command" to p("cmd"),
-									),
-									If(p("env").isSet()) to obj(
-										"env" to p("env"),
-									),
-									If(p("cpu").isSet()) to obj(
-										"resources" to obj(
-											"limits" to obj(
-												"cpu" to p("cpu"),
-											),
-											"requests" to obj(
-												"cpu" to p("cpu"),
+									If(eq(cue("v.type"), "configMap")) to obj(
+										"configMap" to obj(
+											"defaultMode" to cue("v.defaultMode"),
+											"name" to cue("v.cmName"),
+											If(cue("v.items").isSet()) to obj(
+												"items" to cue("v.items"),
 											),
 										),
 									),
-									If(p("memory").isSet()) to obj(
-										"resources" to obj(
-											"limits" to obj(
-												"memory" to p("memory"),
-											),
-											"requests" to obj(
-												"memory" to p("memory"),
+									If(eq(cue("v.type"), "secret")) to obj(
+										"secret" to obj(
+											"defaultMode" to cue("v.defaultMode"),
+											"secretName" to cue("v.secretName"),
+											If(cue("v.items").isSet()) to obj(
+												"items" to cue("v.items"),
 											),
 										),
 									),
-									If(p("livenessProbe").isSet()) to obj(
-										"livenessProbe" to p("livenessProbe"),
-									),
-									If(p("readinessProbe").isSet()) to obj(
-										"readinessProbe" to p("readinessProbe"),
-									),
-									If(p("volumes").isSet()) to obj(
-										"volumeMounts" to arr(
-											each(For("v", p("volumes")), obj(
-												"mountPath" to cue("v.mountPath"),
-												"name" to cue("v.name"),
-											)),
+									If(eq(cue("v.type"), "emptyDir")) to obj(
+										"emptyDir" to obj(
+											"medium" to cue("v.medium"),
 										),
 									),
-								),
+								)),
 							),
-							If(p("volumes").isSet()) to obj(
-								"volumes" to arr(
-									each(For("v", p("volumes")), obj(
-										"name" to cue("v.name"),
-										If(eq(cue("v.type"), "pvc")) to obj(
-											"persistentVolumeClaim" to obj(
-												"claimName" to cue("v.claimName"),
-											),
-										),
-										If(eq(cue("v.type"), "configMap")) to obj(
-											"configMap" to obj(
-												"defaultMode" to cue("v.defaultMode"),
-												"name" to cue("v.cmName"),
-												If(cue("v.items").isSet()) to obj(
-													"items" to cue("v.items"),
-												),
-											),
-										),
-										If(eq(cue("v.type"), "secret")) to obj(
-											"secret" to obj(
-												"defaultMode" to cue("v.defaultMode"),
-												"secretName" to cue("v.secretName"),
-												If(cue("v.items").isSet()) to obj(
-													"items" to cue("v.items"),
-												),
-											),
-										),
-										If(eq(cue("v.type"), "emptyDir")) to obj(
-											"emptyDir" to obj(
-												"medium" to cue("v.medium"),
-											),
-										),
-									)),
-								),
-							),
-							If(p("imagePullSecrets").isSet()) to obj(
-								"imagePullSecrets" to arr(
-									each(For("v", p("imagePullSecrets")), obj(
-										"name" to cue("v"),
-									)),
-								),
+						),
+						If(p("imagePullSecrets").isSet()) to obj(
+							"imagePullSecrets" to arr(
+								each(For("v", p("imagePullSecrets")), obj(
+									"name" to cue("v"),
+								)),
 							),
 						),
 					),

@@ -1,12 +1,12 @@
 // list-config, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, define, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
+import { defineWorkflowStep } from "../../ts/roles";
 import { config } from "../../ts/providers";
 
 const p = paramRefs();
 const ctx = context();
 
-console.log(define({
-	kind: "workflow-step",
+console.log(defineWorkflowStep({
 	name: "list-config",
 	imports: ["vela/config"],
 	helpers: {
@@ -22,17 +22,16 @@ console.log(define({
 			category: "Config Management",
 		}),
 	},
-	spec: all(cue("ConfigStep"), {
-		description: "List the configs of a template, Config-backed and legacy, each once",
-		params: decl({
-			"template": t.string().describe("Specify the template of the config."),
-			"namespace": rawParam("#ConfigNamespace"),
-		}),
-		run: {
-			output: call(config.ListConfig, {
-				template: p.template,
-				namespace: p.namespace,
-			}),
-		},
+	with: [cue("ConfigStep")],
+	description: "List the configs of a template, Config-backed and legacy, each once",
+	params: decl({
+		"template": t.string().describe("Specify the template of the config."),
+		"namespace": rawParam("#ConfigNamespace"),
 	}),
+	run: {
+		output: call(config.ListConfig, {
+			template: p.template,
+			namespace: p.namespace,
+		}),
+	},
 }));

@@ -1,11 +1,11 @@
 // shared-resource, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, define, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
+import { definePolicy } from "../../ts/roles";
 
 const p = paramRefs();
 const ctx = context();
 
-console.log(define({
-	kind: "policy",
+console.log(definePolicy({
 	name: "shared-resource",
 	helpers: {
 		// #RuleSelector picks the resources a rule of the resource policies applies to.
@@ -37,12 +37,11 @@ console.log(define({
 			},
 		}),
 	},
-	spec: all(cue("SelectorRules"), {
-		description: "Configure the resources to be sharable across applications.",
-		params: decl({
-			"rules": rawParam(String.raw`{
+	with: [cue("SelectorRules")],
+	description: "Configure the resources to be sharable across applications.",
+	params: decl({
+		"rules": rawParam(String.raw`{
 	description: "Specify the list of rules to control shared-resource strategy at resource level.\nThe selected resource will be sharable across applications. (That means multiple applications\ncan all read it without conflict, but only the first one can write it)"
 }`),
-		}),
 	}),
 }));

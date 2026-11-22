@@ -24,22 +24,19 @@ import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 func Topology() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
-	return sdk.Define(sdk.Def{
-		Kind: "policy",
-		Name: "topology",
-		Spec: sdk.Obj{
-			{"description", "Describe the destination where components should be deployed to."},
-			{"params", sdk.Decl(sdk.Obj{
-				{"clusters", sdk.ListOf(sdk.String()).Describe("Specify the names of the clusters to select.").Optional()},
-				{"clusterLabelSelector", sdk.CueType(`{
+	return sdk.PolicyDefinition{
+		Name:        "topology",
+		Description: "Describe the destination where components should be deployed to.",
+		Params: sdk.Decl(sdk.Obj{
+			{"clusters", sdk.ListOf(sdk.String()).Describe("Specify the names of the clusters to select.").Optional()},
+			{"clusterLabelSelector", sdk.CueType(`{
 	[string]: string
 }`).Describe("Specify the label selector for clusters").Optional()},
-				{"allowEmpty", sdk.Bool().Describe("Ignore empty cluster error").Optional()},
-				{"clusterSelector", sdk.CueType(`{
+			{"allowEmpty", sdk.Bool().Describe("Ignore empty cluster error").Optional()},
+			{"clusterSelector", sdk.CueType(`{
 	[string]: string
 }`).Describe("Deprecated: Use clusterLabelSelector instead.").Optional()},
-				{"namespace", sdk.String().Describe("Specify the target namespace to deploy in the selected clusters, default inherit the original namespace.").Optional()},
-			})},
-		},
-	})
+			{"namespace", sdk.String().Describe("Specify the target namespace to deploy in the selected clusters, default inherit the original namespace.").Optional()},
+		}),
+	}.Publish()
 }

@@ -24,50 +24,47 @@ import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 func CheckMetrics() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
-	return sdk.Define(sdk.Def{
-		Kind:    "workflow-step",
-		Name:    "check-metrics",
-		Imports: []string{"vela/builtin", "vela/metrics"},
-		Spec: sdk.Obj{
-			{"description", "Verify application's metrics"},
-			{"category", "Application Delivery"},
-			{"labels", sdk.Obj{
-				{"catalog", "Delivery"},
-			}},
-			{"params", sdk.Decl(sdk.Obj{
-				{"query", sdk.String().Describe("Query is a raw prometheus query to perform")},
-				{"metricEndpoint", sdk.String().Describe("The HTTP address and port of the prometheus server").Default("http://prometheus-server.o11y-system.svc:9090").Optional()},
-				{"condition", sdk.String().Describe("Condition is an expression which determines if a measurement is considered successful. eg: >=0.95")},
-				{"duration", sdk.String().Describe("Duration defines the duration of time required for this step to be considered successful.").Default("5m").Optional()},
-				{"failDuration", sdk.String().Describe("FailDuration is the duration of time that, if the check fails, will result in the step being marked as failed.").Default("2m").Optional()},
+	return sdk.WorkflowStepDefinition{
+		Name:        "check-metrics",
+		Imports:     []string{"vela/builtin", "vela/metrics"},
+		Description: "Verify application's metrics",
+		Category:    "Application Delivery",
+		Labels: sdk.Obj{
+			{"catalog", "Delivery"},
+		},
+		Params: sdk.Decl(sdk.Obj{
+			{"query", sdk.String().Describe("Query is a raw prometheus query to perform")},
+			{"metricEndpoint", sdk.String().Describe("The HTTP address and port of the prometheus server").Default("http://prometheus-server.o11y-system.svc:9090").Optional()},
+			{"condition", sdk.String().Describe("Condition is an expression which determines if a measurement is considered successful. eg: >=0.95")},
+			{"duration", sdk.String().Describe("Duration defines the duration of time required for this step to be considered successful.").Default("5m").Optional()},
+			{"failDuration", sdk.String().Describe("FailDuration is the duration of time that, if the check fails, will result in the step being marked as failed.").Default("2m").Optional()},
+		}),
+		Run: sdk.Obj{
+			{"check", sdk.Call(sdk.MetricsPromCheck, sdk.MetricsPromCheckParams{
+				Query:          sdk.As[string](sdk.P("query")),
+				MetricEndpoint: sdk.As[string](sdk.Raw("[if params.metricEndpoint.value != _|_ {params.metricEndpoint.value}, \"http://prometheus-server.o11y-system.svc:9090\"][0]")),
+				Condition:      sdk.As[string](sdk.P("condition")),
+				Duration:       sdk.As[string](sdk.Raw("[if params.duration.value != _|_ {params.duration.value}, \"5m\"][0]")),
+				FailDuration:   sdk.As[string](sdk.Raw("[if params.failDuration.value != _|_ {params.failDuration.value}, \"2m\"][0]")),
 			})},
-			{"run", sdk.Obj{
-				{"check", sdk.Call(sdk.MetricsPromCheck, sdk.MetricsPromCheckParams{
-					Query:          sdk.As[string](sdk.P("query")),
-					MetricEndpoint: sdk.As[string](sdk.Raw("[if params.metricEndpoint.value != _|_ {params.metricEndpoint.value}, \"http://prometheus-server.o11y-system.svc:9090\"][0]")),
-					Condition:      sdk.As[string](sdk.P("condition")),
-					Duration:       sdk.As[string](sdk.Raw("[if params.duration.value != _|_ {params.duration.value}, \"5m\"][0]")),
-					FailDuration:   sdk.As[string](sdk.Raw("[if params.failDuration.value != _|_ {params.failDuration.value}, \"2m\"][0]")),
-				})},
-				{"fail", sdk.Obj{
-					{sdk.If(sdk.Raw("check.$returns.failed").IsSet()), sdk.Obj{
-						{sdk.If(sdk.Eq(sdk.Raw("check.$returns.failed"), true)), sdk.Obj{
-							{"breakWorkflow", sdk.Call(sdk.BuiltinFail, sdk.BuiltinFailParams{
-								Message: sdk.As[string](sdk.Raw("check.$returns.message")),
-							})},
-						}},
+			{"fail", sdk.Obj{
+				{sdk.If(sdk.Raw("check.$returns.failed").IsSet()), sdk.Obj{
+					{sdk.If(sdk.Eq(sdk.Raw("check.$returns.failed"), true)), sdk.Obj{
+						{"breakWorkflow", sdk.Call(sdk.BuiltinFail, sdk.BuiltinFailParams{
+							Message: sdk.As[string](sdk.Raw("check.$returns.message")),
+						})},
 					}},
 				}},
-				{"wait", sdk.All(sdk.Call(sdk.BuiltinConditionalWait, sdk.BuiltinConditionalWaitParams{
-					Continue: sdk.As[bool](sdk.Raw("check.$returns.result")),
-				}), sdk.Obj{
-					{sdk.If(sdk.Raw("check.$returns.message").IsSet()), sdk.Obj{
-						{"$params", sdk.Obj{
-							{"message", sdk.Raw("check.$returns.message")},
-						}},
-					}},
-				})},
 			}},
+			{"wait", sdk.All(sdk.Call(sdk.BuiltinConditionalWait, sdk.BuiltinConditionalWaitParams{
+				Continue: sdk.As[bool](sdk.Raw("check.$returns.result")),
+			}), sdk.Obj{
+				{sdk.If(sdk.Raw("check.$returns.message").IsSet()), sdk.Obj{
+					{"$params", sdk.Obj{
+						{"message", sdk.Raw("check.$returns.message")},
+					}},
+				}},
+			})},
 		},
-	})
+	}.Publish()
 }

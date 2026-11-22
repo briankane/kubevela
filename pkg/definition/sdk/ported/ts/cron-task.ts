@@ -1,11 +1,11 @@
 // cron-task, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, define, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
+import { defineComponent } from "../../ts/roles";
 
 const p = paramRefs();
 const ctx = context();
 
-console.log(define({
-	kind: "component",
+console.log(defineComponent({
 	name: "cron-task",
 	imports: ["vela/k8s"],
 	helpers: {
@@ -379,63 +379,8 @@ console.log(define({
 			},
 		}),
 	},
-	spec: all(cue("_Pod"), {
-		// The resource is a CronJob, checked field by field.
-		workload: {
-			resource: all(cue("k8s.#CronJob"), {
-				[If(cue("context.clusterVersion.minor \u003c 25"))]: {
-					apiVersion: "batch/v1beta1",
-				},
-				[If(cue("context.clusterVersion.minor \u003e= 25"))]: {
-					apiVersion: "batch/v1",
-				},
-				kind: "CronJob",
-				spec: {
-					schedule: p.schedule,
-					concurrencyPolicy: p.concurrencyPolicy,
-					suspend: p.suspend,
-					successfulJobsHistoryLimit: p.successfulJobsHistoryLimit,
-					failedJobsHistoryLimit: p.failedJobsHistoryLimit,
-					[If(p.startingDeadlineSeconds.isSet())]: {
-						startingDeadlineSeconds: p.startingDeadlineSeconds,
-					},
-					jobTemplate: {
-						metadata: cue("_pod.metadata"),
-						spec: {
-							parallelism: p.count,
-							completions: p.count,
-							[If(p.ttlSecondsAfterFinished.isSet())]: {
-								ttlSecondsAfterFinished: p.ttlSecondsAfterFinished,
-							},
-							[If(p.activeDeadlineSeconds.isSet())]: {
-								activeDeadlineSeconds: p.activeDeadlineSeconds,
-							},
-							backoffLimit: p.backoffLimit,
-							template: cue("_pod"),
-						},
-					},
-				},
-			}),
-			type: "autodetects.core.oam.dev",
-		},
-		description: "Describes cron jobs that run code or a script to completion.",
-		params: decl({
-			"schedule": t.string().describe("Specify the schedule in Cron format, see https://en.wikipedia.org/wiki/Cron"),
-			"startingDeadlineSeconds": t.int().describe("Specify deadline in seconds for starting the job if it misses scheduled").optional(),
-			"suspend": t.bool().describe("suspend subsequent executions").default(false),
-			"concurrencyPolicy": t.enum("Allow", "Forbid", "Replace").describe("Specifies how to treat concurrent executions of a Job").default("Allow"),
-			"successfulJobsHistoryLimit": t.int().describe("The number of successful finished jobs to retain").default(3),
-			"failedJobsHistoryLimit": t.int().describe("The number of failed finished jobs to retain").default(1),
-			"count": t.int().describe("Specify number of tasks to run in parallel").default(1).short("c"),
-			"restart": t.string().describe("Define the job restart policy, the value can only be Never or OnFailure. By default, it's Never.").default("Never"),
-			"volumeMounts": t.cue("#VolumeMounts").optional(),
-			"hostAliases": t.cue("#HostAliases").describe("An optional list of hosts and IPs that will be injected into the pod's hosts file").optional(),
-			"ttlSecondsAfterFinished": t.int().describe("Limits the lifetime of a Job that has finished").optional(),
-			"activeDeadlineSeconds": t.int().describe("The duration in seconds relative to the startTime that the job may be continuously active before the system tries to terminate it").optional(),
-			"backoffLimit": t.int().describe("The number of retries before marking this job failed").default(6),
-			"livenessProbe": t.cue("#HealthProbe").optional(),
-			"readinessProbe": t.cue("#HealthProbe").optional(),
-		}),
+	with: [cue("_Pod")],
+	more: {
 		_pod: {
 			spec: {
 				restartPolicy: p.restart,
@@ -449,5 +394,61 @@ console.log(define({
 				},
 			},
 		},
+	},
+	// The resource is a CronJob, checked field by field.
+	workload: {
+		resource: all(cue("k8s.#CronJob"), {
+			[If(cue("context.clusterVersion.minor \u003c 25"))]: {
+				apiVersion: "batch/v1beta1",
+			},
+			[If(cue("context.clusterVersion.minor \u003e= 25"))]: {
+				apiVersion: "batch/v1",
+			},
+			kind: "CronJob",
+			spec: {
+				schedule: p.schedule,
+				concurrencyPolicy: p.concurrencyPolicy,
+				suspend: p.suspend,
+				successfulJobsHistoryLimit: p.successfulJobsHistoryLimit,
+				failedJobsHistoryLimit: p.failedJobsHistoryLimit,
+				[If(p.startingDeadlineSeconds.isSet())]: {
+					startingDeadlineSeconds: p.startingDeadlineSeconds,
+				},
+				jobTemplate: {
+					metadata: cue("_pod.metadata"),
+					spec: {
+						parallelism: p.count,
+						completions: p.count,
+						[If(p.ttlSecondsAfterFinished.isSet())]: {
+							ttlSecondsAfterFinished: p.ttlSecondsAfterFinished,
+						},
+						[If(p.activeDeadlineSeconds.isSet())]: {
+							activeDeadlineSeconds: p.activeDeadlineSeconds,
+						},
+						backoffLimit: p.backoffLimit,
+						template: cue("_pod"),
+					},
+				},
+			},
+		}),
+		type: "autodetects.core.oam.dev",
+	},
+	description: "Describes cron jobs that run code or a script to completion.",
+	params: decl({
+		"schedule": t.string().describe("Specify the schedule in Cron format, see https://en.wikipedia.org/wiki/Cron"),
+		"startingDeadlineSeconds": t.int().describe("Specify deadline in seconds for starting the job if it misses scheduled").optional(),
+		"suspend": t.bool().describe("suspend subsequent executions").default(false),
+		"concurrencyPolicy": t.enum("Allow", "Forbid", "Replace").describe("Specifies how to treat concurrent executions of a Job").default("Allow"),
+		"successfulJobsHistoryLimit": t.int().describe("The number of successful finished jobs to retain").default(3),
+		"failedJobsHistoryLimit": t.int().describe("The number of failed finished jobs to retain").default(1),
+		"count": t.int().describe("Specify number of tasks to run in parallel").default(1).short("c"),
+		"restart": t.string().describe("Define the job restart policy, the value can only be Never or OnFailure. By default, it's Never.").default("Never"),
+		"volumeMounts": t.cue("#VolumeMounts").optional(),
+		"hostAliases": t.cue("#HostAliases").describe("An optional list of hosts and IPs that will be injected into the pod's hosts file").optional(),
+		"ttlSecondsAfterFinished": t.int().describe("Limits the lifetime of a Job that has finished").optional(),
+		"activeDeadlineSeconds": t.int().describe("The duration in seconds relative to the startTime that the job may be continuously active before the system tries to terminate it").optional(),
+		"backoffLimit": t.int().describe("The number of retries before marking this job failed").default(6),
+		"livenessProbe": t.cue("#HealthProbe").optional(),
+		"readinessProbe": t.cue("#HealthProbe").optional(),
 	}),
 }));

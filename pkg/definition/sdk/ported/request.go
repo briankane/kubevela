@@ -24,8 +24,7 @@ import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 func Request() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
-	return sdk.Define(sdk.Def{
-		Kind:    "workflow-step",
+	return sdk.WorkflowStepDefinition{
 		Name:    "request",
 		Imports: []string{"encoding/json", "vela/http", "vela/op"},
 		Helpers: sdk.Obj{
@@ -36,20 +35,19 @@ func Request() ([]byte, error) {
 				{"description", "The timeout of this request (Go duration string, e.g. \"30s\", \"2m\", \"500ms\"). Defaults to 3s when omitted; must be greater than 0 and at most the controller's maximum, 60s by default. Invalid values fail when the step runs."},
 			})},
 		},
-		Spec: sdk.Obj{
-			{"description", "Send request to the url"},
-			{"alias", ""},
-			{"attributes", sdk.Obj{}},
-			{"category", "External Integration"},
-			{"params", sdk.Decl(sdk.Obj{
-				{"url", sdk.String()},
-				{"method", sdk.Enum("GET", "POST", "PUT", "DELETE").Default("GET")},
-				{"body", sdk.CueType("{...}").Optional()},
-				{"header", sdk.CueType(`{
+		Description: "Send request to the url",
+		Alias:       "",
+		Attributes:  sdk.Obj{},
+		Category:    "External Integration",
+		Params: sdk.Decl(sdk.Obj{
+			{"url", sdk.String()},
+			{"method", sdk.Enum("GET", "POST", "PUT", "DELETE").Default("GET")},
+			{"body", sdk.CueType("{...}").Optional()},
+			{"header", sdk.CueType(`{
 	[string]: string
 }`).Optional()},
-				{"timeout", sdk.RawParam("#RequestTimeout")},
-				{"headersFromSecret", sdk.CueType(`[...{
+			{"timeout", sdk.RawParam("#RequestTimeout")},
+			{"headersFromSecret", sdk.CueType(`[...{
 	// +usage=The HTTP header name to set
 	header: string
 	// +usage=The name of the Kubernetes Secret
@@ -57,18 +55,18 @@ func Request() ([]byte, error) {
 	// +usage=The key within Secret.Data whose value becomes the header value
 	key: string
 }]`).Describe("Headers whose values are sourced from Kubernetes Secrets").Optional()},
-				{"ratelimiter", sdk.CueType(`{
+			{"ratelimiter", sdk.CueType(`{
 	// +usage=The maximum number of requests allowed within the period. Must be greater than 0.
 	limit: int & >0
 	// +usage=The time window for rate limiting (Go duration string, e.g. "1s", "100ms").
 	period: string & =~"^(0|(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+)$"
 }`).Describe("The rate limiter of the request").Optional()},
-			})},
-			{"run", sdk.Obj{
-				{"req", sdk.Call(sdk.HttpHTTPDo, sdk.HttpHTTPDoParams{
-					Method: sdk.As[string](sdk.P("method")),
-					Url:    sdk.As[string](sdk.P("url")),
-					Request: sdk.As[sdk.HttpHTTPDoParamsRequest](sdk.Raw(`{
+		}),
+		Run: sdk.Obj{
+			{"req", sdk.Call(sdk.HttpHTTPDo, sdk.HttpHTTPDoParams{
+				Method: sdk.As[string](sdk.P("method")),
+				Url:    sdk.As[string](sdk.P("url")),
+				Request: sdk.As[sdk.HttpHTTPDoParamsRequest](sdk.Raw(`{
 	if params.body.value != _|_ {
 		body: json.Marshal(params.body.value)
 	}
@@ -76,25 +74,24 @@ func Request() ([]byte, error) {
 		(f): params[f].value
 	}
 }`)),
-				})},
-				{"wait", sdk.All(sdk.Raw("op.#ConditionalWait"), sdk.Obj{
-					{"continue", sdk.Raw("req.$returns").IsSet()},
-					{"message", sdk.Raw("\"Waiting for response from \\(params.url.value)\"")},
-				})},
-				{"fail", sdk.All(sdk.Raw("op.#Steps"), sdk.Obj{
-					{sdk.If(sdk.Raw("req.$returns.statusCode >= 400")), sdk.Obj{
-						{"requestFail", sdk.All(sdk.Raw("op.#Fail"), sdk.Obj{
-							{"message", sdk.Raw("\"request of \\(params.url.value) is fail: \\(req.$returns.statusCode)\"")},
-						})},
-					}},
-				})},
-				{sdk.If(sdk.Raw("req.$returns").IsSet()), sdk.Obj{
-					{"responseBody", sdk.Raw("req.$returns.body")},
-					{sdk.If(sdk.Raw("json.Valid(req.$returns.body)")), sdk.Obj{
-						{"response", sdk.Raw("json.Unmarshal(req.$returns.body)")},
-					}},
+			})},
+			{"wait", sdk.All(sdk.Raw("op.#ConditionalWait"), sdk.Obj{
+				{"continue", sdk.Raw("req.$returns").IsSet()},
+				{"message", sdk.Raw("\"Waiting for response from \\(params.url.value)\"")},
+			})},
+			{"fail", sdk.All(sdk.Raw("op.#Steps"), sdk.Obj{
+				{sdk.If(sdk.Raw("req.$returns.statusCode >= 400")), sdk.Obj{
+					{"requestFail", sdk.All(sdk.Raw("op.#Fail"), sdk.Obj{
+						{"message", sdk.Raw("\"request of \\(params.url.value) is fail: \\(req.$returns.statusCode)\"")},
+					})},
+				}},
+			})},
+			{sdk.If(sdk.Raw("req.$returns").IsSet()), sdk.Obj{
+				{"responseBody", sdk.Raw("req.$returns.body")},
+				{sdk.If(sdk.Raw("json.Valid(req.$returns.body)")), sdk.Obj{
+					{"response", sdk.Raw("json.Unmarshal(req.$returns.body)")},
 				}},
 			}},
 		},
-	})
+	}.Publish()
 }

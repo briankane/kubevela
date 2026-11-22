@@ -1,22 +1,14 @@
 """shared-resource, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
-from vela_definitions.define import (NULL, Clause, Doc, For, If, Let, all_of, and_, call, context, cue, decl, define,
-                                     each, eq, ne, not_, or_, param_refs, raw_param)
+from vela_definitions.define import (NULL, Clause, Doc, For, If, Let, all_of, and_, call, context, cue, decl, each, eq,
+                                     ne, not_, or_, param_refs, raw_param)
+from vela_definitions.roles import define_policy
 
 p = param_refs()
 ctx = context()
 
-print(define(
-	"policy",
+print(define_policy(
 	"shared-resource",
-	all_of(cue("SelectorRules"), {
-		"description": "Configure the resources to be sharable across applications.",
-		"params": decl({
-			"rules": raw_param(r'''{
-	description: "Specify the list of rules to control shared-resource strategy at resource level.\nThe selected resource will be sharable across applications. (That means multiple applications\ncan all read it without conflict, but only the first one can write it)"
-}'''),
-		}),
-	}),
 	helpers={
 		# #RuleSelector picks the resources a rule of the resource policies applies to.
 		"#RuleSelector": {
@@ -47,4 +39,11 @@ print(define(
 			},
 		}),
 	},
+	with_=[cue("SelectorRules")],
+	description="Configure the resources to be sharable across applications.",
+	params=decl({
+		"rules": raw_param(r'''{
+	description: "Specify the list of rules to control shared-resource strategy at resource level.\nThe selected resource will be sharable across applications. (That means multiple applications\ncan all read it without conflict, but only the first one can write it)"
+}'''),
+	}),
 ))

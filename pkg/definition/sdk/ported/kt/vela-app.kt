@@ -5,8 +5,7 @@ import io.kubevela.definitions.*
 import io.kubevela.definitions.source.*
 
 /** velaApp publishes vela-app. */
-fun velaApp(): String = define(
-	kind = "source",
+fun velaApp(): String = defineSource(
 	name = "vela-app",
 	imports = listOf("vela/kube"),
 	helpers = obj(
@@ -37,25 +36,25 @@ fun velaApp(): String = define(
 			),
 		)),
 	),
-	spec = all(cue("LiveStatus"), obj(
-		"description" to "The status of another KubeVela Application - phase, overall health, workflow state, and per-component status broken down by the cluster each is placed in. Status only; never its spec.",
-		"schema" to obj(
-			"name" to cue("string"),
-			"namespace" to cue("string"),
+	with = listOf(cue("LiveStatus")),
+	description = "The status of another KubeVela Application - phase, overall health, workflow state, and per-component status broken down by the cluster each is placed in. Status only; never its spec.",
+	schema = obj(
+		"name" to cue("string"),
+		"namespace" to cue("string"),
+		"phase" to cue("string"),
+		"healthy" to cue("bool"),
+		"revision?" to cue("string"),
+		"workflow?" to obj(
+			"mode" to cue("string"),
 			"phase" to cue("string"),
-			"healthy" to cue("bool"),
-			"revision?" to cue("string"),
-			"workflow?" to obj(
-				"mode" to cue("string"),
-				"phase" to cue("string"),
-				"suspend" to cue("bool"),
-				"terminated" to cue("bool"),
-				"finished" to cue("bool"),
-				"message" to cue("string"),
-			),
-			"components" to cue("[...string]"),
-			"clusters" to cue("[...string]"),
-			"services" to cue("""{
+			"suspend" to cue("bool"),
+			"terminated" to cue("bool"),
+			"finished" to cue("bool"),
+			"message" to cue("string"),
+		),
+		"components" to cue("[...string]"),
+		"clusters" to cue("[...string]"),
+		"services" to cue("""{
 	[string]: {
 		healthy: bool
 		clusters: [string]: {
@@ -65,53 +64,53 @@ fun velaApp(): String = define(
 		}
 	}
 }"""),
-		),
-		"params" to decl(obj(
-			"name" to t.string().describe("Name of the Application to read"),
-			"namespace" to t.string().describe("Namespace it lives in. Defaults to the consuming Application's own.").optional(),
+	),
+	params = decl(obj(
+		"name" to t.string().describe("Name of the Application to read"),
+		"namespace" to t.string().describe("Namespace it lives in. Defaults to the consuming Application's own.").optional(),
+	)),
+	run = obj(
+		"_ns" to cue("*params.namespace.value | context.namespace"),
+		"_app" to call(KubeGet, KubeGetParams(
+			resource = As<KubeGetParamsResource>(all(cue("#Application"), obj(
+				"#name" to p("name"),
+				"#namespace" to cue("_ns"),
+			))),
 		)),
-		"run" to obj(
-			"_ns" to cue("*params.namespace.value | context.namespace"),
-			"_app" to call(KubeGet, KubeGetParams(
-				resource = As<KubeGetParamsResource>(all(cue("#Application"), obj(
-					"#name" to p("name"),
-					"#namespace" to cue("_ns"),
-				))),
+		"_status" to cue("*_app.\$returns.status | {}"),
+		"_services" to cue("*_status.services | []"),
+		"_placed" to arr(
+			each(For("s", cue("_services")), obj(
+				"name" to cue("s.name"),
+				"cluster" to cue("(#ClusterOf & {#service: s}).out"),
+				"healthy" to cue("s.healthy"),
+				"message" to cue("*s.message | \"\""),
+				"namespace" to cue("*s.namespace | \"\""),
 			)),
-			"_status" to cue("*_app.\$returns.status | {}"),
-			"_services" to cue("*_status.services | []"),
-			"_placed" to arr(
-				each(For("s", cue("_services")), obj(
-					"name" to cue("s.name"),
-					"cluster" to cue("(#ClusterOf & {#service: s}).out"),
-					"healthy" to cue("s.healthy"),
-					"message" to cue("*s.message | \"\""),
-					"namespace" to cue("*s.namespace | \"\""),
-				)),
+		),
+		"_names" to cue("[for n in {for p in _placed {\"\\(p.name)\": p.name}} {n}]"),
+		"_clusters" to cue("[for c in {for p in _placed {\"\\(p.cluster)\": p.cluster}} {c}]"),
+		"output" to obj(
+			"name" to p("name"),
+			"namespace" to cue("_ns"),
+			"phase" to cue("*_status.status | \"unknown\""),
+			"healthy" to and(cue("(len(_services) > 0)"), eq(cue("len([for s in _services if !s.healthy {s}])"), 0)),
+			If(cue("_status.latestRevision").isSet()) to obj(
+				"revision" to cue("_status.latestRevision.name"),
 			),
-			"_names" to cue("[for n in {for p in _placed {\"\\(p.name)\": p.name}} {n}]"),
-			"_clusters" to cue("[for c in {for p in _placed {\"\\(p.cluster)\": p.cluster}} {c}]"),
-			"output" to obj(
-				"name" to p("name"),
-				"namespace" to cue("_ns"),
-				"phase" to cue("*_status.status | \"unknown\""),
-				"healthy" to and(cue("(len(_services) > 0)"), eq(cue("len([for s in _services if !s.healthy {s}])"), 0)),
-				If(cue("_status.latestRevision").isSet()) to obj(
-					"revision" to cue("_status.latestRevision.name"),
+			If(cue("_status.workflow").isSet()) to obj(
+				"workflow" to obj(
+					"mode" to cue("*_status.workflow.mode | \"\""),
+					"phase" to cue("*_status.workflow.status | \"unknown\""),
+					"suspend" to cue("*_status.workflow.suspend | false"),
+					"terminated" to cue("*_status.workflow.terminated | false"),
+					"finished" to cue("*_status.workflow.finished | false"),
+					"message" to cue("*_status.workflow.message | \"\""),
 				),
-				If(cue("_status.workflow").isSet()) to obj(
-					"workflow" to obj(
-						"mode" to cue("*_status.workflow.mode | \"\""),
-						"phase" to cue("*_status.workflow.status | \"unknown\""),
-						"suspend" to cue("*_status.workflow.suspend | false"),
-						"terminated" to cue("*_status.workflow.terminated | false"),
-						"finished" to cue("*_status.workflow.finished | false"),
-						"message" to cue("*_status.workflow.message | \"\""),
-					),
-				),
-				"components" to cue("_names"),
-				"clusters" to cue("_clusters"),
-				"services" to cue("""{
+			),
+			"components" to cue("_names"),
+			"clusters" to cue("_clusters"),
+			"services" to cue("""{
 	for n in _names {
 		"\(n)": {
 			healthy: len([for p in _placed if p.name == n if !p.healthy {p}]) == 0
@@ -127,7 +126,6 @@ fun velaApp(): String = define(
 		}
 	}
 }"""),
-			),
 		),
-	)),
+	),
 )

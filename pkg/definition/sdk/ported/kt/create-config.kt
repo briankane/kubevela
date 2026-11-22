@@ -4,8 +4,7 @@ package ported
 import io.kubevela.definitions.*
 
 /** createConfig publishes create-config. */
-fun createConfig(): String = define(
-	kind = "workflow-step",
+fun createConfig(): String = defineWorkflowStep(
 	name = "create-config",
 	imports = listOf("vela/config"),
 	helpers = obj(
@@ -38,29 +37,28 @@ fun createConfig(): String = define(
 			"category" to "Config Management",
 		)),
 	),
-	spec = all(cue("ConfigStep"), obj(
-		"description" to "Create or update a config: a Config the Config controller renders into its Secret, written through the application and garbage-collected with it (a legacy Secret where the cluster does not serve the Config kind)",
-		"params" to all(cue("#ConfigParams"), obj(
-			"template" to obj(
-				"type" to cue("string"),
-				"description" to "Specify the template of the config.",
-			),
-			"config" to obj(
-				"type" to cue("{...}"),
-				"required" to true,
-				"description" to "Specify the content of the config.",
-			),
-		)),
-		"run" to obj(
-			"deploy" to all(cue("config.#CreateConfig"), obj(
-				"\$params" to all(cue("#ConfigRef"), obj(
-					"#params" to cue("params"),
-					If(p("template").isSet()) to obj(
-						"template" to p("template"),
-					),
-					"config" to p("config"),
-				)),
-			)),
+	with = listOf(cue("ConfigStep")),
+	description = "Create or update a config: a Config the Config controller renders into its Secret, written through the application and garbage-collected with it (a legacy Secret where the cluster does not serve the Config kind)",
+	params = all(cue("#ConfigParams"), obj(
+		"template" to obj(
+			"type" to cue("string"),
+			"description" to "Specify the template of the config.",
+		),
+		"config" to obj(
+			"type" to cue("{...}"),
+			"required" to true,
+			"description" to "Specify the content of the config.",
 		),
 	)),
+	run = obj(
+		"deploy" to all(cue("config.#CreateConfig"), obj(
+			"\$params" to all(cue("#ConfigRef"), obj(
+				"#params" to cue("params"),
+				If(p("template").isSet()) to obj(
+					"template" to p("template"),
+				),
+				"config" to p("config"),
+			)),
+		)),
+	),
 )

@@ -1,11 +1,11 @@
 // delete-config, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, define, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
+import { defineWorkflowStep } from "../../ts/roles";
 
 const p = paramRefs();
 const ctx = context();
 
-console.log(define({
-	kind: "workflow-step",
+console.log(defineWorkflowStep({
 	name: "delete-config",
 	imports: ["vela/config"],
 	helpers: {
@@ -38,15 +38,14 @@ console.log(define({
 			category: "Config Management",
 		}),
 	},
-	spec: all(cue("ConfigStep"), {
-		description: "Delete a config: the Config, and with it its Secret and outputs, or the legacy Secret and its outputs",
-		params: cue("#ConfigParams"),
-		run: {
-			deploy: all(cue("config.#DeleteConfig"), {
-				$params: all(cue("#ConfigRef"), {
-					"#params": cue("params"),
-				}),
+	with: [cue("ConfigStep")],
+	description: "Delete a config: the Config, and with it its Secret and outputs, or the legacy Secret and its outputs",
+	params: cue("#ConfigParams"),
+	run: {
+		deploy: all(cue("config.#DeleteConfig"), {
+			$params: all(cue("#ConfigRef"), {
+				"#params": cue("params"),
 			}),
-		},
-	}),
+		}),
+	},
 }));

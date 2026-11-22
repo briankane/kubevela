@@ -24,55 +24,53 @@ import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 func CollectServiceEndpoints() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
-	return sdk.Define(sdk.Def{
-		Kind:    "workflow-step",
-		Name:    "collect-service-endpoints",
-		Imports: []string{"strconv", "vela/builtin", "vela/query"},
-		Spec: sdk.Obj{
-			{"description", "Collect service endpoints for the application."},
-			{"category", "Application Delivery"},
-			{"params", sdk.Decl(sdk.Obj{
-				{"name", sdk.String().Describe("Specify the name of the application").DefaultCue("context.name")},
-				{"namespace", sdk.String().Describe("Specify the namespace of the application").DefaultCue("context.namespace")},
-				{"components", sdk.ListOf(sdk.String()).Describe("Filter the component of the endpoints").Optional()},
-				{"port", sdk.Int().Describe("Filter the port of the endpoints").Optional()},
-				{"portName", sdk.String().Describe("Filter the port name of the endpoints").Optional()},
-				{"outer", sdk.Bool().Describe("Filter the endpoint that are only outer").Optional()},
-				{"protocal", sdk.Enum("http", "https").Describe("The protocal of endpoint url").Default("http")},
-			})},
-			{"run", sdk.Obj{
-				{"collect", sdk.All(sdk.Raw("query.#CollectServiceEndpoints"), sdk.Obj{
-					{"$params", sdk.Obj{
-						{"app", sdk.Obj{
-							{"name", sdk.P("name")},
-							{"namespace", sdk.P("namespace")},
-							{"filter", sdk.Obj{
-								{sdk.If(sdk.P("components").IsSet()), sdk.Obj{
-									{"components", sdk.P("components")},
-								}},
+	return sdk.WorkflowStepDefinition{
+		Name:        "collect-service-endpoints",
+		Imports:     []string{"strconv", "vela/builtin", "vela/query"},
+		Description: "Collect service endpoints for the application.",
+		Category:    "Application Delivery",
+		Params: sdk.Decl(sdk.Obj{
+			{"name", sdk.String().Describe("Specify the name of the application").DefaultCue("context.name")},
+			{"namespace", sdk.String().Describe("Specify the namespace of the application").DefaultCue("context.namespace")},
+			{"components", sdk.ListOf(sdk.String()).Describe("Filter the component of the endpoints").Optional()},
+			{"port", sdk.Int().Describe("Filter the port of the endpoints").Optional()},
+			{"portName", sdk.String().Describe("Filter the port name of the endpoints").Optional()},
+			{"outer", sdk.Bool().Describe("Filter the endpoint that are only outer").Optional()},
+			{"protocal", sdk.Enum("http", "https").Describe("The protocal of endpoint url").Default("http")},
+		}),
+		Run: sdk.Obj{
+			{"collect", sdk.All(sdk.Raw("query.#CollectServiceEndpoints"), sdk.Obj{
+				{"$params", sdk.Obj{
+					{"app", sdk.Obj{
+						{"name", sdk.P("name")},
+						{"namespace", sdk.P("namespace")},
+						{"filter", sdk.Obj{
+							{sdk.If(sdk.P("components").IsSet()), sdk.Obj{
+								{"components", sdk.P("components")},
 							}},
 						}},
 					}},
-				})},
-				{"outputs", sdk.Obj{
-					{"eps_port_name_filtered", sdk.Raw("*[] | [...]")},
-					{sdk.If(sdk.Not(sdk.P("portName").IsSet())), sdk.Obj{
-						{"eps_port_name_filtered", sdk.Raw("collect.$returns.list")},
-					}},
-					{sdk.If(sdk.P("portName").IsSet()), sdk.Obj{
-						{"eps_port_name_filtered", sdk.Raw("[for ep in collect.$returns.list if params.portName.value == ep.endpoint.portName {ep}]")},
-					}},
-					{"eps_port_filtered", sdk.Raw("*[] | [...]")},
-					{sdk.If(sdk.Not(sdk.P("port").IsSet())), sdk.Obj{
-						{"eps_port_filtered", sdk.Raw("eps_port_name_filtered")},
-					}},
-					{sdk.If(sdk.P("port").IsSet()), sdk.Obj{
-						{"eps_port_filtered", sdk.Raw("[for ep in eps_port_name_filtered if params.port.value == ep.endpoint.port {ep}]")},
-					}},
-					{"eps", sdk.Raw("eps_port_filtered")},
-					{"endpoints", sdk.Raw("*[] | [...]")},
-					{sdk.If(sdk.P("outer").IsSet()), sdk.Obj{
-						{"tmps", sdk.Raw(`[for ep in eps {
+				}},
+			})},
+			{"outputs", sdk.Obj{
+				{"eps_port_name_filtered", sdk.Raw("*[] | [...]")},
+				{sdk.If(sdk.Not(sdk.P("portName").IsSet())), sdk.Obj{
+					{"eps_port_name_filtered", sdk.Raw("collect.$returns.list")},
+				}},
+				{sdk.If(sdk.P("portName").IsSet()), sdk.Obj{
+					{"eps_port_name_filtered", sdk.Raw("[for ep in collect.$returns.list if params.portName.value == ep.endpoint.portName {ep}]")},
+				}},
+				{"eps_port_filtered", sdk.Raw("*[] | [...]")},
+				{sdk.If(sdk.Not(sdk.P("port").IsSet())), sdk.Obj{
+					{"eps_port_filtered", sdk.Raw("eps_port_name_filtered")},
+				}},
+				{sdk.If(sdk.P("port").IsSet()), sdk.Obj{
+					{"eps_port_filtered", sdk.Raw("[for ep in eps_port_name_filtered if params.port.value == ep.endpoint.port {ep}]")},
+				}},
+				{"eps", sdk.Raw("eps_port_filtered")},
+				{"endpoints", sdk.Raw("*[] | [...]")},
+				{sdk.If(sdk.P("outer").IsSet()), sdk.Obj{
+					{"tmps", sdk.Raw(`[for ep in eps {
 	ep
 	if ep.endpoint.inner == _|_ {
 		outer: true
@@ -81,23 +79,22 @@ func CollectServiceEndpoints() ([]byte, error) {
 		outer: !ep.endpoint.inner
 	}
 }]`)},
-						{"endpoints", sdk.Raw("[for ep in tmps if (!params.outer.value || ep.outer) {ep}]")},
-					}},
-					{sdk.If(sdk.Not(sdk.P("outer").IsSet())), sdk.Obj{
-						{"endpoints", sdk.Raw("eps_port_filtered")},
-					}},
+					{"endpoints", sdk.Raw("[for ep in tmps if (!params.outer.value || ep.outer) {ep}]")},
 				}},
-				{"wait", sdk.Call(sdk.BuiltinConditionalWait, sdk.BuiltinConditionalWaitParams{
-					Continue: sdk.As[bool](sdk.Raw("len(outputs.endpoints) > 0")),
-				})},
-				{"value", sdk.Obj{
-					{sdk.If(sdk.Raw("len(outputs.endpoints) > 0")), sdk.Obj{
-						{"endpoint", sdk.Raw("outputs.endpoints[0].endpoint")},
-						{"_portStr", sdk.Raw("strconv.FormatInt(endpoint.port, 10)")},
-						{"url", sdk.Raw("\"\\(params.protocal.value)://\\(endpoint.host):\\(_portStr)\"")},
-					}},
+				{sdk.If(sdk.Not(sdk.P("outer").IsSet())), sdk.Obj{
+					{"endpoints", sdk.Raw("eps_port_filtered")},
+				}},
+			}},
+			{"wait", sdk.Call(sdk.BuiltinConditionalWait, sdk.BuiltinConditionalWaitParams{
+				Continue: sdk.As[bool](sdk.Raw("len(outputs.endpoints) > 0")),
+			})},
+			{"value", sdk.Obj{
+				{sdk.If(sdk.Raw("len(outputs.endpoints) > 0")), sdk.Obj{
+					{"endpoint", sdk.Raw("outputs.endpoints[0].endpoint")},
+					{"_portStr", sdk.Raw("strconv.FormatInt(endpoint.port, 10)")},
+					{"url", sdk.Raw("\"\\(params.protocal.value)://\\(endpoint.host):\\(_portStr)\"")},
 				}},
 			}},
 		},
-	})
+	}.Publish()
 }

@@ -1,11 +1,11 @@
 // module, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, define, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
+import { defineComponent } from "../../ts/roles";
 
 const p = paramRefs();
 const ctx = context();
 
-console.log(define({
-	kind: "component",
+console.log(defineComponent({
 	name: "module",
 	imports: ["vela/module"],
 	helpers: {
@@ -50,15 +50,8 @@ console.log(define({
 			status: cue("#OwnedAppStatus"),
 		}),
 	},
-	spec: all(cue("Registry"), {
-		description: "Install a module: fetch it and render its owned Application",
-		params: decl({
-			"module": t.string().describe("Module name; defaults to the component name.").default(cue("context.name")),
-			"registry": t.string().describe("Registry name; empty means the configured default.").default(""),
-			"version": t.string().describe("Module package version (the OCI/ECR tag vela module publish writes from\n_module.cue's version field). Empty means the latest published version.\nThis is not the API line (apiVersion v1/v2), which is unaffected.").default(""),
-			"placement": t.cue("#Placement").describe("Where objects marked runtime are installed. Unmarked objects and\ndefinitions stay on the hub. Set clusters or clusterLabelSelector.").optional(),
-			"namespace": t.cue("_").optional().removed("namespace is no longer accepted: a module's definitions install into the namespace of the Application that installs it"),
-		}),
+	with: [cue("Registry")],
+	more: {
 		// The definitions install into the namespace of the Application installing
 		// the module. An owned addon Application lives in vela-system, so it carries
 		// the installing namespace in an annotation, honoured only there.
@@ -76,8 +69,16 @@ console.log(define({
 				},
 			},
 		}),
-		workload: {
-			resource: cue("_render.$returns.application"),
-		},
+	},
+	description: "Install a module: fetch it and render its owned Application",
+	params: decl({
+		"module": t.string().describe("Module name; defaults to the component name.").default(cue("context.name")),
+		"registry": t.string().describe("Registry name; empty means the configured default.").default(""),
+		"version": t.string().describe("Module package version (the OCI/ECR tag vela module publish writes from\n_module.cue's version field). Empty means the latest published version.\nThis is not the API line (apiVersion v1/v2), which is unaffected.").default(""),
+		"placement": t.cue("#Placement").describe("Where objects marked runtime are installed. Unmarked objects and\ndefinitions stay on the hub. Set clusters or clusterLabelSelector.").optional(),
+		"namespace": t.cue("_").optional().removed("namespace is no longer accepted: a module's definitions install into the namespace of the Application that installs it"),
 	}),
+	workload: {
+		resource: cue("_render.$returns.application"),
+	},
 }));

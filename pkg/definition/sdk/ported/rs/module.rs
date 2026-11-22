@@ -3,8 +3,7 @@ use vela_definitions::*;
 
 /// module publishes module.
 pub fn module() -> String {
-	Def {
-		kind: "component",
+	ComponentDefinition {
 		name: "module",
 		imports: vec!["vela/module"],
 		helpers: Some(obj! {
@@ -48,16 +47,9 @@ pub fn module() -> String {
 				},
 				"status" => cue("#OwnedAppStatus"),
 			}),
-		}),
-		spec: all!(cue("Registry"), obj! {
-			"description" => "Install a module: fetch it and render its owned Application",
-			"params" => decl(obj! {
-				"module" => t::string().describe("Module name; defaults to the component name.").default_cue("context.name"),
-				"registry" => t::string().describe("Registry name; empty means the configured default.").default(""),
-				"version" => t::string().describe("Module package version (the OCI/ECR tag vela module publish writes from\n_module.cue's version field). Empty means the latest published version.\nThis is not the API line (apiVersion v1/v2), which is unaffected.").default(""),
-				"placement" => t::cue("#Placement").describe("Where objects marked runtime are installed. Unmarked objects and\ndefinitions stay on the hub. Set clusters or clusterLabelSelector.").optional(),
-				"namespace" => t::cue("_").optional().removed("namespace is no longer accepted: a module's definitions install into the namespace of the Application that installs it"),
-			}),
+		}.into_value()),
+		with: vec![cue("Registry").into_value()],
+		more: obj! {
 			// The definitions install into the namespace of the Application installing
 			// the module. An owned addon Application lives in vela-system, so it carries
 			// the installing namespace in an annotation, honoured only there.
@@ -75,10 +67,18 @@ pub fn module() -> String {
 					},
 				},
 			}),
-			"workload" => obj! {
-				"resource" => cue("_render.$returns.application"),
-			},
-		}),
+		},
+		description: "Install a module: fetch it and render its owned Application".into(),
+		params: decl(obj! {
+			"module" => t::string().describe("Module name; defaults to the component name.").default_cue("context.name"),
+			"registry" => t::string().describe("Registry name; empty means the configured default.").default(""),
+			"version" => t::string().describe("Module package version (the OCI/ECR tag vela module publish writes from\n_module.cue's version field). Empty means the latest published version.\nThis is not the API line (apiVersion v1/v2), which is unaffected.").default(""),
+			"placement" => t::cue("#Placement").describe("Where objects marked runtime are installed. Unmarked objects and\ndefinitions stay on the hub. Set clusters or clusterLabelSelector.").optional(),
+			"namespace" => t::cue("_").optional().removed("namespace is no longer accepted: a module's definitions install into the namespace of the Application that installs it"),
+		}).into(),
+		workload: obj! {
+			"resource" => cue("_render.$returns.application"),
+		}.into(),
 		..Default::default()
 	}
 	.publish()

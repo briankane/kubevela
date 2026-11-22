@@ -24,8 +24,7 @@ import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 func ShareCloudResource() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
-	return sdk.Define(sdk.Def{
-		Kind:    "workflow-step",
+	return sdk.WorkflowStepDefinition{
 		Name:    "share-cloud-resource",
 		Imports: []string{"vela/op"},
 		Helpers: sdk.Obj{
@@ -54,21 +53,20 @@ func ShareCloudResource() ([]byte, error) {
 				{"params", sdk.Raw("#EnvBindingParams")},
 			})},
 		},
-		Spec: sdk.All(sdk.Raw("CloudResourceStep"), sdk.Obj{
-			{"description", "Sync secrets created by terraform component to runtime clusters so that runtime clusters can share the created cloud resource."},
-			{"params", sdk.Decl(sdk.Obj{
-				{"placements", sdk.CueType(`[...{
+		With:        []any{sdk.Raw("CloudResourceStep")},
+		Description: "Sync secrets created by terraform component to runtime clusters so that runtime clusters can share the created cloud resource.",
+		Params: sdk.Decl(sdk.Obj{
+			{"placements", sdk.CueType(`[...{
 	namespace?: string
 	cluster?:   string
 }]`).Describe("Declare the location to bind")},
-			})},
-			{"run", sdk.Obj{
-				{"app", sdk.All(sdk.Raw("op.#ShareCloudResource"), sdk.Raw("#ThisApp"), sdk.Obj{
-					{"env", sdk.P("env")},
-					{"policy", sdk.P("policy")},
-					{"placements", sdk.P("placements")},
-				})},
-			}},
 		}),
-	})
+		Run: sdk.Obj{
+			{"app", sdk.All(sdk.Raw("op.#ShareCloudResource"), sdk.Raw("#ThisApp"), sdk.Obj{
+				{"env", sdk.P("env")},
+				{"policy", sdk.P("policy")},
+				{"placements", sdk.P("placements")},
+			})},
+		},
+	}.Publish()
 }

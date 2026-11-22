@@ -24,25 +24,24 @@ import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 func JsonPatch() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
-	return sdk.Define(sdk.Def{
-		Kind: "trait",
+	return sdk.TraitDefinition{
 		Name: "json-patch",
-		Spec: sdk.Obj{
-			{"description", "Patch the output following Json Patch strategy, following RFC 6902."},
-			{"labels", sdk.Obj{
-				{"ui-hidden", "true"},
-			}},
-			{"podDisruptive", true},
-			{"appliesTo", sdk.Arr{
-				"*",
-			}},
-			{"params", sdk.Decl(sdk.Obj{
-				{"operations", sdk.CueType("[...{...}]")},
-			})},
+		More: sdk.Obj{
 			{sdk.Doc("patch"), "+patchStrategy=jsonPatch"},
-			{"patch", sdk.Obj{
-				{"operations", sdk.P("operations")},
-			}},
 		},
-	})
+		Description: "Patch the output following Json Patch strategy, following RFC 6902.",
+		Labels: sdk.Obj{
+			{"ui-hidden", "true"},
+		},
+		PodDisruptive: true,
+		AppliesTo: sdk.Arr{
+			"*",
+		},
+		Params: sdk.Decl(sdk.Obj{
+			{"operations", sdk.CueType("[...{...}]")},
+		}),
+		Patch: sdk.Obj{
+			{"operations", sdk.P("operations")},
+		},
+	}.Publish()
 }

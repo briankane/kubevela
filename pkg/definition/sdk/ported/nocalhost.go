@@ -24,8 +24,7 @@ import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 func Nocalhost() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
-	return sdk.Define(sdk.Def{
-		Kind:    "trait",
+	return sdk.TraitDefinition{
 		Name:    "nocalhost",
 		Imports: []string{"encoding/json"},
 		Helpers: sdk.Obj{
@@ -38,49 +37,52 @@ func Nocalhost() ([]byte, error) {
 				{"ruby", "nocalhost-docker.pkg.coding.net/nocalhost/dev-images/ruby:latest"},
 			}},
 		},
-		Spec: sdk.Obj{
-			{"description", "nocalhost develop configuration."},
-			{"labels", sdk.Obj{
-				{"ui-hidden", "true"},
-			}},
-			{"podDisruptive", true},
-			{"appliesTo", sdk.Arr{
-				"deployments.apps",
-				"statefulsets.apps",
-				"daemonsets.apps",
-				"jobs.batch",
-			}},
-			{"params", sdk.Decl(sdk.Obj{
-				{"port", sdk.Int()},
-				{"serviceType", sdk.String().Default("deployment")},
-				{"gitUrl", sdk.String().Optional()},
-				{"image", sdk.CueType("\"go\" | \"java\" | \"python\" | \"node\" | \"ruby\" | string")},
-				{"shell", sdk.String().Default("bash")},
-				{"workDir", sdk.String().Default("/home/nocalhost-dev")},
-				{"storageClass", sdk.String().Optional()},
-				{"command", sdk.CueType(`{
+		More: sdk.Obj{
+			{sdk.Let("servicePort"), sdk.P("port")},
+			{sdk.Let("devImage"), sdk.P("image")},
+		},
+		Description: "nocalhost develop configuration.",
+		Labels: sdk.Obj{
+			{"ui-hidden", "true"},
+		},
+		PodDisruptive: true,
+		AppliesTo: sdk.Arr{
+			"deployments.apps",
+			"statefulsets.apps",
+			"daemonsets.apps",
+			"jobs.batch",
+		},
+		Params: sdk.Decl(sdk.Obj{
+			{"port", sdk.Int()},
+			{"serviceType", sdk.String().Default("deployment")},
+			{"gitUrl", sdk.String().Optional()},
+			{"image", sdk.CueType("\"go\" | \"java\" | \"python\" | \"node\" | \"ruby\" | string")},
+			{"shell", sdk.String().Default("bash")},
+			{"workDir", sdk.String().Default("/home/nocalhost-dev")},
+			{"storageClass", sdk.String().Optional()},
+			{"command", sdk.CueType(`{
 	run: *["sh", "run.sh"] | [...string]
 	debug: *["sh", "debug.sh"] | [...string]
 }`)},
-				{"debug", sdk.CueType(`{
+			{"debug", sdk.CueType(`{
 	remoteDebugPort?: int
 }`).Optional()},
-				{"hotReload", sdk.Bool().Default(true)},
-				{"sync", sdk.CueType(`{
+			{"hotReload", sdk.Bool().Default(true)},
+			{"sync", sdk.CueType(`{
 	type: *"send" | string
 	filePattern: *["./"] | [...string]
 	ignoreFilePattern: *[".git", ".vscode", ".idea", ".gradle", "build"] | [...string]
 }`)},
-				{"env", sdk.CueType(`[...{
+			{"env", sdk.CueType(`[...{
 	name:  string
 	value: string
 }]`).Optional()},
-				{"portForward", sdk.ListOf(sdk.String()).Optional()},
-				{"persistentVolumeDirs", sdk.CueType(`[...{
+			{"portForward", sdk.ListOf(sdk.String()).Optional()},
+			{"persistentVolumeDirs", sdk.CueType(`[...{
 	path:     string
 	capacity: string
 }]`).Optional()},
-				{"resources", sdk.CueType(`{
+			{"resources", sdk.CueType(`{
 	limits: {
 		memory: *"2Gi" | string
 		cpu:    *"2" | string
@@ -90,39 +92,37 @@ func Nocalhost() ([]byte, error) {
 		cpu:    *"0.5" | string
 	}
 }`)},
-			})},
-			{sdk.Let("servicePort"), sdk.P("port")},
-			{sdk.Let("devImage"), sdk.P("image")},
-			{"outputs", sdk.Obj{
-				{"nocalhostService", sdk.Obj{
-					{"resource", sdk.Obj{
-						{"apiVersion", "v1"},
-						{"kind", "Service"},
-						{"metadata", sdk.Obj{
-							{"name", ctx.Get("name")},
+		}),
+		Outputs: sdk.Obj{
+			{"nocalhostService", sdk.Obj{
+				{"resource", sdk.Obj{
+					{"apiVersion", "v1"},
+					{"kind", "Service"},
+					{"metadata", sdk.Obj{
+						{"name", ctx.Get("name")},
+					}},
+					{"spec", sdk.Obj{
+						{"selector", sdk.Obj{
+							{"app.oam.dev/component", ctx.Get("name")},
 						}},
-						{"spec", sdk.Obj{
-							{"selector", sdk.Obj{
-								{"app.oam.dev/component", ctx.Get("name")},
-							}},
-							{"ports", sdk.Arr{
-								sdk.Obj{
-									{"port", sdk.Raw("servicePort")},
-									{"targetPort", sdk.Raw("servicePort")},
-								},
-							}},
-							{"type", "ClusterIP"},
+						{"ports", sdk.Arr{
+							sdk.Obj{
+								{"port", sdk.Raw("servicePort")},
+								{"targetPort", sdk.Raw("servicePort")},
+							},
 						}},
+						{"type", "ClusterIP"},
 					}},
 				}},
 			}},
-			// json.Marshal keeps field order, and a parameter's value arrives in its own order, so each object is spelled out.
-			{"patch", sdk.Obj{
-				{"metadata", sdk.Obj{
-					{"annotations", sdk.Obj{
-						{"dev.nocalhost/application-name", ctx.Get("appName")},
-						{"dev.nocalhost/application-namespace", ctx.Get("namespace")},
-						{"dev.nocalhost", sdk.Raw(`json.Marshal({
+		},
+		// json.Marshal keeps field order, and a parameter's value arrives in its own order, so each object is spelled out.
+		Patch: sdk.Obj{
+			{"metadata", sdk.Obj{
+				{"annotations", sdk.Obj{
+					{"dev.nocalhost/application-name", ctx.Get("appName")},
+					{"dev.nocalhost/application-namespace", ctx.Get("namespace")},
+					{"dev.nocalhost", sdk.Raw(`json.Marshal({
 	name:        context.name
 	serviceType: params.serviceType.value
 	containers: [{
@@ -176,9 +176,8 @@ func Nocalhost() ([]byte, error) {
 		}
 	}]
 })`)},
-					}},
 				}},
 			}},
 		},
-	})
+	}.Publish()
 }

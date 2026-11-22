@@ -24,8 +24,7 @@ import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 func GarbageCollect() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
-	return sdk.Define(sdk.Def{
-		Kind: "policy",
+	return sdk.PolicyDefinition{
 		Name: "garbage-collect",
 		Helpers: sdk.Obj{
 			// #RuleSelector picks the resources a rule of the resource policies applies to.
@@ -44,13 +43,12 @@ func GarbageCollect() ([]byte, error) {
 				{"resourceNames?", sdk.Raw("[...string]")},
 			}},
 		},
-		Spec: sdk.Obj{
-			{"description", "Configure the garbage collect behaviour for the application."},
-			{"params", sdk.Decl(sdk.Obj{
-				{"applicationRevisionLimit", sdk.Int().Describe("If set, it will override the default revision limit number and customize this number for the current application").Optional()},
-				{"keepLegacyResource", sdk.Bool().Describe("If is set, outdated versioned resourcetracker will not be recycled automatically, outdated resources will be kept until resourcetracker be deleted manually").Default(false)},
-				{"continueOnFailure", sdk.Bool().Describe("If is set, continue to execute gc when the workflow fails, by default gc will be executed only after the workflow succeeds").Default(false)},
-				{"rules", sdk.CueType(`[...{
+		Description: "Configure the garbage collect behaviour for the application.",
+		Params: sdk.Decl(sdk.Obj{
+			{"applicationRevisionLimit", sdk.Int().Describe("If set, it will override the default revision limit number and customize this number for the current application").Optional()},
+			{"keepLegacyResource", sdk.Bool().Describe("If is set, outdated versioned resourcetracker will not be recycled automatically, outdated resources will be kept until resourcetracker be deleted manually").Default(false)},
+			{"continueOnFailure", sdk.Bool().Describe("If is set, continue to execute gc when the workflow fails, by default gc will be executed only after the workflow succeeds").Default(false)},
+			{"rules", sdk.CueType(`[...{
 	// +usage=Specify how to select the targets of the rule
 	selector: #RuleSelector
 	// +usage=Specify the strategy for target resource to recycle
@@ -58,7 +56,6 @@ func GarbageCollect() ([]byte, error) {
 	// +usage=Specify the deletion propagation strategy for target resource to delete
 	propagation?: "orphan" | "cascading"
 }]`).Describe("Specify the list of rules to control gc strategy at resource level, if one resource is controlled by multiple rules, first rule will be used").Optional()},
-			})},
-		},
-	})
+		}),
+	}.Publish()
 }

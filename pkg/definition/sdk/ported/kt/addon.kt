@@ -4,8 +4,7 @@ package ported
 import io.kubevela.definitions.*
 
 /** addon publishes addon. */
-fun addon(): String = define(
-	kind = "component",
+fun addon(): String = defineComponent(
 	name = "addon",
 	imports = listOf("vela/addon"),
 	helpers = obj(
@@ -50,16 +49,8 @@ fun addon(): String = define(
 			"status" to cue("#OwnedAppStatus"),
 		)),
 	),
-	spec = all(cue("Registry"), obj(
-		"description" to "Install an addon as a component; the addon's Application is tracked by this Application.",
-		"params" to decl(obj(
-			"addon" to t.string().describe("Addon name; defaults to the component name.").defaultCue("context.name"),
-			"version" to t.string().describe("Exact version; empty means latest stable version.").default(""),
-			"registry" to t.string().describe("Registry name; empty means the configured default.").default(""),
-			"properties" to t.cue("{...}").describe("The addon's own parameters, passed through to its templates.\nAn open struct (defaults to empty) so any addon-specific parameters\nare accepted; kept as a plain struct (not a \"*{} | {...}\" union) so\nthe SDK generator produces valid code."),
-			"skipVersionValidation" to t.bool().describe("Skip the addon's vela/kubernetes SystemRequirements check (mirrors the\nimperative skipVersionValidate escape hatch). Defaults to enforcing it.").default(false),
-			"placement" to t.cue("#Placement").describe("Where the addon installs, in the same form as a type: module\ncomponent's placement. Its imported modules follow it, keeping their\nhub objects on the hub. Set clusters or clusterLabelSelector. Refused\nfor an addon that defines its own topology policy or workflow.").optional(),
-		)),
+	with = listOf(cue("Registry")),
+	more = obj(
 		"_render" to all(cue("addon.#Render"), obj(
 			"\$params" to obj(
 				"addon" to p("addon"),
@@ -75,8 +66,17 @@ fun addon(): String = define(
 				),
 			),
 		)),
-		"workload" to obj(
-			"resource" to cue("_render.\$returns.application"),
-		),
+	),
+	description = "Install an addon as a component; the addon's Application is tracked by this Application.",
+	params = decl(obj(
+		"addon" to t.string().describe("Addon name; defaults to the component name.").defaultCue("context.name"),
+		"version" to t.string().describe("Exact version; empty means latest stable version.").default(""),
+		"registry" to t.string().describe("Registry name; empty means the configured default.").default(""),
+		"properties" to t.cue("{...}").describe("The addon's own parameters, passed through to its templates.\nAn open struct (defaults to empty) so any addon-specific parameters\nare accepted; kept as a plain struct (not a \"*{} | {...}\" union) so\nthe SDK generator produces valid code."),
+		"skipVersionValidation" to t.bool().describe("Skip the addon's vela/kubernetes SystemRequirements check (mirrors the\nimperative skipVersionValidate escape hatch). Defaults to enforcing it.").default(false),
+		"placement" to t.cue("#Placement").describe("Where the addon installs, in the same form as a type: module\ncomponent's placement. Its imported modules follow it, keeping their\nhub objects on the hub. Set clusters or clusterLabelSelector. Refused\nfor an addon that defines its own topology policy or workflow.").optional(),
 	)),
+	workload = obj(
+		"resource" to cue("_render.\$returns.application"),
+	),
 )

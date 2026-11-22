@@ -24,8 +24,7 @@ import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 func PureIngress() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
-	return sdk.Define(sdk.Def{
-		Kind: "trait",
+	return sdk.TraitDefinition{
 		Name: "pure-ingress",
 		Helpers: sdk.Obj{
 			// Clusters before 1.19 serve only the beta Ingress API.
@@ -60,64 +59,62 @@ func PureIngress() ([]byte, error) {
 				{"description", "Specify the mapping relationship between the http path and the workload port"},
 			})},
 		},
-		Spec: sdk.Obj{
-			{"description", "Enable public web traffic for the component without creating a Service."},
-			{"labels", sdk.Obj{
-				{"ui-hidden", "true"},
-				{"deprecated", "true"},
-			}},
-			{"podDisruptive", false},
-			{"appliesTo", sdk.Arr{
-				"*",
-			}},
-			{"conflictsWith", sdk.Arr{}},
-			{"workloadRefPath", ""},
-			{"params", sdk.Decl(sdk.Obj{
-				{"domain", sdk.RawParam("#Domain & {required: true}")},
-				{"http", sdk.RawParam("#HTTP")},
-			})},
-			{"outputs", sdk.Obj{
-				{"ingress", sdk.Obj{
-					{"resource", sdk.Obj{
-						{"apiVersion", sdk.Raw("#IngressAPIVersion")},
-						{"kind", "Ingress"},
-						{"metadata", sdk.Obj{
-							{"name", ctx.Get("name")},
-						}},
-						{"spec", sdk.Obj{
-							{"rules", sdk.Arr{
-								sdk.Obj{
-									{"host", sdk.P("domain")},
-									{"http", sdk.Obj{
-										{"paths", sdk.Arr{
-											sdk.Each(sdk.For("k, v", sdk.P("http")), sdk.Obj{
-												{"path", sdk.Raw("k")},
-												{sdk.If(sdk.Not(sdk.Raw("#Legacy"))), sdk.Obj{
-													{"pathType", "ImplementationSpecific"},
-												}},
-												{"backend", sdk.All(sdk.Raw("#Backend"), sdk.Obj{
-													{"#service", ctx.Get("name")},
-													{"#port", sdk.Raw("v")},
-												})},
-											}),
-										}},
+		Description: "Enable public web traffic for the component without creating a Service.",
+		Labels: sdk.Obj{
+			{"ui-hidden", "true"},
+			{"deprecated", "true"},
+		},
+		PodDisruptive: false,
+		AppliesTo: sdk.Arr{
+			"*",
+		},
+		ConflictsWith:   sdk.Arr{},
+		WorkloadRefPath: "",
+		Params: sdk.Decl(sdk.Obj{
+			{"domain", sdk.RawParam("#Domain & {required: true}")},
+			{"http", sdk.RawParam("#HTTP")},
+		}),
+		Outputs: sdk.Obj{
+			{"ingress", sdk.Obj{
+				{"resource", sdk.Obj{
+					{"apiVersion", sdk.Raw("#IngressAPIVersion")},
+					{"kind", "Ingress"},
+					{"metadata", sdk.Obj{
+						{"name", ctx.Get("name")},
+					}},
+					{"spec", sdk.Obj{
+						{"rules", sdk.Arr{
+							sdk.Obj{
+								{"host", sdk.P("domain")},
+								{"http", sdk.Obj{
+									{"paths", sdk.Arr{
+										sdk.Each(sdk.For("k, v", sdk.P("http")), sdk.Obj{
+											{"path", sdk.Raw("k")},
+											{sdk.If(sdk.Not(sdk.Raw("#Legacy"))), sdk.Obj{
+												{"pathType", "ImplementationSpecific"},
+											}},
+											{"backend", sdk.All(sdk.Raw("#Backend"), sdk.Obj{
+												{"#service", ctx.Get("name")},
+												{"#port", sdk.Raw("v")},
+											})},
+										}),
 									}},
-								},
-							}},
+								}},
+							},
 						}},
 					}},
 				}},
 			}},
-			{"status", sdk.Obj{
-				{sdk.Let("lb"), ctx.Get("outputs").Get("ingress").Get("status").Get("loadBalancer")},
-				{sdk.Let("rules"), ctx.Get("outputs").Get("ingress").Get("spec").Get("rules")},
-				{sdk.Let("host"), sdk.Raw("[if rules != _|_ if len(rules) > 0 if rules[0].host != _|_ {rules[0].host}, \"\"][0]")},
-				{"message", sdk.Raw(`[
+		},
+		Status: sdk.Obj{
+			{sdk.Let("lb"), ctx.Get("outputs").Get("ingress").Get("status").Get("loadBalancer")},
+			{sdk.Let("rules"), ctx.Get("outputs").Get("ingress").Get("spec").Get("rules")},
+			{sdk.Let("host"), sdk.Raw("[if rules != _|_ if len(rules) > 0 if rules[0].host != _|_ {rules[0].host}, \"\"][0]")},
+			{"message", sdk.Raw(`[
 	if lb.ingress == _|_ {"No loadBalancer found, visiting by using 'vela port-forward " + context.appName + " --route'\n"},
 	if lb.ingress != _|_ if len(lb.ingress) > 0 if lb.ingress[0].ip != _|_ {"Visiting URL: " + host + ", IP: " + lb.ingress[0].ip},
 	if lb.ingress != _|_ if len(lb.ingress) > 0 {"Visiting URL: " + host},
 ][0]`)},
-			}},
 		},
-	})
+	}.Publish()
 }

@@ -4,8 +4,7 @@ package ported
 import io.kubevela.definitions.*
 
 /** takeOver publishes take-over. */
-fun takeOver(): String = define(
-	kind = "policy",
+fun takeOver(): String = definePolicy(
 	name = "take-over",
 	helpers = obj(
 		// #RuleSelector picks the resources a rule of the resource policies applies to.
@@ -37,12 +36,11 @@ fun takeOver(): String = define(
 			),
 		)),
 	),
-	spec = all(cue("SelectorRules"), obj(
-		"description" to "Configure the resources to be able to take over when it belongs to no application.",
-		"params" to decl(obj(
-			"rules" to rawParam("""{
+	with = listOf(cue("SelectorRules")),
+	description = "Configure the resources to be able to take over when it belongs to no application.",
+	params = decl(obj(
+		"rules" to rawParam("""{
 	description: "Specify the list of rules to control take over strategy at resource level.\nThe selected resource will be able to be taken over by the current application when the resource belongs to no\none."
 }"""),
-		)),
 	)),
 )

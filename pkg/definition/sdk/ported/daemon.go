@@ -24,8 +24,7 @@ import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 func Daemon() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
-	return sdk.Define(sdk.Def{
-		Kind:    "component",
+	return sdk.ComponentDefinition{
 		Name:    "daemon",
 		Imports: []string{"strconv", "vela/k8s"},
 		Helpers: sdk.Obj{
@@ -492,29 +491,10 @@ func Daemon() ([]byte, error) {
 				}},
 			})},
 		},
-		Spec: sdk.All(sdk.Raw("_Service"), sdk.Obj{
-			// The resource is a DaemonSet, checked field by field.
-			{"workload", sdk.Obj{
-				{"resource", sdk.Raw("k8s.#DaemonSet")},
-				{"type", "daemonsets.apps"},
-			}},
-			{"description", "Describes daemonset services in Kubernetes."},
+		With: []any{sdk.Raw("_Service")},
+		More: sdk.Obj{
 			{"#kind", "DaemonSet"},
 			{"#expose", "webserviceExpose"},
-			{"params", sdk.Decl(sdk.Obj{
-				{"volumeMounts", sdk.CueType("#DaemonVolumeMounts").Optional()},
-				{"ports", sdk.CueType(`[...{
-	// +usage=Number of port to expose on the pod's IP address
-	port: int
-	// +usage=Name of the port
-	name?: string
-	// +usage=Protocol for port. Must be UDP, TCP, or SCTP
-	protocol: *"TCP" | "UDP" | "SCTP"
-	// +usage=Specify if the port should be exposed
-	expose: *false | bool
-}]`).Optional()},
-				{"exposeType", sdk.Enum("ClusterIP", "NodePort", "LoadBalancer", "ExternalName").Describe("Specify what kind of Service you want. options: \"ClusterIP\", \"NodePort\", \"LoadBalancer\", \"ExternalName\"").Default("ClusterIP").Hidden()},
-			})},
 			{sdk.Let("portList"), sdk.Arr{
 				sdk.Each(sdk.Clause("if params.ports.value != _|_ for v in params.ports.value"), sdk.Obj{
 					{"port", sdk.Raw("v.port")},
@@ -548,16 +528,36 @@ func Daemon() ([]byte, error) {
 					{"name", sdk.Raw("p.name")},
 				}),
 			}},
-			{"status", sdk.Obj{
-				{sdk.Let("out"), ctx.Get("output")},
-				{sdk.Let("ready"), sdk.Raw("[if out.status.numberReady != _|_ {out.status.numberReady}, 0][0]")},
-				{sdk.Let("desired"), sdk.Raw("[if out.status.desiredNumberScheduled != _|_ {out.status.desiredNumberScheduled}, 0][0]")},
-				{sdk.Let("current"), sdk.Raw("[if out.status.currentNumberScheduled != _|_ {out.status.currentNumberScheduled}, 0][0]")},
-				{sdk.Let("updated"), sdk.Raw("[if out.status.updatedNumberScheduled != _|_ {out.status.updatedNumberScheduled}, 0][0]")},
-				{sdk.Let("observed"), sdk.Raw("[if out.status.observedGeneration != _|_ {out.status.observedGeneration}, 0][0]")},
-				{"healthy", sdk.And(sdk.And(sdk.And(sdk.Eq(sdk.Raw("desired"), sdk.Raw("ready")), sdk.Eq(sdk.Raw("desired"), sdk.Raw("updated"))), sdk.Eq(sdk.Raw("desired"), sdk.Raw("current"))), sdk.Raw("(observed >= out.metadata.generation)"))},
-				{"message", sdk.Raw("\"Ready:\\(ready)/\\(desired)\"")},
-			}},
+		},
+		// The resource is a DaemonSet, checked field by field.
+		Workload: sdk.Obj{
+			{"resource", sdk.Raw("k8s.#DaemonSet")},
+			{"type", "daemonsets.apps"},
+		},
+		Description: "Describes daemonset services in Kubernetes.",
+		Params: sdk.Decl(sdk.Obj{
+			{"volumeMounts", sdk.CueType("#DaemonVolumeMounts").Optional()},
+			{"ports", sdk.CueType(`[...{
+	// +usage=Number of port to expose on the pod's IP address
+	port: int
+	// +usage=Name of the port
+	name?: string
+	// +usage=Protocol for port. Must be UDP, TCP, or SCTP
+	protocol: *"TCP" | "UDP" | "SCTP"
+	// +usage=Specify if the port should be exposed
+	expose: *false | bool
+}]`).Optional()},
+			{"exposeType", sdk.Enum("ClusterIP", "NodePort", "LoadBalancer", "ExternalName").Describe("Specify what kind of Service you want. options: \"ClusterIP\", \"NodePort\", \"LoadBalancer\", \"ExternalName\"").Default("ClusterIP").Hidden()},
 		}),
-	})
+		Status: sdk.Obj{
+			{sdk.Let("out"), ctx.Get("output")},
+			{sdk.Let("ready"), sdk.Raw("[if out.status.numberReady != _|_ {out.status.numberReady}, 0][0]")},
+			{sdk.Let("desired"), sdk.Raw("[if out.status.desiredNumberScheduled != _|_ {out.status.desiredNumberScheduled}, 0][0]")},
+			{sdk.Let("current"), sdk.Raw("[if out.status.currentNumberScheduled != _|_ {out.status.currentNumberScheduled}, 0][0]")},
+			{sdk.Let("updated"), sdk.Raw("[if out.status.updatedNumberScheduled != _|_ {out.status.updatedNumberScheduled}, 0][0]")},
+			{sdk.Let("observed"), sdk.Raw("[if out.status.observedGeneration != _|_ {out.status.observedGeneration}, 0][0]")},
+			{"healthy", sdk.And(sdk.And(sdk.And(sdk.Eq(sdk.Raw("desired"), sdk.Raw("ready")), sdk.Eq(sdk.Raw("desired"), sdk.Raw("updated"))), sdk.Eq(sdk.Raw("desired"), sdk.Raw("current"))), sdk.Raw("(observed >= out.metadata.generation)"))},
+			{"message", sdk.Raw("\"Ready:\\(ready)/\\(desired)\"")},
+		},
+	}.Publish()
 }

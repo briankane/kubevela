@@ -1,39 +1,14 @@
 """create-config, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
-from vela_definitions.define import (NULL, Clause, Doc, For, If, Let, all_of, and_, call, context, cue, decl, define,
-                                     each, eq, ne, not_, or_, param_refs, raw_param)
+from vela_definitions.define import (NULL, Clause, Doc, For, If, Let, all_of, and_, call, context, cue, decl, each, eq,
+                                     ne, not_, or_, param_refs, raw_param)
+from vela_definitions.roles import define_workflow_step
 
 p = param_refs()
 ctx = context()
 
-print(define(
-	"workflow-step",
+print(define_workflow_step(
 	"create-config",
-	all_of(cue("ConfigStep"), {
-		"description": "Create or update a config: a Config the Config controller renders into its Secret, written through the application and garbage-collected with it (a legacy Secret where the cluster does not serve the Config kind)",
-		"params": all_of(cue("#ConfigParams"), {
-			"template": {
-				"type": cue("string"),
-				"description": "Specify the template of the config.",
-			},
-			"config": {
-				"type": cue("{...}"),
-				"required": True,
-				"description": "Specify the content of the config.",
-			},
-		}),
-		"run": {
-			"deploy": all_of(cue("config.#CreateConfig"), {
-				"$params": all_of(cue("#ConfigRef"), {
-					"#params": cue("params"),
-					If(p.template.is_set()): {
-						"template": p.template,
-					},
-					"config": p.config,
-				}),
-			}),
-		},
-	}),
 	imports=["vela/config"],
 	helpers={
 		"#ConfigName": all_of(cue("definition.#Parameter"), {
@@ -63,6 +38,30 @@ print(define(
 }'''),
 		Let("ConfigStep"): all_of(cue("definition.#WorkflowStep"), {
 			"category": "Config Management",
+		}),
+	},
+	with_=[cue("ConfigStep")],
+	description="Create or update a config: a Config the Config controller renders into its Secret, written through the application and garbage-collected with it (a legacy Secret where the cluster does not serve the Config kind)",
+	params=all_of(cue("#ConfigParams"), {
+		"template": {
+			"type": cue("string"),
+			"description": "Specify the template of the config.",
+		},
+		"config": {
+			"type": cue("{...}"),
+			"required": True,
+			"description": "Specify the content of the config.",
+		},
+	}),
+	run={
+		"deploy": all_of(cue("config.#CreateConfig"), {
+			"$params": all_of(cue("#ConfigRef"), {
+				"#params": cue("params"),
+				If(p.template.is_set()): {
+					"template": p.template,
+				},
+				"config": p.config,
+			}),
 		}),
 	},
 ))

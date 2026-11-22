@@ -4,8 +4,7 @@ package ported
 import io.kubevela.definitions.*
 
 /** resource publishes resource. */
-fun resource(): String = define(
-	kind = "trait",
+fun resource(): String = defineTrait(
 	name = "resource",
 	helpers = obj(
 		// A trait patching the pod template of the common pod-owning workloads, which
@@ -16,33 +15,8 @@ fun resource(): String = define(
 		)),
 		"#Quantity" to cue("=~\"^([1-9][0-9]{0,63})(E|P|T|G|M|K|Ei|Pi|Ti|Gi|Mi|Ki)\$\""),
 	),
-	spec = all(cue("PodTrait"), obj(
-		"description" to "Add resource requests and limits on K8s pod for your workload which follows the pod spec in path 'spec.template.'",
-		"appliesTo" to arr(
-			"deployments.apps",
-			"statefulsets.apps",
-			"daemonsets.apps",
-			"jobs.batch",
-			"cronjobs.batch",
-		),
-		// cpu and memory are optional, so their defaults sit in their types: a default
-		// would set them, and either one set alone patches only itself.
-		"params" to decl(obj(
-			"cpu" to t.cue("*1 | number | string").describe("Specify the amount of cpu for requests and limits; set alone, memory is left as the workload sets it").optional(),
-			"memory" to t.cue("*\"2048Mi\" | #Quantity").describe("Specify the amount of memory for requests and limits; set alone, cpu is left as the workload sets it").optional(),
-			"requests" to t.cue("""{
-	// +usage=Specify the amount of cpu for requests
-	cpu: *1 | number | string
-	// +usage=Specify the amount of memory for requests
-	memory: *"2048Mi" | #Quantity
-}""").describe("Specify the resources in requests").optional(),
-			"limits" to t.cue("""{
-	// +usage=Specify the amount of cpu for limits
-	cpu: *1 | number | string
-	// +usage=Specify the amount of memory for limits
-	memory: *"2048Mi" | #Quantity
-}""").describe("Specify the resources in limits").optional(),
-		)),
+	with = listOf(cue("PodTrait")),
+	more = obj(
 		Let("c") to p("cpu"),
 		Let("m") to p("memory"),
 		Let("req") to p("requests"),
@@ -94,29 +68,55 @@ fun resource(): String = define(
 			),
 		),
 		Let("content") to cue("[if onlyOne {{resources: {requests: one, limits: one}}}, if !onlyOne {both}][0]"),
-		"patch" to obj(
-			Clause("if context.output.spec != _|_ if context.output.spec.template != _|_") to obj(
-				"spec" to obj(
-					"template" to obj(
-						"spec" to obj(
-							Doc("containers") to "+patchKey=name",
-							"containers" to arr(
-								cue("content"),
-							),
+	),
+	description = "Add resource requests and limits on K8s pod for your workload which follows the pod spec in path 'spec.template.'",
+	appliesTo = arr(
+		"deployments.apps",
+		"statefulsets.apps",
+		"daemonsets.apps",
+		"jobs.batch",
+		"cronjobs.batch",
+	),
+	// cpu and memory are optional, so their defaults sit in their types: a default
+	// would set them, and either one set alone patches only itself.
+	params = decl(obj(
+		"cpu" to t.cue("*1 | number | string").describe("Specify the amount of cpu for requests and limits; set alone, memory is left as the workload sets it").optional(),
+		"memory" to t.cue("*\"2048Mi\" | #Quantity").describe("Specify the amount of memory for requests and limits; set alone, cpu is left as the workload sets it").optional(),
+		"requests" to t.cue("""{
+	// +usage=Specify the amount of cpu for requests
+	cpu: *1 | number | string
+	// +usage=Specify the amount of memory for requests
+	memory: *"2048Mi" | #Quantity
+}""").describe("Specify the resources in requests").optional(),
+		"limits" to t.cue("""{
+	// +usage=Specify the amount of cpu for limits
+	cpu: *1 | number | string
+	// +usage=Specify the amount of memory for limits
+	memory: *"2048Mi" | #Quantity
+}""").describe("Specify the resources in limits").optional(),
+	)),
+	patch = obj(
+		Clause("if context.output.spec != _|_ if context.output.spec.template != _|_") to obj(
+			"spec" to obj(
+				"template" to obj(
+					"spec" to obj(
+						Doc("containers") to "+patchKey=name",
+						"containers" to arr(
+							cue("content"),
 						),
 					),
 				),
 			),
-			Clause("if context.output.spec != _|_ if context.output.spec.jobTemplate != _|_") to obj(
-				"spec" to obj(
-					"jobTemplate" to obj(
-						"spec" to obj(
-							"template" to obj(
-								"spec" to obj(
-									Doc("containers") to "+patchKey=name",
-									"containers" to arr(
-										cue("content"),
-									),
+		),
+		Clause("if context.output.spec != _|_ if context.output.spec.jobTemplate != _|_") to obj(
+			"spec" to obj(
+				"jobTemplate" to obj(
+					"spec" to obj(
+						"template" to obj(
+							"spec" to obj(
+								Doc("containers") to "+patchKey=name",
+								"containers" to arr(
+									cue("content"),
 								),
 							),
 						),
@@ -124,5 +124,5 @@ fun resource(): String = define(
 				),
 			),
 		),
-	)),
+	),
 )

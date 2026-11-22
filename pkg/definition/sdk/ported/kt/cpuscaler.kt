@@ -4,8 +4,7 @@ package ported
 import io.kubevela.definitions.*
 
 /** cpuscaler publishes cpuscaler. */
-fun cpuscaler(): String = define(
-	kind = "trait",
+fun cpuscaler(): String = defineTrait(
 	name = "cpuscaler",
 	helpers = obj(
 		// The replica bounds and scale target every HorizontalPodAutoscaler trait takes.
@@ -51,26 +50,25 @@ fun cpuscaler(): String = define(
 			"params" to cue("#ScaleParams"),
 		)),
 	),
-	spec = all(cue("Autoscaler"), obj(
-		"description" to "Automatically scale the component based on CPU usage.",
-		"params" to decl(obj(
-			"cpuUtil" to t.int().describe("Specify the average CPU utilization, for example, 50 means the CPU usage is 50%").default(50),
-		)),
-		"outputs" to obj(
-			"cpuscaler" to obj(
-				"resource" to obj(
-					"apiVersion" to "autoscaling/v1",
-					"kind" to "HorizontalPodAutoscaler",
-					"metadata" to obj(
-						"name" to ctx["name"],
-					),
-					"spec" to all(all(cue("#ScaleSpec"), obj(
-						"#params" to cue("params"),
-					)), obj(
-						"targetCPUUtilizationPercentage" to p("cpuUtil"),
-					)),
+	with = listOf(cue("Autoscaler")),
+	description = "Automatically scale the component based on CPU usage.",
+	params = decl(obj(
+		"cpuUtil" to t.int().describe("Specify the average CPU utilization, for example, 50 means the CPU usage is 50%").default(50),
+	)),
+	outputs = obj(
+		"cpuscaler" to obj(
+			"resource" to obj(
+				"apiVersion" to "autoscaling/v1",
+				"kind" to "HorizontalPodAutoscaler",
+				"metadata" to obj(
+					"name" to ctx["name"],
 				),
+				"spec" to all(all(cue("#ScaleSpec"), obj(
+					"#params" to cue("params"),
+				)), obj(
+					"targetCPUUtilizationPercentage" to p("cpuUtil"),
+				)),
 			),
 		),
-	)),
+	),
 )

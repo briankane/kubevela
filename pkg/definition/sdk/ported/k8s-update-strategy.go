@@ -24,8 +24,7 @@ import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 func K8sUpdateStrategy() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
-	return sdk.Define(sdk.Def{
-		Kind: "trait",
+	return sdk.TraitDefinition{
 		Name: "k8s-update-strategy",
 		Helpers: sdk.Obj{
 			// The rolling update bounds, each defaulted when left out.
@@ -35,69 +34,69 @@ func K8sUpdateStrategy() ([]byte, error) {
 				{"partition", sdk.Raw("*0 | int")},
 			}},
 		},
-		Spec: sdk.Obj{
-			{"description", "Set k8s update strategy for Deployment/DaemonSet/StatefulSet"},
-			{"alias", ""},
-			{"podDisruptive", false},
-			{"appliesTo", sdk.Arr{
-				"deployments.apps",
-				"statefulsets.apps",
-				"daemonsets.apps",
-			}},
-			{"conflictsWith", sdk.Arr{}},
-			{"workloadRefPath", ""},
-			{"params", sdk.Decl(sdk.Obj{
-				{"targetAPIVersion", sdk.String().Describe("Specify the apiVersion of target").Default("apps/v1")},
-				{"targetKind", sdk.Enum("Deployment", "StatefulSet", "DaemonSet").Describe("Specify the kind of target").Default("Deployment")},
-				{"strategy", sdk.CueType(`{
+		More: sdk.Obj{
+			{sdk.Let("s"), sdk.P("strategy")},
+			{sdk.Let("target"), sdk.P("targetKind")},
+			{sdk.Let("rolling"), sdk.Raw("#Rolling & {if s.rollingStrategy != _|_ {s.rollingStrategy}}")},
+		},
+		Description:   "Set k8s update strategy for Deployment/DaemonSet/StatefulSet",
+		Alias:         "",
+		PodDisruptive: false,
+		AppliesTo: sdk.Arr{
+			"deployments.apps",
+			"statefulsets.apps",
+			"daemonsets.apps",
+		},
+		ConflictsWith:   sdk.Arr{},
+		WorkloadRefPath: "",
+		Params: sdk.Decl(sdk.Obj{
+			{"targetAPIVersion", sdk.String().Describe("Specify the apiVersion of target").Default("apps/v1")},
+			{"targetKind", sdk.Enum("Deployment", "StatefulSet", "DaemonSet").Describe("Specify the kind of target").Default("Deployment")},
+			{"strategy", sdk.CueType(`{
 	// +usage=Specify the strategy type
 	type: *"RollingUpdate" | "Recreate" | "OnDelete"
 	// +usage=Specify the parameters of rollong update strategy
 	rollingStrategy?: #Rolling
 }`).Describe("Specify the strategy of update")},
-			})},
-			{sdk.Let("s"), sdk.P("strategy")},
-			{sdk.Let("target"), sdk.P("targetKind")},
-			{sdk.Let("rolling"), sdk.Raw("#Rolling & {if s.rollingStrategy != _|_ {s.rollingStrategy}}")},
-			{"patch", sdk.Obj{
-				{"spec", sdk.Obj{
-					{sdk.If(sdk.And(sdk.Eq(sdk.Raw("target"), "Deployment"), sdk.Ne(sdk.Raw("s.type"), "OnDelete"))), sdk.Obj{
-						{sdk.Doc("strategy"), "+patchStrategy=retainKeys"},
-						{"strategy", sdk.Obj{
-							{"type", sdk.Raw("s.type")},
-							{sdk.If(sdk.Eq(sdk.Raw("s.type"), "RollingUpdate")), sdk.Obj{
-								{"rollingUpdate", sdk.Obj{
-									{"maxSurge", sdk.Raw("rolling.maxSurge")},
-									{"maxUnavailable", sdk.Raw("rolling.maxUnavailable")},
-								}},
+		}),
+		Patch: sdk.Obj{
+			{"spec", sdk.Obj{
+				{sdk.If(sdk.And(sdk.Eq(sdk.Raw("target"), "Deployment"), sdk.Ne(sdk.Raw("s.type"), "OnDelete"))), sdk.Obj{
+					{sdk.Doc("strategy"), "+patchStrategy=retainKeys"},
+					{"strategy", sdk.Obj{
+						{"type", sdk.Raw("s.type")},
+						{sdk.If(sdk.Eq(sdk.Raw("s.type"), "RollingUpdate")), sdk.Obj{
+							{"rollingUpdate", sdk.Obj{
+								{"maxSurge", sdk.Raw("rolling.maxSurge")},
+								{"maxUnavailable", sdk.Raw("rolling.maxUnavailable")},
 							}},
 						}},
 					}},
-					{sdk.If(sdk.And(sdk.Eq(sdk.Raw("target"), "StatefulSet"), sdk.Ne(sdk.Raw("s.type"), "Recreate"))), sdk.Obj{
-						{sdk.Doc("updateStrategy"), "+patchStrategy=retainKeys"},
-						{"updateStrategy", sdk.Obj{
-							{"type", sdk.Raw("s.type")},
-							{sdk.If(sdk.Eq(sdk.Raw("s.type"), "RollingUpdate")), sdk.Obj{
-								{"rollingUpdate", sdk.Obj{
-									{"partition", sdk.Raw("rolling.partition")},
-								}},
+				}},
+				{sdk.If(sdk.And(sdk.Eq(sdk.Raw("target"), "StatefulSet"), sdk.Ne(sdk.Raw("s.type"), "Recreate"))), sdk.Obj{
+					{sdk.Doc("updateStrategy"), "+patchStrategy=retainKeys"},
+					{"updateStrategy", sdk.Obj{
+						{"type", sdk.Raw("s.type")},
+						{sdk.If(sdk.Eq(sdk.Raw("s.type"), "RollingUpdate")), sdk.Obj{
+							{"rollingUpdate", sdk.Obj{
+								{"partition", sdk.Raw("rolling.partition")},
 							}},
 						}},
 					}},
-					{sdk.If(sdk.And(sdk.Eq(sdk.Raw("target"), "DaemonSet"), sdk.Ne(sdk.Raw("s.type"), "Recreate"))), sdk.Obj{
-						{sdk.Doc("updateStrategy"), "+patchStrategy=retainKeys"},
-						{"updateStrategy", sdk.Obj{
-							{"type", sdk.Raw("s.type")},
-							{sdk.If(sdk.Eq(sdk.Raw("s.type"), "RollingUpdate")), sdk.Obj{
-								{"rollingUpdate", sdk.Obj{
-									{"maxSurge", sdk.Raw("rolling.maxSurge")},
-									{"maxUnavailable", sdk.Raw("rolling.maxUnavailable")},
-								}},
+				}},
+				{sdk.If(sdk.And(sdk.Eq(sdk.Raw("target"), "DaemonSet"), sdk.Ne(sdk.Raw("s.type"), "Recreate"))), sdk.Obj{
+					{sdk.Doc("updateStrategy"), "+patchStrategy=retainKeys"},
+					{"updateStrategy", sdk.Obj{
+						{"type", sdk.Raw("s.type")},
+						{sdk.If(sdk.Eq(sdk.Raw("s.type"), "RollingUpdate")), sdk.Obj{
+							{"rollingUpdate", sdk.Obj{
+								{"maxSurge", sdk.Raw("rolling.maxSurge")},
+								{"maxUnavailable", sdk.Raw("rolling.maxUnavailable")},
 							}},
 						}},
 					}},
 				}},
 			}},
 		},
-	})
+	}.Publish()
 }

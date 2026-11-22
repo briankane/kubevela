@@ -4,8 +4,7 @@ package ported
 import io.kubevela.definitions.*
 
 /** k8sObjects publishes k8s-objects. */
-fun k8sObjects(): String = define(
-	kind = "component",
+fun k8sObjects(): String = defineComponent(
 	name = "k8s-objects",
 	helpers = obj(
 		// Objects is a component whose objects are given as properties: the first is
@@ -31,10 +30,9 @@ fun k8sObjects(): String = define(
 }"""),
 		)),
 	),
-	spec = all(cue("Objects"), obj(
-		"description" to "K8s-objects allow users to specify raw K8s objects in properties",
-		"params" to decl(obj(
-			"objects" to t.cue("[...{}]"),
-		)),
+	with = listOf(cue("Objects")),
+	description = "K8s-objects allow users to specify raw K8s objects in properties",
+	params = decl(obj(
+		"objects" to t.cue("[...{}]"),
 	)),
 )

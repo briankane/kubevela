@@ -24,8 +24,7 @@ import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 func Lifecycle() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
-	return sdk.Define(sdk.Def{
-		Kind: "trait",
+	return sdk.TraitDefinition{
 		Name: "lifecycle",
 		Helpers: sdk.Obj{
 			// A trait patching the pod template of the common pod-owning workloads, which
@@ -55,17 +54,17 @@ func Lifecycle() ([]byte, error) {
 				}},
 			}},
 		},
-		Spec: sdk.All(sdk.Raw("PodTrait"), sdk.Obj{
-			{"description", "Add lifecycle hooks for every container of K8s pod for your workload which follows the pod spec in path 'spec.template'."},
-			{"params", sdk.Decl(sdk.Obj{
-				{"postStart", sdk.CueType("#LifeCycleHandler").Optional()},
-				{"preStop", sdk.CueType("#LifeCycleHandler").Optional()},
-			})},
-			{"patch", sdk.Obj{
-				{"spec", sdk.Obj{
-					{"template", sdk.Obj{
-						{"spec", sdk.Obj{
-							{"containers", sdk.Raw(`[...{
+		With:        []any{sdk.Raw("PodTrait")},
+		Description: "Add lifecycle hooks for every container of K8s pod for your workload which follows the pod spec in path 'spec.template'.",
+		Params: sdk.Decl(sdk.Obj{
+			{"postStart", sdk.CueType("#LifeCycleHandler").Optional()},
+			{"preStop", sdk.CueType("#LifeCycleHandler").Optional()},
+		}),
+		Patch: sdk.Obj{
+			{"spec", sdk.Obj{
+				{"template", sdk.Obj{
+					{"spec", sdk.Obj{
+						{"containers", sdk.Raw(`[...{
 	lifecycle: {
 		if params.postStart.value != _|_ {
 			postStart: params.postStart.value
@@ -75,10 +74,9 @@ func Lifecycle() ([]byte, error) {
 		}
 	}
 }]`)},
-						}},
 					}},
 				}},
 			}},
-		}),
-	})
+		},
+	}.Publish()
 }

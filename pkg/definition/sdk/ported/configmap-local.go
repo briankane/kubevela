@@ -27,40 +27,37 @@ import (
 func ConfigmapLocal() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
-	return sdk.Define(sdk.Def{
-		Kind:    "source",
-		Name:    "configmap-local",
-		Imports: []string{"vela/kube"},
-		Spec: sdk.Obj{
-			{"description", "Reads a ConfigMap's data from the Application's own namespace on the cluster being rendered for. Values are strings, as Kubernetes stores them."},
-			{"schema", sdk.Obj{
-				{"data", sdk.Raw(`{
+	return sdk.SourceDefinition{
+		Name:        "configmap-local",
+		Imports:     []string{"vela/kube"},
+		Description: "Reads a ConfigMap's data from the Application's own namespace on the cluster being rendered for. Values are strings, as Kubernetes stores them.",
+		Schema: sdk.Obj{
+			{"data", sdk.Raw(`{
 	[string]: string
 }`)},
-			}},
-			{"storage", sdk.Obj{
-				{"storageTTL", "5m"},
-				{"onStaleFailure", "use-stale"},
-			}},
-			{"params", sdk.Decl(sdk.Obj{
-				{"name", sdk.String().Describe("Name of the ConfigMap, read from the Application's own namespace")},
-			})},
-			{"run", sdk.Obj{
-				{"_cm", sdk.Call(source.KubeGet, source.KubeGetParams{
-					Cluster: sdk.As[string](ctx.Get("cluster")),
-					Resource: source.KubeGetParamsResource{
-						ApiVersion: sdk.V[string]("v1"),
-						Kind:       sdk.V[string]("ConfigMap"),
-						Metadata: source.KubeGetParamsResourceMetadata{
-							Name:      sdk.As[string](sdk.P("name")),
-							Namespace: sdk.As[string](ctx.Get("namespace")),
-						},
+		},
+		Storage: sdk.Obj{
+			{"storageTTL", "5m"},
+			{"onStaleFailure", "use-stale"},
+		},
+		Params: sdk.Decl(sdk.Obj{
+			{"name", sdk.String().Describe("Name of the ConfigMap, read from the Application's own namespace")},
+		}),
+		Run: sdk.Obj{
+			{"_cm", sdk.Call(source.KubeGet, source.KubeGetParams{
+				Cluster: sdk.As[string](ctx.Get("cluster")),
+				Resource: source.KubeGetParamsResource{
+					ApiVersion: sdk.V[string]("v1"),
+					Kind:       sdk.V[string]("ConfigMap"),
+					Metadata: source.KubeGetParamsResourceMetadata{
+						Name:      sdk.As[string](sdk.P("name")),
+						Namespace: sdk.As[string](ctx.Get("namespace")),
 					},
-				})},
-				{"output", sdk.Obj{
-					{"data", sdk.Raw("_cm.$returns.data")},
-				}},
+				},
+			})},
+			{"output", sdk.Obj{
+				{"data", sdk.Raw("_cm.$returns.data")},
 			}},
 		},
-	})
+	}.Publish()
 }

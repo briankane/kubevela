@@ -4,8 +4,7 @@ use vela_definitions::providers::*;
 
 /// webhook publishes webhook.
 pub fn webhook() -> String {
-	Def {
-		kind: "workflow-step",
+	WorkflowStepDefinition {
 		name: "webhook",
 		imports: vec!["encoding/base64", "encoding/json", "vela/builtin", "vela/http", "vela/kube", "vela/util"],
 		helpers: Some(obj! {
@@ -74,58 +73,56 @@ pub fn webhook() -> String {
 					}),
 				},
 			},
-		}),
-		spec: obj! {
-			"description" => "Send a POST request to the specified Webhook URL. If no request body is specified, the current Application body will be sent by default.",
-			"category" => "External Intergration",
-			"params" => decl(obj! {
-				"url" => t::cue(r#"close({
+		}.into_value()),
+		description: "Send a POST request to the specified Webhook URL. If no request body is specified, the current Application body will be sent by default.".into(),
+		category: "External Intergration".into(),
+		params: decl(obj! {
+			"url" => t::cue(r#"close({
 	value: string
 }) | close({
 	secretRef: #SecretRef
 })"#).describe("Specify the webhook url"),
-				"data" => t::cue("{...}").describe("Specify the data you want to send").optional(),
-				"timeout" => raw_param("#RequestTimeout"),
-			}),
-			"run" => obj! {
-				If(and(not(p("url").get("value").is_set()), not(p("url").get("secretRef").is_set()))) => obj! {
-					"validateParams" => call(BUILTIN_FAIL, BuiltinFailParams {
-						message: "url is required: set url.value or url.secretRef".into(),
-						..Default::default()
-					}),
-				},
-				"data" => obj! {
-					If(not(p("data").is_set())) => obj! {
-						"read" => call(KUBE_READ, KubeReadParams {
-							value: as_val(obj! {
-								"apiVersion" => "core.oam.dev/v1beta1",
-								"kind" => "Application",
-								"metadata" => obj! {
-									"name" => ctx().get("name"),
-									"namespace" => ctx().get("namespace"),
-								},
-							}),
-							..Default::default()
-						}),
-						"value" => cue("json.Marshal(read.$returns.value)"),
-					},
-					If(p("data").is_set()) => obj! {
-						"value" => cue("json.Marshal(params.data.value)"),
-					},
-				},
-				"webhook" => all!(cue("#PostJSONTo"), obj! {
-					"#url" => p("url"),
-					"#request" => obj! {
-						"body" => cue("data.value"),
-					},
-					"#opts" => obj! {
-						If(p("timeout").is_set()) => obj! {
-							"timeout" => p("timeout"),
-						},
-					},
+			"data" => t::cue("{...}").describe("Specify the data you want to send").optional(),
+			"timeout" => raw_param("#RequestTimeout"),
+		}).into(),
+		run: obj! {
+			If(and(not(p("url").get("value").is_set()), not(p("url").get("secretRef").is_set()))) => obj! {
+				"validateParams" => call(BUILTIN_FAIL, BuiltinFailParams {
+					message: "url is required: set url.value or url.secretRef".into(),
+					..Default::default()
 				}),
 			},
-		},
+			"data" => obj! {
+				If(not(p("data").is_set())) => obj! {
+					"read" => call(KUBE_READ, KubeReadParams {
+						value: as_val(obj! {
+							"apiVersion" => "core.oam.dev/v1beta1",
+							"kind" => "Application",
+							"metadata" => obj! {
+								"name" => ctx().get("name"),
+								"namespace" => ctx().get("namespace"),
+							},
+						}),
+						..Default::default()
+					}),
+					"value" => cue("json.Marshal(read.$returns.value)"),
+				},
+				If(p("data").is_set()) => obj! {
+					"value" => cue("json.Marshal(params.data.value)"),
+				},
+			},
+			"webhook" => all!(cue("#PostJSONTo"), obj! {
+				"#url" => p("url"),
+				"#request" => obj! {
+					"body" => cue("data.value"),
+				},
+				"#opts" => obj! {
+					If(p("timeout").is_set()) => obj! {
+						"timeout" => p("timeout"),
+					},
+				},
+			}),
+		}.into(),
 		..Default::default()
 	}
 	.publish()

@@ -3,8 +3,7 @@ use vela_definitions::*;
 
 /// webservice publishes webservice.
 pub fn webservice() -> String {
-	Def {
-		kind: "component",
+	ComponentDefinition {
 		name: "webservice",
 		imports: vec!["strconv", "strings", "vela/k8s"],
 		helpers: Some(obj! {
@@ -568,25 +567,26 @@ pub fn webservice() -> String {
 				},
 				"message" => cue("\"Ready:\\(ready)/\\(out.spec.replicas)\""),
 			}),
-		}),
-		spec: all!(cue("_Routed"), obj! {
-			// The resource is a Deployment, checked field by field.
-			"workload" => obj! {
-				"resource" => cue("k8s.#Deployment"),
-				"type" => "deployments.apps",
-			},
-			"description" => "Describes long-running, scalable, containerized services that have a stable network endpoint to receive external network traffic from customers.",
+		}.into_value()),
+		with: vec![cue("_Routed").into_value()],
+		more: obj! {
 			"#kind" => "Deployment",
 			"#expose" => "webserviceExpose",
-			"params" => decl(obj! {
-				"volumeMounts" => t::cue("#VolumeMounts").optional(),
-				"limit" => t::cue(r#"{
+		},
+		// The resource is a Deployment, checked field by field.
+		workload: obj! {
+			"resource" => cue("k8s.#Deployment"),
+			"type" => "deployments.apps",
+		}.into(),
+		description: "Describes long-running, scalable, containerized services that have a stable network endpoint to receive external network traffic from customers.".into(),
+		params: decl(obj! {
+			"volumeMounts" => t::cue("#VolumeMounts").optional(),
+			"limit" => t::cue(r#"{
 	cpu?:    string
 	memory?: string
 }"#).optional(),
-			}),
-			"status" => cue("#ReplicaHealth"),
-		}),
+		}).into(),
+		status: cue("#ReplicaHealth").into(),
 		..Default::default()
 	}
 	.publish()

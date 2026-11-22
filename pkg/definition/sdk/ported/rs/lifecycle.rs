@@ -3,8 +3,7 @@ use vela_definitions::*;
 
 /// lifecycle publishes lifecycle.
 pub fn lifecycle() -> String {
-	Def {
-		kind: "trait",
+	TraitDefinition {
 		name: "lifecycle",
 		helpers: Some(obj! {
 			// A trait patching the pod template of the common pod-owning workloads, which
@@ -33,18 +32,18 @@ pub fn lifecycle() -> String {
 					"host?" => cue("string"),
 				},
 			},
-		}),
-		spec: all!(cue("PodTrait"), obj! {
-			"description" => "Add lifecycle hooks for every container of K8s pod for your workload which follows the pod spec in path 'spec.template'.",
-			"params" => decl(obj! {
-				"postStart" => t::cue("#LifeCycleHandler").optional(),
-				"preStop" => t::cue("#LifeCycleHandler").optional(),
-			}),
-			"patch" => obj! {
-				"spec" => obj! {
-					"template" => obj! {
-						"spec" => obj! {
-							"containers" => cue(r#"[...{
+		}.into_value()),
+		with: vec![cue("PodTrait").into_value()],
+		description: "Add lifecycle hooks for every container of K8s pod for your workload which follows the pod spec in path 'spec.template'.".into(),
+		params: decl(obj! {
+			"postStart" => t::cue("#LifeCycleHandler").optional(),
+			"preStop" => t::cue("#LifeCycleHandler").optional(),
+		}).into(),
+		patch: obj! {
+			"spec" => obj! {
+				"template" => obj! {
+					"spec" => obj! {
+						"containers" => cue(r#"[...{
 	lifecycle: {
 		if params.postStart.value != _|_ {
 			postStart: params.postStart.value
@@ -54,11 +53,10 @@ pub fn lifecycle() -> String {
 		}
 	}
 }]"#),
-						},
 					},
 				},
 			},
-		}),
+		}.into(),
 		..Default::default()
 	}
 	.publish()

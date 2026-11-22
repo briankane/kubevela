@@ -27,8 +27,7 @@ import (
 func VelaApp() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
-	return sdk.Define(sdk.Def{
-		Kind:    "source",
+	return sdk.SourceDefinition{
 		Name:    "vela-app",
 		Imports: []string{"vela/kube"},
 		Helpers: sdk.Obj{
@@ -59,25 +58,25 @@ func VelaApp() ([]byte, error) {
 				}},
 			})},
 		},
-		Spec: sdk.All(sdk.Raw("LiveStatus"), sdk.Obj{
-			{"description", "The status of another KubeVela Application - phase, overall health, workflow state, and per-component status broken down by the cluster each is placed in. Status only; never its spec."},
-			{"schema", sdk.Obj{
-				{"name", sdk.Raw("string")},
-				{"namespace", sdk.Raw("string")},
+		With:        []any{sdk.Raw("LiveStatus")},
+		Description: "The status of another KubeVela Application - phase, overall health, workflow state, and per-component status broken down by the cluster each is placed in. Status only; never its spec.",
+		Schema: sdk.Obj{
+			{"name", sdk.Raw("string")},
+			{"namespace", sdk.Raw("string")},
+			{"phase", sdk.Raw("string")},
+			{"healthy", sdk.Raw("bool")},
+			{"revision?", sdk.Raw("string")},
+			{"workflow?", sdk.Obj{
+				{"mode", sdk.Raw("string")},
 				{"phase", sdk.Raw("string")},
-				{"healthy", sdk.Raw("bool")},
-				{"revision?", sdk.Raw("string")},
-				{"workflow?", sdk.Obj{
-					{"mode", sdk.Raw("string")},
-					{"phase", sdk.Raw("string")},
-					{"suspend", sdk.Raw("bool")},
-					{"terminated", sdk.Raw("bool")},
-					{"finished", sdk.Raw("bool")},
-					{"message", sdk.Raw("string")},
-				}},
-				{"components", sdk.Raw("[...string]")},
-				{"clusters", sdk.Raw("[...string]")},
-				{"services", sdk.Raw(`{
+				{"suspend", sdk.Raw("bool")},
+				{"terminated", sdk.Raw("bool")},
+				{"finished", sdk.Raw("bool")},
+				{"message", sdk.Raw("string")},
+			}},
+			{"components", sdk.Raw("[...string]")},
+			{"clusters", sdk.Raw("[...string]")},
+			{"services", sdk.Raw(`{
 	[string]: {
 		healthy: bool
 		clusters: [string]: {
@@ -87,53 +86,53 @@ func VelaApp() ([]byte, error) {
 		}
 	}
 }`)},
-			}},
-			{"params", sdk.Decl(sdk.Obj{
-				{"name", sdk.String().Describe("Name of the Application to read")},
-				{"namespace", sdk.String().Describe("Namespace it lives in. Defaults to the consuming Application's own.").Optional()},
+		},
+		Params: sdk.Decl(sdk.Obj{
+			{"name", sdk.String().Describe("Name of the Application to read")},
+			{"namespace", sdk.String().Describe("Namespace it lives in. Defaults to the consuming Application's own.").Optional()},
+		}),
+		Run: sdk.Obj{
+			{"_ns", sdk.Raw("*params.namespace.value | context.namespace")},
+			{"_app", sdk.Call(source.KubeGet, source.KubeGetParams{
+				Resource: sdk.As[source.KubeGetParamsResource](sdk.All(sdk.Raw("#Application"), sdk.Obj{
+					{"#name", sdk.P("name")},
+					{"#namespace", sdk.Raw("_ns")},
+				})),
 			})},
-			{"run", sdk.Obj{
-				{"_ns", sdk.Raw("*params.namespace.value | context.namespace")},
-				{"_app", sdk.Call(source.KubeGet, source.KubeGetParams{
-					Resource: sdk.As[source.KubeGetParamsResource](sdk.All(sdk.Raw("#Application"), sdk.Obj{
-						{"#name", sdk.P("name")},
-						{"#namespace", sdk.Raw("_ns")},
-					})),
-				})},
-				{"_status", sdk.Raw("*_app.$returns.status | {}")},
-				{"_services", sdk.Raw("*_status.services | []")},
-				{"_placed", sdk.Arr{
-					sdk.Each(sdk.For("s", sdk.Raw("_services")), sdk.Obj{
-						{"name", sdk.Raw("s.name")},
-						{"cluster", sdk.Raw("(#ClusterOf & {#service: s}).out")},
-						{"healthy", sdk.Raw("s.healthy")},
-						{"message", sdk.Raw("*s.message | \"\"")},
-						{"namespace", sdk.Raw("*s.namespace | \"\"")},
-					}),
+			{"_status", sdk.Raw("*_app.$returns.status | {}")},
+			{"_services", sdk.Raw("*_status.services | []")},
+			{"_placed", sdk.Arr{
+				sdk.Each(sdk.For("s", sdk.Raw("_services")), sdk.Obj{
+					{"name", sdk.Raw("s.name")},
+					{"cluster", sdk.Raw("(#ClusterOf & {#service: s}).out")},
+					{"healthy", sdk.Raw("s.healthy")},
+					{"message", sdk.Raw("*s.message | \"\"")},
+					{"namespace", sdk.Raw("*s.namespace | \"\"")},
+				}),
+			}},
+			{"_names", sdk.Raw("[for n in {for p in _placed {\"\\(p.name)\": p.name}} {n}]")},
+			{"_clusters", sdk.Raw("[for c in {for p in _placed {\"\\(p.cluster)\": p.cluster}} {c}]")},
+			{"output", sdk.Obj{
+				{"name", sdk.P("name")},
+				{"namespace", sdk.Raw("_ns")},
+				{"phase", sdk.Raw("*_status.status | \"unknown\"")},
+				{"healthy", sdk.And(sdk.Raw("(len(_services) > 0)"), sdk.Eq(sdk.Raw("len([for s in _services if !s.healthy {s}])"), 0))},
+				{sdk.If(sdk.Raw("_status.latestRevision").IsSet()), sdk.Obj{
+					{"revision", sdk.Raw("_status.latestRevision.name")},
 				}},
-				{"_names", sdk.Raw("[for n in {for p in _placed {\"\\(p.name)\": p.name}} {n}]")},
-				{"_clusters", sdk.Raw("[for c in {for p in _placed {\"\\(p.cluster)\": p.cluster}} {c}]")},
-				{"output", sdk.Obj{
-					{"name", sdk.P("name")},
-					{"namespace", sdk.Raw("_ns")},
-					{"phase", sdk.Raw("*_status.status | \"unknown\"")},
-					{"healthy", sdk.And(sdk.Raw("(len(_services) > 0)"), sdk.Eq(sdk.Raw("len([for s in _services if !s.healthy {s}])"), 0))},
-					{sdk.If(sdk.Raw("_status.latestRevision").IsSet()), sdk.Obj{
-						{"revision", sdk.Raw("_status.latestRevision.name")},
+				{sdk.If(sdk.Raw("_status.workflow").IsSet()), sdk.Obj{
+					{"workflow", sdk.Obj{
+						{"mode", sdk.Raw("*_status.workflow.mode | \"\"")},
+						{"phase", sdk.Raw("*_status.workflow.status | \"unknown\"")},
+						{"suspend", sdk.Raw("*_status.workflow.suspend | false")},
+						{"terminated", sdk.Raw("*_status.workflow.terminated | false")},
+						{"finished", sdk.Raw("*_status.workflow.finished | false")},
+						{"message", sdk.Raw("*_status.workflow.message | \"\"")},
 					}},
-					{sdk.If(sdk.Raw("_status.workflow").IsSet()), sdk.Obj{
-						{"workflow", sdk.Obj{
-							{"mode", sdk.Raw("*_status.workflow.mode | \"\"")},
-							{"phase", sdk.Raw("*_status.workflow.status | \"unknown\"")},
-							{"suspend", sdk.Raw("*_status.workflow.suspend | false")},
-							{"terminated", sdk.Raw("*_status.workflow.terminated | false")},
-							{"finished", sdk.Raw("*_status.workflow.finished | false")},
-							{"message", sdk.Raw("*_status.workflow.message | \"\"")},
-						}},
-					}},
-					{"components", sdk.Raw("_names")},
-					{"clusters", sdk.Raw("_clusters")},
-					{"services", sdk.Raw(`{
+				}},
+				{"components", sdk.Raw("_names")},
+				{"clusters", sdk.Raw("_clusters")},
+				{"services", sdk.Raw(`{
 	for n in _names {
 		"\(n)": {
 			healthy: len([for p in _placed if p.name == n if !p.healthy {p}]) == 0
@@ -149,8 +148,7 @@ func VelaApp() ([]byte, error) {
 		}
 	}
 }`)},
-				}},
 			}},
-		}),
-	})
+		},
+	}.Publish()
 }

@@ -27,8 +27,7 @@ import (
 func VelaAddon() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
-	return sdk.Define(sdk.Def{
-		Kind:    "source",
+	return sdk.SourceDefinition{
 		Name:    "vela-addon",
 		Imports: []string{"vela/kube"},
 		Helpers: sdk.Obj{
@@ -44,39 +43,38 @@ func VelaAddon() ([]byte, error) {
 				}},
 			})},
 		},
-		Spec: sdk.All(sdk.Raw("LiveStatus"), sdk.Obj{
-			{"description", "Whether a KubeVela addon is installed and running, and the name and namespace of the Application it built - chain into vela-app for the detail."},
-			{"schema", sdk.Obj{
-				{"installed", sdk.Raw("bool")},
-				{"running", sdk.Raw("bool")},
-				{"app", sdk.Raw("string")},
-				{"namespace", sdk.Raw("string")},
-			}},
-			{"params", sdk.Decl(sdk.Obj{
-				{"name", sdk.String().Describe("Name of the addon, as `vela addon list` reports it")},
-				{"namespace", sdk.String().Describe("Namespace addon Applications are installed into. Set it where the chart was installed with a non-default systemDefinitionNamespace.").Default("vela-system")},
-			})},
-			{"run", sdk.Obj{
-				// interpolated, so the parameter's default is settled before it meets kube.#List's own default for filter.namespace
-				{"_addonNamespace", sdk.Raw("\"\\(params.namespace.value)\"")},
-				{"_apps", sdk.Call(source.KubeList, source.KubeListParams{
-					Resource: sdk.As[source.KubeListParamsResource](sdk.Raw("#ApplicationKind")),
-					Filter: source.KubeListParamsFilter{
-						Namespace: sdk.As[string](sdk.Raw("_addonNamespace")),
-						MatchingLabels: sdk.As[map[string]any](sdk.Obj{
-							{"addons.oam.dev/name", sdk.P("name")},
-						}),
-					},
-				})},
-				{"_items", sdk.Raw("*_apps.$returns.items | []")},
-				{"_found", sdk.Raw("len(_items) > 0")},
-				{"output", sdk.Obj{
-					{"installed", sdk.Raw("_found")},
-					{"running", sdk.Raw("[if _found if (*_items[0].status.status | \"\") == \"running\" {true}, false][0]")},
-					{"app", sdk.Raw("[if _found {_items[0].metadata.name}, \"\"][0]")},
-					{"namespace", sdk.Raw("_addonNamespace")},
-				}},
-			}},
+		With:        []any{sdk.Raw("LiveStatus")},
+		Description: "Whether a KubeVela addon is installed and running, and the name and namespace of the Application it built - chain into vela-app for the detail.",
+		Schema: sdk.Obj{
+			{"installed", sdk.Raw("bool")},
+			{"running", sdk.Raw("bool")},
+			{"app", sdk.Raw("string")},
+			{"namespace", sdk.Raw("string")},
+		},
+		Params: sdk.Decl(sdk.Obj{
+			{"name", sdk.String().Describe("Name of the addon, as `vela addon list` reports it")},
+			{"namespace", sdk.String().Describe("Namespace addon Applications are installed into. Set it where the chart was installed with a non-default systemDefinitionNamespace.").Default("vela-system")},
 		}),
-	})
+		Run: sdk.Obj{
+			// interpolated, so the parameter's default is settled before it meets kube.#List's own default for filter.namespace
+			{"_addonNamespace", sdk.Raw("\"\\(params.namespace.value)\"")},
+			{"_apps", sdk.Call(source.KubeList, source.KubeListParams{
+				Resource: sdk.As[source.KubeListParamsResource](sdk.Raw("#ApplicationKind")),
+				Filter: source.KubeListParamsFilter{
+					Namespace: sdk.As[string](sdk.Raw("_addonNamespace")),
+					MatchingLabels: sdk.As[map[string]any](sdk.Obj{
+						{"addons.oam.dev/name", sdk.P("name")},
+					}),
+				},
+			})},
+			{"_items", sdk.Raw("*_apps.$returns.items | []")},
+			{"_found", sdk.Raw("len(_items) > 0")},
+			{"output", sdk.Obj{
+				{"installed", sdk.Raw("_found")},
+				{"running", sdk.Raw("[if _found if (*_items[0].status.status | \"\") == \"running\" {true}, false][0]")},
+				{"app", sdk.Raw("[if _found {_items[0].metadata.name}, \"\"][0]")},
+				{"namespace", sdk.Raw("_addonNamespace")},
+			}},
+		},
+	}.Publish()
 }

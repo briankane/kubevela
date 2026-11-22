@@ -4,8 +4,7 @@ package ported
 import io.kubevela.definitions.*
 
 /** sharedResource publishes shared-resource. */
-fun sharedResource(): String = define(
-	kind = "policy",
+fun sharedResource(): String = definePolicy(
 	name = "shared-resource",
 	helpers = obj(
 		// #RuleSelector picks the resources a rule of the resource policies applies to.
@@ -37,12 +36,11 @@ fun sharedResource(): String = define(
 			),
 		)),
 	),
-	spec = all(cue("SelectorRules"), obj(
-		"description" to "Configure the resources to be sharable across applications.",
-		"params" to decl(obj(
-			"rules" to rawParam("""{
+	with = listOf(cue("SelectorRules")),
+	description = "Configure the resources to be sharable across applications.",
+	params = decl(obj(
+		"rules" to rawParam("""{
 	description: "Specify the list of rules to control shared-resource strategy at resource level.\nThe selected resource will be sharable across applications. (That means multiple applications\ncan all read it without conflict, but only the first one can write it)"
 }"""),
-		)),
 	)),
 )

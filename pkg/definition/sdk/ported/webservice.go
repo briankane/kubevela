@@ -24,8 +24,7 @@ import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 func Webservice() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
-	return sdk.Define(sdk.Def{
-		Kind:    "component",
+	return sdk.ComponentDefinition{
 		Name:    "webservice",
 		Imports: []string{"strconv", "strings", "vela/k8s"},
 		Helpers: sdk.Obj{
@@ -590,23 +589,24 @@ func Webservice() ([]byte, error) {
 				{"message", sdk.Raw("\"Ready:\\(ready)/\\(out.spec.replicas)\"")},
 			})},
 		},
-		Spec: sdk.All(sdk.Raw("_Routed"), sdk.Obj{
-			// The resource is a Deployment, checked field by field.
-			{"workload", sdk.Obj{
-				{"resource", sdk.Raw("k8s.#Deployment")},
-				{"type", "deployments.apps"},
-			}},
-			{"description", "Describes long-running, scalable, containerized services that have a stable network endpoint to receive external network traffic from customers."},
+		With: []any{sdk.Raw("_Routed")},
+		More: sdk.Obj{
 			{"#kind", "Deployment"},
 			{"#expose", "webserviceExpose"},
-			{"params", sdk.Decl(sdk.Obj{
-				{"volumeMounts", sdk.CueType("#VolumeMounts").Optional()},
-				{"limit", sdk.CueType(`{
+		},
+		// The resource is a Deployment, checked field by field.
+		Workload: sdk.Obj{
+			{"resource", sdk.Raw("k8s.#Deployment")},
+			{"type", "deployments.apps"},
+		},
+		Description: "Describes long-running, scalable, containerized services that have a stable network endpoint to receive external network traffic from customers.",
+		Params: sdk.Decl(sdk.Obj{
+			{"volumeMounts", sdk.CueType("#VolumeMounts").Optional()},
+			{"limit", sdk.CueType(`{
 	cpu?:    string
 	memory?: string
 }`).Optional()},
-			})},
-			{"status", sdk.Raw("#ReplicaHealth")},
 		}),
-	})
+		Status: sdk.Raw("#ReplicaHealth"),
+	}.Publish()
 }

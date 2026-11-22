@@ -1,11 +1,11 @@
 // cpuscaler, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, define, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
+import { defineTrait } from "../../ts/roles";
 
 const p = paramRefs();
 const ctx = context();
 
-console.log(define({
-	kind: "trait",
+console.log(defineTrait({
 	name: "cpuscaler",
 	helpers: {
 		// The replica bounds and scale target every HorizontalPodAutoscaler trait takes.
@@ -51,26 +51,25 @@ console.log(define({
 			params: cue("#ScaleParams"),
 		}),
 	},
-	spec: all(cue("Autoscaler"), {
-		description: "Automatically scale the component based on CPU usage.",
-		params: decl({
-			"cpuUtil": t.int().describe("Specify the average CPU utilization, for example, 50 means the CPU usage is 50%").default(50),
-		}),
-		outputs: {
-			cpuscaler: {
-				resource: {
-					apiVersion: "autoscaling/v1",
-					kind: "HorizontalPodAutoscaler",
-					metadata: {
-						name: ctx.name,
-					},
-					spec: all(all(cue("#ScaleSpec"), {
-						"#params": cue("params"),
-					}), {
-						targetCPUUtilizationPercentage: p.cpuUtil,
-					}),
+	with: [cue("Autoscaler")],
+	description: "Automatically scale the component based on CPU usage.",
+	params: decl({
+		"cpuUtil": t.int().describe("Specify the average CPU utilization, for example, 50 means the CPU usage is 50%").default(50),
+	}),
+	outputs: {
+		cpuscaler: {
+			resource: {
+				apiVersion: "autoscaling/v1",
+				kind: "HorizontalPodAutoscaler",
+				metadata: {
+					name: ctx.name,
 				},
+				spec: all(all(cue("#ScaleSpec"), {
+					"#params": cue("params"),
+				}), {
+					targetCPUUtilizationPercentage: p.cpuUtil,
+				}),
 			},
 		},
-	}),
+	},
 }));

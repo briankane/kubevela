@@ -3,7 +3,7 @@ and CUE, with special keys for what a dict cannot say on its own."""
 from __future__ import annotations
 
 import json
-from typing import Any, Dict, Sequence
+from typing import Any, Dict, Sequence, Tuple
 
 from .core import Action, P, Ref, Val, _cue, _publish
 
@@ -130,6 +130,15 @@ def define(kind: str, name: str, spec: Any, imports: Sequence[str] = (), helpers
     values the spec uses that are not part of it, such as #definitions, built
     like the spec or written as CUE."""
     return json.dumps({"kind": kind, "name": name, "imports": list(imports), "helpers": helpers if isinstance(helpers, str) else _publish(helpers), "spec": _publish(spec)})
+
+
+def publish_role(kind: str, name: str, imports: Sequence[str], helpers: Any, with_: Sequence[Any], more: Any,
+                 fields: Sequence[Tuple[str, Any]]) -> str:
+    """The document of a definition of kind: its spec is the fields set and
+    then more, unified with with_."""
+    spec: Dict[str, Any] = {k: v for k, v in fields if v is not None}
+    spec.update(more or {})
+    return define(kind, name, all_of(*with_, spec) if with_ else spec, imports, helpers)
 
 
 def call(action: Action[Any, Any], params: Any) -> Dict[str, Any]:

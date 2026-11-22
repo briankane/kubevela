@@ -24,8 +24,7 @@ import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 func DeleteConfig() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
-	return sdk.Define(sdk.Def{
-		Kind:    "workflow-step",
+	return sdk.WorkflowStepDefinition{
 		Name:    "delete-config",
 		Imports: []string{"vela/config"},
 		Helpers: sdk.Obj{
@@ -58,16 +57,15 @@ func DeleteConfig() ([]byte, error) {
 				{"category", "Config Management"},
 			})},
 		},
-		Spec: sdk.All(sdk.Raw("ConfigStep"), sdk.Obj{
-			{"description", "Delete a config: the Config, and with it its Secret and outputs, or the legacy Secret and its outputs"},
-			{"params", sdk.Raw("#ConfigParams")},
-			{"run", sdk.Obj{
-				{"deploy", sdk.All(sdk.Raw("config.#DeleteConfig"), sdk.Obj{
-					{"$params", sdk.All(sdk.Raw("#ConfigRef"), sdk.Obj{
-						{"#params", sdk.Raw("params")},
-					})},
+		With:        []any{sdk.Raw("ConfigStep")},
+		Description: "Delete a config: the Config, and with it its Secret and outputs, or the legacy Secret and its outputs",
+		Params:      sdk.Raw("#ConfigParams"),
+		Run: sdk.Obj{
+			{"deploy", sdk.All(sdk.Raw("config.#DeleteConfig"), sdk.Obj{
+				{"$params", sdk.All(sdk.Raw("#ConfigRef"), sdk.Obj{
+					{"#params", sdk.Raw("params")},
 				})},
-			}},
-		}),
-	})
+			})},
+		},
+	}.Publish()
 }

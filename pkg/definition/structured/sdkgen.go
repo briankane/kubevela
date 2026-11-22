@@ -80,6 +80,7 @@ const (
 	fFor
 	fClause
 	fLet
+	fDoc // a field's markers, kept apart from the field: val is their text
 )
 
 // sdkDef is a definition as the SDKs build it.

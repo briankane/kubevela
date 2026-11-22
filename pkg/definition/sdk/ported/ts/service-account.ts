@@ -1,11 +1,11 @@
 // service-account, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, define, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
+import { defineTrait } from "../../ts/roles";
 
 const p = paramRefs();
 const ctx = context();
 
-console.log(define({
-	kind: "trait",
+console.log(defineTrait({
 	name: "service-account",
 	helpers: {
 		// What one RBAC rule allows.
@@ -77,78 +77,78 @@ console.log(define({
 			],
 		},
 	},
-	spec: {
-		description: "Specify serviceAccount for your workload which follows the pod spec in path 'spec.template'.",
-		podDisruptive: false,
-		appliesTo: [
-			"deployments.apps",
-			"statefulsets.apps",
-			"daemonsets.apps",
-			"jobs.batch",
-		],
-		params: decl({
-			"name": t.string().describe("Specify the name of ServiceAccount"),
-			"create": t.bool().describe("Specify whether to create new ServiceAccount or not").default(false),
-			"privileges": t.cue("[...#Privileges]").describe("Specify the privileges of the ServiceAccount, if not empty, RoleBindings(ClusterRoleBindings) will be created").optional(),
-		}),
+	more: {
 		[Doc("patch")]: "+patchStrategy=retainKeys",
-		patch: {
-			spec: {
-				template: {
-					spec: {
-						serviceAccountName: p.name,
-					},
-				},
-			},
-		},
 		[Let("account")]: p.name,
 		[Let("clusterName")]: cue("\"\\(context.namespace):\\(account)\""),
 		[Let("granted")]: cue("*params.privileges.value | []"),
 		[Let("cluster")]: cue("[for p in granted if p.scope == \"cluster\" {p}]"),
 		[Let("namespaced")]: cue("[for p in granted if p.scope == \"namespace\" {p}]"),
-		outputs: {
-			"service-account": {
-				when: p.create,
-				resource: {
-					apiVersion: "v1",
-					kind: "ServiceAccount",
-					metadata: {
-						name: cue("account"),
-					},
+	},
+	description: "Specify serviceAccount for your workload which follows the pod spec in path 'spec.template'.",
+	podDisruptive: false,
+	appliesTo: [
+		"deployments.apps",
+		"statefulsets.apps",
+		"daemonsets.apps",
+		"jobs.batch",
+	],
+	params: decl({
+		"name": t.string().describe("Specify the name of ServiceAccount"),
+		"create": t.bool().describe("Specify whether to create new ServiceAccount or not").default(false),
+		"privileges": t.cue("[...#Privileges]").describe("Specify the privileges of the ServiceAccount, if not empty, RoleBindings(ClusterRoleBindings) will be created").optional(),
+	}),
+	patch: {
+		spec: {
+			template: {
+				spec: {
+					serviceAccountName: p.name,
 				},
 			},
-			"cluster-role": {
-				when: cue("len(cluster) \u003e 0"),
-				resource: all(cue("#Role"), {
-					"#kind": "ClusterRole",
-					"#name": cue("clusterName"),
-					"#privileges": cue("cluster"),
-				}),
+		},
+	},
+	outputs: {
+		"service-account": {
+			when: p.create,
+			resource: {
+				apiVersion: "v1",
+				kind: "ServiceAccount",
+				metadata: {
+					name: cue("account"),
+				},
 			},
-			"cluster-role-binding": {
-				when: cue("len(cluster) \u003e 0"),
-				resource: all(cue("#Binding"), {
-					"#kind": "ClusterRole",
-					"#name": cue("clusterName"),
-					"#account": cue("account"),
-				}),
-			},
-			role: {
-				when: cue("len(namespaced) \u003e 0"),
-				resource: all(cue("#Role"), {
-					"#kind": "Role",
-					"#name": cue("account"),
-					"#privileges": cue("namespaced"),
-				}),
-			},
-			"role-binding": {
-				when: cue("len(namespaced) \u003e 0"),
-				resource: all(cue("#Binding"), {
-					"#kind": "Role",
-					"#name": cue("account"),
-					"#account": cue("account"),
-				}),
-			},
+		},
+		"cluster-role": {
+			when: cue("len(cluster) \u003e 0"),
+			resource: all(cue("#Role"), {
+				"#kind": "ClusterRole",
+				"#name": cue("clusterName"),
+				"#privileges": cue("cluster"),
+			}),
+		},
+		"cluster-role-binding": {
+			when: cue("len(cluster) \u003e 0"),
+			resource: all(cue("#Binding"), {
+				"#kind": "ClusterRole",
+				"#name": cue("clusterName"),
+				"#account": cue("account"),
+			}),
+		},
+		role: {
+			when: cue("len(namespaced) \u003e 0"),
+			resource: all(cue("#Role"), {
+				"#kind": "Role",
+				"#name": cue("account"),
+				"#privileges": cue("namespaced"),
+			}),
+		},
+		"role-binding": {
+			when: cue("len(namespaced) \u003e 0"),
+			resource: all(cue("#Binding"), {
+				"#kind": "Role",
+				"#name": cue("account"),
+				"#account": cue("account"),
+			}),
 		},
 	},
 }));

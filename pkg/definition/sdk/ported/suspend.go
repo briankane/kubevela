@@ -24,29 +24,26 @@ import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 func Suspend() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
-	return sdk.Define(sdk.Def{
-		Kind:    "workflow-step",
-		Name:    "suspend",
-		Imports: []string{"vela/builtin"},
-		Spec: sdk.Obj{
-			{"description", "Suspend the current workflow, it can be resumed by 'vela workflow resume' command."},
-			{"category", "Process Control"},
-			{"params", sdk.Decl(sdk.Obj{
-				{"duration", sdk.String().Describe("Specify the wait duration time to resume workflow such as \"30s\", \"1min\" or \"2m15s\"").Optional()},
-				{"message", sdk.String().Describe("The suspend message to show").Optional()},
-			})},
-			{"run", sdk.Obj{
-				{"suspend", sdk.All(sdk.Raw("builtin.#Suspend"), sdk.Obj{
-					{"$params", sdk.Obj{
-						{sdk.If(sdk.P("duration").IsSet()), sdk.Obj{
-							{"duration", sdk.P("duration")},
-						}},
-						{sdk.If(sdk.P("message").IsSet()), sdk.Obj{
-							{"message", sdk.P("message")},
-						}},
+	return sdk.WorkflowStepDefinition{
+		Name:        "suspend",
+		Imports:     []string{"vela/builtin"},
+		Description: "Suspend the current workflow, it can be resumed by 'vela workflow resume' command.",
+		Category:    "Process Control",
+		Params: sdk.Decl(sdk.Obj{
+			{"duration", sdk.String().Describe("Specify the wait duration time to resume workflow such as \"30s\", \"1min\" or \"2m15s\"").Optional()},
+			{"message", sdk.String().Describe("The suspend message to show").Optional()},
+		}),
+		Run: sdk.Obj{
+			{"suspend", sdk.All(sdk.Raw("builtin.#Suspend"), sdk.Obj{
+				{"$params", sdk.Obj{
+					{sdk.If(sdk.P("duration").IsSet()), sdk.Obj{
+						{"duration", sdk.P("duration")},
 					}},
-				})},
-			}},
+					{sdk.If(sdk.P("message").IsSet()), sdk.Obj{
+						{"message", sdk.P("message")},
+					}},
+				}},
+			})},
 		},
-	})
+	}.Publish()
 }

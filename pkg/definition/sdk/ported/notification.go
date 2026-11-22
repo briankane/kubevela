@@ -24,8 +24,7 @@ import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 func Notification() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
-	return sdk.Define(sdk.Def{
-		Kind:    "workflow-step",
+	return sdk.WorkflowStepDefinition{
 		Name:    "notification",
 		Imports: []string{"encoding/base64", "encoding/json", "vela/email", "vela/http", "vela/kube", "vela/util"},
 		Helpers: sdk.Obj{
@@ -139,11 +138,10 @@ func Notification() ([]byte, error) {
 }]`)},
 			}},
 		},
-		Spec: sdk.Obj{
-			{"description", "Send notifications to Email, DingTalk, Slack, Lark or webhook in your workflow."},
-			{"category", "External Integration"},
-			{"params", sdk.Decl(sdk.Obj{
-				{"lark", sdk.CueType(`{
+		Description: "Send notifications to Email, DingTalk, Slack, Lark or webhook in your workflow.",
+		Category:    "External Integration",
+		Params: sdk.Decl(sdk.Obj{
+			{"lark", sdk.CueType(`{
 	// +usage=Specify the the lark url, you can either sepcify it in value or use secretRef
 	url: #NotifyURL
 	// +usage=Specify the message that you want to sent, refer to [Lark messaging](https://open.feishu.cn/document/ukTMukTMukTM/ucTM5YjL3ETO24yNxkjN#8b0f2a1b).
@@ -154,7 +152,7 @@ func Notification() ([]byte, error) {
 		content: string
 	}
 }`).Describe("Please fulfill its url and message if you want to send Lark messages").Optional()},
-				{"dingding", sdk.CueType(`{
+			{"dingding", sdk.CueType(`{
 	// +usage=Specify the the dingding url, you can either sepcify it in value or use secretRef
 	url: #NotifyURL
 	// +usage=Specify the message that you want to sent, refer to [dingtalk messaging](https://developers.dingtalk.com/document/robots/custom-robot-access/title-72m-8ag-pqw)
@@ -198,7 +196,7 @@ func Notification() ([]byte, error) {
 		})
 	}
 }`).Describe("Please fulfill its url and message if you want to send DingTalk messages").Optional()},
-				{"slack", sdk.CueType(`{
+			{"slack", sdk.CueType(`{
 	// +usage=Specify the the slack url, you can either sepcify it in value or use secretRef
 	url: #NotifyURL
 	// +usage=Specify the message that you want to sent, refer to [slack messaging](https://api.slack.com/reference/messaging/payload)
@@ -215,7 +213,7 @@ func Notification() ([]byte, error) {
 		mrkdwn?: *true | bool
 	}
 }`).Describe("Please fulfill its url and message if you want to send Slack messages").Optional()},
-				{"email", sdk.CueType(`{
+			{"email", sdk.CueType(`{
 	// +usage=Specify the email info that you want to send from
 	from: {
 		// +usage=Specify the email address that you want to send from
@@ -244,69 +242,68 @@ func Notification() ([]byte, error) {
 		body: string
 	}
 }`).Describe("Please fulfill its from, to and content if you want to send email").Optional()},
-				{"timeout", sdk.CueType("#Duration").Describe("The timeout of HTTP notifications (Go duration string, e.g. \"30s\", \"2m\", \"500ms\"). Defaults to 3s when omitted; must be greater than 0 and at most the controller's maximum, 60s by default. Invalid values fail when the step runs.").Optional()},
-			})},
-			{"run", sdk.Obj{
-				{sdk.Let("opts"), sdk.Obj{
-					{sdk.If(sdk.P("timeout").IsSet()), sdk.Obj{
-						{"timeout", sdk.P("timeout")},
-					}},
+			{"timeout", sdk.CueType("#Duration").Describe("The timeout of HTTP notifications (Go duration string, e.g. \"30s\", \"2m\", \"500ms\"). Defaults to 3s when omitted; must be greater than 0 and at most the controller's maximum, 60s by default. Invalid values fail when the step runs.").Optional()},
+		}),
+		Run: sdk.Obj{
+			{sdk.Let("opts"), sdk.Obj{
+				{sdk.If(sdk.P("timeout").IsSet()), sdk.Obj{
+					{"timeout", sdk.P("timeout")},
 				}},
-				{"ding", sdk.Raw(`{
+			}},
+			{"ding", sdk.Raw(`{
 	if params.dingding.value != _|_ {
 		#PostJSONTo & {#url: params.dingding.value.url, #request: body: json.Marshal(params.dingding.value.message), #opts: opts}
 	}
 }`)},
-				{"lark", sdk.Raw(`{
+			{"lark", sdk.Raw(`{
 	if params.lark.value != _|_ {
 		#PostJSONTo & {#url: params.lark.value.url, #request: body: json.Marshal(params.lark.value.message), #opts: opts}
 	}
 }`)},
-				{"slack", sdk.Raw(`{
+			{"slack", sdk.Raw(`{
 	if params.slack.value != _|_ {
 		#PostJSONTo & {#url: params.slack.value.url, #request: body: json.Marshal(params.slack.value.message), #opts: opts}
 	}
 }`)},
-				{"email0", sdk.Obj{
-					{sdk.If(sdk.P("email").IsSet()), sdk.Obj{
-						{sdk.Let("e"), sdk.P("email")},
-						{sdk.Let("pw"), sdk.Raw("e.from.password")},
-						{sdk.Let("mail"), sdk.Obj{
-							{"from", sdk.Obj{
-								{"address", sdk.Raw("e.from.address")},
-								{sdk.If(sdk.Raw("e.from.alias").IsSet()), sdk.Obj{
-									{"alias", sdk.Raw("e.from.alias")},
-								}},
-								{"host", sdk.Raw("e.from.host")},
-								{"port", sdk.Raw("e.from.port")},
+			{"email0", sdk.Obj{
+				{sdk.If(sdk.P("email").IsSet()), sdk.Obj{
+					{sdk.Let("e"), sdk.P("email")},
+					{sdk.Let("pw"), sdk.Raw("e.from.password")},
+					{sdk.Let("mail"), sdk.Obj{
+						{"from", sdk.Obj{
+							{"address", sdk.Raw("e.from.address")},
+							{sdk.If(sdk.Raw("e.from.alias").IsSet()), sdk.Obj{
+								{"alias", sdk.Raw("e.from.alias")},
 							}},
-							{"to", sdk.Raw("e.to")},
-							{"content", sdk.Raw("e.content")},
+							{"host", sdk.Raw("e.from.host")},
+							{"port", sdk.Raw("e.from.port")},
 						}},
-						{sdk.If(sdk.Raw("pw.value").IsSet()), sdk.Obj{
-							{"send", sdk.All(sdk.Raw("email.#SendEmail"), sdk.Obj{
-								{"$params", sdk.All(sdk.Raw("mail"), sdk.Obj{
-									{"from", sdk.Obj{
-										{"password", sdk.Raw("pw.value")},
-									}},
-								})},
+						{"to", sdk.Raw("e.to")},
+						{"content", sdk.Raw("e.content")},
+					}},
+					{sdk.If(sdk.Raw("pw.value").IsSet()), sdk.Obj{
+						{"send", sdk.All(sdk.Raw("email.#SendEmail"), sdk.Obj{
+							{"$params", sdk.All(sdk.Raw("mail"), sdk.Obj{
+								{"from", sdk.Obj{
+									{"password", sdk.Raw("pw.value")},
+								}},
 							})},
-						}},
-						{sdk.If(sdk.And(sdk.Raw("pw.secretRef").IsSet(), sdk.Not(sdk.Raw("pw.value").IsSet()))), sdk.Obj{
-							{"secret", sdk.All(sdk.Raw("#SecretString"), sdk.Obj{
-								{"#ref", sdk.Raw("pw.secretRef")},
+						})},
+					}},
+					{sdk.If(sdk.And(sdk.Raw("pw.secretRef").IsSet(), sdk.Not(sdk.Raw("pw.value").IsSet()))), sdk.Obj{
+						{"secret", sdk.All(sdk.Raw("#SecretString"), sdk.Obj{
+							{"#ref", sdk.Raw("pw.secretRef")},
+						})},
+						{"send", sdk.All(sdk.Raw("email.#SendEmail"), sdk.Obj{
+							{"$params", sdk.All(sdk.Raw("mail"), sdk.Obj{
+								{"from", sdk.Obj{
+									{"password", sdk.Raw("secret.str")},
+								}},
 							})},
-							{"send", sdk.All(sdk.Raw("email.#SendEmail"), sdk.Obj{
-								{"$params", sdk.All(sdk.Raw("mail"), sdk.Obj{
-									{"from", sdk.Obj{
-										{"password", sdk.Raw("secret.str")},
-									}},
-								})},
-							})},
-						}},
+						})},
 					}},
 				}},
 			}},
 		},
-	})
+	}.Publish()
 }

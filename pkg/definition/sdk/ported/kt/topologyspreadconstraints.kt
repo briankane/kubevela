@@ -4,8 +4,7 @@ package ported
 import io.kubevela.definitions.*
 
 /** topologyspreadconstraints publishes topologyspreadconstraints. */
-fun topologyspreadconstraints(): String = define(
-	kind = "trait",
+fun topologyspreadconstraints(): String = defineTrait(
 	name = "topologyspreadconstraints",
 	helpers = obj(
 		// A trait patching the pod template of the common pod-owning workloads, which
@@ -25,10 +24,10 @@ fun topologyspreadconstraints(): String = define(
 }]"""),
 		),
 	),
-	spec = all(cue("PodTrait"), obj(
-		"description" to "Add topology spread constraints hooks for every container of K8s pod for your workload which follows the pod spec in path 'spec.template'.",
-		"params" to decl(obj(
-			"constraints" to t.cue("""[...{
+	with = listOf(cue("PodTrait")),
+	description = "Add topology spread constraints hooks for every container of K8s pod for your workload which follows the pod spec in path 'spec.template'.",
+	params = decl(obj(
+		"constraints" to t.cue("""[...{
 	// +usage=Describe the degree to which Pods may be unevenly distributed
 	maxSkew: int
 	// +usage=Specify the key of node labels
@@ -46,21 +45,20 @@ fun topologyspreadconstraints(): String = define(
 	// +usage=Indicate how we will treat node taints when calculating pod topology spread skew
 	nodeTaintsPolicy?: *"Honor" | "Ignore"
 }]"""),
-		)),
-		"patch" to obj(
-			"spec" to obj(
-				"template" to obj(
-					"spec" to obj(
-						"topologySpreadConstraints" to cue("""[for v in params.constraints.value {
+	)),
+	patch = obj(
+		"spec" to obj(
+			"template" to obj(
+				"spec" to obj(
+					"topologySpreadConstraints" to cue("""[for v in params.constraints.value {
 	maxSkew:           v.maxSkew
 	topologyKey:       v.topologyKey
 	whenUnsatisfiable: v.whenUnsatisfiable
 	labelSelector:     v.labelSelector
 	for k in ["nodeAffinityPolicy", "nodeTaintsPolicy", "minDomains", "matchLabelKeys"] if v[k] != _|_ {(k): v[k]}
 }]"""),
-					),
 				),
 			),
 		),
-	)),
+	),
 )

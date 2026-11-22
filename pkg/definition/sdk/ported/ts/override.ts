@@ -1,11 +1,11 @@
 // override, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, define, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
+import { definePolicy } from "../../ts/roles";
 
 const p = paramRefs();
 const ctx = context();
 
-console.log(define({
-	kind: "policy",
+console.log(definePolicy({
 	name: "override",
 	helpers: {
 		"#PatchParams": {
@@ -26,11 +26,9 @@ console.log(define({
 }]`),
 		},
 	},
-	spec: {
-		description: "Describe the configuration to override when deploying resources, it only works with specified `deploy` step in workflow.",
-		params: decl({
-			"components": t.cue("[...#PatchParams]").describe("Specify the overridden component configuration."),
-			"selector": t.list(t.string()).describe("Specify a list of component names to use, if empty, all components will be selected.").optional(),
-		}),
-	},
+	description: "Describe the configuration to override when deploying resources, it only works with specified `deploy` step in workflow.",
+	params: decl({
+		"components": t.cue("[...#PatchParams]").describe("Specify the overridden component configuration."),
+		"selector": t.list(t.string()).describe("Specify a list of component names to use, if empty, all components will be selected.").optional(),
+	}),
 }));

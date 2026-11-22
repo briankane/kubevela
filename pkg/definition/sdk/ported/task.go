@@ -24,8 +24,7 @@ import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 func Task() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
-	return sdk.Define(sdk.Def{
-		Kind: "component",
+	return sdk.ComponentDefinition{
 		Name: "task",
 		Helpers: sdk.Obj{
 			{"#HealthProbe", sdk.Obj{
@@ -62,22 +61,21 @@ func Task() ([]byte, error) {
 				{"failureThreshold", sdk.Raw("*3 | int")},
 			}},
 		},
-		Spec: sdk.Obj{
-			{"description", "Describes jobs that run code or a script to completion."},
-			{"params", sdk.Decl(sdk.Obj{
-				{"labels", sdk.CueType(`{
+		Description: "Describes jobs that run code or a script to completion.",
+		Params: sdk.Decl(sdk.Obj{
+			{"labels", sdk.CueType(`{
 	[string]: string
 }`).Describe("Specify the labels in the workload").Optional()},
-				{"annotations", sdk.CueType(`{
+			{"annotations", sdk.CueType(`{
 	[string]: string
 }`).Describe("Specify the annotations in the workload").Optional()},
-				{"count", sdk.Int().Describe("Specify number of tasks to run in parallel").Default(1).Short("c")},
-				{"image", sdk.String().Describe("Which image would you like to use for your service").Short("i")},
-				{"imagePullPolicy", sdk.Enum("Always", "Never", "IfNotPresent").Describe("Specify image pull policy for your service").Optional()},
-				{"imagePullSecrets", sdk.ListOf(sdk.String()).Describe("Specify image pull secrets for your service").Optional()},
-				{"restart", sdk.String().Describe("Define the job restart policy, the value can only be Never or OnFailure. By default, it's Never.").Default("Never")},
-				{"cmd", sdk.ListOf(sdk.String()).Describe("Commands to run in the container").Optional()},
-				{"env", sdk.CueType(`[...{
+			{"count", sdk.Int().Describe("Specify number of tasks to run in parallel").Default(1).Short("c")},
+			{"image", sdk.String().Describe("Which image would you like to use for your service").Short("i")},
+			{"imagePullPolicy", sdk.Enum("Always", "Never", "IfNotPresent").Describe("Specify image pull policy for your service").Optional()},
+			{"imagePullSecrets", sdk.ListOf(sdk.String()).Describe("Specify image pull secrets for your service").Optional()},
+			{"restart", sdk.String().Describe("Define the job restart policy, the value can only be Never or OnFailure. By default, it's Never.").Default("Never")},
+			{"cmd", sdk.ListOf(sdk.String()).Describe("Commands to run in the container").Optional()},
+			{"env", sdk.CueType(`[...{
 	// +usage=Environment variable name
 	name: string
 	// +usage=The value of the environment variable
@@ -100,9 +98,9 @@ func Task() ([]byte, error) {
 		}
 	}
 }]`).Describe("Define arguments by using environment variables").Optional()},
-				{"cpu", sdk.String().Describe("Number of CPU units for the service, like `0.5` (0.5 CPU core), `1` (1 CPU core)").Optional()},
-				{"memory", sdk.String().Describe("Specifies the attributes of the memory resource required for the container.").Optional()},
-				{"volumes", sdk.CueType(`[...{
+			{"cpu", sdk.String().Describe("Number of CPU units for the service, like `0.5` (0.5 CPU core), `1` (1 CPU core)").Optional()},
+			{"memory", sdk.String().Describe("Specifies the attributes of the memory resource required for the container.").Optional()},
+			{"volumes", sdk.CueType(`[...{
 	name:      string
 	mountPath: string
 	// +usage=Specify volume type, options: "pvc","configMap","secret","emptyDir", default to emptyDir
@@ -132,138 +130,137 @@ func Task() ([]byte, error) {
 		medium: *"" | "Memory"
 	}
 }]`).Describe("Declare volumes and volumeMounts").Optional()},
-				{"livenessProbe", sdk.CueType("#HealthProbe").Describe("Instructions for assessing whether the container is alive.").Optional()},
-				{"readinessProbe", sdk.CueType("#HealthProbe").Describe("Instructions for assessing whether the container is in a suitable state to serve traffic.").Optional()},
-			})},
-			// Healthy once every parallel pod has succeeded.
-			{"status", sdk.Obj{
-				{sdk.Let("st"), ctx.Get("output").Get("status")},
-				{sdk.Let("active"), sdk.Raw("[if st.active != _|_ {st.active}, 0][0]")},
-				{sdk.Let("failed"), sdk.Raw("[if st.failed != _|_ {st.failed}, 0][0]")},
-				{sdk.Let("succeeded"), sdk.Raw("[if st.succeeded != _|_ {st.succeeded}, 0][0]")},
-				{"healthy", sdk.Eq(sdk.Raw("succeeded"), ctx.Get("output").Get("spec").Get("parallelism"))},
-				{"message", sdk.Raw("\"Active/Failed/Succeeded:\\(active)/\\(failed)/\\(succeeded)\"")},
+			{"livenessProbe", sdk.CueType("#HealthProbe").Describe("Instructions for assessing whether the container is alive.").Optional()},
+			{"readinessProbe", sdk.CueType("#HealthProbe").Describe("Instructions for assessing whether the container is in a suitable state to serve traffic.").Optional()},
+		}),
+		// Healthy once every parallel pod has succeeded.
+		Status: sdk.Obj{
+			{sdk.Let("st"), ctx.Get("output").Get("status")},
+			{sdk.Let("active"), sdk.Raw("[if st.active != _|_ {st.active}, 0][0]")},
+			{sdk.Let("failed"), sdk.Raw("[if st.failed != _|_ {st.failed}, 0][0]")},
+			{sdk.Let("succeeded"), sdk.Raw("[if st.succeeded != _|_ {st.succeeded}, 0][0]")},
+			{"healthy", sdk.Eq(sdk.Raw("succeeded"), ctx.Get("output").Get("spec").Get("parallelism"))},
+			{"message", sdk.Raw("\"Active/Failed/Succeeded:\\(active)/\\(failed)/\\(succeeded)\"")},
+		},
+		Workload: sdk.Obj{
+			{"definition", sdk.Obj{
+				{"apiVersion", "batch/v1"},
+				{"kind", "Job"},
 			}},
-			{"workload", sdk.Obj{
-				{"definition", sdk.Obj{
-					{"apiVersion", "batch/v1"},
-					{"kind", "Job"},
+			{"type", "jobs.batch"},
+			{"resource", sdk.Obj{
+				{"apiVersion", "batch/v1"},
+				{"kind", "Job"},
+				{"metadata", sdk.Obj{
+					{"name", sdk.Raw("\"\\(context.appName)-\\(context.name)\"")},
 				}},
-				{"type", "jobs.batch"},
-				{"resource", sdk.Obj{
-					{"apiVersion", "batch/v1"},
-					{"kind", "Job"},
-					{"metadata", sdk.Obj{
-						{"name", sdk.Raw("\"\\(context.appName)-\\(context.name)\"")},
-					}},
-					{"spec", sdk.Obj{
-						{"parallelism", sdk.P("count")},
-						{"completions", sdk.P("count")},
-						{"template", sdk.Obj{
-							{"metadata", sdk.Obj{
-								{"labels", sdk.Raw(`{
+				{"spec", sdk.Obj{
+					{"parallelism", sdk.P("count")},
+					{"completions", sdk.P("count")},
+					{"template", sdk.Obj{
+						{"metadata", sdk.Obj{
+							{"labels", sdk.Raw(`{
 	if params.labels.value != _|_ {
 		params.labels.value
 	}
 	"app.oam.dev/name":      context.appName
 	"app.oam.dev/component": context.name
 }`)},
-								{sdk.If(sdk.P("annotations").IsSet()), sdk.Obj{
-									{"annotations", sdk.P("annotations")},
+							{sdk.If(sdk.P("annotations").IsSet()), sdk.Obj{
+								{"annotations", sdk.P("annotations")},
+							}},
+						}},
+						{"spec", sdk.Obj{
+							{"restartPolicy", sdk.P("restart")},
+							{"containers", sdk.Arr{
+								sdk.Obj{
+									{"name", ctx.Get("name")},
+									{"image", sdk.P("image")},
+									{sdk.If(sdk.P("imagePullPolicy").IsSet()), sdk.Obj{
+										{"imagePullPolicy", sdk.P("imagePullPolicy")},
+									}},
+									{sdk.If(sdk.P("cmd").IsSet()), sdk.Obj{
+										{"command", sdk.P("cmd")},
+									}},
+									{sdk.If(sdk.P("env").IsSet()), sdk.Obj{
+										{"env", sdk.P("env")},
+									}},
+									{sdk.If(sdk.P("cpu").IsSet()), sdk.Obj{
+										{"resources", sdk.Obj{
+											{"limits", sdk.Obj{
+												{"cpu", sdk.P("cpu")},
+											}},
+											{"requests", sdk.Obj{
+												{"cpu", sdk.P("cpu")},
+											}},
+										}},
+									}},
+									{sdk.If(sdk.P("memory").IsSet()), sdk.Obj{
+										{"resources", sdk.Obj{
+											{"limits", sdk.Obj{
+												{"memory", sdk.P("memory")},
+											}},
+											{"requests", sdk.Obj{
+												{"memory", sdk.P("memory")},
+											}},
+										}},
+									}},
+									{sdk.If(sdk.P("livenessProbe").IsSet()), sdk.Obj{
+										{"livenessProbe", sdk.P("livenessProbe")},
+									}},
+									{sdk.If(sdk.P("readinessProbe").IsSet()), sdk.Obj{
+										{"readinessProbe", sdk.P("readinessProbe")},
+									}},
+									{sdk.If(sdk.P("volumes").IsSet()), sdk.Obj{
+										{"volumeMounts", sdk.Arr{
+											sdk.Each(sdk.For("v", sdk.P("volumes")), sdk.Obj{
+												{"mountPath", sdk.Raw("v.mountPath")},
+												{"name", sdk.Raw("v.name")},
+											}),
+										}},
+									}},
+								},
+							}},
+							{sdk.If(sdk.P("volumes").IsSet()), sdk.Obj{
+								{"volumes", sdk.Arr{
+									sdk.Each(sdk.For("v", sdk.P("volumes")), sdk.Obj{
+										{"name", sdk.Raw("v.name")},
+										{sdk.If(sdk.Eq(sdk.Raw("v.type"), "pvc")), sdk.Obj{
+											{"persistentVolumeClaim", sdk.Obj{
+												{"claimName", sdk.Raw("v.claimName")},
+											}},
+										}},
+										{sdk.If(sdk.Eq(sdk.Raw("v.type"), "configMap")), sdk.Obj{
+											{"configMap", sdk.Obj{
+												{"defaultMode", sdk.Raw("v.defaultMode")},
+												{"name", sdk.Raw("v.cmName")},
+												{sdk.If(sdk.Raw("v.items").IsSet()), sdk.Obj{
+													{"items", sdk.Raw("v.items")},
+												}},
+											}},
+										}},
+										{sdk.If(sdk.Eq(sdk.Raw("v.type"), "secret")), sdk.Obj{
+											{"secret", sdk.Obj{
+												{"defaultMode", sdk.Raw("v.defaultMode")},
+												{"secretName", sdk.Raw("v.secretName")},
+												{sdk.If(sdk.Raw("v.items").IsSet()), sdk.Obj{
+													{"items", sdk.Raw("v.items")},
+												}},
+											}},
+										}},
+										{sdk.If(sdk.Eq(sdk.Raw("v.type"), "emptyDir")), sdk.Obj{
+											{"emptyDir", sdk.Obj{
+												{"medium", sdk.Raw("v.medium")},
+											}},
+										}},
+									}),
 								}},
 							}},
-							{"spec", sdk.Obj{
-								{"restartPolicy", sdk.P("restart")},
-								{"containers", sdk.Arr{
-									sdk.Obj{
-										{"name", ctx.Get("name")},
-										{"image", sdk.P("image")},
-										{sdk.If(sdk.P("imagePullPolicy").IsSet()), sdk.Obj{
-											{"imagePullPolicy", sdk.P("imagePullPolicy")},
-										}},
-										{sdk.If(sdk.P("cmd").IsSet()), sdk.Obj{
-											{"command", sdk.P("cmd")},
-										}},
-										{sdk.If(sdk.P("env").IsSet()), sdk.Obj{
-											{"env", sdk.P("env")},
-										}},
-										{sdk.If(sdk.P("cpu").IsSet()), sdk.Obj{
-											{"resources", sdk.Obj{
-												{"limits", sdk.Obj{
-													{"cpu", sdk.P("cpu")},
-												}},
-												{"requests", sdk.Obj{
-													{"cpu", sdk.P("cpu")},
-												}},
-											}},
-										}},
-										{sdk.If(sdk.P("memory").IsSet()), sdk.Obj{
-											{"resources", sdk.Obj{
-												{"limits", sdk.Obj{
-													{"memory", sdk.P("memory")},
-												}},
-												{"requests", sdk.Obj{
-													{"memory", sdk.P("memory")},
-												}},
-											}},
-										}},
-										{sdk.If(sdk.P("livenessProbe").IsSet()), sdk.Obj{
-											{"livenessProbe", sdk.P("livenessProbe")},
-										}},
-										{sdk.If(sdk.P("readinessProbe").IsSet()), sdk.Obj{
-											{"readinessProbe", sdk.P("readinessProbe")},
-										}},
-										{sdk.If(sdk.P("volumes").IsSet()), sdk.Obj{
-											{"volumeMounts", sdk.Arr{
-												sdk.Each(sdk.For("v", sdk.P("volumes")), sdk.Obj{
-													{"mountPath", sdk.Raw("v.mountPath")},
-													{"name", sdk.Raw("v.name")},
-												}),
-											}},
-										}},
-									},
-								}},
-								{sdk.If(sdk.P("volumes").IsSet()), sdk.Obj{
-									{"volumes", sdk.Arr{
-										sdk.Each(sdk.For("v", sdk.P("volumes")), sdk.Obj{
-											{"name", sdk.Raw("v.name")},
-											{sdk.If(sdk.Eq(sdk.Raw("v.type"), "pvc")), sdk.Obj{
-												{"persistentVolumeClaim", sdk.Obj{
-													{"claimName", sdk.Raw("v.claimName")},
-												}},
-											}},
-											{sdk.If(sdk.Eq(sdk.Raw("v.type"), "configMap")), sdk.Obj{
-												{"configMap", sdk.Obj{
-													{"defaultMode", sdk.Raw("v.defaultMode")},
-													{"name", sdk.Raw("v.cmName")},
-													{sdk.If(sdk.Raw("v.items").IsSet()), sdk.Obj{
-														{"items", sdk.Raw("v.items")},
-													}},
-												}},
-											}},
-											{sdk.If(sdk.Eq(sdk.Raw("v.type"), "secret")), sdk.Obj{
-												{"secret", sdk.Obj{
-													{"defaultMode", sdk.Raw("v.defaultMode")},
-													{"secretName", sdk.Raw("v.secretName")},
-													{sdk.If(sdk.Raw("v.items").IsSet()), sdk.Obj{
-														{"items", sdk.Raw("v.items")},
-													}},
-												}},
-											}},
-											{sdk.If(sdk.Eq(sdk.Raw("v.type"), "emptyDir")), sdk.Obj{
-												{"emptyDir", sdk.Obj{
-													{"medium", sdk.Raw("v.medium")},
-												}},
-											}},
-										}),
-									}},
-								}},
-								{sdk.If(sdk.P("imagePullSecrets").IsSet()), sdk.Obj{
-									{"imagePullSecrets", sdk.Arr{
-										sdk.Each(sdk.For("v", sdk.P("imagePullSecrets")), sdk.Obj{
-											{"name", sdk.Raw("v")},
-										}),
-									}},
+							{sdk.If(sdk.P("imagePullSecrets").IsSet()), sdk.Obj{
+								{"imagePullSecrets", sdk.Arr{
+									sdk.Each(sdk.For("v", sdk.P("imagePullSecrets")), sdk.Obj{
+										{"name", sdk.Raw("v")},
+									}),
 								}},
 							}},
 						}},
@@ -271,5 +268,5 @@ func Task() ([]byte, error) {
 				}},
 			}},
 		},
-	})
+	}.Publish()
 }

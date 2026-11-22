@@ -1,22 +1,14 @@
 """take-over, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
-from vela_definitions.define import (NULL, Clause, Doc, For, If, Let, all_of, and_, call, context, cue, decl, define,
-                                     each, eq, ne, not_, or_, param_refs, raw_param)
+from vela_definitions.define import (NULL, Clause, Doc, For, If, Let, all_of, and_, call, context, cue, decl, each, eq,
+                                     ne, not_, or_, param_refs, raw_param)
+from vela_definitions.roles import define_policy
 
 p = param_refs()
 ctx = context()
 
-print(define(
-	"policy",
+print(define_policy(
 	"take-over",
-	all_of(cue("SelectorRules"), {
-		"description": "Configure the resources to be able to take over when it belongs to no application.",
-		"params": decl({
-			"rules": raw_param(r'''{
-	description: "Specify the list of rules to control take over strategy at resource level.\nThe selected resource will be able to be taken over by the current application when the resource belongs to no\none."
-}'''),
-		}),
-	}),
 	helpers={
 		# #RuleSelector picks the resources a rule of the resource policies applies to.
 		"#RuleSelector": {
@@ -47,4 +39,11 @@ print(define(
 			},
 		}),
 	},
+	with_=[cue("SelectorRules")],
+	description="Configure the resources to be able to take over when it belongs to no application.",
+	params=decl({
+		"rules": raw_param(r'''{
+	description: "Specify the list of rules to control take over strategy at resource level.\nThe selected resource will be able to be taken over by the current application when the resource belongs to no\none."
+}'''),
+	}),
 ))

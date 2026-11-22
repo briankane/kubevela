@@ -24,8 +24,7 @@ import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 func ApplyOnce() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
-	return sdk.Define(sdk.Def{
-		Kind: "policy",
+	return sdk.PolicyDefinition{
 		Name: "apply-once",
 		Helpers: sdk.Obj{
 			// #RuleSelector picks the resources a rule of the resource policies applies to.
@@ -44,11 +43,10 @@ func ApplyOnce() ([]byte, error) {
 				{"resourceNames?", sdk.Raw("[...string]")},
 			}},
 		},
-		Spec: sdk.Obj{
-			{"description", "Allow configuration drift for applied resources, delivery the resource without continuously reconciliation."},
-			{"params", sdk.Decl(sdk.Obj{
-				{"enable", sdk.Bool().Describe("Whether to enable apply-once for the whole application").Default(false)},
-				{"rules", sdk.CueType(`[...{
+		Description: "Allow configuration drift for applied resources, delivery the resource without continuously reconciliation.",
+		Params: sdk.Decl(sdk.Obj{
+			{"enable", sdk.Bool().Describe("Whether to enable apply-once for the whole application").Default(false)},
+			{"rules", sdk.CueType(`[...{
 	// +usage=Specify how to select the targets of the rule
 	selector?: #RuleSelector
 	// +usage=Specify the strategy for configuring the resource level configuration drift behaviour
@@ -59,7 +57,6 @@ func ApplyOnce() ([]byte, error) {
 		path: [...string]
 	}
 }]`).Describe("Specify the rules for configuring apply-once policy in resource level").Optional()},
-			})},
-		},
-	})
+		}),
+	}.Publish()
 }

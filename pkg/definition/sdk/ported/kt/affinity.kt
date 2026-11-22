@@ -4,8 +4,7 @@ package ported
 import io.kubevela.definitions.*
 
 /** affinity publishes affinity. */
-fun affinity(): String = define(
-	kind = "trait",
+fun affinity(): String = defineTrait(
 	name = "affinity",
 	imports = listOf("list", "strings"),
 	helpers = obj(
@@ -78,55 +77,7 @@ fun affinity(): String = define(
 			),
 		),
 	),
-	spec = obj(
-		"description" to "Universal pod scheduling trait (nodeSelector, affinity, tolerations, …). Patches workloads with spec.template, helmchart chart resources, and when the component output is an Application (type: addon / type: module) upserts itself onto that Application's components and overlays auxiliary controller Deployments. Trait fields overlay any values already present.",
-		"labels" to obj(
-			"ui-hidden" to "true",
-		),
-		"podDisruptive" to true,
-		// "*" so helmchart, type: addon, and type: module (Application primary) can carry the trait.
-		"appliesTo" to arr(
-			"*",
-		),
-		"params" to decl(obj(
-			"nodeSelector" to t.cue("""{
-	[string]: string
-}""").describe("Standard Kubernetes nodeSelector; overlays any existing nodeSelector (e.g. from Helm values)").optional(),
-			"affinity" to t.cue("#AffinityRules").describe("Raw Kubernetes affinity object. When set, used as-is and takes precedence over the wrapped podAffinity/podAntiAffinity/nodeAffinity fields below.").optional(),
-			"podAffinity" to t.cue("#PodAffinityRules").describe("Specify the pod affinity scheduling rules (ignored when affinity is set)").optional(),
-			"podAntiAffinity" to t.cue("#PodAffinityRules").describe("Specify the pod anti-affinity scheduling rules (ignored when affinity is set)").optional(),
-			"nodeAffinity" to t.cue("""{
-	required?: {
-		nodeSelectorTerms: [...#NodeSelectorTerm]
-	}
-	preferred?: [...{
-		weight:     int & >=1 & <=100
-		preference: #NodeSelectorTerm
-	}]
-}""").describe("Specify the node affinity scheduling rules (ignored when affinity is set)").optional(),
-			"tolerations" to t.cue("""[...{
-	key?:      string
-	operator?: *"equal" | "Exists"
-	value?:    string
-	effect?:   "NoSchedule" | "PreferNoSchedule" | "NoExecute"
-	// +usage=Specify the period of time the toleration
-	tolerationSeconds?: int
-}]""").describe("Standard Kubernetes tolerations; overlays any existing tolerations").optional(),
-			"schedulerName" to t.string().describe("Name of the scheduler to use").optional(),
-			"priorityClassName" to t.string().describe("PriorityClass name for the pod").optional(),
-			"topologySpreadConstraints" to t.cue("""[...{
-	// Kubernetes rejects maxSkew < 1
-	maxSkew:           int & >=1
-	topologyKey:       string
-	whenUnsatisfiable: *"DoNotSchedule" | "ScheduleAnyway"
-	labelSelector?:    #LabelSelector
-	// Kubernetes rejects minDomains < 1; only meaningful with DoNotSchedule
-	minDomains?: int & >=1
-	matchLabelKeys?: [...string]
-	nodeAffinityPolicy?: *"Honor" | "Ignore"
-	nodeTaintsPolicy?:   *"Honor" | "Ignore"
-}]""").describe("Standard Kubernetes topologySpreadConstraints; overlays any existing constraints").optional(),
-		)),
+	more = obj(
 		// The parameters the author set, which pass to the pod spec as they are.
 		Let("given") to cue("{for k, p in params if p.value != _|_ {(k): p.value}}"),
 		Let("passed") to arr(
@@ -267,38 +218,87 @@ fun affinity(): String = define(
 	},
 ]"""),
 		),
-		// Trait fields overlay chart values / prior specs (author intent wins).
 		Doc("patch") to "+patchStrategy=jsonMergePatch",
-		"patch" to obj(
-			If(and(ctx["output"]["spec"].isSet(), ctx["output"]["spec"]["template"].isSet())) to obj(
-				"spec" to obj(
-					"template" to obj(
-						"spec" to cue("podSpec"),
-					),
+		Doc("patchOutputs") to "+patchStrategy=jsonMergePatch",
+	),
+	description = "Universal pod scheduling trait (nodeSelector, affinity, tolerations, …). Patches workloads with spec.template, helmchart chart resources, and when the component output is an Application (type: addon / type: module) upserts itself onto that Application's components and overlays auxiliary controller Deployments. Trait fields overlay any values already present.",
+	labels = obj(
+		"ui-hidden" to "true",
+	),
+	podDisruptive = true,
+	// "*" so helmchart, type: addon, and type: module (Application primary) can carry the trait.
+	appliesTo = arr(
+		"*",
+	),
+	params = decl(obj(
+		"nodeSelector" to t.cue("""{
+	[string]: string
+}""").describe("Standard Kubernetes nodeSelector; overlays any existing nodeSelector (e.g. from Helm values)").optional(),
+		"affinity" to t.cue("#AffinityRules").describe("Raw Kubernetes affinity object. When set, used as-is and takes precedence over the wrapped podAffinity/podAntiAffinity/nodeAffinity fields below.").optional(),
+		"podAffinity" to t.cue("#PodAffinityRules").describe("Specify the pod affinity scheduling rules (ignored when affinity is set)").optional(),
+		"podAntiAffinity" to t.cue("#PodAffinityRules").describe("Specify the pod anti-affinity scheduling rules (ignored when affinity is set)").optional(),
+		"nodeAffinity" to t.cue("""{
+	required?: {
+		nodeSelectorTerms: [...#NodeSelectorTerm]
+	}
+	preferred?: [...{
+		weight:     int & >=1 & <=100
+		preference: #NodeSelectorTerm
+	}]
+}""").describe("Specify the node affinity scheduling rules (ignored when affinity is set)").optional(),
+		"tolerations" to t.cue("""[...{
+	key?:      string
+	operator?: *"equal" | "Exists"
+	value?:    string
+	effect?:   "NoSchedule" | "PreferNoSchedule" | "NoExecute"
+	// +usage=Specify the period of time the toleration
+	tolerationSeconds?: int
+}]""").describe("Standard Kubernetes tolerations; overlays any existing tolerations").optional(),
+		"schedulerName" to t.string().describe("Name of the scheduler to use").optional(),
+		"priorityClassName" to t.string().describe("PriorityClass name for the pod").optional(),
+		"topologySpreadConstraints" to t.cue("""[...{
+	// Kubernetes rejects maxSkew < 1
+	maxSkew:           int & >=1
+	topologyKey:       string
+	whenUnsatisfiable: *"DoNotSchedule" | "ScheduleAnyway"
+	labelSelector?:    #LabelSelector
+	// Kubernetes rejects minDomains < 1; only meaningful with DoNotSchedule
+	minDomains?: int & >=1
+	matchLabelKeys?: [...string]
+	nodeAffinityPolicy?: *"Honor" | "Ignore"
+	nodeTaintsPolicy?:   *"Honor" | "Ignore"
+}]""").describe("Standard Kubernetes topologySpreadConstraints; overlays any existing constraints").optional(),
+	)),
+	// Trait fields overlay chart values / prior specs (author intent wins).
+	patch = obj(
+		If(and(ctx["output"]["spec"].isSet(), ctx["output"]["spec"]["template"].isSet())) to obj(
+			"spec" to obj(
+				"template" to obj(
+					"spec" to cue("podSpec"),
 				),
 			),
-			If(and(and(and(ctx["output"]["spec"].isSet(), ctx["output"]["spec"]["jobTemplate"].isSet()), ctx["output"]["spec"]["jobTemplate"]["spec"].isSet()), ctx["output"]["spec"]["jobTemplate"]["spec"]["template"].isSet())) to obj(
-				"spec" to obj(
-					"jobTemplate" to obj(
-						"spec" to obj(
-							"template" to obj(
-								"spec" to cue("podSpec"),
-							),
+		),
+		If(and(and(and(ctx["output"]["spec"].isSet(), ctx["output"]["spec"]["jobTemplate"].isSet()), ctx["output"]["spec"]["jobTemplate"]["spec"].isSet()), ctx["output"]["spec"]["jobTemplate"]["spec"]["template"].isSet())) to obj(
+			"spec" to obj(
+				"jobTemplate" to obj(
+					"spec" to obj(
+						"template" to obj(
+							"spec" to cue("podSpec"),
 						),
 					),
 				),
 			),
-			If(and(and(eq(ctx["output"]["kind"], "Application"), ctx["output"]["spec"].isSet()), ctx["output"]["spec"]["components"].isSet())) to obj(
-				"spec" to obj(
-					"components" to cue("(scheduleAppComponents & {components: context.output.spec.components}).out"),
-				),
+		),
+		If(and(and(eq(ctx["output"]["kind"], "Application"), ctx["output"]["spec"].isSet()), ctx["output"]["spec"]["components"].isSet())) to obj(
+			"spec" to obj(
+				"components" to cue("(scheduleAppComponents & {components: context.output.spec.components}).out"),
 			),
 		),
-		// Overlay the same fields onto every auxiliary that has a pod template
-		// (helmchart chart resources, CronJobs) and onto Application auxiliaries (rare).
-		// Named keys must match context.outputs.
-		Doc("patchOutputs") to "+patchStrategy=jsonMergePatch",
-		"patchOutputs" to cue("""{
+	),
+	// Overlay the same fields onto every auxiliary that has a pod template
+	// (helmchart chart resources, CronJobs) and onto Application auxiliaries (rare).
+	// Named keys must match context.outputs.
+	patchOutputs = cue("""{
 	for name, o in context.outputs {
 		if o.spec != _|_ && o.spec.template != _|_ {
 			(name): spec: template: spec: podSpec
@@ -311,5 +311,4 @@ fun affinity(): String = define(
 		}
 	}
 }"""),
-	),
 )

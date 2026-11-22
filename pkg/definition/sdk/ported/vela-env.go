@@ -27,47 +27,44 @@ import (
 func VelaEnv() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
-	return sdk.Define(sdk.Def{
-		Kind:    "source",
-		Name:    "vela-env",
-		Imports: []string{"vela/kube"},
-		Spec: sdk.Obj{
-			{"description", "The KubeVela environment an Application is deployed into - its name, namespace, whether the namespace is a managed env, and the labels and annotations a platform keeps there. Reads the Application's own namespace only."},
-			{"schema", sdk.Obj{
-				{"name", sdk.Raw("string")},
-				{"namespace", sdk.Raw("string")},
-				{"managed", sdk.Raw("bool")},
-				{"labels", sdk.Raw(`{
+	return sdk.SourceDefinition{
+		Name:        "vela-env",
+		Imports:     []string{"vela/kube"},
+		Description: "The KubeVela environment an Application is deployed into - its name, namespace, whether the namespace is a managed env, and the labels and annotations a platform keeps there. Reads the Application's own namespace only.",
+		Schema: sdk.Obj{
+			{"name", sdk.Raw("string")},
+			{"namespace", sdk.Raw("string")},
+			{"managed", sdk.Raw("bool")},
+			{"labels", sdk.Raw(`{
 	[string]: string
 }`)},
-				{"annotations", sdk.Raw(`{
+			{"annotations", sdk.Raw(`{
 	[string]: string
 }`)},
-			}},
-			{"storage", sdk.Obj{
-				{"storageTTL", "5m"},
-				{"onStaleFailure", "use-stale"},
-			}},
-			{"params", sdk.Decl(sdk.Obj{})},
-			{"run", sdk.Obj{
-				{"_ns", sdk.Call(source.KubeGet, source.KubeGetParams{
-					Resource: source.KubeGetParamsResource{
-						ApiVersion: sdk.V[string]("v1"),
-						Kind:       sdk.V[string]("Namespace"),
-						Metadata: source.KubeGetParamsResourceMetadata{
-							Name: sdk.As[string](ctx.Get("namespace")),
-						},
+		},
+		Storage: sdk.Obj{
+			{"storageTTL", "5m"},
+			{"onStaleFailure", "use-stale"},
+		},
+		Params: sdk.Decl(sdk.Obj{}),
+		Run: sdk.Obj{
+			{"_ns", sdk.Call(source.KubeGet, source.KubeGetParams{
+				Resource: source.KubeGetParamsResource{
+					ApiVersion: sdk.V[string]("v1"),
+					Kind:       sdk.V[string]("Namespace"),
+					Metadata: source.KubeGetParamsResourceMetadata{
+						Name: sdk.As[string](ctx.Get("namespace")),
 					},
-				})},
-				{"_labels", sdk.Raw("*_ns.$returns.metadata.labels | {}")},
-				{"output", sdk.Obj{
-					{"name", sdk.Raw("*_labels[\"namespace.oam.dev/env\"] | context.namespace")},
-					{"namespace", ctx.Get("namespace")},
-					{"managed", sdk.Raw("[if _labels[\"namespace.oam.dev/env\"] != _|_ {true}, false][0]")},
-					{"labels", sdk.Raw("_labels")},
-					{"annotations", sdk.Raw("*_ns.$returns.metadata.annotations | {}")},
-				}},
+				},
+			})},
+			{"_labels", sdk.Raw("*_ns.$returns.metadata.labels | {}")},
+			{"output", sdk.Obj{
+				{"name", sdk.Raw("*_labels[\"namespace.oam.dev/env\"] | context.namespace")},
+				{"namespace", ctx.Get("namespace")},
+				{"managed", sdk.Raw("[if _labels[\"namespace.oam.dev/env\"] != _|_ {true}, false][0]")},
+				{"labels", sdk.Raw("_labels")},
+				{"annotations", sdk.Raw("*_ns.$returns.metadata.annotations | {}")},
 			}},
 		},
-	})
+	}.Publish()
 }

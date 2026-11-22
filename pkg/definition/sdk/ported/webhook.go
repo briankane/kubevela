@@ -24,8 +24,7 @@ import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 func Webhook() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
-	return sdk.Define(sdk.Def{
-		Kind:    "workflow-step",
+	return sdk.WorkflowStepDefinition{
 		Name:    "webhook",
 		Imports: []string{"encoding/base64", "encoding/json", "vela/builtin", "vela/http", "vela/kube", "vela/util"},
 		Helpers: sdk.Obj{
@@ -91,54 +90,52 @@ func Webhook() ([]byte, error) {
 				}},
 			}},
 		},
-		Spec: sdk.Obj{
-			{"description", "Send a POST request to the specified Webhook URL. If no request body is specified, the current Application body will be sent by default."},
-			{"category", "External Intergration"},
-			{"params", sdk.Decl(sdk.Obj{
-				{"url", sdk.CueType(`close({
+		Description: "Send a POST request to the specified Webhook URL. If no request body is specified, the current Application body will be sent by default.",
+		Category:    "External Intergration",
+		Params: sdk.Decl(sdk.Obj{
+			{"url", sdk.CueType(`close({
 	value: string
 }) | close({
 	secretRef: #SecretRef
 })`).Describe("Specify the webhook url")},
-				{"data", sdk.CueType("{...}").Describe("Specify the data you want to send").Optional()},
-				{"timeout", sdk.RawParam("#RequestTimeout")},
-			})},
-			{"run", sdk.Obj{
-				{sdk.If(sdk.And(sdk.Not(sdk.P("url").Get("value").IsSet()), sdk.Not(sdk.P("url").Get("secretRef").IsSet()))), sdk.Obj{
-					{"validateParams", sdk.Call(sdk.BuiltinFail, sdk.BuiltinFailParams{
-						Message: sdk.V[string]("url is required: set url.value or url.secretRef"),
-					})},
-				}},
-				{"data", sdk.Obj{
-					{sdk.If(sdk.Not(sdk.P("data").IsSet())), sdk.Obj{
-						{"read", sdk.Call(sdk.KubeRead, sdk.KubeReadParams{
-							Value: sdk.As[map[string]any](sdk.Obj{
-								{"apiVersion", "core.oam.dev/v1beta1"},
-								{"kind", "Application"},
-								{"metadata", sdk.Obj{
-									{"name", ctx.Get("name")},
-									{"namespace", ctx.Get("namespace")},
-								}},
-							}),
-						})},
-						{"value", sdk.Raw("json.Marshal(read.$returns.value)")},
-					}},
-					{sdk.If(sdk.P("data").IsSet()), sdk.Obj{
-						{"value", sdk.Raw("json.Marshal(params.data.value)")},
-					}},
-				}},
-				{"webhook", sdk.All(sdk.Raw("#PostJSONTo"), sdk.Obj{
-					{"#url", sdk.P("url")},
-					{"#request", sdk.Obj{
-						{"body", sdk.Raw("data.value")},
-					}},
-					{"#opts", sdk.Obj{
-						{sdk.If(sdk.P("timeout").IsSet()), sdk.Obj{
-							{"timeout", sdk.P("timeout")},
-						}},
-					}},
+			{"data", sdk.CueType("{...}").Describe("Specify the data you want to send").Optional()},
+			{"timeout", sdk.RawParam("#RequestTimeout")},
+		}),
+		Run: sdk.Obj{
+			{sdk.If(sdk.And(sdk.Not(sdk.P("url").Get("value").IsSet()), sdk.Not(sdk.P("url").Get("secretRef").IsSet()))), sdk.Obj{
+				{"validateParams", sdk.Call(sdk.BuiltinFail, sdk.BuiltinFailParams{
+					Message: sdk.V[string]("url is required: set url.value or url.secretRef"),
 				})},
 			}},
+			{"data", sdk.Obj{
+				{sdk.If(sdk.Not(sdk.P("data").IsSet())), sdk.Obj{
+					{"read", sdk.Call(sdk.KubeRead, sdk.KubeReadParams{
+						Value: sdk.As[map[string]any](sdk.Obj{
+							{"apiVersion", "core.oam.dev/v1beta1"},
+							{"kind", "Application"},
+							{"metadata", sdk.Obj{
+								{"name", ctx.Get("name")},
+								{"namespace", ctx.Get("namespace")},
+							}},
+						}),
+					})},
+					{"value", sdk.Raw("json.Marshal(read.$returns.value)")},
+				}},
+				{sdk.If(sdk.P("data").IsSet()), sdk.Obj{
+					{"value", sdk.Raw("json.Marshal(params.data.value)")},
+				}},
+			}},
+			{"webhook", sdk.All(sdk.Raw("#PostJSONTo"), sdk.Obj{
+				{"#url", sdk.P("url")},
+				{"#request", sdk.Obj{
+					{"body", sdk.Raw("data.value")},
+				}},
+				{"#opts", sdk.Obj{
+					{sdk.If(sdk.P("timeout").IsSet()), sdk.Obj{
+						{"timeout", sdk.P("timeout")},
+					}},
+				}},
+			})},
 		},
-	})
+	}.Publish()
 }

@@ -3,8 +3,7 @@ use vela_definitions::*;
 
 /// sidecar publishes sidecar.
 pub fn sidecar() -> String {
-	Def {
-		kind: "trait",
+	TraitDefinition {
 		name: "sidecar",
 		helpers: Some(obj! {
 			// A trait patching the pod template of the common pod-owning workloads, which
@@ -111,43 +110,10 @@ pub fn sidecar() -> String {
 				Doc("failureThreshold") => "+usage=Number of consecutive failures required to determine the container is not alive (liveness probe) or not ready (readiness probe).",
 				"failureThreshold" => cue("*3 | int"),
 			},
-		}),
-		spec: all!(cue("AddsContainer"), obj! {
+		}.into_value()),
+		with: vec![cue("AddsContainer").into_value()],
+		more: obj! {
 			"#kind" => "sidecar",
-			"description" => "Inject a sidecar container to K8s pod for your workload which follows the pod spec in path 'spec.template'.",
-			"params" => decl(obj! {
-				"cmd" => raw_param(r#"{
-	description: "Specify the commands run in the sidecar"
-}"#),
-				"args" => raw_param(r#"{
-	description: "Specify the args in the sidecar"
-}"#),
-				"env" => t::cue(r#"[...{
-	valueFrom?: {
-		// +usage=Specify the field reference for env
-		fieldRef?: {
-			// +usage=Specify the field path for env
-			fieldPath: string
-		}
-	}
-}]"#).describe("Specify the env in the sidecar").optional(),
-				"volumes" => t::cue(r#"[...{
-	name: string
-	path: string
-}]"#).describe("Specify the shared volume path").optional(),
-				"livenessProbe" => t::cue("#HealthProbe").describe("Instructions for assessing whether the container is alive.").optional(),
-				"readinessProbe" => t::cue("#HealthProbe").describe("Instructions for assessing whether the container is in a suitable state to serve traffic.").optional(),
-				"ports" => t::cue(r#"[...{
-	// +usage=The port that the container exposes
-	containerPort: int & >0 & <=65535
-	// +usage=The protocol for the port
-	protocol: *"TCP" | "UDP" | "SCTP"
-	// +usage=The name for the port
-	name?: string
-	// +usage=The host port to map to the container port
-	hostPort?: int & >0 & <=65535
-}]"#).describe("Specify the ports of the sidecar container").optional(),
-			}),
 			"#container" => obj! {
 				If(p("volumes").is_set()) => obj! {
 					"volumeMounts" => arr![
@@ -167,19 +133,53 @@ pub fn sidecar() -> String {
 					"ports" => p("ports"),
 				},
 			},
-			"patch" => obj! {
-				Doc("spec") => "+patchKey=name",
-				"spec" => obj! {
-					"template" => obj! {
-						"spec" => obj! {
-							"containers" => arr![
-								cue("#container"),
-							],
-						},
+		},
+		description: "Inject a sidecar container to K8s pod for your workload which follows the pod spec in path 'spec.template'.".into(),
+		params: decl(obj! {
+			"cmd" => raw_param(r#"{
+	description: "Specify the commands run in the sidecar"
+}"#),
+			"args" => raw_param(r#"{
+	description: "Specify the args in the sidecar"
+}"#),
+			"env" => t::cue(r#"[...{
+	valueFrom?: {
+		// +usage=Specify the field reference for env
+		fieldRef?: {
+			// +usage=Specify the field path for env
+			fieldPath: string
+		}
+	}
+}]"#).describe("Specify the env in the sidecar").optional(),
+			"volumes" => t::cue(r#"[...{
+	name: string
+	path: string
+}]"#).describe("Specify the shared volume path").optional(),
+			"livenessProbe" => t::cue("#HealthProbe").describe("Instructions for assessing whether the container is alive.").optional(),
+			"readinessProbe" => t::cue("#HealthProbe").describe("Instructions for assessing whether the container is in a suitable state to serve traffic.").optional(),
+			"ports" => t::cue(r#"[...{
+	// +usage=The port that the container exposes
+	containerPort: int & >0 & <=65535
+	// +usage=The protocol for the port
+	protocol: *"TCP" | "UDP" | "SCTP"
+	// +usage=The name for the port
+	name?: string
+	// +usage=The host port to map to the container port
+	hostPort?: int & >0 & <=65535
+}]"#).describe("Specify the ports of the sidecar container").optional(),
+		}).into(),
+		patch: obj! {
+			Doc("spec") => "+patchKey=name",
+			"spec" => obj! {
+				"template" => obj! {
+					"spec" => obj! {
+						"containers" => arr![
+							cue("#container"),
+						],
 					},
 				},
 			},
-		}),
+		}.into(),
 		..Default::default()
 	}
 	.publish()

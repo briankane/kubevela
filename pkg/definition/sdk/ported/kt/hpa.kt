@@ -4,8 +4,7 @@ package ported
 import io.kubevela.definitions.*
 
 /** hpa publishes hpa. */
-fun hpa(): String = define(
-	kind = "trait",
+fun hpa(): String = defineTrait(
 	name = "hpa",
 	helpers = obj(
 		// The replica bounds and scale target every HorizontalPodAutoscaler trait takes.
@@ -63,41 +62,41 @@ fun hpa(): String = define(
 			"params" to cue("#ScaleParams"),
 		)),
 	),
-	spec = all(cue("Autoscaler"), obj(
-		"description" to "Configure k8s HPA for Deployment or Statefulsets",
-		"podDisruptive" to false,
-		"params" to decl(obj(
-			"cpu" to t.cue("""{
+	with = listOf(cue("Autoscaler")),
+	description = "Configure k8s HPA for Deployment or Statefulsets",
+	podDisruptive = false,
+	params = decl(obj(
+		"cpu" to t.cue("""{
 	// +usage=Specify resource metrics in terms of percentage("Utilization") or direct value("AverageValue")
 	type: *"Utilization" | "AverageValue"
 	// +usage=Specify the value of CPU utilization or averageValue
 	value: *50 | int
 }"""),
-			"mem" to t.cue("""{
+		"mem" to t.cue("""{
 	// +usage=Specify resource metrics in terms of percentage("Utilization") or direct value("AverageValue")
 	type: *"Utilization" | "AverageValue"
 	// +usage=Specify  the value of MEM utilization or averageValue
 	value: *50 | int
 }""").optional(),
-			"podCustomMetrics" to t.cue("""[...{
+		"podCustomMetrics" to t.cue("""[...{
 	// +usage=Specify name of custom metrics
 	name: string
 	// +usage=Specify target value of custom metrics
 	value: string
 }]""").describe("Specify custom metrics of pod type").optional(),
-		)),
-		"outputs" to obj(
-			"hpa" to obj(
-				"resource" to obj(
-					"apiVersion" to cue("[if context.clusterVersion.minor < 23 {\"autoscaling/v2beta2\"}, \"autoscaling/v2\"][0]"),
-					"kind" to "HorizontalPodAutoscaler",
-					"metadata" to obj(
-						"name" to ctx["name"],
-					),
-					"spec" to all(all(cue("#ScaleSpec"), obj(
-						"#params" to cue("params"),
-					)), obj(
-						"metrics" to cue("""[
+	)),
+	outputs = obj(
+		"hpa" to obj(
+			"resource" to obj(
+				"apiVersion" to cue("[if context.clusterVersion.minor < 23 {\"autoscaling/v2beta2\"}, \"autoscaling/v2\"][0]"),
+				"kind" to "HorizontalPodAutoscaler",
+				"metadata" to obj(
+					"name" to ctx["name"],
+				),
+				"spec" to all(all(cue("#ScaleSpec"), obj(
+					"#params" to cue("params"),
+				)), obj(
+					"metrics" to cue("""[
 	{
 		type: "Resource"
 		resource: {
@@ -125,9 +124,8 @@ fun hpa(): String = define(
 		}
 	},
 ]"""),
-					)),
-				),
+				)),
 			),
 		),
-	)),
+	),
 )

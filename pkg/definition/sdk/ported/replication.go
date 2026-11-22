@@ -24,15 +24,12 @@ import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 func Replication() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
-	return sdk.Define(sdk.Def{
-		Kind: "policy",
-		Name: "replication",
-		Spec: sdk.Obj{
-			{"description", "Describe the configuration to replicate components when deploying resources, it only works with specified `deploy` step in workflow."},
-			{"params", sdk.Decl(sdk.Obj{
-				{"keys", sdk.ListOf(sdk.String()).Describe("Spicify the keys of replication. Every key coresponds to a replication components")},
-				{"selector", sdk.ListOf(sdk.String()).Describe("Specify the components which will be replicated.").Optional()},
-			})},
-		},
-	})
+	return sdk.PolicyDefinition{
+		Name:        "replication",
+		Description: "Describe the configuration to replicate components when deploying resources, it only works with specified `deploy` step in workflow.",
+		Params: sdk.Decl(sdk.Obj{
+			{"keys", sdk.ListOf(sdk.String()).Describe("Spicify the keys of replication. Every key coresponds to a replication components")},
+			{"selector", sdk.ListOf(sdk.String()).Describe("Specify the components which will be replicated.").Optional()},
+		}),
+	}.Publish()
 }

@@ -24,54 +24,51 @@ import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 func ServiceBinding() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
-	return sdk.Define(sdk.Def{
-		Kind: "trait",
-		Name: "service-binding",
-		Spec: sdk.Obj{
-			{"description", "Binding secrets of cloud resources to component env. This definition is DEPRECATED, please use 'storage' instead."},
-			{"labels", sdk.Obj{
-				{"ui-hidden", "true"},
-			}},
-			{"appliesTo", sdk.Arr{
-				"deployments.apps",
-				"statefulsets.apps",
-				"daemonsets.apps",
-				"jobs.batch",
-			}},
-			{"params", sdk.Decl(sdk.Obj{
-				{"envMappings", sdk.CueType(`{
+	return sdk.TraitDefinition{
+		Name:        "service-binding",
+		Description: "Binding secrets of cloud resources to component env. This definition is DEPRECATED, please use 'storage' instead.",
+		Labels: sdk.Obj{
+			{"ui-hidden", "true"},
+		},
+		AppliesTo: sdk.Arr{
+			"deployments.apps",
+			"statefulsets.apps",
+			"daemonsets.apps",
+			"jobs.batch",
+		},
+		Params: sdk.Decl(sdk.Obj{
+			{"envMappings", sdk.CueType(`{
 	[string]: {
 		key?:   string
 		secret: string
 	}
 }`).Describe("The mapping of environment variables to secret")},
-			})},
-			{"patch", sdk.Obj{
-				{"spec", sdk.Obj{
-					{"template", sdk.Obj{
-						{"spec", sdk.Obj{
-							{sdk.Doc("containers"), "+patchKey=name"},
-							{"containers", sdk.Arr{
-								sdk.Obj{
-									{"name", ctx.Get("name")},
-									{sdk.Doc("env"), "+patchKey=name"},
-									{"env", sdk.Arr{
-										sdk.Each(sdk.For("envName, v", sdk.P("envMappings")), sdk.Obj{
-											{"name", sdk.Raw("envName")},
-											{"valueFrom", sdk.Obj{
-												{"secretKeyRef", sdk.Obj{
-													{"name", sdk.Raw("v.secret")},
-													{"key", sdk.Raw("*v.key | envName")},
-												}},
+		}),
+		Patch: sdk.Obj{
+			{"spec", sdk.Obj{
+				{"template", sdk.Obj{
+					{"spec", sdk.Obj{
+						{sdk.Doc("containers"), "+patchKey=name"},
+						{"containers", sdk.Arr{
+							sdk.Obj{
+								{"name", ctx.Get("name")},
+								{sdk.Doc("env"), "+patchKey=name"},
+								{"env", sdk.Arr{
+									sdk.Each(sdk.For("envName, v", sdk.P("envMappings")), sdk.Obj{
+										{"name", sdk.Raw("envName")},
+										{"valueFrom", sdk.Obj{
+											{"secretKeyRef", sdk.Obj{
+												{"name", sdk.Raw("v.secret")},
+												{"key", sdk.Raw("*v.key | envName")},
 											}},
-										}),
-									}},
-								},
-							}},
+										}},
+									}),
+								}},
+							},
 						}},
 					}},
 				}},
 			}},
 		},
-	})
+	}.Publish()
 }

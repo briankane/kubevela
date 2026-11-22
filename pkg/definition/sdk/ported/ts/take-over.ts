@@ -1,11 +1,11 @@
 // take-over, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, define, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
+import { definePolicy } from "../../ts/roles";
 
 const p = paramRefs();
 const ctx = context();
 
-console.log(define({
-	kind: "policy",
+console.log(definePolicy({
 	name: "take-over",
 	helpers: {
 		// #RuleSelector picks the resources a rule of the resource policies applies to.
@@ -37,12 +37,11 @@ console.log(define({
 			},
 		}),
 	},
-	spec: all(cue("SelectorRules"), {
-		description: "Configure the resources to be able to take over when it belongs to no application.",
-		params: decl({
-			"rules": rawParam(String.raw`{
+	with: [cue("SelectorRules")],
+	description: "Configure the resources to be able to take over when it belongs to no application.",
+	params: decl({
+		"rules": rawParam(String.raw`{
 	description: "Specify the list of rules to control take over strategy at resource level.\nThe selected resource will be able to be taken over by the current application when the resource belongs to no\none."
 }`),
-		}),
 	}),
 }));

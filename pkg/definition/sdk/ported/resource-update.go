@@ -24,8 +24,7 @@ import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 func ResourceUpdate() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
-	return sdk.Define(sdk.Def{
-		Kind: "policy",
+	return sdk.PolicyDefinition{
 		Name: "resource-update",
 		Helpers: sdk.Obj{
 			// #RuleSelector picks the resources a rule of the resource policies applies to.
@@ -44,10 +43,9 @@ func ResourceUpdate() ([]byte, error) {
 				{"resourceNames?", sdk.Raw("[...string]")},
 			}},
 		},
-		Spec: sdk.Obj{
-			{"description", "Configure the update strategy for selected resources."},
-			{"params", sdk.Decl(sdk.Obj{
-				{"rules", sdk.CueType(`[...{
+		Description: "Configure the update strategy for selected resources.",
+		Params: sdk.Decl(sdk.Obj{
+			{"rules", sdk.CueType(`[...{
 	// +usage=Specify how to select the targets of the rule
 	selector: #RuleSelector
 	// +usage=The update strategy for the target resources
@@ -58,7 +56,6 @@ func ResourceUpdate() ([]byte, error) {
 		recreateFields?: [...string]
 	}
 }]`).Describe("Specify the list of rules to control resource update strategy at resource level.").Optional()},
-			})},
-		},
-	})
+		}),
+	}.Publish()
 }

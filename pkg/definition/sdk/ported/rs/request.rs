@@ -4,8 +4,7 @@ use vela_definitions::providers::*;
 
 /// request publishes request.
 pub fn request() -> String {
-	Def {
-		kind: "workflow-step",
+	WorkflowStepDefinition {
 		name: "request",
 		imports: vec!["encoding/json", "vela/http", "vela/op"],
 		helpers: Some(obj! {
@@ -15,21 +14,20 @@ pub fn request() -> String {
 				"type" => cue("#Duration"),
 				"description" => "The timeout of this request (Go duration string, e.g. \"30s\", \"2m\", \"500ms\"). Defaults to 3s when omitted; must be greater than 0 and at most the controller's maximum, 60s by default. Invalid values fail when the step runs.",
 			}),
-		}),
-		spec: obj! {
-			"description" => "Send request to the url",
-			"alias" => "",
-			"attributes" => obj! {},
-			"category" => "External Integration",
-			"params" => decl(obj! {
-				"url" => t::string(),
-				"method" => t::one_of(&["GET", "POST", "PUT", "DELETE"]).default("GET"),
-				"body" => t::cue("{...}").optional(),
-				"header" => t::cue(r#"{
+		}.into_value()),
+		description: "Send request to the url".into(),
+		alias: "".into(),
+		attributes: obj! {}.into(),
+		category: "External Integration".into(),
+		params: decl(obj! {
+			"url" => t::string(),
+			"method" => t::one_of(&["GET", "POST", "PUT", "DELETE"]).default("GET"),
+			"body" => t::cue("{...}").optional(),
+			"header" => t::cue(r#"{
 	[string]: string
 }"#).optional(),
-				"timeout" => raw_param("#RequestTimeout"),
-				"headersFromSecret" => t::cue(r#"[...{
+			"timeout" => raw_param("#RequestTimeout"),
+			"headersFromSecret" => t::cue(r#"[...{
 	// +usage=The HTTP header name to set
 	header: string
 	// +usage=The name of the Kubernetes Secret
@@ -37,18 +35,18 @@ pub fn request() -> String {
 	// +usage=The key within Secret.Data whose value becomes the header value
 	key: string
 }]"#).describe("Headers whose values are sourced from Kubernetes Secrets").optional(),
-				"ratelimiter" => t::cue(r#"{
+			"ratelimiter" => t::cue(r#"{
 	// +usage=The maximum number of requests allowed within the period. Must be greater than 0.
 	limit: int & >0
 	// +usage=The time window for rate limiting (Go duration string, e.g. "1s", "100ms").
 	period: string & =~"^(0|(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+)$"
 }"#).describe("The rate limiter of the request").optional(),
-			}),
-			"run" => obj! {
-				"req" => call(HTTP_HTTP_DO, HttpHTTPDoParams {
-					method: p("method").into(),
-					url: p("url").into(),
-					request: cue(r#"{
+		}).into(),
+		run: obj! {
+			"req" => call(HTTP_HTTP_DO, HttpHTTPDoParams {
+				method: p("method").into(),
+				url: p("url").into(),
+				request: cue(r#"{
 	if params.body.value != _|_ {
 		body: json.Marshal(params.body.value)
 	}
@@ -56,27 +54,26 @@ pub fn request() -> String {
 		(f): params[f].value
 	}
 }"#).into(),
-					..Default::default()
-				}),
-				"wait" => all!(cue("op.#ConditionalWait"), obj! {
-					"continue" => cue("req.$returns").is_set(),
-					"message" => cue("\"Waiting for response from \\(params.url.value)\""),
-				}),
-				"fail" => all!(cue("op.#Steps"), obj! {
-					If(cue("req.$returns.statusCode >= 400")) => obj! {
-						"requestFail" => all!(cue("op.#Fail"), obj! {
-							"message" => cue("\"request of \\(params.url.value) is fail: \\(req.$returns.statusCode)\""),
-						}),
-					},
-				}),
-				If(cue("req.$returns").is_set()) => obj! {
-					"responseBody" => cue("req.$returns.body"),
-					If(cue("json.Valid(req.$returns.body)")) => obj! {
-						"response" => cue("json.Unmarshal(req.$returns.body)"),
-					},
+				..Default::default()
+			}),
+			"wait" => all!(cue("op.#ConditionalWait"), obj! {
+				"continue" => cue("req.$returns").is_set(),
+				"message" => cue("\"Waiting for response from \\(params.url.value)\""),
+			}),
+			"fail" => all!(cue("op.#Steps"), obj! {
+				If(cue("req.$returns.statusCode >= 400")) => obj! {
+					"requestFail" => all!(cue("op.#Fail"), obj! {
+						"message" => cue("\"request of \\(params.url.value) is fail: \\(req.$returns.statusCode)\""),
+					}),
+				},
+			}),
+			If(cue("req.$returns").is_set()) => obj! {
+				"responseBody" => cue("req.$returns.body"),
+				If(cue("json.Valid(req.$returns.body)")) => obj! {
+					"response" => cue("json.Unmarshal(req.$returns.body)"),
 				},
 			},
-		},
+		}.into(),
 		..Default::default()
 	}
 	.publish()

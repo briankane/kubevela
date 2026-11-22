@@ -4,8 +4,7 @@ package ported
 import io.kubevela.definitions.*
 
 /** override publishes override. */
-fun override(): String = define(
-	kind = "policy",
+fun override(): String = definePolicy(
 	name = "override",
 	helpers = obj(
 		"#PatchParams" to obj(
@@ -26,11 +25,9 @@ fun override(): String = define(
 }]"""),
 		),
 	),
-	spec = obj(
-		"description" to "Describe the configuration to override when deploying resources, it only works with specified `deploy` step in workflow.",
-		"params" to decl(obj(
-			"components" to t.cue("[...#PatchParams]").describe("Specify the overridden component configuration."),
-			"selector" to t.list(t.string()).describe("Specify a list of component names to use, if empty, all components will be selected.").optional(),
-		)),
-	),
+	description = "Describe the configuration to override when deploying resources, it only works with specified `deploy` step in workflow.",
+	params = decl(obj(
+		"components" to t.cue("[...#PatchParams]").describe("Specify the overridden component configuration."),
+		"selector" to t.list(t.string()).describe("Specify a list of component names to use, if empty, all components will be selected.").optional(),
+	)),
 )

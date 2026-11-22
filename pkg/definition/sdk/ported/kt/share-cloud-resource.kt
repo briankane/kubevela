@@ -4,8 +4,7 @@ package ported
 import io.kubevela.definitions.*
 
 /** shareCloudResource publishes share-cloud-resource. */
-fun shareCloudResource(): String = define(
-	kind = "workflow-step",
+fun shareCloudResource(): String = defineWorkflowStep(
 	name = "share-cloud-resource",
 	imports = listOf("vela/op"),
 	helpers = obj(
@@ -34,20 +33,19 @@ fun shareCloudResource(): String = define(
 			"params" to cue("#EnvBindingParams"),
 		)),
 	),
-	spec = all(cue("CloudResourceStep"), obj(
-		"description" to "Sync secrets created by terraform component to runtime clusters so that runtime clusters can share the created cloud resource.",
-		"params" to decl(obj(
-			"placements" to t.cue("""[...{
+	with = listOf(cue("CloudResourceStep")),
+	description = "Sync secrets created by terraform component to runtime clusters so that runtime clusters can share the created cloud resource.",
+	params = decl(obj(
+		"placements" to t.cue("""[...{
 	namespace?: string
 	cluster?:   string
 }]""").describe("Declare the location to bind"),
-		)),
-		"run" to obj(
-			"app" to all(cue("op.#ShareCloudResource"), cue("#ThisApp"), obj(
-				"env" to p("env"),
-				"policy" to p("policy"),
-				"placements" to p("placements"),
-			)),
-		),
 	)),
+	run = obj(
+		"app" to all(cue("op.#ShareCloudResource"), cue("#ThisApp"), obj(
+			"env" to p("env"),
+			"policy" to p("policy"),
+			"placements" to p("placements"),
+		)),
+	),
 )

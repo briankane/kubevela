@@ -5,8 +5,7 @@ import io.kubevela.definitions.*
 import io.kubevela.definitions.providers.*
 
 /** listConfig publishes list-config. */
-fun listConfig(): String = define(
-	kind = "workflow-step",
+fun listConfig(): String = defineWorkflowStep(
 	name = "list-config",
 	imports = listOf("vela/config"),
 	helpers = obj(
@@ -22,17 +21,16 @@ fun listConfig(): String = define(
 			"category" to "Config Management",
 		)),
 	),
-	spec = all(cue("ConfigStep"), obj(
-		"description" to "List the configs of a template, Config-backed and legacy, each once",
-		"params" to decl(obj(
-			"template" to t.string().describe("Specify the template of the config."),
-			"namespace" to rawParam("#ConfigNamespace"),
-		)),
-		"run" to obj(
-			"output" to call(ConfigListConfig, ConfigListConfigParams(
-				template = p("template"),
-				namespace = p("namespace"),
-			)),
-		),
+	with = listOf(cue("ConfigStep")),
+	description = "List the configs of a template, Config-backed and legacy, each once",
+	params = decl(obj(
+		"template" to t.string().describe("Specify the template of the config."),
+		"namespace" to rawParam("#ConfigNamespace"),
 	)),
+	run = obj(
+		"output" to call(ConfigListConfig, ConfigListConfigParams(
+			template = p("template"),
+			namespace = p("namespace"),
+		)),
+	),
 )

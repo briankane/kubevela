@@ -5,8 +5,7 @@ import io.kubevela.definitions.*
 import io.kubevela.definitions.source.*
 
 /** velaComponent publishes vela-component. */
-fun velaComponent(): String = define(
-	kind = "source",
+fun velaComponent(): String = defineSource(
 	name = "vela-component",
 	imports = listOf("strings", "vela/kube"),
 	helpers = obj(
@@ -37,19 +36,19 @@ fun velaComponent(): String = define(
 			),
 		)),
 	),
-	spec = all(cue("LiveStatus"), obj(
-		"description" to "The status of one placement of one component of a KubeVela Application - health, message, details and traits keyed by type, the first of each type where a component carries more than one. Status only; never its spec.",
-		"schema" to obj(
-			"name" to cue("string"),
-			"healthy" to cue("bool"),
-			"workloadHealthy" to cue("bool"),
-			"message" to cue("string"),
-			"details" to cue("""{
+	with = listOf(cue("LiveStatus")),
+	description = "The status of one placement of one component of a KubeVela Application - health, message, details and traits keyed by type, the first of each type where a component carries more than one. Status only; never its spec.",
+	schema = obj(
+		"name" to cue("string"),
+		"healthy" to cue("bool"),
+		"workloadHealthy" to cue("bool"),
+		"message" to cue("string"),
+		"details" to cue("""{
 	[string]: string
 }"""),
-			"cluster" to cue("string"),
-			"namespace" to cue("string"),
-			"traits" to cue("""{
+		"cluster" to cue("string"),
+		"namespace" to cue("string"),
+		"traits" to cue("""{
 	[string]: {
 		healthy: bool
 		pending: bool
@@ -57,31 +56,31 @@ fun velaComponent(): String = define(
 		details: [string]: string
 	}
 }"""),
-		),
-		"params" to decl(obj(
-			"app" to t.string().describe("Name of the Application"),
-			"component" to t.string().describe("Name of the component within it"),
-			"namespace" to t.string().describe("Namespace the Application lives in. Defaults to the consumer's own.").optional(),
-			"cluster" to t.string().describe("Which placement of the component to read. Defaults to local, the hub.").optional(),
+	),
+	params = decl(obj(
+		"app" to t.string().describe("Name of the Application"),
+		"component" to t.string().describe("Name of the component within it"),
+		"namespace" to t.string().describe("Namespace the Application lives in. Defaults to the consumer's own.").optional(),
+		"cluster" to t.string().describe("Which placement of the component to read. Defaults to local, the hub.").optional(),
+	)),
+	run = obj(
+		"_ns" to cue("*params.namespace.value | context.namespace"),
+		"_app" to call(KubeGet, KubeGetParams(
+			resource = As<KubeGetParamsResource>(all(cue("#Application"), obj(
+				"#name" to p("app"),
+				"#namespace" to cue("_ns"),
+			))),
 		)),
-		"run" to obj(
-			"_ns" to cue("*params.namespace.value | context.namespace"),
-			"_app" to call(KubeGet, KubeGetParams(
-				resource = As<KubeGetParamsResource>(all(cue("#Application"), obj(
-					"#name" to p("app"),
-					"#namespace" to cue("_ns"),
-				))),
+		"_cluster" to cue("*params.cluster.value | \"local\""),
+		"_services" to cue("*_app.\$returns.status.services | []"),
+		"_named" to arr(
+			each(Clause("for s in _services if s.name == params.component.value"), obj(
+				"cluster" to cue("(#ClusterOf & {#service: s}).out"),
+				"svc" to cue("s"),
 			)),
-			"_cluster" to cue("*params.cluster.value | \"local\""),
-			"_services" to cue("*_app.\$returns.status.services | []"),
-			"_named" to arr(
-				each(Clause("for s in _services if s.name == params.component.value"), obj(
-					"cluster" to cue("(#ClusterOf & {#service: s}).out"),
-					"svc" to cue("s"),
-				)),
-			),
-			"_matches" to cue("[for p in _named if p.cluster == _cluster {p}]"),
-			"errs" to cue("""[
+		),
+		"_matches" to cue("[for p in _named if p.cluster == _cluster {p}]"),
+		"errs" to cue("""[
 	if len(_named) == 0 {
 		"application \(_ns)/\(params.app.value) reports no component \(params.component.value)"
 	},
@@ -90,19 +89,19 @@ fun velaComponent(): String = define(
 		strings.Join([for p in _named {p.cluster}], ", ")
 	},
 ]"""),
-			"_svc" to cue("[if len(_matches) > 0 {_matches[0].svc}, {}][0]"),
-			"_traits" to cue("*_svc.traits | []"),
-			"output" to obj(
-				"name" to p("component"),
-				"healthy" to cue("*_svc.healthy | false"),
-				"workloadHealthy" to cue("*_svc.workloadHealthy | false"),
-				"message" to cue("*_svc.message | \"\""),
-				"details" to cue("*_svc.details | {}"),
-				"cluster" to cue("_cluster"),
-				"namespace" to cue("*_svc.namespace | _ns"),
-				// Keyed by type, so where a component carries two traits of one type the first wins:
-				// the guard emits an entry only at the first index of its type.
-				"traits" to cue("""{
+		"_svc" to cue("[if len(_matches) > 0 {_matches[0].svc}, {}][0]"),
+		"_traits" to cue("*_svc.traits | []"),
+		"output" to obj(
+			"name" to p("component"),
+			"healthy" to cue("*_svc.healthy | false"),
+			"workloadHealthy" to cue("*_svc.workloadHealthy | false"),
+			"message" to cue("*_svc.message | \"\""),
+			"details" to cue("*_svc.details | {}"),
+			"cluster" to cue("_cluster"),
+			"namespace" to cue("*_svc.namespace | _ns"),
+			// Keyed by type, so where a component carries two traits of one type the first wins:
+			// the guard emits an entry only at the first index of its type.
+			"traits" to cue("""{
 	for i, t in _traits if [for j, u in _traits if u.type == t.type {j}][0] == i {
 		"\(t.type)": {
 			healthy: t.healthy
@@ -112,7 +111,6 @@ fun velaComponent(): String = define(
 		}
 	}
 }"""),
-			),
 		),
-	)),
+	),
 )

@@ -3,8 +3,7 @@ use vela_definitions::*;
 
 /// nocalhost publishes nocalhost.
 pub fn nocalhost() -> String {
-	Def {
-		kind: "trait",
+	TraitDefinition {
 		name: "nocalhost",
 		imports: vec!["encoding/json"],
 		helpers: Some(obj! {
@@ -16,50 +15,53 @@ pub fn nocalhost() -> String {
 				"node" => "nocalhost-docker.pkg.coding.net/nocalhost/dev-images/node:latest",
 				"ruby" => "nocalhost-docker.pkg.coding.net/nocalhost/dev-images/ruby:latest",
 			},
-		}),
-		spec: obj! {
-			"description" => "nocalhost develop configuration.",
-			"labels" => obj! {
-				"ui-hidden" => "true",
-			},
-			"podDisruptive" => true,
-			"appliesTo" => arr![
-				"deployments.apps",
-				"statefulsets.apps",
-				"daemonsets.apps",
-				"jobs.batch",
-			],
-			"params" => decl(obj! {
-				"port" => t::int(),
-				"serviceType" => t::string().default("deployment"),
-				"gitUrl" => t::string().optional(),
-				"image" => t::cue("\"go\" | \"java\" | \"python\" | \"node\" | \"ruby\" | string"),
-				"shell" => t::string().default("bash"),
-				"workDir" => t::string().default("/home/nocalhost-dev"),
-				"storageClass" => t::string().optional(),
-				"command" => t::cue(r#"{
+		}.into_value()),
+		more: obj! {
+			Let("servicePort") => p("port"),
+			Let("devImage") => p("image"),
+		},
+		description: "nocalhost develop configuration.".into(),
+		labels: obj! {
+			"ui-hidden" => "true",
+		}.into(),
+		pod_disruptive: true.into(),
+		applies_to: arr![
+			"deployments.apps",
+			"statefulsets.apps",
+			"daemonsets.apps",
+			"jobs.batch",
+		].into(),
+		params: decl(obj! {
+			"port" => t::int(),
+			"serviceType" => t::string().default("deployment"),
+			"gitUrl" => t::string().optional(),
+			"image" => t::cue("\"go\" | \"java\" | \"python\" | \"node\" | \"ruby\" | string"),
+			"shell" => t::string().default("bash"),
+			"workDir" => t::string().default("/home/nocalhost-dev"),
+			"storageClass" => t::string().optional(),
+			"command" => t::cue(r#"{
 	run: *["sh", "run.sh"] | [...string]
 	debug: *["sh", "debug.sh"] | [...string]
 }"#),
-				"debug" => t::cue(r#"{
+			"debug" => t::cue(r#"{
 	remoteDebugPort?: int
 }"#).optional(),
-				"hotReload" => t::bool().default(true),
-				"sync" => t::cue(r#"{
+			"hotReload" => t::bool().default(true),
+			"sync" => t::cue(r#"{
 	type: *"send" | string
 	filePattern: *["./"] | [...string]
 	ignoreFilePattern: *[".git", ".vscode", ".idea", ".gradle", "build"] | [...string]
 }"#),
-				"env" => t::cue(r#"[...{
+			"env" => t::cue(r#"[...{
 	name:  string
 	value: string
 }]"#).optional(),
-				"portForward" => t::list(t::string()).optional(),
-				"persistentVolumeDirs" => t::cue(r#"[...{
+			"portForward" => t::list(t::string()).optional(),
+			"persistentVolumeDirs" => t::cue(r#"[...{
 	path:     string
 	capacity: string
 }]"#).optional(),
-				"resources" => t::cue(r#"{
+			"resources" => t::cue(r#"{
 	limits: {
 		memory: *"2Gi" | string
 		cpu:    *"2" | string
@@ -69,39 +71,37 @@ pub fn nocalhost() -> String {
 		cpu:    *"0.5" | string
 	}
 }"#),
-			}),
-			Let("servicePort") => p("port"),
-			Let("devImage") => p("image"),
-			"outputs" => obj! {
-				"nocalhostService" => obj! {
-					"resource" => obj! {
-						"apiVersion" => "v1",
-						"kind" => "Service",
-						"metadata" => obj! {
-							"name" => ctx().get("name"),
+		}).into(),
+		outputs: obj! {
+			"nocalhostService" => obj! {
+				"resource" => obj! {
+					"apiVersion" => "v1",
+					"kind" => "Service",
+					"metadata" => obj! {
+						"name" => ctx().get("name"),
+					},
+					"spec" => obj! {
+						"selector" => obj! {
+							"app.oam.dev/component" => ctx().get("name"),
 						},
-						"spec" => obj! {
-							"selector" => obj! {
-								"app.oam.dev/component" => ctx().get("name"),
+						"ports" => arr![
+							obj! {
+								"port" => cue("servicePort"),
+								"targetPort" => cue("servicePort"),
 							},
-							"ports" => arr![
-								obj! {
-									"port" => cue("servicePort"),
-									"targetPort" => cue("servicePort"),
-								},
-							],
-							"type" => "ClusterIP",
-						},
+						],
+						"type" => "ClusterIP",
 					},
 				},
 			},
-			// json.Marshal keeps field order, and a parameter's value arrives in its own order, so each object is spelled out.
-			"patch" => obj! {
-				"metadata" => obj! {
-					"annotations" => obj! {
-						"dev.nocalhost/application-name" => ctx().get("appName"),
-						"dev.nocalhost/application-namespace" => ctx().get("namespace"),
-						"dev.nocalhost" => cue(r#"json.Marshal({
+		}.into(),
+		// json.Marshal keeps field order, and a parameter's value arrives in its own order, so each object is spelled out.
+		patch: obj! {
+			"metadata" => obj! {
+				"annotations" => obj! {
+					"dev.nocalhost/application-name" => ctx().get("appName"),
+					"dev.nocalhost/application-namespace" => ctx().get("namespace"),
+					"dev.nocalhost" => cue(r#"json.Marshal({
 	name:        context.name
 	serviceType: params.serviceType.value
 	containers: [{
@@ -155,10 +155,9 @@ pub fn nocalhost() -> String {
 		}
 	}]
 })"#),
-					},
 				},
 			},
-		},
+		}.into(),
 		..Default::default()
 	}
 	.publish()

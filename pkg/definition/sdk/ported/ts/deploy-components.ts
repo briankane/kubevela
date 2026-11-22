@@ -1,12 +1,12 @@
 // deploy-components, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, define, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
+import { defineWorkflowStep } from "../../ts/roles";
 import { builtin } from "../../ts/providers";
 
 const p = paramRefs();
 const ctx = context();
 
-console.log(define({
-	kind: "workflow-step",
+console.log(defineWorkflowStep({
 	name: "deploy-components",
 	imports: ["list", "strings", "vela/builtin", "vela/multicluster", "vela/oam"],
 	helpers: {
@@ -16,28 +16,28 @@ console.log(define({
 			scope: "Application",
 		}),
 	},
-	spec: all(cue("DeliveryStep"), {
-		description: "Deploy each component to the cluster(s) resolved from its own topology policies. Applies are executed sequentially, one at a time -- unlike \"deploy\", there is no parallelism setting to configure.",
-		params: decl({
-			"components": t.cue(String.raw`[...{
+	with: [cue("DeliveryStep")],
+	description: "Deploy each component to the cluster(s) resolved from its own topology policies. Applies are executed sequentially, one at a time -- unlike \"deploy\", there is no parallelism setting to configure.",
+	params: decl({
+		"components": t.cue(String.raw`[...{
 	// +usage=the name of the component in the application to apply
 	name: string
 	// +usage=names of topology policies (declared at the Application level) used to resolve this component's target cluster(s)
 	policies: [...string]
 }]`).describe("Per-component mapping of which topology policies determine its target cluster(s)"),
-		}),
-		run: {
-			components: cue("oam.#LoadComponets"),
-			// Iterating (not an indexed lookup) avoids evaluating before "components" resolves.
-			_loadedNames: cue("[for name, _ in components.$returns.value {name}]"),
-			_missingComponents: cue("[for entry in params.components.value if !list.Contains(_loadedNames, entry.name) {entry.name}]"),
-			[If(cue("len(_missingComponents) \u003e 0"))]: {
-				validateComponents: call(builtin.Fail, {
-					message: cue("\"component(s) not found in application: \\(strings.Join(_missingComponents, \", \"))\""),
-				}),
-			},
-			[If(eq(cue("len(_missingComponents)"), 0))]: {
-				deploy: cue(String.raw`{
+	}),
+	run: {
+		components: cue("oam.#LoadComponets"),
+		// Iterating (not an indexed lookup) avoids evaluating before "components" resolves.
+		_loadedNames: cue("[for name, _ in components.$returns.value {name}]"),
+		_missingComponents: cue("[for entry in params.components.value if !list.Contains(_loadedNames, entry.name) {entry.name}]"),
+		[If(cue("len(_missingComponents) \u003e 0"))]: {
+			validateComponents: call(builtin.Fail, {
+				message: cue("\"component(s) not found in application: \\(strings.Join(_missingComponents, \", \"))\""),
+			}),
+		},
+		[If(eq(cue("len(_missingComponents)"), 0))]: {
+			deploy: cue(String.raw`{
 	// "comp", not "value": "value" would shadow the $params.value field below.
 	for name, comp in components.$returns.value {
 		for entry in params.components.value if entry.name == name {
@@ -60,7 +60,6 @@ console.log(define({
 		}
 	}
 }`),
-			},
 		},
-	}),
+	},
 }));

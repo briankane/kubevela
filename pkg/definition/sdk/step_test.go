@@ -198,6 +198,7 @@ func TestGoMistakes(t *testing.T) {
 		"ready-replica":         "has no field or method ReadyReplica",
 		"count-as-continue":     "cannot use p.Replicas.Ref()",
 		"default-of-wrong-type": `cannot use "8080"`,
+		"patch-on-component":    "unknown field Patch",
 	}
 	for dir, msg := range want {
 		t.Run(dir, func(t *testing.T) {

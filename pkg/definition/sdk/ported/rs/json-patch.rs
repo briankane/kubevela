@@ -3,26 +3,25 @@ use vela_definitions::*;
 
 /// json_patch publishes json-patch.
 pub fn json_patch() -> String {
-	Def {
-		kind: "trait",
+	TraitDefinition {
 		name: "json-patch",
-		spec: obj! {
-			"description" => "Patch the output following Json Patch strategy, following RFC 6902.",
-			"labels" => obj! {
-				"ui-hidden" => "true",
-			},
-			"podDisruptive" => true,
-			"appliesTo" => arr![
-				"*",
-			],
-			"params" => decl(obj! {
-				"operations" => t::cue("[...{...}]"),
-			}),
+		more: obj! {
 			Doc("patch") => "+patchStrategy=jsonPatch",
-			"patch" => obj! {
-				"operations" => p("operations"),
-			},
 		},
+		description: "Patch the output following Json Patch strategy, following RFC 6902.".into(),
+		labels: obj! {
+			"ui-hidden" => "true",
+		}.into(),
+		pod_disruptive: true.into(),
+		applies_to: arr![
+			"*",
+		].into(),
+		params: decl(obj! {
+			"operations" => t::cue("[...{...}]"),
+		}).into(),
+		patch: obj! {
+			"operations" => p("operations"),
+		}.into(),
 		..Default::default()
 	}
 	.publish()

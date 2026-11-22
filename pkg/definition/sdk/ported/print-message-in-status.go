@@ -24,21 +24,18 @@ import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 func PrintMessageInStatus() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
-	return sdk.Define(sdk.Def{
-		Kind:    "workflow-step",
-		Name:    "print-message-in-status",
-		Imports: []string{"vela/builtin"},
-		Spec: sdk.Obj{
-			{"description", "print message in workflow step status"},
-			{"category", "Process Control"},
-			{"params", sdk.Decl(sdk.Obj{
-				{"message", sdk.String()},
+	return sdk.WorkflowStepDefinition{
+		Name:        "print-message-in-status",
+		Imports:     []string{"vela/builtin"},
+		Description: "print message in workflow step status",
+		Category:    "Process Control",
+		Params: sdk.Decl(sdk.Obj{
+			{"message", sdk.String()},
+		}),
+		Run: sdk.Obj{
+			{"msg", sdk.Call(sdk.BuiltinMessage, sdk.BuiltinMessageParams{
+				Message: sdk.As[string](sdk.P("message")),
 			})},
-			{"run", sdk.Obj{
-				{"msg", sdk.Call(sdk.BuiltinMessage, sdk.BuiltinMessageParams{
-					Message: sdk.As[string](sdk.P("message")),
-				})},
-			}},
 		},
-	})
+	}.Publish()
 }

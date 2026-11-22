@@ -1,32 +1,14 @@
 """webservice, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
-from vela_definitions.define import (NULL, Clause, Doc, For, If, Let, all_of, and_, call, context, cue, decl, define,
-                                     each, eq, ne, not_, or_, param_refs, raw_param)
+from vela_definitions.define import (NULL, Clause, Doc, For, If, Let, all_of, and_, call, context, cue, decl, each, eq,
+                                     ne, not_, or_, param_refs, raw_param)
+from vela_definitions.roles import define_component
 
 p = param_refs()
 ctx = context()
 
-print(define(
-	"component",
+print(define_component(
 	"webservice",
-	all_of(cue("_Routed"), {
-		# The resource is a Deployment, checked field by field.
-		"workload": {
-			"resource": cue("k8s.#Deployment"),
-			"type": "deployments.apps",
-		},
-		"description": "Describes long-running, scalable, containerized services that have a stable network endpoint to receive external network traffic from customers.",
-		"#kind": "Deployment",
-		"#expose": "webserviceExpose",
-		"params": decl({
-			"volumeMounts": cue_type("#VolumeMounts").optional(),
-			"limit": cue_type(r'''{
-	cpu?:    string
-	memory?: string
-}''').optional(),
-		}),
-		"status": cue("#ReplicaHealth"),
-	}),
 	imports=["strconv", "strings", "vela/k8s"],
 	helpers={
 		# _Pod is a workload whose resource carries _pod, the pod template.
@@ -590,4 +572,23 @@ print(define(
 			"message": cue("\"Ready:\\(ready)/\\(out.spec.replicas)\""),
 		}),
 	},
+	with_=[cue("_Routed")],
+	more={
+		"#kind": "Deployment",
+		"#expose": "webserviceExpose",
+	},
+	# The resource is a Deployment, checked field by field.
+	workload={
+		"resource": cue("k8s.#Deployment"),
+		"type": "deployments.apps",
+	},
+	description="Describes long-running, scalable, containerized services that have a stable network endpoint to receive external network traffic from customers.",
+	params=decl({
+		"volumeMounts": cue_type("#VolumeMounts").optional(),
+		"limit": cue_type(r'''{
+	cpu?:    string
+	memory?: string
+}''').optional(),
+	}),
+	status=cue("#ReplicaHealth"),
 ))

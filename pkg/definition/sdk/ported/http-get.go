@@ -24,8 +24,7 @@ import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 func HttpGet() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
-	return sdk.Define(sdk.Def{
-		Kind:    "source",
+	return sdk.SourceDefinition{
 		Name:    "http-get",
 		Imports: []string{"encoding/json", "encoding/yaml", "strings", "vela/http"},
 		Helpers: sdk.Obj{
@@ -41,37 +40,35 @@ func HttpGet() ([]byte, error) {
 ][0]`)},
 			}},
 		},
-		Spec: sdk.Obj{
-			{"description", "GETs a URL. The response is parsed when Content-Type says JSON or YAML; a non-2xx fails the source rather than becoming its value."},
-			{"schema", sdk.Obj{
-				{"content", sdk.Raw("_")},
-				{"statusCode", sdk.Raw("int")},
-			}},
-			{"storage", sdk.Obj{
-				{"storageTTL", "5m"},
-				{"onStaleFailure", "use-stale"},
-			}},
-			{"params", sdk.Decl(sdk.Obj{
-				{"url", sdk.String().Describe("The URL to GET")},
+		Description: "GETs a URL. The response is parsed when Content-Type says JSON or YAML; a non-2xx fails the source rather than becoming its value.",
+		Schema: sdk.Obj{
+			{"content", sdk.Raw("_")},
+			{"statusCode", sdk.Raw("int")},
+		},
+		Storage: sdk.Obj{
+			{"storageTTL", "5m"},
+			{"onStaleFailure", "use-stale"},
+		},
+		Params: sdk.Decl(sdk.Obj{
+			{"url", sdk.String().Describe("The URL to GET")},
+		}),
+		Run: sdk.Obj{
+			{"_res", sdk.All(sdk.Raw("http.#Get"), sdk.Obj{
+				{"$params", sdk.Obj{
+					{"url", sdk.P("url")},
+				}},
 			})},
-			{"run", sdk.Obj{
-				{"_res", sdk.All(sdk.Raw("http.#Get"), sdk.Obj{
-					{"$params", sdk.Obj{
-						{"url", sdk.P("url")},
-					}},
-				})},
-				{"_status", sdk.Raw("_res.$returns.statusCode")},
-				{"errs", sdk.Raw("[if _status < 200 || _status > 299 {\"GET \\(params.url.value) returned \\(_status)\"}]")},
-				{"_contentType", sdk.Raw("*strings.ToLower(_res.$returns.header[\"Content-Type\"][0]) | \"\"")},
-				{"output", sdk.Obj{
-					{"statusCode", sdk.Raw("_status")},
-					{"content", sdk.Raw(`(#Decoded & {
+			{"_status", sdk.Raw("_res.$returns.statusCode")},
+			{"errs", sdk.Raw("[if _status < 200 || _status > 299 {\"GET \\(params.url.value) returned \\(_status)\"}]")},
+			{"_contentType", sdk.Raw("*strings.ToLower(_res.$returns.header[\"Content-Type\"][0]) | \"\"")},
+			{"output", sdk.Obj{
+				{"statusCode", sdk.Raw("_status")},
+				{"content", sdk.Raw(`(#Decoded & {
 	#text: *_res.$returns.body | ""
 	#json: strings.Contains(_contentType, "json")
 	#yaml: strings.Contains(_contentType, "yaml") || strings.Contains(_contentType, "yml")
 }).out`)},
-				}},
 			}},
 		},
-	})
+	}.Publish()
 }

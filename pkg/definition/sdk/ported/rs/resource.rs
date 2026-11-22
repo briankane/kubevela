@@ -3,8 +3,7 @@ use vela_definitions::*;
 
 /// resource publishes resource.
 pub fn resource() -> String {
-	Def {
-		kind: "trait",
+	TraitDefinition {
 		name: "resource",
 		helpers: Some(obj! {
 			// A trait patching the pod template of the common pod-owning workloads, which
@@ -14,34 +13,9 @@ pub fn resource() -> String {
 				"appliesTo" => cue("*[\"deployments.apps\", \"statefulsets.apps\", \"daemonsets.apps\", \"jobs.batch\"] | [...string]"),
 			}),
 			"#Quantity" => cue("=~\"^([1-9][0-9]{0,63})(E|P|T|G|M|K|Ei|Pi|Ti|Gi|Mi|Ki)$\""),
-		}),
-		spec: all!(cue("PodTrait"), obj! {
-			"description" => "Add resource requests and limits on K8s pod for your workload which follows the pod spec in path 'spec.template.'",
-			"appliesTo" => arr![
-				"deployments.apps",
-				"statefulsets.apps",
-				"daemonsets.apps",
-				"jobs.batch",
-				"cronjobs.batch",
-			],
-			// cpu and memory are optional, so their defaults sit in their types: a default
-			// would set them, and either one set alone patches only itself.
-			"params" => decl(obj! {
-				"cpu" => t::cue("*1 | number | string").describe("Specify the amount of cpu for requests and limits; set alone, memory is left as the workload sets it").optional(),
-				"memory" => t::cue("*\"2048Mi\" | #Quantity").describe("Specify the amount of memory for requests and limits; set alone, cpu is left as the workload sets it").optional(),
-				"requests" => t::cue(r#"{
-	// +usage=Specify the amount of cpu for requests
-	cpu: *1 | number | string
-	// +usage=Specify the amount of memory for requests
-	memory: *"2048Mi" | #Quantity
-}"#).describe("Specify the resources in requests").optional(),
-				"limits" => t::cue(r#"{
-	// +usage=Specify the amount of cpu for limits
-	cpu: *1 | number | string
-	// +usage=Specify the amount of memory for limits
-	memory: *"2048Mi" | #Quantity
-}"#).describe("Specify the resources in limits").optional(),
-			}),
+		}.into_value()),
+		with: vec![cue("PodTrait").into_value()],
+		more: obj! {
 			Let("c") => p("cpu"),
 			Let("m") => p("memory"),
 			Let("req") => p("requests"),
@@ -93,37 +67,63 @@ pub fn resource() -> String {
 				},
 			},
 			Let("content") => cue("[if onlyOne {{resources: {requests: one, limits: one}}}, if !onlyOne {both}][0]"),
-			"patch" => obj! {
-				Clause("if context.output.spec != _|_ if context.output.spec.template != _|_") => obj! {
-					"spec" => obj! {
-						"template" => obj! {
-							"spec" => obj! {
-								Doc("containers") => "+patchKey=name",
-								"containers" => arr![
-									cue("content"),
-								],
-							},
+		},
+		description: "Add resource requests and limits on K8s pod for your workload which follows the pod spec in path 'spec.template.'".into(),
+		applies_to: arr![
+			"deployments.apps",
+			"statefulsets.apps",
+			"daemonsets.apps",
+			"jobs.batch",
+			"cronjobs.batch",
+		].into(),
+		// cpu and memory are optional, so their defaults sit in their types: a default
+		// would set them, and either one set alone patches only itself.
+		params: decl(obj! {
+			"cpu" => t::cue("*1 | number | string").describe("Specify the amount of cpu for requests and limits; set alone, memory is left as the workload sets it").optional(),
+			"memory" => t::cue("*\"2048Mi\" | #Quantity").describe("Specify the amount of memory for requests and limits; set alone, cpu is left as the workload sets it").optional(),
+			"requests" => t::cue(r#"{
+	// +usage=Specify the amount of cpu for requests
+	cpu: *1 | number | string
+	// +usage=Specify the amount of memory for requests
+	memory: *"2048Mi" | #Quantity
+}"#).describe("Specify the resources in requests").optional(),
+			"limits" => t::cue(r#"{
+	// +usage=Specify the amount of cpu for limits
+	cpu: *1 | number | string
+	// +usage=Specify the amount of memory for limits
+	memory: *"2048Mi" | #Quantity
+}"#).describe("Specify the resources in limits").optional(),
+		}).into(),
+		patch: obj! {
+			Clause("if context.output.spec != _|_ if context.output.spec.template != _|_") => obj! {
+				"spec" => obj! {
+					"template" => obj! {
+						"spec" => obj! {
+							Doc("containers") => "+patchKey=name",
+							"containers" => arr![
+								cue("content"),
+							],
 						},
 					},
 				},
-				Clause("if context.output.spec != _|_ if context.output.spec.jobTemplate != _|_") => obj! {
-					"spec" => obj! {
-						"jobTemplate" => obj! {
-							"spec" => obj! {
-								"template" => obj! {
-									"spec" => obj! {
-										Doc("containers") => "+patchKey=name",
-										"containers" => arr![
-											cue("content"),
-										],
-									},
+			},
+			Clause("if context.output.spec != _|_ if context.output.spec.jobTemplate != _|_") => obj! {
+				"spec" => obj! {
+					"jobTemplate" => obj! {
+						"spec" => obj! {
+							"template" => obj! {
+								"spec" => obj! {
+									Doc("containers") => "+patchKey=name",
+									"containers" => arr![
+										cue("content"),
+									],
 								},
 							},
 						},
 					},
 				},
 			},
-		}),
+		}.into(),
 		..Default::default()
 	}
 	.publish()

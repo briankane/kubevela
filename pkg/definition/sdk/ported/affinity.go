@@ -24,8 +24,7 @@ import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 func Affinity() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
-	return sdk.Define(sdk.Def{
-		Kind:    "trait",
+	return sdk.TraitDefinition{
 		Name:    "affinity",
 		Imports: []string{"list", "strings"},
 		Helpers: sdk.Obj{
@@ -98,55 +97,7 @@ func Affinity() ([]byte, error) {
 				}},
 			}},
 		},
-		Spec: sdk.Obj{
-			{"description", "Universal pod scheduling trait (nodeSelector, affinity, tolerations, …). Patches workloads with spec.template, helmchart chart resources, and when the component output is an Application (type: addon / type: module) upserts itself onto that Application's components and overlays auxiliary controller Deployments. Trait fields overlay any values already present."},
-			{"labels", sdk.Obj{
-				{"ui-hidden", "true"},
-			}},
-			{"podDisruptive", true},
-			// "*" so helmchart, type: addon, and type: module (Application primary) can carry the trait.
-			{"appliesTo", sdk.Arr{
-				"*",
-			}},
-			{"params", sdk.Decl(sdk.Obj{
-				{"nodeSelector", sdk.CueType(`{
-	[string]: string
-}`).Describe("Standard Kubernetes nodeSelector; overlays any existing nodeSelector (e.g. from Helm values)").Optional()},
-				{"affinity", sdk.CueType("#AffinityRules").Describe("Raw Kubernetes affinity object. When set, used as-is and takes precedence over the wrapped podAffinity/podAntiAffinity/nodeAffinity fields below.").Optional()},
-				{"podAffinity", sdk.CueType("#PodAffinityRules").Describe("Specify the pod affinity scheduling rules (ignored when affinity is set)").Optional()},
-				{"podAntiAffinity", sdk.CueType("#PodAffinityRules").Describe("Specify the pod anti-affinity scheduling rules (ignored when affinity is set)").Optional()},
-				{"nodeAffinity", sdk.CueType(`{
-	required?: {
-		nodeSelectorTerms: [...#NodeSelectorTerm]
-	}
-	preferred?: [...{
-		weight:     int & >=1 & <=100
-		preference: #NodeSelectorTerm
-	}]
-}`).Describe("Specify the node affinity scheduling rules (ignored when affinity is set)").Optional()},
-				{"tolerations", sdk.CueType(`[...{
-	key?:      string
-	operator?: *"equal" | "Exists"
-	value?:    string
-	effect?:   "NoSchedule" | "PreferNoSchedule" | "NoExecute"
-	// +usage=Specify the period of time the toleration
-	tolerationSeconds?: int
-}]`).Describe("Standard Kubernetes tolerations; overlays any existing tolerations").Optional()},
-				{"schedulerName", sdk.String().Describe("Name of the scheduler to use").Optional()},
-				{"priorityClassName", sdk.String().Describe("PriorityClass name for the pod").Optional()},
-				{"topologySpreadConstraints", sdk.CueType(`[...{
-	// Kubernetes rejects maxSkew < 1
-	maxSkew:           int & >=1
-	topologyKey:       string
-	whenUnsatisfiable: *"DoNotSchedule" | "ScheduleAnyway"
-	labelSelector?:    #LabelSelector
-	// Kubernetes rejects minDomains < 1; only meaningful with DoNotSchedule
-	minDomains?: int & >=1
-	matchLabelKeys?: [...string]
-	nodeAffinityPolicy?: *"Honor" | "Ignore"
-	nodeTaintsPolicy?:   *"Honor" | "Ignore"
-}]`).Describe("Standard Kubernetes topologySpreadConstraints; overlays any existing constraints").Optional()},
-			})},
+		More: sdk.Obj{
 			// The parameters the author set, which pass to the pod spec as they are.
 			{sdk.Let("given"), sdk.Raw("{for k, p in params if p.value != _|_ {(k): p.value}}")},
 			{sdk.Let("passed"), sdk.Arr{
@@ -287,38 +238,87 @@ func Affinity() ([]byte, error) {
 	},
 ]`)},
 			}},
-			// Trait fields overlay chart values / prior specs (author intent wins).
 			{sdk.Doc("patch"), "+patchStrategy=jsonMergePatch"},
-			{"patch", sdk.Obj{
-				{sdk.If(sdk.And(ctx.Get("output").Get("spec").IsSet(), ctx.Get("output").Get("spec").Get("template").IsSet())), sdk.Obj{
-					{"spec", sdk.Obj{
-						{"template", sdk.Obj{
-							{"spec", sdk.Raw("podSpec")},
-						}},
+			{sdk.Doc("patchOutputs"), "+patchStrategy=jsonMergePatch"},
+		},
+		Description: "Universal pod scheduling trait (nodeSelector, affinity, tolerations, …). Patches workloads with spec.template, helmchart chart resources, and when the component output is an Application (type: addon / type: module) upserts itself onto that Application's components and overlays auxiliary controller Deployments. Trait fields overlay any values already present.",
+		Labels: sdk.Obj{
+			{"ui-hidden", "true"},
+		},
+		PodDisruptive: true,
+		// "*" so helmchart, type: addon, and type: module (Application primary) can carry the trait.
+		AppliesTo: sdk.Arr{
+			"*",
+		},
+		Params: sdk.Decl(sdk.Obj{
+			{"nodeSelector", sdk.CueType(`{
+	[string]: string
+}`).Describe("Standard Kubernetes nodeSelector; overlays any existing nodeSelector (e.g. from Helm values)").Optional()},
+			{"affinity", sdk.CueType("#AffinityRules").Describe("Raw Kubernetes affinity object. When set, used as-is and takes precedence over the wrapped podAffinity/podAntiAffinity/nodeAffinity fields below.").Optional()},
+			{"podAffinity", sdk.CueType("#PodAffinityRules").Describe("Specify the pod affinity scheduling rules (ignored when affinity is set)").Optional()},
+			{"podAntiAffinity", sdk.CueType("#PodAffinityRules").Describe("Specify the pod anti-affinity scheduling rules (ignored when affinity is set)").Optional()},
+			{"nodeAffinity", sdk.CueType(`{
+	required?: {
+		nodeSelectorTerms: [...#NodeSelectorTerm]
+	}
+	preferred?: [...{
+		weight:     int & >=1 & <=100
+		preference: #NodeSelectorTerm
+	}]
+}`).Describe("Specify the node affinity scheduling rules (ignored when affinity is set)").Optional()},
+			{"tolerations", sdk.CueType(`[...{
+	key?:      string
+	operator?: *"equal" | "Exists"
+	value?:    string
+	effect?:   "NoSchedule" | "PreferNoSchedule" | "NoExecute"
+	// +usage=Specify the period of time the toleration
+	tolerationSeconds?: int
+}]`).Describe("Standard Kubernetes tolerations; overlays any existing tolerations").Optional()},
+			{"schedulerName", sdk.String().Describe("Name of the scheduler to use").Optional()},
+			{"priorityClassName", sdk.String().Describe("PriorityClass name for the pod").Optional()},
+			{"topologySpreadConstraints", sdk.CueType(`[...{
+	// Kubernetes rejects maxSkew < 1
+	maxSkew:           int & >=1
+	topologyKey:       string
+	whenUnsatisfiable: *"DoNotSchedule" | "ScheduleAnyway"
+	labelSelector?:    #LabelSelector
+	// Kubernetes rejects minDomains < 1; only meaningful with DoNotSchedule
+	minDomains?: int & >=1
+	matchLabelKeys?: [...string]
+	nodeAffinityPolicy?: *"Honor" | "Ignore"
+	nodeTaintsPolicy?:   *"Honor" | "Ignore"
+}]`).Describe("Standard Kubernetes topologySpreadConstraints; overlays any existing constraints").Optional()},
+		}),
+		// Trait fields overlay chart values / prior specs (author intent wins).
+		Patch: sdk.Obj{
+			{sdk.If(sdk.And(ctx.Get("output").Get("spec").IsSet(), ctx.Get("output").Get("spec").Get("template").IsSet())), sdk.Obj{
+				{"spec", sdk.Obj{
+					{"template", sdk.Obj{
+						{"spec", sdk.Raw("podSpec")},
 					}},
 				}},
-				{sdk.If(sdk.And(sdk.And(sdk.And(ctx.Get("output").Get("spec").IsSet(), ctx.Get("output").Get("spec").Get("jobTemplate").IsSet()), ctx.Get("output").Get("spec").Get("jobTemplate").Get("spec").IsSet()), ctx.Get("output").Get("spec").Get("jobTemplate").Get("spec").Get("template").IsSet())), sdk.Obj{
-					{"spec", sdk.Obj{
-						{"jobTemplate", sdk.Obj{
-							{"spec", sdk.Obj{
-								{"template", sdk.Obj{
-									{"spec", sdk.Raw("podSpec")},
-								}},
+			}},
+			{sdk.If(sdk.And(sdk.And(sdk.And(ctx.Get("output").Get("spec").IsSet(), ctx.Get("output").Get("spec").Get("jobTemplate").IsSet()), ctx.Get("output").Get("spec").Get("jobTemplate").Get("spec").IsSet()), ctx.Get("output").Get("spec").Get("jobTemplate").Get("spec").Get("template").IsSet())), sdk.Obj{
+				{"spec", sdk.Obj{
+					{"jobTemplate", sdk.Obj{
+						{"spec", sdk.Obj{
+							{"template", sdk.Obj{
+								{"spec", sdk.Raw("podSpec")},
 							}},
 						}},
 					}},
 				}},
-				{sdk.If(sdk.And(sdk.And(sdk.Eq(ctx.Get("output").Get("kind"), "Application"), ctx.Get("output").Get("spec").IsSet()), ctx.Get("output").Get("spec").Get("components").IsSet())), sdk.Obj{
-					{"spec", sdk.Obj{
-						{"components", sdk.Raw("(scheduleAppComponents & {components: context.output.spec.components}).out")},
-					}},
+			}},
+			{sdk.If(sdk.And(sdk.And(sdk.Eq(ctx.Get("output").Get("kind"), "Application"), ctx.Get("output").Get("spec").IsSet()), ctx.Get("output").Get("spec").Get("components").IsSet())), sdk.Obj{
+				{"spec", sdk.Obj{
+					{"components", sdk.Raw("(scheduleAppComponents & {components: context.output.spec.components}).out")},
 				}},
 			}},
-			// Overlay the same fields onto every auxiliary that has a pod template
-			// (helmchart chart resources, CronJobs) and onto Application auxiliaries (rare).
-			// Named keys must match context.outputs.
-			{sdk.Doc("patchOutputs"), "+patchStrategy=jsonMergePatch"},
-			{"patchOutputs", sdk.Raw(`{
+		},
+		// Overlay the same fields onto every auxiliary that has a pod template
+		// (helmchart chart resources, CronJobs) and onto Application auxiliaries (rare).
+		// Named keys must match context.outputs.
+		PatchOutputs: sdk.Raw(`{
 	for name, o in context.outputs {
 		if o.spec != _|_ && o.spec.template != _|_ {
 			(name): spec: template: spec: podSpec
@@ -330,7 +330,6 @@ func Affinity() ([]byte, error) {
 			(name): spec: components: (scheduleAppComponents & {components: o.spec.components}).out
 		}
 	}
-}`)},
-		},
-	})
+}`),
+	}.Publish()
 }

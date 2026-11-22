@@ -24,37 +24,37 @@ import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 func Hostalias() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
-	return sdk.Define(sdk.Def{
-		Kind:    "trait",
+	return sdk.TraitDefinition{
 		Name:    "hostalias",
 		Imports: []string{"list", "strings"},
-		Spec: sdk.Obj{
-			{"description", "Add host aliases on K8s pod for your workload which follows the pod spec in path 'spec.template'."},
-			{"podDisruptive", false},
-			{"appliesTo", sdk.Arr{
-				"deployments.apps",
-				"statefulsets.apps",
-				"daemonsets.apps",
-				"jobs.batch",
-			}},
-			{"params", sdk.Decl(sdk.Obj{
-				{"hostAliases", sdk.CueType(`[...{
-	ip: string
-	hostnames: [...string]
-}]`).Describe("Specify the hostAliases to add")},
-			})},
+		More: sdk.Obj{
 			// each IP appears once, in order: the pod's aliases first, then the trait's, with every hostname listed once.
 			// The patch is checked without context, so its values reach the pod's aliases only through loop variables.
 			{sdk.Let("aliases"), sdk.P("hostAliases")},
 			{sdk.Let("existing"), sdk.Raw("[if context.output.spec.template.spec.hostAliases != _|_ {context.output.spec.template.spec.hostAliases}, []][0]")},
 			{sdk.Let("existingIPs"), sdk.Raw("[for e in existing {e.ip}]")},
-			{"errors", sdk.Raw("[for a in aliases if a.ip == _|_ {\"a host alias needs an ip: \\(strings.Join(a.hostnames, \", \"))\"}]")},
-			{"patch", sdk.Obj{
-				{"spec", sdk.Obj{
-					{"template", sdk.Obj{
-						{"spec", sdk.Obj{
-							{sdk.Doc("hostAliases"), "+patchStrategy=replace"},
-							{"hostAliases", sdk.Raw(`list.Concat([
+		},
+		Description:   "Add host aliases on K8s pod for your workload which follows the pod spec in path 'spec.template'.",
+		PodDisruptive: false,
+		AppliesTo: sdk.Arr{
+			"deployments.apps",
+			"statefulsets.apps",
+			"daemonsets.apps",
+			"jobs.batch",
+		},
+		Params: sdk.Decl(sdk.Obj{
+			{"hostAliases", sdk.CueType(`[...{
+	ip: string
+	hostnames: [...string]
+}]`).Describe("Specify the hostAliases to add")},
+		}),
+		Errors: sdk.Raw("[for a in aliases if a.ip == _|_ {\"a host alias needs an ip: \\(strings.Join(a.hostnames, \", \"))\"}]"),
+		Patch: sdk.Obj{
+			{"spec", sdk.Obj{
+				{"template", sdk.Obj{
+					{"spec", sdk.Obj{
+						{sdk.Doc("hostAliases"), "+patchStrategy=replace"},
+						{"hostAliases", sdk.Raw(`list.Concat([
 	[for e in existing {
 		// a pod's alias may have no hostnames
 		let have = [if e.hostnames != _|_ {e.hostnames}, []][0]
@@ -68,10 +68,9 @@ func Hostalias() ([]byte, error) {
 		hostnames: [for j, h in names if !list.Contains(list.Slice(names, 0, j), h) {h}]
 	}],
 ])`)},
-						}},
 					}},
 				}},
 			}},
 		},
-	})
+	}.Publish()
 }

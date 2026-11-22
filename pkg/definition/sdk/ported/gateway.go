@@ -24,8 +24,7 @@ import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 func Gateway() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
-	return sdk.Define(sdk.Def{
-		Kind:    "trait",
+	return sdk.TraitDefinition{
 		Name:    "gateway",
 		Imports: []string{"strconv"},
 		Helpers: sdk.Obj{
@@ -61,35 +60,36 @@ func Gateway() ([]byte, error) {
 				{"description", "Specify the mapping relationship between the http path and the workload port"},
 			})},
 		},
-		Spec: sdk.Obj{
-			{"description", "Enable public web traffic for the component, the ingress API matches K8s v1.20+."},
-			{"podDisruptive", false},
-			{"appliesTo", sdk.Arr{
-				"deployments.apps",
-				"statefulsets.apps",
-			}},
-			{"params", sdk.Decl(sdk.Obj{
-				{"domain", sdk.RawParam("#Domain")},
-				{"http", sdk.RawParam("#HTTP")},
-				{"class", sdk.String().Describe("Specify the class of ingress to use").Default("nginx")},
-				{"classInSpec", sdk.Bool().Describe("Set ingress class in '.spec.ingressClassName' instead of 'kubernetes.io/ingress.class' annotation.").Default(false)},
-				{"secretName", sdk.String().Describe("Specify the secret name you want to quote to use tls.").Optional()},
-				{"gatewayHost", sdk.String().Describe("Specify the host of the ingress gateway, which is used to generate the endpoints when the host is empty.").Optional()},
-				{"name", sdk.String().Describe("Specify a unique name for this gateway, required to support multiple gateway traits on a component").Optional()},
-				{"pathType", sdk.Enum("ImplementationSpecific", "Prefix", "Exact").Describe("Specify a pathType for the ingress rules, defaults to \"ImplementationSpecific\"").Default("ImplementationSpecific")},
-				{"annotations", sdk.CueType(`{
-	[string]: string
-}`).Describe("Specify the annotations to be added to the ingress").Optional()},
-				{"labels", sdk.CueType(`{
-	[string]: string
-}`).Describe("Specify the labels to be added to the ingress").Optional()},
-				{"existingServiceName", sdk.String().Describe("If specified, use an existing Service rather than creating one").Optional()},
-			})},
+		More: sdk.Obj{
 			// a name suffixes every object, so several gateways can sit on one component
 			{sdk.Let("suffix"), sdk.Raw("[if params.name.value != _|_ {\"-\" + params.name.value}, \"\"][0]")},
 			{sdk.Let("serviceName"), sdk.Raw("*params.existingServiceName.value | context.name+suffix")},
 			{sdk.Let("ingressName"), sdk.Raw("context.name + suffix")},
-			{"outputs", sdk.All(sdk.Raw(`{
+		},
+		Description:   "Enable public web traffic for the component, the ingress API matches K8s v1.20+.",
+		PodDisruptive: false,
+		AppliesTo: sdk.Arr{
+			"deployments.apps",
+			"statefulsets.apps",
+		},
+		Params: sdk.Decl(sdk.Obj{
+			{"domain", sdk.RawParam("#Domain")},
+			{"http", sdk.RawParam("#HTTP")},
+			{"class", sdk.String().Describe("Specify the class of ingress to use").Default("nginx")},
+			{"classInSpec", sdk.Bool().Describe("Set ingress class in '.spec.ingressClassName' instead of 'kubernetes.io/ingress.class' annotation.").Default(false)},
+			{"secretName", sdk.String().Describe("Specify the secret name you want to quote to use tls.").Optional()},
+			{"gatewayHost", sdk.String().Describe("Specify the host of the ingress gateway, which is used to generate the endpoints when the host is empty.").Optional()},
+			{"name", sdk.String().Describe("Specify a unique name for this gateway, required to support multiple gateway traits on a component").Optional()},
+			{"pathType", sdk.Enum("ImplementationSpecific", "Prefix", "Exact").Describe("Specify a pathType for the ingress rules, defaults to \"ImplementationSpecific\"").Default("ImplementationSpecific")},
+			{"annotations", sdk.CueType(`{
+	[string]: string
+}`).Describe("Specify the annotations to be added to the ingress").Optional()},
+			{"labels", sdk.CueType(`{
+	[string]: string
+}`).Describe("Specify the labels to be added to the ingress").Optional()},
+			{"existingServiceName", sdk.String().Describe("If specified, use an existing Service rather than creating one").Optional()},
+		}),
+		Outputs: sdk.All(sdk.Raw(`{
 	("service" + suffix): {
 		when: params.existingServiceName.value == _|_
 		resource: {
@@ -151,20 +151,19 @@ func Gateway() ([]byte, error) {
 			}]
 		}
 	}
-}`))},
-			{"status", sdk.Obj{
-				{sdk.Let("ingresses"), sdk.Raw("[for i in context.outputs if i.kind == \"Ingress\" if i.metadata.name == ingressName {i}]")},
-				{sdk.Let("lbs"), sdk.Raw("[for ig in ingresses if ig.status.loadBalancer.ingress != _|_ for lb in ig.status.loadBalancer.ingress {lb}]")},
-				{sdk.Let("hosts"), sdk.Raw("[for ig in ingresses if ig.spec.rules != _|_ for r in ig.spec.rules if r.host != _|_ {r.host}]")},
-				{"healthy", sdk.Raw("len(ingresses) > 0")},
-				{"message", sdk.Raw(`[
+}`)),
+		Status: sdk.Obj{
+			{sdk.Let("ingresses"), sdk.Raw("[for i in context.outputs if i.kind == \"Ingress\" if i.metadata.name == ingressName {i}]")},
+			{sdk.Let("lbs"), sdk.Raw("[for ig in ingresses if ig.status.loadBalancer.ingress != _|_ for lb in ig.status.loadBalancer.ingress {lb}]")},
+			{sdk.Let("hosts"), sdk.Raw("[for ig in ingresses if ig.spec.rules != _|_ for r in ig.spec.rules if r.host != _|_ {r.host}]")},
+			{"healthy", sdk.Raw("len(ingresses) > 0")},
+			{"message", sdk.Raw(`[
 	if len(lbs) == 0 {"No loadBalancer found, visiting by using 'vela port-forward " + context.appName + "'\n"},
 	if lbs[0].ip != _|_ if len(hosts) > 0 {"Visiting URL: \(hosts[0]), IP: \(lbs[0].ip)\n"},
 	if lbs[0].ip != _|_ {"Host not specified, visit the cluster or load balancer in front of the cluster, IP: \(lbs[0].ip)\n"},
 	if len(hosts) > 0 {"Visiting URL: \(hosts[0])\n"},
 	"Host not specified, visit the cluster or load balancer in front of the cluster\n",
 ][0]`)},
-			}},
 		},
-	})
+	}.Publish()
 }

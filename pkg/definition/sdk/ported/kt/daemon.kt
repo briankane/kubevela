@@ -4,8 +4,7 @@ package ported
 import io.kubevela.definitions.*
 
 /** daemon publishes daemon. */
-fun daemon(): String = define(
-	kind = "component",
+fun daemon(): String = defineComponent(
 	name = "daemon",
 	imports = listOf("strconv", "vela/k8s"),
 	helpers = obj(
@@ -472,29 +471,10 @@ fun daemon(): String = define(
 			),
 		)),
 	),
-	spec = all(cue("_Service"), obj(
-		// The resource is a DaemonSet, checked field by field.
-		"workload" to obj(
-			"resource" to cue("k8s.#DaemonSet"),
-			"type" to "daemonsets.apps",
-		),
-		"description" to "Describes daemonset services in Kubernetes.",
+	with = listOf(cue("_Service")),
+	more = obj(
 		"#kind" to "DaemonSet",
 		"#expose" to "webserviceExpose",
-		"params" to decl(obj(
-			"volumeMounts" to t.cue("#DaemonVolumeMounts").optional(),
-			"ports" to t.cue("""[...{
-	// +usage=Number of port to expose on the pod's IP address
-	port: int
-	// +usage=Name of the port
-	name?: string
-	// +usage=Protocol for port. Must be UDP, TCP, or SCTP
-	protocol: *"TCP" | "UDP" | "SCTP"
-	// +usage=Specify if the port should be exposed
-	expose: *false | bool
-}]""").optional(),
-			"exposeType" to t.enum("ClusterIP", "NodePort", "LoadBalancer", "ExternalName").describe("Specify what kind of Service you want. options: \"ClusterIP\", \"NodePort\", \"LoadBalancer\", \"ExternalName\"").default("ClusterIP").hidden(),
-		)),
 		Let("portList") to arr(
 			each(Clause("if params.ports.value != _|_ for v in params.ports.value"), obj(
 				"port" to cue("v.port"),
@@ -528,15 +508,35 @@ fun daemon(): String = define(
 				"name" to cue("p.name"),
 			)),
 		),
-		"status" to obj(
-			Let("out") to ctx["output"],
-			Let("ready") to cue("[if out.status.numberReady != _|_ {out.status.numberReady}, 0][0]"),
-			Let("desired") to cue("[if out.status.desiredNumberScheduled != _|_ {out.status.desiredNumberScheduled}, 0][0]"),
-			Let("current") to cue("[if out.status.currentNumberScheduled != _|_ {out.status.currentNumberScheduled}, 0][0]"),
-			Let("updated") to cue("[if out.status.updatedNumberScheduled != _|_ {out.status.updatedNumberScheduled}, 0][0]"),
-			Let("observed") to cue("[if out.status.observedGeneration != _|_ {out.status.observedGeneration}, 0][0]"),
-			"healthy" to and(and(and(eq(cue("desired"), cue("ready")), eq(cue("desired"), cue("updated"))), eq(cue("desired"), cue("current"))), cue("(observed >= out.metadata.generation)")),
-			"message" to cue("\"Ready:\\(ready)/\\(desired)\""),
-		),
+	),
+	// The resource is a DaemonSet, checked field by field.
+	workload = obj(
+		"resource" to cue("k8s.#DaemonSet"),
+		"type" to "daemonsets.apps",
+	),
+	description = "Describes daemonset services in Kubernetes.",
+	params = decl(obj(
+		"volumeMounts" to t.cue("#DaemonVolumeMounts").optional(),
+		"ports" to t.cue("""[...{
+	// +usage=Number of port to expose on the pod's IP address
+	port: int
+	// +usage=Name of the port
+	name?: string
+	// +usage=Protocol for port. Must be UDP, TCP, or SCTP
+	protocol: *"TCP" | "UDP" | "SCTP"
+	// +usage=Specify if the port should be exposed
+	expose: *false | bool
+}]""").optional(),
+		"exposeType" to t.enum("ClusterIP", "NodePort", "LoadBalancer", "ExternalName").describe("Specify what kind of Service you want. options: \"ClusterIP\", \"NodePort\", \"LoadBalancer\", \"ExternalName\"").default("ClusterIP").hidden(),
 	)),
+	status = obj(
+		Let("out") to ctx["output"],
+		Let("ready") to cue("[if out.status.numberReady != _|_ {out.status.numberReady}, 0][0]"),
+		Let("desired") to cue("[if out.status.desiredNumberScheduled != _|_ {out.status.desiredNumberScheduled}, 0][0]"),
+		Let("current") to cue("[if out.status.currentNumberScheduled != _|_ {out.status.currentNumberScheduled}, 0][0]"),
+		Let("updated") to cue("[if out.status.updatedNumberScheduled != _|_ {out.status.updatedNumberScheduled}, 0][0]"),
+		Let("observed") to cue("[if out.status.observedGeneration != _|_ {out.status.observedGeneration}, 0][0]"),
+		"healthy" to and(and(and(eq(cue("desired"), cue("ready")), eq(cue("desired"), cue("updated"))), eq(cue("desired"), cue("current"))), cue("(observed >= out.metadata.generation)")),
+		"message" to cue("\"Ready:\\(ready)/\\(desired)\""),
+	),
 )

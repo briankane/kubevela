@@ -24,8 +24,7 @@ import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 func Export2secret() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
-	return sdk.Define(sdk.Def{
-		Kind:    "workflow-step",
+	return sdk.WorkflowStepDefinition{
 		Name:    "export2secret",
 		Imports: []string{"encoding/base64", "encoding/json", "vela/kube"},
 		Helpers: sdk.Obj{
@@ -34,17 +33,16 @@ func Export2secret() ([]byte, error) {
 				{"default", ""},
 			})},
 		},
-		Spec: sdk.Obj{
-			{"description", "Export data to Kubernetes Secret in your workflow."},
-			{"category", "Resource Management"},
-			{"params", sdk.Decl(sdk.Obj{
-				{"secretName", sdk.String().Describe("Specify the name of the secret")},
-				{"namespace", sdk.String().Describe("Specify the namespace of the secret").Optional()},
-				{"type", sdk.String().Describe("Specify the type of the secret").Optional()},
-				{"data", sdk.CueType("{}").Describe("Specify the data of secret")},
-				{"cluster", sdk.RawParam("#ExportCluster & {description: \"Specify the cluster of the secret\"}")},
-				{"kind", sdk.Enum("generic", "docker-registry").Describe("Specify the kind of the secret").Default("generic")},
-				{"dockerRegistry", sdk.CueType(`{
+		Description: "Export data to Kubernetes Secret in your workflow.",
+		Category:    "Resource Management",
+		Params: sdk.Decl(sdk.Obj{
+			{"secretName", sdk.String().Describe("Specify the name of the secret")},
+			{"namespace", sdk.String().Describe("Specify the namespace of the secret").Optional()},
+			{"type", sdk.String().Describe("Specify the type of the secret").Optional()},
+			{"data", sdk.CueType("{}").Describe("Specify the data of secret")},
+			{"cluster", sdk.RawParam("#ExportCluster & {description: \"Specify the cluster of the secret\"}")},
+			{"kind", sdk.Enum("generic", "docker-registry").Describe("Specify the kind of the secret").Default("generic")},
+			{"dockerRegistry", sdk.CueType(`{
 	// +usage=Specify the username of the docker registry
 	username: string
 	// +usage=Specify the password of the docker registry
@@ -52,48 +50,47 @@ func Export2secret() ([]byte, error) {
 	// +usage=Specify the server of the docker registry
 	server: *"https://index.docker.io/v1/" | string
 }`).Describe("Specify the docker data").Optional()},
-			})},
-			{"run", sdk.Obj{
-				{"secret", sdk.Obj{
-					{"data", sdk.Raw("*params.data.value | {}")},
-					{sdk.If(sdk.And(sdk.Eq(sdk.P("kind"), "docker-registry"), sdk.P("dockerRegistry").IsSet())), sdk.Obj{
-						{sdk.Let("registry"), sdk.P("dockerRegistry")},
-						{"registryData", sdk.Obj{
-							{"auths", sdk.Raw(`{
+		}),
+		Run: sdk.Obj{
+			{"secret", sdk.Obj{
+				{"data", sdk.Raw("*params.data.value | {}")},
+				{sdk.If(sdk.And(sdk.Eq(sdk.P("kind"), "docker-registry"), sdk.P("dockerRegistry").IsSet())), sdk.Obj{
+					{sdk.Let("registry"), sdk.P("dockerRegistry")},
+					{"registryData", sdk.Obj{
+						{"auths", sdk.Raw(`{
 	"\(registry.server)": {
 		username: registry.username
 		password: registry.password
 		auth:     base64.Encode(null, "\(registry.username):\(registry.password)")
 	}
 }`)},
-						}},
-						{"data", sdk.Obj{
-							{".dockerconfigjson", sdk.Raw("json.Marshal(registryData)")},
-						}},
 					}},
-					{"apply", sdk.Call(sdk.KubeApply, sdk.KubeApplyParams{
-						Value: sdk.As[map[string]any](sdk.Obj{
-							{"apiVersion", "v1"},
-							{"kind", "Secret"},
-							{sdk.If(sdk.And(sdk.Not(sdk.P("type").IsSet()), sdk.Eq(sdk.P("kind"), "docker-registry"))), sdk.Obj{
-								{"type", "kubernetes.io/dockerconfigjson"},
-							}},
-							{sdk.If(sdk.P("type").IsSet()), sdk.Obj{
-								{"type", sdk.P("type")},
-							}},
-							{"metadata", sdk.Obj{
-								{"namespace", sdk.Raw("*context.namespace | string")},
-								{"name", sdk.P("secretName")},
-								{sdk.If(sdk.P("namespace").IsSet()), sdk.Obj{
-									{"namespace", sdk.P("namespace")},
-								}},
-							}},
-							{"stringData", sdk.Raw("data")},
-						}),
-						Cluster: sdk.As[string](sdk.P("cluster")),
-					})},
+					{"data", sdk.Obj{
+						{".dockerconfigjson", sdk.Raw("json.Marshal(registryData)")},
+					}},
 				}},
+				{"apply", sdk.Call(sdk.KubeApply, sdk.KubeApplyParams{
+					Value: sdk.As[map[string]any](sdk.Obj{
+						{"apiVersion", "v1"},
+						{"kind", "Secret"},
+						{sdk.If(sdk.And(sdk.Not(sdk.P("type").IsSet()), sdk.Eq(sdk.P("kind"), "docker-registry"))), sdk.Obj{
+							{"type", "kubernetes.io/dockerconfigjson"},
+						}},
+						{sdk.If(sdk.P("type").IsSet()), sdk.Obj{
+							{"type", sdk.P("type")},
+						}},
+						{"metadata", sdk.Obj{
+							{"namespace", sdk.Raw("*context.namespace | string")},
+							{"name", sdk.P("secretName")},
+							{sdk.If(sdk.P("namespace").IsSet()), sdk.Obj{
+								{"namespace", sdk.P("namespace")},
+							}},
+						}},
+						{"stringData", sdk.Raw("data")},
+					}),
+					Cluster: sdk.As[string](sdk.P("cluster")),
+				})},
 			}},
 		},
-	})
+	}.Publish()
 }

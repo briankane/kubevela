@@ -24,8 +24,7 @@ import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 func TakeOver() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
-	return sdk.Define(sdk.Def{
-		Kind: "policy",
+	return sdk.PolicyDefinition{
 		Name: "take-over",
 		Helpers: sdk.Obj{
 			// #RuleSelector picks the resources a rule of the resource policies applies to.
@@ -57,13 +56,12 @@ func TakeOver() ([]byte, error) {
 				}},
 			})},
 		},
-		Spec: sdk.All(sdk.Raw("SelectorRules"), sdk.Obj{
-			{"description", "Configure the resources to be able to take over when it belongs to no application."},
-			{"params", sdk.Decl(sdk.Obj{
-				{"rules", sdk.RawParam(`{
+		With:        []any{sdk.Raw("SelectorRules")},
+		Description: "Configure the resources to be able to take over when it belongs to no application.",
+		Params: sdk.Decl(sdk.Obj{
+			{"rules", sdk.RawParam(`{
 	description: "Specify the list of rules to control take over strategy at resource level.\nThe selected resource will be able to be taken over by the current application when the resource belongs to no\none."
 }`)},
-			})},
 		}),
-	})
+	}.Publish()
 }

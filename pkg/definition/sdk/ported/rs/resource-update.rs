@@ -3,8 +3,7 @@ use vela_definitions::*;
 
 /// resource_update publishes resource-update.
 pub fn resource_update() -> String {
-	Def {
-		kind: "policy",
+	PolicyDefinition {
 		name: "resource-update",
 		helpers: Some(obj! {
 			// #RuleSelector picks the resources a rule of the resource policies applies to.
@@ -22,11 +21,10 @@ pub fn resource_update() -> String {
 				Doc("resourceNames?") => "+usage=Select resources by their names",
 				"resourceNames?" => cue("[...string]"),
 			},
-		}),
-		spec: obj! {
-			"description" => "Configure the update strategy for selected resources.",
-			"params" => decl(obj! {
-				"rules" => t::cue(r#"[...{
+		}.into_value()),
+		description: "Configure the update strategy for selected resources.".into(),
+		params: decl(obj! {
+			"rules" => t::cue(r#"[...{
 	// +usage=Specify how to select the targets of the rule
 	selector: #RuleSelector
 	// +usage=The update strategy for the target resources
@@ -37,8 +35,7 @@ pub fn resource_update() -> String {
 		recreateFields?: [...string]
 	}
 }]"#).describe("Specify the list of rules to control resource update strategy at resource level.").optional(),
-			}),
-		},
+		}).into(),
 		..Default::default()
 	}
 	.publish()

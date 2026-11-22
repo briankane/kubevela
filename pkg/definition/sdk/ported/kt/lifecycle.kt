@@ -4,8 +4,7 @@ package ported
 import io.kubevela.definitions.*
 
 /** lifecycle publishes lifecycle. */
-fun lifecycle(): String = define(
-	kind = "trait",
+fun lifecycle(): String = defineTrait(
 	name = "lifecycle",
 	helpers = obj(
 		// A trait patching the pod template of the common pod-owning workloads, which
@@ -35,17 +34,17 @@ fun lifecycle(): String = define(
 			),
 		),
 	),
-	spec = all(cue("PodTrait"), obj(
-		"description" to "Add lifecycle hooks for every container of K8s pod for your workload which follows the pod spec in path 'spec.template'.",
-		"params" to decl(obj(
-			"postStart" to t.cue("#LifeCycleHandler").optional(),
-			"preStop" to t.cue("#LifeCycleHandler").optional(),
-		)),
-		"patch" to obj(
-			"spec" to obj(
-				"template" to obj(
-					"spec" to obj(
-						"containers" to cue("""[...{
+	with = listOf(cue("PodTrait")),
+	description = "Add lifecycle hooks for every container of K8s pod for your workload which follows the pod spec in path 'spec.template'.",
+	params = decl(obj(
+		"postStart" to t.cue("#LifeCycleHandler").optional(),
+		"preStop" to t.cue("#LifeCycleHandler").optional(),
+	)),
+	patch = obj(
+		"spec" to obj(
+			"template" to obj(
+				"spec" to obj(
+					"containers" to cue("""[...{
 	lifecycle: {
 		if params.postStart.value != _|_ {
 			postStart: params.postStart.value
@@ -55,9 +54,8 @@ fun lifecycle(): String = define(
 		}
 	}
 }]"""),
-					),
 				),
 			),
 		),
-	)),
+	),
 )

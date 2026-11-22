@@ -24,8 +24,7 @@ import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 func Resource() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
-	return sdk.Define(sdk.Def{
-		Kind: "trait",
+	return sdk.TraitDefinition{
 		Name: "resource",
 		Helpers: sdk.Obj{
 			// A trait patching the pod template of the common pod-owning workloads, which
@@ -36,33 +35,8 @@ func Resource() ([]byte, error) {
 			})},
 			{"#Quantity", sdk.Raw("=~\"^([1-9][0-9]{0,63})(E|P|T|G|M|K|Ei|Pi|Ti|Gi|Mi|Ki)$\"")},
 		},
-		Spec: sdk.All(sdk.Raw("PodTrait"), sdk.Obj{
-			{"description", "Add resource requests and limits on K8s pod for your workload which follows the pod spec in path 'spec.template.'"},
-			{"appliesTo", sdk.Arr{
-				"deployments.apps",
-				"statefulsets.apps",
-				"daemonsets.apps",
-				"jobs.batch",
-				"cronjobs.batch",
-			}},
-			// cpu and memory are optional, so their defaults sit in their types: a default
-			// would set them, and either one set alone patches only itself.
-			{"params", sdk.Decl(sdk.Obj{
-				{"cpu", sdk.CueType("*1 | number | string").Describe("Specify the amount of cpu for requests and limits; set alone, memory is left as the workload sets it").Optional()},
-				{"memory", sdk.CueType("*\"2048Mi\" | #Quantity").Describe("Specify the amount of memory for requests and limits; set alone, cpu is left as the workload sets it").Optional()},
-				{"requests", sdk.CueType(`{
-	// +usage=Specify the amount of cpu for requests
-	cpu: *1 | number | string
-	// +usage=Specify the amount of memory for requests
-	memory: *"2048Mi" | #Quantity
-}`).Describe("Specify the resources in requests").Optional()},
-				{"limits", sdk.CueType(`{
-	// +usage=Specify the amount of cpu for limits
-	cpu: *1 | number | string
-	// +usage=Specify the amount of memory for limits
-	memory: *"2048Mi" | #Quantity
-}`).Describe("Specify the resources in limits").Optional()},
-			})},
+		With: []any{sdk.Raw("PodTrait")},
+		More: sdk.Obj{
 			{sdk.Let("c"), sdk.P("cpu")},
 			{sdk.Let("m"), sdk.P("memory")},
 			{sdk.Let("req"), sdk.P("requests")},
@@ -114,29 +88,55 @@ func Resource() ([]byte, error) {
 				}},
 			}},
 			{sdk.Let("content"), sdk.Raw("[if onlyOne {{resources: {requests: one, limits: one}}}, if !onlyOne {both}][0]")},
-			{"patch", sdk.Obj{
-				{sdk.Clause("if context.output.spec != _|_ if context.output.spec.template != _|_"), sdk.Obj{
-					{"spec", sdk.Obj{
-						{"template", sdk.Obj{
-							{"spec", sdk.Obj{
-								{sdk.Doc("containers"), "+patchKey=name"},
-								{"containers", sdk.Arr{
-									sdk.Raw("content"),
-								}},
+		},
+		Description: "Add resource requests and limits on K8s pod for your workload which follows the pod spec in path 'spec.template.'",
+		AppliesTo: sdk.Arr{
+			"deployments.apps",
+			"statefulsets.apps",
+			"daemonsets.apps",
+			"jobs.batch",
+			"cronjobs.batch",
+		},
+		// cpu and memory are optional, so their defaults sit in their types: a default
+		// would set them, and either one set alone patches only itself.
+		Params: sdk.Decl(sdk.Obj{
+			{"cpu", sdk.CueType("*1 | number | string").Describe("Specify the amount of cpu for requests and limits; set alone, memory is left as the workload sets it").Optional()},
+			{"memory", sdk.CueType("*\"2048Mi\" | #Quantity").Describe("Specify the amount of memory for requests and limits; set alone, cpu is left as the workload sets it").Optional()},
+			{"requests", sdk.CueType(`{
+	// +usage=Specify the amount of cpu for requests
+	cpu: *1 | number | string
+	// +usage=Specify the amount of memory for requests
+	memory: *"2048Mi" | #Quantity
+}`).Describe("Specify the resources in requests").Optional()},
+			{"limits", sdk.CueType(`{
+	// +usage=Specify the amount of cpu for limits
+	cpu: *1 | number | string
+	// +usage=Specify the amount of memory for limits
+	memory: *"2048Mi" | #Quantity
+}`).Describe("Specify the resources in limits").Optional()},
+		}),
+		Patch: sdk.Obj{
+			{sdk.Clause("if context.output.spec != _|_ if context.output.spec.template != _|_"), sdk.Obj{
+				{"spec", sdk.Obj{
+					{"template", sdk.Obj{
+						{"spec", sdk.Obj{
+							{sdk.Doc("containers"), "+patchKey=name"},
+							{"containers", sdk.Arr{
+								sdk.Raw("content"),
 							}},
 						}},
 					}},
 				}},
-				{sdk.Clause("if context.output.spec != _|_ if context.output.spec.jobTemplate != _|_"), sdk.Obj{
-					{"spec", sdk.Obj{
-						{"jobTemplate", sdk.Obj{
-							{"spec", sdk.Obj{
-								{"template", sdk.Obj{
-									{"spec", sdk.Obj{
-										{sdk.Doc("containers"), "+patchKey=name"},
-										{"containers", sdk.Arr{
-											sdk.Raw("content"),
-										}},
+			}},
+			{sdk.Clause("if context.output.spec != _|_ if context.output.spec.jobTemplate != _|_"), sdk.Obj{
+				{"spec", sdk.Obj{
+					{"jobTemplate", sdk.Obj{
+						{"spec", sdk.Obj{
+							{"template", sdk.Obj{
+								{"spec", sdk.Obj{
+									{sdk.Doc("containers"), "+patchKey=name"},
+									{"containers", sdk.Arr{
+										sdk.Raw("content"),
 									}},
 								}},
 							}},
@@ -144,6 +144,6 @@ func Resource() ([]byte, error) {
 					}},
 				}},
 			}},
-		}),
-	})
+		},
+	}.Publish()
 }

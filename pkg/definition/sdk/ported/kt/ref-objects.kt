@@ -4,8 +4,7 @@ package ported
 import io.kubevela.definitions.*
 
 /** refObjects publishes ref-objects. */
-fun refObjects(): String = define(
-	kind = "component",
+fun refObjects(): String = defineComponent(
 	name = "ref-objects",
 	helpers = obj(
 		// Objects is a component whose objects are given as properties: the first is
@@ -46,28 +45,27 @@ fun refObjects(): String = define(
 	...
 }"""),
 	),
-	spec = all(cue("Objects"), obj(
-		"description" to "Ref-objects allow users to specify ref objects to use. Notice that this component type have special handle logic.",
-		"labels" to obj(
-			"ui-hidden" to "true",
-		),
-		"params" to decl(obj(
-			"objects" to t.cue("[...#K8sObject]").describe("If specified, application will fetch native Kubernetes objects according to the object description").optional(),
-			"urls" to t.list(t.string()).describe("If specified, the objects in the urls will be loaded.").optional(),
-		)),
-		// A Deployment reports its replicas; anything else is healthy as it stands.
-		"status" to obj(
-			Let("out") to ctx["output"],
-			Let("deployment") to and(eq(cue("out.apiVersion"), "apps/v1"), eq(cue("out.kind"), "Deployment")),
-			Let("ready") to cue("[if out.status.readyReplicas != _|_ {out.status.readyReplicas}, 0][0]"),
-			Let("updated") to cue("[if out.status.updatedReplicas != _|_ {out.status.updatedReplicas}, 0][0]"),
-			Let("replicas") to cue("[if out.status.replicas != _|_ {out.status.replicas}, 0][0]"),
-			Let("observed") to cue("[if out.status.observedGeneration != _|_ {out.status.observedGeneration}, 0][0]"),
-			"healthy" to cue("""[
+	with = listOf(cue("Objects")),
+	description = "Ref-objects allow users to specify ref objects to use. Notice that this component type have special handle logic.",
+	labels = obj(
+		"ui-hidden" to "true",
+	),
+	params = decl(obj(
+		"objects" to t.cue("[...#K8sObject]").describe("If specified, application will fetch native Kubernetes objects according to the object description").optional(),
+		"urls" to t.list(t.string()).describe("If specified, the objects in the urls will be loaded.").optional(),
+	)),
+	// A Deployment reports its replicas; anything else is healthy as it stands.
+	status = obj(
+		Let("out") to ctx["output"],
+		Let("deployment") to and(eq(cue("out.apiVersion"), "apps/v1"), eq(cue("out.kind"), "Deployment")),
+		Let("ready") to cue("[if out.status.readyReplicas != _|_ {out.status.readyReplicas}, 0][0]"),
+		Let("updated") to cue("[if out.status.updatedReplicas != _|_ {out.status.updatedReplicas}, 0][0]"),
+		Let("replicas") to cue("[if out.status.replicas != _|_ {out.status.replicas}, 0][0]"),
+		Let("observed") to cue("[if out.status.observedGeneration != _|_ {out.status.observedGeneration}, 0][0]"),
+		"healthy" to cue("""[
 	if deployment {out.spec.replicas == ready && out.spec.replicas == updated && out.spec.replicas == replicas && observed >= out.metadata.generation},
 	true,
 ][0]"""),
-			"message" to cue("[if deployment {\"Ready:\\(ready)/\\(out.spec.replicas)\"}, \"\"][0]"),
-		),
-	)),
+		"message" to cue("[if deployment {\"Ready:\\(ready)/\\(out.spec.replicas)\"}, \"\"][0]"),
+	),
 )

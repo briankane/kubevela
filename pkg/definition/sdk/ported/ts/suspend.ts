@@ -1,31 +1,29 @@
 // suspend, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, define, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
+import { defineWorkflowStep } from "../../ts/roles";
 
 const p = paramRefs();
 const ctx = context();
 
-console.log(define({
-	kind: "workflow-step",
+console.log(defineWorkflowStep({
 	name: "suspend",
 	imports: ["vela/builtin"],
-	spec: {
-		description: "Suspend the current workflow, it can be resumed by 'vela workflow resume' command.",
-		category: "Process Control",
-		params: decl({
-			"duration": t.string().describe("Specify the wait duration time to resume workflow such as \"30s\", \"1min\" or \"2m15s\"").optional(),
-			"message": t.string().describe("The suspend message to show").optional(),
-		}),
-		run: {
-			suspend: all(cue("builtin.#Suspend"), {
-				$params: {
-					[If(p.duration.isSet())]: {
-						duration: p.duration,
-					},
-					[If(p.message.isSet())]: {
-						message: p.message,
-					},
+	description: "Suspend the current workflow, it can be resumed by 'vela workflow resume' command.",
+	category: "Process Control",
+	params: decl({
+		"duration": t.string().describe("Specify the wait duration time to resume workflow such as \"30s\", \"1min\" or \"2m15s\"").optional(),
+		"message": t.string().describe("The suspend message to show").optional(),
+	}),
+	run: {
+		suspend: all(cue("builtin.#Suspend"), {
+			$params: {
+				[If(p.duration.isSet())]: {
+					duration: p.duration,
 				},
-			}),
-		},
+				[If(p.message.isSet())]: {
+					message: p.message,
+				},
+			},
+		}),
 	},
 }));

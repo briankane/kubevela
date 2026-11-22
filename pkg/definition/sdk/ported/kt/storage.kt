@@ -4,8 +4,7 @@ package ported
 import io.kubevela.definitions.*
 
 /** storage publishes storage. */
-fun storage(): String = define(
-	kind = "trait",
+fun storage(): String = defineTrait(
 	name = "storage",
 	imports = listOf("list"),
 	helpers = obj(
@@ -29,83 +28,8 @@ fun storage(): String = define(
 	mode: *511 | int
 }]"""),
 	),
-	spec = all(cue("PodTrait"), obj(
-		"description" to "Add storages on K8s pod for your workload which follows the pod spec in path 'spec.template'.",
-		"params" to decl(obj(
-			"pvc" to t.cue("""[...{
-	name:        string
-	mountOnly:   *false | bool
-	mountPath:   string
-	subPath?:    string
-	volumeMode:  *"Filesystem" | string
-	volumeName?: string
-	accessModes: *["ReadWriteOnce"] | [...string]
-	storageClassName?: string
-	resources?: {
-		requests: storage: #Size
-		limits?: storage:  #Size
-	}
-	dataSourceRef?: #VolumeSource
-	dataSource?:    #VolumeSource
-	selector?: {
-		matchLabels?: [string]: string
-		matchExpressions?: [...{
-			key:      string
-			operator: string
-			values?: [...string]
-		}]
-	}
-}]""").describe("Declare pvc type storage").optional(),
-			"configMap" to t.cue("""[...{
-	name:      string
-	mountOnly: *false | bool
-	mountToEnv?: {
-		envName:      string
-		configMapKey: string
-	}
-	mountToEnvs?: [...{
-		envName:      string
-		configMapKey: string
-	}]
-	mountPath?:  string
-	subPath?:    string
-	defaultMode: *420 | int
-	readOnly:    *false | bool
-	data?: {...}
-	items?: #Items
-}]""").describe("Declare config map type storage").optional(),
-			"secret" to t.cue("""[...{
-	name:      string
-	mountOnly: *false | bool
-	mountToEnv?: {
-		envName:   string
-		secretKey: string
-	}
-	mountToEnvs?: [...{
-		envName:   string
-		secretKey: string
-	}]
-	mountPath:   string
-	subPath?:    string
-	defaultMode: *420 | int
-	readOnly:    *false | bool
-	stringData?: {...}
-	data?: {...}
-	items?: #Items
-}]""").describe("Declare secret type storage").optional(),
-			"emptyDir" to t.cue("""[...{
-	name:      string
-	mountPath: string
-	subPath?:  string
-	medium:    *"" | "Memory"
-}]""").describe("Declare empty dir type storage").optional(),
-			"hostPath" to t.cue("""[...{
-	name:      string
-	path:      string
-	mountPath: string
-	type:      *"Directory" | "DirectoryOrCreate" | "FileOrCreate" | "File" | "Socket" | "CharDevice" | "BlockDevice"
-}]""").describe("Declare host path type storage").optional(),
-		)),
+	with = listOf(cue("PodTrait")),
+	more = obj(
 		Let("pvcs") to cue("[if params.pvc.value != _|_ {params.pvc.value}, []][0]"),
 		Let("configMaps") to cue("[if params.configMap.value != _|_ {params.configMap.value}, []][0]"),
 		Let("secrets") to cue("[if params.secret.value != _|_ {params.secret.value}, []][0]"),
@@ -172,13 +96,90 @@ fun storage(): String = define(
 				),
 			)),
 		),
-		"patch" to obj(
-			"spec" to obj(
-				"template" to obj(
-					"spec" to obj(
-						Doc("volumes") to "+patchKey=name",
-						"volumes" to cue("[for i, v in vols if !list.Contains([for w in list.Slice(vols, 0, i) {w.name}], v.name) {v}]"),
-						"containers" to cue("""[{
+	),
+	description = "Add storages on K8s pod for your workload which follows the pod spec in path 'spec.template'.",
+	params = decl(obj(
+		"pvc" to t.cue("""[...{
+	name:        string
+	mountOnly:   *false | bool
+	mountPath:   string
+	subPath?:    string
+	volumeMode:  *"Filesystem" | string
+	volumeName?: string
+	accessModes: *["ReadWriteOnce"] | [...string]
+	storageClassName?: string
+	resources?: {
+		requests: storage: #Size
+		limits?: storage:  #Size
+	}
+	dataSourceRef?: #VolumeSource
+	dataSource?:    #VolumeSource
+	selector?: {
+		matchLabels?: [string]: string
+		matchExpressions?: [...{
+			key:      string
+			operator: string
+			values?: [...string]
+		}]
+	}
+}]""").describe("Declare pvc type storage").optional(),
+		"configMap" to t.cue("""[...{
+	name:      string
+	mountOnly: *false | bool
+	mountToEnv?: {
+		envName:      string
+		configMapKey: string
+	}
+	mountToEnvs?: [...{
+		envName:      string
+		configMapKey: string
+	}]
+	mountPath?:  string
+	subPath?:    string
+	defaultMode: *420 | int
+	readOnly:    *false | bool
+	data?: {...}
+	items?: #Items
+}]""").describe("Declare config map type storage").optional(),
+		"secret" to t.cue("""[...{
+	name:      string
+	mountOnly: *false | bool
+	mountToEnv?: {
+		envName:   string
+		secretKey: string
+	}
+	mountToEnvs?: [...{
+		envName:   string
+		secretKey: string
+	}]
+	mountPath:   string
+	subPath?:    string
+	defaultMode: *420 | int
+	readOnly:    *false | bool
+	stringData?: {...}
+	data?: {...}
+	items?: #Items
+}]""").describe("Declare secret type storage").optional(),
+		"emptyDir" to t.cue("""[...{
+	name:      string
+	mountPath: string
+	subPath?:  string
+	medium:    *"" | "Memory"
+}]""").describe("Declare empty dir type storage").optional(),
+		"hostPath" to t.cue("""[...{
+	name:      string
+	path:      string
+	mountPath: string
+	type:      *"Directory" | "DirectoryOrCreate" | "FileOrCreate" | "File" | "Socket" | "CharDevice" | "BlockDevice"
+}]""").describe("Declare host path type storage").optional(),
+	)),
+	patch = obj(
+		"spec" to obj(
+			"template" to obj(
+				"spec" to obj(
+					Doc("volumes") to "+patchKey=name",
+					"volumes" to cue("[for i, v in vols if !list.Contains([for w in list.Slice(vols, 0, i) {w.name}], v.name) {v}]"),
+					"containers" to cue("""[{
 	// +patchKey=name
 	// +patchStrategy=retainKeys
 	env: [for e in envKeys {name: e[0], valueFrom: (e[1]): {name: e[2], key: e[3]}}]
@@ -187,11 +188,11 @@ fun storage(): String = define(
 	// +patchKey=name
 	volumeMounts: mounts
 }, ...]"""),
-					),
 				),
 			),
 		),
-		"outputs" to cue("""{
+	),
+	outputs = cue("""{
 	for v in pvcs if v.mountOnly == false {
 		"pvc-\(v.name)": resource: {
 			apiVersion: "v1"
@@ -227,5 +228,4 @@ fun storage(): String = define(
 		}
 	}
 }"""),
-	)),
 )

@@ -24,8 +24,7 @@ import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 func InitContainer() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
-	return sdk.Define(sdk.Def{
-		Kind:    "trait",
+	return sdk.TraitDefinition{
 		Name:    "init-container",
 		Imports: []string{"list"},
 		Helpers: sdk.Obj{
@@ -101,30 +100,9 @@ func InitContainer() ([]byte, error) {
 				}},
 			})},
 		},
-		Spec: sdk.All(sdk.Raw("AddsContainer"), sdk.Obj{
+		With: []any{sdk.Raw("AddsContainer")},
+		More: sdk.Obj{
 			{"#kind", "init"},
-			{"description", "add an init container and use shared volume with pod"},
-			{"params", sdk.Decl(sdk.Obj{
-				{"imagePullPolicy", sdk.Enum("IfNotPresent", "Always", "Never").Describe("Specify image pull policy for your service").Default("IfNotPresent")},
-				{"cmd", sdk.RawParam(`{
-	description: "Specify the commands run in the init container"
-}`)},
-				{"args", sdk.RawParam(`{
-	description: "Specify the args run in the init container"
-}`)},
-				{"env", sdk.RawParam(`{
-	description: "Specify the env run in the init container"
-}`)},
-				{"mountName", sdk.String().Describe("Specify the mount name of shared volume").Default("workdir")},
-				{"appMountPath", sdk.String().Describe("Specify the mount path of app container")},
-				{"initMountPath", sdk.String().Describe("Specify the mount path of init container")},
-				{"extraVolumeMounts", sdk.CueType(`[...{
-	// +usage=The name of the volume to be mounted
-	name: string
-	// +usage=The mountPath for mount in the init container
-	mountPath: string
-}]`).Describe("Specify the extra volume mounts for the init container")},
-			})},
 			// The patcher matches entries on a concrete name and does not resolve
 			// defaults, so mountName is interpolated wherever it is a patch key.
 			{sdk.Let("mount"), sdk.Raw("\"\\(params.mountName.value)\"")},
@@ -133,38 +111,60 @@ func InitContainer() ([]byte, error) {
 				{sdk.Doc("volumeMounts"), "+patchKey=name"},
 				{"volumeMounts", sdk.Raw("list.Concat([[{name: mount, mountPath: params.initMountPath.value}], params.extraVolumeMounts.value])")},
 			}},
-			{"patch", sdk.Obj{
-				{"spec", sdk.Obj{
-					{"template", sdk.Obj{
-						{"spec", sdk.Obj{
-							{sdk.Doc("containers"), "+patchKey=name"},
-							{"containers", sdk.Arr{
-								sdk.Obj{
-									{"name", ctx.Get("name")},
-									{sdk.Doc("volumeMounts"), "+patchKey=name"},
-									{"volumeMounts", sdk.Arr{
-										sdk.Obj{
-											{"name", sdk.Raw("mount")},
-											{"mountPath", sdk.P("appMountPath")},
-										},
-									}},
-								},
-							}},
-							{sdk.Doc("initContainers"), "+patchKey=name"},
-							{"initContainers", sdk.Arr{
-								sdk.Raw("#container"),
-							}},
-							{sdk.Doc("volumes"), "+patchKey=name"},
-							{"volumes", sdk.Arr{
-								sdk.Obj{
-									{"name", sdk.Raw("mount")},
-									{"emptyDir", sdk.Obj{}},
-								},
-							}},
+		},
+		Description: "add an init container and use shared volume with pod",
+		Params: sdk.Decl(sdk.Obj{
+			{"imagePullPolicy", sdk.Enum("IfNotPresent", "Always", "Never").Describe("Specify image pull policy for your service").Default("IfNotPresent")},
+			{"cmd", sdk.RawParam(`{
+	description: "Specify the commands run in the init container"
+}`)},
+			{"args", sdk.RawParam(`{
+	description: "Specify the args run in the init container"
+}`)},
+			{"env", sdk.RawParam(`{
+	description: "Specify the env run in the init container"
+}`)},
+			{"mountName", sdk.String().Describe("Specify the mount name of shared volume").Default("workdir")},
+			{"appMountPath", sdk.String().Describe("Specify the mount path of app container")},
+			{"initMountPath", sdk.String().Describe("Specify the mount path of init container")},
+			{"extraVolumeMounts", sdk.CueType(`[...{
+	// +usage=The name of the volume to be mounted
+	name: string
+	// +usage=The mountPath for mount in the init container
+	mountPath: string
+}]`).Describe("Specify the extra volume mounts for the init container")},
+		}),
+		Patch: sdk.Obj{
+			{"spec", sdk.Obj{
+				{"template", sdk.Obj{
+					{"spec", sdk.Obj{
+						{sdk.Doc("containers"), "+patchKey=name"},
+						{"containers", sdk.Arr{
+							sdk.Obj{
+								{"name", ctx.Get("name")},
+								{sdk.Doc("volumeMounts"), "+patchKey=name"},
+								{"volumeMounts", sdk.Arr{
+									sdk.Obj{
+										{"name", sdk.Raw("mount")},
+										{"mountPath", sdk.P("appMountPath")},
+									},
+								}},
+							},
+						}},
+						{sdk.Doc("initContainers"), "+patchKey=name"},
+						{"initContainers", sdk.Arr{
+							sdk.Raw("#container"),
+						}},
+						{sdk.Doc("volumes"), "+patchKey=name"},
+						{"volumes", sdk.Arr{
+							sdk.Obj{
+								{"name", sdk.Raw("mount")},
+								{"emptyDir", sdk.Obj{}},
+							},
 						}},
 					}},
 				}},
 			}},
-		}),
-	})
+		},
+	}.Publish()
 }

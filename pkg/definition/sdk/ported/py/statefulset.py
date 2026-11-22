@@ -1,28 +1,14 @@
 """statefulset, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
-from vela_definitions.define import (NULL, Clause, Doc, For, If, Let, all_of, and_, call, context, cue, decl, define,
-                                     each, eq, ne, not_, or_, param_refs, raw_param)
+from vela_definitions.define import (NULL, Clause, Doc, For, If, Let, all_of, and_, call, context, cue, decl, each, eq,
+                                     ne, not_, or_, param_refs, raw_param)
+from vela_definitions.roles import define_component
 
 p = param_refs()
 ctx = context()
 
-print(define(
-	"component",
+print(define_component(
 	"statefulset",
-	all_of(cue("_Routed"), {
-		# The resource is a StatefulSet, checked field by field.
-		"workload": {
-			"resource": cue("k8s.#StatefulSet"),
-			"type": "statefulsets.apps",
-		},
-		"description": "Describes long-running, scalable, containerized services used to manage stateful application, like database.",
-		"#kind": "StatefulSet",
-		"#expose": "statefulsetsExpose",
-		"params": decl({
-			"volumeMounts": cue_type("#VolumeMounts").optional(),
-		}),
-		"status": cue("#ReplicaHealth"),
-	}),
 	imports=["strconv", "strings", "vela/k8s"],
 	helpers={
 		# _Pod is a workload whose resource carries _pod, the pod template.
@@ -586,4 +572,19 @@ print(define(
 			"message": cue("\"Ready:\\(ready)/\\(out.spec.replicas)\""),
 		}),
 	},
+	with_=[cue("_Routed")],
+	more={
+		"#kind": "StatefulSet",
+		"#expose": "statefulsetsExpose",
+	},
+	# The resource is a StatefulSet, checked field by field.
+	workload={
+		"resource": cue("k8s.#StatefulSet"),
+		"type": "statefulsets.apps",
+	},
+	description="Describes long-running, scalable, containerized services used to manage stateful application, like database.",
+	params=decl({
+		"volumeMounts": cue_type("#VolumeMounts").optional(),
+	}),
+	status=cue("#ReplicaHealth"),
 ))

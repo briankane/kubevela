@@ -24,8 +24,7 @@ import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 func CronTask() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
-	return sdk.Define(sdk.Def{
-		Kind:    "component",
+	return sdk.ComponentDefinition{
 		Name:    "cron-task",
 		Imports: []string{"vela/k8s"},
 		Helpers: sdk.Obj{
@@ -399,63 +398,8 @@ func CronTask() ([]byte, error) {
 				}},
 			})},
 		},
-		Spec: sdk.All(sdk.Raw("_Pod"), sdk.Obj{
-			// The resource is a CronJob, checked field by field.
-			{"workload", sdk.Obj{
-				{"resource", sdk.All(sdk.Raw("k8s.#CronJob"), sdk.Obj{
-					{sdk.If(sdk.Raw("context.clusterVersion.minor < 25")), sdk.Obj{
-						{"apiVersion", "batch/v1beta1"},
-					}},
-					{sdk.If(sdk.Raw("context.clusterVersion.minor >= 25")), sdk.Obj{
-						{"apiVersion", "batch/v1"},
-					}},
-					{"kind", "CronJob"},
-					{"spec", sdk.Obj{
-						{"schedule", sdk.P("schedule")},
-						{"concurrencyPolicy", sdk.P("concurrencyPolicy")},
-						{"suspend", sdk.P("suspend")},
-						{"successfulJobsHistoryLimit", sdk.P("successfulJobsHistoryLimit")},
-						{"failedJobsHistoryLimit", sdk.P("failedJobsHistoryLimit")},
-						{sdk.If(sdk.P("startingDeadlineSeconds").IsSet()), sdk.Obj{
-							{"startingDeadlineSeconds", sdk.P("startingDeadlineSeconds")},
-						}},
-						{"jobTemplate", sdk.Obj{
-							{"metadata", sdk.Raw("_pod.metadata")},
-							{"spec", sdk.Obj{
-								{"parallelism", sdk.P("count")},
-								{"completions", sdk.P("count")},
-								{sdk.If(sdk.P("ttlSecondsAfterFinished").IsSet()), sdk.Obj{
-									{"ttlSecondsAfterFinished", sdk.P("ttlSecondsAfterFinished")},
-								}},
-								{sdk.If(sdk.P("activeDeadlineSeconds").IsSet()), sdk.Obj{
-									{"activeDeadlineSeconds", sdk.P("activeDeadlineSeconds")},
-								}},
-								{"backoffLimit", sdk.P("backoffLimit")},
-								{"template", sdk.Raw("_pod")},
-							}},
-						}},
-					}},
-				})},
-				{"type", "autodetects.core.oam.dev"},
-			}},
-			{"description", "Describes cron jobs that run code or a script to completion."},
-			{"params", sdk.Decl(sdk.Obj{
-				{"schedule", sdk.String().Describe("Specify the schedule in Cron format, see https://en.wikipedia.org/wiki/Cron")},
-				{"startingDeadlineSeconds", sdk.Int().Describe("Specify deadline in seconds for starting the job if it misses scheduled").Optional()},
-				{"suspend", sdk.Bool().Describe("suspend subsequent executions").Default(false)},
-				{"concurrencyPolicy", sdk.Enum("Allow", "Forbid", "Replace").Describe("Specifies how to treat concurrent executions of a Job").Default("Allow")},
-				{"successfulJobsHistoryLimit", sdk.Int().Describe("The number of successful finished jobs to retain").Default(3)},
-				{"failedJobsHistoryLimit", sdk.Int().Describe("The number of failed finished jobs to retain").Default(1)},
-				{"count", sdk.Int().Describe("Specify number of tasks to run in parallel").Default(1).Short("c")},
-				{"restart", sdk.String().Describe("Define the job restart policy, the value can only be Never or OnFailure. By default, it's Never.").Default("Never")},
-				{"volumeMounts", sdk.CueType("#VolumeMounts").Optional()},
-				{"hostAliases", sdk.CueType("#HostAliases").Describe("An optional list of hosts and IPs that will be injected into the pod's hosts file").Optional()},
-				{"ttlSecondsAfterFinished", sdk.Int().Describe("Limits the lifetime of a Job that has finished").Optional()},
-				{"activeDeadlineSeconds", sdk.Int().Describe("The duration in seconds relative to the startTime that the job may be continuously active before the system tries to terminate it").Optional()},
-				{"backoffLimit", sdk.Int().Describe("The number of retries before marking this job failed").Default(6)},
-				{"livenessProbe", sdk.CueType("#HealthProbe").Optional()},
-				{"readinessProbe", sdk.CueType("#HealthProbe").Optional()},
-			})},
+		With: []any{sdk.Raw("_Pod")},
+		More: sdk.Obj{
 			{"_pod", sdk.Obj{
 				{"spec", sdk.Obj{
 					{"restartPolicy", sdk.P("restart")},
@@ -469,6 +413,62 @@ func CronTask() ([]byte, error) {
 					}},
 				}},
 			}},
+		},
+		// The resource is a CronJob, checked field by field.
+		Workload: sdk.Obj{
+			{"resource", sdk.All(sdk.Raw("k8s.#CronJob"), sdk.Obj{
+				{sdk.If(sdk.Raw("context.clusterVersion.minor < 25")), sdk.Obj{
+					{"apiVersion", "batch/v1beta1"},
+				}},
+				{sdk.If(sdk.Raw("context.clusterVersion.minor >= 25")), sdk.Obj{
+					{"apiVersion", "batch/v1"},
+				}},
+				{"kind", "CronJob"},
+				{"spec", sdk.Obj{
+					{"schedule", sdk.P("schedule")},
+					{"concurrencyPolicy", sdk.P("concurrencyPolicy")},
+					{"suspend", sdk.P("suspend")},
+					{"successfulJobsHistoryLimit", sdk.P("successfulJobsHistoryLimit")},
+					{"failedJobsHistoryLimit", sdk.P("failedJobsHistoryLimit")},
+					{sdk.If(sdk.P("startingDeadlineSeconds").IsSet()), sdk.Obj{
+						{"startingDeadlineSeconds", sdk.P("startingDeadlineSeconds")},
+					}},
+					{"jobTemplate", sdk.Obj{
+						{"metadata", sdk.Raw("_pod.metadata")},
+						{"spec", sdk.Obj{
+							{"parallelism", sdk.P("count")},
+							{"completions", sdk.P("count")},
+							{sdk.If(sdk.P("ttlSecondsAfterFinished").IsSet()), sdk.Obj{
+								{"ttlSecondsAfterFinished", sdk.P("ttlSecondsAfterFinished")},
+							}},
+							{sdk.If(sdk.P("activeDeadlineSeconds").IsSet()), sdk.Obj{
+								{"activeDeadlineSeconds", sdk.P("activeDeadlineSeconds")},
+							}},
+							{"backoffLimit", sdk.P("backoffLimit")},
+							{"template", sdk.Raw("_pod")},
+						}},
+					}},
+				}},
+			})},
+			{"type", "autodetects.core.oam.dev"},
+		},
+		Description: "Describes cron jobs that run code or a script to completion.",
+		Params: sdk.Decl(sdk.Obj{
+			{"schedule", sdk.String().Describe("Specify the schedule in Cron format, see https://en.wikipedia.org/wiki/Cron")},
+			{"startingDeadlineSeconds", sdk.Int().Describe("Specify deadline in seconds for starting the job if it misses scheduled").Optional()},
+			{"suspend", sdk.Bool().Describe("suspend subsequent executions").Default(false)},
+			{"concurrencyPolicy", sdk.Enum("Allow", "Forbid", "Replace").Describe("Specifies how to treat concurrent executions of a Job").Default("Allow")},
+			{"successfulJobsHistoryLimit", sdk.Int().Describe("The number of successful finished jobs to retain").Default(3)},
+			{"failedJobsHistoryLimit", sdk.Int().Describe("The number of failed finished jobs to retain").Default(1)},
+			{"count", sdk.Int().Describe("Specify number of tasks to run in parallel").Default(1).Short("c")},
+			{"restart", sdk.String().Describe("Define the job restart policy, the value can only be Never or OnFailure. By default, it's Never.").Default("Never")},
+			{"volumeMounts", sdk.CueType("#VolumeMounts").Optional()},
+			{"hostAliases", sdk.CueType("#HostAliases").Describe("An optional list of hosts and IPs that will be injected into the pod's hosts file").Optional()},
+			{"ttlSecondsAfterFinished", sdk.Int().Describe("Limits the lifetime of a Job that has finished").Optional()},
+			{"activeDeadlineSeconds", sdk.Int().Describe("The duration in seconds relative to the startTime that the job may be continuously active before the system tries to terminate it").Optional()},
+			{"backoffLimit", sdk.Int().Describe("The number of retries before marking this job failed").Default(6)},
+			{"livenessProbe", sdk.CueType("#HealthProbe").Optional()},
+			{"readinessProbe", sdk.CueType("#HealthProbe").Optional()},
 		}),
-	})
+	}.Publish()
 }

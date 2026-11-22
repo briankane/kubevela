@@ -3,8 +3,7 @@ use vela_definitions::*;
 
 /// pure_ingress publishes pure-ingress.
 pub fn pure_ingress() -> String {
-	Def {
-		kind: "trait",
+	TraitDefinition {
 		name: "pure-ingress",
 		helpers: Some(obj! {
 			// Clusters before 1.19 serve only the beta Ingress API.
@@ -38,66 +37,64 @@ pub fn pure_ingress() -> String {
 				"required" => true,
 				"description" => "Specify the mapping relationship between the http path and the workload port",
 			}),
-		}),
-		spec: obj! {
-			"description" => "Enable public web traffic for the component without creating a Service.",
-			"labels" => obj! {
-				"ui-hidden" => "true",
-				"deprecated" => "true",
-			},
-			"podDisruptive" => false,
-			"appliesTo" => arr![
-				"*",
-			],
-			"conflictsWith" => arr![],
-			"workloadRefPath" => "",
-			"params" => decl(obj! {
-				"domain" => raw_param("#Domain & {required: true}"),
-				"http" => raw_param("#HTTP"),
-			}),
-			"outputs" => obj! {
-				"ingress" => obj! {
-					"resource" => obj! {
-						"apiVersion" => cue("#IngressAPIVersion"),
-						"kind" => "Ingress",
-						"metadata" => obj! {
-							"name" => ctx().get("name"),
-						},
-						"spec" => obj! {
-							"rules" => arr![
-								obj! {
-									"host" => p("domain"),
-									"http" => obj! {
-										"paths" => arr![
-											each(For("k, v", p("http")), obj! {
-												"path" => cue("k"),
-												If(not(cue("#Legacy"))) => obj! {
-													"pathType" => "ImplementationSpecific",
-												},
-												"backend" => all!(cue("#Backend"), obj! {
-													"#service" => ctx().get("name"),
-													"#port" => cue("v"),
-												}),
+		}.into_value()),
+		description: "Enable public web traffic for the component without creating a Service.".into(),
+		labels: obj! {
+			"ui-hidden" => "true",
+			"deprecated" => "true",
+		}.into(),
+		pod_disruptive: false.into(),
+		applies_to: arr![
+			"*",
+		].into(),
+		conflicts_with: arr![].into(),
+		workload_ref_path: "".into(),
+		params: decl(obj! {
+			"domain" => raw_param("#Domain & {required: true}"),
+			"http" => raw_param("#HTTP"),
+		}).into(),
+		outputs: obj! {
+			"ingress" => obj! {
+				"resource" => obj! {
+					"apiVersion" => cue("#IngressAPIVersion"),
+					"kind" => "Ingress",
+					"metadata" => obj! {
+						"name" => ctx().get("name"),
+					},
+					"spec" => obj! {
+						"rules" => arr![
+							obj! {
+								"host" => p("domain"),
+								"http" => obj! {
+									"paths" => arr![
+										each(For("k, v", p("http")), obj! {
+											"path" => cue("k"),
+											If(not(cue("#Legacy"))) => obj! {
+												"pathType" => "ImplementationSpecific",
+											},
+											"backend" => all!(cue("#Backend"), obj! {
+												"#service" => ctx().get("name"),
+												"#port" => cue("v"),
 											}),
-										],
-									},
+										}),
+									],
 								},
-							],
-						},
+							},
+						],
 					},
 				},
 			},
-			"status" => obj! {
-				Let("lb") => ctx().get("outputs").get("ingress").get("status").get("loadBalancer"),
-				Let("rules") => ctx().get("outputs").get("ingress").get("spec").get("rules"),
-				Let("host") => cue("[if rules != _|_ if len(rules) > 0 if rules[0].host != _|_ {rules[0].host}, \"\"][0]"),
-				"message" => cue(r#"[
+		}.into(),
+		status: obj! {
+			Let("lb") => ctx().get("outputs").get("ingress").get("status").get("loadBalancer"),
+			Let("rules") => ctx().get("outputs").get("ingress").get("spec").get("rules"),
+			Let("host") => cue("[if rules != _|_ if len(rules) > 0 if rules[0].host != _|_ {rules[0].host}, \"\"][0]"),
+			"message" => cue(r#"[
 	if lb.ingress == _|_ {"No loadBalancer found, visiting by using 'vela port-forward " + context.appName + " --route'\n"},
 	if lb.ingress != _|_ if len(lb.ingress) > 0 if lb.ingress[0].ip != _|_ {"Visiting URL: " + host + ", IP: " + lb.ingress[0].ip},
 	if lb.ingress != _|_ if len(lb.ingress) > 0 {"Visiting URL: " + host},
 ][0]"#),
-			},
-		},
+		}.into(),
 		..Default::default()
 	}
 	.publish()

@@ -3,8 +3,7 @@ use vela_definitions::*;
 
 /// delete_config publishes delete-config.
 pub fn delete_config() -> String {
-	Def {
-		kind: "workflow-step",
+	WorkflowStepDefinition {
 		name: "delete-config",
 		imports: vec!["vela/config"],
 		helpers: Some(obj! {
@@ -36,18 +35,17 @@ pub fn delete_config() -> String {
 			Let("ConfigStep") => all!(cue("definition.#WorkflowStep"), obj! {
 				"category" => "Config Management",
 			}),
-		}),
-		spec: all!(cue("ConfigStep"), obj! {
-			"description" => "Delete a config: the Config, and with it its Secret and outputs, or the legacy Secret and its outputs",
-			"params" => cue("#ConfigParams"),
-			"run" => obj! {
-				"deploy" => all!(cue("config.#DeleteConfig"), obj! {
-					"$params" => all!(cue("#ConfigRef"), obj! {
-						"#params" => cue("params"),
-					}),
+		}.into_value()),
+		with: vec![cue("ConfigStep").into_value()],
+		description: "Delete a config: the Config, and with it its Secret and outputs, or the legacy Secret and its outputs".into(),
+		params: cue("#ConfigParams").into(),
+		run: obj! {
+			"deploy" => all!(cue("config.#DeleteConfig"), obj! {
+				"$params" => all!(cue("#ConfigRef"), obj! {
+					"#params" => cue("params"),
 				}),
-			},
-		}),
+			}),
+		}.into(),
 		..Default::default()
 	}
 	.publish()

@@ -3,8 +3,7 @@ use vela_definitions::*;
 
 /// cron_task publishes cron-task.
 pub fn cron_task() -> String {
-	Def {
-		kind: "component",
+	ComponentDefinition {
 		name: "cron-task",
 		imports: vec!["vela/k8s"],
 		helpers: Some(obj! {
@@ -377,64 +376,9 @@ pub fn cron_task() -> String {
 					"description" => "Instructions for assessing whether the container is in a suitable state to serve traffic.",
 				},
 			}),
-		}),
-		spec: all!(cue("_Pod"), obj! {
-			// The resource is a CronJob, checked field by field.
-			"workload" => obj! {
-				"resource" => all!(cue("k8s.#CronJob"), obj! {
-					If(cue("context.clusterVersion.minor < 25")) => obj! {
-						"apiVersion" => "batch/v1beta1",
-					},
-					If(cue("context.clusterVersion.minor >= 25")) => obj! {
-						"apiVersion" => "batch/v1",
-					},
-					"kind" => "CronJob",
-					"spec" => obj! {
-						"schedule" => p("schedule"),
-						"concurrencyPolicy" => p("concurrencyPolicy"),
-						"suspend" => p("suspend"),
-						"successfulJobsHistoryLimit" => p("successfulJobsHistoryLimit"),
-						"failedJobsHistoryLimit" => p("failedJobsHistoryLimit"),
-						If(p("startingDeadlineSeconds").is_set()) => obj! {
-							"startingDeadlineSeconds" => p("startingDeadlineSeconds"),
-						},
-						"jobTemplate" => obj! {
-							"metadata" => cue("_pod.metadata"),
-							"spec" => obj! {
-								"parallelism" => p("count"),
-								"completions" => p("count"),
-								If(p("ttlSecondsAfterFinished").is_set()) => obj! {
-									"ttlSecondsAfterFinished" => p("ttlSecondsAfterFinished"),
-								},
-								If(p("activeDeadlineSeconds").is_set()) => obj! {
-									"activeDeadlineSeconds" => p("activeDeadlineSeconds"),
-								},
-								"backoffLimit" => p("backoffLimit"),
-								"template" => cue("_pod"),
-							},
-						},
-					},
-				}),
-				"type" => "autodetects.core.oam.dev",
-			},
-			"description" => "Describes cron jobs that run code or a script to completion.",
-			"params" => decl(obj! {
-				"schedule" => t::string().describe("Specify the schedule in Cron format, see https://en.wikipedia.org/wiki/Cron"),
-				"startingDeadlineSeconds" => t::int().describe("Specify deadline in seconds for starting the job if it misses scheduled").optional(),
-				"suspend" => t::bool().describe("suspend subsequent executions").default(false),
-				"concurrencyPolicy" => t::one_of(&["Allow", "Forbid", "Replace"]).describe("Specifies how to treat concurrent executions of a Job").default("Allow"),
-				"successfulJobsHistoryLimit" => t::int().describe("The number of successful finished jobs to retain").default(3),
-				"failedJobsHistoryLimit" => t::int().describe("The number of failed finished jobs to retain").default(1),
-				"count" => t::int().describe("Specify number of tasks to run in parallel").default(1).short("c"),
-				"restart" => t::string().describe("Define the job restart policy, the value can only be Never or OnFailure. By default, it's Never.").default("Never"),
-				"volumeMounts" => t::cue("#VolumeMounts").optional(),
-				"hostAliases" => t::cue("#HostAliases").describe("An optional list of hosts and IPs that will be injected into the pod's hosts file").optional(),
-				"ttlSecondsAfterFinished" => t::int().describe("Limits the lifetime of a Job that has finished").optional(),
-				"activeDeadlineSeconds" => t::int().describe("The duration in seconds relative to the startTime that the job may be continuously active before the system tries to terminate it").optional(),
-				"backoffLimit" => t::int().describe("The number of retries before marking this job failed").default(6),
-				"livenessProbe" => t::cue("#HealthProbe").optional(),
-				"readinessProbe" => t::cue("#HealthProbe").optional(),
-			}),
+		}.into_value()),
+		with: vec![cue("_Pod").into_value()],
+		more: obj! {
 			"_pod" => obj! {
 				"spec" => obj! {
 					"restartPolicy" => p("restart"),
@@ -448,7 +392,63 @@ pub fn cron_task() -> String {
 					},
 				},
 			},
-		}),
+		},
+		// The resource is a CronJob, checked field by field.
+		workload: obj! {
+			"resource" => all!(cue("k8s.#CronJob"), obj! {
+				If(cue("context.clusterVersion.minor < 25")) => obj! {
+					"apiVersion" => "batch/v1beta1",
+				},
+				If(cue("context.clusterVersion.minor >= 25")) => obj! {
+					"apiVersion" => "batch/v1",
+				},
+				"kind" => "CronJob",
+				"spec" => obj! {
+					"schedule" => p("schedule"),
+					"concurrencyPolicy" => p("concurrencyPolicy"),
+					"suspend" => p("suspend"),
+					"successfulJobsHistoryLimit" => p("successfulJobsHistoryLimit"),
+					"failedJobsHistoryLimit" => p("failedJobsHistoryLimit"),
+					If(p("startingDeadlineSeconds").is_set()) => obj! {
+						"startingDeadlineSeconds" => p("startingDeadlineSeconds"),
+					},
+					"jobTemplate" => obj! {
+						"metadata" => cue("_pod.metadata"),
+						"spec" => obj! {
+							"parallelism" => p("count"),
+							"completions" => p("count"),
+							If(p("ttlSecondsAfterFinished").is_set()) => obj! {
+								"ttlSecondsAfterFinished" => p("ttlSecondsAfterFinished"),
+							},
+							If(p("activeDeadlineSeconds").is_set()) => obj! {
+								"activeDeadlineSeconds" => p("activeDeadlineSeconds"),
+							},
+							"backoffLimit" => p("backoffLimit"),
+							"template" => cue("_pod"),
+						},
+					},
+				},
+			}),
+			"type" => "autodetects.core.oam.dev",
+		}.into(),
+		description: "Describes cron jobs that run code or a script to completion.".into(),
+		params: decl(obj! {
+			"schedule" => t::string().describe("Specify the schedule in Cron format, see https://en.wikipedia.org/wiki/Cron"),
+			"startingDeadlineSeconds" => t::int().describe("Specify deadline in seconds for starting the job if it misses scheduled").optional(),
+			"suspend" => t::bool().describe("suspend subsequent executions").default(false),
+			"concurrencyPolicy" => t::one_of(&["Allow", "Forbid", "Replace"]).describe("Specifies how to treat concurrent executions of a Job").default("Allow"),
+			"successfulJobsHistoryLimit" => t::int().describe("The number of successful finished jobs to retain").default(3),
+			"failedJobsHistoryLimit" => t::int().describe("The number of failed finished jobs to retain").default(1),
+			"count" => t::int().describe("Specify number of tasks to run in parallel").default(1).short("c"),
+			"restart" => t::string().describe("Define the job restart policy, the value can only be Never or OnFailure. By default, it's Never.").default("Never"),
+			"volumeMounts" => t::cue("#VolumeMounts").optional(),
+			"hostAliases" => t::cue("#HostAliases").describe("An optional list of hosts and IPs that will be injected into the pod's hosts file").optional(),
+			"ttlSecondsAfterFinished" => t::int().describe("Limits the lifetime of a Job that has finished").optional(),
+			"activeDeadlineSeconds" => t::int().describe("The duration in seconds relative to the startTime that the job may be continuously active before the system tries to terminate it").optional(),
+			"backoffLimit" => t::int().describe("The number of retries before marking this job failed").default(6),
+			"livenessProbe" => t::cue("#HealthProbe").optional(),
+			"readinessProbe" => t::cue("#HealthProbe").optional(),
+		}).into(),
 		..Default::default()
 	}
 	.publish()

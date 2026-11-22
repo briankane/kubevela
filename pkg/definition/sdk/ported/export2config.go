@@ -24,8 +24,7 @@ import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 func Export2config() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
-	return sdk.Define(sdk.Def{
-		Kind:    "workflow-step",
+	return sdk.WorkflowStepDefinition{
 		Name:    "export2config",
 		Imports: []string{"vela/kube"},
 		Helpers: sdk.Obj{
@@ -34,32 +33,30 @@ func Export2config() ([]byte, error) {
 				{"default", ""},
 			})},
 		},
-		Spec: sdk.Obj{
-			{"description", "Export data to specified Kubernetes ConfigMap in your workflow."},
-			{"category", "Resource Management"},
-			{"params", sdk.Decl(sdk.Obj{
-				{"configName", sdk.String().Describe("Specify the name of the config map")},
-				{"namespace", sdk.String().Describe("Specify the namespace of the config map").Optional()},
-				{"data", sdk.CueType("{}").Describe("Specify the data of config map")},
-				{"cluster", sdk.RawParam("#ExportCluster & {description: \"Specify the cluster of the config map\"}")},
-			})},
-			{"run", sdk.Obj{
-				{"apply", sdk.Call(sdk.KubeApply, sdk.KubeApplyParams{
-					Value: sdk.As[map[string]any](sdk.Obj{
-						{"apiVersion", "v1"},
-						{"kind", "ConfigMap"},
-						{"metadata", sdk.Obj{
-							{"namespace", sdk.Raw("*context.namespace | string")},
-							{"name", sdk.P("configName")},
-							{sdk.If(sdk.P("namespace").IsSet()), sdk.Obj{
-								{"namespace", sdk.P("namespace")},
-							}},
+		Description: "Export data to specified Kubernetes ConfigMap in your workflow.",
+		Category:    "Resource Management",
+		Params: sdk.Decl(sdk.Obj{
+			{"configName", sdk.String().Describe("Specify the name of the config map")},
+			{"namespace", sdk.String().Describe("Specify the namespace of the config map").Optional()},
+			{"data", sdk.CueType("{}").Describe("Specify the data of config map")},
+			{"cluster", sdk.RawParam("#ExportCluster & {description: \"Specify the cluster of the config map\"}")},
+		}),
+		Run: sdk.Obj{
+			{"apply", sdk.Call(sdk.KubeApply, sdk.KubeApplyParams{
+				Value: sdk.As[map[string]any](sdk.Obj{
+					{"apiVersion", "v1"},
+					{"kind", "ConfigMap"},
+					{"metadata", sdk.Obj{
+						{"namespace", sdk.Raw("*context.namespace | string")},
+						{"name", sdk.P("configName")},
+						{sdk.If(sdk.P("namespace").IsSet()), sdk.Obj{
+							{"namespace", sdk.P("namespace")},
 						}},
-						{"data", sdk.P("data")},
-					}),
-					Cluster: sdk.As[string](sdk.P("cluster")),
-				})},
-			}},
+					}},
+					{"data", sdk.P("data")},
+				}),
+				Cluster: sdk.As[string](sdk.P("cluster")),
+			})},
 		},
-	})
+	}.Publish()
 }

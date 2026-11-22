@@ -1,30 +1,14 @@
 """share-cloud-resource, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
-from vela_definitions.define import (NULL, Clause, Doc, For, If, Let, all_of, and_, call, context, cue, decl, define,
-                                     each, eq, ne, not_, or_, param_refs, raw_param)
+from vela_definitions.define import (NULL, Clause, Doc, For, If, Let, all_of, and_, call, context, cue, decl, each, eq,
+                                     ne, not_, or_, param_refs, raw_param)
+from vela_definitions.roles import define_workflow_step
 
 p = param_refs()
 ctx = context()
 
-print(define(
-	"workflow-step",
+print(define_workflow_step(
 	"share-cloud-resource",
-	all_of(cue("CloudResourceStep"), {
-		"description": "Sync secrets created by terraform component to runtime clusters so that runtime clusters can share the created cloud resource.",
-		"params": decl({
-			"placements": cue_type(r'''[...{
-	namespace?: string
-	cluster?:   string
-}]''').describe("Declare the location to bind"),
-		}),
-		"run": {
-			"app": all_of(cue("op.#ShareCloudResource"), cue("#ThisApp"), {
-				"env": p.env,
-				"policy": p.policy,
-				"placements": p.placements,
-			}),
-		},
-	}),
 	imports=["vela/op"],
 	helpers={
 		# The env-binding policy and env a cloud resource is delivered through.
@@ -50,6 +34,21 @@ print(define(
 			"category": "Application Delivery",
 			"scope": "Application",
 			"params": cue("#EnvBindingParams"),
+		}),
+	},
+	with_=[cue("CloudResourceStep")],
+	description="Sync secrets created by terraform component to runtime clusters so that runtime clusters can share the created cloud resource.",
+	params=decl({
+		"placements": cue_type(r'''[...{
+	namespace?: string
+	cluster?:   string
+}]''').describe("Declare the location to bind"),
+	}),
+	run={
+		"app": all_of(cue("op.#ShareCloudResource"), cue("#ThisApp"), {
+			"env": p.env,
+			"policy": p.policy,
+			"placements": p.placements,
 		}),
 	},
 ))

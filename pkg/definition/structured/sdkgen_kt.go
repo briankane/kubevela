@@ -116,7 +116,7 @@ func init() {
 	}
 }
 
-func emitKt(d *sdkDef, fn string) string {
+func emitKt(d *sdkDef, fn string) (string, error) {
 	l := ktLang
 	usesSet := false
 	l.bound = func(c gCall, ind string) string {
@@ -125,24 +125,19 @@ func emitKt(d *sdkDef, fn string) string {
 	}
 	var b strings.Builder
 	b.WriteString("/** " + fn + " publishes " + d.name + ". */\n")
-	b.WriteString("fun " + fn + "(): String = define(\n")
-	b.WriteString("\tkind = " + ktString(d.kind) + ",\n\tname = " + ktString(d.name) + ",\n")
-	if len(d.imports) > 0 {
-		q := make([]string, len(d.imports))
-		for i, s := range d.imports {
-			q[i] = ktString(s)
-		}
-		b.WriteString("\timports = listOf(" + strings.Join(q, ", ") + "),\n")
+	s, err := splitRole(d)
+	if err != nil {
+		return "", err
 	}
-	if d.helpers != nil {
-		b.WriteString("\thelpers = " + l.helpers(d.helpers, "\t") + ",\n")
-	}
-	b.WriteString("\tspec = " + l.node(d.spec, "\t") + ",\n)\n")
+	b.WriteString("fun " + fn + "(): String = define" + strings.TrimSuffix(s.role.name, "Definition") + "(\n")
+	b.WriteString(roleLiteral(l, d, s, "\t", func(k, v string) string { return k + " = " + v + "," }, ktName,
+		func(xs []string) string { return "listOf(" + strings.Join(xs, ", ") + ")" }, func(xs []string) string { return "listOf(" + strings.Join(xs, ", ") + ")" }))
+	b.WriteString(")\n")
 	head := "// " + d.name + ", generated from its CUE by structured.GenerateSDK.\npackage ported\n\nimport " + KotlinPackage + ".*\n"
 	if usesSet {
 		head += "import " + KotlinPackage + "." + sdkModule[roleSet(d.kind)] + ".*\n"
 	}
-	return head + "\n" + b.String()
+	return head + "\n" + b.String(), nil
 }
 
 // ktBound is c in Kotlin: its params built by name, so a wrong one fails to

@@ -1,11 +1,11 @@
 // hpa, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, define, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
+import { defineTrait } from "../../ts/roles";
 
 const p = paramRefs();
 const ctx = context();
 
-console.log(define({
-	kind: "trait",
+console.log(defineTrait({
 	name: "hpa",
 	helpers: {
 		// The replica bounds and scale target every HorizontalPodAutoscaler trait takes.
@@ -63,41 +63,41 @@ console.log(define({
 			params: cue("#ScaleParams"),
 		}),
 	},
-	spec: all(cue("Autoscaler"), {
-		description: "Configure k8s HPA for Deployment or Statefulsets",
-		podDisruptive: false,
-		params: decl({
-			"cpu": t.cue(String.raw`{
+	with: [cue("Autoscaler")],
+	description: "Configure k8s HPA for Deployment or Statefulsets",
+	podDisruptive: false,
+	params: decl({
+		"cpu": t.cue(String.raw`{
 	// +usage=Specify resource metrics in terms of percentage("Utilization") or direct value("AverageValue")
 	type: *"Utilization" | "AverageValue"
 	// +usage=Specify the value of CPU utilization or averageValue
 	value: *50 | int
 }`),
-			"mem": t.cue(String.raw`{
+		"mem": t.cue(String.raw`{
 	// +usage=Specify resource metrics in terms of percentage("Utilization") or direct value("AverageValue")
 	type: *"Utilization" | "AverageValue"
 	// +usage=Specify  the value of MEM utilization or averageValue
 	value: *50 | int
 }`).optional(),
-			"podCustomMetrics": t.cue(String.raw`[...{
+		"podCustomMetrics": t.cue(String.raw`[...{
 	// +usage=Specify name of custom metrics
 	name: string
 	// +usage=Specify target value of custom metrics
 	value: string
 }]`).describe("Specify custom metrics of pod type").optional(),
-		}),
-		outputs: {
-			hpa: {
-				resource: {
-					apiVersion: cue("[if context.clusterVersion.minor \u003c 23 {\"autoscaling/v2beta2\"}, \"autoscaling/v2\"][0]"),
-					kind: "HorizontalPodAutoscaler",
-					metadata: {
-						name: ctx.name,
-					},
-					spec: all(all(cue("#ScaleSpec"), {
-						"#params": cue("params"),
-					}), {
-						metrics: cue(String.raw`[
+	}),
+	outputs: {
+		hpa: {
+			resource: {
+				apiVersion: cue("[if context.clusterVersion.minor \u003c 23 {\"autoscaling/v2beta2\"}, \"autoscaling/v2\"][0]"),
+				kind: "HorizontalPodAutoscaler",
+				metadata: {
+					name: ctx.name,
+				},
+				spec: all(all(cue("#ScaleSpec"), {
+					"#params": cue("params"),
+				}), {
+					metrics: cue(String.raw`[
 	{
 		type: "Resource"
 		resource: {
@@ -125,9 +125,8 @@ console.log(define({
 		}
 	},
 ]`),
-					}),
-				},
+				}),
 			},
 		},
-	}),
+	},
 }));

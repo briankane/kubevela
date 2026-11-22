@@ -4,8 +4,7 @@ package ported
 import io.kubevela.definitions.*
 
 /** statefulset publishes statefulset. */
-fun statefulset(): String = define(
-	kind = "component",
+fun statefulset(): String = defineComponent(
 	name = "statefulset",
 	imports = listOf("strconv", "strings", "vela/k8s"),
 	helpers = obj(
@@ -570,18 +569,19 @@ fun statefulset(): String = define(
 			"message" to cue("\"Ready:\\(ready)/\\(out.spec.replicas)\""),
 		)),
 	),
-	spec = all(cue("_Routed"), obj(
-		// The resource is a StatefulSet, checked field by field.
-		"workload" to obj(
-			"resource" to cue("k8s.#StatefulSet"),
-			"type" to "statefulsets.apps",
-		),
-		"description" to "Describes long-running, scalable, containerized services used to manage stateful application, like database.",
+	with = listOf(cue("_Routed")),
+	more = obj(
 		"#kind" to "StatefulSet",
 		"#expose" to "statefulsetsExpose",
-		"params" to decl(obj(
-			"volumeMounts" to t.cue("#VolumeMounts").optional(),
-		)),
-		"status" to cue("#ReplicaHealth"),
+	),
+	// The resource is a StatefulSet, checked field by field.
+	workload = obj(
+		"resource" to cue("k8s.#StatefulSet"),
+		"type" to "statefulsets.apps",
+	),
+	description = "Describes long-running, scalable, containerized services used to manage stateful application, like database.",
+	params = decl(obj(
+		"volumeMounts" to t.cue("#VolumeMounts").optional(),
 	)),
+	status = cue("#ReplicaHealth"),
 )

@@ -1,12 +1,12 @@
 // vela-addon, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, define, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
+import { defineSource } from "../../ts/roles";
 import { kube } from "../../ts/source";
 
 const p = paramRefs();
 const ctx = context();
 
-console.log(define({
-	kind: "source",
+console.log(defineSource({
 	name: "vela-addon",
 	imports: ["vela/kube"],
 	helpers: {
@@ -22,38 +22,37 @@ console.log(define({
 			},
 		}),
 	},
-	spec: all(cue("LiveStatus"), {
-		description: "Whether a KubeVela addon is installed and running, and the name and namespace of the Application it built - chain into vela-app for the detail.",
-		schema: {
-			installed: cue("bool"),
-			running: cue("bool"),
-			app: cue("string"),
-			namespace: cue("string"),
-		},
-		params: decl({
-			"name": t.string().describe("Name of the addon, as `vela addon list` reports it"),
-			"namespace": t.string().describe("Namespace addon Applications are installed into. Set it where the chart was installed with a non-default systemDefinitionNamespace.").default("vela-system"),
-		}),
-		run: {
-			// interpolated, so the parameter's default is settled before it meets kube.#List's own default for filter.namespace
-			_addonNamespace: cue("\"\\(params.namespace.value)\""),
-			_apps: call(kube.List, {
-				resource: cue("#ApplicationKind"),
-				filter: {
-					namespace: cue("_addonNamespace"),
-					matchingLabels: {
-						"addons.oam.dev/name": p.name,
-					},
-				},
-			}),
-			_items: cue("*_apps.$returns.items | []"),
-			_found: cue("len(_items) \u003e 0"),
-			output: {
-				installed: cue("_found"),
-				running: cue("[if _found if (*_items[0].status.status | \"\") == \"running\" {true}, false][0]"),
-				app: cue("[if _found {_items[0].metadata.name}, \"\"][0]"),
-				namespace: cue("_addonNamespace"),
-			},
-		},
+	with: [cue("LiveStatus")],
+	description: "Whether a KubeVela addon is installed and running, and the name and namespace of the Application it built - chain into vela-app for the detail.",
+	schema: {
+		installed: cue("bool"),
+		running: cue("bool"),
+		app: cue("string"),
+		namespace: cue("string"),
+	},
+	params: decl({
+		"name": t.string().describe("Name of the addon, as `vela addon list` reports it"),
+		"namespace": t.string().describe("Namespace addon Applications are installed into. Set it where the chart was installed with a non-default systemDefinitionNamespace.").default("vela-system"),
 	}),
+	run: {
+		// interpolated, so the parameter's default is settled before it meets kube.#List's own default for filter.namespace
+		_addonNamespace: cue("\"\\(params.namespace.value)\""),
+		_apps: call(kube.List, {
+			resource: cue("#ApplicationKind"),
+			filter: {
+				namespace: cue("_addonNamespace"),
+				matchingLabels: {
+					"addons.oam.dev/name": p.name,
+				},
+			},
+		}),
+		_items: cue("*_apps.$returns.items | []"),
+		_found: cue("len(_items) \u003e 0"),
+		output: {
+			installed: cue("_found"),
+			running: cue("[if _found if (*_items[0].status.status | \"\") == \"running\" {true}, false][0]"),
+			app: cue("[if _found {_items[0].metadata.name}, \"\"][0]"),
+			namespace: cue("_addonNamespace"),
+		},
+	},
 }));

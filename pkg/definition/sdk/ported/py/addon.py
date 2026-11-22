@@ -1,43 +1,14 @@
 """addon, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
-from vela_definitions.define import (NULL, Clause, Doc, For, If, Let, all_of, and_, call, context, cue, decl, define,
-                                     each, eq, ne, not_, or_, param_refs, raw_param)
+from vela_definitions.define import (NULL, Clause, Doc, For, If, Let, all_of, and_, call, context, cue, decl, each, eq,
+                                     ne, not_, or_, param_refs, raw_param)
+from vela_definitions.roles import define_component
 
 p = param_refs()
 ctx = context()
 
-print(define(
-	"component",
+print(define_component(
 	"addon",
-	all_of(cue("Registry"), {
-		"description": "Install an addon as a component; the addon's Application is tracked by this Application.",
-		"params": decl({
-			"addon": string().describe("Addon name; defaults to the component name.").default(cue("context.name")),
-			"version": string().describe("Exact version; empty means latest stable version.").default(""),
-			"registry": string().describe("Registry name; empty means the configured default.").default(""),
-			"properties": cue_type("{...}").describe("The addon's own parameters, passed through to its templates.\nAn open struct (defaults to empty) so any addon-specific parameters\nare accepted; kept as a plain struct (not a \"*{} | {...}\" union) so\nthe SDK generator produces valid code."),
-			"skipVersionValidation": boolean().describe("Skip the addon's vela/kubernetes SystemRequirements check (mirrors the\nimperative skipVersionValidate escape hatch). Defaults to enforcing it.").default(False),
-			"placement": cue_type("#Placement").describe("Where the addon installs, in the same form as a type: module\ncomponent's placement. Its imported modules follow it, keeping their\nhub objects on the hub. Set clusters or clusterLabelSelector. Refused\nfor an addon that defines its own topology policy or workflow.").optional(),
-		}),
-		"_render": all_of(cue("addon.#Render"), {
-			"$params": {
-				"addon": p.addon,
-				"version": p.version,
-				"registry": p.registry,
-				"properties": p.properties,
-				"skipVersionValidate": p.skipVersionValidation,
-				# The owned Application lives in vela-system, so this is the only
-				# record of where its modules install their definitions.
-				"namespace": ctx.namespace,
-				If(p.placement.is_set()): {
-					"placement": p.placement,
-				},
-			},
-		}),
-		"workload": {
-			"resource": cue("_render.$returns.application"),
-		},
-	}),
 	imports=["vela/addon"],
 	helpers={
 		# #OwnedAppStatus reports the owned Application's health: Ready:<healthy>/<total>
@@ -80,5 +51,35 @@ print(define(
 			},
 			"status": cue("#OwnedAppStatus"),
 		}),
+	},
+	with_=[cue("Registry")],
+	more={
+		"_render": all_of(cue("addon.#Render"), {
+			"$params": {
+				"addon": p.addon,
+				"version": p.version,
+				"registry": p.registry,
+				"properties": p.properties,
+				"skipVersionValidate": p.skipVersionValidation,
+				# The owned Application lives in vela-system, so this is the only
+				# record of where its modules install their definitions.
+				"namespace": ctx.namespace,
+				If(p.placement.is_set()): {
+					"placement": p.placement,
+				},
+			},
+		}),
+	},
+	description="Install an addon as a component; the addon's Application is tracked by this Application.",
+	params=decl({
+		"addon": string().describe("Addon name; defaults to the component name.").default(cue("context.name")),
+		"version": string().describe("Exact version; empty means latest stable version.").default(""),
+		"registry": string().describe("Registry name; empty means the configured default.").default(""),
+		"properties": cue_type("{...}").describe("The addon's own parameters, passed through to its templates.\nAn open struct (defaults to empty) so any addon-specific parameters\nare accepted; kept as a plain struct (not a \"*{} | {...}\" union) so\nthe SDK generator produces valid code."),
+		"skipVersionValidation": boolean().describe("Skip the addon's vela/kubernetes SystemRequirements check (mirrors the\nimperative skipVersionValidate escape hatch). Defaults to enforcing it.").default(False),
+		"placement": cue_type("#Placement").describe("Where the addon installs, in the same form as a type: module\ncomponent's placement. Its imported modules follow it, keeping their\nhub objects on the hub. Set clusters or clusterLabelSelector. Refused\nfor an addon that defines its own topology policy or workflow.").optional(),
+	}),
+	workload={
+		"resource": cue("_render.$returns.application"),
 	},
 ))

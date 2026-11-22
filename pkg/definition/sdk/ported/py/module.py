@@ -1,44 +1,14 @@
 """module, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
-from vela_definitions.define import (NULL, Clause, Doc, For, If, Let, all_of, and_, call, context, cue, decl, define,
-                                     each, eq, ne, not_, or_, param_refs, raw_param)
+from vela_definitions.define import (NULL, Clause, Doc, For, If, Let, all_of, and_, call, context, cue, decl, each, eq,
+                                     ne, not_, or_, param_refs, raw_param)
+from vela_definitions.roles import define_component
 
 p = param_refs()
 ctx = context()
 
-print(define(
-	"component",
+print(define_component(
 	"module",
-	all_of(cue("Registry"), {
-		"description": "Install a module: fetch it and render its owned Application",
-		"params": decl({
-			"module": string().describe("Module name; defaults to the component name.").default(cue("context.name")),
-			"registry": string().describe("Registry name; empty means the configured default.").default(""),
-			"version": string().describe("Module package version (the OCI/ECR tag vela module publish writes from\n_module.cue's version field). Empty means the latest published version.\nThis is not the API line (apiVersion v1/v2), which is unaffected.").default(""),
-			"placement": cue_type("#Placement").describe("Where objects marked runtime are installed. Unmarked objects and\ndefinitions stay on the hub. Set clusters or clusterLabelSelector.").optional(),
-			"namespace": cue_type("_").optional().removed("namespace is no longer accepted: a module's definitions install into the namespace of the Application that installs it"),
-		}),
-		# The definitions install into the namespace of the Application installing
-		# the module. An owned addon Application lives in vela-system, so it carries
-		# the installing namespace in an annotation, honoured only there.
-		Let("fromAddon"): and_(ctx.appLabels["addons.oam.dev/name"].is_set(), ctx.appAnnotations["modules.oam.dev/install-namespace"].is_set()),
-		"_namespace": cue("[if fromAddon {context.appAnnotations[\"modules.oam.dev/install-namespace\"]}, context.namespace][0]"),
-		# The provider checks placement, during admission too.
-		"_render": all_of(cue("module.#Render"), {
-			"$params": {
-				"module": p.module,
-				"registry": p.registry,
-				"namespace": cue("_namespace"),
-				"version": p.version,
-				If(p.placement.is_set()): {
-					"placement": p.placement,
-				},
-			},
-		}),
-		"workload": {
-			"resource": cue("_render.$returns.application"),
-		},
-	}),
 	imports=["vela/module"],
 	helpers={
 		# #OwnedAppStatus reports the owned Application's health: Ready:<healthy>/<total>
@@ -81,5 +51,36 @@ print(define(
 			},
 			"status": cue("#OwnedAppStatus"),
 		}),
+	},
+	with_=[cue("Registry")],
+	more={
+		# The definitions install into the namespace of the Application installing
+		# the module. An owned addon Application lives in vela-system, so it carries
+		# the installing namespace in an annotation, honoured only there.
+		Let("fromAddon"): and_(ctx.appLabels["addons.oam.dev/name"].is_set(), ctx.appAnnotations["modules.oam.dev/install-namespace"].is_set()),
+		"_namespace": cue("[if fromAddon {context.appAnnotations[\"modules.oam.dev/install-namespace\"]}, context.namespace][0]"),
+		# The provider checks placement, during admission too.
+		"_render": all_of(cue("module.#Render"), {
+			"$params": {
+				"module": p.module,
+				"registry": p.registry,
+				"namespace": cue("_namespace"),
+				"version": p.version,
+				If(p.placement.is_set()): {
+					"placement": p.placement,
+				},
+			},
+		}),
+	},
+	description="Install a module: fetch it and render its owned Application",
+	params=decl({
+		"module": string().describe("Module name; defaults to the component name.").default(cue("context.name")),
+		"registry": string().describe("Registry name; empty means the configured default.").default(""),
+		"version": string().describe("Module package version (the OCI/ECR tag vela module publish writes from\n_module.cue's version field). Empty means the latest published version.\nThis is not the API line (apiVersion v1/v2), which is unaffected.").default(""),
+		"placement": cue_type("#Placement").describe("Where objects marked runtime are installed. Unmarked objects and\ndefinitions stay on the hub. Set clusters or clusterLabelSelector.").optional(),
+		"namespace": cue_type("_").optional().removed("namespace is no longer accepted: a module's definitions install into the namespace of the Application that installs it"),
+	}),
+	workload={
+		"resource": cue("_render.$returns.application"),
 	},
 ))

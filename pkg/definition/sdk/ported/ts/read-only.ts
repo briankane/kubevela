@@ -1,11 +1,11 @@
 // read-only, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, define, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
+import { definePolicy } from "../../ts/roles";
 
 const p = paramRefs();
 const ctx = context();
 
-console.log(define({
-	kind: "policy",
+console.log(definePolicy({
 	name: "read-only",
 	helpers: {
 		// #RuleSelector picks the resources a rule of the resource policies applies to.
@@ -37,12 +37,11 @@ console.log(define({
 			},
 		}),
 	},
-	spec: all(cue("SelectorRules"), {
-		description: "Configure the resources to be read-only in the application (no update / state-keep).",
-		params: decl({
-			"rules": rawParam(String.raw`{
+	with: [cue("SelectorRules")],
+	description: "Configure the resources to be read-only in the application (no update / state-keep).",
+	params: decl({
+		"rules": rawParam(String.raw`{
 	description: "Specify the list of rules to control read only strategy at resource level.\nThe selected resource will be read-only to the current application. If the target resource does\nnot exist, error will be raised."
 }`),
-		}),
 	}),
 }));

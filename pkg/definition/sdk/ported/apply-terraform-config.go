@@ -24,8 +24,7 @@ import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 func ApplyTerraformConfig() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
-	return sdk.Define(sdk.Def{
-		Kind:    "workflow-step",
+	return sdk.WorkflowStepDefinition{
 		Name:    "apply-terraform-config",
 		Imports: []string{"vela/builtin", "vela/kube"},
 		Helpers: sdk.Obj{
@@ -35,13 +34,12 @@ func ApplyTerraformConfig() ([]byte, error) {
 				{"namespace", sdk.Raw("*context.namespace | string")},
 			}},
 		},
-		Spec: sdk.Obj{
-			{"description", "Apply terraform configuration in the step"},
-			{"alias", ""},
-			{"attributes", sdk.Obj{}},
-			{"category", "Terraform"},
-			{"params", sdk.Decl(sdk.Obj{
-				{"source", sdk.CueType(`close({
+		Description: "Apply terraform configuration in the step",
+		Alias:       "",
+		Attributes:  sdk.Obj{},
+		Category:    "Terraform",
+		Params: sdk.Decl(sdk.Obj{
+			{"source", sdk.CueType(`close({
 	// +usage=directly specify the hcl of the terraform configuration
 	hcl: string
 }) | close({
@@ -50,29 +48,29 @@ func ApplyTerraformConfig() ([]byte, error) {
 	// +usage=specify the path of the terraform configuration
 	path?: string
 })`).Describe("specify the source of the terraform configuration")},
-				{"deleteResource", sdk.Bool().Describe("whether to delete resource").Default(true)},
-				{"variable", sdk.CueType("{...}").Describe("the variable in the configuration")},
-				{"writeConnectionSecretToRef", sdk.CueType("#NamespacedRef").Describe("this specifies the namespace and name of a secret to which any connection details for this managed resource should be written.").Optional()},
-				{"providerRef", sdk.CueType("#NamespacedRef").Describe("providerRef specifies the reference to Provider").Optional()},
-				{"region", sdk.String().Describe("region is cloud provider's region. It will override the region in the region field of providerRef").Optional()},
-				{"jobEnv", sdk.CueType("{...}").Describe("the envs for job").Optional()},
-				{"forceDelete", sdk.Bool().Describe("forceDelete will force delete Configuration no matter which state it is or whether it has provisioned some resources").Default(false)},
-			})},
-			{"run", sdk.Obj{
-				{sdk.If(sdk.And(sdk.Not(sdk.P("source").Get("hcl").IsSet()), sdk.Not(sdk.P("source").Get("remote").IsSet()))), sdk.Obj{
-					{"validateParams", sdk.Call(sdk.BuiltinFail, sdk.BuiltinFailParams{
-						Message: sdk.V[string]("source is required: set source.hcl, or source.remote with an optional source.path"),
-					})},
-				}},
-				{"apply", sdk.Call(sdk.KubeApply, sdk.KubeApplyParams{
-					Value: sdk.As[map[string]any](sdk.Obj{
-						{"apiVersion", "terraform.core.oam.dev/v1beta2"},
-						{"kind", "Configuration"},
-						{"metadata", sdk.Obj{
-							{"name", sdk.Raw("\"\\(context.name)-\\(context.stepName)\"")},
-							{"namespace", ctx.Get("namespace")},
-						}},
-						{"spec", sdk.Raw(`{
+			{"deleteResource", sdk.Bool().Describe("whether to delete resource").Default(true)},
+			{"variable", sdk.CueType("{...}").Describe("the variable in the configuration")},
+			{"writeConnectionSecretToRef", sdk.CueType("#NamespacedRef").Describe("this specifies the namespace and name of a secret to which any connection details for this managed resource should be written.").Optional()},
+			{"providerRef", sdk.CueType("#NamespacedRef").Describe("providerRef specifies the reference to Provider").Optional()},
+			{"region", sdk.String().Describe("region is cloud provider's region. It will override the region in the region field of providerRef").Optional()},
+			{"jobEnv", sdk.CueType("{...}").Describe("the envs for job").Optional()},
+			{"forceDelete", sdk.Bool().Describe("forceDelete will force delete Configuration no matter which state it is or whether it has provisioned some resources").Default(false)},
+		}),
+		Run: sdk.Obj{
+			{sdk.If(sdk.And(sdk.Not(sdk.P("source").Get("hcl").IsSet()), sdk.Not(sdk.P("source").Get("remote").IsSet()))), sdk.Obj{
+				{"validateParams", sdk.Call(sdk.BuiltinFail, sdk.BuiltinFailParams{
+					Message: sdk.V[string]("source is required: set source.hcl, or source.remote with an optional source.path"),
+				})},
+			}},
+			{"apply", sdk.Call(sdk.KubeApply, sdk.KubeApplyParams{
+				Value: sdk.As[map[string]any](sdk.Obj{
+					{"apiVersion", "terraform.core.oam.dev/v1beta2"},
+					{"kind", "Configuration"},
+					{"metadata", sdk.Obj{
+						{"name", sdk.Raw("\"\\(context.name)-\\(context.stepName)\"")},
+						{"namespace", ctx.Get("namespace")},
+					}},
+					{"spec", sdk.Raw(`{
 	deleteResource: params.deleteResource.value
 	variable:       params.variable.value
 	forceDelete:    params.forceDelete.value
@@ -83,16 +81,15 @@ func ApplyTerraformConfig() ([]byte, error) {
 		(f): params[f].value
 	}
 }`)},
-					}),
-				})},
-				{"check", sdk.All(sdk.Raw("builtin.#ConditionalWait"), sdk.Obj{
-					{sdk.Clause("if apply.$returns.value.status != _|_ if apply.$returns.value.status.apply != _|_"), sdk.Obj{
-						{"$params", sdk.Obj{
-							{"continue", sdk.Eq(sdk.Raw("apply.$returns.value.status.apply.state"), "Available")},
-						}},
+				}),
+			})},
+			{"check", sdk.All(sdk.Raw("builtin.#ConditionalWait"), sdk.Obj{
+				{sdk.Clause("if apply.$returns.value.status != _|_ if apply.$returns.value.status.apply != _|_"), sdk.Obj{
+					{"$params", sdk.Obj{
+						{"continue", sdk.Eq(sdk.Raw("apply.$returns.value.status.apply.state"), "Available")},
 					}},
-				})},
-			}},
+				}},
+			})},
 		},
-	})
+	}.Publish()
 }

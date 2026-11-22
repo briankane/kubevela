@@ -2,6 +2,7 @@
 // does not occur fails the build.
 import { Deployment } from "../ts/k8s";
 import { kube, builtin } from "../ts/providers";
+import { defineComponent } from "../ts/roles";
 import { params, t, step } from "../ts/typed";
 
 const p = params({ image: t.string(), replicas: t.int().default(1) });
@@ -34,4 +35,10 @@ step({
     // @ts-expect-error kube.Apply needs the resource to apply
     task("bare", kube.Apply, { cluster: "local" });
   },
+});
+
+defineComponent({
+  name: "c",
+  // @ts-expect-error a component has no patch
+  patch: {},
 });

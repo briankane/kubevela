@@ -4,23 +4,20 @@ use vela_definitions::providers::*;
 
 /// print_message_in_status publishes print-message-in-status.
 pub fn print_message_in_status() -> String {
-	Def {
-		kind: "workflow-step",
+	WorkflowStepDefinition {
 		name: "print-message-in-status",
 		imports: vec!["vela/builtin"],
-		spec: obj! {
-			"description" => "print message in workflow step status",
-			"category" => "Process Control",
-			"params" => decl(obj! {
-				"message" => t::string(),
+		description: "print message in workflow step status".into(),
+		category: "Process Control".into(),
+		params: decl(obj! {
+			"message" => t::string(),
+		}).into(),
+		run: obj! {
+			"msg" => call(BUILTIN_MESSAGE, BuiltinMessageParams {
+				message: p("message").into(),
+				..Default::default()
 			}),
-			"run" => obj! {
-				"msg" => call(BUILTIN_MESSAGE, BuiltinMessageParams {
-					message: p("message").into(),
-					..Default::default()
-				}),
-			},
-		},
+		}.into(),
 		..Default::default()
 	}
 	.publish()

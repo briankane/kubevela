@@ -5,8 +5,7 @@ import io.kubevela.definitions.*
 import io.kubevela.definitions.providers.*
 
 /** notification publishes notification. */
-fun notification(): String = define(
-	kind = "workflow-step",
+fun notification(): String = defineWorkflowStep(
 	name = "notification",
 	imports = listOf("encoding/base64", "encoding/json", "vela/email", "vela/http", "vela/kube", "vela/util"),
 	helpers = obj(
@@ -120,11 +119,10 @@ fun notification(): String = define(
 }]"""),
 		),
 	),
-	spec = obj(
-		"description" to "Send notifications to Email, DingTalk, Slack, Lark or webhook in your workflow.",
-		"category" to "External Integration",
-		"params" to decl(obj(
-			"lark" to t.cue("""{
+	description = "Send notifications to Email, DingTalk, Slack, Lark or webhook in your workflow.",
+	category = "External Integration",
+	params = decl(obj(
+		"lark" to t.cue("""{
 	// +usage=Specify the the lark url, you can either sepcify it in value or use secretRef
 	url: #NotifyURL
 	// +usage=Specify the message that you want to sent, refer to [Lark messaging](https://open.feishu.cn/document/ukTMukTMukTM/ucTM5YjL3ETO24yNxkjN#8b0f2a1b).
@@ -135,7 +133,7 @@ fun notification(): String = define(
 		content: string
 	}
 }""").describe("Please fulfill its url and message if you want to send Lark messages").optional(),
-			"dingding" to t.cue("""{
+		"dingding" to t.cue("""{
 	// +usage=Specify the the dingding url, you can either sepcify it in value or use secretRef
 	url: #NotifyURL
 	// +usage=Specify the message that you want to sent, refer to [dingtalk messaging](https://developers.dingtalk.com/document/robots/custom-robot-access/title-72m-8ag-pqw)
@@ -179,7 +177,7 @@ fun notification(): String = define(
 		})
 	}
 }""").describe("Please fulfill its url and message if you want to send DingTalk messages").optional(),
-			"slack" to t.cue("""{
+		"slack" to t.cue("""{
 	// +usage=Specify the the slack url, you can either sepcify it in value or use secretRef
 	url: #NotifyURL
 	// +usage=Specify the message that you want to sent, refer to [slack messaging](https://api.slack.com/reference/messaging/payload)
@@ -196,7 +194,7 @@ fun notification(): String = define(
 		mrkdwn?: *true | bool
 	}
 }""").describe("Please fulfill its url and message if you want to send Slack messages").optional(),
-			"email" to t.cue("""{
+		"email" to t.cue("""{
 	// +usage=Specify the email info that you want to send from
 	from: {
 		// +usage=Specify the email address that you want to send from
@@ -225,66 +223,65 @@ fun notification(): String = define(
 		body: string
 	}
 }""").describe("Please fulfill its from, to and content if you want to send email").optional(),
-			"timeout" to t.cue("#Duration").describe("The timeout of HTTP notifications (Go duration string, e.g. \"30s\", \"2m\", \"500ms\"). Defaults to 3s when omitted; must be greater than 0 and at most the controller's maximum, 60s by default. Invalid values fail when the step runs.").optional(),
-		)),
-		"run" to obj(
-			Let("opts") to obj(
-				If(p("timeout").isSet()) to obj(
-					"timeout" to p("timeout"),
-				),
+		"timeout" to t.cue("#Duration").describe("The timeout of HTTP notifications (Go duration string, e.g. \"30s\", \"2m\", \"500ms\"). Defaults to 3s when omitted; must be greater than 0 and at most the controller's maximum, 60s by default. Invalid values fail when the step runs.").optional(),
+	)),
+	run = obj(
+		Let("opts") to obj(
+			If(p("timeout").isSet()) to obj(
+				"timeout" to p("timeout"),
 			),
-			"ding" to cue("""{
+		),
+		"ding" to cue("""{
 	if params.dingding.value != _|_ {
 		#PostJSONTo & {#url: params.dingding.value.url, #request: body: json.Marshal(params.dingding.value.message), #opts: opts}
 	}
 }"""),
-			"lark" to cue("""{
+		"lark" to cue("""{
 	if params.lark.value != _|_ {
 		#PostJSONTo & {#url: params.lark.value.url, #request: body: json.Marshal(params.lark.value.message), #opts: opts}
 	}
 }"""),
-			"slack" to cue("""{
+		"slack" to cue("""{
 	if params.slack.value != _|_ {
 		#PostJSONTo & {#url: params.slack.value.url, #request: body: json.Marshal(params.slack.value.message), #opts: opts}
 	}
 }"""),
-			"email0" to obj(
-				If(p("email").isSet()) to obj(
-					Let("e") to p("email"),
-					Let("pw") to cue("e.from.password"),
-					Let("mail") to obj(
-						"from" to obj(
-							"address" to cue("e.from.address"),
-							If(cue("e.from.alias").isSet()) to obj(
-								"alias" to cue("e.from.alias"),
-							),
-							"host" to cue("e.from.host"),
-							"port" to cue("e.from.port"),
+		"email0" to obj(
+			If(p("email").isSet()) to obj(
+				Let("e") to p("email"),
+				Let("pw") to cue("e.from.password"),
+				Let("mail") to obj(
+					"from" to obj(
+						"address" to cue("e.from.address"),
+						If(cue("e.from.alias").isSet()) to obj(
+							"alias" to cue("e.from.alias"),
 						),
-						"to" to cue("e.to"),
-						"content" to cue("e.content"),
+						"host" to cue("e.from.host"),
+						"port" to cue("e.from.port"),
 					),
-					If(cue("pw.value").isSet()) to obj(
-						"send" to all(cue("email.#SendEmail"), obj(
-							"\$params" to all(cue("mail"), obj(
-								"from" to obj(
-									"password" to cue("pw.value"),
-								),
-							)),
+					"to" to cue("e.to"),
+					"content" to cue("e.content"),
+				),
+				If(cue("pw.value").isSet()) to obj(
+					"send" to all(cue("email.#SendEmail"), obj(
+						"\$params" to all(cue("mail"), obj(
+							"from" to obj(
+								"password" to cue("pw.value"),
+							),
 						)),
-					),
-					If(and(cue("pw.secretRef").isSet(), not(cue("pw.value").isSet()))) to obj(
-						"secret" to all(cue("#SecretString"), obj(
-							"#ref" to cue("pw.secretRef"),
+					)),
+				),
+				If(and(cue("pw.secretRef").isSet(), not(cue("pw.value").isSet()))) to obj(
+					"secret" to all(cue("#SecretString"), obj(
+						"#ref" to cue("pw.secretRef"),
+					)),
+					"send" to all(cue("email.#SendEmail"), obj(
+						"\$params" to all(cue("mail"), obj(
+							"from" to obj(
+								"password" to cue("secret.str"),
+							),
 						)),
-						"send" to all(cue("email.#SendEmail"), obj(
-							"\$params" to all(cue("mail"), obj(
-								"from" to obj(
-									"password" to cue("secret.str"),
-								),
-							)),
-						)),
-					),
+					)),
 				),
 			),
 		),

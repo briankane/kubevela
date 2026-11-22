@@ -24,8 +24,7 @@ import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 func Sidecar() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
-	return sdk.Define(sdk.Def{
-		Kind: "trait",
+	return sdk.TraitDefinition{
 		Name: "sidecar",
 		Helpers: sdk.Obj{
 			// A trait patching the pod template of the common pod-owning workloads, which
@@ -133,42 +132,9 @@ func Sidecar() ([]byte, error) {
 				{"failureThreshold", sdk.Raw("*3 | int")},
 			}},
 		},
-		Spec: sdk.All(sdk.Raw("AddsContainer"), sdk.Obj{
+		With: []any{sdk.Raw("AddsContainer")},
+		More: sdk.Obj{
 			{"#kind", "sidecar"},
-			{"description", "Inject a sidecar container to K8s pod for your workload which follows the pod spec in path 'spec.template'."},
-			{"params", sdk.Decl(sdk.Obj{
-				{"cmd", sdk.RawParam(`{
-	description: "Specify the commands run in the sidecar"
-}`)},
-				{"args", sdk.RawParam(`{
-	description: "Specify the args in the sidecar"
-}`)},
-				{"env", sdk.CueType(`[...{
-	valueFrom?: {
-		// +usage=Specify the field reference for env
-		fieldRef?: {
-			// +usage=Specify the field path for env
-			fieldPath: string
-		}
-	}
-}]`).Describe("Specify the env in the sidecar").Optional()},
-				{"volumes", sdk.CueType(`[...{
-	name: string
-	path: string
-}]`).Describe("Specify the shared volume path").Optional()},
-				{"livenessProbe", sdk.CueType("#HealthProbe").Describe("Instructions for assessing whether the container is alive.").Optional()},
-				{"readinessProbe", sdk.CueType("#HealthProbe").Describe("Instructions for assessing whether the container is in a suitable state to serve traffic.").Optional()},
-				{"ports", sdk.CueType(`[...{
-	// +usage=The port that the container exposes
-	containerPort: int & >0 & <=65535
-	// +usage=The protocol for the port
-	protocol: *"TCP" | "UDP" | "SCTP"
-	// +usage=The name for the port
-	name?: string
-	// +usage=The host port to map to the container port
-	hostPort?: int & >0 & <=65535
-}]`).Describe("Specify the ports of the sidecar container").Optional()},
-			})},
 			{"#container", sdk.Obj{
 				{sdk.If(sdk.P("volumes").IsSet()), sdk.Obj{
 					{"volumeMounts", sdk.Arr{
@@ -188,18 +154,52 @@ func Sidecar() ([]byte, error) {
 					{"ports", sdk.P("ports")},
 				}},
 			}},
-			{"patch", sdk.Obj{
-				{sdk.Doc("spec"), "+patchKey=name"},
-				{"spec", sdk.Obj{
-					{"template", sdk.Obj{
-						{"spec", sdk.Obj{
-							{"containers", sdk.Arr{
-								sdk.Raw("#container"),
-							}},
+		},
+		Description: "Inject a sidecar container to K8s pod for your workload which follows the pod spec in path 'spec.template'.",
+		Params: sdk.Decl(sdk.Obj{
+			{"cmd", sdk.RawParam(`{
+	description: "Specify the commands run in the sidecar"
+}`)},
+			{"args", sdk.RawParam(`{
+	description: "Specify the args in the sidecar"
+}`)},
+			{"env", sdk.CueType(`[...{
+	valueFrom?: {
+		// +usage=Specify the field reference for env
+		fieldRef?: {
+			// +usage=Specify the field path for env
+			fieldPath: string
+		}
+	}
+}]`).Describe("Specify the env in the sidecar").Optional()},
+			{"volumes", sdk.CueType(`[...{
+	name: string
+	path: string
+}]`).Describe("Specify the shared volume path").Optional()},
+			{"livenessProbe", sdk.CueType("#HealthProbe").Describe("Instructions for assessing whether the container is alive.").Optional()},
+			{"readinessProbe", sdk.CueType("#HealthProbe").Describe("Instructions for assessing whether the container is in a suitable state to serve traffic.").Optional()},
+			{"ports", sdk.CueType(`[...{
+	// +usage=The port that the container exposes
+	containerPort: int & >0 & <=65535
+	// +usage=The protocol for the port
+	protocol: *"TCP" | "UDP" | "SCTP"
+	// +usage=The name for the port
+	name?: string
+	// +usage=The host port to map to the container port
+	hostPort?: int & >0 & <=65535
+}]`).Describe("Specify the ports of the sidecar container").Optional()},
+		}),
+		Patch: sdk.Obj{
+			{sdk.Doc("spec"), "+patchKey=name"},
+			{"spec", sdk.Obj{
+				{"template", sdk.Obj{
+					{"spec", sdk.Obj{
+						{"containers", sdk.Arr{
+							sdk.Raw("#container"),
 						}},
 					}},
 				}},
 			}},
-		}),
-	})
+		},
+	}.Publish()
 }

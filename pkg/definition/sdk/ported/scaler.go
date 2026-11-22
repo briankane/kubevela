@@ -24,25 +24,24 @@ import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 func Scaler() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
-	return sdk.Define(sdk.Def{
-		Kind: "trait",
+	return sdk.TraitDefinition{
 		Name: "scaler",
-		Spec: sdk.Obj{
-			{"description", "Manually scale K8s pod for your workload which follows the pod spec in path 'spec.template'."},
-			{"podDisruptive", false},
-			{"appliesTo", sdk.Arr{
-				"deployments.apps",
-				"statefulsets.apps",
-			}},
-			{"params", sdk.Decl(sdk.Obj{
-				{"replicas", sdk.Int().Describe("Specify the number of workload").Default(1)},
-			})},
+		More: sdk.Obj{
 			{sdk.Doc("patch"), "+patchStrategy=retainKeys"},
-			{"patch", sdk.Obj{
-				{"spec", sdk.Obj{
-					{"replicas", sdk.P("replicas")},
-				}},
+		},
+		Description:   "Manually scale K8s pod for your workload which follows the pod spec in path 'spec.template'.",
+		PodDisruptive: false,
+		AppliesTo: sdk.Arr{
+			"deployments.apps",
+			"statefulsets.apps",
+		},
+		Params: sdk.Decl(sdk.Obj{
+			{"replicas", sdk.Int().Describe("Specify the number of workload").Default(1)},
+		}),
+		Patch: sdk.Obj{
+			{"spec", sdk.Obj{
+				{"replicas", sdk.P("replicas")},
 			}},
 		},
-	})
+	}.Publish()
 }

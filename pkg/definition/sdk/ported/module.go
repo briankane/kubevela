@@ -24,8 +24,7 @@ import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 func Module() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
-	return sdk.Define(sdk.Def{
-		Kind:    "component",
+	return sdk.ComponentDefinition{
 		Name:    "module",
 		Imports: []string{"vela/module"},
 		Helpers: sdk.Obj{
@@ -70,15 +69,8 @@ func Module() ([]byte, error) {
 				{"status", sdk.Raw("#OwnedAppStatus")},
 			})},
 		},
-		Spec: sdk.All(sdk.Raw("Registry"), sdk.Obj{
-			{"description", "Install a module: fetch it and render its owned Application"},
-			{"params", sdk.Decl(sdk.Obj{
-				{"module", sdk.String().Describe("Module name; defaults to the component name.").DefaultCue("context.name")},
-				{"registry", sdk.String().Describe("Registry name; empty means the configured default.").Default("")},
-				{"version", sdk.String().Describe("Module package version (the OCI/ECR tag vela module publish writes from\n_module.cue's version field). Empty means the latest published version.\nThis is not the API line (apiVersion v1/v2), which is unaffected.").Default("")},
-				{"placement", sdk.CueType("#Placement").Describe("Where objects marked runtime are installed. Unmarked objects and\ndefinitions stay on the hub. Set clusters or clusterLabelSelector.").Optional()},
-				{"namespace", sdk.CueType("_").Optional().Removed("namespace is no longer accepted: a module's definitions install into the namespace of the Application that installs it")},
-			})},
+		With: []any{sdk.Raw("Registry")},
+		More: sdk.Obj{
 			// The definitions install into the namespace of the Application installing
 			// the module. An owned addon Application lives in vela-system, so it carries
 			// the installing namespace in an annotation, honoured only there.
@@ -96,9 +88,17 @@ func Module() ([]byte, error) {
 					}},
 				}},
 			})},
-			{"workload", sdk.Obj{
-				{"resource", sdk.Raw("_render.$returns.application")},
-			}},
+		},
+		Description: "Install a module: fetch it and render its owned Application",
+		Params: sdk.Decl(sdk.Obj{
+			{"module", sdk.String().Describe("Module name; defaults to the component name.").DefaultCue("context.name")},
+			{"registry", sdk.String().Describe("Registry name; empty means the configured default.").Default("")},
+			{"version", sdk.String().Describe("Module package version (the OCI/ECR tag vela module publish writes from\n_module.cue's version field). Empty means the latest published version.\nThis is not the API line (apiVersion v1/v2), which is unaffected.").Default("")},
+			{"placement", sdk.CueType("#Placement").Describe("Where objects marked runtime are installed. Unmarked objects and\ndefinitions stay on the hub. Set clusters or clusterLabelSelector.").Optional()},
+			{"namespace", sdk.CueType("_").Optional().Removed("namespace is no longer accepted: a module's definitions install into the namespace of the Application that installs it")},
 		}),
-	})
+		Workload: sdk.Obj{
+			{"resource", sdk.Raw("_render.$returns.application")},
+		},
+	}.Publish()
 }

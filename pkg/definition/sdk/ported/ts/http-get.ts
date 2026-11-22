@@ -1,11 +1,11 @@
 // http-get, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, define, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
+import { defineSource } from "../../ts/roles";
 
 const p = paramRefs();
 const ctx = context();
 
-console.log(define({
-	kind: "source",
+console.log(defineSource({
 	name: "http-get",
 	imports: ["encoding/json", "encoding/yaml", "strings", "vela/http"],
 	helpers: {
@@ -21,36 +21,34 @@ console.log(define({
 ][0]`),
 		},
 	},
-	spec: {
-		description: "GETs a URL. The response is parsed when Content-Type says JSON or YAML; a non-2xx fails the source rather than becoming its value.",
-		schema: {
-			content: cue("_"),
-			statusCode: cue("int"),
-		},
-		storage: {
-			storageTTL: "5m",
-			onStaleFailure: "use-stale",
-		},
-		params: decl({
-			"url": t.string().describe("The URL to GET"),
+	description: "GETs a URL. The response is parsed when Content-Type says JSON or YAML; a non-2xx fails the source rather than becoming its value.",
+	schema: {
+		content: cue("_"),
+		statusCode: cue("int"),
+	},
+	storage: {
+		storageTTL: "5m",
+		onStaleFailure: "use-stale",
+	},
+	params: decl({
+		"url": t.string().describe("The URL to GET"),
+	}),
+	run: {
+		_res: all(cue("http.#Get"), {
+			$params: {
+				url: p.url,
+			},
 		}),
-		run: {
-			_res: all(cue("http.#Get"), {
-				$params: {
-					url: p.url,
-				},
-			}),
-			_status: cue("_res.$returns.statusCode"),
-			errs: cue("[if _status \u003c 200 || _status \u003e 299 {\"GET \\(params.url.value) returned \\(_status)\"}]"),
-			_contentType: cue("*strings.ToLower(_res.$returns.header[\"Content-Type\"][0]) | \"\""),
-			output: {
-				statusCode: cue("_status"),
-				content: cue(String.raw`(#Decoded & {
+		_status: cue("_res.$returns.statusCode"),
+		errs: cue("[if _status \u003c 200 || _status \u003e 299 {\"GET \\(params.url.value) returned \\(_status)\"}]"),
+		_contentType: cue("*strings.ToLower(_res.$returns.header[\"Content-Type\"][0]) | \"\""),
+		output: {
+			statusCode: cue("_status"),
+			content: cue(String.raw`(#Decoded & {
 	#text: *_res.$returns.body | ""
 	#json: strings.Contains(_contentType, "json")
 	#yaml: strings.Contains(_contentType, "yaml") || strings.Contains(_contentType, "yml")
 }).out`),
-			},
 		},
 	},
 }));

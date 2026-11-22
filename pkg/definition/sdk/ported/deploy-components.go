@@ -24,8 +24,7 @@ import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 func DeployComponents() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
-	return sdk.Define(sdk.Def{
-		Kind:    "workflow-step",
+	return sdk.WorkflowStepDefinition{
 		Name:    "deploy-components",
 		Imports: []string{"list", "strings", "vela/builtin", "vela/multicluster", "vela/oam"},
 		Helpers: sdk.Obj{
@@ -35,28 +34,28 @@ func DeployComponents() ([]byte, error) {
 				{"scope", "Application"},
 			})},
 		},
-		Spec: sdk.All(sdk.Raw("DeliveryStep"), sdk.Obj{
-			{"description", "Deploy each component to the cluster(s) resolved from its own topology policies. Applies are executed sequentially, one at a time -- unlike \"deploy\", there is no parallelism setting to configure."},
-			{"params", sdk.Decl(sdk.Obj{
-				{"components", sdk.CueType(`[...{
+		With:        []any{sdk.Raw("DeliveryStep")},
+		Description: "Deploy each component to the cluster(s) resolved from its own topology policies. Applies are executed sequentially, one at a time -- unlike \"deploy\", there is no parallelism setting to configure.",
+		Params: sdk.Decl(sdk.Obj{
+			{"components", sdk.CueType(`[...{
 	// +usage=the name of the component in the application to apply
 	name: string
 	// +usage=names of topology policies (declared at the Application level) used to resolve this component's target cluster(s)
 	policies: [...string]
 }]`).Describe("Per-component mapping of which topology policies determine its target cluster(s)")},
-			})},
-			{"run", sdk.Obj{
-				{"components", sdk.Raw("oam.#LoadComponets")},
-				// Iterating (not an indexed lookup) avoids evaluating before "components" resolves.
-				{"_loadedNames", sdk.Raw("[for name, _ in components.$returns.value {name}]")},
-				{"_missingComponents", sdk.Raw("[for entry in params.components.value if !list.Contains(_loadedNames, entry.name) {entry.name}]")},
-				{sdk.If(sdk.Raw("len(_missingComponents) > 0")), sdk.Obj{
-					{"validateComponents", sdk.Call(sdk.BuiltinFail, sdk.BuiltinFailParams{
-						Message: sdk.As[string](sdk.Raw("\"component(s) not found in application: \\(strings.Join(_missingComponents, \", \"))\"")),
-					})},
-				}},
-				{sdk.If(sdk.Eq(sdk.Raw("len(_missingComponents)"), 0)), sdk.Obj{
-					{"deploy", sdk.Raw(`{
+		}),
+		Run: sdk.Obj{
+			{"components", sdk.Raw("oam.#LoadComponets")},
+			// Iterating (not an indexed lookup) avoids evaluating before "components" resolves.
+			{"_loadedNames", sdk.Raw("[for name, _ in components.$returns.value {name}]")},
+			{"_missingComponents", sdk.Raw("[for entry in params.components.value if !list.Contains(_loadedNames, entry.name) {entry.name}]")},
+			{sdk.If(sdk.Raw("len(_missingComponents) > 0")), sdk.Obj{
+				{"validateComponents", sdk.Call(sdk.BuiltinFail, sdk.BuiltinFailParams{
+					Message: sdk.As[string](sdk.Raw("\"component(s) not found in application: \\(strings.Join(_missingComponents, \", \"))\"")),
+				})},
+			}},
+			{sdk.If(sdk.Eq(sdk.Raw("len(_missingComponents)"), 0)), sdk.Obj{
+				{"deploy", sdk.Raw(`{
 	// "comp", not "value": "value" would shadow the $params.value field below.
 	for name, comp in components.$returns.value {
 		for entry in params.components.value if entry.name == name {
@@ -79,8 +78,7 @@ func DeployComponents() ([]byte, error) {
 		}
 	}
 }`)},
-				}},
 			}},
-		}),
-	})
+		},
+	}.Publish()
 }

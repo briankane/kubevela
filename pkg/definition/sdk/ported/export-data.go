@@ -24,51 +24,49 @@ import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 func ExportData() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
-	return sdk.Define(sdk.Def{
-		Kind:    "workflow-step",
-		Name:    "export-data",
-		Imports: []string{"vela/kube", "vela/op"},
-		Spec: sdk.Obj{
-			{"description", "Export data to clusters specified by topology."},
-			{"category", "Application Delivery"},
-			{"scope", "Application"},
-			{"params", sdk.Decl(sdk.Obj{
-				{"name", sdk.String().Describe("Specify the name of the export destination").Optional()},
-				{"namespace", sdk.String().Describe("Specify the namespace of the export destination").Optional()},
-				{"kind", sdk.Enum("ConfigMap", "Secret").Describe("Specify the kind of the export destination").Default("ConfigMap")},
-				{"data", sdk.CueType("{}").Describe("Specify the data to export")},
-				{"topology", sdk.String().Describe("Specify the topology to export").Optional()},
-			})},
-			{"run", sdk.Obj{
-				{"object", sdk.Obj{
-					{"apiVersion", "v1"},
-					{"kind", sdk.P("kind")},
-					{"metadata", sdk.Obj{
-						{"namespace", sdk.Raw("*context.namespace | string")},
-						{"name", sdk.Raw("*context.name | string")},
-						{sdk.If(sdk.P("name").IsSet()), sdk.Obj{
-							{"name", sdk.P("name")},
-						}},
-						{sdk.If(sdk.P("namespace").IsSet()), sdk.Obj{
-							{"namespace", sdk.P("namespace")},
-						}},
+	return sdk.WorkflowStepDefinition{
+		Name:        "export-data",
+		Imports:     []string{"vela/kube", "vela/op"},
+		Description: "Export data to clusters specified by topology.",
+		Category:    "Application Delivery",
+		Scope:       "Application",
+		Params: sdk.Decl(sdk.Obj{
+			{"name", sdk.String().Describe("Specify the name of the export destination").Optional()},
+			{"namespace", sdk.String().Describe("Specify the namespace of the export destination").Optional()},
+			{"kind", sdk.Enum("ConfigMap", "Secret").Describe("Specify the kind of the export destination").Default("ConfigMap")},
+			{"data", sdk.CueType("{}").Describe("Specify the data to export")},
+			{"topology", sdk.String().Describe("Specify the topology to export").Optional()},
+		}),
+		Run: sdk.Obj{
+			{"object", sdk.Obj{
+				{"apiVersion", "v1"},
+				{"kind", sdk.P("kind")},
+				{"metadata", sdk.Obj{
+					{"namespace", sdk.Raw("*context.namespace | string")},
+					{"name", sdk.Raw("*context.name | string")},
+					{sdk.If(sdk.P("name").IsSet()), sdk.Obj{
+						{"name", sdk.P("name")},
 					}},
-					{sdk.If(sdk.Eq(sdk.P("kind"), "ConfigMap")), sdk.Obj{
-						{"data", sdk.P("data")},
-					}},
-					{sdk.If(sdk.Eq(sdk.P("kind"), "Secret")), sdk.Obj{
-						{"stringData", sdk.P("data")},
+					{sdk.If(sdk.P("namespace").IsSet()), sdk.Obj{
+						{"namespace", sdk.P("namespace")},
 					}},
 				}},
-				{"getPlacements", sdk.All(sdk.Raw("op.#GetPlacementsFromTopologyPolicies"), sdk.Obj{
-					{"policies", sdk.Raw("*[] | [...string]")},
-					{sdk.If(sdk.P("topology").IsSet()), sdk.Obj{
-						{"policies", sdk.Arr{
-							sdk.P("topology"),
-						}},
+				{sdk.If(sdk.Eq(sdk.P("kind"), "ConfigMap")), sdk.Obj{
+					{"data", sdk.P("data")},
+				}},
+				{sdk.If(sdk.Eq(sdk.P("kind"), "Secret")), sdk.Obj{
+					{"stringData", sdk.P("data")},
+				}},
+			}},
+			{"getPlacements", sdk.All(sdk.Raw("op.#GetPlacementsFromTopologyPolicies"), sdk.Obj{
+				{"policies", sdk.Raw("*[] | [...string]")},
+				{sdk.If(sdk.P("topology").IsSet()), sdk.Obj{
+					{"policies", sdk.Arr{
+						sdk.P("topology"),
 					}},
-				})},
-				{"apply", sdk.Raw(`{
+				}},
+			})},
+			{"apply", sdk.Raw(`{
 	for p in getPlacements.placements {
 		(p.cluster): kube.#Apply & {
 			$params: {
@@ -78,7 +76,6 @@ func ExportData() ([]byte, error) {
 		}
 	}
 }`)},
-			}},
 		},
-	})
+	}.Publish()
 }

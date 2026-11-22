@@ -1,11 +1,11 @@
 // addon, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, define, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
+import { defineComponent } from "../../ts/roles";
 
 const p = paramRefs();
 const ctx = context();
 
-console.log(define({
-	kind: "component",
+console.log(defineComponent({
 	name: "addon",
 	imports: ["vela/addon"],
 	helpers: {
@@ -50,16 +50,8 @@ console.log(define({
 			status: cue("#OwnedAppStatus"),
 		}),
 	},
-	spec: all(cue("Registry"), {
-		description: "Install an addon as a component; the addon's Application is tracked by this Application.",
-		params: decl({
-			"addon": t.string().describe("Addon name; defaults to the component name.").default(cue("context.name")),
-			"version": t.string().describe("Exact version; empty means latest stable version.").default(""),
-			"registry": t.string().describe("Registry name; empty means the configured default.").default(""),
-			"properties": t.cue("{...}").describe("The addon's own parameters, passed through to its templates.\nAn open struct (defaults to empty) so any addon-specific parameters\nare accepted; kept as a plain struct (not a \"*{} | {...}\" union) so\nthe SDK generator produces valid code."),
-			"skipVersionValidation": t.bool().describe("Skip the addon's vela/kubernetes SystemRequirements check (mirrors the\nimperative skipVersionValidate escape hatch). Defaults to enforcing it.").default(false),
-			"placement": t.cue("#Placement").describe("Where the addon installs, in the same form as a type: module\ncomponent's placement. Its imported modules follow it, keeping their\nhub objects on the hub. Set clusters or clusterLabelSelector. Refused\nfor an addon that defines its own topology policy or workflow.").optional(),
-		}),
+	with: [cue("Registry")],
+	more: {
 		_render: all(cue("addon.#Render"), {
 			$params: {
 				addon: p.addon,
@@ -75,8 +67,17 @@ console.log(define({
 				},
 			},
 		}),
-		workload: {
-			resource: cue("_render.$returns.application"),
-		},
+	},
+	description: "Install an addon as a component; the addon's Application is tracked by this Application.",
+	params: decl({
+		"addon": t.string().describe("Addon name; defaults to the component name.").default(cue("context.name")),
+		"version": t.string().describe("Exact version; empty means latest stable version.").default(""),
+		"registry": t.string().describe("Registry name; empty means the configured default.").default(""),
+		"properties": t.cue("{...}").describe("The addon's own parameters, passed through to its templates.\nAn open struct (defaults to empty) so any addon-specific parameters\nare accepted; kept as a plain struct (not a \"*{} | {...}\" union) so\nthe SDK generator produces valid code."),
+		"skipVersionValidation": t.bool().describe("Skip the addon's vela/kubernetes SystemRequirements check (mirrors the\nimperative skipVersionValidate escape hatch). Defaults to enforcing it.").default(false),
+		"placement": t.cue("#Placement").describe("Where the addon installs, in the same form as a type: module\ncomponent's placement. Its imported modules follow it, keeping their\nhub objects on the hub. Set clusters or clusterLabelSelector. Refused\nfor an addon that defines its own topology policy or workflow.").optional(),
 	}),
+	workload: {
+		resource: cue("_render.$returns.application"),
+	},
 }));

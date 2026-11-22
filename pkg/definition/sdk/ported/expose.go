@@ -24,21 +24,19 @@ import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 func Expose() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
-	return sdk.Define(sdk.Def{
-		Kind:    "trait",
-		Name:    "expose",
-		Imports: []string{"strconv", "strings"},
-		Spec: sdk.Obj{
-			{"description", "Expose port to enable web traffic for your component."},
-			{"podDisruptive", false},
-			{"stage", "PostDispatch"},
-			{"appliesTo", sdk.Arr{
-				"deployments.apps",
-				"statefulsets.apps",
-			}},
-			{"params", sdk.Decl(sdk.Obj{
-				{"port", sdk.ListOf(sdk.Int()).Describe("Deprecated, the old way to specify the exposion ports").Optional()},
-				{"ports", sdk.CueType(`[...{
+	return sdk.TraitDefinition{
+		Name:          "expose",
+		Imports:       []string{"strconv", "strings"},
+		Description:   "Expose port to enable web traffic for your component.",
+		PodDisruptive: false,
+		Stage:         "PostDispatch",
+		AppliesTo: sdk.Arr{
+			"deployments.apps",
+			"statefulsets.apps",
+		},
+		Params: sdk.Decl(sdk.Obj{
+			{"port", sdk.ListOf(sdk.Int()).Describe("Deprecated, the old way to specify the exposion ports").Optional()},
+			{"ports", sdk.CueType(`[...{
 	// +usage=Number of port to expose on the pod's IP address
 	port: int
 	// +usage=Name of the port
@@ -48,81 +46,80 @@ func Expose() ([]byte, error) {
 	// +usage=exposed node port. Only Valid when exposeType is NodePort
 	nodePort?: int
 }]`).Describe("Specify portsyou want customer traffic sent to").Optional()},
-				{"annotations", sdk.CueType(`{
+			{"annotations", sdk.CueType(`{
 	[string]: string
 }`).Describe("Specify the annotations of the exposed service")},
-				{"matchLabels", sdk.CueType(`{
+			{"matchLabels", sdk.CueType(`{
 	[string]: string
 }`).Optional()},
-				{"type", sdk.Enum("ClusterIP", "NodePort", "LoadBalancer", "ExternalName").Describe("Specify what kind of Service you want. options: \"ClusterIP\",\"NodePort\",\"LoadBalancer\",\"ExternalName\"").Default("ClusterIP")},
-			})},
-			{"outputs", sdk.Obj{
-				{"service", sdk.Obj{
-					{"resource", sdk.Obj{
-						{"apiVersion", "v1"},
-						{"kind", "Service"},
-						{"metadata", sdk.Obj{
-							{"name", ctx.Get("name")},
-							{"annotations", sdk.P("annotations")},
+			{"type", sdk.Enum("ClusterIP", "NodePort", "LoadBalancer", "ExternalName").Describe("Specify what kind of Service you want. options: \"ClusterIP\",\"NodePort\",\"LoadBalancer\",\"ExternalName\"").Default("ClusterIP")},
+		}),
+		Outputs: sdk.Obj{
+			{"service", sdk.Obj{
+				{"resource", sdk.Obj{
+					{"apiVersion", "v1"},
+					{"kind", "Service"},
+					{"metadata", sdk.Obj{
+						{"name", ctx.Get("name")},
+						{"annotations", sdk.P("annotations")},
+					}},
+					{"spec", sdk.Obj{
+						{sdk.If(sdk.Not(sdk.P("matchLabels").IsSet())), sdk.Obj{
+							{"selector", sdk.Obj{
+								{"app.oam.dev/component", ctx.Get("name")},
+							}},
 						}},
-						{"spec", sdk.Obj{
-							{sdk.If(sdk.Not(sdk.P("matchLabels").IsSet())), sdk.Obj{
-								{"selector", sdk.Obj{
-									{"app.oam.dev/component", ctx.Get("name")},
-								}},
-							}},
-							{sdk.If(sdk.P("matchLabels").IsSet()), sdk.Obj{
-								{"selector", sdk.P("matchLabels")},
-							}},
-							{sdk.Clause("if params.port.value != _|_ if params.ports.value == _|_"), sdk.Obj{
-								{"ports", sdk.Arr{
-									sdk.Each(sdk.For("p", sdk.P("port")), sdk.Obj{
-										{"name", sdk.Raw("\"port-\" + strconv.FormatInt(p, 10)")},
-										{"port", sdk.Raw("p")},
-										{"targetPort", sdk.Raw("p")},
-									}),
-								}},
-							}},
-							{sdk.If(sdk.P("ports").IsSet()), sdk.Obj{
-								{"ports", sdk.Arr{
-									sdk.Each(sdk.For("v", sdk.P("ports")), sdk.Obj{
-										{"port", sdk.Raw("v.port")},
-										{"targetPort", sdk.Raw("v.port")},
-										{sdk.If(sdk.Raw("v.name").IsSet()), sdk.Obj{
-											{"name", sdk.Raw("v.name")},
-										}},
-										{sdk.If(sdk.Not(sdk.Raw("v.name").IsSet())), sdk.Obj{
-											{"_name", sdk.Raw("\"port-\" + strconv.FormatInt(v.port, 10)")},
-											{"name", sdk.Raw("*_name | string")},
-											{sdk.If(sdk.Ne(sdk.Raw("v.protocol"), "TCP")), sdk.Obj{
-												{"name", sdk.Raw("_name + \"-\" + strings.ToLower(v.protocol)")},
-											}},
-										}},
-										{sdk.Clause("if v.nodePort != _|_ if params.type.value == \"NodePort\""), sdk.Obj{
-											{"nodePort", sdk.Raw("v.nodePort")},
-										}},
-										{sdk.If(sdk.Raw("v.protocol").IsSet()), sdk.Obj{
-											{"protocol", sdk.Raw("v.protocol")},
-										}},
-									}),
-								}},
-							}},
-							{"type", sdk.P("type")},
+						{sdk.If(sdk.P("matchLabels").IsSet()), sdk.Obj{
+							{"selector", sdk.P("matchLabels")},
 						}},
+						{sdk.Clause("if params.port.value != _|_ if params.ports.value == _|_"), sdk.Obj{
+							{"ports", sdk.Arr{
+								sdk.Each(sdk.For("p", sdk.P("port")), sdk.Obj{
+									{"name", sdk.Raw("\"port-\" + strconv.FormatInt(p, 10)")},
+									{"port", sdk.Raw("p")},
+									{"targetPort", sdk.Raw("p")},
+								}),
+							}},
+						}},
+						{sdk.If(sdk.P("ports").IsSet()), sdk.Obj{
+							{"ports", sdk.Arr{
+								sdk.Each(sdk.For("v", sdk.P("ports")), sdk.Obj{
+									{"port", sdk.Raw("v.port")},
+									{"targetPort", sdk.Raw("v.port")},
+									{sdk.If(sdk.Raw("v.name").IsSet()), sdk.Obj{
+										{"name", sdk.Raw("v.name")},
+									}},
+									{sdk.If(sdk.Not(sdk.Raw("v.name").IsSet())), sdk.Obj{
+										{"_name", sdk.Raw("\"port-\" + strconv.FormatInt(v.port, 10)")},
+										{"name", sdk.Raw("*_name | string")},
+										{sdk.If(sdk.Ne(sdk.Raw("v.protocol"), "TCP")), sdk.Obj{
+											{"name", sdk.Raw("_name + \"-\" + strings.ToLower(v.protocol)")},
+										}},
+									}},
+									{sdk.Clause("if v.nodePort != _|_ if params.type.value == \"NodePort\""), sdk.Obj{
+										{"nodePort", sdk.Raw("v.nodePort")},
+									}},
+									{sdk.If(sdk.Raw("v.protocol").IsSet()), sdk.Obj{
+										{"protocol", sdk.Raw("v.protocol")},
+									}},
+								}),
+							}},
+						}},
+						{"type", sdk.P("type")},
 					}},
 				}},
 			}},
-			{"status", sdk.Obj{
-				{sdk.Let("svc"), ctx.Get("outputs").Get("service")},
-				{sdk.Let("ip"), sdk.Raw("[if svc.status.loadBalancer.ingress[0].ip != _|_ {svc.status.loadBalancer.ingress[0].ip}, \"\"][0]")},
-				{"healthy", sdk.Or(sdk.Ne(sdk.Raw("svc.spec.type"), "LoadBalancer"), sdk.Ne(sdk.Raw("ip"), ""))},
-				{"message", sdk.Raw(`[
+		},
+		Status: sdk.Obj{
+			{sdk.Let("svc"), ctx.Get("outputs").Get("service")},
+			{sdk.Let("ip"), sdk.Raw("[if svc.status.loadBalancer.ingress[0].ip != _|_ {svc.status.loadBalancer.ingress[0].ip}, \"\"][0]")},
+			{"healthy", sdk.Or(sdk.Ne(sdk.Raw("svc.spec.type"), "LoadBalancer"), sdk.Ne(sdk.Raw("ip"), ""))},
+			{"message", sdk.Raw(`[
 	if svc.spec.type == "ClusterIP" {"ClusterIP: \(svc.spec.clusterIP)"},
 	if svc.spec.type == "LoadBalancer" && ip != "" {"ExternalIP: \(ip)"},
 	if svc.spec.type == "LoadBalancer" {"ExternalIP: Pending"},
 	"",
 ][0]`)},
-			}},
 		},
-	})
+	}.Publish()
 }

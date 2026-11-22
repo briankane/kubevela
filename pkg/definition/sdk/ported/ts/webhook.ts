@@ -1,12 +1,12 @@
 // webhook, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, define, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
+import { defineWorkflowStep } from "../../ts/roles";
 import { builtin, http, kube, util } from "../../ts/providers";
 
 const p = paramRefs();
 const ctx = context();
 
-console.log(define({
-	kind: "workflow-step",
+console.log(defineWorkflowStep({
 	name: "webhook",
 	imports: ["encoding/base64", "encoding/json", "vela/builtin", "vela/http", "vela/kube", "vela/util"],
 	helpers: {
@@ -72,53 +72,51 @@ console.log(define({
 			},
 		},
 	},
-	spec: {
-		description: "Send a POST request to the specified Webhook URL. If no request body is specified, the current Application body will be sent by default.",
-		category: "External Intergration",
-		params: decl({
-			"url": t.cue(String.raw`close({
+	description: "Send a POST request to the specified Webhook URL. If no request body is specified, the current Application body will be sent by default.",
+	category: "External Intergration",
+	params: decl({
+		"url": t.cue(String.raw`close({
 	value: string
 }) | close({
 	secretRef: #SecretRef
 })`).describe("Specify the webhook url"),
-			"data": t.cue("{...}").describe("Specify the data you want to send").optional(),
-			"timeout": rawParam("#RequestTimeout"),
-		}),
-		run: {
-			[If(and(not(p.url.value.isSet()), not(p.url.secretRef.isSet())))]: {
-				validateParams: call(builtin.Fail, {
-					message: "url is required: set url.value or url.secretRef",
-				}),
-			},
-			data: {
-				[If(not(p.data.isSet()))]: {
-					read: call(kube.Read, {
-						value: {
-							apiVersion: "core.oam.dev/v1beta1",
-							kind: "Application",
-							metadata: {
-								name: ctx.name,
-								namespace: ctx.namespace,
-							},
-						},
-					}),
-					value: cue("json.Marshal(read.$returns.value)"),
-				},
-				[If(p.data.isSet())]: {
-					value: cue("json.Marshal(params.data.value)"),
-				},
-			},
-			webhook: all(cue("#PostJSONTo"), {
-				"#url": p.url,
-				"#request": {
-					body: cue("data.value"),
-				},
-				"#opts": {
-					[If(p.timeout.isSet())]: {
-						timeout: p.timeout,
-					},
-				},
+		"data": t.cue("{...}").describe("Specify the data you want to send").optional(),
+		"timeout": rawParam("#RequestTimeout"),
+	}),
+	run: {
+		[If(and(not(p.url.value.isSet()), not(p.url.secretRef.isSet())))]: {
+			validateParams: call(builtin.Fail, {
+				message: "url is required: set url.value or url.secretRef",
 			}),
 		},
+		data: {
+			[If(not(p.data.isSet()))]: {
+				read: call(kube.Read, {
+					value: {
+						apiVersion: "core.oam.dev/v1beta1",
+						kind: "Application",
+						metadata: {
+							name: ctx.name,
+							namespace: ctx.namespace,
+						},
+					},
+				}),
+				value: cue("json.Marshal(read.$returns.value)"),
+			},
+			[If(p.data.isSet())]: {
+				value: cue("json.Marshal(params.data.value)"),
+			},
+		},
+		webhook: all(cue("#PostJSONTo"), {
+			"#url": p.url,
+			"#request": {
+				body: cue("data.value"),
+			},
+			"#opts": {
+				[If(p.timeout.isSet())]: {
+					timeout: p.timeout,
+				},
+			},
+		}),
 	},
 }));

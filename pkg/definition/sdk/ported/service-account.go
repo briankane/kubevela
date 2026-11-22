@@ -24,8 +24,7 @@ import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 func ServiceAccount() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
-	return sdk.Define(sdk.Def{
-		Kind: "trait",
+	return sdk.TraitDefinition{
 		Name: "service-account",
 		Helpers: sdk.Obj{
 			// What one RBAC rule allows.
@@ -97,79 +96,79 @@ func ServiceAccount() ([]byte, error) {
 				}},
 			}},
 		},
-		Spec: sdk.Obj{
-			{"description", "Specify serviceAccount for your workload which follows the pod spec in path 'spec.template'."},
-			{"podDisruptive", false},
-			{"appliesTo", sdk.Arr{
-				"deployments.apps",
-				"statefulsets.apps",
-				"daemonsets.apps",
-				"jobs.batch",
-			}},
-			{"params", sdk.Decl(sdk.Obj{
-				{"name", sdk.String().Describe("Specify the name of ServiceAccount")},
-				{"create", sdk.Bool().Describe("Specify whether to create new ServiceAccount or not").Default(false)},
-				{"privileges", sdk.CueType("[...#Privileges]").Describe("Specify the privileges of the ServiceAccount, if not empty, RoleBindings(ClusterRoleBindings) will be created").Optional()},
-			})},
+		More: sdk.Obj{
 			{sdk.Doc("patch"), "+patchStrategy=retainKeys"},
-			{"patch", sdk.Obj{
-				{"spec", sdk.Obj{
-					{"template", sdk.Obj{
-						{"spec", sdk.Obj{
-							{"serviceAccountName", sdk.P("name")},
-						}},
-					}},
-				}},
-			}},
 			{sdk.Let("account"), sdk.P("name")},
 			{sdk.Let("clusterName"), sdk.Raw("\"\\(context.namespace):\\(account)\"")},
 			{sdk.Let("granted"), sdk.Raw("*params.privileges.value | []")},
 			{sdk.Let("cluster"), sdk.Raw("[for p in granted if p.scope == \"cluster\" {p}]")},
 			{sdk.Let("namespaced"), sdk.Raw("[for p in granted if p.scope == \"namespace\" {p}]")},
-			{"outputs", sdk.Obj{
-				{"service-account", sdk.Obj{
-					{"when", sdk.P("create")},
-					{"resource", sdk.Obj{
-						{"apiVersion", "v1"},
-						{"kind", "ServiceAccount"},
-						{"metadata", sdk.Obj{
-							{"name", sdk.Raw("account")},
-						}},
+		},
+		Description:   "Specify serviceAccount for your workload which follows the pod spec in path 'spec.template'.",
+		PodDisruptive: false,
+		AppliesTo: sdk.Arr{
+			"deployments.apps",
+			"statefulsets.apps",
+			"daemonsets.apps",
+			"jobs.batch",
+		},
+		Params: sdk.Decl(sdk.Obj{
+			{"name", sdk.String().Describe("Specify the name of ServiceAccount")},
+			{"create", sdk.Bool().Describe("Specify whether to create new ServiceAccount or not").Default(false)},
+			{"privileges", sdk.CueType("[...#Privileges]").Describe("Specify the privileges of the ServiceAccount, if not empty, RoleBindings(ClusterRoleBindings) will be created").Optional()},
+		}),
+		Patch: sdk.Obj{
+			{"spec", sdk.Obj{
+				{"template", sdk.Obj{
+					{"spec", sdk.Obj{
+						{"serviceAccountName", sdk.P("name")},
 					}},
-				}},
-				{"cluster-role", sdk.Obj{
-					{"when", sdk.Raw("len(cluster) > 0")},
-					{"resource", sdk.All(sdk.Raw("#Role"), sdk.Obj{
-						{"#kind", "ClusterRole"},
-						{"#name", sdk.Raw("clusterName")},
-						{"#privileges", sdk.Raw("cluster")},
-					})},
-				}},
-				{"cluster-role-binding", sdk.Obj{
-					{"when", sdk.Raw("len(cluster) > 0")},
-					{"resource", sdk.All(sdk.Raw("#Binding"), sdk.Obj{
-						{"#kind", "ClusterRole"},
-						{"#name", sdk.Raw("clusterName")},
-						{"#account", sdk.Raw("account")},
-					})},
-				}},
-				{"role", sdk.Obj{
-					{"when", sdk.Raw("len(namespaced) > 0")},
-					{"resource", sdk.All(sdk.Raw("#Role"), sdk.Obj{
-						{"#kind", "Role"},
-						{"#name", sdk.Raw("account")},
-						{"#privileges", sdk.Raw("namespaced")},
-					})},
-				}},
-				{"role-binding", sdk.Obj{
-					{"when", sdk.Raw("len(namespaced) > 0")},
-					{"resource", sdk.All(sdk.Raw("#Binding"), sdk.Obj{
-						{"#kind", "Role"},
-						{"#name", sdk.Raw("account")},
-						{"#account", sdk.Raw("account")},
-					})},
 				}},
 			}},
 		},
-	})
+		Outputs: sdk.Obj{
+			{"service-account", sdk.Obj{
+				{"when", sdk.P("create")},
+				{"resource", sdk.Obj{
+					{"apiVersion", "v1"},
+					{"kind", "ServiceAccount"},
+					{"metadata", sdk.Obj{
+						{"name", sdk.Raw("account")},
+					}},
+				}},
+			}},
+			{"cluster-role", sdk.Obj{
+				{"when", sdk.Raw("len(cluster) > 0")},
+				{"resource", sdk.All(sdk.Raw("#Role"), sdk.Obj{
+					{"#kind", "ClusterRole"},
+					{"#name", sdk.Raw("clusterName")},
+					{"#privileges", sdk.Raw("cluster")},
+				})},
+			}},
+			{"cluster-role-binding", sdk.Obj{
+				{"when", sdk.Raw("len(cluster) > 0")},
+				{"resource", sdk.All(sdk.Raw("#Binding"), sdk.Obj{
+					{"#kind", "ClusterRole"},
+					{"#name", sdk.Raw("clusterName")},
+					{"#account", sdk.Raw("account")},
+				})},
+			}},
+			{"role", sdk.Obj{
+				{"when", sdk.Raw("len(namespaced) > 0")},
+				{"resource", sdk.All(sdk.Raw("#Role"), sdk.Obj{
+					{"#kind", "Role"},
+					{"#name", sdk.Raw("account")},
+					{"#privileges", sdk.Raw("namespaced")},
+				})},
+			}},
+			{"role-binding", sdk.Obj{
+				{"when", sdk.Raw("len(namespaced) > 0")},
+				{"resource", sdk.All(sdk.Raw("#Binding"), sdk.Obj{
+					{"#kind", "Role"},
+					{"#name", sdk.Raw("account")},
+					{"#account", sdk.Raw("account")},
+				})},
+			}},
+		},
+	}.Publish()
 }

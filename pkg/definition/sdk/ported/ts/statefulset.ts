@@ -1,11 +1,11 @@
 // statefulset, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, define, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
+import { defineComponent } from "../../ts/roles";
 
 const p = paramRefs();
 const ctx = context();
 
-console.log(define({
-	kind: "component",
+console.log(defineComponent({
 	name: "statefulset",
 	imports: ["strconv", "strings", "vela/k8s"],
 	helpers: {
@@ -570,18 +570,19 @@ console.log(define({
 			message: cue("\"Ready:\\(ready)/\\(out.spec.replicas)\""),
 		}),
 	},
-	spec: all(cue("_Routed"), {
-		// The resource is a StatefulSet, checked field by field.
-		workload: {
-			resource: cue("k8s.#StatefulSet"),
-			type: "statefulsets.apps",
-		},
-		description: "Describes long-running, scalable, containerized services used to manage stateful application, like database.",
+	with: [cue("_Routed")],
+	more: {
 		"#kind": "StatefulSet",
 		"#expose": "statefulsetsExpose",
-		params: decl({
-			"volumeMounts": t.cue("#VolumeMounts").optional(),
-		}),
-		status: cue("#ReplicaHealth"),
+	},
+	// The resource is a StatefulSet, checked field by field.
+	workload: {
+		resource: cue("k8s.#StatefulSet"),
+		type: "statefulsets.apps",
+	},
+	description: "Describes long-running, scalable, containerized services used to manage stateful application, like database.",
+	params: decl({
+		"volumeMounts": t.cue("#VolumeMounts").optional(),
 	}),
+	status: cue("#ReplicaHealth"),
 }));

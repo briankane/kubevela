@@ -1,11 +1,11 @@
 // resource, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, define, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
+import { defineTrait } from "../../ts/roles";
 
 const p = paramRefs();
 const ctx = context();
 
-console.log(define({
-	kind: "trait",
+console.log(defineTrait({
 	name: "resource",
 	helpers: {
 		// A trait patching the pod template of the common pod-owning workloads, which
@@ -16,33 +16,8 @@ console.log(define({
 		}),
 		"#Quantity": cue("=~\"^([1-9][0-9]{0,63})(E|P|T|G|M|K|Ei|Pi|Ti|Gi|Mi|Ki)$\""),
 	},
-	spec: all(cue("PodTrait"), {
-		description: "Add resource requests and limits on K8s pod for your workload which follows the pod spec in path 'spec.template.'",
-		appliesTo: [
-			"deployments.apps",
-			"statefulsets.apps",
-			"daemonsets.apps",
-			"jobs.batch",
-			"cronjobs.batch",
-		],
-		// cpu and memory are optional, so their defaults sit in their types: a default
-		// would set them, and either one set alone patches only itself.
-		params: decl({
-			"cpu": t.cue("*1 | number | string").describe("Specify the amount of cpu for requests and limits; set alone, memory is left as the workload sets it").optional(),
-			"memory": t.cue("*\"2048Mi\" | #Quantity").describe("Specify the amount of memory for requests and limits; set alone, cpu is left as the workload sets it").optional(),
-			"requests": t.cue(String.raw`{
-	// +usage=Specify the amount of cpu for requests
-	cpu: *1 | number | string
-	// +usage=Specify the amount of memory for requests
-	memory: *"2048Mi" | #Quantity
-}`).describe("Specify the resources in requests").optional(),
-			"limits": t.cue(String.raw`{
-	// +usage=Specify the amount of cpu for limits
-	cpu: *1 | number | string
-	// +usage=Specify the amount of memory for limits
-	memory: *"2048Mi" | #Quantity
-}`).describe("Specify the resources in limits").optional(),
-		}),
+	with: [cue("PodTrait")],
+	more: {
 		[Let("c")]: p.cpu,
 		[Let("m")]: p.memory,
 		[Let("req")]: p.requests,
@@ -94,35 +69,61 @@ console.log(define({
 			},
 		},
 		[Let("content")]: cue("[if onlyOne {{resources: {requests: one, limits: one}}}, if !onlyOne {both}][0]"),
-		patch: {
-			[Clause("if context.output.spec != _|_ if context.output.spec.template != _|_")]: {
-				spec: {
-					template: {
-						spec: {
-							[Doc("containers")]: "+patchKey=name",
-							containers: [
-								cue("content"),
-							],
-						},
+	},
+	description: "Add resource requests and limits on K8s pod for your workload which follows the pod spec in path 'spec.template.'",
+	appliesTo: [
+		"deployments.apps",
+		"statefulsets.apps",
+		"daemonsets.apps",
+		"jobs.batch",
+		"cronjobs.batch",
+	],
+	// cpu and memory are optional, so their defaults sit in their types: a default
+	// would set them, and either one set alone patches only itself.
+	params: decl({
+		"cpu": t.cue("*1 | number | string").describe("Specify the amount of cpu for requests and limits; set alone, memory is left as the workload sets it").optional(),
+		"memory": t.cue("*\"2048Mi\" | #Quantity").describe("Specify the amount of memory for requests and limits; set alone, cpu is left as the workload sets it").optional(),
+		"requests": t.cue(String.raw`{
+	// +usage=Specify the amount of cpu for requests
+	cpu: *1 | number | string
+	// +usage=Specify the amount of memory for requests
+	memory: *"2048Mi" | #Quantity
+}`).describe("Specify the resources in requests").optional(),
+		"limits": t.cue(String.raw`{
+	// +usage=Specify the amount of cpu for limits
+	cpu: *1 | number | string
+	// +usage=Specify the amount of memory for limits
+	memory: *"2048Mi" | #Quantity
+}`).describe("Specify the resources in limits").optional(),
+	}),
+	patch: {
+		[Clause("if context.output.spec != _|_ if context.output.spec.template != _|_")]: {
+			spec: {
+				template: {
+					spec: {
+						[Doc("containers")]: "+patchKey=name",
+						containers: [
+							cue("content"),
+						],
 					},
 				},
 			},
-			[Clause("if context.output.spec != _|_ if context.output.spec.jobTemplate != _|_")]: {
-				spec: {
-					jobTemplate: {
-						spec: {
-							template: {
-								spec: {
-									[Doc("containers")]: "+patchKey=name",
-									containers: [
-										cue("content"),
-									],
-								},
+		},
+		[Clause("if context.output.spec != _|_ if context.output.spec.jobTemplate != _|_")]: {
+			spec: {
+				jobTemplate: {
+					spec: {
+						template: {
+							spec: {
+								[Doc("containers")]: "+patchKey=name",
+								containers: [
+									cue("content"),
+								],
 							},
 						},
 					},
 				},
 			},
 		},
-	}),
+	},
 }));

@@ -5,8 +5,7 @@ import io.kubevela.definitions.*
 import io.kubevela.definitions.providers.*
 
 /** applyTerraformConfig publishes apply-terraform-config. */
-fun applyTerraformConfig(): String = define(
-	kind = "workflow-step",
+fun applyTerraformConfig(): String = defineWorkflowStep(
 	name = "apply-terraform-config",
 	imports = listOf("vela/builtin", "vela/kube"),
 	helpers = obj(
@@ -16,13 +15,12 @@ fun applyTerraformConfig(): String = define(
 			"namespace" to cue("*context.namespace | string"),
 		),
 	),
-	spec = obj(
-		"description" to "Apply terraform configuration in the step",
-		"alias" to "",
-		"attributes" to obj(),
-		"category" to "Terraform",
-		"params" to decl(obj(
-			"source" to t.cue("""close({
+	description = "Apply terraform configuration in the step",
+	alias = "",
+	attributes = obj(),
+	category = "Terraform",
+	params = decl(obj(
+		"source" to t.cue("""close({
 	// +usage=directly specify the hcl of the terraform configuration
 	hcl: string
 }) | close({
@@ -31,29 +29,29 @@ fun applyTerraformConfig(): String = define(
 	// +usage=specify the path of the terraform configuration
 	path?: string
 })""").describe("specify the source of the terraform configuration"),
-			"deleteResource" to t.bool().describe("whether to delete resource").default(true),
-			"variable" to t.cue("{...}").describe("the variable in the configuration"),
-			"writeConnectionSecretToRef" to t.cue("#NamespacedRef").describe("this specifies the namespace and name of a secret to which any connection details for this managed resource should be written.").optional(),
-			"providerRef" to t.cue("#NamespacedRef").describe("providerRef specifies the reference to Provider").optional(),
-			"region" to t.string().describe("region is cloud provider's region. It will override the region in the region field of providerRef").optional(),
-			"jobEnv" to t.cue("{...}").describe("the envs for job").optional(),
-			"forceDelete" to t.bool().describe("forceDelete will force delete Configuration no matter which state it is or whether it has provisioned some resources").default(false),
-		)),
-		"run" to obj(
-			If(and(not(p("source")["hcl"].isSet()), not(p("source")["remote"].isSet()))) to obj(
-				"validateParams" to call(BuiltinFail, BuiltinFailParams(
-					message = v<String>("source is required: set source.hcl, or source.remote with an optional source.path"),
-				)),
-			),
-			"apply" to call(KubeApply, KubeApplyParams(
-				value = As<Map<String, Val<Any?>>>(obj(
-					"apiVersion" to "terraform.core.oam.dev/v1beta2",
-					"kind" to "Configuration",
-					"metadata" to obj(
-						"name" to cue("\"\\(context.name)-\\(context.stepName)\""),
-						"namespace" to ctx["namespace"],
-					),
-					"spec" to cue("""{
+		"deleteResource" to t.bool().describe("whether to delete resource").default(true),
+		"variable" to t.cue("{...}").describe("the variable in the configuration"),
+		"writeConnectionSecretToRef" to t.cue("#NamespacedRef").describe("this specifies the namespace and name of a secret to which any connection details for this managed resource should be written.").optional(),
+		"providerRef" to t.cue("#NamespacedRef").describe("providerRef specifies the reference to Provider").optional(),
+		"region" to t.string().describe("region is cloud provider's region. It will override the region in the region field of providerRef").optional(),
+		"jobEnv" to t.cue("{...}").describe("the envs for job").optional(),
+		"forceDelete" to t.bool().describe("forceDelete will force delete Configuration no matter which state it is or whether it has provisioned some resources").default(false),
+	)),
+	run = obj(
+		If(and(not(p("source")["hcl"].isSet()), not(p("source")["remote"].isSet()))) to obj(
+			"validateParams" to call(BuiltinFail, BuiltinFailParams(
+				message = v<String>("source is required: set source.hcl, or source.remote with an optional source.path"),
+			)),
+		),
+		"apply" to call(KubeApply, KubeApplyParams(
+			value = As<Map<String, Val<Any?>>>(obj(
+				"apiVersion" to "terraform.core.oam.dev/v1beta2",
+				"kind" to "Configuration",
+				"metadata" to obj(
+					"name" to cue("\"\\(context.name)-\\(context.stepName)\""),
+					"namespace" to ctx["namespace"],
+				),
+				"spec" to cue("""{
 	deleteResource: params.deleteResource.value
 	variable:       params.variable.value
 	forceDelete:    params.forceDelete.value
@@ -64,15 +62,14 @@ fun applyTerraformConfig(): String = define(
 		(f): params[f].value
 	}
 }"""),
-				)),
 			)),
-			"check" to all(cue("builtin.#ConditionalWait"), obj(
-				Clause("if apply.\$returns.value.status != _|_ if apply.\$returns.value.status.apply != _|_") to obj(
-					"\$params" to obj(
-						"continue" to eq(cue("apply.\$returns.value.status.apply.state"), "Available"),
-					),
+		)),
+		"check" to all(cue("builtin.#ConditionalWait"), obj(
+			Clause("if apply.\$returns.value.status != _|_ if apply.\$returns.value.status.apply != _|_") to obj(
+				"\$params" to obj(
+					"continue" to eq(cue("apply.\$returns.value.status.apply.state"), "Available"),
 				),
-			)),
-		),
+			),
+		)),
 	),
 )

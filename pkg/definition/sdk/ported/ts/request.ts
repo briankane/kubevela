@@ -1,12 +1,12 @@
 // request, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, define, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
+import { defineWorkflowStep } from "../../ts/roles";
 import { http } from "../../ts/providers";
 
 const p = paramRefs();
 const ctx = context();
 
-console.log(define({
-	kind: "workflow-step",
+console.log(defineWorkflowStep({
 	name: "request",
 	imports: ["encoding/json", "vela/http", "vela/op"],
 	helpers: {
@@ -17,20 +17,19 @@ console.log(define({
 			description: "The timeout of this request (Go duration string, e.g. \"30s\", \"2m\", \"500ms\"). Defaults to 3s when omitted; must be greater than 0 and at most the controller's maximum, 60s by default. Invalid values fail when the step runs.",
 		}),
 	},
-	spec: {
-		description: "Send request to the url",
-		alias: "",
-		attributes: {},
-		category: "External Integration",
-		params: decl({
-			"url": t.string(),
-			"method": t.enum("GET", "POST", "PUT", "DELETE").default("GET"),
-			"body": t.cue("{...}").optional(),
-			"header": t.cue(String.raw`{
+	description: "Send request to the url",
+	alias: "",
+	attributes: {},
+	category: "External Integration",
+	params: decl({
+		"url": t.string(),
+		"method": t.enum("GET", "POST", "PUT", "DELETE").default("GET"),
+		"body": t.cue("{...}").optional(),
+		"header": t.cue(String.raw`{
 	[string]: string
 }`).optional(),
-			"timeout": rawParam("#RequestTimeout"),
-			"headersFromSecret": t.cue(String.raw`[...{
+		"timeout": rawParam("#RequestTimeout"),
+		"headersFromSecret": t.cue(String.raw`[...{
 	// +usage=The HTTP header name to set
 	header: string
 	// +usage=The name of the Kubernetes Secret
@@ -38,18 +37,18 @@ console.log(define({
 	// +usage=The key within Secret.Data whose value becomes the header value
 	key: string
 }]`).describe("Headers whose values are sourced from Kubernetes Secrets").optional(),
-			"ratelimiter": t.cue(String.raw`{
+		"ratelimiter": t.cue(String.raw`{
 	// +usage=The maximum number of requests allowed within the period. Must be greater than 0.
 	limit: int & >0
 	// +usage=The time window for rate limiting (Go duration string, e.g. "1s", "100ms").
 	period: string & =~"^(0|(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+)$"
 }`).describe("The rate limiter of the request").optional(),
-		}),
-		run: {
-			req: call(http.HTTPDo, {
-				method: p.method,
-				url: p.url,
-				request: cue(String.raw`{
+	}),
+	run: {
+		req: call(http.HTTPDo, {
+			method: p.method,
+			url: p.url,
+			request: cue(String.raw`{
 	if params.body.value != _|_ {
 		body: json.Marshal(params.body.value)
 	}
@@ -57,23 +56,22 @@ console.log(define({
 		(f): params[f].value
 	}
 }`),
-			}),
-			wait: all(cue("op.#ConditionalWait"), {
-				continue: cue("req.$returns").isSet(),
-				message: cue("\"Waiting for response from \\(params.url.value)\""),
-			}),
-			fail: all(cue("op.#Steps"), {
-				[If(cue("req.$returns.statusCode \u003e= 400"))]: {
-					requestFail: all(cue("op.#Fail"), {
-						message: cue("\"request of \\(params.url.value) is fail: \\(req.$returns.statusCode)\""),
-					}),
-				},
-			}),
-			[If(cue("req.$returns").isSet())]: {
-				responseBody: cue("req.$returns.body"),
-				[If(cue("json.Valid(req.$returns.body)"))]: {
-					response: cue("json.Unmarshal(req.$returns.body)"),
-				},
+		}),
+		wait: all(cue("op.#ConditionalWait"), {
+			continue: cue("req.$returns").isSet(),
+			message: cue("\"Waiting for response from \\(params.url.value)\""),
+		}),
+		fail: all(cue("op.#Steps"), {
+			[If(cue("req.$returns.statusCode \u003e= 400"))]: {
+				requestFail: all(cue("op.#Fail"), {
+					message: cue("\"request of \\(params.url.value) is fail: \\(req.$returns.statusCode)\""),
+				}),
+			},
+		}),
+		[If(cue("req.$returns").isSet())]: {
+			responseBody: cue("req.$returns.body"),
+			[If(cue("json.Valid(req.$returns.body)"))]: {
+				response: cue("json.Unmarshal(req.$returns.body)"),
 			},
 		},
 	},

@@ -3,8 +3,7 @@ use vela_definitions::*;
 
 /// read_config publishes read-config.
 pub fn read_config() -> String {
-	Def {
-		kind: "workflow-step",
+	WorkflowStepDefinition {
 		name: "read-config",
 		imports: vec!["vela/config"],
 		helpers: Some(obj! {
@@ -36,18 +35,17 @@ pub fn read_config() -> String {
 			Let("ConfigStep") => all!(cue("definition.#WorkflowStep"), obj! {
 				"category" => "Config Management",
 			}),
-		}),
-		spec: all!(cue("ConfigStep"), obj! {
-			"description" => "Read a config, whichever holds it: a Config's Secret or a legacy one",
-			"params" => cue("#ConfigParams"),
-			"run" => obj! {
-				"output" => all!(cue("config.#ReadConfig"), obj! {
-					"$params" => all!(cue("#ConfigRef"), obj! {
-						"#params" => cue("params"),
-					}),
+		}.into_value()),
+		with: vec![cue("ConfigStep").into_value()],
+		description: "Read a config, whichever holds it: a Config's Secret or a legacy one".into(),
+		params: cue("#ConfigParams").into(),
+		run: obj! {
+			"output" => all!(cue("config.#ReadConfig"), obj! {
+				"$params" => all!(cue("#ConfigRef"), obj! {
+					"#params" => cue("params"),
 				}),
-			},
-		}),
+			}),
+		}.into(),
 		..Default::default()
 	}
 	.publish()

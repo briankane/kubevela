@@ -1,57 +1,71 @@
 """nocalhost, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
-from vela_definitions.define import (NULL, Clause, Doc, For, If, Let, all_of, and_, call, context, cue, decl, define,
-                                     each, eq, ne, not_, or_, param_refs, raw_param)
+from vela_definitions.define import (NULL, Clause, Doc, For, If, Let, all_of, and_, call, context, cue, decl, each, eq,
+                                     ne, not_, or_, param_refs, raw_param)
+from vela_definitions.roles import define_trait
 
 p = param_refs()
 ctx = context()
 
-print(define(
-	"trait",
+print(define_trait(
 	"nocalhost",
-	{
-		"description": "nocalhost develop configuration.",
-		"labels": {
-			"ui-hidden": "true",
+	imports=["encoding/json"],
+	helpers={
+		# The dev image for each language nocalhost ships one for.
+		"#DevImages": {
+			"go": "nocalhost-docker.pkg.coding.net/nocalhost/dev-images/golang:latest",
+			"java": "nocalhost-docker.pkg.coding.net/nocalhost/dev-images/java:latest",
+			"python": "nocalhost-docker.pkg.coding.net/nocalhost/dev-images/python:latest",
+			"node": "nocalhost-docker.pkg.coding.net/nocalhost/dev-images/node:latest",
+			"ruby": "nocalhost-docker.pkg.coding.net/nocalhost/dev-images/ruby:latest",
 		},
-		"podDisruptive": True,
-		"appliesTo": [
-			"deployments.apps",
-			"statefulsets.apps",
-			"daemonsets.apps",
-			"jobs.batch",
-		],
-		"params": decl({
-			"port": integer(),
-			"serviceType": string().default("deployment"),
-			"gitUrl": string().optional(),
-			"image": cue_type("\"go\" | \"java\" | \"python\" | \"node\" | \"ruby\" | string"),
-			"shell": string().default("bash"),
-			"workDir": string().default("/home/nocalhost-dev"),
-			"storageClass": string().optional(),
-			"command": cue_type(r'''{
+	},
+	more={
+		Let("servicePort"): p.port,
+		Let("devImage"): p.image,
+	},
+	description="nocalhost develop configuration.",
+	labels={
+		"ui-hidden": "true",
+	},
+	podDisruptive=True,
+	appliesTo=[
+		"deployments.apps",
+		"statefulsets.apps",
+		"daemonsets.apps",
+		"jobs.batch",
+	],
+	params=decl({
+		"port": integer(),
+		"serviceType": string().default("deployment"),
+		"gitUrl": string().optional(),
+		"image": cue_type("\"go\" | \"java\" | \"python\" | \"node\" | \"ruby\" | string"),
+		"shell": string().default("bash"),
+		"workDir": string().default("/home/nocalhost-dev"),
+		"storageClass": string().optional(),
+		"command": cue_type(r'''{
 	run: *["sh", "run.sh"] | [...string]
 	debug: *["sh", "debug.sh"] | [...string]
 }'''),
-			"debug": cue_type(r'''{
+		"debug": cue_type(r'''{
 	remoteDebugPort?: int
 }''').optional(),
-			"hotReload": boolean().default(True),
-			"sync": cue_type(r'''{
+		"hotReload": boolean().default(True),
+		"sync": cue_type(r'''{
 	type: *"send" | string
 	filePattern: *["./"] | [...string]
 	ignoreFilePattern: *[".git", ".vscode", ".idea", ".gradle", "build"] | [...string]
 }'''),
-			"env": cue_type(r'''[...{
+		"env": cue_type(r'''[...{
 	name:  string
 	value: string
 }]''').optional(),
-			"portForward": list_of(string()).optional(),
-			"persistentVolumeDirs": cue_type(r'''[...{
+		"portForward": list_of(string()).optional(),
+		"persistentVolumeDirs": cue_type(r'''[...{
 	path:     string
 	capacity: string
 }]''').optional(),
-			"resources": cue_type(r'''{
+		"resources": cue_type(r'''{
 	limits: {
 		memory: *"2Gi" | string
 		cpu:    *"2" | string
@@ -61,39 +75,37 @@ print(define(
 		cpu:    *"0.5" | string
 	}
 }'''),
-		}),
-		Let("servicePort"): p.port,
-		Let("devImage"): p.image,
-		"outputs": {
-			"nocalhostService": {
-				"resource": {
-					"apiVersion": "v1",
-					"kind": "Service",
-					"metadata": {
-						"name": ctx.name,
+	}),
+	outputs={
+		"nocalhostService": {
+			"resource": {
+				"apiVersion": "v1",
+				"kind": "Service",
+				"metadata": {
+					"name": ctx.name,
+				},
+				"spec": {
+					"selector": {
+						"app.oam.dev/component": ctx.name,
 					},
-					"spec": {
-						"selector": {
-							"app.oam.dev/component": ctx.name,
+					"ports": [
+						{
+							"port": cue("servicePort"),
+							"targetPort": cue("servicePort"),
 						},
-						"ports": [
-							{
-								"port": cue("servicePort"),
-								"targetPort": cue("servicePort"),
-							},
-						],
-						"type": "ClusterIP",
-					},
+					],
+					"type": "ClusterIP",
 				},
 			},
 		},
-		# json.Marshal keeps field order, and a parameter's value arrives in its own order, so each object is spelled out.
-		"patch": {
-			"metadata": {
-				"annotations": {
-					"dev.nocalhost/application-name": ctx.appName,
-					"dev.nocalhost/application-namespace": ctx.namespace,
-					"dev.nocalhost": cue(r'''json.Marshal({
+	},
+	# json.Marshal keeps field order, and a parameter's value arrives in its own order, so each object is spelled out.
+	patch={
+		"metadata": {
+			"annotations": {
+				"dev.nocalhost/application-name": ctx.appName,
+				"dev.nocalhost/application-namespace": ctx.namespace,
+				"dev.nocalhost": cue(r'''json.Marshal({
 	name:        context.name
 	serviceType: params.serviceType.value
 	containers: [{
@@ -147,19 +159,7 @@ print(define(
 		}
 	}]
 })'''),
-				},
 			},
-		},
-	},
-	imports=["encoding/json"],
-	helpers={
-		# The dev image for each language nocalhost ships one for.
-		"#DevImages": {
-			"go": "nocalhost-docker.pkg.coding.net/nocalhost/dev-images/golang:latest",
-			"java": "nocalhost-docker.pkg.coding.net/nocalhost/dev-images/java:latest",
-			"python": "nocalhost-docker.pkg.coding.net/nocalhost/dev-images/python:latest",
-			"node": "nocalhost-docker.pkg.coding.net/nocalhost/dev-images/node:latest",
-			"ruby": "nocalhost-docker.pkg.coding.net/nocalhost/dev-images/ruby:latest",
 		},
 	},
 ))

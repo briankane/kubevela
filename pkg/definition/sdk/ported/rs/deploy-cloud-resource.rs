@@ -3,8 +3,7 @@ use vela_definitions::*;
 
 /// deploy_cloud_resource publishes deploy-cloud-resource.
 pub fn deploy_cloud_resource() -> String {
-	Def {
-		kind: "workflow-step",
+	WorkflowStepDefinition {
 		name: "deploy-cloud-resource",
 		imports: vec!["vela/op"],
 		helpers: Some(obj! {
@@ -32,18 +31,17 @@ pub fn deploy_cloud_resource() -> String {
 				"scope" => "Application",
 				"params" => cue("#EnvBindingParams"),
 			}),
-		}),
-		spec: all!(cue("CloudResourceStep"), obj! {
-			"description" => "Deploy cloud resource and deliver secret to multi clusters.",
-			// Declared here so run can read it: a reference resolves lexically.
-			"params" => cue("#EnvBindingParams"),
-			"run" => obj! {
-				"app" => all!(cue("op.#DeployCloudResource"), cue("#ThisApp"), obj! {
-					"env" => p("env"),
-					"policy" => p("policy"),
-				}),
-			},
-		}),
+		}.into_value()),
+		with: vec![cue("CloudResourceStep").into_value()],
+		description: "Deploy cloud resource and deliver secret to multi clusters.".into(),
+		// Declared here so run can read it: a reference resolves lexically.
+		params: cue("#EnvBindingParams").into(),
+		run: obj! {
+			"app" => all!(cue("op.#DeployCloudResource"), cue("#ThisApp"), obj! {
+				"env" => p("env"),
+				"policy" => p("policy"),
+			}),
+		}.into(),
 		..Default::default()
 	}
 	.publish()

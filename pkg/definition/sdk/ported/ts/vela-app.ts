@@ -1,12 +1,12 @@
 // vela-app, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, define, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
+import { defineSource } from "../../ts/roles";
 import { kube } from "../../ts/source";
 
 const p = paramRefs();
 const ctx = context();
 
-console.log(define({
-	kind: "source",
+console.log(defineSource({
 	name: "vela-app",
 	imports: ["vela/kube"],
 	helpers: {
@@ -37,25 +37,25 @@ console.log(define({
 			},
 		}),
 	},
-	spec: all(cue("LiveStatus"), {
-		description: "The status of another KubeVela Application - phase, overall health, workflow state, and per-component status broken down by the cluster each is placed in. Status only; never its spec.",
-		schema: {
-			name: cue("string"),
-			namespace: cue("string"),
+	with: [cue("LiveStatus")],
+	description: "The status of another KubeVela Application - phase, overall health, workflow state, and per-component status broken down by the cluster each is placed in. Status only; never its spec.",
+	schema: {
+		name: cue("string"),
+		namespace: cue("string"),
+		phase: cue("string"),
+		healthy: cue("bool"),
+		"revision?": cue("string"),
+		"workflow?": {
+			mode: cue("string"),
 			phase: cue("string"),
-			healthy: cue("bool"),
-			"revision?": cue("string"),
-			"workflow?": {
-				mode: cue("string"),
-				phase: cue("string"),
-				suspend: cue("bool"),
-				terminated: cue("bool"),
-				finished: cue("bool"),
-				message: cue("string"),
-			},
-			components: cue("[...string]"),
-			clusters: cue("[...string]"),
-			services: cue(String.raw`{
+			suspend: cue("bool"),
+			terminated: cue("bool"),
+			finished: cue("bool"),
+			message: cue("string"),
+		},
+		components: cue("[...string]"),
+		clusters: cue("[...string]"),
+		services: cue(String.raw`{
 	[string]: {
 		healthy: bool
 		clusters: [string]: {
@@ -65,53 +65,53 @@ console.log(define({
 		}
 	}
 }`),
-		},
-		params: decl({
-			"name": t.string().describe("Name of the Application to read"),
-			"namespace": t.string().describe("Namespace it lives in. Defaults to the consuming Application's own.").optional(),
-		}),
-		run: {
-			_ns: cue("*params.namespace.value | context.namespace"),
-			_app: call(kube.Get, {
-				resource: all(cue("#Application"), {
-					"#name": p.name,
-					"#namespace": cue("_ns"),
-				}),
+	},
+	params: decl({
+		"name": t.string().describe("Name of the Application to read"),
+		"namespace": t.string().describe("Namespace it lives in. Defaults to the consuming Application's own.").optional(),
+	}),
+	run: {
+		_ns: cue("*params.namespace.value | context.namespace"),
+		_app: call(kube.Get, {
+			resource: all(cue("#Application"), {
+				"#name": p.name,
+				"#namespace": cue("_ns"),
 			}),
-			_status: cue("*_app.$returns.status | {}"),
-			_services: cue("*_status.services | []"),
-			_placed: [
-				each(For("s", cue("_services")), {
-					name: cue("s.name"),
-					cluster: cue("(#ClusterOf \u0026 {#service: s}).out"),
-					healthy: cue("s.healthy"),
-					message: cue("*s.message | \"\""),
-					namespace: cue("*s.namespace | \"\""),
-				}),
-			],
-			_names: cue("[for n in {for p in _placed {\"\\(p.name)\": p.name}} {n}]"),
-			_clusters: cue("[for c in {for p in _placed {\"\\(p.cluster)\": p.cluster}} {c}]"),
-			output: {
-				name: p.name,
-				namespace: cue("_ns"),
-				phase: cue("*_status.status | \"unknown\""),
-				healthy: and(cue("(len(_services) \u003e 0)"), eq(cue("len([for s in _services if !s.healthy {s}])"), 0)),
-				[If(cue("_status.latestRevision").isSet())]: {
-					revision: cue("_status.latestRevision.name"),
+		}),
+		_status: cue("*_app.$returns.status | {}"),
+		_services: cue("*_status.services | []"),
+		_placed: [
+			each(For("s", cue("_services")), {
+				name: cue("s.name"),
+				cluster: cue("(#ClusterOf \u0026 {#service: s}).out"),
+				healthy: cue("s.healthy"),
+				message: cue("*s.message | \"\""),
+				namespace: cue("*s.namespace | \"\""),
+			}),
+		],
+		_names: cue("[for n in {for p in _placed {\"\\(p.name)\": p.name}} {n}]"),
+		_clusters: cue("[for c in {for p in _placed {\"\\(p.cluster)\": p.cluster}} {c}]"),
+		output: {
+			name: p.name,
+			namespace: cue("_ns"),
+			phase: cue("*_status.status | \"unknown\""),
+			healthy: and(cue("(len(_services) \u003e 0)"), eq(cue("len([for s in _services if !s.healthy {s}])"), 0)),
+			[If(cue("_status.latestRevision").isSet())]: {
+				revision: cue("_status.latestRevision.name"),
+			},
+			[If(cue("_status.workflow").isSet())]: {
+				workflow: {
+					mode: cue("*_status.workflow.mode | \"\""),
+					phase: cue("*_status.workflow.status | \"unknown\""),
+					suspend: cue("*_status.workflow.suspend | false"),
+					terminated: cue("*_status.workflow.terminated | false"),
+					finished: cue("*_status.workflow.finished | false"),
+					message: cue("*_status.workflow.message | \"\""),
 				},
-				[If(cue("_status.workflow").isSet())]: {
-					workflow: {
-						mode: cue("*_status.workflow.mode | \"\""),
-						phase: cue("*_status.workflow.status | \"unknown\""),
-						suspend: cue("*_status.workflow.suspend | false"),
-						terminated: cue("*_status.workflow.terminated | false"),
-						finished: cue("*_status.workflow.finished | false"),
-						message: cue("*_status.workflow.message | \"\""),
-					},
-				},
-				components: cue("_names"),
-				clusters: cue("_clusters"),
-				services: cue(String.raw`{
+			},
+			components: cue("_names"),
+			clusters: cue("_clusters"),
+			services: cue(String.raw`{
 	for n in _names {
 		"\(n)": {
 			healthy: len([for p in _placed if p.name == n if !p.healthy {p}]) == 0
@@ -127,7 +127,6 @@ console.log(define({
 		}
 	}
 }`),
-			},
 		},
-	}),
+	},
 }));

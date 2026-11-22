@@ -24,33 +24,30 @@ import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 func ReadObject() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
-	return sdk.Define(sdk.Def{
-		Kind:    "workflow-step",
-		Name:    "read-object",
-		Imports: []string{"vela/kube"},
-		Spec: sdk.Obj{
-			{"description", "Read Kubernetes objects from cluster for your workflow steps"},
-			{"category", "Resource Management"},
-			{"params", sdk.Decl(sdk.Obj{
-				{"apiVersion", sdk.String().Describe("Specify the apiVersion of the object, defaults to 'core.oam.dev/v1beta1'").Default("core.oam.dev/v1beta1")},
-				{"kind", sdk.String().Describe("Specify the kind of the object, defaults to Application").Default("Application")},
-				{"name", sdk.String().Describe("Specify the name of the object")},
-				{"namespace", sdk.String().Describe("The namespace of the resource you want to read").Default("default")},
-				{"cluster", sdk.String().Describe("The cluster you want to apply the resource to, default is the current control plane cluster").Default("")},
+	return sdk.WorkflowStepDefinition{
+		Name:        "read-object",
+		Imports:     []string{"vela/kube"},
+		Description: "Read Kubernetes objects from cluster for your workflow steps",
+		Category:    "Resource Management",
+		Params: sdk.Decl(sdk.Obj{
+			{"apiVersion", sdk.String().Describe("Specify the apiVersion of the object, defaults to 'core.oam.dev/v1beta1'").Default("core.oam.dev/v1beta1")},
+			{"kind", sdk.String().Describe("Specify the kind of the object, defaults to Application").Default("Application")},
+			{"name", sdk.String().Describe("Specify the name of the object")},
+			{"namespace", sdk.String().Describe("The namespace of the resource you want to read").Default("default")},
+			{"cluster", sdk.String().Describe("The cluster you want to apply the resource to, default is the current control plane cluster").Default("")},
+		}),
+		Run: sdk.Obj{
+			{"output", sdk.Call(sdk.KubeRead, sdk.KubeReadParams{
+				Cluster: sdk.As[string](sdk.P("cluster")),
+				Value: sdk.As[map[string]any](sdk.Obj{
+					{"apiVersion", sdk.P("apiVersion")},
+					{"kind", sdk.P("kind")},
+					{"metadata", sdk.Obj{
+						{"name", sdk.P("name")},
+						{"namespace", sdk.P("namespace")},
+					}},
+				}),
 			})},
-			{"run", sdk.Obj{
-				{"output", sdk.Call(sdk.KubeRead, sdk.KubeReadParams{
-					Cluster: sdk.As[string](sdk.P("cluster")),
-					Value: sdk.As[map[string]any](sdk.Obj{
-						{"apiVersion", sdk.P("apiVersion")},
-						{"kind", sdk.P("kind")},
-						{"metadata", sdk.Obj{
-							{"name", sdk.P("name")},
-							{"namespace", sdk.P("namespace")},
-						}},
-					}),
-				})},
-			}},
 		},
-	})
+	}.Publish()
 }

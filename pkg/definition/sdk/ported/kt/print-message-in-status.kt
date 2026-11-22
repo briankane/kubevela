@@ -5,20 +5,17 @@ import io.kubevela.definitions.*
 import io.kubevela.definitions.providers.*
 
 /** printMessageInStatus publishes print-message-in-status. */
-fun printMessageInStatus(): String = define(
-	kind = "workflow-step",
+fun printMessageInStatus(): String = defineWorkflowStep(
 	name = "print-message-in-status",
 	imports = listOf("vela/builtin"),
-	spec = obj(
-		"description" to "print message in workflow step status",
-		"category" to "Process Control",
-		"params" to decl(obj(
-			"message" to t.string(),
+	description = "print message in workflow step status",
+	category = "Process Control",
+	params = decl(obj(
+		"message" to t.string(),
+	)),
+	run = obj(
+		"msg" to call(BuiltinMessage, BuiltinMessageParams(
+			message = p("message"),
 		)),
-		"run" to obj(
-			"msg" to call(BuiltinMessage, BuiltinMessageParams(
-				message = p("message"),
-			)),
-		),
 	),
 )

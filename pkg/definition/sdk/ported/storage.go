@@ -24,8 +24,7 @@ import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 func Storage() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
-	return sdk.Define(sdk.Def{
-		Kind:    "trait",
+	return sdk.TraitDefinition{
 		Name:    "storage",
 		Imports: []string{"list"},
 		Helpers: sdk.Obj{
@@ -49,83 +48,8 @@ func Storage() ([]byte, error) {
 	mode: *511 | int
 }]`)},
 		},
-		Spec: sdk.All(sdk.Raw("PodTrait"), sdk.Obj{
-			{"description", "Add storages on K8s pod for your workload which follows the pod spec in path 'spec.template'."},
-			{"params", sdk.Decl(sdk.Obj{
-				{"pvc", sdk.CueType(`[...{
-	name:        string
-	mountOnly:   *false | bool
-	mountPath:   string
-	subPath?:    string
-	volumeMode:  *"Filesystem" | string
-	volumeName?: string
-	accessModes: *["ReadWriteOnce"] | [...string]
-	storageClassName?: string
-	resources?: {
-		requests: storage: #Size
-		limits?: storage:  #Size
-	}
-	dataSourceRef?: #VolumeSource
-	dataSource?:    #VolumeSource
-	selector?: {
-		matchLabels?: [string]: string
-		matchExpressions?: [...{
-			key:      string
-			operator: string
-			values?: [...string]
-		}]
-	}
-}]`).Describe("Declare pvc type storage").Optional()},
-				{"configMap", sdk.CueType(`[...{
-	name:      string
-	mountOnly: *false | bool
-	mountToEnv?: {
-		envName:      string
-		configMapKey: string
-	}
-	mountToEnvs?: [...{
-		envName:      string
-		configMapKey: string
-	}]
-	mountPath?:  string
-	subPath?:    string
-	defaultMode: *420 | int
-	readOnly:    *false | bool
-	data?: {...}
-	items?: #Items
-}]`).Describe("Declare config map type storage").Optional()},
-				{"secret", sdk.CueType(`[...{
-	name:      string
-	mountOnly: *false | bool
-	mountToEnv?: {
-		envName:   string
-		secretKey: string
-	}
-	mountToEnvs?: [...{
-		envName:   string
-		secretKey: string
-	}]
-	mountPath:   string
-	subPath?:    string
-	defaultMode: *420 | int
-	readOnly:    *false | bool
-	stringData?: {...}
-	data?: {...}
-	items?: #Items
-}]`).Describe("Declare secret type storage").Optional()},
-				{"emptyDir", sdk.CueType(`[...{
-	name:      string
-	mountPath: string
-	subPath?:  string
-	medium:    *"" | "Memory"
-}]`).Describe("Declare empty dir type storage").Optional()},
-				{"hostPath", sdk.CueType(`[...{
-	name:      string
-	path:      string
-	mountPath: string
-	type:      *"Directory" | "DirectoryOrCreate" | "FileOrCreate" | "File" | "Socket" | "CharDevice" | "BlockDevice"
-}]`).Describe("Declare host path type storage").Optional()},
-			})},
+		With: []any{sdk.Raw("PodTrait")},
+		More: sdk.Obj{
 			{sdk.Let("pvcs"), sdk.Raw("[if params.pvc.value != _|_ {params.pvc.value}, []][0]")},
 			{sdk.Let("configMaps"), sdk.Raw("[if params.configMap.value != _|_ {params.configMap.value}, []][0]")},
 			{sdk.Let("secrets"), sdk.Raw("[if params.secret.value != _|_ {params.secret.value}, []][0]")},
@@ -192,13 +116,90 @@ func Storage() ([]byte, error) {
 					}},
 				}),
 			}},
-			{"patch", sdk.Obj{
-				{"spec", sdk.Obj{
-					{"template", sdk.Obj{
-						{"spec", sdk.Obj{
-							{sdk.Doc("volumes"), "+patchKey=name"},
-							{"volumes", sdk.Raw("[for i, v in vols if !list.Contains([for w in list.Slice(vols, 0, i) {w.name}], v.name) {v}]")},
-							{"containers", sdk.Raw(`[{
+		},
+		Description: "Add storages on K8s pod for your workload which follows the pod spec in path 'spec.template'.",
+		Params: sdk.Decl(sdk.Obj{
+			{"pvc", sdk.CueType(`[...{
+	name:        string
+	mountOnly:   *false | bool
+	mountPath:   string
+	subPath?:    string
+	volumeMode:  *"Filesystem" | string
+	volumeName?: string
+	accessModes: *["ReadWriteOnce"] | [...string]
+	storageClassName?: string
+	resources?: {
+		requests: storage: #Size
+		limits?: storage:  #Size
+	}
+	dataSourceRef?: #VolumeSource
+	dataSource?:    #VolumeSource
+	selector?: {
+		matchLabels?: [string]: string
+		matchExpressions?: [...{
+			key:      string
+			operator: string
+			values?: [...string]
+		}]
+	}
+}]`).Describe("Declare pvc type storage").Optional()},
+			{"configMap", sdk.CueType(`[...{
+	name:      string
+	mountOnly: *false | bool
+	mountToEnv?: {
+		envName:      string
+		configMapKey: string
+	}
+	mountToEnvs?: [...{
+		envName:      string
+		configMapKey: string
+	}]
+	mountPath?:  string
+	subPath?:    string
+	defaultMode: *420 | int
+	readOnly:    *false | bool
+	data?: {...}
+	items?: #Items
+}]`).Describe("Declare config map type storage").Optional()},
+			{"secret", sdk.CueType(`[...{
+	name:      string
+	mountOnly: *false | bool
+	mountToEnv?: {
+		envName:   string
+		secretKey: string
+	}
+	mountToEnvs?: [...{
+		envName:   string
+		secretKey: string
+	}]
+	mountPath:   string
+	subPath?:    string
+	defaultMode: *420 | int
+	readOnly:    *false | bool
+	stringData?: {...}
+	data?: {...}
+	items?: #Items
+}]`).Describe("Declare secret type storage").Optional()},
+			{"emptyDir", sdk.CueType(`[...{
+	name:      string
+	mountPath: string
+	subPath?:  string
+	medium:    *"" | "Memory"
+}]`).Describe("Declare empty dir type storage").Optional()},
+			{"hostPath", sdk.CueType(`[...{
+	name:      string
+	path:      string
+	mountPath: string
+	type:      *"Directory" | "DirectoryOrCreate" | "FileOrCreate" | "File" | "Socket" | "CharDevice" | "BlockDevice"
+}]`).Describe("Declare host path type storage").Optional()},
+		}),
+		Patch: sdk.Obj{
+			{"spec", sdk.Obj{
+				{"template", sdk.Obj{
+					{"spec", sdk.Obj{
+						{sdk.Doc("volumes"), "+patchKey=name"},
+						{"volumes", sdk.Raw("[for i, v in vols if !list.Contains([for w in list.Slice(vols, 0, i) {w.name}], v.name) {v}]")},
+						{"containers", sdk.Raw(`[{
 	// +patchKey=name
 	// +patchStrategy=retainKeys
 	env: [for e in envKeys {name: e[0], valueFrom: (e[1]): {name: e[2], key: e[3]}}]
@@ -207,11 +208,11 @@ func Storage() ([]byte, error) {
 	// +patchKey=name
 	volumeMounts: mounts
 }, ...]`)},
-						}},
 					}},
 				}},
 			}},
-			{"outputs", sdk.Raw(`{
+		},
+		Outputs: sdk.Raw(`{
 	for v in pvcs if v.mountOnly == false {
 		"pvc-\(v.name)": resource: {
 			apiVersion: "v1"
@@ -246,7 +247,6 @@ func Storage() ([]byte, error) {
 			for k in ["data", "stringData"] if v[k] != _|_ {(k): v[k]}
 		}
 	}
-}`)},
-		}),
-	})
+}`),
+	}.Publish()
 }

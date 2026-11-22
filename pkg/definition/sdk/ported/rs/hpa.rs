@@ -3,8 +3,7 @@ use vela_definitions::*;
 
 /// hpa publishes hpa.
 pub fn hpa() -> String {
-	Def {
-		kind: "trait",
+	TraitDefinition {
 		name: "hpa",
 		helpers: Some(obj! {
 			// The replica bounds and scale target every HorizontalPodAutoscaler trait takes.
@@ -61,42 +60,42 @@ pub fn hpa() -> String {
 				],
 				"params" => cue("#ScaleParams"),
 			}),
-		}),
-		spec: all!(cue("Autoscaler"), obj! {
-			"description" => "Configure k8s HPA for Deployment or Statefulsets",
-			"podDisruptive" => false,
-			"params" => decl(obj! {
-				"cpu" => t::cue(r#"{
+		}.into_value()),
+		with: vec![cue("Autoscaler").into_value()],
+		description: "Configure k8s HPA for Deployment or Statefulsets".into(),
+		pod_disruptive: false.into(),
+		params: decl(obj! {
+			"cpu" => t::cue(r#"{
 	// +usage=Specify resource metrics in terms of percentage("Utilization") or direct value("AverageValue")
 	type: *"Utilization" | "AverageValue"
 	// +usage=Specify the value of CPU utilization or averageValue
 	value: *50 | int
 }"#),
-				"mem" => t::cue(r#"{
+			"mem" => t::cue(r#"{
 	// +usage=Specify resource metrics in terms of percentage("Utilization") or direct value("AverageValue")
 	type: *"Utilization" | "AverageValue"
 	// +usage=Specify  the value of MEM utilization or averageValue
 	value: *50 | int
 }"#).optional(),
-				"podCustomMetrics" => t::cue(r#"[...{
+			"podCustomMetrics" => t::cue(r#"[...{
 	// +usage=Specify name of custom metrics
 	name: string
 	// +usage=Specify target value of custom metrics
 	value: string
 }]"#).describe("Specify custom metrics of pod type").optional(),
-			}),
-			"outputs" => obj! {
-				"hpa" => obj! {
-					"resource" => obj! {
-						"apiVersion" => cue("[if context.clusterVersion.minor < 23 {\"autoscaling/v2beta2\"}, \"autoscaling/v2\"][0]"),
-						"kind" => "HorizontalPodAutoscaler",
-						"metadata" => obj! {
-							"name" => ctx().get("name"),
-						},
-						"spec" => all!(all!(cue("#ScaleSpec"), obj! {
-							"#params" => cue("params"),
-						}), obj! {
-							"metrics" => cue(r#"[
+		}).into(),
+		outputs: obj! {
+			"hpa" => obj! {
+				"resource" => obj! {
+					"apiVersion" => cue("[if context.clusterVersion.minor < 23 {\"autoscaling/v2beta2\"}, \"autoscaling/v2\"][0]"),
+					"kind" => "HorizontalPodAutoscaler",
+					"metadata" => obj! {
+						"name" => ctx().get("name"),
+					},
+					"spec" => all!(all!(cue("#ScaleSpec"), obj! {
+						"#params" => cue("params"),
+					}), obj! {
+						"metrics" => cue(r#"[
 	{
 		type: "Resource"
 		resource: {
@@ -124,11 +123,10 @@ pub fn hpa() -> String {
 		}
 	},
 ]"#),
-						}),
-					},
+					}),
 				},
 			},
-		}),
+		}.into(),
 		..Default::default()
 	}
 	.publish()

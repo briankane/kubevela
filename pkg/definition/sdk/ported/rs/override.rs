@@ -3,8 +3,7 @@ use vela_definitions::*;
 
 /// r#override publishes override.
 pub fn r#override() -> String {
-	Def {
-		kind: "policy",
+	PolicyDefinition {
 		name: "override",
 		helpers: Some(obj! {
 			"#PatchParams" => obj! {
@@ -24,14 +23,12 @@ pub fn r#override() -> String {
 	disable: *false | bool
 }]"#),
 			},
-		}),
-		spec: obj! {
-			"description" => "Describe the configuration to override when deploying resources, it only works with specified `deploy` step in workflow.",
-			"params" => decl(obj! {
-				"components" => t::cue("[...#PatchParams]").describe("Specify the overridden component configuration."),
-				"selector" => t::list(t::string()).describe("Specify a list of component names to use, if empty, all components will be selected.").optional(),
-			}),
-		},
+		}.into_value()),
+		description: "Describe the configuration to override when deploying resources, it only works with specified `deploy` step in workflow.".into(),
+		params: decl(obj! {
+			"components" => t::cue("[...#PatchParams]").describe("Specify the overridden component configuration."),
+			"selector" => t::list(t::string()).describe("Specify a list of component names to use, if empty, all components will be selected.").optional(),
+		}).into(),
 		..Default::default()
 	}
 	.publish()

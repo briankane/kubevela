@@ -1,11 +1,11 @@
 // topologyspreadconstraints, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, define, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
+import { defineTrait } from "../../ts/roles";
 
 const p = paramRefs();
 const ctx = context();
 
-console.log(define({
-	kind: "trait",
+console.log(defineTrait({
 	name: "topologyspreadconstraints",
 	helpers: {
 		// A trait patching the pod template of the common pod-owning workloads, which
@@ -25,10 +25,10 @@ console.log(define({
 }]`),
 		},
 	},
-	spec: all(cue("PodTrait"), {
-		description: "Add topology spread constraints hooks for every container of K8s pod for your workload which follows the pod spec in path 'spec.template'.",
-		params: decl({
-			"constraints": t.cue(String.raw`[...{
+	with: [cue("PodTrait")],
+	description: "Add topology spread constraints hooks for every container of K8s pod for your workload which follows the pod spec in path 'spec.template'.",
+	params: decl({
+		"constraints": t.cue(String.raw`[...{
 	// +usage=Describe the degree to which Pods may be unevenly distributed
 	maxSkew: int
 	// +usage=Specify the key of node labels
@@ -46,21 +46,20 @@ console.log(define({
 	// +usage=Indicate how we will treat node taints when calculating pod topology spread skew
 	nodeTaintsPolicy?: *"Honor" | "Ignore"
 }]`),
-		}),
-		patch: {
-			spec: {
-				template: {
-					spec: {
-						topologySpreadConstraints: cue(String.raw`[for v in params.constraints.value {
+	}),
+	patch: {
+		spec: {
+			template: {
+				spec: {
+					topologySpreadConstraints: cue(String.raw`[for v in params.constraints.value {
 	maxSkew:           v.maxSkew
 	topologyKey:       v.topologyKey
 	whenUnsatisfiable: v.whenUnsatisfiable
 	labelSelector:     v.labelSelector
 	for k in ["nodeAffinityPolicy", "nodeTaintsPolicy", "minDomains", "matchLabelKeys"] if v[k] != _|_ {(k): v[k]}
 }]`),
-					},
 				},
 			},
 		},
-	}),
+	},
 }));

@@ -4,8 +4,7 @@ package ported
 import io.kubevela.definitions.*
 
 /** applyOnce publishes apply-once. */
-fun applyOnce(): String = define(
-	kind = "policy",
+fun applyOnce(): String = definePolicy(
 	name = "apply-once",
 	helpers = obj(
 		// #RuleSelector picks the resources a rule of the resource policies applies to.
@@ -24,11 +23,10 @@ fun applyOnce(): String = define(
 			"resourceNames?" to cue("[...string]"),
 		),
 	),
-	spec = obj(
-		"description" to "Allow configuration drift for applied resources, delivery the resource without continuously reconciliation.",
-		"params" to decl(obj(
-			"enable" to t.bool().describe("Whether to enable apply-once for the whole application").default(false),
-			"rules" to t.cue("""[...{
+	description = "Allow configuration drift for applied resources, delivery the resource without continuously reconciliation.",
+	params = decl(obj(
+		"enable" to t.bool().describe("Whether to enable apply-once for the whole application").default(false),
+		"rules" to t.cue("""[...{
 	// +usage=Specify how to select the targets of the rule
 	selector?: #RuleSelector
 	// +usage=Specify the strategy for configuring the resource level configuration drift behaviour
@@ -39,6 +37,5 @@ fun applyOnce(): String = define(
 		path: [...string]
 	}
 }]""").describe("Specify the rules for configuring apply-once policy in resource level").optional(),
-		)),
-	),
+	)),
 )

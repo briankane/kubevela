@@ -24,8 +24,7 @@ import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 func SharedResource() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
-	return sdk.Define(sdk.Def{
-		Kind: "policy",
+	return sdk.PolicyDefinition{
 		Name: "shared-resource",
 		Helpers: sdk.Obj{
 			// #RuleSelector picks the resources a rule of the resource policies applies to.
@@ -57,13 +56,12 @@ func SharedResource() ([]byte, error) {
 				}},
 			})},
 		},
-		Spec: sdk.All(sdk.Raw("SelectorRules"), sdk.Obj{
-			{"description", "Configure the resources to be sharable across applications."},
-			{"params", sdk.Decl(sdk.Obj{
-				{"rules", sdk.RawParam(`{
+		With:        []any{sdk.Raw("SelectorRules")},
+		Description: "Configure the resources to be sharable across applications.",
+		Params: sdk.Decl(sdk.Obj{
+			{"rules", sdk.RawParam(`{
 	description: "Specify the list of rules to control shared-resource strategy at resource level.\nThe selected resource will be sharable across applications. (That means multiple applications\ncan all read it without conflict, but only the first one can write it)"
 }`)},
-			})},
 		}),
-	})
+	}.Publish()
 }

@@ -24,54 +24,51 @@ import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 func CleanJobs() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
-	return sdk.Define(sdk.Def{
-		Kind:    "workflow-step",
-		Name:    "clean-jobs",
-		Imports: []string{"vela/kube"},
-		Spec: sdk.Obj{
-			{"description", "clean applied jobs in the cluster"},
-			{"category", "Resource Management"},
-			{"params", sdk.Decl(sdk.Obj{
-				{"labelselector", sdk.CueType("{...}").Optional()},
-				{"namespace", sdk.String().DefaultCue("context.namespace")},
-			})},
-			{"run", sdk.Obj{
-				// Interpolating resolves the parameter's default before it meets kube.#Delete's own default.
-				{sdk.Let("targetNamespace"), sdk.Raw("\"\\(params.namespace.value)\"")},
-				{sdk.Let("filter"), sdk.Obj{
-					{"namespace", sdk.Raw("targetNamespace")},
-					{sdk.If(sdk.P("labelselector").IsSet()), sdk.Obj{
-						{"matchingLabels", sdk.P("labelselector")},
-					}},
-					{sdk.If(sdk.Not(sdk.P("labelselector").IsSet())), sdk.Obj{
-						{"matchingLabels", sdk.Obj{
-							{"workflow.oam.dev/name", ctx.Get("name")},
-						}},
+	return sdk.WorkflowStepDefinition{
+		Name:        "clean-jobs",
+		Imports:     []string{"vela/kube"},
+		Description: "clean applied jobs in the cluster",
+		Category:    "Resource Management",
+		Params: sdk.Decl(sdk.Obj{
+			{"labelselector", sdk.CueType("{...}").Optional()},
+			{"namespace", sdk.String().DefaultCue("context.namespace")},
+		}),
+		Run: sdk.Obj{
+			// Interpolating resolves the parameter's default before it meets kube.#Delete's own default.
+			{sdk.Let("targetNamespace"), sdk.Raw("\"\\(params.namespace.value)\"")},
+			{sdk.Let("filter"), sdk.Obj{
+				{"namespace", sdk.Raw("targetNamespace")},
+				{sdk.If(sdk.P("labelselector").IsSet()), sdk.Obj{
+					{"matchingLabels", sdk.P("labelselector")},
+				}},
+				{sdk.If(sdk.Not(sdk.P("labelselector").IsSet())), sdk.Obj{
+					{"matchingLabels", sdk.Obj{
+						{"workflow.oam.dev/name", ctx.Get("name")},
 					}},
 				}},
-				{"cleanJobs", sdk.Call(sdk.KubeDelete, sdk.KubeDeleteParams{
-					Value: sdk.KubeDeleteParamsValue{
-						ApiVersion: sdk.V[string]("batch/v1"),
-						Kind:       sdk.V[string]("Job"),
-						Metadata: sdk.KubeDeleteParamsValueMetadata{
-							Name:      sdk.As[string](ctx.Get("name")),
-							Namespace: sdk.As[string](sdk.Raw("targetNamespace")),
-						},
-					},
-					Filter: sdk.As[sdk.KubeDeleteParamsFilter](sdk.Raw("filter")),
-				})},
-				{"cleanPods", sdk.Call(sdk.KubeDelete, sdk.KubeDeleteParams{
-					Value: sdk.KubeDeleteParamsValue{
-						ApiVersion: sdk.V[string]("v1"),
-						Kind:       sdk.V[string]("pod"),
-						Metadata: sdk.KubeDeleteParamsValueMetadata{
-							Name:      sdk.As[string](ctx.Get("name")),
-							Namespace: sdk.As[string](sdk.Raw("targetNamespace")),
-						},
-					},
-					Filter: sdk.As[sdk.KubeDeleteParamsFilter](sdk.Raw("filter")),
-				})},
 			}},
+			{"cleanJobs", sdk.Call(sdk.KubeDelete, sdk.KubeDeleteParams{
+				Value: sdk.KubeDeleteParamsValue{
+					ApiVersion: sdk.V[string]("batch/v1"),
+					Kind:       sdk.V[string]("Job"),
+					Metadata: sdk.KubeDeleteParamsValueMetadata{
+						Name:      sdk.As[string](ctx.Get("name")),
+						Namespace: sdk.As[string](sdk.Raw("targetNamespace")),
+					},
+				},
+				Filter: sdk.As[sdk.KubeDeleteParamsFilter](sdk.Raw("filter")),
+			})},
+			{"cleanPods", sdk.Call(sdk.KubeDelete, sdk.KubeDeleteParams{
+				Value: sdk.KubeDeleteParamsValue{
+					ApiVersion: sdk.V[string]("v1"),
+					Kind:       sdk.V[string]("pod"),
+					Metadata: sdk.KubeDeleteParamsValueMetadata{
+						Name:      sdk.As[string](ctx.Get("name")),
+						Namespace: sdk.As[string](sdk.Raw("targetNamespace")),
+					},
+				},
+				Filter: sdk.As[sdk.KubeDeleteParamsFilter](sdk.Raw("filter")),
+			})},
 		},
-	})
+	}.Publish()
 }

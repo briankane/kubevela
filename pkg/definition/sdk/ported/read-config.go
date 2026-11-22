@@ -24,8 +24,7 @@ import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 func ReadConfig() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
-	return sdk.Define(sdk.Def{
-		Kind:    "workflow-step",
+	return sdk.WorkflowStepDefinition{
 		Name:    "read-config",
 		Imports: []string{"vela/config"},
 		Helpers: sdk.Obj{
@@ -58,16 +57,15 @@ func ReadConfig() ([]byte, error) {
 				{"category", "Config Management"},
 			})},
 		},
-		Spec: sdk.All(sdk.Raw("ConfigStep"), sdk.Obj{
-			{"description", "Read a config, whichever holds it: a Config's Secret or a legacy one"},
-			{"params", sdk.Raw("#ConfigParams")},
-			{"run", sdk.Obj{
-				{"output", sdk.All(sdk.Raw("config.#ReadConfig"), sdk.Obj{
-					{"$params", sdk.All(sdk.Raw("#ConfigRef"), sdk.Obj{
-						{"#params", sdk.Raw("params")},
-					})},
+		With:        []any{sdk.Raw("ConfigStep")},
+		Description: "Read a config, whichever holds it: a Config's Secret or a legacy one",
+		Params:      sdk.Raw("#ConfigParams"),
+		Run: sdk.Obj{
+			{"output", sdk.All(sdk.Raw("config.#ReadConfig"), sdk.Obj{
+				{"$params", sdk.All(sdk.Raw("#ConfigRef"), sdk.Obj{
+					{"#params", sdk.Raw("params")},
 				})},
-			}},
-		}),
-	})
+			})},
+		},
+	}.Publish()
 }

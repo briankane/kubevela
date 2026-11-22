@@ -3,8 +3,7 @@ use vela_definitions::*;
 
 /// init_container publishes init-container.
 pub fn init_container() -> String {
-	Def {
-		kind: "trait",
+	TraitDefinition {
 		name: "init-container",
 		imports: vec!["list"],
 		helpers: Some(obj! {
@@ -79,31 +78,10 @@ pub fn init_container() -> String {
 					},
 				},
 			}),
-		}),
-		spec: all!(cue("AddsContainer"), obj! {
+		}.into_value()),
+		with: vec![cue("AddsContainer").into_value()],
+		more: obj! {
 			"#kind" => "init",
-			"description" => "add an init container and use shared volume with pod",
-			"params" => decl(obj! {
-				"imagePullPolicy" => t::one_of(&["IfNotPresent", "Always", "Never"]).describe("Specify image pull policy for your service").default("IfNotPresent"),
-				"cmd" => raw_param(r#"{
-	description: "Specify the commands run in the init container"
-}"#),
-				"args" => raw_param(r#"{
-	description: "Specify the args run in the init container"
-}"#),
-				"env" => raw_param(r#"{
-	description: "Specify the env run in the init container"
-}"#),
-				"mountName" => t::string().describe("Specify the mount name of shared volume").default("workdir"),
-				"appMountPath" => t::string().describe("Specify the mount path of app container"),
-				"initMountPath" => t::string().describe("Specify the mount path of init container"),
-				"extraVolumeMounts" => t::cue(r#"[...{
-	// +usage=The name of the volume to be mounted
-	name: string
-	// +usage=The mountPath for mount in the init container
-	mountPath: string
-}]"#).describe("Specify the extra volume mounts for the init container"),
-			}),
 			// The patcher matches entries on a concrete name and does not resolve
 			// defaults, so mountName is interpolated wherever it is a patch key.
 			Let("mount") => cue("\"\\(params.mountName.value)\""),
@@ -112,39 +90,61 @@ pub fn init_container() -> String {
 				Doc("volumeMounts") => "+patchKey=name",
 				"volumeMounts" => cue("list.Concat([[{name: mount, mountPath: params.initMountPath.value}], params.extraVolumeMounts.value])"),
 			},
-			"patch" => obj! {
-				"spec" => obj! {
-					"template" => obj! {
-						"spec" => obj! {
-							Doc("containers") => "+patchKey=name",
-							"containers" => arr![
-								obj! {
-									"name" => ctx().get("name"),
-									Doc("volumeMounts") => "+patchKey=name",
-									"volumeMounts" => arr![
-										obj! {
-											"name" => cue("mount"),
-											"mountPath" => p("appMountPath"),
-										},
-									],
-								},
-							],
-							Doc("initContainers") => "+patchKey=name",
-							"initContainers" => arr![
-								cue("#container"),
-							],
-							Doc("volumes") => "+patchKey=name",
-							"volumes" => arr![
-								obj! {
-									"name" => cue("mount"),
-									"emptyDir" => obj! {},
-								},
-							],
-						},
+		},
+		description: "add an init container and use shared volume with pod".into(),
+		params: decl(obj! {
+			"imagePullPolicy" => t::one_of(&["IfNotPresent", "Always", "Never"]).describe("Specify image pull policy for your service").default("IfNotPresent"),
+			"cmd" => raw_param(r#"{
+	description: "Specify the commands run in the init container"
+}"#),
+			"args" => raw_param(r#"{
+	description: "Specify the args run in the init container"
+}"#),
+			"env" => raw_param(r#"{
+	description: "Specify the env run in the init container"
+}"#),
+			"mountName" => t::string().describe("Specify the mount name of shared volume").default("workdir"),
+			"appMountPath" => t::string().describe("Specify the mount path of app container"),
+			"initMountPath" => t::string().describe("Specify the mount path of init container"),
+			"extraVolumeMounts" => t::cue(r#"[...{
+	// +usage=The name of the volume to be mounted
+	name: string
+	// +usage=The mountPath for mount in the init container
+	mountPath: string
+}]"#).describe("Specify the extra volume mounts for the init container"),
+		}).into(),
+		patch: obj! {
+			"spec" => obj! {
+				"template" => obj! {
+					"spec" => obj! {
+						Doc("containers") => "+patchKey=name",
+						"containers" => arr![
+							obj! {
+								"name" => ctx().get("name"),
+								Doc("volumeMounts") => "+patchKey=name",
+								"volumeMounts" => arr![
+									obj! {
+										"name" => cue("mount"),
+										"mountPath" => p("appMountPath"),
+									},
+								],
+							},
+						],
+						Doc("initContainers") => "+patchKey=name",
+						"initContainers" => arr![
+							cue("#container"),
+						],
+						Doc("volumes") => "+patchKey=name",
+						"volumes" => arr![
+							obj! {
+								"name" => cue("mount"),
+								"emptyDir" => obj! {},
+							},
+						],
 					},
 				},
 			},
-		}),
+		}.into(),
 		..Default::default()
 	}
 	.publish()

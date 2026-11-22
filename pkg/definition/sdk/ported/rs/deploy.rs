@@ -4,8 +4,7 @@ use vela_definitions::providers::*;
 
 /// deploy publishes deploy.
 pub fn deploy() -> String {
-	Def {
-		kind: "workflow-step",
+	WorkflowStepDefinition {
 		name: "deploy",
 		imports: vec!["vela/builtin", "vela/multicluster"],
 		helpers: Some(obj! {
@@ -14,30 +13,29 @@ pub fn deploy() -> String {
 				"category" => "Application Delivery",
 				"scope" => "Application",
 			}),
-		}),
-		spec: all!(cue("DeliveryStep"), obj! {
-			"description" => "A powerful and unified deploy step for components multi-cluster delivery with policies.",
-			"params" => decl(obj! {
-				"auto" => t::bool().describe("If set to false, the workflow will suspend automatically before this step, default to be true.").default(true),
-				"policies" => t::list(t::string()).describe("Declare the policies that used for this deployment. If not specified, the components will be deployed to the hub cluster.").default_cue("[]"),
-				"parallelism" => t::int().describe("Maximum number of concurrent delivered components.").default(5),
-				"ignoreTerraformComponent" => t::bool().describe("If set false, this step will apply the components with the terraform workload.").default(true),
-			}),
-			"run" => obj! {
-				If(eq(p("auto"), false)) => obj! {
-					"suspend" => call(BUILTIN_SUSPEND, BuiltinSuspendParams {
-						message: cue("\"Waiting approval to the deploy step \\\"\\(context.stepName)\\\"\"").into(),
-						..Default::default()
-					}),
-				},
-				"deploy" => call(MULTICLUSTER_DEPLOY, MulticlusterDeployParams {
-					policies: p("policies").into(),
-					parallelism: p("parallelism").into(),
-					ignore_terraform_component: p("ignoreTerraformComponent").into(),
+		}.into_value()),
+		with: vec![cue("DeliveryStep").into_value()],
+		description: "A powerful and unified deploy step for components multi-cluster delivery with policies.".into(),
+		params: decl(obj! {
+			"auto" => t::bool().describe("If set to false, the workflow will suspend automatically before this step, default to be true.").default(true),
+			"policies" => t::list(t::string()).describe("Declare the policies that used for this deployment. If not specified, the components will be deployed to the hub cluster.").default_cue("[]"),
+			"parallelism" => t::int().describe("Maximum number of concurrent delivered components.").default(5),
+			"ignoreTerraformComponent" => t::bool().describe("If set false, this step will apply the components with the terraform workload.").default(true),
+		}).into(),
+		run: obj! {
+			If(eq(p("auto"), false)) => obj! {
+				"suspend" => call(BUILTIN_SUSPEND, BuiltinSuspendParams {
+					message: cue("\"Waiting approval to the deploy step \\\"\\(context.stepName)\\\"\"").into(),
 					..Default::default()
 				}),
 			},
-		}),
+			"deploy" => call(MULTICLUSTER_DEPLOY, MulticlusterDeployParams {
+				policies: p("policies").into(),
+				parallelism: p("parallelism").into(),
+				ignore_terraform_component: p("ignoreTerraformComponent").into(),
+				..Default::default()
+			}),
+		}.into(),
 		..Default::default()
 	}
 	.publish()

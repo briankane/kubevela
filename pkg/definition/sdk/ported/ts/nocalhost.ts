@@ -1,11 +1,11 @@
 // nocalhost, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, define, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
+import { defineTrait } from "../../ts/roles";
 
 const p = paramRefs();
 const ctx = context();
 
-console.log(define({
-	kind: "trait",
+console.log(defineTrait({
 	name: "nocalhost",
 	imports: ["encoding/json"],
 	helpers: {
@@ -18,49 +18,52 @@ console.log(define({
 			ruby: "nocalhost-docker.pkg.coding.net/nocalhost/dev-images/ruby:latest",
 		},
 	},
-	spec: {
-		description: "nocalhost develop configuration.",
-		labels: {
-			"ui-hidden": "true",
-		},
-		podDisruptive: true,
-		appliesTo: [
-			"deployments.apps",
-			"statefulsets.apps",
-			"daemonsets.apps",
-			"jobs.batch",
-		],
-		params: decl({
-			"port": t.int(),
-			"serviceType": t.string().default("deployment"),
-			"gitUrl": t.string().optional(),
-			"image": t.cue("\"go\" | \"java\" | \"python\" | \"node\" | \"ruby\" | string"),
-			"shell": t.string().default("bash"),
-			"workDir": t.string().default("/home/nocalhost-dev"),
-			"storageClass": t.string().optional(),
-			"command": t.cue(String.raw`{
+	more: {
+		[Let("servicePort")]: p.port,
+		[Let("devImage")]: p.image,
+	},
+	description: "nocalhost develop configuration.",
+	labels: {
+		"ui-hidden": "true",
+	},
+	podDisruptive: true,
+	appliesTo: [
+		"deployments.apps",
+		"statefulsets.apps",
+		"daemonsets.apps",
+		"jobs.batch",
+	],
+	params: decl({
+		"port": t.int(),
+		"serviceType": t.string().default("deployment"),
+		"gitUrl": t.string().optional(),
+		"image": t.cue("\"go\" | \"java\" | \"python\" | \"node\" | \"ruby\" | string"),
+		"shell": t.string().default("bash"),
+		"workDir": t.string().default("/home/nocalhost-dev"),
+		"storageClass": t.string().optional(),
+		"command": t.cue(String.raw`{
 	run: *["sh", "run.sh"] | [...string]
 	debug: *["sh", "debug.sh"] | [...string]
 }`),
-			"debug": t.cue(String.raw`{
+		"debug": t.cue(String.raw`{
 	remoteDebugPort?: int
 }`).optional(),
-			"hotReload": t.bool().default(true),
-			"sync": t.cue(String.raw`{
+		"hotReload": t.bool().default(true),
+		"sync": t.cue(String.raw`{
 	type: *"send" | string
 	filePattern: *["./"] | [...string]
 	ignoreFilePattern: *[".git", ".vscode", ".idea", ".gradle", "build"] | [...string]
 }`),
-			"env": t.cue(String.raw`[...{
+		"env": t.cue(String.raw`[...{
 	name:  string
 	value: string
 }]`).optional(),
-			"portForward": t.list(t.string()).optional(),
-			"persistentVolumeDirs": t.cue(String.raw`[...{
+		"portForward": t.list(t.string()).optional(),
+		"persistentVolumeDirs": t.cue(String.raw`[...{
 	path:     string
 	capacity: string
 }]`).optional(),
-			"resources": t.cue(String.raw`{
+		"resources": t.cue(String.raw`{
 	limits: {
 		memory: *"2Gi" | string
 		cpu:    *"2" | string
@@ -70,39 +73,37 @@ console.log(define({
 		cpu:    *"0.5" | string
 	}
 }`),
-		}),
-		[Let("servicePort")]: p.port,
-		[Let("devImage")]: p.image,
-		outputs: {
-			nocalhostService: {
-				resource: {
-					apiVersion: "v1",
-					kind: "Service",
-					metadata: {
-						name: ctx.name,
+	}),
+	outputs: {
+		nocalhostService: {
+			resource: {
+				apiVersion: "v1",
+				kind: "Service",
+				metadata: {
+					name: ctx.name,
+				},
+				spec: {
+					selector: {
+						"app.oam.dev/component": ctx.name,
 					},
-					spec: {
-						selector: {
-							"app.oam.dev/component": ctx.name,
+					ports: [
+						{
+							port: cue("servicePort"),
+							targetPort: cue("servicePort"),
 						},
-						ports: [
-							{
-								port: cue("servicePort"),
-								targetPort: cue("servicePort"),
-							},
-						],
-						type: "ClusterIP",
-					},
+					],
+					type: "ClusterIP",
 				},
 			},
 		},
-		// json.Marshal keeps field order, and a parameter's value arrives in its own order, so each object is spelled out.
-		patch: {
-			metadata: {
-				annotations: {
-					"dev.nocalhost/application-name": ctx.appName,
-					"dev.nocalhost/application-namespace": ctx.namespace,
-					"dev.nocalhost": cue(String.raw`json.Marshal({
+	},
+	// json.Marshal keeps field order, and a parameter's value arrives in its own order, so each object is spelled out.
+	patch: {
+		metadata: {
+			annotations: {
+				"dev.nocalhost/application-name": ctx.appName,
+				"dev.nocalhost/application-namespace": ctx.namespace,
+				"dev.nocalhost": cue(String.raw`json.Marshal({
 	name:        context.name
 	serviceType: params.serviceType.value
 	containers: [{
@@ -156,7 +157,6 @@ console.log(define({
 		}
 	}]
 })`),
-				},
 			},
 		},
 	},

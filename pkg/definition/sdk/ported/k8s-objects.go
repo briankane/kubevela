@@ -24,8 +24,7 @@ import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 func K8sObjects() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
-	return sdk.Define(sdk.Def{
-		Kind: "component",
+	return sdk.ComponentDefinition{
 		Name: "k8s-objects",
 		Helpers: sdk.Obj{
 			// Objects is a component whose objects are given as properties: the first is
@@ -51,11 +50,10 @@ func K8sObjects() ([]byte, error) {
 }`)},
 			})},
 		},
-		Spec: sdk.All(sdk.Raw("Objects"), sdk.Obj{
-			{"description", "K8s-objects allow users to specify raw K8s objects in properties"},
-			{"params", sdk.Decl(sdk.Obj{
-				{"objects", sdk.CueType("[...{}]")},
-			})},
+		With:        []any{sdk.Raw("Objects")},
+		Description: "K8s-objects allow users to specify raw K8s objects in properties",
+		Params: sdk.Decl(sdk.Obj{
+			{"objects", sdk.CueType("[...{}]")},
 		}),
-	})
+	}.Publish()
 }

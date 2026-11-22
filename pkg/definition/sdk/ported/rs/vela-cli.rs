@@ -4,8 +4,7 @@ use vela_definitions::providers::*;
 
 /// vela_cli publishes vela-cli.
 pub fn vela_cli() -> String {
-	Def {
-		kind: "workflow-step",
+	WorkflowStepDefinition {
 		name: "vela-cli",
 		imports: vec!["strings", "vela/builtin", "vela/kube", "vela/util"],
 		helpers: Some(obj! {
@@ -31,15 +30,14 @@ pub fn vela_cli() -> String {
 				}),
 				..Default::default()
 			}),
-		}),
-		spec: obj! {
-			"description" => "Run a vela command",
-			"category" => "Scripts & Commands",
-			"params" => decl(obj! {
-				"command" => t::list(t::string()).describe("Specify the vela command"),
-				"image" => t::string().describe("Specify the image").default("oamdev/vela-cli:v1.6.4"),
-				"serviceAccountName" => t::string().describe("The service account the Job runs as, in the Application's namespace").default("default"),
-				"storage" => t::cue(r#"{
+		}.into_value()),
+		description: "Run a vela command".into(),
+		category: "Scripts & Commands".into(),
+		params: decl(obj! {
+			"command" => t::list(t::string()).describe("Specify the vela command"),
+			"image" => t::string().describe("Specify the image").default("oamdev/vela-cli:v1.6.4"),
+			"serviceAccountName" => t::string().describe("The service account the Job runs as, in the Application's namespace").default("default"),
+			"storage" => t::cue(r#"{
 	// +usage=Mount Secret type storage
 	secret?: [...{
 		name:        string
@@ -61,43 +59,43 @@ pub fn vela_cli() -> String {
 		type:      *"Directory" | "DirectoryOrCreate" | "FileOrCreate" | "File" | "Socket" | "CharDevice" | "BlockDevice"
 	}]
 }"#).optional(),
-			}),
-			"run" => obj! {
-				Let("secrets") => cue("[if params.storage.value != _|_ if params.storage.value.secret != _|_ for v in params.storage.value.secret {v}]"),
-				Let("hostPaths") => cue("[if params.storage.value != _|_ if params.storage.value.hostPath != _|_ for v in params.storage.value.hostPath {v}]"),
-				"mountsArray" => arr![
-					each(For("v", cue("secrets")), obj! {
-						"name" => cue("\"secret-\" + v.name"),
-						"mountPath" => cue("v.mountPath"),
-						If(cue("v.subPath").is_set()) => obj! {
-							"subPath" => cue("v.subPath"),
+		}).into(),
+		run: obj! {
+			Let("secrets") => cue("[if params.storage.value != _|_ if params.storage.value.secret != _|_ for v in params.storage.value.secret {v}]"),
+			Let("hostPaths") => cue("[if params.storage.value != _|_ if params.storage.value.hostPath != _|_ for v in params.storage.value.hostPath {v}]"),
+			"mountsArray" => arr![
+				each(For("v", cue("secrets")), obj! {
+					"name" => cue("\"secret-\" + v.name"),
+					"mountPath" => cue("v.mountPath"),
+					If(cue("v.subPath").is_set()) => obj! {
+						"subPath" => cue("v.subPath"),
+					},
+				}),
+				each(For("v", cue("hostPaths")), obj! {
+					"name" => cue("\"hostpath-\" + v.name"),
+					"mountPath" => cue("v.mountPath"),
+				}),
+			],
+			"volumesList" => arr![
+				each(For("v", cue("secrets")), obj! {
+					"name" => cue("\"secret-\" + v.name"),
+					"secret" => obj! {
+						"defaultMode" => cue("v.defaultMode"),
+						"secretName" => cue("v.secretName"),
+						If(cue("v.items").is_set()) => obj! {
+							"items" => cue("v.items"),
 						},
-					}),
-					each(For("v", cue("hostPaths")), obj! {
-						"name" => cue("\"hostpath-\" + v.name"),
-						"mountPath" => cue("v.mountPath"),
-					}),
-				],
-				"volumesList" => arr![
-					each(For("v", cue("secrets")), obj! {
-						"name" => cue("\"secret-\" + v.name"),
-						"secret" => obj! {
-							"defaultMode" => cue("v.defaultMode"),
-							"secretName" => cue("v.secretName"),
-							If(cue("v.items").is_set()) => obj! {
-								"items" => cue("v.items"),
-							},
-						},
-					}),
-					each(For("v", cue("hostPaths")), obj! {
-						"name" => cue("\"hostpath-\" + v.name"),
-						"hostPath" => obj! {
-							"path" => cue("v.path"),
-							"type" => cue("v.type"),
-						},
-					}),
-				],
-				"deDupVolumesArray" => cue(r#"[
+					},
+				}),
+				each(For("v", cue("hostPaths")), obj! {
+					"name" => cue("\"hostpath-\" + v.name"),
+					"hostPath" => obj! {
+						"path" => cue("v.path"),
+						"type" => cue("v.type"),
+					},
+				}),
+			],
+			"deDupVolumesArray" => cue(r#"[
 	for val in [
 		for i, vi in volumesList {
 			for j, vj in volumesList if j < i && vi.name == vj.name {
@@ -109,80 +107,79 @@ pub fn vela_cli() -> String {
 		val
 	},
 ]"#),
-				// The Job runs as this account in the Application's namespace. Without it the Job creates no
-				// pod and never finishes, so the step fails at once instead. Any other read error (a requester
-				// who may not get service accounts) leaves the check to the Job itself.
-				"account" => call(KUBE_READ, KubeReadParams {
-					value: as_val(obj! {
-						"apiVersion" => "v1",
-						"kind" => "ServiceAccount",
-						"metadata" => obj! {
-							"name" => p("serviceAccountName"),
-							"namespace" => ctx().get("namespace"),
-						},
-					}),
-					..Default::default()
+			// The Job runs as this account in the Application's namespace. Without it the Job creates no
+			// pod and never finishes, so the step fails at once instead. Any other read error (a requester
+			// who may not get service accounts) leaves the check to the Job itself.
+			"account" => call(KUBE_READ, KubeReadParams {
+				value: as_val(obj! {
+					"apiVersion" => "v1",
+					"kind" => "ServiceAccount",
+					"metadata" => obj! {
+						"name" => p("serviceAccountName"),
+						"namespace" => ctx().get("namespace"),
+					},
 				}),
-				"noAccount" => obj! {
-					Clause("if account.$returns.err != _|_ if strings.Contains(account.$returns.err, \"not found\")") => obj! {
+				..Default::default()
+			}),
+			"noAccount" => obj! {
+				Clause("if account.$returns.err != _|_ if strings.Contains(account.$returns.err, \"not found\")") => obj! {
+					"breakWorkflow" => call(BUILTIN_FAIL, BuiltinFailParams {
+						message: cue("\"service account \\(params.serviceAccountName.value) not found in namespace \\(context.namespace): the vela-cli Job runs as it\"").into(),
+						..Default::default()
+					}),
+				},
+			},
+			"job" => call(KUBE_APPLY, KubeApplyParams {
+				value: as_val(obj! {
+					"apiVersion" => "batch/v1",
+					"kind" => "Job",
+					"metadata" => obj! {
+						"name" => cue("\"\\(context.name)-\\(context.stepName)-\\(context.stepSessionID)\""),
+						// The Application's namespace, whatever service account is named: the Job
+						// runs with what an account of that name there may do.
+						"namespace" => ctx().get("namespace"),
+					},
+					"spec" => obj! {
+						"backoffLimit" => 3,
+						"template" => obj! {
+							"metadata" => obj! {
+								"labels" => obj! {
+									"workflow.oam.dev/step-name" => cue("\"\\(context.name)-\\(context.stepName)\""),
+								},
+							},
+							"spec" => obj! {
+								"containers" => arr![
+									obj! {
+										"name" => cue("\"\\(context.name)-\\(context.stepName)-\\(context.stepSessionID)-job\""),
+										"image" => p("image"),
+										"command" => p("command"),
+										"volumeMounts" => cue("mountsArray"),
+									},
+								],
+								"restartPolicy" => "Never",
+								"serviceAccountName" => p("serviceAccountName"),
+								"volumes" => cue("deDupVolumesArray"),
+							},
+						},
+					},
+				}),
+				..Default::default()
+			}),
+			"log" => cue("#StepLog"),
+			"fail" => obj! {
+				Clause("if job.$returns.value.status != _|_ if job.$returns.value.status.failed != _|_") => obj! {
+					If(cue("job.$returns.value.status.failed > 2")) => obj! {
 						"breakWorkflow" => call(BUILTIN_FAIL, BuiltinFailParams {
-							message: cue("\"service account \\(params.serviceAccountName.value) not found in namespace \\(context.namespace): the vela-cli Job runs as it\"").into(),
+							message: "failed to execute vela command".into(),
 							..Default::default()
 						}),
 					},
 				},
-				"job" => call(KUBE_APPLY, KubeApplyParams {
-					value: as_val(obj! {
-						"apiVersion" => "batch/v1",
-						"kind" => "Job",
-						"metadata" => obj! {
-							"name" => cue("\"\\(context.name)-\\(context.stepName)-\\(context.stepSessionID)\""),
-							// The Application's namespace, whatever service account is named: the Job
-							// runs with what an account of that name there may do.
-							"namespace" => ctx().get("namespace"),
-						},
-						"spec" => obj! {
-							"backoffLimit" => 3,
-							"template" => obj! {
-								"metadata" => obj! {
-									"labels" => obj! {
-										"workflow.oam.dev/step-name" => cue("\"\\(context.name)-\\(context.stepName)\""),
-									},
-								},
-								"spec" => obj! {
-									"containers" => arr![
-										obj! {
-											"name" => cue("\"\\(context.name)-\\(context.stepName)-\\(context.stepSessionID)-job\""),
-											"image" => p("image"),
-											"command" => p("command"),
-											"volumeMounts" => cue("mountsArray"),
-										},
-									],
-									"restartPolicy" => "Never",
-									"serviceAccountName" => p("serviceAccountName"),
-									"volumes" => cue("deDupVolumesArray"),
-								},
-							},
-						},
-					}),
-					..Default::default()
-				}),
-				"log" => cue("#StepLog"),
-				"fail" => obj! {
-					Clause("if job.$returns.value.status != _|_ if job.$returns.value.status.failed != _|_") => obj! {
-						If(cue("job.$returns.value.status.failed > 2")) => obj! {
-							"breakWorkflow" => call(BUILTIN_FAIL, BuiltinFailParams {
-								message: "failed to execute vela command".into(),
-								..Default::default()
-							}),
-						},
-					},
-				},
-				"wait" => all!(cue("#Succeeded"), obj! {
-					"#job" => cue("job"),
-				}),
 			},
-		},
+			"wait" => all!(cue("#Succeeded"), obj! {
+				"#job" => cue("job"),
+			}),
+		}.into(),
 		..Default::default()
 	}
 	.publish()

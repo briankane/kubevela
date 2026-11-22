@@ -315,6 +315,29 @@ export function decl(d: Record<string, P<any, boolean> | Cue<Parameter>>): Param
   return out;
 }
 
+/** RoleDefinition is what every role's definition type has besides the role's own fields. */
+export interface RoleDefinition {
+  name: string;
+  imports?: string[];
+  /** helpers are the types and values the spec uses that are not part of it, built like the spec or written as CUE. */
+  helpers?: string | object;
+  /** with are the values the spec is unified with. */
+  with?: unknown[];
+  /** more are the spec's other fields: lets, conditions, hidden fields and markers. */
+  more?: object;
+}
+
+/** publishRole publishes d as a definition of kind, its spec the role's fields set and then more. */
+export function publishRole(kind: string, d: RoleDefinition, fields: string[]): string {
+  const spec: Record<string, unknown> = {};
+  const own = d as unknown as Record<string, unknown>;
+  for (const f of fields) {
+    if (own[f] !== undefined) spec[f] = own[f];
+  }
+  Object.assign(spec, d.more ?? {});
+  return define({ kind, name: d.name, imports: d.imports, helpers: d.helpers, spec: d.with?.length ? all(...d.with, spec) : spec });
+}
+
 /** DefineDoc is a definition of any role, built as data. */
 export interface DefineDoc {
   kind: string;

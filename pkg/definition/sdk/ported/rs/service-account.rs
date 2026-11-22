@@ -3,8 +3,7 @@ use vela_definitions::*;
 
 /// service_account publishes service-account.
 pub fn service_account() -> String {
-	Def {
-		kind: "trait",
+	TraitDefinition {
 		name: "service-account",
 		helpers: Some(obj! {
 			// What one RBAC rule allows.
@@ -75,81 +74,81 @@ pub fn service_account() -> String {
 					},
 				],
 			},
-		}),
-		spec: obj! {
-			"description" => "Specify serviceAccount for your workload which follows the pod spec in path 'spec.template'.",
-			"podDisruptive" => false,
-			"appliesTo" => arr![
-				"deployments.apps",
-				"statefulsets.apps",
-				"daemonsets.apps",
-				"jobs.batch",
-			],
-			"params" => decl(obj! {
-				"name" => t::string().describe("Specify the name of ServiceAccount"),
-				"create" => t::bool().describe("Specify whether to create new ServiceAccount or not").default(false),
-				"privileges" => t::cue("[...#Privileges]").describe("Specify the privileges of the ServiceAccount, if not empty, RoleBindings(ClusterRoleBindings) will be created").optional(),
-			}),
+		}.into_value()),
+		more: obj! {
 			Doc("patch") => "+patchStrategy=retainKeys",
-			"patch" => obj! {
-				"spec" => obj! {
-					"template" => obj! {
-						"spec" => obj! {
-							"serviceAccountName" => p("name"),
-						},
-					},
-				},
-			},
 			Let("account") => p("name"),
 			Let("clusterName") => cue("\"\\(context.namespace):\\(account)\""),
 			Let("granted") => cue("*params.privileges.value | []"),
 			Let("cluster") => cue("[for p in granted if p.scope == \"cluster\" {p}]"),
 			Let("namespaced") => cue("[for p in granted if p.scope == \"namespace\" {p}]"),
-			"outputs" => obj! {
-				"service-account" => obj! {
-					"when" => p("create"),
-					"resource" => obj! {
-						"apiVersion" => "v1",
-						"kind" => "ServiceAccount",
-						"metadata" => obj! {
-							"name" => cue("account"),
-						},
+		},
+		description: "Specify serviceAccount for your workload which follows the pod spec in path 'spec.template'.".into(),
+		pod_disruptive: false.into(),
+		applies_to: arr![
+			"deployments.apps",
+			"statefulsets.apps",
+			"daemonsets.apps",
+			"jobs.batch",
+		].into(),
+		params: decl(obj! {
+			"name" => t::string().describe("Specify the name of ServiceAccount"),
+			"create" => t::bool().describe("Specify whether to create new ServiceAccount or not").default(false),
+			"privileges" => t::cue("[...#Privileges]").describe("Specify the privileges of the ServiceAccount, if not empty, RoleBindings(ClusterRoleBindings) will be created").optional(),
+		}).into(),
+		patch: obj! {
+			"spec" => obj! {
+				"template" => obj! {
+					"spec" => obj! {
+						"serviceAccountName" => p("name"),
 					},
 				},
-				"cluster-role" => obj! {
-					"when" => cue("len(cluster) > 0"),
-					"resource" => all!(cue("#Role"), obj! {
-						"#kind" => "ClusterRole",
-						"#name" => cue("clusterName"),
-						"#privileges" => cue("cluster"),
-					}),
-				},
-				"cluster-role-binding" => obj! {
-					"when" => cue("len(cluster) > 0"),
-					"resource" => all!(cue("#Binding"), obj! {
-						"#kind" => "ClusterRole",
-						"#name" => cue("clusterName"),
-						"#account" => cue("account"),
-					}),
-				},
-				"role" => obj! {
-					"when" => cue("len(namespaced) > 0"),
-					"resource" => all!(cue("#Role"), obj! {
-						"#kind" => "Role",
-						"#name" => cue("account"),
-						"#privileges" => cue("namespaced"),
-					}),
-				},
-				"role-binding" => obj! {
-					"when" => cue("len(namespaced) > 0"),
-					"resource" => all!(cue("#Binding"), obj! {
-						"#kind" => "Role",
-						"#name" => cue("account"),
-						"#account" => cue("account"),
-					}),
+			},
+		}.into(),
+		outputs: obj! {
+			"service-account" => obj! {
+				"when" => p("create"),
+				"resource" => obj! {
+					"apiVersion" => "v1",
+					"kind" => "ServiceAccount",
+					"metadata" => obj! {
+						"name" => cue("account"),
+					},
 				},
 			},
-		},
+			"cluster-role" => obj! {
+				"when" => cue("len(cluster) > 0"),
+				"resource" => all!(cue("#Role"), obj! {
+					"#kind" => "ClusterRole",
+					"#name" => cue("clusterName"),
+					"#privileges" => cue("cluster"),
+				}),
+			},
+			"cluster-role-binding" => obj! {
+				"when" => cue("len(cluster) > 0"),
+				"resource" => all!(cue("#Binding"), obj! {
+					"#kind" => "ClusterRole",
+					"#name" => cue("clusterName"),
+					"#account" => cue("account"),
+				}),
+			},
+			"role" => obj! {
+				"when" => cue("len(namespaced) > 0"),
+				"resource" => all!(cue("#Role"), obj! {
+					"#kind" => "Role",
+					"#name" => cue("account"),
+					"#privileges" => cue("namespaced"),
+				}),
+			},
+			"role-binding" => obj! {
+				"when" => cue("len(namespaced) > 0"),
+				"resource" => all!(cue("#Binding"), obj! {
+					"#kind" => "Role",
+					"#name" => cue("account"),
+					"#account" => cue("account"),
+				}),
+			},
+		}.into(),
 		..Default::default()
 	}
 	.publish()

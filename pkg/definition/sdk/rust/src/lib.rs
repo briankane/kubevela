@@ -23,11 +23,13 @@ use std::marker::PhantomData;
 
 pub mod k8s;
 pub mod providers;
+mod roles;
 pub mod schema;
 pub mod source;
 mod typed;
 pub mod workload;
 
+pub use roles::*;
 pub use typed::*;
 
 /// Value is a value in a definition's document. A key of an Obj is a field's
@@ -509,6 +511,33 @@ impl Default for Value {
     fn default() -> Self {
         Value::Null
     }
+}
+
+/// Field is a definition type's field: left out unless set, from any value.
+#[derive(Default)]
+pub struct Field(Option<Value>);
+
+impl<T: IntoValue> From<T> for Field {
+    fn from(v: T) -> Self {
+        Field(Some(v.into_value()))
+    }
+}
+
+/// publish_role is the document of a definition of kind: its spec is the
+/// fields set and then more, unified with with.
+pub fn publish_role(kind: &str, name: &str, imports: Vec<&str>, helpers: Option<Value>, with: Vec<Value>, more: Value, fields: Vec<(&str, Field)>) -> String {
+    let mut spec: Vec<(String, Value)> = fields.into_iter().filter_map(|(k, Field(v))| v.map(|v| (k.to_string(), v))).collect();
+    if let Value::Obj(kvs) = more {
+        spec.extend(kvs);
+    }
+    let spec = if with.is_empty() {
+        Value::Obj(spec)
+    } else {
+        let mut items = with;
+        items.push(Value::Obj(spec));
+        Value::Obj(vec![("$and".to_string(), Value::List(items))])
+    };
+    Def { kind, name, imports, helpers, spec }.publish()
 }
 
 impl Def<'_> {

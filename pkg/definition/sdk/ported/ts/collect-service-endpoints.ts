@@ -1,59 +1,58 @@
 // collect-service-endpoints, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, define, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
+import { defineWorkflowStep } from "../../ts/roles";
 import { builtin } from "../../ts/providers";
 
 const p = paramRefs();
 const ctx = context();
 
-console.log(define({
-	kind: "workflow-step",
+console.log(defineWorkflowStep({
 	name: "collect-service-endpoints",
 	imports: ["strconv", "vela/builtin", "vela/query"],
-	spec: {
-		description: "Collect service endpoints for the application.",
-		category: "Application Delivery",
-		params: decl({
-			"name": t.string().describe("Specify the name of the application").default(cue("context.name")),
-			"namespace": t.string().describe("Specify the namespace of the application").default(cue("context.namespace")),
-			"components": t.list(t.string()).describe("Filter the component of the endpoints").optional(),
-			"port": t.int().describe("Filter the port of the endpoints").optional(),
-			"portName": t.string().describe("Filter the port name of the endpoints").optional(),
-			"outer": t.bool().describe("Filter the endpoint that are only outer").optional(),
-			"protocal": t.enum("http", "https").describe("The protocal of endpoint url").default("http"),
-		}),
-		run: {
-			collect: all(cue("query.#CollectServiceEndpoints"), {
-				$params: {
-					app: {
-						name: p.name,
-						namespace: p.namespace,
-						filter: {
-							[If(p.components.isSet())]: {
-								components: p.components,
-							},
+	description: "Collect service endpoints for the application.",
+	category: "Application Delivery",
+	params: decl({
+		"name": t.string().describe("Specify the name of the application").default(cue("context.name")),
+		"namespace": t.string().describe("Specify the namespace of the application").default(cue("context.namespace")),
+		"components": t.list(t.string()).describe("Filter the component of the endpoints").optional(),
+		"port": t.int().describe("Filter the port of the endpoints").optional(),
+		"portName": t.string().describe("Filter the port name of the endpoints").optional(),
+		"outer": t.bool().describe("Filter the endpoint that are only outer").optional(),
+		"protocal": t.enum("http", "https").describe("The protocal of endpoint url").default("http"),
+	}),
+	run: {
+		collect: all(cue("query.#CollectServiceEndpoints"), {
+			$params: {
+				app: {
+					name: p.name,
+					namespace: p.namespace,
+					filter: {
+						[If(p.components.isSet())]: {
+							components: p.components,
 						},
 					},
 				},
-			}),
-			outputs: {
-				eps_port_name_filtered: cue("*[] | [...]"),
-				[If(not(p.portName.isSet()))]: {
-					eps_port_name_filtered: cue("collect.$returns.list"),
-				},
-				[If(p.portName.isSet())]: {
-					eps_port_name_filtered: cue("[for ep in collect.$returns.list if params.portName.value == ep.endpoint.portName {ep}]"),
-				},
-				eps_port_filtered: cue("*[] | [...]"),
-				[If(not(p.port.isSet()))]: {
-					eps_port_filtered: cue("eps_port_name_filtered"),
-				},
-				[If(p.port.isSet())]: {
-					eps_port_filtered: cue("[for ep in eps_port_name_filtered if params.port.value == ep.endpoint.port {ep}]"),
-				},
-				eps: cue("eps_port_filtered"),
-				endpoints: cue("*[] | [...]"),
-				[If(p.outer.isSet())]: {
-					tmps: cue(String.raw`[for ep in eps {
+			},
+		}),
+		outputs: {
+			eps_port_name_filtered: cue("*[] | [...]"),
+			[If(not(p.portName.isSet()))]: {
+				eps_port_name_filtered: cue("collect.$returns.list"),
+			},
+			[If(p.portName.isSet())]: {
+				eps_port_name_filtered: cue("[for ep in collect.$returns.list if params.portName.value == ep.endpoint.portName {ep}]"),
+			},
+			eps_port_filtered: cue("*[] | [...]"),
+			[If(not(p.port.isSet()))]: {
+				eps_port_filtered: cue("eps_port_name_filtered"),
+			},
+			[If(p.port.isSet())]: {
+				eps_port_filtered: cue("[for ep in eps_port_name_filtered if params.port.value == ep.endpoint.port {ep}]"),
+			},
+			eps: cue("eps_port_filtered"),
+			endpoints: cue("*[] | [...]"),
+			[If(p.outer.isSet())]: {
+				tmps: cue(String.raw`[for ep in eps {
 	ep
 	if ep.endpoint.inner == _|_ {
 		outer: true
@@ -62,21 +61,20 @@ console.log(define({
 		outer: !ep.endpoint.inner
 	}
 }]`),
-					endpoints: cue("[for ep in tmps if (!params.outer.value || ep.outer) {ep}]"),
-				},
-				[If(not(p.outer.isSet()))]: {
-					endpoints: cue("eps_port_filtered"),
-				},
+				endpoints: cue("[for ep in tmps if (!params.outer.value || ep.outer) {ep}]"),
 			},
-			wait: call(builtin.ConditionalWait, {
-				continue: cue("len(outputs.endpoints) \u003e 0"),
-			}),
-			value: {
-				[If(cue("len(outputs.endpoints) \u003e 0"))]: {
-					endpoint: cue("outputs.endpoints[0].endpoint"),
-					_portStr: cue("strconv.FormatInt(endpoint.port, 10)"),
-					url: cue("\"\\(params.protocal.value)://\\(endpoint.host):\\(_portStr)\""),
-				},
+			[If(not(p.outer.isSet()))]: {
+				endpoints: cue("eps_port_filtered"),
+			},
+		},
+		wait: call(builtin.ConditionalWait, {
+			continue: cue("len(outputs.endpoints) \u003e 0"),
+		}),
+		value: {
+			[If(cue("len(outputs.endpoints) \u003e 0"))]: {
+				endpoint: cue("outputs.endpoints[0].endpoint"),
+				_portStr: cue("strconv.FormatInt(endpoint.port, 10)"),
+				url: cue("\"\\(params.protocal.value)://\\(endpoint.host):\\(_portStr)\""),
 			},
 		},
 	},

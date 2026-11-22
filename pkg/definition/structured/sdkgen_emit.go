@@ -46,11 +46,20 @@ func GenerateSDK(src string, bindings Bindings) (*SDKCode, error) {
 		return nil, err
 	}
 	out := &SDKCode{Name: d.name, GoFunc: goName(d.name), KtFunc: ktFunc(d.name), RsFunc: rsIdent(rsSnake(d.name))}
-	out.TS = emitTS(d)
-	out.Go = emitGo(d, out.GoFunc)
-	out.Python = emitPy(d)
-	out.Kotlin = emitKt(d, out.KtFunc)
-	out.Rust = emitRs(d, out.RsFunc)
+	for _, e := range []struct {
+		out  *string
+		emit func() (string, error)
+	}{
+		{&out.TS, func() (string, error) { return emitTS(d) }},
+		{&out.Go, func() (string, error) { return emitGo(d, out.GoFunc) }},
+		{&out.Python, func() (string, error) { return emitPy(d) }},
+		{&out.Kotlin, func() (string, error) { return emitKt(d, out.KtFunc) }},
+		{&out.Rust, func() (string, error) { return emitRs(d, out.RsFunc) }},
+	} {
+		if *e.out, err = e.emit(); err != nil {
+			return nil, err
+		}
+	}
 	return out, nil
 }
 
@@ -165,6 +174,8 @@ func (l lang) node(n gNode, ind string) string {
 				k = l.key(f.key)
 			case fLet:
 				k = l.computed(l.call(l.names["let"], l.str(f.key)))
+			case fDoc:
+				k = l.computed(l.call(l.names["doc"], l.str(f.key)))
 			default:
 				k = l.computed(l.clauseKey(f, in))
 			}
@@ -331,34 +342,31 @@ func refPath(r gRef, params, ctx string, key func(string) string, pyItems bool) 
 	return out
 }
 
-func emitTS(d *sdkDef) string {
+func emitTS(d *sdkDef) (string, error) {
 	l := tsLang
 	used := map[string]bool{}
 	l.bound = func(c gCall, ind string) string {
 		used[c.path[strings.LastIndex(c.path, "/")+1:]] = true
 		return tsBound(l, c, ind)
 	}
+	s, err := splitRole(d)
+	if err != nil {
+		return "", err
+	}
+	fn := "define" + strings.TrimSuffix(s.role.name, "Definition")
 	var b strings.Builder
-	b.WriteString("console.log(define({\n")
-	b.WriteString("\tkind: " + jsString(d.kind) + ",\n\tname: " + jsString(d.name) + ",\n")
-	if len(d.imports) > 0 {
-		q := make([]string, len(d.imports))
-		for i, s := range d.imports {
-			q[i] = jsString(s)
-		}
-		b.WriteString("\timports: [" + strings.Join(q, ", ") + "],\n")
-	}
-	if d.helpers != nil {
-		b.WriteString("\thelpers: " + l.helpers(d.helpers, "\t") + ",\n")
-	}
-	b.WriteString("\tspec: " + l.node(d.spec, "\t") + ",\n}));\n")
+	b.WriteString("console.log(" + fn + "({\n")
+	b.WriteString(roleLiteral(l, d, s, "\t", func(k, v string) string { return k + ": " + v + "," }, tsKey,
+		func(xs []string) string { return "[" + strings.Join(xs, ", ") + "]" }, func(xs []string) string { return "[" + strings.Join(xs, ", ") + "]" }))
+	b.WriteString("}));\n")
 	// Indented with tabs: a tab inside CUE as is may be part of a description.
 	head := "// " + d.name + ", generated from its CUE by structured.GenerateSDK.\n" +
-		`import { all, and, call, Clause, context, cue, decl, define, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";` + "\n"
+		`import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";` + "\n" +
+		"import { " + fn + " } from \"../../ts/roles\";\n"
 	if len(used) > 0 {
 		head += "import { " + strings.Join(sortedSet(used), ", ") + " } from \"../../ts/" + sdkModule[roleSet(d.kind)] + "\";\n"
 	}
-	return head + "\nconst p = paramRefs();\nconst ctx = context();\n\n" + b.String()
+	return head + "\nconst p = paramRefs();\nconst ctx = context();\n\n" + b.String(), nil
 }
 
 func sortedSet(m map[string]bool) []string {
@@ -434,35 +442,34 @@ func init() {
 	}
 }
 
-func emitPy(d *sdkDef) string {
+func emitPy(d *sdkDef) (string, error) {
 	l := pyLang
 	used := map[string]bool{}
 	l.bound = func(c gCall, ind string) string {
 		return pyBound(l, c, ind, func(name string) { used[name] = true })
 	}
+	s, err := splitRole(d)
+	if err != nil {
+		return "", err
+	}
+	fn := "define_" + pySnake(strings.TrimSuffix(s.role.name, "Definition"))
 	var b strings.Builder
-	b.WriteString("print(define(\n")
-	b.WriteString("\t" + jsString(d.kind) + ",\n\t" + jsString(d.name) + ",\n")
-	b.WriteString("\t" + l.node(d.spec, "\t") + ",\n")
-	if len(d.imports) > 0 {
-		q := make([]string, len(d.imports))
-		for i, s := range d.imports {
-			q[i] = jsString(s)
-		}
-		b.WriteString("\timports=[" + strings.Join(q, ", ") + "],\n")
-	}
-	if d.helpers != nil {
-		b.WriteString("\thelpers=" + l.helpers(d.helpers, "\t") + ",\n")
-	}
-	b.WriteString("))\n")
+	b.WriteString("print(" + fn + "(\n")
+	lit := roleLiteral(l, d, s, "\t", func(k, v string) string { return k + "=" + v + "," }, pyName,
+		func(xs []string) string { return "[" + strings.Join(xs, ", ") + "]" }, func(xs []string) string { return "[" + strings.Join(xs, ", ") + "]" })
+	// The name is positional; with is with_, as with is a keyword.
+	lit = strings.Replace(lit, "\tname=", "\t", 1)
+	lit = strings.Replace(lit, "\twith=", "\twith_=", 1)
+	b.WriteString(lit + "))\n")
 	head := `"""` + d.name + `, generated from its CUE by structured.GenerateSDK."""` + "\n" +
 		"from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string\n" +
-		"from vela_definitions.define import (NULL, Clause, Doc, For, If, Let, all_of, and_, call, context, cue, decl, define,\n" +
-		"                                     each, eq, ne, not_, or_, param_refs, raw_param)\n"
+		"from vela_definitions.define import (NULL, Clause, Doc, For, If, Let, all_of, and_, call, context, cue, decl, each, eq,\n" +
+		"                                     ne, not_, or_, param_refs, raw_param)\n" +
+		"from vela_definitions.roles import " + fn + "\n"
 	if len(used) > 0 {
 		head += "from vela_definitions." + sdkModule[roleSet(d.kind)] + " import " + strings.Join(sortedSet(used), ", ") + "\n"
 	}
-	return head + "\np = param_refs()\nctx = context()\n\n" + b.String()
+	return head + "\np = param_refs()\nctx = context()\n\n" + b.String(), nil
 }
 
 // ---- Go
@@ -532,7 +539,7 @@ func init() {
 	}
 }
 
-func emitGo(d *sdkDef, fn string) string {
+func emitGo(d *sdkDef, fn string) (string, error) {
 	l := goLang
 	set := roleSet(d.kind)
 	q := "sdk"
@@ -547,22 +554,17 @@ func emitGo(d *sdkDef, fn string) string {
 	var b strings.Builder
 	b.WriteString("// " + fn + " publishes " + d.name + ".\n")
 	b.WriteString("func " + fn + "() ([]byte, error) {\n\tctx := sdk.Ctx()\n\t_ = ctx\n")
-	b.WriteString("\treturn sdk.Define(sdk.Def{\n")
-	b.WriteString("\t\tKind: " + strconv.Quote(d.kind) + ",\n\t\tName: " + strconv.Quote(d.name) + ",\n")
-	if len(d.imports) > 0 {
-		q := make([]string, len(d.imports))
-		for i, s := range d.imports {
-			q[i] = strconv.Quote(s)
-		}
-		b.WriteString("\t\tImports: []string{" + strings.Join(q, ", ") + "},\n")
+	s, err := splitRole(d)
+	if err != nil {
+		return "", err
 	}
-	if d.helpers != nil {
-		b.WriteString("\t\tHelpers: " + l.helpers(d.helpers, "\t\t") + ",\n")
-	}
-	b.WriteString("\t\tSpec: " + l.node(d.spec, "\t\t") + ",\n\t})\n}\n")
+	b.WriteString("\treturn sdk." + s.role.name + "{\n")
+	b.WriteString(roleLiteral(l, d, s, "\t\t", func(k, v string) string { return exported(k) + ": " + v + "," }, goIdent,
+		func(xs []string) string { return "[]any{" + strings.Join(xs, ", ") + "}" }, func(xs []string) string { return "[]string{" + strings.Join(xs, ", ") + "}" }))
+	b.WriteString("\t}.Publish()\n}\n")
 	imports := "import \"" + sdkImport + "\"\n\n"
 	if usesSet && q != "sdk" {
 		imports = "import (\n\t\"" + sdkImport + "\"\n\t\"" + sdkImport + "/" + q + "\"\n)\n\n"
 	}
-	return "// Code generated by structured.GenerateSDK from the CUE port. DO NOT EDIT.\n\npackage ported\n\n" + imports + b.String()
+	return "// Code generated by structured.GenerateSDK from the CUE port. DO NOT EDIT.\n\npackage ported\n\n" + imports + b.String(), nil
 }

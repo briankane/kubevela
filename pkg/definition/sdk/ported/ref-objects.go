@@ -24,8 +24,7 @@ import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 func RefObjects() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
-	return sdk.Define(sdk.Def{
-		Kind: "component",
+	return sdk.ComponentDefinition{
 		Name: "ref-objects",
 		Helpers: sdk.Obj{
 			// Objects is a component whose objects are given as properties: the first is
@@ -66,29 +65,28 @@ func RefObjects() ([]byte, error) {
 	...
 }`)},
 		},
-		Spec: sdk.All(sdk.Raw("Objects"), sdk.Obj{
-			{"description", "Ref-objects allow users to specify ref objects to use. Notice that this component type have special handle logic."},
-			{"labels", sdk.Obj{
-				{"ui-hidden", "true"},
-			}},
-			{"params", sdk.Decl(sdk.Obj{
-				{"objects", sdk.CueType("[...#K8sObject]").Describe("If specified, application will fetch native Kubernetes objects according to the object description").Optional()},
-				{"urls", sdk.ListOf(sdk.String()).Describe("If specified, the objects in the urls will be loaded.").Optional()},
-			})},
-			// A Deployment reports its replicas; anything else is healthy as it stands.
-			{"status", sdk.Obj{
-				{sdk.Let("out"), ctx.Get("output")},
-				{sdk.Let("deployment"), sdk.And(sdk.Eq(sdk.Raw("out.apiVersion"), "apps/v1"), sdk.Eq(sdk.Raw("out.kind"), "Deployment"))},
-				{sdk.Let("ready"), sdk.Raw("[if out.status.readyReplicas != _|_ {out.status.readyReplicas}, 0][0]")},
-				{sdk.Let("updated"), sdk.Raw("[if out.status.updatedReplicas != _|_ {out.status.updatedReplicas}, 0][0]")},
-				{sdk.Let("replicas"), sdk.Raw("[if out.status.replicas != _|_ {out.status.replicas}, 0][0]")},
-				{sdk.Let("observed"), sdk.Raw("[if out.status.observedGeneration != _|_ {out.status.observedGeneration}, 0][0]")},
-				{"healthy", sdk.Raw(`[
+		With:        []any{sdk.Raw("Objects")},
+		Description: "Ref-objects allow users to specify ref objects to use. Notice that this component type have special handle logic.",
+		Labels: sdk.Obj{
+			{"ui-hidden", "true"},
+		},
+		Params: sdk.Decl(sdk.Obj{
+			{"objects", sdk.CueType("[...#K8sObject]").Describe("If specified, application will fetch native Kubernetes objects according to the object description").Optional()},
+			{"urls", sdk.ListOf(sdk.String()).Describe("If specified, the objects in the urls will be loaded.").Optional()},
+		}),
+		// A Deployment reports its replicas; anything else is healthy as it stands.
+		Status: sdk.Obj{
+			{sdk.Let("out"), ctx.Get("output")},
+			{sdk.Let("deployment"), sdk.And(sdk.Eq(sdk.Raw("out.apiVersion"), "apps/v1"), sdk.Eq(sdk.Raw("out.kind"), "Deployment"))},
+			{sdk.Let("ready"), sdk.Raw("[if out.status.readyReplicas != _|_ {out.status.readyReplicas}, 0][0]")},
+			{sdk.Let("updated"), sdk.Raw("[if out.status.updatedReplicas != _|_ {out.status.updatedReplicas}, 0][0]")},
+			{sdk.Let("replicas"), sdk.Raw("[if out.status.replicas != _|_ {out.status.replicas}, 0][0]")},
+			{sdk.Let("observed"), sdk.Raw("[if out.status.observedGeneration != _|_ {out.status.observedGeneration}, 0][0]")},
+			{"healthy", sdk.Raw(`[
 	if deployment {out.spec.replicas == ready && out.spec.replicas == updated && out.spec.replicas == replicas && observed >= out.metadata.generation},
 	true,
 ][0]`)},
-				{"message", sdk.Raw("[if deployment {\"Ready:\\(ready)/\\(out.spec.replicas)\"}, \"\"][0]")},
-			}},
-		}),
-	})
+			{"message", sdk.Raw("[if deployment {\"Ready:\\(ready)/\\(out.spec.replicas)\"}, \"\"][0]")},
+		},
+	}.Publish()
 }

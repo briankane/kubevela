@@ -24,78 +24,76 @@ import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 func ExportService() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
-	return sdk.Define(sdk.Def{
-		Kind:    "workflow-step",
-		Name:    "export-service",
-		Imports: []string{"vela/kube", "vela/op"},
-		Spec: sdk.Obj{
-			{"description", "Export service to clusters specified by topology."},
-			{"category", "Application Delivery"},
-			{"scope", "Application"},
-			{"params", sdk.Decl(sdk.Obj{
-				{"name", sdk.String().Describe("Specify the name of the export destination").Optional()},
-				{"namespace", sdk.String().Describe("Specify the namespace of the export destination").Optional()},
-				{"ip", sdk.String().Describe("Specify the ip to be export")},
-				{"port", sdk.Int().Describe("Specify the port to be used in service")},
-				{"targetPort", sdk.Int().Describe("Specify the port to be export")},
-				{"topology", sdk.String().Describe("Specify the topology to export").Optional()},
-			})},
-			{"run", sdk.Obj{
-				{"meta", sdk.Obj{
-					{"name", sdk.Raw("*context.name | string")},
-					{"namespace", sdk.Raw("*context.namespace | string")},
-					{sdk.If(sdk.P("name").IsSet()), sdk.Obj{
-						{"name", sdk.P("name")},
-					}},
-					{sdk.If(sdk.P("namespace").IsSet()), sdk.Obj{
-						{"namespace", sdk.P("namespace")},
-					}},
+	return sdk.WorkflowStepDefinition{
+		Name:        "export-service",
+		Imports:     []string{"vela/kube", "vela/op"},
+		Description: "Export service to clusters specified by topology.",
+		Category:    "Application Delivery",
+		Scope:       "Application",
+		Params: sdk.Decl(sdk.Obj{
+			{"name", sdk.String().Describe("Specify the name of the export destination").Optional()},
+			{"namespace", sdk.String().Describe("Specify the namespace of the export destination").Optional()},
+			{"ip", sdk.String().Describe("Specify the ip to be export")},
+			{"port", sdk.Int().Describe("Specify the port to be used in service")},
+			{"targetPort", sdk.Int().Describe("Specify the port to be export")},
+			{"topology", sdk.String().Describe("Specify the topology to export").Optional()},
+		}),
+		Run: sdk.Obj{
+			{"meta", sdk.Obj{
+				{"name", sdk.Raw("*context.name | string")},
+				{"namespace", sdk.Raw("*context.namespace | string")},
+				{sdk.If(sdk.P("name").IsSet()), sdk.Obj{
+					{"name", sdk.P("name")},
 				}},
-				{"objects", sdk.Arr{
-					sdk.Obj{
-						{"apiVersion", "v1"},
-						{"kind", "Service"},
-						{"metadata", sdk.Raw("meta")},
-						{"spec", sdk.Obj{
-							{"type", "ClusterIP"},
-							{"ports", sdk.Arr{
-								sdk.Obj{
-									{"protocol", "TCP"},
-									{"port", sdk.P("port")},
-									{"targetPort", sdk.P("targetPort")},
-								},
-							}},
-						}},
-					},
-					sdk.Obj{
-						{"apiVersion", "v1"},
-						{"kind", "Endpoints"},
-						{"metadata", sdk.Raw("meta")},
-						{"subsets", sdk.Arr{
+				{sdk.If(sdk.P("namespace").IsSet()), sdk.Obj{
+					{"namespace", sdk.P("namespace")},
+				}},
+			}},
+			{"objects", sdk.Arr{
+				sdk.Obj{
+					{"apiVersion", "v1"},
+					{"kind", "Service"},
+					{"metadata", sdk.Raw("meta")},
+					{"spec", sdk.Obj{
+						{"type", "ClusterIP"},
+						{"ports", sdk.Arr{
 							sdk.Obj{
-								{"addresses", sdk.Arr{
-									sdk.Obj{
-										{"ip", sdk.P("ip")},
-									},
-								}},
-								{"ports", sdk.Arr{
-									sdk.Obj{
-										{"port", sdk.P("targetPort")},
-									},
-								}},
+								{"protocol", "TCP"},
+								{"port", sdk.P("port")},
+								{"targetPort", sdk.P("targetPort")},
 							},
 						}},
-					},
-				}},
-				{"getPlacements", sdk.All(sdk.Raw("op.#GetPlacementsFromTopologyPolicies"), sdk.Obj{
-					{"policies", sdk.Raw("*[] | [...string]")},
-					{sdk.If(sdk.P("topology").IsSet()), sdk.Obj{
-						{"policies", sdk.Arr{
-							sdk.P("topology"),
-						}},
 					}},
-				})},
-				{"apply", sdk.Raw(`{
+				},
+				sdk.Obj{
+					{"apiVersion", "v1"},
+					{"kind", "Endpoints"},
+					{"metadata", sdk.Raw("meta")},
+					{"subsets", sdk.Arr{
+						sdk.Obj{
+							{"addresses", sdk.Arr{
+								sdk.Obj{
+									{"ip", sdk.P("ip")},
+								},
+							}},
+							{"ports", sdk.Arr{
+								sdk.Obj{
+									{"port", sdk.P("targetPort")},
+								},
+							}},
+						},
+					}},
+				},
+			}},
+			{"getPlacements", sdk.All(sdk.Raw("op.#GetPlacementsFromTopologyPolicies"), sdk.Obj{
+				{"policies", sdk.Raw("*[] | [...string]")},
+				{sdk.If(sdk.P("topology").IsSet()), sdk.Obj{
+					{"policies", sdk.Arr{
+						sdk.P("topology"),
+					}},
+				}},
+			})},
+			{"apply", sdk.Raw(`{
 	for p in getPlacements.placements {
 		for o in objects {
 			"\(p.cluster)-\(o.kind)": kube.#Apply & {
@@ -107,7 +105,6 @@ func ExportService() ([]byte, error) {
 		}
 	}
 }`)},
-			}},
 		},
-	})
+	}.Publish()
 }

@@ -101,6 +101,17 @@ func TestGeneratedSDKs(t *testing.T) {
 	require.NoError(t, err)
 	files[ktDir+"schema/Schema.kt"], files[ktDir+"k8s/K8s.kt"] = ktSchema, ktKube
 	files["rust/src/schema.rs"], files["rust/src/k8s.rs"] = rsSchema, rsKube
+	// Each role's definition type, by language.
+	for file, gen := range map[string]func() (string, error){
+		"roles_gen.go": func() (string, error) { return structured.GenerateGoRoles("sdk") },
+		"ts/roles.ts":  structured.GenerateTSRoles, "python/vela_definitions/roles.py": structured.GeneratePyRoles,
+		ktDir + "Roles.kt":  func() (string, error) { return structured.GenerateKtRoles(structured.KotlinPackage) },
+		"rust/src/roles.rs": structured.GenerateRsRoles,
+	} {
+		src, err := gen()
+		require.NoError(t, err)
+		files[file] = src
+	}
 	for file, want := range map[string]string{
 		"python/vela_definitions/schema.py": pySchema, "python/vela_definitions/k8s.py": pyKube,
 		"python/vela_definitions/providers.py": pyProviders,

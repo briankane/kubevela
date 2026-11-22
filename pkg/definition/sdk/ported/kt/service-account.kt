@@ -4,8 +4,7 @@ package ported
 import io.kubevela.definitions.*
 
 /** serviceAccount publishes service-account. */
-fun serviceAccount(): String = define(
-	kind = "trait",
+fun serviceAccount(): String = defineTrait(
 	name = "service-account",
 	helpers = obj(
 		// What one RBAC rule allows.
@@ -77,78 +76,78 @@ fun serviceAccount(): String = define(
 			),
 		),
 	),
-	spec = obj(
-		"description" to "Specify serviceAccount for your workload which follows the pod spec in path 'spec.template'.",
-		"podDisruptive" to false,
-		"appliesTo" to arr(
-			"deployments.apps",
-			"statefulsets.apps",
-			"daemonsets.apps",
-			"jobs.batch",
-		),
-		"params" to decl(obj(
-			"name" to t.string().describe("Specify the name of ServiceAccount"),
-			"create" to t.bool().describe("Specify whether to create new ServiceAccount or not").default(false),
-			"privileges" to t.cue("[...#Privileges]").describe("Specify the privileges of the ServiceAccount, if not empty, RoleBindings(ClusterRoleBindings) will be created").optional(),
-		)),
+	more = obj(
 		Doc("patch") to "+patchStrategy=retainKeys",
-		"patch" to obj(
-			"spec" to obj(
-				"template" to obj(
-					"spec" to obj(
-						"serviceAccountName" to p("name"),
-					),
-				),
-			),
-		),
 		Let("account") to p("name"),
 		Let("clusterName") to cue("\"\\(context.namespace):\\(account)\""),
 		Let("granted") to cue("*params.privileges.value | []"),
 		Let("cluster") to cue("[for p in granted if p.scope == \"cluster\" {p}]"),
 		Let("namespaced") to cue("[for p in granted if p.scope == \"namespace\" {p}]"),
-		"outputs" to obj(
-			"service-account" to obj(
-				"when" to p("create"),
-				"resource" to obj(
-					"apiVersion" to "v1",
-					"kind" to "ServiceAccount",
-					"metadata" to obj(
-						"name" to cue("account"),
-					),
+	),
+	description = "Specify serviceAccount for your workload which follows the pod spec in path 'spec.template'.",
+	podDisruptive = false,
+	appliesTo = arr(
+		"deployments.apps",
+		"statefulsets.apps",
+		"daemonsets.apps",
+		"jobs.batch",
+	),
+	params = decl(obj(
+		"name" to t.string().describe("Specify the name of ServiceAccount"),
+		"create" to t.bool().describe("Specify whether to create new ServiceAccount or not").default(false),
+		"privileges" to t.cue("[...#Privileges]").describe("Specify the privileges of the ServiceAccount, if not empty, RoleBindings(ClusterRoleBindings) will be created").optional(),
+	)),
+	patch = obj(
+		"spec" to obj(
+			"template" to obj(
+				"spec" to obj(
+					"serviceAccountName" to p("name"),
 				),
 			),
-			"cluster-role" to obj(
-				"when" to cue("len(cluster) > 0"),
-				"resource" to all(cue("#Role"), obj(
-					"#kind" to "ClusterRole",
-					"#name" to cue("clusterName"),
-					"#privileges" to cue("cluster"),
-				)),
+		),
+	),
+	outputs = obj(
+		"service-account" to obj(
+			"when" to p("create"),
+			"resource" to obj(
+				"apiVersion" to "v1",
+				"kind" to "ServiceAccount",
+				"metadata" to obj(
+					"name" to cue("account"),
+				),
 			),
-			"cluster-role-binding" to obj(
-				"when" to cue("len(cluster) > 0"),
-				"resource" to all(cue("#Binding"), obj(
-					"#kind" to "ClusterRole",
-					"#name" to cue("clusterName"),
-					"#account" to cue("account"),
-				)),
-			),
-			"role" to obj(
-				"when" to cue("len(namespaced) > 0"),
-				"resource" to all(cue("#Role"), obj(
-					"#kind" to "Role",
-					"#name" to cue("account"),
-					"#privileges" to cue("namespaced"),
-				)),
-			),
-			"role-binding" to obj(
-				"when" to cue("len(namespaced) > 0"),
-				"resource" to all(cue("#Binding"), obj(
-					"#kind" to "Role",
-					"#name" to cue("account"),
-					"#account" to cue("account"),
-				)),
-			),
+		),
+		"cluster-role" to obj(
+			"when" to cue("len(cluster) > 0"),
+			"resource" to all(cue("#Role"), obj(
+				"#kind" to "ClusterRole",
+				"#name" to cue("clusterName"),
+				"#privileges" to cue("cluster"),
+			)),
+		),
+		"cluster-role-binding" to obj(
+			"when" to cue("len(cluster) > 0"),
+			"resource" to all(cue("#Binding"), obj(
+				"#kind" to "ClusterRole",
+				"#name" to cue("clusterName"),
+				"#account" to cue("account"),
+			)),
+		),
+		"role" to obj(
+			"when" to cue("len(namespaced) > 0"),
+			"resource" to all(cue("#Role"), obj(
+				"#kind" to "Role",
+				"#name" to cue("account"),
+				"#privileges" to cue("namespaced"),
+			)),
+		),
+		"role-binding" to obj(
+			"when" to cue("len(namespaced) > 0"),
+			"resource" to all(cue("#Binding"), obj(
+				"#kind" to "Role",
+				"#name" to cue("account"),
+				"#account" to cue("account"),
+			)),
 		),
 	),
 )

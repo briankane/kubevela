@@ -4,8 +4,7 @@ package ported
 import io.kubevela.definitions.*
 
 /** readOnly publishes read-only. */
-fun readOnly(): String = define(
-	kind = "policy",
+fun readOnly(): String = definePolicy(
 	name = "read-only",
 	helpers = obj(
 		// #RuleSelector picks the resources a rule of the resource policies applies to.
@@ -37,12 +36,11 @@ fun readOnly(): String = define(
 			),
 		)),
 	),
-	spec = all(cue("SelectorRules"), obj(
-		"description" to "Configure the resources to be read-only in the application (no update / state-keep).",
-		"params" to decl(obj(
-			"rules" to rawParam("""{
+	with = listOf(cue("SelectorRules")),
+	description = "Configure the resources to be read-only in the application (no update / state-keep).",
+	params = decl(obj(
+		"rules" to rawParam("""{
 	description: "Specify the list of rules to control read only strategy at resource level.\nThe selected resource will be read-only to the current application. If the target resource does\nnot exist, error will be raised."
 }"""),
-		)),
 	)),
 )

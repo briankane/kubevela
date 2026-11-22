@@ -24,64 +24,61 @@ import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 func ApplyDeployment() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
-	return sdk.Define(sdk.Def{
-		Kind:    "workflow-step",
-		Name:    "apply-deployment",
-		Imports: []string{"vela/builtin", "vela/kube"},
-		Spec: sdk.Obj{
-			{"description", "Apply deployment with specified image and cmd."},
-			{"alias", ""},
-			{"category", "Resource Management"},
-			{"params", sdk.Decl(sdk.Obj{
-				{"image", sdk.String()},
-				{"replicas", sdk.Int().Default(1)},
-				{"cluster", sdk.String().Default("")},
-				{"cmd", sdk.ListOf(sdk.String()).Optional()},
-			})},
-			{"run", sdk.Obj{
-				{"output", sdk.Call(sdk.KubeApply, sdk.KubeApplyParams{
-					Cluster: sdk.As[string](sdk.P("cluster")),
-					Value: sdk.As[map[string]any](sdk.Obj{
-						{"apiVersion", "apps/v1"},
-						{"kind", "Deployment"},
-						{"metadata", sdk.Obj{
-							{"name", ctx.Get("stepName")},
-							{"namespace", ctx.Get("namespace")},
+	return sdk.WorkflowStepDefinition{
+		Name:        "apply-deployment",
+		Imports:     []string{"vela/builtin", "vela/kube"},
+		Description: "Apply deployment with specified image and cmd.",
+		Alias:       "",
+		Category:    "Resource Management",
+		Params: sdk.Decl(sdk.Obj{
+			{"image", sdk.String()},
+			{"replicas", sdk.Int().Default(1)},
+			{"cluster", sdk.String().Default("")},
+			{"cmd", sdk.ListOf(sdk.String()).Optional()},
+		}),
+		Run: sdk.Obj{
+			{"output", sdk.Call(sdk.KubeApply, sdk.KubeApplyParams{
+				Cluster: sdk.As[string](sdk.P("cluster")),
+				Value: sdk.As[map[string]any](sdk.Obj{
+					{"apiVersion", "apps/v1"},
+					{"kind", "Deployment"},
+					{"metadata", sdk.Obj{
+						{"name", ctx.Get("stepName")},
+						{"namespace", ctx.Get("namespace")},
+					}},
+					{"spec", sdk.Obj{
+						{"selector", sdk.Obj{
+							{"matchLabels", sdk.Obj{
+								{"workflow.oam.dev/step-name", sdk.Raw("\"\\(context.name)-\\(context.stepName)\"")},
+							}},
 						}},
-						{"spec", sdk.Obj{
-							{"selector", sdk.Obj{
-								{"matchLabels", sdk.Obj{
+						{"replicas", sdk.P("replicas")},
+						{"template", sdk.Obj{
+							{"metadata", sdk.Obj{
+								{"labels", sdk.Obj{
 									{"workflow.oam.dev/step-name", sdk.Raw("\"\\(context.name)-\\(context.stepName)\"")},
 								}},
 							}},
-							{"replicas", sdk.P("replicas")},
-							{"template", sdk.Obj{
-								{"metadata", sdk.Obj{
-									{"labels", sdk.Obj{
-										{"workflow.oam.dev/step-name", sdk.Raw("\"\\(context.name)-\\(context.stepName)\"")},
-									}},
-								}},
-								{"spec", sdk.Obj{
-									{"containers", sdk.Arr{
-										sdk.Obj{
-											{"name", ctx.Get("stepName")},
-											{"image", sdk.P("image")},
-											{sdk.If(sdk.P("cmd").IsSet()), sdk.Obj{
-												{"command", sdk.P("cmd")},
-											}},
-										},
-									}},
+							{"spec", sdk.Obj{
+								{"containers", sdk.Arr{
+									sdk.Obj{
+										{"name", ctx.Get("stepName")},
+										{"image", sdk.P("image")},
+										{sdk.If(sdk.P("cmd").IsSet()), sdk.Obj{
+											{"command", sdk.P("cmd")},
+										}},
+									},
 								}},
 							}},
 						}},
-					}),
-				})},
-				// Kubernetes omits readyReplicas while it is zero.
-				{sdk.Let("readyReplicas"), sdk.Raw("[if output.$returns.value.status.readyReplicas != _|_ {output.$returns.value.status.readyReplicas}, 0][0]")},
-				{"wait", sdk.Call(sdk.BuiltinConditionalWait, sdk.BuiltinConditionalWaitParams{
-					Continue: sdk.As[bool](sdk.Eq(sdk.Raw("readyReplicas"), sdk.P("replicas"))),
-				})},
-			}},
+					}},
+				}),
+			})},
+			// Kubernetes omits readyReplicas while it is zero.
+			{sdk.Let("readyReplicas"), sdk.Raw("[if output.$returns.value.status.readyReplicas != _|_ {output.$returns.value.status.readyReplicas}, 0][0]")},
+			{"wait", sdk.Call(sdk.BuiltinConditionalWait, sdk.BuiltinConditionalWaitParams{
+				Continue: sdk.As[bool](sdk.Eq(sdk.Raw("readyReplicas"), sdk.P("replicas"))),
+			})},
 		},
-	})
+	}.Publish()
 }

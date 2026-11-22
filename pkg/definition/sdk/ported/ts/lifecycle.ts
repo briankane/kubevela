@@ -1,11 +1,11 @@
 // lifecycle, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, define, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
+import { defineTrait } from "../../ts/roles";
 
 const p = paramRefs();
 const ctx = context();
 
-console.log(define({
-	kind: "trait",
+console.log(defineTrait({
 	name: "lifecycle",
 	helpers: {
 		// A trait patching the pod template of the common pod-owning workloads, which
@@ -35,17 +35,17 @@ console.log(define({
 			},
 		},
 	},
-	spec: all(cue("PodTrait"), {
-		description: "Add lifecycle hooks for every container of K8s pod for your workload which follows the pod spec in path 'spec.template'.",
-		params: decl({
-			"postStart": t.cue("#LifeCycleHandler").optional(),
-			"preStop": t.cue("#LifeCycleHandler").optional(),
-		}),
-		patch: {
-			spec: {
-				template: {
-					spec: {
-						containers: cue(String.raw`[...{
+	with: [cue("PodTrait")],
+	description: "Add lifecycle hooks for every container of K8s pod for your workload which follows the pod spec in path 'spec.template'.",
+	params: decl({
+		"postStart": t.cue("#LifeCycleHandler").optional(),
+		"preStop": t.cue("#LifeCycleHandler").optional(),
+	}),
+	patch: {
+		spec: {
+			template: {
+				spec: {
+					containers: cue(String.raw`[...{
 	lifecycle: {
 		if params.postStart.value != _|_ {
 			postStart: params.postStart.value
@@ -55,9 +55,8 @@ console.log(define({
 		}
 	}
 }]`),
-					},
 				},
 			},
 		},
-	}),
+	},
 }));

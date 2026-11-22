@@ -24,8 +24,7 @@ import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 func Addon() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
-	return sdk.Define(sdk.Def{
-		Kind:    "component",
+	return sdk.ComponentDefinition{
 		Name:    "addon",
 		Imports: []string{"vela/addon"},
 		Helpers: sdk.Obj{
@@ -70,16 +69,8 @@ func Addon() ([]byte, error) {
 				{"status", sdk.Raw("#OwnedAppStatus")},
 			})},
 		},
-		Spec: sdk.All(sdk.Raw("Registry"), sdk.Obj{
-			{"description", "Install an addon as a component; the addon's Application is tracked by this Application."},
-			{"params", sdk.Decl(sdk.Obj{
-				{"addon", sdk.String().Describe("Addon name; defaults to the component name.").DefaultCue("context.name")},
-				{"version", sdk.String().Describe("Exact version; empty means latest stable version.").Default("")},
-				{"registry", sdk.String().Describe("Registry name; empty means the configured default.").Default("")},
-				{"properties", sdk.CueType("{...}").Describe("The addon's own parameters, passed through to its templates.\nAn open struct (defaults to empty) so any addon-specific parameters\nare accepted; kept as a plain struct (not a \"*{} | {...}\" union) so\nthe SDK generator produces valid code.")},
-				{"skipVersionValidation", sdk.Bool().Describe("Skip the addon's vela/kubernetes SystemRequirements check (mirrors the\nimperative skipVersionValidate escape hatch). Defaults to enforcing it.").Default(false)},
-				{"placement", sdk.CueType("#Placement").Describe("Where the addon installs, in the same form as a type: module\ncomponent's placement. Its imported modules follow it, keeping their\nhub objects on the hub. Set clusters or clusterLabelSelector. Refused\nfor an addon that defines its own topology policy or workflow.").Optional()},
-			})},
+		With: []any{sdk.Raw("Registry")},
+		More: sdk.Obj{
 			{"_render", sdk.All(sdk.Raw("addon.#Render"), sdk.Obj{
 				{"$params", sdk.Obj{
 					{"addon", sdk.P("addon")},
@@ -95,9 +86,18 @@ func Addon() ([]byte, error) {
 					}},
 				}},
 			})},
-			{"workload", sdk.Obj{
-				{"resource", sdk.Raw("_render.$returns.application")},
-			}},
+		},
+		Description: "Install an addon as a component; the addon's Application is tracked by this Application.",
+		Params: sdk.Decl(sdk.Obj{
+			{"addon", sdk.String().Describe("Addon name; defaults to the component name.").DefaultCue("context.name")},
+			{"version", sdk.String().Describe("Exact version; empty means latest stable version.").Default("")},
+			{"registry", sdk.String().Describe("Registry name; empty means the configured default.").Default("")},
+			{"properties", sdk.CueType("{...}").Describe("The addon's own parameters, passed through to its templates.\nAn open struct (defaults to empty) so any addon-specific parameters\nare accepted; kept as a plain struct (not a \"*{} | {...}\" union) so\nthe SDK generator produces valid code.")},
+			{"skipVersionValidation", sdk.Bool().Describe("Skip the addon's vela/kubernetes SystemRequirements check (mirrors the\nimperative skipVersionValidate escape hatch). Defaults to enforcing it.").Default(false)},
+			{"placement", sdk.CueType("#Placement").Describe("Where the addon installs, in the same form as a type: module\ncomponent's placement. Its imported modules follow it, keeping their\nhub objects on the hub. Set clusters or clusterLabelSelector. Refused\nfor an addon that defines its own topology policy or workflow.").Optional()},
 		}),
-	})
+		Workload: sdk.Obj{
+			{"resource", sdk.Raw("_render.$returns.application")},
+		},
+	}.Publish()
 }

@@ -24,23 +24,20 @@ import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 func ApplyObject() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
-	return sdk.Define(sdk.Def{
-		Kind:    "workflow-step",
-		Name:    "apply-object",
-		Imports: []string{"vela/kube"},
-		Spec: sdk.Obj{
-			{"description", "Apply raw kubernetes objects for your workflow steps"},
-			{"category", "Resource Management"},
-			{"params", sdk.Decl(sdk.Obj{
-				{"value", sdk.CueType("{...}").Describe("Specify Kubernetes native resource object to be applied")},
-				{"cluster", sdk.String().Describe("The cluster you want to apply the resource to, default is the current control plane cluster").Default("")},
+	return sdk.WorkflowStepDefinition{
+		Name:        "apply-object",
+		Imports:     []string{"vela/kube"},
+		Description: "Apply raw kubernetes objects for your workflow steps",
+		Category:    "Resource Management",
+		Params: sdk.Decl(sdk.Obj{
+			{"value", sdk.CueType("{...}").Describe("Specify Kubernetes native resource object to be applied")},
+			{"cluster", sdk.String().Describe("The cluster you want to apply the resource to, default is the current control plane cluster").Default("")},
+		}),
+		Run: sdk.Obj{
+			{"apply", sdk.Call(sdk.KubeApply, sdk.KubeApplyParams{
+				Value:   sdk.As[map[string]any](sdk.P("value")),
+				Cluster: sdk.As[string](sdk.P("cluster")),
 			})},
-			{"run", sdk.Obj{
-				{"apply", sdk.Call(sdk.KubeApply, sdk.KubeApplyParams{
-					Value:   sdk.As[map[string]any](sdk.P("value")),
-					Cluster: sdk.As[string](sdk.P("cluster")),
-				})},
-			}},
 		},
-	})
+	}.Publish()
 }

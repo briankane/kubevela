@@ -3,8 +3,7 @@ use vela_definitions::*;
 
 /// shared_resource publishes shared-resource.
 pub fn shared_resource() -> String {
-	Def {
-		kind: "policy",
+	PolicyDefinition {
 		name: "shared-resource",
 		helpers: Some(obj! {
 			// #RuleSelector picks the resources a rule of the resource policies applies to.
@@ -35,15 +34,14 @@ pub fn shared_resource() -> String {
 					},
 				},
 			}),
-		}),
-		spec: all!(cue("SelectorRules"), obj! {
-			"description" => "Configure the resources to be sharable across applications.",
-			"params" => decl(obj! {
-				"rules" => raw_param(r#"{
+		}.into_value()),
+		with: vec![cue("SelectorRules").into_value()],
+		description: "Configure the resources to be sharable across applications.".into(),
+		params: decl(obj! {
+			"rules" => raw_param(r#"{
 	description: "Specify the list of rules to control shared-resource strategy at resource level.\nThe selected resource will be sharable across applications. (That means multiple applications\ncan all read it without conflict, but only the first one can write it)"
 }"#),
-			}),
-		}),
+		}).into(),
 		..Default::default()
 	}
 	.publish()

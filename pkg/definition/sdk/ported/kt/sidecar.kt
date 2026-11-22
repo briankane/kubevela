@@ -4,8 +4,7 @@ package ported
 import io.kubevela.definitions.*
 
 /** sidecar publishes sidecar. */
-fun sidecar(): String = define(
-	kind = "trait",
+fun sidecar(): String = defineTrait(
 	name = "sidecar",
 	helpers = obj(
 		// A trait patching the pod template of the common pod-owning workloads, which
@@ -113,42 +112,9 @@ fun sidecar(): String = define(
 			"failureThreshold" to cue("*3 | int"),
 		),
 	),
-	spec = all(cue("AddsContainer"), obj(
+	with = listOf(cue("AddsContainer")),
+	more = obj(
 		"#kind" to "sidecar",
-		"description" to "Inject a sidecar container to K8s pod for your workload which follows the pod spec in path 'spec.template'.",
-		"params" to decl(obj(
-			"cmd" to rawParam("""{
-	description: "Specify the commands run in the sidecar"
-}"""),
-			"args" to rawParam("""{
-	description: "Specify the args in the sidecar"
-}"""),
-			"env" to t.cue("""[...{
-	valueFrom?: {
-		// +usage=Specify the field reference for env
-		fieldRef?: {
-			// +usage=Specify the field path for env
-			fieldPath: string
-		}
-	}
-}]""").describe("Specify the env in the sidecar").optional(),
-			"volumes" to t.cue("""[...{
-	name: string
-	path: string
-}]""").describe("Specify the shared volume path").optional(),
-			"livenessProbe" to t.cue("#HealthProbe").describe("Instructions for assessing whether the container is alive.").optional(),
-			"readinessProbe" to t.cue("#HealthProbe").describe("Instructions for assessing whether the container is in a suitable state to serve traffic.").optional(),
-			"ports" to t.cue("""[...{
-	// +usage=The port that the container exposes
-	containerPort: int & >0 & <=65535
-	// +usage=The protocol for the port
-	protocol: *"TCP" | "UDP" | "SCTP"
-	// +usage=The name for the port
-	name?: string
-	// +usage=The host port to map to the container port
-	hostPort?: int & >0 & <=65535
-}]""").describe("Specify the ports of the sidecar container").optional(),
-		)),
 		"#container" to obj(
 			If(p("volumes").isSet()) to obj(
 				"volumeMounts" to arr(
@@ -168,17 +134,51 @@ fun sidecar(): String = define(
 				"ports" to p("ports"),
 			),
 		),
-		"patch" to obj(
-			Doc("spec") to "+patchKey=name",
-			"spec" to obj(
-				"template" to obj(
-					"spec" to obj(
-						"containers" to arr(
-							cue("#container"),
-						),
+	),
+	description = "Inject a sidecar container to K8s pod for your workload which follows the pod spec in path 'spec.template'.",
+	params = decl(obj(
+		"cmd" to rawParam("""{
+	description: "Specify the commands run in the sidecar"
+}"""),
+		"args" to rawParam("""{
+	description: "Specify the args in the sidecar"
+}"""),
+		"env" to t.cue("""[...{
+	valueFrom?: {
+		// +usage=Specify the field reference for env
+		fieldRef?: {
+			// +usage=Specify the field path for env
+			fieldPath: string
+		}
+	}
+}]""").describe("Specify the env in the sidecar").optional(),
+		"volumes" to t.cue("""[...{
+	name: string
+	path: string
+}]""").describe("Specify the shared volume path").optional(),
+		"livenessProbe" to t.cue("#HealthProbe").describe("Instructions for assessing whether the container is alive.").optional(),
+		"readinessProbe" to t.cue("#HealthProbe").describe("Instructions for assessing whether the container is in a suitable state to serve traffic.").optional(),
+		"ports" to t.cue("""[...{
+	// +usage=The port that the container exposes
+	containerPort: int & >0 & <=65535
+	// +usage=The protocol for the port
+	protocol: *"TCP" | "UDP" | "SCTP"
+	// +usage=The name for the port
+	name?: string
+	// +usage=The host port to map to the container port
+	hostPort?: int & >0 & <=65535
+}]""").describe("Specify the ports of the sidecar container").optional(),
+	)),
+	patch = obj(
+		Doc("spec") to "+patchKey=name",
+		"spec" to obj(
+			"template" to obj(
+				"spec" to obj(
+					"containers" to arr(
+						cue("#container"),
 					),
 				),
 			),
 		),
-	)),
+	),
 )

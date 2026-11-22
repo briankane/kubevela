@@ -24,8 +24,7 @@ import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 func Statefulset() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
-	return sdk.Define(sdk.Def{
-		Kind:    "component",
+	return sdk.ComponentDefinition{
 		Name:    "statefulset",
 		Imports: []string{"strconv", "strings", "vela/k8s"},
 		Helpers: sdk.Obj{
@@ -590,19 +589,20 @@ func Statefulset() ([]byte, error) {
 				{"message", sdk.Raw("\"Ready:\\(ready)/\\(out.spec.replicas)\"")},
 			})},
 		},
-		Spec: sdk.All(sdk.Raw("_Routed"), sdk.Obj{
-			// The resource is a StatefulSet, checked field by field.
-			{"workload", sdk.Obj{
-				{"resource", sdk.Raw("k8s.#StatefulSet")},
-				{"type", "statefulsets.apps"},
-			}},
-			{"description", "Describes long-running, scalable, containerized services used to manage stateful application, like database."},
+		With: []any{sdk.Raw("_Routed")},
+		More: sdk.Obj{
 			{"#kind", "StatefulSet"},
 			{"#expose", "statefulsetsExpose"},
-			{"params", sdk.Decl(sdk.Obj{
-				{"volumeMounts", sdk.CueType("#VolumeMounts").Optional()},
-			})},
-			{"status", sdk.Raw("#ReplicaHealth")},
+		},
+		// The resource is a StatefulSet, checked field by field.
+		Workload: sdk.Obj{
+			{"resource", sdk.Raw("k8s.#StatefulSet")},
+			{"type", "statefulsets.apps"},
+		},
+		Description: "Describes long-running, scalable, containerized services used to manage stateful application, like database.",
+		Params: sdk.Decl(sdk.Obj{
+			{"volumeMounts", sdk.CueType("#VolumeMounts").Optional()},
 		}),
-	})
+		Status: sdk.Raw("#ReplicaHealth"),
+	}.Publish()
 }

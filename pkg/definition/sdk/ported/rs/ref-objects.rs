@@ -3,8 +3,7 @@ use vela_definitions::*;
 
 /// ref_objects publishes ref-objects.
 pub fn ref_objects() -> String {
-	Def {
-		kind: "component",
+	ComponentDefinition {
 		name: "ref-objects",
 		helpers: Some(obj! {
 			// Objects is a component whose objects are given as properties: the first is
@@ -44,31 +43,30 @@ pub fn ref_objects() -> String {
 	labelSelector?: [string]: string
 	...
 }"#),
-		}),
-		spec: all!(cue("Objects"), obj! {
-			"description" => "Ref-objects allow users to specify ref objects to use. Notice that this component type have special handle logic.",
-			"labels" => obj! {
-				"ui-hidden" => "true",
-			},
-			"params" => decl(obj! {
-				"objects" => t::cue("[...#K8sObject]").describe("If specified, application will fetch native Kubernetes objects according to the object description").optional(),
-				"urls" => t::list(t::string()).describe("If specified, the objects in the urls will be loaded.").optional(),
-			}),
-			// A Deployment reports its replicas; anything else is healthy as it stands.
-			"status" => obj! {
-				Let("out") => ctx().get("output"),
-				Let("deployment") => and(eq(cue("out.apiVersion"), "apps/v1"), eq(cue("out.kind"), "Deployment")),
-				Let("ready") => cue("[if out.status.readyReplicas != _|_ {out.status.readyReplicas}, 0][0]"),
-				Let("updated") => cue("[if out.status.updatedReplicas != _|_ {out.status.updatedReplicas}, 0][0]"),
-				Let("replicas") => cue("[if out.status.replicas != _|_ {out.status.replicas}, 0][0]"),
-				Let("observed") => cue("[if out.status.observedGeneration != _|_ {out.status.observedGeneration}, 0][0]"),
-				"healthy" => cue(r#"[
+		}.into_value()),
+		with: vec![cue("Objects").into_value()],
+		description: "Ref-objects allow users to specify ref objects to use. Notice that this component type have special handle logic.".into(),
+		labels: obj! {
+			"ui-hidden" => "true",
+		}.into(),
+		params: decl(obj! {
+			"objects" => t::cue("[...#K8sObject]").describe("If specified, application will fetch native Kubernetes objects according to the object description").optional(),
+			"urls" => t::list(t::string()).describe("If specified, the objects in the urls will be loaded.").optional(),
+		}).into(),
+		// A Deployment reports its replicas; anything else is healthy as it stands.
+		status: obj! {
+			Let("out") => ctx().get("output"),
+			Let("deployment") => and(eq(cue("out.apiVersion"), "apps/v1"), eq(cue("out.kind"), "Deployment")),
+			Let("ready") => cue("[if out.status.readyReplicas != _|_ {out.status.readyReplicas}, 0][0]"),
+			Let("updated") => cue("[if out.status.updatedReplicas != _|_ {out.status.updatedReplicas}, 0][0]"),
+			Let("replicas") => cue("[if out.status.replicas != _|_ {out.status.replicas}, 0][0]"),
+			Let("observed") => cue("[if out.status.observedGeneration != _|_ {out.status.observedGeneration}, 0][0]"),
+			"healthy" => cue(r#"[
 	if deployment {out.spec.replicas == ready && out.spec.replicas == updated && out.spec.replicas == replicas && observed >= out.metadata.generation},
 	true,
 ][0]"#),
-				"message" => cue("[if deployment {\"Ready:\\(ready)/\\(out.spec.replicas)\"}, \"\"][0]"),
-			},
-		}),
+			"message" => cue("[if deployment {\"Ready:\\(ready)/\\(out.spec.replicas)\"}, \"\"][0]"),
+		}.into(),
 		..Default::default()
 	}
 	.publish()

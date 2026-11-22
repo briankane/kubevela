@@ -1,64 +1,15 @@
 """webhook, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
-from vela_definitions.define import (NULL, Clause, Doc, For, If, Let, all_of, and_, call, context, cue, decl, define,
-                                     each, eq, ne, not_, or_, param_refs, raw_param)
+from vela_definitions.define import (NULL, Clause, Doc, For, If, Let, all_of, and_, call, context, cue, decl, each, eq,
+                                     ne, not_, or_, param_refs, raw_param)
+from vela_definitions.roles import define_workflow_step
 from vela_definitions.providers import BuiltinFail, BuiltinFailParams, HttpHTTPDo, HttpHTTPDoParams, KubeRead, KubeReadParams, UtilConvertString, UtilConvertStringParams
 
 p = param_refs()
 ctx = context()
 
-print(define(
-	"workflow-step",
+print(define_workflow_step(
 	"webhook",
-	{
-		"description": "Send a POST request to the specified Webhook URL. If no request body is specified, the current Application body will be sent by default.",
-		"category": "External Intergration",
-		"params": decl({
-			"url": cue_type(r'''close({
-	value: string
-}) | close({
-	secretRef: #SecretRef
-})''').describe("Specify the webhook url"),
-			"data": cue_type("{...}").describe("Specify the data you want to send").optional(),
-			"timeout": raw_param("#RequestTimeout"),
-		}),
-		"run": {
-			If(and_(not_(p.url.value.is_set()), not_(p.url.secretRef.is_set()))): {
-				"validateParams": call(BuiltinFail, BuiltinFailParams(
-					message="url is required: set url.value or url.secretRef",
-				)),
-			},
-			"data": {
-				If(not_(p.data.is_set())): {
-					"read": call(KubeRead, KubeReadParams(
-						value={
-							"apiVersion": "core.oam.dev/v1beta1",
-							"kind": "Application",
-							"metadata": {
-								"name": ctx.name,
-								"namespace": ctx.namespace,
-							},
-						},
-					)),
-					"value": cue("json.Marshal(read.$returns.value)"),
-				},
-				If(p.data.is_set()): {
-					"value": cue("json.Marshal(params.data.value)"),
-				},
-			},
-			"webhook": all_of(cue("#PostJSONTo"), {
-				"#url": p.url,
-				"#request": {
-					"body": cue("data.value"),
-				},
-				"#opts": {
-					If(p.timeout.is_set()): {
-						"timeout": p.timeout,
-					},
-				},
-			}),
-		},
-	},
 	imports=["encoding/base64", "encoding/json", "vela/builtin", "vela/http", "vela/kube", "vela/util"],
 	helpers={
 		# #SecretRef names a key of a Secret in the step's namespace.
@@ -122,5 +73,52 @@ print(define(
 				)),
 			},
 		},
+	},
+	description="Send a POST request to the specified Webhook URL. If no request body is specified, the current Application body will be sent by default.",
+	category="External Intergration",
+	params=decl({
+		"url": cue_type(r'''close({
+	value: string
+}) | close({
+	secretRef: #SecretRef
+})''').describe("Specify the webhook url"),
+		"data": cue_type("{...}").describe("Specify the data you want to send").optional(),
+		"timeout": raw_param("#RequestTimeout"),
+	}),
+	run={
+		If(and_(not_(p.url.value.is_set()), not_(p.url.secretRef.is_set()))): {
+			"validateParams": call(BuiltinFail, BuiltinFailParams(
+				message="url is required: set url.value or url.secretRef",
+			)),
+		},
+		"data": {
+			If(not_(p.data.is_set())): {
+				"read": call(KubeRead, KubeReadParams(
+					value={
+						"apiVersion": "core.oam.dev/v1beta1",
+						"kind": "Application",
+						"metadata": {
+							"name": ctx.name,
+							"namespace": ctx.namespace,
+						},
+					},
+				)),
+				"value": cue("json.Marshal(read.$returns.value)"),
+			},
+			If(p.data.is_set()): {
+				"value": cue("json.Marshal(params.data.value)"),
+			},
+		},
+		"webhook": all_of(cue("#PostJSONTo"), {
+			"#url": p.url,
+			"#request": {
+				"body": cue("data.value"),
+			},
+			"#opts": {
+				If(p.timeout.is_set()): {
+					"timeout": p.timeout,
+				},
+			},
+		}),
 	},
 ))

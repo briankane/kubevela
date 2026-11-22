@@ -24,8 +24,7 @@ import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 func Worker() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
-	return sdk.Define(sdk.Def{
-		Kind: "component",
+	return sdk.ComponentDefinition{
 		Name: "worker",
 		Helpers: sdk.Obj{
 			{"#HealthProbe", sdk.Obj{
@@ -62,128 +61,7 @@ func Worker() ([]byte, error) {
 				{"failureThreshold", sdk.Raw("*3 | int")},
 			}},
 		},
-		Spec: sdk.Obj{
-			{"description", "Describes long-running, scalable, containerized services that running at backend. They do NOT have network endpoint to receive external network traffic."},
-			{"labels", sdk.Obj{
-				{"ui-hidden", "true"},
-			}},
-			{"params", sdk.Decl(sdk.Obj{
-				{"image", sdk.String().Describe("Which image would you like to use for your service").Short("i")},
-				{"imagePullPolicy", sdk.String().Describe("Specify image pull policy for your service").Optional()},
-				{"imagePullSecrets", sdk.ListOf(sdk.String()).Describe("Specify image pull secrets for your service").Optional()},
-				{"cmd", sdk.ListOf(sdk.String()).Describe("Commands to run in the container").Optional()},
-				{"env", sdk.CueType(`[...{
-	// +usage=Environment variable name
-	name: string
-	// +usage=The value of the environment variable
-	value?: string
-	// +usage=Specifies a source the value of this var should come from
-	valueFrom?: {
-		// +usage=Selects a key of a secret in the pod's namespace
-		secretKeyRef?: {
-			// +usage=The name of the secret in the pod's namespace to select from
-			name: string
-			// +usage=The key of the secret to select from. Must be a valid secret key
-			key: string
-		}
-		// +usage=Selects a key of a config map in the pod's namespace
-		configMapKeyRef?: {
-			// +usage=The name of the config map in the pod's namespace to select from
-			name: string
-			// +usage=The key of the config map to select from. Must be a valid secret key
-			key: string
-		}
-	}
-}]`).Describe("Define arguments by using environment variables").Optional()},
-				{"cpu", sdk.String().Describe("Number of CPU units for the service, like `0.5` (0.5 CPU core), `1` (1 CPU core)").Optional()},
-				{"memory", sdk.String().Describe("Specifies the attributes of the memory resource required for the container.").Optional()},
-				{"volumeMounts", sdk.CueType(`{
-	// +usage=Mount PVC type volume
-	pvc?: [...{
-		name:      string
-		mountPath: string
-		// +usage=The name of the PVC
-		claimName: string
-	}]
-	// +usage=Mount ConfigMap type volume
-	configMap?: [...{
-		name:        string
-		mountPath:   string
-		defaultMode: *420 | int
-		cmName:      string
-		items?: [...{
-			key:  string
-			path: string
-			mode: *511 | int
-		}]
-	}]
-	// +usage=Mount Secret type volume
-	secret?: [...{
-		name:        string
-		mountPath:   string
-		defaultMode: *420 | int
-		secretName:  string
-		items?: [...{
-			key:  string
-			path: string
-			mode: *511 | int
-		}]
-	}]
-	// +usage=Mount EmptyDir type volume
-	emptyDir?: [...{
-		name:      string
-		mountPath: string
-		medium:    *"" | "Memory"
-	}]
-	// +usage=Mount HostPath type volume
-	hostPath?: [...{
-		name:      string
-		mountPath: string
-		path:      string
-	}]
-}`).Optional()},
-				{"volumes", sdk.CueType(`[...{
-	name:      string
-	mountPath: string
-	// +usage=Specify volume type, options: "pvc","configMap","secret","emptyDir", default to emptyDir
-	type: *"emptyDir" | "pvc" | "configMap" | "secret"
-	if type == "pvc" {
-		claimName: string
-	}
-	if type == "configMap" {
-		defaultMode: *420 | int
-		cmName:      string
-		items?: [...{
-			key:  string
-			path: string
-			mode: *511 | int
-		}]
-	}
-	if type == "secret" {
-		defaultMode: *420 | int
-		secretName:  string
-		items?: [...{
-			key:  string
-			path: string
-			mode: *511 | int
-		}]
-	}
-	if type == "emptyDir" {
-		medium: *"" | "Memory"
-	}
-}]`).Describe("Deprecated field, use volumeMounts instead.").Optional()},
-				{"livenessProbe", sdk.CueType("#HealthProbe").Describe("Instructions for assessing whether the container is alive.").Optional()},
-				{"readinessProbe", sdk.CueType("#HealthProbe").Describe("Instructions for assessing whether the container is in a suitable state to serve traffic.").Optional()},
-			})},
-			{"status", sdk.Obj{
-				{sdk.Let("out"), ctx.Get("output")},
-				{sdk.Let("ready"), sdk.Raw("[if out.status.readyReplicas != _|_ {out.status.readyReplicas}, 0][0]")},
-				{sdk.Let("updated"), sdk.Raw("[if out.status.updatedReplicas != _|_ {out.status.updatedReplicas}, 0][0]")},
-				{sdk.Let("replicas"), sdk.Raw("[if out.status.replicas != _|_ {out.status.replicas}, 0][0]")},
-				{sdk.Let("observed"), sdk.Raw("[if out.status.observedGeneration != _|_ {out.status.observedGeneration}, 0][0]")},
-				{"healthy", sdk.And(sdk.And(sdk.And(sdk.Eq(sdk.Raw("out.spec.replicas"), sdk.Raw("ready")), sdk.Eq(sdk.Raw("out.spec.replicas"), sdk.Raw("updated"))), sdk.Eq(sdk.Raw("out.spec.replicas"), sdk.Raw("replicas"))), sdk.Raw("(observed >= out.metadata.generation)"))},
-				{"message", sdk.Raw("\"Ready:\\(ready)/\\(out.spec.replicas)\"")},
-			}},
+		More: sdk.Obj{
 			{sdk.Let("mountsArray"), sdk.Raw(`[
 	if params.volumeMounts.value != _|_ && params.volumeMounts.value.pvc != _|_ for v in params.volumeMounts.value.pvc {
 		{
@@ -297,85 +175,207 @@ func Worker() ([]byte, error) {
 		val
 	},
 ]`)},
-			{"workload", sdk.Obj{
-				{"type", "deployments.apps"},
-				{"resource", sdk.Obj{
-					{"apiVersion", "apps/v1"},
-					{"kind", "Deployment"},
-					{"spec", sdk.Obj{
-						{"selector", sdk.Obj{
-							{"matchLabels", sdk.Obj{
+		},
+		Description: "Describes long-running, scalable, containerized services that running at backend. They do NOT have network endpoint to receive external network traffic.",
+		Labels: sdk.Obj{
+			{"ui-hidden", "true"},
+		},
+		Params: sdk.Decl(sdk.Obj{
+			{"image", sdk.String().Describe("Which image would you like to use for your service").Short("i")},
+			{"imagePullPolicy", sdk.String().Describe("Specify image pull policy for your service").Optional()},
+			{"imagePullSecrets", sdk.ListOf(sdk.String()).Describe("Specify image pull secrets for your service").Optional()},
+			{"cmd", sdk.ListOf(sdk.String()).Describe("Commands to run in the container").Optional()},
+			{"env", sdk.CueType(`[...{
+	// +usage=Environment variable name
+	name: string
+	// +usage=The value of the environment variable
+	value?: string
+	// +usage=Specifies a source the value of this var should come from
+	valueFrom?: {
+		// +usage=Selects a key of a secret in the pod's namespace
+		secretKeyRef?: {
+			// +usage=The name of the secret in the pod's namespace to select from
+			name: string
+			// +usage=The key of the secret to select from. Must be a valid secret key
+			key: string
+		}
+		// +usage=Selects a key of a config map in the pod's namespace
+		configMapKeyRef?: {
+			// +usage=The name of the config map in the pod's namespace to select from
+			name: string
+			// +usage=The key of the config map to select from. Must be a valid secret key
+			key: string
+		}
+	}
+}]`).Describe("Define arguments by using environment variables").Optional()},
+			{"cpu", sdk.String().Describe("Number of CPU units for the service, like `0.5` (0.5 CPU core), `1` (1 CPU core)").Optional()},
+			{"memory", sdk.String().Describe("Specifies the attributes of the memory resource required for the container.").Optional()},
+			{"volumeMounts", sdk.CueType(`{
+	// +usage=Mount PVC type volume
+	pvc?: [...{
+		name:      string
+		mountPath: string
+		// +usage=The name of the PVC
+		claimName: string
+	}]
+	// +usage=Mount ConfigMap type volume
+	configMap?: [...{
+		name:        string
+		mountPath:   string
+		defaultMode: *420 | int
+		cmName:      string
+		items?: [...{
+			key:  string
+			path: string
+			mode: *511 | int
+		}]
+	}]
+	// +usage=Mount Secret type volume
+	secret?: [...{
+		name:        string
+		mountPath:   string
+		defaultMode: *420 | int
+		secretName:  string
+		items?: [...{
+			key:  string
+			path: string
+			mode: *511 | int
+		}]
+	}]
+	// +usage=Mount EmptyDir type volume
+	emptyDir?: [...{
+		name:      string
+		mountPath: string
+		medium:    *"" | "Memory"
+	}]
+	// +usage=Mount HostPath type volume
+	hostPath?: [...{
+		name:      string
+		mountPath: string
+		path:      string
+	}]
+}`).Optional()},
+			{"volumes", sdk.CueType(`[...{
+	name:      string
+	mountPath: string
+	// +usage=Specify volume type, options: "pvc","configMap","secret","emptyDir", default to emptyDir
+	type: *"emptyDir" | "pvc" | "configMap" | "secret"
+	if type == "pvc" {
+		claimName: string
+	}
+	if type == "configMap" {
+		defaultMode: *420 | int
+		cmName:      string
+		items?: [...{
+			key:  string
+			path: string
+			mode: *511 | int
+		}]
+	}
+	if type == "secret" {
+		defaultMode: *420 | int
+		secretName:  string
+		items?: [...{
+			key:  string
+			path: string
+			mode: *511 | int
+		}]
+	}
+	if type == "emptyDir" {
+		medium: *"" | "Memory"
+	}
+}]`).Describe("Deprecated field, use volumeMounts instead.").Optional()},
+			{"livenessProbe", sdk.CueType("#HealthProbe").Describe("Instructions for assessing whether the container is alive.").Optional()},
+			{"readinessProbe", sdk.CueType("#HealthProbe").Describe("Instructions for assessing whether the container is in a suitable state to serve traffic.").Optional()},
+		}),
+		Status: sdk.Obj{
+			{sdk.Let("out"), ctx.Get("output")},
+			{sdk.Let("ready"), sdk.Raw("[if out.status.readyReplicas != _|_ {out.status.readyReplicas}, 0][0]")},
+			{sdk.Let("updated"), sdk.Raw("[if out.status.updatedReplicas != _|_ {out.status.updatedReplicas}, 0][0]")},
+			{sdk.Let("replicas"), sdk.Raw("[if out.status.replicas != _|_ {out.status.replicas}, 0][0]")},
+			{sdk.Let("observed"), sdk.Raw("[if out.status.observedGeneration != _|_ {out.status.observedGeneration}, 0][0]")},
+			{"healthy", sdk.And(sdk.And(sdk.And(sdk.Eq(sdk.Raw("out.spec.replicas"), sdk.Raw("ready")), sdk.Eq(sdk.Raw("out.spec.replicas"), sdk.Raw("updated"))), sdk.Eq(sdk.Raw("out.spec.replicas"), sdk.Raw("replicas"))), sdk.Raw("(observed >= out.metadata.generation)"))},
+			{"message", sdk.Raw("\"Ready:\\(ready)/\\(out.spec.replicas)\"")},
+		},
+		Workload: sdk.Obj{
+			{"type", "deployments.apps"},
+			{"resource", sdk.Obj{
+				{"apiVersion", "apps/v1"},
+				{"kind", "Deployment"},
+				{"spec", sdk.Obj{
+					{"selector", sdk.Obj{
+						{"matchLabels", sdk.Obj{
+							{"app.oam.dev/component", ctx.Get("name")},
+						}},
+					}},
+					{"template", sdk.Obj{
+						{"metadata", sdk.Obj{
+							{"labels", sdk.Obj{
+								{"app.oam.dev/name", ctx.Get("appName")},
 								{"app.oam.dev/component", ctx.Get("name")},
 							}},
 						}},
-						{"template", sdk.Obj{
-							{"metadata", sdk.Obj{
-								{"labels", sdk.Obj{
-									{"app.oam.dev/name", ctx.Get("appName")},
-									{"app.oam.dev/component", ctx.Get("name")},
-								}},
-							}},
-							{"spec", sdk.Obj{
-								{"containers", sdk.Arr{
-									sdk.Obj{
-										{"name", ctx.Get("name")},
-										{"image", sdk.P("image")},
-										{sdk.If(sdk.P("imagePullPolicy").IsSet()), sdk.Obj{
-											{"imagePullPolicy", sdk.P("imagePullPolicy")},
-										}},
-										{sdk.If(sdk.P("cmd").IsSet()), sdk.Obj{
-											{"command", sdk.P("cmd")},
-										}},
-										{sdk.If(sdk.P("env").IsSet()), sdk.Obj{
-											{"env", sdk.P("env")},
-										}},
-										{sdk.If(sdk.P("cpu").IsSet()), sdk.Obj{
-											{"resources", sdk.Obj{
-												{"limits", sdk.Obj{
-													{"cpu", sdk.P("cpu")},
-												}},
-												{"requests", sdk.Obj{
-													{"cpu", sdk.P("cpu")},
-												}},
+						{"spec", sdk.Obj{
+							{"containers", sdk.Arr{
+								sdk.Obj{
+									{"name", ctx.Get("name")},
+									{"image", sdk.P("image")},
+									{sdk.If(sdk.P("imagePullPolicy").IsSet()), sdk.Obj{
+										{"imagePullPolicy", sdk.P("imagePullPolicy")},
+									}},
+									{sdk.If(sdk.P("cmd").IsSet()), sdk.Obj{
+										{"command", sdk.P("cmd")},
+									}},
+									{sdk.If(sdk.P("env").IsSet()), sdk.Obj{
+										{"env", sdk.P("env")},
+									}},
+									{sdk.If(sdk.P("cpu").IsSet()), sdk.Obj{
+										{"resources", sdk.Obj{
+											{"limits", sdk.Obj{
+												{"cpu", sdk.P("cpu")},
+											}},
+											{"requests", sdk.Obj{
+												{"cpu", sdk.P("cpu")},
 											}},
 										}},
-										{sdk.If(sdk.P("memory").IsSet()), sdk.Obj{
-											{"resources", sdk.Obj{
-												{"limits", sdk.Obj{
-													{"memory", sdk.P("memory")},
-												}},
-												{"requests", sdk.Obj{
-													{"memory", sdk.P("memory")},
-												}},
+									}},
+									{sdk.If(sdk.P("memory").IsSet()), sdk.Obj{
+										{"resources", sdk.Obj{
+											{"limits", sdk.Obj{
+												{"memory", sdk.P("memory")},
+											}},
+											{"requests", sdk.Obj{
+												{"memory", sdk.P("memory")},
 											}},
 										}},
-										{sdk.If(sdk.And(sdk.P("volumes").IsSet(), sdk.Not(sdk.P("volumeMounts").IsSet()))), sdk.Obj{
-											{"volumeMounts", sdk.Raw(`[for v in params.volumes.value {
+									}},
+									{sdk.If(sdk.And(sdk.P("volumes").IsSet(), sdk.Not(sdk.P("volumeMounts").IsSet()))), sdk.Obj{
+										{"volumeMounts", sdk.Raw(`[for v in params.volumes.value {
 	{
 		mountPath: v.mountPath
 		name:      v.name
 	}}]`)},
-										}},
-										{sdk.If(sdk.P("volumeMounts").IsSet()), sdk.Obj{
-											{"volumeMounts", sdk.Raw("mountsArray")},
-										}},
-										{sdk.If(sdk.P("livenessProbe").IsSet()), sdk.Obj{
-											{"livenessProbe", sdk.P("livenessProbe")},
-										}},
-										{sdk.If(sdk.P("readinessProbe").IsSet()), sdk.Obj{
-											{"readinessProbe", sdk.P("readinessProbe")},
-										}},
-									},
-								}},
-								{sdk.If(sdk.P("imagePullSecrets").IsSet()), sdk.Obj{
-									{"imagePullSecrets", sdk.Arr{
-										sdk.Each(sdk.For("v", sdk.P("imagePullSecrets")), sdk.Obj{
-											{"name", sdk.Raw("v")},
-										}),
 									}},
+									{sdk.If(sdk.P("volumeMounts").IsSet()), sdk.Obj{
+										{"volumeMounts", sdk.Raw("mountsArray")},
+									}},
+									{sdk.If(sdk.P("livenessProbe").IsSet()), sdk.Obj{
+										{"livenessProbe", sdk.P("livenessProbe")},
+									}},
+									{sdk.If(sdk.P("readinessProbe").IsSet()), sdk.Obj{
+										{"readinessProbe", sdk.P("readinessProbe")},
+									}},
+								},
+							}},
+							{sdk.If(sdk.P("imagePullSecrets").IsSet()), sdk.Obj{
+								{"imagePullSecrets", sdk.Arr{
+									sdk.Each(sdk.For("v", sdk.P("imagePullSecrets")), sdk.Obj{
+										{"name", sdk.Raw("v")},
+									}),
 								}},
-								{sdk.If(sdk.And(sdk.P("volumes").IsSet(), sdk.Not(sdk.P("volumeMounts").IsSet()))), sdk.Obj{
-									{"volumes", sdk.Raw(`[for v in params.volumes.value {
+							}},
+							{sdk.If(sdk.And(sdk.P("volumes").IsSet(), sdk.Not(sdk.P("volumeMounts").IsSet()))), sdk.Obj{
+								{"volumes", sdk.Raw(`[for v in params.volumes.value {
 	{
 		name: v.name
 		if v.type == "pvc" {
@@ -404,15 +404,14 @@ func Worker() ([]byte, error) {
 		}
 	}
 }]`)},
-								}},
-								{sdk.If(sdk.P("volumeMounts").IsSet()), sdk.Obj{
-									{"volumes", sdk.Raw("deDupVolumesArray")},
-								}},
+							}},
+							{sdk.If(sdk.P("volumeMounts").IsSet()), sdk.Obj{
+								{"volumes", sdk.Raw("deDupVolumesArray")},
 							}},
 						}},
 					}},
 				}},
 			}},
 		},
-	})
+	}.Publish()
 }

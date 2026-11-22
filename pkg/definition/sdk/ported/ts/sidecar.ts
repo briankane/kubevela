@@ -1,11 +1,11 @@
 // sidecar, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, define, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
+import { defineTrait } from "../../ts/roles";
 
 const p = paramRefs();
 const ctx = context();
 
-console.log(define({
-	kind: "trait",
+console.log(defineTrait({
 	name: "sidecar",
 	helpers: {
 		// A trait patching the pod template of the common pod-owning workloads, which
@@ -113,42 +113,9 @@ console.log(define({
 			failureThreshold: cue("*3 | int"),
 		},
 	},
-	spec: all(cue("AddsContainer"), {
+	with: [cue("AddsContainer")],
+	more: {
 		"#kind": "sidecar",
-		description: "Inject a sidecar container to K8s pod for your workload which follows the pod spec in path 'spec.template'.",
-		params: decl({
-			"cmd": rawParam(String.raw`{
-	description: "Specify the commands run in the sidecar"
-}`),
-			"args": rawParam(String.raw`{
-	description: "Specify the args in the sidecar"
-}`),
-			"env": t.cue(String.raw`[...{
-	valueFrom?: {
-		// +usage=Specify the field reference for env
-		fieldRef?: {
-			// +usage=Specify the field path for env
-			fieldPath: string
-		}
-	}
-}]`).describe("Specify the env in the sidecar").optional(),
-			"volumes": t.cue(String.raw`[...{
-	name: string
-	path: string
-}]`).describe("Specify the shared volume path").optional(),
-			"livenessProbe": t.cue("#HealthProbe").describe("Instructions for assessing whether the container is alive.").optional(),
-			"readinessProbe": t.cue("#HealthProbe").describe("Instructions for assessing whether the container is in a suitable state to serve traffic.").optional(),
-			"ports": t.cue(String.raw`[...{
-	// +usage=The port that the container exposes
-	containerPort: int & >0 & <=65535
-	// +usage=The protocol for the port
-	protocol: *"TCP" | "UDP" | "SCTP"
-	// +usage=The name for the port
-	name?: string
-	// +usage=The host port to map to the container port
-	hostPort?: int & >0 & <=65535
-}]`).describe("Specify the ports of the sidecar container").optional(),
-		}),
 		"#container": {
 			[If(p.volumes.isSet())]: {
 				volumeMounts: [
@@ -168,17 +135,51 @@ console.log(define({
 				ports: p.ports,
 			},
 		},
-		patch: {
-			[Doc("spec")]: "+patchKey=name",
-			spec: {
-				template: {
-					spec: {
-						containers: [
-							cue("#container"),
-						],
-					},
+	},
+	description: "Inject a sidecar container to K8s pod for your workload which follows the pod spec in path 'spec.template'.",
+	params: decl({
+		"cmd": rawParam(String.raw`{
+	description: "Specify the commands run in the sidecar"
+}`),
+		"args": rawParam(String.raw`{
+	description: "Specify the args in the sidecar"
+}`),
+		"env": t.cue(String.raw`[...{
+	valueFrom?: {
+		// +usage=Specify the field reference for env
+		fieldRef?: {
+			// +usage=Specify the field path for env
+			fieldPath: string
+		}
+	}
+}]`).describe("Specify the env in the sidecar").optional(),
+		"volumes": t.cue(String.raw`[...{
+	name: string
+	path: string
+}]`).describe("Specify the shared volume path").optional(),
+		"livenessProbe": t.cue("#HealthProbe").describe("Instructions for assessing whether the container is alive.").optional(),
+		"readinessProbe": t.cue("#HealthProbe").describe("Instructions for assessing whether the container is in a suitable state to serve traffic.").optional(),
+		"ports": t.cue(String.raw`[...{
+	// +usage=The port that the container exposes
+	containerPort: int & >0 & <=65535
+	// +usage=The protocol for the port
+	protocol: *"TCP" | "UDP" | "SCTP"
+	// +usage=The name for the port
+	name?: string
+	// +usage=The host port to map to the container port
+	hostPort?: int & >0 & <=65535
+}]`).describe("Specify the ports of the sidecar container").optional(),
+	}),
+	patch: {
+		[Doc("spec")]: "+patchKey=name",
+		spec: {
+			template: {
+				spec: {
+					containers: [
+						cue("#container"),
+					],
 				},
 			},
 		},
-	}),
+	},
 }));

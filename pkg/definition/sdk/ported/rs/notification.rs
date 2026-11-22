@@ -4,8 +4,7 @@ use vela_definitions::providers::*;
 
 /// notification publishes notification.
 pub fn notification() -> String {
-	Def {
-		kind: "workflow-step",
+	WorkflowStepDefinition {
 		name: "notification",
 		imports: vec!["encoding/base64", "encoding/json", "vela/email", "vela/http", "vela/kube", "vela/util"],
 		helpers: Some(obj! {
@@ -122,12 +121,11 @@ pub fn notification() -> String {
 	initial_time?: string
 }]"#),
 			},
-		}),
-		spec: obj! {
-			"description" => "Send notifications to Email, DingTalk, Slack, Lark or webhook in your workflow.",
-			"category" => "External Integration",
-			"params" => decl(obj! {
-				"lark" => t::cue(r#"{
+		}.into_value()),
+		description: "Send notifications to Email, DingTalk, Slack, Lark or webhook in your workflow.".into(),
+		category: "External Integration".into(),
+		params: decl(obj! {
+			"lark" => t::cue(r#"{
 	// +usage=Specify the the lark url, you can either sepcify it in value or use secretRef
 	url: #NotifyURL
 	// +usage=Specify the message that you want to sent, refer to [Lark messaging](https://open.feishu.cn/document/ukTMukTMukTM/ucTM5YjL3ETO24yNxkjN#8b0f2a1b).
@@ -138,7 +136,7 @@ pub fn notification() -> String {
 		content: string
 	}
 }"#).describe("Please fulfill its url and message if you want to send Lark messages").optional(),
-				"dingding" => t::cue(r#"{
+			"dingding" => t::cue(r#"{
 	// +usage=Specify the the dingding url, you can either sepcify it in value or use secretRef
 	url: #NotifyURL
 	// +usage=Specify the message that you want to sent, refer to [dingtalk messaging](https://developers.dingtalk.com/document/robots/custom-robot-access/title-72m-8ag-pqw)
@@ -182,7 +180,7 @@ pub fn notification() -> String {
 		})
 	}
 }"#).describe("Please fulfill its url and message if you want to send DingTalk messages").optional(),
-				"slack" => t::cue(r#"{
+			"slack" => t::cue(r#"{
 	// +usage=Specify the the slack url, you can either sepcify it in value or use secretRef
 	url: #NotifyURL
 	// +usage=Specify the message that you want to sent, refer to [slack messaging](https://api.slack.com/reference/messaging/payload)
@@ -199,7 +197,7 @@ pub fn notification() -> String {
 		mrkdwn?: *true | bool
 	}
 }"#).describe("Please fulfill its url and message if you want to send Slack messages").optional(),
-				"email" => t::cue(r#"{
+			"email" => t::cue(r#"{
 	// +usage=Specify the email info that you want to send from
 	from: {
 		// +usage=Specify the email address that you want to send from
@@ -228,70 +226,69 @@ pub fn notification() -> String {
 		body: string
 	}
 }"#).describe("Please fulfill its from, to and content if you want to send email").optional(),
-				"timeout" => t::cue("#Duration").describe("The timeout of HTTP notifications (Go duration string, e.g. \"30s\", \"2m\", \"500ms\"). Defaults to 3s when omitted; must be greater than 0 and at most the controller's maximum, 60s by default. Invalid values fail when the step runs.").optional(),
-			}),
-			"run" => obj! {
-				Let("opts") => obj! {
-					If(p("timeout").is_set()) => obj! {
-						"timeout" => p("timeout"),
-					},
+			"timeout" => t::cue("#Duration").describe("The timeout of HTTP notifications (Go duration string, e.g. \"30s\", \"2m\", \"500ms\"). Defaults to 3s when omitted; must be greater than 0 and at most the controller's maximum, 60s by default. Invalid values fail when the step runs.").optional(),
+		}).into(),
+		run: obj! {
+			Let("opts") => obj! {
+				If(p("timeout").is_set()) => obj! {
+					"timeout" => p("timeout"),
 				},
-				"ding" => cue(r#"{
+			},
+			"ding" => cue(r#"{
 	if params.dingding.value != _|_ {
 		#PostJSONTo & {#url: params.dingding.value.url, #request: body: json.Marshal(params.dingding.value.message), #opts: opts}
 	}
 }"#),
-				"lark" => cue(r#"{
+			"lark" => cue(r#"{
 	if params.lark.value != _|_ {
 		#PostJSONTo & {#url: params.lark.value.url, #request: body: json.Marshal(params.lark.value.message), #opts: opts}
 	}
 }"#),
-				"slack" => cue(r#"{
+			"slack" => cue(r#"{
 	if params.slack.value != _|_ {
 		#PostJSONTo & {#url: params.slack.value.url, #request: body: json.Marshal(params.slack.value.message), #opts: opts}
 	}
 }"#),
-				"email0" => obj! {
-					If(p("email").is_set()) => obj! {
-						Let("e") => p("email"),
-						Let("pw") => cue("e.from.password"),
-						Let("mail") => obj! {
-							"from" => obj! {
-								"address" => cue("e.from.address"),
-								If(cue("e.from.alias").is_set()) => obj! {
-									"alias" => cue("e.from.alias"),
-								},
-								"host" => cue("e.from.host"),
-								"port" => cue("e.from.port"),
+			"email0" => obj! {
+				If(p("email").is_set()) => obj! {
+					Let("e") => p("email"),
+					Let("pw") => cue("e.from.password"),
+					Let("mail") => obj! {
+						"from" => obj! {
+							"address" => cue("e.from.address"),
+							If(cue("e.from.alias").is_set()) => obj! {
+								"alias" => cue("e.from.alias"),
 							},
-							"to" => cue("e.to"),
-							"content" => cue("e.content"),
+							"host" => cue("e.from.host"),
+							"port" => cue("e.from.port"),
 						},
-						If(cue("pw.value").is_set()) => obj! {
-							"send" => all!(cue("email.#SendEmail"), obj! {
-								"$params" => all!(cue("mail"), obj! {
-									"from" => obj! {
-										"password" => cue("pw.value"),
-									},
-								}),
+						"to" => cue("e.to"),
+						"content" => cue("e.content"),
+					},
+					If(cue("pw.value").is_set()) => obj! {
+						"send" => all!(cue("email.#SendEmail"), obj! {
+							"$params" => all!(cue("mail"), obj! {
+								"from" => obj! {
+									"password" => cue("pw.value"),
+								},
 							}),
-						},
-						If(and(cue("pw.secretRef").is_set(), not(cue("pw.value").is_set()))) => obj! {
-							"secret" => all!(cue("#SecretString"), obj! {
-								"#ref" => cue("pw.secretRef"),
+						}),
+					},
+					If(and(cue("pw.secretRef").is_set(), not(cue("pw.value").is_set()))) => obj! {
+						"secret" => all!(cue("#SecretString"), obj! {
+							"#ref" => cue("pw.secretRef"),
+						}),
+						"send" => all!(cue("email.#SendEmail"), obj! {
+							"$params" => all!(cue("mail"), obj! {
+								"from" => obj! {
+									"password" => cue("secret.str"),
+								},
 							}),
-							"send" => all!(cue("email.#SendEmail"), obj! {
-								"$params" => all!(cue("mail"), obj! {
-									"from" => obj! {
-										"password" => cue("secret.str"),
-									},
-								}),
-							}),
-						},
+						}),
 					},
 				},
 			},
-		},
+		}.into(),
 		..Default::default()
 	}
 	.publish()

@@ -24,8 +24,7 @@ import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 func Override() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
-	return sdk.Define(sdk.Def{
-		Kind: "policy",
+	return sdk.PolicyDefinition{
 		Name: "override",
 		Helpers: sdk.Obj{
 			{"#PatchParams", sdk.Obj{
@@ -46,12 +45,10 @@ func Override() ([]byte, error) {
 }]`)},
 			}},
 		},
-		Spec: sdk.Obj{
-			{"description", "Describe the configuration to override when deploying resources, it only works with specified `deploy` step in workflow."},
-			{"params", sdk.Decl(sdk.Obj{
-				{"components", sdk.CueType("[...#PatchParams]").Describe("Specify the overridden component configuration.")},
-				{"selector", sdk.ListOf(sdk.String()).Describe("Specify a list of component names to use, if empty, all components will be selected.").Optional()},
-			})},
-		},
-	})
+		Description: "Describe the configuration to override when deploying resources, it only works with specified `deploy` step in workflow.",
+		Params: sdk.Decl(sdk.Obj{
+			{"components", sdk.CueType("[...#PatchParams]").Describe("Specify the overridden component configuration.")},
+			{"selector", sdk.ListOf(sdk.String()).Describe("Specify a list of component names to use, if empty, all components will be selected.").Optional()},
+		}),
+	}.Publish()
 }
