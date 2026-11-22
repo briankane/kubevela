@@ -430,3 +430,19 @@ func setObserved(u *unstructured.Unstructured, observed map[string]interface{}) 
 	}
 	return nil
 }
+
+// withObservedStatus is rendered with the workload status observed on c, or rendered as it is
+// when none was.
+func withObservedStatus(rendered *unstructured.Unstructured, c *v1alpha1.Component, open func(sealed string) ([]byte, error)) (*unstructured.Unstructured, error) {
+	workloads, _, err := observedResources(c, open)
+	if err != nil || len(workloads) != 1 {
+		return rendered, err
+	}
+	status, ok := workloads[0].Object["status"]
+	if !ok {
+		return rendered, nil
+	}
+	out := rendered.DeepCopy()
+	out.Object["status"] = status
+	return out, nil
+}

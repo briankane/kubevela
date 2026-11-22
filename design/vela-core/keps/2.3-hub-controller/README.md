@@ -132,8 +132,9 @@ Some rendering reads a component's live state. The hub no longer reads live obje
 1. Dispatch the Component without its PostDispatch traits, observing the workload's `.status`.
 2. Wait until `status.health` reports the workload healthy and `status.observed` carries it.
 3. Render the PostDispatch traits against them and dispatch the next revision.
+4. Keep them in later revisions: while a new revision waits on vela-agent, the workload's last reported health stands, so a render meanwhile does not drop the traits.
 
-`$(component.<name>)` reads in later components and workflow steps are observed the same way: each read's path becomes an observation on the producer's Component, and a read of a Secret (or a `+sensitive` path) is sealed, so only the hub reads it.
+`$(component.<name>)` reads in later components and workflow steps are observed the same way: each read's path becomes an observation on the producer's Component, and a read of a Secret (or a `+sensitive` path) is sealed, so only the hub reads it. A read waits while vela-agent has not reported on the producer's current revision.
 
 ---
 

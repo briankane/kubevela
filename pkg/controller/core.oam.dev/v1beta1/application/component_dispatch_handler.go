@@ -21,6 +21,7 @@ import (
 	"encoding/json"
 	"fmt"
 
+	monitorContext "github.com/kubevela/pkg/monitor/context"
 	"github.com/pkg/errors"
 	kerrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -30,6 +31,7 @@ import (
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/apis/types"
 	"github.com/oam-dev/kubevela/pkg/appfile"
 	"github.com/oam-dev/kubevela/pkg/appkeeper"
@@ -42,6 +44,7 @@ import (
 	"github.com/oam-dev/kubevela/pkg/oam/util"
 	"github.com/oam-dev/kubevela/pkg/resourcekeeper"
 	"github.com/oam-dev/kubevela/pkg/sources"
+	velaerrors "github.com/oam-dev/kubevela/pkg/utils/errors"
 )
 
 // ComponentKeys signs the Components the hub dispatches, and opens what vela-agent sealed
@@ -114,7 +117,7 @@ func (h *AppHandler) componentHealthCheck(ctx context.Context, wl *appfile.Compo
 			live = &v1alpha1.Component{}
 			live.Name, live.Namespace = t.name(), t.namespace
 		}
-		delivered = append(delivered, deliveredComponent{target: t, component: live, observed: observedHealth(live)})
+		delivered = append(delivered, deliveredComponent{target: t, component: live, observed: observedHealth(live), reported: live.Status.Health})
 	}
 	status := h.reportComponentHealth(wl, cluster, target, delivered)
 	return status.Healthy, &status, nil
@@ -190,7 +193,10 @@ func healthSubject(req *health.StatusRequest) (v1alpha1.ComponentHealthSubject, 
 type deliveredComponent struct {
 	target    componentTarget
 	component *v1alpha1.Component
-	observed  *common.ApplicationComponentStatus
+	// observed is vela-agent's report on the current revision; nil until it makes one.
+	observed *common.ApplicationComponentStatus
+	// reported is vela-agent's latest report, of whichever revision it last evaluated.
+	reported *common.ApplicationComponentStatus
 }
 
 // deliver writes the payload Secret, then the signed Component, keeping the live revision
@@ -238,6 +244,9 @@ func (h *AppHandler) deliver(ctx context.Context, p componentPackage) (delivered
 		}
 	}
 	d := deliveredComponent{target: p.target, component: comp}
+	if live != nil {
+		d.reported = live.Status.Health
+	}
 	if live != nil && live.Spec.Revision == comp.Spec.Revision {
 		d.observed = observedHealth(live)
 	}
@@ -284,7 +293,12 @@ func (h *AppHandler) reportComponentHealth(wl *appfile.Component, cluster string
 	status.Healthy, status.WorkloadHealthy, status.Message, status.Details, status.Traits = true, false, "", nil, nil
 	for _, d := range delivered {
 		if d.observed == nil {
-			status.Healthy, status.WorkloadHealthy, status.Traits = false, false, nil
+			status.Healthy, status.Traits = false, nil
+			if d.target.controlPlaneFor == "" {
+				// The workload's last report stands until vela-agent reports on this revision, so
+				// a render meanwhile keeps the PostDispatch traits a healthy workload was given.
+				status.WorkloadHealthy = d.reported != nil && d.reported.WorkloadHealthy
+			}
 			status.Message = fmt.Sprintf("waiting for vela-agent on cluster %s to apply revision %d of Component %s/%s",
 				d.target.cluster, d.component.Spec.Revision, d.component.Namespace, d.component.Name)
 			if d.component.Spec.Revision == 0 {
@@ -445,4 +459,57 @@ func (h *AppHandler) readsOfProducer(producer string, all []common.ApplicationCo
 		}
 	}
 	return out, nil
+}
+
+// observedOutput is a dispatched workload as PostDispatch traits read it: as rendered, with
+// the status vela-agent last observed of it.
+func (h *AppHandler) observedOutput(ctx context.Context, wl *appfile.Component, rendered *unstructured.Unstructured) (*unstructured.Unstructured, error) {
+	target := h.componentTarget(wl, multicluster.ClusterNameInContext(ctx), componentNamespaceFromContext(ctx), replicaKeyFromContext(ctx))
+	live, err := h.liveComponent(ctx, target)
+	if err != nil || live == nil {
+		return rendered, err
+	}
+	return withObservedStatus(rendered, live, func(sealed string) ([]byte, error) {
+		if h.componentKeys == nil {
+			return nil, errors.New("no component keys to open a sealed observation with")
+		}
+		return h.componentKeys.Open(ctx, live.Status.SealedWith, sealed)
+	})
+}
+
+// redispatchPostDispatch re-renders each healthy dispatched component that has PostDispatch
+// traits, which a healthy workload's render now includes, and dispatches the result. An
+// unchanged render keeps its Component's revision.
+func (h *AppHandler) redispatchPostDispatch(ctx monitorContext.Context, appParser *appfile.Parser, af *appfile.Appfile) error {
+	stages := map[string]bool{}
+	if h.currentAppRev != nil {
+		for name, def := range h.currentAppRev.Spec.TraitDefinitions {
+			if def != nil && def.Spec.Stage == v1beta1.PostDispatch {
+				stages[name] = true
+			}
+		}
+	}
+	byName := map[string]common.ApplicationComponent{}
+	for _, c := range h.app.Spec.Components {
+		for _, t := range c.Traits {
+			if stages[t.Type] {
+				byName[c.Name] = c
+			}
+		}
+	}
+	if len(byName) == 0 {
+		return nil
+	}
+	apply := h.applyComponentFunc(appParser, af)
+	var errs []error
+	for _, svc := range append([]common.ApplicationComponentStatus(nil), h.services...) {
+		comp, ok := byName[svc.Name]
+		if !ok || !(svc.WorkloadHealthy || svc.Healthy) {
+			continue
+		}
+		if _, _, _, _, err := apply(ctx.GetContext(), comp, nil, svc.Cluster, svc.Namespace); err != nil {
+			errs = append(errs, errors.WithMessagef(err, "dispatching the PostDispatch traits of component %s", comp.Name))
+		}
+	}
+	return velaerrors.AggregateErrors(errs)
 }

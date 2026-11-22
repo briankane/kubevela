@@ -193,6 +193,31 @@ spec:
       message: "note: \(context.outputs.note.data.text)"
 `
 
+// dispatchPostDefinition is a PostDispatch trait, rendered once its workload is healthy,
+// from what its workload holds.
+const dispatchPostDefinition = `
+apiVersion: core.oam.dev/v1beta1
+kind: TraitDefinition
+metadata:
+  name: dispatch-post
+  namespace: vela-system
+spec:
+  stage: PostDispatch
+  schematic:
+    cue:
+      template: |
+        outputs: post: {
+          apiVersion: "v1"
+          kind:       "ConfigMap"
+          metadata: name: context.name + "-post"
+          data: {
+            ready: context.output.data.ready
+            text:  parameter.text
+          }
+        }
+        parameter: text: string
+`
+
 var _ = Describe("Component dispatch", func() {
 	ctx := context.Background()
 
@@ -484,6 +509,106 @@ var _ = Describe("Component dispatch", func() {
 		Expect(k8sClient.Get(ctx, compKey, &v1alpha1.Component{})).To(Succeed(), "the Component is what delivers web")
 		Expect(k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: "shop-web-local-payload"}, &corev1.Secret{})).To(Succeed())
 		Expect(complete).To(BeTrue())
+	})
+
+	It("dispatches a PostDispatch trait as the next revision once the workload is healthy, and keeps it", func() {
+		featuregatetesting.SetFeatureGateDuringTest(GinkgoT(), utilfeature.DefaultFeatureGate, features.EnableComponentDispatch, true)
+		pub, priv, err := ed25519.GenerateKey(rand.Reader)
+		Expect(err).NotTo(HaveOccurred())
+		reconciler.ComponentKeys = newRingKeys(priv)
+		DeferCleanup(func() { reconciler.ComponentKeys = nil })
+		agent := &component.Reconciler{Client: k8sClient, Keys: component.StaticKeys{"hub-1": pub}, Cluster: "local", Recorder: record.NewFakeRecorder(100)}
+
+		ns := "component-post-dispatch"
+		Expect(k8sClient.Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: ns}})).Should(SatisfyAny(BeNil(), &util.AlreadyExistMatcher{}))
+		for _, doc := range []string{dispatchConfigDefinition, dispatchPostDefinition} {
+			obj := &unstructured.Unstructured{}
+			raw, err := yaml.YAMLToJSON([]byte(doc))
+			Expect(err).NotTo(HaveOccurred())
+			Expect(obj.UnmarshalJSON(raw)).To(Succeed())
+			Expect(k8sClient.Create(ctx, obj)).Should(SatisfyAny(BeNil(), &util.AlreadyExistMatcher{}))
+		}
+
+		web := func(text string) common.ApplicationComponent {
+			return common.ApplicationComponent{Name: "web", Type: "dispatch-config", Properties: &runtime.RawExtension{Raw: []byte(`{"ready":"yes"}`)},
+				Traits: []common.ApplicationTrait{{Type: "dispatch-post", Properties: &runtime.RawExtension{Raw: []byte(`{"text":"` + text + `"}`)}}}}
+		}
+		app := &v1beta1.Application{
+			ObjectMeta: metav1.ObjectMeta{Name: "shop", Namespace: ns, Annotations: map[string]string{oam.AnnotationDispatch: oam.DispatchComponent}},
+			Spec:       v1beta1.ApplicationSpec{Components: []common.ApplicationComponent{web("one")}},
+		}
+		Expect(k8sClient.Create(ctx, app)).To(Succeed())
+		appKey := client.ObjectKeyFromObject(app)
+		compKey := types.NamespacedName{Namespace: ns, Name: "shop-web-local"}
+		hub := func() {
+			_, err := testutil.ReconcileOnceAfterFinalizer(reconciler, reconcile.Request{NamespacedName: appKey})
+			Expect(err).NotTo(HaveOccurred())
+		}
+		runAgent := func() {
+			_, err := agent.Reconcile(ctx, ctrl.Request{NamespacedName: compKey})
+			Expect(err).NotTo(HaveOccurred())
+		}
+		roles := func(c *v1alpha1.Component) []string {
+			var out []string
+			for _, r := range c.Spec.Resources {
+				out = append(out, r.Role)
+			}
+			return out
+		}
+		live := func() *v1alpha1.Component {
+			c := &v1alpha1.Component{}
+			Expect(k8sClient.Get(ctx, compKey, c)).To(Succeed())
+			return c
+		}
+
+		By("the first revision carries the workload alone")
+		Eventually(func() error {
+			hub()
+			return k8sClient.Get(ctx, compKey, &v1alpha1.Component{})
+		}, "15s", "100ms").Should(Succeed())
+		Expect(live().Spec.Revision).To(Equal(int64(1)))
+		Expect(roles(live())).To(Equal([]string{"output"}))
+
+		By("once vela-agent reports the workload healthy, the trait follows as revision 2")
+		Eventually(func() []string {
+			runAgent()
+			hub()
+			return roles(live())
+		}, "15s", "100ms").Should(ConsistOf("output", "outputs.post"))
+		Expect(live().Spec.Revision).To(Equal(int64(2)))
+		Eventually(func() common.ApplicationPhase {
+			runAgent()
+			hub()
+			Expect(k8sClient.Get(ctx, appKey, app)).To(Succeed())
+			return app.Status.Phase
+		}, "15s", "100ms").Should(Equal(common.ApplicationRunning))
+		post := &corev1.ConfigMap{}
+		Expect(k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: "web-post"}, post)).To(Succeed())
+		Expect(post.Data).To(Equal(map[string]string{"ready": "yes", "text": "one"}))
+		for range 3 {
+			runAgent()
+			hub()
+		}
+		Expect(live().Spec.Revision).To(Equal(int64(2)), "a settled component is not re-dispatched")
+
+		By("an update keeps the trait while vela-agent catches up")
+		Expect(k8sClient.Get(ctx, appKey, app)).To(Succeed())
+		app.Spec.Components = []common.ApplicationComponent{web("two")}
+		Expect(k8sClient.Update(ctx, app)).To(Succeed())
+		Eventually(func() int64 {
+			hub()
+			return live().Spec.Revision
+		}, "15s", "100ms").Should(BeNumerically(">", 2))
+		for range 3 {
+			hub()
+			Expect(roles(live())).To(ConsistOf("output", "outputs.post"), "never dropped for want of a fresh health report")
+		}
+		Eventually(func() map[string]string {
+			runAgent()
+			hub()
+			Expect(k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: "web-post"}, post)).To(Succeed())
+			return post.Data
+		}, "15s", "100ms").Should(Equal(map[string]string{"ready": "yes", "text": "two"}))
 	})
 
 	It("collects a removed component, and a deleted Application, through signed tombstones", func() {
