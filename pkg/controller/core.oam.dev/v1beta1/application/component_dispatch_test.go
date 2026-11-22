@@ -269,6 +269,26 @@ func TestRefusesAnObservationThatDoesNotOpen(t *testing.T) {
 	require.ErrorContains(t, err, `component prod/shop-web-prod-use1 observed outputs.creds ["data"]`)
 }
 
+func TestReadsTheRenderedWorkloadWithItsObservedStatus(t *testing.T) {
+	rendered := renderedObject("Deployment", "prod", "web", nil)
+	rendered.Object["spec"] = map[string]interface{}{"replicas": int64(2)}
+	c := &v1alpha1.Component{}
+	c.Spec.Resources = []v1alpha1.ComponentResource{{APIVersion: "apps/v1", Kind: "Deployment", Namespace: "prod", Name: "web", Role: "output"}}
+	none := func(string) ([]byte, error) { return nil, componentdispatch.ErrCannotOpen }
+
+	out, err := withObservedStatus(rendered, c, none)
+	require.NoError(t, err)
+	require.Same(t, rendered, out, "rendered alone until vela-agent observes a status")
+
+	c.Status.Observed = map[string]runtime.RawExtension{"output": {Raw: []byte(
+		`{"[\"status\"]":{"readyReplicas":2},"[\"spec\",\"replicas\"]":5}`)}}
+	out, err = withObservedStatus(rendered, c, none)
+	require.NoError(t, err)
+	require.Equal(t, map[string]interface{}{"replicas": int64(2)}, out.Object["spec"], "the rendered spec, not the live one")
+	require.Equal(t, map[string]interface{}{"readyReplicas": json.Number("2")}, out.Object["status"])
+	require.NotContains(t, rendered.Object, "status", "rendered is left as it was")
+}
+
 func TestRefusesATerraformComponent(t *testing.T) {
 	r := shop("local")
 	r.terraform = true
