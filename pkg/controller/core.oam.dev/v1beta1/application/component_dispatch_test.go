@@ -21,6 +21,7 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -320,4 +321,22 @@ func traitTypes(h v1alpha1.ComponentHealth) []string {
 		out = append(out, t.Type)
 	}
 	return out
+}
+
+func TestReportsAComponentNothingHasAppliedInTime(t *testing.T) {
+	written := time.Date(2026, 11, 22, 12, 0, 0, 0, time.UTC)
+	d := func(revision, lastApplied int64) deliveredComponent {
+		c := &v1alpha1.Component{}
+		c.Namespace, c.Name, c.Spec.Revision = "prod", "shop-web-spoke", revision
+		return deliveredComponent{target: componentTarget{cluster: "spoke"}, component: c, dispatchedAt: written, lastApplied: lastApplied}
+	}
+	require.Empty(t, overdue(d(1, 0), written.Add(time.Minute), 2*time.Minute), "within the timeout")
+	require.Equal(t, "nothing on cluster spoke has reconciled Component prod/shop-web-spoke in 3m0s: is vela-agent running there?",
+		overdue(d(1, 0), written.Add(3*time.Minute), 2*time.Minute))
+	require.Equal(t, "vela-agent on cluster spoke has not applied revision 4 of Component prod/shop-web-spoke in 3m0s (last applied 3)",
+		overdue(d(4, 3), written.Add(3*time.Minute), 2*time.Minute))
+	require.Empty(t, overdue(d(4, 4), written.Add(3*time.Minute), 2*time.Minute), "applied")
+	unstamped := d(1, 0)
+	unstamped.dispatchedAt = time.Time{}
+	require.Empty(t, overdue(unstamped, written.Add(time.Hour), 2*time.Minute), "no time to measure from")
 }

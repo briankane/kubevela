@@ -19,11 +19,13 @@ package application
 import (
 	"context"
 	"encoding/json"
+	"github.com/crossplane/crossplane-runtime/v2/pkg/event"
 	"maps"
 	"slices"
 	"sort"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/pkg/errors"
 	corev1 "k8s.io/api/core/v1"
@@ -67,6 +69,10 @@ type AppHandler struct {
 	// clusterReader reads past the cache from the cluster a context names: the
 	// Reconciler's, nil when it has none.
 	clusterReader client.Reader
+	// componentReconcilerTimeout and recorder report dispatched Components vela-agent has
+	// not applied in time: the Reconciler's.
+	componentReconcilerTimeout time.Duration
+	recorder                   event.Recorder
 	// componentKeys signs dispatched Components and opens sealed observations: the
 	// Reconciler's, nil when dispatch is off.
 	componentKeys ComponentKeys
@@ -167,6 +173,8 @@ func NewAppHandler(ctx context.Context, r *Reconciler, app *v1beta1.Application)
 		Client:                      r.Client,
 		apiReader:                   r.APIReader,
 		clusterReader:               r.ClusterReader,
+		componentReconcilerTimeout:  r.ComponentReconcilerTimeout,
+		recorder:                    r.Recorder,
 		componentKeys:               r.ComponentKeys,
 		app:                         app,
 		applicationScopedPolicyDefs: make(map[string]*v1beta1.PolicyDefinition),

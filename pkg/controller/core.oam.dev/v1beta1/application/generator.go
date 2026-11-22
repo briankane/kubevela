@@ -405,11 +405,11 @@ func (h *AppHandler) applyComponentFunc(appParser *appfile.Parser, af *appfile.A
 		checkSkipApplyWorkload(wl)
 
 		if h.dispatchesComponents() {
-			isHealth, err := h.dispatchComponent(ctx, wl, readyWorkload, readyTraits, af.Components, clusterName, overrideNamespace, comp.ReplicaKey)
+			isHealth, late, err := h.dispatchComponent(ctx, wl, readyWorkload, readyTraits, af.Components, clusterName, overrideNamespace, comp.ReplicaKey)
 			if err != nil {
 				return nil, nil, false, "", errors.WithMessage(err, "DispatchComponent")
 			}
-			return readyWorkload, readyTraits, isHealth, "", nil
+			return readyWorkload, readyTraits, isHealth, late, nil
 		}
 
 		isHealth := true

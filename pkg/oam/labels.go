@@ -44,6 +44,9 @@ const (
 	// LabelControlPlaneFor marks a hub Component holding the control-plane-only resources of
 	// the component dispatched to the named cluster.
 	LabelControlPlaneFor = "component.oam.dev/control-plane-for"
+	// AnnotationDispatchedAt records when the hub wrote a Component's current revision
+	// (RFC 3339), so the hub can tell how long vela-agent has had to apply it.
+	AnnotationDispatchedAt = "component.oam.dev/dispatched-at"
 	// LabelAppUID records the uid of Application
 	LabelAppUID = "app.oam.dev/uid"
 

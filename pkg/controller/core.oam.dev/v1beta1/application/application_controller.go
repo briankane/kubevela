@@ -118,6 +118,9 @@ type Reconciler struct {
 	// ClusterReader reads past the cache from the cluster a context names, as reads of
 	// dispatched Components must. Without it they go through APIReader, which reads the hub.
 	ClusterReader client.Reader
+	// ComponentReconcilerTimeout is how long a dispatched Component may wait for vela-agent
+	// before its Application reports it; defaultComponentReconcilerTimeout when zero.
+	ComponentReconcilerTimeout time.Duration
 	// ComponentKeys signs the Components dispatched for Applications that opt in
 	// (oam.AnnotationDispatch), and opens what vela-agent sealed. Nil when Component
 	// dispatch is off.
@@ -1702,6 +1705,7 @@ func Setup(mgr ctrl.Manager, args core.Args) error {
 			return err
 		}
 		reconciler.ClusterReader = clusterReader
+		reconciler.ComponentReconcilerTimeout = args.ComponentReconcilerTimeout
 	}
 	return reconciler.SetupWithManager(mgr)
 }
