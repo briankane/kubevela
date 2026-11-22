@@ -1,8 +1,8 @@
 """ref-objects, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import fmt, list_of, string
-from vela_definitions.define import (Doc, If, Let, all_of, and_, at, component_schema, context, decl, def_, embed, eq,
+from vela_definitions.define import (Doc, If, Let, all_of, and_, at, component_schema, context, decl, def_, eq,
                                      first_of, ge, gt, key, len_, list_type, local, map_type, obj_for_kv, only_if,
-                                     open_, optional, or_else, param_of, param_refs, string_type, usage)
+                                     open_, optional, or_else, param_of, param_refs, spread, string_type, usage)
 from vela_definitions.roles import define_component
 
 p = param_refs()
@@ -31,17 +31,17 @@ print(define_component(
 				"resource": open_({
 					If(p.objects.is_set()): {
 						If(gt(len_(p.objects), 0)): {
-							embed(): at(p.objects, 0),
+							**spread(at(p.objects, 0)),
 						},
 					},
 				}),
 			},
 			"outputs": {
-				embed(): only_if(p.objects.is_set(), obj_for_kv(p.objects, lambda i, v: only_if(gt(i, 0), {
+				**spread(only_if(p.objects.is_set(), obj_for_kv(p.objects, lambda i, v: only_if(gt(i, 0), {
 						key(fmt("objects-{}", i)): {
 							"resource": v,
 						},
-					}))),
+					})))),
 			},
 		}),
 		k8sObject: open_({

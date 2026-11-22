@@ -42,7 +42,7 @@ func VelaCli() ([]byte, error) {
 			// #Succeeded waits until the Job applied as job has a succeeded pod.
 			{succeeded, sdk.Obj{
 				{job, sdk.AnyType},
-				{sdk.Embed(), sdk.All(sdk.BuiltinConditionalWait, sdk.Obj{
+				sdk.Spread(sdk.All(sdk.BuiltinConditionalWait, sdk.Obj{
 					{sdk.If(job.Get("$returns", "value", "status").IsSet()), sdk.Obj{
 						{sdk.If(job.Get("$returns", "value", "status", "succeeded").IsSet()), sdk.Obj{
 							{"$params", sdk.Obj{
@@ -50,7 +50,7 @@ func VelaCli() ([]byte, error) {
 							}},
 						}},
 					}},
-				})},
+				})),
 			}},
 			// #StepLog streams the logs of the pods labelled with the step's name.
 			{stepLog, sdk.Call(sdk.UtilLog, sdk.UtilLogParams{
@@ -147,12 +147,12 @@ func VelaCli() ([]byte, error) {
 			}},
 			{"deDupVolumesArray", sdk.ListFor(sdk.ListForKV(volumesList, func(i, vi sdk.Dyn) any {
 				return sdk.Obj{
-					{sdk.Embed(), sdk.ObjForKV(volumesList, func(j, vj sdk.Dyn) any {
+					sdk.Spread(sdk.ObjForKV(volumesList, func(j, vj sdk.Dyn) any {
 						return sdk.OnlyIf(sdk.And(sdk.Lt(j, i), sdk.Eq(vi.Get("name"), vj.Get("name"))), sdk.Obj{
 							{ignore, true},
 						})
-					})},
-					{sdk.Embed(), vi},
+					})),
+					sdk.Spread(vi),
 				}
 			}), func(val sdk.Dyn) any {
 				return sdk.OnlyIf(val.Get("_ignore").IsUnset(), val)

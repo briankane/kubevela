@@ -73,8 +73,8 @@ pub fn export_service() -> String {
 				},
 			}),
 			"apply" => obj! {
-				embed() => obj_for(getPlacements.get("placements"), |p_| obj! {
-						embed() => obj_for(objects.clone(), |o| obj! {
+				..obj_for(getPlacements.get("placements"), |p_| obj! {
+						..obj_for(objects.clone(), |o| obj! {
 								key(fmt!("{}-{}", p_.get("cluster"), o.get("kind"))) => call(KUBE_APPLY, KubeApplyParams {
 									value: o.clone().into(),
 									cluster: p_.get("cluster").into(),

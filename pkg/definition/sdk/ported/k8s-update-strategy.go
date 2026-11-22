@@ -43,7 +43,7 @@ func K8sUpdateStrategy() ([]byte, error) {
 			{sdk.Let("target"), sdk.P("targetKind")},
 			{sdk.Let("rolling"), sdk.All(rolling, sdk.Obj{
 				{sdk.If(s.Get("rollingStrategy").IsSet()), sdk.Obj{
-					{sdk.Embed(), s.Get("rollingStrategy")},
+					sdk.Spread(s.Get("rollingStrategy")),
 				}},
 			})},
 		},

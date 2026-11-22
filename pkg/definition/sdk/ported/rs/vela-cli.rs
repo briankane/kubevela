@@ -22,7 +22,7 @@ pub fn vela_cli() -> String {
 			// #Succeeded waits until the Job applied as job has a succeeded pod.
 			succeeded => obj! {
 				job_ => any_type(),
-				embed() => all!(BUILTIN_CONDITIONAL_WAIT, obj! {
+				..all!(BUILTIN_CONDITIONAL_WAIT, obj! {
 					If(job_.get(["$returns", "value", "status"]).is_set()) => obj! {
 						If(job_.get(["$returns", "value", "status", "succeeded"]).is_set()) => obj! {
 							"$params" => obj! {
@@ -115,10 +115,10 @@ pub fn vela_cli() -> String {
 					}),
 			],
 			"deDupVolumesArray" => list_for(list_for_kv(volumesList.clone(), |i, vi| obj! {
-					embed() => obj_for_kv(volumesList.clone(), |j, vj| only_if(and(lt(j.clone(), i.clone()), eq(vi.get("name"), vj.get("name"))), obj! {
+					..obj_for_kv(volumesList.clone(), |j, vj| only_if(and(lt(j.clone(), i.clone()), eq(vi.get("name"), vj.get("name"))), obj! {
 							ignore => true,
 						})),
-					embed() => vi.clone(),
+					..vi.clone(),
 				}), |val| only_if(val.get("_ignore").is_unset(), val.clone())),
 			// The Job runs as this account in the Application's namespace. Without it the Job creates no
 			// pod and never finishes, so the step fails at once instead. Any other read error (a requester

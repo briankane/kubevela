@@ -129,18 +129,18 @@ func Gateway() ([]byte, error) {
 							{sdk.If(sdk.P("gatewayHost").IsSet()), sdk.Obj{
 								{"ingress.controller/host", sdk.P("gatewayHost")},
 							}},
-							{sdk.Embed(), sdk.OnlyIf(sdk.P("annotations").IsSet(), sdk.ObjForKV(sdk.P("annotations"), func(k, v sdk.Dyn) any {
+							sdk.Spread(sdk.OnlyIf(sdk.P("annotations").IsSet(), sdk.ObjForKV(sdk.P("annotations"), func(k, v sdk.Dyn) any {
 								return sdk.Obj{
 									{sdk.Key(sdk.Fmt("%v", k)), sdk.Fmt("%v", v)},
 								}
-							}))},
+							}))),
 						}},
 						{"labels", sdk.Obj{
-							{sdk.Embed(), sdk.OnlyIf(sdk.P("labels").IsSet(), sdk.ObjForKV(sdk.P("labels"), func(k, v sdk.Dyn) any {
+							sdk.Spread(sdk.OnlyIf(sdk.P("labels").IsSet(), sdk.ObjForKV(sdk.P("labels"), func(k, v sdk.Dyn) any {
 								return sdk.Obj{
 									{sdk.Key(sdk.Fmt("%v", k)), sdk.Fmt("%v", v)},
 								}
-							}))},
+							}))),
 						}},
 					}},
 					{"spec", sdk.Obj{

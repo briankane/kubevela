@@ -58,14 +58,14 @@ pub fn apply_terraform_config() -> String {
 						"deleteResource" => p("deleteResource"),
 						"variable" => p("variable"),
 						"forceDelete" => p("forceDelete"),
-						embed() => obj_for(arr![
+						..obj_for(arr![
 							"path",
 							"remote",
 							"hcl",
 						], |f| only_if(at(p("source"), f.clone()).is_set(), obj! {
 								key(f.clone()) => at(p("source"), f.clone()),
 							})),
-						embed() => obj_for(arr![
+						..obj_for(arr![
 							"providerRef",
 							"jobEnv",
 							"writeConnectionSecretToRef",

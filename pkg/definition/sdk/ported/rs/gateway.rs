@@ -106,12 +106,12 @@ pub fn gateway() -> String {
 							If(p("gatewayHost").is_set()) => obj! {
 								"ingress.controller/host" => p("gatewayHost"),
 							},
-							embed() => only_if(p("annotations").is_set(), obj_for_kv(p("annotations"), |k, v| obj! {
+							..only_if(p("annotations").is_set(), obj_for_kv(p("annotations"), |k, v| obj! {
 									key(fmt!("{}", k.clone())) => fmt!("{}", v.clone()),
 								})),
 						},
 						"labels" => obj! {
-							embed() => only_if(p("labels").is_set(), obj_for_kv(p("labels"), |k, v| obj! {
+							..only_if(p("labels").is_set(), obj_for_kv(p("labels"), |k, v| obj! {
 									key(fmt!("{}", k.clone())) => fmt!("{}", v.clone()),
 								})),
 						},

@@ -1,8 +1,8 @@
 """task, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import enum, fmt, integer, list_of, string
-from vela_definitions.define import (Doc, If, LABEL_APP_COMPONENT, LABEL_APP_NAME, Let, context, decl, def_, embed, eq,
+from vela_definitions.define import (Doc, If, LABEL_APP_COMPONENT, LABEL_APP_NAME, Let, context, decl, def_, eq,
                                      int_type, list_for, list_type, local, map_type, one_of, optional, or_else,
-                                     param_of, param_refs, string_type, usage)
+                                     param_of, param_refs, spread, string_type, usage)
 from vela_definitions.roles import define_component
 from vela_definitions.kinds import job
 
@@ -143,7 +143,7 @@ print(define_component(
 					"metadata": {
 						"labels": {
 							If(p.labels.is_set()): {
-								embed(): p.labels,
+								**spread(p.labels),
 							},
 							LABEL_APP_NAME: ctx.appName,
 							LABEL_APP_COMPONENT: ctx.name,

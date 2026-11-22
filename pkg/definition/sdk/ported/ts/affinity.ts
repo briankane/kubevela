@@ -1,5 +1,5 @@
 // affinity, generated from its CUE by structured.GenerateSDK.
-import { all, and, anyType, at, context, decl, def, Doc, embed, enumType, eq, field, fmt, If, intType, key, Let, listFor, listType, local, mapType, ne, not, objectType, objFor, objForKV, oneOf, onlyIf, optional, or, paramOf, paramRefs, patchStrategy, stringType, t, usage } from "../../ts/typed";
+import { all, and, anyType, at, context, decl, def, Doc, enumType, eq, field, fmt, If, intType, key, Let, listFor, listType, local, mapType, ne, not, objectType, objFor, objForKV, oneOf, onlyIf, optional, or, paramOf, paramRefs, patchStrategy, spread, stringType, t, usage } from "../../ts/typed";
 import { defineTrait } from "../../ts/roles";
 import { list, strings } from "../../ts/stdlib";
 
@@ -79,13 +79,13 @@ console.log(defineTrait({
 			[rules]: podAffinityRules,
 			[If(rules.required.isSet())]: {
 				requiredDuringSchedulingIgnoredDuringExecution: listFor(rules.required, (k) => ({
-						[embed()]: objFor([
+						...spread(objFor([
 							"labelSelector",
 							"namespace",
 							"namespaces",
 						], (f) => onlyIf(at(k, f).isSet(), {
 								[key(f)]: at(k, f),
-							})),
+							}))),
 						topologyKey: k.topologyKey,
 						[If(k.namespaceSelector.isSet())]: {
 							namespaceSelector: k.namespaceSelector,
@@ -103,9 +103,9 @@ console.log(defineTrait({
 	more: {
 		// The parameters the author set, which pass to the pod spec as they are.
 		[Let("given")]: {
-			[embed()]: objForKV(params, (k, p_) => onlyIf(p_.value.isSet(), {
+			...spread(objForKV(params, (k, p_) => onlyIf(p_.value.isSet(), {
 					[key(k)]: p_.value,
-				})),
+				}))),
 		},
 		[Let("passed")]: [
 			"nodeSelector",
@@ -118,9 +118,9 @@ console.log(defineTrait({
 		// and to every auxiliary with a pod template via patchOutputs (helmchart
 		// helm-resource-N, etc.). Trait fields overlay chart values / prior specs.
 		[Let("podSpec")]: {
-			[embed()]: objFor(passed, (k) => onlyIf(at(given, k).isSet(), {
+			...spread(objFor(passed, (k) => onlyIf(at(given, k).isSet(), {
 					[key(k)]: at(given, k),
-				})),
+				}))),
 			[If(given.affinity.isUnset())]: {
 				[If(given.podAffinity.isSet())]: {
 					affinity: {
@@ -142,12 +142,12 @@ console.log(defineTrait({
 							[If(given.nodeAffinity.required.isSet())]: {
 								requiredDuringSchedulingIgnoredDuringExecution: {
 									nodeSelectorTerms: listFor(given.nodeAffinity.required.nodeSelectorTerms, (k) => ({
-											[embed()]: objFor([
+											...spread(objFor([
 												"matchExpressions",
 												"matchFields",
 											], (f) => onlyIf(at(k, f).isSet(), {
 													[key(f)]: at(k, f),
-												})),
+												}))),
 										})),
 								},
 							},
@@ -163,14 +163,14 @@ console.log(defineTrait({
 			},
 			[If(given.tolerations.isSet())]: {
 				tolerations: listFor(given.tolerations, (k) => ({
-						[embed()]: objFor([
+						...spread(objFor([
 							"key",
 							"effect",
 							"value",
 							"tolerationSeconds",
 						], (f) => onlyIf(at(k, f).isSet(), {
 								[key(f)]: at(k, f),
-							})),
+							}))),
 						[If(k.operator.isSet())]: {
 							operator: fmt`${k.operator}`,
 						},
@@ -193,10 +193,10 @@ console.log(defineTrait({
 		// A pod spec with the scheduling keys replaced by the trait's.
 		[Let("scheduled")]: {
 			[spec]: objectType,
-			[embed()]: objForKV(spec, (k, v) => onlyIf(not(list.contains(schedKeys, k)), {
+			...spread(objForKV(spec, (k, v) => onlyIf(not(list.contains(schedKeys, k)), {
 					[key(k)]: v,
-				})),
-			[embed()]: podSpec,
+				}))),
+			...spread(podSpec),
 		},
 		// For Application outputs (type: addon / type: module):
 		// 1) upsert this affinity trait onto each non-skipped component so child
@@ -210,64 +210,64 @@ console.log(defineTrait({
 						name: c.name,
 						type: c.type,
 					}), "skip"))]: {
-						[embed()]: c,
+						...spread(c),
 					},
 					[If(not(field(all(skipScheduling, {
 						name: c.name,
 						type: c.type,
 					}), "skip")))]: {
-						[embed()]: {
-							[embed()]: objForKV(c, (k, v) => onlyIf(and(ne(k, "traits"), ne(k, "properties")), {
+						...spread({
+							...spread(objForKV(c, (k, v) => onlyIf(and(ne(k, "traits"), ne(k, "properties")), {
 									[key(k)]: v,
-								})),
+								}))),
 							[If(c.properties.isSet())]: {
 								properties: {
-									[embed()]: objForKV(c.properties, (k, v) => onlyIf(ne(k, "objects"), {
+									...spread(objForKV(c.properties, (k, v) => onlyIf(ne(k, "objects"), {
 											[key(k)]: v,
-										})),
+										}))),
 									[If(c.properties.objects.isSet())]: {
 										objects: listFor(c.properties.objects, (o) => ({
 												[If(and(and(o.spec.isSet(), o.spec.template.isSet()), o.spec.template.spec.isSet()))]: {
-													[embed()]: {
-														[embed()]: objForKV(o, (k, v) => onlyIf(ne(k, "spec"), {
+													...spread({
+														...spread(objForKV(o, (k, v) => onlyIf(ne(k, "spec"), {
 																[key(k)]: v,
-															})),
+															}))),
 														spec: {
-															[embed()]: objForKV(o.spec, (k, v) => onlyIf(ne(k, "template"), {
+															...spread(objForKV(o.spec, (k, v) => onlyIf(ne(k, "template"), {
 																	[key(k)]: v,
-																})),
+																}))),
 															template: {
-																[embed()]: objForKV(o.spec.template, (k, v) => onlyIf(ne(k, "spec"), {
+																...spread(objForKV(o.spec.template, (k, v) => onlyIf(ne(k, "spec"), {
 																		[key(k)]: v,
-																	})),
+																	}))),
 																spec: all(scheduled, {
 																	[spec]: o.spec.template.spec,
 																}),
 															},
 														},
-													},
+													}),
 												},
 												[If(and(and(and(and(o.spec.isSet(), o.spec.jobTemplate.isSet()), o.spec.jobTemplate.spec.isSet()), o.spec.jobTemplate.spec.template.isSet()), o.spec.jobTemplate.spec.template.spec.isSet()))]: {
-													[embed()]: {
-														[embed()]: objForKV(o, (k, v) => onlyIf(ne(k, "spec"), {
+													...spread({
+														...spread(objForKV(o, (k, v) => onlyIf(ne(k, "spec"), {
 																[key(k)]: v,
-															})),
+															}))),
 														spec: {
-															[embed()]: objForKV(o.spec, (k, v) => onlyIf(ne(k, "jobTemplate"), {
+															...spread(objForKV(o.spec, (k, v) => onlyIf(ne(k, "jobTemplate"), {
 																	[key(k)]: v,
-																})),
+																}))),
 															jobTemplate: {
-																[embed()]: objForKV(o.spec.jobTemplate, (k, v) => onlyIf(ne(k, "spec"), {
+																...spread(objForKV(o.spec.jobTemplate, (k, v) => onlyIf(ne(k, "spec"), {
 																		[key(k)]: v,
-																	})),
+																	}))),
 																spec: {
-																	[embed()]: objForKV(o.spec.jobTemplate.spec, (k, v) => onlyIf(ne(k, "template"), {
+																	...spread(objForKV(o.spec.jobTemplate.spec, (k, v) => onlyIf(ne(k, "template"), {
 																			[key(k)]: v,
-																		})),
+																		}))),
 																	template: {
-																		[embed()]: objForKV(o.spec.jobTemplate.spec.template, (k, v) => onlyIf(ne(k, "spec"), {
+																		...spread(objForKV(o.spec.jobTemplate.spec.template, (k, v) => onlyIf(ne(k, "spec"), {
 																				[key(k)]: v,
-																			})),
+																			}))),
 																		spec: all(scheduled, {
 																			[spec]: o.spec.jobTemplate.spec.template.spec,
 																		}),
@@ -275,10 +275,10 @@ console.log(defineTrait({
 																},
 															},
 														},
-													},
+													}),
 												},
 												[If(and(or(or(o.spec.isUnset(), o.spec.template.isUnset()), o.spec.template.spec.isUnset()), or(or(or(or(o.spec.isUnset(), o.spec.jobTemplate.isUnset()), o.spec.jobTemplate.spec.isUnset()), o.spec.jobTemplate.spec.template.isUnset()), o.spec.jobTemplate.spec.template.spec.isUnset())))]: {
-													[embed()]: o,
+													...spread(o),
 												},
 											})),
 									},
@@ -295,7 +295,7 @@ console.log(defineTrait({
 									},
 								],
 							]),
-						},
+						}),
 					},
 				})),
 		},
@@ -380,7 +380,7 @@ console.log(defineTrait({
 	// (helmchart chart resources, CronJobs) and onto Application auxiliaries (rare).
 	// Named keys must match context.outputs.
 	patchOutputs: {
-		[embed()]: objForKV(ctx.outputs, (name, o) => ({
+		...spread(objForKV(ctx.outputs, (name, o) => ({
 				[If(and(o.spec.isSet(), o.spec.template.isSet()))]: {
 					[key(name)]: {
 						spec: {
@@ -412,6 +412,6 @@ console.log(defineTrait({
 						},
 					},
 				},
-			})),
+			}))),
 	},
 }));

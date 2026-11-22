@@ -75,14 +75,14 @@ fun exportService(): String = defineWorkflowStep(
 			),
 		)),
 		"apply" to obj(
-			embed() to objFor(getPlacements["placements"], { p_ -> obj(
-					embed() to objFor(objects, { o -> obj(
+			spread(objFor(getPlacements["placements"], { p_ -> obj(
+					spread(objFor(objects, { o -> obj(
 							key(fmt("{}-{}", p_["cluster"], o["kind"])) to call(KubeApply, KubeApplyParams(
 								value = o,
 								cluster = p_["cluster"],
 							)),
-						) }),
-				) }),
+						) })),
+				) })),
 		),
 	),
 )

@@ -49,7 +49,7 @@ pub fn export_data() -> String {
 				},
 			}),
 			"apply" => obj! {
-				embed() => obj_for(getPlacements.get("placements"), |p_| obj! {
+				..obj_for(getPlacements.get("placements"), |p_| obj! {
 						key(p_.get("cluster")) => call(KUBE_APPLY, KubeApplyParams {
 							value: object.clone().into(),
 							cluster: p_.get("cluster").into(),

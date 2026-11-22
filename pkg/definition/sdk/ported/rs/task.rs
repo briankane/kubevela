@@ -137,7 +137,7 @@ pub fn task() -> String {
 						"metadata" => obj! {
 							"labels" => obj! {
 								If(p("labels").is_set()) => obj! {
-									embed() => p("labels"),
+									..p("labels"),
 								},
 								LABEL_APP_NAME => ctx().get("appName"),
 								LABEL_APP_COMPONENT => ctx().get("name"),

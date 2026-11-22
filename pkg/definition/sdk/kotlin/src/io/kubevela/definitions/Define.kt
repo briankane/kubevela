@@ -208,8 +208,8 @@ fun key(v: Any?): String = "\$key " + cueOf(v)
 
 private var embeds = 0
 
-/** embed is the key of a value embedded in the object: the object is the value, with its other fields added. */
-fun embed(): String = "\$embed " + (++embeds)
+/** spread is a field adding v's fields to the object: the object is v, with its other fields added. */
+fun spread(v: Any?): Pair<String, Any?> = "\$embed " + (++embeds) to v
 
 /** Let is the key of a let the object's fields read. */
 fun Let(name: String): String = "\$let $name"

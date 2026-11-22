@@ -1,5 +1,5 @@
 // notification, generated from its CUE by structured.GenerateSDK.
-import { all, and, anyType, at, boolType, call, closed, context, decl, def, Doc, embed, If, intType, Let, listType, local, objectType, oneOf, open, optional, paramOf, paramRefs, stringType, usage } from "../../ts/typed";
+import { all, and, anyType, at, boolType, call, closed, context, decl, def, Doc, If, intType, Let, listType, local, objectType, oneOf, open, optional, paramOf, paramRefs, spread, stringType, usage } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
 import { secret } from "../../ts/kinds";
 import { base64, json } from "../../ts/stdlib";
@@ -258,35 +258,35 @@ console.log(defineWorkflowStep({
 		},
 		ding: {
 			[If(p.dingding.isSet())]: {
-				[embed()]: all(postJSONTo, {
+				...spread(all(postJSONTo, {
 					[url]: p.dingding.url,
 					[request]: {
 						body: json.marshal(p.dingding.message),
 					},
 					[opts]: opts_,
-				}),
+				})),
 			},
 		},
 		lark: {
 			[If(p.lark.isSet())]: {
-				[embed()]: all(postJSONTo, {
+				...spread(all(postJSONTo, {
 					[url]: p.lark.url,
 					[request]: {
 						body: json.marshal(p.lark.message),
 					},
 					[opts]: opts_,
-				}),
+				})),
 			},
 		},
 		slack: {
 			[If(p.slack.isSet())]: {
-				[embed()]: all(postJSONTo, {
+				...spread(all(postJSONTo, {
 					[url]: p.slack.url,
 					[request]: {
 						body: json.marshal(p.slack.message),
 					},
 					[opts]: opts_,
-				}),
+				})),
 			},
 		},
 		email0: {

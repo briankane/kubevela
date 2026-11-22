@@ -25,7 +25,7 @@ pub fn vela_app() -> String {
 			applicationKind => application(obj! {}),
 			// An Application by name and namespace, as kube.#Get takes it.
 			application_ => obj! {
-				embed() => applicationKind.clone(),
+				..applicationKind.clone(),
 				name => string_type(),
 				namespace => string_type(),
 				"metadata" => obj! {
@@ -98,12 +98,12 @@ pub fn vela_app() -> String {
 					"namespace" => one_of!("").default(s.get("namespace")),
 				}),
 			names => list_for(obj! {
-				embed() => obj_for(placed.clone(), |p_| obj! {
+				..obj_for(placed.clone(), |p_| obj! {
 						key(fmt!("{}", p_.get("name"))) => p_.get("name"),
 					}),
 			}, |n| n.clone()),
 			clusters => list_for(obj! {
-				embed() => obj_for(placed.clone(), |p_| obj! {
+				..obj_for(placed.clone(), |p_| obj! {
 						key(fmt!("{}", p_.get("cluster"))) => p_.get("cluster"),
 					}),
 			}, |c| c.clone()),
@@ -128,11 +128,11 @@ pub fn vela_app() -> String {
 				"components" => names.clone(),
 				"clusters" => clusters.clone(),
 				"services" => obj! {
-					embed() => obj_for(names.clone(), |n| obj! {
+					..obj_for(names.clone(), |n| obj! {
 							key(fmt!("{}", n.clone())) => obj! {
 								"healthy" => eq(len(list_for(placed.clone(), |p_| only_if(eq(p_.get("name"), n.clone()), only_if(not(p_.get("healthy")), p_.clone())))), 0),
 								"clusters" => obj! {
-									embed() => obj_for(placed.clone(), |p_| only_if(eq(p_.get("name"), n.clone()), obj! {
+									..obj_for(placed.clone(), |p_| only_if(eq(p_.get("name"), n.clone()), obj! {
 											key(fmt!("{}", p_.get("cluster"))) => obj! {
 												"healthy" => p_.get("healthy"),
 												"message" => p_.get("message"),

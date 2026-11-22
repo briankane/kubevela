@@ -19,7 +19,7 @@ fun restartWorkflow(): String = defineWorkflowStep(
 		// #Succeeded waits until the Job applied as job has a succeeded pod.
 		succeeded to obj(
 			job_ to anyType,
-			embed() to all(BuiltinConditionalWait, obj(
+			spread(all(BuiltinConditionalWait, obj(
 				If(job_["\$returns", "value", "status"].isSet()) to obj(
 					If(job_["\$returns", "value", "status", "succeeded"].isSet()) to obj(
 						"\$params" to obj(
@@ -27,7 +27,7 @@ fun restartWorkflow(): String = defineWorkflowStep(
 						),
 					),
 				),
-			)),
+			))),
 		),
 	),
 	description = "Schedule the current Application's workflow to restart at a specific time, after a duration, or at recurring intervals",

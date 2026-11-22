@@ -68,7 +68,7 @@ var rsLang = lang{
 		"all": "all!", "doc": "Doc", "let": "Let", "if": "If", "rawParam": "raw_param", "decl": "decl", "orElse": "or_else", "optional": "optional", "required": "required", "markers": "markers!", "usage": "usage", "patchKey": "patch_key",
 		"patchStrategy": "patch_strategy", "sensitive": "sensitive", "defaultFrom": "default_from",
 		"add": "add", "sub": "sub", "mul": "mul", "div": "div", "neg": "neg", "gt": "gt", "ge": "ge", "lt": "lt", "le": "le", "matches": "matches", "notMatches": "not_matches", "len": "len", "at": "at", "listFor": "list_for", "listForKV": "list_for_kv", "objFor": "obj_for", "objForKV": "obj_for_kv", "thenFor": "then_for", "thenForKV": "then_for_kv", "onlyIf": "only_if", "letIn": "let_in",
-		"firstOf": "first_of!", "rest": "rest()", "field": "field!", "key": "key", "embed": "embed", "open": "open"},
+		"firstOf": "first_of!", "rest": "rest()", "field": "field!", "key": "key", "spread": "spread", "open": "open"},
 	computed: func(k string) string { return k },
 	types: withTypeOps(map[string]string{"string": "string_type()", "int": "int_type()", "bool": "bool_type()", "number": "number_type()",
 		"enum": "enum_type!"}, [6]string{"any_type()", "object_type()", "list_type", "map_type", "one_of!", "closed"}, pySnake),

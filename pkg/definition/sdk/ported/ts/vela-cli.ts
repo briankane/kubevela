@@ -1,5 +1,5 @@
 // vela-cli, generated from its CUE by structured.GenerateSDK.
-import { add, all, and, anyType, call, context, decl, def, Doc, embed, eq, fmt, gt, hidden, If, intType, Let, listFor, listForKV, listType, local, lt, objForKV, oneOf, onlyIf, optional, paramOf, paramRefs, stringType, t, usage } from "../../ts/typed";
+import { add, all, and, anyType, call, context, decl, def, Doc, eq, fmt, gt, hidden, If, intType, Let, listFor, listForKV, listType, local, lt, objForKV, oneOf, onlyIf, optional, paramOf, paramRefs, spread, stringType, t, usage } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
 import { job, serviceAccount } from "../../ts/kinds";
 import { strings } from "../../ts/stdlib";
@@ -26,7 +26,7 @@ console.log(defineWorkflowStep({
 		// #Succeeded waits until the Job applied as job has a succeeded pod.
 		[succeeded]: {
 			[job_]: anyType,
-			[embed()]: all(builtin.ConditionalWait, {
+			...spread(all(builtin.ConditionalWait, {
 				[If(job_.$returns.value.status.isSet())]: {
 					[If(job_.$returns.value.status.succeeded.isSet())]: {
 						$params: {
@@ -34,7 +34,7 @@ console.log(defineWorkflowStep({
 						},
 					},
 				},
-			}),
+			})),
 		},
 		// #StepLog streams the logs of the pods labelled with the step's name.
 		[stepLog]: call(util.Log, {
@@ -118,10 +118,10 @@ console.log(defineWorkflowStep({
 				})),
 		],
 		deDupVolumesArray: listFor(listForKV(volumesList, (i, vi) => ({
-				[embed()]: objForKV(volumesList, (j, vj) => onlyIf(and(lt(j, i), eq(vi.name, vj.name)), {
+				...spread(objForKV(volumesList, (j, vj) => onlyIf(and(lt(j, i), eq(vi.name, vj.name)), {
 						[ignore]: true,
-					})),
-				[embed()]: vi,
+					}))),
+				...spread(vi),
 			})), (val) => onlyIf(val._ignore.isUnset(), val)),
 		// The Job runs as this account in the Application's namespace. Without it the Job creates no
 		// pod and never finishes, so the step fails at once instead. Any other read error (a requester

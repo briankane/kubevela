@@ -26,7 +26,7 @@ pub fn vela_component() -> String {
 			applicationKind => application(obj! {}),
 			// An Application by name and namespace, as kube.#Get takes it.
 			application_ => obj! {
-				embed() => applicationKind.clone(),
+				..applicationKind.clone(),
 				name => string_type(),
 				namespace => string_type(),
 				"metadata" => obj! {
@@ -105,7 +105,7 @@ pub fn vela_component() -> String {
 				// Keyed by type, so where a component carries two traits of one type the first wins:
 				// the guard emits an entry only at the first index of its type.
 				"traits" => obj! {
-					embed() => obj_for_kv(traits.clone(), |i, t_| only_if(eq(first_of!(list_for_kv(traits.clone(), |j, u| only_if(eq(u.get("type"), t_.get("type")), j.clone()))), i.clone()), obj! {
+					..obj_for_kv(traits.clone(), |i, t_| only_if(eq(first_of!(list_for_kv(traits.clone(), |j, u| only_if(eq(u.get("type"), t_.get("type")), j.clone()))), i.clone()), obj! {
 							key(fmt!("{}", t_.get("type"))) => obj! {
 								"healthy" => t_.get("healthy"),
 								"pending" => one_of!(false).default(t_.get("pending")),

@@ -81,7 +81,7 @@ func Topologyspreadconstraints() ([]byte, error) {
 								{"topologyKey", v.Get("topologyKey")},
 								{"whenUnsatisfiable", v.Get("whenUnsatisfiable")},
 								{"labelSelector", v.Get("labelSelector")},
-								{sdk.Embed(), sdk.ObjFor(sdk.Arr{
+								sdk.Spread(sdk.ObjFor(sdk.Arr{
 									"nodeAffinityPolicy",
 									"nodeTaintsPolicy",
 									"minDomains",
@@ -90,7 +90,7 @@ func Topologyspreadconstraints() ([]byte, error) {
 									return sdk.OnlyIf(sdk.At(v, k).IsSet(), sdk.Obj{
 										{sdk.Key(k), sdk.At(v, k)},
 									})
-								})},
+								})),
 							}
 						})},
 					}},

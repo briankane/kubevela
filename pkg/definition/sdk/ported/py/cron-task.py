@@ -1,10 +1,9 @@
 """cron-task, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, enum, integer, string
 from vela_definitions.define import (Doc, If, LABEL_APP_COMPONENT, LABEL_APP_NAME, Let, all_of, and_, at,
-                                     component_schema, context, decl, def_, embed, enum_type, eq, ge, hidden, int_type,
-                                     len_, list_for, list_for_kv, list_type, local, lt, map_type, one_of, only_if,
-                                     optional, or_else, param_of, param_refs, params_schema, string_type, then_for,
-                                     usage)
+                                     component_schema, context, decl, def_, enum_type, eq, ge, hidden, int_type, len_,
+                                     list_for, list_for_kv, list_type, local, lt, map_type, one_of, only_if, optional,
+                                     or_else, param_of, param_refs, params_schema, spread, string_type, then_for, usage)
 from vela_definitions.roles import define_component
 from vela_definitions.workload import K8sCronJob
 
@@ -102,7 +101,7 @@ print(define_component(
 				"metadata": {
 					"labels": {
 						If(p.labels.is_set()): {
-							embed(): p.labels,
+							**spread(p.labels),
 						},
 						LABEL_APP_NAME: ctx.appName,
 						LABEL_APP_COMPONENT: ctx.name,
@@ -240,7 +239,7 @@ print(define_component(
 		},
 		# #HealthProbe is the probe of a job's container.
 		healthProbe: {
-			embed(): probeBase,
+			**spread(probeBase),
 			Doc(optional("httpGet")): usage("Instructions for assessing container health by executing an HTTP GET request. Either this attribute or the exec attribute or the tcpSocket attribute MUST be specified. This attribute is mutually exclusive with both the exec attribute and the tcpSocket attribute."),
 			optional("httpGet"): httpGet,
 		},

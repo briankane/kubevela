@@ -28,7 +28,7 @@ fun velaComponent(): String = defineSource(
 		applicationKind to application(obj()),
 		// An Application by name and namespace, as kube.#Get takes it.
 		application_ to obj(
-			embed() to applicationKind,
+			spread(applicationKind),
 			name to stringType,
 			namespace to stringType,
 			"metadata" to obj(
@@ -106,14 +106,14 @@ fun velaComponent(): String = defineSource(
 			// Keyed by type, so where a component carries two traits of one type the first wins:
 			// the guard emits an entry only at the first index of its type.
 			"traits" to obj(
-				embed() to objForKV(traits, { i, t_ -> onlyIf(eq(firstOf(listForKV(traits, { j, u -> onlyIf(eq(u["type"], t_["type"]), j) })), i), obj(
+				spread(objForKV(traits, { i, t_ -> onlyIf(eq(firstOf(listForKV(traits, { j, u -> onlyIf(eq(u["type"], t_["type"]), j) })), i), obj(
 						key(fmt("{}", t_["type"])) to obj(
 							"healthy" to t_["healthy"],
 							"pending" to oneOf(false).default(t_["pending"]),
 							"message" to oneOf("").default(t_["message"]),
 							"details" to oneOf(obj()).default(t_["details"]),
 						),
-					)) }),
+					)) })),
 			),
 		),
 	),

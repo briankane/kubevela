@@ -19,13 +19,13 @@ pub fn k8s_objects() -> String {
 					"resource" => open(obj! {
 						If(p("objects").is_set()) => obj! {
 							If(gt(len(p("objects")), 0)) => obj! {
-								embed() => at(p("objects"), 0),
+								..at(p("objects"), 0),
 							},
 						},
 					}),
 				},
 				"outputs" => obj! {
-					embed() => only_if(p("objects").is_set(), obj_for_kv(p("objects"), |i, v| only_if(gt(i.clone(), 0), obj! {
+					..only_if(p("objects").is_set(), obj_for_kv(p("objects"), |i, v| only_if(gt(i.clone(), 0), obj! {
 							key(fmt!("objects-{}", i.clone())) => obj! {
 								"resource" => v.clone(),
 							},

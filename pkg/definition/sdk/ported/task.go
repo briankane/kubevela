@@ -158,7 +158,7 @@ func Task() ([]byte, error) {
 						{"metadata", sdk.Obj{
 							{"labels", sdk.Obj{
 								{sdk.If(sdk.P("labels").IsSet()), sdk.Obj{
-									{sdk.Embed(), sdk.P("labels")},
+									sdk.Spread(sdk.P("labels")),
 								}},
 								{sdk.LabelAppName, ctx.Get("appName")},
 								{sdk.LabelAppComponent, ctx.Get("name")},

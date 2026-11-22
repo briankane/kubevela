@@ -307,7 +307,7 @@ pub fn storage() -> String {
 			},
 		}.into(),
 		outputs: obj! {
-			embed() => obj_for(pvcs.clone(), |v_| only_if(eq(v_.get("mountOnly"), false), obj! {
+			..obj_for(pvcs.clone(), |v_| only_if(eq(v_.get("mountOnly"), false), obj! {
 					key(fmt!("pvc-{}", v_.get("name"))) => obj! {
 						"resource" => persistent_volume_claim(obj! {
 							"metadata" => obj! {
@@ -316,7 +316,7 @@ pub fn storage() -> String {
 							"spec" => obj! {
 								"accessModes" => v_.get("accessModes"),
 								"volumeMode" => v_.get("volumeMode"),
-								embed() => obj_for(arr![
+								..obj_for(arr![
 									"volumeName",
 									"storageClassName",
 									"dataSourceRef",
@@ -341,7 +341,7 @@ pub fn storage() -> String {
 						}),
 					},
 				})),
-			embed() => obj_for(configMaps.clone(), |v_| only_if(eq(v_.get("mountOnly"), false), obj! {
+			..obj_for(configMaps.clone(), |v_| only_if(eq(v_.get("mountOnly"), false), obj! {
 					key(fmt!("configmap-{}", v_.get("name"))) => obj! {
 						"resource" => config_map(obj! {
 							"metadata" => obj! {
@@ -353,13 +353,13 @@ pub fn storage() -> String {
 						}),
 					},
 				})),
-			embed() => obj_for(secrets.clone(), |v_| only_if(eq(v_.get("mountOnly"), false), obj! {
+			..obj_for(secrets.clone(), |v_| only_if(eq(v_.get("mountOnly"), false), obj! {
 					key(fmt!("secret-{}", v_.get("name"))) => obj! {
 						"resource" => secret(obj! {
 							"metadata" => obj! {
 								"name" => v_.get("name"),
 							},
-							embed() => obj_for(arr![
+							..obj_for(arr![
 								"data",
 								"stringData",
 							], |k| only_if(at(v_.clone(), k.clone()).is_set(), obj! {

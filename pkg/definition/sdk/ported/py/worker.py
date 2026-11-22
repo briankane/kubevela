@@ -1,8 +1,8 @@
 """worker, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import fmt, list_of, string
-from vela_definitions.define import (Doc, If, LABEL_APP_COMPONENT, LABEL_APP_NAME, Let, and_, context, decl, def_,
-                                     embed, eq, ge, hidden, int_type, list_for, list_for_kv, list_type, local, lt,
-                                     obj_for_kv, one_of, only_if, optional, or_else, param_of, param_refs, string_type,
+from vela_definitions.define import (Doc, If, LABEL_APP_COMPONENT, LABEL_APP_NAME, Let, and_, context, decl, def_, eq,
+                                     ge, hidden, int_type, list_for, list_for_kv, list_type, local, lt, obj_for_kv,
+                                     one_of, only_if, optional, or_else, param_of, param_refs, spread, string_type,
                                      usage)
 from vela_definitions.roles import define_component
 from vela_definitions.kinds import deployment
@@ -137,10 +137,10 @@ print(define_component(
 				})),
 		],
 		Let("deDupVolumesArray"): list_for(list_for_kv(volumesList, lambda i, vi: {
-				embed(): obj_for_kv(volumesList, lambda j, vj: only_if(and_(lt(j, i), eq(vi.name, vj.name)), {
+				**spread(obj_for_kv(volumesList, lambda j, vj: only_if(and_(lt(j, i), eq(vi.name, vj.name)), {
 						ignore: True,
-					})),
-				embed(): vi,
+					}))),
+				**spread(vi),
 			}), lambda val: only_if(val["_ignore"].is_unset(), val)),
 	},
 	description="Describes long-running, scalable, containerized services that running at backend. They do NOT have network endpoint to receive external network traffic.",

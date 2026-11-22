@@ -152,7 +152,7 @@ func Webservice() ([]byte, error) {
 					{"metadata", sdk.Obj{
 						{"labels", sdk.Obj{
 							{sdk.If(sdk.P("labels").IsSet()), sdk.Obj{
-								{sdk.Embed(), sdk.P("labels")},
+								sdk.Spread(sdk.P("labels")),
 							}},
 							{sdk.LabelAppName, ctx.Get("appName")},
 							{sdk.LabelAppComponent, ctx.Get("name")},
@@ -443,10 +443,10 @@ func Webservice() ([]byte, error) {
 			}},
 			// #ServiceProbe is the probe of a long-running container, which may name the host and scheme.
 			{serviceProbe, sdk.Obj{
-				{sdk.Embed(), probeBase},
+				sdk.Spread(probeBase),
 				{sdk.Doc(sdk.Optional("httpGet")), sdk.Usage("Instructions for assessing container health by executing an HTTP GET request. Either this attribute or the exec attribute or the tcpSocket attribute MUST be specified. This attribute is mutually exclusive with both the exec attribute and the tcpSocket attribute.")},
 				{sdk.Optional("httpGet"), sdk.Obj{
-					{sdk.Embed(), httpGet},
+					sdk.Spread(httpGet),
 					{sdk.Optional("host"), sdk.StringType},
 					{sdk.Optional("scheme"), sdk.StringType.Default("HTTP")},
 				}},

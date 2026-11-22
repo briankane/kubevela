@@ -1,5 +1,5 @@
 // export-data, generated from its CUE by structured.GenerateSDK.
-import { all, call, context, decl, embed, eq, If, key, listType, local, objFor, paramOf, paramRefs, stringType, t } from "../../ts/typed";
+import { all, call, context, decl, eq, If, key, listType, local, objFor, paramOf, paramRefs, spread, stringType, t } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
 import { kube, op } from "../../ts/providers";
 
@@ -51,12 +51,12 @@ console.log(defineWorkflowStep({
 			},
 		}),
 		apply: {
-			[embed()]: objFor(getPlacements.placements, (p_) => ({
+			...spread(objFor(getPlacements.placements, (p_) => ({
 					[key(p_.cluster)]: call(kube.Apply, {
 						value: object,
 						cluster: p_.cluster,
 					}),
-				})),
+				}))),
 		},
 	},
 }));

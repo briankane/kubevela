@@ -41,7 +41,7 @@ pub fn podsecuritycontext() -> String {
 				"template" => obj! {
 					"spec" => obj! {
 						"securityContext" => obj! {
-							embed() => obj_for_kv(params.clone(), |k, p_| only_if(p_.get("value").is_set(), obj! {
+							..obj_for_kv(params.clone(), |k, p_| only_if(p_.get("value").is_set(), obj! {
 									key(k.clone()) => p_.get("value"),
 								})),
 						},

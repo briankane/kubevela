@@ -1,5 +1,5 @@
 // request, generated from its CUE by structured.GenerateSDK.
-import { all, at, context, decl, def, Doc, embed, field, fmt, ge, If, intType, key, listType, local, mapType, objectType, objFor, onlyIf, parameterSchema, paramOf, paramRefs, stringType, t, usage } from "../../ts/typed";
+import { all, at, context, decl, def, Doc, field, fmt, ge, If, intType, key, listType, local, mapType, objectType, objFor, onlyIf, parameterSchema, paramOf, paramRefs, spread, stringType, t, usage } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
 import { json } from "../../ts/stdlib";
 import { http, op } from "../../ts/providers";
@@ -56,14 +56,14 @@ console.log(defineWorkflowStep({
 					[If(p.body.isSet())]: {
 						body: json.marshal(p.body),
 					},
-					[embed()]: objFor([
+					...spread(objFor([
 						"header",
 						"timeout",
 						"headersFromSecret",
 						"ratelimiter",
 					], (f) => onlyIf(field(at(params, f), "value").isSet(), {
 							[key(f)]: field(at(params, f), "value"),
-						})),
+						}))),
 				},
 			},
 		}),

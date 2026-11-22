@@ -24,7 +24,7 @@ fun velaCli(): String = defineWorkflowStep(
 		// #Succeeded waits until the Job applied as job has a succeeded pod.
 		succeeded to obj(
 			job_ to anyType,
-			embed() to all(BuiltinConditionalWait, obj(
+			spread(all(BuiltinConditionalWait, obj(
 				If(job_["\$returns", "value", "status"].isSet()) to obj(
 					If(job_["\$returns", "value", "status", "succeeded"].isSet()) to obj(
 						"\$params" to obj(
@@ -32,7 +32,7 @@ fun velaCli(): String = defineWorkflowStep(
 						),
 					),
 				),
-			)),
+			))),
 		),
 		// #StepLog streams the logs of the pods labelled with the step's name.
 		stepLog to call(UtilLog, UtilLogParams(
@@ -116,10 +116,10 @@ fun velaCli(): String = defineWorkflowStep(
 				) }),
 		),
 		"deDupVolumesArray" to listFor(listForKV(volumesList, { i, vi -> obj(
-				embed() to objForKV(volumesList, { j, vj -> onlyIf(and(lt(j, i), eq(vi["name"], vj["name"])), obj(
+				spread(objForKV(volumesList, { j, vj -> onlyIf(and(lt(j, i), eq(vi["name"], vj["name"])), obj(
 						ignore to true,
-					)) }),
-				embed() to vi,
+					)) })),
+				spread(vi),
 			) }), { val_ -> onlyIf(val_["_ignore"].isUnset(), val_) }),
 		// The Job runs as this account in the Application's namespace. Without it the Job creates no
 		// pod and never finishes, so the step fails at once instead. Any other read error (a requester

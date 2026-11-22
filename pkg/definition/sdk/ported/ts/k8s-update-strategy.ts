@@ -1,5 +1,5 @@
 // k8s-update-strategy, generated from its CUE by structured.GenerateSDK.
-import { all, and, context, decl, def, Doc, embed, eq, If, intType, Let, local, ne, oneOf, optional, paramOf, paramRefs, patchStrategy, stringType, t, usage } from "../../ts/typed";
+import { all, and, context, decl, def, Doc, eq, If, intType, Let, local, ne, oneOf, optional, paramOf, paramRefs, patchStrategy, spread, stringType, t, usage } from "../../ts/typed";
 import { defineTrait } from "../../ts/roles";
 
 const p = paramRefs();
@@ -24,7 +24,7 @@ console.log(defineTrait({
 		[Let("target")]: p.targetKind,
 		[Let("rolling")]: all(rolling, {
 			[If(s.rollingStrategy.isSet())]: {
-				[embed()]: s.rollingStrategy,
+				...spread(s.rollingStrategy),
 			},
 		}),
 	},

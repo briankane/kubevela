@@ -53,7 +53,7 @@ pub fn request() -> String {
 						If(p("body").is_set()) => obj! {
 							"body" => json::marshal(p("body")),
 						},
-						embed() => obj_for(arr![
+						..obj_for(arr![
 							"header",
 							"timeout",
 							"headersFromSecret",

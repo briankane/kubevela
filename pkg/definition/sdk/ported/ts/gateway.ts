@@ -1,5 +1,5 @@
 // gateway, generated from its CUE by structured.GenerateSDK.
-import { add, all, at, context, decl, def, embed, eq, field, firstOf, fmt, gt, If, intType, key, labelAppComponent, len, Let, listFor, listForKV, local, lt, mapType, not, objForKV, oneOf, onlyIf, parameterSchema, paramOf, paramRefs, stringType, t, thenFor } from "../../ts/typed";
+import { add, all, at, context, decl, def, eq, field, firstOf, fmt, gt, If, intType, key, labelAppComponent, len, Let, listFor, listForKV, local, lt, mapType, not, objForKV, oneOf, onlyIf, parameterSchema, paramOf, paramRefs, spread, stringType, t, thenFor } from "../../ts/typed";
 import { defineTrait } from "../../ts/roles";
 import { service } from "../../ts/kinds";
 import { strconv } from "../../ts/stdlib";
@@ -110,14 +110,14 @@ console.log(defineTrait({
 						[If(p.gatewayHost.isSet())]: {
 							"ingress.controller/host": p.gatewayHost,
 						},
-						[embed()]: onlyIf(p.annotations.isSet(), objForKV(p.annotations, (k, v) => ({
+						...spread(onlyIf(p.annotations.isSet(), objForKV(p.annotations, (k, v) => ({
 								[key(fmt`${k}`)]: fmt`${v}`,
-							}))),
+							})))),
 					},
 					labels: {
-						[embed()]: onlyIf(p.labels.isSet(), objForKV(p.labels, (k, v) => ({
+						...spread(onlyIf(p.labels.isSet(), objForKV(p.labels, (k, v) => ({
 								[key(fmt`${k}`)]: fmt`${v}`,
-							}))),
+							})))),
 					},
 				},
 				spec: {

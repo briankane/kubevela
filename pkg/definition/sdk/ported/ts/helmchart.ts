@@ -1,5 +1,5 @@
 // helmchart, generated from its CUE by structured.GenerateSDK.
-import { all, and, at, boolType, context, decl, Doc, embed, enumType, eq, field, firstOf, fmt, gt, hidden, If, intType, key, labelAppComponent, labelAppName, labelAppNamespace, len, Let, letIn, listFor, listForKV, listType, local, matches, not, objectType, objForKV, onlyIf, optional, or, orElse, paramOf, paramRefs, stringType, usage } from "../../ts/typed";
+import { all, and, at, boolType, context, decl, Doc, enumType, eq, field, firstOf, fmt, gt, hidden, If, intType, key, labelAppComponent, labelAppName, labelAppNamespace, len, Let, letIn, listFor, listForKV, listType, local, matches, not, objectType, objForKV, onlyIf, optional, or, orElse, paramOf, paramRefs, spread, stringType, usage } from "../../ts/typed";
 import { defineComponent } from "../../ts/roles";
 import { configMap } from "../../ts/kinds";
 import { helm } from "../../ts/workload";
@@ -33,7 +33,7 @@ console.log(defineComponent({
 		// The cache key defaults to the Application and component.
 		[Let("opts")]: {
 			[If(p.options.isSet())]: {
-				[embed()]: p.options,
+				...spread(p.options),
 			},
 			cache: {
 				key: stringType.default(fmt`${ctx.appName}-${ctx.name}`),
@@ -203,11 +203,11 @@ console.log(defineComponent({
 	},
 	// Every rendered resource is an output, keyed by its position.
 	outputs: {
-		[embed()]: onlyIf(rendered.$returns.resources.isSet(), objForKV(rendered.$returns.resources, (i, res) => ({
+		...spread(onlyIf(rendered.$returns.resources.isSet(), objForKV(rendered.$returns.resources, (i, res) => ({
 				[key(fmt`helm-resource-${i}`)]: {
 					resource: res,
 				},
-			}))),
+			})))),
 	},
 	// Healthy when every healthStatus criterion holds: the first output of the
 	// kind (and name, if given) carries the condition with the expected status.

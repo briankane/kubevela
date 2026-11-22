@@ -2,9 +2,9 @@
 from vela_definitions.core import enum, fmt
 from vela_definitions.define import (Doc, If, LABEL_APP_COMPONENT, LABEL_APP_COMPONENT_REVISION, LABEL_APP_NAME, Let,
                                      add, all_of, and_, any_type, at, bool_type, component_schema, context, decl, def_,
-                                     embed, enum_type, eq, ge, hidden, int_type, key, len_, list_for, list_for_kv,
-                                     list_type, local, lt, map_type, ne, one_of, only_if, optional, or_else, param_of,
-                                     param_refs, params_schema, patch_key, string_type, then_for, usage)
+                                     enum_type, eq, ge, hidden, int_type, key, len_, list_for, list_for_kv, list_type,
+                                     local, lt, map_type, ne, one_of, only_if, optional, or_else, param_of, param_refs,
+                                     params_schema, patch_key, spread, string_type, then_for, usage)
 from vela_definitions.roles import define_component
 from vela_definitions.kinds import service
 from vela_definitions.stdlib import strconv
@@ -116,7 +116,7 @@ print(define_component(
 				"metadata": {
 					"labels": {
 						If(p.labels.is_set()): {
-							embed(): p.labels,
+							**spread(p.labels),
 						},
 						LABEL_APP_NAME: ctx.appName,
 						LABEL_APP_COMPONENT: ctx.name,
@@ -321,10 +321,10 @@ print(define_component(
 		},
 		# #ServiceProbe is the probe of a long-running container, which may name the host and scheme.
 		serviceProbe: {
-			embed(): probeBase,
+			**spread(probeBase),
 			Doc(optional("httpGet")): usage("Instructions for assessing container health by executing an HTTP GET request. Either this attribute or the exec attribute or the tcpSocket attribute MUST be specified. This attribute is mutually exclusive with both the exec attribute and the tcpSocket attribute."),
 			optional("httpGet"): {
-				embed(): httpGet,
+				**spread(httpGet),
 				optional("host"): string_type,
 				optional("scheme"): string_type.default("HTTP"),
 			},

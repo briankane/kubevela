@@ -1,9 +1,9 @@
 """storage, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import fmt
-from vela_definitions.define import (Doc, If, Let, add, all_of, any_type, at, bool_type, context, decl, def_, embed, eq,
+from vela_definitions.define import (Doc, If, Let, add, all_of, any_type, at, bool_type, context, decl, def_, eq,
                                      int_type, key, list_for, list_for_kv, list_type, local, map_type, markers, not_,
                                      obj_for, object_type, one_of, only_if, optional, or_else, param_of, param_refs,
-                                     patch_key, patch_strategy, rest, string_type, then_for, trait_schema)
+                                     patch_key, patch_strategy, rest, spread, string_type, then_for, trait_schema)
 from vela_definitions.roles import define_trait
 from vela_definitions.kinds import config_map, persistent_volume_claim, secret
 from vela_definitions.stdlib import list_
@@ -315,7 +315,7 @@ print(define_trait(
 		},
 	},
 	outputs={
-		embed(): obj_for(pvcs, lambda v_: only_if(eq(v_.mountOnly, False), {
+		**spread(obj_for(pvcs, lambda v_: only_if(eq(v_.mountOnly, False), {
 				key(fmt("pvc-{}", v_.name)): {
 					"resource": persistent_volume_claim({
 						"metadata": {
@@ -324,7 +324,7 @@ print(define_trait(
 						"spec": {
 							"accessModes": v_.accessModes,
 							"volumeMode": v_.volumeMode,
-							embed(): obj_for([
+							**spread(obj_for([
 								"volumeName",
 								"storageClassName",
 								"dataSourceRef",
@@ -332,7 +332,7 @@ print(define_trait(
 								"selector",
 							], lambda k: only_if(at(v_, k).is_set(), {
 									key(k): at(v_, k),
-								})),
+								}))),
 							"resources": {
 								"requests": {
 									"storage": or_else(v_.resources.requests.storage, "8Gi"),
@@ -348,8 +348,8 @@ print(define_trait(
 						},
 					}),
 				},
-			})),
-		embed(): obj_for(configMaps, lambda v_: only_if(eq(v_.mountOnly, False), {
+			}))),
+		**spread(obj_for(configMaps, lambda v_: only_if(eq(v_.mountOnly, False), {
 				key(fmt("configmap-{}", v_.name)): {
 					"resource": config_map({
 						"metadata": {
@@ -360,21 +360,21 @@ print(define_trait(
 						},
 					}),
 				},
-			})),
-		embed(): obj_for(secrets, lambda v_: only_if(eq(v_.mountOnly, False), {
+			}))),
+		**spread(obj_for(secrets, lambda v_: only_if(eq(v_.mountOnly, False), {
 				key(fmt("secret-{}", v_.name)): {
 					"resource": secret({
 						"metadata": {
 							"name": v_.name,
 						},
-						embed(): obj_for([
+						**spread(obj_for([
 							"data",
 							"stringData",
 						], lambda k: only_if(at(v_, k).is_set(), {
 								key(k): at(v_, k),
-							})),
+							}))),
 					}),
 				},
-			})),
+			}))),
 	},
 ))

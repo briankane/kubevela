@@ -21,17 +21,17 @@ fun k8sObjects(): String = defineComponent(
 				"resource" to open(obj(
 					If(p("objects").isSet()) to obj(
 						If(gt(len(p("objects")), 0)) to obj(
-							embed() to at(p("objects"), 0),
+							spread(at(p("objects"), 0)),
 						),
 					),
 				)),
 			),
 			"outputs" to obj(
-				embed() to onlyIf(p("objects").isSet(), objForKV(p("objects"), { i, v_ -> onlyIf(gt(i, 0), obj(
+				spread(onlyIf(p("objects").isSet(), objForKV(p("objects"), { i, v_ -> onlyIf(gt(i, 0), obj(
 						key(fmt("objects-{}", i)) to obj(
 							"resource" to v_,
 						),
-					)) })),
+					)) }))),
 			),
 		)),
 	),

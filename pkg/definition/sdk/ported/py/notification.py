@@ -1,7 +1,7 @@
 """notification, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.define import (Doc, If, Let, NULL, all_of, and_, any_type, at, bool_type, call, closed, context,
-                                     decl, def_, embed, int_type, list_type, local, object_type, one_of, open_,
-                                     optional, param_of, param_refs, string_type, usage)
+                                     decl, def_, int_type, list_type, local, object_type, one_of, open_, optional,
+                                     param_of, param_refs, spread, string_type, usage)
 from vela_definitions.roles import define_workflow_step
 from vela_definitions.kinds import secret
 from vela_definitions.stdlib import base64_, json_
@@ -260,35 +260,35 @@ print(define_workflow_step(
 		},
 		"ding": {
 			If(p.dingding.is_set()): {
-				embed(): all_of(postJSONTo, {
+				**spread(all_of(postJSONTo, {
 					url: p.dingding.url,
 					request: {
 						"body": json_.marshal(p.dingding.message),
 					},
 					opts: opts_,
-				}),
+				})),
 			},
 		},
 		"lark": {
 			If(p.lark.is_set()): {
-				embed(): all_of(postJSONTo, {
+				**spread(all_of(postJSONTo, {
 					url: p.lark.url,
 					request: {
 						"body": json_.marshal(p.lark.message),
 					},
 					opts: opts_,
-				}),
+				})),
 			},
 		},
 		"slack": {
 			If(p.slack.is_set()): {
-				embed(): all_of(postJSONTo, {
+				**spread(all_of(postJSONTo, {
 					url: p.slack.url,
 					request: {
 						"body": json_.marshal(p.slack.message),
 					},
 					opts: opts_,
-				}),
+				})),
 			},
 		},
 		"email0": {

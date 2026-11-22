@@ -309,7 +309,7 @@ fun storage(): String = defineTrait(
 		),
 	),
 	outputs = obj(
-		embed() to objFor(pvcs, { v__ -> onlyIf(eq(v__["mountOnly"], false), obj(
+		spread(objFor(pvcs, { v__ -> onlyIf(eq(v__["mountOnly"], false), obj(
 				key(fmt("pvc-{}", v__["name"])) to obj(
 					"resource" to persistentVolumeClaim(obj(
 						"metadata" to obj(
@@ -318,7 +318,7 @@ fun storage(): String = defineTrait(
 						"spec" to obj(
 							"accessModes" to v__["accessModes"],
 							"volumeMode" to v__["volumeMode"],
-							embed() to objFor(arr(
+							spread(objFor(arr(
 								"volumeName",
 								"storageClassName",
 								"dataSourceRef",
@@ -326,7 +326,7 @@ fun storage(): String = defineTrait(
 								"selector",
 							), { k -> onlyIf(at(v__, k).isSet(), obj(
 									key(k) to at(v__, k),
-								)) }),
+								)) })),
 							"resources" to obj(
 								"requests" to obj(
 									"storage" to orElse(v__["resources", "requests", "storage"], "8Gi"),
@@ -342,8 +342,8 @@ fun storage(): String = defineTrait(
 						),
 					)),
 				),
-			)) }),
-		embed() to objFor(configMaps, { v__ -> onlyIf(eq(v__["mountOnly"], false), obj(
+			)) })),
+		spread(objFor(configMaps, { v__ -> onlyIf(eq(v__["mountOnly"], false), obj(
 				key(fmt("configmap-{}", v__["name"])) to obj(
 					"resource" to configMap(obj(
 						"metadata" to obj(
@@ -354,21 +354,21 @@ fun storage(): String = defineTrait(
 						),
 					)),
 				),
-			)) }),
-		embed() to objFor(secrets, { v__ -> onlyIf(eq(v__["mountOnly"], false), obj(
+			)) })),
+		spread(objFor(secrets, { v__ -> onlyIf(eq(v__["mountOnly"], false), obj(
 				key(fmt("secret-{}", v__["name"])) to obj(
 					"resource" to secret(obj(
 						"metadata" to obj(
 							"name" to v__["name"],
 						),
-						embed() to objFor(arr(
+						spread(objFor(arr(
 							"data",
 							"stringData",
 						), { k -> onlyIf(at(v__, k).isSet(), obj(
 								key(k) to at(v__, k),
-							)) }),
+							)) })),
 					)),
 				),
-			)) }),
+			)) })),
 	),
 )

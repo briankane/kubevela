@@ -37,7 +37,7 @@ func RestartWorkflow() ([]byte, error) {
 			// #Succeeded waits until the Job applied as job has a succeeded pod.
 			{succeeded, sdk.Obj{
 				{job, sdk.AnyType},
-				{sdk.Embed(), sdk.All(sdk.BuiltinConditionalWait, sdk.Obj{
+				sdk.Spread(sdk.All(sdk.BuiltinConditionalWait, sdk.Obj{
 					{sdk.If(job.Get("$returns", "value", "status").IsSet()), sdk.Obj{
 						{sdk.If(job.Get("$returns", "value", "status", "succeeded").IsSet()), sdk.Obj{
 							{"$params", sdk.Obj{
@@ -45,7 +45,7 @@ func RestartWorkflow() ([]byte, error) {
 							}},
 						}},
 					}},
-				})},
+				})),
 			}},
 		},
 		Description: "Schedule the current Application's workflow to restart at a specific time, after a duration, or at recurring intervals",

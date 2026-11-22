@@ -84,7 +84,7 @@ func CollectServiceEndpoints() ([]byte, error) {
 				{sdk.If(sdk.P("outer").IsSet()), sdk.Obj{
 					{"tmps", sdk.ListFor(eps, func(ep sdk.Dyn) any {
 						return sdk.Obj{
-							{sdk.Embed(), ep},
+							sdk.Spread(ep),
 							{sdk.If(ep.Get("endpoint", "inner").IsUnset()), sdk.Obj{
 								{"outer", true},
 							}},

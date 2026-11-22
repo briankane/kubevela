@@ -1,8 +1,8 @@
 """deploy-components, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import fmt
-from vela_definitions.define import (Doc, If, Let, all_of, call, context, decl, embed, eq, gt, hidden, key, len_,
-                                     list_for, list_for_kv, list_type, local, not_, obj_for, obj_for_kv, only_if,
-                                     param_of, param_refs, string_type, usage, workflow_step_schema)
+from vela_definitions.define import (Doc, If, Let, all_of, call, context, decl, eq, gt, hidden, key, len_, list_for,
+                                     list_for_kv, list_type, local, not_, obj_for, obj_for_kv, only_if, param_of,
+                                     param_refs, spread, string_type, usage, workflow_step_schema)
 from vela_definitions.roles import define_workflow_step
 from vela_definitions.stdlib import list_, strings
 from vela_definitions.providers import BuiltinFail, BuiltinFailParams, MulticlusterGetPlacementsFromTopologyPolicies, MulticlusterGetPlacementsFromTopologyPoliciesParams, OamApplyComponent, OamApplyComponentParams, OamLoadComponets
@@ -47,24 +47,24 @@ print(define_workflow_step(
 		},
 		If(eq(len_(missingComponents), 0)): {
 			"deploy": {
-				embed(): obj_for_kv(components["$returns"].value, lambda name, comp: {
-						embed(): obj_for(p.components, lambda entry: only_if(eq(entry.name, name), {
+				**spread(obj_for_kv(components["$returns"].value, lambda name, comp: {
+						**spread(obj_for(p.components, lambda entry: only_if(eq(entry.name, name), {
 								key(fmt("{}", name)): {
 									"placements": call(MulticlusterGetPlacementsFromTopologyPolicies, MulticlusterGetPlacementsFromTopologyPoliciesParams(
 										policies=entry.policies,
 									)),
 									"apply": {
-										embed(): obj_for(placements["$returns"].placements, lambda p_: {
+										**spread(obj_for(placements["$returns"].placements, lambda p_: {
 												key(fmt("{}-{}", p_.cluster, p_.namespace)): call(OamApplyComponent, OamApplyComponentParams(
 													value=comp,
 													cluster=p_.cluster,
 													namespace=p_.namespace,
 												)),
-											}),
+											})),
 									},
 								},
-							})),
-					}),
+							}))),
+					})),
 			},
 		},
 	},

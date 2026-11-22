@@ -1,8 +1,8 @@
 """apply-terraform-config, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, fmt, string
-from vela_definitions.define import (Doc, If, all_of, and_, at, call, closed, context, decl, def_, embed, eq, field,
-                                     key, local, obj_for, object_type, one_of, only_if, optional, param_of, param_refs,
-                                     string_type, usage)
+from vela_definitions.define import (Doc, If, all_of, and_, at, call, closed, context, decl, def_, eq, field, key,
+                                     local, obj_for, object_type, one_of, only_if, optional, param_of, param_refs,
+                                     spread, string_type, usage)
 from vela_definitions.roles import define_workflow_step
 from vela_definitions.providers import BuiltinConditionalWait, BuiltinFail, BuiltinFailParams, KubeApply, KubeApplyParams
 
@@ -62,21 +62,21 @@ print(define_workflow_step(
 					"deleteResource": p.deleteResource,
 					"variable": p.variable,
 					"forceDelete": p.forceDelete,
-					embed(): obj_for([
+					**spread(obj_for([
 						"path",
 						"remote",
 						"hcl",
 					], lambda f: only_if(at(p.source, f).is_set(), {
 							key(f): at(p.source, f),
-						})),
-					embed(): obj_for([
+						}))),
+					**spread(obj_for([
 						"providerRef",
 						"jobEnv",
 						"writeConnectionSecretToRef",
 						"region",
 					], lambda f: only_if(field(at(params, f), "value").is_set(), {
 							key(f): field(at(params, f), "value"),
-						})),
+						}))),
 				},
 			},
 		)),

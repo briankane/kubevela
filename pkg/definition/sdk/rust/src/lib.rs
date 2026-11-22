@@ -311,8 +311,21 @@ pub fn fields(pairs: Vec<(&str, Value)>) -> Value {
 /// obj! is an object of fields, in order: obj!{"replicas" => p("replicas")}.
 #[macro_export]
 macro_rules! obj {
+    (@munch [$($out:expr,)*]) => {
+        $crate::Value::Obj(vec![$($out,)*])
+    };
+    (@munch [$($out:expr,)*] .. $v:expr $(, $($rest:tt)*)?) => {
+        $crate::obj!(@munch [$($out,)* $crate::spread($v),] $($($rest)*)?)
+    };
+    (@munch [$($out:expr,)*] $k:expr => $v:expr $(, $($rest:tt)*)?) => {
+        $crate::obj!(@munch [$($out,)* (($k).to_string(), $crate::IntoValue::into_value($v)),] $($($rest)*)?)
+    };
     ($($k:expr => $v:expr),* $(,)?) => {
         $crate::Value::Obj(vec![$((($k).to_string(), $crate::IntoValue::into_value($v))),*])
+    };
+    // With ..v entries, which spread v's fields into the object.
+    ($($t:tt)*) => {
+        $crate::obj!(@munch [] $($t)*)
     };
 }
 
@@ -494,10 +507,10 @@ pub fn key(v: impl IntoValue) -> String {
 
 static EMBEDS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
-/// embed is the key of a value embedded in the object: the object is the
-/// value, with its other fields added.
-pub fn embed() -> String {
-    format!("$embed {}", EMBEDS.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1)
+/// spread is a field adding v's fields to the object, written `..v` in
+/// obj!: the object is v, with its other fields added.
+pub fn spread(v: impl IntoValue) -> (String, Value) {
+    (format!("$embed {}", EMBEDS.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1), v.into_value())
 }
 
 /// Let is the key of a let the object's fields read.

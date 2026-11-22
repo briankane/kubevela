@@ -51,12 +51,12 @@ fun exportData(): String = defineWorkflowStep(
 			),
 		)),
 		"apply" to obj(
-			embed() to objFor(getPlacements["placements"], { p_ -> obj(
+			spread(objFor(getPlacements["placements"], { p_ -> obj(
 					key(p_["cluster"]) to call(KubeApply, KubeApplyParams(
 						value = object_,
 						cluster = p_["cluster"],
 					)),
-				) }),
+				) })),
 		),
 	),
 )

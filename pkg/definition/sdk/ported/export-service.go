@@ -93,18 +93,18 @@ func ExportService() ([]byte, error) {
 				}},
 			})},
 			{"apply", sdk.Obj{
-				{sdk.Embed(), sdk.ObjFor(getPlacements.Get("placements"), func(p_ sdk.Dyn) any {
+				sdk.Spread(sdk.ObjFor(getPlacements.Get("placements"), func(p_ sdk.Dyn) any {
 					return sdk.Obj{
-						{sdk.Embed(), sdk.ObjFor(objects, func(o sdk.Dyn) any {
+						sdk.Spread(sdk.ObjFor(objects, func(o sdk.Dyn) any {
 							return sdk.Obj{
 								{sdk.Key(sdk.Fmt("%v-%v", p_.Get("cluster"), o.Get("kind"))), sdk.Call(sdk.KubeApply, sdk.KubeApplyParams{
 									Value:   sdk.As[map[string]any](o),
 									Cluster: sdk.As[string](p_.Get("cluster")),
 								})},
 							}
-						})},
+						})),
 					}
-				})},
+				})),
 			}},
 		},
 	}.Publish()

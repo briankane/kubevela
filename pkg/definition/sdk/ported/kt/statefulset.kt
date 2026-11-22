@@ -113,7 +113,7 @@ fun statefulset(): String = defineComponent(
 				"metadata" to obj(
 					"labels" to obj(
 						If(p("labels").isSet()) to obj(
-							embed() to p("labels"),
+							spread(p("labels")),
 						),
 						labelAppName to ctx["appName"],
 						labelAppComponent to ctx["name"],
@@ -392,10 +392,10 @@ fun statefulset(): String = defineComponent(
 		),
 		// #ServiceProbe is the probe of a long-running container, which may name the host and scheme.
 		serviceProbe to obj(
-			embed() to probeBase,
+			spread(probeBase),
 			Doc(optional("httpGet")) to usage("Instructions for assessing container health by executing an HTTP GET request. Either this attribute or the exec attribute or the tcpSocket attribute MUST be specified. This attribute is mutually exclusive with both the exec attribute and the tcpSocket attribute."),
 			optional("httpGet") to obj(
-				embed() to httpGet,
+				spread(httpGet),
 				optional("host") to stringType,
 				optional("scheme") to stringType.default("HTTP"),
 			),

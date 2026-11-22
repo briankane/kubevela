@@ -108,14 +108,14 @@ fun gateway(): String = defineTrait(
 						If(p("gatewayHost").isSet()) to obj(
 							"ingress.controller/host" to p("gatewayHost"),
 						),
-						embed() to onlyIf(p("annotations").isSet(), objForKV(p("annotations"), { k, v_ -> obj(
+						spread(onlyIf(p("annotations").isSet(), objForKV(p("annotations"), { k, v_ -> obj(
 								key(fmt("{}", k)) to fmt("{}", v_),
-							) })),
+							) }))),
 					),
 					"labels" to obj(
-						embed() to onlyIf(p("labels").isSet(), objForKV(p("labels"), { k, v_ -> obj(
+						spread(onlyIf(p("labels").isSet(), objForKV(p("labels"), { k, v_ -> obj(
 								key(fmt("{}", k)) to fmt("{}", v_),
-							) })),
+							) }))),
 					),
 				),
 				"spec" to obj(

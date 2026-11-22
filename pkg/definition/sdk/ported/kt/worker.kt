@@ -132,10 +132,10 @@ fun worker(): String = defineComponent(
 				) })),
 		),
 		Let("deDupVolumesArray") to listFor(listForKV(volumesList, { i, vi -> obj(
-				embed() to objForKV(volumesList, { j, vj -> onlyIf(and(lt(j, i), eq(vi["name"], vj["name"])), obj(
+				spread(objForKV(volumesList, { j, vj -> onlyIf(and(lt(j, i), eq(vi["name"], vj["name"])), obj(
 						ignore to true,
-					)) }),
-				embed() to vi,
+					)) })),
+				spread(vi),
 			) }), { val_ -> onlyIf(val_["_ignore"].isUnset(), val_) }),
 	),
 	description = "Describes long-running, scalable, containerized services that running at backend. They do NOT have network endpoint to receive external network traffic.",

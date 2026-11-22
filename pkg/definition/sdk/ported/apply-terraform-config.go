@@ -77,7 +77,7 @@ func ApplyTerraformConfig() ([]byte, error) {
 						{"deleteResource", sdk.P("deleteResource")},
 						{"variable", sdk.P("variable")},
 						{"forceDelete", sdk.P("forceDelete")},
-						{sdk.Embed(), sdk.ObjFor(sdk.Arr{
+						sdk.Spread(sdk.ObjFor(sdk.Arr{
 							"path",
 							"remote",
 							"hcl",
@@ -85,8 +85,8 @@ func ApplyTerraformConfig() ([]byte, error) {
 							return sdk.OnlyIf(sdk.At(sdk.P("source"), f).IsSet(), sdk.Obj{
 								{sdk.Key(f), sdk.At(sdk.P("source"), f)},
 							})
-						})},
-						{sdk.Embed(), sdk.ObjFor(sdk.Arr{
+						})),
+						sdk.Spread(sdk.ObjFor(sdk.Arr{
 							"providerRef",
 							"jobEnv",
 							"writeConnectionSecretToRef",
@@ -95,7 +95,7 @@ func ApplyTerraformConfig() ([]byte, error) {
 							return sdk.OnlyIf(sdk.Field(sdk.At(params, f), "value").IsSet(), sdk.Obj{
 								{sdk.Key(f), sdk.Field(sdk.At(params, f), "value")},
 							})
-						})},
+						})),
 					}},
 				}),
 			})},

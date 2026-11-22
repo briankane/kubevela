@@ -1,5 +1,5 @@
 // ref-objects, generated from its CUE by structured.GenerateSDK.
-import { all, and, at, componentSchema, context, decl, def, Doc, embed, eq, firstOf, fmt, ge, gt, If, key, len, Let, listType, local, mapType, objForKV, onlyIf, open, optional, orElse, paramOf, paramRefs, stringType, t, usage } from "../../ts/typed";
+import { all, and, at, componentSchema, context, decl, def, Doc, eq, firstOf, fmt, ge, gt, If, key, len, Let, listType, local, mapType, objForKV, onlyIf, open, optional, orElse, paramOf, paramRefs, spread, stringType, t, usage } from "../../ts/typed";
 import { defineComponent } from "../../ts/roles";
 
 const p = paramRefs();
@@ -28,17 +28,17 @@ console.log(defineComponent({
 				resource: open({
 					[If(p.objects.isSet())]: {
 						[If(gt(len(p.objects), 0))]: {
-							[embed()]: at(p.objects, 0),
+							...spread(at(p.objects, 0)),
 						},
 					},
 				}),
 			},
 			outputs: {
-				[embed()]: onlyIf(p.objects.isSet(), objForKV(p.objects, (i, v) => onlyIf(gt(i, 0), {
+				...spread(onlyIf(p.objects.isSet(), objForKV(p.objects, (i, v) => onlyIf(gt(i, 0), {
 						[key(fmt`objects-${i}`)]: {
 							resource: v,
 						},
-					}))),
+					})))),
 			},
 		}),
 		[k8sObject]: open({

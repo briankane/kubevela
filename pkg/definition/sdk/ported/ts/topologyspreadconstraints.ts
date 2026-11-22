@@ -1,5 +1,5 @@
 // topologyspreadconstraints, generated from its CUE by structured.GenerateSDK.
-import { all, at, context, decl, def, Doc, embed, intType, key, Let, listFor, listType, local, mapType, objFor, oneOf, onlyIf, optional, paramOf, paramRefs, stringType, traitSchema, usage } from "../../ts/typed";
+import { all, at, context, decl, def, Doc, intType, key, Let, listFor, listType, local, mapType, objFor, oneOf, onlyIf, optional, paramOf, paramRefs, spread, stringType, traitSchema, usage } from "../../ts/typed";
 import { defineTrait } from "../../ts/roles";
 
 const p = paramRefs();
@@ -61,14 +61,14 @@ console.log(defineTrait({
 							topologyKey: v.topologyKey,
 							whenUnsatisfiable: v.whenUnsatisfiable,
 							labelSelector: v.labelSelector,
-							[embed()]: objFor([
+							...spread(objFor([
 								"nodeAffinityPolicy",
 								"nodeTaintsPolicy",
 								"minDomains",
 								"matchLabelKeys",
 							], (k) => onlyIf(at(v, k).isSet(), {
 									[key(k)]: at(v, k),
-								})),
+								}))),
 						})),
 				},
 			},

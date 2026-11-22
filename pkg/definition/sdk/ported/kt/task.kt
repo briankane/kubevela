@@ -139,7 +139,7 @@ fun task(): String = defineComponent(
 					"metadata" to obj(
 						"labels" to obj(
 							If(p("labels").isSet()) to obj(
-								embed() to p("labels"),
+								spread(p("labels")),
 							),
 							labelAppName to ctx["appName"],
 							labelAppComponent to ctx["name"],

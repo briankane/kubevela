@@ -1,5 +1,5 @@
 // apply-terraform-config, generated from its CUE by structured.GenerateSDK.
-import { all, and, at, call, closed, context, decl, def, Doc, embed, eq, field, fmt, If, key, local, objectType, objFor, oneOf, onlyIf, optional, paramOf, paramRefs, stringType, t, usage } from "../../ts/typed";
+import { all, and, at, call, closed, context, decl, def, Doc, eq, field, fmt, If, key, local, objectType, objFor, oneOf, onlyIf, optional, paramOf, paramRefs, spread, stringType, t, usage } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
 import { builtin, kube } from "../../ts/providers";
 
@@ -59,21 +59,21 @@ console.log(defineWorkflowStep({
 					deleteResource: p.deleteResource,
 					variable: p.variable,
 					forceDelete: p.forceDelete,
-					[embed()]: objFor([
+					...spread(objFor([
 						"path",
 						"remote",
 						"hcl",
 					], (f) => onlyIf(at(p.source, f).isSet(), {
 							[key(f)]: at(p.source, f),
-						})),
-					[embed()]: objFor([
+						}))),
+					...spread(objFor([
 						"providerRef",
 						"jobEnv",
 						"writeConnectionSecretToRef",
 						"region",
 					], (f) => onlyIf(field(at(params, f), "value").isSet(), {
 							[key(f)]: field(at(params, f), "value"),
-						})),
+						}))),
 				},
 			},
 		}),

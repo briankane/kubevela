@@ -1,5 +1,5 @@
 // vela-app, generated from its CUE by structured.GenerateSDK.
-import { all, and, anyType, boolType, call, context, decl, def, embed, eq, field, firstOf, fmt, gt, hidden, If, key, len, Let, listFor, listType, local, mapType, ne, not, objFor, oneOf, onlyIf, optional, paramRefs, sourceSchema, stringType, t } from "../../ts/typed";
+import { all, and, anyType, boolType, call, context, decl, def, eq, field, firstOf, fmt, gt, hidden, If, key, len, Let, listFor, listType, local, mapType, ne, not, objFor, oneOf, onlyIf, optional, paramRefs, sourceSchema, spread, stringType, t } from "../../ts/typed";
 import { defineSource } from "../../ts/roles";
 import { application } from "../../ts/kinds";
 import { kube } from "../../ts/source";
@@ -28,7 +28,7 @@ console.log(defineSource({
 		[applicationKind]: application({}),
 		// An Application by name and namespace, as kube.#Get takes it.
 		[application_]: {
-			[embed()]: applicationKind,
+			...spread(applicationKind),
 			[name]: stringType,
 			[namespace]: stringType,
 			metadata: {
@@ -100,14 +100,14 @@ console.log(defineSource({
 				namespace: oneOf("").default(s.namespace),
 			})),
 		[names]: listFor({
-			[embed()]: objFor(placed, (p_) => ({
+			...spread(objFor(placed, (p_) => ({
 					[key(fmt`${p_.name}`)]: p_.name,
-				})),
+				}))),
 		}, (n) => n),
 		[clusters]: listFor({
-			[embed()]: objFor(placed, (p_) => ({
+			...spread(objFor(placed, (p_) => ({
 					[key(fmt`${p_.cluster}`)]: p_.cluster,
-				})),
+				}))),
 		}, (c) => c),
 		output: {
 			name: p.name,
@@ -130,20 +130,20 @@ console.log(defineSource({
 			components: names,
 			clusters: clusters,
 			services: {
-				[embed()]: objFor(names, (n) => ({
+				...spread(objFor(names, (n) => ({
 						[key(fmt`${n}`)]: {
 							healthy: eq(len(listFor(placed, (p_) => onlyIf(eq(p_.name, n), onlyIf(not(p_.healthy), p_)))), 0),
 							clusters: {
-								[embed()]: objFor(placed, (p_) => onlyIf(eq(p_.name, n), {
+								...spread(objFor(placed, (p_) => onlyIf(eq(p_.name, n), {
 										[key(fmt`${p_.cluster}`)]: {
 											healthy: p_.healthy,
 											message: p_.message,
 											namespace: p_.namespace,
 										},
-									})),
+									}))),
 							},
 						},
-					})),
+					}))),
 			},
 		},
 	},

@@ -47,19 +47,19 @@ func RefObjects() ([]byte, error) {
 					{"resource", sdk.Open(sdk.Obj{
 						{sdk.If(sdk.P("objects").IsSet()), sdk.Obj{
 							{sdk.If(sdk.Gt(sdk.Len(sdk.P("objects")), 0)), sdk.Obj{
-								{sdk.Embed(), sdk.At(sdk.P("objects"), 0)},
+								sdk.Spread(sdk.At(sdk.P("objects"), 0)),
 							}},
 						}},
 					})},
 				}},
 				{"outputs", sdk.Obj{
-					{sdk.Embed(), sdk.OnlyIf(sdk.P("objects").IsSet(), sdk.ObjForKV(sdk.P("objects"), func(i, v sdk.Dyn) any {
+					sdk.Spread(sdk.OnlyIf(sdk.P("objects").IsSet(), sdk.ObjForKV(sdk.P("objects"), func(i, v sdk.Dyn) any {
 						return sdk.OnlyIf(sdk.Gt(i, 0), sdk.Obj{
 							{sdk.Key(sdk.Fmt("objects-%v", i)), sdk.Obj{
 								{"resource", v},
 							}},
 						})
-					}))},
+					}))),
 				}},
 			})},
 			{k8sObject, sdk.Open(sdk.Obj{

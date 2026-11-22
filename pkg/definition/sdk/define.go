@@ -62,7 +62,7 @@ func publishRole(kind, name string, imports []string, helpers any, with []any, m
 }
 
 // Obj is an object whose fields keep their order. A key is a field's name,
-// or a key from If, Key, Embed, Let or Doc.
+// or a key from If, Key, Let or Doc; Spread adds another object's fields.
 type Obj []KV
 
 // KV is one field of an Obj: its key, a string, and its value.
@@ -183,9 +183,10 @@ func Key(v any) string { return "$key " + cueOf(v) }
 
 var embeds atomic.Int64
 
-// Embed is the key of a value embedded in the object: the object is the
-// value, with its other fields added.
-func Embed() string { return "$embed " + strconv.FormatInt(embeds.Add(1), 10) }
+// Spread is a field of an Obj that adds v's fields to the object: the object
+// is v, with its other fields added. v is any object: another Obj, a
+// parameter, a loop over an object, an OnlyIf of one.
+func Spread(v any) KV { return KV{"$embed " + strconv.FormatInt(embeds.Add(1), 10), v} }
 
 // Let is the key of a let the object's fields read.
 func Let(name string) string { return "$let " + name }

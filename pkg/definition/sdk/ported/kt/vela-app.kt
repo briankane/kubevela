@@ -27,7 +27,7 @@ fun velaApp(): String = defineSource(
 		applicationKind to application(obj()),
 		// An Application by name and namespace, as kube.#Get takes it.
 		application_ to obj(
-			embed() to applicationKind,
+			spread(applicationKind),
 			name to stringType,
 			namespace to stringType,
 			"metadata" to obj(
@@ -99,14 +99,14 @@ fun velaApp(): String = defineSource(
 				"namespace" to oneOf("").default(s["namespace"]),
 			) }),
 		names to listFor(obj(
-			embed() to objFor(placed, { p_ -> obj(
+			spread(objFor(placed, { p_ -> obj(
 					key(fmt("{}", p_["name"])) to p_["name"],
-				) }),
+				) })),
 		), { n -> n }),
 		clusters to listFor(obj(
-			embed() to objFor(placed, { p_ -> obj(
+			spread(objFor(placed, { p_ -> obj(
 					key(fmt("{}", p_["cluster"])) to p_["cluster"],
-				) }),
+				) })),
 		), { c -> c }),
 		"output" to obj(
 			"name" to p("name"),
@@ -129,20 +129,20 @@ fun velaApp(): String = defineSource(
 			"components" to names,
 			"clusters" to clusters,
 			"services" to obj(
-				embed() to objFor(names, { n -> obj(
+				spread(objFor(names, { n -> obj(
 						key(fmt("{}", n)) to obj(
 							"healthy" to eq(len(listFor(placed, { p_ -> onlyIf(eq(p_["name"], n), onlyIf(not(p_["healthy"]), p_)) })), 0),
 							"clusters" to obj(
-								embed() to objFor(placed, { p_ -> onlyIf(eq(p_["name"], n), obj(
+								spread(objFor(placed, { p_ -> onlyIf(eq(p_["name"], n), obj(
 										key(fmt("{}", p_["cluster"])) to obj(
 											"healthy" to p_["healthy"],
 											"message" to p_["message"],
 											"namespace" to p_["namespace"],
 										),
-									)) }),
+									)) })),
 							),
 						),
-					) }),
+					) })),
 			),
 		),
 	),

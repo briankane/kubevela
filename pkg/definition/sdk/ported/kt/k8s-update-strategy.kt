@@ -24,7 +24,7 @@ fun k8sUpdateStrategy(): String = defineTrait(
 		Let("target") to p("targetKind"),
 		Let("rolling") to all(rolling, obj(
 			If(s["rollingStrategy"].isSet()) to obj(
-				embed() to s["rollingStrategy"],
+				spread(s["rollingStrategy"]),
 			),
 		)),
 	),

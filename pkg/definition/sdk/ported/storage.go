@@ -368,7 +368,7 @@ func Storage() ([]byte, error) {
 			}},
 		},
 		Outputs: sdk.Obj{
-			{sdk.Embed(), sdk.ObjFor(pvcs, func(v_ sdk.Dyn) any {
+			sdk.Spread(sdk.ObjFor(pvcs, func(v_ sdk.Dyn) any {
 				return sdk.OnlyIf(sdk.Eq(v_.Get("mountOnly"), false), sdk.Obj{
 					{sdk.Key(sdk.Fmt("pvc-%v", v_.Get("name"))), sdk.Obj{
 						{"resource", sdk.NewPersistentVolumeClaim(sdk.Obj{
@@ -378,7 +378,7 @@ func Storage() ([]byte, error) {
 							{"spec", sdk.Obj{
 								{"accessModes", v_.Get("accessModes")},
 								{"volumeMode", v_.Get("volumeMode")},
-								{sdk.Embed(), sdk.ObjFor(sdk.Arr{
+								sdk.Spread(sdk.ObjFor(sdk.Arr{
 									"volumeName",
 									"storageClassName",
 									"dataSourceRef",
@@ -388,7 +388,7 @@ func Storage() ([]byte, error) {
 									return sdk.OnlyIf(sdk.At(v_, k).IsSet(), sdk.Obj{
 										{sdk.Key(k), sdk.At(v_, k)},
 									})
-								})},
+								})),
 								{"resources", sdk.Obj{
 									{"requests", sdk.Obj{
 										{"storage", sdk.OrElse(v_.Get("resources", "requests", "storage"), "8Gi")},
@@ -405,8 +405,8 @@ func Storage() ([]byte, error) {
 						})},
 					}},
 				})
-			})},
-			{sdk.Embed(), sdk.ObjFor(configMaps, func(v_ sdk.Dyn) any {
+			})),
+			sdk.Spread(sdk.ObjFor(configMaps, func(v_ sdk.Dyn) any {
 				return sdk.OnlyIf(sdk.Eq(v_.Get("mountOnly"), false), sdk.Obj{
 					{sdk.Key(sdk.Fmt("configmap-%v", v_.Get("name"))), sdk.Obj{
 						{"resource", sdk.NewConfigMap(sdk.Obj{
@@ -419,26 +419,26 @@ func Storage() ([]byte, error) {
 						})},
 					}},
 				})
-			})},
-			{sdk.Embed(), sdk.ObjFor(secrets, func(v_ sdk.Dyn) any {
+			})),
+			sdk.Spread(sdk.ObjFor(secrets, func(v_ sdk.Dyn) any {
 				return sdk.OnlyIf(sdk.Eq(v_.Get("mountOnly"), false), sdk.Obj{
 					{sdk.Key(sdk.Fmt("secret-%v", v_.Get("name"))), sdk.Obj{
 						{"resource", sdk.NewSecret(sdk.Obj{
 							{"metadata", sdk.Obj{
 								{"name", v_.Get("name")},
 							}},
-							{sdk.Embed(), sdk.ObjFor(sdk.Arr{
+							sdk.Spread(sdk.ObjFor(sdk.Arr{
 								"data",
 								"stringData",
 							}, func(k sdk.Dyn) any {
 								return sdk.OnlyIf(sdk.At(v_, k).IsSet(), sdk.Obj{
 									{sdk.Key(k), sdk.At(v_, k)},
 								})
-							})},
+							})),
 						})},
 					}},
 				})
-			})},
+			})),
 		},
 	}.Publish()
 }

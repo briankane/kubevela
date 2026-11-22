@@ -53,7 +53,7 @@ func Helmchart() ([]byte, error) {
 			// The cache key defaults to the Application and component.
 			{sdk.Let("opts"), sdk.Obj{
 				{sdk.If(sdk.P("options").IsSet()), sdk.Obj{
-					{sdk.Embed(), sdk.P("options")},
+					sdk.Spread(sdk.P("options")),
 				}},
 				{"cache", sdk.Obj{
 					{"key", sdk.StringType.Default(sdk.Fmt("%v-%v", ctx.Get("appName"), ctx.Get("name")))},
@@ -223,13 +223,13 @@ func Helmchart() ([]byte, error) {
 		},
 		// Every rendered resource is an output, keyed by its position.
 		Outputs: sdk.Obj{
-			{sdk.Embed(), sdk.OnlyIf(rendered.Get("$returns", "resources").IsSet(), sdk.ObjForKV(rendered.Get("$returns", "resources"), func(i, res sdk.Dyn) any {
+			sdk.Spread(sdk.OnlyIf(rendered.Get("$returns", "resources").IsSet(), sdk.ObjForKV(rendered.Get("$returns", "resources"), func(i, res sdk.Dyn) any {
 				return sdk.Obj{
 					{sdk.Key(sdk.Fmt("helm-resource-%v", i)), sdk.Obj{
 						{"resource", res},
 					}},
 				}
-			}))},
+			}))),
 		},
 		// Healthy when every healthStatus criterion holds: the first output of the
 		// kind (and name, if given) carries the condition with the expected status.

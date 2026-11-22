@@ -1,7 +1,8 @@
 """podsecuritycontext, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, integer
-from vela_definitions.define import (Doc, Let, all_of, context, decl, def_, embed, enum_type, key, list_type, local,
-                                     obj_for_kv, only_if, optional, param_of, param_refs, string_type, trait_schema)
+from vela_definitions.define import (Doc, Let, all_of, context, decl, def_, enum_type, key, list_type, local,
+                                     obj_for_kv, only_if, optional, param_of, param_refs, spread, string_type,
+                                     trait_schema)
 from vela_definitions.roles import define_trait
 
 p = param_refs()
@@ -45,9 +46,9 @@ print(define_trait(
 			"template": {
 				"spec": {
 					"securityContext": {
-						embed(): obj_for_kv(params, lambda k, p_: only_if(p_.value.is_set(), {
+						**spread(obj_for_kv(params, lambda k, p_: only_if(p_.value.is_set(), {
 								key(k): p_.value,
-							})),
+							}))),
 					},
 				},
 			},

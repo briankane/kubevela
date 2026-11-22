@@ -1,10 +1,10 @@
 """helmchart, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import fmt
 from vela_definitions.define import (Doc, If, LABEL_APP_COMPONENT, LABEL_APP_NAME, LABEL_APP_NAMESPACE, Let, all_of,
-                                     and_, at, bool_type, context, decl, embed, enum_type, eq, field, first_of, gt,
-                                     hidden, int_type, key, len_, let_in, list_for, list_for_kv, list_type, local,
-                                     matches, not_, obj_for_kv, object_type, only_if, optional, or_, or_else, param_of,
-                                     param_refs, string_type, usage)
+                                     and_, at, bool_type, context, decl, enum_type, eq, field, first_of, gt, hidden,
+                                     int_type, key, len_, let_in, list_for, list_for_kv, list_type, local, matches,
+                                     not_, obj_for_kv, object_type, only_if, optional, or_, or_else, param_of,
+                                     param_refs, spread, string_type, usage)
 from vela_definitions.roles import define_component
 from vela_definitions.kinds import config_map
 from vela_definitions.workload import HelmRender
@@ -38,7 +38,7 @@ print(define_component(
 		# The cache key defaults to the Application and component.
 		Let("opts"): {
 			If(p.options.is_set()): {
-				embed(): p.options,
+				**spread(p.options),
 			},
 			"cache": {
 				"key": string_type.default(fmt("{}-{}", ctx.appName, ctx.name)),
@@ -208,11 +208,11 @@ print(define_component(
 	},
 	# Every rendered resource is an output, keyed by its position.
 	outputs={
-		embed(): only_if(rendered["$returns"].resources.is_set(), obj_for_kv(rendered["$returns"].resources, lambda i, res: {
+		**spread(only_if(rendered["$returns"].resources.is_set(), obj_for_kv(rendered["$returns"].resources, lambda i, res: {
 				key(fmt("helm-resource-{}", i)): {
 					"resource": res,
 				},
-			})),
+			}))),
 	},
 	# Healthy when every healthStatus criterion holds: the first output of the
 	# kind (and name, if given) carries the condition with the expected status.

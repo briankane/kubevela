@@ -62,11 +62,11 @@ func Podsecuritycontext() ([]byte, error) {
 				{"template", sdk.Obj{
 					{"spec", sdk.Obj{
 						{"securityContext", sdk.Obj{
-							{sdk.Embed(), sdk.ObjForKV(params, func(k, p_ sdk.Dyn) any {
+							sdk.Spread(sdk.ObjForKV(params, func(k, p_ sdk.Dyn) any {
 								return sdk.OnlyIf(p_.Get("value").IsSet(), sdk.Obj{
 									{sdk.Key(k), p_.Get("value")},
 								})
-							})},
+							})),
 						}},
 					}},
 				}},

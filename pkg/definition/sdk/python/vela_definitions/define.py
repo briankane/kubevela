@@ -222,9 +222,14 @@ def key(v: Any) -> str:
 _embeds = [0]
 
 
-def embed() -> str:
-    """The key of a value embedded in the dict: the dict is the value, with
-    its other fields added."""
+def spread(v: Any) -> Dict[str, Any]:
+    """Adds v's fields to the dict it is spread into, **spread(v): the dict
+    is v, with its other fields added."""
+    return {_embed(): v}
+
+
+def _embed() -> str:
+    """A spread's key, unique so two spreads never clash."""
     _embeds[0] += 1
     return f"$embed {_embeds[0]}"
 

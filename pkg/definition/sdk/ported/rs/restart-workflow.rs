@@ -17,7 +17,7 @@ pub fn restart_workflow() -> String {
 			// #Succeeded waits until the Job applied as job has a succeeded pod.
 			succeeded => obj! {
 				job_ => any_type(),
-				embed() => all!(BUILTIN_CONDITIONAL_WAIT, obj! {
+				..all!(BUILTIN_CONDITIONAL_WAIT, obj! {
 					If(job_.get(["$returns", "value", "status"]).is_set()) => obj! {
 						If(job_.get(["$returns", "value", "status", "succeeded"]).is_set()) => obj! {
 							"$params" => obj! {

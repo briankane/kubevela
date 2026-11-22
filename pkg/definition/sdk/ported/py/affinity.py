@@ -1,9 +1,9 @@
 """affinity, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import fmt, string
-from vela_definitions.define import (Doc, If, Let, all_of, and_, any_type, at, context, decl, def_, embed, enum_type,
-                                     eq, field, int_type, key, list_for, list_type, local, map_type, ne, not_, obj_for,
+from vela_definitions.define import (Doc, If, Let, all_of, and_, any_type, at, context, decl, def_, enum_type, eq,
+                                     field, int_type, key, list_for, list_type, local, map_type, ne, not_, obj_for,
                                      obj_for_kv, object_type, one_of, only_if, optional, or_, param_of, param_refs,
-                                     patch_strategy, string_type, usage)
+                                     patch_strategy, spread, string_type, usage)
 from vela_definitions.roles import define_trait
 from vela_definitions.stdlib import list_, strings
 
@@ -83,13 +83,13 @@ print(define_trait(
 			rules: podAffinityRules,
 			If(rules.required.is_set()): {
 				"requiredDuringSchedulingIgnoredDuringExecution": list_for(rules.required, lambda k: {
-						embed(): obj_for([
+						**spread(obj_for([
 							"labelSelector",
 							"namespace",
 							"namespaces",
 						], lambda f: only_if(at(k, f).is_set(), {
 								key(f): at(k, f),
-							})),
+							}))),
 						"topologyKey": k.topologyKey,
 						If(k.namespaceSelector.is_set()): {
 							"namespaceSelector": k.namespaceSelector,
@@ -107,9 +107,9 @@ print(define_trait(
 	more={
 		# The parameters the author set, which pass to the pod spec as they are.
 		Let("given"): {
-			embed(): obj_for_kv(params, lambda k, p_: only_if(p_.value.is_set(), {
+			**spread(obj_for_kv(params, lambda k, p_: only_if(p_.value.is_set(), {
 					key(k): p_.value,
-				})),
+				}))),
 		},
 		Let("passed"): [
 			"nodeSelector",
@@ -122,9 +122,9 @@ print(define_trait(
 		# and to every auxiliary with a pod template via patchOutputs (helmchart
 		# helm-resource-N, etc.). Trait fields overlay chart values / prior specs.
 		Let("podSpec"): {
-			embed(): obj_for(passed, lambda k: only_if(at(given, k).is_set(), {
+			**spread(obj_for(passed, lambda k: only_if(at(given, k).is_set(), {
 					key(k): at(given, k),
-				})),
+				}))),
 			If(given.affinity.is_unset()): {
 				If(given.podAffinity.is_set()): {
 					"affinity": {
@@ -146,12 +146,12 @@ print(define_trait(
 							If(given.nodeAffinity.required.is_set()): {
 								"requiredDuringSchedulingIgnoredDuringExecution": {
 									"nodeSelectorTerms": list_for(given.nodeAffinity.required.nodeSelectorTerms, lambda k: {
-											embed(): obj_for([
+											**spread(obj_for([
 												"matchExpressions",
 												"matchFields",
 											], lambda f: only_if(at(k, f).is_set(), {
 													key(f): at(k, f),
-												})),
+												}))),
 										}),
 								},
 							},
@@ -167,14 +167,14 @@ print(define_trait(
 			},
 			If(given.tolerations.is_set()): {
 				"tolerations": list_for(given.tolerations, lambda k: {
-						embed(): obj_for([
+						**spread(obj_for([
 							"key",
 							"effect",
 							"value",
 							"tolerationSeconds",
 						], lambda f: only_if(at(k, f).is_set(), {
 								key(f): at(k, f),
-							})),
+							}))),
 						If(k.operator.is_set()): {
 							"operator": fmt("{}", k.operator),
 						},
@@ -197,10 +197,10 @@ print(define_trait(
 		# A pod spec with the scheduling keys replaced by the trait's.
 		Let("scheduled"): {
 			spec: object_type,
-			embed(): obj_for_kv(spec, lambda k, v: only_if(not_(list_.contains(schedKeys, k)), {
+			**spread(obj_for_kv(spec, lambda k, v: only_if(not_(list_.contains(schedKeys, k)), {
 					key(k): v,
-				})),
-			embed(): podSpec,
+				}))),
+			**spread(podSpec),
 		},
 		# For Application outputs (type: addon / type: module):
 		# 1) upsert this affinity trait onto each non-skipped component so child
@@ -214,64 +214,64 @@ print(define_trait(
 						"name": c.name,
 						"type": c.type,
 					}), "skip")): {
-						embed(): c,
+						**spread(c),
 					},
 					If(not_(field(all_of(skipScheduling, {
 						"name": c.name,
 						"type": c.type,
 					}), "skip"))): {
-						embed(): {
-							embed(): obj_for_kv(c, lambda k, v: only_if(and_(ne(k, "traits"), ne(k, "properties")), {
+						**spread({
+							**spread(obj_for_kv(c, lambda k, v: only_if(and_(ne(k, "traits"), ne(k, "properties")), {
 									key(k): v,
-								})),
+								}))),
 							If(c.properties.is_set()): {
 								"properties": {
-									embed(): obj_for_kv(c.properties, lambda k, v: only_if(ne(k, "objects"), {
+									**spread(obj_for_kv(c.properties, lambda k, v: only_if(ne(k, "objects"), {
 											key(k): v,
-										})),
+										}))),
 									If(c.properties.objects.is_set()): {
 										"objects": list_for(c.properties.objects, lambda o: {
 												If(and_(and_(o.spec.is_set(), o.spec.template.is_set()), o.spec.template.spec.is_set())): {
-													embed(): {
-														embed(): obj_for_kv(o, lambda k, v: only_if(ne(k, "spec"), {
+													**spread({
+														**spread(obj_for_kv(o, lambda k, v: only_if(ne(k, "spec"), {
 																key(k): v,
-															})),
+															}))),
 														"spec": {
-															embed(): obj_for_kv(o.spec, lambda k, v: only_if(ne(k, "template"), {
+															**spread(obj_for_kv(o.spec, lambda k, v: only_if(ne(k, "template"), {
 																	key(k): v,
-																})),
+																}))),
 															"template": {
-																embed(): obj_for_kv(o.spec.template, lambda k, v: only_if(ne(k, "spec"), {
+																**spread(obj_for_kv(o.spec.template, lambda k, v: only_if(ne(k, "spec"), {
 																		key(k): v,
-																	})),
+																	}))),
 																"spec": all_of(scheduled, {
 																	spec: o.spec.template.spec,
 																}),
 															},
 														},
-													},
+													}),
 												},
 												If(and_(and_(and_(and_(o.spec.is_set(), o.spec.jobTemplate.is_set()), o.spec.jobTemplate.spec.is_set()), o.spec.jobTemplate.spec.template.is_set()), o.spec.jobTemplate.spec.template.spec.is_set())): {
-													embed(): {
-														embed(): obj_for_kv(o, lambda k, v: only_if(ne(k, "spec"), {
+													**spread({
+														**spread(obj_for_kv(o, lambda k, v: only_if(ne(k, "spec"), {
 																key(k): v,
-															})),
+															}))),
 														"spec": {
-															embed(): obj_for_kv(o.spec, lambda k, v: only_if(ne(k, "jobTemplate"), {
+															**spread(obj_for_kv(o.spec, lambda k, v: only_if(ne(k, "jobTemplate"), {
 																	key(k): v,
-																})),
+																}))),
 															"jobTemplate": {
-																embed(): obj_for_kv(o.spec.jobTemplate, lambda k, v: only_if(ne(k, "spec"), {
+																**spread(obj_for_kv(o.spec.jobTemplate, lambda k, v: only_if(ne(k, "spec"), {
 																		key(k): v,
-																	})),
+																	}))),
 																"spec": {
-																	embed(): obj_for_kv(o.spec.jobTemplate.spec, lambda k, v: only_if(ne(k, "template"), {
+																	**spread(obj_for_kv(o.spec.jobTemplate.spec, lambda k, v: only_if(ne(k, "template"), {
 																			key(k): v,
-																		})),
+																		}))),
 																	"template": {
-																		embed(): obj_for_kv(o.spec.jobTemplate.spec.template, lambda k, v: only_if(ne(k, "spec"), {
+																		**spread(obj_for_kv(o.spec.jobTemplate.spec.template, lambda k, v: only_if(ne(k, "spec"), {
 																				key(k): v,
-																			})),
+																			}))),
 																		"spec": all_of(scheduled, {
 																			spec: o.spec.jobTemplate.spec.template.spec,
 																		}),
@@ -279,10 +279,10 @@ print(define_trait(
 																},
 															},
 														},
-													},
+													}),
 												},
 												If(and_(or_(or_(o.spec.is_unset(), o.spec.template.is_unset()), o.spec.template.spec.is_unset()), or_(or_(or_(or_(o.spec.is_unset(), o.spec.jobTemplate.is_unset()), o.spec.jobTemplate.spec.is_unset()), o.spec.jobTemplate.spec.template.is_unset()), o.spec.jobTemplate.spec.template.spec.is_unset()))): {
-													embed(): o,
+													**spread(o),
 												},
 											}),
 									},
@@ -299,7 +299,7 @@ print(define_trait(
 									},
 								],
 							]),
-						},
+						}),
 					},
 				}),
 		},
@@ -384,7 +384,7 @@ print(define_trait(
 	# (helmchart chart resources, CronJobs) and onto Application auxiliaries (rare).
 	# Named keys must match context.outputs.
 	patchOutputs={
-		embed(): obj_for_kv(ctx.outputs, lambda name, o: {
+		**spread(obj_for_kv(ctx.outputs, lambda name, o: {
 				If(and_(o.spec.is_set(), o.spec.template.is_set())): {
 					key(name): {
 						"spec": {
@@ -416,6 +416,6 @@ print(define_trait(
 						},
 					},
 				},
-			}),
+			})),
 	},
 ))

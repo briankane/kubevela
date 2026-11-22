@@ -258,7 +258,7 @@ pub fn notification() -> String {
 			},
 			"ding" => obj! {
 				If(p("dingding").is_set()) => obj! {
-					embed() => all!(postJSONTo.clone(), obj! {
+					..all!(postJSONTo.clone(), obj! {
 						url => p("dingding").get("url"),
 						request => obj! {
 							"body" => json::marshal(p("dingding").get("message")),
@@ -269,7 +269,7 @@ pub fn notification() -> String {
 			},
 			"lark" => obj! {
 				If(p("lark").is_set()) => obj! {
-					embed() => all!(postJSONTo.clone(), obj! {
+					..all!(postJSONTo.clone(), obj! {
 						url => p("lark").get("url"),
 						request => obj! {
 							"body" => json::marshal(p("lark").get("message")),
@@ -280,7 +280,7 @@ pub fn notification() -> String {
 			},
 			"slack" => obj! {
 				If(p("slack").is_set()) => obj! {
-					embed() => all!(postJSONTo.clone(), obj! {
+					..all!(postJSONTo.clone(), obj! {
 						url => p("slack").get("url"),
 						request => obj! {
 							"body" => json::marshal(p("slack").get("message")),

@@ -73,7 +73,7 @@ func Request() ([]byte, error) {
 						{sdk.If(sdk.P("body").IsSet()), sdk.Obj{
 							{"body", sdk.JSON.Marshal(sdk.P("body"))},
 						}},
-						{sdk.Embed(), sdk.ObjFor(sdk.Arr{
+						sdk.Spread(sdk.ObjFor(sdk.Arr{
 							"header",
 							"timeout",
 							"headersFromSecret",
@@ -82,7 +82,7 @@ func Request() ([]byte, error) {
 							return sdk.OnlyIf(sdk.Field(sdk.At(params, f), "value").IsSet(), sdk.Obj{
 								{sdk.Key(f), sdk.Field(sdk.At(params, f), "value")},
 							})
-						})},
+						})),
 					}},
 				}},
 			})},

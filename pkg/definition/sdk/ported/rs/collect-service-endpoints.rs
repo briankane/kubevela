@@ -59,7 +59,7 @@ pub fn collect_service_endpoints() -> String {
 				"endpoints" => one_of!(list_type(any_type())).default(arr![]),
 				If(p("outer").is_set()) => obj! {
 					"tmps" => list_for(eps.clone(), |ep| obj! {
-							embed() => ep.clone(),
+							..ep.clone(),
 							If(ep.get(["endpoint", "inner"]).is_unset()) => obj! {
 								"outer" => true,
 							},

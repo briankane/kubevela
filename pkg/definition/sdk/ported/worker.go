@@ -172,12 +172,12 @@ func Worker() ([]byte, error) {
 			}},
 			{sdk.Let("deDupVolumesArray"), sdk.ListFor(sdk.ListForKV(volumesList, func(i, vi sdk.Dyn) any {
 				return sdk.Obj{
-					{sdk.Embed(), sdk.ObjForKV(volumesList, func(j, vj sdk.Dyn) any {
+					sdk.Spread(sdk.ObjForKV(volumesList, func(j, vj sdk.Dyn) any {
 						return sdk.OnlyIf(sdk.And(sdk.Lt(j, i), sdk.Eq(vi.Get("name"), vj.Get("name"))), sdk.Obj{
 							{ignore, true},
 						})
-					})},
-					{sdk.Embed(), vi},
+					})),
+					sdk.Spread(vi),
 				}
 			}), func(val sdk.Dyn) any {
 				return sdk.OnlyIf(val.Get("_ignore").IsUnset(), val)

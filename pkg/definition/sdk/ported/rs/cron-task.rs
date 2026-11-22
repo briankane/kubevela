@@ -95,7 +95,7 @@ pub fn cron_task() -> String {
 					"metadata" => obj! {
 						"labels" => obj! {
 							If(p("labels").is_set()) => obj! {
-								embed() => p("labels"),
+								..p("labels"),
 							},
 							LABEL_APP_NAME => ctx().get("appName"),
 							LABEL_APP_COMPONENT => ctx().get("name"),
@@ -233,7 +233,7 @@ pub fn cron_task() -> String {
 			},
 			// #HealthProbe is the probe of a job's container.
 			healthProbe => obj! {
-				embed() => probeBase.clone(),
+				..probeBase.clone(),
 				Doc(optional("httpGet")) => usage("Instructions for assessing container health by executing an HTTP GET request. Either this attribute or the exec attribute or the tcpSocket attribute MUST be specified. This attribute is mutually exclusive with both the exec attribute and the tcpSocket attribute."),
 				optional("httpGet") => httpGet.clone(),
 			},

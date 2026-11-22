@@ -1,5 +1,5 @@
 // cron-task, generated from its CUE by structured.GenerateSDK.
-import { all, and, at, componentSchema, context, decl, def, Doc, embed, enumType, eq, ge, hidden, If, intType, labelAppComponent, labelAppName, len, Let, listFor, listForKV, listType, local, lt, mapType, oneOf, onlyIf, optional, orElse, paramOf, paramRefs, paramsSchema, stringType, t, thenFor, usage } from "../../ts/typed";
+import { all, and, at, componentSchema, context, decl, def, Doc, enumType, eq, ge, hidden, If, intType, labelAppComponent, labelAppName, len, Let, listFor, listForKV, listType, local, lt, mapType, oneOf, onlyIf, optional, orElse, paramOf, paramRefs, paramsSchema, spread, stringType, t, thenFor, usage } from "../../ts/typed";
 import { defineComponent } from "../../ts/roles";
 import { k8s } from "../../ts/workload";
 
@@ -97,7 +97,7 @@ console.log(defineComponent({
 				metadata: {
 					labels: {
 						[If(p.labels.isSet())]: {
-							[embed()]: p.labels,
+							...spread(p.labels),
 						},
 						[labelAppName]: ctx.appName,
 						[labelAppComponent]: ctx.name,
@@ -235,7 +235,7 @@ console.log(defineComponent({
 		},
 		// #HealthProbe is the probe of a job's container.
 		[healthProbe]: {
-			[embed()]: probeBase,
+			...spread(probeBase),
 			[Doc(optional("httpGet"))]: usage("Instructions for assessing container health by executing an HTTP GET request. Either this attribute or the exec attribute or the tcpSocket attribute MUST be specified. This attribute is mutually exclusive with both the exec attribute and the tcpSocket attribute."),
 			[optional("httpGet")]: httpGet,
 		},

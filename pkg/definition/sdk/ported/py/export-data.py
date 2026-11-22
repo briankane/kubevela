@@ -1,7 +1,7 @@
 """export-data, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import enum, string
-from vela_definitions.define import (If, all_of, call, context, decl, embed, eq, key, list_type, local, obj_for,
-                                     param_of, param_refs, string_type)
+from vela_definitions.define import (If, all_of, call, context, decl, eq, key, list_type, local, obj_for, param_of,
+                                     param_refs, spread, string_type)
 from vela_definitions.roles import define_workflow_step
 from vela_definitions.providers import KubeApply, KubeApplyParams, OpGetPlacementsFromTopologyPolicies
 
@@ -53,12 +53,12 @@ print(define_workflow_step(
 			},
 		}),
 		"apply": {
-			embed(): obj_for(getPlacements.placements, lambda p_: {
+			**spread(obj_for(getPlacements.placements, lambda p_: {
 					key(p_.cluster): call(KubeApply, KubeApplyParams(
 						value=object,
 						cluster=p_.cluster,
 					)),
-				}),
+				})),
 		},
 	},
 ))

@@ -30,7 +30,7 @@ pub fn helmchart() -> String {
 			// The cache key defaults to the Application and component.
 			Let("opts") => obj! {
 				If(p("options").is_set()) => obj! {
-					embed() => p("options"),
+					..p("options"),
 				},
 				"cache" => obj! {
 					"key" => string_type().default(fmt!("{}-{}", ctx().get("appName"), ctx().get("name"))),
@@ -200,7 +200,7 @@ pub fn helmchart() -> String {
 		}.into(),
 		// Every rendered resource is an output, keyed by its position.
 		outputs: obj! {
-			embed() => only_if(rendered.get(["$returns", "resources"]).is_set(), obj_for_kv(rendered.get(["$returns", "resources"]), |i, res| obj! {
+			..only_if(rendered.get(["$returns", "resources"]).is_set(), obj_for_kv(rendered.get(["$returns", "resources"]), |i, res| obj! {
 					key(fmt!("helm-resource-{}", i.clone())) => obj! {
 						"resource" => res.clone(),
 					},

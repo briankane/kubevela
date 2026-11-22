@@ -43,24 +43,24 @@ fun deployComponents(): String = defineWorkflowStep(
 		),
 		If(eq(len(missingComponents), 0)) to obj(
 			"deploy" to obj(
-				embed() to objForKV(components["\$returns", "value"], { name, comp -> obj(
-						embed() to objFor(p("components"), { entry -> onlyIf(eq(entry["name"], name), obj(
+				spread(objForKV(components["\$returns", "value"], { name, comp -> obj(
+						spread(objFor(p("components"), { entry -> onlyIf(eq(entry["name"], name), obj(
 								key(fmt("{}", name)) to obj(
 									"placements" to call(MulticlusterGetPlacementsFromTopologyPolicies, MulticlusterGetPlacementsFromTopologyPoliciesParams(
 										policies = entry["policies"],
 									)),
 									"apply" to obj(
-										embed() to objFor(placements["\$returns", "placements"], { p_ -> obj(
+										spread(objFor(placements["\$returns", "placements"], { p_ -> obj(
 												key(fmt("{}-{}", p_["cluster"], p_["namespace"])) to call(OamApplyComponent, OamApplyComponentParams(
 													value = comp,
 													cluster = p_["cluster"],
 													namespace = p_["namespace"],
 												)),
-											) }),
+											) })),
 									),
 								),
-							)) }),
-					) }),
+							)) })),
+					) })),
 			),
 		),
 	),

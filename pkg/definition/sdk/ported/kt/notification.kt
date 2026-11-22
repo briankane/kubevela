@@ -256,35 +256,35 @@ fun notification(): String = defineWorkflowStep(
 		),
 		"ding" to obj(
 			If(p("dingding").isSet()) to obj(
-				embed() to all(postJSONTo, obj(
+				spread(all(postJSONTo, obj(
 					url to p("dingding")["url"],
 					request to obj(
 						"body" to json.marshal(p("dingding")["message"]),
 					),
 					opts to opts_,
-				)),
+				))),
 			),
 		),
 		"lark" to obj(
 			If(p("lark").isSet()) to obj(
-				embed() to all(postJSONTo, obj(
+				spread(all(postJSONTo, obj(
 					url to p("lark")["url"],
 					request to obj(
 						"body" to json.marshal(p("lark")["message"]),
 					),
 					opts to opts_,
-				)),
+				))),
 			),
 		),
 		"slack" to obj(
 			If(p("slack").isSet()) to obj(
-				embed() to all(postJSONTo, obj(
+				spread(all(postJSONTo, obj(
 					url to p("slack")["url"],
 					request to obj(
 						"body" to json.marshal(p("slack")["message"]),
 					),
 					opts to opts_,
-				)),
+				))),
 			),
 		),
 		"email0" to obj(

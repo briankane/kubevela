@@ -32,7 +32,7 @@ fun helmchart(): String = defineComponent(
 		// The cache key defaults to the Application and component.
 		Let("opts") to obj(
 			If(p("options").isSet()) to obj(
-				embed() to p("options"),
+				spread(p("options")),
 			),
 			"cache" to obj(
 				"key" to stringType.default(fmt("{}-{}", ctx["appName"], ctx["name"])),
@@ -202,11 +202,11 @@ fun helmchart(): String = defineComponent(
 	),
 	// Every rendered resource is an output, keyed by its position.
 	outputs = obj(
-		embed() to onlyIf(rendered["\$returns", "resources"].isSet(), objForKV(rendered["\$returns", "resources"], { i, res -> obj(
+		spread(onlyIf(rendered["\$returns", "resources"].isSet(), objForKV(rendered["\$returns", "resources"], { i, res -> obj(
 				key(fmt("helm-resource-{}", i)) to obj(
 					"resource" to res,
 				),
-			) })),
+			) }))),
 	),
 	// Healthy when every healthStatus criterion holds: the first output of the
 	// kind (and name, if given) carries the condition with the expected status.

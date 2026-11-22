@@ -78,13 +78,13 @@ fun affinity(): String = defineTrait(
 			rules to podAffinityRules,
 			If(rules["required"].isSet()) to obj(
 				"requiredDuringSchedulingIgnoredDuringExecution" to listFor(rules["required"], { k -> obj(
-						embed() to objFor(arr(
+						spread(objFor(arr(
 							"labelSelector",
 							"namespace",
 							"namespaces",
 						), { f -> onlyIf(at(k, f).isSet(), obj(
 								key(f) to at(k, f),
-							)) }),
+							)) })),
 						"topologyKey" to k["topologyKey"],
 						If(k["namespaceSelector"].isSet()) to obj(
 							"namespaceSelector" to k["namespaceSelector"],
@@ -102,9 +102,9 @@ fun affinity(): String = defineTrait(
 	more = obj(
 		// The parameters the author set, which pass to the pod spec as they are.
 		Let("given") to obj(
-			embed() to objForKV(params, { k, p_ -> onlyIf(p_["value"].isSet(), obj(
+			spread(objForKV(params, { k, p_ -> onlyIf(p_["value"].isSet(), obj(
 					key(k) to p_["value"],
-				)) }),
+				)) })),
 		),
 		Let("passed") to arr(
 			"nodeSelector",
@@ -117,9 +117,9 @@ fun affinity(): String = defineTrait(
 		// and to every auxiliary with a pod template via patchOutputs (helmchart
 		// helm-resource-N, etc.). Trait fields overlay chart values / prior specs.
 		Let("podSpec") to obj(
-			embed() to objFor(passed, { k -> onlyIf(at(given, k).isSet(), obj(
+			spread(objFor(passed, { k -> onlyIf(at(given, k).isSet(), obj(
 					key(k) to at(given, k),
-				)) }),
+				)) })),
 			If(given["affinity"].isUnset()) to obj(
 				If(given["podAffinity"].isSet()) to obj(
 					"affinity" to obj(
@@ -141,12 +141,12 @@ fun affinity(): String = defineTrait(
 							If(given["nodeAffinity", "required"].isSet()) to obj(
 								"requiredDuringSchedulingIgnoredDuringExecution" to obj(
 									"nodeSelectorTerms" to listFor(given["nodeAffinity", "required", "nodeSelectorTerms"], { k -> obj(
-											embed() to objFor(arr(
+											spread(objFor(arr(
 												"matchExpressions",
 												"matchFields",
 											), { f -> onlyIf(at(k, f).isSet(), obj(
 													key(f) to at(k, f),
-												)) }),
+												)) })),
 										) }),
 								),
 							),
@@ -162,14 +162,14 @@ fun affinity(): String = defineTrait(
 			),
 			If(given["tolerations"].isSet()) to obj(
 				"tolerations" to listFor(given["tolerations"], { k -> obj(
-						embed() to objFor(arr(
+						spread(objFor(arr(
 							"key",
 							"effect",
 							"value",
 							"tolerationSeconds",
 						), { f -> onlyIf(at(k, f).isSet(), obj(
 								key(f) to at(k, f),
-							)) }),
+							)) })),
 						If(k["operator"].isSet()) to obj(
 							"operator" to fmt("{}", k["operator"]),
 						),
@@ -192,10 +192,10 @@ fun affinity(): String = defineTrait(
 		// A pod spec with the scheduling keys replaced by the trait's.
 		Let("scheduled") to obj(
 			spec to objectType,
-			embed() to objForKV(spec, { k, v_ -> onlyIf(not(list.contains(schedKeys, k)), obj(
+			spread(objForKV(spec, { k, v_ -> onlyIf(not(list.contains(schedKeys, k)), obj(
 					key(k) to v_,
-				)) }),
-			embed() to podSpec,
+				)) })),
+			spread(podSpec),
 		),
 		// For Application outputs (type: addon / type: module):
 		// 1) upsert this affinity trait onto each non-skipped component so child
@@ -209,64 +209,64 @@ fun affinity(): String = defineTrait(
 						"name" to c["name"],
 						"type" to c["type"],
 					)), "skip")) to obj(
-						embed() to c,
+						spread(c),
 					),
 					If(not(field(all(skipScheduling, obj(
 						"name" to c["name"],
 						"type" to c["type"],
 					)), "skip"))) to obj(
-						embed() to obj(
-							embed() to objForKV(c, { k, v_ -> onlyIf(and(ne(k, "traits"), ne(k, "properties")), obj(
+						spread(obj(
+							spread(objForKV(c, { k, v_ -> onlyIf(and(ne(k, "traits"), ne(k, "properties")), obj(
 									key(k) to v_,
-								)) }),
+								)) })),
 							If(c["properties"].isSet()) to obj(
 								"properties" to obj(
-									embed() to objForKV(c["properties"], { k, v_ -> onlyIf(ne(k, "objects"), obj(
+									spread(objForKV(c["properties"], { k, v_ -> onlyIf(ne(k, "objects"), obj(
 											key(k) to v_,
-										)) }),
+										)) })),
 									If(c["properties", "objects"].isSet()) to obj(
 										"objects" to listFor(c["properties", "objects"], { o -> obj(
 												If(and(and(o["spec"].isSet(), o["spec", "template"].isSet()), o["spec", "template", "spec"].isSet())) to obj(
-													embed() to obj(
-														embed() to objForKV(o, { k, v_ -> onlyIf(ne(k, "spec"), obj(
+													spread(obj(
+														spread(objForKV(o, { k, v_ -> onlyIf(ne(k, "spec"), obj(
 																key(k) to v_,
-															)) }),
+															)) })),
 														"spec" to obj(
-															embed() to objForKV(o["spec"], { k, v_ -> onlyIf(ne(k, "template"), obj(
+															spread(objForKV(o["spec"], { k, v_ -> onlyIf(ne(k, "template"), obj(
 																	key(k) to v_,
-																)) }),
+																)) })),
 															"template" to obj(
-																embed() to objForKV(o["spec", "template"], { k, v_ -> onlyIf(ne(k, "spec"), obj(
+																spread(objForKV(o["spec", "template"], { k, v_ -> onlyIf(ne(k, "spec"), obj(
 																		key(k) to v_,
-																	)) }),
+																	)) })),
 																"spec" to all(scheduled, obj(
 																	spec to o["spec", "template", "spec"],
 																)),
 															),
 														),
-													),
+													)),
 												),
 												If(and(and(and(and(o["spec"].isSet(), o["spec", "jobTemplate"].isSet()), o["spec", "jobTemplate", "spec"].isSet()), o["spec", "jobTemplate", "spec", "template"].isSet()), o["spec", "jobTemplate", "spec", "template", "spec"].isSet())) to obj(
-													embed() to obj(
-														embed() to objForKV(o, { k, v_ -> onlyIf(ne(k, "spec"), obj(
+													spread(obj(
+														spread(objForKV(o, { k, v_ -> onlyIf(ne(k, "spec"), obj(
 																key(k) to v_,
-															)) }),
+															)) })),
 														"spec" to obj(
-															embed() to objForKV(o["spec"], { k, v_ -> onlyIf(ne(k, "jobTemplate"), obj(
+															spread(objForKV(o["spec"], { k, v_ -> onlyIf(ne(k, "jobTemplate"), obj(
 																	key(k) to v_,
-																)) }),
+																)) })),
 															"jobTemplate" to obj(
-																embed() to objForKV(o["spec", "jobTemplate"], { k, v_ -> onlyIf(ne(k, "spec"), obj(
+																spread(objForKV(o["spec", "jobTemplate"], { k, v_ -> onlyIf(ne(k, "spec"), obj(
 																		key(k) to v_,
-																	)) }),
+																	)) })),
 																"spec" to obj(
-																	embed() to objForKV(o["spec", "jobTemplate", "spec"], { k, v_ -> onlyIf(ne(k, "template"), obj(
+																	spread(objForKV(o["spec", "jobTemplate", "spec"], { k, v_ -> onlyIf(ne(k, "template"), obj(
 																			key(k) to v_,
-																		)) }),
+																		)) })),
 																	"template" to obj(
-																		embed() to objForKV(o["spec", "jobTemplate", "spec", "template"], { k, v_ -> onlyIf(ne(k, "spec"), obj(
+																		spread(objForKV(o["spec", "jobTemplate", "spec", "template"], { k, v_ -> onlyIf(ne(k, "spec"), obj(
 																				key(k) to v_,
-																			)) }),
+																			)) })),
 																		"spec" to all(scheduled, obj(
 																			spec to o["spec", "jobTemplate", "spec", "template", "spec"],
 																		)),
@@ -274,10 +274,10 @@ fun affinity(): String = defineTrait(
 																),
 															),
 														),
-													),
+													)),
 												),
 												If(and(or(or(o["spec"].isUnset(), o["spec", "template"].isUnset()), o["spec", "template", "spec"].isUnset()), or(or(or(or(o["spec"].isUnset(), o["spec", "jobTemplate"].isUnset()), o["spec", "jobTemplate", "spec"].isUnset()), o["spec", "jobTemplate", "spec", "template"].isUnset()), o["spec", "jobTemplate", "spec", "template", "spec"].isUnset()))) to obj(
-													embed() to o,
+													spread(o),
 												),
 											) }),
 									),
@@ -294,7 +294,7 @@ fun affinity(): String = defineTrait(
 									),
 								),
 							)),
-						),
+						)),
 					),
 				) }),
 		),
@@ -379,7 +379,7 @@ fun affinity(): String = defineTrait(
 	// (helmchart chart resources, CronJobs) and onto Application auxiliaries (rare).
 	// Named keys must match context.outputs.
 	patchOutputs = obj(
-		embed() to objForKV(ctx["outputs"], { name, o -> obj(
+		spread(objForKV(ctx["outputs"], { name, o -> obj(
 				If(and(o["spec"].isSet(), o["spec", "template"].isSet())) to obj(
 					key(name) to obj(
 						"spec" to obj(
@@ -411,6 +411,6 @@ fun affinity(): String = defineTrait(
 						),
 					),
 				),
-			) }),
+			) })),
 	),
 )

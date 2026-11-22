@@ -48,7 +48,7 @@ func VelaApp() ([]byte, error) {
 			{applicationKind, sdk.NewApplication(sdk.Obj{})},
 			// An Application by name and namespace, as kube.#Get takes it.
 			{application, sdk.Obj{
-				{sdk.Embed(), applicationKind},
+				sdk.Spread(applicationKind),
 				{name, sdk.StringType},
 				{namespace, sdk.StringType},
 				{"metadata", sdk.Obj{
@@ -122,20 +122,20 @@ func VelaApp() ([]byte, error) {
 				}
 			})},
 			{names, sdk.ListFor(sdk.Obj{
-				{sdk.Embed(), sdk.ObjFor(placed, func(p_ sdk.Dyn) any {
+				sdk.Spread(sdk.ObjFor(placed, func(p_ sdk.Dyn) any {
 					return sdk.Obj{
 						{sdk.Key(sdk.Fmt("%v", p_.Get("name"))), p_.Get("name")},
 					}
-				})},
+				})),
 			}, func(n sdk.Dyn) any {
 				return n
 			})},
 			{clusters, sdk.ListFor(sdk.Obj{
-				{sdk.Embed(), sdk.ObjFor(placed, func(p_ sdk.Dyn) any {
+				sdk.Spread(sdk.ObjFor(placed, func(p_ sdk.Dyn) any {
 					return sdk.Obj{
 						{sdk.Key(sdk.Fmt("%v", p_.Get("cluster"))), p_.Get("cluster")},
 					}
-				})},
+				})),
 			}, func(c sdk.Dyn) any {
 				return c
 			})},
@@ -162,14 +162,14 @@ func VelaApp() ([]byte, error) {
 				{"components", names},
 				{"clusters", clusters},
 				{"services", sdk.Obj{
-					{sdk.Embed(), sdk.ObjFor(names, func(n sdk.Dyn) any {
+					sdk.Spread(sdk.ObjFor(names, func(n sdk.Dyn) any {
 						return sdk.Obj{
 							{sdk.Key(sdk.Fmt("%v", n)), sdk.Obj{
 								{"healthy", sdk.Eq(sdk.Len(sdk.ListFor(placed, func(p_ sdk.Dyn) any {
 									return sdk.OnlyIf(sdk.Eq(p_.Get("name"), n), sdk.OnlyIf(sdk.Not(p_.Get("healthy")), p_))
 								})), 0)},
 								{"clusters", sdk.Obj{
-									{sdk.Embed(), sdk.ObjFor(placed, func(p_ sdk.Dyn) any {
+									sdk.Spread(sdk.ObjFor(placed, func(p_ sdk.Dyn) any {
 										return sdk.OnlyIf(sdk.Eq(p_.Get("name"), n), sdk.Obj{
 											{sdk.Key(sdk.Fmt("%v", p_.Get("cluster"))), sdk.Obj{
 												{"healthy", p_.Get("healthy")},
@@ -177,11 +177,11 @@ func VelaApp() ([]byte, error) {
 												{"namespace", p_.Get("namespace")},
 											}},
 										})
-									})},
+									})),
 								}},
 							}},
 						}
-					})},
+					})),
 				}},
 			}},
 		},

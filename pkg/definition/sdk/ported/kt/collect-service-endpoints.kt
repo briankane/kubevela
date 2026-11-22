@@ -61,7 +61,7 @@ fun collectServiceEndpoints(): String = defineWorkflowStep(
 			"endpoints" to oneOf(listType(anyType)).default(arr()),
 			If(p("outer").isSet()) to obj(
 				"tmps" to listFor(eps, { ep -> obj(
-						embed() to ep,
+						spread(ep),
 						If(ep["endpoint", "inner"].isUnset()) to obj(
 							"outer" to true,
 						),

@@ -1,5 +1,5 @@
 // deploy-components, generated from its CUE by structured.GenerateSDK.
-import { all, call, context, decl, Doc, embed, eq, fmt, gt, hidden, If, key, len, Let, listFor, listForKV, listType, local, not, objFor, objForKV, onlyIf, paramOf, paramRefs, stringType, usage, workflowStepSchema } from "../../ts/typed";
+import { all, call, context, decl, Doc, eq, fmt, gt, hidden, If, key, len, Let, listFor, listForKV, listType, local, not, objFor, objForKV, onlyIf, paramOf, paramRefs, spread, stringType, usage, workflowStepSchema } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
 import { list, strings } from "../../ts/stdlib";
 import { builtin, multicluster, oam } from "../../ts/providers";
@@ -44,24 +44,24 @@ console.log(defineWorkflowStep({
 		},
 		[If(eq(len(missingComponents), 0))]: {
 			deploy: {
-				[embed()]: objForKV(components.$returns.value, (name, comp) => ({
-						[embed()]: objFor(p.components, (entry) => onlyIf(eq(entry.name, name), {
+				...spread(objForKV(components.$returns.value, (name, comp) => ({
+						...spread(objFor(p.components, (entry) => onlyIf(eq(entry.name, name), {
 								[key(fmt`${name}`)]: {
 									placements: call(multicluster.GetPlacementsFromTopologyPolicies, {
 										policies: entry.policies,
 									}),
 									apply: {
-										[embed()]: objFor(placements.$returns.placements, (p_) => ({
+										...spread(objFor(placements.$returns.placements, (p_) => ({
 												[key(fmt`${p_.cluster}-${p_.namespace}`)]: call(oam.ApplyComponent, {
 													value: comp,
 													cluster: p_.cluster,
 													namespace: p_.namespace,
 												}),
-											})),
+											}))),
 									},
 								},
-							})),
-					})),
+							}))),
+					}))),
 			},
 		},
 	},

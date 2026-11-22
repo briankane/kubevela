@@ -461,8 +461,8 @@ export function key(v: unknown): string { return "$key " + cueOf(v); }
 
 let embeds = 0;
 
-/** embed is the key of a value embedded in the object: the object is the value, with its other fields added. */
-export function embed(): string { return "$embed " + ++embeds; }
+/** spread adds v's fields to the object it is spread into, `...spread(v)`: the object is v, with its other fields added. */
+export function spread(v: unknown): Record<string, unknown> { return { ["$embed " + ++embeds]: v }; }
 /** Let is the key of a let the object's fields read. */
 export function Let(name: string): string { return "$let " + name; }
 /** Doc is the key of a field's doc comment, such as +patchKey=name. */

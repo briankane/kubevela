@@ -1,9 +1,9 @@
 """gateway, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, enum, fmt, string
-from vela_definitions.define import (If, LABEL_APP_COMPONENT, Let, add, all_of, at, context, decl, def_, embed, eq,
-                                     field, first_of, gt, int_type, key, len_, list_for, list_for_kv, local, lt,
-                                     map_type, not_, obj_for_kv, one_of, only_if, param_of, param_refs,
-                                     parameter_schema, string_type, then_for)
+from vela_definitions.define import (If, LABEL_APP_COMPONENT, Let, add, all_of, at, context, decl, def_, eq, field,
+                                     first_of, gt, int_type, key, len_, list_for, list_for_kv, local, lt, map_type,
+                                     not_, obj_for_kv, one_of, only_if, param_of, param_refs, parameter_schema, spread,
+                                     string_type, then_for)
 from vela_definitions.roles import define_trait
 from vela_definitions.kinds import service
 from vela_definitions.stdlib import strconv
@@ -114,14 +114,14 @@ print(define_trait(
 						If(p.gatewayHost.is_set()): {
 							"ingress.controller/host": p.gatewayHost,
 						},
-						embed(): only_if(p.annotations.is_set(), obj_for_kv(p.annotations, lambda k, v: {
+						**spread(only_if(p.annotations.is_set(), obj_for_kv(p.annotations, lambda k, v: {
 								key(fmt("{}", k)): fmt("{}", v),
-							})),
+							}))),
 					},
 					"labels": {
-						embed(): only_if(p.labels.is_set(), obj_for_kv(p.labels, lambda k, v: {
+						**spread(only_if(p.labels.is_set(), obj_for_kv(p.labels, lambda k, v: {
 								key(fmt("{}", k)): fmt("{}", v),
-							})),
+							}))),
 					},
 				},
 				"spec": {

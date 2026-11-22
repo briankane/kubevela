@@ -49,7 +49,7 @@ func VelaComponent() ([]byte, error) {
 			{applicationKind, sdk.NewApplication(sdk.Obj{})},
 			// An Application by name and namespace, as kube.#Get takes it.
 			{application, sdk.Obj{
-				{sdk.Embed(), applicationKind},
+				sdk.Spread(applicationKind),
 				{name, sdk.StringType},
 				{namespace, sdk.StringType},
 				{"metadata", sdk.Obj{
@@ -133,7 +133,7 @@ func VelaComponent() ([]byte, error) {
 				// Keyed by type, so where a component carries two traits of one type the first wins:
 				// the guard emits an entry only at the first index of its type.
 				{"traits", sdk.Obj{
-					{sdk.Embed(), sdk.ObjForKV(traits, func(i, t_ sdk.Dyn) any {
+					sdk.Spread(sdk.ObjForKV(traits, func(i, t_ sdk.Dyn) any {
 						return sdk.OnlyIf(sdk.Eq(sdk.FirstOf(sdk.ListForKV(traits, func(j, u sdk.Dyn) any {
 							return sdk.OnlyIf(sdk.Eq(u.Get("type"), t_.Get("type")), j)
 						})), i), sdk.Obj{
@@ -144,7 +144,7 @@ func VelaComponent() ([]byte, error) {
 								{"details", sdk.OneOf(sdk.Obj{}).Default(t_.Get("details"))},
 							}},
 						})
-					})},
+					})),
 				}},
 			}},
 		},

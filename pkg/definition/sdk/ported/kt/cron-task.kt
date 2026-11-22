@@ -97,7 +97,7 @@ fun cronTask(): String = defineComponent(
 				"metadata" to obj(
 					"labels" to obj(
 						If(p("labels").isSet()) to obj(
-							embed() to p("labels"),
+							spread(p("labels")),
 						),
 						labelAppName to ctx["appName"],
 						labelAppComponent to ctx["name"],
@@ -235,7 +235,7 @@ fun cronTask(): String = defineComponent(
 		),
 		// #HealthProbe is the probe of a job's container.
 		healthProbe to obj(
-			embed() to probeBase,
+			spread(probeBase),
 			Doc(optional("httpGet")) to usage("Instructions for assessing container health by executing an HTTP GET request. Either this attribute or the exec attribute or the tcpSocket attribute MUST be specified. This attribute is mutually exclusive with both the exec attribute and the tcpSocket attribute."),
 			optional("httpGet") to httpGet,
 		),

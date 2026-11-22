@@ -1,7 +1,7 @@
 """collect-service-endpoints, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, enum, fmt, integer, list_of, string
-from vela_definitions.define import (If, all_of, any_type, at, call, context, decl, embed, eq, field, gt, hidden, len_,
-                                     list_for, list_type, local, not_, one_of, only_if, or_, param_refs)
+from vela_definitions.define import (If, all_of, any_type, at, call, context, decl, eq, field, gt, hidden, len_,
+                                     list_for, list_type, local, not_, one_of, only_if, or_, param_refs, spread)
 from vela_definitions.roles import define_workflow_step
 from vela_definitions.stdlib import strconv
 from vela_definitions.providers import BuiltinConditionalWait, BuiltinConditionalWaitParams, QueryCollectServiceEndpoints
@@ -64,7 +64,7 @@ print(define_workflow_step(
 			"endpoints": one_of(list_type(any_type)).default([]),
 			If(p.outer.is_set()): {
 				"tmps": list_for(eps, lambda ep: {
-						embed(): ep,
+						**spread(ep),
 						If(ep.endpoint.inner.is_unset()): {
 							"outer": True,
 						},

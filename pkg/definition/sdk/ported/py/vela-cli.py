@@ -1,8 +1,8 @@
 """vela-cli, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import fmt, list_of, string
-from vela_definitions.define import (Doc, If, Let, add, all_of, and_, any_type, call, context, decl, def_, embed, eq,
-                                     gt, hidden, int_type, list_for, list_for_kv, list_type, local, lt, obj_for_kv,
-                                     one_of, only_if, optional, param_of, param_refs, string_type, usage)
+from vela_definitions.define import (Doc, If, Let, add, all_of, and_, any_type, call, context, decl, def_, eq, gt,
+                                     hidden, int_type, list_for, list_for_kv, list_type, local, lt, obj_for_kv, one_of,
+                                     only_if, optional, param_of, param_refs, spread, string_type, usage)
 from vela_definitions.roles import define_workflow_step
 from vela_definitions.kinds import job, service_account
 from vela_definitions.stdlib import strings
@@ -29,7 +29,7 @@ print(define_workflow_step(
 		# #Succeeded waits until the Job applied as job has a succeeded pod.
 		succeeded: {
 			job_: any_type,
-			embed(): all_of(BuiltinConditionalWait, {
+			**spread(all_of(BuiltinConditionalWait, {
 				If(job_["$returns"].value.status.is_set()): {
 					If(job_["$returns"].value.status.succeeded.is_set()): {
 						"$params": {
@@ -37,7 +37,7 @@ print(define_workflow_step(
 						},
 					},
 				},
-			}),
+			})),
 		},
 		# #StepLog streams the logs of the pods labelled with the step's name.
 		stepLog: call(UtilLog, UtilLogParams(
@@ -121,10 +121,10 @@ print(define_workflow_step(
 				}),
 		],
 		"deDupVolumesArray": list_for(list_for_kv(volumesList, lambda i, vi: {
-				embed(): obj_for_kv(volumesList, lambda j, vj: only_if(and_(lt(j, i), eq(vi.name, vj.name)), {
+				**spread(obj_for_kv(volumesList, lambda j, vj: only_if(and_(lt(j, i), eq(vi.name, vj.name)), {
 						ignore: True,
-					})),
-				embed(): vi,
+					}))),
+				**spread(vi),
 			}), lambda val: only_if(val["_ignore"].is_unset(), val)),
 		# The Job runs as this account in the Application's namespace. Without it the Job creates no
 		# pod and never finishes, so the step fails at once instead. Any other read error (a requester

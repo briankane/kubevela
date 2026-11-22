@@ -55,14 +55,14 @@ fun request(): String = defineWorkflowStep(
 					If(p("body").isSet()) to obj(
 						"body" to json.marshal(p("body")),
 					),
-					embed() to objFor(arr(
+					spread(objFor(arr(
 						"header",
 						"timeout",
 						"headersFromSecret",
 						"ratelimiter",
 					), { f -> onlyIf(field(at(params, f), "value").isSet(), obj(
 							key(f) to field(at(params, f), "value"),
-						)) }),
+						)) })),
 				),
 			),
 		)),

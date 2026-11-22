@@ -1,5 +1,5 @@
 // task, generated from its CUE by structured.GenerateSDK.
-import { context, decl, def, Doc, embed, eq, fmt, If, intType, labelAppComponent, labelAppName, Let, listFor, listType, local, mapType, oneOf, optional, orElse, paramOf, paramRefs, stringType, t, usage } from "../../ts/typed";
+import { context, decl, def, Doc, eq, fmt, If, intType, labelAppComponent, labelAppName, Let, listFor, listType, local, mapType, oneOf, optional, orElse, paramOf, paramRefs, spread, stringType, t, usage } from "../../ts/typed";
 import { defineComponent } from "../../ts/roles";
 import { job } from "../../ts/kinds";
 
@@ -140,7 +140,7 @@ console.log(defineComponent({
 					metadata: {
 						labels: {
 							[If(p.labels.isSet())]: {
-								[embed()]: p.labels,
+								...spread(p.labels),
 							},
 							[labelAppName]: ctx.appName,
 							[labelAppComponent]: ctx.name,

@@ -98,7 +98,9 @@ type lang struct {
 	// parameter.
 	loopVars map[string]int
 	// lambda is a callback taking params and giving body.
-	lambda              func(params []string, body, ind string) string
+	lambda func(params []string, body, ind string) string
+	// spread is an object's entry adding v's fields, fn being the spread function.
+	spread              func(fn, v string) string
 	str                 func(string) string // a string literal
 	rawStr              func(string) string // CUE source, which may span lines
 	null                string
@@ -252,7 +254,8 @@ func (l lang) node(n gNode, ind string) string {
 			case fKey:
 				k = l.computed(l.call(l.used(l.names["key"]), l.node(f.cond, in)))
 			case fEmbed:
-				k = l.computed(l.call(l.used(l.names["embed"])))
+				b.WriteString(in + l.spread(l.used(l.names["spread"]), v) + ",\n")
+				continue
 			case fDoc:
 				k = l.computed(l.call(l.used(l.names["doc"]), l.fieldName(f.key)))
 				if lit, ok := f.val.(gLit); ok {
@@ -641,7 +644,7 @@ var tsLang = lang{
 		"all": "all", "doc": "Doc", "let": "Let", "if": "If", "rawParam": "rawParam", "decl": "decl", "orElse": "orElse", "optional": "optional", "required": "required",
 		"markers": "markers", "usage": "usage", "patchKey": "patchKey", "patchStrategy": "patchStrategy", "sensitive": "sensitive", "defaultFrom": "default",
 		"add": "add", "sub": "sub", "mul": "mul", "div": "div", "neg": "neg", "gt": "gt", "ge": "ge", "lt": "lt", "le": "le", "matches": "matches", "notMatches": "notMatches", "len": "len", "at": "at", "listFor": "listFor", "listForKV": "listForKV", "objFor": "objFor", "objForKV": "objForKV", "thenFor": "thenFor", "thenForKV": "thenForKV", "onlyIf": "onlyIf", "letIn": "letIn",
-		"firstOf": "firstOf", "rest": "rest", "field": "field", "key": "key", "embed": "embed", "open": "open"},
+		"firstOf": "firstOf", "rest": "rest", "field": "field", "key": "key", "spread": "spread", "open": "open"},
 	computed: func(k string) string { return "[" + k + "]" },
 	types: withTypeOps(map[string]string{"string": "stringType", "int": "intType", "bool": "boolType", "number": "numberType",
 		"enum": "enumType"}, [6]string{"anyType", "objectType", "listType", "mapType", "oneOf", "closed"}, lowerFirst),
@@ -842,7 +845,7 @@ var pyLang = lang{
 		"all": "all_of", "doc": "Doc", "let": "Let", "if": "If", "rawParam": "raw_param", "decl": "decl", "orElse": "or_else", "optional": "optional", "required": "required",
 		"markers": "markers", "usage": "usage", "patchKey": "patch_key", "patchStrategy": "patch_strategy", "sensitive": "sensitive", "defaultFrom": "default",
 		"add": "add", "sub": "sub", "mul": "mul", "div": "div", "neg": "neg", "gt": "gt", "ge": "ge", "lt": "lt", "le": "le", "matches": "matches", "notMatches": "not_matches", "len": "len_", "at": "at", "listFor": "list_for", "listForKV": "list_for_kv", "objFor": "obj_for", "objForKV": "obj_for_kv", "thenFor": "then_for", "thenForKV": "then_for_kv", "onlyIf": "only_if", "letIn": "let_in",
-		"firstOf": "first_of", "rest": "rest", "field": "field", "key": "key", "embed": "embed", "open": "open_"},
+		"firstOf": "first_of", "rest": "rest", "field": "field", "key": "key", "spread": "spread", "open": "open_"},
 	computed: func(k string) string { return k },
 	types: withTypeOps(map[string]string{"string": "string_type", "int": "int_type", "bool": "bool_type", "number": "number_type",
 		"enum": "enum_type"}, [6]string{"any_type", "object_type", "list_type", "map_type", "one_of", "closed"}, pySnake),
@@ -1017,7 +1020,7 @@ var goLang = lang{
 		"or": "sdk.Or", "all": "sdk.All", "doc": "sdk.Doc", "let": "sdk.Let", "if": "sdk.If", "rawParam": "sdk.RawParam", "decl": "sdk.Decl", "orElse": "sdk.OrElse", "optional": "sdk.Optional",
 		"required": "sdk.Required", "markers": "sdk.Markers", "usage": "sdk.Usage", "patchKey": "sdk.PatchKey",
 		"patchStrategy": "sdk.PatchStrategy", "sensitive": "sdk.Sensitive", "defaultFrom": "DefaultFrom", "add": "sdk.Add", "sub": "sdk.Sub", "mul": "sdk.Mul", "div": "sdk.Div", "neg": "sdk.Neg", "gt": "sdk.Gt", "ge": "sdk.Ge", "lt": "sdk.Lt", "le": "sdk.Le", "matches": "sdk.Matches", "notMatches": "sdk.NotMatches", "len": "sdk.Len", "at": "sdk.At", "listFor": "sdk.ListFor", "listForKV": "sdk.ListForKV", "objFor": "sdk.ObjFor", "objForKV": "sdk.ObjForKV", "thenFor": "sdk.ThenFor", "thenForKV": "sdk.ThenForKV", "onlyIf": "sdk.OnlyIf", "letIn": "sdk.LetIn",
-		"firstOf": "sdk.FirstOf", "rest": "sdk.Rest", "field": "sdk.Field", "key": "sdk.Key", "embed": "sdk.Embed", "open": "sdk.Open"},
+		"firstOf": "sdk.FirstOf", "rest": "sdk.Rest", "field": "sdk.Field", "key": "sdk.Key", "spread": "sdk.Spread", "open": "sdk.Open"},
 	computed: func(k string) string { return k },
 	types: withTypeOps(map[string]string{"string": "sdk.StringType", "int": "sdk.IntType", "bool": "sdk.BoolType", "number": "sdk.NumberType",
 		"enum": "sdk.EnumType"}, [6]string{"sdk.AnyType", "sdk.ObjectType", "sdk.ListType", "sdk.MapType", "sdk.OneOf", "sdk.Closed"},

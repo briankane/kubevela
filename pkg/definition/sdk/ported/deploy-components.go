@@ -65,16 +65,16 @@ func DeployComponents() ([]byte, error) {
 			}},
 			{sdk.If(sdk.Eq(sdk.Len(missingComponents), 0)), sdk.Obj{
 				{"deploy", sdk.Obj{
-					{sdk.Embed(), sdk.ObjForKV(components.Get("$returns", "value"), func(name, comp sdk.Dyn) any {
+					sdk.Spread(sdk.ObjForKV(components.Get("$returns", "value"), func(name, comp sdk.Dyn) any {
 						return sdk.Obj{
-							{sdk.Embed(), sdk.ObjFor(sdk.P("components"), func(entry sdk.Dyn) any {
+							sdk.Spread(sdk.ObjFor(sdk.P("components"), func(entry sdk.Dyn) any {
 								return sdk.OnlyIf(sdk.Eq(entry.Get("name"), name), sdk.Obj{
 									{sdk.Key(sdk.Fmt("%v", name)), sdk.Obj{
 										{"placements", sdk.Call(sdk.MulticlusterGetPlacementsFromTopologyPolicies, sdk.MulticlusterGetPlacementsFromTopologyPoliciesParams{
 											Policies: sdk.As[[]string](entry.Get("policies")),
 										})},
 										{"apply", sdk.Obj{
-											{sdk.Embed(), sdk.ObjFor(placements.Get("$returns", "placements"), func(p_ sdk.Dyn) any {
+											sdk.Spread(sdk.ObjFor(placements.Get("$returns", "placements"), func(p_ sdk.Dyn) any {
 												return sdk.Obj{
 													{sdk.Key(sdk.Fmt("%v-%v", p_.Get("cluster"), p_.Get("namespace"))), sdk.Call(sdk.OamApplyComponent, sdk.OamApplyComponentParams{
 														Value:     sdk.As[map[string]any](comp),
@@ -82,13 +82,13 @@ func DeployComponents() ([]byte, error) {
 														Namespace: sdk.As[string](p_.Get("namespace")),
 													})},
 												}
-											})},
+											})),
 										}},
 									}},
 								})
-							})},
+							})),
 						}
-					})},
+					})),
 				}},
 			}},
 		},

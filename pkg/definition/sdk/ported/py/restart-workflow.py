@@ -1,7 +1,7 @@
 """restart-workflow, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import fmt
-from vela_definitions.define import (If, all_of, any_type, at, call, context, decl, def_, embed, field, gt, hidden,
-                                     len_, list_for, local, ne, only_if, param_of, param_refs, string_type)
+from vela_definitions.define import (If, all_of, any_type, at, call, context, decl, def_, field, gt, hidden, len_,
+                                     list_for, local, ne, only_if, param_of, param_refs, spread, string_type)
 from vela_definitions.roles import define_workflow_step
 from vela_definitions.kinds import job
 from vela_definitions.providers import BuiltinConditionalWait, BuiltinFail, BuiltinFailParams, KubeApply, KubeApplyParams
@@ -22,7 +22,7 @@ print(define_workflow_step(
 		# #Succeeded waits until the Job applied as job has a succeeded pod.
 		succeeded: {
 			job_: any_type,
-			embed(): all_of(BuiltinConditionalWait, {
+			**spread(all_of(BuiltinConditionalWait, {
 				If(job_["$returns"].value.status.is_set()): {
 					If(job_["$returns"].value.status.succeeded.is_set()): {
 						"$params": {
@@ -30,7 +30,7 @@ print(define_workflow_step(
 						},
 					},
 				},
-			}),
+			})),
 		},
 	},
 	description="Schedule the current Application's workflow to restart at a specific time, after a duration, or at recurring intervals",

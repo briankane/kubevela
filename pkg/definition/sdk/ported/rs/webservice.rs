@@ -111,7 +111,7 @@ pub fn webservice() -> String {
 					"metadata" => obj! {
 						"labels" => obj! {
 							If(p("labels").is_set()) => obj! {
-								embed() => p("labels"),
+								..p("labels"),
 							},
 							LABEL_APP_NAME => ctx().get("appName"),
 							LABEL_APP_COMPONENT => ctx().get("name"),
@@ -390,10 +390,10 @@ pub fn webservice() -> String {
 			},
 			// #ServiceProbe is the probe of a long-running container, which may name the host and scheme.
 			serviceProbe => obj! {
-				embed() => probeBase.clone(),
+				..probeBase.clone(),
 				Doc(optional("httpGet")) => usage("Instructions for assessing container health by executing an HTTP GET request. Either this attribute or the exec attribute or the tcpSocket attribute MUST be specified. This attribute is mutually exclusive with both the exec attribute and the tcpSocket attribute."),
 				optional("httpGet") => obj! {
-					embed() => httpGet.clone(),
+					..httpGet.clone(),
 					optional("host") => string_type(),
 					optional("scheme") => string_type().default("HTTP"),
 				},

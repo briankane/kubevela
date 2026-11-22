@@ -274,35 +274,35 @@ func Notification() ([]byte, error) {
 			}},
 			{"ding", sdk.Obj{
 				{sdk.If(sdk.P("dingding").IsSet()), sdk.Obj{
-					{sdk.Embed(), sdk.All(postJSONTo, sdk.Obj{
+					sdk.Spread(sdk.All(postJSONTo, sdk.Obj{
 						{url, sdk.P("dingding").Get("url")},
 						{request, sdk.Obj{
 							{"body", sdk.JSON.Marshal(sdk.P("dingding").Get("message"))},
 						}},
 						{opts, opts_},
-					})},
+					})),
 				}},
 			}},
 			{"lark", sdk.Obj{
 				{sdk.If(sdk.P("lark").IsSet()), sdk.Obj{
-					{sdk.Embed(), sdk.All(postJSONTo, sdk.Obj{
+					sdk.Spread(sdk.All(postJSONTo, sdk.Obj{
 						{url, sdk.P("lark").Get("url")},
 						{request, sdk.Obj{
 							{"body", sdk.JSON.Marshal(sdk.P("lark").Get("message"))},
 						}},
 						{opts, opts_},
-					})},
+					})),
 				}},
 			}},
 			{"slack", sdk.Obj{
 				{sdk.If(sdk.P("slack").IsSet()), sdk.Obj{
-					{sdk.Embed(), sdk.All(postJSONTo, sdk.Obj{
+					sdk.Spread(sdk.All(postJSONTo, sdk.Obj{
 						{url, sdk.P("slack").Get("url")},
 						{request, sdk.Obj{
 							{"body", sdk.JSON.Marshal(sdk.P("slack").Get("message"))},
 						}},
 						{opts, opts_},
-					})},
+					})),
 				}},
 			}},
 			{"email0", sdk.Obj{

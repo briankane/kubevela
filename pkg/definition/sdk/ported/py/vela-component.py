@@ -1,8 +1,8 @@
 """vela-component, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import fmt, string
-from vela_definitions.define import (Let, add, all_of, and_, any_type, at, bool_type, call, context, decl, def_, embed,
-                                     eq, field, first_of, gt, hidden, key, len_, list_for, list_for_kv, local, map_type,
-                                     ne, obj_for_kv, one_of, only_if, param_refs, source_schema, string_type)
+from vela_definitions.define import (Let, add, all_of, and_, any_type, at, bool_type, call, context, decl, def_, eq,
+                                     field, first_of, gt, hidden, key, len_, list_for, list_for_kv, local, map_type, ne,
+                                     obj_for_kv, one_of, only_if, param_refs, source_schema, spread, string_type)
 from vela_definitions.roles import define_source
 from vela_definitions.kinds import application
 from vela_definitions.stdlib import strings
@@ -33,7 +33,7 @@ print(define_source(
 		applicationKind: application({}),
 		# An Application by name and namespace, as kube.#Get takes it.
 		application_: {
-			embed(): applicationKind,
+			**spread(applicationKind),
 			name: string_type,
 			namespace: string_type,
 			"metadata": {
@@ -111,14 +111,14 @@ print(define_source(
 			# Keyed by type, so where a component carries two traits of one type the first wins:
 			# the guard emits an entry only at the first index of its type.
 			"traits": {
-				embed(): obj_for_kv(traits, lambda i, t_: only_if(eq(first_of(list_for_kv(traits, lambda j, u: only_if(eq(u.type, t_.type), j))), i), {
+				**spread(obj_for_kv(traits, lambda i, t_: only_if(eq(first_of(list_for_kv(traits, lambda j, u: only_if(eq(u.type, t_.type), j))), i), {
 						key(fmt("{}", t_.type)): {
 							"healthy": t_.healthy,
 							"pending": one_of(False).default(t_.pending),
 							"message": one_of("").default(t_.message),
 							"details": one_of({}).default(t_.details),
 						},
-					})),
+					}))),
 			},
 		},
 	},

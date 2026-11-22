@@ -1,5 +1,5 @@
 // storage, generated from its CUE by structured.GenerateSDK.
-import { add, all, anyType, at, boolType, context, decl, def, Doc, embed, eq, fmt, If, intType, key, Let, listFor, listForKV, listType, local, mapType, markers, not, objectType, objFor, oneOf, onlyIf, optional, orElse, paramOf, paramRefs, patchKey, patchStrategy, rest, stringType, thenFor, traitSchema } from "../../ts/typed";
+import { add, all, anyType, at, boolType, context, decl, def, Doc, eq, fmt, If, intType, key, Let, listFor, listForKV, listType, local, mapType, markers, not, objectType, objFor, oneOf, onlyIf, optional, orElse, paramOf, paramRefs, patchKey, patchStrategy, rest, spread, stringType, thenFor, traitSchema } from "../../ts/typed";
 import { defineTrait } from "../../ts/roles";
 import { configMap, persistentVolumeClaim, secret } from "../../ts/kinds";
 import { list } from "../../ts/stdlib";
@@ -311,7 +311,7 @@ console.log(defineTrait({
 		},
 	},
 	outputs: {
-		[embed()]: objFor(pvcs, (v_) => onlyIf(eq(v_.mountOnly, false), {
+		...spread(objFor(pvcs, (v_) => onlyIf(eq(v_.mountOnly, false), {
 				[key(fmt`pvc-${v_.name}`)]: {
 					resource: persistentVolumeClaim({
 						metadata: {
@@ -320,7 +320,7 @@ console.log(defineTrait({
 						spec: {
 							accessModes: v_.accessModes,
 							volumeMode: v_.volumeMode,
-							[embed()]: objFor([
+							...spread(objFor([
 								"volumeName",
 								"storageClassName",
 								"dataSourceRef",
@@ -328,7 +328,7 @@ console.log(defineTrait({
 								"selector",
 							], (k) => onlyIf(at(v_, k).isSet(), {
 									[key(k)]: at(v_, k),
-								})),
+								}))),
 							resources: {
 								requests: {
 									storage: orElse(v_.resources.requests.storage, "8Gi"),
@@ -344,8 +344,8 @@ console.log(defineTrait({
 						},
 					}),
 				},
-			})),
-		[embed()]: objFor(configMaps, (v_) => onlyIf(eq(v_.mountOnly, false), {
+			}))),
+		...spread(objFor(configMaps, (v_) => onlyIf(eq(v_.mountOnly, false), {
 				[key(fmt`configmap-${v_.name}`)]: {
 					resource: configMap({
 						metadata: {
@@ -356,21 +356,21 @@ console.log(defineTrait({
 						},
 					}),
 				},
-			})),
-		[embed()]: objFor(secrets, (v_) => onlyIf(eq(v_.mountOnly, false), {
+			}))),
+		...spread(objFor(secrets, (v_) => onlyIf(eq(v_.mountOnly, false), {
 				[key(fmt`secret-${v_.name}`)]: {
 					resource: secret({
 						metadata: {
 							name: v_.name,
 						},
-						[embed()]: objFor([
+						...spread(objFor([
 							"data",
 							"stringData",
 						], (k) => onlyIf(at(v_, k).isSet(), {
 								[key(k)]: at(v_, k),
-							})),
+							}))),
 					}),
 				},
-			})),
+			}))),
 	},
 }));

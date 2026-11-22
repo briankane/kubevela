@@ -1,5 +1,5 @@
 // collect-service-endpoints, generated from its CUE by structured.GenerateSDK.
-import { all, anyType, at, call, context, decl, embed, eq, field, fmt, gt, hidden, If, len, listFor, listType, local, not, oneOf, onlyIf, or, paramRefs, t } from "../../ts/typed";
+import { all, anyType, at, call, context, decl, eq, field, fmt, gt, hidden, If, len, listFor, listType, local, not, oneOf, onlyIf, or, paramRefs, spread, t } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
 import { strconv } from "../../ts/stdlib";
 import { builtin, query } from "../../ts/providers";
@@ -62,7 +62,7 @@ console.log(defineWorkflowStep({
 			endpoints: oneOf(listType(anyType)).default([]),
 			[If(p.outer.isSet())]: {
 				tmps: listFor(eps, (ep) => ({
-						[embed()]: ep,
+						...spread(ep),
 						[If(ep.endpoint.inner.isUnset())]: {
 							outer: true,
 						},

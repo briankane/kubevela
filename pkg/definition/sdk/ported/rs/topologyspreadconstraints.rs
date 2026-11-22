@@ -59,7 +59,7 @@ pub fn topologyspreadconstraints() -> String {
 								"topologyKey" => v.get("topologyKey"),
 								"whenUnsatisfiable" => v.get("whenUnsatisfiable"),
 								"labelSelector" => v.get("labelSelector"),
-								embed() => obj_for(arr![
+								..obj_for(arr![
 									"nodeAffinityPolicy",
 									"nodeTaintsPolicy",
 									"minDomains",

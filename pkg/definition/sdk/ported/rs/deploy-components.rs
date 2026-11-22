@@ -42,15 +42,15 @@ pub fn deploy_components() -> String {
 			},
 			If(eq(len(missingComponents.clone()), 0)) => obj! {
 				"deploy" => obj! {
-					embed() => obj_for_kv(components.get(["$returns", "value"]), |name, comp| obj! {
-							embed() => obj_for(p("components"), |entry| only_if(eq(entry.get("name"), name.clone()), obj! {
+					..obj_for_kv(components.get(["$returns", "value"]), |name, comp| obj! {
+							..obj_for(p("components"), |entry| only_if(eq(entry.get("name"), name.clone()), obj! {
 									key(fmt!("{}", name.clone())) => obj! {
 										"placements" => call(MULTICLUSTER_GET_PLACEMENTS_FROM_TOPOLOGY_POLICIES, MulticlusterGetPlacementsFromTopologyPoliciesParams {
 											policies: entry.get("policies").into(),
 											..Default::default()
 										}),
 										"apply" => obj! {
-											embed() => obj_for(placements.get(["$returns", "placements"]), |p_| obj! {
+											..obj_for(placements.get(["$returns", "placements"]), |p_| obj! {
 													key(fmt!("{}-{}", p_.get("cluster"), p_.get("namespace"))) => call(OAM_APPLY_COMPONENT, OamApplyComponentParams {
 														value: comp.clone().into(),
 														cluster: p_.get("cluster").into(),

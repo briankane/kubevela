@@ -1,8 +1,8 @@
 """vela-app, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import fmt, string
-from vela_definitions.define import (If, Let, all_of, and_, any_type, bool_type, call, context, decl, def_, embed, eq,
-                                     field, first_of, gt, hidden, key, len_, list_for, list_type, local, map_type, ne,
-                                     not_, obj_for, one_of, only_if, optional, param_refs, source_schema, string_type)
+from vela_definitions.define import (If, Let, all_of, and_, any_type, bool_type, call, context, decl, def_, eq, field,
+                                     first_of, gt, hidden, key, len_, list_for, list_type, local, map_type, ne, not_,
+                                     obj_for, one_of, only_if, optional, param_refs, source_schema, spread, string_type)
 from vela_definitions.roles import define_source
 from vela_definitions.kinds import application
 from vela_definitions.source import KubeGet, KubeGetParams
@@ -31,7 +31,7 @@ print(define_source(
 		applicationKind: application({}),
 		# An Application by name and namespace, as kube.#Get takes it.
 		application_: {
-			embed(): applicationKind,
+			**spread(applicationKind),
 			name: string_type,
 			namespace: string_type,
 			"metadata": {
@@ -103,14 +103,14 @@ print(define_source(
 				"namespace": one_of("").default(s.namespace),
 			}),
 		names: list_for({
-			embed(): obj_for(placed, lambda p_: {
+			**spread(obj_for(placed, lambda p_: {
 					key(fmt("{}", p_.name)): p_.name,
-				}),
+				})),
 		}, lambda n: n),
 		clusters: list_for({
-			embed(): obj_for(placed, lambda p_: {
+			**spread(obj_for(placed, lambda p_: {
 					key(fmt("{}", p_.cluster)): p_.cluster,
-				}),
+				})),
 		}, lambda c: c),
 		"output": {
 			"name": p.name,
@@ -133,20 +133,20 @@ print(define_source(
 			"components": names,
 			"clusters": clusters,
 			"services": {
-				embed(): obj_for(names, lambda n: {
+				**spread(obj_for(names, lambda n: {
 						key(fmt("{}", n)): {
 							"healthy": eq(len_(list_for(placed, lambda p_: only_if(eq(p_.name, n), only_if(not_(p_.healthy), p_)))), 0),
 							"clusters": {
-								embed(): obj_for(placed, lambda p_: only_if(eq(p_.name, n), {
+								**spread(obj_for(placed, lambda p_: only_if(eq(p_.name, n), {
 										key(fmt("{}", p_.cluster)): {
 											"healthy": p_.healthy,
 											"message": p_.message,
 											"namespace": p_.namespace,
 										},
-									})),
+									}))),
 							},
 						},
-					}),
+					})),
 			},
 		},
 	},

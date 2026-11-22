@@ -1,5 +1,5 @@
 // export-service, generated from its CUE by structured.GenerateSDK.
-import { all, call, context, decl, embed, fmt, If, key, listType, local, objFor, paramRefs, stringType, t } from "../../ts/typed";
+import { all, call, context, decl, fmt, If, key, listType, local, objFor, paramRefs, spread, stringType, t } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
 import { endpoints, service } from "../../ts/kinds";
 import { kube, op } from "../../ts/providers";
@@ -76,14 +76,14 @@ console.log(defineWorkflowStep({
 			},
 		}),
 		apply: {
-			[embed()]: objFor(getPlacements.placements, (p_) => ({
-					[embed()]: objFor(objects, (o) => ({
+			...spread(objFor(getPlacements.placements, (p_) => ({
+					...spread(objFor(objects, (o) => ({
 							[key(fmt`${p_.cluster}-${o.kind}`)]: call(kube.Apply, {
 								value: o,
 								cluster: p_.cluster,
 							}),
-						})),
-				})),
+						}))),
+				}))),
 		},
 	},
 }));

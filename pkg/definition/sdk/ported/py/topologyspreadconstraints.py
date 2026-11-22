@@ -1,7 +1,7 @@
 """topologyspreadconstraints, generated from its CUE by structured.GenerateSDK."""
-from vela_definitions.define import (Doc, Let, all_of, at, context, decl, def_, embed, int_type, key, list_for,
-                                     list_type, local, map_type, obj_for, one_of, only_if, optional, param_of,
-                                     param_refs, string_type, trait_schema, usage)
+from vela_definitions.define import (Doc, Let, all_of, at, context, decl, def_, int_type, key, list_for, list_type,
+                                     local, map_type, obj_for, one_of, only_if, optional, param_of, param_refs, spread,
+                                     string_type, trait_schema, usage)
 from vela_definitions.roles import define_trait
 
 p = param_refs()
@@ -63,14 +63,14 @@ print(define_trait(
 							"topologyKey": v.topologyKey,
 							"whenUnsatisfiable": v.whenUnsatisfiable,
 							"labelSelector": v.labelSelector,
-							embed(): obj_for([
+							**spread(obj_for([
 								"nodeAffinityPolicy",
 								"nodeTaintsPolicy",
 								"minDomains",
 								"matchLabelKeys",
 							], lambda k: only_if(at(v, k).is_set(), {
 									key(k): at(v, k),
-								})),
+								}))),
 						}),
 				},
 			},

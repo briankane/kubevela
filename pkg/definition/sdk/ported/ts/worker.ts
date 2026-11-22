@@ -1,5 +1,5 @@
 // worker, generated from its CUE by structured.GenerateSDK.
-import { and, context, decl, def, Doc, embed, eq, fmt, ge, hidden, If, intType, labelAppComponent, labelAppName, Let, listFor, listForKV, listType, local, lt, objForKV, oneOf, onlyIf, optional, orElse, paramOf, paramRefs, stringType, t, usage } from "../../ts/typed";
+import { and, context, decl, def, Doc, eq, fmt, ge, hidden, If, intType, labelAppComponent, labelAppName, Let, listFor, listForKV, listType, local, lt, objForKV, oneOf, onlyIf, optional, orElse, paramOf, paramRefs, spread, stringType, t, usage } from "../../ts/typed";
 import { defineComponent } from "../../ts/roles";
 import { deployment } from "../../ts/kinds";
 
@@ -133,10 +133,10 @@ console.log(defineComponent({
 				}))),
 		],
 		[Let("deDupVolumesArray")]: listFor(listForKV(volumesList, (i, vi) => ({
-				[embed()]: objForKV(volumesList, (j, vj) => onlyIf(and(lt(j, i), eq(vi.name, vj.name)), {
+				...spread(objForKV(volumesList, (j, vj) => onlyIf(and(lt(j, i), eq(vi.name, vj.name)), {
 						[ignore]: true,
-					})),
-				[embed()]: vi,
+					}))),
+				...spread(vi),
 			})), (val) => onlyIf(val._ignore.isUnset(), val)),
 	},
 	description: "Describes long-running, scalable, containerized services that running at backend. They do NOT have network endpoint to receive external network traffic.",

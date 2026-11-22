@@ -59,21 +59,21 @@ fun applyTerraformConfig(): String = defineWorkflowStep(
 					"deleteResource" to p("deleteResource"),
 					"variable" to p("variable"),
 					"forceDelete" to p("forceDelete"),
-					embed() to objFor(arr(
+					spread(objFor(arr(
 						"path",
 						"remote",
 						"hcl",
 					), { f -> onlyIf(at(p("source"), f).isSet(), obj(
 							key(f) to at(p("source"), f),
-						)) }),
-					embed() to objFor(arr(
+						)) })),
+					spread(objFor(arr(
 						"providerRef",
 						"jobEnv",
 						"writeConnectionSecretToRef",
 						"region",
 					), { f -> onlyIf(field(at(params, f), "value").isSet(), obj(
 							key(f) to field(at(params, f), "value"),
-						)) }),
+						)) })),
 				),
 			)),
 		)),

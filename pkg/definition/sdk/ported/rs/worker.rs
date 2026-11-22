@@ -130,10 +130,10 @@ pub fn worker() -> String {
 					})),
 			],
 			Let("deDupVolumesArray") => list_for(list_for_kv(volumesList.clone(), |i, vi| obj! {
-					embed() => obj_for_kv(volumesList.clone(), |j, vj| only_if(and(lt(j.clone(), i.clone()), eq(vi.get("name"), vj.get("name"))), obj! {
+					..obj_for_kv(volumesList.clone(), |j, vj| only_if(and(lt(j.clone(), i.clone()), eq(vi.get("name"), vj.get("name"))), obj! {
 							ignore => true,
 						})),
-					embed() => vi.clone(),
+					..vi.clone(),
 				}), |val| only_if(val.get("_ignore").is_unset(), val.clone())),
 		},
 		description: "Describes long-running, scalable, containerized services that running at backend. They do NOT have network endpoint to receive external network traffic.".into(),

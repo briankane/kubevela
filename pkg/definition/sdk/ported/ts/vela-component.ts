@@ -1,5 +1,5 @@
 // vela-component, generated from its CUE by structured.GenerateSDK.
-import { add, all, and, anyType, at, boolType, call, context, decl, def, embed, eq, field, firstOf, fmt, gt, hidden, key, len, Let, listFor, listForKV, local, mapType, ne, objForKV, oneOf, onlyIf, paramRefs, sourceSchema, stringType, t } from "../../ts/typed";
+import { add, all, and, anyType, at, boolType, call, context, decl, def, eq, field, firstOf, fmt, gt, hidden, key, len, Let, listFor, listForKV, local, mapType, ne, objForKV, oneOf, onlyIf, paramRefs, sourceSchema, spread, stringType, t } from "../../ts/typed";
 import { defineSource } from "../../ts/roles";
 import { application } from "../../ts/kinds";
 import { strings } from "../../ts/stdlib";
@@ -30,7 +30,7 @@ console.log(defineSource({
 		[applicationKind]: application({}),
 		// An Application by name and namespace, as kube.#Get takes it.
 		[application_]: {
-			[embed()]: applicationKind,
+			...spread(applicationKind),
 			[name]: stringType,
 			[namespace]: stringType,
 			metadata: {
@@ -108,14 +108,14 @@ console.log(defineSource({
 			// Keyed by type, so where a component carries two traits of one type the first wins:
 			// the guard emits an entry only at the first index of its type.
 			traits: {
-				[embed()]: objForKV(traits, (i, t_) => onlyIf(eq(firstOf(listForKV(traits, (j, u) => onlyIf(eq(u.type, t_.type), j))), i), {
+				...spread(objForKV(traits, (i, t_) => onlyIf(eq(firstOf(listForKV(traits, (j, u) => onlyIf(eq(u.type, t_.type), j))), i), {
 						[key(fmt`${t_.type}`)]: {
 							healthy: t_.healthy,
 							pending: oneOf(false).default(t_.pending),
 							message: oneOf("").default(t_.message),
 							details: oneOf({}).default(t_.details),
 						},
-					})),
+					}))),
 			},
 		},
 	},

@@ -1,5 +1,5 @@
 // daemon, generated from its CUE by structured.GenerateSDK.
-import { add, all, and, anyType, at, boolType, componentSchema, context, decl, def, Doc, embed, enumType, eq, fmt, ge, hidden, If, intType, key, labelAppComponent, labelAppComponentRevision, labelAppName, len, Let, listFor, listForKV, listType, local, lt, mapType, ne, oneOf, onlyIf, optional, orElse, paramOf, paramRefs, paramsSchema, patchKey, stringType, t, thenFor, usage } from "../../ts/typed";
+import { add, all, and, anyType, at, boolType, componentSchema, context, decl, def, Doc, enumType, eq, fmt, ge, hidden, If, intType, key, labelAppComponent, labelAppComponentRevision, labelAppName, len, Let, listFor, listForKV, listType, local, lt, mapType, ne, oneOf, onlyIf, optional, orElse, paramOf, paramRefs, paramsSchema, patchKey, spread, stringType, t, thenFor, usage } from "../../ts/typed";
 import { defineComponent } from "../../ts/roles";
 import { service } from "../../ts/kinds";
 import { strconv } from "../../ts/stdlib";
@@ -111,7 +111,7 @@ console.log(defineComponent({
 				metadata: {
 					labels: {
 						[If(p.labels.isSet())]: {
-							[embed()]: p.labels,
+							...spread(p.labels),
 						},
 						[labelAppName]: ctx.appName,
 						[labelAppComponent]: ctx.name,
@@ -316,10 +316,10 @@ console.log(defineComponent({
 		},
 		// #ServiceProbe is the probe of a long-running container, which may name the host and scheme.
 		[serviceProbe]: {
-			[embed()]: probeBase,
+			...spread(probeBase),
 			[Doc(optional("httpGet"))]: usage("Instructions for assessing container health by executing an HTTP GET request. Either this attribute or the exec attribute or the tcpSocket attribute MUST be specified. This attribute is mutually exclusive with both the exec attribute and the tcpSocket attribute."),
 			[optional("httpGet")]: {
-				[embed()]: httpGet,
+				...spread(httpGet),
 				[optional("host")]: stringType,
 				[optional("scheme")]: stringType.default("HTTP"),
 			},

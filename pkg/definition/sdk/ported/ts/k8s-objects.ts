@@ -1,5 +1,5 @@
 // k8s-objects, generated from its CUE by structured.GenerateSDK.
-import { all, at, componentSchema, context, decl, embed, fmt, gt, If, key, len, Let, listType, local, objForKV, onlyIf, open, paramOf, paramRefs } from "../../ts/typed";
+import { all, at, componentSchema, context, decl, fmt, gt, If, key, len, Let, listType, local, objForKV, onlyIf, open, paramOf, paramRefs, spread } from "../../ts/typed";
 import { defineComponent } from "../../ts/roles";
 
 const p = paramRefs();
@@ -21,17 +21,17 @@ console.log(defineComponent({
 				resource: open({
 					[If(p.objects.isSet())]: {
 						[If(gt(len(p.objects), 0))]: {
-							[embed()]: at(p.objects, 0),
+							...spread(at(p.objects, 0)),
 						},
 					},
 				}),
 			},
 			outputs: {
-				[embed()]: onlyIf(p.objects.isSet(), objForKV(p.objects, (i, v) => onlyIf(gt(i, 0), {
+				...spread(onlyIf(p.objects.isSet(), objForKV(p.objects, (i, v) => onlyIf(gt(i, 0), {
 						[key(fmt`objects-${i}`)]: {
 							resource: v,
 						},
-					}))),
+					})))),
 			},
 		}),
 	},

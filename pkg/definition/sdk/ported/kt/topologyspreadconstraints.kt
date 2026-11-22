@@ -61,14 +61,14 @@ fun topologyspreadconstraints(): String = defineTrait(
 							"topologyKey" to v_["topologyKey"],
 							"whenUnsatisfiable" to v_["whenUnsatisfiable"],
 							"labelSelector" to v_["labelSelector"],
-							embed() to objFor(arr(
+							spread(objFor(arr(
 								"nodeAffinityPolicy",
 								"nodeTaintsPolicy",
 								"minDomains",
 								"matchLabelKeys",
 							), { k -> onlyIf(at(v_, k).isSet(), obj(
 									key(k) to at(v_, k),
-								)) }),
+								)) })),
 						) }),
 				),
 			),
