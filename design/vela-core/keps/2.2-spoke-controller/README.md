@@ -84,7 +84,8 @@ No KubeVela component writes to the hub from a spoke. The hub reads `Component.s
 3. Verify: spec.revision >= status.observedRevision
 4. If spec.delete (tombstone): garbage-collect everything tracked, release the finalizer, stop
 5. Read the payload, check its digest against spec.payload.sha256, decode
-6. Check every decoded resource against spec.resources (identity and sha256)
+6. Check every decoded resource against spec.resources (identity and sha256), and that none names a cluster
+   (`app.oam.dev/cluster`): a Component's resources apply only where it is delivered
 7. Apply through the ResourceKeeper, honouring spec.apply
 8. Garbage-collect resources tracked by earlier revisions and absent from this one
 9. Evaluate health from spec.health against live resources

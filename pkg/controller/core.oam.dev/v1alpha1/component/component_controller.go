@@ -37,6 +37,7 @@ import (
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/pkg/componentdispatch"
+	"github.com/oam-dev/kubevela/pkg/oam"
 	"github.com/oam-dev/kubevela/pkg/resourcekeeper"
 	"github.com/oam-dev/kubevela/pkg/resourcetracker"
 )
@@ -243,6 +244,14 @@ func (r *Reconciler) payload(ctx context.Context, comp *v1alpha1.Component) ([]*
 	}
 	if err := componentdispatch.CheckIndex(objs, comp.Spec.Resources); err != nil {
 		return nil, refuse(ReasonPayloadMismatch, err)
+	}
+	// The keeper routes a resource by its cluster label; a Component's resources are applied
+	// only in the cluster it is delivered to.
+	for _, obj := range objs {
+		if cluster := oam.GetCluster(obj); cluster != "" {
+			return nil, refuse(ReasonPayloadMismatch, fmt.Errorf("%s %s/%s names cluster %q: a Component's resources apply only where it is delivered",
+				obj.GetKind(), obj.GetNamespace(), obj.GetName(), cluster))
+		}
 	}
 	return objs, nil
 }
