@@ -299,10 +299,10 @@ func genOf(e ast.Expr) (*genType, error) {
 					t.open = true
 					continue
 				}
-				ms, err := markersOf(el)
-				if err != nil {
-					return nil, err
-				}
+				// A type is read from a package's CUE as well as the schema's,
+				// and a package's comments are its author's: an unknown marker
+				// there is prose.
+				ms := knownMarkers(el)
 				if hasMarker(ms, "internal") {
 					continue
 				}
@@ -489,6 +489,56 @@ func GenerateTS() (string, error) {
 	return b.String(), nil
 }
 
+// unknownRefs makes t's references to types the package does not declare
+// unknown.
+func unknownRefs(t *genType, types map[string]*genType) {
+	if t == nil {
+		return
+	}
+	if t.kind == "ref" && types[t.ref] == nil {
+		t.kind, t.ref = "any", ""
+	}
+	unknownRefs(t.elem, types)
+	for _, f := range t.fields {
+		unknownRefs(f.typ, types)
+	}
+}
+
+// refsOf are the names of types, among types, that ts name directly or
+// through each other, sorted.
+func refsOf(ts []*genType, types map[string]*genType) []string {
+	found := map[string]bool{}
+	var walk func(t *genType)
+	walk = func(t *genType) {
+		if t == nil {
+			return
+		}
+		if r, ok := types[t.ref]; ok && t.kind == "ref" && !found[t.ref] {
+			found[t.ref] = true
+			walk(r)
+		}
+		walk(t.elem)
+		for _, f := range t.fields {
+			walk(f.typ)
+		}
+		for _, e := range t.embeds {
+			if r, ok := types[e]; ok && !found[e] {
+				found[e] = true
+				walk(r)
+			}
+		}
+	}
+	for _, t := range ts {
+		walk(t)
+	}
+	out := make([]string, 0, len(found))
+	for n := range found {
+		out = append(out, n)
+	}
+	sort.Strings(out)
+	return out
+}
+
 // GenerateTSProviders writes the actions of provider packages, keyed by
 // import path, as typed TypeScript: each action's $params and $returns, and
 // a value a step passes to task().
@@ -509,6 +559,20 @@ func GenerateTSProviders(pkgs map[string]string) (string, error) {
 		}
 		ns := path[strings.LastIndex(path, "/")+1:]
 		var actions []string
+		// The package's other definitions, which an action's types may name.
+		types := map[string]*genType{}
+		for _, d := range f.Decls {
+			if fd, ok := d.(*ast.Field); ok && isDefinition(fd.Label) {
+				if s, ok := fd.Value.(*ast.StructLit); !ok || !hasField(s, "#do") {
+					if t, err := genOf(fd.Value); err == nil {
+						types[strings.TrimPrefix(labelName(fd.Label), "#")] = t
+					}
+				}
+			}
+		}
+		var used []*genType
+		// CUE unifies a definition declared twice; it is bound once.
+		seen := map[string]bool{}
 		for _, d := range f.Decls {
 			fd, ok := d.(*ast.Field)
 			if !ok || !isDefinition(fd.Label) {
@@ -519,6 +583,10 @@ func GenerateTSProviders(pkgs map[string]string) (string, error) {
 				continue
 			}
 			name := strings.TrimPrefix(labelName(fd.Label), "#")
+			if seen[name] {
+				continue
+			}
+			seen[name] = true
 			params, returns := "Record<string, never>", "Record<string, never>"
 			for _, el := range s.Elts {
 				f, ok := el.(*ast.Field)
@@ -529,11 +597,14 @@ func GenerateTSProviders(pkgs map[string]string) (string, error) {
 				if err != nil {
 					return "", fmt.Errorf("%s.%s: %w", path, name, err)
 				}
+				unknownRefs(t, types)
 				switch labelName(f.Label) {
 				case "$params":
 					params = tsExprType(t)
+					used = append(used, t)
 				case "$returns":
 					returns = tsExprType(t)
+					used = append(used, t)
 				}
 			}
 			doc := docText(fd)
@@ -545,7 +616,11 @@ func GenerateTSProviders(pkgs map[string]string) (string, error) {
 		if len(actions) == 0 {
 			continue
 		}
-		fmt.Fprintf(&b, "\nexport namespace %s {\n%s}\n", ns, strings.Join(actions, ""))
+		var decls []string
+		for _, name := range refsOf(used, types) {
+			decls = append(decls, fmt.Sprintf("  export type %s = %s;\n", name, tsExprType(types[name])))
+		}
+		fmt.Fprintf(&b, "\nexport namespace %s {\n%s%s}\n", ns, strings.Join(decls, ""), strings.Join(actions, ""))
 	}
 	return b.String(), nil
 }

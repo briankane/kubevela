@@ -18,45 +18,63 @@ package sdk_test
 
 import (
 	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 
-	"github.com/kubevela/workflow/pkg/providers/builtin"
-	"github.com/kubevela/workflow/pkg/providers/kube"
+	cuexruntime "github.com/kubevela/pkg/cue/cuex/runtime"
 	"github.com/stretchr/testify/require"
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 
+	velacuex "github.com/oam-dev/kubevela/pkg/cue/cuex"
 	"github.com/oam-dev/kubevela/pkg/definition/structured"
+	"github.com/oam-dev/kubevela/pkg/workflow/providers"
 )
+
+// templates are the CUE of a compiler's packages, by import path: each
+// compiler has its own, and vela/kube differs between them.
+func templates(pkgs []cuexruntime.Package) map[string]string {
+	out := map[string]string{}
+	for _, p := range pkgs {
+		out[p.GetPath()] = strings.Join(p.GetTemplates(), "\n")
+	}
+	return out
+}
 
 // The SDKs are what the schema generates; UPDATE=1 regenerates them.
 func TestGeneratedSDKs(t *testing.T) {
+	// Steps render with the workflow compiler's packages, sources with the
+	// source compiler's, and the other roles with the workload compiler's.
+	workflow := templates(providers.WorkflowPackages())
+	files := map[string]string{}
+	for name, pkgs := range map[string][]cuexruntime.Package{"workload": velacuex.WorkloadPackages(), "source": velacuex.SourcePackages()} {
+		tpl := templates(pkgs)
+		ts, err := structured.GenerateTSProviders(tpl)
+		require.NoError(t, err)
+		goSrc, err := structured.GenerateGoProviders(name, tpl)
+		require.NoError(t, err)
+		py, err := structured.GeneratePyProviders(tpl)
+		require.NoError(t, err)
+		files["ts/"+name+".ts"], files[name+"/providers_gen.go"], files["python/vela_definitions/"+name+".py"] = ts, goSrc, py
+	}
 	goSrc, err := structured.GenerateGo("sdk")
 	require.NoError(t, err)
 	tsSrc, err := structured.GenerateTS()
 	require.NoError(t, err)
 	kubeSrc, err := structured.GenerateTSKube(appsv1.Deployment{}, corev1.Service{})
 	require.NoError(t, err)
-	providerSrc, err := structured.GenerateTSProviders(map[string]string{
-		"vela/kube":    kube.GetTemplate(),
-		"vela/builtin": builtin.GetTemplate(),
-	})
+	providerSrc, err := structured.GenerateTSProviders(workflow)
 	require.NoError(t, err)
 	goKube, err := structured.GenerateGoKube("sdk", appsv1.Deployment{}, corev1.Service{})
 	require.NoError(t, err)
-	goProviders, err := structured.GenerateGoProviders("sdk", map[string]string{
-		"vela/kube":    kube.GetTemplate(),
-		"vela/builtin": builtin.GetTemplate(),
-	})
+	goProviders, err := structured.GenerateGoProviders("sdk", workflow)
 	require.NoError(t, err)
 	pySchema, err := structured.GeneratePython()
 	require.NoError(t, err)
 	pyKube, err := structured.GeneratePyKube(appsv1.Deployment{}, corev1.Service{})
 	require.NoError(t, err)
-	pyProviders, err := structured.GeneratePyProviders(map[string]string{
-		"vela/kube":    kube.GetTemplate(),
-		"vela/builtin": builtin.GetTemplate(),
-	})
+	pyProviders, err := structured.GeneratePyProviders(workflow)
 	require.NoError(t, err)
 	for file, want := range map[string]string{
 		"python/vela_definitions/schema.py": pySchema, "python/vela_definitions/k8s.py": pyKube,
@@ -64,7 +82,11 @@ func TestGeneratedSDKs(t *testing.T) {
 		"types_gen.go":                         goSrc, "kube_gen.go": goKube, "providers_gen.go": goProviders,
 		"ts/types.ts": tsSrc, "ts/k8s.ts": kubeSrc, "ts/providers.ts": providerSrc,
 	} {
+		files[file] = want
+	}
+	for file, want := range files {
 		if os.Getenv("UPDATE") != "" {
+			require.NoError(t, os.MkdirAll(filepath.Dir(file), 0o750))
 			require.NoError(t, os.WriteFile(file, []byte(want), 0o600))
 			continue
 		}

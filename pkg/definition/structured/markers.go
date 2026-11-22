@@ -80,6 +80,20 @@ func markersOf(n ast.Node) ([]marker, error) {
 	return out, nil
 }
 
+// knownMarkers are n's markers, skipping any this schema does not define.
+func knownMarkers(n ast.Node) []marker {
+	var out []marker
+	for _, cg := range ast.Comments(n) {
+		for _, c := range cg.List {
+			t := strings.TrimSpace(strings.TrimPrefix(c.Text, "//"))
+			if k, v, _ := strings.Cut(strings.TrimPrefix(t, "+"), "="); strings.HasPrefix(t, "+") && markerKeys[k] {
+				out = append(out, marker{key: k, value: v})
+			}
+		}
+	}
+	return out
+}
+
 // roleContext is the context surface a role's template reads.
 func roleContext(role string) (string, error) {
 	defs, err := schemaDefs()

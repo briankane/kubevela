@@ -197,6 +197,8 @@ func GeneratePyProviders(pkgs map[string]string) (string, error) {
 			return "", err
 		}
 		ns := exported(path[strings.LastIndex(path, "/")+1:])
+		// CUE unifies a definition declared twice; it is bound once.
+		seen := map[string]bool{}
 		for _, d := range f.Decls {
 			fd, ok := d.(*ast.Field)
 			if !ok || !isDefinition(fd.Label) {
@@ -207,6 +209,10 @@ func GeneratePyProviders(pkgs map[string]string) (string, error) {
 				continue
 			}
 			name := ns + strings.TrimPrefix(labelName(fd.Label), "#")
+			if seen[name] {
+				continue
+			}
+			seen[name] = true
 			pt, rt := &genType{kind: "struct"}, &genType{kind: "struct"}
 			for _, el := range s.Elts {
 				ef, ok := el.(*ast.Field)
