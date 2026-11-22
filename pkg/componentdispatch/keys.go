@@ -219,6 +219,11 @@ func RetireSigningKey(ctx context.Context, cli client.Client, namespace, keyID s
 	})
 }
 
+// ActiveKeyID is the ID of the key the signing keys Secret signs with.
+func ActiveKeyID(secret *corev1.Secret) string {
+	return string(secret.Data[activeKey])
+}
+
 // addActiveKey adds a new key to the signing keys Secret and makes it the active one, from now.
 func addActiveKey(secret *corev1.Secret) error {
 	id, priv, err := newKey()
