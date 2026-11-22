@@ -24,6 +24,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -295,6 +296,50 @@ func pyDocs(t *testing.T, out map[string][]byte) {
 
 // A port is SDK code only: a definition holding what no SDK can say is an
 // error naming it, never CUE passed through.
+// cueSpellings are what only CUE writes: bottom, a comprehension or document
+// key, a raw CUE value or type, a #"..." literal, a package definition by
+// name, and interpolation.
+var cueSpellings = regexp.MustCompile(`_\|_|"\$(if|for|list|let|key|embed) |"\$(cue|and|open|rest)"|\b(sdk\.)?[Rr]aw(Param|_param)?\(|(^|[^\w.])(sdk\.)?[Cc]ue(Type|_type)?\(|#"|"[a-z]+\.#[A-Z]|\\\(`)
+
+// cueIn is each line of the ports under dir that spells CUE, as file:line.
+func cueIn(t *testing.T, dir string) []string {
+	var found []string
+	err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() && d.Name() == "target" {
+			return filepath.SkipDir
+		}
+		switch filepath.Ext(path) {
+		case ".go", ".ts", ".py", ".kt", ".rs":
+		default:
+			return nil
+		}
+		b, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		for i, line := range strings.Split(string(b), "\n") {
+			if cueSpellings.MatchString(line) {
+				found = append(found, fmt.Sprintf("%s:%d: %s", path, i+1, strings.TrimSpace(line)))
+			}
+		}
+		return nil
+	})
+	require.NoError(t, err)
+	return found
+}
+
+// TestPortsWriteNoCUE holds every generated port, in every language, to the
+// SDK alone: no line of one spells CUE.
+func TestPortsWriteNoCUE(t *testing.T) {
+	probe := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(probe, "probe.go"), []byte("x := sdk.Raw(\"a != _|_\")\n"), 0o600))
+	require.Len(t, cueIn(t, probe), 1, "the scan finds CUE")
+	require.Empty(t, cueIn(t, portedDir))
+}
+
 func TestGenerateSDKRefusesCUE(t *testing.T) {
 	src := `import "vela/definition"
 
