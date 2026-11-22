@@ -20,10 +20,12 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"sync"
+	"syscall"
 
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/equality"
@@ -59,9 +61,11 @@ type TestCluster struct {
 	Client client.Client
 	Config *rest.Config
 
-	env *envtest.Environment
-	mu  sync.Mutex
-	seq int
+	env  *envtest.Environment
+	mu   sync.Mutex
+	seq  int
+	stop sync.Once
+	done chan struct{}
 }
 
 // StartTestCluster starts an API server with the given CRDs installed.
@@ -94,12 +98,37 @@ func StartTestCluster(opts ClusterOptions) (*TestCluster, error) {
 		_ = env.Stop()
 		return nil, err
 	}
-	return &TestCluster{Client: cli, Config: cfg, env: env}, nil
+	c := &TestCluster{Client: cli, Config: cfg, env: env, done: make(chan struct{})}
+	go c.stopOnSignal()
+	return c, nil
 }
 
 // Stop shuts the API server down.
 func (c *TestCluster) Stop() error {
-	return c.env.Stop()
+	var err error
+	c.stop.Do(func() {
+		close(c.done)
+		err = c.env.Stop()
+	})
+	return err
+}
+
+// stopOnSignal stops the API server when the process is interrupted or
+// terminated, as its processes outlive this one, then lets the signal take
+// its usual course.
+func (c *TestCluster) stopOnSignal() {
+	sigs := make(chan os.Signal, 1)
+	signal.Notify(sigs, os.Interrupt, syscall.SIGTERM)
+	defer signal.Stop(sigs)
+	select {
+	case <-c.done:
+	case sig := <-sigs:
+		_ = c.Stop()
+		signal.Stop(sigs)
+		if p, err := os.FindProcess(os.Getpid()); err == nil {
+			_ = p.Signal(sig)
+		}
+	}
 }
 
 // NewNamespace creates a namespace no case has used. envtest runs no

@@ -36,7 +36,10 @@ import (
 func TestMain(m *testing.M) {
 	cuex.EnableExternalPackageForDefaultCompiler = false
 	singleton.KubeClient.Set(fake.NewClientBuilder().Build())
-	os.Exit(m.Run())
+	code := m.Run()
+	// The step tests' API server and etcd outlive this process unless stopped.
+	_ = cuetest.StopExecCluster()
+	os.Exit(code)
 }
 
 // typescript is node and the TypeScript compiler: TSC, or the first
