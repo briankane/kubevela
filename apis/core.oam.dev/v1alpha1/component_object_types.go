@@ -131,6 +131,10 @@ type ComponentApply struct {
 	ReadOnly *ReadOnlyPolicySpec `json:"readOnly,omitempty"`
 	// +optional
 	ResourceUpdate *ResourceUpdatePolicySpec `json:"resourceUpdate,omitempty"`
+	// AdoptFrom is the owner key (<kind>/<namespace>/<name>) whose resources this Component
+	// takes over in place, as when it replaces the Application that applied them.
+	// +optional
+	AdoptFrom string `json:"adoptFrom,omitempty"`
 }
 
 // ComponentHealth is the rendered health of a component: its workload, then its traits.

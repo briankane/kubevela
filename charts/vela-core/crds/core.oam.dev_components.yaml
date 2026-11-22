@@ -66,6 +66,11 @@ spec:
                 description: Apply holds the apply-time policies the hub resolved
                   for this component.
                 properties:
+                  adoptFrom:
+                    description: |-
+                      AdoptFrom is the owner key (<kind>/<namespace>/<name>) whose resources this Component
+                      takes over in place, as when it replaces the Application that applied them.
+                    type: string
                   applyOnce:
                     description: ApplyOncePolicySpec defines the spec of preventing
                       configuration drift

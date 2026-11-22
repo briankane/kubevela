@@ -64,6 +64,7 @@ type Applicator interface {
 
 type applyAction struct {
 	takeOver         bool
+	adoptFrom        string
 	readOnly         bool
 	isShared         bool
 	sharer           string
@@ -455,6 +456,15 @@ func TakeOver() ApplyOption {
 	}
 }
 
+// AdoptFrom lets the applying owner take over objects controlled by the owner with key, and
+// only those. It must run before MustBeControlledBy.
+func AdoptFrom(key string) ApplyOption {
+	return func(act *applyAction, _, _ client.Object) error {
+		act.adoptFrom = key
+		return nil
+	}
+}
+
 // TakeOverIf is TakeOver for the existing objects the predicate accepts: the caller names
 // the shape it may claim and leaves every other unowned object to the refusal. It must run
 // before MustBeControlledBy.
@@ -518,7 +528,7 @@ func MustBeControlledBy(owner Owner) ApplyOption {
 		if by == "" && !legacyOwnerValidation() && existing.GetResourceVersion() != "" && !act.takeOver {
 			return fmt.Errorf("%s %s/%s exists but not managed by any %s now", existing.GetObjectKind().GroupVersionKind().Kind, existing.GetNamespace(), existing.GetName(), strings.ToLower(kind))
 		}
-		if by != "" && !sameOwner(by, key) {
+		if by != "" && !sameOwner(by, key) && (act.adoptFrom == "" || !sameOwner(by, act.adoptFrom)) {
 			return fmt.Errorf("existing object %s %s/%s is managed by other %s %s", existing.GetObjectKind().GroupVersionKind().Kind, existing.GetNamespace(), existing.GetName(), strings.ToLower(kind), by)
 		}
 		return nil

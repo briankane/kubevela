@@ -353,6 +353,7 @@ func policies(comp *v1alpha1.Component) resourcekeeper.Policies {
 	return resourcekeeper.Policies{
 		ApplyOnce: a.ApplyOnce, GarbageCollect: a.GarbageCollect, SharedResource: a.SharedResource,
 		TakeOver: a.TakeOver, ReadOnly: a.ReadOnly, ResourceUpdate: a.ResourceUpdate,
+		AdoptFrom: a.AdoptFrom,
 	}
 }
 
