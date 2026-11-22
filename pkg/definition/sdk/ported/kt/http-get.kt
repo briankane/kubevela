@@ -4,9 +4,9 @@ package ported
 import io.kubevela.definitions.*
 
 private val decoded = def("Decoded")
-private val json = def("json")
+private val json_ = def("json")
 private val text = def("text")
-private val yaml = def("yaml")
+private val yaml_ = def("yaml")
 private val contentType = hidden("contentType")
 private val res = hidden("res")
 private val status = hidden("status")
@@ -19,13 +19,9 @@ fun httpGet(): String = defineSource(
 		// Text decoded as JSON or YAML when it is marked as such, and kept as a string otherwise.
 		decoded to obj(
 			text to stringType,
-			json to boolType,
-			yaml to boolType,
-			"out" to cue("""[
-	if #json {json.Unmarshal(#text)},
-	if #yaml {yaml.Unmarshal(#text)},
-	#text,
-][0]"""),
+			json_ to boolType,
+			yaml_ to boolType,
+			"out" to firstOf(each(If(json_), json.unmarshal(text)), each(If(yaml_), yaml.unmarshal(text)), text),
 		),
 	),
 	description = "GETs a URL. The response is parsed when Content-Type says JSON or YAML; a non-2xx fails the source rather than becoming its value.",

@@ -26,10 +26,13 @@ func Resource() ([]byte, error) {
 	_ = ctx
 	quantity := sdk.Definition("Quantity")
 	podTrait := sdk.Local("PodTrait")
+	both := sdk.Local("both")
 	c := sdk.Local("c")
 	content := sdk.Local("content")
 	lim := sdk.Local("lim")
 	m := sdk.Local("m")
+	one := sdk.Local("one")
+	onlyOne := sdk.Local("onlyOne")
 	req := sdk.Local("req")
 	return sdk.TraitDefinition{
 		Name: "resource",
@@ -99,7 +102,12 @@ func Resource() ([]byte, error) {
 					{"memory", m},
 				}},
 			}},
-			{sdk.Let("content"), sdk.Raw("[if onlyOne {{resources: {requests: one, limits: one}}}, if !onlyOne {both}][0]")},
+			{sdk.Let("content"), sdk.FirstOf(sdk.Each(sdk.If(onlyOne), sdk.Obj{
+				{"resources", sdk.Obj{
+					{"requests", one},
+					{"limits", one},
+				}},
+			}), sdk.Each(sdk.If(sdk.Not(onlyOne)), both))},
 		},
 		Description: "Add resource requests and limits on K8s pod for your workload which follows the pod spec in path 'spec.template.'",
 		AppliesTo: sdk.Arr{

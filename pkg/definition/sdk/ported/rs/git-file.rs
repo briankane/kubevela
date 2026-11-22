@@ -5,9 +5,9 @@ use vela_definitions::source::*;
 /// git_file publishes git-file.
 pub fn git_file() -> String {
 	let decoded = def("Decoded");
-	let json = def("json");
+	let json_ = def("json");
 	let text = def("text");
-	let yaml = def("yaml");
+	let yaml_ = def("yaml");
 	let file = hidden("file");
 	let path = hidden("path");
 	SourceDefinition {
@@ -17,13 +17,9 @@ pub fn git_file() -> String {
 			// Text decoded as JSON or YAML when it is marked as such, and kept as a string otherwise.
 			decoded => obj! {
 				text => string_type(),
-				json => bool_type(),
-				yaml => bool_type(),
-				"out" => cue(r#"[
-	if #json {json.Unmarshal(#text)},
-	if #yaml {yaml.Unmarshal(#text)},
-	#text,
-][0]"#),
+				json_ => bool_type(),
+				yaml_ => bool_type(),
+				"out" => first_of!(each(If(json_.clone()), json::unmarshal(text.clone())), each(If(yaml_.clone()), yaml::unmarshal(text.clone())), text.clone()),
 			},
 		}.into_value()),
 		description: "Reads a file from a registry configured in this cluster, optionally at a given branch or tag. YAML and JSON are parsed; anything else comes back as a string.".into(),
@@ -57,14 +53,11 @@ pub fn git_file() -> String {
 			path => p("path"),
 			"output" => obj! {
 				"found" => file.get("$returns").get("found"),
-				"content" => cue(r#"[
-	if !_file.$returns.found {null},
-	(#Decoded & {
-		#text: _file.$returns.content
-		#json: strings.HasSuffix(_path, ".json")
-		#yaml: strings.HasSuffix(_path, ".yaml") || strings.HasSuffix(_path, ".yml")
-	}).out,
-][0]"#),
+				"content" => first_of!(each(If(not(file.get("$returns").get("found"))), Value::Null), cue(r#"(#Decoded & {
+	#text: _file.$returns.content
+	#json: strings.HasSuffix(_path, ".json")
+	#yaml: strings.HasSuffix(_path, ".yaml") || strings.HasSuffix(_path, ".yml")
+}).out"#)),
 			},
 		}.into(),
 		..Default::default()

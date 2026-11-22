@@ -103,7 +103,7 @@ def as_any(v: Any) -> Any:
 def fmt(template: str, *args: Val[Any]) -> Ref[str]:
     """Interpolates values into a string at each {}."""
     def esc(s: str) -> str:
-        return s.replace("\\", "\\\\").replace('"', '\\"')
+        return json.dumps(s, ensure_ascii=False)[1:-1]
 
     parts = template.split("{}")
     out = esc(parts[0])

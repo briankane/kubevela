@@ -215,6 +215,6 @@ fun helmchart(): String = defineComponent(
 	][0]
 	if !met {c}]"""),
 		"healthy" to eq(len(failed), 0),
-		"message" to cue("[if context.status.healthy {\"Deployed\"}, \"Deploying\"][0]"),
+		"message" to firstOf(each(If(ctx["status"]["healthy"]), "Deployed"), "Deploying"),
 	),
 )

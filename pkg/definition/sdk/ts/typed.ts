@@ -106,7 +106,7 @@ function ref<T>(path: string, optional = false): Ref<T> {
 
 /** fmt interpolates references into a string: fmt`Ready: ${n}`. */
 export function fmt(parts: TemplateStringsArray, ...values: Array<Expr<unknown>>): Ref<string> {
-  const esc = (s: string) => s.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+  const esc = (s: string) => JSON.stringify(s).slice(1, -1);
   let out = esc(parts[0]);
   values.forEach((v, i) => {
     out += `\\(${cueOf(v)})` + esc(parts[i + 1]);
@@ -315,6 +315,9 @@ export function len(x: unknown): Ref<Dyn> { return ref(`len(${cueOf(x)})`); }
 
 /** at is the element i of a list, or the field i of an object. */
 export function at(x: unknown, i: unknown): Ref<Dyn> { return ref(`${cueOf(x)}[${cueOf(i)}]`); }
+
+/** firstOf is the first of values present: each(If(c), v) is present only when c holds. */
+export function firstOf(...values: unknown[]): Ref<Dyn> { return ref(`${cueOf(values)}[0]`); }
 
 /** stdCall is the standard library function fn called with args. */
 export function stdCall(fn: string, ...args: unknown[]): Ref<Dyn> { return ref(`${fn}(${args.map(cueOf).join(", ")})`); }

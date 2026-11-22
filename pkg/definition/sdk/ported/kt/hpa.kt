@@ -98,7 +98,7 @@ fun hpa(): String = defineTrait(
 	outputs = obj(
 		"hpa" to obj(
 			"resource" to obj(
-				"apiVersion" to cue("[if context.clusterVersion.minor < 23 {\"autoscaling/v2beta2\"}, \"autoscaling/v2\"][0]"),
+				"apiVersion" to firstOf(each(If(lt(ctx["clusterVersion"]["minor"], 23)), "autoscaling/v2beta2"), "autoscaling/v2"),
 				"kind" to "HorizontalPodAutoscaler",
 				"metadata" to obj(
 					"name" to ctx["name"],

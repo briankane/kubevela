@@ -1,7 +1,7 @@
 """resource, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
 from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, def_,
-                                     each, eq, list_type, local, ne, not_, number_type, one_of, or_, param_of,
+                                     each, eq, first_of, list_type, local, ne, not_, number_type, one_of, or_, param_of,
                                      param_refs, patch_key, patch_strategy, raw_param, string_type, trait_schema, usage)
 from vela_definitions.roles import define_trait
 
@@ -9,10 +9,13 @@ p = param_refs()
 ctx = context()
 quantity = def_("Quantity")
 podTrait = local("PodTrait")
+both = local("both")
 c = local("c")
 content = local("content")
 lim = local("lim")
 m = local("m")
+one = local("one")
+onlyOne = local("onlyOne")
 req = local("req")
 
 print(define_trait(
@@ -83,7 +86,12 @@ print(define_trait(
 				"memory": m,
 			},
 		},
-		Let("content"): cue("[if onlyOne {{resources: {requests: one, limits: one}}}, if !onlyOne {both}][0]"),
+		Let("content"): first_of(each(If(onlyOne), {
+			"resources": {
+				"requests": one,
+				"limits": one,
+			},
+		}), each(If(not_(onlyOne)), both)),
 	},
 	description="Add resource requests and limits on K8s pod for your workload which follows the pod spec in path 'spec.template.'",
 	appliesTo=[

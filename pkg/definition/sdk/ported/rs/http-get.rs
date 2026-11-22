@@ -4,9 +4,9 @@ use vela_definitions::*;
 /// http_get publishes http-get.
 pub fn http_get() -> String {
 	let decoded = def("Decoded");
-	let json = def("json");
+	let json_ = def("json");
 	let text = def("text");
-	let yaml = def("yaml");
+	let yaml_ = def("yaml");
 	let contentType = hidden("contentType");
 	let res = hidden("res");
 	let status = hidden("status");
@@ -17,13 +17,9 @@ pub fn http_get() -> String {
 			// Text decoded as JSON or YAML when it is marked as such, and kept as a string otherwise.
 			decoded => obj! {
 				text => string_type(),
-				json => bool_type(),
-				yaml => bool_type(),
-				"out" => cue(r#"[
-	if #json {json.Unmarshal(#text)},
-	if #yaml {yaml.Unmarshal(#text)},
-	#text,
-][0]"#),
+				json_ => bool_type(),
+				yaml_ => bool_type(),
+				"out" => first_of!(each(If(json_.clone()), json::unmarshal(text.clone())), each(If(yaml_.clone()), yaml::unmarshal(text.clone())), text.clone()),
 			},
 		}.into_value()),
 		description: "GETs a URL. The response is parsed when Content-Type says JSON or YAML; a non-2xx fails the source rather than becoming its value.".into(),

@@ -133,6 +133,10 @@ func Len(x any) Dyn { return Dyn{"len(" + cueOf(x) + ")"} }
 // At is the element i of a list, or the field i of an object.
 func At(x, i any) Dyn { return Dyn{cueOf(x) + "[" + cueOf(i) + "]"} }
 
+// FirstOf is the first of vs present: Each(If(c), v) is present only when
+// c holds.
+func FirstOf(vs ...any) Dyn { return Dyn{cueOf(Arr(vs)) + "[0]"} }
+
 func arith(op string, a, b any) Dyn { return Dyn{"(" + cueOf(a) + " " + op + " " + cueOf(b) + ")"} }
 
 // stdCall is the standard library function fn called with args.
@@ -151,7 +155,7 @@ func Not(a Val[bool]) Ref[bool]    { return Ref[bool]{path: "!(" + cueOf(a) + ")
 
 // Fmt interpolates values into a string at each %v.
 func Fmt(format string, args ...any) Ref[string] {
-	esc := func(s string) string { return strings.ReplaceAll(strings.ReplaceAll(s, `\`, `\\`), `"`, `\"`) }
+	esc := func(s string) string { q := cueOf(s); return q[1 : len(q)-1] }
 	parts := strings.Split(format, "%v")
 	out := esc(parts[0])
 	for i, p := range parts[1:] {

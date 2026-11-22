@@ -142,6 +142,9 @@ fun len(x: Any?): Ref<Nothing> = Ref("len(" + cueOf(x) + ")")
 /** at is the element i of a list, or the field i of an object. */
 fun at(x: Any?, i: Any?): Ref<Nothing> = Ref(cueOf(x) + "[" + cueOf(i) + "]")
 
+/** firstOf is the first of values present: each(If(c), v) is present only when c holds. */
+fun firstOf(vararg values: Any?): Ref<Nothing> = Ref(cueOf(values.toList()) + "[0]")
+
 /** stdCall is the standard library function fn called with args. */
 fun stdCall(fn: String, vararg args: Any?): Ref<Nothing> = Ref(fn + "(" + args.joinToString(", ") { cueOf(it) } + ")")
 

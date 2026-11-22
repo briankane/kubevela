@@ -139,7 +139,10 @@ impl Ref<bool> {
 /// format interpolates values into a string at each {}; fmt! is the same
 /// with the values as arguments.
 pub fn format(template: &str, args: Vec<Value>) -> Ref<String> {
-    let esc = |s: &str| s.replace('\\', "\\\\").replace('"', "\\\"");
+    let esc = |s: &str| {
+        let q = crate::quote(s);
+        q[1..q.len() - 1].to_string()
+    };
     let mut parts = template.split("{}");
     let mut out = esc(parts.next().unwrap_or_default());
     for (i, part) in parts.enumerate() {

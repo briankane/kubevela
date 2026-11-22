@@ -5,10 +5,13 @@ use vela_definitions::*;
 pub fn resource() -> String {
 	let quantity = def("Quantity");
 	let podTrait = local("PodTrait");
+	let both = local("both");
 	let c = local("c");
 	let content = local("content");
 	let lim = local("lim");
 	let m = local("m");
+	let one = local("one");
+	let onlyOne = local("onlyOne");
 	let req = local("req");
 	TraitDefinition {
 		name: "resource",
@@ -78,7 +81,12 @@ pub fn resource() -> String {
 					"memory" => m.clone(),
 				},
 			},
-			Let("content") => cue("[if onlyOne {{resources: {requests: one, limits: one}}}, if !onlyOne {both}][0]"),
+			Let("content") => first_of!(each(If(onlyOne.clone()), obj! {
+				"resources" => obj! {
+					"requests" => one.clone(),
+					"limits" => one.clone(),
+				},
+			}), each(If(not(onlyOne.clone())), both.clone())),
 		},
 		description: "Add resource requests and limits on K8s pod for your workload which follows the pod spec in path 'spec.template.'".into(),
 		applies_to: arr![

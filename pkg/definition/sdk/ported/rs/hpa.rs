@@ -96,7 +96,7 @@ pub fn hpa() -> String {
 		outputs: obj! {
 			"hpa" => obj! {
 				"resource" => obj! {
-					"apiVersion" => cue("[if context.clusterVersion.minor < 23 {\"autoscaling/v2beta2\"}, \"autoscaling/v2\"][0]"),
+					"apiVersion" => first_of!(each(If(lt(ctx().get("clusterVersion").get("minor"), 23)), "autoscaling/v2beta2"), "autoscaling/v2"),
 					"kind" => "HorizontalPodAutoscaler",
 					"metadata" => obj! {
 						"name" => ctx().get("name"),

@@ -1,8 +1,8 @@
 """vela-app, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
 from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, any_type, bool_type, call, context,
-                                     cue, decl, def_, each, eq, gt, hidden, len_, list_type, local, map_type, ne, not_,
-                                     one_of, optional, or_, param_refs, raw_param, source_schema, string_type)
+                                     cue, decl, def_, each, eq, first_of, gt, hidden, len_, list_type, local, map_type,
+                                     ne, not_, one_of, optional, or_, param_refs, raw_param, source_schema, string_type)
 from vela_definitions.roles import define_source
 from vela_definitions.kinds import application
 from vela_definitions.source import KubeGet, KubeGetParams
@@ -45,7 +45,7 @@ print(define_source(
 		# The cluster an Application's service entry is placed in, the hub reporting none.
 		clusterOf: {
 			service: any_type,
-			"out": cue("[if (*#service.cluster | \"\") != \"\" {*#service.cluster | \"\"}, \"local\"][0]"),
+			"out": first_of(each(If(cue("(*#service.cluster | \"\") != \"\"")), one_of("").default(service.cluster)), "local"),
 		},
 		# A source reporting live status: kept for a minute, and never served stale.
 		Let("LiveStatus"): all_of(source_schema, {

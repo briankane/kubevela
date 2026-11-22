@@ -4,6 +4,7 @@ use vela_definitions::providers::*;
 
 /// depends_on_app publishes depends-on-app.
 pub fn depends_on_app() -> String {
+	let apply = local("apply");
 	let configMap = local("configMap");
 	let dependsOn = local("dependsOn");
 	let template = local("template");
@@ -44,13 +45,13 @@ pub fn depends_on_app() -> String {
 						..Default::default()
 					}),
 					"wait" => call(BUILTIN_CONDITIONAL_WAIT, BuiltinConditionalWaitParams {
-						r#continue: cue("[if apply.$returns.value.status.status != _|_ {apply.$returns.value.status.status == \"running\"}, false][0]").into(),
+						r#continue: as_val(first_of!(each(If(apply.get("$returns").get("value").get("status").get("status").is_set()), eq(apply.get("$returns").get("value").get("status").get("status"), "running")), false)),
 						..Default::default()
 					}),
 				},
 				If(not(dependsOn.get("$returns").get("err").is_set())) => obj! {
 					"wait" => call(BUILTIN_CONDITIONAL_WAIT, BuiltinConditionalWaitParams {
-						r#continue: cue("[if dependsOn.$returns.value.status.status != _|_ {dependsOn.$returns.value.status.status == \"running\"}, false][0]").into(),
+						r#continue: as_val(first_of!(each(If(dependsOn.get("$returns").get("value").get("status").get("status").is_set()), eq(dependsOn.get("$returns").get("value").get("status").get("status"), "running")), false)),
 						..Default::default()
 					}),
 				},

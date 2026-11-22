@@ -10,7 +10,9 @@ private val ingressAPIVersion = def("IngressAPIVersion")
 private val legacy = def("Legacy")
 private val port = def("port")
 private val service = def("service")
+private val host = local("host")
 private val k = local("k")
+private val lb = local("lb")
 private val v_ = local("v")
 
 /** pureIngress publishes pure-ingress. */
@@ -19,7 +21,7 @@ fun pureIngress(): String = defineTrait(
 	helpers = obj(
 		// Clusters before 1.19 serve only the beta Ingress API.
 		legacy to lt(ctx["clusterVersion"]["minor"], 19),
-		ingressAPIVersion to cue("[if #Legacy {\"networking.k8s.io/v1beta1\"}, \"networking.k8s.io/v1\"][0]"),
+		ingressAPIVersion to firstOf(each(If(legacy), "networking.k8s.io/v1beta1"), "networking.k8s.io/v1"),
 		// The backend an Ingress path routes to, in the shape its API version takes.
 		backend to obj(
 			service to stringType,
@@ -99,11 +101,7 @@ fun pureIngress(): String = defineTrait(
 	status = obj(
 		Let("lb") to ctx["outputs"]["ingress"]["status"]["loadBalancer"],
 		Let("rules") to ctx["outputs"]["ingress"]["spec"]["rules"],
-		Let("host") to cue("[if rules != _|_ if len(rules) > 0 if rules[0].host != _|_ {rules[0].host}, \"\"][0]"),
-		"message" to cue("""[
-	if lb.ingress == _|_ {"No loadBalancer found, visiting by using 'vela port-forward " + context.appName + " --route'\n"},
-	if lb.ingress != _|_ if len(lb.ingress) > 0 if lb.ingress[0].ip != _|_ {"Visiting URL: " + host + ", IP: " + lb.ingress[0].ip},
-	if lb.ingress != _|_ if len(lb.ingress) > 0 {"Visiting URL: " + host},
-][0]"""),
+		Let("host") to firstOf(each(Clause("if rules != _|_ if len(rules) > 0 if rules[0].host != _|_"), cue("rules[0].host")), ""),
+		"message" to firstOf(each(If(not(lb["ingress"].isSet())), add(add("No loadBalancer found, visiting by using 'vela port-forward ", ctx["appName"]), " --route'\n")), each(Clause("if lb.ingress != _|_ if len(lb.ingress) > 0 if lb.ingress[0].ip != _|_"), add(add(add("Visiting URL: ", host), ", IP: "), cue("lb.ingress[0].ip"))), each(Clause("if lb.ingress != _|_ if len(lb.ingress) > 0"), add("Visiting URL: ", host))),
 	),
 )

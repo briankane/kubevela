@@ -57,7 +57,7 @@ func VelaEnv() ([]byte, error) {
 			{"output", sdk.Obj{
 				{"name", sdk.OneOf(ctx.Get("namespace")).Default(sdk.At(labels, "namespace.oam.dev/env"))},
 				{"namespace", ctx.Get("namespace")},
-				{"managed", sdk.Raw("[if _labels[\"namespace.oam.dev/env\"] != _|_ {true}, false][0]")},
+				{"managed", sdk.FirstOf(sdk.Each(sdk.If(sdk.At(labels, "namespace.oam.dev/env").IsSet()), true), false)},
 				{"labels", labels},
 				{"annotations", sdk.OneOf(sdk.Obj{}).Default(ns.Get("$returns").Get("metadata").Get("annotations"))},
 			}},

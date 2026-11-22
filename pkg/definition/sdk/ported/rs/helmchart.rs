@@ -217,7 +217,7 @@ pub fn helmchart() -> String {
 	][0]
 	if !met {c}]"#),
 			"healthy" => eq(len(failed.clone()), 0),
-			"message" => cue("[if context.status.healthy {\"Deployed\"}, \"Deploying\"][0]"),
+			"message" => first_of!(each(If(ctx().get("status").get("healthy")), "Deployed"), "Deploying"),
 		}.into(),
 		..Default::default()
 	}

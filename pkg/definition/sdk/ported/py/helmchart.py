@@ -2,8 +2,8 @@
 from vela_definitions.core import boolean, cue_type, enum, fmt, integer, list_of, number, string
 from vela_definitions.define import (Clause, Doc, For, If, LABEL_APP_COMPONENT, LABEL_APP_NAME, LABEL_APP_NAMESPACE,
                                      Let, NULL, all_of, and_, bool_type, call, context, cue, decl, each, enum_type, eq,
-                                     hidden, int_type, len_, list_type, local, matches, ne, not_, object_type, optional,
-                                     or_, or_else, param_of, param_refs, raw_param, string_type, usage)
+                                     first_of, hidden, int_type, len_, list_type, local, matches, ne, not_, object_type,
+                                     optional, or_, or_else, param_of, param_refs, raw_param, string_type, usage)
 from vela_definitions.roles import define_component
 from vela_definitions.kinds import config_map
 from vela_definitions.workload import HelmRender
@@ -224,6 +224,6 @@ print(define_component(
 	][0]
 	if !met {c}]'''),
 		"healthy": eq(len_(failed), 0),
-		"message": cue("[if context.status.healthy {\"Deployed\"}, \"Deploying\"][0]"),
+		"message": first_of(each(If(ctx.status.healthy), "Deployed"), "Deploying"),
 	},
 ))

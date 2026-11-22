@@ -42,11 +42,7 @@ func GitFile() ([]byte, error) {
 				{text, sdk.StringType},
 				{json, sdk.BoolType},
 				{yaml, sdk.BoolType},
-				{"out", sdk.Raw(`[
-	if #json {json.Unmarshal(#text)},
-	if #yaml {yaml.Unmarshal(#text)},
-	#text,
-][0]`)},
+				{"out", sdk.FirstOf(sdk.Each(sdk.If(json), sdk.JSON.Unmarshal(text)), sdk.Each(sdk.If(yaml), sdk.YAML.Unmarshal(text)), text)},
 			}},
 		},
 		Description: "Reads a file from a registry configured in this cluster, optionally at a given branch or tag. YAML and JSON are parsed; anything else comes back as a string.",
@@ -80,14 +76,11 @@ func GitFile() ([]byte, error) {
 			{path, sdk.P("path")},
 			{"output", sdk.Obj{
 				{"found", file.Get("$returns").Get("found")},
-				{"content", sdk.Raw(`[
-	if !_file.$returns.found {null},
-	(#Decoded & {
-		#text: _file.$returns.content
-		#json: strings.HasSuffix(_path, ".json")
-		#yaml: strings.HasSuffix(_path, ".yaml") || strings.HasSuffix(_path, ".yml")
-	}).out,
-][0]`)},
+				{"content", sdk.FirstOf(sdk.Each(sdk.If(sdk.Not(file.Get("$returns").Get("found"))), nil), sdk.Raw(`(#Decoded & {
+	#text: _file.$returns.content
+	#json: strings.HasSuffix(_path, ".json")
+	#yaml: strings.HasSuffix(_path, ".yaml") || strings.HasSuffix(_path, ".yml")
+}).out`))},
 			}},
 		},
 	}.Publish()

@@ -1,8 +1,9 @@
 """expose, generated from its CUE by structured.GenerateSDK."""
-from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
+from vela_definitions.core import boolean, cue_type, enum, fmt, integer, list_of, number, string
 from vela_definitions.define import (Clause, Doc, For, If, LABEL_APP_COMPONENT, Let, NULL, add, all_of, and_, call,
-                                     context, cue, decl, each, eq, hidden, int_type, list_type, local, map_type, ne,
-                                     not_, one_of, optional, or_, param_of, param_refs, raw_param, string_type, usage)
+                                     context, cue, decl, each, eq, first_of, hidden, int_type, list_type, local,
+                                     map_type, ne, not_, one_of, optional, or_, param_of, param_refs, raw_param,
+                                     string_type, usage)
 from vela_definitions.roles import define_trait
 from vela_definitions.kinds import service
 from vela_definitions.stdlib import strconv, strings
@@ -96,13 +97,8 @@ print(define_trait(
 	},
 	status={
 		Let("svc"): ctx.outputs.service,
-		Let("ip"): cue("[if svc.status.loadBalancer.ingress[0].ip != _|_ {svc.status.loadBalancer.ingress[0].ip}, \"\"][0]"),
+		Let("ip"): first_of(each(If(cue("svc.status.loadBalancer.ingress[0].ip").is_set()), cue("svc.status.loadBalancer.ingress[0].ip")), ""),
 		"healthy": or_(ne(svc.spec.type, "LoadBalancer"), ne(ip, "")),
-		"message": cue(r'''[
-	if svc.spec.type == "ClusterIP" {"ClusterIP: \(svc.spec.clusterIP)"},
-	if svc.spec.type == "LoadBalancer" && ip != "" {"ExternalIP: \(ip)"},
-	if svc.spec.type == "LoadBalancer" {"ExternalIP: Pending"},
-	"",
-][0]'''),
+		"message": first_of(each(If(eq(svc.spec.type, "ClusterIP")), fmt("ClusterIP: {}", svc.spec.clusterIP)), each(If(and_(eq(svc.spec.type, "LoadBalancer"), ne(ip, ""))), fmt("ExternalIP: {}", ip)), each(If(eq(svc.spec.type, "LoadBalancer")), "ExternalIP: Pending"), ""),
 	},
 ))

@@ -1,7 +1,7 @@
 // webservice, generated from its CUE by structured.GenerateSDK.
-import { add, all, and, anyType, at, boolType, call, Clause, componentSchema, context, cue, decl, def, Doc, each, enumType, eq, fmt, For, ge, hidden, If, intType, labelAppComponent, labelAppComponentRevision, Let, listType, local, mapType, ne, not, oneOf, optional, or, orElse, paramOf, paramRefs, paramsSchema, patchKey, rawParam, statusSchema, stringType, t, usage } from "../../ts/typed";
+import { add, all, and, anyType, at, boolType, call, Clause, componentSchema, context, cue, decl, def, Doc, each, enumType, eq, firstOf, fmt, For, ge, hidden, If, intType, labelAppComponent, labelAppComponentRevision, Let, listType, local, mapType, ne, not, oneOf, optional, or, orElse, paramOf, paramRefs, paramsSchema, patchKey, rawParam, statusSchema, stringType, t, usage } from "../../ts/typed";
 import { defineComponent } from "../../ts/roles";
-import { strconv } from "../../ts/stdlib";
+import { strconv, strings } from "../../ts/stdlib";
 
 const p = paramRefs();
 const ctx = context();
@@ -23,6 +23,7 @@ const routed = hidden("Routed");
 const service = hidden("Service");
 const exposed = hidden("exposed");
 const pod_ = hidden("pod");
+const auto = local("auto");
 const disabled = local("disabled");
 const legacy = local("legacy");
 const mounts = local("mounts");
@@ -322,11 +323,7 @@ console.log(defineComponent({
 					expose: v.expose,
 					targetPort: target,
 					protocol: v.protocol,
-					name: cue(String.raw`[
-	if v.name != _|_ {v.name},
-	if v.protocol != "TCP" {auto + "-" + strings.ToLower(v.protocol)},
-	auto,
-][0]`),
+					name: firstOf(each(If(v.name.isSet()), v.name), each(If(ne(v.protocol, "TCP")), add(add(auto, "-"), strings.toLower(v.protocol))), auto),
 					[Clause("if v.nodePort != _|_ if params.exposeType.value == \"NodePort\"")]: {
 						nodePort: v.nodePort,
 					},

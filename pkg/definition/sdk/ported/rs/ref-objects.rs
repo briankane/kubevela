@@ -5,7 +5,12 @@ use vela_definitions::*;
 pub fn ref_objects() -> String {
 	let k8sObject = def("K8sObject");
 	let objects = local("Objects");
+	let deployment = local("deployment");
+	let observed = local("observed");
 	let out = local("out");
+	let ready = local("ready");
+	let replicas = local("replicas");
+	let updated = local("updated");
 	ComponentDefinition {
 		name: "ref-objects",
 		helpers: Some(obj! {
@@ -64,11 +69,8 @@ pub fn ref_objects() -> String {
 			Let("updated") => or_else(out.get("status").get("updatedReplicas"), 0),
 			Let("replicas") => or_else(out.get("status").get("replicas"), 0),
 			Let("observed") => or_else(out.get("status").get("observedGeneration"), 0),
-			"healthy" => cue(r#"[
-	if deployment {out.spec.replicas == ready && out.spec.replicas == updated && out.spec.replicas == replicas && observed >= out.metadata.generation},
-	true,
-][0]"#),
-			"message" => cue("[if deployment {\"Ready:\\(ready)/\\(out.spec.replicas)\"}, \"\"][0]"),
+			"healthy" => first_of!(each(If(deployment.clone()), and(and(and(eq(out.get("spec").get("replicas"), ready.clone()), eq(out.get("spec").get("replicas"), updated.clone())), eq(out.get("spec").get("replicas"), replicas.clone())), ge(observed.clone(), out.get("metadata").get("generation")))), true),
+			"message" => first_of!(each(If(deployment.clone()), fmt!("Ready:{}/{}", ready.clone(), out.get("spec").get("replicas"))), ""),
 		}.into(),
 		..Default::default()
 	}

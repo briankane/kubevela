@@ -326,8 +326,13 @@ func (c *converter) value(e ast.Expr) gNode {
 				return gOp{"orElse", []gNode{a, c.value(d)}}
 			}
 		}
-		if _, isList := x.X.(*ast.ListLit); !isList {
+		if l, isList := x.X.(*ast.ListLit); !isList {
 			return gOp{"at", []gNode{c.operand(x.X), c.operand(x.Index)}}
+		} else if b, ok := x.Index.(*ast.BasicLit); ok && b.Value == "0" {
+			// [if a {x}, y][0]: the first element present.
+			if items, ok := c.list(l); ok {
+				return gOp{"firstOf", items.items}
+			}
 		}
 	case *ast.StructLit:
 		if t, ok := c.structType(x); ok {

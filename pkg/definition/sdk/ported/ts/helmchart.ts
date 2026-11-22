@@ -1,5 +1,5 @@
 // helmchart, generated from its CUE by structured.GenerateSDK.
-import { all, and, boolType, call, Clause, context, cue, decl, Doc, each, enumType, eq, fmt, For, hidden, If, intType, labelAppComponent, labelAppName, labelAppNamespace, len, Let, listType, local, matches, ne, not, objectType, optional, or, orElse, paramOf, paramRefs, rawParam, stringType, t, usage } from "../../ts/typed";
+import { all, and, boolType, call, Clause, context, cue, decl, Doc, each, enumType, eq, firstOf, fmt, For, hidden, If, intType, labelAppComponent, labelAppName, labelAppNamespace, len, Let, listType, local, matches, ne, not, objectType, optional, or, orElse, paramOf, paramRefs, rawParam, stringType, t, usage } from "../../ts/typed";
 import { defineComponent } from "../../ts/roles";
 import { configMap } from "../../ts/kinds";
 import { helm } from "../../ts/workload";
@@ -220,6 +220,6 @@ console.log(defineComponent({
 	][0]
 	if !met {c}]`),
 		healthy: eq(len(failed), 0),
-		message: cue("[if context.status.healthy {\"Deployed\"}, \"Deploying\"][0]"),
+		message: firstOf(each(If(ctx.status.healthy), "Deployed"), "Deploying"),
 	},
 }));

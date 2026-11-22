@@ -10,9 +10,11 @@ pub fn gateway() -> String {
 	let legacy = def("Legacy");
 	let port = def("port");
 	let service = def("service");
+	let hosts = local("hosts");
 	let i = local("i");
 	let ingresses = local("ingresses");
 	let lb = local("lb");
+	let lbs = local("lbs");
 	let r = local("r");
 	let suffix = local("suffix");
 	TraitDefinition {
@@ -20,7 +22,7 @@ pub fn gateway() -> String {
 		helpers: Some(obj! {
 			// Clusters before 1.19 serve only the beta Ingress API.
 			legacy => lt(ctx().get("clusterVersion").get("minor"), 19),
-			ingressAPIVersion => cue("[if #Legacy {\"networking.k8s.io/v1beta1\"}, \"networking.k8s.io/v1\"][0]"),
+			ingressAPIVersion => first_of!(each(If(legacy.clone()), "networking.k8s.io/v1beta1"), "networking.k8s.io/v1"),
 			// The backend an Ingress path routes to, in the shape its API version takes.
 			backend => obj! {
 				service => string_type(),
@@ -50,7 +52,7 @@ pub fn gateway() -> String {
 		}.into_value()),
 		more: obj! {
 			// a name suffixes every object, so several gateways can sit on one component
-			Let("suffix") => cue("[if params.name.value != _|_ {\"-\" + params.name.value}, \"\"][0]"),
+			Let("suffix") => first_of!(each(If(p("name").is_set()), add("-", p("name"))), ""),
 			Let("serviceName") => one_of!(add(ctx().get("name"), suffix.clone())).default(p("existingServiceName")),
 			Let("ingressName") => add(ctx().get("name"), suffix.clone()),
 		},
@@ -147,13 +149,7 @@ pub fn gateway() -> String {
 				each(Clause("for ig in ingresses if ig.spec.rules != _|_ for r in ig.spec.rules if r.host != _|_"), r.get("host")),
 			],
 			"healthy" => gt(len(ingresses.clone()), 0),
-			"message" => cue(r#"[
-	if len(lbs) == 0 {"No loadBalancer found, visiting by using 'vela port-forward " + context.appName + "'\n"},
-	if lbs[0].ip != _|_ if len(hosts) > 0 {"Visiting URL: \(hosts[0]), IP: \(lbs[0].ip)\n"},
-	if lbs[0].ip != _|_ {"Host not specified, visit the cluster or load balancer in front of the cluster, IP: \(lbs[0].ip)\n"},
-	if len(hosts) > 0 {"Visiting URL: \(hosts[0])\n"},
-	"Host not specified, visit the cluster or load balancer in front of the cluster\n",
-][0]"#),
+			"message" => first_of!(each(If(eq(len(lbs.clone()), 0)), add(add("No loadBalancer found, visiting by using 'vela port-forward ", ctx().get("appName")), "'\n")), each(Clause("if lbs[0].ip != _|_ if len(hosts) > 0"), fmt!("Visiting URL: {}, IP: {}\n", at(hosts.clone(), 0), cue("lbs[0].ip"))), each(If(cue("lbs[0].ip").is_set()), fmt!("Host not specified, visit the cluster or load balancer in front of the cluster, IP: {}\n", cue("lbs[0].ip"))), each(If(gt(len(hosts.clone()), 0)), fmt!("Visiting URL: {}\n", at(hosts.clone(), 0))), "Host not specified, visit the cluster or load balancer in front of the cluster\n"),
 		}.into(),
 		..Default::default()
 	}

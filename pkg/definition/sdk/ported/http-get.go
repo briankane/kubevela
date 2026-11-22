@@ -40,11 +40,7 @@ func HttpGet() ([]byte, error) {
 				{text, sdk.StringType},
 				{json, sdk.BoolType},
 				{yaml, sdk.BoolType},
-				{"out", sdk.Raw(`[
-	if #json {json.Unmarshal(#text)},
-	if #yaml {yaml.Unmarshal(#text)},
-	#text,
-][0]`)},
+				{"out", sdk.FirstOf(sdk.Each(sdk.If(json), sdk.JSON.Unmarshal(text)), sdk.Each(sdk.If(yaml), sdk.YAML.Unmarshal(text)), text)},
 			}},
 		},
 		Description: "GETs a URL. The response is parsed when Content-Type says JSON or YAML; a non-2xx fails the source rather than becoming its value.",

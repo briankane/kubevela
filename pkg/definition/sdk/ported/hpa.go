@@ -117,7 +117,7 @@ func Hpa() ([]byte, error) {
 		Outputs: sdk.Obj{
 			{"hpa", sdk.Obj{
 				{"resource", sdk.Obj{
-					{"apiVersion", sdk.Raw("[if context.clusterVersion.minor < 23 {\"autoscaling/v2beta2\"}, \"autoscaling/v2\"][0]")},
+					{"apiVersion", sdk.FirstOf(sdk.Each(sdk.If(sdk.Lt(ctx.Get("clusterVersion").Get("minor"), 23)), "autoscaling/v2beta2"), "autoscaling/v2")},
 					{"kind", "HorizontalPodAutoscaler"},
 					{"metadata", sdk.Obj{
 						{"name", ctx.Get("name")},

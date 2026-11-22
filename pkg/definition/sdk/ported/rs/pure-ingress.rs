@@ -10,14 +10,16 @@ pub fn pure_ingress() -> String {
 	let legacy = def("Legacy");
 	let port = def("port");
 	let service = def("service");
+	let host = local("host");
 	let k = local("k");
+	let lb = local("lb");
 	let v = local("v");
 	TraitDefinition {
 		name: "pure-ingress",
 		helpers: Some(obj! {
 			// Clusters before 1.19 serve only the beta Ingress API.
 			legacy => lt(ctx().get("clusterVersion").get("minor"), 19),
-			ingressAPIVersion => cue("[if #Legacy {\"networking.k8s.io/v1beta1\"}, \"networking.k8s.io/v1\"][0]"),
+			ingressAPIVersion => first_of!(each(If(legacy.clone()), "networking.k8s.io/v1beta1"), "networking.k8s.io/v1"),
 			// The backend an Ingress path routes to, in the shape its API version takes.
 			backend => obj! {
 				service => string_type(),
@@ -97,12 +99,8 @@ pub fn pure_ingress() -> String {
 		status: obj! {
 			Let("lb") => ctx().get("outputs").get("ingress").get("status").get("loadBalancer"),
 			Let("rules") => ctx().get("outputs").get("ingress").get("spec").get("rules"),
-			Let("host") => cue("[if rules != _|_ if len(rules) > 0 if rules[0].host != _|_ {rules[0].host}, \"\"][0]"),
-			"message" => cue(r#"[
-	if lb.ingress == _|_ {"No loadBalancer found, visiting by using 'vela port-forward " + context.appName + " --route'\n"},
-	if lb.ingress != _|_ if len(lb.ingress) > 0 if lb.ingress[0].ip != _|_ {"Visiting URL: " + host + ", IP: " + lb.ingress[0].ip},
-	if lb.ingress != _|_ if len(lb.ingress) > 0 {"Visiting URL: " + host},
-][0]"#),
+			Let("host") => first_of!(each(Clause("if rules != _|_ if len(rules) > 0 if rules[0].host != _|_"), cue("rules[0].host")), ""),
+			"message" => first_of!(each(If(not(lb.get("ingress").is_set())), add(add("No loadBalancer found, visiting by using 'vela port-forward ", ctx().get("appName")), " --route'\n")), each(Clause("if lb.ingress != _|_ if len(lb.ingress) > 0 if lb.ingress[0].ip != _|_"), add(add(add("Visiting URL: ", host.clone()), ", IP: "), cue("lb.ingress[0].ip"))), each(Clause("if lb.ingress != _|_ if len(lb.ingress) > 0"), add("Visiting URL: ", host.clone()))),
 		}.into(),
 		..Default::default()
 	}

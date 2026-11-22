@@ -1,9 +1,9 @@
 """addon, generated from its CUE by structured.GenerateSDK."""
-from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
+from vela_definitions.core import boolean, cue_type, enum, fmt, integer, list_of, number, string
 from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, bool_type, call, component_schema,
-                                     context, cue, decl, def_, each, eq, hidden, len_, list_type, local, map_type, ne,
-                                     not_, object_type, optional, or_, or_else, param_of, param_refs, raw_param,
-                                     status_schema, string_type)
+                                     context, cue, decl, def_, each, eq, first_of, gt, hidden, len_, list_type, local,
+                                     map_type, ne, not_, object_type, optional, or_, or_else, param_of, param_refs,
+                                     raw_param, status_schema, string_type, sub)
 from vela_definitions.roles import define_component
 from vela_definitions.workload import AddonRender
 
@@ -13,8 +13,11 @@ ownedAppStatus = def_("OwnedAppStatus")
 placement = def_("Placement")
 registry = local("Registry")
 render = hidden("render")
+first = local("first")
 phase = local("phase")
+reason = local("reason")
 s = local("s")
+services = local("services")
 st = local("st")
 unhealthy = local("unhealthy")
 
@@ -31,19 +34,11 @@ print(define_component(
 			Let("unhealthy"): [
 				each(Clause("for s in services if !s.healthy"), s),
 			],
-			Let("first"): cue("[if len(unhealthy) \u003e 0 if unhealthy[0].name != _|_ {unhealthy[0].name}, \"\"][0]"),
-			Let("reason"): cue(r'''[
-	if len(unhealthy) > 0 {" \(first) unhealthy"},
-	if phase != "running" && phase != "" {" \(phase)"},
-	"",
-][0]'''),
+			Let("first"): first_of(each(Clause("if len(unhealthy) \u003e 0 if unhealthy[0].name != _|_"), cue("unhealthy[0].name")), ""),
+			Let("reason"): first_of(each(If(gt(len_(unhealthy), 0)), fmt(" {} unhealthy", first)), each(If(and_(ne(phase, "running"), ne(phase, ""))), fmt(" {}", phase)), ""),
 			"healthy": and_(eq(phase, "running"), eq(len_(unhealthy), 0)),
 			# With nothing to count yet, the phase is all there is to report.
-			"message": cue(r'''[
-	if len(services) > 0 {"Ready:\(len(services)-len(unhealthy))/\(len(services))\(reason)"},
-	if phase == "" {"pending"},
-	phase,
-][0]'''),
+			"message": first_of(each(If(gt(len_(services), 0)), fmt("Ready:{}/{}{}", sub(len_(services), len_(unhealthy)), len_(services), reason)), each(If(eq(phase, "")), "pending"), phase),
 		}),
 		placement: {
 			optional("clusters"): list_type(string_type),

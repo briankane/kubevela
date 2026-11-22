@@ -31,14 +31,16 @@ func PureIngress() ([]byte, error) {
 	legacy := sdk.Definition("Legacy")
 	port := sdk.Definition("port")
 	service := sdk.Definition("service")
+	host := sdk.Local("host")
 	k := sdk.Local("k")
+	lb := sdk.Local("lb")
 	v := sdk.Local("v")
 	return sdk.TraitDefinition{
 		Name: "pure-ingress",
 		Helpers: sdk.Obj{
 			// Clusters before 1.19 serve only the beta Ingress API.
 			{legacy, sdk.Lt(ctx.Get("clusterVersion").Get("minor"), 19)},
-			{ingressAPIVersion, sdk.Raw("[if #Legacy {\"networking.k8s.io/v1beta1\"}, \"networking.k8s.io/v1\"][0]")},
+			{ingressAPIVersion, sdk.FirstOf(sdk.Each(sdk.If(legacy), "networking.k8s.io/v1beta1"), "networking.k8s.io/v1")},
 			// The backend an Ingress path routes to, in the shape its API version takes.
 			{backend, sdk.Obj{
 				{service, sdk.StringType},
@@ -118,12 +120,8 @@ func PureIngress() ([]byte, error) {
 		Status: sdk.Obj{
 			{sdk.Let("lb"), ctx.Get("outputs").Get("ingress").Get("status").Get("loadBalancer")},
 			{sdk.Let("rules"), ctx.Get("outputs").Get("ingress").Get("spec").Get("rules")},
-			{sdk.Let("host"), sdk.Raw("[if rules != _|_ if len(rules) > 0 if rules[0].host != _|_ {rules[0].host}, \"\"][0]")},
-			{"message", sdk.Raw(`[
-	if lb.ingress == _|_ {"No loadBalancer found, visiting by using 'vela port-forward " + context.appName + " --route'\n"},
-	if lb.ingress != _|_ if len(lb.ingress) > 0 if lb.ingress[0].ip != _|_ {"Visiting URL: " + host + ", IP: " + lb.ingress[0].ip},
-	if lb.ingress != _|_ if len(lb.ingress) > 0 {"Visiting URL: " + host},
-][0]`)},
+			{sdk.Let("host"), sdk.FirstOf(sdk.Each(sdk.Clause("if rules != _|_ if len(rules) > 0 if rules[0].host != _|_"), sdk.Raw("rules[0].host")), "")},
+			{"message", sdk.FirstOf(sdk.Each(sdk.If(sdk.Not(lb.Get("ingress").IsSet())), sdk.Add(sdk.Add("No loadBalancer found, visiting by using 'vela port-forward ", ctx.Get("appName")), " --route'\n")), sdk.Each(sdk.Clause("if lb.ingress != _|_ if len(lb.ingress) > 0 if lb.ingress[0].ip != _|_"), sdk.Add(sdk.Add(sdk.Add("Visiting URL: ", host), ", IP: "), sdk.Raw("lb.ingress[0].ip"))), sdk.Each(sdk.Clause("if lb.ingress != _|_ if len(lb.ingress) > 0"), sdk.Add("Visiting URL: ", host)))},
 		},
 	}.Publish()
 }

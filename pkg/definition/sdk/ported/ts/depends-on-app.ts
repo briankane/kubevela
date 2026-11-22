@@ -1,5 +1,5 @@
 // depends-on-app, generated from its CUE by structured.GenerateSDK.
-import { all, and, at, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, local, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
+import { all, and, at, call, Clause, context, cue, decl, Doc, each, eq, firstOf, For, If, Let, local, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
 import { application, configMap } from "../../ts/kinds";
 import { yaml } from "../../ts/stdlib";
@@ -7,6 +7,7 @@ import { builtin, kube } from "../../ts/providers";
 
 const p = paramRefs();
 const ctx = context();
+const apply = local("apply");
 const configMap_ = local("configMap");
 const dependsOn = local("dependsOn");
 const template = local("template");
@@ -45,12 +46,12 @@ console.log(defineWorkflowStep({
 					value: yaml.unmarshal(template),
 				}),
 				wait: call(builtin.ConditionalWait, {
-					continue: cue("[if apply.$returns.value.status.status != _|_ {apply.$returns.value.status.status == \"running\"}, false][0]"),
+					continue: firstOf(each(If(apply.$returns.value.status.status.isSet()), eq(apply.$returns.value.status.status, "running")), false),
 				}),
 			},
 			[If(not(dependsOn.$returns.err.isSet()))]: {
 				wait: call(builtin.ConditionalWait, {
-					continue: cue("[if dependsOn.$returns.value.status.status != _|_ {dependsOn.$returns.value.status.status == \"running\"}, false][0]"),
+					continue: firstOf(each(If(dependsOn.$returns.value.status.status.isSet()), eq(dependsOn.$returns.value.status.status, "running")), false),
 				}),
 			},
 		},

@@ -1,7 +1,7 @@
 """depends-on-app, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
 from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, at, call, context, cue, decl, each,
-                                     eq, local, ne, not_, or_, param_refs, raw_param)
+                                     eq, first_of, local, ne, not_, or_, param_refs, raw_param)
 from vela_definitions.roles import define_workflow_step
 from vela_definitions.kinds import application, config_map
 from vela_definitions.stdlib import yaml
@@ -9,6 +9,7 @@ from vela_definitions.providers import BuiltinConditionalWait, BuiltinConditiona
 
 p = param_refs()
 ctx = context()
+apply = local("apply")
 configMap = local("configMap")
 dependsOn = local("dependsOn")
 template = local("template")
@@ -47,12 +48,12 @@ print(define_workflow_step(
 					value=yaml.unmarshal(template),
 				)),
 				"wait": call(BuiltinConditionalWait, BuiltinConditionalWaitParams(
-					continue_=cue("[if apply.$returns.value.status.status != _|_ {apply.$returns.value.status.status == \"running\"}, false][0]"),
+					continue_=first_of(each(If(apply["$returns"].value.status.status.is_set()), eq(apply["$returns"].value.status.status, "running")), False),
 				)),
 			},
 			If(not_(dependsOn["$returns"].err.is_set())): {
 				"wait": call(BuiltinConditionalWait, BuiltinConditionalWaitParams(
-					continue_=cue("[if dependsOn.$returns.value.status.status != _|_ {dependsOn.$returns.value.status.status == \"running\"}, false][0]"),
+					continue_=first_of(each(If(dependsOn["$returns"].value.status.status.is_set()), eq(dependsOn["$returns"].value.status.status, "running")), False),
 				)),
 			},
 		},

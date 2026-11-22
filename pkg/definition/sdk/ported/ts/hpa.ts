@@ -1,5 +1,5 @@
 // hpa, generated from its CUE by structured.GenerateSDK.
-import { all, and, anyType, call, Clause, context, cue, decl, def, Doc, each, enumType, eq, For, If, intType, Let, listType, local, ne, not, oneOf, or, paramOf, paramRefs, paramsSchema, rawParam, stringType, t, traitSchema, usage } from "../../ts/typed";
+import { all, and, anyType, call, Clause, context, cue, decl, def, Doc, each, enumType, eq, firstOf, For, If, intType, Let, listType, local, lt, ne, not, oneOf, or, paramOf, paramRefs, paramsSchema, rawParam, stringType, t, traitSchema, usage } from "../../ts/typed";
 import { defineTrait } from "../../ts/roles";
 
 const p = paramRefs();
@@ -98,7 +98,7 @@ console.log(defineTrait({
 	outputs: {
 		hpa: {
 			resource: {
-				apiVersion: cue("[if context.clusterVersion.minor \u003c 23 {\"autoscaling/v2beta2\"}, \"autoscaling/v2\"][0]"),
+				apiVersion: firstOf(each(If(lt(ctx.clusterVersion.minor, 23)), "autoscaling/v2beta2"), "autoscaling/v2"),
 				kind: "HorizontalPodAutoscaler",
 				metadata: {
 					name: ctx.name,

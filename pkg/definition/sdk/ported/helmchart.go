@@ -240,7 +240,7 @@ func Helmchart() ([]byte, error) {
 	][0]
 	if !met {c}]`)},
 			{"healthy", sdk.Eq(sdk.Len(failed), 0)},
-			{"message", sdk.Raw("[if context.status.healthy {\"Deployed\"}, \"Deploying\"][0]")},
+			{"message", sdk.FirstOf(sdk.Each(sdk.If(ctx.Get("status").Get("healthy")), "Deployed"), "Deploying")},
 		},
 	}.Publish()
 }

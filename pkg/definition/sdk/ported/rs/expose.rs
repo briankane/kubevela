@@ -89,14 +89,9 @@ pub fn expose() -> String {
 		}.into(),
 		status: obj! {
 			Let("svc") => ctx().get("outputs").get("service"),
-			Let("ip") => cue("[if svc.status.loadBalancer.ingress[0].ip != _|_ {svc.status.loadBalancer.ingress[0].ip}, \"\"][0]"),
+			Let("ip") => first_of!(each(If(cue("svc.status.loadBalancer.ingress[0].ip").is_set()), cue("svc.status.loadBalancer.ingress[0].ip")), ""),
 			"healthy" => or(ne(svc.get("spec").get("type"), "LoadBalancer"), ne(ip.clone(), "")),
-			"message" => cue(r#"[
-	if svc.spec.type == "ClusterIP" {"ClusterIP: \(svc.spec.clusterIP)"},
-	if svc.spec.type == "LoadBalancer" && ip != "" {"ExternalIP: \(ip)"},
-	if svc.spec.type == "LoadBalancer" {"ExternalIP: Pending"},
-	"",
-][0]"#),
+			"message" => first_of!(each(If(eq(svc.get("spec").get("type"), "ClusterIP")), fmt!("ClusterIP: {}", svc.get("spec").get("clusterIP"))), each(If(and(eq(svc.get("spec").get("type"), "LoadBalancer"), ne(ip.clone(), ""))), fmt!("ExternalIP: {}", ip.clone())), each(If(eq(svc.get("spec").get("type"), "LoadBalancer")), "ExternalIP: Pending"), ""),
 		}.into(),
 		..Default::default()
 	}

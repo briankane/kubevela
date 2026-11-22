@@ -1,5 +1,5 @@
 // expose, generated from its CUE by structured.GenerateSDK.
-import { add, all, and, call, Clause, context, cue, decl, Doc, each, eq, For, hidden, If, intType, labelAppComponent, Let, listType, local, mapType, ne, not, oneOf, optional, or, paramOf, paramRefs, rawParam, stringType, t, usage } from "../../ts/typed";
+import { add, all, and, call, Clause, context, cue, decl, Doc, each, eq, firstOf, fmt, For, hidden, If, intType, labelAppComponent, Let, listType, local, mapType, ne, not, oneOf, optional, or, paramOf, paramRefs, rawParam, stringType, t, usage } from "../../ts/typed";
 import { defineTrait } from "../../ts/roles";
 import { service } from "../../ts/kinds";
 import { strconv, strings } from "../../ts/stdlib";
@@ -93,13 +93,8 @@ console.log(defineTrait({
 	},
 	status: {
 		[Let("svc")]: ctx.outputs.service,
-		[Let("ip")]: cue("[if svc.status.loadBalancer.ingress[0].ip != _|_ {svc.status.loadBalancer.ingress[0].ip}, \"\"][0]"),
+		[Let("ip")]: firstOf(each(If(cue("svc.status.loadBalancer.ingress[0].ip").isSet()), cue("svc.status.loadBalancer.ingress[0].ip")), ""),
 		healthy: or(ne(svc.spec.type, "LoadBalancer"), ne(ip, "")),
-		message: cue(String.raw`[
-	if svc.spec.type == "ClusterIP" {"ClusterIP: \(svc.spec.clusterIP)"},
-	if svc.spec.type == "LoadBalancer" && ip != "" {"ExternalIP: \(ip)"},
-	if svc.spec.type == "LoadBalancer" {"ExternalIP: Pending"},
-	"",
-][0]`),
+		message: firstOf(each(If(eq(svc.spec.type, "ClusterIP")), fmt`ClusterIP: ${svc.spec.clusterIP}`), each(If(and(eq(svc.spec.type, "LoadBalancer"), ne(ip, ""))), fmt`ExternalIP: ${ip}`), each(If(eq(svc.spec.type, "LoadBalancer")), "ExternalIP: Pending"), ""),
 	},
 }));

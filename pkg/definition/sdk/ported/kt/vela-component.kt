@@ -41,7 +41,7 @@ fun velaComponent(): String = defineSource(
 		// The cluster an Application's service entry is placed in, the hub reporting none.
 		clusterOf to obj(
 			service to anyType,
-			"out" to cue("[if (*#service.cluster | \"\") != \"\" {*#service.cluster | \"\"}, \"local\"][0]"),
+			"out" to firstOf(each(If(cue("(*#service.cluster | \"\") != \"\"")), oneOf("").default(service["cluster"])), "local"),
 		),
 		// A source reporting live status: kept for a minute, and never served stale.
 		Let("LiveStatus") to all(sourceSchema, obj(
@@ -99,7 +99,7 @@ fun velaComponent(): String = defineSource(
 				each(For("p", named), p_["cluster"]),
 			), ", "))),
 		),
-		svc to cue("[if len(_matches) > 0 {_matches[0].svc}, {}][0]"),
+		svc to firstOf(each(If(gt(len(matches_), 0)), cue("_matches[0].svc")), obj()),
 		traits to oneOf(arr()).default(svc["traits"]),
 		"output" to obj(
 			"name" to p("component"),

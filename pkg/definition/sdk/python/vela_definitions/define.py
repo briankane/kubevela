@@ -136,6 +136,12 @@ def at(x: Any, i: Any) -> Dyn:
     return Dyn(f"{_cue(x)}[{_cue(i)}]")
 
 
+def first_of(*values: Any) -> Dyn:
+    """The first of values present: each(If(c), v) is present only when c
+    holds."""
+    return Dyn(f"{_cue(list(values))}[0]")
+
+
 def std_call(fn: str, *args: Any) -> Dyn:
     """The standard library function fn called with args."""
     return Dyn(f"{fn}({', '.join(_cue(a) for a in args)})")

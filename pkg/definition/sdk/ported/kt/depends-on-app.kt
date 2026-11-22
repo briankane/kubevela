@@ -4,6 +4,7 @@ package ported
 import io.kubevela.definitions.*
 import io.kubevela.definitions.providers.*
 
+private val apply = local("apply")
 private val configMap_ = local("configMap")
 private val dependsOn = local("dependsOn")
 private val template = local("template")
@@ -43,12 +44,12 @@ fun dependsOnApp(): String = defineWorkflowStep(
 					value = As<Map<String, Val<Any?>>>(yaml.unmarshal(template)),
 				)),
 				"wait" to call(BuiltinConditionalWait, BuiltinConditionalWaitParams(
-					`continue` = cue("[if apply.\$returns.value.status.status != _|_ {apply.\$returns.value.status.status == \"running\"}, false][0]"),
+					`continue` = As<Boolean>(firstOf(each(If(apply["\$returns"]["value"]["status"]["status"].isSet()), eq(apply["\$returns"]["value"]["status"]["status"], "running")), false)),
 				)),
 			),
 			If(not(dependsOn["\$returns"]["err"].isSet())) to obj(
 				"wait" to call(BuiltinConditionalWait, BuiltinConditionalWaitParams(
-					`continue` = cue("[if dependsOn.\$returns.value.status.status != _|_ {dependsOn.\$returns.value.status.status == \"running\"}, false][0]"),
+					`continue` = As<Boolean>(firstOf(each(If(dependsOn["\$returns"]["value"]["status"]["status"].isSet()), eq(dependsOn["\$returns"]["value"]["status"]["status"], "running")), false)),
 				)),
 			),
 		),

@@ -9,8 +9,12 @@ pub fn module() -> String {
 	let registry = local("Registry");
 	let namespace = hidden("namespace");
 	let render = hidden("render");
+	let first = local("first");
+	let fromAddon = local("fromAddon");
 	let phase = local("phase");
+	let reason = local("reason");
 	let s = local("s");
+	let services = local("services");
 	let st = local("st");
 	let unhealthy = local("unhealthy");
 	ComponentDefinition {
@@ -26,19 +30,11 @@ pub fn module() -> String {
 				Let("unhealthy") => arr![
 					each(Clause("for s in services if !s.healthy"), s.clone()),
 				],
-				Let("first") => cue("[if len(unhealthy) > 0 if unhealthy[0].name != _|_ {unhealthy[0].name}, \"\"][0]"),
-				Let("reason") => cue(r#"[
-	if len(unhealthy) > 0 {" \(first) unhealthy"},
-	if phase != "running" && phase != "" {" \(phase)"},
-	"",
-][0]"#),
+				Let("first") => first_of!(each(Clause("if len(unhealthy) > 0 if unhealthy[0].name != _|_"), cue("unhealthy[0].name")), ""),
+				Let("reason") => first_of!(each(If(gt(len(unhealthy.clone()), 0)), fmt!(" {} unhealthy", first.clone())), each(If(and(ne(phase.clone(), "running"), ne(phase.clone(), ""))), fmt!(" {}", phase.clone())), ""),
 				"healthy" => and(eq(phase.clone(), "running"), eq(len(unhealthy.clone()), 0)),
 				// With nothing to count yet, the phase is all there is to report.
-				"message" => cue(r#"[
-	if len(services) > 0 {"Ready:\(len(services)-len(unhealthy))/\(len(services))\(reason)"},
-	if phase == "" {"pending"},
-	phase,
-][0]"#),
+				"message" => first_of!(each(If(gt(len(services.clone()), 0)), fmt!("Ready:{}/{}{}", sub(len(services.clone()), len(unhealthy.clone())), len(services.clone()), reason.clone())), each(If(eq(phase.clone(), "")), "pending"), phase.clone()),
 			}),
 			placement => obj! {
 				optional("clusters") => list_type(string_type()),
@@ -64,7 +60,7 @@ pub fn module() -> String {
 			// the module. An owned addon Application lives in vela-system, so it carries
 			// the installing namespace in an annotation, honoured only there.
 			Let("fromAddon") => and(at(ctx().get("appLabels"), "addons.oam.dev/name").is_set(), at(ctx().get("appAnnotations"), "modules.oam.dev/install-namespace").is_set()),
-			namespace => cue("[if fromAddon {context.appAnnotations[\"modules.oam.dev/install-namespace\"]}, context.namespace][0]"),
+			namespace => first_of!(each(If(fromAddon.clone()), at(ctx().get("appAnnotations"), "modules.oam.dev/install-namespace")), ctx().get("namespace")),
 			// The provider checks placement, during admission too.
 			render => all!(MODULE_RENDER, obj! {
 				"$params" => obj! {

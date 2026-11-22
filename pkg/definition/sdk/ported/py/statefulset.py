@@ -2,11 +2,11 @@
 from vela_definitions.core import boolean, cue_type, enum, fmt, integer, list_of, number, string
 from vela_definitions.define import (Clause, Doc, For, If, LABEL_APP_COMPONENT, LABEL_APP_COMPONENT_REVISION, Let, NULL,
                                      add, all_of, and_, any_type, at, bool_type, call, component_schema, context, cue,
-                                     decl, def_, each, enum_type, eq, ge, hidden, int_type, list_type, local, map_type,
-                                     ne, not_, one_of, optional, or_, or_else, param_of, param_refs, params_schema,
-                                     patch_key, raw_param, status_schema, string_type, usage)
+                                     decl, def_, each, enum_type, eq, first_of, ge, hidden, int_type, list_type, local,
+                                     map_type, ne, not_, one_of, optional, or_, or_else, param_of, param_refs,
+                                     params_schema, patch_key, raw_param, status_schema, string_type, usage)
 from vela_definitions.roles import define_component
-from vela_definitions.stdlib import strconv
+from vela_definitions.stdlib import strconv, strings
 
 p = param_refs()
 ctx = context()
@@ -28,6 +28,7 @@ routed = hidden("Routed")
 service = hidden("Service")
 exposed = hidden("exposed")
 pod_ = hidden("pod")
+auto = local("auto")
 disabled = local("disabled")
 legacy = local("legacy")
 mounts = local("mounts")
@@ -327,11 +328,7 @@ print(define_component(
 					"expose": v.expose,
 					"targetPort": target,
 					"protocol": v.protocol,
-					"name": cue(r'''[
-	if v.name != _|_ {v.name},
-	if v.protocol != "TCP" {auto + "-" + strings.ToLower(v.protocol)},
-	auto,
-][0]'''),
+					"name": first_of(each(If(v.name.is_set()), v.name), each(If(ne(v.protocol, "TCP")), add(add(auto, "-"), strings.to_lower(v.protocol))), auto),
 					Clause("if v.nodePort != _|_ if params.exposeType.value == \"NodePort\""): {
 						"nodePort": v.nodePort,
 					},

@@ -42,6 +42,7 @@ func Webservice() ([]byte, error) {
 	service := sdk.Hidden("Service")
 	exposed := sdk.Hidden("exposed")
 	pod_ := sdk.Hidden("pod")
+	auto := sdk.Local("auto")
 	disabled := sdk.Local("disabled")
 	legacy := sdk.Local("legacy")
 	mounts := sdk.Local("mounts")
@@ -340,11 +341,7 @@ func Webservice() ([]byte, error) {
 						{"expose", v.Get("expose")},
 						{"targetPort", target},
 						{"protocol", v.Get("protocol")},
-						{"name", sdk.Raw(`[
-	if v.name != _|_ {v.name},
-	if v.protocol != "TCP" {auto + "-" + strings.ToLower(v.protocol)},
-	auto,
-][0]`)},
+						{"name", sdk.FirstOf(sdk.Each(sdk.If(v.Get("name").IsSet()), v.Get("name")), sdk.Each(sdk.If(sdk.Ne(v.Get("protocol"), "TCP")), sdk.Add(sdk.Add(auto, "-"), sdk.Strings.ToLower(v.Get("protocol")))), auto)},
 						{sdk.Clause("if v.nodePort != _|_ if params.exposeType.value == \"NodePort\""), sdk.Obj{
 							{"nodePort", v.Get("nodePort")},
 						}},

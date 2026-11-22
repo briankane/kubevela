@@ -1,17 +1,17 @@
 """http-get, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, fmt, integer, list_of, number, string
 from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, any_type, at, bool_type, call,
-                                     context, cue, decl, def_, each, eq, gt, hidden, int_type, lt, ne, not_, one_of,
-                                     or_, param_refs, raw_param, string_type)
+                                     context, cue, decl, def_, each, eq, first_of, gt, hidden, int_type, lt, ne, not_,
+                                     one_of, or_, param_refs, raw_param, string_type)
 from vela_definitions.roles import define_source
-from vela_definitions.stdlib import strings
+from vela_definitions.stdlib import json_, strings, yaml
 
 p = param_refs()
 ctx = context()
 decoded = def_("Decoded")
 json = def_("json")
 text = def_("text")
-yaml = def_("yaml")
+yaml_ = def_("yaml")
 contentType = hidden("contentType")
 res = hidden("res")
 status = hidden("status")
@@ -24,12 +24,8 @@ print(define_source(
 		decoded: {
 			text: string_type,
 			json: bool_type,
-			yaml: bool_type,
-			"out": cue(r'''[
-	if #json {json.Unmarshal(#text)},
-	if #yaml {yaml.Unmarshal(#text)},
-	#text,
-][0]'''),
+			yaml_: bool_type,
+			"out": first_of(each(If(json), json_.unmarshal(text)), each(If(yaml_), yaml.unmarshal(text)), text),
 		},
 	},
 	description="GETs a URL. The response is parsed when Content-Type says JSON or YAML; a non-2xx fails the source rather than becoming its value.",

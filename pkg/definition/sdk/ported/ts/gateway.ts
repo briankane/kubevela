@@ -1,5 +1,5 @@
 // gateway, generated from its CUE by structured.GenerateSDK.
-import { add, all, and, call, Clause, context, cue, decl, def, Doc, each, eq, For, gt, If, intType, len, Let, local, lt, mapType, ne, not, oneOf, or, parameterSchema, paramOf, paramRefs, rawParam, stringType, t } from "../../ts/typed";
+import { add, all, and, at, call, Clause, context, cue, decl, def, Doc, each, eq, firstOf, fmt, For, gt, If, intType, len, Let, local, lt, mapType, ne, not, oneOf, or, parameterSchema, paramOf, paramRefs, rawParam, stringType, t } from "../../ts/typed";
 import { defineTrait } from "../../ts/roles";
 
 const p = paramRefs();
@@ -11,9 +11,11 @@ const ingressAPIVersion = def("IngressAPIVersion");
 const legacy = def("Legacy");
 const port = def("port");
 const service = def("service");
+const hosts = local("hosts");
 const i = local("i");
 const ingresses = local("ingresses");
 const lb = local("lb");
+const lbs = local("lbs");
 const r = local("r");
 const suffix = local("suffix");
 
@@ -22,7 +24,7 @@ console.log(defineTrait({
 	helpers: {
 		// Clusters before 1.19 serve only the beta Ingress API.
 		[legacy]: lt(ctx.clusterVersion.minor, 19),
-		[ingressAPIVersion]: cue("[if #Legacy {\"networking.k8s.io/v1beta1\"}, \"networking.k8s.io/v1\"][0]"),
+		[ingressAPIVersion]: firstOf(each(If(legacy), "networking.k8s.io/v1beta1"), "networking.k8s.io/v1"),
 		// The backend an Ingress path routes to, in the shape its API version takes.
 		[backend]: {
 			[service]: stringType,
@@ -52,7 +54,7 @@ console.log(defineTrait({
 	},
 	more: {
 		// a name suffixes every object, so several gateways can sit on one component
-		[Let("suffix")]: cue("[if params.name.value != _|_ {\"-\" + params.name.value}, \"\"][0]"),
+		[Let("suffix")]: firstOf(each(If(p.name.isSet()), add("-", p.name)), ""),
 		[Let("serviceName")]: oneOf(add(ctx.name, suffix)).default(p.existingServiceName),
 		[Let("ingressName")]: add(ctx.name, suffix),
 	},
@@ -149,12 +151,6 @@ console.log(defineTrait({
 			each(Clause("for ig in ingresses if ig.spec.rules != _|_ for r in ig.spec.rules if r.host != _|_"), r.host),
 		],
 		healthy: gt(len(ingresses), 0),
-		message: cue(String.raw`[
-	if len(lbs) == 0 {"No loadBalancer found, visiting by using 'vela port-forward " + context.appName + "'\n"},
-	if lbs[0].ip != _|_ if len(hosts) > 0 {"Visiting URL: \(hosts[0]), IP: \(lbs[0].ip)\n"},
-	if lbs[0].ip != _|_ {"Host not specified, visit the cluster or load balancer in front of the cluster, IP: \(lbs[0].ip)\n"},
-	if len(hosts) > 0 {"Visiting URL: \(hosts[0])\n"},
-	"Host not specified, visit the cluster or load balancer in front of the cluster\n",
-][0]`),
+		message: firstOf(each(If(eq(len(lbs), 0)), add(add("No loadBalancer found, visiting by using 'vela port-forward ", ctx.appName), "'\n")), each(Clause("if lbs[0].ip != _|_ if len(hosts) \u003e 0"), fmt`Visiting URL: ${at(hosts, 0)}, IP: ${cue("lbs[0].ip")}\n`), each(If(cue("lbs[0].ip").isSet()), fmt`Host not specified, visit the cluster or load balancer in front of the cluster, IP: ${cue("lbs[0].ip")}\n`), each(If(gt(len(hosts), 0)), fmt`Visiting URL: ${at(hosts, 0)}\n`), "Host not specified, visit the cluster or load balancer in front of the cluster\n"),
 	},
 }));

@@ -1,8 +1,9 @@
 """hpa, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
 from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, any_type, call, context, cue, decl,
-                                     def_, each, enum_type, eq, int_type, list_type, local, ne, not_, one_of, or_,
-                                     param_of, param_refs, params_schema, raw_param, string_type, trait_schema, usage)
+                                     def_, each, enum_type, eq, first_of, int_type, list_type, local, lt, ne, not_,
+                                     one_of, or_, param_of, param_refs, params_schema, raw_param, string_type,
+                                     trait_schema, usage)
 from vela_definitions.roles import define_trait
 
 p = param_refs()
@@ -101,7 +102,7 @@ print(define_trait(
 	outputs={
 		"hpa": {
 			"resource": {
-				"apiVersion": cue("[if context.clusterVersion.minor \u003c 23 {\"autoscaling/v2beta2\"}, \"autoscaling/v2\"][0]"),
+				"apiVersion": first_of(each(If(lt(ctx.clusterVersion.minor, 23)), "autoscaling/v2beta2"), "autoscaling/v2"),
 				"kind": "HorizontalPodAutoscaler",
 				"metadata": {
 					"name": ctx.name,

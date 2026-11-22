@@ -32,8 +32,12 @@ func Module() ([]byte, error) {
 	registry := sdk.Local("Registry")
 	namespace := sdk.Hidden("namespace")
 	render := sdk.Hidden("render")
+	first := sdk.Local("first")
+	fromAddon := sdk.Local("fromAddon")
 	phase := sdk.Local("phase")
+	reason := sdk.Local("reason")
 	s := sdk.Local("s")
+	services := sdk.Local("services")
 	st := sdk.Local("st")
 	unhealthy := sdk.Local("unhealthy")
 	return sdk.ComponentDefinition{
@@ -49,19 +53,11 @@ func Module() ([]byte, error) {
 				{sdk.Let("unhealthy"), sdk.Arr{
 					sdk.Each(sdk.Clause("for s in services if !s.healthy"), s),
 				}},
-				{sdk.Let("first"), sdk.Raw("[if len(unhealthy) > 0 if unhealthy[0].name != _|_ {unhealthy[0].name}, \"\"][0]")},
-				{sdk.Let("reason"), sdk.Raw(`[
-	if len(unhealthy) > 0 {" \(first) unhealthy"},
-	if phase != "running" && phase != "" {" \(phase)"},
-	"",
-][0]`)},
+				{sdk.Let("first"), sdk.FirstOf(sdk.Each(sdk.Clause("if len(unhealthy) > 0 if unhealthy[0].name != _|_"), sdk.Raw("unhealthy[0].name")), "")},
+				{sdk.Let("reason"), sdk.FirstOf(sdk.Each(sdk.If(sdk.Gt(sdk.Len(unhealthy), 0)), sdk.Fmt(" %v unhealthy", first)), sdk.Each(sdk.If(sdk.And(sdk.Ne(phase, "running"), sdk.Ne(phase, ""))), sdk.Fmt(" %v", phase)), "")},
 				{"healthy", sdk.And(sdk.Eq(phase, "running"), sdk.Eq(sdk.Len(unhealthy), 0))},
 				// With nothing to count yet, the phase is all there is to report.
-				{"message", sdk.Raw(`[
-	if len(services) > 0 {"Ready:\(len(services)-len(unhealthy))/\(len(services))\(reason)"},
-	if phase == "" {"pending"},
-	phase,
-][0]`)},
+				{"message", sdk.FirstOf(sdk.Each(sdk.If(sdk.Gt(sdk.Len(services), 0)), sdk.Fmt("Ready:%v/%v%v", sdk.Sub(sdk.Len(services), sdk.Len(unhealthy)), sdk.Len(services), reason)), sdk.Each(sdk.If(sdk.Eq(phase, "")), "pending"), phase)},
 			})},
 			{placement, sdk.Obj{
 				{sdk.Optional("clusters"), sdk.ListType(sdk.StringType)},
@@ -87,7 +83,7 @@ func Module() ([]byte, error) {
 			// the module. An owned addon Application lives in vela-system, so it carries
 			// the installing namespace in an annotation, honoured only there.
 			{sdk.Let("fromAddon"), sdk.And(sdk.At(ctx.Get("appLabels"), "addons.oam.dev/name").IsSet(), sdk.At(ctx.Get("appAnnotations"), "modules.oam.dev/install-namespace").IsSet())},
-			{namespace, sdk.Raw("[if fromAddon {context.appAnnotations[\"modules.oam.dev/install-namespace\"]}, context.namespace][0]")},
+			{namespace, sdk.FirstOf(sdk.Each(sdk.If(fromAddon), sdk.At(ctx.Get("appAnnotations"), "modules.oam.dev/install-namespace")), ctx.Get("namespace"))},
 			// The provider checks placement, during admission too.
 			{render, sdk.All(workload.ModuleRender, sdk.Obj{
 				{"$params", sdk.Obj{

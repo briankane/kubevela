@@ -91,13 +91,8 @@ fun expose(): String = defineTrait(
 	),
 	status = obj(
 		Let("svc") to ctx["outputs"]["service"],
-		Let("ip") to cue("[if svc.status.loadBalancer.ingress[0].ip != _|_ {svc.status.loadBalancer.ingress[0].ip}, \"\"][0]"),
+		Let("ip") to firstOf(each(If(cue("svc.status.loadBalancer.ingress[0].ip").isSet()), cue("svc.status.loadBalancer.ingress[0].ip")), ""),
 		"healthy" to or(ne(svc["spec"]["type"], "LoadBalancer"), ne(ip, "")),
-		"message" to cue("""[
-	if svc.spec.type == "ClusterIP" {"ClusterIP: \(svc.spec.clusterIP)"},
-	if svc.spec.type == "LoadBalancer" && ip != "" {"ExternalIP: \(ip)"},
-	if svc.spec.type == "LoadBalancer" {"ExternalIP: Pending"},
-	"",
-][0]"""),
+		"message" to firstOf(each(If(eq(svc["spec"]["type"], "ClusterIP")), fmt("ClusterIP: {}", svc["spec"]["clusterIP"])), each(If(and(eq(svc["spec"]["type"], "LoadBalancer"), ne(ip, ""))), fmt("ExternalIP: {}", ip)), each(If(eq(svc["spec"]["type"], "LoadBalancer")), "ExternalIP: Pending"), ""),
 	),
 )

@@ -21,6 +21,7 @@ pub fn webservice() -> String {
 	let service = hidden("Service");
 	let exposed = hidden("exposed");
 	let pod_ = hidden("pod");
+	let auto = local("auto");
 	let disabled = local("disabled");
 	let legacy = local("legacy");
 	let mounts = local("mounts");
@@ -319,11 +320,7 @@ pub fn webservice() -> String {
 						"expose" => v.get("expose"),
 						"targetPort" => target.clone(),
 						"protocol" => v.get("protocol"),
-						"name" => cue(r#"[
-	if v.name != _|_ {v.name},
-	if v.protocol != "TCP" {auto + "-" + strings.ToLower(v.protocol)},
-	auto,
-][0]"#),
+						"name" => first_of!(each(If(v.get("name").is_set()), v.get("name")), each(If(ne(v.get("protocol"), "TCP")), add(add(auto.clone(), "-"), strings::to_lower(v.get("protocol")))), auto.clone()),
 						Clause("if v.nodePort != _|_ if params.exposeType.value == \"NodePort\"") => obj! {
 							"nodePort" => v.get("nodePort"),
 						},

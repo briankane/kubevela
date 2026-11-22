@@ -1,8 +1,8 @@
 """vela-component, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, fmt, integer, list_of, number, string
 from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, add, all_of, and_, any_type, bool_type, call,
-                                     context, cue, decl, def_, each, eq, gt, hidden, len_, local, map_type, ne, not_,
-                                     one_of, or_, param_refs, raw_param, source_schema, string_type)
+                                     context, cue, decl, def_, each, eq, first_of, gt, hidden, len_, local, map_type,
+                                     ne, not_, one_of, or_, param_refs, raw_param, source_schema, string_type)
 from vela_definitions.roles import define_source
 from vela_definitions.kinds import application
 from vela_definitions.stdlib import strings
@@ -46,7 +46,7 @@ print(define_source(
 		# The cluster an Application's service entry is placed in, the hub reporting none.
 		clusterOf: {
 			service: any_type,
-			"out": cue("[if (*#service.cluster | \"\") != \"\" {*#service.cluster | \"\"}, \"local\"][0]"),
+			"out": first_of(each(If(cue("(*#service.cluster | \"\") != \"\"")), one_of("").default(service.cluster)), "local"),
 		},
 		# A source reporting live status: kept for a minute, and never served stale.
 		Let("LiveStatus"): all_of(source_schema, {
@@ -104,7 +104,7 @@ print(define_source(
 				each(For("p", named), p_.cluster),
 			], ", "))),
 		],
-		svc: cue("[if len(_matches) \u003e 0 {_matches[0].svc}, {}][0]"),
+		svc: first_of(each(If(gt(len_(matches_), 0)), cue("_matches[0].svc")), {}),
 		traits: one_of([]).default(svc.traits),
 		"output": {
 			"name": p.component,

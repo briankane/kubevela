@@ -1,15 +1,18 @@
 // resource, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, def, Doc, each, eq, For, If, Let, listType, local, ne, not, numberType, oneOf, or, paramOf, paramRefs, patchKey, patchStrategy, rawParam, stringType, t, traitSchema, usage } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, def, Doc, each, eq, firstOf, For, If, Let, listType, local, ne, not, numberType, oneOf, or, paramOf, paramRefs, patchKey, patchStrategy, rawParam, stringType, t, traitSchema, usage } from "../../ts/typed";
 import { defineTrait } from "../../ts/roles";
 
 const p = paramRefs();
 const ctx = context();
 const quantity = def("Quantity");
 const podTrait = local("PodTrait");
+const both = local("both");
 const c = local("c");
 const content = local("content");
 const lim = local("lim");
 const m = local("m");
+const one = local("one");
+const onlyOne = local("onlyOne");
 const req = local("req");
 
 console.log(defineTrait({
@@ -80,7 +83,12 @@ console.log(defineTrait({
 				memory: m,
 			},
 		},
-		[Let("content")]: cue("[if onlyOne {{resources: {requests: one, limits: one}}}, if !onlyOne {both}][0]"),
+		[Let("content")]: firstOf(each(If(onlyOne), {
+			resources: {
+				requests: one,
+				limits: one,
+			},
+		}), each(If(not(onlyOne)), both)),
 	},
 	description: "Add resource requests and limits on K8s pod for your workload which follows the pod spec in path 'spec.template.'",
 	appliesTo: [

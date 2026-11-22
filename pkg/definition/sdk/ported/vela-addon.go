@@ -74,8 +74,8 @@ func VelaAddon() ([]byte, error) {
 			{found, sdk.Gt(sdk.Len(items), 0)},
 			{"output", sdk.Obj{
 				{"installed", found},
-				{"running", sdk.Raw("[if _found if (*_items[0].status.status | \"\") == \"running\" {true}, false][0]")},
-				{"app", sdk.Raw("[if _found {_items[0].metadata.name}, \"\"][0]")},
+				{"running", sdk.FirstOf(sdk.Each(sdk.Clause("if _found if (*_items[0].status.status | \"\") == \"running\""), true), false)},
+				{"app", sdk.FirstOf(sdk.Each(sdk.If(found), sdk.Raw("_items[0].metadata.name")), "")},
 				{"namespace", addonNamespace},
 			}},
 		},

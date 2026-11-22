@@ -1,12 +1,17 @@
 // ref-objects, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, componentSchema, context, cue, decl, def, Doc, each, eq, For, If, Let, listType, local, ne, not, or, orElse, paramOf, paramRefs, rawParam, t } from "../../ts/typed";
+import { all, and, call, Clause, componentSchema, context, cue, decl, def, Doc, each, eq, firstOf, fmt, For, ge, If, Let, listType, local, ne, not, or, orElse, paramOf, paramRefs, rawParam, t } from "../../ts/typed";
 import { defineComponent } from "../../ts/roles";
 
 const p = paramRefs();
 const ctx = context();
 const k8sObject = def("K8sObject");
 const objects = local("Objects");
+const deployment = local("deployment");
+const observed = local("observed");
 const out = local("out");
+const ready = local("ready");
+const replicas = local("replicas");
+const updated = local("updated");
 
 console.log(defineComponent({
 	name: "ref-objects",
@@ -66,10 +71,7 @@ console.log(defineComponent({
 		[Let("updated")]: orElse(out.status.updatedReplicas, 0),
 		[Let("replicas")]: orElse(out.status.replicas, 0),
 		[Let("observed")]: orElse(out.status.observedGeneration, 0),
-		healthy: cue(String.raw`[
-	if deployment {out.spec.replicas == ready && out.spec.replicas == updated && out.spec.replicas == replicas && observed >= out.metadata.generation},
-	true,
-][0]`),
-		message: cue("[if deployment {\"Ready:\\(ready)/\\(out.spec.replicas)\"}, \"\"][0]"),
+		healthy: firstOf(each(If(deployment), and(and(and(eq(out.spec.replicas, ready), eq(out.spec.replicas, updated)), eq(out.spec.replicas, replicas)), ge(observed, out.metadata.generation))), true),
+		message: firstOf(each(If(deployment), fmt`Ready:${ready}/${out.spec.replicas}`), ""),
 	},
 }));

@@ -426,6 +426,20 @@ pub fn at(x: impl IntoValue, i: impl IntoValue) -> Cue {
     Cue(format!("{}[{}]", cue_of(x), cue_of(i)))
 }
 
+/// first_of_values is the first of values present: each(If(c), v) is
+/// present only when c holds; first_of! takes them as arguments.
+pub fn first_of_values(values: Vec<Value>) -> Cue {
+    Cue(format!("{}[0]", cue_of(Value::List(values))))
+}
+
+/// first_of! is the first of its arguments present.
+#[macro_export]
+macro_rules! first_of {
+    ($($v:expr),* $(,)?) => {
+        $crate::first_of_values(vec![$($crate::IntoValue::into_value($v)),*])
+    };
+}
+
 /// std_call is the standard library function name called with args.
 pub fn std_call(name: &str, args: Vec<Value>) -> Cue {
     Cue(format!("{name}({})", args.into_iter().map(cue_of).collect::<Vec<_>>().join(", ")))
@@ -667,7 +681,7 @@ pub(crate) fn cue_of(v: impl IntoValue) -> String {
     }
 }
 
-fn quote(s: &str) -> String {
+pub(crate) fn quote(s: &str) -> String {
     let mut b = String::from("\"");
     for c in s.chars() {
         match c {

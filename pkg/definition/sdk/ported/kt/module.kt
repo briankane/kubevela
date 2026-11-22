@@ -9,8 +9,12 @@ private val placement = def("Placement")
 private val registry = local("Registry")
 private val namespace = hidden("namespace")
 private val render = hidden("render")
+private val first = local("first")
+private val fromAddon = local("fromAddon")
 private val phase = local("phase")
+private val reason = local("reason")
 private val s = local("s")
+private val services = local("services")
 private val st = local("st")
 private val unhealthy = local("unhealthy")
 
@@ -28,19 +32,11 @@ fun module(): String = defineComponent(
 			Let("unhealthy") to arr(
 				each(Clause("for s in services if !s.healthy"), s),
 			),
-			Let("first") to cue("[if len(unhealthy) > 0 if unhealthy[0].name != _|_ {unhealthy[0].name}, \"\"][0]"),
-			Let("reason") to cue("""[
-	if len(unhealthy) > 0 {" \(first) unhealthy"},
-	if phase != "running" && phase != "" {" \(phase)"},
-	"",
-][0]"""),
+			Let("first") to firstOf(each(Clause("if len(unhealthy) > 0 if unhealthy[0].name != _|_"), cue("unhealthy[0].name")), ""),
+			Let("reason") to firstOf(each(If(gt(len(unhealthy), 0)), fmt(" {} unhealthy", first)), each(If(and(ne(phase, "running"), ne(phase, ""))), fmt(" {}", phase)), ""),
 			"healthy" to and(eq(phase, "running"), eq(len(unhealthy), 0)),
 			// With nothing to count yet, the phase is all there is to report.
-			"message" to cue("""[
-	if len(services) > 0 {"Ready:\(len(services)-len(unhealthy))/\(len(services))\(reason)"},
-	if phase == "" {"pending"},
-	phase,
-][0]"""),
+			"message" to firstOf(each(If(gt(len(services), 0)), fmt("Ready:{}/{}{}", sub(len(services), len(unhealthy)), len(services), reason)), each(If(eq(phase, "")), "pending"), phase),
 		)),
 		placement to obj(
 			optional("clusters") to listType(stringType),
@@ -66,7 +62,7 @@ fun module(): String = defineComponent(
 		// the module. An owned addon Application lives in vela-system, so it carries
 		// the installing namespace in an annotation, honoured only there.
 		Let("fromAddon") to and(at(ctx["appLabels"], "addons.oam.dev/name").isSet(), at(ctx["appAnnotations"], "modules.oam.dev/install-namespace").isSet()),
-		namespace to cue("[if fromAddon {context.appAnnotations[\"modules.oam.dev/install-namespace\"]}, context.namespace][0]"),
+		namespace to firstOf(each(If(fromAddon), at(ctx["appAnnotations"], "modules.oam.dev/install-namespace")), ctx["namespace"]),
 		// The provider checks placement, during admission too.
 		render to all(ModuleRender, obj(
 			"\$params" to obj(

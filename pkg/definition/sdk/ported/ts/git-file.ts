@@ -1,14 +1,15 @@
 // git-file, generated from its CUE by structured.GenerateSDK.
-import { all, and, anyType, boolType, call, Clause, context, cue, decl, def, Doc, each, eq, fmt, For, hidden, If, Let, ne, not, or, paramRefs, rawParam, stringType, t } from "../../ts/typed";
+import { all, and, anyType, boolType, call, Clause, context, cue, decl, def, Doc, each, eq, firstOf, fmt, For, hidden, If, Let, ne, not, or, paramRefs, rawParam, stringType, t } from "../../ts/typed";
 import { defineSource } from "../../ts/roles";
+import { json, yaml } from "../../ts/stdlib";
 import { registry } from "../../ts/source";
 
 const p = paramRefs();
 const ctx = context();
 const decoded = def("Decoded");
-const json = def("json");
+const json_ = def("json");
 const text = def("text");
-const yaml = def("yaml");
+const yaml_ = def("yaml");
 const file = hidden("file");
 const path = hidden("path");
 
@@ -19,13 +20,9 @@ console.log(defineSource({
 		// Text decoded as JSON or YAML when it is marked as such, and kept as a string otherwise.
 		[decoded]: {
 			[text]: stringType,
-			[json]: boolType,
-			[yaml]: boolType,
-			out: cue(String.raw`[
-	if #json {json.Unmarshal(#text)},
-	if #yaml {yaml.Unmarshal(#text)},
-	#text,
-][0]`),
+			[json_]: boolType,
+			[yaml_]: boolType,
+			out: firstOf(each(If(json_), json.unmarshal(text)), each(If(yaml_), yaml.unmarshal(text)), text),
 		},
 	},
 	description: "Reads a file from a registry configured in this cluster, optionally at a given branch or tag. YAML and JSON are parsed; anything else comes back as a string.",
@@ -59,14 +56,11 @@ console.log(defineSource({
 		[path]: p.path,
 		output: {
 			found: file.$returns.found,
-			content: cue(String.raw`[
-	if !_file.$returns.found {null},
-	(#Decoded & {
-		#text: _file.$returns.content
-		#json: strings.HasSuffix(_path, ".json")
-		#yaml: strings.HasSuffix(_path, ".yaml") || strings.HasSuffix(_path, ".yml")
-	}).out,
-][0]`),
+			content: firstOf(each(If(not(file.$returns.found)), null), cue(String.raw`(#Decoded & {
+	#text: _file.$returns.content
+	#json: strings.HasSuffix(_path, ".json")
+	#yaml: strings.HasSuffix(_path, ".yaml") || strings.HasSuffix(_path, ".yml")
+}).out`)),
 		},
 	},
 }));

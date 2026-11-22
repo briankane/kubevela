@@ -5,7 +5,12 @@ import io.kubevela.definitions.*
 
 private val k8sObject = def("K8sObject")
 private val objects = local("Objects")
+private val deployment = local("deployment")
+private val observed = local("observed")
 private val out = local("out")
+private val ready = local("ready")
+private val replicas = local("replicas")
+private val updated = local("updated")
 
 /** refObjects publishes ref-objects. */
 fun refObjects(): String = defineComponent(
@@ -66,10 +71,7 @@ fun refObjects(): String = defineComponent(
 		Let("updated") to orElse(out["status"]["updatedReplicas"], 0),
 		Let("replicas") to orElse(out["status"]["replicas"], 0),
 		Let("observed") to orElse(out["status"]["observedGeneration"], 0),
-		"healthy" to cue("""[
-	if deployment {out.spec.replicas == ready && out.spec.replicas == updated && out.spec.replicas == replicas && observed >= out.metadata.generation},
-	true,
-][0]"""),
-		"message" to cue("[if deployment {\"Ready:\\(ready)/\\(out.spec.replicas)\"}, \"\"][0]"),
+		"healthy" to firstOf(each(If(deployment), and(and(and(eq(out["spec"]["replicas"], ready), eq(out["spec"]["replicas"], updated)), eq(out["spec"]["replicas"], replicas)), ge(observed, out["metadata"]["generation"]))), true),
+		"message" to firstOf(each(If(deployment), fmt("Ready:{}/{}", ready, out["spec"]["replicas"])), ""),
 	),
 )

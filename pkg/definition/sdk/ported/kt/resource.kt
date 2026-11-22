@@ -5,10 +5,13 @@ import io.kubevela.definitions.*
 
 private val quantity = def("Quantity")
 private val podTrait = local("PodTrait")
+private val both = local("both")
 private val c = local("c")
 private val content = local("content")
 private val lim = local("lim")
 private val m = local("m")
+private val one = local("one")
+private val onlyOne = local("onlyOne")
 private val req = local("req")
 
 /** resource publishes resource. */
@@ -80,7 +83,12 @@ fun resource(): String = defineTrait(
 				"memory" to m,
 			),
 		),
-		Let("content") to cue("[if onlyOne {{resources: {requests: one, limits: one}}}, if !onlyOne {both}][0]"),
+		Let("content") to firstOf(each(If(onlyOne), obj(
+			"resources" to obj(
+				"requests" to one,
+				"limits" to one,
+			),
+		)), each(If(not(onlyOne)), both)),
 	),
 	description = "Add resource requests and limits on K8s pod for your workload which follows the pod spec in path 'spec.template.'",
 	appliesTo = arr(

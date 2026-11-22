@@ -5,9 +5,9 @@ import io.kubevela.definitions.*
 import io.kubevela.definitions.source.*
 
 private val decoded = def("Decoded")
-private val json = def("json")
+private val json_ = def("json")
 private val text = def("text")
-private val yaml = def("yaml")
+private val yaml_ = def("yaml")
 private val file = hidden("file")
 private val path = hidden("path")
 
@@ -19,13 +19,9 @@ fun gitFile(): String = defineSource(
 		// Text decoded as JSON or YAML when it is marked as such, and kept as a string otherwise.
 		decoded to obj(
 			text to stringType,
-			json to boolType,
-			yaml to boolType,
-			"out" to cue("""[
-	if #json {json.Unmarshal(#text)},
-	if #yaml {yaml.Unmarshal(#text)},
-	#text,
-][0]"""),
+			json_ to boolType,
+			yaml_ to boolType,
+			"out" to firstOf(each(If(json_), json.unmarshal(text)), each(If(yaml_), yaml.unmarshal(text)), text),
 		),
 	),
 	description = "Reads a file from a registry configured in this cluster, optionally at a given branch or tag. YAML and JSON are parsed; anything else comes back as a string.",
@@ -59,7 +55,7 @@ fun gitFile(): String = defineSource(
 		path to p("path"),
 		"output" to obj(
 			"found" to file["\$returns"]["found"],
-			"content" to cue("[\n\tif !_file.\$returns.found {null},\n\t(#Decoded & {\n\t\t#text: _file.\$returns.content\n\t\t#json: strings.HasSuffix(_path, \".json\")\n\t\t#yaml: strings.HasSuffix(_path, \".yaml\") || strings.HasSuffix(_path, \".yml\")\n\t}).out,\n][0]"),
+			"content" to firstOf(each(If(not(file["\$returns"]["found"])), null), cue("(#Decoded & {\n\t#text: _file.\$returns.content\n\t#json: strings.HasSuffix(_path, \".json\")\n\t#yaml: strings.HasSuffix(_path, \".yaml\") || strings.HasSuffix(_path, \".yml\")\n}).out")),
 		),
 	),
 )

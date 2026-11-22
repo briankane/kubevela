@@ -1,15 +1,20 @@
 """ref-objects, generated from its CUE by structured.GenerateSDK."""
-from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
+from vela_definitions.core import boolean, cue_type, enum, fmt, integer, list_of, number, string
 from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, component_schema, context,
-                                     cue, decl, def_, each, eq, list_type, local, ne, not_, or_, or_else, param_of,
-                                     param_refs, raw_param)
+                                     cue, decl, def_, each, eq, first_of, ge, list_type, local, ne, not_, or_, or_else,
+                                     param_of, param_refs, raw_param)
 from vela_definitions.roles import define_component
 
 p = param_refs()
 ctx = context()
 k8sObject = def_("K8sObject")
 objects = local("Objects")
+deployment = local("deployment")
+observed = local("observed")
 out = local("out")
+ready = local("ready")
+replicas = local("replicas")
+updated = local("updated")
 
 print(define_component(
 	"ref-objects",
@@ -69,10 +74,7 @@ print(define_component(
 		Let("updated"): or_else(out.status.updatedReplicas, 0),
 		Let("replicas"): or_else(out.status.replicas, 0),
 		Let("observed"): or_else(out.status.observedGeneration, 0),
-		"healthy": cue(r'''[
-	if deployment {out.spec.replicas == ready && out.spec.replicas == updated && out.spec.replicas == replicas && observed >= out.metadata.generation},
-	true,
-][0]'''),
-		"message": cue("[if deployment {\"Ready:\\(ready)/\\(out.spec.replicas)\"}, \"\"][0]"),
+		"healthy": first_of(each(If(deployment), and_(and_(and_(eq(out.spec.replicas, ready), eq(out.spec.replicas, updated)), eq(out.spec.replicas, replicas)), ge(observed, out.metadata.generation))), True),
+		"message": first_of(each(If(deployment), fmt("Ready:{}/{}", ready, out.spec.replicas)), ""),
 	},
 ))

@@ -1,7 +1,7 @@
 """pure-ingress, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
-from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, def_,
-                                     each, eq, int_type, local, lt, map_type, ne, not_, or_, param_refs,
+from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, add, all_of, and_, call, context, cue, decl, def_,
+                                     each, eq, first_of, int_type, local, lt, map_type, ne, not_, or_, param_refs,
                                      parameter_schema, raw_param, string_type)
 from vela_definitions.roles import define_trait
 
@@ -14,7 +14,9 @@ ingressAPIVersion = def_("IngressAPIVersion")
 legacy = def_("Legacy")
 port = def_("port")
 service = def_("service")
+host = local("host")
 k = local("k")
+lb = local("lb")
 v = local("v")
 
 print(define_trait(
@@ -22,7 +24,7 @@ print(define_trait(
 	helpers={
 		# Clusters before 1.19 serve only the beta Ingress API.
 		legacy: lt(ctx.clusterVersion.minor, 19),
-		ingressAPIVersion: cue("[if #Legacy {\"networking.k8s.io/v1beta1\"}, \"networking.k8s.io/v1\"][0]"),
+		ingressAPIVersion: first_of(each(If(legacy), "networking.k8s.io/v1beta1"), "networking.k8s.io/v1"),
 		# The backend an Ingress path routes to, in the shape its API version takes.
 		backend: {
 			service: string_type,
@@ -102,11 +104,7 @@ print(define_trait(
 	status={
 		Let("lb"): ctx.outputs.ingress.status.loadBalancer,
 		Let("rules"): ctx.outputs.ingress.spec.rules,
-		Let("host"): cue("[if rules != _|_ if len(rules) \u003e 0 if rules[0].host != _|_ {rules[0].host}, \"\"][0]"),
-		"message": cue(r'''[
-	if lb.ingress == _|_ {"No loadBalancer found, visiting by using 'vela port-forward " + context.appName + " --route'\n"},
-	if lb.ingress != _|_ if len(lb.ingress) > 0 if lb.ingress[0].ip != _|_ {"Visiting URL: " + host + ", IP: " + lb.ingress[0].ip},
-	if lb.ingress != _|_ if len(lb.ingress) > 0 {"Visiting URL: " + host},
-][0]'''),
+		Let("host"): first_of(each(Clause("if rules != _|_ if len(rules) \u003e 0 if rules[0].host != _|_"), cue("rules[0].host")), ""),
+		"message": first_of(each(If(not_(lb.ingress.is_set())), add(add("No loadBalancer found, visiting by using 'vela port-forward ", ctx.appName), " --route'\n")), each(Clause("if lb.ingress != _|_ if len(lb.ingress) \u003e 0 if lb.ingress[0].ip != _|_"), add(add(add("Visiting URL: ", host), ", IP: "), cue("lb.ingress[0].ip"))), each(Clause("if lb.ingress != _|_ if len(lb.ingress) \u003e 0"), add("Visiting URL: ", host))),
 	},
 ))

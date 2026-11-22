@@ -21,6 +21,7 @@ private val routed = hidden("Routed")
 private val service = hidden("Service")
 private val exposed = hidden("exposed")
 private val pod_ = hidden("pod")
+private val auto = local("auto")
 private val disabled = local("disabled")
 private val legacy = local("legacy")
 private val mounts = local("mounts")
@@ -321,11 +322,7 @@ fun webservice(): String = defineComponent(
 					"expose" to v_["expose"],
 					"targetPort" to target,
 					"protocol" to v_["protocol"],
-					"name" to cue("""[
-	if v.name != _|_ {v.name},
-	if v.protocol != "TCP" {auto + "-" + strings.ToLower(v.protocol)},
-	auto,
-][0]"""),
+					"name" to firstOf(each(If(v_["name"].isSet()), v_["name"]), each(If(ne(v_["protocol"], "TCP")), add(add(auto, "-"), strings.toLower(v_["protocol"]))), auto),
 					Clause("if v.nodePort != _|_ if params.exposeType.value == \"NodePort\"") to obj(
 						"nodePort" to v_["nodePort"],
 					),
