@@ -1,0 +1,14 @@
+# Every shipped definition written with the Rust SDK, generated from its CUE
+# port by structured.GenerateSDK; main prints them all.
+[package]
+name = "ported"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[[bin]]
+name = "ported"
+path = "main.rs"
+
+[dependencies]
+vela-definitions = { path = "../../rust" }

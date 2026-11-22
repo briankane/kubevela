@@ -1,0 +1,85 @@
+// module, generated from its CUE by structured.GenerateSDK.
+use vela_definitions::*;
+
+/// module publishes module.
+pub fn module() -> String {
+	Def {
+		kind: "component",
+		name: "module",
+		imports: vec!["vela/module"],
+		helpers: Some(obj! {
+			// #OwnedAppStatus reports the owned Application's health: Ready:<healthy>/<total>
+			// of its components, the shape webservice reports, naming the first failing one.
+			"#OwnedAppStatus" => all!(cue("definition.#Status"), obj! {
+				Let("st") => ctx().get("output").get("status"),
+				Let("phase") => cue("[if st.status != _|_ {st.status}, \"\"][0]"),
+				Let("services") => cue("[if st.services != _|_ {st.services}, []][0]"),
+				Let("unhealthy") => cue("[for s in services if !s.healthy {s}]"),
+				Let("first") => cue("[if len(unhealthy) > 0 if unhealthy[0].name != _|_ {unhealthy[0].name}, \"\"][0]"),
+				Let("reason") => cue(r#"[
+	if len(unhealthy) > 0 {" \(first) unhealthy"},
+	if phase != "running" && phase != "" {" \(phase)"},
+	"",
+][0]"#),
+				"healthy" => and(eq(cue("phase"), "running"), eq(cue("len(unhealthy)"), 0)),
+				// With nothing to count yet, the phase is all there is to report.
+				"message" => cue(r#"[
+	if len(services) > 0 {"Ready:\(len(services)-len(unhealthy))/\(len(services))\(reason)"},
+	if phase == "" {"pending"},
+	phase,
+][0]"#),
+			}),
+			"#Placement" => obj! {
+				"clusters?" => cue("[...string]"),
+				"clusterLabelSelector?" => cue(r#"{
+	[string]: string
+}"#),
+				"allowEmpty?" => cue("bool"),
+			},
+			// Registry is a component rendering an owned Application. What it renders can
+			// change while the properties stay the same (a new tag, or a tag re-pushed), so
+			// every workflow run applies it again.
+			Let("Registry") => all!(cue("definition.#Component"), obj! {
+				"annotations" => obj! {
+					"definition.oam.dev/redispatch-on-workflow-run" => "true",
+				},
+				"workload" => obj! {
+					"type" => "autodetects.core.oam.dev",
+				},
+				"status" => cue("#OwnedAppStatus"),
+			}),
+		}),
+		spec: all!(cue("Registry"), obj! {
+			"description" => "Install a module: fetch it and render its owned Application",
+			"params" => decl(obj! {
+				"module" => t::string().describe("Module name; defaults to the component name.").default_cue("context.name"),
+				"registry" => t::string().describe("Registry name; empty means the configured default.").default(""),
+				"version" => t::string().describe("Module package version (the OCI/ECR tag vela module publish writes from\n_module.cue's version field). Empty means the latest published version.\nThis is not the API line (apiVersion v1/v2), which is unaffected.").default(""),
+				"placement" => t::cue("#Placement").describe("Where objects marked runtime are installed. Unmarked objects and\ndefinitions stay on the hub. Set clusters or clusterLabelSelector.").optional(),
+				"namespace" => t::cue("_").optional().removed("namespace is no longer accepted: a module's definitions install into the namespace of the Application that installs it"),
+			}),
+			// The definitions install into the namespace of the Application installing
+			// the module. An owned addon Application lives in vela-system, so it carries
+			// the installing namespace in an annotation, honoured only there.
+			Let("fromAddon") => and(ctx().get("appLabels").get("addons.oam.dev/name").is_set(), ctx().get("appAnnotations").get("modules.oam.dev/install-namespace").is_set()),
+			"_namespace" => cue("[if fromAddon {context.appAnnotations[\"modules.oam.dev/install-namespace\"]}, context.namespace][0]"),
+			// The provider checks placement, during admission too.
+			"_render" => all!(cue("module.#Render"), obj! {
+				"$params" => obj! {
+					"module" => p("module"),
+					"registry" => p("registry"),
+					"namespace" => cue("_namespace"),
+					"version" => p("version"),
+					If(p("placement").is_set()) => obj! {
+						"placement" => p("placement"),
+					},
+				},
+			}),
+			"workload" => obj! {
+				"resource" => cue("_render.$returns.application"),
+			},
+		}),
+		..Default::default()
+	}
+	.publish()
+}

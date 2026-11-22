@@ -111,6 +111,36 @@ func writeMirrorKt(b *strings.Builder, name, doc string, fields []mirrorField) {
 	b.WriteString("}\n")
 }
 
+// GenerateKtSchema writes the schema's built-in types, the status, and the
+// context registry's types as Kotlin mirrors in the package pkg.
+func GenerateKtSchema(pkg string) (string, error) {
+	var b strings.Builder
+	fmt.Fprintf(&b, "// Code generated from the vela/definition schema and the context registry; DO NOT EDIT.\n@file:Suppress(\"ClassName\", \"PropertyName\", \"unused\")\n\npackage %s\n\nimport %s.*\n", pkg, KotlinPackage)
+	builtins, err := schemaMirrors(&b, func(name, doc string, fields []mirrorField) { writeMirrorKt(&b, name, doc, fields) })
+	if err != nil {
+		return "", err
+	}
+	for _, n := range builtins {
+		fmt.Fprintf(&b, "\n/** The built-in type %s, for a parameter. */\nval %sType: TypeOf<%s> = TypeOf(%q)\n", n, n, n, PackageName+".#"+n)
+	}
+	return b.String(), nil
+}
+
+// GenerateKtKube writes the Kubernetes API types reachable from roots as
+// Kotlin mirrors in the package pkg.
+func GenerateKtKube(pkg string, roots ...any) (string, error) {
+	types, order, err := kubeMirrors(roots...)
+	if err != nil {
+		return "", err
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "// Code generated from the Kubernetes API types; DO NOT EDIT.\n@file:Suppress(\"ClassName\", \"PropertyName\", \"unused\")\n\npackage %s\n\nimport %s.*\n", pkg, KotlinPackage)
+	for _, n := range order {
+		writeMirrorKt(&b, n, "is the Kubernetes API type, every field taking a Val.", types[n])
+	}
+	return b.String(), nil
+}
+
 // GenerateKtProviders writes provider packages' actions as Kotlin in the
 // package pkg: each action's $params and $returns as mirrors, and the action
 // a definition calls.

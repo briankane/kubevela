@@ -17,6 +17,7 @@ limitations under the License.
 package appfile_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"io/fs"
@@ -314,6 +315,51 @@ func pyDocument(t *testing.T, script string, args ...string) []byte {
 	return out
 }
 
+// ktDocument compiles the Kotlin SDK with a Kotlin definition and runs its
+// main class for the document it publishes; nil without kotlinc.
+func ktDocument(t *testing.T, file, main string) []byte {
+	kotlinc, err := exec.LookPath("kotlinc")
+	if err != nil {
+		t.Log("no kotlinc: Kotlin not checked")
+		return nil
+	}
+	java := "java"
+	if home := os.Getenv("JAVA_HOME"); home != "" {
+		java = filepath.Join(home, "bin", "java")
+	}
+	sdk := "../definition/sdk/kotlin"
+	var srcs []string
+	require.NoError(t, filepath.WalkDir(filepath.Join(sdk, "src"), func(p string, _ fs.DirEntry, err error) error {
+		if strings.HasSuffix(p, ".kt") {
+			srcs = append(srcs, p)
+		}
+		return err
+	}))
+	jar := filepath.Join(t.TempDir(), "def.jar")
+	bs, err := exec.Command(kotlinc, append(srcs, filepath.Join(sdk, file), "-nowarn", "-include-runtime", "-d", jar)...).CombinedOutput()
+	require.NoError(t, err, string(bs))
+	out, err := exec.Command(java, "-cp", jar, main).Output()
+	require.NoError(t, err)
+	return out
+}
+
+// rsDocument runs an example of the Rust SDK for the document it publishes;
+// nil without cargo.
+func rsDocument(t *testing.T, example string) []byte {
+	cargo, err := exec.LookPath("cargo")
+	if err != nil {
+		t.Log("no cargo: Rust not checked")
+		return nil
+	}
+	cmd := exec.Command(cargo, "run", "-q", "--manifest-path", "../definition/sdk/rust/Cargo.toml", "--example", example)
+	cmd.Env = append(os.Environ(), "CARGO_TARGET_DIR="+t.TempDir())
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
+	require.NoError(t, err, stderr.String())
+	return out
+}
+
 func tsWebService(t *testing.T) []byte { return tsDocument(t, "testdata/v2/web/web.ts") }
 
 func fromDocument(t *testing.T, doc []byte) *v2alpha1.Definition {
@@ -322,7 +368,7 @@ func fromDocument(t *testing.T, doc []byte) *v2alpha1.Definition {
 	return readDefinition(t, src, "web-service")
 }
 
-// The same definition written in CUE, Go and TypeScript renders identically,
+// The same definition written in CUE, Go, TypeScript, Python, Kotlin and Rust renders identically,
 // with a legacy trait, and reports the same health.
 func TestDefinitionsV2InEveryLanguage(t *testing.T) {
 	app := `{"apiVersion": "core.oam.dev/v1beta1", "kind": "Application",
@@ -343,6 +389,12 @@ func TestDefinitionsV2InEveryLanguage(t *testing.T) {
 	}
 	if doc := pyDocument(t, "examples/web_service.py"); doc != nil {
 		written["python"] = fromDocument(t, doc)
+	}
+	if doc := ktDocument(t, "examples/WebService.kt", "examples.WebServiceKt"); doc != nil {
+		written["kotlin"] = fromDocument(t, doc)
+	}
+	if doc := rsDocument(t, "web_service"); doc != nil {
+		written["rust"] = fromDocument(t, doc)
 	}
 	cueAF, want := renderApp(t, app, written["cue"], scaler)
 	live := map[string]any{"name": "web", "output": map[string]any{"status": map[string]any{"readyReplicas": 2}}, "outputs": map[string]any{}}

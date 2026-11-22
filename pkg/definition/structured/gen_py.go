@@ -127,36 +127,14 @@ from .core import Action, Ref, TypeOf, Val
 // GeneratePython writes the schema's built-in types, the status, and the
 // context registry's types as Python mirrors.
 func GeneratePython() (string, error) {
-	model, names, err := genModel()
-	if err != nil {
-		return "", err
-	}
-	mirrors, err := mirrorTypes(model)
-	if err != nil {
-		return "", err
-	}
-	mirrors["Status"] = true
 	var b strings.Builder
 	fmt.Fprintf(&b, pyHeader, "the vela/definition schema and the context registry")
-	mb := &mirrorer{model: model, out: &b, written: map[string]bool{}, emit: func(name, doc string, fields []mirrorField) {
+	builtins, err := schemaMirrors(&b, func(name, doc string, fields []mirrorField) {
 		writeMirrorPy(&b, name, doc, fields)
-	}}
-	for _, n := range names {
-		if t := model[n]; mirrors[n] && t.kind == "struct" {
-			mb.write(n, "", t)
-		}
-	}
-	defs, err := schemaDefs()
+	})
 	if err != nil {
 		return "", err
 	}
-	var builtins []string
-	for name, f := range defs {
-		if ms, _ := markersOf(f); hasMarker(ms, "builtin") {
-			builtins = append(builtins, strings.TrimPrefix(name, "#"))
-		}
-	}
-	sort.Strings(builtins)
 	for _, n := range builtins {
 		fmt.Fprintf(&b, "\n\n%sType: TypeOf[%s] = TypeOf(%q)\n\"\"\"The built-in type %s, for a parameter.\"\"\"\n", n, n, PackageName+".#"+n, n)
 	}
@@ -192,6 +170,38 @@ func GeneratePyProviders(pkgs map[string]string) (string, error) {
 		fmt.Fprintf(&b, "\n\n%s: Action[%sParams, %sReturnsRef] = Action(%q, %q, %sReturnsRef)\n\"\"\"The action %s of %s.\"\"\"\n", name, name, name, path, action, name, action, path)
 	})
 	return b.String(), err
+}
+
+// schemaMirrors writes the schema's and the context registry's types with
+// emit, and is the names of the built-in types a parameter can be of.
+func schemaMirrors(b *strings.Builder, emit func(name, doc string, fields []mirrorField)) ([]string, error) {
+	model, names, err := genModel()
+	if err != nil {
+		return nil, err
+	}
+	mirrors, err := mirrorTypes(model)
+	if err != nil {
+		return nil, err
+	}
+	mirrors["Status"] = true
+	mb := &mirrorer{model: model, out: b, written: map[string]bool{}, emit: emit}
+	for _, n := range names {
+		if t := model[n]; mirrors[n] && t.kind == "struct" {
+			mb.write(n, "", t)
+		}
+	}
+	defs, err := schemaDefs()
+	if err != nil {
+		return nil, err
+	}
+	var builtins []string
+	for name, f := range defs {
+		if ms, _ := markersOf(f); hasMarker(ms, "builtin") {
+			builtins = append(builtins, strings.TrimPrefix(name, "#"))
+		}
+	}
+	sort.Strings(builtins)
+	return builtins, nil
 }
 
 // providerActions calls each with every action of pkgs, keyed by import

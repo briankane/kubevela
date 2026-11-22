@@ -5,8 +5,9 @@ import { Cue } from "./types";
 export * from "./types";
 
 /** cue is CUE source, an expression or a type. Its type is what the caller
- * asserts, unchecked: the escape hatch from typed references. */
-export const cue = <T = any>(source: string): Cue<T> => ({ $cue: source });
+ * asserts, unchecked: the escape hatch from typed references. Unasserted, it
+ * is any, wherever it is placed. */
+export const cue = <T = any>(source: string): Cue<NoInfer<T>> => ({ $cue: source });
 
 /** param reads a parameter's value. */
 export const param = (name: string): Cue =>

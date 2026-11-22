@@ -159,7 +159,7 @@ type PackageSDK struct {
 }
 
 // GeneratePackageSDK writes the bindings of the package at path, whose CUE
-// is src, in lang (ts, go, py or kt): each function's $params and $returns as
+// is src, in lang (ts, go, py, kt or rs): each function's $params and $returns as
 // types, and the action a definition calls.
 func GeneratePackageSDK(lang, path, src string, o PackageSDK) (string, error) {
 	pkgs := map[string]string{path: src}
@@ -192,6 +192,8 @@ func GeneratePackageSDK(lang, path, src string, o PackageSDK) (string, error) {
 			return "", fmt.Errorf("the Kotlin package to write the bindings in is needed")
 		}
 		return GenerateKtProviders(o.KtPackage, pkgs)
+	case "rs":
+		return GenerateRsProviders(RustCrate, pkgs)
 	}
-	return "", fmt.Errorf("no SDK for %q: ts, go, py or kt", lang)
+	return "", fmt.Errorf("no SDK for %q: ts, go, py, kt or rs", lang)
 }

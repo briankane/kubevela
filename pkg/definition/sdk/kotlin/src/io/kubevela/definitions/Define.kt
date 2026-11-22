@@ -32,9 +32,10 @@ interface Published {
 
 /**
  * Ref is a reference to a value the engine has at render time. A Ref<Nothing> is one of a type
- * the SDK does not know, and goes wherever a value of any type does.
+ * the SDK does not know, and goes wherever a value of any type does. A field whose value is an
+ * optional reference, such as an optional parameter's, is present only when it is set.
  */
-class Ref<out T>(val cue: String) : Val<T>, Published {
+class Ref<out T>(val cue: String, val optional: Boolean = false) : Val<T>, Published {
     /** get reads the field key. */
     operator fun get(key: String): Ref<Nothing> = Ref(selector(cue, key))
 
@@ -194,8 +195,34 @@ fun decl(params: Obj): Obj = Obj(params.fields.map { (k, v) ->
 fun define(kind: String, name: String, spec: Any?, imports: List<String> = listOf(), helpers: Any? = ""): String =
     toJson(obj("kind" to kind, "name" to name, "imports" to imports, "helpers" to helpers, "spec" to spec))
 
-/** fields is an object of the pairs whose value is set, for generated types. */
-fun fields(vararg fields: Pair<String, Any?>): Obj = Obj(fields.filter { it.second != null })
+/** When is a value present only when cond holds. */
+class When<out T>(val cond: String, val v: Any?) : Val<T>, Published {
+    override fun publish(): Any? = v
+}
+
+/** onlyWhen is v, present only when cond holds. */
+fun <T> onlyWhen(cond: Val<Boolean>, v: Val<T>): Val<T> = When(cueOf(cond), v)
+
+/**
+ * fields is an object of the pairs whose value is set, for generated types. A value from onlyWhen
+ * sits under its condition, and an optional reference under its being set.
+ */
+fun fields(vararg fields: Pair<String, Any?>): Obj {
+    val out = mutableListOf<Pair<String, Any?>>()
+    val groups = mutableMapOf<String, MutableList<Pair<String, Any?>>>()
+    fun under(cond: String, field: Pair<String, Any?>) {
+        groups.getOrPut(cond) { mutableListOf<Pair<String, Any?>>().also { out += "\$if $cond" to Obj(it) } } += field
+    }
+    for ((k, v) in fields) {
+        when {
+            v == null -> {}
+            v is When<*> -> under(v.cond, k to v.v)
+            v is Ref<*> && v.optional -> under("${v.cue} != _|_", k to v)
+            else -> out += k to v
+        }
+    }
+    return Obj(out)
+}
 
 internal fun selector(path: String, key: String): String =
     if (Regex("^[A-Za-z_\$][A-Za-z0-9_\$]*$").matches(key)) "$path.$key" else path + "[" + quote(key) + "]"

@@ -1,0 +1,151 @@
+// init-container, generated from its CUE by structured.GenerateSDK.
+use vela_definitions::*;
+
+/// init_container publishes init-container.
+pub fn init_container() -> String {
+	Def {
+		kind: "trait",
+		name: "init-container",
+		imports: vec!["list"],
+		helpers: Some(obj! {
+			// A trait patching the pod template of the common pod-owning workloads, which
+			// restarts their pods.
+			Let("PodTrait") => all!(cue("definition.#Trait"), obj! {
+				"podDisruptive" => true,
+				"appliesTo" => cue("*[\"deployments.apps\", \"statefulsets.apps\", \"daemonsets.apps\", \"jobs.batch\"] | [...string]"),
+			}),
+			"#SecretKeyRef" => obj! {
+				Doc("name") => "+usage=The name of the secret in the pod's namespace to select from",
+				"name" => cue("string"),
+				Doc("key") => "+usage=The key of the secret to select from. Must be a valid secret key",
+				"key" => cue("string"),
+			},
+			"#ConfigMapKeyRef" => obj! {
+				Doc("name") => "+usage=The name of the config map in the pod's namespace to select from",
+				"name" => cue("string"),
+				Doc("key") => "+usage=The key of the config map to select from. Must be a valid secret key",
+				"key" => cue("string"),
+			},
+			// One environment variable; open, so a trait can add sources of its own.
+			Let("EnvVar") => obj! {
+				Doc("name") => "+usage=Environment variable name",
+				"name" => cue("string"),
+				Doc("value?") => "+usage=The value of the environment variable",
+				"value?" => cue("string"),
+				Doc("valueFrom?") => "+usage=Specifies a source the value of this var should come from",
+				"valueFrom?" => obj! {
+					Doc("secretKeyRef?") => "+usage=Selects a key of a secret in the pod's namespace",
+					"secretKeyRef?" => cue("#SecretKeyRef"),
+					Doc("configMapKeyRef?") => "+usage=Selects a key of a config map in the pod's namespace",
+					"configMapKeyRef?" => cue("#ConfigMapKeyRef"),
+				},
+			},
+			// A trait adding a container of its own to the pod, called a #kind container.
+			Let("AddsContainer") => all!(cue("PodTrait"), obj! {
+				"#kind" => cue("string"),
+				"params" => obj! {
+					"name" => obj! {
+						"type" => cue("string"),
+						"required" => true,
+						"description" => cue("\"Specify the name of \\(#kind) container\""),
+					},
+					"image" => obj! {
+						"type" => cue("string"),
+						"required" => true,
+						"description" => cue("\"Specify the image of \\(#kind) container\""),
+					},
+					"cmd" => obj! {
+						"type" => cue("[...string]"),
+					},
+					"args" => obj! {
+						"type" => cue("[...string]"),
+					},
+					"env" => obj! {
+						"type" => cue("[...EnvVar]"),
+					},
+				},
+				// #container is the fields of the added container the parameters above set.
+				"#container" => obj! {
+					"name" => p("name"),
+					"image" => p("image"),
+					If(p("cmd").is_set()) => obj! {
+						"command" => p("cmd"),
+					},
+					If(p("args").is_set()) => obj! {
+						"args" => p("args"),
+					},
+					If(p("env").is_set()) => obj! {
+						"env" => p("env"),
+					},
+				},
+			}),
+		}),
+		spec: all!(cue("AddsContainer"), obj! {
+			"#kind" => "init",
+			"description" => "add an init container and use shared volume with pod",
+			"params" => decl(obj! {
+				"imagePullPolicy" => t::one_of(&["IfNotPresent", "Always", "Never"]).describe("Specify image pull policy for your service").default("IfNotPresent"),
+				"cmd" => raw_param(r#"{
+	description: "Specify the commands run in the init container"
+}"#),
+				"args" => raw_param(r#"{
+	description: "Specify the args run in the init container"
+}"#),
+				"env" => raw_param(r#"{
+	description: "Specify the env run in the init container"
+}"#),
+				"mountName" => t::string().describe("Specify the mount name of shared volume").default("workdir"),
+				"appMountPath" => t::string().describe("Specify the mount path of app container"),
+				"initMountPath" => t::string().describe("Specify the mount path of init container"),
+				"extraVolumeMounts" => t::cue(r#"[...{
+	// +usage=The name of the volume to be mounted
+	name: string
+	// +usage=The mountPath for mount in the init container
+	mountPath: string
+}]"#).describe("Specify the extra volume mounts for the init container"),
+			}),
+			// The patcher matches entries on a concrete name and does not resolve
+			// defaults, so mountName is interpolated wherever it is a patch key.
+			Let("mount") => cue("\"\\(params.mountName.value)\""),
+			"#container" => obj! {
+				"imagePullPolicy" => p("imagePullPolicy"),
+				Doc("volumeMounts") => "+patchKey=name",
+				"volumeMounts" => cue("list.Concat([[{name: mount, mountPath: params.initMountPath.value}], params.extraVolumeMounts.value])"),
+			},
+			"patch" => obj! {
+				"spec" => obj! {
+					"template" => obj! {
+						"spec" => obj! {
+							Doc("containers") => "+patchKey=name",
+							"containers" => arr![
+								obj! {
+									"name" => ctx().get("name"),
+									Doc("volumeMounts") => "+patchKey=name",
+									"volumeMounts" => arr![
+										obj! {
+											"name" => cue("mount"),
+											"mountPath" => p("appMountPath"),
+										},
+									],
+								},
+							],
+							Doc("initContainers") => "+patchKey=name",
+							"initContainers" => arr![
+								cue("#container"),
+							],
+							Doc("volumes") => "+patchKey=name",
+							"volumes" => arr![
+								obj! {
+									"name" => cue("mount"),
+									"emptyDir" => obj! {},
+								},
+							],
+						},
+					},
+				},
+			},
+		}),
+		..Default::default()
+	}
+	.publish()
+}

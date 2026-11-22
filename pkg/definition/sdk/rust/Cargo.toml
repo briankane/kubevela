@@ -1,0 +1,9 @@
+[package]
+name = "vela-definitions"
+version = "0.1.0"
+edition = "2024"
+description = "Write KubeVela definitions in Rust: built as data, published as the document the engine reads."
+license = "Apache-2.0"
+
+[lib]
+path = "src/lib.rs"

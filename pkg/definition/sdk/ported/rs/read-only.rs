@@ -1,0 +1,50 @@
+// read-only, generated from its CUE by structured.GenerateSDK.
+use vela_definitions::*;
+
+/// read_only publishes read-only.
+pub fn read_only() -> String {
+	Def {
+		kind: "policy",
+		name: "read-only",
+		helpers: Some(obj! {
+			// #RuleSelector picks the resources a rule of the resource policies applies to.
+			"#RuleSelector" => obj! {
+				Doc("componentNames?") => "+usage=Select resources by component names",
+				"componentNames?" => cue("[...string]"),
+				Doc("componentTypes?") => "+usage=Select resources by component types",
+				"componentTypes?" => cue("[...string]"),
+				Doc("oamTypes?") => "+usage=Select resources by oamTypes (COMPONENT or TRAIT)",
+				"oamTypes?" => cue("[...string]"),
+				Doc("traitTypes?") => "+usage=Select resources by trait types",
+				"traitTypes?" => cue("[...string]"),
+				Doc("resourceTypes?") => "+usage=Select resources by resource types (like Deployment)",
+				"resourceTypes?" => cue("[...string]"),
+				Doc("resourceNames?") => "+usage=Select resources by their names",
+				"resourceNames?" => cue("[...string]"),
+			},
+			// #SelectorRule is a rule that is only its selector.
+			"#SelectorRule" => obj! {
+				Doc("selector") => "+usage=Specify how to select the targets of the rule",
+				"selector" => cue("#RuleSelector"),
+			},
+			// SelectorRules is a policy whose rules are only selectors.
+			Let("SelectorRules") => all!(cue("definition.#Policy"), obj! {
+				"params" => obj! {
+					"rules" => obj! {
+						"type" => cue("[...#SelectorRule]"),
+					},
+				},
+			}),
+		}),
+		spec: all!(cue("SelectorRules"), obj! {
+			"description" => "Configure the resources to be read-only in the application (no update / state-keep).",
+			"params" => decl(obj! {
+				"rules" => raw_param(r#"{
+	description: "Specify the list of rules to control read only strategy at resource level.\nThe selected resource will be read-only to the current application. If the target resource does\nnot exist, error will be raised."
+}"#),
+			}),
+		}),
+		..Default::default()
+	}
+	.publish()
+}

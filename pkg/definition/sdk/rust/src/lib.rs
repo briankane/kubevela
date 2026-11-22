@@ -1,0 +1,575 @@
+/*
+Copyright 2026 The KubeVela Authors.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+//! The Rust SDK for KubeVela definitions: a definition of any role, built as
+//! data and published as the document the engine reads. It needs nothing
+//! beyond the standard library.
+#![allow(non_snake_case)]
+
+use std::marker::PhantomData;
+
+pub mod k8s;
+pub mod providers;
+pub mod schema;
+pub mod source;
+mod typed;
+pub mod workload;
+
+pub use typed::*;
+
+/// Value is a value in a definition's document. A key of an Obj is a field's
+/// name, or a key from If, For, Clause, Let or Doc.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Value {
+    Null,
+    Bool(bool),
+    Int(i64),
+    Float(f64),
+    Str(String),
+    List(Vec<Value>),
+    Obj(Vec<(String, Value)>),
+    /// CUE written as is: a reference, or an expression.
+    Cue(String),
+    /// A value present only when the condition, in CUE, holds.
+    When(String, Box<Value>),
+}
+
+/// IntoValue is anything with a document form.
+pub trait IntoValue {
+    fn into_value(self) -> Value;
+}
+
+impl IntoValue for Value {
+    fn into_value(self) -> Value {
+        self
+    }
+}
+impl IntoValue for &str {
+    fn into_value(self) -> Value {
+        Value::Str(self.to_string())
+    }
+}
+impl IntoValue for String {
+    fn into_value(self) -> Value {
+        Value::Str(self)
+    }
+}
+impl IntoValue for bool {
+    fn into_value(self) -> Value {
+        Value::Bool(self)
+    }
+}
+impl IntoValue for i32 {
+    fn into_value(self) -> Value {
+        Value::Int(self.into())
+    }
+}
+impl IntoValue for i64 {
+    fn into_value(self) -> Value {
+        Value::Int(self)
+    }
+}
+impl IntoValue for f64 {
+    fn into_value(self) -> Value {
+        Value::Float(self)
+    }
+}
+impl<T: IntoValue> IntoValue for Vec<T> {
+    fn into_value(self) -> Value {
+        Value::List(self.into_iter().map(IntoValue::into_value).collect())
+    }
+}
+impl<T: IntoValue> IntoValue for Option<T> {
+    fn into_value(self) -> Value {
+        self.map_or(Value::Null, IntoValue::into_value)
+    }
+}
+
+impl<T: IntoValue> IntoValue for std::collections::BTreeMap<String, T> {
+    fn into_value(self) -> Value {
+        Value::Obj(self.into_iter().map(|(k, v)| (k, v.into_value())).collect())
+    }
+}
+
+macro_rules! value_from {
+    ($($t:ty),*) => {$(
+        impl From<$t> for Value {
+            fn from(v: $t) -> Value {
+                v.into_value()
+            }
+        }
+    )*};
+}
+value_from!(&str, String, bool, i32, i64, f64);
+
+/// Cue is a reference to a value of a type the SDK does not know, or CUE
+/// written as is: any field of it reads further, and it goes wherever a value
+/// of any type does.
+#[derive(Clone, Debug)]
+pub struct Cue(pub String);
+
+impl Cue {
+    /// get reads the field key.
+    pub fn get(&self, key: &str) -> Cue {
+        Cue(selector(&self.0, key))
+    }
+    /// is_set is whether the value is set.
+    pub fn is_set(&self) -> Cue {
+        Cue(format!("({} != _|_)", self.0))
+    }
+}
+
+impl IntoValue for Cue {
+    fn into_value(self) -> Value {
+        Value::Cue(self.0)
+    }
+}
+
+/// Ref is a reference of type T to a value the engine has at render time. A
+/// field whose value is an optional reference, such as an optional
+/// parameter's, is present only when it is set.
+pub struct Ref<T> {
+    pub cue: String,
+    pub optional: bool,
+    _t: PhantomData<fn() -> T>,
+}
+
+impl<T> Ref<T> {
+    pub fn new(cue: impl Into<String>) -> Self {
+        Ref { cue: cue.into(), optional: false, _t: PhantomData }
+    }
+    /// optional is a reference to a value that may be unset.
+    pub fn optional(cue: impl Into<String>) -> Self {
+        Ref { cue: cue.into(), optional: true, _t: PhantomData }
+    }
+    /// child reads the field key as a value of type U.
+    pub fn child<U>(&self, key: &str) -> Ref<U> {
+        Ref::new(selector(&self.cue, key))
+    }
+    /// is_set is whether the value is set.
+    pub fn is_set(&self) -> Ref<bool> {
+        Ref::new(format!("({} != _|_)", self.cue))
+    }
+}
+
+impl<T> Clone for Ref<T> {
+    fn clone(&self) -> Self {
+        Ref { cue: self.cue.clone(), optional: self.optional, _t: PhantomData }
+    }
+}
+
+impl<T> IntoValue for &Ref<T> {
+    fn into_value(self) -> Value {
+        self.clone().into_value()
+    }
+}
+
+impl<T> IntoValue for Ref<T> {
+    fn into_value(self) -> Value {
+        if self.optional {
+            Value::When(format!("{} != _|_", self.cue), Box::new(Value::Cue(self.cue)))
+        } else {
+            Value::Cue(self.cue)
+        }
+    }
+}
+
+/// Val is a value of type T, or absent: a literal, a reference, or a
+/// generated type. A Cue goes where any Val does.
+pub struct Val<T> {
+    v: Option<Value>,
+    _t: PhantomData<fn() -> T>,
+}
+
+impl<T> Default for Val<T> {
+    fn default() -> Self {
+        Val { v: None, _t: PhantomData }
+    }
+}
+
+impl<T> Val<T> {
+    pub(crate) fn of(v: Value) -> Self {
+        Val { v: Some(v), _t: PhantomData }
+    }
+}
+
+impl<T> IntoValue for Val<T> {
+    fn into_value(self) -> Value {
+        self.v.unwrap_or(Value::Null)
+    }
+}
+
+/// as_val is v placed where a value of type T goes, unchecked: an obj!, a
+/// list or CUE where the SDK does not know the type.
+pub fn as_val<T>(v: impl IntoValue) -> Val<T> {
+    Val::of(v.into_value())
+}
+
+impl<T> From<Cue> for Val<T> {
+    fn from(c: Cue) -> Self {
+        Val::of(c.into_value())
+    }
+}
+impl<T> From<Ref<T>> for Val<T> {
+    fn from(r: Ref<T>) -> Self {
+        Val::of(r.into_value())
+    }
+}
+impl From<&str> for Val<String> {
+    fn from(s: &str) -> Self {
+        Val::of(s.into_value())
+    }
+}
+impl From<String> for Val<String> {
+    fn from(s: String) -> Self {
+        Val::of(s.into_value())
+    }
+}
+impl From<i64> for Val<i64> {
+    fn from(n: i64) -> Self {
+        Val::of(n.into_value())
+    }
+}
+impl From<f64> for Val<f64> {
+    fn from(n: f64) -> Self {
+        Val::of(n.into_value())
+    }
+}
+impl From<bool> for Val<bool> {
+    fn from(b: bool) -> Self {
+        Val::of(b.into_value())
+    }
+}
+
+/// fields is an object of the pairs whose value is set, for generated types;
+/// a value from when sits under its condition.
+pub fn fields(pairs: Vec<(&str, Value)>) -> Value {
+    let mut out: Vec<(String, Value)> = Vec::new();
+    for (k, v) in pairs {
+        match v {
+            Value::Null => {}
+            Value::When(cond, inner) => {
+                let key = format!("$if {cond}");
+                match out.iter_mut().find(|(ok, _)| *ok == key) {
+                    Some((_, Value::Obj(group))) => group.push((k.to_string(), *inner)),
+                    _ => out.push((key, Value::Obj(vec![(k.to_string(), *inner)]))),
+                }
+            }
+            v => out.push((k.to_string(), v)),
+        }
+    }
+    Value::Obj(out)
+}
+
+/// obj! is an object of fields, in order: obj!{"replicas" => p("replicas")}.
+#[macro_export]
+macro_rules! obj {
+    ($($k:expr => $v:expr),* $(,)?) => {
+        $crate::Value::Obj(vec![$((($k).to_string(), $crate::IntoValue::into_value($v))),*])
+    };
+}
+
+/// arr! is a list of values of any kind.
+#[macro_export]
+macro_rules! arr {
+    ($($v:expr),* $(,)?) => {
+        $crate::Value::List(vec![$($crate::IntoValue::into_value($v)),*])
+    };
+}
+
+/// all! is the values unified.
+#[macro_export]
+macro_rules! all {
+    ($($v:expr),* $(,)?) => {
+        $crate::obj!{"$and" => $crate::arr![$($v),*]}
+    };
+}
+
+/// p reads a parameter's value.
+pub fn p(name: &str) -> Cue {
+    Cue(selector("params", name) + ".value")
+}
+
+/// ctx reads the context.
+pub fn ctx() -> Cue {
+    Cue("context".to_string())
+}
+
+/// cue is CUE written as is, read further like any reference.
+pub fn cue(src: &str) -> Cue {
+    Cue(src.to_string())
+}
+
+/// If is the key of fields present when cond holds.
+pub fn If(cond: impl IntoValue) -> String {
+    format!("$if {}", cue_of(cond))
+}
+
+/// For is the key of fields for each value of src: For("k, v", src).
+pub fn For(vars: &str, src: impl IntoValue) -> String {
+    format!("$for {} in {}", vars, cue_of(src))
+}
+
+/// Clause is the key of fields under comprehension clauses written as CUE:
+/// "for v in x if v.on".
+pub fn Clause(text: &str) -> String {
+    format!("${text}")
+}
+
+/// Let is the key of a let the object's fields read.
+pub fn Let(name: &str) -> String {
+    format!("$let {name}")
+}
+
+/// Doc is the key of a field's doc comment, such as +patchKey=name.
+pub fn Doc(field: &str) -> String {
+    format!("$doc {field}")
+}
+
+/// each is the element of a list for each value a clause key gives.
+pub fn each(key: impl AsRef<str>, v: impl IntoValue) -> Value {
+    obj! {format!("$list {}", key.as_ref().trim_start_matches('$')) => v}
+}
+
+/// eq and ne compare any two values.
+pub fn eq(a: impl IntoValue, b: impl IntoValue) -> Cue {
+    Cue(format!("({} == {})", cue_of(a), cue_of(b)))
+}
+pub fn ne(a: impl IntoValue, b: impl IntoValue) -> Cue {
+    Cue(format!("({} != {})", cue_of(a), cue_of(b)))
+}
+
+/// not, and and or combine conditions.
+pub fn not(a: impl IntoValue) -> Cue {
+    Cue(format!("!({})", cue_of(a)))
+}
+pub fn and(a: impl IntoValue, b: impl IntoValue) -> Cue {
+    Cue(format!("({} && {})", cue_of(a), cue_of(b)))
+}
+pub fn or(a: impl IntoValue, b: impl IntoValue) -> Cue {
+    Cue(format!("({} || {})", cue_of(a), cue_of(b)))
+}
+
+/// Action is a function of a package: what it takes, P, and returns, R.
+pub struct Action<P, R> {
+    pub pkg: &'static str,
+    pub action: &'static str,
+    _t: PhantomData<fn(P) -> R>,
+}
+
+impl<P, R> Action<P, R> {
+    pub const fn new(pkg: &'static str, action: &'static str) -> Self {
+        Action { pkg, action, _t: PhantomData }
+    }
+}
+
+/// call is a package function called with params: list its package in imports.
+pub fn call<P: IntoValue, R>(action: Action<P, R>, params: P) -> Value {
+    all!(cue(action.action), obj! {"$params" => params})
+}
+
+/// Param declares a parameter of type T; its modifiers each return a new one.
+pub struct Param<T> {
+    pub(crate) decl: Vec<(String, Value)>,
+    _t: PhantomData<fn() -> T>,
+}
+
+impl<T> Param<T> {
+    pub(crate) fn of(ty: &str) -> Self {
+        Param { decl: vec![("type".to_string(), Value::Cue(ty.to_string()))], _t: PhantomData }
+    }
+    fn with(mut self, key: &str, v: Value) -> Self {
+        self.decl.push((key.to_string(), v));
+        self
+    }
+    pub fn describe(self, s: &str) -> Self {
+        self.with("description", s.into_value())
+    }
+    /// default makes the parameter present with v unless a user sets it.
+    pub fn default(self, v: impl Into<T>) -> Self
+    where
+        T: IntoValue,
+    {
+        self.with("default", v.into().into_value())
+    }
+    /// default_cue makes the parameter present with the CUE expression src unless a user sets it.
+    pub fn default_cue(self, src: &str) -> Self {
+        self.with("default", Value::Cue(src.to_string()))
+    }
+    /// optional leaves it absent until a user sets it.
+    pub fn optional(self) -> Self {
+        self.with("optional", Value::Bool(true))
+    }
+    pub fn short(self, s: &str) -> Self {
+        self.with("short", s.into_value())
+    }
+    pub fn hidden(self) -> Self {
+        self.with("hidden", Value::Bool(true))
+    }
+    pub fn immutable(self) -> Self {
+        self.with("immutable", Value::Bool(true))
+    }
+    /// final_ refuses any definition extending this one adding to it.
+    pub fn final_(self) -> Self {
+        self.with("final", Value::Bool(true))
+    }
+    /// removed is why the parameter is no longer accepted.
+    pub fn removed(self, why: &str) -> Self {
+        self.with("removed", why.into_value())
+    }
+    /// is_optional is whether it is absent until a user sets it.
+    pub fn is_optional(&self) -> bool {
+        self.decl.iter().any(|(k, v)| k == "optional" && *v == Value::Bool(true))
+    }
+}
+
+impl<T> IntoValue for Param<T> {
+    /// A parameter with no default that is not optional is required.
+    fn into_value(self) -> Value {
+        let has = |k: &str| self.decl.iter().any(|(key, _)| key == k);
+        let required = !has("default") && !has("optional");
+        let mut decl = self.decl;
+        if required {
+            decl.push(("required".to_string(), Value::Bool(true)));
+        }
+        Value::Obj(decl)
+    }
+}
+
+/// t declares parameters by type.
+pub mod t {
+    use super::{Param, Value};
+
+    pub fn string() -> Param<String> {
+        Param::of("string")
+    }
+    pub fn int() -> Param<i64> {
+        Param::of("int")
+    }
+    pub fn bool() -> Param<bool> {
+        Param::of("bool")
+    }
+    pub fn number() -> Param<f64> {
+        Param::of("number")
+    }
+    /// one_of declares a string parameter of one of values.
+    pub fn one_of(values: &[&str]) -> Param<String> {
+        Param::of(&values.iter().map(|v| super::quote(v)).collect::<Vec<_>>().join(" | "))
+    }
+    pub fn list<T>(elem: Param<T>) -> Param<Vec<T>> {
+        let ty = match &elem.decl[0].1 {
+            Value::Cue(s) => s.clone(),
+            _ => unreachable!("a parameter's type is CUE"),
+        };
+        Param::of(&format!("[...{ty}]"))
+    }
+    pub use crate::typed::of;
+
+    /// cue declares a parameter of a CUE type the SDK has no Rust type for.
+    pub fn cue(src: &str) -> Param<Value> {
+        Param::of(src)
+    }
+}
+
+/// raw_param is a parameter declared in CUE as is.
+pub fn raw_param(src: &str) -> Cue {
+    cue(src)
+}
+
+/// decl declares parameters: each value a Param, or a raw_param.
+pub fn decl(params: Value) -> Value {
+    params
+}
+
+/// Def is a definition of any role.
+#[derive(Default)]
+pub struct Def<'a> {
+    pub kind: &'a str,
+    pub name: &'a str,
+    pub imports: Vec<&'a str>,
+    /// The types and values the spec uses that are not part of it: an obj!, or CUE as a string.
+    pub helpers: Option<Value>,
+    pub spec: Value,
+}
+
+impl Default for Value {
+    fn default() -> Self {
+        Value::Null
+    }
+}
+
+impl Def<'_> {
+    /// publish is the document the engine reads.
+    pub fn publish(self) -> String {
+        let mut doc = vec![
+            ("kind".to_string(), self.kind.into_value()),
+            ("name".to_string(), self.name.into_value()),
+            ("imports".to_string(), self.imports.into_value()),
+        ];
+        if let Some(h) = self.helpers {
+            doc.push(("helpers".to_string(), h));
+        }
+        doc.push(("spec".to_string(), self.spec));
+        to_json(&Value::Obj(doc))
+    }
+}
+
+pub(crate) fn selector(path: &str, key: &str) -> String {
+    let ident = key.chars().next().is_some_and(|c| c.is_ascii_alphabetic() || c == '_' || c == '$')
+        && key.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '$');
+    if ident { format!("{path}.{key}") } else { format!("{path}[{}]", quote(key)) }
+}
+
+pub(crate) fn cue_of(v: impl IntoValue) -> String {
+    match v.into_value() {
+        Value::Cue(s) => s,
+        Value::When(_, inner) => cue_of(*inner),
+        other => to_json(&other),
+    }
+}
+
+fn quote(s: &str) -> String {
+    let mut b = String::from("\"");
+    for c in s.chars() {
+        match c {
+            '"' => b.push_str("\\\""),
+            '\\' => b.push_str("\\\\"),
+            '\n' => b.push_str("\\n"),
+            '\r' => b.push_str("\\r"),
+            '\t' => b.push_str("\\t"),
+            c if (c as u32) < 0x20 => b.push_str(&format!("\\u{:04x}", c as u32)),
+            c => b.push(c),
+        }
+    }
+    b.push('"');
+    b
+}
+
+/// to_json writes v as JSON: fields in order, CUE as {"$cue": ...}.
+pub fn to_json(v: &Value) -> String {
+    match v {
+        Value::Null => "null".to_string(),
+        Value::Bool(b) => b.to_string(),
+        Value::Int(n) => n.to_string(),
+        Value::Float(f) if f.fract() == 0.0 && f.abs() < 1e15 => format!("{}", *f as i64),
+        Value::Float(f) => f.to_string(),
+        Value::Str(s) => quote(s),
+        Value::Cue(s) => format!("{{\"$cue\":{}}}", quote(s)),
+        Value::When(_, inner) => to_json(inner),
+        Value::List(xs) => format!("[{}]", xs.iter().map(to_json).collect::<Vec<_>>().join(",")),
+        Value::Obj(fs) => format!("{{{}}}", fs.iter().map(|(k, x)| format!("{}:{}", quote(k), to_json(x))).collect::<Vec<_>>().join(",")),
+    }
+}

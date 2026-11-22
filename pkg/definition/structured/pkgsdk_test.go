@@ -22,6 +22,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -203,6 +204,63 @@ fun main() {
 		}
 		doc, err := exec.Command(java, "-cp", jar, "UseKt").Output()
 		require.NoError(t, err, stderrOf(err))
+		check(t, doc)
+	})
+
+	t.Run("rust", func(t *testing.T) {
+		cargo, err := exec.LookPath("cargo")
+		if err != nil {
+			t.Skip("no cargo")
+		}
+		code, err := structured.GeneratePackageSDK("rs", path, src, structured.PackageSDK{})
+		require.NoError(t, err)
+		sdkRs, err := filepath.Abs("../sdk/rust")
+		require.NoError(t, err)
+		dir := t.TempDir()
+		require.NoError(t, os.MkdirAll(filepath.Join(dir, "src"), 0o750))
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "Cargo.toml"), []byte(`[package]
+name = "reserve"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+vela-definitions = { path = `+strconv.Quote(sdkRs)+` }
+`), 0o600))
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "src", "naming.rs"), []byte(code), 0o600))
+		use := func(app string) string {
+			return `mod naming;
+
+use naming::*;
+use vela_definitions::*;
+
+fn main() {
+	println!("{}", Def {
+		kind: "workflow-step",
+		name: "reserve",
+		imports: vec!["acme.com/naming"],
+		spec: obj! {
+			"description" => "Reserves a name",
+			"run" => obj! {"reserved" => call(NAMING_NAME, NamingNameParams { ` + app + `: "shop".into(), kind: "database".into(), env: "prod".into() })},
+		},
+		..Default::default()
+	}.publish());
+}
+`
+		}
+		run := func(app string) ([]byte, []byte, error) {
+			require.NoError(t, os.WriteFile(filepath.Join(dir, "src", "main.rs"), []byte(use(app)), 0o600))
+			cmd := exec.Command(cargo, "run", "-q", "--manifest-path", filepath.Join(dir, "Cargo.toml"))
+			cmd.Env = append(os.Environ(), "CARGO_TARGET_DIR="+filepath.Join(dir, "target"))
+			var stderr bytes.Buffer
+			cmd.Stderr = &stderr
+			out, err := cmd.Output()
+			return out, stderr.Bytes(), err
+		}
+		_, stderr, err := run("ap")
+		require.Error(t, err)
+		require.Contains(t, string(stderr), "has no field named `ap`")
+		doc, stderr, err := run("app")
+		require.NoError(t, err, string(stderr))
 		check(t, doc)
 	})
 

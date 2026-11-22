@@ -29,14 +29,14 @@ import (
 // SDKCode is one definition as code for each SDK.
 type SDKCode struct {
 	// Name is the definition's name; GoFunc the Go function that publishes it.
-	Name, GoFunc           string
-	TS, Go, Python, Kotlin string
-	// KtFunc is the Kotlin function that publishes it.
-	KtFunc string
+	Name, GoFunc                 string
+	TS, Go, Python, Kotlin, Rust string
+	// KtFunc and RsFunc are the Kotlin and Rust functions that publish it.
+	KtFunc, RsFunc string
 }
 
 // GenerateSDK writes a definition, as Split or LoadDir writes it, as code
-// for the TypeScript, Go, Python and Kotlin SDKs. Each publishes the document the
+// for the TypeScript, Go, Python, Kotlin and Rust SDKs. Each publishes the document the
 // definition reads back as: objects, lists, literals, reads of params and
 // context, conditions and calls of the package functions bindings has are
 // the SDK's own; anything else is CUE as is.
@@ -45,11 +45,12 @@ func GenerateSDK(src string, bindings Bindings) (*SDKCode, error) {
 	if err != nil {
 		return nil, err
 	}
-	out := &SDKCode{Name: d.name, GoFunc: goName(d.name), KtFunc: ktFunc(d.name)}
+	out := &SDKCode{Name: d.name, GoFunc: goName(d.name), KtFunc: ktFunc(d.name), RsFunc: rsIdent(rsSnake(d.name))}
 	out.TS = emitTS(d)
 	out.Go = emitGo(d, out.GoFunc)
 	out.Python = emitPy(d)
 	out.Kotlin = emitKt(d, out.KtFunc)
+	out.Rust = emitRs(d, out.RsFunc)
 	return out, nil
 }
 

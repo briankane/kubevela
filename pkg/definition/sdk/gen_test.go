@@ -63,6 +63,9 @@ func TestGeneratedSDKs(t *testing.T) {
 		require.NoError(t, err)
 		files["ts/"+name+".ts"], files[name+"/providers_gen.go"], files["python/vela_definitions/"+name+".py"] = ts, goSrc, py
 		files[ktDir+name+"/Providers.kt"] = kt
+		rs, err := structured.GenerateRsProviders("crate", tpl)
+		require.NoError(t, err)
+		files["rust/src/"+name+".rs"] = rs
 	}
 	goSrc, err := structured.GenerateGo("sdk")
 	require.NoError(t, err)
@@ -85,6 +88,19 @@ func TestGeneratedSDKs(t *testing.T) {
 	ktProviders, err := structured.GenerateKtProviders(structured.KotlinPackage+".providers", workflow)
 	require.NoError(t, err)
 	files[ktDir+"providers/Providers.kt"] = ktProviders
+	rsProviders, err := structured.GenerateRsProviders("crate", workflow)
+	require.NoError(t, err)
+	files["rust/src/providers.rs"] = rsProviders
+	ktSchema, err := structured.GenerateKtSchema(structured.KotlinPackage + ".schema")
+	require.NoError(t, err)
+	ktKube, err := structured.GenerateKtKube(structured.KotlinPackage+".k8s", appsv1.Deployment{}, corev1.Service{})
+	require.NoError(t, err)
+	rsSchema, err := structured.GenerateRsSchema()
+	require.NoError(t, err)
+	rsKube, err := structured.GenerateRsKube(appsv1.Deployment{}, corev1.Service{})
+	require.NoError(t, err)
+	files[ktDir+"schema/Schema.kt"], files[ktDir+"k8s/K8s.kt"] = ktSchema, ktKube
+	files["rust/src/schema.rs"], files["rust/src/k8s.rs"] = rsSchema, rsKube
 	for file, want := range map[string]string{
 		"python/vela_definitions/schema.py": pySchema, "python/vela_definitions/k8s.py": pyKube,
 		"python/vela_definitions/providers.py": pyProviders,
