@@ -8,14 +8,14 @@ fun override(): String = definePolicy(
 	name = "override",
 	helpers = obj(
 		"#PatchParams" to obj(
-			Doc("name?") to "+usage=Specify the name of the patch component, if empty, all components will be merged",
-			"name?" to stringType,
-			Doc("type?") to "+usage=Specify the type of the patch component.",
-			"type?" to stringType,
-			Doc("properties?") to "+usage=Specify the properties to override.",
-			"properties?" to cue("{...}"),
-			Doc("traits?") to "+usage=Specify the traits to override.",
-			"traits?" to cue("""[...{
+			Doc(optional("name")) to usage("Specify the name of the patch component, if empty, all components will be merged"),
+			optional("name") to stringType,
+			Doc(optional("type")) to usage("Specify the type of the patch component."),
+			optional("type") to stringType,
+			Doc(optional("properties")) to usage("Specify the properties to override."),
+			optional("properties") to cue("{...}"),
+			Doc(optional("traits")) to usage("Specify the traits to override."),
+			optional("traits") to cue("""[...{
 	// +usage=Specify the type of the trait to be patched.
 	type: string
 	// +usage=Specify the properties to override.

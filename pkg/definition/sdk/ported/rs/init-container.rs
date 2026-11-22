@@ -21,29 +21,29 @@ pub fn init_container() -> String {
 				]),
 			}),
 			"#SecretKeyRef" => obj! {
-				Doc("name") => "+usage=The name of the secret in the pod's namespace to select from",
+				Doc("name") => usage("The name of the secret in the pod's namespace to select from"),
 				"name" => string_type(),
-				Doc("key") => "+usage=The key of the secret to select from. Must be a valid secret key",
+				Doc("key") => usage("The key of the secret to select from. Must be a valid secret key"),
 				"key" => string_type(),
 			},
 			"#ConfigMapKeyRef" => obj! {
-				Doc("name") => "+usage=The name of the config map in the pod's namespace to select from",
+				Doc("name") => usage("The name of the config map in the pod's namespace to select from"),
 				"name" => string_type(),
-				Doc("key") => "+usage=The key of the config map to select from. Must be a valid secret key",
+				Doc("key") => usage("The key of the config map to select from. Must be a valid secret key"),
 				"key" => string_type(),
 			},
 			// One environment variable; open, so a trait can add sources of its own.
 			Let("EnvVar") => obj! {
-				Doc("name") => "+usage=Environment variable name",
+				Doc("name") => usage("Environment variable name"),
 				"name" => string_type(),
-				Doc("value?") => "+usage=The value of the environment variable",
-				"value?" => string_type(),
-				Doc("valueFrom?") => "+usage=Specifies a source the value of this var should come from",
-				"valueFrom?" => obj! {
-					Doc("secretKeyRef?") => "+usage=Selects a key of a secret in the pod's namespace",
-					"secretKeyRef?" => cue("#SecretKeyRef"),
-					Doc("configMapKeyRef?") => "+usage=Selects a key of a config map in the pod's namespace",
-					"configMapKeyRef?" => cue("#ConfigMapKeyRef"),
+				Doc(optional("value")) => usage("The value of the environment variable"),
+				optional("value") => string_type(),
+				Doc(optional("valueFrom")) => usage("Specifies a source the value of this var should come from"),
+				optional("valueFrom") => obj! {
+					Doc(optional("secretKeyRef")) => usage("Selects a key of a secret in the pod's namespace"),
+					optional("secretKeyRef") => cue("#SecretKeyRef"),
+					Doc(optional("configMapKeyRef")) => usage("Selects a key of a config map in the pod's namespace"),
+					optional("configMapKeyRef") => cue("#ConfigMapKeyRef"),
 				},
 			},
 			// A trait adding a container of its own to the pod, called a #kind container.
@@ -94,7 +94,7 @@ pub fn init_container() -> String {
 			Let("mount") => cue("\"\\(params.mountName.value)\""),
 			"#container" => obj! {
 				"imagePullPolicy" => p("imagePullPolicy"),
-				Doc("volumeMounts") => "+patchKey=name",
+				Doc("volumeMounts") => patch_key("name"),
 				"volumeMounts" => cue("list.Concat([[{name: mount, mountPath: params.initMountPath.value}], params.extraVolumeMounts.value])"),
 			},
 		},
@@ -124,11 +124,11 @@ pub fn init_container() -> String {
 			"spec" => obj! {
 				"template" => obj! {
 					"spec" => obj! {
-						Doc("containers") => "+patchKey=name",
+						Doc("containers") => patch_key("name"),
 						"containers" => arr![
 							obj! {
 								"name" => ctx().get("name"),
-								Doc("volumeMounts") => "+patchKey=name",
+								Doc("volumeMounts") => patch_key("name"),
 								"volumeMounts" => arr![
 									obj! {
 										"name" => mount.clone(),
@@ -137,11 +137,11 @@ pub fn init_container() -> String {
 								],
 							},
 						],
-						Doc("initContainers") => "+patchKey=name",
+						Doc("initContainers") => patch_key("name"),
 						"initContainers" => arr![
 							cue("#container"),
 						],
-						Doc("volumes") => "+patchKey=name",
+						Doc("volumes") => patch_key("name"),
 						"volumes" => arr![
 							obj! {
 								"name" => mount.clone(),

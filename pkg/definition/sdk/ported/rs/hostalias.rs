@@ -32,7 +32,7 @@ pub fn hostalias() -> String {
 			"spec" => obj! {
 				"template" => obj! {
 					"spec" => obj! {
-						Doc("hostAliases") => "+patchStrategy=replace",
+						Doc("hostAliases") => patch_strategy("replace"),
 						"hostAliases" => cue(r#"list.Concat([
 	[for e in existing {
 		// a pod's alias may have no hostnames

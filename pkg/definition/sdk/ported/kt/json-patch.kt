@@ -7,7 +7,7 @@ import io.kubevela.definitions.*
 fun jsonPatch(): String = defineTrait(
 	name = "json-patch",
 	more = obj(
-		Doc("patch") to "+patchStrategy=jsonPatch",
+		Doc("patch") to patchStrategy("jsonPatch"),
 	),
 	description = "Patch the output following Json Patch strategy, following RFC 6902.",
 	labels = obj(

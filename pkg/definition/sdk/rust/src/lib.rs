@@ -339,8 +339,8 @@ pub fn Let(name: &str) -> String {
 }
 
 /// Doc is the key of a field's doc comment, such as +patchKey=name.
-pub fn Doc(field: &str) -> String {
-    format!("$doc {field}")
+pub fn Doc(field: impl AsRef<str>) -> String {
+    format!("$doc {}", field.as_ref())
 }
 
 /// each is the element of a list for each value a clause key gives.
@@ -707,3 +707,34 @@ pub const LABEL_APP_NAME: &str = "app.oam.dev/name";
 pub const LABEL_APP_COMPONENT: &str = "app.oam.dev/component";
 pub const LABEL_APP_COMPONENT_REVISION: &str = "app.oam.dev/revision";
 pub const LABEL_APP_NAMESPACE: &str = "app.oam.dev/namespace";
+
+/// optional and required mark the field name optional or required.
+pub fn optional(name: &str) -> String {
+    format!("{name}?")
+}
+pub fn required(name: &str) -> String {
+    format!("{name}!")
+}
+
+/// usage, patch_key, patch_strategy and sensitive are a field's markers, the
+/// value of its Doc key; markers! joins several.
+pub fn usage(text: &str) -> String {
+    format!("+usage={text}")
+}
+pub fn patch_key(key: &str) -> String {
+    format!("+patchKey={key}")
+}
+pub fn patch_strategy(s: &str) -> String {
+    format!("+patchStrategy={s}")
+}
+pub fn sensitive() -> String {
+    "+sensitive".to_string()
+}
+
+/// markers! is several markers for one field.
+#[macro_export]
+macro_rules! markers {
+    ($($m:expr),* $(,)?) => {
+        [$($m),*].join("\n")
+    };
+}

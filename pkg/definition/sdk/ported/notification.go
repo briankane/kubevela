@@ -35,9 +35,9 @@ func Notification() ([]byte, error) {
 		Helpers: sdk.Obj{
 			// #SecretRef names a key of a Secret in the step's namespace.
 			{"#SecretRef", sdk.Obj{
-				{sdk.Doc("name"), "+usage=name is the name of the secret"},
+				{sdk.Doc("name"), sdk.Usage("name is the name of the secret")},
 				{"name", sdk.StringType},
-				{sdk.Doc("key"), "+usage=key is the key in the secret"},
+				{sdk.Doc("key"), sdk.Usage("key is the key in the secret")},
 				{"key", sdk.StringType},
 			}},
 			// #Duration is a Go duration string, which the http provider bounds when the step runs.
@@ -98,19 +98,19 @@ func Notification() ([]byte, error) {
 			{sdk.Let("slackText"), sdk.Obj{
 				{"type", sdk.StringType},
 				{"text", sdk.StringType},
-				{"emoji?", sdk.BoolType},
-				{"verbatim?", sdk.BoolType},
+				{sdk.Optional("emoji"), sdk.BoolType},
+				{sdk.Optional("verbatim"), sdk.BoolType},
 			}},
 			{sdk.Let("slackOption"), sdk.Obj{
 				{"text", slackText},
 				{"value", sdk.StringType},
-				{"description?", slackText},
-				{"url?", sdk.StringType},
+				{sdk.Optional("description"), slackText},
+				{sdk.Optional("url"), sdk.StringType},
 			}},
 			{sdk.Let("slackBlock"), sdk.Obj{
 				{"type", sdk.StringType},
-				{"block_id?", sdk.StringType},
-				{"elements?", sdk.Raw(`[...{
+				{sdk.Optional("block_id"), sdk.StringType},
+				{sdk.Optional("elements"), sdk.Raw(`[...{
 	type:       string
 	action_id?: string
 	url?:       string

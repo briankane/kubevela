@@ -1,5 +1,5 @@
 // podsecuritycontext, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, Doc, each, enumType, eq, For, If, Let, listType, ne, not, or, paramRefs, rawParam, stringType, t, traitSchema } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, Doc, each, enumType, eq, For, If, Let, listType, ne, not, optional, or, paramRefs, rawParam, stringType, t, traitSchema, usage } from "../../ts/typed";
 import { defineTrait } from "../../ts/roles";
 
 const p = paramRefs();
@@ -21,8 +21,8 @@ console.log(defineTrait({
 		}),
 		"#SecurityProfile": {
 			type: enumType("RuntimeDefault", "Unconfined", "Localhost"),
-			[Doc("localhostProfile?")]: "+usage:  localhostProfile is required when type is 'Localhost'",
-			"localhostProfile?": stringType,
+			[Doc(optional("localhostProfile"))]: usage("localhostProfile is required when type is 'Localhost'"),
+			[optional("localhostProfile")]: stringType,
 		},
 	},
 	with: [cue("PodTrait")],

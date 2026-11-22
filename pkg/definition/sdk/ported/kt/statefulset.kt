@@ -240,7 +240,7 @@ fun statefulset(): String = defineComponent(
 						),
 					),
 					If(p("hostAliases").isSet()) to obj(
-						Doc("hostAliases") to "+patchKey=ip",
+						Doc("hostAliases") to patchKey("ip"),
 						"hostAliases" to p("hostAliases"),
 					),
 				),
@@ -343,33 +343,33 @@ fun statefulset(): String = defineComponent(
 			),
 		)),
 		"#ProbeBase" to obj(
-			Doc("exec?") to "+usage=Instructions for assessing container health by executing a command. Either this attribute or the httpGet attribute or the tcpSocket attribute MUST be specified. This attribute is mutually exclusive with both the httpGet attribute and the tcpSocket attribute.",
-			"exec?" to obj(
-				Doc("command") to "+usage=A command to be executed inside the container to assess its health. Each space delimited token of the command is a separate array element. Commands exiting 0 are considered to be successful probes, whilst all other exit codes are considered failures.",
+			Doc(optional("exec")) to usage("Instructions for assessing container health by executing a command. Either this attribute or the httpGet attribute or the tcpSocket attribute MUST be specified. This attribute is mutually exclusive with both the httpGet attribute and the tcpSocket attribute."),
+			optional("exec") to obj(
+				Doc("command") to usage("A command to be executed inside the container to assess its health. Each space delimited token of the command is a separate array element. Commands exiting 0 are considered to be successful probes, whilst all other exit codes are considered failures."),
 				"command" to listType(stringType),
 			),
-			Doc("tcpSocket?") to "+usage=Instructions for assessing container health by probing a TCP socket. Either this attribute or the exec attribute or the httpGet attribute MUST be specified. This attribute is mutually exclusive with both the exec attribute and the httpGet attribute.",
-			"tcpSocket?" to obj(
-				Doc("port") to "+usage=The TCP socket within the container that should be probed to assess container health.",
+			Doc(optional("tcpSocket")) to usage("Instructions for assessing container health by probing a TCP socket. Either this attribute or the exec attribute or the httpGet attribute MUST be specified. This attribute is mutually exclusive with both the exec attribute and the httpGet attribute."),
+			optional("tcpSocket") to obj(
+				Doc("port") to usage("The TCP socket within the container that should be probed to assess container health."),
 				"port" to intType,
 			),
-			Doc("initialDelaySeconds") to "+usage=Number of seconds after the container is started before the first probe is initiated.",
+			Doc("initialDelaySeconds") to usage("Number of seconds after the container is started before the first probe is initiated."),
 			"initialDelaySeconds" to intType.default(0),
-			Doc("periodSeconds") to "+usage=How often, in seconds, to execute the probe.",
+			Doc("periodSeconds") to usage("How often, in seconds, to execute the probe."),
 			"periodSeconds" to intType.default(10),
-			Doc("timeoutSeconds") to "+usage=Number of seconds after which the probe times out.",
+			Doc("timeoutSeconds") to usage("Number of seconds after which the probe times out."),
 			"timeoutSeconds" to intType.default(1),
-			Doc("successThreshold") to "+usage=Minimum consecutive successes for the probe to be considered successful after having failed.",
+			Doc("successThreshold") to usage("Minimum consecutive successes for the probe to be considered successful after having failed."),
 			"successThreshold" to intType.default(1),
-			Doc("failureThreshold") to "+usage=Number of consecutive failures required to determine the container is not alive (liveness probe) or not ready (readiness probe).",
+			Doc("failureThreshold") to usage("Number of consecutive failures required to determine the container is not alive (liveness probe) or not ready (readiness probe)."),
 			"failureThreshold" to intType.default(3),
 		),
 		"#HTTPGet" to obj(
-			Doc("path") to "+usage=The endpoint, relative to the port, to which the HTTP GET request should be directed.",
+			Doc("path") to usage("The endpoint, relative to the port, to which the HTTP GET request should be directed."),
 			"path" to stringType,
-			Doc("port") to "+usage=The TCP socket within the container to which the HTTP GET request should be directed.",
+			Doc("port") to usage("The TCP socket within the container to which the HTTP GET request should be directed."),
 			"port" to intType,
-			"httpHeaders?" to cue("""[...{
+			optional("httpHeaders") to cue("""[...{
 	name:  string
 	value: string
 }]"""),
@@ -414,16 +414,16 @@ fun statefulset(): String = defineComponent(
 	mode: *511 | int
 }]"""),
 		"#VolumeMounts" to obj(
-			Doc("pvc?") to "+usage=Mount PVC type volume",
-			"pvc?" to cue("""[...{
+			Doc(optional("pvc")) to usage("Mount PVC type volume"),
+			optional("pvc") to cue("""[...{
 	name:      string
 	mountPath: string
 	subPath?:  string
 	// +usage=The name of the PVC
 	claimName: string
 }]"""),
-			Doc("configMap?") to "+usage=Mount ConfigMap type volume",
-			"configMap?" to cue("""[...{
+			Doc(optional("configMap")) to usage("Mount ConfigMap type volume"),
+			optional("configMap") to cue("""[...{
 	name:        string
 	mountPath:   string
 	subPath?:    string
@@ -431,8 +431,8 @@ fun statefulset(): String = defineComponent(
 	cmName:      string
 	items?:      #Items
 }]"""),
-			Doc("secret?") to "+usage=Mount Secret type volume",
-			"secret?" to cue("""[...{
+			Doc(optional("secret")) to usage("Mount Secret type volume"),
+			optional("secret") to cue("""[...{
 	name:        string
 	mountPath:   string
 	subPath?:    string
@@ -440,15 +440,15 @@ fun statefulset(): String = defineComponent(
 	secretName:  string
 	items?:      #Items
 }]"""),
-			Doc("emptyDir?") to "+usage=Mount EmptyDir type volume",
-			"emptyDir?" to cue("""[...{
+			Doc(optional("emptyDir")) to usage("Mount EmptyDir type volume"),
+			optional("emptyDir") to cue("""[...{
 	name:      string
 	mountPath: string
 	subPath?:  string
 	medium:    *"" | "Memory"
 }]"""),
-			Doc("hostPath?") to "+usage=Mount HostPath type volume",
-			"hostPath?" to cue("""[...{
+			Doc(optional("hostPath")) to usage("Mount HostPath type volume"),
+			optional("hostPath") to cue("""[...{
 	name:      string
 	mountPath: string
 	subPath?:  string

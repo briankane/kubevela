@@ -6,7 +6,7 @@ pub fn scaler() -> String {
 	TraitDefinition {
 		name: "scaler",
 		more: obj! {
-			Doc("patch") => "+patchStrategy=retainKeys",
+			Doc("patch") => patch_strategy("retainKeys"),
 		},
 		description: "Manually scale K8s pod for your workload which follows the pod spec in path 'spec.template'.".into(),
 		pod_disruptive: false.into(),

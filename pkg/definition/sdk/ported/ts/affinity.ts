@@ -1,5 +1,5 @@
 // affinity, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, listType, local, ne, not, or, paramRefs, rawParam, stringType, t } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, listType, local, ne, not, optional, or, paramRefs, patchStrategy, rawParam, stringType, t } from "../../ts/typed";
 import { defineTrait } from "../../ts/roles";
 
 const p = paramRefs();
@@ -12,26 +12,26 @@ console.log(defineTrait({
 	imports: ["list", "strings"],
 	helpers: {
 		"#LabelSelector": {
-			"matchLabels?": cue(String.raw`{
+			[optional("matchLabels")]: cue(String.raw`{
 	[string]: string
 }`),
-			"matchExpressions?": cue(String.raw`[...{
+			[optional("matchExpressions")]: cue(String.raw`[...{
 	key:      string
 	operator: *"In" | "NotIn" | "Exists" | "DoesNotExist"
 	values?: [...string]
 }]`),
 		},
 		"#PodAffinityTerm": {
-			"labelSelector?": cue("#LabelSelector"),
-			"namespace?": stringType,
-			"namespaces?": listType(stringType),
+			[optional("labelSelector")]: cue("#LabelSelector"),
+			[optional("namespace")]: stringType,
+			[optional("namespaces")]: listType(stringType),
 			topologyKey: stringType,
-			"namespaceSelector?": cue("#LabelSelector"),
+			[optional("namespaceSelector")]: cue("#LabelSelector"),
 		},
 		// Pod affinity or anti-affinity rules, as the trait takes them.
 		"#PodAffinityRules": {
-			"required?": cue("[...#PodAffinityTerm]"),
-			"preferred?": cue(String.raw`[...{
+			[optional("required")]: cue("[...#PodAffinityTerm]"),
+			[optional("preferred")]: cue(String.raw`[...{
 	weight:          int & >=1 & <=100
 	podAffinityTerm: #PodAffinityTerm
 }]`),
@@ -39,17 +39,17 @@ console.log(defineTrait({
 		"#NodeSelectorReq": {
 			key: stringType,
 			operator: cue("*\"In\" | \"NotIn\" | \"Exists\" | \"DoesNotExist\" | \"Gt\" | \"Lt\""),
-			"values?": listType(stringType),
+			[optional("values")]: listType(stringType),
 		},
 		"#NodeSelectorTerm": {
-			"matchExpressions?": cue("[...#NodeSelectorReq]"),
-			"matchFields?": cue("[...#NodeSelectorReq]"),
+			[optional("matchExpressions")]: cue("[...#NodeSelectorReq]"),
+			[optional("matchFields")]: cue("[...#NodeSelectorReq]"),
 		},
 		// Named type so SDK gen-api emits AffinityRules, not Affinity (which would clash with the Affinity() constructor).
 		"#AffinityRules": {
-			"nodeAffinity?": cue("{...}"),
-			"podAffinity?": cue("{...}"),
-			"podAntiAffinity?": cue("{...}"),
+			[optional("nodeAffinity")]: cue("{...}"),
+			[optional("podAffinity")]: cue("{...}"),
+			[optional("podAntiAffinity")]: cue("{...}"),
 		},
 		// Namespace helpers are k8s-objects named *-ns / *-namespace (addon
 		// convention). A webservice named backend-ns is not skipped. raw is skipped.
@@ -221,8 +221,8 @@ console.log(defineTrait({
 	},
 ]`),
 		},
-		[Doc("patch")]: "+patchStrategy=jsonMergePatch",
-		[Doc("patchOutputs")]: "+patchStrategy=jsonMergePatch",
+		[Doc("patch")]: patchStrategy("jsonMergePatch"),
+		[Doc("patchOutputs")]: patchStrategy("jsonMergePatch"),
 	},
 	description: "Universal pod scheduling trait (nodeSelector, affinity, tolerations, …). Patches workloads with spec.template, helmchart chart resources, and when the component output is an Application (type: addon / type: module) upserts itself onto that Application's components and overlays auxiliary controller Deployments. Trait fields overlay any values already present.",
 	labels: {

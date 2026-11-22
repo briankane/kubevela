@@ -15,17 +15,17 @@ fun serviceAccount(): String = defineTrait(
 	helpers = obj(
 		// What one RBAC rule allows.
 		"#Privileges" to obj(
-			Doc("verbs") to "+usage=Specify the verbs to be allowed for the resource",
+			Doc("verbs") to usage("Specify the verbs to be allowed for the resource"),
 			"verbs" to listType(stringType),
-			Doc("apiGroups?") to "+usage=Specify the apiGroups of the resource",
-			"apiGroups?" to listType(stringType),
-			Doc("resources?") to "+usage=Specify the resources to be allowed",
-			"resources?" to listType(stringType),
-			Doc("resourceNames?") to "+usage=Specify the resourceNames to be allowed",
-			"resourceNames?" to listType(stringType),
-			Doc("nonResourceURLs?") to "+usage=Specify the resource url to be allowed",
-			"nonResourceURLs?" to listType(stringType),
-			Doc("scope") to "+usage=Specify the scope of the privileges, default to be namespace scope",
+			Doc(optional("apiGroups")) to usage("Specify the apiGroups of the resource"),
+			optional("apiGroups") to listType(stringType),
+			Doc(optional("resources")) to usage("Specify the resources to be allowed"),
+			optional("resources") to listType(stringType),
+			Doc(optional("resourceNames")) to usage("Specify the resourceNames to be allowed"),
+			optional("resourceNames") to listType(stringType),
+			Doc(optional("nonResourceURLs")) to usage("Specify the resource url to be allowed"),
+			optional("nonResourceURLs") to listType(stringType),
+			Doc("scope") to usage("Specify the scope of the privileges, default to be namespace scope"),
 			"scope" to cue("*\"namespace\" | \"cluster\""),
 		),
 		// A Role or ClusterRole granting the privileges given.
@@ -83,7 +83,7 @@ fun serviceAccount(): String = defineTrait(
 		),
 	),
 	more = obj(
-		Doc("patch") to "+patchStrategy=retainKeys",
+		Doc("patch") to patchStrategy("retainKeys"),
 		Let("account") to p("name"),
 		Let("clusterName") to cue("\"\\(context.namespace):\\(account)\""),
 		Let("granted") to cue("*params.privileges.value | []"),

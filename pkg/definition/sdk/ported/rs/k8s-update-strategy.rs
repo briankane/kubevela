@@ -44,7 +44,7 @@ pub fn k8s_update_strategy() -> String {
 		patch: obj! {
 			"spec" => obj! {
 				If(and(eq(target.clone(), "Deployment"), ne(s.get("type"), "OnDelete"))) => obj! {
-					Doc("strategy") => "+patchStrategy=retainKeys",
+					Doc("strategy") => patch_strategy("retainKeys"),
 					"strategy" => obj! {
 						"type" => s.get("type"),
 						If(eq(s.get("type"), "RollingUpdate")) => obj! {
@@ -56,7 +56,7 @@ pub fn k8s_update_strategy() -> String {
 					},
 				},
 				If(and(eq(target.clone(), "StatefulSet"), ne(s.get("type"), "Recreate"))) => obj! {
-					Doc("updateStrategy") => "+patchStrategy=retainKeys",
+					Doc("updateStrategy") => patch_strategy("retainKeys"),
 					"updateStrategy" => obj! {
 						"type" => s.get("type"),
 						If(eq(s.get("type"), "RollingUpdate")) => obj! {
@@ -67,7 +67,7 @@ pub fn k8s_update_strategy() -> String {
 					},
 				},
 				If(and(eq(target.clone(), "DaemonSet"), ne(s.get("type"), "Recreate"))) => obj! {
-					Doc("updateStrategy") => "+patchStrategy=retainKeys",
+					Doc("updateStrategy") => patch_strategy("retainKeys"),
 					"updateStrategy" => obj! {
 						"type" => s.get("type"),
 						If(eq(s.get("type"), "RollingUpdate")) => obj! {

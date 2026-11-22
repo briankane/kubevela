@@ -203,7 +203,7 @@ func Storage() ([]byte, error) {
 			{"spec", sdk.Obj{
 				{"template", sdk.Obj{
 					{"spec", sdk.Obj{
-						{sdk.Doc("volumes"), "+patchKey=name"},
+						{sdk.Doc("volumes"), sdk.PatchKey("name")},
 						{"volumes", sdk.Raw("[for i, v in vols if !list.Contains([for w in list.Slice(vols, 0, i) {w.name}], v.name) {v}]")},
 						{"containers", sdk.Raw(`[{
 	// +patchKey=name

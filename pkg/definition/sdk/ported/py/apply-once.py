@@ -1,7 +1,7 @@
 """apply-once, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
 from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, each, eq,
-                                     list_type, ne, not_, or_, param_refs, raw_param, string_type)
+                                     list_type, ne, not_, optional, or_, param_refs, raw_param, string_type, usage)
 from vela_definitions.roles import define_policy
 
 p = param_refs()
@@ -12,18 +12,18 @@ print(define_policy(
 	helpers={
 		# #RuleSelector picks the resources a rule of the resource policies applies to.
 		"#RuleSelector": {
-			Doc("componentNames?"): "+usage=Select resources by component names",
-			"componentNames?": list_type(string_type),
-			Doc("componentTypes?"): "+usage=Select resources by component types",
-			"componentTypes?": list_type(string_type),
-			Doc("oamTypes?"): "+usage=Select resources by oamTypes (COMPONENT or TRAIT)",
-			"oamTypes?": list_type(string_type),
-			Doc("traitTypes?"): "+usage=Select resources by trait types",
-			"traitTypes?": list_type(string_type),
-			Doc("resourceTypes?"): "+usage=Select resources by resource types (like Deployment)",
-			"resourceTypes?": list_type(string_type),
-			Doc("resourceNames?"): "+usage=Select resources by their names",
-			"resourceNames?": list_type(string_type),
+			Doc(optional("componentNames")): usage("Select resources by component names"),
+			optional("componentNames"): list_type(string_type),
+			Doc(optional("componentTypes")): usage("Select resources by component types"),
+			optional("componentTypes"): list_type(string_type),
+			Doc(optional("oamTypes")): usage("Select resources by oamTypes (COMPONENT or TRAIT)"),
+			optional("oamTypes"): list_type(string_type),
+			Doc(optional("traitTypes")): usage("Select resources by trait types"),
+			optional("traitTypes"): list_type(string_type),
+			Doc(optional("resourceTypes")): usage("Select resources by resource types (like Deployment)"),
+			optional("resourceTypes"): list_type(string_type),
+			Doc(optional("resourceNames")): usage("Select resources by their names"),
+			optional("resourceNames"): list_type(string_type),
 		},
 	},
 	description="Allow configuration drift for applied resources, delivery the resource without continuously reconciliation.",

@@ -22,29 +22,29 @@ fun sidecar(): String = defineTrait(
 			)),
 		)),
 		"#SecretKeyRef" to obj(
-			Doc("name") to "+usage=The name of the secret in the pod's namespace to select from",
+			Doc("name") to usage("The name of the secret in the pod's namespace to select from"),
 			"name" to stringType,
-			Doc("key") to "+usage=The key of the secret to select from. Must be a valid secret key",
+			Doc("key") to usage("The key of the secret to select from. Must be a valid secret key"),
 			"key" to stringType,
 		),
 		"#ConfigMapKeyRef" to obj(
-			Doc("name") to "+usage=The name of the config map in the pod's namespace to select from",
+			Doc("name") to usage("The name of the config map in the pod's namespace to select from"),
 			"name" to stringType,
-			Doc("key") to "+usage=The key of the config map to select from. Must be a valid secret key",
+			Doc("key") to usage("The key of the config map to select from. Must be a valid secret key"),
 			"key" to stringType,
 		),
 		// One environment variable; open, so a trait can add sources of its own.
 		Let("EnvVar") to obj(
-			Doc("name") to "+usage=Environment variable name",
+			Doc("name") to usage("Environment variable name"),
 			"name" to stringType,
-			Doc("value?") to "+usage=The value of the environment variable",
-			"value?" to stringType,
-			Doc("valueFrom?") to "+usage=Specifies a source the value of this var should come from",
-			"valueFrom?" to obj(
-				Doc("secretKeyRef?") to "+usage=Selects a key of a secret in the pod's namespace",
-				"secretKeyRef?" to cue("#SecretKeyRef"),
-				Doc("configMapKeyRef?") to "+usage=Selects a key of a config map in the pod's namespace",
-				"configMapKeyRef?" to cue("#ConfigMapKeyRef"),
+			Doc(optional("value")) to usage("The value of the environment variable"),
+			optional("value") to stringType,
+			Doc(optional("valueFrom")) to usage("Specifies a source the value of this var should come from"),
+			optional("valueFrom") to obj(
+				Doc(optional("secretKeyRef")) to usage("Selects a key of a secret in the pod's namespace"),
+				optional("secretKeyRef") to cue("#SecretKeyRef"),
+				Doc(optional("configMapKeyRef")) to usage("Selects a key of a config map in the pod's namespace"),
+				optional("configMapKeyRef") to cue("#ConfigMapKeyRef"),
 			),
 		),
 		// A trait adding a container of its own to the pod, called a #kind container.
@@ -87,36 +87,36 @@ fun sidecar(): String = defineTrait(
 			),
 		)),
 		"#HealthProbe" to obj(
-			Doc("exec?") to "+usage=Instructions for assessing container health by executing a command. Either this attribute or the httpGet attribute or the tcpSocket attribute MUST be specified. This attribute is mutually exclusive with both the httpGet attribute and the tcpSocket attribute.",
-			"exec?" to obj(
-				Doc("command") to "+usage=A command to be executed inside the container to assess its health. Each space delimited token of the command is a separate array element. Commands exiting 0 are considered to be successful probes, whilst all other exit codes are considered failures.",
+			Doc(optional("exec")) to usage("Instructions for assessing container health by executing a command. Either this attribute or the httpGet attribute or the tcpSocket attribute MUST be specified. This attribute is mutually exclusive with both the httpGet attribute and the tcpSocket attribute."),
+			optional("exec") to obj(
+				Doc("command") to usage("A command to be executed inside the container to assess its health. Each space delimited token of the command is a separate array element. Commands exiting 0 are considered to be successful probes, whilst all other exit codes are considered failures."),
 				"command" to listType(stringType),
 			),
-			Doc("httpGet?") to "+usage=Instructions for assessing container health by executing an HTTP GET request. Either this attribute or the exec attribute or the tcpSocket attribute MUST be specified. This attribute is mutually exclusive with both the exec attribute and the tcpSocket attribute.",
-			"httpGet?" to obj(
-				Doc("path") to "+usage=The endpoint, relative to the port, to which the HTTP GET request should be directed.",
+			Doc(optional("httpGet")) to usage("Instructions for assessing container health by executing an HTTP GET request. Either this attribute or the exec attribute or the tcpSocket attribute MUST be specified. This attribute is mutually exclusive with both the exec attribute and the tcpSocket attribute."),
+			optional("httpGet") to obj(
+				Doc("path") to usage("The endpoint, relative to the port, to which the HTTP GET request should be directed."),
 				"path" to stringType,
-				Doc("port") to "+usage=The TCP socket within the container to which the HTTP GET request should be directed.",
+				Doc("port") to usage("The TCP socket within the container to which the HTTP GET request should be directed."),
 				"port" to intType,
-				"httpHeaders?" to cue("""[...{
+				optional("httpHeaders") to cue("""[...{
 	name:  string
 	value: string
 }]"""),
 			),
-			Doc("tcpSocket?") to "+usage=Instructions for assessing container health by probing a TCP socket. Either this attribute or the exec attribute or the httpGet attribute MUST be specified. This attribute is mutually exclusive with both the exec attribute and the httpGet attribute.",
-			"tcpSocket?" to obj(
-				Doc("port") to "+usage=The TCP socket within the container that should be probed to assess container health.",
+			Doc(optional("tcpSocket")) to usage("Instructions for assessing container health by probing a TCP socket. Either this attribute or the exec attribute or the httpGet attribute MUST be specified. This attribute is mutually exclusive with both the exec attribute and the httpGet attribute."),
+			optional("tcpSocket") to obj(
+				Doc("port") to usage("The TCP socket within the container that should be probed to assess container health."),
 				"port" to intType,
 			),
-			Doc("initialDelaySeconds") to "+usage=Number of seconds after the container is started before the first probe is initiated.",
+			Doc("initialDelaySeconds") to usage("Number of seconds after the container is started before the first probe is initiated."),
 			"initialDelaySeconds" to intType.default(0),
-			Doc("periodSeconds") to "+usage=How often, in seconds, to execute the probe.",
+			Doc("periodSeconds") to usage("How often, in seconds, to execute the probe."),
 			"periodSeconds" to intType.default(10),
-			Doc("timeoutSeconds") to "+usage=Number of seconds after which the probe times out.",
+			Doc("timeoutSeconds") to usage("Number of seconds after which the probe times out."),
 			"timeoutSeconds" to intType.default(1),
-			Doc("successThreshold") to "+usage=Minimum consecutive successes for the probe to be considered successful after having failed.",
+			Doc("successThreshold") to usage("Minimum consecutive successes for the probe to be considered successful after having failed."),
 			"successThreshold" to intType.default(1),
-			Doc("failureThreshold") to "+usage=Number of consecutive failures required to determine the container is not alive (liveness probe) or not ready (readiness probe).",
+			Doc("failureThreshold") to usage("Number of consecutive failures required to determine the container is not alive (liveness probe) or not ready (readiness probe)."),
 			"failureThreshold" to intType.default(3),
 		),
 	),
@@ -178,7 +178,7 @@ fun sidecar(): String = defineTrait(
 }]""").describe("Specify the ports of the sidecar container").optional(),
 	)),
 	patch = obj(
-		Doc("spec") to "+patchKey=name",
+		Doc("spec") to patchKey("name"),
 		"spec" to obj(
 			"template" to obj(
 				"spec" to obj(

@@ -182,7 +182,7 @@ pub fn storage() -> String {
 			"spec" => obj! {
 				"template" => obj! {
 					"spec" => obj! {
-						Doc("volumes") => "+patchKey=name",
+						Doc("volumes") => patch_key("name"),
 						"volumes" => cue("[for i, v in vols if !list.Contains([for w in list.Slice(vols, 0, i) {w.name}], v.name) {v}]"),
 						"containers" => cue(r#"[{
 	// +patchKey=name

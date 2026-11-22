@@ -195,23 +195,26 @@ func (l lang) node(n gNode, ind string) string {
 				b.WriteString(strings.TrimRight(in+l.comment+" "+line, " \t") + "\n")
 			}
 			if len(f.doc) > 0 && f.kind == fPlain {
-				b.WriteString(in + l.kv(l.computed(l.call(l.names["doc"], l.str(f.key))), l.str(strings.Join(f.doc, "\n"))) + ",\n")
+				b.WriteString(in + l.kv(l.computed(l.call(l.used(l.names["doc"]), l.fieldName(f.key))), l.markers(f.doc)) + ",\n")
 			}
 			var k string
+			v := l.node(f.val, in)
 			switch f.kind {
 			case fPlain:
-				k = l.key(f.key)
-				if n, ok := oamLabels[f.key]; ok {
-					k = l.computed(l.used(l.label(n)))
-				}
+				k = l.fieldKey(f.key)
 			case fLet:
 				k = l.computed(l.call(l.names["let"], l.str(f.key)))
 			case fDoc:
-				k = l.computed(l.call(l.names["doc"], l.str(f.key)))
+				k = l.computed(l.call(l.used(l.names["doc"]), l.fieldName(f.key)))
+				if lit, ok := f.val.(gLit); ok {
+					if s, ok := lit.v.(string); ok {
+						v = l.markers(strings.Split(s, "\n"))
+					}
+				}
 			default:
 				k = l.computed(l.clauseKey(f, in))
 			}
-			b.WriteString(in + l.kv(k, l.node(f.val, in)) + ",\n")
+			b.WriteString(in + l.kv(k, v) + ",\n")
 		}
 		b.WriteString(ind + l.objClose)
 		return b.String()
@@ -229,6 +232,57 @@ func (l lang) node(n gNode, ind string) string {
 		return l.call(l.names["decl"], b.String())
 	}
 	panic(fmt.Sprintf("unexpected %T", n))
+}
+
+// fieldName is a field's name as a value: a string, or the SDK's call
+// marking it optional (name?) or required (name!).
+func (l lang) fieldName(key string) string {
+	if base, ok := strings.CutSuffix(key, "?"); ok && base != "" {
+		return l.call(l.used(l.names["optional"]), l.str(base))
+	}
+	if base, ok := strings.CutSuffix(key, "!"); ok && base != "" {
+		return l.call(l.used(l.names["required"]), l.str(base))
+	}
+	return l.str(key)
+}
+
+// fieldKey is a plain field's key: its name, an OAM label's SDK name, or
+// its name marked optional or required.
+func (l lang) fieldKey(key string) string {
+	if n, ok := oamLabels[key]; ok {
+		return l.computed(l.used(l.label(n)))
+	}
+	if name := l.fieldName(key); name != l.str(key) {
+		return l.computed(name)
+	}
+	return l.key(key)
+}
+
+// markerFuncs are the SDK's names for the markers a field's doc carries,
+// by the marker's name; a marker with no value takes no argument.
+var markerFuncs = map[string]string{"usage": "usage", "patchKey": "patchKey", "patchStrategy": "patchStrategy",
+	"sensitive": "sensitive"}
+
+// markers is a field's markers as the SDK's calls: +usage=text is
+// usage(text), several are joined by markers(...).
+func (l lang) markers(ms []string) string {
+	parts := make([]string, len(ms))
+	for i, m := range ms {
+		name, val, hasVal := strings.Cut(strings.TrimPrefix(m, "+"), "=")
+		fn, ok := markerFuncs[name]
+		switch {
+		case !strings.HasPrefix(m, "+") || !ok:
+			parts[i] = l.str(m)
+		case hasVal:
+			parts[i] = l.call(l.used(l.names[fn]), l.str(val))
+		default:
+			parts[i] = l.call(l.used(l.names[fn]))
+		}
+	}
+	if len(parts) == 1 {
+		return parts[0]
+	}
+	return l.call(l.used(l.names["markers"]), parts...)
 }
 
 // oamLabels are the label keys KubeVela sets, by their names in pkg/oam.
@@ -383,7 +437,8 @@ var tsLang = lang{
 	method: func(recv, m string) string { return recv + "." + m },
 	names: map[string]string{"cue": "cue", "isSet": "isSet()", "eq": "eq", "ne": "ne", "not": "not", "and": "and", "or": "or",
 		"all": "all", "each": "each", "doc": "Doc", "let": "Let", "if": "If", "for": "For", "clause": "Clause",
-		"rawParam": "rawParam", "decl": "decl", "orElse": "orElse"},
+		"rawParam": "rawParam", "decl": "decl", "orElse": "orElse", "optional": "optional", "required": "required",
+		"markers": "markers", "usage": "usage", "patchKey": "patchKey", "patchStrategy": "patchStrategy", "sensitive": "sensitive"},
 	computed: func(k string) string { return "[" + k + "]" },
 	types: map[string]string{"string": "stringType", "int": "intType", "bool": "boolType", "number": "numberType",
 		"list": "listType", "enum": "enumType"},
@@ -567,7 +622,8 @@ var pyLang = lang{
 	method: func(recv, m string) string { return recv + "." + m },
 	names: map[string]string{"cue": "cue", "isSet": "is_set()", "eq": "eq", "ne": "ne", "not": "not_", "and": "and_", "or": "or_",
 		"all": "all_of", "each": "each", "doc": "Doc", "let": "Let", "if": "If", "for": "For", "clause": "Clause",
-		"rawParam": "raw_param", "decl": "decl", "orElse": "or_else"},
+		"rawParam": "raw_param", "decl": "decl", "orElse": "or_else", "optional": "optional", "required": "required",
+		"markers": "markers", "usage": "usage", "patchKey": "patch_key", "patchStrategy": "patch_strategy", "sensitive": "sensitive"},
 	computed: func(k string) string { return k },
 	types: map[string]string{"string": "string_type", "int": "int_type", "bool": "bool_type", "number": "number_type",
 		"list": "list_type", "enum": "enum_type"},
@@ -709,7 +765,9 @@ var goLang = lang{
 	method: func(recv, m string) string { return recv + "." + m },
 	names: map[string]string{"cue": "sdk.Raw", "isSet": "IsSet()", "eq": "sdk.Eq", "ne": "sdk.Ne", "not": "sdk.Not", "and": "sdk.And",
 		"or": "sdk.Or", "all": "sdk.All", "each": "sdk.Each", "doc": "sdk.Doc", "let": "sdk.Let", "if": "sdk.If", "for": "sdk.For",
-		"clause": "sdk.Clause", "rawParam": "sdk.RawParam", "decl": "sdk.Decl", "orElse": "sdk.OrElse"},
+		"clause": "sdk.Clause", "rawParam": "sdk.RawParam", "decl": "sdk.Decl", "orElse": "sdk.OrElse", "optional": "sdk.Optional",
+		"required": "sdk.Required", "markers": "sdk.Markers", "usage": "sdk.Usage", "patchKey": "sdk.PatchKey",
+		"patchStrategy": "sdk.PatchStrategy", "sensitive": "sdk.Sensitive"},
 	computed: func(k string) string { return k },
 	types: map[string]string{"string": "sdk.StringType", "int": "sdk.IntType", "bool": "sdk.BoolType", "number": "sdk.NumberType",
 		"list": "sdk.ListType", "enum": "sdk.EnumType"},

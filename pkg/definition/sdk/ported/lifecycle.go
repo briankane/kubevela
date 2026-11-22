@@ -40,22 +40,22 @@ func Lifecycle() ([]byte, error) {
 			})},
 			{"#Port", sdk.All(sdk.IntType, sdk.Raw(">=1"), sdk.Raw("<=65535"))},
 			{"#LifeCycleHandler", sdk.Obj{
-				{"exec?", sdk.Obj{
+				{sdk.Optional("exec"), sdk.Obj{
 					{"command", sdk.ListType(sdk.StringType)},
 				}},
-				{"httpGet?", sdk.Obj{
-					{"path?", sdk.StringType},
+				{sdk.Optional("httpGet"), sdk.Obj{
+					{sdk.Optional("path"), sdk.StringType},
 					{"port", sdk.Raw("#Port")},
-					{"host?", sdk.StringType},
+					{sdk.Optional("host"), sdk.StringType},
 					{"scheme", sdk.Raw("*\"HTTP\" | \"HTTPS\"")},
-					{"httpHeaders?", sdk.Raw(`[...{
+					{sdk.Optional("httpHeaders"), sdk.Raw(`[...{
 	name:  string
 	value: string
 }]`)},
 				}},
-				{"tcpSocket?", sdk.Obj{
+				{sdk.Optional("tcpSocket"), sdk.Obj{
 					{"port", sdk.Raw("#Port")},
-					{"host?", sdk.StringType},
+					{sdk.Optional("host"), sdk.StringType},
 				}},
 			}},
 		},

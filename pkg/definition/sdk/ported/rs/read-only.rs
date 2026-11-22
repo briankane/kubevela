@@ -8,22 +8,22 @@ pub fn read_only() -> String {
 		helpers: Some(obj! {
 			// #RuleSelector picks the resources a rule of the resource policies applies to.
 			"#RuleSelector" => obj! {
-				Doc("componentNames?") => "+usage=Select resources by component names",
-				"componentNames?" => list_type(string_type()),
-				Doc("componentTypes?") => "+usage=Select resources by component types",
-				"componentTypes?" => list_type(string_type()),
-				Doc("oamTypes?") => "+usage=Select resources by oamTypes (COMPONENT or TRAIT)",
-				"oamTypes?" => list_type(string_type()),
-				Doc("traitTypes?") => "+usage=Select resources by trait types",
-				"traitTypes?" => list_type(string_type()),
-				Doc("resourceTypes?") => "+usage=Select resources by resource types (like Deployment)",
-				"resourceTypes?" => list_type(string_type()),
-				Doc("resourceNames?") => "+usage=Select resources by their names",
-				"resourceNames?" => list_type(string_type()),
+				Doc(optional("componentNames")) => usage("Select resources by component names"),
+				optional("componentNames") => list_type(string_type()),
+				Doc(optional("componentTypes")) => usage("Select resources by component types"),
+				optional("componentTypes") => list_type(string_type()),
+				Doc(optional("oamTypes")) => usage("Select resources by oamTypes (COMPONENT or TRAIT)"),
+				optional("oamTypes") => list_type(string_type()),
+				Doc(optional("traitTypes")) => usage("Select resources by trait types"),
+				optional("traitTypes") => list_type(string_type()),
+				Doc(optional("resourceTypes")) => usage("Select resources by resource types (like Deployment)"),
+				optional("resourceTypes") => list_type(string_type()),
+				Doc(optional("resourceNames")) => usage("Select resources by their names"),
+				optional("resourceNames") => list_type(string_type()),
 			},
 			// #SelectorRule is a rule that is only its selector.
 			"#SelectorRule" => obj! {
-				Doc("selector") => "+usage=Specify how to select the targets of the rule",
+				Doc("selector") => usage("Specify how to select the targets of the rule"),
 				"selector" => cue("#RuleSelector"),
 			},
 			// SelectorRules is a policy whose rules are only selectors.

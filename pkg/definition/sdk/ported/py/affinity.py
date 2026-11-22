@@ -1,7 +1,8 @@
 """affinity, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
 from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, each, eq,
-                                     list_type, local, ne, not_, or_, param_refs, raw_param, string_type)
+                                     list_type, local, ne, not_, optional, or_, param_refs, patch_strategy, raw_param,
+                                     string_type)
 from vela_definitions.roles import define_trait
 
 p = param_refs()
@@ -14,26 +15,26 @@ print(define_trait(
 	imports=["list", "strings"],
 	helpers={
 		"#LabelSelector": {
-			"matchLabels?": cue(r'''{
+			optional("matchLabels"): cue(r'''{
 	[string]: string
 }'''),
-			"matchExpressions?": cue(r'''[...{
+			optional("matchExpressions"): cue(r'''[...{
 	key:      string
 	operator: *"In" | "NotIn" | "Exists" | "DoesNotExist"
 	values?: [...string]
 }]'''),
 		},
 		"#PodAffinityTerm": {
-			"labelSelector?": cue("#LabelSelector"),
-			"namespace?": string_type,
-			"namespaces?": list_type(string_type),
+			optional("labelSelector"): cue("#LabelSelector"),
+			optional("namespace"): string_type,
+			optional("namespaces"): list_type(string_type),
 			"topologyKey": string_type,
-			"namespaceSelector?": cue("#LabelSelector"),
+			optional("namespaceSelector"): cue("#LabelSelector"),
 		},
 		# Pod affinity or anti-affinity rules, as the trait takes them.
 		"#PodAffinityRules": {
-			"required?": cue("[...#PodAffinityTerm]"),
-			"preferred?": cue(r'''[...{
+			optional("required"): cue("[...#PodAffinityTerm]"),
+			optional("preferred"): cue(r'''[...{
 	weight:          int & >=1 & <=100
 	podAffinityTerm: #PodAffinityTerm
 }]'''),
@@ -41,17 +42,17 @@ print(define_trait(
 		"#NodeSelectorReq": {
 			"key": string_type,
 			"operator": cue("*\"In\" | \"NotIn\" | \"Exists\" | \"DoesNotExist\" | \"Gt\" | \"Lt\""),
-			"values?": list_type(string_type),
+			optional("values"): list_type(string_type),
 		},
 		"#NodeSelectorTerm": {
-			"matchExpressions?": cue("[...#NodeSelectorReq]"),
-			"matchFields?": cue("[...#NodeSelectorReq]"),
+			optional("matchExpressions"): cue("[...#NodeSelectorReq]"),
+			optional("matchFields"): cue("[...#NodeSelectorReq]"),
 		},
 		# Named type so SDK gen-api emits AffinityRules, not Affinity (which would clash with the Affinity() constructor).
 		"#AffinityRules": {
-			"nodeAffinity?": cue("{...}"),
-			"podAffinity?": cue("{...}"),
-			"podAntiAffinity?": cue("{...}"),
+			optional("nodeAffinity"): cue("{...}"),
+			optional("podAffinity"): cue("{...}"),
+			optional("podAntiAffinity"): cue("{...}"),
 		},
 		# Namespace helpers are k8s-objects named *-ns / *-namespace (addon
 		# convention). A webservice named backend-ns is not skipped. raw is skipped.
@@ -223,8 +224,8 @@ print(define_trait(
 	},
 ]'''),
 		},
-		Doc("patch"): "+patchStrategy=jsonMergePatch",
-		Doc("patchOutputs"): "+patchStrategy=jsonMergePatch",
+		Doc("patch"): patch_strategy("jsonMergePatch"),
+		Doc("patchOutputs"): patch_strategy("jsonMergePatch"),
 	},
 	description="Universal pod scheduling trait (nodeSelector, affinity, tolerations, …). Patches workloads with spec.template, helmchart chart resources, and when the component output is an Application (type: addon / type: module) upserts itself onto that Application's components and overlays auxiliary controller Deployments. Trait fields overlay any values already present.",
 	labels={

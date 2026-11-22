@@ -52,11 +52,11 @@ func Addon() ([]byte, error) {
 ][0]`)},
 			})},
 			{"#Placement", sdk.Obj{
-				{"clusters?", sdk.ListType(sdk.StringType)},
-				{"clusterLabelSelector?", sdk.Raw(`{
+				{sdk.Optional("clusters"), sdk.ListType(sdk.StringType)},
+				{sdk.Optional("clusterLabelSelector"), sdk.Raw(`{
 	[string]: string
 }`)},
-				{"allowEmpty?", sdk.BoolType},
+				{sdk.Optional("allowEmpty"), sdk.BoolType},
 			}},
 			// Registry is a component rendering an owned Application. What it renders can
 			// change while the properties stay the same (a new tag, or a tag re-pushed), so

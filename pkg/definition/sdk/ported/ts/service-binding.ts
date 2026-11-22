@@ -1,5 +1,5 @@
 // service-binding, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, local, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, local, ne, not, or, paramRefs, patchKey, rawParam, t } from "../../ts/typed";
 import { defineTrait } from "../../ts/roles";
 
 const p = paramRefs();
@@ -31,11 +31,11 @@ console.log(defineTrait({
 		spec: {
 			template: {
 				spec: {
-					[Doc("containers")]: "+patchKey=name",
+					[Doc("containers")]: patchKey("name"),
 					containers: [
 						{
 							name: ctx.name,
-							[Doc("env")]: "+patchKey=name",
+							[Doc("env")]: patchKey("name"),
 							env: [
 								each(For("envName, v", p.envMappings), {
 									name: envName,

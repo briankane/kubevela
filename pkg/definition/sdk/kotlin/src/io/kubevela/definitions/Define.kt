@@ -315,3 +315,14 @@ const val labelAppName = "app.oam.dev/name"
 const val labelAppComponent = "app.oam.dev/component"
 const val labelAppComponentRevision = "app.oam.dev/revision"
 const val labelAppNamespace = "app.oam.dev/namespace"
+
+/** optional and required mark the field name optional or required. */
+fun optional(name: String): String = "$name?"
+fun required(name: String): String = "$name!"
+
+/** usage, patchKey, patchStrategy and sensitive are a field's markers, the value of its Doc key; markers joins several. */
+fun usage(text: String): String = "+usage=$text"
+fun patchKey(key: String): String = "+patchKey=$key"
+fun patchStrategy(s: String): String = "+patchStrategy=$s"
+fun sensitive(): String = "+sensitive"
+fun markers(vararg ms: String): String = ms.joinToString("\n")

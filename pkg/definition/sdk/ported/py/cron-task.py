@@ -1,8 +1,8 @@
 """cron-task, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
 from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, component_schema, context,
-                                     cue, decl, each, enum_type, eq, int_type, list_type, local, ne, not_, or_, or_else,
-                                     param_refs, params_schema, raw_param, string_type)
+                                     cue, decl, each, enum_type, eq, int_type, list_type, local, ne, not_, optional,
+                                     or_, or_else, param_refs, params_schema, raw_param, string_type, usage)
 from vela_definitions.roles import define_component
 
 p = param_refs()
@@ -195,33 +195,33 @@ print(define_component(
 			},
 		}),
 		"#ProbeBase": {
-			Doc("exec?"): "+usage=Instructions for assessing container health by executing a command. Either this attribute or the httpGet attribute or the tcpSocket attribute MUST be specified. This attribute is mutually exclusive with both the httpGet attribute and the tcpSocket attribute.",
-			"exec?": {
-				Doc("command"): "+usage=A command to be executed inside the container to assess its health. Each space delimited token of the command is a separate array element. Commands exiting 0 are considered to be successful probes, whilst all other exit codes are considered failures.",
+			Doc(optional("exec")): usage("Instructions for assessing container health by executing a command. Either this attribute or the httpGet attribute or the tcpSocket attribute MUST be specified. This attribute is mutually exclusive with both the httpGet attribute and the tcpSocket attribute."),
+			optional("exec"): {
+				Doc("command"): usage("A command to be executed inside the container to assess its health. Each space delimited token of the command is a separate array element. Commands exiting 0 are considered to be successful probes, whilst all other exit codes are considered failures."),
 				"command": list_type(string_type),
 			},
-			Doc("tcpSocket?"): "+usage=Instructions for assessing container health by probing a TCP socket. Either this attribute or the exec attribute or the httpGet attribute MUST be specified. This attribute is mutually exclusive with both the exec attribute and the httpGet attribute.",
-			"tcpSocket?": {
-				Doc("port"): "+usage=The TCP socket within the container that should be probed to assess container health.",
+			Doc(optional("tcpSocket")): usage("Instructions for assessing container health by probing a TCP socket. Either this attribute or the exec attribute or the httpGet attribute MUST be specified. This attribute is mutually exclusive with both the exec attribute and the httpGet attribute."),
+			optional("tcpSocket"): {
+				Doc("port"): usage("The TCP socket within the container that should be probed to assess container health."),
 				"port": int_type,
 			},
-			Doc("initialDelaySeconds"): "+usage=Number of seconds after the container is started before the first probe is initiated.",
+			Doc("initialDelaySeconds"): usage("Number of seconds after the container is started before the first probe is initiated."),
 			"initialDelaySeconds": int_type.default(0),
-			Doc("periodSeconds"): "+usage=How often, in seconds, to execute the probe.",
+			Doc("periodSeconds"): usage("How often, in seconds, to execute the probe."),
 			"periodSeconds": int_type.default(10),
-			Doc("timeoutSeconds"): "+usage=Number of seconds after which the probe times out.",
+			Doc("timeoutSeconds"): usage("Number of seconds after which the probe times out."),
 			"timeoutSeconds": int_type.default(1),
-			Doc("successThreshold"): "+usage=Minimum consecutive successes for the probe to be considered successful after having failed.",
+			Doc("successThreshold"): usage("Minimum consecutive successes for the probe to be considered successful after having failed."),
 			"successThreshold": int_type.default(1),
-			Doc("failureThreshold"): "+usage=Number of consecutive failures required to determine the container is not alive (liveness probe) or not ready (readiness probe).",
+			Doc("failureThreshold"): usage("Number of consecutive failures required to determine the container is not alive (liveness probe) or not ready (readiness probe)."),
 			"failureThreshold": int_type.default(3),
 		},
 		"#HTTPGet": {
-			Doc("path"): "+usage=The endpoint, relative to the port, to which the HTTP GET request should be directed.",
+			Doc("path"): usage("The endpoint, relative to the port, to which the HTTP GET request should be directed."),
 			"path": string_type,
-			Doc("port"): "+usage=The TCP socket within the container to which the HTTP GET request should be directed.",
+			Doc("port"): usage("The TCP socket within the container to which the HTTP GET request should be directed."),
 			"port": int_type,
-			"httpHeaders?": cue(r'''[...{
+			optional("httpHeaders"): cue(r'''[...{
 	name:  string
 	value: string
 }]'''),
@@ -262,16 +262,16 @@ print(define_component(
 	mode: *511 | int
 }]'''),
 		"#VolumeMounts": {
-			Doc("pvc?"): "+usage=Mount PVC type volume",
-			"pvc?": cue(r'''[...{
+			Doc(optional("pvc")): usage("Mount PVC type volume"),
+			optional("pvc"): cue(r'''[...{
 	name:      string
 	mountPath: string
 	subPath?:  string
 	// +usage=The name of the PVC
 	claimName: string
 }]'''),
-			Doc("configMap?"): "+usage=Mount ConfigMap type volume",
-			"configMap?": cue(r'''[...{
+			Doc(optional("configMap")): usage("Mount ConfigMap type volume"),
+			optional("configMap"): cue(r'''[...{
 	name:        string
 	mountPath:   string
 	subPath?:    string
@@ -279,8 +279,8 @@ print(define_component(
 	cmName:      string
 	items?:      #Items
 }]'''),
-			Doc("secret?"): "+usage=Mount Secret type volume",
-			"secret?": cue(r'''[...{
+			Doc(optional("secret")): usage("Mount Secret type volume"),
+			optional("secret"): cue(r'''[...{
 	name:        string
 	mountPath:   string
 	subPath?:    string
@@ -288,15 +288,15 @@ print(define_component(
 	secretName:  string
 	items?:      #Items
 }]'''),
-			Doc("emptyDir?"): "+usage=Mount EmptyDir type volume",
-			"emptyDir?": cue(r'''[...{
+			Doc(optional("emptyDir")): usage("Mount EmptyDir type volume"),
+			optional("emptyDir"): cue(r'''[...{
 	name:      string
 	mountPath: string
 	subPath?:  string
 	medium:    *"" | "Memory"
 }]'''),
-			Doc("hostPath?"): "+usage=Mount HostPath type volume",
-			"hostPath?": cue(r'''[...{
+			Doc(optional("hostPath")): usage("Mount HostPath type volume"),
+			optional("hostPath"): cue(r'''[...{
 	name:      string
 	mountPath: string
 	subPath?:  string

@@ -1,5 +1,5 @@
 // garbage-collect, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, listType, ne, not, or, paramRefs, rawParam, stringType, t } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, listType, ne, not, optional, or, paramRefs, rawParam, stringType, t, usage } from "../../ts/typed";
 import { definePolicy } from "../../ts/roles";
 
 const p = paramRefs();
@@ -10,18 +10,18 @@ console.log(definePolicy({
 	helpers: {
 		// #RuleSelector picks the resources a rule of the resource policies applies to.
 		"#RuleSelector": {
-			[Doc("componentNames?")]: "+usage=Select resources by component names",
-			"componentNames?": listType(stringType),
-			[Doc("componentTypes?")]: "+usage=Select resources by component types",
-			"componentTypes?": listType(stringType),
-			[Doc("oamTypes?")]: "+usage=Select resources by oamTypes (COMPONENT or TRAIT)",
-			"oamTypes?": listType(stringType),
-			[Doc("traitTypes?")]: "+usage=Select resources by trait types",
-			"traitTypes?": listType(stringType),
-			[Doc("resourceTypes?")]: "+usage=Select resources by resource types (like Deployment)",
-			"resourceTypes?": listType(stringType),
-			[Doc("resourceNames?")]: "+usage=Select resources by their names",
-			"resourceNames?": listType(stringType),
+			[Doc(optional("componentNames"))]: usage("Select resources by component names"),
+			[optional("componentNames")]: listType(stringType),
+			[Doc(optional("componentTypes"))]: usage("Select resources by component types"),
+			[optional("componentTypes")]: listType(stringType),
+			[Doc(optional("oamTypes"))]: usage("Select resources by oamTypes (COMPONENT or TRAIT)"),
+			[optional("oamTypes")]: listType(stringType),
+			[Doc(optional("traitTypes"))]: usage("Select resources by trait types"),
+			[optional("traitTypes")]: listType(stringType),
+			[Doc(optional("resourceTypes"))]: usage("Select resources by resource types (like Deployment)"),
+			[optional("resourceTypes")]: listType(stringType),
+			[Doc(optional("resourceNames"))]: usage("Select resources by their names"),
+			[optional("resourceNames")]: listType(stringType),
 		},
 	},
 	description: "Configure the garbage collect behaviour for the application.",

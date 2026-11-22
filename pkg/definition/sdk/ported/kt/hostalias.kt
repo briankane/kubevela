@@ -33,7 +33,7 @@ fun hostalias(): String = defineTrait(
 		"spec" to obj(
 			"template" to obj(
 				"spec" to obj(
-					Doc("hostAliases") to "+patchStrategy=replace",
+					Doc("hostAliases") to patchStrategy("replace"),
 					"hostAliases" to cue("""list.Concat([
 	[for e in existing {
 		// a pod's alias may have no hostnames

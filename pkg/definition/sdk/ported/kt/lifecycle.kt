@@ -20,22 +20,22 @@ fun lifecycle(): String = defineTrait(
 		)),
 		"#Port" to all(intType, cue(">=1"), cue("<=65535")),
 		"#LifeCycleHandler" to obj(
-			"exec?" to obj(
+			optional("exec") to obj(
 				"command" to listType(stringType),
 			),
-			"httpGet?" to obj(
-				"path?" to stringType,
+			optional("httpGet") to obj(
+				optional("path") to stringType,
 				"port" to cue("#Port"),
-				"host?" to stringType,
+				optional("host") to stringType,
 				"scheme" to cue("*\"HTTP\" | \"HTTPS\""),
-				"httpHeaders?" to cue("""[...{
+				optional("httpHeaders") to cue("""[...{
 	name:  string
 	value: string
 }]"""),
 			),
-			"tcpSocket?" to obj(
+			optional("tcpSocket") to obj(
 				"port" to cue("#Port"),
-				"host?" to stringType,
+				optional("host") to stringType,
 			),
 		),
 	),

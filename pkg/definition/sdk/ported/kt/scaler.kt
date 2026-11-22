@@ -7,7 +7,7 @@ import io.kubevela.definitions.*
 fun scaler(): String = defineTrait(
 	name = "scaler",
 	more = obj(
-		Doc("patch") to "+patchStrategy=retainKeys",
+		Doc("patch") to patchStrategy("retainKeys"),
 	),
 	description = "Manually scale K8s pod for your workload which follows the pod spec in path 'spec.template'.",
 	podDisruptive = false,

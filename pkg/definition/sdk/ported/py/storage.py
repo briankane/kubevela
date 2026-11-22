@@ -1,8 +1,8 @@
 """storage, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
 from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, each, eq,
-                                     list_type, local, ne, not_, or_, or_else, param_refs, raw_param, string_type,
-                                     trait_schema)
+                                     list_type, local, ne, not_, or_, or_else, param_refs, patch_key, raw_param,
+                                     string_type, trait_schema)
 from vela_definitions.roles import define_trait
 
 p = param_refs()
@@ -187,7 +187,7 @@ print(define_trait(
 		"spec": {
 			"template": {
 				"spec": {
-					Doc("volumes"): "+patchKey=name",
+					Doc("volumes"): patch_key("name"),
 					"volumes": cue("[for i, v in vols if !list.Contains([for w in list.Slice(vols, 0, i) {w.name}], v.name) {v}]"),
 					"containers": cue(r'''[{
 	// +patchKey=name

@@ -1,5 +1,5 @@
 // topologyspreadconstraints, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, listType, ne, not, or, paramRefs, rawParam, stringType, t, traitSchema } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, listType, ne, not, optional, or, paramRefs, rawParam, stringType, t, traitSchema } from "../../ts/typed";
 import { defineTrait } from "../../ts/roles";
 
 const p = paramRefs();
@@ -20,10 +20,10 @@ console.log(defineTrait({
 			]),
 		}),
 		"#LabelSelector": {
-			"matchLabels?": cue(String.raw`{
+			[optional("matchLabels")]: cue(String.raw`{
 	[string]: string
 }`),
-			"matchExpressions?": cue(String.raw`[...{
+			[optional("matchExpressions")]: cue(String.raw`[...{
 	key:      string
 	operator: *"In" | "NotIn" | "Exists" | "DoesNotExist"
 	values?: [...string]

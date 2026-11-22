@@ -54,26 +54,26 @@ func Resource() ([]byte, error) {
 			{sdk.Let("both"), sdk.Obj{
 				{"resources", sdk.Obj{
 					{sdk.If(sdk.And(sdk.And(sdk.And(c.IsSet(), m.IsSet()), sdk.Not(req.IsSet())), sdk.Not(lim.IsSet()))), sdk.Obj{
-						{sdk.Doc("requests"), "+patchStrategy=retainKeys"},
+						{sdk.Doc("requests"), sdk.PatchStrategy("retainKeys")},
 						{"requests", sdk.Obj{
 							{"cpu", c},
 							{"memory", m},
 						}},
-						{sdk.Doc("limits"), "+patchStrategy=retainKeys"},
+						{sdk.Doc("limits"), sdk.PatchStrategy("retainKeys")},
 						{"limits", sdk.Obj{
 							{"cpu", c},
 							{"memory", m},
 						}},
 					}},
 					{sdk.If(req.IsSet()), sdk.Obj{
-						{sdk.Doc("requests"), "+patchStrategy=retainKeys"},
+						{sdk.Doc("requests"), sdk.PatchStrategy("retainKeys")},
 						{"requests", sdk.Obj{
 							{"cpu", req.Get("cpu")},
 							{"memory", req.Get("memory")},
 						}},
 					}},
 					{sdk.If(lim.IsSet()), sdk.Obj{
-						{sdk.Doc("limits"), "+patchStrategy=retainKeys"},
+						{sdk.Doc("limits"), sdk.PatchStrategy("retainKeys")},
 						{"limits", sdk.Obj{
 							{"cpu", lim.Get("cpu")},
 							{"memory", lim.Get("memory")},
@@ -89,11 +89,11 @@ func Resource() ([]byte, error) {
 			// retainKeys on a scalar replaces it in place, where a plain patch would conflict.
 			{sdk.Let("one"), sdk.Obj{
 				{sdk.If(c.IsSet()), sdk.Obj{
-					{sdk.Doc("cpu"), "+patchStrategy=retainKeys"},
+					{sdk.Doc("cpu"), sdk.PatchStrategy("retainKeys")},
 					{"cpu", c},
 				}},
 				{sdk.If(m.IsSet()), sdk.Obj{
-					{sdk.Doc("memory"), "+patchStrategy=retainKeys"},
+					{sdk.Doc("memory"), sdk.PatchStrategy("retainKeys")},
 					{"memory", m},
 				}},
 			}},
@@ -130,7 +130,7 @@ func Resource() ([]byte, error) {
 				{"spec", sdk.Obj{
 					{"template", sdk.Obj{
 						{"spec", sdk.Obj{
-							{sdk.Doc("containers"), "+patchKey=name"},
+							{sdk.Doc("containers"), sdk.PatchKey("name")},
 							{"containers", sdk.Arr{
 								content,
 							}},
@@ -144,7 +144,7 @@ func Resource() ([]byte, error) {
 						{"spec", sdk.Obj{
 							{"template", sdk.Obj{
 								{"spec", sdk.Obj{
-									{sdk.Doc("containers"), "+patchKey=name"},
+									{sdk.Doc("containers"), sdk.PatchKey("name")},
 									{"containers", sdk.Arr{
 										content,
 									}},

@@ -1,7 +1,7 @@
 """hostalias, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
 from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, each, eq,
-                                     ne, not_, or_, or_else, param_refs, raw_param)
+                                     ne, not_, or_, or_else, param_refs, patch_strategy, raw_param)
 from vela_definitions.roles import define_trait
 
 p = param_refs()
@@ -36,7 +36,7 @@ print(define_trait(
 		"spec": {
 			"template": {
 				"spec": {
-					Doc("hostAliases"): "+patchStrategy=replace",
+					Doc("hostAliases"): patch_strategy("replace"),
 					"hostAliases": cue(r'''list.Concat([
 	[for e in existing {
 		// a pod's alias may have no hostnames

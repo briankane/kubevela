@@ -1,5 +1,5 @@
 // notification, generated from its CUE by structured.GenerateSDK.
-import { all, and, boolType, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, local, ne, not, or, paramRefs, rawParam, stringType, t } from "../../ts/typed";
+import { all, and, boolType, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, local, ne, not, optional, or, paramRefs, rawParam, stringType, t, usage } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
 import { secret } from "../../ts/kinds";
 import { http, kube, util } from "../../ts/providers";
@@ -18,9 +18,9 @@ console.log(defineWorkflowStep({
 	helpers: {
 		// #SecretRef names a key of a Secret in the step's namespace.
 		"#SecretRef": {
-			[Doc("name")]: "+usage=name is the name of the secret",
+			[Doc("name")]: usage("name is the name of the secret"),
 			name: stringType,
-			[Doc("key")]: "+usage=key is the key in the secret",
+			[Doc("key")]: usage("key is the key in the secret"),
 			key: stringType,
 		},
 		// #Duration is a Go duration string, which the http provider bounds when the step runs.
@@ -81,19 +81,19 @@ console.log(defineWorkflowStep({
 		[Let("slackText")]: {
 			type: stringType,
 			text: stringType,
-			"emoji?": boolType,
-			"verbatim?": boolType,
+			[optional("emoji")]: boolType,
+			[optional("verbatim")]: boolType,
 		},
 		[Let("slackOption")]: {
 			text: slackText,
 			value: stringType,
-			"description?": slackText,
-			"url?": stringType,
+			[optional("description")]: slackText,
+			[optional("url")]: stringType,
 		},
 		[Let("slackBlock")]: {
 			type: stringType,
-			"block_id?": stringType,
-			"elements?": cue(String.raw`[...{
+			[optional("block_id")]: stringType,
+			[optional("elements")]: cue(String.raw`[...{
 	type:       string
 	action_id?: string
 	url?:       string

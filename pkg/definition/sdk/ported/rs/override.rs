@@ -7,14 +7,14 @@ pub fn r#override() -> String {
 		name: "override",
 		helpers: Some(obj! {
 			"#PatchParams" => obj! {
-				Doc("name?") => "+usage=Specify the name of the patch component, if empty, all components will be merged",
-				"name?" => string_type(),
-				Doc("type?") => "+usage=Specify the type of the patch component.",
-				"type?" => string_type(),
-				Doc("properties?") => "+usage=Specify the properties to override.",
-				"properties?" => cue("{...}"),
-				Doc("traits?") => "+usage=Specify the traits to override.",
-				"traits?" => cue(r#"[...{
+				Doc(optional("name")) => usage("Specify the name of the patch component, if empty, all components will be merged"),
+				optional("name") => string_type(),
+				Doc(optional("type")) => usage("Specify the type of the patch component."),
+				optional("type") => string_type(),
+				Doc(optional("properties")) => usage("Specify the properties to override."),
+				optional("properties") => cue("{...}"),
+				Doc(optional("traits")) => usage("Specify the traits to override."),
+				optional("traits") => cue(r#"[...{
 	// +usage=Specify the type of the trait to be patched.
 	type: string
 	// +usage=Specify the properties to override.

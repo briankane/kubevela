@@ -28,14 +28,14 @@ func Override() ([]byte, error) {
 		Name: "override",
 		Helpers: sdk.Obj{
 			{"#PatchParams", sdk.Obj{
-				{sdk.Doc("name?"), "+usage=Specify the name of the patch component, if empty, all components will be merged"},
-				{"name?", sdk.StringType},
-				{sdk.Doc("type?"), "+usage=Specify the type of the patch component."},
-				{"type?", sdk.StringType},
-				{sdk.Doc("properties?"), "+usage=Specify the properties to override."},
-				{"properties?", sdk.Raw("{...}")},
-				{sdk.Doc("traits?"), "+usage=Specify the traits to override."},
-				{"traits?", sdk.Raw(`[...{
+				{sdk.Doc(sdk.Optional("name")), sdk.Usage("Specify the name of the patch component, if empty, all components will be merged")},
+				{sdk.Optional("name"), sdk.StringType},
+				{sdk.Doc(sdk.Optional("type")), sdk.Usage("Specify the type of the patch component.")},
+				{sdk.Optional("type"), sdk.StringType},
+				{sdk.Doc(sdk.Optional("properties")), sdk.Usage("Specify the properties to override.")},
+				{sdk.Optional("properties"), sdk.Raw("{...}")},
+				{sdk.Doc(sdk.Optional("traits")), sdk.Usage("Specify the traits to override.")},
+				{sdk.Optional("traits"), sdk.Raw(`[...{
 	// +usage=Specify the type of the trait to be patched.
 	type: string
 	// +usage=Specify the properties to override.

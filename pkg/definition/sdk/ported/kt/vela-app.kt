@@ -42,8 +42,8 @@ fun velaApp(): String = defineSource(
 		"namespace" to stringType,
 		"phase" to stringType,
 		"healthy" to boolType,
-		"revision?" to stringType,
-		"workflow?" to obj(
+		optional("revision") to stringType,
+		optional("workflow") to obj(
 			"mode" to stringType,
 			"phase" to stringType,
 			"suspend" to boolType,

@@ -19,22 +19,22 @@ pub fn lifecycle() -> String {
 			}),
 			"#Port" => all!(int_type(), cue(">=1"), cue("<=65535")),
 			"#LifeCycleHandler" => obj! {
-				"exec?" => obj! {
+				optional("exec") => obj! {
 					"command" => list_type(string_type()),
 				},
-				"httpGet?" => obj! {
-					"path?" => string_type(),
+				optional("httpGet") => obj! {
+					optional("path") => string_type(),
 					"port" => cue("#Port"),
-					"host?" => string_type(),
+					optional("host") => string_type(),
 					"scheme" => cue("*\"HTTP\" | \"HTTPS\""),
-					"httpHeaders?" => cue(r#"[...{
+					optional("httpHeaders") => cue(r#"[...{
 	name:  string
 	value: string
 }]"#),
 				},
-				"tcpSocket?" => obj! {
+				optional("tcpSocket") => obj! {
 					"port" => cue("#Port"),
-					"host?" => string_type(),
+					optional("host") => string_type(),
 				},
 			},
 		}.into_value()),

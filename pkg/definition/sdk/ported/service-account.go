@@ -34,17 +34,17 @@ func ServiceAccount() ([]byte, error) {
 		Helpers: sdk.Obj{
 			// What one RBAC rule allows.
 			{"#Privileges", sdk.Obj{
-				{sdk.Doc("verbs"), "+usage=Specify the verbs to be allowed for the resource"},
+				{sdk.Doc("verbs"), sdk.Usage("Specify the verbs to be allowed for the resource")},
 				{"verbs", sdk.ListType(sdk.StringType)},
-				{sdk.Doc("apiGroups?"), "+usage=Specify the apiGroups of the resource"},
-				{"apiGroups?", sdk.ListType(sdk.StringType)},
-				{sdk.Doc("resources?"), "+usage=Specify the resources to be allowed"},
-				{"resources?", sdk.ListType(sdk.StringType)},
-				{sdk.Doc("resourceNames?"), "+usage=Specify the resourceNames to be allowed"},
-				{"resourceNames?", sdk.ListType(sdk.StringType)},
-				{sdk.Doc("nonResourceURLs?"), "+usage=Specify the resource url to be allowed"},
-				{"nonResourceURLs?", sdk.ListType(sdk.StringType)},
-				{sdk.Doc("scope"), "+usage=Specify the scope of the privileges, default to be namespace scope"},
+				{sdk.Doc(sdk.Optional("apiGroups")), sdk.Usage("Specify the apiGroups of the resource")},
+				{sdk.Optional("apiGroups"), sdk.ListType(sdk.StringType)},
+				{sdk.Doc(sdk.Optional("resources")), sdk.Usage("Specify the resources to be allowed")},
+				{sdk.Optional("resources"), sdk.ListType(sdk.StringType)},
+				{sdk.Doc(sdk.Optional("resourceNames")), sdk.Usage("Specify the resourceNames to be allowed")},
+				{sdk.Optional("resourceNames"), sdk.ListType(sdk.StringType)},
+				{sdk.Doc(sdk.Optional("nonResourceURLs")), sdk.Usage("Specify the resource url to be allowed")},
+				{sdk.Optional("nonResourceURLs"), sdk.ListType(sdk.StringType)},
+				{sdk.Doc("scope"), sdk.Usage("Specify the scope of the privileges, default to be namespace scope")},
 				{"scope", sdk.Raw("*\"namespace\" | \"cluster\"")},
 			}},
 			// A Role or ClusterRole granting the privileges given.
@@ -102,7 +102,7 @@ func ServiceAccount() ([]byte, error) {
 			}},
 		},
 		More: sdk.Obj{
-			{sdk.Doc("patch"), "+patchStrategy=retainKeys"},
+			{sdk.Doc("patch"), sdk.PatchStrategy("retainKeys")},
 			{sdk.Let("account"), sdk.P("name")},
 			{sdk.Let("clusterName"), sdk.Raw("\"\\(context.namespace):\\(account)\"")},
 			{sdk.Let("granted"), sdk.Raw("*params.privileges.value | []")},

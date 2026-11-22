@@ -12,26 +12,26 @@ fun affinity(): String = defineTrait(
 	imports = listOf("list", "strings"),
 	helpers = obj(
 		"#LabelSelector" to obj(
-			"matchLabels?" to cue("""{
+			optional("matchLabels") to cue("""{
 	[string]: string
 }"""),
-			"matchExpressions?" to cue("""[...{
+			optional("matchExpressions") to cue("""[...{
 	key:      string
 	operator: *"In" | "NotIn" | "Exists" | "DoesNotExist"
 	values?: [...string]
 }]"""),
 		),
 		"#PodAffinityTerm" to obj(
-			"labelSelector?" to cue("#LabelSelector"),
-			"namespace?" to stringType,
-			"namespaces?" to listType(stringType),
+			optional("labelSelector") to cue("#LabelSelector"),
+			optional("namespace") to stringType,
+			optional("namespaces") to listType(stringType),
 			"topologyKey" to stringType,
-			"namespaceSelector?" to cue("#LabelSelector"),
+			optional("namespaceSelector") to cue("#LabelSelector"),
 		),
 		// Pod affinity or anti-affinity rules, as the trait takes them.
 		"#PodAffinityRules" to obj(
-			"required?" to cue("[...#PodAffinityTerm]"),
-			"preferred?" to cue("""[...{
+			optional("required") to cue("[...#PodAffinityTerm]"),
+			optional("preferred") to cue("""[...{
 	weight:          int & >=1 & <=100
 	podAffinityTerm: #PodAffinityTerm
 }]"""),
@@ -39,17 +39,17 @@ fun affinity(): String = defineTrait(
 		"#NodeSelectorReq" to obj(
 			"key" to stringType,
 			"operator" to cue("*\"In\" | \"NotIn\" | \"Exists\" | \"DoesNotExist\" | \"Gt\" | \"Lt\""),
-			"values?" to listType(stringType),
+			optional("values") to listType(stringType),
 		),
 		"#NodeSelectorTerm" to obj(
-			"matchExpressions?" to cue("[...#NodeSelectorReq]"),
-			"matchFields?" to cue("[...#NodeSelectorReq]"),
+			optional("matchExpressions") to cue("[...#NodeSelectorReq]"),
+			optional("matchFields") to cue("[...#NodeSelectorReq]"),
 		),
 		// Named type so SDK gen-api emits AffinityRules, not Affinity (which would clash with the Affinity() constructor).
 		"#AffinityRules" to obj(
-			"nodeAffinity?" to cue("{...}"),
-			"podAffinity?" to cue("{...}"),
-			"podAntiAffinity?" to cue("{...}"),
+			optional("nodeAffinity") to cue("{...}"),
+			optional("podAffinity") to cue("{...}"),
+			optional("podAntiAffinity") to cue("{...}"),
 		),
 		// Namespace helpers are k8s-objects named *-ns / *-namespace (addon
 		// convention). A webservice named backend-ns is not skipped. raw is skipped.
@@ -221,8 +221,8 @@ fun affinity(): String = defineTrait(
 	},
 ]"""),
 		),
-		Doc("patch") to "+patchStrategy=jsonMergePatch",
-		Doc("patchOutputs") to "+patchStrategy=jsonMergePatch",
+		Doc("patch") to patchStrategy("jsonMergePatch"),
+		Doc("patchOutputs") to patchStrategy("jsonMergePatch"),
 	),
 	description = "Universal pod scheduling trait (nodeSelector, affinity, tolerations, …). Patches workloads with spec.template, helmchart chart resources, and when the component output is an Application (type: addon / type: module) upserts itself onto that Application's components and overlays auxiliary controller Deployments. Trait fields overlay any values already present.",
 	labels = obj(

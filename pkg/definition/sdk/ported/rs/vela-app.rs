@@ -40,8 +40,8 @@ pub fn vela_app() -> String {
 			"namespace" => string_type(),
 			"phase" => string_type(),
 			"healthy" => bool_type(),
-			"revision?" => string_type(),
-			"workflow?" => obj! {
+			optional("revision") => string_type(),
+			optional("workflow") => obj! {
 				"mode" => string_type(),
 				"phase" => string_type(),
 				"suspend" => bool_type(),

@@ -29,17 +29,17 @@ func VelaConfig() ([]byte, error) {
 		Imports:     []string{"vela/velaconfig"},
 		Description: "Reads a KubeVela Config: its properties, the ConfigTemplate it satisfies, and references to the Secret and named objects that template produced. Output values are never returned, only their references. A Config marked sensitive is refused.",
 		Schema: sdk.Obj{
-			{sdk.Doc("properties"), "+sensitive"},
+			{sdk.Doc("properties"), sdk.Sensitive()},
 			{"properties", sdk.Raw("_")},
 			{"template", sdk.Obj{
 				{"name", sdk.StringType},
-				{"namespace?", sdk.StringType},
+				{sdk.Optional("namespace"), sdk.StringType},
 			}},
 			{"output", sdk.Obj{
 				{"apiVersion", sdk.StringType},
 				{"kind", sdk.StringType},
 				{"name", sdk.StringType},
-				{"namespace?", sdk.StringType},
+				{sdk.Optional("namespace"), sdk.StringType},
 			}},
 			{"outputs", sdk.Raw(`{
 	[string]: {

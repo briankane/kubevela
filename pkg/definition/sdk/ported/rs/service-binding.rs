@@ -29,11 +29,11 @@ pub fn service_binding() -> String {
 			"spec" => obj! {
 				"template" => obj! {
 					"spec" => obj! {
-						Doc("containers") => "+patchKey=name",
+						Doc("containers") => patch_key("name"),
 						"containers" => arr![
 							obj! {
 								"name" => ctx().get("name"),
-								Doc("env") => "+patchKey=name",
+								Doc("env") => patch_key("name"),
 								"env" => arr![
 									each(For("envName, v", p("envMappings")), obj! {
 										"name" => envName.clone(),

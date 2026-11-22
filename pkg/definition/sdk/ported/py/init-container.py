@@ -1,7 +1,8 @@
 """init-container, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
 from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, each, eq,
-                                     list_type, local, ne, not_, or_, param_refs, raw_param, string_type, trait_schema)
+                                     list_type, local, ne, not_, optional, or_, param_refs, patch_key, raw_param,
+                                     string_type, trait_schema, usage)
 from vela_definitions.roles import define_trait
 
 p = param_refs()
@@ -25,29 +26,29 @@ print(define_trait(
 			]),
 		}),
 		"#SecretKeyRef": {
-			Doc("name"): "+usage=The name of the secret in the pod's namespace to select from",
+			Doc("name"): usage("The name of the secret in the pod's namespace to select from"),
 			"name": string_type,
-			Doc("key"): "+usage=The key of the secret to select from. Must be a valid secret key",
+			Doc("key"): usage("The key of the secret to select from. Must be a valid secret key"),
 			"key": string_type,
 		},
 		"#ConfigMapKeyRef": {
-			Doc("name"): "+usage=The name of the config map in the pod's namespace to select from",
+			Doc("name"): usage("The name of the config map in the pod's namespace to select from"),
 			"name": string_type,
-			Doc("key"): "+usage=The key of the config map to select from. Must be a valid secret key",
+			Doc("key"): usage("The key of the config map to select from. Must be a valid secret key"),
 			"key": string_type,
 		},
 		# One environment variable; open, so a trait can add sources of its own.
 		Let("EnvVar"): {
-			Doc("name"): "+usage=Environment variable name",
+			Doc("name"): usage("Environment variable name"),
 			"name": string_type,
-			Doc("value?"): "+usage=The value of the environment variable",
-			"value?": string_type,
-			Doc("valueFrom?"): "+usage=Specifies a source the value of this var should come from",
-			"valueFrom?": {
-				Doc("secretKeyRef?"): "+usage=Selects a key of a secret in the pod's namespace",
-				"secretKeyRef?": cue("#SecretKeyRef"),
-				Doc("configMapKeyRef?"): "+usage=Selects a key of a config map in the pod's namespace",
-				"configMapKeyRef?": cue("#ConfigMapKeyRef"),
+			Doc(optional("value")): usage("The value of the environment variable"),
+			optional("value"): string_type,
+			Doc(optional("valueFrom")): usage("Specifies a source the value of this var should come from"),
+			optional("valueFrom"): {
+				Doc(optional("secretKeyRef")): usage("Selects a key of a secret in the pod's namespace"),
+				optional("secretKeyRef"): cue("#SecretKeyRef"),
+				Doc(optional("configMapKeyRef")): usage("Selects a key of a config map in the pod's namespace"),
+				optional("configMapKeyRef"): cue("#ConfigMapKeyRef"),
 			},
 		},
 		# A trait adding a container of its own to the pod, called a #kind container.
@@ -98,7 +99,7 @@ print(define_trait(
 		Let("mount"): cue("\"\\(params.mountName.value)\""),
 		"#container": {
 			"imagePullPolicy": p.imagePullPolicy,
-			Doc("volumeMounts"): "+patchKey=name",
+			Doc("volumeMounts"): patch_key("name"),
 			"volumeMounts": cue("list.Concat([[{name: mount, mountPath: params.initMountPath.value}], params.extraVolumeMounts.value])"),
 		},
 	},
@@ -128,11 +129,11 @@ print(define_trait(
 		"spec": {
 			"template": {
 				"spec": {
-					Doc("containers"): "+patchKey=name",
+					Doc("containers"): patch_key("name"),
 					"containers": [
 						{
 							"name": ctx.name,
-							Doc("volumeMounts"): "+patchKey=name",
+							Doc("volumeMounts"): patch_key("name"),
 							"volumeMounts": [
 								{
 									"name": mount,
@@ -141,11 +142,11 @@ print(define_trait(
 							],
 						},
 					],
-					Doc("initContainers"): "+patchKey=name",
+					Doc("initContainers"): patch_key("name"),
 					"initContainers": [
 						cue("#container"),
 					],
-					Doc("volumes"): "+patchKey=name",
+					Doc("volumes"): patch_key("name"),
 					"volumes": [
 						{
 							"name": mount,

@@ -1,5 +1,5 @@
 // resource, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, listType, local, ne, not, or, paramRefs, rawParam, stringType, t, traitSchema } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, listType, local, ne, not, or, paramRefs, patchKey, patchStrategy, rawParam, stringType, t, traitSchema } from "../../ts/typed";
 import { defineTrait } from "../../ts/roles";
 
 const p = paramRefs();
@@ -35,26 +35,26 @@ console.log(defineTrait({
 		[Let("both")]: {
 			resources: {
 				[If(and(and(and(c.isSet(), m.isSet()), not(req.isSet())), not(lim.isSet())))]: {
-					[Doc("requests")]: "+patchStrategy=retainKeys",
+					[Doc("requests")]: patchStrategy("retainKeys"),
 					requests: {
 						cpu: c,
 						memory: m,
 					},
-					[Doc("limits")]: "+patchStrategy=retainKeys",
+					[Doc("limits")]: patchStrategy("retainKeys"),
 					limits: {
 						cpu: c,
 						memory: m,
 					},
 				},
 				[If(req.isSet())]: {
-					[Doc("requests")]: "+patchStrategy=retainKeys",
+					[Doc("requests")]: patchStrategy("retainKeys"),
 					requests: {
 						cpu: req.cpu,
 						memory: req.memory,
 					},
 				},
 				[If(lim.isSet())]: {
-					[Doc("limits")]: "+patchStrategy=retainKeys",
+					[Doc("limits")]: patchStrategy("retainKeys"),
 					limits: {
 						cpu: lim.cpu,
 						memory: lim.memory,
@@ -70,11 +70,11 @@ console.log(defineTrait({
 		// retainKeys on a scalar replaces it in place, where a plain patch would conflict.
 		[Let("one")]: {
 			[If(c.isSet())]: {
-				[Doc("cpu")]: "+patchStrategy=retainKeys",
+				[Doc("cpu")]: patchStrategy("retainKeys"),
 				cpu: c,
 			},
 			[If(m.isSet())]: {
-				[Doc("memory")]: "+patchStrategy=retainKeys",
+				[Doc("memory")]: patchStrategy("retainKeys"),
 				memory: m,
 			},
 		},
@@ -111,7 +111,7 @@ console.log(defineTrait({
 			spec: {
 				template: {
 					spec: {
-						[Doc("containers")]: "+patchKey=name",
+						[Doc("containers")]: patchKey("name"),
 						containers: [
 							content,
 						],
@@ -125,7 +125,7 @@ console.log(defineTrait({
 					spec: {
 						template: {
 							spec: {
-								[Doc("containers")]: "+patchKey=name",
+								[Doc("containers")]: patchKey("name"),
 								containers: [
 									content,
 								],

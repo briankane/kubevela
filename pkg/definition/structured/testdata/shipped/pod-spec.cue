@@ -22,7 +22,7 @@ let PodTrait = definition.#Trait & {
 
 #SecurityProfile: {
 	type: "RuntimeDefault" | "Unconfined" | "Localhost"
-	// +usage:  localhostProfile is required when type is 'Localhost'
+	// +usage=localhostProfile is required when type is 'Localhost'
 	localhostProfile?: string
 }
 

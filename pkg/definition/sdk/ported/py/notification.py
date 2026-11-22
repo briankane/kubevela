@@ -1,7 +1,8 @@
 """notification, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
 from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, bool_type, call, context, cue, decl,
-                                     each, eq, local, ne, not_, or_, param_refs, raw_param, string_type)
+                                     each, eq, local, ne, not_, optional, or_, param_refs, raw_param, string_type,
+                                     usage)
 from vela_definitions.roles import define_workflow_step
 from vela_definitions.kinds import secret
 from vela_definitions.providers import HttpHTTPDo, HttpHTTPDoParams, KubeRead, KubeReadParams, UtilConvertString, UtilConvertStringParams
@@ -20,9 +21,9 @@ print(define_workflow_step(
 	helpers={
 		# #SecretRef names a key of a Secret in the step's namespace.
 		"#SecretRef": {
-			Doc("name"): "+usage=name is the name of the secret",
+			Doc("name"): usage("name is the name of the secret"),
 			"name": string_type,
-			Doc("key"): "+usage=key is the key in the secret",
+			Doc("key"): usage("key is the key in the secret"),
 			"key": string_type,
 		},
 		# #Duration is a Go duration string, which the http provider bounds when the step runs.
@@ -83,19 +84,19 @@ print(define_workflow_step(
 		Let("slackText"): {
 			"type": string_type,
 			"text": string_type,
-			"emoji?": bool_type,
-			"verbatim?": bool_type,
+			optional("emoji"): bool_type,
+			optional("verbatim"): bool_type,
 		},
 		Let("slackOption"): {
 			"text": slackText,
 			"value": string_type,
-			"description?": slackText,
-			"url?": string_type,
+			optional("description"): slackText,
+			optional("url"): string_type,
 		},
 		Let("slackBlock"): {
 			"type": string_type,
-			"block_id?": string_type,
-			"elements?": cue(r'''[...{
+			optional("block_id"): string_type,
+			optional("elements"): cue(r'''[...{
 	type:       string
 	action_id?: string
 	url?:       string

@@ -184,7 +184,7 @@ fun storage(): String = defineTrait(
 		"spec" to obj(
 			"template" to obj(
 				"spec" to obj(
-					Doc("volumes") to "+patchKey=name",
+					Doc("volumes") to patchKey("name"),
 					"volumes" to cue("[for i, v in vols if !list.Contains([for w in list.Slice(vols, 0, i) {w.name}], v.name) {v}]"),
 					"containers" to cue("""[{
 	// +patchKey=name

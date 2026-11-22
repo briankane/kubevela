@@ -1,5 +1,5 @@
 // task, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, intType, Let, listType, local, ne, not, or, orElse, paramRefs, rawParam, stringType, t } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, intType, Let, listType, local, ne, not, optional, or, orElse, paramRefs, rawParam, stringType, t, usage } from "../../ts/typed";
 import { defineComponent } from "../../ts/roles";
 import { job } from "../../ts/kinds";
 
@@ -13,36 +13,36 @@ console.log(defineComponent({
 	name: "task",
 	helpers: {
 		"#HealthProbe": {
-			[Doc("exec?")]: "+usage=Instructions for assessing container health by executing a command. Either this attribute or the httpGet attribute or the tcpSocket attribute MUST be specified. This attribute is mutually exclusive with both the httpGet attribute and the tcpSocket attribute.",
-			"exec?": {
-				[Doc("command")]: "+usage=A command to be executed inside the container to assess its health. Each space delimited token of the command is a separate array element. Commands exiting 0 are considered to be successful probes, whilst all other exit codes are considered failures.",
+			[Doc(optional("exec"))]: usage("Instructions for assessing container health by executing a command. Either this attribute or the httpGet attribute or the tcpSocket attribute MUST be specified. This attribute is mutually exclusive with both the httpGet attribute and the tcpSocket attribute."),
+			[optional("exec")]: {
+				[Doc("command")]: usage("A command to be executed inside the container to assess its health. Each space delimited token of the command is a separate array element. Commands exiting 0 are considered to be successful probes, whilst all other exit codes are considered failures."),
 				command: listType(stringType),
 			},
-			[Doc("httpGet?")]: "+usage=Instructions for assessing container health by executing an HTTP GET request. Either this attribute or the exec attribute or the tcpSocket attribute MUST be specified. This attribute is mutually exclusive with both the exec attribute and the tcpSocket attribute.",
-			"httpGet?": {
-				[Doc("path")]: "+usage=The endpoint, relative to the port, to which the HTTP GET request should be directed.",
+			[Doc(optional("httpGet"))]: usage("Instructions for assessing container health by executing an HTTP GET request. Either this attribute or the exec attribute or the tcpSocket attribute MUST be specified. This attribute is mutually exclusive with both the exec attribute and the tcpSocket attribute."),
+			[optional("httpGet")]: {
+				[Doc("path")]: usage("The endpoint, relative to the port, to which the HTTP GET request should be directed."),
 				path: stringType,
-				[Doc("port")]: "+usage=The TCP socket within the container to which the HTTP GET request should be directed.",
+				[Doc("port")]: usage("The TCP socket within the container to which the HTTP GET request should be directed."),
 				port: intType,
-				"httpHeaders?": cue(String.raw`[...{
+				[optional("httpHeaders")]: cue(String.raw`[...{
 	name:  string
 	value: string
 }]`),
 			},
-			[Doc("tcpSocket?")]: "+usage=Instructions for assessing container health by probing a TCP socket. Either this attribute or the exec attribute or the httpGet attribute MUST be specified. This attribute is mutually exclusive with both the exec attribute and the httpGet attribute.",
-			"tcpSocket?": {
-				[Doc("port")]: "+usage=The TCP socket within the container that should be probed to assess container health.",
+			[Doc(optional("tcpSocket"))]: usage("Instructions for assessing container health by probing a TCP socket. Either this attribute or the exec attribute or the httpGet attribute MUST be specified. This attribute is mutually exclusive with both the exec attribute and the httpGet attribute."),
+			[optional("tcpSocket")]: {
+				[Doc("port")]: usage("The TCP socket within the container that should be probed to assess container health."),
 				port: intType,
 			},
-			[Doc("initialDelaySeconds")]: "+usage=Number of seconds after the container is started before the first probe is initiated.",
+			[Doc("initialDelaySeconds")]: usage("Number of seconds after the container is started before the first probe is initiated."),
 			initialDelaySeconds: intType.default(0),
-			[Doc("periodSeconds")]: "+usage=How often, in seconds, to execute the probe.",
+			[Doc("periodSeconds")]: usage("How often, in seconds, to execute the probe."),
 			periodSeconds: intType.default(10),
-			[Doc("timeoutSeconds")]: "+usage=Number of seconds after which the probe times out.",
+			[Doc("timeoutSeconds")]: usage("Number of seconds after which the probe times out."),
 			timeoutSeconds: intType.default(1),
-			[Doc("successThreshold")]: "+usage=Minimum consecutive successes for the probe to be considered successful after having failed.",
+			[Doc("successThreshold")]: usage("Minimum consecutive successes for the probe to be considered successful after having failed."),
 			successThreshold: intType.default(1),
-			[Doc("failureThreshold")]: "+usage=Number of consecutive failures required to determine the container is not alive (liveness probe) or not ready (readiness probe).",
+			[Doc("failureThreshold")]: usage("Number of consecutive failures required to determine the container is not alive (liveness probe) or not ready (readiness probe)."),
 			failureThreshold: intType.default(3),
 		},
 	},

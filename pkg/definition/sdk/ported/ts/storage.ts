@@ -1,5 +1,5 @@
 // storage, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, listType, local, ne, not, or, orElse, paramRefs, rawParam, stringType, t, traitSchema } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, listType, local, ne, not, or, orElse, paramRefs, patchKey, rawParam, stringType, t, traitSchema } from "../../ts/typed";
 import { defineTrait } from "../../ts/roles";
 
 const p = paramRefs();
@@ -184,7 +184,7 @@ console.log(defineTrait({
 		spec: {
 			template: {
 				spec: {
-					[Doc("volumes")]: "+patchKey=name",
+					[Doc("volumes")]: patchKey("name"),
 					volumes: cue("[for i, v in vols if !list.Contains([for w in list.Slice(vols, 0, i) {w.name}], v.name) {v}]"),
 					containers: cue(String.raw`[{
 	// +patchKey=name

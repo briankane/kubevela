@@ -1,5 +1,5 @@
 // override, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, stringType, t } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, ne, not, optional, or, paramRefs, rawParam, stringType, t, usage } from "../../ts/typed";
 import { definePolicy } from "../../ts/roles";
 
 const p = paramRefs();
@@ -9,14 +9,14 @@ console.log(definePolicy({
 	name: "override",
 	helpers: {
 		"#PatchParams": {
-			[Doc("name?")]: "+usage=Specify the name of the patch component, if empty, all components will be merged",
-			"name?": stringType,
-			[Doc("type?")]: "+usage=Specify the type of the patch component.",
-			"type?": stringType,
-			[Doc("properties?")]: "+usage=Specify the properties to override.",
-			"properties?": cue("{...}"),
-			[Doc("traits?")]: "+usage=Specify the traits to override.",
-			"traits?": cue(String.raw`[...{
+			[Doc(optional("name"))]: usage("Specify the name of the patch component, if empty, all components will be merged"),
+			[optional("name")]: stringType,
+			[Doc(optional("type"))]: usage("Specify the type of the patch component."),
+			[optional("type")]: stringType,
+			[Doc(optional("properties"))]: usage("Specify the properties to override."),
+			[optional("properties")]: cue("{...}"),
+			[Doc(optional("traits"))]: usage("Specify the traits to override."),
+			[optional("traits")]: cue(String.raw`[...{
 	// +usage=Specify the type of the trait to be patched.
 	type: string
 	// +usage=Specify the properties to override.

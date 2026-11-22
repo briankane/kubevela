@@ -1,5 +1,5 @@
 // module, generated from its CUE by structured.GenerateSDK.
-import { all, and, boolType, call, Clause, componentSchema, context, cue, decl, Doc, each, eq, For, If, Let, listType, local, ne, not, or, orElse, paramRefs, rawParam, statusSchema, stringType, t } from "../../ts/typed";
+import { all, and, boolType, call, Clause, componentSchema, context, cue, decl, Doc, each, eq, For, If, Let, listType, local, ne, not, optional, or, orElse, paramRefs, rawParam, statusSchema, stringType, t } from "../../ts/typed";
 import { defineComponent } from "../../ts/roles";
 
 const p = paramRefs();
@@ -33,11 +33,11 @@ console.log(defineComponent({
 ][0]`),
 		}),
 		"#Placement": {
-			"clusters?": listType(stringType),
-			"clusterLabelSelector?": cue(String.raw`{
+			[optional("clusters")]: listType(stringType),
+			[optional("clusterLabelSelector")]: cue(String.raw`{
 	[string]: string
 }`),
-			"allowEmpty?": boolType,
+			[optional("allowEmpty")]: boolType,
 		},
 		// Registry is a component rendering an owned Application. What it renders can
 		// change while the properties stay the same (a new tag, or a tag re-pushed), so

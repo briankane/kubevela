@@ -31,11 +31,11 @@ fun serviceBinding(): String = defineTrait(
 		"spec" to obj(
 			"template" to obj(
 				"spec" to obj(
-					Doc("containers") to "+patchKey=name",
+					Doc("containers") to patchKey("name"),
 					"containers" to arr(
 						obj(
 							"name" to ctx["name"],
-							Doc("env") to "+patchKey=name",
+							Doc("env") to patchKey("name"),
 							"env" to arr(
 								each(For("envName, v", p("envMappings")), obj(
 									"name" to envName,

@@ -39,10 +39,10 @@ func Topologyspreadconstraints() ([]byte, error) {
 				})},
 			})},
 			{"#LabelSelector", sdk.Obj{
-				{"matchLabels?", sdk.Raw(`{
+				{sdk.Optional("matchLabels"), sdk.Raw(`{
 	[string]: string
 }`)},
-				{"matchExpressions?", sdk.Raw(`[...{
+				{sdk.Optional("matchExpressions"), sdk.Raw(`[...{
 	key:      string
 	operator: *"In" | "NotIn" | "Exists" | "DoesNotExist"
 	values?: [...string]

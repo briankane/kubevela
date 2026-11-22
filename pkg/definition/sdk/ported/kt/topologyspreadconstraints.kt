@@ -19,10 +19,10 @@ fun topologyspreadconstraints(): String = defineTrait(
 			)),
 		)),
 		"#LabelSelector" to obj(
-			"matchLabels?" to cue("""{
+			optional("matchLabels") to cue("""{
 	[string]: string
 }"""),
-			"matchExpressions?" to cue("""[...{
+			optional("matchExpressions") to cue("""[...{
 	key:      string
 	operator: *"In" | "NotIn" | "Exists" | "DoesNotExist"
 	values?: [...string]

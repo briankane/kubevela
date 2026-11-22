@@ -287,3 +287,15 @@ const (
 	LabelAppComponentRevision = "app.oam.dev/revision"
 	LabelAppNamespace         = "app.oam.dev/namespace"
 )
+
+// Optional and Required mark the field name optional or required.
+func Optional(name string) string { return name + "?" }
+func Required(name string) string { return name + "!" }
+
+// Usage, PatchKey, PatchStrategy and Sensitive are a field's markers, the
+// value of its Doc key; Markers joins several.
+func Usage(text string) string         { return "+usage=" + text }
+func PatchKey(key string) string       { return "+patchKey=" + key }
+func PatchStrategy(s string) string    { return "+patchStrategy=" + s }
+func Sensitive() string                { return "+sensitive" }
+func Markers(markers ...string) string { return strings.Join(markers, "\n") }

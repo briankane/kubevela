@@ -23,29 +23,29 @@ fun initContainer(): String = defineTrait(
 			)),
 		)),
 		"#SecretKeyRef" to obj(
-			Doc("name") to "+usage=The name of the secret in the pod's namespace to select from",
+			Doc("name") to usage("The name of the secret in the pod's namespace to select from"),
 			"name" to stringType,
-			Doc("key") to "+usage=The key of the secret to select from. Must be a valid secret key",
+			Doc("key") to usage("The key of the secret to select from. Must be a valid secret key"),
 			"key" to stringType,
 		),
 		"#ConfigMapKeyRef" to obj(
-			Doc("name") to "+usage=The name of the config map in the pod's namespace to select from",
+			Doc("name") to usage("The name of the config map in the pod's namespace to select from"),
 			"name" to stringType,
-			Doc("key") to "+usage=The key of the config map to select from. Must be a valid secret key",
+			Doc("key") to usage("The key of the config map to select from. Must be a valid secret key"),
 			"key" to stringType,
 		),
 		// One environment variable; open, so a trait can add sources of its own.
 		Let("EnvVar") to obj(
-			Doc("name") to "+usage=Environment variable name",
+			Doc("name") to usage("Environment variable name"),
 			"name" to stringType,
-			Doc("value?") to "+usage=The value of the environment variable",
-			"value?" to stringType,
-			Doc("valueFrom?") to "+usage=Specifies a source the value of this var should come from",
-			"valueFrom?" to obj(
-				Doc("secretKeyRef?") to "+usage=Selects a key of a secret in the pod's namespace",
-				"secretKeyRef?" to cue("#SecretKeyRef"),
-				Doc("configMapKeyRef?") to "+usage=Selects a key of a config map in the pod's namespace",
-				"configMapKeyRef?" to cue("#ConfigMapKeyRef"),
+			Doc(optional("value")) to usage("The value of the environment variable"),
+			optional("value") to stringType,
+			Doc(optional("valueFrom")) to usage("Specifies a source the value of this var should come from"),
+			optional("valueFrom") to obj(
+				Doc(optional("secretKeyRef")) to usage("Selects a key of a secret in the pod's namespace"),
+				optional("secretKeyRef") to cue("#SecretKeyRef"),
+				Doc(optional("configMapKeyRef")) to usage("Selects a key of a config map in the pod's namespace"),
+				optional("configMapKeyRef") to cue("#ConfigMapKeyRef"),
 			),
 		),
 		// A trait adding a container of its own to the pod, called a #kind container.
@@ -96,7 +96,7 @@ fun initContainer(): String = defineTrait(
 		Let("mount") to cue("\"\\(params.mountName.value)\""),
 		"#container" to obj(
 			"imagePullPolicy" to p("imagePullPolicy"),
-			Doc("volumeMounts") to "+patchKey=name",
+			Doc("volumeMounts") to patchKey("name"),
 			"volumeMounts" to cue("list.Concat([[{name: mount, mountPath: params.initMountPath.value}], params.extraVolumeMounts.value])"),
 		),
 	),
@@ -126,11 +126,11 @@ fun initContainer(): String = defineTrait(
 		"spec" to obj(
 			"template" to obj(
 				"spec" to obj(
-					Doc("containers") to "+patchKey=name",
+					Doc("containers") to patchKey("name"),
 					"containers" to arr(
 						obj(
 							"name" to ctx["name"],
-							Doc("volumeMounts") to "+patchKey=name",
+							Doc("volumeMounts") to patchKey("name"),
 							"volumeMounts" to arr(
 								obj(
 									"name" to mount,
@@ -139,11 +139,11 @@ fun initContainer(): String = defineTrait(
 							),
 						),
 					),
-					Doc("initContainers") to "+patchKey=name",
+					Doc("initContainers") to patchKey("name"),
 					"initContainers" to arr(
 						cue("#container"),
 					),
-					Doc("volumes") to "+patchKey=name",
+					Doc("volumes") to patchKey("name"),
 					"volumes" to arr(
 						obj(
 							"name" to mount,

@@ -33,11 +33,11 @@ fun module(): String = defineComponent(
 ][0]"""),
 		)),
 		"#Placement" to obj(
-			"clusters?" to listType(stringType),
-			"clusterLabelSelector?" to cue("""{
+			optional("clusters") to listType(stringType),
+			optional("clusterLabelSelector") to cue("""{
 	[string]: string
 }"""),
-			"allowEmpty?" to boolType,
+			optional("allowEmpty") to boolType,
 		),
 		// Registry is a component rendering an owned Application. What it renders can
 		// change while the properties stay the same (a new tag, or a tag re-pushed), so

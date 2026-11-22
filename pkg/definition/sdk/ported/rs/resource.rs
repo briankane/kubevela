@@ -33,26 +33,26 @@ pub fn resource() -> String {
 			Let("both") => obj! {
 				"resources" => obj! {
 					If(and(and(and(c.clone().is_set(), m.clone().is_set()), not(req.clone().is_set())), not(lim.clone().is_set()))) => obj! {
-						Doc("requests") => "+patchStrategy=retainKeys",
+						Doc("requests") => patch_strategy("retainKeys"),
 						"requests" => obj! {
 							"cpu" => c.clone(),
 							"memory" => m.clone(),
 						},
-						Doc("limits") => "+patchStrategy=retainKeys",
+						Doc("limits") => patch_strategy("retainKeys"),
 						"limits" => obj! {
 							"cpu" => c.clone(),
 							"memory" => m.clone(),
 						},
 					},
 					If(req.clone().is_set()) => obj! {
-						Doc("requests") => "+patchStrategy=retainKeys",
+						Doc("requests") => patch_strategy("retainKeys"),
 						"requests" => obj! {
 							"cpu" => req.get("cpu"),
 							"memory" => req.get("memory"),
 						},
 					},
 					If(lim.clone().is_set()) => obj! {
-						Doc("limits") => "+patchStrategy=retainKeys",
+						Doc("limits") => patch_strategy("retainKeys"),
 						"limits" => obj! {
 							"cpu" => lim.get("cpu"),
 							"memory" => lim.get("memory"),
@@ -68,11 +68,11 @@ pub fn resource() -> String {
 			// retainKeys on a scalar replaces it in place, where a plain patch would conflict.
 			Let("one") => obj! {
 				If(c.clone().is_set()) => obj! {
-					Doc("cpu") => "+patchStrategy=retainKeys",
+					Doc("cpu") => patch_strategy("retainKeys"),
 					"cpu" => c.clone(),
 				},
 				If(m.clone().is_set()) => obj! {
-					Doc("memory") => "+patchStrategy=retainKeys",
+					Doc("memory") => patch_strategy("retainKeys"),
 					"memory" => m.clone(),
 				},
 			},
@@ -109,7 +109,7 @@ pub fn resource() -> String {
 				"spec" => obj! {
 					"template" => obj! {
 						"spec" => obj! {
-							Doc("containers") => "+patchKey=name",
+							Doc("containers") => patch_key("name"),
 							"containers" => arr![
 								content.clone(),
 							],
@@ -123,7 +123,7 @@ pub fn resource() -> String {
 						"spec" => obj! {
 							"template" => obj! {
 								"spec" => obj! {
-									Doc("containers") => "+patchKey=name",
+									Doc("containers") => patch_key("name"),
 									"containers" => arr![
 										content.clone(),
 									],

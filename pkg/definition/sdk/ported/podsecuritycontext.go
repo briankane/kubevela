@@ -40,8 +40,8 @@ func Podsecuritycontext() ([]byte, error) {
 			})},
 			{"#SecurityProfile", sdk.Obj{
 				{"type", sdk.EnumType("RuntimeDefault", "Unconfined", "Localhost")},
-				{sdk.Doc("localhostProfile?"), "+usage:  localhostProfile is required when type is 'Localhost'"},
-				{"localhostProfile?", sdk.StringType},
+				{sdk.Doc(sdk.Optional("localhostProfile")), sdk.Usage("localhostProfile is required when type is 'Localhost'")},
+				{sdk.Optional("localhostProfile"), sdk.StringType},
 			}},
 		},
 		With:        []any{sdk.Raw("PodTrait")},

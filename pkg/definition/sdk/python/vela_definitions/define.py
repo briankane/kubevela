@@ -205,3 +205,38 @@ LABEL_APP_NAME = "app.oam.dev/name"
 LABEL_APP_COMPONENT = "app.oam.dev/component"
 LABEL_APP_COMPONENT_REVISION = "app.oam.dev/revision"
 LABEL_APP_NAMESPACE = "app.oam.dev/namespace"
+
+
+def optional(name: str) -> str:
+    """The field name, marked optional."""
+    return name + "?"
+
+
+def required(name: str) -> str:
+    """The field name, marked required."""
+    return name + "!"
+
+
+def usage(text: str) -> str:
+    """A field's usage marker, the value of its Doc key."""
+    return "+usage=" + text
+
+
+def patch_key(key: str) -> str:
+    """A field's patch key marker."""
+    return "+patchKey=" + key
+
+
+def patch_strategy(s: str) -> str:
+    """A field's patch strategy marker."""
+    return "+patchStrategy=" + s
+
+
+def sensitive() -> str:
+    """A field's sensitive marker."""
+    return "+sensitive"
+
+
+def markers(*ms: str) -> str:
+    """Several markers for one field."""
+    return "\n".join(ms)

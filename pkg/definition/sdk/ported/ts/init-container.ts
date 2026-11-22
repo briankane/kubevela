@@ -1,5 +1,5 @@
 // init-container, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, listType, local, ne, not, or, paramRefs, rawParam, stringType, t, traitSchema } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, listType, local, ne, not, optional, or, paramRefs, patchKey, rawParam, stringType, t, traitSchema, usage } from "../../ts/typed";
 import { defineTrait } from "../../ts/roles";
 
 const p = paramRefs();
@@ -23,29 +23,29 @@ console.log(defineTrait({
 			]),
 		}),
 		"#SecretKeyRef": {
-			[Doc("name")]: "+usage=The name of the secret in the pod's namespace to select from",
+			[Doc("name")]: usage("The name of the secret in the pod's namespace to select from"),
 			name: stringType,
-			[Doc("key")]: "+usage=The key of the secret to select from. Must be a valid secret key",
+			[Doc("key")]: usage("The key of the secret to select from. Must be a valid secret key"),
 			key: stringType,
 		},
 		"#ConfigMapKeyRef": {
-			[Doc("name")]: "+usage=The name of the config map in the pod's namespace to select from",
+			[Doc("name")]: usage("The name of the config map in the pod's namespace to select from"),
 			name: stringType,
-			[Doc("key")]: "+usage=The key of the config map to select from. Must be a valid secret key",
+			[Doc("key")]: usage("The key of the config map to select from. Must be a valid secret key"),
 			key: stringType,
 		},
 		// One environment variable; open, so a trait can add sources of its own.
 		[Let("EnvVar")]: {
-			[Doc("name")]: "+usage=Environment variable name",
+			[Doc("name")]: usage("Environment variable name"),
 			name: stringType,
-			[Doc("value?")]: "+usage=The value of the environment variable",
-			"value?": stringType,
-			[Doc("valueFrom?")]: "+usage=Specifies a source the value of this var should come from",
-			"valueFrom?": {
-				[Doc("secretKeyRef?")]: "+usage=Selects a key of a secret in the pod's namespace",
-				"secretKeyRef?": cue("#SecretKeyRef"),
-				[Doc("configMapKeyRef?")]: "+usage=Selects a key of a config map in the pod's namespace",
-				"configMapKeyRef?": cue("#ConfigMapKeyRef"),
+			[Doc(optional("value"))]: usage("The value of the environment variable"),
+			[optional("value")]: stringType,
+			[Doc(optional("valueFrom"))]: usage("Specifies a source the value of this var should come from"),
+			[optional("valueFrom")]: {
+				[Doc(optional("secretKeyRef"))]: usage("Selects a key of a secret in the pod's namespace"),
+				[optional("secretKeyRef")]: cue("#SecretKeyRef"),
+				[Doc(optional("configMapKeyRef"))]: usage("Selects a key of a config map in the pod's namespace"),
+				[optional("configMapKeyRef")]: cue("#ConfigMapKeyRef"),
 			},
 		},
 		// A trait adding a container of its own to the pod, called a #kind container.
@@ -96,7 +96,7 @@ console.log(defineTrait({
 		[Let("mount")]: cue("\"\\(params.mountName.value)\""),
 		"#container": {
 			imagePullPolicy: p.imagePullPolicy,
-			[Doc("volumeMounts")]: "+patchKey=name",
+			[Doc("volumeMounts")]: patchKey("name"),
 			volumeMounts: cue("list.Concat([[{name: mount, mountPath: params.initMountPath.value}], params.extraVolumeMounts.value])"),
 		},
 	},
@@ -126,11 +126,11 @@ console.log(defineTrait({
 		spec: {
 			template: {
 				spec: {
-					[Doc("containers")]: "+patchKey=name",
+					[Doc("containers")]: patchKey("name"),
 					containers: [
 						{
 							name: ctx.name,
-							[Doc("volumeMounts")]: "+patchKey=name",
+							[Doc("volumeMounts")]: patchKey("name"),
 							volumeMounts: [
 								{
 									name: mount,
@@ -139,11 +139,11 @@ console.log(defineTrait({
 							],
 						},
 					],
-					[Doc("initContainers")]: "+patchKey=name",
+					[Doc("initContainers")]: patchKey("name"),
 					initContainers: [
 						cue("#container"),
 					],
-					[Doc("volumes")]: "+patchKey=name",
+					[Doc("volumes")]: patchKey("name"),
 					volumes: [
 						{
 							name: mount,

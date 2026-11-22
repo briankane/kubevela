@@ -1,7 +1,7 @@
 """lifecycle, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
 from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, each, eq,
-                                     int_type, list_type, ne, not_, or_, param_refs, raw_param, string_type,
+                                     int_type, list_type, ne, not_, optional, or_, param_refs, raw_param, string_type,
                                      trait_schema)
 from vela_definitions.roles import define_trait
 
@@ -24,22 +24,22 @@ print(define_trait(
 		}),
 		"#Port": all_of(int_type, cue("\u003e=1"), cue("\u003c=65535")),
 		"#LifeCycleHandler": {
-			"exec?": {
+			optional("exec"): {
 				"command": list_type(string_type),
 			},
-			"httpGet?": {
-				"path?": string_type,
+			optional("httpGet"): {
+				optional("path"): string_type,
 				"port": cue("#Port"),
-				"host?": string_type,
+				optional("host"): string_type,
 				"scheme": cue("*\"HTTP\" | \"HTTPS\""),
-				"httpHeaders?": cue(r'''[...{
+				optional("httpHeaders"): cue(r'''[...{
 	name:  string
 	value: string
 }]'''),
 			},
-			"tcpSocket?": {
+			optional("tcpSocket"): {
 				"port": cue("#Port"),
-				"host?": string_type,
+				optional("host"): string_type,
 			},
 		},
 	},

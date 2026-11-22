@@ -53,7 +53,7 @@ func Hostalias() ([]byte, error) {
 			{"spec", sdk.Obj{
 				{"template", sdk.Obj{
 					{"spec", sdk.Obj{
-						{sdk.Doc("hostAliases"), "+patchStrategy=replace"},
+						{sdk.Doc("hostAliases"), sdk.PatchStrategy("replace")},
 						{"hostAliases", sdk.Raw(`list.Concat([
 	[for e in existing {
 		// a pod's alias may have no hostnames

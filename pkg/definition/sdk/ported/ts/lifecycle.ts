@@ -1,5 +1,5 @@
 // lifecycle, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, intType, Let, listType, ne, not, or, paramRefs, rawParam, stringType, t, traitSchema } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, intType, Let, listType, ne, not, optional, or, paramRefs, rawParam, stringType, t, traitSchema } from "../../ts/typed";
 import { defineTrait } from "../../ts/roles";
 
 const p = paramRefs();
@@ -21,22 +21,22 @@ console.log(defineTrait({
 		}),
 		"#Port": all(intType, cue("\u003e=1"), cue("\u003c=65535")),
 		"#LifeCycleHandler": {
-			"exec?": {
+			[optional("exec")]: {
 				command: listType(stringType),
 			},
-			"httpGet?": {
-				"path?": stringType,
+			[optional("httpGet")]: {
+				[optional("path")]: stringType,
 				port: cue("#Port"),
-				"host?": stringType,
+				[optional("host")]: stringType,
 				scheme: cue("*\"HTTP\" | \"HTTPS\""),
-				"httpHeaders?": cue(String.raw`[...{
+				[optional("httpHeaders")]: cue(String.raw`[...{
 	name:  string
 	value: string
 }]`),
 			},
-			"tcpSocket?": {
+			[optional("tcpSocket")]: {
 				port: cue("#Port"),
-				"host?": stringType,
+				[optional("host")]: stringType,
 			},
 		},
 	},

@@ -407,3 +407,14 @@ export const labelAppName = "app.oam.dev/name";
 export const labelAppComponent = "app.oam.dev/component";
 export const labelAppComponentRevision = "app.oam.dev/revision";
 export const labelAppNamespace = "app.oam.dev/namespace";
+
+/** optional and required mark the field name optional or required. */
+export function optional(name: string): string { return name + "?"; }
+export function required(name: string): string { return name + "!"; }
+
+/** usage, patchKey, patchStrategy and sensitive are a field's markers, the value of its Doc key; markers joins several. */
+export function usage(text: string): string { return "+usage=" + text; }
+export function patchKey(key: string): string { return "+patchKey=" + key; }
+export function patchStrategy(s: string): string { return "+patchStrategy=" + s; }
+export function sensitive(): string { return "+sensitive"; }
+export function markers(...ms: string[]): string { return ms.join("\n"); }

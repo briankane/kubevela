@@ -15,9 +15,9 @@ pub fn notification() -> String {
 		helpers: Some(obj! {
 			// #SecretRef names a key of a Secret in the step's namespace.
 			"#SecretRef" => obj! {
-				Doc("name") => "+usage=name is the name of the secret",
+				Doc("name") => usage("name is the name of the secret"),
 				"name" => string_type(),
-				Doc("key") => "+usage=key is the key in the secret",
+				Doc("key") => usage("key is the key in the secret"),
 				"key" => string_type(),
 			},
 			// #Duration is a Go duration string, which the http provider bounds when the step runs.
@@ -82,19 +82,19 @@ pub fn notification() -> String {
 			Let("slackText") => obj! {
 				"type" => string_type(),
 				"text" => string_type(),
-				"emoji?" => bool_type(),
-				"verbatim?" => bool_type(),
+				optional("emoji") => bool_type(),
+				optional("verbatim") => bool_type(),
 			},
 			Let("slackOption") => obj! {
 				"text" => slackText.clone(),
 				"value" => string_type(),
-				"description?" => slackText.clone(),
-				"url?" => string_type(),
+				optional("description") => slackText.clone(),
+				optional("url") => string_type(),
 			},
 			Let("slackBlock") => obj! {
 				"type" => string_type(),
-				"block_id?" => string_type(),
-				"elements?" => cue(r#"[...{
+				optional("block_id") => string_type(),
+				optional("elements") => cue(r#"[...{
 	type:       string
 	action_id?: string
 	url?:       string

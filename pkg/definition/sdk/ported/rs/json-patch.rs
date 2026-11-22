@@ -6,7 +6,7 @@ pub fn json_patch() -> String {
 	TraitDefinition {
 		name: "json-patch",
 		more: obj! {
-			Doc("patch") => "+patchStrategy=jsonPatch",
+			Doc("patch") => patch_strategy("jsonPatch"),
 		},
 		description: "Patch the output following Json Patch strategy, following RFC 6902.".into(),
 		labels: obj! {

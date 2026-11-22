@@ -1,8 +1,8 @@
 """vela-app, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
 from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, bool_type, call, context, cue, decl,
-                                     each, eq, list_type, local, ne, not_, or_, param_refs, raw_param, source_schema,
-                                     string_type)
+                                     each, eq, list_type, local, ne, not_, optional, or_, param_refs, raw_param,
+                                     source_schema, string_type)
 from vela_definitions.roles import define_source
 from vela_definitions.kinds import application
 from vela_definitions.source import KubeGet, KubeGetParams
@@ -46,8 +46,8 @@ print(define_source(
 		"namespace": string_type,
 		"phase": string_type,
 		"healthy": bool_type,
-		"revision?": string_type,
-		"workflow?": {
+		optional("revision"): string_type,
+		optional("workflow"): {
 			"mode": string_type,
 			"phase": string_type,
 			"suspend": bool_type,

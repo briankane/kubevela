@@ -19,8 +19,8 @@ pub fn podsecuritycontext() -> String {
 			}),
 			"#SecurityProfile" => obj! {
 				"type" => enum_type!("RuntimeDefault", "Unconfined", "Localhost"),
-				Doc("localhostProfile?") => "+usage:  localhostProfile is required when type is 'Localhost'",
-				"localhostProfile?" => string_type(),
+				Doc(optional("localhostProfile")) => usage("localhostProfile is required when type is 'Localhost'"),
+				optional("localhostProfile") => string_type(),
 			},
 		}.into_value()),
 		with: vec![cue("PodTrait").into_value()],

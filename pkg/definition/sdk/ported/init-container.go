@@ -42,29 +42,29 @@ func InitContainer() ([]byte, error) {
 				})},
 			})},
 			{"#SecretKeyRef", sdk.Obj{
-				{sdk.Doc("name"), "+usage=The name of the secret in the pod's namespace to select from"},
+				{sdk.Doc("name"), sdk.Usage("The name of the secret in the pod's namespace to select from")},
 				{"name", sdk.StringType},
-				{sdk.Doc("key"), "+usage=The key of the secret to select from. Must be a valid secret key"},
+				{sdk.Doc("key"), sdk.Usage("The key of the secret to select from. Must be a valid secret key")},
 				{"key", sdk.StringType},
 			}},
 			{"#ConfigMapKeyRef", sdk.Obj{
-				{sdk.Doc("name"), "+usage=The name of the config map in the pod's namespace to select from"},
+				{sdk.Doc("name"), sdk.Usage("The name of the config map in the pod's namespace to select from")},
 				{"name", sdk.StringType},
-				{sdk.Doc("key"), "+usage=The key of the config map to select from. Must be a valid secret key"},
+				{sdk.Doc("key"), sdk.Usage("The key of the config map to select from. Must be a valid secret key")},
 				{"key", sdk.StringType},
 			}},
 			// One environment variable; open, so a trait can add sources of its own.
 			{sdk.Let("EnvVar"), sdk.Obj{
-				{sdk.Doc("name"), "+usage=Environment variable name"},
+				{sdk.Doc("name"), sdk.Usage("Environment variable name")},
 				{"name", sdk.StringType},
-				{sdk.Doc("value?"), "+usage=The value of the environment variable"},
-				{"value?", sdk.StringType},
-				{sdk.Doc("valueFrom?"), "+usage=Specifies a source the value of this var should come from"},
-				{"valueFrom?", sdk.Obj{
-					{sdk.Doc("secretKeyRef?"), "+usage=Selects a key of a secret in the pod's namespace"},
-					{"secretKeyRef?", sdk.Raw("#SecretKeyRef")},
-					{sdk.Doc("configMapKeyRef?"), "+usage=Selects a key of a config map in the pod's namespace"},
-					{"configMapKeyRef?", sdk.Raw("#ConfigMapKeyRef")},
+				{sdk.Doc(sdk.Optional("value")), sdk.Usage("The value of the environment variable")},
+				{sdk.Optional("value"), sdk.StringType},
+				{sdk.Doc(sdk.Optional("valueFrom")), sdk.Usage("Specifies a source the value of this var should come from")},
+				{sdk.Optional("valueFrom"), sdk.Obj{
+					{sdk.Doc(sdk.Optional("secretKeyRef")), sdk.Usage("Selects a key of a secret in the pod's namespace")},
+					{sdk.Optional("secretKeyRef"), sdk.Raw("#SecretKeyRef")},
+					{sdk.Doc(sdk.Optional("configMapKeyRef")), sdk.Usage("Selects a key of a config map in the pod's namespace")},
+					{sdk.Optional("configMapKeyRef"), sdk.Raw("#ConfigMapKeyRef")},
 				}},
 			}},
 			// A trait adding a container of its own to the pod, called a #kind container.
@@ -115,7 +115,7 @@ func InitContainer() ([]byte, error) {
 			{sdk.Let("mount"), sdk.Raw("\"\\(params.mountName.value)\"")},
 			{"#container", sdk.Obj{
 				{"imagePullPolicy", sdk.P("imagePullPolicy")},
-				{sdk.Doc("volumeMounts"), "+patchKey=name"},
+				{sdk.Doc("volumeMounts"), sdk.PatchKey("name")},
 				{"volumeMounts", sdk.Raw("list.Concat([[{name: mount, mountPath: params.initMountPath.value}], params.extraVolumeMounts.value])")},
 			}},
 		},
@@ -145,11 +145,11 @@ func InitContainer() ([]byte, error) {
 			{"spec", sdk.Obj{
 				{"template", sdk.Obj{
 					{"spec", sdk.Obj{
-						{sdk.Doc("containers"), "+patchKey=name"},
+						{sdk.Doc("containers"), sdk.PatchKey("name")},
 						{"containers", sdk.Arr{
 							sdk.Obj{
 								{"name", ctx.Get("name")},
-								{sdk.Doc("volumeMounts"), "+patchKey=name"},
+								{sdk.Doc("volumeMounts"), sdk.PatchKey("name")},
 								{"volumeMounts", sdk.Arr{
 									sdk.Obj{
 										{"name", mount},
@@ -158,11 +158,11 @@ func InitContainer() ([]byte, error) {
 								}},
 							},
 						}},
-						{sdk.Doc("initContainers"), "+patchKey=name"},
+						{sdk.Doc("initContainers"), sdk.PatchKey("name")},
 						{"initContainers", sdk.Arr{
 							sdk.Raw("#container"),
 						}},
-						{sdk.Doc("volumes"), "+patchKey=name"},
+						{sdk.Doc("volumes"), sdk.PatchKey("name")},
 						{"volumes", sdk.Arr{
 							sdk.Obj{
 								{"name", mount},

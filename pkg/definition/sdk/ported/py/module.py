@@ -1,8 +1,8 @@
 """module, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
 from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, bool_type, call, component_schema,
-                                     context, cue, decl, each, eq, list_type, local, ne, not_, or_, or_else, param_refs,
-                                     raw_param, status_schema, string_type)
+                                     context, cue, decl, each, eq, list_type, local, ne, not_, optional, or_, or_else,
+                                     param_refs, raw_param, status_schema, string_type)
 from vela_definitions.roles import define_component
 
 p = param_refs()
@@ -36,11 +36,11 @@ print(define_component(
 ][0]'''),
 		}),
 		"#Placement": {
-			"clusters?": list_type(string_type),
-			"clusterLabelSelector?": cue(r'''{
+			optional("clusters"): list_type(string_type),
+			optional("clusterLabelSelector"): cue(r'''{
 	[string]: string
 }'''),
-			"allowEmpty?": bool_type,
+			optional("allowEmpty"): bool_type,
 		},
 		# Registry is a component rendering an owned Application. What it renders can
 		# change while the properties stay the same (a new tag, or a tag re-pushed), so

@@ -1,5 +1,5 @@
 // service-account, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, Doc, each, enumType, eq, For, If, Let, listType, local, ne, not, or, paramRefs, rawParam, stringType, t } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, Doc, each, enumType, eq, For, If, Let, listType, local, ne, not, optional, or, paramRefs, patchStrategy, rawParam, stringType, t, usage } from "../../ts/typed";
 import { defineTrait } from "../../ts/roles";
 import { serviceAccount } from "../../ts/kinds";
 
@@ -16,17 +16,17 @@ console.log(defineTrait({
 	helpers: {
 		// What one RBAC rule allows.
 		"#Privileges": {
-			[Doc("verbs")]: "+usage=Specify the verbs to be allowed for the resource",
+			[Doc("verbs")]: usage("Specify the verbs to be allowed for the resource"),
 			verbs: listType(stringType),
-			[Doc("apiGroups?")]: "+usage=Specify the apiGroups of the resource",
-			"apiGroups?": listType(stringType),
-			[Doc("resources?")]: "+usage=Specify the resources to be allowed",
-			"resources?": listType(stringType),
-			[Doc("resourceNames?")]: "+usage=Specify the resourceNames to be allowed",
-			"resourceNames?": listType(stringType),
-			[Doc("nonResourceURLs?")]: "+usage=Specify the resource url to be allowed",
-			"nonResourceURLs?": listType(stringType),
-			[Doc("scope")]: "+usage=Specify the scope of the privileges, default to be namespace scope",
+			[Doc(optional("apiGroups"))]: usage("Specify the apiGroups of the resource"),
+			[optional("apiGroups")]: listType(stringType),
+			[Doc(optional("resources"))]: usage("Specify the resources to be allowed"),
+			[optional("resources")]: listType(stringType),
+			[Doc(optional("resourceNames"))]: usage("Specify the resourceNames to be allowed"),
+			[optional("resourceNames")]: listType(stringType),
+			[Doc(optional("nonResourceURLs"))]: usage("Specify the resource url to be allowed"),
+			[optional("nonResourceURLs")]: listType(stringType),
+			[Doc("scope")]: usage("Specify the scope of the privileges, default to be namespace scope"),
 			scope: cue("*\"namespace\" | \"cluster\""),
 		},
 		// A Role or ClusterRole granting the privileges given.
@@ -84,7 +84,7 @@ console.log(defineTrait({
 		},
 	},
 	more: {
-		[Doc("patch")]: "+patchStrategy=retainKeys",
+		[Doc("patch")]: patchStrategy("retainKeys"),
 		[Let("account")]: p.name,
 		[Let("clusterName")]: cue("\"\\(context.namespace):\\(account)\""),
 		[Let("granted")]: cue("*params.privileges.value | []"),

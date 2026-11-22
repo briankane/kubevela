@@ -1,7 +1,7 @@
 """override, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
 from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, each, eq,
-                                     ne, not_, or_, param_refs, raw_param, string_type)
+                                     ne, not_, optional, or_, param_refs, raw_param, string_type, usage)
 from vela_definitions.roles import define_policy
 
 p = param_refs()
@@ -11,14 +11,14 @@ print(define_policy(
 	"override",
 	helpers={
 		"#PatchParams": {
-			Doc("name?"): "+usage=Specify the name of the patch component, if empty, all components will be merged",
-			"name?": string_type,
-			Doc("type?"): "+usage=Specify the type of the patch component.",
-			"type?": string_type,
-			Doc("properties?"): "+usage=Specify the properties to override.",
-			"properties?": cue("{...}"),
-			Doc("traits?"): "+usage=Specify the traits to override.",
-			"traits?": cue(r'''[...{
+			Doc(optional("name")): usage("Specify the name of the patch component, if empty, all components will be merged"),
+			optional("name"): string_type,
+			Doc(optional("type")): usage("Specify the type of the patch component."),
+			optional("type"): string_type,
+			Doc(optional("properties")): usage("Specify the properties to override."),
+			optional("properties"): cue("{...}"),
+			Doc(optional("traits")): usage("Specify the traits to override."),
+			optional("traits"): cue(r'''[...{
 	// +usage=Specify the type of the trait to be patched.
 	type: string
 	// +usage=Specify the properties to override.

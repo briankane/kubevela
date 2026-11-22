@@ -31,26 +31,26 @@ func Affinity() ([]byte, error) {
 		Imports: []string{"list", "strings"},
 		Helpers: sdk.Obj{
 			{"#LabelSelector", sdk.Obj{
-				{"matchLabels?", sdk.Raw(`{
+				{sdk.Optional("matchLabels"), sdk.Raw(`{
 	[string]: string
 }`)},
-				{"matchExpressions?", sdk.Raw(`[...{
+				{sdk.Optional("matchExpressions"), sdk.Raw(`[...{
 	key:      string
 	operator: *"In" | "NotIn" | "Exists" | "DoesNotExist"
 	values?: [...string]
 }]`)},
 			}},
 			{"#PodAffinityTerm", sdk.Obj{
-				{"labelSelector?", sdk.Raw("#LabelSelector")},
-				{"namespace?", sdk.StringType},
-				{"namespaces?", sdk.ListType(sdk.StringType)},
+				{sdk.Optional("labelSelector"), sdk.Raw("#LabelSelector")},
+				{sdk.Optional("namespace"), sdk.StringType},
+				{sdk.Optional("namespaces"), sdk.ListType(sdk.StringType)},
 				{"topologyKey", sdk.StringType},
-				{"namespaceSelector?", sdk.Raw("#LabelSelector")},
+				{sdk.Optional("namespaceSelector"), sdk.Raw("#LabelSelector")},
 			}},
 			// Pod affinity or anti-affinity rules, as the trait takes them.
 			{"#PodAffinityRules", sdk.Obj{
-				{"required?", sdk.Raw("[...#PodAffinityTerm]")},
-				{"preferred?", sdk.Raw(`[...{
+				{sdk.Optional("required"), sdk.Raw("[...#PodAffinityTerm]")},
+				{sdk.Optional("preferred"), sdk.Raw(`[...{
 	weight:          int & >=1 & <=100
 	podAffinityTerm: #PodAffinityTerm
 }]`)},
@@ -58,17 +58,17 @@ func Affinity() ([]byte, error) {
 			{"#NodeSelectorReq", sdk.Obj{
 				{"key", sdk.StringType},
 				{"operator", sdk.Raw("*\"In\" | \"NotIn\" | \"Exists\" | \"DoesNotExist\" | \"Gt\" | \"Lt\"")},
-				{"values?", sdk.ListType(sdk.StringType)},
+				{sdk.Optional("values"), sdk.ListType(sdk.StringType)},
 			}},
 			{"#NodeSelectorTerm", sdk.Obj{
-				{"matchExpressions?", sdk.Raw("[...#NodeSelectorReq]")},
-				{"matchFields?", sdk.Raw("[...#NodeSelectorReq]")},
+				{sdk.Optional("matchExpressions"), sdk.Raw("[...#NodeSelectorReq]")},
+				{sdk.Optional("matchFields"), sdk.Raw("[...#NodeSelectorReq]")},
 			}},
 			// Named type so SDK gen-api emits AffinityRules, not Affinity (which would clash with the Affinity() constructor).
 			{"#AffinityRules", sdk.Obj{
-				{"nodeAffinity?", sdk.Raw("{...}")},
-				{"podAffinity?", sdk.Raw("{...}")},
-				{"podAntiAffinity?", sdk.Raw("{...}")},
+				{sdk.Optional("nodeAffinity"), sdk.Raw("{...}")},
+				{sdk.Optional("podAffinity"), sdk.Raw("{...}")},
+				{sdk.Optional("podAntiAffinity"), sdk.Raw("{...}")},
 			}},
 			// Namespace helpers are k8s-objects named *-ns / *-namespace (addon
 			// convention). A webservice named backend-ns is not skipped. raw is skipped.
@@ -240,8 +240,8 @@ func Affinity() ([]byte, error) {
 	},
 ]`)},
 			}},
-			{sdk.Doc("patch"), "+patchStrategy=jsonMergePatch"},
-			{sdk.Doc("patchOutputs"), "+patchStrategy=jsonMergePatch"},
+			{sdk.Doc("patch"), sdk.PatchStrategy("jsonMergePatch")},
+			{sdk.Doc("patchOutputs"), sdk.PatchStrategy("jsonMergePatch")},
 		},
 		Description: "Universal pod scheduling trait (nodeSelector, affinity, tolerations, …). Patches workloads with spec.template, helmchart chart resources, and when the component output is an Application (type: addon / type: module) upserts itself onto that Application's components and overlays auxiliary controller Deployments. Trait fields overlay any values already present.",
 		Labels: sdk.Obj{

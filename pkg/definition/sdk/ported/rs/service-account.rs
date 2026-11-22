@@ -13,17 +13,17 @@ pub fn service_account() -> String {
 		helpers: Some(obj! {
 			// What one RBAC rule allows.
 			"#Privileges" => obj! {
-				Doc("verbs") => "+usage=Specify the verbs to be allowed for the resource",
+				Doc("verbs") => usage("Specify the verbs to be allowed for the resource"),
 				"verbs" => list_type(string_type()),
-				Doc("apiGroups?") => "+usage=Specify the apiGroups of the resource",
-				"apiGroups?" => list_type(string_type()),
-				Doc("resources?") => "+usage=Specify the resources to be allowed",
-				"resources?" => list_type(string_type()),
-				Doc("resourceNames?") => "+usage=Specify the resourceNames to be allowed",
-				"resourceNames?" => list_type(string_type()),
-				Doc("nonResourceURLs?") => "+usage=Specify the resource url to be allowed",
-				"nonResourceURLs?" => list_type(string_type()),
-				Doc("scope") => "+usage=Specify the scope of the privileges, default to be namespace scope",
+				Doc(optional("apiGroups")) => usage("Specify the apiGroups of the resource"),
+				optional("apiGroups") => list_type(string_type()),
+				Doc(optional("resources")) => usage("Specify the resources to be allowed"),
+				optional("resources") => list_type(string_type()),
+				Doc(optional("resourceNames")) => usage("Specify the resourceNames to be allowed"),
+				optional("resourceNames") => list_type(string_type()),
+				Doc(optional("nonResourceURLs")) => usage("Specify the resource url to be allowed"),
+				optional("nonResourceURLs") => list_type(string_type()),
+				Doc("scope") => usage("Specify the scope of the privileges, default to be namespace scope"),
 				"scope" => cue("*\"namespace\" | \"cluster\""),
 			},
 			// A Role or ClusterRole granting the privileges given.
@@ -81,7 +81,7 @@ pub fn service_account() -> String {
 			},
 		}.into_value()),
 		more: obj! {
-			Doc("patch") => "+patchStrategy=retainKeys",
+			Doc("patch") => patch_strategy("retainKeys"),
 			Let("account") => p("name"),
 			Let("clusterName") => cue("\"\\(context.namespace):\\(account)\""),
 			Let("granted") => cue("*params.privileges.value | []"),

@@ -1,5 +1,5 @@
 // k8s-update-strategy, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, intType, Let, local, ne, not, or, paramRefs, rawParam, stringType, t } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, intType, Let, local, ne, not, or, paramRefs, patchStrategy, rawParam, stringType, t } from "../../ts/typed";
 import { defineTrait } from "../../ts/roles";
 
 const p = paramRefs();
@@ -46,7 +46,7 @@ console.log(defineTrait({
 	patch: {
 		spec: {
 			[If(and(eq(target, "Deployment"), ne(s.type, "OnDelete")))]: {
-				[Doc("strategy")]: "+patchStrategy=retainKeys",
+				[Doc("strategy")]: patchStrategy("retainKeys"),
 				strategy: {
 					type: s.type,
 					[If(eq(s.type, "RollingUpdate"))]: {
@@ -58,7 +58,7 @@ console.log(defineTrait({
 				},
 			},
 			[If(and(eq(target, "StatefulSet"), ne(s.type, "Recreate")))]: {
-				[Doc("updateStrategy")]: "+patchStrategy=retainKeys",
+				[Doc("updateStrategy")]: patchStrategy("retainKeys"),
 				updateStrategy: {
 					type: s.type,
 					[If(eq(s.type, "RollingUpdate"))]: {
@@ -69,7 +69,7 @@ console.log(defineTrait({
 				},
 			},
 			[If(and(eq(target, "DaemonSet"), ne(s.type, "Recreate")))]: {
-				[Doc("updateStrategy")]: "+patchStrategy=retainKeys",
+				[Doc("updateStrategy")]: patchStrategy("retainKeys"),
 				updateStrategy: {
 					type: s.type,
 					[If(eq(s.type, "RollingUpdate"))]: {

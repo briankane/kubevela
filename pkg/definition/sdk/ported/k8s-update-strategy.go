@@ -65,7 +65,7 @@ func K8sUpdateStrategy() ([]byte, error) {
 		Patch: sdk.Obj{
 			{"spec", sdk.Obj{
 				{sdk.If(sdk.And(sdk.Eq(target, "Deployment"), sdk.Ne(s.Get("type"), "OnDelete"))), sdk.Obj{
-					{sdk.Doc("strategy"), "+patchStrategy=retainKeys"},
+					{sdk.Doc("strategy"), sdk.PatchStrategy("retainKeys")},
 					{"strategy", sdk.Obj{
 						{"type", s.Get("type")},
 						{sdk.If(sdk.Eq(s.Get("type"), "RollingUpdate")), sdk.Obj{
@@ -77,7 +77,7 @@ func K8sUpdateStrategy() ([]byte, error) {
 					}},
 				}},
 				{sdk.If(sdk.And(sdk.Eq(target, "StatefulSet"), sdk.Ne(s.Get("type"), "Recreate"))), sdk.Obj{
-					{sdk.Doc("updateStrategy"), "+patchStrategy=retainKeys"},
+					{sdk.Doc("updateStrategy"), sdk.PatchStrategy("retainKeys")},
 					{"updateStrategy", sdk.Obj{
 						{"type", s.Get("type")},
 						{sdk.If(sdk.Eq(s.Get("type"), "RollingUpdate")), sdk.Obj{
@@ -88,7 +88,7 @@ func K8sUpdateStrategy() ([]byte, error) {
 					}},
 				}},
 				{sdk.If(sdk.And(sdk.Eq(target, "DaemonSet"), sdk.Ne(s.Get("type"), "Recreate"))), sdk.Obj{
-					{sdk.Doc("updateStrategy"), "+patchStrategy=retainKeys"},
+					{sdk.Doc("updateStrategy"), sdk.PatchStrategy("retainKeys")},
 					{"updateStrategy", sdk.Obj{
 						{"type", s.Get("type")},
 						{sdk.If(sdk.Eq(s.Get("type"), "RollingUpdate")), sdk.Obj{

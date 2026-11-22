@@ -31,11 +31,11 @@ pub fn module() -> String {
 ][0]"#),
 			}),
 			"#Placement" => obj! {
-				"clusters?" => list_type(string_type()),
-				"clusterLabelSelector?" => cue(r#"{
+				optional("clusters") => list_type(string_type()),
+				optional("clusterLabelSelector") => cue(r#"{
 	[string]: string
 }"#),
-				"allowEmpty?" => bool_type(),
+				optional("allowEmpty") => bool_type(),
 			},
 			// Registry is a component rendering an owned Application. What it renders can
 			// change while the properties stay the same (a new tag, or a tag re-pushed), so

@@ -35,26 +35,26 @@ fun resource(): String = defineTrait(
 		Let("both") to obj(
 			"resources" to obj(
 				If(and(and(and(c.isSet(), m.isSet()), not(req.isSet())), not(lim.isSet()))) to obj(
-					Doc("requests") to "+patchStrategy=retainKeys",
+					Doc("requests") to patchStrategy("retainKeys"),
 					"requests" to obj(
 						"cpu" to c,
 						"memory" to m,
 					),
-					Doc("limits") to "+patchStrategy=retainKeys",
+					Doc("limits") to patchStrategy("retainKeys"),
 					"limits" to obj(
 						"cpu" to c,
 						"memory" to m,
 					),
 				),
 				If(req.isSet()) to obj(
-					Doc("requests") to "+patchStrategy=retainKeys",
+					Doc("requests") to patchStrategy("retainKeys"),
 					"requests" to obj(
 						"cpu" to req["cpu"],
 						"memory" to req["memory"],
 					),
 				),
 				If(lim.isSet()) to obj(
-					Doc("limits") to "+patchStrategy=retainKeys",
+					Doc("limits") to patchStrategy("retainKeys"),
 					"limits" to obj(
 						"cpu" to lim["cpu"],
 						"memory" to lim["memory"],
@@ -70,11 +70,11 @@ fun resource(): String = defineTrait(
 		// retainKeys on a scalar replaces it in place, where a plain patch would conflict.
 		Let("one") to obj(
 			If(c.isSet()) to obj(
-				Doc("cpu") to "+patchStrategy=retainKeys",
+				Doc("cpu") to patchStrategy("retainKeys"),
 				"cpu" to c,
 			),
 			If(m.isSet()) to obj(
-				Doc("memory") to "+patchStrategy=retainKeys",
+				Doc("memory") to patchStrategy("retainKeys"),
 				"memory" to m,
 			),
 		),
@@ -111,7 +111,7 @@ fun resource(): String = defineTrait(
 			"spec" to obj(
 				"template" to obj(
 					"spec" to obj(
-						Doc("containers") to "+patchKey=name",
+						Doc("containers") to patchKey("name"),
 						"containers" to arr(
 							content,
 						),
@@ -125,7 +125,7 @@ fun resource(): String = defineTrait(
 					"spec" to obj(
 						"template" to obj(
 							"spec" to obj(
-								Doc("containers") to "+patchKey=name",
+								Doc("containers") to patchKey("name"),
 								"containers" to arr(
 									content,
 								),

@@ -1,7 +1,8 @@
 """resource, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
 from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, each, eq,
-                                     list_type, local, ne, not_, or_, param_refs, raw_param, string_type, trait_schema)
+                                     list_type, local, ne, not_, or_, param_refs, patch_key, patch_strategy, raw_param,
+                                     string_type, trait_schema)
 from vela_definitions.roles import define_trait
 
 p = param_refs()
@@ -37,26 +38,26 @@ print(define_trait(
 		Let("both"): {
 			"resources": {
 				If(and_(and_(and_(c.is_set(), m.is_set()), not_(req.is_set())), not_(lim.is_set()))): {
-					Doc("requests"): "+patchStrategy=retainKeys",
+					Doc("requests"): patch_strategy("retainKeys"),
 					"requests": {
 						"cpu": c,
 						"memory": m,
 					},
-					Doc("limits"): "+patchStrategy=retainKeys",
+					Doc("limits"): patch_strategy("retainKeys"),
 					"limits": {
 						"cpu": c,
 						"memory": m,
 					},
 				},
 				If(req.is_set()): {
-					Doc("requests"): "+patchStrategy=retainKeys",
+					Doc("requests"): patch_strategy("retainKeys"),
 					"requests": {
 						"cpu": req.cpu,
 						"memory": req.memory,
 					},
 				},
 				If(lim.is_set()): {
-					Doc("limits"): "+patchStrategy=retainKeys",
+					Doc("limits"): patch_strategy("retainKeys"),
 					"limits": {
 						"cpu": lim.cpu,
 						"memory": lim.memory,
@@ -72,11 +73,11 @@ print(define_trait(
 		# retainKeys on a scalar replaces it in place, where a plain patch would conflict.
 		Let("one"): {
 			If(c.is_set()): {
-				Doc("cpu"): "+patchStrategy=retainKeys",
+				Doc("cpu"): patch_strategy("retainKeys"),
 				"cpu": c,
 			},
 			If(m.is_set()): {
-				Doc("memory"): "+patchStrategy=retainKeys",
+				Doc("memory"): patch_strategy("retainKeys"),
 				"memory": m,
 			},
 		},
@@ -113,7 +114,7 @@ print(define_trait(
 			"spec": {
 				"template": {
 					"spec": {
-						Doc("containers"): "+patchKey=name",
+						Doc("containers"): patch_key("name"),
 						"containers": [
 							content,
 						],
@@ -127,7 +128,7 @@ print(define_trait(
 					"spec": {
 						"template": {
 							"spec": {
-								Doc("containers"): "+patchKey=name",
+								Doc("containers"): patch_key("name"),
 								"containers": [
 									content,
 								],

@@ -63,8 +63,8 @@ func VelaApp() ([]byte, error) {
 			{"namespace", sdk.StringType},
 			{"phase", sdk.StringType},
 			{"healthy", sdk.BoolType},
-			{"revision?", sdk.StringType},
-			{"workflow?", sdk.Obj{
+			{sdk.Optional("revision"), sdk.StringType},
+			{sdk.Optional("workflow"), sdk.Obj{
 				{"mode", sdk.StringType},
 				{"phase", sdk.StringType},
 				{"suspend", sdk.BoolType},

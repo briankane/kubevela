@@ -50,11 +50,11 @@ func ServiceBinding() ([]byte, error) {
 			{"spec", sdk.Obj{
 				{"template", sdk.Obj{
 					{"spec", sdk.Obj{
-						{sdk.Doc("containers"), "+patchKey=name"},
+						{sdk.Doc("containers"), sdk.PatchKey("name")},
 						{"containers", sdk.Arr{
 							sdk.Obj{
 								{"name", ctx.Get("name")},
-								{sdk.Doc("env"), "+patchKey=name"},
+								{sdk.Doc("env"), sdk.PatchKey("name")},
 								{"env", sdk.Arr{
 									sdk.Each(sdk.For("envName, v", sdk.P("envMappings")), sdk.Obj{
 										{"name", envName},

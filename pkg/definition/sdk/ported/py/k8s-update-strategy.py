@@ -1,7 +1,7 @@
 """k8s-update-strategy, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
 from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, each, eq,
-                                     int_type, local, ne, not_, or_, param_refs, raw_param, string_type)
+                                     int_type, local, ne, not_, or_, param_refs, patch_strategy, raw_param, string_type)
 from vela_definitions.roles import define_trait
 
 p = param_refs()
@@ -48,7 +48,7 @@ print(define_trait(
 	patch={
 		"spec": {
 			If(and_(eq(target, "Deployment"), ne(s.type, "OnDelete"))): {
-				Doc("strategy"): "+patchStrategy=retainKeys",
+				Doc("strategy"): patch_strategy("retainKeys"),
 				"strategy": {
 					"type": s.type,
 					If(eq(s.type, "RollingUpdate")): {
@@ -60,7 +60,7 @@ print(define_trait(
 				},
 			},
 			If(and_(eq(target, "StatefulSet"), ne(s.type, "Recreate"))): {
-				Doc("updateStrategy"): "+patchStrategy=retainKeys",
+				Doc("updateStrategy"): patch_strategy("retainKeys"),
 				"updateStrategy": {
 					"type": s.type,
 					If(eq(s.type, "RollingUpdate")): {
@@ -71,7 +71,7 @@ print(define_trait(
 				},
 			},
 			If(and_(eq(target, "DaemonSet"), ne(s.type, "Recreate"))): {
-				Doc("updateStrategy"): "+patchStrategy=retainKeys",
+				Doc("updateStrategy"): patch_strategy("retainKeys"),
 				"updateStrategy": {
 					"type": s.type,
 					If(eq(s.type, "RollingUpdate")): {

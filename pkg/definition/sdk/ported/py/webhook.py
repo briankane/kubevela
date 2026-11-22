@@ -1,7 +1,7 @@
 """webhook, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
 from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, each, eq,
-                                     local, ne, not_, or_, param_refs, parameter_schema, raw_param, string_type)
+                                     local, ne, not_, or_, param_refs, parameter_schema, raw_param, string_type, usage)
 from vela_definitions.roles import define_workflow_step
 from vela_definitions.kinds import application, secret
 from vela_definitions.providers import BuiltinFail, BuiltinFailParams, HttpHTTPDo, HttpHTTPDoParams, KubeRead, KubeReadParams, UtilConvertString, UtilConvertStringParams
@@ -16,9 +16,9 @@ print(define_workflow_step(
 	helpers={
 		# #SecretRef names a key of a Secret in the step's namespace.
 		"#SecretRef": {
-			Doc("name"): "+usage=name is the name of the secret",
+			Doc("name"): usage("name is the name of the secret"),
 			"name": string_type,
-			Doc("key"): "+usage=key is the key in the secret",
+			Doc("key"): usage("key is the key in the secret"),
 			"key": string_type,
 		},
 		# #Duration is a Go duration string, which the http provider bounds when the step runs.

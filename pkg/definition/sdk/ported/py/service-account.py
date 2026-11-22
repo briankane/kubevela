@@ -1,7 +1,8 @@
 """service-account, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
 from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, each,
-                                     enum_type, eq, list_type, local, ne, not_, or_, param_refs, raw_param, string_type)
+                                     enum_type, eq, list_type, local, ne, not_, optional, or_, param_refs,
+                                     patch_strategy, raw_param, string_type, usage)
 from vela_definitions.roles import define_trait
 from vela_definitions.kinds import service_account
 
@@ -18,17 +19,17 @@ print(define_trait(
 	helpers={
 		# What one RBAC rule allows.
 		"#Privileges": {
-			Doc("verbs"): "+usage=Specify the verbs to be allowed for the resource",
+			Doc("verbs"): usage("Specify the verbs to be allowed for the resource"),
 			"verbs": list_type(string_type),
-			Doc("apiGroups?"): "+usage=Specify the apiGroups of the resource",
-			"apiGroups?": list_type(string_type),
-			Doc("resources?"): "+usage=Specify the resources to be allowed",
-			"resources?": list_type(string_type),
-			Doc("resourceNames?"): "+usage=Specify the resourceNames to be allowed",
-			"resourceNames?": list_type(string_type),
-			Doc("nonResourceURLs?"): "+usage=Specify the resource url to be allowed",
-			"nonResourceURLs?": list_type(string_type),
-			Doc("scope"): "+usage=Specify the scope of the privileges, default to be namespace scope",
+			Doc(optional("apiGroups")): usage("Specify the apiGroups of the resource"),
+			optional("apiGroups"): list_type(string_type),
+			Doc(optional("resources")): usage("Specify the resources to be allowed"),
+			optional("resources"): list_type(string_type),
+			Doc(optional("resourceNames")): usage("Specify the resourceNames to be allowed"),
+			optional("resourceNames"): list_type(string_type),
+			Doc(optional("nonResourceURLs")): usage("Specify the resource url to be allowed"),
+			optional("nonResourceURLs"): list_type(string_type),
+			Doc("scope"): usage("Specify the scope of the privileges, default to be namespace scope"),
 			"scope": cue("*\"namespace\" | \"cluster\""),
 		},
 		# A Role or ClusterRole granting the privileges given.
@@ -86,7 +87,7 @@ print(define_trait(
 		},
 	},
 	more={
-		Doc("patch"): "+patchStrategy=retainKeys",
+		Doc("patch"): patch_strategy("retainKeys"),
 		Let("account"): p.name,
 		Let("clusterName"): cue("\"\\(context.namespace):\\(account)\""),
 		Let("granted"): cue("*params.privileges.value | []"),

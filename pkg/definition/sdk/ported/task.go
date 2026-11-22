@@ -31,36 +31,36 @@ func Task() ([]byte, error) {
 		Name: "task",
 		Helpers: sdk.Obj{
 			{"#HealthProbe", sdk.Obj{
-				{sdk.Doc("exec?"), "+usage=Instructions for assessing container health by executing a command. Either this attribute or the httpGet attribute or the tcpSocket attribute MUST be specified. This attribute is mutually exclusive with both the httpGet attribute and the tcpSocket attribute."},
-				{"exec?", sdk.Obj{
-					{sdk.Doc("command"), "+usage=A command to be executed inside the container to assess its health. Each space delimited token of the command is a separate array element. Commands exiting 0 are considered to be successful probes, whilst all other exit codes are considered failures."},
+				{sdk.Doc(sdk.Optional("exec")), sdk.Usage("Instructions for assessing container health by executing a command. Either this attribute or the httpGet attribute or the tcpSocket attribute MUST be specified. This attribute is mutually exclusive with both the httpGet attribute and the tcpSocket attribute.")},
+				{sdk.Optional("exec"), sdk.Obj{
+					{sdk.Doc("command"), sdk.Usage("A command to be executed inside the container to assess its health. Each space delimited token of the command is a separate array element. Commands exiting 0 are considered to be successful probes, whilst all other exit codes are considered failures.")},
 					{"command", sdk.ListType(sdk.StringType)},
 				}},
-				{sdk.Doc("httpGet?"), "+usage=Instructions for assessing container health by executing an HTTP GET request. Either this attribute or the exec attribute or the tcpSocket attribute MUST be specified. This attribute is mutually exclusive with both the exec attribute and the tcpSocket attribute."},
-				{"httpGet?", sdk.Obj{
-					{sdk.Doc("path"), "+usage=The endpoint, relative to the port, to which the HTTP GET request should be directed."},
+				{sdk.Doc(sdk.Optional("httpGet")), sdk.Usage("Instructions for assessing container health by executing an HTTP GET request. Either this attribute or the exec attribute or the tcpSocket attribute MUST be specified. This attribute is mutually exclusive with both the exec attribute and the tcpSocket attribute.")},
+				{sdk.Optional("httpGet"), sdk.Obj{
+					{sdk.Doc("path"), sdk.Usage("The endpoint, relative to the port, to which the HTTP GET request should be directed.")},
 					{"path", sdk.StringType},
-					{sdk.Doc("port"), "+usage=The TCP socket within the container to which the HTTP GET request should be directed."},
+					{sdk.Doc("port"), sdk.Usage("The TCP socket within the container to which the HTTP GET request should be directed.")},
 					{"port", sdk.IntType},
-					{"httpHeaders?", sdk.Raw(`[...{
+					{sdk.Optional("httpHeaders"), sdk.Raw(`[...{
 	name:  string
 	value: string
 }]`)},
 				}},
-				{sdk.Doc("tcpSocket?"), "+usage=Instructions for assessing container health by probing a TCP socket. Either this attribute or the exec attribute or the httpGet attribute MUST be specified. This attribute is mutually exclusive with both the exec attribute and the httpGet attribute."},
-				{"tcpSocket?", sdk.Obj{
-					{sdk.Doc("port"), "+usage=The TCP socket within the container that should be probed to assess container health."},
+				{sdk.Doc(sdk.Optional("tcpSocket")), sdk.Usage("Instructions for assessing container health by probing a TCP socket. Either this attribute or the exec attribute or the httpGet attribute MUST be specified. This attribute is mutually exclusive with both the exec attribute and the httpGet attribute.")},
+				{sdk.Optional("tcpSocket"), sdk.Obj{
+					{sdk.Doc("port"), sdk.Usage("The TCP socket within the container that should be probed to assess container health.")},
 					{"port", sdk.IntType},
 				}},
-				{sdk.Doc("initialDelaySeconds"), "+usage=Number of seconds after the container is started before the first probe is initiated."},
+				{sdk.Doc("initialDelaySeconds"), sdk.Usage("Number of seconds after the container is started before the first probe is initiated.")},
 				{"initialDelaySeconds", sdk.IntType.Default(0)},
-				{sdk.Doc("periodSeconds"), "+usage=How often, in seconds, to execute the probe."},
+				{sdk.Doc("periodSeconds"), sdk.Usage("How often, in seconds, to execute the probe.")},
 				{"periodSeconds", sdk.IntType.Default(10)},
-				{sdk.Doc("timeoutSeconds"), "+usage=Number of seconds after which the probe times out."},
+				{sdk.Doc("timeoutSeconds"), sdk.Usage("Number of seconds after which the probe times out.")},
 				{"timeoutSeconds", sdk.IntType.Default(1)},
-				{sdk.Doc("successThreshold"), "+usage=Minimum consecutive successes for the probe to be considered successful after having failed."},
+				{sdk.Doc("successThreshold"), sdk.Usage("Minimum consecutive successes for the probe to be considered successful after having failed.")},
 				{"successThreshold", sdk.IntType.Default(1)},
-				{sdk.Doc("failureThreshold"), "+usage=Number of consecutive failures required to determine the container is not alive (liveness probe) or not ready (readiness probe)."},
+				{sdk.Doc("failureThreshold"), sdk.Usage("Number of consecutive failures required to determine the container is not alive (liveness probe) or not ready (readiness probe).")},
 				{"failureThreshold", sdk.IntType.Default(3)},
 			}},
 		},

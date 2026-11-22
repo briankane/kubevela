@@ -1,5 +1,5 @@
 // sidecar, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, intType, Let, listType, local, ne, not, or, paramRefs, rawParam, stringType, t, traitSchema } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, intType, Let, listType, local, ne, not, optional, or, paramRefs, patchKey, rawParam, stringType, t, traitSchema, usage } from "../../ts/typed";
 import { defineTrait } from "../../ts/roles";
 
 const p = paramRefs();
@@ -22,29 +22,29 @@ console.log(defineTrait({
 			]),
 		}),
 		"#SecretKeyRef": {
-			[Doc("name")]: "+usage=The name of the secret in the pod's namespace to select from",
+			[Doc("name")]: usage("The name of the secret in the pod's namespace to select from"),
 			name: stringType,
-			[Doc("key")]: "+usage=The key of the secret to select from. Must be a valid secret key",
+			[Doc("key")]: usage("The key of the secret to select from. Must be a valid secret key"),
 			key: stringType,
 		},
 		"#ConfigMapKeyRef": {
-			[Doc("name")]: "+usage=The name of the config map in the pod's namespace to select from",
+			[Doc("name")]: usage("The name of the config map in the pod's namespace to select from"),
 			name: stringType,
-			[Doc("key")]: "+usage=The key of the config map to select from. Must be a valid secret key",
+			[Doc("key")]: usage("The key of the config map to select from. Must be a valid secret key"),
 			key: stringType,
 		},
 		// One environment variable; open, so a trait can add sources of its own.
 		[Let("EnvVar")]: {
-			[Doc("name")]: "+usage=Environment variable name",
+			[Doc("name")]: usage("Environment variable name"),
 			name: stringType,
-			[Doc("value?")]: "+usage=The value of the environment variable",
-			"value?": stringType,
-			[Doc("valueFrom?")]: "+usage=Specifies a source the value of this var should come from",
-			"valueFrom?": {
-				[Doc("secretKeyRef?")]: "+usage=Selects a key of a secret in the pod's namespace",
-				"secretKeyRef?": cue("#SecretKeyRef"),
-				[Doc("configMapKeyRef?")]: "+usage=Selects a key of a config map in the pod's namespace",
-				"configMapKeyRef?": cue("#ConfigMapKeyRef"),
+			[Doc(optional("value"))]: usage("The value of the environment variable"),
+			[optional("value")]: stringType,
+			[Doc(optional("valueFrom"))]: usage("Specifies a source the value of this var should come from"),
+			[optional("valueFrom")]: {
+				[Doc(optional("secretKeyRef"))]: usage("Selects a key of a secret in the pod's namespace"),
+				[optional("secretKeyRef")]: cue("#SecretKeyRef"),
+				[Doc(optional("configMapKeyRef"))]: usage("Selects a key of a config map in the pod's namespace"),
+				[optional("configMapKeyRef")]: cue("#ConfigMapKeyRef"),
 			},
 		},
 		// A trait adding a container of its own to the pod, called a #kind container.
@@ -87,36 +87,36 @@ console.log(defineTrait({
 			},
 		}),
 		"#HealthProbe": {
-			[Doc("exec?")]: "+usage=Instructions for assessing container health by executing a command. Either this attribute or the httpGet attribute or the tcpSocket attribute MUST be specified. This attribute is mutually exclusive with both the httpGet attribute and the tcpSocket attribute.",
-			"exec?": {
-				[Doc("command")]: "+usage=A command to be executed inside the container to assess its health. Each space delimited token of the command is a separate array element. Commands exiting 0 are considered to be successful probes, whilst all other exit codes are considered failures.",
+			[Doc(optional("exec"))]: usage("Instructions for assessing container health by executing a command. Either this attribute or the httpGet attribute or the tcpSocket attribute MUST be specified. This attribute is mutually exclusive with both the httpGet attribute and the tcpSocket attribute."),
+			[optional("exec")]: {
+				[Doc("command")]: usage("A command to be executed inside the container to assess its health. Each space delimited token of the command is a separate array element. Commands exiting 0 are considered to be successful probes, whilst all other exit codes are considered failures."),
 				command: listType(stringType),
 			},
-			[Doc("httpGet?")]: "+usage=Instructions for assessing container health by executing an HTTP GET request. Either this attribute or the exec attribute or the tcpSocket attribute MUST be specified. This attribute is mutually exclusive with both the exec attribute and the tcpSocket attribute.",
-			"httpGet?": {
-				[Doc("path")]: "+usage=The endpoint, relative to the port, to which the HTTP GET request should be directed.",
+			[Doc(optional("httpGet"))]: usage("Instructions for assessing container health by executing an HTTP GET request. Either this attribute or the exec attribute or the tcpSocket attribute MUST be specified. This attribute is mutually exclusive with both the exec attribute and the tcpSocket attribute."),
+			[optional("httpGet")]: {
+				[Doc("path")]: usage("The endpoint, relative to the port, to which the HTTP GET request should be directed."),
 				path: stringType,
-				[Doc("port")]: "+usage=The TCP socket within the container to which the HTTP GET request should be directed.",
+				[Doc("port")]: usage("The TCP socket within the container to which the HTTP GET request should be directed."),
 				port: intType,
-				"httpHeaders?": cue(String.raw`[...{
+				[optional("httpHeaders")]: cue(String.raw`[...{
 	name:  string
 	value: string
 }]`),
 			},
-			[Doc("tcpSocket?")]: "+usage=Instructions for assessing container health by probing a TCP socket. Either this attribute or the exec attribute or the httpGet attribute MUST be specified. This attribute is mutually exclusive with both the exec attribute and the httpGet attribute.",
-			"tcpSocket?": {
-				[Doc("port")]: "+usage=The TCP socket within the container that should be probed to assess container health.",
+			[Doc(optional("tcpSocket"))]: usage("Instructions for assessing container health by probing a TCP socket. Either this attribute or the exec attribute or the httpGet attribute MUST be specified. This attribute is mutually exclusive with both the exec attribute and the httpGet attribute."),
+			[optional("tcpSocket")]: {
+				[Doc("port")]: usage("The TCP socket within the container that should be probed to assess container health."),
 				port: intType,
 			},
-			[Doc("initialDelaySeconds")]: "+usage=Number of seconds after the container is started before the first probe is initiated.",
+			[Doc("initialDelaySeconds")]: usage("Number of seconds after the container is started before the first probe is initiated."),
 			initialDelaySeconds: intType.default(0),
-			[Doc("periodSeconds")]: "+usage=How often, in seconds, to execute the probe.",
+			[Doc("periodSeconds")]: usage("How often, in seconds, to execute the probe."),
 			periodSeconds: intType.default(10),
-			[Doc("timeoutSeconds")]: "+usage=Number of seconds after which the probe times out.",
+			[Doc("timeoutSeconds")]: usage("Number of seconds after which the probe times out."),
 			timeoutSeconds: intType.default(1),
-			[Doc("successThreshold")]: "+usage=Minimum consecutive successes for the probe to be considered successful after having failed.",
+			[Doc("successThreshold")]: usage("Minimum consecutive successes for the probe to be considered successful after having failed."),
 			successThreshold: intType.default(1),
-			[Doc("failureThreshold")]: "+usage=Number of consecutive failures required to determine the container is not alive (liveness probe) or not ready (readiness probe).",
+			[Doc("failureThreshold")]: usage("Number of consecutive failures required to determine the container is not alive (liveness probe) or not ready (readiness probe)."),
 			failureThreshold: intType.default(3),
 		},
 	},
@@ -178,7 +178,7 @@ console.log(defineTrait({
 }]`).describe("Specify the ports of the sidecar container").optional(),
 	}),
 	patch: {
-		[Doc("spec")]: "+patchKey=name",
+		[Doc("spec")]: patchKey("name"),
 		spec: {
 			template: {
 				spec: {

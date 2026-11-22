@@ -18,10 +18,10 @@ pub fn topologyspreadconstraints() -> String {
 				]),
 			}),
 			"#LabelSelector" => obj! {
-				"matchLabels?" => cue(r#"{
+				optional("matchLabels") => cue(r#"{
 	[string]: string
 }"#),
-				"matchExpressions?" => cue(r#"[...{
+				optional("matchExpressions") => cue(r#"[...{
 	key:      string
 	operator: *"In" | "NotIn" | "Exists" | "DoesNotExist"
 	values?: [...string]

@@ -27,7 +27,7 @@ func Scaler() ([]byte, error) {
 	return sdk.TraitDefinition{
 		Name: "scaler",
 		More: sdk.Obj{
-			{sdk.Doc("patch"), "+patchStrategy=retainKeys"},
+			{sdk.Doc("patch"), sdk.PatchStrategy("retainKeys")},
 		},
 		Description:   "Manually scale K8s pod for your workload which follows the pod spec in path 'spec.template'.",
 		PodDisruptive: false,
