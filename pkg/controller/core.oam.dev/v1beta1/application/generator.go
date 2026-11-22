@@ -537,16 +537,10 @@ func (h *AppHandler) prepareWorkloadAndManifests(ctx context.Context,
 
 	// Add all traits to the workload if MultiStageComponentApply is disabled
 	if utilfeature.DefaultMutableFeatureGate.Enabled(features.MultiStageComponentApply) {
-		serviceHealthy := false
 		needPostDispatchOutputs := componentOutputsConsumed(comp, af.Components)
-		for _, svc := range h.services {
-			if svc.Name == comp.Name {
-				serviceHealthy = svc.WorkloadHealthy
-				if !serviceHealthy && svc.Healthy {
-					serviceHealthy = true
-				}
-				break
-			}
+		serviceHealthy, err := h.postDispatchReady(ctx, wl)
+		if err != nil {
+			return nil, nil, err
 		}
 		// not including PostDispatch type traits in the workload if the component service is not healthy
 		// because PostDispatch type traits might have references to fields that are only populated when the service is healthy
@@ -643,6 +637,27 @@ func renderComponentsAndTraits(manifest *types.ComponentManifest, appRev *v1beta
 	}
 	readyTraits = redirectTraitToLocalIfNeed(appRev, readyTraits)
 	return readyWorkload, readyTraits, nil
+}
+
+// postDispatchReady reports whether a component's workload is healthy enough for its
+// PostDispatch traits to render. A dispatched component goes by the last report of its own
+// Component on the cluster being rendered for, which stands until vela-agent reports on a
+// newer revision, so a render does not depend on which cluster this reconcile reached first.
+func (h *AppHandler) postDispatchReady(ctx context.Context, wl *appfile.Component) (bool, error) {
+	if h.dispatchesComponents() {
+		target := h.componentTarget(wl, multicluster.ClusterNameInContext(ctx), componentNamespaceFromContext(ctx), replicaKeyFromContext(ctx))
+		live, err := h.liveComponent(ctx, target)
+		if err != nil || live == nil || live.Status.Health == nil {
+			return false, err
+		}
+		return live.Status.Health.WorkloadHealthy || live.Status.Health.Healthy, nil
+	}
+	for _, svc := range h.services {
+		if svc.Name == wl.Name {
+			return svc.WorkloadHealthy || svc.Healthy, nil
+		}
+	}
+	return false, nil
 }
 
 // componentOutputsConsumed returns true if any other component depends on outputs produced
