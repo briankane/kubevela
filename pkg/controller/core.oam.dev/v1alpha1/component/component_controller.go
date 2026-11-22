@@ -110,7 +110,10 @@ func (k RingKeys) SealingKeys(context.Context) (componentdispatch.SealingKeys, e
 // Reconciler reconciles Components addressed to Cluster.
 type Reconciler struct {
 	client.Client
-	Keys KeySource
+	// Reader reads payload Secrets past the cache, so this cluster caches no Secrets and a
+	// revision is checked against the payload written just before it. Unset, Client reads them.
+	Reader client.Reader
+	Keys   KeySource
 	// TrustNamespace holds the trust Secret. When set, a change to it re-checks every Component
 	// this cluster has not verified, so one refused for an unknown key goes ahead once the hub's
 	// push lands.
@@ -224,7 +227,12 @@ func (r *Reconciler) refused(ctx context.Context, comp *v1alpha1.Component, err 
 	}
 	r.Recorder.Event(comp, corev1.EventTypeWarning, ref.reason, ref.Error())
 	setCondition(comp, ConditionVerified, metav1.ConditionFalse, ref.reason, ref.Error())
-	return ctrl.Result{RequeueAfter: r.resync()}, r.Status().Update(ctx, comp)
+	after := r.resync()
+	if ref.reason == ReasonPayloadMismatch || ref.reason == ReasonPayloadMissing {
+		// The hub writes the payload, then the Component, and rewrites both until they agree.
+		after = r.healthRecheck()
+	}
+	return ctrl.Result{RequeueAfter: after}, r.Status().Update(ctx, comp)
 }
 
 // staleTracker reports a tracker under comp's name that an earlier Component of that name left,
@@ -287,8 +295,12 @@ func (r *Reconciler) payload(ctx context.Context, comp *v1alpha1.Component) ([]*
 	if comp.Spec.Payload == nil {
 		return nil, refuse(ReasonPayloadMissing, errors.New("component has no payload"))
 	}
+	var reader client.Reader = r.Client
+	if r.Reader != nil {
+		reader = r.Reader
+	}
 	secret := &corev1.Secret{}
-	if err := r.Get(ctx, client.ObjectKey{Namespace: comp.Namespace, Name: comp.Spec.Payload.SecretRef.Name}, secret); err != nil {
+	if err := reader.Get(ctx, client.ObjectKey{Namespace: comp.Namespace, Name: comp.Spec.Payload.SecretRef.Name}, secret); err != nil {
 		return nil, refuse(ReasonPayloadMissing, fmt.Errorf("reading payload secret %s: %w", comp.Spec.Payload.SecretRef.Name, err))
 	}
 	if comp.Spec.Payload.Format != componentdispatch.PayloadFormat {
@@ -436,6 +448,9 @@ func setCondition(comp *v1alpha1.Component, condType string, status metav1.Condi
 
 // SetupWithManager registers the reconciler.
 func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
+	if r.Reader == nil {
+		r.Reader = mgr.GetAPIReader()
+	}
 	if r.Recorder == nil {
 		r.Recorder = mgr.GetEventRecorderFor("vela-agent") //nolint:staticcheck // the application controller records with the same API
 	}

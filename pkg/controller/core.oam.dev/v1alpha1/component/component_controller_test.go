@@ -672,3 +672,48 @@ func TestReportsATrackerOfAnEarlierComponent(t *testing.T) {
 	require.True(t, kerrors.IsNotFound(err), "deleted despite the stale tracker")
 	require.NotEmpty(t, h.trackers("backend"), "the stale tracker is not this Component's to drop")
 }
+
+// staleSecrets is a cache that has not seen the latest write to any Secret yet.
+type staleSecrets struct {
+	client.Client
+	seen map[types.NamespacedName][]byte
+}
+
+func (s staleSecrets) Get(ctx context.Context, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
+	if err := s.Client.Get(ctx, key, obj, opts...); err != nil {
+		return err
+	}
+	if secret, ok := obj.(*corev1.Secret); ok {
+		if old, ok := s.seen[key]; ok {
+			secret.Data[componentdispatch.PayloadKey] = old
+		}
+	}
+	return nil
+}
+
+// A new revision is applied from the payload written just before it, however far behind the
+// cache is, and a payload that does not match yet is looked at again soon.
+func TestReadsThePayloadPastTheCache(t *testing.T) {
+	h := newHub(t)
+	h.dispatch(h.component("backend", 1, ready(h, "yes"), nil))
+	h.settle("backend")
+	first := &corev1.Secret{}
+	require.NoError(t, testClient.Get(context.Background(), types.NamespacedName{Namespace: h.ns, Name: "backend-payload"}, first))
+
+	h.reconc.Client = staleSecrets{Client: testClient, seen: map[types.NamespacedName][]byte{
+		{Namespace: h.ns, Name: "backend-payload"}: first.Data[componentdispatch.PayloadKey],
+	}}
+	h.reconc.Reader = testClient
+	h.dispatch(h.component("backend", 2, ready(h, "no"), nil))
+	h.settle("backend")
+	require.Equal(t, "no", h.configMap("settings").Data["ready"])
+
+	// A Component whose payload write has not landed is refused, and checked again well
+	// before the resync.
+	c, s := h.component("backend", 3, ready(h, "later"), nil)
+	s.Data = first.Data
+	h.dispatch(c, s)
+	res := h.reconcile("backend")
+	require.Equal(t, ReasonPayloadMismatch, h.condition("backend", ConditionVerified).Reason)
+	require.Less(t, res.RequeueAfter, h.reconc.resync())
+}
