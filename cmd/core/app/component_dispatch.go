@@ -41,10 +41,12 @@ func setupAgent(manager ctrl.Manager, coreOptions *options.CoreOptions) error {
 		klog.InfoS("Registering the Component admission webhook", "producers", producers.String())
 		componentwebhook.RegisterValidatingHandler(manager, producers)
 	}
+	namespace := resolveControllerNamespace(coreOptions.Server.LeaderElectionNamespace)
 	reconciler := &component.Reconciler{
-		Client:  manager.GetClient(),
-		Keys:    component.SecretKeySource{Reader: manager.GetAPIReader(), Namespace: resolveControllerNamespace(coreOptions.Server.LeaderElectionNamespace)},
-		Cluster: coreOptions.Agent.ClusterName,
+		Client:         manager.GetClient(),
+		Keys:           component.SecretKeySource{Reader: manager.GetAPIReader(), Namespace: namespace},
+		TrustNamespace: namespace,
+		Cluster:        coreOptions.Agent.ClusterName,
 	}
 	return reconciler.SetupWithManager(manager)
 }

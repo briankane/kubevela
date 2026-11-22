@@ -28,11 +28,16 @@ import (
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/fields"
 	"k8s.io/client-go/tools/record"
 	"k8s.io/klog/v2"
 	ctrl "sigs.k8s.io/controller-runtime"
+	ctrlcache "sigs.k8s.io/controller-runtime/pkg/cache"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
+	"sigs.k8s.io/controller-runtime/pkg/handler"
+	"sigs.k8s.io/controller-runtime/pkg/reconcile"
+	"sigs.k8s.io/controller-runtime/pkg/source"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
@@ -105,6 +110,10 @@ func (k RingKeys) SealingKeys(context.Context) (componentdispatch.SealingKeys, e
 type Reconciler struct {
 	client.Client
 	Keys KeySource
+	// TrustNamespace holds the trust Secret. When set, a change to it re-checks every Component
+	// this cluster has not verified, so one refused for an unknown key goes ahead once the hub's
+	// push lands.
+	TrustNamespace string
 	// Cluster is this cluster's name, as the hub addresses it.
 	Cluster  string
 	Recorder record.EventRecorder
@@ -404,8 +413,43 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 		r.Recorder = mgr.GetEventRecorderFor("vela-agent") //nolint:staticcheck // the application controller records with the same API
 	}
 	klog.InfoS("Setting up the Component controller", "cluster", r.Cluster)
-	return ctrl.NewControllerManagedBy(mgr).
+	b := ctrl.NewControllerManagedBy(mgr).
 		Named("component").
-		For(&v1alpha1.Component{}).
-		Complete(r)
+		For(&v1alpha1.Component{})
+	if r.TrustNamespace != "" {
+		// A cache of the trust Secret alone: the manager's would hold every Secret in the cluster.
+		trust, err := ctrlcache.New(mgr.GetConfig(), ctrlcache.Options{
+			Scheme: mgr.GetScheme(), Mapper: mgr.GetRESTMapper(), HTTPClient: mgr.GetHTTPClient(),
+			ByObject: map[client.Object]ctrlcache.ByObject{&corev1.Secret{}: {
+				Namespaces: map[string]ctrlcache.Config{r.TrustNamespace: {}},
+				Field:      fields.OneTermEqualSelector("metadata.name", componentdispatch.TrustSecret),
+			}},
+		})
+		if err != nil {
+			return err
+		}
+		if err := mgr.Add(trust); err != nil {
+			return err
+		}
+		b = b.WatchesRawSource(source.Kind(trust, &corev1.Secret{}, handler.TypedEnqueueRequestsFromMapFunc(r.unverified)))
+	}
+	return b.Complete(r)
+}
+
+// unverified is every Component on this cluster that is not verified, to check again when the
+// trust Secret changes.
+func (r *Reconciler) unverified(ctx context.Context, _ *corev1.Secret) []reconcile.Request {
+	list := &v1alpha1.ComponentList{}
+	if err := r.List(ctx, list); err != nil {
+		klog.ErrorS(err, "Listing Components to check again against the trusted keys")
+		return nil
+	}
+	var requests []reconcile.Request
+	for i := range list.Items {
+		if meta.IsStatusConditionTrue(list.Items[i].Status.Conditions, ConditionVerified) {
+			continue
+		}
+		requests = append(requests, reconcile.Request{NamespacedName: client.ObjectKeyFromObject(&list.Items[i])})
+	}
+	return requests
 }
