@@ -625,16 +625,19 @@ var _ = Describe("Component dispatch", func() {
 
 		ns := "component-handover"
 		Expect(k8sClient.Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: ns}})).Should(SatisfyAny(BeNil(), &util.AlreadyExistMatcher{}))
-		def := &v1beta1.ComponentDefinition{}
-		defJSON, err := yaml.YAMLToJSON([]byte(dispatchConfigDefinition))
-		Expect(err).NotTo(HaveOccurred())
-		Expect(json.Unmarshal(defJSON, def)).To(Succeed())
-		Expect(k8sClient.Create(ctx, def)).Should(SatisfyAny(BeNil(), &util.AlreadyExistMatcher{}))
+		for _, doc := range []string{dispatchConfigDefinition, dispatchPostDefinition} {
+			def := &unstructured.Unstructured{}
+			defJSON, err := yaml.YAMLToJSON([]byte(doc))
+			Expect(err).NotTo(HaveOccurred())
+			Expect(json.Unmarshal(defJSON, &def.Object)).To(Succeed())
+			Expect(k8sClient.Create(ctx, def)).Should(SatisfyAny(BeNil(), &util.AlreadyExistMatcher{}))
+		}
 
 		app := &v1beta1.Application{
 			ObjectMeta: metav1.ObjectMeta{Name: "shop", Namespace: ns},
 			Spec: v1beta1.ApplicationSpec{Components: []common.ApplicationComponent{
-				{Name: "web", Type: "dispatch-config", Properties: &runtime.RawExtension{Raw: []byte(`{"ready":"yes"}`)}}}},
+				{Name: "web", Type: "dispatch-config", Properties: &runtime.RawExtension{Raw: []byte(`{"ready":"yes"}`)},
+					Traits: []common.ApplicationTrait{{Type: "dispatch-post", Properties: &runtime.RawExtension{Raw: []byte(`{"text":"one"}`)}}}}}},
 		}
 		Expect(k8sClient.Create(ctx, app)).To(Succeed())
 		appKey := client.ObjectKeyFromObject(app)
@@ -655,6 +658,12 @@ var _ = Describe("Component dispatch", func() {
 			Expect(k8sClient.Get(ctx, cmKey, cm)).To(Succeed())
 			return cm
 		}
+		postKey := types.NamespacedName{Namespace: ns, Name: "web-post"}
+		post := func() *corev1.ConfigMap {
+			cm := &corev1.ConfigMap{}
+			Expect(k8sClient.Get(ctx, postKey, cm)).To(Succeed())
+			return cm
+		}
 		setDispatch := func(on bool) {
 			Eventually(func() error {
 				Expect(k8sClient.Get(ctx, appKey, app)).To(Succeed())
@@ -669,7 +678,13 @@ var _ = Describe("Component dispatch", func() {
 
 		Eventually(func() bool { reconcileAll(); return running() }, "15s", "100ms").Should(BeTrue())
 		uid := configMap().UID
+		Eventually(func() error { reconcileAll(); return k8sClient.Get(ctx, postKey, &corev1.ConfigMap{}) }, "15s", "100ms").Should(Succeed())
+		postUID := post().UID
 		Expect(configMap().Labels).To(HaveKeyWithValue(oam.LabelOwnerKind, v1beta1.ApplicationKind))
+		Expect(k8sClient.Get(ctx, appKey, app)).To(Succeed())
+		for _, c := range app.Status.Conditions {
+			Expect(c.Type).NotTo(Equal(handoverCondition), "an Application that has not changed mode reports no handover")
+		}
 		// web-extra stands for a resource the in-process render had and the dispatched one has not.
 		extra := &unstructured.Unstructured{}
 		extra.SetAPIVersion("v1")
@@ -699,6 +714,8 @@ var _ = Describe("Component dispatch", func() {
 		Eventually(func() bool { reconcileAll(); return running() }, "15s", "100ms").Should(BeTrue())
 		Expect(configMap().UID).To(Equal(uid))
 		Expect(configMap().Labels).To(HaveKeyWithValue(oam.LabelOwnerKind, v1alpha1.ComponentKind))
+		Expect(post().UID).To(Equal(postUID), "a PostDispatch trait's resource is handed over too")
+		Expect(post().Labels).To(HaveKeyWithValue(oam.LabelOwnerKind, v1alpha1.ComponentKind))
 		Expect(kerrors.IsNotFound(k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: "web-extra"}, &corev1.ConfigMap{}))).
 			To(BeTrue(), "what no Component carries is collected, as a resource no longer rendered")
 		Expect(app.Status.GetCondition(handoverCondition).Status).To(Equal(corev1.ConditionTrue))
@@ -720,6 +737,9 @@ var _ = Describe("Component dispatch", func() {
 		Expect(configMap().UID).To(Equal(uid))
 		Expect(configMap().Labels).To(HaveKeyWithValue(oam.LabelOwnerKind, v1beta1.ApplicationKind))
 		Expect(configMap().Data).To(HaveKeyWithValue("ready", "yes"))
+		Eventually(func() string { reconcileAll(); return post().Labels[oam.LabelOwnerKind] }, "15s", "100ms").
+			Should(Equal(v1beta1.ApplicationKind), "a PostDispatch trait's resource comes back too")
+		Expect(post().UID).To(Equal(postUID))
 		Expect(app.Status.GetCondition(handoverCondition).Status).To(Equal(corev1.ConditionTrue))
 	})
 

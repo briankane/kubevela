@@ -870,9 +870,13 @@ func (r *Reconciler) handoverAndStateKeep(logCtx monitorContext.Context, handler
 	}
 	r.stateKeep(logCtx, handler, app)
 
-	previous := app.Status.GetCondition(handoverCondition)
-	underway := previous.Type == handoverCondition && previous.Status != corev1.ConditionTrue
-	if underway {
+	var previous *condition.Condition
+	for i := range app.Status.Conditions {
+		if app.Status.Conditions[i].Type == handoverCondition {
+			previous = &app.Status.Conditions[i]
+		}
+	}
+	if previous != nil && previous.Status != corev1.ConditionTrue {
 		waits = append(waits, handler.tombstoneWaits...)
 	}
 	switch {
@@ -883,7 +887,7 @@ func (r *Reconciler) handoverAndStateKeep(logCtx monitorContext.Context, handler
 		}
 		app.Status.SetConditions(condition.Condition{Type: handoverCondition, Status: corev1.ConditionFalse,
 			Reason: "InProgress", Message: message, LastTransitionTime: metav1.Now()})
-	case previous.Type == handoverCondition:
+	case previous != nil:
 		app.Status.SetConditions(condition.Condition{Type: handoverCondition, Status: corev1.ConditionTrue,
 			Reason: "Complete", LastTransitionTime: metav1.Now()})
 	}

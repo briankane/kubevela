@@ -1108,8 +1108,8 @@ func (h *AppHandler) applyPostDispatchTraits(ctx monitorContext.Context, appPars
 			})
 		}
 
-		// Dispatch the traits
-		dispatchCtx := multicluster.ContextWithClusterName(ctx.GetContext(), svc.Cluster)
+		// Dispatch the traits, adopting any a Component of this component still controls.
+		dispatchCtx := contextWithAdoptFrom(multicluster.ContextWithClusterName(ctx.GetContext(), svc.Cluster), h.dispatchedFrom(comp.Name))
 		if err := h.Dispatch(dispatchCtx, h.Client, svc.Cluster, common.WorkflowResourceCreator, readyTraits...); err != nil {
 			errs = append(errs, errors.WithMessagef(err, "failed to dispatch PostDispatch traits for component %s", comp.Name))
 			continue
