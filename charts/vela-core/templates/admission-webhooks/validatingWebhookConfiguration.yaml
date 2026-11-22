@@ -126,6 +126,32 @@ webhooks:
         resources:
           - componentdefinitions
     timeoutSeconds: {{ .Values.admissionWebhookTimeout }}
+  {{- if .Values.featureGates.enableComponentDispatch }}
+  - clientConfig:
+      {{- include "kubevela.webhookCABundle" (dict "root" $ "hooks" $hooks "name" "validating.core.oam-dev.v1alpha1.components") | nindent 6 }}
+      service:
+        name: {{ template "kubevela.name" . }}-webhook
+        namespace: {{ .Release.Namespace }}
+        path: /validating-core-oam-dev-v1alpha1-components
+    {{- include "kubevela.webhookFailurePolicy" (dict "root" $ "hooks" $hooks "name" "validating.core.oam-dev.v1alpha1.components" "policy" "Fail") | nindent 4 }}
+    name: validating.core.oam-dev.v1alpha1.components
+    sideEffects: None
+    admissionReviewVersions:
+      - v1beta1
+      - v1
+    rules:
+      - apiGroups:
+          - core.oam.dev
+        apiVersions:
+          - v1alpha1
+        operations:
+          - CREATE
+          - UPDATE
+          - DELETE
+        resources:
+          - components
+    timeoutSeconds: {{ .Values.admissionWebhookTimeout }}
+  {{- end }}
   - clientConfig:
       {{- include "kubevela.webhookCABundle" (dict "root" $ "hooks" $hooks "name" "validating.core.oam-dev.v1beta1.policydefinitions") | nindent 6 }}
       service:

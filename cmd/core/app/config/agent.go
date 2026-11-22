@@ -31,6 +31,8 @@ type AgentConfig struct {
 	AgentOnly bool
 	// ClusterName is this cluster's name as the hub addresses it.
 	ClusterName string
+	// Producers may create, change and delete Components: usernames, and group:<name>.
+	Producers []string
 }
 
 // NewAgentConfig returns the defaults: the full controller, on the hub ("local").
@@ -44,6 +46,8 @@ func (c *AgentConfig) AddFlags(fs *pflag.FlagSet) {
 		"Run only vela-agent, which applies the Components a hub dispatches to this cluster. Needs the EnableComponentDispatch feature gate.")
 	fs.StringVar(&c.ClusterName, "agent-cluster-name", c.ClusterName,
 		"This cluster's name as the hub addresses it. vela-agent refuses Components addressed to any other cluster.")
+	fs.StringSliceVar(&c.Producers, "component-producers", c.Producers,
+		"Identities allowed to create, change the spec of, and delete Components: usernames (e.g. system:serviceaccount:vela-system:kubevela-vela-core) and group:<name> entries. On a cluster a hub pushes to, the identity the hub joined it with. With none, every such write is refused.")
 }
 
 // Validate checks the agent flags against the feature gate.

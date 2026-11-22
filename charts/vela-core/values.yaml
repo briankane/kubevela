@@ -685,9 +685,11 @@ authorization:
 
 ## @param agent.only Run vela-core as vela-agent alone, on a cluster a hub dispatches Components to. Needs featureGates.enableComponentDispatch
 ## @param agent.clusterName This cluster's name as the hub addresses it; vela-agent refuses Components addressed elsewhere
+## @param agent.producers Identities besides vela-core's own service account that may create, change and delete Components (usernames, or group:<name>); on a cluster a hub pushes to, the identity the hub joined it with
 agent:
   only: false
   clusterName: local
+  producers: []
 
 ## @param sharding.enabled When sharding enabled, the controller will run as master mode. Refer to https://github.com/kubevela/kubevela/blob/master/design/vela-core/sharding.md for details.
 ## @param sharding.schedulableShards The shards available for scheduling. If empty, dynamic discovery will be used.
