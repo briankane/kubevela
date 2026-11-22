@@ -5,9 +5,7 @@ use vela_definitions::*;
 pub fn expose() -> String {
 	let name = hidden("name");
 	let ip = local("ip");
-	let p_ = local("p");
 	let svc = local("svc");
-	let v = local("v");
 	TraitDefinition {
 		name: "expose",
 		description: "Expose port to enable web traffic for your component.".into(),
@@ -49,37 +47,41 @@ pub fn expose() -> String {
 						If(p("matchLabels").is_set()) => obj! {
 							"selector" => p("matchLabels"),
 						},
-						clauses!(If(p("port").is_set()), If(not(p("ports").is_set()))) => obj! {
-							"ports" => arr![
-								each(For("p", p("port")), obj! {
-									"name" => add("port-", strconv::format_int(p_.clone(), 10)),
-									"port" => p_.clone(),
-									"targetPort" => p_.clone(),
-								}),
-							],
+						If(p("port").is_set()) => obj! {
+							If(not(p("ports").is_set())) => obj! {
+								"ports" => arr![
+									list_for(p("port"), |p_| obj! {
+											"name" => add("port-", strconv::format_int(p_.clone(), 10)),
+											"port" => p_.clone(),
+											"targetPort" => p_.clone(),
+										}),
+								],
+							},
 						},
 						If(p("ports").is_set()) => obj! {
 							"ports" => arr![
-								each(For("v", p("ports")), obj! {
-									"port" => v.get("port"),
-									"targetPort" => v.get("port"),
-									If(v.get("name").is_set()) => obj! {
-										"name" => v.get("name"),
-									},
-									If(not(v.get("name").is_set())) => obj! {
-										name => add("port-", strconv::format_int(v.get("port"), 10)),
-										"name" => string_type().default(name.clone()),
-										If(ne(v.get("protocol"), "TCP")) => obj! {
-											"name" => add(add(name.clone(), "-"), strings::to_lower(v.get("protocol"))),
+								list_for(p("ports"), |v| obj! {
+										"port" => v.get("port"),
+										"targetPort" => v.get("port"),
+										If(v.get("name").is_set()) => obj! {
+											"name" => v.get("name"),
 										},
-									},
-									clauses!(If(v.get("nodePort").is_set()), If(eq(p("type"), "NodePort"))) => obj! {
-										"nodePort" => v.get("nodePort"),
-									},
-									If(v.get("protocol").is_set()) => obj! {
-										"protocol" => v.get("protocol"),
-									},
-								}),
+										If(not(v.get("name").is_set())) => obj! {
+											name => add("port-", strconv::format_int(v.get("port"), 10)),
+											"name" => string_type().default(name.clone()),
+											If(ne(v.get("protocol"), "TCP")) => obj! {
+												"name" => add(add(name.clone(), "-"), strings::to_lower(v.get("protocol"))),
+											},
+										},
+										If(v.get("nodePort").is_set()) => obj! {
+											If(eq(p("type"), "NodePort")) => obj! {
+												"nodePort" => v.get("nodePort"),
+											},
+										},
+										If(v.get("protocol").is_set()) => obj! {
+											"protocol" => v.get("protocol"),
+										},
+									}),
 							],
 						},
 						"type" => p("type"),
@@ -91,7 +93,7 @@ pub fn expose() -> String {
 			Let("svc") => ctx().get("outputs").get("service"),
 			Let("ip") => or_else(field!(at(svc.get("status").get("loadBalancer").get("ingress"), 0), "ip"), ""),
 			"healthy" => or(ne(svc.get("spec").get("type"), "LoadBalancer"), ne(ip.clone(), "")),
-			"message" => first_of!(each(If(eq(svc.get("spec").get("type"), "ClusterIP")), fmt!("ClusterIP: {}", svc.get("spec").get("clusterIP"))), each(If(and(eq(svc.get("spec").get("type"), "LoadBalancer"), ne(ip.clone(), ""))), fmt!("ExternalIP: {}", ip.clone())), each(If(eq(svc.get("spec").get("type"), "LoadBalancer")), "ExternalIP: Pending"), ""),
+			"message" => first_of!(only_if(eq(svc.get("spec").get("type"), "ClusterIP"), fmt!("ClusterIP: {}", svc.get("spec").get("clusterIP"))), only_if(and(eq(svc.get("spec").get("type"), "LoadBalancer"), ne(ip.clone(), "")), fmt!("ExternalIP: {}", ip.clone())), only_if(eq(svc.get("spec").get("type"), "LoadBalancer"), "ExternalIP: Pending"), ""),
 		}.into(),
 		..Default::default()
 	}

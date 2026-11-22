@@ -18,10 +18,6 @@ private val ns = hidden("ns")
 private val placed = hidden("placed")
 private val services = hidden("services")
 private val status = hidden("status")
-private val c = local("c")
-private val n = local("n")
-private val p_ = local("p")
-private val s = local("s")
 
 /** velaApp publishes vela-app. */
 fun velaApp(): String = defineSource(
@@ -42,7 +38,7 @@ fun velaApp(): String = defineSource(
 		// The cluster an Application's service entry is placed in, the hub reporting none.
 		clusterOf to obj(
 			service to anyType,
-			"out" to firstOf(each(If(ne(oneOf("").default(service["cluster"]), "")), oneOf("").default(service["cluster"])), "local"),
+			"out" to firstOf(onlyIf(ne(oneOf("").default(service["cluster"]), ""), oneOf("").default(service["cluster"])), "local"),
 		),
 		// A source reporting live status: kept for a minute, and never served stale.
 		Let("LiveStatus") to all(sourceSchema, obj(
@@ -94,36 +90,36 @@ fun velaApp(): String = defineSource(
 		status to oneOf(obj()).default(app["\$returns"]["status"]),
 		services to oneOf(arr()).default(status["services"]),
 		placed to arr(
-			each(For("s", services), obj(
-				"name" to s["name"],
-				"cluster" to field(all(clusterOf, obj(
-					service to s,
-				)), "out"),
-				"healthy" to s["healthy"],
-				"message" to oneOf("").default(s["message"]),
-				"namespace" to oneOf("").default(s["namespace"]),
-			)),
+			listFor(services, { s -> obj(
+					"name" to s["name"],
+					"cluster" to field(all(clusterOf, obj(
+						service to s,
+					)), "out"),
+					"healthy" to s["healthy"],
+					"message" to oneOf("").default(s["message"]),
+					"namespace" to oneOf("").default(s["namespace"]),
+				) }),
 		),
 		names to arr(
-			each(For("n", obj(
-				For("p", placed) to obj(
-					key(fmt("{}", p_["name"])) to p_["name"],
-				),
-			)), n),
+			listFor(obj(
+				embed() to objFor(placed, { p_ -> obj(
+						key(fmt("{}", p_["name"])) to p_["name"],
+					) }),
+			), { n -> n }),
 		),
 		clusters to arr(
-			each(For("c", obj(
-				For("p", placed) to obj(
-					key(fmt("{}", p_["cluster"])) to p_["cluster"],
-				),
-			)), c),
+			listFor(obj(
+				embed() to objFor(placed, { p_ -> obj(
+						key(fmt("{}", p_["cluster"])) to p_["cluster"],
+					) }),
+			), { c -> c }),
 		),
 		"output" to obj(
 			"name" to p("name"),
 			"namespace" to ns,
 			"phase" to oneOf("unknown").default(status["status"]),
 			"healthy" to and(gt(len(services), 0), eq(len(arr(
-				each(clauses(For("s", services), If(not(s["healthy"]))), s),
+				listFor(services, { s -> onlyIf(not(s["healthy"]), s) }),
 			)), 0)),
 			If(status["latestRevision"].isSet()) to obj(
 				"revision" to status["latestRevision"]["name"],
@@ -141,22 +137,22 @@ fun velaApp(): String = defineSource(
 			"components" to names,
 			"clusters" to clusters,
 			"services" to obj(
-				For("n", names) to obj(
-					key(fmt("{}", n)) to obj(
-						"healthy" to eq(len(arr(
-							each(clauses(For("p", placed), If(eq(p_["name"], n)), If(not(p_["healthy"]))), p_),
-						)), 0),
-						"clusters" to obj(
-							clauses(For("p", placed), If(eq(p_["name"], n))) to obj(
-								key(fmt("{}", p_["cluster"])) to obj(
-									"healthy" to p_["healthy"],
-									"message" to p_["message"],
-									"namespace" to p_["namespace"],
-								),
+				embed() to objFor(names, { n -> obj(
+						key(fmt("{}", n)) to obj(
+							"healthy" to eq(len(arr(
+								listFor(placed, { p_ -> onlyIf(eq(p_["name"], n), onlyIf(not(p_["healthy"]), p_)) }),
+							)), 0),
+							"clusters" to obj(
+								embed() to objFor(placed, { p_ -> onlyIf(eq(p_["name"], n), obj(
+										key(fmt("{}", p_["cluster"])) to obj(
+											"healthy" to p_["healthy"],
+											"message" to p_["message"],
+											"namespace" to p_["namespace"],
+										),
+									)) }),
 							),
 						),
-					),
-				),
+					) }),
 			),
 		),
 	),

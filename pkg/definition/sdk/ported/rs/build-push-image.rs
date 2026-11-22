@@ -6,7 +6,6 @@ use vela_definitions::providers::*;
 pub fn build_push_image() -> String {
 	let git = def("Git");
 	let address = local("address");
-	let arg = local("arg");
 	let build = local("build");
 	let creds = local("creds");
 	let pod_ = local("pod");
@@ -78,50 +77,54 @@ pub fn build_push_image() -> String {
 									fmt!("--context={}", url.get("value")),
 									fmt!("--destination={}", p("image")),
 									fmt!("--verbosity={}", p("verbosity")),
-									each(If(p("platform").is_set()), fmt!("--customPlatform={}", p("platform"))),
-									each(clauses!(If(p("buildArgs").is_set()), For("arg", p("buildArgs"))), fmt!("--build-arg={}", arg.clone())),
+									only_if(p("platform").is_set(), fmt!("--customPlatform={}", p("platform"))),
+									only_if(p("buildArgs").is_set(), list_for(p("buildArgs"), |arg| fmt!("--build-arg={}", arg.clone()))),
 								],
 								"image" => p("kanikoExecutor"),
 								"name" => "kaniko",
-								clauses!(If(creds.clone().is_set()), If(creds.get("image").is_set())) => obj! {
-									"volumeMounts" => arr![
-										obj! {
-											"mountPath" => "/kaniko/.docker/",
-											"name" => creds.get("image").get("name"),
-										},
-									],
-								},
-								clauses!(If(creds.clone().is_set()), If(creds.get("git").is_set())) => obj! {
-									"env" => arr![
-										obj! {
-											"name" => "GIT_TOKEN",
-											"valueFrom" => obj! {
-												"secretKeyRef" => obj! {
-													"key" => creds.get("git").get("key"),
-													"name" => creds.get("git").get("name"),
+								If(creds.clone().is_set()) => obj! {
+									If(creds.get("image").is_set()) => obj! {
+										"volumeMounts" => arr![
+											obj! {
+												"mountPath" => "/kaniko/.docker/",
+												"name" => creds.get("image").get("name"),
+											},
+										],
+									},
+									If(creds.get("git").is_set()) => obj! {
+										"env" => arr![
+											obj! {
+												"name" => "GIT_TOKEN",
+												"valueFrom" => obj! {
+													"secretKeyRef" => obj! {
+														"key" => creds.get("git").get("key"),
+														"name" => creds.get("git").get("name"),
+													},
 												},
 											},
-										},
-									],
+										],
+									},
 								},
 							},
 						],
-						clauses!(If(creds.clone().is_set()), If(creds.get("image").is_set())) => obj! {
-							"volumes" => arr![
-								obj! {
-									"name" => creds.get("image").get("name"),
-									"secret" => obj! {
-										"defaultMode" => 420,
-										"items" => arr![
-											obj! {
-												"key" => creds.get("image").get("key"),
-												"path" => "config.json",
-											},
-										],
-										"secretName" => creds.get("image").get("name"),
+						If(creds.clone().is_set()) => obj! {
+							If(creds.get("image").is_set()) => obj! {
+								"volumes" => arr![
+									obj! {
+										"name" => creds.get("image").get("name"),
+										"secret" => obj! {
+											"defaultMode" => 420,
+											"items" => arr![
+												obj! {
+													"key" => creds.get("image").get("key"),
+													"path" => "config.json",
+												},
+											],
+											"secretName" => creds.get("image").get("name"),
+										},
 									},
-								},
-							],
+								],
+							},
 						},
 						"restartPolicy" => "Never",
 					},

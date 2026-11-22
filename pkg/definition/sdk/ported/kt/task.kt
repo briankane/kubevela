@@ -9,7 +9,6 @@ private val failed = local("failed")
 private val st = local("st")
 private val succeeded = local("succeeded")
 private val type = local("type")
-private val v_ = local("v")
 
 /** task publishes task. */
 fun task(): String = defineComponent(
@@ -192,54 +191,54 @@ fun task(): String = defineComponent(
 								),
 								If(p("volumes").isSet()) to obj(
 									"volumeMounts" to arr(
-										each(For("v", p("volumes")), obj(
-											"mountPath" to v_["mountPath"],
-											"name" to v_["name"],
-										)),
+										listFor(p("volumes"), { v_ -> obj(
+												"mountPath" to v_["mountPath"],
+												"name" to v_["name"],
+											) }),
 									),
 								),
 							),
 						),
 						If(p("volumes").isSet()) to obj(
 							"volumes" to arr(
-								each(For("v", p("volumes")), obj(
-									"name" to v_["name"],
-									If(eq(v_["type"], "pvc")) to obj(
-										"persistentVolumeClaim" to obj(
-											"claimName" to v_["claimName"],
-										),
-									),
-									If(eq(v_["type"], "configMap")) to obj(
-										"configMap" to obj(
-											"defaultMode" to v_["defaultMode"],
-											"name" to v_["cmName"],
-											If(v_["items"].isSet()) to obj(
-												"items" to v_["items"],
+								listFor(p("volumes"), { v_ -> obj(
+										"name" to v_["name"],
+										If(eq(v_["type"], "pvc")) to obj(
+											"persistentVolumeClaim" to obj(
+												"claimName" to v_["claimName"],
 											),
 										),
-									),
-									If(eq(v_["type"], "secret")) to obj(
-										"secret" to obj(
-											"defaultMode" to v_["defaultMode"],
-											"secretName" to v_["secretName"],
-											If(v_["items"].isSet()) to obj(
-												"items" to v_["items"],
+										If(eq(v_["type"], "configMap")) to obj(
+											"configMap" to obj(
+												"defaultMode" to v_["defaultMode"],
+												"name" to v_["cmName"],
+												If(v_["items"].isSet()) to obj(
+													"items" to v_["items"],
+												),
 											),
 										),
-									),
-									If(eq(v_["type"], "emptyDir")) to obj(
-										"emptyDir" to obj(
-											"medium" to v_["medium"],
+										If(eq(v_["type"], "secret")) to obj(
+											"secret" to obj(
+												"defaultMode" to v_["defaultMode"],
+												"secretName" to v_["secretName"],
+												If(v_["items"].isSet()) to obj(
+													"items" to v_["items"],
+												),
+											),
 										),
-									),
-								)),
+										If(eq(v_["type"], "emptyDir")) to obj(
+											"emptyDir" to obj(
+												"medium" to v_["medium"],
+											),
+										),
+									) }),
 							),
 						),
 						If(p("imagePullSecrets").isSet()) to obj(
 							"imagePullSecrets" to arr(
-								each(For("v", p("imagePullSecrets")), obj(
-									"name" to v_,
-								)),
+								listFor(p("imagePullSecrets"), { v_ -> obj(
+										"name" to v_,
+									) }),
 							),
 						),
 					),

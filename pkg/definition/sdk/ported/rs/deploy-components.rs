@@ -7,11 +7,7 @@ pub fn deploy_components() -> String {
 	let deliveryStep = local("DeliveryStep");
 	let loadedNames = hidden("loadedNames");
 	let missingComponents = hidden("missingComponents");
-	let comp = local("comp");
 	let components = local("components");
-	let entry = local("entry");
-	let name = local("name");
-	let p_ = local("p");
 	let placements = local("placements");
 	WorkflowStepDefinition {
 		name: "deploy-components",
@@ -37,10 +33,10 @@ pub fn deploy_components() -> String {
 			"components" => OAM_LOAD_COMPONETS,
 			// Iterating (not an indexed lookup) avoids evaluating before "components" resolves.
 			loadedNames => arr![
-				each(For("name, _", components.get("$returns").get("value")), name.clone()),
+				list_for_kv(components.get("$returns").get("value"), |name, _| name.clone()),
 			],
 			missingComponents => arr![
-				each(clauses!(For("entry", p("components")), If(not(list::contains(loadedNames.clone(), entry.get("name"))))), entry.get("name")),
+				list_for(p("components"), |entry| only_if(not(list::contains(loadedNames.clone(), entry.get("name"))), entry.get("name"))),
 			],
 			If(gt(len(missingComponents.clone()), 0)) => obj! {
 				"validateComponents" => call(BUILTIN_FAIL, BuiltinFailParams {
@@ -50,26 +46,26 @@ pub fn deploy_components() -> String {
 			},
 			If(eq(len(missingComponents.clone()), 0)) => obj! {
 				"deploy" => obj! {
-					For("name, comp", components.get("$returns").get("value")) => obj! {
-						clauses!(For("entry", p("components")), If(eq(entry.get("name"), name.clone()))) => obj! {
-							key(fmt!("{}", name.clone())) => obj! {
-								"placements" => call(MULTICLUSTER_GET_PLACEMENTS_FROM_TOPOLOGY_POLICIES, MulticlusterGetPlacementsFromTopologyPoliciesParams {
-									policies: entry.get("policies").into(),
-									..Default::default()
-								}),
-								"apply" => obj! {
-									For("p", placements.get("$returns").get("placements")) => obj! {
-										key(fmt!("{}-{}", p_.get("cluster"), p_.get("namespace"))) => call(OAM_APPLY_COMPONENT, OamApplyComponentParams {
-											value: comp.clone().into(),
-											cluster: p_.get("cluster").into(),
-											namespace: p_.get("namespace").into(),
+					embed() => obj_for_kv(components.get("$returns").get("value"), |name, comp| obj! {
+							embed() => obj_for(p("components"), |entry| only_if(eq(entry.get("name"), name.clone()), obj! {
+									key(fmt!("{}", name.clone())) => obj! {
+										"placements" => call(MULTICLUSTER_GET_PLACEMENTS_FROM_TOPOLOGY_POLICIES, MulticlusterGetPlacementsFromTopologyPoliciesParams {
+											policies: entry.get("policies").into(),
 											..Default::default()
 										}),
+										"apply" => obj! {
+											embed() => obj_for(placements.get("$returns").get("placements"), |p_| obj! {
+													key(fmt!("{}-{}", p_.get("cluster"), p_.get("namespace"))) => call(OAM_APPLY_COMPONENT, OamApplyComponentParams {
+														value: comp.clone().into(),
+														cluster: p_.get("cluster").into(),
+														namespace: p_.get("namespace").into(),
+														..Default::default()
+													}),
+												}),
+										},
 									},
-								},
-							},
-						},
-					},
+								})),
+						}),
 				},
 			},
 		}.into(),

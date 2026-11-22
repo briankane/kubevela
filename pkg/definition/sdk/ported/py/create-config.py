@@ -1,8 +1,6 @@
 """create-config, generated from its CUE by structured.GenerateSDK."""
-from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
-from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, any_type, call, context, cue, decl,
-                                     def_, each, eq, local, ne, not_, object_type, open_, or_, param_refs,
-                                     parameter_schema, params_schema, raw_param, string_type, workflow_step_schema)
+from vela_definitions.define import (If, Let, all_of, any_type, context, def_, local, object_type, open_, param_refs,
+                                     parameter_schema, params_schema, string_type, workflow_step_schema)
 from vela_definitions.roles import define_workflow_step
 from vela_definitions.providers import ConfigCreateConfig
 

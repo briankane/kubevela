@@ -1,5 +1,5 @@
 // build-push-image, generated from its CUE by structured.GenerateSDK.
-import { all, call, clauses, context, decl, def, Doc, each, eq, fmt, For, If, Let, local, not, oneOf, optional, paramOf, paramRefs, stringType, t, usage } from "../../ts/typed";
+import { all, call, context, decl, def, Doc, eq, fmt, If, Let, listFor, local, not, oneOf, onlyIf, optional, paramOf, paramRefs, stringType, t, usage } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
 import { pod } from "../../ts/kinds";
 import { strings } from "../../ts/stdlib";
@@ -9,7 +9,6 @@ const p = paramRefs();
 const ctx = context();
 const git = def("Git");
 const address = local("address");
-const arg = local("arg");
 const build = local("build");
 const creds = local("creds");
 const pod_ = local("pod");
@@ -82,50 +81,54 @@ console.log(defineWorkflowStep({
 								fmt`--context=${url.value}`,
 								fmt`--destination=${p.image}`,
 								fmt`--verbosity=${p.verbosity}`,
-								each(If(p.platform.isSet()), fmt`--customPlatform=${p.platform}`),
-								each(clauses(If(p.buildArgs.isSet()), For("arg", p.buildArgs)), fmt`--build-arg=${arg}`),
+								onlyIf(p.platform.isSet(), fmt`--customPlatform=${p.platform}`),
+								onlyIf(p.buildArgs.isSet(), listFor(p.buildArgs, (arg) => fmt`--build-arg=${arg}`)),
 							],
 							image: p.kanikoExecutor,
 							name: "kaniko",
-							[clauses(If(creds.isSet()), If(creds.image.isSet()))]: {
-								volumeMounts: [
-									{
-										mountPath: "/kaniko/.docker/",
-										name: creds.image.name,
-									},
-								],
-							},
-							[clauses(If(creds.isSet()), If(creds.git.isSet()))]: {
-								env: [
-									{
-										name: "GIT_TOKEN",
-										valueFrom: {
-											secretKeyRef: {
-												key: creds.git.key,
-												name: creds.git.name,
+							[If(creds.isSet())]: {
+								[If(creds.image.isSet())]: {
+									volumeMounts: [
+										{
+											mountPath: "/kaniko/.docker/",
+											name: creds.image.name,
+										},
+									],
+								},
+								[If(creds.git.isSet())]: {
+									env: [
+										{
+											name: "GIT_TOKEN",
+											valueFrom: {
+												secretKeyRef: {
+													key: creds.git.key,
+													name: creds.git.name,
+												},
 											},
 										},
-									},
-								],
+									],
+								},
 							},
 						},
 					],
-					[clauses(If(creds.isSet()), If(creds.image.isSet()))]: {
-						volumes: [
-							{
-								name: creds.image.name,
-								secret: {
-									defaultMode: 420,
-									items: [
-										{
-											key: creds.image.key,
-											path: "config.json",
-										},
-									],
-									secretName: creds.image.name,
+					[If(creds.isSet())]: {
+						[If(creds.image.isSet())]: {
+							volumes: [
+								{
+									name: creds.image.name,
+									secret: {
+										defaultMode: 420,
+										items: [
+											{
+												key: creds.image.key,
+												path: "config.json",
+											},
+										],
+										secretName: creds.image.name,
+									},
 								},
-							},
-						],
+							],
+						},
 					},
 					restartPolicy: "Never",
 				},

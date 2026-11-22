@@ -1,5 +1,5 @@
 // vela-app, generated from its CUE by structured.GenerateSDK.
-import { all, and, anyType, boolType, call, clauses, context, decl, def, each, embed, eq, field, firstOf, fmt, For, gt, hidden, If, key, len, Let, listType, local, mapType, ne, not, oneOf, optional, paramRefs, sourceSchema, stringType, t } from "../../ts/typed";
+import { all, and, anyType, boolType, call, context, decl, def, embed, eq, field, firstOf, fmt, gt, hidden, If, key, len, Let, listFor, listType, local, mapType, ne, not, objFor, oneOf, onlyIf, optional, paramRefs, sourceSchema, stringType, t } from "../../ts/typed";
 import { defineSource } from "../../ts/roles";
 import { application } from "../../ts/kinds";
 import { kube } from "../../ts/source";
@@ -20,10 +20,6 @@ const ns = hidden("ns");
 const placed = hidden("placed");
 const services = hidden("services");
 const status = hidden("status");
-const c = local("c");
-const n = local("n");
-const p_ = local("p");
-const s = local("s");
 
 console.log(defineSource({
 	name: "vela-app",
@@ -43,7 +39,7 @@ console.log(defineSource({
 		// The cluster an Application's service entry is placed in, the hub reporting none.
 		[clusterOf]: {
 			[service]: anyType,
-			out: firstOf(each(If(ne(oneOf("").default(service.cluster), "")), oneOf("").default(service.cluster)), "local"),
+			out: firstOf(onlyIf(ne(oneOf("").default(service.cluster), ""), oneOf("").default(service.cluster)), "local"),
 		},
 		// A source reporting live status: kept for a minute, and never served stale.
 		[Let("LiveStatus")]: all(sourceSchema, {
@@ -95,36 +91,36 @@ console.log(defineSource({
 		[status]: oneOf({}).default(app.$returns.status),
 		[services]: oneOf([]).default(status.services),
 		[placed]: [
-			each(For("s", services), {
-				name: s.name,
-				cluster: field(all(clusterOf, {
-					[service]: s,
-				}), "out"),
-				healthy: s.healthy,
-				message: oneOf("").default(s.message),
-				namespace: oneOf("").default(s.namespace),
-			}),
+			listFor(services, (s) => ({
+					name: s.name,
+					cluster: field(all(clusterOf, {
+						[service]: s,
+					}), "out"),
+					healthy: s.healthy,
+					message: oneOf("").default(s.message),
+					namespace: oneOf("").default(s.namespace),
+				})),
 		],
 		[names]: [
-			each(For("n", {
-				[For("p", placed)]: {
-					[key(fmt`${p_.name}`)]: p_.name,
-				},
-			}), n),
+			listFor({
+				[embed()]: objFor(placed, (p_) => ({
+						[key(fmt`${p_.name}`)]: p_.name,
+					})),
+			}, (n) => n),
 		],
 		[clusters]: [
-			each(For("c", {
-				[For("p", placed)]: {
-					[key(fmt`${p_.cluster}`)]: p_.cluster,
-				},
-			}), c),
+			listFor({
+				[embed()]: objFor(placed, (p_) => ({
+						[key(fmt`${p_.cluster}`)]: p_.cluster,
+					})),
+			}, (c) => c),
 		],
 		output: {
 			name: p.name,
 			namespace: ns,
 			phase: oneOf("unknown").default(status.status),
 			healthy: and(gt(len(services), 0), eq(len([
-				each(clauses(For("s", services), If(not(s.healthy))), s),
+				listFor(services, (s) => onlyIf(not(s.healthy), s)),
 			]), 0)),
 			[If(status.latestRevision.isSet())]: {
 				revision: status.latestRevision.name,
@@ -142,22 +138,22 @@ console.log(defineSource({
 			components: names,
 			clusters: clusters,
 			services: {
-				[For("n", names)]: {
-					[key(fmt`${n}`)]: {
-						healthy: eq(len([
-							each(clauses(For("p", placed), If(eq(p_.name, n)), If(not(p_.healthy))), p_),
-						]), 0),
-						clusters: {
-							[clauses(For("p", placed), If(eq(p_.name, n)))]: {
-								[key(fmt`${p_.cluster}`)]: {
-									healthy: p_.healthy,
-									message: p_.message,
-									namespace: p_.namespace,
-								},
+				[embed()]: objFor(names, (n) => ({
+						[key(fmt`${n}`)]: {
+							healthy: eq(len([
+								listFor(placed, (p_) => onlyIf(eq(p_.name, n), onlyIf(not(p_.healthy), p_))),
+							]), 0),
+							clusters: {
+								[embed()]: objFor(placed, (p_) => onlyIf(eq(p_.name, n), {
+										[key(fmt`${p_.cluster}`)]: {
+											healthy: p_.healthy,
+											message: p_.message,
+											namespace: p_.namespace,
+										},
+									})),
 							},
 						},
-					},
-				},
+					})),
 			},
 		},
 	},

@@ -6,7 +6,6 @@ use vela_definitions::providers::*;
 pub fn request() -> String {
 	let duration = def("Duration");
 	let requestTimeout = def("RequestTimeout");
-	let f = local("f");
 	let params = local("params");
 	let req = local("req");
 	WorkflowStepDefinition {
@@ -54,14 +53,14 @@ pub fn request() -> String {
 						If(p("body").is_set()) => obj! {
 							"body" => json::marshal(p("body")),
 						},
-						clauses!(For("f", arr![
+						embed() => obj_for(arr![
 							"header",
 							"timeout",
 							"headersFromSecret",
 							"ratelimiter",
-						]), If(field!(at(params.clone(), f.clone()), "value").is_set())) => obj! {
-							key(f.clone()) => field!(at(params.clone(), f.clone()), "value"),
-						},
+						], |f| only_if(field!(at(params.clone(), f.clone()), "value").is_set(), obj! {
+								key(f.clone()) => field!(at(params.clone(), f.clone()), "value"),
+							})),
 					},
 				},
 			}),

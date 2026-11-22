@@ -72,7 +72,7 @@ val ctx: Ref<Nothing> = Ref("context")
 /** cue is CUE written as is, read further like any reference. */
 fun cue(src: String): Ref<Nothing> = Ref(src)
 
-/** Obj is an object whose fields keep their order. A key is a field's name, or a key from If, For, Clause, Let or Doc. */
+/** Obj is an object whose fields keep their order. A key is a field's name, or a key from If, Key, Embed, Let or Doc. */
 class Obj(val fields: List<Pair<String, Any?>>) : Published {
     override fun publish(): Any? = this
 }
@@ -90,17 +90,116 @@ fun arr(vararg values: Any?): List<Any?> = values.toList()
 /** If is the key of fields present when cond holds. */
 fun If(cond: Any?): String = "\$if " + cueOf(cond)
 
-/** For is the key of fields for each value of src: For("k, v", src). */
-fun For(vars: String, src: Any?): String = "\$for $vars in " + cueOf(src)
+/**
+ * Loop is a list or an object built from a callback run once for each element of a value: listFor, listForKV, objFor
+ * or objForKV. A callback returning onlyIf(c, x) adds x only where c holds; letIn and thenFor carry on the same loop.
+ */
+class Loop internal constructor(val obj: Boolean, clause: String, body: Any?) : Published {
+    val clauses = mutableListOf(clause)
+    val body: Any?
 
-/** Clause is the key of fields under comprehension clauses written as CUE: "for v in x if v.on". */
-fun Clause(text: String): String = "\$" + text
+    init {
+        var b = body
+        while (true) {
+            b = when (b) {
+                is When<*> -> { clauses += "if " + b.cond; b.v }
+                is Carried -> { clauses += b.clause; b.body }
+                else -> break
+            }
+        }
+        this.body = b
+    }
 
-/** clauses is the key of fields under clauses one after another, each an If or a For. */
-fun clauses(vararg keys: String): String = "\$" + keys.joinToString(" ") { it.removePrefix("\$") }
+    override fun publish(): Any? =
+        if (obj) obj("\$" + clauses.joinToString(" ") to body) else listOf(listElement(this))
+}
 
-/** letIn is a clause of clauses binding name to v for the clauses after it, each time round. */
-fun letIn(name: String, v: Any?): String = "\$let $name = " + cueOf(v)
+/** Carried is a clause carrying on a loop: a let, or a further for. */
+internal class Carried(val clause: String, val body: Any?) : Published {
+    override fun publish(): Any? = Loop(false, clause, body).publish()
+}
+
+private var loopVars = 0
+
+/** loopVar is a variable of a loop, named once the document is whole, as nameLoopVars names it. */
+private fun loopVar(kind: String): Ref<Nothing> = Ref("~~$kind${++loopVars}~~")
+
+/** nameLoopVars names each loop variable in doc by its kind and the order it first appears in: v1, v2, k1. */
+internal fun nameLoopVars(doc: String): String {
+    val names = mutableMapOf<String, String>()
+    val count = mutableMapOf<String, Int>()
+    return Regex("~~([kvx])([0-9]+)~~").replace(doc) { m ->
+        names.getOrPut(m.value) {
+            val kind = m.groupValues[1]
+            count[kind] = (count[kind] ?: 0) + 1
+            kind + count[kind]
+        }
+    }
+}
+
+/** listFor is the list of what fn gives for each element v of src. */
+fun listFor(src: Any?, fn: (Ref<Nothing>) -> Any?): Loop {
+    val v = loopVar("v")
+    return Loop(false, "for ${v.cue} in " + cueOf(src), fn(v))
+}
+
+/** listForKV is the list of what fn gives for each index or key k and element v of src. */
+fun listForKV(src: Any?, fn: (Ref<Nothing>, Ref<Nothing>) -> Any?): Loop {
+    val k = loopVar("k")
+    val v = loopVar("v")
+    return Loop(false, "for ${k.cue}, ${v.cue} in " + cueOf(src), fn(k, v))
+}
+
+/** objFor is the object of the fields fn gives for each element v of src. */
+fun objFor(src: Any?, fn: (Ref<Nothing>) -> Any?): Loop {
+    val v = loopVar("v")
+    return Loop(true, "for ${v.cue} in " + cueOf(src), fn(v))
+}
+
+/** objForKV is the object of the fields fn gives for each key or index k and element v of src. */
+fun objForKV(src: Any?, fn: (Ref<Nothing>, Ref<Nothing>) -> Any?): Loop {
+    val k = loopVar("k")
+    val v = loopVar("v")
+    return Loop(true, "for ${k.cue}, ${v.cue} in " + cueOf(src), fn(k, v))
+}
+
+/** onlyIf is v, present only when cond holds: an element of a list or a loop's, or a field's value. */
+fun onlyIf(cond: Any?, v: Any?): When<Any?> = When(cueOf(cond), v)
+
+/** letIn is what fn gives for x, a value fn reads as often as it likes. From a loop's callback, it is worked out once each time round. */
+fun letIn(x: Any?, fn: (Ref<Nothing>) -> Any?): Any? {
+    val n = loopVar("x")
+    return Carried("let ${n.cue} = " + cueOf(x), fn(n))
+}
+
+/** thenFor, returned from a loop's callback, loops again within the same loop: what fn gives joins the enclosing list or object directly. */
+fun thenFor(src: Any?, fn: (Ref<Nothing>) -> Any?): Any? {
+    val v = loopVar("v")
+    return Carried("for ${v.cue} in " + cueOf(src), fn(v))
+}
+
+/** thenForKV is thenFor with each key or index k as well. */
+fun thenForKV(src: Any?, fn: (Ref<Nothing>, Ref<Nothing>) -> Any?): Any? {
+    val k = loopVar("k")
+    val v = loopVar("v")
+    return Carried("for ${k.cue}, ${v.cue} in " + cueOf(src), fn(k, v))
+}
+
+/** listElement is x as a list's element: a loop or a conditional value is a comprehension, anything else itself. */
+internal fun listElement(x: Any?): Any? = when {
+    x is Loop && !x.obj -> obj("\$list " + x.clauses.joinToString(" ") to x.body)
+    x is Carried -> listElement(Loop(false, x.clause, x.body))
+    x is When<*> -> {
+        val inner = listElement(x.v)
+        if (inner !== x.v && inner is Obj) {
+            val (k, body) = inner.fields.single()
+            obj("\$list if ${x.cond} " + k.removePrefix("\$list ") to body)
+        } else {
+            obj("\$list if ${x.cond}" to x.v)
+        }
+    }
+    else -> x
+}
 
 /** key is the key of the field named by v, such as a variable's value. */
 fun key(v: Any?): String = "\$key " + cueOf(v)
@@ -115,9 +214,6 @@ fun Let(name: String): String = "\$let $name"
 
 /** Doc is the key of a field's doc comment, such as +patchKey=name. */
 fun Doc(field: String): String = "\$doc $field"
-
-/** each is the element of a list for each value a clause key gives. */
-fun each(key: String, value: Any?): Obj = obj("\$list " + key.removePrefix("\$") to value)
 
 /** all is the values unified. */
 fun all(vararg values: Any?): Obj = obj("\$and" to values.toList())
@@ -160,7 +256,7 @@ fun at(x: Any?, i: Any?): Ref<Nothing> = Ref(cueOf(x) + "[" + cueOf(i) + "]")
 fun field(v: Any?, vararg path: String): Ref<Nothing> =
     Ref(path.fold(cueOf(v)) { out, p -> out + if (Regex("^[#_\$A-Za-z][\$_A-Za-z0-9]*$").matches(p)) ".$p" else "[" + quote(p) + "]" })
 
-/** firstOf is the first of values present: each(If(c), v) is present only when c holds. */
+/** firstOf is the first of values present: onlyIf(c, v) is present only when c holds. */
 fun firstOf(vararg values: Any?): Ref<Nothing> = Ref(cueOf(values.toList()) + "[0]")
 
 /** stdCall is the standard library function fn called with args. */
@@ -252,7 +348,7 @@ fun decl(params: Obj): Obj = Obj(params.fields.map { (k, v) ->
 /** define publishes a definition of any role as the document the engine reads. helpers are the types and values the spec uses that are not part of it: an Obj, or CUE as a string. */
 @JvmOverloads
 fun define(kind: String, name: String, spec: Any?, imports: List<String> = listOf(), helpers: Any? = ""): String =
-    toJson(obj("kind" to kind, "name" to name, "imports" to imports, "helpers" to helpers, "spec" to spec))
+    nameLoopVars(toJson(obj("kind" to kind, "name" to name, "imports" to imports, "helpers" to helpers, "spec" to spec)))
 
 /** Absent is a definition type's field left out. */
 object Absent
@@ -298,7 +394,8 @@ internal fun selector(path: String, key: String): String =
 internal fun cueOf(v: Any?): String = when (v) {
     is Ref<*> -> v.cue
     // A list holding a document, such as a comprehension, is one.
-    is List<*> -> v.joinToString(", ", "[", "]") { cueOf(it) }.let { if ('\u0000' in it) "\u0000" + toJson(v) + "\u0000" else it }
+    is List<*> -> (if (v.any { it is Loop || it is When<*> }) "\u0000" else v.joinToString(", ", "[", "]") { cueOf(it) })
+        .let { if ('\u0000' in it) "\u0000" + toJson(v) + "\u0000" else it }
     // A document in an expression, which FromJSON writes as CUE.
     is Map<*, *>, is Published -> "\u0000" + toJson(v) + "\u0000"
     else -> toJson(v)
@@ -327,11 +424,14 @@ fun toJson(v: Any?): String = when (v) {
     is Double -> if (v == Math.floor(v) && !v.isInfinite() && Math.abs(v) < 1e15) v.toLong().toString() else v.toString()
     is Float -> toJson(v.toDouble())
     is Number -> v.toString()
-    is Obj -> v.fields.joinToString(",", "{", "}") { (k, x) -> quote(k) + ":" + toJson(x) }
+    // A value present only when a condition holds is its field under that condition.
+    is Obj -> v.fields.joinToString(",", "{", "}") { (k, x) ->
+        if (x is When<*>) quote("\$if " + x.cond) + ":" + toJson(obj(k to x.v)) else quote(k) + ":" + toJson(x)
+    }
     is Published -> toJson(v.publish())
     is Map<*, *> -> v.entries.joinToString(",", "{", "}") { (k, x) -> quote(k.toString()) + ":" + toJson(x) }
-    is Iterable<*> -> v.joinToString(",", "[", "]") { toJson(it) }
-    is Array<*> -> v.joinToString(",", "[", "]") { toJson(it) }
+    is Iterable<*> -> v.joinToString(",", "[", "]") { toJson(listElement(it)) }
+    is Array<*> -> v.joinToString(",", "[", "]") { toJson(listElement(it)) }
     else -> throw IllegalArgumentException("no document form for " + v::class)
 }
 

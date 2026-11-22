@@ -123,6 +123,78 @@ class _When:
         self.cond, self.v = cond, v
 
 
+class Loop:
+    """A list or an object built from a callback run once for each element
+    of a value: list_for, list_for_kv, obj_for or obj_for_kv. A callback
+    returning only_if(c, x) adds x only where c holds; let_in and then_for
+    carry on the same loop."""
+
+    __slots__ = ("obj", "clauses", "body")
+
+    def __init__(self, obj: bool, clause: str, body: Any) -> None:
+        self.obj, self.clauses = obj, [clause]
+        while True:
+            if isinstance(body, _When):
+                self.clauses.append("if " + body.cond)
+                body = body.v
+            elif isinstance(body, _Carried):
+                self.clauses.append(body.clause)
+                body = body.body
+            else:
+                break
+        self.body = body
+
+
+class _Carried:
+    """A clause carrying on a loop: a let, or a further for."""
+
+    __slots__ = ("clause", "body")
+
+    def __init__(self, clause: str, body: Any) -> None:
+        self.clause, self.body = clause, body
+
+
+_loop_vars = [0]
+
+
+def _loop_var(kind: str) -> Any:
+    """A variable of a loop, named once the document is whole, as
+    _name_loop_vars names it."""
+    _loop_vars[0] += 1
+    from .define import Dyn
+    return Dyn(f"~~{kind}{_loop_vars[0]}~~")
+
+
+def _name_loop_vars(doc: str) -> str:
+    """Names each loop variable in doc by its kind and the order it first
+    appears in: v1, v2, k1."""
+    names: Dict[str, str] = {}
+    count: Dict[str, int] = {}
+
+    def name(m: re.Match[str]) -> str:
+        if m.group(0) not in names:
+            count[m.group(1)] = count.get(m.group(1), 0) + 1
+            names[m.group(0)] = m.group(1) + str(count[m.group(1)])
+        return names[m.group(0)]
+    return re.sub(r"~~([kvx])([0-9]+)~~", name, doc)
+
+
+def _list_element(x: Any) -> Any:
+    """x as a list's element: a loop or a conditional value is a
+    comprehension, anything else itself."""
+    if isinstance(x, Loop) and not x.obj:
+        return {"$list " + " ".join(x.clauses): x.body}
+    if isinstance(x, _When):
+        inner = _list_element(x.v)
+        if inner is not x.v:
+            (k, body), = inner.items()
+            return {f"$list if {x.cond} {k[len('$list '):]}": body}
+        return {f"$list if {x.cond}": x.v}
+    if isinstance(x, _Carried):
+        return _list_element(Loop(False, x.clause, x.body))
+    return x
+
+
 def when(cond: Val[bool], v: T) -> T:
     """v, present only when cond holds."""
     return cast(T, _When(_cue(cond), v))
@@ -132,7 +204,9 @@ def _cue(v: Any) -> str:
     if isinstance(v, Ref):
         return v._path
     if isinstance(v, (list, tuple)):
-        out = "[" + ", ".join(_cue(x) for x in v) + "]"
+        # A list holding a loop or a conditional element is a document.
+        loops = any(isinstance(x, (Loop, _When)) for x in v)
+        out = "\x00" if loops else "[" + ", ".join(_cue(x) for x in v) + "]"
         # A list holding a document, such as a comprehension, is one.
         if "\x00" not in out:
             return out
@@ -161,6 +235,12 @@ def _publish(v: Any) -> Any:
         return {"$cue": v.action}
     if hasattr(v, "_document"):
         return _publish(v._document())
+    if isinstance(v, Loop):
+        if v.obj:
+            return {"$" + " ".join(v.clauses): _publish(v.body)}
+        return [_publish(_list_element(v))]
+    if isinstance(v, _Carried):
+        return _publish(Loop(False, v.clause, v.body))
     if isinstance(v, _When):
         return _publish(v.v)
     if isinstance(v, TypeOf):
@@ -170,7 +250,7 @@ def _publish(v: Any) -> Any:
     if isinstance(v, Mapping):
         return _publish_fields(dict(v))
     if isinstance(v, (list, tuple)):
-        return [_publish(x) for x in v]
+        return [_publish(_list_element(x)) for x in v]
     return v
 
 
@@ -292,7 +372,7 @@ def bind(params: type) -> Dict[str, Any]:
 
 
 def _document(kind: str, name: str, spec: Dict[str, Any], imports: Sequence[str] = ()) -> str:
-    return json.dumps({"kind": kind, "name": name, "imports": list(imports), "spec": spec})
+    return _name_loop_vars(json.dumps({"kind": kind, "name": name, "imports": list(imports), "spec": spec}))
 
 
 def component(

@@ -24,14 +24,10 @@ pub fn webservice() -> String {
 	let pod_ = hidden("pod");
 	let auto = local("auto");
 	let disabled = local("disabled");
-	let i = local("i");
-	let j = local("j");
-	let kind_ = local("kind");
 	let legacy = local("legacy");
 	let mounts = local("mounts");
 	let observed = local("observed");
 	let out = local("out");
-	let p_ = local("p");
 	let podVolumes = local("podVolumes");
 	let portList = local("portList");
 	let ready = local("ready");
@@ -39,9 +35,6 @@ pub fn webservice() -> String {
 	let target = local("target");
 	let type_ = local("type");
 	let updated = local("updated");
-	let v = local("v");
-	let vi = local("vi");
-	let vj = local("vj");
 	let vm = local("vm");
 	let volumesList = local("volumesList");
 	ComponentDefinition {
@@ -53,71 +46,71 @@ pub fn webservice() -> String {
 				"params" => podParams.clone(),
 				Let("vm") => p("volumeMounts"),
 				Let("mounts") => arr![
-					each(clauses!(For("kind", arr![
+					list_for(arr![
 						"pvc",
 						"configMap",
 						"secret",
 						"emptyDir",
 						"hostPath",
-					]), If(vm.clone().is_set()), If(at(vm.clone(), kind_.clone()).is_set()), For("v", at(vm.clone(), kind_.clone()))), obj! {
-						"mountPath" => v.get("mountPath"),
-						If(v.get("subPath").is_set()) => obj! {
-							"subPath" => v.get("subPath"),
-						},
-						If(v.get("readOnly").is_set()) => obj! {
-							"readOnly" => v.get("readOnly"),
-						},
-						If(v.get("mountPropagation").is_set()) => obj! {
-							"mountPropagation" => v.get("mountPropagation"),
-						},
-						"name" => v.get("name"),
-					}),
+					], |kind_| only_if(vm.clone().is_set(), only_if(at(vm.clone(), kind_.clone()).is_set(), then_for(at(vm.clone(), kind_.clone()), |v| obj! {
+								"mountPath" => v.get("mountPath"),
+								If(v.get("subPath").is_set()) => obj! {
+									"subPath" => v.get("subPath"),
+								},
+								If(v.get("readOnly").is_set()) => obj! {
+									"readOnly" => v.get("readOnly"),
+								},
+								If(v.get("mountPropagation").is_set()) => obj! {
+									"mountPropagation" => v.get("mountPropagation"),
+								},
+								"name" => v.get("name"),
+							})))),
 				],
 				Let("volumesList") => arr![
-					each(clauses!(If(vm.clone().is_set()), If(vm.get("pvc").is_set()), For("v", vm.get("pvc"))), obj! {
-						"name" => v.get("name"),
-						"persistentVolumeClaim" => obj! {
-							"claimName" => v.get("claimName"),
-						},
-					}),
-					each(clauses!(If(vm.clone().is_set()), If(vm.get("configMap").is_set()), For("v", vm.get("configMap"))), obj! {
-						"name" => v.get("name"),
-						"configMap" => obj! {
-							"defaultMode" => v.get("defaultMode"),
-							"name" => v.get("cmName"),
-							If(v.get("items").is_set()) => obj! {
-								"items" => v.get("items"),
+					only_if(vm.clone().is_set(), only_if(vm.get("pvc").is_set(), list_for(vm.get("pvc"), |v| obj! {
+							"name" => v.get("name"),
+							"persistentVolumeClaim" => obj! {
+								"claimName" => v.get("claimName"),
 							},
-						},
-					}),
-					each(clauses!(If(vm.clone().is_set()), If(vm.get("secret").is_set()), For("v", vm.get("secret"))), obj! {
-						"name" => v.get("name"),
-						"secret" => obj! {
-							"defaultMode" => v.get("defaultMode"),
-							"secretName" => v.get("secretName"),
-							If(v.get("items").is_set()) => obj! {
-								"items" => v.get("items"),
+						}))),
+					only_if(vm.clone().is_set(), only_if(vm.get("configMap").is_set(), list_for(vm.get("configMap"), |v| obj! {
+							"name" => v.get("name"),
+							"configMap" => obj! {
+								"defaultMode" => v.get("defaultMode"),
+								"name" => v.get("cmName"),
+								If(v.get("items").is_set()) => obj! {
+									"items" => v.get("items"),
+								},
 							},
-						},
-					}),
-					each(clauses!(If(vm.clone().is_set()), If(vm.get("emptyDir").is_set()), For("v", vm.get("emptyDir"))), obj! {
-						"name" => v.get("name"),
-						"emptyDir" => obj! {
-							"medium" => v.get("medium"),
-						},
-					}),
-					each(clauses!(If(vm.clone().is_set()), If(vm.get("hostPath").is_set()), For("v", vm.get("hostPath"))), obj! {
-						"name" => v.get("name"),
-						"hostPath" => obj! {
-							"path" => v.get("path"),
-						},
-					}),
+						}))),
+					only_if(vm.clone().is_set(), only_if(vm.get("secret").is_set(), list_for(vm.get("secret"), |v| obj! {
+							"name" => v.get("name"),
+							"secret" => obj! {
+								"defaultMode" => v.get("defaultMode"),
+								"secretName" => v.get("secretName"),
+								If(v.get("items").is_set()) => obj! {
+									"items" => v.get("items"),
+								},
+							},
+						}))),
+					only_if(vm.clone().is_set(), only_if(vm.get("emptyDir").is_set(), list_for(vm.get("emptyDir"), |v| obj! {
+							"name" => v.get("name"),
+							"emptyDir" => obj! {
+								"medium" => v.get("medium"),
+							},
+						}))),
+					only_if(vm.clone().is_set(), only_if(vm.get("hostPath").is_set(), list_for(vm.get("hostPath"), |v| obj! {
+							"name" => v.get("name"),
+							"hostPath" => obj! {
+								"path" => v.get("path"),
+							},
+						}))),
 				],
 				// The first volume of each name wins.
 				Let("podVolumes") => arr![
-					each(clauses!(For("i, vi", volumesList.clone()), If(eq(len(arr![
-						each(clauses!(For("j, vj", volumesList.clone()), If(and(lt(j.clone(), i.clone()), eq(vj.get("name"), vi.get("name"))))), vj.clone()),
-					]), 0))), vi.clone()),
+					list_for_kv(volumesList.clone(), |i, vi| only_if(eq(len(arr![
+							list_for_kv(volumesList.clone(), |j, vj| only_if(and(lt(j.clone(), i.clone()), eq(vj.get("name"), vi.get("name"))), vj.clone())),
+						]), 0), vi.clone())),
 				],
 				Let("legacy") => and(p("volumes").is_set(), not(p("volumeMounts").is_set())),
 				pod_ => obj! {
@@ -169,10 +162,10 @@ pub fn webservice() -> String {
 								},
 								If(legacy.clone()) => obj! {
 									"volumeMounts" => arr![
-										each(For("v", p("volumes")), obj! {
-											"mountPath" => v.get("mountPath"),
-											"name" => v.get("name"),
-										}),
+										list_for(p("volumes"), |v| obj! {
+												"mountPath" => v.get("mountPath"),
+												"name" => v.get("name"),
+											}),
 									],
 								},
 								If(p("volumeMounts").is_set()) => obj! {
@@ -188,44 +181,44 @@ pub fn webservice() -> String {
 						],
 						If(p("imagePullSecrets").is_set()) => obj! {
 							"imagePullSecrets" => arr![
-								each(For("v", p("imagePullSecrets")), obj! {
-									"name" => v.clone(),
-								}),
+								list_for(p("imagePullSecrets"), |v| obj! {
+										"name" => v.clone(),
+									}),
 							],
 						},
 						If(legacy.clone()) => obj! {
 							"volumes" => arr![
-								each(For("v", p("volumes")), obj! {
-									"name" => v.get("name"),
-									If(eq(v.get("type"), "pvc")) => obj! {
-										"persistentVolumeClaim" => obj! {
-											"claimName" => v.get("claimName"),
-										},
-									},
-									If(eq(v.get("type"), "configMap")) => obj! {
-										"configMap" => obj! {
-											"defaultMode" => v.get("defaultMode"),
-											"name" => v.get("cmName"),
-											If(v.get("items").is_set()) => obj! {
-												"items" => v.get("items"),
+								list_for(p("volumes"), |v| obj! {
+										"name" => v.get("name"),
+										If(eq(v.get("type"), "pvc")) => obj! {
+											"persistentVolumeClaim" => obj! {
+												"claimName" => v.get("claimName"),
 											},
 										},
-									},
-									If(eq(v.get("type"), "secret")) => obj! {
-										"secret" => obj! {
-											"defaultMode" => v.get("defaultMode"),
-											"secretName" => v.get("secretName"),
-											If(v.get("items").is_set()) => obj! {
-												"items" => v.get("items"),
+										If(eq(v.get("type"), "configMap")) => obj! {
+											"configMap" => obj! {
+												"defaultMode" => v.get("defaultMode"),
+												"name" => v.get("cmName"),
+												If(v.get("items").is_set()) => obj! {
+													"items" => v.get("items"),
+												},
 											},
 										},
-									},
-									If(eq(v.get("type"), "emptyDir")) => obj! {
-										"emptyDir" => obj! {
-											"medium" => v.get("medium"),
+										If(eq(v.get("type"), "secret")) => obj! {
+											"secret" => obj! {
+												"defaultMode" => v.get("defaultMode"),
+												"secretName" => v.get("secretName"),
+												If(v.get("items").is_set()) => obj! {
+													"items" => v.get("items"),
+												},
+											},
 										},
-									},
-								}),
+										If(eq(v.get("type"), "emptyDir")) => obj! {
+											"emptyDir" => obj! {
+												"medium" => v.get("medium"),
+											},
+										},
+									}),
 							],
 						},
 						If(p("volumeMounts").is_set()) => obj! {
@@ -265,12 +258,14 @@ pub fn webservice() -> String {
 					"spec" => obj! {
 						"containers" => arr![
 							obj! {
-								clauses!(If(p("port").is_set()), If(not(p("ports").is_set()))) => obj! {
-									"ports" => arr![
-										obj! {
-											"containerPort" => p("port"),
-										},
-									],
+								If(p("port").is_set()) => obj! {
+									If(not(p("ports").is_set())) => obj! {
+										"ports" => arr![
+											obj! {
+												"containerPort" => p("port"),
+											},
+										],
+									},
 								},
 							},
 						],
@@ -330,18 +325,20 @@ pub fn webservice() -> String {
 					},
 				},
 				Let("portList") => arr![
-					each(clauses!(If(p("ports").is_set()), For("v", p("ports"))), obj! {
-						Let("target") => or_else(v.get("containerPort"), v.get("port")),
-						Let("auto") => add("port-", strconv::format_int(target.clone(), 10)),
-						"port" => v.get("port"),
-						"expose" => v.get("expose"),
-						"targetPort" => target.clone(),
-						"protocol" => v.get("protocol"),
-						"name" => first_of!(each(If(v.get("name").is_set()), v.get("name")), each(If(ne(v.get("protocol"), "TCP")), add(add(auto.clone(), "-"), strings::to_lower(v.get("protocol")))), auto.clone()),
-						clauses!(If(v.get("nodePort").is_set()), If(eq(p("exposeType"), "NodePort"))) => obj! {
-							"nodePort" => v.get("nodePort"),
-						},
-					}),
+					only_if(p("ports").is_set(), list_for(p("ports"), |v| obj! {
+							Let("target") => or_else(v.get("containerPort"), v.get("port")),
+							Let("auto") => add("port-", strconv::format_int(target.clone(), 10)),
+							"port" => v.get("port"),
+							"expose" => v.get("expose"),
+							"targetPort" => target.clone(),
+							"protocol" => v.get("protocol"),
+							"name" => first_of!(only_if(v.get("name").is_set(), v.get("name")), only_if(ne(v.get("protocol"), "TCP"), add(add(auto.clone(), "-"), strings::to_lower(v.get("protocol")))), auto.clone()),
+							If(v.get("nodePort").is_set()) => obj! {
+								If(eq(p("exposeType"), "NodePort")) => obj! {
+									"nodePort" => v.get("nodePort"),
+								},
+							},
+						})),
 				],
 				pod_ => obj! {
 					"spec" => obj! {
@@ -349,11 +346,11 @@ pub fn webservice() -> String {
 							obj! {
 								If(p("ports").is_set()) => obj! {
 									"ports" => arr![
-										each(For("p", portList.clone()), obj! {
-											"containerPort" => p_.get("targetPort"),
-											"protocol" => p_.get("protocol"),
-											"name" => p_.get("name"),
-										}),
+										list_for(portList.clone(), |p_| obj! {
+												"containerPort" => p_.get("targetPort"),
+												"protocol" => p_.get("protocol"),
+												"name" => p_.get("name"),
+											}),
 									],
 								},
 								If(p("args").is_set()) => obj! {
@@ -364,15 +361,15 @@ pub fn webservice() -> String {
 					},
 				},
 				exposed => arr![
-					each(clauses!(For("p", portList.clone()), If(p_.get("expose"))), obj! {
-						"port" => p_.get("port"),
-						"targetPort" => p_.get("targetPort"),
-						"name" => p_.get("name"),
-						"protocol" => p_.get("protocol"),
-						If(p_.get("nodePort").is_set()) => obj! {
-							"nodePort" => p_.get("nodePort"),
-						},
-					}),
+					list_for(portList.clone(), |p_| only_if(p_.get("expose"), obj! {
+							"port" => p_.get("port"),
+							"targetPort" => p_.get("targetPort"),
+							"name" => p_.get("name"),
+							"protocol" => p_.get("protocol"),
+							If(p_.get("nodePort").is_set()) => obj! {
+								"nodePort" => p_.get("nodePort"),
+							},
+						})),
 				],
 			}),
 			probeBase => obj! {

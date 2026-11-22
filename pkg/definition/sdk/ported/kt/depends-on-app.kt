@@ -44,12 +44,12 @@ fun dependsOnApp(): String = defineWorkflowStep(
 					value = As<Map<String, Val<Any?>>>(yaml.unmarshal(template)),
 				)),
 				"wait" to call(BuiltinConditionalWait, BuiltinConditionalWaitParams(
-					`continue` = As<Boolean>(firstOf(each(If(apply["\$returns"]["value"]["status"]["status"].isSet()), eq(apply["\$returns"]["value"]["status"]["status"], "running")), false)),
+					`continue` = As<Boolean>(firstOf(onlyIf(apply["\$returns"]["value"]["status"]["status"].isSet(), eq(apply["\$returns"]["value"]["status"]["status"], "running")), false)),
 				)),
 			),
 			If(not(dependsOn["\$returns"]["err"].isSet())) to obj(
 				"wait" to call(BuiltinConditionalWait, BuiltinConditionalWaitParams(
-					`continue` = As<Boolean>(firstOf(each(If(dependsOn["\$returns"]["value"]["status"]["status"].isSet()), eq(dependsOn["\$returns"]["value"]["status"]["status"], "running")), false)),
+					`continue` = As<Boolean>(firstOf(onlyIf(dependsOn["\$returns"]["value"]["status"]["status"].isSet(), eq(dependsOn["\$returns"]["value"]["status"]["status"], "running")), false)),
 				)),
 			),
 		),

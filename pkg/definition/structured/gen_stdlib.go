@@ -208,6 +208,25 @@ func rsFnName(name string) string {
 }
 
 func init() {
+	goLang.lambda = func(params []string, body, ind string) string {
+		return "func(" + strings.Join(params, ", ") + " sdk.Dyn) any {\n" + ind + "\treturn " + body + "\n" + ind + "}"
+	}
+	tsLang.lambda = func(params []string, body, ind string) string {
+		// An object literal as an arrow's body is bracketed, or it is a block.
+		if strings.HasPrefix(body, "{") {
+			body = "(" + body + ")"
+		}
+		return "(" + strings.Join(params, ", ") + ") => " + body
+	}
+	pyLang.lambda = func(params []string, body, ind string) string {
+		return "lambda " + strings.Join(params, ", ") + ": " + body
+	}
+	ktLang.lambda = func(params []string, body, ind string) string {
+		return "{ " + strings.Join(params, ", ") + " -> " + body + " }"
+	}
+	rsLang.lambda = func(params []string, body, ind string) string {
+		return "|" + strings.Join(params, ", ") + "| " + body
+	}
 	goLang.std = func(p *stdPkg, fn string) string { return "sdk." + p.goName + "." + fn }
 	goLang.fmt = func(parts, args []string) string {
 		return goLang.call("sdk.Fmt", append([]string{strconv.Quote(strings.Join(escaped(parts, "%", "%%"), "%v"))}, args...)...)

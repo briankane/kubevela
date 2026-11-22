@@ -27,7 +27,6 @@ func Nocalhost() ([]byte, error) {
 	devImages := sdk.Definition("DevImages")
 	devImage := sdk.Local("devImage")
 	servicePort := sdk.Local("servicePort")
-	v := sdk.Local("v")
 	return sdk.TraitDefinition{
 		Name: "nocalhost",
 		Helpers: sdk.Obj{
@@ -165,9 +164,11 @@ func Nocalhost() ([]byte, error) {
 									}},
 									{sdk.If(sdk.P("persistentVolumeDirs").IsSet()), sdk.Obj{
 										{"persistentVolumeDirs", sdk.Arr{
-											sdk.Each(sdk.For("v", sdk.P("persistentVolumeDirs")), sdk.Obj{
-												{"path", v.Get("path")},
-												{"capacity", v.Get("capacity")},
+											sdk.ListFor(sdk.P("persistentVolumeDirs"), func(v sdk.Dyn) any {
+												return sdk.Obj{
+													{"path", v.Get("path")},
+													{"capacity", v.Get("capacity")},
+												}
 											}),
 										}},
 									}},
@@ -186,9 +187,11 @@ func Nocalhost() ([]byte, error) {
 									}},
 									{sdk.If(sdk.P("env").IsSet()), sdk.Obj{
 										{"env", sdk.Arr{
-											sdk.Each(sdk.For("v", sdk.P("env")), sdk.Obj{
-												{"name", v.Get("name")},
-												{"value", v.Get("value")},
+											sdk.ListFor(sdk.P("env"), func(v sdk.Dyn) any {
+												return sdk.Obj{
+													{"name", v.Get("name")},
+													{"value", v.Get("value")},
+												}
 											}),
 										}},
 									}},

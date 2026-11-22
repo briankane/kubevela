@@ -13,7 +13,6 @@ private val first = local("first")
 private val fromAddon = local("fromAddon")
 private val phase = local("phase")
 private val reason = local("reason")
-private val s = local("s")
 private val services = local("services")
 private val st = local("st")
 private val unhealthy = local("unhealthy")
@@ -30,13 +29,13 @@ fun module(): String = defineComponent(
 			Let("phase") to orElse(st["status"], ""),
 			Let("services") to orElse(st["services"], arr()),
 			Let("unhealthy") to arr(
-				each(clauses(For("s", services), If(not(s["healthy"]))), s),
+				listFor(services, { s -> onlyIf(not(s["healthy"]), s) }),
 			),
-			Let("first") to firstOf(each(clauses(If(gt(len(unhealthy), 0)), If(field(at(unhealthy, 0), "name").isSet())), field(at(unhealthy, 0), "name")), ""),
-			Let("reason") to firstOf(each(If(gt(len(unhealthy), 0)), fmt(" {} unhealthy", first)), each(If(and(ne(phase, "running"), ne(phase, ""))), fmt(" {}", phase)), ""),
+			Let("first") to firstOf(onlyIf(gt(len(unhealthy), 0), onlyIf(field(at(unhealthy, 0), "name").isSet(), field(at(unhealthy, 0), "name"))), ""),
+			Let("reason") to firstOf(onlyIf(gt(len(unhealthy), 0), fmt(" {} unhealthy", first)), onlyIf(and(ne(phase, "running"), ne(phase, "")), fmt(" {}", phase)), ""),
 			"healthy" to and(eq(phase, "running"), eq(len(unhealthy), 0)),
 			// With nothing to count yet, the phase is all there is to report.
-			"message" to firstOf(each(If(gt(len(services), 0)), fmt("Ready:{}/{}{}", sub(len(services), len(unhealthy)), len(services), reason)), each(If(eq(phase, "")), "pending"), phase),
+			"message" to firstOf(onlyIf(gt(len(services), 0), fmt("Ready:{}/{}{}", sub(len(services), len(unhealthy)), len(services), reason)), onlyIf(eq(phase, ""), "pending"), phase),
 		)),
 		placement to obj(
 			optional("clusters") to listType(stringType),
@@ -62,7 +61,7 @@ fun module(): String = defineComponent(
 		// the module. An owned addon Application lives in vela-system, so it carries
 		// the installing namespace in an annotation, honoured only there.
 		Let("fromAddon") to and(at(ctx["appLabels"], "addons.oam.dev/name").isSet(), at(ctx["appAnnotations"], "modules.oam.dev/install-namespace").isSet()),
-		namespace to firstOf(each(If(fromAddon), at(ctx["appAnnotations"], "modules.oam.dev/install-namespace")), ctx["namespace"]),
+		namespace to firstOf(onlyIf(fromAddon, at(ctx["appAnnotations"], "modules.oam.dev/install-namespace")), ctx["namespace"]),
 		// The provider checks placement, during admission too.
 		render to all(ModuleRender, obj(
 			"\$params" to obj(

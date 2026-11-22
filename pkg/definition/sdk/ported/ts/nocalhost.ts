@@ -1,5 +1,5 @@
 // nocalhost, generated from its CUE by structured.GenerateSDK.
-import { at, context, decl, def, each, fmt, For, If, intType, labelAppComponent, Let, listType, local, oneOf, optional, paramOf, paramRefs, stringType, t } from "../../ts/typed";
+import { at, context, decl, def, fmt, If, intType, labelAppComponent, Let, listFor, listType, local, oneOf, optional, paramOf, paramRefs, stringType, t } from "../../ts/typed";
 import { defineTrait } from "../../ts/roles";
 import { service } from "../../ts/kinds";
 import { json } from "../../ts/stdlib";
@@ -9,7 +9,6 @@ const ctx = context();
 const devImages = def("DevImages");
 const devImage = local("devImage");
 const servicePort = local("servicePort");
-const v = local("v");
 
 console.log(defineTrait({
 	name: "nocalhost",
@@ -148,10 +147,10 @@ console.log(defineTrait({
 								},
 								[If(p.persistentVolumeDirs.isSet())]: {
 									persistentVolumeDirs: [
-										each(For("v", p.persistentVolumeDirs), {
-											path: v.path,
-											capacity: v.capacity,
-										}),
+										listFor(p.persistentVolumeDirs, (v) => ({
+												path: v.path,
+												capacity: v.capacity,
+											})),
 									],
 								},
 								command: {
@@ -169,10 +168,10 @@ console.log(defineTrait({
 								},
 								[If(p.env.isSet())]: {
 									env: [
-										each(For("v", p.env), {
-											name: v.name,
-											value: v.value,
-										}),
+										listFor(p.env, (v) => ({
+												name: v.name,
+												value: v.value,
+											})),
 									],
 								},
 								portForward: oneOf([

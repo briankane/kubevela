@@ -1,5 +1,5 @@
 // sidecar, generated from its CUE by structured.GenerateSDK.
-import { all, context, decl, def, Doc, each, fmt, For, If, intType, Let, listType, local, oneOf, optional, paramOf, paramRefs, patchKey, stringType, traitSchema, usage } from "../../ts/typed";
+import { all, context, decl, def, Doc, fmt, If, intType, Let, listFor, listType, local, oneOf, optional, paramOf, paramRefs, patchKey, stringType, traitSchema, usage } from "../../ts/typed";
 import { defineTrait } from "../../ts/roles";
 
 const p = paramRefs();
@@ -12,7 +12,6 @@ const kind = def("kind");
 const addsContainer = local("AddsContainer");
 const envVar = local("EnvVar");
 const podTrait = local("PodTrait");
-const v = local("v");
 
 console.log(defineTrait({
 	name: "sidecar",
@@ -133,10 +132,10 @@ console.log(defineTrait({
 		[container]: {
 			[If(p.volumes.isSet())]: {
 				volumeMounts: [
-					each(For("v", p.volumes), {
-						mountPath: v.path,
-						name: v.name,
-					}),
+					listFor(p.volumes, (v) => ({
+							mountPath: v.path,
+							name: v.name,
+						})),
 				],
 			},
 			[If(p.livenessProbe.isSet())]: {

@@ -1,5 +1,5 @@
 // gateway, generated from its CUE by structured.GenerateSDK.
-import { add, all, at, clauses, context, decl, def, each, eq, field, firstOf, fmt, For, gt, If, intType, key, labelAppComponent, len, Let, local, lt, mapType, not, oneOf, parameterSchema, paramOf, paramRefs, stringType, t } from "../../ts/typed";
+import { add, all, at, context, decl, def, embed, eq, field, firstOf, fmt, gt, If, intType, key, labelAppComponent, len, Let, listFor, listForKV, local, lt, mapType, not, objForKV, oneOf, onlyIf, parameterSchema, paramOf, paramRefs, stringType, t, thenFor } from "../../ts/typed";
 import { defineTrait } from "../../ts/roles";
 import { service } from "../../ts/kinds";
 import { strconv } from "../../ts/stdlib";
@@ -14,24 +14,18 @@ const legacy = def("Legacy");
 const port = def("port");
 const service_ = def("service");
 const hosts = local("hosts");
-const i = local("i");
-const ig = local("ig");
 const ingressName = local("ingressName");
 const ingresses = local("ingresses");
-const k = local("k");
-const lb = local("lb");
 const lbs = local("lbs");
-const r = local("r");
 const serviceName = local("serviceName");
 const suffix = local("suffix");
-const v = local("v");
 
 console.log(defineTrait({
 	name: "gateway",
 	helpers: {
 		// Clusters before 1.19 serve only the beta Ingress API.
 		[legacy]: lt(ctx.clusterVersion.minor, 19),
-		[ingressAPIVersion]: firstOf(each(If(legacy), "networking.k8s.io/v1beta1"), "networking.k8s.io/v1"),
+		[ingressAPIVersion]: firstOf(onlyIf(legacy, "networking.k8s.io/v1beta1"), "networking.k8s.io/v1"),
 		// The backend an Ingress path routes to, in the shape its API version takes.
 		[backend]: {
 			[service_]: stringType,
@@ -61,7 +55,7 @@ console.log(defineTrait({
 	},
 	more: {
 		// a name suffixes every object, so several gateways can sit on one component
-		[Let("suffix")]: firstOf(each(If(p.name.isSet()), add("-", p.name)), ""),
+		[Let("suffix")]: firstOf(onlyIf(p.name.isSet(), add("-", p.name)), ""),
 		[Let("serviceName")]: oneOf(add(ctx.name, suffix)).default(p.existingServiceName),
 		[Let("ingressName")]: add(ctx.name, suffix),
 	},
@@ -96,11 +90,11 @@ console.log(defineTrait({
 						[labelAppComponent]: ctx.name,
 					},
 					ports: [
-						each(For("_, v", p.http), {
-							name: add("port-", strconv.formatInt(v, 10)),
-							port: v,
-							targetPort: v,
-						}),
+						listForKV(p.http, (_, v) => ({
+								name: add("port-", strconv.formatInt(v, 10)),
+								port: v,
+								targetPort: v,
+							})),
 					],
 				},
 			}),
@@ -118,14 +112,14 @@ console.log(defineTrait({
 						[If(p.gatewayHost.isSet())]: {
 							"ingress.controller/host": p.gatewayHost,
 						},
-						[clauses(If(p.annotations.isSet()), For("k, v", p.annotations))]: {
-							[key(fmt`${k}`)]: fmt`${v}`,
-						},
+						[embed()]: onlyIf(p.annotations.isSet(), objForKV(p.annotations, (k, v) => ({
+								[key(fmt`${k}`)]: fmt`${v}`,
+							}))),
 					},
 					labels: {
-						[clauses(If(p.labels.isSet()), For("k, v", p.labels))]: {
-							[key(fmt`${k}`)]: fmt`${v}`,
-						},
+						[embed()]: onlyIf(p.labels.isSet(), objForKV(p.labels, (k, v) => ({
+								[key(fmt`${k}`)]: fmt`${v}`,
+							}))),
 					},
 				},
 				spec: {
@@ -149,14 +143,14 @@ console.log(defineTrait({
 							},
 							http: {
 								paths: [
-									each(For("k, v", p.http), {
-										path: k,
-										pathType: p.pathType,
-										backend: all(backend, {
-											[service_]: serviceName,
-											[port]: v,
-										}),
-									}),
+									listForKV(p.http, (k, v) => ({
+											path: k,
+											pathType: p.pathType,
+											backend: all(backend, {
+												[service_]: serviceName,
+												[port]: v,
+											}),
+										})),
 								],
 							},
 						},
@@ -167,15 +161,15 @@ console.log(defineTrait({
 	},
 	status: {
 		[Let("ingresses")]: [
-			each(clauses(For("i", ctx.outputs), If(eq(i.kind, "Ingress")), If(eq(i.metadata.name, ingressName))), i),
+			listFor(ctx.outputs, (i) => onlyIf(eq(i.kind, "Ingress"), onlyIf(eq(i.metadata.name, ingressName), i))),
 		],
 		[Let("lbs")]: [
-			each(clauses(For("ig", ingresses), If(ig.status.loadBalancer.ingress.isSet()), For("lb", ig.status.loadBalancer.ingress)), lb),
+			listFor(ingresses, (ig) => onlyIf(ig.status.loadBalancer.ingress.isSet(), thenFor(ig.status.loadBalancer.ingress, (lb) => lb))),
 		],
 		[Let("hosts")]: [
-			each(clauses(For("ig", ingresses), If(ig.spec.rules.isSet()), For("r", ig.spec.rules), If(r.host.isSet())), r.host),
+			listFor(ingresses, (ig) => onlyIf(ig.spec.rules.isSet(), thenFor(ig.spec.rules, (r) => onlyIf(r.host.isSet(), r.host)))),
 		],
 		healthy: gt(len(ingresses), 0),
-		message: firstOf(each(If(eq(len(lbs), 0)), add(add("No loadBalancer found, visiting by using 'vela port-forward ", ctx.appName), "'\n")), each(clauses(If(field(at(lbs, 0), "ip").isSet()), If(gt(len(hosts), 0))), fmt`Visiting URL: ${at(hosts, 0)}, IP: ${field(at(lbs, 0), "ip")}\n`), each(If(field(at(lbs, 0), "ip").isSet()), fmt`Host not specified, visit the cluster or load balancer in front of the cluster, IP: ${field(at(lbs, 0), "ip")}\n`), each(If(gt(len(hosts), 0)), fmt`Visiting URL: ${at(hosts, 0)}\n`), "Host not specified, visit the cluster or load balancer in front of the cluster\n"),
+		message: firstOf(onlyIf(eq(len(lbs), 0), add(add("No loadBalancer found, visiting by using 'vela port-forward ", ctx.appName), "'\n")), onlyIf(field(at(lbs, 0), "ip").isSet(), onlyIf(gt(len(hosts), 0), fmt`Visiting URL: ${at(hosts, 0)}, IP: ${field(at(lbs, 0), "ip")}\n`)), onlyIf(field(at(lbs, 0), "ip").isSet(), fmt`Host not specified, visit the cluster or load balancer in front of the cluster, IP: ${field(at(lbs, 0), "ip")}\n`), onlyIf(gt(len(hosts), 0), fmt`Visiting URL: ${at(hosts, 0)}\n`), "Host not specified, visit the cluster or load balancer in front of the cluster\n"),
 	},
 }));

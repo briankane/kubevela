@@ -21,7 +21,7 @@ fun gitFile(): String = defineSource(
 			text to stringType,
 			json_ to boolType,
 			yaml_ to boolType,
-			"out" to firstOf(each(If(json_), json.unmarshal(text)), each(If(yaml_), yaml.unmarshal(text)), text),
+			"out" to firstOf(onlyIf(json_, json.unmarshal(text)), onlyIf(yaml_, yaml.unmarshal(text)), text),
 		),
 	),
 	description = "Reads a file from a registry configured in this cluster, optionally at a given branch or tag. YAML and JSON are parsed; anything else comes back as a string.",
@@ -50,12 +50,12 @@ fun gitFile(): String = defineSource(
 			),
 		)),
 		"errs" to arr(
-			each(If(and(p("required"), not(file["\$returns"]["found"]))), fmt("required file \"{}\" is not in registry \"{}\"; set required: false to read it as an optional file", p("path"), p("registry"))),
+			onlyIf(and(p("required"), not(file["\$returns"]["found"])), fmt("required file \"{}\" is not in registry \"{}\"; set required: false to read it as an optional file", p("path"), p("registry"))),
 		),
 		path to p("path"),
 		"output" to obj(
 			"found" to file["\$returns"]["found"],
-			"content" to firstOf(each(If(not(file["\$returns"]["found"])), null), field(all(decoded, obj(
+			"content" to firstOf(onlyIf(not(file["\$returns"]["found"]), null), field(all(decoded, obj(
 				text to file["\$returns"]["content"],
 				json_ to strings.hasSuffix(path, ".json"),
 				yaml_ to or(strings.hasSuffix(path, ".yaml"), strings.hasSuffix(path, ".yml")),

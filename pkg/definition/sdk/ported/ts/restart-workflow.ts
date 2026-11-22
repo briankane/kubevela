@@ -1,5 +1,5 @@
 // restart-workflow, generated from its CUE by structured.GenerateSDK.
-import { all, anyType, at, call, clauses, context, decl, def, each, embed, field, fmt, For, gt, hidden, If, len, local, ne, paramOf, paramRefs, stringType } from "../../ts/typed";
+import { all, anyType, at, call, context, decl, def, embed, field, fmt, gt, hidden, If, len, listFor, local, ne, onlyIf, paramOf, paramRefs, stringType } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
 import { job } from "../../ts/kinds";
 import { builtin, kube } from "../../ts/providers";
@@ -11,7 +11,6 @@ const job_ = def("job");
 const paramCount = hidden("paramCount");
 const script = hidden("script");
 const job__ = local("job");
-const k = local("k");
 const params = local("params");
 
 console.log(defineWorkflowStep({
@@ -22,9 +21,11 @@ console.log(defineWorkflowStep({
 		[succeeded]: {
 			[job_]: anyType,
 			[embed()]: all(builtin.ConditionalWait, {
-				[clauses(If(job_.$returns.value.status.isSet()), If(job_.$returns.value.status.succeeded.isSet()))]: {
-					$params: {
-						continue: gt(job_.$returns.value.status.succeeded, 0),
+				[If(job_.$returns.value.status.isSet())]: {
+					[If(job_.$returns.value.status.succeeded.isSet())]: {
+						$params: {
+							continue: gt(job_.$returns.value.status.succeeded, 0),
+						},
 					},
 				},
 			}),
@@ -40,11 +41,11 @@ console.log(defineWorkflowStep({
 	}),
 	run: {
 		[paramCount]: len([
-			each(clauses(For("k", [
+			listFor([
 				"at",
 				"after",
 				"every",
-			]), If(field(at(params, k), "value").isSet())), 1),
+			], (k) => onlyIf(field(at(params, k), "value").isSet(), 1)),
 		]),
 		[If(ne(paramCount, 1))]: {
 			validateParams: call(builtin.Fail, {

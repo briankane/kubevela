@@ -11,10 +11,8 @@ private val legacy = def("Legacy")
 private val port = def("port")
 private val service = def("service")
 private val host = local("host")
-private val k = local("k")
 private val lb = local("lb")
 private val rules = local("rules")
-private val v_ = local("v")
 
 /** pureIngress publishes pure-ingress. */
 fun pureIngress(): String = defineTrait(
@@ -22,7 +20,7 @@ fun pureIngress(): String = defineTrait(
 	helpers = obj(
 		// Clusters before 1.19 serve only the beta Ingress API.
 		legacy to lt(ctx["clusterVersion"]["minor"], 19),
-		ingressAPIVersion to firstOf(each(If(legacy), "networking.k8s.io/v1beta1"), "networking.k8s.io/v1"),
+		ingressAPIVersion to firstOf(onlyIf(legacy, "networking.k8s.io/v1beta1"), "networking.k8s.io/v1"),
 		// The backend an Ingress path routes to, in the shape its API version takes.
 		backend to obj(
 			service to stringType,
@@ -81,16 +79,16 @@ fun pureIngress(): String = defineTrait(
 							"host" to p("domain"),
 							"http" to obj(
 								"paths" to arr(
-									each(For("k, v", p("http")), obj(
-										"path" to k,
-										If(not(legacy)) to obj(
-											"pathType" to "ImplementationSpecific",
-										),
-										"backend" to all(backend, obj(
-											service to ctx["name"],
-											port to v_,
-										)),
-									)),
+									listForKV(p("http"), { k, v_ -> obj(
+											"path" to k,
+											If(not(legacy)) to obj(
+												"pathType" to "ImplementationSpecific",
+											),
+											"backend" to all(backend, obj(
+												service to ctx["name"],
+												port to v_,
+											)),
+										) }),
 								),
 							),
 						),
@@ -102,7 +100,7 @@ fun pureIngress(): String = defineTrait(
 	status = obj(
 		Let("lb") to ctx["outputs"]["ingress"]["status"]["loadBalancer"],
 		Let("rules") to ctx["outputs"]["ingress"]["spec"]["rules"],
-		Let("host") to firstOf(each(clauses(If(rules.isSet()), If(gt(len(rules), 0)), If(field(at(rules, 0), "host").isSet())), field(at(rules, 0), "host")), ""),
-		"message" to firstOf(each(If(not(lb["ingress"].isSet())), add(add("No loadBalancer found, visiting by using 'vela port-forward ", ctx["appName"]), " --route'\n")), each(clauses(If(lb["ingress"].isSet()), If(gt(len(lb["ingress"]), 0)), If(field(at(lb["ingress"], 0), "ip").isSet())), add(add(add("Visiting URL: ", host), ", IP: "), field(at(lb["ingress"], 0), "ip"))), each(clauses(If(lb["ingress"].isSet()), If(gt(len(lb["ingress"]), 0))), add("Visiting URL: ", host))),
+		Let("host") to firstOf(onlyIf(rules.isSet(), onlyIf(gt(len(rules), 0), onlyIf(field(at(rules, 0), "host").isSet(), field(at(rules, 0), "host")))), ""),
+		"message" to firstOf(onlyIf(not(lb["ingress"].isSet()), add(add("No loadBalancer found, visiting by using 'vela port-forward ", ctx["appName"]), " --route'\n")), onlyIf(lb["ingress"].isSet(), onlyIf(gt(len(lb["ingress"]), 0), onlyIf(field(at(lb["ingress"], 0), "ip").isSet(), add(add(add("Visiting URL: ", host), ", IP: "), field(at(lb["ingress"], 0), "ip"))))), onlyIf(lb["ingress"].isSet(), onlyIf(gt(len(lb["ingress"]), 0), add("Visiting URL: ", host)))),
 	),
 )

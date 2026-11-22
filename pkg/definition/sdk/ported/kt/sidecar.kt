@@ -11,7 +11,6 @@ private val kind = def("kind")
 private val addsContainer = local("AddsContainer")
 private val envVar = local("EnvVar")
 private val podTrait = local("PodTrait")
-private val v_ = local("v")
 
 /** sidecar publishes sidecar. */
 fun sidecar(): String = defineTrait(
@@ -133,10 +132,10 @@ fun sidecar(): String = defineTrait(
 		container to obj(
 			If(p("volumes").isSet()) to obj(
 				"volumeMounts" to arr(
-					each(For("v", p("volumes")), obj(
-						"mountPath" to v_["path"],
-						"name" to v_["name"],
-					)),
+					listFor(p("volumes"), { v_ -> obj(
+							"mountPath" to v_["path"],
+							"name" to v_["name"],
+						) }),
 				),
 			),
 			If(p("livenessProbe").isSet()) to obj(

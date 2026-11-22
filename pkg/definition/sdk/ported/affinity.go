@@ -34,23 +34,16 @@ func Affinity() ([]byte, error) {
 	skipScheduling := sdk.Definition("SkipScheduling")
 	rules := sdk.Definition("rules")
 	spec := sdk.Definition("spec")
-	c := sdk.Local("c")
 	components := sdk.Local("components")
-	f := sdk.Local("f")
 	given := sdk.Local("given")
-	k := sdk.Local("k")
-	name := sdk.Local("name")
-	o := sdk.Local("o")
-	p_ := sdk.Local("p")
+	name_ := sdk.Local("name")
 	params := sdk.Local("params")
 	passed := sdk.Local("passed")
 	podSpec := sdk.Local("podSpec")
 	schedKeys := sdk.Local("schedKeys")
 	scheduleAppComponents := sdk.Local("scheduleAppComponents")
 	scheduled := sdk.Local("scheduled")
-	t_ := sdk.Local("t")
 	type_ := sdk.Local("type")
-	v := sdk.Local("v")
 	return sdk.TraitDefinition{
 		Name: "affinity",
 		Helpers: sdk.Obj{
@@ -97,33 +90,39 @@ func Affinity() ([]byte, error) {
 			{skipScheduling, sdk.Obj{
 				{"name", sdk.StringType},
 				{"type", sdk.StringType},
-				{"skip", sdk.Or(sdk.Eq(type_, "raw"), sdk.And(sdk.Eq(type_, "k8s-objects"), sdk.Or(sdk.Strings.HasSuffix(name, "-ns"), sdk.Strings.HasSuffix(name, "-namespace"))))},
+				{"skip", sdk.Or(sdk.Eq(type_, "raw"), sdk.And(sdk.Eq(type_, "k8s-objects"), sdk.Or(sdk.Strings.HasSuffix(name_, "-ns"), sdk.Strings.HasSuffix(name_, "-namespace"))))},
 			}},
 			// The pod affinity rules in Kubernetes' spelling.
 			{podAffinity, sdk.Obj{
 				{rules, podAffinityRules},
 				{sdk.If(rules.Get("required").IsSet()), sdk.Obj{
 					{"requiredDuringSchedulingIgnoredDuringExecution", sdk.Arr{
-						sdk.Each(sdk.For("k", rules.Get("required")), sdk.Obj{
-							{sdk.Clauses(sdk.For("f", sdk.Arr{
-								"labelSelector",
-								"namespace",
-								"namespaces",
-							}), sdk.If(sdk.At(k, f).IsSet())), sdk.Obj{
-								{sdk.Key(f), sdk.At(k, f)},
-							}},
-							{"topologyKey", k.Get("topologyKey")},
-							{sdk.If(k.Get("namespaceSelector").IsSet()), sdk.Obj{
-								{"namespaceSelector", k.Get("namespaceSelector")},
-							}},
+						sdk.ListFor(rules.Get("required"), func(k sdk.Dyn) any {
+							return sdk.Obj{
+								{sdk.Embed(), sdk.ObjFor(sdk.Arr{
+									"labelSelector",
+									"namespace",
+									"namespaces",
+								}, func(f sdk.Dyn) any {
+									return sdk.OnlyIf(sdk.At(k, f).IsSet(), sdk.Obj{
+										{sdk.Key(f), sdk.At(k, f)},
+									})
+								})},
+								{"topologyKey", k.Get("topologyKey")},
+								{sdk.If(k.Get("namespaceSelector").IsSet()), sdk.Obj{
+									{"namespaceSelector", k.Get("namespaceSelector")},
+								}},
+							}
 						}),
 					}},
 				}},
 				{sdk.If(rules.Get("preferred").IsSet()), sdk.Obj{
 					{"preferredDuringSchedulingIgnoredDuringExecution", sdk.Arr{
-						sdk.Each(sdk.For("k", rules.Get("preferred")), sdk.Obj{
-							{"weight", k.Get("weight")},
-							{"podAffinityTerm", k.Get("podAffinityTerm")},
+						sdk.ListFor(rules.Get("preferred"), func(k sdk.Dyn) any {
+							return sdk.Obj{
+								{"weight", k.Get("weight")},
+								{"podAffinityTerm", k.Get("podAffinityTerm")},
+							}
 						}),
 					}},
 				}},
@@ -132,9 +131,11 @@ func Affinity() ([]byte, error) {
 		More: sdk.Obj{
 			// The parameters the author set, which pass to the pod spec as they are.
 			{sdk.Let("given"), sdk.Obj{
-				{sdk.Clauses(sdk.For("k, p", params), sdk.If(p_.Get("value").IsSet())), sdk.Obj{
-					{sdk.Key(k), p_.Get("value")},
-				}},
+				{sdk.Embed(), sdk.ObjForKV(params, func(k, p_ sdk.Dyn) any {
+					return sdk.OnlyIf(p_.Get("value").IsSet(), sdk.Obj{
+						{sdk.Key(k), p_.Get("value")},
+					})
+				})},
 			}},
 			{sdk.Let("passed"), sdk.Arr{
 				"nodeSelector",
@@ -147,9 +148,11 @@ func Affinity() ([]byte, error) {
 			// and to every auxiliary with a pod template via patchOutputs (helmchart
 			// helm-resource-N, etc.). Trait fields overlay chart values / prior specs.
 			{sdk.Let("podSpec"), sdk.Obj{
-				{sdk.Clauses(sdk.For("k", passed), sdk.If(sdk.At(given, k).IsSet())), sdk.Obj{
-					{sdk.Key(k), sdk.At(given, k)},
-				}},
+				{sdk.Embed(), sdk.ObjFor(passed, func(k sdk.Dyn) any {
+					return sdk.OnlyIf(sdk.At(given, k).IsSet(), sdk.Obj{
+						{sdk.Key(k), sdk.At(given, k)},
+					})
+				})},
 				{sdk.If(sdk.Not(given.Get("affinity").IsSet())), sdk.Obj{
 					{sdk.If(given.Get("podAffinity").IsSet()), sdk.Obj{
 						{"affinity", sdk.Obj{
@@ -171,22 +174,28 @@ func Affinity() ([]byte, error) {
 								{sdk.If(given.Get("nodeAffinity").Get("required").IsSet()), sdk.Obj{
 									{"requiredDuringSchedulingIgnoredDuringExecution", sdk.Obj{
 										{"nodeSelectorTerms", sdk.Arr{
-											sdk.Each(sdk.For("k", given.Get("nodeAffinity").Get("required").Get("nodeSelectorTerms")), sdk.Obj{
-												{sdk.Clauses(sdk.For("f", sdk.Arr{
-													"matchExpressions",
-													"matchFields",
-												}), sdk.If(sdk.At(k, f).IsSet())), sdk.Obj{
-													{sdk.Key(f), sdk.At(k, f)},
-												}},
+											sdk.ListFor(given.Get("nodeAffinity").Get("required").Get("nodeSelectorTerms"), func(k sdk.Dyn) any {
+												return sdk.Obj{
+													{sdk.Embed(), sdk.ObjFor(sdk.Arr{
+														"matchExpressions",
+														"matchFields",
+													}, func(f sdk.Dyn) any {
+														return sdk.OnlyIf(sdk.At(k, f).IsSet(), sdk.Obj{
+															{sdk.Key(f), sdk.At(k, f)},
+														})
+													})},
+												}
 											}),
 										}},
 									}},
 								}},
 								{sdk.If(given.Get("nodeAffinity").Get("preferred").IsSet()), sdk.Obj{
 									{"preferredDuringSchedulingIgnoredDuringExecution", sdk.Arr{
-										sdk.Each(sdk.For("k", given.Get("nodeAffinity").Get("preferred")), sdk.Obj{
-											{"weight", k.Get("weight")},
-											{"preference", k.Get("preference")},
+										sdk.ListFor(given.Get("nodeAffinity").Get("preferred"), func(k sdk.Dyn) any {
+											return sdk.Obj{
+												{"weight", k.Get("weight")},
+												{"preference", k.Get("preference")},
+											}
 										}),
 									}},
 								}},
@@ -196,21 +205,25 @@ func Affinity() ([]byte, error) {
 				}},
 				{sdk.If(given.Get("tolerations").IsSet()), sdk.Obj{
 					{"tolerations", sdk.Arr{
-						sdk.Each(sdk.For("k", given.Get("tolerations")), sdk.Obj{
-							{sdk.Clauses(sdk.For("f", sdk.Arr{
-								"key",
-								"effect",
-								"value",
-								"tolerationSeconds",
-							}), sdk.If(sdk.At(k, f).IsSet())), sdk.Obj{
-								{sdk.Key(f), sdk.At(k, f)},
-							}},
-							{sdk.If(k.Get("operator").IsSet()), sdk.Obj{
-								{"operator", sdk.Fmt("%v", k.Get("operator"))},
-							}},
-							{sdk.If(sdk.Not(k.Get("operator").IsSet())), sdk.Obj{
-								{"operator", "equal"},
-							}},
+						sdk.ListFor(given.Get("tolerations"), func(k sdk.Dyn) any {
+							return sdk.Obj{
+								{sdk.Embed(), sdk.ObjFor(sdk.Arr{
+									"key",
+									"effect",
+									"value",
+									"tolerationSeconds",
+								}, func(f sdk.Dyn) any {
+									return sdk.OnlyIf(sdk.At(k, f).IsSet(), sdk.Obj{
+										{sdk.Key(f), sdk.At(k, f)},
+									})
+								})},
+								{sdk.If(k.Get("operator").IsSet()), sdk.Obj{
+									{"operator", sdk.Fmt("%v", k.Get("operator"))},
+								}},
+								{sdk.If(sdk.Not(k.Get("operator").IsSet())), sdk.Obj{
+									{"operator", "equal"},
+								}},
+							}
 						}),
 					}},
 				}},
@@ -228,9 +241,11 @@ func Affinity() ([]byte, error) {
 			// A pod spec with the scheduling keys replaced by the trait's.
 			{sdk.Let("scheduled"), sdk.Obj{
 				{spec, sdk.ObjectType},
-				{sdk.Clauses(sdk.For("k, v", spec), sdk.If(sdk.Not(sdk.Lists.Contains(schedKeys, k)))), sdk.Obj{
-					{sdk.Key(k), v},
-				}},
+				{sdk.Embed(), sdk.ObjForKV(spec, func(k, v sdk.Dyn) any {
+					return sdk.OnlyIf(sdk.Not(sdk.Lists.Contains(schedKeys, k)), sdk.Obj{
+						{sdk.Key(k), v},
+					})
+				})},
 				{sdk.Embed(), podSpec},
 			}},
 			// For Application outputs (type: addon / type: module):
@@ -241,100 +256,126 @@ func Affinity() ([]byte, error) {
 			{sdk.Let("scheduleAppComponents"), sdk.Obj{
 				{"components", sdk.AnyType},
 				{"out", sdk.Arr{
-					sdk.Each(sdk.For("c", components), sdk.Obj{
-						{sdk.If(sdk.Field(sdk.All(skipScheduling, sdk.Obj{
-							{"name", c.Get("name")},
-							{"type", c.Get("type")},
-						}), "skip")), sdk.Obj{
-							{sdk.Embed(), c},
-						}},
-						{sdk.If(sdk.Not(sdk.Field(sdk.All(skipScheduling, sdk.Obj{
-							{"name", c.Get("name")},
-							{"type", c.Get("type")},
-						}), "skip"))), sdk.Obj{
-							{sdk.Embed(), sdk.Obj{
-								{sdk.Clauses(sdk.For("k, v", c), sdk.If(sdk.And(sdk.Ne(k, "traits"), sdk.Ne(k, "properties")))), sdk.Obj{
-									{sdk.Key(k), v},
-								}},
-								{sdk.If(c.Get("properties").IsSet()), sdk.Obj{
-									{"properties", sdk.Obj{
-										{sdk.Clauses(sdk.For("k, v", c.Get("properties")), sdk.If(sdk.Ne(k, "objects"))), sdk.Obj{
+					sdk.ListFor(components, func(c sdk.Dyn) any {
+						return sdk.Obj{
+							{sdk.If(sdk.Field(sdk.All(skipScheduling, sdk.Obj{
+								{"name", c.Get("name")},
+								{"type", c.Get("type")},
+							}), "skip")), sdk.Obj{
+								{sdk.Embed(), c},
+							}},
+							{sdk.If(sdk.Not(sdk.Field(sdk.All(skipScheduling, sdk.Obj{
+								{"name", c.Get("name")},
+								{"type", c.Get("type")},
+							}), "skip"))), sdk.Obj{
+								{sdk.Embed(), sdk.Obj{
+									{sdk.Embed(), sdk.ObjForKV(c, func(k, v sdk.Dyn) any {
+										return sdk.OnlyIf(sdk.And(sdk.Ne(k, "traits"), sdk.Ne(k, "properties")), sdk.Obj{
 											{sdk.Key(k), v},
-										}},
-										{sdk.If(c.Get("properties").Get("objects").IsSet()), sdk.Obj{
-											{"objects", sdk.Arr{
-												sdk.Each(sdk.For("o", c.Get("properties").Get("objects")), sdk.Obj{
-													{sdk.If(sdk.And(sdk.And(o.Get("spec").IsSet(), o.Get("spec").Get("template").IsSet()), o.Get("spec").Get("template").Get("spec").IsSet())), sdk.Obj{
-														{sdk.Embed(), sdk.Obj{
-															{sdk.Clauses(sdk.For("k, v", o), sdk.If(sdk.Ne(k, "spec"))), sdk.Obj{
-																{sdk.Key(k), v},
-															}},
-															{"spec", sdk.Obj{
-																{sdk.Clauses(sdk.For("k, v", o.Get("spec")), sdk.If(sdk.Ne(k, "template"))), sdk.Obj{
-																	{sdk.Key(k), v},
-																}},
-																{"template", sdk.Obj{
-																	{sdk.Clauses(sdk.For("k, v", o.Get("spec").Get("template")), sdk.If(sdk.Ne(k, "spec"))), sdk.Obj{
-																		{sdk.Key(k), v},
-																	}},
-																	{"spec", sdk.All(scheduled, sdk.Obj{
-																		{spec, o.Get("spec").Get("template").Get("spec")},
-																	})},
-																}},
-															}},
-														}},
-													}},
-													{sdk.If(sdk.And(sdk.And(sdk.And(sdk.And(o.Get("spec").IsSet(), o.Get("spec").Get("jobTemplate").IsSet()), o.Get("spec").Get("jobTemplate").Get("spec").IsSet()), o.Get("spec").Get("jobTemplate").Get("spec").Get("template").IsSet()), o.Get("spec").Get("jobTemplate").Get("spec").Get("template").Get("spec").IsSet())), sdk.Obj{
-														{sdk.Embed(), sdk.Obj{
-															{sdk.Clauses(sdk.For("k, v", o), sdk.If(sdk.Ne(k, "spec"))), sdk.Obj{
-																{sdk.Key(k), v},
-															}},
-															{"spec", sdk.Obj{
-																{sdk.Clauses(sdk.For("k, v", o.Get("spec")), sdk.If(sdk.Ne(k, "jobTemplate"))), sdk.Obj{
-																	{sdk.Key(k), v},
-																}},
-																{"jobTemplate", sdk.Obj{
-																	{sdk.Clauses(sdk.For("k, v", o.Get("spec").Get("jobTemplate")), sdk.If(sdk.Ne(k, "spec"))), sdk.Obj{
-																		{sdk.Key(k), v},
-																	}},
-																	{"spec", sdk.Obj{
-																		{sdk.Clauses(sdk.For("k, v", o.Get("spec").Get("jobTemplate").Get("spec")), sdk.If(sdk.Ne(k, "template"))), sdk.Obj{
+										})
+									})},
+									{sdk.If(c.Get("properties").IsSet()), sdk.Obj{
+										{"properties", sdk.Obj{
+											{sdk.Embed(), sdk.ObjForKV(c.Get("properties"), func(k, v sdk.Dyn) any {
+												return sdk.OnlyIf(sdk.Ne(k, "objects"), sdk.Obj{
+													{sdk.Key(k), v},
+												})
+											})},
+											{sdk.If(c.Get("properties").Get("objects").IsSet()), sdk.Obj{
+												{"objects", sdk.Arr{
+													sdk.ListFor(c.Get("properties").Get("objects"), func(o sdk.Dyn) any {
+														return sdk.Obj{
+															{sdk.If(sdk.And(sdk.And(o.Get("spec").IsSet(), o.Get("spec").Get("template").IsSet()), o.Get("spec").Get("template").Get("spec").IsSet())), sdk.Obj{
+																{sdk.Embed(), sdk.Obj{
+																	{sdk.Embed(), sdk.ObjForKV(o, func(k, v sdk.Dyn) any {
+																		return sdk.OnlyIf(sdk.Ne(k, "spec"), sdk.Obj{
 																			{sdk.Key(k), v},
-																		}},
-																		{"template", sdk.Obj{
-																			{sdk.Clauses(sdk.For("k, v", o.Get("spec").Get("jobTemplate").Get("spec").Get("template")), sdk.If(sdk.Ne(k, "spec"))), sdk.Obj{
+																		})
+																	})},
+																	{"spec", sdk.Obj{
+																		{sdk.Embed(), sdk.ObjForKV(o.Get("spec"), func(k, v sdk.Dyn) any {
+																			return sdk.OnlyIf(sdk.Ne(k, "template"), sdk.Obj{
 																				{sdk.Key(k), v},
-																			}},
+																			})
+																		})},
+																		{"template", sdk.Obj{
+																			{sdk.Embed(), sdk.ObjForKV(o.Get("spec").Get("template"), func(k, v sdk.Dyn) any {
+																				return sdk.OnlyIf(sdk.Ne(k, "spec"), sdk.Obj{
+																					{sdk.Key(k), v},
+																				})
+																			})},
 																			{"spec", sdk.All(scheduled, sdk.Obj{
-																				{spec, o.Get("spec").Get("jobTemplate").Get("spec").Get("template").Get("spec")},
+																				{spec, o.Get("spec").Get("template").Get("spec")},
 																			})},
 																		}},
 																	}},
 																}},
 															}},
-														}},
-													}},
-													{sdk.If(sdk.And(sdk.Or(sdk.Or(sdk.Not(o.Get("spec").IsSet()), sdk.Not(o.Get("spec").Get("template").IsSet())), sdk.Not(o.Get("spec").Get("template").Get("spec").IsSet())), sdk.Or(sdk.Or(sdk.Or(sdk.Or(sdk.Not(o.Get("spec").IsSet()), sdk.Not(o.Get("spec").Get("jobTemplate").IsSet())), sdk.Not(o.Get("spec").Get("jobTemplate").Get("spec").IsSet())), sdk.Not(o.Get("spec").Get("jobTemplate").Get("spec").Get("template").IsSet())), sdk.Not(o.Get("spec").Get("jobTemplate").Get("spec").Get("template").Get("spec").IsSet())))), sdk.Obj{
-														{sdk.Embed(), o},
-													}},
-												}),
+															{sdk.If(sdk.And(sdk.And(sdk.And(sdk.And(o.Get("spec").IsSet(), o.Get("spec").Get("jobTemplate").IsSet()), o.Get("spec").Get("jobTemplate").Get("spec").IsSet()), o.Get("spec").Get("jobTemplate").Get("spec").Get("template").IsSet()), o.Get("spec").Get("jobTemplate").Get("spec").Get("template").Get("spec").IsSet())), sdk.Obj{
+																{sdk.Embed(), sdk.Obj{
+																	{sdk.Embed(), sdk.ObjForKV(o, func(k, v sdk.Dyn) any {
+																		return sdk.OnlyIf(sdk.Ne(k, "spec"), sdk.Obj{
+																			{sdk.Key(k), v},
+																		})
+																	})},
+																	{"spec", sdk.Obj{
+																		{sdk.Embed(), sdk.ObjForKV(o.Get("spec"), func(k, v sdk.Dyn) any {
+																			return sdk.OnlyIf(sdk.Ne(k, "jobTemplate"), sdk.Obj{
+																				{sdk.Key(k), v},
+																			})
+																		})},
+																		{"jobTemplate", sdk.Obj{
+																			{sdk.Embed(), sdk.ObjForKV(o.Get("spec").Get("jobTemplate"), func(k, v sdk.Dyn) any {
+																				return sdk.OnlyIf(sdk.Ne(k, "spec"), sdk.Obj{
+																					{sdk.Key(k), v},
+																				})
+																			})},
+																			{"spec", sdk.Obj{
+																				{sdk.Embed(), sdk.ObjForKV(o.Get("spec").Get("jobTemplate").Get("spec"), func(k, v sdk.Dyn) any {
+																					return sdk.OnlyIf(sdk.Ne(k, "template"), sdk.Obj{
+																						{sdk.Key(k), v},
+																					})
+																				})},
+																				{"template", sdk.Obj{
+																					{sdk.Embed(), sdk.ObjForKV(o.Get("spec").Get("jobTemplate").Get("spec").Get("template"), func(k, v sdk.Dyn) any {
+																						return sdk.OnlyIf(sdk.Ne(k, "spec"), sdk.Obj{
+																							{sdk.Key(k), v},
+																						})
+																					})},
+																					{"spec", sdk.All(scheduled, sdk.Obj{
+																						{spec, o.Get("spec").Get("jobTemplate").Get("spec").Get("template").Get("spec")},
+																					})},
+																				}},
+																			}},
+																		}},
+																	}},
+																}},
+															}},
+															{sdk.If(sdk.And(sdk.Or(sdk.Or(sdk.Not(o.Get("spec").IsSet()), sdk.Not(o.Get("spec").Get("template").IsSet())), sdk.Not(o.Get("spec").Get("template").Get("spec").IsSet())), sdk.Or(sdk.Or(sdk.Or(sdk.Or(sdk.Not(o.Get("spec").IsSet()), sdk.Not(o.Get("spec").Get("jobTemplate").IsSet())), sdk.Not(o.Get("spec").Get("jobTemplate").Get("spec").IsSet())), sdk.Not(o.Get("spec").Get("jobTemplate").Get("spec").Get("template").IsSet())), sdk.Not(o.Get("spec").Get("jobTemplate").Get("spec").Get("template").Get("spec").IsSet())))), sdk.Obj{
+																{sdk.Embed(), o},
+															}},
+														}
+													}),
+												}},
 											}},
 										}},
 									}},
-								}},
-								{"traits", sdk.Lists.Concat(sdk.Arr{
-									sdk.Arr{
-										sdk.Each(sdk.Clauses(sdk.If(c.Get("traits").IsSet()), sdk.For("t", c.Get("traits")), sdk.If(sdk.And(sdk.Ne(t_.Get("type"), "affinity"), sdk.Ne(t_.Get("type"), "scheduling")))), t_),
-									},
-									sdk.Arr{
-										sdk.Obj{
-											{"type", "affinity"},
-											{"properties", given},
+									{"traits", sdk.Lists.Concat(sdk.Arr{
+										sdk.Arr{
+											sdk.OnlyIf(c.Get("traits").IsSet(), sdk.ListFor(c.Get("traits"), func(t_ sdk.Dyn) any {
+												return sdk.OnlyIf(sdk.And(sdk.Ne(t_.Get("type"), "affinity"), sdk.Ne(t_.Get("type"), "scheduling")), t_)
+											})),
 										},
-									},
-								})},
+										sdk.Arr{
+											sdk.Obj{
+												{"type", "affinity"},
+												{"properties", given},
+											},
+										},
+									})},
+								}},
 							}},
-						}},
+						}
 					}),
 				}},
 			}},
@@ -419,39 +460,41 @@ func Affinity() ([]byte, error) {
 		// (helmchart chart resources, CronJobs) and onto Application auxiliaries (rare).
 		// Named keys must match context.outputs.
 		PatchOutputs: sdk.Obj{
-			{sdk.For("name, o", ctx.Get("outputs")), sdk.Obj{
-				{sdk.If(sdk.And(o.Get("spec").IsSet(), o.Get("spec").Get("template").IsSet())), sdk.Obj{
-					{sdk.Key(name), sdk.Obj{
-						{"spec", sdk.Obj{
-							{"template", sdk.Obj{
-								{"spec", podSpec},
+			{sdk.Embed(), sdk.ObjForKV(ctx.Get("outputs"), func(name, o sdk.Dyn) any {
+				return sdk.Obj{
+					{sdk.If(sdk.And(o.Get("spec").IsSet(), o.Get("spec").Get("template").IsSet())), sdk.Obj{
+						{sdk.Key(name), sdk.Obj{
+							{"spec", sdk.Obj{
+								{"template", sdk.Obj{
+									{"spec", podSpec},
+								}},
 							}},
 						}},
 					}},
-				}},
-				{sdk.If(sdk.And(sdk.And(sdk.And(o.Get("spec").IsSet(), o.Get("spec").Get("jobTemplate").IsSet()), o.Get("spec").Get("jobTemplate").Get("spec").IsSet()), o.Get("spec").Get("jobTemplate").Get("spec").Get("template").IsSet())), sdk.Obj{
-					{sdk.Key(name), sdk.Obj{
-						{"spec", sdk.Obj{
-							{"jobTemplate", sdk.Obj{
-								{"spec", sdk.Obj{
-									{"template", sdk.Obj{
-										{"spec", podSpec},
+					{sdk.If(sdk.And(sdk.And(sdk.And(o.Get("spec").IsSet(), o.Get("spec").Get("jobTemplate").IsSet()), o.Get("spec").Get("jobTemplate").Get("spec").IsSet()), o.Get("spec").Get("jobTemplate").Get("spec").Get("template").IsSet())), sdk.Obj{
+						{sdk.Key(name), sdk.Obj{
+							{"spec", sdk.Obj{
+								{"jobTemplate", sdk.Obj{
+									{"spec", sdk.Obj{
+										{"template", sdk.Obj{
+											{"spec", podSpec},
+										}},
 									}},
 								}},
 							}},
 						}},
 					}},
-				}},
-				{sdk.If(sdk.And(sdk.And(sdk.Eq(o.Get("kind"), "Application"), o.Get("spec").IsSet()), o.Get("spec").Get("components").IsSet())), sdk.Obj{
-					{sdk.Key(name), sdk.Obj{
-						{"spec", sdk.Obj{
-							{"components", sdk.Field(sdk.All(scheduleAppComponents, sdk.Obj{
-								{"components", o.Get("spec").Get("components")},
-							}), "out")},
+					{sdk.If(sdk.And(sdk.And(sdk.Eq(o.Get("kind"), "Application"), o.Get("spec").IsSet()), o.Get("spec").Get("components").IsSet())), sdk.Obj{
+						{sdk.Key(name), sdk.Obj{
+							{"spec", sdk.Obj{
+								{"components", sdk.Field(sdk.All(scheduleAppComponents, sdk.Obj{
+									{"components", o.Get("spec").Get("components")},
+								}), "out")},
+							}},
 						}},
 					}},
-				}},
-			}},
+				}
+			})},
 		},
 	}.Publish()
 }

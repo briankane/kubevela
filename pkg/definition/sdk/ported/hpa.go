@@ -31,7 +31,6 @@ func Hpa() ([]byte, error) {
 	type_ := sdk.Definition("type")
 	value := sdk.Definition("value")
 	autoscaler := sdk.Local("Autoscaler")
-	m := sdk.Local("m")
 	params_ := sdk.Local("params")
 	return sdk.TraitDefinition{
 		Name: "hpa",
@@ -116,7 +115,7 @@ func Hpa() ([]byte, error) {
 		Outputs: sdk.Obj{
 			{"hpa", sdk.Obj{
 				{"resource", sdk.Obj{
-					{"apiVersion", sdk.FirstOf(sdk.Each(sdk.If(sdk.Lt(ctx.Get("clusterVersion").Get("minor"), 23)), "autoscaling/v2beta2"), "autoscaling/v2")},
+					{"apiVersion", sdk.FirstOf(sdk.OnlyIf(sdk.Lt(ctx.Get("clusterVersion").Get("minor"), 23), "autoscaling/v2beta2"), "autoscaling/v2")},
 					{"kind", "HorizontalPodAutoscaler"},
 					{"metadata", sdk.Obj{
 						{"name", ctx.Get("name")},
@@ -135,7 +134,7 @@ func Hpa() ([]byte, error) {
 									})},
 								}},
 							},
-							sdk.Each(sdk.If(sdk.P("mem").IsSet()), sdk.Obj{
+							sdk.OnlyIf(sdk.P("mem").IsSet(), sdk.Obj{
 								{"type", "Resource"},
 								{"resource", sdk.Obj{
 									{"name", "memory"},
@@ -145,18 +144,20 @@ func Hpa() ([]byte, error) {
 									})},
 								}},
 							}),
-							sdk.Each(sdk.Clauses(sdk.If(sdk.P("podCustomMetrics").IsSet()), sdk.For("m", sdk.P("podCustomMetrics"))), sdk.Obj{
-								{"type", "Pods"},
-								{"pods", sdk.Obj{
-									{"metric", sdk.Obj{
-										{"name", m.Get("name")},
+							sdk.OnlyIf(sdk.P("podCustomMetrics").IsSet(), sdk.ListFor(sdk.P("podCustomMetrics"), func(m sdk.Dyn) any {
+								return sdk.Obj{
+									{"type", "Pods"},
+									{"pods", sdk.Obj{
+										{"metric", sdk.Obj{
+											{"name", m.Get("name")},
+										}},
+										{"target", sdk.Obj{
+											{"type", "AverageValue"},
+											{"averageValue", m.Get("value")},
+										}},
 									}},
-									{"target", sdk.Obj{
-										{"type", "AverageValue"},
-										{"averageValue", m.Get("value")},
-									}},
-								}},
-							}),
+								}
+							})),
 						}},
 					})},
 				}},

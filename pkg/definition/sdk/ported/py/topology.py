@@ -1,7 +1,6 @@
 """topology, generated from its CUE by structured.GenerateSDK."""
-from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
-from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, each, eq,
-                                     map_type, ne, not_, or_, param_of, param_refs, raw_param, string_type)
+from vela_definitions.core import boolean, list_of, string
+from vela_definitions.define import (context, decl, map_type, param_of, param_refs, string_type)
 from vela_definitions.roles import define_policy
 
 p = param_refs()

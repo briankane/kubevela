@@ -102,12 +102,12 @@ func Resource() ([]byte, error) {
 					{"memory", m},
 				}},
 			}},
-			{sdk.Let("content"), sdk.FirstOf(sdk.Each(sdk.If(onlyOne), sdk.Obj{
+			{sdk.Let("content"), sdk.FirstOf(sdk.OnlyIf(onlyOne, sdk.Obj{
 				{"resources", sdk.Obj{
 					{"requests", one},
 					{"limits", one},
 				}},
-			}), sdk.Each(sdk.If(sdk.Not(onlyOne)), both))},
+			}), sdk.OnlyIf(sdk.Not(onlyOne), both))},
 		},
 		Description: "Add resource requests and limits on K8s pod for your workload which follows the pod spec in path 'spec.template.'",
 		AppliesTo: sdk.Arr{
@@ -136,27 +136,29 @@ func Resource() ([]byte, error) {
 			}).Describe("Specify the resources in limits").Optional()},
 		}),
 		Patch: sdk.Obj{
-			{sdk.Clauses(sdk.If(ctx.Get("output").Get("spec").IsSet()), sdk.If(ctx.Get("output").Get("spec").Get("template").IsSet())), sdk.Obj{
-				{"spec", sdk.Obj{
-					{"template", sdk.Obj{
-						{"spec", sdk.Obj{
-							{sdk.Doc("containers"), sdk.PatchKey("name")},
-							{"containers", sdk.Arr{
-								content,
+			{sdk.If(ctx.Get("output").Get("spec").IsSet()), sdk.Obj{
+				{sdk.If(ctx.Get("output").Get("spec").Get("template").IsSet()), sdk.Obj{
+					{"spec", sdk.Obj{
+						{"template", sdk.Obj{
+							{"spec", sdk.Obj{
+								{sdk.Doc("containers"), sdk.PatchKey("name")},
+								{"containers", sdk.Arr{
+									content,
+								}},
 							}},
 						}},
 					}},
 				}},
-			}},
-			{sdk.Clauses(sdk.If(ctx.Get("output").Get("spec").IsSet()), sdk.If(ctx.Get("output").Get("spec").Get("jobTemplate").IsSet())), sdk.Obj{
-				{"spec", sdk.Obj{
-					{"jobTemplate", sdk.Obj{
-						{"spec", sdk.Obj{
-							{"template", sdk.Obj{
-								{"spec", sdk.Obj{
-									{sdk.Doc("containers"), sdk.PatchKey("name")},
-									{"containers", sdk.Arr{
-										content,
+				{sdk.If(ctx.Get("output").Get("spec").Get("jobTemplate").IsSet()), sdk.Obj{
+					{"spec", sdk.Obj{
+						{"jobTemplate", sdk.Obj{
+							{"spec", sdk.Obj{
+								{"template", sdk.Obj{
+									{"spec", sdk.Obj{
+										{sdk.Doc("containers"), sdk.PatchKey("name")},
+										{"containers", sdk.Arr{
+											content,
+										}},
 									}},
 								}},
 							}},

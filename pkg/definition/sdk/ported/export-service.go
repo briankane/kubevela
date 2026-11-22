@@ -26,9 +26,7 @@ func ExportService() ([]byte, error) {
 	_ = ctx
 	getPlacements := sdk.Local("getPlacements")
 	meta := sdk.Local("meta")
-	o := sdk.Local("o")
 	objects := sdk.Local("objects")
-	p_ := sdk.Local("p")
 	return sdk.WorkflowStepDefinition{
 		Name:        "export-service",
 		Imports:     []string{"vela/kube", "vela/op"},
@@ -95,14 +93,18 @@ func ExportService() ([]byte, error) {
 				}},
 			})},
 			{"apply", sdk.Obj{
-				{sdk.For("p", getPlacements.Get("placements")), sdk.Obj{
-					{sdk.For("o", objects), sdk.Obj{
-						{sdk.Key(sdk.Fmt("%v-%v", p_.Get("cluster"), o.Get("kind"))), sdk.Call(sdk.KubeApply, sdk.KubeApplyParams{
-							Value:   sdk.As[map[string]any](o),
-							Cluster: sdk.As[string](p_.Get("cluster")),
+				{sdk.Embed(), sdk.ObjFor(getPlacements.Get("placements"), func(p_ sdk.Dyn) any {
+					return sdk.Obj{
+						{sdk.Embed(), sdk.ObjFor(objects, func(o sdk.Dyn) any {
+							return sdk.Obj{
+								{sdk.Key(sdk.Fmt("%v-%v", p_.Get("cluster"), o.Get("kind"))), sdk.Call(sdk.KubeApply, sdk.KubeApplyParams{
+									Value:   sdk.As[map[string]any](o),
+									Cluster: sdk.As[string](p_.Get("cluster")),
+								})},
+							}
 						})},
-					}},
-				}},
+					}
+				})},
 			}},
 		},
 	}.Publish()

@@ -11,23 +11,17 @@ pub fn gateway() -> String {
 	let port = def("port");
 	let service_ = def("service");
 	let hosts = local("hosts");
-	let i = local("i");
-	let ig = local("ig");
 	let ingressName = local("ingressName");
 	let ingresses = local("ingresses");
-	let k = local("k");
-	let lb = local("lb");
 	let lbs = local("lbs");
-	let r = local("r");
 	let serviceName = local("serviceName");
 	let suffix = local("suffix");
-	let v = local("v");
 	TraitDefinition {
 		name: "gateway",
 		helpers: Some(obj! {
 			// Clusters before 1.19 serve only the beta Ingress API.
 			legacy => lt(ctx().get("clusterVersion").get("minor"), 19),
-			ingressAPIVersion => first_of!(each(If(legacy.clone()), "networking.k8s.io/v1beta1"), "networking.k8s.io/v1"),
+			ingressAPIVersion => first_of!(only_if(legacy.clone(), "networking.k8s.io/v1beta1"), "networking.k8s.io/v1"),
 			// The backend an Ingress path routes to, in the shape its API version takes.
 			backend => obj! {
 				service_ => string_type(),
@@ -57,7 +51,7 @@ pub fn gateway() -> String {
 		}.into_value()),
 		more: obj! {
 			// a name suffixes every object, so several gateways can sit on one component
-			Let("suffix") => first_of!(each(If(p("name").is_set()), add("-", p("name"))), ""),
+			Let("suffix") => first_of!(only_if(p("name").is_set(), add("-", p("name"))), ""),
 			Let("serviceName") => one_of!(add(ctx().get("name"), suffix.clone())).default(p("existingServiceName")),
 			Let("ingressName") => add(ctx().get("name"), suffix.clone()),
 		},
@@ -92,11 +86,11 @@ pub fn gateway() -> String {
 							LABEL_APP_COMPONENT => ctx().get("name"),
 						},
 						"ports" => arr![
-							each(For("_, v", p("http")), obj! {
-								"name" => add("port-", strconv::format_int(v.clone(), 10)),
-								"port" => v.clone(),
-								"targetPort" => v.clone(),
-							}),
+							list_for_kv(p("http"), |_, v| obj! {
+									"name" => add("port-", strconv::format_int(v.clone(), 10)),
+									"port" => v.clone(),
+									"targetPort" => v.clone(),
+								}),
 						],
 					},
 				}),
@@ -114,14 +108,14 @@ pub fn gateway() -> String {
 							If(p("gatewayHost").is_set()) => obj! {
 								"ingress.controller/host" => p("gatewayHost"),
 							},
-							clauses!(If(p("annotations").is_set()), For("k, v", p("annotations"))) => obj! {
-								key(fmt!("{}", k.clone())) => fmt!("{}", v.clone()),
-							},
+							embed() => only_if(p("annotations").is_set(), obj_for_kv(p("annotations"), |k, v| obj! {
+									key(fmt!("{}", k.clone())) => fmt!("{}", v.clone()),
+								})),
 						},
 						"labels" => obj! {
-							clauses!(If(p("labels").is_set()), For("k, v", p("labels"))) => obj! {
-								key(fmt!("{}", k.clone())) => fmt!("{}", v.clone()),
-							},
+							embed() => only_if(p("labels").is_set(), obj_for_kv(p("labels"), |k, v| obj! {
+									key(fmt!("{}", k.clone())) => fmt!("{}", v.clone()),
+								})),
 						},
 					},
 					"spec" => obj! {
@@ -145,14 +139,14 @@ pub fn gateway() -> String {
 								},
 								"http" => obj! {
 									"paths" => arr![
-										each(For("k, v", p("http")), obj! {
-											"path" => k.clone(),
-											"pathType" => p("pathType"),
-											"backend" => all!(backend.clone(), obj! {
-												service_ => serviceName.clone(),
-												port => v.clone(),
+										list_for_kv(p("http"), |k, v| obj! {
+												"path" => k.clone(),
+												"pathType" => p("pathType"),
+												"backend" => all!(backend.clone(), obj! {
+													service_ => serviceName.clone(),
+													port => v.clone(),
+												}),
 											}),
-										}),
 									],
 								},
 							},
@@ -163,16 +157,16 @@ pub fn gateway() -> String {
 		}.into(),
 		status: obj! {
 			Let("ingresses") => arr![
-				each(clauses!(For("i", ctx().get("outputs")), If(eq(i.get("kind"), "Ingress")), If(eq(i.get("metadata").get("name"), ingressName.clone()))), i.clone()),
+				list_for(ctx().get("outputs"), |i| only_if(eq(i.get("kind"), "Ingress"), only_if(eq(i.get("metadata").get("name"), ingressName.clone()), i.clone()))),
 			],
 			Let("lbs") => arr![
-				each(clauses!(For("ig", ingresses.clone()), If(ig.get("status").get("loadBalancer").get("ingress").is_set()), For("lb", ig.get("status").get("loadBalancer").get("ingress"))), lb.clone()),
+				list_for(ingresses.clone(), |ig| only_if(ig.get("status").get("loadBalancer").get("ingress").is_set(), then_for(ig.get("status").get("loadBalancer").get("ingress"), |lb| lb.clone()))),
 			],
 			Let("hosts") => arr![
-				each(clauses!(For("ig", ingresses.clone()), If(ig.get("spec").get("rules").is_set()), For("r", ig.get("spec").get("rules")), If(r.get("host").is_set())), r.get("host")),
+				list_for(ingresses.clone(), |ig| only_if(ig.get("spec").get("rules").is_set(), then_for(ig.get("spec").get("rules"), |r| only_if(r.get("host").is_set(), r.get("host"))))),
 			],
 			"healthy" => gt(len(ingresses.clone()), 0),
-			"message" => first_of!(each(If(eq(len(lbs.clone()), 0)), add(add("No loadBalancer found, visiting by using 'vela port-forward ", ctx().get("appName")), "'\n")), each(clauses!(If(field!(at(lbs.clone(), 0), "ip").is_set()), If(gt(len(hosts.clone()), 0))), fmt!("Visiting URL: {}, IP: {}\n", at(hosts.clone(), 0), field!(at(lbs.clone(), 0), "ip"))), each(If(field!(at(lbs.clone(), 0), "ip").is_set()), fmt!("Host not specified, visit the cluster or load balancer in front of the cluster, IP: {}\n", field!(at(lbs.clone(), 0), "ip"))), each(If(gt(len(hosts.clone()), 0)), fmt!("Visiting URL: {}\n", at(hosts.clone(), 0))), "Host not specified, visit the cluster or load balancer in front of the cluster\n"),
+			"message" => first_of!(only_if(eq(len(lbs.clone()), 0), add(add("No loadBalancer found, visiting by using 'vela port-forward ", ctx().get("appName")), "'\n")), only_if(field!(at(lbs.clone(), 0), "ip").is_set(), only_if(gt(len(hosts.clone()), 0), fmt!("Visiting URL: {}, IP: {}\n", at(hosts.clone(), 0), field!(at(lbs.clone(), 0), "ip")))), only_if(field!(at(lbs.clone(), 0), "ip").is_set(), fmt!("Host not specified, visit the cluster or load balancer in front of the cluster, IP: {}\n", field!(at(lbs.clone(), 0), "ip"))), only_if(gt(len(hosts.clone()), 0), fmt!("Visiting URL: {}\n", at(hosts.clone(), 0))), "Host not specified, visit the cluster or load balancer in front of the cluster\n"),
 		}.into(),
 		..Default::default()
 	}

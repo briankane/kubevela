@@ -1,7 +1,6 @@
 """apply-object, generated from its CUE by structured.GenerateSDK."""
-from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
-from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, each, eq,
-                                     ne, not_, object_type, or_, param_of, param_refs, raw_param)
+from vela_definitions.core import string
+from vela_definitions.define import (call, context, decl, object_type, param_of, param_refs)
 from vela_definitions.roles import define_workflow_step
 from vela_definitions.providers import KubeApply, KubeApplyParams
 

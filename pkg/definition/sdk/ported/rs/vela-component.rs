@@ -19,12 +19,6 @@ pub fn vela_component() -> String {
 	let services = hidden("services");
 	let svc = hidden("svc");
 	let traits = hidden("traits");
-	let i = local("i");
-	let j = local("j");
-	let p_ = local("p");
-	let s = local("s");
-	let t_ = local("t");
-	let u = local("u");
 	SourceDefinition {
 		name: "vela-component",
 		imports: vec!["vela/kube"],
@@ -43,7 +37,7 @@ pub fn vela_component() -> String {
 			// The cluster an Application's service entry is placed in, the hub reporting none.
 			clusterOf => obj! {
 				service => any_type(),
-				"out" => first_of!(each(If(ne(one_of!("").default(service.get("cluster")), "")), one_of!("").default(service.get("cluster"))), "local"),
+				"out" => first_of!(only_if(ne(one_of!("").default(service.get("cluster")), ""), one_of!("").default(service.get("cluster"))), "local"),
 			},
 			// A source reporting live status: kept for a minute, and never served stale.
 			Let("LiveStatus") => all!(source_schema(), obj! {
@@ -88,23 +82,23 @@ pub fn vela_component() -> String {
 			cluster => one_of!("local").default(p("cluster")),
 			services => one_of!(arr![]).default(app.get("$returns").get("status").get("services")),
 			named => arr![
-				each(clauses!(For("s", services.clone()), If(eq(s.get("name"), p("component")))), obj! {
-					"cluster" => field!(all!(clusterOf.clone(), obj! {
-						service => s.clone(),
-					}), "out"),
-					"svc" => s.clone(),
-				}),
+				list_for(services.clone(), |s| only_if(eq(s.get("name"), p("component")), obj! {
+						"cluster" => field!(all!(clusterOf.clone(), obj! {
+							service => s.clone(),
+						}), "out"),
+						"svc" => s.clone(),
+					})),
 			],
 			matches_ => arr![
-				each(clauses!(For("p", named.clone()), If(eq(p_.get("cluster"), cluster.clone()))), p_.clone()),
+				list_for(named.clone(), |p_| only_if(eq(p_.get("cluster"), cluster.clone()), p_.clone())),
 			],
 			"errs" => arr![
-				each(If(eq(len(named.clone()), 0)), fmt!("application {}/{} reports no component {}", ns.clone(), p("app"), p("component"))),
-				each(If(and(gt(len(named.clone()), 0), eq(len(matches_.clone()), 0))), add(fmt!("component {} of application {}/{} is not placed in cluster {}; it is in: ", p("component"), ns.clone(), p("app"), cluster.clone()), strings::join(arr![
-					each(For("p", named.clone()), p_.get("cluster")),
+				only_if(eq(len(named.clone()), 0), fmt!("application {}/{} reports no component {}", ns.clone(), p("app"), p("component"))),
+				only_if(and(gt(len(named.clone()), 0), eq(len(matches_.clone()), 0)), add(fmt!("component {} of application {}/{} is not placed in cluster {}; it is in: ", p("component"), ns.clone(), p("app"), cluster.clone()), strings::join(arr![
+					list_for(named.clone(), |p_| p_.get("cluster")),
 				], ", "))),
 			],
-			svc => first_of!(each(If(gt(len(matches_.clone()), 0)), field!(at(matches_.clone(), 0), "svc")), obj! {}),
+			svc => first_of!(only_if(gt(len(matches_.clone()), 0), field!(at(matches_.clone(), 0), "svc")), obj! {}),
 			traits => one_of!(arr![]).default(svc.get("traits")),
 			"output" => obj! {
 				"name" => p("component"),
@@ -117,14 +111,14 @@ pub fn vela_component() -> String {
 				// Keyed by type, so where a component carries two traits of one type the first wins:
 				// the guard emits an entry only at the first index of its type.
 				"traits" => obj! {
-					clauses!(For("i, t", traits.clone()), If(eq(first_of!(each(clauses!(For("j, u", traits.clone()), If(eq(u.get("type"), t_.get("type")))), j.clone())), i.clone()))) => obj! {
-						key(fmt!("{}", t_.get("type"))) => obj! {
-							"healthy" => t_.get("healthy"),
-							"pending" => one_of!(false).default(t_.get("pending")),
-							"message" => one_of!("").default(t_.get("message")),
-							"details" => one_of!(obj! {}).default(t_.get("details")),
-						},
-					},
+					embed() => obj_for_kv(traits.clone(), |i, t_| only_if(eq(first_of!(list_for_kv(traits.clone(), |j, u| only_if(eq(u.get("type"), t_.get("type")), j.clone()))), i.clone()), obj! {
+							key(fmt!("{}", t_.get("type"))) => obj! {
+								"healthy" => t_.get("healthy"),
+								"pending" => one_of!(false).default(t_.get("pending")),
+								"message" => one_of!("").default(t_.get("message")),
+								"details" => one_of!(obj! {}).default(t_.get("details")),
+							},
+						})),
 				},
 			},
 		}.into(),

@@ -15,7 +15,6 @@ private val cluster = local("cluster")
 private val clusterName = local("clusterName")
 private val granted = local("granted")
 private val namespaced = local("namespaced")
-private val p_ = local("p")
 
 /** serviceAccount publishes service-account. */
 fun serviceAccount(): String = defineTrait(
@@ -47,21 +46,21 @@ fun serviceAccount(): String = defineTrait(
 				"name" to name,
 			),
 			"rules" to arr(
-				each(For("p", privileges_), obj(
-					"verbs" to p_["verbs"],
-					If(p_["apiGroups"].isSet()) to obj(
-						"apiGroups" to p_["apiGroups"],
-					),
-					If(p_["resources"].isSet()) to obj(
-						"resources" to p_["resources"],
-					),
-					If(p_["resourceNames"].isSet()) to obj(
-						"resourceNames" to p_["resourceNames"],
-					),
-					If(p_["nonResourceURLs"].isSet()) to obj(
-						"nonResourceURLs" to p_["nonResourceURLs"],
-					),
-				)),
+				listFor(privileges_, { p_ -> obj(
+						"verbs" to p_["verbs"],
+						If(p_["apiGroups"].isSet()) to obj(
+							"apiGroups" to p_["apiGroups"],
+						),
+						If(p_["resources"].isSet()) to obj(
+							"resources" to p_["resources"],
+						),
+						If(p_["resourceNames"].isSet()) to obj(
+							"resourceNames" to p_["resourceNames"],
+						),
+						If(p_["nonResourceURLs"].isSet()) to obj(
+							"nonResourceURLs" to p_["nonResourceURLs"],
+						),
+					) }),
 			),
 		),
 		// A RoleBinding or ClusterRoleBinding of the role of the same name to the ServiceAccount.
@@ -96,10 +95,10 @@ fun serviceAccount(): String = defineTrait(
 		Let("clusterName") to fmt("{}:{}", ctx["namespace"], account_),
 		Let("granted") to oneOf(arr()).default(p("privileges")),
 		Let("cluster") to arr(
-			each(clauses(For("p", granted), If(eq(p_["scope"], "cluster"))), p_),
+			listFor(granted, { p_ -> onlyIf(eq(p_["scope"], "cluster"), p_) }),
 		),
 		Let("namespaced") to arr(
-			each(clauses(For("p", granted), If(eq(p_["scope"], "namespace"))), p_),
+			listFor(granted, { p_ -> onlyIf(eq(p_["scope"], "namespace"), p_) }),
 		),
 	),
 	description = "Specify serviceAccount for your workload which follows the pod spec in path 'spec.template'.",

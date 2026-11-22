@@ -11,17 +11,11 @@ private val legacy = def("Legacy")
 private val port = def("port")
 private val service_ = def("service")
 private val hosts = local("hosts")
-private val i = local("i")
-private val ig = local("ig")
 private val ingressName = local("ingressName")
 private val ingresses = local("ingresses")
-private val k = local("k")
-private val lb = local("lb")
 private val lbs = local("lbs")
-private val r = local("r")
 private val serviceName = local("serviceName")
 private val suffix = local("suffix")
-private val v_ = local("v")
 
 /** gateway publishes gateway. */
 fun gateway(): String = defineTrait(
@@ -29,7 +23,7 @@ fun gateway(): String = defineTrait(
 	helpers = obj(
 		// Clusters before 1.19 serve only the beta Ingress API.
 		legacy to lt(ctx["clusterVersion"]["minor"], 19),
-		ingressAPIVersion to firstOf(each(If(legacy), "networking.k8s.io/v1beta1"), "networking.k8s.io/v1"),
+		ingressAPIVersion to firstOf(onlyIf(legacy, "networking.k8s.io/v1beta1"), "networking.k8s.io/v1"),
 		// The backend an Ingress path routes to, in the shape its API version takes.
 		backend to obj(
 			service_ to stringType,
@@ -59,7 +53,7 @@ fun gateway(): String = defineTrait(
 	),
 	more = obj(
 		// a name suffixes every object, so several gateways can sit on one component
-		Let("suffix") to firstOf(each(If(p("name").isSet()), add("-", p("name"))), ""),
+		Let("suffix") to firstOf(onlyIf(p("name").isSet(), add("-", p("name"))), ""),
 		Let("serviceName") to oneOf(add(ctx["name"], suffix)).default(p("existingServiceName")),
 		Let("ingressName") to add(ctx["name"], suffix),
 	),
@@ -94,11 +88,11 @@ fun gateway(): String = defineTrait(
 						labelAppComponent to ctx["name"],
 					),
 					"ports" to arr(
-						each(For("_, v", p("http")), obj(
-							"name" to add("port-", strconv.formatInt(v_, 10)),
-							"port" to v_,
-							"targetPort" to v_,
-						)),
+						listForKV(p("http"), { _, v_ -> obj(
+								"name" to add("port-", strconv.formatInt(v_, 10)),
+								"port" to v_,
+								"targetPort" to v_,
+							) }),
 					),
 				),
 			)),
@@ -116,14 +110,14 @@ fun gateway(): String = defineTrait(
 						If(p("gatewayHost").isSet()) to obj(
 							"ingress.controller/host" to p("gatewayHost"),
 						),
-						clauses(If(p("annotations").isSet()), For("k, v", p("annotations"))) to obj(
-							key(fmt("{}", k)) to fmt("{}", v_),
-						),
+						embed() to onlyIf(p("annotations").isSet(), objForKV(p("annotations"), { k, v_ -> obj(
+								key(fmt("{}", k)) to fmt("{}", v_),
+							) })),
 					),
 					"labels" to obj(
-						clauses(If(p("labels").isSet()), For("k, v", p("labels"))) to obj(
-							key(fmt("{}", k)) to fmt("{}", v_),
-						),
+						embed() to onlyIf(p("labels").isSet(), objForKV(p("labels"), { k, v_ -> obj(
+								key(fmt("{}", k)) to fmt("{}", v_),
+							) })),
 					),
 				),
 				"spec" to obj(
@@ -147,14 +141,14 @@ fun gateway(): String = defineTrait(
 							),
 							"http" to obj(
 								"paths" to arr(
-									each(For("k, v", p("http")), obj(
-										"path" to k,
-										"pathType" to p("pathType"),
-										"backend" to all(backend, obj(
-											service_ to serviceName,
-											port to v_,
-										)),
-									)),
+									listForKV(p("http"), { k, v_ -> obj(
+											"path" to k,
+											"pathType" to p("pathType"),
+											"backend" to all(backend, obj(
+												service_ to serviceName,
+												port to v_,
+											)),
+										) }),
 								),
 							),
 						),
@@ -165,15 +159,15 @@ fun gateway(): String = defineTrait(
 	),
 	status = obj(
 		Let("ingresses") to arr(
-			each(clauses(For("i", ctx["outputs"]), If(eq(i["kind"], "Ingress")), If(eq(i["metadata"]["name"], ingressName))), i),
+			listFor(ctx["outputs"], { i -> onlyIf(eq(i["kind"], "Ingress"), onlyIf(eq(i["metadata"]["name"], ingressName), i)) }),
 		),
 		Let("lbs") to arr(
-			each(clauses(For("ig", ingresses), If(ig["status"]["loadBalancer"]["ingress"].isSet()), For("lb", ig["status"]["loadBalancer"]["ingress"])), lb),
+			listFor(ingresses, { ig -> onlyIf(ig["status"]["loadBalancer"]["ingress"].isSet(), thenFor(ig["status"]["loadBalancer"]["ingress"], { lb -> lb })) }),
 		),
 		Let("hosts") to arr(
-			each(clauses(For("ig", ingresses), If(ig["spec"]["rules"].isSet()), For("r", ig["spec"]["rules"]), If(r["host"].isSet())), r["host"]),
+			listFor(ingresses, { ig -> onlyIf(ig["spec"]["rules"].isSet(), thenFor(ig["spec"]["rules"], { r -> onlyIf(r["host"].isSet(), r["host"]) })) }),
 		),
 		"healthy" to gt(len(ingresses), 0),
-		"message" to firstOf(each(If(eq(len(lbs), 0)), add(add("No loadBalancer found, visiting by using 'vela port-forward ", ctx["appName"]), "'\n")), each(clauses(If(field(at(lbs, 0), "ip").isSet()), If(gt(len(hosts), 0))), fmt("Visiting URL: {}, IP: {}\n", at(hosts, 0), field(at(lbs, 0), "ip"))), each(If(field(at(lbs, 0), "ip").isSet()), fmt("Host not specified, visit the cluster or load balancer in front of the cluster, IP: {}\n", field(at(lbs, 0), "ip"))), each(If(gt(len(hosts), 0)), fmt("Visiting URL: {}\n", at(hosts, 0))), "Host not specified, visit the cluster or load balancer in front of the cluster\n"),
+		"message" to firstOf(onlyIf(eq(len(lbs), 0), add(add("No loadBalancer found, visiting by using 'vela port-forward ", ctx["appName"]), "'\n")), onlyIf(field(at(lbs, 0), "ip").isSet(), onlyIf(gt(len(hosts), 0), fmt("Visiting URL: {}, IP: {}\n", at(hosts, 0), field(at(lbs, 0), "ip")))), onlyIf(field(at(lbs, 0), "ip").isSet(), fmt("Host not specified, visit the cluster or load balancer in front of the cluster, IP: {}\n", field(at(lbs, 0), "ip"))), onlyIf(gt(len(hosts), 0), fmt("Visiting URL: {}\n", at(hosts, 0))), "Host not specified, visit the cluster or load balancer in front of the cluster\n"),
 	),
 )

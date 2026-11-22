@@ -9,7 +9,6 @@ private val job_ = def("job")
 private val paramCount = hidden("paramCount")
 private val script = hidden("script")
 private val job__ = local("job")
-private val k = local("k")
 private val params = local("params")
 
 /** restartWorkflow publishes restart-workflow. */
@@ -21,9 +20,11 @@ fun restartWorkflow(): String = defineWorkflowStep(
 		succeeded to obj(
 			job_ to anyType,
 			embed() to all(BuiltinConditionalWait, obj(
-				clauses(If(job_["\$returns"]["value"]["status"].isSet()), If(job_["\$returns"]["value"]["status"]["succeeded"].isSet())) to obj(
-					"\$params" to obj(
-						"continue" to gt(job_["\$returns"]["value"]["status"]["succeeded"], 0),
+				If(job_["\$returns"]["value"]["status"].isSet()) to obj(
+					If(job_["\$returns"]["value"]["status"]["succeeded"].isSet()) to obj(
+						"\$params" to obj(
+							"continue" to gt(job_["\$returns"]["value"]["status"]["succeeded"], 0),
+						),
 					),
 				),
 			)),
@@ -39,11 +40,11 @@ fun restartWorkflow(): String = defineWorkflowStep(
 	)),
 	run = obj(
 		paramCount to len(arr(
-			each(clauses(For("k", arr(
+			listFor(arr(
 				"at",
 				"after",
 				"every",
-			)), If(field(at(params, k), "value").isSet())), 1),
+			), { k -> onlyIf(field(at(params, k), "value").isSet(), 1) }),
 		)),
 		If(ne(paramCount, 1)) to obj(
 			"validateParams" to call(BuiltinFail, BuiltinFailParams(

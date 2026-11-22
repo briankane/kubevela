@@ -1,8 +1,6 @@
 """share-cloud-resource, generated from its CUE by structured.GenerateSDK."""
-from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
-from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, def_,
-                                     each, eq, list_type, local, ne, not_, open_, optional, or_, param_of, param_refs,
-                                     params_schema, raw_param, string_type, workflow_step_schema)
+from vela_definitions.define import (Let, all_of, context, decl, def_, list_type, local, open_, optional, param_of,
+                                     param_refs, params_schema, string_type, workflow_step_schema)
 from vela_definitions.roles import define_workflow_step
 from vela_definitions.providers import OpShareCloudResource
 

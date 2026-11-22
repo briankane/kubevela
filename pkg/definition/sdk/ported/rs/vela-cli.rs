@@ -11,15 +11,9 @@ pub fn vela_cli() -> String {
 	let account = local("account");
 	let deDupVolumesArray = local("deDupVolumesArray");
 	let hostPaths = local("hostPaths");
-	let i = local("i");
-	let j = local("j");
 	let job__ = local("job");
 	let mountsArray = local("mountsArray");
 	let secrets = local("secrets");
-	let v = local("v");
-	let val = local("val");
-	let vi = local("vi");
-	let vj = local("vj");
 	let volumesList = local("volumesList");
 	WorkflowStepDefinition {
 		name: "vela-cli",
@@ -29,9 +23,11 @@ pub fn vela_cli() -> String {
 			succeeded => obj! {
 				job_ => any_type(),
 				embed() => all!(BUILTIN_CONDITIONAL_WAIT, obj! {
-					clauses!(If(job_.get("$returns").get("value").get("status").is_set()), If(job_.get("$returns").get("value").get("status").get("succeeded").is_set())) => obj! {
-						"$params" => obj! {
-							"continue" => gt(job_.get("$returns").get("value").get("status").get("succeeded"), 0),
+					If(job_.get("$returns").get("value").get("status").is_set()) => obj! {
+						If(job_.get("$returns").get("value").get("status").get("succeeded").is_set()) => obj! {
+							"$params" => obj! {
+								"continue" => gt(job_.get("$returns").get("value").get("status").get("succeeded"), 0),
+							},
 						},
 					},
 				}),
@@ -81,52 +77,52 @@ pub fn vela_cli() -> String {
 		}).into(),
 		run: obj! {
 			Let("secrets") => arr![
-				each(clauses!(If(p("storage").is_set()), If(p("storage").get("secret").is_set()), For("v", p("storage").get("secret"))), v.clone()),
+				only_if(p("storage").is_set(), only_if(p("storage").get("secret").is_set(), list_for(p("storage").get("secret"), |v| v.clone()))),
 			],
 			Let("hostPaths") => arr![
-				each(clauses!(If(p("storage").is_set()), If(p("storage").get("hostPath").is_set()), For("v", p("storage").get("hostPath"))), v.clone()),
+				only_if(p("storage").is_set(), only_if(p("storage").get("hostPath").is_set(), list_for(p("storage").get("hostPath"), |v| v.clone()))),
 			],
 			"mountsArray" => arr![
-				each(For("v", secrets.clone()), obj! {
-					"name" => add("secret-", v.get("name")),
-					"mountPath" => v.get("mountPath"),
-					If(v.get("subPath").is_set()) => obj! {
-						"subPath" => v.get("subPath"),
-					},
-				}),
-				each(For("v", hostPaths.clone()), obj! {
-					"name" => add("hostpath-", v.get("name")),
-					"mountPath" => v.get("mountPath"),
-				}),
+				list_for(secrets.clone(), |v| obj! {
+						"name" => add("secret-", v.get("name")),
+						"mountPath" => v.get("mountPath"),
+						If(v.get("subPath").is_set()) => obj! {
+							"subPath" => v.get("subPath"),
+						},
+					}),
+				list_for(hostPaths.clone(), |v| obj! {
+						"name" => add("hostpath-", v.get("name")),
+						"mountPath" => v.get("mountPath"),
+					}),
 			],
 			"volumesList" => arr![
-				each(For("v", secrets.clone()), obj! {
-					"name" => add("secret-", v.get("name")),
-					"secret" => obj! {
-						"defaultMode" => v.get("defaultMode"),
-						"secretName" => v.get("secretName"),
-						If(v.get("items").is_set()) => obj! {
-							"items" => v.get("items"),
+				list_for(secrets.clone(), |v| obj! {
+						"name" => add("secret-", v.get("name")),
+						"secret" => obj! {
+							"defaultMode" => v.get("defaultMode"),
+							"secretName" => v.get("secretName"),
+							If(v.get("items").is_set()) => obj! {
+								"items" => v.get("items"),
+							},
 						},
-					},
-				}),
-				each(For("v", hostPaths.clone()), obj! {
-					"name" => add("hostpath-", v.get("name")),
-					"hostPath" => obj! {
-						"path" => v.get("path"),
-						"type" => v.get("type"),
-					},
-				}),
+					}),
+				list_for(hostPaths.clone(), |v| obj! {
+						"name" => add("hostpath-", v.get("name")),
+						"hostPath" => obj! {
+							"path" => v.get("path"),
+							"type" => v.get("type"),
+						},
+					}),
 			],
 			"deDupVolumesArray" => arr![
-				each(clauses!(For("val", arr![
-					each(For("i, vi", volumesList.clone()), obj! {
-						clauses!(For("j, vj", volumesList.clone()), If(and(lt(j.clone(), i.clone()), eq(vi.get("name"), vj.get("name"))))) => obj! {
-							ignore => true,
-						},
-						embed() => vi.clone(),
-					}),
-				]), If(not(val.get("_ignore").is_set()))), val.clone()),
+				list_for(arr![
+					list_for_kv(volumesList.clone(), |i, vi| obj! {
+							embed() => obj_for_kv(volumesList.clone(), |j, vj| only_if(and(lt(j.clone(), i.clone()), eq(vi.get("name"), vj.get("name"))), obj! {
+									ignore => true,
+								})),
+							embed() => vi.clone(),
+						}),
+				], |val| only_if(not(val.get("_ignore").is_set()), val.clone())),
 			],
 			// The Job runs as this account in the Application's namespace. Without it the Job creates no
 			// pod and never finishes, so the step fails at once instead. Any other read error (a requester
@@ -141,11 +137,13 @@ pub fn vela_cli() -> String {
 				..Default::default()
 			}),
 			"noAccount" => obj! {
-				clauses!(If(account.get("$returns").get("err").is_set()), If(strings::contains(account.get("$returns").get("err"), "not found"))) => obj! {
-					"breakWorkflow" => call(BUILTIN_FAIL, BuiltinFailParams {
-						message: as_val(fmt!("service account {} not found in namespace {}: the vela-cli Job runs as it", p("serviceAccountName"), ctx().get("namespace"))),
-						..Default::default()
-					}),
+				If(account.get("$returns").get("err").is_set()) => obj! {
+					If(strings::contains(account.get("$returns").get("err"), "not found")) => obj! {
+						"breakWorkflow" => call(BUILTIN_FAIL, BuiltinFailParams {
+							message: as_val(fmt!("service account {} not found in namespace {}: the vela-cli Job runs as it", p("serviceAccountName"), ctx().get("namespace"))),
+							..Default::default()
+						}),
+					},
 				},
 			},
 			"job" => call(KUBE_APPLY, KubeApplyParams {
@@ -184,12 +182,14 @@ pub fn vela_cli() -> String {
 			}),
 			"log" => stepLog.clone(),
 			"fail" => obj! {
-				clauses!(If(job__.get("$returns").get("value").get("status").is_set()), If(job__.get("$returns").get("value").get("status").get("failed").is_set())) => obj! {
-					If(gt(job__.get("$returns").get("value").get("status").get("failed"), 2)) => obj! {
-						"breakWorkflow" => call(BUILTIN_FAIL, BuiltinFailParams {
-							message: "failed to execute vela command".into(),
-							..Default::default()
-						}),
+				If(job__.get("$returns").get("value").get("status").is_set()) => obj! {
+					If(job__.get("$returns").get("value").get("status").get("failed").is_set()) => obj! {
+						If(gt(job__.get("$returns").get("value").get("status").get("failed"), 2)) => obj! {
+							"breakWorkflow" => call(BUILTIN_FAIL, BuiltinFailParams {
+								message: "failed to execute vela command".into(),
+								..Default::default()
+							}),
+						},
 					},
 				},
 			},

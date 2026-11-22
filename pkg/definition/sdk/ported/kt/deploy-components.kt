@@ -7,11 +7,7 @@ import io.kubevela.definitions.providers.*
 private val deliveryStep = local("DeliveryStep")
 private val loadedNames = hidden("loadedNames")
 private val missingComponents = hidden("missingComponents")
-private val comp = local("comp")
 private val components = local("components")
-private val entry = local("entry")
-private val name = local("name")
-private val p_ = local("p")
 private val placements = local("placements")
 
 /** deployComponents publishes deploy-components. */
@@ -39,10 +35,10 @@ fun deployComponents(): String = defineWorkflowStep(
 		"components" to OamLoadComponets,
 		// Iterating (not an indexed lookup) avoids evaluating before "components" resolves.
 		loadedNames to arr(
-			each(For("name, _", components["\$returns"]["value"]), name),
+			listForKV(components["\$returns"]["value"], { name, _ -> name }),
 		),
 		missingComponents to arr(
-			each(clauses(For("entry", p("components")), If(not(list.contains(loadedNames, entry["name"])))), entry["name"]),
+			listFor(p("components"), { entry -> onlyIf(not(list.contains(loadedNames, entry["name"])), entry["name"]) }),
 		),
 		If(gt(len(missingComponents), 0)) to obj(
 			"validateComponents" to call(BuiltinFail, BuiltinFailParams(
@@ -51,24 +47,24 @@ fun deployComponents(): String = defineWorkflowStep(
 		),
 		If(eq(len(missingComponents), 0)) to obj(
 			"deploy" to obj(
-				For("name, comp", components["\$returns"]["value"]) to obj(
-					clauses(For("entry", p("components")), If(eq(entry["name"], name))) to obj(
-						key(fmt("{}", name)) to obj(
-							"placements" to call(MulticlusterGetPlacementsFromTopologyPolicies, MulticlusterGetPlacementsFromTopologyPoliciesParams(
-								policies = entry["policies"],
-							)),
-							"apply" to obj(
-								For("p", placements["\$returns"]["placements"]) to obj(
-									key(fmt("{}-{}", p_["cluster"], p_["namespace"])) to call(OamApplyComponent, OamApplyComponentParams(
-										value = comp,
-										cluster = p_["cluster"],
-										namespace = p_["namespace"],
+				embed() to objForKV(components["\$returns"]["value"], { name, comp -> obj(
+						embed() to objFor(p("components"), { entry -> onlyIf(eq(entry["name"], name), obj(
+								key(fmt("{}", name)) to obj(
+									"placements" to call(MulticlusterGetPlacementsFromTopologyPolicies, MulticlusterGetPlacementsFromTopologyPoliciesParams(
+										policies = entry["policies"],
 									)),
+									"apply" to obj(
+										embed() to objFor(placements["\$returns"]["placements"], { p_ -> obj(
+												key(fmt("{}-{}", p_["cluster"], p_["namespace"])) to call(OamApplyComponent, OamApplyComponentParams(
+													value = comp,
+													cluster = p_["cluster"],
+													namespace = p_["namespace"],
+												)),
+											) }),
+									),
 								),
-							),
-						),
-					),
-				),
+							)) }),
+					) }),
 			),
 		),
 	),

@@ -1,5 +1,5 @@
 // worker, generated from its CUE by structured.GenerateSDK.
-import { and, clauses, context, decl, def, Doc, each, embed, eq, fmt, For, ge, hidden, If, intType, labelAppComponent, labelAppName, Let, listType, local, lt, not, oneOf, optional, orElse, paramOf, paramRefs, stringType, t, usage } from "../../ts/typed";
+import { and, context, decl, def, Doc, embed, eq, fmt, ge, hidden, If, intType, labelAppComponent, labelAppName, Let, listFor, listForKV, listType, local, lt, not, objForKV, oneOf, onlyIf, optional, orElse, paramOf, paramRefs, stringType, t, usage } from "../../ts/typed";
 import { defineComponent } from "../../ts/roles";
 import { deployment } from "../../ts/kinds";
 
@@ -8,8 +8,6 @@ const ctx = context();
 const healthProbe = def("HealthProbe");
 const ignore = hidden("ignore");
 const deDupVolumesArray = local("deDupVolumesArray");
-const i = local("i");
-const j = local("j");
 const mountsArray = local("mountsArray");
 const observed = local("observed");
 const out = local("out");
@@ -17,10 +15,6 @@ const ready = local("ready");
 const replicas = local("replicas");
 const type = local("type");
 const updated = local("updated");
-const v = local("v");
-const val = local("val");
-const vi = local("vi");
-const vj = local("vj");
 const volumesList = local("volumesList");
 
 console.log(defineComponent({
@@ -62,91 +56,91 @@ console.log(defineComponent({
 	},
 	more: {
 		[Let("mountsArray")]: [
-			each(clauses(If(and(p.volumeMounts.isSet(), p.volumeMounts.pvc.isSet())), For("v", p.volumeMounts.pvc)), {
-				mountPath: v.mountPath,
-				[If(v.subPath.isSet())]: {
-					subPath: v.subPath,
-				},
-				name: v.name,
-			}),
-			each(clauses(If(and(p.volumeMounts.isSet(), p.volumeMounts.configMap.isSet())), For("v", p.volumeMounts.configMap)), {
-				mountPath: v.mountPath,
-				[If(v.subPath.isSet())]: {
-					subPath: v.subPath,
-				},
-				name: v.name,
-			}),
-			each(clauses(If(and(p.volumeMounts.isSet(), p.volumeMounts.secret.isSet())), For("v", p.volumeMounts.secret)), {
-				mountPath: v.mountPath,
-				[If(v.subPath.isSet())]: {
-					subPath: v.subPath,
-				},
-				name: v.name,
-			}),
-			each(clauses(If(and(p.volumeMounts.isSet(), p.volumeMounts.emptyDir.isSet())), For("v", p.volumeMounts.emptyDir)), {
-				mountPath: v.mountPath,
-				[If(v.subPath.isSet())]: {
-					subPath: v.subPath,
-				},
-				name: v.name,
-			}),
-			each(clauses(If(and(p.volumeMounts.isSet(), p.volumeMounts.hostPath.isSet())), For("v", p.volumeMounts.hostPath)), {
-				mountPath: v.mountPath,
-				[If(v.subPath.isSet())]: {
-					subPath: v.subPath,
-				},
-				name: v.name,
-			}),
+			onlyIf(and(p.volumeMounts.isSet(), p.volumeMounts.pvc.isSet()), listFor(p.volumeMounts.pvc, (v) => ({
+					mountPath: v.mountPath,
+					[If(v.subPath.isSet())]: {
+						subPath: v.subPath,
+					},
+					name: v.name,
+				}))),
+			onlyIf(and(p.volumeMounts.isSet(), p.volumeMounts.configMap.isSet()), listFor(p.volumeMounts.configMap, (v) => ({
+					mountPath: v.mountPath,
+					[If(v.subPath.isSet())]: {
+						subPath: v.subPath,
+					},
+					name: v.name,
+				}))),
+			onlyIf(and(p.volumeMounts.isSet(), p.volumeMounts.secret.isSet()), listFor(p.volumeMounts.secret, (v) => ({
+					mountPath: v.mountPath,
+					[If(v.subPath.isSet())]: {
+						subPath: v.subPath,
+					},
+					name: v.name,
+				}))),
+			onlyIf(and(p.volumeMounts.isSet(), p.volumeMounts.emptyDir.isSet()), listFor(p.volumeMounts.emptyDir, (v) => ({
+					mountPath: v.mountPath,
+					[If(v.subPath.isSet())]: {
+						subPath: v.subPath,
+					},
+					name: v.name,
+				}))),
+			onlyIf(and(p.volumeMounts.isSet(), p.volumeMounts.hostPath.isSet()), listFor(p.volumeMounts.hostPath, (v) => ({
+					mountPath: v.mountPath,
+					[If(v.subPath.isSet())]: {
+						subPath: v.subPath,
+					},
+					name: v.name,
+				}))),
 		],
 		[Let("volumesList")]: [
-			each(clauses(If(and(p.volumeMounts.isSet(), p.volumeMounts.pvc.isSet())), For("v", p.volumeMounts.pvc)), {
-				name: v.name,
-				persistentVolumeClaim: {
-					claimName: v.claimName,
-				},
-			}),
-			each(clauses(If(and(p.volumeMounts.isSet(), p.volumeMounts.configMap.isSet())), For("v", p.volumeMounts.configMap)), {
-				name: v.name,
-				configMap: {
-					defaultMode: v.defaultMode,
-					name: v.cmName,
-					[If(v.items.isSet())]: {
-						items: v.items,
+			onlyIf(and(p.volumeMounts.isSet(), p.volumeMounts.pvc.isSet()), listFor(p.volumeMounts.pvc, (v) => ({
+					name: v.name,
+					persistentVolumeClaim: {
+						claimName: v.claimName,
 					},
-				},
-			}),
-			each(clauses(If(and(p.volumeMounts.isSet(), p.volumeMounts.secret.isSet())), For("v", p.volumeMounts.secret)), {
-				name: v.name,
-				secret: {
-					defaultMode: v.defaultMode,
-					secretName: v.secretName,
-					[If(v.items.isSet())]: {
-						items: v.items,
+				}))),
+			onlyIf(and(p.volumeMounts.isSet(), p.volumeMounts.configMap.isSet()), listFor(p.volumeMounts.configMap, (v) => ({
+					name: v.name,
+					configMap: {
+						defaultMode: v.defaultMode,
+						name: v.cmName,
+						[If(v.items.isSet())]: {
+							items: v.items,
+						},
 					},
-				},
-			}),
-			each(clauses(If(and(p.volumeMounts.isSet(), p.volumeMounts.emptyDir.isSet())), For("v", p.volumeMounts.emptyDir)), {
-				name: v.name,
-				emptyDir: {
-					medium: v.medium,
-				},
-			}),
-			each(clauses(If(and(p.volumeMounts.isSet(), p.volumeMounts.hostPath.isSet())), For("v", p.volumeMounts.hostPath)), {
-				name: v.name,
-				hostPath: {
-					path: v.path,
-				},
-			}),
+				}))),
+			onlyIf(and(p.volumeMounts.isSet(), p.volumeMounts.secret.isSet()), listFor(p.volumeMounts.secret, (v) => ({
+					name: v.name,
+					secret: {
+						defaultMode: v.defaultMode,
+						secretName: v.secretName,
+						[If(v.items.isSet())]: {
+							items: v.items,
+						},
+					},
+				}))),
+			onlyIf(and(p.volumeMounts.isSet(), p.volumeMounts.emptyDir.isSet()), listFor(p.volumeMounts.emptyDir, (v) => ({
+					name: v.name,
+					emptyDir: {
+						medium: v.medium,
+					},
+				}))),
+			onlyIf(and(p.volumeMounts.isSet(), p.volumeMounts.hostPath.isSet()), listFor(p.volumeMounts.hostPath, (v) => ({
+					name: v.name,
+					hostPath: {
+						path: v.path,
+					},
+				}))),
 		],
 		[Let("deDupVolumesArray")]: [
-			each(clauses(For("val", [
-				each(For("i, vi", volumesList), {
-					[clauses(For("j, vj", volumesList), If(and(lt(j, i), eq(vi.name, vj.name))))]: {
-						[ignore]: true,
-					},
-					[embed()]: vi,
-				}),
-			]), If(not(val._ignore.isSet()))), val),
+			listFor([
+				listForKV(volumesList, (i, vi) => ({
+						[embed()]: objForKV(volumesList, (j, vj) => onlyIf(and(lt(j, i), eq(vi.name, vj.name)), {
+								[ignore]: true,
+							})),
+						[embed()]: vi,
+					})),
+			], (val) => onlyIf(not(val._ignore.isSet()), val)),
 		],
 	},
 	description: "Describes long-running, scalable, containerized services that running at backend. They do NOT have network endpoint to receive external network traffic.",
@@ -322,10 +316,10 @@ console.log(defineComponent({
 								},
 								[If(and(p.volumes.isSet(), not(p.volumeMounts.isSet())))]: {
 									volumeMounts: [
-										each(For("v", p.volumes), {
-											mountPath: v.mountPath,
-											name: v.name,
-										}),
+										listFor(p.volumes, (v) => ({
+												mountPath: v.mountPath,
+												name: v.name,
+											})),
 									],
 								},
 								[If(p.volumeMounts.isSet())]: {
@@ -341,44 +335,44 @@ console.log(defineComponent({
 						],
 						[If(p.imagePullSecrets.isSet())]: {
 							imagePullSecrets: [
-								each(For("v", p.imagePullSecrets), {
-									name: v,
-								}),
+								listFor(p.imagePullSecrets, (v) => ({
+										name: v,
+									})),
 							],
 						},
 						[If(and(p.volumes.isSet(), not(p.volumeMounts.isSet())))]: {
 							volumes: [
-								each(For("v", p.volumes), {
-									name: v.name,
-									[If(eq(v.type, "pvc"))]: {
-										persistentVolumeClaim: {
-											claimName: v.claimName,
-										},
-									},
-									[If(eq(v.type, "configMap"))]: {
-										configMap: {
-											defaultMode: v.defaultMode,
-											name: v.cmName,
-											[If(v.items.isSet())]: {
-												items: v.items,
+								listFor(p.volumes, (v) => ({
+										name: v.name,
+										[If(eq(v.type, "pvc"))]: {
+											persistentVolumeClaim: {
+												claimName: v.claimName,
 											},
 										},
-									},
-									[If(eq(v.type, "secret"))]: {
-										secret: {
-											defaultMode: v.defaultMode,
-											secretName: v.secretName,
-											[If(v.items.isSet())]: {
-												items: v.items,
+										[If(eq(v.type, "configMap"))]: {
+											configMap: {
+												defaultMode: v.defaultMode,
+												name: v.cmName,
+												[If(v.items.isSet())]: {
+													items: v.items,
+												},
 											},
 										},
-									},
-									[If(eq(v.type, "emptyDir"))]: {
-										emptyDir: {
-											medium: v.medium,
+										[If(eq(v.type, "secret"))]: {
+											secret: {
+												defaultMode: v.defaultMode,
+												secretName: v.secretName,
+												[If(v.items.isSet())]: {
+													items: v.items,
+												},
+											},
 										},
-									},
-								}),
+										[If(eq(v.type, "emptyDir"))]: {
+											emptyDir: {
+												medium: v.medium,
+											},
+										},
+									})),
 							],
 						},
 						[If(p.volumeMounts.isSet())]: {

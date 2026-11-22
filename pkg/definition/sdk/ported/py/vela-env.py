@@ -1,8 +1,6 @@
 """vela-env, generated from its CUE by structured.GenerateSDK."""
-from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
-from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, at, bool_type, call, context, cue,
-                                     decl, each, eq, first_of, hidden, map_type, ne, not_, one_of, or_, param_refs,
-                                     raw_param, string_type)
+from vela_definitions.define import (at, bool_type, call, context, decl, first_of, hidden, map_type, one_of, only_if,
+                                     param_refs, string_type)
 from vela_definitions.roles import define_source
 from vela_definitions.kinds import namespace
 from vela_definitions.source import KubeGet, KubeGetParams
@@ -41,7 +39,7 @@ print(define_source(
 		"output": {
 			"name": one_of(ctx.namespace).default(at(labels, "namespace.oam.dev/env")),
 			"namespace": ctx.namespace,
-			"managed": first_of(each(If(at(labels, "namespace.oam.dev/env").is_set()), True), False),
+			"managed": first_of(only_if(at(labels, "namespace.oam.dev/env").is_set(), True), False),
 			"labels": labels,
 			"annotations": one_of({}).default(ns["$returns"].metadata.annotations),
 		},

@@ -1,5 +1,5 @@
 // hpa, generated from its CUE by structured.GenerateSDK.
-import { all, anyType, clauses, context, decl, def, Doc, each, enumType, eq, firstOf, For, If, intType, Let, listType, local, lt, oneOf, open, paramOf, paramRefs, paramsSchema, stringType, traitSchema, usage } from "../../ts/typed";
+import { all, anyType, context, decl, def, Doc, enumType, eq, firstOf, If, intType, Let, listFor, listType, local, lt, oneOf, onlyIf, open, paramOf, paramRefs, paramsSchema, stringType, traitSchema, usage } from "../../ts/typed";
 import { defineTrait } from "../../ts/roles";
 
 const p = paramRefs();
@@ -11,7 +11,6 @@ const params = def("params");
 const type = def("type");
 const value = def("value");
 const autoscaler = local("Autoscaler");
-const m = local("m");
 const params_ = local("params");
 
 console.log(defineTrait({
@@ -97,7 +96,7 @@ console.log(defineTrait({
 	outputs: {
 		hpa: {
 			resource: {
-				apiVersion: firstOf(each(If(lt(ctx.clusterVersion.minor, 23)), "autoscaling/v2beta2"), "autoscaling/v2"),
+				apiVersion: firstOf(onlyIf(lt(ctx.clusterVersion.minor, 23), "autoscaling/v2beta2"), "autoscaling/v2"),
 				kind: "HorizontalPodAutoscaler",
 				metadata: {
 					name: ctx.name,
@@ -116,7 +115,7 @@ console.log(defineTrait({
 								}),
 							},
 						},
-						each(If(p.mem.isSet()), {
+						onlyIf(p.mem.isSet(), {
 							type: "Resource",
 							resource: {
 								name: "memory",
@@ -126,18 +125,18 @@ console.log(defineTrait({
 								}),
 							},
 						}),
-						each(clauses(If(p.podCustomMetrics.isSet()), For("m", p.podCustomMetrics)), {
-							type: "Pods",
-							pods: {
-								metric: {
-									name: m.name,
+						onlyIf(p.podCustomMetrics.isSet(), listFor(p.podCustomMetrics, (m) => ({
+								type: "Pods",
+								pods: {
+									metric: {
+										name: m.name,
+									},
+									target: {
+										type: "AverageValue",
+										averageValue: m.value,
+									},
 								},
-								target: {
-									type: "AverageValue",
-									averageValue: m.value,
-								},
-							},
-						}),
+							}))),
 					],
 				}),
 			},

@@ -1,5 +1,5 @@
 // helmchart, generated from its CUE by structured.GenerateSDK.
-import { all, and, at, boolType, clauses, context, decl, Doc, each, embed, enumType, eq, field, firstOf, fmt, For, gt, hidden, If, intType, key, labelAppComponent, labelAppName, labelAppNamespace, len, Let, letIn, listType, local, matches, not, objectType, optional, or, orElse, paramOf, paramRefs, stringType, usage } from "../../ts/typed";
+import { all, and, at, boolType, context, decl, Doc, embed, enumType, eq, field, firstOf, fmt, gt, hidden, If, intType, key, labelAppComponent, labelAppName, labelAppNamespace, len, Let, letIn, listFor, listForKV, listType, local, matches, not, objectType, objForKV, onlyIf, optional, or, orElse, paramOf, paramRefs, stringType, usage } from "../../ts/typed";
 import { defineComponent } from "../../ts/roles";
 import { configMap } from "../../ts/kinds";
 import { helm } from "../../ts/workload";
@@ -7,20 +7,11 @@ import { helm } from "../../ts/workload";
 const p = paramRefs();
 const ctx = context();
 const rendered = hidden("rendered");
-const c = local("c");
-const cond = local("cond");
 const criteria = local("criteria");
 const failed = local("failed");
-const i = local("i");
-const matching = local("matching");
-const met = local("met");
-const name = local("name");
 const opts = local("opts");
-const r = local("r");
 const rel = local("rel");
-const res = local("res");
 const velaContext = local("velaContext");
-const want = local("want");
 
 console.log(defineComponent({
 	name: "helmchart",
@@ -212,24 +203,24 @@ console.log(defineComponent({
 	},
 	// Every rendered resource is an output, keyed by its position.
 	outputs: {
-		[clauses(If(rendered.$returns.resources.isSet()), For("i, res", rendered.$returns.resources))]: {
-			[key(fmt`helm-resource-${i}`)]: {
-				resource: res,
-			},
-		},
+		[embed()]: onlyIf(rendered.$returns.resources.isSet(), objForKV(rendered.$returns.resources, (i, res) => ({
+				[key(fmt`helm-resource-${i}`)]: {
+					resource: res,
+				},
+			}))),
 	},
 	// Healthy when every healthStatus criterion holds: the first output of the
 	// kind (and name, if given) carries the condition with the expected status.
 	status: {
 		[Let("criteria")]: orElse(p.healthStatus, []),
 		[Let("failed")]: [
-			each(clauses(For("c", criteria), letIn("name", orElse(c.resource.name, "")), letIn("want", orElse(c.condition.status, "True")), letIn("matching", [
-				each(clauses(For("_, r", ctx.outputs), If(and(eq(r.kind, c.resource.kind), or(eq(name, ""), eq(r.metadata.name, name))))), r),
-			]), letIn("met", firstOf(each(clauses(If(gt(len(matching), 0)), If(field(at(matching, 0), "status", "conditions").isSet())), gt(len([
-				each(clauses(For("cond", field(at(matching, 0), "status", "conditions")), If(and(eq(cond.type, c.condition.type), eq(cond.status, want)))), cond),
-			]), 0)), false)), If(not(met))), c),
+			listFor(criteria, (c) => letIn(orElse(c.resource.name, ""), (name) => letIn(orElse(c.condition.status, "True"), (want) => letIn([
+							listForKV(ctx.outputs, (_, r) => onlyIf(and(eq(r.kind, c.resource.kind), or(eq(name, ""), eq(r.metadata.name, name))), r)),
+						], (matching) => letIn(firstOf(onlyIf(gt(len(matching), 0), onlyIf(field(at(matching, 0), "status", "conditions").isSet(), gt(len([
+								listFor(field(at(matching, 0), "status", "conditions"), (cond) => onlyIf(and(eq(cond.type, c.condition.type), eq(cond.status, want)), cond)),
+							]), 0))), false), (met) => onlyIf(not(met), c)))))),
 		],
 		healthy: eq(len(failed), 0),
-		message: firstOf(each(If(ctx.status.healthy), "Deployed"), "Deploying"),
+		message: firstOf(onlyIf(ctx.status.healthy, "Deployed"), "Deploying"),
 	},
 }));

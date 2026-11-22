@@ -1,8 +1,7 @@
 """http-get, generated from its CUE by structured.GenerateSDK."""
-from vela_definitions.core import boolean, cue_type, enum, fmt, integer, list_of, number, string
-from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, any_type, at, bool_type, call,
-                                     context, cue, decl, def_, each, eq, field, first_of, gt, hidden, int_type, lt, ne,
-                                     not_, one_of, or_, param_refs, raw_param, string_type)
+from vela_definitions.core import fmt, string
+from vela_definitions.define import (all_of, any_type, at, bool_type, context, decl, def_, field, first_of, gt, hidden,
+                                     int_type, lt, one_of, only_if, or_, param_refs, string_type)
 from vela_definitions.roles import define_source
 from vela_definitions.stdlib import json_, strings, yaml
 from vela_definitions.source import HttpGet
@@ -26,7 +25,7 @@ print(define_source(
 			text: string_type,
 			json: bool_type,
 			yaml_: bool_type,
-			"out": first_of(each(If(json), json_.unmarshal(text)), each(If(yaml_), yaml.unmarshal(text)), text),
+			"out": first_of(only_if(json, json_.unmarshal(text)), only_if(yaml_, yaml.unmarshal(text)), text),
 		},
 	},
 	description="GETs a URL. The response is parsed when Content-Type says JSON or YAML; a non-2xx fails the source rather than becoming its value.",
@@ -49,7 +48,7 @@ print(define_source(
 		}),
 		status: res["$returns"].statusCode,
 		"errs": [
-			each(If(or_(lt(status, 200), gt(status, 299))), fmt("GET {} returned {}", p.url, status)),
+			only_if(or_(lt(status, 200), gt(status, 299)), fmt("GET {} returned {}", p.url, status)),
 		],
 		contentType: one_of("").default(strings.to_lower(at(at(res["$returns"].header, "Content-Type"), 0))),
 		"output": {

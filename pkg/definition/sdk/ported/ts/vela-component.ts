@@ -1,5 +1,5 @@
 // vela-component, generated from its CUE by structured.GenerateSDK.
-import { add, all, and, anyType, at, boolType, call, clauses, context, decl, def, each, embed, eq, field, firstOf, fmt, For, gt, hidden, If, key, len, Let, local, mapType, ne, oneOf, paramRefs, sourceSchema, stringType, t } from "../../ts/typed";
+import { add, all, and, anyType, at, boolType, call, context, decl, def, embed, eq, field, firstOf, fmt, gt, hidden, key, len, Let, listFor, listForKV, local, mapType, ne, objForKV, oneOf, onlyIf, paramRefs, sourceSchema, stringType, t } from "../../ts/typed";
 import { defineSource } from "../../ts/roles";
 import { application } from "../../ts/kinds";
 import { strings } from "../../ts/stdlib";
@@ -22,12 +22,6 @@ const ns = hidden("ns");
 const services = hidden("services");
 const svc = hidden("svc");
 const traits = hidden("traits");
-const i = local("i");
-const j = local("j");
-const p_ = local("p");
-const s = local("s");
-const t_ = local("t");
-const u = local("u");
 
 console.log(defineSource({
 	name: "vela-component",
@@ -47,7 +41,7 @@ console.log(defineSource({
 		// The cluster an Application's service entry is placed in, the hub reporting none.
 		[clusterOf]: {
 			[service]: anyType,
-			out: firstOf(each(If(ne(oneOf("").default(service.cluster), "")), oneOf("").default(service.cluster)), "local"),
+			out: firstOf(onlyIf(ne(oneOf("").default(service.cluster), ""), oneOf("").default(service.cluster)), "local"),
 		},
 		// A source reporting live status: kept for a minute, and never served stale.
 		[Let("LiveStatus")]: all(sourceSchema, {
@@ -91,23 +85,23 @@ console.log(defineSource({
 		[cluster]: oneOf("local").default(p.cluster),
 		[services]: oneOf([]).default(app.$returns.status.services),
 		[named]: [
-			each(clauses(For("s", services), If(eq(s.name, p.component))), {
-				cluster: field(all(clusterOf, {
-					[service]: s,
-				}), "out"),
-				svc: s,
-			}),
+			listFor(services, (s) => onlyIf(eq(s.name, p.component), {
+					cluster: field(all(clusterOf, {
+						[service]: s,
+					}), "out"),
+					svc: s,
+				})),
 		],
 		[matches_]: [
-			each(clauses(For("p", named), If(eq(p_.cluster, cluster))), p_),
+			listFor(named, (p_) => onlyIf(eq(p_.cluster, cluster), p_)),
 		],
 		errs: [
-			each(If(eq(len(named), 0)), fmt`application ${ns}/${p.app} reports no component ${p.component}`),
-			each(If(and(gt(len(named), 0), eq(len(matches_), 0))), add(fmt`component ${p.component} of application ${ns}/${p.app} is not placed in cluster ${cluster}; it is in: `, strings.join([
-				each(For("p", named), p_.cluster),
+			onlyIf(eq(len(named), 0), fmt`application ${ns}/${p.app} reports no component ${p.component}`),
+			onlyIf(and(gt(len(named), 0), eq(len(matches_), 0)), add(fmt`component ${p.component} of application ${ns}/${p.app} is not placed in cluster ${cluster}; it is in: `, strings.join([
+				listFor(named, (p_) => p_.cluster),
 			], ", "))),
 		],
-		[svc]: firstOf(each(If(gt(len(matches_), 0)), field(at(matches_, 0), "svc")), {}),
+		[svc]: firstOf(onlyIf(gt(len(matches_), 0), field(at(matches_, 0), "svc")), {}),
 		[traits]: oneOf([]).default(svc.traits),
 		output: {
 			name: p.component,
@@ -120,14 +114,14 @@ console.log(defineSource({
 			// Keyed by type, so where a component carries two traits of one type the first wins:
 			// the guard emits an entry only at the first index of its type.
 			traits: {
-				[clauses(For("i, t", traits), If(eq(firstOf(each(clauses(For("j, u", traits), If(eq(u.type, t_.type))), j)), i)))]: {
-					[key(fmt`${t_.type}`)]: {
-						healthy: t_.healthy,
-						pending: oneOf(false).default(t_.pending),
-						message: oneOf("").default(t_.message),
-						details: oneOf({}).default(t_.details),
-					},
-				},
+				[embed()]: objForKV(traits, (i, t_) => onlyIf(eq(firstOf(listForKV(traits, (j, u) => onlyIf(eq(u.type, t_.type), j))), i), {
+						[key(fmt`${t_.type}`)]: {
+							healthy: t_.healthy,
+							pending: oneOf(false).default(t_.pending),
+							message: oneOf("").default(t_.message),
+							details: oneOf({}).default(t_.details),
+						},
+					})),
 			},
 		},
 	},

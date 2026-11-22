@@ -1,8 +1,7 @@
 """webhook, generated from its CUE by structured.GenerateSDK."""
-from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
-from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, any_type, at, call, closed, context,
-                                     cue, decl, def_, each, eq, local, ne, not_, object_type, one_of, open_, or_,
-                                     param_of, param_refs, parameter_schema, raw_param, string_type, usage)
+from vela_definitions.define import (Doc, If, Let, NULL, all_of, and_, any_type, at, call, closed, context, decl, def_,
+                                     local, not_, object_type, one_of, open_, param_of, param_refs, parameter_schema,
+                                     string_type, usage)
 from vela_definitions.roles import define_workflow_step
 from vela_definitions.kinds import application, secret
 from vela_definitions.stdlib import base64_, json_

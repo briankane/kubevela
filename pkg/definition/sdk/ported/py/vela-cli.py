@@ -1,9 +1,8 @@
 """vela-cli, generated from its CUE by structured.GenerateSDK."""
-from vela_definitions.core import boolean, cue_type, enum, fmt, integer, list_of, number, string
-from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, add, all_of, and_, any_type, call, clauses,
-                                     context, cue, decl, def_, each, embed, eq, gt, hidden, int_type, list_type, local,
-                                     lt, ne, not_, one_of, optional, or_, param_of, param_refs, raw_param, string_type,
-                                     usage)
+from vela_definitions.core import fmt, list_of, string
+from vela_definitions.define import (Doc, If, Let, add, all_of, and_, any_type, call, context, decl, def_, embed, eq,
+                                     gt, hidden, int_type, list_for, list_for_kv, list_type, local, lt, not_,
+                                     obj_for_kv, one_of, only_if, optional, param_of, param_refs, string_type, usage)
 from vela_definitions.roles import define_workflow_step
 from vela_definitions.kinds import job, service_account
 from vela_definitions.stdlib import strings
@@ -18,15 +17,9 @@ ignore = hidden("ignore")
 account = local("account")
 deDupVolumesArray = local("deDupVolumesArray")
 hostPaths = local("hostPaths")
-i = local("i")
-j = local("j")
 job__ = local("job")
 mountsArray = local("mountsArray")
 secrets = local("secrets")
-v = local("v")
-val = local("val")
-vi = local("vi")
-vj = local("vj")
 volumesList = local("volumesList")
 
 print(define_workflow_step(
@@ -37,9 +30,11 @@ print(define_workflow_step(
 		succeeded: {
 			job_: any_type,
 			embed(): all_of(BuiltinConditionalWait, {
-				clauses(If(job_["$returns"].value.status.is_set()), If(job_["$returns"].value.status.succeeded.is_set())): {
-					"$params": {
-						"continue": gt(job_["$returns"].value.status.succeeded, 0),
+				If(job_["$returns"].value.status.is_set()): {
+					If(job_["$returns"].value.status.succeeded.is_set()): {
+						"$params": {
+							"continue": gt(job_["$returns"].value.status.succeeded, 0),
+						},
 					},
 				},
 			}),
@@ -88,52 +83,52 @@ print(define_workflow_step(
 	}),
 	run={
 		Let("secrets"): [
-			each(clauses(If(p.storage.is_set()), If(p.storage.secret.is_set()), For("v", p.storage.secret)), v),
+			only_if(p.storage.is_set(), only_if(p.storage.secret.is_set(), list_for(p.storage.secret, lambda v: v))),
 		],
 		Let("hostPaths"): [
-			each(clauses(If(p.storage.is_set()), If(p.storage.hostPath.is_set()), For("v", p.storage.hostPath)), v),
+			only_if(p.storage.is_set(), only_if(p.storage.hostPath.is_set(), list_for(p.storage.hostPath, lambda v: v))),
 		],
 		"mountsArray": [
-			each(For("v", secrets), {
-				"name": add("secret-", v.name),
-				"mountPath": v.mountPath,
-				If(v.subPath.is_set()): {
-					"subPath": v.subPath,
-				},
-			}),
-			each(For("v", hostPaths), {
-				"name": add("hostpath-", v.name),
-				"mountPath": v.mountPath,
-			}),
+			list_for(secrets, lambda v: {
+					"name": add("secret-", v.name),
+					"mountPath": v.mountPath,
+					If(v.subPath.is_set()): {
+						"subPath": v.subPath,
+					},
+				}),
+			list_for(hostPaths, lambda v: {
+					"name": add("hostpath-", v.name),
+					"mountPath": v.mountPath,
+				}),
 		],
 		"volumesList": [
-			each(For("v", secrets), {
-				"name": add("secret-", v.name),
-				"secret": {
-					"defaultMode": v.defaultMode,
-					"secretName": v.secretName,
-					If(v.items.is_set()): {
-						"items": v.items,
+			list_for(secrets, lambda v: {
+					"name": add("secret-", v.name),
+					"secret": {
+						"defaultMode": v.defaultMode,
+						"secretName": v.secretName,
+						If(v.items.is_set()): {
+							"items": v.items,
+						},
 					},
-				},
-			}),
-			each(For("v", hostPaths), {
-				"name": add("hostpath-", v.name),
-				"hostPath": {
-					"path": v.path,
-					"type": v.type,
-				},
-			}),
+				}),
+			list_for(hostPaths, lambda v: {
+					"name": add("hostpath-", v.name),
+					"hostPath": {
+						"path": v.path,
+						"type": v.type,
+					},
+				}),
 		],
 		"deDupVolumesArray": [
-			each(clauses(For("val", [
-				each(For("i, vi", volumesList), {
-					clauses(For("j, vj", volumesList), If(and_(lt(j, i), eq(vi.name, vj.name)))): {
-						ignore: True,
-					},
-					embed(): vi,
-				}),
-			]), If(not_(val["_ignore"].is_set()))), val),
+			list_for([
+				list_for_kv(volumesList, lambda i, vi: {
+						embed(): obj_for_kv(volumesList, lambda j, vj: only_if(and_(lt(j, i), eq(vi.name, vj.name)), {
+								ignore: True,
+							})),
+						embed(): vi,
+					}),
+			], lambda val: only_if(not_(val["_ignore"].is_set()), val)),
 		],
 		# The Job runs as this account in the Application's namespace. Without it the Job creates no
 		# pod and never finishes, so the step fails at once instead. Any other read error (a requester
@@ -147,10 +142,12 @@ print(define_workflow_step(
 			}),
 		)),
 		"noAccount": {
-			clauses(If(account["$returns"].err.is_set()), If(strings.contains(account["$returns"].err, "not found"))): {
-				"breakWorkflow": call(BuiltinFail, BuiltinFailParams(
-					message=fmt("service account {} not found in namespace {}: the vela-cli Job runs as it", p.serviceAccountName, ctx.namespace),
-				)),
+			If(account["$returns"].err.is_set()): {
+				If(strings.contains(account["$returns"].err, "not found")): {
+					"breakWorkflow": call(BuiltinFail, BuiltinFailParams(
+						message=fmt("service account {} not found in namespace {}: the vela-cli Job runs as it", p.serviceAccountName, ctx.namespace),
+					)),
+				},
 			},
 		},
 		"job": call(KubeApply, KubeApplyParams(
@@ -188,11 +185,13 @@ print(define_workflow_step(
 		)),
 		"log": stepLog,
 		"fail": {
-			clauses(If(job__["$returns"].value.status.is_set()), If(job__["$returns"].value.status.failed.is_set())): {
-				If(gt(job__["$returns"].value.status.failed, 2)): {
-					"breakWorkflow": call(BuiltinFail, BuiltinFailParams(
-						message="failed to execute vela command",
-					)),
+			If(job__["$returns"].value.status.is_set()): {
+				If(job__["$returns"].value.status.failed.is_set()): {
+					If(gt(job__["$returns"].value.status.failed, 2)): {
+						"breakWorkflow": call(BuiltinFail, BuiltinFailParams(
+							message="failed to execute vela command",
+						)),
+					},
 				},
 			},
 		},

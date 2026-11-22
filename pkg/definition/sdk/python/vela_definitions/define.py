@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import json
 import re
-from typing import Any, Dict, Sequence, Tuple
+from typing import Any, Callable, Dict, Sequence, Tuple
 
-from .core import Action, P, Ref, Val, _cue, _publish
+from .core import Action, Loop, P, Ref, Val, _Carried, _cue, _loop_var, _name_loop_vars, _publish, _When
 
 NULL: Ref[Any] = Ref("null")
 """CUE's null: a None is left out of a published dict."""
@@ -147,7 +147,7 @@ def field(v: Any, *path: str) -> Dyn:
 
 
 def first_of(*values: Any) -> Dyn:
-    """The first of values present: each(If(c), v) is present only when c
+    """The first of values present: only_if(c, v) is present only when c
     holds."""
     return Dyn(f"{_cue(list(values))}[0]")
 
@@ -162,26 +162,56 @@ def If(cond: Val[Any]) -> str:  # noqa: N802
     return "$if " + _cue(cond)
 
 
-def For(names: str, src: Val[Any]) -> str:  # noqa: N802
-    """The key of fields for each value of src: For("k, v", src)."""
-    return f"$for {names} in {_cue(src)}"
+def list_for(src: Any, fn: Callable[[Dyn], Any]) -> Loop:
+    """The list of what fn gives for each element v of src."""
+    v = _loop_var("v")
+    return Loop(False, f"for {v._path} in {_cue(src)}", fn(v))
 
 
-def Clause(text: str) -> str:  # noqa: N802
-    """The key of fields under clauses written as CUE: "for v in x if v.on"."""
-    return "$" + text
+def list_for_kv(src: Any, fn: Callable[[Dyn, Dyn], Any]) -> Loop:
+    """The list of what fn gives for each index or key k and element v of
+    src."""
+    k, v = _loop_var("k"), _loop_var("v")
+    return Loop(False, f"for {k._path}, {v._path} in {_cue(src)}", fn(k, v))
 
 
-def clauses(*keys: str) -> str:
-    """The key of fields under clauses one after another, each an If or a
-    For."""
-    return "$" + " ".join(k[1:] if k.startswith("$") else k for k in keys)
+def obj_for(src: Any, fn: Callable[[Dyn], Any]) -> Loop:
+    """The object of the fields fn gives for each element v of src."""
+    v = _loop_var("v")
+    return Loop(True, f"for {v._path} in {_cue(src)}", fn(v))
 
 
-def let_in(name: str, v: Any) -> str:
-    """A clause of clauses binding name to v for the clauses after it, each
-    time round."""
-    return f"$let {name} = {_cue(v)}"
+def obj_for_kv(src: Any, fn: Callable[[Dyn, Dyn], Any]) -> Loop:
+    """The object of the fields fn gives for each key or index k and element
+    v of src."""
+    k, v = _loop_var("k"), _loop_var("v")
+    return Loop(True, f"for {k._path}, {v._path} in {_cue(src)}", fn(k, v))
+
+
+def only_if(cond: Any, v: Any) -> Any:
+    """v, present only when cond holds: an element of a list or a loop's, or
+    a field's value."""
+    return _When(_cue(cond), v)
+
+
+def let_in(x: Any, fn: Callable[[Dyn], Any]) -> Any:
+    """What fn gives for x, a value fn reads as often as it likes. From a
+    loop's callback, it is worked out once each time round."""
+    n = _loop_var("x")
+    return _Carried(f"let {n._path} = {_cue(x)}", fn(n))
+
+
+def then_for(src: Any, fn: Callable[[Dyn], Any]) -> Any:
+    """From a loop's callback, loops again within the same loop: what fn
+    gives joins the enclosing list or object directly."""
+    v = _loop_var("v")
+    return _Carried(f"for {v._path} in {_cue(src)}", fn(v))
+
+
+def then_for_kv(src: Any, fn: Callable[[Dyn, Dyn], Any]) -> Any:
+    """then_for with each key or index k as well."""
+    k, v = _loop_var("k"), _loop_var("v")
+    return _Carried(f"for {k._path}, {v._path} in {_cue(src)}", fn(k, v))
 
 
 def key(v: Any) -> str:
@@ -207,11 +237,6 @@ def Let(name: str) -> str:  # noqa: N802
 def Doc(field: str) -> str:  # noqa: N802
     """The key of a field's doc comment, such as +patchKey=name."""
     return "$doc " + field
-
-
-def each(key: str, value: Any) -> Dict[str, Any]:
-    """The element of a list for each value a clause key gives."""
-    return {"$list " + key[1:]: value}
 
 
 def all_of(*values: Any) -> Dict[str, Any]:
@@ -248,7 +273,7 @@ def define(kind: str, name: str, spec: Any, imports: Sequence[str] = (), helpers
     """The document of a definition of any role: helpers are the types and
     values the spec uses that are not part of it, such as #definitions, built
     like the spec or written as CUE."""
-    return json.dumps({"kind": kind, "name": name, "imports": list(imports), "helpers": helpers if isinstance(helpers, str) else _publish(helpers), "spec": _publish(spec)})
+    return _name_loop_vars(json.dumps({"kind": kind, "name": name, "imports": list(imports), "helpers": helpers if isinstance(helpers, str) else _publish(helpers), "spec": _publish(spec)}))
 
 
 def publish_role(kind: str, name: str, imports: Sequence[str], helpers: Any, with_: Sequence[Any], more: Any,

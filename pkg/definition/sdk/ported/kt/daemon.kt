@@ -22,22 +22,15 @@ private val exposed = hidden("exposed")
 private val pod_ = hidden("pod")
 private val current = local("current")
 private val desired = local("desired")
-private val i = local("i")
-private val j = local("j")
-private val kind_ = local("kind")
 private val legacy = local("legacy")
 private val mounts = local("mounts")
 private val observed = local("observed")
 private val out = local("out")
-private val p_ = local("p")
 private val podVolumes = local("podVolumes")
 private val portList = local("portList")
 private val ready = local("ready")
 private val type = local("type")
 private val updated = local("updated")
-private val v_ = local("v")
-private val vi = local("vi")
-private val vj = local("vj")
 private val vm = local("vm")
 private val volumesList = local("volumesList")
 
@@ -51,71 +44,71 @@ fun daemon(): String = defineComponent(
 			"params" to podParams,
 			Let("vm") to p("volumeMounts"),
 			Let("mounts") to arr(
-				each(clauses(For("kind", arr(
+				listFor(arr(
 					"pvc",
 					"configMap",
 					"secret",
 					"emptyDir",
 					"hostPath",
-				)), If(vm.isSet()), If(at(vm, kind_).isSet()), For("v", at(vm, kind_))), obj(
-					"mountPath" to v_["mountPath"],
-					If(v_["subPath"].isSet()) to obj(
-						"subPath" to v_["subPath"],
-					),
-					If(v_["readOnly"].isSet()) to obj(
-						"readOnly" to v_["readOnly"],
-					),
-					If(v_["mountPropagation"].isSet()) to obj(
-						"mountPropagation" to v_["mountPropagation"],
-					),
-					"name" to v_["name"],
-				)),
+				), { kind_ -> onlyIf(vm.isSet(), onlyIf(at(vm, kind_).isSet(), thenFor(at(vm, kind_), { v_ -> obj(
+							"mountPath" to v_["mountPath"],
+							If(v_["subPath"].isSet()) to obj(
+								"subPath" to v_["subPath"],
+							),
+							If(v_["readOnly"].isSet()) to obj(
+								"readOnly" to v_["readOnly"],
+							),
+							If(v_["mountPropagation"].isSet()) to obj(
+								"mountPropagation" to v_["mountPropagation"],
+							),
+							"name" to v_["name"],
+						) }))) }),
 			),
 			Let("volumesList") to arr(
-				each(clauses(If(vm.isSet()), If(vm["pvc"].isSet()), For("v", vm["pvc"])), obj(
-					"name" to v_["name"],
-					"persistentVolumeClaim" to obj(
-						"claimName" to v_["claimName"],
-					),
-				)),
-				each(clauses(If(vm.isSet()), If(vm["configMap"].isSet()), For("v", vm["configMap"])), obj(
-					"name" to v_["name"],
-					"configMap" to obj(
-						"defaultMode" to v_["defaultMode"],
-						"name" to v_["cmName"],
-						If(v_["items"].isSet()) to obj(
-							"items" to v_["items"],
+				onlyIf(vm.isSet(), onlyIf(vm["pvc"].isSet(), listFor(vm["pvc"], { v_ -> obj(
+						"name" to v_["name"],
+						"persistentVolumeClaim" to obj(
+							"claimName" to v_["claimName"],
 						),
-					),
-				)),
-				each(clauses(If(vm.isSet()), If(vm["secret"].isSet()), For("v", vm["secret"])), obj(
-					"name" to v_["name"],
-					"secret" to obj(
-						"defaultMode" to v_["defaultMode"],
-						"secretName" to v_["secretName"],
-						If(v_["items"].isSet()) to obj(
-							"items" to v_["items"],
+					) }))),
+				onlyIf(vm.isSet(), onlyIf(vm["configMap"].isSet(), listFor(vm["configMap"], { v_ -> obj(
+						"name" to v_["name"],
+						"configMap" to obj(
+							"defaultMode" to v_["defaultMode"],
+							"name" to v_["cmName"],
+							If(v_["items"].isSet()) to obj(
+								"items" to v_["items"],
+							),
 						),
-					),
-				)),
-				each(clauses(If(vm.isSet()), If(vm["emptyDir"].isSet()), For("v", vm["emptyDir"])), obj(
-					"name" to v_["name"],
-					"emptyDir" to obj(
-						"medium" to v_["medium"],
-					),
-				)),
-				each(clauses(If(vm.isSet()), If(vm["hostPath"].isSet()), For("v", vm["hostPath"])), obj(
-					"name" to v_["name"],
-					"hostPath" to obj(
-						"path" to v_["path"],
-					),
-				)),
+					) }))),
+				onlyIf(vm.isSet(), onlyIf(vm["secret"].isSet(), listFor(vm["secret"], { v_ -> obj(
+						"name" to v_["name"],
+						"secret" to obj(
+							"defaultMode" to v_["defaultMode"],
+							"secretName" to v_["secretName"],
+							If(v_["items"].isSet()) to obj(
+								"items" to v_["items"],
+							),
+						),
+					) }))),
+				onlyIf(vm.isSet(), onlyIf(vm["emptyDir"].isSet(), listFor(vm["emptyDir"], { v_ -> obj(
+						"name" to v_["name"],
+						"emptyDir" to obj(
+							"medium" to v_["medium"],
+						),
+					) }))),
+				onlyIf(vm.isSet(), onlyIf(vm["hostPath"].isSet(), listFor(vm["hostPath"], { v_ -> obj(
+						"name" to v_["name"],
+						"hostPath" to obj(
+							"path" to v_["path"],
+						),
+					) }))),
 			),
 			// The first volume of each name wins.
 			Let("podVolumes") to arr(
-				each(clauses(For("i, vi", volumesList), If(eq(len(arr(
-					each(clauses(For("j, vj", volumesList), If(and(lt(j, i), eq(vj["name"], vi["name"])))), vj),
-				)), 0))), vi),
+				listForKV(volumesList, { i, vi -> onlyIf(eq(len(arr(
+						listForKV(volumesList, { j, vj -> onlyIf(and(lt(j, i), eq(vj["name"], vi["name"])), vj) }),
+					)), 0), vi) }),
 			),
 			Let("legacy") to and(p("volumes").isSet(), not(p("volumeMounts").isSet())),
 			pod_ to obj(
@@ -167,10 +160,10 @@ fun daemon(): String = defineComponent(
 							),
 							If(legacy) to obj(
 								"volumeMounts" to arr(
-									each(For("v", p("volumes")), obj(
-										"mountPath" to v_["mountPath"],
-										"name" to v_["name"],
-									)),
+									listFor(p("volumes"), { v_ -> obj(
+											"mountPath" to v_["mountPath"],
+											"name" to v_["name"],
+										) }),
 								),
 							),
 							If(p("volumeMounts").isSet()) to obj(
@@ -186,44 +179,44 @@ fun daemon(): String = defineComponent(
 					),
 					If(p("imagePullSecrets").isSet()) to obj(
 						"imagePullSecrets" to arr(
-							each(For("v", p("imagePullSecrets")), obj(
-								"name" to v_,
-							)),
+							listFor(p("imagePullSecrets"), { v_ -> obj(
+									"name" to v_,
+								) }),
 						),
 					),
 					If(legacy) to obj(
 						"volumes" to arr(
-							each(For("v", p("volumes")), obj(
-								"name" to v_["name"],
-								If(eq(v_["type"], "pvc")) to obj(
-									"persistentVolumeClaim" to obj(
-										"claimName" to v_["claimName"],
-									),
-								),
-								If(eq(v_["type"], "configMap")) to obj(
-									"configMap" to obj(
-										"defaultMode" to v_["defaultMode"],
-										"name" to v_["cmName"],
-										If(v_["items"].isSet()) to obj(
-											"items" to v_["items"],
+							listFor(p("volumes"), { v_ -> obj(
+									"name" to v_["name"],
+									If(eq(v_["type"], "pvc")) to obj(
+										"persistentVolumeClaim" to obj(
+											"claimName" to v_["claimName"],
 										),
 									),
-								),
-								If(eq(v_["type"], "secret")) to obj(
-									"secret" to obj(
-										"defaultMode" to v_["defaultMode"],
-										"secretName" to v_["secretName"],
-										If(v_["items"].isSet()) to obj(
-											"items" to v_["items"],
+									If(eq(v_["type"], "configMap")) to obj(
+										"configMap" to obj(
+											"defaultMode" to v_["defaultMode"],
+											"name" to v_["cmName"],
+											If(v_["items"].isSet()) to obj(
+												"items" to v_["items"],
+											),
 										),
 									),
-								),
-								If(eq(v_["type"], "emptyDir")) to obj(
-									"emptyDir" to obj(
-										"medium" to v_["medium"],
+									If(eq(v_["type"], "secret")) to obj(
+										"secret" to obj(
+											"defaultMode" to v_["defaultMode"],
+											"secretName" to v_["secretName"],
+											If(v_["items"].isSet()) to obj(
+												"items" to v_["items"],
+											),
+										),
 									),
-								),
-							)),
+									If(eq(v_["type"], "emptyDir")) to obj(
+										"emptyDir" to obj(
+											"medium" to v_["medium"],
+										),
+									),
+								) }),
 						),
 					),
 					If(p("volumeMounts").isSet()) to obj(
@@ -263,10 +256,12 @@ fun daemon(): String = defineComponent(
 				"spec" to obj(
 					"containers" to arr(
 						obj(
-							clauses(If(p("port").isSet()), If(not(p("ports").isSet()))) to obj(
-								"ports" to arr(
-									obj(
-										"containerPort" to p("port"),
+							If(p("port").isSet()) to obj(
+								If(not(p("ports").isSet())) to obj(
+									"ports" to arr(
+										obj(
+											"containerPort" to p("port"),
+										),
 									),
 								),
 							),
@@ -519,12 +514,12 @@ fun daemon(): String = defineComponent(
 		kind to "DaemonSet",
 		expose to "webserviceExpose",
 		Let("portList") to arr(
-			each(clauses(If(p("ports").isSet()), For("v", p("ports"))), obj(
-				"port" to v_["port"],
-				"expose" to v_["expose"],
-				"protocol" to v_["protocol"],
-				"name" to orElse(v_["name"], add("port-", strconv.formatInt(v_["port"], 10))),
-			)),
+			onlyIf(p("ports").isSet(), listFor(p("ports"), { v_ -> obj(
+					"port" to v_["port"],
+					"expose" to v_["expose"],
+					"protocol" to v_["protocol"],
+					"name" to orElse(v_["name"], add("port-", strconv.formatInt(v_["port"], 10))),
+				) })),
 		),
 		pod_ to obj(
 			"spec" to obj(
@@ -532,11 +527,11 @@ fun daemon(): String = defineComponent(
 					obj(
 						If(p("ports").isSet()) to obj(
 							"ports" to arr(
-								each(For("p", portList), obj(
-									"containerPort" to p_["port"],
-									"protocol" to p_["protocol"],
-									"name" to p_["name"],
-								)),
+								listFor(portList, { p_ -> obj(
+										"containerPort" to p_["port"],
+										"protocol" to p_["protocol"],
+										"name" to p_["name"],
+									) }),
 							),
 						),
 					),
@@ -544,12 +539,12 @@ fun daemon(): String = defineComponent(
 			),
 		),
 		exposed to arr(
-			each(clauses(For("p", portList), If(p_["expose"])), obj(
-				"port" to p_["port"],
-				"targetPort" to p_["port"],
-				"protocol" to p_["protocol"],
-				"name" to p_["name"],
-			)),
+			listFor(portList, { p_ -> onlyIf(p_["expose"], obj(
+					"port" to p_["port"],
+					"targetPort" to p_["port"],
+					"protocol" to p_["protocol"],
+					"name" to p_["name"],
+				)) }),
 		),
 	),
 	// The resource is a DaemonSet, checked field by field.

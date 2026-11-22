@@ -1,8 +1,7 @@
 """collect-service-endpoints, generated from its CUE by structured.GenerateSDK."""
-from vela_definitions.core import boolean, cue_type, enum, fmt, integer, list_of, number, string
-from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, any_type, at, call, clauses,
-                                     context, cue, decl, each, embed, eq, field, gt, hidden, len_, list_type, local, ne,
-                                     not_, one_of, or_, param_refs, raw_param)
+from vela_definitions.core import boolean, enum, fmt, integer, list_of, string
+from vela_definitions.define import (If, all_of, any_type, at, call, context, decl, embed, eq, field, gt, hidden, len_,
+                                     list_for, list_type, local, not_, one_of, only_if, or_, param_refs)
 from vela_definitions.roles import define_workflow_step
 from vela_definitions.stdlib import strconv
 from vela_definitions.providers import BuiltinConditionalWait, BuiltinConditionalWaitParams, QueryCollectServiceEndpoints
@@ -12,7 +11,6 @@ ctx = context()
 portStr = hidden("portStr")
 collect = local("collect")
 endpoint = local("endpoint")
-ep = local("ep")
 eps = local("eps")
 eps_port_filtered = local("eps_port_filtered")
 eps_port_name_filtered = local("eps_port_name_filtered")
@@ -54,7 +52,7 @@ print(define_workflow_step(
 			},
 			If(p.portName.is_set()): {
 				"eps_port_name_filtered": [
-					each(clauses(For("ep", collect["$returns"].list), If(eq(p.portName, ep.endpoint.portName))), ep),
+					list_for(collect["$returns"].list, lambda ep: only_if(eq(p.portName, ep.endpoint.portName), ep)),
 				],
 			},
 			"eps_port_filtered": one_of(list_type(any_type)).default([]),
@@ -63,25 +61,25 @@ print(define_workflow_step(
 			},
 			If(p.port.is_set()): {
 				"eps_port_filtered": [
-					each(clauses(For("ep", eps_port_name_filtered), If(eq(p.port, ep.endpoint.port))), ep),
+					list_for(eps_port_name_filtered, lambda ep: only_if(eq(p.port, ep.endpoint.port), ep)),
 				],
 			},
 			"eps": eps_port_filtered,
 			"endpoints": one_of(list_type(any_type)).default([]),
 			If(p.outer.is_set()): {
 				"tmps": [
-					each(For("ep", eps), {
-						embed(): ep,
-						If(not_(ep.endpoint.inner.is_set())): {
-							"outer": True,
-						},
-						If(ep.endpoint.inner.is_set()): {
-							"outer": not_(ep.endpoint.inner),
-						},
-					}),
+					list_for(eps, lambda ep: {
+							embed(): ep,
+							If(not_(ep.endpoint.inner.is_set())): {
+								"outer": True,
+							},
+							If(ep.endpoint.inner.is_set()): {
+								"outer": not_(ep.endpoint.inner),
+							},
+						}),
 				],
 				"endpoints": [
-					each(clauses(For("ep", tmps), If(or_(not_(p.outer), ep.outer))), ep),
+					list_for(tmps, lambda ep: only_if(or_(not_(p.outer), ep.outer), ep)),
 				],
 			},
 			If(not_(p.outer.is_set())): {

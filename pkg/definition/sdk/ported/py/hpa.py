@@ -1,9 +1,7 @@
 """hpa, generated from its CUE by structured.GenerateSDK."""
-from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
-from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, any_type, call, clauses, context,
-                                     cue, decl, def_, each, enum_type, eq, first_of, int_type, list_type, local, lt, ne,
-                                     not_, one_of, open_, or_, param_of, param_refs, params_schema, raw_param,
-                                     string_type, trait_schema, usage)
+from vela_definitions.define import (Doc, If, Let, all_of, any_type, context, decl, def_, enum_type, eq, first_of,
+                                     int_type, list_for, list_type, local, lt, one_of, only_if, open_, param_of,
+                                     param_refs, params_schema, string_type, trait_schema, usage)
 from vela_definitions.roles import define_trait
 
 p = param_refs()
@@ -15,7 +13,6 @@ params = def_("params")
 type = def_("type")
 value = def_("value")
 autoscaler = local("Autoscaler")
-m = local("m")
 params_ = local("params")
 
 print(define_trait(
@@ -101,7 +98,7 @@ print(define_trait(
 	outputs={
 		"hpa": {
 			"resource": {
-				"apiVersion": first_of(each(If(lt(ctx.clusterVersion.minor, 23)), "autoscaling/v2beta2"), "autoscaling/v2"),
+				"apiVersion": first_of(only_if(lt(ctx.clusterVersion.minor, 23), "autoscaling/v2beta2"), "autoscaling/v2"),
 				"kind": "HorizontalPodAutoscaler",
 				"metadata": {
 					"name": ctx.name,
@@ -120,7 +117,7 @@ print(define_trait(
 								}),
 							},
 						},
-						each(If(p.mem.is_set()), {
+						only_if(p.mem.is_set(), {
 							"type": "Resource",
 							"resource": {
 								"name": "memory",
@@ -130,18 +127,18 @@ print(define_trait(
 								}),
 							},
 						}),
-						each(clauses(If(p.podCustomMetrics.is_set()), For("m", p.podCustomMetrics)), {
-							"type": "Pods",
-							"pods": {
-								"metric": {
-									"name": m.name,
+						only_if(p.podCustomMetrics.is_set(), list_for(p.podCustomMetrics, lambda m: {
+								"type": "Pods",
+								"pods": {
+									"metric": {
+										"name": m.name,
+									},
+									"target": {
+										"type": "AverageValue",
+										"averageValue": m.value,
+									},
 								},
-								"target": {
-									"type": "AverageValue",
-									"averageValue": m.value,
-								},
-							},
-						}),
+							})),
 					],
 				}),
 			},

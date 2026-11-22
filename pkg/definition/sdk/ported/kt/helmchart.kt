@@ -5,20 +5,11 @@ import io.kubevela.definitions.*
 import io.kubevela.definitions.workload.*
 
 private val rendered = hidden("rendered")
-private val c = local("c")
-private val cond = local("cond")
 private val criteria = local("criteria")
 private val failed = local("failed")
-private val i = local("i")
-private val matching = local("matching")
-private val met = local("met")
-private val name = local("name")
 private val opts = local("opts")
-private val r = local("r")
 private val rel = local("rel")
-private val res = local("res")
 private val velaContext = local("velaContext")
-private val want = local("want")
 
 /** helmchart publishes helmchart. */
 fun helmchart(): String = defineComponent(
@@ -211,24 +202,24 @@ fun helmchart(): String = defineComponent(
 	),
 	// Every rendered resource is an output, keyed by its position.
 	outputs = obj(
-		clauses(If(rendered["\$returns"]["resources"].isSet()), For("i, res", rendered["\$returns"]["resources"])) to obj(
-			key(fmt("helm-resource-{}", i)) to obj(
-				"resource" to res,
-			),
-		),
+		embed() to onlyIf(rendered["\$returns"]["resources"].isSet(), objForKV(rendered["\$returns"]["resources"], { i, res -> obj(
+				key(fmt("helm-resource-{}", i)) to obj(
+					"resource" to res,
+				),
+			) })),
 	),
 	// Healthy when every healthStatus criterion holds: the first output of the
 	// kind (and name, if given) carries the condition with the expected status.
 	status = obj(
 		Let("criteria") to orElse(p("healthStatus"), arr()),
 		Let("failed") to arr(
-			each(clauses(For("c", criteria), letIn("name", orElse(c["resource"]["name"], "")), letIn("want", orElse(c["condition"]["status"], "True")), letIn("matching", arr(
-				each(clauses(For("_, r", ctx["outputs"]), If(and(eq(r["kind"], c["resource"]["kind"]), or(eq(name, ""), eq(r["metadata"]["name"], name))))), r),
-			)), letIn("met", firstOf(each(clauses(If(gt(len(matching), 0)), If(field(at(matching, 0), "status", "conditions").isSet())), gt(len(arr(
-				each(clauses(For("cond", field(at(matching, 0), "status", "conditions")), If(and(eq(cond["type"], c["condition"]["type"]), eq(cond["status"], want)))), cond),
-			)), 0)), false)), If(not(met))), c),
+			listFor(criteria, { c -> letIn(orElse(c["resource"]["name"], ""), { name -> letIn(orElse(c["condition"]["status"], "True"), { want -> letIn(arr(
+							listForKV(ctx["outputs"], { _, r -> onlyIf(and(eq(r["kind"], c["resource"]["kind"]), or(eq(name, ""), eq(r["metadata"]["name"], name))), r) }),
+						), { matching -> letIn(firstOf(onlyIf(gt(len(matching), 0), onlyIf(field(at(matching, 0), "status", "conditions").isSet(), gt(len(arr(
+								listFor(field(at(matching, 0), "status", "conditions"), { cond -> onlyIf(and(eq(cond["type"], c["condition"]["type"]), eq(cond["status"], want)), cond) }),
+							)), 0))), false), { met -> onlyIf(not(met), c) }) }) }) }) }),
 		),
 		"healthy" to eq(len(failed), 0),
-		"message" to firstOf(each(If(ctx["status"]["healthy"]), "Deployed"), "Deploying"),
+		"message" to firstOf(onlyIf(ctx["status"]["healthy"], "Deployed"), "Deploying"),
 	),
 )

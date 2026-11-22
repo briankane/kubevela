@@ -36,7 +36,6 @@ func Module() ([]byte, error) {
 	fromAddon := sdk.Local("fromAddon")
 	phase := sdk.Local("phase")
 	reason := sdk.Local("reason")
-	s := sdk.Local("s")
 	services := sdk.Local("services")
 	st := sdk.Local("st")
 	unhealthy := sdk.Local("unhealthy")
@@ -51,13 +50,15 @@ func Module() ([]byte, error) {
 				{sdk.Let("phase"), sdk.OrElse(st.Get("status"), "")},
 				{sdk.Let("services"), sdk.OrElse(st.Get("services"), sdk.Arr{})},
 				{sdk.Let("unhealthy"), sdk.Arr{
-					sdk.Each(sdk.Clauses(sdk.For("s", services), sdk.If(sdk.Not(s.Get("healthy")))), s),
+					sdk.ListFor(services, func(s sdk.Dyn) any {
+						return sdk.OnlyIf(sdk.Not(s.Get("healthy")), s)
+					}),
 				}},
-				{sdk.Let("first"), sdk.FirstOf(sdk.Each(sdk.Clauses(sdk.If(sdk.Gt(sdk.Len(unhealthy), 0)), sdk.If(sdk.Field(sdk.At(unhealthy, 0), "name").IsSet())), sdk.Field(sdk.At(unhealthy, 0), "name")), "")},
-				{sdk.Let("reason"), sdk.FirstOf(sdk.Each(sdk.If(sdk.Gt(sdk.Len(unhealthy), 0)), sdk.Fmt(" %v unhealthy", first)), sdk.Each(sdk.If(sdk.And(sdk.Ne(phase, "running"), sdk.Ne(phase, ""))), sdk.Fmt(" %v", phase)), "")},
+				{sdk.Let("first"), sdk.FirstOf(sdk.OnlyIf(sdk.Gt(sdk.Len(unhealthy), 0), sdk.OnlyIf(sdk.Field(sdk.At(unhealthy, 0), "name").IsSet(), sdk.Field(sdk.At(unhealthy, 0), "name"))), "")},
+				{sdk.Let("reason"), sdk.FirstOf(sdk.OnlyIf(sdk.Gt(sdk.Len(unhealthy), 0), sdk.Fmt(" %v unhealthy", first)), sdk.OnlyIf(sdk.And(sdk.Ne(phase, "running"), sdk.Ne(phase, "")), sdk.Fmt(" %v", phase)), "")},
 				{"healthy", sdk.And(sdk.Eq(phase, "running"), sdk.Eq(sdk.Len(unhealthy), 0))},
 				// With nothing to count yet, the phase is all there is to report.
-				{"message", sdk.FirstOf(sdk.Each(sdk.If(sdk.Gt(sdk.Len(services), 0)), sdk.Fmt("Ready:%v/%v%v", sdk.Sub(sdk.Len(services), sdk.Len(unhealthy)), sdk.Len(services), reason)), sdk.Each(sdk.If(sdk.Eq(phase, "")), "pending"), phase)},
+				{"message", sdk.FirstOf(sdk.OnlyIf(sdk.Gt(sdk.Len(services), 0), sdk.Fmt("Ready:%v/%v%v", sdk.Sub(sdk.Len(services), sdk.Len(unhealthy)), sdk.Len(services), reason)), sdk.OnlyIf(sdk.Eq(phase, ""), "pending"), phase)},
 			})},
 			{placement, sdk.Obj{
 				{sdk.Optional("clusters"), sdk.ListType(sdk.StringType)},
@@ -83,7 +84,7 @@ func Module() ([]byte, error) {
 			// the module. An owned addon Application lives in vela-system, so it carries
 			// the installing namespace in an annotation, honoured only there.
 			{sdk.Let("fromAddon"), sdk.And(sdk.At(ctx.Get("appLabels"), "addons.oam.dev/name").IsSet(), sdk.At(ctx.Get("appAnnotations"), "modules.oam.dev/install-namespace").IsSet())},
-			{namespace, sdk.FirstOf(sdk.Each(sdk.If(fromAddon), sdk.At(ctx.Get("appAnnotations"), "modules.oam.dev/install-namespace")), ctx.Get("namespace"))},
+			{namespace, sdk.FirstOf(sdk.OnlyIf(fromAddon, sdk.At(ctx.Get("appAnnotations"), "modules.oam.dev/install-namespace")), ctx.Get("namespace"))},
 			// The provider checks placement, during admission too.
 			{render, sdk.All(workload.ModuleRender, sdk.Obj{
 				{"$params", sdk.Obj{

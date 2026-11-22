@@ -1,5 +1,5 @@
 // resource, generated from its CUE by structured.GenerateSDK.
-import { all, and, anyType, clauses, context, decl, def, Doc, each, firstOf, If, Let, listType, local, ne, not, numberType, oneOf, paramOf, paramRefs, patchKey, patchStrategy, stringType, traitSchema, usage } from "../../ts/typed";
+import { all, and, anyType, context, decl, def, Doc, firstOf, If, Let, listType, local, ne, not, numberType, oneOf, onlyIf, paramOf, paramRefs, patchKey, patchStrategy, stringType, traitSchema, usage } from "../../ts/typed";
 import { defineTrait } from "../../ts/roles";
 
 const p = paramRefs();
@@ -83,12 +83,12 @@ console.log(defineTrait({
 				memory: m,
 			},
 		},
-		[Let("content")]: firstOf(each(If(onlyOne), {
+		[Let("content")]: firstOf(onlyIf(onlyOne, {
 			resources: {
 				requests: one,
 				limits: one,
 			},
-		}), each(If(not(onlyOne)), both)),
+		}), onlyIf(not(onlyOne), both)),
 	},
 	description: "Add resource requests and limits on K8s pod for your workload which follows the pod spec in path 'spec.template.'",
 	appliesTo: [
@@ -117,28 +117,30 @@ console.log(defineTrait({
 }).describe("Specify the resources in limits").optional(),
 	}),
 	patch: {
-		[clauses(If(ctx.output.spec.isSet()), If(ctx.output.spec.template.isSet()))]: {
-			spec: {
-				template: {
-					spec: {
-						[Doc("containers")]: patchKey("name"),
-						containers: [
-							content,
-						],
+		[If(ctx.output.spec.isSet())]: {
+			[If(ctx.output.spec.template.isSet())]: {
+				spec: {
+					template: {
+						spec: {
+							[Doc("containers")]: patchKey("name"),
+							containers: [
+								content,
+							],
+						},
 					},
 				},
 			},
-		},
-		[clauses(If(ctx.output.spec.isSet()), If(ctx.output.spec.jobTemplate.isSet()))]: {
-			spec: {
-				jobTemplate: {
-					spec: {
-						template: {
-							spec: {
-								[Doc("containers")]: patchKey("name"),
-								containers: [
-									content,
-								],
+			[If(ctx.output.spec.jobTemplate.isSet())]: {
+				spec: {
+					jobTemplate: {
+						spec: {
+							template: {
+								spec: {
+									[Doc("containers")]: patchKey("name"),
+									containers: [
+										content,
+									],
+								},
 							},
 						},
 					},

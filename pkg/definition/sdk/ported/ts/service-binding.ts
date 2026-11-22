@@ -1,11 +1,9 @@
 // service-binding, generated from its CUE by structured.GenerateSDK.
-import { context, decl, Doc, each, For, local, mapType, oneOf, optional, paramOf, paramRefs, patchKey, stringType } from "../../ts/typed";
+import { context, decl, Doc, listForKV, mapType, oneOf, optional, paramOf, paramRefs, patchKey, stringType } from "../../ts/typed";
 import { defineTrait } from "../../ts/roles";
 
 const p = paramRefs();
 const ctx = context();
-const envName = local("envName");
-const v = local("v");
 
 console.log(defineTrait({
 	name: "service-binding",
@@ -35,15 +33,15 @@ console.log(defineTrait({
 							name: ctx.name,
 							[Doc("env")]: patchKey("name"),
 							env: [
-								each(For("envName, v", p.envMappings), {
-									name: envName,
-									valueFrom: {
-										secretKeyRef: {
-											name: v.secret,
-											key: oneOf(envName).default(v.key),
+								listForKV(p.envMappings, (envName, v) => ({
+										name: envName,
+										valueFrom: {
+											secretKeyRef: {
+												name: v.secret,
+												key: oneOf(envName).default(v.key),
+											},
 										},
-									},
-								}),
+									})),
 							],
 						},
 					],

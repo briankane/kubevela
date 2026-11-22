@@ -6,7 +6,6 @@ import io.kubevela.definitions.providers.*
 
 private val getPlacements = local("getPlacements")
 private val object_ = local("object")
-private val p_ = local("p")
 
 /** exportData publishes export-data. */
 fun exportData(): String = defineWorkflowStep(
@@ -52,12 +51,12 @@ fun exportData(): String = defineWorkflowStep(
 			),
 		)),
 		"apply" to obj(
-			For("p", getPlacements["placements"]) to obj(
-				key(p_["cluster"]) to call(KubeApply, KubeApplyParams(
-					value = object_,
-					cluster = p_["cluster"],
-				)),
-			),
+			embed() to objFor(getPlacements["placements"], { p_ -> obj(
+					key(p_["cluster"]) to call(KubeApply, KubeApplyParams(
+						value = object_,
+						cluster = p_["cluster"],
+					)),
+				) }),
 		),
 	),
 )

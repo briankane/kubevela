@@ -29,7 +29,6 @@ func RestartWorkflow() ([]byte, error) {
 	paramCount := sdk.Hidden("paramCount")
 	script := sdk.Hidden("script")
 	job_ := sdk.Local("job")
-	k := sdk.Local("k")
 	params := sdk.Local("params")
 	return sdk.WorkflowStepDefinition{
 		Name:    "restart-workflow",
@@ -39,9 +38,11 @@ func RestartWorkflow() ([]byte, error) {
 			{succeeded, sdk.Obj{
 				{job, sdk.AnyType},
 				{sdk.Embed(), sdk.All(sdk.BuiltinConditionalWait, sdk.Obj{
-					{sdk.Clauses(sdk.If(job.Get("$returns").Get("value").Get("status").IsSet()), sdk.If(job.Get("$returns").Get("value").Get("status").Get("succeeded").IsSet())), sdk.Obj{
-						{"$params", sdk.Obj{
-							{"continue", sdk.Gt(job.Get("$returns").Get("value").Get("status").Get("succeeded"), 0)},
+					{sdk.If(job.Get("$returns").Get("value").Get("status").IsSet()), sdk.Obj{
+						{sdk.If(job.Get("$returns").Get("value").Get("status").Get("succeeded").IsSet()), sdk.Obj{
+							{"$params", sdk.Obj{
+								{"continue", sdk.Gt(job.Get("$returns").Get("value").Get("status").Get("succeeded"), 0)},
+							}},
 						}},
 					}},
 				})},
@@ -57,11 +58,13 @@ func RestartWorkflow() ([]byte, error) {
 		}),
 		Run: sdk.Obj{
 			{paramCount, sdk.Len(sdk.Arr{
-				sdk.Each(sdk.Clauses(sdk.For("k", sdk.Arr{
+				sdk.ListFor(sdk.Arr{
 					"at",
 					"after",
 					"every",
-				}), sdk.If(sdk.Field(sdk.At(params, k), "value").IsSet())), 1),
+				}, func(k sdk.Dyn) any {
+					return sdk.OnlyIf(sdk.Field(sdk.At(params, k), "value").IsSet(), 1)
+				}),
 			})},
 			{sdk.If(sdk.Ne(paramCount, 1)), sdk.Obj{
 				{"validateParams", sdk.Call(sdk.BuiltinFail, sdk.BuiltinFailParams{

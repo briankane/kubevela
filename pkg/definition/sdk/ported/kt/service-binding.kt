@@ -3,9 +3,6 @@ package ported
 
 import io.kubevela.definitions.*
 
-private val envName = local("envName")
-private val v_ = local("v")
-
 /** serviceBinding publishes service-binding. */
 fun serviceBinding(): String = defineTrait(
 	name = "service-binding",
@@ -35,15 +32,15 @@ fun serviceBinding(): String = defineTrait(
 							"name" to ctx["name"],
 							Doc("env") to patchKey("name"),
 							"env" to arr(
-								each(For("envName, v", p("envMappings")), obj(
-									"name" to envName,
-									"valueFrom" to obj(
-										"secretKeyRef" to obj(
-											"name" to v_["secret"],
-											"key" to oneOf(envName).default(v_["key"]),
+								listForKV(p("envMappings"), { envName, v_ -> obj(
+										"name" to envName,
+										"valueFrom" to obj(
+											"secretKeyRef" to obj(
+												"name" to v_["secret"],
+												"key" to oneOf(envName).default(v_["key"]),
+											),
 										),
-									),
-								)),
+									) }),
 							),
 						),
 					),

@@ -30,7 +30,6 @@ func Task() ([]byte, error) {
 	st := sdk.Local("st")
 	succeeded := sdk.Local("succeeded")
 	type_ := sdk.Local("type")
-	v := sdk.Local("v")
 	return sdk.ComponentDefinition{
 		Name: "task",
 		Helpers: sdk.Obj{
@@ -211,9 +210,11 @@ func Task() ([]byte, error) {
 									}},
 									{sdk.If(sdk.P("volumes").IsSet()), sdk.Obj{
 										{"volumeMounts", sdk.Arr{
-											sdk.Each(sdk.For("v", sdk.P("volumes")), sdk.Obj{
-												{"mountPath", v.Get("mountPath")},
-												{"name", v.Get("name")},
+											sdk.ListFor(sdk.P("volumes"), func(v sdk.Dyn) any {
+												return sdk.Obj{
+													{"mountPath", v.Get("mountPath")},
+													{"name", v.Get("name")},
+												}
 											}),
 										}},
 									}},
@@ -221,43 +222,47 @@ func Task() ([]byte, error) {
 							}},
 							{sdk.If(sdk.P("volumes").IsSet()), sdk.Obj{
 								{"volumes", sdk.Arr{
-									sdk.Each(sdk.For("v", sdk.P("volumes")), sdk.Obj{
-										{"name", v.Get("name")},
-										{sdk.If(sdk.Eq(v.Get("type"), "pvc")), sdk.Obj{
-											{"persistentVolumeClaim", sdk.Obj{
-												{"claimName", v.Get("claimName")},
-											}},
-										}},
-										{sdk.If(sdk.Eq(v.Get("type"), "configMap")), sdk.Obj{
-											{"configMap", sdk.Obj{
-												{"defaultMode", v.Get("defaultMode")},
-												{"name", v.Get("cmName")},
-												{sdk.If(v.Get("items").IsSet()), sdk.Obj{
-													{"items", v.Get("items")},
+									sdk.ListFor(sdk.P("volumes"), func(v sdk.Dyn) any {
+										return sdk.Obj{
+											{"name", v.Get("name")},
+											{sdk.If(sdk.Eq(v.Get("type"), "pvc")), sdk.Obj{
+												{"persistentVolumeClaim", sdk.Obj{
+													{"claimName", v.Get("claimName")},
 												}},
 											}},
-										}},
-										{sdk.If(sdk.Eq(v.Get("type"), "secret")), sdk.Obj{
-											{"secret", sdk.Obj{
-												{"defaultMode", v.Get("defaultMode")},
-												{"secretName", v.Get("secretName")},
-												{sdk.If(v.Get("items").IsSet()), sdk.Obj{
-													{"items", v.Get("items")},
+											{sdk.If(sdk.Eq(v.Get("type"), "configMap")), sdk.Obj{
+												{"configMap", sdk.Obj{
+													{"defaultMode", v.Get("defaultMode")},
+													{"name", v.Get("cmName")},
+													{sdk.If(v.Get("items").IsSet()), sdk.Obj{
+														{"items", v.Get("items")},
+													}},
 												}},
 											}},
-										}},
-										{sdk.If(sdk.Eq(v.Get("type"), "emptyDir")), sdk.Obj{
-											{"emptyDir", sdk.Obj{
-												{"medium", v.Get("medium")},
+											{sdk.If(sdk.Eq(v.Get("type"), "secret")), sdk.Obj{
+												{"secret", sdk.Obj{
+													{"defaultMode", v.Get("defaultMode")},
+													{"secretName", v.Get("secretName")},
+													{sdk.If(v.Get("items").IsSet()), sdk.Obj{
+														{"items", v.Get("items")},
+													}},
+												}},
 											}},
-										}},
+											{sdk.If(sdk.Eq(v.Get("type"), "emptyDir")), sdk.Obj{
+												{"emptyDir", sdk.Obj{
+													{"medium", v.Get("medium")},
+												}},
+											}},
+										}
 									}),
 								}},
 							}},
 							{sdk.If(sdk.P("imagePullSecrets").IsSet()), sdk.Obj{
 								{"imagePullSecrets", sdk.Arr{
-									sdk.Each(sdk.For("v", sdk.P("imagePullSecrets")), sdk.Obj{
-										{"name", v},
+									sdk.ListFor(sdk.P("imagePullSecrets"), func(v sdk.Dyn) any {
+										return sdk.Obj{
+											{"name", v},
+										}
 									}),
 								}},
 							}},

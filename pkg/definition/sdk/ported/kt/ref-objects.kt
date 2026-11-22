@@ -6,13 +6,11 @@ import io.kubevela.definitions.*
 private val k8sObject = def("K8sObject")
 private val objects = local("Objects")
 private val deployment = local("deployment")
-private val i = local("i")
 private val observed = local("observed")
 private val out = local("out")
 private val ready = local("ready")
 private val replicas = local("replicas")
 private val updated = local("updated")
-private val v_ = local("v")
 
 /** refObjects publishes ref-objects. */
 fun refObjects(): String = defineComponent(
@@ -28,17 +26,19 @@ fun refObjects(): String = defineComponent(
 			"workload" to obj(
 				"type" to "autodetects.core.oam.dev",
 				"resource" to open(obj(
-					clauses(If(p("objects").isSet()), If(gt(len(p("objects")), 0))) to obj(
-						embed() to at(p("objects"), 0),
+					If(p("objects").isSet()) to obj(
+						If(gt(len(p("objects")), 0)) to obj(
+							embed() to at(p("objects"), 0),
+						),
 					),
 				)),
 			),
 			"outputs" to obj(
-				clauses(If(p("objects").isSet()), For("i, v", p("objects")), If(gt(i, 0))) to obj(
-					key(fmt("objects-{}", i)) to obj(
-						"resource" to v_,
-					),
-				),
+				embed() to onlyIf(p("objects").isSet(), objForKV(p("objects"), { i, v_ -> onlyIf(gt(i, 0), obj(
+						key(fmt("objects-{}", i)) to obj(
+							"resource" to v_,
+						),
+					)) })),
 			),
 		)),
 		k8sObject to open(obj(
@@ -73,7 +73,7 @@ fun refObjects(): String = defineComponent(
 		Let("updated") to orElse(out["status"]["updatedReplicas"], 0),
 		Let("replicas") to orElse(out["status"]["replicas"], 0),
 		Let("observed") to orElse(out["status"]["observedGeneration"], 0),
-		"healthy" to firstOf(each(If(deployment), and(and(and(eq(out["spec"]["replicas"], ready), eq(out["spec"]["replicas"], updated)), eq(out["spec"]["replicas"], replicas)), ge(observed, out["metadata"]["generation"]))), true),
-		"message" to firstOf(each(If(deployment), fmt("Ready:{}/{}", ready, out["spec"]["replicas"])), ""),
+		"healthy" to firstOf(onlyIf(deployment, and(and(and(eq(out["spec"]["replicas"], ready), eq(out["spec"]["replicas"], updated)), eq(out["spec"]["replicas"], replicas)), ge(observed, out["metadata"]["generation"]))), true),
+		"message" to firstOf(onlyIf(deployment, fmt("Ready:{}/{}", ready, out["spec"]["replicas"])), ""),
 	),
 )

@@ -1,13 +1,11 @@
 // topologyspreadconstraints, generated from its CUE by structured.GenerateSDK.
-import { all, at, clauses, context, decl, def, Doc, each, For, If, intType, key, Let, listType, local, mapType, oneOf, optional, paramOf, paramRefs, stringType, traitSchema, usage } from "../../ts/typed";
+import { all, at, context, decl, def, Doc, embed, intType, key, Let, listFor, listType, local, mapType, objFor, oneOf, onlyIf, optional, paramOf, paramRefs, stringType, traitSchema, usage } from "../../ts/typed";
 import { defineTrait } from "../../ts/roles";
 
 const p = paramRefs();
 const ctx = context();
 const labelSelector = def("LabelSelector");
 const podTrait = local("PodTrait");
-const k = local("k");
-const v = local("v");
 
 console.log(defineTrait({
 	name: "topologyspreadconstraints",
@@ -59,20 +57,20 @@ console.log(defineTrait({
 			template: {
 				spec: {
 					topologySpreadConstraints: [
-						each(For("v", p.constraints), {
-							maxSkew: v.maxSkew,
-							topologyKey: v.topologyKey,
-							whenUnsatisfiable: v.whenUnsatisfiable,
-							labelSelector: v.labelSelector,
-							[clauses(For("k", [
-								"nodeAffinityPolicy",
-								"nodeTaintsPolicy",
-								"minDomains",
-								"matchLabelKeys",
-							]), If(at(v, k).isSet()))]: {
-								[key(k)]: at(v, k),
-							},
-						}),
+						listFor(p.constraints, (v) => ({
+								maxSkew: v.maxSkew,
+								topologyKey: v.topologyKey,
+								whenUnsatisfiable: v.whenUnsatisfiable,
+								labelSelector: v.labelSelector,
+								[embed()]: objFor([
+									"nodeAffinityPolicy",
+									"nodeTaintsPolicy",
+									"minDomains",
+									"matchLabelKeys",
+								], (k) => onlyIf(at(v, k).isSet(), {
+										[key(k)]: at(v, k),
+									})),
+							})),
 					],
 				},
 			},

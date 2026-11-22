@@ -1,7 +1,6 @@
 """export2config, generated from its CUE by structured.GenerateSDK."""
-from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
-from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, def_,
-                                     each, eq, ne, not_, or_, param_of, param_refs, parameter_schema, raw_param,
+from vela_definitions.core import string
+from vela_definitions.define import (If, all_of, call, context, decl, def_, param_of, param_refs, parameter_schema,
                                      string_type)
 from vela_definitions.roles import define_workflow_step
 from vela_definitions.kinds import config_map

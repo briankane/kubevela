@@ -62,12 +62,12 @@ func DependsOnApp() ([]byte, error) {
 						Value: sdk.As[map[string]any](sdk.YAML.Unmarshal(template)),
 					})},
 					{"wait", sdk.Call(sdk.BuiltinConditionalWait, sdk.BuiltinConditionalWaitParams{
-						Continue: sdk.As[bool](sdk.FirstOf(sdk.Each(sdk.If(apply.Get("$returns").Get("value").Get("status").Get("status").IsSet()), sdk.Eq(apply.Get("$returns").Get("value").Get("status").Get("status"), "running")), false)),
+						Continue: sdk.As[bool](sdk.FirstOf(sdk.OnlyIf(apply.Get("$returns").Get("value").Get("status").Get("status").IsSet(), sdk.Eq(apply.Get("$returns").Get("value").Get("status").Get("status"), "running")), false)),
 					})},
 				}},
 				{sdk.If(sdk.Not(dependsOn.Get("$returns").Get("err").IsSet())), sdk.Obj{
 					{"wait", sdk.Call(sdk.BuiltinConditionalWait, sdk.BuiltinConditionalWaitParams{
-						Continue: sdk.As[bool](sdk.FirstOf(sdk.Each(sdk.If(dependsOn.Get("$returns").Get("value").Get("status").Get("status").IsSet()), sdk.Eq(dependsOn.Get("$returns").Get("value").Get("status").Get("status"), "running")), false)),
+						Continue: sdk.As[bool](sdk.FirstOf(sdk.OnlyIf(dependsOn.Get("$returns").Get("value").Get("status").Get("status").IsSet(), sdk.Eq(dependsOn.Get("$returns").Get("value").Get("status").Get("status"), "running")), false)),
 					})},
 				}},
 			}},

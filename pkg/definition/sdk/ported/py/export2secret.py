@@ -1,8 +1,7 @@
 """export2secret, generated from its CUE by structured.GenerateSDK."""
-from vela_definitions.core import boolean, cue_type, enum, fmt, integer, list_of, number, string
-from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, def_,
-                                     each, eq, key, local, ne, not_, one_of, or_, param_of, param_refs,
-                                     parameter_schema, raw_param, string_type, usage)
+from vela_definitions.core import enum, fmt, string
+from vela_definitions.define import (Doc, If, Let, NULL, all_of, and_, call, context, decl, def_, eq, key, local, not_,
+                                     one_of, param_of, param_refs, parameter_schema, string_type, usage)
 from vela_definitions.roles import define_workflow_step
 from vela_definitions.kinds import secret
 from vela_definitions.stdlib import base64_, json_

@@ -18,10 +18,6 @@ pub fn vela_app() -> String {
 	let placed = hidden("placed");
 	let services = hidden("services");
 	let status = hidden("status");
-	let c = local("c");
-	let n = local("n");
-	let p_ = local("p");
-	let s = local("s");
 	SourceDefinition {
 		name: "vela-app",
 		imports: vec!["vela/kube"],
@@ -40,7 +36,7 @@ pub fn vela_app() -> String {
 			// The cluster an Application's service entry is placed in, the hub reporting none.
 			clusterOf => obj! {
 				service => any_type(),
-				"out" => first_of!(each(If(ne(one_of!("").default(service.get("cluster")), "")), one_of!("").default(service.get("cluster"))), "local"),
+				"out" => first_of!(only_if(ne(one_of!("").default(service.get("cluster")), ""), one_of!("").default(service.get("cluster"))), "local"),
 			},
 			// A source reporting live status: kept for a minute, and never served stale.
 			Let("LiveStatus") => all!(source_schema(), obj! {
@@ -93,36 +89,36 @@ pub fn vela_app() -> String {
 			status => one_of!(obj! {}).default(app.get("$returns").get("status")),
 			services => one_of!(arr![]).default(status.get("services")),
 			placed => arr![
-				each(For("s", services.clone()), obj! {
-					"name" => s.get("name"),
-					"cluster" => field!(all!(clusterOf.clone(), obj! {
-						service => s.clone(),
-					}), "out"),
-					"healthy" => s.get("healthy"),
-					"message" => one_of!("").default(s.get("message")),
-					"namespace" => one_of!("").default(s.get("namespace")),
-				}),
+				list_for(services.clone(), |s| obj! {
+						"name" => s.get("name"),
+						"cluster" => field!(all!(clusterOf.clone(), obj! {
+							service => s.clone(),
+						}), "out"),
+						"healthy" => s.get("healthy"),
+						"message" => one_of!("").default(s.get("message")),
+						"namespace" => one_of!("").default(s.get("namespace")),
+					}),
 			],
 			names => arr![
-				each(For("n", obj! {
-					For("p", placed.clone()) => obj! {
-						key(fmt!("{}", p_.get("name"))) => p_.get("name"),
-					},
-				}), n.clone()),
+				list_for(obj! {
+					embed() => obj_for(placed.clone(), |p_| obj! {
+							key(fmt!("{}", p_.get("name"))) => p_.get("name"),
+						}),
+				}, |n| n.clone()),
 			],
 			clusters => arr![
-				each(For("c", obj! {
-					For("p", placed.clone()) => obj! {
-						key(fmt!("{}", p_.get("cluster"))) => p_.get("cluster"),
-					},
-				}), c.clone()),
+				list_for(obj! {
+					embed() => obj_for(placed.clone(), |p_| obj! {
+							key(fmt!("{}", p_.get("cluster"))) => p_.get("cluster"),
+						}),
+				}, |c| c.clone()),
 			],
 			"output" => obj! {
 				"name" => p("name"),
 				"namespace" => ns.clone(),
 				"phase" => one_of!("unknown").default(status.get("status")),
 				"healthy" => and(gt(len(services.clone()), 0), eq(len(arr![
-					each(clauses!(For("s", services.clone()), If(not(s.get("healthy")))), s.clone()),
+					list_for(services.clone(), |s| only_if(not(s.get("healthy")), s.clone())),
 				]), 0)),
 				If(status.get("latestRevision").is_set()) => obj! {
 					"revision" => status.get("latestRevision").get("name"),
@@ -140,22 +136,22 @@ pub fn vela_app() -> String {
 				"components" => names.clone(),
 				"clusters" => clusters.clone(),
 				"services" => obj! {
-					For("n", names.clone()) => obj! {
-						key(fmt!("{}", n.clone())) => obj! {
-							"healthy" => eq(len(arr![
-								each(clauses!(For("p", placed.clone()), If(eq(p_.get("name"), n.clone())), If(not(p_.get("healthy")))), p_.clone()),
-							]), 0),
-							"clusters" => obj! {
-								clauses!(For("p", placed.clone()), If(eq(p_.get("name"), n.clone()))) => obj! {
-									key(fmt!("{}", p_.get("cluster"))) => obj! {
-										"healthy" => p_.get("healthy"),
-										"message" => p_.get("message"),
-										"namespace" => p_.get("namespace"),
-									},
+					embed() => obj_for(names.clone(), |n| obj! {
+							key(fmt!("{}", n.clone())) => obj! {
+								"healthy" => eq(len(arr![
+									list_for(placed.clone(), |p_| only_if(eq(p_.get("name"), n.clone()), only_if(not(p_.get("healthy")), p_.clone()))),
+								]), 0),
+								"clusters" => obj! {
+									embed() => obj_for(placed.clone(), |p_| only_if(eq(p_.get("name"), n.clone()), obj! {
+											key(fmt!("{}", p_.get("cluster"))) => obj! {
+												"healthy" => p_.get("healthy"),
+												"message" => p_.get("message"),
+												"namespace" => p_.get("namespace"),
+											},
+										})),
 								},
 							},
-						},
-					},
+						}),
 				},
 			},
 		}.into(),

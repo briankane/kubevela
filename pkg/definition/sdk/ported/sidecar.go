@@ -32,7 +32,6 @@ func Sidecar() ([]byte, error) {
 	addsContainer := sdk.Local("AddsContainer")
 	envVar := sdk.Local("EnvVar")
 	podTrait := sdk.Local("PodTrait")
-	v := sdk.Local("v")
 	return sdk.TraitDefinition{
 		Name: "sidecar",
 		Helpers: sdk.Obj{
@@ -152,9 +151,11 @@ func Sidecar() ([]byte, error) {
 			{container, sdk.Obj{
 				{sdk.If(sdk.P("volumes").IsSet()), sdk.Obj{
 					{"volumeMounts", sdk.Arr{
-						sdk.Each(sdk.For("v", sdk.P("volumes")), sdk.Obj{
-							{"mountPath", v.Get("path")},
-							{"name", v.Get("name")},
+						sdk.ListFor(sdk.P("volumes"), func(v sdk.Dyn) any {
+							return sdk.Obj{
+								{"mountPath", v.Get("path")},
+								{"name", v.Get("name")},
+							}
 						}),
 					}},
 				}},

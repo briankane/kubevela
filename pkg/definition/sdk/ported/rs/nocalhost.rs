@@ -6,7 +6,6 @@ pub fn nocalhost() -> String {
 	let devImages = def("DevImages");
 	let devImage = local("devImage");
 	let servicePort = local("servicePort");
-	let v = local("v");
 	TraitDefinition {
 		name: "nocalhost",
 		helpers: Some(obj! {
@@ -144,10 +143,10 @@ pub fn nocalhost() -> String {
 									},
 									If(p("persistentVolumeDirs").is_set()) => obj! {
 										"persistentVolumeDirs" => arr![
-											each(For("v", p("persistentVolumeDirs")), obj! {
-												"path" => v.get("path"),
-												"capacity" => v.get("capacity"),
-											}),
+											list_for(p("persistentVolumeDirs"), |v| obj! {
+													"path" => v.get("path"),
+													"capacity" => v.get("capacity"),
+												}),
 										],
 									},
 									"command" => obj! {
@@ -165,10 +164,10 @@ pub fn nocalhost() -> String {
 									},
 									If(p("env").is_set()) => obj! {
 										"env" => arr![
-											each(For("v", p("env")), obj! {
-												"name" => v.get("name"),
-												"value" => v.get("value"),
-											}),
+											list_for(p("env"), |v| obj! {
+													"name" => v.get("name"),
+													"value" => v.get("value"),
+												}),
 										],
 									},
 									"portForward" => one_of!(arr![

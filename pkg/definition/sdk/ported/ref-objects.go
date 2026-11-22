@@ -27,13 +27,11 @@ func RefObjects() ([]byte, error) {
 	k8sObject := sdk.Definition("K8sObject")
 	objects := sdk.Local("Objects")
 	deployment := sdk.Local("deployment")
-	i := sdk.Local("i")
 	observed := sdk.Local("observed")
 	out := sdk.Local("out")
 	ready := sdk.Local("ready")
 	replicas := sdk.Local("replicas")
 	updated := sdk.Local("updated")
-	v := sdk.Local("v")
 	return sdk.ComponentDefinition{
 		Name: "ref-objects",
 		Helpers: sdk.Obj{
@@ -47,17 +45,21 @@ func RefObjects() ([]byte, error) {
 				{"workload", sdk.Obj{
 					{"type", "autodetects.core.oam.dev"},
 					{"resource", sdk.Open(sdk.Obj{
-						{sdk.Clauses(sdk.If(sdk.P("objects").IsSet()), sdk.If(sdk.Gt(sdk.Len(sdk.P("objects")), 0))), sdk.Obj{
-							{sdk.Embed(), sdk.At(sdk.P("objects"), 0)},
+						{sdk.If(sdk.P("objects").IsSet()), sdk.Obj{
+							{sdk.If(sdk.Gt(sdk.Len(sdk.P("objects")), 0)), sdk.Obj{
+								{sdk.Embed(), sdk.At(sdk.P("objects"), 0)},
+							}},
 						}},
 					})},
 				}},
 				{"outputs", sdk.Obj{
-					{sdk.Clauses(sdk.If(sdk.P("objects").IsSet()), sdk.For("i, v", sdk.P("objects")), sdk.If(sdk.Gt(i, 0))), sdk.Obj{
-						{sdk.Key(sdk.Fmt("objects-%v", i)), sdk.Obj{
-							{"resource", v},
-						}},
-					}},
+					{sdk.Embed(), sdk.OnlyIf(sdk.P("objects").IsSet(), sdk.ObjForKV(sdk.P("objects"), func(i, v sdk.Dyn) any {
+						return sdk.OnlyIf(sdk.Gt(i, 0), sdk.Obj{
+							{sdk.Key(sdk.Fmt("objects-%v", i)), sdk.Obj{
+								{"resource", v},
+							}},
+						})
+					}))},
 				}},
 			})},
 			{k8sObject, sdk.Open(sdk.Obj{
@@ -92,8 +94,8 @@ func RefObjects() ([]byte, error) {
 			{sdk.Let("updated"), sdk.OrElse(out.Get("status").Get("updatedReplicas"), 0)},
 			{sdk.Let("replicas"), sdk.OrElse(out.Get("status").Get("replicas"), 0)},
 			{sdk.Let("observed"), sdk.OrElse(out.Get("status").Get("observedGeneration"), 0)},
-			{"healthy", sdk.FirstOf(sdk.Each(sdk.If(deployment), sdk.And(sdk.And(sdk.And(sdk.Eq(out.Get("spec").Get("replicas"), ready), sdk.Eq(out.Get("spec").Get("replicas"), updated)), sdk.Eq(out.Get("spec").Get("replicas"), replicas)), sdk.Ge(observed, out.Get("metadata").Get("generation")))), true)},
-			{"message", sdk.FirstOf(sdk.Each(sdk.If(deployment), sdk.Fmt("Ready:%v/%v", ready, out.Get("spec").Get("replicas"))), "")},
+			{"healthy", sdk.FirstOf(sdk.OnlyIf(deployment, sdk.And(sdk.And(sdk.And(sdk.Eq(out.Get("spec").Get("replicas"), ready), sdk.Eq(out.Get("spec").Get("replicas"), updated)), sdk.Eq(out.Get("spec").Get("replicas"), replicas)), sdk.Ge(observed, out.Get("metadata").Get("generation")))), true)},
+			{"message", sdk.FirstOf(sdk.OnlyIf(deployment, sdk.Fmt("Ready:%v/%v", ready, out.Get("spec").Get("replicas"))), "")},
 		},
 	}.Publish()
 }

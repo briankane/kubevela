@@ -4,8 +4,6 @@ package ported
 import io.kubevela.definitions.*
 
 private val objects = local("Objects")
-private val i = local("i")
-private val v_ = local("v")
 
 /** k8sObjects publishes k8s-objects. */
 fun k8sObjects(): String = defineComponent(
@@ -21,17 +19,19 @@ fun k8sObjects(): String = defineComponent(
 			"workload" to obj(
 				"type" to "autodetects.core.oam.dev",
 				"resource" to open(obj(
-					clauses(If(p("objects").isSet()), If(gt(len(p("objects")), 0))) to obj(
-						embed() to at(p("objects"), 0),
+					If(p("objects").isSet()) to obj(
+						If(gt(len(p("objects")), 0)) to obj(
+							embed() to at(p("objects"), 0),
+						),
 					),
 				)),
 			),
 			"outputs" to obj(
-				clauses(If(p("objects").isSet()), For("i, v", p("objects")), If(gt(i, 0))) to obj(
-					key(fmt("objects-{}", i)) to obj(
-						"resource" to v_,
-					),
-				),
+				embed() to onlyIf(p("objects").isSet(), objForKV(p("objects"), { i, v_ -> onlyIf(gt(i, 0), obj(
+						key(fmt("objects-{}", i)) to obj(
+							"resource" to v_,
+						),
+					)) })),
 			),
 		)),
 	),

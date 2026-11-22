@@ -1,5 +1,5 @@
 // storage, generated from its CUE by structured.GenerateSDK.
-import { add, all, anyType, at, boolType, clauses, context, decl, def, Doc, each, eq, fmt, For, If, intType, key, Let, listType, local, mapType, markers, not, objectType, oneOf, optional, orElse, paramOf, paramRefs, patchKey, patchStrategy, rest, stringType, traitSchema } from "../../ts/typed";
+import { add, all, anyType, at, boolType, context, decl, def, Doc, embed, eq, fmt, If, intType, key, Let, listFor, listForKV, listType, local, mapType, markers, not, objectType, objFor, oneOf, onlyIf, optional, orElse, paramOf, paramRefs, patchKey, patchStrategy, rest, stringType, thenFor, traitSchema } from "../../ts/typed";
 import { defineTrait } from "../../ts/roles";
 import { configMap, persistentVolumeClaim, secret } from "../../ts/kinds";
 import { list } from "../../ts/stdlib";
@@ -14,19 +14,14 @@ const v = def("v");
 const podTrait = local("PodTrait");
 const configMaps = local("configMaps");
 const devices = local("devices");
-const e = local("e");
 const emptyDirs = local("emptyDirs");
 const envKeys = local("envKeys");
 const hostPaths = local("hostPaths");
-const i = local("i");
-const k = local("k");
 const mountOf = local("mountOf");
 const mounts = local("mounts");
 const pvcs = local("pvcs");
 const secrets = local("secrets");
-const v_ = local("v");
 const vols = local("vols");
-const w = local("w");
 
 console.log(defineTrait({
 	name: "storage",
@@ -65,53 +60,53 @@ console.log(defineTrait({
 		[Let("hostPaths")]: orElse(p.hostPath, []),
 		[Let("vols")]: list.concat([
 			[
-				each(For("v", pvcs), {
-					name: add("pvc-", v_.name),
-					persistentVolumeClaim: {
-						claimName: v_.name,
-					},
-				}),
-			],
-			[
-				each(clauses(For("v", configMaps), If(v_.mountPath.isSet())), {
-					name: add("configmap-", v_.name),
-					configMap: {
-						defaultMode: v_.defaultMode,
-						name: v_.name,
-						[If(v_.items.isSet())]: {
-							items: v_.items,
+				listFor(pvcs, (v_) => ({
+						name: add("pvc-", v_.name),
+						persistentVolumeClaim: {
+							claimName: v_.name,
 						},
-					},
-				}),
+					})),
 			],
 			[
-				each(clauses(For("v", secrets), If(v_.mountPath.isSet())), {
-					name: add("secret-", v_.name),
-					secret: {
-						defaultMode: v_.defaultMode,
-						secretName: v_.name,
-						[If(v_.items.isSet())]: {
-							items: v_.items,
+				listFor(configMaps, (v_) => onlyIf(v_.mountPath.isSet(), {
+						name: add("configmap-", v_.name),
+						configMap: {
+							defaultMode: v_.defaultMode,
+							name: v_.name,
+							[If(v_.items.isSet())]: {
+								items: v_.items,
+							},
 						},
-					},
-				}),
+					})),
 			],
 			[
-				each(For("v", emptyDirs), {
-					name: add("emptydir-", v_.name),
-					emptyDir: {
-						medium: v_.medium,
-					},
-				}),
+				listFor(secrets, (v_) => onlyIf(v_.mountPath.isSet(), {
+						name: add("secret-", v_.name),
+						secret: {
+							defaultMode: v_.defaultMode,
+							secretName: v_.name,
+							[If(v_.items.isSet())]: {
+								items: v_.items,
+							},
+						},
+					})),
 			],
 			[
-				each(For("v", hostPaths), {
-					name: add("hostpath-", v_.name),
-					hostPath: {
-						path: v_.path,
-						type: v_.type,
-					},
-				}),
+				listFor(emptyDirs, (v_) => ({
+						name: add("emptydir-", v_.name),
+						emptyDir: {
+							medium: v_.medium,
+						},
+					})),
+			],
+			[
+				listFor(hostPaths, (v_) => ({
+						name: add("hostpath-", v_.name),
+						hostPath: {
+							path: v_.path,
+							type: v_.type,
+						},
+					})),
 			],
 		]),
 		// A mount of the volume named prefix + v.name, read-only if v asks for it.
@@ -123,85 +118,87 @@ console.log(defineTrait({
 			[If(v.subPath.isSet())]: {
 				subPath: v.subPath,
 			},
-			[clauses(If(v.readOnly.isSet()), If(v.readOnly))]: {
-				readOnly: true,
+			[If(v.readOnly.isSet())]: {
+				[If(v.readOnly)]: {
+					readOnly: true,
+				},
 			},
 		},
 		[Let("mounts")]: list.concat([
 			[
-				each(clauses(For("v", pvcs), If(eq(v_.volumeMode, "Filesystem"))), all(mountOf, {
-					[prefix]: "pvc-",
-					[v]: v_,
-				})),
+				listFor(pvcs, (v_) => onlyIf(eq(v_.volumeMode, "Filesystem"), all(mountOf, {
+						[prefix]: "pvc-",
+						[v]: v_,
+					}))),
 			],
 			[
-				each(clauses(For("v", configMaps), If(v_.mountPath.isSet())), all(mountOf, {
-					[prefix]: "configmap-",
-					[v]: v_,
-				})),
+				listFor(configMaps, (v_) => onlyIf(v_.mountPath.isSet(), all(mountOf, {
+						[prefix]: "configmap-",
+						[v]: v_,
+					}))),
 			],
 			[
-				each(clauses(For("v", secrets), If(v_.mountPath.isSet())), all(mountOf, {
-					[prefix]: "secret-",
-					[v]: v_,
-				})),
+				listFor(secrets, (v_) => onlyIf(v_.mountPath.isSet(), all(mountOf, {
+						[prefix]: "secret-",
+						[v]: v_,
+					}))),
 			],
 			[
-				each(For("v", emptyDirs), all(mountOf, {
-					[prefix]: "emptydir-",
-					[v]: v_,
-				})),
+				listFor(emptyDirs, (v_) => all(mountOf, {
+						[prefix]: "emptydir-",
+						[v]: v_,
+					})),
 			],
 			[
-				each(For("v", hostPaths), {
-					name: add("hostpath-", v_.name),
-					mountPath: v_.mountPath,
-				}),
+				listFor(hostPaths, (v_) => ({
+						name: add("hostpath-", v_.name),
+						mountPath: v_.mountPath,
+					})),
 			],
 		]),
 		// Each key fed to an environment variable, as [name, source, key].
 		[Let("envKeys")]: list.concat([
 			[
-				each(clauses(For("v", configMaps), If(v_.mountToEnv.isSet())), [
-					v_.mountToEnv.envName,
-					"configMapKeyRef",
-					v_.name,
-					v_.mountToEnv.configMapKey,
-				]),
+				listFor(configMaps, (v_) => onlyIf(v_.mountToEnv.isSet(), [
+						v_.mountToEnv.envName,
+						"configMapKeyRef",
+						v_.name,
+						v_.mountToEnv.configMapKey,
+					])),
 			],
 			[
-				each(clauses(For("v", configMaps), If(v_.mountToEnvs.isSet()), For("k", v_.mountToEnvs)), [
-					k.envName,
-					"configMapKeyRef",
-					v_.name,
-					k.configMapKey,
-				]),
+				listFor(configMaps, (v_) => onlyIf(v_.mountToEnvs.isSet(), thenFor(v_.mountToEnvs, (k) => [
+							k.envName,
+							"configMapKeyRef",
+							v_.name,
+							k.configMapKey,
+						]))),
 			],
 			[
-				each(clauses(For("v", secrets), If(v_.mountToEnv.isSet())), [
-					v_.mountToEnv.envName,
-					"secretKeyRef",
-					v_.name,
-					v_.mountToEnv.secretKey,
-				]),
+				listFor(secrets, (v_) => onlyIf(v_.mountToEnv.isSet(), [
+						v_.mountToEnv.envName,
+						"secretKeyRef",
+						v_.name,
+						v_.mountToEnv.secretKey,
+					])),
 			],
 			[
-				each(clauses(For("v", secrets), If(v_.mountToEnvs.isSet()), For("k", v_.mountToEnvs)), [
-					k.envName,
-					"secretKeyRef",
-					v_.name,
-					k.secretKey,
-				]),
+				listFor(secrets, (v_) => onlyIf(v_.mountToEnvs.isSet(), thenFor(v_.mountToEnvs, (k) => [
+							k.envName,
+							"secretKeyRef",
+							v_.name,
+							k.secretKey,
+						]))),
 			],
 		]),
 		[Let("devices")]: [
-			each(clauses(For("v", pvcs), If(eq(v_.volumeMode, "Block"))), {
-				name: add("pvc-", v_.name),
-				devicePath: v_.mountPath,
-				[If(v_.subPath.isSet())]: {
-					subPath: v_.subPath,
-				},
-			}),
+			listFor(pvcs, (v_) => onlyIf(eq(v_.volumeMode, "Block"), {
+					name: add("pvc-", v_.name),
+					devicePath: v_.mountPath,
+					[If(v_.subPath.isSet())]: {
+						subPath: v_.subPath,
+					},
+				})),
 		],
 	},
 	description: "Add storages on K8s pod for your workload which follows the pod spec in path 'spec.template'.",
@@ -292,23 +289,23 @@ console.log(defineTrait({
 				spec: {
 					[Doc("volumes")]: patchKey("name"),
 					volumes: [
-						each(clauses(For("i, v", vols), If(not(list.contains([
-							each(For("w", list.slice(vols, 0, i)), w.name),
-						], v_.name)))), v_),
+						listForKV(vols, (i, v_) => onlyIf(not(list.contains([
+								listFor(list.slice(vols, 0, i), (w) => w.name),
+							], v_.name)), v_)),
 					],
 					containers: [
 						{
 							[Doc("env")]: markers(patchKey("name"), patchStrategy("retainKeys")),
 							env: [
-								each(For("e", envKeys), {
-									name: at(e, 0),
-									valueFrom: {
-										[key(at(e, 1))]: {
-											name: at(e, 2),
-											key: at(e, 3),
+								listFor(envKeys, (e) => ({
+										name: at(e, 0),
+										valueFrom: {
+											[key(at(e, 1))]: {
+												name: at(e, 2),
+												key: at(e, 3),
+											},
 										},
-									},
-								}),
+									})),
 							],
 							[Doc("volumeDevices")]: patchKey("name"),
 							volumeDevices: devices,
@@ -322,66 +319,66 @@ console.log(defineTrait({
 		},
 	},
 	outputs: {
-		[clauses(For("v", pvcs), If(eq(v_.mountOnly, false)))]: {
-			[key(fmt`pvc-${v_.name}`)]: {
-				resource: persistentVolumeClaim({
-					metadata: {
-						name: v_.name,
-					},
-					spec: {
-						accessModes: v_.accessModes,
-						volumeMode: v_.volumeMode,
-						[clauses(For("k", [
-							"volumeName",
-							"storageClassName",
-							"dataSourceRef",
-							"dataSource",
-							"selector",
-						]), If(at(v_, k).isSet()))]: {
-							[key(k)]: at(v_, k),
+		[embed()]: objFor(pvcs, (v_) => onlyIf(eq(v_.mountOnly, false), {
+				[key(fmt`pvc-${v_.name}`)]: {
+					resource: persistentVolumeClaim({
+						metadata: {
+							name: v_.name,
 						},
-						resources: {
-							requests: {
-								storage: orElse(v_.resources.requests.storage, "8Gi"),
-							},
-						},
-						[If(v_.resources.limits.storage.isSet())]: {
+						spec: {
+							accessModes: v_.accessModes,
+							volumeMode: v_.volumeMode,
+							[embed()]: objFor([
+								"volumeName",
+								"storageClassName",
+								"dataSourceRef",
+								"dataSource",
+								"selector",
+							], (k) => onlyIf(at(v_, k).isSet(), {
+									[key(k)]: at(v_, k),
+								})),
 							resources: {
-								limits: {
-									storage: v_.resources.limits.storage,
+								requests: {
+									storage: orElse(v_.resources.requests.storage, "8Gi"),
+								},
+							},
+							[If(v_.resources.limits.storage.isSet())]: {
+								resources: {
+									limits: {
+										storage: v_.resources.limits.storage,
+									},
 								},
 							},
 						},
-					},
-				}),
-			},
-		},
-		[clauses(For("v", configMaps), If(eq(v_.mountOnly, false)))]: {
-			[key(fmt`configmap-${v_.name}`)]: {
-				resource: configMap({
-					metadata: {
-						name: v_.name,
-					},
-					[If(v_.data.isSet())]: {
-						data: v_.data,
-					},
-				}),
-			},
-		},
-		[clauses(For("v", secrets), If(eq(v_.mountOnly, false)))]: {
-			[key(fmt`secret-${v_.name}`)]: {
-				resource: secret({
-					metadata: {
-						name: v_.name,
-					},
-					[clauses(For("k", [
-						"data",
-						"stringData",
-					]), If(at(v_, k).isSet()))]: {
-						[key(k)]: at(v_, k),
-					},
-				}),
-			},
-		},
+					}),
+				},
+			})),
+		[embed()]: objFor(configMaps, (v_) => onlyIf(eq(v_.mountOnly, false), {
+				[key(fmt`configmap-${v_.name}`)]: {
+					resource: configMap({
+						metadata: {
+							name: v_.name,
+						},
+						[If(v_.data.isSet())]: {
+							data: v_.data,
+						},
+					}),
+				},
+			})),
+		[embed()]: objFor(secrets, (v_) => onlyIf(eq(v_.mountOnly, false), {
+				[key(fmt`secret-${v_.name}`)]: {
+					resource: secret({
+						metadata: {
+							name: v_.name,
+						},
+						[embed()]: objFor([
+							"data",
+							"stringData",
+						], (k) => onlyIf(at(v_, k).isSet(), {
+								[key(k)]: at(v_, k),
+							})),
+					}),
+				},
+			})),
 	},
 }));

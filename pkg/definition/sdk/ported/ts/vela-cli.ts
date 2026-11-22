@@ -1,5 +1,5 @@
 // vela-cli, generated from its CUE by structured.GenerateSDK.
-import { add, all, and, anyType, call, clauses, context, decl, def, Doc, each, embed, eq, fmt, For, gt, hidden, If, intType, Let, listType, local, lt, not, oneOf, optional, paramOf, paramRefs, stringType, t, usage } from "../../ts/typed";
+import { add, all, and, anyType, call, context, decl, def, Doc, embed, eq, fmt, gt, hidden, If, intType, Let, listFor, listForKV, listType, local, lt, not, objForKV, oneOf, onlyIf, optional, paramOf, paramRefs, stringType, t, usage } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
 import { job, serviceAccount } from "../../ts/kinds";
 import { strings } from "../../ts/stdlib";
@@ -14,15 +14,9 @@ const ignore = hidden("ignore");
 const account = local("account");
 const deDupVolumesArray = local("deDupVolumesArray");
 const hostPaths = local("hostPaths");
-const i = local("i");
-const j = local("j");
 const job__ = local("job");
 const mountsArray = local("mountsArray");
 const secrets = local("secrets");
-const v = local("v");
-const val = local("val");
-const vi = local("vi");
-const vj = local("vj");
 const volumesList = local("volumesList");
 
 console.log(defineWorkflowStep({
@@ -33,9 +27,11 @@ console.log(defineWorkflowStep({
 		[succeeded]: {
 			[job_]: anyType,
 			[embed()]: all(builtin.ConditionalWait, {
-				[clauses(If(job_.$returns.value.status.isSet()), If(job_.$returns.value.status.succeeded.isSet()))]: {
-					$params: {
-						continue: gt(job_.$returns.value.status.succeeded, 0),
+				[If(job_.$returns.value.status.isSet())]: {
+					[If(job_.$returns.value.status.succeeded.isSet())]: {
+						$params: {
+							continue: gt(job_.$returns.value.status.succeeded, 0),
+						},
 					},
 				},
 			}),
@@ -84,52 +80,52 @@ console.log(defineWorkflowStep({
 	}),
 	run: {
 		[Let("secrets")]: [
-			each(clauses(If(p.storage.isSet()), If(p.storage.secret.isSet()), For("v", p.storage.secret)), v),
+			onlyIf(p.storage.isSet(), onlyIf(p.storage.secret.isSet(), listFor(p.storage.secret, (v) => v))),
 		],
 		[Let("hostPaths")]: [
-			each(clauses(If(p.storage.isSet()), If(p.storage.hostPath.isSet()), For("v", p.storage.hostPath)), v),
+			onlyIf(p.storage.isSet(), onlyIf(p.storage.hostPath.isSet(), listFor(p.storage.hostPath, (v) => v))),
 		],
 		mountsArray: [
-			each(For("v", secrets), {
-				name: add("secret-", v.name),
-				mountPath: v.mountPath,
-				[If(v.subPath.isSet())]: {
-					subPath: v.subPath,
-				},
-			}),
-			each(For("v", hostPaths), {
-				name: add("hostpath-", v.name),
-				mountPath: v.mountPath,
-			}),
+			listFor(secrets, (v) => ({
+					name: add("secret-", v.name),
+					mountPath: v.mountPath,
+					[If(v.subPath.isSet())]: {
+						subPath: v.subPath,
+					},
+				})),
+			listFor(hostPaths, (v) => ({
+					name: add("hostpath-", v.name),
+					mountPath: v.mountPath,
+				})),
 		],
 		volumesList: [
-			each(For("v", secrets), {
-				name: add("secret-", v.name),
-				secret: {
-					defaultMode: v.defaultMode,
-					secretName: v.secretName,
-					[If(v.items.isSet())]: {
-						items: v.items,
+			listFor(secrets, (v) => ({
+					name: add("secret-", v.name),
+					secret: {
+						defaultMode: v.defaultMode,
+						secretName: v.secretName,
+						[If(v.items.isSet())]: {
+							items: v.items,
+						},
 					},
-				},
-			}),
-			each(For("v", hostPaths), {
-				name: add("hostpath-", v.name),
-				hostPath: {
-					path: v.path,
-					type: v.type,
-				},
-			}),
+				})),
+			listFor(hostPaths, (v) => ({
+					name: add("hostpath-", v.name),
+					hostPath: {
+						path: v.path,
+						type: v.type,
+					},
+				})),
 		],
 		deDupVolumesArray: [
-			each(clauses(For("val", [
-				each(For("i, vi", volumesList), {
-					[clauses(For("j, vj", volumesList), If(and(lt(j, i), eq(vi.name, vj.name))))]: {
-						[ignore]: true,
-					},
-					[embed()]: vi,
-				}),
-			]), If(not(val._ignore.isSet()))), val),
+			listFor([
+				listForKV(volumesList, (i, vi) => ({
+						[embed()]: objForKV(volumesList, (j, vj) => onlyIf(and(lt(j, i), eq(vi.name, vj.name)), {
+								[ignore]: true,
+							})),
+						[embed()]: vi,
+					})),
+			], (val) => onlyIf(not(val._ignore.isSet()), val)),
 		],
 		// The Job runs as this account in the Application's namespace. Without it the Job creates no
 		// pod and never finishes, so the step fails at once instead. Any other read error (a requester
@@ -143,10 +139,12 @@ console.log(defineWorkflowStep({
 			}),
 		}),
 		noAccount: {
-			[clauses(If(account.$returns.err.isSet()), If(strings.contains(account.$returns.err, "not found")))]: {
-				breakWorkflow: call(builtin.Fail, {
-					message: fmt`service account ${p.serviceAccountName} not found in namespace ${ctx.namespace}: the vela-cli Job runs as it`,
-				}),
+			[If(account.$returns.err.isSet())]: {
+				[If(strings.contains(account.$returns.err, "not found"))]: {
+					breakWorkflow: call(builtin.Fail, {
+						message: fmt`service account ${p.serviceAccountName} not found in namespace ${ctx.namespace}: the vela-cli Job runs as it`,
+					}),
+				},
 			},
 		},
 		job: call(kube.Apply, {
@@ -184,11 +182,13 @@ console.log(defineWorkflowStep({
 		}),
 		log: stepLog,
 		fail: {
-			[clauses(If(job__.$returns.value.status.isSet()), If(job__.$returns.value.status.failed.isSet()))]: {
-				[If(gt(job__.$returns.value.status.failed, 2))]: {
-					breakWorkflow: call(builtin.Fail, {
-						message: "failed to execute vela command",
-					}),
+			[If(job__.$returns.value.status.isSet())]: {
+				[If(job__.$returns.value.status.failed.isSet())]: {
+					[If(gt(job__.$returns.value.status.failed, 2))]: {
+						breakWorkflow: call(builtin.Fail, {
+							message: "failed to execute vela command",
+						}),
+					},
 				},
 			},
 		},

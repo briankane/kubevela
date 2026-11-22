@@ -1,5 +1,5 @@
 // addon, generated from its CUE by structured.GenerateSDK.
-import { all, and, at, boolType, clauses, componentSchema, context, decl, def, each, eq, field, firstOf, fmt, For, gt, hidden, If, len, Let, listType, local, mapType, ne, not, objectType, optional, orElse, paramOf, paramRefs, statusSchema, stringType, sub, t } from "../../ts/typed";
+import { all, and, at, boolType, componentSchema, context, decl, def, eq, field, firstOf, fmt, gt, hidden, If, len, Let, listFor, listType, local, mapType, ne, not, objectType, onlyIf, optional, orElse, paramOf, paramRefs, statusSchema, stringType, sub, t } from "../../ts/typed";
 import { defineComponent } from "../../ts/roles";
 import { addon } from "../../ts/workload";
 
@@ -12,7 +12,6 @@ const render = hidden("render");
 const first = local("first");
 const phase = local("phase");
 const reason = local("reason");
-const s = local("s");
 const services = local("services");
 const st = local("st");
 const unhealthy = local("unhealthy");
@@ -28,13 +27,13 @@ console.log(defineComponent({
 			[Let("phase")]: orElse(st.status, ""),
 			[Let("services")]: orElse(st.services, []),
 			[Let("unhealthy")]: [
-				each(clauses(For("s", services), If(not(s.healthy))), s),
+				listFor(services, (s) => onlyIf(not(s.healthy), s)),
 			],
-			[Let("first")]: firstOf(each(clauses(If(gt(len(unhealthy), 0)), If(field(at(unhealthy, 0), "name").isSet())), field(at(unhealthy, 0), "name")), ""),
-			[Let("reason")]: firstOf(each(If(gt(len(unhealthy), 0)), fmt` ${first} unhealthy`), each(If(and(ne(phase, "running"), ne(phase, ""))), fmt` ${phase}`), ""),
+			[Let("first")]: firstOf(onlyIf(gt(len(unhealthy), 0), onlyIf(field(at(unhealthy, 0), "name").isSet(), field(at(unhealthy, 0), "name"))), ""),
+			[Let("reason")]: firstOf(onlyIf(gt(len(unhealthy), 0), fmt` ${first} unhealthy`), onlyIf(and(ne(phase, "running"), ne(phase, "")), fmt` ${phase}`), ""),
 			healthy: and(eq(phase, "running"), eq(len(unhealthy), 0)),
 			// With nothing to count yet, the phase is all there is to report.
-			message: firstOf(each(If(gt(len(services), 0)), fmt`Ready:${sub(len(services), len(unhealthy))}/${len(services)}${reason}`), each(If(eq(phase, "")), "pending"), phase),
+			message: firstOf(onlyIf(gt(len(services), 0), fmt`Ready:${sub(len(services), len(unhealthy))}/${len(services)}${reason}`), onlyIf(eq(phase, ""), "pending"), phase),
 		}),
 		[placement]: {
 			[optional("clusters")]: listType(stringType),

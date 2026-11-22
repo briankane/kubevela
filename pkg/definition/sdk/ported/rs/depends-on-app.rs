@@ -45,13 +45,13 @@ pub fn depends_on_app() -> String {
 						..Default::default()
 					}),
 					"wait" => call(BUILTIN_CONDITIONAL_WAIT, BuiltinConditionalWaitParams {
-						r#continue: as_val(first_of!(each(If(apply.get("$returns").get("value").get("status").get("status").is_set()), eq(apply.get("$returns").get("value").get("status").get("status"), "running")), false)),
+						r#continue: as_val(first_of!(only_if(apply.get("$returns").get("value").get("status").get("status").is_set(), eq(apply.get("$returns").get("value").get("status").get("status"), "running")), false)),
 						..Default::default()
 					}),
 				},
 				If(not(dependsOn.get("$returns").get("err").is_set())) => obj! {
 					"wait" => call(BUILTIN_CONDITIONAL_WAIT, BuiltinConditionalWaitParams {
-						r#continue: as_val(first_of!(each(If(dependsOn.get("$returns").get("value").get("status").get("status").is_set()), eq(dependsOn.get("$returns").get("value").get("status").get("status"), "running")), false)),
+						r#continue: as_val(first_of!(only_if(dependsOn.get("$returns").get("value").get("status").get("status").is_set(), eq(dependsOn.get("$returns").get("value").get("status").get("status"), "running")), false)),
 						..Default::default()
 					}),
 				},

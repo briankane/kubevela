@@ -1,9 +1,8 @@
 """vela-component, generated from its CUE by structured.GenerateSDK."""
-from vela_definitions.core import boolean, cue_type, enum, fmt, integer, list_of, number, string
-from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, add, all_of, and_, any_type, at, bool_type, call,
-                                     clauses, context, cue, decl, def_, each, embed, eq, field, first_of, gt, hidden,
-                                     key, len_, local, map_type, ne, not_, one_of, or_, param_refs, raw_param,
-                                     source_schema, string_type)
+from vela_definitions.core import fmt, string
+from vela_definitions.define import (Let, add, all_of, and_, any_type, at, bool_type, call, context, decl, def_, embed,
+                                     eq, field, first_of, gt, hidden, key, len_, list_for, list_for_kv, local, map_type,
+                                     ne, obj_for_kv, one_of, only_if, param_refs, source_schema, string_type)
 from vela_definitions.roles import define_source
 from vela_definitions.kinds import application
 from vela_definitions.stdlib import strings
@@ -26,12 +25,6 @@ ns = hidden("ns")
 services = hidden("services")
 svc = hidden("svc")
 traits = hidden("traits")
-i = local("i")
-j = local("j")
-p_ = local("p")
-s = local("s")
-t_ = local("t")
-u = local("u")
 
 print(define_source(
 	"vela-component",
@@ -51,7 +44,7 @@ print(define_source(
 		# The cluster an Application's service entry is placed in, the hub reporting none.
 		clusterOf: {
 			service: any_type,
-			"out": first_of(each(If(ne(one_of("").default(service.cluster), "")), one_of("").default(service.cluster)), "local"),
+			"out": first_of(only_if(ne(one_of("").default(service.cluster), ""), one_of("").default(service.cluster)), "local"),
 		},
 		# A source reporting live status: kept for a minute, and never served stale.
 		Let("LiveStatus"): all_of(source_schema, {
@@ -95,23 +88,23 @@ print(define_source(
 		cluster: one_of("local").default(p.cluster),
 		services: one_of([]).default(app["$returns"].status.services),
 		named: [
-			each(clauses(For("s", services), If(eq(s.name, p.component))), {
-				"cluster": field(all_of(clusterOf, {
-					service: s,
-				}), "out"),
-				"svc": s,
-			}),
+			list_for(services, lambda s: only_if(eq(s.name, p.component), {
+					"cluster": field(all_of(clusterOf, {
+						service: s,
+					}), "out"),
+					"svc": s,
+				})),
 		],
 		matches_: [
-			each(clauses(For("p", named), If(eq(p_.cluster, cluster))), p_),
+			list_for(named, lambda p_: only_if(eq(p_.cluster, cluster), p_)),
 		],
 		"errs": [
-			each(If(eq(len_(named), 0)), fmt("application {}/{} reports no component {}", ns, p.app, p.component)),
-			each(If(and_(gt(len_(named), 0), eq(len_(matches_), 0))), add(fmt("component {} of application {}/{} is not placed in cluster {}; it is in: ", p.component, ns, p.app, cluster), strings.join([
-				each(For("p", named), p_.cluster),
+			only_if(eq(len_(named), 0), fmt("application {}/{} reports no component {}", ns, p.app, p.component)),
+			only_if(and_(gt(len_(named), 0), eq(len_(matches_), 0)), add(fmt("component {} of application {}/{} is not placed in cluster {}; it is in: ", p.component, ns, p.app, cluster), strings.join([
+				list_for(named, lambda p_: p_.cluster),
 			], ", "))),
 		],
-		svc: first_of(each(If(gt(len_(matches_), 0)), field(at(matches_, 0), "svc")), {}),
+		svc: first_of(only_if(gt(len_(matches_), 0), field(at(matches_, 0), "svc")), {}),
 		traits: one_of([]).default(svc.traits),
 		"output": {
 			"name": p.component,
@@ -124,14 +117,14 @@ print(define_source(
 			# Keyed by type, so where a component carries two traits of one type the first wins:
 			# the guard emits an entry only at the first index of its type.
 			"traits": {
-				clauses(For("i, t", traits), If(eq(first_of(each(clauses(For("j, u", traits), If(eq(u.type, t_.type))), j)), i))): {
-					key(fmt("{}", t_.type)): {
-						"healthy": t_.healthy,
-						"pending": one_of(False).default(t_.pending),
-						"message": one_of("").default(t_.message),
-						"details": one_of({}).default(t_.details),
-					},
-				},
+				embed(): obj_for_kv(traits, lambda i, t_: only_if(eq(first_of(list_for_kv(traits, lambda j, u: only_if(eq(u.type, t_.type), j))), i), {
+						key(fmt("{}", t_.type)): {
+							"healthy": t_.healthy,
+							"pending": one_of(False).default(t_.pending),
+							"message": one_of("").default(t_.message),
+							"details": one_of({}).default(t_.details),
+						},
+					})),
 			},
 		},
 	},

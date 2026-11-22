@@ -1,21 +1,15 @@
 // hostalias, generated from its CUE by structured.GenerateSDK.
-import { and, clauses, context, decl, Doc, each, eq, fmt, For, If, Let, listType, local, not, orElse, paramOf, paramRefs, patchStrategy, stringType } from "../../ts/typed";
+import { and, context, decl, Doc, eq, fmt, Let, listFor, listForKV, listType, local, not, onlyIf, orElse, paramOf, paramRefs, patchStrategy, stringType } from "../../ts/typed";
 import { defineTrait } from "../../ts/roles";
 import { list, strings } from "../../ts/stdlib";
 
 const p = paramRefs();
 const ctx = context();
-const a = local("a");
 const aliases = local("aliases");
-const b = local("b");
-const e = local("e");
 const existing = local("existing");
 const existingIPs = local("existingIPs");
 const extra = local("extra");
-const h = local("h");
 const have = local("have");
-const i = local("i");
-const j = local("j");
 const names = local("names");
 
 console.log(defineTrait({
@@ -26,7 +20,7 @@ console.log(defineTrait({
 		[Let("aliases")]: p.hostAliases,
 		[Let("existing")]: orElse(ctx.output.spec.template.spec.hostAliases, []),
 		[Let("existingIPs")]: [
-			each(For("e", existing), e.ip),
+			listFor(existing, (e) => e.ip),
 		],
 	},
 	description: "Add host aliases on K8s pod for your workload which follows the pod spec in path 'spec.template'.",
@@ -44,7 +38,7 @@ console.log(defineTrait({
 })).describe("Specify the hostAliases to add"),
 	}),
 	errors: [
-		each(clauses(For("a", aliases), If(not(a.ip.isSet()))), fmt`a host alias needs an ip: ${strings.join(a.hostnames, ", ")}`),
+		listFor(aliases, (a) => onlyIf(not(a.ip.isSet()), fmt`a host alias needs an ip: ${strings.join(a.hostnames, ", ")}`)),
 	],
 	patch: {
 		spec: {
@@ -53,33 +47,33 @@ console.log(defineTrait({
 					[Doc("hostAliases")]: patchStrategy("replace"),
 					hostAliases: list.concat([
 						[
-							each(For("e", existing), {
-								// a pod's alias may have no hostnames
-								[Let("have")]: orElse(e.hostnames, []),
-								[Let("extra")]: list.concat([
-									each(clauses(For("a", aliases), If(eq(a.ip, e.ip))), a.hostnames),
-								]),
-								ip: e.ip,
-								hostnames: list.concat([
-									have,
-									[
-										each(clauses(For("i, h", extra), If(and(not(list.contains(have, h)), not(list.contains(list.slice(extra, 0, i), h))))), h),
-									],
-								]),
-							}),
+							listFor(existing, (e) => ({
+									// a pod's alias may have no hostnames
+									[Let("have")]: orElse(e.hostnames, []),
+									[Let("extra")]: list.concat([
+										listFor(aliases, (a) => onlyIf(eq(a.ip, e.ip), a.hostnames)),
+									]),
+									ip: e.ip,
+									hostnames: list.concat([
+										have,
+										[
+											listForKV(extra, (i, h) => onlyIf(and(not(list.contains(have, h)), not(list.contains(list.slice(extra, 0, i), h))), h)),
+										],
+									]),
+								})),
 						],
 						[
-							each(clauses(For("i, a", aliases), If(and(not(list.contains(existingIPs, a.ip)), not(list.contains([
-								each(For("b", list.slice(aliases, 0, i)), b.ip),
-							], a.ip))))), {
-								[Let("names")]: list.concat([
-									each(clauses(For("b", aliases), If(eq(b.ip, a.ip))), b.hostnames),
-								]),
-								ip: a.ip,
-								hostnames: [
-									each(clauses(For("j, h", names), If(not(list.contains(list.slice(names, 0, j), h)))), h),
-								],
-							}),
+							listForKV(aliases, (i, a) => onlyIf(and(not(list.contains(existingIPs, a.ip)), not(list.contains([
+									listFor(list.slice(aliases, 0, i), (b) => b.ip),
+								], a.ip))), {
+									[Let("names")]: list.concat([
+										listFor(aliases, (b) => onlyIf(eq(b.ip, a.ip), b.hostnames)),
+									]),
+									ip: a.ip,
+									hostnames: [
+										listForKV(names, (j, h) => onlyIf(not(list.contains(list.slice(names, 0, j), h)), h)),
+									],
+								})),
 						],
 					]),
 				},

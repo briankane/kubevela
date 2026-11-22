@@ -1,8 +1,7 @@
 """build-push-image, generated from its CUE by structured.GenerateSDK."""
-from vela_definitions.core import boolean, cue_type, enum, fmt, integer, list_of, number, string
-from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, clauses, context, cue, decl,
-                                     def_, each, eq, local, ne, not_, one_of, optional, or_, param_of, param_refs,
-                                     raw_param, string_type, usage)
+from vela_definitions.core import enum, fmt, list_of, string
+from vela_definitions.define import (Doc, If, Let, all_of, call, context, decl, def_, eq, list_for, local, not_, one_of,
+                                     only_if, optional, param_of, param_refs, string_type, usage)
 from vela_definitions.roles import define_workflow_step
 from vela_definitions.kinds import pod
 from vela_definitions.stdlib import strings
@@ -12,7 +11,6 @@ p = param_refs()
 ctx = context()
 git = def_("Git")
 address = local("address")
-arg = local("arg")
 build = local("build")
 creds = local("creds")
 pod_ = local("pod")
@@ -85,50 +83,54 @@ print(define_workflow_step(
 								fmt("--context={}", url.value),
 								fmt("--destination={}", p.image),
 								fmt("--verbosity={}", p.verbosity),
-								each(If(p.platform.is_set()), fmt("--customPlatform={}", p.platform)),
-								each(clauses(If(p.buildArgs.is_set()), For("arg", p.buildArgs)), fmt("--build-arg={}", arg)),
+								only_if(p.platform.is_set(), fmt("--customPlatform={}", p.platform)),
+								only_if(p.buildArgs.is_set(), list_for(p.buildArgs, lambda arg: fmt("--build-arg={}", arg))),
 							],
 							"image": p.kanikoExecutor,
 							"name": "kaniko",
-							clauses(If(creds.is_set()), If(creds.image.is_set())): {
-								"volumeMounts": [
-									{
-										"mountPath": "/kaniko/.docker/",
-										"name": creds.image.name,
-									},
-								],
-							},
-							clauses(If(creds.is_set()), If(creds.git.is_set())): {
-								"env": [
-									{
-										"name": "GIT_TOKEN",
-										"valueFrom": {
-											"secretKeyRef": {
-												"key": creds.git.key,
-												"name": creds.git.name,
+							If(creds.is_set()): {
+								If(creds.image.is_set()): {
+									"volumeMounts": [
+										{
+											"mountPath": "/kaniko/.docker/",
+											"name": creds.image.name,
+										},
+									],
+								},
+								If(creds.git.is_set()): {
+									"env": [
+										{
+											"name": "GIT_TOKEN",
+											"valueFrom": {
+												"secretKeyRef": {
+													"key": creds.git.key,
+													"name": creds.git.name,
+												},
 											},
 										},
-									},
-								],
+									],
+								},
 							},
 						},
 					],
-					clauses(If(creds.is_set()), If(creds.image.is_set())): {
-						"volumes": [
-							{
-								"name": creds.image.name,
-								"secret": {
-									"defaultMode": 420,
-									"items": [
-										{
-											"key": creds.image.key,
-											"path": "config.json",
-										},
-									],
-									"secretName": creds.image.name,
+					If(creds.is_set()): {
+						If(creds.image.is_set()): {
+							"volumes": [
+								{
+									"name": creds.image.name,
+									"secret": {
+										"defaultMode": 420,
+										"items": [
+											{
+												"key": creds.image.key,
+												"path": "config.json",
+											},
+										],
+										"secretName": creds.image.name,
+									},
 								},
-							},
-						],
+							],
+						},
 					},
 					"restartPolicy": "Never",
 				},

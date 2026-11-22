@@ -1,8 +1,8 @@
 """service-account, generated from its CUE by structured.GenerateSDK."""
-from vela_definitions.core import boolean, cue_type, enum, fmt, integer, list_of, number, string
-from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, add, all_of, and_, call, clauses, context, cue,
-                                     decl, def_, each, enum_type, eq, gt, len_, list_type, local, ne, not_, one_of,
-                                     optional, or_, param_of, param_refs, patch_strategy, raw_param, string_type, usage)
+from vela_definitions.core import boolean, fmt, string
+from vela_definitions.define import (Doc, If, Let, add, all_of, context, decl, def_, enum_type, eq, gt, len_, list_for,
+                                     list_type, local, one_of, only_if, optional, param_of, param_refs, patch_strategy,
+                                     string_type, usage)
 from vela_definitions.roles import define_trait
 from vela_definitions.kinds import service_account
 
@@ -20,7 +20,6 @@ cluster = local("cluster")
 clusterName = local("clusterName")
 granted = local("granted")
 namespaced = local("namespaced")
-p_ = local("p")
 
 print(define_trait(
 	"service-account",
@@ -51,21 +50,21 @@ print(define_trait(
 				"name": name,
 			},
 			"rules": [
-				each(For("p", privileges_), {
-					"verbs": p_.verbs,
-					If(p_.apiGroups.is_set()): {
-						"apiGroups": p_.apiGroups,
-					},
-					If(p_.resources.is_set()): {
-						"resources": p_.resources,
-					},
-					If(p_.resourceNames.is_set()): {
-						"resourceNames": p_.resourceNames,
-					},
-					If(p_.nonResourceURLs.is_set()): {
-						"nonResourceURLs": p_.nonResourceURLs,
-					},
-				}),
+				list_for(privileges_, lambda p_: {
+						"verbs": p_.verbs,
+						If(p_.apiGroups.is_set()): {
+							"apiGroups": p_.apiGroups,
+						},
+						If(p_.resources.is_set()): {
+							"resources": p_.resources,
+						},
+						If(p_.resourceNames.is_set()): {
+							"resourceNames": p_.resourceNames,
+						},
+						If(p_.nonResourceURLs.is_set()): {
+							"nonResourceURLs": p_.nonResourceURLs,
+						},
+					}),
 			],
 		},
 		# A RoleBinding or ClusterRoleBinding of the role of the same name to the ServiceAccount.
@@ -100,10 +99,10 @@ print(define_trait(
 		Let("clusterName"): fmt("{}:{}", ctx.namespace, account_),
 		Let("granted"): one_of([]).default(p.privileges),
 		Let("cluster"): [
-			each(clauses(For("p", granted), If(eq(p_.scope, "cluster"))), p_),
+			list_for(granted, lambda p_: only_if(eq(p_.scope, "cluster"), p_)),
 		],
 		Let("namespaced"): [
-			each(clauses(For("p", granted), If(eq(p_.scope, "namespace"))), p_),
+			list_for(granted, lambda p_: only_if(eq(p_.scope, "namespace"), p_)),
 		],
 	},
 	description="Specify serviceAccount for your workload which follows the pod spec in path 'spec.template'.",

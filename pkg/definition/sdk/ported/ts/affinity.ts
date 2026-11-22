@@ -1,5 +1,5 @@
 // affinity, generated from its CUE by structured.GenerateSDK.
-import { all, and, anyType, at, clauses, context, decl, def, Doc, each, embed, enumType, eq, field, fmt, For, If, intType, key, Let, listType, local, mapType, ne, not, objectType, oneOf, optional, or, paramOf, paramRefs, patchStrategy, stringType, t, usage } from "../../ts/typed";
+import { all, and, anyType, at, context, decl, def, Doc, embed, enumType, eq, field, fmt, If, intType, key, Let, listFor, listType, local, mapType, ne, not, objectType, objFor, objForKV, oneOf, onlyIf, optional, or, paramOf, paramRefs, patchStrategy, stringType, t, usage } from "../../ts/typed";
 import { defineTrait } from "../../ts/roles";
 import { list, strings } from "../../ts/stdlib";
 
@@ -15,23 +15,16 @@ const podAffinityTerm = def("PodAffinityTerm");
 const skipScheduling = def("SkipScheduling");
 const rules = def("rules");
 const spec = def("spec");
-const c = local("c");
 const components = local("components");
-const f = local("f");
 const given = local("given");
-const k = local("k");
-const name = local("name");
-const o = local("o");
-const p_ = local("p");
+const name_ = local("name");
 const params = local("params");
 const passed = local("passed");
 const podSpec = local("podSpec");
 const schedKeys = local("schedKeys");
 const scheduleAppComponents = local("scheduleAppComponents");
 const scheduled = local("scheduled");
-const t_ = local("t");
 const type = local("type");
-const v = local("v");
 
 console.log(defineTrait({
 	name: "affinity",
@@ -79,34 +72,34 @@ console.log(defineTrait({
 		[skipScheduling]: {
 			name: stringType,
 			type: stringType,
-			skip: or(eq(type, "raw"), and(eq(type, "k8s-objects"), or(strings.hasSuffix(name, "-ns"), strings.hasSuffix(name, "-namespace")))),
+			skip: or(eq(type, "raw"), and(eq(type, "k8s-objects"), or(strings.hasSuffix(name_, "-ns"), strings.hasSuffix(name_, "-namespace")))),
 		},
 		// The pod affinity rules in Kubernetes' spelling.
 		[podAffinity]: {
 			[rules]: podAffinityRules,
 			[If(rules.required.isSet())]: {
 				requiredDuringSchedulingIgnoredDuringExecution: [
-					each(For("k", rules.required), {
-						[clauses(For("f", [
-							"labelSelector",
-							"namespace",
-							"namespaces",
-						]), If(at(k, f).isSet()))]: {
-							[key(f)]: at(k, f),
-						},
-						topologyKey: k.topologyKey,
-						[If(k.namespaceSelector.isSet())]: {
-							namespaceSelector: k.namespaceSelector,
-						},
-					}),
+					listFor(rules.required, (k) => ({
+							[embed()]: objFor([
+								"labelSelector",
+								"namespace",
+								"namespaces",
+							], (f) => onlyIf(at(k, f).isSet(), {
+									[key(f)]: at(k, f),
+								})),
+							topologyKey: k.topologyKey,
+							[If(k.namespaceSelector.isSet())]: {
+								namespaceSelector: k.namespaceSelector,
+							},
+						})),
 				],
 			},
 			[If(rules.preferred.isSet())]: {
 				preferredDuringSchedulingIgnoredDuringExecution: [
-					each(For("k", rules.preferred), {
-						weight: k.weight,
-						podAffinityTerm: k.podAffinityTerm,
-					}),
+					listFor(rules.preferred, (k) => ({
+							weight: k.weight,
+							podAffinityTerm: k.podAffinityTerm,
+						})),
 				],
 			},
 		},
@@ -114,9 +107,9 @@ console.log(defineTrait({
 	more: {
 		// The parameters the author set, which pass to the pod spec as they are.
 		[Let("given")]: {
-			[clauses(For("k, p", params), If(p_.value.isSet()))]: {
-				[key(k)]: p_.value,
-			},
+			[embed()]: objForKV(params, (k, p_) => onlyIf(p_.value.isSet(), {
+					[key(k)]: p_.value,
+				})),
 		},
 		[Let("passed")]: [
 			"nodeSelector",
@@ -129,9 +122,9 @@ console.log(defineTrait({
 		// and to every auxiliary with a pod template via patchOutputs (helmchart
 		// helm-resource-N, etc.). Trait fields overlay chart values / prior specs.
 		[Let("podSpec")]: {
-			[clauses(For("k", passed), If(at(given, k).isSet()))]: {
-				[key(k)]: at(given, k),
-			},
+			[embed()]: objFor(passed, (k) => onlyIf(at(given, k).isSet(), {
+					[key(k)]: at(given, k),
+				})),
 			[If(not(given.affinity.isSet()))]: {
 				[If(given.podAffinity.isSet())]: {
 					affinity: {
@@ -153,23 +146,23 @@ console.log(defineTrait({
 							[If(given.nodeAffinity.required.isSet())]: {
 								requiredDuringSchedulingIgnoredDuringExecution: {
 									nodeSelectorTerms: [
-										each(For("k", given.nodeAffinity.required.nodeSelectorTerms), {
-											[clauses(For("f", [
-												"matchExpressions",
-												"matchFields",
-											]), If(at(k, f).isSet()))]: {
-												[key(f)]: at(k, f),
-											},
-										}),
+										listFor(given.nodeAffinity.required.nodeSelectorTerms, (k) => ({
+												[embed()]: objFor([
+													"matchExpressions",
+													"matchFields",
+												], (f) => onlyIf(at(k, f).isSet(), {
+														[key(f)]: at(k, f),
+													})),
+											})),
 									],
 								},
 							},
 							[If(given.nodeAffinity.preferred.isSet())]: {
 								preferredDuringSchedulingIgnoredDuringExecution: [
-									each(For("k", given.nodeAffinity.preferred), {
-										weight: k.weight,
-										preference: k.preference,
-									}),
+									listFor(given.nodeAffinity.preferred, (k) => ({
+											weight: k.weight,
+											preference: k.preference,
+										})),
 								],
 							},
 						},
@@ -178,22 +171,22 @@ console.log(defineTrait({
 			},
 			[If(given.tolerations.isSet())]: {
 				tolerations: [
-					each(For("k", given.tolerations), {
-						[clauses(For("f", [
-							"key",
-							"effect",
-							"value",
-							"tolerationSeconds",
-						]), If(at(k, f).isSet()))]: {
-							[key(f)]: at(k, f),
-						},
-						[If(k.operator.isSet())]: {
-							operator: fmt`${k.operator}`,
-						},
-						[If(not(k.operator.isSet()))]: {
-							operator: "equal",
-						},
-					}),
+					listFor(given.tolerations, (k) => ({
+							[embed()]: objFor([
+								"key",
+								"effect",
+								"value",
+								"tolerationSeconds",
+							], (f) => onlyIf(at(k, f).isSet(), {
+									[key(f)]: at(k, f),
+								})),
+							[If(k.operator.isSet())]: {
+								operator: fmt`${k.operator}`,
+							},
+							[If(not(k.operator.isSet()))]: {
+								operator: "equal",
+							},
+						})),
 				],
 			},
 		},
@@ -210,9 +203,9 @@ console.log(defineTrait({
 		// A pod spec with the scheduling keys replaced by the trait's.
 		[Let("scheduled")]: {
 			[spec]: objectType,
-			[clauses(For("k, v", spec), If(not(list.contains(schedKeys, k))))]: {
-				[key(k)]: v,
-			},
+			[embed()]: objForKV(spec, (k, v) => onlyIf(not(list.contains(schedKeys, k)), {
+					[key(k)]: v,
+				})),
 			[embed()]: podSpec,
 		},
 		// For Application outputs (type: addon / type: module):
@@ -223,101 +216,101 @@ console.log(defineTrait({
 		[Let("scheduleAppComponents")]: {
 			components: anyType,
 			out: [
-				each(For("c", components), {
-					[If(field(all(skipScheduling, {
-						name: c.name,
-						type: c.type,
-					}), "skip"))]: {
-						[embed()]: c,
-					},
-					[If(not(field(all(skipScheduling, {
-						name: c.name,
-						type: c.type,
-					}), "skip")))]: {
-						[embed()]: {
-							[clauses(For("k, v", c), If(and(ne(k, "traits"), ne(k, "properties"))))]: {
-								[key(k)]: v,
-							},
-							[If(c.properties.isSet())]: {
-								properties: {
-									[clauses(For("k, v", c.properties), If(ne(k, "objects")))]: {
+				listFor(components, (c) => ({
+						[If(field(all(skipScheduling, {
+							name: c.name,
+							type: c.type,
+						}), "skip"))]: {
+							[embed()]: c,
+						},
+						[If(not(field(all(skipScheduling, {
+							name: c.name,
+							type: c.type,
+						}), "skip")))]: {
+							[embed()]: {
+								[embed()]: objForKV(c, (k, v) => onlyIf(and(ne(k, "traits"), ne(k, "properties")), {
 										[key(k)]: v,
-									},
-									[If(c.properties.objects.isSet())]: {
-										objects: [
-											each(For("o", c.properties.objects), {
-												[If(and(and(o.spec.isSet(), o.spec.template.isSet()), o.spec.template.spec.isSet()))]: {
-													[embed()]: {
-														[clauses(For("k, v", o), If(ne(k, "spec")))]: {
-															[key(k)]: v,
-														},
-														spec: {
-															[clauses(For("k, v", o.spec), If(ne(k, "template")))]: {
-																[key(k)]: v,
-															},
-															template: {
-																[clauses(For("k, v", o.spec.template), If(ne(k, "spec")))]: {
-																	[key(k)]: v,
-																},
-																spec: all(scheduled, {
-																	[spec]: o.spec.template.spec,
-																}),
-															},
-														},
-													},
-												},
-												[If(and(and(and(and(o.spec.isSet(), o.spec.jobTemplate.isSet()), o.spec.jobTemplate.spec.isSet()), o.spec.jobTemplate.spec.template.isSet()), o.spec.jobTemplate.spec.template.spec.isSet()))]: {
-													[embed()]: {
-														[clauses(For("k, v", o), If(ne(k, "spec")))]: {
-															[key(k)]: v,
-														},
-														spec: {
-															[clauses(For("k, v", o.spec), If(ne(k, "jobTemplate")))]: {
-																[key(k)]: v,
-															},
-															jobTemplate: {
-																[clauses(For("k, v", o.spec.jobTemplate), If(ne(k, "spec")))]: {
-																	[key(k)]: v,
-																},
-																spec: {
-																	[clauses(For("k, v", o.spec.jobTemplate.spec), If(ne(k, "template")))]: {
+									})),
+								[If(c.properties.isSet())]: {
+									properties: {
+										[embed()]: objForKV(c.properties, (k, v) => onlyIf(ne(k, "objects"), {
+												[key(k)]: v,
+											})),
+										[If(c.properties.objects.isSet())]: {
+											objects: [
+												listFor(c.properties.objects, (o) => ({
+														[If(and(and(o.spec.isSet(), o.spec.template.isSet()), o.spec.template.spec.isSet()))]: {
+															[embed()]: {
+																[embed()]: objForKV(o, (k, v) => onlyIf(ne(k, "spec"), {
 																		[key(k)]: v,
-																	},
-																	template: {
-																		[clauses(For("k, v", o.spec.jobTemplate.spec.template), If(ne(k, "spec")))]: {
+																	})),
+																spec: {
+																	[embed()]: objForKV(o.spec, (k, v) => onlyIf(ne(k, "template"), {
 																			[key(k)]: v,
-																		},
+																		})),
+																	template: {
+																		[embed()]: objForKV(o.spec.template, (k, v) => onlyIf(ne(k, "spec"), {
+																				[key(k)]: v,
+																			})),
 																		spec: all(scheduled, {
-																			[spec]: o.spec.jobTemplate.spec.template.spec,
+																			[spec]: o.spec.template.spec,
 																		}),
 																	},
 																},
 															},
 														},
-													},
-												},
-												[If(and(or(or(not(o.spec.isSet()), not(o.spec.template.isSet())), not(o.spec.template.spec.isSet())), or(or(or(or(not(o.spec.isSet()), not(o.spec.jobTemplate.isSet())), not(o.spec.jobTemplate.spec.isSet())), not(o.spec.jobTemplate.spec.template.isSet())), not(o.spec.jobTemplate.spec.template.spec.isSet()))))]: {
-													[embed()]: o,
-												},
-											}),
-										],
+														[If(and(and(and(and(o.spec.isSet(), o.spec.jobTemplate.isSet()), o.spec.jobTemplate.spec.isSet()), o.spec.jobTemplate.spec.template.isSet()), o.spec.jobTemplate.spec.template.spec.isSet()))]: {
+															[embed()]: {
+																[embed()]: objForKV(o, (k, v) => onlyIf(ne(k, "spec"), {
+																		[key(k)]: v,
+																	})),
+																spec: {
+																	[embed()]: objForKV(o.spec, (k, v) => onlyIf(ne(k, "jobTemplate"), {
+																			[key(k)]: v,
+																		})),
+																	jobTemplate: {
+																		[embed()]: objForKV(o.spec.jobTemplate, (k, v) => onlyIf(ne(k, "spec"), {
+																				[key(k)]: v,
+																			})),
+																		spec: {
+																			[embed()]: objForKV(o.spec.jobTemplate.spec, (k, v) => onlyIf(ne(k, "template"), {
+																					[key(k)]: v,
+																				})),
+																			template: {
+																				[embed()]: objForKV(o.spec.jobTemplate.spec.template, (k, v) => onlyIf(ne(k, "spec"), {
+																						[key(k)]: v,
+																					})),
+																				spec: all(scheduled, {
+																					[spec]: o.spec.jobTemplate.spec.template.spec,
+																				}),
+																			},
+																		},
+																	},
+																},
+															},
+														},
+														[If(and(or(or(not(o.spec.isSet()), not(o.spec.template.isSet())), not(o.spec.template.spec.isSet())), or(or(or(or(not(o.spec.isSet()), not(o.spec.jobTemplate.isSet())), not(o.spec.jobTemplate.spec.isSet())), not(o.spec.jobTemplate.spec.template.isSet())), not(o.spec.jobTemplate.spec.template.spec.isSet()))))]: {
+															[embed()]: o,
+														},
+													})),
+											],
+										},
 									},
 								},
+								traits: list.concat([
+									[
+										onlyIf(c.traits.isSet(), listFor(c.traits, (t_) => onlyIf(and(ne(t_.type, "affinity"), ne(t_.type, "scheduling")), t_))),
+									],
+									[
+										{
+											type: "affinity",
+											properties: given,
+										},
+									],
+								]),
 							},
-							traits: list.concat([
-								[
-									each(clauses(If(c.traits.isSet()), For("t", c.traits), If(and(ne(t_.type, "affinity"), ne(t_.type, "scheduling")))), t_),
-								],
-								[
-									{
-										type: "affinity",
-										properties: given,
-									},
-								],
-							]),
 						},
-					},
-				}),
+					})),
 			],
 		},
 		[Doc("patch")]: patchStrategy("jsonMergePatch"),
@@ -401,38 +394,38 @@ console.log(defineTrait({
 	// (helmchart chart resources, CronJobs) and onto Application auxiliaries (rare).
 	// Named keys must match context.outputs.
 	patchOutputs: {
-		[For("name, o", ctx.outputs)]: {
-			[If(and(o.spec.isSet(), o.spec.template.isSet()))]: {
-				[key(name)]: {
-					spec: {
-						template: {
-							spec: podSpec,
+		[embed()]: objForKV(ctx.outputs, (name, o) => ({
+				[If(and(o.spec.isSet(), o.spec.template.isSet()))]: {
+					[key(name)]: {
+						spec: {
+							template: {
+								spec: podSpec,
+							},
 						},
 					},
 				},
-			},
-			[If(and(and(and(o.spec.isSet(), o.spec.jobTemplate.isSet()), o.spec.jobTemplate.spec.isSet()), o.spec.jobTemplate.spec.template.isSet()))]: {
-				[key(name)]: {
-					spec: {
-						jobTemplate: {
-							spec: {
-								template: {
-									spec: podSpec,
+				[If(and(and(and(o.spec.isSet(), o.spec.jobTemplate.isSet()), o.spec.jobTemplate.spec.isSet()), o.spec.jobTemplate.spec.template.isSet()))]: {
+					[key(name)]: {
+						spec: {
+							jobTemplate: {
+								spec: {
+									template: {
+										spec: podSpec,
+									},
 								},
 							},
 						},
 					},
 				},
-			},
-			[If(and(and(eq(o.kind, "Application"), o.spec.isSet()), o.spec.components.isSet()))]: {
-				[key(name)]: {
-					spec: {
-						components: field(all(scheduleAppComponents, {
-							components: o.spec.components,
-						}), "out"),
+				[If(and(and(eq(o.kind, "Application"), o.spec.isSet()), o.spec.components.isSet()))]: {
+					[key(name)]: {
+						spec: {
+							components: field(all(scheduleAppComponents, {
+								components: o.spec.components,
+							}), "out"),
+						},
 					},
 				},
-			},
-		},
+			})),
 	},
 }));

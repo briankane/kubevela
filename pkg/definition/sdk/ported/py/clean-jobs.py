@@ -1,7 +1,6 @@
 """clean-jobs, generated from its CUE by structured.GenerateSDK."""
-from vela_definitions.core import boolean, cue_type, enum, fmt, integer, list_of, number, string
-from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, each, eq,
-                                     local, ne, not_, object_type, or_, param_of, param_refs, raw_param)
+from vela_definitions.core import fmt, string
+from vela_definitions.define import (If, Let, call, context, decl, local, not_, object_type, param_of, param_refs)
 from vela_definitions.roles import define_workflow_step
 from vela_definitions.kinds import job
 from vela_definitions.providers import KubeDelete, KubeDeleteParams, KubeDeleteParamsValue, KubeDeleteParamsValueMetadata

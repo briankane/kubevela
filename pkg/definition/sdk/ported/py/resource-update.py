@@ -1,8 +1,6 @@
 """resource-update, generated from its CUE by structured.GenerateSDK."""
-from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
-from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, def_,
-                                     each, eq, list_type, ne, not_, one_of, optional, or_, param_of, param_refs,
-                                     raw_param, string_type, usage)
+from vela_definitions.define import (Doc, context, decl, def_, list_type, one_of, optional, param_of, param_refs,
+                                     string_type, usage)
 from vela_definitions.roles import define_policy
 
 p = param_refs()

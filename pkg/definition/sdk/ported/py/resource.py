@@ -1,9 +1,7 @@
 """resource, generated from its CUE by structured.GenerateSDK."""
-from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
-from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, any_type, call, clauses, context,
-                                     cue, decl, def_, each, eq, first_of, list_type, local, ne, not_, number_type,
-                                     one_of, or_, param_of, param_refs, patch_key, patch_strategy, raw_param,
-                                     string_type, trait_schema, usage)
+from vela_definitions.define import (Doc, If, Let, all_of, and_, any_type, context, decl, def_, first_of, list_type,
+                                     local, ne, not_, number_type, one_of, only_if, param_of, param_refs, patch_key,
+                                     patch_strategy, string_type, trait_schema, usage)
 from vela_definitions.roles import define_trait
 
 p = param_refs()
@@ -87,12 +85,12 @@ print(define_trait(
 				"memory": m,
 			},
 		},
-		Let("content"): first_of(each(If(onlyOne), {
+		Let("content"): first_of(only_if(onlyOne, {
 			"resources": {
 				"requests": one,
 				"limits": one,
 			},
-		}), each(If(not_(onlyOne)), both)),
+		}), only_if(not_(onlyOne), both)),
 	},
 	description="Add resource requests and limits on K8s pod for your workload which follows the pod spec in path 'spec.template.'",
 	appliesTo=[
@@ -121,28 +119,30 @@ print(define_trait(
 }).describe("Specify the resources in limits").optional(),
 	}),
 	patch={
-		clauses(If(ctx.output.spec.is_set()), If(ctx.output.spec.template.is_set())): {
-			"spec": {
-				"template": {
-					"spec": {
-						Doc("containers"): patch_key("name"),
-						"containers": [
-							content,
-						],
+		If(ctx.output.spec.is_set()): {
+			If(ctx.output.spec.template.is_set()): {
+				"spec": {
+					"template": {
+						"spec": {
+							Doc("containers"): patch_key("name"),
+							"containers": [
+								content,
+							],
+						},
 					},
 				},
 			},
-		},
-		clauses(If(ctx.output.spec.is_set()), If(ctx.output.spec.jobTemplate.is_set())): {
-			"spec": {
-				"jobTemplate": {
-					"spec": {
-						"template": {
-							"spec": {
-								Doc("containers"): patch_key("name"),
-								"containers": [
-									content,
-								],
+			If(ctx.output.spec.jobTemplate.is_set()): {
+				"spec": {
+					"jobTemplate": {
+						"spec": {
+							"template": {
+								"spec": {
+									Doc("containers"): patch_key("name"),
+									"containers": [
+										content,
+									],
+								},
 							},
 						},
 					},

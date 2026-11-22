@@ -1,15 +1,12 @@
 """k8s-objects, generated from its CUE by structured.GenerateSDK."""
-from vela_definitions.core import boolean, cue_type, enum, fmt, integer, list_of, number, string
-from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, at, call, clauses, component_schema,
-                                     context, cue, decl, each, embed, eq, gt, key, len_, list_type, local, ne, not_,
-                                     open_, or_, param_of, param_refs, raw_param)
+from vela_definitions.core import fmt
+from vela_definitions.define import (If, Let, all_of, at, component_schema, context, decl, embed, gt, key, len_,
+                                     list_type, local, obj_for_kv, only_if, open_, param_of, param_refs)
 from vela_definitions.roles import define_component
 
 p = param_refs()
 ctx = context()
 objects = local("Objects")
-i = local("i")
-v = local("v")
 
 print(define_component(
 	"k8s-objects",
@@ -24,17 +21,19 @@ print(define_component(
 			"workload": {
 				"type": "autodetects.core.oam.dev",
 				"resource": open_({
-					clauses(If(p.objects.is_set()), If(gt(len_(p.objects), 0))): {
-						embed(): at(p.objects, 0),
+					If(p.objects.is_set()): {
+						If(gt(len_(p.objects), 0)): {
+							embed(): at(p.objects, 0),
+						},
 					},
 				}),
 			},
 			"outputs": {
-				clauses(If(p.objects.is_set()), For("i, v", p.objects), If(gt(i, 0))): {
-					key(fmt("objects-{}", i)): {
-						"resource": v,
-					},
-				},
+				embed(): only_if(p.objects.is_set(), obj_for_kv(p.objects, lambda i, v: only_if(gt(i, 0), {
+						key(fmt("objects-{}", i)): {
+							"resource": v,
+						},
+					}))),
 			},
 		}),
 	},

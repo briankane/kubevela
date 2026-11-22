@@ -26,7 +26,6 @@ func ExportData() ([]byte, error) {
 	_ = ctx
 	getPlacements := sdk.Local("getPlacements")
 	object := sdk.Local("object")
-	p_ := sdk.Local("p")
 	return sdk.WorkflowStepDefinition{
 		Name:        "export-data",
 		Imports:     []string{"vela/kube", "vela/op"},
@@ -70,12 +69,14 @@ func ExportData() ([]byte, error) {
 				}},
 			})},
 			{"apply", sdk.Obj{
-				{sdk.For("p", getPlacements.Get("placements")), sdk.Obj{
-					{sdk.Key(p_.Get("cluster")), sdk.Call(sdk.KubeApply, sdk.KubeApplyParams{
-						Value:   sdk.As[map[string]any](object),
-						Cluster: sdk.As[string](p_.Get("cluster")),
-					})},
-				}},
+				{sdk.Embed(), sdk.ObjFor(getPlacements.Get("placements"), func(p_ sdk.Dyn) any {
+					return sdk.Obj{
+						{sdk.Key(p_.Get("cluster")), sdk.Call(sdk.KubeApply, sdk.KubeApplyParams{
+							Value:   sdk.As[map[string]any](object),
+							Cluster: sdk.As[string](p_.Get("cluster")),
+						})},
+					}
+				})},
 			}},
 		},
 	}.Publish()

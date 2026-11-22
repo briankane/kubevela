@@ -1,7 +1,6 @@
 """depends-on-app, generated from its CUE by structured.GenerateSDK."""
-from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
-from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, at, call, context, cue, decl, each,
-                                     eq, first_of, local, ne, not_, or_, param_refs, raw_param)
+from vela_definitions.core import string
+from vela_definitions.define import (If, at, call, context, decl, eq, first_of, local, not_, only_if, param_refs)
 from vela_definitions.roles import define_workflow_step
 from vela_definitions.kinds import application, config_map
 from vela_definitions.stdlib import yaml
@@ -48,12 +47,12 @@ print(define_workflow_step(
 					value=yaml.unmarshal(template),
 				)),
 				"wait": call(BuiltinConditionalWait, BuiltinConditionalWaitParams(
-					continue_=first_of(each(If(apply["$returns"].value.status.status.is_set()), eq(apply["$returns"].value.status.status, "running")), False),
+					continue_=first_of(only_if(apply["$returns"].value.status.status.is_set(), eq(apply["$returns"].value.status.status, "running")), False),
 				)),
 			},
 			If(not_(dependsOn["$returns"].err.is_set())): {
 				"wait": call(BuiltinConditionalWait, BuiltinConditionalWaitParams(
-					continue_=first_of(each(If(dependsOn["$returns"].value.status.status.is_set()), eq(dependsOn["$returns"].value.status.status, "running")), False),
+					continue_=first_of(only_if(dependsOn["$returns"].value.status.status.is_set(), eq(dependsOn["$returns"].value.status.status, "running")), False),
 				)),
 			},
 		},

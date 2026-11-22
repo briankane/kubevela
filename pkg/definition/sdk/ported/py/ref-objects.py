@@ -1,9 +1,8 @@
 """ref-objects, generated from its CUE by structured.GenerateSDK."""
-from vela_definitions.core import boolean, cue_type, enum, fmt, integer, list_of, number, string
-from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, at, call, clauses, component_schema,
-                                     context, cue, decl, def_, each, embed, eq, first_of, ge, gt, key, len_, list_type,
-                                     local, map_type, ne, not_, open_, optional, or_, or_else, param_of, param_refs,
-                                     raw_param, string_type, usage)
+from vela_definitions.core import fmt, list_of, string
+from vela_definitions.define import (Doc, If, Let, all_of, and_, at, component_schema, context, decl, def_, embed, eq,
+                                     first_of, ge, gt, key, len_, list_type, local, map_type, obj_for_kv, only_if,
+                                     open_, optional, or_else, param_of, param_refs, string_type, usage)
 from vela_definitions.roles import define_component
 
 p = param_refs()
@@ -11,13 +10,11 @@ ctx = context()
 k8sObject = def_("K8sObject")
 objects = local("Objects")
 deployment = local("deployment")
-i = local("i")
 observed = local("observed")
 out = local("out")
 ready = local("ready")
 replicas = local("replicas")
 updated = local("updated")
-v = local("v")
 
 print(define_component(
 	"ref-objects",
@@ -32,17 +29,19 @@ print(define_component(
 			"workload": {
 				"type": "autodetects.core.oam.dev",
 				"resource": open_({
-					clauses(If(p.objects.is_set()), If(gt(len_(p.objects), 0))): {
-						embed(): at(p.objects, 0),
+					If(p.objects.is_set()): {
+						If(gt(len_(p.objects), 0)): {
+							embed(): at(p.objects, 0),
+						},
 					},
 				}),
 			},
 			"outputs": {
-				clauses(If(p.objects.is_set()), For("i, v", p.objects), If(gt(i, 0))): {
-					key(fmt("objects-{}", i)): {
-						"resource": v,
-					},
-				},
+				embed(): only_if(p.objects.is_set(), obj_for_kv(p.objects, lambda i, v: only_if(gt(i, 0), {
+						key(fmt("objects-{}", i)): {
+							"resource": v,
+						},
+					}))),
 			},
 		}),
 		k8sObject: open_({
@@ -77,7 +76,7 @@ print(define_component(
 		Let("updated"): or_else(out.status.updatedReplicas, 0),
 		Let("replicas"): or_else(out.status.replicas, 0),
 		Let("observed"): or_else(out.status.observedGeneration, 0),
-		"healthy": first_of(each(If(deployment), and_(and_(and_(eq(out.spec.replicas, ready), eq(out.spec.replicas, updated)), eq(out.spec.replicas, replicas)), ge(observed, out.metadata.generation))), True),
-		"message": first_of(each(If(deployment), fmt("Ready:{}/{}", ready, out.spec.replicas)), ""),
+		"healthy": first_of(only_if(deployment, and_(and_(and_(eq(out.spec.replicas, ready), eq(out.spec.replicas, updated)), eq(out.spec.replicas, replicas)), ge(observed, out.metadata.generation))), True),
+		"message": first_of(only_if(deployment, fmt("Ready:{}/{}", ready, out.spec.replicas)), ""),
 	},
 ))

@@ -81,12 +81,12 @@ pub fn resource() -> String {
 					"memory" => m.clone(),
 				},
 			},
-			Let("content") => first_of!(each(If(onlyOne.clone()), obj! {
+			Let("content") => first_of!(only_if(onlyOne.clone(), obj! {
 				"resources" => obj! {
 					"requests" => one.clone(),
 					"limits" => one.clone(),
 				},
-			}), each(If(not(onlyOne.clone())), both.clone())),
+			}), only_if(not(onlyOne.clone()), both.clone())),
 		},
 		description: "Add resource requests and limits on K8s pod for your workload which follows the pod spec in path 'spec.template.'".into(),
 		applies_to: arr![
@@ -115,28 +115,30 @@ pub fn resource() -> String {
 		}).describe("Specify the resources in limits").optional(),
 		}).into(),
 		patch: obj! {
-			clauses!(If(ctx().get("output").get("spec").is_set()), If(ctx().get("output").get("spec").get("template").is_set())) => obj! {
-				"spec" => obj! {
-					"template" => obj! {
-						"spec" => obj! {
-							Doc("containers") => patch_key("name"),
-							"containers" => arr![
-								content.clone(),
-							],
+			If(ctx().get("output").get("spec").is_set()) => obj! {
+				If(ctx().get("output").get("spec").get("template").is_set()) => obj! {
+					"spec" => obj! {
+						"template" => obj! {
+							"spec" => obj! {
+								Doc("containers") => patch_key("name"),
+								"containers" => arr![
+									content.clone(),
+								],
+							},
 						},
 					},
 				},
-			},
-			clauses!(If(ctx().get("output").get("spec").is_set()), If(ctx().get("output").get("spec").get("jobTemplate").is_set())) => obj! {
-				"spec" => obj! {
-					"jobTemplate" => obj! {
-						"spec" => obj! {
-							"template" => obj! {
-								"spec" => obj! {
-									Doc("containers") => patch_key("name"),
-									"containers" => arr![
-										content.clone(),
-									],
+				If(ctx().get("output").get("spec").get("jobTemplate").is_set()) => obj! {
+					"spec" => obj! {
+						"jobTemplate" => obj! {
+							"spec" => obj! {
+								"template" => obj! {
+									"spec" => obj! {
+										Doc("containers") => patch_key("name"),
+										"containers" => arr![
+											content.clone(),
+										],
+									},
 								},
 							},
 						},

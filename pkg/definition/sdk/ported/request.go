@@ -26,7 +26,6 @@ func Request() ([]byte, error) {
 	_ = ctx
 	duration := sdk.Definition("Duration")
 	requestTimeout := sdk.Definition("RequestTimeout")
-	f := sdk.Local("f")
 	params := sdk.Local("params")
 	req := sdk.Local("req")
 	return sdk.WorkflowStepDefinition{
@@ -74,14 +73,16 @@ func Request() ([]byte, error) {
 						{sdk.If(sdk.P("body").IsSet()), sdk.Obj{
 							{"body", sdk.JSON.Marshal(sdk.P("body"))},
 						}},
-						{sdk.Clauses(sdk.For("f", sdk.Arr{
+						{sdk.Embed(), sdk.ObjFor(sdk.Arr{
 							"header",
 							"timeout",
 							"headersFromSecret",
 							"ratelimiter",
-						}), sdk.If(sdk.Field(sdk.At(params, f), "value").IsSet())), sdk.Obj{
-							{sdk.Key(f), sdk.Field(sdk.At(params, f), "value")},
-						}},
+						}, func(f sdk.Dyn) any {
+							return sdk.OnlyIf(sdk.Field(sdk.At(params, f), "value").IsSet(), sdk.Obj{
+								{sdk.Key(f), sdk.Field(sdk.At(params, f), "value")},
+							})
+						})},
 					}},
 				}},
 			})},

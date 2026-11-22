@@ -1,12 +1,10 @@
 // k8s-objects, generated from its CUE by structured.GenerateSDK.
-import { all, at, clauses, componentSchema, context, decl, embed, fmt, For, gt, If, key, len, Let, listType, local, open, paramOf, paramRefs } from "../../ts/typed";
+import { all, at, componentSchema, context, decl, embed, fmt, gt, If, key, len, Let, listType, local, objForKV, onlyIf, open, paramOf, paramRefs } from "../../ts/typed";
 import { defineComponent } from "../../ts/roles";
 
 const p = paramRefs();
 const ctx = context();
 const objects = local("Objects");
-const i = local("i");
-const v = local("v");
 
 console.log(defineComponent({
 	name: "k8s-objects",
@@ -21,17 +19,19 @@ console.log(defineComponent({
 			workload: {
 				type: "autodetects.core.oam.dev",
 				resource: open({
-					[clauses(If(p.objects.isSet()), If(gt(len(p.objects), 0)))]: {
-						[embed()]: at(p.objects, 0),
+					[If(p.objects.isSet())]: {
+						[If(gt(len(p.objects), 0))]: {
+							[embed()]: at(p.objects, 0),
+						},
 					},
 				}),
 			},
 			outputs: {
-				[clauses(If(p.objects.isSet()), For("i, v", p.objects), If(gt(i, 0)))]: {
-					[key(fmt`objects-${i}`)]: {
-						resource: v,
-					},
-				},
+				[embed()]: onlyIf(p.objects.isSet(), objForKV(p.objects, (i, v) => onlyIf(gt(i, 0), {
+						[key(fmt`objects-${i}`)]: {
+							resource: v,
+						},
+					}))),
 			},
 		}),
 	},

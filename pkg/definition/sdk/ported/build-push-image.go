@@ -26,7 +26,6 @@ func BuildPushImage() ([]byte, error) {
 	_ = ctx
 	git := sdk.Definition("Git")
 	address := sdk.Local("address")
-	arg := sdk.Local("arg")
 	build := sdk.Local("build")
 	creds := sdk.Local("creds")
 	pod := sdk.Local("pod")
@@ -98,49 +97,55 @@ func BuildPushImage() ([]byte, error) {
 									sdk.Fmt("--context=%v", url.Get("value")),
 									sdk.Fmt("--destination=%v", sdk.P("image")),
 									sdk.Fmt("--verbosity=%v", sdk.P("verbosity")),
-									sdk.Each(sdk.If(sdk.P("platform").IsSet()), sdk.Fmt("--customPlatform=%v", sdk.P("platform"))),
-									sdk.Each(sdk.Clauses(sdk.If(sdk.P("buildArgs").IsSet()), sdk.For("arg", sdk.P("buildArgs"))), sdk.Fmt("--build-arg=%v", arg)),
+									sdk.OnlyIf(sdk.P("platform").IsSet(), sdk.Fmt("--customPlatform=%v", sdk.P("platform"))),
+									sdk.OnlyIf(sdk.P("buildArgs").IsSet(), sdk.ListFor(sdk.P("buildArgs"), func(arg sdk.Dyn) any {
+										return sdk.Fmt("--build-arg=%v", arg)
+									})),
 								}},
 								{"image", sdk.P("kanikoExecutor")},
 								{"name", "kaniko"},
-								{sdk.Clauses(sdk.If(creds.IsSet()), sdk.If(creds.Get("image").IsSet())), sdk.Obj{
-									{"volumeMounts", sdk.Arr{
-										sdk.Obj{
-											{"mountPath", "/kaniko/.docker/"},
-											{"name", creds.Get("image").Get("name")},
-										},
+								{sdk.If(creds.IsSet()), sdk.Obj{
+									{sdk.If(creds.Get("image").IsSet()), sdk.Obj{
+										{"volumeMounts", sdk.Arr{
+											sdk.Obj{
+												{"mountPath", "/kaniko/.docker/"},
+												{"name", creds.Get("image").Get("name")},
+											},
+										}},
 									}},
-								}},
-								{sdk.Clauses(sdk.If(creds.IsSet()), sdk.If(creds.Get("git").IsSet())), sdk.Obj{
-									{"env", sdk.Arr{
-										sdk.Obj{
-											{"name", "GIT_TOKEN"},
-											{"valueFrom", sdk.Obj{
-												{"secretKeyRef", sdk.Obj{
-													{"key", creds.Get("git").Get("key")},
-													{"name", creds.Get("git").Get("name")},
+									{sdk.If(creds.Get("git").IsSet()), sdk.Obj{
+										{"env", sdk.Arr{
+											sdk.Obj{
+												{"name", "GIT_TOKEN"},
+												{"valueFrom", sdk.Obj{
+													{"secretKeyRef", sdk.Obj{
+														{"key", creds.Get("git").Get("key")},
+														{"name", creds.Get("git").Get("name")},
+													}},
 												}},
-											}},
-										},
+											},
+										}},
 									}},
 								}},
 							},
 						}},
-						{sdk.Clauses(sdk.If(creds.IsSet()), sdk.If(creds.Get("image").IsSet())), sdk.Obj{
-							{"volumes", sdk.Arr{
-								sdk.Obj{
-									{"name", creds.Get("image").Get("name")},
-									{"secret", sdk.Obj{
-										{"defaultMode", 420},
-										{"items", sdk.Arr{
-											sdk.Obj{
-												{"key", creds.Get("image").Get("key")},
-												{"path", "config.json"},
-											},
+						{sdk.If(creds.IsSet()), sdk.Obj{
+							{sdk.If(creds.Get("image").IsSet()), sdk.Obj{
+								{"volumes", sdk.Arr{
+									sdk.Obj{
+										{"name", creds.Get("image").Get("name")},
+										{"secret", sdk.Obj{
+											{"defaultMode", 420},
+											{"items", sdk.Arr{
+												sdk.Obj{
+													{"key", creds.Get("image").Get("key")},
+													{"path", "config.json"},
+												},
+											}},
+											{"secretName", creds.Get("image").Get("name")},
 										}},
-										{"secretName", creds.Get("image").Get("name")},
-									}},
-								},
+									},
+								}},
 							}},
 						}},
 						{"restartPolicy", "Never"},

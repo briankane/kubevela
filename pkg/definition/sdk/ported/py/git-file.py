@@ -1,8 +1,7 @@
 """git-file, generated from its CUE by structured.GenerateSDK."""
-from vela_definitions.core import boolean, cue_type, enum, fmt, integer, list_of, number, string
-from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, any_type, bool_type, call, context,
-                                     cue, decl, def_, each, eq, field, first_of, hidden, ne, not_, or_, param_refs,
-                                     raw_param, string_type)
+from vela_definitions.core import boolean, fmt, string
+from vela_definitions.define import (If, NULL, all_of, and_, any_type, bool_type, context, decl, def_, field, first_of,
+                                     hidden, not_, only_if, or_, param_refs, string_type)
 from vela_definitions.roles import define_source
 from vela_definitions.stdlib import json_, strings, yaml
 from vela_definitions.source import RegistryReadFile
@@ -25,7 +24,7 @@ print(define_source(
 			text: string_type,
 			json: bool_type,
 			yaml_: bool_type,
-			"out": first_of(each(If(json), json_.unmarshal(text)), each(If(yaml_), yaml.unmarshal(text)), text),
+			"out": first_of(only_if(json, json_.unmarshal(text)), only_if(yaml_, yaml.unmarshal(text)), text),
 		},
 	},
 	description="Reads a file from a registry configured in this cluster, optionally at a given branch or tag. YAML and JSON are parsed; anything else comes back as a string.",
@@ -54,12 +53,12 @@ print(define_source(
 			},
 		}),
 		"errs": [
-			each(If(and_(p.required, not_(file["$returns"].found))), fmt("required file \"{}\" is not in registry \"{}\"; set required: false to read it as an optional file", p.path, p.registry)),
+			only_if(and_(p.required, not_(file["$returns"].found)), fmt("required file \"{}\" is not in registry \"{}\"; set required: false to read it as an optional file", p.path, p.registry)),
 		],
 		path: p.path,
 		"output": {
 			"found": file["$returns"].found,
-			"content": first_of(each(If(not_(file["$returns"].found)), NULL), field(all_of(decoded, {
+			"content": first_of(only_if(not_(file["$returns"].found), NULL), field(all_of(decoded, {
 				text: file["$returns"].content,
 				json: strings.has_suffix(path, ".json"),
 				yaml_: or_(strings.has_suffix(path, ".yaml"), strings.has_suffix(path, ".yml")),

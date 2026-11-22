@@ -1,8 +1,8 @@
 """apply-terraform-config, generated from its CUE by structured.GenerateSDK."""
-from vela_definitions.core import boolean, cue_type, enum, fmt, integer, list_of, number, string
-from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, at, call, clauses, closed, context,
-                                     cue, decl, def_, each, eq, field, key, local, ne, not_, object_type, one_of,
-                                     optional, or_, param_of, param_refs, raw_param, string_type, usage)
+from vela_definitions.core import boolean, fmt, string
+from vela_definitions.define import (Doc, If, all_of, and_, at, call, closed, context, decl, def_, embed, eq, field,
+                                     key, local, not_, obj_for, object_type, one_of, only_if, optional, param_of,
+                                     param_refs, string_type, usage)
 from vela_definitions.roles import define_workflow_step
 from vela_definitions.providers import BuiltinConditionalWait, BuiltinFail, BuiltinFailParams, KubeApply, KubeApplyParams
 
@@ -10,7 +10,6 @@ p = param_refs()
 ctx = context()
 namespacedRef = def_("NamespacedRef")
 apply = local("apply")
-f = local("f")
 params = local("params")
 
 print(define_workflow_step(
@@ -63,28 +62,30 @@ print(define_workflow_step(
 					"deleteResource": p.deleteResource,
 					"variable": p.variable,
 					"forceDelete": p.forceDelete,
-					clauses(For("f", [
+					embed(): obj_for([
 						"path",
 						"remote",
 						"hcl",
-					]), If(at(p.source, f).is_set())): {
-						key(f): at(p.source, f),
-					},
-					clauses(For("f", [
+					], lambda f: only_if(at(p.source, f).is_set(), {
+							key(f): at(p.source, f),
+						})),
+					embed(): obj_for([
 						"providerRef",
 						"jobEnv",
 						"writeConnectionSecretToRef",
 						"region",
-					]), If(field(at(params, f), "value").is_set())): {
-						key(f): field(at(params, f), "value"),
-					},
+					], lambda f: only_if(field(at(params, f), "value").is_set(), {
+							key(f): field(at(params, f), "value"),
+						})),
 				},
 			},
 		)),
 		"check": all_of(BuiltinConditionalWait, {
-			clauses(If(apply["$returns"].value.status.is_set()), If(apply["$returns"].value.status.apply.is_set())): {
-				"$params": {
-					"continue": eq(apply["$returns"].value.status.apply.state, "Available"),
+			If(apply["$returns"].value.status.is_set()): {
+				If(apply["$returns"].value.status.apply.is_set()): {
+					"$params": {
+						"continue": eq(apply["$returns"].value.status.apply.state, "Available"),
+					},
 				},
 			},
 		}),

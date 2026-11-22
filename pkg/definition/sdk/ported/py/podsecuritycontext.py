@@ -1,16 +1,13 @@
 """podsecuritycontext, generated from its CUE by structured.GenerateSDK."""
-from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
-from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, clauses, context, cue, decl,
-                                     def_, each, enum_type, eq, key, list_type, local, ne, not_, optional, or_,
-                                     param_of, param_refs, raw_param, string_type, trait_schema)
+from vela_definitions.core import boolean, integer
+from vela_definitions.define import (Doc, Let, all_of, context, decl, def_, embed, enum_type, key, list_type, local,
+                                     obj_for_kv, only_if, optional, param_of, param_refs, string_type, trait_schema)
 from vela_definitions.roles import define_trait
 
 p = param_refs()
 ctx = context()
 securityProfile = def_("SecurityProfile")
 podTrait = local("PodTrait")
-k = local("k")
-p_ = local("p")
 params = local("params")
 
 print(define_trait(
@@ -48,9 +45,9 @@ print(define_trait(
 			"template": {
 				"spec": {
 					"securityContext": {
-						clauses(For("k, p", params), If(p_.value.is_set())): {
-							key(k): p_.value,
-						},
+						embed(): obj_for_kv(params, lambda k, p_: only_if(p_.value.is_set(), {
+								key(k): p_.value,
+							})),
 					},
 				},
 			},

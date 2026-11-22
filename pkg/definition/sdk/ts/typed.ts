@@ -57,7 +57,8 @@ export type Ref<T> = Cue<T> &
 function cueOf(v: unknown): string {
   if (Array.isArray(v)) {
     // A list holding a document, such as a comprehension, is one.
-    const out = `[${v.map(cueOf).join(", ")}]`;
+    const loops = v.some((x) => x instanceof Loop || x instanceof Conditional);
+    const out = loops ? "\u0000" : `[${v.map(cueOf).join(", ")}]`;
     if (!out.includes("\u0000")) return out;
     return "\u0000" + JSON.stringify(publishable(v)) + "\u0000";
   }
@@ -192,7 +193,7 @@ export function component<D, W extends object>(def: ComponentDef<D, W>): string 
   if (def.status) {
     spec.status = def.status(ref<W>("context.output"), ctx);
   }
-  return JSON.stringify({ kind: "component", name: def.name, spec: publishable(spec) });
+  return nameLoopVars(JSON.stringify({ kind: "component", name: def.name, spec: publishable(spec) }));
 }
 
 /** publishable is v as JSON: references as {"$cue": ...}, and a field whose
@@ -204,7 +205,10 @@ function publishable(v: unknown): unknown {
   // An action as a value, unified with what sets its params where call cannot build them.
   if (r[PROVIDER]) return { $cue: r.action };
   if (v instanceof SchemaType) return publishable(v.toJSON());
-  if (Array.isArray(v)) return v.map(publishable);
+  if (v instanceof Loop) return v.obj ? { ["$" + v.clauses.join(" ")]: publishable(v.body) } : [publishable(listElement(v))];
+  if (v instanceof Carried) return publishable(newLoop(false, v.clause, v.body));
+  if (v instanceof Conditional) throw new Error("onlyIf is an element of a list or a field's value");
+  if (Array.isArray(v)) return v.map((x) => publishable(listElement(x)));
   const out: Record<string, unknown> = {};
   for (const [k, x] of Object.entries(v)) {
     const xr = x as Record<string | symbol, unknown> | null;
@@ -212,7 +216,10 @@ function publishable(v: unknown): unknown {
     if (xr && typeof xr === "object") {
       when = xr[REF] ? (xr[OPTIONAL] ? `${(x as Cue).$cue} != _|_` : undefined) : (xr[WHEN] as string | undefined);
     }
-    if (when) {
+    if (x instanceof Conditional) {
+      const key = `$if ${x.cond}`;
+      out[key] = { ...((out[key] as object) ?? {}), [k]: publishable(x.value) };
+    } else if (when) {
       const key = `$if ${when}`;
       out[key] = { ...((out[key] as object) ?? {}), [k]: publishable(x) };
     } else {
@@ -270,7 +277,7 @@ export function step<D>(def: StepDef<D>): string {
   };
   def.run(def.params.refs, ref<WorkflowstepTemplateContext>("context"), task);
   const spec = { description: def.description, category: def.category, scope: def.scope, params: def.params.decl, run };
-  return JSON.stringify({ kind: "workflow-step", name: def.name, imports: [...imports].sort(), spec: publishable(spec) });
+  return nameLoopVars(JSON.stringify({ kind: "workflow-step", name: def.name, imports: [...imports].sort(), spec: publishable(spec) }));
 }
 
 export type { Dyn };
@@ -325,7 +332,7 @@ export function field(v: unknown, ...path: string[]): Ref<Dyn> {
   return ref(path.reduce((out, p) => out + (/^[#_$A-Za-z][$_A-Za-z0-9]*$/.test(p) ? "." + p : `[${JSON.stringify(p)}]`), cueOf(v)));
 }
 
-/** firstOf is the first of values present: each(If(c), v) is present only when c holds. */
+/** firstOf is the first of values present: onlyIf(c, v) is present only when c holds. */
 export function firstOf(...values: unknown[]): Ref<Dyn> { return ref(`${cueOf(values)}[0]`); }
 
 /** stdCall is the standard library function fn called with args. */
@@ -333,16 +340,118 @@ export function stdCall(fn: string, ...args: unknown[]): Ref<Dyn> { return ref(`
 
 /** If is the key of fields present when cond holds. */
 export function If(cond: unknown): string { return "$if " + cueOf(cond); }
-/** For is the key of fields for each value of src: For("k, v", src). */
-export function For(vars: string, src: unknown): string { return `$for ${vars} in ${cueOf(src)}`; }
-/** Clause is the key of fields under clauses written as CUE: "for v in x if v.on". */
-export function Clause(text: string): string { return "$" + text; }
 
-/** clauses is the key of fields under clauses one after another, each an If or a For. */
-export function clauses(...keys: string[]): string { return "$" + keys.map((k) => k.replace(/^\$/, "")).join(" "); }
+/**
+ * Loop is a list or an object built from a callback run once for each element of a value: listFor, listForKV, objFor
+ * or objForKV. A callback returning onlyIf(c, x) adds x only where c holds; letIn and thenFor carry on the same loop.
+ */
+export class Loop {
+  constructor(readonly obj: boolean, readonly clauses: string[], readonly body: unknown) {}
+}
 
-/** letIn is a clause of clauses binding name to v for the clauses after it, each time round. */
-export function letIn(name: string, v: unknown): string { return `$let ${name} = ${cueOf(v)}`; }
+/** Conditional is a value present only when a condition holds, as onlyIf builds it. */
+export class Conditional {
+  constructor(readonly cond: string, readonly value: unknown) {}
+}
+
+/** Carried is a clause carrying on a loop: a let, or a further for. */
+class Carried {
+  constructor(readonly clause: string, readonly body: unknown) {}
+}
+
+let loopVars = 0;
+
+/** loopVar is a variable of a loop, named once the document is whole, as nameLoopVars names it. */
+function loopVar(kind: string): Ref<Dyn> { return cue(`~~${kind}${++loopVars}~~`); }
+
+/** nameLoopVars names each loop variable in doc by its kind and the order it first appears in: v1, v2, k1. */
+function nameLoopVars(doc: string): string {
+  const names = new Map<string, string>();
+  const count: Record<string, number> = {};
+  return doc.replace(/~~([kvx])([0-9]+)~~/g, (m, kind: string) => {
+    let n = names.get(m);
+    if (n === undefined) {
+      count[kind] = (count[kind] ?? 0) + 1;
+      n = kind + count[kind];
+      names.set(m, n);
+    }
+    return n;
+  });
+}
+
+function newLoop(obj: boolean, clause: string, body: unknown): Loop {
+  const clauses = [clause];
+  for (;;) {
+    if (body instanceof Conditional) {
+      clauses.push("if " + body.cond);
+      body = body.value;
+    } else if (body instanceof Carried) {
+      clauses.push(body.clause);
+      body = body.body;
+    } else {
+      return new Loop(obj, clauses, body);
+    }
+  }
+}
+
+/** listFor is the list of what fn gives for each element v of src. */
+export function listFor(src: unknown, fn: (v: Ref<Dyn>) => unknown): Loop {
+  const v = loopVar("v");
+  return newLoop(false, `for ${cueOf(v)} in ${cueOf(src)}`, fn(v));
+}
+
+/** listForKV is the list of what fn gives for each index or key k and element v of src. */
+export function listForKV(src: unknown, fn: (k: Ref<Dyn>, v: Ref<Dyn>) => unknown): Loop {
+  const k = loopVar("k"), v = loopVar("v");
+  return newLoop(false, `for ${cueOf(k)}, ${cueOf(v)} in ${cueOf(src)}`, fn(k, v));
+}
+
+/** objFor is the object of the fields fn gives for each element v of src. */
+export function objFor(src: unknown, fn: (v: Ref<Dyn>) => unknown): Loop {
+  const v = loopVar("v");
+  return newLoop(true, `for ${cueOf(v)} in ${cueOf(src)}`, fn(v));
+}
+
+/** objForKV is the object of the fields fn gives for each key or index k and element v of src. */
+export function objForKV(src: unknown, fn: (k: Ref<Dyn>, v: Ref<Dyn>) => unknown): Loop {
+  const k = loopVar("k"), v = loopVar("v");
+  return newLoop(true, `for ${cueOf(k)}, ${cueOf(v)} in ${cueOf(src)}`, fn(k, v));
+}
+
+/** onlyIf is v, present only when cond holds: an element of a list or a loop's, or a field's value. */
+export function onlyIf(cond: unknown, v: unknown): Conditional { return new Conditional(cueOf(cond), v); }
+
+/** letIn is what fn gives for x, a value fn reads as often as it likes. From a loop's callback, it is worked out once each time round. */
+export function letIn(x: unknown, fn: (x: Ref<Dyn>) => unknown): unknown {
+  const n = loopVar("x");
+  return new Carried(`let ${cueOf(n)} = ${cueOf(x)}`, fn(n));
+}
+
+/** thenFor, returned from a loop's callback, loops again within the same loop: what fn gives joins the enclosing list or object directly. */
+export function thenFor(src: unknown, fn: (v: Ref<Dyn>) => unknown): unknown {
+  const v = loopVar("v");
+  return new Carried(`for ${cueOf(v)} in ${cueOf(src)}`, fn(v));
+}
+
+/** thenForKV is thenFor with each key or index k as well. */
+export function thenForKV(src: unknown, fn: (k: Ref<Dyn>, v: Ref<Dyn>) => unknown): unknown {
+  const k = loopVar("k"), v = loopVar("v");
+  return new Carried(`for ${cueOf(k)}, ${cueOf(v)} in ${cueOf(src)}`, fn(k, v));
+}
+
+/** listElement is x as a list's element: a loop or a conditional value is a comprehension, anything else itself. */
+function listElement(x: unknown): unknown {
+  if (x instanceof Loop && !x.obj) return { ["$list " + x.clauses.join(" ")]: x.body };
+  if (x instanceof Conditional) {
+    const inner = listElement(x.value);
+    if (inner !== x.value) {
+      const [k, body] = Object.entries(inner as object)[0];
+      return { [`$list if ${x.cond} ${k.slice("$list ".length)}`]: body };
+    }
+    return { [`$list if ${x.cond}`]: x.value };
+  }
+  return x;
+}
 
 /** key is the key of the field named by v, such as a variable's value. */
 export function key(v: unknown): string { return "$key " + cueOf(v); }
@@ -355,8 +464,6 @@ export function embed(): string { return "$embed " + ++embeds; }
 export function Let(name: string): string { return "$let " + name; }
 /** Doc is the key of a field's doc comment, such as +patchKey=name. */
 export function Doc(field: string): string { return "$doc " + field; }
-/** each is the element of a list for each value a clause key gives. */
-export function each(key: string, value: unknown): object { return { ["$list " + key.slice(1)]: value }; }
 /** all is the values unified. */
 export function all(...values: unknown[]): Unified { return { $and: values }; }
 /** call is a package function called with params: list its package in imports. */
@@ -422,7 +529,7 @@ export interface DefineDoc {
 
 /** define publishes a definition of any role as the document the engine reads. */
 export function define(d: DefineDoc): string {
-  return JSON.stringify({ kind: d.kind, name: d.name, imports: d.imports ?? [], helpers: typeof d.helpers === "object" ? publishable(d.helpers) : d.helpers ?? "", spec: publishable(d.spec) });
+  return nameLoopVars(JSON.stringify({ kind: d.kind, name: d.name, imports: d.imports ?? [], helpers: typeof d.helpers === "object" ? publishable(d.helpers) : d.helpers ?? "", spec: publishable(d.spec) }));
 }
 
 /**

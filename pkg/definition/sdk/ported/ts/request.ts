@@ -1,5 +1,5 @@
 // request, generated from its CUE by structured.GenerateSDK.
-import { all, at, clauses, context, decl, def, Doc, field, fmt, For, ge, If, intType, key, listType, local, mapType, objectType, parameterSchema, paramOf, paramRefs, stringType, t, usage } from "../../ts/typed";
+import { all, at, context, decl, def, Doc, embed, field, fmt, ge, If, intType, key, listType, local, mapType, objectType, objFor, onlyIf, parameterSchema, paramOf, paramRefs, stringType, t, usage } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
 import { json } from "../../ts/stdlib";
 import { http, op } from "../../ts/providers";
@@ -8,7 +8,6 @@ const p = paramRefs();
 const ctx = context();
 const duration = def("Duration");
 const requestTimeout = def("RequestTimeout");
-const f = local("f");
 const params = local("params");
 const req = local("req");
 
@@ -57,14 +56,14 @@ console.log(defineWorkflowStep({
 					[If(p.body.isSet())]: {
 						body: json.marshal(p.body),
 					},
-					[clauses(For("f", [
+					[embed()]: objFor([
 						"header",
 						"timeout",
 						"headersFromSecret",
 						"ratelimiter",
-					]), If(field(at(params, f), "value").isSet()))]: {
-						[key(f)]: field(at(params, f), "value"),
-					},
+					], (f) => onlyIf(field(at(params, f), "value").isSet(), {
+							[key(f)]: field(at(params, f), "value"),
+						})),
 				},
 			},
 		}),

@@ -1,24 +1,17 @@
 """hostalias, generated from its CUE by structured.GenerateSDK."""
-from vela_definitions.core import boolean, cue_type, enum, fmt, integer, list_of, number, string
-from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, clauses, context, cue, decl,
-                                     each, eq, list_type, local, ne, not_, or_, or_else, param_of, param_refs,
-                                     patch_strategy, raw_param, string_type)
+from vela_definitions.core import fmt
+from vela_definitions.define import (Doc, Let, and_, context, decl, eq, list_for, list_for_kv, list_type, local, not_,
+                                     only_if, or_else, param_of, param_refs, patch_strategy, string_type)
 from vela_definitions.roles import define_trait
 from vela_definitions.stdlib import list_, strings
 
 p = param_refs()
 ctx = context()
-a = local("a")
 aliases = local("aliases")
-b = local("b")
-e = local("e")
 existing = local("existing")
 existingIPs = local("existingIPs")
 extra = local("extra")
-h = local("h")
 have = local("have")
-i = local("i")
-j = local("j")
 names = local("names")
 
 print(define_trait(
@@ -29,7 +22,7 @@ print(define_trait(
 		Let("aliases"): p.hostAliases,
 		Let("existing"): or_else(ctx.output.spec.template.spec.hostAliases, []),
 		Let("existingIPs"): [
-			each(For("e", existing), e.ip),
+			list_for(existing, lambda e: e.ip),
 		],
 	},
 	description="Add host aliases on K8s pod for your workload which follows the pod spec in path 'spec.template'.",
@@ -47,7 +40,7 @@ print(define_trait(
 })).describe("Specify the hostAliases to add"),
 	}),
 	errors=[
-		each(clauses(For("a", aliases), If(not_(a.ip.is_set()))), fmt("a host alias needs an ip: {}", strings.join(a.hostnames, ", "))),
+		list_for(aliases, lambda a: only_if(not_(a.ip.is_set()), fmt("a host alias needs an ip: {}", strings.join(a.hostnames, ", ")))),
 	],
 	patch={
 		"spec": {
@@ -56,33 +49,33 @@ print(define_trait(
 					Doc("hostAliases"): patch_strategy("replace"),
 					"hostAliases": list_.concat([
 						[
-							each(For("e", existing), {
-								# a pod's alias may have no hostnames
-								Let("have"): or_else(e.hostnames, []),
-								Let("extra"): list_.concat([
-									each(clauses(For("a", aliases), If(eq(a.ip, e.ip))), a.hostnames),
-								]),
-								"ip": e.ip,
-								"hostnames": list_.concat([
-									have,
-									[
-										each(clauses(For("i, h", extra), If(and_(not_(list_.contains(have, h)), not_(list_.contains(list_.slice(extra, 0, i), h))))), h),
-									],
-								]),
-							}),
+							list_for(existing, lambda e: {
+									# a pod's alias may have no hostnames
+									Let("have"): or_else(e.hostnames, []),
+									Let("extra"): list_.concat([
+										list_for(aliases, lambda a: only_if(eq(a.ip, e.ip), a.hostnames)),
+									]),
+									"ip": e.ip,
+									"hostnames": list_.concat([
+										have,
+										[
+											list_for_kv(extra, lambda i, h: only_if(and_(not_(list_.contains(have, h)), not_(list_.contains(list_.slice(extra, 0, i), h))), h)),
+										],
+									]),
+								}),
 						],
 						[
-							each(clauses(For("i, a", aliases), If(and_(not_(list_.contains(existingIPs, a.ip)), not_(list_.contains([
-								each(For("b", list_.slice(aliases, 0, i)), b.ip),
-							], a.ip))))), {
-								Let("names"): list_.concat([
-									each(clauses(For("b", aliases), If(eq(b.ip, a.ip))), b.hostnames),
-								]),
-								"ip": a.ip,
-								"hostnames": [
-									each(clauses(For("j, h", names), If(not_(list_.contains(list_.slice(names, 0, j), h)))), h),
-								],
-							}),
+							list_for_kv(aliases, lambda i, a: only_if(and_(not_(list_.contains(existingIPs, a.ip)), not_(list_.contains([
+									list_for(list_.slice(aliases, 0, i), lambda b: b.ip),
+								], a.ip))), {
+									Let("names"): list_.concat([
+										list_for(aliases, lambda b: only_if(eq(b.ip, a.ip), b.hostnames)),
+									]),
+									"ip": a.ip,
+									"hostnames": [
+										list_for_kv(names, lambda j, h: only_if(not_(list_.contains(list_.slice(names, 0, j), h)), h)),
+									],
+								})),
 						],
 					]),
 				},

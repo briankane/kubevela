@@ -40,7 +40,8 @@ type Def struct {
 
 // Define is the document of d.
 func Define(d Def) ([]byte, error) {
-	return json.Marshal(Obj{{"kind", d.Kind}, {"name", d.Name}, {"imports", d.Imports}, {"helpers", d.Helpers}, {"spec", d.Spec}})
+	doc, err := json.Marshal(Obj{{"kind", d.Kind}, {"name", d.Name}, {"imports", d.Imports}, {"helpers", d.Helpers}, {"spec", d.Spec}})
+	return nameLoopVars(doc), err
 }
 
 // publishRole is the document of a definition of kind: its spec is the
@@ -61,7 +62,7 @@ func publishRole(kind, name string, imports []string, helpers any, with []any, m
 }
 
 // Obj is an object whose fields keep their order. A key is a field's name,
-// or a key from If, For, Clause, Let or Doc.
+// or a key from If, Key, Embed, Let or Doc.
 type Obj []KV
 
 // KV is one field of an Obj: its key, a string, and its value.
@@ -86,7 +87,17 @@ func (o Obj) MarshalJSON() ([]byte, error) {
 		if err != nil {
 			return nil, err
 		}
-		v, err := marshalValue(kv[1])
+		val := kv[1]
+		// A value present only when a condition holds is its field under
+		// that condition.
+		if c := condition(val); c != "" {
+			k, err = json.Marshal("$if " + c)
+			if err != nil {
+				return nil, err
+			}
+			val = Obj{{kv[0], val.(interface{ inner() any }).inner()}}
+		}
+		v, err := marshalValue(val)
 		if err != nil {
 			return nil, err
 		}
@@ -105,7 +116,7 @@ type Arr []any
 func (a Arr) MarshalJSON() ([]byte, error) {
 	parts := make([][]byte, len(a))
 	for i, x := range a {
-		v, err := marshalValue(x)
+		v, err := marshalValue(listElement(x))
 		if err != nil {
 			return nil, err
 		}
@@ -159,27 +170,6 @@ func Ne(a, b any) Ref[bool] { return Ref[bool]{path: "(" + cueOf(a) + " != " + c
 // If is the key of fields present when cond holds.
 func If(cond any) string { return "$if " + cueOf(cond) }
 
-// For is the key of fields for each value of src: For("k, v", src).
-func For(vars string, src any) string { return "$for " + vars + " in " + cueOf(src) }
-
-// Clause is the key of fields under comprehension clauses written as CUE:
-// "for v in x if v.on".
-func Clause(text string) string { return "$" + text }
-
-// Clauses is the key of fields under clauses one after another, each an If
-// or a For: Clauses(For("v", x), If(c)) is for each v of x where c holds.
-func Clauses(keys ...string) string {
-	q := make([]string, len(keys))
-	for i, k := range keys {
-		q[i] = strings.TrimPrefix(k, "$")
-	}
-	return "$" + strings.Join(q, " ")
-}
-
-// LetIn is a clause of Clauses binding name to v for the clauses after it,
-// each time round: Clauses(For("c", x), LetIn("n", c.Get("name")), If(...)).
-func LetIn(name string, v any) string { return "$let " + name + " = " + cueOf(v) }
-
 // Key is the key of the field named by v, such as a variable's value.
 func Key(v any) string { return "$key " + cueOf(v) }
 
@@ -194,9 +184,6 @@ func Let(name string) string { return "$let " + name }
 
 // Doc is the key of a field's doc comment, such as +patchKey=name.
 func Doc(field string) string { return "$doc " + field }
-
-// Each is the element of a list for each value a clause key gives.
-func Each(key string, v any) Obj { return Obj{{"$list " + strings.TrimPrefix(key, "$"), v}} }
 
 // All is the values unified.
 func All(vs ...any) Obj { return Obj{{"$and", Arr(vs)}} }

@@ -42,7 +42,7 @@ func GitFile() ([]byte, error) {
 				{text, sdk.StringType},
 				{json, sdk.BoolType},
 				{yaml, sdk.BoolType},
-				{"out", sdk.FirstOf(sdk.Each(sdk.If(json), sdk.JSON.Unmarshal(text)), sdk.Each(sdk.If(yaml), sdk.YAML.Unmarshal(text)), text)},
+				{"out", sdk.FirstOf(sdk.OnlyIf(json, sdk.JSON.Unmarshal(text)), sdk.OnlyIf(yaml, sdk.YAML.Unmarshal(text)), text)},
 			}},
 		},
 		Description: "Reads a file from a registry configured in this cluster, optionally at a given branch or tag. YAML and JSON are parsed; anything else comes back as a string.",
@@ -71,12 +71,12 @@ func GitFile() ([]byte, error) {
 				}},
 			})},
 			{"errs", sdk.Arr{
-				sdk.Each(sdk.If(sdk.And(sdk.P("required"), sdk.Not(file.Get("$returns").Get("found")))), sdk.Fmt("required file \"%v\" is not in registry \"%v\"; set required: false to read it as an optional file", sdk.P("path"), sdk.P("registry"))),
+				sdk.OnlyIf(sdk.And(sdk.P("required"), sdk.Not(file.Get("$returns").Get("found"))), sdk.Fmt("required file \"%v\" is not in registry \"%v\"; set required: false to read it as an optional file", sdk.P("path"), sdk.P("registry"))),
 			}},
 			{path, sdk.P("path")},
 			{"output", sdk.Obj{
 				{"found", file.Get("$returns").Get("found")},
-				{"content", sdk.FirstOf(sdk.Each(sdk.If(sdk.Not(file.Get("$returns").Get("found"))), nil), sdk.Field(sdk.All(decoded, sdk.Obj{
+				{"content", sdk.FirstOf(sdk.OnlyIf(sdk.Not(file.Get("$returns").Get("found")), nil), sdk.Field(sdk.All(decoded, sdk.Obj{
 					{text, file.Get("$returns").Get("content")},
 					{json, sdk.Strings.HasSuffix(path, ".json")},
 					{yaml, sdk.Or(sdk.Strings.HasSuffix(path, ".yaml"), sdk.Strings.HasSuffix(path, ".yml"))},

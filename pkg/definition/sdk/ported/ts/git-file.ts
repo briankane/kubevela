@@ -1,5 +1,5 @@
 // git-file, generated from its CUE by structured.GenerateSDK.
-import { all, and, anyType, boolType, context, decl, def, each, field, firstOf, fmt, hidden, If, not, or, paramRefs, stringType, t } from "../../ts/typed";
+import { all, and, anyType, boolType, context, decl, def, field, firstOf, fmt, hidden, If, not, onlyIf, or, paramRefs, stringType, t } from "../../ts/typed";
 import { defineSource } from "../../ts/roles";
 import { json, strings, yaml } from "../../ts/stdlib";
 import { registry } from "../../ts/source";
@@ -22,7 +22,7 @@ console.log(defineSource({
 			[text]: stringType,
 			[json_]: boolType,
 			[yaml_]: boolType,
-			out: firstOf(each(If(json_), json.unmarshal(text)), each(If(yaml_), yaml.unmarshal(text)), text),
+			out: firstOf(onlyIf(json_, json.unmarshal(text)), onlyIf(yaml_, yaml.unmarshal(text)), text),
 		},
 	},
 	description: "Reads a file from a registry configured in this cluster, optionally at a given branch or tag. YAML and JSON are parsed; anything else comes back as a string.",
@@ -51,12 +51,12 @@ console.log(defineSource({
 			},
 		}),
 		errs: [
-			each(If(and(p.required, not(file.$returns.found))), fmt`required file \"${p.path}\" is not in registry \"${p.registry}\"; set required: false to read it as an optional file`),
+			onlyIf(and(p.required, not(file.$returns.found)), fmt`required file \"${p.path}\" is not in registry \"${p.registry}\"; set required: false to read it as an optional file`),
 		],
 		[path]: p.path,
 		output: {
 			found: file.$returns.found,
-			content: firstOf(each(If(not(file.$returns.found)), null), field(all(decoded, {
+			content: firstOf(onlyIf(not(file.$returns.found), null), field(all(decoded, {
 				[text]: file.$returns.content,
 				[json_]: strings.hasSuffix(path, ".json"),
 				[yaml_]: or(strings.hasSuffix(path, ".yaml"), strings.hasSuffix(path, ".yml")),

@@ -20,7 +20,7 @@ pub fn http_get() -> String {
 				text => string_type(),
 				json_ => bool_type(),
 				yaml_ => bool_type(),
-				"out" => first_of!(each(If(json_.clone()), json::unmarshal(text.clone())), each(If(yaml_.clone()), yaml::unmarshal(text.clone())), text.clone()),
+				"out" => first_of!(only_if(json_.clone(), json::unmarshal(text.clone())), only_if(yaml_.clone(), yaml::unmarshal(text.clone())), text.clone()),
 			},
 		}.into_value()),
 		description: "GETs a URL. The response is parsed when Content-Type says JSON or YAML; a non-2xx fails the source rather than becoming its value.".into(),
@@ -43,7 +43,7 @@ pub fn http_get() -> String {
 			}),
 			status => res.get("$returns").get("statusCode"),
 			"errs" => arr![
-				each(If(or(lt(status.clone(), 200), gt(status.clone(), 299))), fmt!("GET {} returned {}", p("url"), status.clone())),
+				only_if(or(lt(status.clone(), 200), gt(status.clone(), 299)), fmt!("GET {} returned {}", p("url"), status.clone())),
 			],
 			contentType => one_of!("").default(strings::to_lower(at(at(res.get("$returns").get("header"), "Content-Type"), 0))),
 			"output" => obj! {

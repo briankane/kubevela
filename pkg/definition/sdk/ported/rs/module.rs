@@ -13,7 +13,6 @@ pub fn module() -> String {
 	let fromAddon = local("fromAddon");
 	let phase = local("phase");
 	let reason = local("reason");
-	let s = local("s");
 	let services = local("services");
 	let st = local("st");
 	let unhealthy = local("unhealthy");
@@ -28,13 +27,13 @@ pub fn module() -> String {
 				Let("phase") => or_else(st.get("status"), ""),
 				Let("services") => or_else(st.get("services"), arr![]),
 				Let("unhealthy") => arr![
-					each(clauses!(For("s", services.clone()), If(not(s.get("healthy")))), s.clone()),
+					list_for(services.clone(), |s| only_if(not(s.get("healthy")), s.clone())),
 				],
-				Let("first") => first_of!(each(clauses!(If(gt(len(unhealthy.clone()), 0)), If(field!(at(unhealthy.clone(), 0), "name").is_set())), field!(at(unhealthy.clone(), 0), "name")), ""),
-				Let("reason") => first_of!(each(If(gt(len(unhealthy.clone()), 0)), fmt!(" {} unhealthy", first.clone())), each(If(and(ne(phase.clone(), "running"), ne(phase.clone(), ""))), fmt!(" {}", phase.clone())), ""),
+				Let("first") => first_of!(only_if(gt(len(unhealthy.clone()), 0), only_if(field!(at(unhealthy.clone(), 0), "name").is_set(), field!(at(unhealthy.clone(), 0), "name"))), ""),
+				Let("reason") => first_of!(only_if(gt(len(unhealthy.clone()), 0), fmt!(" {} unhealthy", first.clone())), only_if(and(ne(phase.clone(), "running"), ne(phase.clone(), "")), fmt!(" {}", phase.clone())), ""),
 				"healthy" => and(eq(phase.clone(), "running"), eq(len(unhealthy.clone()), 0)),
 				// With nothing to count yet, the phase is all there is to report.
-				"message" => first_of!(each(If(gt(len(services.clone()), 0)), fmt!("Ready:{}/{}{}", sub(len(services.clone()), len(unhealthy.clone())), len(services.clone()), reason.clone())), each(If(eq(phase.clone(), "")), "pending"), phase.clone()),
+				"message" => first_of!(only_if(gt(len(services.clone()), 0), fmt!("Ready:{}/{}{}", sub(len(services.clone()), len(unhealthy.clone())), len(services.clone()), reason.clone())), only_if(eq(phase.clone(), ""), "pending"), phase.clone()),
 			}),
 			placement => obj! {
 				optional("clusters") => list_type(string_type()),
@@ -60,7 +59,7 @@ pub fn module() -> String {
 			// the module. An owned addon Application lives in vela-system, so it carries
 			// the installing namespace in an annotation, honoured only there.
 			Let("fromAddon") => and(at(ctx().get("appLabels"), "addons.oam.dev/name").is_set(), at(ctx().get("appAnnotations"), "modules.oam.dev/install-namespace").is_set()),
-			namespace => first_of!(each(If(fromAddon.clone()), at(ctx().get("appAnnotations"), "modules.oam.dev/install-namespace")), ctx().get("namespace")),
+			namespace => first_of!(only_if(fromAddon.clone(), at(ctx().get("appAnnotations"), "modules.oam.dev/install-namespace")), ctx().get("namespace")),
 			// The provider checks placement, during admission too.
 			render => all!(MODULE_RENDER, obj! {
 				"$params" => obj! {

@@ -40,20 +40,26 @@ type (
 	gAll   struct{ items []gNode }
 	gField struct {
 		kind fieldKind
-		key  string   // a field's name, a let's name, or a clause as CUE
+		key  string   // a field's name, a let's name, or an if's CUE
 		cond gNode    // fIf; fKey's name
-		vars string   // fFor
-		src  gNode    // fFor
-		// chain is the clauses of an fChain, each an fIf or fFor, in order.
-		chain []gField
 		doc  []string // markers, which the document carries
 		note []string // the rest of the doc comment, as the code's comment
 		val  gNode
 	}
-	// gEach is a list's element for each value a clause gives.
-	gEach struct {
-		clause gField
-		val    gNode
+	// gLoop is a comprehension: its clauses and the element, or fields,
+	// each round gives. Its variables are its callbacks' parameters.
+	gLoop struct {
+		obj     bool
+		clauses []gClause
+		body    gNode
+	}
+	// gClause is a clause of a gLoop: a for over src binding vars (the
+	// element, or the key and the element), an if on src, or a let binding
+	// vars[0] to src.
+	gClause struct {
+		kind string // for, if, let
+		vars []string
+		src  gNode
 	}
 	// gRef reads params.<name>.value, context, or the let or for variable
 	// name, then path.
@@ -111,14 +117,10 @@ type fieldKind int
 const (
 	fPlain fieldKind = iota
 	fIf
-	fFor
-	fClause
 	fLet
 	fDoc   // a field's markers, kept apart from the field: val is their text
 	fKey   // a field named by a value, cond
 	fEmbed // a value embedded in the object
-	fChain // clauses one after another, such as for then if
-	fLetIn // a let clause among them: vars is its name, src its value
 )
 
 // sdkDef is a definition as the SDKs build it.
@@ -237,12 +239,12 @@ func conjuncts(e ast.Expr) []ast.Expr {
 }
 
 type converter struct {
-	scope   map[string]int // the let and for variables in scope
+	scope map[string]int // the let and for variables in scope
 	// describing is whether a field's comment is published, as a parameter's is.
 	describing bool
-	alias   string
-	imports map[string]string              // import path by the name the file uses
-	bind    map[string]map[string]*genType // what each package function takes
+	alias      string
+	imports    map[string]string              // import path by the name the file uses
+	bind       map[string]map[string]*genType // what each package function takes
 }
 
 func (c *converter) raw(e ast.Node) gNode {
@@ -804,23 +806,19 @@ func (c *converter) list(l *ast.ListLit) (gList, bool) {
 				return gList{}, false
 			}
 			unbind := c.enter(clauseVars(x.Clauses))
-			cl, ok := c.clause(x.Clauses)
-			if !ok {
-				unbind()
-				return gList{}, false
-			}
+			cls := c.clauses(x.Clauses)
+			var body gNode
 			// An element that is a value, not an object: {v.name}.
 			if e, isEmbed := embedOnly(s); isEmbed {
-				out.items = append(out.items, gEach{clause: cl, val: c.value(e)})
-				unbind()
-				continue
+				body = c.value(e)
+			} else if o, ok := c.object(s, false); ok {
+				body = o
 			}
-			o, ok := c.object(s, false)
 			unbind()
-			if !ok {
+			if body == nil {
 				return gList{}, false
 			}
-			out.items = append(out.items, gEach{clause: cl, val: o})
+			out.items = append(out.items, gLoop{clauses: cls, body: body})
 		default:
 			out.items = append(out.items, c.value(x))
 		}
@@ -846,48 +844,45 @@ func embedOnly(s *ast.StructLit) (ast.Expr, bool) {
 	return e, e != nil
 }
 
-// clause is a comprehension's clauses as a field's key: if, for and let
-// clauses read as SDK code, anything else as CUE. key is the clauses' text,
-// by which merge tells one clause field from another.
-func (c *converter) clause(clauses []ast.Clause) (gField, bool) {
+// clauses are a comprehension's clauses, in order.
+func (c *converter) clauses(clauses []ast.Clause) []gClause {
+	out := make([]gClause, len(clauses))
+	for i, cl := range clauses {
+		switch x := cl.(type) {
+		case *ast.IfClause:
+			out[i] = gClause{kind: "if", src: c.value(x.Condition)}
+		case *ast.ForClause:
+			vars := []string{x.Value.Name}
+			if x.Key != nil {
+				vars = []string{x.Key.Name, x.Value.Name}
+			}
+			out[i] = gClause{kind: "for", vars: vars, src: c.value(x.Source)}
+		case *ast.LetClause:
+			out[i] = gClause{kind: "let", vars: []string{x.Ident.Name}, src: c.value(x.Expr)}
+		}
+	}
+	return out
+}
+
+func onlyIfs(cls []gClause) bool {
+	for _, cl := range cls {
+		if cl.kind != "if" {
+			return false
+		}
+	}
+	return true
+}
+
+// clauseText is clauses as CUE, by which merge tells one if field from
+// another.
+func clauseText(clauses []ast.Clause) string {
 	// format prints a clause only inside a comprehension.
 	t, err := nodeText(&ast.ListLit{Elts: []ast.Expr{&ast.Comprehension{Clauses: clauses, Value: &ast.StructLit{}}}})
 	if err != nil {
-		return gField{}, false
+		return fmt.Sprint(clauses)
 	}
-	text, ok := strings.CutSuffix(strings.TrimSpace(t), "{}]")
-	if !ok {
-		return gField{}, false
-	}
-	text = strings.TrimSpace(strings.TrimPrefix(text, "["))
-	if len(clauses) == 1 {
-		switch x := clauses[0].(type) {
-		case *ast.IfClause:
-			return gField{kind: fIf, key: text, cond: c.value(x.Condition)}, true
-		case *ast.ForClause:
-			vars := x.Value.Name
-			if x.Key != nil {
-				vars = x.Key.Name + ", " + vars
-			}
-			return gField{kind: fFor, key: text, vars: vars, src: c.value(x.Source)}, true
-		case *ast.LetClause:
-			return gField{kind: fLetIn, key: text, vars: x.Ident.Name, src: c.value(x.Expr)}, true
-		}
-	}
-	chain := make([]gField, len(clauses))
-	for i, cl := range clauses {
-		if chain[i], ok = c.clause([]ast.Clause{cl}); !ok || chain[i].kind == fClause {
-			chain = nil
-			break
-		}
-	}
-	if chain != nil {
-		return gField{kind: fChain, key: text, chain: chain}, true
-	}
-	if strings.Contains(text, "\n") {
-		return gField{}, false
-	}
-	return gField{kind: fClause, key: text}, true
+	text, _ := strings.CutSuffix(strings.TrimSpace(t), "{}]")
+	return strings.TrimSpace(strings.TrimPrefix(text, "["))
 }
 
 func (c *converter) object(s *ast.StructLit, top bool) (gObj, bool) {
@@ -952,18 +947,22 @@ func (c *converter) object(s *ast.StructLit, top bool) (gObj, bool) {
 				return gObj{}, false
 			}
 			unbind := c.enter(clauseVars(x.Clauses))
-			f, ok := c.clause(x.Clauses)
-			if !ok {
-				unbind()
-				return gObj{}, false
-			}
+			cls := c.clauses(x.Clauses)
 			o, ok := c.object(s, false)
 			unbind()
 			if !ok {
 				return gObj{}, false
 			}
-			f.val = o
-			fields = append(fields, f)
+			if !onlyIfs(cls) {
+				fields = append(fields, gField{kind: fEmbed, key: fmt.Sprint(len(fields)), val: gLoop{obj: true, clauses: cls, body: o}})
+				continue
+			}
+			// Ifs alone are fields under each condition in turn.
+			var val gNode = o
+			for i := len(cls) - 1; i > 0; i-- {
+				val = gObj{[]gField{{kind: fIf, key: clauseText(x.Clauses[i : i+1]), cond: cls[i].src, val: val}}}
+			}
+			fields = append(fields, gField{kind: fIf, key: clauseText(x.Clauses[:1]), cond: cls[0].src, val: val})
 		default:
 			return gObj{}, false
 		}

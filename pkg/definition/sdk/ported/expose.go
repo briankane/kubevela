@@ -26,9 +26,7 @@ func Expose() ([]byte, error) {
 	_ = ctx
 	name := sdk.Hidden("name")
 	ip := sdk.Local("ip")
-	p_ := sdk.Local("p")
 	svc := sdk.Local("svc")
-	v := sdk.Local("v")
 	return sdk.TraitDefinition{
 		Name:          "expose",
 		Description:   "Expose port to enable web traffic for your component.",
@@ -70,36 +68,44 @@ func Expose() ([]byte, error) {
 						{sdk.If(sdk.P("matchLabels").IsSet()), sdk.Obj{
 							{"selector", sdk.P("matchLabels")},
 						}},
-						{sdk.Clauses(sdk.If(sdk.P("port").IsSet()), sdk.If(sdk.Not(sdk.P("ports").IsSet()))), sdk.Obj{
-							{"ports", sdk.Arr{
-								sdk.Each(sdk.For("p", sdk.P("port")), sdk.Obj{
-									{"name", sdk.Add("port-", sdk.Strconv.FormatInt(p_, 10))},
-									{"port", p_},
-									{"targetPort", p_},
-								}),
+						{sdk.If(sdk.P("port").IsSet()), sdk.Obj{
+							{sdk.If(sdk.Not(sdk.P("ports").IsSet())), sdk.Obj{
+								{"ports", sdk.Arr{
+									sdk.ListFor(sdk.P("port"), func(p_ sdk.Dyn) any {
+										return sdk.Obj{
+											{"name", sdk.Add("port-", sdk.Strconv.FormatInt(p_, 10))},
+											{"port", p_},
+											{"targetPort", p_},
+										}
+									}),
+								}},
 							}},
 						}},
 						{sdk.If(sdk.P("ports").IsSet()), sdk.Obj{
 							{"ports", sdk.Arr{
-								sdk.Each(sdk.For("v", sdk.P("ports")), sdk.Obj{
-									{"port", v.Get("port")},
-									{"targetPort", v.Get("port")},
-									{sdk.If(v.Get("name").IsSet()), sdk.Obj{
-										{"name", v.Get("name")},
-									}},
-									{sdk.If(sdk.Not(v.Get("name").IsSet())), sdk.Obj{
-										{name, sdk.Add("port-", sdk.Strconv.FormatInt(v.Get("port"), 10))},
-										{"name", sdk.StringType.Default(name)},
-										{sdk.If(sdk.Ne(v.Get("protocol"), "TCP")), sdk.Obj{
-											{"name", sdk.Add(sdk.Add(name, "-"), sdk.Strings.ToLower(v.Get("protocol")))},
+								sdk.ListFor(sdk.P("ports"), func(v sdk.Dyn) any {
+									return sdk.Obj{
+										{"port", v.Get("port")},
+										{"targetPort", v.Get("port")},
+										{sdk.If(v.Get("name").IsSet()), sdk.Obj{
+											{"name", v.Get("name")},
 										}},
-									}},
-									{sdk.Clauses(sdk.If(v.Get("nodePort").IsSet()), sdk.If(sdk.Eq(sdk.P("type"), "NodePort"))), sdk.Obj{
-										{"nodePort", v.Get("nodePort")},
-									}},
-									{sdk.If(v.Get("protocol").IsSet()), sdk.Obj{
-										{"protocol", v.Get("protocol")},
-									}},
+										{sdk.If(sdk.Not(v.Get("name").IsSet())), sdk.Obj{
+											{name, sdk.Add("port-", sdk.Strconv.FormatInt(v.Get("port"), 10))},
+											{"name", sdk.StringType.Default(name)},
+											{sdk.If(sdk.Ne(v.Get("protocol"), "TCP")), sdk.Obj{
+												{"name", sdk.Add(sdk.Add(name, "-"), sdk.Strings.ToLower(v.Get("protocol")))},
+											}},
+										}},
+										{sdk.If(v.Get("nodePort").IsSet()), sdk.Obj{
+											{sdk.If(sdk.Eq(sdk.P("type"), "NodePort")), sdk.Obj{
+												{"nodePort", v.Get("nodePort")},
+											}},
+										}},
+										{sdk.If(v.Get("protocol").IsSet()), sdk.Obj{
+											{"protocol", v.Get("protocol")},
+										}},
+									}
 								}),
 							}},
 						}},
@@ -112,7 +118,7 @@ func Expose() ([]byte, error) {
 			{sdk.Let("svc"), ctx.Get("outputs").Get("service")},
 			{sdk.Let("ip"), sdk.OrElse(sdk.Field(sdk.At(svc.Get("status").Get("loadBalancer").Get("ingress"), 0), "ip"), "")},
 			{"healthy", sdk.Or(sdk.Ne(svc.Get("spec").Get("type"), "LoadBalancer"), sdk.Ne(ip, ""))},
-			{"message", sdk.FirstOf(sdk.Each(sdk.If(sdk.Eq(svc.Get("spec").Get("type"), "ClusterIP")), sdk.Fmt("ClusterIP: %v", svc.Get("spec").Get("clusterIP"))), sdk.Each(sdk.If(sdk.And(sdk.Eq(svc.Get("spec").Get("type"), "LoadBalancer"), sdk.Ne(ip, ""))), sdk.Fmt("ExternalIP: %v", ip)), sdk.Each(sdk.If(sdk.Eq(svc.Get("spec").Get("type"), "LoadBalancer")), "ExternalIP: Pending"), "")},
+			{"message", sdk.FirstOf(sdk.OnlyIf(sdk.Eq(svc.Get("spec").Get("type"), "ClusterIP"), sdk.Fmt("ClusterIP: %v", svc.Get("spec").Get("clusterIP"))), sdk.OnlyIf(sdk.And(sdk.Eq(svc.Get("spec").Get("type"), "LoadBalancer"), sdk.Ne(ip, "")), sdk.Fmt("ExternalIP: %v", ip)), sdk.OnlyIf(sdk.Eq(svc.Get("spec").Get("type"), "LoadBalancer"), "ExternalIP: Pending"), "")},
 		},
 	}.Publish()
 }

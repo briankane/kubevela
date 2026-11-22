@@ -36,7 +36,7 @@ pub fn vela_env() -> String {
 			"output" => obj! {
 				"name" => one_of!(ctx().get("namespace")).default(at(labels.clone(), "namespace.oam.dev/env")),
 				"namespace" => ctx().get("namespace"),
-				"managed" => first_of!(each(If(at(labels.clone(), "namespace.oam.dev/env").is_set()), true), false),
+				"managed" => first_of!(only_if(at(labels.clone(), "namespace.oam.dev/env").is_set(), true), false),
 				"labels" => labels.clone(),
 				"annotations" => one_of!(obj! {}).default(ns.get("$returns").get("metadata").get("annotations")),
 			},

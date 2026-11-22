@@ -1,8 +1,7 @@
 """k8s-update-strategy, generated from its CUE by structured.GenerateSDK."""
-from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
-from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, def_,
-                                     each, embed, eq, int_type, local, ne, not_, one_of, optional, or_, param_of,
-                                     param_refs, patch_strategy, raw_param, string_type, usage)
+from vela_definitions.core import enum, string
+from vela_definitions.define import (Doc, If, Let, all_of, and_, context, decl, def_, embed, eq, int_type, local, ne,
+                                     one_of, optional, param_of, param_refs, patch_strategy, string_type, usage)
 from vela_definitions.roles import define_trait
 
 p = param_refs()

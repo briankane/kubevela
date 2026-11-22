@@ -28,20 +28,11 @@ func Helmchart() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
 	rendered := sdk.Hidden("rendered")
-	c := sdk.Local("c")
-	cond := sdk.Local("cond")
 	criteria := sdk.Local("criteria")
 	failed := sdk.Local("failed")
-	i := sdk.Local("i")
-	matching := sdk.Local("matching")
-	met := sdk.Local("met")
-	name := sdk.Local("name")
 	opts := sdk.Local("opts")
-	r := sdk.Local("r")
 	rel := sdk.Local("rel")
-	res := sdk.Local("res")
 	velaContext := sdk.Local("velaContext")
-	want := sdk.Local("want")
 	return sdk.ComponentDefinition{
 		Name:    "helmchart",
 		Imports: []string{"vela/helm"},
@@ -232,25 +223,41 @@ func Helmchart() ([]byte, error) {
 		},
 		// Every rendered resource is an output, keyed by its position.
 		Outputs: sdk.Obj{
-			{sdk.Clauses(sdk.If(rendered.Get("$returns").Get("resources").IsSet()), sdk.For("i, res", rendered.Get("$returns").Get("resources"))), sdk.Obj{
-				{sdk.Key(sdk.Fmt("helm-resource-%v", i)), sdk.Obj{
-					{"resource", res},
-				}},
-			}},
+			{sdk.Embed(), sdk.OnlyIf(rendered.Get("$returns").Get("resources").IsSet(), sdk.ObjForKV(rendered.Get("$returns").Get("resources"), func(i, res sdk.Dyn) any {
+				return sdk.Obj{
+					{sdk.Key(sdk.Fmt("helm-resource-%v", i)), sdk.Obj{
+						{"resource", res},
+					}},
+				}
+			}))},
 		},
 		// Healthy when every healthStatus criterion holds: the first output of the
 		// kind (and name, if given) carries the condition with the expected status.
 		Status: sdk.Obj{
 			{sdk.Let("criteria"), sdk.OrElse(sdk.P("healthStatus"), sdk.Arr{})},
 			{sdk.Let("failed"), sdk.Arr{
-				sdk.Each(sdk.Clauses(sdk.For("c", criteria), sdk.LetIn("name", sdk.OrElse(c.Get("resource").Get("name"), "")), sdk.LetIn("want", sdk.OrElse(c.Get("condition").Get("status"), "True")), sdk.LetIn("matching", sdk.Arr{
-					sdk.Each(sdk.Clauses(sdk.For("_, r", ctx.Get("outputs")), sdk.If(sdk.And(sdk.Eq(r.Get("kind"), c.Get("resource").Get("kind")), sdk.Or(sdk.Eq(name, ""), sdk.Eq(r.Get("metadata").Get("name"), name))))), r),
-				}), sdk.LetIn("met", sdk.FirstOf(sdk.Each(sdk.Clauses(sdk.If(sdk.Gt(sdk.Len(matching), 0)), sdk.If(sdk.Field(sdk.At(matching, 0), "status", "conditions").IsSet())), sdk.Gt(sdk.Len(sdk.Arr{
-					sdk.Each(sdk.Clauses(sdk.For("cond", sdk.Field(sdk.At(matching, 0), "status", "conditions")), sdk.If(sdk.And(sdk.Eq(cond.Get("type"), c.Get("condition").Get("type")), sdk.Eq(cond.Get("status"), want)))), cond),
-				}), 0)), false)), sdk.If(sdk.Not(met))), c),
+				sdk.ListFor(criteria, func(c sdk.Dyn) any {
+					return sdk.LetIn(sdk.OrElse(c.Get("resource").Get("name"), ""), func(name sdk.Dyn) any {
+						return sdk.LetIn(sdk.OrElse(c.Get("condition").Get("status"), "True"), func(want sdk.Dyn) any {
+							return sdk.LetIn(sdk.Arr{
+								sdk.ListForKV(ctx.Get("outputs"), func(_, r sdk.Dyn) any {
+									return sdk.OnlyIf(sdk.And(sdk.Eq(r.Get("kind"), c.Get("resource").Get("kind")), sdk.Or(sdk.Eq(name, ""), sdk.Eq(r.Get("metadata").Get("name"), name))), r)
+								}),
+							}, func(matching sdk.Dyn) any {
+								return sdk.LetIn(sdk.FirstOf(sdk.OnlyIf(sdk.Gt(sdk.Len(matching), 0), sdk.OnlyIf(sdk.Field(sdk.At(matching, 0), "status", "conditions").IsSet(), sdk.Gt(sdk.Len(sdk.Arr{
+									sdk.ListFor(sdk.Field(sdk.At(matching, 0), "status", "conditions"), func(cond sdk.Dyn) any {
+										return sdk.OnlyIf(sdk.And(sdk.Eq(cond.Get("type"), c.Get("condition").Get("type")), sdk.Eq(cond.Get("status"), want)), cond)
+									}),
+								}), 0))), false), func(met sdk.Dyn) any {
+									return sdk.OnlyIf(sdk.Not(met), c)
+								})
+							})
+						})
+					})
+				}),
 			}},
 			{"healthy", sdk.Eq(sdk.Len(failed), 0)},
-			{"message", sdk.FirstOf(sdk.Each(sdk.If(ctx.Get("status").Get("healthy")), "Deployed"), "Deploying")},
+			{"message", sdk.FirstOf(sdk.OnlyIf(ctx.Get("status").Get("healthy"), "Deployed"), "Deploying")},
 		},
 	}.Publish()
 }

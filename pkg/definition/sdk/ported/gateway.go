@@ -32,23 +32,17 @@ func Gateway() ([]byte, error) {
 	port := sdk.Definition("port")
 	service := sdk.Definition("service")
 	hosts := sdk.Local("hosts")
-	i := sdk.Local("i")
-	ig := sdk.Local("ig")
 	ingressName := sdk.Local("ingressName")
 	ingresses := sdk.Local("ingresses")
-	k := sdk.Local("k")
-	lb := sdk.Local("lb")
 	lbs := sdk.Local("lbs")
-	r := sdk.Local("r")
 	serviceName := sdk.Local("serviceName")
 	suffix := sdk.Local("suffix")
-	v := sdk.Local("v")
 	return sdk.TraitDefinition{
 		Name: "gateway",
 		Helpers: sdk.Obj{
 			// Clusters before 1.19 serve only the beta Ingress API.
 			{legacy, sdk.Lt(ctx.Get("clusterVersion").Get("minor"), 19)},
-			{ingressAPIVersion, sdk.FirstOf(sdk.Each(sdk.If(legacy), "networking.k8s.io/v1beta1"), "networking.k8s.io/v1")},
+			{ingressAPIVersion, sdk.FirstOf(sdk.OnlyIf(legacy, "networking.k8s.io/v1beta1"), "networking.k8s.io/v1")},
 			// The backend an Ingress path routes to, in the shape its API version takes.
 			{backend, sdk.Obj{
 				{service, sdk.StringType},
@@ -78,7 +72,7 @@ func Gateway() ([]byte, error) {
 		},
 		More: sdk.Obj{
 			// a name suffixes every object, so several gateways can sit on one component
-			{sdk.Let("suffix"), sdk.FirstOf(sdk.Each(sdk.If(sdk.P("name").IsSet()), sdk.Add("-", sdk.P("name"))), "")},
+			{sdk.Let("suffix"), sdk.FirstOf(sdk.OnlyIf(sdk.P("name").IsSet(), sdk.Add("-", sdk.P("name"))), "")},
 			{sdk.Let("serviceName"), sdk.OneOf(sdk.Add(ctx.Get("name"), suffix)).Default(sdk.P("existingServiceName"))},
 			{sdk.Let("ingressName"), sdk.Add(ctx.Get("name"), suffix)},
 		},
@@ -113,10 +107,12 @@ func Gateway() ([]byte, error) {
 							{sdk.LabelAppComponent, ctx.Get("name")},
 						}},
 						{"ports", sdk.Arr{
-							sdk.Each(sdk.For("_, v", sdk.P("http")), sdk.Obj{
-								{"name", sdk.Add("port-", sdk.Strconv.FormatInt(v, 10))},
-								{"port", v},
-								{"targetPort", v},
+							sdk.ListForKV(sdk.P("http"), func(_, v sdk.Dyn) any {
+								return sdk.Obj{
+									{"name", sdk.Add("port-", sdk.Strconv.FormatInt(v, 10))},
+									{"port", v},
+									{"targetPort", v},
+								}
 							}),
 						}},
 					}},
@@ -135,14 +131,18 @@ func Gateway() ([]byte, error) {
 							{sdk.If(sdk.P("gatewayHost").IsSet()), sdk.Obj{
 								{"ingress.controller/host", sdk.P("gatewayHost")},
 							}},
-							{sdk.Clauses(sdk.If(sdk.P("annotations").IsSet()), sdk.For("k, v", sdk.P("annotations"))), sdk.Obj{
-								{sdk.Key(sdk.Fmt("%v", k)), sdk.Fmt("%v", v)},
-							}},
+							{sdk.Embed(), sdk.OnlyIf(sdk.P("annotations").IsSet(), sdk.ObjForKV(sdk.P("annotations"), func(k, v sdk.Dyn) any {
+								return sdk.Obj{
+									{sdk.Key(sdk.Fmt("%v", k)), sdk.Fmt("%v", v)},
+								}
+							}))},
 						}},
 						{"labels", sdk.Obj{
-							{sdk.Clauses(sdk.If(sdk.P("labels").IsSet()), sdk.For("k, v", sdk.P("labels"))), sdk.Obj{
-								{sdk.Key(sdk.Fmt("%v", k)), sdk.Fmt("%v", v)},
-							}},
+							{sdk.Embed(), sdk.OnlyIf(sdk.P("labels").IsSet(), sdk.ObjForKV(sdk.P("labels"), func(k, v sdk.Dyn) any {
+								return sdk.Obj{
+									{sdk.Key(sdk.Fmt("%v", k)), sdk.Fmt("%v", v)},
+								}
+							}))},
 						}},
 					}},
 					{"spec", sdk.Obj{
@@ -166,13 +166,15 @@ func Gateway() ([]byte, error) {
 								}},
 								{"http", sdk.Obj{
 									{"paths", sdk.Arr{
-										sdk.Each(sdk.For("k, v", sdk.P("http")), sdk.Obj{
-											{"path", k},
-											{"pathType", sdk.P("pathType")},
-											{"backend", sdk.All(backend, sdk.Obj{
-												{service, serviceName},
-												{port, v},
-											})},
+										sdk.ListForKV(sdk.P("http"), func(k, v sdk.Dyn) any {
+											return sdk.Obj{
+												{"path", k},
+												{"pathType", sdk.P("pathType")},
+												{"backend", sdk.All(backend, sdk.Obj{
+													{service, serviceName},
+													{port, v},
+												})},
+											}
 										}),
 									}},
 								}},
@@ -184,16 +186,26 @@ func Gateway() ([]byte, error) {
 		},
 		Status: sdk.Obj{
 			{sdk.Let("ingresses"), sdk.Arr{
-				sdk.Each(sdk.Clauses(sdk.For("i", ctx.Get("outputs")), sdk.If(sdk.Eq(i.Get("kind"), "Ingress")), sdk.If(sdk.Eq(i.Get("metadata").Get("name"), ingressName))), i),
+				sdk.ListFor(ctx.Get("outputs"), func(i sdk.Dyn) any {
+					return sdk.OnlyIf(sdk.Eq(i.Get("kind"), "Ingress"), sdk.OnlyIf(sdk.Eq(i.Get("metadata").Get("name"), ingressName), i))
+				}),
 			}},
 			{sdk.Let("lbs"), sdk.Arr{
-				sdk.Each(sdk.Clauses(sdk.For("ig", ingresses), sdk.If(ig.Get("status").Get("loadBalancer").Get("ingress").IsSet()), sdk.For("lb", ig.Get("status").Get("loadBalancer").Get("ingress"))), lb),
+				sdk.ListFor(ingresses, func(ig sdk.Dyn) any {
+					return sdk.OnlyIf(ig.Get("status").Get("loadBalancer").Get("ingress").IsSet(), sdk.ThenFor(ig.Get("status").Get("loadBalancer").Get("ingress"), func(lb sdk.Dyn) any {
+						return lb
+					}))
+				}),
 			}},
 			{sdk.Let("hosts"), sdk.Arr{
-				sdk.Each(sdk.Clauses(sdk.For("ig", ingresses), sdk.If(ig.Get("spec").Get("rules").IsSet()), sdk.For("r", ig.Get("spec").Get("rules")), sdk.If(r.Get("host").IsSet())), r.Get("host")),
+				sdk.ListFor(ingresses, func(ig sdk.Dyn) any {
+					return sdk.OnlyIf(ig.Get("spec").Get("rules").IsSet(), sdk.ThenFor(ig.Get("spec").Get("rules"), func(r sdk.Dyn) any {
+						return sdk.OnlyIf(r.Get("host").IsSet(), r.Get("host"))
+					}))
+				}),
 			}},
 			{"healthy", sdk.Gt(sdk.Len(ingresses), 0)},
-			{"message", sdk.FirstOf(sdk.Each(sdk.If(sdk.Eq(sdk.Len(lbs), 0)), sdk.Add(sdk.Add("No loadBalancer found, visiting by using 'vela port-forward ", ctx.Get("appName")), "'\n")), sdk.Each(sdk.Clauses(sdk.If(sdk.Field(sdk.At(lbs, 0), "ip").IsSet()), sdk.If(sdk.Gt(sdk.Len(hosts), 0))), sdk.Fmt("Visiting URL: %v, IP: %v\n", sdk.At(hosts, 0), sdk.Field(sdk.At(lbs, 0), "ip"))), sdk.Each(sdk.If(sdk.Field(sdk.At(lbs, 0), "ip").IsSet()), sdk.Fmt("Host not specified, visit the cluster or load balancer in front of the cluster, IP: %v\n", sdk.Field(sdk.At(lbs, 0), "ip"))), sdk.Each(sdk.If(sdk.Gt(sdk.Len(hosts), 0)), sdk.Fmt("Visiting URL: %v\n", sdk.At(hosts, 0))), "Host not specified, visit the cluster or load balancer in front of the cluster\n")},
+			{"message", sdk.FirstOf(sdk.OnlyIf(sdk.Eq(sdk.Len(lbs), 0), sdk.Add(sdk.Add("No loadBalancer found, visiting by using 'vela port-forward ", ctx.Get("appName")), "'\n")), sdk.OnlyIf(sdk.Field(sdk.At(lbs, 0), "ip").IsSet(), sdk.OnlyIf(sdk.Gt(sdk.Len(hosts), 0), sdk.Fmt("Visiting URL: %v, IP: %v\n", sdk.At(hosts, 0), sdk.Field(sdk.At(lbs, 0), "ip")))), sdk.OnlyIf(sdk.Field(sdk.At(lbs, 0), "ip").IsSet(), sdk.Fmt("Host not specified, visit the cluster or load balancer in front of the cluster, IP: %v\n", sdk.Field(sdk.At(lbs, 0), "ip"))), sdk.OnlyIf(sdk.Gt(sdk.Len(hosts), 0), sdk.Fmt("Visiting URL: %v\n", sdk.At(hosts, 0))), "Host not specified, visit the cluster or load balancer in front of the cluster\n")},
 		},
 	}.Publish()
 }

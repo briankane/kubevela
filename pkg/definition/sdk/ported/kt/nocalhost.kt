@@ -6,7 +6,6 @@ import io.kubevela.definitions.*
 private val devImages = def("DevImages")
 private val devImage = local("devImage")
 private val servicePort = local("servicePort")
-private val v_ = local("v")
 
 /** nocalhost publishes nocalhost. */
 fun nocalhost(): String = defineTrait(
@@ -146,10 +145,10 @@ fun nocalhost(): String = defineTrait(
 								),
 								If(p("persistentVolumeDirs").isSet()) to obj(
 									"persistentVolumeDirs" to arr(
-										each(For("v", p("persistentVolumeDirs")), obj(
-											"path" to v_["path"],
-											"capacity" to v_["capacity"],
-										)),
+										listFor(p("persistentVolumeDirs"), { v_ -> obj(
+												"path" to v_["path"],
+												"capacity" to v_["capacity"],
+											) }),
 									),
 								),
 								"command" to obj(
@@ -167,10 +166,10 @@ fun nocalhost(): String = defineTrait(
 								),
 								If(p("env").isSet()) to obj(
 									"env" to arr(
-										each(For("v", p("env")), obj(
-											"name" to v_["name"],
-											"value" to v_["value"],
-										)),
+										listFor(p("env"), { v_ -> obj(
+												"name" to v_["name"],
+												"value" to v_["value"],
+											) }),
 									),
 								),
 								"portForward" to oneOf(arr(

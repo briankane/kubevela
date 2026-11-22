@@ -27,11 +27,7 @@ func DeployComponents() ([]byte, error) {
 	deliveryStep := sdk.Local("DeliveryStep")
 	loadedNames := sdk.Hidden("loadedNames")
 	missingComponents := sdk.Hidden("missingComponents")
-	comp := sdk.Local("comp")
 	components := sdk.Local("components")
-	entry := sdk.Local("entry")
-	name := sdk.Local("name")
-	p_ := sdk.Local("p")
 	placements := sdk.Local("placements")
 	return sdk.WorkflowStepDefinition{
 		Name:    "deploy-components",
@@ -57,10 +53,14 @@ func DeployComponents() ([]byte, error) {
 			{"components", sdk.OamLoadComponets},
 			// Iterating (not an indexed lookup) avoids evaluating before "components" resolves.
 			{loadedNames, sdk.Arr{
-				sdk.Each(sdk.For("name, _", components.Get("$returns").Get("value")), name),
+				sdk.ListForKV(components.Get("$returns").Get("value"), func(name, _ sdk.Dyn) any {
+					return name
+				}),
 			}},
 			{missingComponents, sdk.Arr{
-				sdk.Each(sdk.Clauses(sdk.For("entry", sdk.P("components")), sdk.If(sdk.Not(sdk.Lists.Contains(loadedNames, entry.Get("name"))))), entry.Get("name")),
+				sdk.ListFor(sdk.P("components"), func(entry sdk.Dyn) any {
+					return sdk.OnlyIf(sdk.Not(sdk.Lists.Contains(loadedNames, entry.Get("name"))), entry.Get("name"))
+				}),
 			}},
 			{sdk.If(sdk.Gt(sdk.Len(missingComponents), 0)), sdk.Obj{
 				{"validateComponents", sdk.Call(sdk.BuiltinFail, sdk.BuiltinFailParams{
@@ -69,24 +69,30 @@ func DeployComponents() ([]byte, error) {
 			}},
 			{sdk.If(sdk.Eq(sdk.Len(missingComponents), 0)), sdk.Obj{
 				{"deploy", sdk.Obj{
-					{sdk.For("name, comp", components.Get("$returns").Get("value")), sdk.Obj{
-						{sdk.Clauses(sdk.For("entry", sdk.P("components")), sdk.If(sdk.Eq(entry.Get("name"), name))), sdk.Obj{
-							{sdk.Key(sdk.Fmt("%v", name)), sdk.Obj{
-								{"placements", sdk.Call(sdk.MulticlusterGetPlacementsFromTopologyPolicies, sdk.MulticlusterGetPlacementsFromTopologyPoliciesParams{
-									Policies: sdk.As[[]string](entry.Get("policies")),
-								})},
-								{"apply", sdk.Obj{
-									{sdk.For("p", placements.Get("$returns").Get("placements")), sdk.Obj{
-										{sdk.Key(sdk.Fmt("%v-%v", p_.Get("cluster"), p_.Get("namespace"))), sdk.Call(sdk.OamApplyComponent, sdk.OamApplyComponentParams{
-											Value:     sdk.As[map[string]any](comp),
-											Cluster:   sdk.As[string](p_.Get("cluster")),
-											Namespace: sdk.As[string](p_.Get("namespace")),
+					{sdk.Embed(), sdk.ObjForKV(components.Get("$returns").Get("value"), func(name, comp sdk.Dyn) any {
+						return sdk.Obj{
+							{sdk.Embed(), sdk.ObjFor(sdk.P("components"), func(entry sdk.Dyn) any {
+								return sdk.OnlyIf(sdk.Eq(entry.Get("name"), name), sdk.Obj{
+									{sdk.Key(sdk.Fmt("%v", name)), sdk.Obj{
+										{"placements", sdk.Call(sdk.MulticlusterGetPlacementsFromTopologyPolicies, sdk.MulticlusterGetPlacementsFromTopologyPoliciesParams{
+											Policies: sdk.As[[]string](entry.Get("policies")),
 										})},
+										{"apply", sdk.Obj{
+											{sdk.Embed(), sdk.ObjFor(placements.Get("$returns").Get("placements"), func(p_ sdk.Dyn) any {
+												return sdk.Obj{
+													{sdk.Key(sdk.Fmt("%v-%v", p_.Get("cluster"), p_.Get("namespace"))), sdk.Call(sdk.OamApplyComponent, sdk.OamApplyComponentParams{
+														Value:     sdk.As[map[string]any](comp),
+														Cluster:   sdk.As[string](p_.Get("cluster")),
+														Namespace: sdk.As[string](p_.Get("namespace")),
+													})},
+												}
+											})},
+										}},
 									}},
-								}},
-							}},
-						}},
-					}},
+								})
+							})},
+						}
+					})},
 				}},
 			}},
 		},

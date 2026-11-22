@@ -1,9 +1,9 @@
 """gateway, generated from its CUE by structured.GenerateSDK."""
-from vela_definitions.core import boolean, cue_type, enum, fmt, integer, list_of, number, string
-from vela_definitions.define import (Clause, Doc, For, If, LABEL_APP_COMPONENT, Let, NULL, add, all_of, and_, at, call,
-                                     clauses, context, cue, decl, def_, each, eq, field, first_of, gt, int_type, key,
-                                     len_, local, lt, map_type, ne, not_, one_of, or_, param_of, param_refs,
-                                     parameter_schema, raw_param, string_type)
+from vela_definitions.core import boolean, enum, fmt, string
+from vela_definitions.define import (If, LABEL_APP_COMPONENT, Let, add, all_of, at, context, decl, def_, embed, eq,
+                                     field, first_of, gt, int_type, key, len_, list_for, list_for_kv, local, lt,
+                                     map_type, not_, obj_for_kv, one_of, only_if, param_of, param_refs,
+                                     parameter_schema, string_type, then_for)
 from vela_definitions.roles import define_trait
 from vela_definitions.kinds import service
 from vela_definitions.stdlib import strconv
@@ -18,24 +18,18 @@ legacy = def_("Legacy")
 port = def_("port")
 service_ = def_("service")
 hosts = local("hosts")
-i = local("i")
-ig = local("ig")
 ingressName = local("ingressName")
 ingresses = local("ingresses")
-k = local("k")
-lb = local("lb")
 lbs = local("lbs")
-r = local("r")
 serviceName = local("serviceName")
 suffix = local("suffix")
-v = local("v")
 
 print(define_trait(
 	"gateway",
 	helpers={
 		# Clusters before 1.19 serve only the beta Ingress API.
 		legacy: lt(ctx.clusterVersion.minor, 19),
-		ingressAPIVersion: first_of(each(If(legacy), "networking.k8s.io/v1beta1"), "networking.k8s.io/v1"),
+		ingressAPIVersion: first_of(only_if(legacy, "networking.k8s.io/v1beta1"), "networking.k8s.io/v1"),
 		# The backend an Ingress path routes to, in the shape its API version takes.
 		backend: {
 			service_: string_type,
@@ -65,7 +59,7 @@ print(define_trait(
 	},
 	more={
 		# a name suffixes every object, so several gateways can sit on one component
-		Let("suffix"): first_of(each(If(p.name.is_set()), add("-", p.name)), ""),
+		Let("suffix"): first_of(only_if(p.name.is_set(), add("-", p.name)), ""),
 		Let("serviceName"): one_of(add(ctx.name, suffix)).default(p.existingServiceName),
 		Let("ingressName"): add(ctx.name, suffix),
 	},
@@ -100,11 +94,11 @@ print(define_trait(
 						LABEL_APP_COMPONENT: ctx.name,
 					},
 					"ports": [
-						each(For("_, v", p.http), {
-							"name": add("port-", strconv.format_int(v, 10)),
-							"port": v,
-							"targetPort": v,
-						}),
+						list_for_kv(p.http, lambda _, v: {
+								"name": add("port-", strconv.format_int(v, 10)),
+								"port": v,
+								"targetPort": v,
+							}),
 					],
 				},
 			}),
@@ -122,14 +116,14 @@ print(define_trait(
 						If(p.gatewayHost.is_set()): {
 							"ingress.controller/host": p.gatewayHost,
 						},
-						clauses(If(p.annotations.is_set()), For("k, v", p.annotations)): {
-							key(fmt("{}", k)): fmt("{}", v),
-						},
+						embed(): only_if(p.annotations.is_set(), obj_for_kv(p.annotations, lambda k, v: {
+								key(fmt("{}", k)): fmt("{}", v),
+							})),
 					},
 					"labels": {
-						clauses(If(p.labels.is_set()), For("k, v", p.labels)): {
-							key(fmt("{}", k)): fmt("{}", v),
-						},
+						embed(): only_if(p.labels.is_set(), obj_for_kv(p.labels, lambda k, v: {
+								key(fmt("{}", k)): fmt("{}", v),
+							})),
 					},
 				},
 				"spec": {
@@ -153,14 +147,14 @@ print(define_trait(
 							},
 							"http": {
 								"paths": [
-									each(For("k, v", p.http), {
-										"path": k,
-										"pathType": p.pathType,
-										"backend": all_of(backend, {
-											service_: serviceName,
-											port: v,
+									list_for_kv(p.http, lambda k, v: {
+											"path": k,
+											"pathType": p.pathType,
+											"backend": all_of(backend, {
+												service_: serviceName,
+												port: v,
+											}),
 										}),
-									}),
 								],
 							},
 						},
@@ -171,15 +165,15 @@ print(define_trait(
 	},
 	status={
 		Let("ingresses"): [
-			each(clauses(For("i", ctx.outputs), If(eq(i.kind, "Ingress")), If(eq(i.metadata.name, ingressName))), i),
+			list_for(ctx.outputs, lambda i: only_if(eq(i.kind, "Ingress"), only_if(eq(i.metadata.name, ingressName), i))),
 		],
 		Let("lbs"): [
-			each(clauses(For("ig", ingresses), If(ig.status.loadBalancer.ingress.is_set()), For("lb", ig.status.loadBalancer.ingress)), lb),
+			list_for(ingresses, lambda ig: only_if(ig.status.loadBalancer.ingress.is_set(), then_for(ig.status.loadBalancer.ingress, lambda lb: lb))),
 		],
 		Let("hosts"): [
-			each(clauses(For("ig", ingresses), If(ig.spec.rules.is_set()), For("r", ig.spec.rules), If(r.host.is_set())), r.host),
+			list_for(ingresses, lambda ig: only_if(ig.spec.rules.is_set(), then_for(ig.spec.rules, lambda r: only_if(r.host.is_set(), r.host)))),
 		],
 		"healthy": gt(len_(ingresses), 0),
-		"message": first_of(each(If(eq(len_(lbs), 0)), add(add("No loadBalancer found, visiting by using 'vela port-forward ", ctx.appName), "'\n")), each(clauses(If(field(at(lbs, 0), "ip").is_set()), If(gt(len_(hosts), 0))), fmt("Visiting URL: {}, IP: {}\n", at(hosts, 0), field(at(lbs, 0), "ip"))), each(If(field(at(lbs, 0), "ip").is_set()), fmt("Host not specified, visit the cluster or load balancer in front of the cluster, IP: {}\n", field(at(lbs, 0), "ip"))), each(If(gt(len_(hosts), 0)), fmt("Visiting URL: {}\n", at(hosts, 0))), "Host not specified, visit the cluster or load balancer in front of the cluster\n"),
+		"message": first_of(only_if(eq(len_(lbs), 0), add(add("No loadBalancer found, visiting by using 'vela port-forward ", ctx.appName), "'\n")), only_if(field(at(lbs, 0), "ip").is_set(), only_if(gt(len_(hosts), 0), fmt("Visiting URL: {}, IP: {}\n", at(hosts, 0), field(at(lbs, 0), "ip")))), only_if(field(at(lbs, 0), "ip").is_set(), fmt("Host not specified, visit the cluster or load balancer in front of the cluster, IP: {}\n", field(at(lbs, 0), "ip"))), only_if(gt(len_(hosts), 0), fmt("Visiting URL: {}\n", at(hosts, 0))), "Host not specified, visit the cluster or load balancer in front of the cluster\n"),
 	},
 ))

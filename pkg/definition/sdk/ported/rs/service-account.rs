@@ -15,7 +15,6 @@ pub fn service_account() -> String {
 	let clusterName = local("clusterName");
 	let granted = local("granted");
 	let namespaced = local("namespaced");
-	let p_ = local("p");
 	TraitDefinition {
 		name: "service-account",
 		helpers: Some(obj! {
@@ -45,21 +44,21 @@ pub fn service_account() -> String {
 					"name" => name.clone(),
 				},
 				"rules" => arr![
-					each(For("p", privileges_.clone()), obj! {
-						"verbs" => p_.get("verbs"),
-						If(p_.get("apiGroups").is_set()) => obj! {
-							"apiGroups" => p_.get("apiGroups"),
-						},
-						If(p_.get("resources").is_set()) => obj! {
-							"resources" => p_.get("resources"),
-						},
-						If(p_.get("resourceNames").is_set()) => obj! {
-							"resourceNames" => p_.get("resourceNames"),
-						},
-						If(p_.get("nonResourceURLs").is_set()) => obj! {
-							"nonResourceURLs" => p_.get("nonResourceURLs"),
-						},
-					}),
+					list_for(privileges_.clone(), |p_| obj! {
+							"verbs" => p_.get("verbs"),
+							If(p_.get("apiGroups").is_set()) => obj! {
+								"apiGroups" => p_.get("apiGroups"),
+							},
+							If(p_.get("resources").is_set()) => obj! {
+								"resources" => p_.get("resources"),
+							},
+							If(p_.get("resourceNames").is_set()) => obj! {
+								"resourceNames" => p_.get("resourceNames"),
+							},
+							If(p_.get("nonResourceURLs").is_set()) => obj! {
+								"nonResourceURLs" => p_.get("nonResourceURLs"),
+							},
+						}),
 				],
 			},
 			// A RoleBinding or ClusterRoleBinding of the role of the same name to the ServiceAccount.
@@ -94,10 +93,10 @@ pub fn service_account() -> String {
 			Let("clusterName") => fmt!("{}:{}", ctx().get("namespace"), account_.clone()),
 			Let("granted") => one_of!(arr![]).default(p("privileges")),
 			Let("cluster") => arr![
-				each(clauses!(For("p", granted.clone()), If(eq(p_.get("scope"), "cluster"))), p_.clone()),
+				list_for(granted.clone(), |p_| only_if(eq(p_.get("scope"), "cluster"), p_.clone())),
 			],
 			Let("namespaced") => arr![
-				each(clauses!(For("p", granted.clone()), If(eq(p_.get("scope"), "namespace"))), p_.clone()),
+				list_for(granted.clone(), |p_| only_if(eq(p_.get("scope"), "namespace"), p_.clone())),
 			],
 		},
 		description: "Specify serviceAccount for your workload which follows the pod spec in path 'spec.template'.".into(),

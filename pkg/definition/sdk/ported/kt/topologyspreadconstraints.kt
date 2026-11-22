@@ -5,8 +5,6 @@ import io.kubevela.definitions.*
 
 private val labelSelector = def("LabelSelector")
 private val podTrait = local("PodTrait")
-private val k = local("k")
-private val v_ = local("v")
 
 /** topologyspreadconstraints publishes topologyspreadconstraints. */
 fun topologyspreadconstraints(): String = defineTrait(
@@ -59,20 +57,20 @@ fun topologyspreadconstraints(): String = defineTrait(
 			"template" to obj(
 				"spec" to obj(
 					"topologySpreadConstraints" to arr(
-						each(For("v", p("constraints")), obj(
-							"maxSkew" to v_["maxSkew"],
-							"topologyKey" to v_["topologyKey"],
-							"whenUnsatisfiable" to v_["whenUnsatisfiable"],
-							"labelSelector" to v_["labelSelector"],
-							clauses(For("k", arr(
-								"nodeAffinityPolicy",
-								"nodeTaintsPolicy",
-								"minDomains",
-								"matchLabelKeys",
-							)), If(at(v_, k).isSet())) to obj(
-								key(k) to at(v_, k),
-							),
-						)),
+						listFor(p("constraints"), { v_ -> obj(
+								"maxSkew" to v_["maxSkew"],
+								"topologyKey" to v_["topologyKey"],
+								"whenUnsatisfiable" to v_["whenUnsatisfiable"],
+								"labelSelector" to v_["labelSelector"],
+								embed() to objFor(arr(
+									"nodeAffinityPolicy",
+									"nodeTaintsPolicy",
+									"minDomains",
+									"matchLabelKeys",
+								), { k -> onlyIf(at(v_, k).isSet(), obj(
+										key(k) to at(v_, k),
+									)) }),
+							) }),
 					),
 				),
 			),

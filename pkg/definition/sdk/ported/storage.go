@@ -32,19 +32,14 @@ func Storage() ([]byte, error) {
 	podTrait := sdk.Local("PodTrait")
 	configMaps := sdk.Local("configMaps")
 	devices := sdk.Local("devices")
-	e := sdk.Local("e")
 	emptyDirs := sdk.Local("emptyDirs")
 	envKeys := sdk.Local("envKeys")
 	hostPaths := sdk.Local("hostPaths")
-	i := sdk.Local("i")
-	k := sdk.Local("k")
 	mountOf := sdk.Local("mountOf")
 	mounts := sdk.Local("mounts")
 	pvcs := sdk.Local("pvcs")
 	secrets := sdk.Local("secrets")
-	v_ := sdk.Local("v")
 	vols := sdk.Local("vols")
-	w := sdk.Local("w")
 	return sdk.TraitDefinition{
 		Name: "storage",
 		Helpers: sdk.Obj{
@@ -82,52 +77,62 @@ func Storage() ([]byte, error) {
 			{sdk.Let("hostPaths"), sdk.OrElse(sdk.P("hostPath"), sdk.Arr{})},
 			{sdk.Let("vols"), sdk.Lists.Concat(sdk.Arr{
 				sdk.Arr{
-					sdk.Each(sdk.For("v", pvcs), sdk.Obj{
-						{"name", sdk.Add("pvc-", v_.Get("name"))},
-						{"persistentVolumeClaim", sdk.Obj{
-							{"claimName", v_.Get("name")},
-						}},
-					}),
-				},
-				sdk.Arr{
-					sdk.Each(sdk.Clauses(sdk.For("v", configMaps), sdk.If(v_.Get("mountPath").IsSet())), sdk.Obj{
-						{"name", sdk.Add("configmap-", v_.Get("name"))},
-						{"configMap", sdk.Obj{
-							{"defaultMode", v_.Get("defaultMode")},
-							{"name", v_.Get("name")},
-							{sdk.If(v_.Get("items").IsSet()), sdk.Obj{
-								{"items", v_.Get("items")},
+					sdk.ListFor(pvcs, func(v_ sdk.Dyn) any {
+						return sdk.Obj{
+							{"name", sdk.Add("pvc-", v_.Get("name"))},
+							{"persistentVolumeClaim", sdk.Obj{
+								{"claimName", v_.Get("name")},
 							}},
-						}},
+						}
 					}),
 				},
 				sdk.Arr{
-					sdk.Each(sdk.Clauses(sdk.For("v", secrets), sdk.If(v_.Get("mountPath").IsSet())), sdk.Obj{
-						{"name", sdk.Add("secret-", v_.Get("name"))},
-						{"secret", sdk.Obj{
-							{"defaultMode", v_.Get("defaultMode")},
-							{"secretName", v_.Get("name")},
-							{sdk.If(v_.Get("items").IsSet()), sdk.Obj{
-								{"items", v_.Get("items")},
+					sdk.ListFor(configMaps, func(v_ sdk.Dyn) any {
+						return sdk.OnlyIf(v_.Get("mountPath").IsSet(), sdk.Obj{
+							{"name", sdk.Add("configmap-", v_.Get("name"))},
+							{"configMap", sdk.Obj{
+								{"defaultMode", v_.Get("defaultMode")},
+								{"name", v_.Get("name")},
+								{sdk.If(v_.Get("items").IsSet()), sdk.Obj{
+									{"items", v_.Get("items")},
+								}},
 							}},
-						}},
+						})
 					}),
 				},
 				sdk.Arr{
-					sdk.Each(sdk.For("v", emptyDirs), sdk.Obj{
-						{"name", sdk.Add("emptydir-", v_.Get("name"))},
-						{"emptyDir", sdk.Obj{
-							{"medium", v_.Get("medium")},
-						}},
+					sdk.ListFor(secrets, func(v_ sdk.Dyn) any {
+						return sdk.OnlyIf(v_.Get("mountPath").IsSet(), sdk.Obj{
+							{"name", sdk.Add("secret-", v_.Get("name"))},
+							{"secret", sdk.Obj{
+								{"defaultMode", v_.Get("defaultMode")},
+								{"secretName", v_.Get("name")},
+								{sdk.If(v_.Get("items").IsSet()), sdk.Obj{
+									{"items", v_.Get("items")},
+								}},
+							}},
+						})
 					}),
 				},
 				sdk.Arr{
-					sdk.Each(sdk.For("v", hostPaths), sdk.Obj{
-						{"name", sdk.Add("hostpath-", v_.Get("name"))},
-						{"hostPath", sdk.Obj{
-							{"path", v_.Get("path")},
-							{"type", v_.Get("type")},
-						}},
+					sdk.ListFor(emptyDirs, func(v_ sdk.Dyn) any {
+						return sdk.Obj{
+							{"name", sdk.Add("emptydir-", v_.Get("name"))},
+							{"emptyDir", sdk.Obj{
+								{"medium", v_.Get("medium")},
+							}},
+						}
+					}),
+				},
+				sdk.Arr{
+					sdk.ListFor(hostPaths, func(v_ sdk.Dyn) any {
+						return sdk.Obj{
+							{"name", sdk.Add("hostpath-", v_.Get("name"))},
+							{"hostPath", sdk.Obj{
+								{"path", v_.Get("path")},
+								{"type", v_.Get("type")},
+							}},
+						}
 					}),
 				},
 			})},
@@ -140,84 +145,110 @@ func Storage() ([]byte, error) {
 				{sdk.If(v.Get("subPath").IsSet()), sdk.Obj{
 					{"subPath", v.Get("subPath")},
 				}},
-				{sdk.Clauses(sdk.If(v.Get("readOnly").IsSet()), sdk.If(v.Get("readOnly"))), sdk.Obj{
-					{"readOnly", true},
+				{sdk.If(v.Get("readOnly").IsSet()), sdk.Obj{
+					{sdk.If(v.Get("readOnly")), sdk.Obj{
+						{"readOnly", true},
+					}},
 				}},
 			}},
 			{sdk.Let("mounts"), sdk.Lists.Concat(sdk.Arr{
 				sdk.Arr{
-					sdk.Each(sdk.Clauses(sdk.For("v", pvcs), sdk.If(sdk.Eq(v_.Get("volumeMode"), "Filesystem"))), sdk.All(mountOf, sdk.Obj{
-						{prefix, "pvc-"},
-						{v, v_},
-					})),
+					sdk.ListFor(pvcs, func(v_ sdk.Dyn) any {
+						return sdk.OnlyIf(sdk.Eq(v_.Get("volumeMode"), "Filesystem"), sdk.All(mountOf, sdk.Obj{
+							{prefix, "pvc-"},
+							{v, v_},
+						}))
+					}),
 				},
 				sdk.Arr{
-					sdk.Each(sdk.Clauses(sdk.For("v", configMaps), sdk.If(v_.Get("mountPath").IsSet())), sdk.All(mountOf, sdk.Obj{
-						{prefix, "configmap-"},
-						{v, v_},
-					})),
+					sdk.ListFor(configMaps, func(v_ sdk.Dyn) any {
+						return sdk.OnlyIf(v_.Get("mountPath").IsSet(), sdk.All(mountOf, sdk.Obj{
+							{prefix, "configmap-"},
+							{v, v_},
+						}))
+					}),
 				},
 				sdk.Arr{
-					sdk.Each(sdk.Clauses(sdk.For("v", secrets), sdk.If(v_.Get("mountPath").IsSet())), sdk.All(mountOf, sdk.Obj{
-						{prefix, "secret-"},
-						{v, v_},
-					})),
+					sdk.ListFor(secrets, func(v_ sdk.Dyn) any {
+						return sdk.OnlyIf(v_.Get("mountPath").IsSet(), sdk.All(mountOf, sdk.Obj{
+							{prefix, "secret-"},
+							{v, v_},
+						}))
+					}),
 				},
 				sdk.Arr{
-					sdk.Each(sdk.For("v", emptyDirs), sdk.All(mountOf, sdk.Obj{
-						{prefix, "emptydir-"},
-						{v, v_},
-					})),
+					sdk.ListFor(emptyDirs, func(v_ sdk.Dyn) any {
+						return sdk.All(mountOf, sdk.Obj{
+							{prefix, "emptydir-"},
+							{v, v_},
+						})
+					}),
 				},
 				sdk.Arr{
-					sdk.Each(sdk.For("v", hostPaths), sdk.Obj{
-						{"name", sdk.Add("hostpath-", v_.Get("name"))},
-						{"mountPath", v_.Get("mountPath")},
+					sdk.ListFor(hostPaths, func(v_ sdk.Dyn) any {
+						return sdk.Obj{
+							{"name", sdk.Add("hostpath-", v_.Get("name"))},
+							{"mountPath", v_.Get("mountPath")},
+						}
 					}),
 				},
 			})},
 			// Each key fed to an environment variable, as [name, source, key].
 			{sdk.Let("envKeys"), sdk.Lists.Concat(sdk.Arr{
 				sdk.Arr{
-					sdk.Each(sdk.Clauses(sdk.For("v", configMaps), sdk.If(v_.Get("mountToEnv").IsSet())), sdk.Arr{
-						v_.Get("mountToEnv").Get("envName"),
-						"configMapKeyRef",
-						v_.Get("name"),
-						v_.Get("mountToEnv").Get("configMapKey"),
+					sdk.ListFor(configMaps, func(v_ sdk.Dyn) any {
+						return sdk.OnlyIf(v_.Get("mountToEnv").IsSet(), sdk.Arr{
+							v_.Get("mountToEnv").Get("envName"),
+							"configMapKeyRef",
+							v_.Get("name"),
+							v_.Get("mountToEnv").Get("configMapKey"),
+						})
 					}),
 				},
 				sdk.Arr{
-					sdk.Each(sdk.Clauses(sdk.For("v", configMaps), sdk.If(v_.Get("mountToEnvs").IsSet()), sdk.For("k", v_.Get("mountToEnvs"))), sdk.Arr{
-						k.Get("envName"),
-						"configMapKeyRef",
-						v_.Get("name"),
-						k.Get("configMapKey"),
+					sdk.ListFor(configMaps, func(v_ sdk.Dyn) any {
+						return sdk.OnlyIf(v_.Get("mountToEnvs").IsSet(), sdk.ThenFor(v_.Get("mountToEnvs"), func(k sdk.Dyn) any {
+							return sdk.Arr{
+								k.Get("envName"),
+								"configMapKeyRef",
+								v_.Get("name"),
+								k.Get("configMapKey"),
+							}
+						}))
 					}),
 				},
 				sdk.Arr{
-					sdk.Each(sdk.Clauses(sdk.For("v", secrets), sdk.If(v_.Get("mountToEnv").IsSet())), sdk.Arr{
-						v_.Get("mountToEnv").Get("envName"),
-						"secretKeyRef",
-						v_.Get("name"),
-						v_.Get("mountToEnv").Get("secretKey"),
+					sdk.ListFor(secrets, func(v_ sdk.Dyn) any {
+						return sdk.OnlyIf(v_.Get("mountToEnv").IsSet(), sdk.Arr{
+							v_.Get("mountToEnv").Get("envName"),
+							"secretKeyRef",
+							v_.Get("name"),
+							v_.Get("mountToEnv").Get("secretKey"),
+						})
 					}),
 				},
 				sdk.Arr{
-					sdk.Each(sdk.Clauses(sdk.For("v", secrets), sdk.If(v_.Get("mountToEnvs").IsSet()), sdk.For("k", v_.Get("mountToEnvs"))), sdk.Arr{
-						k.Get("envName"),
-						"secretKeyRef",
-						v_.Get("name"),
-						k.Get("secretKey"),
+					sdk.ListFor(secrets, func(v_ sdk.Dyn) any {
+						return sdk.OnlyIf(v_.Get("mountToEnvs").IsSet(), sdk.ThenFor(v_.Get("mountToEnvs"), func(k sdk.Dyn) any {
+							return sdk.Arr{
+								k.Get("envName"),
+								"secretKeyRef",
+								v_.Get("name"),
+								k.Get("secretKey"),
+							}
+						}))
 					}),
 				},
 			})},
 			{sdk.Let("devices"), sdk.Arr{
-				sdk.Each(sdk.Clauses(sdk.For("v", pvcs), sdk.If(sdk.Eq(v_.Get("volumeMode"), "Block"))), sdk.Obj{
-					{"name", sdk.Add("pvc-", v_.Get("name"))},
-					{"devicePath", v_.Get("mountPath")},
-					{sdk.If(v_.Get("subPath").IsSet()), sdk.Obj{
-						{"subPath", v_.Get("subPath")},
-					}},
+				sdk.ListFor(pvcs, func(v_ sdk.Dyn) any {
+					return sdk.OnlyIf(sdk.Eq(v_.Get("volumeMode"), "Block"), sdk.Obj{
+						{"name", sdk.Add("pvc-", v_.Get("name"))},
+						{"devicePath", v_.Get("mountPath")},
+						{sdk.If(v_.Get("subPath").IsSet()), sdk.Obj{
+							{"subPath", v_.Get("subPath")},
+						}},
+					})
 				}),
 			}},
 		},
@@ -309,22 +340,28 @@ func Storage() ([]byte, error) {
 					{"spec", sdk.Obj{
 						{sdk.Doc("volumes"), sdk.PatchKey("name")},
 						{"volumes", sdk.Arr{
-							sdk.Each(sdk.Clauses(sdk.For("i, v", vols), sdk.If(sdk.Not(sdk.Lists.Contains(sdk.Arr{
-								sdk.Each(sdk.For("w", sdk.Lists.Slice(vols, 0, i)), w.Get("name")),
-							}, v_.Get("name"))))), v_),
+							sdk.ListForKV(vols, func(i, v_ sdk.Dyn) any {
+								return sdk.OnlyIf(sdk.Not(sdk.Lists.Contains(sdk.Arr{
+									sdk.ListFor(sdk.Lists.Slice(vols, 0, i), func(w sdk.Dyn) any {
+										return w.Get("name")
+									}),
+								}, v_.Get("name"))), v_)
+							}),
 						}},
 						{"containers", sdk.Arr{
 							sdk.Obj{
 								{sdk.Doc("env"), sdk.Markers(sdk.PatchKey("name"), sdk.PatchStrategy("retainKeys"))},
 								{"env", sdk.Arr{
-									sdk.Each(sdk.For("e", envKeys), sdk.Obj{
-										{"name", sdk.At(e, 0)},
-										{"valueFrom", sdk.Obj{
-											{sdk.Key(sdk.At(e, 1)), sdk.Obj{
-												{"name", sdk.At(e, 2)},
-												{"key", sdk.At(e, 3)},
+									sdk.ListFor(envKeys, func(e sdk.Dyn) any {
+										return sdk.Obj{
+											{"name", sdk.At(e, 0)},
+											{"valueFrom", sdk.Obj{
+												{sdk.Key(sdk.At(e, 1)), sdk.Obj{
+													{"name", sdk.At(e, 2)},
+													{"key", sdk.At(e, 3)},
+												}},
 											}},
-										}},
+										}
 									}),
 								}},
 								{sdk.Doc("volumeDevices"), sdk.PatchKey("name")},
@@ -339,67 +376,77 @@ func Storage() ([]byte, error) {
 			}},
 		},
 		Outputs: sdk.Obj{
-			{sdk.Clauses(sdk.For("v", pvcs), sdk.If(sdk.Eq(v_.Get("mountOnly"), false))), sdk.Obj{
-				{sdk.Key(sdk.Fmt("pvc-%v", v_.Get("name"))), sdk.Obj{
-					{"resource", sdk.NewPersistentVolumeClaim(sdk.Obj{
-						{"metadata", sdk.Obj{
-							{"name", v_.Get("name")},
-						}},
-						{"spec", sdk.Obj{
-							{"accessModes", v_.Get("accessModes")},
-							{"volumeMode", v_.Get("volumeMode")},
-							{sdk.Clauses(sdk.For("k", sdk.Arr{
-								"volumeName",
-								"storageClassName",
-								"dataSourceRef",
-								"dataSource",
-								"selector",
-							}), sdk.If(sdk.At(v_, k).IsSet())), sdk.Obj{
-								{sdk.Key(k), sdk.At(v_, k)},
+			{sdk.Embed(), sdk.ObjFor(pvcs, func(v_ sdk.Dyn) any {
+				return sdk.OnlyIf(sdk.Eq(v_.Get("mountOnly"), false), sdk.Obj{
+					{sdk.Key(sdk.Fmt("pvc-%v", v_.Get("name"))), sdk.Obj{
+						{"resource", sdk.NewPersistentVolumeClaim(sdk.Obj{
+							{"metadata", sdk.Obj{
+								{"name", v_.Get("name")},
 							}},
-							{"resources", sdk.Obj{
-								{"requests", sdk.Obj{
-									{"storage", sdk.OrElse(v_.Get("resources").Get("requests").Get("storage"), "8Gi")},
-								}},
-							}},
-							{sdk.If(v_.Get("resources").Get("limits").Get("storage").IsSet()), sdk.Obj{
+							{"spec", sdk.Obj{
+								{"accessModes", v_.Get("accessModes")},
+								{"volumeMode", v_.Get("volumeMode")},
+								{sdk.Embed(), sdk.ObjFor(sdk.Arr{
+									"volumeName",
+									"storageClassName",
+									"dataSourceRef",
+									"dataSource",
+									"selector",
+								}, func(k sdk.Dyn) any {
+									return sdk.OnlyIf(sdk.At(v_, k).IsSet(), sdk.Obj{
+										{sdk.Key(k), sdk.At(v_, k)},
+									})
+								})},
 								{"resources", sdk.Obj{
-									{"limits", sdk.Obj{
-										{"storage", v_.Get("resources").Get("limits").Get("storage")},
+									{"requests", sdk.Obj{
+										{"storage", sdk.OrElse(v_.Get("resources").Get("requests").Get("storage"), "8Gi")},
+									}},
+								}},
+								{sdk.If(v_.Get("resources").Get("limits").Get("storage").IsSet()), sdk.Obj{
+									{"resources", sdk.Obj{
+										{"limits", sdk.Obj{
+											{"storage", v_.Get("resources").Get("limits").Get("storage")},
+										}},
 									}},
 								}},
 							}},
-						}},
-					})},
-				}},
-			}},
-			{sdk.Clauses(sdk.For("v", configMaps), sdk.If(sdk.Eq(v_.Get("mountOnly"), false))), sdk.Obj{
-				{sdk.Key(sdk.Fmt("configmap-%v", v_.Get("name"))), sdk.Obj{
-					{"resource", sdk.NewConfigMap(sdk.Obj{
-						{"metadata", sdk.Obj{
-							{"name", v_.Get("name")},
-						}},
-						{sdk.If(v_.Get("data").IsSet()), sdk.Obj{
-							{"data", v_.Get("data")},
-						}},
-					})},
-				}},
-			}},
-			{sdk.Clauses(sdk.For("v", secrets), sdk.If(sdk.Eq(v_.Get("mountOnly"), false))), sdk.Obj{
-				{sdk.Key(sdk.Fmt("secret-%v", v_.Get("name"))), sdk.Obj{
-					{"resource", sdk.NewSecret(sdk.Obj{
-						{"metadata", sdk.Obj{
-							{"name", v_.Get("name")},
-						}},
-						{sdk.Clauses(sdk.For("k", sdk.Arr{
-							"data",
-							"stringData",
-						}), sdk.If(sdk.At(v_, k).IsSet())), sdk.Obj{
-							{sdk.Key(k), sdk.At(v_, k)},
-						}},
-					})},
-				}},
-			}},
+						})},
+					}},
+				})
+			})},
+			{sdk.Embed(), sdk.ObjFor(configMaps, func(v_ sdk.Dyn) any {
+				return sdk.OnlyIf(sdk.Eq(v_.Get("mountOnly"), false), sdk.Obj{
+					{sdk.Key(sdk.Fmt("configmap-%v", v_.Get("name"))), sdk.Obj{
+						{"resource", sdk.NewConfigMap(sdk.Obj{
+							{"metadata", sdk.Obj{
+								{"name", v_.Get("name")},
+							}},
+							{sdk.If(v_.Get("data").IsSet()), sdk.Obj{
+								{"data", v_.Get("data")},
+							}},
+						})},
+					}},
+				})
+			})},
+			{sdk.Embed(), sdk.ObjFor(secrets, func(v_ sdk.Dyn) any {
+				return sdk.OnlyIf(sdk.Eq(v_.Get("mountOnly"), false), sdk.Obj{
+					{sdk.Key(sdk.Fmt("secret-%v", v_.Get("name"))), sdk.Obj{
+						{"resource", sdk.NewSecret(sdk.Obj{
+							{"metadata", sdk.Obj{
+								{"name", v_.Get("name")},
+							}},
+							{sdk.Embed(), sdk.ObjFor(sdk.Arr{
+								"data",
+								"stringData",
+							}, func(k sdk.Dyn) any {
+								return sdk.OnlyIf(sdk.At(v_, k).IsSet(), sdk.Obj{
+									{sdk.Key(k), sdk.At(v_, k)},
+								})
+							})},
+						})},
+					}},
+				})
+			})},
 		},
 	}.Publish()
 }

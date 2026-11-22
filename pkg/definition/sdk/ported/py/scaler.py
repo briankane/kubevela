@@ -1,7 +1,6 @@
 """scaler, generated from its CUE by structured.GenerateSDK."""
-from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
-from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, each, eq,
-                                     ne, not_, or_, param_refs, patch_strategy, raw_param)
+from vela_definitions.core import integer
+from vela_definitions.define import (Doc, context, decl, param_refs, patch_strategy)
 from vela_definitions.roles import define_trait
 
 p = param_refs()

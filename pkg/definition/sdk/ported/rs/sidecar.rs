@@ -11,7 +11,6 @@ pub fn sidecar() -> String {
 	let addsContainer = local("AddsContainer");
 	let envVar = local("EnvVar");
 	let podTrait = local("PodTrait");
-	let v = local("v");
 	TraitDefinition {
 		name: "sidecar",
 		helpers: Some(obj! {
@@ -131,10 +130,10 @@ pub fn sidecar() -> String {
 			container => obj! {
 				If(p("volumes").is_set()) => obj! {
 					"volumeMounts" => arr![
-						each(For("v", p("volumes")), obj! {
-							"mountPath" => v.get("path"),
-							"name" => v.get("name"),
-						}),
+						list_for(p("volumes"), |v| obj! {
+								"mountPath" => v.get("path"),
+								"name" => v.get("name"),
+							}),
 					],
 				},
 				If(p("livenessProbe").is_set()) => obj! {

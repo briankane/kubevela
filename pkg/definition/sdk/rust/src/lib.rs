@@ -37,7 +37,7 @@ pub use roles::*;
 pub use typed::*;
 
 /// Value is a value in a definition's document. A key of an Obj is a field's
-/// name, or a key from If, For, Clause, Let or Doc.
+/// name, or a key from If, Key, Embed, Let or Doc.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Value {
     Null,
@@ -51,6 +51,10 @@ pub enum Value {
     Cue(String),
     /// A value present only when the condition, in CUE, holds.
     When(String, Box<Value>),
+    /// A list (false) or an object (true) built under comprehension clauses.
+    Loop(bool, Vec<String>, Box<Value>),
+    /// A clause carrying on a loop: a let, or a further for.
+    Carried(String, Box<Value>),
 }
 
 /// IntoValue is anything with a document form.
@@ -324,35 +328,139 @@ pub fn If(cond: impl IntoValue) -> String {
     format!("$if {}", cue_of(cond))
 }
 
-/// For is the key of fields for each value of src: For("k, v", src).
-pub fn For(vars: &str, src: impl IntoValue) -> String {
-    format!("$for {} in {}", vars, cue_of(src))
+static LOOP_VARS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// loop_var is a variable of a loop, named once the document is whole, as
+/// name_loop_vars names it.
+fn loop_var(kind: &str) -> Cue {
+    Cue(format!("~~{kind}{}~~", LOOP_VARS.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1))
 }
 
-/// Clause is the key of fields under comprehension clauses written as CUE:
-/// "for v in x if v.on".
-pub fn Clause(text: &str) -> String {
-    format!("${text}")
+/// name_loop_vars names each loop variable in doc by its kind and the order
+/// it first appears in: v1, v2, k1.
+pub(crate) fn name_loop_vars(doc: &str) -> String {
+    let mut names: Vec<(String, String)> = Vec::new();
+    let mut count = std::collections::HashMap::<char, usize>::new();
+    let mut out = String::with_capacity(doc.len());
+    let mut rest = doc;
+    while let Some(i) = rest.find("~~") {
+        out.push_str(&rest[..i]);
+        let tail = &rest[i + 2..];
+        let kind = tail.chars().next().filter(|c| matches!(c, 'k' | 'v' | 'x'));
+        let digits = tail.get(1..).map_or(0, |t| t.chars().take_while(|c| c.is_ascii_digit()).count());
+        match kind {
+            Some(kind) if digits > 0 && tail[1 + digits..].starts_with("~~") => {
+                let m = &rest[i..i + 2 + 1 + digits + 2];
+                let name = match names.iter().find(|(k, _)| k == m) {
+                    Some((_, n)) => n.clone(),
+                    None => {
+                        let c = count.entry(kind).or_insert(0);
+                        *c += 1;
+                        let n = format!("{kind}{c}");
+                        names.push((m.to_string(), n.clone()));
+                        n
+                    }
+                };
+                out.push_str(&name);
+                rest = &rest[i + m.len()..];
+            }
+            _ => {
+                out.push_str("~~");
+                rest = tail;
+            }
+        }
+    }
+    out.push_str(rest);
+    out
 }
 
-/// clauses_of is the key of fields under clauses one after another, each
-/// an If or a For; clauses! takes them as arguments.
-pub fn clauses_of(keys: Vec<String>) -> String {
-    format!("${}", keys.iter().map(|k| k.trim_start_matches('$')).collect::<Vec<_>>().join(" "))
+/// new_loop is the loop of clause over body, taking a body's own conditions
+/// and carried clauses as further clauses.
+fn new_loop(obj: bool, clause: String, body: Value) -> Value {
+    let mut clauses = vec![clause];
+    let mut body = body;
+    loop {
+        body = match body {
+            Value::When(c, b) => {
+                clauses.push(format!("if {c}"));
+                *b
+            }
+            Value::Carried(c, b) => {
+                clauses.push(c);
+                *b
+            }
+            b => return Value::Loop(obj, clauses, Box::new(b)),
+        };
+    }
 }
 
-/// clauses! is the key of fields under its clauses, one after another.
-#[macro_export]
-macro_rules! clauses {
-    ($($k:expr),* $(,)?) => {
-        $crate::clauses_of(vec![$(::std::string::String::from($k)),*])
-    };
+/// list_for is the list of what f gives for each element v of src.
+pub fn list_for<R: IntoValue>(src: impl IntoValue, f: impl FnOnce(Cue) -> R) -> Value {
+    let v = loop_var("v");
+    new_loop(false, format!("for {} in {}", v.0, cue_of(src)), f(v).into_value())
 }
 
-/// let_in is a clause of clauses! binding name to v for the clauses after
-/// it, each time round.
-pub fn let_in(name: &str, v: impl IntoValue) -> String {
-    format!("$let {name} = {}", cue_of(v.into_value()))
+/// list_for_kv is the list of what f gives for each index or key k and
+/// element v of src.
+pub fn list_for_kv<R: IntoValue>(src: impl IntoValue, f: impl FnOnce(Cue, Cue) -> R) -> Value {
+    let (k, v) = (loop_var("k"), loop_var("v"));
+    new_loop(false, format!("for {}, {} in {}", k.0, v.0, cue_of(src)), f(k, v).into_value())
+}
+
+/// obj_for is the object of the fields f gives for each element v of src.
+pub fn obj_for<R: IntoValue>(src: impl IntoValue, f: impl FnOnce(Cue) -> R) -> Value {
+    let v = loop_var("v");
+    new_loop(true, format!("for {} in {}", v.0, cue_of(src)), f(v).into_value())
+}
+
+/// obj_for_kv is the object of the fields f gives for each key or index k
+/// and element v of src.
+pub fn obj_for_kv<R: IntoValue>(src: impl IntoValue, f: impl FnOnce(Cue, Cue) -> R) -> Value {
+    let (k, v) = (loop_var("k"), loop_var("v"));
+    new_loop(true, format!("for {}, {} in {}", k.0, v.0, cue_of(src)), f(k, v).into_value())
+}
+
+/// only_if is v, present only when cond holds: an element of a list or a
+/// loop's, or a field's value.
+pub fn only_if(cond: impl IntoValue, v: impl IntoValue) -> Value {
+    Value::When(cue_of(cond), Box::new(v.into_value()))
+}
+
+/// let_in is what f gives for x, a value f reads as often as it likes. From
+/// a loop's callback, it is worked out once each time round.
+pub fn let_in<R: IntoValue>(x: impl IntoValue, f: impl FnOnce(Cue) -> R) -> Value {
+    let n = loop_var("x");
+    Value::Carried(format!("let {} = {}", n.0, cue_of(x)), Box::new(f(n).into_value()))
+}
+
+/// then_for, returned from a loop's callback, loops again within the same
+/// loop: what f gives joins the enclosing list or object directly.
+pub fn then_for<R: IntoValue>(src: impl IntoValue, f: impl FnOnce(Cue) -> R) -> Value {
+    let v = loop_var("v");
+    Value::Carried(format!("for {} in {}", v.0, cue_of(src)), Box::new(f(v).into_value()))
+}
+
+/// then_for_kv is then_for with each key or index k as well.
+pub fn then_for_kv<R: IntoValue>(src: impl IntoValue, f: impl FnOnce(Cue, Cue) -> R) -> Value {
+    let (k, v) = (loop_var("k"), loop_var("v"));
+    Value::Carried(format!("for {}, {} in {}", k.0, v.0, cue_of(src)), Box::new(f(k, v).into_value()))
+}
+
+/// list_element is x as a list's element: a loop or a conditional value is
+/// a comprehension, anything else itself.
+fn list_element(x: &Value) -> Value {
+    match x {
+        Value::Loop(false, clauses, body) => Value::Obj(vec![(format!("$list {}", clauses.join(" ")), (**body).clone())]),
+        Value::Carried(c, body) => list_element(&new_loop(false, c.clone(), (**body).clone())),
+        Value::When(cond, v) => match list_element(v) {
+            Value::Obj(mut fs) if matches!(**v, Value::Loop(false, ..) | Value::Carried(..) | Value::When(..)) => {
+                let (k, body) = fs.remove(0);
+                Value::Obj(vec![(format!("$list if {cond} {}", k.trim_start_matches("$list ")), body)])
+            }
+            _ => Value::Obj(vec![(format!("$list if {cond}"), (**v).clone())]),
+        },
+        x => x.clone(),
+    }
 }
 
 /// key is the key of the field named by v, such as a variable's value.
@@ -376,11 +484,6 @@ pub fn Let(name: &str) -> String {
 /// Doc is the key of a field's doc comment, such as +patchKey=name.
 pub fn Doc(field: impl AsRef<str>) -> String {
     format!("$doc {}", field.as_ref())
-}
-
-/// each is the element of a list for each value a clause key gives.
-pub fn each(key: impl AsRef<str>, v: impl IntoValue) -> Value {
-    obj! {format!("$list {}", key.as_ref().trim_start_matches('$')) => v}
 }
 
 /// eq and ne compare any two values.
@@ -482,7 +585,7 @@ macro_rules! field {
     };
 }
 
-/// first_of_values is the first of values present: each(If(c), v) is
+/// first_of_values is the first of values present: only_if(c, v) is
 /// present only when c holds; first_of! takes them as arguments.
 pub fn first_of_values(values: Vec<Value>) -> Cue {
     Cue(format!("{}[0]", cue_of(Value::List(values))))
@@ -730,7 +833,7 @@ impl Def<'_> {
             doc.push(("helpers".to_string(), h));
         }
         doc.push(("spec".to_string(), self.spec));
-        to_json(&Value::Obj(doc))
+        name_loop_vars(&to_json(&Value::Obj(doc)))
     }
 }
 
@@ -745,7 +848,9 @@ pub(crate) fn cue_of(v: impl IntoValue) -> String {
         Value::Cue(s) => s,
         Value::When(_, inner) => cue_of(*inner),
         Value::List(xs) => {
-            let out = format!("[{}]", xs.iter().cloned().map(cue_of).collect::<Vec<_>>().join(", "));
+            // A list holding a loop or a conditional element is a document.
+            let loops = xs.iter().any(|x| matches!(x, Value::Loop(..) | Value::When(..) | Value::Carried(..)));
+            let out = if loops { "\u{0}".to_string() } else { format!("[{}]", xs.iter().cloned().map(cue_of).collect::<Vec<_>>().join(", ")) };
             // A list holding a document, such as a comprehension, is one.
             if out.contains('\u{0}') {
                 format!("\u{0}{}\u{0}", to_json(&Value::List(xs)))
@@ -754,7 +859,7 @@ pub(crate) fn cue_of(v: impl IntoValue) -> String {
             }
         }
         // A document in an expression, which FromJSON writes as CUE.
-        obj @ Value::Obj(_) => format!("\u{0}{}\u{0}", to_json(&obj)),
+        obj @ (Value::Obj(_) | Value::Loop(..) | Value::Carried(..)) => format!("\u{0}{}\u{0}", to_json(&obj)),
         other => to_json(&other),
     }
 }
@@ -787,8 +892,20 @@ pub fn to_json(v: &Value) -> String {
         Value::Str(s) => quote(s),
         Value::Cue(s) => format!("{{\"$cue\":{}}}", quote(s)),
         Value::When(_, inner) => to_json(inner),
-        Value::List(xs) => format!("[{}]", xs.iter().map(to_json).collect::<Vec<_>>().join(",")),
-        Value::Obj(fs) => format!("{{{}}}", fs.iter().map(|(k, x)| format!("{}:{}", quote(k), to_json(x))).collect::<Vec<_>>().join(",")),
+        Value::Loop(true, clauses, body) => format!("{{{}:{}}}", quote(&format!("${}", clauses.join(" "))), to_json(body)),
+        Value::Loop(false, ..) | Value::Carried(..) => format!("[{}]", to_json(&list_element(v))),
+        Value::List(xs) => format!("[{}]", xs.iter().map(|x| to_json(&list_element(x))).collect::<Vec<_>>().join(",")),
+        // A value present only when a condition holds is its field under that condition.
+        Value::Obj(fs) => format!(
+            "{{{}}}",
+            fs.iter()
+                .map(|(k, x)| match x {
+                    Value::When(c, inner) => format!("{}:{{{}:{}}}", quote(&format!("$if {c}")), quote(k), to_json(inner)),
+                    x => format!("{}:{}", quote(k), to_json(x)),
+                })
+                .collect::<Vec<_>>()
+                .join(",")
+        ),
     }
 }
 

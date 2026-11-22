@@ -5,9 +5,7 @@ import io.kubevela.definitions.*
 
 private val name = hidden("name")
 private val ip = local("ip")
-private val p_ = local("p")
 private val svc = local("svc")
-private val v_ = local("v")
 
 /** expose publishes expose. */
 fun expose(): String = defineTrait(
@@ -51,37 +49,41 @@ fun expose(): String = defineTrait(
 					If(p("matchLabels").isSet()) to obj(
 						"selector" to p("matchLabels"),
 					),
-					clauses(If(p("port").isSet()), If(not(p("ports").isSet()))) to obj(
-						"ports" to arr(
-							each(For("p", p("port")), obj(
-								"name" to add("port-", strconv.formatInt(p_, 10)),
-								"port" to p_,
-								"targetPort" to p_,
-							)),
+					If(p("port").isSet()) to obj(
+						If(not(p("ports").isSet())) to obj(
+							"ports" to arr(
+								listFor(p("port"), { p_ -> obj(
+										"name" to add("port-", strconv.formatInt(p_, 10)),
+										"port" to p_,
+										"targetPort" to p_,
+									) }),
+							),
 						),
 					),
 					If(p("ports").isSet()) to obj(
 						"ports" to arr(
-							each(For("v", p("ports")), obj(
-								"port" to v_["port"],
-								"targetPort" to v_["port"],
-								If(v_["name"].isSet()) to obj(
-									"name" to v_["name"],
-								),
-								If(not(v_["name"].isSet())) to obj(
-									name to add("port-", strconv.formatInt(v_["port"], 10)),
-									"name" to stringType.default(name),
-									If(ne(v_["protocol"], "TCP")) to obj(
-										"name" to add(add(name, "-"), strings.toLower(v_["protocol"])),
+							listFor(p("ports"), { v_ -> obj(
+									"port" to v_["port"],
+									"targetPort" to v_["port"],
+									If(v_["name"].isSet()) to obj(
+										"name" to v_["name"],
 									),
-								),
-								clauses(If(v_["nodePort"].isSet()), If(eq(p("type"), "NodePort"))) to obj(
-									"nodePort" to v_["nodePort"],
-								),
-								If(v_["protocol"].isSet()) to obj(
-									"protocol" to v_["protocol"],
-								),
-							)),
+									If(not(v_["name"].isSet())) to obj(
+										name to add("port-", strconv.formatInt(v_["port"], 10)),
+										"name" to stringType.default(name),
+										If(ne(v_["protocol"], "TCP")) to obj(
+											"name" to add(add(name, "-"), strings.toLower(v_["protocol"])),
+										),
+									),
+									If(v_["nodePort"].isSet()) to obj(
+										If(eq(p("type"), "NodePort")) to obj(
+											"nodePort" to v_["nodePort"],
+										),
+									),
+									If(v_["protocol"].isSet()) to obj(
+										"protocol" to v_["protocol"],
+									),
+								) }),
 						),
 					),
 					"type" to p("type"),
@@ -93,6 +95,6 @@ fun expose(): String = defineTrait(
 		Let("svc") to ctx["outputs"]["service"],
 		Let("ip") to orElse(field(at(svc["status"]["loadBalancer"]["ingress"], 0), "ip"), ""),
 		"healthy" to or(ne(svc["spec"]["type"], "LoadBalancer"), ne(ip, "")),
-		"message" to firstOf(each(If(eq(svc["spec"]["type"], "ClusterIP")), fmt("ClusterIP: {}", svc["spec"]["clusterIP"])), each(If(and(eq(svc["spec"]["type"], "LoadBalancer"), ne(ip, ""))), fmt("ExternalIP: {}", ip)), each(If(eq(svc["spec"]["type"], "LoadBalancer")), "ExternalIP: Pending"), ""),
+		"message" to firstOf(onlyIf(eq(svc["spec"]["type"], "ClusterIP"), fmt("ClusterIP: {}", svc["spec"]["clusterIP"])), onlyIf(and(eq(svc["spec"]["type"], "LoadBalancer"), ne(ip, "")), fmt("ExternalIP: {}", ip)), onlyIf(eq(svc["spec"]["type"], "LoadBalancer"), "ExternalIP: Pending"), ""),
 	),
 )

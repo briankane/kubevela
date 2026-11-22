@@ -1,9 +1,7 @@
 """notification, generated from its CUE by structured.GenerateSDK."""
-from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
-from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, any_type, at, bool_type, call,
-                                     closed, context, cue, decl, def_, each, embed, eq, int_type, list_type, local, ne,
-                                     not_, object_type, one_of, open_, optional, or_, param_of, param_refs, raw_param,
-                                     string_type, usage)
+from vela_definitions.define import (Doc, If, Let, NULL, all_of, and_, any_type, at, bool_type, call, closed, context,
+                                     decl, def_, embed, int_type, list_type, local, not_, object_type, one_of, open_,
+                                     optional, param_of, param_refs, string_type, usage)
 from vela_definitions.roles import define_workflow_step
 from vela_definitions.kinds import secret
 from vela_definitions.stdlib import base64_, json_

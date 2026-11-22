@@ -19,12 +19,6 @@ private val ns = hidden("ns")
 private val services = hidden("services")
 private val svc = hidden("svc")
 private val traits = hidden("traits")
-private val i = local("i")
-private val j = local("j")
-private val p_ = local("p")
-private val s = local("s")
-private val t_ = local("t")
-private val u = local("u")
 
 /** velaComponent publishes vela-component. */
 fun velaComponent(): String = defineSource(
@@ -45,7 +39,7 @@ fun velaComponent(): String = defineSource(
 		// The cluster an Application's service entry is placed in, the hub reporting none.
 		clusterOf to obj(
 			service to anyType,
-			"out" to firstOf(each(If(ne(oneOf("").default(service["cluster"]), "")), oneOf("").default(service["cluster"])), "local"),
+			"out" to firstOf(onlyIf(ne(oneOf("").default(service["cluster"]), ""), oneOf("").default(service["cluster"])), "local"),
 		),
 		// A source reporting live status: kept for a minute, and never served stale.
 		Let("LiveStatus") to all(sourceSchema, obj(
@@ -89,23 +83,23 @@ fun velaComponent(): String = defineSource(
 		cluster to oneOf("local").default(p("cluster")),
 		services to oneOf(arr()).default(app["\$returns"]["status"]["services"]),
 		named to arr(
-			each(clauses(For("s", services), If(eq(s["name"], p("component")))), obj(
-				"cluster" to field(all(clusterOf, obj(
-					service to s,
-				)), "out"),
-				"svc" to s,
-			)),
+			listFor(services, { s -> onlyIf(eq(s["name"], p("component")), obj(
+					"cluster" to field(all(clusterOf, obj(
+						service to s,
+					)), "out"),
+					"svc" to s,
+				)) }),
 		),
 		matches_ to arr(
-			each(clauses(For("p", named), If(eq(p_["cluster"], cluster))), p_),
+			listFor(named, { p_ -> onlyIf(eq(p_["cluster"], cluster), p_) }),
 		),
 		"errs" to arr(
-			each(If(eq(len(named), 0)), fmt("application {}/{} reports no component {}", ns, p("app"), p("component"))),
-			each(If(and(gt(len(named), 0), eq(len(matches_), 0))), add(fmt("component {} of application {}/{} is not placed in cluster {}; it is in: ", p("component"), ns, p("app"), cluster), strings.join(arr(
-				each(For("p", named), p_["cluster"]),
+			onlyIf(eq(len(named), 0), fmt("application {}/{} reports no component {}", ns, p("app"), p("component"))),
+			onlyIf(and(gt(len(named), 0), eq(len(matches_), 0)), add(fmt("component {} of application {}/{} is not placed in cluster {}; it is in: ", p("component"), ns, p("app"), cluster), strings.join(arr(
+				listFor(named, { p_ -> p_["cluster"] }),
 			), ", "))),
 		),
-		svc to firstOf(each(If(gt(len(matches_), 0)), field(at(matches_, 0), "svc")), obj()),
+		svc to firstOf(onlyIf(gt(len(matches_), 0), field(at(matches_, 0), "svc")), obj()),
 		traits to oneOf(arr()).default(svc["traits"]),
 		"output" to obj(
 			"name" to p("component"),
@@ -118,14 +112,14 @@ fun velaComponent(): String = defineSource(
 			// Keyed by type, so where a component carries two traits of one type the first wins:
 			// the guard emits an entry only at the first index of its type.
 			"traits" to obj(
-				clauses(For("i, t", traits), If(eq(firstOf(each(clauses(For("j, u", traits), If(eq(u["type"], t_["type"]))), j)), i))) to obj(
-					key(fmt("{}", t_["type"])) to obj(
-						"healthy" to t_["healthy"],
-						"pending" to oneOf(false).default(t_["pending"]),
-						"message" to oneOf("").default(t_["message"]),
-						"details" to oneOf(obj()).default(t_["details"]),
-					),
-				),
+				embed() to objForKV(traits, { i, t_ -> onlyIf(eq(firstOf(listForKV(traits, { j, u -> onlyIf(eq(u["type"], t_["type"]), j) })), i), obj(
+						key(fmt("{}", t_["type"])) to obj(
+							"healthy" to t_["healthy"],
+							"pending" to oneOf(false).default(t_["pending"]),
+							"message" to oneOf("").default(t_["message"]),
+							"details" to oneOf(obj()).default(t_["details"]),
+						),
+					)) }),
 			),
 		),
 	),

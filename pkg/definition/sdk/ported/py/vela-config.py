@@ -1,7 +1,6 @@
 """vela-config, generated from its CUE by structured.GenerateSDK."""
-from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
-from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, any_type, call, context, cue, decl,
-                                     each, eq, hidden, map_type, ne, not_, optional, or_, param_refs, raw_param,
+from vela_definitions.core import string
+from vela_definitions.define import (Doc, If, all_of, any_type, context, decl, hidden, map_type, optional, param_refs,
                                      sensitive, string_type)
 from vela_definitions.roles import define_source
 from vela_definitions.source import VelaconfigRead

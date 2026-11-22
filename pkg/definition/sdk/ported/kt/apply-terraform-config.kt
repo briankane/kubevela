@@ -6,7 +6,6 @@ import io.kubevela.definitions.providers.*
 
 private val namespacedRef = def("NamespacedRef")
 private val apply = local("apply")
-private val f = local("f")
 private val params = local("params")
 
 /** applyTerraformConfig publishes apply-terraform-config. */
@@ -60,28 +59,30 @@ fun applyTerraformConfig(): String = defineWorkflowStep(
 					"deleteResource" to p("deleteResource"),
 					"variable" to p("variable"),
 					"forceDelete" to p("forceDelete"),
-					clauses(For("f", arr(
+					embed() to objFor(arr(
 						"path",
 						"remote",
 						"hcl",
-					)), If(at(p("source"), f).isSet())) to obj(
-						key(f) to at(p("source"), f),
-					),
-					clauses(For("f", arr(
+					), { f -> onlyIf(at(p("source"), f).isSet(), obj(
+							key(f) to at(p("source"), f),
+						)) }),
+					embed() to objFor(arr(
 						"providerRef",
 						"jobEnv",
 						"writeConnectionSecretToRef",
 						"region",
-					)), If(field(at(params, f), "value").isSet())) to obj(
-						key(f) to field(at(params, f), "value"),
-					),
+					), { f -> onlyIf(field(at(params, f), "value").isSet(), obj(
+							key(f) to field(at(params, f), "value"),
+						)) }),
 				),
 			)),
 		)),
 		"check" to all(BuiltinConditionalWait, obj(
-			clauses(If(apply["\$returns"]["value"]["status"].isSet()), If(apply["\$returns"]["value"]["status"]["apply"].isSet())) to obj(
-				"\$params" to obj(
-					"continue" to eq(apply["\$returns"]["value"]["status"]["apply"]["state"], "Available"),
+			If(apply["\$returns"]["value"]["status"].isSet()) to obj(
+				If(apply["\$returns"]["value"]["status"]["apply"].isSet()) to obj(
+					"\$params" to obj(
+						"continue" to eq(apply["\$returns"]["value"]["status"]["apply"]["state"], "Available"),
+					),
 				),
 			),
 		)),

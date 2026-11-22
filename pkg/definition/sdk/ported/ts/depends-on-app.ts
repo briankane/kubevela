@@ -1,5 +1,5 @@
 // depends-on-app, generated from its CUE by structured.GenerateSDK.
-import { at, call, context, decl, each, eq, firstOf, If, local, not, paramRefs, t } from "../../ts/typed";
+import { at, call, context, decl, eq, firstOf, If, local, not, onlyIf, paramRefs, t } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
 import { application, configMap } from "../../ts/kinds";
 import { yaml } from "../../ts/stdlib";
@@ -46,12 +46,12 @@ console.log(defineWorkflowStep({
 					value: yaml.unmarshal(template),
 				}),
 				wait: call(builtin.ConditionalWait, {
-					continue: firstOf(each(If(apply.$returns.value.status.status.isSet()), eq(apply.$returns.value.status.status, "running")), false),
+					continue: firstOf(onlyIf(apply.$returns.value.status.status.isSet(), eq(apply.$returns.value.status.status, "running")), false),
 				}),
 			},
 			[If(not(dependsOn.$returns.err.isSet()))]: {
 				wait: call(builtin.ConditionalWait, {
-					continue: firstOf(each(If(dependsOn.$returns.value.status.status.isSet()), eq(dependsOn.$returns.value.status.status, "running")), false),
+					continue: firstOf(onlyIf(dependsOn.$returns.value.status.status.isSet(), eq(dependsOn.$returns.value.status.status, "running")), false),
 				}),
 			},
 		},

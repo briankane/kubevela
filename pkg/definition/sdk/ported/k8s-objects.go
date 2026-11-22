@@ -25,8 +25,6 @@ func K8sObjects() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
 	objects := sdk.Local("Objects")
-	i := sdk.Local("i")
-	v := sdk.Local("v")
 	return sdk.ComponentDefinition{
 		Name: "k8s-objects",
 		Helpers: sdk.Obj{
@@ -40,17 +38,21 @@ func K8sObjects() ([]byte, error) {
 				{"workload", sdk.Obj{
 					{"type", "autodetects.core.oam.dev"},
 					{"resource", sdk.Open(sdk.Obj{
-						{sdk.Clauses(sdk.If(sdk.P("objects").IsSet()), sdk.If(sdk.Gt(sdk.Len(sdk.P("objects")), 0))), sdk.Obj{
-							{sdk.Embed(), sdk.At(sdk.P("objects"), 0)},
+						{sdk.If(sdk.P("objects").IsSet()), sdk.Obj{
+							{sdk.If(sdk.Gt(sdk.Len(sdk.P("objects")), 0)), sdk.Obj{
+								{sdk.Embed(), sdk.At(sdk.P("objects"), 0)},
+							}},
 						}},
 					})},
 				}},
 				{"outputs", sdk.Obj{
-					{sdk.Clauses(sdk.If(sdk.P("objects").IsSet()), sdk.For("i, v", sdk.P("objects")), sdk.If(sdk.Gt(i, 0))), sdk.Obj{
-						{sdk.Key(sdk.Fmt("objects-%v", i)), sdk.Obj{
-							{"resource", v},
-						}},
-					}},
+					{sdk.Embed(), sdk.OnlyIf(sdk.P("objects").IsSet(), sdk.ObjForKV(sdk.P("objects"), func(i, v sdk.Dyn) any {
+						return sdk.OnlyIf(sdk.Gt(i, 0), sdk.Obj{
+							{sdk.Key(sdk.Fmt("objects-%v", i)), sdk.Obj{
+								{"resource", v},
+							}},
+						})
+					}))},
 				}},
 			})},
 		},

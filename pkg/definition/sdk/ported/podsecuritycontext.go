@@ -26,8 +26,6 @@ func Podsecuritycontext() ([]byte, error) {
 	_ = ctx
 	securityProfile := sdk.Definition("SecurityProfile")
 	podTrait := sdk.Local("PodTrait")
-	k := sdk.Local("k")
-	p_ := sdk.Local("p")
 	params := sdk.Local("params")
 	return sdk.TraitDefinition{
 		Name: "podsecuritycontext",
@@ -64,9 +62,11 @@ func Podsecuritycontext() ([]byte, error) {
 				{"template", sdk.Obj{
 					{"spec", sdk.Obj{
 						{"securityContext", sdk.Obj{
-							{sdk.Clauses(sdk.For("k, p", params), sdk.If(p_.Get("value").IsSet())), sdk.Obj{
-								{sdk.Key(k), p_.Get("value")},
-							}},
+							{sdk.Embed(), sdk.ObjForKV(params, func(k, p_ sdk.Dyn) any {
+								return sdk.OnlyIf(p_.Get("value").IsSet(), sdk.Obj{
+									{sdk.Key(k), p_.Get("value")},
+								})
+							})},
 						}},
 					}},
 				}},

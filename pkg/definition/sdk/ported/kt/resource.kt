@@ -83,12 +83,12 @@ fun resource(): String = defineTrait(
 				"memory" to m,
 			),
 		),
-		Let("content") to firstOf(each(If(onlyOne), obj(
+		Let("content") to firstOf(onlyIf(onlyOne, obj(
 			"resources" to obj(
 				"requests" to one,
 				"limits" to one,
 			),
-		)), each(If(not(onlyOne)), both)),
+		)), onlyIf(not(onlyOne), both)),
 	),
 	description = "Add resource requests and limits on K8s pod for your workload which follows the pod spec in path 'spec.template.'",
 	appliesTo = arr(
@@ -117,27 +117,29 @@ fun resource(): String = defineTrait(
 		)).describe("Specify the resources in limits").optional(),
 	)),
 	patch = obj(
-		clauses(If(ctx["output"]["spec"].isSet()), If(ctx["output"]["spec"]["template"].isSet())) to obj(
-			"spec" to obj(
-				"template" to obj(
-					"spec" to obj(
-						Doc("containers") to patchKey("name"),
-						"containers" to arr(
-							content,
+		If(ctx["output"]["spec"].isSet()) to obj(
+			If(ctx["output"]["spec"]["template"].isSet()) to obj(
+				"spec" to obj(
+					"template" to obj(
+						"spec" to obj(
+							Doc("containers") to patchKey("name"),
+							"containers" to arr(
+								content,
+							),
 						),
 					),
 				),
 			),
-		),
-		clauses(If(ctx["output"]["spec"].isSet()), If(ctx["output"]["spec"]["jobTemplate"].isSet())) to obj(
-			"spec" to obj(
-				"jobTemplate" to obj(
-					"spec" to obj(
-						"template" to obj(
-							"spec" to obj(
-								Doc("containers") to patchKey("name"),
-								"containers" to arr(
-									content,
+			If(ctx["output"]["spec"]["jobTemplate"].isSet()) to obj(
+				"spec" to obj(
+					"jobTemplate" to obj(
+						"spec" to obj(
+							"template" to obj(
+								"spec" to obj(
+									Doc("containers") to patchKey("name"),
+									"containers" to arr(
+										content,
+									),
 								),
 							),
 						),

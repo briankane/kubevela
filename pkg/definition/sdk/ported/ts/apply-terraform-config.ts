@@ -1,5 +1,5 @@
 // apply-terraform-config, generated from its CUE by structured.GenerateSDK.
-import { all, and, at, call, clauses, closed, context, decl, def, Doc, eq, field, fmt, For, If, key, local, not, objectType, oneOf, optional, paramOf, paramRefs, stringType, t, usage } from "../../ts/typed";
+import { all, and, at, call, closed, context, decl, def, Doc, embed, eq, field, fmt, If, key, local, not, objectType, objFor, oneOf, onlyIf, optional, paramOf, paramRefs, stringType, t, usage } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
 import { builtin, kube } from "../../ts/providers";
 
@@ -7,7 +7,6 @@ const p = paramRefs();
 const ctx = context();
 const namespacedRef = def("NamespacedRef");
 const apply = local("apply");
-const f = local("f");
 const params = local("params");
 
 console.log(defineWorkflowStep({
@@ -60,28 +59,30 @@ console.log(defineWorkflowStep({
 					deleteResource: p.deleteResource,
 					variable: p.variable,
 					forceDelete: p.forceDelete,
-					[clauses(For("f", [
+					[embed()]: objFor([
 						"path",
 						"remote",
 						"hcl",
-					]), If(at(p.source, f).isSet()))]: {
-						[key(f)]: at(p.source, f),
-					},
-					[clauses(For("f", [
+					], (f) => onlyIf(at(p.source, f).isSet(), {
+							[key(f)]: at(p.source, f),
+						})),
+					[embed()]: objFor([
 						"providerRef",
 						"jobEnv",
 						"writeConnectionSecretToRef",
 						"region",
-					]), If(field(at(params, f), "value").isSet()))]: {
-						[key(f)]: field(at(params, f), "value"),
-					},
+					], (f) => onlyIf(field(at(params, f), "value").isSet(), {
+							[key(f)]: field(at(params, f), "value"),
+						})),
 				},
 			},
 		}),
 		check: all(builtin.ConditionalWait, {
-			[clauses(If(apply.$returns.value.status.isSet()), If(apply.$returns.value.status.apply.isSet()))]: {
-				$params: {
-					continue: eq(apply.$returns.value.status.apply.state, "Available"),
+			[If(apply.$returns.value.status.isSet())]: {
+				[If(apply.$returns.value.status.apply.isSet())]: {
+					$params: {
+						continue: eq(apply.$returns.value.status.apply.state, "Available"),
+					},
 				},
 			},
 		}),

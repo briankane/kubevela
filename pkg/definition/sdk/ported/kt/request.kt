@@ -6,7 +6,6 @@ import io.kubevela.definitions.providers.*
 
 private val duration = def("Duration")
 private val requestTimeout = def("RequestTimeout")
-private val f = local("f")
 private val params = local("params")
 private val req = local("req")
 
@@ -56,14 +55,14 @@ fun request(): String = defineWorkflowStep(
 					If(p("body").isSet()) to obj(
 						"body" to json.marshal(p("body")),
 					),
-					clauses(For("f", arr(
+					embed() to objFor(arr(
 						"header",
 						"timeout",
 						"headersFromSecret",
 						"ratelimiter",
-					)), If(field(at(params, f), "value").isSet())) to obj(
-						key(f) to field(at(params, f), "value"),
-					),
+					), { f -> onlyIf(field(at(params, f), "value").isSet(), obj(
+							key(f) to field(at(params, f), "value"),
+						)) }),
 				),
 			),
 		)),

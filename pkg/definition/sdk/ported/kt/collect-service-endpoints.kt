@@ -7,7 +7,6 @@ import io.kubevela.definitions.providers.*
 private val portStr = hidden("portStr")
 private val collect = local("collect")
 private val endpoint = local("endpoint")
-private val ep = local("ep")
 private val eps = local("eps")
 private val eps_port_filtered = local("eps_port_filtered")
 private val eps_port_name_filtered = local("eps_port_name_filtered")
@@ -50,7 +49,7 @@ fun collectServiceEndpoints(): String = defineWorkflowStep(
 			),
 			If(p("portName").isSet()) to obj(
 				"eps_port_name_filtered" to arr(
-					each(clauses(For("ep", collect["\$returns"]["list"]), If(eq(p("portName"), ep["endpoint"]["portName"]))), ep),
+					listFor(collect["\$returns"]["list"], { ep -> onlyIf(eq(p("portName"), ep["endpoint"]["portName"]), ep) }),
 				),
 			),
 			"eps_port_filtered" to oneOf(listType(anyType)).default(arr()),
@@ -59,25 +58,25 @@ fun collectServiceEndpoints(): String = defineWorkflowStep(
 			),
 			If(p("port").isSet()) to obj(
 				"eps_port_filtered" to arr(
-					each(clauses(For("ep", eps_port_name_filtered), If(eq(p("port"), ep["endpoint"]["port"]))), ep),
+					listFor(eps_port_name_filtered, { ep -> onlyIf(eq(p("port"), ep["endpoint"]["port"]), ep) }),
 				),
 			),
 			"eps" to eps_port_filtered,
 			"endpoints" to oneOf(listType(anyType)).default(arr()),
 			If(p("outer").isSet()) to obj(
 				"tmps" to arr(
-					each(For("ep", eps), obj(
-						embed() to ep,
-						If(not(ep["endpoint"]["inner"].isSet())) to obj(
-							"outer" to true,
-						),
-						If(ep["endpoint"]["inner"].isSet()) to obj(
-							"outer" to not(ep["endpoint"]["inner"]),
-						),
-					)),
+					listFor(eps, { ep -> obj(
+							embed() to ep,
+							If(not(ep["endpoint"]["inner"].isSet())) to obj(
+								"outer" to true,
+							),
+							If(ep["endpoint"]["inner"].isSet()) to obj(
+								"outer" to not(ep["endpoint"]["inner"]),
+							),
+						) }),
 				),
 				"endpoints" to arr(
-					each(clauses(For("ep", tmps), If(or(not(p("outer")), ep["outer"]))), ep),
+					listFor(tmps, { ep -> onlyIf(or(not(p("outer")), ep["outer"]), ep) }),
 				),
 			),
 			If(not(p("outer").isSet())) to obj(

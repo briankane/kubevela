@@ -6,13 +6,11 @@ pub fn ref_objects() -> String {
 	let k8sObject = def("K8sObject");
 	let objects = local("Objects");
 	let deployment = local("deployment");
-	let i = local("i");
 	let observed = local("observed");
 	let out = local("out");
 	let ready = local("ready");
 	let replicas = local("replicas");
 	let updated = local("updated");
-	let v = local("v");
 	ComponentDefinition {
 		name: "ref-objects",
 		helpers: Some(obj! {
@@ -26,17 +24,19 @@ pub fn ref_objects() -> String {
 				"workload" => obj! {
 					"type" => "autodetects.core.oam.dev",
 					"resource" => open(obj! {
-						clauses!(If(p("objects").is_set()), If(gt(len(p("objects")), 0))) => obj! {
-							embed() => at(p("objects"), 0),
+						If(p("objects").is_set()) => obj! {
+							If(gt(len(p("objects")), 0)) => obj! {
+								embed() => at(p("objects"), 0),
+							},
 						},
 					}),
 				},
 				"outputs" => obj! {
-					clauses!(If(p("objects").is_set()), For("i, v", p("objects")), If(gt(i.clone(), 0))) => obj! {
-						key(fmt!("objects-{}", i.clone())) => obj! {
-							"resource" => v.clone(),
-						},
-					},
+					embed() => only_if(p("objects").is_set(), obj_for_kv(p("objects"), |i, v| only_if(gt(i.clone(), 0), obj! {
+							key(fmt!("objects-{}", i.clone())) => obj! {
+								"resource" => v.clone(),
+							},
+						}))),
 				},
 			}),
 			k8sObject => open(obj! {
@@ -71,8 +71,8 @@ pub fn ref_objects() -> String {
 			Let("updated") => or_else(out.get("status").get("updatedReplicas"), 0),
 			Let("replicas") => or_else(out.get("status").get("replicas"), 0),
 			Let("observed") => or_else(out.get("status").get("observedGeneration"), 0),
-			"healthy" => first_of!(each(If(deployment.clone()), and(and(and(eq(out.get("spec").get("replicas"), ready.clone()), eq(out.get("spec").get("replicas"), updated.clone())), eq(out.get("spec").get("replicas"), replicas.clone())), ge(observed.clone(), out.get("metadata").get("generation")))), true),
-			"message" => first_of!(each(If(deployment.clone()), fmt!("Ready:{}/{}", ready.clone(), out.get("spec").get("replicas"))), ""),
+			"healthy" => first_of!(only_if(deployment.clone(), and(and(and(eq(out.get("spec").get("replicas"), ready.clone()), eq(out.get("spec").get("replicas"), updated.clone())), eq(out.get("spec").get("replicas"), replicas.clone())), ge(observed.clone(), out.get("metadata").get("generation")))), true),
+			"message" => first_of!(only_if(deployment.clone(), fmt!("Ready:{}/{}", ready.clone(), out.get("spec").get("replicas"))), ""),
 		}.into(),
 		..Default::default()
 	}

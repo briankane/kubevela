@@ -1,5 +1,5 @@
 // ref-objects, generated from its CUE by structured.GenerateSDK.
-import { all, and, at, clauses, componentSchema, context, decl, def, Doc, each, embed, eq, firstOf, fmt, For, ge, gt, If, key, len, Let, listType, local, mapType, open, optional, orElse, paramOf, paramRefs, stringType, t, usage } from "../../ts/typed";
+import { all, and, at, componentSchema, context, decl, def, Doc, embed, eq, firstOf, fmt, ge, gt, If, key, len, Let, listType, local, mapType, objForKV, onlyIf, open, optional, orElse, paramOf, paramRefs, stringType, t, usage } from "../../ts/typed";
 import { defineComponent } from "../../ts/roles";
 
 const p = paramRefs();
@@ -7,13 +7,11 @@ const ctx = context();
 const k8sObject = def("K8sObject");
 const objects = local("Objects");
 const deployment = local("deployment");
-const i = local("i");
 const observed = local("observed");
 const out = local("out");
 const ready = local("ready");
 const replicas = local("replicas");
 const updated = local("updated");
-const v = local("v");
 
 console.log(defineComponent({
 	name: "ref-objects",
@@ -28,17 +26,19 @@ console.log(defineComponent({
 			workload: {
 				type: "autodetects.core.oam.dev",
 				resource: open({
-					[clauses(If(p.objects.isSet()), If(gt(len(p.objects), 0)))]: {
-						[embed()]: at(p.objects, 0),
+					[If(p.objects.isSet())]: {
+						[If(gt(len(p.objects), 0))]: {
+							[embed()]: at(p.objects, 0),
+						},
 					},
 				}),
 			},
 			outputs: {
-				[clauses(If(p.objects.isSet()), For("i, v", p.objects), If(gt(i, 0)))]: {
-					[key(fmt`objects-${i}`)]: {
-						resource: v,
-					},
-				},
+				[embed()]: onlyIf(p.objects.isSet(), objForKV(p.objects, (i, v) => onlyIf(gt(i, 0), {
+						[key(fmt`objects-${i}`)]: {
+							resource: v,
+						},
+					}))),
 			},
 		}),
 		[k8sObject]: open({
@@ -73,7 +73,7 @@ console.log(defineComponent({
 		[Let("updated")]: orElse(out.status.updatedReplicas, 0),
 		[Let("replicas")]: orElse(out.status.replicas, 0),
 		[Let("observed")]: orElse(out.status.observedGeneration, 0),
-		healthy: firstOf(each(If(deployment), and(and(and(eq(out.spec.replicas, ready), eq(out.spec.replicas, updated)), eq(out.spec.replicas, replicas)), ge(observed, out.metadata.generation))), true),
-		message: firstOf(each(If(deployment), fmt`Ready:${ready}/${out.spec.replicas}`), ""),
+		healthy: firstOf(onlyIf(deployment, and(and(and(eq(out.spec.replicas, ready), eq(out.spec.replicas, updated)), eq(out.spec.replicas, replicas)), ge(observed, out.metadata.generation))), true),
+		message: firstOf(onlyIf(deployment, fmt`Ready:${ready}/${out.spec.replicas}`), ""),
 	},
 }));

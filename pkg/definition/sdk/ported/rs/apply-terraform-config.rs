@@ -6,7 +6,6 @@ use vela_definitions::providers::*;
 pub fn apply_terraform_config() -> String {
 	let namespacedRef = def("NamespacedRef");
 	let apply = local("apply");
-	let f = local("f");
 	let params = local("params");
 	WorkflowStepDefinition {
 		name: "apply-terraform-config",
@@ -59,29 +58,31 @@ pub fn apply_terraform_config() -> String {
 						"deleteResource" => p("deleteResource"),
 						"variable" => p("variable"),
 						"forceDelete" => p("forceDelete"),
-						clauses!(For("f", arr![
+						embed() => obj_for(arr![
 							"path",
 							"remote",
 							"hcl",
-						]), If(at(p("source"), f.clone()).is_set())) => obj! {
-							key(f.clone()) => at(p("source"), f.clone()),
-						},
-						clauses!(For("f", arr![
+						], |f| only_if(at(p("source"), f.clone()).is_set(), obj! {
+								key(f.clone()) => at(p("source"), f.clone()),
+							})),
+						embed() => obj_for(arr![
 							"providerRef",
 							"jobEnv",
 							"writeConnectionSecretToRef",
 							"region",
-						]), If(field!(at(params.clone(), f.clone()), "value").is_set())) => obj! {
-							key(f.clone()) => field!(at(params.clone(), f.clone()), "value"),
-						},
+						], |f| only_if(field!(at(params.clone(), f.clone()), "value").is_set(), obj! {
+								key(f.clone()) => field!(at(params.clone(), f.clone()), "value"),
+							})),
 					},
 				}),
 				..Default::default()
 			}),
 			"check" => all!(BUILTIN_CONDITIONAL_WAIT, obj! {
-				clauses!(If(apply.get("$returns").get("value").get("status").is_set()), If(apply.get("$returns").get("value").get("status").get("apply").is_set())) => obj! {
-					"$params" => obj! {
-						"continue" => eq(apply.get("$returns").get("value").get("status").get("apply").get("state"), "Available"),
+				If(apply.get("$returns").get("value").get("status").is_set()) => obj! {
+					If(apply.get("$returns").get("value").get("status").get("apply").is_set()) => obj! {
+						"$params" => obj! {
+							"continue" => eq(apply.get("$returns").get("value").get("status").get("apply").get("state"), "Available"),
+						},
 					},
 				},
 			}),

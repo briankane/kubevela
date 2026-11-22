@@ -6,7 +6,6 @@ import io.kubevela.definitions.providers.*
 
 private val git = def("Git")
 private val address = local("address")
-private val arg = local("arg")
 private val build = local("build")
 private val creds = local("creds")
 private val pod_ = local("pod")
@@ -80,27 +79,29 @@ fun buildPushImage(): String = defineWorkflowStep(
 								fmt("--context={}", url["value"]),
 								fmt("--destination={}", p("image")),
 								fmt("--verbosity={}", p("verbosity")),
-								each(If(p("platform").isSet()), fmt("--customPlatform={}", p("platform"))),
-								each(clauses(If(p("buildArgs").isSet()), For("arg", p("buildArgs"))), fmt("--build-arg={}", arg)),
+								onlyIf(p("platform").isSet(), fmt("--customPlatform={}", p("platform"))),
+								onlyIf(p("buildArgs").isSet(), listFor(p("buildArgs"), { arg -> fmt("--build-arg={}", arg) })),
 							),
 							"image" to p("kanikoExecutor"),
 							"name" to "kaniko",
-							clauses(If(creds.isSet()), If(creds["image"].isSet())) to obj(
-								"volumeMounts" to arr(
-									obj(
-										"mountPath" to "/kaniko/.docker/",
-										"name" to creds["image"]["name"],
+							If(creds.isSet()) to obj(
+								If(creds["image"].isSet()) to obj(
+									"volumeMounts" to arr(
+										obj(
+											"mountPath" to "/kaniko/.docker/",
+											"name" to creds["image"]["name"],
+										),
 									),
 								),
-							),
-							clauses(If(creds.isSet()), If(creds["git"].isSet())) to obj(
-								"env" to arr(
-									obj(
-										"name" to "GIT_TOKEN",
-										"valueFrom" to obj(
-											"secretKeyRef" to obj(
-												"key" to creds["git"]["key"],
-												"name" to creds["git"]["name"],
+								If(creds["git"].isSet()) to obj(
+									"env" to arr(
+										obj(
+											"name" to "GIT_TOKEN",
+											"valueFrom" to obj(
+												"secretKeyRef" to obj(
+													"key" to creds["git"]["key"],
+													"name" to creds["git"]["name"],
+												),
 											),
 										),
 									),
@@ -108,19 +109,21 @@ fun buildPushImage(): String = defineWorkflowStep(
 							),
 						),
 					),
-					clauses(If(creds.isSet()), If(creds["image"].isSet())) to obj(
-						"volumes" to arr(
-							obj(
-								"name" to creds["image"]["name"],
-								"secret" to obj(
-									"defaultMode" to 420,
-									"items" to arr(
-										obj(
-											"key" to creds["image"]["key"],
-											"path" to "config.json",
+					If(creds.isSet()) to obj(
+						If(creds["image"].isSet()) to obj(
+							"volumes" to arr(
+								obj(
+									"name" to creds["image"]["name"],
+									"secret" to obj(
+										"defaultMode" to 420,
+										"items" to arr(
+											obj(
+												"key" to creds["image"]["key"],
+												"path" to "config.json",
+											),
 										),
+										"secretName" to creds["image"]["name"],
 									),
-									"secretName" to creds["image"]["name"],
 								),
 							),
 						),

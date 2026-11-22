@@ -9,7 +9,6 @@ pub fn restart_workflow() -> String {
 	let paramCount = hidden("paramCount");
 	let script = hidden("script");
 	let job__ = local("job");
-	let k = local("k");
 	let params = local("params");
 	WorkflowStepDefinition {
 		name: "restart-workflow",
@@ -19,9 +18,11 @@ pub fn restart_workflow() -> String {
 			succeeded => obj! {
 				job_ => any_type(),
 				embed() => all!(BUILTIN_CONDITIONAL_WAIT, obj! {
-					clauses!(If(job_.get("$returns").get("value").get("status").is_set()), If(job_.get("$returns").get("value").get("status").get("succeeded").is_set())) => obj! {
-						"$params" => obj! {
-							"continue" => gt(job_.get("$returns").get("value").get("status").get("succeeded"), 0),
+					If(job_.get("$returns").get("value").get("status").is_set()) => obj! {
+						If(job_.get("$returns").get("value").get("status").get("succeeded").is_set()) => obj! {
+							"$params" => obj! {
+								"continue" => gt(job_.get("$returns").get("value").get("status").get("succeeded"), 0),
+							},
 						},
 					},
 				}),
@@ -37,11 +38,11 @@ pub fn restart_workflow() -> String {
 		}).into(),
 		run: obj! {
 			paramCount => len(arr![
-				each(clauses!(For("k", arr![
+				list_for(arr![
 					"at",
 					"after",
 					"every",
-				]), If(field!(at(params.clone(), k.clone()), "value").is_set())), 1),
+				], |k| only_if(field!(at(params.clone(), k.clone()), "value").is_set(), 1)),
 			]),
 			If(ne(paramCount.clone(), 1)) => obj! {
 				"validateParams" => call(BUILTIN_FAIL, BuiltinFailParams {

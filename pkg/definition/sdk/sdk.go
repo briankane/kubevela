@@ -28,6 +28,7 @@ import (
 	"fmt"
 	"reflect"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -143,8 +144,8 @@ func Field(v any, path ...string) Dyn {
 	return Dyn{out}
 }
 
-// FirstOf is the first of vs present: Each(If(c), v) is present only when
-// c holds.
+// FirstOf is the first of vs present: OnlyIf(c, v) is present only when c
+// holds.
 func FirstOf(vs ...any) Dyn { return Dyn{cueOf(Arr(vs)) + "[0]"} }
 
 func arith(op string, a, b any) Dyn { return Dyn{"(" + cueOf(a) + " " + op + " " + cueOf(b) + ")"} }
@@ -233,7 +234,7 @@ func cueOf(v any) string {
 	if r, ok := v.(interface{ Cue() string }); ok {
 		return r.Cue()
 	}
-	if l, ok := v.(Arr); ok {
+	if l, ok := v.(Arr); ok && !slices.ContainsFunc(l, loopElement) {
 		q := make([]string, len(l))
 		for i, x := range l {
 			q[i] = cueOf(x)

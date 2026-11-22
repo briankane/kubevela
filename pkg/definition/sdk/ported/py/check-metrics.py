@@ -1,7 +1,6 @@
 """check-metrics, generated from its CUE by structured.GenerateSDK."""
-from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
-from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, each, eq,
-                                     local, ne, not_, or_, or_else, param_refs, raw_param)
+from vela_definitions.core import string
+from vela_definitions.define import (If, all_of, call, context, decl, eq, local, or_else, param_refs)
 from vela_definitions.roles import define_workflow_step
 from vela_definitions.providers import BuiltinConditionalWait, BuiltinConditionalWaitParams, BuiltinFail, BuiltinFailParams, MetricsPromCheck, MetricsPromCheckParams
 

@@ -65,10 +65,10 @@ var rsLang = lang{
 	call:   func(fn string, args ...string) string { return fn + "(" + strings.Join(args, ", ") + ")" },
 	method: func(recv, m string) string { return recv + "." + m },
 	names: map[string]string{"cue": "cue", "isSet": "is_set()", "eq": "eq", "ne": "ne", "not": "not", "and": "and", "or": "or",
-		"all": "all!", "each": "each", "doc": "Doc", "let": "Let", "if": "If", "for": "For", "clause": "Clause",
-		"rawParam": "raw_param", "decl": "decl", "orElse": "or_else", "optional": "optional", "required": "required", "markers": "markers!", "usage": "usage", "patchKey": "patch_key",
+		"all": "all!", "doc": "Doc", "let": "Let", "if": "If", "rawParam": "raw_param", "decl": "decl", "orElse": "or_else", "optional": "optional", "required": "required", "markers": "markers!", "usage": "usage", "patchKey": "patch_key",
 		"patchStrategy": "patch_strategy", "sensitive": "sensitive", "defaultFrom": "default_from",
-		"add": "add", "sub": "sub", "mul": "mul", "div": "div", "neg": "neg", "gt": "gt", "ge": "ge", "lt": "lt", "le": "le", "matches": "matches", "notMatches": "not_matches", "len": "len", "at": "at", "firstOf": "first_of!", "rest": "rest()", "letIn": "let_in", "field": "field!", "key": "key", "embed": "embed", "clauses": "clauses!", "open": "open"},
+		"add": "add", "sub": "sub", "mul": "mul", "div": "div", "neg": "neg", "gt": "gt", "ge": "ge", "lt": "lt", "le": "le", "matches": "matches", "notMatches": "not_matches", "len": "len", "at": "at", "listFor": "list_for", "listForKV": "list_for_kv", "objFor": "obj_for", "objForKV": "obj_for_kv", "thenFor": "then_for", "thenForKV": "then_for_kv", "onlyIf": "only_if", "letIn": "let_in",
+		"firstOf": "first_of!", "rest": "rest()", "field": "field!", "key": "key", "embed": "embed", "open": "open"},
 	computed: func(k string) string { return k },
 	types: withTypeOps(map[string]string{"string": "string_type()", "int": "int_type()", "bool": "bool_type()", "number": "number_type()",
 		"enum": "enum_type!"}, [6]string{"any_type()", "object_type()", "list_type", "map_type", "one_of!", "closed"}, pySnake),
@@ -145,6 +145,7 @@ func init() {
 func emitRs(d *sdkDef, fn string) (string, error) {
 	l := rsLang
 	l.locs = map[string]bool{}
+	l.loopVars = map[string]int{}
 	l.kinds = map[string]bool{}
 	l.stds = map[string]bool{}
 	// A port named after a kind calls the kind's constructor by its path.

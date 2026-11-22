@@ -27,7 +27,6 @@ func CollectServiceEndpoints() ([]byte, error) {
 	portStr := sdk.Hidden("portStr")
 	collect := sdk.Local("collect")
 	endpoint := sdk.Local("endpoint")
-	ep := sdk.Local("ep")
 	eps := sdk.Local("eps")
 	eps_port_filtered := sdk.Local("eps_port_filtered")
 	eps_port_name_filtered := sdk.Local("eps_port_name_filtered")
@@ -68,7 +67,9 @@ func CollectServiceEndpoints() ([]byte, error) {
 				}},
 				{sdk.If(sdk.P("portName").IsSet()), sdk.Obj{
 					{"eps_port_name_filtered", sdk.Arr{
-						sdk.Each(sdk.Clauses(sdk.For("ep", collect.Get("$returns").Get("list")), sdk.If(sdk.Eq(sdk.P("portName"), ep.Get("endpoint").Get("portName")))), ep),
+						sdk.ListFor(collect.Get("$returns").Get("list"), func(ep sdk.Dyn) any {
+							return sdk.OnlyIf(sdk.Eq(sdk.P("portName"), ep.Get("endpoint").Get("portName")), ep)
+						}),
 					}},
 				}},
 				{"eps_port_filtered", sdk.OneOf(sdk.ListType(sdk.AnyType)).Default(sdk.Arr{})},
@@ -77,25 +78,31 @@ func CollectServiceEndpoints() ([]byte, error) {
 				}},
 				{sdk.If(sdk.P("port").IsSet()), sdk.Obj{
 					{"eps_port_filtered", sdk.Arr{
-						sdk.Each(sdk.Clauses(sdk.For("ep", eps_port_name_filtered), sdk.If(sdk.Eq(sdk.P("port"), ep.Get("endpoint").Get("port")))), ep),
+						sdk.ListFor(eps_port_name_filtered, func(ep sdk.Dyn) any {
+							return sdk.OnlyIf(sdk.Eq(sdk.P("port"), ep.Get("endpoint").Get("port")), ep)
+						}),
 					}},
 				}},
 				{"eps", eps_port_filtered},
 				{"endpoints", sdk.OneOf(sdk.ListType(sdk.AnyType)).Default(sdk.Arr{})},
 				{sdk.If(sdk.P("outer").IsSet()), sdk.Obj{
 					{"tmps", sdk.Arr{
-						sdk.Each(sdk.For("ep", eps), sdk.Obj{
-							{sdk.Embed(), ep},
-							{sdk.If(sdk.Not(ep.Get("endpoint").Get("inner").IsSet())), sdk.Obj{
-								{"outer", true},
-							}},
-							{sdk.If(ep.Get("endpoint").Get("inner").IsSet()), sdk.Obj{
-								{"outer", sdk.Not(ep.Get("endpoint").Get("inner"))},
-							}},
+						sdk.ListFor(eps, func(ep sdk.Dyn) any {
+							return sdk.Obj{
+								{sdk.Embed(), ep},
+								{sdk.If(sdk.Not(ep.Get("endpoint").Get("inner").IsSet())), sdk.Obj{
+									{"outer", true},
+								}},
+								{sdk.If(ep.Get("endpoint").Get("inner").IsSet()), sdk.Obj{
+									{"outer", sdk.Not(ep.Get("endpoint").Get("inner"))},
+								}},
+							}
 						}),
 					}},
 					{"endpoints", sdk.Arr{
-						sdk.Each(sdk.Clauses(sdk.For("ep", tmps), sdk.If(sdk.Or(sdk.Not(sdk.P("outer")), ep.Get("outer")))), ep),
+						sdk.ListFor(tmps, func(ep sdk.Dyn) any {
+							return sdk.OnlyIf(sdk.Or(sdk.Not(sdk.P("outer")), ep.Get("outer")), ep)
+						}),
 					}},
 				}},
 				{sdk.If(sdk.Not(sdk.P("outer").IsSet())), sdk.Obj{

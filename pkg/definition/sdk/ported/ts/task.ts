@@ -1,5 +1,5 @@
 // task, generated from its CUE by structured.GenerateSDK.
-import { context, decl, def, Doc, each, embed, eq, fmt, For, If, intType, labelAppComponent, labelAppName, Let, listType, local, mapType, oneOf, optional, orElse, paramOf, paramRefs, stringType, t, usage } from "../../ts/typed";
+import { context, decl, def, Doc, embed, eq, fmt, If, intType, labelAppComponent, labelAppName, Let, listFor, listType, local, mapType, oneOf, optional, orElse, paramOf, paramRefs, stringType, t, usage } from "../../ts/typed";
 import { defineComponent } from "../../ts/roles";
 import { job } from "../../ts/kinds";
 
@@ -11,7 +11,6 @@ const failed = local("failed");
 const st = local("st");
 const succeeded = local("succeeded");
 const type = local("type");
-const v = local("v");
 
 console.log(defineComponent({
 	name: "task",
@@ -193,54 +192,54 @@ console.log(defineComponent({
 								},
 								[If(p.volumes.isSet())]: {
 									volumeMounts: [
-										each(For("v", p.volumes), {
-											mountPath: v.mountPath,
-											name: v.name,
-										}),
+										listFor(p.volumes, (v) => ({
+												mountPath: v.mountPath,
+												name: v.name,
+											})),
 									],
 								},
 							},
 						],
 						[If(p.volumes.isSet())]: {
 							volumes: [
-								each(For("v", p.volumes), {
-									name: v.name,
-									[If(eq(v.type, "pvc"))]: {
-										persistentVolumeClaim: {
-											claimName: v.claimName,
-										},
-									},
-									[If(eq(v.type, "configMap"))]: {
-										configMap: {
-											defaultMode: v.defaultMode,
-											name: v.cmName,
-											[If(v.items.isSet())]: {
-												items: v.items,
+								listFor(p.volumes, (v) => ({
+										name: v.name,
+										[If(eq(v.type, "pvc"))]: {
+											persistentVolumeClaim: {
+												claimName: v.claimName,
 											},
 										},
-									},
-									[If(eq(v.type, "secret"))]: {
-										secret: {
-											defaultMode: v.defaultMode,
-											secretName: v.secretName,
-											[If(v.items.isSet())]: {
-												items: v.items,
+										[If(eq(v.type, "configMap"))]: {
+											configMap: {
+												defaultMode: v.defaultMode,
+												name: v.cmName,
+												[If(v.items.isSet())]: {
+													items: v.items,
+												},
 											},
 										},
-									},
-									[If(eq(v.type, "emptyDir"))]: {
-										emptyDir: {
-											medium: v.medium,
+										[If(eq(v.type, "secret"))]: {
+											secret: {
+												defaultMode: v.defaultMode,
+												secretName: v.secretName,
+												[If(v.items.isSet())]: {
+													items: v.items,
+												},
+											},
 										},
-									},
-								}),
+										[If(eq(v.type, "emptyDir"))]: {
+											emptyDir: {
+												medium: v.medium,
+											},
+										},
+									})),
 							],
 						},
 						[If(p.imagePullSecrets.isSet())]: {
 							imagePullSecrets: [
-								each(For("v", p.imagePullSecrets), {
-									name: v,
-								}),
+								listFor(p.imagePullSecrets, (v) => ({
+										name: v,
+									})),
 							],
 						},
 					},

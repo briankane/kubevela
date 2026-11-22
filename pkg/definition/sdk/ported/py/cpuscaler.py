@@ -1,8 +1,7 @@
 """cpuscaler, generated from its CUE by structured.GenerateSDK."""
-from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
-from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, any_type, call, context, cue, decl,
-                                     def_, each, eq, int_type, local, ne, not_, open_, or_, param_refs, params_schema,
-                                     raw_param, string_type, trait_schema)
+from vela_definitions.core import integer
+from vela_definitions.define import (Let, all_of, any_type, context, decl, def_, int_type, local, open_, param_refs,
+                                     params_schema, string_type, trait_schema)
 from vela_definitions.roles import define_trait
 
 p = param_refs()

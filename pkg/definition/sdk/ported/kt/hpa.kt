@@ -10,7 +10,6 @@ private val params = def("params")
 private val type = def("type")
 private val value = def("value")
 private val autoscaler = local("Autoscaler")
-private val m = local("m")
 private val params_ = local("params")
 
 /** hpa publishes hpa. */
@@ -97,7 +96,7 @@ fun hpa(): String = defineTrait(
 	outputs = obj(
 		"hpa" to obj(
 			"resource" to obj(
-				"apiVersion" to firstOf(each(If(lt(ctx["clusterVersion"]["minor"], 23)), "autoscaling/v2beta2"), "autoscaling/v2"),
+				"apiVersion" to firstOf(onlyIf(lt(ctx["clusterVersion"]["minor"], 23), "autoscaling/v2beta2"), "autoscaling/v2"),
 				"kind" to "HorizontalPodAutoscaler",
 				"metadata" to obj(
 					"name" to ctx["name"],
@@ -116,7 +115,7 @@ fun hpa(): String = defineTrait(
 								)),
 							),
 						),
-						each(If(p("mem").isSet()), obj(
+						onlyIf(p("mem").isSet(), obj(
 							"type" to "Resource",
 							"resource" to obj(
 								"name" to "memory",
@@ -126,18 +125,18 @@ fun hpa(): String = defineTrait(
 								)),
 							),
 						)),
-						each(clauses(If(p("podCustomMetrics").isSet()), For("m", p("podCustomMetrics"))), obj(
-							"type" to "Pods",
-							"pods" to obj(
-								"metric" to obj(
-									"name" to m["name"],
+						onlyIf(p("podCustomMetrics").isSet(), listFor(p("podCustomMetrics"), { m -> obj(
+								"type" to "Pods",
+								"pods" to obj(
+									"metric" to obj(
+										"name" to m["name"],
+									),
+									"target" to obj(
+										"type" to "AverageValue",
+										"averageValue" to m["value"],
+									),
 								),
-								"target" to obj(
-									"type" to "AverageValue",
-									"averageValue" to m["value"],
-								),
-							),
-						)),
+							) })),
 					),
 				)),
 			),

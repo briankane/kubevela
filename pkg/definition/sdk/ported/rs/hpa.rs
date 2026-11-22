@@ -10,7 +10,6 @@ pub fn hpa() -> String {
 	let type_ = def("type");
 	let value = def("value");
 	let autoscaler = local("Autoscaler");
-	let m = local("m");
 	let params_ = local("params");
 	TraitDefinition {
 		name: "hpa",
@@ -95,7 +94,7 @@ pub fn hpa() -> String {
 		outputs: obj! {
 			"hpa" => obj! {
 				"resource" => obj! {
-					"apiVersion" => first_of!(each(If(lt(ctx().get("clusterVersion").get("minor"), 23)), "autoscaling/v2beta2"), "autoscaling/v2"),
+					"apiVersion" => first_of!(only_if(lt(ctx().get("clusterVersion").get("minor"), 23), "autoscaling/v2beta2"), "autoscaling/v2"),
 					"kind" => "HorizontalPodAutoscaler",
 					"metadata" => obj! {
 						"name" => ctx().get("name"),
@@ -114,7 +113,7 @@ pub fn hpa() -> String {
 									}),
 								},
 							},
-							each(If(p("mem").is_set()), obj! {
+							only_if(p("mem").is_set(), obj! {
 								"type" => "Resource",
 								"resource" => obj! {
 									"name" => "memory",
@@ -124,18 +123,18 @@ pub fn hpa() -> String {
 									}),
 								},
 							}),
-							each(clauses!(If(p("podCustomMetrics").is_set()), For("m", p("podCustomMetrics"))), obj! {
-								"type" => "Pods",
-								"pods" => obj! {
-									"metric" => obj! {
-										"name" => m.get("name"),
+							only_if(p("podCustomMetrics").is_set(), list_for(p("podCustomMetrics"), |m| obj! {
+									"type" => "Pods",
+									"pods" => obj! {
+										"metric" => obj! {
+											"name" => m.get("name"),
+										},
+										"target" => obj! {
+											"type" => "AverageValue",
+											"averageValue" => m.get("value"),
+										},
 									},
-									"target" => obj! {
-										"type" => "AverageValue",
-										"averageValue" => m.get("value"),
-									},
-								},
-							}),
+								})),
 						],
 					}),
 				},

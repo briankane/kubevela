@@ -41,10 +41,6 @@ func VelaApp() ([]byte, error) {
 	placed := sdk.Hidden("placed")
 	services := sdk.Hidden("services")
 	status := sdk.Hidden("status")
-	c := sdk.Local("c")
-	n := sdk.Local("n")
-	p_ := sdk.Local("p")
-	s := sdk.Local("s")
 	return sdk.SourceDefinition{
 		Name:    "vela-app",
 		Imports: []string{"vela/kube"},
@@ -63,7 +59,7 @@ func VelaApp() ([]byte, error) {
 			// The cluster an Application's service entry is placed in, the hub reporting none.
 			{clusterOf, sdk.Obj{
 				{service, sdk.AnyType},
-				{"out", sdk.FirstOf(sdk.Each(sdk.If(sdk.Ne(sdk.OneOf("").Default(service.Get("cluster")), "")), sdk.OneOf("").Default(service.Get("cluster"))), "local")},
+				{"out", sdk.FirstOf(sdk.OnlyIf(sdk.Ne(sdk.OneOf("").Default(service.Get("cluster")), ""), sdk.OneOf("").Default(service.Get("cluster"))), "local")},
 			}},
 			// A source reporting live status: kept for a minute, and never served stale.
 			{sdk.Let("LiveStatus"), sdk.All(sdk.SourceSchema, sdk.Obj{
@@ -115,36 +111,48 @@ func VelaApp() ([]byte, error) {
 			{status, sdk.OneOf(sdk.Obj{}).Default(app.Get("$returns").Get("status"))},
 			{services, sdk.OneOf(sdk.Arr{}).Default(status.Get("services"))},
 			{placed, sdk.Arr{
-				sdk.Each(sdk.For("s", services), sdk.Obj{
-					{"name", s.Get("name")},
-					{"cluster", sdk.Field(sdk.All(clusterOf, sdk.Obj{
-						{service, s},
-					}), "out")},
-					{"healthy", s.Get("healthy")},
-					{"message", sdk.OneOf("").Default(s.Get("message"))},
-					{"namespace", sdk.OneOf("").Default(s.Get("namespace"))},
+				sdk.ListFor(services, func(s sdk.Dyn) any {
+					return sdk.Obj{
+						{"name", s.Get("name")},
+						{"cluster", sdk.Field(sdk.All(clusterOf, sdk.Obj{
+							{service, s},
+						}), "out")},
+						{"healthy", s.Get("healthy")},
+						{"message", sdk.OneOf("").Default(s.Get("message"))},
+						{"namespace", sdk.OneOf("").Default(s.Get("namespace"))},
+					}
 				}),
 			}},
 			{names, sdk.Arr{
-				sdk.Each(sdk.For("n", sdk.Obj{
-					{sdk.For("p", placed), sdk.Obj{
-						{sdk.Key(sdk.Fmt("%v", p_.Get("name"))), p_.Get("name")},
-					}},
-				}), n),
+				sdk.ListFor(sdk.Obj{
+					{sdk.Embed(), sdk.ObjFor(placed, func(p_ sdk.Dyn) any {
+						return sdk.Obj{
+							{sdk.Key(sdk.Fmt("%v", p_.Get("name"))), p_.Get("name")},
+						}
+					})},
+				}, func(n sdk.Dyn) any {
+					return n
+				}),
 			}},
 			{clusters, sdk.Arr{
-				sdk.Each(sdk.For("c", sdk.Obj{
-					{sdk.For("p", placed), sdk.Obj{
-						{sdk.Key(sdk.Fmt("%v", p_.Get("cluster"))), p_.Get("cluster")},
-					}},
-				}), c),
+				sdk.ListFor(sdk.Obj{
+					{sdk.Embed(), sdk.ObjFor(placed, func(p_ sdk.Dyn) any {
+						return sdk.Obj{
+							{sdk.Key(sdk.Fmt("%v", p_.Get("cluster"))), p_.Get("cluster")},
+						}
+					})},
+				}, func(c sdk.Dyn) any {
+					return c
+				}),
 			}},
 			{"output", sdk.Obj{
 				{"name", sdk.P("name")},
 				{"namespace", ns},
 				{"phase", sdk.OneOf("unknown").Default(status.Get("status"))},
 				{"healthy", sdk.And(sdk.Gt(sdk.Len(services), 0), sdk.Eq(sdk.Len(sdk.Arr{
-					sdk.Each(sdk.Clauses(sdk.For("s", services), sdk.If(sdk.Not(s.Get("healthy")))), s),
+					sdk.ListFor(services, func(s sdk.Dyn) any {
+						return sdk.OnlyIf(sdk.Not(s.Get("healthy")), s)
+					}),
 				}), 0))},
 				{sdk.If(status.Get("latestRevision").IsSet()), sdk.Obj{
 					{"revision", status.Get("latestRevision").Get("name")},
@@ -162,22 +170,28 @@ func VelaApp() ([]byte, error) {
 				{"components", names},
 				{"clusters", clusters},
 				{"services", sdk.Obj{
-					{sdk.For("n", names), sdk.Obj{
-						{sdk.Key(sdk.Fmt("%v", n)), sdk.Obj{
-							{"healthy", sdk.Eq(sdk.Len(sdk.Arr{
-								sdk.Each(sdk.Clauses(sdk.For("p", placed), sdk.If(sdk.Eq(p_.Get("name"), n)), sdk.If(sdk.Not(p_.Get("healthy")))), p_),
-							}), 0)},
-							{"clusters", sdk.Obj{
-								{sdk.Clauses(sdk.For("p", placed), sdk.If(sdk.Eq(p_.Get("name"), n))), sdk.Obj{
-									{sdk.Key(sdk.Fmt("%v", p_.Get("cluster"))), sdk.Obj{
-										{"healthy", p_.Get("healthy")},
-										{"message", p_.Get("message")},
-										{"namespace", p_.Get("namespace")},
-									}},
+					{sdk.Embed(), sdk.ObjFor(names, func(n sdk.Dyn) any {
+						return sdk.Obj{
+							{sdk.Key(sdk.Fmt("%v", n)), sdk.Obj{
+								{"healthy", sdk.Eq(sdk.Len(sdk.Arr{
+									sdk.ListFor(placed, func(p_ sdk.Dyn) any {
+										return sdk.OnlyIf(sdk.Eq(p_.Get("name"), n), sdk.OnlyIf(sdk.Not(p_.Get("healthy")), p_))
+									}),
+								}), 0)},
+								{"clusters", sdk.Obj{
+									{sdk.Embed(), sdk.ObjFor(placed, func(p_ sdk.Dyn) any {
+										return sdk.OnlyIf(sdk.Eq(p_.Get("name"), n), sdk.Obj{
+											{sdk.Key(sdk.Fmt("%v", p_.Get("cluster"))), sdk.Obj{
+												{"healthy", p_.Get("healthy")},
+												{"message", p_.Get("message")},
+												{"namespace", p_.Get("namespace")},
+											}},
+										})
+									})},
 								}},
 							}},
-						}},
-					}},
+						}
+					})},
 				}},
 			}},
 		},

@@ -24,8 +24,6 @@ import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 func ServiceBinding() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
-	envName := sdk.Local("envName")
-	v := sdk.Local("v")
 	return sdk.TraitDefinition{
 		Name:        "service-binding",
 		Description: "Binding secrets of cloud resources to component env. This definition is DEPRECATED, please use 'storage' instead.",
@@ -54,14 +52,16 @@ func ServiceBinding() ([]byte, error) {
 								{"name", ctx.Get("name")},
 								{sdk.Doc("env"), sdk.PatchKey("name")},
 								{"env", sdk.Arr{
-									sdk.Each(sdk.For("envName, v", sdk.P("envMappings")), sdk.Obj{
-										{"name", envName},
-										{"valueFrom", sdk.Obj{
-											{"secretKeyRef", sdk.Obj{
-												{"name", v.Get("secret")},
-												{"key", sdk.OneOf(envName).Default(v.Get("key"))},
+									sdk.ListForKV(sdk.P("envMappings"), func(envName, v sdk.Dyn) any {
+										return sdk.Obj{
+											{"name", envName},
+											{"valueFrom", sdk.Obj{
+												{"secretKeyRef", sdk.Obj{
+													{"name", v.Get("secret")},
+													{"key", sdk.OneOf(envName).Default(v.Get("key"))},
+												}},
 											}},
-										}},
+										}
 									}),
 								}},
 							},

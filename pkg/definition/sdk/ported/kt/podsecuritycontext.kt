@@ -5,8 +5,6 @@ import io.kubevela.definitions.*
 
 private val securityProfile = def("SecurityProfile")
 private val podTrait = local("PodTrait")
-private val k = local("k")
-private val p_ = local("p")
 private val params = local("params")
 
 /** podsecuritycontext publishes podsecuritycontext. */
@@ -45,9 +43,9 @@ fun podsecuritycontext(): String = defineTrait(
 			"template" to obj(
 				"spec" to obj(
 					"securityContext" to obj(
-						clauses(For("k, p", params), If(p_["value"].isSet())) to obj(
-							key(k) to p_["value"],
-						),
+						embed() to objForKV(params, { k, p_ -> onlyIf(p_["value"].isSet(), obj(
+								key(k) to p_["value"],
+							)) }),
 					),
 				),
 			),

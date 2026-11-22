@@ -1,8 +1,8 @@
 """sidecar, generated from its CUE by structured.GenerateSDK."""
-from vela_definitions.core import boolean, cue_type, enum, fmt, integer, list_of, number, string
-from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, def_,
-                                     each, eq, int_type, list_type, local, ne, not_, one_of, optional, or_, param_of,
-                                     param_refs, patch_key, raw_param, string_type, trait_schema, usage)
+from vela_definitions.core import fmt
+from vela_definitions.define import (Doc, If, Let, all_of, context, decl, def_, int_type, list_for, list_type, local,
+                                     one_of, optional, param_of, param_refs, patch_key, string_type, trait_schema,
+                                     usage)
 from vela_definitions.roles import define_trait
 
 p = param_refs()
@@ -15,7 +15,6 @@ kind = def_("kind")
 addsContainer = local("AddsContainer")
 envVar = local("EnvVar")
 podTrait = local("PodTrait")
-v = local("v")
 
 print(define_trait(
 	"sidecar",
@@ -136,10 +135,10 @@ print(define_trait(
 		container: {
 			If(p.volumes.is_set()): {
 				"volumeMounts": [
-					each(For("v", p.volumes), {
-						"mountPath": v.path,
-						"name": v.name,
-					}),
+					list_for(p.volumes, lambda v: {
+							"mountPath": v.path,
+							"name": v.name,
+						}),
 				],
 			},
 			If(p.livenessProbe.is_set()): {

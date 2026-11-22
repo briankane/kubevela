@@ -36,7 +36,6 @@ func ServiceAccount() ([]byte, error) {
 	clusterName := sdk.Local("clusterName")
 	granted := sdk.Local("granted")
 	namespaced := sdk.Local("namespaced")
-	p_ := sdk.Local("p")
 	return sdk.TraitDefinition{
 		Name: "service-account",
 		Helpers: sdk.Obj{
@@ -66,20 +65,22 @@ func ServiceAccount() ([]byte, error) {
 					{"name", name},
 				}},
 				{"rules", sdk.Arr{
-					sdk.Each(sdk.For("p", privileges_), sdk.Obj{
-						{"verbs", p_.Get("verbs")},
-						{sdk.If(p_.Get("apiGroups").IsSet()), sdk.Obj{
-							{"apiGroups", p_.Get("apiGroups")},
-						}},
-						{sdk.If(p_.Get("resources").IsSet()), sdk.Obj{
-							{"resources", p_.Get("resources")},
-						}},
-						{sdk.If(p_.Get("resourceNames").IsSet()), sdk.Obj{
-							{"resourceNames", p_.Get("resourceNames")},
-						}},
-						{sdk.If(p_.Get("nonResourceURLs").IsSet()), sdk.Obj{
-							{"nonResourceURLs", p_.Get("nonResourceURLs")},
-						}},
+					sdk.ListFor(privileges_, func(p_ sdk.Dyn) any {
+						return sdk.Obj{
+							{"verbs", p_.Get("verbs")},
+							{sdk.If(p_.Get("apiGroups").IsSet()), sdk.Obj{
+								{"apiGroups", p_.Get("apiGroups")},
+							}},
+							{sdk.If(p_.Get("resources").IsSet()), sdk.Obj{
+								{"resources", p_.Get("resources")},
+							}},
+							{sdk.If(p_.Get("resourceNames").IsSet()), sdk.Obj{
+								{"resourceNames", p_.Get("resourceNames")},
+							}},
+							{sdk.If(p_.Get("nonResourceURLs").IsSet()), sdk.Obj{
+								{"nonResourceURLs", p_.Get("nonResourceURLs")},
+							}},
+						}
 					}),
 				}},
 			}},
@@ -115,10 +116,14 @@ func ServiceAccount() ([]byte, error) {
 			{sdk.Let("clusterName"), sdk.Fmt("%v:%v", ctx.Get("namespace"), account_)},
 			{sdk.Let("granted"), sdk.OneOf(sdk.Arr{}).Default(sdk.P("privileges"))},
 			{sdk.Let("cluster"), sdk.Arr{
-				sdk.Each(sdk.Clauses(sdk.For("p", granted), sdk.If(sdk.Eq(p_.Get("scope"), "cluster"))), p_),
+				sdk.ListFor(granted, func(p_ sdk.Dyn) any {
+					return sdk.OnlyIf(sdk.Eq(p_.Get("scope"), "cluster"), p_)
+				}),
 			}},
 			{sdk.Let("namespaced"), sdk.Arr{
-				sdk.Each(sdk.Clauses(sdk.For("p", granted), sdk.If(sdk.Eq(p_.Get("scope"), "namespace"))), p_),
+				sdk.ListFor(granted, func(p_ sdk.Dyn) any {
+					return sdk.OnlyIf(sdk.Eq(p_.Get("scope"), "namespace"), p_)
+				}),
 			}},
 		},
 		Description:   "Specify serviceAccount for your workload which follows the pod spec in path 'spec.template'.",

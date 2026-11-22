@@ -19,7 +19,7 @@ pub fn git_file() -> String {
 				text => string_type(),
 				json_ => bool_type(),
 				yaml_ => bool_type(),
-				"out" => first_of!(each(If(json_.clone()), json::unmarshal(text.clone())), each(If(yaml_.clone()), yaml::unmarshal(text.clone())), text.clone()),
+				"out" => first_of!(only_if(json_.clone(), json::unmarshal(text.clone())), only_if(yaml_.clone(), yaml::unmarshal(text.clone())), text.clone()),
 			},
 		}.into_value()),
 		description: "Reads a file from a registry configured in this cluster, optionally at a given branch or tag. YAML and JSON are parsed; anything else comes back as a string.".into(),
@@ -48,12 +48,12 @@ pub fn git_file() -> String {
 				},
 			}),
 			"errs" => arr![
-				each(If(and(p("required"), not(file.get("$returns").get("found")))), fmt!("required file \"{}\" is not in registry \"{}\"; set required: false to read it as an optional file", p("path"), p("registry"))),
+				only_if(and(p("required"), not(file.get("$returns").get("found"))), fmt!("required file \"{}\" is not in registry \"{}\"; set required: false to read it as an optional file", p("path"), p("registry"))),
 			],
 			path => p("path"),
 			"output" => obj! {
 				"found" => file.get("$returns").get("found"),
-				"content" => first_of!(each(If(not(file.get("$returns").get("found"))), Value::Null), field!(all!(decoded.clone(), obj! {
+				"content" => first_of!(only_if(not(file.get("$returns").get("found")), Value::Null), field!(all!(decoded.clone(), obj! {
 					text => file.get("$returns").get("content"),
 					json_ => strings::has_suffix(path.clone(), ".json"),
 					yaml_ => or(strings::has_suffix(path.clone(), ".yaml"), strings::has_suffix(path.clone(), ".yml")),

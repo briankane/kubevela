@@ -32,16 +32,14 @@ func PureIngress() ([]byte, error) {
 	port := sdk.Definition("port")
 	service := sdk.Definition("service")
 	host := sdk.Local("host")
-	k := sdk.Local("k")
 	lb := sdk.Local("lb")
 	rules := sdk.Local("rules")
-	v := sdk.Local("v")
 	return sdk.TraitDefinition{
 		Name: "pure-ingress",
 		Helpers: sdk.Obj{
 			// Clusters before 1.19 serve only the beta Ingress API.
 			{legacy, sdk.Lt(ctx.Get("clusterVersion").Get("minor"), 19)},
-			{ingressAPIVersion, sdk.FirstOf(sdk.Each(sdk.If(legacy), "networking.k8s.io/v1beta1"), "networking.k8s.io/v1")},
+			{ingressAPIVersion, sdk.FirstOf(sdk.OnlyIf(legacy, "networking.k8s.io/v1beta1"), "networking.k8s.io/v1")},
 			// The backend an Ingress path routes to, in the shape its API version takes.
 			{backend, sdk.Obj{
 				{service, sdk.StringType},
@@ -100,15 +98,17 @@ func PureIngress() ([]byte, error) {
 								{"host", sdk.P("domain")},
 								{"http", sdk.Obj{
 									{"paths", sdk.Arr{
-										sdk.Each(sdk.For("k, v", sdk.P("http")), sdk.Obj{
-											{"path", k},
-											{sdk.If(sdk.Not(legacy)), sdk.Obj{
-												{"pathType", "ImplementationSpecific"},
-											}},
-											{"backend", sdk.All(backend, sdk.Obj{
-												{service, ctx.Get("name")},
-												{port, v},
-											})},
+										sdk.ListForKV(sdk.P("http"), func(k, v sdk.Dyn) any {
+											return sdk.Obj{
+												{"path", k},
+												{sdk.If(sdk.Not(legacy)), sdk.Obj{
+													{"pathType", "ImplementationSpecific"},
+												}},
+												{"backend", sdk.All(backend, sdk.Obj{
+													{service, ctx.Get("name")},
+													{port, v},
+												})},
+											}
 										}),
 									}},
 								}},
@@ -121,8 +121,8 @@ func PureIngress() ([]byte, error) {
 		Status: sdk.Obj{
 			{sdk.Let("lb"), ctx.Get("outputs").Get("ingress").Get("status").Get("loadBalancer")},
 			{sdk.Let("rules"), ctx.Get("outputs").Get("ingress").Get("spec").Get("rules")},
-			{sdk.Let("host"), sdk.FirstOf(sdk.Each(sdk.Clauses(sdk.If(rules.IsSet()), sdk.If(sdk.Gt(sdk.Len(rules), 0)), sdk.If(sdk.Field(sdk.At(rules, 0), "host").IsSet())), sdk.Field(sdk.At(rules, 0), "host")), "")},
-			{"message", sdk.FirstOf(sdk.Each(sdk.If(sdk.Not(lb.Get("ingress").IsSet())), sdk.Add(sdk.Add("No loadBalancer found, visiting by using 'vela port-forward ", ctx.Get("appName")), " --route'\n")), sdk.Each(sdk.Clauses(sdk.If(lb.Get("ingress").IsSet()), sdk.If(sdk.Gt(sdk.Len(lb.Get("ingress")), 0)), sdk.If(sdk.Field(sdk.At(lb.Get("ingress"), 0), "ip").IsSet())), sdk.Add(sdk.Add(sdk.Add("Visiting URL: ", host), ", IP: "), sdk.Field(sdk.At(lb.Get("ingress"), 0), "ip"))), sdk.Each(sdk.Clauses(sdk.If(lb.Get("ingress").IsSet()), sdk.If(sdk.Gt(sdk.Len(lb.Get("ingress")), 0))), sdk.Add("Visiting URL: ", host)))},
+			{sdk.Let("host"), sdk.FirstOf(sdk.OnlyIf(rules.IsSet(), sdk.OnlyIf(sdk.Gt(sdk.Len(rules), 0), sdk.OnlyIf(sdk.Field(sdk.At(rules, 0), "host").IsSet(), sdk.Field(sdk.At(rules, 0), "host")))), "")},
+			{"message", sdk.FirstOf(sdk.OnlyIf(sdk.Not(lb.Get("ingress").IsSet()), sdk.Add(sdk.Add("No loadBalancer found, visiting by using 'vela port-forward ", ctx.Get("appName")), " --route'\n")), sdk.OnlyIf(lb.Get("ingress").IsSet(), sdk.OnlyIf(sdk.Gt(sdk.Len(lb.Get("ingress")), 0), sdk.OnlyIf(sdk.Field(sdk.At(lb.Get("ingress"), 0), "ip").IsSet(), sdk.Add(sdk.Add(sdk.Add("Visiting URL: ", host), ", IP: "), sdk.Field(sdk.At(lb.Get("ingress"), 0), "ip"))))), sdk.OnlyIf(lb.Get("ingress").IsSet(), sdk.OnlyIf(sdk.Gt(sdk.Len(lb.Get("ingress")), 0), sdk.Add("Visiting URL: ", host))))},
 		},
 	}.Publish()
 }

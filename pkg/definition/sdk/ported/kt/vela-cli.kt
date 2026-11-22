@@ -11,15 +11,9 @@ private val ignore = hidden("ignore")
 private val account = local("account")
 private val deDupVolumesArray = local("deDupVolumesArray")
 private val hostPaths = local("hostPaths")
-private val i = local("i")
-private val j = local("j")
 private val job__ = local("job")
 private val mountsArray = local("mountsArray")
 private val secrets = local("secrets")
-private val v_ = local("v")
-private val val_ = local("val")
-private val vi = local("vi")
-private val vj = local("vj")
 private val volumesList = local("volumesList")
 
 /** velaCli publishes vela-cli. */
@@ -31,9 +25,11 @@ fun velaCli(): String = defineWorkflowStep(
 		succeeded to obj(
 			job_ to anyType,
 			embed() to all(BuiltinConditionalWait, obj(
-				clauses(If(job_["\$returns"]["value"]["status"].isSet()), If(job_["\$returns"]["value"]["status"]["succeeded"].isSet())) to obj(
-					"\$params" to obj(
-						"continue" to gt(job_["\$returns"]["value"]["status"]["succeeded"], 0),
+				If(job_["\$returns"]["value"]["status"].isSet()) to obj(
+					If(job_["\$returns"]["value"]["status"]["succeeded"].isSet()) to obj(
+						"\$params" to obj(
+							"continue" to gt(job_["\$returns"]["value"]["status"]["succeeded"], 0),
+						),
 					),
 				),
 			)),
@@ -82,52 +78,52 @@ fun velaCli(): String = defineWorkflowStep(
 	)),
 	run = obj(
 		Let("secrets") to arr(
-			each(clauses(If(p("storage").isSet()), If(p("storage")["secret"].isSet()), For("v", p("storage")["secret"])), v_),
+			onlyIf(p("storage").isSet(), onlyIf(p("storage")["secret"].isSet(), listFor(p("storage")["secret"], { v_ -> v_ }))),
 		),
 		Let("hostPaths") to arr(
-			each(clauses(If(p("storage").isSet()), If(p("storage")["hostPath"].isSet()), For("v", p("storage")["hostPath"])), v_),
+			onlyIf(p("storage").isSet(), onlyIf(p("storage")["hostPath"].isSet(), listFor(p("storage")["hostPath"], { v_ -> v_ }))),
 		),
 		"mountsArray" to arr(
-			each(For("v", secrets), obj(
-				"name" to add("secret-", v_["name"]),
-				"mountPath" to v_["mountPath"],
-				If(v_["subPath"].isSet()) to obj(
-					"subPath" to v_["subPath"],
-				),
-			)),
-			each(For("v", hostPaths), obj(
-				"name" to add("hostpath-", v_["name"]),
-				"mountPath" to v_["mountPath"],
-			)),
+			listFor(secrets, { v_ -> obj(
+					"name" to add("secret-", v_["name"]),
+					"mountPath" to v_["mountPath"],
+					If(v_["subPath"].isSet()) to obj(
+						"subPath" to v_["subPath"],
+					),
+				) }),
+			listFor(hostPaths, { v_ -> obj(
+					"name" to add("hostpath-", v_["name"]),
+					"mountPath" to v_["mountPath"],
+				) }),
 		),
 		"volumesList" to arr(
-			each(For("v", secrets), obj(
-				"name" to add("secret-", v_["name"]),
-				"secret" to obj(
-					"defaultMode" to v_["defaultMode"],
-					"secretName" to v_["secretName"],
-					If(v_["items"].isSet()) to obj(
-						"items" to v_["items"],
+			listFor(secrets, { v_ -> obj(
+					"name" to add("secret-", v_["name"]),
+					"secret" to obj(
+						"defaultMode" to v_["defaultMode"],
+						"secretName" to v_["secretName"],
+						If(v_["items"].isSet()) to obj(
+							"items" to v_["items"],
+						),
 					),
-				),
-			)),
-			each(For("v", hostPaths), obj(
-				"name" to add("hostpath-", v_["name"]),
-				"hostPath" to obj(
-					"path" to v_["path"],
-					"type" to v_["type"],
-				),
-			)),
+				) }),
+			listFor(hostPaths, { v_ -> obj(
+					"name" to add("hostpath-", v_["name"]),
+					"hostPath" to obj(
+						"path" to v_["path"],
+						"type" to v_["type"],
+					),
+				) }),
 		),
 		"deDupVolumesArray" to arr(
-			each(clauses(For("val", arr(
-				each(For("i, vi", volumesList), obj(
-					clauses(For("j, vj", volumesList), If(and(lt(j, i), eq(vi["name"], vj["name"])))) to obj(
-						ignore to true,
-					),
-					embed() to vi,
-				)),
-			)), If(not(val_["_ignore"].isSet()))), val_),
+			listFor(arr(
+				listForKV(volumesList, { i, vi -> obj(
+						embed() to objForKV(volumesList, { j, vj -> onlyIf(and(lt(j, i), eq(vi["name"], vj["name"])), obj(
+								ignore to true,
+							)) }),
+						embed() to vi,
+					) }),
+			), { val_ -> onlyIf(not(val_["_ignore"].isSet()), val_) }),
 		),
 		// The Job runs as this account in the Application's namespace. Without it the Job creates no
 		// pod and never finishes, so the step fails at once instead. Any other read error (a requester
@@ -141,10 +137,12 @@ fun velaCli(): String = defineWorkflowStep(
 			))),
 		)),
 		"noAccount" to obj(
-			clauses(If(account["\$returns"]["err"].isSet()), If(strings.contains(account["\$returns"]["err"], "not found"))) to obj(
-				"breakWorkflow" to call(BuiltinFail, BuiltinFailParams(
-					message = As<String>(fmt("service account {} not found in namespace {}: the vela-cli Job runs as it", p("serviceAccountName"), ctx["namespace"])),
-				)),
+			If(account["\$returns"]["err"].isSet()) to obj(
+				If(strings.contains(account["\$returns"]["err"], "not found")) to obj(
+					"breakWorkflow" to call(BuiltinFail, BuiltinFailParams(
+						message = As<String>(fmt("service account {} not found in namespace {}: the vela-cli Job runs as it", p("serviceAccountName"), ctx["namespace"])),
+					)),
+				),
 			),
 		),
 		"job" to call(KubeApply, KubeApplyParams(
@@ -182,11 +180,13 @@ fun velaCli(): String = defineWorkflowStep(
 		)),
 		"log" to stepLog,
 		"fail" to obj(
-			clauses(If(job__["\$returns"]["value"]["status"].isSet()), If(job__["\$returns"]["value"]["status"]["failed"].isSet())) to obj(
-				If(gt(job__["\$returns"]["value"]["status"]["failed"], 2)) to obj(
-					"breakWorkflow" to call(BuiltinFail, BuiltinFailParams(
-						message = v<String>("failed to execute vela command"),
-					)),
+			If(job__["\$returns"]["value"]["status"].isSet()) to obj(
+				If(job__["\$returns"]["value"]["status"]["failed"].isSet()) to obj(
+					If(gt(job__["\$returns"]["value"]["status"]["failed"], 2)) to obj(
+						"breakWorkflow" to call(BuiltinFail, BuiltinFailParams(
+							message = v<String>("failed to execute vela command"),
+						)),
+					),
 				),
 			),
 		),

@@ -1,8 +1,6 @@
 """lifecycle, generated from its CUE by structured.GenerateSDK."""
-from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
-from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, def_,
-                                     each, eq, int_type, list_type, local, ne, not_, one_of, optional, or_, param_of,
-                                     param_refs, raw_param, string_type, trait_schema)
+from vela_definitions.define import (If, Let, all_of, context, decl, def_, int_type, list_type, local, one_of, optional,
+                                     param_of, param_refs, string_type, trait_schema)
 from vela_definitions.roles import define_trait
 
 p = param_refs()

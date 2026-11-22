@@ -43,7 +43,7 @@ func HttpGet() ([]byte, error) {
 				{text, sdk.StringType},
 				{json, sdk.BoolType},
 				{yaml, sdk.BoolType},
-				{"out", sdk.FirstOf(sdk.Each(sdk.If(json), sdk.JSON.Unmarshal(text)), sdk.Each(sdk.If(yaml), sdk.YAML.Unmarshal(text)), text)},
+				{"out", sdk.FirstOf(sdk.OnlyIf(json, sdk.JSON.Unmarshal(text)), sdk.OnlyIf(yaml, sdk.YAML.Unmarshal(text)), text)},
 			}},
 		},
 		Description: "GETs a URL. The response is parsed when Content-Type says JSON or YAML; a non-2xx fails the source rather than becoming its value.",
@@ -66,7 +66,7 @@ func HttpGet() ([]byte, error) {
 			})},
 			{status, res.Get("$returns").Get("statusCode")},
 			{"errs", sdk.Arr{
-				sdk.Each(sdk.If(sdk.Or(sdk.Lt(status, 200), sdk.Gt(status, 299))), sdk.Fmt("GET %v returned %v", sdk.P("url"), status)),
+				sdk.OnlyIf(sdk.Or(sdk.Lt(status, 200), sdk.Gt(status, 299)), sdk.Fmt("GET %v returned %v", sdk.P("url"), status)),
 			}},
 			{contentType, sdk.OneOf("").Default(sdk.Strings.ToLower(sdk.At(sdk.At(res.Get("$returns").Get("header"), "Content-Type"), 0)))},
 			{"output", sdk.Obj{

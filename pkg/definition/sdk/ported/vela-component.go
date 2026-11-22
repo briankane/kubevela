@@ -42,12 +42,6 @@ func VelaComponent() ([]byte, error) {
 	services := sdk.Hidden("services")
 	svc := sdk.Hidden("svc")
 	traits := sdk.Hidden("traits")
-	i := sdk.Local("i")
-	j := sdk.Local("j")
-	p_ := sdk.Local("p")
-	s := sdk.Local("s")
-	t_ := sdk.Local("t")
-	u := sdk.Local("u")
 	return sdk.SourceDefinition{
 		Name:    "vela-component",
 		Imports: []string{"vela/kube"},
@@ -66,7 +60,7 @@ func VelaComponent() ([]byte, error) {
 			// The cluster an Application's service entry is placed in, the hub reporting none.
 			{clusterOf, sdk.Obj{
 				{service, sdk.AnyType},
-				{"out", sdk.FirstOf(sdk.Each(sdk.If(sdk.Ne(sdk.OneOf("").Default(service.Get("cluster")), "")), sdk.OneOf("").Default(service.Get("cluster"))), "local")},
+				{"out", sdk.FirstOf(sdk.OnlyIf(sdk.Ne(sdk.OneOf("").Default(service.Get("cluster")), ""), sdk.OneOf("").Default(service.Get("cluster"))), "local")},
 			}},
 			// A source reporting live status: kept for a minute, and never served stale.
 			{sdk.Let("LiveStatus"), sdk.All(sdk.SourceSchema, sdk.Obj{
@@ -110,23 +104,29 @@ func VelaComponent() ([]byte, error) {
 			{cluster, sdk.OneOf("local").Default(sdk.P("cluster"))},
 			{services, sdk.OneOf(sdk.Arr{}).Default(app.Get("$returns").Get("status").Get("services"))},
 			{named, sdk.Arr{
-				sdk.Each(sdk.Clauses(sdk.For("s", services), sdk.If(sdk.Eq(s.Get("name"), sdk.P("component")))), sdk.Obj{
-					{"cluster", sdk.Field(sdk.All(clusterOf, sdk.Obj{
-						{service, s},
-					}), "out")},
-					{"svc", s},
+				sdk.ListFor(services, func(s sdk.Dyn) any {
+					return sdk.OnlyIf(sdk.Eq(s.Get("name"), sdk.P("component")), sdk.Obj{
+						{"cluster", sdk.Field(sdk.All(clusterOf, sdk.Obj{
+							{service, s},
+						}), "out")},
+						{"svc", s},
+					})
 				}),
 			}},
 			{matches, sdk.Arr{
-				sdk.Each(sdk.Clauses(sdk.For("p", named), sdk.If(sdk.Eq(p_.Get("cluster"), cluster))), p_),
+				sdk.ListFor(named, func(p_ sdk.Dyn) any {
+					return sdk.OnlyIf(sdk.Eq(p_.Get("cluster"), cluster), p_)
+				}),
 			}},
 			{"errs", sdk.Arr{
-				sdk.Each(sdk.If(sdk.Eq(sdk.Len(named), 0)), sdk.Fmt("application %v/%v reports no component %v", ns, sdk.P("app"), sdk.P("component"))),
-				sdk.Each(sdk.If(sdk.And(sdk.Gt(sdk.Len(named), 0), sdk.Eq(sdk.Len(matches), 0))), sdk.Add(sdk.Fmt("component %v of application %v/%v is not placed in cluster %v; it is in: ", sdk.P("component"), ns, sdk.P("app"), cluster), sdk.Strings.Join(sdk.Arr{
-					sdk.Each(sdk.For("p", named), p_.Get("cluster")),
+				sdk.OnlyIf(sdk.Eq(sdk.Len(named), 0), sdk.Fmt("application %v/%v reports no component %v", ns, sdk.P("app"), sdk.P("component"))),
+				sdk.OnlyIf(sdk.And(sdk.Gt(sdk.Len(named), 0), sdk.Eq(sdk.Len(matches), 0)), sdk.Add(sdk.Fmt("component %v of application %v/%v is not placed in cluster %v; it is in: ", sdk.P("component"), ns, sdk.P("app"), cluster), sdk.Strings.Join(sdk.Arr{
+					sdk.ListFor(named, func(p_ sdk.Dyn) any {
+						return p_.Get("cluster")
+					}),
 				}, ", "))),
 			}},
-			{svc, sdk.FirstOf(sdk.Each(sdk.If(sdk.Gt(sdk.Len(matches), 0)), sdk.Field(sdk.At(matches, 0), "svc")), sdk.Obj{})},
+			{svc, sdk.FirstOf(sdk.OnlyIf(sdk.Gt(sdk.Len(matches), 0), sdk.Field(sdk.At(matches, 0), "svc")), sdk.Obj{})},
 			{traits, sdk.OneOf(sdk.Arr{}).Default(svc.Get("traits"))},
 			{"output", sdk.Obj{
 				{"name", sdk.P("component")},
@@ -139,14 +139,18 @@ func VelaComponent() ([]byte, error) {
 				// Keyed by type, so where a component carries two traits of one type the first wins:
 				// the guard emits an entry only at the first index of its type.
 				{"traits", sdk.Obj{
-					{sdk.Clauses(sdk.For("i, t", traits), sdk.If(sdk.Eq(sdk.FirstOf(sdk.Each(sdk.Clauses(sdk.For("j, u", traits), sdk.If(sdk.Eq(u.Get("type"), t_.Get("type")))), j)), i))), sdk.Obj{
-						{sdk.Key(sdk.Fmt("%v", t_.Get("type"))), sdk.Obj{
-							{"healthy", t_.Get("healthy")},
-							{"pending", sdk.OneOf(false).Default(t_.Get("pending"))},
-							{"message", sdk.OneOf("").Default(t_.Get("message"))},
-							{"details", sdk.OneOf(sdk.Obj{}).Default(t_.Get("details"))},
-						}},
-					}},
+					{sdk.Embed(), sdk.ObjForKV(traits, func(i, t_ sdk.Dyn) any {
+						return sdk.OnlyIf(sdk.Eq(sdk.FirstOf(sdk.ListForKV(traits, func(j, u sdk.Dyn) any {
+							return sdk.OnlyIf(sdk.Eq(u.Get("type"), t_.Get("type")), j)
+						})), i), sdk.Obj{
+							{sdk.Key(sdk.Fmt("%v", t_.Get("type"))), sdk.Obj{
+								{"healthy", t_.Get("healthy")},
+								{"pending", sdk.OneOf(false).Default(t_.Get("pending"))},
+								{"message", sdk.OneOf("").Default(t_.Get("message"))},
+								{"details", sdk.OneOf(sdk.Obj{}).Default(t_.Get("details"))},
+							}},
+						})
+					})},
 				}},
 			}},
 		},

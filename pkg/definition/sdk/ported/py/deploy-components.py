@@ -1,8 +1,8 @@
 """deploy-components, generated from its CUE by structured.GenerateSDK."""
-from vela_definitions.core import boolean, cue_type, enum, fmt, integer, list_of, number, string
-from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, clauses, context, cue, decl,
-                                     each, eq, gt, hidden, key, len_, list_type, local, ne, not_, or_, param_of,
-                                     param_refs, raw_param, string_type, usage, workflow_step_schema)
+from vela_definitions.core import fmt
+from vela_definitions.define import (Doc, If, Let, all_of, call, context, decl, embed, eq, gt, hidden, key, len_,
+                                     list_for, list_for_kv, list_type, local, not_, obj_for, obj_for_kv, only_if,
+                                     param_of, param_refs, string_type, usage, workflow_step_schema)
 from vela_definitions.roles import define_workflow_step
 from vela_definitions.stdlib import list_, strings
 from vela_definitions.providers import BuiltinFail, BuiltinFailParams, MulticlusterGetPlacementsFromTopologyPolicies, MulticlusterGetPlacementsFromTopologyPoliciesParams, OamApplyComponent, OamApplyComponentParams, OamLoadComponets
@@ -12,11 +12,7 @@ ctx = context()
 deliveryStep = local("DeliveryStep")
 loadedNames = hidden("loadedNames")
 missingComponents = hidden("missingComponents")
-comp = local("comp")
 components = local("components")
-entry = local("entry")
-name = local("name")
-p_ = local("p")
 placements = local("placements")
 
 print(define_workflow_step(
@@ -43,10 +39,10 @@ print(define_workflow_step(
 		"components": OamLoadComponets,
 		# Iterating (not an indexed lookup) avoids evaluating before "components" resolves.
 		loadedNames: [
-			each(For("name, _", components["$returns"].value), name),
+			list_for_kv(components["$returns"].value, lambda name, _: name),
 		],
 		missingComponents: [
-			each(clauses(For("entry", p.components), If(not_(list_.contains(loadedNames, entry.name)))), entry.name),
+			list_for(p.components, lambda entry: only_if(not_(list_.contains(loadedNames, entry.name)), entry.name)),
 		],
 		If(gt(len_(missingComponents), 0)): {
 			"validateComponents": call(BuiltinFail, BuiltinFailParams(
@@ -55,24 +51,24 @@ print(define_workflow_step(
 		},
 		If(eq(len_(missingComponents), 0)): {
 			"deploy": {
-				For("name, comp", components["$returns"].value): {
-					clauses(For("entry", p.components), If(eq(entry.name, name))): {
-						key(fmt("{}", name)): {
-							"placements": call(MulticlusterGetPlacementsFromTopologyPolicies, MulticlusterGetPlacementsFromTopologyPoliciesParams(
-								policies=entry.policies,
-							)),
-							"apply": {
-								For("p", placements["$returns"].placements): {
-									key(fmt("{}-{}", p_.cluster, p_.namespace)): call(OamApplyComponent, OamApplyComponentParams(
-										value=comp,
-										cluster=p_.cluster,
-										namespace=p_.namespace,
+				embed(): obj_for_kv(components["$returns"].value, lambda name, comp: {
+						embed(): obj_for(p.components, lambda entry: only_if(eq(entry.name, name), {
+								key(fmt("{}", name)): {
+									"placements": call(MulticlusterGetPlacementsFromTopologyPolicies, MulticlusterGetPlacementsFromTopologyPoliciesParams(
+										policies=entry.policies,
 									)),
+									"apply": {
+										embed(): obj_for(placements["$returns"].placements, lambda p_: {
+												key(fmt("{}-{}", p_.cluster, p_.namespace)): call(OamApplyComponent, OamApplyComponentParams(
+													value=comp,
+													cluster=p_.cluster,
+													namespace=p_.namespace,
+												)),
+											}),
+									},
 								},
-							},
-						},
-					},
-				},
+							})),
+					}),
 			},
 		},
 	},

@@ -1,5 +1,5 @@
 // expose, generated from its CUE by structured.GenerateSDK.
-import { add, and, at, clauses, context, decl, Doc, each, eq, field, firstOf, fmt, For, hidden, If, intType, labelAppComponent, Let, listType, local, mapType, ne, not, oneOf, optional, or, orElse, paramOf, paramRefs, stringType, t, usage } from "../../ts/typed";
+import { add, and, at, context, decl, Doc, eq, field, firstOf, fmt, hidden, If, intType, labelAppComponent, Let, listFor, listType, local, mapType, ne, not, oneOf, onlyIf, optional, or, orElse, paramOf, paramRefs, stringType, t, usage } from "../../ts/typed";
 import { defineTrait } from "../../ts/roles";
 import { service } from "../../ts/kinds";
 import { strconv, strings } from "../../ts/stdlib";
@@ -8,9 +8,7 @@ const p = paramRefs();
 const ctx = context();
 const name = hidden("name");
 const ip = local("ip");
-const p_ = local("p");
 const svc = local("svc");
-const v = local("v");
 
 console.log(defineTrait({
 	name: "expose",
@@ -53,37 +51,41 @@ console.log(defineTrait({
 					[If(p.matchLabels.isSet())]: {
 						selector: p.matchLabels,
 					},
-					[clauses(If(p.port.isSet()), If(not(p.ports.isSet())))]: {
-						ports: [
-							each(For("p", p.port), {
-								name: add("port-", strconv.formatInt(p_, 10)),
-								port: p_,
-								targetPort: p_,
-							}),
-						],
+					[If(p.port.isSet())]: {
+						[If(not(p.ports.isSet()))]: {
+							ports: [
+								listFor(p.port, (p_) => ({
+										name: add("port-", strconv.formatInt(p_, 10)),
+										port: p_,
+										targetPort: p_,
+									})),
+							],
+						},
 					},
 					[If(p.ports.isSet())]: {
 						ports: [
-							each(For("v", p.ports), {
-								port: v.port,
-								targetPort: v.port,
-								[If(v.name.isSet())]: {
-									name: v.name,
-								},
-								[If(not(v.name.isSet()))]: {
-									[name]: add("port-", strconv.formatInt(v.port, 10)),
-									name: stringType.default(name),
-									[If(ne(v.protocol, "TCP"))]: {
-										name: add(add(name, "-"), strings.toLower(v.protocol)),
+							listFor(p.ports, (v) => ({
+									port: v.port,
+									targetPort: v.port,
+									[If(v.name.isSet())]: {
+										name: v.name,
 									},
-								},
-								[clauses(If(v.nodePort.isSet()), If(eq(p.type, "NodePort")))]: {
-									nodePort: v.nodePort,
-								},
-								[If(v.protocol.isSet())]: {
-									protocol: v.protocol,
-								},
-							}),
+									[If(not(v.name.isSet()))]: {
+										[name]: add("port-", strconv.formatInt(v.port, 10)),
+										name: stringType.default(name),
+										[If(ne(v.protocol, "TCP"))]: {
+											name: add(add(name, "-"), strings.toLower(v.protocol)),
+										},
+									},
+									[If(v.nodePort.isSet())]: {
+										[If(eq(p.type, "NodePort"))]: {
+											nodePort: v.nodePort,
+										},
+									},
+									[If(v.protocol.isSet())]: {
+										protocol: v.protocol,
+									},
+								})),
 						],
 					},
 					type: p.type,
@@ -95,6 +97,6 @@ console.log(defineTrait({
 		[Let("svc")]: ctx.outputs.service,
 		[Let("ip")]: orElse(field(at(svc.status.loadBalancer.ingress, 0), "ip"), ""),
 		healthy: or(ne(svc.spec.type, "LoadBalancer"), ne(ip, "")),
-		message: firstOf(each(If(eq(svc.spec.type, "ClusterIP")), fmt`ClusterIP: ${svc.spec.clusterIP}`), each(If(and(eq(svc.spec.type, "LoadBalancer"), ne(ip, ""))), fmt`ExternalIP: ${ip}`), each(If(eq(svc.spec.type, "LoadBalancer")), "ExternalIP: Pending"), ""),
+		message: firstOf(onlyIf(eq(svc.spec.type, "ClusterIP"), fmt`ClusterIP: ${svc.spec.clusterIP}`), onlyIf(and(eq(svc.spec.type, "LoadBalancer"), ne(ip, "")), fmt`ExternalIP: ${ip}`), onlyIf(eq(svc.spec.type, "LoadBalancer"), "ExternalIP: Pending"), ""),
 	},
 }));

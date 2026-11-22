@@ -1,9 +1,8 @@
 """task, generated from its CUE by structured.GenerateSDK."""
-from vela_definitions.core import boolean, cue_type, enum, fmt, integer, list_of, number, string
-from vela_definitions.define import (Clause, Doc, For, If, LABEL_APP_COMPONENT, LABEL_APP_NAME, Let, NULL, all_of, and_,
-                                     call, context, cue, decl, def_, each, embed, eq, int_type, list_type, local,
-                                     map_type, ne, not_, one_of, optional, or_, or_else, param_of, param_refs,
-                                     raw_param, string_type, usage)
+from vela_definitions.core import enum, fmt, integer, list_of, string
+from vela_definitions.define import (Doc, If, LABEL_APP_COMPONENT, LABEL_APP_NAME, Let, context, decl, def_, embed, eq,
+                                     int_type, list_for, list_type, local, map_type, one_of, optional, or_else,
+                                     param_of, param_refs, string_type, usage)
 from vela_definitions.roles import define_component
 from vela_definitions.kinds import job
 
@@ -15,7 +14,6 @@ failed = local("failed")
 st = local("st")
 succeeded = local("succeeded")
 type = local("type")
-v = local("v")
 
 print(define_component(
 	"task",
@@ -197,54 +195,54 @@ print(define_component(
 								},
 								If(p.volumes.is_set()): {
 									"volumeMounts": [
-										each(For("v", p.volumes), {
-											"mountPath": v.mountPath,
-											"name": v.name,
-										}),
+										list_for(p.volumes, lambda v: {
+												"mountPath": v.mountPath,
+												"name": v.name,
+											}),
 									],
 								},
 							},
 						],
 						If(p.volumes.is_set()): {
 							"volumes": [
-								each(For("v", p.volumes), {
-									"name": v.name,
-									If(eq(v.type, "pvc")): {
-										"persistentVolumeClaim": {
-											"claimName": v.claimName,
-										},
-									},
-									If(eq(v.type, "configMap")): {
-										"configMap": {
-											"defaultMode": v.defaultMode,
-											"name": v.cmName,
-											If(v.items.is_set()): {
-												"items": v.items,
+								list_for(p.volumes, lambda v: {
+										"name": v.name,
+										If(eq(v.type, "pvc")): {
+											"persistentVolumeClaim": {
+												"claimName": v.claimName,
 											},
 										},
-									},
-									If(eq(v.type, "secret")): {
-										"secret": {
-											"defaultMode": v.defaultMode,
-											"secretName": v.secretName,
-											If(v.items.is_set()): {
-												"items": v.items,
+										If(eq(v.type, "configMap")): {
+											"configMap": {
+												"defaultMode": v.defaultMode,
+												"name": v.cmName,
+												If(v.items.is_set()): {
+													"items": v.items,
+												},
 											},
 										},
-									},
-									If(eq(v.type, "emptyDir")): {
-										"emptyDir": {
-											"medium": v.medium,
+										If(eq(v.type, "secret")): {
+											"secret": {
+												"defaultMode": v.defaultMode,
+												"secretName": v.secretName,
+												If(v.items.is_set()): {
+													"items": v.items,
+												},
+											},
 										},
-									},
-								}),
+										If(eq(v.type, "emptyDir")): {
+											"emptyDir": {
+												"medium": v.medium,
+											},
+										},
+									}),
 							],
 						},
 						If(p.imagePullSecrets.is_set()): {
 							"imagePullSecrets": [
-								each(For("v", p.imagePullSecrets), {
-									"name": v,
-								}),
+								list_for(p.imagePullSecrets, lambda v: {
+										"name": v,
+									}),
 							],
 						},
 					},

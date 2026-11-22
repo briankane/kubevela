@@ -1,16 +1,13 @@
 """topologyspreadconstraints, generated from its CUE by structured.GenerateSDK."""
-from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
-from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, at, call, clauses, context, cue,
-                                     decl, def_, each, eq, int_type, key, list_type, local, map_type, ne, not_, one_of,
-                                     optional, or_, param_of, param_refs, raw_param, string_type, trait_schema, usage)
+from vela_definitions.define import (Doc, Let, all_of, at, context, decl, def_, embed, int_type, key, list_for,
+                                     list_type, local, map_type, obj_for, one_of, only_if, optional, param_of,
+                                     param_refs, string_type, trait_schema, usage)
 from vela_definitions.roles import define_trait
 
 p = param_refs()
 ctx = context()
 labelSelector = def_("LabelSelector")
 podTrait = local("PodTrait")
-k = local("k")
-v = local("v")
 
 print(define_trait(
 	"topologyspreadconstraints",
@@ -62,20 +59,20 @@ print(define_trait(
 			"template": {
 				"spec": {
 					"topologySpreadConstraints": [
-						each(For("v", p.constraints), {
-							"maxSkew": v.maxSkew,
-							"topologyKey": v.topologyKey,
-							"whenUnsatisfiable": v.whenUnsatisfiable,
-							"labelSelector": v.labelSelector,
-							clauses(For("k", [
-								"nodeAffinityPolicy",
-								"nodeTaintsPolicy",
-								"minDomains",
-								"matchLabelKeys",
-							]), If(at(v, k).is_set())): {
-								key(k): at(v, k),
-							},
-						}),
+						list_for(p.constraints, lambda v: {
+								"maxSkew": v.maxSkew,
+								"topologyKey": v.topologyKey,
+								"whenUnsatisfiable": v.whenUnsatisfiable,
+								"labelSelector": v.labelSelector,
+								embed(): obj_for([
+									"nodeAffinityPolicy",
+									"nodeTaintsPolicy",
+									"minDomains",
+									"matchLabelKeys",
+								], lambda k: only_if(at(v, k).is_set(), {
+										key(k): at(v, k),
+									})),
+							}),
 					],
 				},
 			},

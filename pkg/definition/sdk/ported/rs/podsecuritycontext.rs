@@ -5,8 +5,6 @@ use vela_definitions::*;
 pub fn podsecuritycontext() -> String {
 	let securityProfile = def("SecurityProfile");
 	let podTrait = local("PodTrait");
-	let k = local("k");
-	let p_ = local("p");
 	let params = local("params");
 	TraitDefinition {
 		name: "podsecuritycontext",
@@ -43,9 +41,9 @@ pub fn podsecuritycontext() -> String {
 				"template" => obj! {
 					"spec" => obj! {
 						"securityContext" => obj! {
-							clauses!(For("k, p", params.clone()), If(p_.get("value").is_set())) => obj! {
-								key(k.clone()) => p_.get("value"),
-							},
+							embed() => obj_for_kv(params.clone(), |k, p_| only_if(p_.get("value").is_set(), obj! {
+									key(k.clone()) => p_.get("value"),
+								})),
 						},
 					},
 				},

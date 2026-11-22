@@ -1,8 +1,7 @@
 """restart-workflow, generated from its CUE by structured.GenerateSDK."""
-from vela_definitions.core import boolean, cue_type, enum, fmt, integer, list_of, number, string
-from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, any_type, at, call, clauses,
-                                     context, cue, decl, def_, each, embed, eq, field, gt, hidden, len_, local, ne,
-                                     not_, or_, param_of, param_refs, raw_param, string_type)
+from vela_definitions.core import fmt
+from vela_definitions.define import (If, all_of, any_type, at, call, context, decl, def_, embed, field, gt, hidden,
+                                     len_, list_for, local, ne, only_if, param_of, param_refs, string_type)
 from vela_definitions.roles import define_workflow_step
 from vela_definitions.kinds import job
 from vela_definitions.providers import BuiltinConditionalWait, BuiltinFail, BuiltinFailParams, KubeApply, KubeApplyParams
@@ -14,7 +13,6 @@ job_ = def_("job")
 paramCount = hidden("paramCount")
 script = hidden("script")
 job__ = local("job")
-k = local("k")
 params = local("params")
 
 print(define_workflow_step(
@@ -25,9 +23,11 @@ print(define_workflow_step(
 		succeeded: {
 			job_: any_type,
 			embed(): all_of(BuiltinConditionalWait, {
-				clauses(If(job_["$returns"].value.status.is_set()), If(job_["$returns"].value.status.succeeded.is_set())): {
-					"$params": {
-						"continue": gt(job_["$returns"].value.status.succeeded, 0),
+				If(job_["$returns"].value.status.is_set()): {
+					If(job_["$returns"].value.status.succeeded.is_set()): {
+						"$params": {
+							"continue": gt(job_["$returns"].value.status.succeeded, 0),
+						},
 					},
 				},
 			}),
@@ -43,11 +43,11 @@ print(define_workflow_step(
 	}),
 	run={
 		paramCount: len_([
-			each(clauses(For("k", [
+			list_for([
 				"at",
 				"after",
 				"every",
-			]), If(field(at(params, k), "value").is_set())), 1),
+			], lambda k: only_if(field(at(params, k), "value").is_set(), 1)),
 		]),
 		If(ne(paramCount, 1)): {
 			"validateParams": call(BuiltinFail, BuiltinFailParams(

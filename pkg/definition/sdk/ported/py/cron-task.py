@@ -1,10 +1,10 @@
 """cron-task, generated from its CUE by structured.GenerateSDK."""
-from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
-from vela_definitions.define import (Clause, Doc, For, If, LABEL_APP_COMPONENT, LABEL_APP_NAME, Let, NULL, all_of, and_,
-                                     at, call, clauses, component_schema, context, cue, decl, def_, each, embed,
-                                     enum_type, eq, ge, hidden, int_type, len_, list_type, local, lt, map_type, ne,
-                                     not_, one_of, optional, or_, or_else, param_of, param_refs, params_schema,
-                                     raw_param, string_type, usage)
+from vela_definitions.core import boolean, enum, integer, string
+from vela_definitions.define import (Doc, If, LABEL_APP_COMPONENT, LABEL_APP_NAME, Let, all_of, and_, at,
+                                     component_schema, context, decl, def_, embed, enum_type, eq, ge, hidden, int_type,
+                                     len_, list_for, list_for_kv, list_type, local, lt, map_type, not_, one_of, only_if,
+                                     optional, or_else, param_of, param_refs, params_schema, string_type, then_for,
+                                     usage)
 from vela_definitions.roles import define_component
 from vela_definitions.workload import K8sCronJob
 
@@ -21,16 +21,10 @@ probeBase = def_("ProbeBase")
 volumeMounts = def_("VolumeMounts")
 pod = hidden("Pod")
 pod_ = hidden("pod")
-i = local("i")
-j = local("j")
-kind = local("kind")
 legacy = local("legacy")
 mounts = local("mounts")
 podVolumes = local("podVolumes")
 type = local("type")
-v = local("v")
-vi = local("vi")
-vj = local("vj")
 vm = local("vm")
 volumesList = local("volumesList")
 
@@ -43,71 +37,71 @@ print(define_component(
 			"params": podParams,
 			Let("vm"): p.volumeMounts,
 			Let("mounts"): [
-				each(clauses(For("kind", [
+				list_for([
 					"pvc",
 					"configMap",
 					"secret",
 					"emptyDir",
 					"hostPath",
-				]), If(vm.is_set()), If(at(vm, kind).is_set()), For("v", at(vm, kind))), {
-					"mountPath": v.mountPath,
-					If(v.subPath.is_set()): {
-						"subPath": v.subPath,
-					},
-					If(v.readOnly.is_set()): {
-						"readOnly": v.readOnly,
-					},
-					If(v.mountPropagation.is_set()): {
-						"mountPropagation": v.mountPropagation,
-					},
-					"name": v.name,
-				}),
+				], lambda kind: only_if(vm.is_set(), only_if(at(vm, kind).is_set(), then_for(at(vm, kind), lambda v: {
+							"mountPath": v.mountPath,
+							If(v.subPath.is_set()): {
+								"subPath": v.subPath,
+							},
+							If(v.readOnly.is_set()): {
+								"readOnly": v.readOnly,
+							},
+							If(v.mountPropagation.is_set()): {
+								"mountPropagation": v.mountPropagation,
+							},
+							"name": v.name,
+						})))),
 			],
 			Let("volumesList"): [
-				each(clauses(If(vm.is_set()), If(vm.pvc.is_set()), For("v", vm.pvc)), {
-					"name": v.name,
-					"persistentVolumeClaim": {
-						"claimName": v.claimName,
-					},
-				}),
-				each(clauses(If(vm.is_set()), If(vm.configMap.is_set()), For("v", vm.configMap)), {
-					"name": v.name,
-					"configMap": {
-						"defaultMode": v.defaultMode,
-						"name": v.cmName,
-						If(v.items.is_set()): {
-							"items": v.items,
+				only_if(vm.is_set(), only_if(vm.pvc.is_set(), list_for(vm.pvc, lambda v: {
+						"name": v.name,
+						"persistentVolumeClaim": {
+							"claimName": v.claimName,
 						},
-					},
-				}),
-				each(clauses(If(vm.is_set()), If(vm.secret.is_set()), For("v", vm.secret)), {
-					"name": v.name,
-					"secret": {
-						"defaultMode": v.defaultMode,
-						"secretName": v.secretName,
-						If(v.items.is_set()): {
-							"items": v.items,
+					}))),
+				only_if(vm.is_set(), only_if(vm.configMap.is_set(), list_for(vm.configMap, lambda v: {
+						"name": v.name,
+						"configMap": {
+							"defaultMode": v.defaultMode,
+							"name": v.cmName,
+							If(v.items.is_set()): {
+								"items": v.items,
+							},
 						},
-					},
-				}),
-				each(clauses(If(vm.is_set()), If(vm.emptyDir.is_set()), For("v", vm.emptyDir)), {
-					"name": v.name,
-					"emptyDir": {
-						"medium": v.medium,
-					},
-				}),
-				each(clauses(If(vm.is_set()), If(vm.hostPath.is_set()), For("v", vm.hostPath)), {
-					"name": v.name,
-					"hostPath": {
-						"path": v.path,
-					},
-				}),
+					}))),
+				only_if(vm.is_set(), only_if(vm.secret.is_set(), list_for(vm.secret, lambda v: {
+						"name": v.name,
+						"secret": {
+							"defaultMode": v.defaultMode,
+							"secretName": v.secretName,
+							If(v.items.is_set()): {
+								"items": v.items,
+							},
+						},
+					}))),
+				only_if(vm.is_set(), only_if(vm.emptyDir.is_set(), list_for(vm.emptyDir, lambda v: {
+						"name": v.name,
+						"emptyDir": {
+							"medium": v.medium,
+						},
+					}))),
+				only_if(vm.is_set(), only_if(vm.hostPath.is_set(), list_for(vm.hostPath, lambda v: {
+						"name": v.name,
+						"hostPath": {
+							"path": v.path,
+						},
+					}))),
 			],
 			# The first volume of each name wins.
 			Let("podVolumes"): [
-				each(clauses(For("i, vi", volumesList), If(eq(len_([
-					each(clauses(For("j, vj", volumesList), If(and_(lt(j, i), eq(vj.name, vi.name)))), vj),
-				]), 0))), vi),
+				list_for_kv(volumesList, lambda i, vi: only_if(eq(len_([
+						list_for_kv(volumesList, lambda j, vj: only_if(and_(lt(j, i), eq(vj.name, vi.name)), vj)),
+					]), 0), vi)),
 			],
 			Let("legacy"): and_(p.volumes.is_set(), not_(p.volumeMounts.is_set())),
 			pod_: {
@@ -159,10 +153,10 @@ print(define_component(
 							},
 							If(legacy): {
 								"volumeMounts": [
-									each(For("v", p.volumes), {
-										"mountPath": v.mountPath,
-										"name": v.name,
-									}),
+									list_for(p.volumes, lambda v: {
+											"mountPath": v.mountPath,
+											"name": v.name,
+										}),
 								],
 							},
 							If(p.volumeMounts.is_set()): {
@@ -178,44 +172,44 @@ print(define_component(
 					],
 					If(p.imagePullSecrets.is_set()): {
 						"imagePullSecrets": [
-							each(For("v", p.imagePullSecrets), {
-								"name": v,
-							}),
+							list_for(p.imagePullSecrets, lambda v: {
+									"name": v,
+								}),
 						],
 					},
 					If(legacy): {
 						"volumes": [
-							each(For("v", p.volumes), {
-								"name": v.name,
-								If(eq(v.type, "pvc")): {
-									"persistentVolumeClaim": {
-										"claimName": v.claimName,
-									},
-								},
-								If(eq(v.type, "configMap")): {
-									"configMap": {
-										"defaultMode": v.defaultMode,
-										"name": v.cmName,
-										If(v.items.is_set()): {
-											"items": v.items,
+							list_for(p.volumes, lambda v: {
+									"name": v.name,
+									If(eq(v.type, "pvc")): {
+										"persistentVolumeClaim": {
+											"claimName": v.claimName,
 										},
 									},
-								},
-								If(eq(v.type, "secret")): {
-									"secret": {
-										"defaultMode": v.defaultMode,
-										"secretName": v.secretName,
-										If(v.items.is_set()): {
-											"items": v.items,
+									If(eq(v.type, "configMap")): {
+										"configMap": {
+											"defaultMode": v.defaultMode,
+											"name": v.cmName,
+											If(v.items.is_set()): {
+												"items": v.items,
+											},
 										},
 									},
-								},
-								If(eq(v.type, "emptyDir")): {
-									"emptyDir": {
-										"medium": v.medium,
+									If(eq(v.type, "secret")): {
+										"secret": {
+											"defaultMode": v.defaultMode,
+											"secretName": v.secretName,
+											If(v.items.is_set()): {
+												"items": v.items,
+											},
+										},
 									},
-								},
-							}),
+									If(eq(v.type, "emptyDir")): {
+										"emptyDir": {
+											"medium": v.medium,
+										},
+									},
+								}),
 						],
 					},
 					If(p.volumeMounts.is_set()): {
@@ -418,10 +412,10 @@ print(define_component(
 				"restartPolicy": p.restart,
 				If(p.hostAliases.is_set()): {
 					"hostAliases": [
-						each(For("v", p.hostAliases), {
-							"ip": v.ip,
-							"hostnames": v.hostnames,
-						}),
+						list_for(p.hostAliases, lambda v: {
+								"ip": v.ip,
+								"hostnames": v.hostnames,
+							}),
 					],
 				},
 			},

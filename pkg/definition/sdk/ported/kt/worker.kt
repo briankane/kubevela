@@ -6,8 +6,6 @@ import io.kubevela.definitions.*
 private val healthProbe = def("HealthProbe")
 private val ignore = hidden("ignore")
 private val deDupVolumesArray = local("deDupVolumesArray")
-private val i = local("i")
-private val j = local("j")
 private val mountsArray = local("mountsArray")
 private val observed = local("observed")
 private val out = local("out")
@@ -15,10 +13,6 @@ private val ready = local("ready")
 private val replicas = local("replicas")
 private val type = local("type")
 private val updated = local("updated")
-private val v_ = local("v")
-private val val_ = local("val")
-private val vi = local("vi")
-private val vj = local("vj")
 private val volumesList = local("volumesList")
 
 /** worker publishes worker. */
@@ -61,91 +55,91 @@ fun worker(): String = defineComponent(
 	),
 	more = obj(
 		Let("mountsArray") to arr(
-			each(clauses(If(and(p("volumeMounts").isSet(), p("volumeMounts")["pvc"].isSet())), For("v", p("volumeMounts")["pvc"])), obj(
-				"mountPath" to v_["mountPath"],
-				If(v_["subPath"].isSet()) to obj(
-					"subPath" to v_["subPath"],
-				),
-				"name" to v_["name"],
-			)),
-			each(clauses(If(and(p("volumeMounts").isSet(), p("volumeMounts")["configMap"].isSet())), For("v", p("volumeMounts")["configMap"])), obj(
-				"mountPath" to v_["mountPath"],
-				If(v_["subPath"].isSet()) to obj(
-					"subPath" to v_["subPath"],
-				),
-				"name" to v_["name"],
-			)),
-			each(clauses(If(and(p("volumeMounts").isSet(), p("volumeMounts")["secret"].isSet())), For("v", p("volumeMounts")["secret"])), obj(
-				"mountPath" to v_["mountPath"],
-				If(v_["subPath"].isSet()) to obj(
-					"subPath" to v_["subPath"],
-				),
-				"name" to v_["name"],
-			)),
-			each(clauses(If(and(p("volumeMounts").isSet(), p("volumeMounts")["emptyDir"].isSet())), For("v", p("volumeMounts")["emptyDir"])), obj(
-				"mountPath" to v_["mountPath"],
-				If(v_["subPath"].isSet()) to obj(
-					"subPath" to v_["subPath"],
-				),
-				"name" to v_["name"],
-			)),
-			each(clauses(If(and(p("volumeMounts").isSet(), p("volumeMounts")["hostPath"].isSet())), For("v", p("volumeMounts")["hostPath"])), obj(
-				"mountPath" to v_["mountPath"],
-				If(v_["subPath"].isSet()) to obj(
-					"subPath" to v_["subPath"],
-				),
-				"name" to v_["name"],
-			)),
+			onlyIf(and(p("volumeMounts").isSet(), p("volumeMounts")["pvc"].isSet()), listFor(p("volumeMounts")["pvc"], { v_ -> obj(
+					"mountPath" to v_["mountPath"],
+					If(v_["subPath"].isSet()) to obj(
+						"subPath" to v_["subPath"],
+					),
+					"name" to v_["name"],
+				) })),
+			onlyIf(and(p("volumeMounts").isSet(), p("volumeMounts")["configMap"].isSet()), listFor(p("volumeMounts")["configMap"], { v_ -> obj(
+					"mountPath" to v_["mountPath"],
+					If(v_["subPath"].isSet()) to obj(
+						"subPath" to v_["subPath"],
+					),
+					"name" to v_["name"],
+				) })),
+			onlyIf(and(p("volumeMounts").isSet(), p("volumeMounts")["secret"].isSet()), listFor(p("volumeMounts")["secret"], { v_ -> obj(
+					"mountPath" to v_["mountPath"],
+					If(v_["subPath"].isSet()) to obj(
+						"subPath" to v_["subPath"],
+					),
+					"name" to v_["name"],
+				) })),
+			onlyIf(and(p("volumeMounts").isSet(), p("volumeMounts")["emptyDir"].isSet()), listFor(p("volumeMounts")["emptyDir"], { v_ -> obj(
+					"mountPath" to v_["mountPath"],
+					If(v_["subPath"].isSet()) to obj(
+						"subPath" to v_["subPath"],
+					),
+					"name" to v_["name"],
+				) })),
+			onlyIf(and(p("volumeMounts").isSet(), p("volumeMounts")["hostPath"].isSet()), listFor(p("volumeMounts")["hostPath"], { v_ -> obj(
+					"mountPath" to v_["mountPath"],
+					If(v_["subPath"].isSet()) to obj(
+						"subPath" to v_["subPath"],
+					),
+					"name" to v_["name"],
+				) })),
 		),
 		Let("volumesList") to arr(
-			each(clauses(If(and(p("volumeMounts").isSet(), p("volumeMounts")["pvc"].isSet())), For("v", p("volumeMounts")["pvc"])), obj(
-				"name" to v_["name"],
-				"persistentVolumeClaim" to obj(
-					"claimName" to v_["claimName"],
-				),
-			)),
-			each(clauses(If(and(p("volumeMounts").isSet(), p("volumeMounts")["configMap"].isSet())), For("v", p("volumeMounts")["configMap"])), obj(
-				"name" to v_["name"],
-				"configMap" to obj(
-					"defaultMode" to v_["defaultMode"],
-					"name" to v_["cmName"],
-					If(v_["items"].isSet()) to obj(
-						"items" to v_["items"],
+			onlyIf(and(p("volumeMounts").isSet(), p("volumeMounts")["pvc"].isSet()), listFor(p("volumeMounts")["pvc"], { v_ -> obj(
+					"name" to v_["name"],
+					"persistentVolumeClaim" to obj(
+						"claimName" to v_["claimName"],
 					),
-				),
-			)),
-			each(clauses(If(and(p("volumeMounts").isSet(), p("volumeMounts")["secret"].isSet())), For("v", p("volumeMounts")["secret"])), obj(
-				"name" to v_["name"],
-				"secret" to obj(
-					"defaultMode" to v_["defaultMode"],
-					"secretName" to v_["secretName"],
-					If(v_["items"].isSet()) to obj(
-						"items" to v_["items"],
+				) })),
+			onlyIf(and(p("volumeMounts").isSet(), p("volumeMounts")["configMap"].isSet()), listFor(p("volumeMounts")["configMap"], { v_ -> obj(
+					"name" to v_["name"],
+					"configMap" to obj(
+						"defaultMode" to v_["defaultMode"],
+						"name" to v_["cmName"],
+						If(v_["items"].isSet()) to obj(
+							"items" to v_["items"],
+						),
 					),
-				),
-			)),
-			each(clauses(If(and(p("volumeMounts").isSet(), p("volumeMounts")["emptyDir"].isSet())), For("v", p("volumeMounts")["emptyDir"])), obj(
-				"name" to v_["name"],
-				"emptyDir" to obj(
-					"medium" to v_["medium"],
-				),
-			)),
-			each(clauses(If(and(p("volumeMounts").isSet(), p("volumeMounts")["hostPath"].isSet())), For("v", p("volumeMounts")["hostPath"])), obj(
-				"name" to v_["name"],
-				"hostPath" to obj(
-					"path" to v_["path"],
-				),
-			)),
+				) })),
+			onlyIf(and(p("volumeMounts").isSet(), p("volumeMounts")["secret"].isSet()), listFor(p("volumeMounts")["secret"], { v_ -> obj(
+					"name" to v_["name"],
+					"secret" to obj(
+						"defaultMode" to v_["defaultMode"],
+						"secretName" to v_["secretName"],
+						If(v_["items"].isSet()) to obj(
+							"items" to v_["items"],
+						),
+					),
+				) })),
+			onlyIf(and(p("volumeMounts").isSet(), p("volumeMounts")["emptyDir"].isSet()), listFor(p("volumeMounts")["emptyDir"], { v_ -> obj(
+					"name" to v_["name"],
+					"emptyDir" to obj(
+						"medium" to v_["medium"],
+					),
+				) })),
+			onlyIf(and(p("volumeMounts").isSet(), p("volumeMounts")["hostPath"].isSet()), listFor(p("volumeMounts")["hostPath"], { v_ -> obj(
+					"name" to v_["name"],
+					"hostPath" to obj(
+						"path" to v_["path"],
+					),
+				) })),
 		),
 		Let("deDupVolumesArray") to arr(
-			each(clauses(For("val", arr(
-				each(For("i, vi", volumesList), obj(
-					clauses(For("j, vj", volumesList), If(and(lt(j, i), eq(vi["name"], vj["name"])))) to obj(
-						ignore to true,
-					),
-					embed() to vi,
-				)),
-			)), If(not(val_["_ignore"].isSet()))), val_),
+			listFor(arr(
+				listForKV(volumesList, { i, vi -> obj(
+						embed() to objForKV(volumesList, { j, vj -> onlyIf(and(lt(j, i), eq(vi["name"], vj["name"])), obj(
+								ignore to true,
+							)) }),
+						embed() to vi,
+					) }),
+			), { val_ -> onlyIf(not(val_["_ignore"].isSet()), val_) }),
 		),
 	),
 	description = "Describes long-running, scalable, containerized services that running at backend. They do NOT have network endpoint to receive external network traffic.",
@@ -321,10 +315,10 @@ fun worker(): String = defineComponent(
 								),
 								If(and(p("volumes").isSet(), not(p("volumeMounts").isSet()))) to obj(
 									"volumeMounts" to arr(
-										each(For("v", p("volumes")), obj(
-											"mountPath" to v_["mountPath"],
-											"name" to v_["name"],
-										)),
+										listFor(p("volumes"), { v_ -> obj(
+												"mountPath" to v_["mountPath"],
+												"name" to v_["name"],
+											) }),
 									),
 								),
 								If(p("volumeMounts").isSet()) to obj(
@@ -340,44 +334,44 @@ fun worker(): String = defineComponent(
 						),
 						If(p("imagePullSecrets").isSet()) to obj(
 							"imagePullSecrets" to arr(
-								each(For("v", p("imagePullSecrets")), obj(
-									"name" to v_,
-								)),
+								listFor(p("imagePullSecrets"), { v_ -> obj(
+										"name" to v_,
+									) }),
 							),
 						),
 						If(and(p("volumes").isSet(), not(p("volumeMounts").isSet()))) to obj(
 							"volumes" to arr(
-								each(For("v", p("volumes")), obj(
-									"name" to v_["name"],
-									If(eq(v_["type"], "pvc")) to obj(
-										"persistentVolumeClaim" to obj(
-											"claimName" to v_["claimName"],
-										),
-									),
-									If(eq(v_["type"], "configMap")) to obj(
-										"configMap" to obj(
-											"defaultMode" to v_["defaultMode"],
-											"name" to v_["cmName"],
-											If(v_["items"].isSet()) to obj(
-												"items" to v_["items"],
+								listFor(p("volumes"), { v_ -> obj(
+										"name" to v_["name"],
+										If(eq(v_["type"], "pvc")) to obj(
+											"persistentVolumeClaim" to obj(
+												"claimName" to v_["claimName"],
 											),
 										),
-									),
-									If(eq(v_["type"], "secret")) to obj(
-										"secret" to obj(
-											"defaultMode" to v_["defaultMode"],
-											"secretName" to v_["secretName"],
-											If(v_["items"].isSet()) to obj(
-												"items" to v_["items"],
+										If(eq(v_["type"], "configMap")) to obj(
+											"configMap" to obj(
+												"defaultMode" to v_["defaultMode"],
+												"name" to v_["cmName"],
+												If(v_["items"].isSet()) to obj(
+													"items" to v_["items"],
+												),
 											),
 										),
-									),
-									If(eq(v_["type"], "emptyDir")) to obj(
-										"emptyDir" to obj(
-											"medium" to v_["medium"],
+										If(eq(v_["type"], "secret")) to obj(
+											"secret" to obj(
+												"defaultMode" to v_["defaultMode"],
+												"secretName" to v_["secretName"],
+												If(v_["items"].isSet()) to obj(
+													"items" to v_["items"],
+												),
+											),
 										),
-									),
-								)),
+										If(eq(v_["type"], "emptyDir")) to obj(
+											"emptyDir" to obj(
+												"medium" to v_["medium"],
+											),
+										),
+									) }),
 							),
 						),
 						If(p("volumeMounts").isSet()) to obj(

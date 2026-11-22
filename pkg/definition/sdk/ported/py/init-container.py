@@ -1,8 +1,7 @@
 """init-container, generated from its CUE by structured.GenerateSDK."""
-from vela_definitions.core import boolean, cue_type, enum, fmt, integer, list_of, number, string
-from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, def_,
-                                     each, eq, list_type, local, ne, not_, optional, or_, param_of, param_refs,
-                                     patch_key, raw_param, string_type, trait_schema, usage)
+from vela_definitions.core import enum, fmt, string
+from vela_definitions.define import (Doc, If, Let, all_of, context, decl, def_, list_type, local, optional, param_of,
+                                     param_refs, patch_key, string_type, trait_schema, usage)
 from vela_definitions.roles import define_trait
 from vela_definitions.stdlib import list_
 

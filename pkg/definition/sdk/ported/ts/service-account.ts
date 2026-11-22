@@ -1,5 +1,5 @@
 // service-account, generated from its CUE by structured.GenerateSDK.
-import { add, all, clauses, context, decl, def, Doc, each, enumType, eq, fmt, For, gt, If, len, Let, listType, local, oneOf, optional, paramOf, paramRefs, patchStrategy, stringType, t, usage } from "../../ts/typed";
+import { add, all, context, decl, def, Doc, enumType, eq, fmt, gt, If, len, Let, listFor, listType, local, oneOf, onlyIf, optional, paramOf, paramRefs, patchStrategy, stringType, t, usage } from "../../ts/typed";
 import { defineTrait } from "../../ts/roles";
 import { serviceAccount } from "../../ts/kinds";
 
@@ -17,7 +17,6 @@ const cluster = local("cluster");
 const clusterName = local("clusterName");
 const granted = local("granted");
 const namespaced = local("namespaced");
-const p_ = local("p");
 
 console.log(defineTrait({
 	name: "service-account",
@@ -48,21 +47,21 @@ console.log(defineTrait({
 				name: name,
 			},
 			rules: [
-				each(For("p", privileges_), {
-					verbs: p_.verbs,
-					[If(p_.apiGroups.isSet())]: {
-						apiGroups: p_.apiGroups,
-					},
-					[If(p_.resources.isSet())]: {
-						resources: p_.resources,
-					},
-					[If(p_.resourceNames.isSet())]: {
-						resourceNames: p_.resourceNames,
-					},
-					[If(p_.nonResourceURLs.isSet())]: {
-						nonResourceURLs: p_.nonResourceURLs,
-					},
-				}),
+				listFor(privileges_, (p_) => ({
+						verbs: p_.verbs,
+						[If(p_.apiGroups.isSet())]: {
+							apiGroups: p_.apiGroups,
+						},
+						[If(p_.resources.isSet())]: {
+							resources: p_.resources,
+						},
+						[If(p_.resourceNames.isSet())]: {
+							resourceNames: p_.resourceNames,
+						},
+						[If(p_.nonResourceURLs.isSet())]: {
+							nonResourceURLs: p_.nonResourceURLs,
+						},
+					})),
 			],
 		},
 		// A RoleBinding or ClusterRoleBinding of the role of the same name to the ServiceAccount.
@@ -97,10 +96,10 @@ console.log(defineTrait({
 		[Let("clusterName")]: fmt`${ctx.namespace}:${account_}`,
 		[Let("granted")]: oneOf([]).default(p.privileges),
 		[Let("cluster")]: [
-			each(clauses(For("p", granted), If(eq(p_.scope, "cluster"))), p_),
+			listFor(granted, (p_) => onlyIf(eq(p_.scope, "cluster"), p_)),
 		],
 		[Let("namespaced")]: [
-			each(clauses(For("p", granted), If(eq(p_.scope, "namespace"))), p_),
+			listFor(granted, (p_) => onlyIf(eq(p_.scope, "namespace"), p_)),
 		],
 	},
 	description: "Specify serviceAccount for your workload which follows the pod spec in path 'spec.template'.",

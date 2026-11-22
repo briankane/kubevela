@@ -22,7 +22,7 @@ fun httpGet(): String = defineSource(
 			text to stringType,
 			json_ to boolType,
 			yaml_ to boolType,
-			"out" to firstOf(each(If(json_), json.unmarshal(text)), each(If(yaml_), yaml.unmarshal(text)), text),
+			"out" to firstOf(onlyIf(json_, json.unmarshal(text)), onlyIf(yaml_, yaml.unmarshal(text)), text),
 		),
 	),
 	description = "GETs a URL. The response is parsed when Content-Type says JSON or YAML; a non-2xx fails the source rather than becoming its value.",
@@ -45,7 +45,7 @@ fun httpGet(): String = defineSource(
 		)),
 		status to res["\$returns"]["statusCode"],
 		"errs" to arr(
-			each(If(or(lt(status, 200), gt(status, 299))), fmt("GET {} returned {}", p("url"), status)),
+			onlyIf(or(lt(status, 200), gt(status, 299)), fmt("GET {} returned {}", p("url"), status)),
 		),
 		contentType to oneOf("").default(strings.toLower(at(at(res["\$returns"]["header"], "Content-Type"), 0))),
 		"output" to obj(

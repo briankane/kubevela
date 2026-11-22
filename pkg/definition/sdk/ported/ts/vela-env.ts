@@ -1,5 +1,5 @@
 // vela-env, generated from its CUE by structured.GenerateSDK.
-import { at, boolType, call, context, decl, each, firstOf, hidden, If, mapType, oneOf, paramRefs, stringType } from "../../ts/typed";
+import { at, boolType, call, context, decl, firstOf, hidden, mapType, oneOf, onlyIf, paramRefs, stringType } from "../../ts/typed";
 import { defineSource } from "../../ts/roles";
 import { namespace } from "../../ts/kinds";
 import { kube } from "../../ts/source";
@@ -38,7 +38,7 @@ console.log(defineSource({
 		output: {
 			name: oneOf(ctx.namespace).default(at(labels, "namespace.oam.dev/env")),
 			namespace: ctx.namespace,
-			managed: firstOf(each(If(at(labels, "namespace.oam.dev/env").isSet()), true), false),
+			managed: firstOf(onlyIf(at(labels, "namespace.oam.dev/env").isSet(), true), false),
 			labels: labels,
 			annotations: oneOf({}).default(ns.$returns.metadata.annotations),
 		},

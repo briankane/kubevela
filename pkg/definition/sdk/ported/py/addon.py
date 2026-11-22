@@ -1,9 +1,9 @@
 """addon, generated from its CUE by structured.GenerateSDK."""
-from vela_definitions.core import boolean, cue_type, enum, fmt, integer, list_of, number, string
-from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, at, bool_type, call, clauses,
-                                     component_schema, context, cue, decl, def_, each, eq, field, first_of, gt, hidden,
-                                     len_, list_type, local, map_type, ne, not_, object_type, optional, or_, or_else,
-                                     param_of, param_refs, raw_param, status_schema, string_type, sub)
+from vela_definitions.core import boolean, fmt, string
+from vela_definitions.define import (If, Let, all_of, and_, at, bool_type, component_schema, context, decl, def_, eq,
+                                     field, first_of, gt, hidden, len_, list_for, list_type, local, map_type, ne, not_,
+                                     object_type, only_if, optional, or_else, param_of, param_refs, status_schema,
+                                     string_type, sub)
 from vela_definitions.roles import define_component
 from vela_definitions.workload import AddonRender
 
@@ -16,7 +16,6 @@ render = hidden("render")
 first = local("first")
 phase = local("phase")
 reason = local("reason")
-s = local("s")
 services = local("services")
 st = local("st")
 unhealthy = local("unhealthy")
@@ -32,13 +31,13 @@ print(define_component(
 			Let("phase"): or_else(st.status, ""),
 			Let("services"): or_else(st.services, []),
 			Let("unhealthy"): [
-				each(clauses(For("s", services), If(not_(s.healthy))), s),
+				list_for(services, lambda s: only_if(not_(s.healthy), s)),
 			],
-			Let("first"): first_of(each(clauses(If(gt(len_(unhealthy), 0)), If(field(at(unhealthy, 0), "name").is_set())), field(at(unhealthy, 0), "name")), ""),
-			Let("reason"): first_of(each(If(gt(len_(unhealthy), 0)), fmt(" {} unhealthy", first)), each(If(and_(ne(phase, "running"), ne(phase, ""))), fmt(" {}", phase)), ""),
+			Let("first"): first_of(only_if(gt(len_(unhealthy), 0), only_if(field(at(unhealthy, 0), "name").is_set(), field(at(unhealthy, 0), "name"))), ""),
+			Let("reason"): first_of(only_if(gt(len_(unhealthy), 0), fmt(" {} unhealthy", first)), only_if(and_(ne(phase, "running"), ne(phase, "")), fmt(" {}", phase)), ""),
 			"healthy": and_(eq(phase, "running"), eq(len_(unhealthy), 0)),
 			# With nothing to count yet, the phase is all there is to report.
-			"message": first_of(each(If(gt(len_(services), 0)), fmt("Ready:{}/{}{}", sub(len_(services), len_(unhealthy)), len_(services), reason)), each(If(eq(phase, "")), "pending"), phase),
+			"message": first_of(only_if(gt(len_(services), 0), fmt("Ready:{}/{}{}", sub(len_(services), len_(unhealthy)), len_(services), reason)), only_if(eq(phase, ""), "pending"), phase),
 		}),
 		placement: {
 			optional("clusters"): list_type(string_type),

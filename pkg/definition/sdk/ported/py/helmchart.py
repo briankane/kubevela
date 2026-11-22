@@ -1,10 +1,10 @@
 """helmchart, generated from its CUE by structured.GenerateSDK."""
-from vela_definitions.core import boolean, cue_type, enum, fmt, integer, list_of, number, string
-from vela_definitions.define import (Clause, Doc, For, If, LABEL_APP_COMPONENT, LABEL_APP_NAME, LABEL_APP_NAMESPACE,
-                                     Let, NULL, all_of, and_, at, bool_type, call, clauses, context, cue, decl, each,
-                                     embed, enum_type, eq, field, first_of, gt, hidden, int_type, key, len_, let_in,
-                                     list_type, local, matches, ne, not_, object_type, optional, or_, or_else, param_of,
-                                     param_refs, raw_param, string_type, usage)
+from vela_definitions.core import fmt
+from vela_definitions.define import (Doc, If, LABEL_APP_COMPONENT, LABEL_APP_NAME, LABEL_APP_NAMESPACE, Let, all_of,
+                                     and_, at, bool_type, context, decl, embed, enum_type, eq, field, first_of, gt,
+                                     hidden, int_type, key, len_, let_in, list_for, list_for_kv, list_type, local,
+                                     matches, not_, obj_for_kv, object_type, only_if, optional, or_, or_else, param_of,
+                                     param_refs, string_type, usage)
 from vela_definitions.roles import define_component
 from vela_definitions.kinds import config_map
 from vela_definitions.workload import HelmRender
@@ -12,20 +12,11 @@ from vela_definitions.workload import HelmRender
 p = param_refs()
 ctx = context()
 rendered = hidden("rendered")
-c = local("c")
-cond = local("cond")
 criteria = local("criteria")
 failed = local("failed")
-i = local("i")
-matching = local("matching")
-met = local("met")
-name = local("name")
 opts = local("opts")
-r = local("r")
 rel = local("rel")
-res = local("res")
 velaContext = local("velaContext")
-want = local("want")
 
 print(define_component(
 	"helmchart",
@@ -217,24 +208,24 @@ print(define_component(
 	},
 	# Every rendered resource is an output, keyed by its position.
 	outputs={
-		clauses(If(rendered["$returns"].resources.is_set()), For("i, res", rendered["$returns"].resources)): {
-			key(fmt("helm-resource-{}", i)): {
-				"resource": res,
-			},
-		},
+		embed(): only_if(rendered["$returns"].resources.is_set(), obj_for_kv(rendered["$returns"].resources, lambda i, res: {
+				key(fmt("helm-resource-{}", i)): {
+					"resource": res,
+				},
+			})),
 	},
 	# Healthy when every healthStatus criterion holds: the first output of the
 	# kind (and name, if given) carries the condition with the expected status.
 	status={
 		Let("criteria"): or_else(p.healthStatus, []),
 		Let("failed"): [
-			each(clauses(For("c", criteria), let_in("name", or_else(c.resource.name, "")), let_in("want", or_else(c.condition.status, "True")), let_in("matching", [
-				each(clauses(For("_, r", ctx.outputs), If(and_(eq(r.kind, c.resource.kind), or_(eq(name, ""), eq(r.metadata.name, name))))), r),
-			]), let_in("met", first_of(each(clauses(If(gt(len_(matching), 0)), If(field(at(matching, 0), "status", "conditions").is_set())), gt(len_([
-				each(clauses(For("cond", field(at(matching, 0), "status", "conditions")), If(and_(eq(cond.type, c.condition.type), eq(cond.status, want)))), cond),
-			]), 0)), False)), If(not_(met))), c),
+			list_for(criteria, lambda c: let_in(or_else(c.resource.name, ""), lambda name: let_in(or_else(c.condition.status, "True"), lambda want: let_in([
+							list_for_kv(ctx.outputs, lambda _, r: only_if(and_(eq(r.kind, c.resource.kind), or_(eq(name, ""), eq(r.metadata.name, name))), r)),
+						], lambda matching: let_in(first_of(only_if(gt(len_(matching), 0), only_if(field(at(matching, 0), "status", "conditions").is_set(), gt(len_([
+								list_for(field(at(matching, 0), "status", "conditions"), lambda cond: only_if(and_(eq(cond.type, c.condition.type), eq(cond.status, want)), cond)),
+							]), 0))), False), lambda met: only_if(not_(met), c)))))),
 		],
 		"healthy": eq(len_(failed), 0),
-		"message": first_of(each(If(ctx.status.healthy), "Deployed"), "Deploying"),
+		"message": first_of(only_if(ctx.status.healthy, "Deployed"), "Deploying"),
 	},
 ))

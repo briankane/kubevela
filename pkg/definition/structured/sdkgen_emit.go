@@ -94,6 +94,11 @@ type lang struct {
 	// cue, when set, gathers the CUE the code writes as is, which
 	// GenerateSDK refuses.
 	cue *[]string
+	// loopVars are the loop variables in scope, each its callback's
+	// parameter.
+	loopVars map[string]int
+	// lambda is a callback taking params and giving body.
+	lambda              func(params []string, body, ind string) string
 	str                 func(string) string // a string literal
 	rawStr              func(string) string // CUE source, which may span lines
 	null                string
@@ -222,8 +227,8 @@ func (l lang) node(n gNode, ind string) string {
 			l.kinds[fn] = true
 		}
 		return l.call(fn, l.node(x.rest, ind))
-	case gEach:
-		return l.call(l.names["each"], l.clauseKey(x.clause, ind), l.node(x.val, ind))
+	case gLoop:
+		return l.loop(x.clauses, x.body, x.obj, true, ind)
 	case gObj:
 		if len(x.fields) == 0 {
 			return l.objOpen + l.objClose
@@ -414,6 +419,10 @@ func withTypeOps(types map[string]string, ops [6]string, method func(string) str
 
 // local is the variable name, as a token declareLocals replaces.
 func (l lang) local(name string) string {
+	if l.loopVars[name] > 0 {
+		// A loop's variable is its callback's parameter, never declared.
+		name = "@" + name
+	}
 	l.locs[name] = true
 	return "\x00" + name + "\x00"
 }
@@ -464,14 +473,20 @@ func declareLocals(code string, locs, taken map[string]bool, decl func(ident, ki
 	used := map[string]bool{}
 	var b strings.Builder
 	for _, n := range sortedSet(locs) {
+		param, isParam := strings.CutPrefix(n, "@")
 		kind, name := localKind(n)
+		if isParam {
+			name = param
+		}
 		id := strings.ReplaceAll(name, "$", "_")
 		id = lowerCamel(id)
 		for taken[id] || used[id] {
 			id += "_"
 		}
 		idents[n], used[id] = id, true
-		b.WriteString(decl(id, kind, name))
+		if !isParam {
+			b.WriteString(decl(id, kind, name))
+		}
 	}
 	return localToken.ReplaceAllStringFunc(code, func(m string) string { return idents[strings.Trim(m, "\x00")] }), b.String()
 }
@@ -508,22 +523,45 @@ func (l lang) used(name string) string {
 }
 
 func (l lang) clauseKey(f gField, ind string) string {
-	switch f.kind {
-	case fIf:
-		return l.call(l.names["if"], l.node(f.cond, ind))
-	case fFor:
-		return l.call(l.names["for"], l.str(f.vars), l.node(f.src, ind))
-	case fLetIn:
-		return l.call(l.used(l.names["letIn"]), l.str(f.vars), l.node(f.src, ind))
-	case fChain:
-		keys := make([]string, len(f.chain))
-		for i, cl := range f.chain {
-			keys[i] = l.clauseKey(cl, ind)
-		}
-		return l.call(l.used(l.names["clauses"]), keys...)
+	return l.call(l.names["if"], l.node(f.cond, ind))
+}
+
+// loop writes the clauses from cls on, then body: the first for a ListFor
+// or ObjFor, each for after it a ThenFor, an if OnlyIf and a let LetIn, each
+// taking the clauses after it in a callback.
+func (l lang) loop(cls []gClause, body gNode, obj, first bool, ind string) string {
+	if len(cls) == 0 {
+		return l.node(body, ind)
 	}
-	l.needsCUE(f.key)
-	return l.call(l.names["clause"], l.str(f.key))
+	cl := cls[0]
+	if cl.kind == "if" {
+		return l.call(l.used(l.names["onlyIf"]), l.node(cl.src, ind), l.loop(cls[1:], body, obj, first, ind))
+	}
+	src := l.node(cl.src, ind)
+	params := make([]string, len(cl.vars))
+	for i, v := range cl.vars {
+		l.loopVars[v]++
+		params[i] = l.local(v)
+	}
+	inner := l.loop(cls[1:], body, obj, first && cl.kind == "let", ind+"\t")
+	for _, v := range cl.vars {
+		l.loopVars[v]--
+	}
+	fn := "letIn"
+	if cl.kind == "for" {
+		switch {
+		case !first:
+			fn = "thenFor"
+		case obj:
+			fn = "objFor"
+		default:
+			fn = "listFor"
+		}
+		if len(cl.vars) == 2 {
+			fn += "KV"
+		}
+	}
+	return l.call(l.used(l.names[fn]), src, l.lambda(params, inner, ind))
 }
 
 // helpers writes a definition's helpers as code: built like the spec, or CUE as is.
@@ -600,10 +638,10 @@ var tsLang = lang{
 	call:   func(fn string, args ...string) string { return fn + "(" + strings.Join(args, ", ") + ")" },
 	method: func(recv, m string) string { return recv + "." + m },
 	names: map[string]string{"cue": "cue", "isSet": "isSet()", "eq": "eq", "ne": "ne", "not": "not", "and": "and", "or": "or",
-		"all": "all", "each": "each", "doc": "Doc", "let": "Let", "if": "If", "for": "For", "clause": "Clause",
-		"rawParam": "rawParam", "decl": "decl", "orElse": "orElse", "optional": "optional", "required": "required",
+		"all": "all", "doc": "Doc", "let": "Let", "if": "If", "rawParam": "rawParam", "decl": "decl", "orElse": "orElse", "optional": "optional", "required": "required",
 		"markers": "markers", "usage": "usage", "patchKey": "patchKey", "patchStrategy": "patchStrategy", "sensitive": "sensitive", "defaultFrom": "default",
-		"add": "add", "sub": "sub", "mul": "mul", "div": "div", "neg": "neg", "gt": "gt", "ge": "ge", "lt": "lt", "le": "le", "matches": "matches", "notMatches": "notMatches", "len": "len", "at": "at", "firstOf": "firstOf", "rest": "rest", "letIn": "letIn", "field": "field", "key": "key", "embed": "embed", "clauses": "clauses", "open": "open"},
+		"add": "add", "sub": "sub", "mul": "mul", "div": "div", "neg": "neg", "gt": "gt", "ge": "ge", "lt": "lt", "le": "le", "matches": "matches", "notMatches": "notMatches", "len": "len", "at": "at", "listFor": "listFor", "listForKV": "listForKV", "objFor": "objFor", "objForKV": "objForKV", "thenFor": "thenFor", "thenForKV": "thenForKV", "onlyIf": "onlyIf", "letIn": "letIn",
+		"firstOf": "firstOf", "rest": "rest", "field": "field", "key": "key", "embed": "embed", "open": "open"},
 	computed: func(k string) string { return "[" + k + "]" },
 	types: withTypeOps(map[string]string{"string": "stringType", "int": "intType", "bool": "boolType", "number": "numberType",
 		"enum": "enumType"}, [6]string{"anyType", "objectType", "listType", "mapType", "oneOf", "closed"}, lowerFirst),
@@ -682,6 +720,7 @@ func refPath(l lang, r gRef, params, ctx string, key func(string) string, pyItem
 func emitTS(d *sdkDef) (string, error) {
 	l := tsLang
 	l.locs = map[string]bool{}
+	l.loopVars = map[string]int{}
 	l.kinds = map[string]bool{}
 	l.stds = map[string]bool{}
 	used := map[string]bool{}
@@ -702,8 +741,10 @@ func emitTS(d *sdkDef) (string, error) {
 		func(xs []string) string { return "[" + strings.Join(xs, ", ") + "]" }, func(xs []string) string { return "[" + strings.Join(xs, ", ") + "]" }))
 	b.WriteString("}));\n")
 	for n := range l.locs {
-		kind, _ := localKind(n)
-		names[kind] = true
+		if !strings.HasPrefix(n, "@") {
+			kind, _ := localKind(n)
+			names[kind] = true
+		}
 	}
 	std := stdNames(l.stds, func(n string) string { return n })
 	if l.stds["$fmt"] {
@@ -737,7 +778,7 @@ func emitTS(d *sdkDef) (string, error) {
 // and the types, schemas and operators it uses.
 func tsImports(used map[string]bool, code string) []string {
 	names := map[string]bool{"context": true, "paramRefs": true}
-	for _, n := range []string{"all", "and", "call", "Clause", "cue", "decl", "Doc", "each", "eq", "For", "If", "Let",
+	for _, n := range []string{"all", "and", "call", "cue", "decl", "Doc", "eq", "If", "Let",
 		"ne", "not", "or", "rawParam", "t"} {
 		if regexp.MustCompile(`\b` + n + `[(.]`).MatchString(code) {
 			names[n] = true
@@ -801,10 +842,10 @@ var pyLang = lang{
 	call:   func(fn string, args ...string) string { return fn + "(" + strings.Join(args, ", ") + ")" },
 	method: func(recv, m string) string { return recv + "." + m },
 	names: map[string]string{"cue": "cue", "isSet": "is_set()", "eq": "eq", "ne": "ne", "not": "not_", "and": "and_", "or": "or_",
-		"all": "all_of", "each": "each", "doc": "Doc", "let": "Let", "if": "If", "for": "For", "clause": "Clause",
-		"rawParam": "raw_param", "decl": "decl", "orElse": "or_else", "optional": "optional", "required": "required",
+		"all": "all_of", "doc": "Doc", "let": "Let", "if": "If", "rawParam": "raw_param", "decl": "decl", "orElse": "or_else", "optional": "optional", "required": "required",
 		"markers": "markers", "usage": "usage", "patchKey": "patch_key", "patchStrategy": "patch_strategy", "sensitive": "sensitive", "defaultFrom": "default",
-		"add": "add", "sub": "sub", "mul": "mul", "div": "div", "neg": "neg", "gt": "gt", "ge": "ge", "lt": "lt", "le": "le", "matches": "matches", "notMatches": "not_matches", "len": "len_", "at": "at", "firstOf": "first_of", "rest": "rest", "letIn": "let_in", "field": "field", "key": "key", "embed": "embed", "clauses": "clauses", "open": "open_"},
+		"add": "add", "sub": "sub", "mul": "mul", "div": "div", "neg": "neg", "gt": "gt", "ge": "ge", "lt": "lt", "le": "le", "matches": "matches", "notMatches": "not_matches", "len": "len_", "at": "at", "listFor": "list_for", "listForKV": "list_for_kv", "objFor": "obj_for", "objForKV": "obj_for_kv", "thenFor": "then_for", "thenForKV": "then_for_kv", "onlyIf": "only_if", "letIn": "let_in",
+		"firstOf": "first_of", "rest": "rest", "field": "field", "key": "key", "embed": "embed", "open": "open_"},
 	computed: func(k string) string { return k },
 	types: withTypeOps(map[string]string{"string": "string_type", "int": "int_type", "bool": "bool_type", "number": "number_type",
 		"enum": "enum_type"}, [6]string{"any_type", "object_type", "list_type", "map_type", "one_of", "closed"}, pySnake),
@@ -848,13 +889,16 @@ func init() {
 	}
 }
 
-// pyImports are the define module's names a port uses: those every port may,
-// and the types, schemas and operators it does.
-func pyImports(used map[string]bool) []string {
-	names := map[string]bool{}
-	for _, n := range []string{"NULL", "Clause", "Doc", "For", "If", "Let", "all_of", "and_", "call", "context", "cue", "decl",
-		"each", "eq", "ne", "not_", "or_", "param_refs", "raw_param"} {
-		names[n] = true
+// pyImports are the define module's names a port uses: context and
+// param_refs, which every port declares, those of the common ones code
+// calls, and the types, schemas and operators it uses.
+func pyImports(used map[string]bool, code string) []string {
+	names := map[string]bool{"context": true, "param_refs": true}
+	for _, n := range []string{"NULL", "Doc", "If", "Let", "all_of", "and_", "call", "cue", "decl", "eq", "ne", "not_", "or_",
+		"raw_param"} {
+		if regexp.MustCompile(`\b` + n + `\b`).MatchString(code) {
+			names[n] = true
+		}
 	}
 	for n := range used {
 		names[n] = true
@@ -890,6 +934,7 @@ func pyImport(mod string, names []string) string {
 func emitPy(d *sdkDef) (string, error) {
 	l := pyLang
 	l.locs = map[string]bool{}
+	l.loopVars = map[string]int{}
 	l.kinds = map[string]bool{}
 	l.stds = map[string]bool{}
 	used := map[string]bool{}
@@ -912,13 +957,21 @@ func emitPy(d *sdkDef) (string, error) {
 	lit = strings.Replace(lit, "\twith=", "\twith_=", 1)
 	b.WriteString(lit + "))\n")
 	for n := range l.locs {
-		kind, _ := localKind(n)
-		names[strings.Replace(kind, "def", "def_", 1)] = true
+		if !strings.HasPrefix(n, "@") {
+			kind, _ := localKind(n)
+			names[strings.Replace(kind, "def", "def_", 1)] = true
+		}
 	}
-	imports := pyImports(names)
-	core := []string{"boolean", "cue_type", "enum", "integer", "list_of", "number", "string"}
+	imports := pyImports(names, b.String())
+	var core []string
+	for _, n := range []string{"boolean", "cue_type", "enum", "integer", "list_of", "number", "string"} {
+		if regexp.MustCompile(`\b` + n + `\(`).MatchString(b.String()) {
+			core = append(core, n)
+		}
+	}
 	if l.stds["$fmt"] {
-		core = []string{"boolean", "cue_type", "enum", "fmt", "integer", "list_of", "number", "string"}
+		core = append(core, "fmt")
+		sort.Strings(core)
 	}
 	std := stdNames(l.stds, stdlibPyName)
 	taken := l.taken(pyReserved, words(strings.Join(core, " ")), used, l.kinds, setOf(std), map[string]bool{fn: true})
@@ -931,9 +984,11 @@ func emitPy(d *sdkDef) (string, error) {
 		}
 		return id + " = " + kind + "(" + jsString(n) + ")\n"
 	})
-	head := `"""` + d.name + `, generated from its CUE by structured.GenerateSDK."""` + "\n" +
-		"from vela_definitions.core import " + strings.Join(core, ", ") + "\n" +
-		pyImport("vela_definitions.define", imports) +
+	head := `"""` + d.name + `, generated from its CUE by structured.GenerateSDK."""` + "\n"
+	if len(core) > 0 {
+		head += "from vela_definitions.core import " + strings.Join(core, ", ") + "\n"
+	}
+	head += pyImport("vela_definitions.define", imports) +
 		"from vela_definitions.roles import " + fn + "\n"
 	if len(l.kinds) > 0 {
 		head += "from vela_definitions.kinds import " + strings.Join(sortedSet(l.kinds), ", ") + "\n"
@@ -962,10 +1017,10 @@ var goLang = lang{
 	call:   func(fn string, args ...string) string { return fn + "(" + strings.Join(args, ", ") + ")" },
 	method: func(recv, m string) string { return recv + "." + m },
 	names: map[string]string{"cue": "sdk.Raw", "isSet": "IsSet()", "eq": "sdk.Eq", "ne": "sdk.Ne", "not": "sdk.Not", "and": "sdk.And",
-		"or": "sdk.Or", "all": "sdk.All", "each": "sdk.Each", "doc": "sdk.Doc", "let": "sdk.Let", "if": "sdk.If", "for": "sdk.For",
-		"clause": "sdk.Clause", "rawParam": "sdk.RawParam", "decl": "sdk.Decl", "orElse": "sdk.OrElse", "optional": "sdk.Optional",
+		"or": "sdk.Or", "all": "sdk.All", "doc": "sdk.Doc", "let": "sdk.Let", "if": "sdk.If", "rawParam": "sdk.RawParam", "decl": "sdk.Decl", "orElse": "sdk.OrElse", "optional": "sdk.Optional",
 		"required": "sdk.Required", "markers": "sdk.Markers", "usage": "sdk.Usage", "patchKey": "sdk.PatchKey",
-		"patchStrategy": "sdk.PatchStrategy", "sensitive": "sdk.Sensitive", "defaultFrom": "DefaultFrom", "add": "sdk.Add", "sub": "sdk.Sub", "mul": "sdk.Mul", "div": "sdk.Div", "neg": "sdk.Neg", "gt": "sdk.Gt", "ge": "sdk.Ge", "lt": "sdk.Lt", "le": "sdk.Le", "matches": "sdk.Matches", "notMatches": "sdk.NotMatches", "len": "sdk.Len", "at": "sdk.At", "firstOf": "sdk.FirstOf", "rest": "sdk.Rest", "letIn": "sdk.LetIn", "field": "sdk.Field", "key": "sdk.Key", "embed": "sdk.Embed", "clauses": "sdk.Clauses", "open": "sdk.Open"},
+		"patchStrategy": "sdk.PatchStrategy", "sensitive": "sdk.Sensitive", "defaultFrom": "DefaultFrom", "add": "sdk.Add", "sub": "sdk.Sub", "mul": "sdk.Mul", "div": "sdk.Div", "neg": "sdk.Neg", "gt": "sdk.Gt", "ge": "sdk.Ge", "lt": "sdk.Lt", "le": "sdk.Le", "matches": "sdk.Matches", "notMatches": "sdk.NotMatches", "len": "sdk.Len", "at": "sdk.At", "listFor": "sdk.ListFor", "listForKV": "sdk.ListForKV", "objFor": "sdk.ObjFor", "objForKV": "sdk.ObjForKV", "thenFor": "sdk.ThenFor", "thenForKV": "sdk.ThenForKV", "onlyIf": "sdk.OnlyIf", "letIn": "sdk.LetIn",
+		"firstOf": "sdk.FirstOf", "rest": "sdk.Rest", "field": "sdk.Field", "key": "sdk.Key", "embed": "sdk.Embed", "open": "sdk.Open"},
 	computed: func(k string) string { return k },
 	types: withTypeOps(map[string]string{"string": "sdk.StringType", "int": "sdk.IntType", "bool": "sdk.BoolType", "number": "sdk.NumberType",
 		"enum": "sdk.EnumType"}, [6]string{"sdk.AnyType", "sdk.ObjectType", "sdk.ListType", "sdk.MapType", "sdk.OneOf", "sdk.Closed"},
@@ -1042,6 +1097,7 @@ func emitGo(d *sdkDef, fn string) (string, error) {
 	l := goLang
 	l.cue = &d.cue
 	l.locs = map[string]bool{}
+	l.loopVars = map[string]int{}
 	set := roleSet(d.kind)
 	q := "sdk"
 	if set != "workflow" {

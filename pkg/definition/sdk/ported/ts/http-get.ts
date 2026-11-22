@@ -1,5 +1,5 @@
 // http-get, generated from its CUE by structured.GenerateSDK.
-import { all, anyType, at, boolType, context, decl, def, each, field, firstOf, fmt, gt, hidden, If, intType, lt, oneOf, or, paramRefs, stringType, t } from "../../ts/typed";
+import { all, anyType, at, boolType, context, decl, def, field, firstOf, fmt, gt, hidden, intType, lt, oneOf, onlyIf, or, paramRefs, stringType, t } from "../../ts/typed";
 import { defineSource } from "../../ts/roles";
 import { json, strings, yaml } from "../../ts/stdlib";
 import { http } from "../../ts/source";
@@ -23,7 +23,7 @@ console.log(defineSource({
 			[text]: stringType,
 			[json_]: boolType,
 			[yaml_]: boolType,
-			out: firstOf(each(If(json_), json.unmarshal(text)), each(If(yaml_), yaml.unmarshal(text)), text),
+			out: firstOf(onlyIf(json_, json.unmarshal(text)), onlyIf(yaml_, yaml.unmarshal(text)), text),
 		},
 	},
 	description: "GETs a URL. The response is parsed when Content-Type says JSON or YAML; a non-2xx fails the source rather than becoming its value.",
@@ -46,7 +46,7 @@ console.log(defineSource({
 		}),
 		[status]: res.$returns.statusCode,
 		errs: [
-			each(If(or(lt(status, 200), gt(status, 299))), fmt`GET ${p.url} returned ${status}`),
+			onlyIf(or(lt(status, 200), gt(status, 299)), fmt`GET ${p.url} returned ${status}`),
 		],
 		[contentType]: oneOf("").default(strings.toLower(at(at(res.$returns.header, "Content-Type"), 0))),
 		output: {
