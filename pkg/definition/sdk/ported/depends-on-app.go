@@ -35,27 +35,23 @@ func DependsOnApp() ([]byte, error) {
 		}),
 		Run: sdk.Obj{
 			{"dependsOn", sdk.Call(sdk.KubeRead, sdk.KubeReadParams{
-				Value: sdk.As[map[string]any](sdk.Obj{
-					{"apiVersion", "core.oam.dev/v1beta1"},
-					{"kind", "Application"},
+				Value: sdk.As[map[string]any](sdk.NewApplication(sdk.Obj{
 					{"metadata", sdk.Obj{
 						{"name", sdk.P("name")},
 						{"namespace", sdk.P("namespace")},
 					}},
-				}),
+				})),
 			})},
 			// An Application has no status.status until it is first reconciled, and the step waits for it.
 			{"load", sdk.Obj{
 				{sdk.If(sdk.Raw("dependsOn.$returns.err").IsSet()), sdk.Obj{
 					{"configMap", sdk.Call(sdk.KubeRead, sdk.KubeReadParams{
-						Value: sdk.As[map[string]any](sdk.Obj{
-							{"apiVersion", "v1"},
-							{"kind", "ConfigMap"},
+						Value: sdk.As[map[string]any](sdk.NewConfigMap(sdk.Obj{
 							{"metadata", sdk.Obj{
 								{"name", sdk.P("name")},
 								{"namespace", sdk.P("namespace")},
 							}},
-						}),
+						})),
 					})},
 					{"template", sdk.Raw("configMap.$returns.value.data[\"application\"]")},
 					{"apply", sdk.Call(sdk.KubeApply, sdk.KubeApplyParams{

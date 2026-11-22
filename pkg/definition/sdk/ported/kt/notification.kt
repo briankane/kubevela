@@ -35,14 +35,12 @@ fun notification(): String = defineWorkflowStep(
 		"#SecretString" to obj(
 			"#ref" to cue("#SecretRef"),
 			"read" to call(KubeRead, KubeReadParams(
-				value = As<Map<String, Val<Any?>>>(obj(
-					"apiVersion" to "v1",
-					"kind" to "Secret",
+				value = As<Map<String, Val<Any?>>>(secret(obj(
 					"metadata" to obj(
 						"name" to cue("#ref.name"),
 						"namespace" to ctx["namespace"],
 					),
-				)),
+				))),
 			)),
 			"stringValue" to call(UtilConvertString, UtilConvertStringParams(
 				bt = cue("base64.Decode(null, read.\$returns.value.data[#ref.key])"),

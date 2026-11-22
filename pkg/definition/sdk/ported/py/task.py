@@ -4,6 +4,7 @@ from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, an
                                      int_type, list_type, local, ne, not_, or_, or_else, param_refs, raw_param,
                                      string_type)
 from vela_definitions.roles import define_component
+from vela_definitions.kinds import job
 
 p = param_refs()
 ctx = context()
@@ -130,14 +131,9 @@ print(define_component(
 		"message": cue("\"Active/Failed/Succeeded:\\(active)/\\(failed)/\\(succeeded)\""),
 	},
 	workload={
-		"definition": {
-			"apiVersion": "batch/v1",
-			"kind": "Job",
-		},
+		"definition": job({}),
 		"type": "jobs.batch",
-		"resource": {
-			"apiVersion": "batch/v1",
-			"kind": "Job",
+		"resource": job({
 			"metadata": {
 				"name": cue("\"\\(context.appName)-\\(context.name)\""),
 			},
@@ -253,6 +249,6 @@ print(define_component(
 					},
 				},
 			},
-		},
+		}),
 	},
 ))

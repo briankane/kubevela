@@ -3,6 +3,7 @@ from vela_definitions.core import boolean, cue_type, enum, integer, list_of, num
 from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, each, eq,
                                      ne, not_, or_, param_refs, raw_param)
 from vela_definitions.roles import define_workflow_step
+from vela_definitions.kinds import secret
 from vela_definitions.providers import KubeRead, KubeReadParams, UtilConvertString, UtilConvertStringParams
 
 p = param_refs()
@@ -19,16 +20,14 @@ print(define_workflow_step(
 	}),
 	run={
 		"output": call(KubeRead, KubeReadParams(
-			value={
-				"apiVersion": "v1",
-				"kind": "Secret",
+			value=secret({
 				"metadata": {
 					"name": p.name,
 					If(p.namespace.is_set()): {
 						"namespace": p.namespace,
 					},
 				},
-			},
+			}),
 		)),
 		Let("data"): cue("output.$returns.value.data"),
 		"dbHost": call(UtilConvertString, UtilConvertStringParams(

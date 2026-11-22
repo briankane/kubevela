@@ -39,9 +39,7 @@ pub fn expose() -> String {
 		}).into(),
 		outputs: obj! {
 			"service" => obj! {
-				"resource" => obj! {
-					"apiVersion" => "v1",
-					"kind" => "Service",
+				"resource" => service(obj! {
 					"metadata" => obj! {
 						"name" => ctx().get("name"),
 						"annotations" => p("annotations"),
@@ -49,7 +47,7 @@ pub fn expose() -> String {
 					"spec" => obj! {
 						If(not(p("matchLabels").is_set())) => obj! {
 							"selector" => obj! {
-								"app.oam.dev/component" => ctx().get("name"),
+								LABEL_APP_COMPONENT => ctx().get("name"),
 							},
 						},
 						If(p("matchLabels").is_set()) => obj! {
@@ -90,7 +88,7 @@ pub fn expose() -> String {
 						},
 						"type" => p("type"),
 					},
-				},
+				}),
 			},
 		}.into(),
 		status: obj! {

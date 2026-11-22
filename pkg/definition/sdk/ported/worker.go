@@ -306,20 +306,18 @@ func Worker() ([]byte, error) {
 		},
 		Workload: sdk.Obj{
 			{"type", "deployments.apps"},
-			{"resource", sdk.Obj{
-				{"apiVersion", "apps/v1"},
-				{"kind", "Deployment"},
+			{"resource", sdk.NewDeployment(sdk.Obj{
 				{"spec", sdk.Obj{
 					{"selector", sdk.Obj{
 						{"matchLabels", sdk.Obj{
-							{"app.oam.dev/component", ctx.Get("name")},
+							{sdk.LabelAppComponent, ctx.Get("name")},
 						}},
 					}},
 					{"template", sdk.Obj{
 						{"metadata", sdk.Obj{
 							{"labels", sdk.Obj{
-								{"app.oam.dev/name", ctx.Get("appName")},
-								{"app.oam.dev/component", ctx.Get("name")},
+								{sdk.LabelAppName, ctx.Get("appName")},
+								{sdk.LabelAppComponent, ctx.Get("name")},
 							}},
 						}},
 						{"spec", sdk.Obj{
@@ -418,7 +416,7 @@ func Worker() ([]byte, error) {
 						}},
 					}},
 				}},
-			}},
+			})},
 		},
 	}.Publish()
 }

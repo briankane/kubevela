@@ -112,6 +112,10 @@ func TestGeneratedSDKs(t *testing.T) {
 		require.NoError(t, err)
 		files[file] = src
 	}
+	// Each Kubernetes kind's constructor, by language.
+	files["kinds_gen.go"], files["ts/kinds.ts"] = structured.GenerateGoKinds("sdk"), structured.GenerateTSKinds()
+	files["python/vela_definitions/kinds.py"] = structured.GeneratePyKinds()
+	files[ktDir+"Kinds.kt"], files["rust/src/kinds.rs"] = structured.GenerateKtKinds(structured.KotlinPackage), structured.GenerateRsKinds()
 	for file, want := range map[string]string{
 		"python/vela_definitions/schema.py": pySchema, "python/vela_definitions/k8s.py": pyKube,
 		"python/vela_definitions/providers.py": pyProviders,

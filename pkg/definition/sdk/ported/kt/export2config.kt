@@ -24,9 +24,7 @@ fun export2config(): String = defineWorkflowStep(
 	)),
 	run = obj(
 		"apply" to call(KubeApply, KubeApplyParams(
-			value = As<Map<String, Val<Any?>>>(obj(
-				"apiVersion" to "v1",
-				"kind" to "ConfigMap",
+			value = As<Map<String, Val<Any?>>>(configMap(obj(
 				"metadata" to obj(
 					"namespace" to stringType.default(ctx["namespace"]),
 					"name" to p("configName"),
@@ -35,7 +33,7 @@ fun export2config(): String = defineWorkflowStep(
 					),
 				),
 				"data" to p("data"),
-			)),
+			))),
 			cluster = p("cluster"),
 		)),
 	),

@@ -42,9 +42,7 @@ fun restartWorkflow(): String = defineWorkflowStep(
 			"_script" to cue("\"\"\"\n\t\t\t\tVALUE=\"\\(params.every.value)\"\n\t\t\t\tkubectl annotate application \\(context.name) -n \\(context.namespace) app.oam.dev/restart-workflow=\"\$VALUE\" --overwrite\n\t\t\t\t\"\"\""),
 		),
 		"job" to call(KubeApply, KubeApplyParams(
-			value = As<Map<String, Val<Any?>>>(obj(
-				"apiVersion" to "batch/v1",
-				"kind" to "Job",
+			value = As<Map<String, Val<Any?>>>(job(obj(
 				"metadata" to obj(
 					"name" to cue("\"\\(context.name)-restart-workflow-\\(context.stepSessionID)\""),
 					"namespace" to "vela-system",
@@ -71,7 +69,7 @@ fun restartWorkflow(): String = defineWorkflowStep(
 						),
 					),
 				),
-			)),
+			))),
 		)),
 		"wait" to all(cue("#Succeeded"), obj(
 			"#job" to cue("job"),

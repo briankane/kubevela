@@ -20,9 +20,7 @@ pub fn apply_deployment() -> String {
 		run: obj! {
 			"output" => call(KUBE_APPLY, KubeApplyParams {
 				cluster: p("cluster").into(),
-				value: as_val(obj! {
-					"apiVersion" => "apps/v1",
-					"kind" => "Deployment",
+				value: as_val(deployment(obj! {
 					"metadata" => obj! {
 						"name" => ctx().get("stepName"),
 						"namespace" => ctx().get("namespace"),
@@ -53,7 +51,7 @@ pub fn apply_deployment() -> String {
 							},
 						},
 					},
-				}),
+				})),
 				..Default::default()
 			}),
 			// Kubernetes omits readyReplicas while it is zero.

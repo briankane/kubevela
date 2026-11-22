@@ -70,8 +70,10 @@ var rsLang = lang{
 	computed: func(k string) string { return k },
 	types: map[string]string{"string": "string_type()", "int": "int_type()", "bool": "bool_type()", "number": "number_type()",
 		"list": "list_type", "enum": "enum_type!"},
-	schema:  func(n string) string { return pySnake(n) + "_schema()" },
-	withDef: func(t, d string) string { return t + ".default(" + d + ")" },
+	schema:   func(n string) string { return pySnake(n) + "_schema()" },
+	withDef:  func(t, d string) string { return t + ".default(" + d + ")" },
+	kindFunc: func(k kubeKind) string { return kindFunc(k, true) },
+	label:    screaming,
 	// An integer past i32's range, which a bare literal is, is an i64.
 	num: func(n string) string {
 		if i, err := strconv.ParseInt(n, 10, 64); err == nil && (i > math.MaxInt32 || i < math.MinInt32) {
@@ -138,6 +140,14 @@ func init() {
 func emitRs(d *sdkDef, fn string) (string, error) {
 	l := rsLang
 	l.locs = map[string]bool{}
+	l.kinds = map[string]bool{}
+	// A port named after a kind calls the kind's constructor by its path.
+	l.kindFunc = func(k kubeKind) string {
+		if f := kindFunc(k, true); f != fn {
+			return f
+		}
+		return RustCrate + "::" + fn
+	}
 	usesSet := false
 	l.bound = func(c gCall, ind string) string {
 		usesSet = true
@@ -167,7 +177,7 @@ func emitRs(d *sdkDef, fn string) (string, error) {
 		return "vec![" + strings.Join(xs, ", ") + "]"
 	}, func(xs []string) string { return "vec![" + strings.Join(xs, ", ") + "]" }))
 	b.WriteString("\t\t..Default::default()\n\t}\n\t.publish()\n}\n")
-	code, decls := declareLocals(b.String(), l.locs, l.taken(rsKeywords, map[string]bool{"obj": true, "arr": true, "all": true, fn: true}),
+	code, decls := declareLocals(b.String(), l.locs, l.taken(rsKeywords, l.kinds, map[string]bool{"obj": true, "arr": true, "all": true, fn: true}),
 		func(id, n string) string { return "\tlet " + id + " = local(" + rsString(n) + ");\n" })
 	code = strings.Replace(code, "() -> String {\n", "() -> String {\n"+decls, 1)
 	head := "// " + d.name + ", generated from its CUE by structured.GenerateSDK.\nuse " + RustCrate + "::*;\n"

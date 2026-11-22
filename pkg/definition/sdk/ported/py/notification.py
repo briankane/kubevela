@@ -3,6 +3,7 @@ from vela_definitions.core import boolean, cue_type, enum, integer, list_of, num
 from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, bool_type, call, context, cue, decl,
                                      each, eq, local, ne, not_, or_, param_refs, raw_param, string_type)
 from vela_definitions.roles import define_workflow_step
+from vela_definitions.kinds import secret
 from vela_definitions.providers import HttpHTTPDo, HttpHTTPDoParams, KubeRead, KubeReadParams, UtilConvertString, UtilConvertStringParams
 
 p = param_refs()
@@ -37,14 +38,12 @@ print(define_workflow_step(
 		"#SecretString": {
 			"#ref": cue("#SecretRef"),
 			"read": call(KubeRead, KubeReadParams(
-				value={
-					"apiVersion": "v1",
-					"kind": "Secret",
+				value=secret({
 					"metadata": {
 						"name": cue("#ref.name"),
 						"namespace": ctx.namespace,
 					},
-				},
+				}),
 			)),
 			"stringValue": call(UtilConvertString, UtilConvertStringParams(
 				bt=cue("base64.Decode(null, read.$returns.value.data[#ref.key])"),

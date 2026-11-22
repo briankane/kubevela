@@ -133,14 +133,12 @@ func VelaCli() ([]byte, error) {
 			// pod and never finishes, so the step fails at once instead. Any other read error (a requester
 			// who may not get service accounts) leaves the check to the Job itself.
 			{"account", sdk.Call(sdk.KubeRead, sdk.KubeReadParams{
-				Value: sdk.As[map[string]any](sdk.Obj{
-					{"apiVersion", "v1"},
-					{"kind", "ServiceAccount"},
+				Value: sdk.As[map[string]any](sdk.NewServiceAccount(sdk.Obj{
 					{"metadata", sdk.Obj{
 						{"name", sdk.P("serviceAccountName")},
 						{"namespace", ctx.Get("namespace")},
 					}},
-				}),
+				})),
 			})},
 			{"noAccount", sdk.Obj{
 				{sdk.Clause("if account.$returns.err != _|_ if strings.Contains(account.$returns.err, \"not found\")"), sdk.Obj{
@@ -150,9 +148,7 @@ func VelaCli() ([]byte, error) {
 				}},
 			}},
 			{"job", sdk.Call(sdk.KubeApply, sdk.KubeApplyParams{
-				Value: sdk.As[map[string]any](sdk.Obj{
-					{"apiVersion", "batch/v1"},
-					{"kind", "Job"},
+				Value: sdk.As[map[string]any](sdk.NewJob(sdk.Obj{
 					{"metadata", sdk.Obj{
 						{"name", sdk.Raw("\"\\(context.name)-\\(context.stepName)-\\(context.stepSessionID)\"")},
 						// The Application's namespace, whatever service account is named: the Job
@@ -182,7 +178,7 @@ func VelaCli() ([]byte, error) {
 							}},
 						}},
 					}},
-				}),
+				})),
 			})},
 			{"log", sdk.Raw("#StepLog")},
 			{"fail", sdk.Obj{

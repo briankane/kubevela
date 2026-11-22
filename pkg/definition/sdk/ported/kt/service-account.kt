@@ -115,13 +115,11 @@ fun serviceAccount(): String = defineTrait(
 	outputs = obj(
 		"service-account" to obj(
 			"when" to p("create"),
-			"resource" to obj(
-				"apiVersion" to "v1",
-				"kind" to "ServiceAccount",
+			"resource" to serviceAccount(obj(
 				"metadata" to obj(
 					"name" to account,
 				),
-			),
+			)),
 		),
 		"cluster-role" to obj(
 			"when" to cue("len(cluster) > 0"),

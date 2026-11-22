@@ -96,15 +96,13 @@ func Nocalhost() ([]byte, error) {
 		}),
 		Outputs: sdk.Obj{
 			{"nocalhostService", sdk.Obj{
-				{"resource", sdk.Obj{
-					{"apiVersion", "v1"},
-					{"kind", "Service"},
+				{"resource", sdk.NewService(sdk.Obj{
 					{"metadata", sdk.Obj{
 						{"name", ctx.Get("name")},
 					}},
 					{"spec", sdk.Obj{
 						{"selector", sdk.Obj{
-							{"app.oam.dev/component", ctx.Get("name")},
+							{sdk.LabelAppComponent, ctx.Get("name")},
 						}},
 						{"ports", sdk.Arr{
 							sdk.Obj{
@@ -114,7 +112,7 @@ func Nocalhost() ([]byte, error) {
 						}},
 						{"type", "ClusterIP"},
 					}},
-				}},
+				})},
 			}},
 		},
 		// json.Marshal keeps field order, and a parameter's value arrives in its own order, so each object is spelled out.

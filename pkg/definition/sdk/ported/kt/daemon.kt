@@ -211,7 +211,7 @@ fun daemon(): String = defineComponent(
 					"spec" to obj(
 						"selector" to obj(
 							"matchLabels" to obj(
-								"app.oam.dev/component" to ctx["name"],
+								labelAppComponent to ctx["name"],
 							),
 						),
 						"template" to cue("_pod"),
@@ -222,7 +222,7 @@ fun daemon(): String = defineComponent(
 				"metadata" to obj(
 					"labels" to obj(
 						If(p("addRevisionLabel")) to obj(
-							"app.oam.dev/revision" to ctx["revision"],
+							labelAppComponentRevision to ctx["revision"],
 						),
 					),
 				),

@@ -33,14 +33,12 @@ pub fn notification() -> String {
 			"#SecretString" => obj! {
 				"#ref" => cue("#SecretRef"),
 				"read" => call(KUBE_READ, KubeReadParams {
-					value: as_val(obj! {
-						"apiVersion" => "v1",
-						"kind" => "Secret",
+					value: as_val(secret(obj! {
 						"metadata" => obj! {
 							"name" => cue("#ref.name"),
 							"namespace" => ctx().get("namespace"),
 						},
-					}),
+					})),
 					..Default::default()
 				}),
 				"stringValue" => call(UTIL_CONVERT_STRING, UtilConvertStringParams {

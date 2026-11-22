@@ -1,6 +1,7 @@
 // export-service, generated from its CUE by structured.GenerateSDK.
 import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, listType, ne, not, or, paramRefs, rawParam, stringType, t } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
+import { endpoints, service } from "../../ts/kinds";
 
 const p = paramRefs();
 const ctx = context();
@@ -31,9 +32,7 @@ console.log(defineWorkflowStep({
 			},
 		},
 		objects: [
-			{
-				apiVersion: "v1",
-				kind: "Service",
+			service({
 				metadata: cue("meta"),
 				spec: {
 					type: "ClusterIP",
@@ -45,10 +44,8 @@ console.log(defineWorkflowStep({
 						},
 					],
 				},
-			},
-			{
-				apiVersion: "v1",
-				kind: "Endpoints",
+			}),
+			endpoints({
 				metadata: cue("meta"),
 				subsets: [
 					{
@@ -64,7 +61,7 @@ console.log(defineWorkflowStep({
 						],
 					},
 				],
-			},
+			}),
 		],
 		getPlacements: all(cue("op.#GetPlacementsFromTopologyPolicies"), {
 			policies: listType(stringType).default([]),

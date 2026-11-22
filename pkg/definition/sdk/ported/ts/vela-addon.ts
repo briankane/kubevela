@@ -1,6 +1,7 @@
 // vela-addon, generated from its CUE by structured.GenerateSDK.
 import { all, and, boolType, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, sourceSchema, stringType, t } from "../../ts/typed";
 import { defineSource } from "../../ts/roles";
+import { application } from "../../ts/kinds";
 import { kube } from "../../ts/source";
 
 const p = paramRefs();
@@ -10,10 +11,7 @@ console.log(defineSource({
 	name: "vela-addon",
 	imports: ["vela/kube"],
 	helpers: {
-		"#ApplicationKind": {
-			apiVersion: "core.oam.dev/v1beta1",
-			kind: "Application",
-		},
+		"#ApplicationKind": application({}),
 		// A source reporting live status: kept for a minute, and never served stale.
 		[Let("LiveStatus")]: all(sourceSchema, {
 			storage: {

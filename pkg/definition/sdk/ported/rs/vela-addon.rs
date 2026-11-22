@@ -8,10 +8,7 @@ pub fn vela_addon() -> String {
 		name: "vela-addon",
 		imports: vec!["vela/kube"],
 		helpers: Some(obj! {
-			"#ApplicationKind" => obj! {
-				"apiVersion" => "core.oam.dev/v1beta1",
-				"kind" => "Application",
-			},
+			"#ApplicationKind" => application(obj! {}),
 			// A source reporting live status: kept for a minute, and never served stale.
 			Let("LiveStatus") => all!(source_schema(), obj! {
 				"storage" => obj! {

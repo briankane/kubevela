@@ -16,16 +16,14 @@ fun generateJdbcConnection(): String = defineWorkflowStep(
 	)),
 	run = obj(
 		"output" to call(KubeRead, KubeReadParams(
-			value = As<Map<String, Val<Any?>>>(obj(
-				"apiVersion" to "v1",
-				"kind" to "Secret",
+			value = As<Map<String, Val<Any?>>>(secret(obj(
 				"metadata" to obj(
 					"name" to p("name"),
 					If(p("namespace").isSet()) to obj(
 						"namespace" to p("namespace"),
 					),
 				),
-			)),
+			))),
 		)),
 		Let("data") to cue("output.\$returns.value.data"),
 		"dbHost" to call(UtilConvertString, UtilConvertStringParams(

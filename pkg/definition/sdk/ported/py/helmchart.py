@@ -1,8 +1,10 @@
 """helmchart, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
-from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, each, eq,
-                                     local, ne, not_, or_, or_else, param_refs, raw_param, string_type)
+from vela_definitions.define import (Clause, Doc, For, If, LABEL_APP_COMPONENT, LABEL_APP_NAME, LABEL_APP_NAMESPACE,
+                                     Let, NULL, all_of, and_, call, context, cue, decl, each, eq, local, ne, not_, or_,
+                                     or_else, param_refs, raw_param, string_type)
 from vela_definitions.roles import define_component
+from vela_definitions.kinds import config_map
 
 p = param_refs()
 ctx = context()
@@ -211,16 +213,14 @@ print(define_component(
 	# resource whatever the chart holds and in whatever order it renders.
 	workload={
 		"type": "autodetects.core.oam.dev",
-		"resource": {
-			"apiVersion": "v1",
-			"kind": "ConfigMap",
+		"resource": config_map({
 			"metadata": {
 				"name": cue("\"\\(rel.name)-helm-release\""),
 				"namespace": rel.namespace,
 				"labels": {
-					"app.oam.dev/name": ctx.appName,
-					"app.oam.dev/namespace": ctx.namespace,
-					"app.oam.dev/component": ctx.name,
+					LABEL_APP_NAME: ctx.appName,
+					LABEL_APP_NAMESPACE: ctx.namespace,
+					LABEL_APP_COMPONENT: ctx.name,
 					If(cue("params.chart.value.source =~ \"^[A-Za-z0-9]([A-Za-z0-9._-]{0,61}[A-Za-z0-9])?$\"")): {
 						"helm.oam.dev/chart": p.chart.source,
 					},
@@ -241,7 +241,7 @@ print(define_component(
 				},
 				"resourceCount": cue("\"\\(len(_rendered.$returns.resources))\""),
 			},
-		},
+		}),
 	},
 	# Every rendered resource is an output, keyed by its position.
 	outputs=cue(r'''{

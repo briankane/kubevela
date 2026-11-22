@@ -60,9 +60,7 @@ func Expose() ([]byte, error) {
 		}),
 		Outputs: sdk.Obj{
 			{"service", sdk.Obj{
-				{"resource", sdk.Obj{
-					{"apiVersion", "v1"},
-					{"kind", "Service"},
+				{"resource", sdk.NewService(sdk.Obj{
 					{"metadata", sdk.Obj{
 						{"name", ctx.Get("name")},
 						{"annotations", sdk.P("annotations")},
@@ -70,7 +68,7 @@ func Expose() ([]byte, error) {
 					{"spec", sdk.Obj{
 						{sdk.If(sdk.Not(sdk.P("matchLabels").IsSet())), sdk.Obj{
 							{"selector", sdk.Obj{
-								{"app.oam.dev/component", ctx.Get("name")},
+								{sdk.LabelAppComponent, ctx.Get("name")},
 							}},
 						}},
 						{sdk.If(sdk.P("matchLabels").IsSet()), sdk.Obj{
@@ -111,7 +109,7 @@ func Expose() ([]byte, error) {
 						}},
 						{"type", sdk.P("type")},
 					}},
-				}},
+				})},
 			}},
 		},
 		Status: sdk.Obj{

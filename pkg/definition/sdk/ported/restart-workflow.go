@@ -96,9 +96,7 @@ func RestartWorkflow() ([]byte, error) {
 				"""`)},
 			}},
 			{"job", sdk.Call(sdk.KubeApply, sdk.KubeApplyParams{
-				Value: sdk.As[map[string]any](sdk.Obj{
-					{"apiVersion", "batch/v1"},
-					{"kind", "Job"},
+				Value: sdk.As[map[string]any](sdk.NewJob(sdk.Obj{
 					{"metadata", sdk.Obj{
 						{"name", sdk.Raw("\"\\(context.name)-restart-workflow-\\(context.stepSessionID)\"")},
 						{"namespace", "vela-system"},
@@ -125,7 +123,7 @@ func RestartWorkflow() ([]byte, error) {
 							}},
 						}},
 					}},
-				}),
+				})),
 			})},
 			{"wait", sdk.All(sdk.Raw("#Succeeded"), sdk.Obj{
 				{"#job", sdk.Raw("job")},

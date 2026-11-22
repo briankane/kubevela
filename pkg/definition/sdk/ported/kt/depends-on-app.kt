@@ -16,27 +16,23 @@ fun dependsOnApp(): String = defineWorkflowStep(
 	)),
 	run = obj(
 		"dependsOn" to call(KubeRead, KubeReadParams(
-			value = As<Map<String, Val<Any?>>>(obj(
-				"apiVersion" to "core.oam.dev/v1beta1",
-				"kind" to "Application",
+			value = As<Map<String, Val<Any?>>>(application(obj(
 				"metadata" to obj(
 					"name" to p("name"),
 					"namespace" to p("namespace"),
 				),
-			)),
+			))),
 		)),
 		// An Application has no status.status until it is first reconciled, and the step waits for it.
 		"load" to obj(
 			If(cue("dependsOn.\$returns.err").isSet()) to obj(
 				"configMap" to call(KubeRead, KubeReadParams(
-					value = As<Map<String, Val<Any?>>>(obj(
-						"apiVersion" to "v1",
-						"kind" to "ConfigMap",
+					value = As<Map<String, Val<Any?>>>(configMap(obj(
 						"metadata" to obj(
 							"name" to p("name"),
 							"namespace" to p("namespace"),
 						),
-					)),
+					))),
 				)),
 				"template" to cue("configMap.\$returns.value.data[\"application\"]"),
 				"apply" to call(KubeApply, KubeApplyParams(

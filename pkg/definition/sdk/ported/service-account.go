@@ -134,13 +134,11 @@ func ServiceAccount() ([]byte, error) {
 		Outputs: sdk.Obj{
 			{"service-account", sdk.Obj{
 				{"when", sdk.P("create")},
-				{"resource", sdk.Obj{
-					{"apiVersion", "v1"},
-					{"kind", "ServiceAccount"},
+				{"resource", sdk.NewServiceAccount(sdk.Obj{
 					{"metadata", sdk.Obj{
 						{"name", account},
 					}},
-				}},
+				})},
 			}},
 			{"cluster-role", sdk.Obj{
 				{"when", sdk.Raw("len(cluster) > 0")},

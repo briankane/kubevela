@@ -49,13 +49,11 @@ func VelaEnv() ([]byte, error) {
 		Params: sdk.Decl(sdk.Obj{}),
 		Run: sdk.Obj{
 			{"_ns", sdk.Call(source.KubeGet, source.KubeGetParams{
-				Resource: source.KubeGetParamsResource{
-					ApiVersion: sdk.V[string]("v1"),
-					Kind:       sdk.V[string]("Namespace"),
-					Metadata: source.KubeGetParamsResourceMetadata{
-						Name: sdk.As[string](ctx.Get("namespace")),
-					},
-				},
+				Resource: sdk.As[source.KubeGetParamsResource](sdk.NewNamespace(sdk.Obj{
+					{"metadata", sdk.Obj{
+						{"name", ctx.Get("namespace")},
+					}},
+				})),
 			})},
 			{"_labels", sdk.Raw("*_ns.$returns.metadata.labels | {}")},
 			{"output", sdk.Obj{

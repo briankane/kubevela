@@ -75,15 +75,13 @@ pub fn nocalhost() -> String {
 		}).into(),
 		outputs: obj! {
 			"nocalhostService" => obj! {
-				"resource" => obj! {
-					"apiVersion" => "v1",
-					"kind" => "Service",
+				"resource" => service(obj! {
 					"metadata" => obj! {
 						"name" => ctx().get("name"),
 					},
 					"spec" => obj! {
 						"selector" => obj! {
-							"app.oam.dev/component" => ctx().get("name"),
+							LABEL_APP_COMPONENT => ctx().get("name"),
 						},
 						"ports" => arr![
 							obj! {
@@ -93,7 +91,7 @@ pub fn nocalhost() -> String {
 						],
 						"type" => "ClusterIP",
 					},
-				},
+				}),
 			},
 		}.into(),
 		// json.Marshal keeps field order, and a parameter's value arrives in its own order, so each object is spelled out.

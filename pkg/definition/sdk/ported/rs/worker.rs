@@ -285,20 +285,18 @@ pub fn worker() -> String {
 		}.into(),
 		workload: obj! {
 			"type" => "deployments.apps",
-			"resource" => obj! {
-				"apiVersion" => "apps/v1",
-				"kind" => "Deployment",
+			"resource" => deployment(obj! {
 				"spec" => obj! {
 					"selector" => obj! {
 						"matchLabels" => obj! {
-							"app.oam.dev/component" => ctx().get("name"),
+							LABEL_APP_COMPONENT => ctx().get("name"),
 						},
 					},
 					"template" => obj! {
 						"metadata" => obj! {
 							"labels" => obj! {
-								"app.oam.dev/name" => ctx().get("appName"),
-								"app.oam.dev/component" => ctx().get("name"),
+								LABEL_APP_NAME => ctx().get("appName"),
+								LABEL_APP_COMPONENT => ctx().get("name"),
 							},
 						},
 						"spec" => obj! {
@@ -397,7 +395,7 @@ pub fn worker() -> String {
 						},
 					},
 				},
-			},
+			}),
 		}.into(),
 		..Default::default()
 	}

@@ -62,8 +62,10 @@ var ktLang = lang{
 	computed: func(k string) string { return k },
 	types: map[string]string{"string": "stringType", "int": "intType", "bool": "boolType", "number": "numberType",
 		"list": "listType", "enum": "enumType"},
-	schema:  func(n string) string { return strings.ToLower(n[:1]) + n[1:] + "Schema" },
-	withDef: func(t, d string) string { return t + ".default(" + d + ")" },
+	schema:   func(n string) string { return strings.ToLower(n[:1]) + n[1:] + "Schema" },
+	withDef:  func(t, d string) string { return t + ".default(" + d + ")" },
+	kindFunc: func(k kubeKind) string { return kindFunc(k, false) },
+	label:    func(n string) string { return strings.ToLower(n[:1]) + n[1:] },
 	// An integer past Int's range is a Long.
 	num: func(n string) string {
 		if i, err := strconv.ParseInt(n, 10, 64); err == nil && (i > math.MaxInt32 || i < math.MinInt32) {
@@ -126,6 +128,7 @@ func init() {
 func emitKt(d *sdkDef, fn string) (string, error) {
 	l := ktLang
 	l.locs = map[string]bool{}
+	l.kinds = map[string]bool{}
 	usesSet := false
 	l.bound = func(c gCall, ind string) string {
 		usesSet = true
@@ -142,7 +145,7 @@ func emitKt(d *sdkDef, fn string) (string, error) {
 		func(xs []string) string { return "listOf(" + strings.Join(xs, ", ") + ")" }, func(xs []string) string { return "listOf(" + strings.Join(xs, ", ") + ")" }))
 	b.WriteString(")\n")
 	// A port's variables are private to its file, as each is its own.
-	code, decls := declareLocals(b.String(), l.locs, l.taken(ktKeywords, map[string]bool{"obj": true, "arr": true, "v": true, strings.Trim(fn, "`"): true}),
+	code, decls := declareLocals(b.String(), l.locs, l.taken(ktKeywords, l.kinds, map[string]bool{"obj": true, "arr": true, "v": true, strings.Trim(fn, "`"): true}),
 		func(id, n string) string { return "private val " + id + " = local(" + ktString(n) + ")\n" })
 	if decls != "" {
 		code = decls + "\n" + code

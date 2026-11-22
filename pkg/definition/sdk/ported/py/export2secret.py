@@ -3,6 +3,7 @@ from vela_definitions.core import boolean, cue_type, enum, integer, list_of, num
 from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, each, eq,
                                      ne, not_, or_, param_refs, parameter_schema, raw_param, string_type)
 from vela_definitions.roles import define_workflow_step
+from vela_definitions.kinds import secret
 from vela_definitions.providers import KubeApply, KubeApplyParams
 
 p = param_refs()
@@ -54,9 +55,7 @@ print(define_workflow_step(
 				},
 			},
 			"apply": call(KubeApply, KubeApplyParams(
-				value={
-					"apiVersion": "v1",
-					"kind": "Secret",
+				value=secret({
 					If(and_(not_(p.type.is_set()), eq(p.kind, "docker-registry"))): {
 						"type": "kubernetes.io/dockerconfigjson",
 					},
@@ -71,7 +70,7 @@ print(define_workflow_step(
 						},
 					},
 					"stringData": cue("data"),
-				},
+				}),
 				cluster=p.cluster,
 			)),
 		},

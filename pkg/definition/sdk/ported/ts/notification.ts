@@ -1,6 +1,7 @@
 // notification, generated from its CUE by structured.GenerateSDK.
 import { all, and, boolType, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, local, ne, not, or, paramRefs, rawParam, stringType, t } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
+import { secret } from "../../ts/kinds";
 import { http, kube, util } from "../../ts/providers";
 
 const p = paramRefs();
@@ -35,14 +36,12 @@ console.log(defineWorkflowStep({
 		"#SecretString": {
 			"#ref": cue("#SecretRef"),
 			read: call(kube.Read, {
-				value: {
-					apiVersion: "v1",
-					kind: "Secret",
+				value: secret({
 					metadata: {
 						name: cue("#ref.name"),
 						namespace: ctx.namespace,
 					},
-				},
+				}),
 			}),
 			stringValue: call(util.ConvertString, {
 				bt: cue("base64.Decode(null, read.$returns.value.data[#ref.key])"),

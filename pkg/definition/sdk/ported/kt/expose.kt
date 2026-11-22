@@ -41,9 +41,7 @@ fun expose(): String = defineTrait(
 	)),
 	outputs = obj(
 		"service" to obj(
-			"resource" to obj(
-				"apiVersion" to "v1",
-				"kind" to "Service",
+			"resource" to service(obj(
 				"metadata" to obj(
 					"name" to ctx["name"],
 					"annotations" to p("annotations"),
@@ -51,7 +49,7 @@ fun expose(): String = defineTrait(
 				"spec" to obj(
 					If(not(p("matchLabels").isSet())) to obj(
 						"selector" to obj(
-							"app.oam.dev/component" to ctx["name"],
+							labelAppComponent to ctx["name"],
 						),
 					),
 					If(p("matchLabels").isSet()) to obj(
@@ -92,7 +90,7 @@ fun expose(): String = defineTrait(
 					),
 					"type" to p("type"),
 				),
-			),
+			)),
 		),
 	),
 	status = obj(

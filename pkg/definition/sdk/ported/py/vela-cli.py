@@ -3,6 +3,7 @@ from vela_definitions.core import boolean, cue_type, enum, integer, list_of, num
 from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, each, eq,
                                      local, ne, not_, or_, param_refs, raw_param)
 from vela_definitions.roles import define_workflow_step
+from vela_definitions.kinds import job, service_account
 from vela_definitions.providers import BuiltinFail, BuiltinFailParams, KubeApply, KubeApplyParams, KubeRead, KubeReadParams, UtilLog, UtilLogParams
 
 p = param_refs()
@@ -117,14 +118,12 @@ print(define_workflow_step(
 		# pod and never finishes, so the step fails at once instead. Any other read error (a requester
 		# who may not get service accounts) leaves the check to the Job itself.
 		"account": call(KubeRead, KubeReadParams(
-			value={
-				"apiVersion": "v1",
-				"kind": "ServiceAccount",
+			value=service_account({
 				"metadata": {
 					"name": p.serviceAccountName,
 					"namespace": ctx.namespace,
 				},
-			},
+			}),
 		)),
 		"noAccount": {
 			Clause("if account.$returns.err != _|_ if strings.Contains(account.$returns.err, \"not found\")"): {
@@ -134,9 +133,7 @@ print(define_workflow_step(
 			},
 		},
 		"job": call(KubeApply, KubeApplyParams(
-			value={
-				"apiVersion": "batch/v1",
-				"kind": "Job",
+			value=job({
 				"metadata": {
 					"name": cue("\"\\(context.name)-\\(context.stepName)-\\(context.stepSessionID)\""),
 					# The Application's namespace, whatever service account is named: the Job
@@ -166,7 +163,7 @@ print(define_workflow_step(
 						},
 					},
 				},
-			},
+			}),
 		)),
 		"log": cue("#StepLog"),
 		"fail": {

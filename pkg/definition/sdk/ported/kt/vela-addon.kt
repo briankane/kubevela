@@ -9,10 +9,7 @@ fun velaAddon(): String = defineSource(
 	name = "vela-addon",
 	imports = listOf("vela/kube"),
 	helpers = obj(
-		"#ApplicationKind" to obj(
-			"apiVersion" to "core.oam.dev/v1beta1",
-			"kind" to "Application",
-		),
+		"#ApplicationKind" to application(obj()),
 		// A source reporting live status: kept for a minute, and never served stale.
 		Let("LiveStatus") to all(sourceSchema, obj(
 			"storage" to obj(

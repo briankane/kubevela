@@ -23,9 +23,7 @@ pub fn export2config() -> String {
 		}).into(),
 		run: obj! {
 			"apply" => call(KUBE_APPLY, KubeApplyParams {
-				value: as_val(obj! {
-					"apiVersion" => "v1",
-					"kind" => "ConfigMap",
+				value: as_val(config_map(obj! {
 					"metadata" => obj! {
 						"namespace" => string_type().default(ctx().get("namespace")),
 						"name" => p("configName"),
@@ -34,7 +32,7 @@ pub fn export2config() -> String {
 						},
 					},
 					"data" => p("data"),
-				}),
+				})),
 				cluster: p("cluster").into(),
 				..Default::default()
 			}),

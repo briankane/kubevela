@@ -1,6 +1,7 @@
 // webhook, generated from its CUE by structured.GenerateSDK.
 import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, local, ne, not, or, parameterSchema, paramRefs, rawParam, stringType, t } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
+import { application, secret } from "../../ts/kinds";
 import { builtin, http, kube, util } from "../../ts/providers";
 
 const p = paramRefs();
@@ -28,14 +29,12 @@ console.log(defineWorkflowStep({
 		"#SecretString": {
 			"#ref": cue("#SecretRef"),
 			read: call(kube.Read, {
-				value: {
-					apiVersion: "v1",
-					kind: "Secret",
+				value: secret({
 					metadata: {
 						name: cue("#ref.name"),
 						namespace: ctx.namespace,
 					},
-				},
+				}),
 			}),
 			stringValue: call(util.ConvertString, {
 				bt: cue("base64.Decode(null, read.$returns.value.data[#ref.key])"),
@@ -93,14 +92,12 @@ console.log(defineWorkflowStep({
 		data: {
 			[If(not(p.data.isSet()))]: {
 				read: call(kube.Read, {
-					value: {
-						apiVersion: "core.oam.dev/v1beta1",
-						kind: "Application",
+					value: application({
 						metadata: {
 							name: ctx.name,
 							namespace: ctx.namespace,
 						},
-					},
+					}),
 				}),
 				value: cue("json.Marshal(read.$returns.value)"),
 			},

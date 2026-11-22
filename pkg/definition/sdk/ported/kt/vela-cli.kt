@@ -108,14 +108,12 @@ fun velaCli(): String = defineWorkflowStep(
 		// pod and never finishes, so the step fails at once instead. Any other read error (a requester
 		// who may not get service accounts) leaves the check to the Job itself.
 		"account" to call(KubeRead, KubeReadParams(
-			value = As<Map<String, Val<Any?>>>(obj(
-				"apiVersion" to "v1",
-				"kind" to "ServiceAccount",
+			value = As<Map<String, Val<Any?>>>(serviceAccount(obj(
 				"metadata" to obj(
 					"name" to p("serviceAccountName"),
 					"namespace" to ctx["namespace"],
 				),
-			)),
+			))),
 		)),
 		"noAccount" to obj(
 			Clause("if account.\$returns.err != _|_ if strings.Contains(account.\$returns.err, \"not found\")") to obj(
@@ -125,9 +123,7 @@ fun velaCli(): String = defineWorkflowStep(
 			),
 		),
 		"job" to call(KubeApply, KubeApplyParams(
-			value = As<Map<String, Val<Any?>>>(obj(
-				"apiVersion" to "batch/v1",
-				"kind" to "Job",
+			value = As<Map<String, Val<Any?>>>(job(obj(
 				"metadata" to obj(
 					"name" to cue("\"\\(context.name)-\\(context.stepName)-\\(context.stepSessionID)\""),
 					// The Application's namespace, whatever service account is named: the Job
@@ -157,7 +153,7 @@ fun velaCli(): String = defineWorkflowStep(
 						),
 					),
 				),
-			)),
+			))),
 		)),
 		"log" to cue("#StepLog"),
 		"fail" to obj(

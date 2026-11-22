@@ -146,14 +146,9 @@ func Task() ([]byte, error) {
 			{"message", sdk.Raw("\"Active/Failed/Succeeded:\\(active)/\\(failed)/\\(succeeded)\"")},
 		},
 		Workload: sdk.Obj{
-			{"definition", sdk.Obj{
-				{"apiVersion", "batch/v1"},
-				{"kind", "Job"},
-			}},
+			{"definition", sdk.NewJob(sdk.Obj{})},
 			{"type", "jobs.batch"},
-			{"resource", sdk.Obj{
-				{"apiVersion", "batch/v1"},
-				{"kind", "Job"},
+			{"resource", sdk.NewJob(sdk.Obj{
 				{"metadata", sdk.Obj{
 					{"name", sdk.Raw("\"\\(context.appName)-\\(context.name)\"")},
 				}},
@@ -269,7 +264,7 @@ func Task() ([]byte, error) {
 						}},
 					}},
 				}},
-			}},
+			})},
 		},
 	}.Publish()
 }

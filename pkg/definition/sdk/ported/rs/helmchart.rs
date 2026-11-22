@@ -207,16 +207,14 @@ pub fn helmchart() -> String {
 		// resource whatever the chart holds and in whatever order it renders.
 		workload: obj! {
 			"type" => "autodetects.core.oam.dev",
-			"resource" => obj! {
-				"apiVersion" => "v1",
-				"kind" => "ConfigMap",
+			"resource" => config_map(obj! {
 				"metadata" => obj! {
 					"name" => cue("\"\\(rel.name)-helm-release\""),
 					"namespace" => rel.get("namespace"),
 					"labels" => obj! {
-						"app.oam.dev/name" => ctx().get("appName"),
-						"app.oam.dev/namespace" => ctx().get("namespace"),
-						"app.oam.dev/component" => ctx().get("name"),
+						LABEL_APP_NAME => ctx().get("appName"),
+						LABEL_APP_NAMESPACE => ctx().get("namespace"),
+						LABEL_APP_COMPONENT => ctx().get("name"),
 						If(cue("params.chart.value.source =~ \"^[A-Za-z0-9]([A-Za-z0-9._-]{0,61}[A-Za-z0-9])?$\"")) => obj! {
 							"helm.oam.dev/chart" => p("chart").get("source"),
 						},
@@ -237,7 +235,7 @@ pub fn helmchart() -> String {
 					},
 					"resourceCount" => cue("\"\\(len(_rendered.$returns.resources))\""),
 				},
-			},
+			}),
 		}.into(),
 		// Every rendered resource is an output, keyed by its position.
 		outputs: cue(r#"{

@@ -3,13 +3,14 @@ from vela_definitions.core import boolean, cue_type, enum, integer, list_of, num
 from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, each, eq,
                                      local, ne, not_, or_, param_refs, raw_param, string_type)
 from vela_definitions.roles import define_workflow_step
+from vela_definitions.kinds import pod
 from vela_definitions.providers import KubeApply, KubeApplyParams, KubeRead, KubeReadParams, UtilLog, UtilLogParams
 
 p = param_refs()
 ctx = context()
 build = local("build")
 creds = local("creds")
-pod = local("pod")
+pod_ = local("pod")
 
 print(define_workflow_step(
 	"build-push-image",
@@ -64,11 +65,9 @@ print(define_workflow_step(
 			},
 		},
 		"kaniko": call(KubeApply, KubeApplyParams(
-			value={
-				"apiVersion": "v1",
-				"kind": "Pod",
+			value=pod({
 				"metadata": {
-					"name": pod,
+					"name": pod_,
 					"namespace": ctx.namespace,
 				},
 				"spec": {
@@ -130,27 +129,25 @@ print(define_workflow_step(
 					},
 					"restartPolicy": "Never",
 				},
-			},
+			}),
 		)),
 		"log": call(UtilLog, UtilLogParams(
 			source={
 				"resources": [
 					{
-						"name": pod,
+						"name": pod_,
 						"namespace": ctx.namespace,
 					},
 				],
 			},
 		)),
 		"read": call(KubeRead, KubeReadParams(
-			value={
-				"apiVersion": "v1",
-				"kind": "Pod",
+			value=pod({
 				"metadata": {
-					"name": pod,
+					"name": pod_,
 					"namespace": ctx.namespace,
 				},
-			},
+			}),
 		)),
 		"wait": all_of(cue("builtin.#ConditionalWait"), {
 			If(cue("read.$returns.value.status").is_set()): {

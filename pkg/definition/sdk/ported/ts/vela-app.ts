@@ -1,6 +1,7 @@
 // vela-app, generated from its CUE by structured.GenerateSDK.
 import { all, and, boolType, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, listType, local, ne, not, or, paramRefs, rawParam, sourceSchema, stringType, t } from "../../ts/typed";
 import { defineSource } from "../../ts/roles";
+import { application } from "../../ts/kinds";
 import { kube } from "../../ts/source";
 
 const p = paramRefs();
@@ -11,10 +12,7 @@ console.log(defineSource({
 	name: "vela-app",
 	imports: ["vela/kube"],
 	helpers: {
-		"#ApplicationKind": {
-			apiVersion: "core.oam.dev/v1beta1",
-			kind: "Application",
-		},
+		"#ApplicationKind": application({}),
 		// An Application by name and namespace, as kube.#Get takes it.
 		"#Application": cue(String.raw`{
 	#ApplicationKind

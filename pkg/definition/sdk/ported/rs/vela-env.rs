@@ -27,15 +27,11 @@ pub fn vela_env() -> String {
 		}).into(),
 		run: obj! {
 			"_ns" => call(KUBE_GET, KubeGetParams {
-				resource: KubeGetParamsResource {
-					api_version: "v1".into(),
-					kind: "Namespace".into(),
-					metadata: KubeGetParamsResourceMetadata {
-						name: ctx().get("namespace").into(),
-						..Default::default()
-					}.into(),
-					..Default::default()
-				}.into(),
+				resource: as_val(namespace(obj! {
+					"metadata" => obj! {
+						"name" => ctx().get("namespace"),
+					},
+				})),
 				..Default::default()
 			}),
 			"_labels" => cue("*_ns.$returns.metadata.labels | {}"),

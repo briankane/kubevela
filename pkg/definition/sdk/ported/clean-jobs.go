@@ -50,14 +50,12 @@ func CleanJobs() ([]byte, error) {
 				}},
 			}},
 			{"cleanJobs", sdk.Call(sdk.KubeDelete, sdk.KubeDeleteParams{
-				Value: sdk.KubeDeleteParamsValue{
-					ApiVersion: sdk.V[string]("batch/v1"),
-					Kind:       sdk.V[string]("Job"),
-					Metadata: sdk.KubeDeleteParamsValueMetadata{
-						Name:      sdk.As[string](ctx.Get("name")),
-						Namespace: sdk.As[string](targetNamespace),
-					},
-				},
+				Value: sdk.As[sdk.KubeDeleteParamsValue](sdk.NewJob(sdk.Obj{
+					{"metadata", sdk.Obj{
+						{"name", ctx.Get("name")},
+						{"namespace", targetNamespace},
+					}},
+				})),
 				Filter: sdk.As[sdk.KubeDeleteParamsFilter](filter),
 			})},
 			{"cleanPods", sdk.Call(sdk.KubeDelete, sdk.KubeDeleteParams{

@@ -228,16 +228,14 @@ func Helmchart() ([]byte, error) {
 		// resource whatever the chart holds and in whatever order it renders.
 		Workload: sdk.Obj{
 			{"type", "autodetects.core.oam.dev"},
-			{"resource", sdk.Obj{
-				{"apiVersion", "v1"},
-				{"kind", "ConfigMap"},
+			{"resource", sdk.NewConfigMap(sdk.Obj{
 				{"metadata", sdk.Obj{
 					{"name", sdk.Raw("\"\\(rel.name)-helm-release\"")},
 					{"namespace", rel.Get("namespace")},
 					{"labels", sdk.Obj{
-						{"app.oam.dev/name", ctx.Get("appName")},
-						{"app.oam.dev/namespace", ctx.Get("namespace")},
-						{"app.oam.dev/component", ctx.Get("name")},
+						{sdk.LabelAppName, ctx.Get("appName")},
+						{sdk.LabelAppNamespace, ctx.Get("namespace")},
+						{sdk.LabelAppComponent, ctx.Get("name")},
 						{sdk.If(sdk.Raw("params.chart.value.source =~ \"^[A-Za-z0-9]([A-Za-z0-9._-]{0,61}[A-Za-z0-9])?$\"")), sdk.Obj{
 							{"helm.oam.dev/chart", sdk.P("chart").Get("source")},
 						}},
@@ -258,7 +256,7 @@ func Helmchart() ([]byte, error) {
 					}},
 					{"resourceCount", sdk.Raw("\"\\(len(_rendered.$returns.resources))\"")},
 				}},
-			}},
+			})},
 		},
 		// Every rendered resource is an output, keyed by its position.
 		Outputs: sdk.Raw(`{

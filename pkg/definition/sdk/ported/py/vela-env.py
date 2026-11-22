@@ -3,7 +3,8 @@ from vela_definitions.core import boolean, cue_type, enum, integer, list_of, num
 from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, bool_type, call, context, cue, decl,
                                      each, eq, ne, not_, or_, param_refs, raw_param, string_type)
 from vela_definitions.roles import define_source
-from vela_definitions.source import KubeGet, KubeGetParams, KubeGetParamsResource, KubeGetParamsResourceMetadata
+from vela_definitions.kinds import namespace
+from vela_definitions.source import KubeGet, KubeGetParams
 
 p = param_refs()
 ctx = context()
@@ -31,13 +32,11 @@ print(define_source(
 	}),
 	run={
 		"_ns": call(KubeGet, KubeGetParams(
-			resource=KubeGetParamsResource(
-				apiVersion="v1",
-				kind="Namespace",
-				metadata=KubeGetParamsResourceMetadata(
-					name=ctx.namespace,
-				),
-			),
+			resource=namespace({
+				"metadata": {
+					"name": ctx.namespace,
+				},
+			}),
 		)),
 		"_labels": cue("*_ns.$returns.metadata.labels | {}"),
 		"output": {

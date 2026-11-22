@@ -24,14 +24,12 @@ fun configmapLocal(): String = defineSource(
 	run = obj(
 		"_cm" to call(KubeGet, KubeGetParams(
 			cluster = ctx["cluster"],
-			resource = KubeGetParamsResource(
-				apiVersion = v<String>("v1"),
-				kind = v<String>("ConfigMap"),
-				metadata = KubeGetParamsResourceMetadata(
-					name = p("name"),
-					namespace = ctx["namespace"],
+			resource = As<KubeGetParamsResource>(configMap(obj(
+				"metadata" to obj(
+					"name" to p("name"),
+					"namespace" to ctx["namespace"],
 				),
-			),
+			))),
 		)),
 		"output" to obj(
 			"data" to cue("_cm.\$returns.data"),

@@ -51,9 +51,7 @@ fun export2secret(): String = defineWorkflowStep(
 				),
 			),
 			"apply" to call(KubeApply, KubeApplyParams(
-				value = As<Map<String, Val<Any?>>>(obj(
-					"apiVersion" to "v1",
-					"kind" to "Secret",
+				value = As<Map<String, Val<Any?>>>(secret(obj(
 					If(and(not(p("type").isSet()), eq(p("kind"), "docker-registry"))) to obj(
 						"type" to "kubernetes.io/dockerconfigjson",
 					),
@@ -68,7 +66,7 @@ fun export2secret(): String = defineWorkflowStep(
 						),
 					),
 					"stringData" to cue("data"),
-				)),
+				))),
 				cluster = p("cluster"),
 			)),
 		),

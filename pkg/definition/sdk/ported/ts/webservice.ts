@@ -1,5 +1,5 @@
 // webservice, generated from its CUE by structured.GenerateSDK.
-import { all, and, boolType, call, Clause, componentSchema, context, cue, decl, Doc, each, enumType, eq, For, If, intType, Let, listType, local, ne, not, or, orElse, paramRefs, paramsSchema, rawParam, statusSchema, stringType, t } from "../../ts/typed";
+import { all, and, boolType, call, Clause, componentSchema, context, cue, decl, Doc, each, enumType, eq, For, If, intType, labelAppComponent, labelAppComponentRevision, Let, listType, local, ne, not, or, orElse, paramRefs, paramsSchema, rawParam, statusSchema, stringType, t } from "../../ts/typed";
 import { defineComponent } from "../../ts/roles";
 
 const p = paramRefs();
@@ -212,7 +212,7 @@ console.log(defineComponent({
 					spec: {
 						selector: {
 							matchLabels: {
-								"app.oam.dev/component": ctx.name,
+								[labelAppComponent]: ctx.name,
 							},
 						},
 						template: cue("_pod"),
@@ -223,7 +223,7 @@ console.log(defineComponent({
 				metadata: {
 					labels: {
 						[If(p.addRevisionLabel)]: {
-							"app.oam.dev/revision": ctx.revision,
+							[labelAppComponentRevision]: ctx.revision,
 						},
 					},
 				},

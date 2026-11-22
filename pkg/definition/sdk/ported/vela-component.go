@@ -32,10 +32,7 @@ func VelaComponent() ([]byte, error) {
 		Name:    "vela-component",
 		Imports: []string{"strings", "vela/kube"},
 		Helpers: sdk.Obj{
-			{"#ApplicationKind", sdk.Obj{
-				{"apiVersion", "core.oam.dev/v1beta1"},
-				{"kind", "Application"},
-			}},
+			{"#ApplicationKind", sdk.NewApplication(sdk.Obj{})},
 			// An Application by name and namespace, as kube.#Get takes it.
 			{"#Application", sdk.Raw(`{
 	#ApplicationKind

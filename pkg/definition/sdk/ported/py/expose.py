@@ -1,8 +1,9 @@
 """expose, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
-from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, each, eq,
-                                     local, ne, not_, or_, param_refs, raw_param)
+from vela_definitions.define import (Clause, Doc, For, If, LABEL_APP_COMPONENT, Let, NULL, all_of, and_, call, context,
+                                     cue, decl, each, eq, local, ne, not_, or_, param_refs, raw_param)
 from vela_definitions.roles import define_trait
+from vela_definitions.kinds import service
 
 p = param_refs()
 ctx = context()
@@ -43,9 +44,7 @@ print(define_trait(
 	}),
 	outputs={
 		"service": {
-			"resource": {
-				"apiVersion": "v1",
-				"kind": "Service",
+			"resource": service({
 				"metadata": {
 					"name": ctx.name,
 					"annotations": p.annotations,
@@ -53,7 +52,7 @@ print(define_trait(
 				"spec": {
 					If(not_(p.matchLabels.is_set())): {
 						"selector": {
-							"app.oam.dev/component": ctx.name,
+							LABEL_APP_COMPONENT: ctx.name,
 						},
 					},
 					If(p.matchLabels.is_set()): {
@@ -94,7 +93,7 @@ print(define_trait(
 					},
 					"type": p.type,
 				},
-			},
+			}),
 		},
 	},
 	status={

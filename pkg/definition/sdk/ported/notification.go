@@ -53,14 +53,12 @@ func Notification() ([]byte, error) {
 			{"#SecretString", sdk.Obj{
 				{"#ref", sdk.Raw("#SecretRef")},
 				{"read", sdk.Call(sdk.KubeRead, sdk.KubeReadParams{
-					Value: sdk.As[map[string]any](sdk.Obj{
-						{"apiVersion", "v1"},
-						{"kind", "Secret"},
+					Value: sdk.As[map[string]any](sdk.NewSecret(sdk.Obj{
 						{"metadata", sdk.Obj{
 							{"name", sdk.Raw("#ref.name")},
 							{"namespace", ctx.Get("namespace")},
 						}},
-					}),
+					})),
 				})},
 				{"stringValue", sdk.Call(sdk.UtilConvertString, sdk.UtilConvertStringParams{
 					Bt: sdk.As[any](sdk.Raw("base64.Decode(null, read.$returns.value.data[#ref.key])")),

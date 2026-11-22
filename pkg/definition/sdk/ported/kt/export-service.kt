@@ -30,9 +30,7 @@ fun exportService(): String = defineWorkflowStep(
 			),
 		),
 		"objects" to arr(
-			obj(
-				"apiVersion" to "v1",
-				"kind" to "Service",
+			service(obj(
 				"metadata" to cue("meta"),
 				"spec" to obj(
 					"type" to "ClusterIP",
@@ -44,10 +42,8 @@ fun exportService(): String = defineWorkflowStep(
 						),
 					),
 				),
-			),
-			obj(
-				"apiVersion" to "v1",
-				"kind" to "Endpoints",
+			)),
+			endpoints(obj(
 				"metadata" to cue("meta"),
 				"subsets" to arr(
 					obj(
@@ -63,7 +59,7 @@ fun exportService(): String = defineWorkflowStep(
 						),
 					),
 				),
-			),
+			)),
 		),
 		"getPlacements" to all(cue("op.#GetPlacementsFromTopologyPolicies"), obj(
 			"policies" to listType(stringType).default(arr()),

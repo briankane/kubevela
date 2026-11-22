@@ -1,6 +1,7 @@
 // vela-cli, generated from its CUE by structured.GenerateSDK.
 import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, local, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
+import { job, serviceAccount } from "../../ts/kinds";
 import { builtin, kube, util } from "../../ts/providers";
 
 const p = paramRefs();
@@ -115,14 +116,12 @@ console.log(defineWorkflowStep({
 		// pod and never finishes, so the step fails at once instead. Any other read error (a requester
 		// who may not get service accounts) leaves the check to the Job itself.
 		account: call(kube.Read, {
-			value: {
-				apiVersion: "v1",
-				kind: "ServiceAccount",
+			value: serviceAccount({
 				metadata: {
 					name: p.serviceAccountName,
 					namespace: ctx.namespace,
 				},
-			},
+			}),
 		}),
 		noAccount: {
 			[Clause("if account.$returns.err != _|_ if strings.Contains(account.$returns.err, \"not found\")")]: {
@@ -132,9 +131,7 @@ console.log(defineWorkflowStep({
 			},
 		},
 		job: call(kube.Apply, {
-			value: {
-				apiVersion: "batch/v1",
-				kind: "Job",
+			value: job({
 				metadata: {
 					name: cue("\"\\(context.name)-\\(context.stepName)-\\(context.stepSessionID)\""),
 					// The Application's namespace, whatever service account is named: the Job
@@ -164,7 +161,7 @@ console.log(defineWorkflowStep({
 						},
 					},
 				},
-			},
+			}),
 		}),
 		log: cue("#StepLog"),
 		fail: {

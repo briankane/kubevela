@@ -1,13 +1,14 @@
 // build-push-image, generated from its CUE by structured.GenerateSDK.
 import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, local, ne, not, or, paramRefs, rawParam, stringType, t } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
+import { pod } from "../../ts/kinds";
 import { kube, util } from "../../ts/providers";
 
 const p = paramRefs();
 const ctx = context();
 const build = local("build");
 const creds = local("creds");
-const pod = local("pod");
+const pod_ = local("pod");
 
 console.log(defineWorkflowStep({
 	name: "build-push-image",
@@ -62,11 +63,9 @@ console.log(defineWorkflowStep({
 			},
 		},
 		kaniko: call(kube.Apply, {
-			value: {
-				apiVersion: "v1",
-				kind: "Pod",
+			value: pod({
 				metadata: {
-					name: pod,
+					name: pod_,
 					namespace: ctx.namespace,
 				},
 				spec: {
@@ -128,27 +127,25 @@ console.log(defineWorkflowStep({
 					},
 					restartPolicy: "Never",
 				},
-			},
+			}),
 		}),
 		log: call(util.Log, {
 			source: {
 				resources: [
 					{
-						name: pod,
+						name: pod_,
 						namespace: ctx.namespace,
 					},
 				],
 			},
 		}),
 		read: call(kube.Read, {
-			value: {
-				apiVersion: "v1",
-				kind: "Pod",
+			value: pod({
 				metadata: {
-					name: pod,
+					name: pod_,
 					namespace: ctx.namespace,
 				},
-			},
+			}),
 		}),
 		wait: all(cue("builtin.#ConditionalWait"), {
 			[If(cue("read.$returns.value.status").isSet())]: {

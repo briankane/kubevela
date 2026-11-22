@@ -1,6 +1,7 @@
 // task, generated from its CUE by structured.GenerateSDK.
 import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, intType, Let, listType, local, ne, not, or, orElse, paramRefs, rawParam, stringType, t } from "../../ts/typed";
 import { defineComponent } from "../../ts/roles";
+import { job } from "../../ts/kinds";
 
 const p = paramRefs();
 const ctx = context();
@@ -127,14 +128,9 @@ console.log(defineComponent({
 		message: cue("\"Active/Failed/Succeeded:\\(active)/\\(failed)/\\(succeeded)\""),
 	},
 	workload: {
-		definition: {
-			apiVersion: "batch/v1",
-			kind: "Job",
-		},
+		definition: job({}),
 		type: "jobs.batch",
-		resource: {
-			apiVersion: "batch/v1",
-			kind: "Job",
+		resource: job({
 			metadata: {
 				name: cue("\"\\(context.appName)-\\(context.name)\""),
 			},
@@ -250,6 +246,6 @@ console.log(defineComponent({
 					},
 				},
 			},
-		},
+		}),
 	},
 }));

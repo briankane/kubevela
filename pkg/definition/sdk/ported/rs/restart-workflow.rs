@@ -77,9 +77,7 @@ pub fn restart_workflow() -> String {
 				""""#),
 			},
 			"job" => call(KUBE_APPLY, KubeApplyParams {
-				value: as_val(obj! {
-					"apiVersion" => "batch/v1",
-					"kind" => "Job",
+				value: as_val(job(obj! {
 					"metadata" => obj! {
 						"name" => cue("\"\\(context.name)-restart-workflow-\\(context.stepSessionID)\""),
 						"namespace" => "vela-system",
@@ -106,7 +104,7 @@ pub fn restart_workflow() -> String {
 							},
 						},
 					},
-				}),
+				})),
 				..Default::default()
 			}),
 			"wait" => all!(cue("#Succeeded"), obj! {

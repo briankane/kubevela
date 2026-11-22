@@ -11,10 +11,7 @@ fun velaComponent(): String = defineSource(
 	name = "vela-component",
 	imports = listOf("strings", "vela/kube"),
 	helpers = obj(
-		"#ApplicationKind" to obj(
-			"apiVersion" to "core.oam.dev/v1beta1",
-			"kind" to "Application",
-		),
+		"#ApplicationKind" to application(obj()),
 		// An Application by name and namespace, as kube.#Get takes it.
 		"#Application" to cue("""{
 	#ApplicationKind

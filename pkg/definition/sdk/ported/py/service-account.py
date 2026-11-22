@@ -3,6 +3,7 @@ from vela_definitions.core import boolean, cue_type, enum, integer, list_of, num
 from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, each,
                                      enum_type, eq, list_type, local, ne, not_, or_, param_refs, raw_param, string_type)
 from vela_definitions.roles import define_trait
+from vela_definitions.kinds import service_account
 
 p = param_refs()
 ctx = context()
@@ -117,13 +118,11 @@ print(define_trait(
 	outputs={
 		"service-account": {
 			"when": p.create,
-			"resource": {
-				"apiVersion": "v1",
-				"kind": "ServiceAccount",
+			"resource": service_account({
 				"metadata": {
 					"name": account,
 				},
-			},
+			}),
 		},
 		"cluster-role": {
 			"when": cue("len(cluster) \u003e 0"),

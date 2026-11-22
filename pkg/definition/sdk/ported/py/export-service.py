@@ -3,6 +3,7 @@ from vela_definitions.core import boolean, cue_type, enum, integer, list_of, num
 from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, each, eq,
                                      list_type, ne, not_, or_, param_refs, raw_param, string_type)
 from vela_definitions.roles import define_workflow_step
+from vela_definitions.kinds import endpoints, service
 
 p = param_refs()
 ctx = context()
@@ -33,9 +34,7 @@ print(define_workflow_step(
 			},
 		},
 		"objects": [
-			{
-				"apiVersion": "v1",
-				"kind": "Service",
+			service({
 				"metadata": cue("meta"),
 				"spec": {
 					"type": "ClusterIP",
@@ -47,10 +46,8 @@ print(define_workflow_step(
 						},
 					],
 				},
-			},
-			{
-				"apiVersion": "v1",
-				"kind": "Endpoints",
+			}),
+			endpoints({
 				"metadata": cue("meta"),
 				"subsets": [
 					{
@@ -66,7 +63,7 @@ print(define_workflow_step(
 						],
 					},
 				],
-			},
+			}),
 		],
 		"getPlacements": all_of(cue("op.#GetPlacementsFromTopologyPolicies"), {
 			"policies": list_type(string_type).default([]),

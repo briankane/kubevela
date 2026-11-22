@@ -1,6 +1,7 @@
 // nocalhost, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, local, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, labelAppComponent, Let, local, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
 import { defineTrait } from "../../ts/roles";
+import { service } from "../../ts/kinds";
 
 const p = paramRefs();
 const ctx = context();
@@ -77,15 +78,13 @@ console.log(defineTrait({
 	}),
 	outputs: {
 		nocalhostService: {
-			resource: {
-				apiVersion: "v1",
-				kind: "Service",
+			resource: service({
 				metadata: {
 					name: ctx.name,
 				},
 				spec: {
 					selector: {
-						"app.oam.dev/component": ctx.name,
+						[labelAppComponent]: ctx.name,
 					},
 					ports: [
 						{
@@ -95,7 +94,7 @@ console.log(defineTrait({
 					],
 					type: "ClusterIP",
 				},
-			},
+			}),
 		},
 	},
 	// json.Marshal keeps field order, and a parameter's value arrives in its own order, so each object is spelled out.

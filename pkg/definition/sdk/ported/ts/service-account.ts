@@ -1,6 +1,7 @@
 // service-account, generated from its CUE by structured.GenerateSDK.
 import { all, and, call, Clause, context, cue, decl, Doc, each, enumType, eq, For, If, Let, listType, local, ne, not, or, paramRefs, rawParam, stringType, t } from "../../ts/typed";
 import { defineTrait } from "../../ts/roles";
+import { serviceAccount } from "../../ts/kinds";
 
 const p = paramRefs();
 const ctx = context();
@@ -115,13 +116,11 @@ console.log(defineTrait({
 	outputs: {
 		"service-account": {
 			when: p.create,
-			resource: {
-				apiVersion: "v1",
-				kind: "ServiceAccount",
+			resource: serviceAccount({
 				metadata: {
 					name: account,
 				},
-			},
+			}),
 		},
 		"cluster-role": {
 			when: cue("len(cluster) \u003e 0"),

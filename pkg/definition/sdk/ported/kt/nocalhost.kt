@@ -77,15 +77,13 @@ fun nocalhost(): String = defineTrait(
 	)),
 	outputs = obj(
 		"nocalhostService" to obj(
-			"resource" to obj(
-				"apiVersion" to "v1",
-				"kind" to "Service",
+			"resource" to service(obj(
 				"metadata" to obj(
 					"name" to ctx["name"],
 				),
 				"spec" to obj(
 					"selector" to obj(
-						"app.oam.dev/component" to ctx["name"],
+						labelAppComponent to ctx["name"],
 					),
 					"ports" to arr(
 						obj(
@@ -95,7 +93,7 @@ fun nocalhost(): String = defineTrait(
 					),
 					"type" to "ClusterIP",
 				),
-			),
+			)),
 		),
 	),
 	// json.Marshal keeps field order, and a parameter's value arrives in its own order, so each object is spelled out.

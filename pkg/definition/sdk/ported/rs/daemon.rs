@@ -209,7 +209,7 @@ pub fn daemon() -> String {
 						"spec" => obj! {
 							"selector" => obj! {
 								"matchLabels" => obj! {
-									"app.oam.dev/component" => ctx().get("name"),
+									LABEL_APP_COMPONENT => ctx().get("name"),
 								},
 							},
 							"template" => cue("_pod"),
@@ -220,7 +220,7 @@ pub fn daemon() -> String {
 					"metadata" => obj! {
 						"labels" => obj! {
 							If(p("addRevisionLabel")) => obj! {
-								"app.oam.dev/revision" => ctx().get("revision"),
+								LABEL_APP_COMPONENT_REVISION => ctx().get("revision"),
 							},
 						},
 					},

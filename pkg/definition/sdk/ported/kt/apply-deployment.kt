@@ -22,9 +22,7 @@ fun applyDeployment(): String = defineWorkflowStep(
 	run = obj(
 		"output" to call(KubeApply, KubeApplyParams(
 			cluster = p("cluster"),
-			value = As<Map<String, Val<Any?>>>(obj(
-				"apiVersion" to "apps/v1",
-				"kind" to "Deployment",
+			value = As<Map<String, Val<Any?>>>(deployment(obj(
 				"metadata" to obj(
 					"name" to ctx["stepName"],
 					"namespace" to ctx["namespace"],
@@ -55,7 +53,7 @@ fun applyDeployment(): String = defineWorkflowStep(
 						),
 					),
 				),
-			)),
+			))),
 		)),
 		// Kubernetes omits readyReplicas while it is zero.
 		Let("readyReplicas") to cue("[if output.\$returns.value.status.readyReplicas != _|_ {output.\$returns.value.status.readyReplicas}, 0][0]"),

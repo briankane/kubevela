@@ -15,28 +15,24 @@ pub fn depends_on_app() -> String {
 		}).into(),
 		run: obj! {
 			"dependsOn" => call(KUBE_READ, KubeReadParams {
-				value: as_val(obj! {
-					"apiVersion" => "core.oam.dev/v1beta1",
-					"kind" => "Application",
+				value: as_val(application(obj! {
 					"metadata" => obj! {
 						"name" => p("name"),
 						"namespace" => p("namespace"),
 					},
-				}),
+				})),
 				..Default::default()
 			}),
 			// An Application has no status.status until it is first reconciled, and the step waits for it.
 			"load" => obj! {
 				If(cue("dependsOn.$returns.err").is_set()) => obj! {
 					"configMap" => call(KUBE_READ, KubeReadParams {
-						value: as_val(obj! {
-							"apiVersion" => "v1",
-							"kind" => "ConfigMap",
+						value: as_val(config_map(obj! {
 							"metadata" => obj! {
 								"name" => p("name"),
 								"namespace" => p("namespace"),
 							},
-						}),
+						})),
 						..Default::default()
 					}),
 					"template" => cue("configMap.$returns.value.data[\"application\"]"),

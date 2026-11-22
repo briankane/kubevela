@@ -80,9 +80,7 @@ func BuildPushImage() ([]byte, error) {
 				}},
 			}},
 			{"kaniko", sdk.Call(sdk.KubeApply, sdk.KubeApplyParams{
-				Value: sdk.As[map[string]any](sdk.Obj{
-					{"apiVersion", "v1"},
-					{"kind", "Pod"},
+				Value: sdk.As[map[string]any](sdk.NewPod(sdk.Obj{
 					{"metadata", sdk.Obj{
 						{"name", pod},
 						{"namespace", ctx.Get("namespace")},
@@ -146,7 +144,7 @@ func BuildPushImage() ([]byte, error) {
 						}},
 						{"restartPolicy", "Never"},
 					}},
-				}),
+				})),
 			})},
 			{"log", sdk.Call(sdk.UtilLog, sdk.UtilLogParams{
 				Source: sdk.As[any](sdk.Obj{
@@ -159,14 +157,12 @@ func BuildPushImage() ([]byte, error) {
 				}),
 			})},
 			{"read", sdk.Call(sdk.KubeRead, sdk.KubeReadParams{
-				Value: sdk.As[map[string]any](sdk.Obj{
-					{"apiVersion", "v1"},
-					{"kind", "Pod"},
+				Value: sdk.As[map[string]any](sdk.NewPod(sdk.Obj{
 					{"metadata", sdk.Obj{
 						{"name", pod},
 						{"namespace", ctx.Get("namespace")},
 					}},
-				}),
+				})),
 			})},
 			{"wait", sdk.All(sdk.Raw("builtin.#ConditionalWait"), sdk.Obj{
 				{sdk.If(sdk.Raw("read.$returns.value.status").IsSet()), sdk.Obj{

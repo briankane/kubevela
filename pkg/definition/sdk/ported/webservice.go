@@ -231,7 +231,7 @@ func Webservice() ([]byte, error) {
 						{"spec", sdk.Obj{
 							{"selector", sdk.Obj{
 								{"matchLabels", sdk.Obj{
-									{"app.oam.dev/component", ctx.Get("name")},
+									{sdk.LabelAppComponent, ctx.Get("name")},
 								}},
 							}},
 							{"template", sdk.Raw("_pod")},
@@ -242,7 +242,7 @@ func Webservice() ([]byte, error) {
 					{"metadata", sdk.Obj{
 						{"labels", sdk.Obj{
 							{sdk.If(sdk.P("addRevisionLabel")), sdk.Obj{
-								{"app.oam.dev/revision", ctx.Get("revision")},
+								{sdk.LabelAppComponentRevision, ctx.Get("revision")},
 							}},
 						}},
 					}},

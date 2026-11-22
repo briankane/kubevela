@@ -1,6 +1,7 @@
 // expose, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, local, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, labelAppComponent, Let, local, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
 import { defineTrait } from "../../ts/roles";
+import { service } from "../../ts/kinds";
 
 const p = paramRefs();
 const ctx = context();
@@ -41,9 +42,7 @@ console.log(defineTrait({
 	}),
 	outputs: {
 		service: {
-			resource: {
-				apiVersion: "v1",
-				kind: "Service",
+			resource: service({
 				metadata: {
 					name: ctx.name,
 					annotations: p.annotations,
@@ -51,7 +50,7 @@ console.log(defineTrait({
 				spec: {
 					[If(not(p.matchLabels.isSet()))]: {
 						selector: {
-							"app.oam.dev/component": ctx.name,
+							[labelAppComponent]: ctx.name,
 						},
 					},
 					[If(p.matchLabels.isSet())]: {
@@ -92,7 +91,7 @@ console.log(defineTrait({
 					},
 					type: p.type,
 				},
-			},
+			}),
 		},
 	},
 	status: {

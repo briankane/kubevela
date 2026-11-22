@@ -1,6 +1,7 @@
 // clean-jobs, generated from its CUE by structured.GenerateSDK.
 import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, local, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
+import { job } from "../../ts/kinds";
 import { kube } from "../../ts/providers";
 
 const p = paramRefs();
@@ -32,14 +33,12 @@ console.log(defineWorkflowStep({
 			},
 		},
 		cleanJobs: call(kube.Delete, {
-			value: {
-				apiVersion: "batch/v1",
-				kind: "Job",
+			value: job({
 				metadata: {
 					name: ctx.name,
 					namespace: targetNamespace,
 				},
-			},
+			}),
 			filter: filter,
 		}),
 		cleanPods: call(kube.Delete, {

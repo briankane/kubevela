@@ -125,14 +125,9 @@ pub fn task() -> String {
 			"message" => cue("\"Active/Failed/Succeeded:\\(active)/\\(failed)/\\(succeeded)\""),
 		}.into(),
 		workload: obj! {
-			"definition" => obj! {
-				"apiVersion" => "batch/v1",
-				"kind" => "Job",
-			},
+			"definition" => job(obj! {}),
 			"type" => "jobs.batch",
-			"resource" => obj! {
-				"apiVersion" => "batch/v1",
-				"kind" => "Job",
+			"resource" => job(obj! {
 				"metadata" => obj! {
 					"name" => cue("\"\\(context.appName)-\\(context.name)\""),
 				},
@@ -248,7 +243,7 @@ pub fn task() -> String {
 						},
 					},
 				},
-			},
+			}),
 		}.into(),
 		..Default::default()
 	}

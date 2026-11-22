@@ -110,6 +110,11 @@ type lang struct {
 	// locs is the let and for variables the code reads, written as
 	// localToken until declareLocals names them.
 	locs map[string]bool
+	// kindFunc is a kind's constructor; kinds records those the code uses.
+	kindFunc func(k kubeKind) string
+	kinds    map[string]bool
+	// label is the SDK's name for an OAM label key, by its name in pkg/oam.
+	label func(name string) string
 }
 
 var identRE = regexp.MustCompile(`^[A-Za-z_$][A-Za-z0-9_$]*$`)
@@ -171,6 +176,12 @@ func (l lang) node(n gNode, ind string) string {
 		return t
 	case gSchema:
 		return l.used(l.schema(x.name))
+	case gKube:
+		fn := l.kindFunc(x.kind)
+		if l.kinds != nil {
+			l.kinds[fn] = true
+		}
+		return l.call(fn, l.node(x.rest, ind))
 	case gEach:
 		return l.call(l.names["each"], l.clauseKey(x.clause, ind), l.node(x.val, ind))
 	case gObj:
@@ -190,6 +201,9 @@ func (l lang) node(n gNode, ind string) string {
 			switch f.kind {
 			case fPlain:
 				k = l.key(f.key)
+				if n, ok := oamLabels[f.key]; ok {
+					k = l.computed(l.used(l.label(n)))
+				}
 			case fLet:
 				k = l.computed(l.call(l.names["let"], l.str(f.key)))
 			case fDoc:
@@ -216,6 +230,13 @@ func (l lang) node(n gNode, ind string) string {
 	}
 	panic(fmt.Sprintf("unexpected %T", n))
 }
+
+// oamLabels are the label keys KubeVela sets, by their names in pkg/oam.
+var oamLabels = map[string]string{"app.oam.dev/name": "LabelAppName", "app.oam.dev/component": "LabelAppComponent",
+	"app.oam.dev/revision": "LabelAppComponentRevision", "app.oam.dev/namespace": "LabelAppNamespace"}
+
+// screaming is name in SCREAMING_SNAKE_CASE.
+func screaming(name string) string { return strings.ToUpper(pySnake(name)) }
 
 // schemaType is the SDK's spelling of a type builder reads as its own.
 func (l lang) schemaType(t string) string {
@@ -366,8 +387,10 @@ var tsLang = lang{
 	computed: func(k string) string { return "[" + k + "]" },
 	types: map[string]string{"string": "stringType", "int": "intType", "bool": "boolType", "number": "numberType",
 		"list": "listType", "enum": "enumType"},
-	schema:  func(n string) string { return strings.ToLower(n[:1]) + n[1:] + "Schema" },
-	withDef: func(t, d string) string { return t + ".default(" + d + ")" },
+	schema:   func(n string) string { return strings.ToLower(n[:1]) + n[1:] + "Schema" },
+	withDef:  func(t, d string) string { return t + ".default(" + d + ")" },
+	kindFunc: func(k kubeKind) string { return kindFunc(k, false) },
+	label:    func(n string) string { return strings.ToLower(n[:1]) + n[1:] },
 }
 
 func init() {
@@ -436,6 +459,7 @@ func refPath(l lang, r gRef, params, ctx string, key func(string) string, pyItem
 func emitTS(d *sdkDef) (string, error) {
 	l := tsLang
 	l.locs = map[string]bool{}
+	l.kinds = map[string]bool{}
 	used := map[string]bool{}
 	names := map[string]bool{}
 	l.use = func(n string) string { names[n] = true; return n }
@@ -461,12 +485,15 @@ func emitTS(d *sdkDef) (string, error) {
 	for _, n := range imports {
 		importSet[n] = true
 	}
-	body, decls := declareLocals(b.String(), l.locs, l.taken(words(tsKeywords), importSet, used, map[string]bool{fn: true}),
+	body, decls := declareLocals(b.String(), l.locs, l.taken(words(tsKeywords), importSet, used, l.kinds, map[string]bool{fn: true}),
 		func(id, n string) string { return "const " + id + " = local(" + jsString(n) + ");\n" })
 	// Indented with tabs: a tab inside CUE as is may be part of a description.
 	head := "// " + d.name + ", generated from its CUE by structured.GenerateSDK.\n" +
 		"import { " + strings.Join(imports, ", ") + " } from \"../../ts/typed\";\n" +
 		"import { " + fn + " } from \"../../ts/roles\";\n"
+	if len(l.kinds) > 0 {
+		head += "import { " + strings.Join(sortedSet(l.kinds), ", ") + " } from \"../../ts/kinds\";\n"
+	}
 	if len(used) > 0 {
 		head += "import { " + strings.Join(sortedSet(used), ", ") + " } from \"../../ts/" + sdkModule[roleSet(d.kind)] + "\";\n"
 	}
@@ -544,8 +571,10 @@ var pyLang = lang{
 	computed: func(k string) string { return k },
 	types: map[string]string{"string": "string_type", "int": "int_type", "bool": "bool_type", "number": "number_type",
 		"list": "list_type", "enum": "enum_type"},
-	schema:  func(n string) string { return pySnake(n) + "_schema" },
-	withDef: func(t, d string) string { return t + ".default(" + d + ")" },
+	schema:   func(n string) string { return pySnake(n) + "_schema" },
+	withDef:  func(t, d string) string { return t + ".default(" + d + ")" },
+	kindFunc: func(k kubeKind) string { return kindFunc(k, true) },
+	label:    screaming,
 }
 
 func init() {
@@ -621,6 +650,7 @@ func pyImport(mod string, names []string) string {
 func emitPy(d *sdkDef) (string, error) {
 	l := pyLang
 	l.locs = map[string]bool{}
+	l.kinds = map[string]bool{}
 	used := map[string]bool{}
 	names := map[string]bool{}
 	l.use = func(n string) string { names[n] = true; return n }
@@ -645,7 +675,7 @@ func emitPy(d *sdkDef) (string, error) {
 	}
 	imports := pyImports(names)
 	core := []string{"boolean", "cue_type", "enum", "integer", "list_of", "number", "string"}
-	taken := l.taken(pyReserved, words(strings.Join(core, " ")), used, map[string]bool{fn: true})
+	taken := l.taken(pyReserved, words(strings.Join(core, " ")), used, l.kinds, map[string]bool{fn: true})
 	for _, n := range imports {
 		taken[n] = true
 	}
@@ -654,6 +684,9 @@ func emitPy(d *sdkDef) (string, error) {
 		"from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string\n" +
 		pyImport("vela_definitions.define", imports) +
 		"from vela_definitions.roles import " + fn + "\n"
+	if len(l.kinds) > 0 {
+		head += "from vela_definitions.kinds import " + strings.Join(sortedSet(l.kinds), ", ") + "\n"
+	}
 	if len(used) > 0 {
 		head += "from vela_definitions." + sdkModule[roleSet(d.kind)] + " import " + strings.Join(sortedSet(used), ", ") + "\n"
 	}
@@ -680,8 +713,10 @@ var goLang = lang{
 	computed: func(k string) string { return k },
 	types: map[string]string{"string": "sdk.StringType", "int": "sdk.IntType", "bool": "sdk.BoolType", "number": "sdk.NumberType",
 		"list": "sdk.ListType", "enum": "sdk.EnumType"},
-	schema:  func(n string) string { return "sdk." + n + "Schema" },
-	withDef: func(t, d string) string { return t + ".Default(" + d + ")" },
+	schema:   func(n string) string { return "sdk." + n + "Schema" },
+	withDef:  func(t, d string) string { return t + ".Default(" + d + ")" },
+	kindFunc: func(k kubeKind) string { return "sdk.New" + k.kind },
+	label:    func(n string) string { return "sdk." + n },
 }
 
 func init() {

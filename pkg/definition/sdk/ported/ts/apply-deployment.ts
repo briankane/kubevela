@@ -1,6 +1,7 @@
 // apply-deployment, generated from its CUE by structured.GenerateSDK.
 import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, local, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
+import { deployment } from "../../ts/kinds";
 import { builtin, kube } from "../../ts/providers";
 
 const p = paramRefs();
@@ -22,9 +23,7 @@ console.log(defineWorkflowStep({
 	run: {
 		output: call(kube.Apply, {
 			cluster: p.cluster,
-			value: {
-				apiVersion: "apps/v1",
-				kind: "Deployment",
+			value: deployment({
 				metadata: {
 					name: ctx.stepName,
 					namespace: ctx.namespace,
@@ -55,7 +54,7 @@ console.log(defineWorkflowStep({
 						},
 					},
 				},
-			},
+			}),
 		}),
 		// Kubernetes omits readyReplicas while it is zero.
 		[Let("readyReplicas")]: cue("[if output.$returns.value.status.readyReplicas != _|_ {output.$returns.value.status.readyReplicas}, 0][0]"),

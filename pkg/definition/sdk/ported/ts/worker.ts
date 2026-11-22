@@ -1,6 +1,7 @@
 // worker, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, intType, Let, listType, local, ne, not, or, orElse, paramRefs, rawParam, stringType, t } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, intType, labelAppComponent, labelAppName, Let, listType, local, ne, not, or, orElse, paramRefs, rawParam, stringType, t } from "../../ts/typed";
 import { defineComponent } from "../../ts/roles";
+import { deployment } from "../../ts/kinds";
 
 const p = paramRefs();
 const ctx = context();
@@ -287,20 +288,18 @@ console.log(defineComponent({
 	},
 	workload: {
 		type: "deployments.apps",
-		resource: {
-			apiVersion: "apps/v1",
-			kind: "Deployment",
+		resource: deployment({
 			spec: {
 				selector: {
 					matchLabels: {
-						"app.oam.dev/component": ctx.name,
+						[labelAppComponent]: ctx.name,
 					},
 				},
 				template: {
 					metadata: {
 						labels: {
-							"app.oam.dev/name": ctx.appName,
-							"app.oam.dev/component": ctx.name,
+							[labelAppName]: ctx.appName,
+							[labelAppComponent]: ctx.name,
 						},
 					},
 					spec: {
@@ -399,6 +398,6 @@ console.log(defineComponent({
 					},
 				},
 			},
-		},
+		}),
 	},
 }));

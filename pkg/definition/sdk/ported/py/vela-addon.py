@@ -3,6 +3,7 @@ from vela_definitions.core import boolean, cue_type, enum, integer, list_of, num
 from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, bool_type, call, context, cue, decl,
                                      each, eq, ne, not_, or_, param_refs, raw_param, source_schema, string_type)
 from vela_definitions.roles import define_source
+from vela_definitions.kinds import application
 from vela_definitions.source import KubeList, KubeListParams, KubeListParamsFilter
 
 p = param_refs()
@@ -12,10 +13,7 @@ print(define_source(
 	"vela-addon",
 	imports=["vela/kube"],
 	helpers={
-		"#ApplicationKind": {
-			"apiVersion": "core.oam.dev/v1beta1",
-			"kind": "Application",
-		},
+		"#ApplicationKind": application({}),
 		# A source reporting live status: kept for a minute, and never served stale.
 		Let("LiveStatus"): all_of(source_schema, {
 			"storage": {

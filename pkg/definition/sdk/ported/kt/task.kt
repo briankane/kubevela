@@ -127,14 +127,9 @@ fun task(): String = defineComponent(
 		"message" to cue("\"Active/Failed/Succeeded:\\(active)/\\(failed)/\\(succeeded)\""),
 	),
 	workload = obj(
-		"definition" to obj(
-			"apiVersion" to "batch/v1",
-			"kind" to "Job",
-		),
+		"definition" to job(obj()),
 		"type" to "jobs.batch",
-		"resource" to obj(
-			"apiVersion" to "batch/v1",
-			"kind" to "Job",
+		"resource" to job(obj(
 			"metadata" to obj(
 				"name" to cue("\"\\(context.appName)-\\(context.name)\""),
 			),
@@ -250,6 +245,6 @@ fun task(): String = defineComponent(
 					),
 				),
 			),
-		),
+		)),
 	),
 )

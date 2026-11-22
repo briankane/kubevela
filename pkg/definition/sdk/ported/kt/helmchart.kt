@@ -209,16 +209,14 @@ fun helmchart(): String = defineComponent(
 	// resource whatever the chart holds and in whatever order it renders.
 	workload = obj(
 		"type" to "autodetects.core.oam.dev",
-		"resource" to obj(
-			"apiVersion" to "v1",
-			"kind" to "ConfigMap",
+		"resource" to configMap(obj(
 			"metadata" to obj(
 				"name" to cue("\"\\(rel.name)-helm-release\""),
 				"namespace" to rel["namespace"],
 				"labels" to obj(
-					"app.oam.dev/name" to ctx["appName"],
-					"app.oam.dev/namespace" to ctx["namespace"],
-					"app.oam.dev/component" to ctx["name"],
+					labelAppName to ctx["appName"],
+					labelAppNamespace to ctx["namespace"],
+					labelAppComponent to ctx["name"],
 					If(cue("params.chart.value.source =~ \"^[A-Za-z0-9]([A-Za-z0-9._-]{0,61}[A-Za-z0-9])?\$\"")) to obj(
 						"helm.oam.dev/chart" to p("chart")["source"],
 					),
@@ -239,7 +237,7 @@ fun helmchart(): String = defineComponent(
 				),
 				"resourceCount" to cue("\"\\(len(_rendered.\$returns.resources))\""),
 			),
-		),
+		)),
 	),
 	// Every rendered resource is an output, keyed by its position.
 	outputs = cue("{\n\tif _rendered.\$returns.resources != _|_ for i, res in _rendered.\$returns.resources {\n\t\t\"helm-resource-\\(i)\": resource: res\n\t}\n}"),

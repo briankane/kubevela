@@ -274,3 +274,16 @@ func OrElse(v, d any) Dyn {
 
 // Local reads the let or for variable name.
 func Local(name string) Dyn { return Dyn{name} }
+
+// kubeObject is o with apiVersion and kind first.
+func kubeObject(apiVersion, kind string, o Obj) Obj {
+	return append(Obj{{"apiVersion", apiVersion}, {"kind", kind}}, o...)
+}
+
+// The label keys KubeVela sets on what it applies, named as in pkg/oam.
+const (
+	LabelAppName              = "app.oam.dev/name"
+	LabelAppComponent         = "app.oam.dev/component"
+	LabelAppComponentRevision = "app.oam.dev/revision"
+	LabelAppNamespace         = "app.oam.dev/namespace"
+)

@@ -32,14 +32,12 @@ fun cleanJobs(): String = defineWorkflowStep(
 			),
 		),
 		"cleanJobs" to call(KubeDelete, KubeDeleteParams(
-			value = KubeDeleteParamsValue(
-				apiVersion = v<String>("batch/v1"),
-				kind = v<String>("Job"),
-				metadata = KubeDeleteParamsValueMetadata(
-					name = ctx["name"],
-					namespace = targetNamespace,
+			value = As<KubeDeleteParamsValue>(job(obj(
+				"metadata" to obj(
+					"name" to ctx["name"],
+					"namespace" to targetNamespace,
 				),
-			),
+			))),
 			filter = filter,
 		)),
 		"cleanPods" to call(KubeDelete, KubeDeleteParams(

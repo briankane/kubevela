@@ -35,16 +35,14 @@ func GenerateJdbcConnection() ([]byte, error) {
 		}),
 		Run: sdk.Obj{
 			{"output", sdk.Call(sdk.KubeRead, sdk.KubeReadParams{
-				Value: sdk.As[map[string]any](sdk.Obj{
-					{"apiVersion", "v1"},
-					{"kind", "Secret"},
+				Value: sdk.As[map[string]any](sdk.NewSecret(sdk.Obj{
 					{"metadata", sdk.Obj{
 						{"name", sdk.P("name")},
 						{sdk.If(sdk.P("namespace").IsSet()), sdk.Obj{
 							{"namespace", sdk.P("namespace")},
 						}},
 					}},
-				}),
+				})),
 			})},
 			{sdk.Let("data"), sdk.Raw("output.$returns.value.data")},
 			{"dbHost", sdk.Call(sdk.UtilConvertString, sdk.UtilConvertStringParams{

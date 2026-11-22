@@ -23,16 +23,12 @@ pub fn configmap_local() -> String {
 		run: obj! {
 			"_cm" => call(KUBE_GET, KubeGetParams {
 				cluster: ctx().get("cluster").into(),
-				resource: KubeGetParamsResource {
-					api_version: "v1".into(),
-					kind: "ConfigMap".into(),
-					metadata: KubeGetParamsResourceMetadata {
-						name: p("name").into(),
-						namespace: ctx().get("namespace").into(),
-						..Default::default()
-					}.into(),
-					..Default::default()
-				}.into(),
+				resource: as_val(config_map(obj! {
+					"metadata" => obj! {
+						"name" => p("name"),
+						"namespace" => ctx().get("namespace"),
+					},
+				})),
 				..Default::default()
 			}),
 			"output" => obj! {

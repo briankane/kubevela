@@ -28,13 +28,11 @@ fun velaEnv(): String = defineSource(
 	)),
 	run = obj(
 		"_ns" to call(KubeGet, KubeGetParams(
-			resource = KubeGetParamsResource(
-				apiVersion = v<String>("v1"),
-				kind = v<String>("Namespace"),
-				metadata = KubeGetParamsResourceMetadata(
-					name = ctx["namespace"],
+			resource = As<KubeGetParamsResource>(namespace(obj(
+				"metadata" to obj(
+					"name" to ctx["namespace"],
 				),
-			),
+			))),
 		)),
 		"_labels" to cue("*_ns.\$returns.metadata.labels | {}"),
 		"output" to obj(

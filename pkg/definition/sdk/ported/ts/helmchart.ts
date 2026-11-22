@@ -1,6 +1,7 @@
 // helmchart, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, local, ne, not, or, orElse, paramRefs, rawParam, stringType, t } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, labelAppComponent, labelAppName, labelAppNamespace, Let, local, ne, not, or, orElse, paramRefs, rawParam, stringType, t } from "../../ts/typed";
 import { defineComponent } from "../../ts/roles";
+import { configMap } from "../../ts/kinds";
 
 const p = paramRefs();
 const ctx = context();
@@ -209,16 +210,14 @@ console.log(defineComponent({
 	// resource whatever the chart holds and in whatever order it renders.
 	workload: {
 		type: "autodetects.core.oam.dev",
-		resource: {
-			apiVersion: "v1",
-			kind: "ConfigMap",
+		resource: configMap({
 			metadata: {
 				name: cue("\"\\(rel.name)-helm-release\""),
 				namespace: rel.namespace,
 				labels: {
-					"app.oam.dev/name": ctx.appName,
-					"app.oam.dev/namespace": ctx.namespace,
-					"app.oam.dev/component": ctx.name,
+					[labelAppName]: ctx.appName,
+					[labelAppNamespace]: ctx.namespace,
+					[labelAppComponent]: ctx.name,
 					[If(cue("params.chart.value.source =~ \"^[A-Za-z0-9]([A-Za-z0-9._-]{0,61}[A-Za-z0-9])?$\""))]: {
 						"helm.oam.dev/chart": p.chart.source,
 					},
@@ -239,7 +238,7 @@ console.log(defineComponent({
 				},
 				resourceCount: cue("\"\\(len(_rendered.$returns.resources))\""),
 			},
-		},
+		}),
 	},
 	// Every rendered resource is an output, keyed by its position.
 	outputs: cue(String.raw`{

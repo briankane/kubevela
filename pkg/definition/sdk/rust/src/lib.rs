@@ -23,12 +23,14 @@ use std::marker::PhantomData;
 
 pub mod k8s;
 pub mod providers;
+mod kinds;
 mod roles;
 pub mod schema;
 pub mod source;
 mod typed;
 pub mod workload;
 
+pub use kinds::*;
 pub use roles::*;
 pub use typed::*;
 
@@ -689,3 +691,19 @@ pub fn or_else(v: impl IntoValue, d: impl IntoValue) -> Cue {
 pub fn local(name: &str) -> Cue {
     cue(name)
 }
+
+/// kube_object is o with apiVersion and kind first.
+pub fn kube_object(api_version: &str, kind: &str, o: Value) -> Value {
+    let mut fields = vec![("apiVersion".to_string(), api_version.into_value()), ("kind".to_string(), kind.into_value())];
+    match o {
+        Value::Obj(rest) => fields.extend(rest),
+        other => panic!("a {kind} is an object, not {other:?}"),
+    }
+    Value::Obj(fields)
+}
+
+/// The label keys KubeVela sets on what it applies.
+pub const LABEL_APP_NAME: &str = "app.oam.dev/name";
+pub const LABEL_APP_COMPONENT: &str = "app.oam.dev/component";
+pub const LABEL_APP_COMPONENT_REVISION: &str = "app.oam.dev/revision";
+pub const LABEL_APP_NAMESPACE: &str = "app.oam.dev/namespace";

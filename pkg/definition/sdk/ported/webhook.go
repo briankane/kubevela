@@ -46,14 +46,12 @@ func Webhook() ([]byte, error) {
 			{"#SecretString", sdk.Obj{
 				{"#ref", sdk.Raw("#SecretRef")},
 				{"read", sdk.Call(sdk.KubeRead, sdk.KubeReadParams{
-					Value: sdk.As[map[string]any](sdk.Obj{
-						{"apiVersion", "v1"},
-						{"kind", "Secret"},
+					Value: sdk.As[map[string]any](sdk.NewSecret(sdk.Obj{
 						{"metadata", sdk.Obj{
 							{"name", sdk.Raw("#ref.name")},
 							{"namespace", ctx.Get("namespace")},
 						}},
-					}),
+					})),
 				})},
 				{"stringValue", sdk.Call(sdk.UtilConvertString, sdk.UtilConvertStringParams{
 					Bt: sdk.As[any](sdk.Raw("base64.Decode(null, read.$returns.value.data[#ref.key])")),
@@ -111,14 +109,12 @@ func Webhook() ([]byte, error) {
 			{"data", sdk.Obj{
 				{sdk.If(sdk.Not(sdk.P("data").IsSet())), sdk.Obj{
 					{"read", sdk.Call(sdk.KubeRead, sdk.KubeReadParams{
-						Value: sdk.As[map[string]any](sdk.Obj{
-							{"apiVersion", "core.oam.dev/v1beta1"},
-							{"kind", "Application"},
+						Value: sdk.As[map[string]any](sdk.NewApplication(sdk.Obj{
 							{"metadata", sdk.Obj{
 								{"name", ctx.Get("name")},
 								{"namespace", ctx.Get("namespace")},
 							}},
-						}),
+						})),
 					})},
 					{"value", sdk.Raw("json.Marshal(read.$returns.value)")},
 				}},

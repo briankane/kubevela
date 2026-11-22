@@ -50,9 +50,7 @@ func ExportService() ([]byte, error) {
 				}},
 			}},
 			{"objects", sdk.Arr{
-				sdk.Obj{
-					{"apiVersion", "v1"},
-					{"kind", "Service"},
+				sdk.NewService(sdk.Obj{
 					{"metadata", sdk.Raw("meta")},
 					{"spec", sdk.Obj{
 						{"type", "ClusterIP"},
@@ -64,10 +62,8 @@ func ExportService() ([]byte, error) {
 							},
 						}},
 					}},
-				},
-				sdk.Obj{
-					{"apiVersion", "v1"},
-					{"kind", "Endpoints"},
+				}),
+				sdk.NewEndpoints(sdk.Obj{
 					{"metadata", sdk.Raw("meta")},
 					{"subsets", sdk.Arr{
 						sdk.Obj{
@@ -83,7 +79,7 @@ func ExportService() ([]byte, error) {
 							}},
 						},
 					}},
-				},
+				}),
 			}},
 			{"getPlacements", sdk.All(sdk.Raw("op.#GetPlacementsFromTopologyPolicies"), sdk.Obj{
 				{"policies", sdk.ListType(sdk.StringType).Default(sdk.Arr{})},

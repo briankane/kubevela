@@ -3,6 +3,7 @@ from vela_definitions.core import boolean, cue_type, enum, integer, list_of, num
 from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, each, eq,
                                      ne, not_, or_, param_refs, raw_param, string_type)
 from vela_definitions.roles import define_workflow_step
+from vela_definitions.kinds import job
 from vela_definitions.providers import BuiltinFail, BuiltinFailParams, KubeApply, KubeApplyParams
 
 p = param_refs()
@@ -80,9 +81,7 @@ print(define_workflow_step(
 				"""'''),
 		},
 		"job": call(KubeApply, KubeApplyParams(
-			value={
-				"apiVersion": "batch/v1",
-				"kind": "Job",
+			value=job({
 				"metadata": {
 					"name": cue("\"\\(context.name)-restart-workflow-\\(context.stepSessionID)\""),
 					"namespace": "vela-system",
@@ -109,7 +108,7 @@ print(define_workflow_step(
 						},
 					},
 				},
-			},
+			}),
 		)),
 		"wait": all_of(cue("#Succeeded"), {
 			"#job": cue("job"),

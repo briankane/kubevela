@@ -29,9 +29,7 @@ pub fn export_service() -> String {
 				},
 			},
 			"objects" => arr![
-				obj! {
-					"apiVersion" => "v1",
-					"kind" => "Service",
+				service(obj! {
 					"metadata" => cue("meta"),
 					"spec" => obj! {
 						"type" => "ClusterIP",
@@ -43,10 +41,8 @@ pub fn export_service() -> String {
 							},
 						],
 					},
-				},
-				obj! {
-					"apiVersion" => "v1",
-					"kind" => "Endpoints",
+				}),
+				endpoints(obj! {
 					"metadata" => cue("meta"),
 					"subsets" => arr![
 						obj! {
@@ -62,7 +58,7 @@ pub fn export_service() -> String {
 							],
 						},
 					],
-				},
+				}),
 			],
 			"getPlacements" => all!(cue("op.#GetPlacementsFromTopologyPolicies"), obj! {
 				"policies" => list_type(string_type()).default(arr![]),

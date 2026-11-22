@@ -31,10 +31,7 @@ func VelaAddon() ([]byte, error) {
 		Name:    "vela-addon",
 		Imports: []string{"vela/kube"},
 		Helpers: sdk.Obj{
-			{"#ApplicationKind", sdk.Obj{
-				{"apiVersion", "core.oam.dev/v1beta1"},
-				{"kind", "Application"},
-			}},
+			{"#ApplicationKind", sdk.NewApplication(sdk.Obj{})},
 			// A source reporting live status: kept for a minute, and never served stale.
 			{sdk.Let("LiveStatus"), sdk.All(sdk.SourceSchema, sdk.Obj{
 				{"storage", sdk.Obj{

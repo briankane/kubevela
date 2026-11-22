@@ -1,6 +1,7 @@
 // restart-workflow, generated from its CUE by structured.GenerateSDK.
 import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, stringType, t } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
+import { job } from "../../ts/kinds";
 import { builtin, kube } from "../../ts/providers";
 
 const p = paramRefs();
@@ -56,9 +57,7 @@ console.log(defineWorkflowStep({
 				"""`),
 		},
 		job: call(kube.Apply, {
-			value: {
-				apiVersion: "batch/v1",
-				kind: "Job",
+			value: job({
 				metadata: {
 					name: cue("\"\\(context.name)-restart-workflow-\\(context.stepSessionID)\""),
 					namespace: "vela-system",
@@ -85,7 +84,7 @@ console.log(defineWorkflowStep({
 						},
 					},
 				},
-			},
+			}),
 		}),
 		wait: all(cue("#Succeeded"), {
 			"#job": cue("job"),

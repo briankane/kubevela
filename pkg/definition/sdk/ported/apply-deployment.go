@@ -40,9 +40,7 @@ func ApplyDeployment() ([]byte, error) {
 		Run: sdk.Obj{
 			{"output", sdk.Call(sdk.KubeApply, sdk.KubeApplyParams{
 				Cluster: sdk.As[string](sdk.P("cluster")),
-				Value: sdk.As[map[string]any](sdk.Obj{
-					{"apiVersion", "apps/v1"},
-					{"kind", "Deployment"},
+				Value: sdk.As[map[string]any](sdk.NewDeployment(sdk.Obj{
 					{"metadata", sdk.Obj{
 						{"name", ctx.Get("stepName")},
 						{"namespace", ctx.Get("namespace")},
@@ -73,7 +71,7 @@ func ApplyDeployment() ([]byte, error) {
 							}},
 						}},
 					}},
-				}),
+				})),
 			})},
 			// Kubernetes omits readyReplicas while it is zero.
 			{sdk.Let("readyReplicas"), sdk.Raw("[if output.$returns.value.status.readyReplicas != _|_ {output.$returns.value.status.readyReplicas}, 0][0]")},

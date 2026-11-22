@@ -46,14 +46,12 @@ func ConfigmapLocal() ([]byte, error) {
 		Run: sdk.Obj{
 			{"_cm", sdk.Call(source.KubeGet, source.KubeGetParams{
 				Cluster: sdk.As[string](ctx.Get("cluster")),
-				Resource: source.KubeGetParamsResource{
-					ApiVersion: sdk.V[string]("v1"),
-					Kind:       sdk.V[string]("ConfigMap"),
-					Metadata: source.KubeGetParamsResourceMetadata{
-						Name:      sdk.As[string](sdk.P("name")),
-						Namespace: sdk.As[string](ctx.Get("namespace")),
-					},
-				},
+				Resource: sdk.As[source.KubeGetParamsResource](sdk.NewConfigMap(sdk.Obj{
+					{"metadata", sdk.Obj{
+						{"name", sdk.P("name")},
+						{"namespace", ctx.Get("namespace")},
+					}},
+				})),
 			})},
 			{"output", sdk.Obj{
 				{"data", sdk.Raw("_cm.$returns.data")},

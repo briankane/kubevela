@@ -287,20 +287,18 @@ fun worker(): String = defineComponent(
 	),
 	workload = obj(
 		"type" to "deployments.apps",
-		"resource" to obj(
-			"apiVersion" to "apps/v1",
-			"kind" to "Deployment",
+		"resource" to deployment(obj(
 			"spec" to obj(
 				"selector" to obj(
 					"matchLabels" to obj(
-						"app.oam.dev/component" to ctx["name"],
+						labelAppComponent to ctx["name"],
 					),
 				),
 				"template" to obj(
 					"metadata" to obj(
 						"labels" to obj(
-							"app.oam.dev/name" to ctx["appName"],
-							"app.oam.dev/component" to ctx["name"],
+							labelAppName to ctx["appName"],
+							labelAppComponent to ctx["name"],
 						),
 					),
 					"spec" to obj(
@@ -399,6 +397,6 @@ fun worker(): String = defineComponent(
 					),
 				),
 			),
-		),
+		)),
 	),
 )

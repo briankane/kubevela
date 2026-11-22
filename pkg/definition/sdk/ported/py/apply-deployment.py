@@ -3,6 +3,7 @@ from vela_definitions.core import boolean, cue_type, enum, integer, list_of, num
 from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, each, eq,
                                      local, ne, not_, or_, param_refs, raw_param)
 from vela_definitions.roles import define_workflow_step
+from vela_definitions.kinds import deployment
 from vela_definitions.providers import BuiltinConditionalWait, BuiltinConditionalWaitParams, KubeApply, KubeApplyParams
 
 p = param_refs()
@@ -24,9 +25,7 @@ print(define_workflow_step(
 	run={
 		"output": call(KubeApply, KubeApplyParams(
 			cluster=p.cluster,
-			value={
-				"apiVersion": "apps/v1",
-				"kind": "Deployment",
+			value=deployment({
 				"metadata": {
 					"name": ctx.stepName,
 					"namespace": ctx.namespace,
@@ -57,7 +56,7 @@ print(define_workflow_step(
 						},
 					},
 				},
-			},
+			}),
 		)),
 		# Kubernetes omits readyReplicas while it is zero.
 		Let("readyReplicas"): cue("[if output.$returns.value.status.readyReplicas != _|_ {output.$returns.value.status.readyReplicas}, 0][0]"),

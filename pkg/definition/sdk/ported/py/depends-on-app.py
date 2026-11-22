@@ -3,6 +3,7 @@ from vela_definitions.core import boolean, cue_type, enum, integer, list_of, num
 from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, each, eq,
                                      ne, not_, or_, param_refs, raw_param)
 from vela_definitions.roles import define_workflow_step
+from vela_definitions.kinds import application, config_map
 from vela_definitions.providers import BuiltinConditionalWait, BuiltinConditionalWaitParams, KubeApply, KubeApplyParams, KubeRead, KubeReadParams
 
 p = param_refs()
@@ -19,27 +20,23 @@ print(define_workflow_step(
 	}),
 	run={
 		"dependsOn": call(KubeRead, KubeReadParams(
-			value={
-				"apiVersion": "core.oam.dev/v1beta1",
-				"kind": "Application",
+			value=application({
 				"metadata": {
 					"name": p.name,
 					"namespace": p.namespace,
 				},
-			},
+			}),
 		)),
 		# An Application has no status.status until it is first reconciled, and the step waits for it.
 		"load": {
 			If(cue("dependsOn.$returns.err").is_set()): {
 				"configMap": call(KubeRead, KubeReadParams(
-					value={
-						"apiVersion": "v1",
-						"kind": "ConfigMap",
+					value=config_map({
 						"metadata": {
 							"name": p.name,
 							"namespace": p.namespace,
 						},
-					},
+					}),
 				)),
 				"template": cue("configMap.$returns.value.data[\"application\"]"),
 				"apply": call(KubeApply, KubeApplyParams(

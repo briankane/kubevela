@@ -9,10 +9,7 @@ pub fn vela_app() -> String {
 		name: "vela-app",
 		imports: vec!["vela/kube"],
 		helpers: Some(obj! {
-			"#ApplicationKind" => obj! {
-				"apiVersion" => "core.oam.dev/v1beta1",
-				"kind" => "Application",
-			},
+			"#ApplicationKind" => application(obj! {}),
 			// An Application by name and namespace, as kube.#Get takes it.
 			"#Application" => cue(r#"{
 	#ApplicationKind

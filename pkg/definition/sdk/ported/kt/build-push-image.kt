@@ -6,7 +6,7 @@ import io.kubevela.definitions.providers.*
 
 private val build = local("build")
 private val creds = local("creds")
-private val pod = local("pod")
+private val pod_ = local("pod")
 
 /** buildPushImage publishes build-push-image. */
 fun buildPushImage(): String = defineWorkflowStep(
@@ -62,11 +62,9 @@ fun buildPushImage(): String = defineWorkflowStep(
 			),
 		),
 		"kaniko" to call(KubeApply, KubeApplyParams(
-			value = As<Map<String, Val<Any?>>>(obj(
-				"apiVersion" to "v1",
-				"kind" to "Pod",
+			value = As<Map<String, Val<Any?>>>(pod(obj(
 				"metadata" to obj(
-					"name" to pod,
+					"name" to pod_,
 					"namespace" to ctx["namespace"],
 				),
 				"spec" to obj(
@@ -128,27 +126,25 @@ fun buildPushImage(): String = defineWorkflowStep(
 					),
 					"restartPolicy" to "Never",
 				),
-			)),
+			))),
 		)),
 		"log" to call(UtilLog, UtilLogParams(
 			source = As<Any?>(obj(
 				"resources" to arr(
 					obj(
-						"name" to pod,
+						"name" to pod_,
 						"namespace" to ctx["namespace"],
 					),
 				),
 			)),
 		)),
 		"read" to call(KubeRead, KubeReadParams(
-			value = As<Map<String, Val<Any?>>>(obj(
-				"apiVersion" to "v1",
-				"kind" to "Pod",
+			value = As<Map<String, Val<Any?>>>(pod(obj(
 				"metadata" to obj(
-					"name" to pod,
+					"name" to pod_,
 					"namespace" to ctx["namespace"],
 				),
-			)),
+			))),
 		)),
 		"wait" to all(cue("builtin.#ConditionalWait"), obj(
 			If(cue("read.\$returns.value.status").isSet()) to obj(

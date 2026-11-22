@@ -6,7 +6,7 @@ use vela_definitions::providers::*;
 pub fn build_push_image() -> String {
 	let build = local("build");
 	let creds = local("creds");
-	let pod = local("pod");
+	let pod_ = local("pod");
 	WorkflowStepDefinition {
 		name: "build-push-image",
 		imports: vec!["strings", "vela/builtin", "vela/kube", "vela/util"],
@@ -60,11 +60,9 @@ pub fn build_push_image() -> String {
 				},
 			},
 			"kaniko" => call(KUBE_APPLY, KubeApplyParams {
-				value: as_val(obj! {
-					"apiVersion" => "v1",
-					"kind" => "Pod",
+				value: as_val(pod(obj! {
 					"metadata" => obj! {
-						"name" => pod.clone(),
+						"name" => pod_.clone(),
 						"namespace" => ctx().get("namespace"),
 					},
 					"spec" => obj! {
@@ -126,14 +124,14 @@ pub fn build_push_image() -> String {
 						},
 						"restartPolicy" => "Never",
 					},
-				}),
+				})),
 				..Default::default()
 			}),
 			"log" => call(UTIL_LOG, UtilLogParams {
 				source: as_val(obj! {
 					"resources" => arr![
 						obj! {
-							"name" => pod.clone(),
+							"name" => pod_.clone(),
 							"namespace" => ctx().get("namespace"),
 						},
 					],
@@ -141,14 +139,12 @@ pub fn build_push_image() -> String {
 				..Default::default()
 			}),
 			"read" => call(KUBE_READ, KubeReadParams {
-				value: as_val(obj! {
-					"apiVersion" => "v1",
-					"kind" => "Pod",
+				value: as_val(pod(obj! {
 					"metadata" => obj! {
-						"name" => pod.clone(),
+						"name" => pod_.clone(),
 						"namespace" => ctx().get("namespace"),
 					},
-				}),
+				})),
 				..Default::default()
 			}),
 			"wait" => all!(cue("builtin.#ConditionalWait"), obj! {

@@ -30,16 +30,12 @@ pub fn clean_jobs() -> String {
 				},
 			},
 			"cleanJobs" => call(KUBE_DELETE, KubeDeleteParams {
-				value: KubeDeleteParamsValue {
-					api_version: "batch/v1".into(),
-					kind: "Job".into(),
-					metadata: KubeDeleteParamsValueMetadata {
-						name: ctx().get("name").into(),
-						namespace: targetNamespace.clone().into(),
-						..Default::default()
-					}.into(),
-					..Default::default()
-				}.into(),
+				value: as_val(job(obj! {
+					"metadata" => obj! {
+						"name" => ctx().get("name"),
+						"namespace" => targetNamespace.clone(),
+					},
+				})),
 				filter: filter.clone().into(),
 				..Default::default()
 			}),

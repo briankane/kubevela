@@ -306,3 +306,12 @@ fun orElse(v: Any?, d: Any?): Ref<Nothing> {
 
 /** local reads the let or for variable name. */
 fun local(name: String): Ref<Nothing> = Ref(name)
+
+/** kubeObject is o with apiVersion and kind first. */
+fun kubeObject(apiVersion: String, kind: String, o: Obj): Obj = Obj(listOf("apiVersion" to apiVersion, "kind" to kind) + o.fields)
+
+/** The label keys KubeVela sets on what it applies. */
+const val labelAppName = "app.oam.dev/name"
+const val labelAppComponent = "app.oam.dev/component"
+const val labelAppComponentRevision = "app.oam.dev/revision"
+const val labelAppNamespace = "app.oam.dev/namespace"

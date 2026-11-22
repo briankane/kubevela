@@ -193,3 +193,15 @@ def or_else(v: Any, d: Any) -> Dyn:
 def local(name: str) -> Dyn:
     """Reads the let or for variable name."""
     return Dyn(name)
+
+
+def kube_object(api_version: str, kind: str, o: Dict[str, Any]) -> Dict[str, Any]:
+    """o with apiVersion and kind first."""
+    return {"apiVersion": api_version, "kind": kind, **o}
+
+
+# The label keys KubeVela sets on what it applies.
+LABEL_APP_NAME = "app.oam.dev/name"
+LABEL_APP_COMPONENT = "app.oam.dev/component"
+LABEL_APP_COMPONENT_REVISION = "app.oam.dev/revision"
+LABEL_APP_NAMESPACE = "app.oam.dev/namespace"

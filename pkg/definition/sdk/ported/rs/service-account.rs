@@ -113,13 +113,11 @@ pub fn service_account() -> String {
 		outputs: obj! {
 			"service-account" => obj! {
 				"when" => p("create"),
-				"resource" => obj! {
-					"apiVersion" => "v1",
-					"kind" => "ServiceAccount",
+				"resource" => vela_definitions::service_account(obj! {
 					"metadata" => obj! {
 						"name" => account.clone(),
 					},
-				},
+				}),
 			},
 			"cluster-role" => obj! {
 				"when" => cue("len(cluster) > 0"),

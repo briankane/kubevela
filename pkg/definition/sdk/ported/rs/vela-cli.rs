@@ -114,14 +114,12 @@ pub fn vela_cli() -> String {
 			// pod and never finishes, so the step fails at once instead. Any other read error (a requester
 			// who may not get service accounts) leaves the check to the Job itself.
 			"account" => call(KUBE_READ, KubeReadParams {
-				value: as_val(obj! {
-					"apiVersion" => "v1",
-					"kind" => "ServiceAccount",
+				value: as_val(service_account(obj! {
 					"metadata" => obj! {
 						"name" => p("serviceAccountName"),
 						"namespace" => ctx().get("namespace"),
 					},
-				}),
+				})),
 				..Default::default()
 			}),
 			"noAccount" => obj! {
@@ -133,9 +131,7 @@ pub fn vela_cli() -> String {
 				},
 			},
 			"job" => call(KUBE_APPLY, KubeApplyParams {
-				value: as_val(obj! {
-					"apiVersion" => "batch/v1",
-					"kind" => "Job",
+				value: as_val(job(obj! {
 					"metadata" => obj! {
 						"name" => cue("\"\\(context.name)-\\(context.stepName)-\\(context.stepSessionID)\""),
 						// The Application's namespace, whatever service account is named: the Job
@@ -165,7 +161,7 @@ pub fn vela_cli() -> String {
 							},
 						},
 					},
-				}),
+				})),
 				..Default::default()
 			}),
 			"log" => cue("#StepLog"),

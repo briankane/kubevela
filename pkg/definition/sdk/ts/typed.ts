@@ -393,3 +393,17 @@ export function orElse(v: unknown, d: unknown): Ref<Dyn> {
 
 /** local reads the let or for variable name. */
 export function local(name: string): Ref<Dyn> { return cue(name); }
+
+/** KubeObject is a Kubernetes object of fields T. */
+export type KubeObject<T> = { apiVersion: string; kind: string } & T;
+
+/** kubeObject is o with apiVersion and kind first. */
+export function kubeObject<T extends object>(apiVersion: string, kind: string, o: T): KubeObject<T> {
+  return { apiVersion, kind, ...o };
+}
+
+/** The label keys KubeVela sets on what it applies. */
+export const labelAppName = "app.oam.dev/name";
+export const labelAppComponent = "app.oam.dev/component";
+export const labelAppComponentRevision = "app.oam.dev/revision";
+export const labelAppNamespace = "app.oam.dev/namespace";

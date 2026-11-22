@@ -3,6 +3,7 @@ from vela_definitions.core import boolean, cue_type, enum, integer, list_of, num
 from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, each, eq,
                                      local, ne, not_, or_, param_refs, parameter_schema, raw_param, string_type)
 from vela_definitions.roles import define_workflow_step
+from vela_definitions.kinds import application, secret
 from vela_definitions.providers import BuiltinFail, BuiltinFailParams, HttpHTTPDo, HttpHTTPDoParams, KubeRead, KubeReadParams, UtilConvertString, UtilConvertStringParams
 
 p = param_refs()
@@ -30,14 +31,12 @@ print(define_workflow_step(
 		"#SecretString": {
 			"#ref": cue("#SecretRef"),
 			"read": call(KubeRead, KubeReadParams(
-				value={
-					"apiVersion": "v1",
-					"kind": "Secret",
+				value=secret({
 					"metadata": {
 						"name": cue("#ref.name"),
 						"namespace": ctx.namespace,
 					},
-				},
+				}),
 			)),
 			"stringValue": call(UtilConvertString, UtilConvertStringParams(
 				bt=cue("base64.Decode(null, read.$returns.value.data[#ref.key])"),
@@ -95,14 +94,12 @@ print(define_workflow_step(
 		"data": {
 			If(not_(p.data.is_set())): {
 				"read": call(KubeRead, KubeReadParams(
-					value={
-						"apiVersion": "core.oam.dev/v1beta1",
-						"kind": "Application",
+					value=application({
 						"metadata": {
 							"name": ctx.name,
 							"namespace": ctx.namespace,
 						},
-					},
+					}),
 				)),
 				"value": cue("json.Marshal(read.$returns.value)"),
 			},

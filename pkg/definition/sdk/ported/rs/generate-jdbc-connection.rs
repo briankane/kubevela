@@ -15,16 +15,14 @@ pub fn generate_jdbc_connection() -> String {
 		}).into(),
 		run: obj! {
 			"output" => call(KUBE_READ, KubeReadParams {
-				value: as_val(obj! {
-					"apiVersion" => "v1",
-					"kind" => "Secret",
+				value: as_val(secret(obj! {
 					"metadata" => obj! {
 						"name" => p("name"),
 						If(p("namespace").is_set()) => obj! {
 							"namespace" => p("namespace"),
 						},
 					},
-				}),
+				})),
 				..Default::default()
 			}),
 			Let("data") => cue("output.$returns.value.data"),

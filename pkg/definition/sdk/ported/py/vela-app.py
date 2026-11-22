@@ -4,6 +4,7 @@ from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, an
                                      each, eq, list_type, local, ne, not_, or_, param_refs, raw_param, source_schema,
                                      string_type)
 from vela_definitions.roles import define_source
+from vela_definitions.kinds import application
 from vela_definitions.source import KubeGet, KubeGetParams
 
 p = param_refs()
@@ -14,10 +15,7 @@ print(define_source(
 	"vela-app",
 	imports=["vela/kube"],
 	helpers={
-		"#ApplicationKind": {
-			"apiVersion": "core.oam.dev/v1beta1",
-			"kind": "Application",
-		},
+		"#ApplicationKind": application({}),
 		# An Application by name and namespace, as kube.#Get takes it.
 		"#Application": cue(r'''{
 	#ApplicationKind

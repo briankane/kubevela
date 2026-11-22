@@ -1,8 +1,9 @@
 """statefulset, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
-from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, bool_type, call, component_schema,
-                                     context, cue, decl, each, enum_type, eq, int_type, list_type, local, ne, not_, or_,
-                                     or_else, param_refs, params_schema, raw_param, status_schema, string_type)
+from vela_definitions.define import (Clause, Doc, For, If, LABEL_APP_COMPONENT, LABEL_APP_COMPONENT_REVISION, Let, NULL,
+                                     all_of, and_, bool_type, call, component_schema, context, cue, decl, each,
+                                     enum_type, eq, int_type, list_type, local, ne, not_, or_, or_else, param_refs,
+                                     params_schema, raw_param, status_schema, string_type)
 from vela_definitions.roles import define_component
 
 p = param_refs()
@@ -215,7 +216,7 @@ print(define_component(
 					"spec": {
 						"selector": {
 							"matchLabels": {
-								"app.oam.dev/component": ctx.name,
+								LABEL_APP_COMPONENT: ctx.name,
 							},
 						},
 						"template": cue("_pod"),
@@ -226,7 +227,7 @@ print(define_component(
 				"metadata": {
 					"labels": {
 						If(p.addRevisionLabel): {
-							"app.oam.dev/revision": ctx.revision,
+							LABEL_APP_COMPONENT_REVISION: ctx.revision,
 						},
 					},
 				},

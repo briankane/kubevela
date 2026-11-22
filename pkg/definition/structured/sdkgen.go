@@ -279,7 +279,7 @@ func (c *converter) value(e ast.Expr) gNode {
 		}
 	case *ast.StructLit:
 		if o, ok := c.object(x, false); ok {
-			return o
+			return kubeObject(o)
 		}
 	case *ast.ListLit:
 		if t, ok := typeText(x); ok {

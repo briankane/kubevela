@@ -1,6 +1,7 @@
 // generate-jdbc-connection, generated from its CUE by structured.GenerateSDK.
 import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
+import { secret } from "../../ts/kinds";
 import { kube, util } from "../../ts/providers";
 
 const p = paramRefs();
@@ -17,16 +18,14 @@ console.log(defineWorkflowStep({
 	}),
 	run: {
 		output: call(kube.Read, {
-			value: {
-				apiVersion: "v1",
-				kind: "Secret",
+			value: secret({
 				metadata: {
 					name: p.name,
 					[If(p.namespace.isSet())]: {
 						namespace: p.namespace,
 					},
 				},
-			},
+			}),
 		}),
 		[Let("data")]: cue("output.$returns.value.data"),
 		dbHost: call(util.ConvertString, {
