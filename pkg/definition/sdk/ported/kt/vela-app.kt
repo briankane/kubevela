@@ -4,6 +4,20 @@ package ported
 import io.kubevela.definitions.*
 import io.kubevela.definitions.source.*
 
+private val application_ = def("Application")
+private val applicationKind = def("ApplicationKind")
+private val clusterOf = def("ClusterOf")
+private val name = def("name")
+private val namespace = def("namespace")
+private val service = def("service")
+private val liveStatus = local("LiveStatus")
+private val app = hidden("app")
+private val clusters = hidden("clusters")
+private val names = hidden("names")
+private val ns = hidden("ns")
+private val placed = hidden("placed")
+private val services = hidden("services")
+private val status = hidden("status")
 private val s = local("s")
 
 /** velaApp publishes vela-app. */
@@ -11,9 +25,9 @@ fun velaApp(): String = defineSource(
 	name = "vela-app",
 	imports = listOf("vela/kube"),
 	helpers = obj(
-		"#ApplicationKind" to application(obj()),
+		applicationKind to application(obj()),
 		// An Application by name and namespace, as kube.#Get takes it.
-		"#Application" to cue("""{
+		application_ to cue("""{
 	#ApplicationKind
 	#name:      string
 	#namespace: string
@@ -23,8 +37,8 @@ fun velaApp(): String = defineSource(
 	}
 }"""),
 		// The cluster an Application's service entry is placed in, the hub reporting none.
-		"#ClusterOf" to obj(
-			"#service" to cue("_"),
+		clusterOf to obj(
+			service to cue("_"),
 			"out" to cue("[if (*#service.cluster | \"\") != \"\" {*#service.cluster | \"\"}, \"local\"][0]"),
 		),
 		// A source reporting live status: kept for a minute, and never served stale.
@@ -35,7 +49,7 @@ fun velaApp(): String = defineSource(
 			),
 		)),
 	),
-	with = listOf(cue("LiveStatus")),
+	with = listOf(liveStatus),
 	description = "The status of another KubeVela Application - phase, overall health, workflow state, and per-component status broken down by the cluster each is placed in. Status only; never its spec.",
 	schema = obj(
 		"name" to stringType,
@@ -69,17 +83,17 @@ fun velaApp(): String = defineSource(
 		"namespace" to t.string().describe("Namespace it lives in. Defaults to the consuming Application's own.").optional(),
 	)),
 	run = obj(
-		"_ns" to cue("*params.namespace.value | context.namespace"),
-		"_app" to call(KubeGet, KubeGetParams(
-			resource = As<KubeGetParamsResource>(all(cue("#Application"), obj(
-				"#name" to p("name"),
-				"#namespace" to cue("_ns"),
+		ns to cue("*params.namespace.value | context.namespace"),
+		app to call(KubeGet, KubeGetParams(
+			resource = As<KubeGetParamsResource>(all(application_, obj(
+				name to p("name"),
+				namespace to ns,
 			))),
 		)),
-		"_status" to cue("*_app.\$returns.status | {}"),
-		"_services" to cue("*_status.services | []"),
-		"_placed" to arr(
-			each(For("s", cue("_services")), obj(
+		status to cue("*_app.\$returns.status | {}"),
+		services to cue("*_status.services | []"),
+		placed to arr(
+			each(For("s", services), obj(
 				"name" to s["name"],
 				"cluster" to cue("(#ClusterOf & {#service: s}).out"),
 				"healthy" to s["healthy"],
@@ -87,17 +101,17 @@ fun velaApp(): String = defineSource(
 				"namespace" to cue("*s.namespace | \"\""),
 			)),
 		),
-		"_names" to cue("[for n in {for p in _placed {\"\\(p.name)\": p.name}} {n}]"),
-		"_clusters" to cue("[for c in {for p in _placed {\"\\(p.cluster)\": p.cluster}} {c}]"),
+		names to cue("[for n in {for p in _placed {\"\\(p.name)\": p.name}} {n}]"),
+		clusters to cue("[for c in {for p in _placed {\"\\(p.cluster)\": p.cluster}} {c}]"),
 		"output" to obj(
 			"name" to p("name"),
-			"namespace" to cue("_ns"),
+			"namespace" to ns,
 			"phase" to cue("*_status.status | \"unknown\""),
 			"healthy" to and(cue("(len(_services) > 0)"), eq(cue("len([for s in _services if !s.healthy {s}])"), 0)),
-			If(cue("_status.latestRevision").isSet()) to obj(
-				"revision" to cue("_status.latestRevision.name"),
+			If(status["latestRevision"].isSet()) to obj(
+				"revision" to status["latestRevision"]["name"],
 			),
-			If(cue("_status.workflow").isSet()) to obj(
+			If(status["workflow"].isSet()) to obj(
 				"workflow" to obj(
 					"mode" to cue("*_status.workflow.mode | \"\""),
 					"phase" to cue("*_status.workflow.status | \"unknown\""),
@@ -107,8 +121,8 @@ fun velaApp(): String = defineSource(
 					"message" to cue("*_status.workflow.message | \"\""),
 				),
 			),
-			"components" to cue("_names"),
-			"clusters" to cue("_clusters"),
+			"components" to names,
+			"clusters" to clusters,
 			"services" to cue("""{
 	for n in _names {
 		"\(n)": {

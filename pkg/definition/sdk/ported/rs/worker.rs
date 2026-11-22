@@ -3,6 +3,7 @@ use vela_definitions::*;
 
 /// worker publishes worker.
 pub fn worker() -> String {
+	let healthProbe = def("HealthProbe");
 	let deDupVolumesArray = local("deDupVolumesArray");
 	let mountsArray = local("mountsArray");
 	let out = local("out");
@@ -13,7 +14,7 @@ pub fn worker() -> String {
 	ComponentDefinition {
 		name: "worker",
 		helpers: Some(obj! {
-			"#HealthProbe" => obj! {
+			healthProbe => obj! {
 				Doc(optional("exec")) => usage("Instructions for assessing container health by executing a command. Either this attribute or the httpGet attribute or the tcpSocket attribute MUST be specified. This attribute is mutually exclusive with both the httpGet attribute and the tcpSocket attribute."),
 				optional("exec") => obj! {
 					Doc("command") => usage("A command to be executed inside the container to assess its health. Each space delimited token of the command is a separate array element. Commands exiting 0 are considered to be successful probes, whilst all other exit codes are considered failures."),

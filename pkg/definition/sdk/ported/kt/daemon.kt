@@ -3,6 +3,22 @@ package ported
 
 import io.kubevela.definitions.*
 
+private val daemonVolumeMounts = def("DaemonVolumeMounts")
+private val env = def("Env")
+private val httpGet = def("HTTPGet")
+private val hostAliases = def("HostAliases")
+private val items = def("Items")
+private val legacyVolumes = def("LegacyVolumes")
+private val podParams = def("PodParams")
+private val probeBase = def("ProbeBase")
+private val serviceParams = def("ServiceParams")
+private val serviceProbe = def("ServiceProbe")
+private val expose = def("expose")
+private val kind = def("kind")
+private val pod = hidden("Pod")
+private val service = hidden("Service")
+private val exposed = hidden("exposed")
+private val pod_ = hidden("pod")
 private val current = local("current")
 private val desired = local("desired")
 private val legacy = local("legacy")
@@ -21,8 +37,8 @@ fun daemon(): String = defineComponent(
 	imports = listOf("strconv", "vela/k8s"),
 	helpers = obj(
 		// _Pod is a workload whose resource carries _pod, the pod template.
-		"_Pod" to all(componentSchema, obj(
-			"params" to cue("#PodParams"),
+		pod to all(componentSchema, obj(
+			"params" to podParams,
 			Let("vm") to p("volumeMounts"),
 			Let("mounts") to arr(
 				each(Clause("for kind in [\"pvc\", \"configMap\", \"secret\", \"emptyDir\", \"hostPath\"] if vm != _|_ if vm[kind] != _|_ for v in vm[kind]"), obj(
@@ -84,7 +100,7 @@ fun daemon(): String = defineComponent(
 	for i, vi in volumesList if len([for j, vj in volumesList if j < i && vj.name == vi.name {vj}]) == 0 {vi},
 ]"""),
 			Let("legacy") to and(p("volumes").isSet(), not(p("volumeMounts").isSet())),
-			"_pod" to obj(
+			pod_ to obj(
 				"metadata" to obj(
 					"labels" to cue("""{
 	if params.labels.value != _|_ {
@@ -200,25 +216,25 @@ fun daemon(): String = defineComponent(
 		)),
 		// _Service is a long-running apps/v1 workload of kind #kind, its exposed ports
 		// published as the Service #expose.
-		"_Service" to all(cue("_Pod"), obj(
-			"#kind" to stringType,
-			"#expose" to stringType,
-			"params" to cue("#ServiceParams"),
+		service to all(pod, obj(
+			kind to stringType,
+			expose to stringType,
+			"params" to serviceParams,
 			"workload" to obj(
 				"resource" to obj(
 					"apiVersion" to "apps/v1",
-					"kind" to cue("#kind"),
+					"kind" to kind,
 					"spec" to obj(
 						"selector" to obj(
 							"matchLabels" to obj(
 								labelAppComponent to ctx["name"],
 							),
 						),
-						"template" to cue("_pod"),
+						"template" to pod_,
 					),
 				),
 			),
-			"_pod" to obj(
+			pod_ to obj(
 				"metadata" to obj(
 					"labels" to obj(
 						If(p("addRevisionLabel")) to obj(
@@ -244,7 +260,7 @@ fun daemon(): String = defineComponent(
 					),
 				),
 			),
-			"_exposed" to cue("[...]"),
+			exposed to cue("[...]"),
 			"outputs" to cue("""{
 	(#expose): {
 		when: len(_exposed) != 0
@@ -261,7 +277,7 @@ fun daemon(): String = defineComponent(
 	}
 }"""),
 		)),
-		"#ProbeBase" to obj(
+		probeBase to obj(
 			Doc(optional("exec")) to usage("Instructions for assessing container health by executing a command. Either this attribute or the httpGet attribute or the tcpSocket attribute MUST be specified. This attribute is mutually exclusive with both the httpGet attribute and the tcpSocket attribute."),
 			optional("exec") to obj(
 				Doc("command") to usage("A command to be executed inside the container to assess its health. Each space delimited token of the command is a separate array element. Commands exiting 0 are considered to be successful probes, whilst all other exit codes are considered failures."),
@@ -283,7 +299,7 @@ fun daemon(): String = defineComponent(
 			Doc("failureThreshold") to usage("Number of consecutive failures required to determine the container is not alive (liveness probe) or not ready (readiness probe)."),
 			"failureThreshold" to intType.default(3),
 		),
-		"#HTTPGet" to obj(
+		httpGet to obj(
 			Doc("path") to usage("The endpoint, relative to the port, to which the HTTP GET request should be directed."),
 			"path" to stringType,
 			Doc("port") to usage("The TCP socket within the container to which the HTTP GET request should be directed."),
@@ -294,7 +310,7 @@ fun daemon(): String = defineComponent(
 }]"""),
 		),
 		// #ServiceProbe is the probe of a long-running container, which may name the host and scheme.
-		"#ServiceProbe" to cue("""{
+		serviceProbe to cue("""{
 	#ProbeBase
 
 	// +usage=Instructions for assessing container health by executing an HTTP GET request. Either this attribute or the exec attribute or the tcpSocket attribute MUST be specified. This attribute is mutually exclusive with both the exec attribute and the tcpSocket attribute.
@@ -304,7 +320,7 @@ fun daemon(): String = defineComponent(
 		scheme?: *"HTTP" | string
 	}
 }"""),
-		"#Env" to cue("""[...{
+		env to cue("""[...{
 	// +usage=Environment variable name
 	name: string
 	// +usage=The value of the environment variable
@@ -327,13 +343,13 @@ fun daemon(): String = defineComponent(
 		}
 	}
 }]"""),
-		"#Items" to cue("""[...{
+		items to cue("""[...{
 	key:  string
 	path: string
 	mode: *511 | int
 }]"""),
 		// #DaemonVolumeMounts has no subPath, and a hostPath mount may be read-only or propagate.
-		"#DaemonVolumeMounts" to obj(
+		daemonVolumeMounts to obj(
 			Doc(optional("pvc")) to usage("Mount PVC type volume"),
 			optional("pvc") to cue("""[...{
 	name:      string
@@ -372,7 +388,7 @@ fun daemon(): String = defineComponent(
 	readOnly?:         bool
 }]"""),
 		),
-		"#LegacyVolumes" to cue("""[...{
+		legacyVolumes to cue("""[...{
 	name:      string
 	mountPath: string
 	// +usage=Specify volume type, options: "pvc","configMap","secret","emptyDir", default to emptyDir
@@ -394,13 +410,13 @@ fun daemon(): String = defineComponent(
 		medium: *"" | "Memory"
 	}
 }]"""),
-		"#HostAliases" to cue("""[...{
+		hostAliases to cue("""[...{
 	ip: string
 	hostnames: [...string]
 }]"""),
 		// #PodParams are the parameters every workload component shares; the probe and
 		// volumeMounts types differ, so each mixin sets them.
-		"#PodParams" to all(paramsSchema, obj(
+		podParams to all(paramsSchema, obj(
 			"labels" to obj(
 				"type" to cue("""{
 	[string]: string
@@ -432,7 +448,7 @@ fun daemon(): String = defineComponent(
 				"description" to "Commands to run in the container",
 			),
 			"env" to obj(
-				"type" to cue("#Env"),
+				"type" to env,
 				"description" to "Define arguments by using environment variables",
 			),
 			"cpu" to obj(
@@ -444,7 +460,7 @@ fun daemon(): String = defineComponent(
 				"description" to "Specifies the attributes of the memory resource required for the container.",
 			),
 			"volumes" to obj(
-				"type" to cue("#LegacyVolumes"),
+				"type" to legacyVolumes,
 				"description" to "Deprecated field, use volumeMounts instead.",
 			),
 			"livenessProbe" to obj(
@@ -455,7 +471,7 @@ fun daemon(): String = defineComponent(
 			),
 		)),
 		// #ServiceParams are what the long-running workloads add.
-		"#ServiceParams" to all(paramsSchema, obj(
+		serviceParams to all(paramsSchema, obj(
 			"port" to obj(
 				"type" to intType,
 				"hidden" to true,
@@ -472,21 +488,21 @@ fun daemon(): String = defineComponent(
 				"description" to "If addRevisionLabel is true, the revision label will be added to the underlying pods",
 			),
 			"hostAliases" to obj(
-				"type" to cue("#HostAliases"),
+				"type" to hostAliases,
 				"description" to "Specify the hostAliases to add",
 			),
 			"livenessProbe" to obj(
-				"type" to cue("#ServiceProbe"),
+				"type" to serviceProbe,
 			),
 			"readinessProbe" to obj(
-				"type" to cue("#ServiceProbe"),
+				"type" to serviceProbe,
 			),
 		)),
 	),
-	with = listOf(cue("_Service")),
+	with = listOf(service),
 	more = obj(
-		"#kind" to "DaemonSet",
-		"#expose" to "webserviceExpose",
+		kind to "DaemonSet",
+		expose to "webserviceExpose",
 		Let("portList") to arr(
 			each(Clause("if params.ports.value != _|_ for v in params.ports.value"), obj(
 				"port" to v_["port"],
@@ -495,7 +511,7 @@ fun daemon(): String = defineComponent(
 				"name" to orElse(v_["name"], cue("\"port-\" + strconv.FormatInt(v.port, 10)")),
 			)),
 		),
-		"_pod" to obj(
+		pod_ to obj(
 			"spec" to obj(
 				"containers" to arr(
 					obj(
@@ -512,7 +528,7 @@ fun daemon(): String = defineComponent(
 				),
 			),
 		),
-		"_exposed" to arr(
+		exposed to arr(
 			each(Clause("for p in portList if p.expose"), obj(
 				"port" to p_["port"],
 				"targetPort" to p_["port"],

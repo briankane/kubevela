@@ -1,18 +1,23 @@
 """cpuscaler, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
-from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, each, eq,
-                                     int_type, ne, not_, or_, param_refs, params_schema, raw_param, string_type,
-                                     trait_schema)
+from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, def_,
+                                     each, eq, int_type, local, ne, not_, or_, param_refs, params_schema, raw_param,
+                                     string_type, trait_schema)
 from vela_definitions.roles import define_trait
 
 p = param_refs()
 ctx = context()
+scaleParams = def_("ScaleParams")
+scaleSpec = def_("ScaleSpec")
+params = def_("params")
+autoscaler = local("Autoscaler")
+params_ = local("params")
 
 print(define_trait(
 	"cpuscaler",
 	helpers={
 		# The replica bounds and scale target every HorizontalPodAutoscaler trait takes.
-		"#ScaleParams": all_of(params_schema, {
+		scaleParams: all_of(params_schema, {
 			"min": {
 				"type": int_type,
 				"default": 1,
@@ -35,7 +40,7 @@ print(define_trait(
 			},
 		}),
 		# The spec fields of a HorizontalPodAutoscaler set from #ScaleParams.
-		"#ScaleSpec": cue(r'''{
+		scaleSpec: cue(r'''{
 	#params: _
 	scaleTargetRef: {
 		apiVersion: #params.targetAPIVersion.value
@@ -51,10 +56,10 @@ print(define_trait(
 				"deployments.apps",
 				"statefulsets.apps",
 			],
-			"params": cue("#ScaleParams"),
+			"params": scaleParams,
 		}),
 	},
-	with_=[cue("Autoscaler")],
+	with_=[autoscaler],
 	description="Automatically scale the component based on CPU usage.",
 	params=decl({
 		"cpuUtil": integer().describe("Specify the average CPU utilization, for example, 50 means the CPU usage is 50%").default(50),
@@ -67,8 +72,8 @@ print(define_trait(
 				"metadata": {
 					"name": ctx.name,
 				},
-				"spec": all_of(all_of(cue("#ScaleSpec"), {
-					"#params": cue("params"),
+				"spec": all_of(all_of(scaleSpec, {
+					params: params_,
 				}), {
 					"targetCPUUtilizationPercentage": p.cpuUtil,
 				}),

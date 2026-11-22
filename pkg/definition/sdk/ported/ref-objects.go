@@ -24,6 +24,8 @@ import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 func RefObjects() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
+	k8sObject := sdk.Definition("K8sObject")
+	objects := sdk.Local("Objects")
 	out := sdk.Local("out")
 	return sdk.ComponentDefinition{
 		Name: "ref-objects",
@@ -50,7 +52,7 @@ func RefObjects() ([]byte, error) {
 	}
 }`)},
 			})},
-			{"#K8sObject", sdk.Raw(`{
+			{k8sObject, sdk.Raw(`{
 	// +usage=The resource type for the Kubernetes objects
 	resource?: string
 	// +usage=The group name for the Kubernetes objects
@@ -66,7 +68,7 @@ func RefObjects() ([]byte, error) {
 	...
 }`)},
 		},
-		With:        []any{sdk.Raw("Objects")},
+		With:        []any{objects},
 		Description: "Ref-objects allow users to specify ref objects to use. Notice that this component type have special handle logic.",
 		Labels: sdk.Obj{
 			{"ui-hidden", "true"},

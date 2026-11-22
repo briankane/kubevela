@@ -1,9 +1,14 @@
 // module, generated from its CUE by structured.GenerateSDK.
-import { all, and, boolType, call, Clause, componentSchema, context, cue, decl, Doc, each, eq, For, If, Let, listType, local, ne, not, optional, or, orElse, paramRefs, rawParam, statusSchema, stringType, t } from "../../ts/typed";
+import { all, and, boolType, call, Clause, componentSchema, context, cue, decl, def, Doc, each, eq, For, hidden, If, Let, listType, local, ne, not, optional, or, orElse, paramRefs, rawParam, statusSchema, stringType, t } from "../../ts/typed";
 import { defineComponent } from "../../ts/roles";
 
 const p = paramRefs();
 const ctx = context();
+const ownedAppStatus = def("OwnedAppStatus");
+const placement = def("Placement");
+const registry = local("Registry");
+const namespace = hidden("namespace");
+const render = hidden("render");
 const phase = local("phase");
 const st = local("st");
 
@@ -13,7 +18,7 @@ console.log(defineComponent({
 	helpers: {
 		// #OwnedAppStatus reports the owned Application's health: Ready:<healthy>/<total>
 		// of its components, the shape webservice reports, naming the first failing one.
-		"#OwnedAppStatus": all(statusSchema, {
+		[ownedAppStatus]: all(statusSchema, {
 			[Let("st")]: ctx.output.status,
 			[Let("phase")]: orElse(st.status, ""),
 			[Let("services")]: orElse(st.services, []),
@@ -32,7 +37,7 @@ console.log(defineComponent({
 	phase,
 ][0]`),
 		}),
-		"#Placement": {
+		[placement]: {
 			[optional("clusters")]: listType(stringType),
 			[optional("clusterLabelSelector")]: cue(String.raw`{
 	[string]: string
@@ -49,22 +54,22 @@ console.log(defineComponent({
 			workload: {
 				type: "autodetects.core.oam.dev",
 			},
-			status: cue("#OwnedAppStatus"),
+			status: ownedAppStatus,
 		}),
 	},
-	with: [cue("Registry")],
+	with: [registry],
 	more: {
 		// The definitions install into the namespace of the Application installing
 		// the module. An owned addon Application lives in vela-system, so it carries
 		// the installing namespace in an annotation, honoured only there.
 		[Let("fromAddon")]: and(ctx.appLabels["addons.oam.dev/name"].isSet(), ctx.appAnnotations["modules.oam.dev/install-namespace"].isSet()),
-		_namespace: cue("[if fromAddon {context.appAnnotations[\"modules.oam.dev/install-namespace\"]}, context.namespace][0]"),
+		[namespace]: cue("[if fromAddon {context.appAnnotations[\"modules.oam.dev/install-namespace\"]}, context.namespace][0]"),
 		// The provider checks placement, during admission too.
-		_render: all(cue("module.#Render"), {
+		[render]: all(cue("module.#Render"), {
 			$params: {
 				module: p.module,
 				registry: p.registry,
-				namespace: cue("_namespace"),
+				namespace: namespace,
 				version: p.version,
 				[If(p.placement.isSet())]: {
 					placement: p.placement,
@@ -81,6 +86,6 @@ console.log(defineComponent({
 		"namespace": t.cue("_").optional().removed("namespace is no longer accepted: a module's definitions install into the namespace of the Application that installs it"),
 	}),
 	workload: {
-		resource: cue("_render.$returns.application"),
+		resource: render.$returns.application,
 	},
 }));

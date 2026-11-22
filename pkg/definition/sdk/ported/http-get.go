@@ -24,15 +24,22 @@ import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 func HttpGet() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
+	decoded := sdk.Definition("Decoded")
+	json := sdk.Definition("json")
+	text := sdk.Definition("text")
+	yaml := sdk.Definition("yaml")
+	contentType := sdk.Hidden("contentType")
+	res := sdk.Hidden("res")
+	status := sdk.Hidden("status")
 	return sdk.SourceDefinition{
 		Name:    "http-get",
 		Imports: []string{"encoding/json", "encoding/yaml", "strings", "vela/http"},
 		Helpers: sdk.Obj{
 			// Text decoded as JSON or YAML when it is marked as such, and kept as a string otherwise.
-			{"#Decoded", sdk.Obj{
-				{"#text", sdk.StringType},
-				{"#json", sdk.BoolType},
-				{"#yaml", sdk.BoolType},
+			{decoded, sdk.Obj{
+				{text, sdk.StringType},
+				{json, sdk.BoolType},
+				{yaml, sdk.BoolType},
 				{"out", sdk.Raw(`[
 	if #json {json.Unmarshal(#text)},
 	if #yaml {yaml.Unmarshal(#text)},
@@ -53,16 +60,16 @@ func HttpGet() ([]byte, error) {
 			{"url", sdk.String().Describe("The URL to GET")},
 		}),
 		Run: sdk.Obj{
-			{"_res", sdk.All(sdk.Raw("http.#Get"), sdk.Obj{
+			{res, sdk.All(sdk.Raw("http.#Get"), sdk.Obj{
 				{"$params", sdk.Obj{
 					{"url", sdk.P("url")},
 				}},
 			})},
-			{"_status", sdk.Raw("_res.$returns.statusCode")},
+			{status, res.Get("$returns").Get("statusCode")},
 			{"errs", sdk.Raw("[if _status < 200 || _status > 299 {\"GET \\(params.url.value) returned \\(_status)\"}]")},
-			{"_contentType", sdk.Raw("*strings.ToLower(_res.$returns.header[\"Content-Type\"][0]) | \"\"")},
+			{contentType, sdk.Raw("*strings.ToLower(_res.$returns.header[\"Content-Type\"][0]) | \"\"")},
 			{"output", sdk.Obj{
-				{"statusCode", sdk.Raw("_status")},
+				{"statusCode", status},
 				{"content", sdk.Raw(`(#Decoded & {
 	#text: *_res.$returns.body | ""
 	#json: strings.Contains(_contentType, "json")

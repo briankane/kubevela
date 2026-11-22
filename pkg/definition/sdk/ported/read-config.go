@@ -24,30 +24,37 @@ import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 func ReadConfig() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
+	configName := sdk.Definition("ConfigName")
+	configNamespace := sdk.Definition("ConfigNamespace")
+	configParams := sdk.Definition("ConfigParams")
+	configRef := sdk.Definition("ConfigRef")
+	params := sdk.Definition("params")
+	configStep := sdk.Local("ConfigStep")
+	params_ := sdk.Local("params")
 	return sdk.WorkflowStepDefinition{
 		Name:    "read-config",
 		Imports: []string{"vela/config"},
 		Helpers: sdk.Obj{
-			{"#ConfigName", sdk.All(sdk.ParameterSchema, sdk.Obj{
+			{configName, sdk.All(sdk.ParameterSchema, sdk.Obj{
 				{"type", sdk.StringType},
 				{"required", true},
 				{"description", "Specify the name of the config."},
 			})},
 			// A default read from the context is not concrete when the schema is
 			// published, so required keeps the parameter listed as required there.
-			{"#ConfigNamespace", sdk.All(sdk.ParameterSchema, sdk.Obj{
+			{configNamespace, sdk.All(sdk.ParameterSchema, sdk.Obj{
 				{"type", sdk.StringType},
 				{"default", ctx.Get("namespace")},
 				{"required", true},
 				{"description", "Specify the namespace of the config."},
 			})},
 			// The parameters naming one config.
-			{"#ConfigParams", sdk.All(sdk.ParamsSchema, sdk.Obj{
-				{"name", sdk.Raw("#ConfigName")},
-				{"namespace", sdk.Raw("#ConfigNamespace")},
+			{configParams, sdk.All(sdk.ParamsSchema, sdk.Obj{
+				{"name", configName},
+				{"namespace", configNamespace},
 			})},
 			// The $params naming one config, from a step's params.
-			{"#ConfigRef", sdk.Raw(`{
+			{configRef, sdk.Raw(`{
 	#params:   _
 	name:      #params.name.value
 	namespace: #params.namespace.value
@@ -57,13 +64,13 @@ func ReadConfig() ([]byte, error) {
 				{"category", "Config Management"},
 			})},
 		},
-		With:        []any{sdk.Raw("ConfigStep")},
+		With:        []any{configStep},
 		Description: "Read a config, whichever holds it: a Config's Secret or a legacy one",
-		Params:      sdk.Raw("#ConfigParams"),
+		Params:      configParams,
 		Run: sdk.Obj{
 			{"output", sdk.All(sdk.Raw("config.#ReadConfig"), sdk.Obj{
-				{"$params", sdk.All(sdk.Raw("#ConfigRef"), sdk.Obj{
-					{"#params", sdk.Raw("params")},
+				{"$params", sdk.All(configRef, sdk.Obj{
+					{params, params_},
 				})},
 			})},
 		},

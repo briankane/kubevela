@@ -24,6 +24,9 @@ import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 func GenerateJdbcConnection() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
+	output := sdk.Local("output")
+	password := sdk.Local("password")
+	username := sdk.Local("username")
 	return sdk.WorkflowStepDefinition{
 		Name:        "generate-jdbc-connection",
 		Imports:     []string{"encoding/base64", "vela/kube", "vela/util"},
@@ -44,7 +47,7 @@ func GenerateJdbcConnection() ([]byte, error) {
 					}},
 				})),
 			})},
-			{sdk.Let("data"), sdk.Raw("output.$returns.value.data")},
+			{sdk.Let("data"), output.Get("$returns").Get("value").Get("data")},
 			{"dbHost", sdk.Call(sdk.UtilConvertString, sdk.UtilConvertStringParams{
 				Bt: sdk.As[any](sdk.Raw("base64.Decode(null, data[\"DB_HOST\"])")),
 			})},
@@ -67,11 +70,11 @@ func GenerateJdbcConnection() ([]byte, error) {
 				},
 				sdk.Obj{
 					{"name", "username"},
-					{"value", sdk.Raw("username.$returns.str")},
+					{"value", username.Get("$returns").Get("str")},
 				},
 				sdk.Obj{
 					{"name", "password"},
-					{"value", sdk.Raw("password.$returns.str")},
+					{"value", password.Get("$returns").Get("str")},
 				},
 			}},
 		},

@@ -24,12 +24,14 @@ import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 func ApplyTerraformConfig() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
+	namespacedRef := sdk.Definition("NamespacedRef")
+	apply := sdk.Local("apply")
 	return sdk.WorkflowStepDefinition{
 		Name:    "apply-terraform-config",
 		Imports: []string{"vela/builtin", "vela/kube"},
 		Helpers: sdk.Obj{
 			// #NamespacedRef names an object, in the step's namespace unless given.
-			{"#NamespacedRef", sdk.Obj{
+			{namespacedRef, sdk.Obj{
 				{"name", sdk.StringType},
 				{"namespace", sdk.StringType.Default(ctx.Get("namespace"))},
 			}},
@@ -86,7 +88,7 @@ func ApplyTerraformConfig() ([]byte, error) {
 			{"check", sdk.All(sdk.Raw("builtin.#ConditionalWait"), sdk.Obj{
 				{sdk.Clause("if apply.$returns.value.status != _|_ if apply.$returns.value.status.apply != _|_"), sdk.Obj{
 					{"$params", sdk.Obj{
-						{"continue", sdk.Eq(sdk.Raw("apply.$returns.value.status.apply.state"), "Available")},
+						{"continue", sdk.Eq(apply.Get("$returns").Get("value").Get("status").Get("apply").Get("state"), "Available")},
 					}},
 				}},
 			})},

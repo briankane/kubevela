@@ -3,6 +3,8 @@ use vela_definitions::*;
 
 /// podsecuritycontext publishes podsecuritycontext.
 pub fn podsecuritycontext() -> String {
+	let securityProfile = def("SecurityProfile");
+	let podTrait = local("PodTrait");
 	TraitDefinition {
 		name: "podsecuritycontext",
 		helpers: Some(obj! {
@@ -17,13 +19,13 @@ pub fn podsecuritycontext() -> String {
 					"jobs.batch",
 				]),
 			}),
-			"#SecurityProfile" => obj! {
+			securityProfile => obj! {
 				"type" => enum_type!("RuntimeDefault", "Unconfined", "Localhost"),
 				Doc(optional("localhostProfile")) => usage("localhostProfile is required when type is 'Localhost'"),
 				optional("localhostProfile") => string_type(),
 			},
 		}.into_value()),
-		with: vec![cue("PodTrait").into_value()],
+		with: vec![podTrait.clone().into_value()],
 		description: "Adds security context to the pod spec in path 'spec.template.spec.securityContext'.".into(),
 		params: decl(obj! {
 			"appArmorProfile" => t::cue("#SecurityProfile").describe("Specify the AppArmor profile for the pod").optional(),

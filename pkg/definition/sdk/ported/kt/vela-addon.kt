@@ -4,12 +4,19 @@ package ported
 import io.kubevela.definitions.*
 import io.kubevela.definitions.source.*
 
+private val applicationKind = def("ApplicationKind")
+private val liveStatus = local("LiveStatus")
+private val addonNamespace = hidden("addonNamespace")
+private val apps = hidden("apps")
+private val found = hidden("found")
+private val items = hidden("items")
+
 /** velaAddon publishes vela-addon. */
 fun velaAddon(): String = defineSource(
 	name = "vela-addon",
 	imports = listOf("vela/kube"),
 	helpers = obj(
-		"#ApplicationKind" to application(obj()),
+		applicationKind to application(obj()),
 		// A source reporting live status: kept for a minute, and never served stale.
 		Let("LiveStatus") to all(sourceSchema, obj(
 			"storage" to obj(
@@ -18,7 +25,7 @@ fun velaAddon(): String = defineSource(
 			),
 		)),
 	),
-	with = listOf(cue("LiveStatus")),
+	with = listOf(liveStatus),
 	description = "Whether a KubeVela addon is installed and running, and the name and namespace of the Application it built - chain into vela-app for the detail.",
 	schema = obj(
 		"installed" to boolType,
@@ -32,23 +39,23 @@ fun velaAddon(): String = defineSource(
 	)),
 	run = obj(
 		// interpolated, so the parameter's default is settled before it meets kube.#List's own default for filter.namespace
-		"_addonNamespace" to cue("\"\\(params.namespace.value)\""),
-		"_apps" to call(KubeList, KubeListParams(
-			resource = cue("#ApplicationKind"),
+		addonNamespace to cue("\"\\(params.namespace.value)\""),
+		apps to call(KubeList, KubeListParams(
+			resource = applicationKind,
 			filter = KubeListParamsFilter(
-				namespace = cue("_addonNamespace"),
+				namespace = addonNamespace,
 				matchingLabels = As<Map<String, Val<Any?>>>(obj(
 					"addons.oam.dev/name" to p("name"),
 				)),
 			),
 		)),
-		"_items" to cue("*_apps.\$returns.items | []"),
-		"_found" to cue("len(_items) > 0"),
+		items to cue("*_apps.\$returns.items | []"),
+		found to cue("len(_items) > 0"),
 		"output" to obj(
-			"installed" to cue("_found"),
+			"installed" to found,
 			"running" to cue("[if _found if (*_items[0].status.status | \"\") == \"running\" {true}, false][0]"),
 			"app" to cue("[if _found {_items[0].metadata.name}, \"\"][0]"),
-			"namespace" to cue("_addonNamespace"),
+			"namespace" to addonNamespace,
 		),
 	),
 )

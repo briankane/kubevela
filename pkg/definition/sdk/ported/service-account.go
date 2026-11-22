@@ -24,7 +24,14 @@ import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 func ServiceAccount() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
-	account := sdk.Local("account")
+	binding := sdk.Definition("Binding")
+	privileges := sdk.Definition("Privileges")
+	role := sdk.Definition("Role")
+	account := sdk.Definition("account")
+	kind := sdk.Definition("kind")
+	name := sdk.Definition("name")
+	privileges_ := sdk.Definition("privileges")
+	account_ := sdk.Local("account")
 	cluster := sdk.Local("cluster")
 	clusterName := sdk.Local("clusterName")
 	namespaced := sdk.Local("namespaced")
@@ -33,7 +40,7 @@ func ServiceAccount() ([]byte, error) {
 		Name: "service-account",
 		Helpers: sdk.Obj{
 			// What one RBAC rule allows.
-			{"#Privileges", sdk.Obj{
+			{privileges, sdk.Obj{
 				{sdk.Doc("verbs"), sdk.Usage("Specify the verbs to be allowed for the resource")},
 				{"verbs", sdk.ListType(sdk.StringType)},
 				{sdk.Doc(sdk.Optional("apiGroups")), sdk.Usage("Specify the apiGroups of the resource")},
@@ -48,17 +55,17 @@ func ServiceAccount() ([]byte, error) {
 				{"scope", sdk.Raw("*\"namespace\" | \"cluster\"")},
 			}},
 			// A Role or ClusterRole granting the privileges given.
-			{"#Role", sdk.Obj{
-				{"#kind", sdk.EnumType("Role", "ClusterRole")},
-				{"#name", sdk.StringType},
-				{"#privileges", sdk.Raw("[...#Privileges]")},
+			{role, sdk.Obj{
+				{kind, sdk.EnumType("Role", "ClusterRole")},
+				{name, sdk.StringType},
+				{privileges_, sdk.Raw("[...#Privileges]")},
 				{"apiVersion", "rbac.authorization.k8s.io/v1"},
-				{"kind", sdk.Raw("#kind")},
+				{"kind", kind},
 				{"metadata", sdk.Obj{
-					{"name", sdk.Raw("#name")},
+					{"name", name},
 				}},
 				{"rules", sdk.Arr{
-					sdk.Each(sdk.For("p", sdk.Raw("#privileges")), sdk.Obj{
+					sdk.Each(sdk.For("p", privileges_), sdk.Obj{
 						{"verbs", p_.Get("verbs")},
 						{sdk.If(p_.Get("apiGroups").IsSet()), sdk.Obj{
 							{"apiGroups", p_.Get("apiGroups")},
@@ -76,25 +83,25 @@ func ServiceAccount() ([]byte, error) {
 				}},
 			}},
 			// A RoleBinding or ClusterRoleBinding of the role of the same name to the ServiceAccount.
-			{"#Binding", sdk.Obj{
-				{"#kind", sdk.EnumType("Role", "ClusterRole")},
-				{"#name", sdk.StringType},
-				{"#account", sdk.StringType},
+			{binding, sdk.Obj{
+				{kind, sdk.EnumType("Role", "ClusterRole")},
+				{name, sdk.StringType},
+				{account, sdk.StringType},
 				{"apiVersion", "rbac.authorization.k8s.io/v1"},
 				{"kind", sdk.Raw("#kind + \"Binding\"")},
 				{"metadata", sdk.Obj{
-					{"name", sdk.Raw("#name")},
+					{"name", name},
 				}},
 				{"roleRef", sdk.Obj{
 					{"apiGroup", "rbac.authorization.k8s.io"},
-					{"kind", sdk.Raw("#kind")},
-					{"name", sdk.Raw("#name")},
+					{"kind", kind},
+					{"name", name},
 				}},
 				{"subjects", sdk.Arr{
 					sdk.Obj{
 						{"kind", "ServiceAccount"},
-						{"name", sdk.Raw("#account")},
-						{sdk.If(sdk.Eq(sdk.Raw("#kind"), "ClusterRole")), sdk.Obj{
+						{"name", account},
+						{sdk.If(sdk.Eq(kind, "ClusterRole")), sdk.Obj{
 							{"namespace", ctx.Get("namespace")},
 						}},
 					},
@@ -136,40 +143,40 @@ func ServiceAccount() ([]byte, error) {
 				{"when", sdk.P("create")},
 				{"resource", sdk.NewServiceAccount(sdk.Obj{
 					{"metadata", sdk.Obj{
-						{"name", account},
+						{"name", account_},
 					}},
 				})},
 			}},
 			{"cluster-role", sdk.Obj{
 				{"when", sdk.Raw("len(cluster) > 0")},
-				{"resource", sdk.All(sdk.Raw("#Role"), sdk.Obj{
-					{"#kind", "ClusterRole"},
-					{"#name", clusterName},
-					{"#privileges", cluster},
+				{"resource", sdk.All(role, sdk.Obj{
+					{kind, "ClusterRole"},
+					{name, clusterName},
+					{privileges_, cluster},
 				})},
 			}},
 			{"cluster-role-binding", sdk.Obj{
 				{"when", sdk.Raw("len(cluster) > 0")},
-				{"resource", sdk.All(sdk.Raw("#Binding"), sdk.Obj{
-					{"#kind", "ClusterRole"},
-					{"#name", clusterName},
-					{"#account", account},
+				{"resource", sdk.All(binding, sdk.Obj{
+					{kind, "ClusterRole"},
+					{name, clusterName},
+					{account, account_},
 				})},
 			}},
 			{"role", sdk.Obj{
 				{"when", sdk.Raw("len(namespaced) > 0")},
-				{"resource", sdk.All(sdk.Raw("#Role"), sdk.Obj{
-					{"#kind", "Role"},
-					{"#name", account},
-					{"#privileges", namespaced},
+				{"resource", sdk.All(role, sdk.Obj{
+					{kind, "Role"},
+					{name, account_},
+					{privileges_, namespaced},
 				})},
 			}},
 			{"role-binding", sdk.Obj{
 				{"when", sdk.Raw("len(namespaced) > 0")},
-				{"resource", sdk.All(sdk.Raw("#Binding"), sdk.Obj{
-					{"#kind", "Role"},
-					{"#name", account},
-					{"#account", account},
+				{"resource", sdk.All(binding, sdk.Obj{
+					{kind, "Role"},
+					{name, account_},
+					{account, account_},
 				})},
 			}},
 		},

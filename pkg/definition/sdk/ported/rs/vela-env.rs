@@ -4,6 +4,8 @@ use vela_definitions::source::*;
 
 /// vela_env publishes vela-env.
 pub fn vela_env() -> String {
+	let labels = hidden("labels");
+	let ns = hidden("ns");
 	SourceDefinition {
 		name: "vela-env",
 		imports: vec!["vela/kube"],
@@ -26,7 +28,7 @@ pub fn vela_env() -> String {
 		params: decl(obj! {
 		}).into(),
 		run: obj! {
-			"_ns" => call(KUBE_GET, KubeGetParams {
+			ns => call(KUBE_GET, KubeGetParams {
 				resource: as_val(namespace(obj! {
 					"metadata" => obj! {
 						"name" => ctx().get("namespace"),
@@ -34,12 +36,12 @@ pub fn vela_env() -> String {
 				})),
 				..Default::default()
 			}),
-			"_labels" => cue("*_ns.$returns.metadata.labels | {}"),
+			labels => cue("*_ns.$returns.metadata.labels | {}"),
 			"output" => obj! {
 				"name" => cue("*_labels[\"namespace.oam.dev/env\"] | context.namespace"),
 				"namespace" => ctx().get("namespace"),
 				"managed" => cue("[if _labels[\"namespace.oam.dev/env\"] != _|_ {true}, false][0]"),
-				"labels" => cue("_labels"),
+				"labels" => labels.clone(),
 				"annotations" => cue("*_ns.$returns.metadata.annotations | {}"),
 			},
 		}.into(),

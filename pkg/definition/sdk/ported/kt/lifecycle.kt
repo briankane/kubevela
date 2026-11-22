@@ -3,6 +3,10 @@ package ported
 
 import io.kubevela.definitions.*
 
+private val lifeCycleHandler = def("LifeCycleHandler")
+private val port = def("Port")
+private val podTrait = local("PodTrait")
+
 /** lifecycle publishes lifecycle. */
 fun lifecycle(): String = defineTrait(
 	name = "lifecycle",
@@ -18,14 +22,14 @@ fun lifecycle(): String = defineTrait(
 				"jobs.batch",
 			)),
 		)),
-		"#Port" to all(intType, cue(">=1"), cue("<=65535")),
-		"#LifeCycleHandler" to obj(
+		port to all(intType, cue(">=1"), cue("<=65535")),
+		lifeCycleHandler to obj(
 			optional("exec") to obj(
 				"command" to listType(stringType),
 			),
 			optional("httpGet") to obj(
 				optional("path") to stringType,
-				"port" to cue("#Port"),
+				"port" to port,
 				optional("host") to stringType,
 				"scheme" to cue("*\"HTTP\" | \"HTTPS\""),
 				optional("httpHeaders") to cue("""[...{
@@ -34,12 +38,12 @@ fun lifecycle(): String = defineTrait(
 }]"""),
 			),
 			optional("tcpSocket") to obj(
-				"port" to cue("#Port"),
+				"port" to port,
 				optional("host") to stringType,
 			),
 		),
 	),
-	with = listOf(cue("PodTrait")),
+	with = listOf(podTrait),
 	description = "Add lifecycle hooks for every container of K8s pod for your workload which follows the pod spec in path 'spec.template'.",
 	params = decl(obj(
 		"postStart" to t.cue("#LifeCycleHandler").optional(),

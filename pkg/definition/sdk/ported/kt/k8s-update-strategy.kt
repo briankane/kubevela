@@ -3,7 +3,8 @@ package ported
 
 import io.kubevela.definitions.*
 
-private val rolling = local("rolling")
+private val rolling = def("Rolling")
+private val rolling_ = local("rolling")
 private val s = local("s")
 private val target = local("target")
 
@@ -12,7 +13,7 @@ fun k8sUpdateStrategy(): String = defineTrait(
 	name = "k8s-update-strategy",
 	helpers = obj(
 		// The rolling update bounds, each defaulted when left out.
-		"#Rolling" to obj(
+		rolling to obj(
 			"maxSurge" to stringType.default("25%"),
 			"maxUnavailable" to stringType.default("25%"),
 			"partition" to intType.default(0),
@@ -21,7 +22,7 @@ fun k8sUpdateStrategy(): String = defineTrait(
 	more = obj(
 		Let("s") to p("strategy"),
 		Let("target") to p("targetKind"),
-		Let("rolling") to cue("#Rolling & {if s.rollingStrategy != _|_ {s.rollingStrategy}}"),
+		Let("rolling") to all(rolling, cue("{if s.rollingStrategy != _|_ {s.rollingStrategy}}")),
 	),
 	description = "Set k8s update strategy for Deployment/DaemonSet/StatefulSet",
 	alias = "",
@@ -51,8 +52,8 @@ fun k8sUpdateStrategy(): String = defineTrait(
 					"type" to s["type"],
 					If(eq(s["type"], "RollingUpdate")) to obj(
 						"rollingUpdate" to obj(
-							"maxSurge" to rolling["maxSurge"],
-							"maxUnavailable" to rolling["maxUnavailable"],
+							"maxSurge" to rolling_["maxSurge"],
+							"maxUnavailable" to rolling_["maxUnavailable"],
 						),
 					),
 				),
@@ -63,7 +64,7 @@ fun k8sUpdateStrategy(): String = defineTrait(
 					"type" to s["type"],
 					If(eq(s["type"], "RollingUpdate")) to obj(
 						"rollingUpdate" to obj(
-							"partition" to rolling["partition"],
+							"partition" to rolling_["partition"],
 						),
 					),
 				),
@@ -74,8 +75,8 @@ fun k8sUpdateStrategy(): String = defineTrait(
 					"type" to s["type"],
 					If(eq(s["type"], "RollingUpdate")) to obj(
 						"rollingUpdate" to obj(
-							"maxSurge" to rolling["maxSurge"],
-							"maxUnavailable" to rolling["maxUnavailable"],
+							"maxSurge" to rolling_["maxSurge"],
+							"maxUnavailable" to rolling_["maxUnavailable"],
 						),
 					),
 				),

@@ -1,15 +1,20 @@
 // cpuscaler, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, intType, Let, ne, not, or, paramRefs, paramsSchema, rawParam, stringType, t, traitSchema } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, def, Doc, each, eq, For, If, intType, Let, local, ne, not, or, paramRefs, paramsSchema, rawParam, stringType, t, traitSchema } from "../../ts/typed";
 import { defineTrait } from "../../ts/roles";
 
 const p = paramRefs();
 const ctx = context();
+const scaleParams = def("ScaleParams");
+const scaleSpec = def("ScaleSpec");
+const params = def("params");
+const autoscaler = local("Autoscaler");
+const params_ = local("params");
 
 console.log(defineTrait({
 	name: "cpuscaler",
 	helpers: {
 		// The replica bounds and scale target every HorizontalPodAutoscaler trait takes.
-		"#ScaleParams": all(paramsSchema, {
+		[scaleParams]: all(paramsSchema, {
 			min: {
 				type: intType,
 				default: 1,
@@ -32,7 +37,7 @@ console.log(defineTrait({
 			},
 		}),
 		// The spec fields of a HorizontalPodAutoscaler set from #ScaleParams.
-		"#ScaleSpec": cue(String.raw`{
+		[scaleSpec]: cue(String.raw`{
 	#params: _
 	scaleTargetRef: {
 		apiVersion: #params.targetAPIVersion.value
@@ -48,10 +53,10 @@ console.log(defineTrait({
 				"deployments.apps",
 				"statefulsets.apps",
 			],
-			params: cue("#ScaleParams"),
+			params: scaleParams,
 		}),
 	},
-	with: [cue("Autoscaler")],
+	with: [autoscaler],
 	description: "Automatically scale the component based on CPU usage.",
 	params: decl({
 		"cpuUtil": t.int().describe("Specify the average CPU utilization, for example, 50 means the CPU usage is 50%").default(50),
@@ -64,8 +69,8 @@ console.log(defineTrait({
 				metadata: {
 					name: ctx.name,
 				},
-				spec: all(all(cue("#ScaleSpec"), {
-					"#params": cue("params"),
+				spec: all(all(scaleSpec, {
+					[params]: params_,
 				}), {
 					targetCPUUtilizationPercentage: p.cpuUtil,
 				}),

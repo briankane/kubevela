@@ -75,8 +75,11 @@ func (o Obj) MarshalJSON() ([]byte, error) {
 			b.WriteByte(',')
 		}
 		key, ok := kv[0].(string)
+		if name, isName := kv[0].(interface{ Cue() string }); isName {
+			key, ok = name.Cue(), true
+		}
 		if !ok {
-			return nil, fmt.Errorf("a key is a string, not %T", kv[0])
+			return nil, fmt.Errorf("a key is a string, a Def or a Hidden, not %T", kv[0])
 		}
 		k, err := json.Marshal(key)
 		if err != nil {
@@ -272,8 +275,16 @@ func OrElse(v, d any) Dyn {
 	return Dyn{"[if " + src + " != _|_ {" + src + "}, " + cueOf(d) + "][0]"}
 }
 
-// Local reads the let or for variable name.
+// Local reads the let or for variable, or the field, name.
 func Local(name string) Dyn { return Dyn{name} }
+
+// Definition is the definition name: a schema a definition declares for its own
+// use, which is no part of what it renders. It is a key as well as a value.
+func Definition(name string) Dyn { return Dyn{"#" + name} }
+
+// Hidden is the hidden field name: a value a definition keeps for its own
+// use, which is no part of what it renders. It is a key as well as a value.
+func Hidden(name string) Dyn { return Dyn{"_" + name} }
 
 // kubeObject is o with apiVersion and kind first.
 func kubeObject(apiVersion, kind string, o Obj) Obj {

@@ -24,6 +24,8 @@ import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 func Podsecuritycontext() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
+	securityProfile := sdk.Definition("SecurityProfile")
+	podTrait := sdk.Local("PodTrait")
 	return sdk.TraitDefinition{
 		Name: "podsecuritycontext",
 		Helpers: sdk.Obj{
@@ -38,13 +40,13 @@ func Podsecuritycontext() ([]byte, error) {
 					"jobs.batch",
 				})},
 			})},
-			{"#SecurityProfile", sdk.Obj{
+			{securityProfile, sdk.Obj{
 				{"type", sdk.EnumType("RuntimeDefault", "Unconfined", "Localhost")},
 				{sdk.Doc(sdk.Optional("localhostProfile")), sdk.Usage("localhostProfile is required when type is 'Localhost'")},
 				{sdk.Optional("localhostProfile"), sdk.StringType},
 			}},
 		},
-		With:        []any{sdk.Raw("PodTrait")},
+		With:        []any{podTrait},
 		Description: "Adds security context to the pod spec in path 'spec.template.spec.securityContext'.",
 		Params: sdk.Decl(sdk.Obj{
 			{"appArmorProfile", sdk.CueType("#SecurityProfile").Describe("Specify the AppArmor profile for the pod").Optional()},

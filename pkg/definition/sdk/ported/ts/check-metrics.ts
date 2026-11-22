@@ -1,10 +1,11 @@
 // check-metrics, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, ne, not, or, orElse, paramRefs, rawParam, t } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, local, ne, not, or, orElse, paramRefs, rawParam, t } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
 import { builtin, metrics } from "../../ts/providers";
 
 const p = paramRefs();
 const ctx = context();
+const check = local("check");
 
 console.log(defineWorkflowStep({
 	name: "check-metrics",
@@ -30,20 +31,20 @@ console.log(defineWorkflowStep({
 			failDuration: orElse(p.failDuration, "2m"),
 		}),
 		fail: {
-			[If(cue("check.$returns.failed").isSet())]: {
-				[If(eq(cue("check.$returns.failed"), true))]: {
+			[If(check.$returns.failed.isSet())]: {
+				[If(eq(check.$returns.failed, true))]: {
 					breakWorkflow: call(builtin.Fail, {
-						message: cue("check.$returns.message"),
+						message: check.$returns.message,
 					}),
 				},
 			},
 		},
 		wait: all(call(builtin.ConditionalWait, {
-			continue: cue("check.$returns.result"),
+			continue: check.$returns.result,
 		}), {
-			[If(cue("check.$returns.message").isSet())]: {
+			[If(check.$returns.message.isSet())]: {
 				$params: {
-					message: cue("check.$returns.message"),
+					message: check.$returns.message,
 				},
 			},
 		}),

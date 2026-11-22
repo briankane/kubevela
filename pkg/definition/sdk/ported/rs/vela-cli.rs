@@ -4,7 +4,13 @@ use vela_definitions::providers::*;
 
 /// vela_cli publishes vela-cli.
 pub fn vela_cli() -> String {
+	let stepLog = def("StepLog");
+	let succeeded = def("Succeeded");
+	let job_ = def("job");
+	let deDupVolumesArray = local("deDupVolumesArray");
 	let hostPaths = local("hostPaths");
+	let job__ = local("job");
+	let mountsArray = local("mountsArray");
 	let secrets = local("secrets");
 	let v = local("v");
 	WorkflowStepDefinition {
@@ -12,7 +18,7 @@ pub fn vela_cli() -> String {
 		imports: vec!["strings", "vela/builtin", "vela/kube", "vela/util"],
 		helpers: Some(obj! {
 			// #Succeeded waits until the Job applied as job has a succeeded pod.
-			"#Succeeded" => cue(r#"{
+			succeeded => cue(r#"{
 	#job: _
 	builtin.#ConditionalWait & {
 		if #job.$returns.value.status != _|_ if #job.$returns.value.status.succeeded != _|_ {
@@ -21,7 +27,7 @@ pub fn vela_cli() -> String {
 	}
 }"#),
 			// #StepLog streams the logs of the pods labelled with the step's name.
-			"#StepLog" => call(UTIL_LOG, UtilLogParams {
+			stepLog => call(UTIL_LOG, UtilLogParams {
 				source: as_val(obj! {
 					"resources" => arr![
 						obj! {
@@ -152,19 +158,19 @@ pub fn vela_cli() -> String {
 										"name" => cue("\"\\(context.name)-\\(context.stepName)-\\(context.stepSessionID)-job\""),
 										"image" => p("image"),
 										"command" => p("command"),
-										"volumeMounts" => cue("mountsArray"),
+										"volumeMounts" => mountsArray.clone(),
 									},
 								],
 								"restartPolicy" => "Never",
 								"serviceAccountName" => p("serviceAccountName"),
-								"volumes" => cue("deDupVolumesArray"),
+								"volumes" => deDupVolumesArray.clone(),
 							},
 						},
 					},
 				})),
 				..Default::default()
 			}),
-			"log" => cue("#StepLog"),
+			"log" => stepLog.clone(),
 			"fail" => obj! {
 				Clause("if job.$returns.value.status != _|_ if job.$returns.value.status.failed != _|_") => obj! {
 					If(cue("job.$returns.value.status.failed > 2")) => obj! {
@@ -175,8 +181,8 @@ pub fn vela_cli() -> String {
 					},
 				},
 			},
-			"wait" => all!(cue("#Succeeded"), obj! {
-				"#job" => cue("job"),
+			"wait" => all!(succeeded.clone(), obj! {
+				job_ => job__.clone(),
 			}),
 		}.into(),
 		..Default::default()

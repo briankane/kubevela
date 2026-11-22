@@ -1,10 +1,11 @@
 // task, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, intType, Let, listType, local, ne, not, optional, or, orElse, paramRefs, rawParam, stringType, t, usage } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, def, Doc, each, eq, For, If, intType, Let, listType, local, ne, not, optional, or, orElse, paramRefs, rawParam, stringType, t, usage } from "../../ts/typed";
 import { defineComponent } from "../../ts/roles";
 import { job } from "../../ts/kinds";
 
 const p = paramRefs();
 const ctx = context();
+const healthProbe = def("HealthProbe");
 const st = local("st");
 const succeeded = local("succeeded");
 const v = local("v");
@@ -12,7 +13,7 @@ const v = local("v");
 console.log(defineComponent({
 	name: "task",
 	helpers: {
-		"#HealthProbe": {
+		[healthProbe]: {
 			[Doc(optional("exec"))]: usage("Instructions for assessing container health by executing a command. Either this attribute or the httpGet attribute or the tcpSocket attribute MUST be specified. This attribute is mutually exclusive with both the httpGet attribute and the tcpSocket attribute."),
 			[optional("exec")]: {
 				[Doc("command")]: usage("A command to be executed inside the container to assess its health. Each space delimited token of the command is a separate array element. Commands exiting 0 are considered to be successful probes, whilst all other exit codes are considered failures."),

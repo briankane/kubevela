@@ -4,6 +4,7 @@ use vela_definitions::source::*;
 
 /// configmap_local publishes configmap-local.
 pub fn configmap_local() -> String {
+	let cm = hidden("cm");
 	SourceDefinition {
 		name: "configmap-local",
 		imports: vec!["vela/kube"],
@@ -21,7 +22,7 @@ pub fn configmap_local() -> String {
 			"name" => t::string().describe("Name of the ConfigMap, read from the Application's own namespace"),
 		}).into(),
 		run: obj! {
-			"_cm" => call(KUBE_GET, KubeGetParams {
+			cm => call(KUBE_GET, KubeGetParams {
 				cluster: ctx().get("cluster").into(),
 				resource: as_val(config_map(obj! {
 					"metadata" => obj! {
@@ -32,7 +33,7 @@ pub fn configmap_local() -> String {
 				..Default::default()
 			}),
 			"output" => obj! {
-				"data" => cue("_cm.$returns.data"),
+				"data" => cm.get("$returns").get("data"),
 			},
 		}.into(),
 		..Default::default()

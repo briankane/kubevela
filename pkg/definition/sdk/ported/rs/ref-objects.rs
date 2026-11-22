@@ -3,6 +3,8 @@ use vela_definitions::*;
 
 /// ref_objects publishes ref-objects.
 pub fn ref_objects() -> String {
+	let k8sObject = def("K8sObject");
+	let objects = local("Objects");
 	let out = local("out");
 	ComponentDefinition {
 		name: "ref-objects",
@@ -29,7 +31,7 @@ pub fn ref_objects() -> String {
 	}
 }"#),
 			}),
-			"#K8sObject" => cue(r#"{
+			k8sObject => cue(r#"{
 	// +usage=The resource type for the Kubernetes objects
 	resource?: string
 	// +usage=The group name for the Kubernetes objects
@@ -45,7 +47,7 @@ pub fn ref_objects() -> String {
 	...
 }"#),
 		}.into_value()),
-		with: vec![cue("Objects").into_value()],
+		with: vec![objects.clone().into_value()],
 		description: "Ref-objects allow users to specify ref objects to use. Notice that this component type have special handle logic.".into(),
 		labels: obj! {
 			"ui-hidden" => "true",

@@ -4,14 +4,17 @@ use vela_definitions::providers::*;
 
 /// request publishes request.
 pub fn request() -> String {
+	let duration = def("Duration");
+	let requestTimeout = def("RequestTimeout");
+	let req = local("req");
 	WorkflowStepDefinition {
 		name: "request",
 		imports: vec!["encoding/json", "vela/http", "vela/op"],
 		helpers: Some(obj! {
 			// #Duration is a Go duration string, which the http provider bounds when the step runs.
-			"#Duration" => all!(string_type(), cue("=~\"^(([0-9]+(\\\\.[0-9]*)?|\\\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+$\"")),
-			"#RequestTimeout" => all!(parameter_schema(), obj! {
-				"type" => cue("#Duration"),
+			duration => all!(string_type(), cue("=~\"^(([0-9]+(\\\\.[0-9]*)?|\\\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+$\"")),
+			requestTimeout => all!(parameter_schema(), obj! {
+				"type" => duration.clone(),
 				"description" => "The timeout of this request (Go duration string, e.g. \"30s\", \"2m\", \"500ms\"). Defaults to 3s when omitted; must be greater than 0 and at most the controller's maximum, 60s by default. Invalid values fail when the step runs.",
 			}),
 		}.into_value()),
@@ -57,7 +60,7 @@ pub fn request() -> String {
 				..Default::default()
 			}),
 			"wait" => all!(cue("op.#ConditionalWait"), obj! {
-				"continue" => cue("req.$returns").is_set(),
+				"continue" => req.get("$returns").is_set(),
 				"message" => cue("\"Waiting for response from \\(params.url.value)\""),
 			}),
 			"fail" => all!(cue("op.#Steps"), obj! {
@@ -67,8 +70,8 @@ pub fn request() -> String {
 					}),
 				},
 			}),
-			If(cue("req.$returns").is_set()) => obj! {
-				"responseBody" => cue("req.$returns.body"),
+			If(req.get("$returns").is_set()) => obj! {
+				"responseBody" => req.get("$returns").get("body"),
 				If(cue("json.Valid(req.$returns.body)")) => obj! {
 					"response" => cue("json.Unmarshal(req.$returns.body)"),
 				},

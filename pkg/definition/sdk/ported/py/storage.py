@@ -1,13 +1,19 @@
 """storage, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
-from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, each, eq,
-                                     list_type, local, ne, not_, or_, or_else, param_refs, patch_key, raw_param,
-                                     string_type, trait_schema)
+from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, def_,
+                                     each, eq, list_type, local, ne, not_, or_, or_else, param_refs, patch_key,
+                                     raw_param, string_type, trait_schema)
 from vela_definitions.roles import define_trait
 
 p = param_refs()
 ctx = context()
-v = local("v")
+items = def_("Items")
+size = def_("Size")
+volumeSource = def_("VolumeSource")
+prefix = def_("prefix")
+v = def_("v")
+podTrait = local("PodTrait")
+v_ = local("v")
 
 print(define_trait(
 	"storage",
@@ -24,21 +30,21 @@ print(define_trait(
 				"jobs.batch",
 			]),
 		}),
-		"#Size": cue("=~\"^([1-9][0-9]{0,63})(E|P|T|G|M|K|Ei|Pi|Ti|Gi|Mi|Ki)$\""),
+		size: cue("=~\"^([1-9][0-9]{0,63})(E|P|T|G|M|K|Ei|Pi|Ti|Gi|Mi|Ki)$\""),
 		# A data source for a PVC.
-		"#VolumeSource": {
+		volumeSource: {
 			"name": string_type,
 			"kind": string_type,
 			"apiGroup": string_type,
 		},
 		# Keys of a ConfigMap or Secret projected into the volume.
-		"#Items": cue(r'''[...{
+		items: cue(r'''[...{
 	key:  string
 	path: string
 	mode: *511 | int
 }]'''),
 	},
-	with_=[cue("PodTrait")],
+	with_=[podTrait],
 	more={
 		Let("pvcs"): or_else(p.pvc, []),
 		Let("configMaps"): or_else(p.configMap, []),
@@ -72,12 +78,12 @@ print(define_trait(
 ])'''),
 		# A mount of the volume named prefix + v.name, read-only if v asks for it.
 		Let("mountOf"): {
-			"#prefix": string_type,
-			"#v": cue("{...}"),
+			prefix: string_type,
+			v: cue("{...}"),
 			"name": cue("#prefix + #v.name"),
-			"mountPath": cue("#v.mountPath"),
-			If(cue("#v.subPath").is_set()): {
-				"subPath": cue("#v.subPath"),
+			"mountPath": v.mountPath,
+			If(v.subPath.is_set()): {
+				"subPath": v.subPath,
 			},
 			Clause("if #v.readOnly != _|_ if #v.readOnly"): {
 				"readOnly": True,
@@ -100,9 +106,9 @@ print(define_trait(
 		Let("devices"): [
 			each(Clause("for v in pvcs if v.volumeMode == \"Block\""), {
 				"name": cue("\"pvc-\" + v.name"),
-				"devicePath": v.mountPath,
-				If(v.subPath.is_set()): {
-					"subPath": v.subPath,
+				"devicePath": v_.mountPath,
+				If(v_.subPath.is_set()): {
+					"subPath": v_.subPath,
 				},
 			}),
 		],

@@ -4,6 +4,9 @@ use vela_definitions::providers::*;
 
 /// generate_jdbc_connection publishes generate-jdbc-connection.
 pub fn generate_jdbc_connection() -> String {
+	let output = local("output");
+	let password = local("password");
+	let username = local("username");
 	WorkflowStepDefinition {
 		name: "generate-jdbc-connection",
 		imports: vec!["encoding/base64", "vela/kube", "vela/util"],
@@ -25,7 +28,7 @@ pub fn generate_jdbc_connection() -> String {
 				})),
 				..Default::default()
 			}),
-			Let("data") => cue("output.$returns.value.data"),
+			Let("data") => output.get("$returns").get("value").get("data"),
 			"dbHost" => call(UTIL_CONVERT_STRING, UtilConvertStringParams {
 				bt: cue("base64.Decode(null, data[\"DB_HOST\"])").into(),
 				..Default::default()
@@ -53,11 +56,11 @@ pub fn generate_jdbc_connection() -> String {
 				},
 				obj! {
 					"name" => "username",
-					"value" => cue("username.$returns.str"),
+					"value" => username.get("$returns").get("str"),
 				},
 				obj! {
 					"name" => "password",
-					"value" => cue("password.$returns.str"),
+					"value" => password.get("$returns").get("str"),
 				},
 			],
 		}.into(),

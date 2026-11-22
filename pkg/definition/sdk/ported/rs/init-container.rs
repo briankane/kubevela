@@ -3,7 +3,12 @@ use vela_definitions::*;
 
 /// init_container publishes init-container.
 pub fn init_container() -> String {
-	let PodTrait = local("PodTrait");
+	let configMapKeyRef = def("ConfigMapKeyRef");
+	let secretKeyRef = def("SecretKeyRef");
+	let container = def("container");
+	let kind = def("kind");
+	let addsContainer = local("AddsContainer");
+	let podTrait = local("PodTrait");
 	let mount = local("mount");
 	TraitDefinition {
 		name: "init-container",
@@ -20,13 +25,13 @@ pub fn init_container() -> String {
 					"jobs.batch",
 				]),
 			}),
-			"#SecretKeyRef" => obj! {
+			secretKeyRef => obj! {
 				Doc("name") => usage("The name of the secret in the pod's namespace to select from"),
 				"name" => string_type(),
 				Doc("key") => usage("The key of the secret to select from. Must be a valid secret key"),
 				"key" => string_type(),
 			},
-			"#ConfigMapKeyRef" => obj! {
+			configMapKeyRef => obj! {
 				Doc("name") => usage("The name of the config map in the pod's namespace to select from"),
 				"name" => string_type(),
 				Doc("key") => usage("The key of the config map to select from. Must be a valid secret key"),
@@ -41,14 +46,14 @@ pub fn init_container() -> String {
 				Doc(optional("valueFrom")) => usage("Specifies a source the value of this var should come from"),
 				optional("valueFrom") => obj! {
 					Doc(optional("secretKeyRef")) => usage("Selects a key of a secret in the pod's namespace"),
-					optional("secretKeyRef") => cue("#SecretKeyRef"),
+					optional("secretKeyRef") => secretKeyRef.clone(),
 					Doc(optional("configMapKeyRef")) => usage("Selects a key of a config map in the pod's namespace"),
-					optional("configMapKeyRef") => cue("#ConfigMapKeyRef"),
+					optional("configMapKeyRef") => configMapKeyRef.clone(),
 				},
 			},
 			// A trait adding a container of its own to the pod, called a #kind container.
-			Let("AddsContainer") => all!(PodTrait.clone(), obj! {
-				"#kind" => string_type(),
+			Let("AddsContainer") => all!(podTrait.clone(), obj! {
+				kind => string_type(),
 				"params" => obj! {
 					"name" => obj! {
 						"type" => string_type(),
@@ -71,7 +76,7 @@ pub fn init_container() -> String {
 					},
 				},
 				// #container is the fields of the added container the parameters above set.
-				"#container" => obj! {
+				container => obj! {
 					"name" => p("name"),
 					"image" => p("image"),
 					If(p("cmd").is_set()) => obj! {
@@ -86,13 +91,13 @@ pub fn init_container() -> String {
 				},
 			}),
 		}.into_value()),
-		with: vec![cue("AddsContainer").into_value()],
+		with: vec![addsContainer.clone().into_value()],
 		more: obj! {
-			"#kind" => "init",
+			kind => "init",
 			// The patcher matches entries on a concrete name and does not resolve
 			// defaults, so mountName is interpolated wherever it is a patch key.
 			Let("mount") => cue("\"\\(params.mountName.value)\""),
-			"#container" => obj! {
+			container => obj! {
 				"imagePullPolicy" => p("imagePullPolicy"),
 				Doc("volumeMounts") => patch_key("name"),
 				"volumeMounts" => cue("list.Concat([[{name: mount, mountPath: params.initMountPath.value}], params.extraVolumeMounts.value])"),
@@ -139,7 +144,7 @@ pub fn init_container() -> String {
 						],
 						Doc("initContainers") => patch_key("name"),
 						"initContainers" => arr![
-							cue("#container"),
+							container.clone(),
 						],
 						Doc("volumes") => patch_key("name"),
 						"volumes" => arr![

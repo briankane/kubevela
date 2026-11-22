@@ -4,13 +4,16 @@ package ported
 import io.kubevela.definitions.*
 import io.kubevela.definitions.providers.*
 
+private val namespacedRef = def("NamespacedRef")
+private val apply = local("apply")
+
 /** applyTerraformConfig publishes apply-terraform-config. */
 fun applyTerraformConfig(): String = defineWorkflowStep(
 	name = "apply-terraform-config",
 	imports = listOf("vela/builtin", "vela/kube"),
 	helpers = obj(
 		// #NamespacedRef names an object, in the step's namespace unless given.
-		"#NamespacedRef" to obj(
+		namespacedRef to obj(
 			"name" to stringType,
 			"namespace" to stringType.default(ctx["namespace"]),
 		),
@@ -67,7 +70,7 @@ fun applyTerraformConfig(): String = defineWorkflowStep(
 		"check" to all(cue("builtin.#ConditionalWait"), obj(
 			Clause("if apply.\$returns.value.status != _|_ if apply.\$returns.value.status.apply != _|_") to obj(
 				"\$params" to obj(
-					"continue" to eq(cue("apply.\$returns.value.status.apply.state"), "Available"),
+					"continue" to eq(apply["\$returns"]["value"]["status"]["apply"]["state"], "Available"),
 				),
 			),
 		)),

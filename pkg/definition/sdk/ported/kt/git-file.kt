@@ -3,16 +3,23 @@ package ported
 
 import io.kubevela.definitions.*
 
+private val decoded = def("Decoded")
+private val json = def("json")
+private val text = def("text")
+private val yaml = def("yaml")
+private val file = hidden("file")
+private val path = hidden("path")
+
 /** gitFile publishes git-file. */
 fun gitFile(): String = defineSource(
 	name = "git-file",
 	imports = listOf("encoding/json", "encoding/yaml", "strings", "vela/registry"),
 	helpers = obj(
 		// Text decoded as JSON or YAML when it is marked as such, and kept as a string otherwise.
-		"#Decoded" to obj(
-			"#text" to stringType,
-			"#json" to boolType,
-			"#yaml" to boolType,
+		decoded to obj(
+			text to stringType,
+			json to boolType,
+			yaml to boolType,
 			"out" to cue("""[
 	if #json {json.Unmarshal(#text)},
 	if #yaml {yaml.Unmarshal(#text)},
@@ -36,7 +43,7 @@ fun gitFile(): String = defineSource(
 		"required" to t.bool().describe("Fail resolution when the file is absent. Set false to read an optional file, which then resolves with found: false and content: null.").default(true),
 	)),
 	run = obj(
-		"_file" to all(cue("registry.#ReadFile"), obj(
+		file to all(cue("registry.#ReadFile"), obj(
 			"\$params" to obj(
 				"registry" to p("registry"),
 				"path" to p("path"),
@@ -46,9 +53,9 @@ fun gitFile(): String = defineSource(
 			),
 		)),
 		"errs" to cue("[if params.required.value && !_file.\$returns.found {\n\t\"required file \\\"\\(params.path.value)\\\" is not in registry \\\"\\(params.registry.value)\\\"; set required: false to read it as an optional file\"\n}]"),
-		"_path" to p("path"),
+		path to p("path"),
 		"output" to obj(
-			"found" to cue("_file.\$returns.found"),
+			"found" to file["\$returns"]["found"],
 			"content" to cue("[\n\tif !_file.\$returns.found {null},\n\t(#Decoded & {\n\t\t#text: _file.\$returns.content\n\t\t#json: strings.HasSuffix(_path, \".json\")\n\t\t#yaml: strings.HasSuffix(_path, \".yaml\") || strings.HasSuffix(_path, \".yml\")\n\t}).out,\n][0]"),
 		),
 	),

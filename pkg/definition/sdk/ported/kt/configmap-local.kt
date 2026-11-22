@@ -4,6 +4,8 @@ package ported
 import io.kubevela.definitions.*
 import io.kubevela.definitions.source.*
 
+private val cm = hidden("cm")
+
 /** configmapLocal publishes configmap-local. */
 fun configmapLocal(): String = defineSource(
 	name = "configmap-local",
@@ -22,7 +24,7 @@ fun configmapLocal(): String = defineSource(
 		"name" to t.string().describe("Name of the ConfigMap, read from the Application's own namespace"),
 	)),
 	run = obj(
-		"_cm" to call(KubeGet, KubeGetParams(
+		cm to call(KubeGet, KubeGetParams(
 			cluster = ctx["cluster"],
 			resource = As<KubeGetParamsResource>(configMap(obj(
 				"metadata" to obj(
@@ -32,7 +34,7 @@ fun configmapLocal(): String = defineSource(
 			))),
 		)),
 		"output" to obj(
-			"data" to cue("_cm.\$returns.data"),
+			"data" to cm["\$returns"]["data"],
 		),
 	),
 )

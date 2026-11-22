@@ -3,7 +3,13 @@ package ported
 
 import io.kubevela.definitions.*
 
-private val PodTrait = local("PodTrait")
+private val configMapKeyRef = def("ConfigMapKeyRef")
+private val healthProbe = def("HealthProbe")
+private val secretKeyRef = def("SecretKeyRef")
+private val container = def("container")
+private val kind = def("kind")
+private val addsContainer = local("AddsContainer")
+private val podTrait = local("PodTrait")
 private val v_ = local("v")
 
 /** sidecar publishes sidecar. */
@@ -21,13 +27,13 @@ fun sidecar(): String = defineTrait(
 				"jobs.batch",
 			)),
 		)),
-		"#SecretKeyRef" to obj(
+		secretKeyRef to obj(
 			Doc("name") to usage("The name of the secret in the pod's namespace to select from"),
 			"name" to stringType,
 			Doc("key") to usage("The key of the secret to select from. Must be a valid secret key"),
 			"key" to stringType,
 		),
-		"#ConfigMapKeyRef" to obj(
+		configMapKeyRef to obj(
 			Doc("name") to usage("The name of the config map in the pod's namespace to select from"),
 			"name" to stringType,
 			Doc("key") to usage("The key of the config map to select from. Must be a valid secret key"),
@@ -42,14 +48,14 @@ fun sidecar(): String = defineTrait(
 			Doc(optional("valueFrom")) to usage("Specifies a source the value of this var should come from"),
 			optional("valueFrom") to obj(
 				Doc(optional("secretKeyRef")) to usage("Selects a key of a secret in the pod's namespace"),
-				optional("secretKeyRef") to cue("#SecretKeyRef"),
+				optional("secretKeyRef") to secretKeyRef,
 				Doc(optional("configMapKeyRef")) to usage("Selects a key of a config map in the pod's namespace"),
-				optional("configMapKeyRef") to cue("#ConfigMapKeyRef"),
+				optional("configMapKeyRef") to configMapKeyRef,
 			),
 		),
 		// A trait adding a container of its own to the pod, called a #kind container.
-		Let("AddsContainer") to all(PodTrait, obj(
-			"#kind" to stringType,
+		Let("AddsContainer") to all(podTrait, obj(
+			kind to stringType,
 			"params" to obj(
 				"name" to obj(
 					"type" to stringType,
@@ -72,7 +78,7 @@ fun sidecar(): String = defineTrait(
 				),
 			),
 			// #container is the fields of the added container the parameters above set.
-			"#container" to obj(
+			container to obj(
 				"name" to p("name"),
 				"image" to p("image"),
 				If(p("cmd").isSet()) to obj(
@@ -86,7 +92,7 @@ fun sidecar(): String = defineTrait(
 				),
 			),
 		)),
-		"#HealthProbe" to obj(
+		healthProbe to obj(
 			Doc(optional("exec")) to usage("Instructions for assessing container health by executing a command. Either this attribute or the httpGet attribute or the tcpSocket attribute MUST be specified. This attribute is mutually exclusive with both the httpGet attribute and the tcpSocket attribute."),
 			optional("exec") to obj(
 				Doc("command") to usage("A command to be executed inside the container to assess its health. Each space delimited token of the command is a separate array element. Commands exiting 0 are considered to be successful probes, whilst all other exit codes are considered failures."),
@@ -120,10 +126,10 @@ fun sidecar(): String = defineTrait(
 			"failureThreshold" to intType.default(3),
 		),
 	),
-	with = listOf(cue("AddsContainer")),
+	with = listOf(addsContainer),
 	more = obj(
-		"#kind" to "sidecar",
-		"#container" to obj(
+		kind to "sidecar",
+		container to obj(
 			If(p("volumes").isSet()) to obj(
 				"volumeMounts" to arr(
 					each(For("v", p("volumes")), obj(
@@ -183,7 +189,7 @@ fun sidecar(): String = defineTrait(
 			"template" to obj(
 				"spec" to obj(
 					"containers" to arr(
-						cue("#container"),
+						container,
 					),
 				),
 			),

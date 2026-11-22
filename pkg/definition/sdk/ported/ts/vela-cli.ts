@@ -1,12 +1,18 @@
 // vela-cli, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, local, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, def, Doc, each, eq, For, If, Let, local, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
 import { job, serviceAccount } from "../../ts/kinds";
 import { builtin, kube, util } from "../../ts/providers";
 
 const p = paramRefs();
 const ctx = context();
+const stepLog = def("StepLog");
+const succeeded = def("Succeeded");
+const job_ = def("job");
+const deDupVolumesArray = local("deDupVolumesArray");
 const hostPaths = local("hostPaths");
+const job__ = local("job");
+const mountsArray = local("mountsArray");
 const secrets = local("secrets");
 const v = local("v");
 
@@ -15,7 +21,7 @@ console.log(defineWorkflowStep({
 	imports: ["strings", "vela/builtin", "vela/kube", "vela/util"],
 	helpers: {
 		// #Succeeded waits until the Job applied as job has a succeeded pod.
-		"#Succeeded": cue(String.raw`{
+		[succeeded]: cue(String.raw`{
 	#job: _
 	builtin.#ConditionalWait & {
 		if #job.$returns.value.status != _|_ if #job.$returns.value.status.succeeded != _|_ {
@@ -24,7 +30,7 @@ console.log(defineWorkflowStep({
 	}
 }`),
 		// #StepLog streams the logs of the pods labelled with the step's name.
-		"#StepLog": call(util.Log, {
+		[stepLog]: call(util.Log, {
 			source: {
 				resources: [
 					{
@@ -152,18 +158,18 @@ console.log(defineWorkflowStep({
 									name: cue("\"\\(context.name)-\\(context.stepName)-\\(context.stepSessionID)-job\""),
 									image: p.image,
 									command: p.command,
-									volumeMounts: cue("mountsArray"),
+									volumeMounts: mountsArray,
 								},
 							],
 							restartPolicy: "Never",
 							serviceAccountName: p.serviceAccountName,
-							volumes: cue("deDupVolumesArray"),
+							volumes: deDupVolumesArray,
 						},
 					},
 				},
 			}),
 		}),
-		log: cue("#StepLog"),
+		log: stepLog,
 		fail: {
 			[Clause("if job.$returns.value.status != _|_ if job.$returns.value.status.failed != _|_")]: {
 				[If(cue("job.$returns.value.status.failed \u003e 2"))]: {
@@ -173,8 +179,8 @@ console.log(defineWorkflowStep({
 				},
 			},
 		},
-		wait: all(cue("#Succeeded"), {
-			"#job": cue("job"),
+		wait: all(succeeded, {
+			[job_]: job__,
 		}),
 	},
 }));

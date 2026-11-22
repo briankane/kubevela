@@ -24,6 +24,9 @@ import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 func Lifecycle() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
+	lifeCycleHandler := sdk.Definition("LifeCycleHandler")
+	port := sdk.Definition("Port")
+	podTrait := sdk.Local("PodTrait")
 	return sdk.TraitDefinition{
 		Name: "lifecycle",
 		Helpers: sdk.Obj{
@@ -38,14 +41,14 @@ func Lifecycle() ([]byte, error) {
 					"jobs.batch",
 				})},
 			})},
-			{"#Port", sdk.All(sdk.IntType, sdk.Raw(">=1"), sdk.Raw("<=65535"))},
-			{"#LifeCycleHandler", sdk.Obj{
+			{port, sdk.All(sdk.IntType, sdk.Raw(">=1"), sdk.Raw("<=65535"))},
+			{lifeCycleHandler, sdk.Obj{
 				{sdk.Optional("exec"), sdk.Obj{
 					{"command", sdk.ListType(sdk.StringType)},
 				}},
 				{sdk.Optional("httpGet"), sdk.Obj{
 					{sdk.Optional("path"), sdk.StringType},
-					{"port", sdk.Raw("#Port")},
+					{"port", port},
 					{sdk.Optional("host"), sdk.StringType},
 					{"scheme", sdk.Raw("*\"HTTP\" | \"HTTPS\"")},
 					{sdk.Optional("httpHeaders"), sdk.Raw(`[...{
@@ -54,12 +57,12 @@ func Lifecycle() ([]byte, error) {
 }]`)},
 				}},
 				{sdk.Optional("tcpSocket"), sdk.Obj{
-					{"port", sdk.Raw("#Port")},
+					{"port", port},
 					{sdk.Optional("host"), sdk.StringType},
 				}},
 			}},
 		},
-		With:        []any{sdk.Raw("PodTrait")},
+		With:        []any{podTrait},
 		Description: "Add lifecycle hooks for every container of K8s pod for your workload which follows the pod spec in path 'spec.template'.",
 		Params: sdk.Decl(sdk.Obj{
 			{"postStart", sdk.CueType("#LifeCycleHandler").Optional()},

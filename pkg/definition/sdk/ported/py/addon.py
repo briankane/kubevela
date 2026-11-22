@@ -1,12 +1,16 @@
 """addon, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
 from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, bool_type, call, component_schema,
-                                     context, cue, decl, each, eq, list_type, local, ne, not_, optional, or_, or_else,
-                                     param_refs, raw_param, status_schema, string_type)
+                                     context, cue, decl, def_, each, eq, hidden, list_type, local, ne, not_, optional,
+                                     or_, or_else, param_refs, raw_param, status_schema, string_type)
 from vela_definitions.roles import define_component
 
 p = param_refs()
 ctx = context()
+ownedAppStatus = def_("OwnedAppStatus")
+placement = def_("Placement")
+registry = local("Registry")
+render = hidden("render")
 phase = local("phase")
 st = local("st")
 
@@ -16,7 +20,7 @@ print(define_component(
 	helpers={
 		# #OwnedAppStatus reports the owned Application's health: Ready:<healthy>/<total>
 		# of its components, the shape webservice reports, naming the first failing one.
-		"#OwnedAppStatus": all_of(status_schema, {
+		ownedAppStatus: all_of(status_schema, {
 			Let("st"): ctx.output.status,
 			Let("phase"): or_else(st.status, ""),
 			Let("services"): or_else(st.services, []),
@@ -35,7 +39,7 @@ print(define_component(
 	phase,
 ][0]'''),
 		}),
-		"#Placement": {
+		placement: {
 			optional("clusters"): list_type(string_type),
 			optional("clusterLabelSelector"): cue(r'''{
 	[string]: string
@@ -52,12 +56,12 @@ print(define_component(
 			"workload": {
 				"type": "autodetects.core.oam.dev",
 			},
-			"status": cue("#OwnedAppStatus"),
+			"status": ownedAppStatus,
 		}),
 	},
-	with_=[cue("Registry")],
+	with_=[registry],
 	more={
-		"_render": all_of(cue("addon.#Render"), {
+		render: all_of(cue("addon.#Render"), {
 			"$params": {
 				"addon": p.addon,
 				"version": p.version,
@@ -83,6 +87,6 @@ print(define_component(
 		"placement": cue_type("#Placement").describe("Where the addon installs, in the same form as a type: module\ncomponent's placement. Its imported modules follow it, keeping their\nhub objects on the hub. Set clusters or clusterLabelSelector. Refused\nfor an addon that defines its own topology policy or workflow.").optional(),
 	}),
 	workload={
-		"resource": cue("_render.$returns.application"),
+		"resource": render["$returns"].application,
 	},
 ))

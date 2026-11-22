@@ -3,6 +3,9 @@ package ported
 
 import io.kubevela.definitions.*
 
+private val cfg = hidden("cfg")
+private val consumerNamespace = hidden("consumerNamespace")
+
 /** velaConfig publishes vela-config. */
 fun velaConfig(): String = defineSource(
 	name = "vela-config",
@@ -41,8 +44,8 @@ fun velaConfig(): String = defineSource(
 	run = obj(
 		// Which configs a source may read depends on the namespace of the Application it resolves
 		// for, so the resolved value is cached per namespace rather than shared across them.
-		"_consumerNamespace" to ctx["appNamespace"],
-		"_cfg" to all(cue("velaconfig.#Read"), obj(
+		consumerNamespace to ctx["appNamespace"],
+		cfg to all(cue("velaconfig.#Read"), obj(
 			"\$params" to obj(
 				"name" to p("name"),
 				If(p("namespace").isSet()) to obj(
@@ -51,10 +54,10 @@ fun velaConfig(): String = defineSource(
 			),
 		)),
 		"output" to obj(
-			"properties" to cue("_cfg.\$returns.properties"),
-			"template" to cue("_cfg.\$returns.template"),
-			"output" to cue("_cfg.\$returns.output"),
-			"outputs" to cue("_cfg.\$returns.outputs"),
+			"properties" to cfg["\$returns"]["properties"],
+			"template" to cfg["\$returns"]["template"],
+			"output" to cfg["\$returns"]["output"],
+			"outputs" to cfg["\$returns"]["outputs"],
 		),
 	),
 )

@@ -24,11 +24,14 @@ import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 func TakeOver() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
+	ruleSelector := sdk.Definition("RuleSelector")
+	selectorRule := sdk.Definition("SelectorRule")
+	selectorRules := sdk.Local("SelectorRules")
 	return sdk.PolicyDefinition{
 		Name: "take-over",
 		Helpers: sdk.Obj{
 			// #RuleSelector picks the resources a rule of the resource policies applies to.
-			{"#RuleSelector", sdk.Obj{
+			{ruleSelector, sdk.Obj{
 				{sdk.Doc(sdk.Optional("componentNames")), sdk.Usage("Select resources by component names")},
 				{sdk.Optional("componentNames"), sdk.ListType(sdk.StringType)},
 				{sdk.Doc(sdk.Optional("componentTypes")), sdk.Usage("Select resources by component types")},
@@ -43,9 +46,9 @@ func TakeOver() ([]byte, error) {
 				{sdk.Optional("resourceNames"), sdk.ListType(sdk.StringType)},
 			}},
 			// #SelectorRule is a rule that is only its selector.
-			{"#SelectorRule", sdk.Obj{
+			{selectorRule, sdk.Obj{
 				{sdk.Doc("selector"), sdk.Usage("Specify how to select the targets of the rule")},
-				{"selector", sdk.Raw("#RuleSelector")},
+				{"selector", ruleSelector},
 			}},
 			// SelectorRules is a policy whose rules are only selectors.
 			{sdk.Let("SelectorRules"), sdk.All(sdk.PolicySchema, sdk.Obj{
@@ -56,7 +59,7 @@ func TakeOver() ([]byte, error) {
 				}},
 			})},
 		},
-		With:        []any{sdk.Raw("SelectorRules")},
+		With:        []any{selectorRules},
 		Description: "Configure the resources to be able to take over when it belongs to no application.",
 		Params: sdk.Decl(sdk.Obj{
 			{"rules", sdk.RawParam(`{

@@ -1,11 +1,13 @@
 """vela-config, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
 from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, each, eq,
-                                     ne, not_, optional, or_, param_refs, raw_param, sensitive, string_type)
+                                     hidden, ne, not_, optional, or_, param_refs, raw_param, sensitive, string_type)
 from vela_definitions.roles import define_source
 
 p = param_refs()
 ctx = context()
+cfg = hidden("cfg")
+consumerNamespace = hidden("consumerNamespace")
 
 print(define_source(
 	"vela-config",
@@ -44,8 +46,8 @@ print(define_source(
 	run={
 		# Which configs a source may read depends on the namespace of the Application it resolves
 		# for, so the resolved value is cached per namespace rather than shared across them.
-		"_consumerNamespace": ctx.appNamespace,
-		"_cfg": all_of(cue("velaconfig.#Read"), {
+		consumerNamespace: ctx.appNamespace,
+		cfg: all_of(cue("velaconfig.#Read"), {
 			"$params": {
 				"name": p.name,
 				If(p.namespace.is_set()): {
@@ -54,10 +56,10 @@ print(define_source(
 			},
 		}),
 		"output": {
-			"properties": cue("_cfg.$returns.properties"),
-			"template": cue("_cfg.$returns.template"),
-			"output": cue("_cfg.$returns.output"),
-			"outputs": cue("_cfg.$returns.outputs"),
+			"properties": cfg["$returns"].properties,
+			"template": cfg["$returns"].template,
+			"output": cfg["$returns"].output,
+			"outputs": cfg["$returns"].outputs,
 		},
 	},
 ))

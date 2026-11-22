@@ -4,6 +4,8 @@ package ported
 import io.kubevela.definitions.*
 import io.kubevela.definitions.providers.*
 
+private val deliveryStep = local("DeliveryStep")
+
 /** deploy publishes deploy. */
 fun deploy(): String = defineWorkflowStep(
 	name = "deploy",
@@ -15,7 +17,7 @@ fun deploy(): String = defineWorkflowStep(
 			"scope" to "Application",
 		)),
 	),
-	with = listOf(cue("DeliveryStep")),
+	with = listOf(deliveryStep),
 	description = "A powerful and unified deploy step for components multi-cluster delivery with policies.",
 	params = decl(obj(
 		"auto" to t.bool().describe("If set to false, the workflow will suspend automatically before this step, default to be true.").default(true),

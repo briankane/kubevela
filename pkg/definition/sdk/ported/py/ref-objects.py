@@ -1,11 +1,13 @@
 """ref-objects, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
 from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, component_schema, context,
-                                     cue, decl, each, eq, local, ne, not_, or_, or_else, param_refs, raw_param)
+                                     cue, decl, def_, each, eq, local, ne, not_, or_, or_else, param_refs, raw_param)
 from vela_definitions.roles import define_component
 
 p = param_refs()
 ctx = context()
+k8sObject = def_("K8sObject")
+objects = local("Objects")
 out = local("out")
 
 print(define_component(
@@ -33,7 +35,7 @@ print(define_component(
 	}
 }'''),
 		}),
-		"#K8sObject": cue(r'''{
+		k8sObject: cue(r'''{
 	// +usage=The resource type for the Kubernetes objects
 	resource?: string
 	// +usage=The group name for the Kubernetes objects
@@ -49,7 +51,7 @@ print(define_component(
 	...
 }'''),
 	},
-	with_=[cue("Objects")],
+	with_=[objects],
 	description="Ref-objects allow users to specify ref objects to use. Notice that this component type have special handle logic.",
 	labels={
 		"ui-hidden": "true",

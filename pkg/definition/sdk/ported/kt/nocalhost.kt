@@ -3,6 +3,7 @@ package ported
 
 import io.kubevela.definitions.*
 
+private val devImages = def("DevImages")
 private val servicePort = local("servicePort")
 
 /** nocalhost publishes nocalhost. */
@@ -11,7 +12,7 @@ fun nocalhost(): String = defineTrait(
 	imports = listOf("encoding/json"),
 	helpers = obj(
 		// The dev image for each language nocalhost ships one for.
-		"#DevImages" to obj(
+		devImages to obj(
 			"go" to "nocalhost-docker.pkg.coding.net/nocalhost/dev-images/golang:latest",
 			"java" to "nocalhost-docker.pkg.coding.net/nocalhost/dev-images/java:latest",
 			"python" to "nocalhost-docker.pkg.coding.net/nocalhost/dev-images/python:latest",

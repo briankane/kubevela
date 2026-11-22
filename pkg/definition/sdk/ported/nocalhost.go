@@ -24,13 +24,14 @@ import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 func Nocalhost() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
+	devImages := sdk.Definition("DevImages")
 	servicePort := sdk.Local("servicePort")
 	return sdk.TraitDefinition{
 		Name:    "nocalhost",
 		Imports: []string{"encoding/json"},
 		Helpers: sdk.Obj{
 			// The dev image for each language nocalhost ships one for.
-			{"#DevImages", sdk.Obj{
+			{devImages, sdk.Obj{
 				{"go", "nocalhost-docker.pkg.coding.net/nocalhost/dev-images/golang:latest"},
 				{"java", "nocalhost-docker.pkg.coding.net/nocalhost/dev-images/java:latest"},
 				{"python", "nocalhost-docker.pkg.coding.net/nocalhost/dev-images/python:latest"},

@@ -147,7 +147,7 @@ func emitKt(d *sdkDef, fn string) (string, error) {
 	b.WriteString(")\n")
 	// A port's variables are private to its file, as each is its own.
 	code, decls := declareLocals(b.String(), l.locs, l.taken(ktKeywords, l.kinds, map[string]bool{"obj": true, "arr": true, "v": true, strings.Trim(fn, "`"): true}),
-		func(id, n string) string { return "private val " + id + " = local(" + ktString(n) + ")\n" })
+		func(id, kind, n string) string { return "private val " + id + " = " + kind + "(" + ktString(n) + ")\n" })
 	if decls != "" {
 		code = decls + "\n" + code
 	}

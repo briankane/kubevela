@@ -24,7 +24,12 @@ import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 func InitContainer() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
-	PodTrait := sdk.Local("PodTrait")
+	configMapKeyRef := sdk.Definition("ConfigMapKeyRef")
+	secretKeyRef := sdk.Definition("SecretKeyRef")
+	container := sdk.Definition("container")
+	kind := sdk.Definition("kind")
+	addsContainer := sdk.Local("AddsContainer")
+	podTrait := sdk.Local("PodTrait")
 	mount := sdk.Local("mount")
 	return sdk.TraitDefinition{
 		Name:    "init-container",
@@ -41,13 +46,13 @@ func InitContainer() ([]byte, error) {
 					"jobs.batch",
 				})},
 			})},
-			{"#SecretKeyRef", sdk.Obj{
+			{secretKeyRef, sdk.Obj{
 				{sdk.Doc("name"), sdk.Usage("The name of the secret in the pod's namespace to select from")},
 				{"name", sdk.StringType},
 				{sdk.Doc("key"), sdk.Usage("The key of the secret to select from. Must be a valid secret key")},
 				{"key", sdk.StringType},
 			}},
-			{"#ConfigMapKeyRef", sdk.Obj{
+			{configMapKeyRef, sdk.Obj{
 				{sdk.Doc("name"), sdk.Usage("The name of the config map in the pod's namespace to select from")},
 				{"name", sdk.StringType},
 				{sdk.Doc("key"), sdk.Usage("The key of the config map to select from. Must be a valid secret key")},
@@ -62,14 +67,14 @@ func InitContainer() ([]byte, error) {
 				{sdk.Doc(sdk.Optional("valueFrom")), sdk.Usage("Specifies a source the value of this var should come from")},
 				{sdk.Optional("valueFrom"), sdk.Obj{
 					{sdk.Doc(sdk.Optional("secretKeyRef")), sdk.Usage("Selects a key of a secret in the pod's namespace")},
-					{sdk.Optional("secretKeyRef"), sdk.Raw("#SecretKeyRef")},
+					{sdk.Optional("secretKeyRef"), secretKeyRef},
 					{sdk.Doc(sdk.Optional("configMapKeyRef")), sdk.Usage("Selects a key of a config map in the pod's namespace")},
-					{sdk.Optional("configMapKeyRef"), sdk.Raw("#ConfigMapKeyRef")},
+					{sdk.Optional("configMapKeyRef"), configMapKeyRef},
 				}},
 			}},
 			// A trait adding a container of its own to the pod, called a #kind container.
-			{sdk.Let("AddsContainer"), sdk.All(PodTrait, sdk.Obj{
-				{"#kind", sdk.StringType},
+			{sdk.Let("AddsContainer"), sdk.All(podTrait, sdk.Obj{
+				{kind, sdk.StringType},
 				{"params", sdk.Obj{
 					{"name", sdk.Obj{
 						{"type", sdk.StringType},
@@ -92,7 +97,7 @@ func InitContainer() ([]byte, error) {
 					}},
 				}},
 				// #container is the fields of the added container the parameters above set.
-				{"#container", sdk.Obj{
+				{container, sdk.Obj{
 					{"name", sdk.P("name")},
 					{"image", sdk.P("image")},
 					{sdk.If(sdk.P("cmd").IsSet()), sdk.Obj{
@@ -107,13 +112,13 @@ func InitContainer() ([]byte, error) {
 				}},
 			})},
 		},
-		With: []any{sdk.Raw("AddsContainer")},
+		With: []any{addsContainer},
 		More: sdk.Obj{
-			{"#kind", "init"},
+			{kind, "init"},
 			// The patcher matches entries on a concrete name and does not resolve
 			// defaults, so mountName is interpolated wherever it is a patch key.
 			{sdk.Let("mount"), sdk.Raw("\"\\(params.mountName.value)\"")},
-			{"#container", sdk.Obj{
+			{container, sdk.Obj{
 				{"imagePullPolicy", sdk.P("imagePullPolicy")},
 				{sdk.Doc("volumeMounts"), sdk.PatchKey("name")},
 				{"volumeMounts", sdk.Raw("list.Concat([[{name: mount, mountPath: params.initMountPath.value}], params.extraVolumeMounts.value])")},
@@ -160,7 +165,7 @@ func InitContainer() ([]byte, error) {
 						}},
 						{sdk.Doc("initContainers"), sdk.PatchKey("name")},
 						{"initContainers", sdk.Arr{
-							sdk.Raw("#container"),
+							container,
 						}},
 						{sdk.Doc("volumes"), sdk.PatchKey("name")},
 						{"volumes", sdk.Arr{

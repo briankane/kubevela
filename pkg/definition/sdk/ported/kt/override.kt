@@ -3,11 +3,13 @@ package ported
 
 import io.kubevela.definitions.*
 
+private val patchParams = def("PatchParams")
+
 /** override publishes override. */
 fun override(): String = definePolicy(
 	name = "override",
 	helpers = obj(
-		"#PatchParams" to obj(
+		patchParams to obj(
 			Doc(optional("name")) to usage("Specify the name of the patch component, if empty, all components will be merged"),
 			optional("name") to stringType,
 			Doc(optional("type")) to usage("Specify the type of the patch component."),

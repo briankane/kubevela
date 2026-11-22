@@ -3,6 +3,17 @@ use vela_definitions::*;
 
 /// cron_task publishes cron-task.
 pub fn cron_task() -> String {
+	let env = def("Env");
+	let httpGet = def("HTTPGet");
+	let healthProbe = def("HealthProbe");
+	let hostAliases = def("HostAliases");
+	let items = def("Items");
+	let legacyVolumes = def("LegacyVolumes");
+	let podParams = def("PodParams");
+	let probeBase = def("ProbeBase");
+	let volumeMounts = def("VolumeMounts");
+	let pod = hidden("Pod");
+	let pod_ = hidden("pod");
 	let legacy = local("legacy");
 	let mounts = local("mounts");
 	let podVolumes = local("podVolumes");
@@ -12,8 +23,8 @@ pub fn cron_task() -> String {
 		imports: vec!["vela/k8s"],
 		helpers: Some(obj! {
 			// _Pod is a workload whose resource carries _pod, the pod template.
-			"_Pod" => all!(component_schema(), obj! {
-				"params" => cue("#PodParams"),
+			pod => all!(component_schema(), obj! {
+				"params" => podParams.clone(),
 				Let("vm") => p("volumeMounts"),
 				Let("mounts") => arr![
 					each(Clause("for kind in [\"pvc\", \"configMap\", \"secret\", \"emptyDir\", \"hostPath\"] if vm != _|_ if vm[kind] != _|_ for v in vm[kind]"), obj! {
@@ -75,7 +86,7 @@ pub fn cron_task() -> String {
 	for i, vi in volumesList if len([for j, vj in volumesList if j < i && vj.name == vi.name {vj}]) == 0 {vi},
 ]"#),
 				Let("legacy") => and(p("volumes").is_set(), not(p("volumeMounts").is_set())),
-				"_pod" => obj! {
+				pod_ => obj! {
 					"metadata" => obj! {
 						"labels" => cue(r#"{
 	if params.labels.value != _|_ {
@@ -189,7 +200,7 @@ pub fn cron_task() -> String {
 					},
 				},
 			}),
-			"#ProbeBase" => obj! {
+			probeBase => obj! {
 				Doc(optional("exec")) => usage("Instructions for assessing container health by executing a command. Either this attribute or the httpGet attribute or the tcpSocket attribute MUST be specified. This attribute is mutually exclusive with both the httpGet attribute and the tcpSocket attribute."),
 				optional("exec") => obj! {
 					Doc("command") => usage("A command to be executed inside the container to assess its health. Each space delimited token of the command is a separate array element. Commands exiting 0 are considered to be successful probes, whilst all other exit codes are considered failures."),
@@ -211,7 +222,7 @@ pub fn cron_task() -> String {
 				Doc("failureThreshold") => usage("Number of consecutive failures required to determine the container is not alive (liveness probe) or not ready (readiness probe)."),
 				"failureThreshold" => int_type().default(3),
 			},
-			"#HTTPGet" => obj! {
+			httpGet => obj! {
 				Doc("path") => usage("The endpoint, relative to the port, to which the HTTP GET request should be directed."),
 				"path" => string_type(),
 				Doc("port") => usage("The TCP socket within the container to which the HTTP GET request should be directed."),
@@ -222,13 +233,13 @@ pub fn cron_task() -> String {
 }]"#),
 			},
 			// #HealthProbe is the probe of a job's container.
-			"#HealthProbe" => cue(r#"{
+			healthProbe => cue(r#"{
 	#ProbeBase
 
 	// +usage=Instructions for assessing container health by executing an HTTP GET request. Either this attribute or the exec attribute or the tcpSocket attribute MUST be specified. This attribute is mutually exclusive with both the exec attribute and the tcpSocket attribute.
 	httpGet?: #HTTPGet
 }"#),
-			"#Env" => cue(r#"[...{
+			env => cue(r#"[...{
 	// +usage=Environment variable name
 	name: string
 	// +usage=The value of the environment variable
@@ -251,12 +262,12 @@ pub fn cron_task() -> String {
 		}
 	}
 }]"#),
-			"#Items" => cue(r#"[...{
+			items => cue(r#"[...{
 	key:  string
 	path: string
 	mode: *511 | int
 }]"#),
-			"#VolumeMounts" => obj! {
+			volumeMounts => obj! {
 				Doc(optional("pvc")) => usage("Mount PVC type volume"),
 				optional("pvc") => cue(r#"[...{
 	name:      string
@@ -298,7 +309,7 @@ pub fn cron_task() -> String {
 	path:      string
 }]"#),
 			},
-			"#LegacyVolumes" => cue(r#"[...{
+			legacyVolumes => cue(r#"[...{
 	name:      string
 	mountPath: string
 	// +usage=Specify volume type, options: "pvc","configMap","secret","emptyDir", default to emptyDir
@@ -320,13 +331,13 @@ pub fn cron_task() -> String {
 		medium: *"" | "Memory"
 	}
 }]"#),
-			"#HostAliases" => cue(r#"[...{
+			hostAliases => cue(r#"[...{
 	ip: string
 	hostnames: [...string]
 }]"#),
 			// #PodParams are the parameters every workload component shares; the probe and
 			// volumeMounts types differ, so each mixin sets them.
-			"#PodParams" => all!(params_schema(), obj! {
+			podParams => all!(params_schema(), obj! {
 				"labels" => obj! {
 					"type" => cue(r#"{
 	[string]: string
@@ -358,7 +369,7 @@ pub fn cron_task() -> String {
 					"description" => "Commands to run in the container",
 				},
 				"env" => obj! {
-					"type" => cue("#Env"),
+					"type" => env.clone(),
 					"description" => "Define arguments by using environment variables",
 				},
 				"cpu" => obj! {
@@ -370,7 +381,7 @@ pub fn cron_task() -> String {
 					"description" => "Specifies the attributes of the memory resource required for the container.",
 				},
 				"volumes" => obj! {
-					"type" => cue("#LegacyVolumes"),
+					"type" => legacyVolumes.clone(),
 					"description" => "Deprecated field, use volumeMounts instead.",
 				},
 				"livenessProbe" => obj! {
@@ -381,9 +392,9 @@ pub fn cron_task() -> String {
 				},
 			}),
 		}.into_value()),
-		with: vec![cue("_Pod").into_value()],
+		with: vec![pod.clone().into_value()],
 		more: obj! {
-			"_pod" => obj! {
+			pod_ => obj! {
 				"spec" => obj! {
 					"restartPolicy" => p("restart"),
 					If(p("hostAliases").is_set()) => obj! {
@@ -417,7 +428,7 @@ pub fn cron_task() -> String {
 						"startingDeadlineSeconds" => p("startingDeadlineSeconds"),
 					},
 					"jobTemplate" => obj! {
-						"metadata" => cue("_pod.metadata"),
+						"metadata" => pod_.get("metadata"),
 						"spec" => obj! {
 							"parallelism" => p("count"),
 							"completions" => p("count"),
@@ -428,7 +439,7 @@ pub fn cron_task() -> String {
 								"activeDeadlineSeconds" => p("activeDeadlineSeconds"),
 							},
 							"backoffLimit" => p("backoffLimit"),
-							"template" => cue("_pod"),
+							"template" => pod_.clone(),
 						},
 					},
 				},

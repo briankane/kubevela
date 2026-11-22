@@ -4,6 +4,9 @@ package ported
 import io.kubevela.definitions.*
 import io.kubevela.definitions.providers.*
 
+private val configNamespace = def("ConfigNamespace")
+private val configStep = local("ConfigStep")
+
 /** listConfig publishes list-config. */
 fun listConfig(): String = defineWorkflowStep(
 	name = "list-config",
@@ -11,7 +14,7 @@ fun listConfig(): String = defineWorkflowStep(
 	helpers = obj(
 		// A default read from the context is not concrete when the schema is
 		// published, so required keeps the parameter listed as required there.
-		"#ConfigNamespace" to all(parameterSchema, obj(
+		configNamespace to all(parameterSchema, obj(
 			"type" to stringType,
 			"default" to ctx["namespace"],
 			"required" to true,
@@ -21,7 +24,7 @@ fun listConfig(): String = defineWorkflowStep(
 			"category" to "Config Management",
 		)),
 	),
-	with = listOf(cue("ConfigStep")),
+	with = listOf(configStep),
 	description = "List the configs of a template, Config-backed and legacy, each once",
 	params = decl(obj(
 		"template" to t.string().describe("Specify the template of the config."),

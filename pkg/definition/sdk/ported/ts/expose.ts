@@ -1,10 +1,11 @@
 // expose, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, labelAppComponent, Let, local, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, hidden, If, labelAppComponent, Let, local, ne, not, or, paramRefs, rawParam, stringType, t } from "../../ts/typed";
 import { defineTrait } from "../../ts/roles";
 import { service } from "../../ts/kinds";
 
 const p = paramRefs();
 const ctx = context();
+const name = hidden("name");
 const ip = local("ip");
 const p_ = local("p");
 const svc = local("svc");
@@ -74,8 +75,8 @@ console.log(defineTrait({
 									name: v.name,
 								},
 								[If(not(v.name.isSet()))]: {
-									_name: cue("\"port-\" + strconv.FormatInt(v.port, 10)"),
-									name: cue("*_name | string"),
+									[name]: cue("\"port-\" + strconv.FormatInt(v.port, 10)"),
+									name: stringType.default(name),
 									[If(ne(v.protocol, "TCP"))]: {
 										name: cue("_name + \"-\" + strings.ToLower(v.protocol)"),
 									},

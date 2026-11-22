@@ -24,10 +24,11 @@ import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 func Override() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
+	patchParams := sdk.Definition("PatchParams")
 	return sdk.PolicyDefinition{
 		Name: "override",
 		Helpers: sdk.Obj{
-			{"#PatchParams", sdk.Obj{
+			{patchParams, sdk.Obj{
 				{sdk.Doc(sdk.Optional("name")), sdk.Usage("Specify the name of the patch component, if empty, all components will be merged")},
 				{sdk.Optional("name"), sdk.StringType},
 				{sdk.Doc(sdk.Optional("type")), sdk.Usage("Specify the type of the patch component.")},

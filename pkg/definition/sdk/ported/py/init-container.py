@@ -1,13 +1,18 @@
 """init-container, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
-from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, each, eq,
-                                     list_type, local, ne, not_, optional, or_, param_refs, patch_key, raw_param,
-                                     string_type, trait_schema, usage)
+from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, def_,
+                                     each, eq, list_type, local, ne, not_, optional, or_, param_refs, patch_key,
+                                     raw_param, string_type, trait_schema, usage)
 from vela_definitions.roles import define_trait
 
 p = param_refs()
 ctx = context()
-PodTrait = local("PodTrait")
+configMapKeyRef = def_("ConfigMapKeyRef")
+secretKeyRef = def_("SecretKeyRef")
+container = def_("container")
+kind = def_("kind")
+addsContainer = local("AddsContainer")
+podTrait = local("PodTrait")
 mount = local("mount")
 
 print(define_trait(
@@ -25,13 +30,13 @@ print(define_trait(
 				"jobs.batch",
 			]),
 		}),
-		"#SecretKeyRef": {
+		secretKeyRef: {
 			Doc("name"): usage("The name of the secret in the pod's namespace to select from"),
 			"name": string_type,
 			Doc("key"): usage("The key of the secret to select from. Must be a valid secret key"),
 			"key": string_type,
 		},
-		"#ConfigMapKeyRef": {
+		configMapKeyRef: {
 			Doc("name"): usage("The name of the config map in the pod's namespace to select from"),
 			"name": string_type,
 			Doc("key"): usage("The key of the config map to select from. Must be a valid secret key"),
@@ -46,14 +51,14 @@ print(define_trait(
 			Doc(optional("valueFrom")): usage("Specifies a source the value of this var should come from"),
 			optional("valueFrom"): {
 				Doc(optional("secretKeyRef")): usage("Selects a key of a secret in the pod's namespace"),
-				optional("secretKeyRef"): cue("#SecretKeyRef"),
+				optional("secretKeyRef"): secretKeyRef,
 				Doc(optional("configMapKeyRef")): usage("Selects a key of a config map in the pod's namespace"),
-				optional("configMapKeyRef"): cue("#ConfigMapKeyRef"),
+				optional("configMapKeyRef"): configMapKeyRef,
 			},
 		},
 		# A trait adding a container of its own to the pod, called a #kind container.
-		Let("AddsContainer"): all_of(PodTrait, {
-			"#kind": string_type,
+		Let("AddsContainer"): all_of(podTrait, {
+			kind: string_type,
 			"params": {
 				"name": {
 					"type": string_type,
@@ -76,7 +81,7 @@ print(define_trait(
 				},
 			},
 			# #container is the fields of the added container the parameters above set.
-			"#container": {
+			container: {
 				"name": p.name,
 				"image": p.image,
 				If(p.cmd.is_set()): {
@@ -91,13 +96,13 @@ print(define_trait(
 			},
 		}),
 	},
-	with_=[cue("AddsContainer")],
+	with_=[addsContainer],
 	more={
-		"#kind": "init",
+		kind: "init",
 		# The patcher matches entries on a concrete name and does not resolve
 		# defaults, so mountName is interpolated wherever it is a patch key.
 		Let("mount"): cue("\"\\(params.mountName.value)\""),
-		"#container": {
+		container: {
 			"imagePullPolicy": p.imagePullPolicy,
 			Doc("volumeMounts"): patch_key("name"),
 			"volumeMounts": cue("list.Concat([[{name: mount, mountPath: params.initMountPath.value}], params.extraVolumeMounts.value])"),
@@ -144,7 +149,7 @@ print(define_trait(
 					],
 					Doc("initContainers"): patch_key("name"),
 					"initContainers": [
-						cue("#container"),
+						container,
 					],
 					Doc("volumes"): patch_key("name"),
 					"volumes": [

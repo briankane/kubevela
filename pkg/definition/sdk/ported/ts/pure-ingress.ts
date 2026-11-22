@@ -1,9 +1,16 @@
 // pure-ingress, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, intType, Let, local, ne, not, or, parameterSchema, paramRefs, rawParam, stringType, t } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, def, Doc, each, eq, For, If, intType, Let, local, ne, not, or, parameterSchema, paramRefs, rawParam, stringType, t } from "../../ts/typed";
 import { defineTrait } from "../../ts/roles";
 
 const p = paramRefs();
 const ctx = context();
+const backend = def("Backend");
+const domain = def("Domain");
+const http = def("HTTP");
+const ingressAPIVersion = def("IngressAPIVersion");
+const legacy = def("Legacy");
+const port = def("port");
+const service = def("service");
 const k = local("k");
 const v = local("v");
 
@@ -11,30 +18,30 @@ console.log(defineTrait({
 	name: "pure-ingress",
 	helpers: {
 		// Clusters before 1.19 serve only the beta Ingress API.
-		"#Legacy": cue("context.clusterVersion.minor \u003c 19"),
-		"#IngressAPIVersion": cue("[if #Legacy {\"networking.k8s.io/v1beta1\"}, \"networking.k8s.io/v1\"][0]"),
+		[legacy]: cue("context.clusterVersion.minor \u003c 19"),
+		[ingressAPIVersion]: cue("[if #Legacy {\"networking.k8s.io/v1beta1\"}, \"networking.k8s.io/v1\"][0]"),
 		// The backend an Ingress path routes to, in the shape its API version takes.
-		"#Backend": {
-			"#service": stringType,
-			"#port": intType,
-			[If(cue("#Legacy"))]: {
-				serviceName: cue("#service"),
-				servicePort: cue("#port"),
+		[backend]: {
+			[service]: stringType,
+			[port]: intType,
+			[If(legacy)]: {
+				serviceName: service,
+				servicePort: port,
 			},
-			[If(not(cue("#Legacy")))]: {
+			[If(not(legacy))]: {
 				service: {
-					name: cue("#service"),
+					name: service,
 					port: {
-						number: cue("#port"),
+						number: port,
 					},
 				},
 			},
 		},
-		"#Domain": all(parameterSchema, {
+		[domain]: all(parameterSchema, {
 			type: stringType,
 			description: "Specify the domain you want to expose",
 		}),
-		"#HTTP": all(parameterSchema, {
+		[http]: all(parameterSchema, {
 			type: cue(String.raw`{
 	[string]: int
 }`),
@@ -60,7 +67,7 @@ console.log(defineTrait({
 	outputs: {
 		ingress: {
 			resource: {
-				apiVersion: cue("#IngressAPIVersion"),
+				apiVersion: ingressAPIVersion,
 				kind: "Ingress",
 				metadata: {
 					name: ctx.name,
@@ -73,12 +80,12 @@ console.log(defineTrait({
 								paths: [
 									each(For("k, v", p.http), {
 										path: k,
-										[If(not(cue("#Legacy")))]: {
+										[If(not(legacy))]: {
 											pathType: "ImplementationSpecific",
 										},
-										backend: all(cue("#Backend"), {
-											"#service": ctx.name,
-											"#port": v,
+										backend: all(backend, {
+											[service]: ctx.name,
+											[port]: v,
 										}),
 									}),
 								],

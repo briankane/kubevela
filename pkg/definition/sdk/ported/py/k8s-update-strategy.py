@@ -1,12 +1,14 @@
 """k8s-update-strategy, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
-from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, each, eq,
-                                     int_type, local, ne, not_, or_, param_refs, patch_strategy, raw_param, string_type)
+from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, def_,
+                                     each, eq, int_type, local, ne, not_, or_, param_refs, patch_strategy, raw_param,
+                                     string_type)
 from vela_definitions.roles import define_trait
 
 p = param_refs()
 ctx = context()
-rolling = local("rolling")
+rolling = def_("Rolling")
+rolling_ = local("rolling")
 s = local("s")
 target = local("target")
 
@@ -14,7 +16,7 @@ print(define_trait(
 	"k8s-update-strategy",
 	helpers={
 		# The rolling update bounds, each defaulted when left out.
-		"#Rolling": {
+		rolling: {
 			"maxSurge": string_type.default("25%"),
 			"maxUnavailable": string_type.default("25%"),
 			"partition": int_type.default(0),
@@ -23,7 +25,7 @@ print(define_trait(
 	more={
 		Let("s"): p.strategy,
 		Let("target"): p.targetKind,
-		Let("rolling"): cue("#Rolling \u0026 {if s.rollingStrategy != _|_ {s.rollingStrategy}}"),
+		Let("rolling"): all_of(rolling, cue("{if s.rollingStrategy != _|_ {s.rollingStrategy}}")),
 	},
 	description="Set k8s update strategy for Deployment/DaemonSet/StatefulSet",
 	alias="",
@@ -53,8 +55,8 @@ print(define_trait(
 					"type": s.type,
 					If(eq(s.type, "RollingUpdate")): {
 						"rollingUpdate": {
-							"maxSurge": rolling.maxSurge,
-							"maxUnavailable": rolling.maxUnavailable,
+							"maxSurge": rolling_.maxSurge,
+							"maxUnavailable": rolling_.maxUnavailable,
 						},
 					},
 				},
@@ -65,7 +67,7 @@ print(define_trait(
 					"type": s.type,
 					If(eq(s.type, "RollingUpdate")): {
 						"rollingUpdate": {
-							"partition": rolling.partition,
+							"partition": rolling_.partition,
 						},
 					},
 				},
@@ -76,8 +78,8 @@ print(define_trait(
 					"type": s.type,
 					If(eq(s.type, "RollingUpdate")): {
 						"rollingUpdate": {
-							"maxSurge": rolling.maxSurge,
-							"maxUnavailable": rolling.maxUnavailable,
+							"maxSurge": rolling_.maxSurge,
+							"maxUnavailable": rolling_.maxUnavailable,
 						},
 					},
 				},

@@ -24,11 +24,16 @@ import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 func Cpuscaler() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
+	scaleParams := sdk.Definition("ScaleParams")
+	scaleSpec := sdk.Definition("ScaleSpec")
+	params := sdk.Definition("params")
+	autoscaler := sdk.Local("Autoscaler")
+	params_ := sdk.Local("params")
 	return sdk.TraitDefinition{
 		Name: "cpuscaler",
 		Helpers: sdk.Obj{
 			// The replica bounds and scale target every HorizontalPodAutoscaler trait takes.
-			{"#ScaleParams", sdk.All(sdk.ParamsSchema, sdk.Obj{
+			{scaleParams, sdk.All(sdk.ParamsSchema, sdk.Obj{
 				{"min", sdk.Obj{
 					{"type", sdk.IntType},
 					{"default", 1},
@@ -51,7 +56,7 @@ func Cpuscaler() ([]byte, error) {
 				}},
 			})},
 			// The spec fields of a HorizontalPodAutoscaler set from #ScaleParams.
-			{"#ScaleSpec", sdk.Raw(`{
+			{scaleSpec, sdk.Raw(`{
 	#params: _
 	scaleTargetRef: {
 		apiVersion: #params.targetAPIVersion.value
@@ -67,10 +72,10 @@ func Cpuscaler() ([]byte, error) {
 					"deployments.apps",
 					"statefulsets.apps",
 				}},
-				{"params", sdk.Raw("#ScaleParams")},
+				{"params", scaleParams},
 			})},
 		},
-		With:        []any{sdk.Raw("Autoscaler")},
+		With:        []any{autoscaler},
 		Description: "Automatically scale the component based on CPU usage.",
 		Params: sdk.Decl(sdk.Obj{
 			{"cpuUtil", sdk.Int().Describe("Specify the average CPU utilization, for example, 50 means the CPU usage is 50%").Default(50)},
@@ -83,8 +88,8 @@ func Cpuscaler() ([]byte, error) {
 					{"metadata", sdk.Obj{
 						{"name", ctx.Get("name")},
 					}},
-					{"spec", sdk.All(sdk.All(sdk.Raw("#ScaleSpec"), sdk.Obj{
-						{"#params", sdk.Raw("params")},
+					{"spec", sdk.All(sdk.All(scaleSpec, sdk.Obj{
+						{params, params_},
 					}), sdk.Obj{
 						{"targetCPUUtilizationPercentage", sdk.P("cpuUtil")},
 					})},

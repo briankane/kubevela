@@ -24,6 +24,17 @@ import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 func CronTask() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
+	env := sdk.Definition("Env")
+	httpGet := sdk.Definition("HTTPGet")
+	healthProbe := sdk.Definition("HealthProbe")
+	hostAliases := sdk.Definition("HostAliases")
+	items := sdk.Definition("Items")
+	legacyVolumes := sdk.Definition("LegacyVolumes")
+	podParams := sdk.Definition("PodParams")
+	probeBase := sdk.Definition("ProbeBase")
+	volumeMounts := sdk.Definition("VolumeMounts")
+	pod := sdk.Hidden("Pod")
+	pod_ := sdk.Hidden("pod")
 	legacy := sdk.Local("legacy")
 	mounts := sdk.Local("mounts")
 	podVolumes := sdk.Local("podVolumes")
@@ -33,8 +44,8 @@ func CronTask() ([]byte, error) {
 		Imports: []string{"vela/k8s"},
 		Helpers: sdk.Obj{
 			// _Pod is a workload whose resource carries _pod, the pod template.
-			{"_Pod", sdk.All(sdk.ComponentSchema, sdk.Obj{
-				{"params", sdk.Raw("#PodParams")},
+			{pod, sdk.All(sdk.ComponentSchema, sdk.Obj{
+				{"params", podParams},
 				{sdk.Let("vm"), sdk.P("volumeMounts")},
 				{sdk.Let("mounts"), sdk.Arr{
 					sdk.Each(sdk.Clause("for kind in [\"pvc\", \"configMap\", \"secret\", \"emptyDir\", \"hostPath\"] if vm != _|_ if vm[kind] != _|_ for v in vm[kind]"), sdk.Obj{
@@ -96,7 +107,7 @@ func CronTask() ([]byte, error) {
 	for i, vi in volumesList if len([for j, vj in volumesList if j < i && vj.name == vi.name {vj}]) == 0 {vi},
 ]`)},
 				{sdk.Let("legacy"), sdk.And(sdk.P("volumes").IsSet(), sdk.Not(sdk.P("volumeMounts").IsSet()))},
-				{"_pod", sdk.Obj{
+				{pod_, sdk.Obj{
 					{"metadata", sdk.Obj{
 						{"labels", sdk.Raw(`{
 	if params.labels.value != _|_ {
@@ -210,7 +221,7 @@ func CronTask() ([]byte, error) {
 					}},
 				}},
 			})},
-			{"#ProbeBase", sdk.Obj{
+			{probeBase, sdk.Obj{
 				{sdk.Doc(sdk.Optional("exec")), sdk.Usage("Instructions for assessing container health by executing a command. Either this attribute or the httpGet attribute or the tcpSocket attribute MUST be specified. This attribute is mutually exclusive with both the httpGet attribute and the tcpSocket attribute.")},
 				{sdk.Optional("exec"), sdk.Obj{
 					{sdk.Doc("command"), sdk.Usage("A command to be executed inside the container to assess its health. Each space delimited token of the command is a separate array element. Commands exiting 0 are considered to be successful probes, whilst all other exit codes are considered failures.")},
@@ -232,7 +243,7 @@ func CronTask() ([]byte, error) {
 				{sdk.Doc("failureThreshold"), sdk.Usage("Number of consecutive failures required to determine the container is not alive (liveness probe) or not ready (readiness probe).")},
 				{"failureThreshold", sdk.IntType.Default(3)},
 			}},
-			{"#HTTPGet", sdk.Obj{
+			{httpGet, sdk.Obj{
 				{sdk.Doc("path"), sdk.Usage("The endpoint, relative to the port, to which the HTTP GET request should be directed.")},
 				{"path", sdk.StringType},
 				{sdk.Doc("port"), sdk.Usage("The TCP socket within the container to which the HTTP GET request should be directed.")},
@@ -243,13 +254,13 @@ func CronTask() ([]byte, error) {
 }]`)},
 			}},
 			// #HealthProbe is the probe of a job's container.
-			{"#HealthProbe", sdk.Raw(`{
+			{healthProbe, sdk.Raw(`{
 	#ProbeBase
 
 	// +usage=Instructions for assessing container health by executing an HTTP GET request. Either this attribute or the exec attribute or the tcpSocket attribute MUST be specified. This attribute is mutually exclusive with both the exec attribute and the tcpSocket attribute.
 	httpGet?: #HTTPGet
 }`)},
-			{"#Env", sdk.Raw(`[...{
+			{env, sdk.Raw(`[...{
 	// +usage=Environment variable name
 	name: string
 	// +usage=The value of the environment variable
@@ -272,12 +283,12 @@ func CronTask() ([]byte, error) {
 		}
 	}
 }]`)},
-			{"#Items", sdk.Raw(`[...{
+			{items, sdk.Raw(`[...{
 	key:  string
 	path: string
 	mode: *511 | int
 }]`)},
-			{"#VolumeMounts", sdk.Obj{
+			{volumeMounts, sdk.Obj{
 				{sdk.Doc(sdk.Optional("pvc")), sdk.Usage("Mount PVC type volume")},
 				{sdk.Optional("pvc"), sdk.Raw(`[...{
 	name:      string
@@ -319,7 +330,7 @@ func CronTask() ([]byte, error) {
 	path:      string
 }]`)},
 			}},
-			{"#LegacyVolumes", sdk.Raw(`[...{
+			{legacyVolumes, sdk.Raw(`[...{
 	name:      string
 	mountPath: string
 	// +usage=Specify volume type, options: "pvc","configMap","secret","emptyDir", default to emptyDir
@@ -341,13 +352,13 @@ func CronTask() ([]byte, error) {
 		medium: *"" | "Memory"
 	}
 }]`)},
-			{"#HostAliases", sdk.Raw(`[...{
+			{hostAliases, sdk.Raw(`[...{
 	ip: string
 	hostnames: [...string]
 }]`)},
 			// #PodParams are the parameters every workload component shares; the probe and
 			// volumeMounts types differ, so each mixin sets them.
-			{"#PodParams", sdk.All(sdk.ParamsSchema, sdk.Obj{
+			{podParams, sdk.All(sdk.ParamsSchema, sdk.Obj{
 				{"labels", sdk.Obj{
 					{"type", sdk.Raw(`{
 	[string]: string
@@ -379,7 +390,7 @@ func CronTask() ([]byte, error) {
 					{"description", "Commands to run in the container"},
 				}},
 				{"env", sdk.Obj{
-					{"type", sdk.Raw("#Env")},
+					{"type", env},
 					{"description", "Define arguments by using environment variables"},
 				}},
 				{"cpu", sdk.Obj{
@@ -391,7 +402,7 @@ func CronTask() ([]byte, error) {
 					{"description", "Specifies the attributes of the memory resource required for the container."},
 				}},
 				{"volumes", sdk.Obj{
-					{"type", sdk.Raw("#LegacyVolumes")},
+					{"type", legacyVolumes},
 					{"description", "Deprecated field, use volumeMounts instead."},
 				}},
 				{"livenessProbe", sdk.Obj{
@@ -402,9 +413,9 @@ func CronTask() ([]byte, error) {
 				}},
 			})},
 		},
-		With: []any{sdk.Raw("_Pod")},
+		With: []any{pod},
 		More: sdk.Obj{
-			{"_pod", sdk.Obj{
+			{pod_, sdk.Obj{
 				{"spec", sdk.Obj{
 					{"restartPolicy", sdk.P("restart")},
 					{sdk.If(sdk.P("hostAliases").IsSet()), sdk.Obj{
@@ -438,7 +449,7 @@ func CronTask() ([]byte, error) {
 						{"startingDeadlineSeconds", sdk.P("startingDeadlineSeconds")},
 					}},
 					{"jobTemplate", sdk.Obj{
-						{"metadata", sdk.Raw("_pod.metadata")},
+						{"metadata", pod_.Get("metadata")},
 						{"spec", sdk.Obj{
 							{"parallelism", sdk.P("count")},
 							{"completions", sdk.P("count")},
@@ -449,7 +460,7 @@ func CronTask() ([]byte, error) {
 								{"activeDeadlineSeconds", sdk.P("activeDeadlineSeconds")},
 							}},
 							{"backoffLimit", sdk.P("backoffLimit")},
-							{"template", sdk.Raw("_pod")},
+							{"template", pod_},
 						}},
 					}},
 				}},

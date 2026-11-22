@@ -1,14 +1,15 @@
 // override, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, ne, not, optional, or, paramRefs, rawParam, stringType, t, usage } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, def, Doc, each, eq, For, If, Let, ne, not, optional, or, paramRefs, rawParam, stringType, t, usage } from "../../ts/typed";
 import { definePolicy } from "../../ts/roles";
 
 const p = paramRefs();
 const ctx = context();
+const patchParams = def("PatchParams");
 
 console.log(definePolicy({
 	name: "override",
 	helpers: {
-		"#PatchParams": {
+		[patchParams]: {
 			[Doc(optional("name"))]: usage("Specify the name of the patch component, if empty, all components will be merged"),
 			[optional("name")]: stringType,
 			[Doc(optional("type"))]: usage("Specify the type of the patch component."),

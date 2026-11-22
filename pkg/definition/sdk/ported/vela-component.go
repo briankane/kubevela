@@ -27,14 +27,29 @@ import (
 func VelaComponent() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
+	application := sdk.Definition("Application")
+	applicationKind := sdk.Definition("ApplicationKind")
+	clusterOf := sdk.Definition("ClusterOf")
+	name := sdk.Definition("name")
+	namespace := sdk.Definition("namespace")
+	service := sdk.Definition("service")
+	liveStatus := sdk.Local("LiveStatus")
+	app := sdk.Hidden("app")
+	cluster := sdk.Hidden("cluster")
+	matches := sdk.Hidden("matches")
+	named := sdk.Hidden("named")
+	ns := sdk.Hidden("ns")
+	services := sdk.Hidden("services")
+	svc := sdk.Hidden("svc")
+	traits := sdk.Hidden("traits")
 	s := sdk.Local("s")
 	return sdk.SourceDefinition{
 		Name:    "vela-component",
 		Imports: []string{"strings", "vela/kube"},
 		Helpers: sdk.Obj{
-			{"#ApplicationKind", sdk.NewApplication(sdk.Obj{})},
+			{applicationKind, sdk.NewApplication(sdk.Obj{})},
 			// An Application by name and namespace, as kube.#Get takes it.
-			{"#Application", sdk.Raw(`{
+			{application, sdk.Raw(`{
 	#ApplicationKind
 	#name:      string
 	#namespace: string
@@ -44,8 +59,8 @@ func VelaComponent() ([]byte, error) {
 	}
 }`)},
 			// The cluster an Application's service entry is placed in, the hub reporting none.
-			{"#ClusterOf", sdk.Obj{
-				{"#service", sdk.Raw("_")},
+			{clusterOf, sdk.Obj{
+				{service, sdk.Raw("_")},
 				{"out", sdk.Raw("[if (*#service.cluster | \"\") != \"\" {*#service.cluster | \"\"}, \"local\"][0]")},
 			}},
 			// A source reporting live status: kept for a minute, and never served stale.
@@ -56,7 +71,7 @@ func VelaComponent() ([]byte, error) {
 				}},
 			})},
 		},
-		With:        []any{sdk.Raw("LiveStatus")},
+		With:        []any{liveStatus},
 		Description: "The status of one placement of one component of a KubeVela Application - health, message, details and traits keyed by type, the first of each type where a component carries more than one. Status only; never its spec.",
 		Schema: sdk.Obj{
 			{"name", sdk.StringType},
@@ -84,22 +99,22 @@ func VelaComponent() ([]byte, error) {
 			{"cluster", sdk.String().Describe("Which placement of the component to read. Defaults to local, the hub.").Optional()},
 		}),
 		Run: sdk.Obj{
-			{"_ns", sdk.Raw("*params.namespace.value | context.namespace")},
-			{"_app", sdk.Call(source.KubeGet, source.KubeGetParams{
-				Resource: sdk.As[source.KubeGetParamsResource](sdk.All(sdk.Raw("#Application"), sdk.Obj{
-					{"#name", sdk.P("app")},
-					{"#namespace", sdk.Raw("_ns")},
+			{ns, sdk.Raw("*params.namespace.value | context.namespace")},
+			{app, sdk.Call(source.KubeGet, source.KubeGetParams{
+				Resource: sdk.As[source.KubeGetParamsResource](sdk.All(application, sdk.Obj{
+					{name, sdk.P("app")},
+					{namespace, ns},
 				})),
 			})},
-			{"_cluster", sdk.Raw("*params.cluster.value | \"local\"")},
-			{"_services", sdk.Raw("*_app.$returns.status.services | []")},
-			{"_named", sdk.Arr{
+			{cluster, sdk.Raw("*params.cluster.value | \"local\"")},
+			{services, sdk.Raw("*_app.$returns.status.services | []")},
+			{named, sdk.Arr{
 				sdk.Each(sdk.Clause("for s in _services if s.name == params.component.value"), sdk.Obj{
 					{"cluster", sdk.Raw("(#ClusterOf & {#service: s}).out")},
 					{"svc", s},
 				}),
 			}},
-			{"_matches", sdk.Raw("[for p in _named if p.cluster == _cluster {p}]")},
+			{matches, sdk.Raw("[for p in _named if p.cluster == _cluster {p}]")},
 			{"errs", sdk.Raw(`[
 	if len(_named) == 0 {
 		"application \(_ns)/\(params.app.value) reports no component \(params.component.value)"
@@ -109,15 +124,15 @@ func VelaComponent() ([]byte, error) {
 		strings.Join([for p in _named {p.cluster}], ", ")
 	},
 ]`)},
-			{"_svc", sdk.Raw("[if len(_matches) > 0 {_matches[0].svc}, {}][0]")},
-			{"_traits", sdk.Raw("*_svc.traits | []")},
+			{svc, sdk.Raw("[if len(_matches) > 0 {_matches[0].svc}, {}][0]")},
+			{traits, sdk.Raw("*_svc.traits | []")},
 			{"output", sdk.Obj{
 				{"name", sdk.P("component")},
 				{"healthy", sdk.Raw("*_svc.healthy | false")},
 				{"workloadHealthy", sdk.Raw("*_svc.workloadHealthy | false")},
 				{"message", sdk.Raw("*_svc.message | \"\"")},
 				{"details", sdk.Raw("*_svc.details | {}")},
-				{"cluster", sdk.Raw("_cluster")},
+				{"cluster", cluster},
 				{"namespace", sdk.Raw("*_svc.namespace | _ns")},
 				// Keyed by type, so where a component carries two traits of one type the first wins:
 				// the guard emits an entry only at the first index of its type.

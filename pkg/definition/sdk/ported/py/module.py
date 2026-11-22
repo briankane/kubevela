@@ -1,12 +1,17 @@
 """module, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
 from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, bool_type, call, component_schema,
-                                     context, cue, decl, each, eq, list_type, local, ne, not_, optional, or_, or_else,
-                                     param_refs, raw_param, status_schema, string_type)
+                                     context, cue, decl, def_, each, eq, hidden, list_type, local, ne, not_, optional,
+                                     or_, or_else, param_refs, raw_param, status_schema, string_type)
 from vela_definitions.roles import define_component
 
 p = param_refs()
 ctx = context()
+ownedAppStatus = def_("OwnedAppStatus")
+placement = def_("Placement")
+registry = local("Registry")
+namespace = hidden("namespace")
+render = hidden("render")
 phase = local("phase")
 st = local("st")
 
@@ -16,7 +21,7 @@ print(define_component(
 	helpers={
 		# #OwnedAppStatus reports the owned Application's health: Ready:<healthy>/<total>
 		# of its components, the shape webservice reports, naming the first failing one.
-		"#OwnedAppStatus": all_of(status_schema, {
+		ownedAppStatus: all_of(status_schema, {
 			Let("st"): ctx.output.status,
 			Let("phase"): or_else(st.status, ""),
 			Let("services"): or_else(st.services, []),
@@ -35,7 +40,7 @@ print(define_component(
 	phase,
 ][0]'''),
 		}),
-		"#Placement": {
+		placement: {
 			optional("clusters"): list_type(string_type),
 			optional("clusterLabelSelector"): cue(r'''{
 	[string]: string
@@ -52,22 +57,22 @@ print(define_component(
 			"workload": {
 				"type": "autodetects.core.oam.dev",
 			},
-			"status": cue("#OwnedAppStatus"),
+			"status": ownedAppStatus,
 		}),
 	},
-	with_=[cue("Registry")],
+	with_=[registry],
 	more={
 		# The definitions install into the namespace of the Application installing
 		# the module. An owned addon Application lives in vela-system, so it carries
 		# the installing namespace in an annotation, honoured only there.
 		Let("fromAddon"): and_(ctx.appLabels["addons.oam.dev/name"].is_set(), ctx.appAnnotations["modules.oam.dev/install-namespace"].is_set()),
-		"_namespace": cue("[if fromAddon {context.appAnnotations[\"modules.oam.dev/install-namespace\"]}, context.namespace][0]"),
+		namespace: cue("[if fromAddon {context.appAnnotations[\"modules.oam.dev/install-namespace\"]}, context.namespace][0]"),
 		# The provider checks placement, during admission too.
-		"_render": all_of(cue("module.#Render"), {
+		render: all_of(cue("module.#Render"), {
 			"$params": {
 				"module": p.module,
 				"registry": p.registry,
-				"namespace": cue("_namespace"),
+				"namespace": namespace,
 				"version": p.version,
 				If(p.placement.is_set()): {
 					"placement": p.placement,
@@ -84,6 +89,6 @@ print(define_component(
 		"namespace": cue_type("_").optional().removed("namespace is no longer accepted: a module's definitions install into the namespace of the Application that installs it"),
 	}),
 	workload={
-		"resource": cue("_render.$returns.application"),
+		"resource": render["$returns"].application,
 	},
 ))

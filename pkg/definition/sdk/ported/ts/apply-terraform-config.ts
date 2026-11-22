@@ -1,17 +1,19 @@
 // apply-terraform-config, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, stringType, t } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, def, Doc, each, eq, For, If, Let, local, ne, not, or, paramRefs, rawParam, stringType, t } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
 import { builtin, kube } from "../../ts/providers";
 
 const p = paramRefs();
 const ctx = context();
+const namespacedRef = def("NamespacedRef");
+const apply = local("apply");
 
 console.log(defineWorkflowStep({
 	name: "apply-terraform-config",
 	imports: ["vela/builtin", "vela/kube"],
 	helpers: {
 		// #NamespacedRef names an object, in the step's namespace unless given.
-		"#NamespacedRef": {
+		[namespacedRef]: {
 			name: stringType,
 			namespace: stringType.default(ctx.namespace),
 		},
@@ -68,7 +70,7 @@ console.log(defineWorkflowStep({
 		check: all(cue("builtin.#ConditionalWait"), {
 			[Clause("if apply.$returns.value.status != _|_ if apply.$returns.value.status.apply != _|_")]: {
 				$params: {
-					continue: eq(cue("apply.$returns.value.status.apply.state"), "Available"),
+					continue: eq(apply.$returns.value.status.apply.state, "Available"),
 				},
 			},
 		}),

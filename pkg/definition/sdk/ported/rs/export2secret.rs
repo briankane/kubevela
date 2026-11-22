@@ -4,11 +4,13 @@ use vela_definitions::providers::*;
 
 /// export2secret publishes export2secret.
 pub fn export2secret() -> String {
+	let exportCluster = def("ExportCluster");
+	let data = local("data");
 	WorkflowStepDefinition {
 		name: "export2secret",
 		imports: vec!["encoding/base64", "encoding/json", "vela/kube"],
 		helpers: Some(obj! {
-			"#ExportCluster" => all!(parameter_schema(), obj! {
+			exportCluster => all!(parameter_schema(), obj! {
 				"type" => string_type(),
 				"default" => "",
 			}),
@@ -64,7 +66,7 @@ pub fn export2secret() -> String {
 								"namespace" => p("namespace"),
 							},
 						},
-						"stringData" => cue("data"),
+						"stringData" => data.clone(),
 					})),
 					cluster: p("cluster").into(),
 					..Default::default()

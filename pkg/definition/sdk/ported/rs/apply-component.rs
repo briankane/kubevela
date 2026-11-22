@@ -3,6 +3,7 @@ use vela_definitions::*;
 
 /// apply_component publishes apply-component.
 pub fn apply_component() -> String {
+	let deliveryStep = local("DeliveryStep");
 	WorkflowStepDefinition {
 		name: "apply-component",
 		helpers: Some(obj! {
@@ -12,7 +13,7 @@ pub fn apply_component() -> String {
 				"scope" => "Application",
 			}),
 		}.into_value()),
-		with: vec![cue("DeliveryStep").into_value()],
+		with: vec![deliveryStep.clone().into_value()],
 		description: "Apply a specific component and its corresponding traits in application".into(),
 		params: decl(obj! {
 			"component" => t::string().describe("Specify the component name to apply"),

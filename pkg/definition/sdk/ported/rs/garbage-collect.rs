@@ -3,11 +3,12 @@ use vela_definitions::*;
 
 /// garbage_collect publishes garbage-collect.
 pub fn garbage_collect() -> String {
+	let ruleSelector = def("RuleSelector");
 	PolicyDefinition {
 		name: "garbage-collect",
 		helpers: Some(obj! {
 			// #RuleSelector picks the resources a rule of the resource policies applies to.
-			"#RuleSelector" => obj! {
+			ruleSelector => obj! {
 				Doc(optional("componentNames")) => usage("Select resources by component names"),
 				optional("componentNames") => list_type(string_type()),
 				Doc(optional("componentTypes")) => usage("Select resources by component types"),

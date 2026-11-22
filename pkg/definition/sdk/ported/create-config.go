@@ -24,30 +24,37 @@ import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 func CreateConfig() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
+	configName := sdk.Definition("ConfigName")
+	configNamespace := sdk.Definition("ConfigNamespace")
+	configParams := sdk.Definition("ConfigParams")
+	configRef := sdk.Definition("ConfigRef")
+	params := sdk.Definition("params")
+	configStep := sdk.Local("ConfigStep")
+	params_ := sdk.Local("params")
 	return sdk.WorkflowStepDefinition{
 		Name:    "create-config",
 		Imports: []string{"vela/config"},
 		Helpers: sdk.Obj{
-			{"#ConfigName", sdk.All(sdk.ParameterSchema, sdk.Obj{
+			{configName, sdk.All(sdk.ParameterSchema, sdk.Obj{
 				{"type", sdk.StringType},
 				{"required", true},
 				{"description", "Specify the name of the config."},
 			})},
 			// A default read from the context is not concrete when the schema is
 			// published, so required keeps the parameter listed as required there.
-			{"#ConfigNamespace", sdk.All(sdk.ParameterSchema, sdk.Obj{
+			{configNamespace, sdk.All(sdk.ParameterSchema, sdk.Obj{
 				{"type", sdk.StringType},
 				{"default", ctx.Get("namespace")},
 				{"required", true},
 				{"description", "Specify the namespace of the config."},
 			})},
 			// The parameters naming one config.
-			{"#ConfigParams", sdk.All(sdk.ParamsSchema, sdk.Obj{
-				{"name", sdk.Raw("#ConfigName")},
-				{"namespace", sdk.Raw("#ConfigNamespace")},
+			{configParams, sdk.All(sdk.ParamsSchema, sdk.Obj{
+				{"name", configName},
+				{"namespace", configNamespace},
 			})},
 			// The $params naming one config, from a step's params.
-			{"#ConfigRef", sdk.Raw(`{
+			{configRef, sdk.Raw(`{
 	#params:   _
 	name:      #params.name.value
 	namespace: #params.namespace.value
@@ -57,9 +64,9 @@ func CreateConfig() ([]byte, error) {
 				{"category", "Config Management"},
 			})},
 		},
-		With:        []any{sdk.Raw("ConfigStep")},
+		With:        []any{configStep},
 		Description: "Create or update a config: a Config the Config controller renders into its Secret, written through the application and garbage-collected with it (a legacy Secret where the cluster does not serve the Config kind)",
-		Params: sdk.All(sdk.Raw("#ConfigParams"), sdk.Obj{
+		Params: sdk.All(configParams, sdk.Obj{
 			{"template", sdk.Obj{
 				{"type", sdk.StringType},
 				{"description", "Specify the template of the config."},
@@ -72,8 +79,8 @@ func CreateConfig() ([]byte, error) {
 		}),
 		Run: sdk.Obj{
 			{"deploy", sdk.All(sdk.Raw("config.#CreateConfig"), sdk.Obj{
-				{"$params", sdk.All(sdk.Raw("#ConfigRef"), sdk.Obj{
-					{"#params", sdk.Raw("params")},
+				{"$params", sdk.All(configRef, sdk.Obj{
+					{params, params_},
 					{sdk.If(sdk.P("template").IsSet()), sdk.Obj{
 						{"template", sdk.P("template")},
 					}},

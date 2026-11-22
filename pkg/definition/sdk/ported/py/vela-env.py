@@ -1,13 +1,15 @@
 """vela-env, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
 from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, bool_type, call, context, cue, decl,
-                                     each, eq, ne, not_, or_, param_refs, raw_param, string_type)
+                                     each, eq, hidden, ne, not_, or_, param_refs, raw_param, string_type)
 from vela_definitions.roles import define_source
 from vela_definitions.kinds import namespace
 from vela_definitions.source import KubeGet, KubeGetParams
 
 p = param_refs()
 ctx = context()
+labels = hidden("labels")
+ns = hidden("ns")
 
 print(define_source(
 	"vela-env",
@@ -31,19 +33,19 @@ print(define_source(
 	params=decl({
 	}),
 	run={
-		"_ns": call(KubeGet, KubeGetParams(
+		ns: call(KubeGet, KubeGetParams(
 			resource=namespace({
 				"metadata": {
 					"name": ctx.namespace,
 				},
 			}),
 		)),
-		"_labels": cue("*_ns.$returns.metadata.labels | {}"),
+		labels: cue("*_ns.$returns.metadata.labels | {}"),
 		"output": {
 			"name": cue("*_labels[\"namespace.oam.dev/env\"] | context.namespace"),
 			"namespace": ctx.namespace,
 			"managed": cue("[if _labels[\"namespace.oam.dev/env\"] != _|_ {true}, false][0]"),
-			"labels": cue("_labels"),
+			"labels": labels,
 			"annotations": cue("*_ns.$returns.metadata.annotations | {}"),
 		},
 	},

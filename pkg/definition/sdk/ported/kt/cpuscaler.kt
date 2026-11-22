@@ -3,12 +3,18 @@ package ported
 
 import io.kubevela.definitions.*
 
+private val scaleParams = def("ScaleParams")
+private val scaleSpec = def("ScaleSpec")
+private val params = def("params")
+private val autoscaler = local("Autoscaler")
+private val params_ = local("params")
+
 /** cpuscaler publishes cpuscaler. */
 fun cpuscaler(): String = defineTrait(
 	name = "cpuscaler",
 	helpers = obj(
 		// The replica bounds and scale target every HorizontalPodAutoscaler trait takes.
-		"#ScaleParams" to all(paramsSchema, obj(
+		scaleParams to all(paramsSchema, obj(
 			"min" to obj(
 				"type" to intType,
 				"default" to 1,
@@ -31,7 +37,7 @@ fun cpuscaler(): String = defineTrait(
 			),
 		)),
 		// The spec fields of a HorizontalPodAutoscaler set from #ScaleParams.
-		"#ScaleSpec" to cue("""{
+		scaleSpec to cue("""{
 	#params: _
 	scaleTargetRef: {
 		apiVersion: #params.targetAPIVersion.value
@@ -47,10 +53,10 @@ fun cpuscaler(): String = defineTrait(
 				"deployments.apps",
 				"statefulsets.apps",
 			),
-			"params" to cue("#ScaleParams"),
+			"params" to scaleParams,
 		)),
 	),
-	with = listOf(cue("Autoscaler")),
+	with = listOf(autoscaler),
 	description = "Automatically scale the component based on CPU usage.",
 	params = decl(obj(
 		"cpuUtil" to t.int().describe("Specify the average CPU utilization, for example, 50 means the CPU usage is 50%").default(50),
@@ -63,8 +69,8 @@ fun cpuscaler(): String = defineTrait(
 				"metadata" to obj(
 					"name" to ctx["name"],
 				),
-				"spec" to all(all(cue("#ScaleSpec"), obj(
-					"#params" to cue("params"),
+				"spec" to all(all(scaleSpec, obj(
+					params to params_,
 				)), obj(
 					"targetCPUUtilizationPercentage" to p("cpuUtil"),
 				)),

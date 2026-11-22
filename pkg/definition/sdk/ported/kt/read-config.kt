@@ -3,31 +3,39 @@ package ported
 
 import io.kubevela.definitions.*
 
+private val configName = def("ConfigName")
+private val configNamespace = def("ConfigNamespace")
+private val configParams = def("ConfigParams")
+private val configRef = def("ConfigRef")
+private val params = def("params")
+private val configStep = local("ConfigStep")
+private val params_ = local("params")
+
 /** readConfig publishes read-config. */
 fun readConfig(): String = defineWorkflowStep(
 	name = "read-config",
 	imports = listOf("vela/config"),
 	helpers = obj(
-		"#ConfigName" to all(parameterSchema, obj(
+		configName to all(parameterSchema, obj(
 			"type" to stringType,
 			"required" to true,
 			"description" to "Specify the name of the config.",
 		)),
 		// A default read from the context is not concrete when the schema is
 		// published, so required keeps the parameter listed as required there.
-		"#ConfigNamespace" to all(parameterSchema, obj(
+		configNamespace to all(parameterSchema, obj(
 			"type" to stringType,
 			"default" to ctx["namespace"],
 			"required" to true,
 			"description" to "Specify the namespace of the config.",
 		)),
 		// The parameters naming one config.
-		"#ConfigParams" to all(paramsSchema, obj(
-			"name" to cue("#ConfigName"),
-			"namespace" to cue("#ConfigNamespace"),
+		configParams to all(paramsSchema, obj(
+			"name" to configName,
+			"namespace" to configNamespace,
 		)),
 		// The $params naming one config, from a step's params.
-		"#ConfigRef" to cue("""{
+		configRef to cue("""{
 	#params:   _
 	name:      #params.name.value
 	namespace: #params.namespace.value
@@ -37,13 +45,13 @@ fun readConfig(): String = defineWorkflowStep(
 			"category" to "Config Management",
 		)),
 	),
-	with = listOf(cue("ConfigStep")),
+	with = listOf(configStep),
 	description = "Read a config, whichever holds it: a Config's Secret or a legacy one",
-	params = cue("#ConfigParams"),
+	params = configParams,
 	run = obj(
 		"output" to all(cue("config.#ReadConfig"), obj(
-			"\$params" to all(cue("#ConfigRef"), obj(
-				"#params" to cue("params"),
+			"\$params" to all(configRef, obj(
+				params to params_,
 			)),
 		)),
 	),

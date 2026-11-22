@@ -3,13 +3,17 @@ package ported
 
 import io.kubevela.definitions.*
 
+private val envBindingParams = def("EnvBindingParams")
+private val thisApp = def("ThisApp")
+private val cloudResourceStep = local("CloudResourceStep")
+
 /** shareCloudResource publishes share-cloud-resource. */
 fun shareCloudResource(): String = defineWorkflowStep(
 	name = "share-cloud-resource",
 	imports = listOf("vela/op"),
 	helpers = obj(
 		// The env-binding policy and env a cloud resource is delivered through.
-		"#EnvBindingParams" to all(paramsSchema, obj(
+		envBindingParams to all(paramsSchema, obj(
 			"policy" to obj(
 				"type" to stringType,
 				"default" to "",
@@ -22,7 +26,7 @@ fun shareCloudResource(): String = defineWorkflowStep(
 			),
 		)),
 		// The Application the step runs in.
-		"#ThisApp" to cue("""{
+		thisApp to cue("""{
 	namespace: context.namespace
 	name:      context.name
 	...
@@ -30,10 +34,10 @@ fun shareCloudResource(): String = defineWorkflowStep(
 		Let("CloudResourceStep") to all(workflowStepSchema, obj(
 			"category" to "Application Delivery",
 			"scope" to "Application",
-			"params" to cue("#EnvBindingParams"),
+			"params" to envBindingParams,
 		)),
 	),
-	with = listOf(cue("CloudResourceStep")),
+	with = listOf(cloudResourceStep),
 	description = "Sync secrets created by terraform component to runtime clusters so that runtime clusters can share the created cloud resource.",
 	params = decl(obj(
 		"placements" to t.cue("""[...{
@@ -42,7 +46,7 @@ fun shareCloudResource(): String = defineWorkflowStep(
 }]""").describe("Declare the location to bind"),
 	)),
 	run = obj(
-		"app" to all(cue("op.#ShareCloudResource"), cue("#ThisApp"), obj(
+		"app" to all(cue("op.#ShareCloudResource"), thisApp, obj(
 			"env" to p("env"),
 			"policy" to p("policy"),
 			"placements" to p("placements"),

@@ -24,6 +24,7 @@ import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 func ApplyComponent() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
+	deliveryStep := sdk.Local("DeliveryStep")
 	return sdk.WorkflowStepDefinition{
 		Name: "apply-component",
 		Helpers: sdk.Obj{
@@ -33,7 +34,7 @@ func ApplyComponent() ([]byte, error) {
 				{"scope", "Application"},
 			})},
 		},
-		With:        []any{sdk.Raw("DeliveryStep")},
+		With:        []any{deliveryStep},
 		Description: "Apply a specific component and its corresponding traits in application",
 		Params: sdk.Decl(sdk.Obj{
 			{"component", sdk.String().Describe("Specify the component name to apply")},

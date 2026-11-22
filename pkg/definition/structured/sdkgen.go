@@ -501,7 +501,7 @@ func (c *converter) refOf(e ast.Expr) (gRef, bool) {
 				return gRef{root: "context", path: path}, true
 			case x.Name == "params" && len(path) >= 2 && path[1] == "value":
 				return gRef{root: "params", name: path[0], path: path[2:]}, true
-			case c.scope[x.Name] > 0:
+			case c.scope[x.Name] > 0 || c.isName(x.Name):
 				return gRef{root: "local", name: x.Name, path: path}, true
 			}
 		}
@@ -631,6 +631,16 @@ func (c *converter) object(s *ast.StructLit, top bool) (gObj, bool) {
 		}
 	}
 	return gObj{merge(fields)}, true
+}
+
+// cuePredeclared are the identifiers CUE declares itself.
+var cuePredeclared = words(`_ len close and or div mod quo rem bool string bytes int float number null true false
+int8 int16 int32 int64 int128 uint uint8 uint16 uint32 uint64 uint128 float32 float64 rune`)
+
+// isName is whether the identifier n names a field, definition or variable
+// of the definition's own, rather than something CUE or an import declares.
+func (c *converter) isName(n string) bool {
+	return !cuePredeclared[n] && !strings.HasPrefix(n, "__") && n != c.alias && c.imports[n] == ""
 }
 
 // enter puts names in scope until the returned func is called.

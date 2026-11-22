@@ -4,11 +4,12 @@ use vela_definitions::providers::*;
 
 /// export2config publishes export2config.
 pub fn export2config() -> String {
+	let exportCluster = def("ExportCluster");
 	WorkflowStepDefinition {
 		name: "export2config",
 		imports: vec!["vela/kube"],
 		helpers: Some(obj! {
-			"#ExportCluster" => all!(parameter_schema(), obj! {
+			exportCluster => all!(parameter_schema(), obj! {
 				"type" => string_type(),
 				"default" => "",
 			}),

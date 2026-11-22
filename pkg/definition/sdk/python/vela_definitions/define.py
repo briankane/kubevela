@@ -191,8 +191,20 @@ def or_else(v: Any, d: Any) -> Dyn:
 
 
 def local(name: str) -> Dyn:
-    """Reads the let or for variable name."""
+    """Reads the let or for variable, or the field, name."""
     return Dyn(name)
+
+
+def def_(name: str) -> Dyn:
+    """The definition name: a schema a definition declares for its own use,
+    no part of what it renders. A key as well as a value."""
+    return Dyn("#" + name)
+
+
+def hidden(name: str) -> Dyn:
+    """The hidden field name: a value a definition keeps for its own use, no
+    part of what it renders. A key as well as a value."""
+    return Dyn("_" + name)
 
 
 def kube_object(api_version: str, kind: str, o: Dict[str, Any]) -> Dict[str, Any]:

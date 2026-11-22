@@ -24,15 +24,21 @@ import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 func GitFile() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
+	decoded := sdk.Definition("Decoded")
+	json := sdk.Definition("json")
+	text := sdk.Definition("text")
+	yaml := sdk.Definition("yaml")
+	file := sdk.Hidden("file")
+	path := sdk.Hidden("path")
 	return sdk.SourceDefinition{
 		Name:    "git-file",
 		Imports: []string{"encoding/json", "encoding/yaml", "strings", "vela/registry"},
 		Helpers: sdk.Obj{
 			// Text decoded as JSON or YAML when it is marked as such, and kept as a string otherwise.
-			{"#Decoded", sdk.Obj{
-				{"#text", sdk.StringType},
-				{"#json", sdk.BoolType},
-				{"#yaml", sdk.BoolType},
+			{decoded, sdk.Obj{
+				{text, sdk.StringType},
+				{json, sdk.BoolType},
+				{yaml, sdk.BoolType},
 				{"out", sdk.Raw(`[
 	if #json {json.Unmarshal(#text)},
 	if #yaml {yaml.Unmarshal(#text)},
@@ -56,7 +62,7 @@ func GitFile() ([]byte, error) {
 			{"required", sdk.Bool().Describe("Fail resolution when the file is absent. Set false to read an optional file, which then resolves with found: false and content: null.").Default(true)},
 		}),
 		Run: sdk.Obj{
-			{"_file", sdk.All(sdk.Raw("registry.#ReadFile"), sdk.Obj{
+			{file, sdk.All(sdk.Raw("registry.#ReadFile"), sdk.Obj{
 				{"$params", sdk.Obj{
 					{"registry", sdk.P("registry")},
 					{"path", sdk.P("path")},
@@ -68,9 +74,9 @@ func GitFile() ([]byte, error) {
 			{"errs", sdk.Raw(`[if params.required.value && !_file.$returns.found {
 	"required file \"\(params.path.value)\" is not in registry \"\(params.registry.value)\"; set required: false to read it as an optional file"
 }]`)},
-			{"_path", sdk.P("path")},
+			{path, sdk.P("path")},
 			{"output", sdk.Obj{
-				{"found", sdk.Raw("_file.$returns.found")},
+				{"found", file.Get("$returns").Get("found")},
 				{"content", sdk.Raw(`[
 	if !_file.$returns.found {null},
 	(#Decoded & {

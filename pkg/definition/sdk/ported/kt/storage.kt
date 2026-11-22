@@ -3,7 +3,13 @@ package ported
 
 import io.kubevela.definitions.*
 
-private val v_ = local("v")
+private val items = def("Items")
+private val size = def("Size")
+private val volumeSource = def("VolumeSource")
+private val prefix = def("prefix")
+private val v_ = def("v")
+private val podTrait = local("PodTrait")
+private val v__ = local("v")
 
 /** storage publishes storage. */
 fun storage(): String = defineTrait(
@@ -21,21 +27,21 @@ fun storage(): String = defineTrait(
 				"jobs.batch",
 			)),
 		)),
-		"#Size" to cue("=~\"^([1-9][0-9]{0,63})(E|P|T|G|M|K|Ei|Pi|Ti|Gi|Mi|Ki)\$\""),
+		size to cue("=~\"^([1-9][0-9]{0,63})(E|P|T|G|M|K|Ei|Pi|Ti|Gi|Mi|Ki)\$\""),
 		// A data source for a PVC.
-		"#VolumeSource" to obj(
+		volumeSource to obj(
 			"name" to stringType,
 			"kind" to stringType,
 			"apiGroup" to stringType,
 		),
 		// Keys of a ConfigMap or Secret projected into the volume.
-		"#Items" to cue("""[...{
+		items to cue("""[...{
 	key:  string
 	path: string
 	mode: *511 | int
 }]"""),
 	),
-	with = listOf(cue("PodTrait")),
+	with = listOf(podTrait),
 	more = obj(
 		Let("pvcs") to orElse(p("pvc"), arr()),
 		Let("configMaps") to orElse(p("configMap"), arr()),
@@ -69,12 +75,12 @@ fun storage(): String = defineTrait(
 ])"""),
 		// A mount of the volume named prefix + v.name, read-only if v asks for it.
 		Let("mountOf") to obj(
-			"#prefix" to stringType,
-			"#v" to cue("{...}"),
+			prefix to stringType,
+			v_ to cue("{...}"),
 			"name" to cue("#prefix + #v.name"),
-			"mountPath" to cue("#v.mountPath"),
-			If(cue("#v.subPath").isSet()) to obj(
-				"subPath" to cue("#v.subPath"),
+			"mountPath" to v_["mountPath"],
+			If(v_["subPath"].isSet()) to obj(
+				"subPath" to v_["subPath"],
 			),
 			Clause("if #v.readOnly != _|_ if #v.readOnly") to obj(
 				"readOnly" to true,
@@ -97,9 +103,9 @@ fun storage(): String = defineTrait(
 		Let("devices") to arr(
 			each(Clause("for v in pvcs if v.volumeMode == \"Block\""), obj(
 				"name" to cue("\"pvc-\" + v.name"),
-				"devicePath" to v_["mountPath"],
-				If(v_["subPath"].isSet()) to obj(
-					"subPath" to v_["subPath"],
+				"devicePath" to v__["mountPath"],
+				If(v__["subPath"].isSet()) to obj(
+					"subPath" to v__["subPath"],
 				),
 			)),
 		),

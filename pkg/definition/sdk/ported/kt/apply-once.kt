@@ -3,12 +3,14 @@ package ported
 
 import io.kubevela.definitions.*
 
+private val ruleSelector = def("RuleSelector")
+
 /** applyOnce publishes apply-once. */
 fun applyOnce(): String = definePolicy(
 	name = "apply-once",
 	helpers = obj(
 		// #RuleSelector picks the resources a rule of the resource policies applies to.
-		"#RuleSelector" to obj(
+		ruleSelector to obj(
 			Doc(optional("componentNames")) to usage("Select resources by component names"),
 			optional("componentNames") to listType(stringType),
 			Doc(optional("componentTypes")) to usage("Select resources by component types"),

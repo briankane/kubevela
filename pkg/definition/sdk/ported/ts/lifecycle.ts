@@ -1,9 +1,12 @@
 // lifecycle, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, intType, Let, listType, ne, not, optional, or, paramRefs, rawParam, stringType, t, traitSchema } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, def, Doc, each, eq, For, If, intType, Let, listType, local, ne, not, optional, or, paramRefs, rawParam, stringType, t, traitSchema } from "../../ts/typed";
 import { defineTrait } from "../../ts/roles";
 
 const p = paramRefs();
 const ctx = context();
+const lifeCycleHandler = def("LifeCycleHandler");
+const port = def("Port");
+const podTrait = local("PodTrait");
 
 console.log(defineTrait({
 	name: "lifecycle",
@@ -19,14 +22,14 @@ console.log(defineTrait({
 				"jobs.batch",
 			]),
 		}),
-		"#Port": all(intType, cue("\u003e=1"), cue("\u003c=65535")),
-		"#LifeCycleHandler": {
+		[port]: all(intType, cue("\u003e=1"), cue("\u003c=65535")),
+		[lifeCycleHandler]: {
 			[optional("exec")]: {
 				command: listType(stringType),
 			},
 			[optional("httpGet")]: {
 				[optional("path")]: stringType,
-				port: cue("#Port"),
+				port: port,
 				[optional("host")]: stringType,
 				scheme: cue("*\"HTTP\" | \"HTTPS\""),
 				[optional("httpHeaders")]: cue(String.raw`[...{
@@ -35,12 +38,12 @@ console.log(defineTrait({
 }]`),
 			},
 			[optional("tcpSocket")]: {
-				port: cue("#Port"),
+				port: port,
 				[optional("host")]: stringType,
 			},
 		},
 	},
-	with: [cue("PodTrait")],
+	with: [podTrait],
 	description: "Add lifecycle hooks for every container of K8s pod for your workload which follows the pod spec in path 'spec.template'.",
 	params: decl({
 		"postStart": t.cue("#LifeCycleHandler").optional(),

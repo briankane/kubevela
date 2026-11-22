@@ -4,6 +4,9 @@ package ported
 import io.kubevela.definitions.*
 import io.kubevela.definitions.source.*
 
+private val labels = hidden("labels")
+private val ns = hidden("ns")
+
 /** velaEnv publishes vela-env. */
 fun velaEnv(): String = defineSource(
 	name = "vela-env",
@@ -27,19 +30,19 @@ fun velaEnv(): String = defineSource(
 	params = decl(obj(
 	)),
 	run = obj(
-		"_ns" to call(KubeGet, KubeGetParams(
+		ns to call(KubeGet, KubeGetParams(
 			resource = As<KubeGetParamsResource>(namespace(obj(
 				"metadata" to obj(
 					"name" to ctx["namespace"],
 				),
 			))),
 		)),
-		"_labels" to cue("*_ns.\$returns.metadata.labels | {}"),
+		labels to cue("*_ns.\$returns.metadata.labels | {}"),
 		"output" to obj(
 			"name" to cue("*_labels[\"namespace.oam.dev/env\"] | context.namespace"),
 			"namespace" to ctx["namespace"],
 			"managed" to cue("[if _labels[\"namespace.oam.dev/env\"] != _|_ {true}, false][0]"),
-			"labels" to cue("_labels"),
+			"labels" to labels,
 			"annotations" to cue("*_ns.\$returns.metadata.annotations | {}"),
 		),
 	),

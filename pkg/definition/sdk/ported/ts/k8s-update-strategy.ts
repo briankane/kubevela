@@ -1,10 +1,11 @@
 // k8s-update-strategy, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, intType, Let, local, ne, not, or, paramRefs, patchStrategy, rawParam, stringType, t } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, def, Doc, each, eq, For, If, intType, Let, local, ne, not, or, paramRefs, patchStrategy, rawParam, stringType, t } from "../../ts/typed";
 import { defineTrait } from "../../ts/roles";
 
 const p = paramRefs();
 const ctx = context();
-const rolling = local("rolling");
+const rolling = def("Rolling");
+const rolling_ = local("rolling");
 const s = local("s");
 const target = local("target");
 
@@ -12,7 +13,7 @@ console.log(defineTrait({
 	name: "k8s-update-strategy",
 	helpers: {
 		// The rolling update bounds, each defaulted when left out.
-		"#Rolling": {
+		[rolling]: {
 			maxSurge: stringType.default("25%"),
 			maxUnavailable: stringType.default("25%"),
 			partition: intType.default(0),
@@ -21,7 +22,7 @@ console.log(defineTrait({
 	more: {
 		[Let("s")]: p.strategy,
 		[Let("target")]: p.targetKind,
-		[Let("rolling")]: cue("#Rolling \u0026 {if s.rollingStrategy != _|_ {s.rollingStrategy}}"),
+		[Let("rolling")]: all(rolling, cue("{if s.rollingStrategy != _|_ {s.rollingStrategy}}")),
 	},
 	description: "Set k8s update strategy for Deployment/DaemonSet/StatefulSet",
 	alias: "",
@@ -51,8 +52,8 @@ console.log(defineTrait({
 					type: s.type,
 					[If(eq(s.type, "RollingUpdate"))]: {
 						rollingUpdate: {
-							maxSurge: rolling.maxSurge,
-							maxUnavailable: rolling.maxUnavailable,
+							maxSurge: rolling_.maxSurge,
+							maxUnavailable: rolling_.maxUnavailable,
 						},
 					},
 				},
@@ -63,7 +64,7 @@ console.log(defineTrait({
 					type: s.type,
 					[If(eq(s.type, "RollingUpdate"))]: {
 						rollingUpdate: {
-							partition: rolling.partition,
+							partition: rolling_.partition,
 						},
 					},
 				},
@@ -74,8 +75,8 @@ console.log(defineTrait({
 					type: s.type,
 					[If(eq(s.type, "RollingUpdate"))]: {
 						rollingUpdate: {
-							maxSurge: rolling.maxSurge,
-							maxUnavailable: rolling.maxUnavailable,
+							maxSurge: rolling_.maxSurge,
+							maxUnavailable: rolling_.maxUnavailable,
 						},
 					},
 				},

@@ -3,6 +3,11 @@ package ported
 
 import io.kubevela.definitions.*
 
+private val ownedAppStatus = def("OwnedAppStatus")
+private val placement = def("Placement")
+private val registry = local("Registry")
+private val namespace = hidden("namespace")
+private val render = hidden("render")
 private val phase = local("phase")
 private val st = local("st")
 
@@ -13,7 +18,7 @@ fun module(): String = defineComponent(
 	helpers = obj(
 		// #OwnedAppStatus reports the owned Application's health: Ready:<healthy>/<total>
 		// of its components, the shape webservice reports, naming the first failing one.
-		"#OwnedAppStatus" to all(statusSchema, obj(
+		ownedAppStatus to all(statusSchema, obj(
 			Let("st") to ctx["output"]["status"],
 			Let("phase") to orElse(st["status"], ""),
 			Let("services") to orElse(st["services"], arr()),
@@ -32,7 +37,7 @@ fun module(): String = defineComponent(
 	phase,
 ][0]"""),
 		)),
-		"#Placement" to obj(
+		placement to obj(
 			optional("clusters") to listType(stringType),
 			optional("clusterLabelSelector") to cue("""{
 	[string]: string
@@ -49,22 +54,22 @@ fun module(): String = defineComponent(
 			"workload" to obj(
 				"type" to "autodetects.core.oam.dev",
 			),
-			"status" to cue("#OwnedAppStatus"),
+			"status" to ownedAppStatus,
 		)),
 	),
-	with = listOf(cue("Registry")),
+	with = listOf(registry),
 	more = obj(
 		// The definitions install into the namespace of the Application installing
 		// the module. An owned addon Application lives in vela-system, so it carries
 		// the installing namespace in an annotation, honoured only there.
 		Let("fromAddon") to and(ctx["appLabels"]["addons.oam.dev/name"].isSet(), ctx["appAnnotations"]["modules.oam.dev/install-namespace"].isSet()),
-		"_namespace" to cue("[if fromAddon {context.appAnnotations[\"modules.oam.dev/install-namespace\"]}, context.namespace][0]"),
+		namespace to cue("[if fromAddon {context.appAnnotations[\"modules.oam.dev/install-namespace\"]}, context.namespace][0]"),
 		// The provider checks placement, during admission too.
-		"_render" to all(cue("module.#Render"), obj(
+		render to all(cue("module.#Render"), obj(
 			"\$params" to obj(
 				"module" to p("module"),
 				"registry" to p("registry"),
-				"namespace" to cue("_namespace"),
+				"namespace" to namespace,
 				"version" to p("version"),
 				If(p("placement").isSet()) to obj(
 					"placement" to p("placement"),
@@ -81,6 +86,6 @@ fun module(): String = defineComponent(
 		"namespace" to t.cue("_").optional().removed("namespace is no longer accepted: a module's definitions install into the namespace of the Application that installs it"),
 	)),
 	workload = obj(
-		"resource" to cue("_render.\$returns.application"),
+		"resource" to render["\$returns"]["application"],
 	),
 )

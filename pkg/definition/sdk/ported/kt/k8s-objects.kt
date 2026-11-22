@@ -3,6 +3,8 @@ package ported
 
 import io.kubevela.definitions.*
 
+private val objects = local("Objects")
+
 /** k8sObjects publishes k8s-objects. */
 fun k8sObjects(): String = defineComponent(
 	name = "k8s-objects",
@@ -30,7 +32,7 @@ fun k8sObjects(): String = defineComponent(
 }"""),
 		)),
 	),
-	with = listOf(cue("Objects")),
+	with = listOf(objects),
 	description = "K8s-objects allow users to specify raw K8s objects in properties",
 	params = decl(obj(
 		"objects" to t.cue("[...{}]"),

@@ -1,10 +1,11 @@
 // export-service, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, listType, ne, not, or, paramRefs, rawParam, stringType, t } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, listType, local, ne, not, or, paramRefs, rawParam, stringType, t } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
 import { endpoints, service } from "../../ts/kinds";
 
 const p = paramRefs();
 const ctx = context();
+const meta = local("meta");
 
 console.log(defineWorkflowStep({
 	name: "export-service",
@@ -33,7 +34,7 @@ console.log(defineWorkflowStep({
 		},
 		objects: [
 			service({
-				metadata: cue("meta"),
+				metadata: meta,
 				spec: {
 					type: "ClusterIP",
 					ports: [
@@ -46,7 +47,7 @@ console.log(defineWorkflowStep({
 				},
 			}),
 			endpoints({
-				metadata: cue("meta"),
+				metadata: meta,
 				subsets: [
 					{
 						addresses: [

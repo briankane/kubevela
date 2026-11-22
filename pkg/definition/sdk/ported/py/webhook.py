@@ -1,39 +1,52 @@
 """webhook, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
-from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, each, eq,
-                                     local, ne, not_, or_, param_refs, parameter_schema, raw_param, string_type, usage)
+from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, def_,
+                                     each, eq, local, ne, not_, or_, param_refs, parameter_schema, raw_param,
+                                     string_type, usage)
 from vela_definitions.roles import define_workflow_step
 from vela_definitions.kinds import application, secret
 from vela_definitions.providers import BuiltinFail, BuiltinFailParams, HttpHTTPDo, HttpHTTPDoParams, KubeRead, KubeReadParams, UtilConvertString, UtilConvertStringParams
 
 p = param_refs()
 ctx = context()
+duration = def_("Duration")
+postJSONTo = def_("PostJSONTo")
+requestTimeout = def_("RequestTimeout")
+secretRef = def_("SecretRef")
+secretString = def_("SecretString")
+opts = def_("opts")
+ref = def_("ref")
+request = def_("request")
+url = def_("url")
+data = local("data")
 req = local("req")
+secret_ = local("secret")
+stringValue = local("stringValue")
 
 print(define_workflow_step(
 	"webhook",
 	imports=["encoding/base64", "encoding/json", "vela/builtin", "vela/http", "vela/kube", "vela/util"],
 	helpers={
 		# #SecretRef names a key of a Secret in the step's namespace.
-		"#SecretRef": {
+		secretRef: {
 			Doc("name"): usage("name is the name of the secret"),
 			"name": string_type,
 			Doc("key"): usage("key is the key in the secret"),
 			"key": string_type,
 		},
 		# #Duration is a Go duration string, which the http provider bounds when the step runs.
-		"#Duration": all_of(string_type, cue("=~\"^(([0-9]+(\\\\.[0-9]*)?|\\\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+$\"")),
-		"#RequestTimeout": all_of(parameter_schema, {
-			"type": cue("#Duration"),
+		duration: all_of(string_type, cue("=~\"^(([0-9]+(\\\\.[0-9]*)?|\\\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+$\"")),
+		requestTimeout: all_of(parameter_schema, {
+			"type": duration,
 			"description": "The timeout of this request (Go duration string, e.g. \"30s\", \"2m\", \"500ms\"). Defaults to 3s when omitted; must be greater than 0 and at most the controller's maximum, 60s by default. Invalid values fail when the step runs.",
 		}),
 		# #SecretString reads one key of a Secret in the step's namespace, decoded.
-		"#SecretString": {
-			"#ref": cue("#SecretRef"),
+		secretString: {
+			ref: secretRef,
 			"read": call(KubeRead, KubeReadParams(
 				value=secret({
 					"metadata": {
-						"name": cue("#ref.name"),
+						"name": ref.name,
 						"namespace": ctx.namespace,
 					},
 				}),
@@ -41,34 +54,34 @@ print(define_workflow_step(
 			"stringValue": call(UtilConvertString, UtilConvertStringParams(
 				bt=cue("base64.Decode(null, read.$returns.value.data[#ref.key])"),
 			)),
-			"str": cue("stringValue.$returns.str"),
+			"str": stringValue["$returns"].str,
 		},
 		# #PostJSONTo posts #request, a body of JSON, to a URL given as is or read
 		# from a Secret; opts adds to the request. The body is passed in a struct so
 		# an error in it shows the expression it was built from.
-		"#PostJSONTo": {
-			"#url": cue("_"),
-			"#request": cue("{body: _, ...}"),
-			"#opts": cue("{...}"),
+		postJSONTo: {
+			url: cue("_"),
+			request: cue("{body: _, ...}"),
+			opts: cue("{...}"),
 			Let("req"): all_of({
 				"header": {
 					"Content-Type": "application/json",
 				},
-			}, cue("#request"), cue("#opts")),
-			If(cue("#url.value").is_set()): {
+			}, request, opts),
+			If(url.value.is_set()): {
 				"post": call(HttpHTTPDo, HttpHTTPDoParams(
 					method="POST",
-					url=cue("#url.value"),
+					url=url.value,
 					request=req,
 				)),
 			},
-			If(and_(cue("#url.secretRef").is_set(), not_(cue("#url.value").is_set()))): {
-				"secret": all_of(cue("#SecretString"), {
-					"#ref": cue("#url.secretRef"),
+			If(and_(url.secretRef.is_set(), not_(url.value.is_set()))): {
+				"secret": all_of(secretString, {
+					ref: url.secretRef,
 				}),
 				"post": call(HttpHTTPDo, HttpHTTPDoParams(
 					method="POST",
-					url=cue("secret.str"),
+					url=secret_.str,
 					request=req,
 				)),
 			},
@@ -107,12 +120,12 @@ print(define_workflow_step(
 				"value": cue("json.Marshal(params.data.value)"),
 			},
 		},
-		"webhook": all_of(cue("#PostJSONTo"), {
-			"#url": p.url,
-			"#request": {
-				"body": cue("data.value"),
+		"webhook": all_of(postJSONTo, {
+			url: p.url,
+			request: {
+				"body": data.value,
 			},
-			"#opts": {
+			opts: {
 				If(p.timeout.is_set()): {
 					"timeout": p.timeout,
 				},

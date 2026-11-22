@@ -3,11 +3,19 @@ use vela_definitions::*;
 
 /// hpa publishes hpa.
 pub fn hpa() -> String {
+	let scaleParams = def("ScaleParams");
+	let scaleSpec = def("ScaleSpec");
+	let target = def("Target");
+	let params = def("params");
+	let type_ = def("type");
+	let value = def("value");
+	let autoscaler = local("Autoscaler");
+	let params_ = local("params");
 	TraitDefinition {
 		name: "hpa",
 		helpers: Some(obj! {
 			// The replica bounds and scale target every HorizontalPodAutoscaler trait takes.
-			"#ScaleParams" => all!(params_schema(), obj! {
+			scaleParams => all!(params_schema(), obj! {
 				"min" => obj! {
 					"type" => int_type(),
 					"default" => 1,
@@ -30,7 +38,7 @@ pub fn hpa() -> String {
 				},
 			}),
 			// The spec fields of a HorizontalPodAutoscaler set from #ScaleParams.
-			"#ScaleSpec" => cue(r#"{
+			scaleSpec => cue(r#"{
 	#params: _
 	scaleTargetRef: {
 		apiVersion: #params.targetAPIVersion.value
@@ -42,15 +50,15 @@ pub fn hpa() -> String {
 	...
 }"#),
 			// A metric target: a percentage of the request, or a direct value.
-			"#Target" => obj! {
-				"#type" => enum_type!("Utilization", "AverageValue"),
-				"#value" => cue("_"),
-				"type" => cue("#type"),
-				If(eq(cue("#type"), "Utilization")) => obj! {
-					"averageUtilization" => cue("#value"),
+			target => obj! {
+				type_ => enum_type!("Utilization", "AverageValue"),
+				value => cue("_"),
+				"type" => type_.clone(),
+				If(eq(type_.clone(), "Utilization")) => obj! {
+					"averageUtilization" => value.clone(),
 				},
-				If(eq(cue("#type"), "AverageValue")) => obj! {
-					"averageValue" => cue("#value"),
+				If(eq(type_.clone(), "AverageValue")) => obj! {
+					"averageValue" => value.clone(),
 				},
 			},
 			Let("Autoscaler") => all!(trait_schema(), obj! {
@@ -58,10 +66,10 @@ pub fn hpa() -> String {
 					"deployments.apps",
 					"statefulsets.apps",
 				],
-				"params" => cue("#ScaleParams"),
+				"params" => scaleParams.clone(),
 			}),
 		}.into_value()),
-		with: vec![cue("Autoscaler").into_value()],
+		with: vec![autoscaler.clone().into_value()],
 		description: "Configure k8s HPA for Deployment or Statefulsets".into(),
 		pod_disruptive: false.into(),
 		params: decl(obj! {
@@ -92,8 +100,8 @@ pub fn hpa() -> String {
 					"metadata" => obj! {
 						"name" => ctx().get("name"),
 					},
-					"spec" => all!(all!(cue("#ScaleSpec"), obj! {
-						"#params" => cue("params"),
+					"spec" => all!(all!(scaleSpec.clone(), obj! {
+						params => params_.clone(),
 					}), obj! {
 						"metrics" => cue(r#"[
 	{

@@ -27,6 +27,8 @@ import (
 func VelaEnv() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
+	labels := sdk.Hidden("labels")
+	ns := sdk.Hidden("ns")
 	return sdk.SourceDefinition{
 		Name:        "vela-env",
 		Imports:     []string{"vela/kube"},
@@ -48,19 +50,19 @@ func VelaEnv() ([]byte, error) {
 		},
 		Params: sdk.Decl(sdk.Obj{}),
 		Run: sdk.Obj{
-			{"_ns", sdk.Call(source.KubeGet, source.KubeGetParams{
+			{ns, sdk.Call(source.KubeGet, source.KubeGetParams{
 				Resource: sdk.As[source.KubeGetParamsResource](sdk.NewNamespace(sdk.Obj{
 					{"metadata", sdk.Obj{
 						{"name", ctx.Get("namespace")},
 					}},
 				})),
 			})},
-			{"_labels", sdk.Raw("*_ns.$returns.metadata.labels | {}")},
+			{labels, sdk.Raw("*_ns.$returns.metadata.labels | {}")},
 			{"output", sdk.Obj{
 				{"name", sdk.Raw("*_labels[\"namespace.oam.dev/env\"] | context.namespace")},
 				{"namespace", ctx.Get("namespace")},
 				{"managed", sdk.Raw("[if _labels[\"namespace.oam.dev/env\"] != _|_ {true}, false][0]")},
-				{"labels", sdk.Raw("_labels")},
+				{"labels", labels},
 				{"annotations", sdk.Raw("*_ns.$returns.metadata.annotations | {}")},
 			}},
 		},

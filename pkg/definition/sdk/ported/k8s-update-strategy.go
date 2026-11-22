@@ -24,14 +24,15 @@ import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 func K8sUpdateStrategy() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
-	rolling := sdk.Local("rolling")
+	rolling := sdk.Definition("Rolling")
+	rolling_ := sdk.Local("rolling")
 	s := sdk.Local("s")
 	target := sdk.Local("target")
 	return sdk.TraitDefinition{
 		Name: "k8s-update-strategy",
 		Helpers: sdk.Obj{
 			// The rolling update bounds, each defaulted when left out.
-			{"#Rolling", sdk.Obj{
+			{rolling, sdk.Obj{
 				{"maxSurge", sdk.StringType.Default("25%")},
 				{"maxUnavailable", sdk.StringType.Default("25%")},
 				{"partition", sdk.IntType.Default(0)},
@@ -40,7 +41,7 @@ func K8sUpdateStrategy() ([]byte, error) {
 		More: sdk.Obj{
 			{sdk.Let("s"), sdk.P("strategy")},
 			{sdk.Let("target"), sdk.P("targetKind")},
-			{sdk.Let("rolling"), sdk.Raw("#Rolling & {if s.rollingStrategy != _|_ {s.rollingStrategy}}")},
+			{sdk.Let("rolling"), sdk.All(rolling, sdk.Raw("{if s.rollingStrategy != _|_ {s.rollingStrategy}}"))},
 		},
 		Description:   "Set k8s update strategy for Deployment/DaemonSet/StatefulSet",
 		Alias:         "",
@@ -70,8 +71,8 @@ func K8sUpdateStrategy() ([]byte, error) {
 						{"type", s.Get("type")},
 						{sdk.If(sdk.Eq(s.Get("type"), "RollingUpdate")), sdk.Obj{
 							{"rollingUpdate", sdk.Obj{
-								{"maxSurge", rolling.Get("maxSurge")},
-								{"maxUnavailable", rolling.Get("maxUnavailable")},
+								{"maxSurge", rolling_.Get("maxSurge")},
+								{"maxUnavailable", rolling_.Get("maxUnavailable")},
 							}},
 						}},
 					}},
@@ -82,7 +83,7 @@ func K8sUpdateStrategy() ([]byte, error) {
 						{"type", s.Get("type")},
 						{sdk.If(sdk.Eq(s.Get("type"), "RollingUpdate")), sdk.Obj{
 							{"rollingUpdate", sdk.Obj{
-								{"partition", rolling.Get("partition")},
+								{"partition", rolling_.Get("partition")},
 							}},
 						}},
 					}},
@@ -93,8 +94,8 @@ func K8sUpdateStrategy() ([]byte, error) {
 						{"type", s.Get("type")},
 						{sdk.If(sdk.Eq(s.Get("type"), "RollingUpdate")), sdk.Obj{
 							{"rollingUpdate", sdk.Obj{
-								{"maxSurge", rolling.Get("maxSurge")},
-								{"maxUnavailable", rolling.Get("maxUnavailable")},
+								{"maxSurge", rolling_.Get("maxSurge")},
+								{"maxUnavailable", rolling_.Get("maxUnavailable")},
 							}},
 						}},
 					}},

@@ -4,6 +4,11 @@ package ported
 import io.kubevela.definitions.*
 import io.kubevela.definitions.providers.*
 
+private val portStr = hidden("portStr")
+private val collect = local("collect")
+private val eps_port_filtered = local("eps_port_filtered")
+private val eps_port_name_filtered = local("eps_port_name_filtered")
+
 /** collectServiceEndpoints publishes collect-service-endpoints. */
 fun collectServiceEndpoints(): String = defineWorkflowStep(
 	name = "collect-service-endpoints",
@@ -36,19 +41,19 @@ fun collectServiceEndpoints(): String = defineWorkflowStep(
 		"outputs" to obj(
 			"eps_port_name_filtered" to cue("*[] | [...]"),
 			If(not(p("portName").isSet())) to obj(
-				"eps_port_name_filtered" to cue("collect.\$returns.list"),
+				"eps_port_name_filtered" to collect["\$returns"]["list"],
 			),
 			If(p("portName").isSet()) to obj(
 				"eps_port_name_filtered" to cue("[for ep in collect.\$returns.list if params.portName.value == ep.endpoint.portName {ep}]"),
 			),
 			"eps_port_filtered" to cue("*[] | [...]"),
 			If(not(p("port").isSet())) to obj(
-				"eps_port_filtered" to cue("eps_port_name_filtered"),
+				"eps_port_filtered" to eps_port_name_filtered,
 			),
 			If(p("port").isSet()) to obj(
 				"eps_port_filtered" to cue("[for ep in eps_port_name_filtered if params.port.value == ep.endpoint.port {ep}]"),
 			),
-			"eps" to cue("eps_port_filtered"),
+			"eps" to eps_port_filtered,
 			"endpoints" to cue("*[] | [...]"),
 			If(p("outer").isSet()) to obj(
 				"tmps" to cue("""[for ep in eps {
@@ -63,7 +68,7 @@ fun collectServiceEndpoints(): String = defineWorkflowStep(
 				"endpoints" to cue("[for ep in tmps if (!params.outer.value || ep.outer) {ep}]"),
 			),
 			If(not(p("outer").isSet())) to obj(
-				"endpoints" to cue("eps_port_filtered"),
+				"endpoints" to eps_port_filtered,
 			),
 		),
 		"wait" to call(BuiltinConditionalWait, BuiltinConditionalWaitParams(
@@ -72,7 +77,7 @@ fun collectServiceEndpoints(): String = defineWorkflowStep(
 		"value" to obj(
 			If(cue("len(outputs.endpoints) > 0")) to obj(
 				"endpoint" to cue("outputs.endpoints[0].endpoint"),
-				"_portStr" to cue("strconv.FormatInt(endpoint.port, 10)"),
+				portStr to cue("strconv.FormatInt(endpoint.port, 10)"),
 				"url" to cue("\"\\(params.protocal.value)://\\(endpoint.host):\\(_portStr)\""),
 			),
 		),

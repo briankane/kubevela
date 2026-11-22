@@ -3,11 +3,16 @@ use vela_definitions::*;
 
 /// cpuscaler publishes cpuscaler.
 pub fn cpuscaler() -> String {
+	let scaleParams = def("ScaleParams");
+	let scaleSpec = def("ScaleSpec");
+	let params = def("params");
+	let autoscaler = local("Autoscaler");
+	let params_ = local("params");
 	TraitDefinition {
 		name: "cpuscaler",
 		helpers: Some(obj! {
 			// The replica bounds and scale target every HorizontalPodAutoscaler trait takes.
-			"#ScaleParams" => all!(params_schema(), obj! {
+			scaleParams => all!(params_schema(), obj! {
 				"min" => obj! {
 					"type" => int_type(),
 					"default" => 1,
@@ -30,7 +35,7 @@ pub fn cpuscaler() -> String {
 				},
 			}),
 			// The spec fields of a HorizontalPodAutoscaler set from #ScaleParams.
-			"#ScaleSpec" => cue(r#"{
+			scaleSpec => cue(r#"{
 	#params: _
 	scaleTargetRef: {
 		apiVersion: #params.targetAPIVersion.value
@@ -46,10 +51,10 @@ pub fn cpuscaler() -> String {
 					"deployments.apps",
 					"statefulsets.apps",
 				],
-				"params" => cue("#ScaleParams"),
+				"params" => scaleParams.clone(),
 			}),
 		}.into_value()),
-		with: vec![cue("Autoscaler").into_value()],
+		with: vec![autoscaler.clone().into_value()],
 		description: "Automatically scale the component based on CPU usage.".into(),
 		params: decl(obj! {
 			"cpuUtil" => t::int().describe("Specify the average CPU utilization, for example, 50 means the CPU usage is 50%").default(50),
@@ -62,8 +67,8 @@ pub fn cpuscaler() -> String {
 					"metadata" => obj! {
 						"name" => ctx().get("name"),
 					},
-					"spec" => all!(all!(cue("#ScaleSpec"), obj! {
-						"#params" => cue("params"),
+					"spec" => all!(all!(scaleSpec.clone(), obj! {
+						params => params_.clone(),
 					}), obj! {
 						"targetCPUUtilizationPercentage" => p("cpuUtil"),
 					}),

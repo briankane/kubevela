@@ -24,6 +24,8 @@ import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 func Resource() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
+	quantity := sdk.Definition("Quantity")
+	podTrait := sdk.Local("PodTrait")
 	c := sdk.Local("c")
 	content := sdk.Local("content")
 	lim := sdk.Local("lim")
@@ -43,9 +45,9 @@ func Resource() ([]byte, error) {
 					"jobs.batch",
 				})},
 			})},
-			{"#Quantity", sdk.Raw("=~\"^([1-9][0-9]{0,63})(E|P|T|G|M|K|Ei|Pi|Ti|Gi|Mi|Ki)$\"")},
+			{quantity, sdk.Raw("=~\"^([1-9][0-9]{0,63})(E|P|T|G|M|K|Ei|Pi|Ti|Gi|Mi|Ki)$\"")},
 		},
-		With: []any{sdk.Raw("PodTrait")},
+		With: []any{podTrait},
 		More: sdk.Obj{
 			{sdk.Let("c"), sdk.P("cpu")},
 			{sdk.Let("m"), sdk.P("memory")},

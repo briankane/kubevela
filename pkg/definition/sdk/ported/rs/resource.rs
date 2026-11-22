@@ -3,6 +3,8 @@ use vela_definitions::*;
 
 /// resource publishes resource.
 pub fn resource() -> String {
+	let quantity = def("Quantity");
+	let podTrait = local("PodTrait");
 	let c = local("c");
 	let content = local("content");
 	let lim = local("lim");
@@ -22,9 +24,9 @@ pub fn resource() -> String {
 					"jobs.batch",
 				]),
 			}),
-			"#Quantity" => cue("=~\"^([1-9][0-9]{0,63})(E|P|T|G|M|K|Ei|Pi|Ti|Gi|Mi|Ki)$\""),
+			quantity => cue("=~\"^([1-9][0-9]{0,63})(E|P|T|G|M|K|Ei|Pi|Ti|Gi|Mi|Ki)$\""),
 		}.into_value()),
-		with: vec![cue("PodTrait").into_value()],
+		with: vec![podTrait.clone().into_value()],
 		more: obj! {
 			Let("c") => p("cpu"),
 			Let("m") => p("memory"),

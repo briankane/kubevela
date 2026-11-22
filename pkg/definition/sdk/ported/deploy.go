@@ -24,6 +24,7 @@ import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 func Deploy() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
+	deliveryStep := sdk.Local("DeliveryStep")
 	return sdk.WorkflowStepDefinition{
 		Name:    "deploy",
 		Imports: []string{"vela/builtin", "vela/multicluster"},
@@ -34,7 +35,7 @@ func Deploy() ([]byte, error) {
 				{"scope", "Application"},
 			})},
 		},
-		With:        []any{sdk.Raw("DeliveryStep")},
+		With:        []any{deliveryStep},
 		Description: "A powerful and unified deploy step for components multi-cluster delivery with policies.",
 		Params: sdk.Decl(sdk.Obj{
 			{"auto", sdk.Bool().Describe("If set to false, the workflow will suspend automatically before this step, default to be true.").Default(true)},

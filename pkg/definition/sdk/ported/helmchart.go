@@ -24,6 +24,7 @@ import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 func Helmchart() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
+	rendered := sdk.Hidden("rendered")
 	opts := sdk.Local("opts")
 	rel := sdk.Local("rel")
 	velaContext := sdk.Local("velaContext")
@@ -62,7 +63,7 @@ func Helmchart() ([]byte, error) {
 					{"cluster", ctx.Get("cluster")},
 				}},
 			}},
-			{"_rendered", sdk.All(sdk.Raw("helm.#Render"), sdk.Obj{
+			{rendered, sdk.All(sdk.Raw("helm.#Render"), sdk.Obj{
 				{"$params", sdk.Obj{
 					{"chart", sdk.P("chart")},
 					{"release", rel},

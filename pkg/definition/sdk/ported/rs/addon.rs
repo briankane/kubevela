@@ -3,6 +3,10 @@ use vela_definitions::*;
 
 /// addon publishes addon.
 pub fn addon() -> String {
+	let ownedAppStatus = def("OwnedAppStatus");
+	let placement = def("Placement");
+	let registry = local("Registry");
+	let render = hidden("render");
 	let phase = local("phase");
 	let st = local("st");
 	ComponentDefinition {
@@ -11,7 +15,7 @@ pub fn addon() -> String {
 		helpers: Some(obj! {
 			// #OwnedAppStatus reports the owned Application's health: Ready:<healthy>/<total>
 			// of its components, the shape webservice reports, naming the first failing one.
-			"#OwnedAppStatus" => all!(status_schema(), obj! {
+			ownedAppStatus => all!(status_schema(), obj! {
 				Let("st") => ctx().get("output").get("status"),
 				Let("phase") => or_else(st.get("status"), ""),
 				Let("services") => or_else(st.get("services"), arr![]),
@@ -30,7 +34,7 @@ pub fn addon() -> String {
 	phase,
 ][0]"#),
 			}),
-			"#Placement" => obj! {
+			placement => obj! {
 				optional("clusters") => list_type(string_type()),
 				optional("clusterLabelSelector") => cue(r#"{
 	[string]: string
@@ -47,12 +51,12 @@ pub fn addon() -> String {
 				"workload" => obj! {
 					"type" => "autodetects.core.oam.dev",
 				},
-				"status" => cue("#OwnedAppStatus"),
+				"status" => ownedAppStatus.clone(),
 			}),
 		}.into_value()),
-		with: vec![cue("Registry").into_value()],
+		with: vec![registry.clone().into_value()],
 		more: obj! {
-			"_render" => all!(cue("addon.#Render"), obj! {
+			render => all!(cue("addon.#Render"), obj! {
 				"$params" => obj! {
 					"addon" => p("addon"),
 					"version" => p("version"),
@@ -78,7 +82,7 @@ pub fn addon() -> String {
 			"placement" => t::cue("#Placement").describe("Where the addon installs, in the same form as a type: module\ncomponent's placement. Its imported modules follow it, keeping their\nhub objects on the hub. Set clusters or clusterLabelSelector. Refused\nfor an addon that defines its own topology policy or workflow.").optional(),
 		}).into(),
 		workload: obj! {
-			"resource" => cue("_render.$returns.application"),
+			"resource" => render.get("$returns").get("application"),
 		}.into(),
 		..Default::default()
 	}

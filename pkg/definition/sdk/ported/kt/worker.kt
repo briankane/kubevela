@@ -3,6 +3,7 @@ package ported
 
 import io.kubevela.definitions.*
 
+private val healthProbe = def("HealthProbe")
 private val deDupVolumesArray = local("deDupVolumesArray")
 private val mountsArray = local("mountsArray")
 private val out = local("out")
@@ -15,7 +16,7 @@ private val v_ = local("v")
 fun worker(): String = defineComponent(
 	name = "worker",
 	helpers = obj(
-		"#HealthProbe" to obj(
+		healthProbe to obj(
 			Doc(optional("exec")) to usage("Instructions for assessing container health by executing a command. Either this attribute or the httpGet attribute or the tcpSocket attribute MUST be specified. This attribute is mutually exclusive with both the httpGet attribute and the tcpSocket attribute."),
 			optional("exec") to obj(
 				Doc("command") to usage("A command to be executed inside the container to assess its health. Each space delimited token of the command is a separate array element. Commands exiting 0 are considered to be successful probes, whilst all other exit codes are considered failures."),

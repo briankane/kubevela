@@ -1,15 +1,23 @@
 // hpa, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, Doc, each, enumType, eq, For, If, intType, Let, ne, not, or, paramRefs, paramsSchema, rawParam, stringType, t, traitSchema } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, def, Doc, each, enumType, eq, For, If, intType, Let, local, ne, not, or, paramRefs, paramsSchema, rawParam, stringType, t, traitSchema } from "../../ts/typed";
 import { defineTrait } from "../../ts/roles";
 
 const p = paramRefs();
 const ctx = context();
+const scaleParams = def("ScaleParams");
+const scaleSpec = def("ScaleSpec");
+const target = def("Target");
+const params = def("params");
+const type = def("type");
+const value = def("value");
+const autoscaler = local("Autoscaler");
+const params_ = local("params");
 
 console.log(defineTrait({
 	name: "hpa",
 	helpers: {
 		// The replica bounds and scale target every HorizontalPodAutoscaler trait takes.
-		"#ScaleParams": all(paramsSchema, {
+		[scaleParams]: all(paramsSchema, {
 			min: {
 				type: intType,
 				default: 1,
@@ -32,7 +40,7 @@ console.log(defineTrait({
 			},
 		}),
 		// The spec fields of a HorizontalPodAutoscaler set from #ScaleParams.
-		"#ScaleSpec": cue(String.raw`{
+		[scaleSpec]: cue(String.raw`{
 	#params: _
 	scaleTargetRef: {
 		apiVersion: #params.targetAPIVersion.value
@@ -44,15 +52,15 @@ console.log(defineTrait({
 	...
 }`),
 		// A metric target: a percentage of the request, or a direct value.
-		"#Target": {
-			"#type": enumType("Utilization", "AverageValue"),
-			"#value": cue("_"),
-			type: cue("#type"),
-			[If(eq(cue("#type"), "Utilization"))]: {
-				averageUtilization: cue("#value"),
+		[target]: {
+			[type]: enumType("Utilization", "AverageValue"),
+			[value]: cue("_"),
+			type: type,
+			[If(eq(type, "Utilization"))]: {
+				averageUtilization: value,
 			},
-			[If(eq(cue("#type"), "AverageValue"))]: {
-				averageValue: cue("#value"),
+			[If(eq(type, "AverageValue"))]: {
+				averageValue: value,
 			},
 		},
 		[Let("Autoscaler")]: all(traitSchema, {
@@ -60,10 +68,10 @@ console.log(defineTrait({
 				"deployments.apps",
 				"statefulsets.apps",
 			],
-			params: cue("#ScaleParams"),
+			params: scaleParams,
 		}),
 	},
-	with: [cue("Autoscaler")],
+	with: [autoscaler],
 	description: "Configure k8s HPA for Deployment or Statefulsets",
 	podDisruptive: false,
 	params: decl({
@@ -94,8 +102,8 @@ console.log(defineTrait({
 				metadata: {
 					name: ctx.name,
 				},
-				spec: all(all(cue("#ScaleSpec"), {
-					"#params": cue("params"),
+				spec: all(all(scaleSpec, {
+					[params]: params_,
 				}), {
 					metrics: cue(String.raw`[
 	{

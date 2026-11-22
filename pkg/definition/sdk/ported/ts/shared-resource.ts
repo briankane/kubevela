@@ -1,15 +1,18 @@
 // shared-resource, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, listType, ne, not, optional, or, paramRefs, policySchema, rawParam, stringType, t, usage } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, def, Doc, each, eq, For, If, Let, listType, local, ne, not, optional, or, paramRefs, policySchema, rawParam, stringType, t, usage } from "../../ts/typed";
 import { definePolicy } from "../../ts/roles";
 
 const p = paramRefs();
 const ctx = context();
+const ruleSelector = def("RuleSelector");
+const selectorRule = def("SelectorRule");
+const selectorRules = local("SelectorRules");
 
 console.log(definePolicy({
 	name: "shared-resource",
 	helpers: {
 		// #RuleSelector picks the resources a rule of the resource policies applies to.
-		"#RuleSelector": {
+		[ruleSelector]: {
 			[Doc(optional("componentNames"))]: usage("Select resources by component names"),
 			[optional("componentNames")]: listType(stringType),
 			[Doc(optional("componentTypes"))]: usage("Select resources by component types"),
@@ -24,9 +27,9 @@ console.log(definePolicy({
 			[optional("resourceNames")]: listType(stringType),
 		},
 		// #SelectorRule is a rule that is only its selector.
-		"#SelectorRule": {
+		[selectorRule]: {
 			[Doc("selector")]: usage("Specify how to select the targets of the rule"),
-			selector: cue("#RuleSelector"),
+			selector: ruleSelector,
 		},
 		// SelectorRules is a policy whose rules are only selectors.
 		[Let("SelectorRules")]: all(policySchema, {
@@ -37,7 +40,7 @@ console.log(definePolicy({
 			},
 		}),
 	},
-	with: [cue("SelectorRules")],
+	with: [selectorRules],
 	description: "Configure the resources to be sharable across applications.",
 	params: decl({
 		"rules": rawParam(String.raw`{

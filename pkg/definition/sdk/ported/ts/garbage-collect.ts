@@ -1,15 +1,16 @@
 // garbage-collect, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, listType, ne, not, optional, or, paramRefs, rawParam, stringType, t, usage } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, def, Doc, each, eq, For, If, Let, listType, ne, not, optional, or, paramRefs, rawParam, stringType, t, usage } from "../../ts/typed";
 import { definePolicy } from "../../ts/roles";
 
 const p = paramRefs();
 const ctx = context();
+const ruleSelector = def("RuleSelector");
 
 console.log(definePolicy({
 	name: "garbage-collect",
 	helpers: {
 		// #RuleSelector picks the resources a rule of the resource policies applies to.
-		"#RuleSelector": {
+		[ruleSelector]: {
 			[Doc(optional("componentNames"))]: usage("Select resources by component names"),
 			[optional("componentNames")]: listType(stringType),
 			[Doc(optional("componentTypes"))]: usage("Select resources by component types"),

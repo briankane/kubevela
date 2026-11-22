@@ -3,6 +3,11 @@ use vela_definitions::*;
 
 /// module publishes module.
 pub fn module() -> String {
+	let ownedAppStatus = def("OwnedAppStatus");
+	let placement = def("Placement");
+	let registry = local("Registry");
+	let namespace = hidden("namespace");
+	let render = hidden("render");
 	let phase = local("phase");
 	let st = local("st");
 	ComponentDefinition {
@@ -11,7 +16,7 @@ pub fn module() -> String {
 		helpers: Some(obj! {
 			// #OwnedAppStatus reports the owned Application's health: Ready:<healthy>/<total>
 			// of its components, the shape webservice reports, naming the first failing one.
-			"#OwnedAppStatus" => all!(status_schema(), obj! {
+			ownedAppStatus => all!(status_schema(), obj! {
 				Let("st") => ctx().get("output").get("status"),
 				Let("phase") => or_else(st.get("status"), ""),
 				Let("services") => or_else(st.get("services"), arr![]),
@@ -30,7 +35,7 @@ pub fn module() -> String {
 	phase,
 ][0]"#),
 			}),
-			"#Placement" => obj! {
+			placement => obj! {
 				optional("clusters") => list_type(string_type()),
 				optional("clusterLabelSelector") => cue(r#"{
 	[string]: string
@@ -47,22 +52,22 @@ pub fn module() -> String {
 				"workload" => obj! {
 					"type" => "autodetects.core.oam.dev",
 				},
-				"status" => cue("#OwnedAppStatus"),
+				"status" => ownedAppStatus.clone(),
 			}),
 		}.into_value()),
-		with: vec![cue("Registry").into_value()],
+		with: vec![registry.clone().into_value()],
 		more: obj! {
 			// The definitions install into the namespace of the Application installing
 			// the module. An owned addon Application lives in vela-system, so it carries
 			// the installing namespace in an annotation, honoured only there.
 			Let("fromAddon") => and(ctx().get("appLabels").get("addons.oam.dev/name").is_set(), ctx().get("appAnnotations").get("modules.oam.dev/install-namespace").is_set()),
-			"_namespace" => cue("[if fromAddon {context.appAnnotations[\"modules.oam.dev/install-namespace\"]}, context.namespace][0]"),
+			namespace => cue("[if fromAddon {context.appAnnotations[\"modules.oam.dev/install-namespace\"]}, context.namespace][0]"),
 			// The provider checks placement, during admission too.
-			"_render" => all!(cue("module.#Render"), obj! {
+			render => all!(cue("module.#Render"), obj! {
 				"$params" => obj! {
 					"module" => p("module"),
 					"registry" => p("registry"),
-					"namespace" => cue("_namespace"),
+					"namespace" => namespace.clone(),
 					"version" => p("version"),
 					If(p("placement").is_set()) => obj! {
 						"placement" => p("placement"),
@@ -79,7 +84,7 @@ pub fn module() -> String {
 			"namespace" => t::cue("_").optional().removed("namespace is no longer accepted: a module's definitions install into the namespace of the Application that installs it"),
 		}).into(),
 		workload: obj! {
-			"resource" => cue("_render.$returns.application"),
+			"resource" => render.get("$returns").get("application"),
 		}.into(),
 		..Default::default()
 	}

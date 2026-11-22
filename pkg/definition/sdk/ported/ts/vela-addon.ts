@@ -1,17 +1,23 @@
 // vela-addon, generated from its CUE by structured.GenerateSDK.
-import { all, and, boolType, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, sourceSchema, stringType, t } from "../../ts/typed";
+import { all, and, boolType, call, Clause, context, cue, decl, def, Doc, each, eq, For, hidden, If, Let, local, ne, not, or, paramRefs, rawParam, sourceSchema, stringType, t } from "../../ts/typed";
 import { defineSource } from "../../ts/roles";
 import { application } from "../../ts/kinds";
 import { kube } from "../../ts/source";
 
 const p = paramRefs();
 const ctx = context();
+const applicationKind = def("ApplicationKind");
+const liveStatus = local("LiveStatus");
+const addonNamespace = hidden("addonNamespace");
+const apps = hidden("apps");
+const found = hidden("found");
+const items = hidden("items");
 
 console.log(defineSource({
 	name: "vela-addon",
 	imports: ["vela/kube"],
 	helpers: {
-		"#ApplicationKind": application({}),
+		[applicationKind]: application({}),
 		// A source reporting live status: kept for a minute, and never served stale.
 		[Let("LiveStatus")]: all(sourceSchema, {
 			storage: {
@@ -20,7 +26,7 @@ console.log(defineSource({
 			},
 		}),
 	},
-	with: [cue("LiveStatus")],
+	with: [liveStatus],
 	description: "Whether a KubeVela addon is installed and running, and the name and namespace of the Application it built - chain into vela-app for the detail.",
 	schema: {
 		installed: boolType,
@@ -34,23 +40,23 @@ console.log(defineSource({
 	}),
 	run: {
 		// interpolated, so the parameter's default is settled before it meets kube.#List's own default for filter.namespace
-		_addonNamespace: cue("\"\\(params.namespace.value)\""),
-		_apps: call(kube.List, {
-			resource: cue("#ApplicationKind"),
+		[addonNamespace]: cue("\"\\(params.namespace.value)\""),
+		[apps]: call(kube.List, {
+			resource: applicationKind,
 			filter: {
-				namespace: cue("_addonNamespace"),
+				namespace: addonNamespace,
 				matchingLabels: {
 					"addons.oam.dev/name": p.name,
 				},
 			},
 		}),
-		_items: cue("*_apps.$returns.items | []"),
-		_found: cue("len(_items) \u003e 0"),
+		[items]: cue("*_apps.$returns.items | []"),
+		[found]: cue("len(_items) \u003e 0"),
 		output: {
-			installed: cue("_found"),
+			installed: found,
 			running: cue("[if _found if (*_items[0].status.status | \"\") == \"running\" {true}, false][0]"),
 			app: cue("[if _found {_items[0].metadata.name}, \"\"][0]"),
-			namespace: cue("_addonNamespace"),
+			namespace: addonNamespace,
 		},
 	},
 }));

@@ -3,30 +3,37 @@ use vela_definitions::*;
 
 /// delete_config publishes delete-config.
 pub fn delete_config() -> String {
+	let configName = def("ConfigName");
+	let configNamespace = def("ConfigNamespace");
+	let configParams = def("ConfigParams");
+	let configRef = def("ConfigRef");
+	let params = def("params");
+	let configStep = local("ConfigStep");
+	let params_ = local("params");
 	WorkflowStepDefinition {
 		name: "delete-config",
 		imports: vec!["vela/config"],
 		helpers: Some(obj! {
-			"#ConfigName" => all!(parameter_schema(), obj! {
+			configName => all!(parameter_schema(), obj! {
 				"type" => string_type(),
 				"required" => true,
 				"description" => "Specify the name of the config.",
 			}),
 			// A default read from the context is not concrete when the schema is
 			// published, so required keeps the parameter listed as required there.
-			"#ConfigNamespace" => all!(parameter_schema(), obj! {
+			configNamespace => all!(parameter_schema(), obj! {
 				"type" => string_type(),
 				"default" => ctx().get("namespace"),
 				"required" => true,
 				"description" => "Specify the namespace of the config.",
 			}),
 			// The parameters naming one config.
-			"#ConfigParams" => all!(params_schema(), obj! {
-				"name" => cue("#ConfigName"),
-				"namespace" => cue("#ConfigNamespace"),
+			configParams => all!(params_schema(), obj! {
+				"name" => configName.clone(),
+				"namespace" => configNamespace.clone(),
 			}),
 			// The $params naming one config, from a step's params.
-			"#ConfigRef" => cue(r#"{
+			configRef => cue(r#"{
 	#params:   _
 	name:      #params.name.value
 	namespace: #params.namespace.value
@@ -36,13 +43,13 @@ pub fn delete_config() -> String {
 				"category" => "Config Management",
 			}),
 		}.into_value()),
-		with: vec![cue("ConfigStep").into_value()],
+		with: vec![configStep.clone().into_value()],
 		description: "Delete a config: the Config, and with it its Secret and outputs, or the legacy Secret and its outputs".into(),
-		params: cue("#ConfigParams").into(),
+		params: configParams.clone().into(),
 		run: obj! {
 			"deploy" => all!(cue("config.#DeleteConfig"), obj! {
-				"$params" => all!(cue("#ConfigRef"), obj! {
-					"#params" => cue("params"),
+				"$params" => all!(configRef.clone(), obj! {
+					params => params_.clone(),
 				}),
 			}),
 		}.into(),

@@ -1,9 +1,11 @@
 // ref-objects, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, componentSchema, context, cue, decl, Doc, each, eq, For, If, Let, local, ne, not, or, orElse, paramRefs, rawParam, t } from "../../ts/typed";
+import { all, and, call, Clause, componentSchema, context, cue, decl, def, Doc, each, eq, For, If, Let, local, ne, not, or, orElse, paramRefs, rawParam, t } from "../../ts/typed";
 import { defineComponent } from "../../ts/roles";
 
 const p = paramRefs();
 const ctx = context();
+const k8sObject = def("K8sObject");
+const objects = local("Objects");
 const out = local("out");
 
 console.log(defineComponent({
@@ -31,7 +33,7 @@ console.log(defineComponent({
 	}
 }`),
 		}),
-		"#K8sObject": cue(String.raw`{
+		[k8sObject]: cue(String.raw`{
 	// +usage=The resource type for the Kubernetes objects
 	resource?: string
 	// +usage=The group name for the Kubernetes objects
@@ -47,7 +49,7 @@ console.log(defineComponent({
 	...
 }`),
 	},
-	with: [cue("Objects")],
+	with: [objects],
 	description: "Ref-objects allow users to specify ref objects to use. Notice that this component type have special handle logic.",
 	labels: {
 		"ui-hidden": "true",

@@ -160,7 +160,8 @@ def _publish(v: Any) -> Any:
 
 def _publish_fields(fields: Dict[str, Any]) -> Dict[str, Any]:
     out: Dict[str, Any] = {}
-    for name, x in fields.items():
+    for key, x in fields.items():
+        name = key._path if isinstance(key, Ref) else key
         if x is None:
             continue
         cond = _condition(x)

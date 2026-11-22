@@ -179,7 +179,7 @@ func emitRs(d *sdkDef, fn string) (string, error) {
 	}, func(xs []string) string { return "vec![" + strings.Join(xs, ", ") + "]" }))
 	b.WriteString("\t\t..Default::default()\n\t}\n\t.publish()\n}\n")
 	code, decls := declareLocals(b.String(), l.locs, l.taken(rsKeywords, l.kinds, map[string]bool{"obj": true, "arr": true, "all": true, fn: true}),
-		func(id, n string) string { return "\tlet " + id + " = local(" + rsString(n) + ");\n" })
+		func(id, kind, n string) string { return "\tlet " + id + " = " + kind + "(" + rsString(n) + ");\n" })
 	code = strings.Replace(code, "() -> String {\n", "() -> String {\n"+decls, 1)
 	head := "// " + d.name + ", generated from its CUE by structured.GenerateSDK.\nuse " + RustCrate + "::*;\n"
 	if usesSet {

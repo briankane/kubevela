@@ -27,14 +27,28 @@ import (
 func VelaApp() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
+	application := sdk.Definition("Application")
+	applicationKind := sdk.Definition("ApplicationKind")
+	clusterOf := sdk.Definition("ClusterOf")
+	name := sdk.Definition("name")
+	namespace := sdk.Definition("namespace")
+	service := sdk.Definition("service")
+	liveStatus := sdk.Local("LiveStatus")
+	app := sdk.Hidden("app")
+	clusters := sdk.Hidden("clusters")
+	names := sdk.Hidden("names")
+	ns := sdk.Hidden("ns")
+	placed := sdk.Hidden("placed")
+	services := sdk.Hidden("services")
+	status := sdk.Hidden("status")
 	s := sdk.Local("s")
 	return sdk.SourceDefinition{
 		Name:    "vela-app",
 		Imports: []string{"vela/kube"},
 		Helpers: sdk.Obj{
-			{"#ApplicationKind", sdk.NewApplication(sdk.Obj{})},
+			{applicationKind, sdk.NewApplication(sdk.Obj{})},
 			// An Application by name and namespace, as kube.#Get takes it.
-			{"#Application", sdk.Raw(`{
+			{application, sdk.Raw(`{
 	#ApplicationKind
 	#name:      string
 	#namespace: string
@@ -44,8 +58,8 @@ func VelaApp() ([]byte, error) {
 	}
 }`)},
 			// The cluster an Application's service entry is placed in, the hub reporting none.
-			{"#ClusterOf", sdk.Obj{
-				{"#service", sdk.Raw("_")},
+			{clusterOf, sdk.Obj{
+				{service, sdk.Raw("_")},
 				{"out", sdk.Raw("[if (*#service.cluster | \"\") != \"\" {*#service.cluster | \"\"}, \"local\"][0]")},
 			}},
 			// A source reporting live status: kept for a minute, and never served stale.
@@ -56,7 +70,7 @@ func VelaApp() ([]byte, error) {
 				}},
 			})},
 		},
-		With:        []any{sdk.Raw("LiveStatus")},
+		With:        []any{liveStatus},
 		Description: "The status of another KubeVela Application - phase, overall health, workflow state, and per-component status broken down by the cluster each is placed in. Status only; never its spec.",
 		Schema: sdk.Obj{
 			{"name", sdk.StringType},
@@ -90,17 +104,17 @@ func VelaApp() ([]byte, error) {
 			{"namespace", sdk.String().Describe("Namespace it lives in. Defaults to the consuming Application's own.").Optional()},
 		}),
 		Run: sdk.Obj{
-			{"_ns", sdk.Raw("*params.namespace.value | context.namespace")},
-			{"_app", sdk.Call(source.KubeGet, source.KubeGetParams{
-				Resource: sdk.As[source.KubeGetParamsResource](sdk.All(sdk.Raw("#Application"), sdk.Obj{
-					{"#name", sdk.P("name")},
-					{"#namespace", sdk.Raw("_ns")},
+			{ns, sdk.Raw("*params.namespace.value | context.namespace")},
+			{app, sdk.Call(source.KubeGet, source.KubeGetParams{
+				Resource: sdk.As[source.KubeGetParamsResource](sdk.All(application, sdk.Obj{
+					{name, sdk.P("name")},
+					{namespace, ns},
 				})),
 			})},
-			{"_status", sdk.Raw("*_app.$returns.status | {}")},
-			{"_services", sdk.Raw("*_status.services | []")},
-			{"_placed", sdk.Arr{
-				sdk.Each(sdk.For("s", sdk.Raw("_services")), sdk.Obj{
+			{status, sdk.Raw("*_app.$returns.status | {}")},
+			{services, sdk.Raw("*_status.services | []")},
+			{placed, sdk.Arr{
+				sdk.Each(sdk.For("s", services), sdk.Obj{
 					{"name", s.Get("name")},
 					{"cluster", sdk.Raw("(#ClusterOf & {#service: s}).out")},
 					{"healthy", s.Get("healthy")},
@@ -108,17 +122,17 @@ func VelaApp() ([]byte, error) {
 					{"namespace", sdk.Raw("*s.namespace | \"\"")},
 				}),
 			}},
-			{"_names", sdk.Raw("[for n in {for p in _placed {\"\\(p.name)\": p.name}} {n}]")},
-			{"_clusters", sdk.Raw("[for c in {for p in _placed {\"\\(p.cluster)\": p.cluster}} {c}]")},
+			{names, sdk.Raw("[for n in {for p in _placed {\"\\(p.name)\": p.name}} {n}]")},
+			{clusters, sdk.Raw("[for c in {for p in _placed {\"\\(p.cluster)\": p.cluster}} {c}]")},
 			{"output", sdk.Obj{
 				{"name", sdk.P("name")},
-				{"namespace", sdk.Raw("_ns")},
+				{"namespace", ns},
 				{"phase", sdk.Raw("*_status.status | \"unknown\"")},
 				{"healthy", sdk.And(sdk.Raw("(len(_services) > 0)"), sdk.Eq(sdk.Raw("len([for s in _services if !s.healthy {s}])"), 0))},
-				{sdk.If(sdk.Raw("_status.latestRevision").IsSet()), sdk.Obj{
-					{"revision", sdk.Raw("_status.latestRevision.name")},
+				{sdk.If(status.Get("latestRevision").IsSet()), sdk.Obj{
+					{"revision", status.Get("latestRevision").Get("name")},
 				}},
-				{sdk.If(sdk.Raw("_status.workflow").IsSet()), sdk.Obj{
+				{sdk.If(status.Get("workflow").IsSet()), sdk.Obj{
 					{"workflow", sdk.Obj{
 						{"mode", sdk.Raw("*_status.workflow.mode | \"\"")},
 						{"phase", sdk.Raw("*_status.workflow.status | \"unknown\"")},
@@ -128,8 +142,8 @@ func VelaApp() ([]byte, error) {
 						{"message", sdk.Raw("*_status.workflow.message | \"\"")},
 					}},
 				}},
-				{"components", sdk.Raw("_names")},
-				{"clusters", sdk.Raw("_clusters")},
+				{"components", names},
+				{"clusters", clusters},
 				{"services", sdk.Raw(`{
 	for n in _names {
 		"\(n)": {

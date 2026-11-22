@@ -1,41 +1,49 @@
 """gateway, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
-from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, each, eq,
-                                     int_type, ne, not_, or_, param_refs, parameter_schema, raw_param, string_type)
+from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, def_,
+                                     each, eq, int_type, ne, not_, or_, param_refs, parameter_schema, raw_param,
+                                     string_type)
 from vela_definitions.roles import define_trait
 
 p = param_refs()
 ctx = context()
+backend = def_("Backend")
+domain = def_("Domain")
+http = def_("HTTP")
+ingressAPIVersion = def_("IngressAPIVersion")
+legacy = def_("Legacy")
+port = def_("port")
+service = def_("service")
 
 print(define_trait(
 	"gateway",
 	imports=["strconv"],
 	helpers={
 		# Clusters before 1.19 serve only the beta Ingress API.
-		"#Legacy": cue("context.clusterVersion.minor \u003c 19"),
-		"#IngressAPIVersion": cue("[if #Legacy {\"networking.k8s.io/v1beta1\"}, \"networking.k8s.io/v1\"][0]"),
+		legacy: cue("context.clusterVersion.minor \u003c 19"),
+		ingressAPIVersion: cue("[if #Legacy {\"networking.k8s.io/v1beta1\"}, \"networking.k8s.io/v1\"][0]"),
 		# The backend an Ingress path routes to, in the shape its API version takes.
-		"#Backend": {
-			"#service": string_type,
-			"#port": int_type,
-			If(cue("#Legacy")): {
-				"serviceName": cue("#service"),
-				"servicePort": cue("#port"),
+		backend: {
+			service: string_type,
+			port: int_type,
+			If(legacy): {
+				"serviceName": service,
+				"servicePort": port,
 			},
-			If(not_(cue("#Legacy"))): {
+			If(not_(legacy)): {
 				"service": {
-					"name": cue("#service"),
+					"name": service,
 					"port": {
-						"number": cue("#port"),
+						"number": port,
 					},
 				},
 			},
 		},
-		"#Domain": all_of(parameter_schema, {
+		domain: all_of(parameter_schema, {
 			"type": string_type,
 			"description": "Specify the domain you want to expose",
 		}),
-		"#HTTP": all_of(parameter_schema, {
+		http: all_of(parameter_schema, {
 			"type": cue(r'''{
 	[string]: int
 }'''),

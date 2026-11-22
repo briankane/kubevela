@@ -3,6 +3,7 @@ use vela_definitions::*;
 
 /// export_service publishes export-service.
 pub fn export_service() -> String {
+	let meta = local("meta");
 	WorkflowStepDefinition {
 		name: "export-service",
 		imports: vec!["vela/kube", "vela/op"],
@@ -30,7 +31,7 @@ pub fn export_service() -> String {
 			},
 			"objects" => arr![
 				service(obj! {
-					"metadata" => cue("meta"),
+					"metadata" => meta.clone(),
 					"spec" => obj! {
 						"type" => "ClusterIP",
 						"ports" => arr![
@@ -43,7 +44,7 @@ pub fn export_service() -> String {
 					},
 				}),
 				endpoints(obj! {
-					"metadata" => cue("meta"),
+					"metadata" => meta.clone(),
 					"subsets" => arr![
 						obj! {
 							"addresses" => arr![

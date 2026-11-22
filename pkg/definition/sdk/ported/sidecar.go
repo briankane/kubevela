@@ -24,7 +24,13 @@ import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 func Sidecar() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
-	PodTrait := sdk.Local("PodTrait")
+	configMapKeyRef := sdk.Definition("ConfigMapKeyRef")
+	healthProbe := sdk.Definition("HealthProbe")
+	secretKeyRef := sdk.Definition("SecretKeyRef")
+	container := sdk.Definition("container")
+	kind := sdk.Definition("kind")
+	addsContainer := sdk.Local("AddsContainer")
+	podTrait := sdk.Local("PodTrait")
 	v := sdk.Local("v")
 	return sdk.TraitDefinition{
 		Name: "sidecar",
@@ -40,13 +46,13 @@ func Sidecar() ([]byte, error) {
 					"jobs.batch",
 				})},
 			})},
-			{"#SecretKeyRef", sdk.Obj{
+			{secretKeyRef, sdk.Obj{
 				{sdk.Doc("name"), sdk.Usage("The name of the secret in the pod's namespace to select from")},
 				{"name", sdk.StringType},
 				{sdk.Doc("key"), sdk.Usage("The key of the secret to select from. Must be a valid secret key")},
 				{"key", sdk.StringType},
 			}},
-			{"#ConfigMapKeyRef", sdk.Obj{
+			{configMapKeyRef, sdk.Obj{
 				{sdk.Doc("name"), sdk.Usage("The name of the config map in the pod's namespace to select from")},
 				{"name", sdk.StringType},
 				{sdk.Doc("key"), sdk.Usage("The key of the config map to select from. Must be a valid secret key")},
@@ -61,14 +67,14 @@ func Sidecar() ([]byte, error) {
 				{sdk.Doc(sdk.Optional("valueFrom")), sdk.Usage("Specifies a source the value of this var should come from")},
 				{sdk.Optional("valueFrom"), sdk.Obj{
 					{sdk.Doc(sdk.Optional("secretKeyRef")), sdk.Usage("Selects a key of a secret in the pod's namespace")},
-					{sdk.Optional("secretKeyRef"), sdk.Raw("#SecretKeyRef")},
+					{sdk.Optional("secretKeyRef"), secretKeyRef},
 					{sdk.Doc(sdk.Optional("configMapKeyRef")), sdk.Usage("Selects a key of a config map in the pod's namespace")},
-					{sdk.Optional("configMapKeyRef"), sdk.Raw("#ConfigMapKeyRef")},
+					{sdk.Optional("configMapKeyRef"), configMapKeyRef},
 				}},
 			}},
 			// A trait adding a container of its own to the pod, called a #kind container.
-			{sdk.Let("AddsContainer"), sdk.All(PodTrait, sdk.Obj{
-				{"#kind", sdk.StringType},
+			{sdk.Let("AddsContainer"), sdk.All(podTrait, sdk.Obj{
+				{kind, sdk.StringType},
 				{"params", sdk.Obj{
 					{"name", sdk.Obj{
 						{"type", sdk.StringType},
@@ -91,7 +97,7 @@ func Sidecar() ([]byte, error) {
 					}},
 				}},
 				// #container is the fields of the added container the parameters above set.
-				{"#container", sdk.Obj{
+				{container, sdk.Obj{
 					{"name", sdk.P("name")},
 					{"image", sdk.P("image")},
 					{sdk.If(sdk.P("cmd").IsSet()), sdk.Obj{
@@ -105,7 +111,7 @@ func Sidecar() ([]byte, error) {
 					}},
 				}},
 			})},
-			{"#HealthProbe", sdk.Obj{
+			{healthProbe, sdk.Obj{
 				{sdk.Doc(sdk.Optional("exec")), sdk.Usage("Instructions for assessing container health by executing a command. Either this attribute or the httpGet attribute or the tcpSocket attribute MUST be specified. This attribute is mutually exclusive with both the httpGet attribute and the tcpSocket attribute.")},
 				{sdk.Optional("exec"), sdk.Obj{
 					{sdk.Doc("command"), sdk.Usage("A command to be executed inside the container to assess its health. Each space delimited token of the command is a separate array element. Commands exiting 0 are considered to be successful probes, whilst all other exit codes are considered failures.")},
@@ -139,10 +145,10 @@ func Sidecar() ([]byte, error) {
 				{"failureThreshold", sdk.IntType.Default(3)},
 			}},
 		},
-		With: []any{sdk.Raw("AddsContainer")},
+		With: []any{addsContainer},
 		More: sdk.Obj{
-			{"#kind", "sidecar"},
-			{"#container", sdk.Obj{
+			{kind, "sidecar"},
+			{container, sdk.Obj{
 				{sdk.If(sdk.P("volumes").IsSet()), sdk.Obj{
 					{"volumeMounts", sdk.Arr{
 						sdk.Each(sdk.For("v", sdk.P("volumes")), sdk.Obj{
@@ -202,7 +208,7 @@ func Sidecar() ([]byte, error) {
 				{"template", sdk.Obj{
 					{"spec", sdk.Obj{
 						{"containers", sdk.Arr{
-							sdk.Raw("#container"),
+							container,
 						}},
 					}},
 				}},

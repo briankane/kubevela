@@ -4,6 +4,10 @@ package ported
 import io.kubevela.definitions.*
 import io.kubevela.definitions.providers.*
 
+private val deliveryStep = local("DeliveryStep")
+private val loadedNames = hidden("loadedNames")
+private val missingComponents = hidden("missingComponents")
+
 /** deployComponents publishes deploy-components. */
 fun deployComponents(): String = defineWorkflowStep(
 	name = "deploy-components",
@@ -15,7 +19,7 @@ fun deployComponents(): String = defineWorkflowStep(
 			"scope" to "Application",
 		)),
 	),
-	with = listOf(cue("DeliveryStep")),
+	with = listOf(deliveryStep),
 	description = "Deploy each component to the cluster(s) resolved from its own topology policies. Applies are executed sequentially, one at a time -- unlike \"deploy\", there is no parallelism setting to configure.",
 	params = decl(obj(
 		"components" to t.cue("""[...{
@@ -28,8 +32,8 @@ fun deployComponents(): String = defineWorkflowStep(
 	run = obj(
 		"components" to cue("oam.#LoadComponets"),
 		// Iterating (not an indexed lookup) avoids evaluating before "components" resolves.
-		"_loadedNames" to cue("[for name, _ in components.\$returns.value {name}]"),
-		"_missingComponents" to cue("[for entry in params.components.value if !list.Contains(_loadedNames, entry.name) {entry.name}]"),
+		loadedNames to cue("[for name, _ in components.\$returns.value {name}]"),
+		missingComponents to cue("[for entry in params.components.value if !list.Contains(_loadedNames, entry.name) {entry.name}]"),
 		If(cue("len(_missingComponents) > 0")) to obj(
 			"validateComponents" to call(BuiltinFail, BuiltinFailParams(
 				message = cue("\"component(s) not found in application: \\(strings.Join(_missingComponents, \", \"))\""),

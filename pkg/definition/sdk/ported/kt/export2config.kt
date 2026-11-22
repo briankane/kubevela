@@ -4,12 +4,14 @@ package ported
 import io.kubevela.definitions.*
 import io.kubevela.definitions.providers.*
 
+private val exportCluster = def("ExportCluster")
+
 /** export2config publishes export2config. */
 fun export2config(): String = defineWorkflowStep(
 	name = "export2config",
 	imports = listOf("vela/kube"),
 	helpers = obj(
-		"#ExportCluster" to all(parameterSchema, obj(
+		exportCluster to all(parameterSchema, obj(
 			"type" to stringType,
 			"default" to "",
 		)),

@@ -1,9 +1,10 @@
 // k8s-objects, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, componentSchema, context, cue, decl, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
+import { all, and, call, Clause, componentSchema, context, cue, decl, Doc, each, eq, For, If, Let, local, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
 import { defineComponent } from "../../ts/roles";
 
 const p = paramRefs();
 const ctx = context();
+const objects = local("Objects");
 
 console.log(defineComponent({
 	name: "k8s-objects",
@@ -31,7 +32,7 @@ console.log(defineComponent({
 }`),
 		}),
 	},
-	with: [cue("Objects")],
+	with: [objects],
 	description: "K8s-objects allow users to specify raw K8s objects in properties",
 	params: decl({
 		"objects": t.cue("[...{}]"),

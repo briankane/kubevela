@@ -24,11 +24,19 @@ import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 func Hpa() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
+	scaleParams := sdk.Definition("ScaleParams")
+	scaleSpec := sdk.Definition("ScaleSpec")
+	target := sdk.Definition("Target")
+	params := sdk.Definition("params")
+	type_ := sdk.Definition("type")
+	value := sdk.Definition("value")
+	autoscaler := sdk.Local("Autoscaler")
+	params_ := sdk.Local("params")
 	return sdk.TraitDefinition{
 		Name: "hpa",
 		Helpers: sdk.Obj{
 			// The replica bounds and scale target every HorizontalPodAutoscaler trait takes.
-			{"#ScaleParams", sdk.All(sdk.ParamsSchema, sdk.Obj{
+			{scaleParams, sdk.All(sdk.ParamsSchema, sdk.Obj{
 				{"min", sdk.Obj{
 					{"type", sdk.IntType},
 					{"default", 1},
@@ -51,7 +59,7 @@ func Hpa() ([]byte, error) {
 				}},
 			})},
 			// The spec fields of a HorizontalPodAutoscaler set from #ScaleParams.
-			{"#ScaleSpec", sdk.Raw(`{
+			{scaleSpec, sdk.Raw(`{
 	#params: _
 	scaleTargetRef: {
 		apiVersion: #params.targetAPIVersion.value
@@ -63,15 +71,15 @@ func Hpa() ([]byte, error) {
 	...
 }`)},
 			// A metric target: a percentage of the request, or a direct value.
-			{"#Target", sdk.Obj{
-				{"#type", sdk.EnumType("Utilization", "AverageValue")},
-				{"#value", sdk.Raw("_")},
-				{"type", sdk.Raw("#type")},
-				{sdk.If(sdk.Eq(sdk.Raw("#type"), "Utilization")), sdk.Obj{
-					{"averageUtilization", sdk.Raw("#value")},
+			{target, sdk.Obj{
+				{type_, sdk.EnumType("Utilization", "AverageValue")},
+				{value, sdk.Raw("_")},
+				{"type", type_},
+				{sdk.If(sdk.Eq(type_, "Utilization")), sdk.Obj{
+					{"averageUtilization", value},
 				}},
-				{sdk.If(sdk.Eq(sdk.Raw("#type"), "AverageValue")), sdk.Obj{
-					{"averageValue", sdk.Raw("#value")},
+				{sdk.If(sdk.Eq(type_, "AverageValue")), sdk.Obj{
+					{"averageValue", value},
 				}},
 			}},
 			{sdk.Let("Autoscaler"), sdk.All(sdk.TraitSchema, sdk.Obj{
@@ -79,10 +87,10 @@ func Hpa() ([]byte, error) {
 					"deployments.apps",
 					"statefulsets.apps",
 				}},
-				{"params", sdk.Raw("#ScaleParams")},
+				{"params", scaleParams},
 			})},
 		},
-		With:          []any{sdk.Raw("Autoscaler")},
+		With:          []any{autoscaler},
 		Description:   "Configure k8s HPA for Deployment or Statefulsets",
 		PodDisruptive: false,
 		Params: sdk.Decl(sdk.Obj{
@@ -113,8 +121,8 @@ func Hpa() ([]byte, error) {
 					{"metadata", sdk.Obj{
 						{"name", ctx.Get("name")},
 					}},
-					{"spec", sdk.All(sdk.All(sdk.Raw("#ScaleSpec"), sdk.Obj{
-						{"#params", sdk.Raw("params")},
+					{"spec", sdk.All(sdk.All(scaleSpec, sdk.Obj{
+						{params, params_},
 					}), sdk.Obj{
 						{"metrics", sdk.Raw(`[
 	{

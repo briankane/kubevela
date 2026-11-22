@@ -4,6 +4,10 @@ use vela_definitions::providers::*;
 
 /// collect_service_endpoints publishes collect-service-endpoints.
 pub fn collect_service_endpoints() -> String {
+	let portStr = hidden("portStr");
+	let collect = local("collect");
+	let eps_port_filtered = local("eps_port_filtered");
+	let eps_port_name_filtered = local("eps_port_name_filtered");
 	WorkflowStepDefinition {
 		name: "collect-service-endpoints",
 		imports: vec!["strconv", "vela/builtin", "vela/query"],
@@ -35,19 +39,19 @@ pub fn collect_service_endpoints() -> String {
 			"outputs" => obj! {
 				"eps_port_name_filtered" => cue("*[] | [...]"),
 				If(not(p("portName").is_set())) => obj! {
-					"eps_port_name_filtered" => cue("collect.$returns.list"),
+					"eps_port_name_filtered" => collect.get("$returns").get("list"),
 				},
 				If(p("portName").is_set()) => obj! {
 					"eps_port_name_filtered" => cue("[for ep in collect.$returns.list if params.portName.value == ep.endpoint.portName {ep}]"),
 				},
 				"eps_port_filtered" => cue("*[] | [...]"),
 				If(not(p("port").is_set())) => obj! {
-					"eps_port_filtered" => cue("eps_port_name_filtered"),
+					"eps_port_filtered" => eps_port_name_filtered.clone(),
 				},
 				If(p("port").is_set()) => obj! {
 					"eps_port_filtered" => cue("[for ep in eps_port_name_filtered if params.port.value == ep.endpoint.port {ep}]"),
 				},
-				"eps" => cue("eps_port_filtered"),
+				"eps" => eps_port_filtered.clone(),
 				"endpoints" => cue("*[] | [...]"),
 				If(p("outer").is_set()) => obj! {
 					"tmps" => cue(r#"[for ep in eps {
@@ -62,7 +66,7 @@ pub fn collect_service_endpoints() -> String {
 					"endpoints" => cue("[for ep in tmps if (!params.outer.value || ep.outer) {ep}]"),
 				},
 				If(not(p("outer").is_set())) => obj! {
-					"endpoints" => cue("eps_port_filtered"),
+					"endpoints" => eps_port_filtered.clone(),
 				},
 			},
 			"wait" => call(BUILTIN_CONDITIONAL_WAIT, BuiltinConditionalWaitParams {
@@ -72,7 +76,7 @@ pub fn collect_service_endpoints() -> String {
 			"value" => obj! {
 				If(cue("len(outputs.endpoints) > 0")) => obj! {
 					"endpoint" => cue("outputs.endpoints[0].endpoint"),
-					"_portStr" => cue("strconv.FormatInt(endpoint.port, 10)"),
+					portStr => cue("strconv.FormatInt(endpoint.port, 10)"),
 					"url" => cue("\"\\(params.protocal.value)://\\(endpoint.host):\\(_portStr)\""),
 				},
 			},

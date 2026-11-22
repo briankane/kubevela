@@ -4,6 +4,10 @@ package ported
 import io.kubevela.definitions.*
 import io.kubevela.definitions.providers.*
 
+private val output = local("output")
+private val password = local("password")
+private val username = local("username")
+
 /** generateJdbcConnection publishes generate-jdbc-connection. */
 fun generateJdbcConnection(): String = defineWorkflowStep(
 	name = "generate-jdbc-connection",
@@ -25,7 +29,7 @@ fun generateJdbcConnection(): String = defineWorkflowStep(
 				),
 			))),
 		)),
-		Let("data") to cue("output.\$returns.value.data"),
+		Let("data") to output["\$returns"]["value"]["data"],
 		"dbHost" to call(UtilConvertString, UtilConvertStringParams(
 			bt = cue("base64.Decode(null, data[\"DB_HOST\"])"),
 		)),
@@ -48,11 +52,11 @@ fun generateJdbcConnection(): String = defineWorkflowStep(
 			),
 			obj(
 				"name" to "username",
-				"value" to cue("username.\$returns.str"),
+				"value" to username["\$returns"]["str"],
 			),
 			obj(
 				"name" to "password",
-				"value" to cue("password.\$returns.str"),
+				"value" to password["\$returns"]["str"],
 			),
 		),
 	),

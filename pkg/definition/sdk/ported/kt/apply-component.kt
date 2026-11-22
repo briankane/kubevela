@@ -3,6 +3,8 @@ package ported
 
 import io.kubevela.definitions.*
 
+private val deliveryStep = local("DeliveryStep")
+
 /** applyComponent publishes apply-component. */
 fun applyComponent(): String = defineWorkflowStep(
 	name = "apply-component",
@@ -13,7 +15,7 @@ fun applyComponent(): String = defineWorkflowStep(
 			"scope" to "Application",
 		)),
 	),
-	with = listOf(cue("DeliveryStep")),
+	with = listOf(deliveryStep),
 	description = "Apply a specific component and its corresponding traits in application",
 	params = decl(obj(
 		"component" to t.string().describe("Specify the component name to apply"),

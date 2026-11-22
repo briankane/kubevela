@@ -81,7 +81,8 @@ class Obj(val fields: List<Pair<String, Any?>>) : Published {
 fun kv(key: String, value: Any?): Pair<String, Any?> = Pair(key, value)
 
 /** obj is an object of fields, in order. */
-fun obj(vararg fields: Pair<String, Any?>): Obj = Obj(fields.toList())
+fun obj(vararg fields: Pair<Any, Any?>): Obj =
+    Obj(fields.map { (k, v) -> (if (k is Ref<*>) k.cue else k as String) to v })
 
 /** arr is a list of values of any kind. */
 fun arr(vararg values: Any?): List<Any?> = values.toList()
@@ -304,8 +305,14 @@ fun orElse(v: Any?, d: Any?): Ref<Nothing> {
     return Ref("[if $src != _|_ {$src}, " + cueOf(d) + "][0]")
 }
 
-/** local reads the let or for variable name. */
+/** local reads the let or for variable, or the field, name. */
 fun local(name: String): Ref<Nothing> = Ref(name)
+
+/** def is the definition name: a schema a definition declares for its own use, no part of what it renders. A key as well as a value. */
+fun def(name: String): Ref<Nothing> = Ref("#$name")
+
+/** hidden is the hidden field name: a value a definition keeps for its own use, no part of what it renders. A key as well as a value. */
+fun hidden(name: String): Ref<Nothing> = Ref("_$name")
 
 /** kubeObject is o with apiVersion and kind first. */
 fun kubeObject(apiVersion: String, kind: String, o: Obj): Obj = Obj(listOf("apiVersion" to apiVersion, "kind" to kind) + o.fields)

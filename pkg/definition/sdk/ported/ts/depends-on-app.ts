@@ -1,11 +1,13 @@
 // depends-on-app, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, local, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
 import { application, configMap } from "../../ts/kinds";
 import { builtin, kube } from "../../ts/providers";
 
 const p = paramRefs();
 const ctx = context();
+const configMap_ = local("configMap");
+const dependsOn = local("dependsOn");
 
 console.log(defineWorkflowStep({
 	name: "depends-on-app",
@@ -27,7 +29,7 @@ console.log(defineWorkflowStep({
 		}),
 		// An Application has no status.status until it is first reconciled, and the step waits for it.
 		load: {
-			[If(cue("dependsOn.$returns.err").isSet())]: {
+			[If(dependsOn.$returns.err.isSet())]: {
 				configMap: call(kube.Read, {
 					value: configMap({
 						metadata: {
@@ -36,7 +38,7 @@ console.log(defineWorkflowStep({
 						},
 					}),
 				}),
-				template: cue("configMap.$returns.value.data[\"application\"]"),
+				template: configMap_.$returns.value.data.application,
 				apply: call(kube.Apply, {
 					value: cue("yaml.Unmarshal(template)"),
 				}),
@@ -44,7 +46,7 @@ console.log(defineWorkflowStep({
 					continue: cue("[if apply.$returns.value.status.status != _|_ {apply.$returns.value.status.status == \"running\"}, false][0]"),
 				}),
 			},
-			[If(not(cue("dependsOn.$returns.err").isSet()))]: {
+			[If(not(dependsOn.$returns.err.isSet()))]: {
 				wait: call(builtin.ConditionalWait, {
 					continue: cue("[if dependsOn.$returns.value.status.status != _|_ {dependsOn.$returns.value.status.status == \"running\"}, false][0]"),
 				}),

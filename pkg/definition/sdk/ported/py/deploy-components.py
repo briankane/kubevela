@@ -1,12 +1,15 @@
 """deploy-components, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
 from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, each, eq,
-                                     ne, not_, or_, param_refs, raw_param, workflow_step_schema)
+                                     hidden, local, ne, not_, or_, param_refs, raw_param, workflow_step_schema)
 from vela_definitions.roles import define_workflow_step
 from vela_definitions.providers import BuiltinFail, BuiltinFailParams
 
 p = param_refs()
 ctx = context()
+deliveryStep = local("DeliveryStep")
+loadedNames = hidden("loadedNames")
+missingComponents = hidden("missingComponents")
 
 print(define_workflow_step(
 	"deploy-components",
@@ -18,7 +21,7 @@ print(define_workflow_step(
 			"scope": "Application",
 		}),
 	},
-	with_=[cue("DeliveryStep")],
+	with_=[deliveryStep],
 	description="Deploy each component to the cluster(s) resolved from its own topology policies. Applies are executed sequentially, one at a time -- unlike \"deploy\", there is no parallelism setting to configure.",
 	params=decl({
 		"components": cue_type(r'''[...{
@@ -31,8 +34,8 @@ print(define_workflow_step(
 	run={
 		"components": cue("oam.#LoadComponets"),
 		# Iterating (not an indexed lookup) avoids evaluating before "components" resolves.
-		"_loadedNames": cue("[for name, _ in components.$returns.value {name}]"),
-		"_missingComponents": cue("[for entry in params.components.value if !list.Contains(_loadedNames, entry.name) {entry.name}]"),
+		loadedNames: cue("[for name, _ in components.$returns.value {name}]"),
+		missingComponents: cue("[for entry in params.components.value if !list.Contains(_loadedNames, entry.name) {entry.name}]"),
 		If(cue("len(_missingComponents) \u003e 0")): {
 			"validateComponents": call(BuiltinFail, BuiltinFailParams(
 				message=cue("\"component(s) not found in application: \\(strings.Join(_missingComponents, \", \"))\""),

@@ -24,6 +24,8 @@ import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 func DependsOnApp() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
+	configMap := sdk.Local("configMap")
+	dependsOn := sdk.Local("dependsOn")
 	return sdk.WorkflowStepDefinition{
 		Name:        "depends-on-app",
 		Imports:     []string{"encoding/yaml", "vela/builtin", "vela/kube"},
@@ -44,7 +46,7 @@ func DependsOnApp() ([]byte, error) {
 			})},
 			// An Application has no status.status until it is first reconciled, and the step waits for it.
 			{"load", sdk.Obj{
-				{sdk.If(sdk.Raw("dependsOn.$returns.err").IsSet()), sdk.Obj{
+				{sdk.If(dependsOn.Get("$returns").Get("err").IsSet()), sdk.Obj{
 					{"configMap", sdk.Call(sdk.KubeRead, sdk.KubeReadParams{
 						Value: sdk.As[map[string]any](sdk.NewConfigMap(sdk.Obj{
 							{"metadata", sdk.Obj{
@@ -53,7 +55,7 @@ func DependsOnApp() ([]byte, error) {
 							}},
 						})),
 					})},
-					{"template", sdk.Raw("configMap.$returns.value.data[\"application\"]")},
+					{"template", configMap.Get("$returns").Get("value").Get("data").Get("application")},
 					{"apply", sdk.Call(sdk.KubeApply, sdk.KubeApplyParams{
 						Value: sdk.As[map[string]any](sdk.Raw("yaml.Unmarshal(template)")),
 					})},
@@ -61,7 +63,7 @@ func DependsOnApp() ([]byte, error) {
 						Continue: sdk.As[bool](sdk.Raw("[if apply.$returns.value.status.status != _|_ {apply.$returns.value.status.status == \"running\"}, false][0]")),
 					})},
 				}},
-				{sdk.If(sdk.Not(sdk.Raw("dependsOn.$returns.err").IsSet())), sdk.Obj{
+				{sdk.If(sdk.Not(dependsOn.Get("$returns").Get("err").IsSet())), sdk.Obj{
 					{"wait", sdk.Call(sdk.BuiltinConditionalWait, sdk.BuiltinConditionalWaitParams{
 						Continue: sdk.As[bool](sdk.Raw("[if dependsOn.$returns.value.status.status != _|_ {dependsOn.$returns.value.status.status == \"running\"}, false][0]")),
 					})},

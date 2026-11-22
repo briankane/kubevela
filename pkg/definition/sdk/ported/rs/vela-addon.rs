@@ -4,11 +4,17 @@ use vela_definitions::source::*;
 
 /// vela_addon publishes vela-addon.
 pub fn vela_addon() -> String {
+	let applicationKind = def("ApplicationKind");
+	let liveStatus = local("LiveStatus");
+	let addonNamespace = hidden("addonNamespace");
+	let apps = hidden("apps");
+	let found = hidden("found");
+	let items = hidden("items");
 	SourceDefinition {
 		name: "vela-addon",
 		imports: vec!["vela/kube"],
 		helpers: Some(obj! {
-			"#ApplicationKind" => application(obj! {}),
+			applicationKind => application(obj! {}),
 			// A source reporting live status: kept for a minute, and never served stale.
 			Let("LiveStatus") => all!(source_schema(), obj! {
 				"storage" => obj! {
@@ -17,7 +23,7 @@ pub fn vela_addon() -> String {
 				},
 			}),
 		}.into_value()),
-		with: vec![cue("LiveStatus").into_value()],
+		with: vec![liveStatus.clone().into_value()],
 		description: "Whether a KubeVela addon is installed and running, and the name and namespace of the Application it built - chain into vela-app for the detail.".into(),
 		schema: obj! {
 			"installed" => bool_type(),
@@ -31,11 +37,11 @@ pub fn vela_addon() -> String {
 		}).into(),
 		run: obj! {
 			// interpolated, so the parameter's default is settled before it meets kube.#List's own default for filter.namespace
-			"_addonNamespace" => cue("\"\\(params.namespace.value)\""),
-			"_apps" => call(KUBE_LIST, KubeListParams {
-				resource: cue("#ApplicationKind").into(),
+			addonNamespace => cue("\"\\(params.namespace.value)\""),
+			apps => call(KUBE_LIST, KubeListParams {
+				resource: applicationKind.clone().into(),
 				filter: KubeListParamsFilter {
-					namespace: cue("_addonNamespace").into(),
+					namespace: addonNamespace.clone().into(),
 					matching_labels: as_val(obj! {
 						"addons.oam.dev/name" => p("name"),
 					}),
@@ -43,13 +49,13 @@ pub fn vela_addon() -> String {
 				}.into(),
 				..Default::default()
 			}),
-			"_items" => cue("*_apps.$returns.items | []"),
-			"_found" => cue("len(_items) > 0"),
+			items => cue("*_apps.$returns.items | []"),
+			found => cue("len(_items) > 0"),
 			"output" => obj! {
-				"installed" => cue("_found"),
+				"installed" => found.clone(),
 				"running" => cue("[if _found if (*_items[0].status.status | \"\") == \"running\" {true}, false][0]"),
 				"app" => cue("[if _found {_items[0].metadata.name}, \"\"][0]"),
-				"namespace" => cue("_addonNamespace"),
+				"namespace" => addonNamespace.clone(),
 			},
 		}.into(),
 		..Default::default()

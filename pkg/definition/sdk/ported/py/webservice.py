@@ -1,13 +1,32 @@
 """webservice, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
 from vela_definitions.define import (Clause, Doc, For, If, LABEL_APP_COMPONENT, LABEL_APP_COMPONENT_REVISION, Let, NULL,
-                                     all_of, and_, bool_type, call, component_schema, context, cue, decl, each,
-                                     enum_type, eq, int_type, list_type, local, ne, not_, optional, or_, or_else,
-                                     param_refs, params_schema, patch_key, raw_param, status_schema, string_type, usage)
+                                     all_of, and_, bool_type, call, component_schema, context, cue, decl, def_, each,
+                                     enum_type, eq, hidden, int_type, list_type, local, ne, not_, optional, or_,
+                                     or_else, param_refs, params_schema, patch_key, raw_param, status_schema,
+                                     string_type, usage)
 from vela_definitions.roles import define_component
 
 p = param_refs()
 ctx = context()
+env = def_("Env")
+httpGet = def_("HTTPGet")
+hostAliases = def_("HostAliases")
+items = def_("Items")
+legacyVolumes = def_("LegacyVolumes")
+podParams = def_("PodParams")
+probeBase = def_("ProbeBase")
+replicaHealth = def_("ReplicaHealth")
+serviceParams = def_("ServiceParams")
+serviceProbe = def_("ServiceProbe")
+volumeMounts = def_("VolumeMounts")
+expose = def_("expose")
+kind = def_("kind")
+pod = hidden("Pod")
+routed = hidden("Routed")
+service = hidden("Service")
+exposed = hidden("exposed")
+pod_ = hidden("pod")
 disabled = local("disabled")
 legacy = local("legacy")
 mounts = local("mounts")
@@ -26,8 +45,8 @@ print(define_component(
 	imports=["strconv", "strings", "vela/k8s"],
 	helpers={
 		# _Pod is a workload whose resource carries _pod, the pod template.
-		"_Pod": all_of(component_schema, {
-			"params": cue("#PodParams"),
+		pod: all_of(component_schema, {
+			"params": podParams,
 			Let("vm"): p.volumeMounts,
 			Let("mounts"): [
 				each(Clause("for kind in [\"pvc\", \"configMap\", \"secret\", \"emptyDir\", \"hostPath\"] if vm != _|_ if vm[kind] != _|_ for v in vm[kind]"), {
@@ -89,7 +108,7 @@ print(define_component(
 	for i, vi in volumesList if len([for j, vj in volumesList if j < i && vj.name == vi.name {vj}]) == 0 {vi},
 ]'''),
 			Let("legacy"): and_(p.volumes.is_set(), not_(p.volumeMounts.is_set())),
-			"_pod": {
+			pod_: {
 				"metadata": {
 					"labels": cue(r'''{
 	if params.labels.value != _|_ {
@@ -205,25 +224,25 @@ print(define_component(
 		}),
 		# _Service is a long-running apps/v1 workload of kind #kind, its exposed ports
 		# published as the Service #expose.
-		"_Service": all_of(cue("_Pod"), {
-			"#kind": string_type,
-			"#expose": string_type,
-			"params": cue("#ServiceParams"),
+		service: all_of(pod, {
+			kind: string_type,
+			expose: string_type,
+			"params": serviceParams,
 			"workload": {
 				"resource": {
 					"apiVersion": "apps/v1",
-					"kind": cue("#kind"),
+					"kind": kind,
 					"spec": {
 						"selector": {
 							"matchLabels": {
 								LABEL_APP_COMPONENT: ctx.name,
 							},
 						},
-						"template": cue("_pod"),
+						"template": pod_,
 					},
 				},
 			},
-			"_pod": {
+			pod_: {
 				"metadata": {
 					"labels": {
 						If(p.addRevisionLabel): {
@@ -249,7 +268,7 @@ print(define_component(
 					},
 				},
 			},
-			"_exposed": cue("[...]"),
+			exposed: cue("[...]"),
 			"outputs": cue(r'''{
 	(#expose): {
 		when: len(_exposed) != 0
@@ -267,7 +286,7 @@ print(define_component(
 }'''),
 		}),
 		# _Routed is a _Service whose ports may target another container port and pin a node port.
-		"_Routed": all_of(cue("_Service"), {
+		routed: all_of(service, {
 			"params": {
 				"ports": {
 					"type": cue(r'''[...{
@@ -314,7 +333,7 @@ print(define_component(
 					},
 				}),
 			],
-			"_pod": {
+			pod_: {
 				"spec": {
 					"containers": [
 						{
@@ -334,7 +353,7 @@ print(define_component(
 					],
 				},
 			},
-			"_exposed": [
+			exposed: [
 				each(Clause("for p in portList if p.expose"), {
 					"port": p_.port,
 					"targetPort": p_.targetPort,
@@ -346,7 +365,7 @@ print(define_component(
 				}),
 			],
 		}),
-		"#ProbeBase": {
+		probeBase: {
 			Doc(optional("exec")): usage("Instructions for assessing container health by executing a command. Either this attribute or the httpGet attribute or the tcpSocket attribute MUST be specified. This attribute is mutually exclusive with both the httpGet attribute and the tcpSocket attribute."),
 			optional("exec"): {
 				Doc("command"): usage("A command to be executed inside the container to assess its health. Each space delimited token of the command is a separate array element. Commands exiting 0 are considered to be successful probes, whilst all other exit codes are considered failures."),
@@ -368,7 +387,7 @@ print(define_component(
 			Doc("failureThreshold"): usage("Number of consecutive failures required to determine the container is not alive (liveness probe) or not ready (readiness probe)."),
 			"failureThreshold": int_type.default(3),
 		},
-		"#HTTPGet": {
+		httpGet: {
 			Doc("path"): usage("The endpoint, relative to the port, to which the HTTP GET request should be directed."),
 			"path": string_type,
 			Doc("port"): usage("The TCP socket within the container to which the HTTP GET request should be directed."),
@@ -379,7 +398,7 @@ print(define_component(
 }]'''),
 		},
 		# #ServiceProbe is the probe of a long-running container, which may name the host and scheme.
-		"#ServiceProbe": cue(r'''{
+		serviceProbe: cue(r'''{
 	#ProbeBase
 
 	// +usage=Instructions for assessing container health by executing an HTTP GET request. Either this attribute or the exec attribute or the tcpSocket attribute MUST be specified. This attribute is mutually exclusive with both the exec attribute and the tcpSocket attribute.
@@ -389,7 +408,7 @@ print(define_component(
 		scheme?: *"HTTP" | string
 	}
 }'''),
-		"#Env": cue(r'''[...{
+		env: cue(r'''[...{
 	// +usage=Environment variable name
 	name: string
 	// +usage=The value of the environment variable
@@ -412,12 +431,12 @@ print(define_component(
 		}
 	}
 }]'''),
-		"#Items": cue(r'''[...{
+		items: cue(r'''[...{
 	key:  string
 	path: string
 	mode: *511 | int
 }]'''),
-		"#VolumeMounts": {
+		volumeMounts: {
 			Doc(optional("pvc")): usage("Mount PVC type volume"),
 			optional("pvc"): cue(r'''[...{
 	name:      string
@@ -459,7 +478,7 @@ print(define_component(
 	path:      string
 }]'''),
 		},
-		"#LegacyVolumes": cue(r'''[...{
+		legacyVolumes: cue(r'''[...{
 	name:      string
 	mountPath: string
 	// +usage=Specify volume type, options: "pvc","configMap","secret","emptyDir", default to emptyDir
@@ -481,13 +500,13 @@ print(define_component(
 		medium: *"" | "Memory"
 	}
 }]'''),
-		"#HostAliases": cue(r'''[...{
+		hostAliases: cue(r'''[...{
 	ip: string
 	hostnames: [...string]
 }]'''),
 		# #PodParams are the parameters every workload component shares; the probe and
 		# volumeMounts types differ, so each mixin sets them.
-		"#PodParams": all_of(params_schema, {
+		podParams: all_of(params_schema, {
 			"labels": {
 				"type": cue(r'''{
 	[string]: string
@@ -519,7 +538,7 @@ print(define_component(
 				"description": "Commands to run in the container",
 			},
 			"env": {
-				"type": cue("#Env"),
+				"type": env,
 				"description": "Define arguments by using environment variables",
 			},
 			"cpu": {
@@ -531,7 +550,7 @@ print(define_component(
 				"description": "Specifies the attributes of the memory resource required for the container.",
 			},
 			"volumes": {
-				"type": cue("#LegacyVolumes"),
+				"type": legacyVolumes,
 				"description": "Deprecated field, use volumeMounts instead.",
 			},
 			"livenessProbe": {
@@ -542,7 +561,7 @@ print(define_component(
 			},
 		}),
 		# #ServiceParams are what the long-running workloads add.
-		"#ServiceParams": all_of(params_schema, {
+		serviceParams: all_of(params_schema, {
 			"port": {
 				"type": int_type,
 				"hidden": True,
@@ -559,18 +578,18 @@ print(define_component(
 				"description": "If addRevisionLabel is true, the revision label will be added to the underlying pods",
 			},
 			"hostAliases": {
-				"type": cue("#HostAliases"),
+				"type": hostAliases,
 				"description": "Specify the hostAliases to add",
 			},
 			"livenessProbe": {
-				"type": cue("#ServiceProbe"),
+				"type": serviceProbe,
 			},
 			"readinessProbe": {
-				"type": cue("#ServiceProbe"),
+				"type": serviceProbe,
 			},
 		}),
 		# #ReplicaHealth is the health of a Deployment or StatefulSet.
-		"#ReplicaHealth": all_of(status_schema, {
+		replicaHealth: all_of(status_schema, {
 			Let("out"): ctx.output,
 			Let("ready"): or_else(out.status.readyReplicas, 0),
 			Let("updated"): or_else(out.status.updatedReplicas, 0),
@@ -586,10 +605,10 @@ print(define_component(
 			"message": cue("\"Ready:\\(ready)/\\(out.spec.replicas)\""),
 		}),
 	},
-	with_=[cue("_Routed")],
+	with_=[routed],
 	more={
-		"#kind": "Deployment",
-		"#expose": "webserviceExpose",
+		kind: "Deployment",
+		expose: "webserviceExpose",
 	},
 	# The resource is a Deployment, checked field by field.
 	workload={
@@ -604,5 +623,5 @@ print(define_component(
 	memory?: string
 }''').optional(),
 	}),
-	status=cue("#ReplicaHealth"),
+	status=replicaHealth,
 ))

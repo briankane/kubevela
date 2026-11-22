@@ -1,12 +1,14 @@
 """podsecuritycontext, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
-from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, each,
-                                     enum_type, eq, list_type, ne, not_, optional, or_, param_refs, raw_param,
-                                     string_type, trait_schema, usage)
+from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, def_,
+                                     each, enum_type, eq, list_type, local, ne, not_, optional, or_, param_refs,
+                                     raw_param, string_type, trait_schema, usage)
 from vela_definitions.roles import define_trait
 
 p = param_refs()
 ctx = context()
+securityProfile = def_("SecurityProfile")
+podTrait = local("PodTrait")
 
 print(define_trait(
 	"podsecuritycontext",
@@ -22,13 +24,13 @@ print(define_trait(
 				"jobs.batch",
 			]),
 		}),
-		"#SecurityProfile": {
+		securityProfile: {
 			"type": enum_type("RuntimeDefault", "Unconfined", "Localhost"),
 			Doc(optional("localhostProfile")): usage("localhostProfile is required when type is 'Localhost'"),
 			optional("localhostProfile"): string_type,
 		},
 	},
-	with_=[cue("PodTrait")],
+	with_=[podTrait],
 	description="Adds security context to the pod spec in path 'spec.template.spec.securityContext'.",
 	params=decl({
 		"appArmorProfile": cue_type("#SecurityProfile").describe("Specify the AppArmor profile for the pod").optional(),

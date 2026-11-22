@@ -1,34 +1,41 @@
 // create-config, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, ne, not, or, parameterSchema, paramRefs, paramsSchema, rawParam, stringType, t, workflowStepSchema } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, def, Doc, each, eq, For, If, Let, local, ne, not, or, parameterSchema, paramRefs, paramsSchema, rawParam, stringType, t, workflowStepSchema } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
 
 const p = paramRefs();
 const ctx = context();
+const configName = def("ConfigName");
+const configNamespace = def("ConfigNamespace");
+const configParams = def("ConfigParams");
+const configRef = def("ConfigRef");
+const params = def("params");
+const configStep = local("ConfigStep");
+const params_ = local("params");
 
 console.log(defineWorkflowStep({
 	name: "create-config",
 	imports: ["vela/config"],
 	helpers: {
-		"#ConfigName": all(parameterSchema, {
+		[configName]: all(parameterSchema, {
 			type: stringType,
 			required: true,
 			description: "Specify the name of the config.",
 		}),
 		// A default read from the context is not concrete when the schema is
 		// published, so required keeps the parameter listed as required there.
-		"#ConfigNamespace": all(parameterSchema, {
+		[configNamespace]: all(parameterSchema, {
 			type: stringType,
 			default: ctx.namespace,
 			required: true,
 			description: "Specify the namespace of the config.",
 		}),
 		// The parameters naming one config.
-		"#ConfigParams": all(paramsSchema, {
-			name: cue("#ConfigName"),
-			namespace: cue("#ConfigNamespace"),
+		[configParams]: all(paramsSchema, {
+			name: configName,
+			namespace: configNamespace,
 		}),
 		// The $params naming one config, from a step's params.
-		"#ConfigRef": cue(String.raw`{
+		[configRef]: cue(String.raw`{
 	#params:   _
 	name:      #params.name.value
 	namespace: #params.namespace.value
@@ -38,9 +45,9 @@ console.log(defineWorkflowStep({
 			category: "Config Management",
 		}),
 	},
-	with: [cue("ConfigStep")],
+	with: [configStep],
 	description: "Create or update a config: a Config the Config controller renders into its Secret, written through the application and garbage-collected with it (a legacy Secret where the cluster does not serve the Config kind)",
-	params: all(cue("#ConfigParams"), {
+	params: all(configParams, {
 		template: {
 			type: stringType,
 			description: "Specify the template of the config.",
@@ -53,8 +60,8 @@ console.log(defineWorkflowStep({
 	}),
 	run: {
 		deploy: all(cue("config.#CreateConfig"), {
-			$params: all(cue("#ConfigRef"), {
-				"#params": cue("params"),
+			$params: all(configRef, {
+				[params]: params_,
 				[If(p.template.isSet())]: {
 					template: p.template,
 				},

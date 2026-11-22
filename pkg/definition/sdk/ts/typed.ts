@@ -85,6 +85,7 @@ function ref<T>(path: string, optional = false): Ref<T> {
       if (key === REF) return true;
       if (key === OPTIONAL) return optional;
       if (key === "toJSON") return () => ({ $cue: path });
+      if (key === Symbol.toPrimitive) return () => path;
       if (typeof key === "symbol") return undefined;
       if (key in ops) return ops[key];
       return ref(selector(path, key));
@@ -391,8 +392,17 @@ export function orElse(v: unknown, d: unknown): Ref<Dyn> {
   return cue(`[if ${src} != _|_ {${src}}, ${cueOf(d)}][0]`);
 }
 
-/** local reads the let or for variable name. */
+/** local reads the let or for variable, or the field, name. */
 export function local(name: string): Ref<Dyn> { return cue(name); }
+
+/** A Name is a definition or hidden field: a key as well as a value. */
+export type Name = string & Ref<Dyn>;
+
+/** def is the definition name: a schema a definition declares for its own use, no part of what it renders. */
+export function def(name: string): Name { return cue("#" + name) as Name; }
+
+/** hidden is the hidden field name: a value a definition keeps for its own use, no part of what it renders. */
+export function hidden(name: string): Name { return cue("_" + name) as Name; }
 
 /** KubeObject is a Kubernetes object of fields T. */
 export type KubeObject<T> = { apiVersion: string; kind: string } & T;

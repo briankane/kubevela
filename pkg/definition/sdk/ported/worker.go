@@ -24,6 +24,7 @@ import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 func Worker() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
+	healthProbe := sdk.Definition("HealthProbe")
 	deDupVolumesArray := sdk.Local("deDupVolumesArray")
 	mountsArray := sdk.Local("mountsArray")
 	out := sdk.Local("out")
@@ -34,7 +35,7 @@ func Worker() ([]byte, error) {
 	return sdk.ComponentDefinition{
 		Name: "worker",
 		Helpers: sdk.Obj{
-			{"#HealthProbe", sdk.Obj{
+			{healthProbe, sdk.Obj{
 				{sdk.Doc(sdk.Optional("exec")), sdk.Usage("Instructions for assessing container health by executing a command. Either this attribute or the httpGet attribute or the tcpSocket attribute MUST be specified. This attribute is mutually exclusive with both the httpGet attribute and the tcpSocket attribute.")},
 				{sdk.Optional("exec"), sdk.Obj{
 					{sdk.Doc("command"), sdk.Usage("A command to be executed inside the container to assess its health. Each space delimited token of the command is a separate array element. Commands exiting 0 are considered to be successful probes, whilst all other exit codes are considered failures.")},

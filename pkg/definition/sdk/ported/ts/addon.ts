@@ -1,9 +1,13 @@
 // addon, generated from its CUE by structured.GenerateSDK.
-import { all, and, boolType, call, Clause, componentSchema, context, cue, decl, Doc, each, eq, For, If, Let, listType, local, ne, not, optional, or, orElse, paramRefs, rawParam, statusSchema, stringType, t } from "../../ts/typed";
+import { all, and, boolType, call, Clause, componentSchema, context, cue, decl, def, Doc, each, eq, For, hidden, If, Let, listType, local, ne, not, optional, or, orElse, paramRefs, rawParam, statusSchema, stringType, t } from "../../ts/typed";
 import { defineComponent } from "../../ts/roles";
 
 const p = paramRefs();
 const ctx = context();
+const ownedAppStatus = def("OwnedAppStatus");
+const placement = def("Placement");
+const registry = local("Registry");
+const render = hidden("render");
 const phase = local("phase");
 const st = local("st");
 
@@ -13,7 +17,7 @@ console.log(defineComponent({
 	helpers: {
 		// #OwnedAppStatus reports the owned Application's health: Ready:<healthy>/<total>
 		// of its components, the shape webservice reports, naming the first failing one.
-		"#OwnedAppStatus": all(statusSchema, {
+		[ownedAppStatus]: all(statusSchema, {
 			[Let("st")]: ctx.output.status,
 			[Let("phase")]: orElse(st.status, ""),
 			[Let("services")]: orElse(st.services, []),
@@ -32,7 +36,7 @@ console.log(defineComponent({
 	phase,
 ][0]`),
 		}),
-		"#Placement": {
+		[placement]: {
 			[optional("clusters")]: listType(stringType),
 			[optional("clusterLabelSelector")]: cue(String.raw`{
 	[string]: string
@@ -49,12 +53,12 @@ console.log(defineComponent({
 			workload: {
 				type: "autodetects.core.oam.dev",
 			},
-			status: cue("#OwnedAppStatus"),
+			status: ownedAppStatus,
 		}),
 	},
-	with: [cue("Registry")],
+	with: [registry],
 	more: {
-		_render: all(cue("addon.#Render"), {
+		[render]: all(cue("addon.#Render"), {
 			$params: {
 				addon: p.addon,
 				version: p.version,
@@ -80,6 +84,6 @@ console.log(defineComponent({
 		"placement": t.cue("#Placement").describe("Where the addon installs, in the same form as a type: module\ncomponent's placement. Its imported modules follow it, keeping their\nhub objects on the hub. Set clusters or clusterLabelSelector. Refused\nfor an addon that defines its own topology policy or workflow.").optional(),
 	}),
 	workload: {
-		resource: cue("_render.$returns.application"),
+		resource: render.$returns.application,
 	},
 }));

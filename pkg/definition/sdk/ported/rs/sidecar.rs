@@ -3,7 +3,13 @@ use vela_definitions::*;
 
 /// sidecar publishes sidecar.
 pub fn sidecar() -> String {
-	let PodTrait = local("PodTrait");
+	let configMapKeyRef = def("ConfigMapKeyRef");
+	let healthProbe = def("HealthProbe");
+	let secretKeyRef = def("SecretKeyRef");
+	let container = def("container");
+	let kind = def("kind");
+	let addsContainer = local("AddsContainer");
+	let podTrait = local("PodTrait");
 	let v = local("v");
 	TraitDefinition {
 		name: "sidecar",
@@ -19,13 +25,13 @@ pub fn sidecar() -> String {
 					"jobs.batch",
 				]),
 			}),
-			"#SecretKeyRef" => obj! {
+			secretKeyRef => obj! {
 				Doc("name") => usage("The name of the secret in the pod's namespace to select from"),
 				"name" => string_type(),
 				Doc("key") => usage("The key of the secret to select from. Must be a valid secret key"),
 				"key" => string_type(),
 			},
-			"#ConfigMapKeyRef" => obj! {
+			configMapKeyRef => obj! {
 				Doc("name") => usage("The name of the config map in the pod's namespace to select from"),
 				"name" => string_type(),
 				Doc("key") => usage("The key of the config map to select from. Must be a valid secret key"),
@@ -40,14 +46,14 @@ pub fn sidecar() -> String {
 				Doc(optional("valueFrom")) => usage("Specifies a source the value of this var should come from"),
 				optional("valueFrom") => obj! {
 					Doc(optional("secretKeyRef")) => usage("Selects a key of a secret in the pod's namespace"),
-					optional("secretKeyRef") => cue("#SecretKeyRef"),
+					optional("secretKeyRef") => secretKeyRef.clone(),
 					Doc(optional("configMapKeyRef")) => usage("Selects a key of a config map in the pod's namespace"),
-					optional("configMapKeyRef") => cue("#ConfigMapKeyRef"),
+					optional("configMapKeyRef") => configMapKeyRef.clone(),
 				},
 			},
 			// A trait adding a container of its own to the pod, called a #kind container.
-			Let("AddsContainer") => all!(PodTrait.clone(), obj! {
-				"#kind" => string_type(),
+			Let("AddsContainer") => all!(podTrait.clone(), obj! {
+				kind => string_type(),
 				"params" => obj! {
 					"name" => obj! {
 						"type" => string_type(),
@@ -70,7 +76,7 @@ pub fn sidecar() -> String {
 					},
 				},
 				// #container is the fields of the added container the parameters above set.
-				"#container" => obj! {
+				container => obj! {
 					"name" => p("name"),
 					"image" => p("image"),
 					If(p("cmd").is_set()) => obj! {
@@ -84,7 +90,7 @@ pub fn sidecar() -> String {
 					},
 				},
 			}),
-			"#HealthProbe" => obj! {
+			healthProbe => obj! {
 				Doc(optional("exec")) => usage("Instructions for assessing container health by executing a command. Either this attribute or the httpGet attribute or the tcpSocket attribute MUST be specified. This attribute is mutually exclusive with both the httpGet attribute and the tcpSocket attribute."),
 				optional("exec") => obj! {
 					Doc("command") => usage("A command to be executed inside the container to assess its health. Each space delimited token of the command is a separate array element. Commands exiting 0 are considered to be successful probes, whilst all other exit codes are considered failures."),
@@ -118,10 +124,10 @@ pub fn sidecar() -> String {
 				"failureThreshold" => int_type().default(3),
 			},
 		}.into_value()),
-		with: vec![cue("AddsContainer").into_value()],
+		with: vec![addsContainer.clone().into_value()],
 		more: obj! {
-			"#kind" => "sidecar",
-			"#container" => obj! {
+			kind => "sidecar",
+			container => obj! {
 				If(p("volumes").is_set()) => obj! {
 					"volumeMounts" => arr![
 						each(For("v", p("volumes")), obj! {
@@ -181,7 +187,7 @@ pub fn sidecar() -> String {
 				"template" => obj! {
 					"spec" => obj! {
 						"containers" => arr![
-							cue("#container"),
+							container.clone(),
 						],
 					},
 				},

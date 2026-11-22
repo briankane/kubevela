@@ -4,15 +4,19 @@ package ported
 import io.kubevela.definitions.*
 import io.kubevela.definitions.providers.*
 
+private val duration = def("Duration")
+private val requestTimeout = def("RequestTimeout")
+private val req = local("req")
+
 /** request publishes request. */
 fun request(): String = defineWorkflowStep(
 	name = "request",
 	imports = listOf("encoding/json", "vela/http", "vela/op"),
 	helpers = obj(
 		// #Duration is a Go duration string, which the http provider bounds when the step runs.
-		"#Duration" to all(stringType, cue("=~\"^(([0-9]+(\\\\.[0-9]*)?|\\\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+\$\"")),
-		"#RequestTimeout" to all(parameterSchema, obj(
-			"type" to cue("#Duration"),
+		duration to all(stringType, cue("=~\"^(([0-9]+(\\\\.[0-9]*)?|\\\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+\$\"")),
+		requestTimeout to all(parameterSchema, obj(
+			"type" to duration,
 			"description" to "The timeout of this request (Go duration string, e.g. \"30s\", \"2m\", \"500ms\"). Defaults to 3s when omitted; must be greater than 0 and at most the controller's maximum, 60s by default. Invalid values fail when the step runs.",
 		)),
 	),
@@ -52,7 +56,7 @@ fun request(): String = defineWorkflowStep(
 }"""),
 		)),
 		"wait" to all(cue("op.#ConditionalWait"), obj(
-			"continue" to cue("req.\$returns").isSet(),
+			"continue" to req["\$returns"].isSet(),
 			"message" to cue("\"Waiting for response from \\(params.url.value)\""),
 		)),
 		"fail" to all(cue("op.#Steps"), obj(
@@ -62,8 +66,8 @@ fun request(): String = defineWorkflowStep(
 				)),
 			),
 		)),
-		If(cue("req.\$returns").isSet()) to obj(
-			"responseBody" to cue("req.\$returns.body"),
+		If(req["\$returns"].isSet()) to obj(
+			"responseBody" to req["\$returns"]["body"],
 			If(cue("json.Valid(req.\$returns.body)")) to obj(
 				"response" to cue("json.Unmarshal(req.\$returns.body)"),
 			),

@@ -1,12 +1,14 @@
 """topologyspreadconstraints, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
-from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, each, eq,
-                                     list_type, ne, not_, optional, or_, param_refs, raw_param, string_type,
-                                     trait_schema)
+from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, def_,
+                                     each, eq, list_type, local, ne, not_, optional, or_, param_refs, raw_param,
+                                     string_type, trait_schema)
 from vela_definitions.roles import define_trait
 
 p = param_refs()
 ctx = context()
+labelSelector = def_("LabelSelector")
+podTrait = local("PodTrait")
 
 print(define_trait(
 	"topologyspreadconstraints",
@@ -22,7 +24,7 @@ print(define_trait(
 				"jobs.batch",
 			]),
 		}),
-		"#LabelSelector": {
+		labelSelector: {
 			optional("matchLabels"): cue(r'''{
 	[string]: string
 }'''),
@@ -33,7 +35,7 @@ print(define_trait(
 }]'''),
 		},
 	},
-	with_=[cue("PodTrait")],
+	with_=[podTrait],
 	description="Add topology spread constraints hooks for every container of K8s pod for your workload which follows the pod spec in path 'spec.template'.",
 	params=decl({
 		"constraints": cue_type(r'''[...{

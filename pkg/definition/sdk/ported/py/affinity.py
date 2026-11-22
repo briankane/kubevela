@@ -1,20 +1,30 @@
 """affinity, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
-from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, each, eq,
-                                     list_type, local, ne, not_, optional, or_, param_refs, patch_strategy, raw_param,
-                                     string_type)
+from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, def_,
+                                     each, eq, list_type, local, ne, not_, optional, or_, param_refs, patch_strategy,
+                                     raw_param, string_type)
 from vela_definitions.roles import define_trait
 
 p = param_refs()
 ctx = context()
+affinityRules = def_("AffinityRules")
+labelSelector = def_("LabelSelector")
+nodeSelectorReq = def_("NodeSelectorReq")
+nodeSelectorTerm = def_("NodeSelectorTerm")
+podAffinity = def_("PodAffinity")
+podAffinityRules = def_("PodAffinityRules")
+podAffinityTerm = def_("PodAffinityTerm")
+skipScheduling = def_("SkipScheduling")
+rules = def_("rules")
 k = local("k")
 podSpec = local("podSpec")
+type = local("type")
 
 print(define_trait(
 	"affinity",
 	imports=["list", "strings"],
 	helpers={
-		"#LabelSelector": {
+		labelSelector: {
 			optional("matchLabels"): cue(r'''{
 	[string]: string
 }'''),
@@ -24,47 +34,47 @@ print(define_trait(
 	values?: [...string]
 }]'''),
 		},
-		"#PodAffinityTerm": {
-			optional("labelSelector"): cue("#LabelSelector"),
+		podAffinityTerm: {
+			optional("labelSelector"): labelSelector,
 			optional("namespace"): string_type,
 			optional("namespaces"): list_type(string_type),
 			"topologyKey": string_type,
-			optional("namespaceSelector"): cue("#LabelSelector"),
+			optional("namespaceSelector"): labelSelector,
 		},
 		# Pod affinity or anti-affinity rules, as the trait takes them.
-		"#PodAffinityRules": {
+		podAffinityRules: {
 			optional("required"): cue("[...#PodAffinityTerm]"),
 			optional("preferred"): cue(r'''[...{
 	weight:          int & >=1 & <=100
 	podAffinityTerm: #PodAffinityTerm
 }]'''),
 		},
-		"#NodeSelectorReq": {
+		nodeSelectorReq: {
 			"key": string_type,
 			"operator": cue("*\"In\" | \"NotIn\" | \"Exists\" | \"DoesNotExist\" | \"Gt\" | \"Lt\""),
 			optional("values"): list_type(string_type),
 		},
-		"#NodeSelectorTerm": {
+		nodeSelectorTerm: {
 			optional("matchExpressions"): cue("[...#NodeSelectorReq]"),
 			optional("matchFields"): cue("[...#NodeSelectorReq]"),
 		},
 		# Named type so SDK gen-api emits AffinityRules, not Affinity (which would clash with the Affinity() constructor).
-		"#AffinityRules": {
+		affinityRules: {
 			optional("nodeAffinity"): cue("{...}"),
 			optional("podAffinity"): cue("{...}"),
 			optional("podAntiAffinity"): cue("{...}"),
 		},
 		# Namespace helpers are k8s-objects named *-ns / *-namespace (addon
 		# convention). A webservice named backend-ns is not skipped. raw is skipped.
-		"#SkipScheduling": {
+		skipScheduling: {
 			"name": string_type,
 			"type": string_type,
-			"skip": or_(eq(cue("type"), "raw"), and_(eq(cue("type"), "k8s-objects"), or_(cue("strings.HasSuffix(name, \"-ns\")"), cue("strings.HasSuffix(name, \"-namespace\")")))),
+			"skip": or_(eq(type, "raw"), and_(eq(type, "k8s-objects"), or_(cue("strings.HasSuffix(name, \"-ns\")"), cue("strings.HasSuffix(name, \"-namespace\")")))),
 		},
 		# The pod affinity rules in Kubernetes' spelling.
-		"#PodAffinity": {
-			"#rules": cue("#PodAffinityRules"),
-			If(cue("#rules.required").is_set()): {
+		podAffinity: {
+			rules: podAffinityRules,
+			If(rules.required.is_set()): {
 				"requiredDuringSchedulingIgnoredDuringExecution": cue(r'''[for k in #rules.required {
 	for f in ["labelSelector", "namespace", "namespaces"] if k[f] != _|_ {(f): k[f]}
 	topologyKey: k.topologyKey
@@ -73,9 +83,9 @@ print(define_trait(
 	}
 }]'''),
 			},
-			If(cue("#rules.preferred").is_set()): {
+			If(rules.preferred.is_set()): {
 				"preferredDuringSchedulingIgnoredDuringExecution": [
-					each(For("k", cue("#rules.preferred")), {
+					each(For("k", rules.preferred), {
 						"weight": k.weight,
 						"podAffinityTerm": k.podAffinityTerm,
 					}),

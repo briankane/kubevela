@@ -1,13 +1,14 @@
 """worker, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
 from vela_definitions.define import (Clause, Doc, For, If, LABEL_APP_COMPONENT, LABEL_APP_NAME, Let, NULL, all_of, and_,
-                                     call, context, cue, decl, each, eq, int_type, list_type, local, ne, not_, optional,
-                                     or_, or_else, param_refs, raw_param, string_type, usage)
+                                     call, context, cue, decl, def_, each, eq, int_type, list_type, local, ne, not_,
+                                     optional, or_, or_else, param_refs, raw_param, string_type, usage)
 from vela_definitions.roles import define_component
 from vela_definitions.kinds import deployment
 
 p = param_refs()
 ctx = context()
+healthProbe = def_("HealthProbe")
 deDupVolumesArray = local("deDupVolumesArray")
 mountsArray = local("mountsArray")
 out = local("out")
@@ -19,7 +20,7 @@ v = local("v")
 print(define_component(
 	"worker",
 	helpers={
-		"#HealthProbe": {
+		healthProbe: {
 			Doc(optional("exec")): usage("Instructions for assessing container health by executing a command. Either this attribute or the httpGet attribute or the tcpSocket attribute MUST be specified. This attribute is mutually exclusive with both the httpGet attribute and the tcpSocket attribute."),
 			optional("exec"): {
 				Doc("command"): usage("A command to be executed inside the container to assess its health. Each space delimited token of the command is a separate array element. Commands exiting 0 are considered to be successful probes, whilst all other exit codes are considered failures."),

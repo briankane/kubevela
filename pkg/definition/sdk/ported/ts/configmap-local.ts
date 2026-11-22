@@ -1,11 +1,12 @@
 // configmap-local, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, hidden, If, Let, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
 import { defineSource } from "../../ts/roles";
 import { configMap } from "../../ts/kinds";
 import { kube } from "../../ts/source";
 
 const p = paramRefs();
 const ctx = context();
+const cm = hidden("cm");
 
 console.log(defineSource({
 	name: "configmap-local",
@@ -24,7 +25,7 @@ console.log(defineSource({
 		"name": t.string().describe("Name of the ConfigMap, read from the Application's own namespace"),
 	}),
 	run: {
-		_cm: call(kube.Get, {
+		[cm]: call(kube.Get, {
 			cluster: ctx.cluster,
 			resource: configMap({
 				metadata: {
@@ -34,7 +35,7 @@ console.log(defineSource({
 			}),
 		}),
 		output: {
-			data: cue("_cm.$returns.data"),
+			data: cm.$returns.data,
 		},
 	},
 }));

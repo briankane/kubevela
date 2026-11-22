@@ -24,6 +24,11 @@ import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 func Module() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
+	ownedAppStatus := sdk.Definition("OwnedAppStatus")
+	placement := sdk.Definition("Placement")
+	registry := sdk.Local("Registry")
+	namespace := sdk.Hidden("namespace")
+	render := sdk.Hidden("render")
 	phase := sdk.Local("phase")
 	st := sdk.Local("st")
 	return sdk.ComponentDefinition{
@@ -32,7 +37,7 @@ func Module() ([]byte, error) {
 		Helpers: sdk.Obj{
 			// #OwnedAppStatus reports the owned Application's health: Ready:<healthy>/<total>
 			// of its components, the shape webservice reports, naming the first failing one.
-			{"#OwnedAppStatus", sdk.All(sdk.StatusSchema, sdk.Obj{
+			{ownedAppStatus, sdk.All(sdk.StatusSchema, sdk.Obj{
 				{sdk.Let("st"), ctx.Get("output").Get("status")},
 				{sdk.Let("phase"), sdk.OrElse(st.Get("status"), "")},
 				{sdk.Let("services"), sdk.OrElse(st.Get("services"), sdk.Arr{})},
@@ -51,7 +56,7 @@ func Module() ([]byte, error) {
 	phase,
 ][0]`)},
 			})},
-			{"#Placement", sdk.Obj{
+			{placement, sdk.Obj{
 				{sdk.Optional("clusters"), sdk.ListType(sdk.StringType)},
 				{sdk.Optional("clusterLabelSelector"), sdk.Raw(`{
 	[string]: string
@@ -68,22 +73,22 @@ func Module() ([]byte, error) {
 				{"workload", sdk.Obj{
 					{"type", "autodetects.core.oam.dev"},
 				}},
-				{"status", sdk.Raw("#OwnedAppStatus")},
+				{"status", ownedAppStatus},
 			})},
 		},
-		With: []any{sdk.Raw("Registry")},
+		With: []any{registry},
 		More: sdk.Obj{
 			// The definitions install into the namespace of the Application installing
 			// the module. An owned addon Application lives in vela-system, so it carries
 			// the installing namespace in an annotation, honoured only there.
 			{sdk.Let("fromAddon"), sdk.And(ctx.Get("appLabels").Get("addons.oam.dev/name").IsSet(), ctx.Get("appAnnotations").Get("modules.oam.dev/install-namespace").IsSet())},
-			{"_namespace", sdk.Raw("[if fromAddon {context.appAnnotations[\"modules.oam.dev/install-namespace\"]}, context.namespace][0]")},
+			{namespace, sdk.Raw("[if fromAddon {context.appAnnotations[\"modules.oam.dev/install-namespace\"]}, context.namespace][0]")},
 			// The provider checks placement, during admission too.
-			{"_render", sdk.All(sdk.Raw("module.#Render"), sdk.Obj{
+			{render, sdk.All(sdk.Raw("module.#Render"), sdk.Obj{
 				{"$params", sdk.Obj{
 					{"module", sdk.P("module")},
 					{"registry", sdk.P("registry")},
-					{"namespace", sdk.Raw("_namespace")},
+					{"namespace", namespace},
 					{"version", sdk.P("version")},
 					{sdk.If(sdk.P("placement").IsSet()), sdk.Obj{
 						{"placement", sdk.P("placement")},
@@ -100,7 +105,7 @@ func Module() ([]byte, error) {
 			{"namespace", sdk.CueType("_").Optional().Removed("namespace is no longer accepted: a module's definitions install into the namespace of the Application that installs it")},
 		}),
 		Workload: sdk.Obj{
-			{"resource", sdk.Raw("_render.$returns.application")},
+			{"resource", render.Get("$returns").Get("application")},
 		},
 	}.Publish()
 }

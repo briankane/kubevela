@@ -24,38 +24,49 @@ import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 func Notification() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
+	duration := sdk.Definition("Duration")
+	notifyURL := sdk.Definition("NotifyURL")
+	postJSONTo := sdk.Definition("PostJSONTo")
+	secretRef := sdk.Definition("SecretRef")
+	secretString := sdk.Definition("SecretString")
+	opts := sdk.Definition("opts")
+	ref := sdk.Definition("ref")
+	request := sdk.Definition("request")
+	url := sdk.Definition("url")
 	e := sdk.Local("e")
 	mail := sdk.Local("mail")
 	pw := sdk.Local("pw")
 	req := sdk.Local("req")
+	secret := sdk.Local("secret")
 	slackText := sdk.Local("slackText")
+	stringValue := sdk.Local("stringValue")
 	return sdk.WorkflowStepDefinition{
 		Name:    "notification",
 		Imports: []string{"encoding/base64", "encoding/json", "vela/email", "vela/http", "vela/kube", "vela/util"},
 		Helpers: sdk.Obj{
 			// #SecretRef names a key of a Secret in the step's namespace.
-			{"#SecretRef", sdk.Obj{
+			{secretRef, sdk.Obj{
 				{sdk.Doc("name"), sdk.Usage("name is the name of the secret")},
 				{"name", sdk.StringType},
 				{sdk.Doc("key"), sdk.Usage("key is the key in the secret")},
 				{"key", sdk.StringType},
 			}},
 			// #Duration is a Go duration string, which the http provider bounds when the step runs.
-			{"#Duration", sdk.All(sdk.StringType, sdk.Raw("=~\"^(([0-9]+(\\\\.[0-9]*)?|\\\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+$\""))},
+			{duration, sdk.All(sdk.StringType, sdk.Raw("=~\"^(([0-9]+(\\\\.[0-9]*)?|\\\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+$\""))},
 			// #NotifyURL is a webhook URL given as is or read from a Secret.
-			{"#NotifyURL", sdk.Raw(`close({
+			{notifyURL, sdk.Raw(`close({
 	// +usage=the url address content in string
 	value: string
 }) | close({
 	secretRef: #SecretRef
 })`)},
 			// #SecretString reads one key of a Secret in the step's namespace, decoded.
-			{"#SecretString", sdk.Obj{
-				{"#ref", sdk.Raw("#SecretRef")},
+			{secretString, sdk.Obj{
+				{ref, secretRef},
 				{"read", sdk.Call(sdk.KubeRead, sdk.KubeReadParams{
 					Value: sdk.As[map[string]any](sdk.NewSecret(sdk.Obj{
 						{"metadata", sdk.Obj{
-							{"name", sdk.Raw("#ref.name")},
+							{"name", ref.Get("name")},
 							{"namespace", ctx.Get("namespace")},
 						}},
 					})),
@@ -63,34 +74,34 @@ func Notification() ([]byte, error) {
 				{"stringValue", sdk.Call(sdk.UtilConvertString, sdk.UtilConvertStringParams{
 					Bt: sdk.As[any](sdk.Raw("base64.Decode(null, read.$returns.value.data[#ref.key])")),
 				})},
-				{"str", sdk.Raw("stringValue.$returns.str")},
+				{"str", stringValue.Get("$returns").Get("str")},
 			}},
 			// #PostJSONTo posts #request, a body of JSON, to a URL given as is or read
 			// from a Secret; opts adds to the request. The body is passed in a struct so
 			// an error in it shows the expression it was built from.
-			{"#PostJSONTo", sdk.Obj{
-				{"#url", sdk.Raw("_")},
-				{"#request", sdk.Raw("{body: _, ...}")},
-				{"#opts", sdk.Raw("{...}")},
+			{postJSONTo, sdk.Obj{
+				{url, sdk.Raw("_")},
+				{request, sdk.Raw("{body: _, ...}")},
+				{opts, sdk.Raw("{...}")},
 				{sdk.Let("req"), sdk.All(sdk.Obj{
 					{"header", sdk.Obj{
 						{"Content-Type", "application/json"},
 					}},
-				}, sdk.Raw("#request"), sdk.Raw("#opts"))},
-				{sdk.If(sdk.Raw("#url.value").IsSet()), sdk.Obj{
+				}, request, opts)},
+				{sdk.If(url.Get("value").IsSet()), sdk.Obj{
 					{"post", sdk.Call(sdk.HttpHTTPDo, sdk.HttpHTTPDoParams{
 						Method:  sdk.V[string]("POST"),
-						Url:     sdk.As[string](sdk.Raw("#url.value")),
+						Url:     sdk.As[string](url.Get("value")),
 						Request: sdk.As[sdk.HttpHTTPDoParamsRequest](req),
 					})},
 				}},
-				{sdk.If(sdk.And(sdk.Raw("#url.secretRef").IsSet(), sdk.Not(sdk.Raw("#url.value").IsSet()))), sdk.Obj{
-					{"secret", sdk.All(sdk.Raw("#SecretString"), sdk.Obj{
-						{"#ref", sdk.Raw("#url.secretRef")},
+				{sdk.If(sdk.And(url.Get("secretRef").IsSet(), sdk.Not(url.Get("value").IsSet()))), sdk.Obj{
+					{"secret", sdk.All(secretString, sdk.Obj{
+						{ref, url.Get("secretRef")},
 					})},
 					{"post", sdk.Call(sdk.HttpHTTPDo, sdk.HttpHTTPDoParams{
 						Method:  sdk.V[string]("POST"),
-						Url:     sdk.As[string](sdk.Raw("secret.str")),
+						Url:     sdk.As[string](secret.Get("str")),
 						Request: sdk.As[sdk.HttpHTTPDoParamsRequest](req),
 					})},
 				}},
@@ -294,13 +305,13 @@ func Notification() ([]byte, error) {
 						})},
 					}},
 					{sdk.If(sdk.And(pw.Get("secretRef").IsSet(), sdk.Not(pw.Get("value").IsSet()))), sdk.Obj{
-						{"secret", sdk.All(sdk.Raw("#SecretString"), sdk.Obj{
-							{"#ref", pw.Get("secretRef")},
+						{"secret", sdk.All(secretString, sdk.Obj{
+							{ref, pw.Get("secretRef")},
 						})},
 						{"send", sdk.All(sdk.Raw("email.#SendEmail"), sdk.Obj{
 							{"$params", sdk.All(mail, sdk.Obj{
 								{"from", sdk.Obj{
-									{"password", sdk.Raw("secret.str")},
+									{"password", secret.Get("str")},
 								}},
 							})},
 						})},

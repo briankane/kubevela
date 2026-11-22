@@ -24,6 +24,8 @@ import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 func Topologyspreadconstraints() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
+	labelSelector := sdk.Definition("LabelSelector")
+	podTrait := sdk.Local("PodTrait")
 	return sdk.TraitDefinition{
 		Name: "topologyspreadconstraints",
 		Helpers: sdk.Obj{
@@ -38,7 +40,7 @@ func Topologyspreadconstraints() ([]byte, error) {
 					"jobs.batch",
 				})},
 			})},
-			{"#LabelSelector", sdk.Obj{
+			{labelSelector, sdk.Obj{
 				{sdk.Optional("matchLabels"), sdk.Raw(`{
 	[string]: string
 }`)},
@@ -49,7 +51,7 @@ func Topologyspreadconstraints() ([]byte, error) {
 }]`)},
 			}},
 		},
-		With:        []any{sdk.Raw("PodTrait")},
+		With:        []any{podTrait},
 		Description: "Add topology spread constraints hooks for every container of K8s pod for your workload which follows the pod spec in path 'spec.template'.",
 		Params: sdk.Decl(sdk.Obj{
 			{"constraints", sdk.CueType(`[...{

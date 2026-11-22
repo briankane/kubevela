@@ -24,11 +24,12 @@ import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 func Export2config() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
+	exportCluster := sdk.Definition("ExportCluster")
 	return sdk.WorkflowStepDefinition{
 		Name:    "export2config",
 		Imports: []string{"vela/kube"},
 		Helpers: sdk.Obj{
-			{"#ExportCluster", sdk.All(sdk.ParameterSchema, sdk.Obj{
+			{exportCluster, sdk.All(sdk.ParameterSchema, sdk.Obj{
 				{"type", sdk.StringType},
 				{"default", ""},
 			})},

@@ -3,7 +3,14 @@ package ported
 
 import io.kubevela.definitions.*
 
-private val account = local("account")
+private val binding = def("Binding")
+private val privileges = def("Privileges")
+private val role = def("Role")
+private val account = def("account")
+private val kind = def("kind")
+private val name = def("name")
+private val privileges_ = def("privileges")
+private val account_ = local("account")
 private val cluster = local("cluster")
 private val clusterName = local("clusterName")
 private val namespaced = local("namespaced")
@@ -14,7 +21,7 @@ fun serviceAccount(): String = defineTrait(
 	name = "service-account",
 	helpers = obj(
 		// What one RBAC rule allows.
-		"#Privileges" to obj(
+		privileges to obj(
 			Doc("verbs") to usage("Specify the verbs to be allowed for the resource"),
 			"verbs" to listType(stringType),
 			Doc(optional("apiGroups")) to usage("Specify the apiGroups of the resource"),
@@ -29,17 +36,17 @@ fun serviceAccount(): String = defineTrait(
 			"scope" to cue("*\"namespace\" | \"cluster\""),
 		),
 		// A Role or ClusterRole granting the privileges given.
-		"#Role" to obj(
-			"#kind" to enumType("Role", "ClusterRole"),
-			"#name" to stringType,
-			"#privileges" to cue("[...#Privileges]"),
+		role to obj(
+			kind to enumType("Role", "ClusterRole"),
+			name to stringType,
+			privileges_ to cue("[...#Privileges]"),
 			"apiVersion" to "rbac.authorization.k8s.io/v1",
-			"kind" to cue("#kind"),
+			"kind" to kind,
 			"metadata" to obj(
-				"name" to cue("#name"),
+				"name" to name,
 			),
 			"rules" to arr(
-				each(For("p", cue("#privileges")), obj(
+				each(For("p", privileges_), obj(
 					"verbs" to p_["verbs"],
 					If(p_["apiGroups"].isSet()) to obj(
 						"apiGroups" to p_["apiGroups"],
@@ -57,25 +64,25 @@ fun serviceAccount(): String = defineTrait(
 			),
 		),
 		// A RoleBinding or ClusterRoleBinding of the role of the same name to the ServiceAccount.
-		"#Binding" to obj(
-			"#kind" to enumType("Role", "ClusterRole"),
-			"#name" to stringType,
-			"#account" to stringType,
+		binding to obj(
+			kind to enumType("Role", "ClusterRole"),
+			name to stringType,
+			account to stringType,
 			"apiVersion" to "rbac.authorization.k8s.io/v1",
 			"kind" to cue("#kind + \"Binding\""),
 			"metadata" to obj(
-				"name" to cue("#name"),
+				"name" to name,
 			),
 			"roleRef" to obj(
 				"apiGroup" to "rbac.authorization.k8s.io",
-				"kind" to cue("#kind"),
-				"name" to cue("#name"),
+				"kind" to kind,
+				"name" to name,
 			),
 			"subjects" to arr(
 				obj(
 					"kind" to "ServiceAccount",
-					"name" to cue("#account"),
-					If(eq(cue("#kind"), "ClusterRole")) to obj(
+					"name" to account,
+					If(eq(kind, "ClusterRole")) to obj(
 						"namespace" to ctx["namespace"],
 					),
 				),
@@ -117,40 +124,40 @@ fun serviceAccount(): String = defineTrait(
 			"when" to p("create"),
 			"resource" to serviceAccount(obj(
 				"metadata" to obj(
-					"name" to account,
+					"name" to account_,
 				),
 			)),
 		),
 		"cluster-role" to obj(
 			"when" to cue("len(cluster) > 0"),
-			"resource" to all(cue("#Role"), obj(
-				"#kind" to "ClusterRole",
-				"#name" to clusterName,
-				"#privileges" to cluster,
+			"resource" to all(role, obj(
+				kind to "ClusterRole",
+				name to clusterName,
+				privileges_ to cluster,
 			)),
 		),
 		"cluster-role-binding" to obj(
 			"when" to cue("len(cluster) > 0"),
-			"resource" to all(cue("#Binding"), obj(
-				"#kind" to "ClusterRole",
-				"#name" to clusterName,
-				"#account" to account,
+			"resource" to all(binding, obj(
+				kind to "ClusterRole",
+				name to clusterName,
+				account to account_,
 			)),
 		),
 		"role" to obj(
 			"when" to cue("len(namespaced) > 0"),
-			"resource" to all(cue("#Role"), obj(
-				"#kind" to "Role",
-				"#name" to account,
-				"#privileges" to namespaced,
+			"resource" to all(role, obj(
+				kind to "Role",
+				name to account_,
+				privileges_ to namespaced,
 			)),
 		),
 		"role-binding" to obj(
 			"when" to cue("len(namespaced) > 0"),
-			"resource" to all(cue("#Binding"), obj(
-				"#kind" to "Role",
-				"#name" to account,
-				"#account" to account,
+			"resource" to all(binding, obj(
+				kind to "Role",
+				name to account_,
+				account to account_,
 			)),
 		),
 	),

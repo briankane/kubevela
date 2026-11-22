@@ -1,14 +1,21 @@
 """service-account, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
-from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, each,
-                                     enum_type, eq, list_type, local, ne, not_, optional, or_, param_refs,
+from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, def_,
+                                     each, enum_type, eq, list_type, local, ne, not_, optional, or_, param_refs,
                                      patch_strategy, raw_param, string_type, usage)
 from vela_definitions.roles import define_trait
 from vela_definitions.kinds import service_account
 
 p = param_refs()
 ctx = context()
-account = local("account")
+binding = def_("Binding")
+privileges = def_("Privileges")
+role = def_("Role")
+account = def_("account")
+kind = def_("kind")
+name = def_("name")
+privileges_ = def_("privileges")
+account_ = local("account")
 cluster = local("cluster")
 clusterName = local("clusterName")
 namespaced = local("namespaced")
@@ -18,7 +25,7 @@ print(define_trait(
 	"service-account",
 	helpers={
 		# What one RBAC rule allows.
-		"#Privileges": {
+		privileges: {
 			Doc("verbs"): usage("Specify the verbs to be allowed for the resource"),
 			"verbs": list_type(string_type),
 			Doc(optional("apiGroups")): usage("Specify the apiGroups of the resource"),
@@ -33,17 +40,17 @@ print(define_trait(
 			"scope": cue("*\"namespace\" | \"cluster\""),
 		},
 		# A Role or ClusterRole granting the privileges given.
-		"#Role": {
-			"#kind": enum_type("Role", "ClusterRole"),
-			"#name": string_type,
-			"#privileges": cue("[...#Privileges]"),
+		role: {
+			kind: enum_type("Role", "ClusterRole"),
+			name: string_type,
+			privileges_: cue("[...#Privileges]"),
 			"apiVersion": "rbac.authorization.k8s.io/v1",
-			"kind": cue("#kind"),
+			"kind": kind,
 			"metadata": {
-				"name": cue("#name"),
+				"name": name,
 			},
 			"rules": [
-				each(For("p", cue("#privileges")), {
+				each(For("p", privileges_), {
 					"verbs": p_.verbs,
 					If(p_.apiGroups.is_set()): {
 						"apiGroups": p_.apiGroups,
@@ -61,25 +68,25 @@ print(define_trait(
 			],
 		},
 		# A RoleBinding or ClusterRoleBinding of the role of the same name to the ServiceAccount.
-		"#Binding": {
-			"#kind": enum_type("Role", "ClusterRole"),
-			"#name": string_type,
-			"#account": string_type,
+		binding: {
+			kind: enum_type("Role", "ClusterRole"),
+			name: string_type,
+			account: string_type,
 			"apiVersion": "rbac.authorization.k8s.io/v1",
 			"kind": cue("#kind + \"Binding\""),
 			"metadata": {
-				"name": cue("#name"),
+				"name": name,
 			},
 			"roleRef": {
 				"apiGroup": "rbac.authorization.k8s.io",
-				"kind": cue("#kind"),
-				"name": cue("#name"),
+				"kind": kind,
+				"name": name,
 			},
 			"subjects": [
 				{
 					"kind": "ServiceAccount",
-					"name": cue("#account"),
-					If(eq(cue("#kind"), "ClusterRole")): {
+					"name": account,
+					If(eq(kind, "ClusterRole")): {
 						"namespace": ctx.namespace,
 					},
 				},
@@ -121,40 +128,40 @@ print(define_trait(
 			"when": p.create,
 			"resource": service_account({
 				"metadata": {
-					"name": account,
+					"name": account_,
 				},
 			}),
 		},
 		"cluster-role": {
 			"when": cue("len(cluster) \u003e 0"),
-			"resource": all_of(cue("#Role"), {
-				"#kind": "ClusterRole",
-				"#name": clusterName,
-				"#privileges": cluster,
+			"resource": all_of(role, {
+				kind: "ClusterRole",
+				name: clusterName,
+				privileges_: cluster,
 			}),
 		},
 		"cluster-role-binding": {
 			"when": cue("len(cluster) \u003e 0"),
-			"resource": all_of(cue("#Binding"), {
-				"#kind": "ClusterRole",
-				"#name": clusterName,
-				"#account": account,
+			"resource": all_of(binding, {
+				kind: "ClusterRole",
+				name: clusterName,
+				account: account_,
 			}),
 		},
 		"role": {
 			"when": cue("len(namespaced) \u003e 0"),
-			"resource": all_of(cue("#Role"), {
-				"#kind": "Role",
-				"#name": account,
-				"#privileges": namespaced,
+			"resource": all_of(role, {
+				kind: "Role",
+				name: account_,
+				privileges_: namespaced,
 			}),
 		},
 		"role-binding": {
 			"when": cue("len(namespaced) \u003e 0"),
-			"resource": all_of(cue("#Binding"), {
-				"#kind": "Role",
-				"#name": account,
-				"#account": account,
+			"resource": all_of(binding, {
+				kind: "Role",
+				name: account_,
+				account: account_,
 			}),
 		},
 	},

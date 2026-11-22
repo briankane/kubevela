@@ -1,13 +1,14 @@
 """helmchart, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
 from vela_definitions.define import (Clause, Doc, For, If, LABEL_APP_COMPONENT, LABEL_APP_NAME, LABEL_APP_NAMESPACE,
-                                     Let, NULL, all_of, and_, call, context, cue, decl, each, eq, local, ne, not_, or_,
-                                     or_else, param_refs, raw_param, string_type)
+                                     Let, NULL, all_of, and_, call, context, cue, decl, each, eq, hidden, local, ne,
+                                     not_, or_, or_else, param_refs, raw_param, string_type)
 from vela_definitions.roles import define_component
 from vela_definitions.kinds import config_map
 
 p = param_refs()
 ctx = context()
+rendered = hidden("rendered")
 opts = local("opts")
 rel = local("rel")
 velaContext = local("velaContext")
@@ -47,7 +48,7 @@ print(define_component(
 				"cluster": ctx.cluster,
 			},
 		},
-		"_rendered": all_of(cue("helm.#Render"), {
+		rendered: all_of(cue("helm.#Render"), {
 			"$params": {
 				"chart": p.chart,
 				"release": rel,

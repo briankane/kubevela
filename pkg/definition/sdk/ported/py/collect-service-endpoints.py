@@ -1,12 +1,16 @@
 """collect-service-endpoints, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
 from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, each, eq,
-                                     ne, not_, or_, param_refs, raw_param)
+                                     hidden, local, ne, not_, or_, param_refs, raw_param)
 from vela_definitions.roles import define_workflow_step
 from vela_definitions.providers import BuiltinConditionalWait, BuiltinConditionalWaitParams
 
 p = param_refs()
 ctx = context()
+portStr = hidden("portStr")
+collect = local("collect")
+eps_port_filtered = local("eps_port_filtered")
+eps_port_name_filtered = local("eps_port_name_filtered")
 
 print(define_workflow_step(
 	"collect-service-endpoints",
@@ -39,19 +43,19 @@ print(define_workflow_step(
 		"outputs": {
 			"eps_port_name_filtered": cue("*[] | [...]"),
 			If(not_(p.portName.is_set())): {
-				"eps_port_name_filtered": cue("collect.$returns.list"),
+				"eps_port_name_filtered": collect["$returns"].list,
 			},
 			If(p.portName.is_set()): {
 				"eps_port_name_filtered": cue("[for ep in collect.$returns.list if params.portName.value == ep.endpoint.portName {ep}]"),
 			},
 			"eps_port_filtered": cue("*[] | [...]"),
 			If(not_(p.port.is_set())): {
-				"eps_port_filtered": cue("eps_port_name_filtered"),
+				"eps_port_filtered": eps_port_name_filtered,
 			},
 			If(p.port.is_set()): {
 				"eps_port_filtered": cue("[for ep in eps_port_name_filtered if params.port.value == ep.endpoint.port {ep}]"),
 			},
-			"eps": cue("eps_port_filtered"),
+			"eps": eps_port_filtered,
 			"endpoints": cue("*[] | [...]"),
 			If(p.outer.is_set()): {
 				"tmps": cue(r'''[for ep in eps {
@@ -66,7 +70,7 @@ print(define_workflow_step(
 				"endpoints": cue("[for ep in tmps if (!params.outer.value || ep.outer) {ep}]"),
 			},
 			If(not_(p.outer.is_set())): {
-				"endpoints": cue("eps_port_filtered"),
+				"endpoints": eps_port_filtered,
 			},
 		},
 		"wait": call(BuiltinConditionalWait, BuiltinConditionalWaitParams(
@@ -75,7 +79,7 @@ print(define_workflow_step(
 		"value": {
 			If(cue("len(outputs.endpoints) \u003e 0")): {
 				"endpoint": cue("outputs.endpoints[0].endpoint"),
-				"_portStr": cue("strconv.FormatInt(endpoint.port, 10)"),
+				portStr: cue("strconv.FormatInt(endpoint.port, 10)"),
 				"url": cue("\"\\(params.protocal.value)://\\(endpoint.host):\\(_portStr)\""),
 			},
 		},

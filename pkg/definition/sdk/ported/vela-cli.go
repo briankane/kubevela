@@ -24,7 +24,13 @@ import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 func VelaCli() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
+	stepLog := sdk.Definition("StepLog")
+	succeeded := sdk.Definition("Succeeded")
+	job := sdk.Definition("job")
+	deDupVolumesArray := sdk.Local("deDupVolumesArray")
 	hostPaths := sdk.Local("hostPaths")
+	job_ := sdk.Local("job")
+	mountsArray := sdk.Local("mountsArray")
 	secrets := sdk.Local("secrets")
 	v := sdk.Local("v")
 	return sdk.WorkflowStepDefinition{
@@ -32,7 +38,7 @@ func VelaCli() ([]byte, error) {
 		Imports: []string{"strings", "vela/builtin", "vela/kube", "vela/util"},
 		Helpers: sdk.Obj{
 			// #Succeeded waits until the Job applied as job has a succeeded pod.
-			{"#Succeeded", sdk.Raw(`{
+			{succeeded, sdk.Raw(`{
 	#job: _
 	builtin.#ConditionalWait & {
 		if #job.$returns.value.status != _|_ if #job.$returns.value.status.succeeded != _|_ {
@@ -41,7 +47,7 @@ func VelaCli() ([]byte, error) {
 	}
 }`)},
 			// #StepLog streams the logs of the pods labelled with the step's name.
-			{"#StepLog", sdk.Call(sdk.UtilLog, sdk.UtilLogParams{
+			{stepLog, sdk.Call(sdk.UtilLog, sdk.UtilLogParams{
 				Source: sdk.As[any](sdk.Obj{
 					{"resources", sdk.Arr{
 						sdk.Obj{
@@ -169,18 +175,18 @@ func VelaCli() ([]byte, error) {
 										{"name", sdk.Raw("\"\\(context.name)-\\(context.stepName)-\\(context.stepSessionID)-job\"")},
 										{"image", sdk.P("image")},
 										{"command", sdk.P("command")},
-										{"volumeMounts", sdk.Raw("mountsArray")},
+										{"volumeMounts", mountsArray},
 									},
 								}},
 								{"restartPolicy", "Never"},
 								{"serviceAccountName", sdk.P("serviceAccountName")},
-								{"volumes", sdk.Raw("deDupVolumesArray")},
+								{"volumes", deDupVolumesArray},
 							}},
 						}},
 					}},
 				})),
 			})},
-			{"log", sdk.Raw("#StepLog")},
+			{"log", stepLog},
 			{"fail", sdk.Obj{
 				{sdk.Clause("if job.$returns.value.status != _|_ if job.$returns.value.status.failed != _|_"), sdk.Obj{
 					{sdk.If(sdk.Raw("job.$returns.value.status.failed > 2")), sdk.Obj{
@@ -190,8 +196,8 @@ func VelaCli() ([]byte, error) {
 					}},
 				}},
 			}},
-			{"wait", sdk.All(sdk.Raw("#Succeeded"), sdk.Obj{
-				{"#job", sdk.Raw("job")},
+			{"wait", sdk.All(succeeded, sdk.Obj{
+				{job, job_},
 			})},
 		},
 	}.Publish()

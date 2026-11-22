@@ -3,6 +3,7 @@ use vela_definitions::*;
 
 /// helmchart publishes helmchart.
 pub fn helmchart() -> String {
+	let rendered = hidden("rendered");
 	let opts = local("opts");
 	let rel = local("rel");
 	let velaContext = local("velaContext");
@@ -41,7 +42,7 @@ pub fn helmchart() -> String {
 					"cluster" => ctx().get("cluster"),
 				},
 			},
-			"_rendered" => all!(cue("helm.#Render"), obj! {
+			rendered => all!(cue("helm.#Render"), obj! {
 				"$params" => obj! {
 					"chart" => p("chart"),
 					"release" => rel.clone(),

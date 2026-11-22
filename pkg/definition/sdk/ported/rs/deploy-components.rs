@@ -4,6 +4,9 @@ use vela_definitions::providers::*;
 
 /// deploy_components publishes deploy-components.
 pub fn deploy_components() -> String {
+	let deliveryStep = local("DeliveryStep");
+	let loadedNames = hidden("loadedNames");
+	let missingComponents = hidden("missingComponents");
 	WorkflowStepDefinition {
 		name: "deploy-components",
 		imports: vec!["list", "strings", "vela/builtin", "vela/multicluster", "vela/oam"],
@@ -14,7 +17,7 @@ pub fn deploy_components() -> String {
 				"scope" => "Application",
 			}),
 		}.into_value()),
-		with: vec![cue("DeliveryStep").into_value()],
+		with: vec![deliveryStep.clone().into_value()],
 		description: "Deploy each component to the cluster(s) resolved from its own topology policies. Applies are executed sequentially, one at a time -- unlike \"deploy\", there is no parallelism setting to configure.".into(),
 		params: decl(obj! {
 			"components" => t::cue(r#"[...{
@@ -27,8 +30,8 @@ pub fn deploy_components() -> String {
 		run: obj! {
 			"components" => cue("oam.#LoadComponets"),
 			// Iterating (not an indexed lookup) avoids evaluating before "components" resolves.
-			"_loadedNames" => cue("[for name, _ in components.$returns.value {name}]"),
-			"_missingComponents" => cue("[for entry in params.components.value if !list.Contains(_loadedNames, entry.name) {entry.name}]"),
+			loadedNames => cue("[for name, _ in components.$returns.value {name}]"),
+			missingComponents => cue("[for entry in params.components.value if !list.Contains(_loadedNames, entry.name) {entry.name}]"),
 			If(cue("len(_missingComponents) > 0")) => obj! {
 				"validateComponents" => call(BUILTIN_FAIL, BuiltinFailParams {
 					message: cue("\"component(s) not found in application: \\(strings.Join(_missingComponents, \", \"))\"").into(),

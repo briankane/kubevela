@@ -3,6 +3,7 @@ use vela_definitions::*;
 
 /// k8s_objects publishes k8s-objects.
 pub fn k8s_objects() -> String {
+	let objects = local("Objects");
 	ComponentDefinition {
 		name: "k8s-objects",
 		helpers: Some(obj! {
@@ -29,7 +30,7 @@ pub fn k8s_objects() -> String {
 }"#),
 			}),
 		}.into_value()),
-		with: vec![cue("Objects").into_value()],
+		with: vec![objects.clone().into_value()],
 		description: "K8s-objects allow users to specify raw K8s objects in properties".into(),
 		params: decl(obj! {
 			"objects" => t::cue("[...{}]"),

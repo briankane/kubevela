@@ -24,15 +24,17 @@ import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 func BuildPushImage() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
+	git := sdk.Definition("Git")
 	build := sdk.Local("build")
 	creds := sdk.Local("creds")
 	pod := sdk.Local("pod")
+	read := sdk.Local("read")
 	return sdk.WorkflowStepDefinition{
 		Name:    "build-push-image",
 		Imports: []string{"strings", "vela/builtin", "vela/kube", "vela/util"},
 		Helpers: sdk.Obj{
 			// #Git is a build context in a branch of a git repository.
-			{"#Git", sdk.Obj{
+			{git, sdk.Obj{
 				{"git", sdk.StringType},
 				{"branch", sdk.StringType.Default("master")},
 			}},
@@ -165,9 +167,9 @@ func BuildPushImage() ([]byte, error) {
 				})),
 			})},
 			{"wait", sdk.All(sdk.Raw("builtin.#ConditionalWait"), sdk.Obj{
-				{sdk.If(sdk.Raw("read.$returns.value.status").IsSet()), sdk.Obj{
+				{sdk.If(read.Get("$returns").Get("value").Get("status").IsSet()), sdk.Obj{
 					{"$params", sdk.Obj{
-						{"continue", sdk.Eq(sdk.Raw("read.$returns.value.status.phase"), "Succeeded")},
+						{"continue", sdk.Eq(read.Get("$returns").Get("value").Get("status").Get("phase"), "Succeeded")},
 					}},
 				}},
 			})},

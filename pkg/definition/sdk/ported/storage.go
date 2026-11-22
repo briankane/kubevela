@@ -24,7 +24,13 @@ import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 func Storage() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
-	v := sdk.Local("v")
+	items := sdk.Definition("Items")
+	size := sdk.Definition("Size")
+	volumeSource := sdk.Definition("VolumeSource")
+	prefix := sdk.Definition("prefix")
+	v := sdk.Definition("v")
+	podTrait := sdk.Local("PodTrait")
+	v_ := sdk.Local("v")
 	return sdk.TraitDefinition{
 		Name:    "storage",
 		Imports: []string{"list"},
@@ -40,21 +46,21 @@ func Storage() ([]byte, error) {
 					"jobs.batch",
 				})},
 			})},
-			{"#Size", sdk.Raw("=~\"^([1-9][0-9]{0,63})(E|P|T|G|M|K|Ei|Pi|Ti|Gi|Mi|Ki)$\"")},
+			{size, sdk.Raw("=~\"^([1-9][0-9]{0,63})(E|P|T|G|M|K|Ei|Pi|Ti|Gi|Mi|Ki)$\"")},
 			// A data source for a PVC.
-			{"#VolumeSource", sdk.Obj{
+			{volumeSource, sdk.Obj{
 				{"name", sdk.StringType},
 				{"kind", sdk.StringType},
 				{"apiGroup", sdk.StringType},
 			}},
 			// Keys of a ConfigMap or Secret projected into the volume.
-			{"#Items", sdk.Raw(`[...{
+			{items, sdk.Raw(`[...{
 	key:  string
 	path: string
 	mode: *511 | int
 }]`)},
 		},
-		With: []any{sdk.Raw("PodTrait")},
+		With: []any{podTrait},
 		More: sdk.Obj{
 			{sdk.Let("pvcs"), sdk.OrElse(sdk.P("pvc"), sdk.Arr{})},
 			{sdk.Let("configMaps"), sdk.OrElse(sdk.P("configMap"), sdk.Arr{})},
@@ -88,12 +94,12 @@ func Storage() ([]byte, error) {
 ])`)},
 			// A mount of the volume named prefix + v.name, read-only if v asks for it.
 			{sdk.Let("mountOf"), sdk.Obj{
-				{"#prefix", sdk.StringType},
-				{"#v", sdk.Raw("{...}")},
+				{prefix, sdk.StringType},
+				{v, sdk.Raw("{...}")},
 				{"name", sdk.Raw("#prefix + #v.name")},
-				{"mountPath", sdk.Raw("#v.mountPath")},
-				{sdk.If(sdk.Raw("#v.subPath").IsSet()), sdk.Obj{
-					{"subPath", sdk.Raw("#v.subPath")},
+				{"mountPath", v.Get("mountPath")},
+				{sdk.If(v.Get("subPath").IsSet()), sdk.Obj{
+					{"subPath", v.Get("subPath")},
 				}},
 				{sdk.Clause("if #v.readOnly != _|_ if #v.readOnly"), sdk.Obj{
 					{"readOnly", true},
@@ -116,9 +122,9 @@ func Storage() ([]byte, error) {
 			{sdk.Let("devices"), sdk.Arr{
 				sdk.Each(sdk.Clause("for v in pvcs if v.volumeMode == \"Block\""), sdk.Obj{
 					{"name", sdk.Raw("\"pvc-\" + v.name")},
-					{"devicePath", v.Get("mountPath")},
-					{sdk.If(v.Get("subPath").IsSet()), sdk.Obj{
-						{"subPath", v.Get("subPath")},
+					{"devicePath", v_.Get("mountPath")},
+					{sdk.If(v_.Get("subPath").IsSet()), sdk.Obj{
+						{"subPath", v_.Get("subPath")},
 					}},
 				}),
 			}},

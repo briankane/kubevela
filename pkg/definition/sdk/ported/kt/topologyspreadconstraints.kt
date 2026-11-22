@@ -3,6 +3,9 @@ package ported
 
 import io.kubevela.definitions.*
 
+private val labelSelector = def("LabelSelector")
+private val podTrait = local("PodTrait")
+
 /** topologyspreadconstraints publishes topologyspreadconstraints. */
 fun topologyspreadconstraints(): String = defineTrait(
 	name = "topologyspreadconstraints",
@@ -18,7 +21,7 @@ fun topologyspreadconstraints(): String = defineTrait(
 				"jobs.batch",
 			)),
 		)),
-		"#LabelSelector" to obj(
+		labelSelector to obj(
 			optional("matchLabels") to cue("""{
 	[string]: string
 }"""),
@@ -29,7 +32,7 @@ fun topologyspreadconstraints(): String = defineTrait(
 }]"""),
 		),
 	),
-	with = listOf(cue("PodTrait")),
+	with = listOf(podTrait),
 	description = "Add topology spread constraints hooks for every container of K8s pod for your workload which follows the pod spec in path 'spec.template'.",
 	params = decl(obj(
 		"constraints" to t.cue("""[...{

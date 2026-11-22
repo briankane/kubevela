@@ -1,20 +1,35 @@
 // vela-component, generated from its CUE by structured.GenerateSDK.
-import { all, and, boolType, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, local, ne, not, or, paramRefs, rawParam, sourceSchema, stringType, t } from "../../ts/typed";
+import { all, and, boolType, call, Clause, context, cue, decl, def, Doc, each, eq, For, hidden, If, Let, local, ne, not, or, paramRefs, rawParam, sourceSchema, stringType, t } from "../../ts/typed";
 import { defineSource } from "../../ts/roles";
 import { application } from "../../ts/kinds";
 import { kube } from "../../ts/source";
 
 const p = paramRefs();
 const ctx = context();
+const application_ = def("Application");
+const applicationKind = def("ApplicationKind");
+const clusterOf = def("ClusterOf");
+const name = def("name");
+const namespace = def("namespace");
+const service = def("service");
+const liveStatus = local("LiveStatus");
+const app = hidden("app");
+const cluster = hidden("cluster");
+const matches = hidden("matches");
+const named = hidden("named");
+const ns = hidden("ns");
+const services = hidden("services");
+const svc = hidden("svc");
+const traits = hidden("traits");
 const s = local("s");
 
 console.log(defineSource({
 	name: "vela-component",
 	imports: ["strings", "vela/kube"],
 	helpers: {
-		"#ApplicationKind": application({}),
+		[applicationKind]: application({}),
 		// An Application by name and namespace, as kube.#Get takes it.
-		"#Application": cue(String.raw`{
+		[application_]: cue(String.raw`{
 	#ApplicationKind
 	#name:      string
 	#namespace: string
@@ -24,8 +39,8 @@ console.log(defineSource({
 	}
 }`),
 		// The cluster an Application's service entry is placed in, the hub reporting none.
-		"#ClusterOf": {
-			"#service": cue("_"),
+		[clusterOf]: {
+			[service]: cue("_"),
 			out: cue("[if (*#service.cluster | \"\") != \"\" {*#service.cluster | \"\"}, \"local\"][0]"),
 		},
 		// A source reporting live status: kept for a minute, and never served stale.
@@ -36,7 +51,7 @@ console.log(defineSource({
 			},
 		}),
 	},
-	with: [cue("LiveStatus")],
+	with: [liveStatus],
 	description: "The status of one placement of one component of a KubeVela Application - health, message, details and traits keyed by type, the first of each type where a component carries more than one. Status only; never its spec.",
 	schema: {
 		name: stringType,
@@ -64,22 +79,22 @@ console.log(defineSource({
 		"cluster": t.string().describe("Which placement of the component to read. Defaults to local, the hub.").optional(),
 	}),
 	run: {
-		_ns: cue("*params.namespace.value | context.namespace"),
-		_app: call(kube.Get, {
-			resource: all(cue("#Application"), {
-				"#name": p.app,
-				"#namespace": cue("_ns"),
+		[ns]: cue("*params.namespace.value | context.namespace"),
+		[app]: call(kube.Get, {
+			resource: all(application_, {
+				[name]: p.app,
+				[namespace]: ns,
 			}),
 		}),
-		_cluster: cue("*params.cluster.value | \"local\""),
-		_services: cue("*_app.$returns.status.services | []"),
-		_named: [
+		[cluster]: cue("*params.cluster.value | \"local\""),
+		[services]: cue("*_app.$returns.status.services | []"),
+		[named]: [
 			each(Clause("for s in _services if s.name == params.component.value"), {
 				cluster: cue("(#ClusterOf \u0026 {#service: s}).out"),
 				svc: s,
 			}),
 		],
-		_matches: cue("[for p in _named if p.cluster == _cluster {p}]"),
+		[matches]: cue("[for p in _named if p.cluster == _cluster {p}]"),
 		errs: cue(String.raw`[
 	if len(_named) == 0 {
 		"application \(_ns)/\(params.app.value) reports no component \(params.component.value)"
@@ -89,15 +104,15 @@ console.log(defineSource({
 		strings.Join([for p in _named {p.cluster}], ", ")
 	},
 ]`),
-		_svc: cue("[if len(_matches) \u003e 0 {_matches[0].svc}, {}][0]"),
-		_traits: cue("*_svc.traits | []"),
+		[svc]: cue("[if len(_matches) \u003e 0 {_matches[0].svc}, {}][0]"),
+		[traits]: cue("*_svc.traits | []"),
 		output: {
 			name: p.component,
 			healthy: cue("*_svc.healthy | false"),
 			workloadHealthy: cue("*_svc.workloadHealthy | false"),
 			message: cue("*_svc.message | \"\""),
 			details: cue("*_svc.details | {}"),
-			cluster: cue("_cluster"),
+			cluster: cluster,
 			namespace: cue("*_svc.namespace | _ns"),
 			// Keyed by type, so where a component carries two traits of one type the first wins:
 			// the guard emits an entry only at the first index of its type.

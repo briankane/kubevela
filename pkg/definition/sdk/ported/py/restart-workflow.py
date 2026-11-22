@@ -1,20 +1,25 @@
 """restart-workflow, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
-from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, each, eq,
-                                     ne, not_, or_, param_refs, raw_param, string_type)
+from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, def_,
+                                     each, eq, hidden, local, ne, not_, or_, param_refs, raw_param, string_type)
 from vela_definitions.roles import define_workflow_step
 from vela_definitions.kinds import job
 from vela_definitions.providers import BuiltinFail, BuiltinFailParams, KubeApply, KubeApplyParams
 
 p = param_refs()
 ctx = context()
+succeeded = def_("Succeeded")
+job_ = def_("job")
+paramCount = hidden("paramCount")
+script = hidden("script")
+job__ = local("job")
 
 print(define_workflow_step(
 	"restart-workflow",
 	imports=["vela/builtin", "vela/kube"],
 	helpers={
 		# #Succeeded waits until the Job applied as job has a succeeded pod.
-		"#Succeeded": cue(r'''{
+		succeeded: cue(r'''{
 	#job: _
 	builtin.#ConditionalWait & {
 		if #job.$returns.value.status != _|_ if #job.$returns.value.status.succeeded != _|_ {
@@ -32,24 +37,24 @@ print(define_workflow_step(
 		"every": cue_type("string \u0026 =~\"^[0-9]+(s|m|h|d)$\"").describe("Schedule recurring restarts every specified duration (e.g., \"5m\", \"1h\", \"24h\")").optional(),
 	}),
 	run={
-		"_paramCount": cue("len([for k in [\"at\", \"after\", \"every\"] if params[k].value != _|_ {1}])"),
-		If(ne(cue("_paramCount"), 1)): {
+		paramCount: cue("len([for k in [\"at\", \"after\", \"every\"] if params[k].value != _|_ {1}])"),
+		If(ne(paramCount, 1)): {
 			"validateParams": call(BuiltinFail, BuiltinFailParams(
 				message=cue("\"Exactly one of 'at', 'after', or 'every' parameters must be specified (found \\(_paramCount))\""),
 			)),
 		},
 		# The annotation value the script sets, in VALUE.
-		"_script": string_type,
+		script: string_type,
 		If(p.at.is_set()): {
 			# A fixed timestamp, as given.
-			"_script": cue(r'''"""
+			script: cue(r'''"""
 				VALUE="\(params.at.value)"
 				kubectl annotate application \(context.name) -n \(context.namespace) app.oam.dev/restart-workflow="$VALUE" --overwrite
 				"""'''),
 		},
 		If(p.after.is_set()): {
 			# A duration from now, as a timestamp.
-			"_script": cue(r'''"""
+			script: cue(r'''"""
 				DURATION="\(params.after.value)"
 
 				# Convert duration to seconds
@@ -75,7 +80,7 @@ print(define_workflow_step(
 		},
 		If(p.every.is_set()): {
 			# A recurring interval, passed as the duration.
-			"_script": cue(r'''"""
+			script: cue(r'''"""
 				VALUE="\(params.every.value)"
 				kubectl annotate application \(context.name) -n \(context.namespace) app.oam.dev/restart-workflow="$VALUE" --overwrite
 				"""'''),
@@ -99,7 +104,7 @@ print(define_workflow_step(
 										"-c",
 									],
 									"args": [
-										cue("_script"),
+										script,
 									],
 								},
 							],
@@ -110,8 +115,8 @@ print(define_workflow_step(
 				},
 			}),
 		)),
-		"wait": all_of(cue("#Succeeded"), {
-			"#job": cue("job"),
+		"wait": all_of(succeeded, {
+			job_: job__,
 		}),
 	},
 ))

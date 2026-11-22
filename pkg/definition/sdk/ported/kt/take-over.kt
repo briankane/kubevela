@@ -3,12 +3,16 @@ package ported
 
 import io.kubevela.definitions.*
 
+private val ruleSelector = def("RuleSelector")
+private val selectorRule = def("SelectorRule")
+private val selectorRules = local("SelectorRules")
+
 /** takeOver publishes take-over. */
 fun takeOver(): String = definePolicy(
 	name = "take-over",
 	helpers = obj(
 		// #RuleSelector picks the resources a rule of the resource policies applies to.
-		"#RuleSelector" to obj(
+		ruleSelector to obj(
 			Doc(optional("componentNames")) to usage("Select resources by component names"),
 			optional("componentNames") to listType(stringType),
 			Doc(optional("componentTypes")) to usage("Select resources by component types"),
@@ -23,9 +27,9 @@ fun takeOver(): String = definePolicy(
 			optional("resourceNames") to listType(stringType),
 		),
 		// #SelectorRule is a rule that is only its selector.
-		"#SelectorRule" to obj(
+		selectorRule to obj(
 			Doc("selector") to usage("Specify how to select the targets of the rule"),
-			"selector" to cue("#RuleSelector"),
+			"selector" to ruleSelector,
 		),
 		// SelectorRules is a policy whose rules are only selectors.
 		Let("SelectorRules") to all(policySchema, obj(
@@ -36,7 +40,7 @@ fun takeOver(): String = definePolicy(
 			),
 		)),
 	),
-	with = listOf(cue("SelectorRules")),
+	with = listOf(selectorRules),
 	description = "Configure the resources to be able to take over when it belongs to no application.",
 	params = decl(obj(
 		"rules" to rawParam("""{

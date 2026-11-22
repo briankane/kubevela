@@ -1,12 +1,14 @@
 """resource, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
-from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, each, eq,
-                                     list_type, local, ne, not_, or_, param_refs, patch_key, patch_strategy, raw_param,
-                                     string_type, trait_schema)
+from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, def_,
+                                     each, eq, list_type, local, ne, not_, or_, param_refs, patch_key, patch_strategy,
+                                     raw_param, string_type, trait_schema)
 from vela_definitions.roles import define_trait
 
 p = param_refs()
 ctx = context()
+quantity = def_("Quantity")
+podTrait = local("PodTrait")
 c = local("c")
 content = local("content")
 lim = local("lim")
@@ -27,9 +29,9 @@ print(define_trait(
 				"jobs.batch",
 			]),
 		}),
-		"#Quantity": cue("=~\"^([1-9][0-9]{0,63})(E|P|T|G|M|K|Ei|Pi|Ti|Gi|Mi|Ki)$\""),
+		quantity: cue("=~\"^([1-9][0-9]{0,63})(E|P|T|G|M|K|Ei|Pi|Ti|Gi|Mi|Ki)$\""),
 	},
-	with_=[cue("PodTrait")],
+	with_=[podTrait],
 	more={
 		Let("c"): p.cpu,
 		Let("m"): p.memory,

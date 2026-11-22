@@ -24,13 +24,23 @@ import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 func Affinity() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
+	affinityRules := sdk.Definition("AffinityRules")
+	labelSelector := sdk.Definition("LabelSelector")
+	nodeSelectorReq := sdk.Definition("NodeSelectorReq")
+	nodeSelectorTerm := sdk.Definition("NodeSelectorTerm")
+	podAffinity := sdk.Definition("PodAffinity")
+	podAffinityRules := sdk.Definition("PodAffinityRules")
+	podAffinityTerm := sdk.Definition("PodAffinityTerm")
+	skipScheduling := sdk.Definition("SkipScheduling")
+	rules := sdk.Definition("rules")
 	k := sdk.Local("k")
 	podSpec := sdk.Local("podSpec")
+	type_ := sdk.Local("type")
 	return sdk.TraitDefinition{
 		Name:    "affinity",
 		Imports: []string{"list", "strings"},
 		Helpers: sdk.Obj{
-			{"#LabelSelector", sdk.Obj{
+			{labelSelector, sdk.Obj{
 				{sdk.Optional("matchLabels"), sdk.Raw(`{
 	[string]: string
 }`)},
@@ -40,47 +50,47 @@ func Affinity() ([]byte, error) {
 	values?: [...string]
 }]`)},
 			}},
-			{"#PodAffinityTerm", sdk.Obj{
-				{sdk.Optional("labelSelector"), sdk.Raw("#LabelSelector")},
+			{podAffinityTerm, sdk.Obj{
+				{sdk.Optional("labelSelector"), labelSelector},
 				{sdk.Optional("namespace"), sdk.StringType},
 				{sdk.Optional("namespaces"), sdk.ListType(sdk.StringType)},
 				{"topologyKey", sdk.StringType},
-				{sdk.Optional("namespaceSelector"), sdk.Raw("#LabelSelector")},
+				{sdk.Optional("namespaceSelector"), labelSelector},
 			}},
 			// Pod affinity or anti-affinity rules, as the trait takes them.
-			{"#PodAffinityRules", sdk.Obj{
+			{podAffinityRules, sdk.Obj{
 				{sdk.Optional("required"), sdk.Raw("[...#PodAffinityTerm]")},
 				{sdk.Optional("preferred"), sdk.Raw(`[...{
 	weight:          int & >=1 & <=100
 	podAffinityTerm: #PodAffinityTerm
 }]`)},
 			}},
-			{"#NodeSelectorReq", sdk.Obj{
+			{nodeSelectorReq, sdk.Obj{
 				{"key", sdk.StringType},
 				{"operator", sdk.Raw("*\"In\" | \"NotIn\" | \"Exists\" | \"DoesNotExist\" | \"Gt\" | \"Lt\"")},
 				{sdk.Optional("values"), sdk.ListType(sdk.StringType)},
 			}},
-			{"#NodeSelectorTerm", sdk.Obj{
+			{nodeSelectorTerm, sdk.Obj{
 				{sdk.Optional("matchExpressions"), sdk.Raw("[...#NodeSelectorReq]")},
 				{sdk.Optional("matchFields"), sdk.Raw("[...#NodeSelectorReq]")},
 			}},
 			// Named type so SDK gen-api emits AffinityRules, not Affinity (which would clash with the Affinity() constructor).
-			{"#AffinityRules", sdk.Obj{
+			{affinityRules, sdk.Obj{
 				{sdk.Optional("nodeAffinity"), sdk.Raw("{...}")},
 				{sdk.Optional("podAffinity"), sdk.Raw("{...}")},
 				{sdk.Optional("podAntiAffinity"), sdk.Raw("{...}")},
 			}},
 			// Namespace helpers are k8s-objects named *-ns / *-namespace (addon
 			// convention). A webservice named backend-ns is not skipped. raw is skipped.
-			{"#SkipScheduling", sdk.Obj{
+			{skipScheduling, sdk.Obj{
 				{"name", sdk.StringType},
 				{"type", sdk.StringType},
-				{"skip", sdk.Or(sdk.Eq(sdk.Raw("type"), "raw"), sdk.And(sdk.Eq(sdk.Raw("type"), "k8s-objects"), sdk.Or(sdk.Raw("strings.HasSuffix(name, \"-ns\")"), sdk.Raw("strings.HasSuffix(name, \"-namespace\")"))))},
+				{"skip", sdk.Or(sdk.Eq(type_, "raw"), sdk.And(sdk.Eq(type_, "k8s-objects"), sdk.Or(sdk.Raw("strings.HasSuffix(name, \"-ns\")"), sdk.Raw("strings.HasSuffix(name, \"-namespace\")"))))},
 			}},
 			// The pod affinity rules in Kubernetes' spelling.
-			{"#PodAffinity", sdk.Obj{
-				{"#rules", sdk.Raw("#PodAffinityRules")},
-				{sdk.If(sdk.Raw("#rules.required").IsSet()), sdk.Obj{
+			{podAffinity, sdk.Obj{
+				{rules, podAffinityRules},
+				{sdk.If(rules.Get("required").IsSet()), sdk.Obj{
 					{"requiredDuringSchedulingIgnoredDuringExecution", sdk.Raw(`[for k in #rules.required {
 	for f in ["labelSelector", "namespace", "namespaces"] if k[f] != _|_ {(f): k[f]}
 	topologyKey: k.topologyKey
@@ -89,9 +99,9 @@ func Affinity() ([]byte, error) {
 	}
 }]`)},
 				}},
-				{sdk.If(sdk.Raw("#rules.preferred").IsSet()), sdk.Obj{
+				{sdk.If(rules.Get("preferred").IsSet()), sdk.Obj{
 					{"preferredDuringSchedulingIgnoredDuringExecution", sdk.Arr{
-						sdk.Each(sdk.For("k", sdk.Raw("#rules.preferred")), sdk.Obj{
+						sdk.Each(sdk.For("k", rules.Get("preferred")), sdk.Obj{
 							{"weight", k.Get("weight")},
 							{"podAffinityTerm", k.Get("podAffinityTerm")},
 						}),

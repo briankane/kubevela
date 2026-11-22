@@ -4,15 +4,17 @@ use vela_definitions::providers::*;
 
 /// build_push_image publishes build-push-image.
 pub fn build_push_image() -> String {
+	let git = def("Git");
 	let build = local("build");
 	let creds = local("creds");
 	let pod_ = local("pod");
+	let read = local("read");
 	WorkflowStepDefinition {
 		name: "build-push-image",
 		imports: vec!["strings", "vela/builtin", "vela/kube", "vela/util"],
 		helpers: Some(obj! {
 			// #Git is a build context in a branch of a git repository.
-			"#Git" => obj! {
+			git => obj! {
 				"git" => string_type(),
 				"branch" => string_type().default("master"),
 			},
@@ -148,9 +150,9 @@ pub fn build_push_image() -> String {
 				..Default::default()
 			}),
 			"wait" => all!(cue("builtin.#ConditionalWait"), obj! {
-				If(cue("read.$returns.value.status").is_set()) => obj! {
+				If(read.get("$returns").get("value").get("status").is_set()) => obj! {
 					"$params" => obj! {
-						"continue" => eq(cue("read.$returns.value.status.phase"), "Succeeded"),
+						"continue" => eq(read.get("$returns").get("value").get("status").get("phase"), "Succeeded"),
 					},
 				},
 			}),

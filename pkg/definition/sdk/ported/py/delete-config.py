@@ -1,37 +1,44 @@
 """delete-config, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
-from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, each, eq,
-                                     ne, not_, or_, param_refs, parameter_schema, params_schema, raw_param, string_type,
-                                     workflow_step_schema)
+from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, def_,
+                                     each, eq, local, ne, not_, or_, param_refs, parameter_schema, params_schema,
+                                     raw_param, string_type, workflow_step_schema)
 from vela_definitions.roles import define_workflow_step
 
 p = param_refs()
 ctx = context()
+configName = def_("ConfigName")
+configNamespace = def_("ConfigNamespace")
+configParams = def_("ConfigParams")
+configRef = def_("ConfigRef")
+params = def_("params")
+configStep = local("ConfigStep")
+params_ = local("params")
 
 print(define_workflow_step(
 	"delete-config",
 	imports=["vela/config"],
 	helpers={
-		"#ConfigName": all_of(parameter_schema, {
+		configName: all_of(parameter_schema, {
 			"type": string_type,
 			"required": True,
 			"description": "Specify the name of the config.",
 		}),
 		# A default read from the context is not concrete when the schema is
 		# published, so required keeps the parameter listed as required there.
-		"#ConfigNamespace": all_of(parameter_schema, {
+		configNamespace: all_of(parameter_schema, {
 			"type": string_type,
 			"default": ctx.namespace,
 			"required": True,
 			"description": "Specify the namespace of the config.",
 		}),
 		# The parameters naming one config.
-		"#ConfigParams": all_of(params_schema, {
-			"name": cue("#ConfigName"),
-			"namespace": cue("#ConfigNamespace"),
+		configParams: all_of(params_schema, {
+			"name": configName,
+			"namespace": configNamespace,
 		}),
 		# The $params naming one config, from a step's params.
-		"#ConfigRef": cue(r'''{
+		configRef: cue(r'''{
 	#params:   _
 	name:      #params.name.value
 	namespace: #params.namespace.value
@@ -41,13 +48,13 @@ print(define_workflow_step(
 			"category": "Config Management",
 		}),
 	},
-	with_=[cue("ConfigStep")],
+	with_=[configStep],
 	description="Delete a config: the Config, and with it its Secret and outputs, or the legacy Secret and its outputs",
-	params=cue("#ConfigParams"),
+	params=configParams,
 	run={
 		"deploy": all_of(cue("config.#DeleteConfig"), {
-			"$params": all_of(cue("#ConfigRef"), {
-				"#params": cue("params"),
+			"$params": all_of(configRef, {
+				params: params_,
 			}),
 		}),
 	},

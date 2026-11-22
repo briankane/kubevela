@@ -24,6 +24,24 @@ import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 func Webservice() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
+	env := sdk.Definition("Env")
+	httpGet := sdk.Definition("HTTPGet")
+	hostAliases := sdk.Definition("HostAliases")
+	items := sdk.Definition("Items")
+	legacyVolumes := sdk.Definition("LegacyVolumes")
+	podParams := sdk.Definition("PodParams")
+	probeBase := sdk.Definition("ProbeBase")
+	replicaHealth := sdk.Definition("ReplicaHealth")
+	serviceParams := sdk.Definition("ServiceParams")
+	serviceProbe := sdk.Definition("ServiceProbe")
+	volumeMounts := sdk.Definition("VolumeMounts")
+	expose := sdk.Definition("expose")
+	kind := sdk.Definition("kind")
+	pod := sdk.Hidden("Pod")
+	routed := sdk.Hidden("Routed")
+	service := sdk.Hidden("Service")
+	exposed := sdk.Hidden("exposed")
+	pod_ := sdk.Hidden("pod")
 	disabled := sdk.Local("disabled")
 	legacy := sdk.Local("legacy")
 	mounts := sdk.Local("mounts")
@@ -41,8 +59,8 @@ func Webservice() ([]byte, error) {
 		Imports: []string{"strconv", "strings", "vela/k8s"},
 		Helpers: sdk.Obj{
 			// _Pod is a workload whose resource carries _pod, the pod template.
-			{"_Pod", sdk.All(sdk.ComponentSchema, sdk.Obj{
-				{"params", sdk.Raw("#PodParams")},
+			{pod, sdk.All(sdk.ComponentSchema, sdk.Obj{
+				{"params", podParams},
 				{sdk.Let("vm"), sdk.P("volumeMounts")},
 				{sdk.Let("mounts"), sdk.Arr{
 					sdk.Each(sdk.Clause("for kind in [\"pvc\", \"configMap\", \"secret\", \"emptyDir\", \"hostPath\"] if vm != _|_ if vm[kind] != _|_ for v in vm[kind]"), sdk.Obj{
@@ -104,7 +122,7 @@ func Webservice() ([]byte, error) {
 	for i, vi in volumesList if len([for j, vj in volumesList if j < i && vj.name == vi.name {vj}]) == 0 {vi},
 ]`)},
 				{sdk.Let("legacy"), sdk.And(sdk.P("volumes").IsSet(), sdk.Not(sdk.P("volumeMounts").IsSet()))},
-				{"_pod", sdk.Obj{
+				{pod_, sdk.Obj{
 					{"metadata", sdk.Obj{
 						{"labels", sdk.Raw(`{
 	if params.labels.value != _|_ {
@@ -220,25 +238,25 @@ func Webservice() ([]byte, error) {
 			})},
 			// _Service is a long-running apps/v1 workload of kind #kind, its exposed ports
 			// published as the Service #expose.
-			{"_Service", sdk.All(sdk.Raw("_Pod"), sdk.Obj{
-				{"#kind", sdk.StringType},
-				{"#expose", sdk.StringType},
-				{"params", sdk.Raw("#ServiceParams")},
+			{service, sdk.All(pod, sdk.Obj{
+				{kind, sdk.StringType},
+				{expose, sdk.StringType},
+				{"params", serviceParams},
 				{"workload", sdk.Obj{
 					{"resource", sdk.Obj{
 						{"apiVersion", "apps/v1"},
-						{"kind", sdk.Raw("#kind")},
+						{"kind", kind},
 						{"spec", sdk.Obj{
 							{"selector", sdk.Obj{
 								{"matchLabels", sdk.Obj{
 									{sdk.LabelAppComponent, ctx.Get("name")},
 								}},
 							}},
-							{"template", sdk.Raw("_pod")},
+							{"template", pod_},
 						}},
 					}},
 				}},
-				{"_pod", sdk.Obj{
+				{pod_, sdk.Obj{
 					{"metadata", sdk.Obj{
 						{"labels", sdk.Obj{
 							{sdk.If(sdk.P("addRevisionLabel")), sdk.Obj{
@@ -264,7 +282,7 @@ func Webservice() ([]byte, error) {
 						}},
 					}},
 				}},
-				{"_exposed", sdk.Raw("[...]")},
+				{exposed, sdk.Raw("[...]")},
 				{"outputs", sdk.Raw(`{
 	(#expose): {
 		when: len(_exposed) != 0
@@ -282,7 +300,7 @@ func Webservice() ([]byte, error) {
 }`)},
 			})},
 			// _Routed is a _Service whose ports may target another container port and pin a node port.
-			{"_Routed", sdk.All(sdk.Raw("_Service"), sdk.Obj{
+			{routed, sdk.All(service, sdk.Obj{
 				{"params", sdk.Obj{
 					{"ports", sdk.Obj{
 						{"type", sdk.Raw(`[...{
@@ -329,7 +347,7 @@ func Webservice() ([]byte, error) {
 						}},
 					}),
 				}},
-				{"_pod", sdk.Obj{
+				{pod_, sdk.Obj{
 					{"spec", sdk.Obj{
 						{"containers", sdk.Arr{
 							sdk.Obj{
@@ -349,7 +367,7 @@ func Webservice() ([]byte, error) {
 						}},
 					}},
 				}},
-				{"_exposed", sdk.Arr{
+				{exposed, sdk.Arr{
 					sdk.Each(sdk.Clause("for p in portList if p.expose"), sdk.Obj{
 						{"port", p_.Get("port")},
 						{"targetPort", p_.Get("targetPort")},
@@ -361,7 +379,7 @@ func Webservice() ([]byte, error) {
 					}),
 				}},
 			})},
-			{"#ProbeBase", sdk.Obj{
+			{probeBase, sdk.Obj{
 				{sdk.Doc(sdk.Optional("exec")), sdk.Usage("Instructions for assessing container health by executing a command. Either this attribute or the httpGet attribute or the tcpSocket attribute MUST be specified. This attribute is mutually exclusive with both the httpGet attribute and the tcpSocket attribute.")},
 				{sdk.Optional("exec"), sdk.Obj{
 					{sdk.Doc("command"), sdk.Usage("A command to be executed inside the container to assess its health. Each space delimited token of the command is a separate array element. Commands exiting 0 are considered to be successful probes, whilst all other exit codes are considered failures.")},
@@ -383,7 +401,7 @@ func Webservice() ([]byte, error) {
 				{sdk.Doc("failureThreshold"), sdk.Usage("Number of consecutive failures required to determine the container is not alive (liveness probe) or not ready (readiness probe).")},
 				{"failureThreshold", sdk.IntType.Default(3)},
 			}},
-			{"#HTTPGet", sdk.Obj{
+			{httpGet, sdk.Obj{
 				{sdk.Doc("path"), sdk.Usage("The endpoint, relative to the port, to which the HTTP GET request should be directed.")},
 				{"path", sdk.StringType},
 				{sdk.Doc("port"), sdk.Usage("The TCP socket within the container to which the HTTP GET request should be directed.")},
@@ -394,7 +412,7 @@ func Webservice() ([]byte, error) {
 }]`)},
 			}},
 			// #ServiceProbe is the probe of a long-running container, which may name the host and scheme.
-			{"#ServiceProbe", sdk.Raw(`{
+			{serviceProbe, sdk.Raw(`{
 	#ProbeBase
 
 	// +usage=Instructions for assessing container health by executing an HTTP GET request. Either this attribute or the exec attribute or the tcpSocket attribute MUST be specified. This attribute is mutually exclusive with both the exec attribute and the tcpSocket attribute.
@@ -404,7 +422,7 @@ func Webservice() ([]byte, error) {
 		scheme?: *"HTTP" | string
 	}
 }`)},
-			{"#Env", sdk.Raw(`[...{
+			{env, sdk.Raw(`[...{
 	// +usage=Environment variable name
 	name: string
 	// +usage=The value of the environment variable
@@ -427,12 +445,12 @@ func Webservice() ([]byte, error) {
 		}
 	}
 }]`)},
-			{"#Items", sdk.Raw(`[...{
+			{items, sdk.Raw(`[...{
 	key:  string
 	path: string
 	mode: *511 | int
 }]`)},
-			{"#VolumeMounts", sdk.Obj{
+			{volumeMounts, sdk.Obj{
 				{sdk.Doc(sdk.Optional("pvc")), sdk.Usage("Mount PVC type volume")},
 				{sdk.Optional("pvc"), sdk.Raw(`[...{
 	name:      string
@@ -474,7 +492,7 @@ func Webservice() ([]byte, error) {
 	path:      string
 }]`)},
 			}},
-			{"#LegacyVolumes", sdk.Raw(`[...{
+			{legacyVolumes, sdk.Raw(`[...{
 	name:      string
 	mountPath: string
 	// +usage=Specify volume type, options: "pvc","configMap","secret","emptyDir", default to emptyDir
@@ -496,13 +514,13 @@ func Webservice() ([]byte, error) {
 		medium: *"" | "Memory"
 	}
 }]`)},
-			{"#HostAliases", sdk.Raw(`[...{
+			{hostAliases, sdk.Raw(`[...{
 	ip: string
 	hostnames: [...string]
 }]`)},
 			// #PodParams are the parameters every workload component shares; the probe and
 			// volumeMounts types differ, so each mixin sets them.
-			{"#PodParams", sdk.All(sdk.ParamsSchema, sdk.Obj{
+			{podParams, sdk.All(sdk.ParamsSchema, sdk.Obj{
 				{"labels", sdk.Obj{
 					{"type", sdk.Raw(`{
 	[string]: string
@@ -534,7 +552,7 @@ func Webservice() ([]byte, error) {
 					{"description", "Commands to run in the container"},
 				}},
 				{"env", sdk.Obj{
-					{"type", sdk.Raw("#Env")},
+					{"type", env},
 					{"description", "Define arguments by using environment variables"},
 				}},
 				{"cpu", sdk.Obj{
@@ -546,7 +564,7 @@ func Webservice() ([]byte, error) {
 					{"description", "Specifies the attributes of the memory resource required for the container."},
 				}},
 				{"volumes", sdk.Obj{
-					{"type", sdk.Raw("#LegacyVolumes")},
+					{"type", legacyVolumes},
 					{"description", "Deprecated field, use volumeMounts instead."},
 				}},
 				{"livenessProbe", sdk.Obj{
@@ -557,7 +575,7 @@ func Webservice() ([]byte, error) {
 				}},
 			})},
 			// #ServiceParams are what the long-running workloads add.
-			{"#ServiceParams", sdk.All(sdk.ParamsSchema, sdk.Obj{
+			{serviceParams, sdk.All(sdk.ParamsSchema, sdk.Obj{
 				{"port", sdk.Obj{
 					{"type", sdk.IntType},
 					{"hidden", true},
@@ -574,18 +592,18 @@ func Webservice() ([]byte, error) {
 					{"description", "If addRevisionLabel is true, the revision label will be added to the underlying pods"},
 				}},
 				{"hostAliases", sdk.Obj{
-					{"type", sdk.Raw("#HostAliases")},
+					{"type", hostAliases},
 					{"description", "Specify the hostAliases to add"},
 				}},
 				{"livenessProbe", sdk.Obj{
-					{"type", sdk.Raw("#ServiceProbe")},
+					{"type", serviceProbe},
 				}},
 				{"readinessProbe", sdk.Obj{
-					{"type", sdk.Raw("#ServiceProbe")},
+					{"type", serviceProbe},
 				}},
 			})},
 			// #ReplicaHealth is the health of a Deployment or StatefulSet.
-			{"#ReplicaHealth", sdk.All(sdk.StatusSchema, sdk.Obj{
+			{replicaHealth, sdk.All(sdk.StatusSchema, sdk.Obj{
 				{sdk.Let("out"), ctx.Get("output")},
 				{sdk.Let("ready"), sdk.OrElse(out.Get("status").Get("readyReplicas"), 0)},
 				{sdk.Let("updated"), sdk.OrElse(out.Get("status").Get("updatedReplicas"), 0)},
@@ -601,10 +619,10 @@ func Webservice() ([]byte, error) {
 				{"message", sdk.Raw("\"Ready:\\(ready)/\\(out.spec.replicas)\"")},
 			})},
 		},
-		With: []any{sdk.Raw("_Routed")},
+		With: []any{routed},
 		More: sdk.Obj{
-			{"#kind", "Deployment"},
-			{"#expose", "webserviceExpose"},
+			{kind, "Deployment"},
+			{expose, "webserviceExpose"},
 		},
 		// The resource is a Deployment, checked field by field.
 		Workload: sdk.Obj{
@@ -619,6 +637,6 @@ func Webservice() ([]byte, error) {
 	memory?: string
 }`).Optional()},
 		}),
-		Status: sdk.Raw("#ReplicaHealth"),
+		Status: replicaHealth,
 	}.Publish()
 }

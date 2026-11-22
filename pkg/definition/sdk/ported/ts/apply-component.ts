@@ -1,9 +1,10 @@
 // apply-component, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, t, workflowStepSchema } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, local, ne, not, or, paramRefs, rawParam, t, workflowStepSchema } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
 
 const p = paramRefs();
 const ctx = context();
+const deliveryStep = local("DeliveryStep");
 
 console.log(defineWorkflowStep({
 	name: "apply-component",
@@ -14,7 +15,7 @@ console.log(defineWorkflowStep({
 			scope: "Application",
 		}),
 	},
-	with: [cue("DeliveryStep")],
+	with: [deliveryStep],
 	description: "Apply a specific component and its corresponding traits in application",
 	params: decl({
 		"component": t.string().describe("Specify the component name to apply"),

@@ -4,31 +4,43 @@ use vela_definitions::providers::*;
 
 /// webhook publishes webhook.
 pub fn webhook() -> String {
+	let duration = def("Duration");
+	let postJSONTo = def("PostJSONTo");
+	let requestTimeout = def("RequestTimeout");
+	let secretRef = def("SecretRef");
+	let secretString = def("SecretString");
+	let opts = def("opts");
+	let ref_ = def("ref");
+	let request = def("request");
+	let url = def("url");
+	let data = local("data");
 	let req = local("req");
+	let secret_ = local("secret");
+	let stringValue = local("stringValue");
 	WorkflowStepDefinition {
 		name: "webhook",
 		imports: vec!["encoding/base64", "encoding/json", "vela/builtin", "vela/http", "vela/kube", "vela/util"],
 		helpers: Some(obj! {
 			// #SecretRef names a key of a Secret in the step's namespace.
-			"#SecretRef" => obj! {
+			secretRef => obj! {
 				Doc("name") => usage("name is the name of the secret"),
 				"name" => string_type(),
 				Doc("key") => usage("key is the key in the secret"),
 				"key" => string_type(),
 			},
 			// #Duration is a Go duration string, which the http provider bounds when the step runs.
-			"#Duration" => all!(string_type(), cue("=~\"^(([0-9]+(\\\\.[0-9]*)?|\\\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+$\"")),
-			"#RequestTimeout" => all!(parameter_schema(), obj! {
-				"type" => cue("#Duration"),
+			duration => all!(string_type(), cue("=~\"^(([0-9]+(\\\\.[0-9]*)?|\\\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+$\"")),
+			requestTimeout => all!(parameter_schema(), obj! {
+				"type" => duration.clone(),
 				"description" => "The timeout of this request (Go duration string, e.g. \"30s\", \"2m\", \"500ms\"). Defaults to 3s when omitted; must be greater than 0 and at most the controller's maximum, 60s by default. Invalid values fail when the step runs.",
 			}),
 			// #SecretString reads one key of a Secret in the step's namespace, decoded.
-			"#SecretString" => obj! {
-				"#ref" => cue("#SecretRef"),
+			secretString => obj! {
+				ref_ => secretRef.clone(),
 				"read" => call(KUBE_READ, KubeReadParams {
 					value: as_val(secret(obj! {
 						"metadata" => obj! {
-							"name" => cue("#ref.name"),
+							"name" => ref_.get("name"),
 							"namespace" => ctx().get("namespace"),
 						},
 					})),
@@ -38,35 +50,35 @@ pub fn webhook() -> String {
 					bt: cue("base64.Decode(null, read.$returns.value.data[#ref.key])").into(),
 					..Default::default()
 				}),
-				"str" => cue("stringValue.$returns.str"),
+				"str" => stringValue.get("$returns").get("str"),
 			},
 			// #PostJSONTo posts #request, a body of JSON, to a URL given as is or read
 			// from a Secret; opts adds to the request. The body is passed in a struct so
 			// an error in it shows the expression it was built from.
-			"#PostJSONTo" => obj! {
-				"#url" => cue("_"),
-				"#request" => cue("{body: _, ...}"),
-				"#opts" => cue("{...}"),
+			postJSONTo => obj! {
+				url => cue("_"),
+				request => cue("{body: _, ...}"),
+				opts => cue("{...}"),
 				Let("req") => all!(obj! {
 					"header" => obj! {
 						"Content-Type" => "application/json",
 					},
-				}, cue("#request"), cue("#opts")),
-				If(cue("#url.value").is_set()) => obj! {
+				}, request.clone(), opts.clone()),
+				If(url.get("value").is_set()) => obj! {
 					"post" => call(HTTP_HTTP_DO, HttpHTTPDoParams {
 						method: "POST".into(),
-						url: cue("#url.value").into(),
+						url: url.get("value").into(),
 						request: req.clone().into(),
 						..Default::default()
 					}),
 				},
-				If(and(cue("#url.secretRef").is_set(), not(cue("#url.value").is_set()))) => obj! {
-					"secret" => all!(cue("#SecretString"), obj! {
-						"#ref" => cue("#url.secretRef"),
+				If(and(url.get("secretRef").is_set(), not(url.get("value").is_set()))) => obj! {
+					"secret" => all!(secretString.clone(), obj! {
+						ref_ => url.get("secretRef"),
 					}),
 					"post" => call(HTTP_HTTP_DO, HttpHTTPDoParams {
 						method: "POST".into(),
-						url: cue("secret.str").into(),
+						url: secret_.get("str").into(),
 						request: req.clone().into(),
 						..Default::default()
 					}),
@@ -108,12 +120,12 @@ pub fn webhook() -> String {
 					"value" => cue("json.Marshal(params.data.value)"),
 				},
 			},
-			"webhook" => all!(cue("#PostJSONTo"), obj! {
-				"#url" => p("url"),
-				"#request" => obj! {
-					"body" => cue("data.value"),
+			"webhook" => all!(postJSONTo.clone(), obj! {
+				url => p("url"),
+				request => obj! {
+					"body" => data.get("value"),
 				},
-				"#opts" => obj! {
+				opts => obj! {
 					If(p("timeout").is_set()) => obj! {
 						"timeout" => p("timeout"),
 					},

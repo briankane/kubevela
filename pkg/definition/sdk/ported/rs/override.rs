@@ -3,10 +3,11 @@ use vela_definitions::*;
 
 /// r#override publishes override.
 pub fn r#override() -> String {
+	let patchParams = def("PatchParams");
 	PolicyDefinition {
 		name: "override",
 		helpers: Some(obj! {
-			"#PatchParams" => obj! {
+			patchParams => obj! {
 				Doc(optional("name")) => usage("Specify the name of the patch component, if empty, all components will be merged"),
 				optional("name") => string_type(),
 				Doc(optional("type")) => usage("Specify the type of the patch component."),

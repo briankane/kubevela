@@ -252,6 +252,9 @@ func (l lang) fieldKey(key string) string {
 	if n, ok := oamLabels[key]; ok {
 		return l.computed(l.used(l.label(n)))
 	}
+	if declared(key) {
+		return l.computed(l.local(key))
+	}
 	if name := l.fieldName(key); name != l.str(key) {
 		return l.computed(name)
 	}
@@ -316,19 +319,58 @@ func (l lang) local(name string) string {
 
 var localToken = regexp.MustCompile("\x00([^\x00]+)\x00")
 
-// declareLocals names each variable code reads: its CUE name, or with _ after
-// it where that is taken, as a keyword or a name the code uses. decl is one
-// variable's declaration.
-func declareLocals(code string, locs, taken map[string]bool, decl func(ident, name string) string) (string, string) {
+// lowerCamel is name with its leading capitals lower case, an acronym's as
+// one word: HTTPGet is httpGet, PodParams podParams.
+func lowerCamel(name string) string {
+	r := []rune(name)
+	n := 0
+	for n < len(r) && unicode.IsUpper(r[n]) {
+		n++
+	}
+	if n > 1 && n < len(r) {
+		n-- // the last capital starts the next word
+	}
+	for i := 0; i < n; i++ {
+		r[i] = unicode.ToLower(r[i])
+	}
+	return string(r)
+}
+
+// declared is whether key is a definition (#name) or a hidden field
+// (_name), which the code declares and keys by its variable.
+func declared(key string) bool {
+	return len(key) > 1 && (key[0] == '#' || key[0] == '_') && identRE.MatchString(key[1:])
+}
+
+// localKind is how the code declares the name n, and the name it declares:
+// def for a definition, hidden for a hidden field, local for anything else.
+func localKind(n string) (kind, name string) {
+	switch {
+	case !declared(n):
+		return "local", n
+	case n[0] == '#':
+		return "def", n[1:]
+	}
+	return "hidden", n[1:]
+}
+
+// declareLocals names each variable code reads, after its CUE name: its
+// first letter lower case, a definition's # and a hidden field's _ dropped, and _
+// added where the name is taken, by a keyword, a name the code uses or
+// another variable. decl is one variable's declaration, by its kind.
+func declareLocals(code string, locs, taken map[string]bool, decl func(ident, kind, name string) string) (string, string) {
 	idents := map[string]string{}
+	used := map[string]bool{}
 	var b strings.Builder
 	for _, n := range sortedSet(locs) {
-		id := strings.ReplaceAll(n, "$", "_")
-		for taken[id] {
+		kind, name := localKind(n)
+		id := strings.ReplaceAll(name, "$", "_")
+		id = lowerCamel(id)
+		for taken[id] || used[id] {
 			id += "_"
 		}
-		idents[n] = id
-		b.WriteString(decl(id, n))
+		idents[n], used[id] = id, true
+		b.WriteString(decl(id, kind, name))
 	}
 	return localToken.ReplaceAllStringFunc(code, func(m string) string { return idents[strings.Trim(m, "\x00")] }), b.String()
 }
@@ -491,7 +533,7 @@ func refPath(l lang, r gRef, params, ctx string, key func(string) string, pyItem
 		if key(k) == k && !pyItems {
 			return base + "." + k
 		}
-		if pyItems && identRE.MatchString(k) && !pyReserved[k] && !strings.HasPrefix(k, "_") {
+		if pyItems && identRE.MatchString(k) && !strings.Contains(k, "$") && !pyReserved[k] && !strings.HasPrefix(k, "_") {
 			return base + "." + k
 		}
 		return base + "[" + jsString(k) + "]"
@@ -532,8 +574,9 @@ func emitTS(d *sdkDef) (string, error) {
 	b.WriteString(roleLiteral(l, d, s, "\t", func(k, v string) string { return k + ": " + v + "," }, tsKey,
 		func(xs []string) string { return "[" + strings.Join(xs, ", ") + "]" }, func(xs []string) string { return "[" + strings.Join(xs, ", ") + "]" }))
 	b.WriteString("}));\n")
-	if len(l.locs) > 0 {
-		names["local"] = true
+	for n := range l.locs {
+		kind, _ := localKind(n)
+		names[kind] = true
 	}
 	imports := tsImports(names)
 	importSet := map[string]bool{}
@@ -541,7 +584,7 @@ func emitTS(d *sdkDef) (string, error) {
 		importSet[n] = true
 	}
 	body, decls := declareLocals(b.String(), l.locs, l.taken(words(tsKeywords), importSet, used, l.kinds, map[string]bool{fn: true}),
-		func(id, n string) string { return "const " + id + " = local(" + jsString(n) + ");\n" })
+		func(id, kind, n string) string { return "const " + id + " = " + kind + "(" + jsString(n) + ");\n" })
 	// Indented with tabs: a tab inside CUE as is may be part of a description.
 	head := "// " + d.name + ", generated from its CUE by structured.GenerateSDK.\n" +
 		"import { " + strings.Join(imports, ", ") + " } from \"../../ts/typed\";\n" +
@@ -726,8 +769,9 @@ func emitPy(d *sdkDef) (string, error) {
 	lit = strings.Replace(lit, "\tname=", "\t", 1)
 	lit = strings.Replace(lit, "\twith=", "\twith_=", 1)
 	b.WriteString(lit + "))\n")
-	if len(l.locs) > 0 {
-		names["local"] = true
+	for n := range l.locs {
+		kind, _ := localKind(n)
+		names[strings.Replace(kind, "def", "def_", 1)] = true
 	}
 	imports := pyImports(names)
 	core := []string{"boolean", "cue_type", "enum", "integer", "list_of", "number", "string"}
@@ -735,7 +779,12 @@ func emitPy(d *sdkDef) (string, error) {
 	for _, n := range imports {
 		taken[n] = true
 	}
-	body, decls := declareLocals(b.String(), l.locs, taken, func(id, n string) string { return id + " = local(" + jsString(n) + ")\n" })
+	body, decls := declareLocals(b.String(), l.locs, taken, func(id, kind, n string) string {
+		if kind == "def" {
+			kind = "def_"
+		}
+		return id + " = " + kind + "(" + jsString(n) + ")\n"
+	})
 	head := `"""` + d.name + `, generated from its CUE by structured.GenerateSDK."""` + "\n" +
 		"from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string\n" +
 		pyImport("vela_definitions.define", imports) +
@@ -857,7 +906,10 @@ func emitGo(d *sdkDef, fn string) (string, error) {
 		func(xs []string) string { return "[]any{" + strings.Join(xs, ", ") + "}" }, func(xs []string) string { return "[]string{" + strings.Join(xs, ", ") + "}" }))
 	b.WriteString("\t}.Publish()\n}\n")
 	code, decls := declareLocals(b.String(), l.locs, l.taken(words(goKeywords), map[string]bool{q: true}),
-		func(id, n string) string { return "\t" + id + " := sdk.Local(" + strconv.Quote(n) + ")\n" })
+		func(id, kind, n string) string {
+			ctor := map[string]string{"local": "Local", "def": "Definition", "hidden": "Hidden"}[kind]
+			return "\t" + id + " := sdk." + ctor + "(" + strconv.Quote(n) + ")\n"
+		})
 	code = strings.Replace(code, "\t_ = ctx\n", "\t_ = ctx\n"+decls, 1)
 	imports := "import \"" + sdkImport + "\"\n\n"
 	if usesSet && q != "sdk" {

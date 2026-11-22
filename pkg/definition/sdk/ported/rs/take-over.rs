@@ -3,11 +3,14 @@ use vela_definitions::*;
 
 /// take_over publishes take-over.
 pub fn take_over() -> String {
+	let ruleSelector = def("RuleSelector");
+	let selectorRule = def("SelectorRule");
+	let selectorRules = local("SelectorRules");
 	PolicyDefinition {
 		name: "take-over",
 		helpers: Some(obj! {
 			// #RuleSelector picks the resources a rule of the resource policies applies to.
-			"#RuleSelector" => obj! {
+			ruleSelector => obj! {
 				Doc(optional("componentNames")) => usage("Select resources by component names"),
 				optional("componentNames") => list_type(string_type()),
 				Doc(optional("componentTypes")) => usage("Select resources by component types"),
@@ -22,9 +25,9 @@ pub fn take_over() -> String {
 				optional("resourceNames") => list_type(string_type()),
 			},
 			// #SelectorRule is a rule that is only its selector.
-			"#SelectorRule" => obj! {
+			selectorRule => obj! {
 				Doc("selector") => usage("Specify how to select the targets of the rule"),
-				"selector" => cue("#RuleSelector"),
+				"selector" => ruleSelector.clone(),
 			},
 			// SelectorRules is a policy whose rules are only selectors.
 			Let("SelectorRules") => all!(policy_schema(), obj! {
@@ -35,7 +38,7 @@ pub fn take_over() -> String {
 				},
 			}),
 		}.into_value()),
-		with: vec![cue("SelectorRules").into_value()],
+		with: vec![selectorRules.clone().into_value()],
 		description: "Configure the resources to be able to take over when it belongs to no application.".into(),
 		params: decl(obj! {
 			"rules" => raw_param(r#"{

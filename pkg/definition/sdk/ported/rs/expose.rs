@@ -3,6 +3,7 @@ use vela_definitions::*;
 
 /// expose publishes expose.
 pub fn expose() -> String {
+	let name = hidden("name");
 	let ip = local("ip");
 	let p_ = local("p");
 	let svc = local("svc");
@@ -71,8 +72,8 @@ pub fn expose() -> String {
 										"name" => v.get("name"),
 									},
 									If(not(v.get("name").is_set())) => obj! {
-										"_name" => cue("\"port-\" + strconv.FormatInt(v.port, 10)"),
-										"name" => cue("*_name | string"),
+										name => cue("\"port-\" + strconv.FormatInt(v.port, 10)"),
+										"name" => string_type().default(name.clone()),
 										If(ne(v.get("protocol"), "TCP")) => obj! {
 											"name" => cue("_name + \"-\" + strings.ToLower(v.protocol)"),
 										},

@@ -3,6 +3,8 @@ package ported
 
 import io.kubevela.definitions.*
 
+private val k8sObject = def("K8sObject")
+private val objects = local("Objects")
 private val out = local("out")
 
 /** refObjects publishes ref-objects. */
@@ -31,7 +33,7 @@ fun refObjects(): String = defineComponent(
 	}
 }"""),
 		)),
-		"#K8sObject" to cue("""{
+		k8sObject to cue("""{
 	// +usage=The resource type for the Kubernetes objects
 	resource?: string
 	// +usage=The group name for the Kubernetes objects
@@ -47,7 +49,7 @@ fun refObjects(): String = defineComponent(
 	...
 }"""),
 	),
-	with = listOf(cue("Objects")),
+	with = listOf(objects),
 	description = "Ref-objects allow users to specify ref objects to use. Notice that this component type have special handle logic.",
 	labels = obj(
 		"ui-hidden" to "true",

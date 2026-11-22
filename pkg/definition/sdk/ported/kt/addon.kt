@@ -3,6 +3,10 @@ package ported
 
 import io.kubevela.definitions.*
 
+private val ownedAppStatus = def("OwnedAppStatus")
+private val placement = def("Placement")
+private val registry = local("Registry")
+private val render = hidden("render")
 private val phase = local("phase")
 private val st = local("st")
 
@@ -13,7 +17,7 @@ fun addon(): String = defineComponent(
 	helpers = obj(
 		// #OwnedAppStatus reports the owned Application's health: Ready:<healthy>/<total>
 		// of its components, the shape webservice reports, naming the first failing one.
-		"#OwnedAppStatus" to all(statusSchema, obj(
+		ownedAppStatus to all(statusSchema, obj(
 			Let("st") to ctx["output"]["status"],
 			Let("phase") to orElse(st["status"], ""),
 			Let("services") to orElse(st["services"], arr()),
@@ -32,7 +36,7 @@ fun addon(): String = defineComponent(
 	phase,
 ][0]"""),
 		)),
-		"#Placement" to obj(
+		placement to obj(
 			optional("clusters") to listType(stringType),
 			optional("clusterLabelSelector") to cue("""{
 	[string]: string
@@ -49,12 +53,12 @@ fun addon(): String = defineComponent(
 			"workload" to obj(
 				"type" to "autodetects.core.oam.dev",
 			),
-			"status" to cue("#OwnedAppStatus"),
+			"status" to ownedAppStatus,
 		)),
 	),
-	with = listOf(cue("Registry")),
+	with = listOf(registry),
 	more = obj(
-		"_render" to all(cue("addon.#Render"), obj(
+		render to all(cue("addon.#Render"), obj(
 			"\$params" to obj(
 				"addon" to p("addon"),
 				"version" to p("version"),
@@ -80,6 +84,6 @@ fun addon(): String = defineComponent(
 		"placement" to t.cue("#Placement").describe("Where the addon installs, in the same form as a type: module\ncomponent's placement. Its imported modules follow it, keeping their\nhub objects on the hub. Set clusters or clusterLabelSelector. Refused\nfor an addon that defines its own topology policy or workflow.").optional(),
 	)),
 	workload = obj(
-		"resource" to cue("_render.\$returns.application"),
+		"resource" to render["\$returns"]["application"],
 	),
 )

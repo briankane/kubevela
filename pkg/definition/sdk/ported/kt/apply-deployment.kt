@@ -4,6 +4,7 @@ package ported
 import io.kubevela.definitions.*
 import io.kubevela.definitions.providers.*
 
+private val output = local("output")
 private val readyReplicas = local("readyReplicas")
 
 /** applyDeployment publishes apply-deployment. */
@@ -56,7 +57,7 @@ fun applyDeployment(): String = defineWorkflowStep(
 			))),
 		)),
 		// Kubernetes omits readyReplicas while it is zero.
-		Let("readyReplicas") to cue("[if output.\$returns.value.status.readyReplicas != _|_ {output.\$returns.value.status.readyReplicas}, 0][0]"),
+		Let("readyReplicas") to orElse(output["\$returns"]["value"]["status"]["readyReplicas"], 0),
 		"wait" to call(BuiltinConditionalWait, BuiltinConditionalWaitParams(
 			`continue` = As<Boolean>(eq(readyReplicas, p("replicas"))),
 		)),

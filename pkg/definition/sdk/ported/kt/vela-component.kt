@@ -4,6 +4,21 @@ package ported
 import io.kubevela.definitions.*
 import io.kubevela.definitions.source.*
 
+private val application_ = def("Application")
+private val applicationKind = def("ApplicationKind")
+private val clusterOf = def("ClusterOf")
+private val name = def("name")
+private val namespace = def("namespace")
+private val service = def("service")
+private val liveStatus = local("LiveStatus")
+private val app = hidden("app")
+private val cluster = hidden("cluster")
+private val matches = hidden("matches")
+private val named = hidden("named")
+private val ns = hidden("ns")
+private val services = hidden("services")
+private val svc = hidden("svc")
+private val traits = hidden("traits")
 private val s = local("s")
 
 /** velaComponent publishes vela-component. */
@@ -11,9 +26,9 @@ fun velaComponent(): String = defineSource(
 	name = "vela-component",
 	imports = listOf("strings", "vela/kube"),
 	helpers = obj(
-		"#ApplicationKind" to application(obj()),
+		applicationKind to application(obj()),
 		// An Application by name and namespace, as kube.#Get takes it.
-		"#Application" to cue("""{
+		application_ to cue("""{
 	#ApplicationKind
 	#name:      string
 	#namespace: string
@@ -23,8 +38,8 @@ fun velaComponent(): String = defineSource(
 	}
 }"""),
 		// The cluster an Application's service entry is placed in, the hub reporting none.
-		"#ClusterOf" to obj(
-			"#service" to cue("_"),
+		clusterOf to obj(
+			service to cue("_"),
 			"out" to cue("[if (*#service.cluster | \"\") != \"\" {*#service.cluster | \"\"}, \"local\"][0]"),
 		),
 		// A source reporting live status: kept for a minute, and never served stale.
@@ -35,7 +50,7 @@ fun velaComponent(): String = defineSource(
 			),
 		)),
 	),
-	with = listOf(cue("LiveStatus")),
+	with = listOf(liveStatus),
 	description = "The status of one placement of one component of a KubeVela Application - health, message, details and traits keyed by type, the first of each type where a component carries more than one. Status only; never its spec.",
 	schema = obj(
 		"name" to stringType,
@@ -63,22 +78,22 @@ fun velaComponent(): String = defineSource(
 		"cluster" to t.string().describe("Which placement of the component to read. Defaults to local, the hub.").optional(),
 	)),
 	run = obj(
-		"_ns" to cue("*params.namespace.value | context.namespace"),
-		"_app" to call(KubeGet, KubeGetParams(
-			resource = As<KubeGetParamsResource>(all(cue("#Application"), obj(
-				"#name" to p("app"),
-				"#namespace" to cue("_ns"),
+		ns to cue("*params.namespace.value | context.namespace"),
+		app to call(KubeGet, KubeGetParams(
+			resource = As<KubeGetParamsResource>(all(application_, obj(
+				name to p("app"),
+				namespace to ns,
 			))),
 		)),
-		"_cluster" to cue("*params.cluster.value | \"local\""),
-		"_services" to cue("*_app.\$returns.status.services | []"),
-		"_named" to arr(
+		cluster to cue("*params.cluster.value | \"local\""),
+		services to cue("*_app.\$returns.status.services | []"),
+		named to arr(
 			each(Clause("for s in _services if s.name == params.component.value"), obj(
 				"cluster" to cue("(#ClusterOf & {#service: s}).out"),
 				"svc" to s,
 			)),
 		),
-		"_matches" to cue("[for p in _named if p.cluster == _cluster {p}]"),
+		matches to cue("[for p in _named if p.cluster == _cluster {p}]"),
 		"errs" to cue("""[
 	if len(_named) == 0 {
 		"application \(_ns)/\(params.app.value) reports no component \(params.component.value)"
@@ -88,15 +103,15 @@ fun velaComponent(): String = defineSource(
 		strings.Join([for p in _named {p.cluster}], ", ")
 	},
 ]"""),
-		"_svc" to cue("[if len(_matches) > 0 {_matches[0].svc}, {}][0]"),
-		"_traits" to cue("*_svc.traits | []"),
+		svc to cue("[if len(_matches) > 0 {_matches[0].svc}, {}][0]"),
+		traits to cue("*_svc.traits | []"),
 		"output" to obj(
 			"name" to p("component"),
 			"healthy" to cue("*_svc.healthy | false"),
 			"workloadHealthy" to cue("*_svc.workloadHealthy | false"),
 			"message" to cue("*_svc.message | \"\""),
 			"details" to cue("*_svc.details | {}"),
-			"cluster" to cue("_cluster"),
+			"cluster" to cluster,
 			"namespace" to cue("*_svc.namespace | _ns"),
 			// Keyed by type, so where a component carries two traits of one type the first wins:
 			// the guard emits an entry only at the first index of its type.

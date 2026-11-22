@@ -3,12 +3,21 @@ package ported
 
 import io.kubevela.definitions.*
 
+private val scaleParams = def("ScaleParams")
+private val scaleSpec = def("ScaleSpec")
+private val target = def("Target")
+private val params = def("params")
+private val type = def("type")
+private val value = def("value")
+private val autoscaler = local("Autoscaler")
+private val params_ = local("params")
+
 /** hpa publishes hpa. */
 fun hpa(): String = defineTrait(
 	name = "hpa",
 	helpers = obj(
 		// The replica bounds and scale target every HorizontalPodAutoscaler trait takes.
-		"#ScaleParams" to all(paramsSchema, obj(
+		scaleParams to all(paramsSchema, obj(
 			"min" to obj(
 				"type" to intType,
 				"default" to 1,
@@ -31,7 +40,7 @@ fun hpa(): String = defineTrait(
 			),
 		)),
 		// The spec fields of a HorizontalPodAutoscaler set from #ScaleParams.
-		"#ScaleSpec" to cue("""{
+		scaleSpec to cue("""{
 	#params: _
 	scaleTargetRef: {
 		apiVersion: #params.targetAPIVersion.value
@@ -43,15 +52,15 @@ fun hpa(): String = defineTrait(
 	...
 }"""),
 		// A metric target: a percentage of the request, or a direct value.
-		"#Target" to obj(
-			"#type" to enumType("Utilization", "AverageValue"),
-			"#value" to cue("_"),
-			"type" to cue("#type"),
-			If(eq(cue("#type"), "Utilization")) to obj(
-				"averageUtilization" to cue("#value"),
+		target to obj(
+			type to enumType("Utilization", "AverageValue"),
+			value to cue("_"),
+			"type" to type,
+			If(eq(type, "Utilization")) to obj(
+				"averageUtilization" to value,
 			),
-			If(eq(cue("#type"), "AverageValue")) to obj(
-				"averageValue" to cue("#value"),
+			If(eq(type, "AverageValue")) to obj(
+				"averageValue" to value,
 			),
 		),
 		Let("Autoscaler") to all(traitSchema, obj(
@@ -59,10 +68,10 @@ fun hpa(): String = defineTrait(
 				"deployments.apps",
 				"statefulsets.apps",
 			),
-			"params" to cue("#ScaleParams"),
+			"params" to scaleParams,
 		)),
 	),
-	with = listOf(cue("Autoscaler")),
+	with = listOf(autoscaler),
 	description = "Configure k8s HPA for Deployment or Statefulsets",
 	podDisruptive = false,
 	params = decl(obj(
@@ -93,8 +102,8 @@ fun hpa(): String = defineTrait(
 				"metadata" to obj(
 					"name" to ctx["name"],
 				),
-				"spec" to all(all(cue("#ScaleSpec"), obj(
-					"#params" to cue("params"),
+				"spec" to all(all(scaleSpec, obj(
+					params to params_,
 				)), obj(
 					"metrics" to cue("""[
 	{

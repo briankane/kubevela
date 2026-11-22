@@ -1,11 +1,14 @@
 // generate-jdbc-connection, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, local, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
 import { secret } from "../../ts/kinds";
 import { kube, util } from "../../ts/providers";
 
 const p = paramRefs();
 const ctx = context();
+const output = local("output");
+const password = local("password");
+const username = local("username");
 
 console.log(defineWorkflowStep({
 	name: "generate-jdbc-connection",
@@ -27,7 +30,7 @@ console.log(defineWorkflowStep({
 				},
 			}),
 		}),
-		[Let("data")]: cue("output.$returns.value.data"),
+		[Let("data")]: output.$returns.value.data,
 		dbHost: call(util.ConvertString, {
 			bt: cue("base64.Decode(null, data[\"DB_HOST\"])"),
 		}),
@@ -50,11 +53,11 @@ console.log(defineWorkflowStep({
 			},
 			{
 				name: "username",
-				value: cue("username.$returns.str"),
+				value: username.$returns.str,
 			},
 			{
 				name: "password",
-				value: cue("password.$returns.str"),
+				value: password.$returns.str,
 			},
 		],
 	},

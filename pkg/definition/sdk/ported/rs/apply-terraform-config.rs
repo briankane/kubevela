@@ -4,12 +4,14 @@ use vela_definitions::providers::*;
 
 /// apply_terraform_config publishes apply-terraform-config.
 pub fn apply_terraform_config() -> String {
+	let namespacedRef = def("NamespacedRef");
+	let apply = local("apply");
 	WorkflowStepDefinition {
 		name: "apply-terraform-config",
 		imports: vec!["vela/builtin", "vela/kube"],
 		helpers: Some(obj! {
 			// #NamespacedRef names an object, in the step's namespace unless given.
-			"#NamespacedRef" => obj! {
+			namespacedRef => obj! {
 				"name" => string_type(),
 				"namespace" => string_type().default(ctx().get("namespace")),
 			},
@@ -68,7 +70,7 @@ pub fn apply_terraform_config() -> String {
 			"check" => all!(cue("builtin.#ConditionalWait"), obj! {
 				Clause("if apply.$returns.value.status != _|_ if apply.$returns.value.status.apply != _|_") => obj! {
 					"$params" => obj! {
-						"continue" => eq(cue("apply.$returns.value.status.apply.state"), "Available"),
+						"continue" => eq(apply.get("$returns").get("value").get("status").get("apply").get("state"), "Available"),
 					},
 				},
 			}),

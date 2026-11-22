@@ -4,6 +4,8 @@ use vela_definitions::providers::*;
 
 /// depends_on_app publishes depends-on-app.
 pub fn depends_on_app() -> String {
+	let configMap = local("configMap");
+	let dependsOn = local("dependsOn");
 	WorkflowStepDefinition {
 		name: "depends-on-app",
 		imports: vec!["encoding/yaml", "vela/builtin", "vela/kube"],
@@ -25,7 +27,7 @@ pub fn depends_on_app() -> String {
 			}),
 			// An Application has no status.status until it is first reconciled, and the step waits for it.
 			"load" => obj! {
-				If(cue("dependsOn.$returns.err").is_set()) => obj! {
+				If(dependsOn.get("$returns").get("err").is_set()) => obj! {
 					"configMap" => call(KUBE_READ, KubeReadParams {
 						value: as_val(config_map(obj! {
 							"metadata" => obj! {
@@ -35,7 +37,7 @@ pub fn depends_on_app() -> String {
 						})),
 						..Default::default()
 					}),
-					"template" => cue("configMap.$returns.value.data[\"application\"]"),
+					"template" => configMap.get("$returns").get("value").get("data").get("application"),
 					"apply" => call(KUBE_APPLY, KubeApplyParams {
 						value: cue("yaml.Unmarshal(template)").into(),
 						..Default::default()
@@ -45,7 +47,7 @@ pub fn depends_on_app() -> String {
 						..Default::default()
 					}),
 				},
-				If(not(cue("dependsOn.$returns.err").is_set())) => obj! {
+				If(not(dependsOn.get("$returns").get("err").is_set())) => obj! {
 					"wait" => call(BUILTIN_CONDITIONAL_WAIT, BuiltinConditionalWaitParams {
 						r#continue: cue("[if dependsOn.$returns.value.status.status != _|_ {dependsOn.$returns.value.status.status == \"running\"}, false][0]").into(),
 						..Default::default()

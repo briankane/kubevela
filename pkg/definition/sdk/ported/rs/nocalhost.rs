@@ -3,13 +3,14 @@ use vela_definitions::*;
 
 /// nocalhost publishes nocalhost.
 pub fn nocalhost() -> String {
+	let devImages = def("DevImages");
 	let servicePort = local("servicePort");
 	TraitDefinition {
 		name: "nocalhost",
 		imports: vec!["encoding/json"],
 		helpers: Some(obj! {
 			// The dev image for each language nocalhost ships one for.
-			"#DevImages" => obj! {
+			devImages => obj! {
 				"go" => "nocalhost-docker.pkg.coding.net/nocalhost/dev-images/golang:latest",
 				"java" => "nocalhost-docker.pkg.coding.net/nocalhost/dev-images/java:latest",
 				"python" => "nocalhost-docker.pkg.coding.net/nocalhost/dev-images/python:latest",

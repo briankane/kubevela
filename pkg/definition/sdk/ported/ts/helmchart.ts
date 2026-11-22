@@ -1,10 +1,11 @@
 // helmchart, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, labelAppComponent, labelAppName, labelAppNamespace, Let, local, ne, not, or, orElse, paramRefs, rawParam, stringType, t } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, hidden, If, labelAppComponent, labelAppName, labelAppNamespace, Let, local, ne, not, or, orElse, paramRefs, rawParam, stringType, t } from "../../ts/typed";
 import { defineComponent } from "../../ts/roles";
 import { configMap } from "../../ts/kinds";
 
 const p = paramRefs();
 const ctx = context();
+const rendered = hidden("rendered");
 const opts = local("opts");
 const rel = local("rel");
 const velaContext = local("velaContext");
@@ -44,7 +45,7 @@ console.log(defineComponent({
 				cluster: ctx.cluster,
 			},
 		},
-		_rendered: all(cue("helm.#Render"), {
+		[rendered]: all(cue("helm.#Render"), {
 			$params: {
 				chart: p.chart,
 				release: rel,

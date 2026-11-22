@@ -3,6 +3,7 @@ package ported
 
 import io.kubevela.definitions.*
 
+private val name = hidden("name")
 private val ip = local("ip")
 private val p_ = local("p")
 private val svc = local("svc")
@@ -73,8 +74,8 @@ fun expose(): String = defineTrait(
 									"name" to v_["name"],
 								),
 								If(not(v_["name"].isSet())) to obj(
-									"_name" to cue("\"port-\" + strconv.FormatInt(v.port, 10)"),
-									"name" to cue("*_name | string"),
+									name to cue("\"port-\" + strconv.FormatInt(v.port, 10)"),
+									"name" to stringType.default(name),
 									If(ne(v_["protocol"], "TCP")) to obj(
 										"name" to cue("_name + \"-\" + strings.ToLower(v.protocol)"),
 									),

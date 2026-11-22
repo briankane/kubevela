@@ -1,37 +1,49 @@
 // webhook, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, local, ne, not, or, parameterSchema, paramRefs, rawParam, stringType, t, usage } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, def, Doc, each, eq, For, If, Let, local, ne, not, or, parameterSchema, paramRefs, rawParam, stringType, t, usage } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
 import { application, secret } from "../../ts/kinds";
 import { builtin, http, kube, util } from "../../ts/providers";
 
 const p = paramRefs();
 const ctx = context();
+const duration = def("Duration");
+const postJSONTo = def("PostJSONTo");
+const requestTimeout = def("RequestTimeout");
+const secretRef = def("SecretRef");
+const secretString = def("SecretString");
+const opts = def("opts");
+const ref = def("ref");
+const request = def("request");
+const url = def("url");
+const data = local("data");
 const req = local("req");
+const secret_ = local("secret");
+const stringValue = local("stringValue");
 
 console.log(defineWorkflowStep({
 	name: "webhook",
 	imports: ["encoding/base64", "encoding/json", "vela/builtin", "vela/http", "vela/kube", "vela/util"],
 	helpers: {
 		// #SecretRef names a key of a Secret in the step's namespace.
-		"#SecretRef": {
+		[secretRef]: {
 			[Doc("name")]: usage("name is the name of the secret"),
 			name: stringType,
 			[Doc("key")]: usage("key is the key in the secret"),
 			key: stringType,
 		},
 		// #Duration is a Go duration string, which the http provider bounds when the step runs.
-		"#Duration": all(stringType, cue("=~\"^(([0-9]+(\\\\.[0-9]*)?|\\\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+$\"")),
-		"#RequestTimeout": all(parameterSchema, {
-			type: cue("#Duration"),
+		[duration]: all(stringType, cue("=~\"^(([0-9]+(\\\\.[0-9]*)?|\\\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+$\"")),
+		[requestTimeout]: all(parameterSchema, {
+			type: duration,
 			description: "The timeout of this request (Go duration string, e.g. \"30s\", \"2m\", \"500ms\"). Defaults to 3s when omitted; must be greater than 0 and at most the controller's maximum, 60s by default. Invalid values fail when the step runs.",
 		}),
 		// #SecretString reads one key of a Secret in the step's namespace, decoded.
-		"#SecretString": {
-			"#ref": cue("#SecretRef"),
+		[secretString]: {
+			[ref]: secretRef,
 			read: call(kube.Read, {
 				value: secret({
 					metadata: {
-						name: cue("#ref.name"),
+						name: ref.name,
 						namespace: ctx.namespace,
 					},
 				}),
@@ -39,34 +51,34 @@ console.log(defineWorkflowStep({
 			stringValue: call(util.ConvertString, {
 				bt: cue("base64.Decode(null, read.$returns.value.data[#ref.key])"),
 			}),
-			str: cue("stringValue.$returns.str"),
+			str: stringValue.$returns.str,
 		},
 		// #PostJSONTo posts #request, a body of JSON, to a URL given as is or read
 		// from a Secret; opts adds to the request. The body is passed in a struct so
 		// an error in it shows the expression it was built from.
-		"#PostJSONTo": {
-			"#url": cue("_"),
-			"#request": cue("{body: _, ...}"),
-			"#opts": cue("{...}"),
+		[postJSONTo]: {
+			[url]: cue("_"),
+			[request]: cue("{body: _, ...}"),
+			[opts]: cue("{...}"),
 			[Let("req")]: all({
 				header: {
 					"Content-Type": "application/json",
 				},
-			}, cue("#request"), cue("#opts")),
-			[If(cue("#url.value").isSet())]: {
+			}, request, opts),
+			[If(url.value.isSet())]: {
 				post: call(http.HTTPDo, {
 					method: "POST",
-					url: cue("#url.value"),
+					url: url.value,
 					request: req,
 				}),
 			},
-			[If(and(cue("#url.secretRef").isSet(), not(cue("#url.value").isSet())))]: {
-				secret: all(cue("#SecretString"), {
-					"#ref": cue("#url.secretRef"),
+			[If(and(url.secretRef.isSet(), not(url.value.isSet())))]: {
+				secret: all(secretString, {
+					[ref]: url.secretRef,
 				}),
 				post: call(http.HTTPDo, {
 					method: "POST",
-					url: cue("secret.str"),
+					url: secret_.str,
 					request: req,
 				}),
 			},
@@ -105,12 +117,12 @@ console.log(defineWorkflowStep({
 				value: cue("json.Marshal(params.data.value)"),
 			},
 		},
-		webhook: all(cue("#PostJSONTo"), {
-			"#url": p.url,
-			"#request": {
-				body: cue("data.value"),
+		webhook: all(postJSONTo, {
+			[url]: p.url,
+			[request]: {
+				body: data.value,
 			},
-			"#opts": {
+			[opts]: {
 				[If(p.timeout.isSet())]: {
 					timeout: p.timeout,
 				},

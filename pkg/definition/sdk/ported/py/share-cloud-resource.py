@@ -1,19 +1,22 @@
 """share-cloud-resource, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
-from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, each, eq,
-                                     ne, not_, or_, param_refs, params_schema, raw_param, string_type,
+from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, def_,
+                                     each, eq, local, ne, not_, or_, param_refs, params_schema, raw_param, string_type,
                                      workflow_step_schema)
 from vela_definitions.roles import define_workflow_step
 
 p = param_refs()
 ctx = context()
+envBindingParams = def_("EnvBindingParams")
+thisApp = def_("ThisApp")
+cloudResourceStep = local("CloudResourceStep")
 
 print(define_workflow_step(
 	"share-cloud-resource",
 	imports=["vela/op"],
 	helpers={
 		# The env-binding policy and env a cloud resource is delivered through.
-		"#EnvBindingParams": all_of(params_schema, {
+		envBindingParams: all_of(params_schema, {
 			"policy": {
 				"type": string_type,
 				"default": "",
@@ -26,7 +29,7 @@ print(define_workflow_step(
 			},
 		}),
 		# The Application the step runs in.
-		"#ThisApp": cue(r'''{
+		thisApp: cue(r'''{
 	namespace: context.namespace
 	name:      context.name
 	...
@@ -34,10 +37,10 @@ print(define_workflow_step(
 		Let("CloudResourceStep"): all_of(workflow_step_schema, {
 			"category": "Application Delivery",
 			"scope": "Application",
-			"params": cue("#EnvBindingParams"),
+			"params": envBindingParams,
 		}),
 	},
-	with_=[cue("CloudResourceStep")],
+	with_=[cloudResourceStep],
 	description="Sync secrets created by terraform component to runtime clusters so that runtime clusters can share the created cloud resource.",
 	params=decl({
 		"placements": cue_type(r'''[...{
@@ -46,7 +49,7 @@ print(define_workflow_step(
 }]''').describe("Declare the location to bind"),
 	}),
 	run={
-		"app": all_of(cue("op.#ShareCloudResource"), cue("#ThisApp"), {
+		"app": all_of(cue("op.#ShareCloudResource"), thisApp, {
 			"env": p.env,
 			"policy": p.policy,
 			"placements": p.placements,

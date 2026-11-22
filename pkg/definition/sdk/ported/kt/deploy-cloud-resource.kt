@@ -3,13 +3,17 @@ package ported
 
 import io.kubevela.definitions.*
 
+private val envBindingParams = def("EnvBindingParams")
+private val thisApp = def("ThisApp")
+private val cloudResourceStep = local("CloudResourceStep")
+
 /** deployCloudResource publishes deploy-cloud-resource. */
 fun deployCloudResource(): String = defineWorkflowStep(
 	name = "deploy-cloud-resource",
 	imports = listOf("vela/op"),
 	helpers = obj(
 		// The env-binding policy and env a cloud resource is delivered through.
-		"#EnvBindingParams" to all(paramsSchema, obj(
+		envBindingParams to all(paramsSchema, obj(
 			"policy" to obj(
 				"type" to stringType,
 				"default" to "",
@@ -22,7 +26,7 @@ fun deployCloudResource(): String = defineWorkflowStep(
 			),
 		)),
 		// The Application the step runs in.
-		"#ThisApp" to cue("""{
+		thisApp to cue("""{
 	namespace: context.namespace
 	name:      context.name
 	...
@@ -30,15 +34,15 @@ fun deployCloudResource(): String = defineWorkflowStep(
 		Let("CloudResourceStep") to all(workflowStepSchema, obj(
 			"category" to "Application Delivery",
 			"scope" to "Application",
-			"params" to cue("#EnvBindingParams"),
+			"params" to envBindingParams,
 		)),
 	),
-	with = listOf(cue("CloudResourceStep")),
+	with = listOf(cloudResourceStep),
 	description = "Deploy cloud resource and deliver secret to multi clusters.",
 	// Declared here so run can read it: a reference resolves lexically.
-	params = cue("#EnvBindingParams"),
+	params = envBindingParams,
 	run = obj(
-		"app" to all(cue("op.#DeployCloudResource"), cue("#ThisApp"), obj(
+		"app" to all(cue("op.#DeployCloudResource"), thisApp, obj(
 			"env" to p("env"),
 			"policy" to p("policy"),
 		)),

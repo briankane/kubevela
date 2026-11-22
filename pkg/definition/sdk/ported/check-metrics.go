@@ -24,6 +24,7 @@ import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 func CheckMetrics() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
+	check := sdk.Local("check")
 	return sdk.WorkflowStepDefinition{
 		Name:        "check-metrics",
 		Imports:     []string{"vela/builtin", "vela/metrics"},
@@ -48,20 +49,20 @@ func CheckMetrics() ([]byte, error) {
 				FailDuration:   sdk.As[string](sdk.OrElse(sdk.P("failDuration"), "2m")),
 			})},
 			{"fail", sdk.Obj{
-				{sdk.If(sdk.Raw("check.$returns.failed").IsSet()), sdk.Obj{
-					{sdk.If(sdk.Eq(sdk.Raw("check.$returns.failed"), true)), sdk.Obj{
+				{sdk.If(check.Get("$returns").Get("failed").IsSet()), sdk.Obj{
+					{sdk.If(sdk.Eq(check.Get("$returns").Get("failed"), true)), sdk.Obj{
 						{"breakWorkflow", sdk.Call(sdk.BuiltinFail, sdk.BuiltinFailParams{
-							Message: sdk.As[string](sdk.Raw("check.$returns.message")),
+							Message: sdk.As[string](check.Get("$returns").Get("message")),
 						})},
 					}},
 				}},
 			}},
 			{"wait", sdk.All(sdk.Call(sdk.BuiltinConditionalWait, sdk.BuiltinConditionalWaitParams{
-				Continue: sdk.As[bool](sdk.Raw("check.$returns.result")),
+				Continue: sdk.As[bool](check.Get("$returns").Get("result")),
 			}), sdk.Obj{
-				{sdk.If(sdk.Raw("check.$returns.message").IsSet()), sdk.Obj{
+				{sdk.If(check.Get("$returns").Get("message").IsSet()), sdk.Obj{
 					{"$params", sdk.Obj{
-						{"message", sdk.Raw("check.$returns.message")},
+						{"message", check.Get("$returns").Get("message")},
 					}},
 				}},
 			})},

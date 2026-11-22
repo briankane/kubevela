@@ -24,13 +24,15 @@ import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 func ListConfig() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
+	configNamespace := sdk.Definition("ConfigNamespace")
+	configStep := sdk.Local("ConfigStep")
 	return sdk.WorkflowStepDefinition{
 		Name:    "list-config",
 		Imports: []string{"vela/config"},
 		Helpers: sdk.Obj{
 			// A default read from the context is not concrete when the schema is
 			// published, so required keeps the parameter listed as required there.
-			{"#ConfigNamespace", sdk.All(sdk.ParameterSchema, sdk.Obj{
+			{configNamespace, sdk.All(sdk.ParameterSchema, sdk.Obj{
 				{"type", sdk.StringType},
 				{"default", ctx.Get("namespace")},
 				{"required", true},
@@ -40,7 +42,7 @@ func ListConfig() ([]byte, error) {
 				{"category", "Config Management"},
 			})},
 		},
-		With:        []any{sdk.Raw("ConfigStep")},
+		With:        []any{configStep},
 		Description: "List the configs of a template, Config-backed and legacy, each once",
 		Params: sdk.Decl(sdk.Obj{
 			{"template", sdk.String().Describe("Specify the template of the config.")},

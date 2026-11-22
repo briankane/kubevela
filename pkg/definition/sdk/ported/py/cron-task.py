@@ -1,12 +1,23 @@
 """cron-task, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
 from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, component_schema, context,
-                                     cue, decl, each, enum_type, eq, int_type, list_type, local, ne, not_, optional,
-                                     or_, or_else, param_refs, params_schema, raw_param, string_type, usage)
+                                     cue, decl, def_, each, enum_type, eq, hidden, int_type, list_type, local, ne, not_,
+                                     optional, or_, or_else, param_refs, params_schema, raw_param, string_type, usage)
 from vela_definitions.roles import define_component
 
 p = param_refs()
 ctx = context()
+env = def_("Env")
+httpGet = def_("HTTPGet")
+healthProbe = def_("HealthProbe")
+hostAliases = def_("HostAliases")
+items = def_("Items")
+legacyVolumes = def_("LegacyVolumes")
+podParams = def_("PodParams")
+probeBase = def_("ProbeBase")
+volumeMounts = def_("VolumeMounts")
+pod = hidden("Pod")
+pod_ = hidden("pod")
 legacy = local("legacy")
 mounts = local("mounts")
 podVolumes = local("podVolumes")
@@ -17,8 +28,8 @@ print(define_component(
 	imports=["vela/k8s"],
 	helpers={
 		# _Pod is a workload whose resource carries _pod, the pod template.
-		"_Pod": all_of(component_schema, {
-			"params": cue("#PodParams"),
+		pod: all_of(component_schema, {
+			"params": podParams,
 			Let("vm"): p.volumeMounts,
 			Let("mounts"): [
 				each(Clause("for kind in [\"pvc\", \"configMap\", \"secret\", \"emptyDir\", \"hostPath\"] if vm != _|_ if vm[kind] != _|_ for v in vm[kind]"), {
@@ -80,7 +91,7 @@ print(define_component(
 	for i, vi in volumesList if len([for j, vj in volumesList if j < i && vj.name == vi.name {vj}]) == 0 {vi},
 ]'''),
 			Let("legacy"): and_(p.volumes.is_set(), not_(p.volumeMounts.is_set())),
-			"_pod": {
+			pod_: {
 				"metadata": {
 					"labels": cue(r'''{
 	if params.labels.value != _|_ {
@@ -194,7 +205,7 @@ print(define_component(
 				},
 			},
 		}),
-		"#ProbeBase": {
+		probeBase: {
 			Doc(optional("exec")): usage("Instructions for assessing container health by executing a command. Either this attribute or the httpGet attribute or the tcpSocket attribute MUST be specified. This attribute is mutually exclusive with both the httpGet attribute and the tcpSocket attribute."),
 			optional("exec"): {
 				Doc("command"): usage("A command to be executed inside the container to assess its health. Each space delimited token of the command is a separate array element. Commands exiting 0 are considered to be successful probes, whilst all other exit codes are considered failures."),
@@ -216,7 +227,7 @@ print(define_component(
 			Doc("failureThreshold"): usage("Number of consecutive failures required to determine the container is not alive (liveness probe) or not ready (readiness probe)."),
 			"failureThreshold": int_type.default(3),
 		},
-		"#HTTPGet": {
+		httpGet: {
 			Doc("path"): usage("The endpoint, relative to the port, to which the HTTP GET request should be directed."),
 			"path": string_type,
 			Doc("port"): usage("The TCP socket within the container to which the HTTP GET request should be directed."),
@@ -227,13 +238,13 @@ print(define_component(
 }]'''),
 		},
 		# #HealthProbe is the probe of a job's container.
-		"#HealthProbe": cue(r'''{
+		healthProbe: cue(r'''{
 	#ProbeBase
 
 	// +usage=Instructions for assessing container health by executing an HTTP GET request. Either this attribute or the exec attribute or the tcpSocket attribute MUST be specified. This attribute is mutually exclusive with both the exec attribute and the tcpSocket attribute.
 	httpGet?: #HTTPGet
 }'''),
-		"#Env": cue(r'''[...{
+		env: cue(r'''[...{
 	// +usage=Environment variable name
 	name: string
 	// +usage=The value of the environment variable
@@ -256,12 +267,12 @@ print(define_component(
 		}
 	}
 }]'''),
-		"#Items": cue(r'''[...{
+		items: cue(r'''[...{
 	key:  string
 	path: string
 	mode: *511 | int
 }]'''),
-		"#VolumeMounts": {
+		volumeMounts: {
 			Doc(optional("pvc")): usage("Mount PVC type volume"),
 			optional("pvc"): cue(r'''[...{
 	name:      string
@@ -303,7 +314,7 @@ print(define_component(
 	path:      string
 }]'''),
 		},
-		"#LegacyVolumes": cue(r'''[...{
+		legacyVolumes: cue(r'''[...{
 	name:      string
 	mountPath: string
 	// +usage=Specify volume type, options: "pvc","configMap","secret","emptyDir", default to emptyDir
@@ -325,13 +336,13 @@ print(define_component(
 		medium: *"" | "Memory"
 	}
 }]'''),
-		"#HostAliases": cue(r'''[...{
+		hostAliases: cue(r'''[...{
 	ip: string
 	hostnames: [...string]
 }]'''),
 		# #PodParams are the parameters every workload component shares; the probe and
 		# volumeMounts types differ, so each mixin sets them.
-		"#PodParams": all_of(params_schema, {
+		podParams: all_of(params_schema, {
 			"labels": {
 				"type": cue(r'''{
 	[string]: string
@@ -363,7 +374,7 @@ print(define_component(
 				"description": "Commands to run in the container",
 			},
 			"env": {
-				"type": cue("#Env"),
+				"type": env,
 				"description": "Define arguments by using environment variables",
 			},
 			"cpu": {
@@ -375,7 +386,7 @@ print(define_component(
 				"description": "Specifies the attributes of the memory resource required for the container.",
 			},
 			"volumes": {
-				"type": cue("#LegacyVolumes"),
+				"type": legacyVolumes,
 				"description": "Deprecated field, use volumeMounts instead.",
 			},
 			"livenessProbe": {
@@ -386,9 +397,9 @@ print(define_component(
 			},
 		}),
 	},
-	with_=[cue("_Pod")],
+	with_=[pod],
 	more={
-		"_pod": {
+		pod_: {
 			"spec": {
 				"restartPolicy": p.restart,
 				If(p.hostAliases.is_set()): {
@@ -422,7 +433,7 @@ print(define_component(
 					"startingDeadlineSeconds": p.startingDeadlineSeconds,
 				},
 				"jobTemplate": {
-					"metadata": cue("_pod.metadata"),
+					"metadata": pod_.metadata,
 					"spec": {
 						"parallelism": p.count,
 						"completions": p.count,
@@ -433,7 +444,7 @@ print(define_component(
 							"activeDeadlineSeconds": p.activeDeadlineSeconds,
 						},
 						"backoffLimit": p.backoffLimit,
-						"template": cue("_pod"),
+						"template": pod_,
 					},
 				},
 			},

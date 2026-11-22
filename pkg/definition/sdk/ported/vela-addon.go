@@ -27,11 +27,17 @@ import (
 func VelaAddon() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
+	applicationKind := sdk.Definition("ApplicationKind")
+	liveStatus := sdk.Local("LiveStatus")
+	addonNamespace := sdk.Hidden("addonNamespace")
+	apps := sdk.Hidden("apps")
+	found := sdk.Hidden("found")
+	items := sdk.Hidden("items")
 	return sdk.SourceDefinition{
 		Name:    "vela-addon",
 		Imports: []string{"vela/kube"},
 		Helpers: sdk.Obj{
-			{"#ApplicationKind", sdk.NewApplication(sdk.Obj{})},
+			{applicationKind, sdk.NewApplication(sdk.Obj{})},
 			// A source reporting live status: kept for a minute, and never served stale.
 			{sdk.Let("LiveStatus"), sdk.All(sdk.SourceSchema, sdk.Obj{
 				{"storage", sdk.Obj{
@@ -40,7 +46,7 @@ func VelaAddon() ([]byte, error) {
 				}},
 			})},
 		},
-		With:        []any{sdk.Raw("LiveStatus")},
+		With:        []any{liveStatus},
 		Description: "Whether a KubeVela addon is installed and running, and the name and namespace of the Application it built - chain into vela-app for the detail.",
 		Schema: sdk.Obj{
 			{"installed", sdk.BoolType},
@@ -54,23 +60,23 @@ func VelaAddon() ([]byte, error) {
 		}),
 		Run: sdk.Obj{
 			// interpolated, so the parameter's default is settled before it meets kube.#List's own default for filter.namespace
-			{"_addonNamespace", sdk.Raw("\"\\(params.namespace.value)\"")},
-			{"_apps", sdk.Call(source.KubeList, source.KubeListParams{
-				Resource: sdk.As[source.KubeListParamsResource](sdk.Raw("#ApplicationKind")),
+			{addonNamespace, sdk.Raw("\"\\(params.namespace.value)\"")},
+			{apps, sdk.Call(source.KubeList, source.KubeListParams{
+				Resource: sdk.As[source.KubeListParamsResource](applicationKind),
 				Filter: source.KubeListParamsFilter{
-					Namespace: sdk.As[string](sdk.Raw("_addonNamespace")),
+					Namespace: sdk.As[string](addonNamespace),
 					MatchingLabels: sdk.As[map[string]any](sdk.Obj{
 						{"addons.oam.dev/name", sdk.P("name")},
 					}),
 				},
 			})},
-			{"_items", sdk.Raw("*_apps.$returns.items | []")},
-			{"_found", sdk.Raw("len(_items) > 0")},
+			{items, sdk.Raw("*_apps.$returns.items | []")},
+			{found, sdk.Raw("len(_items) > 0")},
 			{"output", sdk.Obj{
-				{"installed", sdk.Raw("_found")},
+				{"installed", found},
 				{"running", sdk.Raw("[if _found if (*_items[0].status.status | \"\") == \"running\" {true}, false][0]")},
 				{"app", sdk.Raw("[if _found {_items[0].metadata.name}, \"\"][0]")},
-				{"namespace", sdk.Raw("_addonNamespace")},
+				{"namespace", addonNamespace},
 			}},
 		},
 	}.Publish()

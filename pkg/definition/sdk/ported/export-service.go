@@ -24,6 +24,7 @@ import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 func ExportService() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
+	meta := sdk.Local("meta")
 	return sdk.WorkflowStepDefinition{
 		Name:        "export-service",
 		Imports:     []string{"vela/kube", "vela/op"},
@@ -51,7 +52,7 @@ func ExportService() ([]byte, error) {
 			}},
 			{"objects", sdk.Arr{
 				sdk.NewService(sdk.Obj{
-					{"metadata", sdk.Raw("meta")},
+					{"metadata", meta},
 					{"spec", sdk.Obj{
 						{"type", "ClusterIP"},
 						{"ports", sdk.Arr{
@@ -64,7 +65,7 @@ func ExportService() ([]byte, error) {
 					}},
 				}),
 				sdk.NewEndpoints(sdk.Obj{
-					{"metadata", sdk.Raw("meta")},
+					{"metadata", meta},
 					{"subsets", sdk.Arr{
 						sdk.Obj{
 							{"addresses", sdk.Arr{

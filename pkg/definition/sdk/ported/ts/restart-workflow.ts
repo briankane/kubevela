@@ -1,18 +1,23 @@
 // restart-workflow, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, stringType, t } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, def, Doc, each, eq, For, hidden, If, Let, local, ne, not, or, paramRefs, rawParam, stringType, t } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
 import { job } from "../../ts/kinds";
 import { builtin, kube } from "../../ts/providers";
 
 const p = paramRefs();
 const ctx = context();
+const succeeded = def("Succeeded");
+const job_ = def("job");
+const paramCount = hidden("paramCount");
+const script = hidden("script");
+const job__ = local("job");
 
 console.log(defineWorkflowStep({
 	name: "restart-workflow",
 	imports: ["vela/builtin", "vela/kube"],
 	helpers: {
 		// #Succeeded waits until the Job applied as job has a succeeded pod.
-		"#Succeeded": cue(String.raw`{
+		[succeeded]: cue(String.raw`{
 	#job: _
 	builtin.#ConditionalWait & {
 		if #job.$returns.value.status != _|_ if #job.$returns.value.status.succeeded != _|_ {
@@ -30,28 +35,28 @@ console.log(defineWorkflowStep({
 		"every": t.cue("string \u0026 =~\"^[0-9]+(s|m|h|d)$\"").describe("Schedule recurring restarts every specified duration (e.g., \"5m\", \"1h\", \"24h\")").optional(),
 	}),
 	run: {
-		_paramCount: cue("len([for k in [\"at\", \"after\", \"every\"] if params[k].value != _|_ {1}])"),
-		[If(ne(cue("_paramCount"), 1))]: {
+		[paramCount]: cue("len([for k in [\"at\", \"after\", \"every\"] if params[k].value != _|_ {1}])"),
+		[If(ne(paramCount, 1))]: {
 			validateParams: call(builtin.Fail, {
 				message: cue("\"Exactly one of 'at', 'after', or 'every' parameters must be specified (found \\(_paramCount))\""),
 			}),
 		},
 		// The annotation value the script sets, in VALUE.
-		_script: stringType,
+		[script]: stringType,
 		[If(p.at.isSet())]: {
 			// A fixed timestamp, as given.
-			_script: cue(String.raw`"""
+			[script]: cue(String.raw`"""
 				VALUE="\(params.at.value)"
 				kubectl annotate application \(context.name) -n \(context.namespace) app.oam.dev/restart-workflow="$VALUE" --overwrite
 				"""`),
 		},
 		[If(p.after.isSet())]: {
 			// A duration from now, as a timestamp.
-			_script: cue("\"\"\"\n\t\t\t\tDURATION=\"\\(params.after.value)\"\n\n\t\t\t\t# Convert duration to seconds\n\t\t\t\tSECONDS=0\n\t\t\t\tif [[ \"$DURATION\" =~ ^([0-9]+)s$ ]]; then\n\t\t\t\t\tSECONDS=${BASH_REMATCH[1]}\n\t\t\t\telif [[ \"$DURATION\" =~ ^([0-9]+)m$ ]]; then\n\t\t\t\t\tSECONDS=$((${BASH_REMATCH[1]} * 60))\n\t\t\t\telif [[ \"$DURATION\" =~ ^([0-9]+)h$ ]]; then\n\t\t\t\t\tSECONDS=$((${BASH_REMATCH[1]} * 3600))\n\t\t\t\telif [[ \"$DURATION\" =~ ^([0-9]+)d$ ]]; then\n\t\t\t\t\tSECONDS=$((${BASH_REMATCH[1]} * 86400))\n\t\t\t\telse\n\t\t\t\t\techo \"ERROR: Invalid duration format: $DURATION (expected format: 30s, 5m, 1h, or 2d)\"\n\t\t\t\t\texit 1\n\t\t\t\tfi\n\n\t\t\t\t# Calculate future timestamp using seconds offset\n\t\t\t\tVALUE=$(date -u -d \"@$(($(date +%s) + SECONDS))\" +%Y-%m-%dT%H:%M:%SZ)\n\t\t\t\techo \"Calculated timestamp for after '$DURATION' ($SECONDS seconds): $VALUE\"\n\t\t\t\tkubectl annotate application \\(context.name) -n \\(context.namespace) app.oam.dev/restart-workflow=\"$VALUE\" --overwrite\n\t\t\t\t\"\"\""),
+			[script]: cue("\"\"\"\n\t\t\t\tDURATION=\"\\(params.after.value)\"\n\n\t\t\t\t# Convert duration to seconds\n\t\t\t\tSECONDS=0\n\t\t\t\tif [[ \"$DURATION\" =~ ^([0-9]+)s$ ]]; then\n\t\t\t\t\tSECONDS=${BASH_REMATCH[1]}\n\t\t\t\telif [[ \"$DURATION\" =~ ^([0-9]+)m$ ]]; then\n\t\t\t\t\tSECONDS=$((${BASH_REMATCH[1]} * 60))\n\t\t\t\telif [[ \"$DURATION\" =~ ^([0-9]+)h$ ]]; then\n\t\t\t\t\tSECONDS=$((${BASH_REMATCH[1]} * 3600))\n\t\t\t\telif [[ \"$DURATION\" =~ ^([0-9]+)d$ ]]; then\n\t\t\t\t\tSECONDS=$((${BASH_REMATCH[1]} * 86400))\n\t\t\t\telse\n\t\t\t\t\techo \"ERROR: Invalid duration format: $DURATION (expected format: 30s, 5m, 1h, or 2d)\"\n\t\t\t\t\texit 1\n\t\t\t\tfi\n\n\t\t\t\t# Calculate future timestamp using seconds offset\n\t\t\t\tVALUE=$(date -u -d \"@$(($(date +%s) + SECONDS))\" +%Y-%m-%dT%H:%M:%SZ)\n\t\t\t\techo \"Calculated timestamp for after '$DURATION' ($SECONDS seconds): $VALUE\"\n\t\t\t\tkubectl annotate application \\(context.name) -n \\(context.namespace) app.oam.dev/restart-workflow=\"$VALUE\" --overwrite\n\t\t\t\t\"\"\""),
 		},
 		[If(p.every.isSet())]: {
 			// A recurring interval, passed as the duration.
-			_script: cue(String.raw`"""
+			[script]: cue(String.raw`"""
 				VALUE="\(params.every.value)"
 				kubectl annotate application \(context.name) -n \(context.namespace) app.oam.dev/restart-workflow="$VALUE" --overwrite
 				"""`),
@@ -75,7 +80,7 @@ console.log(defineWorkflowStep({
 										"-c",
 									],
 									args: [
-										cue("_script"),
+										script,
 									],
 								},
 							],
@@ -86,8 +91,8 @@ console.log(defineWorkflowStep({
 				},
 			}),
 		}),
-		wait: all(cue("#Succeeded"), {
-			"#job": cue("job"),
+		wait: all(succeeded, {
+			[job_]: job__,
 		}),
 	},
 }));

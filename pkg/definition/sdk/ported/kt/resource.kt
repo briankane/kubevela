@@ -3,6 +3,8 @@ package ported
 
 import io.kubevela.definitions.*
 
+private val quantity = def("Quantity")
+private val podTrait = local("PodTrait")
 private val c = local("c")
 private val content = local("content")
 private val lim = local("lim")
@@ -24,9 +26,9 @@ fun resource(): String = defineTrait(
 				"jobs.batch",
 			)),
 		)),
-		"#Quantity" to cue("=~\"^([1-9][0-9]{0,63})(E|P|T|G|M|K|Ei|Pi|Ti|Gi|Mi|Ki)\$\""),
+		quantity to cue("=~\"^([1-9][0-9]{0,63})(E|P|T|G|M|K|Ei|Pi|Ti|Gi|Mi|Ki)\$\""),
 	),
-	with = listOf(cue("PodTrait")),
+	with = listOf(podTrait),
 	more = obj(
 		Let("c") to p("cpu"),
 		Let("m") to p("memory"),

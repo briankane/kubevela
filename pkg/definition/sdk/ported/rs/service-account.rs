@@ -3,7 +3,14 @@ use vela_definitions::*;
 
 /// service_account publishes service-account.
 pub fn service_account() -> String {
-	let account = local("account");
+	let binding = def("Binding");
+	let privileges = def("Privileges");
+	let role = def("Role");
+	let account = def("account");
+	let kind = def("kind");
+	let name = def("name");
+	let privileges_ = def("privileges");
+	let account_ = local("account");
 	let cluster = local("cluster");
 	let clusterName = local("clusterName");
 	let namespaced = local("namespaced");
@@ -12,7 +19,7 @@ pub fn service_account() -> String {
 		name: "service-account",
 		helpers: Some(obj! {
 			// What one RBAC rule allows.
-			"#Privileges" => obj! {
+			privileges => obj! {
 				Doc("verbs") => usage("Specify the verbs to be allowed for the resource"),
 				"verbs" => list_type(string_type()),
 				Doc(optional("apiGroups")) => usage("Specify the apiGroups of the resource"),
@@ -27,17 +34,17 @@ pub fn service_account() -> String {
 				"scope" => cue("*\"namespace\" | \"cluster\""),
 			},
 			// A Role or ClusterRole granting the privileges given.
-			"#Role" => obj! {
-				"#kind" => enum_type!("Role", "ClusterRole"),
-				"#name" => string_type(),
-				"#privileges" => cue("[...#Privileges]"),
+			role => obj! {
+				kind => enum_type!("Role", "ClusterRole"),
+				name => string_type(),
+				privileges_ => cue("[...#Privileges]"),
 				"apiVersion" => "rbac.authorization.k8s.io/v1",
-				"kind" => cue("#kind"),
+				"kind" => kind.clone(),
 				"metadata" => obj! {
-					"name" => cue("#name"),
+					"name" => name.clone(),
 				},
 				"rules" => arr![
-					each(For("p", cue("#privileges")), obj! {
+					each(For("p", privileges_.clone()), obj! {
 						"verbs" => p_.get("verbs"),
 						If(p_.get("apiGroups").is_set()) => obj! {
 							"apiGroups" => p_.get("apiGroups"),
@@ -55,25 +62,25 @@ pub fn service_account() -> String {
 				],
 			},
 			// A RoleBinding or ClusterRoleBinding of the role of the same name to the ServiceAccount.
-			"#Binding" => obj! {
-				"#kind" => enum_type!("Role", "ClusterRole"),
-				"#name" => string_type(),
-				"#account" => string_type(),
+			binding => obj! {
+				kind => enum_type!("Role", "ClusterRole"),
+				name => string_type(),
+				account => string_type(),
 				"apiVersion" => "rbac.authorization.k8s.io/v1",
 				"kind" => cue("#kind + \"Binding\""),
 				"metadata" => obj! {
-					"name" => cue("#name"),
+					"name" => name.clone(),
 				},
 				"roleRef" => obj! {
 					"apiGroup" => "rbac.authorization.k8s.io",
-					"kind" => cue("#kind"),
-					"name" => cue("#name"),
+					"kind" => kind.clone(),
+					"name" => name.clone(),
 				},
 				"subjects" => arr![
 					obj! {
 						"kind" => "ServiceAccount",
-						"name" => cue("#account"),
-						If(eq(cue("#kind"), "ClusterRole")) => obj! {
+						"name" => account.clone(),
+						If(eq(kind.clone(), "ClusterRole")) => obj! {
 							"namespace" => ctx().get("namespace"),
 						},
 					},
@@ -115,40 +122,40 @@ pub fn service_account() -> String {
 				"when" => p("create"),
 				"resource" => vela_definitions::service_account(obj! {
 					"metadata" => obj! {
-						"name" => account.clone(),
+						"name" => account_.clone(),
 					},
 				}),
 			},
 			"cluster-role" => obj! {
 				"when" => cue("len(cluster) > 0"),
-				"resource" => all!(cue("#Role"), obj! {
-					"#kind" => "ClusterRole",
-					"#name" => clusterName.clone(),
-					"#privileges" => cluster.clone(),
+				"resource" => all!(role.clone(), obj! {
+					kind => "ClusterRole",
+					name => clusterName.clone(),
+					privileges_ => cluster.clone(),
 				}),
 			},
 			"cluster-role-binding" => obj! {
 				"when" => cue("len(cluster) > 0"),
-				"resource" => all!(cue("#Binding"), obj! {
-					"#kind" => "ClusterRole",
-					"#name" => clusterName.clone(),
-					"#account" => account.clone(),
+				"resource" => all!(binding.clone(), obj! {
+					kind => "ClusterRole",
+					name => clusterName.clone(),
+					account => account_.clone(),
 				}),
 			},
 			"role" => obj! {
 				"when" => cue("len(namespaced) > 0"),
-				"resource" => all!(cue("#Role"), obj! {
-					"#kind" => "Role",
-					"#name" => account.clone(),
-					"#privileges" => namespaced.clone(),
+				"resource" => all!(role.clone(), obj! {
+					kind => "Role",
+					name => account_.clone(),
+					privileges_ => namespaced.clone(),
 				}),
 			},
 			"role-binding" => obj! {
 				"when" => cue("len(namespaced) > 0"),
-				"resource" => all!(cue("#Binding"), obj! {
-					"#kind" => "Role",
-					"#name" => account.clone(),
-					"#account" => account.clone(),
+				"resource" => all!(binding.clone(), obj! {
+					kind => "Role",
+					name => account_.clone(),
+					account => account_.clone(),
 				}),
 			},
 		}.into(),

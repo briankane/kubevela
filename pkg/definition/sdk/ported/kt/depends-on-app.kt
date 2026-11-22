@@ -4,6 +4,9 @@ package ported
 import io.kubevela.definitions.*
 import io.kubevela.definitions.providers.*
 
+private val configMap_ = local("configMap")
+private val dependsOn = local("dependsOn")
+
 /** dependsOnApp publishes depends-on-app. */
 fun dependsOnApp(): String = defineWorkflowStep(
 	name = "depends-on-app",
@@ -25,7 +28,7 @@ fun dependsOnApp(): String = defineWorkflowStep(
 		)),
 		// An Application has no status.status until it is first reconciled, and the step waits for it.
 		"load" to obj(
-			If(cue("dependsOn.\$returns.err").isSet()) to obj(
+			If(dependsOn["\$returns"]["err"].isSet()) to obj(
 				"configMap" to call(KubeRead, KubeReadParams(
 					value = As<Map<String, Val<Any?>>>(configMap(obj(
 						"metadata" to obj(
@@ -34,7 +37,7 @@ fun dependsOnApp(): String = defineWorkflowStep(
 						),
 					))),
 				)),
-				"template" to cue("configMap.\$returns.value.data[\"application\"]"),
+				"template" to configMap_["\$returns"]["value"]["data"]["application"],
 				"apply" to call(KubeApply, KubeApplyParams(
 					value = cue("yaml.Unmarshal(template)"),
 				)),
@@ -42,7 +45,7 @@ fun dependsOnApp(): String = defineWorkflowStep(
 					`continue` = cue("[if apply.\$returns.value.status.status != _|_ {apply.\$returns.value.status.status == \"running\"}, false][0]"),
 				)),
 			),
-			If(not(cue("dependsOn.\$returns.err").isSet())) to obj(
+			If(not(dependsOn["\$returns"]["err"].isSet())) to obj(
 				"wait" to call(BuiltinConditionalWait, BuiltinConditionalWaitParams(
 					`continue` = cue("[if dependsOn.\$returns.value.status.status != _|_ {dependsOn.\$returns.value.status.status == \"running\"}, false][0]"),
 				)),

@@ -3,12 +3,15 @@ use vela_definitions::*;
 
 /// deploy_cloud_resource publishes deploy-cloud-resource.
 pub fn deploy_cloud_resource() -> String {
+	let envBindingParams = def("EnvBindingParams");
+	let thisApp = def("ThisApp");
+	let cloudResourceStep = local("CloudResourceStep");
 	WorkflowStepDefinition {
 		name: "deploy-cloud-resource",
 		imports: vec!["vela/op"],
 		helpers: Some(obj! {
 			// The env-binding policy and env a cloud resource is delivered through.
-			"#EnvBindingParams" => all!(params_schema(), obj! {
+			envBindingParams => all!(params_schema(), obj! {
 				"policy" => obj! {
 					"type" => string_type(),
 					"default" => "",
@@ -21,7 +24,7 @@ pub fn deploy_cloud_resource() -> String {
 				},
 			}),
 			// The Application the step runs in.
-			"#ThisApp" => cue(r#"{
+			thisApp => cue(r#"{
 	namespace: context.namespace
 	name:      context.name
 	...
@@ -29,15 +32,15 @@ pub fn deploy_cloud_resource() -> String {
 			Let("CloudResourceStep") => all!(workflow_step_schema(), obj! {
 				"category" => "Application Delivery",
 				"scope" => "Application",
-				"params" => cue("#EnvBindingParams"),
+				"params" => envBindingParams.clone(),
 			}),
 		}.into_value()),
-		with: vec![cue("CloudResourceStep").into_value()],
+		with: vec![cloudResourceStep.clone().into_value()],
 		description: "Deploy cloud resource and deliver secret to multi clusters.".into(),
 		// Declared here so run can read it: a reference resolves lexically.
-		params: cue("#EnvBindingParams").into(),
+		params: envBindingParams.clone().into(),
 		run: obj! {
-			"app" => all!(cue("op.#DeployCloudResource"), cue("#ThisApp"), obj! {
+			"app" => all!(cue("op.#DeployCloudResource"), thisApp.clone(), obj! {
 				"env" => p("env"),
 				"policy" => p("policy"),
 			}),

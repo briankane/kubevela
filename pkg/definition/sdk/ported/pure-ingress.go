@@ -24,36 +24,43 @@ import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 func PureIngress() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
+	backend := sdk.Definition("Backend")
+	domain := sdk.Definition("Domain")
+	http := sdk.Definition("HTTP")
+	ingressAPIVersion := sdk.Definition("IngressAPIVersion")
+	legacy := sdk.Definition("Legacy")
+	port := sdk.Definition("port")
+	service := sdk.Definition("service")
 	k := sdk.Local("k")
 	v := sdk.Local("v")
 	return sdk.TraitDefinition{
 		Name: "pure-ingress",
 		Helpers: sdk.Obj{
 			// Clusters before 1.19 serve only the beta Ingress API.
-			{"#Legacy", sdk.Raw("context.clusterVersion.minor < 19")},
-			{"#IngressAPIVersion", sdk.Raw("[if #Legacy {\"networking.k8s.io/v1beta1\"}, \"networking.k8s.io/v1\"][0]")},
+			{legacy, sdk.Raw("context.clusterVersion.minor < 19")},
+			{ingressAPIVersion, sdk.Raw("[if #Legacy {\"networking.k8s.io/v1beta1\"}, \"networking.k8s.io/v1\"][0]")},
 			// The backend an Ingress path routes to, in the shape its API version takes.
-			{"#Backend", sdk.Obj{
-				{"#service", sdk.StringType},
-				{"#port", sdk.IntType},
-				{sdk.If(sdk.Raw("#Legacy")), sdk.Obj{
-					{"serviceName", sdk.Raw("#service")},
-					{"servicePort", sdk.Raw("#port")},
+			{backend, sdk.Obj{
+				{service, sdk.StringType},
+				{port, sdk.IntType},
+				{sdk.If(legacy), sdk.Obj{
+					{"serviceName", service},
+					{"servicePort", port},
 				}},
-				{sdk.If(sdk.Not(sdk.Raw("#Legacy"))), sdk.Obj{
+				{sdk.If(sdk.Not(legacy)), sdk.Obj{
 					{"service", sdk.Obj{
-						{"name", sdk.Raw("#service")},
+						{"name", service},
 						{"port", sdk.Obj{
-							{"number", sdk.Raw("#port")},
+							{"number", port},
 						}},
 					}},
 				}},
 			}},
-			{"#Domain", sdk.All(sdk.ParameterSchema, sdk.Obj{
+			{domain, sdk.All(sdk.ParameterSchema, sdk.Obj{
 				{"type", sdk.StringType},
 				{"description", "Specify the domain you want to expose"},
 			})},
-			{"#HTTP", sdk.All(sdk.ParameterSchema, sdk.Obj{
+			{http, sdk.All(sdk.ParameterSchema, sdk.Obj{
 				{"type", sdk.Raw(`{
 	[string]: int
 }`)},
@@ -79,7 +86,7 @@ func PureIngress() ([]byte, error) {
 		Outputs: sdk.Obj{
 			{"ingress", sdk.Obj{
 				{"resource", sdk.Obj{
-					{"apiVersion", sdk.Raw("#IngressAPIVersion")},
+					{"apiVersion", ingressAPIVersion},
 					{"kind", "Ingress"},
 					{"metadata", sdk.Obj{
 						{"name", ctx.Get("name")},
@@ -92,12 +99,12 @@ func PureIngress() ([]byte, error) {
 									{"paths", sdk.Arr{
 										sdk.Each(sdk.For("k, v", sdk.P("http")), sdk.Obj{
 											{"path", k},
-											{sdk.If(sdk.Not(sdk.Raw("#Legacy"))), sdk.Obj{
+											{sdk.If(sdk.Not(legacy)), sdk.Obj{
 												{"pathType", "ImplementationSpecific"},
 											}},
-											{"backend", sdk.All(sdk.Raw("#Backend"), sdk.Obj{
-												{"#service", ctx.Get("name")},
-												{"#port", v},
+											{"backend", sdk.All(backend, sdk.Obj{
+												{service, ctx.Get("name")},
+												{port, v},
 											})},
 										}),
 									}},

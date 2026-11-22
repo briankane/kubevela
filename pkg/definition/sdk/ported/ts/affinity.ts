@@ -1,17 +1,27 @@
 // affinity, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, listType, local, ne, not, optional, or, paramRefs, patchStrategy, rawParam, stringType, t } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, def, Doc, each, eq, For, If, Let, listType, local, ne, not, optional, or, paramRefs, patchStrategy, rawParam, stringType, t } from "../../ts/typed";
 import { defineTrait } from "../../ts/roles";
 
 const p = paramRefs();
 const ctx = context();
+const affinityRules = def("AffinityRules");
+const labelSelector = def("LabelSelector");
+const nodeSelectorReq = def("NodeSelectorReq");
+const nodeSelectorTerm = def("NodeSelectorTerm");
+const podAffinity = def("PodAffinity");
+const podAffinityRules = def("PodAffinityRules");
+const podAffinityTerm = def("PodAffinityTerm");
+const skipScheduling = def("SkipScheduling");
+const rules = def("rules");
 const k = local("k");
 const podSpec = local("podSpec");
+const type = local("type");
 
 console.log(defineTrait({
 	name: "affinity",
 	imports: ["list", "strings"],
 	helpers: {
-		"#LabelSelector": {
+		[labelSelector]: {
 			[optional("matchLabels")]: cue(String.raw`{
 	[string]: string
 }`),
@@ -21,47 +31,47 @@ console.log(defineTrait({
 	values?: [...string]
 }]`),
 		},
-		"#PodAffinityTerm": {
-			[optional("labelSelector")]: cue("#LabelSelector"),
+		[podAffinityTerm]: {
+			[optional("labelSelector")]: labelSelector,
 			[optional("namespace")]: stringType,
 			[optional("namespaces")]: listType(stringType),
 			topologyKey: stringType,
-			[optional("namespaceSelector")]: cue("#LabelSelector"),
+			[optional("namespaceSelector")]: labelSelector,
 		},
 		// Pod affinity or anti-affinity rules, as the trait takes them.
-		"#PodAffinityRules": {
+		[podAffinityRules]: {
 			[optional("required")]: cue("[...#PodAffinityTerm]"),
 			[optional("preferred")]: cue(String.raw`[...{
 	weight:          int & >=1 & <=100
 	podAffinityTerm: #PodAffinityTerm
 }]`),
 		},
-		"#NodeSelectorReq": {
+		[nodeSelectorReq]: {
 			key: stringType,
 			operator: cue("*\"In\" | \"NotIn\" | \"Exists\" | \"DoesNotExist\" | \"Gt\" | \"Lt\""),
 			[optional("values")]: listType(stringType),
 		},
-		"#NodeSelectorTerm": {
+		[nodeSelectorTerm]: {
 			[optional("matchExpressions")]: cue("[...#NodeSelectorReq]"),
 			[optional("matchFields")]: cue("[...#NodeSelectorReq]"),
 		},
 		// Named type so SDK gen-api emits AffinityRules, not Affinity (which would clash with the Affinity() constructor).
-		"#AffinityRules": {
+		[affinityRules]: {
 			[optional("nodeAffinity")]: cue("{...}"),
 			[optional("podAffinity")]: cue("{...}"),
 			[optional("podAntiAffinity")]: cue("{...}"),
 		},
 		// Namespace helpers are k8s-objects named *-ns / *-namespace (addon
 		// convention). A webservice named backend-ns is not skipped. raw is skipped.
-		"#SkipScheduling": {
+		[skipScheduling]: {
 			name: stringType,
 			type: stringType,
-			skip: or(eq(cue("type"), "raw"), and(eq(cue("type"), "k8s-objects"), or(cue("strings.HasSuffix(name, \"-ns\")"), cue("strings.HasSuffix(name, \"-namespace\")")))),
+			skip: or(eq(type, "raw"), and(eq(type, "k8s-objects"), or(cue("strings.HasSuffix(name, \"-ns\")"), cue("strings.HasSuffix(name, \"-namespace\")")))),
 		},
 		// The pod affinity rules in Kubernetes' spelling.
-		"#PodAffinity": {
-			"#rules": cue("#PodAffinityRules"),
-			[If(cue("#rules.required").isSet())]: {
+		[podAffinity]: {
+			[rules]: podAffinityRules,
+			[If(rules.required.isSet())]: {
 				requiredDuringSchedulingIgnoredDuringExecution: cue(String.raw`[for k in #rules.required {
 	for f in ["labelSelector", "namespace", "namespaces"] if k[f] != _|_ {(f): k[f]}
 	topologyKey: k.topologyKey
@@ -70,9 +80,9 @@ console.log(defineTrait({
 	}
 }]`),
 			},
-			[If(cue("#rules.preferred").isSet())]: {
+			[If(rules.preferred.isSet())]: {
 				preferredDuringSchedulingIgnoredDuringExecution: [
-					each(For("k", cue("#rules.preferred")), {
+					each(For("k", rules.preferred), {
 						weight: k.weight,
 						podAffinityTerm: k.podAffinityTerm,
 					}),

@@ -24,6 +24,10 @@ import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 func Addon() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
+	ownedAppStatus := sdk.Definition("OwnedAppStatus")
+	placement := sdk.Definition("Placement")
+	registry := sdk.Local("Registry")
+	render := sdk.Hidden("render")
 	phase := sdk.Local("phase")
 	st := sdk.Local("st")
 	return sdk.ComponentDefinition{
@@ -32,7 +36,7 @@ func Addon() ([]byte, error) {
 		Helpers: sdk.Obj{
 			// #OwnedAppStatus reports the owned Application's health: Ready:<healthy>/<total>
 			// of its components, the shape webservice reports, naming the first failing one.
-			{"#OwnedAppStatus", sdk.All(sdk.StatusSchema, sdk.Obj{
+			{ownedAppStatus, sdk.All(sdk.StatusSchema, sdk.Obj{
 				{sdk.Let("st"), ctx.Get("output").Get("status")},
 				{sdk.Let("phase"), sdk.OrElse(st.Get("status"), "")},
 				{sdk.Let("services"), sdk.OrElse(st.Get("services"), sdk.Arr{})},
@@ -51,7 +55,7 @@ func Addon() ([]byte, error) {
 	phase,
 ][0]`)},
 			})},
-			{"#Placement", sdk.Obj{
+			{placement, sdk.Obj{
 				{sdk.Optional("clusters"), sdk.ListType(sdk.StringType)},
 				{sdk.Optional("clusterLabelSelector"), sdk.Raw(`{
 	[string]: string
@@ -68,12 +72,12 @@ func Addon() ([]byte, error) {
 				{"workload", sdk.Obj{
 					{"type", "autodetects.core.oam.dev"},
 				}},
-				{"status", sdk.Raw("#OwnedAppStatus")},
+				{"status", ownedAppStatus},
 			})},
 		},
-		With: []any{sdk.Raw("Registry")},
+		With: []any{registry},
 		More: sdk.Obj{
-			{"_render", sdk.All(sdk.Raw("addon.#Render"), sdk.Obj{
+			{render, sdk.All(sdk.Raw("addon.#Render"), sdk.Obj{
 				{"$params", sdk.Obj{
 					{"addon", sdk.P("addon")},
 					{"version", sdk.P("version")},
@@ -99,7 +103,7 @@ func Addon() ([]byte, error) {
 			{"placement", sdk.CueType("#Placement").Describe("Where the addon installs, in the same form as a type: module\ncomponent's placement. Its imported modules follow it, keeping their\nhub objects on the hub. Set clusters or clusterLabelSelector. Refused\nfor an addon that defines its own topology policy or workflow.").Optional()},
 		}),
 		Workload: sdk.Obj{
-			{"resource", sdk.Raw("_render.$returns.application")},
+			{"resource", render.Get("$returns").Get("application")},
 		},
 	}.Publish()
 }

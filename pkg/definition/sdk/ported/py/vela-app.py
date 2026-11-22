@@ -1,23 +1,37 @@
 """vela-app, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
 from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, bool_type, call, context, cue, decl,
-                                     each, eq, list_type, local, ne, not_, optional, or_, param_refs, raw_param,
-                                     source_schema, string_type)
+                                     def_, each, eq, hidden, list_type, local, ne, not_, optional, or_, param_refs,
+                                     raw_param, source_schema, string_type)
 from vela_definitions.roles import define_source
 from vela_definitions.kinds import application
 from vela_definitions.source import KubeGet, KubeGetParams
 
 p = param_refs()
 ctx = context()
+application_ = def_("Application")
+applicationKind = def_("ApplicationKind")
+clusterOf = def_("ClusterOf")
+name = def_("name")
+namespace = def_("namespace")
+service = def_("service")
+liveStatus = local("LiveStatus")
+app = hidden("app")
+clusters = hidden("clusters")
+names = hidden("names")
+ns = hidden("ns")
+placed = hidden("placed")
+services = hidden("services")
+status = hidden("status")
 s = local("s")
 
 print(define_source(
 	"vela-app",
 	imports=["vela/kube"],
 	helpers={
-		"#ApplicationKind": application({}),
+		applicationKind: application({}),
 		# An Application by name and namespace, as kube.#Get takes it.
-		"#Application": cue(r'''{
+		application_: cue(r'''{
 	#ApplicationKind
 	#name:      string
 	#namespace: string
@@ -27,8 +41,8 @@ print(define_source(
 	}
 }'''),
 		# The cluster an Application's service entry is placed in, the hub reporting none.
-		"#ClusterOf": {
-			"#service": cue("_"),
+		clusterOf: {
+			service: cue("_"),
 			"out": cue("[if (*#service.cluster | \"\") != \"\" {*#service.cluster | \"\"}, \"local\"][0]"),
 		},
 		# A source reporting live status: kept for a minute, and never served stale.
@@ -39,7 +53,7 @@ print(define_source(
 			},
 		}),
 	},
-	with_=[cue("LiveStatus")],
+	with_=[liveStatus],
 	description="The status of another KubeVela Application - phase, overall health, workflow state, and per-component status broken down by the cluster each is placed in. Status only; never its spec.",
 	schema={
 		"name": string_type,
@@ -73,17 +87,17 @@ print(define_source(
 		"namespace": string().describe("Namespace it lives in. Defaults to the consuming Application's own.").optional(),
 	}),
 	run={
-		"_ns": cue("*params.namespace.value | context.namespace"),
-		"_app": call(KubeGet, KubeGetParams(
-			resource=all_of(cue("#Application"), {
-				"#name": p.name,
-				"#namespace": cue("_ns"),
+		ns: cue("*params.namespace.value | context.namespace"),
+		app: call(KubeGet, KubeGetParams(
+			resource=all_of(application_, {
+				name: p.name,
+				namespace: ns,
 			}),
 		)),
-		"_status": cue("*_app.$returns.status | {}"),
-		"_services": cue("*_status.services | []"),
-		"_placed": [
-			each(For("s", cue("_services")), {
+		status: cue("*_app.$returns.status | {}"),
+		services: cue("*_status.services | []"),
+		placed: [
+			each(For("s", services), {
 				"name": s.name,
 				"cluster": cue("(#ClusterOf \u0026 {#service: s}).out"),
 				"healthy": s.healthy,
@@ -91,17 +105,17 @@ print(define_source(
 				"namespace": cue("*s.namespace | \"\""),
 			}),
 		],
-		"_names": cue("[for n in {for p in _placed {\"\\(p.name)\": p.name}} {n}]"),
-		"_clusters": cue("[for c in {for p in _placed {\"\\(p.cluster)\": p.cluster}} {c}]"),
+		names: cue("[for n in {for p in _placed {\"\\(p.name)\": p.name}} {n}]"),
+		clusters: cue("[for c in {for p in _placed {\"\\(p.cluster)\": p.cluster}} {c}]"),
 		"output": {
 			"name": p.name,
-			"namespace": cue("_ns"),
+			"namespace": ns,
 			"phase": cue("*_status.status | \"unknown\""),
 			"healthy": and_(cue("(len(_services) \u003e 0)"), eq(cue("len([for s in _services if !s.healthy {s}])"), 0)),
-			If(cue("_status.latestRevision").is_set()): {
-				"revision": cue("_status.latestRevision.name"),
+			If(status.latestRevision.is_set()): {
+				"revision": status.latestRevision.name,
 			},
-			If(cue("_status.workflow").is_set()): {
+			If(status.workflow.is_set()): {
 				"workflow": {
 					"mode": cue("*_status.workflow.mode | \"\""),
 					"phase": cue("*_status.workflow.status | \"unknown\""),
@@ -111,8 +125,8 @@ print(define_source(
 					"message": cue("*_status.workflow.message | \"\""),
 				},
 			},
-			"components": cue("_names"),
-			"clusters": cue("_clusters"),
+			"components": names,
+			"clusters": clusters,
 			"services": cue(r'''{
 	for n in _names {
 		"\(n)": {

@@ -24,11 +24,13 @@ import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 func Export2secret() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
+	exportCluster := sdk.Definition("ExportCluster")
+	data := sdk.Local("data")
 	return sdk.WorkflowStepDefinition{
 		Name:    "export2secret",
 		Imports: []string{"encoding/base64", "encoding/json", "vela/kube"},
 		Helpers: sdk.Obj{
-			{"#ExportCluster", sdk.All(sdk.ParameterSchema, sdk.Obj{
+			{exportCluster, sdk.All(sdk.ParameterSchema, sdk.Obj{
 				{"type", sdk.StringType},
 				{"default", ""},
 			})},
@@ -84,7 +86,7 @@ func Export2secret() ([]byte, error) {
 								{"namespace", sdk.P("namespace")},
 							}},
 						}},
-						{"stringData", sdk.Raw("data")},
+						{"stringData", data},
 					})),
 					Cluster: sdk.As[string](sdk.P("cluster")),
 				})},

@@ -3,6 +3,9 @@ package ported
 
 import io.kubevela.definitions.*
 
+private val securityProfile = def("SecurityProfile")
+private val podTrait = local("PodTrait")
+
 /** podsecuritycontext publishes podsecuritycontext. */
 fun podsecuritycontext(): String = defineTrait(
 	name = "podsecuritycontext",
@@ -18,13 +21,13 @@ fun podsecuritycontext(): String = defineTrait(
 				"jobs.batch",
 			)),
 		)),
-		"#SecurityProfile" to obj(
+		securityProfile to obj(
 			"type" to enumType("RuntimeDefault", "Unconfined", "Localhost"),
 			Doc(optional("localhostProfile")) to usage("localhostProfile is required when type is 'Localhost'"),
 			optional("localhostProfile") to stringType,
 		),
 	),
-	with = listOf(cue("PodTrait")),
+	with = listOf(podTrait),
 	description = "Adds security context to the pod spec in path 'spec.template.spec.securityContext'.",
 	params = decl(obj(
 		"appArmorProfile" to t.cue("#SecurityProfile").describe("Specify the AppArmor profile for the pod").optional(),

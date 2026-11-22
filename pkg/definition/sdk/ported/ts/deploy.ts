@@ -1,10 +1,11 @@
 // deploy, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, t, workflowStepSchema } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, local, ne, not, or, paramRefs, rawParam, t, workflowStepSchema } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
 import { builtin, multicluster } from "../../ts/providers";
 
 const p = paramRefs();
 const ctx = context();
+const deliveryStep = local("DeliveryStep");
 
 console.log(defineWorkflowStep({
 	name: "deploy",
@@ -16,7 +17,7 @@ console.log(defineWorkflowStep({
 			scope: "Application",
 		}),
 	},
-	with: [cue("DeliveryStep")],
+	with: [deliveryStep],
 	description: "A powerful and unified deploy step for components multi-cluster delivery with policies.",
 	params: decl({
 		"auto": t.bool().describe("If set to false, the workflow will suspend automatically before this step, default to be true.").default(true),

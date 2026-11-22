@@ -4,12 +4,15 @@ package ported
 import io.kubevela.definitions.*
 import io.kubevela.definitions.providers.*
 
+private val exportCluster = def("ExportCluster")
+private val data = local("data")
+
 /** export2secret publishes export2secret. */
 fun export2secret(): String = defineWorkflowStep(
 	name = "export2secret",
 	imports = listOf("encoding/base64", "encoding/json", "vela/kube"),
 	helpers = obj(
-		"#ExportCluster" to all(parameterSchema, obj(
+		exportCluster to all(parameterSchema, obj(
 			"type" to stringType,
 			"default" to "",
 		)),
@@ -65,7 +68,7 @@ fun export2secret(): String = defineWorkflowStep(
 							"namespace" to p("namespace"),
 						),
 					),
-					"stringData" to cue("data"),
+					"stringData" to data,
 				))),
 				cluster = p("cluster"),
 			)),

@@ -24,30 +24,37 @@ import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 func DeleteConfig() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
+	configName := sdk.Definition("ConfigName")
+	configNamespace := sdk.Definition("ConfigNamespace")
+	configParams := sdk.Definition("ConfigParams")
+	configRef := sdk.Definition("ConfigRef")
+	params := sdk.Definition("params")
+	configStep := sdk.Local("ConfigStep")
+	params_ := sdk.Local("params")
 	return sdk.WorkflowStepDefinition{
 		Name:    "delete-config",
 		Imports: []string{"vela/config"},
 		Helpers: sdk.Obj{
-			{"#ConfigName", sdk.All(sdk.ParameterSchema, sdk.Obj{
+			{configName, sdk.All(sdk.ParameterSchema, sdk.Obj{
 				{"type", sdk.StringType},
 				{"required", true},
 				{"description", "Specify the name of the config."},
 			})},
 			// A default read from the context is not concrete when the schema is
 			// published, so required keeps the parameter listed as required there.
-			{"#ConfigNamespace", sdk.All(sdk.ParameterSchema, sdk.Obj{
+			{configNamespace, sdk.All(sdk.ParameterSchema, sdk.Obj{
 				{"type", sdk.StringType},
 				{"default", ctx.Get("namespace")},
 				{"required", true},
 				{"description", "Specify the namespace of the config."},
 			})},
 			// The parameters naming one config.
-			{"#ConfigParams", sdk.All(sdk.ParamsSchema, sdk.Obj{
-				{"name", sdk.Raw("#ConfigName")},
-				{"namespace", sdk.Raw("#ConfigNamespace")},
+			{configParams, sdk.All(sdk.ParamsSchema, sdk.Obj{
+				{"name", configName},
+				{"namespace", configNamespace},
 			})},
 			// The $params naming one config, from a step's params.
-			{"#ConfigRef", sdk.Raw(`{
+			{configRef, sdk.Raw(`{
 	#params:   _
 	name:      #params.name.value
 	namespace: #params.namespace.value
@@ -57,13 +64,13 @@ func DeleteConfig() ([]byte, error) {
 				{"category", "Config Management"},
 			})},
 		},
-		With:        []any{sdk.Raw("ConfigStep")},
+		With:        []any{configStep},
 		Description: "Delete a config: the Config, and with it its Secret and outputs, or the legacy Secret and its outputs",
-		Params:      sdk.Raw("#ConfigParams"),
+		Params:      configParams,
 		Run: sdk.Obj{
 			{"deploy", sdk.All(sdk.Raw("config.#DeleteConfig"), sdk.Obj{
-				{"$params", sdk.All(sdk.Raw("#ConfigRef"), sdk.Obj{
-					{"#params", sdk.Raw("params")},
+				{"$params", sdk.All(configRef, sdk.Obj{
+					{params, params_},
 				})},
 			})},
 		},

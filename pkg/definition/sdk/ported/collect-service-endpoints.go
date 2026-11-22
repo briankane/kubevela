@@ -24,6 +24,10 @@ import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 func CollectServiceEndpoints() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
+	portStr := sdk.Hidden("portStr")
+	collect := sdk.Local("collect")
+	eps_port_filtered := sdk.Local("eps_port_filtered")
+	eps_port_name_filtered := sdk.Local("eps_port_name_filtered")
 	return sdk.WorkflowStepDefinition{
 		Name:        "collect-service-endpoints",
 		Imports:     []string{"strconv", "vela/builtin", "vela/query"},
@@ -55,19 +59,19 @@ func CollectServiceEndpoints() ([]byte, error) {
 			{"outputs", sdk.Obj{
 				{"eps_port_name_filtered", sdk.Raw("*[] | [...]")},
 				{sdk.If(sdk.Not(sdk.P("portName").IsSet())), sdk.Obj{
-					{"eps_port_name_filtered", sdk.Raw("collect.$returns.list")},
+					{"eps_port_name_filtered", collect.Get("$returns").Get("list")},
 				}},
 				{sdk.If(sdk.P("portName").IsSet()), sdk.Obj{
 					{"eps_port_name_filtered", sdk.Raw("[for ep in collect.$returns.list if params.portName.value == ep.endpoint.portName {ep}]")},
 				}},
 				{"eps_port_filtered", sdk.Raw("*[] | [...]")},
 				{sdk.If(sdk.Not(sdk.P("port").IsSet())), sdk.Obj{
-					{"eps_port_filtered", sdk.Raw("eps_port_name_filtered")},
+					{"eps_port_filtered", eps_port_name_filtered},
 				}},
 				{sdk.If(sdk.P("port").IsSet()), sdk.Obj{
 					{"eps_port_filtered", sdk.Raw("[for ep in eps_port_name_filtered if params.port.value == ep.endpoint.port {ep}]")},
 				}},
-				{"eps", sdk.Raw("eps_port_filtered")},
+				{"eps", eps_port_filtered},
 				{"endpoints", sdk.Raw("*[] | [...]")},
 				{sdk.If(sdk.P("outer").IsSet()), sdk.Obj{
 					{"tmps", sdk.Raw(`[for ep in eps {
@@ -82,7 +86,7 @@ func CollectServiceEndpoints() ([]byte, error) {
 					{"endpoints", sdk.Raw("[for ep in tmps if (!params.outer.value || ep.outer) {ep}]")},
 				}},
 				{sdk.If(sdk.Not(sdk.P("outer").IsSet())), sdk.Obj{
-					{"endpoints", sdk.Raw("eps_port_filtered")},
+					{"endpoints", eps_port_filtered},
 				}},
 			}},
 			{"wait", sdk.Call(sdk.BuiltinConditionalWait, sdk.BuiltinConditionalWaitParams{
@@ -91,7 +95,7 @@ func CollectServiceEndpoints() ([]byte, error) {
 			{"value", sdk.Obj{
 				{sdk.If(sdk.Raw("len(outputs.endpoints) > 0")), sdk.Obj{
 					{"endpoint", sdk.Raw("outputs.endpoints[0].endpoint")},
-					{"_portStr", sdk.Raw("strconv.FormatInt(endpoint.port, 10)")},
+					{portStr, sdk.Raw("strconv.FormatInt(endpoint.port, 10)")},
 					{"url", sdk.Raw("\"\\(params.protocal.value)://\\(endpoint.host):\\(_portStr)\"")},
 				}},
 			}},

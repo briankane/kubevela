@@ -24,6 +24,8 @@ import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 func VelaConfig() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
+	cfg := sdk.Hidden("cfg")
+	consumerNamespace := sdk.Hidden("consumerNamespace")
 	return sdk.SourceDefinition{
 		Name:        "vela-config",
 		Imports:     []string{"vela/velaconfig"},
@@ -61,8 +63,8 @@ func VelaConfig() ([]byte, error) {
 		Run: sdk.Obj{
 			// Which configs a source may read depends on the namespace of the Application it resolves
 			// for, so the resolved value is cached per namespace rather than shared across them.
-			{"_consumerNamespace", ctx.Get("appNamespace")},
-			{"_cfg", sdk.All(sdk.Raw("velaconfig.#Read"), sdk.Obj{
+			{consumerNamespace, ctx.Get("appNamespace")},
+			{cfg, sdk.All(sdk.Raw("velaconfig.#Read"), sdk.Obj{
 				{"$params", sdk.Obj{
 					{"name", sdk.P("name")},
 					{sdk.If(sdk.P("namespace").IsSet()), sdk.Obj{
@@ -71,10 +73,10 @@ func VelaConfig() ([]byte, error) {
 				}},
 			})},
 			{"output", sdk.Obj{
-				{"properties", sdk.Raw("_cfg.$returns.properties")},
-				{"template", sdk.Raw("_cfg.$returns.template")},
-				{"output", sdk.Raw("_cfg.$returns.output")},
-				{"outputs", sdk.Raw("_cfg.$returns.outputs")},
+				{"properties", cfg.Get("$returns").Get("properties")},
+				{"template", cfg.Get("$returns").Get("template")},
+				{"output", cfg.Get("$returns").Get("output")},
+				{"outputs", cfg.Get("$returns").Get("outputs")},
 			}},
 		},
 	}.Publish()

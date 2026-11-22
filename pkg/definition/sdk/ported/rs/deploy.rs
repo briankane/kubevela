@@ -4,6 +4,7 @@ use vela_definitions::providers::*;
 
 /// deploy publishes deploy.
 pub fn deploy() -> String {
+	let deliveryStep = local("DeliveryStep");
 	WorkflowStepDefinition {
 		name: "deploy",
 		imports: vec!["vela/builtin", "vela/multicluster"],
@@ -14,7 +15,7 @@ pub fn deploy() -> String {
 				"scope" => "Application",
 			}),
 		}.into_value()),
-		with: vec![cue("DeliveryStep").into_value()],
+		with: vec![deliveryStep.clone().into_value()],
 		description: "A powerful and unified deploy step for components multi-cluster delivery with policies.".into(),
 		params: decl(obj! {
 			"auto" => t::bool().describe("If set to false, the workflow will suspend automatically before this step, default to be true.").default(true),

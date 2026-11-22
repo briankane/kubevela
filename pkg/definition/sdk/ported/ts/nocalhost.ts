@@ -1,10 +1,11 @@
 // nocalhost, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, labelAppComponent, Let, local, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, def, Doc, each, eq, For, If, labelAppComponent, Let, local, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
 import { defineTrait } from "../../ts/roles";
 import { service } from "../../ts/kinds";
 
 const p = paramRefs();
 const ctx = context();
+const devImages = def("DevImages");
 const servicePort = local("servicePort");
 
 console.log(defineTrait({
@@ -12,7 +13,7 @@ console.log(defineTrait({
 	imports: ["encoding/json"],
 	helpers: {
 		// The dev image for each language nocalhost ships one for.
-		"#DevImages": {
+		[devImages]: {
 			go: "nocalhost-docker.pkg.coding.net/nocalhost/dev-images/golang:latest",
 			java: "nocalhost-docker.pkg.coding.net/nocalhost/dev-images/java:latest",
 			python: "nocalhost-docker.pkg.coding.net/nocalhost/dev-images/python:latest",

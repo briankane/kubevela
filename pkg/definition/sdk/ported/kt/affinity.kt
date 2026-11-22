@@ -3,15 +3,25 @@ package ported
 
 import io.kubevela.definitions.*
 
+private val affinityRules = def("AffinityRules")
+private val labelSelector = def("LabelSelector")
+private val nodeSelectorReq = def("NodeSelectorReq")
+private val nodeSelectorTerm = def("NodeSelectorTerm")
+private val podAffinity = def("PodAffinity")
+private val podAffinityRules = def("PodAffinityRules")
+private val podAffinityTerm = def("PodAffinityTerm")
+private val skipScheduling = def("SkipScheduling")
+private val rules = def("rules")
 private val k = local("k")
 private val podSpec = local("podSpec")
+private val type = local("type")
 
 /** affinity publishes affinity. */
 fun affinity(): String = defineTrait(
 	name = "affinity",
 	imports = listOf("list", "strings"),
 	helpers = obj(
-		"#LabelSelector" to obj(
+		labelSelector to obj(
 			optional("matchLabels") to cue("""{
 	[string]: string
 }"""),
@@ -21,47 +31,47 @@ fun affinity(): String = defineTrait(
 	values?: [...string]
 }]"""),
 		),
-		"#PodAffinityTerm" to obj(
-			optional("labelSelector") to cue("#LabelSelector"),
+		podAffinityTerm to obj(
+			optional("labelSelector") to labelSelector,
 			optional("namespace") to stringType,
 			optional("namespaces") to listType(stringType),
 			"topologyKey" to stringType,
-			optional("namespaceSelector") to cue("#LabelSelector"),
+			optional("namespaceSelector") to labelSelector,
 		),
 		// Pod affinity or anti-affinity rules, as the trait takes them.
-		"#PodAffinityRules" to obj(
+		podAffinityRules to obj(
 			optional("required") to cue("[...#PodAffinityTerm]"),
 			optional("preferred") to cue("""[...{
 	weight:          int & >=1 & <=100
 	podAffinityTerm: #PodAffinityTerm
 }]"""),
 		),
-		"#NodeSelectorReq" to obj(
+		nodeSelectorReq to obj(
 			"key" to stringType,
 			"operator" to cue("*\"In\" | \"NotIn\" | \"Exists\" | \"DoesNotExist\" | \"Gt\" | \"Lt\""),
 			optional("values") to listType(stringType),
 		),
-		"#NodeSelectorTerm" to obj(
+		nodeSelectorTerm to obj(
 			optional("matchExpressions") to cue("[...#NodeSelectorReq]"),
 			optional("matchFields") to cue("[...#NodeSelectorReq]"),
 		),
 		// Named type so SDK gen-api emits AffinityRules, not Affinity (which would clash with the Affinity() constructor).
-		"#AffinityRules" to obj(
+		affinityRules to obj(
 			optional("nodeAffinity") to cue("{...}"),
 			optional("podAffinity") to cue("{...}"),
 			optional("podAntiAffinity") to cue("{...}"),
 		),
 		// Namespace helpers are k8s-objects named *-ns / *-namespace (addon
 		// convention). A webservice named backend-ns is not skipped. raw is skipped.
-		"#SkipScheduling" to obj(
+		skipScheduling to obj(
 			"name" to stringType,
 			"type" to stringType,
-			"skip" to or(eq(cue("type"), "raw"), and(eq(cue("type"), "k8s-objects"), or(cue("strings.HasSuffix(name, \"-ns\")"), cue("strings.HasSuffix(name, \"-namespace\")")))),
+			"skip" to or(eq(type, "raw"), and(eq(type, "k8s-objects"), or(cue("strings.HasSuffix(name, \"-ns\")"), cue("strings.HasSuffix(name, \"-namespace\")")))),
 		),
 		// The pod affinity rules in Kubernetes' spelling.
-		"#PodAffinity" to obj(
-			"#rules" to cue("#PodAffinityRules"),
-			If(cue("#rules.required").isSet()) to obj(
+		podAffinity to obj(
+			rules to podAffinityRules,
+			If(rules["required"].isSet()) to obj(
 				"requiredDuringSchedulingIgnoredDuringExecution" to cue("""[for k in #rules.required {
 	for f in ["labelSelector", "namespace", "namespaces"] if k[f] != _|_ {(f): k[f]}
 	topologyKey: k.topologyKey
@@ -70,9 +80,9 @@ fun affinity(): String = defineTrait(
 	}
 }]"""),
 			),
-			If(cue("#rules.preferred").isSet()) to obj(
+			If(rules["preferred"].isSet()) to obj(
 				"preferredDuringSchedulingIgnoredDuringExecution" to arr(
-					each(For("k", cue("#rules.preferred")), obj(
+					each(For("k", rules["preferred"]), obj(
 						"weight" to k["weight"],
 						"podAffinityTerm" to k["podAffinityTerm"],
 					)),

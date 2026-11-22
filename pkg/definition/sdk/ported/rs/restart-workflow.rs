@@ -4,12 +4,17 @@ use vela_definitions::providers::*;
 
 /// restart_workflow publishes restart-workflow.
 pub fn restart_workflow() -> String {
+	let succeeded = def("Succeeded");
+	let job_ = def("job");
+	let paramCount = hidden("paramCount");
+	let script = hidden("script");
+	let job__ = local("job");
 	WorkflowStepDefinition {
 		name: "restart-workflow",
 		imports: vec!["vela/builtin", "vela/kube"],
 		helpers: Some(obj! {
 			// #Succeeded waits until the Job applied as job has a succeeded pod.
-			"#Succeeded" => cue(r#"{
+			succeeded => cue(r#"{
 	#job: _
 	builtin.#ConditionalWait & {
 		if #job.$returns.value.status != _|_ if #job.$returns.value.status.succeeded != _|_ {
@@ -27,25 +32,25 @@ pub fn restart_workflow() -> String {
 			"every" => t::cue("string & =~\"^[0-9]+(s|m|h|d)$\"").describe("Schedule recurring restarts every specified duration (e.g., \"5m\", \"1h\", \"24h\")").optional(),
 		}).into(),
 		run: obj! {
-			"_paramCount" => cue("len([for k in [\"at\", \"after\", \"every\"] if params[k].value != _|_ {1}])"),
-			If(ne(cue("_paramCount"), 1)) => obj! {
+			paramCount => cue("len([for k in [\"at\", \"after\", \"every\"] if params[k].value != _|_ {1}])"),
+			If(ne(paramCount.clone(), 1)) => obj! {
 				"validateParams" => call(BUILTIN_FAIL, BuiltinFailParams {
 					message: cue("\"Exactly one of 'at', 'after', or 'every' parameters must be specified (found \\(_paramCount))\"").into(),
 					..Default::default()
 				}),
 			},
 			// The annotation value the script sets, in VALUE.
-			"_script" => string_type(),
+			script => string_type(),
 			If(p("at").is_set()) => obj! {
 				// A fixed timestamp, as given.
-				"_script" => cue(r#""""
+				script => cue(r#""""
 				VALUE="\(params.at.value)"
 				kubectl annotate application \(context.name) -n \(context.namespace) app.oam.dev/restart-workflow="$VALUE" --overwrite
 				""""#),
 			},
 			If(p("after").is_set()) => obj! {
 				// A duration from now, as a timestamp.
-				"_script" => cue(r#""""
+				script => cue(r#""""
 				DURATION="\(params.after.value)"
 
 				# Convert duration to seconds
@@ -71,7 +76,7 @@ pub fn restart_workflow() -> String {
 			},
 			If(p("every").is_set()) => obj! {
 				// A recurring interval, passed as the duration.
-				"_script" => cue(r#""""
+				script => cue(r#""""
 				VALUE="\(params.every.value)"
 				kubectl annotate application \(context.name) -n \(context.namespace) app.oam.dev/restart-workflow="$VALUE" --overwrite
 				""""#),
@@ -95,7 +100,7 @@ pub fn restart_workflow() -> String {
 											"-c",
 										],
 										"args" => arr![
-											cue("_script"),
+											script.clone(),
 										],
 									},
 								],
@@ -107,8 +112,8 @@ pub fn restart_workflow() -> String {
 				})),
 				..Default::default()
 			}),
-			"wait" => all!(cue("#Succeeded"), obj! {
-				"#job" => cue("job"),
+			"wait" => all!(succeeded.clone(), obj! {
+				job_ => job__.clone(),
 			}),
 		}.into(),
 		..Default::default()

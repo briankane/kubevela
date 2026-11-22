@@ -4,9 +4,11 @@ package ported
 import io.kubevela.definitions.*
 import io.kubevela.definitions.providers.*
 
+private val git = def("Git")
 private val build = local("build")
 private val creds = local("creds")
 private val pod_ = local("pod")
+private val read = local("read")
 
 /** buildPushImage publishes build-push-image. */
 fun buildPushImage(): String = defineWorkflowStep(
@@ -14,7 +16,7 @@ fun buildPushImage(): String = defineWorkflowStep(
 	imports = listOf("strings", "vela/builtin", "vela/kube", "vela/util"),
 	helpers = obj(
 		// #Git is a build context in a branch of a git repository.
-		"#Git" to obj(
+		git to obj(
 			"git" to stringType,
 			"branch" to stringType.default("master"),
 		),
@@ -147,9 +149,9 @@ fun buildPushImage(): String = defineWorkflowStep(
 			))),
 		)),
 		"wait" to all(cue("builtin.#ConditionalWait"), obj(
-			If(cue("read.\$returns.value.status").isSet()) to obj(
+			If(read["\$returns"]["value"]["status"].isSet()) to obj(
 				"\$params" to obj(
-					"continue" to eq(cue("read.\$returns.value.status.phase"), "Succeeded"),
+					"continue" to eq(read["\$returns"]["value"]["status"]["phase"], "Succeeded"),
 				),
 			),
 		)),

@@ -1,19 +1,22 @@
 """export2secret, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
-from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, each, eq,
-                                     ne, not_, or_, param_refs, parameter_schema, raw_param, string_type)
+from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, def_,
+                                     each, eq, local, ne, not_, or_, param_refs, parameter_schema, raw_param,
+                                     string_type)
 from vela_definitions.roles import define_workflow_step
 from vela_definitions.kinds import secret
 from vela_definitions.providers import KubeApply, KubeApplyParams
 
 p = param_refs()
 ctx = context()
+exportCluster = def_("ExportCluster")
+data = local("data")
 
 print(define_workflow_step(
 	"export2secret",
 	imports=["encoding/base64", "encoding/json", "vela/kube"],
 	helpers={
-		"#ExportCluster": all_of(parameter_schema, {
+		exportCluster: all_of(parameter_schema, {
 			"type": string_type,
 			"default": "",
 		}),
@@ -69,7 +72,7 @@ print(define_workflow_step(
 							"namespace": p.namespace,
 						},
 					},
-					"stringData": cue("data"),
+					"stringData": data,
 				}),
 				cluster=p.cluster,
 			)),

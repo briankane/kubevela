@@ -1,21 +1,25 @@
 """request, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
-from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, each, eq,
-                                     ne, not_, or_, param_refs, parameter_schema, raw_param, string_type)
+from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, def_,
+                                     each, eq, local, ne, not_, or_, param_refs, parameter_schema, raw_param,
+                                     string_type)
 from vela_definitions.roles import define_workflow_step
 from vela_definitions.providers import HttpHTTPDo, HttpHTTPDoParams
 
 p = param_refs()
 ctx = context()
+duration = def_("Duration")
+requestTimeout = def_("RequestTimeout")
+req = local("req")
 
 print(define_workflow_step(
 	"request",
 	imports=["encoding/json", "vela/http", "vela/op"],
 	helpers={
 		# #Duration is a Go duration string, which the http provider bounds when the step runs.
-		"#Duration": all_of(string_type, cue("=~\"^(([0-9]+(\\\\.[0-9]*)?|\\\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+$\"")),
-		"#RequestTimeout": all_of(parameter_schema, {
-			"type": cue("#Duration"),
+		duration: all_of(string_type, cue("=~\"^(([0-9]+(\\\\.[0-9]*)?|\\\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+$\"")),
+		requestTimeout: all_of(parameter_schema, {
+			"type": duration,
 			"description": "The timeout of this request (Go duration string, e.g. \"30s\", \"2m\", \"500ms\"). Defaults to 3s when omitted; must be greater than 0 and at most the controller's maximum, 60s by default. Invalid values fail when the step runs.",
 		}),
 	},
@@ -60,7 +64,7 @@ print(define_workflow_step(
 }'''),
 		)),
 		"wait": all_of(cue("op.#ConditionalWait"), {
-			"continue": cue("req.$returns").is_set(),
+			"continue": req["$returns"].is_set(),
 			"message": cue("\"Waiting for response from \\(params.url.value)\""),
 		}),
 		"fail": all_of(cue("op.#Steps"), {
@@ -70,8 +74,8 @@ print(define_workflow_step(
 				}),
 			},
 		}),
-		If(cue("req.$returns").is_set()): {
-			"responseBody": cue("req.$returns.body"),
+		If(req["$returns"].is_set()): {
+			"responseBody": req["$returns"].body,
 			If(cue("json.Valid(req.$returns.body)")): {
 				"response": cue("json.Unmarshal(req.$returns.body)"),
 			},

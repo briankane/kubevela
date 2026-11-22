@@ -1,19 +1,22 @@
 """deploy-cloud-resource, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
-from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, each, eq,
-                                     ne, not_, or_, param_refs, params_schema, raw_param, string_type,
+from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, def_,
+                                     each, eq, local, ne, not_, or_, param_refs, params_schema, raw_param, string_type,
                                      workflow_step_schema)
 from vela_definitions.roles import define_workflow_step
 
 p = param_refs()
 ctx = context()
+envBindingParams = def_("EnvBindingParams")
+thisApp = def_("ThisApp")
+cloudResourceStep = local("CloudResourceStep")
 
 print(define_workflow_step(
 	"deploy-cloud-resource",
 	imports=["vela/op"],
 	helpers={
 		# The env-binding policy and env a cloud resource is delivered through.
-		"#EnvBindingParams": all_of(params_schema, {
+		envBindingParams: all_of(params_schema, {
 			"policy": {
 				"type": string_type,
 				"default": "",
@@ -26,7 +29,7 @@ print(define_workflow_step(
 			},
 		}),
 		# The Application the step runs in.
-		"#ThisApp": cue(r'''{
+		thisApp: cue(r'''{
 	namespace: context.namespace
 	name:      context.name
 	...
@@ -34,15 +37,15 @@ print(define_workflow_step(
 		Let("CloudResourceStep"): all_of(workflow_step_schema, {
 			"category": "Application Delivery",
 			"scope": "Application",
-			"params": cue("#EnvBindingParams"),
+			"params": envBindingParams,
 		}),
 	},
-	with_=[cue("CloudResourceStep")],
+	with_=[cloudResourceStep],
 	description="Deploy cloud resource and deliver secret to multi clusters.",
 	# Declared here so run can read it: a reference resolves lexically.
-	params=cue("#EnvBindingParams"),
+	params=envBindingParams,
 	run={
-		"app": all_of(cue("op.#DeployCloudResource"), cue("#ThisApp"), {
+		"app": all_of(cue("op.#DeployCloudResource"), thisApp, {
 			"env": p.env,
 			"policy": p.policy,
 		}),

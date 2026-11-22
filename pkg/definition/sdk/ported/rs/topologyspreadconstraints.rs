@@ -3,6 +3,8 @@ use vela_definitions::*;
 
 /// topologyspreadconstraints publishes topologyspreadconstraints.
 pub fn topologyspreadconstraints() -> String {
+	let labelSelector = def("LabelSelector");
+	let podTrait = local("PodTrait");
 	TraitDefinition {
 		name: "topologyspreadconstraints",
 		helpers: Some(obj! {
@@ -17,7 +19,7 @@ pub fn topologyspreadconstraints() -> String {
 					"jobs.batch",
 				]),
 			}),
-			"#LabelSelector" => obj! {
+			labelSelector => obj! {
 				optional("matchLabels") => cue(r#"{
 	[string]: string
 }"#),
@@ -28,7 +30,7 @@ pub fn topologyspreadconstraints() -> String {
 }]"#),
 			},
 		}.into_value()),
-		with: vec![cue("PodTrait").into_value()],
+		with: vec![podTrait.clone().into_value()],
 		description: "Add topology spread constraints hooks for every container of K8s pod for your workload which follows the pod spec in path 'spec.template'.".into(),
 		params: decl(obj! {
 			"constraints" => t::cue(r#"[...{

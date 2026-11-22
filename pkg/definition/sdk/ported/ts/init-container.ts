@@ -1,10 +1,15 @@
 // init-container, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, listType, local, ne, not, optional, or, paramRefs, patchKey, rawParam, stringType, t, traitSchema, usage } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, def, Doc, each, eq, For, If, Let, listType, local, ne, not, optional, or, paramRefs, patchKey, rawParam, stringType, t, traitSchema, usage } from "../../ts/typed";
 import { defineTrait } from "../../ts/roles";
 
 const p = paramRefs();
 const ctx = context();
-const PodTrait = local("PodTrait");
+const configMapKeyRef = def("ConfigMapKeyRef");
+const secretKeyRef = def("SecretKeyRef");
+const container = def("container");
+const kind = def("kind");
+const addsContainer = local("AddsContainer");
+const podTrait = local("PodTrait");
 const mount = local("mount");
 
 console.log(defineTrait({
@@ -22,13 +27,13 @@ console.log(defineTrait({
 				"jobs.batch",
 			]),
 		}),
-		"#SecretKeyRef": {
+		[secretKeyRef]: {
 			[Doc("name")]: usage("The name of the secret in the pod's namespace to select from"),
 			name: stringType,
 			[Doc("key")]: usage("The key of the secret to select from. Must be a valid secret key"),
 			key: stringType,
 		},
-		"#ConfigMapKeyRef": {
+		[configMapKeyRef]: {
 			[Doc("name")]: usage("The name of the config map in the pod's namespace to select from"),
 			name: stringType,
 			[Doc("key")]: usage("The key of the config map to select from. Must be a valid secret key"),
@@ -43,14 +48,14 @@ console.log(defineTrait({
 			[Doc(optional("valueFrom"))]: usage("Specifies a source the value of this var should come from"),
 			[optional("valueFrom")]: {
 				[Doc(optional("secretKeyRef"))]: usage("Selects a key of a secret in the pod's namespace"),
-				[optional("secretKeyRef")]: cue("#SecretKeyRef"),
+				[optional("secretKeyRef")]: secretKeyRef,
 				[Doc(optional("configMapKeyRef"))]: usage("Selects a key of a config map in the pod's namespace"),
-				[optional("configMapKeyRef")]: cue("#ConfigMapKeyRef"),
+				[optional("configMapKeyRef")]: configMapKeyRef,
 			},
 		},
 		// A trait adding a container of its own to the pod, called a #kind container.
-		[Let("AddsContainer")]: all(PodTrait, {
-			"#kind": stringType,
+		[Let("AddsContainer")]: all(podTrait, {
+			[kind]: stringType,
 			params: {
 				name: {
 					type: stringType,
@@ -73,7 +78,7 @@ console.log(defineTrait({
 				},
 			},
 			// #container is the fields of the added container the parameters above set.
-			"#container": {
+			[container]: {
 				name: p.name,
 				image: p.image,
 				[If(p.cmd.isSet())]: {
@@ -88,13 +93,13 @@ console.log(defineTrait({
 			},
 		}),
 	},
-	with: [cue("AddsContainer")],
+	with: [addsContainer],
 	more: {
-		"#kind": "init",
+		[kind]: "init",
 		// The patcher matches entries on a concrete name and does not resolve
 		// defaults, so mountName is interpolated wherever it is a patch key.
 		[Let("mount")]: cue("\"\\(params.mountName.value)\""),
-		"#container": {
+		[container]: {
 			imagePullPolicy: p.imagePullPolicy,
 			[Doc("volumeMounts")]: patchKey("name"),
 			volumeMounts: cue("list.Concat([[{name: mount, mountPath: params.initMountPath.value}], params.extraVolumeMounts.value])"),
@@ -141,7 +146,7 @@ console.log(defineTrait({
 					],
 					[Doc("initContainers")]: patchKey("name"),
 					initContainers: [
-						cue("#container"),
+						container,
 					],
 					[Doc("volumes")]: patchKey("name"),
 					volumes: [

@@ -3,6 +3,22 @@ use vela_definitions::*;
 
 /// daemon publishes daemon.
 pub fn daemon() -> String {
+	let daemonVolumeMounts = def("DaemonVolumeMounts");
+	let env = def("Env");
+	let httpGet = def("HTTPGet");
+	let hostAliases = def("HostAliases");
+	let items = def("Items");
+	let legacyVolumes = def("LegacyVolumes");
+	let podParams = def("PodParams");
+	let probeBase = def("ProbeBase");
+	let serviceParams = def("ServiceParams");
+	let serviceProbe = def("ServiceProbe");
+	let expose = def("expose");
+	let kind = def("kind");
+	let pod = hidden("Pod");
+	let service = hidden("Service");
+	let exposed = hidden("exposed");
+	let pod_ = hidden("pod");
 	let current = local("current");
 	let desired = local("desired");
 	let legacy = local("legacy");
@@ -19,8 +35,8 @@ pub fn daemon() -> String {
 		imports: vec!["strconv", "vela/k8s"],
 		helpers: Some(obj! {
 			// _Pod is a workload whose resource carries _pod, the pod template.
-			"_Pod" => all!(component_schema(), obj! {
-				"params" => cue("#PodParams"),
+			pod => all!(component_schema(), obj! {
+				"params" => podParams.clone(),
 				Let("vm") => p("volumeMounts"),
 				Let("mounts") => arr![
 					each(Clause("for kind in [\"pvc\", \"configMap\", \"secret\", \"emptyDir\", \"hostPath\"] if vm != _|_ if vm[kind] != _|_ for v in vm[kind]"), obj! {
@@ -82,7 +98,7 @@ pub fn daemon() -> String {
 	for i, vi in volumesList if len([for j, vj in volumesList if j < i && vj.name == vi.name {vj}]) == 0 {vi},
 ]"#),
 				Let("legacy") => and(p("volumes").is_set(), not(p("volumeMounts").is_set())),
-				"_pod" => obj! {
+				pod_ => obj! {
 					"metadata" => obj! {
 						"labels" => cue(r#"{
 	if params.labels.value != _|_ {
@@ -198,25 +214,25 @@ pub fn daemon() -> String {
 			}),
 			// _Service is a long-running apps/v1 workload of kind #kind, its exposed ports
 			// published as the Service #expose.
-			"_Service" => all!(cue("_Pod"), obj! {
-				"#kind" => string_type(),
-				"#expose" => string_type(),
-				"params" => cue("#ServiceParams"),
+			service => all!(pod.clone(), obj! {
+				kind => string_type(),
+				expose => string_type(),
+				"params" => serviceParams.clone(),
 				"workload" => obj! {
 					"resource" => obj! {
 						"apiVersion" => "apps/v1",
-						"kind" => cue("#kind"),
+						"kind" => kind.clone(),
 						"spec" => obj! {
 							"selector" => obj! {
 								"matchLabels" => obj! {
 									LABEL_APP_COMPONENT => ctx().get("name"),
 								},
 							},
-							"template" => cue("_pod"),
+							"template" => pod_.clone(),
 						},
 					},
 				},
-				"_pod" => obj! {
+				pod_ => obj! {
 					"metadata" => obj! {
 						"labels" => obj! {
 							If(p("addRevisionLabel")) => obj! {
@@ -242,7 +258,7 @@ pub fn daemon() -> String {
 						},
 					},
 				},
-				"_exposed" => cue("[...]"),
+				exposed => cue("[...]"),
 				"outputs" => cue(r#"{
 	(#expose): {
 		when: len(_exposed) != 0
@@ -259,7 +275,7 @@ pub fn daemon() -> String {
 	}
 }"#),
 			}),
-			"#ProbeBase" => obj! {
+			probeBase => obj! {
 				Doc(optional("exec")) => usage("Instructions for assessing container health by executing a command. Either this attribute or the httpGet attribute or the tcpSocket attribute MUST be specified. This attribute is mutually exclusive with both the httpGet attribute and the tcpSocket attribute."),
 				optional("exec") => obj! {
 					Doc("command") => usage("A command to be executed inside the container to assess its health. Each space delimited token of the command is a separate array element. Commands exiting 0 are considered to be successful probes, whilst all other exit codes are considered failures."),
@@ -281,7 +297,7 @@ pub fn daemon() -> String {
 				Doc("failureThreshold") => usage("Number of consecutive failures required to determine the container is not alive (liveness probe) or not ready (readiness probe)."),
 				"failureThreshold" => int_type().default(3),
 			},
-			"#HTTPGet" => obj! {
+			httpGet => obj! {
 				Doc("path") => usage("The endpoint, relative to the port, to which the HTTP GET request should be directed."),
 				"path" => string_type(),
 				Doc("port") => usage("The TCP socket within the container to which the HTTP GET request should be directed."),
@@ -292,7 +308,7 @@ pub fn daemon() -> String {
 }]"#),
 			},
 			// #ServiceProbe is the probe of a long-running container, which may name the host and scheme.
-			"#ServiceProbe" => cue(r#"{
+			serviceProbe => cue(r#"{
 	#ProbeBase
 
 	// +usage=Instructions for assessing container health by executing an HTTP GET request. Either this attribute or the exec attribute or the tcpSocket attribute MUST be specified. This attribute is mutually exclusive with both the exec attribute and the tcpSocket attribute.
@@ -302,7 +318,7 @@ pub fn daemon() -> String {
 		scheme?: *"HTTP" | string
 	}
 }"#),
-			"#Env" => cue(r#"[...{
+			env => cue(r#"[...{
 	// +usage=Environment variable name
 	name: string
 	// +usage=The value of the environment variable
@@ -325,13 +341,13 @@ pub fn daemon() -> String {
 		}
 	}
 }]"#),
-			"#Items" => cue(r#"[...{
+			items => cue(r#"[...{
 	key:  string
 	path: string
 	mode: *511 | int
 }]"#),
 			// #DaemonVolumeMounts has no subPath, and a hostPath mount may be read-only or propagate.
-			"#DaemonVolumeMounts" => obj! {
+			daemonVolumeMounts => obj! {
 				Doc(optional("pvc")) => usage("Mount PVC type volume"),
 				optional("pvc") => cue(r#"[...{
 	name:      string
@@ -370,7 +386,7 @@ pub fn daemon() -> String {
 	readOnly?:         bool
 }]"#),
 			},
-			"#LegacyVolumes" => cue(r#"[...{
+			legacyVolumes => cue(r#"[...{
 	name:      string
 	mountPath: string
 	// +usage=Specify volume type, options: "pvc","configMap","secret","emptyDir", default to emptyDir
@@ -392,13 +408,13 @@ pub fn daemon() -> String {
 		medium: *"" | "Memory"
 	}
 }]"#),
-			"#HostAliases" => cue(r#"[...{
+			hostAliases => cue(r#"[...{
 	ip: string
 	hostnames: [...string]
 }]"#),
 			// #PodParams are the parameters every workload component shares; the probe and
 			// volumeMounts types differ, so each mixin sets them.
-			"#PodParams" => all!(params_schema(), obj! {
+			podParams => all!(params_schema(), obj! {
 				"labels" => obj! {
 					"type" => cue(r#"{
 	[string]: string
@@ -430,7 +446,7 @@ pub fn daemon() -> String {
 					"description" => "Commands to run in the container",
 				},
 				"env" => obj! {
-					"type" => cue("#Env"),
+					"type" => env.clone(),
 					"description" => "Define arguments by using environment variables",
 				},
 				"cpu" => obj! {
@@ -442,7 +458,7 @@ pub fn daemon() -> String {
 					"description" => "Specifies the attributes of the memory resource required for the container.",
 				},
 				"volumes" => obj! {
-					"type" => cue("#LegacyVolumes"),
+					"type" => legacyVolumes.clone(),
 					"description" => "Deprecated field, use volumeMounts instead.",
 				},
 				"livenessProbe" => obj! {
@@ -453,7 +469,7 @@ pub fn daemon() -> String {
 				},
 			}),
 			// #ServiceParams are what the long-running workloads add.
-			"#ServiceParams" => all!(params_schema(), obj! {
+			serviceParams => all!(params_schema(), obj! {
 				"port" => obj! {
 					"type" => int_type(),
 					"hidden" => true,
@@ -470,21 +486,21 @@ pub fn daemon() -> String {
 					"description" => "If addRevisionLabel is true, the revision label will be added to the underlying pods",
 				},
 				"hostAliases" => obj! {
-					"type" => cue("#HostAliases"),
+					"type" => hostAliases.clone(),
 					"description" => "Specify the hostAliases to add",
 				},
 				"livenessProbe" => obj! {
-					"type" => cue("#ServiceProbe"),
+					"type" => serviceProbe.clone(),
 				},
 				"readinessProbe" => obj! {
-					"type" => cue("#ServiceProbe"),
+					"type" => serviceProbe.clone(),
 				},
 			}),
 		}.into_value()),
-		with: vec![cue("_Service").into_value()],
+		with: vec![service.clone().into_value()],
 		more: obj! {
-			"#kind" => "DaemonSet",
-			"#expose" => "webserviceExpose",
+			kind => "DaemonSet",
+			expose => "webserviceExpose",
 			Let("portList") => arr![
 				each(Clause("if params.ports.value != _|_ for v in params.ports.value"), obj! {
 					"port" => v.get("port"),
@@ -493,7 +509,7 @@ pub fn daemon() -> String {
 					"name" => or_else(v.get("name"), cue("\"port-\" + strconv.FormatInt(v.port, 10)")),
 				}),
 			],
-			"_pod" => obj! {
+			pod_ => obj! {
 				"spec" => obj! {
 					"containers" => arr![
 						obj! {
@@ -510,7 +526,7 @@ pub fn daemon() -> String {
 					],
 				},
 			},
-			"_exposed" => arr![
+			exposed => arr![
 				each(Clause("for p in portList if p.expose"), obj! {
 					"port" => p_.get("port"),
 					"targetPort" => p_.get("port"),

@@ -3,7 +3,13 @@ use vela_definitions::*;
 
 /// storage publishes storage.
 pub fn storage() -> String {
-	let v = local("v");
+	let items = def("Items");
+	let size = def("Size");
+	let volumeSource = def("VolumeSource");
+	let prefix = def("prefix");
+	let v = def("v");
+	let podTrait = local("PodTrait");
+	let v_ = local("v");
 	TraitDefinition {
 		name: "storage",
 		imports: vec!["list"],
@@ -19,21 +25,21 @@ pub fn storage() -> String {
 					"jobs.batch",
 				]),
 			}),
-			"#Size" => cue("=~\"^([1-9][0-9]{0,63})(E|P|T|G|M|K|Ei|Pi|Ti|Gi|Mi|Ki)$\""),
+			size => cue("=~\"^([1-9][0-9]{0,63})(E|P|T|G|M|K|Ei|Pi|Ti|Gi|Mi|Ki)$\""),
 			// A data source for a PVC.
-			"#VolumeSource" => obj! {
+			volumeSource => obj! {
 				"name" => string_type(),
 				"kind" => string_type(),
 				"apiGroup" => string_type(),
 			},
 			// Keys of a ConfigMap or Secret projected into the volume.
-			"#Items" => cue(r#"[...{
+			items => cue(r#"[...{
 	key:  string
 	path: string
 	mode: *511 | int
 }]"#),
 		}.into_value()),
-		with: vec![cue("PodTrait").into_value()],
+		with: vec![podTrait.clone().into_value()],
 		more: obj! {
 			Let("pvcs") => or_else(p("pvc"), arr![]),
 			Let("configMaps") => or_else(p("configMap"), arr![]),
@@ -67,12 +73,12 @@ pub fn storage() -> String {
 ])"#),
 			// A mount of the volume named prefix + v.name, read-only if v asks for it.
 			Let("mountOf") => obj! {
-				"#prefix" => string_type(),
-				"#v" => cue("{...}"),
+				prefix => string_type(),
+				v => cue("{...}"),
 				"name" => cue("#prefix + #v.name"),
-				"mountPath" => cue("#v.mountPath"),
-				If(cue("#v.subPath").is_set()) => obj! {
-					"subPath" => cue("#v.subPath"),
+				"mountPath" => v.get("mountPath"),
+				If(v.get("subPath").is_set()) => obj! {
+					"subPath" => v.get("subPath"),
 				},
 				Clause("if #v.readOnly != _|_ if #v.readOnly") => obj! {
 					"readOnly" => true,
@@ -95,9 +101,9 @@ pub fn storage() -> String {
 			Let("devices") => arr![
 				each(Clause("for v in pvcs if v.volumeMode == \"Block\""), obj! {
 					"name" => cue("\"pvc-\" + v.name"),
-					"devicePath" => v.get("mountPath"),
-					If(v.get("subPath").is_set()) => obj! {
-						"subPath" => v.get("subPath"),
+					"devicePath" => v_.get("mountPath"),
+					If(v_.get("subPath").is_set()) => obj! {
+						"subPath" => v_.get("subPath"),
 					},
 				}),
 			],

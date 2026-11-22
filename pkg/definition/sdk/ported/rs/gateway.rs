@@ -3,35 +3,42 @@ use vela_definitions::*;
 
 /// gateway publishes gateway.
 pub fn gateway() -> String {
+	let backend = def("Backend");
+	let domain = def("Domain");
+	let http = def("HTTP");
+	let ingressAPIVersion = def("IngressAPIVersion");
+	let legacy = def("Legacy");
+	let port = def("port");
+	let service = def("service");
 	TraitDefinition {
 		name: "gateway",
 		imports: vec!["strconv"],
 		helpers: Some(obj! {
 			// Clusters before 1.19 serve only the beta Ingress API.
-			"#Legacy" => cue("context.clusterVersion.minor < 19"),
-			"#IngressAPIVersion" => cue("[if #Legacy {\"networking.k8s.io/v1beta1\"}, \"networking.k8s.io/v1\"][0]"),
+			legacy => cue("context.clusterVersion.minor < 19"),
+			ingressAPIVersion => cue("[if #Legacy {\"networking.k8s.io/v1beta1\"}, \"networking.k8s.io/v1\"][0]"),
 			// The backend an Ingress path routes to, in the shape its API version takes.
-			"#Backend" => obj! {
-				"#service" => string_type(),
-				"#port" => int_type(),
-				If(cue("#Legacy")) => obj! {
-					"serviceName" => cue("#service"),
-					"servicePort" => cue("#port"),
+			backend => obj! {
+				service => string_type(),
+				port => int_type(),
+				If(legacy.clone()) => obj! {
+					"serviceName" => service.clone(),
+					"servicePort" => port.clone(),
 				},
-				If(not(cue("#Legacy"))) => obj! {
+				If(not(legacy.clone())) => obj! {
 					"service" => obj! {
-						"name" => cue("#service"),
+						"name" => service.clone(),
 						"port" => obj! {
-							"number" => cue("#port"),
+							"number" => port.clone(),
 						},
 					},
 				},
 			},
-			"#Domain" => all!(parameter_schema(), obj! {
+			domain => all!(parameter_schema(), obj! {
 				"type" => string_type(),
 				"description" => "Specify the domain you want to expose",
 			}),
-			"#HTTP" => all!(parameter_schema(), obj! {
+			http => all!(parameter_schema(), obj! {
 				"type" => cue(r#"{
 	[string]: int
 }"#),

@@ -1,12 +1,14 @@
 """expose, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
 from vela_definitions.define import (Clause, Doc, For, If, LABEL_APP_COMPONENT, Let, NULL, all_of, and_, call, context,
-                                     cue, decl, each, eq, local, ne, not_, or_, param_refs, raw_param)
+                                     cue, decl, each, eq, hidden, local, ne, not_, or_, param_refs, raw_param,
+                                     string_type)
 from vela_definitions.roles import define_trait
 from vela_definitions.kinds import service
 
 p = param_refs()
 ctx = context()
+name = hidden("name")
 ip = local("ip")
 p_ = local("p")
 svc = local("svc")
@@ -76,8 +78,8 @@ print(define_trait(
 									"name": v.name,
 								},
 								If(not_(v.name.is_set())): {
-									"_name": cue("\"port-\" + strconv.FormatInt(v.port, 10)"),
-									"name": cue("*_name | string"),
+									name: cue("\"port-\" + strconv.FormatInt(v.port, 10)"),
+									"name": string_type.default(name),
 									If(ne(v.protocol, "TCP")): {
 										"name": cue("_name + \"-\" + strings.ToLower(v.protocol)"),
 									},

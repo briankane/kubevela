@@ -24,11 +24,12 @@ import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 func ApplyOnce() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
+	ruleSelector := sdk.Definition("RuleSelector")
 	return sdk.PolicyDefinition{
 		Name: "apply-once",
 		Helpers: sdk.Obj{
 			// #RuleSelector picks the resources a rule of the resource policies applies to.
-			{"#RuleSelector", sdk.Obj{
+			{ruleSelector, sdk.Obj{
 				{sdk.Doc(sdk.Optional("componentNames")), sdk.Usage("Select resources by component names")},
 				{sdk.Optional("componentNames"), sdk.ListType(sdk.StringType)},
 				{sdk.Doc(sdk.Optional("componentTypes")), sdk.Usage("Select resources by component types")},

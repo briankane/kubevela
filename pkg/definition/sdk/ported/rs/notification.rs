@@ -4,38 +4,49 @@ use vela_definitions::providers::*;
 
 /// notification publishes notification.
 pub fn notification() -> String {
+	let duration = def("Duration");
+	let notifyURL = def("NotifyURL");
+	let postJSONTo = def("PostJSONTo");
+	let secretRef = def("SecretRef");
+	let secretString = def("SecretString");
+	let opts = def("opts");
+	let ref_ = def("ref");
+	let request = def("request");
+	let url = def("url");
 	let e = local("e");
 	let mail = local("mail");
 	let pw = local("pw");
 	let req = local("req");
+	let secret_ = local("secret");
 	let slackText = local("slackText");
+	let stringValue = local("stringValue");
 	WorkflowStepDefinition {
 		name: "notification",
 		imports: vec!["encoding/base64", "encoding/json", "vela/email", "vela/http", "vela/kube", "vela/util"],
 		helpers: Some(obj! {
 			// #SecretRef names a key of a Secret in the step's namespace.
-			"#SecretRef" => obj! {
+			secretRef => obj! {
 				Doc("name") => usage("name is the name of the secret"),
 				"name" => string_type(),
 				Doc("key") => usage("key is the key in the secret"),
 				"key" => string_type(),
 			},
 			// #Duration is a Go duration string, which the http provider bounds when the step runs.
-			"#Duration" => all!(string_type(), cue("=~\"^(([0-9]+(\\\\.[0-9]*)?|\\\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+$\"")),
+			duration => all!(string_type(), cue("=~\"^(([0-9]+(\\\\.[0-9]*)?|\\\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+$\"")),
 			// #NotifyURL is a webhook URL given as is or read from a Secret.
-			"#NotifyURL" => cue(r#"close({
+			notifyURL => cue(r#"close({
 	// +usage=the url address content in string
 	value: string
 }) | close({
 	secretRef: #SecretRef
 })"#),
 			// #SecretString reads one key of a Secret in the step's namespace, decoded.
-			"#SecretString" => obj! {
-				"#ref" => cue("#SecretRef"),
+			secretString => obj! {
+				ref_ => secretRef.clone(),
 				"read" => call(KUBE_READ, KubeReadParams {
 					value: as_val(secret(obj! {
 						"metadata" => obj! {
-							"name" => cue("#ref.name"),
+							"name" => ref_.get("name"),
 							"namespace" => ctx().get("namespace"),
 						},
 					})),
@@ -45,35 +56,35 @@ pub fn notification() -> String {
 					bt: cue("base64.Decode(null, read.$returns.value.data[#ref.key])").into(),
 					..Default::default()
 				}),
-				"str" => cue("stringValue.$returns.str"),
+				"str" => stringValue.get("$returns").get("str"),
 			},
 			// #PostJSONTo posts #request, a body of JSON, to a URL given as is or read
 			// from a Secret; opts adds to the request. The body is passed in a struct so
 			// an error in it shows the expression it was built from.
-			"#PostJSONTo" => obj! {
-				"#url" => cue("_"),
-				"#request" => cue("{body: _, ...}"),
-				"#opts" => cue("{...}"),
+			postJSONTo => obj! {
+				url => cue("_"),
+				request => cue("{body: _, ...}"),
+				opts => cue("{...}"),
 				Let("req") => all!(obj! {
 					"header" => obj! {
 						"Content-Type" => "application/json",
 					},
-				}, cue("#request"), cue("#opts")),
-				If(cue("#url.value").is_set()) => obj! {
+				}, request.clone(), opts.clone()),
+				If(url.get("value").is_set()) => obj! {
 					"post" => call(HTTP_HTTP_DO, HttpHTTPDoParams {
 						method: "POST".into(),
-						url: cue("#url.value").into(),
+						url: url.get("value").into(),
 						request: req.clone().into(),
 						..Default::default()
 					}),
 				},
-				If(and(cue("#url.secretRef").is_set(), not(cue("#url.value").is_set()))) => obj! {
-					"secret" => all!(cue("#SecretString"), obj! {
-						"#ref" => cue("#url.secretRef"),
+				If(and(url.get("secretRef").is_set(), not(url.get("value").is_set()))) => obj! {
+					"secret" => all!(secretString.clone(), obj! {
+						ref_ => url.get("secretRef"),
 					}),
 					"post" => call(HTTP_HTTP_DO, HttpHTTPDoParams {
 						method: "POST".into(),
-						url: cue("secret.str").into(),
+						url: secret_.get("str").into(),
 						request: req.clone().into(),
 						..Default::default()
 					}),
@@ -278,13 +289,13 @@ pub fn notification() -> String {
 						}),
 					},
 					If(and(pw.get("secretRef").is_set(), not(pw.get("value").is_set()))) => obj! {
-						"secret" => all!(cue("#SecretString"), obj! {
-							"#ref" => pw.get("secretRef"),
+						"secret" => all!(secretString.clone(), obj! {
+							ref_ => pw.get("secretRef"),
 						}),
 						"send" => all!(cue("email.#SendEmail"), obj! {
 							"$params" => all!(mail.clone(), obj! {
 								"from" => obj! {
-									"password" => cue("secret.str"),
+									"password" => secret_.get("str"),
 								},
 							}),
 						}),

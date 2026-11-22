@@ -687,9 +687,28 @@ pub fn or_else(v: impl IntoValue, d: impl IntoValue) -> Cue {
     Cue(format!("[if {src} != _|_ {{{src}}}, {}][0]", cue_of(d)))
 }
 
-/// local reads the let or for variable name.
+/// local reads the let or for variable, or the field, name.
 pub fn local(name: &str) -> Cue {
     cue(name)
+}
+
+/// def is the definition name: a schema a definition declares for its own
+/// use, no part of what it renders. A key as well as a value.
+pub fn def(name: &str) -> Cue {
+    Cue(format!("#{name}"))
+}
+
+/// hidden is the hidden field name: a value a definition keeps for its own
+/// use, no part of what it renders. A key as well as a value.
+pub fn hidden(name: &str) -> Cue {
+    Cue(format!("_{name}"))
+}
+
+impl std::fmt::Display for Cue {
+    /// A Cue is written as the field it names, so it can be an object's key.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
 }
 
 /// kube_object is o with apiVersion and kind first.

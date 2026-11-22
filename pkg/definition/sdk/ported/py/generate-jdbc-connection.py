@@ -1,13 +1,16 @@
 """generate-jdbc-connection, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
 from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, each, eq,
-                                     ne, not_, or_, param_refs, raw_param)
+                                     local, ne, not_, or_, param_refs, raw_param)
 from vela_definitions.roles import define_workflow_step
 from vela_definitions.kinds import secret
 from vela_definitions.providers import KubeRead, KubeReadParams, UtilConvertString, UtilConvertStringParams
 
 p = param_refs()
 ctx = context()
+output = local("output")
+password = local("password")
+username = local("username")
 
 print(define_workflow_step(
 	"generate-jdbc-connection",
@@ -29,7 +32,7 @@ print(define_workflow_step(
 				},
 			}),
 		)),
-		Let("data"): cue("output.$returns.value.data"),
+		Let("data"): output["$returns"].value.data,
 		"dbHost": call(UtilConvertString, UtilConvertStringParams(
 			bt=cue("base64.Decode(null, data[\"DB_HOST\"])"),
 		)),
@@ -52,11 +55,11 @@ print(define_workflow_step(
 			},
 			{
 				"name": "username",
-				"value": cue("username.$returns.str"),
+				"value": username["$returns"].str,
 			},
 			{
 				"name": "password",
-				"value": cue("password.$returns.str"),
+				"value": password["$returns"].str,
 			},
 		],
 	},

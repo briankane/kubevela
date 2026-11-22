@@ -1,10 +1,13 @@
 // deploy-components, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, t, workflowStepSchema } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, hidden, If, Let, local, ne, not, or, paramRefs, rawParam, t, workflowStepSchema } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
 import { builtin } from "../../ts/providers";
 
 const p = paramRefs();
 const ctx = context();
+const deliveryStep = local("DeliveryStep");
+const loadedNames = hidden("loadedNames");
+const missingComponents = hidden("missingComponents");
 
 console.log(defineWorkflowStep({
 	name: "deploy-components",
@@ -16,7 +19,7 @@ console.log(defineWorkflowStep({
 			scope: "Application",
 		}),
 	},
-	with: [cue("DeliveryStep")],
+	with: [deliveryStep],
 	description: "Deploy each component to the cluster(s) resolved from its own topology policies. Applies are executed sequentially, one at a time -- unlike \"deploy\", there is no parallelism setting to configure.",
 	params: decl({
 		"components": t.cue(String.raw`[...{
@@ -29,8 +32,8 @@ console.log(defineWorkflowStep({
 	run: {
 		components: cue("oam.#LoadComponets"),
 		// Iterating (not an indexed lookup) avoids evaluating before "components" resolves.
-		_loadedNames: cue("[for name, _ in components.$returns.value {name}]"),
-		_missingComponents: cue("[for entry in params.components.value if !list.Contains(_loadedNames, entry.name) {entry.name}]"),
+		[loadedNames]: cue("[for name, _ in components.$returns.value {name}]"),
+		[missingComponents]: cue("[for entry in params.components.value if !list.Contains(_loadedNames, entry.name) {entry.name}]"),
 		[If(cue("len(_missingComponents) \u003e 0"))]: {
 			validateComponents: call(builtin.Fail, {
 				message: cue("\"component(s) not found in application: \\(strings.Join(_missingComponents, \", \"))\""),

@@ -3,14 +3,15 @@ use vela_definitions::*;
 
 /// k8s_update_strategy publishes k8s-update-strategy.
 pub fn k8s_update_strategy() -> String {
-	let rolling = local("rolling");
+	let rolling = def("Rolling");
+	let rolling_ = local("rolling");
 	let s = local("s");
 	let target = local("target");
 	TraitDefinition {
 		name: "k8s-update-strategy",
 		helpers: Some(obj! {
 			// The rolling update bounds, each defaulted when left out.
-			"#Rolling" => obj! {
+			rolling => obj! {
 				"maxSurge" => string_type().default("25%"),
 				"maxUnavailable" => string_type().default("25%"),
 				"partition" => int_type().default(0),
@@ -19,7 +20,7 @@ pub fn k8s_update_strategy() -> String {
 		more: obj! {
 			Let("s") => p("strategy"),
 			Let("target") => p("targetKind"),
-			Let("rolling") => cue("#Rolling & {if s.rollingStrategy != _|_ {s.rollingStrategy}}"),
+			Let("rolling") => all!(rolling.clone(), cue("{if s.rollingStrategy != _|_ {s.rollingStrategy}}")),
 		},
 		description: "Set k8s update strategy for Deployment/DaemonSet/StatefulSet".into(),
 		alias: "".into(),
@@ -49,8 +50,8 @@ pub fn k8s_update_strategy() -> String {
 						"type" => s.get("type"),
 						If(eq(s.get("type"), "RollingUpdate")) => obj! {
 							"rollingUpdate" => obj! {
-								"maxSurge" => rolling.get("maxSurge"),
-								"maxUnavailable" => rolling.get("maxUnavailable"),
+								"maxSurge" => rolling_.get("maxSurge"),
+								"maxUnavailable" => rolling_.get("maxUnavailable"),
 							},
 						},
 					},
@@ -61,7 +62,7 @@ pub fn k8s_update_strategy() -> String {
 						"type" => s.get("type"),
 						If(eq(s.get("type"), "RollingUpdate")) => obj! {
 							"rollingUpdate" => obj! {
-								"partition" => rolling.get("partition"),
+								"partition" => rolling_.get("partition"),
 							},
 						},
 					},
@@ -72,8 +73,8 @@ pub fn k8s_update_strategy() -> String {
 						"type" => s.get("type"),
 						If(eq(s.get("type"), "RollingUpdate")) => obj! {
 							"rollingUpdate" => obj! {
-								"maxSurge" => rolling.get("maxSurge"),
-								"maxUnavailable" => rolling.get("maxUnavailable"),
+								"maxSurge" => rolling_.get("maxSurge"),
+								"maxUnavailable" => rolling_.get("maxUnavailable"),
 							},
 						},
 					},

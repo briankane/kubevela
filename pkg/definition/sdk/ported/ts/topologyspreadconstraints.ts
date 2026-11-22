@@ -1,9 +1,11 @@
 // topologyspreadconstraints, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, listType, ne, not, optional, or, paramRefs, rawParam, stringType, t, traitSchema } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, def, Doc, each, eq, For, If, Let, listType, local, ne, not, optional, or, paramRefs, rawParam, stringType, t, traitSchema } from "../../ts/typed";
 import { defineTrait } from "../../ts/roles";
 
 const p = paramRefs();
 const ctx = context();
+const labelSelector = def("LabelSelector");
+const podTrait = local("PodTrait");
 
 console.log(defineTrait({
 	name: "topologyspreadconstraints",
@@ -19,7 +21,7 @@ console.log(defineTrait({
 				"jobs.batch",
 			]),
 		}),
-		"#LabelSelector": {
+		[labelSelector]: {
 			[optional("matchLabels")]: cue(String.raw`{
 	[string]: string
 }`),
@@ -30,7 +32,7 @@ console.log(defineTrait({
 }]`),
 		},
 	},
-	with: [cue("PodTrait")],
+	with: [podTrait],
 	description: "Add topology spread constraints hooks for every container of K8s pod for your workload which follows the pod spec in path 'spec.template'.",
 	params: decl({
 		"constraints": t.cue(String.raw`[...{

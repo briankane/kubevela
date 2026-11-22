@@ -3,11 +3,12 @@ use vela_definitions::*;
 
 /// apply_once publishes apply-once.
 pub fn apply_once() -> String {
+	let ruleSelector = def("RuleSelector");
 	PolicyDefinition {
 		name: "apply-once",
 		helpers: Some(obj! {
 			// #RuleSelector picks the resources a rule of the resource policies applies to.
-			"#RuleSelector" => obj! {
+			ruleSelector => obj! {
 				Doc(optional("componentNames")) => usage("Select resources by component names"),
 				optional("componentNames") => list_type(string_type()),
 				Doc(optional("componentTypes")) => usage("Select resources by component types"),

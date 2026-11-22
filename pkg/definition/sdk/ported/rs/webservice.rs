@@ -3,6 +3,24 @@ use vela_definitions::*;
 
 /// webservice publishes webservice.
 pub fn webservice() -> String {
+	let env = def("Env");
+	let httpGet = def("HTTPGet");
+	let hostAliases = def("HostAliases");
+	let items = def("Items");
+	let legacyVolumes = def("LegacyVolumes");
+	let podParams = def("PodParams");
+	let probeBase = def("ProbeBase");
+	let replicaHealth = def("ReplicaHealth");
+	let serviceParams = def("ServiceParams");
+	let serviceProbe = def("ServiceProbe");
+	let volumeMounts = def("VolumeMounts");
+	let expose = def("expose");
+	let kind = def("kind");
+	let pod = hidden("Pod");
+	let routed = hidden("Routed");
+	let service = hidden("Service");
+	let exposed = hidden("exposed");
+	let pod_ = hidden("pod");
 	let disabled = local("disabled");
 	let legacy = local("legacy");
 	let mounts = local("mounts");
@@ -20,8 +38,8 @@ pub fn webservice() -> String {
 		imports: vec!["strconv", "strings", "vela/k8s"],
 		helpers: Some(obj! {
 			// _Pod is a workload whose resource carries _pod, the pod template.
-			"_Pod" => all!(component_schema(), obj! {
-				"params" => cue("#PodParams"),
+			pod => all!(component_schema(), obj! {
+				"params" => podParams.clone(),
 				Let("vm") => p("volumeMounts"),
 				Let("mounts") => arr![
 					each(Clause("for kind in [\"pvc\", \"configMap\", \"secret\", \"emptyDir\", \"hostPath\"] if vm != _|_ if vm[kind] != _|_ for v in vm[kind]"), obj! {
@@ -83,7 +101,7 @@ pub fn webservice() -> String {
 	for i, vi in volumesList if len([for j, vj in volumesList if j < i && vj.name == vi.name {vj}]) == 0 {vi},
 ]"#),
 				Let("legacy") => and(p("volumes").is_set(), not(p("volumeMounts").is_set())),
-				"_pod" => obj! {
+				pod_ => obj! {
 					"metadata" => obj! {
 						"labels" => cue(r#"{
 	if params.labels.value != _|_ {
@@ -199,25 +217,25 @@ pub fn webservice() -> String {
 			}),
 			// _Service is a long-running apps/v1 workload of kind #kind, its exposed ports
 			// published as the Service #expose.
-			"_Service" => all!(cue("_Pod"), obj! {
-				"#kind" => string_type(),
-				"#expose" => string_type(),
-				"params" => cue("#ServiceParams"),
+			service => all!(pod.clone(), obj! {
+				kind => string_type(),
+				expose => string_type(),
+				"params" => serviceParams.clone(),
 				"workload" => obj! {
 					"resource" => obj! {
 						"apiVersion" => "apps/v1",
-						"kind" => cue("#kind"),
+						"kind" => kind.clone(),
 						"spec" => obj! {
 							"selector" => obj! {
 								"matchLabels" => obj! {
 									LABEL_APP_COMPONENT => ctx().get("name"),
 								},
 							},
-							"template" => cue("_pod"),
+							"template" => pod_.clone(),
 						},
 					},
 				},
-				"_pod" => obj! {
+				pod_ => obj! {
 					"metadata" => obj! {
 						"labels" => obj! {
 							If(p("addRevisionLabel")) => obj! {
@@ -243,7 +261,7 @@ pub fn webservice() -> String {
 						},
 					},
 				},
-				"_exposed" => cue("[...]"),
+				exposed => cue("[...]"),
 				"outputs" => cue(r#"{
 	(#expose): {
 		when: len(_exposed) != 0
@@ -261,7 +279,7 @@ pub fn webservice() -> String {
 }"#),
 			}),
 			// _Routed is a _Service whose ports may target another container port and pin a node port.
-			"_Routed" => all!(cue("_Service"), obj! {
+			routed => all!(service.clone(), obj! {
 				"params" => obj! {
 					"ports" => obj! {
 						"type" => cue(r#"[...{
@@ -308,7 +326,7 @@ pub fn webservice() -> String {
 						},
 					}),
 				],
-				"_pod" => obj! {
+				pod_ => obj! {
 					"spec" => obj! {
 						"containers" => arr![
 							obj! {
@@ -328,7 +346,7 @@ pub fn webservice() -> String {
 						],
 					},
 				},
-				"_exposed" => arr![
+				exposed => arr![
 					each(Clause("for p in portList if p.expose"), obj! {
 						"port" => p_.get("port"),
 						"targetPort" => p_.get("targetPort"),
@@ -340,7 +358,7 @@ pub fn webservice() -> String {
 					}),
 				],
 			}),
-			"#ProbeBase" => obj! {
+			probeBase => obj! {
 				Doc(optional("exec")) => usage("Instructions for assessing container health by executing a command. Either this attribute or the httpGet attribute or the tcpSocket attribute MUST be specified. This attribute is mutually exclusive with both the httpGet attribute and the tcpSocket attribute."),
 				optional("exec") => obj! {
 					Doc("command") => usage("A command to be executed inside the container to assess its health. Each space delimited token of the command is a separate array element. Commands exiting 0 are considered to be successful probes, whilst all other exit codes are considered failures."),
@@ -362,7 +380,7 @@ pub fn webservice() -> String {
 				Doc("failureThreshold") => usage("Number of consecutive failures required to determine the container is not alive (liveness probe) or not ready (readiness probe)."),
 				"failureThreshold" => int_type().default(3),
 			},
-			"#HTTPGet" => obj! {
+			httpGet => obj! {
 				Doc("path") => usage("The endpoint, relative to the port, to which the HTTP GET request should be directed."),
 				"path" => string_type(),
 				Doc("port") => usage("The TCP socket within the container to which the HTTP GET request should be directed."),
@@ -373,7 +391,7 @@ pub fn webservice() -> String {
 }]"#),
 			},
 			// #ServiceProbe is the probe of a long-running container, which may name the host and scheme.
-			"#ServiceProbe" => cue(r#"{
+			serviceProbe => cue(r#"{
 	#ProbeBase
 
 	// +usage=Instructions for assessing container health by executing an HTTP GET request. Either this attribute or the exec attribute or the tcpSocket attribute MUST be specified. This attribute is mutually exclusive with both the exec attribute and the tcpSocket attribute.
@@ -383,7 +401,7 @@ pub fn webservice() -> String {
 		scheme?: *"HTTP" | string
 	}
 }"#),
-			"#Env" => cue(r#"[...{
+			env => cue(r#"[...{
 	// +usage=Environment variable name
 	name: string
 	// +usage=The value of the environment variable
@@ -406,12 +424,12 @@ pub fn webservice() -> String {
 		}
 	}
 }]"#),
-			"#Items" => cue(r#"[...{
+			items => cue(r#"[...{
 	key:  string
 	path: string
 	mode: *511 | int
 }]"#),
-			"#VolumeMounts" => obj! {
+			volumeMounts => obj! {
 				Doc(optional("pvc")) => usage("Mount PVC type volume"),
 				optional("pvc") => cue(r#"[...{
 	name:      string
@@ -453,7 +471,7 @@ pub fn webservice() -> String {
 	path:      string
 }]"#),
 			},
-			"#LegacyVolumes" => cue(r#"[...{
+			legacyVolumes => cue(r#"[...{
 	name:      string
 	mountPath: string
 	// +usage=Specify volume type, options: "pvc","configMap","secret","emptyDir", default to emptyDir
@@ -475,13 +493,13 @@ pub fn webservice() -> String {
 		medium: *"" | "Memory"
 	}
 }]"#),
-			"#HostAliases" => cue(r#"[...{
+			hostAliases => cue(r#"[...{
 	ip: string
 	hostnames: [...string]
 }]"#),
 			// #PodParams are the parameters every workload component shares; the probe and
 			// volumeMounts types differ, so each mixin sets them.
-			"#PodParams" => all!(params_schema(), obj! {
+			podParams => all!(params_schema(), obj! {
 				"labels" => obj! {
 					"type" => cue(r#"{
 	[string]: string
@@ -513,7 +531,7 @@ pub fn webservice() -> String {
 					"description" => "Commands to run in the container",
 				},
 				"env" => obj! {
-					"type" => cue("#Env"),
+					"type" => env.clone(),
 					"description" => "Define arguments by using environment variables",
 				},
 				"cpu" => obj! {
@@ -525,7 +543,7 @@ pub fn webservice() -> String {
 					"description" => "Specifies the attributes of the memory resource required for the container.",
 				},
 				"volumes" => obj! {
-					"type" => cue("#LegacyVolumes"),
+					"type" => legacyVolumes.clone(),
 					"description" => "Deprecated field, use volumeMounts instead.",
 				},
 				"livenessProbe" => obj! {
@@ -536,7 +554,7 @@ pub fn webservice() -> String {
 				},
 			}),
 			// #ServiceParams are what the long-running workloads add.
-			"#ServiceParams" => all!(params_schema(), obj! {
+			serviceParams => all!(params_schema(), obj! {
 				"port" => obj! {
 					"type" => int_type(),
 					"hidden" => true,
@@ -553,18 +571,18 @@ pub fn webservice() -> String {
 					"description" => "If addRevisionLabel is true, the revision label will be added to the underlying pods",
 				},
 				"hostAliases" => obj! {
-					"type" => cue("#HostAliases"),
+					"type" => hostAliases.clone(),
 					"description" => "Specify the hostAliases to add",
 				},
 				"livenessProbe" => obj! {
-					"type" => cue("#ServiceProbe"),
+					"type" => serviceProbe.clone(),
 				},
 				"readinessProbe" => obj! {
-					"type" => cue("#ServiceProbe"),
+					"type" => serviceProbe.clone(),
 				},
 			}),
 			// #ReplicaHealth is the health of a Deployment or StatefulSet.
-			"#ReplicaHealth" => all!(status_schema(), obj! {
+			replicaHealth => all!(status_schema(), obj! {
 				Let("out") => ctx().get("output"),
 				Let("ready") => or_else(out.get("status").get("readyReplicas"), 0),
 				Let("updated") => or_else(out.get("status").get("updatedReplicas"), 0),
@@ -580,10 +598,10 @@ pub fn webservice() -> String {
 				"message" => cue("\"Ready:\\(ready)/\\(out.spec.replicas)\""),
 			}),
 		}.into_value()),
-		with: vec![cue("_Routed").into_value()],
+		with: vec![routed.clone().into_value()],
 		more: obj! {
-			"#kind" => "Deployment",
-			"#expose" => "webserviceExpose",
+			kind => "Deployment",
+			expose => "webserviceExpose",
 		},
 		// The resource is a Deployment, checked field by field.
 		workload: obj! {
@@ -598,7 +616,7 @@ pub fn webservice() -> String {
 	memory?: string
 }"#).optional(),
 		}).into(),
-		status: cue("#ReplicaHealth").into(),
+		status: replicaHealth.clone().into(),
 		..Default::default()
 	}
 	.publish()

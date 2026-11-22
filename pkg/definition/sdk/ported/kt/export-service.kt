@@ -3,6 +3,8 @@ package ported
 
 import io.kubevela.definitions.*
 
+private val meta = local("meta")
+
 /** exportService publishes export-service. */
 fun exportService(): String = defineWorkflowStep(
 	name = "export-service",
@@ -31,7 +33,7 @@ fun exportService(): String = defineWorkflowStep(
 		),
 		"objects" to arr(
 			service(obj(
-				"metadata" to cue("meta"),
+				"metadata" to meta,
 				"spec" to obj(
 					"type" to "ClusterIP",
 					"ports" to arr(
@@ -44,7 +46,7 @@ fun exportService(): String = defineWorkflowStep(
 				),
 			)),
 			endpoints(obj(
-				"metadata" to cue("meta"),
+				"metadata" to meta,
 				"subsets" to arr(
 					obj(
 						"addresses" to arr(

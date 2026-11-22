@@ -1,14 +1,20 @@
 """vela-cli, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
-from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, each, eq,
-                                     local, ne, not_, or_, param_refs, raw_param)
+from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, def_,
+                                     each, eq, local, ne, not_, or_, param_refs, raw_param)
 from vela_definitions.roles import define_workflow_step
 from vela_definitions.kinds import job, service_account
 from vela_definitions.providers import BuiltinFail, BuiltinFailParams, KubeApply, KubeApplyParams, KubeRead, KubeReadParams, UtilLog, UtilLogParams
 
 p = param_refs()
 ctx = context()
+stepLog = def_("StepLog")
+succeeded = def_("Succeeded")
+job_ = def_("job")
+deDupVolumesArray = local("deDupVolumesArray")
 hostPaths = local("hostPaths")
+job__ = local("job")
+mountsArray = local("mountsArray")
 secrets = local("secrets")
 v = local("v")
 
@@ -17,7 +23,7 @@ print(define_workflow_step(
 	imports=["strings", "vela/builtin", "vela/kube", "vela/util"],
 	helpers={
 		# #Succeeded waits until the Job applied as job has a succeeded pod.
-		"#Succeeded": cue(r'''{
+		succeeded: cue(r'''{
 	#job: _
 	builtin.#ConditionalWait & {
 		if #job.$returns.value.status != _|_ if #job.$returns.value.status.succeeded != _|_ {
@@ -26,7 +32,7 @@ print(define_workflow_step(
 	}
 }'''),
 		# #StepLog streams the logs of the pods labelled with the step's name.
-		"#StepLog": call(UtilLog, UtilLogParams(
+		stepLog: call(UtilLog, UtilLogParams(
 			source={
 				"resources": [
 					{
@@ -154,18 +160,18 @@ print(define_workflow_step(
 									"name": cue("\"\\(context.name)-\\(context.stepName)-\\(context.stepSessionID)-job\""),
 									"image": p.image,
 									"command": p.command,
-									"volumeMounts": cue("mountsArray"),
+									"volumeMounts": mountsArray,
 								},
 							],
 							"restartPolicy": "Never",
 							"serviceAccountName": p.serviceAccountName,
-							"volumes": cue("deDupVolumesArray"),
+							"volumes": deDupVolumesArray,
 						},
 					},
 				},
 			}),
 		)),
-		"log": cue("#StepLog"),
+		"log": stepLog,
 		"fail": {
 			Clause("if job.$returns.value.status != _|_ if job.$returns.value.status.failed != _|_"): {
 				If(cue("job.$returns.value.status.failed \u003e 2")): {
@@ -175,8 +181,8 @@ print(define_workflow_step(
 				},
 			},
 		},
-		"wait": all_of(cue("#Succeeded"), {
-			"#job": cue("job"),
+		"wait": all_of(succeeded, {
+			job_: job__,
 		}),
 	},
 ))

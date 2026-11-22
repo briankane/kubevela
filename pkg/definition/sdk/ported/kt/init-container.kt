@@ -3,7 +3,12 @@ package ported
 
 import io.kubevela.definitions.*
 
-private val PodTrait = local("PodTrait")
+private val configMapKeyRef = def("ConfigMapKeyRef")
+private val secretKeyRef = def("SecretKeyRef")
+private val container = def("container")
+private val kind = def("kind")
+private val addsContainer = local("AddsContainer")
+private val podTrait = local("PodTrait")
 private val mount = local("mount")
 
 /** initContainer publishes init-container. */
@@ -22,13 +27,13 @@ fun initContainer(): String = defineTrait(
 				"jobs.batch",
 			)),
 		)),
-		"#SecretKeyRef" to obj(
+		secretKeyRef to obj(
 			Doc("name") to usage("The name of the secret in the pod's namespace to select from"),
 			"name" to stringType,
 			Doc("key") to usage("The key of the secret to select from. Must be a valid secret key"),
 			"key" to stringType,
 		),
-		"#ConfigMapKeyRef" to obj(
+		configMapKeyRef to obj(
 			Doc("name") to usage("The name of the config map in the pod's namespace to select from"),
 			"name" to stringType,
 			Doc("key") to usage("The key of the config map to select from. Must be a valid secret key"),
@@ -43,14 +48,14 @@ fun initContainer(): String = defineTrait(
 			Doc(optional("valueFrom")) to usage("Specifies a source the value of this var should come from"),
 			optional("valueFrom") to obj(
 				Doc(optional("secretKeyRef")) to usage("Selects a key of a secret in the pod's namespace"),
-				optional("secretKeyRef") to cue("#SecretKeyRef"),
+				optional("secretKeyRef") to secretKeyRef,
 				Doc(optional("configMapKeyRef")) to usage("Selects a key of a config map in the pod's namespace"),
-				optional("configMapKeyRef") to cue("#ConfigMapKeyRef"),
+				optional("configMapKeyRef") to configMapKeyRef,
 			),
 		),
 		// A trait adding a container of its own to the pod, called a #kind container.
-		Let("AddsContainer") to all(PodTrait, obj(
-			"#kind" to stringType,
+		Let("AddsContainer") to all(podTrait, obj(
+			kind to stringType,
 			"params" to obj(
 				"name" to obj(
 					"type" to stringType,
@@ -73,7 +78,7 @@ fun initContainer(): String = defineTrait(
 				),
 			),
 			// #container is the fields of the added container the parameters above set.
-			"#container" to obj(
+			container to obj(
 				"name" to p("name"),
 				"image" to p("image"),
 				If(p("cmd").isSet()) to obj(
@@ -88,13 +93,13 @@ fun initContainer(): String = defineTrait(
 			),
 		)),
 	),
-	with = listOf(cue("AddsContainer")),
+	with = listOf(addsContainer),
 	more = obj(
-		"#kind" to "init",
+		kind to "init",
 		// The patcher matches entries on a concrete name and does not resolve
 		// defaults, so mountName is interpolated wherever it is a patch key.
 		Let("mount") to cue("\"\\(params.mountName.value)\""),
-		"#container" to obj(
+		container to obj(
 			"imagePullPolicy" to p("imagePullPolicy"),
 			Doc("volumeMounts") to patchKey("name"),
 			"volumeMounts" to cue("list.Concat([[{name: mount, mountPath: params.initMountPath.value}], params.extraVolumeMounts.value])"),
@@ -141,7 +146,7 @@ fun initContainer(): String = defineTrait(
 					),
 					Doc("initContainers") to patchKey("name"),
 					"initContainers" to arr(
-						cue("#container"),
+						container,
 					),
 					Doc("volumes") to patchKey("name"),
 					"volumes" to arr(

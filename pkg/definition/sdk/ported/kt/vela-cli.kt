@@ -4,7 +4,13 @@ package ported
 import io.kubevela.definitions.*
 import io.kubevela.definitions.providers.*
 
+private val stepLog = def("StepLog")
+private val succeeded = def("Succeeded")
+private val job_ = def("job")
+private val deDupVolumesArray = local("deDupVolumesArray")
 private val hostPaths = local("hostPaths")
+private val job__ = local("job")
+private val mountsArray = local("mountsArray")
 private val secrets = local("secrets")
 private val v_ = local("v")
 
@@ -14,9 +20,9 @@ fun velaCli(): String = defineWorkflowStep(
 	imports = listOf("strings", "vela/builtin", "vela/kube", "vela/util"),
 	helpers = obj(
 		// #Succeeded waits until the Job applied as job has a succeeded pod.
-		"#Succeeded" to cue("{\n\t#job: _\n\tbuiltin.#ConditionalWait & {\n\t\tif #job.\$returns.value.status != _|_ if #job.\$returns.value.status.succeeded != _|_ {\n\t\t\t\$params: continue: #job.\$returns.value.status.succeeded > 0\n\t\t}\n\t}\n}"),
+		succeeded to cue("{\n\t#job: _\n\tbuiltin.#ConditionalWait & {\n\t\tif #job.\$returns.value.status != _|_ if #job.\$returns.value.status.succeeded != _|_ {\n\t\t\t\$params: continue: #job.\$returns.value.status.succeeded > 0\n\t\t}\n\t}\n}"),
 		// #StepLog streams the logs of the pods labelled with the step's name.
-		"#StepLog" to call(UtilLog, UtilLogParams(
+		stepLog to call(UtilLog, UtilLogParams(
 			source = As<Any?>(obj(
 				"resources" to arr(
 					obj(
@@ -144,18 +150,18 @@ fun velaCli(): String = defineWorkflowStep(
 									"name" to cue("\"\\(context.name)-\\(context.stepName)-\\(context.stepSessionID)-job\""),
 									"image" to p("image"),
 									"command" to p("command"),
-									"volumeMounts" to cue("mountsArray"),
+									"volumeMounts" to mountsArray,
 								),
 							),
 							"restartPolicy" to "Never",
 							"serviceAccountName" to p("serviceAccountName"),
-							"volumes" to cue("deDupVolumesArray"),
+							"volumes" to deDupVolumesArray,
 						),
 					),
 				),
 			))),
 		)),
-		"log" to cue("#StepLog"),
+		"log" to stepLog,
 		"fail" to obj(
 			Clause("if job.\$returns.value.status != _|_ if job.\$returns.value.status.failed != _|_") to obj(
 				If(cue("job.\$returns.value.status.failed > 2")) to obj(
@@ -165,8 +171,8 @@ fun velaCli(): String = defineWorkflowStep(
 				),
 			),
 		),
-		"wait" to all(cue("#Succeeded"), obj(
-			"#job" to cue("job"),
+		"wait" to all(succeeded, obj(
+			job_ to job__,
 		)),
 	),
 )

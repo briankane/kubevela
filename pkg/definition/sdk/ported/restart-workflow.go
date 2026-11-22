@@ -24,12 +24,17 @@ import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 func RestartWorkflow() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
+	succeeded := sdk.Definition("Succeeded")
+	job := sdk.Definition("job")
+	paramCount := sdk.Hidden("paramCount")
+	script := sdk.Hidden("script")
+	job_ := sdk.Local("job")
 	return sdk.WorkflowStepDefinition{
 		Name:    "restart-workflow",
 		Imports: []string{"vela/builtin", "vela/kube"},
 		Helpers: sdk.Obj{
 			// #Succeeded waits until the Job applied as job has a succeeded pod.
-			{"#Succeeded", sdk.Raw(`{
+			{succeeded, sdk.Raw(`{
 	#job: _
 	builtin.#ConditionalWait & {
 		if #job.$returns.value.status != _|_ if #job.$returns.value.status.succeeded != _|_ {
@@ -47,24 +52,24 @@ func RestartWorkflow() ([]byte, error) {
 			{"every", sdk.CueType("string & =~\"^[0-9]+(s|m|h|d)$\"").Describe("Schedule recurring restarts every specified duration (e.g., \"5m\", \"1h\", \"24h\")").Optional()},
 		}),
 		Run: sdk.Obj{
-			{"_paramCount", sdk.Raw("len([for k in [\"at\", \"after\", \"every\"] if params[k].value != _|_ {1}])")},
-			{sdk.If(sdk.Ne(sdk.Raw("_paramCount"), 1)), sdk.Obj{
+			{paramCount, sdk.Raw("len([for k in [\"at\", \"after\", \"every\"] if params[k].value != _|_ {1}])")},
+			{sdk.If(sdk.Ne(paramCount, 1)), sdk.Obj{
 				{"validateParams", sdk.Call(sdk.BuiltinFail, sdk.BuiltinFailParams{
 					Message: sdk.As[string](sdk.Raw("\"Exactly one of 'at', 'after', or 'every' parameters must be specified (found \\(_paramCount))\"")),
 				})},
 			}},
 			// The annotation value the script sets, in VALUE.
-			{"_script", sdk.StringType},
+			{script, sdk.StringType},
 			{sdk.If(sdk.P("at").IsSet()), sdk.Obj{
 				// A fixed timestamp, as given.
-				{"_script", sdk.Raw(`"""
+				{script, sdk.Raw(`"""
 				VALUE="\(params.at.value)"
 				kubectl annotate application \(context.name) -n \(context.namespace) app.oam.dev/restart-workflow="$VALUE" --overwrite
 				"""`)},
 			}},
 			{sdk.If(sdk.P("after").IsSet()), sdk.Obj{
 				// A duration from now, as a timestamp.
-				{"_script", sdk.Raw(`"""
+				{script, sdk.Raw(`"""
 				DURATION="\(params.after.value)"
 
 				# Convert duration to seconds
@@ -90,7 +95,7 @@ func RestartWorkflow() ([]byte, error) {
 			}},
 			{sdk.If(sdk.P("every").IsSet()), sdk.Obj{
 				// A recurring interval, passed as the duration.
-				{"_script", sdk.Raw(`"""
+				{script, sdk.Raw(`"""
 				VALUE="\(params.every.value)"
 				kubectl annotate application \(context.name) -n \(context.namespace) app.oam.dev/restart-workflow="$VALUE" --overwrite
 				"""`)},
@@ -114,7 +119,7 @@ func RestartWorkflow() ([]byte, error) {
 											"-c",
 										}},
 										{"args", sdk.Arr{
-											sdk.Raw("_script"),
+											script,
 										}},
 									},
 								}},
@@ -125,8 +130,8 @@ func RestartWorkflow() ([]byte, error) {
 					}},
 				})),
 			})},
-			{"wait", sdk.All(sdk.Raw("#Succeeded"), sdk.Obj{
-				{"#job", sdk.Raw("job")},
+			{"wait", sdk.All(succeeded, sdk.Obj{
+				{job, job_},
 			})},
 		},
 	}.Publish()

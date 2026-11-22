@@ -3,15 +3,21 @@ use vela_definitions::*;
 
 /// git_file publishes git-file.
 pub fn git_file() -> String {
+	let decoded = def("Decoded");
+	let json = def("json");
+	let text = def("text");
+	let yaml = def("yaml");
+	let file = hidden("file");
+	let path = hidden("path");
 	SourceDefinition {
 		name: "git-file",
 		imports: vec!["encoding/json", "encoding/yaml", "strings", "vela/registry"],
 		helpers: Some(obj! {
 			// Text decoded as JSON or YAML when it is marked as such, and kept as a string otherwise.
-			"#Decoded" => obj! {
-				"#text" => string_type(),
-				"#json" => bool_type(),
-				"#yaml" => bool_type(),
+			decoded => obj! {
+				text => string_type(),
+				json => bool_type(),
+				yaml => bool_type(),
 				"out" => cue(r#"[
 	if #json {json.Unmarshal(#text)},
 	if #yaml {yaml.Unmarshal(#text)},
@@ -35,7 +41,7 @@ pub fn git_file() -> String {
 			"required" => t::bool().describe("Fail resolution when the file is absent. Set false to read an optional file, which then resolves with found: false and content: null.").default(true),
 		}).into(),
 		run: obj! {
-			"_file" => all!(cue("registry.#ReadFile"), obj! {
+			file => all!(cue("registry.#ReadFile"), obj! {
 				"$params" => obj! {
 					"registry" => p("registry"),
 					"path" => p("path"),
@@ -47,9 +53,9 @@ pub fn git_file() -> String {
 			"errs" => cue(r#"[if params.required.value && !_file.$returns.found {
 	"required file \"\(params.path.value)\" is not in registry \"\(params.registry.value)\"; set required: false to read it as an optional file"
 }]"#),
-			"_path" => p("path"),
+			path => p("path"),
 			"output" => obj! {
-				"found" => cue("_file.$returns.found"),
+				"found" => file.get("$returns").get("found"),
 				"content" => cue(r#"[
 	if !_file.$returns.found {null},
 	(#Decoded & {

@@ -1,12 +1,13 @@
 """nocalhost, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
 from vela_definitions.define import (Clause, Doc, For, If, LABEL_APP_COMPONENT, Let, NULL, all_of, and_, call, context,
-                                     cue, decl, each, eq, local, ne, not_, or_, param_refs, raw_param)
+                                     cue, decl, def_, each, eq, local, ne, not_, or_, param_refs, raw_param)
 from vela_definitions.roles import define_trait
 from vela_definitions.kinds import service
 
 p = param_refs()
 ctx = context()
+devImages = def_("DevImages")
 servicePort = local("servicePort")
 
 print(define_trait(
@@ -14,7 +15,7 @@ print(define_trait(
 	imports=["encoding/json"],
 	helpers={
 		# The dev image for each language nocalhost ships one for.
-		"#DevImages": {
+		devImages: {
 			"go": "nocalhost-docker.pkg.coding.net/nocalhost/dev-images/golang:latest",
 			"java": "nocalhost-docker.pkg.coding.net/nocalhost/dev-images/java:latest",
 			"python": "nocalhost-docker.pkg.coding.net/nocalhost/dev-images/python:latest",

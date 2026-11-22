@@ -4,11 +4,22 @@ package ported
 import io.kubevela.definitions.*
 import io.kubevela.definitions.providers.*
 
+private val duration = def("Duration")
+private val notifyURL = def("NotifyURL")
+private val postJSONTo = def("PostJSONTo")
+private val secretRef = def("SecretRef")
+private val secretString = def("SecretString")
+private val opts = def("opts")
+private val ref = def("ref")
+private val request = def("request")
+private val url = def("url")
 private val e = local("e")
 private val mail = local("mail")
 private val pw = local("pw")
 private val req = local("req")
+private val secret_ = local("secret")
 private val slackText = local("slackText")
+private val stringValue = local("stringValue")
 
 /** notification publishes notification. */
 fun notification(): String = defineWorkflowStep(
@@ -16,28 +27,28 @@ fun notification(): String = defineWorkflowStep(
 	imports = listOf("encoding/base64", "encoding/json", "vela/email", "vela/http", "vela/kube", "vela/util"),
 	helpers = obj(
 		// #SecretRef names a key of a Secret in the step's namespace.
-		"#SecretRef" to obj(
+		secretRef to obj(
 			Doc("name") to usage("name is the name of the secret"),
 			"name" to stringType,
 			Doc("key") to usage("key is the key in the secret"),
 			"key" to stringType,
 		),
 		// #Duration is a Go duration string, which the http provider bounds when the step runs.
-		"#Duration" to all(stringType, cue("=~\"^(([0-9]+(\\\\.[0-9]*)?|\\\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+\$\"")),
+		duration to all(stringType, cue("=~\"^(([0-9]+(\\\\.[0-9]*)?|\\\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+\$\"")),
 		// #NotifyURL is a webhook URL given as is or read from a Secret.
-		"#NotifyURL" to cue("""close({
+		notifyURL to cue("""close({
 	// +usage=the url address content in string
 	value: string
 }) | close({
 	secretRef: #SecretRef
 })"""),
 		// #SecretString reads one key of a Secret in the step's namespace, decoded.
-		"#SecretString" to obj(
-			"#ref" to cue("#SecretRef"),
+		secretString to obj(
+			ref to secretRef,
 			"read" to call(KubeRead, KubeReadParams(
 				value = As<Map<String, Val<Any?>>>(secret(obj(
 					"metadata" to obj(
-						"name" to cue("#ref.name"),
+						"name" to ref["name"],
 						"namespace" to ctx["namespace"],
 					),
 				))),
@@ -45,34 +56,34 @@ fun notification(): String = defineWorkflowStep(
 			"stringValue" to call(UtilConvertString, UtilConvertStringParams(
 				bt = cue("base64.Decode(null, read.\$returns.value.data[#ref.key])"),
 			)),
-			"str" to cue("stringValue.\$returns.str"),
+			"str" to stringValue["\$returns"]["str"],
 		),
 		// #PostJSONTo posts #request, a body of JSON, to a URL given as is or read
 		// from a Secret; opts adds to the request. The body is passed in a struct so
 		// an error in it shows the expression it was built from.
-		"#PostJSONTo" to obj(
-			"#url" to cue("_"),
-			"#request" to cue("{body: _, ...}"),
-			"#opts" to cue("{...}"),
+		postJSONTo to obj(
+			url to cue("_"),
+			request to cue("{body: _, ...}"),
+			opts to cue("{...}"),
 			Let("req") to all(obj(
 				"header" to obj(
 					"Content-Type" to "application/json",
 				),
-			), cue("#request"), cue("#opts")),
-			If(cue("#url.value").isSet()) to obj(
+			), request, opts),
+			If(url["value"].isSet()) to obj(
 				"post" to call(HttpHTTPDo, HttpHTTPDoParams(
 					method = v<String>("POST"),
-					url = cue("#url.value"),
+					url = url["value"],
 					request = req,
 				)),
 			),
-			If(and(cue("#url.secretRef").isSet(), not(cue("#url.value").isSet()))) to obj(
-				"secret" to all(cue("#SecretString"), obj(
-					"#ref" to cue("#url.secretRef"),
+			If(and(url["secretRef"].isSet(), not(url["value"].isSet()))) to obj(
+				"secret" to all(secretString, obj(
+					ref to url["secretRef"],
 				)),
 				"post" to call(HttpHTTPDo, HttpHTTPDoParams(
 					method = v<String>("POST"),
-					url = cue("secret.str"),
+					url = secret_["str"],
 					request = req,
 				)),
 			),
@@ -276,13 +287,13 @@ fun notification(): String = defineWorkflowStep(
 					)),
 				),
 				If(and(pw["secretRef"].isSet(), not(pw["value"].isSet()))) to obj(
-					"secret" to all(cue("#SecretString"), obj(
-						"#ref" to pw["secretRef"],
+					"secret" to all(secretString, obj(
+						ref to pw["secretRef"],
 					)),
 					"send" to all(cue("email.#SendEmail"), obj(
 						"\$params" to all(mail, obj(
 							"from" to obj(
-								"password" to cue("secret.str"),
+								"password" to secret_["str"],
 							),
 						)),
 					)),

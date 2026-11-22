@@ -3,6 +3,13 @@ package ported
 
 import io.kubevela.definitions.*
 
+private val backend = def("Backend")
+private val domain = def("Domain")
+private val http = def("HTTP")
+private val ingressAPIVersion = def("IngressAPIVersion")
+private val legacy = def("Legacy")
+private val port = def("port")
+private val service = def("service")
 private val k = local("k")
 private val v_ = local("v")
 
@@ -11,30 +18,30 @@ fun pureIngress(): String = defineTrait(
 	name = "pure-ingress",
 	helpers = obj(
 		// Clusters before 1.19 serve only the beta Ingress API.
-		"#Legacy" to cue("context.clusterVersion.minor < 19"),
-		"#IngressAPIVersion" to cue("[if #Legacy {\"networking.k8s.io/v1beta1\"}, \"networking.k8s.io/v1\"][0]"),
+		legacy to cue("context.clusterVersion.minor < 19"),
+		ingressAPIVersion to cue("[if #Legacy {\"networking.k8s.io/v1beta1\"}, \"networking.k8s.io/v1\"][0]"),
 		// The backend an Ingress path routes to, in the shape its API version takes.
-		"#Backend" to obj(
-			"#service" to stringType,
-			"#port" to intType,
-			If(cue("#Legacy")) to obj(
-				"serviceName" to cue("#service"),
-				"servicePort" to cue("#port"),
+		backend to obj(
+			service to stringType,
+			port to intType,
+			If(legacy) to obj(
+				"serviceName" to service,
+				"servicePort" to port,
 			),
-			If(not(cue("#Legacy"))) to obj(
+			If(not(legacy)) to obj(
 				"service" to obj(
-					"name" to cue("#service"),
+					"name" to service,
 					"port" to obj(
-						"number" to cue("#port"),
+						"number" to port,
 					),
 				),
 			),
 		),
-		"#Domain" to all(parameterSchema, obj(
+		domain to all(parameterSchema, obj(
 			"type" to stringType,
 			"description" to "Specify the domain you want to expose",
 		)),
-		"#HTTP" to all(parameterSchema, obj(
+		http to all(parameterSchema, obj(
 			"type" to cue("""{
 	[string]: int
 }"""),
@@ -60,7 +67,7 @@ fun pureIngress(): String = defineTrait(
 	outputs = obj(
 		"ingress" to obj(
 			"resource" to obj(
-				"apiVersion" to cue("#IngressAPIVersion"),
+				"apiVersion" to ingressAPIVersion,
 				"kind" to "Ingress",
 				"metadata" to obj(
 					"name" to ctx["name"],
@@ -73,12 +80,12 @@ fun pureIngress(): String = defineTrait(
 								"paths" to arr(
 									each(For("k, v", p("http")), obj(
 										"path" to k,
-										If(not(cue("#Legacy"))) to obj(
+										If(not(legacy)) to obj(
 											"pathType" to "ImplementationSpecific",
 										),
-										"backend" to all(cue("#Backend"), obj(
-											"#service" to ctx["name"],
-											"#port" to v_,
+										"backend" to all(backend, obj(
+											service to ctx["name"],
+											port to v_,
 										)),
 									)),
 								),

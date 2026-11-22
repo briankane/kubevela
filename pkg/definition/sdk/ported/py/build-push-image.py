@@ -1,23 +1,25 @@
 """build-push-image, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
-from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, each, eq,
-                                     local, ne, not_, or_, param_refs, raw_param, string_type)
+from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, def_,
+                                     each, eq, local, ne, not_, or_, param_refs, raw_param, string_type)
 from vela_definitions.roles import define_workflow_step
 from vela_definitions.kinds import pod
 from vela_definitions.providers import KubeApply, KubeApplyParams, KubeRead, KubeReadParams, UtilLog, UtilLogParams
 
 p = param_refs()
 ctx = context()
+git = def_("Git")
 build = local("build")
 creds = local("creds")
 pod_ = local("pod")
+read = local("read")
 
 print(define_workflow_step(
 	"build-push-image",
 	imports=["strings", "vela/builtin", "vela/kube", "vela/util"],
 	helpers={
 		# #Git is a build context in a branch of a git repository.
-		"#Git": {
+		git: {
 			"git": string_type,
 			"branch": string_type.default("master"),
 		},
@@ -150,9 +152,9 @@ print(define_workflow_step(
 			}),
 		)),
 		"wait": all_of(cue("builtin.#ConditionalWait"), {
-			If(cue("read.$returns.value.status").is_set()): {
+			If(read["$returns"].value.status.is_set()): {
 				"$params": {
-					"continue": eq(cue("read.$returns.value.status.phase"), "Succeeded"),
+					"continue": eq(read["$returns"].value.status.phase, "Succeeded"),
 				},
 			},
 		}),

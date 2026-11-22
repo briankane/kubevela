@@ -3,13 +3,23 @@ use vela_definitions::*;
 
 /// affinity publishes affinity.
 pub fn affinity() -> String {
+	let affinityRules = def("AffinityRules");
+	let labelSelector = def("LabelSelector");
+	let nodeSelectorReq = def("NodeSelectorReq");
+	let nodeSelectorTerm = def("NodeSelectorTerm");
+	let podAffinity = def("PodAffinity");
+	let podAffinityRules = def("PodAffinityRules");
+	let podAffinityTerm = def("PodAffinityTerm");
+	let skipScheduling = def("SkipScheduling");
+	let rules = def("rules");
 	let k = local("k");
 	let podSpec = local("podSpec");
+	let type_ = local("type");
 	TraitDefinition {
 		name: "affinity",
 		imports: vec!["list", "strings"],
 		helpers: Some(obj! {
-			"#LabelSelector" => obj! {
+			labelSelector => obj! {
 				optional("matchLabels") => cue(r#"{
 	[string]: string
 }"#),
@@ -19,47 +29,47 @@ pub fn affinity() -> String {
 	values?: [...string]
 }]"#),
 			},
-			"#PodAffinityTerm" => obj! {
-				optional("labelSelector") => cue("#LabelSelector"),
+			podAffinityTerm => obj! {
+				optional("labelSelector") => labelSelector.clone(),
 				optional("namespace") => string_type(),
 				optional("namespaces") => list_type(string_type()),
 				"topologyKey" => string_type(),
-				optional("namespaceSelector") => cue("#LabelSelector"),
+				optional("namespaceSelector") => labelSelector.clone(),
 			},
 			// Pod affinity or anti-affinity rules, as the trait takes them.
-			"#PodAffinityRules" => obj! {
+			podAffinityRules => obj! {
 				optional("required") => cue("[...#PodAffinityTerm]"),
 				optional("preferred") => cue(r#"[...{
 	weight:          int & >=1 & <=100
 	podAffinityTerm: #PodAffinityTerm
 }]"#),
 			},
-			"#NodeSelectorReq" => obj! {
+			nodeSelectorReq => obj! {
 				"key" => string_type(),
 				"operator" => cue("*\"In\" | \"NotIn\" | \"Exists\" | \"DoesNotExist\" | \"Gt\" | \"Lt\""),
 				optional("values") => list_type(string_type()),
 			},
-			"#NodeSelectorTerm" => obj! {
+			nodeSelectorTerm => obj! {
 				optional("matchExpressions") => cue("[...#NodeSelectorReq]"),
 				optional("matchFields") => cue("[...#NodeSelectorReq]"),
 			},
 			// Named type so SDK gen-api emits AffinityRules, not Affinity (which would clash with the Affinity() constructor).
-			"#AffinityRules" => obj! {
+			affinityRules => obj! {
 				optional("nodeAffinity") => cue("{...}"),
 				optional("podAffinity") => cue("{...}"),
 				optional("podAntiAffinity") => cue("{...}"),
 			},
 			// Namespace helpers are k8s-objects named *-ns / *-namespace (addon
 			// convention). A webservice named backend-ns is not skipped. raw is skipped.
-			"#SkipScheduling" => obj! {
+			skipScheduling => obj! {
 				"name" => string_type(),
 				"type" => string_type(),
-				"skip" => or(eq(cue("type"), "raw"), and(eq(cue("type"), "k8s-objects"), or(cue("strings.HasSuffix(name, \"-ns\")"), cue("strings.HasSuffix(name, \"-namespace\")")))),
+				"skip" => or(eq(type_.clone(), "raw"), and(eq(type_.clone(), "k8s-objects"), or(cue("strings.HasSuffix(name, \"-ns\")"), cue("strings.HasSuffix(name, \"-namespace\")")))),
 			},
 			// The pod affinity rules in Kubernetes' spelling.
-			"#PodAffinity" => obj! {
-				"#rules" => cue("#PodAffinityRules"),
-				If(cue("#rules.required").is_set()) => obj! {
+			podAffinity => obj! {
+				rules => podAffinityRules.clone(),
+				If(rules.get("required").is_set()) => obj! {
 					"requiredDuringSchedulingIgnoredDuringExecution" => cue(r#"[for k in #rules.required {
 	for f in ["labelSelector", "namespace", "namespaces"] if k[f] != _|_ {(f): k[f]}
 	topologyKey: k.topologyKey
@@ -68,9 +78,9 @@ pub fn affinity() -> String {
 	}
 }]"#),
 				},
-				If(cue("#rules.preferred").is_set()) => obj! {
+				If(rules.get("preferred").is_set()) => obj! {
 					"preferredDuringSchedulingIgnoredDuringExecution" => arr![
-						each(For("k", cue("#rules.preferred")), obj! {
+						each(For("k", rules.get("preferred")), obj! {
 							"weight" => k.get("weight"),
 							"podAffinityTerm" => k.get("podAffinityTerm"),
 						}),

@@ -24,6 +24,22 @@ import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 func Daemon() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
+	daemonVolumeMounts := sdk.Definition("DaemonVolumeMounts")
+	env := sdk.Definition("Env")
+	httpGet := sdk.Definition("HTTPGet")
+	hostAliases := sdk.Definition("HostAliases")
+	items := sdk.Definition("Items")
+	legacyVolumes := sdk.Definition("LegacyVolumes")
+	podParams := sdk.Definition("PodParams")
+	probeBase := sdk.Definition("ProbeBase")
+	serviceParams := sdk.Definition("ServiceParams")
+	serviceProbe := sdk.Definition("ServiceProbe")
+	expose := sdk.Definition("expose")
+	kind := sdk.Definition("kind")
+	pod := sdk.Hidden("Pod")
+	service := sdk.Hidden("Service")
+	exposed := sdk.Hidden("exposed")
+	pod_ := sdk.Hidden("pod")
 	current := sdk.Local("current")
 	desired := sdk.Local("desired")
 	legacy := sdk.Local("legacy")
@@ -40,8 +56,8 @@ func Daemon() ([]byte, error) {
 		Imports: []string{"strconv", "vela/k8s"},
 		Helpers: sdk.Obj{
 			// _Pod is a workload whose resource carries _pod, the pod template.
-			{"_Pod", sdk.All(sdk.ComponentSchema, sdk.Obj{
-				{"params", sdk.Raw("#PodParams")},
+			{pod, sdk.All(sdk.ComponentSchema, sdk.Obj{
+				{"params", podParams},
 				{sdk.Let("vm"), sdk.P("volumeMounts")},
 				{sdk.Let("mounts"), sdk.Arr{
 					sdk.Each(sdk.Clause("for kind in [\"pvc\", \"configMap\", \"secret\", \"emptyDir\", \"hostPath\"] if vm != _|_ if vm[kind] != _|_ for v in vm[kind]"), sdk.Obj{
@@ -103,7 +119,7 @@ func Daemon() ([]byte, error) {
 	for i, vi in volumesList if len([for j, vj in volumesList if j < i && vj.name == vi.name {vj}]) == 0 {vi},
 ]`)},
 				{sdk.Let("legacy"), sdk.And(sdk.P("volumes").IsSet(), sdk.Not(sdk.P("volumeMounts").IsSet()))},
-				{"_pod", sdk.Obj{
+				{pod_, sdk.Obj{
 					{"metadata", sdk.Obj{
 						{"labels", sdk.Raw(`{
 	if params.labels.value != _|_ {
@@ -219,25 +235,25 @@ func Daemon() ([]byte, error) {
 			})},
 			// _Service is a long-running apps/v1 workload of kind #kind, its exposed ports
 			// published as the Service #expose.
-			{"_Service", sdk.All(sdk.Raw("_Pod"), sdk.Obj{
-				{"#kind", sdk.StringType},
-				{"#expose", sdk.StringType},
-				{"params", sdk.Raw("#ServiceParams")},
+			{service, sdk.All(pod, sdk.Obj{
+				{kind, sdk.StringType},
+				{expose, sdk.StringType},
+				{"params", serviceParams},
 				{"workload", sdk.Obj{
 					{"resource", sdk.Obj{
 						{"apiVersion", "apps/v1"},
-						{"kind", sdk.Raw("#kind")},
+						{"kind", kind},
 						{"spec", sdk.Obj{
 							{"selector", sdk.Obj{
 								{"matchLabels", sdk.Obj{
 									{sdk.LabelAppComponent, ctx.Get("name")},
 								}},
 							}},
-							{"template", sdk.Raw("_pod")},
+							{"template", pod_},
 						}},
 					}},
 				}},
-				{"_pod", sdk.Obj{
+				{pod_, sdk.Obj{
 					{"metadata", sdk.Obj{
 						{"labels", sdk.Obj{
 							{sdk.If(sdk.P("addRevisionLabel")), sdk.Obj{
@@ -263,7 +279,7 @@ func Daemon() ([]byte, error) {
 						}},
 					}},
 				}},
-				{"_exposed", sdk.Raw("[...]")},
+				{exposed, sdk.Raw("[...]")},
 				{"outputs", sdk.Raw(`{
 	(#expose): {
 		when: len(_exposed) != 0
@@ -280,7 +296,7 @@ func Daemon() ([]byte, error) {
 	}
 }`)},
 			})},
-			{"#ProbeBase", sdk.Obj{
+			{probeBase, sdk.Obj{
 				{sdk.Doc(sdk.Optional("exec")), sdk.Usage("Instructions for assessing container health by executing a command. Either this attribute or the httpGet attribute or the tcpSocket attribute MUST be specified. This attribute is mutually exclusive with both the httpGet attribute and the tcpSocket attribute.")},
 				{sdk.Optional("exec"), sdk.Obj{
 					{sdk.Doc("command"), sdk.Usage("A command to be executed inside the container to assess its health. Each space delimited token of the command is a separate array element. Commands exiting 0 are considered to be successful probes, whilst all other exit codes are considered failures.")},
@@ -302,7 +318,7 @@ func Daemon() ([]byte, error) {
 				{sdk.Doc("failureThreshold"), sdk.Usage("Number of consecutive failures required to determine the container is not alive (liveness probe) or not ready (readiness probe).")},
 				{"failureThreshold", sdk.IntType.Default(3)},
 			}},
-			{"#HTTPGet", sdk.Obj{
+			{httpGet, sdk.Obj{
 				{sdk.Doc("path"), sdk.Usage("The endpoint, relative to the port, to which the HTTP GET request should be directed.")},
 				{"path", sdk.StringType},
 				{sdk.Doc("port"), sdk.Usage("The TCP socket within the container to which the HTTP GET request should be directed.")},
@@ -313,7 +329,7 @@ func Daemon() ([]byte, error) {
 }]`)},
 			}},
 			// #ServiceProbe is the probe of a long-running container, which may name the host and scheme.
-			{"#ServiceProbe", sdk.Raw(`{
+			{serviceProbe, sdk.Raw(`{
 	#ProbeBase
 
 	// +usage=Instructions for assessing container health by executing an HTTP GET request. Either this attribute or the exec attribute or the tcpSocket attribute MUST be specified. This attribute is mutually exclusive with both the exec attribute and the tcpSocket attribute.
@@ -323,7 +339,7 @@ func Daemon() ([]byte, error) {
 		scheme?: *"HTTP" | string
 	}
 }`)},
-			{"#Env", sdk.Raw(`[...{
+			{env, sdk.Raw(`[...{
 	// +usage=Environment variable name
 	name: string
 	// +usage=The value of the environment variable
@@ -346,13 +362,13 @@ func Daemon() ([]byte, error) {
 		}
 	}
 }]`)},
-			{"#Items", sdk.Raw(`[...{
+			{items, sdk.Raw(`[...{
 	key:  string
 	path: string
 	mode: *511 | int
 }]`)},
 			// #DaemonVolumeMounts has no subPath, and a hostPath mount may be read-only or propagate.
-			{"#DaemonVolumeMounts", sdk.Obj{
+			{daemonVolumeMounts, sdk.Obj{
 				{sdk.Doc(sdk.Optional("pvc")), sdk.Usage("Mount PVC type volume")},
 				{sdk.Optional("pvc"), sdk.Raw(`[...{
 	name:      string
@@ -391,7 +407,7 @@ func Daemon() ([]byte, error) {
 	readOnly?:         bool
 }]`)},
 			}},
-			{"#LegacyVolumes", sdk.Raw(`[...{
+			{legacyVolumes, sdk.Raw(`[...{
 	name:      string
 	mountPath: string
 	// +usage=Specify volume type, options: "pvc","configMap","secret","emptyDir", default to emptyDir
@@ -413,13 +429,13 @@ func Daemon() ([]byte, error) {
 		medium: *"" | "Memory"
 	}
 }]`)},
-			{"#HostAliases", sdk.Raw(`[...{
+			{hostAliases, sdk.Raw(`[...{
 	ip: string
 	hostnames: [...string]
 }]`)},
 			// #PodParams are the parameters every workload component shares; the probe and
 			// volumeMounts types differ, so each mixin sets them.
-			{"#PodParams", sdk.All(sdk.ParamsSchema, sdk.Obj{
+			{podParams, sdk.All(sdk.ParamsSchema, sdk.Obj{
 				{"labels", sdk.Obj{
 					{"type", sdk.Raw(`{
 	[string]: string
@@ -451,7 +467,7 @@ func Daemon() ([]byte, error) {
 					{"description", "Commands to run in the container"},
 				}},
 				{"env", sdk.Obj{
-					{"type", sdk.Raw("#Env")},
+					{"type", env},
 					{"description", "Define arguments by using environment variables"},
 				}},
 				{"cpu", sdk.Obj{
@@ -463,7 +479,7 @@ func Daemon() ([]byte, error) {
 					{"description", "Specifies the attributes of the memory resource required for the container."},
 				}},
 				{"volumes", sdk.Obj{
-					{"type", sdk.Raw("#LegacyVolumes")},
+					{"type", legacyVolumes},
 					{"description", "Deprecated field, use volumeMounts instead."},
 				}},
 				{"livenessProbe", sdk.Obj{
@@ -474,7 +490,7 @@ func Daemon() ([]byte, error) {
 				}},
 			})},
 			// #ServiceParams are what the long-running workloads add.
-			{"#ServiceParams", sdk.All(sdk.ParamsSchema, sdk.Obj{
+			{serviceParams, sdk.All(sdk.ParamsSchema, sdk.Obj{
 				{"port", sdk.Obj{
 					{"type", sdk.IntType},
 					{"hidden", true},
@@ -491,21 +507,21 @@ func Daemon() ([]byte, error) {
 					{"description", "If addRevisionLabel is true, the revision label will be added to the underlying pods"},
 				}},
 				{"hostAliases", sdk.Obj{
-					{"type", sdk.Raw("#HostAliases")},
+					{"type", hostAliases},
 					{"description", "Specify the hostAliases to add"},
 				}},
 				{"livenessProbe", sdk.Obj{
-					{"type", sdk.Raw("#ServiceProbe")},
+					{"type", serviceProbe},
 				}},
 				{"readinessProbe", sdk.Obj{
-					{"type", sdk.Raw("#ServiceProbe")},
+					{"type", serviceProbe},
 				}},
 			})},
 		},
-		With: []any{sdk.Raw("_Service")},
+		With: []any{service},
 		More: sdk.Obj{
-			{"#kind", "DaemonSet"},
-			{"#expose", "webserviceExpose"},
+			{kind, "DaemonSet"},
+			{expose, "webserviceExpose"},
 			{sdk.Let("portList"), sdk.Arr{
 				sdk.Each(sdk.Clause("if params.ports.value != _|_ for v in params.ports.value"), sdk.Obj{
 					{"port", v.Get("port")},
@@ -514,7 +530,7 @@ func Daemon() ([]byte, error) {
 					{"name", sdk.OrElse(v.Get("name"), sdk.Raw("\"port-\" + strconv.FormatInt(v.port, 10)"))},
 				}),
 			}},
-			{"_pod", sdk.Obj{
+			{pod_, sdk.Obj{
 				{"spec", sdk.Obj{
 					{"containers", sdk.Arr{
 						sdk.Obj{
@@ -531,7 +547,7 @@ func Daemon() ([]byte, error) {
 					}},
 				}},
 			}},
-			{"_exposed", sdk.Arr{
+			{exposed, sdk.Arr{
 				sdk.Each(sdk.Clause("for p in portList if p.expose"), sdk.Obj{
 					{"port", p_.Get("port")},
 					{"targetPort", p_.Get("port")},

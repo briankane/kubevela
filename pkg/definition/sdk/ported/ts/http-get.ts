@@ -1,19 +1,26 @@
 // http-get, generated from its CUE by structured.GenerateSDK.
-import { all, and, boolType, call, Clause, context, cue, decl, Doc, each, eq, For, If, intType, Let, ne, not, or, paramRefs, rawParam, stringType, t } from "../../ts/typed";
+import { all, and, boolType, call, Clause, context, cue, decl, def, Doc, each, eq, For, hidden, If, intType, Let, ne, not, or, paramRefs, rawParam, stringType, t } from "../../ts/typed";
 import { defineSource } from "../../ts/roles";
 
 const p = paramRefs();
 const ctx = context();
+const decoded = def("Decoded");
+const json = def("json");
+const text = def("text");
+const yaml = def("yaml");
+const contentType = hidden("contentType");
+const res = hidden("res");
+const status = hidden("status");
 
 console.log(defineSource({
 	name: "http-get",
 	imports: ["encoding/json", "encoding/yaml", "strings", "vela/http"],
 	helpers: {
 		// Text decoded as JSON or YAML when it is marked as such, and kept as a string otherwise.
-		"#Decoded": {
-			"#text": stringType,
-			"#json": boolType,
-			"#yaml": boolType,
+		[decoded]: {
+			[text]: stringType,
+			[json]: boolType,
+			[yaml]: boolType,
 			out: cue(String.raw`[
 	if #json {json.Unmarshal(#text)},
 	if #yaml {yaml.Unmarshal(#text)},
@@ -34,16 +41,16 @@ console.log(defineSource({
 		"url": t.string().describe("The URL to GET"),
 	}),
 	run: {
-		_res: all(cue("http.#Get"), {
+		[res]: all(cue("http.#Get"), {
 			$params: {
 				url: p.url,
 			},
 		}),
-		_status: cue("_res.$returns.statusCode"),
+		[status]: res.$returns.statusCode,
 		errs: cue("[if _status \u003c 200 || _status \u003e 299 {\"GET \\(params.url.value) returned \\(_status)\"}]"),
-		_contentType: cue("*strings.ToLower(_res.$returns.header[\"Content-Type\"][0]) | \"\""),
+		[contentType]: cue("*strings.ToLower(_res.$returns.header[\"Content-Type\"][0]) | \"\""),
 		output: {
-			statusCode: cue("_status"),
+			statusCode: status,
 			content: cue(String.raw`(#Decoded & {
 	#text: *_res.$returns.body | ""
 	#json: strings.Contains(_contentType, "json")

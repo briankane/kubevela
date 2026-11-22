@@ -1,9 +1,11 @@
 // podsecuritycontext, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, Doc, each, enumType, eq, For, If, Let, listType, ne, not, optional, or, paramRefs, rawParam, stringType, t, traitSchema, usage } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, def, Doc, each, enumType, eq, For, If, Let, listType, local, ne, not, optional, or, paramRefs, rawParam, stringType, t, traitSchema, usage } from "../../ts/typed";
 import { defineTrait } from "../../ts/roles";
 
 const p = paramRefs();
 const ctx = context();
+const securityProfile = def("SecurityProfile");
+const podTrait = local("PodTrait");
 
 console.log(defineTrait({
 	name: "podsecuritycontext",
@@ -19,13 +21,13 @@ console.log(defineTrait({
 				"jobs.batch",
 			]),
 		}),
-		"#SecurityProfile": {
+		[securityProfile]: {
 			type: enumType("RuntimeDefault", "Unconfined", "Localhost"),
 			[Doc(optional("localhostProfile"))]: usage("localhostProfile is required when type is 'Localhost'"),
 			[optional("localhostProfile")]: stringType,
 		},
 	},
-	with: [cue("PodTrait")],
+	with: [podTrait],
 	description: "Adds security context to the pod spec in path 'spec.template.spec.securityContext'.",
 	params: decl({
 		"appArmorProfile": t.cue("#SecurityProfile").describe("Specify the AppArmor profile for the pod").optional(),

@@ -1,21 +1,23 @@
 // build-push-image, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, local, ne, not, or, paramRefs, rawParam, stringType, t } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, def, Doc, each, eq, For, If, Let, local, ne, not, or, paramRefs, rawParam, stringType, t } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
 import { pod } from "../../ts/kinds";
 import { kube, util } from "../../ts/providers";
 
 const p = paramRefs();
 const ctx = context();
+const git = def("Git");
 const build = local("build");
 const creds = local("creds");
 const pod_ = local("pod");
+const read = local("read");
 
 console.log(defineWorkflowStep({
 	name: "build-push-image",
 	imports: ["strings", "vela/builtin", "vela/kube", "vela/util"],
 	helpers: {
 		// #Git is a build context in a branch of a git repository.
-		"#Git": {
+		[git]: {
 			git: stringType,
 			branch: stringType.default("master"),
 		},
@@ -148,9 +150,9 @@ console.log(defineWorkflowStep({
 			}),
 		}),
 		wait: all(cue("builtin.#ConditionalWait"), {
-			[If(cue("read.$returns.value.status").isSet())]: {
+			[If(read.$returns.value.status.isSet())]: {
 				$params: {
-					continue: eq(cue("read.$returns.value.status.phase"), "Succeeded"),
+					continue: eq(read.$returns.value.status.phase, "Succeeded"),
 				},
 			},
 		}),

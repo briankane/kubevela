@@ -1,10 +1,16 @@
 // storage, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, listType, local, ne, not, or, orElse, paramRefs, patchKey, rawParam, stringType, t, traitSchema } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, def, Doc, each, eq, For, If, Let, listType, local, ne, not, or, orElse, paramRefs, patchKey, rawParam, stringType, t, traitSchema } from "../../ts/typed";
 import { defineTrait } from "../../ts/roles";
 
 const p = paramRefs();
 const ctx = context();
-const v = local("v");
+const items = def("Items");
+const size = def("Size");
+const volumeSource = def("VolumeSource");
+const prefix = def("prefix");
+const v = def("v");
+const podTrait = local("PodTrait");
+const v_ = local("v");
 
 console.log(defineTrait({
 	name: "storage",
@@ -21,21 +27,21 @@ console.log(defineTrait({
 				"jobs.batch",
 			]),
 		}),
-		"#Size": cue("=~\"^([1-9][0-9]{0,63})(E|P|T|G|M|K|Ei|Pi|Ti|Gi|Mi|Ki)$\""),
+		[size]: cue("=~\"^([1-9][0-9]{0,63})(E|P|T|G|M|K|Ei|Pi|Ti|Gi|Mi|Ki)$\""),
 		// A data source for a PVC.
-		"#VolumeSource": {
+		[volumeSource]: {
 			name: stringType,
 			kind: stringType,
 			apiGroup: stringType,
 		},
 		// Keys of a ConfigMap or Secret projected into the volume.
-		"#Items": cue(String.raw`[...{
+		[items]: cue(String.raw`[...{
 	key:  string
 	path: string
 	mode: *511 | int
 }]`),
 	},
-	with: [cue("PodTrait")],
+	with: [podTrait],
 	more: {
 		[Let("pvcs")]: orElse(p.pvc, []),
 		[Let("configMaps")]: orElse(p.configMap, []),
@@ -69,12 +75,12 @@ console.log(defineTrait({
 ])`),
 		// A mount of the volume named prefix + v.name, read-only if v asks for it.
 		[Let("mountOf")]: {
-			"#prefix": stringType,
-			"#v": cue("{...}"),
+			[prefix]: stringType,
+			[v]: cue("{...}"),
 			name: cue("#prefix + #v.name"),
-			mountPath: cue("#v.mountPath"),
-			[If(cue("#v.subPath").isSet())]: {
-				subPath: cue("#v.subPath"),
+			mountPath: v.mountPath,
+			[If(v.subPath.isSet())]: {
+				subPath: v.subPath,
 			},
 			[Clause("if #v.readOnly != _|_ if #v.readOnly")]: {
 				readOnly: true,
@@ -97,9 +103,9 @@ console.log(defineTrait({
 		[Let("devices")]: [
 			each(Clause("for v in pvcs if v.volumeMode == \"Block\""), {
 				name: cue("\"pvc-\" + v.name"),
-				devicePath: v.mountPath,
-				[If(v.subPath.isSet())]: {
-					subPath: v.subPath,
+				devicePath: v_.mountPath,
+				[If(v_.subPath.isSet())]: {
+					subPath: v_.subPath,
 				},
 			}),
 		],

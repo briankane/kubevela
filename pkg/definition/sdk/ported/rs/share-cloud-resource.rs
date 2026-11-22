@@ -3,12 +3,15 @@ use vela_definitions::*;
 
 /// share_cloud_resource publishes share-cloud-resource.
 pub fn share_cloud_resource() -> String {
+	let envBindingParams = def("EnvBindingParams");
+	let thisApp = def("ThisApp");
+	let cloudResourceStep = local("CloudResourceStep");
 	WorkflowStepDefinition {
 		name: "share-cloud-resource",
 		imports: vec!["vela/op"],
 		helpers: Some(obj! {
 			// The env-binding policy and env a cloud resource is delivered through.
-			"#EnvBindingParams" => all!(params_schema(), obj! {
+			envBindingParams => all!(params_schema(), obj! {
 				"policy" => obj! {
 					"type" => string_type(),
 					"default" => "",
@@ -21,7 +24,7 @@ pub fn share_cloud_resource() -> String {
 				},
 			}),
 			// The Application the step runs in.
-			"#ThisApp" => cue(r#"{
+			thisApp => cue(r#"{
 	namespace: context.namespace
 	name:      context.name
 	...
@@ -29,10 +32,10 @@ pub fn share_cloud_resource() -> String {
 			Let("CloudResourceStep") => all!(workflow_step_schema(), obj! {
 				"category" => "Application Delivery",
 				"scope" => "Application",
-				"params" => cue("#EnvBindingParams"),
+				"params" => envBindingParams.clone(),
 			}),
 		}.into_value()),
-		with: vec![cue("CloudResourceStep").into_value()],
+		with: vec![cloudResourceStep.clone().into_value()],
 		description: "Sync secrets created by terraform component to runtime clusters so that runtime clusters can share the created cloud resource.".into(),
 		params: decl(obj! {
 			"placements" => t::cue(r#"[...{
@@ -41,7 +44,7 @@ pub fn share_cloud_resource() -> String {
 }]"#).describe("Declare the location to bind"),
 		}).into(),
 		run: obj! {
-			"app" => all!(cue("op.#ShareCloudResource"), cue("#ThisApp"), obj! {
+			"app" => all!(cue("op.#ShareCloudResource"), thisApp.clone(), obj! {
 				"env" => p("env"),
 				"policy" => p("policy"),
 				"placements" => p("placements"),

@@ -24,6 +24,7 @@ import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 func Expose() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
+	name := sdk.Hidden("name")
 	ip := sdk.Local("ip")
 	p_ := sdk.Local("p")
 	svc := sdk.Local("svc")
@@ -92,8 +93,8 @@ func Expose() ([]byte, error) {
 										{"name", v.Get("name")},
 									}},
 									{sdk.If(sdk.Not(v.Get("name").IsSet())), sdk.Obj{
-										{"_name", sdk.Raw("\"port-\" + strconv.FormatInt(v.port, 10)")},
-										{"name", sdk.Raw("*_name | string")},
+										{name, sdk.Raw("\"port-\" + strconv.FormatInt(v.port, 10)")},
+										{"name", sdk.StringType.Default(name)},
 										{sdk.If(sdk.Ne(v.Get("protocol"), "TCP")), sdk.Obj{
 											{"name", sdk.Raw("_name + \"-\" + strings.ToLower(v.protocol)")},
 										}},

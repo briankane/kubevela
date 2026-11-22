@@ -3,6 +3,7 @@ package ported
 
 import io.kubevela.definitions.*
 
+private val rendered = hidden("rendered")
 private val opts = local("opts")
 private val rel = local("rel")
 private val velaContext = local("velaContext")
@@ -43,7 +44,7 @@ fun helmchart(): String = defineComponent(
 				"cluster" to ctx["cluster"],
 			),
 		),
-		"_rendered" to all(cue("helm.#Render"), obj(
+		rendered to all(cue("helm.#Render"), obj(
 			"\$params" to obj(
 				"chart" to p("chart"),
 				"release" to rel,

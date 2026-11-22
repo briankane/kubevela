@@ -1,21 +1,29 @@
 """http-get, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
 from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, bool_type, call, context, cue, decl,
-                                     each, eq, int_type, ne, not_, or_, param_refs, raw_param, string_type)
+                                     def_, each, eq, hidden, int_type, ne, not_, or_, param_refs, raw_param,
+                                     string_type)
 from vela_definitions.roles import define_source
 
 p = param_refs()
 ctx = context()
+decoded = def_("Decoded")
+json = def_("json")
+text = def_("text")
+yaml = def_("yaml")
+contentType = hidden("contentType")
+res = hidden("res")
+status = hidden("status")
 
 print(define_source(
 	"http-get",
 	imports=["encoding/json", "encoding/yaml", "strings", "vela/http"],
 	helpers={
 		# Text decoded as JSON or YAML when it is marked as such, and kept as a string otherwise.
-		"#Decoded": {
-			"#text": string_type,
-			"#json": bool_type,
-			"#yaml": bool_type,
+		decoded: {
+			text: string_type,
+			json: bool_type,
+			yaml: bool_type,
 			"out": cue(r'''[
 	if #json {json.Unmarshal(#text)},
 	if #yaml {yaml.Unmarshal(#text)},
@@ -36,16 +44,16 @@ print(define_source(
 		"url": string().describe("The URL to GET"),
 	}),
 	run={
-		"_res": all_of(cue("http.#Get"), {
+		res: all_of(cue("http.#Get"), {
 			"$params": {
 				"url": p.url,
 			},
 		}),
-		"_status": cue("_res.$returns.statusCode"),
+		status: res["$returns"].statusCode,
 		"errs": cue("[if _status \u003c 200 || _status \u003e 299 {\"GET \\(params.url.value) returned \\(_status)\"}]"),
-		"_contentType": cue("*strings.ToLower(_res.$returns.header[\"Content-Type\"][0]) | \"\""),
+		contentType: cue("*strings.ToLower(_res.$returns.header[\"Content-Type\"][0]) | \"\""),
 		"output": {
-			"statusCode": cue("_status"),
+			"statusCode": status,
 			"content": cue(r'''(#Decoded & {
 	#text: *_res.$returns.body | ""
 	#json: strings.Contains(_contentType, "json")

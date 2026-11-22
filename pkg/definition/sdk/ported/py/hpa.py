@@ -1,18 +1,26 @@
 """hpa, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
-from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, each,
-                                     enum_type, eq, int_type, ne, not_, or_, param_refs, params_schema, raw_param,
-                                     string_type, trait_schema)
+from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, def_,
+                                     each, enum_type, eq, int_type, local, ne, not_, or_, param_refs, params_schema,
+                                     raw_param, string_type, trait_schema)
 from vela_definitions.roles import define_trait
 
 p = param_refs()
 ctx = context()
+scaleParams = def_("ScaleParams")
+scaleSpec = def_("ScaleSpec")
+target = def_("Target")
+params = def_("params")
+type = def_("type")
+value = def_("value")
+autoscaler = local("Autoscaler")
+params_ = local("params")
 
 print(define_trait(
 	"hpa",
 	helpers={
 		# The replica bounds and scale target every HorizontalPodAutoscaler trait takes.
-		"#ScaleParams": all_of(params_schema, {
+		scaleParams: all_of(params_schema, {
 			"min": {
 				"type": int_type,
 				"default": 1,
@@ -35,7 +43,7 @@ print(define_trait(
 			},
 		}),
 		# The spec fields of a HorizontalPodAutoscaler set from #ScaleParams.
-		"#ScaleSpec": cue(r'''{
+		scaleSpec: cue(r'''{
 	#params: _
 	scaleTargetRef: {
 		apiVersion: #params.targetAPIVersion.value
@@ -47,15 +55,15 @@ print(define_trait(
 	...
 }'''),
 		# A metric target: a percentage of the request, or a direct value.
-		"#Target": {
-			"#type": enum_type("Utilization", "AverageValue"),
-			"#value": cue("_"),
-			"type": cue("#type"),
-			If(eq(cue("#type"), "Utilization")): {
-				"averageUtilization": cue("#value"),
+		target: {
+			type: enum_type("Utilization", "AverageValue"),
+			value: cue("_"),
+			"type": type,
+			If(eq(type, "Utilization")): {
+				"averageUtilization": value,
 			},
-			If(eq(cue("#type"), "AverageValue")): {
-				"averageValue": cue("#value"),
+			If(eq(type, "AverageValue")): {
+				"averageValue": value,
 			},
 		},
 		Let("Autoscaler"): all_of(trait_schema, {
@@ -63,10 +71,10 @@ print(define_trait(
 				"deployments.apps",
 				"statefulsets.apps",
 			],
-			"params": cue("#ScaleParams"),
+			"params": scaleParams,
 		}),
 	},
-	with_=[cue("Autoscaler")],
+	with_=[autoscaler],
 	description="Configure k8s HPA for Deployment or Statefulsets",
 	podDisruptive=False,
 	params=decl({
@@ -97,8 +105,8 @@ print(define_trait(
 				"metadata": {
 					"name": ctx.name,
 				},
-				"spec": all_of(all_of(cue("#ScaleSpec"), {
-					"#params": cue("params"),
+				"spec": all_of(all_of(scaleSpec, {
+					params: params_,
 				}), {
 					"metrics": cue(r'''[
 	{
