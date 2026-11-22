@@ -11,14 +11,14 @@ Signatures are written as CUE: `?` is optional, `*x` is the default, `|` separat
 **What this API tests.** Scenarios test what runs on KubeVela: definitions, addons, modules, packages and the
 applications built from them. They are written in CUE, the language of the thing under test, and need no Go
 toolchain. KubeVela itself (its controllers, webhooks, CLI, sharding, multi-cluster) is tested in Go, as it is
-today, and its suites share this runner's KWOK and Docker harness rather than this API; see
+today, and its suites share this runner's simulated-cluster harness in Docker rather than this API; see
 [Not in this API](#not-in-this-api).
 
 **Tiers.** The same files run on both; a scenario's needs decide where, never the author.
 
 | Tier | Runs on | Holds | When |
 | --- | --- | --- | --- |
-| **E2E** | KWOK: a real API server, etcd, controller-manager and scheduler; nodes and pods simulated | Every scenario that does not need running containers | Every change, locally in about a minute |
+| **E2E** | A simulated cluster: a real API server, etcd, controller-manager and scheduler; nodes and pods simulated | Every scenario that does not need running containers | Every change, locally in about a minute |
 | **Acceptance** | k3d | Scenarios marked `@requires(containers)`, plus a small smoke set | CI and before a release |
 
 - [Conventions](#conventions)
@@ -134,7 +134,7 @@ _up: {
 | `@serial()` | Never runs beside another scenario | `Serial` |
 | `@flakeAttempts(n)` | Retried up to `n` times | `FlakeAttempts` |
 | `@mustPassRepeatedly(n)` | Passes `n` runs in a row | `MustPassRepeatedly` |
-| `@requires(containers)` | Needs running containers: an Acceptance scenario, skipped on KWOK | |
+| `@requires(containers)` | Needs running containers: an Acceptance scenario, skipped on a simulated cluster | |
 | `@requires(clusters: 2)` | Needs that many clusters | |
 
 A target that cannot meet a requirement skips the scenario by name and reason, never by timing out. The runner
@@ -697,7 +697,7 @@ _once: (test.#Override & {in: _file, add: policies: once: {type: "apply-once", p
 
 ## Controller settings, upgrades, restarts and Helm
 
-Trialled in Docker on KWOK. A controller restart is the most expensive thing a run does, so no step
+Trialled in Docker on a simulated cluster. A controller restart is the most expensive thing a run does, so no step
 restarts one: a scenario declares the settings it needs, or that it is about an upgrade, a restart or the
 chart itself, and the runner groups it with others that declare the same, doing each change once for all of
 them (see [How a run is organised](#how-a-run-is-organised)).
@@ -765,7 +765,7 @@ The upgrade is the one a user runs, from published artefacts:
 ```mermaid
 sequenceDiagram
   participant R as Runner
-  participant K as KWOK cluster
+  participant K as Simulated cluster
   participant O as vela-core (from)
   participant N as vela-core (to)
   R->>K: apply the from chart (CRDs, RBAC, definitions), less controller and hooks
@@ -960,13 +960,13 @@ A Helm scenario changes the whole install, so each gets a cluster of its own in 
 more than the other kinds: every stage waits for a real pod to roll out. It is for the chart's path, not for
 everyday definition tests, which want `#UpgradeScenario` and `#RestartScenario`.
 
-On KWOK, every pod in the release's namespace runs for real on the [container node](README.md#the-container-node),
+On a simulated cluster, every pod in the release's namespace runs for real on the [container node](README.md#the-container-node),
 so Helm sees what it sees on any cluster: the controller's pod rolls out, hook Jobs run to completion, and
 webhooks are served through their Service.
 
 ```mermaid
 flowchart LR
-  H["helm"] -->|install, upgrade, rollback| API["kube-apiserver<br/>(KWOK)"]
+  H["helm"] -->|install, upgrade, rollback| API["kube-apiserver<br/>(simulated cluster)"]
   API -->|"egress: HTTP CONNECT<br/>over a Unix socket"| SQ["proxy on the<br/>cluster network"]
   SQ --> SVC["webhook Service<br/>-> vela-core pod"]
   SQ --> KL["node kubelet API<br/>logs, exec"]
@@ -978,7 +978,7 @@ flowchart LR
   API -->|schedules| JOB
 ```
 
-In the trial, KubeVela's own config upgrade job ran as these four stages on KWOK, its Go suite unchanged,
+In the trial, KubeVela's own config upgrade job ran as these four stages on a simulated cluster, its Go suite unchanged,
 with Helm v3.6.3 as CI pins it: 10 of 10 passed in about 7.5 minutes. `helm install` took 34s and the
 upgrade to the branch 80s, hooks included. It reproduced the chart's known rollback quirk exactly: the first
 rollback fails on `no ComponentDefinition with the name "cron-task"`, and the second, once the webhook
@@ -1019,11 +1019,11 @@ scenario with settings is skipped unless the cluster already runs with them.
 
 | Flag | Target | Tier |
 | --- | --- | --- |
-| `--kwok` (the default with `--e2e`) | KWOK clusters and vela-core controllers in Docker, made for the run and removed after it; a container node runs the pods that must really run | E2E |
+| `--simulated` (the default with `--e2e`) | Simulated clusters and vela-core controllers in Docker, made for the run and removed after it; a container node runs the pods that must really run | E2E |
 | `--k3d` | A k3d cluster, made or reused, with KubeVela installed by Helm | Acceptance |
 | `--context`, `--kubeconfig` | A cluster you already have, with KubeVela installed; the current context alone is refused | Acceptance |
 
-On `--kwok` and `--k3d` the runner owns the controller, so it can apply `controller` settings and run upgrades.
+On `--simulated` and `--k3d` the runner owns the controller, so it can apply `controller` settings and run upgrades.
 On `--context` it does not, and skips what needs either, by name and reason.
 
 ### Versions
@@ -1091,7 +1091,7 @@ FAIL  web_e2e_test.cue:12  web runs and scales with the scaler trait
 
 ## How a run is organised
 
-Trialled in Docker. On `--kwok` the runner turns a suite into clusters and controllers by
+Trialled in Docker. On `--simulated` the runner turns a suite into clusters and controllers by
 itself; nobody writes a plan.
 
 ```mermaid
@@ -1199,7 +1199,7 @@ a unit refuses to start, naming the groups, rather than waiting forever.
 
 | Estimate | Default | Flag |
 | --- | --- | --- |
-| A busy KWOK cluster | 600 MB, 2 cores (it averages about 0.9; see Measured) | `--cluster-mb`, `--cluster-cpu` |
+| A busy simulated cluster | 600 MB, 2 cores (it averages about 0.9; see Measured) | `--cluster-mb`, `--cluster-cpu` |
 | A busy controller | 120 MB, 0.3 cores | `--controller-mb`, `--controller-cpu` |
 
 ### What `--plan` shows
@@ -1240,7 +1240,7 @@ From the trial: generated scenarios with the settings a real suite would have, o
 
 | | Cost |
 | --- | --- |
-| A KWOK cluster container | Ready in 3 to 4s; about 300 MB idle, 1.3 GB with four controllers and 120 scenarios in flight |
+| A simulated cluster container | Ready in 3 to 4s; about 300 MB idle, 1.3 GB with four controllers and 120 scenarios in flight |
 | Installing a release's chart | 1 to 2s |
 | A vela-core controller | Ready in 1 to 5s, a shard in 1s; 90 to 190 MB; about 0.2 cores on average |
 | Upgrading a cluster's controller | 6 to 15s, once for all its upgrade scenarios |
@@ -1252,12 +1252,12 @@ What the trial taught the runner:
 | Without | What happened |
 | --- | --- |
 | Cleanup after each case | Every app stayed live; 3,000 of them filled the cluster |
-| A wider Service range | KWOK's default `/24` holds 254 Services; the runner starts clusters with a `/12` |
+| A wider Service range | The simulator's default `/24` holds 254 Services; the runner starts clusters with a `/12` |
 | Per-cluster limits | 15 controllers on one cluster pushed its API server to 2 GB and most cases timed out |
 | A CPU budget | Eight clusters within the memory budget used all 12 cores and starved each other |
 | `failurePolicy: Fail` | Every webhook failed open: a request routed to a controller serving nothing was admitted unchecked |
 | A replica per shard's admission settings | Worker shards serve no webhooks; an authenticated app on a shard was admitted with no user recorded |
-| A wider pod limit on the KWOK node | The node's default 110 pods left an upgrade lane's held apps Pending: 43 failures in 5,000 |
+| A wider pod limit on the simulated node | The node's default 110 pods left an upgrade lane's held apps Pending: 43 failures in 5,000 |
 | Concurrent cleanup | An upgrade lane cleaned up one scenario at a time, about 4s each, and took 18 minutes |
 | A budget from free cores, and back-pressure | Another session's cluster used 2 to 3.6 cores; booking against total cores gave 8 etcd timeouts |
 
@@ -1287,7 +1287,7 @@ KubeVela's own tests stay in Go, and these belong to them rather than to scenari
 | `#Vela` | The Go suites, which test the CLI directly |
 | `#HelmInstall`, `#HelmUninstall` | Installing, upgrading and rolling back a chart under test is [`test.#HelmScenario`](#testhelmscenario). Adopting a vanilla Helm release behind vela's back stays in the Go suites, with the Helm SDK |
 
-The Go suites use the same runner underneath: the KWOK and Docker clusters, grouping by settings, the budget.
+The Go suites use the same runner underneath: the simulated clusters in Docker, grouping by settings, the budget.
 A Go spec declares its settings as a label (`Label("controller:EnableModuleComponent=false")`) instead of
 switching the controller mid-suite.
 
