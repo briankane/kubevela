@@ -357,11 +357,11 @@ func overdue(d deliveredComponent, now time.Time, timeout time.Duration) string 
 	// changes: its events aggregate and the status is not rewritten on every reconcile.
 	since := d.dispatchedAt.UTC().Format(time.RFC3339)
 	if d.lastApplied == 0 {
-		return fmt.Sprintf("nothing on cluster %s has reconciled Component %s/%s since %s: is vela-agent running there?",
-			d.target.cluster, c.Namespace, c.Name, since)
+		return fmt.Sprintf("waiting since %s for anything on cluster %s to reconcile Component %s/%s: is vela-agent running there?",
+			since, d.target.cluster, c.Namespace, c.Name)
 	}
-	return fmt.Sprintf("vela-agent on cluster %s has not applied revision %d of Component %s/%s since %s (last applied %d)",
-		d.target.cluster, c.Spec.Revision, c.Namespace, c.Name, since, d.lastApplied)
+	return fmt.Sprintf("waiting since %s for vela-agent on cluster %s to apply revision %d of Component %s/%s (last applied %d)",
+		since, d.target.cluster, c.Spec.Revision, c.Namespace, c.Name, d.lastApplied)
 }
 
 // reportComponentHealth records and returns the component's service status, from what

@@ -986,8 +986,8 @@ var _ = Describe("Component dispatch", func() {
 		}
 
 		By("with no vela-agent, the Application says nothing on the cluster has reconciled the Component")
-		Eventually(stepMessage, "15s", "200ms").Should(ContainSubstring(
-			"nothing on cluster local has reconciled Component " + ns + "/shop-web-local"))
+		Eventually(stepMessage, "15s", "200ms").Should(MatchRegexp(
+			`^waiting since \S+ for anything on cluster local to reconcile Component ` + ns + `/shop-web-local: is vela-agent running there\?$`))
 		Expect(serviceMessage()).To(ContainSubstring("is vela-agent running there?"))
 		comp := &v1alpha1.Component{}
 		Expect(k8sClient.Get(ctx, compKey, comp)).To(Succeed())
@@ -1013,8 +1013,8 @@ var _ = Describe("Component dispatch", func() {
 			app.Spec.Components[0].Properties = &runtime.RawExtension{Raw: []byte(`{"ready":"no"}`)}
 			return k8sClient.Update(ctx, app)
 		}, "5s", "100ms").Should(Succeed())
-		Eventually(stepMessage, "15s", "200ms").Should(ContainSubstring(
-			"vela-agent on cluster local has not applied revision 2 of Component " + ns + "/shop-web-local"))
+		Eventually(stepMessage, "15s", "200ms").Should(MatchRegexp(
+			`^waiting since \S+ for vela-agent on cluster local to apply revision 2 of Component ` + ns + `/shop-web-local \(last applied 1\)$`))
 		Expect(serviceMessage()).To(ContainSubstring("(last applied 1)"))
 	})
 
