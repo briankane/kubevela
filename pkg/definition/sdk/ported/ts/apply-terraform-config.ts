@@ -1,5 +1,6 @@
 // apply-terraform-config, generated from its CUE by structured.GenerateSDK.
-import { all, and, Clause, context, cue, decl, define, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, define, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
+import { builtin, kube } from "../../ts/providers";
 
 const p = paramRefs();
 const ctx = context();
@@ -40,22 +41,19 @@ console.log(define({
 		}),
 		run: {
 			[If(and(not(p.source.hcl.isSet()), not(p.source.remote.isSet())))]: {
-				validateParams: all(cue("builtin.#Fail"), {
-					$params: {
-						message: "source is required: set source.hcl, or source.remote with an optional source.path",
-					},
+				validateParams: call(builtin.Fail, {
+					message: "source is required: set source.hcl, or source.remote with an optional source.path",
 				}),
 			},
-			apply: all(cue("kube.#Apply"), {
-				$params: {
-					value: {
-						apiVersion: "terraform.core.oam.dev/v1beta2",
-						kind: "Configuration",
-						metadata: {
-							name: cue("\"\\(context.name)-\\(context.stepName)\""),
-							namespace: ctx.namespace,
-						},
-						spec: cue(String.raw`{
+			apply: call(kube.Apply, {
+				value: {
+					apiVersion: "terraform.core.oam.dev/v1beta2",
+					kind: "Configuration",
+					metadata: {
+						name: cue("\"\\(context.name)-\\(context.stepName)\""),
+						namespace: ctx.namespace,
+					},
+					spec: cue(String.raw`{
 	deleteResource: params.deleteResource.value
 	variable:       params.variable.value
 	forceDelete:    params.forceDelete.value
@@ -66,7 +64,6 @@ console.log(define({
 		(f): params[f].value
 	}
 }`),
-					},
 				},
 			}),
 			check: all(cue("builtin.#ConditionalWait"), {

@@ -1,7 +1,8 @@
 """request, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
-from vela_definitions.define import (NULL, Clause, Doc, For, If, Let, all_of, and_, context, cue, decl, define, each,
-                                     eq, ne, not_, or_, param_refs, raw_param)
+from vela_definitions.define import (NULL, Clause, Doc, For, If, Let, all_of, and_, call, context, cue, decl, define,
+                                     each, eq, ne, not_, or_, param_refs, raw_param)
+from vela_definitions.providers import HttpHTTPDo, HttpHTTPDoParams
 
 p = param_refs()
 ctx = context()
@@ -38,11 +39,10 @@ print(define(
 }''').describe("The rate limiter of the request").optional(),
 		}),
 		"run": {
-			"req": all_of(cue("http.#HTTPDo"), {
-				"$params": {
-					"method": p.method,
-					"url": p.url,
-					"request": cue(r'''{
+			"req": call(HttpHTTPDo, HttpHTTPDoParams(
+				method=p.method,
+				url=p.url,
+				request=cue(r'''{
 	if params.body.value != _|_ {
 		body: json.Marshal(params.body.value)
 	}
@@ -50,8 +50,7 @@ print(define(
 		(f): params[f].value
 	}
 }'''),
-				},
-			}),
+			)),
 			"wait": all_of(cue("op.#ConditionalWait"), {
 				"continue": cue("req.$returns").is_set(),
 				"message": cue("\"Waiting for response from \\(params.url.value)\""),

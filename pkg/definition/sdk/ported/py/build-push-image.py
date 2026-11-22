@@ -1,7 +1,8 @@
 """build-push-image, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
-from vela_definitions.define import (NULL, Clause, Doc, For, If, Let, all_of, and_, context, cue, decl, define, each,
-                                     eq, ne, not_, or_, param_refs, raw_param)
+from vela_definitions.define import (NULL, Clause, Doc, For, If, Let, all_of, and_, call, context, cue, decl, define,
+                                     each, eq, ne, not_, or_, param_refs, raw_param)
+from vela_definitions.providers import KubeApply, KubeApplyParams, KubeRead, KubeReadParams, UtilLog, UtilLogParams
 
 p = param_refs()
 ctx = context()
@@ -52,19 +53,18 @@ print(define(
 					"value": cue("build"),
 				},
 			},
-			"kaniko": all_of(cue("kube.#Apply"), {
-				"$params": {
-					"value": {
-						"apiVersion": "v1",
-						"kind": "Pod",
-						"metadata": {
-							"name": cue("pod"),
-							"namespace": ctx.namespace,
-						},
-						"spec": {
-							"containers": [
-								{
-									"args": cue(r'''[
+			"kaniko": call(KubeApply, KubeApplyParams(
+				value={
+					"apiVersion": "v1",
+					"kind": "Pod",
+					"metadata": {
+						"name": cue("pod"),
+						"namespace": ctx.namespace,
+					},
+					"spec": {
+						"containers": [
+							{
+								"args": cue(r'''[
 	"--dockerfile=\(params.dockerfile.value)",
 	"--context=\(url.value)",
 	"--destination=\(params.image.value)",
@@ -76,77 +76,72 @@ print(define(
 		"--build-arg=\(arg)"
 	},
 ]'''),
-									"image": p.kanikoExecutor,
-									"name": "kaniko",
-									Clause("if creds != _|_ if creds.image != _|_"): {
-										"volumeMounts": [
-											{
-												"mountPath": "/kaniko/.docker/",
-												"name": cue("creds.image.name"),
-											},
-										],
-									},
-									Clause("if creds != _|_ if creds.git != _|_"): {
-										"env": [
-											{
-												"name": "GIT_TOKEN",
-												"valueFrom": {
-													"secretKeyRef": {
-														"key": cue("creds.git.key"),
-														"name": cue("creds.git.name"),
-													},
+								"image": p.kanikoExecutor,
+								"name": "kaniko",
+								Clause("if creds != _|_ if creds.image != _|_"): {
+									"volumeMounts": [
+										{
+											"mountPath": "/kaniko/.docker/",
+											"name": cue("creds.image.name"),
+										},
+									],
+								},
+								Clause("if creds != _|_ if creds.git != _|_"): {
+									"env": [
+										{
+											"name": "GIT_TOKEN",
+											"valueFrom": {
+												"secretKeyRef": {
+													"key": cue("creds.git.key"),
+													"name": cue("creds.git.name"),
 												},
 											},
+										},
+									],
+								},
+							},
+						],
+						Clause("if creds != _|_ if creds.image != _|_"): {
+							"volumes": [
+								{
+									"name": cue("creds.image.name"),
+									"secret": {
+										"defaultMode": 420,
+										"items": [
+											{
+												"key": cue("creds.image.key"),
+												"path": "config.json",
+											},
 										],
+										"secretName": cue("creds.image.name"),
 									},
 								},
 							],
-							Clause("if creds != _|_ if creds.image != _|_"): {
-								"volumes": [
-									{
-										"name": cue("creds.image.name"),
-										"secret": {
-											"defaultMode": 420,
-											"items": [
-												{
-													"key": cue("creds.image.key"),
-													"path": "config.json",
-												},
-											],
-											"secretName": cue("creds.image.name"),
-										},
-									},
-								],
-							},
-							"restartPolicy": "Never",
 						},
+						"restartPolicy": "Never",
 					},
 				},
-			}),
-			"log": all_of(cue("util.#Log"), {
-				"$params": {
-					"source": {
-						"resources": [
-							{
-								"name": cue("pod"),
-								"namespace": ctx.namespace,
-							},
-						],
-					},
-				},
-			}),
-			"read": all_of(cue("kube.#Read"), {
-				"$params": {
-					"value": {
-						"apiVersion": "v1",
-						"kind": "Pod",
-						"metadata": {
+			)),
+			"log": call(UtilLog, UtilLogParams(
+				source={
+					"resources": [
+						{
 							"name": cue("pod"),
 							"namespace": ctx.namespace,
 						},
+					],
+				},
+			)),
+			"read": call(KubeRead, KubeReadParams(
+				value={
+					"apiVersion": "v1",
+					"kind": "Pod",
+					"metadata": {
+						"name": cue("pod"),
+						"namespace": ctx.namespace,
 					},
 				},
-			}),
+			)),
 			"wait": all_of(cue("builtin.#ConditionalWait"), {
 				If(cue("read.$returns.value.status").is_set()): {
 					"$params": {

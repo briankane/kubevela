@@ -1,5 +1,6 @@
 // restart-workflow, generated from its CUE by structured.GenerateSDK.
-import { all, and, Clause, context, cue, decl, define, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, define, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
+import { builtin, kube } from "../../ts/providers";
 
 const p = paramRefs();
 const ctx = context();
@@ -31,10 +32,8 @@ console.log(define({
 		run: {
 			_paramCount: cue("len([for k in [\"at\", \"after\", \"every\"] if params[k].value != _|_ {1}])"),
 			[If(ne(cue("_paramCount"), 1))]: {
-				validateParams: all(cue("builtin.#Fail"), {
-					$params: {
-						message: cue("\"Exactly one of 'at', 'after', or 'every' parameters must be specified (found \\(_paramCount))\""),
-					},
+				validateParams: call(builtin.Fail, {
+					message: cue("\"Exactly one of 'at', 'after', or 'every' parameters must be specified (found \\(_paramCount))\""),
 				}),
 			},
 			// The annotation value the script sets, in VALUE.
@@ -57,35 +56,33 @@ console.log(define({
 				kubectl annotate application \(context.name) -n \(context.namespace) app.oam.dev/restart-workflow="$VALUE" --overwrite
 				"""`),
 			},
-			job: all(cue("kube.#Apply"), {
-				$params: {
-					value: {
-						apiVersion: "batch/v1",
-						kind: "Job",
-						metadata: {
-							name: cue("\"\\(context.name)-restart-workflow-\\(context.stepSessionID)\""),
-							namespace: "vela-system",
-						},
-						spec: {
-							backoffLimit: 3,
-							template: {
-								spec: {
-									containers: [
-										{
-											name: "kubectl-annotate",
-											image: "bitnami/kubectl:latest",
-											command: [
-												"/bin/sh",
-												"-c",
-											],
-											args: [
-												cue("_script"),
-											],
-										},
-									],
-									restartPolicy: "Never",
-									serviceAccountName: "kubevela-vela-core",
-								},
+			job: call(kube.Apply, {
+				value: {
+					apiVersion: "batch/v1",
+					kind: "Job",
+					metadata: {
+						name: cue("\"\\(context.name)-restart-workflow-\\(context.stepSessionID)\""),
+						namespace: "vela-system",
+					},
+					spec: {
+						backoffLimit: 3,
+						template: {
+							spec: {
+								containers: [
+									{
+										name: "kubectl-annotate",
+										image: "bitnami/kubectl:latest",
+										command: [
+											"/bin/sh",
+											"-c",
+										],
+										args: [
+											cue("_script"),
+										],
+									},
+								],
+								restartPolicy: "Never",
+								serviceAccountName: "kubevela-vela-core",
 							},
 						},
 					},

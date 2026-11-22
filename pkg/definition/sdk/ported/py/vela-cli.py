@@ -1,7 +1,8 @@
 """vela-cli, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
-from vela_definitions.define import (NULL, Clause, Doc, For, If, Let, all_of, and_, context, cue, decl, define, each,
-                                     eq, ne, not_, or_, param_refs, raw_param)
+from vela_definitions.define import (NULL, Clause, Doc, For, If, Let, all_of, and_, call, context, cue, decl, define,
+                                     each, eq, ne, not_, or_, param_refs, raw_param)
+from vela_definitions.providers import BuiltinFail, BuiltinFailParams, KubeApply, KubeApplyParams, KubeRead, KubeReadParams, UtilLog, UtilLogParams
 
 p = param_refs()
 ctx = context()
@@ -89,73 +90,65 @@ print(define(
 			# The Job runs as this account in the Application's namespace. Without it the Job creates no
 			# pod and never finishes, so the step fails at once instead. Any other read error (a requester
 			# who may not get service accounts) leaves the check to the Job itself.
-			"account": all_of(cue("kube.#Read"), {
-				"$params": {
-					"value": {
-						"apiVersion": "v1",
-						"kind": "ServiceAccount",
-						"metadata": {
-							"name": p.serviceAccountName,
-							"namespace": ctx.namespace,
-						},
+			"account": call(KubeRead, KubeReadParams(
+				value={
+					"apiVersion": "v1",
+					"kind": "ServiceAccount",
+					"metadata": {
+						"name": p.serviceAccountName,
+						"namespace": ctx.namespace,
 					},
 				},
-			}),
+			)),
 			"noAccount": {
 				Clause("if account.$returns.err != _|_ if strings.Contains(account.$returns.err, \"not found\")"): {
-					"breakWorkflow": all_of(cue("builtin.#Fail"), {
-						"$params": {
-							"message": cue("\"service account \\(params.serviceAccountName.value) not found in namespace \\(context.namespace): the vela-cli Job runs as it\""),
-						},
-					}),
+					"breakWorkflow": call(BuiltinFail, BuiltinFailParams(
+						message=cue("\"service account \\(params.serviceAccountName.value) not found in namespace \\(context.namespace): the vela-cli Job runs as it\""),
+					)),
 				},
 			},
-			"job": all_of(cue("kube.#Apply"), {
-				"$params": {
-					"value": {
-						"apiVersion": "batch/v1",
-						"kind": "Job",
-						"metadata": {
-							"name": cue("\"\\(context.name)-\\(context.stepName)-\\(context.stepSessionID)\""),
-							# The Application's namespace, whatever service account is named: the Job
-							# runs with what an account of that name there may do.
-							"namespace": ctx.namespace,
-						},
-						"spec": {
-							"backoffLimit": 3,
-							"template": {
-								"metadata": {
-									"labels": {
-										"workflow.oam.dev/step-name": cue("\"\\(context.name)-\\(context.stepName)\""),
+			"job": call(KubeApply, KubeApplyParams(
+				value={
+					"apiVersion": "batch/v1",
+					"kind": "Job",
+					"metadata": {
+						"name": cue("\"\\(context.name)-\\(context.stepName)-\\(context.stepSessionID)\""),
+						# The Application's namespace, whatever service account is named: the Job
+						# runs with what an account of that name there may do.
+						"namespace": ctx.namespace,
+					},
+					"spec": {
+						"backoffLimit": 3,
+						"template": {
+							"metadata": {
+								"labels": {
+									"workflow.oam.dev/step-name": cue("\"\\(context.name)-\\(context.stepName)\""),
+								},
+							},
+							"spec": {
+								"containers": [
+									{
+										"name": cue("\"\\(context.name)-\\(context.stepName)-\\(context.stepSessionID)-job\""),
+										"image": p.image,
+										"command": p.command,
+										"volumeMounts": cue("mountsArray"),
 									},
-								},
-								"spec": {
-									"containers": [
-										{
-											"name": cue("\"\\(context.name)-\\(context.stepName)-\\(context.stepSessionID)-job\""),
-											"image": p.image,
-											"command": p.command,
-											"volumeMounts": cue("mountsArray"),
-										},
-									],
-									"restartPolicy": "Never",
-									"serviceAccountName": p.serviceAccountName,
-									"volumes": cue("deDupVolumesArray"),
-								},
+								],
+								"restartPolicy": "Never",
+								"serviceAccountName": p.serviceAccountName,
+								"volumes": cue("deDupVolumesArray"),
 							},
 						},
 					},
 				},
-			}),
+			)),
 			"log": cue("#StepLog"),
 			"fail": {
 				Clause("if job.$returns.value.status != _|_ if job.$returns.value.status.failed != _|_"): {
 					If(cue("job.$returns.value.status.failed \u003e 2")): {
-						"breakWorkflow": all_of(cue("builtin.#Fail"), {
-							"$params": {
-								"message": "failed to execute vela command",
-							},
-						}),
+						"breakWorkflow": call(BuiltinFail, BuiltinFailParams(
+							message="failed to execute vela command",
+						)),
 					},
 				},
 			},
@@ -176,18 +169,16 @@ print(define(
 	}
 }'''),
 		# #StepLog streams the logs of the pods labelled with the step's name.
-		"#StepLog": all_of(cue("util.#Log"), {
-			"$params": {
-				"source": {
-					"resources": [
-						{
-							"labelSelector": {
-								"workflow.oam.dev/step-name": cue("\"\\(context.name)-\\(context.stepName)\""),
-							},
+		"#StepLog": call(UtilLog, UtilLogParams(
+			source={
+				"resources": [
+					{
+						"labelSelector": {
+							"workflow.oam.dev/step-name": cue("\"\\(context.name)-\\(context.stepName)\""),
 						},
-					],
-				},
+					},
+				],
 			},
-		}),
+		)),
 	},
 ))

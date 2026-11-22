@@ -405,7 +405,9 @@ func GenerateTS() (string, error) {
 	b.WriteString("// Code generated from the vela/definition schema; DO NOT EDIT.\n\n")
 	b.WriteString("/** Cue is CUE source of type T: an expression, or a type when T is the type it describes. */\n")
 	b.WriteString("export interface Cue<T = unknown> { readonly $cue: string; readonly __type?: T }\n\n")
-	b.WriteString("/** Expr is a literal T or a CUE expression of type T. */\nexport type Expr<T> = T | Cue<T>;\n")
+	b.WriteString("/** Dyn is a value of a type the SDK does not know: any field reads further. */\nexport interface Dyn { readonly [k: string]: Dyn }\n\n")
+	b.WriteString("/** Unified is values unified, of a type the SDK does not know. */\nexport interface Unified { readonly $and: unknown[] }\n\n")
+	b.WriteString("/** Expr is a literal T, a CUE expression of type T, or a value of a type the SDK does not know. */\nexport type Expr<T> = T | Cue<T> | Cue<Dyn> | Unified;\n")
 	var tsType func(t *genType) string
 	tsType = func(t *genType) string {
 		switch t.kind {

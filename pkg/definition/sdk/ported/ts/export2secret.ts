@@ -1,5 +1,6 @@
 // export2secret, generated from its CUE by structured.GenerateSDK.
-import { all, and, Clause, context, cue, decl, define, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, define, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
+import { kube } from "../../ts/providers";
 
 const p = paramRefs();
 const ctx = context();
@@ -51,28 +52,26 @@ console.log(define({
 						".dockerconfigjson": cue("json.Marshal(registryData)"),
 					},
 				},
-				apply: all(cue("kube.#Apply"), {
-					$params: {
-						value: {
-							apiVersion: "v1",
-							kind: "Secret",
-							[If(and(not(p.type.isSet()), eq(p.kind, "docker-registry")))]: {
-								type: "kubernetes.io/dockerconfigjson",
-							},
-							[If(p.type.isSet())]: {
-								type: p.type,
-							},
-							metadata: {
-								namespace: cue("*context.namespace | string"),
-								name: p.secretName,
-								[If(p.namespace.isSet())]: {
-									namespace: p.namespace,
-								},
-							},
-							stringData: cue("data"),
+				apply: call(kube.Apply, {
+					value: {
+						apiVersion: "v1",
+						kind: "Secret",
+						[If(and(not(p.type.isSet()), eq(p.kind, "docker-registry")))]: {
+							type: "kubernetes.io/dockerconfigjson",
 						},
-						cluster: p.cluster,
+						[If(p.type.isSet())]: {
+							type: p.type,
+						},
+						metadata: {
+							namespace: cue("*context.namespace | string"),
+							name: p.secretName,
+							[If(p.namespace.isSet())]: {
+								namespace: p.namespace,
+							},
+						},
+						stringData: cue("data"),
 					},
+					cluster: p.cluster,
 				}),
 			},
 		},

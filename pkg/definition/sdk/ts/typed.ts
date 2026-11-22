@@ -2,13 +2,16 @@
 // functions a definition passes are called once, at publish, with typed
 // references that record what they read, and what they build is published
 // as CUE for the engine to evaluate.
-import { ComponentContext, Cue, Expr, Params, Parameter, WorkflowstepTemplateContext } from "./types";
+import { ComponentContext, Cue, Dyn, Expr, Params, Parameter, Unified, WorkflowstepTemplateContext } from "./types";
 
 const REF = Symbol("ref");
 const OPTIONAL = Symbol("optional");
 const WHEN = Symbol("when");
 
-type Unwrap<T> = T extends Cue<infer U> ? U : T;
+type Inner<T> = T extends Cue<infer U> ? U : T;
+// A read of an Expr is of its typed members: the untyped ones it accepts add nothing to read.
+type Typed<T> = Exclude<T, Unified | Cue<Dyn>>;
+type Unwrap<T> = [Typed<T>] extends [never] ? Inner<T> : Inner<Typed<T>>;
 
 /** Ops are what every reference offers. */
 interface Ops<T> {
@@ -251,8 +254,7 @@ export function step<D>(def: StepDef<D>): string {
   return JSON.stringify({ kind: "workflow-step", name: def.name, imports: [...imports].sort(), spec: publishable(spec) });
 }
 
-/** Dyn is a value of a type the SDK does not know: any field reads further. */
-export interface Dyn { readonly [k: string]: Dyn }
+export type { Dyn };
 
 /** paramRefs reads parameters by name: p.image is params.image.value. */
 export function paramRefs(): { readonly [name: string]: Ref<Dyn> } {
@@ -287,7 +289,7 @@ export function Doc(field: string): string { return "$doc " + field; }
 /** each is the element of a list for each value a clause key gives. */
 export function each(key: string, value: unknown): object { return { ["$list " + key.slice(1)]: value }; }
 /** all is the values unified. */
-export function all(...values: unknown[]): object { return { $and: values }; }
+export function all(...values: unknown[]): Unified { return { $and: values }; }
 /** call is a package function called with params: list its package in imports. */
 export function call<Params, Returns>(action: Provider<Params, Returns>, params: Params): object {
   return { $and: [{ $cue: action.action }, { $params: params }] };

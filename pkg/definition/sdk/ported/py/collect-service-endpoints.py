@@ -1,7 +1,8 @@
 """collect-service-endpoints, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
-from vela_definitions.define import (NULL, Clause, Doc, For, If, Let, all_of, and_, context, cue, decl, define, each,
-                                     eq, ne, not_, or_, param_refs, raw_param)
+from vela_definitions.define import (NULL, Clause, Doc, For, If, Let, all_of, and_, call, context, cue, decl, define,
+                                     each, eq, ne, not_, or_, param_refs, raw_param)
+from vela_definitions.providers import BuiltinConditionalWait, BuiltinConditionalWaitParams
 
 p = param_refs()
 ctx = context()
@@ -68,11 +69,9 @@ print(define(
 					"endpoints": cue("eps_port_filtered"),
 				},
 			},
-			"wait": all_of(cue("builtin.#ConditionalWait"), {
-				"$params": {
-					"continue": cue("len(outputs.endpoints) \u003e 0"),
-				},
-			}),
+			"wait": call(BuiltinConditionalWait, BuiltinConditionalWaitParams(
+				continue_=cue("len(outputs.endpoints) \u003e 0"),
+			)),
 			"value": {
 				If(cue("len(outputs.endpoints) \u003e 0")): {
 					"endpoint": cue("outputs.endpoints[0].endpoint"),

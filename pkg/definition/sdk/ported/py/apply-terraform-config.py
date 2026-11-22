@@ -1,7 +1,8 @@
 """apply-terraform-config, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
-from vela_definitions.define import (NULL, Clause, Doc, For, If, Let, all_of, and_, context, cue, decl, define, each,
-                                     eq, ne, not_, or_, param_refs, raw_param)
+from vela_definitions.define import (NULL, Clause, Doc, For, If, Let, all_of, and_, call, context, cue, decl, define,
+                                     each, eq, ne, not_, or_, param_refs, raw_param)
+from vela_definitions.providers import BuiltinFail, BuiltinFailParams, KubeApply, KubeApplyParams
 
 p = param_refs()
 ctx = context()
@@ -34,22 +35,19 @@ print(define(
 		}),
 		"run": {
 			If(and_(not_(p.source.hcl.is_set()), not_(p.source.remote.is_set()))): {
-				"validateParams": all_of(cue("builtin.#Fail"), {
-					"$params": {
-						"message": "source is required: set source.hcl, or source.remote with an optional source.path",
-					},
-				}),
+				"validateParams": call(BuiltinFail, BuiltinFailParams(
+					message="source is required: set source.hcl, or source.remote with an optional source.path",
+				)),
 			},
-			"apply": all_of(cue("kube.#Apply"), {
-				"$params": {
-					"value": {
-						"apiVersion": "terraform.core.oam.dev/v1beta2",
-						"kind": "Configuration",
-						"metadata": {
-							"name": cue("\"\\(context.name)-\\(context.stepName)\""),
-							"namespace": ctx.namespace,
-						},
-						"spec": cue(r'''{
+			"apply": call(KubeApply, KubeApplyParams(
+				value={
+					"apiVersion": "terraform.core.oam.dev/v1beta2",
+					"kind": "Configuration",
+					"metadata": {
+						"name": cue("\"\\(context.name)-\\(context.stepName)\""),
+						"namespace": ctx.namespace,
+					},
+					"spec": cue(r'''{
 	deleteResource: params.deleteResource.value
 	variable:       params.variable.value
 	forceDelete:    params.forceDelete.value
@@ -60,9 +58,8 @@ print(define(
 		(f): params[f].value
 	}
 }'''),
-					},
 				},
-			}),
+			)),
 			"check": all_of(cue("builtin.#ConditionalWait"), {
 				Clause("if apply.$returns.value.status != _|_ if apply.$returns.value.status.apply != _|_"): {
 					"$params": {

@@ -1,7 +1,8 @@
 """read-object, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
-from vela_definitions.define import (NULL, Clause, Doc, For, If, Let, all_of, and_, context, cue, decl, define, each,
-                                     eq, ne, not_, or_, param_refs, raw_param)
+from vela_definitions.define import (NULL, Clause, Doc, For, If, Let, all_of, and_, call, context, cue, decl, define,
+                                     each, eq, ne, not_, or_, param_refs, raw_param)
+from vela_definitions.providers import KubeRead, KubeReadParams
 
 p = param_refs()
 ctx = context()
@@ -20,19 +21,17 @@ print(define(
 			"cluster": string().describe("The cluster you want to apply the resource to, default is the current control plane cluster").default(""),
 		}),
 		"run": {
-			"output": all_of(cue("kube.#Read"), {
-				"$params": {
-					"cluster": p.cluster,
-					"value": {
-						"apiVersion": p.apiVersion,
-						"kind": p.kind,
-						"metadata": {
-							"name": p.name,
-							"namespace": p.namespace,
-						},
+			"output": call(KubeRead, KubeReadParams(
+				cluster=p.cluster,
+				value={
+					"apiVersion": p.apiVersion,
+					"kind": p.kind,
+					"metadata": {
+						"name": p.name,
+						"namespace": p.namespace,
 					},
 				},
-			}),
+			)),
 		},
 	},
 	imports=["vela/kube"],

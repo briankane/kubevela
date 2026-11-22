@@ -18,7 +18,10 @@ limitations under the License.
 
 package ported
 
-import "github.com/oam-dev/kubevela/pkg/definition/sdk"
+import (
+	"github.com/oam-dev/kubevela/pkg/definition/sdk"
+	"github.com/oam-dev/kubevela/pkg/definition/sdk/source"
+)
 
 // VelaAddon publishes vela-addon.
 func VelaAddon() ([]byte, error) {
@@ -56,16 +59,14 @@ func VelaAddon() ([]byte, error) {
 			{"run", sdk.Obj{
 				// interpolated, so the parameter's default is settled before it meets kube.#List's own default for filter.namespace
 				{"_addonNamespace", sdk.Raw("\"\\(params.namespace.value)\"")},
-				{"_apps", sdk.All(sdk.Raw("kube.#List"), sdk.Obj{
-					{"$params", sdk.Obj{
-						{"resource", sdk.Raw("#ApplicationKind")},
-						{"filter", sdk.Obj{
-							{"namespace", sdk.Raw("_addonNamespace")},
-							{"matchingLabels", sdk.Obj{
-								{"addons.oam.dev/name", sdk.P("name")},
-							}},
-						}},
-					}},
+				{"_apps", sdk.Call(source.KubeList, source.KubeListParams{
+					Resource: sdk.As[source.KubeListParamsResource](sdk.Raw("#ApplicationKind")),
+					Filter: source.KubeListParamsFilter{
+						Namespace: sdk.As[string](sdk.Raw("_addonNamespace")),
+						MatchingLabels: sdk.As[map[string]any](sdk.Obj{
+							{"addons.oam.dev/name", sdk.P("name")},
+						}),
+					},
 				})},
 				{"_items", sdk.Raw("*_apps.$returns.items | []")},
 				{"_found", sdk.Raw("len(_items) > 0")},

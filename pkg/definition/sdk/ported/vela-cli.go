@@ -39,18 +39,16 @@ func VelaCli() ([]byte, error) {
 	}
 }`)},
 			// #StepLog streams the logs of the pods labelled with the step's name.
-			{"#StepLog", sdk.All(sdk.Raw("util.#Log"), sdk.Obj{
-				{"$params", sdk.Obj{
-					{"source", sdk.Obj{
-						{"resources", sdk.Arr{
-							sdk.Obj{
-								{"labelSelector", sdk.Obj{
-									{"workflow.oam.dev/step-name", sdk.Raw("\"\\(context.name)-\\(context.stepName)\"")},
-								}},
-							},
-						}},
+			{"#StepLog", sdk.Call(sdk.UtilLog, sdk.UtilLogParams{
+				Source: sdk.As[any](sdk.Obj{
+					{"resources", sdk.Arr{
+						sdk.Obj{
+							{"labelSelector", sdk.Obj{
+								{"workflow.oam.dev/step-name", sdk.Raw("\"\\(context.name)-\\(context.stepName)\"")},
+							}},
+						},
 					}},
-				}},
+				}),
 			})},
 		},
 		Spec: sdk.Obj{
@@ -133,72 +131,64 @@ func VelaCli() ([]byte, error) {
 				// The Job runs as this account in the Application's namespace. Without it the Job creates no
 				// pod and never finishes, so the step fails at once instead. Any other read error (a requester
 				// who may not get service accounts) leaves the check to the Job itself.
-				{"account", sdk.All(sdk.Raw("kube.#Read"), sdk.Obj{
-					{"$params", sdk.Obj{
-						{"value", sdk.Obj{
-							{"apiVersion", "v1"},
-							{"kind", "ServiceAccount"},
-							{"metadata", sdk.Obj{
-								{"name", sdk.P("serviceAccountName")},
-								{"namespace", ctx.Get("namespace")},
-							}},
+				{"account", sdk.Call(sdk.KubeRead, sdk.KubeReadParams{
+					Value: sdk.As[map[string]any](sdk.Obj{
+						{"apiVersion", "v1"},
+						{"kind", "ServiceAccount"},
+						{"metadata", sdk.Obj{
+							{"name", sdk.P("serviceAccountName")},
+							{"namespace", ctx.Get("namespace")},
 						}},
-					}},
+					}),
 				})},
 				{"noAccount", sdk.Obj{
 					{sdk.Clause("if account.$returns.err != _|_ if strings.Contains(account.$returns.err, \"not found\")"), sdk.Obj{
-						{"breakWorkflow", sdk.All(sdk.Raw("builtin.#Fail"), sdk.Obj{
-							{"$params", sdk.Obj{
-								{"message", sdk.Raw("\"service account \\(params.serviceAccountName.value) not found in namespace \\(context.namespace): the vela-cli Job runs as it\"")},
-							}},
+						{"breakWorkflow", sdk.Call(sdk.BuiltinFail, sdk.BuiltinFailParams{
+							Message: sdk.As[string](sdk.Raw("\"service account \\(params.serviceAccountName.value) not found in namespace \\(context.namespace): the vela-cli Job runs as it\"")),
 						})},
 					}},
 				}},
-				{"job", sdk.All(sdk.Raw("kube.#Apply"), sdk.Obj{
-					{"$params", sdk.Obj{
-						{"value", sdk.Obj{
-							{"apiVersion", "batch/v1"},
-							{"kind", "Job"},
-							{"metadata", sdk.Obj{
-								{"name", sdk.Raw("\"\\(context.name)-\\(context.stepName)-\\(context.stepSessionID)\"")},
-								// The Application's namespace, whatever service account is named: the Job
-								// runs with what an account of that name there may do.
-								{"namespace", ctx.Get("namespace")},
-							}},
-							{"spec", sdk.Obj{
-								{"backoffLimit", 3},
-								{"template", sdk.Obj{
-									{"metadata", sdk.Obj{
-										{"labels", sdk.Obj{
-											{"workflow.oam.dev/step-name", sdk.Raw("\"\\(context.name)-\\(context.stepName)\"")},
-										}},
+				{"job", sdk.Call(sdk.KubeApply, sdk.KubeApplyParams{
+					Value: sdk.As[map[string]any](sdk.Obj{
+						{"apiVersion", "batch/v1"},
+						{"kind", "Job"},
+						{"metadata", sdk.Obj{
+							{"name", sdk.Raw("\"\\(context.name)-\\(context.stepName)-\\(context.stepSessionID)\"")},
+							// The Application's namespace, whatever service account is named: the Job
+							// runs with what an account of that name there may do.
+							{"namespace", ctx.Get("namespace")},
+						}},
+						{"spec", sdk.Obj{
+							{"backoffLimit", 3},
+							{"template", sdk.Obj{
+								{"metadata", sdk.Obj{
+									{"labels", sdk.Obj{
+										{"workflow.oam.dev/step-name", sdk.Raw("\"\\(context.name)-\\(context.stepName)\"")},
 									}},
-									{"spec", sdk.Obj{
-										{"containers", sdk.Arr{
-											sdk.Obj{
-												{"name", sdk.Raw("\"\\(context.name)-\\(context.stepName)-\\(context.stepSessionID)-job\"")},
-												{"image", sdk.P("image")},
-												{"command", sdk.P("command")},
-												{"volumeMounts", sdk.Raw("mountsArray")},
-											},
-										}},
-										{"restartPolicy", "Never"},
-										{"serviceAccountName", sdk.P("serviceAccountName")},
-										{"volumes", sdk.Raw("deDupVolumesArray")},
+								}},
+								{"spec", sdk.Obj{
+									{"containers", sdk.Arr{
+										sdk.Obj{
+											{"name", sdk.Raw("\"\\(context.name)-\\(context.stepName)-\\(context.stepSessionID)-job\"")},
+											{"image", sdk.P("image")},
+											{"command", sdk.P("command")},
+											{"volumeMounts", sdk.Raw("mountsArray")},
+										},
 									}},
+									{"restartPolicy", "Never"},
+									{"serviceAccountName", sdk.P("serviceAccountName")},
+									{"volumes", sdk.Raw("deDupVolumesArray")},
 								}},
 							}},
 						}},
-					}},
+					}),
 				})},
 				{"log", sdk.Raw("#StepLog")},
 				{"fail", sdk.Obj{
 					{sdk.Clause("if job.$returns.value.status != _|_ if job.$returns.value.status.failed != _|_"), sdk.Obj{
 						{sdk.If(sdk.Raw("job.$returns.value.status.failed > 2")), sdk.Obj{
-							{"breakWorkflow", sdk.All(sdk.Raw("builtin.#Fail"), sdk.Obj{
-								{"$params", sdk.Obj{
-									{"message", "failed to execute vela command"},
-								}},
+							{"breakWorkflow", sdk.Call(sdk.BuiltinFail, sdk.BuiltinFailParams{
+								Message: sdk.V[string]("failed to execute vela command"),
 							})},
 						}},
 					}},

@@ -71,28 +71,26 @@ func Export2secret() ([]byte, error) {
 							{".dockerconfigjson", sdk.Raw("json.Marshal(registryData)")},
 						}},
 					}},
-					{"apply", sdk.All(sdk.Raw("kube.#Apply"), sdk.Obj{
-						{"$params", sdk.Obj{
-							{"value", sdk.Obj{
-								{"apiVersion", "v1"},
-								{"kind", "Secret"},
-								{sdk.If(sdk.And(sdk.Not(sdk.P("type").IsSet()), sdk.Eq(sdk.P("kind"), "docker-registry"))), sdk.Obj{
-									{"type", "kubernetes.io/dockerconfigjson"},
-								}},
-								{sdk.If(sdk.P("type").IsSet()), sdk.Obj{
-									{"type", sdk.P("type")},
-								}},
-								{"metadata", sdk.Obj{
-									{"namespace", sdk.Raw("*context.namespace | string")},
-									{"name", sdk.P("secretName")},
-									{sdk.If(sdk.P("namespace").IsSet()), sdk.Obj{
-										{"namespace", sdk.P("namespace")},
-									}},
-								}},
-								{"stringData", sdk.Raw("data")},
+					{"apply", sdk.Call(sdk.KubeApply, sdk.KubeApplyParams{
+						Value: sdk.As[map[string]any](sdk.Obj{
+							{"apiVersion", "v1"},
+							{"kind", "Secret"},
+							{sdk.If(sdk.And(sdk.Not(sdk.P("type").IsSet()), sdk.Eq(sdk.P("kind"), "docker-registry"))), sdk.Obj{
+								{"type", "kubernetes.io/dockerconfigjson"},
 							}},
-							{"cluster", sdk.P("cluster")},
-						}},
+							{sdk.If(sdk.P("type").IsSet()), sdk.Obj{
+								{"type", sdk.P("type")},
+							}},
+							{"metadata", sdk.Obj{
+								{"namespace", sdk.Raw("*context.namespace | string")},
+								{"name", sdk.P("secretName")},
+								{sdk.If(sdk.P("namespace").IsSet()), sdk.Obj{
+									{"namespace", sdk.P("namespace")},
+								}},
+							}},
+							{"stringData", sdk.Raw("data")},
+						}),
+						Cluster: sdk.As[string](sdk.P("cluster")),
 					})},
 				}},
 			}},

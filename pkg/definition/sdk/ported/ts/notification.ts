@@ -1,5 +1,6 @@
 // notification, generated from its CUE by structured.GenerateSDK.
-import { all, and, Clause, context, cue, decl, define, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, define, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
+import { http, kube, util } from "../../ts/providers";
 
 const p = paramRefs();
 const ctx = context();
@@ -28,22 +29,18 @@ console.log(define({
 		// #SecretString reads one key of a Secret in the step's namespace, decoded.
 		"#SecretString": {
 			"#ref": cue("#SecretRef"),
-			read: all(cue("kube.#Read"), {
-				$params: {
-					value: {
-						apiVersion: "v1",
-						kind: "Secret",
-						metadata: {
-							name: cue("#ref.name"),
-							namespace: ctx.namespace,
-						},
+			read: call(kube.Read, {
+				value: {
+					apiVersion: "v1",
+					kind: "Secret",
+					metadata: {
+						name: cue("#ref.name"),
+						namespace: ctx.namespace,
 					},
 				},
 			}),
-			stringValue: all(cue("util.#ConvertString"), {
-				$params: {
-					bt: cue("base64.Decode(null, read.$returns.value.data[#ref.key])"),
-				},
+			stringValue: call(util.ConvertString, {
+				bt: cue("base64.Decode(null, read.$returns.value.data[#ref.key])"),
 			}),
 			str: cue("stringValue.$returns.str"),
 		},
@@ -60,24 +57,20 @@ console.log(define({
 				},
 			}, cue("#request"), cue("#opts")),
 			[If(cue("#url.value").isSet())]: {
-				post: all(cue("http.#HTTPDo"), {
-					$params: {
-						method: "POST",
-						url: cue("#url.value"),
-						request: cue("req"),
-					},
+				post: call(http.HTTPDo, {
+					method: "POST",
+					url: cue("#url.value"),
+					request: cue("req"),
 				}),
 			},
 			[If(and(cue("#url.secretRef").isSet(), not(cue("#url.value").isSet())))]: {
 				secret: all(cue("#SecretString"), {
 					"#ref": cue("#url.secretRef"),
 				}),
-				post: all(cue("http.#HTTPDo"), {
-					$params: {
-						method: "POST",
-						url: cue("secret.str"),
-						request: cue("req"),
-					},
+				post: call(http.HTTPDo, {
+					method: "POST",
+					url: cue("secret.str"),
+					request: cue("req"),
 				}),
 			},
 		},

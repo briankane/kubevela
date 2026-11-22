@@ -1,5 +1,6 @@
 // build-push-image, generated from its CUE by structured.GenerateSDK.
-import { all, and, Clause, context, cue, decl, define, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, define, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
+import { kube, util } from "../../ts/providers";
 
 const p = paramRefs();
 const ctx = context();
@@ -58,19 +59,18 @@ console.log(define({
 					value: cue("build"),
 				},
 			},
-			kaniko: all(cue("kube.#Apply"), {
-				$params: {
-					value: {
-						apiVersion: "v1",
-						kind: "Pod",
-						metadata: {
-							name: cue("pod"),
-							namespace: ctx.namespace,
-						},
-						spec: {
-							containers: [
-								{
-									args: cue(String.raw`[
+			kaniko: call(kube.Apply, {
+				value: {
+					apiVersion: "v1",
+					kind: "Pod",
+					metadata: {
+						name: cue("pod"),
+						namespace: ctx.namespace,
+					},
+					spec: {
+						containers: [
+							{
+								args: cue(String.raw`[
 	"--dockerfile=\(params.dockerfile.value)",
 	"--context=\(url.value)",
 	"--destination=\(params.image.value)",
@@ -82,74 +82,69 @@ console.log(define({
 		"--build-arg=\(arg)"
 	},
 ]`),
-									image: p.kanikoExecutor,
-									name: "kaniko",
-									[Clause("if creds != _|_ if creds.image != _|_")]: {
-										volumeMounts: [
-											{
-												mountPath: "/kaniko/.docker/",
-												name: cue("creds.image.name"),
-											},
-										],
-									},
-									[Clause("if creds != _|_ if creds.git != _|_")]: {
-										env: [
-											{
-												name: "GIT_TOKEN",
-												valueFrom: {
-													secretKeyRef: {
-														key: cue("creds.git.key"),
-														name: cue("creds.git.name"),
-													},
+								image: p.kanikoExecutor,
+								name: "kaniko",
+								[Clause("if creds != _|_ if creds.image != _|_")]: {
+									volumeMounts: [
+										{
+											mountPath: "/kaniko/.docker/",
+											name: cue("creds.image.name"),
+										},
+									],
+								},
+								[Clause("if creds != _|_ if creds.git != _|_")]: {
+									env: [
+										{
+											name: "GIT_TOKEN",
+											valueFrom: {
+												secretKeyRef: {
+													key: cue("creds.git.key"),
+													name: cue("creds.git.name"),
 												},
 											},
+										},
+									],
+								},
+							},
+						],
+						[Clause("if creds != _|_ if creds.image != _|_")]: {
+							volumes: [
+								{
+									name: cue("creds.image.name"),
+									secret: {
+										defaultMode: 420,
+										items: [
+											{
+												key: cue("creds.image.key"),
+												path: "config.json",
+											},
 										],
+										secretName: cue("creds.image.name"),
 									},
 								},
 							],
-							[Clause("if creds != _|_ if creds.image != _|_")]: {
-								volumes: [
-									{
-										name: cue("creds.image.name"),
-										secret: {
-											defaultMode: 420,
-											items: [
-												{
-													key: cue("creds.image.key"),
-													path: "config.json",
-												},
-											],
-											secretName: cue("creds.image.name"),
-										},
-									},
-								],
-							},
-							restartPolicy: "Never",
 						},
+						restartPolicy: "Never",
 					},
 				},
 			}),
-			log: all(cue("util.#Log"), {
-				$params: {
-					source: {
-						resources: [
-							{
-								name: cue("pod"),
-								namespace: ctx.namespace,
-							},
-						],
-					},
-				},
-			}),
-			read: all(cue("kube.#Read"), {
-				$params: {
-					value: {
-						apiVersion: "v1",
-						kind: "Pod",
-						metadata: {
+			log: call(util.Log, {
+				source: {
+					resources: [
+						{
 							name: cue("pod"),
 							namespace: ctx.namespace,
 						},
+					],
+				},
+			}),
+			read: call(kube.Read, {
+				value: {
+					apiVersion: "v1",
+					kind: "Pod",
+					metadata: {
+						name: cue("pod"),
+						namespace: ctx.namespace,
 					},
 				},
 			}),

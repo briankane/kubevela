@@ -36,11 +36,9 @@ func ApplyObject() ([]byte, error) {
 				{"cluster", sdk.String().Describe("The cluster you want to apply the resource to, default is the current control plane cluster").Default("")},
 			})},
 			{"run", sdk.Obj{
-				{"apply", sdk.All(sdk.Raw("kube.#Apply"), sdk.Obj{
-					{"$params", sdk.Obj{
-						{"value", sdk.P("value")},
-						{"cluster", sdk.P("cluster")},
-					}},
+				{"apply", sdk.Call(sdk.KubeApply, sdk.KubeApplyParams{
+					Value:   sdk.As[map[string]any](sdk.P("value")),
+					Cluster: sdk.As[string](sdk.P("cluster")),
 				})},
 			}},
 		},

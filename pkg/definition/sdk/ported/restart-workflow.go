@@ -51,10 +51,8 @@ func RestartWorkflow() ([]byte, error) {
 			{"run", sdk.Obj{
 				{"_paramCount", sdk.Raw("len([for k in [\"at\", \"after\", \"every\"] if params[k].value != _|_ {1}])")},
 				{sdk.If(sdk.Ne(sdk.Raw("_paramCount"), 1)), sdk.Obj{
-					{"validateParams", sdk.All(sdk.Raw("builtin.#Fail"), sdk.Obj{
-						{"$params", sdk.Obj{
-							{"message", sdk.Raw("\"Exactly one of 'at', 'after', or 'every' parameters must be specified (found \\(_paramCount))\"")},
-						}},
+					{"validateParams", sdk.Call(sdk.BuiltinFail, sdk.BuiltinFailParams{
+						Message: sdk.As[string](sdk.Raw("\"Exactly one of 'at', 'after', or 'every' parameters must be specified (found \\(_paramCount))\"")),
 					})},
 				}},
 				// The annotation value the script sets, in VALUE.
@@ -99,39 +97,37 @@ func RestartWorkflow() ([]byte, error) {
 				kubectl annotate application \(context.name) -n \(context.namespace) app.oam.dev/restart-workflow="$VALUE" --overwrite
 				"""`)},
 				}},
-				{"job", sdk.All(sdk.Raw("kube.#Apply"), sdk.Obj{
-					{"$params", sdk.Obj{
-						{"value", sdk.Obj{
-							{"apiVersion", "batch/v1"},
-							{"kind", "Job"},
-							{"metadata", sdk.Obj{
-								{"name", sdk.Raw("\"\\(context.name)-restart-workflow-\\(context.stepSessionID)\"")},
-								{"namespace", "vela-system"},
-							}},
-							{"spec", sdk.Obj{
-								{"backoffLimit", 3},
-								{"template", sdk.Obj{
-									{"spec", sdk.Obj{
-										{"containers", sdk.Arr{
-											sdk.Obj{
-												{"name", "kubectl-annotate"},
-												{"image", "bitnami/kubectl:latest"},
-												{"command", sdk.Arr{
-													"/bin/sh",
-													"-c",
-												}},
-												{"args", sdk.Arr{
-													sdk.Raw("_script"),
-												}},
-											},
-										}},
-										{"restartPolicy", "Never"},
-										{"serviceAccountName", "kubevela-vela-core"},
+				{"job", sdk.Call(sdk.KubeApply, sdk.KubeApplyParams{
+					Value: sdk.As[map[string]any](sdk.Obj{
+						{"apiVersion", "batch/v1"},
+						{"kind", "Job"},
+						{"metadata", sdk.Obj{
+							{"name", sdk.Raw("\"\\(context.name)-restart-workflow-\\(context.stepSessionID)\"")},
+							{"namespace", "vela-system"},
+						}},
+						{"spec", sdk.Obj{
+							{"backoffLimit", 3},
+							{"template", sdk.Obj{
+								{"spec", sdk.Obj{
+									{"containers", sdk.Arr{
+										sdk.Obj{
+											{"name", "kubectl-annotate"},
+											{"image", "bitnami/kubectl:latest"},
+											{"command", sdk.Arr{
+												"/bin/sh",
+												"-c",
+											}},
+											{"args", sdk.Arr{
+												sdk.Raw("_script"),
+											}},
+										},
 									}},
+									{"restartPolicy", "Never"},
+									{"serviceAccountName", "kubevela-vela-core"},
 								}},
 							}},
 						}},
-					}},
+					}),
 				})},
 				{"wait", sdk.All(sdk.Raw("#Succeeded"), sdk.Obj{
 					{"#job", sdk.Raw("job")},

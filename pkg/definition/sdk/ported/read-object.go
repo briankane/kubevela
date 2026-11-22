@@ -39,18 +39,16 @@ func ReadObject() ([]byte, error) {
 				{"cluster", sdk.String().Describe("The cluster you want to apply the resource to, default is the current control plane cluster").Default("")},
 			})},
 			{"run", sdk.Obj{
-				{"output", sdk.All(sdk.Raw("kube.#Read"), sdk.Obj{
-					{"$params", sdk.Obj{
-						{"cluster", sdk.P("cluster")},
-						{"value", sdk.Obj{
-							{"apiVersion", sdk.P("apiVersion")},
-							{"kind", sdk.P("kind")},
-							{"metadata", sdk.Obj{
-								{"name", sdk.P("name")},
-								{"namespace", sdk.P("namespace")},
-							}},
+				{"output", sdk.Call(sdk.KubeRead, sdk.KubeReadParams{
+					Cluster: sdk.As[string](sdk.P("cluster")),
+					Value: sdk.As[map[string]any](sdk.Obj{
+						{"apiVersion", sdk.P("apiVersion")},
+						{"kind", sdk.P("kind")},
+						{"metadata", sdk.Obj{
+							{"name", sdk.P("name")},
+							{"namespace", sdk.P("namespace")},
 						}},
-					}},
+					}),
 				})},
 			}},
 		},

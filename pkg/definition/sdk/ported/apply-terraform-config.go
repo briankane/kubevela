@@ -60,22 +60,19 @@ func ApplyTerraformConfig() ([]byte, error) {
 			})},
 			{"run", sdk.Obj{
 				{sdk.If(sdk.And(sdk.Not(sdk.P("source").Get("hcl").IsSet()), sdk.Not(sdk.P("source").Get("remote").IsSet()))), sdk.Obj{
-					{"validateParams", sdk.All(sdk.Raw("builtin.#Fail"), sdk.Obj{
-						{"$params", sdk.Obj{
-							{"message", "source is required: set source.hcl, or source.remote with an optional source.path"},
-						}},
+					{"validateParams", sdk.Call(sdk.BuiltinFail, sdk.BuiltinFailParams{
+						Message: sdk.V[string]("source is required: set source.hcl, or source.remote with an optional source.path"),
 					})},
 				}},
-				{"apply", sdk.All(sdk.Raw("kube.#Apply"), sdk.Obj{
-					{"$params", sdk.Obj{
-						{"value", sdk.Obj{
-							{"apiVersion", "terraform.core.oam.dev/v1beta2"},
-							{"kind", "Configuration"},
-							{"metadata", sdk.Obj{
-								{"name", sdk.Raw("\"\\(context.name)-\\(context.stepName)\"")},
-								{"namespace", ctx.Get("namespace")},
-							}},
-							{"spec", sdk.Raw(`{
+				{"apply", sdk.Call(sdk.KubeApply, sdk.KubeApplyParams{
+					Value: sdk.As[map[string]any](sdk.Obj{
+						{"apiVersion", "terraform.core.oam.dev/v1beta2"},
+						{"kind", "Configuration"},
+						{"metadata", sdk.Obj{
+							{"name", sdk.Raw("\"\\(context.name)-\\(context.stepName)\"")},
+							{"namespace", ctx.Get("namespace")},
+						}},
+						{"spec", sdk.Raw(`{
 	deleteResource: params.deleteResource.value
 	variable:       params.variable.value
 	forceDelete:    params.forceDelete.value
@@ -86,8 +83,7 @@ func ApplyTerraformConfig() ([]byte, error) {
 		(f): params[f].value
 	}
 }`)},
-						}},
-					}},
+					}),
 				})},
 				{"check", sdk.All(sdk.Raw("builtin.#ConditionalWait"), sdk.Obj{
 					{sdk.Clause("if apply.$returns.value.status != _|_ if apply.$returns.value.status.apply != _|_"), sdk.Obj{

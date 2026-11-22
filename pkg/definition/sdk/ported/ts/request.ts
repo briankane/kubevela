@@ -1,5 +1,6 @@
 // request, generated from its CUE by structured.GenerateSDK.
-import { all, and, Clause, context, cue, decl, define, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, define, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
+import { http } from "../../ts/providers";
 
 const p = paramRefs();
 const ctx = context();
@@ -45,11 +46,10 @@ console.log(define({
 }`).describe("The rate limiter of the request").optional(),
 		}),
 		run: {
-			req: all(cue("http.#HTTPDo"), {
-				$params: {
-					method: p.method,
-					url: p.url,
-					request: cue(String.raw`{
+			req: call(http.HTTPDo, {
+				method: p.method,
+				url: p.url,
+				request: cue(String.raw`{
 	if params.body.value != _|_ {
 		body: json.Marshal(params.body.value)
 	}
@@ -57,7 +57,6 @@ console.log(define({
 		(f): params[f].value
 	}
 }`),
-				},
 			}),
 			wait: all(cue("op.#ConditionalWait"), {
 				continue: cue("req.$returns").isSet(),

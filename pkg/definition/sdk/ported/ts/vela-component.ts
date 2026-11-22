@@ -1,5 +1,6 @@
 // vela-component, generated from its CUE by structured.GenerateSDK.
-import { all, and, Clause, context, cue, decl, define, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, define, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
+import { kube } from "../../ts/source";
 
 const p = paramRefs();
 const ctx = context();
@@ -65,13 +66,11 @@ console.log(define({
 		}),
 		run: {
 			_ns: cue("*params.namespace.value | context.namespace"),
-			_app: all(cue("kube.#Get"), {
-				$params: {
-					resource: all(cue("#Application"), {
-						"#name": p.app,
-						"#namespace": cue("_ns"),
-					}),
-				},
+			_app: call(kube.Get, {
+				resource: all(cue("#Application"), {
+					"#name": p.app,
+					"#namespace": cue("_ns"),
+				}),
 			}),
 			_cluster: cue("*params.cluster.value | \"local\""),
 			_services: cue("*_app.$returns.status.services | []"),

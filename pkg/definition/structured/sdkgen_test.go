@@ -28,12 +28,32 @@ import (
 	"strings"
 	"testing"
 
+	cuexruntime "github.com/kubevela/pkg/cue/cuex/runtime"
 	"github.com/stretchr/testify/require"
 
+	velacuex "github.com/oam-dev/kubevela/pkg/cue/cuex"
 	"github.com/oam-dev/kubevela/pkg/definition/cuetest"
 	"github.com/oam-dev/kubevela/pkg/definition/sdk/ported"
 	"github.com/oam-dev/kubevela/pkg/definition/structured"
+	"github.com/oam-dev/kubevela/pkg/workflow/providers"
 )
+
+// packageBindings are the functions of each compiler's packages, as the SDKs
+// bind them.
+func packageBindings(t *testing.T) structured.Bindings {
+	sets := map[string]map[string]string{}
+	for set, pkgs := range map[string][]cuexruntime.Package{
+		"workflow": providers.WorkflowPackages(), "workload": velacuex.WorkloadPackages(), "source": velacuex.SourcePackages(),
+	} {
+		sets[set] = map[string]string{}
+		for _, p := range pkgs {
+			sets[set][p.GetPath()] = strings.Join(p.GetTemplates(), "\n")
+		}
+	}
+	b, err := structured.NewBindings(sets)
+	require.NoError(t, err)
+	return b
+}
 
 const portedDir = "../sdk/ported"
 
@@ -63,8 +83,9 @@ func TestGeneratedSDKCode(t *testing.T) {
 	sort.Strings(names)
 	files := map[string]string{}
 	var reg strings.Builder
+	bindings := packageBindings(t)
 	for _, n := range names {
-		code, err := structured.GenerateSDK(ports[n])
+		code, err := structured.GenerateSDK(ports[n], bindings)
 		require.NoError(t, err, n)
 		files[filepath.Join(portedDir, "ts", n+".ts")] = code.TS
 		files[filepath.Join(portedDir, "py", n+".py")] = code.Python

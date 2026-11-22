@@ -18,7 +18,10 @@ limitations under the License.
 
 package ported
 
-import "github.com/oam-dev/kubevela/pkg/definition/sdk"
+import (
+	"github.com/oam-dev/kubevela/pkg/definition/sdk"
+	"github.com/oam-dev/kubevela/pkg/definition/sdk/source"
+)
 
 // ConfigmapLocal publishes configmap-local.
 func ConfigmapLocal() ([]byte, error) {
@@ -43,18 +46,16 @@ func ConfigmapLocal() ([]byte, error) {
 				{"name", sdk.String().Describe("Name of the ConfigMap, read from the Application's own namespace")},
 			})},
 			{"run", sdk.Obj{
-				{"_cm", sdk.All(sdk.Raw("kube.#Get"), sdk.Obj{
-					{"$params", sdk.Obj{
-						{"cluster", ctx.Get("cluster")},
-						{"resource", sdk.Obj{
-							{"apiVersion", "v1"},
-							{"kind", "ConfigMap"},
-							{"metadata", sdk.Obj{
-								{"name", sdk.P("name")},
-								{"namespace", ctx.Get("namespace")},
-							}},
-						}},
-					}},
+				{"_cm", sdk.Call(source.KubeGet, source.KubeGetParams{
+					Cluster: sdk.As[string](ctx.Get("cluster")),
+					Resource: source.KubeGetParamsResource{
+						ApiVersion: sdk.V[string]("v1"),
+						Kind:       sdk.V[string]("ConfigMap"),
+						Metadata: source.KubeGetParamsResourceMetadata{
+							Name:      sdk.As[string](sdk.P("name")),
+							Namespace: sdk.As[string](ctx.Get("namespace")),
+						},
+					},
 				})},
 				{"output", sdk.Obj{
 					{"data", sdk.Raw("_cm.$returns.data")},

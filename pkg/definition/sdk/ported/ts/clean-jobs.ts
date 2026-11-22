@@ -1,5 +1,6 @@
 // clean-jobs, generated from its CUE by structured.GenerateSDK.
-import { all, and, Clause, context, cue, decl, define, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, define, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
+import { kube } from "../../ts/providers";
 
 const p = paramRefs();
 const ctx = context();
@@ -29,31 +30,27 @@ console.log(define({
 					},
 				},
 			},
-			cleanJobs: all(cue("kube.#Delete"), {
-				$params: {
-					value: {
-						apiVersion: "batch/v1",
-						kind: "Job",
-						metadata: {
-							name: ctx.name,
-							namespace: cue("targetNamespace"),
-						},
+			cleanJobs: call(kube.Delete, {
+				value: {
+					apiVersion: "batch/v1",
+					kind: "Job",
+					metadata: {
+						name: ctx.name,
+						namespace: cue("targetNamespace"),
 					},
-					filter: cue("filter"),
 				},
+				filter: cue("filter"),
 			}),
-			cleanPods: all(cue("kube.#Delete"), {
-				$params: {
-					value: {
-						apiVersion: "v1",
-						kind: "pod",
-						metadata: {
-							name: ctx.name,
-							namespace: cue("targetNamespace"),
-						},
+			cleanPods: call(kube.Delete, {
+				value: {
+					apiVersion: "v1",
+					kind: "pod",
+					metadata: {
+						name: ctx.name,
+						namespace: cue("targetNamespace"),
 					},
-					filter: cue("filter"),
 				},
+				filter: cue("filter"),
 			}),
 		},
 	},

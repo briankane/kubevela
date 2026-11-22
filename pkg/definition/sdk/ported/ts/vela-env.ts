@@ -1,5 +1,6 @@
 // vela-env, generated from its CUE by structured.GenerateSDK.
-import { all, and, Clause, context, cue, decl, define, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, define, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
+import { kube } from "../../ts/source";
 
 const p = paramRefs();
 const ctx = context();
@@ -28,14 +29,12 @@ console.log(define({
 		params: decl({
 		}),
 		run: {
-			_ns: all(cue("kube.#Get"), {
-				$params: {
-					resource: {
-						apiVersion: "v1",
-						kind: "Namespace",
-						metadata: {
-							name: ctx.namespace,
-						},
+			_ns: call(kube.Get, {
+				resource: {
+					apiVersion: "v1",
+					kind: "Namespace",
+					metadata: {
+						name: ctx.namespace,
 					},
 				},
 			}),

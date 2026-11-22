@@ -39,51 +39,47 @@ func ApplyDeployment() ([]byte, error) {
 				{"cmd", sdk.ListOf(sdk.String()).Optional()},
 			})},
 			{"run", sdk.Obj{
-				{"output", sdk.All(sdk.Raw("kube.#Apply"), sdk.Obj{
-					{"$params", sdk.Obj{
-						{"cluster", sdk.P("cluster")},
-						{"value", sdk.Obj{
-							{"apiVersion", "apps/v1"},
-							{"kind", "Deployment"},
-							{"metadata", sdk.Obj{
-								{"name", ctx.Get("stepName")},
-								{"namespace", ctx.Get("namespace")},
+				{"output", sdk.Call(sdk.KubeApply, sdk.KubeApplyParams{
+					Cluster: sdk.As[string](sdk.P("cluster")),
+					Value: sdk.As[map[string]any](sdk.Obj{
+						{"apiVersion", "apps/v1"},
+						{"kind", "Deployment"},
+						{"metadata", sdk.Obj{
+							{"name", ctx.Get("stepName")},
+							{"namespace", ctx.Get("namespace")},
+						}},
+						{"spec", sdk.Obj{
+							{"selector", sdk.Obj{
+								{"matchLabels", sdk.Obj{
+									{"workflow.oam.dev/step-name", sdk.Raw("\"\\(context.name)-\\(context.stepName)\"")},
+								}},
 							}},
-							{"spec", sdk.Obj{
-								{"selector", sdk.Obj{
-									{"matchLabels", sdk.Obj{
+							{"replicas", sdk.P("replicas")},
+							{"template", sdk.Obj{
+								{"metadata", sdk.Obj{
+									{"labels", sdk.Obj{
 										{"workflow.oam.dev/step-name", sdk.Raw("\"\\(context.name)-\\(context.stepName)\"")},
 									}},
 								}},
-								{"replicas", sdk.P("replicas")},
-								{"template", sdk.Obj{
-									{"metadata", sdk.Obj{
-										{"labels", sdk.Obj{
-											{"workflow.oam.dev/step-name", sdk.Raw("\"\\(context.name)-\\(context.stepName)\"")},
-										}},
-									}},
-									{"spec", sdk.Obj{
-										{"containers", sdk.Arr{
-											sdk.Obj{
-												{"name", ctx.Get("stepName")},
-												{"image", sdk.P("image")},
-												{sdk.If(sdk.P("cmd").IsSet()), sdk.Obj{
-													{"command", sdk.P("cmd")},
-												}},
-											},
-										}},
+								{"spec", sdk.Obj{
+									{"containers", sdk.Arr{
+										sdk.Obj{
+											{"name", ctx.Get("stepName")},
+											{"image", sdk.P("image")},
+											{sdk.If(sdk.P("cmd").IsSet()), sdk.Obj{
+												{"command", sdk.P("cmd")},
+											}},
+										},
 									}},
 								}},
 							}},
 						}},
-					}},
+					}),
 				})},
 				// Kubernetes omits readyReplicas while it is zero.
 				{sdk.Let("readyReplicas"), sdk.Raw("[if output.$returns.value.status.readyReplicas != _|_ {output.$returns.value.status.readyReplicas}, 0][0]")},
-				{"wait", sdk.All(sdk.Raw("builtin.#ConditionalWait"), sdk.Obj{
-					{"$params", sdk.Obj{
-						{"continue", sdk.Eq(sdk.Raw("readyReplicas"), sdk.P("replicas"))},
-					}},
+				{"wait", sdk.Call(sdk.BuiltinConditionalWait, sdk.BuiltinConditionalWaitParams{
+					Continue: sdk.As[bool](sdk.Eq(sdk.Raw("readyReplicas"), sdk.P("replicas"))),
 				})},
 			}},
 		},

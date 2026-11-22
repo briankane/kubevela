@@ -65,19 +65,17 @@ func Request() ([]byte, error) {
 }`).Describe("The rate limiter of the request").Optional()},
 			})},
 			{"run", sdk.Obj{
-				{"req", sdk.All(sdk.Raw("http.#HTTPDo"), sdk.Obj{
-					{"$params", sdk.Obj{
-						{"method", sdk.P("method")},
-						{"url", sdk.P("url")},
-						{"request", sdk.Raw(`{
+				{"req", sdk.Call(sdk.HttpHTTPDo, sdk.HttpHTTPDoParams{
+					Method: sdk.As[string](sdk.P("method")),
+					Url:    sdk.As[string](sdk.P("url")),
+					Request: sdk.As[sdk.HttpHTTPDoParamsRequest](sdk.Raw(`{
 	if params.body.value != _|_ {
 		body: json.Marshal(params.body.value)
 	}
 	for f in ["header", "timeout", "headersFromSecret", "ratelimiter"] if params[f].value != _|_ {
 		(f): params[f].value
 	}
-}`)},
-					}},
+}`)),
 				})},
 				{"wait", sdk.All(sdk.Raw("op.#ConditionalWait"), sdk.Obj{
 					{"continue", sdk.Raw("req.$returns").IsSet()},

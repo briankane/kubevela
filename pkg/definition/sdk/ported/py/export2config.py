@@ -1,7 +1,8 @@
 """export2config, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
-from vela_definitions.define import (NULL, Clause, Doc, For, If, Let, all_of, and_, context, cue, decl, define, each,
-                                     eq, ne, not_, or_, param_refs, raw_param)
+from vela_definitions.define import (NULL, Clause, Doc, For, If, Let, all_of, and_, call, context, cue, decl, define,
+                                     each, eq, ne, not_, or_, param_refs, raw_param)
+from vela_definitions.providers import KubeApply, KubeApplyParams
 
 p = param_refs()
 ctx = context()
@@ -19,23 +20,21 @@ print(define(
 			"cluster": raw_param("#ExportCluster \u0026 {description: \"Specify the cluster of the config map\"}"),
 		}),
 		"run": {
-			"apply": all_of(cue("kube.#Apply"), {
-				"$params": {
-					"value": {
-						"apiVersion": "v1",
-						"kind": "ConfigMap",
-						"metadata": {
-							"namespace": cue("*context.namespace | string"),
-							"name": p.configName,
-							If(p.namespace.is_set()): {
-								"namespace": p.namespace,
-							},
+			"apply": call(KubeApply, KubeApplyParams(
+				value={
+					"apiVersion": "v1",
+					"kind": "ConfigMap",
+					"metadata": {
+						"namespace": cue("*context.namespace | string"),
+						"name": p.configName,
+						If(p.namespace.is_set()): {
+							"namespace": p.namespace,
 						},
-						"data": p.data,
 					},
-					"cluster": p.cluster,
+					"data": p.data,
 				},
-			}),
+				cluster=p.cluster,
+			)),
 		},
 	},
 	imports=["vela/kube"],

@@ -49,31 +49,27 @@ func CleanJobs() ([]byte, error) {
 						}},
 					}},
 				}},
-				{"cleanJobs", sdk.All(sdk.Raw("kube.#Delete"), sdk.Obj{
-					{"$params", sdk.Obj{
-						{"value", sdk.Obj{
-							{"apiVersion", "batch/v1"},
-							{"kind", "Job"},
-							{"metadata", sdk.Obj{
-								{"name", ctx.Get("name")},
-								{"namespace", sdk.Raw("targetNamespace")},
-							}},
-						}},
-						{"filter", sdk.Raw("filter")},
-					}},
+				{"cleanJobs", sdk.Call(sdk.KubeDelete, sdk.KubeDeleteParams{
+					Value: sdk.KubeDeleteParamsValue{
+						ApiVersion: sdk.V[string]("batch/v1"),
+						Kind:       sdk.V[string]("Job"),
+						Metadata: sdk.KubeDeleteParamsValueMetadata{
+							Name:      sdk.As[string](ctx.Get("name")),
+							Namespace: sdk.As[string](sdk.Raw("targetNamespace")),
+						},
+					},
+					Filter: sdk.As[sdk.KubeDeleteParamsFilter](sdk.Raw("filter")),
 				})},
-				{"cleanPods", sdk.All(sdk.Raw("kube.#Delete"), sdk.Obj{
-					{"$params", sdk.Obj{
-						{"value", sdk.Obj{
-							{"apiVersion", "v1"},
-							{"kind", "pod"},
-							{"metadata", sdk.Obj{
-								{"name", ctx.Get("name")},
-								{"namespace", sdk.Raw("targetNamespace")},
-							}},
-						}},
-						{"filter", sdk.Raw("filter")},
-					}},
+				{"cleanPods", sdk.Call(sdk.KubeDelete, sdk.KubeDeleteParams{
+					Value: sdk.KubeDeleteParamsValue{
+						ApiVersion: sdk.V[string]("v1"),
+						Kind:       sdk.V[string]("pod"),
+						Metadata: sdk.KubeDeleteParamsValueMetadata{
+							Name:      sdk.As[string](ctx.Get("name")),
+							Namespace: sdk.As[string](sdk.Raw("targetNamespace")),
+						},
+					},
+					Filter: sdk.As[sdk.KubeDeleteParamsFilter](sdk.Raw("filter")),
 				})},
 			}},
 		},

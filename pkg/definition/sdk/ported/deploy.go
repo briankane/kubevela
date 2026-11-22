@@ -45,18 +45,14 @@ func Deploy() ([]byte, error) {
 			})},
 			{"run", sdk.Obj{
 				{sdk.If(sdk.Eq(sdk.P("auto"), false)), sdk.Obj{
-					{"suspend", sdk.All(sdk.Raw("builtin.#Suspend"), sdk.Obj{
-						{"$params", sdk.Obj{
-							{"message", sdk.Raw("\"Waiting approval to the deploy step \\\"\\(context.stepName)\\\"\"")},
-						}},
+					{"suspend", sdk.Call(sdk.BuiltinSuspend, sdk.BuiltinSuspendParams{
+						Message: sdk.As[string](sdk.Raw("\"Waiting approval to the deploy step \\\"\\(context.stepName)\\\"\"")),
 					})},
 				}},
-				{"deploy", sdk.All(sdk.Raw("multicluster.#Deploy"), sdk.Obj{
-					{"$params", sdk.Obj{
-						{"policies", sdk.P("policies")},
-						{"parallelism", sdk.P("parallelism")},
-						{"ignoreTerraformComponent", sdk.P("ignoreTerraformComponent")},
-					}},
+				{"deploy", sdk.Call(sdk.MulticlusterDeploy, sdk.MulticlusterDeployParams{
+					Policies:                 sdk.As[[]string](sdk.P("policies")),
+					Parallelism:              sdk.As[int](sdk.P("parallelism")),
+					IgnoreTerraformComponent: sdk.As[bool](sdk.P("ignoreTerraformComponent")),
 				})},
 			}},
 		}),

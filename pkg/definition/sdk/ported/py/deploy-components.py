@@ -1,7 +1,8 @@
 """deploy-components, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
-from vela_definitions.define import (NULL, Clause, Doc, For, If, Let, all_of, and_, context, cue, decl, define, each,
-                                     eq, ne, not_, or_, param_refs, raw_param)
+from vela_definitions.define import (NULL, Clause, Doc, For, If, Let, all_of, and_, call, context, cue, decl, define,
+                                     each, eq, ne, not_, or_, param_refs, raw_param)
+from vela_definitions.providers import BuiltinFail, BuiltinFailParams
 
 p = param_refs()
 ctx = context()
@@ -25,11 +26,9 @@ print(define(
 			"_loadedNames": cue("[for name, _ in components.$returns.value {name}]"),
 			"_missingComponents": cue("[for entry in params.components.value if !list.Contains(_loadedNames, entry.name) {entry.name}]"),
 			If(cue("len(_missingComponents) \u003e 0")): {
-				"validateComponents": all_of(cue("builtin.#Fail"), {
-					"$params": {
-						"message": cue("\"component(s) not found in application: \\(strings.Join(_missingComponents, \", \"))\""),
-					},
-				}),
+				"validateComponents": call(BuiltinFail, BuiltinFailParams(
+					message=cue("\"component(s) not found in application: \\(strings.Join(_missingComponents, \", \"))\""),
+				)),
 			},
 			If(eq(cue("len(_missingComponents)"), 0)): {
 				"deploy": cue(r'''{

@@ -44,22 +44,20 @@ func Export2config() ([]byte, error) {
 				{"cluster", sdk.RawParam("#ExportCluster & {description: \"Specify the cluster of the config map\"}")},
 			})},
 			{"run", sdk.Obj{
-				{"apply", sdk.All(sdk.Raw("kube.#Apply"), sdk.Obj{
-					{"$params", sdk.Obj{
-						{"value", sdk.Obj{
-							{"apiVersion", "v1"},
-							{"kind", "ConfigMap"},
-							{"metadata", sdk.Obj{
-								{"namespace", sdk.Raw("*context.namespace | string")},
-								{"name", sdk.P("configName")},
-								{sdk.If(sdk.P("namespace").IsSet()), sdk.Obj{
-									{"namespace", sdk.P("namespace")},
-								}},
+				{"apply", sdk.Call(sdk.KubeApply, sdk.KubeApplyParams{
+					Value: sdk.As[map[string]any](sdk.Obj{
+						{"apiVersion", "v1"},
+						{"kind", "ConfigMap"},
+						{"metadata", sdk.Obj{
+							{"namespace", sdk.Raw("*context.namespace | string")},
+							{"name", sdk.P("configName")},
+							{sdk.If(sdk.P("namespace").IsSet()), sdk.Obj{
+								{"namespace", sdk.P("namespace")},
 							}},
-							{"data", sdk.P("data")},
 						}},
-						{"cluster", sdk.P("cluster")},
-					}},
+						{"data", sdk.P("data")},
+					}),
+					Cluster: sdk.As[string](sdk.P("cluster")),
 				})},
 			}},
 		},

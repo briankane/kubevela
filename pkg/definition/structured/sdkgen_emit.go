@@ -20,6 +20,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"unicode"
@@ -35,9 +36,10 @@ type SDKCode struct {
 // GenerateSDK writes a definition, as Split or LoadDir writes it, as code
 // for the TypeScript, Go and Python SDKs. Each publishes the document the
 // definition reads back as: objects, lists, literals, reads of params and
-// context, and conditions are the SDK's own; anything else is CUE as is.
-func GenerateSDK(src string) (*SDKCode, error) {
-	d, err := readSDKDef(src)
+// context, conditions and calls of the package functions bindings has are
+// the SDK's own; anything else is CUE as is.
+func GenerateSDK(src string, bindings Bindings) (*SDKCode, error) {
+	d, err := readSDKDef(src, bindings)
 	if err != nil {
 		return nil, err
 	}
@@ -83,6 +85,7 @@ type lang struct {
 	computed            func(string) string // a key from a helper, in an object
 	builder             func(p gParam) string
 	comment             string // a line comment's start
+	bound               func(c gCall, ind string) string
 }
 
 var identRE = regexp.MustCompile(`^[A-Za-z_$][A-Za-z0-9_$]*$`)
@@ -131,6 +134,8 @@ func (l lang) node(n gNode, ind string) string {
 		}
 		b.WriteString(ind + l.listClose)
 		return b.String()
+	case gCall:
+		return l.bound(x, ind)
 	case gEach:
 		return l.call(l.names["each"], l.clauseKey(x.clause, ind), l.node(x.val, ind))
 	case gObj:
@@ -319,10 +324,13 @@ func refPath(r gRef, params, ctx string, key func(string) string, pyItems bool) 
 }
 
 func emitTS(d *sdkDef) string {
+	l := tsLang
+	used := map[string]bool{}
+	l.bound = func(c gCall, ind string) string {
+		used[c.path[strings.LastIndex(c.path, "/")+1:]] = true
+		return tsBound(l, c, ind)
+	}
 	var b strings.Builder
-	b.WriteString("// " + d.name + ", generated from its CUE by structured.GenerateSDK.\n")
-	b.WriteString(`import { all, and, Clause, context, cue, decl, define, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";` + "\n\n")
-	b.WriteString("const p = paramRefs();\nconst ctx = context();\n\n")
 	b.WriteString("console.log(define({\n")
 	b.WriteString("\tkind: " + jsString(d.kind) + ",\n\tname: " + jsString(d.name) + ",\n")
 	if len(d.imports) > 0 {
@@ -333,11 +341,25 @@ func emitTS(d *sdkDef) string {
 		b.WriteString("\timports: [" + strings.Join(q, ", ") + "],\n")
 	}
 	if d.helpers != nil {
-		b.WriteString("\thelpers: " + tsLang.helpers(d.helpers, "\t") + ",\n")
+		b.WriteString("\thelpers: " + l.helpers(d.helpers, "\t") + ",\n")
 	}
-	b.WriteString("\tspec: " + tsLang.node(d.spec, "\t") + ",\n}));\n")
+	b.WriteString("\tspec: " + l.node(d.spec, "\t") + ",\n}));\n")
 	// Indented with tabs: a tab inside CUE as is may be part of a description.
-	return b.String()
+	head := "// " + d.name + ", generated from its CUE by structured.GenerateSDK.\n" +
+		`import { all, and, call, Clause, context, cue, decl, define, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";` + "\n"
+	if len(used) > 0 {
+		head += "import { " + strings.Join(sortedSet(used), ", ") + " } from \"../../ts/" + sdkModule[roleSet(d.kind)] + "\";\n"
+	}
+	return head + "\nconst p = paramRefs();\nconst ctx = context();\n\n" + b.String()
+}
+
+func sortedSet(m map[string]bool) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
 }
 
 // ---- Python
@@ -405,15 +427,15 @@ func init() {
 }
 
 func emitPy(d *sdkDef) string {
+	l := pyLang
+	used := map[string]bool{}
+	l.bound = func(c gCall, ind string) string {
+		return pyBound(l, c, ind, func(name string) { used[name] = true })
+	}
 	var b strings.Builder
-	b.WriteString(`"""` + d.name + `, generated from its CUE by structured.GenerateSDK."""` + "\n")
-	b.WriteString("from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string\n")
-	b.WriteString("from vela_definitions.define import (NULL, Clause, Doc, For, If, Let, all_of, and_, context, cue, decl, define, each,\n")
-	b.WriteString("                                     eq, ne, not_, or_, param_refs, raw_param)\n\n")
-	b.WriteString("p = param_refs()\nctx = context()\n\n")
 	b.WriteString("print(define(\n")
 	b.WriteString("\t" + jsString(d.kind) + ",\n\t" + jsString(d.name) + ",\n")
-	b.WriteString("\t" + pyLang.node(d.spec, "\t") + ",\n")
+	b.WriteString("\t" + l.node(d.spec, "\t") + ",\n")
 	if len(d.imports) > 0 {
 		q := make([]string, len(d.imports))
 		for i, s := range d.imports {
@@ -422,10 +444,17 @@ func emitPy(d *sdkDef) string {
 		b.WriteString("\timports=[" + strings.Join(q, ", ") + "],\n")
 	}
 	if d.helpers != nil {
-		b.WriteString("\thelpers=" + pyLang.helpers(d.helpers, "\t") + ",\n")
+		b.WriteString("\thelpers=" + l.helpers(d.helpers, "\t") + ",\n")
 	}
 	b.WriteString("))\n")
-	return b.String()
+	head := `"""` + d.name + `, generated from its CUE by structured.GenerateSDK."""` + "\n" +
+		"from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string\n" +
+		"from vela_definitions.define import (NULL, Clause, Doc, For, If, Let, all_of, and_, call, context, cue, decl, define,\n" +
+		"                                     each, eq, ne, not_, or_, param_refs, raw_param)\n"
+	if len(used) > 0 {
+		head += "from vela_definitions." + sdkModule[roleSet(d.kind)] + " import " + strings.Join(sortedSet(used), ", ") + "\n"
+	}
+	return head + "\np = param_refs()\nctx = context()\n\n" + b.String()
 }
 
 // ---- Go
@@ -496,9 +525,18 @@ func init() {
 }
 
 func emitGo(d *sdkDef, fn string) string {
+	l := goLang
+	set := roleSet(d.kind)
+	q := "sdk"
+	if set != "workflow" {
+		q = set
+	}
+	usesSet := false
+	l.bound = func(c gCall, ind string) string {
+		usesSet = true
+		return goBound(l, c, q, ind)
+	}
 	var b strings.Builder
-	b.WriteString("// Code generated by structured.GenerateSDK from the CUE port. DO NOT EDIT.\n\n")
-	b.WriteString("package ported\n\nimport \"github.com/oam-dev/kubevela/pkg/definition/sdk\"\n\n")
 	b.WriteString("// " + fn + " publishes " + d.name + ".\n")
 	b.WriteString("func " + fn + "() ([]byte, error) {\n\tctx := sdk.Ctx()\n\t_ = ctx\n")
 	b.WriteString("\treturn sdk.Define(sdk.Def{\n")
@@ -511,8 +549,12 @@ func emitGo(d *sdkDef, fn string) string {
 		b.WriteString("\t\tImports: []string{" + strings.Join(q, ", ") + "},\n")
 	}
 	if d.helpers != nil {
-		b.WriteString("\t\tHelpers: " + goLang.helpers(d.helpers, "\t\t") + ",\n")
+		b.WriteString("\t\tHelpers: " + l.helpers(d.helpers, "\t\t") + ",\n")
 	}
-	b.WriteString("\t\tSpec: " + goLang.node(d.spec, "\t\t") + ",\n\t})\n}\n")
-	return b.String()
+	b.WriteString("\t\tSpec: " + l.node(d.spec, "\t\t") + ",\n\t})\n}\n")
+	imports := "import \"" + sdkImport + "\"\n\n"
+	if usesSet && q != "sdk" {
+		imports = "import (\n\t\"" + sdkImport + "\"\n\t\"" + sdkImport + "/" + q + "\"\n)\n\n"
+	}
+	return "// Code generated by structured.GenerateSDK from the CUE port. DO NOT EDIT.\n\npackage ported\n\n" + imports + b.String()
 }

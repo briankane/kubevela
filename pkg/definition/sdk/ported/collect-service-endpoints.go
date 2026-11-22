@@ -87,10 +87,8 @@ func CollectServiceEndpoints() ([]byte, error) {
 						{"endpoints", sdk.Raw("eps_port_filtered")},
 					}},
 				}},
-				{"wait", sdk.All(sdk.Raw("builtin.#ConditionalWait"), sdk.Obj{
-					{"$params", sdk.Obj{
-						{"continue", sdk.Raw("len(outputs.endpoints) > 0")},
-					}},
+				{"wait", sdk.Call(sdk.BuiltinConditionalWait, sdk.BuiltinConditionalWaitParams{
+					Continue: sdk.As[bool](sdk.Raw("len(outputs.endpoints) > 0")),
 				})},
 				{"value", sdk.Obj{
 					{sdk.If(sdk.Raw("len(outputs.endpoints) > 0")), sdk.Obj{

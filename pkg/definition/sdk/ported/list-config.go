@@ -48,11 +48,9 @@ func ListConfig() ([]byte, error) {
 				{"namespace", sdk.RawParam("#ConfigNamespace")},
 			})},
 			{"run", sdk.Obj{
-				{"output", sdk.All(sdk.Raw("config.#ListConfig"), sdk.Obj{
-					{"$params", sdk.Obj{
-						{"template", sdk.P("template")},
-						{"namespace", sdk.P("namespace")},
-					}},
+				{"output", sdk.Call(sdk.ConfigListConfig, sdk.ConfigListConfigParams{
+					Template:  sdk.As[string](sdk.P("template")),
+					Namespace: sdk.As[string](sdk.P("namespace")),
 				})},
 			}},
 		}),

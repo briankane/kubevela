@@ -1,7 +1,8 @@
 """notification, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
-from vela_definitions.define import (NULL, Clause, Doc, For, If, Let, all_of, and_, context, cue, decl, define, each,
-                                     eq, ne, not_, or_, param_refs, raw_param)
+from vela_definitions.define import (NULL, Clause, Doc, For, If, Let, all_of, and_, call, context, cue, decl, define,
+                                     each, eq, ne, not_, or_, param_refs, raw_param)
+from vela_definitions.providers import HttpHTTPDo, HttpHTTPDoParams, KubeRead, KubeReadParams, UtilConvertString, UtilConvertStringParams
 
 p = param_refs()
 ctx = context()
@@ -199,23 +200,19 @@ print(define(
 		# #SecretString reads one key of a Secret in the step's namespace, decoded.
 		"#SecretString": {
 			"#ref": cue("#SecretRef"),
-			"read": all_of(cue("kube.#Read"), {
-				"$params": {
-					"value": {
-						"apiVersion": "v1",
-						"kind": "Secret",
-						"metadata": {
-							"name": cue("#ref.name"),
-							"namespace": ctx.namespace,
-						},
+			"read": call(KubeRead, KubeReadParams(
+				value={
+					"apiVersion": "v1",
+					"kind": "Secret",
+					"metadata": {
+						"name": cue("#ref.name"),
+						"namespace": ctx.namespace,
 					},
 				},
-			}),
-			"stringValue": all_of(cue("util.#ConvertString"), {
-				"$params": {
-					"bt": cue("base64.Decode(null, read.$returns.value.data[#ref.key])"),
-				},
-			}),
+			)),
+			"stringValue": call(UtilConvertString, UtilConvertStringParams(
+				bt=cue("base64.Decode(null, read.$returns.value.data[#ref.key])"),
+			)),
 			"str": cue("stringValue.$returns.str"),
 		},
 		# #PostJSONTo posts #request, a body of JSON, to a URL given as is or read
@@ -231,25 +228,21 @@ print(define(
 				},
 			}, cue("#request"), cue("#opts")),
 			If(cue("#url.value").is_set()): {
-				"post": all_of(cue("http.#HTTPDo"), {
-					"$params": {
-						"method": "POST",
-						"url": cue("#url.value"),
-						"request": cue("req"),
-					},
-				}),
+				"post": call(HttpHTTPDo, HttpHTTPDoParams(
+					method="POST",
+					url=cue("#url.value"),
+					request=cue("req"),
+				)),
 			},
 			If(and_(cue("#url.secretRef").is_set(), not_(cue("#url.value").is_set()))): {
 				"secret": all_of(cue("#SecretString"), {
 					"#ref": cue("#url.secretRef"),
 				}),
-				"post": all_of(cue("http.#HTTPDo"), {
-					"$params": {
-						"method": "POST",
-						"url": cue("secret.str"),
-						"request": cue("req"),
-					},
-				}),
+				"post": call(HttpHTTPDo, HttpHTTPDoParams(
+					method="POST",
+					url=cue("secret.str"),
+					request=cue("req"),
+				)),
 			},
 		},
 		Let("slackText"): {

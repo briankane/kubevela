@@ -1,5 +1,6 @@
 // list-config, generated from its CUE by structured.GenerateSDK.
-import { all, and, Clause, context, cue, decl, define, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, define, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
+import { config } from "../../ts/providers";
 
 const p = paramRefs();
 const ctx = context();
@@ -28,11 +29,9 @@ console.log(define({
 			"namespace": rawParam("#ConfigNamespace"),
 		}),
 		run: {
-			output: all(cue("config.#ListConfig"), {
-				$params: {
-					template: p.template,
-					namespace: p.namespace,
-				},
+			output: call(config.ListConfig, {
+				template: p.template,
+				namespace: p.namespace,
 			}),
 		},
 	}),

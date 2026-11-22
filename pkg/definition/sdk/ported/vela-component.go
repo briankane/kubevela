@@ -18,7 +18,10 @@ limitations under the License.
 
 package ported
 
-import "github.com/oam-dev/kubevela/pkg/definition/sdk"
+import (
+	"github.com/oam-dev/kubevela/pkg/definition/sdk"
+	"github.com/oam-dev/kubevela/pkg/definition/sdk/source"
+)
 
 // VelaComponent publishes vela-component.
 func VelaComponent() ([]byte, error) {
@@ -85,13 +88,11 @@ func VelaComponent() ([]byte, error) {
 			})},
 			{"run", sdk.Obj{
 				{"_ns", sdk.Raw("*params.namespace.value | context.namespace")},
-				{"_app", sdk.All(sdk.Raw("kube.#Get"), sdk.Obj{
-					{"$params", sdk.Obj{
-						{"resource", sdk.All(sdk.Raw("#Application"), sdk.Obj{
-							{"#name", sdk.P("app")},
-							{"#namespace", sdk.Raw("_ns")},
-						})},
-					}},
+				{"_app", sdk.Call(source.KubeGet, source.KubeGetParams{
+					Resource: sdk.As[source.KubeGetParamsResource](sdk.All(sdk.Raw("#Application"), sdk.Obj{
+						{"#name", sdk.P("app")},
+						{"#namespace", sdk.Raw("_ns")},
+					})),
 				})},
 				{"_cluster", sdk.Raw("*params.cluster.value | \"local\"")},
 				{"_services", sdk.Raw("*_app.$returns.status.services | []")},

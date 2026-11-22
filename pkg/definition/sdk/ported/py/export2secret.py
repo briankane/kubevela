@@ -1,7 +1,8 @@
 """export2secret, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
-from vela_definitions.define import (NULL, Clause, Doc, For, If, Let, all_of, and_, context, cue, decl, define, each,
-                                     eq, ne, not_, or_, param_refs, raw_param)
+from vela_definitions.define import (NULL, Clause, Doc, For, If, Let, all_of, and_, call, context, cue, decl, define,
+                                     each, eq, ne, not_, or_, param_refs, raw_param)
+from vela_definitions.providers import KubeApply, KubeApplyParams
 
 p = param_refs()
 ctx = context()
@@ -46,29 +47,27 @@ print(define(
 						".dockerconfigjson": cue("json.Marshal(registryData)"),
 					},
 				},
-				"apply": all_of(cue("kube.#Apply"), {
-					"$params": {
-						"value": {
-							"apiVersion": "v1",
-							"kind": "Secret",
-							If(and_(not_(p.type.is_set()), eq(p.kind, "docker-registry"))): {
-								"type": "kubernetes.io/dockerconfigjson",
-							},
-							If(p.type.is_set()): {
-								"type": p.type,
-							},
-							"metadata": {
-								"namespace": cue("*context.namespace | string"),
-								"name": p.secretName,
-								If(p.namespace.is_set()): {
-									"namespace": p.namespace,
-								},
-							},
-							"stringData": cue("data"),
+				"apply": call(KubeApply, KubeApplyParams(
+					value={
+						"apiVersion": "v1",
+						"kind": "Secret",
+						If(and_(not_(p.type.is_set()), eq(p.kind, "docker-registry"))): {
+							"type": "kubernetes.io/dockerconfigjson",
 						},
-						"cluster": p.cluster,
+						If(p.type.is_set()): {
+							"type": p.type,
+						},
+						"metadata": {
+							"namespace": cue("*context.namespace | string"),
+							"name": p.secretName,
+							If(p.namespace.is_set()): {
+								"namespace": p.namespace,
+							},
+						},
+						"stringData": cue("data"),
 					},
-				}),
+					cluster=p.cluster,
+				)),
 			},
 		},
 	},

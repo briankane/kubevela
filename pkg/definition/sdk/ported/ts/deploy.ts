@@ -1,5 +1,6 @@
 // deploy, generated from its CUE by structured.GenerateSDK.
-import { all, and, Clause, context, cue, decl, define, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, define, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
+import { builtin, multicluster } from "../../ts/providers";
 
 const p = paramRefs();
 const ctx = context();
@@ -25,18 +26,14 @@ console.log(define({
 		}),
 		run: {
 			[If(eq(p.auto, false))]: {
-				suspend: all(cue("builtin.#Suspend"), {
-					$params: {
-						message: cue("\"Waiting approval to the deploy step \\\"\\(context.stepName)\\\"\""),
-					},
+				suspend: call(builtin.Suspend, {
+					message: cue("\"Waiting approval to the deploy step \\\"\\(context.stepName)\\\"\""),
 				}),
 			},
-			deploy: all(cue("multicluster.#Deploy"), {
-				$params: {
-					policies: p.policies,
-					parallelism: p.parallelism,
-					ignoreTerraformComponent: p.ignoreTerraformComponent,
-				},
+			deploy: call(multicluster.Deploy, {
+				policies: p.policies,
+				parallelism: p.parallelism,
+				ignoreTerraformComponent: p.ignoreTerraformComponent,
 			}),
 		},
 	}),

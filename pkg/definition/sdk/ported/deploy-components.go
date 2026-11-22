@@ -51,10 +51,8 @@ func DeployComponents() ([]byte, error) {
 				{"_loadedNames", sdk.Raw("[for name, _ in components.$returns.value {name}]")},
 				{"_missingComponents", sdk.Raw("[for entry in params.components.value if !list.Contains(_loadedNames, entry.name) {entry.name}]")},
 				{sdk.If(sdk.Raw("len(_missingComponents) > 0")), sdk.Obj{
-					{"validateComponents", sdk.All(sdk.Raw("builtin.#Fail"), sdk.Obj{
-						{"$params", sdk.Obj{
-							{"message", sdk.Raw("\"component(s) not found in application: \\(strings.Join(_missingComponents, \", \"))\"")},
-						}},
+					{"validateComponents", sdk.Call(sdk.BuiltinFail, sdk.BuiltinFailParams{
+						Message: sdk.As[string](sdk.Raw("\"component(s) not found in application: \\(strings.Join(_missingComponents, \", \"))\"")),
 					})},
 				}},
 				{sdk.If(sdk.Eq(sdk.Raw("len(_missingComponents)"), 0)), sdk.Obj{

@@ -1,7 +1,8 @@
 """vela-app, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
-from vela_definitions.define import (NULL, Clause, Doc, For, If, Let, all_of, and_, context, cue, decl, define, each,
-                                     eq, ne, not_, or_, param_refs, raw_param)
+from vela_definitions.define import (NULL, Clause, Doc, For, If, Let, all_of, and_, call, context, cue, decl, define,
+                                     each, eq, ne, not_, or_, param_refs, raw_param)
+from vela_definitions.source import KubeGet, KubeGetParams
 
 p = param_refs()
 ctx = context()
@@ -44,14 +45,12 @@ print(define(
 		}),
 		"run": {
 			"_ns": cue("*params.namespace.value | context.namespace"),
-			"_app": all_of(cue("kube.#Get"), {
-				"$params": {
-					"resource": all_of(cue("#Application"), {
-						"#name": p.name,
-						"#namespace": cue("_ns"),
-					}),
-				},
-			}),
+			"_app": call(KubeGet, KubeGetParams(
+				resource=all_of(cue("#Application"), {
+					"#name": p.name,
+					"#namespace": cue("_ns"),
+				}),
+			)),
 			"_status": cue("*_app.$returns.status | {}"),
 			"_services": cue("*_status.services | []"),
 			"_placed": [

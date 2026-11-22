@@ -216,6 +216,8 @@ func publish(v reflect.Value) any {
 			return map[string]string{"$cue": x.Cue()}
 		case Cue:
 			return map[string]string{"$cue": string(x)}
+		case json.Marshaler:
+			return x
 		}
 		if w, ok := x.(interface{ inner() any }); ok {
 			return publish(reflect.ValueOf(w.inner()))

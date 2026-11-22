@@ -1,7 +1,8 @@
 """clean-jobs, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
-from vela_definitions.define import (NULL, Clause, Doc, For, If, Let, all_of, and_, context, cue, decl, define, each,
-                                     eq, ne, not_, or_, param_refs, raw_param)
+from vela_definitions.define import (NULL, Clause, Doc, For, If, Let, all_of, and_, call, context, cue, decl, define,
+                                     each, eq, ne, not_, or_, param_refs, raw_param)
+from vela_definitions.providers import KubeDelete, KubeDeleteParams, KubeDeleteParamsValue, KubeDeleteParamsValueMetadata
 
 p = param_refs()
 ctx = context()
@@ -30,32 +31,28 @@ print(define(
 					},
 				},
 			},
-			"cleanJobs": all_of(cue("kube.#Delete"), {
-				"$params": {
-					"value": {
-						"apiVersion": "batch/v1",
-						"kind": "Job",
-						"metadata": {
-							"name": ctx.name,
-							"namespace": cue("targetNamespace"),
-						},
-					},
-					"filter": cue("filter"),
-				},
-			}),
-			"cleanPods": all_of(cue("kube.#Delete"), {
-				"$params": {
-					"value": {
-						"apiVersion": "v1",
-						"kind": "pod",
-						"metadata": {
-							"name": ctx.name,
-							"namespace": cue("targetNamespace"),
-						},
-					},
-					"filter": cue("filter"),
-				},
-			}),
+			"cleanJobs": call(KubeDelete, KubeDeleteParams(
+				value=KubeDeleteParamsValue(
+					apiVersion="batch/v1",
+					kind="Job",
+					metadata=KubeDeleteParamsValueMetadata(
+						name=ctx.name,
+						namespace=cue("targetNamespace"),
+					),
+				),
+				filter=cue("filter"),
+			)),
+			"cleanPods": call(KubeDelete, KubeDeleteParams(
+				value=KubeDeleteParamsValue(
+					apiVersion="v1",
+					kind="pod",
+					metadata=KubeDeleteParamsValueMetadata(
+						name=ctx.name,
+						namespace=cue("targetNamespace"),
+					),
+				),
+				filter=cue("filter"),
+			)),
 		},
 	},
 	imports=["vela/kube"],

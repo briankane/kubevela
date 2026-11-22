@@ -48,22 +48,18 @@ func Notification() ([]byte, error) {
 			// #SecretString reads one key of a Secret in the step's namespace, decoded.
 			{"#SecretString", sdk.Obj{
 				{"#ref", sdk.Raw("#SecretRef")},
-				{"read", sdk.All(sdk.Raw("kube.#Read"), sdk.Obj{
-					{"$params", sdk.Obj{
-						{"value", sdk.Obj{
-							{"apiVersion", "v1"},
-							{"kind", "Secret"},
-							{"metadata", sdk.Obj{
-								{"name", sdk.Raw("#ref.name")},
-								{"namespace", ctx.Get("namespace")},
-							}},
+				{"read", sdk.Call(sdk.KubeRead, sdk.KubeReadParams{
+					Value: sdk.As[map[string]any](sdk.Obj{
+						{"apiVersion", "v1"},
+						{"kind", "Secret"},
+						{"metadata", sdk.Obj{
+							{"name", sdk.Raw("#ref.name")},
+							{"namespace", ctx.Get("namespace")},
 						}},
-					}},
+					}),
 				})},
-				{"stringValue", sdk.All(sdk.Raw("util.#ConvertString"), sdk.Obj{
-					{"$params", sdk.Obj{
-						{"bt", sdk.Raw("base64.Decode(null, read.$returns.value.data[#ref.key])")},
-					}},
+				{"stringValue", sdk.Call(sdk.UtilConvertString, sdk.UtilConvertStringParams{
+					Bt: sdk.As[any](sdk.Raw("base64.Decode(null, read.$returns.value.data[#ref.key])")),
 				})},
 				{"str", sdk.Raw("stringValue.$returns.str")},
 			}},
@@ -80,24 +76,20 @@ func Notification() ([]byte, error) {
 					}},
 				}, sdk.Raw("#request"), sdk.Raw("#opts"))},
 				{sdk.If(sdk.Raw("#url.value").IsSet()), sdk.Obj{
-					{"post", sdk.All(sdk.Raw("http.#HTTPDo"), sdk.Obj{
-						{"$params", sdk.Obj{
-							{"method", "POST"},
-							{"url", sdk.Raw("#url.value")},
-							{"request", sdk.Raw("req")},
-						}},
+					{"post", sdk.Call(sdk.HttpHTTPDo, sdk.HttpHTTPDoParams{
+						Method:  sdk.V[string]("POST"),
+						Url:     sdk.As[string](sdk.Raw("#url.value")),
+						Request: sdk.As[sdk.HttpHTTPDoParamsRequest](sdk.Raw("req")),
 					})},
 				}},
 				{sdk.If(sdk.And(sdk.Raw("#url.secretRef").IsSet(), sdk.Not(sdk.Raw("#url.value").IsSet()))), sdk.Obj{
 					{"secret", sdk.All(sdk.Raw("#SecretString"), sdk.Obj{
 						{"#ref", sdk.Raw("#url.secretRef")},
 					})},
-					{"post", sdk.All(sdk.Raw("http.#HTTPDo"), sdk.Obj{
-						{"$params", sdk.Obj{
-							{"method", "POST"},
-							{"url", sdk.Raw("secret.str")},
-							{"request", sdk.Raw("req")},
-						}},
+					{"post", sdk.Call(sdk.HttpHTTPDo, sdk.HttpHTTPDoParams{
+						Method:  sdk.V[string]("POST"),
+						Url:     sdk.As[string](sdk.Raw("secret.str")),
+						Request: sdk.As[sdk.HttpHTTPDoParamsRequest](sdk.Raw("req")),
 					})},
 				}},
 			}},

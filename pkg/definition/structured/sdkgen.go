@@ -91,7 +91,7 @@ type sdkDef struct {
 }
 
 // readSDKDef reads one definition's source, as Split or LoadDir writes it.
-func readSDKDef(src string) (*sdkDef, error) {
+func readSDKDef(src string, bindings Bindings) (*sdkDef, error) {
 	f, err := parser.ParseFile("-", src, parser.ParseComments)
 	if err != nil {
 		return nil, err
@@ -103,6 +103,7 @@ func readSDKDef(src string) (*sdkDef, error) {
 	var shared, rest []ast.Decl
 	var def *ast.Field
 	d := &sdkDef{}
+	aliases := map[string]string{}
 	for _, decl := range f.Decls {
 		switch x := decl.(type) {
 		case *ast.Package, *ast.CommentGroup, *ast.Attribute:
@@ -110,6 +111,11 @@ func readSDKDef(src string) (*sdkDef, error) {
 			for _, s := range x.Specs {
 				if p, err := literal.Unquote(s.Path.Value); err == nil && p != importPath {
 					d.imports = append(d.imports, p)
+					name := p[strings.LastIndex(p, "/")+1:]
+					if s.Name != nil {
+						name = s.Name.Name
+					}
+					aliases[name] = p
 				}
 			}
 		case *ast.Field:
@@ -138,7 +144,7 @@ func readSDKDef(src string) (*sdkDef, error) {
 	if d.kind, _, err = roleMarkers(role); err != nil {
 		return nil, err
 	}
-	c := &converter{alias: alias}
+	c := &converter{alias: alias, imports: aliases, bind: bindings[roleSet(d.kind)]}
 	if len(rest) > 0 {
 		if o, ok := c.object(&ast.StructLit{Elts: rest}, false); ok {
 			d.helpers = o
@@ -186,7 +192,11 @@ func conjuncts(e ast.Expr) []ast.Expr {
 	return []ast.Expr{e}
 }
 
-type converter struct{ alias string }
+type converter struct {
+	alias   string
+	imports map[string]string              // import path by the name the file uses
+	bind    map[string]map[string]*genType // what each package function takes
+}
 
 func (c *converter) raw(e ast.Node) gNode {
 	t, err := nodeText(e)
@@ -266,6 +276,9 @@ func (c *converter) value(e ast.Expr) gNode {
 		_, bottomY := x.Y.(*ast.BottomLit)
 		switch {
 		case x.Op == token.AND:
+			if call, ok := c.call(x); ok {
+				return call
+			}
 			var items []gNode
 			native := false
 			for _, p := range conjuncts(x) {

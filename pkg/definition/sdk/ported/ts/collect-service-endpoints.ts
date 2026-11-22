@@ -1,5 +1,6 @@
 // collect-service-endpoints, generated from its CUE by structured.GenerateSDK.
-import { all, and, Clause, context, cue, decl, define, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, define, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
+import { builtin } from "../../ts/providers";
 
 const p = paramRefs();
 const ctx = context();
@@ -67,10 +68,8 @@ console.log(define({
 					endpoints: cue("eps_port_filtered"),
 				},
 			},
-			wait: all(cue("builtin.#ConditionalWait"), {
-				$params: {
-					continue: cue("len(outputs.endpoints) \u003e 0"),
-				},
+			wait: call(builtin.ConditionalWait, {
+				continue: cue("len(outputs.endpoints) \u003e 0"),
 			}),
 			value: {
 				[If(cue("len(outputs.endpoints) \u003e 0"))]: {

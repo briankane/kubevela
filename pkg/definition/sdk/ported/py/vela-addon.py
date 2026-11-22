@@ -1,7 +1,8 @@
 """vela-addon, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
-from vela_definitions.define import (NULL, Clause, Doc, For, If, Let, all_of, and_, context, cue, decl, define, each,
-                                     eq, ne, not_, or_, param_refs, raw_param)
+from vela_definitions.define import (NULL, Clause, Doc, For, If, Let, all_of, and_, call, context, cue, decl, define,
+                                     each, eq, ne, not_, or_, param_refs, raw_param)
+from vela_definitions.source import KubeList, KubeListParams, KubeListParamsFilter
 
 p = param_refs()
 ctx = context()
@@ -24,17 +25,15 @@ print(define(
 		"run": {
 			# interpolated, so the parameter's default is settled before it meets kube.#List's own default for filter.namespace
 			"_addonNamespace": cue("\"\\(params.namespace.value)\""),
-			"_apps": all_of(cue("kube.#List"), {
-				"$params": {
-					"resource": cue("#ApplicationKind"),
-					"filter": {
-						"namespace": cue("_addonNamespace"),
-						"matchingLabels": {
-							"addons.oam.dev/name": p.name,
-						},
+			"_apps": call(KubeList, KubeListParams(
+				resource=cue("#ApplicationKind"),
+				filter=KubeListParamsFilter(
+					namespace=cue("_addonNamespace"),
+					matchingLabels={
+						"addons.oam.dev/name": p.name,
 					},
-				},
-			}),
+				),
+			)),
 			"_items": cue("*_apps.$returns.items | []"),
 			"_found": cue("len(_items) \u003e 0"),
 			"output": {

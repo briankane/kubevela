@@ -36,50 +36,40 @@ func DependsOnApp() ([]byte, error) {
 				{"namespace", sdk.String().Describe("Specify the namespace of the dependent Application")},
 			})},
 			{"run", sdk.Obj{
-				{"dependsOn", sdk.All(sdk.Raw("kube.#Read"), sdk.Obj{
-					{"$params", sdk.Obj{
-						{"value", sdk.Obj{
-							{"apiVersion", "core.oam.dev/v1beta1"},
-							{"kind", "Application"},
-							{"metadata", sdk.Obj{
-								{"name", sdk.P("name")},
-								{"namespace", sdk.P("namespace")},
-							}},
+				{"dependsOn", sdk.Call(sdk.KubeRead, sdk.KubeReadParams{
+					Value: sdk.As[map[string]any](sdk.Obj{
+						{"apiVersion", "core.oam.dev/v1beta1"},
+						{"kind", "Application"},
+						{"metadata", sdk.Obj{
+							{"name", sdk.P("name")},
+							{"namespace", sdk.P("namespace")},
 						}},
-					}},
+					}),
 				})},
 				// An Application has no status.status until it is first reconciled, and the step waits for it.
 				{"load", sdk.Obj{
 					{sdk.If(sdk.Raw("dependsOn.$returns.err").IsSet()), sdk.Obj{
-						{"configMap", sdk.All(sdk.Raw("kube.#Read"), sdk.Obj{
-							{"$params", sdk.Obj{
-								{"value", sdk.Obj{
-									{"apiVersion", "v1"},
-									{"kind", "ConfigMap"},
-									{"metadata", sdk.Obj{
-										{"name", sdk.P("name")},
-										{"namespace", sdk.P("namespace")},
-									}},
+						{"configMap", sdk.Call(sdk.KubeRead, sdk.KubeReadParams{
+							Value: sdk.As[map[string]any](sdk.Obj{
+								{"apiVersion", "v1"},
+								{"kind", "ConfigMap"},
+								{"metadata", sdk.Obj{
+									{"name", sdk.P("name")},
+									{"namespace", sdk.P("namespace")},
 								}},
-							}},
+							}),
 						})},
 						{"template", sdk.Raw("configMap.$returns.value.data[\"application\"]")},
-						{"apply", sdk.All(sdk.Raw("kube.#Apply"), sdk.Obj{
-							{"$params", sdk.Obj{
-								{"value", sdk.Raw("yaml.Unmarshal(template)")},
-							}},
+						{"apply", sdk.Call(sdk.KubeApply, sdk.KubeApplyParams{
+							Value: sdk.As[map[string]any](sdk.Raw("yaml.Unmarshal(template)")),
 						})},
-						{"wait", sdk.All(sdk.Raw("builtin.#ConditionalWait"), sdk.Obj{
-							{"$params", sdk.Obj{
-								{"continue", sdk.Raw("[if apply.$returns.value.status.status != _|_ {apply.$returns.value.status.status == \"running\"}, false][0]")},
-							}},
+						{"wait", sdk.Call(sdk.BuiltinConditionalWait, sdk.BuiltinConditionalWaitParams{
+							Continue: sdk.As[bool](sdk.Raw("[if apply.$returns.value.status.status != _|_ {apply.$returns.value.status.status == \"running\"}, false][0]")),
 						})},
 					}},
 					{sdk.If(sdk.Not(sdk.Raw("dependsOn.$returns.err").IsSet())), sdk.Obj{
-						{"wait", sdk.All(sdk.Raw("builtin.#ConditionalWait"), sdk.Obj{
-							{"$params", sdk.Obj{
-								{"continue", sdk.Raw("[if dependsOn.$returns.value.status.status != _|_ {dependsOn.$returns.value.status.status == \"running\"}, false][0]")},
-							}},
+						{"wait", sdk.Call(sdk.BuiltinConditionalWait, sdk.BuiltinConditionalWaitParams{
+							Continue: sdk.As[bool](sdk.Raw("[if dependsOn.$returns.value.status.status != _|_ {dependsOn.$returns.value.status.status == \"running\"}, false][0]")),
 						})},
 					}},
 				}},

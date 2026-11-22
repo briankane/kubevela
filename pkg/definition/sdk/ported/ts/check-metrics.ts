@@ -1,5 +1,6 @@
 // check-metrics, generated from its CUE by structured.GenerateSDK.
-import { all, and, Clause, context, cue, decl, define, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, define, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
+import { builtin, metrics } from "../../ts/providers";
 
 const p = paramRefs();
 const ctx = context();
@@ -22,30 +23,25 @@ console.log(define({
 			"failDuration": t.string().describe("FailDuration is the duration of time that, if the check fails, will result in the step being marked as failed.").default("2m").optional(),
 		}),
 		run: {
-			check: all(cue("metrics.#PromCheck"), {
-				$params: {
-					query: p.query,
-					metricEndpoint: cue("[if params.metricEndpoint.value != _|_ {params.metricEndpoint.value}, \"http://prometheus-server.o11y-system.svc:9090\"][0]"),
-					condition: p.condition,
-					duration: cue("[if params.duration.value != _|_ {params.duration.value}, \"5m\"][0]"),
-					failDuration: cue("[if params.failDuration.value != _|_ {params.failDuration.value}, \"2m\"][0]"),
-				},
+			check: call(metrics.PromCheck, {
+				query: p.query,
+				metricEndpoint: cue("[if params.metricEndpoint.value != _|_ {params.metricEndpoint.value}, \"http://prometheus-server.o11y-system.svc:9090\"][0]"),
+				condition: p.condition,
+				duration: cue("[if params.duration.value != _|_ {params.duration.value}, \"5m\"][0]"),
+				failDuration: cue("[if params.failDuration.value != _|_ {params.failDuration.value}, \"2m\"][0]"),
 			}),
 			fail: {
 				[If(cue("check.$returns.failed").isSet())]: {
 					[If(eq(cue("check.$returns.failed"), true))]: {
-						breakWorkflow: all(cue("builtin.#Fail"), {
-							$params: {
-								message: cue("check.$returns.message"),
-							},
+						breakWorkflow: call(builtin.Fail, {
+							message: cue("check.$returns.message"),
 						}),
 					},
 				},
 			},
-			wait: all(cue("builtin.#ConditionalWait"), {
-				$params: {
-					continue: cue("check.$returns.result"),
-				},
+			wait: all(call(builtin.ConditionalWait, {
+				continue: cue("check.$returns.result"),
+			}), {
 				[If(cue("check.$returns.message").isSet())]: {
 					$params: {
 						message: cue("check.$returns.message"),

@@ -1,5 +1,6 @@
 // print-message-in-status, generated from its CUE by structured.GenerateSDK.
-import { all, and, Clause, context, cue, decl, define, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, define, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
+import { builtin } from "../../ts/providers";
 
 const p = paramRefs();
 const ctx = context();
@@ -15,10 +16,8 @@ console.log(define({
 			"message": t.string(),
 		}),
 		run: {
-			msg: all(cue("builtin.#Message"), {
-				$params: {
-					message: p.message,
-				},
+			msg: call(builtin.Message, {
+				message: p.message,
 			}),
 		},
 	},

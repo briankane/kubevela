@@ -3,8 +3,14 @@
 /** Cue is CUE source of type T: an expression, or a type when T is the type it describes. */
 export interface Cue<T = unknown> { readonly $cue: string; readonly __type?: T }
 
-/** Expr is a literal T or a CUE expression of type T. */
-export type Expr<T> = T | Cue<T>;
+/** Dyn is a value of a type the SDK does not know: any field reads further. */
+export interface Dyn { readonly [k: string]: Dyn }
+
+/** Unified is values unified, of a type the SDK does not know. */
+export interface Unified { readonly $and: unknown[] }
+
+/** Expr is a literal T, a CUE expression of type T, or a value of a type the SDK does not know. */
+export type Expr<T> = T | Cue<T> | Cue<Dyn> | Unified;
 
 export interface AppIdentity {
   /** The Application's name */

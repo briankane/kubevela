@@ -18,7 +18,10 @@ limitations under the License.
 
 package ported
 
-import "github.com/oam-dev/kubevela/pkg/definition/sdk"
+import (
+	"github.com/oam-dev/kubevela/pkg/definition/sdk"
+	"github.com/oam-dev/kubevela/pkg/definition/sdk/source"
+)
 
 // VelaEnv publishes vela-env.
 func VelaEnv() ([]byte, error) {
@@ -47,16 +50,14 @@ func VelaEnv() ([]byte, error) {
 			}},
 			{"params", sdk.Decl(sdk.Obj{})},
 			{"run", sdk.Obj{
-				{"_ns", sdk.All(sdk.Raw("kube.#Get"), sdk.Obj{
-					{"$params", sdk.Obj{
-						{"resource", sdk.Obj{
-							{"apiVersion", "v1"},
-							{"kind", "Namespace"},
-							{"metadata", sdk.Obj{
-								{"name", ctx.Get("namespace")},
-							}},
-						}},
-					}},
+				{"_ns", sdk.Call(source.KubeGet, source.KubeGetParams{
+					Resource: source.KubeGetParamsResource{
+						ApiVersion: sdk.V[string]("v1"),
+						Kind:       sdk.V[string]("Namespace"),
+						Metadata: source.KubeGetParamsResourceMetadata{
+							Name: sdk.As[string](ctx.Get("namespace")),
+						},
+					},
 				})},
 				{"_labels", sdk.Raw("*_ns.$returns.metadata.labels | {}")},
 				{"output", sdk.Obj{
