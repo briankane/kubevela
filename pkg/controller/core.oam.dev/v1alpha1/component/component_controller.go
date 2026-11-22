@@ -68,17 +68,37 @@ const (
 	defaultHealthRecheck = 10 * time.Second
 )
 
-// KeySource supplies the hub keys this cluster trusts.
+// KeySource supplies the hub keys this cluster trusts, and the sealing keys it reports
+// sensitive values under.
 type KeySource interface {
 	TrustedKeys(ctx context.Context) (componentdispatch.TrustedKeys, error)
+	SealingKeys(ctx context.Context) (componentdispatch.SealingKeys, error)
 }
 
-// StaticKeys is a fixed set of trusted keys.
+// StaticKeys is a fixed set of trusted keys, with no sealing keys.
 type StaticKeys componentdispatch.TrustedKeys
 
 // TrustedKeys returns the keys.
 func (k StaticKeys) TrustedKeys(context.Context) (componentdispatch.TrustedKeys, error) {
 	return componentdispatch.TrustedKeys(k), nil
+}
+
+// SealingKeys returns none.
+func (k StaticKeys) SealingKeys(context.Context) (componentdispatch.SealingKeys, error) {
+	return componentdispatch.SealingKeys{}, nil
+}
+
+// RingKeys trusts the public half of a hub's key ring, signing and sealing keys both.
+type RingKeys struct{ Ring *componentdispatch.KeyRing }
+
+// TrustedKeys returns the ring's signing keys.
+func (k RingKeys) TrustedKeys(context.Context) (componentdispatch.TrustedKeys, error) {
+	return k.Ring.Trusted(), nil
+}
+
+// SealingKeys returns the ring's sealing keys.
+func (k RingKeys) SealingKeys(context.Context) (componentdispatch.SealingKeys, error) {
+	return k.Ring.Sealing(), nil
 }
 
 // Reconciler reconciles Components addressed to Cluster.
@@ -268,7 +288,7 @@ func (r *Reconciler) collectAll(ctx context.Context, comp *v1alpha1.Component) (
 	}
 	setCondition(comp, ConditionVerified, metav1.ConditionTrue, ConditionVerified, "")
 	meta.RemoveStatusCondition(&comp.Status.Conditions, ConditionHealthy)
-	comp.Status.Health, comp.Status.Outputs = nil, nil
+	comp.Status.Health, comp.Status.Observed, comp.Status.SealedObserved, comp.Status.SealedWith = nil, nil, nil, ""
 	// The tombstone is observed only once everything is collected: the hub deletes the
 	// Component on seeing it observed.
 	if finished {

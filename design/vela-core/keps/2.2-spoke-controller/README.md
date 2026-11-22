@@ -67,7 +67,7 @@ Application ─► parse ─► policies ─► workflow
                                       │   (local, gateway push,     ├─ verify signature + payload digest
                                       │    or pulled)               ├─ apply (+ drift correction)
                                       │                             ├─ ResourceTracker / GC
-                                      │                             └─ health, statusPaths
+                                      │                             └─ health, observe   
                                       │                                        │
             deploy step, status ◄─────┴──── reads Component.status ◄───────────┘
 ```
@@ -89,7 +89,7 @@ No KubeVela component writes to the hub from a spoke. The hub reads `Component.s
 7. Apply through the ResourceKeeper, honouring spec.apply
 8. Garbage-collect resources tracked by earlier revisions and absent from this one
 9. Evaluate health from spec.health against live resources
-10. Copy spec.statusPaths from live resources into status.outputs
+10. Copy spec.observe from live resources into status.observed, sealing sensitive values into status.sealedObserved
 11. Write status: observedRevision, conditions, health, outputs
 ```
 
@@ -112,7 +112,7 @@ The full type is in [KEP-2.1](../2.1-core-api/README.md). What the controller re
 | `spec.payload` | Where the rendered resources are, their format and digest |
 | `spec.apply` | Apply-time behaviour: take-over, read-only, apply-once, shared resources, resource update, GC |
 | `spec.health` | Health, customStatus and details CUE for the workload and each trait, with the render-time context and parameters they read |
-| `spec.statusPaths` | Fields the hub needs back from live resources |
+| `spec.observe` | Fields the hub needs back from live resources, some of them sealed |
 | `spec.signature` | Key ID and signature over all of the above |
 
 ---
@@ -186,24 +186,32 @@ Health that today is special-cased in Go (Terraform's `Configuration` status) is
 
 ---
 
-## Status Paths
+## Observations
 
-Some hub-side rendering reads a component's live state: PostDispatch traits, and `$(component.<name>)` reads in later components and workflow steps. The hub cannot read live objects once it no longer reaches the spoke, so it asks for exactly what it needs:
+Some hub-side rendering reads a component's live state: PostDispatch traits, and `$(component.<name>)` reads in later components and workflow steps. The hub cannot read live objects once it no longer reaches the spoke, so it asks for exactly what it needs, by resource role:
 
 ```yaml
 spec:
-  statusPaths:
-    - {output: output, name: readyReplicas, path: .status.readyReplicas}
-    - {output: service, name: clusterIP, path: .spec.clusterIP}
+  observe:
+    - {resource: output, name: status, path: .status}
+    - {resource: outputs.service, name: clusterIP, path: .spec.clusterIP}
+    - {resource: outputs.creds, name: password, path: .data.password, sensitive: true}
 status:
-  outputs:
-    output:  {readyReplicas: 2}
-    service: {clusterIP: 10.0.0.5}
+  observed:
+    output:          {status: {readyReplicas: 2}}
+    outputs.service: {clusterIP: 10.0.0.5}
+  sealedObserved:
+    outputs.creds:   {password: <sealed>}
+  sealedWith: hub-2026-11
 ```
 
-The paths are signed with the rest of the spec. They are small, explicit, and map directly onto OCM feedback rules when OCM delivery arrives.
+The observations are signed with the rest of the spec. They are small, explicit, and map directly onto OCM feedback rules when OCM delivery arrives. An empty `path` is the whole resource, without its managed fields.
 
-PostDispatch traits render in a second revision: the hub dispatches without them, waits for `status.health` to report the workload healthy and `status.outputs` to carry what they read, then renders them and dispatches the next revision.
+A sensitive observation (anything read from a Secret, or a path a definition marks `+sensitive`) never appears in plain text. vela-agent seals it to the sealing key of the hub key that signed the spec ([KEP-2.5](../2.5-credential-model/README.md#sealing-keys)), and only the hub can open it. Without that sealing key, the value is left out and a `CannotSeal` event says so.
+
+The names are deliberately not `outputs`: these are the hub's view of live fields, not a component's declared outputs.
+
+PostDispatch traits render in a second revision: the hub dispatches without them, waits for `status.health` to report the workload healthy and `status.observed` to carry the workload's status, then renders them against the rendered workload with that live status and dispatches the next revision.
 
 ---
 
@@ -211,7 +219,7 @@ PostDispatch traits render in a second revision: the hub dispatches without them
 
 Application workflows run on the hub, in the Application controller, as they do today. In the phases above, a Component carries no workflow and vela-agent embeds no workflow engine.
 
-**Component-level workflows are planned as a later addition**: lifecycle steps a definition author attaches to a component (create, upgrade, delete), which earlier drafts of this KEP placed on the spoke. Where they run, how they relate to a Component's revisions, and what state they persist are left to that work. Until then, a step that needs a component's live state reads `status.outputs` through `spec.statusPaths`.
+**Component-level workflows are planned as a later addition**: lifecycle steps a definition author attaches to a component (create, upgrade, delete), which earlier drafts of this KEP placed on the spoke. Where they run, how they relate to a Component's revisions, and what state they persist are left to that work. Until then, a step that needs a component's live state reads `status.observed` through `spec.observe`.
 
 The KEP-2.15 Operations model, which runs steps spoke-side, is unresolved against this.
 

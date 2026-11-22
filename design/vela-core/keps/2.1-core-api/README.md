@@ -224,8 +224,8 @@ spec:
       - type: gateway
         healthPolicy: |
           isHealth: len(context.outputs.ingress.status.loadBalancer.ingress) > 0
-  statusPaths:                     # live fields the hub needs back
-    - {output: output, name: readyReplicas, path: .status.readyReplicas}
+  observe:                         # live fields the hub needs back
+    - {resource: output, name: readyReplicas, path: .status.readyReplicas}
   payload:
     secretRef: {name: shop-backend-prod-use1-payload}
     format: gzip+json/v1
@@ -304,7 +304,7 @@ spec:
 
 ## CUE Context
 
-The same `context` object is available across all CUE evaluation phases. Rendering runs on the hub; `context.status` comes from the live fields each Component reports in `status.outputs`.
+The same `context` object is available across all CUE evaluation phases. Rendering runs on the hub; `context.status` comes from the live fields each Component reports in `status.observed`.
 
 ```cue
 context: {
@@ -318,7 +318,7 @@ context: {
   // available after dispatch and health check:
   status: {
     [outputName]: {
-      [fieldName]: _        // from Component.status.outputs, per the output's statusPaths
+      [fieldName]: _        // from Component.status.observed, per the output's statusPaths
     }
   }
 }
@@ -357,7 +357,7 @@ Note: `component.oam.dev/force-local` is no longer needed: vela-agent always run
 }
 ```
 
-The hub copies them into `Component.spec.statusPaths`. vela-agent reads each resource in its own cluster and writes the values to `Component.status.outputs`, which the hub reads as `context.status.database.readyReplicas` and so on.
+The hub copies them into `Component.spec.observe`. vela-agent reads each resource in its own cluster and writes the values to `Component.status.observed` (sensitive ones sealed, in `status.sealedObserved`), which the hub reads as `context.status.database.readyReplicas` and so on.
 
 ### isHealthy
 
@@ -375,11 +375,11 @@ The result is `Component.status.health`, which the hub reads to track Component 
 
 ## Exports & Dependencies
 
-`exports` are evaluated on the hub once the Component reports healthy, from the values in `Component.status.outputs`. Their inputs reach the hub through `statusPaths`.
+`exports` are evaluated on the hub once the Component reports healthy, from the values in `Component.status.observed`. Their inputs reach the hub through `statusPaths`.
 
 The hub injects imported values into dependent Components before rendering them. Dependent Components receive their imports in `context.parameter`, transparent to the Definition template.
 
-For OCM, `statusPaths` map onto `ManifestWork` feedback rules, so the hub reads `status.outputs` from `ManifestWork` status.
+For OCM, `statusPaths` map onto `ManifestWork` feedback rules, so the hub reads `status.observed` from `ManifestWork` status.
 
 ---
 

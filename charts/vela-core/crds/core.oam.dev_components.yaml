@@ -489,6 +489,35 @@ spec:
                         x-kubernetes-preserve-unknown-fields: true
                     type: object
                 type: object
+              observe:
+                description: |-
+                  Observe names live fields vela-agent reports in status.observed (or sealed, in
+                  status.sealedObserved) for the hub to read.
+                items:
+                  description: ComponentObservation names one live field to report,
+                    under its resource's role and name.
+                  properties:
+                    name:
+                      type: string
+                    path:
+                      description: Path is a JSONPath into the live resource, e.g.
+                        ".status.readyReplicas".
+                      type: string
+                    resource:
+                      description: 'Resource is the role of a resource in spec.resources:
+                        "output", or "outputs.<name>".'
+                      type: string
+                    sensitive:
+                      description: |-
+                        Sensitive values are sealed to the hub's sealing key and reported in
+                        status.sealedObserved, never in plain text.
+                      type: boolean
+                  required:
+                  - name
+                  - path
+                  - resource
+                  type: object
+                type: array
               payload:
                 description: Payload locates the rendered resources. Absent on a tombstone.
                 properties:
@@ -566,29 +595,6 @@ spec:
                 - keyID
                 - value
                 type: object
-              statusPaths:
-                description: StatusPaths name live fields copied into status.outputs
-                  for the hub to read.
-                items:
-                  description: ComponentStatusPath names one live field to report
-                    in status.outputs.<output>.<name>.
-                  properties:
-                    name:
-                      type: string
-                    output:
-                      description: Output is the resource's role without its "outputs."
-                        prefix, or "output".
-                      type: string
-                    path:
-                      description: Path is a JSONPath into the live resource, e.g.
-                        ".status.readyReplicas".
-                      type: string
-                  required:
-                  - name
-                  - output
-                  - path
-                  type: object
-                type: array
               target:
                 description: Target is the cluster this Component is addressed to.
                 properties:
@@ -776,19 +782,34 @@ spec:
                 - healthy
                 - name
                 type: object
+              observed:
+                additionalProperties:
+                  type: object
+                  x-kubernetes-preserve-unknown-fields: true
+                description: |-
+                  Observed holds the fields spec.observe asked for that are not sensitive: by resource
+                  role, an object of name to value.
+                type: object
+                x-kubernetes-preserve-unknown-fields: true
               observedRevision:
                 description: ObservedRevision is the last revision vela-agent verified
                   and applied.
                 format: int64
                 type: integer
-              outputs:
+              sealedObserved:
                 additionalProperties:
+                  additionalProperties:
+                    type: string
                   type: object
-                  x-kubernetes-preserve-unknown-fields: true
-                description: Outputs holds the fields spec.statusPaths asked for,
-                  by output.
+                description: |-
+                  SealedObserved holds the sensitive ones: by resource role, then name, the value's JSON
+                  sealed to the sealing key of SealedWith.
                 type: object
-                x-kubernetes-preserve-unknown-fields: true
+              sealedWith:
+                description: |-
+                  SealedWith is the hub key ID whose sealing key the sealed values are sealed to: the key
+                  that signed the spec they were observed for.
+                type: string
             type: object
         required:
         - spec

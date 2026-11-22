@@ -83,17 +83,26 @@ func TestComponentCRDValidation(t *testing.T) {
 		err := cli.Create(ctx, component("no-cluster", func(s *ComponentSpec) { s.Target.Cluster = "" }))
 		require.ErrorContains(t, err, "spec.target.cluster")
 	})
-	t.Run("health parameters and status outputs keep their fields", func(t *testing.T) {
+	t.Run("health parameters and observations keep their fields", func(t *testing.T) {
 		c := component("preserved", func(s *ComponentSpec) {
 			s.Health.Workload = &ComponentHealthSubject{Parameter: &runtime.RawExtension{Raw: []byte(`{"replicas":2,"nested":{"a":1}}`)}}
+			s.Observe = []ComponentObservation{{Resource: "outputs.creds", Name: "password", Path: ".data.password", Sensitive: true}}
 		})
 		require.NoError(t, cli.Create(ctx, c))
-		c.Status = ComponentStatus{ObservedRevision: 1, Outputs: map[string]runtime.RawExtension{"output": {Raw: []byte(`{"readyReplicas":2}`)}}}
+		c.Status = ComponentStatus{
+			ObservedRevision: 1,
+			Observed:         map[string]runtime.RawExtension{"output": {Raw: []byte(`{"readyReplicas":2}`)}},
+			SealedObserved:   map[string]map[string]string{"outputs.creds": {"password": "c2VhbGVk"}},
+			SealedWith:       "hub-1",
+		}
 		require.NoError(t, cli.Status().Update(ctx, c))
 
 		got := &Component{}
 		require.NoError(t, cli.Get(ctx, client.ObjectKeyFromObject(c), got))
 		require.JSONEq(t, `{"replicas":2,"nested":{"a":1}}`, string(got.Spec.Health.Workload.Parameter.Raw))
-		require.JSONEq(t, `{"readyReplicas":2}`, string(got.Status.Outputs["output"].Raw))
+		require.True(t, got.Spec.Observe[0].Sensitive)
+		require.JSONEq(t, `{"readyReplicas":2}`, string(got.Status.Observed["output"].Raw))
+		require.Equal(t, "c2VhbGVk", got.Status.SealedObserved["outputs.creds"]["password"])
+		require.Equal(t, "hub-1", got.Status.SealedWith)
 	})
 }

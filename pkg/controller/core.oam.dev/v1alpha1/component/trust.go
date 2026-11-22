@@ -45,15 +45,33 @@ type SecretKeySource struct {
 
 // TrustedKeys returns the trusted keys; none if the hub has not pushed them yet.
 func (s SecretKeySource) TrustedKeys(ctx context.Context) (componentdispatch.TrustedKeys, error) {
+	secret, err := s.secret(ctx)
+	if secret == nil || err != nil {
+		return componentdispatch.TrustedKeys{}, err
+	}
+	return componentdispatch.TrustedKeysFromSecret(secret)
+}
+
+// SealingKeys returns the hub's sealing keys; none if the hub has not pushed them yet.
+func (s SecretKeySource) SealingKeys(ctx context.Context) (componentdispatch.SealingKeys, error) {
+	secret, err := s.secret(ctx)
+	if secret == nil || err != nil {
+		return componentdispatch.SealingKeys{}, err
+	}
+	return componentdispatch.SealingKeysFromSecret(secret)
+}
+
+// secret is the trust Secret, nil if there is none yet.
+func (s SecretKeySource) secret(ctx context.Context) (*corev1.Secret, error) {
 	secret := &corev1.Secret{}
 	err := s.Reader.Get(ctx, client.ObjectKey{Namespace: s.Namespace, Name: componentdispatch.TrustSecret}, secret)
 	if kerrors.IsNotFound(err) {
-		return componentdispatch.TrustedKeys{}, nil
+		return nil, nil
 	}
 	if err != nil {
 		return nil, err
 	}
-	return componentdispatch.TrustedKeysFromSecret(secret)
+	return secret, nil
 }
 
 // TrustPusher keeps every cluster's trust Secret equal to the public half of the hub's

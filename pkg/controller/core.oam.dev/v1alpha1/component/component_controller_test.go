@@ -152,8 +152,8 @@ func (h *hub) component(name string, rev int64, resources []rendered, mutate fun
 					CustomStatus: `message: "ready: \(context.output.data.ready)"`,
 				}},
 			},
-			StatusPaths: []v1alpha1.ComponentStatusPath{{Output: "output", Name: "ready", Path: ".data.ready"}},
-			Payload:     &v1alpha1.ComponentPayload{SecretRef: v1alpha1.ComponentSecretReference{Name: secret.Name}, Format: componentdispatch.PayloadFormat, SHA256: digest},
+			Observe: []v1alpha1.ComponentObservation{{Resource: "output", Name: "ready", Path: ".data.ready"}},
+			Payload: &v1alpha1.ComponentPayload{SecretRef: v1alpha1.ComponentSecretReference{Name: secret.Name}, Format: componentdispatch.PayloadFormat, SHA256: digest},
 		},
 	}
 	if mutate != nil {
@@ -266,7 +266,7 @@ func TestAppliesAndReportsHealth(t *testing.T) {
 	require.NotNil(t, c.Status.Health)
 	require.True(t, c.Status.Health.Healthy)
 	require.Equal(t, "ready: yes", c.Status.Health.Message)
-	require.JSONEq(t, `{"ready":"yes"}`, string(c.Status.Outputs["output"].Raw))
+	require.JSONEq(t, `{"ready":"yes"}`, string(c.Status.Observed["output"].Raw))
 }
 
 func TestReportsUnhealthy(t *testing.T) {
@@ -421,7 +421,7 @@ func TestATombstoneCollectsEverything(t *testing.T) {
 		c.Spec.Delete = true
 		c.Spec.Payload = nil
 		c.Spec.Health = v1alpha1.ComponentHealth{}
-		c.Spec.StatusPaths = nil
+		c.Spec.Observe = nil
 	}))
 	h.settle("backend")
 	require.Nil(t, h.configMap("settings"), "collected on the tombstone, before the delete")
@@ -448,7 +448,7 @@ func TestATombstoneIsObservedOnceCollected(t *testing.T) {
 		c.Spec.Delete = true
 		c.Spec.Payload = nil
 		c.Spec.Health = v1alpha1.ComponentHealth{}
-		c.Spec.StatusPaths = nil
+		c.Spec.Observe = nil
 	}))
 	for i := 0; i < 3; i++ {
 		h.reconcile("backend")
@@ -464,18 +464,80 @@ func TestATombstoneIsObservedOnceCollected(t *testing.T) {
 	require.Equal(t, "Deleted", h.condition("backend", ConditionApplied).Reason)
 }
 
-func TestStatusPathsCanReadNestedFields(t *testing.T) {
+func TestObservesNestedFields(t *testing.T) {
 	h := newHub(t)
 	h.dispatch(h.component("backend", 1, ready(h, "yes"), func(c *v1alpha1.Component) {
-		c.Spec.StatusPaths = append(c.Spec.StatusPaths,
-			v1alpha1.ComponentStatusPath{Output: "output", Name: "name", Path: ".metadata.name"},
-			v1alpha1.ComponentStatusPath{Output: "output", Name: "missing", Path: ".status.nothing"},
+		c.Spec.Observe = append(c.Spec.Observe,
+			v1alpha1.ComponentObservation{Resource: "output", Name: "name", Path: ".metadata.name"},
+			v1alpha1.ComponentObservation{Resource: "output", Name: "missing", Path: ".status.nothing"},
 		)
 	}))
 	h.settle("backend")
 	var got map[string]interface{}
-	require.NoError(t, json.Unmarshal(h.get("backend").Status.Outputs["output"].Raw, &got))
+	require.NoError(t, json.Unmarshal(h.get("backend").Status.Observed["output"].Raw, &got))
 	require.Equal(t, map[string]interface{}{"ready": "yes", "name": "settings"}, got, "a missing field is left out")
+}
+
+func TestObservesAWholeResource(t *testing.T) {
+	h := newHub(t)
+	h.dispatch(h.component("backend", 1, ready(h, "yes"), func(c *v1alpha1.Component) {
+		c.Spec.Observe = []v1alpha1.ComponentObservation{{Resource: "output", Name: "all", Path: ""}}
+	}))
+	h.settle("backend")
+	var got map[string]map[string]interface{}
+	require.NoError(t, json.Unmarshal(h.get("backend").Status.Observed["output"].Raw, &got))
+	require.Equal(t, map[string]interface{}{"ready": "yes"}, got["all"]["data"])
+	require.NotContains(t, got["all"]["metadata"], "managedFields")
+}
+
+// creds is a Secret output whose password is observed as sensitive.
+func creds(h *hub) func(*v1alpha1.Component) {
+	return func(c *v1alpha1.Component) {
+		c.Spec.Observe = []v1alpha1.ComponentObservation{
+			{Resource: "output", Name: "ready", Path: ".data.ready"},
+			{Resource: "outputs.creds", Name: "password", Path: ".data.password", Sensitive: true},
+		}
+	}
+}
+
+func withCreds(h *hub) []rendered {
+	secret := &unstructured.Unstructured{Object: map[string]interface{}{
+		"apiVersion": "v1", "kind": "Secret",
+		"metadata": map[string]interface{}{"name": "creds", "namespace": h.ns},
+		"data":     map[string]interface{}{"password": "czNjcmV0"},
+	}}
+	return append(ready(h, "yes"), rendered{obj: secret, role: "outputs.creds"})
+}
+
+func TestSealsSensitiveObservations(t *testing.T) {
+	h := newHub(t)
+	ring := &componentdispatch.KeyRing{Active: h.signer.KeyID, Keys: map[string]ed25519.PrivateKey{h.signer.KeyID: h.signer.Key}}
+	h.reconc.Keys = RingKeys{Ring: ring}
+	h.dispatch(h.component("backend", 1, withCreds(h), creds(h)))
+	h.settle("backend")
+
+	status := h.get("backend").Status
+	require.JSONEq(t, `{"ready":"yes"}`, string(status.Observed["output"].Raw))
+	require.NotContains(t, status.Observed, "outputs.creds", "a sensitive value is never in plain text")
+	require.Equal(t, h.signer.KeyID, status.SealedWith)
+	sealed := status.SealedObserved["outputs.creds"]["password"]
+	require.NotEmpty(t, sealed)
+	require.NotContains(t, sealed, "czNjcmV0")
+	opened, err := ring.Open(status.SealedWith, sealed)
+	require.NoError(t, err)
+	require.Equal(t, `"czNjcmV0"`, string(opened))
+}
+
+func TestLeavesOutASensitiveValueItCannotSeal(t *testing.T) {
+	h := newHub(t)
+	h.dispatch(h.component("backend", 1, withCreds(h), creds(h)))
+	h.settle("backend")
+
+	status := h.get("backend").Status
+	require.JSONEq(t, `{"ready":"yes"}`, string(status.Observed["output"].Raw))
+	require.Empty(t, status.SealedObserved)
+	require.Empty(t, status.SealedWith)
+	h.expectEvent("CannotSeal")
 }
 
 // Handover: the first Component of an Application names it in adoptFrom, inside the signature.
