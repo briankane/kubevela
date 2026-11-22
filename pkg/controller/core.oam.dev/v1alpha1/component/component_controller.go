@@ -459,7 +459,7 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 		Named("component").
 		For(&v1alpha1.Component{})
 	if r.TrustNamespace != "" {
-		// A cache of the trust Secret alone: the manager's would hold every Secret in the cluster.
+		// A cache of the trust Secret alone, so this cluster caches no other Secret.
 		trust, err := ctrlcache.New(mgr.GetConfig(), ctrlcache.Options{
 			Scheme: mgr.GetScheme(), Mapper: mgr.GetRESTMapper(), HTTPClient: mgr.GetHTTPClient(),
 			ByObject: map[client.Object]ctrlcache.ByObject{&corev1.Secret{}: {

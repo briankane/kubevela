@@ -833,9 +833,9 @@ func buildManagerOptions(ctx context.Context, coreOptions *options.CoreOptions) 
 	}, nil
 }
 
-// newCache builds vela-core's informer cache. vela-agent alone gets a plain cache: the cluster
-// it runs on has the Component and ResourceTracker CRDs, and the Application indexes and
-// sharding of the full controller would fail on the Application kinds it lacks.
+// newCache builds vela-core's informer cache. vela-agent alone gets a plain cache, without the
+// full controller's Application indexes and sharding: the cluster it runs on has only the
+// Component and ResourceTracker CRDs.
 func newCache(ctx context.Context, coreOptions *options.CoreOptions, opts ctrlcache.Options, shardingObjects ...ctrlclient.Object) ctrlcache.NewCacheFunc {
 	if coreOptions.Agent.AgentOnly {
 		return func(config *rest.Config, defaults ctrlcache.Options) (ctrlcache.Cache, error) {
