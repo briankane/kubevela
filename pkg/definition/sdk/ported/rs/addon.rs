@@ -24,9 +24,7 @@ pub fn addon() -> String {
 				Let("st") => ctx().get("output").get("status"),
 				Let("phase") => or_else(st.get("status"), ""),
 				Let("services") => or_else(st.get("services"), arr![]),
-				Let("unhealthy") => arr![
-					list_for(services.clone(), |s| only_if(not(s.get("healthy")), s.clone())),
-				],
+				Let("unhealthy") => list_for(services.clone(), |s| only_if(not(s.get("healthy")), s.clone())),
 				Let("first") => first_of!(only_if(gt(len(unhealthy.clone()), 0), only_if(field!(at(unhealthy.clone(), 0), "name").is_set(), field!(at(unhealthy.clone(), 0), "name"))), ""),
 				Let("reason") => first_of!(only_if(gt(len(unhealthy.clone()), 0), fmt!(" {} unhealthy", first.clone())), only_if(and(ne(phase.clone(), "running"), ne(phase.clone(), "")), fmt!(" {}", phase.clone())), ""),
 				"healthy" => and(eq(phase.clone(), "running"), eq(len(unhealthy.clone()), 0)),

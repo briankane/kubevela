@@ -54,22 +54,20 @@ pub fn topologyspreadconstraints() -> String {
 			"spec" => obj! {
 				"template" => obj! {
 					"spec" => obj! {
-						"topologySpreadConstraints" => arr![
-							list_for(p("constraints"), |v| obj! {
-									"maxSkew" => v.get("maxSkew"),
-									"topologyKey" => v.get("topologyKey"),
-									"whenUnsatisfiable" => v.get("whenUnsatisfiable"),
-									"labelSelector" => v.get("labelSelector"),
-									embed() => obj_for(arr![
-										"nodeAffinityPolicy",
-										"nodeTaintsPolicy",
-										"minDomains",
-										"matchLabelKeys",
-									], |k| only_if(at(v.clone(), k.clone()).is_set(), obj! {
-											key(k.clone()) => at(v.clone(), k.clone()),
-										})),
-								}),
-						],
+						"topologySpreadConstraints" => list_for(p("constraints"), |v| obj! {
+								"maxSkew" => v.get("maxSkew"),
+								"topologyKey" => v.get("topologyKey"),
+								"whenUnsatisfiable" => v.get("whenUnsatisfiable"),
+								"labelSelector" => v.get("labelSelector"),
+								embed() => obj_for(arr![
+									"nodeAffinityPolicy",
+									"nodeTaintsPolicy",
+									"minDomains",
+									"matchLabelKeys",
+								], |k| only_if(at(v.clone(), k.clone()).is_set(), obj! {
+										key(k.clone()) => at(v.clone(), k.clone()),
+									})),
+							}),
 					},
 				},
 			},

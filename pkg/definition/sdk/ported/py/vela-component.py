@@ -87,22 +87,16 @@ print(define_source(
 		)),
 		cluster: one_of("local").default(p.cluster),
 		services: one_of([]).default(app["$returns"].status.services),
-		named: [
-			list_for(services, lambda s: only_if(eq(s.name, p.component), {
-					"cluster": field(all_of(clusterOf, {
-						service: s,
-					}), "out"),
-					"svc": s,
-				})),
-		],
-		matches_: [
-			list_for(named, lambda p_: only_if(eq(p_.cluster, cluster), p_)),
-		],
+		named: list_for(services, lambda s: only_if(eq(s.name, p.component), {
+				"cluster": field(all_of(clusterOf, {
+					service: s,
+				}), "out"),
+				"svc": s,
+			})),
+		matches_: list_for(named, lambda p_: only_if(eq(p_.cluster, cluster), p_)),
 		"errs": [
 			only_if(eq(len_(named), 0), fmt("application {}/{} reports no component {}", ns, p.app, p.component)),
-			only_if(and_(gt(len_(named), 0), eq(len_(matches_), 0)), add(fmt("component {} of application {}/{} is not placed in cluster {}; it is in: ", p.component, ns, p.app, cluster), strings.join([
-				list_for(named, lambda p_: p_.cluster),
-			], ", "))),
+			only_if(and_(gt(len_(named), 0), eq(len_(matches_), 0)), add(fmt("component {} of application {}/{} is not placed in cluster {}; it is in: ", p.component, ns, p.app, cluster), strings.join(list_for(named, lambda p_: p_.cluster), ", "))),
 		],
 		svc: first_of(only_if(gt(len_(matches_), 0), field(at(matches_, 0), "svc")), {}),
 		traits: one_of([]).default(svc.traits),

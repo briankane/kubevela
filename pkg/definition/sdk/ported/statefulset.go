@@ -68,31 +68,29 @@ func Statefulset() ([]byte, error) {
 			{pod, sdk.All(sdk.ComponentSchema, sdk.Obj{
 				{"params", podParams},
 				{sdk.Let("vm"), sdk.P("volumeMounts")},
-				{sdk.Let("mounts"), sdk.Arr{
-					sdk.ListFor(sdk.Arr{
-						"pvc",
-						"configMap",
-						"secret",
-						"emptyDir",
-						"hostPath",
-					}, func(kind_ sdk.Dyn) any {
-						return sdk.OnlyIf(vm.IsSet(), sdk.OnlyIf(sdk.At(vm, kind_).IsSet(), sdk.ThenFor(sdk.At(vm, kind_), func(v sdk.Dyn) any {
-							return sdk.Obj{
-								{"mountPath", v.Get("mountPath")},
-								{sdk.If(v.Get("subPath").IsSet()), sdk.Obj{
-									{"subPath", v.Get("subPath")},
-								}},
-								{sdk.If(v.Get("readOnly").IsSet()), sdk.Obj{
-									{"readOnly", v.Get("readOnly")},
-								}},
-								{sdk.If(v.Get("mountPropagation").IsSet()), sdk.Obj{
-									{"mountPropagation", v.Get("mountPropagation")},
-								}},
-								{"name", v.Get("name")},
-							}
-						})))
-					}),
-				}},
+				{sdk.Let("mounts"), sdk.ListFor(sdk.Arr{
+					"pvc",
+					"configMap",
+					"secret",
+					"emptyDir",
+					"hostPath",
+				}, func(kind_ sdk.Dyn) any {
+					return sdk.OnlyIf(vm.IsSet(), sdk.OnlyIf(sdk.At(vm, kind_).IsSet(), sdk.ThenFor(sdk.At(vm, kind_), func(v sdk.Dyn) any {
+						return sdk.Obj{
+							{"mountPath", v.Get("mountPath")},
+							{sdk.If(v.Get("subPath").IsSet()), sdk.Obj{
+								{"subPath", v.Get("subPath")},
+							}},
+							{sdk.If(v.Get("readOnly").IsSet()), sdk.Obj{
+								{"readOnly", v.Get("readOnly")},
+							}},
+							{sdk.If(v.Get("mountPropagation").IsSet()), sdk.Obj{
+								{"mountPropagation", v.Get("mountPropagation")},
+							}},
+							{"name", v.Get("name")},
+						}
+					})))
+				})},
 				{sdk.Let("volumesList"), sdk.Arr{
 					sdk.OnlyIf(vm.IsSet(), sdk.OnlyIf(vm.Get("pvc").IsSet(), sdk.ListFor(vm.Get("pvc"), func(v sdk.Dyn) any {
 						return sdk.Obj{
@@ -144,15 +142,11 @@ func Statefulset() ([]byte, error) {
 					}))),
 				}},
 				// The first volume of each name wins.
-				{sdk.Let("podVolumes"), sdk.Arr{
-					sdk.ListForKV(volumesList, func(i, vi sdk.Dyn) any {
-						return sdk.OnlyIf(sdk.Eq(sdk.Len(sdk.Arr{
-							sdk.ListForKV(volumesList, func(j, vj sdk.Dyn) any {
-								return sdk.OnlyIf(sdk.And(sdk.Lt(j, i), sdk.Eq(vj.Get("name"), vi.Get("name"))), vj)
-							}),
-						}), 0), vi)
-					}),
-				}},
+				{sdk.Let("podVolumes"), sdk.ListForKV(volumesList, func(i, vi sdk.Dyn) any {
+					return sdk.OnlyIf(sdk.Eq(sdk.Len(sdk.ListForKV(volumesList, func(j, vj sdk.Dyn) any {
+						return sdk.OnlyIf(sdk.And(sdk.Lt(j, i), sdk.Eq(vj.Get("name"), vi.Get("name"))), vj)
+					})), 0), vi)
+				})},
 				{sdk.Let("legacy"), sdk.And(sdk.P("volumes").IsSet(), sdk.Not(sdk.P("volumeMounts").IsSet()))},
 				{pod_, sdk.Obj{
 					{"metadata", sdk.Obj{
@@ -202,14 +196,12 @@ func Statefulset() ([]byte, error) {
 									}},
 								}},
 								{sdk.If(legacy), sdk.Obj{
-									{"volumeMounts", sdk.Arr{
-										sdk.ListFor(sdk.P("volumes"), func(v sdk.Dyn) any {
-											return sdk.Obj{
-												{"mountPath", v.Get("mountPath")},
-												{"name", v.Get("name")},
-											}
-										}),
-									}},
+									{"volumeMounts", sdk.ListFor(sdk.P("volumes"), func(v sdk.Dyn) any {
+										return sdk.Obj{
+											{"mountPath", v.Get("mountPath")},
+											{"name", v.Get("name")},
+										}
+									})},
 								}},
 								{sdk.If(sdk.P("volumeMounts").IsSet()), sdk.Obj{
 									{"volumeMounts", mounts},
@@ -223,50 +215,46 @@ func Statefulset() ([]byte, error) {
 							},
 						}},
 						{sdk.If(sdk.P("imagePullSecrets").IsSet()), sdk.Obj{
-							{"imagePullSecrets", sdk.Arr{
-								sdk.ListFor(sdk.P("imagePullSecrets"), func(v sdk.Dyn) any {
-									return sdk.Obj{
-										{"name", v},
-									}
-								}),
-							}},
+							{"imagePullSecrets", sdk.ListFor(sdk.P("imagePullSecrets"), func(v sdk.Dyn) any {
+								return sdk.Obj{
+									{"name", v},
+								}
+							})},
 						}},
 						{sdk.If(legacy), sdk.Obj{
-							{"volumes", sdk.Arr{
-								sdk.ListFor(sdk.P("volumes"), func(v sdk.Dyn) any {
-									return sdk.Obj{
-										{"name", v.Get("name")},
-										{sdk.If(sdk.Eq(v.Get("type"), "pvc")), sdk.Obj{
-											{"persistentVolumeClaim", sdk.Obj{
-												{"claimName", v.Get("claimName")},
+							{"volumes", sdk.ListFor(sdk.P("volumes"), func(v sdk.Dyn) any {
+								return sdk.Obj{
+									{"name", v.Get("name")},
+									{sdk.If(sdk.Eq(v.Get("type"), "pvc")), sdk.Obj{
+										{"persistentVolumeClaim", sdk.Obj{
+											{"claimName", v.Get("claimName")},
+										}},
+									}},
+									{sdk.If(sdk.Eq(v.Get("type"), "configMap")), sdk.Obj{
+										{"configMap", sdk.Obj{
+											{"defaultMode", v.Get("defaultMode")},
+											{"name", v.Get("cmName")},
+											{sdk.If(v.Get("items").IsSet()), sdk.Obj{
+												{"items", v.Get("items")},
 											}},
 										}},
-										{sdk.If(sdk.Eq(v.Get("type"), "configMap")), sdk.Obj{
-											{"configMap", sdk.Obj{
-												{"defaultMode", v.Get("defaultMode")},
-												{"name", v.Get("cmName")},
-												{sdk.If(v.Get("items").IsSet()), sdk.Obj{
-													{"items", v.Get("items")},
-												}},
+									}},
+									{sdk.If(sdk.Eq(v.Get("type"), "secret")), sdk.Obj{
+										{"secret", sdk.Obj{
+											{"defaultMode", v.Get("defaultMode")},
+											{"secretName", v.Get("secretName")},
+											{sdk.If(v.Get("items").IsSet()), sdk.Obj{
+												{"items", v.Get("items")},
 											}},
 										}},
-										{sdk.If(sdk.Eq(v.Get("type"), "secret")), sdk.Obj{
-											{"secret", sdk.Obj{
-												{"defaultMode", v.Get("defaultMode")},
-												{"secretName", v.Get("secretName")},
-												{sdk.If(v.Get("items").IsSet()), sdk.Obj{
-													{"items", v.Get("items")},
-												}},
-											}},
+									}},
+									{sdk.If(sdk.Eq(v.Get("type"), "emptyDir")), sdk.Obj{
+										{"emptyDir", sdk.Obj{
+											{"medium", v.Get("medium")},
 										}},
-										{sdk.If(sdk.Eq(v.Get("type"), "emptyDir")), sdk.Obj{
-											{"emptyDir", sdk.Obj{
-												{"medium", v.Get("medium")},
-											}},
-										}},
-									}
-								}),
-							}},
+									}},
+								}
+							})},
 						}},
 						{sdk.If(sdk.P("volumeMounts").IsSet()), sdk.Obj{
 							{"volumes", podVolumes},
@@ -394,15 +382,13 @@ func Statefulset() ([]byte, error) {
 						{"containers", sdk.Arr{
 							sdk.Obj{
 								{sdk.If(sdk.P("ports").IsSet()), sdk.Obj{
-									{"ports", sdk.Arr{
-										sdk.ListFor(portList, func(p_ sdk.Dyn) any {
-											return sdk.Obj{
-												{"containerPort", p_.Get("targetPort")},
-												{"protocol", p_.Get("protocol")},
-												{"name", p_.Get("name")},
-											}
-										}),
-									}},
+									{"ports", sdk.ListFor(portList, func(p_ sdk.Dyn) any {
+										return sdk.Obj{
+											{"containerPort", p_.Get("targetPort")},
+											{"protocol", p_.Get("protocol")},
+											{"name", p_.Get("name")},
+										}
+									})},
 								}},
 								{sdk.If(sdk.P("args").IsSet()), sdk.Obj{
 									{"args", sdk.P("args")},
@@ -411,19 +397,17 @@ func Statefulset() ([]byte, error) {
 						}},
 					}},
 				}},
-				{exposed, sdk.Arr{
-					sdk.ListFor(portList, func(p_ sdk.Dyn) any {
-						return sdk.OnlyIf(p_.Get("expose"), sdk.Obj{
-							{"port", p_.Get("port")},
-							{"targetPort", p_.Get("targetPort")},
-							{"name", p_.Get("name")},
-							{"protocol", p_.Get("protocol")},
-							{sdk.If(p_.Get("nodePort").IsSet()), sdk.Obj{
-								{"nodePort", p_.Get("nodePort")},
-							}},
-						})
-					}),
-				}},
+				{exposed, sdk.ListFor(portList, func(p_ sdk.Dyn) any {
+					return sdk.OnlyIf(p_.Get("expose"), sdk.Obj{
+						{"port", p_.Get("port")},
+						{"targetPort", p_.Get("targetPort")},
+						{"name", p_.Get("name")},
+						{"protocol", p_.Get("protocol")},
+						{sdk.If(p_.Get("nodePort").IsSet()), sdk.Obj{
+							{"nodePort", p_.Get("nodePort")},
+						}},
+					})
+				})},
 			})},
 			{probeBase, sdk.Obj{
 				{sdk.Doc(sdk.Optional("exec")), sdk.Usage("Instructions for assessing container health by executing a command. Either this attribute or the httpGet attribute or the tcpSocket attribute MUST be specified. This attribute is mutually exclusive with both the httpGet attribute and the tcpSocket attribute.")},

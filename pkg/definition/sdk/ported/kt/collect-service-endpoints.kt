@@ -48,36 +48,28 @@ fun collectServiceEndpoints(): String = defineWorkflowStep(
 				"eps_port_name_filtered" to collect["\$returns"]["list"],
 			),
 			If(p("portName").isSet()) to obj(
-				"eps_port_name_filtered" to arr(
-					listFor(collect["\$returns"]["list"], { ep -> onlyIf(eq(p("portName"), ep["endpoint"]["portName"]), ep) }),
-				),
+				"eps_port_name_filtered" to listFor(collect["\$returns"]["list"], { ep -> onlyIf(eq(p("portName"), ep["endpoint"]["portName"]), ep) }),
 			),
 			"eps_port_filtered" to oneOf(listType(anyType)).default(arr()),
 			If(not(p("port").isSet())) to obj(
 				"eps_port_filtered" to eps_port_name_filtered,
 			),
 			If(p("port").isSet()) to obj(
-				"eps_port_filtered" to arr(
-					listFor(eps_port_name_filtered, { ep -> onlyIf(eq(p("port"), ep["endpoint"]["port"]), ep) }),
-				),
+				"eps_port_filtered" to listFor(eps_port_name_filtered, { ep -> onlyIf(eq(p("port"), ep["endpoint"]["port"]), ep) }),
 			),
 			"eps" to eps_port_filtered,
 			"endpoints" to oneOf(listType(anyType)).default(arr()),
 			If(p("outer").isSet()) to obj(
-				"tmps" to arr(
-					listFor(eps, { ep -> obj(
-							embed() to ep,
-							If(not(ep["endpoint"]["inner"].isSet())) to obj(
-								"outer" to true,
-							),
-							If(ep["endpoint"]["inner"].isSet()) to obj(
-								"outer" to not(ep["endpoint"]["inner"]),
-							),
-						) }),
-				),
-				"endpoints" to arr(
-					listFor(tmps, { ep -> onlyIf(or(not(p("outer")), ep["outer"]), ep) }),
-				),
+				"tmps" to listFor(eps, { ep -> obj(
+						embed() to ep,
+						If(not(ep["endpoint"]["inner"].isSet())) to obj(
+							"outer" to true,
+						),
+						If(ep["endpoint"]["inner"].isSet()) to obj(
+							"outer" to not(ep["endpoint"]["inner"]),
+						),
+					) }),
+				"endpoints" to listFor(tmps, { ep -> onlyIf(or(not(p("outer")), ep["outer"]), ep) }),
 			),
 			If(not(p("outer").isSet())) to obj(
 				"endpoints" to eps_port_filtered,

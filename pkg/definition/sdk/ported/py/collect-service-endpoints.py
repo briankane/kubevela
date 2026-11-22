@@ -51,36 +51,28 @@ print(define_workflow_step(
 				"eps_port_name_filtered": collect["$returns"].list,
 			},
 			If(p.portName.is_set()): {
-				"eps_port_name_filtered": [
-					list_for(collect["$returns"].list, lambda ep: only_if(eq(p.portName, ep.endpoint.portName), ep)),
-				],
+				"eps_port_name_filtered": list_for(collect["$returns"].list, lambda ep: only_if(eq(p.portName, ep.endpoint.portName), ep)),
 			},
 			"eps_port_filtered": one_of(list_type(any_type)).default([]),
 			If(not_(p.port.is_set())): {
 				"eps_port_filtered": eps_port_name_filtered,
 			},
 			If(p.port.is_set()): {
-				"eps_port_filtered": [
-					list_for(eps_port_name_filtered, lambda ep: only_if(eq(p.port, ep.endpoint.port), ep)),
-				],
+				"eps_port_filtered": list_for(eps_port_name_filtered, lambda ep: only_if(eq(p.port, ep.endpoint.port), ep)),
 			},
 			"eps": eps_port_filtered,
 			"endpoints": one_of(list_type(any_type)).default([]),
 			If(p.outer.is_set()): {
-				"tmps": [
-					list_for(eps, lambda ep: {
-							embed(): ep,
-							If(not_(ep.endpoint.inner.is_set())): {
-								"outer": True,
-							},
-							If(ep.endpoint.inner.is_set()): {
-								"outer": not_(ep.endpoint.inner),
-							},
-						}),
-				],
-				"endpoints": [
-					list_for(tmps, lambda ep: only_if(or_(not_(p.outer), ep.outer), ep)),
-				],
+				"tmps": list_for(eps, lambda ep: {
+						embed(): ep,
+						If(not_(ep.endpoint.inner.is_set())): {
+							"outer": True,
+						},
+						If(ep.endpoint.inner.is_set()): {
+							"outer": not_(ep.endpoint.inner),
+						},
+					}),
+				"endpoints": list_for(tmps, lambda ep: only_if(or_(not_(p.outer), ep.outer), ep)),
 			},
 			If(not_(p.outer.is_set())): {
 				"endpoints": eps_port_filtered,

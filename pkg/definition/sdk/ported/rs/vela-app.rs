@@ -88,38 +88,30 @@ pub fn vela_app() -> String {
 			}),
 			status => one_of!(obj! {}).default(app.get("$returns").get("status")),
 			services => one_of!(arr![]).default(status.get("services")),
-			placed => arr![
-				list_for(services.clone(), |s| obj! {
-						"name" => s.get("name"),
-						"cluster" => field!(all!(clusterOf.clone(), obj! {
-							service => s.clone(),
-						}), "out"),
-						"healthy" => s.get("healthy"),
-						"message" => one_of!("").default(s.get("message")),
-						"namespace" => one_of!("").default(s.get("namespace")),
+			placed => list_for(services.clone(), |s| obj! {
+					"name" => s.get("name"),
+					"cluster" => field!(all!(clusterOf.clone(), obj! {
+						service => s.clone(),
+					}), "out"),
+					"healthy" => s.get("healthy"),
+					"message" => one_of!("").default(s.get("message")),
+					"namespace" => one_of!("").default(s.get("namespace")),
+				}),
+			names => list_for(obj! {
+				embed() => obj_for(placed.clone(), |p_| obj! {
+						key(fmt!("{}", p_.get("name"))) => p_.get("name"),
 					}),
-			],
-			names => arr![
-				list_for(obj! {
-					embed() => obj_for(placed.clone(), |p_| obj! {
-							key(fmt!("{}", p_.get("name"))) => p_.get("name"),
-						}),
-				}, |n| n.clone()),
-			],
-			clusters => arr![
-				list_for(obj! {
-					embed() => obj_for(placed.clone(), |p_| obj! {
-							key(fmt!("{}", p_.get("cluster"))) => p_.get("cluster"),
-						}),
-				}, |c| c.clone()),
-			],
+			}, |n| n.clone()),
+			clusters => list_for(obj! {
+				embed() => obj_for(placed.clone(), |p_| obj! {
+						key(fmt!("{}", p_.get("cluster"))) => p_.get("cluster"),
+					}),
+			}, |c| c.clone()),
 			"output" => obj! {
 				"name" => p("name"),
 				"namespace" => ns.clone(),
 				"phase" => one_of!("unknown").default(status.get("status")),
-				"healthy" => and(gt(len(services.clone()), 0), eq(len(arr![
-					list_for(services.clone(), |s| only_if(not(s.get("healthy")), s.clone())),
-				]), 0)),
+				"healthy" => and(gt(len(services.clone()), 0), eq(len(list_for(services.clone(), |s| only_if(not(s.get("healthy")), s.clone()))), 0)),
 				If(status.get("latestRevision").is_set()) => obj! {
 					"revision" => status.get("latestRevision").get("name"),
 				},
@@ -138,9 +130,7 @@ pub fn vela_app() -> String {
 				"services" => obj! {
 					embed() => obj_for(names.clone(), |n| obj! {
 							key(fmt!("{}", n.clone())) => obj! {
-								"healthy" => eq(len(arr![
-									list_for(placed.clone(), |p_| only_if(eq(p_.get("name"), n.clone()), only_if(not(p_.get("healthy")), p_.clone()))),
-								]), 0),
+								"healthy" => eq(len(list_for(placed.clone(), |p_| only_if(eq(p_.get("name"), n.clone()), only_if(not(p_.get("healthy")), p_.clone())))), 0),
 								"clusters" => obj! {
 									embed() => obj_for(placed.clone(), |p_| only_if(eq(p_.get("name"), n.clone()), obj! {
 											key(fmt!("{}", p_.get("cluster"))) => obj! {

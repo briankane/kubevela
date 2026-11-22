@@ -131,12 +131,10 @@ fun sidecar(): String = defineTrait(
 		kind to "sidecar",
 		container to obj(
 			If(p("volumes").isSet()) to obj(
-				"volumeMounts" to arr(
-					listFor(p("volumes"), { v_ -> obj(
-							"mountPath" to v_["path"],
-							"name" to v_["name"],
-						) }),
-				),
+				"volumeMounts" to listFor(p("volumes"), { v_ -> obj(
+						"mountPath" to v_["path"],
+						"name" to v_["name"],
+					) }),
 			),
 			If(p("livenessProbe").isSet()) to obj(
 				"livenessProbe" to p("livenessProbe"),

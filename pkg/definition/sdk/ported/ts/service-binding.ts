@@ -32,17 +32,15 @@ console.log(defineTrait({
 						{
 							name: ctx.name,
 							[Doc("env")]: patchKey("name"),
-							env: [
-								listForKV(p.envMappings, (envName, v) => ({
-										name: envName,
-										valueFrom: {
-											secretKeyRef: {
-												name: v.secret,
-												key: oneOf(envName).default(v.key),
-											},
+							env: listForKV(p.envMappings, (envName, v) => ({
+									name: envName,
+									valueFrom: {
+										secretKeyRef: {
+											name: v.secret,
+											key: oneOf(envName).default(v.key),
 										},
-									})),
-							],
+									},
+								})),
 						},
 					],
 				},

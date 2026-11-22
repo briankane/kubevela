@@ -114,16 +114,12 @@ pub fn vela_cli() -> String {
 						},
 					}),
 			],
-			"deDupVolumesArray" => arr![
-				list_for(arr![
-					list_for_kv(volumesList.clone(), |i, vi| obj! {
-							embed() => obj_for_kv(volumesList.clone(), |j, vj| only_if(and(lt(j.clone(), i.clone()), eq(vi.get("name"), vj.get("name"))), obj! {
-									ignore => true,
-								})),
-							embed() => vi.clone(),
-						}),
-				], |val| only_if(not(val.get("_ignore").is_set()), val.clone())),
-			],
+			"deDupVolumesArray" => list_for(list_for_kv(volumesList.clone(), |i, vi| obj! {
+					embed() => obj_for_kv(volumesList.clone(), |j, vj| only_if(and(lt(j.clone(), i.clone()), eq(vi.get("name"), vj.get("name"))), obj! {
+							ignore => true,
+						})),
+					embed() => vi.clone(),
+				}), |val| only_if(not(val.get("_ignore").is_set()), val.clone())),
 			// The Job runs as this account in the Application's namespace. Without it the Job creates no
 			// pod and never finishes, so the step fails at once instead. Any other read error (a requester
 			// who may not get service accounts) leaves the check to the Job itself.

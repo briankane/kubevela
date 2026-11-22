@@ -191,56 +191,50 @@ console.log(defineComponent({
 									readinessProbe: p.readinessProbe,
 								},
 								[If(p.volumes.isSet())]: {
-									volumeMounts: [
-										listFor(p.volumes, (v) => ({
-												mountPath: v.mountPath,
-												name: v.name,
-											})),
-									],
+									volumeMounts: listFor(p.volumes, (v) => ({
+											mountPath: v.mountPath,
+											name: v.name,
+										})),
 								},
 							},
 						],
 						[If(p.volumes.isSet())]: {
-							volumes: [
-								listFor(p.volumes, (v) => ({
-										name: v.name,
-										[If(eq(v.type, "pvc"))]: {
-											persistentVolumeClaim: {
-												claimName: v.claimName,
+							volumes: listFor(p.volumes, (v) => ({
+									name: v.name,
+									[If(eq(v.type, "pvc"))]: {
+										persistentVolumeClaim: {
+											claimName: v.claimName,
+										},
+									},
+									[If(eq(v.type, "configMap"))]: {
+										configMap: {
+											defaultMode: v.defaultMode,
+											name: v.cmName,
+											[If(v.items.isSet())]: {
+												items: v.items,
 											},
 										},
-										[If(eq(v.type, "configMap"))]: {
-											configMap: {
-												defaultMode: v.defaultMode,
-												name: v.cmName,
-												[If(v.items.isSet())]: {
-													items: v.items,
-												},
+									},
+									[If(eq(v.type, "secret"))]: {
+										secret: {
+											defaultMode: v.defaultMode,
+											secretName: v.secretName,
+											[If(v.items.isSet())]: {
+												items: v.items,
 											},
 										},
-										[If(eq(v.type, "secret"))]: {
-											secret: {
-												defaultMode: v.defaultMode,
-												secretName: v.secretName,
-												[If(v.items.isSet())]: {
-													items: v.items,
-												},
-											},
+									},
+									[If(eq(v.type, "emptyDir"))]: {
+										emptyDir: {
+											medium: v.medium,
 										},
-										[If(eq(v.type, "emptyDir"))]: {
-											emptyDir: {
-												medium: v.medium,
-											},
-										},
-									})),
-							],
+									},
+								})),
 						},
 						[If(p.imagePullSecrets.isSet())]: {
-							imagePullSecrets: [
-								listFor(p.imagePullSecrets, (v) => ({
-										name: v,
-									})),
-							],
+							imagePullSecrets: listFor(p.imagePullSecrets, (v) => ({
+									name: v,
+								})),
 						},
 					},
 				},

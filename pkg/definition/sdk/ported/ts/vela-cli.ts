@@ -117,16 +117,12 @@ console.log(defineWorkflowStep({
 					},
 				})),
 		],
-		deDupVolumesArray: [
-			listFor([
-				listForKV(volumesList, (i, vi) => ({
-						[embed()]: objForKV(volumesList, (j, vj) => onlyIf(and(lt(j, i), eq(vi.name, vj.name)), {
-								[ignore]: true,
-							})),
-						[embed()]: vi,
+		deDupVolumesArray: listFor(listForKV(volumesList, (i, vi) => ({
+				[embed()]: objForKV(volumesList, (j, vj) => onlyIf(and(lt(j, i), eq(vi.name, vj.name)), {
+						[ignore]: true,
 					})),
-			], (val) => onlyIf(not(val._ignore.isSet()), val)),
-		],
+				[embed()]: vi,
+			})), (val) => onlyIf(not(val._ignore.isSet()), val)),
 		// The Job runs as this account in the Application's namespace. Without it the Job creates no
 		// pod and never finishes, so the step fails at once instead. Any other read error (a requester
 		// who may not get service accounts) leaves the check to the Job itself.

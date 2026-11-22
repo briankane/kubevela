@@ -52,16 +52,12 @@ func DeployComponents() ([]byte, error) {
 		Run: sdk.Obj{
 			{"components", sdk.OamLoadComponets},
 			// Iterating (not an indexed lookup) avoids evaluating before "components" resolves.
-			{loadedNames, sdk.Arr{
-				sdk.ListForKV(components.Get("$returns").Get("value"), func(name, _ sdk.Dyn) any {
-					return name
-				}),
-			}},
-			{missingComponents, sdk.Arr{
-				sdk.ListFor(sdk.P("components"), func(entry sdk.Dyn) any {
-					return sdk.OnlyIf(sdk.Not(sdk.Lists.Contains(loadedNames, entry.Get("name"))), entry.Get("name"))
-				}),
-			}},
+			{loadedNames, sdk.ListForKV(components.Get("$returns").Get("value"), func(name, _ sdk.Dyn) any {
+				return name
+			})},
+			{missingComponents, sdk.ListFor(sdk.P("components"), func(entry sdk.Dyn) any {
+				return sdk.OnlyIf(sdk.Not(sdk.Lists.Contains(loadedNames, entry.Get("name"))), entry.Get("name"))
+			})},
 			{sdk.If(sdk.Gt(sdk.Len(missingComponents), 0)), sdk.Obj{
 				{"validateComponents", sdk.Call(sdk.BuiltinFail, sdk.BuiltinFailParams{
 					Message: sdk.As[string](sdk.Fmt("component(s) not found in application: %v", sdk.Strings.Join(missingComponents, ", "))),

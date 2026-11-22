@@ -81,22 +81,16 @@ pub fn vela_component() -> String {
 			}),
 			cluster => one_of!("local").default(p("cluster")),
 			services => one_of!(arr![]).default(app.get("$returns").get("status").get("services")),
-			named => arr![
-				list_for(services.clone(), |s| only_if(eq(s.get("name"), p("component")), obj! {
-						"cluster" => field!(all!(clusterOf.clone(), obj! {
-							service => s.clone(),
-						}), "out"),
-						"svc" => s.clone(),
-					})),
-			],
-			matches_ => arr![
-				list_for(named.clone(), |p_| only_if(eq(p_.get("cluster"), cluster.clone()), p_.clone())),
-			],
+			named => list_for(services.clone(), |s| only_if(eq(s.get("name"), p("component")), obj! {
+					"cluster" => field!(all!(clusterOf.clone(), obj! {
+						service => s.clone(),
+					}), "out"),
+					"svc" => s.clone(),
+				})),
+			matches_ => list_for(named.clone(), |p_| only_if(eq(p_.get("cluster"), cluster.clone()), p_.clone())),
 			"errs" => arr![
 				only_if(eq(len(named.clone()), 0), fmt!("application {}/{} reports no component {}", ns.clone(), p("app"), p("component"))),
-				only_if(and(gt(len(named.clone()), 0), eq(len(matches_.clone()), 0)), add(fmt!("component {} of application {}/{} is not placed in cluster {}; it is in: ", p("component"), ns.clone(), p("app"), cluster.clone()), strings::join(arr![
-					list_for(named.clone(), |p_| p_.get("cluster")),
-				], ", "))),
+				only_if(and(gt(len(named.clone()), 0), eq(len(matches_.clone()), 0)), add(fmt!("component {} of application {}/{} is not placed in cluster {}; it is in: ", p("component"), ns.clone(), p("app"), cluster.clone()), strings::join(list_for(named.clone(), |p_| p_.get("cluster")), ", "))),
 			],
 			svc => first_of!(only_if(gt(len(matches_.clone()), 0), field!(at(matches_.clone(), 0), "svc")), obj! {}),
 			traits => one_of!(arr![]).default(svc.get("traits")),

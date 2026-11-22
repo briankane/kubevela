@@ -33,17 +33,15 @@ print(define_trait(
 						{
 							"name": ctx.name,
 							Doc("env"): patch_key("name"),
-							"env": [
-								list_for_kv(p.envMappings, lambda envName, v: {
-										"name": envName,
-										"valueFrom": {
-											"secretKeyRef": {
-												"name": v.secret,
-												"key": one_of(envName).default(v.key),
-											},
+							"env": list_for_kv(p.envMappings, lambda envName, v: {
+									"name": envName,
+									"valueFrom": {
+										"secretKeyRef": {
+											"name": v.secret,
+											"key": one_of(envName).default(v.key),
 										},
-									}),
-							],
+									},
+								}),
 						},
 					],
 				},

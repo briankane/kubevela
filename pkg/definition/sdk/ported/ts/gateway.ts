@@ -89,13 +89,11 @@ console.log(defineTrait({
 					selector: {
 						[labelAppComponent]: ctx.name,
 					},
-					ports: [
-						listForKV(p.http, (_, v) => ({
-								name: add("port-", strconv.formatInt(v, 10)),
-								port: v,
-								targetPort: v,
-							})),
-					],
+					ports: listForKV(p.http, (_, v) => ({
+							name: add("port-", strconv.formatInt(v, 10)),
+							port: v,
+							targetPort: v,
+						})),
 				},
 			}),
 		},
@@ -142,16 +140,14 @@ console.log(defineTrait({
 								host: p.domain,
 							},
 							http: {
-								paths: [
-									listForKV(p.http, (k, v) => ({
-											path: k,
-											pathType: p.pathType,
-											backend: all(backend, {
-												[service_]: serviceName,
-												[port]: v,
-											}),
-										})),
-								],
+								paths: listForKV(p.http, (k, v) => ({
+										path: k,
+										pathType: p.pathType,
+										backend: all(backend, {
+											[service_]: serviceName,
+											[port]: v,
+										}),
+									})),
 							},
 						},
 					],
@@ -160,15 +156,9 @@ console.log(defineTrait({
 		},
 	},
 	status: {
-		[Let("ingresses")]: [
-			listFor(ctx.outputs, (i) => onlyIf(eq(i.kind, "Ingress"), onlyIf(eq(i.metadata.name, ingressName), i))),
-		],
-		[Let("lbs")]: [
-			listFor(ingresses, (ig) => onlyIf(ig.status.loadBalancer.ingress.isSet(), thenFor(ig.status.loadBalancer.ingress, (lb) => lb))),
-		],
-		[Let("hosts")]: [
-			listFor(ingresses, (ig) => onlyIf(ig.spec.rules.isSet(), thenFor(ig.spec.rules, (r) => onlyIf(r.host.isSet(), r.host)))),
-		],
+		[Let("ingresses")]: listFor(ctx.outputs, (i) => onlyIf(eq(i.kind, "Ingress"), onlyIf(eq(i.metadata.name, ingressName), i))),
+		[Let("lbs")]: listFor(ingresses, (ig) => onlyIf(ig.status.loadBalancer.ingress.isSet(), thenFor(ig.status.loadBalancer.ingress, (lb) => lb))),
+		[Let("hosts")]: listFor(ingresses, (ig) => onlyIf(ig.spec.rules.isSet(), thenFor(ig.spec.rules, (r) => onlyIf(r.host.isSet(), r.host)))),
 		healthy: gt(len(ingresses), 0),
 		message: firstOf(onlyIf(eq(len(lbs), 0), add(add("No loadBalancer found, visiting by using 'vela port-forward ", ctx.appName), "'\n")), onlyIf(field(at(lbs, 0), "ip").isSet(), onlyIf(gt(len(hosts), 0), fmt`Visiting URL: ${at(hosts, 0)}, IP: ${field(at(lbs, 0), "ip")}\n`)), onlyIf(field(at(lbs, 0), "ip").isSet(), fmt`Host not specified, visit the cluster or load balancer in front of the cluster, IP: ${field(at(lbs, 0), "ip")}\n`), onlyIf(gt(len(hosts), 0), fmt`Visiting URL: ${at(hosts, 0)}\n`), "Host not specified, visit the cluster or load balancer in front of the cluster\n"),
 	},

@@ -43,23 +43,21 @@ pub fn service_account() -> String {
 				"metadata" => obj! {
 					"name" => name.clone(),
 				},
-				"rules" => arr![
-					list_for(privileges_.clone(), |p_| obj! {
-							"verbs" => p_.get("verbs"),
-							If(p_.get("apiGroups").is_set()) => obj! {
-								"apiGroups" => p_.get("apiGroups"),
-							},
-							If(p_.get("resources").is_set()) => obj! {
-								"resources" => p_.get("resources"),
-							},
-							If(p_.get("resourceNames").is_set()) => obj! {
-								"resourceNames" => p_.get("resourceNames"),
-							},
-							If(p_.get("nonResourceURLs").is_set()) => obj! {
-								"nonResourceURLs" => p_.get("nonResourceURLs"),
-							},
-						}),
-				],
+				"rules" => list_for(privileges_.clone(), |p_| obj! {
+						"verbs" => p_.get("verbs"),
+						If(p_.get("apiGroups").is_set()) => obj! {
+							"apiGroups" => p_.get("apiGroups"),
+						},
+						If(p_.get("resources").is_set()) => obj! {
+							"resources" => p_.get("resources"),
+						},
+						If(p_.get("resourceNames").is_set()) => obj! {
+							"resourceNames" => p_.get("resourceNames"),
+						},
+						If(p_.get("nonResourceURLs").is_set()) => obj! {
+							"nonResourceURLs" => p_.get("nonResourceURLs"),
+						},
+					}),
 			},
 			// A RoleBinding or ClusterRoleBinding of the role of the same name to the ServiceAccount.
 			binding => obj! {
@@ -92,12 +90,8 @@ pub fn service_account() -> String {
 			Let("account") => p("name"),
 			Let("clusterName") => fmt!("{}:{}", ctx().get("namespace"), account_.clone()),
 			Let("granted") => one_of!(arr![]).default(p("privileges")),
-			Let("cluster") => arr![
-				list_for(granted.clone(), |p_| only_if(eq(p_.get("scope"), "cluster"), p_.clone())),
-			],
-			Let("namespaced") => arr![
-				list_for(granted.clone(), |p_| only_if(eq(p_.get("scope"), "namespace"), p_.clone())),
-			],
+			Let("cluster") => list_for(granted.clone(), |p_| only_if(eq(p_.get("scope"), "cluster"), p_.clone())),
+			Let("namespaced") => list_for(granted.clone(), |p_| only_if(eq(p_.get("scope"), "namespace"), p_.clone())),
 		},
 		description: "Specify serviceAccount for your workload which follows the pod spec in path 'spec.template'.".into(),
 		pod_disruptive: false.into(),

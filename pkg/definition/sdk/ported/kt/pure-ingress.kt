@@ -78,18 +78,16 @@ fun pureIngress(): String = defineTrait(
 						obj(
 							"host" to p("domain"),
 							"http" to obj(
-								"paths" to arr(
-									listForKV(p("http"), { k, v_ -> obj(
-											"path" to k,
-											If(not(legacy)) to obj(
-												"pathType" to "ImplementationSpecific",
-											),
-											"backend" to all(backend, obj(
-												service to ctx["name"],
-												port to v_,
-											)),
-										) }),
-								),
+								"paths" to listForKV(p("http"), { k, v_ -> obj(
+										"path" to k,
+										If(not(legacy)) to obj(
+											"pathType" to "ImplementationSpecific",
+										),
+										"backend" to all(backend, obj(
+											service to ctx["name"],
+											port to v_,
+										)),
+									) }),
 							),
 						),
 					),

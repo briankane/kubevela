@@ -212,13 +212,7 @@ fun helmchart(): String = defineComponent(
 	// kind (and name, if given) carries the condition with the expected status.
 	status = obj(
 		Let("criteria") to orElse(p("healthStatus"), arr()),
-		Let("failed") to arr(
-			listFor(criteria, { c -> letIn(orElse(c["resource"]["name"], ""), { name -> letIn(orElse(c["condition"]["status"], "True"), { want -> letIn(arr(
-							listForKV(ctx["outputs"], { _, r -> onlyIf(and(eq(r["kind"], c["resource"]["kind"]), or(eq(name, ""), eq(r["metadata"]["name"], name))), r) }),
-						), { matching -> letIn(firstOf(onlyIf(gt(len(matching), 0), onlyIf(field(at(matching, 0), "status", "conditions").isSet(), gt(len(arr(
-								listFor(field(at(matching, 0), "status", "conditions"), { cond -> onlyIf(and(eq(cond["type"], c["condition"]["type"]), eq(cond["status"], want)), cond) }),
-							)), 0))), false), { met -> onlyIf(not(met), c) }) }) }) }) }),
-		),
+		Let("failed") to listFor(criteria, { c -> letIn(orElse(c["resource"]["name"], ""), { name -> letIn(orElse(c["condition"]["status"], "True"), { want -> letIn(listForKV(ctx["outputs"], { _, r -> onlyIf(and(eq(r["kind"], c["resource"]["kind"]), or(eq(name, ""), eq(r["metadata"]["name"], name))), r) }), { matching -> letIn(firstOf(onlyIf(gt(len(matching), 0), onlyIf(field(at(matching, 0), "status", "conditions").isSet(), gt(len(listFor(field(at(matching, 0), "status", "conditions"), { cond -> onlyIf(and(eq(cond["type"], c["condition"]["type"]), eq(cond["status"], want)), cond) })), 0))), false), { met -> onlyIf(not(met), c) }) }) }) }) }),
 		"healthy" to eq(len(failed), 0),
 		"message" to firstOf(onlyIf(ctx["status"]["healthy"], "Deployed"), "Deploying"),
 	),

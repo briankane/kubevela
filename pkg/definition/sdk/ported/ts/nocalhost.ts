@@ -146,12 +146,10 @@ console.log(defineTrait({
 									},
 								},
 								[If(p.persistentVolumeDirs.isSet())]: {
-									persistentVolumeDirs: [
-										listFor(p.persistentVolumeDirs, (v) => ({
-												path: v.path,
-												capacity: v.capacity,
-											})),
-									],
+									persistentVolumeDirs: listFor(p.persistentVolumeDirs, (v) => ({
+											path: v.path,
+											capacity: v.capacity,
+										})),
 								},
 								command: {
 									run: p.command.run,
@@ -167,12 +165,10 @@ console.log(defineTrait({
 									ignoreFilePattern: p.sync.ignoreFilePattern,
 								},
 								[If(p.env.isSet())]: {
-									env: [
-										listFor(p.env, (v) => ({
-												name: v.name,
-												value: v.value,
-											})),
-									],
+									env: listFor(p.env, (v) => ({
+											name: v.name,
+											value: v.value,
+										})),
 								},
 								portForward: oneOf([
 									fmt`${servicePort}:${servicePort}`,

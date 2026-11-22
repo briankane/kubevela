@@ -93,38 +93,30 @@ print(define_source(
 		)),
 		status: one_of({}).default(app["$returns"].status),
 		services: one_of([]).default(status.services),
-		placed: [
-			list_for(services, lambda s: {
-					"name": s.name,
-					"cluster": field(all_of(clusterOf, {
-						service: s,
-					}), "out"),
-					"healthy": s.healthy,
-					"message": one_of("").default(s.message),
-					"namespace": one_of("").default(s.namespace),
+		placed: list_for(services, lambda s: {
+				"name": s.name,
+				"cluster": field(all_of(clusterOf, {
+					service: s,
+				}), "out"),
+				"healthy": s.healthy,
+				"message": one_of("").default(s.message),
+				"namespace": one_of("").default(s.namespace),
+			}),
+		names: list_for({
+			embed(): obj_for(placed, lambda p_: {
+					key(fmt("{}", p_.name)): p_.name,
 				}),
-		],
-		names: [
-			list_for({
-				embed(): obj_for(placed, lambda p_: {
-						key(fmt("{}", p_.name)): p_.name,
-					}),
-			}, lambda n: n),
-		],
-		clusters: [
-			list_for({
-				embed(): obj_for(placed, lambda p_: {
-						key(fmt("{}", p_.cluster)): p_.cluster,
-					}),
-			}, lambda c: c),
-		],
+		}, lambda n: n),
+		clusters: list_for({
+			embed(): obj_for(placed, lambda p_: {
+					key(fmt("{}", p_.cluster)): p_.cluster,
+				}),
+		}, lambda c: c),
 		"output": {
 			"name": p.name,
 			"namespace": ns,
 			"phase": one_of("unknown").default(status.status),
-			"healthy": and_(gt(len_(services), 0), eq(len_([
-				list_for(services, lambda s: only_if(not_(s.healthy), s)),
-			]), 0)),
+			"healthy": and_(gt(len_(services), 0), eq(len_(list_for(services, lambda s: only_if(not_(s.healthy), s))), 0)),
 			If(status.latestRevision.is_set()): {
 				"revision": status.latestRevision.name,
 			},
@@ -143,9 +135,7 @@ print(define_source(
 			"services": {
 				embed(): obj_for(names, lambda n: {
 						key(fmt("{}", n)): {
-							"healthy": eq(len_([
-								list_for(placed, lambda p_: only_if(eq(p_.name, n), only_if(not_(p_.healthy), p_))),
-							]), 0),
+							"healthy": eq(len_(list_for(placed, lambda p_: only_if(eq(p_.name, n), only_if(not_(p_.healthy), p_)))), 0),
 							"clusters": {
 								embed(): obj_for(placed, lambda p_: only_if(eq(p_.name, n), {
 										key(fmt("{}", p_.cluster)): {

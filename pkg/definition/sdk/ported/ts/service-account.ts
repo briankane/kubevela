@@ -46,23 +46,21 @@ console.log(defineTrait({
 			metadata: {
 				name: name,
 			},
-			rules: [
-				listFor(privileges_, (p_) => ({
-						verbs: p_.verbs,
-						[If(p_.apiGroups.isSet())]: {
-							apiGroups: p_.apiGroups,
-						},
-						[If(p_.resources.isSet())]: {
-							resources: p_.resources,
-						},
-						[If(p_.resourceNames.isSet())]: {
-							resourceNames: p_.resourceNames,
-						},
-						[If(p_.nonResourceURLs.isSet())]: {
-							nonResourceURLs: p_.nonResourceURLs,
-						},
-					})),
-			],
+			rules: listFor(privileges_, (p_) => ({
+					verbs: p_.verbs,
+					[If(p_.apiGroups.isSet())]: {
+						apiGroups: p_.apiGroups,
+					},
+					[If(p_.resources.isSet())]: {
+						resources: p_.resources,
+					},
+					[If(p_.resourceNames.isSet())]: {
+						resourceNames: p_.resourceNames,
+					},
+					[If(p_.nonResourceURLs.isSet())]: {
+						nonResourceURLs: p_.nonResourceURLs,
+					},
+				})),
 		},
 		// A RoleBinding or ClusterRoleBinding of the role of the same name to the ServiceAccount.
 		[binding]: {
@@ -95,12 +93,8 @@ console.log(defineTrait({
 		[Let("account")]: p.name,
 		[Let("clusterName")]: fmt`${ctx.namespace}:${account_}`,
 		[Let("granted")]: oneOf([]).default(p.privileges),
-		[Let("cluster")]: [
-			listFor(granted, (p_) => onlyIf(eq(p_.scope, "cluster"), p_)),
-		],
-		[Let("namespaced")]: [
-			listFor(granted, (p_) => onlyIf(eq(p_.scope, "namespace"), p_)),
-		],
+		[Let("cluster")]: listFor(granted, (p_) => onlyIf(eq(p_.scope, "cluster"), p_)),
+		[Let("namespaced")]: listFor(granted, (p_) => onlyIf(eq(p_.scope, "namespace"), p_)),
 	},
 	description: "Specify serviceAccount for your workload which follows the pod spec in path 'spec.template'.",
 	podDisruptive: false,

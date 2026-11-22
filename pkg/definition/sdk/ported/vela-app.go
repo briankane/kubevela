@@ -110,50 +110,42 @@ func VelaApp() ([]byte, error) {
 			})},
 			{status, sdk.OneOf(sdk.Obj{}).Default(app.Get("$returns").Get("status"))},
 			{services, sdk.OneOf(sdk.Arr{}).Default(status.Get("services"))},
-			{placed, sdk.Arr{
-				sdk.ListFor(services, func(s sdk.Dyn) any {
+			{placed, sdk.ListFor(services, func(s sdk.Dyn) any {
+				return sdk.Obj{
+					{"name", s.Get("name")},
+					{"cluster", sdk.Field(sdk.All(clusterOf, sdk.Obj{
+						{service, s},
+					}), "out")},
+					{"healthy", s.Get("healthy")},
+					{"message", sdk.OneOf("").Default(s.Get("message"))},
+					{"namespace", sdk.OneOf("").Default(s.Get("namespace"))},
+				}
+			})},
+			{names, sdk.ListFor(sdk.Obj{
+				{sdk.Embed(), sdk.ObjFor(placed, func(p_ sdk.Dyn) any {
 					return sdk.Obj{
-						{"name", s.Get("name")},
-						{"cluster", sdk.Field(sdk.All(clusterOf, sdk.Obj{
-							{service, s},
-						}), "out")},
-						{"healthy", s.Get("healthy")},
-						{"message", sdk.OneOf("").Default(s.Get("message"))},
-						{"namespace", sdk.OneOf("").Default(s.Get("namespace"))},
+						{sdk.Key(sdk.Fmt("%v", p_.Get("name"))), p_.Get("name")},
 					}
-				}),
-			}},
-			{names, sdk.Arr{
-				sdk.ListFor(sdk.Obj{
-					{sdk.Embed(), sdk.ObjFor(placed, func(p_ sdk.Dyn) any {
-						return sdk.Obj{
-							{sdk.Key(sdk.Fmt("%v", p_.Get("name"))), p_.Get("name")},
-						}
-					})},
-				}, func(n sdk.Dyn) any {
-					return n
-				}),
-			}},
-			{clusters, sdk.Arr{
-				sdk.ListFor(sdk.Obj{
-					{sdk.Embed(), sdk.ObjFor(placed, func(p_ sdk.Dyn) any {
-						return sdk.Obj{
-							{sdk.Key(sdk.Fmt("%v", p_.Get("cluster"))), p_.Get("cluster")},
-						}
-					})},
-				}, func(c sdk.Dyn) any {
-					return c
-				}),
-			}},
+				})},
+			}, func(n sdk.Dyn) any {
+				return n
+			})},
+			{clusters, sdk.ListFor(sdk.Obj{
+				{sdk.Embed(), sdk.ObjFor(placed, func(p_ sdk.Dyn) any {
+					return sdk.Obj{
+						{sdk.Key(sdk.Fmt("%v", p_.Get("cluster"))), p_.Get("cluster")},
+					}
+				})},
+			}, func(c sdk.Dyn) any {
+				return c
+			})},
 			{"output", sdk.Obj{
 				{"name", sdk.P("name")},
 				{"namespace", ns},
 				{"phase", sdk.OneOf("unknown").Default(status.Get("status"))},
-				{"healthy", sdk.And(sdk.Gt(sdk.Len(services), 0), sdk.Eq(sdk.Len(sdk.Arr{
-					sdk.ListFor(services, func(s sdk.Dyn) any {
-						return sdk.OnlyIf(sdk.Not(s.Get("healthy")), s)
-					}),
-				}), 0))},
+				{"healthy", sdk.And(sdk.Gt(sdk.Len(services), 0), sdk.Eq(sdk.Len(sdk.ListFor(services, func(s sdk.Dyn) any {
+					return sdk.OnlyIf(sdk.Not(s.Get("healthy")), s)
+				})), 0))},
 				{sdk.If(status.Get("latestRevision").IsSet()), sdk.Obj{
 					{"revision", status.Get("latestRevision").Get("name")},
 				}},
@@ -173,11 +165,9 @@ func VelaApp() ([]byte, error) {
 					{sdk.Embed(), sdk.ObjFor(names, func(n sdk.Dyn) any {
 						return sdk.Obj{
 							{sdk.Key(sdk.Fmt("%v", n)), sdk.Obj{
-								{"healthy", sdk.Eq(sdk.Len(sdk.Arr{
-									sdk.ListFor(placed, func(p_ sdk.Dyn) any {
-										return sdk.OnlyIf(sdk.Eq(p_.Get("name"), n), sdk.OnlyIf(sdk.Not(p_.Get("healthy")), p_))
-									}),
-								}), 0)},
+								{"healthy", sdk.Eq(sdk.Len(sdk.ListFor(placed, func(p_ sdk.Dyn) any {
+									return sdk.OnlyIf(sdk.Eq(p_.Get("name"), n), sdk.OnlyIf(sdk.Not(p_.Get("healthy")), p_))
+								})), 0)},
 								{"clusters", sdk.Obj{
 									{sdk.Embed(), sdk.ObjFor(placed, func(p_ sdk.Dyn) any {
 										return sdk.OnlyIf(sdk.Eq(p_.Get("name"), n), sdk.Obj{

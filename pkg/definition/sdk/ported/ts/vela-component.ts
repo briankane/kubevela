@@ -84,22 +84,16 @@ console.log(defineSource({
 		}),
 		[cluster]: oneOf("local").default(p.cluster),
 		[services]: oneOf([]).default(app.$returns.status.services),
-		[named]: [
-			listFor(services, (s) => onlyIf(eq(s.name, p.component), {
-					cluster: field(all(clusterOf, {
-						[service]: s,
-					}), "out"),
-					svc: s,
-				})),
-		],
-		[matches_]: [
-			listFor(named, (p_) => onlyIf(eq(p_.cluster, cluster), p_)),
-		],
+		[named]: listFor(services, (s) => onlyIf(eq(s.name, p.component), {
+				cluster: field(all(clusterOf, {
+					[service]: s,
+				}), "out"),
+				svc: s,
+			})),
+		[matches_]: listFor(named, (p_) => onlyIf(eq(p_.cluster, cluster), p_)),
 		errs: [
 			onlyIf(eq(len(named), 0), fmt`application ${ns}/${p.app} reports no component ${p.component}`),
-			onlyIf(and(gt(len(named), 0), eq(len(matches_), 0)), add(fmt`component ${p.component} of application ${ns}/${p.app} is not placed in cluster ${cluster}; it is in: `, strings.join([
-				listFor(named, (p_) => p_.cluster),
-			], ", "))),
+			onlyIf(and(gt(len(named), 0), eq(len(matches_), 0)), add(fmt`component ${p.component} of application ${ns}/${p.app} is not placed in cluster ${cluster}; it is in: `, strings.join(listFor(named, (p_) => p_.cluster), ", "))),
 		],
 		[svc]: firstOf(onlyIf(gt(len(matches_), 0), field(at(matches_, 0), "svc")), {}),
 		[traits]: oneOf([]).default(svc.traits),

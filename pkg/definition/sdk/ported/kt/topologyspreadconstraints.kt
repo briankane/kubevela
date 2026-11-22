@@ -56,22 +56,20 @@ fun topologyspreadconstraints(): String = defineTrait(
 		"spec" to obj(
 			"template" to obj(
 				"spec" to obj(
-					"topologySpreadConstraints" to arr(
-						listFor(p("constraints"), { v_ -> obj(
-								"maxSkew" to v_["maxSkew"],
-								"topologyKey" to v_["topologyKey"],
-								"whenUnsatisfiable" to v_["whenUnsatisfiable"],
-								"labelSelector" to v_["labelSelector"],
-								embed() to objFor(arr(
-									"nodeAffinityPolicy",
-									"nodeTaintsPolicy",
-									"minDomains",
-									"matchLabelKeys",
-								), { k -> onlyIf(at(v_, k).isSet(), obj(
-										key(k) to at(v_, k),
-									)) }),
-							) }),
-					),
+					"topologySpreadConstraints" to listFor(p("constraints"), { v_ -> obj(
+							"maxSkew" to v_["maxSkew"],
+							"topologyKey" to v_["topologyKey"],
+							"whenUnsatisfiable" to v_["whenUnsatisfiable"],
+							"labelSelector" to v_["labelSelector"],
+							embed() to objFor(arr(
+								"nodeAffinityPolicy",
+								"nodeTaintsPolicy",
+								"minDomains",
+								"matchLabelKeys",
+							), { k -> onlyIf(at(v_, k).isSet(), obj(
+									key(k) to at(v_, k),
+								)) }),
+						) }),
 				),
 			),
 		),

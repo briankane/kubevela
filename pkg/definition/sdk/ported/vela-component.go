@@ -103,28 +103,22 @@ func VelaComponent() ([]byte, error) {
 			})},
 			{cluster, sdk.OneOf("local").Default(sdk.P("cluster"))},
 			{services, sdk.OneOf(sdk.Arr{}).Default(app.Get("$returns").Get("status").Get("services"))},
-			{named, sdk.Arr{
-				sdk.ListFor(services, func(s sdk.Dyn) any {
-					return sdk.OnlyIf(sdk.Eq(s.Get("name"), sdk.P("component")), sdk.Obj{
-						{"cluster", sdk.Field(sdk.All(clusterOf, sdk.Obj{
-							{service, s},
-						}), "out")},
-						{"svc", s},
-					})
-				}),
-			}},
-			{matches, sdk.Arr{
-				sdk.ListFor(named, func(p_ sdk.Dyn) any {
-					return sdk.OnlyIf(sdk.Eq(p_.Get("cluster"), cluster), p_)
-				}),
-			}},
+			{named, sdk.ListFor(services, func(s sdk.Dyn) any {
+				return sdk.OnlyIf(sdk.Eq(s.Get("name"), sdk.P("component")), sdk.Obj{
+					{"cluster", sdk.Field(sdk.All(clusterOf, sdk.Obj{
+						{service, s},
+					}), "out")},
+					{"svc", s},
+				})
+			})},
+			{matches, sdk.ListFor(named, func(p_ sdk.Dyn) any {
+				return sdk.OnlyIf(sdk.Eq(p_.Get("cluster"), cluster), p_)
+			})},
 			{"errs", sdk.Arr{
 				sdk.OnlyIf(sdk.Eq(sdk.Len(named), 0), sdk.Fmt("application %v/%v reports no component %v", ns, sdk.P("app"), sdk.P("component"))),
-				sdk.OnlyIf(sdk.And(sdk.Gt(sdk.Len(named), 0), sdk.Eq(sdk.Len(matches), 0)), sdk.Add(sdk.Fmt("component %v of application %v/%v is not placed in cluster %v; it is in: ", sdk.P("component"), ns, sdk.P("app"), cluster), sdk.Strings.Join(sdk.Arr{
-					sdk.ListFor(named, func(p_ sdk.Dyn) any {
-						return p_.Get("cluster")
-					}),
-				}, ", "))),
+				sdk.OnlyIf(sdk.And(sdk.Gt(sdk.Len(named), 0), sdk.Eq(sdk.Len(matches), 0)), sdk.Add(sdk.Fmt("component %v of application %v/%v is not placed in cluster %v; it is in: ", sdk.P("component"), ns, sdk.P("app"), cluster), sdk.Strings.Join(sdk.ListFor(named, func(p_ sdk.Dyn) any {
+					return p_.Get("cluster")
+				}), ", "))),
 			}},
 			{svc, sdk.FirstOf(sdk.OnlyIf(sdk.Gt(sdk.Len(matches), 0), sdk.Field(sdk.At(matches, 0), "svc")), sdk.Obj{})},
 			{traits, sdk.OneOf(sdk.Arr{}).Default(svc.Get("traits"))},

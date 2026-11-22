@@ -77,29 +77,25 @@ fun affinity(): String = defineTrait(
 		podAffinity to obj(
 			rules to podAffinityRules,
 			If(rules["required"].isSet()) to obj(
-				"requiredDuringSchedulingIgnoredDuringExecution" to arr(
-					listFor(rules["required"], { k -> obj(
-							embed() to objFor(arr(
-								"labelSelector",
-								"namespace",
-								"namespaces",
-							), { f -> onlyIf(at(k, f).isSet(), obj(
-									key(f) to at(k, f),
-								)) }),
-							"topologyKey" to k["topologyKey"],
-							If(k["namespaceSelector"].isSet()) to obj(
-								"namespaceSelector" to k["namespaceSelector"],
-							),
-						) }),
-				),
+				"requiredDuringSchedulingIgnoredDuringExecution" to listFor(rules["required"], { k -> obj(
+						embed() to objFor(arr(
+							"labelSelector",
+							"namespace",
+							"namespaces",
+						), { f -> onlyIf(at(k, f).isSet(), obj(
+								key(f) to at(k, f),
+							)) }),
+						"topologyKey" to k["topologyKey"],
+						If(k["namespaceSelector"].isSet()) to obj(
+							"namespaceSelector" to k["namespaceSelector"],
+						),
+					) }),
 			),
 			If(rules["preferred"].isSet()) to obj(
-				"preferredDuringSchedulingIgnoredDuringExecution" to arr(
-					listFor(rules["preferred"], { k -> obj(
-							"weight" to k["weight"],
-							"podAffinityTerm" to k["podAffinityTerm"],
-						) }),
-				),
+				"preferredDuringSchedulingIgnoredDuringExecution" to listFor(rules["preferred"], { k -> obj(
+						"weight" to k["weight"],
+						"podAffinityTerm" to k["podAffinityTerm"],
+					) }),
 			),
 		),
 	),
@@ -144,49 +140,43 @@ fun affinity(): String = defineTrait(
 						"nodeAffinity" to obj(
 							If(given["nodeAffinity"]["required"].isSet()) to obj(
 								"requiredDuringSchedulingIgnoredDuringExecution" to obj(
-									"nodeSelectorTerms" to arr(
-										listFor(given["nodeAffinity"]["required"]["nodeSelectorTerms"], { k -> obj(
-												embed() to objFor(arr(
-													"matchExpressions",
-													"matchFields",
-												), { f -> onlyIf(at(k, f).isSet(), obj(
-														key(f) to at(k, f),
-													)) }),
-											) }),
-									),
+									"nodeSelectorTerms" to listFor(given["nodeAffinity"]["required"]["nodeSelectorTerms"], { k -> obj(
+											embed() to objFor(arr(
+												"matchExpressions",
+												"matchFields",
+											), { f -> onlyIf(at(k, f).isSet(), obj(
+													key(f) to at(k, f),
+												)) }),
+										) }),
 								),
 							),
 							If(given["nodeAffinity"]["preferred"].isSet()) to obj(
-								"preferredDuringSchedulingIgnoredDuringExecution" to arr(
-									listFor(given["nodeAffinity"]["preferred"], { k -> obj(
-											"weight" to k["weight"],
-											"preference" to k["preference"],
-										) }),
-								),
+								"preferredDuringSchedulingIgnoredDuringExecution" to listFor(given["nodeAffinity"]["preferred"], { k -> obj(
+										"weight" to k["weight"],
+										"preference" to k["preference"],
+									) }),
 							),
 						),
 					),
 				),
 			),
 			If(given["tolerations"].isSet()) to obj(
-				"tolerations" to arr(
-					listFor(given["tolerations"], { k -> obj(
-							embed() to objFor(arr(
-								"key",
-								"effect",
-								"value",
-								"tolerationSeconds",
-							), { f -> onlyIf(at(k, f).isSet(), obj(
-									key(f) to at(k, f),
-								)) }),
-							If(k["operator"].isSet()) to obj(
-								"operator" to fmt("{}", k["operator"]),
-							),
-							If(not(k["operator"].isSet())) to obj(
-								"operator" to "equal",
-							),
-						) }),
-				),
+				"tolerations" to listFor(given["tolerations"], { k -> obj(
+						embed() to objFor(arr(
+							"key",
+							"effect",
+							"value",
+							"tolerationSeconds",
+						), { f -> onlyIf(at(k, f).isSet(), obj(
+								key(f) to at(k, f),
+							)) }),
+						If(k["operator"].isSet()) to obj(
+							"operator" to fmt("{}", k["operator"]),
+						),
+						If(not(k["operator"].isSet())) to obj(
+							"operator" to "equal",
+						),
+					) }),
 			),
 		),
 		// PodSpec scheduling keys the trait may overlay; dropped from an embedded
@@ -214,103 +204,99 @@ fun affinity(): String = defineTrait(
 		//    pod template (module aux controllers).
 		Let("scheduleAppComponents") to obj(
 			"components" to anyType,
-			"out" to arr(
-				listFor(components, { c -> obj(
-						If(field(all(skipScheduling, obj(
-							"name" to c["name"],
-							"type" to c["type"],
-						)), "skip")) to obj(
-							embed() to c,
-						),
-						If(not(field(all(skipScheduling, obj(
-							"name" to c["name"],
-							"type" to c["type"],
-						)), "skip"))) to obj(
-							embed() to obj(
-								embed() to objForKV(c, { k, v_ -> onlyIf(and(ne(k, "traits"), ne(k, "properties")), obj(
-										key(k) to v_,
-									)) }),
-								If(c["properties"].isSet()) to obj(
-									"properties" to obj(
-										embed() to objForKV(c["properties"], { k, v_ -> onlyIf(ne(k, "objects"), obj(
-												key(k) to v_,
-											)) }),
-										If(c["properties"]["objects"].isSet()) to obj(
-											"objects" to arr(
-												listFor(c["properties"]["objects"], { o -> obj(
-														If(and(and(o["spec"].isSet(), o["spec"]["template"].isSet()), o["spec"]["template"]["spec"].isSet())) to obj(
-															embed() to obj(
-																embed() to objForKV(o, { k, v_ -> onlyIf(ne(k, "spec"), obj(
+			"out" to listFor(components, { c -> obj(
+					If(field(all(skipScheduling, obj(
+						"name" to c["name"],
+						"type" to c["type"],
+					)), "skip")) to obj(
+						embed() to c,
+					),
+					If(not(field(all(skipScheduling, obj(
+						"name" to c["name"],
+						"type" to c["type"],
+					)), "skip"))) to obj(
+						embed() to obj(
+							embed() to objForKV(c, { k, v_ -> onlyIf(and(ne(k, "traits"), ne(k, "properties")), obj(
+									key(k) to v_,
+								)) }),
+							If(c["properties"].isSet()) to obj(
+								"properties" to obj(
+									embed() to objForKV(c["properties"], { k, v_ -> onlyIf(ne(k, "objects"), obj(
+											key(k) to v_,
+										)) }),
+									If(c["properties"]["objects"].isSet()) to obj(
+										"objects" to listFor(c["properties"]["objects"], { o -> obj(
+												If(and(and(o["spec"].isSet(), o["spec"]["template"].isSet()), o["spec"]["template"]["spec"].isSet())) to obj(
+													embed() to obj(
+														embed() to objForKV(o, { k, v_ -> onlyIf(ne(k, "spec"), obj(
+																key(k) to v_,
+															)) }),
+														"spec" to obj(
+															embed() to objForKV(o["spec"], { k, v_ -> onlyIf(ne(k, "template"), obj(
+																	key(k) to v_,
+																)) }),
+															"template" to obj(
+																embed() to objForKV(o["spec"]["template"], { k, v_ -> onlyIf(ne(k, "spec"), obj(
+																		key(k) to v_,
+																	)) }),
+																"spec" to all(scheduled, obj(
+																	spec to o["spec"]["template"]["spec"],
+																)),
+															),
+														),
+													),
+												),
+												If(and(and(and(and(o["spec"].isSet(), o["spec"]["jobTemplate"].isSet()), o["spec"]["jobTemplate"]["spec"].isSet()), o["spec"]["jobTemplate"]["spec"]["template"].isSet()), o["spec"]["jobTemplate"]["spec"]["template"]["spec"].isSet())) to obj(
+													embed() to obj(
+														embed() to objForKV(o, { k, v_ -> onlyIf(ne(k, "spec"), obj(
+																key(k) to v_,
+															)) }),
+														"spec" to obj(
+															embed() to objForKV(o["spec"], { k, v_ -> onlyIf(ne(k, "jobTemplate"), obj(
+																	key(k) to v_,
+																)) }),
+															"jobTemplate" to obj(
+																embed() to objForKV(o["spec"]["jobTemplate"], { k, v_ -> onlyIf(ne(k, "spec"), obj(
 																		key(k) to v_,
 																	)) }),
 																"spec" to obj(
-																	embed() to objForKV(o["spec"], { k, v_ -> onlyIf(ne(k, "template"), obj(
+																	embed() to objForKV(o["spec"]["jobTemplate"]["spec"], { k, v_ -> onlyIf(ne(k, "template"), obj(
 																			key(k) to v_,
 																		)) }),
 																	"template" to obj(
-																		embed() to objForKV(o["spec"]["template"], { k, v_ -> onlyIf(ne(k, "spec"), obj(
+																		embed() to objForKV(o["spec"]["jobTemplate"]["spec"]["template"], { k, v_ -> onlyIf(ne(k, "spec"), obj(
 																				key(k) to v_,
 																			)) }),
 																		"spec" to all(scheduled, obj(
-																			spec to o["spec"]["template"]["spec"],
+																			spec to o["spec"]["jobTemplate"]["spec"]["template"]["spec"],
 																		)),
 																	),
 																),
 															),
 														),
-														If(and(and(and(and(o["spec"].isSet(), o["spec"]["jobTemplate"].isSet()), o["spec"]["jobTemplate"]["spec"].isSet()), o["spec"]["jobTemplate"]["spec"]["template"].isSet()), o["spec"]["jobTemplate"]["spec"]["template"]["spec"].isSet())) to obj(
-															embed() to obj(
-																embed() to objForKV(o, { k, v_ -> onlyIf(ne(k, "spec"), obj(
-																		key(k) to v_,
-																	)) }),
-																"spec" to obj(
-																	embed() to objForKV(o["spec"], { k, v_ -> onlyIf(ne(k, "jobTemplate"), obj(
-																			key(k) to v_,
-																		)) }),
-																	"jobTemplate" to obj(
-																		embed() to objForKV(o["spec"]["jobTemplate"], { k, v_ -> onlyIf(ne(k, "spec"), obj(
-																				key(k) to v_,
-																			)) }),
-																		"spec" to obj(
-																			embed() to objForKV(o["spec"]["jobTemplate"]["spec"], { k, v_ -> onlyIf(ne(k, "template"), obj(
-																					key(k) to v_,
-																				)) }),
-																			"template" to obj(
-																				embed() to objForKV(o["spec"]["jobTemplate"]["spec"]["template"], { k, v_ -> onlyIf(ne(k, "spec"), obj(
-																						key(k) to v_,
-																					)) }),
-																				"spec" to all(scheduled, obj(
-																					spec to o["spec"]["jobTemplate"]["spec"]["template"]["spec"],
-																				)),
-																			),
-																		),
-																	),
-																),
-															),
-														),
-														If(and(or(or(not(o["spec"].isSet()), not(o["spec"]["template"].isSet())), not(o["spec"]["template"]["spec"].isSet())), or(or(or(or(not(o["spec"].isSet()), not(o["spec"]["jobTemplate"].isSet())), not(o["spec"]["jobTemplate"]["spec"].isSet())), not(o["spec"]["jobTemplate"]["spec"]["template"].isSet())), not(o["spec"]["jobTemplate"]["spec"]["template"]["spec"].isSet())))) to obj(
-															embed() to o,
-														),
-													) }),
-											),
-										),
+													),
+												),
+												If(and(or(or(not(o["spec"].isSet()), not(o["spec"]["template"].isSet())), not(o["spec"]["template"]["spec"].isSet())), or(or(or(or(not(o["spec"].isSet()), not(o["spec"]["jobTemplate"].isSet())), not(o["spec"]["jobTemplate"]["spec"].isSet())), not(o["spec"]["jobTemplate"]["spec"]["template"].isSet())), not(o["spec"]["jobTemplate"]["spec"]["template"]["spec"].isSet())))) to obj(
+													embed() to o,
+												),
+											) }),
 									),
 								),
-								"traits" to list.concat(arr(
-									arr(
-										onlyIf(c["traits"].isSet(), listFor(c["traits"], { t_ -> onlyIf(and(ne(t_["type"], "affinity"), ne(t_["type"], "scheduling")), t_) })),
-									),
-									arr(
-										obj(
-											"type" to "affinity",
-											"properties" to given,
-										),
-									),
-								)),
 							),
+							"traits" to list.concat(arr(
+								arr(
+									onlyIf(c["traits"].isSet(), listFor(c["traits"], { t_ -> onlyIf(and(ne(t_["type"], "affinity"), ne(t_["type"], "scheduling")), t_) })),
+								),
+								arr(
+									obj(
+										"type" to "affinity",
+										"properties" to given,
+									),
+								),
+							)),
 						),
-					) }),
-			),
+					),
+				) }),
 		),
 		Doc("patch") to patchStrategy("jsonMergePatch"),
 		Doc("patchOutputs") to patchStrategy("jsonMergePatch"),

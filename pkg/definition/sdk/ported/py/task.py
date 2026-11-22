@@ -194,56 +194,50 @@ print(define_component(
 									"readinessProbe": p.readinessProbe,
 								},
 								If(p.volumes.is_set()): {
-									"volumeMounts": [
-										list_for(p.volumes, lambda v: {
-												"mountPath": v.mountPath,
-												"name": v.name,
-											}),
-									],
+									"volumeMounts": list_for(p.volumes, lambda v: {
+											"mountPath": v.mountPath,
+											"name": v.name,
+										}),
 								},
 							},
 						],
 						If(p.volumes.is_set()): {
-							"volumes": [
-								list_for(p.volumes, lambda v: {
-										"name": v.name,
-										If(eq(v.type, "pvc")): {
-											"persistentVolumeClaim": {
-												"claimName": v.claimName,
+							"volumes": list_for(p.volumes, lambda v: {
+									"name": v.name,
+									If(eq(v.type, "pvc")): {
+										"persistentVolumeClaim": {
+											"claimName": v.claimName,
+										},
+									},
+									If(eq(v.type, "configMap")): {
+										"configMap": {
+											"defaultMode": v.defaultMode,
+											"name": v.cmName,
+											If(v.items.is_set()): {
+												"items": v.items,
 											},
 										},
-										If(eq(v.type, "configMap")): {
-											"configMap": {
-												"defaultMode": v.defaultMode,
-												"name": v.cmName,
-												If(v.items.is_set()): {
-													"items": v.items,
-												},
+									},
+									If(eq(v.type, "secret")): {
+										"secret": {
+											"defaultMode": v.defaultMode,
+											"secretName": v.secretName,
+											If(v.items.is_set()): {
+												"items": v.items,
 											},
 										},
-										If(eq(v.type, "secret")): {
-											"secret": {
-												"defaultMode": v.defaultMode,
-												"secretName": v.secretName,
-												If(v.items.is_set()): {
-													"items": v.items,
-												},
-											},
+									},
+									If(eq(v.type, "emptyDir")): {
+										"emptyDir": {
+											"medium": v.medium,
 										},
-										If(eq(v.type, "emptyDir")): {
-											"emptyDir": {
-												"medium": v.medium,
-											},
-										},
-									}),
-							],
+									},
+								}),
 						},
 						If(p.imagePullSecrets.is_set()): {
-							"imagePullSecrets": [
-								list_for(p.imagePullSecrets, lambda v: {
-										"name": v,
-									}),
-							],
+							"imagePullSecrets": list_for(p.imagePullSecrets, lambda v: {
+									"name": v,
+								}),
 						},
 					},
 				},

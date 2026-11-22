@@ -148,12 +148,10 @@ print(define_trait(
 									},
 								},
 								If(p.persistentVolumeDirs.is_set()): {
-									"persistentVolumeDirs": [
-										list_for(p.persistentVolumeDirs, lambda v: {
-												"path": v.path,
-												"capacity": v.capacity,
-											}),
-									],
+									"persistentVolumeDirs": list_for(p.persistentVolumeDirs, lambda v: {
+											"path": v.path,
+											"capacity": v.capacity,
+										}),
 								},
 								"command": {
 									"run": p.command.run,
@@ -169,12 +167,10 @@ print(define_trait(
 									"ignoreFilePattern": p.sync.ignoreFilePattern,
 								},
 								If(p.env.is_set()): {
-									"env": [
-										list_for(p.env, lambda v: {
-												"name": v.name,
-												"value": v.value,
-											}),
-									],
+									"env": list_for(p.env, lambda v: {
+											"name": v.name,
+											"value": v.value,
+										}),
 								},
 								"portForward": one_of([
 									fmt("{}:{}", servicePort, servicePort),

@@ -129,12 +129,10 @@ pub fn sidecar() -> String {
 			kind => "sidecar",
 			container => obj! {
 				If(p("volumes").is_set()) => obj! {
-					"volumeMounts" => arr![
-						list_for(p("volumes"), |v| obj! {
-								"mountPath" => v.get("path"),
-								"name" => v.get("name"),
-							}),
-					],
+					"volumeMounts" => list_for(p("volumes"), |v| obj! {
+							"mountPath" => v.get("path"),
+							"name" => v.get("name"),
+						}),
 				},
 				If(p("livenessProbe").is_set()) => obj! {
 					"livenessProbe" => p("livenessProbe"),

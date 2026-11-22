@@ -115,16 +115,12 @@ fun velaCli(): String = defineWorkflowStep(
 					),
 				) }),
 		),
-		"deDupVolumesArray" to arr(
-			listFor(arr(
-				listForKV(volumesList, { i, vi -> obj(
-						embed() to objForKV(volumesList, { j, vj -> onlyIf(and(lt(j, i), eq(vi["name"], vj["name"])), obj(
-								ignore to true,
-							)) }),
-						embed() to vi,
-					) }),
-			), { val_ -> onlyIf(not(val_["_ignore"].isSet()), val_) }),
-		),
+		"deDupVolumesArray" to listFor(listForKV(volumesList, { i, vi -> obj(
+				embed() to objForKV(volumesList, { j, vj -> onlyIf(and(lt(j, i), eq(vi["name"], vj["name"])), obj(
+						ignore to true,
+					)) }),
+				embed() to vi,
+			) }), { val_ -> onlyIf(not(val_["_ignore"].isSet()), val_) }),
 		// The Job runs as this account in the Application's namespace. Without it the Job creates no
 		// pod and never finishes, so the step fails at once instead. Any other read error (a requester
 		// who may not get service accounts) leaves the check to the Job itself.

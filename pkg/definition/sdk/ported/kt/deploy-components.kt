@@ -34,12 +34,8 @@ fun deployComponents(): String = defineWorkflowStep(
 	run = obj(
 		"components" to OamLoadComponets,
 		// Iterating (not an indexed lookup) avoids evaluating before "components" resolves.
-		loadedNames to arr(
-			listForKV(components["\$returns"]["value"], { name, _ -> name }),
-		),
-		missingComponents to arr(
-			listFor(p("components"), { entry -> onlyIf(not(list.contains(loadedNames, entry["name"])), entry["name"]) }),
-		),
+		loadedNames to listForKV(components["\$returns"]["value"], { name, _ -> name }),
+		missingComponents to listFor(p("components"), { entry -> onlyIf(not(list.contains(loadedNames, entry["name"])), entry["name"]) }),
 		If(gt(len(missingComponents), 0)) to obj(
 			"validateComponents" to call(BuiltinFail, BuiltinFailParams(
 				message = As<String>(fmt("component(s) not found in application: {}", strings.join(missingComponents, ", "))),

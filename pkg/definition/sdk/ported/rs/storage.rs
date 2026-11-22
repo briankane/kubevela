@@ -187,15 +187,13 @@ pub fn storage() -> String {
 							]))),
 				],
 			]),
-			Let("devices") => arr![
-				list_for(pvcs.clone(), |v_| only_if(eq(v_.get("volumeMode"), "Block"), obj! {
-						"name" => add("pvc-", v_.get("name")),
-						"devicePath" => v_.get("mountPath"),
-						If(v_.get("subPath").is_set()) => obj! {
-							"subPath" => v_.get("subPath"),
-						},
-					})),
-			],
+			Let("devices") => list_for(pvcs.clone(), |v_| only_if(eq(v_.get("volumeMode"), "Block"), obj! {
+					"name" => add("pvc-", v_.get("name")),
+					"devicePath" => v_.get("mountPath"),
+					If(v_.get("subPath").is_set()) => obj! {
+						"subPath" => v_.get("subPath"),
+					},
+				})),
 		},
 		description: "Add storages on K8s pod for your workload which follows the pod spec in path 'spec.template'.".into(),
 		params: decl(obj! {
@@ -284,25 +282,19 @@ pub fn storage() -> String {
 				"template" => obj! {
 					"spec" => obj! {
 						Doc("volumes") => patch_key("name"),
-						"volumes" => arr![
-							list_for_kv(vols.clone(), |i, v_| only_if(not(list::contains(arr![
-									list_for(list::slice(vols.clone(), 0, i.clone()), |w| w.get("name")),
-								], v_.get("name"))), v_.clone())),
-						],
+						"volumes" => list_for_kv(vols.clone(), |i, v_| only_if(not(list::contains(list_for(list::slice(vols.clone(), 0, i.clone()), |w| w.get("name")), v_.get("name"))), v_.clone())),
 						"containers" => arr![
 							obj! {
 								Doc("env") => markers!(patch_key("name"), patch_strategy("retainKeys")),
-								"env" => arr![
-									list_for(envKeys.clone(), |e| obj! {
-											"name" => at(e.clone(), 0),
-											"valueFrom" => obj! {
-												key(at(e.clone(), 1)) => obj! {
-													"name" => at(e.clone(), 2),
-													"key" => at(e.clone(), 3),
-												},
+								"env" => list_for(envKeys.clone(), |e| obj! {
+										"name" => at(e.clone(), 0),
+										"valueFrom" => obj! {
+											key(at(e.clone(), 1)) => obj! {
+												"name" => at(e.clone(), 2),
+												"key" => at(e.clone(), 3),
 											},
-										}),
-								],
+										},
+									}),
 								Doc("volumeDevices") => patch_key("name"),
 								"volumeDevices" => devices.clone(),
 								Doc("volumeMounts") => patch_key("name"),

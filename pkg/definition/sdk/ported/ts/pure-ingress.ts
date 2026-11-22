@@ -78,18 +78,16 @@ console.log(defineTrait({
 						{
 							host: p.domain,
 							http: {
-								paths: [
-									listForKV(p.http, (k, v) => ({
-											path: k,
-											[If(not(legacy))]: {
-												pathType: "ImplementationSpecific",
-											},
-											backend: all(backend, {
-												[service]: ctx.name,
-												[port]: v,
-											}),
-										})),
-								],
+								paths: listForKV(p.http, (k, v) => ({
+										path: k,
+										[If(not(legacy))]: {
+											pathType: "ImplementationSpecific",
+										},
+										backend: all(backend, {
+											[service]: ctx.name,
+											[port]: v,
+										}),
+									})),
 							},
 						},
 					],

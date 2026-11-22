@@ -45,23 +45,21 @@ fun serviceAccount(): String = defineTrait(
 			"metadata" to obj(
 				"name" to name,
 			),
-			"rules" to arr(
-				listFor(privileges_, { p_ -> obj(
-						"verbs" to p_["verbs"],
-						If(p_["apiGroups"].isSet()) to obj(
-							"apiGroups" to p_["apiGroups"],
-						),
-						If(p_["resources"].isSet()) to obj(
-							"resources" to p_["resources"],
-						),
-						If(p_["resourceNames"].isSet()) to obj(
-							"resourceNames" to p_["resourceNames"],
-						),
-						If(p_["nonResourceURLs"].isSet()) to obj(
-							"nonResourceURLs" to p_["nonResourceURLs"],
-						),
-					) }),
-			),
+			"rules" to listFor(privileges_, { p_ -> obj(
+					"verbs" to p_["verbs"],
+					If(p_["apiGroups"].isSet()) to obj(
+						"apiGroups" to p_["apiGroups"],
+					),
+					If(p_["resources"].isSet()) to obj(
+						"resources" to p_["resources"],
+					),
+					If(p_["resourceNames"].isSet()) to obj(
+						"resourceNames" to p_["resourceNames"],
+					),
+					If(p_["nonResourceURLs"].isSet()) to obj(
+						"nonResourceURLs" to p_["nonResourceURLs"],
+					),
+				) }),
 		),
 		// A RoleBinding or ClusterRoleBinding of the role of the same name to the ServiceAccount.
 		binding to obj(
@@ -94,12 +92,8 @@ fun serviceAccount(): String = defineTrait(
 		Let("account") to p("name"),
 		Let("clusterName") to fmt("{}:{}", ctx["namespace"], account_),
 		Let("granted") to oneOf(arr()).default(p("privileges")),
-		Let("cluster") to arr(
-			listFor(granted, { p_ -> onlyIf(eq(p_["scope"], "cluster"), p_) }),
-		),
-		Let("namespaced") to arr(
-			listFor(granted, { p_ -> onlyIf(eq(p_["scope"], "namespace"), p_) }),
-		),
+		Let("cluster") to listFor(granted, { p_ -> onlyIf(eq(p_["scope"], "cluster"), p_) }),
+		Let("namespaced") to listFor(granted, { p_ -> onlyIf(eq(p_["scope"], "namespace"), p_) }),
 	),
 	description = "Specify serviceAccount for your workload which follows the pod spec in path 'spec.template'.",
 	podDisruptive = false,

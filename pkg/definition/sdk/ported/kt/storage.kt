@@ -189,15 +189,13 @@ fun storage(): String = defineTrait(
 						) })) }),
 			),
 		)),
-		Let("devices") to arr(
-			listFor(pvcs, { v__ -> onlyIf(eq(v__["volumeMode"], "Block"), obj(
-					"name" to add("pvc-", v__["name"]),
-					"devicePath" to v__["mountPath"],
-					If(v__["subPath"].isSet()) to obj(
-						"subPath" to v__["subPath"],
-					),
-				)) }),
-		),
+		Let("devices") to listFor(pvcs, { v__ -> onlyIf(eq(v__["volumeMode"], "Block"), obj(
+				"name" to add("pvc-", v__["name"]),
+				"devicePath" to v__["mountPath"],
+				If(v__["subPath"].isSet()) to obj(
+					"subPath" to v__["subPath"],
+				),
+			)) }),
 	),
 	description = "Add storages on K8s pod for your workload which follows the pod spec in path 'spec.template'.",
 	params = decl(obj(
@@ -286,25 +284,19 @@ fun storage(): String = defineTrait(
 			"template" to obj(
 				"spec" to obj(
 					Doc("volumes") to patchKey("name"),
-					"volumes" to arr(
-						listForKV(vols, { i, v__ -> onlyIf(not(list.contains(arr(
-								listFor(list.slice(vols, 0, i), { w -> w["name"] }),
-							), v__["name"])), v__) }),
-					),
+					"volumes" to listForKV(vols, { i, v__ -> onlyIf(not(list.contains(listFor(list.slice(vols, 0, i), { w -> w["name"] }), v__["name"])), v__) }),
 					"containers" to arr(
 						obj(
 							Doc("env") to markers(patchKey("name"), patchStrategy("retainKeys")),
-							"env" to arr(
-								listFor(envKeys, { e -> obj(
-										"name" to at(e, 0),
-										"valueFrom" to obj(
-											key(at(e, 1)) to obj(
-												"name" to at(e, 2),
-												"key" to at(e, 3),
-											),
+							"env" to listFor(envKeys, { e -> obj(
+									"name" to at(e, 0),
+									"valueFrom" to obj(
+										key(at(e, 1)) to obj(
+											"name" to at(e, 2),
+											"key" to at(e, 3),
 										),
-									) }),
-							),
+									),
+								) }),
 							Doc("volumeDevices") to patchKey("name"),
 							"volumeDevices" to devices,
 							Doc("volumeMounts") to patchKey("name"),

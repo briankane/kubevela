@@ -58,22 +58,20 @@ print(define_trait(
 		"spec": {
 			"template": {
 				"spec": {
-					"topologySpreadConstraints": [
-						list_for(p.constraints, lambda v: {
-								"maxSkew": v.maxSkew,
-								"topologyKey": v.topologyKey,
-								"whenUnsatisfiable": v.whenUnsatisfiable,
-								"labelSelector": v.labelSelector,
-								embed(): obj_for([
-									"nodeAffinityPolicy",
-									"nodeTaintsPolicy",
-									"minDomains",
-									"matchLabelKeys",
-								], lambda k: only_if(at(v, k).is_set(), {
-										key(k): at(v, k),
-									})),
-							}),
-					],
+					"topologySpreadConstraints": list_for(p.constraints, lambda v: {
+							"maxSkew": v.maxSkew,
+							"topologyKey": v.topologyKey,
+							"whenUnsatisfiable": v.whenUnsatisfiable,
+							"labelSelector": v.labelSelector,
+							embed(): obj_for([
+								"nodeAffinityPolicy",
+								"nodeTaintsPolicy",
+								"minDomains",
+								"matchLabelKeys",
+							], lambda k: only_if(at(v, k).is_set(), {
+									key(k): at(v, k),
+								})),
+						}),
 				},
 			},
 		},

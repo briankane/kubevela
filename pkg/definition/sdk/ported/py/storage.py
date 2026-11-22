@@ -195,15 +195,13 @@ print(define_trait(
 						]))),
 			],
 		]),
-		Let("devices"): [
-			list_for(pvcs, lambda v_: only_if(eq(v_.volumeMode, "Block"), {
-					"name": add("pvc-", v_.name),
-					"devicePath": v_.mountPath,
-					If(v_.subPath.is_set()): {
-						"subPath": v_.subPath,
-					},
-				})),
-		],
+		Let("devices"): list_for(pvcs, lambda v_: only_if(eq(v_.volumeMode, "Block"), {
+				"name": add("pvc-", v_.name),
+				"devicePath": v_.mountPath,
+				If(v_.subPath.is_set()): {
+					"subPath": v_.subPath,
+				},
+			})),
 	},
 	description="Add storages on K8s pod for your workload which follows the pod spec in path 'spec.template'.",
 	params=decl({
@@ -292,25 +290,19 @@ print(define_trait(
 			"template": {
 				"spec": {
 					Doc("volumes"): patch_key("name"),
-					"volumes": [
-						list_for_kv(vols, lambda i, v_: only_if(not_(list_.contains([
-								list_for(list_.slice(vols, 0, i), lambda w: w.name),
-							], v_.name)), v_)),
-					],
+					"volumes": list_for_kv(vols, lambda i, v_: only_if(not_(list_.contains(list_for(list_.slice(vols, 0, i), lambda w: w.name), v_.name)), v_)),
 					"containers": [
 						{
 							Doc("env"): markers(patch_key("name"), patch_strategy("retainKeys")),
-							"env": [
-								list_for(envKeys, lambda e: {
-										"name": at(e, 0),
-										"valueFrom": {
-											key(at(e, 1)): {
-												"name": at(e, 2),
-												"key": at(e, 3),
-											},
+							"env": list_for(envKeys, lambda e: {
+									"name": at(e, 0),
+									"valueFrom": {
+										key(at(e, 1)): {
+											"name": at(e, 2),
+											"key": at(e, 3),
 										},
-									}),
-							],
+									},
+								}),
 							Doc("volumeDevices"): patch_key("name"),
 							"volumeDevices": devices,
 							Doc("volumeMounts"): patch_key("name"),

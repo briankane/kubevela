@@ -49,36 +49,28 @@ console.log(defineWorkflowStep({
 				eps_port_name_filtered: collect.$returns.list,
 			},
 			[If(p.portName.isSet())]: {
-				eps_port_name_filtered: [
-					listFor(collect.$returns.list, (ep) => onlyIf(eq(p.portName, ep.endpoint.portName), ep)),
-				],
+				eps_port_name_filtered: listFor(collect.$returns.list, (ep) => onlyIf(eq(p.portName, ep.endpoint.portName), ep)),
 			},
 			eps_port_filtered: oneOf(listType(anyType)).default([]),
 			[If(not(p.port.isSet()))]: {
 				eps_port_filtered: eps_port_name_filtered,
 			},
 			[If(p.port.isSet())]: {
-				eps_port_filtered: [
-					listFor(eps_port_name_filtered, (ep) => onlyIf(eq(p.port, ep.endpoint.port), ep)),
-				],
+				eps_port_filtered: listFor(eps_port_name_filtered, (ep) => onlyIf(eq(p.port, ep.endpoint.port), ep)),
 			},
 			eps: eps_port_filtered,
 			endpoints: oneOf(listType(anyType)).default([]),
 			[If(p.outer.isSet())]: {
-				tmps: [
-					listFor(eps, (ep) => ({
-							[embed()]: ep,
-							[If(not(ep.endpoint.inner.isSet()))]: {
-								outer: true,
-							},
-							[If(ep.endpoint.inner.isSet())]: {
-								outer: not(ep.endpoint.inner),
-							},
-						})),
-				],
-				endpoints: [
-					listFor(tmps, (ep) => onlyIf(or(not(p.outer), ep.outer), ep)),
-				],
+				tmps: listFor(eps, (ep) => ({
+						[embed()]: ep,
+						[If(not(ep.endpoint.inner.isSet()))]: {
+							outer: true,
+						},
+						[If(ep.endpoint.inner.isSet())]: {
+							outer: not(ep.endpoint.inner),
+						},
+					})),
+				endpoints: listFor(tmps, (ep) => onlyIf(or(not(p.outer), ep.outer), ep)),
 			},
 			[If(not(p.outer.isSet()))]: {
 				endpoints: eps_port_filtered,

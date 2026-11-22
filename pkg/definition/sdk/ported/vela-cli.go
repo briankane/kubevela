@@ -145,22 +145,18 @@ func VelaCli() ([]byte, error) {
 					}
 				}),
 			}},
-			{"deDupVolumesArray", sdk.Arr{
-				sdk.ListFor(sdk.Arr{
-					sdk.ListForKV(volumesList, func(i, vi sdk.Dyn) any {
-						return sdk.Obj{
-							{sdk.Embed(), sdk.ObjForKV(volumesList, func(j, vj sdk.Dyn) any {
-								return sdk.OnlyIf(sdk.And(sdk.Lt(j, i), sdk.Eq(vi.Get("name"), vj.Get("name"))), sdk.Obj{
-									{ignore, true},
-								})
-							})},
-							{sdk.Embed(), vi},
-						}
-					}),
-				}, func(val sdk.Dyn) any {
-					return sdk.OnlyIf(sdk.Not(val.Get("_ignore").IsSet()), val)
-				}),
-			}},
+			{"deDupVolumesArray", sdk.ListFor(sdk.ListForKV(volumesList, func(i, vi sdk.Dyn) any {
+				return sdk.Obj{
+					{sdk.Embed(), sdk.ObjForKV(volumesList, func(j, vj sdk.Dyn) any {
+						return sdk.OnlyIf(sdk.And(sdk.Lt(j, i), sdk.Eq(vi.Get("name"), vj.Get("name"))), sdk.Obj{
+							{ignore, true},
+						})
+					})},
+					{sdk.Embed(), vi},
+				}
+			}), func(val sdk.Dyn) any {
+				return sdk.OnlyIf(sdk.Not(val.Get("_ignore").IsSet()), val)
+			})},
 			// The Job runs as this account in the Application's namespace. Without it the Job creates no
 			// pod and never finishes, so the step fails at once instead. Any other read error (a requester
 			// who may not get service accounts) leaves the check to the Job itself.

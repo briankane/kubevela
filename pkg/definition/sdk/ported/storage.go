@@ -240,17 +240,15 @@ func Storage() ([]byte, error) {
 					}),
 				},
 			})},
-			{sdk.Let("devices"), sdk.Arr{
-				sdk.ListFor(pvcs, func(v_ sdk.Dyn) any {
-					return sdk.OnlyIf(sdk.Eq(v_.Get("volumeMode"), "Block"), sdk.Obj{
-						{"name", sdk.Add("pvc-", v_.Get("name"))},
-						{"devicePath", v_.Get("mountPath")},
-						{sdk.If(v_.Get("subPath").IsSet()), sdk.Obj{
-							{"subPath", v_.Get("subPath")},
-						}},
-					})
-				}),
-			}},
+			{sdk.Let("devices"), sdk.ListFor(pvcs, func(v_ sdk.Dyn) any {
+				return sdk.OnlyIf(sdk.Eq(v_.Get("volumeMode"), "Block"), sdk.Obj{
+					{"name", sdk.Add("pvc-", v_.Get("name"))},
+					{"devicePath", v_.Get("mountPath")},
+					{sdk.If(v_.Get("subPath").IsSet()), sdk.Obj{
+						{"subPath", v_.Get("subPath")},
+					}},
+				})
+			})},
 		},
 		Description: "Add storages on K8s pod for your workload which follows the pod spec in path 'spec.template'.",
 		Params: sdk.Decl(sdk.Obj{
@@ -339,31 +337,25 @@ func Storage() ([]byte, error) {
 				{"template", sdk.Obj{
 					{"spec", sdk.Obj{
 						{sdk.Doc("volumes"), sdk.PatchKey("name")},
-						{"volumes", sdk.Arr{
-							sdk.ListForKV(vols, func(i, v_ sdk.Dyn) any {
-								return sdk.OnlyIf(sdk.Not(sdk.Lists.Contains(sdk.Arr{
-									sdk.ListFor(sdk.Lists.Slice(vols, 0, i), func(w sdk.Dyn) any {
-										return w.Get("name")
-									}),
-								}, v_.Get("name"))), v_)
-							}),
-						}},
+						{"volumes", sdk.ListForKV(vols, func(i, v_ sdk.Dyn) any {
+							return sdk.OnlyIf(sdk.Not(sdk.Lists.Contains(sdk.ListFor(sdk.Lists.Slice(vols, 0, i), func(w sdk.Dyn) any {
+								return w.Get("name")
+							}), v_.Get("name"))), v_)
+						})},
 						{"containers", sdk.Arr{
 							sdk.Obj{
 								{sdk.Doc("env"), sdk.Markers(sdk.PatchKey("name"), sdk.PatchStrategy("retainKeys"))},
-								{"env", sdk.Arr{
-									sdk.ListFor(envKeys, func(e sdk.Dyn) any {
-										return sdk.Obj{
-											{"name", sdk.At(e, 0)},
-											{"valueFrom", sdk.Obj{
-												{sdk.Key(sdk.At(e, 1)), sdk.Obj{
-													{"name", sdk.At(e, 2)},
-													{"key", sdk.At(e, 3)},
-												}},
+								{"env", sdk.ListFor(envKeys, func(e sdk.Dyn) any {
+									return sdk.Obj{
+										{"name", sdk.At(e, 0)},
+										{"valueFrom", sdk.Obj{
+											{sdk.Key(sdk.At(e, 1)), sdk.Obj{
+												{"name", sdk.At(e, 2)},
+												{"key", sdk.At(e, 3)},
 											}},
-										}
-									}),
-								}},
+										}},
+									}
+								})},
 								{sdk.Doc("volumeDevices"), sdk.PatchKey("name")},
 								{"volumeDevices", devices},
 								{sdk.Doc("volumeMounts"), sdk.PatchKey("name")},

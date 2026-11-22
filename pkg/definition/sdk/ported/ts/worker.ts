@@ -132,16 +132,12 @@ console.log(defineComponent({
 					},
 				}))),
 		],
-		[Let("deDupVolumesArray")]: [
-			listFor([
-				listForKV(volumesList, (i, vi) => ({
-						[embed()]: objForKV(volumesList, (j, vj) => onlyIf(and(lt(j, i), eq(vi.name, vj.name)), {
-								[ignore]: true,
-							})),
-						[embed()]: vi,
+		[Let("deDupVolumesArray")]: listFor(listForKV(volumesList, (i, vi) => ({
+				[embed()]: objForKV(volumesList, (j, vj) => onlyIf(and(lt(j, i), eq(vi.name, vj.name)), {
+						[ignore]: true,
 					})),
-			], (val) => onlyIf(not(val._ignore.isSet()), val)),
-		],
+				[embed()]: vi,
+			})), (val) => onlyIf(not(val._ignore.isSet()), val)),
 	},
 	description: "Describes long-running, scalable, containerized services that running at backend. They do NOT have network endpoint to receive external network traffic.",
 	labels: {
@@ -315,12 +311,10 @@ console.log(defineComponent({
 									},
 								},
 								[If(and(p.volumes.isSet(), not(p.volumeMounts.isSet())))]: {
-									volumeMounts: [
-										listFor(p.volumes, (v) => ({
-												mountPath: v.mountPath,
-												name: v.name,
-											})),
-									],
+									volumeMounts: listFor(p.volumes, (v) => ({
+											mountPath: v.mountPath,
+											name: v.name,
+										})),
 								},
 								[If(p.volumeMounts.isSet())]: {
 									volumeMounts: mountsArray,
@@ -334,46 +328,42 @@ console.log(defineComponent({
 							},
 						],
 						[If(p.imagePullSecrets.isSet())]: {
-							imagePullSecrets: [
-								listFor(p.imagePullSecrets, (v) => ({
-										name: v,
-									})),
-							],
+							imagePullSecrets: listFor(p.imagePullSecrets, (v) => ({
+									name: v,
+								})),
 						},
 						[If(and(p.volumes.isSet(), not(p.volumeMounts.isSet())))]: {
-							volumes: [
-								listFor(p.volumes, (v) => ({
-										name: v.name,
-										[If(eq(v.type, "pvc"))]: {
-											persistentVolumeClaim: {
-												claimName: v.claimName,
+							volumes: listFor(p.volumes, (v) => ({
+									name: v.name,
+									[If(eq(v.type, "pvc"))]: {
+										persistentVolumeClaim: {
+											claimName: v.claimName,
+										},
+									},
+									[If(eq(v.type, "configMap"))]: {
+										configMap: {
+											defaultMode: v.defaultMode,
+											name: v.cmName,
+											[If(v.items.isSet())]: {
+												items: v.items,
 											},
 										},
-										[If(eq(v.type, "configMap"))]: {
-											configMap: {
-												defaultMode: v.defaultMode,
-												name: v.cmName,
-												[If(v.items.isSet())]: {
-													items: v.items,
-												},
+									},
+									[If(eq(v.type, "secret"))]: {
+										secret: {
+											defaultMode: v.defaultMode,
+											secretName: v.secretName,
+											[If(v.items.isSet())]: {
+												items: v.items,
 											},
 										},
-										[If(eq(v.type, "secret"))]: {
-											secret: {
-												defaultMode: v.defaultMode,
-												secretName: v.secretName,
-												[If(v.items.isSet())]: {
-													items: v.items,
-												},
-											},
+									},
+									[If(eq(v.type, "emptyDir"))]: {
+										emptyDir: {
+											medium: v.medium,
 										},
-										[If(eq(v.type, "emptyDir"))]: {
-											emptyDir: {
-												medium: v.medium,
-											},
-										},
-									})),
-							],
+									},
+								})),
 						},
 						[If(p.volumeMounts.isSet())]: {
 							volumes: deDupVolumesArray,

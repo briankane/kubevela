@@ -210,13 +210,7 @@ pub fn helmchart() -> String {
 		// kind (and name, if given) carries the condition with the expected status.
 		status: obj! {
 			Let("criteria") => or_else(p("healthStatus"), arr![]),
-			Let("failed") => arr![
-				list_for(criteria.clone(), |c| let_in(or_else(c.get("resource").get("name"), ""), |name| let_in(or_else(c.get("condition").get("status"), "True"), |want| let_in(arr![
-								list_for_kv(ctx().get("outputs"), |_, r| only_if(and(eq(r.get("kind"), c.get("resource").get("kind")), or(eq(name.clone(), ""), eq(r.get("metadata").get("name"), name.clone()))), r.clone())),
-							], |matching| let_in(first_of!(only_if(gt(len(matching.clone()), 0), only_if(field!(at(matching.clone(), 0), "status", "conditions").is_set(), gt(len(arr![
-									list_for(field!(at(matching.clone(), 0), "status", "conditions"), |cond| only_if(and(eq(cond.get("type"), c.get("condition").get("type")), eq(cond.get("status"), want.clone())), cond.clone())),
-								]), 0))), false), |met| only_if(not(met.clone()), c.clone())))))),
-			],
+			Let("failed") => list_for(criteria.clone(), |c| let_in(or_else(c.get("resource").get("name"), ""), |name| let_in(or_else(c.get("condition").get("status"), "True"), |want| let_in(list_for_kv(ctx().get("outputs"), |_, r| only_if(and(eq(r.get("kind"), c.get("resource").get("kind")), or(eq(name.clone(), ""), eq(r.get("metadata").get("name"), name.clone()))), r.clone())), |matching| let_in(first_of!(only_if(gt(len(matching.clone()), 0), only_if(field!(at(matching.clone(), 0), "status", "conditions").is_set(), gt(len(list_for(field!(at(matching.clone(), 0), "status", "conditions"), |cond| only_if(and(eq(cond.get("type"), c.get("condition").get("type")), eq(cond.get("status"), want.clone())), cond.clone()))), 0))), false), |met| only_if(not(met.clone()), c.clone())))))),
 			"healthy" => eq(len(failed.clone()), 0),
 			"message" => first_of!(only_if(ctx().get("status").get("healthy"), "Deployed"), "Deploying"),
 		}.into(),

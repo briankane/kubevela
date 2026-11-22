@@ -90,38 +90,30 @@ console.log(defineSource({
 		}),
 		[status]: oneOf({}).default(app.$returns.status),
 		[services]: oneOf([]).default(status.services),
-		[placed]: [
-			listFor(services, (s) => ({
-					name: s.name,
-					cluster: field(all(clusterOf, {
-						[service]: s,
-					}), "out"),
-					healthy: s.healthy,
-					message: oneOf("").default(s.message),
-					namespace: oneOf("").default(s.namespace),
+		[placed]: listFor(services, (s) => ({
+				name: s.name,
+				cluster: field(all(clusterOf, {
+					[service]: s,
+				}), "out"),
+				healthy: s.healthy,
+				message: oneOf("").default(s.message),
+				namespace: oneOf("").default(s.namespace),
+			})),
+		[names]: listFor({
+			[embed()]: objFor(placed, (p_) => ({
+					[key(fmt`${p_.name}`)]: p_.name,
 				})),
-		],
-		[names]: [
-			listFor({
-				[embed()]: objFor(placed, (p_) => ({
-						[key(fmt`${p_.name}`)]: p_.name,
-					})),
-			}, (n) => n),
-		],
-		[clusters]: [
-			listFor({
-				[embed()]: objFor(placed, (p_) => ({
-						[key(fmt`${p_.cluster}`)]: p_.cluster,
-					})),
-			}, (c) => c),
-		],
+		}, (n) => n),
+		[clusters]: listFor({
+			[embed()]: objFor(placed, (p_) => ({
+					[key(fmt`${p_.cluster}`)]: p_.cluster,
+				})),
+		}, (c) => c),
 		output: {
 			name: p.name,
 			namespace: ns,
 			phase: oneOf("unknown").default(status.status),
-			healthy: and(gt(len(services), 0), eq(len([
-				listFor(services, (s) => onlyIf(not(s.healthy), s)),
-			]), 0)),
+			healthy: and(gt(len(services), 0), eq(len(listFor(services, (s) => onlyIf(not(s.healthy), s))), 0)),
 			[If(status.latestRevision.isSet())]: {
 				revision: status.latestRevision.name,
 			},
@@ -140,9 +132,7 @@ console.log(defineSource({
 			services: {
 				[embed()]: objFor(names, (n) => ({
 						[key(fmt`${n}`)]: {
-							healthy: eq(len([
-								listFor(placed, (p_) => onlyIf(eq(p_.name, n), onlyIf(not(p_.healthy), p_))),
-							]), 0),
+							healthy: eq(len(listFor(placed, (p_) => onlyIf(eq(p_.name, n), onlyIf(not(p_.healthy), p_)))), 0),
 							clusters: {
 								[embed()]: objFor(placed, (p_) => onlyIf(eq(p_.name, n), {
 										[key(fmt`${p_.cluster}`)]: {

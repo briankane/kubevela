@@ -36,27 +36,25 @@ print(define_component(
 		pod: all_of(component_schema, {
 			"params": podParams,
 			Let("vm"): p.volumeMounts,
-			Let("mounts"): [
-				list_for([
-					"pvc",
-					"configMap",
-					"secret",
-					"emptyDir",
-					"hostPath",
-				], lambda kind: only_if(vm.is_set(), only_if(at(vm, kind).is_set(), then_for(at(vm, kind), lambda v: {
-							"mountPath": v.mountPath,
-							If(v.subPath.is_set()): {
-								"subPath": v.subPath,
-							},
-							If(v.readOnly.is_set()): {
-								"readOnly": v.readOnly,
-							},
-							If(v.mountPropagation.is_set()): {
-								"mountPropagation": v.mountPropagation,
-							},
-							"name": v.name,
-						})))),
-			],
+			Let("mounts"): list_for([
+				"pvc",
+				"configMap",
+				"secret",
+				"emptyDir",
+				"hostPath",
+			], lambda kind: only_if(vm.is_set(), only_if(at(vm, kind).is_set(), then_for(at(vm, kind), lambda v: {
+						"mountPath": v.mountPath,
+						If(v.subPath.is_set()): {
+							"subPath": v.subPath,
+						},
+						If(v.readOnly.is_set()): {
+							"readOnly": v.readOnly,
+						},
+						If(v.mountPropagation.is_set()): {
+							"mountPropagation": v.mountPropagation,
+						},
+						"name": v.name,
+					})))),
 			Let("volumesList"): [
 				only_if(vm.is_set(), only_if(vm.pvc.is_set(), list_for(vm.pvc, lambda v: {
 						"name": v.name,
@@ -98,11 +96,7 @@ print(define_component(
 					}))),
 			],
 			# The first volume of each name wins.
-			Let("podVolumes"): [
-				list_for_kv(volumesList, lambda i, vi: only_if(eq(len_([
-						list_for_kv(volumesList, lambda j, vj: only_if(and_(lt(j, i), eq(vj.name, vi.name)), vj)),
-					]), 0), vi)),
-			],
+			Let("podVolumes"): list_for_kv(volumesList, lambda i, vi: only_if(eq(len_(list_for_kv(volumesList, lambda j, vj: only_if(and_(lt(j, i), eq(vj.name, vi.name)), vj))), 0), vi)),
 			Let("legacy"): and_(p.volumes.is_set(), not_(p.volumeMounts.is_set())),
 			pod_: {
 				"metadata": {
@@ -152,12 +146,10 @@ print(define_component(
 								},
 							},
 							If(legacy): {
-								"volumeMounts": [
-									list_for(p.volumes, lambda v: {
-											"mountPath": v.mountPath,
-											"name": v.name,
-										}),
-								],
+								"volumeMounts": list_for(p.volumes, lambda v: {
+										"mountPath": v.mountPath,
+										"name": v.name,
+									}),
 							},
 							If(p.volumeMounts.is_set()): {
 								"volumeMounts": mounts,
@@ -171,46 +163,42 @@ print(define_component(
 						},
 					],
 					If(p.imagePullSecrets.is_set()): {
-						"imagePullSecrets": [
-							list_for(p.imagePullSecrets, lambda v: {
-									"name": v,
-								}),
-						],
+						"imagePullSecrets": list_for(p.imagePullSecrets, lambda v: {
+								"name": v,
+							}),
 					},
 					If(legacy): {
-						"volumes": [
-							list_for(p.volumes, lambda v: {
-									"name": v.name,
-									If(eq(v.type, "pvc")): {
-										"persistentVolumeClaim": {
-											"claimName": v.claimName,
+						"volumes": list_for(p.volumes, lambda v: {
+								"name": v.name,
+								If(eq(v.type, "pvc")): {
+									"persistentVolumeClaim": {
+										"claimName": v.claimName,
+									},
+								},
+								If(eq(v.type, "configMap")): {
+									"configMap": {
+										"defaultMode": v.defaultMode,
+										"name": v.cmName,
+										If(v.items.is_set()): {
+											"items": v.items,
 										},
 									},
-									If(eq(v.type, "configMap")): {
-										"configMap": {
-											"defaultMode": v.defaultMode,
-											"name": v.cmName,
-											If(v.items.is_set()): {
-												"items": v.items,
-											},
+								},
+								If(eq(v.type, "secret")): {
+									"secret": {
+										"defaultMode": v.defaultMode,
+										"secretName": v.secretName,
+										If(v.items.is_set()): {
+											"items": v.items,
 										},
 									},
-									If(eq(v.type, "secret")): {
-										"secret": {
-											"defaultMode": v.defaultMode,
-											"secretName": v.secretName,
-											If(v.items.is_set()): {
-												"items": v.items,
-											},
-										},
+								},
+								If(eq(v.type, "emptyDir")): {
+									"emptyDir": {
+										"medium": v.medium,
 									},
-									If(eq(v.type, "emptyDir")): {
-										"emptyDir": {
-											"medium": v.medium,
-										},
-									},
-								}),
-						],
+								},
+							}),
 					},
 					If(p.volumeMounts.is_set()): {
 						"volumes": podVolumes,
@@ -411,12 +399,10 @@ print(define_component(
 			"spec": {
 				"restartPolicy": p.restart,
 				If(p.hostAliases.is_set()): {
-					"hostAliases": [
-						list_for(p.hostAliases, lambda v: {
-								"ip": v.ip,
-								"hostnames": v.hostnames,
-							}),
-					],
+					"hostAliases": list_for(p.hostAliases, lambda v: {
+							"ip": v.ip,
+							"hostnames": v.hostnames,
+						}),
 				},
 			},
 		},

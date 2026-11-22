@@ -142,12 +142,10 @@ pub fn nocalhost() -> String {
 										},
 									},
 									If(p("persistentVolumeDirs").is_set()) => obj! {
-										"persistentVolumeDirs" => arr![
-											list_for(p("persistentVolumeDirs"), |v| obj! {
-													"path" => v.get("path"),
-													"capacity" => v.get("capacity"),
-												}),
-										],
+										"persistentVolumeDirs" => list_for(p("persistentVolumeDirs"), |v| obj! {
+												"path" => v.get("path"),
+												"capacity" => v.get("capacity"),
+											}),
 									},
 									"command" => obj! {
 										"run" => p("command").get("run"),
@@ -163,12 +161,10 @@ pub fn nocalhost() -> String {
 										"ignoreFilePattern" => p("sync").get("ignoreFilePattern"),
 									},
 									If(p("env").is_set()) => obj! {
-										"env" => arr![
-											list_for(p("env"), |v| obj! {
-													"name" => v.get("name"),
-													"value" => v.get("value"),
-												}),
-										],
+										"env" => list_for(p("env"), |v| obj! {
+												"name" => v.get("name"),
+												"value" => v.get("value"),
+											}),
 									},
 									"portForward" => one_of!(arr![
 										fmt!("{}:{}", servicePort.clone(), servicePort.clone()),

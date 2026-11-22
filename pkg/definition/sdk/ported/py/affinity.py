@@ -82,29 +82,25 @@ print(define_trait(
 		podAffinity: {
 			rules: podAffinityRules,
 			If(rules.required.is_set()): {
-				"requiredDuringSchedulingIgnoredDuringExecution": [
-					list_for(rules.required, lambda k: {
-							embed(): obj_for([
-								"labelSelector",
-								"namespace",
-								"namespaces",
-							], lambda f: only_if(at(k, f).is_set(), {
-									key(f): at(k, f),
-								})),
-							"topologyKey": k.topologyKey,
-							If(k.namespaceSelector.is_set()): {
-								"namespaceSelector": k.namespaceSelector,
-							},
-						}),
-				],
+				"requiredDuringSchedulingIgnoredDuringExecution": list_for(rules.required, lambda k: {
+						embed(): obj_for([
+							"labelSelector",
+							"namespace",
+							"namespaces",
+						], lambda f: only_if(at(k, f).is_set(), {
+								key(f): at(k, f),
+							})),
+						"topologyKey": k.topologyKey,
+						If(k.namespaceSelector.is_set()): {
+							"namespaceSelector": k.namespaceSelector,
+						},
+					}),
 			},
 			If(rules.preferred.is_set()): {
-				"preferredDuringSchedulingIgnoredDuringExecution": [
-					list_for(rules.preferred, lambda k: {
-							"weight": k.weight,
-							"podAffinityTerm": k.podAffinityTerm,
-						}),
-				],
+				"preferredDuringSchedulingIgnoredDuringExecution": list_for(rules.preferred, lambda k: {
+						"weight": k.weight,
+						"podAffinityTerm": k.podAffinityTerm,
+					}),
 			},
 		},
 	},
@@ -149,49 +145,43 @@ print(define_trait(
 						"nodeAffinity": {
 							If(given.nodeAffinity.required.is_set()): {
 								"requiredDuringSchedulingIgnoredDuringExecution": {
-									"nodeSelectorTerms": [
-										list_for(given.nodeAffinity.required.nodeSelectorTerms, lambda k: {
-												embed(): obj_for([
-													"matchExpressions",
-													"matchFields",
-												], lambda f: only_if(at(k, f).is_set(), {
-														key(f): at(k, f),
-													})),
-											}),
-									],
+									"nodeSelectorTerms": list_for(given.nodeAffinity.required.nodeSelectorTerms, lambda k: {
+											embed(): obj_for([
+												"matchExpressions",
+												"matchFields",
+											], lambda f: only_if(at(k, f).is_set(), {
+													key(f): at(k, f),
+												})),
+										}),
 								},
 							},
 							If(given.nodeAffinity.preferred.is_set()): {
-								"preferredDuringSchedulingIgnoredDuringExecution": [
-									list_for(given.nodeAffinity.preferred, lambda k: {
-											"weight": k.weight,
-											"preference": k.preference,
-										}),
-								],
+								"preferredDuringSchedulingIgnoredDuringExecution": list_for(given.nodeAffinity.preferred, lambda k: {
+										"weight": k.weight,
+										"preference": k.preference,
+									}),
 							},
 						},
 					},
 				},
 			},
 			If(given.tolerations.is_set()): {
-				"tolerations": [
-					list_for(given.tolerations, lambda k: {
-							embed(): obj_for([
-								"key",
-								"effect",
-								"value",
-								"tolerationSeconds",
-							], lambda f: only_if(at(k, f).is_set(), {
-									key(f): at(k, f),
-								})),
-							If(k.operator.is_set()): {
-								"operator": fmt("{}", k.operator),
-							},
-							If(not_(k.operator.is_set())): {
-								"operator": "equal",
-							},
-						}),
-				],
+				"tolerations": list_for(given.tolerations, lambda k: {
+						embed(): obj_for([
+							"key",
+							"effect",
+							"value",
+							"tolerationSeconds",
+						], lambda f: only_if(at(k, f).is_set(), {
+								key(f): at(k, f),
+							})),
+						If(k.operator.is_set()): {
+							"operator": fmt("{}", k.operator),
+						},
+						If(not_(k.operator.is_set())): {
+							"operator": "equal",
+						},
+					}),
 			},
 		},
 		# PodSpec scheduling keys the trait may overlay; dropped from an embedded
@@ -219,103 +209,99 @@ print(define_trait(
 		#    pod template (module aux controllers).
 		Let("scheduleAppComponents"): {
 			"components": any_type,
-			"out": [
-				list_for(components, lambda c: {
-						If(field(all_of(skipScheduling, {
-							"name": c.name,
-							"type": c.type,
-						}), "skip")): {
-							embed(): c,
-						},
-						If(not_(field(all_of(skipScheduling, {
-							"name": c.name,
-							"type": c.type,
-						}), "skip"))): {
-							embed(): {
-								embed(): obj_for_kv(c, lambda k, v: only_if(and_(ne(k, "traits"), ne(k, "properties")), {
-										key(k): v,
-									})),
-								If(c.properties.is_set()): {
-									"properties": {
-										embed(): obj_for_kv(c.properties, lambda k, v: only_if(ne(k, "objects"), {
-												key(k): v,
-											})),
-										If(c.properties.objects.is_set()): {
-											"objects": [
-												list_for(c.properties.objects, lambda o: {
-														If(and_(and_(o.spec.is_set(), o.spec.template.is_set()), o.spec.template.spec.is_set())): {
-															embed(): {
-																embed(): obj_for_kv(o, lambda k, v: only_if(ne(k, "spec"), {
+			"out": list_for(components, lambda c: {
+					If(field(all_of(skipScheduling, {
+						"name": c.name,
+						"type": c.type,
+					}), "skip")): {
+						embed(): c,
+					},
+					If(not_(field(all_of(skipScheduling, {
+						"name": c.name,
+						"type": c.type,
+					}), "skip"))): {
+						embed(): {
+							embed(): obj_for_kv(c, lambda k, v: only_if(and_(ne(k, "traits"), ne(k, "properties")), {
+									key(k): v,
+								})),
+							If(c.properties.is_set()): {
+								"properties": {
+									embed(): obj_for_kv(c.properties, lambda k, v: only_if(ne(k, "objects"), {
+											key(k): v,
+										})),
+									If(c.properties.objects.is_set()): {
+										"objects": list_for(c.properties.objects, lambda o: {
+												If(and_(and_(o.spec.is_set(), o.spec.template.is_set()), o.spec.template.spec.is_set())): {
+													embed(): {
+														embed(): obj_for_kv(o, lambda k, v: only_if(ne(k, "spec"), {
+																key(k): v,
+															})),
+														"spec": {
+															embed(): obj_for_kv(o.spec, lambda k, v: only_if(ne(k, "template"), {
+																	key(k): v,
+																})),
+															"template": {
+																embed(): obj_for_kv(o.spec.template, lambda k, v: only_if(ne(k, "spec"), {
+																		key(k): v,
+																	})),
+																"spec": all_of(scheduled, {
+																	spec: o.spec.template.spec,
+																}),
+															},
+														},
+													},
+												},
+												If(and_(and_(and_(and_(o.spec.is_set(), o.spec.jobTemplate.is_set()), o.spec.jobTemplate.spec.is_set()), o.spec.jobTemplate.spec.template.is_set()), o.spec.jobTemplate.spec.template.spec.is_set())): {
+													embed(): {
+														embed(): obj_for_kv(o, lambda k, v: only_if(ne(k, "spec"), {
+																key(k): v,
+															})),
+														"spec": {
+															embed(): obj_for_kv(o.spec, lambda k, v: only_if(ne(k, "jobTemplate"), {
+																	key(k): v,
+																})),
+															"jobTemplate": {
+																embed(): obj_for_kv(o.spec.jobTemplate, lambda k, v: only_if(ne(k, "spec"), {
 																		key(k): v,
 																	})),
 																"spec": {
-																	embed(): obj_for_kv(o.spec, lambda k, v: only_if(ne(k, "template"), {
+																	embed(): obj_for_kv(o.spec.jobTemplate.spec, lambda k, v: only_if(ne(k, "template"), {
 																			key(k): v,
 																		})),
 																	"template": {
-																		embed(): obj_for_kv(o.spec.template, lambda k, v: only_if(ne(k, "spec"), {
+																		embed(): obj_for_kv(o.spec.jobTemplate.spec.template, lambda k, v: only_if(ne(k, "spec"), {
 																				key(k): v,
 																			})),
 																		"spec": all_of(scheduled, {
-																			spec: o.spec.template.spec,
+																			spec: o.spec.jobTemplate.spec.template.spec,
 																		}),
 																	},
 																},
 															},
 														},
-														If(and_(and_(and_(and_(o.spec.is_set(), o.spec.jobTemplate.is_set()), o.spec.jobTemplate.spec.is_set()), o.spec.jobTemplate.spec.template.is_set()), o.spec.jobTemplate.spec.template.spec.is_set())): {
-															embed(): {
-																embed(): obj_for_kv(o, lambda k, v: only_if(ne(k, "spec"), {
-																		key(k): v,
-																	})),
-																"spec": {
-																	embed(): obj_for_kv(o.spec, lambda k, v: only_if(ne(k, "jobTemplate"), {
-																			key(k): v,
-																		})),
-																	"jobTemplate": {
-																		embed(): obj_for_kv(o.spec.jobTemplate, lambda k, v: only_if(ne(k, "spec"), {
-																				key(k): v,
-																			})),
-																		"spec": {
-																			embed(): obj_for_kv(o.spec.jobTemplate.spec, lambda k, v: only_if(ne(k, "template"), {
-																					key(k): v,
-																				})),
-																			"template": {
-																				embed(): obj_for_kv(o.spec.jobTemplate.spec.template, lambda k, v: only_if(ne(k, "spec"), {
-																						key(k): v,
-																					})),
-																				"spec": all_of(scheduled, {
-																					spec: o.spec.jobTemplate.spec.template.spec,
-																				}),
-																			},
-																		},
-																	},
-																},
-															},
-														},
-														If(and_(or_(or_(not_(o.spec.is_set()), not_(o.spec.template.is_set())), not_(o.spec.template.spec.is_set())), or_(or_(or_(or_(not_(o.spec.is_set()), not_(o.spec.jobTemplate.is_set())), not_(o.spec.jobTemplate.spec.is_set())), not_(o.spec.jobTemplate.spec.template.is_set())), not_(o.spec.jobTemplate.spec.template.spec.is_set())))): {
-															embed(): o,
-														},
-													}),
-											],
-										},
+													},
+												},
+												If(and_(or_(or_(not_(o.spec.is_set()), not_(o.spec.template.is_set())), not_(o.spec.template.spec.is_set())), or_(or_(or_(or_(not_(o.spec.is_set()), not_(o.spec.jobTemplate.is_set())), not_(o.spec.jobTemplate.spec.is_set())), not_(o.spec.jobTemplate.spec.template.is_set())), not_(o.spec.jobTemplate.spec.template.spec.is_set())))): {
+													embed(): o,
+												},
+											}),
 									},
 								},
-								"traits": list_.concat([
-									[
-										only_if(c.traits.is_set(), list_for(c.traits, lambda t_: only_if(and_(ne(t_.type, "affinity"), ne(t_.type, "scheduling")), t_))),
-									],
-									[
-										{
-											"type": "affinity",
-											"properties": given,
-										},
-									],
-								]),
 							},
+							"traits": list_.concat([
+								[
+									only_if(c.traits.is_set(), list_for(c.traits, lambda t_: only_if(and_(ne(t_.type, "affinity"), ne(t_.type, "scheduling")), t_))),
+								],
+								[
+									{
+										"type": "affinity",
+										"properties": given,
+									},
+								],
+							]),
 						},
-					}),
-			],
+					},
+				}),
 		},
 		Doc("patch"): patch_strategy("jsonMergePatch"),
 		Doc("patchOutputs"): patch_strategy("jsonMergePatch"),

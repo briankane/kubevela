@@ -31,17 +31,15 @@ fun serviceBinding(): String = defineTrait(
 						obj(
 							"name" to ctx["name"],
 							Doc("env") to patchKey("name"),
-							"env" to arr(
-								listForKV(p("envMappings"), { envName, v_ -> obj(
-										"name" to envName,
-										"valueFrom" to obj(
-											"secretKeyRef" to obj(
-												"name" to v_["secret"],
-												"key" to oneOf(envName).default(v_["key"]),
-											),
+							"env" to listForKV(p("envMappings"), { envName, v_ -> obj(
+									"name" to envName,
+									"valueFrom" to obj(
+										"secretKeyRef" to obj(
+											"name" to v_["secret"],
+											"key" to oneOf(envName).default(v_["key"]),
 										),
-									) }),
-							),
+									),
+								) }),
 						),
 					),
 				),

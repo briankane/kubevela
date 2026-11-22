@@ -46,36 +46,28 @@ pub fn collect_service_endpoints() -> String {
 					"eps_port_name_filtered" => collect.get("$returns").get("list"),
 				},
 				If(p("portName").is_set()) => obj! {
-					"eps_port_name_filtered" => arr![
-						list_for(collect.get("$returns").get("list"), |ep| only_if(eq(p("portName"), ep.get("endpoint").get("portName")), ep.clone())),
-					],
+					"eps_port_name_filtered" => list_for(collect.get("$returns").get("list"), |ep| only_if(eq(p("portName"), ep.get("endpoint").get("portName")), ep.clone())),
 				},
 				"eps_port_filtered" => one_of!(list_type(any_type())).default(arr![]),
 				If(not(p("port").is_set())) => obj! {
 					"eps_port_filtered" => eps_port_name_filtered.clone(),
 				},
 				If(p("port").is_set()) => obj! {
-					"eps_port_filtered" => arr![
-						list_for(eps_port_name_filtered.clone(), |ep| only_if(eq(p("port"), ep.get("endpoint").get("port")), ep.clone())),
-					],
+					"eps_port_filtered" => list_for(eps_port_name_filtered.clone(), |ep| only_if(eq(p("port"), ep.get("endpoint").get("port")), ep.clone())),
 				},
 				"eps" => eps_port_filtered.clone(),
 				"endpoints" => one_of!(list_type(any_type())).default(arr![]),
 				If(p("outer").is_set()) => obj! {
-					"tmps" => arr![
-						list_for(eps.clone(), |ep| obj! {
-								embed() => ep.clone(),
-								If(not(ep.get("endpoint").get("inner").is_set())) => obj! {
-									"outer" => true,
-								},
-								If(ep.get("endpoint").get("inner").is_set()) => obj! {
-									"outer" => not(ep.get("endpoint").get("inner")),
-								},
-							}),
-					],
-					"endpoints" => arr![
-						list_for(tmps.clone(), |ep| only_if(or(not(p("outer")), ep.get("outer")), ep.clone())),
-					],
+					"tmps" => list_for(eps.clone(), |ep| obj! {
+							embed() => ep.clone(),
+							If(not(ep.get("endpoint").get("inner").is_set())) => obj! {
+								"outer" => true,
+							},
+							If(ep.get("endpoint").get("inner").is_set()) => obj! {
+								"outer" => not(ep.get("endpoint").get("inner")),
+							},
+						}),
+					"endpoints" => list_for(tmps.clone(), |ep| only_if(or(not(p("outer")), ep.get("outer")), ep.clone())),
 				},
 				If(not(p("outer").is_set())) => obj! {
 					"endpoints" => eps_port_filtered.clone(),

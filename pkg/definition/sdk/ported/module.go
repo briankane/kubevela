@@ -49,11 +49,9 @@ func Module() ([]byte, error) {
 				{sdk.Let("st"), ctx.Get("output").Get("status")},
 				{sdk.Let("phase"), sdk.OrElse(st.Get("status"), "")},
 				{sdk.Let("services"), sdk.OrElse(st.Get("services"), sdk.Arr{})},
-				{sdk.Let("unhealthy"), sdk.Arr{
-					sdk.ListFor(services, func(s sdk.Dyn) any {
-						return sdk.OnlyIf(sdk.Not(s.Get("healthy")), s)
-					}),
-				}},
+				{sdk.Let("unhealthy"), sdk.ListFor(services, func(s sdk.Dyn) any {
+					return sdk.OnlyIf(sdk.Not(s.Get("healthy")), s)
+				})},
 				{sdk.Let("first"), sdk.FirstOf(sdk.OnlyIf(sdk.Gt(sdk.Len(unhealthy), 0), sdk.OnlyIf(sdk.Field(sdk.At(unhealthy, 0), "name").IsSet(), sdk.Field(sdk.At(unhealthy, 0), "name"))), "")},
 				{sdk.Let("reason"), sdk.FirstOf(sdk.OnlyIf(sdk.Gt(sdk.Len(unhealthy), 0), sdk.Fmt(" %v unhealthy", first)), sdk.OnlyIf(sdk.And(sdk.Ne(phase, "running"), sdk.Ne(phase, "")), sdk.Fmt(" %v", phase)), "")},
 				{"healthy", sdk.And(sdk.Eq(phase, "running"), sdk.Eq(sdk.Len(unhealthy), 0))},

@@ -144,12 +144,10 @@ fun nocalhost(): String = defineTrait(
 									),
 								),
 								If(p("persistentVolumeDirs").isSet()) to obj(
-									"persistentVolumeDirs" to arr(
-										listFor(p("persistentVolumeDirs"), { v_ -> obj(
-												"path" to v_["path"],
-												"capacity" to v_["capacity"],
-											) }),
-									),
+									"persistentVolumeDirs" to listFor(p("persistentVolumeDirs"), { v_ -> obj(
+											"path" to v_["path"],
+											"capacity" to v_["capacity"],
+										) }),
 								),
 								"command" to obj(
 									"run" to p("command")["run"],
@@ -165,12 +163,10 @@ fun nocalhost(): String = defineTrait(
 									"ignoreFilePattern" to p("sync")["ignoreFilePattern"],
 								),
 								If(p("env").isSet()) to obj(
-									"env" to arr(
-										listFor(p("env"), { v_ -> obj(
-												"name" to v_["name"],
-												"value" to v_["value"],
-											) }),
-									),
+									"env" to listFor(p("env"), { v_ -> obj(
+											"name" to v_["name"],
+											"value" to v_["value"],
+										) }),
 								),
 								"portForward" to oneOf(arr(
 									fmt("{}:{}", servicePort, servicePort),

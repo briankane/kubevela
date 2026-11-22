@@ -97,20 +97,18 @@ func PureIngress() ([]byte, error) {
 							sdk.Obj{
 								{"host", sdk.P("domain")},
 								{"http", sdk.Obj{
-									{"paths", sdk.Arr{
-										sdk.ListForKV(sdk.P("http"), func(k, v sdk.Dyn) any {
-											return sdk.Obj{
-												{"path", k},
-												{sdk.If(sdk.Not(legacy)), sdk.Obj{
-													{"pathType", "ImplementationSpecific"},
-												}},
-												{"backend", sdk.All(backend, sdk.Obj{
-													{service, ctx.Get("name")},
-													{port, v},
-												})},
-											}
-										}),
-									}},
+									{"paths", sdk.ListForKV(sdk.P("http"), func(k, v sdk.Dyn) any {
+										return sdk.Obj{
+											{"path", k},
+											{sdk.If(sdk.Not(legacy)), sdk.Obj{
+												{"pathType", "ImplementationSpecific"},
+											}},
+											{"backend", sdk.All(backend, sdk.Obj{
+												{service, ctx.Get("name")},
+												{port, v},
+											})},
+										}
+									})},
 								}},
 							},
 						}},

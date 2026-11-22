@@ -38,12 +38,8 @@ print(define_workflow_step(
 	run={
 		"components": OamLoadComponets,
 		# Iterating (not an indexed lookup) avoids evaluating before "components" resolves.
-		loadedNames: [
-			list_for_kv(components["$returns"].value, lambda name, _: name),
-		],
-		missingComponents: [
-			list_for(p.components, lambda entry: only_if(not_(list_.contains(loadedNames, entry.name)), entry.name)),
-		],
+		loadedNames: list_for_kv(components["$returns"].value, lambda name, _: name),
+		missingComponents: list_for(p.components, lambda entry: only_if(not_(list_.contains(loadedNames, entry.name)), entry.name)),
 		If(gt(len_(missingComponents), 0)): {
 			"validateComponents": call(BuiltinFail, BuiltinFailParams(
 				message=fmt("component(s) not found in application: {}", strings.join(missingComponents, ", ")),

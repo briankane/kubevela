@@ -120,16 +120,12 @@ print(define_workflow_step(
 					},
 				}),
 		],
-		"deDupVolumesArray": [
-			list_for([
-				list_for_kv(volumesList, lambda i, vi: {
-						embed(): obj_for_kv(volumesList, lambda j, vj: only_if(and_(lt(j, i), eq(vi.name, vj.name)), {
-								ignore: True,
-							})),
-						embed(): vi,
-					}),
-			], lambda val: only_if(not_(val["_ignore"].is_set()), val)),
-		],
+		"deDupVolumesArray": list_for(list_for_kv(volumesList, lambda i, vi: {
+				embed(): obj_for_kv(volumesList, lambda j, vj: only_if(and_(lt(j, i), eq(vi.name, vj.name)), {
+						ignore: True,
+					})),
+				embed(): vi,
+			}), lambda val: only_if(not_(val["_ignore"].is_set()), val)),
 		# The Job runs as this account in the Application's namespace. Without it the Job creates no
 		# pod and never finishes, so the step fails at once instead. Any other read error (a requester
 		# who may not get service accounts) leaves the check to the Job itself.

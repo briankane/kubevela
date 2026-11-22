@@ -82,22 +82,16 @@ fun velaComponent(): String = defineSource(
 		)),
 		cluster to oneOf("local").default(p("cluster")),
 		services to oneOf(arr()).default(app["\$returns"]["status"]["services"]),
-		named to arr(
-			listFor(services, { s -> onlyIf(eq(s["name"], p("component")), obj(
-					"cluster" to field(all(clusterOf, obj(
-						service to s,
-					)), "out"),
-					"svc" to s,
-				)) }),
-		),
-		matches_ to arr(
-			listFor(named, { p_ -> onlyIf(eq(p_["cluster"], cluster), p_) }),
-		),
+		named to listFor(services, { s -> onlyIf(eq(s["name"], p("component")), obj(
+				"cluster" to field(all(clusterOf, obj(
+					service to s,
+				)), "out"),
+				"svc" to s,
+			)) }),
+		matches_ to listFor(named, { p_ -> onlyIf(eq(p_["cluster"], cluster), p_) }),
 		"errs" to arr(
 			onlyIf(eq(len(named), 0), fmt("application {}/{} reports no component {}", ns, p("app"), p("component"))),
-			onlyIf(and(gt(len(named), 0), eq(len(matches_), 0)), add(fmt("component {} of application {}/{} is not placed in cluster {}; it is in: ", p("component"), ns, p("app"), cluster), strings.join(arr(
-				listFor(named, { p_ -> p_["cluster"] }),
-			), ", "))),
+			onlyIf(and(gt(len(named), 0), eq(len(matches_), 0)), add(fmt("component {} of application {}/{} is not placed in cluster {}; it is in: ", p("component"), ns, p("app"), cluster), strings.join(listFor(named, { p_ -> p_["cluster"] }), ", "))),
 		),
 		svc to firstOf(onlyIf(gt(len(matches_), 0), field(at(matches_, 0), "svc")), obj()),
 		traits to oneOf(arr()).default(svc["traits"]),

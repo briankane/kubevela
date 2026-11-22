@@ -56,22 +56,20 @@ console.log(defineTrait({
 		spec: {
 			template: {
 				spec: {
-					topologySpreadConstraints: [
-						listFor(p.constraints, (v) => ({
-								maxSkew: v.maxSkew,
-								topologyKey: v.topologyKey,
-								whenUnsatisfiable: v.whenUnsatisfiable,
-								labelSelector: v.labelSelector,
-								[embed()]: objFor([
-									"nodeAffinityPolicy",
-									"nodeTaintsPolicy",
-									"minDomains",
-									"matchLabelKeys",
-								], (k) => onlyIf(at(v, k).isSet(), {
-										[key(k)]: at(v, k),
-									})),
-							})),
-					],
+					topologySpreadConstraints: listFor(p.constraints, (v) => ({
+							maxSkew: v.maxSkew,
+							topologyKey: v.topologyKey,
+							whenUnsatisfiable: v.whenUnsatisfiable,
+							labelSelector: v.labelSelector,
+							[embed()]: objFor([
+								"nodeAffinityPolicy",
+								"nodeTaintsPolicy",
+								"minDomains",
+								"matchLabelKeys",
+							], (k) => onlyIf(at(v, k).isSet(), {
+									[key(k)]: at(v, k),
+								})),
+						})),
 				},
 			},
 		},

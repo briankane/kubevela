@@ -235,27 +235,21 @@ func Helmchart() ([]byte, error) {
 		// kind (and name, if given) carries the condition with the expected status.
 		Status: sdk.Obj{
 			{sdk.Let("criteria"), sdk.OrElse(sdk.P("healthStatus"), sdk.Arr{})},
-			{sdk.Let("failed"), sdk.Arr{
-				sdk.ListFor(criteria, func(c sdk.Dyn) any {
-					return sdk.LetIn(sdk.OrElse(c.Get("resource").Get("name"), ""), func(name sdk.Dyn) any {
-						return sdk.LetIn(sdk.OrElse(c.Get("condition").Get("status"), "True"), func(want sdk.Dyn) any {
-							return sdk.LetIn(sdk.Arr{
-								sdk.ListForKV(ctx.Get("outputs"), func(_, r sdk.Dyn) any {
-									return sdk.OnlyIf(sdk.And(sdk.Eq(r.Get("kind"), c.Get("resource").Get("kind")), sdk.Or(sdk.Eq(name, ""), sdk.Eq(r.Get("metadata").Get("name"), name))), r)
-								}),
-							}, func(matching sdk.Dyn) any {
-								return sdk.LetIn(sdk.FirstOf(sdk.OnlyIf(sdk.Gt(sdk.Len(matching), 0), sdk.OnlyIf(sdk.Field(sdk.At(matching, 0), "status", "conditions").IsSet(), sdk.Gt(sdk.Len(sdk.Arr{
-									sdk.ListFor(sdk.Field(sdk.At(matching, 0), "status", "conditions"), func(cond sdk.Dyn) any {
-										return sdk.OnlyIf(sdk.And(sdk.Eq(cond.Get("type"), c.Get("condition").Get("type")), sdk.Eq(cond.Get("status"), want)), cond)
-									}),
-								}), 0))), false), func(met sdk.Dyn) any {
-									return sdk.OnlyIf(sdk.Not(met), c)
-								})
+			{sdk.Let("failed"), sdk.ListFor(criteria, func(c sdk.Dyn) any {
+				return sdk.LetIn(sdk.OrElse(c.Get("resource").Get("name"), ""), func(name sdk.Dyn) any {
+					return sdk.LetIn(sdk.OrElse(c.Get("condition").Get("status"), "True"), func(want sdk.Dyn) any {
+						return sdk.LetIn(sdk.ListForKV(ctx.Get("outputs"), func(_, r sdk.Dyn) any {
+							return sdk.OnlyIf(sdk.And(sdk.Eq(r.Get("kind"), c.Get("resource").Get("kind")), sdk.Or(sdk.Eq(name, ""), sdk.Eq(r.Get("metadata").Get("name"), name))), r)
+						}), func(matching sdk.Dyn) any {
+							return sdk.LetIn(sdk.FirstOf(sdk.OnlyIf(sdk.Gt(sdk.Len(matching), 0), sdk.OnlyIf(sdk.Field(sdk.At(matching, 0), "status", "conditions").IsSet(), sdk.Gt(sdk.Len(sdk.ListFor(sdk.Field(sdk.At(matching, 0), "status", "conditions"), func(cond sdk.Dyn) any {
+								return sdk.OnlyIf(sdk.And(sdk.Eq(cond.Get("type"), c.Get("condition").Get("type")), sdk.Eq(cond.Get("status"), want)), cond)
+							})), 0))), false), func(met sdk.Dyn) any {
+								return sdk.OnlyIf(sdk.Not(met), c)
 							})
 						})
 					})
-				}),
-			}},
+				})
+			})},
 			{"healthy", sdk.Eq(sdk.Len(failed), 0)},
 			{"message", sdk.FirstOf(sdk.OnlyIf(ctx.Get("status").Get("healthy"), "Deployed"), "Deploying")},
 		},

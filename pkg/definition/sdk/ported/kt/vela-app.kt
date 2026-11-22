@@ -89,38 +89,30 @@ fun velaApp(): String = defineSource(
 		)),
 		status to oneOf(obj()).default(app["\$returns"]["status"]),
 		services to oneOf(arr()).default(status["services"]),
-		placed to arr(
-			listFor(services, { s -> obj(
-					"name" to s["name"],
-					"cluster" to field(all(clusterOf, obj(
-						service to s,
-					)), "out"),
-					"healthy" to s["healthy"],
-					"message" to oneOf("").default(s["message"]),
-					"namespace" to oneOf("").default(s["namespace"]),
+		placed to listFor(services, { s -> obj(
+				"name" to s["name"],
+				"cluster" to field(all(clusterOf, obj(
+					service to s,
+				)), "out"),
+				"healthy" to s["healthy"],
+				"message" to oneOf("").default(s["message"]),
+				"namespace" to oneOf("").default(s["namespace"]),
+			) }),
+		names to listFor(obj(
+			embed() to objFor(placed, { p_ -> obj(
+					key(fmt("{}", p_["name"])) to p_["name"],
 				) }),
-		),
-		names to arr(
-			listFor(obj(
-				embed() to objFor(placed, { p_ -> obj(
-						key(fmt("{}", p_["name"])) to p_["name"],
-					) }),
-			), { n -> n }),
-		),
-		clusters to arr(
-			listFor(obj(
-				embed() to objFor(placed, { p_ -> obj(
-						key(fmt("{}", p_["cluster"])) to p_["cluster"],
-					) }),
-			), { c -> c }),
-		),
+		), { n -> n }),
+		clusters to listFor(obj(
+			embed() to objFor(placed, { p_ -> obj(
+					key(fmt("{}", p_["cluster"])) to p_["cluster"],
+				) }),
+		), { c -> c }),
 		"output" to obj(
 			"name" to p("name"),
 			"namespace" to ns,
 			"phase" to oneOf("unknown").default(status["status"]),
-			"healthy" to and(gt(len(services), 0), eq(len(arr(
-				listFor(services, { s -> onlyIf(not(s["healthy"]), s) }),
-			)), 0)),
+			"healthy" to and(gt(len(services), 0), eq(len(listFor(services, { s -> onlyIf(not(s["healthy"]), s) })), 0)),
 			If(status["latestRevision"].isSet()) to obj(
 				"revision" to status["latestRevision"]["name"],
 			),
@@ -139,9 +131,7 @@ fun velaApp(): String = defineSource(
 			"services" to obj(
 				embed() to objFor(names, { n -> obj(
 						key(fmt("{}", n)) to obj(
-							"healthy" to eq(len(arr(
-								listFor(placed, { p_ -> onlyIf(eq(p_["name"], n), onlyIf(not(p_["healthy"]), p_)) }),
-							)), 0),
+							"healthy" to eq(len(listFor(placed, { p_ -> onlyIf(eq(p_["name"], n), onlyIf(not(p_["healthy"]), p_)) })), 0),
 							"clusters" to obj(
 								embed() to objFor(placed, { p_ -> onlyIf(eq(p_["name"], n), obj(
 										key(fmt("{}", p_["cluster"])) to obj(

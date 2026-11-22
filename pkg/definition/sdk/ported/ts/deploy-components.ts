@@ -35,12 +35,8 @@ console.log(defineWorkflowStep({
 	run: {
 		components: oam.LoadComponets,
 		// Iterating (not an indexed lookup) avoids evaluating before "components" resolves.
-		[loadedNames]: [
-			listForKV(components.$returns.value, (name, _) => name),
-		],
-		[missingComponents]: [
-			listFor(p.components, (entry) => onlyIf(not(list.contains(loadedNames, entry.name)), entry.name)),
-		],
+		[loadedNames]: listForKV(components.$returns.value, (name, _) => name),
+		[missingComponents]: listFor(p.components, (entry) => onlyIf(not(list.contains(loadedNames, entry.name)), entry.name)),
 		[If(gt(len(missingComponents), 0))]: {
 			validateComponents: call(builtin.Fail, {
 				message: fmt`component(s) not found in application: ${strings.join(missingComponents, ", ")}`,

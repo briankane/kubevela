@@ -376,6 +376,13 @@ func (c *converter) value(e ast.Expr) gNode {
 			}
 		}
 		if l, ok := c.list(x); ok {
+			// A loop is a list, so a list of only a loop is the loop; one
+			// starting with an if is a conditional element, so stays one.
+			if len(l.items) == 1 {
+				if lp, isLoop := l.items[0].(gLoop); isLoop && !lp.obj && lp.clauses[0].kind == "for" {
+					return lp
+				}
+			}
 			return l
 		}
 	case *ast.ParenExpr:
@@ -820,7 +827,12 @@ func (c *converter) list(l *ast.ListLit) (gList, bool) {
 			}
 			out.items = append(out.items, gLoop{clauses: cls, body: body})
 		default:
-			out.items = append(out.items, c.value(x))
+			v := c.value(x)
+			// A loop in a list is spliced into it, so a nested list keeps its brackets.
+			if lp, isLoop := v.(gLoop); isLoop && !lp.obj {
+				v = gList{items: []gNode{lp}}
+			}
+			out.items = append(out.items, v)
 		}
 	}
 	return out, true

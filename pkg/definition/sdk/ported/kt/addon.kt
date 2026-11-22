@@ -26,9 +26,7 @@ fun addon(): String = defineComponent(
 			Let("st") to ctx["output"]["status"],
 			Let("phase") to orElse(st["status"], ""),
 			Let("services") to orElse(st["services"], arr()),
-			Let("unhealthy") to arr(
-				listFor(services, { s -> onlyIf(not(s["healthy"]), s) }),
-			),
+			Let("unhealthy") to listFor(services, { s -> onlyIf(not(s["healthy"]), s) }),
 			Let("first") to firstOf(onlyIf(gt(len(unhealthy), 0), onlyIf(field(at(unhealthy, 0), "name").isSet(), field(at(unhealthy, 0), "name"))), ""),
 			Let("reason") to firstOf(onlyIf(gt(len(unhealthy), 0), fmt(" {} unhealthy", first)), onlyIf(and(ne(phase, "running"), ne(phase, "")), fmt(" {}", phase)), ""),
 			"healthy" to and(eq(phase, "running"), eq(len(unhealthy), 0)),

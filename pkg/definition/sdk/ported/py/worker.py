@@ -136,16 +136,12 @@ print(define_component(
 					},
 				})),
 		],
-		Let("deDupVolumesArray"): [
-			list_for([
-				list_for_kv(volumesList, lambda i, vi: {
-						embed(): obj_for_kv(volumesList, lambda j, vj: only_if(and_(lt(j, i), eq(vi.name, vj.name)), {
-								ignore: True,
-							})),
-						embed(): vi,
-					}),
-			], lambda val: only_if(not_(val["_ignore"].is_set()), val)),
-		],
+		Let("deDupVolumesArray"): list_for(list_for_kv(volumesList, lambda i, vi: {
+				embed(): obj_for_kv(volumesList, lambda j, vj: only_if(and_(lt(j, i), eq(vi.name, vj.name)), {
+						ignore: True,
+					})),
+				embed(): vi,
+			}), lambda val: only_if(not_(val["_ignore"].is_set()), val)),
 	},
 	description="Describes long-running, scalable, containerized services that running at backend. They do NOT have network endpoint to receive external network traffic.",
 	labels={
@@ -319,12 +315,10 @@ print(define_component(
 									},
 								},
 								If(and_(p.volumes.is_set(), not_(p.volumeMounts.is_set()))): {
-									"volumeMounts": [
-										list_for(p.volumes, lambda v: {
-												"mountPath": v.mountPath,
-												"name": v.name,
-											}),
-									],
+									"volumeMounts": list_for(p.volumes, lambda v: {
+											"mountPath": v.mountPath,
+											"name": v.name,
+										}),
 								},
 								If(p.volumeMounts.is_set()): {
 									"volumeMounts": mountsArray,
@@ -338,46 +332,42 @@ print(define_component(
 							},
 						],
 						If(p.imagePullSecrets.is_set()): {
-							"imagePullSecrets": [
-								list_for(p.imagePullSecrets, lambda v: {
-										"name": v,
-									}),
-							],
+							"imagePullSecrets": list_for(p.imagePullSecrets, lambda v: {
+									"name": v,
+								}),
 						},
 						If(and_(p.volumes.is_set(), not_(p.volumeMounts.is_set()))): {
-							"volumes": [
-								list_for(p.volumes, lambda v: {
-										"name": v.name,
-										If(eq(v.type, "pvc")): {
-											"persistentVolumeClaim": {
-												"claimName": v.claimName,
+							"volumes": list_for(p.volumes, lambda v: {
+									"name": v.name,
+									If(eq(v.type, "pvc")): {
+										"persistentVolumeClaim": {
+											"claimName": v.claimName,
+										},
+									},
+									If(eq(v.type, "configMap")): {
+										"configMap": {
+											"defaultMode": v.defaultMode,
+											"name": v.cmName,
+											If(v.items.is_set()): {
+												"items": v.items,
 											},
 										},
-										If(eq(v.type, "configMap")): {
-											"configMap": {
-												"defaultMode": v.defaultMode,
-												"name": v.cmName,
-												If(v.items.is_set()): {
-													"items": v.items,
-												},
+									},
+									If(eq(v.type, "secret")): {
+										"secret": {
+											"defaultMode": v.defaultMode,
+											"secretName": v.secretName,
+											If(v.items.is_set()): {
+												"items": v.items,
 											},
 										},
-										If(eq(v.type, "secret")): {
-											"secret": {
-												"defaultMode": v.defaultMode,
-												"secretName": v.secretName,
-												If(v.items.is_set()): {
-													"items": v.items,
-												},
-											},
+									},
+									If(eq(v.type, "emptyDir")): {
+										"emptyDir": {
+											"medium": v.medium,
 										},
-										If(eq(v.type, "emptyDir")): {
-											"emptyDir": {
-												"medium": v.medium,
-											},
-										},
-									}),
-							],
+									},
+								}),
 						},
 						If(p.volumeMounts.is_set()): {
 							"volumes": deDupVolumesArray,

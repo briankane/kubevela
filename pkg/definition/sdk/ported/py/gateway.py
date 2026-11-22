@@ -93,13 +93,11 @@ print(define_trait(
 					"selector": {
 						LABEL_APP_COMPONENT: ctx.name,
 					},
-					"ports": [
-						list_for_kv(p.http, lambda _, v: {
-								"name": add("port-", strconv.format_int(v, 10)),
-								"port": v,
-								"targetPort": v,
-							}),
-					],
+					"ports": list_for_kv(p.http, lambda _, v: {
+							"name": add("port-", strconv.format_int(v, 10)),
+							"port": v,
+							"targetPort": v,
+						}),
 				},
 			}),
 		},
@@ -146,16 +144,14 @@ print(define_trait(
 								"host": p.domain,
 							},
 							"http": {
-								"paths": [
-									list_for_kv(p.http, lambda k, v: {
-											"path": k,
-											"pathType": p.pathType,
-											"backend": all_of(backend, {
-												service_: serviceName,
-												port: v,
-											}),
+								"paths": list_for_kv(p.http, lambda k, v: {
+										"path": k,
+										"pathType": p.pathType,
+										"backend": all_of(backend, {
+											service_: serviceName,
+											port: v,
 										}),
-								],
+									}),
 							},
 						},
 					],
@@ -164,15 +160,9 @@ print(define_trait(
 		},
 	},
 	status={
-		Let("ingresses"): [
-			list_for(ctx.outputs, lambda i: only_if(eq(i.kind, "Ingress"), only_if(eq(i.metadata.name, ingressName), i))),
-		],
-		Let("lbs"): [
-			list_for(ingresses, lambda ig: only_if(ig.status.loadBalancer.ingress.is_set(), then_for(ig.status.loadBalancer.ingress, lambda lb: lb))),
-		],
-		Let("hosts"): [
-			list_for(ingresses, lambda ig: only_if(ig.spec.rules.is_set(), then_for(ig.spec.rules, lambda r: only_if(r.host.is_set(), r.host)))),
-		],
+		Let("ingresses"): list_for(ctx.outputs, lambda i: only_if(eq(i.kind, "Ingress"), only_if(eq(i.metadata.name, ingressName), i))),
+		Let("lbs"): list_for(ingresses, lambda ig: only_if(ig.status.loadBalancer.ingress.is_set(), then_for(ig.status.loadBalancer.ingress, lambda lb: lb))),
+		Let("hosts"): list_for(ingresses, lambda ig: only_if(ig.spec.rules.is_set(), then_for(ig.spec.rules, lambda r: only_if(r.host.is_set(), r.host)))),
 		"healthy": gt(len_(ingresses), 0),
 		"message": first_of(only_if(eq(len_(lbs), 0), add(add("No loadBalancer found, visiting by using 'vela port-forward ", ctx.appName), "'\n")), only_if(field(at(lbs, 0), "ip").is_set(), only_if(gt(len_(hosts), 0), fmt("Visiting URL: {}, IP: {}\n", at(hosts, 0), field(at(lbs, 0), "ip")))), only_if(field(at(lbs, 0), "ip").is_set(), fmt("Host not specified, visit the cluster or load balancer in front of the cluster, IP: {}\n", field(at(lbs, 0), "ip"))), only_if(gt(len_(hosts), 0), fmt("Visiting URL: {}\n", at(hosts, 0))), "Host not specified, visit the cluster or load balancer in front of the cluster\n"),
 	},

@@ -37,11 +37,9 @@ func Hostalias() ([]byte, error) {
 			// The patch is checked without context, so its values reach the pod's aliases only through loop variables.
 			{sdk.Let("aliases"), sdk.P("hostAliases")},
 			{sdk.Let("existing"), sdk.OrElse(ctx.Get("output").Get("spec").Get("template").Get("spec").Get("hostAliases"), sdk.Arr{})},
-			{sdk.Let("existingIPs"), sdk.Arr{
-				sdk.ListFor(existing, func(e sdk.Dyn) any {
-					return e.Get("ip")
-				}),
-			}},
+			{sdk.Let("existingIPs"), sdk.ListFor(existing, func(e sdk.Dyn) any {
+				return e.Get("ip")
+			})},
 		},
 		Description:   "Add host aliases on K8s pod for your workload which follows the pod spec in path 'spec.template'.",
 		PodDisruptive: false,
@@ -57,11 +55,9 @@ func Hostalias() ([]byte, error) {
 				{"hostnames", sdk.ListType(sdk.StringType)},
 			})).Describe("Specify the hostAliases to add")},
 		}),
-		Errors: sdk.Arr{
-			sdk.ListFor(aliases, func(a sdk.Dyn) any {
-				return sdk.OnlyIf(sdk.Not(a.Get("ip").IsSet()), sdk.Fmt("a host alias needs an ip: %v", sdk.Strings.Join(a.Get("hostnames"), ", ")))
-			}),
-		},
+		Errors: sdk.ListFor(aliases, func(a sdk.Dyn) any {
+			return sdk.OnlyIf(sdk.Not(a.Get("ip").IsSet()), sdk.Fmt("a host alias needs an ip: %v", sdk.Strings.Join(a.Get("hostnames"), ", ")))
+		}),
 		Patch: sdk.Obj{
 			{"spec", sdk.Obj{
 				{"template", sdk.Obj{
@@ -73,11 +69,9 @@ func Hostalias() ([]byte, error) {
 									return sdk.Obj{
 										// a pod's alias may have no hostnames
 										{sdk.Let("have"), sdk.OrElse(e.Get("hostnames"), sdk.Arr{})},
-										{sdk.Let("extra"), sdk.Lists.Concat(sdk.Arr{
-											sdk.ListFor(aliases, func(a sdk.Dyn) any {
-												return sdk.OnlyIf(sdk.Eq(a.Get("ip"), e.Get("ip")), a.Get("hostnames"))
-											}),
-										})},
+										{sdk.Let("extra"), sdk.Lists.Concat(sdk.ListFor(aliases, func(a sdk.Dyn) any {
+											return sdk.OnlyIf(sdk.Eq(a.Get("ip"), e.Get("ip")), a.Get("hostnames"))
+										}))},
 										{"ip", e.Get("ip")},
 										{"hostnames", sdk.Lists.Concat(sdk.Arr{
 											have,
@@ -92,22 +86,16 @@ func Hostalias() ([]byte, error) {
 							},
 							sdk.Arr{
 								sdk.ListForKV(aliases, func(i, a sdk.Dyn) any {
-									return sdk.OnlyIf(sdk.And(sdk.Not(sdk.Lists.Contains(existingIPs, a.Get("ip"))), sdk.Not(sdk.Lists.Contains(sdk.Arr{
-										sdk.ListFor(sdk.Lists.Slice(aliases, 0, i), func(b sdk.Dyn) any {
-											return b.Get("ip")
-										}),
-									}, a.Get("ip")))), sdk.Obj{
-										{sdk.Let("names"), sdk.Lists.Concat(sdk.Arr{
-											sdk.ListFor(aliases, func(b sdk.Dyn) any {
-												return sdk.OnlyIf(sdk.Eq(b.Get("ip"), a.Get("ip")), b.Get("hostnames"))
-											}),
-										})},
+									return sdk.OnlyIf(sdk.And(sdk.Not(sdk.Lists.Contains(existingIPs, a.Get("ip"))), sdk.Not(sdk.Lists.Contains(sdk.ListFor(sdk.Lists.Slice(aliases, 0, i), func(b sdk.Dyn) any {
+										return b.Get("ip")
+									}), a.Get("ip")))), sdk.Obj{
+										{sdk.Let("names"), sdk.Lists.Concat(sdk.ListFor(aliases, func(b sdk.Dyn) any {
+											return sdk.OnlyIf(sdk.Eq(b.Get("ip"), a.Get("ip")), b.Get("hostnames"))
+										}))},
 										{"ip", a.Get("ip")},
-										{"hostnames", sdk.Arr{
-											sdk.ListForKV(names, func(j, h sdk.Dyn) any {
-												return sdk.OnlyIf(sdk.Not(sdk.Lists.Contains(sdk.Lists.Slice(names, 0, j), h)), h)
-											}),
-										}},
+										{"hostnames", sdk.ListForKV(names, func(j, h sdk.Dyn) any {
+											return sdk.OnlyIf(sdk.Not(sdk.Lists.Contains(sdk.Lists.Slice(names, 0, j), h)), h)
+										})},
 									})
 								}),
 							},

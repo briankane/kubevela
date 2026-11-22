@@ -51,40 +51,36 @@ fun expose(): String = defineTrait(
 					),
 					If(p("port").isSet()) to obj(
 						If(not(p("ports").isSet())) to obj(
-							"ports" to arr(
-								listFor(p("port"), { p_ -> obj(
-										"name" to add("port-", strconv.formatInt(p_, 10)),
-										"port" to p_,
-										"targetPort" to p_,
-									) }),
-							),
+							"ports" to listFor(p("port"), { p_ -> obj(
+									"name" to add("port-", strconv.formatInt(p_, 10)),
+									"port" to p_,
+									"targetPort" to p_,
+								) }),
 						),
 					),
 					If(p("ports").isSet()) to obj(
-						"ports" to arr(
-							listFor(p("ports"), { v_ -> obj(
-									"port" to v_["port"],
-									"targetPort" to v_["port"],
-									If(v_["name"].isSet()) to obj(
-										"name" to v_["name"],
+						"ports" to listFor(p("ports"), { v_ -> obj(
+								"port" to v_["port"],
+								"targetPort" to v_["port"],
+								If(v_["name"].isSet()) to obj(
+									"name" to v_["name"],
+								),
+								If(not(v_["name"].isSet())) to obj(
+									name to add("port-", strconv.formatInt(v_["port"], 10)),
+									"name" to stringType.default(name),
+									If(ne(v_["protocol"], "TCP")) to obj(
+										"name" to add(add(name, "-"), strings.toLower(v_["protocol"])),
 									),
-									If(not(v_["name"].isSet())) to obj(
-										name to add("port-", strconv.formatInt(v_["port"], 10)),
-										"name" to stringType.default(name),
-										If(ne(v_["protocol"], "TCP")) to obj(
-											"name" to add(add(name, "-"), strings.toLower(v_["protocol"])),
-										),
+								),
+								If(v_["nodePort"].isSet()) to obj(
+									If(eq(p("type"), "NodePort")) to obj(
+										"nodePort" to v_["nodePort"],
 									),
-									If(v_["nodePort"].isSet()) to obj(
-										If(eq(p("type"), "NodePort")) to obj(
-											"nodePort" to v_["nodePort"],
-										),
-									),
-									If(v_["protocol"].isSet()) to obj(
-										"protocol" to v_["protocol"],
-									),
-								) }),
-						),
+								),
+								If(v_["protocol"].isSet()) to obj(
+									"protocol" to v_["protocol"],
+								),
+							) }),
 					),
 					"type" to p("type"),
 				),

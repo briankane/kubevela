@@ -191,15 +191,13 @@ console.log(defineTrait({
 						]))),
 			],
 		]),
-		[Let("devices")]: [
-			listFor(pvcs, (v_) => onlyIf(eq(v_.volumeMode, "Block"), {
-					name: add("pvc-", v_.name),
-					devicePath: v_.mountPath,
-					[If(v_.subPath.isSet())]: {
-						subPath: v_.subPath,
-					},
-				})),
-		],
+		[Let("devices")]: listFor(pvcs, (v_) => onlyIf(eq(v_.volumeMode, "Block"), {
+				name: add("pvc-", v_.name),
+				devicePath: v_.mountPath,
+				[If(v_.subPath.isSet())]: {
+					subPath: v_.subPath,
+				},
+			})),
 	},
 	description: "Add storages on K8s pod for your workload which follows the pod spec in path 'spec.template'.",
 	params: decl({
@@ -288,25 +286,19 @@ console.log(defineTrait({
 			template: {
 				spec: {
 					[Doc("volumes")]: patchKey("name"),
-					volumes: [
-						listForKV(vols, (i, v_) => onlyIf(not(list.contains([
-								listFor(list.slice(vols, 0, i), (w) => w.name),
-							], v_.name)), v_)),
-					],
+					volumes: listForKV(vols, (i, v_) => onlyIf(not(list.contains(listFor(list.slice(vols, 0, i), (w) => w.name), v_.name)), v_)),
 					containers: [
 						{
 							[Doc("env")]: markers(patchKey("name"), patchStrategy("retainKeys")),
-							env: [
-								listFor(envKeys, (e) => ({
-										name: at(e, 0),
-										valueFrom: {
-											[key(at(e, 1))]: {
-												name: at(e, 2),
-												key: at(e, 3),
-											},
+							env: listFor(envKeys, (e) => ({
+									name: at(e, 0),
+									valueFrom: {
+										[key(at(e, 1))]: {
+											name: at(e, 2),
+											key: at(e, 3),
 										},
-									})),
-							],
+									},
+								})),
 							[Doc("volumeDevices")]: patchKey("name"),
 							volumeDevices: devices,
 							[Doc("volumeMounts")]: patchKey("name"),

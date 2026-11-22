@@ -87,13 +87,11 @@ fun gateway(): String = defineTrait(
 					"selector" to obj(
 						labelAppComponent to ctx["name"],
 					),
-					"ports" to arr(
-						listForKV(p("http"), { _, v_ -> obj(
-								"name" to add("port-", strconv.formatInt(v_, 10)),
-								"port" to v_,
-								"targetPort" to v_,
-							) }),
-					),
+					"ports" to listForKV(p("http"), { _, v_ -> obj(
+							"name" to add("port-", strconv.formatInt(v_, 10)),
+							"port" to v_,
+							"targetPort" to v_,
+						) }),
 				),
 			)),
 		),
@@ -140,16 +138,14 @@ fun gateway(): String = defineTrait(
 								"host" to p("domain"),
 							),
 							"http" to obj(
-								"paths" to arr(
-									listForKV(p("http"), { k, v_ -> obj(
-											"path" to k,
-											"pathType" to p("pathType"),
-											"backend" to all(backend, obj(
-												service_ to serviceName,
-												port to v_,
-											)),
-										) }),
-								),
+								"paths" to listForKV(p("http"), { k, v_ -> obj(
+										"path" to k,
+										"pathType" to p("pathType"),
+										"backend" to all(backend, obj(
+											service_ to serviceName,
+											port to v_,
+										)),
+									) }),
 							),
 						),
 					),
@@ -158,15 +154,9 @@ fun gateway(): String = defineTrait(
 		),
 	),
 	status = obj(
-		Let("ingresses") to arr(
-			listFor(ctx["outputs"], { i -> onlyIf(eq(i["kind"], "Ingress"), onlyIf(eq(i["metadata"]["name"], ingressName), i)) }),
-		),
-		Let("lbs") to arr(
-			listFor(ingresses, { ig -> onlyIf(ig["status"]["loadBalancer"]["ingress"].isSet(), thenFor(ig["status"]["loadBalancer"]["ingress"], { lb -> lb })) }),
-		),
-		Let("hosts") to arr(
-			listFor(ingresses, { ig -> onlyIf(ig["spec"]["rules"].isSet(), thenFor(ig["spec"]["rules"], { r -> onlyIf(r["host"].isSet(), r["host"]) })) }),
-		),
+		Let("ingresses") to listFor(ctx["outputs"], { i -> onlyIf(eq(i["kind"], "Ingress"), onlyIf(eq(i["metadata"]["name"], ingressName), i)) }),
+		Let("lbs") to listFor(ingresses, { ig -> onlyIf(ig["status"]["loadBalancer"]["ingress"].isSet(), thenFor(ig["status"]["loadBalancer"]["ingress"], { lb -> lb })) }),
+		Let("hosts") to listFor(ingresses, { ig -> onlyIf(ig["spec"]["rules"].isSet(), thenFor(ig["spec"]["rules"], { r -> onlyIf(r["host"].isSet(), r["host"]) })) }),
 		"healthy" to gt(len(ingresses), 0),
 		"message" to firstOf(onlyIf(eq(len(lbs), 0), add(add("No loadBalancer found, visiting by using 'vela port-forward ", ctx["appName"]), "'\n")), onlyIf(field(at(lbs, 0), "ip").isSet(), onlyIf(gt(len(hosts), 0), fmt("Visiting URL: {}, IP: {}\n", at(hosts, 0), field(at(lbs, 0), "ip")))), onlyIf(field(at(lbs, 0), "ip").isSet(), fmt("Host not specified, visit the cluster or load balancer in front of the cluster, IP: {}\n", field(at(lbs, 0), "ip"))), onlyIf(gt(len(hosts), 0), fmt("Visiting URL: {}\n", at(hosts, 0))), "Host not specified, visit the cluster or load balancer in front of the cluster\n"),
 	),

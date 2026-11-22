@@ -31,27 +31,25 @@ fun cronTask(): String = defineComponent(
 		pod to all(componentSchema, obj(
 			"params" to podParams,
 			Let("vm") to p("volumeMounts"),
-			Let("mounts") to arr(
-				listFor(arr(
-					"pvc",
-					"configMap",
-					"secret",
-					"emptyDir",
-					"hostPath",
-				), { kind -> onlyIf(vm.isSet(), onlyIf(at(vm, kind).isSet(), thenFor(at(vm, kind), { v_ -> obj(
-							"mountPath" to v_["mountPath"],
-							If(v_["subPath"].isSet()) to obj(
-								"subPath" to v_["subPath"],
-							),
-							If(v_["readOnly"].isSet()) to obj(
-								"readOnly" to v_["readOnly"],
-							),
-							If(v_["mountPropagation"].isSet()) to obj(
-								"mountPropagation" to v_["mountPropagation"],
-							),
-							"name" to v_["name"],
-						) }))) }),
-			),
+			Let("mounts") to listFor(arr(
+				"pvc",
+				"configMap",
+				"secret",
+				"emptyDir",
+				"hostPath",
+			), { kind -> onlyIf(vm.isSet(), onlyIf(at(vm, kind).isSet(), thenFor(at(vm, kind), { v_ -> obj(
+						"mountPath" to v_["mountPath"],
+						If(v_["subPath"].isSet()) to obj(
+							"subPath" to v_["subPath"],
+						),
+						If(v_["readOnly"].isSet()) to obj(
+							"readOnly" to v_["readOnly"],
+						),
+						If(v_["mountPropagation"].isSet()) to obj(
+							"mountPropagation" to v_["mountPropagation"],
+						),
+						"name" to v_["name"],
+					) }))) }),
 			Let("volumesList") to arr(
 				onlyIf(vm.isSet(), onlyIf(vm["pvc"].isSet(), listFor(vm["pvc"], { v_ -> obj(
 						"name" to v_["name"],
@@ -93,11 +91,7 @@ fun cronTask(): String = defineComponent(
 					) }))),
 			),
 			// The first volume of each name wins.
-			Let("podVolumes") to arr(
-				listForKV(volumesList, { i, vi -> onlyIf(eq(len(arr(
-						listForKV(volumesList, { j, vj -> onlyIf(and(lt(j, i), eq(vj["name"], vi["name"])), vj) }),
-					)), 0), vi) }),
-			),
+			Let("podVolumes") to listForKV(volumesList, { i, vi -> onlyIf(eq(len(listForKV(volumesList, { j, vj -> onlyIf(and(lt(j, i), eq(vj["name"], vi["name"])), vj) })), 0), vi) }),
 			Let("legacy") to and(p("volumes").isSet(), not(p("volumeMounts").isSet())),
 			pod_ to obj(
 				"metadata" to obj(
@@ -147,12 +141,10 @@ fun cronTask(): String = defineComponent(
 								),
 							),
 							If(legacy) to obj(
-								"volumeMounts" to arr(
-									listFor(p("volumes"), { v_ -> obj(
-											"mountPath" to v_["mountPath"],
-											"name" to v_["name"],
-										) }),
-								),
+								"volumeMounts" to listFor(p("volumes"), { v_ -> obj(
+										"mountPath" to v_["mountPath"],
+										"name" to v_["name"],
+									) }),
 							),
 							If(p("volumeMounts").isSet()) to obj(
 								"volumeMounts" to mounts,
@@ -166,46 +158,42 @@ fun cronTask(): String = defineComponent(
 						),
 					),
 					If(p("imagePullSecrets").isSet()) to obj(
-						"imagePullSecrets" to arr(
-							listFor(p("imagePullSecrets"), { v_ -> obj(
-									"name" to v_,
-								) }),
-						),
+						"imagePullSecrets" to listFor(p("imagePullSecrets"), { v_ -> obj(
+								"name" to v_,
+							) }),
 					),
 					If(legacy) to obj(
-						"volumes" to arr(
-							listFor(p("volumes"), { v_ -> obj(
-									"name" to v_["name"],
-									If(eq(v_["type"], "pvc")) to obj(
-										"persistentVolumeClaim" to obj(
-											"claimName" to v_["claimName"],
+						"volumes" to listFor(p("volumes"), { v_ -> obj(
+								"name" to v_["name"],
+								If(eq(v_["type"], "pvc")) to obj(
+									"persistentVolumeClaim" to obj(
+										"claimName" to v_["claimName"],
+									),
+								),
+								If(eq(v_["type"], "configMap")) to obj(
+									"configMap" to obj(
+										"defaultMode" to v_["defaultMode"],
+										"name" to v_["cmName"],
+										If(v_["items"].isSet()) to obj(
+											"items" to v_["items"],
 										),
 									),
-									If(eq(v_["type"], "configMap")) to obj(
-										"configMap" to obj(
-											"defaultMode" to v_["defaultMode"],
-											"name" to v_["cmName"],
-											If(v_["items"].isSet()) to obj(
-												"items" to v_["items"],
-											),
+								),
+								If(eq(v_["type"], "secret")) to obj(
+									"secret" to obj(
+										"defaultMode" to v_["defaultMode"],
+										"secretName" to v_["secretName"],
+										If(v_["items"].isSet()) to obj(
+											"items" to v_["items"],
 										),
 									),
-									If(eq(v_["type"], "secret")) to obj(
-										"secret" to obj(
-											"defaultMode" to v_["defaultMode"],
-											"secretName" to v_["secretName"],
-											If(v_["items"].isSet()) to obj(
-												"items" to v_["items"],
-											),
-										),
+								),
+								If(eq(v_["type"], "emptyDir")) to obj(
+									"emptyDir" to obj(
+										"medium" to v_["medium"],
 									),
-									If(eq(v_["type"], "emptyDir")) to obj(
-										"emptyDir" to obj(
-											"medium" to v_["medium"],
-										),
-									),
-								) }),
-						),
+								),
+							) }),
 					),
 					If(p("volumeMounts").isSet()) to obj(
 						"volumes" to podVolumes,
@@ -406,12 +394,10 @@ fun cronTask(): String = defineComponent(
 			"spec" to obj(
 				"restartPolicy" to p("restart"),
 				If(p("hostAliases").isSet()) to obj(
-					"hostAliases" to arr(
-						listFor(p("hostAliases"), { v_ -> obj(
-								"ip" to v_["ip"],
-								"hostnames" to v_["hostnames"],
-							) }),
-					),
+					"hostAliases" to listFor(p("hostAliases"), { v_ -> obj(
+							"ip" to v_["ip"],
+							"hostnames" to v_["hostnames"],
+						) }),
 				),
 			),
 		),

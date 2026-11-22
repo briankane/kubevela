@@ -218,13 +218,7 @@ print(define_component(
 	# kind (and name, if given) carries the condition with the expected status.
 	status={
 		Let("criteria"): or_else(p.healthStatus, []),
-		Let("failed"): [
-			list_for(criteria, lambda c: let_in(or_else(c.resource.name, ""), lambda name: let_in(or_else(c.condition.status, "True"), lambda want: let_in([
-							list_for_kv(ctx.outputs, lambda _, r: only_if(and_(eq(r.kind, c.resource.kind), or_(eq(name, ""), eq(r.metadata.name, name))), r)),
-						], lambda matching: let_in(first_of(only_if(gt(len_(matching), 0), only_if(field(at(matching, 0), "status", "conditions").is_set(), gt(len_([
-								list_for(field(at(matching, 0), "status", "conditions"), lambda cond: only_if(and_(eq(cond.type, c.condition.type), eq(cond.status, want)), cond)),
-							]), 0))), False), lambda met: only_if(not_(met), c)))))),
-		],
+		Let("failed"): list_for(criteria, lambda c: let_in(or_else(c.resource.name, ""), lambda name: let_in(or_else(c.condition.status, "True"), lambda want: let_in(list_for_kv(ctx.outputs, lambda _, r: only_if(and_(eq(r.kind, c.resource.kind), or_(eq(name, ""), eq(r.metadata.name, name))), r)), lambda matching: let_in(first_of(only_if(gt(len_(matching), 0), only_if(field(at(matching, 0), "status", "conditions").is_set(), gt(len_(list_for(field(at(matching, 0), "status", "conditions"), lambda cond: only_if(and_(eq(cond.type, c.condition.type), eq(cond.status, want)), cond))), 0))), False), lambda met: only_if(not_(met), c)))))),
 		"healthy": eq(len_(failed), 0),
 		"message": first_of(only_if(ctx.status.healthy, "Deployed"), "Deploying"),
 	},

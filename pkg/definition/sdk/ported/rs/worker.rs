@@ -129,16 +129,12 @@ pub fn worker() -> String {
 						},
 					})),
 			],
-			Let("deDupVolumesArray") => arr![
-				list_for(arr![
-					list_for_kv(volumesList.clone(), |i, vi| obj! {
-							embed() => obj_for_kv(volumesList.clone(), |j, vj| only_if(and(lt(j.clone(), i.clone()), eq(vi.get("name"), vj.get("name"))), obj! {
-									ignore => true,
-								})),
-							embed() => vi.clone(),
-						}),
-				], |val| only_if(not(val.get("_ignore").is_set()), val.clone())),
-			],
+			Let("deDupVolumesArray") => list_for(list_for_kv(volumesList.clone(), |i, vi| obj! {
+					embed() => obj_for_kv(volumesList.clone(), |j, vj| only_if(and(lt(j.clone(), i.clone()), eq(vi.get("name"), vj.get("name"))), obj! {
+							ignore => true,
+						})),
+					embed() => vi.clone(),
+				}), |val| only_if(not(val.get("_ignore").is_set()), val.clone())),
 		},
 		description: "Describes long-running, scalable, containerized services that running at backend. They do NOT have network endpoint to receive external network traffic.".into(),
 		labels: obj! {
@@ -312,12 +308,10 @@ pub fn worker() -> String {
 										},
 									},
 									If(and(p("volumes").is_set(), not(p("volumeMounts").is_set()))) => obj! {
-										"volumeMounts" => arr![
-											list_for(p("volumes"), |v| obj! {
-													"mountPath" => v.get("mountPath"),
-													"name" => v.get("name"),
-												}),
-										],
+										"volumeMounts" => list_for(p("volumes"), |v| obj! {
+												"mountPath" => v.get("mountPath"),
+												"name" => v.get("name"),
+											}),
 									},
 									If(p("volumeMounts").is_set()) => obj! {
 										"volumeMounts" => mountsArray.clone(),
@@ -331,46 +325,42 @@ pub fn worker() -> String {
 								},
 							],
 							If(p("imagePullSecrets").is_set()) => obj! {
-								"imagePullSecrets" => arr![
-									list_for(p("imagePullSecrets"), |v| obj! {
-											"name" => v.clone(),
-										}),
-								],
+								"imagePullSecrets" => list_for(p("imagePullSecrets"), |v| obj! {
+										"name" => v.clone(),
+									}),
 							},
 							If(and(p("volumes").is_set(), not(p("volumeMounts").is_set()))) => obj! {
-								"volumes" => arr![
-									list_for(p("volumes"), |v| obj! {
-											"name" => v.get("name"),
-											If(eq(v.get("type"), "pvc")) => obj! {
-												"persistentVolumeClaim" => obj! {
-													"claimName" => v.get("claimName"),
+								"volumes" => list_for(p("volumes"), |v| obj! {
+										"name" => v.get("name"),
+										If(eq(v.get("type"), "pvc")) => obj! {
+											"persistentVolumeClaim" => obj! {
+												"claimName" => v.get("claimName"),
+											},
+										},
+										If(eq(v.get("type"), "configMap")) => obj! {
+											"configMap" => obj! {
+												"defaultMode" => v.get("defaultMode"),
+												"name" => v.get("cmName"),
+												If(v.get("items").is_set()) => obj! {
+													"items" => v.get("items"),
 												},
 											},
-											If(eq(v.get("type"), "configMap")) => obj! {
-												"configMap" => obj! {
-													"defaultMode" => v.get("defaultMode"),
-													"name" => v.get("cmName"),
-													If(v.get("items").is_set()) => obj! {
-														"items" => v.get("items"),
-													},
+										},
+										If(eq(v.get("type"), "secret")) => obj! {
+											"secret" => obj! {
+												"defaultMode" => v.get("defaultMode"),
+												"secretName" => v.get("secretName"),
+												If(v.get("items").is_set()) => obj! {
+													"items" => v.get("items"),
 												},
 											},
-											If(eq(v.get("type"), "secret")) => obj! {
-												"secret" => obj! {
-													"defaultMode" => v.get("defaultMode"),
-													"secretName" => v.get("secretName"),
-													If(v.get("items").is_set()) => obj! {
-														"items" => v.get("items"),
-													},
-												},
+										},
+										If(eq(v.get("type"), "emptyDir")) => obj! {
+											"emptyDir" => obj! {
+												"medium" => v.get("medium"),
 											},
-											If(eq(v.get("type"), "emptyDir")) => obj! {
-												"emptyDir" => obj! {
-													"medium" => v.get("medium"),
-												},
-											},
-										}),
-								],
+										},
+									}),
 							},
 							If(p("volumeMounts").is_set()) => obj! {
 								"volumes" => deDupVolumesArray.clone(),

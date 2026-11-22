@@ -49,40 +49,36 @@ pub fn expose() -> String {
 						},
 						If(p("port").is_set()) => obj! {
 							If(not(p("ports").is_set())) => obj! {
-								"ports" => arr![
-									list_for(p("port"), |p_| obj! {
-											"name" => add("port-", strconv::format_int(p_.clone(), 10)),
-											"port" => p_.clone(),
-											"targetPort" => p_.clone(),
-										}),
-								],
+								"ports" => list_for(p("port"), |p_| obj! {
+										"name" => add("port-", strconv::format_int(p_.clone(), 10)),
+										"port" => p_.clone(),
+										"targetPort" => p_.clone(),
+									}),
 							},
 						},
 						If(p("ports").is_set()) => obj! {
-							"ports" => arr![
-								list_for(p("ports"), |v| obj! {
-										"port" => v.get("port"),
-										"targetPort" => v.get("port"),
-										If(v.get("name").is_set()) => obj! {
-											"name" => v.get("name"),
+							"ports" => list_for(p("ports"), |v| obj! {
+									"port" => v.get("port"),
+									"targetPort" => v.get("port"),
+									If(v.get("name").is_set()) => obj! {
+										"name" => v.get("name"),
+									},
+									If(not(v.get("name").is_set())) => obj! {
+										name => add("port-", strconv::format_int(v.get("port"), 10)),
+										"name" => string_type().default(name.clone()),
+										If(ne(v.get("protocol"), "TCP")) => obj! {
+											"name" => add(add(name.clone(), "-"), strings::to_lower(v.get("protocol"))),
 										},
-										If(not(v.get("name").is_set())) => obj! {
-											name => add("port-", strconv::format_int(v.get("port"), 10)),
-											"name" => string_type().default(name.clone()),
-											If(ne(v.get("protocol"), "TCP")) => obj! {
-												"name" => add(add(name.clone(), "-"), strings::to_lower(v.get("protocol"))),
-											},
+									},
+									If(v.get("nodePort").is_set()) => obj! {
+										If(eq(p("type"), "NodePort")) => obj! {
+											"nodePort" => v.get("nodePort"),
 										},
-										If(v.get("nodePort").is_set()) => obj! {
-											If(eq(p("type"), "NodePort")) => obj! {
-												"nodePort" => v.get("nodePort"),
-											},
-										},
-										If(v.get("protocol").is_set()) => obj! {
-											"protocol" => v.get("protocol"),
-										},
-									}),
-							],
+									},
+									If(v.get("protocol").is_set()) => obj! {
+										"protocol" => v.get("protocol"),
+									},
+								}),
 						},
 						"type" => p("type"),
 					},

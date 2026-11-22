@@ -39,13 +39,11 @@ fun restartWorkflow(): String = defineWorkflowStep(
 		"every" to paramOf(stringType.matches("^[0-9]+(s|m|h|d)\$")).describe("Schedule recurring restarts every specified duration (e.g., \"5m\", \"1h\", \"24h\")").optional(),
 	)),
 	run = obj(
-		paramCount to len(arr(
-			listFor(arr(
-				"at",
-				"after",
-				"every",
-			), { k -> onlyIf(field(at(params, k), "value").isSet(), 1) }),
-		)),
+		paramCount to len(listFor(arr(
+			"at",
+			"after",
+			"every",
+		), { k -> onlyIf(field(at(params, k), "value").isSet(), 1) })),
 		If(ne(paramCount, 1)) to obj(
 			"validateParams" to call(BuiltinFail, BuiltinFailParams(
 				message = As<String>(fmt("Exactly one of 'at', 'after', or 'every' parameters must be specified (found {})", paramCount)),

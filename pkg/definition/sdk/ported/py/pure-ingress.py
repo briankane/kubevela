@@ -80,18 +80,16 @@ print(define_trait(
 						{
 							"host": p.domain,
 							"http": {
-								"paths": [
-									list_for_kv(p.http, lambda k, v: {
-											"path": k,
-											If(not_(legacy)): {
-												"pathType": "ImplementationSpecific",
-											},
-											"backend": all_of(backend, {
-												service: ctx.name,
-												port: v,
-											}),
+								"paths": list_for_kv(p.http, lambda k, v: {
+										"path": k,
+										If(not_(legacy)): {
+											"pathType": "ImplementationSpecific",
+										},
+										"backend": all_of(backend, {
+											service: ctx.name,
+											port: v,
 										}),
-								],
+									}),
 							},
 						},
 					],

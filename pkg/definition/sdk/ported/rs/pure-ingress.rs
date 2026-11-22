@@ -76,18 +76,16 @@ pub fn pure_ingress() -> String {
 							obj! {
 								"host" => p("domain"),
 								"http" => obj! {
-									"paths" => arr![
-										list_for_kv(p("http"), |k, v| obj! {
-												"path" => k.clone(),
-												If(not(legacy.clone())) => obj! {
-													"pathType" => "ImplementationSpecific",
-												},
-												"backend" => all!(backend.clone(), obj! {
-													service => ctx().get("name"),
-													port => v.clone(),
-												}),
+									"paths" => list_for_kv(p("http"), |k, v| obj! {
+											"path" => k.clone(),
+											If(not(legacy.clone())) => obj! {
+												"pathType" => "ImplementationSpecific",
+											},
+											"backend" => all!(backend.clone(), obj! {
+												service => ctx().get("name"),
+												port => v.clone(),
 											}),
-									],
+										}),
 								},
 							},
 						],

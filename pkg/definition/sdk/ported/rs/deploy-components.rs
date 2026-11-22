@@ -32,12 +32,8 @@ pub fn deploy_components() -> String {
 		run: obj! {
 			"components" => OAM_LOAD_COMPONETS,
 			// Iterating (not an indexed lookup) avoids evaluating before "components" resolves.
-			loadedNames => arr![
-				list_for_kv(components.get("$returns").get("value"), |name, _| name.clone()),
-			],
-			missingComponents => arr![
-				list_for(p("components"), |entry| only_if(not(list::contains(loadedNames.clone(), entry.get("name"))), entry.get("name"))),
-			],
+			loadedNames => list_for_kv(components.get("$returns").get("value"), |name, _| name.clone()),
+			missingComponents => list_for(p("components"), |entry| only_if(not(list::contains(loadedNames.clone(), entry.get("name"))), entry.get("name"))),
 			If(gt(len(missingComponents.clone()), 0)) => obj! {
 				"validateComponents" => call(BUILTIN_FAIL, BuiltinFailParams {
 					message: as_val(fmt!("component(s) not found in application: {}", strings::join(missingComponents.clone(), ", "))),

@@ -163,14 +163,12 @@ func Nocalhost() ([]byte, error) {
 										}},
 									}},
 									{sdk.If(sdk.P("persistentVolumeDirs").IsSet()), sdk.Obj{
-										{"persistentVolumeDirs", sdk.Arr{
-											sdk.ListFor(sdk.P("persistentVolumeDirs"), func(v sdk.Dyn) any {
-												return sdk.Obj{
-													{"path", v.Get("path")},
-													{"capacity", v.Get("capacity")},
-												}
-											}),
-										}},
+										{"persistentVolumeDirs", sdk.ListFor(sdk.P("persistentVolumeDirs"), func(v sdk.Dyn) any {
+											return sdk.Obj{
+												{"path", v.Get("path")},
+												{"capacity", v.Get("capacity")},
+											}
+										})},
 									}},
 									{"command", sdk.Obj{
 										{"run", sdk.P("command").Get("run")},
@@ -186,14 +184,12 @@ func Nocalhost() ([]byte, error) {
 										{"ignoreFilePattern", sdk.P("sync").Get("ignoreFilePattern")},
 									}},
 									{sdk.If(sdk.P("env").IsSet()), sdk.Obj{
-										{"env", sdk.Arr{
-											sdk.ListFor(sdk.P("env"), func(v sdk.Dyn) any {
-												return sdk.Obj{
-													{"name", v.Get("name")},
-													{"value", v.Get("value")},
-												}
-											}),
-										}},
+										{"env", sdk.ListFor(sdk.P("env"), func(v sdk.Dyn) any {
+											return sdk.Obj{
+												{"name", v.Get("name")},
+												{"value", v.Get("value")},
+											}
+										})},
 									}},
 									{"portForward", sdk.OneOf(sdk.Arr{
 										sdk.Fmt("%v:%v", servicePort, servicePort),
