@@ -26,11 +26,13 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	kerrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/tools/record"
 	"k8s.io/klog/v2"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/pkg/componentdispatch"
 	"github.com/oam-dev/kubevela/pkg/multicluster"
 )
@@ -113,24 +115,84 @@ func (p *TrustPusher) Start(ctx context.Context) error {
 // NeedLeaderElection is true: one replica pushes.
 func (p *TrustPusher) NeedLeaderElection() bool { return true }
 
-// Push writes the trusted keys to every cluster and reports keys it did not issue.
+// Push rotates the signing key if an operator asked for it, retires keys no Component carries,
+// then writes the trusted keys to every cluster and reports keys it did not issue.
 func (p *TrustPusher) Push(ctx context.Context) error {
-	ring, err := componentdispatch.EnsureSigningKeys(ctx, componentdispatch.ReadThrough{Client: p.Client, Reader: p.Reader}, p.Namespace)
+	keys := componentdispatch.ReadThrough{Client: p.Client, Reader: p.Reader}
+	rotated, err := componentdispatch.RotateIfRequested(ctx, keys, p.Namespace)
+	if err != nil {
+		return fmt.Errorf("rotating the component signing key: %w", err)
+	}
+	ring, err := componentdispatch.EnsureSigningKeys(ctx, keys, p.Namespace)
 	if err != nil {
 		return err
 	}
-	want := componentdispatch.TrustSecretData(ring)
+	if rotated {
+		p.Recorder.Eventf(p.signingKeysRef(), corev1.EventTypeNormal, "RotatedSigningKey",
+			"component signing key %s is now active; earlier keys stay trusted until no Component carries them", ring.Active)
+	}
 	clusters, err := p.Clusters(ctx)
 	if err != nil {
 		return fmt.Errorf("listing clusters: %w", err)
 	}
+	all := append([]string{multicluster.ClusterLocalName}, clusters...)
 	var errs []error
-	for _, cluster := range append([]string{multicluster.ClusterLocalName}, clusters...) {
+	// Never in the pass that rotated: a reconcile that read the keys before may still sign with
+	// the old one.
+	if !rotated {
+		retired, err := p.retireUnused(ctx, keys, ring, all)
+		if err != nil {
+			errs = append(errs, err)
+		}
+		if retired {
+			if ring, err = componentdispatch.EnsureSigningKeys(ctx, keys, p.Namespace); err != nil {
+				return err
+			}
+		}
+	}
+	want := componentdispatch.TrustSecretData(ring)
+	for _, cluster := range all {
 		if err := p.pushTo(multicluster.ContextWithClusterName(ctx, cluster), cluster, want); err != nil {
 			errs = append(errs, fmt.Errorf("cluster %s: %w", cluster, err))
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// retireUnused retires every key other than the active one that no Component on any cluster
+// is signed with or has sealed values to. A cluster it cannot list holds every key in use.
+func (p *TrustPusher) retireUnused(ctx context.Context, keys client.Client, ring *componentdispatch.KeyRing, clusters []string) (bool, error) {
+	if len(ring.Keys) < 2 {
+		return false, nil
+	}
+	inUse := map[string]bool{ring.Active: true}
+	for _, cluster := range clusters {
+		list := &v1alpha1.ComponentList{}
+		err := p.Reader.List(multicluster.ContextWithClusterName(ctx, cluster), list)
+		if meta.IsNoMatchError(err) {
+			continue // no Component API there, so no Components
+		}
+		if err != nil {
+			return false, fmt.Errorf("listing Components on cluster %s to retire signing keys: %w", cluster, err)
+		}
+		for _, c := range list.Items {
+			inUse[c.Spec.Signature.KeyID] = true
+			inUse[c.Status.SealedWith] = true
+		}
+	}
+	retired := false
+	for id := range ring.Keys {
+		if inUse[id] {
+			continue
+		}
+		if err := componentdispatch.RetireSigningKey(ctx, keys, p.Namespace, id); err != nil {
+			return retired, fmt.Errorf("retiring component signing key %s: %w", id, err)
+		}
+		retired = true
+		p.Recorder.Eventf(p.signingKeysRef(), corev1.EventTypeNormal, "RetiredSigningKey",
+			"component signing key %s retired: no Component carries it", id)
+	}
+	return retired, nil
 }
 
 func (p *TrustPusher) pushTo(ctx context.Context, cluster string, want map[string][]byte) error {

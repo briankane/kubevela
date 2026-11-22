@@ -30,6 +30,7 @@ import (
 	. "github.com/onsi/gomega"
 	corev1 "k8s.io/api/core/v1"
 	kerrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -535,6 +536,63 @@ var _ = Describe("Component dispatch", func() {
 		Expect(k8sClient.Get(ctx, compKey, &v1alpha1.Component{})).To(Succeed(), "the Component is what delivers web")
 		Expect(k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: componentName(ns, "shop", "web") + payloadSuffix}, &corev1.Secret{})).To(Succeed())
 		Expect(complete).To(BeTrue())
+	})
+
+	It("re-signs a settled Component with the active key after a rotation, at the same revision", func() {
+		featuregatetesting.SetFeatureGateDuringTest(GinkgoT(), utilfeature.DefaultFeatureGate, features.EnableComponentDispatch, true)
+		pub1, priv1, err := ed25519.GenerateKey(rand.Reader)
+		Expect(err).NotTo(HaveOccurred())
+		pub2, priv2, err := ed25519.GenerateKey(rand.Reader)
+		Expect(err).NotTo(HaveOccurred())
+		reconciler.ComponentKeys = newRingKeys(priv1)
+		DeferCleanup(func() { reconciler.ComponentKeys = nil })
+		agent := &component.Reconciler{Client: k8sClient, Keys: component.StaticKeys{"hub-1": pub1, "hub-2": pub2}, Cluster: "local", Recorder: record.NewFakeRecorder(100)}
+
+		ns := "component-rotation"
+		Expect(k8sClient.Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: ns}})).Should(SatisfyAny(BeNil(), &util.AlreadyExistMatcher{}))
+		def := &v1beta1.ComponentDefinition{}
+		defJSON, err := yaml.YAMLToJSON([]byte(dispatchConfigDefinition))
+		Expect(err).NotTo(HaveOccurred())
+		Expect(json.Unmarshal(defJSON, def)).To(Succeed())
+		Expect(k8sClient.Create(ctx, def)).Should(SatisfyAny(BeNil(), &util.AlreadyExistMatcher{}))
+
+		app := &v1beta1.Application{
+			ObjectMeta: metav1.ObjectMeta{Name: "shop", Namespace: ns, Annotations: map[string]string{oam.AnnotationDispatch: oam.DispatchComponent}},
+			Spec: v1beta1.ApplicationSpec{Components: []common.ApplicationComponent{
+				{Name: "web", Type: "dispatch-config", Properties: &runtime.RawExtension{Raw: []byte(`{"ready":"yes"}`)}}}},
+		}
+		Expect(k8sClient.Create(ctx, app)).To(Succeed())
+		appKey := client.ObjectKeyFromObject(app)
+		compKey := types.NamespacedName{Namespace: ns, Name: componentName(ns, "shop", "web")}
+		settle := func() {
+			_, err := testutil.ReconcileOnceAfterFinalizer(reconciler, reconcile.Request{NamespacedName: appKey})
+			Expect(err).NotTo(HaveOccurred())
+			_, err = agent.Reconcile(ctx, ctrl.Request{NamespacedName: compKey})
+			Expect(err).NotTo(HaveOccurred())
+		}
+		live := func() *v1alpha1.Component {
+			c := &v1alpha1.Component{}
+			Expect(k8sClient.Get(ctx, compKey, c)).To(Succeed())
+			return c
+		}
+		Eventually(func() common.ApplicationPhase {
+			settle()
+			Expect(k8sClient.Get(ctx, appKey, app)).To(Succeed())
+			return app.Status.Phase
+		}, "15s", "100ms").Should(Equal(common.ApplicationRunning))
+		before := live()
+		Expect(before.Spec.Signature.KeyID).To(Equal("hub-1"))
+
+		By("hub-2 becomes the active key, hub-1 still trusted")
+		reconciler.ComponentKeys = ringKeys{ring: &componentdispatch.KeyRing{Active: "hub-2",
+			Keys: map[string]ed25519.PrivateKey{"hub-1": priv1, "hub-2": priv2}}}
+		Eventually(func() string {
+			settle()
+			return live().Spec.Signature.KeyID
+		}, "15s", "100ms").Should(Equal("hub-2"))
+		after := live()
+		Expect(after.Spec.Revision).To(Equal(before.Spec.Revision), "the spec is unchanged, so the revision is too")
+		Expect(meta.IsStatusConditionTrue(after.Status.Conditions, component.ConditionVerified)).To(BeTrue())
 	})
 
 	It("dispatches a PostDispatch trait as the next revision once the workload is healthy, and keeps it", func() {

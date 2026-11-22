@@ -41,6 +41,9 @@ const (
 	SigningKeysSecret = "vela-component-signing-keys"
 	// TrustSecret holds the hub public keys a cluster trusts, in its system namespace.
 	TrustSecret = "vela-component-trust"
+	// AnnotationRotateSigningKey on the signing keys Secret asks for a rotation: the hub adds a
+	// key, makes it the active one, and removes the annotation.
+	AnnotationRotateSigningKey = "component.oam.dev/rotate-signing-key"
 	// activeKey names, in the signing keys Secret, the key ID new signatures use. Key IDs
 	// cannot collide with it: they always start with "hub-".
 	activeKey = "active"
@@ -142,6 +145,40 @@ func RotateSigningKey(ctx context.Context, cli client.Client, namespace string) 
 		return err
 	})
 	return ring, err
+}
+
+// RotateIfRequested rotates the signing key when the keys Secret carries
+// AnnotationRotateSigningKey, removing the annotation in the same write. It reports whether it
+// rotated.
+func RotateIfRequested(ctx context.Context, cli client.Client, namespace string) (bool, error) {
+	rotated := false
+	err := retry.RetryOnConflict(retry.DefaultRetry, func() error {
+		rotated = false
+		secret := &corev1.Secret{}
+		err := cli.Get(ctx, client.ObjectKey{Namespace: namespace, Name: SigningKeysSecret}, secret)
+		if kerrors.IsNotFound(err) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if _, ok := secret.Annotations[AnnotationRotateSigningKey]; !ok {
+			return nil
+		}
+		id, priv, err := newKey()
+		if err != nil {
+			return err
+		}
+		delete(secret.Annotations, AnnotationRotateSigningKey)
+		secret.Data[id] = priv.Seed()
+		secret.Data[activeKey] = []byte(id)
+		if err := cli.Update(ctx, secret); err != nil {
+			return err
+		}
+		rotated = true
+		return nil
+	})
+	return rotated, err
 }
 
 // RetireSigningKey removes a key that is no longer active.
