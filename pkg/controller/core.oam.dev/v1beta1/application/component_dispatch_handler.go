@@ -20,12 +20,15 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/crossplane/crossplane-runtime/v2/pkg/event"
 	"sort"
 	"strings"
+	"time"
 
 	monitorContext "github.com/kubevela/pkg/monitor/context"
 	"github.com/pkg/errors"
 	kerrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	utilfeature "k8s.io/apiserver/pkg/util/feature"
@@ -80,28 +83,28 @@ func (h *AppHandler) reader() client.Reader {
 // signed Components asked to observe what all reads of it, and reports their health as the
 // component's service status.
 func (h *AppHandler) dispatchComponent(ctx context.Context, wl *appfile.Component, workload *unstructured.Unstructured,
-	traits []*unstructured.Unstructured, all []common.ApplicationComponent, cluster, overrideNamespace, replicaKey string) (bool, error) {
+	traits []*unstructured.Unstructured, all []common.ApplicationComponent, cluster, overrideNamespace, replicaKey string) (bool, string, error) {
 	rendered, err := h.renderedComponent(wl, workload, traits, cluster, overrideNamespace, replicaKey)
 	if err != nil {
-		return false, err
+		return false, "", err
 	}
 	if rendered.reads, err = h.readsOfProducer(wl.Name, all); err != nil {
-		return false, err
+		return false, "", err
 	}
 	packages, err := rendered.packages()
 	if err != nil {
-		return false, err
+		return false, "", err
 	}
 	delivered := make([]deliveredComponent, 0, len(packages))
 	for _, p := range packages {
 		d, err := h.deliver(ctx, p)
 		if err != nil {
-			return false, err
+			return false, "", err
 		}
 		delivered = append(delivered, d)
 	}
-	status := h.reportComponentHealth(wl, cluster, rendered.target, delivered)
-	return status.Healthy, nil
+	status, late := h.reportComponentHealth(wl, cluster, rendered.target, delivered)
+	return status.Healthy, late, nil
 }
 
 // componentHealthCheck reads the health of a component's Components without dispatching.
@@ -124,9 +127,10 @@ func (h *AppHandler) componentHealthCheck(ctx context.Context, wl *appfile.Compo
 			live = &v1alpha1.Component{}
 			live.Name, live.Namespace = t.name(), t.namespace
 		}
-		delivered = append(delivered, deliveredComponent{target: t, component: live, observed: observedHealth(live), reported: live.Status.Health})
+		delivered = append(delivered, deliveredComponent{target: t, component: live, observed: observedHealth(live), reported: live.Status.Health,
+			dispatchedAt: dispatchedAt(live), lastApplied: live.Status.ObservedRevision})
 	}
-	status := h.reportComponentHealth(wl, cluster, target, delivered)
+	status, _ := h.reportComponentHealth(wl, cluster, target, delivered)
 	return status.Healthy, &status, nil
 }
 
@@ -207,6 +211,10 @@ type deliveredComponent struct {
 	observed *common.ApplicationComponentStatus
 	// reported is vela-agent's latest report, of whichever revision it last evaluated.
 	reported *common.ApplicationComponentStatus
+	// dispatchedAt is when the hub wrote the current revision; zero when unknown.
+	dispatchedAt time.Time
+	// lastApplied is the revision vela-agent last applied; 0 when it has applied none.
+	lastApplied int64
 }
 
 // deliver writes the payload Secret, then the signed Component, keeping the live revision
@@ -224,6 +232,7 @@ func (h *AppHandler) deliver(ctx context.Context, p componentPackage) (delivered
 	if err != nil {
 		return deliveredComponent{}, err
 	}
+	written := time.Now().UTC().Truncate(time.Second)
 	if live != nil {
 		same, err := componentdispatch.SameSpec(live, comp)
 		if err != nil {
@@ -231,8 +240,11 @@ func (h *AppHandler) deliver(ctx context.Context, p componentPackage) (delivered
 		}
 		if !same {
 			comp.Spec.Revision++
+		} else if at := dispatchedAt(live); !at.IsZero() {
+			written = at
 		}
 	}
+	metav1.SetMetaDataAnnotation(&comp.ObjectMeta, oam.AnnotationDispatchedAt, written.Format(time.RFC3339))
 	if h.componentKeys == nil {
 		return deliveredComponent{}, errors.New("component dispatch is on, but the controller has no component signing keys")
 	}
@@ -253,9 +265,10 @@ func (h *AppHandler) deliver(ctx context.Context, p componentPackage) (delivered
 			return deliveredComponent{}, errors.WithMessagef(err, "dispatching component %s/%s to cluster %s", comp.Namespace, comp.Name, p.target.cluster)
 		}
 	}
-	d := deliveredComponent{target: p.target, component: comp}
+	d := deliveredComponent{target: p.target, component: comp, dispatchedAt: written}
 	if live != nil {
 		d.reported = live.Status.Health
+		d.lastApplied = live.Status.ObservedRevision
 	}
 	if live != nil && live.Spec.Revision == comp.Spec.Revision {
 		d.observed = observedHealth(live)
@@ -290,10 +303,45 @@ func observedHealth(c *v1alpha1.Component) *common.ApplicationComponentStatus {
 	return c.Status.Health
 }
 
+// dispatchedAt is when the hub wrote c's current revision, zero when it did not say.
+func dispatchedAt(c *v1alpha1.Component) time.Time {
+	at, err := time.Parse(time.RFC3339, c.GetAnnotations()[oam.AnnotationDispatchedAt])
+	if err != nil {
+		return time.Time{}
+	}
+	return at
+}
+
+// overdue says what is wrong when vela-agent has not applied d's revision within timeout
+// of the hub writing it, and is empty otherwise.
+func overdue(d deliveredComponent, now time.Time, timeout time.Duration) string {
+	c := d.component
+	if d.dispatchedAt.IsZero() || d.lastApplied == c.Spec.Revision {
+		return ""
+	}
+	waited := now.Sub(d.dispatchedAt).Round(time.Second)
+	if waited <= timeout {
+		return ""
+	}
+	if d.lastApplied == 0 {
+		return fmt.Sprintf("nothing on cluster %s has reconciled Component %s/%s in %s: is vela-agent running there?",
+			d.target.cluster, c.Namespace, c.Name, waited)
+	}
+	return fmt.Sprintf("vela-agent on cluster %s has not applied revision %d of Component %s/%s in %s (last applied %d)",
+		d.target.cluster, c.Spec.Revision, c.Namespace, c.Name, waited, d.lastApplied)
+}
+
 // reportComponentHealth records and returns the component's service status, from what
 // vela-agent reported for each of its Components. The status names the cluster as the
-// placement did, empty for the hub by default, as the in-process path does.
-func (h *AppHandler) reportComponentHealth(wl *appfile.Component, cluster string, target componentTarget, delivered []deliveredComponent) common.ApplicationComponentStatus {
+// placement did, empty for the hub by default, as the in-process path does. It also returns
+// what is wrong when a Component has waited on vela-agent past the timeout, which the
+// status message then says too.
+func (h *AppHandler) reportComponentHealth(wl *appfile.Component, cluster string, target componentTarget, delivered []deliveredComponent) (common.ApplicationComponentStatus, string) {
+	timeout := h.componentReconcilerTimeout
+	if timeout <= 0 {
+		timeout = defaultComponentReconcilerTimeout
+	}
+	late := ""
 	status := h.getServiceStatus(common.ApplicationComponentStatus{
 		Name:               wl.Name,
 		WorkloadDefinition: wl.FullTemplate.Reference.Definition,
@@ -314,6 +362,12 @@ func (h *AppHandler) reportComponentHealth(wl *appfile.Component, cluster string
 			if d.component.Spec.Revision == 0 {
 				status.Message = fmt.Sprintf("Component %s/%s has not been dispatched to cluster %s", d.component.Namespace, d.component.Name, d.target.cluster)
 			}
+			if late = overdue(d, time.Now(), timeout); late != "" {
+				status.Message = late
+				if h.recorder != nil {
+					h.recorder.Event(h.app, event.Warning(reasonComponentNotApplied, errors.New(late)))
+				}
+			}
 			break
 		}
 		o := d.observed
@@ -329,8 +383,15 @@ func (h *AppHandler) reportComponentHealth(wl *appfile.Component, cluster string
 	}
 	h.recordComponentSourceReads(wl, &status)
 	h.addServiceStatus(true, status)
-	return status
+	return status, late
 }
+
+// defaultComponentReconcilerTimeout is how long a Component waits on vela-agent before it is
+// reported, when the controller sets none.
+const defaultComponentReconcilerTimeout = 2 * time.Minute
+
+// reasonComponentNotApplied is the event reason for a Component vela-agent has not applied in time.
+const reasonComponentNotApplied = "ComponentNotApplied"
 
 // toManifest is obj as the keeper applies it: no status, no server-set metadata.
 func toManifest(obj runtime.Object) (*unstructured.Unstructured, error) {

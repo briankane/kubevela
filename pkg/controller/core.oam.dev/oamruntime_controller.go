@@ -16,6 +16,8 @@ limitations under the License.
 
 package core_oam_dev
 
+import "time"
+
 // Args args used by controller
 type Args struct {
 
@@ -53,4 +55,8 @@ type Args struct {
 	// ComponentKeysNamespace holds the hub's component signing keys. Set when Component
 	// dispatch is on; the Application controller signs what it dispatches with them.
 	ComponentKeysNamespace string
+
+	// ComponentReconcilerTimeout is how long a dispatched Component may wait for vela-agent
+	// to apply its revision before its Application reports that nothing is applying it.
+	ComponentReconcilerTimeout time.Duration
 }

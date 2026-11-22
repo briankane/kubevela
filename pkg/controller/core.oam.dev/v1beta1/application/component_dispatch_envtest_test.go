@@ -24,6 +24,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -907,5 +908,86 @@ var _ = Describe("Component dispatch", func() {
 		}, "20s", "100ms").Should(BeTrue())
 		Expect(kerrors.IsNotFound(k8sClient.Get(ctx, compKey("web"), &v1alpha1.Component{}))).To(BeTrue())
 		Expect(configMapExists("web")).To(BeFalse())
+	})
+
+	It("says when nothing on a cluster applies a Component in time, and carries on when vela-agent does", func() {
+		featuregatetesting.SetFeatureGateDuringTest(GinkgoT(), utilfeature.DefaultFeatureGate, features.EnableComponentDispatch, true)
+		pub, priv, err := ed25519.GenerateKey(rand.Reader)
+		Expect(err).NotTo(HaveOccurred())
+		reconciler.ComponentKeys = newRingKeys(priv)
+		reconciler.ComponentReconcilerTimeout = time.Nanosecond
+		DeferCleanup(func() { reconciler.ComponentKeys, reconciler.ComponentReconcilerTimeout = nil, 0 })
+		agent := &component.Reconciler{Client: k8sClient, Keys: component.StaticKeys{"hub-1": pub}, Cluster: "local", Recorder: record.NewFakeRecorder(100)}
+
+		ns := "component-not-applied"
+		Expect(k8sClient.Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: ns}})).Should(SatisfyAny(BeNil(), &util.AlreadyExistMatcher{}))
+		def := &v1beta1.ComponentDefinition{}
+		defJSON, err := yaml.YAMLToJSON([]byte(dispatchConfigDefinition))
+		Expect(err).NotTo(HaveOccurred())
+		Expect(json.Unmarshal(defJSON, def)).To(Succeed())
+		Expect(k8sClient.Create(ctx, def)).Should(SatisfyAny(BeNil(), &util.AlreadyExistMatcher{}))
+
+		app := &v1beta1.Application{
+			ObjectMeta: metav1.ObjectMeta{Name: "shop", Namespace: ns,
+				Annotations: map[string]string{oam.AnnotationDispatch: oam.DispatchComponent}},
+			Spec: v1beta1.ApplicationSpec{Components: []common.ApplicationComponent{
+				{Name: "web", Type: "dispatch-config", Properties: &runtime.RawExtension{Raw: []byte(`{"ready":"yes"}`)}}}},
+		}
+		Expect(k8sClient.Create(ctx, app)).To(Succeed())
+		appKey := client.ObjectKeyFromObject(app)
+		compKey := types.NamespacedName{Namespace: ns, Name: "shop-web-local"}
+		reconcileHub := func() {
+			_, err := testutil.ReconcileOnceAfterFinalizer(reconciler, reconcile.Request{NamespacedName: appKey})
+			Expect(err).NotTo(HaveOccurred())
+		}
+		// stepMessage is the deploy step's message, after a reconcile of the hub alone.
+		stepMessage := func() string {
+			reconcileHub()
+			Expect(k8sClient.Get(ctx, appKey, app)).To(Succeed())
+			if app.Status.Workflow == nil || len(app.Status.Workflow.Steps) == 0 {
+				return ""
+			}
+			return app.Status.Workflow.Steps[0].Message
+		}
+		serviceMessage := func() string {
+			for _, svc := range app.Status.Services {
+				if svc.Name == "web" {
+					return svc.Message
+				}
+			}
+			return ""
+		}
+
+		By("with no vela-agent, the Application says nothing on the cluster has reconciled the Component")
+		Eventually(stepMessage, "15s", "200ms").Should(ContainSubstring(
+			"nothing on cluster local has reconciled Component " + ns + "/shop-web-local"))
+		Expect(serviceMessage()).To(ContainSubstring("is vela-agent running there?"))
+		comp := &v1alpha1.Component{}
+		Expect(k8sClient.Get(ctx, compKey, comp)).To(Succeed())
+		stamp := comp.Annotations[oam.AnnotationDispatchedAt]
+		Expect(stamp).NotTo(BeEmpty())
+		time.Sleep(1100 * time.Millisecond) // stamps are to the second
+		reconcileHub()
+		Expect(k8sClient.Get(ctx, compKey, comp)).To(Succeed())
+		Expect(comp.Annotations[oam.AnnotationDispatchedAt]).To(Equal(stamp), "an unchanged revision keeps when it was written")
+
+		By("once vela-agent applies it, the Application carries on by itself")
+		Eventually(func() common.ApplicationPhase {
+			reconcileHub()
+			_, err := agent.Reconcile(ctx, ctrl.Request{NamespacedName: compKey})
+			Expect(err).NotTo(HaveOccurred())
+			Expect(k8sClient.Get(ctx, appKey, app)).To(Succeed())
+			return app.Status.Phase
+		}, "15s", "100ms").Should(Equal(common.ApplicationRunning))
+
+		By("a revision vela-agent does not apply is reported with the one it last applied")
+		Eventually(func() error {
+			Expect(k8sClient.Get(ctx, appKey, app)).To(Succeed())
+			app.Spec.Components[0].Properties = &runtime.RawExtension{Raw: []byte(`{"ready":"no"}`)}
+			return k8sClient.Update(ctx, app)
+		}, "5s", "100ms").Should(Succeed())
+		Eventually(stepMessage, "15s", "200ms").Should(ContainSubstring(
+			"vela-agent on cluster local has not applied revision 2 of Component " + ns + "/shop-web-local"))
+		Expect(serviceMessage()).To(ContainSubstring("(last applied 1)"))
 	})
 })

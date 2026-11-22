@@ -195,7 +195,7 @@ The payload Secret is written before the Component. A reader that sees the new S
 
 The hub reads `Component.status` through the Dispatcher. For cluster-gateway that is a direct read of the Component through the proxy; for OCM, `ManifestWork` feedback rules carry `observedRevision`, `health` and `status.observed` back.
 
-A Component whose `observedRevision` stays empty past a timeout means nothing in its cluster is reconciling it. The Application reports that by cluster, rather than waiting silently at its deploy step.
+The hub stamps each Component revision it writes with `component.oam.dev/dispatched-at`. If vela-agent has not applied that revision within `--component-reconciler-timeout` (default 2m), the Application says so by cluster, in the component's service message, the deploy step's message and a `ComponentNotApplied` event, rather than waiting silently: "nothing on cluster X has reconciled Component ns/name" when `observedRevision` is empty, or "vela-agent on cluster X has not applied revision N ... (last applied M)" when it is behind. The Application keeps waiting, so an agent that comes back carries on with no manual step.
 
 ---
 
