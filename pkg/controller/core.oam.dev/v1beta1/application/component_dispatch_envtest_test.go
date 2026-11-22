@@ -637,6 +637,75 @@ var _ = Describe("Component dispatch", func() {
 		}, "15s", "100ms").Should(Equal(map[string]string{"ready": "yes", "text": "two"}))
 	})
 
+	It("dispatches a replicated component's PostDispatch trait to each replica's Component", func() {
+		featuregatetesting.SetFeatureGateDuringTest(GinkgoT(), utilfeature.DefaultFeatureGate, features.EnableComponentDispatch, true)
+		pub, priv, err := ed25519.GenerateKey(rand.Reader)
+		Expect(err).NotTo(HaveOccurred())
+		reconciler.ComponentKeys = newRingKeys(priv)
+		DeferCleanup(func() { reconciler.ComponentKeys = nil })
+		agent := &component.Reconciler{Client: k8sClient, Keys: component.StaticKeys{"hub-1": pub}, Cluster: "local", Recorder: record.NewFakeRecorder(100)}
+
+		ns := "component-replicated-post"
+		Expect(k8sClient.Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: ns}})).Should(SatisfyAny(BeNil(), &util.AlreadyExistMatcher{}))
+		replicated := func(doc string) string {
+			doc = strings.ReplaceAll(doc, "name: dispatch-config", "name: dispatch-replica-config")
+			doc = strings.ReplaceAll(doc, "name: dispatch-post", "name: dispatch-replica-post")
+			return strings.ReplaceAll(doc, "metadata: name: context.name", `metadata: name: context.name + "-" + context.replicaKey`)
+		}
+		for _, doc := range []string{replicated(dispatchConfigDefinition), replicated(dispatchPostDefinition), dispatchDeployStepDefinition} {
+			obj := &unstructured.Unstructured{}
+			raw, err := yaml.YAMLToJSON([]byte(doc))
+			Expect(err).NotTo(HaveOccurred())
+			Expect(obj.UnmarshalJSON(raw)).To(Succeed())
+			Expect(k8sClient.Create(ctx, obj)).Should(SatisfyAny(BeNil(), &util.AlreadyExistMatcher{}))
+		}
+
+		app := &v1beta1.Application{
+			ObjectMeta: metav1.ObjectMeta{Name: "shop", Namespace: ns, Annotations: map[string]string{oam.AnnotationDispatch: oam.DispatchComponent}},
+			Spec: v1beta1.ApplicationSpec{
+				Components: []common.ApplicationComponent{{Name: "web", Type: "dispatch-replica-config",
+					Properties: &runtime.RawExtension{Raw: []byte(`{"ready":"yes"}`)},
+					Traits:     []common.ApplicationTrait{{Type: "dispatch-replica-post", Properties: &runtime.RawExtension{Raw: []byte(`{"text":"one"}`)}}}}},
+				Policies: []v1beta1.AppPolicy{{Name: "replicas", Type: "replication",
+					Properties: &runtime.RawExtension{Raw: []byte(`{"keys":["eu","us"],"selector":["web"]}`)}}},
+				Workflow: &v1beta1.Workflow{Steps: []wfTypesv1alpha1.WorkflowStep{{WorkflowStepBase: wfTypesv1alpha1.WorkflowStepBase{
+					Name: "deploy", Type: "deploy", Properties: &runtime.RawExtension{Raw: []byte(`{"policies":["replicas"]}`)}}}}},
+			},
+		}
+		Expect(k8sClient.Create(ctx, app)).To(Succeed())
+		appKey := client.ObjectKeyFromObject(app)
+		components := func() []v1alpha1.Component {
+			list := &v1alpha1.ComponentList{}
+			Expect(k8sClient.List(ctx, list, client.InNamespace(ns))).To(Succeed())
+			return list.Items
+		}
+		// rolesByReplica is each Component's resource roles, by its replica key.
+		rolesByReplica := func() map[string][]string {
+			_, err := testutil.ReconcileOnceAfterFinalizer(reconciler, reconcile.Request{NamespacedName: appKey})
+			Expect(err).NotTo(HaveOccurred())
+			out := map[string][]string{}
+			for _, c := range components() {
+				_, err := agent.Reconcile(ctx, ctrl.Request{NamespacedName: client.ObjectKeyFromObject(&c)})
+				Expect(err).NotTo(HaveOccurred())
+				var roles []string
+				for _, r := range c.Spec.Resources {
+					roles = append(roles, r.Role)
+				}
+				sort.Strings(roles)
+				out[c.Labels[oam.LabelReplicaKey]] = roles
+			}
+			return out
+		}
+
+		Eventually(rolesByReplica, "20s", "100ms").Should(Equal(map[string][]string{
+			"eu": {"output", "outputs.post"},
+			"us": {"output", "outputs.post"},
+		}), "each replica's Component carries the trait, and no Component is left without a replica key")
+		for _, key := range []string{"eu", "us"} {
+			Expect(k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: "web-" + key + "-post"}, &corev1.ConfigMap{})).To(Succeed())
+		}
+	})
+
 	It("hands an in-process component over to vela-agent and back, keeping every resource", func() {
 		featuregatetesting.SetFeatureGateDuringTest(GinkgoT(), utilfeature.DefaultFeatureGate, features.EnableComponentDispatch, true)
 		pub, priv, err := ed25519.GenerateKey(rand.Reader)
