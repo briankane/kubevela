@@ -867,6 +867,11 @@ pub fn closed(o: impl IntoValue) -> SchemaType {
     SchemaType(obj! {"$closed" => o})
 }
 
+/// rest, a list's last element, allows any more elements after the others.
+pub fn rest() -> Value {
+    obj! {"$rest" => true}
+}
+
 /// open is the object o allowing any other field.
 pub fn open(o: impl IntoValue) -> SchemaType {
     SchemaType(obj! {"$open" => o})

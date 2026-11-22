@@ -461,6 +461,9 @@ export function oneOf(...types: unknown[]): SchemaType { return new SchemaType({
 /** closed is the object type o with no fields but its own. */
 export function closed(o: unknown): SchemaType { return new SchemaType({ $closed: o }); }
 
+/** rest, a list's last element, allows any more elements after the others. */
+export const rest = { $rest: true };
+
 /** open is the object o allowing any other field. */
 export function open(o: unknown): SchemaType { return new SchemaType({ $open: o }); }
 

@@ -31,11 +31,15 @@ func Storage() ([]byte, error) {
 	v := sdk.Definition("v")
 	podTrait := sdk.Local("PodTrait")
 	configMaps := sdk.Local("configMaps")
+	devices := sdk.Local("devices")
+	e := sdk.Local("e")
 	emptyDirs := sdk.Local("emptyDirs")
+	envKeys := sdk.Local("envKeys")
 	hostPaths := sdk.Local("hostPaths")
 	i := sdk.Local("i")
 	k := sdk.Local("k")
 	mountOf := sdk.Local("mountOf")
+	mounts := sdk.Local("mounts")
 	pvcs := sdk.Local("pvcs")
 	secrets := sdk.Local("secrets")
 	v_ := sdk.Local("v")
@@ -309,15 +313,27 @@ func Storage() ([]byte, error) {
 								sdk.Each(sdk.For("w", sdk.Lists.Slice(vols, 0, i)), w.Get("name")),
 							}, v_.Get("name"))))), v_),
 						}},
-						{"containers", sdk.Raw(`[{
-	// +patchKey=name
-	// +patchStrategy=retainKeys
-	env: [for e in envKeys {name: e[0], valueFrom: (e[1]): {name: e[2], key: e[3]}}]
-	// +patchKey=name
-	volumeDevices: devices
-	// +patchKey=name
-	volumeMounts: mounts
-}, ...]`)},
+						{"containers", sdk.Arr{
+							sdk.Obj{
+								{sdk.Doc("env"), sdk.Markers(sdk.PatchKey("name"), sdk.PatchStrategy("retainKeys"))},
+								{"env", sdk.Arr{
+									sdk.Each(sdk.For("e", envKeys), sdk.Obj{
+										{"name", sdk.At(e, 0)},
+										{"valueFrom", sdk.Obj{
+											{sdk.Key(sdk.At(e, 1)), sdk.Obj{
+												{"name", sdk.At(e, 2)},
+												{"key", sdk.At(e, 3)},
+											}},
+										}},
+									}),
+								}},
+								{sdk.Doc("volumeDevices"), sdk.PatchKey("name")},
+								{"volumeDevices", devices},
+								{sdk.Doc("volumeMounts"), sdk.PatchKey("name")},
+								{"volumeMounts", mounts},
+							},
+							sdk.Rest,
+						}},
 					}},
 				}},
 			}},

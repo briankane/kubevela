@@ -49,7 +49,8 @@ import (
 // Types are values too: {"$listOf": T} is a list of T, {"$mapOf": T} a
 // struct of T by name, {"$oneOf": [...]} any of the values, {"$default":
 // [d, T]} T taking d when nothing else is given, {"$closed": T} T with
-// no fields but its own, and {"$open": T} T allowing any other field.
+// no fields but its own, and {"$open": T} T allowing any other field. A
+// list's last element {"$rest": true} allows any more elements.
 //
 // In a list, an object whose one key is "$list <clauses>" is a comprehension:
 // {"$list for v in <list>": {...}} is the element for each value.
@@ -291,6 +292,9 @@ func jsonObject(dec *json.Decoder, inList bool, lets []string) (string, error) {
 			return only(key, "*"+items[0]+" | "+items[1])
 		case key == "$closed":
 			return only(key, "close("+val+")")
+		case key == "$rest" && inList:
+			// A list's last element: any more after the others.
+			return only(key, "...")
 		case key == "$open":
 			// The object with any other field allowed.
 			if !strings.HasPrefix(val, "{") || !strings.HasSuffix(val, "}") {

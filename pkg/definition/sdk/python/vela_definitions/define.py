@@ -340,6 +340,10 @@ def closed(o: Any) -> SchemaType:
     return SchemaType({"$closed": o})
 
 
+rest: Dict[str, Any] = {"$rest": True}
+"""A list's last element: any more elements after the others."""
+
+
 def open_(o: Any) -> SchemaType:
     """The object o allowing any other field."""
     return SchemaType({"$open": o})

@@ -371,6 +371,8 @@ func (l lang) typeOp(x gTypeOp, ind string) string {
 		t = l.call(l.used(l.types[x.op]), args...)
 	case "open":
 		t = l.call(l.used(l.names["open"]), args...)
+	case "rest":
+		t = l.used(l.names["rest"])
 	default:
 		t = l.method(args[0], l.types[x.op]) + "(" + l.node(x.lit, ind) + ")"
 	}
@@ -576,7 +578,7 @@ var tsLang = lang{
 		"all": "all", "each": "each", "doc": "Doc", "let": "Let", "if": "If", "for": "For", "clause": "Clause",
 		"rawParam": "rawParam", "decl": "decl", "orElse": "orElse", "optional": "optional", "required": "required",
 		"markers": "markers", "usage": "usage", "patchKey": "patchKey", "patchStrategy": "patchStrategy", "sensitive": "sensitive", "defaultFrom": "default",
-		"add": "add", "sub": "sub", "mul": "mul", "div": "div", "neg": "neg", "gt": "gt", "ge": "ge", "lt": "lt", "le": "le", "matches": "matches", "notMatches": "notMatches", "len": "len", "at": "at", "firstOf": "firstOf", "letIn": "letIn", "field": "field", "key": "key", "embed": "embed", "clauses": "clauses", "open": "open"},
+		"add": "add", "sub": "sub", "mul": "mul", "div": "div", "neg": "neg", "gt": "gt", "ge": "ge", "lt": "lt", "le": "le", "matches": "matches", "notMatches": "notMatches", "len": "len", "at": "at", "firstOf": "firstOf", "rest": "rest", "letIn": "letIn", "field": "field", "key": "key", "embed": "embed", "clauses": "clauses", "open": "open"},
 	computed: func(k string) string { return "[" + k + "]" },
 	types: withTypeOps(map[string]string{"string": "stringType", "int": "intType", "bool": "boolType", "number": "numberType",
 		"enum": "enumType"}, [6]string{"anyType", "objectType", "listType", "mapType", "oneOf", "closed"}, lowerFirst),
@@ -774,7 +776,7 @@ var pyLang = lang{
 		"all": "all_of", "each": "each", "doc": "Doc", "let": "Let", "if": "If", "for": "For", "clause": "Clause",
 		"rawParam": "raw_param", "decl": "decl", "orElse": "or_else", "optional": "optional", "required": "required",
 		"markers": "markers", "usage": "usage", "patchKey": "patch_key", "patchStrategy": "patch_strategy", "sensitive": "sensitive", "defaultFrom": "default",
-		"add": "add", "sub": "sub", "mul": "mul", "div": "div", "neg": "neg", "gt": "gt", "ge": "ge", "lt": "lt", "le": "le", "matches": "matches", "notMatches": "not_matches", "len": "len_", "at": "at", "firstOf": "first_of", "letIn": "let_in", "field": "field", "key": "key", "embed": "embed", "clauses": "clauses", "open": "open_"},
+		"add": "add", "sub": "sub", "mul": "mul", "div": "div", "neg": "neg", "gt": "gt", "ge": "ge", "lt": "lt", "le": "le", "matches": "matches", "notMatches": "not_matches", "len": "len_", "at": "at", "firstOf": "first_of", "rest": "rest", "letIn": "let_in", "field": "field", "key": "key", "embed": "embed", "clauses": "clauses", "open": "open_"},
 	computed: func(k string) string { return k },
 	types: withTypeOps(map[string]string{"string": "string_type", "int": "int_type", "bool": "bool_type", "number": "number_type",
 		"enum": "enum_type"}, [6]string{"any_type", "object_type", "list_type", "map_type", "one_of", "closed"}, pySnake),
@@ -935,7 +937,7 @@ var goLang = lang{
 		"or": "sdk.Or", "all": "sdk.All", "each": "sdk.Each", "doc": "sdk.Doc", "let": "sdk.Let", "if": "sdk.If", "for": "sdk.For",
 		"clause": "sdk.Clause", "rawParam": "sdk.RawParam", "decl": "sdk.Decl", "orElse": "sdk.OrElse", "optional": "sdk.Optional",
 		"required": "sdk.Required", "markers": "sdk.Markers", "usage": "sdk.Usage", "patchKey": "sdk.PatchKey",
-		"patchStrategy": "sdk.PatchStrategy", "sensitive": "sdk.Sensitive", "defaultFrom": "DefaultFrom", "add": "sdk.Add", "sub": "sdk.Sub", "mul": "sdk.Mul", "div": "sdk.Div", "neg": "sdk.Neg", "gt": "sdk.Gt", "ge": "sdk.Ge", "lt": "sdk.Lt", "le": "sdk.Le", "matches": "sdk.Matches", "notMatches": "sdk.NotMatches", "len": "sdk.Len", "at": "sdk.At", "firstOf": "sdk.FirstOf", "letIn": "sdk.LetIn", "field": "sdk.Field", "key": "sdk.Key", "embed": "sdk.Embed", "clauses": "sdk.Clauses", "open": "sdk.Open"},
+		"patchStrategy": "sdk.PatchStrategy", "sensitive": "sdk.Sensitive", "defaultFrom": "DefaultFrom", "add": "sdk.Add", "sub": "sdk.Sub", "mul": "sdk.Mul", "div": "sdk.Div", "neg": "sdk.Neg", "gt": "sdk.Gt", "ge": "sdk.Ge", "lt": "sdk.Lt", "le": "sdk.Le", "matches": "sdk.Matches", "notMatches": "sdk.NotMatches", "len": "sdk.Len", "at": "sdk.At", "firstOf": "sdk.FirstOf", "rest": "sdk.Rest", "letIn": "sdk.LetIn", "field": "sdk.Field", "key": "sdk.Key", "embed": "sdk.Embed", "clauses": "sdk.Clauses", "open": "sdk.Open"},
 	computed: func(k string) string { return k },
 	types: withTypeOps(map[string]string{"string": "sdk.StringType", "int": "sdk.IntType", "bool": "sdk.BoolType", "number": "sdk.NumberType",
 		"enum": "sdk.EnumType"}, [6]string{"sdk.AnyType", "sdk.ObjectType", "sdk.ListType", "sdk.MapType", "sdk.OneOf", "sdk.Closed"},

@@ -308,6 +308,10 @@ func OneOf(types ...any) Type { return Type{Obj{{"$oneOf", Arr(types)}}} }
 // Closed is the object type o with no fields but its own.
 func Closed(o any) Type { return Type{Obj{{"$closed", o}}} }
 
+// Rest, a list's last element, allows any more elements after the others:
+// Arr{first, Rest}.
+var Rest = Obj{{"$rest", true}}
+
 // Open is the object o allowing any other field.
 func Open(o any) Type { return Type{Obj{{"$open", o}}} }
 

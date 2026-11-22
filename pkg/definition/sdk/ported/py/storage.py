@@ -2,8 +2,8 @@
 from vela_definitions.core import boolean, cue_type, enum, fmt, integer, list_of, number, string
 from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, add, all_of, and_, any_type, at, bool_type, call,
                                      clauses, context, cue, decl, def_, each, eq, int_type, key, list_type, local,
-                                     map_type, ne, not_, object_type, one_of, optional, or_, or_else, param_of,
-                                     param_refs, patch_key, raw_param, string_type, trait_schema)
+                                     map_type, markers, ne, not_, object_type, one_of, optional, or_, or_else, param_of,
+                                     param_refs, patch_key, patch_strategy, raw_param, rest, string_type, trait_schema)
 from vela_definitions.roles import define_trait
 from vela_definitions.kinds import config_map, persistent_volume_claim, secret
 from vela_definitions.stdlib import list_
@@ -17,11 +17,15 @@ prefix = def_("prefix")
 v = def_("v")
 podTrait = local("PodTrait")
 configMaps = local("configMaps")
+devices = local("devices")
+e = local("e")
 emptyDirs = local("emptyDirs")
+envKeys = local("envKeys")
 hostPaths = local("hostPaths")
 i = local("i")
 k = local("k")
 mountOf = local("mountOf")
+mounts = local("mounts")
 pvcs = local("pvcs")
 secrets = local("secrets")
 v_ = local("v")
@@ -296,15 +300,27 @@ print(define_trait(
 							each(For("w", list_.slice(vols, 0, i)), w.name),
 						], v_.name)))), v_),
 					],
-					"containers": cue(r'''[{
-	// +patchKey=name
-	// +patchStrategy=retainKeys
-	env: [for e in envKeys {name: e[0], valueFrom: (e[1]): {name: e[2], key: e[3]}}]
-	// +patchKey=name
-	volumeDevices: devices
-	// +patchKey=name
-	volumeMounts: mounts
-}, ...]'''),
+					"containers": [
+						{
+							Doc("env"): markers(patch_key("name"), patch_strategy("retainKeys")),
+							"env": [
+								each(For("e", envKeys), {
+									"name": at(e, 0),
+									"valueFrom": {
+										key(at(e, 1)): {
+											"name": at(e, 2),
+											"key": at(e, 3),
+										},
+									},
+								}),
+							],
+							Doc("volumeDevices"): patch_key("name"),
+							"volumeDevices": devices,
+							Doc("volumeMounts"): patch_key("name"),
+							"volumeMounts": mounts,
+						},
+						rest,
+					],
 				},
 			},
 		},

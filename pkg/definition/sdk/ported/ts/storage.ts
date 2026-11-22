@@ -1,5 +1,5 @@
 // storage, generated from its CUE by structured.GenerateSDK.
-import { add, all, and, anyType, at, boolType, call, Clause, clauses, context, cue, decl, def, Doc, each, eq, fmt, For, If, intType, key, Let, listType, local, mapType, ne, not, objectType, oneOf, optional, or, orElse, paramOf, paramRefs, patchKey, rawParam, stringType, t, traitSchema } from "../../ts/typed";
+import { add, all, and, anyType, at, boolType, call, Clause, clauses, context, cue, decl, def, Doc, each, eq, fmt, For, If, intType, key, Let, listType, local, mapType, markers, ne, not, objectType, oneOf, optional, or, orElse, paramOf, paramRefs, patchKey, patchStrategy, rawParam, rest, stringType, t, traitSchema } from "../../ts/typed";
 import { defineTrait } from "../../ts/roles";
 import { configMap, persistentVolumeClaim, secret } from "../../ts/kinds";
 import { list } from "../../ts/stdlib";
@@ -13,11 +13,15 @@ const prefix = def("prefix");
 const v = def("v");
 const podTrait = local("PodTrait");
 const configMaps = local("configMaps");
+const devices = local("devices");
+const e = local("e");
 const emptyDirs = local("emptyDirs");
+const envKeys = local("envKeys");
 const hostPaths = local("hostPaths");
 const i = local("i");
 const k = local("k");
 const mountOf = local("mountOf");
+const mounts = local("mounts");
 const pvcs = local("pvcs");
 const secrets = local("secrets");
 const v_ = local("v");
@@ -292,15 +296,27 @@ console.log(defineTrait({
 							each(For("w", list.slice(vols, 0, i)), w.name),
 						], v_.name)))), v_),
 					],
-					containers: cue(String.raw`[{
-	// +patchKey=name
-	// +patchStrategy=retainKeys
-	env: [for e in envKeys {name: e[0], valueFrom: (e[1]): {name: e[2], key: e[3]}}]
-	// +patchKey=name
-	volumeDevices: devices
-	// +patchKey=name
-	volumeMounts: mounts
-}, ...]`),
+					containers: [
+						{
+							[Doc("env")]: markers(patchKey("name"), patchStrategy("retainKeys")),
+							env: [
+								each(For("e", envKeys), {
+									name: at(e, 0),
+									valueFrom: {
+										[key(at(e, 1))]: {
+											name: at(e, 2),
+											key: at(e, 3),
+										},
+									},
+								}),
+							],
+							[Doc("volumeDevices")]: patchKey("name"),
+							volumeDevices: devices,
+							[Doc("volumeMounts")]: patchKey("name"),
+							volumeMounts: mounts,
+						},
+						rest,
+					],
 				},
 			},
 		},

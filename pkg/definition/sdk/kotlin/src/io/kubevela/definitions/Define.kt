@@ -374,6 +374,9 @@ fun oneOf(vararg types: Any?): SchemaType = SchemaType(obj("\$oneOf" to types.to
 /** closed is the object type o with no fields but its own. */
 fun closed(o: Any?): SchemaType = SchemaType(obj("\$closed" to o))
 
+/** rest, a list's last element, allows any more elements after the others. */
+val rest: Obj = obj("\$rest" to true)
+
 /** open is the object o allowing any other field. */
 fun open(o: Any?): SchemaType = SchemaType(obj("\$open" to o))
 

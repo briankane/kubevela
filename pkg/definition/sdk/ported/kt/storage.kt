@@ -10,11 +10,15 @@ private val prefix = def("prefix")
 private val v_ = def("v")
 private val podTrait = local("PodTrait")
 private val configMaps = local("configMaps")
+private val devices = local("devices")
+private val e = local("e")
 private val emptyDirs = local("emptyDirs")
+private val envKeys = local("envKeys")
 private val hostPaths = local("hostPaths")
 private val i = local("i")
 private val k = local("k")
 private val mountOf = local("mountOf")
+private val mounts = local("mounts")
 private val pvcs = local("pvcs")
 private val secrets = local("secrets")
 private val v__ = local("v")
@@ -290,15 +294,27 @@ fun storage(): String = defineTrait(
 							each(For("w", list.slice(vols, 0, i)), w["name"]),
 						), v__["name"])))), v__),
 					),
-					"containers" to cue("""[{
-	// +patchKey=name
-	// +patchStrategy=retainKeys
-	env: [for e in envKeys {name: e[0], valueFrom: (e[1]): {name: e[2], key: e[3]}}]
-	// +patchKey=name
-	volumeDevices: devices
-	// +patchKey=name
-	volumeMounts: mounts
-}, ...]"""),
+					"containers" to arr(
+						obj(
+							Doc("env") to markers(patchKey("name"), patchStrategy("retainKeys")),
+							"env" to arr(
+								each(For("e", envKeys), obj(
+									"name" to at(e, 0),
+									"valueFrom" to obj(
+										key(at(e, 1)) to obj(
+											"name" to at(e, 2),
+											"key" to at(e, 3),
+										),
+									),
+								)),
+							),
+							Doc("volumeDevices") to patchKey("name"),
+							"volumeDevices" to devices,
+							Doc("volumeMounts") to patchKey("name"),
+							"volumeMounts" to mounts,
+						),
+						rest,
+					),
 				),
 			),
 		),

@@ -792,7 +792,10 @@ func (c *converter) list(l *ast.ListLit) (gList, bool) {
 	for _, e := range l.Elts {
 		switch x := e.(type) {
 		case *ast.Ellipsis:
-			return gList{}, false
+			if x.Type != nil {
+				return gList{}, false
+			}
+			out.items = append(out.items, gTypeOp{op: "rest"})
 		case *ast.Comprehension:
 			s, ok := x.Value.(*ast.StructLit)
 			if !ok {

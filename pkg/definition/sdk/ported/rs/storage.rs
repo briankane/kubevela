@@ -10,11 +10,15 @@ pub fn storage() -> String {
 	let v = def("v");
 	let podTrait = local("PodTrait");
 	let configMaps = local("configMaps");
+	let devices = local("devices");
+	let e = local("e");
 	let emptyDirs = local("emptyDirs");
+	let envKeys = local("envKeys");
 	let hostPaths = local("hostPaths");
 	let i = local("i");
 	let k = local("k");
 	let mountOf = local("mountOf");
+	let mounts = local("mounts");
 	let pvcs = local("pvcs");
 	let secrets = local("secrets");
 	let v_ = local("v");
@@ -288,15 +292,27 @@ pub fn storage() -> String {
 								each(For("w", list::slice(vols.clone(), 0, i.clone())), w.get("name")),
 							], v_.get("name"))))), v_.clone()),
 						],
-						"containers" => cue(r#"[{
-	// +patchKey=name
-	// +patchStrategy=retainKeys
-	env: [for e in envKeys {name: e[0], valueFrom: (e[1]): {name: e[2], key: e[3]}}]
-	// +patchKey=name
-	volumeDevices: devices
-	// +patchKey=name
-	volumeMounts: mounts
-}, ...]"#),
+						"containers" => arr![
+							obj! {
+								Doc("env") => markers!(patch_key("name"), patch_strategy("retainKeys")),
+								"env" => arr![
+									each(For("e", envKeys.clone()), obj! {
+										"name" => at(e.clone(), 0),
+										"valueFrom" => obj! {
+											key(at(e.clone(), 1)) => obj! {
+												"name" => at(e.clone(), 2),
+												"key" => at(e.clone(), 3),
+											},
+										},
+									}),
+								],
+								Doc("volumeDevices") => patch_key("name"),
+								"volumeDevices" => devices.clone(),
+								Doc("volumeMounts") => patch_key("name"),
+								"volumeMounts" => mounts.clone(),
+							},
+							rest(),
+						],
 					},
 				},
 			},
