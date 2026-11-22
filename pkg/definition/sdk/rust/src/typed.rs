@@ -143,13 +143,15 @@ pub fn format(template: &str, args: Vec<Value>) -> Ref<String> {
         let q = crate::quote(s);
         q[1..q.len() - 1].to_string()
     };
-    let mut parts = template.split("{}");
-    let mut out = esc(parts.next().unwrap_or_default());
+    // {} is a value, {{ and }} a brace.
+    let held = template.replace("{{", "\u{1}").replace("}}", "\u{2}");
+    let mut parts = held.split("{}").map(|p| p.replace('\u{1}', "{").replace('\u{2}', "}"));
+    let mut out = esc(&parts.next().unwrap_or_default());
     for (i, part) in parts.enumerate() {
         if let Some(a) = args.get(i) {
             out += &format!("\\({})", cue_of(a.clone()));
         }
-        out += &esc(part);
+        out += &esc(&part);
     }
     Ref::new(format!("\"{out}\""))
 }

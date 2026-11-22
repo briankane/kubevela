@@ -323,7 +323,7 @@ fun webservice(): String = defineComponent(
 					"type" to enumType("ClusterIP", "NodePort", "LoadBalancer"),
 					"default" to "ClusterIP",
 					"hidden" to true,
-					"description" to cue("#\"Specify what kind of Service you want. options: \"ClusterIP\", \"NodePort\", \"LoadBalancer\"\"#"),
+					"description" to "Specify what kind of Service you want. options: \"ClusterIP\", \"NodePort\", \"LoadBalancer\"",
 				),
 				"args" to obj(
 					"type" to listType(stringType),

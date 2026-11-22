@@ -1,9 +1,9 @@
 """storage, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, fmt, integer, list_of, number, string
-from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, add, all_of, and_, at, bool_type, call, clauses,
-                                     context, cue, decl, def_, each, eq, int_type, key, list_type, local, map_type, ne,
-                                     not_, object_type, one_of, optional, or_, or_else, param_of, param_refs, patch_key,
-                                     raw_param, string_type, trait_schema)
+from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, add, all_of, and_, any_type, at, bool_type, call,
+                                     clauses, context, cue, decl, def_, each, eq, int_type, key, list_type, local,
+                                     map_type, ne, not_, object_type, one_of, optional, or_, or_else, param_of,
+                                     param_refs, patch_key, raw_param, string_type, trait_schema)
 from vela_definitions.roles import define_trait
 from vela_definitions.kinds import config_map, persistent_volume_claim, secret
 from vela_definitions.stdlib import list_
@@ -42,7 +42,7 @@ print(define_trait(
 				"jobs.batch",
 			]),
 		}),
-		size: cue("=~\"^([1-9][0-9]{0,63})(E|P|T|G|M|K|Ei|Pi|Ti|Gi|Mi|Ki)$\""),
+		size: any_type.matches("^([1-9][0-9]{0,63})(E|P|T|G|M|K|Ei|Pi|Ti|Gi|Mi|Ki)$"),
 		# A data source for a PVC.
 		volumeSource: {
 			"name": string_type,

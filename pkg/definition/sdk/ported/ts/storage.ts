@@ -1,5 +1,5 @@
 // storage, generated from its CUE by structured.GenerateSDK.
-import { add, all, and, at, boolType, call, Clause, clauses, context, cue, decl, def, Doc, each, eq, fmt, For, If, intType, key, Let, listType, local, mapType, ne, not, objectType, oneOf, optional, or, orElse, paramOf, paramRefs, patchKey, rawParam, stringType, t, traitSchema } from "../../ts/typed";
+import { add, all, and, anyType, at, boolType, call, Clause, clauses, context, cue, decl, def, Doc, each, eq, fmt, For, If, intType, key, Let, listType, local, mapType, ne, not, objectType, oneOf, optional, or, orElse, paramOf, paramRefs, patchKey, rawParam, stringType, t, traitSchema } from "../../ts/typed";
 import { defineTrait } from "../../ts/roles";
 import { configMap, persistentVolumeClaim, secret } from "../../ts/kinds";
 import { list } from "../../ts/stdlib";
@@ -38,7 +38,7 @@ console.log(defineTrait({
 				"jobs.batch",
 			]),
 		}),
-		[size]: cue("=~\"^([1-9][0-9]{0,63})(E|P|T|G|M|K|Ei|Pi|Ti|Gi|Mi|Ki)$\""),
+		[size]: anyType.matches("^([1-9][0-9]{0,63})(E|P|T|G|M|K|Ei|Pi|Ti|Gi|Mi|Ki)$"),
 		// A data source for a PVC.
 		[volumeSource]: {
 			name: stringType,

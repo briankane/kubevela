@@ -105,7 +105,9 @@ def fmt(template: str, *args: Val[Any]) -> Ref[str]:
     def esc(s: str) -> str:
         return json.dumps(s, ensure_ascii=False)[1:-1]
 
-    parts = template.split("{}")
+    # {} is a value, {{ and }} a brace.
+    held = template.replace("{{", "\x01").replace("}}", "\x02")
+    parts = [p.replace("\x01", "{").replace("\x02", "}") for p in held.split("{}")]
     out = esc(parts[0])
     for i, part in enumerate(parts[1:]):
         if i < len(args):

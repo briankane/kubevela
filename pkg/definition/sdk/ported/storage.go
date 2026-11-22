@@ -55,7 +55,7 @@ func Storage() ([]byte, error) {
 					"jobs.batch",
 				})},
 			})},
-			{size, sdk.Raw("=~\"^([1-9][0-9]{0,63})(E|P|T|G|M|K|Ei|Pi|Ti|Gi|Mi|Ki)$\"")},
+			{size, sdk.AnyType.Matches("^([1-9][0-9]{0,63})(E|P|T|G|M|K|Ei|Pi|Ti|Gi|Mi|Ki)$")},
 			// A data source for a PVC.
 			{volumeSource, sdk.Obj{
 				{"name", sdk.StringType},

@@ -210,7 +210,7 @@ func rsFnName(name string) string {
 func init() {
 	goLang.std = func(p *stdPkg, fn string) string { return "sdk." + p.goName + "." + fn }
 	goLang.fmt = func(parts, args []string) string {
-		return goLang.call("sdk.Fmt", append([]string{strconv.Quote(strings.Join(parts, "%v"))}, args...)...)
+		return goLang.call("sdk.Fmt", append([]string{strconv.Quote(strings.Join(escaped(parts, "%", "%%"), "%v"))}, args...)...)
 	}
 	tsLang.std = func(p *stdPkg, fn string) string { return p.name + "." + lowerFirst(fn) }
 	tsLang.fmt = func(parts, args []string) string {
@@ -218,7 +218,7 @@ func init() {
 		b.WriteString("fmt`")
 		for i, p := range parts {
 			q := jsString(p)
-			b.WriteString(q[1 : len(q)-1])
+			b.WriteString(strings.NewReplacer("`", "\\`", "${", "\\${").Replace(q[1 : len(q)-1]))
 			if i < len(args) {
 				b.WriteString("${" + args[i] + "}")
 			}
@@ -227,16 +227,27 @@ func init() {
 	}
 	pyLang.std = func(p *stdPkg, fn string) string { return stdlibPyName(p.name) + "." + pySnake(fn) }
 	pyLang.fmt = func(parts, args []string) string {
-		return pyLang.call("fmt", append([]string{jsString(strings.Join(parts, "{}"))}, args...)...)
+		return pyLang.call("fmt", append([]string{jsString(strings.Join(escaped(parts, "{", "{{", "}", "}}"), "{}"))}, args...)...)
 	}
 	ktLang.std = func(p *stdPkg, fn string) string { return p.name + "." + lowerFirst(fn) }
 	ktLang.fmt = func(parts, args []string) string {
-		return ktLang.call("fmt", append([]string{ktString(strings.Join(parts, "{}"))}, args...)...)
+		return ktLang.call("fmt", append([]string{ktString(strings.Join(escaped(parts, "{", "{{", "}", "}}"), "{}"))}, args...)...)
 	}
 	rsLang.std = func(p *stdPkg, fn string) string { return p.name + "::" + rsFnName(fn) }
 	rsLang.fmt = func(parts, args []string) string {
-		return rsLang.call("fmt!", append([]string{rsString(strings.Join(parts, "{}"))}, args...)...)
+		return rsLang.call("fmt!", append([]string{rsString(strings.Join(escaped(parts, "{", "{{", "}", "}}"), "{}"))}, args...)...)
 	}
+}
+
+// escaped is parts with each old, new pair replaced, as a format string
+// escapes its own placeholder.
+func escaped(parts []string, oldnew ...string) []string {
+	r := strings.NewReplacer(oldnew...)
+	out := make([]string, len(parts))
+	for i, p := range parts {
+		out[i] = r.Replace(p)
+	}
+	return out
 }
 
 // stdNames are the standard packages in used, by name, sorted: as name

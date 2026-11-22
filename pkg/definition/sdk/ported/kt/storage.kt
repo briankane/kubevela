@@ -36,7 +36,7 @@ fun storage(): String = defineTrait(
 				"jobs.batch",
 			)),
 		)),
-		size to cue("=~\"^([1-9][0-9]{0,63})(E|P|T|G|M|K|Ei|Pi|Ti|Gi|Mi|Ki)\$\""),
+		size to anyType.matches("^([1-9][0-9]{0,63})(E|P|T|G|M|K|Ei|Pi|Ti|Gi|Mi|Ki)\$"),
 		// A data source for a PVC.
 		volumeSource to obj(
 			"name" to stringType,

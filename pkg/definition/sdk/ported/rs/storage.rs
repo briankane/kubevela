@@ -34,7 +34,7 @@ pub fn storage() -> String {
 					"jobs.batch",
 				]),
 			}),
-			size => cue("=~\"^([1-9][0-9]{0,63})(E|P|T|G|M|K|Ei|Pi|Ti|Gi|Mi|Ki)$\""),
+			size => any_type().matches("^([1-9][0-9]{0,63})(E|P|T|G|M|K|Ei|Pi|Ti|Gi|Mi|Ki)$"),
 			// A data source for a PVC.
 			volumeSource => obj! {
 				"name" => string_type(),

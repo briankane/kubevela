@@ -76,7 +76,9 @@ fun Ref<Boolean>.not(): Ref<Boolean> = not(this)
 /** fmt interpolates values into a string at each {}. */
 fun fmt(template: String, vararg args: Any?): Ref<String> {
     fun esc(s: String) = quote(s).let { it.substring(1, it.length - 1) }
-    val parts = template.split("{}")
+    // {} is a value, {{ and }} a brace.
+    val parts = template.replace("{{", "\u0001").replace("}}", "\u0002").split("{}")
+        .map { it.replace('\u0001', '{').replace('\u0002', '}') }
     val b = StringBuilder(esc(parts[0]))
     for ((i, part) in parts.drop(1).withIndex()) {
         if (i < args.size) b.append("\\(").append(cueOf(args[i])).append(")")

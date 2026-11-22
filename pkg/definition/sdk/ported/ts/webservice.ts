@@ -325,7 +325,7 @@ console.log(defineComponent({
 					type: enumType("ClusterIP", "NodePort", "LoadBalancer"),
 					default: "ClusterIP",
 					hidden: true,
-					description: cue("#\"Specify what kind of Service you want. options: \"ClusterIP\", \"NodePort\", \"LoadBalancer\"\"#"),
+					description: "Specify what kind of Service you want. options: \"ClusterIP\", \"NodePort\", \"LoadBalancer\"",
 				},
 				args: {
 					type: listType(stringType),

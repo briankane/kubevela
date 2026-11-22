@@ -275,7 +275,7 @@ func (c *converter) value(e ast.Expr) gNode {
 	case *ast.BasicLit:
 		switch x.Kind {
 		case token.STRING:
-			if s, err := literal.Unquote(x.Value); err == nil && !strings.HasPrefix(x.Value, "#") && !strings.HasPrefix(x.Value, "'") {
+			if s, err := literal.Unquote(x.Value); err == nil && !strings.HasPrefix(strings.TrimLeft(x.Value, "#"), "'") {
 				return gLit{s}
 			}
 		case token.INT, token.FLOAT:
@@ -381,6 +381,16 @@ func (c *converter) value(e ast.Expr) gNode {
 		if x.Op == token.NOT {
 			return gOp{"not", []gNode{c.operand(x.X)}}
 		}
+		if x.Op == token.MAT || x.Op == token.NMAT {
+			// =~"re" alone: any value matching it, which only a string can.
+			if re, ok := c.value(x.X).(gLit); ok {
+				op := "matches"
+				if x.Op == token.NMAT {
+					op = "notMatches"
+				}
+				return gTypeOp{op: op, args: []gNode{gTypeOp{op: "any"}}, lit: re}
+			}
+		}
 		if x.Op == token.SUB {
 			if _, isLit := x.X.(*ast.BasicLit); !isLit {
 				return gOp{"neg", []gNode{c.operand(x.X)}}
@@ -470,37 +480,36 @@ func (c *converter) std(x *ast.CallExpr) (gNode, bool) {
 // interpolation is a single-line string interpolation, its text the parts
 // between the values. A part may not hold any SDK's placeholder.
 func (c *converter) interpolation(x *ast.Interpolation) (gNode, bool) {
+	// The literal with a placeholder where each value sits, unquoted whole,
+	// so a multi-line string's indentation comes off as CUE takes it.
+	const hole = "\uE000"
+	var b strings.Builder
 	var f gFmt
 	for i, e := range x.Elts {
 		if i%2 == 1 {
 			f.args = append(f.args, c.operand(e))
 			continue
 		}
-		b, ok := e.(*ast.BasicLit)
-		if !ok {
+		l, ok := e.(*ast.BasicLit)
+		if !ok || strings.Contains(l.Value, hole) {
 			return nil, false
 		}
-		t := b.Value
-		if i == 0 {
-			if !strings.HasPrefix(t, `"`) || strings.HasPrefix(t, `"""`) {
-				return nil, false
-			}
-			t = t[1:]
-		} else {
+		t := l.Value
+		if i > 0 {
 			t = strings.TrimPrefix(t, ")")
+			b.WriteString(hole)
 		}
-		if i == len(x.Elts)-1 {
-			t = strings.TrimSuffix(t, `"`)
-		} else {
+		if i < len(x.Elts)-1 {
 			t = strings.TrimSuffix(t, `\(`)
 		}
-		part, err := literal.Unquote(`"` + t + `"`)
-		if err != nil || strings.Contains(part, "{}") || strings.Contains(part, "%v") || strings.Contains(part, "${") || strings.Contains(part, "`") {
-			return nil, false
-		}
-		f.parts = append(f.parts, part)
+		b.WriteString(t)
 	}
-	return f, true
+	s, err := literal.Unquote(b.String())
+	if err != nil {
+		return nil, false
+	}
+	f.parts = strings.Split(s, hole)
+	return f, len(f.parts) == len(f.args)+1
 }
 
 // schemaNames are the definition package's schemas the SDKs name.

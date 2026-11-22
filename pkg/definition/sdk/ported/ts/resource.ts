@@ -1,5 +1,5 @@
 // resource, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, clauses, context, cue, decl, def, Doc, each, eq, firstOf, For, If, Let, listType, local, ne, not, numberType, oneOf, or, paramOf, paramRefs, patchKey, patchStrategy, rawParam, stringType, t, traitSchema, usage } from "../../ts/typed";
+import { all, and, anyType, call, Clause, clauses, context, cue, decl, def, Doc, each, eq, firstOf, For, If, Let, listType, local, ne, not, numberType, oneOf, or, paramOf, paramRefs, patchKey, patchStrategy, rawParam, stringType, t, traitSchema, usage } from "../../ts/typed";
 import { defineTrait } from "../../ts/roles";
 
 const p = paramRefs();
@@ -29,7 +29,7 @@ console.log(defineTrait({
 				"jobs.batch",
 			]),
 		}),
-		[quantity]: cue("=~\"^([1-9][0-9]{0,63})(E|P|T|G|M|K|Ei|Pi|Ti|Gi|Mi|Ki)$\""),
+		[quantity]: anyType.matches("^([1-9][0-9]{0,63})(E|P|T|G|M|K|Ei|Pi|Ti|Gi|Mi|Ki)$"),
 	},
 	with: [podTrait],
 	more: {

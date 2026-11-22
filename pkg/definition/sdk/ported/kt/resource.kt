@@ -29,7 +29,7 @@ fun resource(): String = defineTrait(
 				"jobs.batch",
 			)),
 		)),
-		quantity to cue("=~\"^([1-9][0-9]{0,63})(E|P|T|G|M|K|Ei|Pi|Ti|Gi|Mi|Ki)\$\""),
+		quantity to anyType.matches("^([1-9][0-9]{0,63})(E|P|T|G|M|K|Ei|Pi|Ti|Gi|Mi|Ki)\$"),
 	),
 	with = listOf(podTrait),
 	more = obj(

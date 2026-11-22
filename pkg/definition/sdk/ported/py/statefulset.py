@@ -331,7 +331,7 @@ print(define_component(
 					"type": enum_type("ClusterIP", "NodePort", "LoadBalancer"),
 					"default": "ClusterIP",
 					"hidden": True,
-					"description": cue("#\"Specify what kind of Service you want. options: \"ClusterIP\", \"NodePort\", \"LoadBalancer\"\"#"),
+					"description": "Specify what kind of Service you want. options: \"ClusterIP\", \"NodePort\", \"LoadBalancer\"",
 				},
 				"args": {
 					"type": list_type(string_type),

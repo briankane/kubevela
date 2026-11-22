@@ -27,7 +27,7 @@ pub fn resource() -> String {
 					"jobs.batch",
 				]),
 			}),
-			quantity => cue("=~\"^([1-9][0-9]{0,63})(E|P|T|G|M|K|Ei|Pi|Ti|Gi|Mi|Ki)$\""),
+			quantity => any_type().matches("^([1-9][0-9]{0,63})(E|P|T|G|M|K|Ei|Pi|Ti|Gi|Mi|Ki)$"),
 		}.into_value()),
 		with: vec![podTrait.clone().into_value()],
 		more: obj! {

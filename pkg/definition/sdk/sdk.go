@@ -166,7 +166,22 @@ func Not(a Val[bool]) Ref[bool]    { return Ref[bool]{path: "!(" + cueOf(a) + ")
 // Fmt interpolates values into a string at each %v.
 func Fmt(format string, args ...any) Ref[string] {
 	esc := func(s string) string { q := cueOf(s); return q[1 : len(q)-1] }
-	parts := strings.Split(format, "%v")
+	// %v is a value, %% a percent sign.
+	var parts []string
+	var part strings.Builder
+	for i := 0; i < len(format); i++ {
+		if format[i] == '%' && i+1 < len(format) && (format[i+1] == 'v' || format[i+1] == '%') {
+			if i++; format[i] == '%' {
+				part.WriteByte('%')
+				continue
+			}
+			parts = append(parts, part.String())
+			part.Reset()
+			continue
+		}
+		part.WriteByte(format[i])
+	}
+	parts = append(parts, part.String())
 	out := esc(parts[0])
 	for i, p := range parts[1:] {
 		if i < len(args) {

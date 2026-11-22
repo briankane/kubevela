@@ -1,9 +1,9 @@
 """resource, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
-from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, clauses, context, cue, decl,
-                                     def_, each, eq, first_of, list_type, local, ne, not_, number_type, one_of, or_,
-                                     param_of, param_refs, patch_key, patch_strategy, raw_param, string_type,
-                                     trait_schema, usage)
+from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, any_type, call, clauses, context,
+                                     cue, decl, def_, each, eq, first_of, list_type, local, ne, not_, number_type,
+                                     one_of, or_, param_of, param_refs, patch_key, patch_strategy, raw_param,
+                                     string_type, trait_schema, usage)
 from vela_definitions.roles import define_trait
 
 p = param_refs()
@@ -33,7 +33,7 @@ print(define_trait(
 				"jobs.batch",
 			]),
 		}),
-		quantity: cue("=~\"^([1-9][0-9]{0,63})(E|P|T|G|M|K|Ei|Pi|Ti|Gi|Mi|Ki)$\""),
+		quantity: any_type.matches("^([1-9][0-9]{0,63})(E|P|T|G|M|K|Ei|Pi|Ti|Gi|Mi|Ki)$"),
 	},
 	with_=[podTrait],
 	more={

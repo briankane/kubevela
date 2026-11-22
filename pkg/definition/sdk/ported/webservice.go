@@ -342,7 +342,7 @@ func Webservice() ([]byte, error) {
 						{"type", sdk.EnumType("ClusterIP", "NodePort", "LoadBalancer")},
 						{"default", "ClusterIP"},
 						{"hidden", true},
-						{"description", sdk.Raw("#\"Specify what kind of Service you want. options: \"ClusterIP\", \"NodePort\", \"LoadBalancer\"\"#")},
+						{"description", "Specify what kind of Service you want. options: \"ClusterIP\", \"NodePort\", \"LoadBalancer\""},
 					}},
 					{"args", sdk.Obj{
 						{"type", sdk.ListType(sdk.StringType)},

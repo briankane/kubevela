@@ -321,7 +321,7 @@ pub fn webservice() -> String {
 						"type" => enum_type!("ClusterIP", "NodePort", "LoadBalancer"),
 						"default" => "ClusterIP",
 						"hidden" => true,
-						"description" => cue("#\"Specify what kind of Service you want. options: \"ClusterIP\", \"NodePort\", \"LoadBalancer\"\"#"),
+						"description" => "Specify what kind of Service you want. options: \"ClusterIP\", \"NodePort\", \"LoadBalancer\"",
 					},
 					"args" => obj! {
 						"type" => list_type(string_type()),

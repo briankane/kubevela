@@ -53,43 +53,15 @@ pub fn restart_workflow() -> String {
 			script => string_type(),
 			If(p("at").is_set()) => obj! {
 				// A fixed timestamp, as given.
-				script => cue(r#""""
-				VALUE="\(params.at.value)"
-				kubectl annotate application \(context.name) -n \(context.namespace) app.oam.dev/restart-workflow="$VALUE" --overwrite
-				""""#),
+				script => fmt!("VALUE=\"{}\"\nkubectl annotate application {} -n {} app.oam.dev/restart-workflow=\"$VALUE\" --overwrite", p("at"), ctx().get("name"), ctx().get("namespace")),
 			},
 			If(p("after").is_set()) => obj! {
 				// A duration from now, as a timestamp.
-				script => cue(r#""""
-				DURATION="\(params.after.value)"
-
-				# Convert duration to seconds
-				SECONDS=0
-				if [[ "$DURATION" =~ ^([0-9]+)s$ ]]; then
-					SECONDS=${BASH_REMATCH[1]}
-				elif [[ "$DURATION" =~ ^([0-9]+)m$ ]]; then
-					SECONDS=$((${BASH_REMATCH[1]} * 60))
-				elif [[ "$DURATION" =~ ^([0-9]+)h$ ]]; then
-					SECONDS=$((${BASH_REMATCH[1]} * 3600))
-				elif [[ "$DURATION" =~ ^([0-9]+)d$ ]]; then
-					SECONDS=$((${BASH_REMATCH[1]} * 86400))
-				else
-					echo "ERROR: Invalid duration format: $DURATION (expected format: 30s, 5m, 1h, or 2d)"
-					exit 1
-				fi
-
-				# Calculate future timestamp using seconds offset
-				VALUE=$(date -u -d "@$(($(date +%s) + SECONDS))" +%Y-%m-%dT%H:%M:%SZ)
-				echo "Calculated timestamp for after '$DURATION' ($SECONDS seconds): $VALUE"
-				kubectl annotate application \(context.name) -n \(context.namespace) app.oam.dev/restart-workflow="$VALUE" --overwrite
-				""""#),
+				script => fmt!("DURATION=\"{}\"\n\n# Convert duration to seconds\nSECONDS=0\nif [[ \"$DURATION\" =~ ^([0-9]+)s$ ]]; then\n\tSECONDS=${{BASH_REMATCH[1]}}\nelif [[ \"$DURATION\" =~ ^([0-9]+)m$ ]]; then\n\tSECONDS=$((${{BASH_REMATCH[1]}} * 60))\nelif [[ \"$DURATION\" =~ ^([0-9]+)h$ ]]; then\n\tSECONDS=$((${{BASH_REMATCH[1]}} * 3600))\nelif [[ \"$DURATION\" =~ ^([0-9]+)d$ ]]; then\n\tSECONDS=$((${{BASH_REMATCH[1]}} * 86400))\nelse\n\techo \"ERROR: Invalid duration format: $DURATION (expected format: 30s, 5m, 1h, or 2d)\"\n\texit 1\nfi\n\n# Calculate future timestamp using seconds offset\nVALUE=$(date -u -d \"@$(($(date +%s) + SECONDS))\" +%Y-%m-%dT%H:%M:%SZ)\necho \"Calculated timestamp for after '$DURATION' ($SECONDS seconds): $VALUE\"\nkubectl annotate application {} -n {} app.oam.dev/restart-workflow=\"$VALUE\" --overwrite", p("after"), ctx().get("name"), ctx().get("namespace")),
 			},
 			If(p("every").is_set()) => obj! {
 				// A recurring interval, passed as the duration.
-				script => cue(r#""""
-				VALUE="\(params.every.value)"
-				kubectl annotate application \(context.name) -n \(context.namespace) app.oam.dev/restart-workflow="$VALUE" --overwrite
-				""""#),
+				script => fmt!("VALUE=\"{}\"\nkubectl annotate application {} -n {} app.oam.dev/restart-workflow=\"$VALUE\" --overwrite", p("every"), ctx().get("name"), ctx().get("namespace")),
 			},
 			"job" => call(KUBE_APPLY, KubeApplyParams {
 				value: as_val(job(obj! {
