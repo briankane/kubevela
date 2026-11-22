@@ -80,8 +80,8 @@ type TrustPusher struct {
 	// Client writes to each cluster through the multicluster context.
 	Client client.Client
 	// Reader reads past the cache from the cluster the multicluster context names
-	// (multicluster.NewClusterReader). A manager's APIReader reads the hub whatever cluster
-	// the context names, so every cluster would compare equal to the hub's copy.
+	// (multicluster.NewClusterReader), not a manager's APIReader, which reads the hub whatever
+	// cluster the context names.
 	Reader    client.Reader
 	Namespace string
 	// Clusters lists the joined clusters; the local cluster is always included.

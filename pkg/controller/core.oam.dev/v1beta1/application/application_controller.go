@@ -862,9 +862,9 @@ func withoutKeys(values map[string]string, keys []string) map[string]string {
 // handoverCondition reports a change of dispatch mode still in progress, and what it waits on.
 const handoverCondition condition.ConditionType = "Handover"
 
-// handoverAndStateKeep finishes what it can of a change of dispatch mode, then keeps state,
-// which would otherwise re-apply the previous owner's records. The Handover condition says
-// what is left, including Components whose tombstones state keep found still waiting.
+// handoverAndStateKeep finishes what it can of a change of dispatch mode, then keeps state, so
+// state keep applies only what the Application still owns. The Handover condition says what is
+// left, including Components whose tombstones state keep found still waiting.
 func (r *Reconciler) handoverAndStateKeep(logCtx monitorContext.Context, handler *AppHandler, appParser *appfile.Parser, af *appfile.Appfile, app *v1beta1.Application) {
 	inProgress, waits, err := handler.completeHandover(logCtx, appParser, af)
 	if err != nil {
