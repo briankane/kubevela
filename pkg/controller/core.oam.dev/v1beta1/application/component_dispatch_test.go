@@ -19,10 +19,12 @@ package application
 import (
 	"crypto/ed25519"
 	"crypto/rand"
+	"encoding/json"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/pkg/componentdispatch"
@@ -215,6 +217,56 @@ func TestObservesWhatOtherComponentsRead(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, comp.Spec.Observe, 8)
 	require.Equal(t, `output ["status"]`, comp.Spec.Observe[0].Resource+" "+comp.Spec.Observe[0].Name, "in a stable order")
+}
+
+func TestRebuildsResourcesFromObservations(t *testing.T) {
+	_, priv, err := ed25519.GenerateKey(rand.Reader)
+	require.NoError(t, err)
+	ring := &componentdispatch.KeyRing{Active: "k1", Keys: map[string]ed25519.PrivateKey{"k1": priv}}
+	sealed, err := ring.Sealing().Seal("k1", []byte(`"aHVudGVyMg=="`))
+	require.NoError(t, err)
+
+	c := &v1alpha1.Component{}
+	c.Namespace, c.Name = "prod", "shop-web-r1-prod-use1"
+	c.Labels = map[string]string{oam.LabelReplicaKey: "r1"}
+	c.Spec.Resources = []v1alpha1.ComponentResource{
+		{APIVersion: "apps/v1", Kind: "Deployment", Namespace: "prod", Name: "web", Role: "output"},
+		{APIVersion: "v1", Kind: "Service", Namespace: "prod", Name: "web", Role: "outputs.service", Trait: "expose"},
+		{APIVersion: "v1", Kind: "Secret", Namespace: "prod", Name: "web-creds", Role: "outputs.creds", Trait: "creds"},
+		{APIVersion: "v1", Kind: "ConfigMap", Namespace: "prod", Name: "web-extra", Trait: "extra"},
+	}
+	c.Status.Observed = map[string]runtime.RawExtension{
+		"output":          {Raw: []byte(`{"[\"status\"]":{"readyReplicas":2,"endpoint":"stale"},"[\"status\",\"endpoint\"]":"web.prod:80"}`)},
+		"outputs.service": {Raw: []byte(`{"[]":{"apiVersion":"v1","kind":"Service","metadata":{"name":"web","namespace":"prod"},"spec":{"clusterIP":"10.0.0.7"}}}`)},
+	}
+	c.Status.SealedObserved = map[string]map[string]string{"outputs.creds": {`["data","password"]`: sealed}}
+	c.Status.SealedWith = "k1"
+
+	workloads, outputs, err := observedResources(c, func(box string) ([]byte, error) { return ring.Open(c.Status.SealedWith, box) })
+	require.NoError(t, err)
+
+	require.Len(t, workloads, 1)
+	require.Equal(t, map[string]interface{}{
+		"apiVersion": "apps/v1", "kind": "Deployment",
+		"metadata": map[string]interface{}{"name": "web", "namespace": "prod", "labels": map[string]interface{}{oam.LabelReplicaKey: "r1"}},
+		"status":   map[string]interface{}{"readyReplicas": json.Number("2"), "endpoint": "web.prod:80"},
+	}, workloads[0].Object, "a field read on its own wins over its copy in the parent; the replica key picks the workload")
+
+	require.Len(t, outputs, 2, "a resource no read names is not an output")
+	require.Equal(t, "10.0.0.7", outputs[0].Object["spec"].(map[string]interface{})["clusterIP"])
+	require.Equal(t, "service", outputs[0].GetLabels()[oam.TraitResource])
+	require.Equal(t, "aHVudGVyMg==", outputs[1].Object["data"].(map[string]interface{})["password"], "a sealed value is opened")
+	require.Equal(t, "creds", outputs[1].GetLabels()[oam.TraitResource])
+}
+
+func TestRefusesAnObservationThatDoesNotOpen(t *testing.T) {
+	c := &v1alpha1.Component{}
+	c.Namespace, c.Name = "prod", "shop-web-prod-use1"
+	c.Spec.Resources = []v1alpha1.ComponentResource{{APIVersion: "v1", Kind: "Secret", Name: "web-creds", Role: "outputs.creds"}}
+	c.Status.SealedObserved = map[string]map[string]string{"outputs.creds": {`["data"]`: "bm9wZQ=="}}
+	_, _, err := observedResources(c, func(string) ([]byte, error) { return nil, componentdispatch.ErrCannotOpen })
+	require.ErrorIs(t, err, componentdispatch.ErrCannotOpen)
+	require.ErrorContains(t, err, `component prod/shop-web-prod-use1 observed outputs.creds ["data"]`)
 }
 
 func TestRefusesATerraformComponent(t *testing.T) {

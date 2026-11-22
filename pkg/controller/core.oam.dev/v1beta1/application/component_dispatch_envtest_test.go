@@ -87,13 +87,46 @@ spec:
           kind:       "ConfigMap"
           metadata: name: context.name
           data: ready: parameter.ready
+          if parameter.note != _|_ {
+            data: note: parameter.note
+          }
         }
-        parameter: ready: string
+        parameter: {
+          ready: string
+          note?: string
+        }
   status:
     healthPolicy: |
       isHealth: context.output.data.ready == "yes"
     customStatus: |
       message: "ready: \(context.output.data.ready)"
+`
+
+// dispatchSecretDefinition renders a Secret, whose reads vela-agent seals.
+const dispatchSecretDefinition = `
+apiVersion: core.oam.dev/v1beta1
+kind: ComponentDefinition
+metadata:
+  name: dispatch-secret
+  namespace: vela-system
+spec:
+  workload:
+    definition:
+      apiVersion: v1
+      kind: Secret
+  schematic:
+    cue:
+      template: |
+        output: {
+          apiVersion: "v1"
+          kind:       "Secret"
+          metadata: name: context.name
+          stringData: password: parameter.password
+        }
+        parameter: password: string
+  status:
+    healthPolicy: |
+      isHealth: true
 `
 
 // parityDefinitions read every part of the health context: output, outputs, a trait's
@@ -332,6 +365,75 @@ var _ = Describe("Component dispatch", func() {
 			Expect(dispatched.Message).To(ContainSubstring("(web in parity@parity-v1)"))
 			Expect(comparable(dispatched)).To(Equal(comparable(inProcess)))
 		}
+	})
+
+	It("answers a read of a dispatched component from what vela-agent observed, opening what it sealed", func() {
+		featuregatetesting.SetFeatureGateDuringTest(GinkgoT(), utilfeature.DefaultFeatureGate, features.EnableComponentDispatch, true)
+		featuregatetesting.SetFeatureGateDuringTest(GinkgoT(), utilfeature.DefaultFeatureGate, features.EnableCelExpressions, true)
+		_, priv, err := ed25519.GenerateKey(rand.Reader)
+		Expect(err).NotTo(HaveOccurred())
+		hubKeys := newRingKeys(priv)
+		reconciler.ComponentKeys = hubKeys
+		DeferCleanup(func() { reconciler.ComponentKeys = nil })
+		agent := &component.Reconciler{Client: k8sClient, Keys: component.RingKeys{Ring: hubKeys.ring}, Cluster: "local", Recorder: record.NewFakeRecorder(100)}
+
+		ns := "component-reads"
+		Expect(k8sClient.Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: ns}})).Should(SatisfyAny(BeNil(), &util.AlreadyExistMatcher{}))
+		for _, doc := range []string{dispatchConfigDefinition, dispatchSecretDefinition} {
+			def := &v1beta1.ComponentDefinition{}
+			defJSON, err := yaml.YAMLToJSON([]byte(doc))
+			Expect(err).NotTo(HaveOccurred())
+			Expect(json.Unmarshal(defJSON, def)).To(Succeed())
+			Expect(k8sClient.Create(ctx, def)).Should(SatisfyAny(BeNil(), &util.AlreadyExistMatcher{}))
+		}
+
+		props := func(raw string) *runtime.RawExtension { return &runtime.RawExtension{Raw: []byte(raw)} }
+		app := &v1beta1.Application{
+			ObjectMeta: metav1.ObjectMeta{Name: "shop", Namespace: ns, Annotations: map[string]string{
+				oam.AnnotationDispatch: oam.DispatchComponent, oam.AnnotationCelExpressions: "true"}},
+			Spec: v1beta1.ApplicationSpec{Components: []common.ApplicationComponent{
+				{Name: "web", Type: "dispatch-config", Properties: props(`{"ready":"yes"}`)},
+				{Name: "creds", Type: "dispatch-secret", Properties: props(`{"password":"hunter2"}`)},
+				{Name: "api", Type: "dispatch-config", Properties: props(
+					`{"ready":"$(component.web.output.data.ready)","note":"$(component.creds.output.data.password)"}`)},
+			}},
+		}
+		Expect(k8sClient.Create(ctx, app)).To(Succeed())
+		appKey := client.ObjectKeyFromObject(app)
+		compKey := func(name string) types.NamespacedName {
+			return types.NamespacedName{Namespace: ns, Name: "shop-" + name + "-local"}
+		}
+		Eventually(func() common.ApplicationPhase {
+			_, err := testutil.ReconcileOnceAfterFinalizer(reconciler, reconcile.Request{NamespacedName: appKey})
+			Expect(err).NotTo(HaveOccurred())
+			for _, c := range []string{"web", "creds", "api"} {
+				_, err := agent.Reconcile(ctx, ctrl.Request{NamespacedName: compKey(c)})
+				Expect(err).NotTo(HaveOccurred())
+			}
+			current := &v1beta1.Application{}
+			Expect(k8sClient.Get(ctx, appKey, current)).To(Succeed())
+			return current.Status.Phase
+		}, "20s", "100ms").Should(Equal(common.ApplicationRunning))
+
+		apiConfig := &corev1.ConfigMap{}
+		Expect(k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: "api"}, apiConfig)).To(Succeed())
+		Expect(apiConfig.Data).To(Equal(map[string]string{"ready": "yes", "note": "aHVudGVyMg=="}),
+			"api read what vela-agent observed of web and creds")
+
+		By("the producers were asked to observe what api reads, a Secret's sealed")
+		web := &v1alpha1.Component{}
+		Expect(k8sClient.Get(ctx, compKey("web"), web)).To(Succeed())
+		Expect(web.Spec.Observe).To(ContainElement(v1alpha1.ComponentObservation{Resource: "output", Name: `["data","ready"]`, Path: ".data.ready"}))
+		Expect(string(web.Status.Observed["output"].Raw)).To(ContainSubstring(`"[\"data\",\"ready\"]":"yes"`))
+		creds := &v1alpha1.Component{}
+		Expect(k8sClient.Get(ctx, compKey("creds"), creds)).To(Succeed())
+		Expect(creds.Spec.Observe).To(ContainElement(v1alpha1.ComponentObservation{
+			Resource: "output", Name: `["data","password"]`, Path: ".data.password", Sensitive: true}))
+		Expect(creds.Status.SealedWith).To(Equal("hub-1"))
+		Expect(creds.Status.SealedObserved["output"]).To(HaveKey(`["data","password"]`))
+		raw, err := json.Marshal(creds.Status)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(string(raw)).NotTo(ContainSubstring("aHVudGVyMg=="), "the password is never in the clear on the Component")
 	})
 
 	It("collects a removed component, and a deleted Application, through signed tombstones", func() {

@@ -41,6 +41,7 @@ import (
 	"github.com/oam-dev/kubevela/pkg/oam"
 	"github.com/oam-dev/kubevela/pkg/oam/util"
 	"github.com/oam-dev/kubevela/pkg/resourcekeeper"
+	"github.com/oam-dev/kubevela/pkg/sources"
 )
 
 // ComponentKeys signs the Components the hub dispatches, and opens what vela-agent sealed
@@ -66,11 +67,15 @@ func (h *AppHandler) reader() client.Reader {
 }
 
 // dispatchComponent packages one rendered component for one placement, delivers it as
-// signed Components, and reports their health as the component's service status.
+// signed Components asked to observe what all reads of it, and reports their health as the
+// component's service status.
 func (h *AppHandler) dispatchComponent(ctx context.Context, wl *appfile.Component, workload *unstructured.Unstructured,
-	traits []*unstructured.Unstructured, cluster, overrideNamespace, replicaKey string) (bool, error) {
+	traits []*unstructured.Unstructured, all []common.ApplicationComponent, cluster, overrideNamespace, replicaKey string) (bool, error) {
 	rendered, err := h.renderedComponent(wl, workload, traits, cluster, overrideNamespace, replicaKey)
 	if err != nil {
+		return false, err
+	}
+	if rendered.reads, err = h.readsOfProducer(wl.Name, all); err != nil {
 		return false, err
 	}
 	packages, err := rendered.packages()
@@ -364,4 +369,80 @@ func (h *AppHandler) tombstoneFirst(ctx context.Context, obj *unstructured.Unstr
 		"Waiting for vela-agent on cluster %s to collect the resources of Component %s/%s (tombstone, revision %d)",
 		live.Spec.Target.Cluster, live.Namespace, live.Name, live.Spec.Revision))
 	return false, nil
+}
+
+// observedObjects is a dispatched component's resources at one placement, rebuilt from what
+// vela-agent observed of them. Its control-plane Component on the hub counts as this
+// placement's only when no other placement in the cluster could own it.
+func (h *AppHandler) observedObjects(ctx context.Context, component, cluster, ns string,
+	counts placementCounts) ([]*unstructured.Unstructured, []*unstructured.Unstructured, error) {
+	cluster = normaliseCluster(cluster)
+	labels := func(extra string, value string) client.MatchingLabels {
+		return client.MatchingLabels{oam.LabelAppName: h.app.Name, oam.LabelAppNamespace: h.app.Namespace,
+			oam.LabelAppComponent: component, extra: value}
+	}
+	var comps []v1alpha1.Component
+	list := func(onCluster, namespace string, match client.MatchingLabels, controlPlane bool) error {
+		var l v1alpha1.ComponentList
+		if err := h.reader().List(multicluster.ContextWithClusterName(ctx, onCluster), &l, client.InNamespace(namespace), match); err != nil {
+			return errors.WithMessagef(err, "listing the Components of %q on cluster %s", component, onCluster)
+		}
+		for _, c := range l.Items {
+			if (c.Labels[oam.LabelControlPlaneFor] != "") == controlPlane {
+				comps = append(comps, c)
+			}
+		}
+		return nil
+	}
+	if err := list(cluster, ns, labels(oam.LabelComponentCluster, cluster), false); err != nil {
+		return nil, nil, err
+	}
+	if cluster != multicluster.ClusterLocalName && counts.inCluster == 1 {
+		if err := list(multicluster.ClusterLocalName, h.app.Namespace, labels(oam.LabelControlPlaneFor, cluster), true); err != nil {
+			return nil, nil, err
+		}
+	}
+
+	var workloads, outputs []*unstructured.Unstructured
+	for i := range comps {
+		c := &comps[i]
+		if c.Spec.Revision == 0 || c.Status.ObservedRevision != c.Spec.Revision {
+			return nil, nil, sources.ComponentReadNotReady{Reason: fmt.Sprintf(
+				"waiting for vela-agent on cluster %s to observe revision %d of Component %s/%s",
+				c.Spec.Target.Cluster, c.Spec.Revision, c.Namespace, c.Name)}
+		}
+		w, o, err := observedResources(c, func(sealed string) ([]byte, error) {
+			if h.componentKeys == nil {
+				return nil, errors.New("no component keys to open a sealed observation with")
+			}
+			return h.componentKeys.Open(ctx, c.Status.SealedWith, sealed)
+		})
+		if err != nil {
+			return nil, nil, err
+		}
+		workloads, outputs = append(workloads, w...), append(outputs, o...)
+	}
+	return workloads, outputs, nil
+}
+
+// readsOfProducer is every read the Application's components make of producer, below it:
+// what its Components are asked to observe.
+func (h *AppHandler) readsOfProducer(producer string, all []common.ApplicationComponent) ([][]string, error) {
+	d := h.componentReads()
+	if !d.enabled {
+		return nil, nil
+	}
+	var out [][]string
+	for _, c := range all {
+		reads, err := d.readsOf(c)
+		if err != nil {
+			return nil, err
+		}
+		for _, r := range reads {
+			if r.Producer == producer {
+				out = append(out, r.Path)
+			}
+		}
+	}
+	return out, nil
 }

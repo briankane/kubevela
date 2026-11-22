@@ -25,6 +25,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/pkg/componentdispatch"
@@ -325,4 +326,107 @@ func (p componentPackage) build(revision int64) (*v1alpha1.Component, *corev1.Se
 		},
 	}
 	return comp, secret, nil
+}
+
+// observedResources rebuilds a Component's resources from what vela-agent observed of
+// them: each one's identity, with every observed field set where it was read from. open
+// decrypts a sealed value.
+func observedResources(c *v1alpha1.Component, open func(sealed string) ([]byte, error)) (workloads, outputs []*unstructured.Unstructured, err error) {
+	values := map[string]map[string]interface{}{}
+	for role, raw := range c.Status.Observed {
+		dec := json.NewDecoder(strings.NewReader(string(raw.Raw)))
+		dec.UseNumber()
+		fields := map[string]interface{}{}
+		if err := dec.Decode(&fields); err != nil {
+			return nil, nil, fmt.Errorf("component %s/%s observed %s: %w", c.Namespace, c.Name, role, err)
+		}
+		values[role] = fields
+	}
+	for role, sealed := range c.Status.SealedObserved {
+		for name, box := range sealed {
+			raw, err := open(box)
+			if err != nil {
+				return nil, nil, fmt.Errorf("component %s/%s observed %s %s: %w", c.Namespace, c.Name, role, name, err)
+			}
+			dec := json.NewDecoder(strings.NewReader(string(raw)))
+			dec.UseNumber()
+			var v interface{}
+			if err := dec.Decode(&v); err != nil {
+				return nil, nil, fmt.Errorf("component %s/%s observed %s %s: %w", c.Namespace, c.Name, role, name, err)
+			}
+			if values[role] == nil {
+				values[role] = map[string]interface{}{}
+			}
+			values[role][name] = v
+		}
+	}
+
+	seen := map[string]bool{}
+	for _, r := range c.Spec.Resources {
+		if r.Role == "" || seen[r.Role] {
+			continue
+		}
+		seen[r.Role] = true
+		u := &unstructured.Unstructured{Object: map[string]interface{}{}}
+		if err := setObserved(u, values[r.Role]); err != nil {
+			return nil, nil, fmt.Errorf("component %s/%s observed %s: %w", c.Namespace, c.Name, r.Role, err)
+		}
+		u.SetAPIVersion(r.APIVersion)
+		u.SetKind(r.Kind)
+		u.SetName(r.Name)
+		u.SetNamespace(r.Namespace)
+		labels := u.GetLabels()
+		if labels == nil {
+			labels = map[string]string{}
+		}
+		if res, ok := strings.CutPrefix(r.Role, outputsRolePrefix); ok {
+			labels[oam.TraitResource] = res
+			u.SetLabels(labels)
+			outputs = append(outputs, u)
+			continue
+		}
+		if rk := c.Labels[oam.LabelReplicaKey]; rk != "" {
+			labels[oam.LabelReplicaKey] = rk
+		}
+		u.SetLabels(labels)
+		workloads = append(workloads, u)
+	}
+	return workloads, outputs, nil
+}
+
+// setObserved sets each observed value at the fields its name lists, parents before their
+// children, so a field read on its own overrides the copy inside a parent read whole.
+func setObserved(u *unstructured.Unstructured, observed map[string]interface{}) error {
+	type field struct {
+		path  []string
+		value interface{}
+	}
+	fields := make([]field, 0, len(observed))
+	for name, v := range observed {
+		var path []string
+		if err := json.Unmarshal([]byte(name), &path); err != nil {
+			return fmt.Errorf("observation %q is not named by its fields: %w", name, err)
+		}
+		fields = append(fields, field{path: path, value: v})
+	}
+	sort.Slice(fields, func(i, j int) bool {
+		if len(fields[i].path) != len(fields[j].path) {
+			return len(fields[i].path) < len(fields[j].path)
+		}
+		return strings.Join(fields[i].path, "\x00") < strings.Join(fields[j].path, "\x00")
+	})
+	for _, f := range fields {
+		if len(f.path) == 0 {
+			whole, ok := f.value.(map[string]interface{})
+			if !ok {
+				return fmt.Errorf("the whole resource was observed as a %T", f.value)
+			}
+			u.Object = runtime.DeepCopyJSON(whole)
+			continue
+		}
+		if err := unstructured.SetNestedField(u.Object, runtime.DeepCopyJSONValue(f.value), f.path...); err != nil {
+			return err
+		}
+	}
+	return nil
 }
