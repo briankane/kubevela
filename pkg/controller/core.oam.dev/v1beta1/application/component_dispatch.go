@@ -28,6 +28,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/util/validation"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/pkg/componentdispatch"
@@ -56,19 +57,31 @@ type componentTarget struct {
 	controlPlaneFor, controlPlaneNamespace string
 }
 
-// name is <app>-<component>-<cluster>, with the replica key before the cluster when replicated.
-// A hub control-plane Component adds the placement's namespace and a hash of every part, then
-// -cp: they all live in the Application's namespace, where dash-joined parts can read the same.
+// name is <app>-<component>[-<replica>]-<cluster>, then 8 hex of a hash over every part of the
+// target. A hub control-plane Component puts the placement's cluster and namespace in place of
+// the cluster, and ends -cp. The readable parts are trimmed to keep the name a valid label value,
+// which vela-agent stamps on everything it applies; the hash keeps placements apart however
+// their dash-joined parts read.
 func (t componentTarget) name() string {
 	parts := []string{t.app, t.component}
 	if t.replicaKey != "" {
 		parts = append(parts, t.replicaKey)
 	}
+	suffix := ""
 	if t.controlPlaneFor == "" {
-		return strings.Join(append(parts, t.cluster), "-")
+		parts = append(parts, t.cluster)
+	} else {
+		parts = append(parts, t.controlPlaneFor, t.controlPlaneNamespace)
+		suffix = controlPlaneSuffix
 	}
-	sum := sha256.Sum256([]byte(strings.Join([]string{t.app, t.component, t.replicaKey, t.controlPlaneFor, t.controlPlaneNamespace}, "/")))
-	return strings.Join(append(parts, t.controlPlaneFor, t.controlPlaneNamespace, hex.EncodeToString(sum[:4])), "-") + controlPlaneSuffix
+	sum := sha256.Sum256([]byte(strings.Join([]string{t.appNamespace, t.app, t.component, t.replicaKey, t.cluster,
+		t.controlPlaneFor, t.controlPlaneNamespace}, "/")))
+	hash := "-" + hex.EncodeToString(sum[:4])
+	readable := strings.Join(parts, "-")
+	if limit := validation.LabelValueMaxLength - len(hash) - len(suffix); len(readable) > limit {
+		readable = strings.TrimRight(readable[:limit], "-.")
+	}
+	return readable + hash + suffix
 }
 
 // controlPlane is the hub Component for this one's control-plane-only resources. It lives

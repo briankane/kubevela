@@ -22,6 +22,7 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"errors"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -31,6 +32,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/util/validation"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
@@ -80,9 +82,9 @@ func ptrTo[T any](v T) *T { return &v }
 
 func TestComponentNames(t *testing.T) {
 	target := componentTarget{app: "shop", component: "web", cluster: "prod-use1"}
-	require.Equal(t, "shop-web-prod-use1", target.name())
+	require.Regexp(t, `^shop-web-prod-use1-[0-9a-f]{8}$`, target.name())
 	target.replicaKey = "beijing"
-	require.Equal(t, "shop-web-beijing-prod-use1", target.name())
+	require.Regexp(t, `^shop-web-beijing-prod-use1-[0-9a-f]{8}$`, target.name())
 	require.Regexp(t, `^shop-web-beijing-prod-use1-prod-[0-9a-f]{8}-cp$`, (componentTarget{app: "shop", component: "web", replicaKey: "beijing",
 		cluster: "prod-use1", namespace: "prod"}).controlPlane().name())
 }
@@ -100,12 +102,35 @@ func TestControlPlaneNamesAreOnePerPlacement(t *testing.T) {
 	require.Equal(t, cp("shop", "web", "", "spoke", "prod"), cp("shop", "web", "", "spoke", "prod"))
 }
 
+// A Component's name is the readable parts, trimmed, and a hash of all of them: never longer
+// than a label value, since vela-agent labels what it applies with it, and never the same for
+// two placements.
+func TestComponentNamesAreValidAndOnePerPlacement(t *testing.T) {
+	name := func(appNamespace, app, component, replicaKey, cluster string) string {
+		return componentTarget{app: app, appNamespace: appNamespace, component: component, replicaKey: replicaKey,
+			cluster: cluster, namespace: "prod"}.name()
+	}
+	require.Regexp(t, `^shop-web-local-[0-9a-f]{8}$`, name("default", "shop", "web", "", "local"))
+	require.NotEqual(t, name("default", "shop", "web", "eu", "c1"), name("default", "shop", "web-eu", "", "c1"), "a replica key and a dash")
+	require.NotEqual(t, name("default", "a-b", "c", "", "c1"), name("default", "a", "b-c", "", "c1"), "dashes in the app and component")
+	require.NotEqual(t, name("team-a", "shop", "web", "", "c1"), name("team-b", "shop", "web", "", "c1"), "one app name in two namespaces, placed together")
+
+	long := componentTarget{app: "frontend-service", appNamespace: "frontend", component: "web-server", replicaKey: "eu-west",
+		cluster: "production-us-east", namespace: "frontend-production"}
+	for _, n := range []string{long.name(), long.controlPlane().name()} {
+		require.LessOrEqual(t, len(n), validation.LabelValueMaxLength, n)
+		require.Empty(t, validation.IsDNS1123Subdomain(n), n)
+		require.True(t, strings.HasPrefix(n, "frontend-service-web-server"), n)
+	}
+	require.True(t, strings.HasSuffix(long.controlPlane().name(), controlPlaneSuffix))
+}
+
 func TestPackagesOneComponentOnTheHub(t *testing.T) {
 	packages, err := shop("local").packages()
 	require.NoError(t, err)
 	require.Len(t, packages, 1, "a component on the hub carries its control-plane resources itself")
 	p := packages[0]
-	require.Equal(t, "shop-web-local", p.target.name())
+	require.Regexp(t, `^shop-web-local-[0-9a-f]{8}$`, p.target.name())
 	require.Equal(t, []v1alpha1.ComponentResource{
 		{APIVersion: "v1", Kind: "ConfigMap", Namespace: "prod", Name: "web", Role: "output"},
 		{APIVersion: "v1", Kind: "Service", Namespace: "prod", Name: "web-svc", Role: "outputs.service"},
@@ -450,4 +475,9 @@ func TestReadsEachComponentOncePerReconcile(t *testing.T) {
 		require.Nil(t, live)
 	}
 	require.EqualValues(t, 2, reader.gets.Load(), "a Component that is not there is remembered too")
+}
+
+// componentName is the Component that delivers an Application's component on the hub's own cluster.
+func componentName(appNamespace, app, component string) string {
+	return componentTarget{app: app, appNamespace: appNamespace, component: component, cluster: "local", namespace: appNamespace}.name()
 }
