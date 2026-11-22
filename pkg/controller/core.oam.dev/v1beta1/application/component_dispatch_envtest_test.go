@@ -611,6 +611,95 @@ var _ = Describe("Component dispatch", func() {
 		}, "15s", "100ms").Should(Equal(map[string]string{"ready": "yes", "text": "two"}))
 	})
 
+	It("hands an in-process component over to vela-agent and back, keeping every resource", func() {
+		featuregatetesting.SetFeatureGateDuringTest(GinkgoT(), utilfeature.DefaultFeatureGate, features.EnableComponentDispatch, true)
+		pub, priv, err := ed25519.GenerateKey(rand.Reader)
+		Expect(err).NotTo(HaveOccurred())
+		reconciler.ComponentKeys = newRingKeys(priv)
+		DeferCleanup(func() { reconciler.ComponentKeys = nil })
+		agent := &component.Reconciler{Client: k8sClient, Keys: component.StaticKeys{"hub-1": pub}, Cluster: "local", Recorder: record.NewFakeRecorder(100)}
+		DeferCleanup(func(p float64) { resourcekeeper.MarkWithProbability = p }, resourcekeeper.MarkWithProbability)
+		resourcekeeper.MarkWithProbability = 1.0
+
+		ns := "component-handover"
+		Expect(k8sClient.Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: ns}})).Should(SatisfyAny(BeNil(), &util.AlreadyExistMatcher{}))
+		def := &v1beta1.ComponentDefinition{}
+		defJSON, err := yaml.YAMLToJSON([]byte(dispatchConfigDefinition))
+		Expect(err).NotTo(HaveOccurred())
+		Expect(json.Unmarshal(defJSON, def)).To(Succeed())
+		Expect(k8sClient.Create(ctx, def)).Should(SatisfyAny(BeNil(), &util.AlreadyExistMatcher{}))
+
+		app := &v1beta1.Application{
+			ObjectMeta: metav1.ObjectMeta{Name: "shop", Namespace: ns},
+			Spec: v1beta1.ApplicationSpec{Components: []common.ApplicationComponent{
+				{Name: "web", Type: "dispatch-config", Properties: &runtime.RawExtension{Raw: []byte(`{"ready":"yes"}`)}}}},
+		}
+		Expect(k8sClient.Create(ctx, app)).To(Succeed())
+		appKey := client.ObjectKeyFromObject(app)
+		compKey := types.NamespacedName{Namespace: ns, Name: "shop-web-local"}
+		cmKey := types.NamespacedName{Namespace: ns, Name: "web"}
+		reconcileAll := func() {
+			_, err := testutil.ReconcileOnceAfterFinalizer(reconciler, reconcile.Request{NamespacedName: appKey})
+			Expect(err).NotTo(HaveOccurred())
+			_, err = agent.Reconcile(ctx, ctrl.Request{NamespacedName: compKey})
+			Expect(err).NotTo(HaveOccurred())
+		}
+		running := func() bool {
+			Expect(k8sClient.Get(ctx, appKey, app)).To(Succeed())
+			return app.Status.Phase == common.ApplicationRunning
+		}
+		configMap := func() *corev1.ConfigMap {
+			cm := &corev1.ConfigMap{}
+			Expect(k8sClient.Get(ctx, cmKey, cm)).To(Succeed())
+			return cm
+		}
+		setDispatch := func(on bool) {
+			Eventually(func() error {
+				Expect(k8sClient.Get(ctx, appKey, app)).To(Succeed())
+				if on {
+					metav1.SetMetaDataAnnotation(&app.ObjectMeta, oam.AnnotationDispatch, oam.DispatchComponent)
+				} else {
+					delete(app.Annotations, oam.AnnotationDispatch)
+				}
+				return k8sClient.Update(ctx, app)
+			}, "5s", "100ms").Should(Succeed())
+		}
+
+		Eventually(func() bool { reconcileAll(); return running() }, "15s", "100ms").Should(BeTrue())
+		uid := configMap().UID
+		Expect(configMap().Labels).To(HaveKeyWithValue(oam.LabelOwnerKind, v1beta1.ApplicationKind))
+
+		By("dispatching it hands the ConfigMap to its Component in place")
+		setDispatch(true)
+		Eventually(func() string {
+			reconcileAll()
+			return configMap().Labels[oam.LabelOwnerKind]
+		}, "15s", "100ms").Should(Equal(v1alpha1.ComponentKind))
+		comp := &v1alpha1.Component{}
+		Expect(k8sClient.Get(ctx, compKey, comp)).To(Succeed())
+		Expect(comp.Spec.Apply.AdoptFrom).To(Equal("Application/"+ns+"/shop"), "adopts during the handover")
+		Expect(configMap().UID).To(Equal(uid))
+		Eventually(func() string {
+			reconcileAll()
+			Expect(k8sClient.Get(ctx, compKey, comp)).To(Succeed())
+			return comp.Spec.Apply.AdoptFrom
+		}, "15s", "100ms").Should(BeEmpty(), "and not after the Application has forgotten what it handed over")
+		Eventually(func() bool { reconcileAll(); return running() }, "15s", "100ms").Should(BeTrue())
+		Expect(configMap().UID).To(Equal(uid))
+		Expect(configMap().Labels).To(HaveKeyWithValue(oam.LabelOwnerKind, v1alpha1.ComponentKind))
+
+		By("dropping the annotation hands it back to the Application in place, and retires the Component")
+		setDispatch(false)
+		Eventually(func() bool {
+			reconcileAll()
+			return kerrors.IsNotFound(k8sClient.Get(ctx, compKey, &v1alpha1.Component{}))
+		}, "20s", "100ms").Should(BeTrue())
+		Eventually(func() bool { reconcileAll(); return running() }, "15s", "100ms").Should(BeTrue())
+		Expect(configMap().UID).To(Equal(uid))
+		Expect(configMap().Labels).To(HaveKeyWithValue(oam.LabelOwnerKind, v1beta1.ApplicationKind))
+		Expect(configMap().Data).To(HaveKeyWithValue("ready", "yes"))
+	})
+
 	It("collects a removed component, and a deleted Application, through signed tombstones", func() {
 		featuregatetesting.SetFeatureGateDuringTest(GinkgoT(), utilfeature.DefaultFeatureGate, features.EnableComponentDispatch, true)
 		pub, priv, err := ed25519.GenerateKey(rand.Reader)

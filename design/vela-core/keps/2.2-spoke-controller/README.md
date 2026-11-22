@@ -134,7 +134,7 @@ The apply-time policies of a v1 Application are fields of `spec.apply`. The hub 
 
 Shared resources are keyed by owner, so two Components (from one Application or two) may share a resource, and the last owner to let go deletes it.
 
-`apply.adoptFrom` names an owner key whose resources this Component takes over in place, with no delete or recreate. The hub sets it on the first revision of a Component that replaces an Application's in-process apply (KEP-2.3, Opt-in and Handover). Being in the spec, it is signed like everything else.
+`apply.adoptFrom` names an owner key whose resources this Component takes over in place, with no delete or recreate. The hub sets it on the revisions of a Component that replaces an Application's in-process apply, until the Application has forgotten what the Component adopted (KEP-2.3, Opt-in and Handover). Being in the spec, it is signed like everything else.
 
 ---
 

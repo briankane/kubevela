@@ -506,6 +506,10 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (res ctrl.
 		phase = common.ApplicationUnhealthy
 	}
 
+	if err := handler.completeHandover(logCtx, appParser, appFile); err != nil {
+		logCtx.Error(err, "Failed to complete a change of dispatch mode")
+		r.Recorder.Event(app, event.Warning(velatypes.ReasonFailedGC, err))
+	}
 	r.stateKeep(logCtx, handler, app)
 
 	opts := []resourcekeeper.GCOption{

@@ -93,6 +93,13 @@ Component dispatch is behind a feature gate (off by default) and, per Applicatio
 
 An existing Application that takes the annotation **hands over** its resources: each new Component adopts the resources its own Application already tracks, ownership labels move to the Component, and the resources leave the Application's tracker without being deleted or recreated. Removing the annotation hands them back the same way.
 
+A change of dispatch mode is a new ApplicationRevision, so the workflow runs again in the new mode. Trackers follow the Application's generation, which an annotation does not move, so both owners' records can sit in one tracker; once the workflow succeeds, the hub finishes the handover explicitly:
+
+| Direction | While the workflow runs | Once it succeeds |
+|---|---|---|
+| To Components | Each Component carries `spec.apply.adoptFrom: Application/<ns>/<app>`, and vela-agent takes the resources over in place | The Application forgets the records of resources its Components now control, then dispatches each Component again without `adoptFrom`, so outside a handover vela-agent refuses the Application's resources |
+| Back to the Application | The in-process apply adopts from that component's Components | Payload Secrets are deleted, and each Component goes through its tombstone; vela-agent finds the resources are no longer its own and leaves them |
+
 ---
 
 ## Hub Dispatcher Interface

@@ -211,7 +211,7 @@ spec:
     readOnly: false
     applyOnce: {enable: false}
     garbageCollect: {keepLegacyResource: false}
-    adoptFrom: Application/team-a/shop   # first revision after a handover: take over that owner's resources in place
+    adoptFrom: Application/team-a/shop   # during a handover: take over that owner's resources in place
   health:                          # evaluated against live resources
     context: {name: backend, appName: shop, appRevision: shop-v3}
     workload:

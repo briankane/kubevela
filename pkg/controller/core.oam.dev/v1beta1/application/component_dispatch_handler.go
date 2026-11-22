@@ -20,6 +20,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"sort"
 
 	monitorContext "github.com/kubevela/pkg/monitor/context"
 	"github.com/pkg/errors"
@@ -44,6 +45,7 @@ import (
 	"github.com/oam-dev/kubevela/pkg/oam/util"
 	"github.com/oam-dev/kubevela/pkg/resourcekeeper"
 	"github.com/oam-dev/kubevela/pkg/sources"
+	"github.com/oam-dev/kubevela/pkg/utils/apply"
 	velaerrors "github.com/oam-dev/kubevela/pkg/utils/errors"
 )
 
@@ -147,6 +149,9 @@ func (h *AppHandler) renderedComponent(wl *appfile.Component, workload *unstruct
 	r.apply = v1alpha1.ComponentApply{
 		ApplyOnce: policies.ApplyOnce, GarbageCollect: policies.GarbageCollect, SharedResource: policies.SharedResource,
 		TakeOver: policies.TakeOver, ReadOnly: policies.ReadOnly, ResourceUpdate: policies.ResourceUpdate,
+	}
+	if h.appliedInProcess(wl.Name) {
+		r.apply.AdoptFrom = v1beta1.ApplicationKind + "/" + h.app.Namespace + "/" + h.app.Name
 	}
 	if !wl.SkipApplyWorkload {
 		r.workload = workload
@@ -512,4 +517,157 @@ func (h *AppHandler) redispatchPostDispatch(ctx monitorContext.Context, appParse
 		}
 	}
 	return velaerrors.AggregateErrors(errs)
+}
+
+// appliedInProcess reports whether the Application's trackers still record resources of
+// component that it applied itself, which its Components then adopt in place.
+func (h *AppHandler) appliedInProcess(component string) bool {
+	inProcess, _ := splitTracked(h.resourceKeeper.TrackedComponentResources(component))
+	return len(inProcess) > 0
+}
+
+// splitTracked separates the records of resources an Application applied itself from those
+// of the Components, and their payload Secrets, it dispatched.
+func splitTracked(tracked []v1beta1.ManagedResource) (inProcess, dispatched []v1beta1.ManagedResource) {
+	payloads := map[string]bool{}
+	for _, mr := range tracked {
+		if isComponentRecord(mr) {
+			payloads[mr.Cluster+"/"+mr.Namespace+"/"+mr.Name+payloadSuffix] = true
+		}
+	}
+	for _, mr := range tracked {
+		if isComponentRecord(mr) || (mr.Kind == "Secret" && payloads[mr.Cluster+"/"+mr.Namespace+"/"+mr.Name]) {
+			dispatched = append(dispatched, mr)
+			continue
+		}
+		inProcess = append(inProcess, mr)
+	}
+	return inProcess, dispatched
+}
+
+// completeHandover finishes a change of dispatch mode, once the workflow has succeeded. A
+// dispatched component's Application forgets the resources its Components have adopted, and
+// once none is left to adopt, dispatches the component again without adoptFrom. A healthy
+// in-process component retires the Components it was dispatched as: payloads first, then
+// each Component through its tombstone, which vela-agent collects without touching the
+// resources the Application has taken back.
+func (h *AppHandler) completeHandover(ctx monitorContext.Context, appParser *appfile.Parser, af *appfile.Appfile) error {
+	var errs []error
+	redispatch := map[string]common.ApplicationComponent{}
+	for _, comp := range h.app.Spec.Components {
+		inProcess, dispatched := splitTracked(h.resourceKeeper.TrackedComponentResources(comp.Name))
+		if h.dispatchesComponents() {
+			if len(inProcess) > 0 {
+				forgotten, err := h.resourceKeeper.ForgetTakenOver(ctx, inProcess)
+				if err != nil {
+					errs = append(errs, errors.WithMessagef(err, "handing component %s to its Components", comp.Name))
+					continue
+				}
+				if len(forgotten) < len(inProcess) {
+					continue
+				}
+			}
+			adopting, err := h.adopting(ctx, dispatched)
+			if err != nil {
+				errs = append(errs, err)
+			} else if adopting {
+				redispatch[comp.Name] = comp
+			}
+			continue
+		}
+		if len(dispatched) == 0 || !h.healthyEverywhere(comp.Name) {
+			continue
+		}
+		sort.SliceStable(dispatched, func(i, j int) bool { return !isComponentRecord(dispatched[i]) && isComponentRecord(dispatched[j]) })
+		for _, mr := range dispatched {
+			err := h.resourceKeeper.Delete(ctx, []*unstructured.Unstructured{mr.ToUnstructured()})
+			if err != nil && !errors.Is(err, resourcekeeper.ErrDeletePending) {
+				errs = append(errs, errors.WithMessagef(err, "retiring the Components of component %s", comp.Name))
+			}
+		}
+	}
+	if len(redispatch) > 0 {
+		apply := h.applyComponentFunc(appParser, af)
+		for _, svc := range append([]common.ApplicationComponentStatus(nil), h.services...) {
+			comp, ok := redispatch[svc.Name]
+			if !ok {
+				continue
+			}
+			if _, _, _, _, err := apply(ctx.GetContext(), comp, nil, svc.Cluster, svc.Namespace); err != nil {
+				errs = append(errs, errors.WithMessagef(err, "dispatching component %s without adoptFrom", comp.Name))
+			}
+		}
+	}
+	return velaerrors.AggregateErrors(errs)
+}
+
+// adopting reports whether any of the recorded Components still carries adoptFrom.
+func (h *AppHandler) adopting(ctx context.Context, dispatched []v1beta1.ManagedResource) (bool, error) {
+	for _, mr := range dispatched {
+		if !isComponentRecord(mr) {
+			continue
+		}
+		live := &v1alpha1.Component{}
+		err := h.reader().Get(multicluster.ContextWithClusterName(ctx, mr.Cluster), mr.NamespacedName(), live)
+		if kerrors.IsNotFound(err) {
+			continue
+		}
+		if err != nil {
+			return false, errors.WithMessagef(err, "reading component %s on cluster %s", mr.NamespacedName(), mr.Cluster)
+		}
+		if live.Spec.Apply.AdoptFrom != "" {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// healthyEverywhere reports whether component is placed, and healthy wherever it is.
+func (h *AppHandler) healthyEverywhere(component string) bool {
+	placed := false
+	for _, svc := range h.services {
+		if svc.Name == component {
+			if !svc.Healthy {
+				return false
+			}
+			placed = true
+		}
+	}
+	return placed
+}
+
+// dispatchedFrom is the owner key of every Component the Application's trackers record for
+// component: what an in-process apply adopts from when the component is handed back.
+func (h *AppHandler) dispatchedFrom(component string) []string {
+	var keys []string
+	for _, mr := range h.resourceKeeper.TrackedComponentResources(component) {
+		if isComponentRecord(mr) {
+			keys = append(keys, v1alpha1.ComponentKind+"/"+mr.Namespace+"/"+mr.Name)
+		}
+	}
+	return keys
+}
+
+func isComponentRecord(mr v1beta1.ManagedResource) bool {
+	return mr.Kind == v1alpha1.ComponentKind && mr.APIVersion == v1alpha1.SchemeGroupVersion.String()
+}
+
+type adoptFromKey struct{}
+
+// contextWithAdoptFrom has the applies made with ctx adopt resources the owners with keys
+// control.
+func contextWithAdoptFrom(ctx context.Context, keys []string) context.Context {
+	if len(keys) == 0 {
+		return ctx
+	}
+	return context.WithValue(ctx, adoptFromKey{}, keys)
+}
+
+// adoptFromContext is the apply option contextWithAdoptFrom asked for, if any.
+func adoptFromContext(ctx context.Context) []apply.ApplyOption {
+	keys, _ := ctx.Value(adoptFromKey{}).([]string)
+	if len(keys) == 0 {
+		return nil
+	}
+	return []apply.ApplyOption{apply.AdoptFrom(keys...)}
 }
