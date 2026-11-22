@@ -181,20 +181,32 @@ func GeneratePyKube(roots ...any) (string, error) {
 // action's $params and $returns as mirrors, and the action a step's run
 // tasks, typed by what it returns.
 func GeneratePyProviders(pkgs map[string]string) (string, error) {
-	paths := make([]string, 0, len(pkgs))
-	for p := range pkgs {
-		paths = append(paths, p)
-	}
-	sort.Strings(paths)
 	var b strings.Builder
 	fmt.Fprintf(&b, pyHeader, "the provider packages")
 	mb := &mirrorer{model: map[string]*genType{}, out: &b, written: map[string]bool{}, emit: func(name, doc string, fields []mirrorField) {
 		writeMirrorPy(&b, name, doc, fields)
 	}}
+	err := providerActions(pkgs, func(path, name, action string, pt, rt *genType) {
+		mb.write(name+"Params", "is what "+name+" takes.", pt)
+		mb.write(name+"Returns", "is what "+name+" returns.", rt)
+		fmt.Fprintf(&b, "\n\n%s: Action[%sParams, %sReturnsRef] = Action(%q, %q, %sReturnsRef)\n\"\"\"The action %s of %s.\"\"\"\n", name, name, name, path, action, name, action, path)
+	})
+	return b.String(), err
+}
+
+// providerActions calls each with every action of pkgs, keyed by import
+// path, in order: its binding name, its CUE name, and the types of its
+// $params and $returns.
+func providerActions(pkgs map[string]string, each func(path, name, action string, params, returns *genType)) error {
+	paths := make([]string, 0, len(pkgs))
+	for p := range pkgs {
+		paths = append(paths, p)
+	}
+	sort.Strings(paths)
 	for _, path := range paths {
 		f, err := parser.ParseFile(path, pkgs[path], parser.ParseComments)
 		if err != nil {
-			return "", err
+			return err
 		}
 		ns := exported(path[strings.LastIndex(path, "/")+1:])
 		// CUE unifies a definition declared twice; it is bound once.
@@ -221,7 +233,7 @@ func GeneratePyProviders(pkgs map[string]string) (string, error) {
 				}
 				t, err := genOf(ef.Value)
 				if err != nil {
-					return "", err
+					return err
 				}
 				if t.kind != "struct" {
 					t = &genType{kind: "struct"}
@@ -233,11 +245,8 @@ func GeneratePyProviders(pkgs map[string]string) (string, error) {
 					rt = t
 				}
 			}
-			mb.write(name+"Params", "is what "+name+" takes.", pt)
-			mb.write(name+"Returns", "is what "+name+" returns.", rt)
-			action := path[strings.LastIndex(path, "/")+1:] + "." + labelName(fd.Label)
-			fmt.Fprintf(&b, "\n\n%s: Action[%sParams, %sReturnsRef] = Action(%q, %q, %sReturnsRef)\n\"\"\"The action %s of %s.\"\"\"\n", name, name, name, path, action, name, action, path)
+			each(path, name, path[strings.LastIndex(path, "/")+1:]+"."+labelName(fd.Label), pt, rt)
 		}
 	}
-	return b.String(), nil
+	return nil
 }

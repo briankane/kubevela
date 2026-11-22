@@ -1,0 +1,234 @@
+/*
+Copyright 2026 The KubeVela Authors.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+// The Kotlin SDK for KubeVela definitions: a definition of any role, built
+// as data and published as the document the engine reads. It needs nothing
+// beyond the Kotlin standard library. From Java, its functions are static
+// members of Vela: import static io.kubevela.definitions.Vela.*.
+@file:JvmName("Vela")
+
+package io.kubevela.definitions
+
+/** Val is a value of type T in a definition: a literal, a reference the engine resolves when it renders, or a generated type. */
+interface Val<out T>
+
+/** Published is a value with a document form of its own. */
+interface Published {
+    fun publish(): Any?
+}
+
+/**
+ * Ref is a reference to a value the engine has at render time. A Ref<Nothing> is one of a type
+ * the SDK does not know, and goes wherever a value of any type does.
+ */
+class Ref<out T>(val cue: String) : Val<T>, Published {
+    /** get reads the field key. */
+    operator fun get(key: String): Ref<Nothing> = Ref(selector(cue, key))
+
+    /** child reads the field key as a value of type U. */
+    fun <U> child(key: String): Ref<U> = Ref(selector(cue, key))
+
+    /** isSet is whether the value is set. */
+    fun isSet(): Ref<Boolean> = Ref("($cue != _|_)")
+
+    override fun publish(): Any? = mapOf("\$cue" to cue)
+}
+
+private class Lit<out T>(val v: T) : Val<T>, Published {
+    override fun publish(): Any? = v
+}
+
+private class Cast<out T>(val v: Any?) : Val<T>, Published {
+    override fun publish(): Any? = v
+}
+
+/** v is the literal x. */
+fun <T> v(x: T): Val<T> = Lit(x)
+
+/** As is x placed where a value of type T goes, unchecked: a reference, an Obj or CUE where the SDK does not know the type. */
+fun <T> As(x: Any?): Val<T> = Cast(x)
+
+/** p reads a parameter's value. */
+fun p(name: String): Ref<Nothing> = Ref(selector("params", name) + ".value")
+
+/** ctx reads the context. */
+@JvmField
+val ctx: Ref<Nothing> = Ref("context")
+
+/** cue is CUE written as is, read further like any reference. */
+fun cue(src: String): Ref<Nothing> = Ref(src)
+
+/** Obj is an object whose fields keep their order. A key is a field's name, or a key from If, For, Clause, Let or Doc. */
+class Obj(val fields: List<Pair<String, Any?>>) : Published {
+    override fun publish(): Any? = this
+}
+
+/** kv is one field of an Obj, for Java, where Kotlin writes key to value. */
+fun kv(key: String, value: Any?): Pair<String, Any?> = Pair(key, value)
+
+/** obj is an object of fields, in order. */
+fun obj(vararg fields: Pair<String, Any?>): Obj = Obj(fields.toList())
+
+/** arr is a list of values of any kind. */
+fun arr(vararg values: Any?): List<Any?> = values.toList()
+
+/** If is the key of fields present when cond holds. */
+fun If(cond: Any?): String = "\$if " + cueOf(cond)
+
+/** For is the key of fields for each value of src: For("k, v", src). */
+fun For(vars: String, src: Any?): String = "\$for $vars in " + cueOf(src)
+
+/** Clause is the key of fields under comprehension clauses written as CUE: "for v in x if v.on". */
+fun Clause(text: String): String = "\$" + text
+
+/** Let is the key of a let the object's fields read. */
+fun Let(name: String): String = "\$let $name"
+
+/** Doc is the key of a field's doc comment, such as +patchKey=name. */
+fun Doc(field: String): String = "\$doc $field"
+
+/** each is the element of a list for each value a clause key gives. */
+fun each(key: String, value: Any?): Obj = obj("\$list " + key.removePrefix("\$") to value)
+
+/** all is the values unified. */
+fun all(vararg values: Any?): Obj = obj("\$and" to values.toList())
+
+/** eq and ne compare any two values. */
+fun eq(a: Any?, b: Any?): Ref<Boolean> = Ref("(" + cueOf(a) + " == " + cueOf(b) + ")")
+fun ne(a: Any?, b: Any?): Ref<Boolean> = Ref("(" + cueOf(a) + " != " + cueOf(b) + ")")
+
+/** not, and and or combine conditions. */
+fun not(a: Any?): Ref<Boolean> = Ref("!(" + cueOf(a) + ")")
+fun and(a: Any?, b: Any?): Ref<Boolean> = Ref("(" + cueOf(a) + " && " + cueOf(b) + ")")
+fun or(a: Any?, b: Any?): Ref<Boolean> = Ref("(" + cueOf(a) + " || " + cueOf(b) + ")")
+
+/** Action is a function of a package: what it takes, P, and returns, R. */
+class Action<P, R>(val pkg: String, val action: String)
+
+/** call is a package function called with params: list its package in imports. */
+fun <P, R> call(action: Action<P, R>, params: P): Obj = all(cue(action.action), obj("\$params" to params))
+
+/** Param declares a parameter of type T; its modifiers each return a new one. */
+class Param<T> internal constructor(internal val decl: Map<String, Any?>) {
+    private fun with(key: String, value: Any?): Param<T> = Param(decl + (key to value))
+
+    fun describe(s: String): Param<T> = with("description", s)
+
+    /** default makes the parameter present with v unless a user sets it; withDefault from Java. */
+    @JvmName("withDefault")
+    fun default(v: T): Param<T> = with("default", v)
+
+    /** defaultCue makes the parameter present with the CUE expression src unless a user sets it. */
+    fun defaultCue(src: String): Param<T> = with("default", cue(src))
+
+    /** optional leaves it absent until a user sets it. */
+    fun optional(): Param<T> = with("optional", true)
+
+    fun short(s: String): Param<T> = with("short", s)
+    fun hidden(): Param<T> = with("hidden", true)
+    fun immutable(): Param<T> = with("immutable", true)
+    /** final refuses any definition extending this one adding to it; asFinal from Java. */
+    @JvmName("asFinal")
+    fun final(): Param<T> = with("final", true)
+
+    /** removed is why the parameter is no longer accepted. */
+    fun removed(why: String): Param<T> = with("removed", why)
+}
+
+/** t declares parameters by type. */
+object t {
+    private fun <T> of(type: String): Param<T> = Param(mapOf("type" to Ref<Nothing>(type)))
+
+    @JvmStatic
+    fun string(): Param<String> = of("string")
+    /** int is integer from Java. */
+    @JvmStatic
+    @JvmName("integer")
+    fun int(): Param<Long> = of("int")
+    @JvmStatic
+    fun bool(): Param<Boolean> = of("bool")
+    @JvmStatic
+    fun number(): Param<Double> = of("number")
+
+    /** enum declares a string parameter of one of values; oneOf from Java. */
+    @JvmStatic
+    @JvmName("oneOf")
+    fun enum(vararg values: String): Param<String> = of(values.joinToString(" | ") { quote(it) })
+
+    @JvmStatic
+    fun <T> list(elem: Param<T>): Param<List<T>> = of("[..." + ((elem.decl["type"] as Ref<*>).cue) + "]")
+
+    /** cue declares a parameter of a CUE type the SDK has no Kotlin type for. */
+    @JvmStatic
+    fun cue(src: String): Param<Any?> = of(src)
+}
+
+/** rawParam is a parameter declared in CUE as is. */
+fun rawParam(src: String): Ref<Nothing> = cue(src)
+
+/** decl declares parameters: each value a Param, or a rawParam. */
+fun decl(params: Obj): Obj = Obj(params.fields.map { (k, v) ->
+    if (v is Param<*>) {
+        val d = v.decl
+        k to (if (d["default"] == null && d["optional"] != true) d + ("required" to true) else d)
+    } else {
+        k to v
+    }
+})
+
+/** define publishes a definition of any role as the document the engine reads. helpers are the types and values the spec uses that are not part of it: an Obj, or CUE as a string. */
+@JvmOverloads
+fun define(kind: String, name: String, spec: Any?, imports: List<String> = listOf(), helpers: Any? = ""): String =
+    toJson(obj("kind" to kind, "name" to name, "imports" to imports, "helpers" to helpers, "spec" to spec))
+
+/** fields is an object of the pairs whose value is set, for generated types. */
+fun fields(vararg fields: Pair<String, Any?>): Obj = Obj(fields.filter { it.second != null })
+
+internal fun selector(path: String, key: String): String =
+    if (Regex("^[A-Za-z_\$][A-Za-z0-9_\$]*$").matches(key)) "$path.$key" else path + "[" + quote(key) + "]"
+
+internal fun cueOf(v: Any?): String = if (v is Ref<*>) v.cue else toJson(v)
+
+internal fun quote(s: String): String {
+    val b = StringBuilder("\"")
+    for (c in s) {
+        when (c) {
+            '"' -> b.append("\\\"")
+            '\\' -> b.append("\\\\")
+            '\n' -> b.append("\\n")
+            '\r' -> b.append("\\r")
+            '\t' -> b.append("\\t")
+            else -> if (c < ' ') b.append(String.format("\\u%04x", c.code)) else b.append(c)
+        }
+    }
+    return b.append('"').toString()
+}
+
+/** toJson writes v as JSON: fields in order, references as {"$cue": ...}. */
+fun toJson(v: Any?): String = when (v) {
+    null -> "null"
+    is String -> quote(v)
+    is Boolean -> v.toString()
+    is Double -> if (v == Math.floor(v) && !v.isInfinite() && Math.abs(v) < 1e15) v.toLong().toString() else v.toString()
+    is Float -> toJson(v.toDouble())
+    is Number -> v.toString()
+    is Obj -> v.fields.joinToString(",", "{", "}") { (k, x) -> quote(k) + ":" + toJson(x) }
+    is Published -> toJson(v.publish())
+    is Map<*, *> -> v.entries.joinToString(",", "{", "}") { (k, x) -> quote(k.toString()) + ":" + toJson(x) }
+    is Iterable<*> -> v.joinToString(",", "[", "]") { toJson(it) }
+    is Array<*> -> v.joinToString(",", "[", "]") { toJson(it) }
+    else -> throw IllegalArgumentException("no document form for " + v::class)
+}

@@ -153,6 +153,59 @@ console.log(define({
 		check(t, doc)
 	})
 
+	t.Run("kotlin", func(t *testing.T) {
+		kotlinc, err := exec.LookPath("kotlinc")
+		if err != nil {
+			t.Skip("no kotlinc")
+		}
+		code, err := structured.GeneratePackageSDK("kt", path, src, structured.PackageSDK{KtPackage: "com.acme.naming"})
+		require.NoError(t, err)
+		dir := t.TempDir()
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "Naming.kt"), []byte(code), 0o600))
+		use := func(app string) string {
+			return `import com.acme.naming.*
+import io.kubevela.definitions.*
+
+fun main() {
+	println(define(
+		kind = "workflow-step",
+		name = "reserve",
+		imports = listOf("acme.com/naming"),
+		spec = obj(
+			"description" to "Reserves a name",
+			"run" to obj("reserved" to call(NamingName, NamingNameParams(` + app + ` = v("shop"), kind = v("database"), env = v("prod")))),
+		),
+	))
+}
+`
+		}
+		var srcs []string
+		require.NoError(t, filepath.WalkDir("../sdk/kotlin/src", func(p string, _ fs.DirEntry, err error) error {
+			if strings.HasSuffix(p, "Define.kt") {
+				srcs = append(srcs, p)
+			}
+			return err
+		}))
+		jar := filepath.Join(dir, "use.jar")
+		compile := func(app string) ([]byte, error) {
+			require.NoError(t, os.WriteFile(filepath.Join(dir, "Use.kt"), []byte(use(app)), 0o600))
+			args := append(srcs, filepath.Join(dir, "Naming.kt"), filepath.Join(dir, "Use.kt"), "-nowarn", "-include-runtime", "-d", jar)
+			return exec.Command(kotlinc, args...).CombinedOutput()
+		}
+		out, err := compile("ap")
+		require.Error(t, err)
+		require.Contains(t, string(out), "no parameter with name 'ap' found")
+		out, err = compile("app")
+		require.NoError(t, err, string(out))
+		java := "java"
+		if home := os.Getenv("JAVA_HOME"); home != "" {
+			java = filepath.Join(home, "bin", "java")
+		}
+		doc, err := exec.Command(java, "-cp", jar, "UseKt").Output()
+		require.NoError(t, err, stderrOf(err))
+		check(t, doc)
+	})
+
 	t.Run("python", func(t *testing.T) {
 		python, err := exec.LookPath("python3")
 		if err != nil {

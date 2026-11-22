@@ -1,0 +1,194 @@
+/*
+Copyright 2026 The KubeVela Authors.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+package structured
+
+import (
+	"bytes"
+	"encoding/json"
+	"math"
+	"strconv"
+	"strings"
+)
+
+// ktString is a Kotlin string literal: JSON's escapes, and $ escaped so it
+// is never a template.
+func ktString(s string) string {
+	var b bytes.Buffer
+	enc := json.NewEncoder(&b)
+	enc.SetEscapeHTML(false)
+	_ = enc.Encode(s)
+	return strings.ReplaceAll(strings.TrimSuffix(b.String(), "\n"), "$", `\$`)
+}
+
+// ktFunc is the Kotlin function publishing the definition name.
+func ktFunc(name string) string {
+	n := goName(name)
+	n = strings.ToLower(n[:1]) + n[1:]
+	if ktKeywords[n] {
+		return "`" + n + "`"
+	}
+	return n
+}
+
+var ktLang = lang{
+	comment:  "//",
+	str:      ktString,
+	null:     "null",
+	boolLit:  strconv.FormatBool,
+	objOpen:  "obj(",
+	objClose: ")",
+	listOpen: "arr(", listClose: ")",
+	kv:     func(k, v string) string { return k + " to " + v },
+	key:    ktString,
+	call:   func(fn string, args ...string) string { return fn + "(" + strings.Join(args, ", ") + ")" },
+	method: func(recv, m string) string { return recv + "." + m },
+	names: map[string]string{"cue": "cue", "isSet": "isSet()", "eq": "eq", "ne": "ne", "not": "not", "and": "and", "or": "or",
+		"all": "all", "each": "each", "doc": "Doc", "let": "Let", "if": "If", "for": "For", "clause": "Clause",
+		"rawParam": "rawParam", "decl": "decl"},
+	computed: func(k string) string { return k },
+	// An integer past Int's range is a Long.
+	num: func(n string) string {
+		if i, err := strconv.ParseInt(n, 10, 64); err == nil && (i > math.MaxInt32 || i < math.MinInt32) {
+			return n + "L"
+		}
+		return n
+	},
+}
+
+func init() {
+	ktLang.rawStr = func(s string) string {
+		if strings.Contains(s, "\n") && !strings.ContainsAny(s, "$") && !strings.Contains(s, `"""`) && !strings.HasSuffix(s, `"`) {
+			return `"""` + s + `"""`
+		}
+		return ktString(s)
+	}
+	ktLang.ref = func(r gRef) string {
+		out := "ctx"
+		if r.root == "params" {
+			out = "p(" + ktString(r.name) + ")"
+		}
+		for _, p := range r.path {
+			out += "[" + ktString(p) + "]"
+		}
+		return out
+	}
+	ktLang.builder = func(p gParam) string {
+		kind, args := builder(p.typ)
+		var t string
+		def := "default"
+		switch kind {
+		case "enum":
+			q := make([]string, len(args))
+			for i, a := range args {
+				q[i] = ktString(a)
+			}
+			t = "t.enum(" + strings.Join(q, ", ") + ")"
+		case "list":
+			t = "t.list(t." + args[0] + "())"
+			def = ""
+		case "cue":
+			t = "t.cue(" + ktLang.rawStr(args[0]) + ")"
+		default:
+			t = "t." + kind + "()"
+		}
+		// A literal of the parameter's Kotlin type, or the default as CUE.
+		if l, ok := p.def.(gLit); ok {
+			n, isNum := l.v.(json.Number)
+			if l.v == nil || (kind == "number" && isNum && !strings.ContainsAny(string(n), ".eE")) {
+				def = ""
+			}
+		}
+		return t + modifiers(p, ktLang, "describe", def, "defaultCue", "optional", "short", "hidden", "immutable", "final", "removed")
+	}
+}
+
+func emitKt(d *sdkDef, fn string) string {
+	l := ktLang
+	usesSet := false
+	l.bound = func(c gCall, ind string) string {
+		usesSet = true
+		return ktBound(l, c, ind)
+	}
+	var b strings.Builder
+	b.WriteString("/** " + fn + " publishes " + d.name + ". */\n")
+	b.WriteString("fun " + fn + "(): String = define(\n")
+	b.WriteString("\tkind = " + ktString(d.kind) + ",\n\tname = " + ktString(d.name) + ",\n")
+	if len(d.imports) > 0 {
+		q := make([]string, len(d.imports))
+		for i, s := range d.imports {
+			q[i] = ktString(s)
+		}
+		b.WriteString("\timports = listOf(" + strings.Join(q, ", ") + "),\n")
+	}
+	if d.helpers != nil {
+		b.WriteString("\thelpers = " + l.helpers(d.helpers, "\t") + ",\n")
+	}
+	b.WriteString("\tspec = " + l.node(d.spec, "\t") + ",\n)\n")
+	head := "// " + d.name + ", generated from its CUE by structured.GenerateSDK.\npackage ported\n\nimport " + KotlinPackage + ".*\n"
+	if usesSet {
+		head += "import " + KotlinPackage + "." + sdkModule[roleSet(d.kind)] + ".*\n"
+	}
+	return head + "\n" + b.String()
+}
+
+// ktBound is c in Kotlin: its params built by name, so a wrong one fails to
+// compile.
+func ktBound(l lang, c gCall, ind string) string {
+	name := bindName(c.path, c.fn)
+	out := "call(" + name + ", " + ktLiteral(l, name+"Params", c.t, c.params, ind) + ")"
+	if len(c.rest) > 0 {
+		out = "all(" + out + ", " + l.node(gObj{c.rest}, ind) + ")"
+	}
+	return out
+}
+
+func ktLiteral(l lang, name string, t *genType, o gObj, ind string) string {
+	in := ind + "\t"
+	fields := mirrorFields(name, t)
+	var b strings.Builder
+	b.WriteString(name + "(\n")
+	for _, f := range o.fields {
+		for _, line := range f.note {
+			b.WriteString(strings.TrimRight(in+"// "+line, " \t") + "\n")
+		}
+		mf := fields[f.key]
+		var v string
+		switch x := f.val.(type) {
+		case gObj:
+			if mf.mirror != "" {
+				v = ktLiteral(l, mf.mirror, fieldType(t, f.key), x, in)
+			}
+		case gLit:
+			if literalFits(x, mf.plain) {
+				lit := l.node(x, in)
+				if n, ok := x.v.(json.Number); ok && mf.plain == "float64" && !strings.ContainsAny(string(n), ".eE") {
+					lit += ".0"
+				}
+				v = "v<" + ktType(mf.plain) + ">(" + lit + ")"
+			}
+		case gRef, gRaw:
+			// A reference of a type the SDK does not know goes where any value does.
+			v = l.node(x, in)
+		}
+		if v == "" {
+			v = "As<" + ktType(mf.plain) + ">(" + l.node(f.val, in) + ")"
+		}
+		b.WriteString(in + ktName(f.key) + " = " + v + ",\n")
+	}
+	b.WriteString(ind + ")")
+	return b.String()
+}

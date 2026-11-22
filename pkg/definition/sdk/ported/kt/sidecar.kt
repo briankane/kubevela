@@ -1,0 +1,184 @@
+// sidecar, generated from its CUE by structured.GenerateSDK.
+package ported
+
+import io.kubevela.definitions.*
+
+/** sidecar publishes sidecar. */
+fun sidecar(): String = define(
+	kind = "trait",
+	name = "sidecar",
+	helpers = obj(
+		// A trait patching the pod template of the common pod-owning workloads, which
+		// restarts their pods.
+		Let("PodTrait") to all(cue("definition.#Trait"), obj(
+			"podDisruptive" to true,
+			"appliesTo" to cue("*[\"deployments.apps\", \"statefulsets.apps\", \"daemonsets.apps\", \"jobs.batch\"] | [...string]"),
+		)),
+		"#SecretKeyRef" to obj(
+			Doc("name") to "+usage=The name of the secret in the pod's namespace to select from",
+			"name" to cue("string"),
+			Doc("key") to "+usage=The key of the secret to select from. Must be a valid secret key",
+			"key" to cue("string"),
+		),
+		"#ConfigMapKeyRef" to obj(
+			Doc("name") to "+usage=The name of the config map in the pod's namespace to select from",
+			"name" to cue("string"),
+			Doc("key") to "+usage=The key of the config map to select from. Must be a valid secret key",
+			"key" to cue("string"),
+		),
+		// One environment variable; open, so a trait can add sources of its own.
+		Let("EnvVar") to obj(
+			Doc("name") to "+usage=Environment variable name",
+			"name" to cue("string"),
+			Doc("value?") to "+usage=The value of the environment variable",
+			"value?" to cue("string"),
+			Doc("valueFrom?") to "+usage=Specifies a source the value of this var should come from",
+			"valueFrom?" to obj(
+				Doc("secretKeyRef?") to "+usage=Selects a key of a secret in the pod's namespace",
+				"secretKeyRef?" to cue("#SecretKeyRef"),
+				Doc("configMapKeyRef?") to "+usage=Selects a key of a config map in the pod's namespace",
+				"configMapKeyRef?" to cue("#ConfigMapKeyRef"),
+			),
+		),
+		// A trait adding a container of its own to the pod, called a #kind container.
+		Let("AddsContainer") to all(cue("PodTrait"), obj(
+			"#kind" to cue("string"),
+			"params" to obj(
+				"name" to obj(
+					"type" to cue("string"),
+					"required" to true,
+					"description" to cue("\"Specify the name of \\(#kind) container\""),
+				),
+				"image" to obj(
+					"type" to cue("string"),
+					"required" to true,
+					"description" to cue("\"Specify the image of \\(#kind) container\""),
+				),
+				"cmd" to obj(
+					"type" to cue("[...string]"),
+				),
+				"args" to obj(
+					"type" to cue("[...string]"),
+				),
+				"env" to obj(
+					"type" to cue("[...EnvVar]"),
+				),
+			),
+			// #container is the fields of the added container the parameters above set.
+			"#container" to obj(
+				"name" to p("name"),
+				"image" to p("image"),
+				If(p("cmd").isSet()) to obj(
+					"command" to p("cmd"),
+				),
+				If(p("args").isSet()) to obj(
+					"args" to p("args"),
+				),
+				If(p("env").isSet()) to obj(
+					"env" to p("env"),
+				),
+			),
+		)),
+		"#HealthProbe" to obj(
+			Doc("exec?") to "+usage=Instructions for assessing container health by executing a command. Either this attribute or the httpGet attribute or the tcpSocket attribute MUST be specified. This attribute is mutually exclusive with both the httpGet attribute and the tcpSocket attribute.",
+			"exec?" to obj(
+				Doc("command") to "+usage=A command to be executed inside the container to assess its health. Each space delimited token of the command is a separate array element. Commands exiting 0 are considered to be successful probes, whilst all other exit codes are considered failures.",
+				"command" to cue("[...string]"),
+			),
+			Doc("httpGet?") to "+usage=Instructions for assessing container health by executing an HTTP GET request. Either this attribute or the exec attribute or the tcpSocket attribute MUST be specified. This attribute is mutually exclusive with both the exec attribute and the tcpSocket attribute.",
+			"httpGet?" to obj(
+				Doc("path") to "+usage=The endpoint, relative to the port, to which the HTTP GET request should be directed.",
+				"path" to cue("string"),
+				Doc("port") to "+usage=The TCP socket within the container to which the HTTP GET request should be directed.",
+				"port" to cue("int"),
+				"httpHeaders?" to cue("""[...{
+	name:  string
+	value: string
+}]"""),
+			),
+			Doc("tcpSocket?") to "+usage=Instructions for assessing container health by probing a TCP socket. Either this attribute or the exec attribute or the httpGet attribute MUST be specified. This attribute is mutually exclusive with both the exec attribute and the httpGet attribute.",
+			"tcpSocket?" to obj(
+				Doc("port") to "+usage=The TCP socket within the container that should be probed to assess container health.",
+				"port" to cue("int"),
+			),
+			Doc("initialDelaySeconds") to "+usage=Number of seconds after the container is started before the first probe is initiated.",
+			"initialDelaySeconds" to cue("*0 | int"),
+			Doc("periodSeconds") to "+usage=How often, in seconds, to execute the probe.",
+			"periodSeconds" to cue("*10 | int"),
+			Doc("timeoutSeconds") to "+usage=Number of seconds after which the probe times out.",
+			"timeoutSeconds" to cue("*1 | int"),
+			Doc("successThreshold") to "+usage=Minimum consecutive successes for the probe to be considered successful after having failed.",
+			"successThreshold" to cue("*1 | int"),
+			Doc("failureThreshold") to "+usage=Number of consecutive failures required to determine the container is not alive (liveness probe) or not ready (readiness probe).",
+			"failureThreshold" to cue("*3 | int"),
+		),
+	),
+	spec = all(cue("AddsContainer"), obj(
+		"#kind" to "sidecar",
+		"description" to "Inject a sidecar container to K8s pod for your workload which follows the pod spec in path 'spec.template'.",
+		"params" to decl(obj(
+			"cmd" to rawParam("""{
+	description: "Specify the commands run in the sidecar"
+}"""),
+			"args" to rawParam("""{
+	description: "Specify the args in the sidecar"
+}"""),
+			"env" to t.cue("""[...{
+	valueFrom?: {
+		// +usage=Specify the field reference for env
+		fieldRef?: {
+			// +usage=Specify the field path for env
+			fieldPath: string
+		}
+	}
+}]""").describe("Specify the env in the sidecar").optional(),
+			"volumes" to t.cue("""[...{
+	name: string
+	path: string
+}]""").describe("Specify the shared volume path").optional(),
+			"livenessProbe" to t.cue("#HealthProbe").describe("Instructions for assessing whether the container is alive.").optional(),
+			"readinessProbe" to t.cue("#HealthProbe").describe("Instructions for assessing whether the container is in a suitable state to serve traffic.").optional(),
+			"ports" to t.cue("""[...{
+	// +usage=The port that the container exposes
+	containerPort: int & >0 & <=65535
+	// +usage=The protocol for the port
+	protocol: *"TCP" | "UDP" | "SCTP"
+	// +usage=The name for the port
+	name?: string
+	// +usage=The host port to map to the container port
+	hostPort?: int & >0 & <=65535
+}]""").describe("Specify the ports of the sidecar container").optional(),
+		)),
+		"#container" to obj(
+			If(p("volumes").isSet()) to obj(
+				"volumeMounts" to arr(
+					each(For("v", p("volumes")), obj(
+						"mountPath" to cue("v.path"),
+						"name" to cue("v.name"),
+					)),
+				),
+			),
+			If(p("livenessProbe").isSet()) to obj(
+				"livenessProbe" to p("livenessProbe"),
+			),
+			If(p("readinessProbe").isSet()) to obj(
+				"readinessProbe" to p("readinessProbe"),
+			),
+			If(p("ports").isSet()) to obj(
+				"ports" to p("ports"),
+			),
+		),
+		"patch" to obj(
+			Doc("spec") to "+patchKey=name",
+			"spec" to obj(
+				"template" to obj(
+					"spec" to obj(
+						"containers" to arr(
+							cue("#container"),
+						),
+					),
+				),
+			),
+		),
+	)),
+)

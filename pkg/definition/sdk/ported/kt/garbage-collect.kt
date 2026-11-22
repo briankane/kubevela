@@ -1,0 +1,43 @@
+// garbage-collect, generated from its CUE by structured.GenerateSDK.
+package ported
+
+import io.kubevela.definitions.*
+
+/** garbageCollect publishes garbage-collect. */
+fun garbageCollect(): String = define(
+	kind = "policy",
+	name = "garbage-collect",
+	helpers = obj(
+		// #RuleSelector picks the resources a rule of the resource policies applies to.
+		"#RuleSelector" to obj(
+			Doc("componentNames?") to "+usage=Select resources by component names",
+			"componentNames?" to cue("[...string]"),
+			Doc("componentTypes?") to "+usage=Select resources by component types",
+			"componentTypes?" to cue("[...string]"),
+			Doc("oamTypes?") to "+usage=Select resources by oamTypes (COMPONENT or TRAIT)",
+			"oamTypes?" to cue("[...string]"),
+			Doc("traitTypes?") to "+usage=Select resources by trait types",
+			"traitTypes?" to cue("[...string]"),
+			Doc("resourceTypes?") to "+usage=Select resources by resource types (like Deployment)",
+			"resourceTypes?" to cue("[...string]"),
+			Doc("resourceNames?") to "+usage=Select resources by their names",
+			"resourceNames?" to cue("[...string]"),
+		),
+	),
+	spec = obj(
+		"description" to "Configure the garbage collect behaviour for the application.",
+		"params" to decl(obj(
+			"applicationRevisionLimit" to t.int().describe("If set, it will override the default revision limit number and customize this number for the current application").optional(),
+			"keepLegacyResource" to t.bool().describe("If is set, outdated versioned resourcetracker will not be recycled automatically, outdated resources will be kept until resourcetracker be deleted manually").default(false),
+			"continueOnFailure" to t.bool().describe("If is set, continue to execute gc when the workflow fails, by default gc will be executed only after the workflow succeeds").default(false),
+			"rules" to t.cue("""[...{
+	// +usage=Specify how to select the targets of the rule
+	selector: #RuleSelector
+	// +usage=Specify the strategy for target resource to recycle
+	strategy: *"onAppUpdate" | "onAppDelete" | "never"
+	// +usage=Specify the deletion propagation strategy for target resource to delete
+	propagation?: "orphan" | "cascading"
+}]""").describe("Specify the list of rules to control gc strategy at resource level, if one resource is controlled by multiple rules, first rule will be used").optional(),
+		)),
+	),
+)

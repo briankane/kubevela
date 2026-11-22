@@ -153,12 +153,13 @@ func sortedKeys(m map[string]string) []string {
 // PackageSDK is how a package's bindings are written for a project of its
 // own: Go's package name, and where TypeScript imports the SDK from.
 type PackageSDK struct {
-	GoPackage string
-	TSImport  string
+	// GoPackage and KtPackage name the package the bindings are written in.
+	GoPackage, KtPackage string
+	TSImport             string
 }
 
 // GeneratePackageSDK writes the bindings of the package at path, whose CUE
-// is src, in lang (ts, go or py): each function's $params and $returns as
+// is src, in lang (ts, go, py or kt): each function's $params and $returns as
 // types, and the action a definition calls.
 func GeneratePackageSDK(lang, path, src string, o PackageSDK) (string, error) {
 	pkgs := map[string]string{path: src}
@@ -186,6 +187,11 @@ func GeneratePackageSDK(lang, path, src string, o PackageSDK) (string, error) {
 			return "", err
 		}
 		return strings.ReplaceAll(out, "from .core import", "from vela_definitions.core import"), nil
+	case "kt":
+		if o.KtPackage == "" {
+			return "", fmt.Errorf("the Kotlin package to write the bindings in is needed")
+		}
+		return GenerateKtProviders(o.KtPackage, pkgs)
 	}
-	return "", fmt.Errorf("no SDK for %q: ts, go or py", lang)
+	return "", fmt.Errorf("no SDK for %q: ts, go, py or kt", lang)
 }

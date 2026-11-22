@@ -43,6 +43,9 @@ func templates(pkgs []cuexruntime.Package) map[string]string {
 }
 
 // The SDKs are what the schema generates; UPDATE=1 regenerates them.
+// ktDir is where the Kotlin SDK's packages live.
+const ktDir = "kotlin/src/io/kubevela/definitions/"
+
 func TestGeneratedSDKs(t *testing.T) {
 	// Steps render with the workflow compiler's packages, sources with the
 	// source compiler's, and the other roles with the workload compiler's.
@@ -56,7 +59,10 @@ func TestGeneratedSDKs(t *testing.T) {
 		require.NoError(t, err)
 		py, err := structured.GeneratePyProviders(tpl)
 		require.NoError(t, err)
+		kt, err := structured.GenerateKtProviders(structured.KotlinPackage+"."+name, tpl)
+		require.NoError(t, err)
 		files["ts/"+name+".ts"], files[name+"/providers_gen.go"], files["python/vela_definitions/"+name+".py"] = ts, goSrc, py
+		files[ktDir+name+"/Providers.kt"] = kt
 	}
 	goSrc, err := structured.GenerateGo("sdk")
 	require.NoError(t, err)
@@ -76,6 +82,9 @@ func TestGeneratedSDKs(t *testing.T) {
 	require.NoError(t, err)
 	pyProviders, err := structured.GeneratePyProviders(workflow)
 	require.NoError(t, err)
+	ktProviders, err := structured.GenerateKtProviders(structured.KotlinPackage+".providers", workflow)
+	require.NoError(t, err)
+	files[ktDir+"providers/Providers.kt"] = ktProviders
 	for file, want := range map[string]string{
 		"python/vela_definitions/schema.py": pySchema, "python/vela_definitions/k8s.py": pyKube,
 		"python/vela_definitions/providers.py": pyProviders,
