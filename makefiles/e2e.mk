@@ -484,7 +484,14 @@ e2e-addon-test:
 
 .PHONY: e2e-multicluster-test
 e2e-multicluster-test:
-	cd ./test/e2e-multicluster-test && go test -timeout=30m -v -ginkgo.v -ginkgo.trace -coverpkg=./... -coverprofile=/tmp/e2e_multicluster_test.out
+	cd ./test/e2e-multicluster-test && go test -timeout=30m -v -ginkgo.v -ginkgo.trace -ginkgo.label-filter='!component-dispatch' -coverpkg=./... -coverprofile=/tmp/e2e_multicluster_test.out
+	@$(OK) tests pass
+
+# Needs the EnableComponentDispatch gate on the hub and vela-agent on the worker
+# (--agent-only --agent-cluster-name=cluster-worker).
+.PHONY: e2e-component-dispatch-test
+e2e-component-dispatch-test:
+	cd ./test/e2e-multicluster-test && go test -timeout=30m -v -ginkgo.v -ginkgo.trace -ginkgo.label-filter='component-dispatch'
 	@$(OK) tests pass
 
 .PHONY: e2e-cleanup
