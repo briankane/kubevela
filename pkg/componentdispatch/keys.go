@@ -66,7 +66,7 @@ func (k *KeyRing) Trusted() TrustedKeys {
 	return out
 }
 
-// HubKeys reads the hub's signing keys on each use, so a rotation applies at once.
+// HubKeys reads the hub's signing keys on each call, so a rotation applies from the next one.
 type HubKeys struct {
 	Client client.Client
 	// Reader reads the keys Secret past the manager's cache.
@@ -74,23 +74,10 @@ type HubKeys struct {
 	Namespace string
 }
 
-// Signer signs with the active key, generating the first key if there is none. The keys are
+// Ring is the hub's signing keys, generating the first key if there is none. The keys are
 // read from the hub, whatever cluster ctx names.
-func (k HubKeys) Signer(ctx context.Context) (Signer, error) {
-	ring, err := EnsureSigningKeys(pkgmulticluster.WithCluster(ctx, pkgmulticluster.Local), ReadThrough{Client: k.Client, Reader: k.Reader}, k.Namespace)
-	if err != nil {
-		return Signer{}, err
-	}
-	return ring.Signer(), nil
-}
-
-// Open opens a value sealed to the sealing key of keyID.
-func (k HubKeys) Open(ctx context.Context, keyID, sealed string) ([]byte, error) {
-	ring, err := EnsureSigningKeys(pkgmulticluster.WithCluster(ctx, pkgmulticluster.Local), ReadThrough{Client: k.Client, Reader: k.Reader}, k.Namespace)
-	if err != nil {
-		return nil, err
-	}
-	return ring.Open(keyID, sealed)
+func (k HubKeys) Ring(ctx context.Context) (*KeyRing, error) {
+	return EnsureSigningKeys(pkgmulticluster.WithCluster(ctx, pkgmulticluster.Local), ReadThrough{Client: k.Client, Reader: k.Reader}, k.Namespace)
 }
 
 // ReadThrough is a client whose Gets go to Reader.

@@ -62,12 +62,8 @@ import (
 // ringKeys signs with, and opens with, a fixed key ring.
 type ringKeys struct{ ring *componentdispatch.KeyRing }
 
-func (k ringKeys) Signer(context.Context) (componentdispatch.Signer, error) {
-	return k.ring.Signer(), nil
-}
-
-func (k ringKeys) Open(_ context.Context, keyID, sealed string) ([]byte, error) {
-	return k.ring.Open(keyID, sealed)
+func (k ringKeys) Ring(context.Context) (*componentdispatch.KeyRing, error) {
+	return k.ring, nil
 }
 
 func newRingKeys(priv ed25519.PrivateKey) ringKeys {
