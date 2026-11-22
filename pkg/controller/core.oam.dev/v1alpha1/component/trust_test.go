@@ -20,6 +20,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
+	"errors"
 	"strings"
 	"testing"
 
@@ -40,6 +41,18 @@ func trustNamespace(t *testing.T) string {
 
 func localOnly(context.Context) ([]string, error) { return nil, nil }
 
+// writeOnly is the pusher's client in these tests. vela-core's client reads from a cache of
+// the hub alone, whatever cluster the context names, so the pusher must read through Reader.
+type writeOnly struct{ client.Client }
+
+func (writeOnly) Get(context.Context, client.ObjectKey, client.Object, ...client.GetOption) error {
+	return errors.New("the trust push must not read through the cached client")
+}
+
+func newPusher(ns string, events record.EventRecorder) *TrustPusher {
+	return &TrustPusher{Client: writeOnly{testClient}, Reader: testClient, Namespace: ns, Clusters: localOnly, Recorder: events}
+}
+
 func TestPushedKeysAreWhatTheAgentTrusts(t *testing.T) {
 	ctx, ns := context.Background(), trustNamespace(t)
 	source := SecretKeySource{Reader: testClient, Namespace: ns}
@@ -47,7 +60,7 @@ func TestPushedKeysAreWhatTheAgentTrusts(t *testing.T) {
 	require.NoError(t, err)
 	require.Empty(t, keys, "nothing pushed yet: nothing trusted")
 
-	pusher := &TrustPusher{Client: testClient, Namespace: ns, Clusters: localOnly, Recorder: record.NewFakeRecorder(10)}
+	pusher := newPusher(ns, record.NewFakeRecorder(10))
 	require.NoError(t, pusher.Push(ctx))
 	ring, err := componentdispatch.EnsureSigningKeys(ctx, testClient, ns)
 	require.NoError(t, err)
@@ -66,7 +79,7 @@ func TestPushedKeysAreWhatTheAgentTrusts(t *testing.T) {
 func TestAKeyTheHubDidNotIssueIsRemoved(t *testing.T) {
 	ctx, ns := context.Background(), trustNamespace(t)
 	events := record.NewFakeRecorder(10)
-	pusher := &TrustPusher{Client: testClient, Namespace: ns, Clusters: localOnly, Recorder: events}
+	pusher := newPusher(ns, events)
 	require.NoError(t, pusher.Push(ctx))
 
 	trust := &corev1.Secret{}

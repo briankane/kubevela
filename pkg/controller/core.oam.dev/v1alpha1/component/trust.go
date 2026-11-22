@@ -59,8 +59,12 @@ func (s SecretKeySource) TrustedKeys(ctx context.Context) (componentdispatch.Tru
 // TrustPusher keeps every cluster's trust Secret equal to the public half of the hub's
 // signing keys, reverting anything else written there.
 type TrustPusher struct {
-	// Client reaches each cluster through the multicluster context.
-	Client    client.Client
+	// Client writes to each cluster through the multicluster context.
+	Client client.Client
+	// Reader reads from each cluster through the multicluster context. It must not be a
+	// cached client: vela-core's cache holds the hub's objects only, whatever cluster the
+	// context names, so a cached read would compare every cluster against the hub's copy.
+	Reader    client.Reader
 	Namespace string
 	// Clusters lists the joined clusters; the local cluster is always included.
 	Clusters func(ctx context.Context) ([]string, error)
@@ -93,7 +97,7 @@ func (p *TrustPusher) NeedLeaderElection() bool { return true }
 
 // Push writes the trusted keys to every cluster and reports keys it did not issue.
 func (p *TrustPusher) Push(ctx context.Context) error {
-	ring, err := componentdispatch.EnsureSigningKeys(ctx, p.Client, p.Namespace)
+	ring, err := componentdispatch.EnsureSigningKeys(ctx, readThrough{Client: p.Client, reader: p.Reader}, p.Namespace)
 	if err != nil {
 		return err
 	}
@@ -113,7 +117,7 @@ func (p *TrustPusher) Push(ctx context.Context) error {
 
 func (p *TrustPusher) pushTo(ctx context.Context, cluster string, want map[string][]byte) error {
 	secret := &corev1.Secret{}
-	err := p.Client.Get(ctx, client.ObjectKey{Namespace: p.Namespace, Name: componentdispatch.TrustSecret}, secret)
+	err := p.Reader.Get(ctx, client.ObjectKey{Namespace: p.Namespace, Name: componentdispatch.TrustSecret}, secret)
 	if kerrors.IsNotFound(err) {
 		return p.Client.Create(ctx, &corev1.Secret{
 			ObjectMeta: metav1.ObjectMeta{Namespace: p.Namespace, Name: componentdispatch.TrustSecret},
@@ -137,6 +141,16 @@ func (p *TrustPusher) pushTo(ctx context.Context, cluster string, want map[strin
 // signingKeysRef is what trust events are recorded against: the hub's signing keys Secret.
 func (p *TrustPusher) signingKeysRef() *corev1.Secret {
 	return &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Namespace: p.Namespace, Name: componentdispatch.SigningKeysSecret}}
+}
+
+// readThrough is a client whose reads go to reader.
+type readThrough struct {
+	client.Client
+	reader client.Reader
+}
+
+func (r readThrough) Get(ctx context.Context, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
+	return r.reader.Get(ctx, key, obj, opts...)
 }
 
 func sameData(a, b map[string][]byte) bool {
