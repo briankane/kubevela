@@ -319,6 +319,14 @@ func TestRefusesWithoutApplying(t *testing.T) {
 			},
 			reason: ReasonPayloadMismatch,
 		},
+		"a resource routed to another cluster": {
+			prepare: func(h *hub) (*v1alpha1.Component, *corev1.Secret) {
+				resources := ready(h, "yes")
+				resources[0].obj.SetLabels(map[string]string{oam.LabelAppCluster: "prod-use1"})
+				return h.component("backend", 1, resources, nil)
+			},
+			reason: ReasonPayloadMismatch,
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			h := newHub(t)
