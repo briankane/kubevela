@@ -79,9 +79,9 @@ func (s SecretKeySource) secret(ctx context.Context) (*corev1.Secret, error) {
 type TrustPusher struct {
 	// Client writes to each cluster through the multicluster context.
 	Client client.Client
-	// Reader reads from each cluster through the multicluster context. It must not be a
-	// cached client: vela-core's cache holds the hub's objects only, whatever cluster the
-	// context names, so a cached read would compare every cluster against the hub's copy.
+	// Reader reads past the cache from the cluster the multicluster context names
+	// (multicluster.NewClusterReader). A manager's APIReader reads the hub whatever cluster
+	// the context names, so every cluster would compare equal to the hub's copy.
 	Reader    client.Reader
 	Namespace string
 	// Clusters lists the joined clusters; the local cluster is always included.
