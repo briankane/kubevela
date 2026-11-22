@@ -1,12 +1,12 @@
 // export-service, generated from its CUE by structured.GenerateSDK.
-import { all, call, context, decl, fmt, If, key, listType, local, objFor, paramRefs, spread, stringType, t } from "../../ts/typed";
+import { call, context, decl, fmt, If, key, listType, local, objFor, paramRefs, spread, stringType, t } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
 import { endpoints, service } from "../../ts/kinds";
 import { kube, op } from "../../ts/providers";
 
 const p = paramRefs();
 const ctx = context();
-const getPlacements = local("getPlacements");
+const getPlacements = op.GetPlacementsFromTopologyPolicies.result("getPlacements");
 const meta = local("meta");
 const objects = local("objects");
 
@@ -67,7 +67,7 @@ console.log(defineWorkflowStep({
 				],
 			}),
 		],
-		getPlacements: all(op.GetPlacementsFromTopologyPolicies, {
+		getPlacements: op.GetPlacementsFromTopologyPolicies.with({
 			policies: listType(stringType).default([]),
 			[If(p.topology.isSet())]: {
 				policies: [

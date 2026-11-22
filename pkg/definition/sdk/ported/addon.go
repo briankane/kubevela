@@ -30,7 +30,7 @@ func Addon() ([]byte, error) {
 	ownedAppStatus := sdk.Definition("OwnedAppStatus")
 	placement := sdk.Definition("Placement")
 	registry := sdk.Local("Registry")
-	render := sdk.Hidden("render")
+	render := workload.AddonRender.Hidden("render")
 	first := sdk.Local("first")
 	phase := sdk.Local("phase")
 	reason := sdk.Local("reason")
@@ -76,19 +76,17 @@ func Addon() ([]byte, error) {
 		},
 		With: []any{registry},
 		More: sdk.Obj{
-			{render, sdk.All(workload.AddonRender, sdk.Obj{
-				{"$params", sdk.Obj{
-					{"addon", sdk.P("addon")},
-					{"version", sdk.P("version")},
-					{"registry", sdk.P("registry")},
-					{"properties", sdk.P("properties")},
-					{"skipVersionValidate", sdk.P("skipVersionValidation")},
-					// The owned Application lives in vela-system, so this is the only
-					// record of where its modules install their definitions.
-					{"namespace", ctx.Get("namespace")},
-					{sdk.If(sdk.P("placement").IsSet()), sdk.Obj{
-						{"placement", sdk.P("placement")},
-					}},
+			{render, workload.AddonRender.CallWith(sdk.Obj{
+				{"addon", sdk.P("addon")},
+				{"version", sdk.P("version")},
+				{"registry", sdk.P("registry")},
+				{"properties", sdk.P("properties")},
+				{"skipVersionValidate", sdk.P("skipVersionValidation")},
+				// The owned Application lives in vela-system, so this is the only
+				// record of where its modules install their definitions.
+				{"namespace", ctx.Get("namespace")},
+				{sdk.If(sdk.P("placement").IsSet()), sdk.Obj{
+					{"placement", sdk.P("placement")},
 				}},
 			})},
 		},
@@ -102,7 +100,7 @@ func Addon() ([]byte, error) {
 			{"placement", sdk.ParamOf(placement).Describe("Where the addon installs, in the same form as a type: module\ncomponent's placement. Its imported modules follow it, keeping their\nhub objects on the hub. Set clusters or clusterLabelSelector. Refused\nfor an addon that defines its own topology policy or workflow.").Optional()},
 		}),
 		Workload: sdk.Obj{
-			{"resource", render.Get("$returns", "application")},
+			{"resource", render.Returns().Application()},
 		},
 	}.Publish()
 }

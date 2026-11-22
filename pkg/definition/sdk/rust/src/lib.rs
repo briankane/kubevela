@@ -183,6 +183,11 @@ impl<T> Ref<T> {
     pub fn new(cue: impl Into<String>) -> Self {
         Ref { cue: cue.into(), optional: false, _t: PhantomData }
     }
+    /// get reads the field at keys inside the value, of a type the SDK does
+    /// not know.
+    pub fn get(&self, keys: impl Keys) -> Cue {
+        Cue(self.cue.clone()).get(keys)
+    }
     /// optional is a reference to a value that may be unset.
     pub fn optional(cue: impl Into<String>) -> Self {
         Ref { cue: cue.into(), optional: true, _t: PhantomData }
@@ -648,10 +653,11 @@ pub fn std_call(name: &str, args: Vec<Value>) -> Cue {
 }
 
 /// Action is a function of a package: what it takes, P, and returns, R.
-pub struct Action<P, R> {
+pub struct Action<P, R, RR> {
     pub pkg: &'static str,
     pub action: &'static str,
-    _t: PhantomData<fn(P) -> R>,
+    at: fn(Ref<R>) -> RR,
+    _t: PhantomData<fn(P)>,
 }
 
 /// PackageSchema is a definition of a package that is not an action, such
@@ -678,20 +684,83 @@ impl IntoValue for PackageSchema {
 
 /// An action as a value, unified with what sets its params where call
 /// cannot build them.
-impl<P, R> IntoValue for Action<P, R> {
+impl<P, R, RR> IntoValue for Action<P, R, RR> {
     fn into_value(self) -> Value {
         Value::Cue(self.action.to_string())
     }
 }
 
-impl<P, R> Action<P, R> {
-    pub const fn new(pkg: &'static str, action: &'static str) -> Self {
-        Action { pkg, action, _t: PhantomData }
+impl<P, R, RR> Action<P, R, RR> {
+    /// new is the action of the package at pkg, written as CUE refers to it
+    /// (kube.#Delete), with at reading what it returns.
+    pub const fn new(pkg: &'static str, action: &'static str, at: fn(Ref<R>) -> RR) -> Self {
+        Action { pkg, action, at, _t: PhantomData }
+    }
+    /// result is the field name holding a call of the action: the field's
+    /// key, and what the call returns.
+    pub fn result(&self, name: &str) -> CallResult<R, RR> {
+        CallResult { name: name.to_string(), at: self.at }
+    }
+    /// hidden is result for a hidden field, one the definition's output
+    /// leaves out.
+    pub fn hidden(&self, name: &str) -> CallResult<R, RR> {
+        self.result(&format!("_{name}"))
+    }
+    /// call_with is the action called with params given as an object, where
+    /// they hold what P cannot, such as a field present only when a
+    /// condition holds.
+    pub fn call_with(self, params: impl IntoValue) -> Value {
+        all!(self, obj! {"$params" => params})
+    }
+}
+
+/// CallResult is a field holding a call of an action, as Action::result
+/// names it: a key, and what the call returns.
+pub struct CallResult<R, RR> {
+    name: String,
+    at: fn(Ref<R>) -> RR,
+}
+
+impl<R, RR> Clone for CallResult<R, RR> {
+    fn clone(&self) -> Self {
+        CallResult { name: self.name.clone(), at: self.at }
+    }
+}
+
+impl<R, RR> CallResult<R, RR> {
+    /// returns is what the call returns.
+    pub fn returns(&self) -> RR {
+        (self.at)(Ref::new(selector(&self.name, "$returns")))
+    }
+    /// get reads the field at keys of the call.
+    pub fn get(&self, keys: impl Keys) -> Cue {
+        Cue(self.name.clone()).get(keys)
+    }
+    /// is_set and is_unset are whether the field holding the call is set.
+    pub fn is_set(&self) -> Cue {
+        Cue(self.name.clone()).is_set()
+    }
+    pub fn is_unset(&self) -> Cue {
+        Cue(self.name.clone()).is_unset()
+    }
+}
+
+impl<R, RR> std::fmt::Display for CallResult<R, RR> {
+    /// A CallResult is written as the field it names, so it can be an
+    /// object's key.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.name)
+    }
+}
+
+impl<R, RR> IntoValue for CallResult<R, RR> {
+    fn into_value(self) -> Value {
+        Value::Cue(self.name)
     }
 }
 
 /// call is a package function called with params: list its package in imports.
-pub fn call<P: IntoValue, R>(action: Action<P, R>, params: P) -> Value {
+pub fn call<P: IntoValue, R, RR>(action: Action<P, R, RR>, params: P) -> Value {
     all!(cue(action.action), obj! {"$params" => params})
 }
 

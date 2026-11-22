@@ -1,12 +1,12 @@
 // apply-terraform-config, generated from its CUE by structured.GenerateSDK.
-import { all, and, at, call, closed, context, decl, def, eq, field, fmt, If, key, local, marked, objectType, objFor, oneOf, onlyIf, optional, paramOf, paramRefs, spread, stringType, t } from "../../ts/typed";
+import { and, at, call, closed, context, decl, def, eq, field, fmt, If, key, local, marked, objectType, objFor, oneOf, onlyIf, optional, paramOf, paramRefs, spread, stringType, t } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
 import { builtin, kube } from "../../ts/providers";
 
 const p = paramRefs();
 const ctx = context();
 const namespacedRef = def("NamespacedRef");
-const apply = local("apply");
+const apply = kube.Apply.result("apply");
 const params = local("params");
 
 console.log(defineWorkflowStep({
@@ -74,11 +74,11 @@ console.log(defineWorkflowStep({
 				},
 			},
 		}),
-		check: all(builtin.ConditionalWait, {
-			[If(apply.$returns.value.status.isSet())]: {
-				[If(apply.$returns.value.status.apply.isSet())]: {
+		check: builtin.ConditionalWait.with({
+			[If(apply.returns().value.get("status").isSet())]: {
+				[If(apply.returns().value.get("status", "apply").isSet())]: {
 					$params: {
-						continue: eq(apply.$returns.value.status.apply.state, "Available"),
+						continue: eq(apply.returns().value.get("status", "apply", "state"), "Available"),
 					},
 				},
 			},

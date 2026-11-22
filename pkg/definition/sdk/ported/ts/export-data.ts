@@ -1,11 +1,11 @@
 // export-data, generated from its CUE by structured.GenerateSDK.
-import { all, call, context, decl, eq, If, key, listType, local, objFor, paramOf, paramRefs, spread, stringType, t } from "../../ts/typed";
+import { call, context, decl, eq, If, key, listType, local, objFor, paramOf, paramRefs, spread, stringType, t } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
 import { kube, op } from "../../ts/providers";
 
 const p = paramRefs();
 const ctx = context();
-const getPlacements = local("getPlacements");
+const getPlacements = op.GetPlacementsFromTopologyPolicies.result("getPlacements");
 const object = local("object");
 
 console.log(defineWorkflowStep({
@@ -42,7 +42,7 @@ console.log(defineWorkflowStep({
 				stringData: p.data,
 			},
 		},
-		getPlacements: all(op.GetPlacementsFromTopologyPolicies, {
+		getPlacements: op.GetPlacementsFromTopologyPolicies.with({
 			policies: listType(stringType).default([]),
 			[If(p.topology.isSet())]: {
 				policies: [

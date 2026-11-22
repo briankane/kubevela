@@ -1,5 +1,5 @@
 // request, generated from its CUE by structured.GenerateSDK.
-import { all, at, context, decl, def, field, fmt, ge, If, intType, key, listType, local, mapType, marked, objectType, objFor, onlyIf, parameterSchema, paramOf, paramRefs, spread, stringType, t } from "../../ts/typed";
+import { at, context, decl, def, field, fmt, ge, If, intType, key, listType, local, mapType, marked, objectType, objFor, onlyIf, parameterSchema, paramOf, paramRefs, spread, stringType, t } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
 import { json } from "../../ts/stdlib";
 import { http, op } from "../../ts/providers";
@@ -9,7 +9,7 @@ const ctx = context();
 const duration = def("Duration");
 const requestTimeout = def("RequestTimeout");
 const params = local("params");
-const req = local("req");
+const req = http.HTTPDo.result("req");
 
 console.log(defineWorkflowStep({
 	name: "request",
@@ -43,40 +43,38 @@ console.log(defineWorkflowStep({
 }).describe("The rate limiter of the request").optional(),
 	}),
 	run: {
-		req: all(http.HTTPDo, {
-			$params: {
-				method: p.method,
-				url: p.url,
-				request: {
-					[If(p.body.isSet())]: {
-						body: json.marshal(p.body),
-					},
-					...spread(objFor([
-						"header",
-						"timeout",
-						"headersFromSecret",
-						"ratelimiter",
-					], (f) => onlyIf(field(at(params, f), "value").isSet(), {
-							[key(f)]: field(at(params, f), "value"),
-						}))),
+		req: http.HTTPDo.callWith({
+			method: p.method,
+			url: p.url,
+			request: {
+				[If(p.body.isSet())]: {
+					body: json.marshal(p.body),
 				},
+				...spread(objFor([
+					"header",
+					"timeout",
+					"headersFromSecret",
+					"ratelimiter",
+				], (f) => onlyIf(field(at(params, f), "value").isSet(), {
+						[key(f)]: field(at(params, f), "value"),
+					}))),
 			},
 		}),
-		wait: all(op.ConditionalWait, {
-			continue: req.$returns.isSet(),
+		wait: op.ConditionalWait.with({
+			continue: req.returns().isSet(),
 			message: fmt`Waiting for response from ${p.url}`,
 		}),
 		fail: op.Steps.with({
-			[If(ge(req.$returns.statusCode, 400))]: {
-				requestFail: all(op.Fail, {
-					message: fmt`request of ${p.url} is fail: ${req.$returns.statusCode}`,
+			[If(ge(req.returns().statusCode, 400))]: {
+				requestFail: op.Fail.with({
+					message: fmt`request of ${p.url} is fail: ${req.returns().statusCode}`,
 				}),
 			},
 		}),
-		[If(req.$returns.isSet())]: {
-			responseBody: req.$returns.body,
-			[If(json.valid(req.$returns.body))]: {
-				response: json.unmarshal(req.$returns.body),
+		[If(req.returns().isSet())]: {
+			responseBody: req.returns().body,
+			[If(json.valid(req.returns().body))]: {
+				response: json.unmarshal(req.returns().body),
 			},
 		},
 	},

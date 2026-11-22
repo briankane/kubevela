@@ -4,7 +4,7 @@ package ported
 import io.kubevela.definitions.*
 import io.kubevela.definitions.workload.*
 
-private val rendered = hidden("rendered")
+private val rendered = HelmRender.hidden("rendered")
 private val criteria = local("criteria")
 private val failed = local("failed")
 private val opts = local("opts")
@@ -49,20 +49,18 @@ fun helmchart(): String = defineComponent(
 				"cluster" to ctx["cluster"],
 			),
 		),
-		rendered to all(HelmRender, obj(
-			"\$params" to obj(
-				"chart" to p("chart"),
-				"release" to rel,
-				If(p("values").isSet()) to obj(
-					"values" to p("values"),
-				),
-				If(p("valuesFrom").isSet()) to obj(
-					"valuesFrom" to p("valuesFrom"),
-				),
-				"options" to opts,
-				// The ownership context the provider labels the resources with.
-				"context" to velaContext,
+		rendered to HelmRender.callWith(obj(
+			"chart" to p("chart"),
+			"release" to rel,
+			If(p("values").isSet()) to obj(
+				"values" to p("values"),
 			),
+			If(p("valuesFrom").isSet()) to obj(
+				"valuesFrom" to p("valuesFrom"),
+			),
+			"options" to opts,
+			// The ownership context the provider labels the resources with.
+			"context" to velaContext,
 		)),
 	),
 	description = "Deploy Helm charts natively in KubeVela without FluxCD",
@@ -170,13 +168,13 @@ fun helmchart(): String = defineComponent(
 				If(p("chart")["version"].isSet()) to obj(
 					"chartVersion" to p("chart")["version"],
 				),
-				"resourceCount" to fmt("{}", len(rendered["\$returns", "resources"])),
+				"resourceCount" to fmt("{}", len(rendered.returns().resources)),
 			),
 		)),
 	),
 	// Every rendered resource is an output, keyed by its position.
 	outputs = obj(
-		spread(onlyIf(rendered["\$returns", "resources"].isSet(), objForKV(rendered["\$returns", "resources"], { i, res -> obj(
+		spread(onlyIf(rendered.returns().resources.isSet(), objForKV(rendered.returns().resources, { i, res -> obj(
 				key(fmt("helm-resource-{}", i)) to obj(
 					"resource" to res,
 				),

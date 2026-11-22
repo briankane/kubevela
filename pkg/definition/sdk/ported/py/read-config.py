@@ -1,5 +1,5 @@
 """read-config, generated from its CUE by structured.GenerateSDK."""
-from vela_definitions.define import (Let, all_of, any_type, context, def_, local, open_, param_refs, parameter_schema,
+from vela_definitions.define import (Let, any_type, context, def_, local, open_, param_refs, parameter_schema,
                                      params_schema, string_type, workflow_step_schema)
 from vela_definitions.roles import define_workflow_step
 from vela_definitions.providers import ConfigReadConfig
@@ -50,10 +50,8 @@ print(define_workflow_step(
 	description="Read a config, whichever holds it: a Config's Secret or a legacy one",
 	params=configParams,
 	run={
-		"output": all_of(ConfigReadConfig, {
-			"$params": configRef.with_({
-				params: params_,
-			}),
-		}),
+		"output": ConfigReadConfig.call_with(configRef.with_({
+			params: params_,
+		})),
 	},
 ))

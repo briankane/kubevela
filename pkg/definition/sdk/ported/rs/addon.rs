@@ -7,7 +7,7 @@ pub fn addon() -> String {
 	let ownedAppStatus = def("OwnedAppStatus");
 	let placement = def("Placement");
 	let registry = local("Registry");
-	let render = hidden("render");
+	let render = ADDON_RENDER.hidden("render");
 	let first = local("first");
 	let phase = local("phase");
 	let reason = local("reason");
@@ -51,19 +51,17 @@ pub fn addon() -> String {
 		}.into_value()),
 		with: vec![registry.clone().into_value()],
 		more: obj! {
-			render => all!(ADDON_RENDER, obj! {
-				"$params" => obj! {
-					"addon" => p("addon"),
-					"version" => p("version"),
-					"registry" => p("registry"),
-					"properties" => p("properties"),
-					"skipVersionValidate" => p("skipVersionValidation"),
-					// The owned Application lives in vela-system, so this is the only
-					// record of where its modules install their definitions.
-					"namespace" => ctx().get("namespace"),
-					If(p("placement").is_set()) => obj! {
-						"placement" => p("placement"),
-					},
+			render => ADDON_RENDER.call_with(obj! {
+				"addon" => p("addon"),
+				"version" => p("version"),
+				"registry" => p("registry"),
+				"properties" => p("properties"),
+				"skipVersionValidate" => p("skipVersionValidation"),
+				// The owned Application lives in vela-system, so this is the only
+				// record of where its modules install their definitions.
+				"namespace" => ctx().get("namespace"),
+				If(p("placement").is_set()) => obj! {
+					"placement" => p("placement"),
 				},
 			}),
 		},
@@ -77,7 +75,7 @@ pub fn addon() -> String {
 			"placement" => param_of(placement.clone()).describe("Where the addon installs, in the same form as a type: module\ncomponent's placement. Its imported modules follow it, keeping their\nhub objects on the hub. Set clusters or clusterLabelSelector. Refused\nfor an addon that defines its own topology policy or workflow.").optional(),
 		}).into(),
 		workload: obj! {
-			"resource" => render.get(["$returns", "application"]),
+			"resource" => render.returns().application(),
 		}.into(),
 		..Default::default()
 	}

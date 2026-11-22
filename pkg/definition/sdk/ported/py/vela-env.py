@@ -8,7 +8,7 @@ from vela_definitions.source import KubeGet, KubeGetParams
 p = param_refs()
 ctx = context()
 labels = hidden("labels")
-ns = hidden("ns")
+ns = KubeGet.hidden("ns")
 
 print(define_source(
 	"vela-env",
@@ -35,13 +35,13 @@ print(define_source(
 				},
 			}),
 		)),
-		labels: one_of({}).default(ns["$returns"].metadata.labels),
+		labels: one_of({}).default(ns.returns().get("metadata", "labels")),
 		"output": {
 			"name": one_of(ctx.namespace).default(at(labels, "namespace.oam.dev/env")),
 			"namespace": ctx.namespace,
 			"managed": first_of(only_if(at(labels, "namespace.oam.dev/env").is_set(), True), False),
 			"labels": labels,
-			"annotations": one_of({}).default(ns["$returns"].metadata.annotations),
+			"annotations": one_of({}).default(ns.returns().get("metadata", "annotations")),
 		},
 	},
 ))

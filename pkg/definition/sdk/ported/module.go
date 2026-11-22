@@ -31,7 +31,7 @@ func Module() ([]byte, error) {
 	placement := sdk.Definition("Placement")
 	registry := sdk.Local("Registry")
 	namespace := sdk.Hidden("namespace")
-	render := sdk.Hidden("render")
+	render := workload.ModuleRender.Hidden("render")
 	first := sdk.Local("first")
 	fromAddon := sdk.Local("fromAddon")
 	phase := sdk.Local("phase")
@@ -84,15 +84,13 @@ func Module() ([]byte, error) {
 			{sdk.Let("fromAddon"), sdk.And(sdk.At(ctx.Get("appLabels"), "addons.oam.dev/name").IsSet(), sdk.At(ctx.Get("appAnnotations"), "modules.oam.dev/install-namespace").IsSet())},
 			{namespace, sdk.FirstOf(sdk.OnlyIf(fromAddon, sdk.At(ctx.Get("appAnnotations"), "modules.oam.dev/install-namespace")), ctx.Get("namespace"))},
 			// The provider checks placement, during admission too.
-			{render, sdk.All(workload.ModuleRender, sdk.Obj{
-				{"$params", sdk.Obj{
-					{"module", sdk.P("module")},
-					{"registry", sdk.P("registry")},
-					{"namespace", namespace},
-					{"version", sdk.P("version")},
-					{sdk.If(sdk.P("placement").IsSet()), sdk.Obj{
-						{"placement", sdk.P("placement")},
-					}},
+			{render, workload.ModuleRender.CallWith(sdk.Obj{
+				{"module", sdk.P("module")},
+				{"registry", sdk.P("registry")},
+				{"namespace", namespace},
+				{"version", sdk.P("version")},
+				{sdk.If(sdk.P("placement").IsSet()), sdk.Obj{
+					{"placement", sdk.P("placement")},
 				}},
 			})},
 		},
@@ -105,7 +103,7 @@ func Module() ([]byte, error) {
 			{"namespace", sdk.ParamOf(sdk.AnyType).Optional().Removed("namespace is no longer accepted: a module's definitions install into the namespace of the Application that installs it")},
 		}),
 		Workload: sdk.Obj{
-			{"resource", render.Get("$returns", "application")},
+			{"resource", render.Returns().Application()},
 		},
 	}.Publish()
 }

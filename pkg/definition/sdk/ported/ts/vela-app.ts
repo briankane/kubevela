@@ -13,7 +13,7 @@ const name = def("name");
 const namespace = def("namespace");
 const service = def("service");
 const liveStatus = local("LiveStatus");
-const app = hidden("app");
+const app = kube.Get.hidden("app");
 const clusters = hidden("clusters");
 const names = hidden("names");
 const ns = hidden("ns");
@@ -88,7 +88,7 @@ console.log(defineSource({
 				[namespace]: ns,
 			}),
 		}),
-		[status]: oneOf({}).default(app.$returns.status),
+		[status]: oneOf({}).default(app.returns().get("status")),
 		[services]: oneOf([]).default(status.services),
 		[placed]: listFor(services, (s) => ({
 				name: s.name,

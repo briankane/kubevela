@@ -11,7 +11,7 @@ pub fn vela_app() -> String {
 	let namespace = def("namespace");
 	let service = def("service");
 	let liveStatus = local("LiveStatus");
-	let app = hidden("app");
+	let app = KUBE_GET.hidden("app");
 	let clusters = hidden("clusters");
 	let names = hidden("names");
 	let ns = hidden("ns");
@@ -86,7 +86,7 @@ pub fn vela_app() -> String {
 				})),
 				..Default::default()
 			}),
-			status => one_of!(obj! {}).default(app.get(["$returns", "status"])),
+			status => one_of!(obj! {}).default(app.returns().0.get("status")),
 			services => one_of!(arr![]).default(status.get("services")),
 			placed => list_for(services.clone(), |s| obj! {
 					"name" => s.get("name"),

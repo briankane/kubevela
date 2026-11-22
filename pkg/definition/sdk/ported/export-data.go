@@ -24,7 +24,7 @@ import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 func ExportData() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
-	getPlacements := sdk.Local("getPlacements")
+	getPlacements := sdk.OpGetPlacementsFromTopologyPolicies.Result("getPlacements")
 	object := sdk.Local("object")
 	return sdk.WorkflowStepDefinition{
 		Name:        "export-data",
@@ -60,7 +60,7 @@ func ExportData() ([]byte, error) {
 					{"stringData", sdk.P("data")},
 				}},
 			}},
-			{"getPlacements", sdk.All(sdk.OpGetPlacementsFromTopologyPolicies, sdk.Obj{
+			{"getPlacements", sdk.OpGetPlacementsFromTopologyPolicies.With(sdk.Obj{
 				{"policies", sdk.ListType(sdk.StringType).Default(sdk.Arr{})},
 				{sdk.If(sdk.P("topology").IsSet()), sdk.Obj{
 					{"policies", sdk.Arr{

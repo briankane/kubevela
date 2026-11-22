@@ -1,7 +1,7 @@
 """git-file, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, fmt, string
-from vela_definitions.define import (If, NULL, all_of, and_, any_type, bool_type, context, decl, def_, field, first_of,
-                                     hidden, not_, only_if, or_, param_refs, string_type)
+from vela_definitions.define import (If, NULL, and_, any_type, bool_type, context, decl, def_, field, first_of, hidden,
+                                     not_, only_if, or_, param_refs, string_type)
 from vela_definitions.roles import define_source
 from vela_definitions.stdlib import json_, strings, yaml
 from vela_definitions.source import RegistryReadFile
@@ -12,7 +12,7 @@ decoded = def_("Decoded")
 json = def_("json")
 text = def_("text")
 yaml_ = def_("yaml")
-file = hidden("file")
+file = RegistryReadFile.hidden("file")
 path = hidden("path")
 
 print(define_source(
@@ -43,23 +43,21 @@ print(define_source(
 		"required": boolean().describe("Fail resolution when the file is absent. Set false to read an optional file, which then resolves with found: false and content: null.").default(True),
 	}),
 	run={
-		file: all_of(RegistryReadFile, {
-			"$params": {
-				"registry": p.registry,
-				"path": p.path,
-				If(p.ref.is_set()): {
-					"ref": p.ref,
-				},
+		file: RegistryReadFile.call_with({
+			"registry": p.registry,
+			"path": p.path,
+			If(p.ref.is_set()): {
+				"ref": p.ref,
 			},
 		}),
 		"errs": [
-			only_if(and_(p.required, not_(file["$returns"].found)), fmt("required file \"{}\" is not in registry \"{}\"; set required: false to read it as an optional file", p.path, p.registry)),
+			only_if(and_(p.required, not_(file.returns().found)), fmt("required file \"{}\" is not in registry \"{}\"; set required: false to read it as an optional file", p.path, p.registry)),
 		],
 		path: p.path,
 		"output": {
-			"found": file["$returns"].found,
-			"content": first_of(only_if(not_(file["$returns"].found), NULL), field(decoded.with_({
-				text: file["$returns"].content,
+			"found": file.returns().found,
+			"content": first_of(only_if(not_(file.returns().found), NULL), field(decoded.with_({
+				text: file.returns().content,
 				json: strings.has_suffix(path, ".json"),
 				yaml_: or_(strings.has_suffix(path, ".yaml"), strings.has_suffix(path, ".yml")),
 			}), "out")),

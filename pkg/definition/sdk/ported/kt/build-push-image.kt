@@ -9,7 +9,7 @@ private val address = local("address")
 private val build = local("build")
 private val creds = local("creds")
 private val pod_ = local("pod")
-private val read = local("read")
+private val read = KubeRead.result("read")
 private val url = local("url")
 
 /** buildPushImage publishes build-push-image. */
@@ -144,10 +144,10 @@ fun buildPushImage(): String = defineWorkflowStep(
 				),
 			))),
 		)),
-		"wait" to all(BuiltinConditionalWait, obj(
-			If(read["\$returns", "value", "status"].isSet()) to obj(
+		"wait" to BuiltinConditionalWait.with(obj(
+			If(read.returns().value["status"].isSet()) to obj(
 				"\$params" to obj(
-					"continue" to eq(read["\$returns", "value", "status", "phase"], "Succeeded"),
+					"continue" to eq(read.returns().value["status", "phase"], "Succeeded"),
 				),
 			),
 		)),

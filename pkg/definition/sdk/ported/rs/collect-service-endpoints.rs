@@ -5,7 +5,7 @@ use vela_definitions::providers::*;
 /// collect_service_endpoints publishes collect-service-endpoints.
 pub fn collect_service_endpoints() -> String {
 	let portStr = hidden("portStr");
-	let collect = local("collect");
+	let collect = QUERY_COLLECT_SERVICE_ENDPOINTS.result("collect");
 	let endpoint = local("endpoint");
 	let eps = local("eps");
 	let eps_port_filtered = local("eps_port_filtered");
@@ -27,15 +27,13 @@ pub fn collect_service_endpoints() -> String {
 			"protocal" => t::one_of(&["http", "https"]).describe("The protocal of endpoint url").default("http"),
 		}).into(),
 		run: obj! {
-			"collect" => all!(QUERY_COLLECT_SERVICE_ENDPOINTS, obj! {
-				"$params" => obj! {
-					"app" => obj! {
-						"name" => p("name"),
-						"namespace" => p("namespace"),
-						"filter" => obj! {
-							If(p("components").is_set()) => obj! {
-								"components" => p("components"),
-							},
+			"collect" => QUERY_COLLECT_SERVICE_ENDPOINTS.call_with(obj! {
+				"app" => obj! {
+					"name" => p("name"),
+					"namespace" => p("namespace"),
+					"filter" => obj! {
+						If(p("components").is_set()) => obj! {
+							"components" => p("components"),
 						},
 					},
 				},
@@ -43,10 +41,10 @@ pub fn collect_service_endpoints() -> String {
 			"outputs" => obj! {
 				"eps_port_name_filtered" => one_of!(list_type(any_type())).default(arr![]),
 				If(p("portName").is_unset()) => obj! {
-					"eps_port_name_filtered" => collect.get(["$returns", "list"]),
+					"eps_port_name_filtered" => collect.returns().list(),
 				},
 				If(p("portName").is_set()) => obj! {
-					"eps_port_name_filtered" => list_for(collect.get(["$returns", "list"]), |ep| only_if(eq(p("portName"), ep.get(["endpoint", "portName"])), ep.clone())),
+					"eps_port_name_filtered" => list_for(collect.returns().list(), |ep| only_if(eq(p("portName"), ep.get(["endpoint", "portName"])), ep.clone())),
 				},
 				"eps_port_filtered" => one_of!(list_type(any_type())).default(arr![]),
 				If(p("port").is_unset()) => obj! {

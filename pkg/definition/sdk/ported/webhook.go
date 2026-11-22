@@ -34,10 +34,10 @@ func Webhook() ([]byte, error) {
 	request := sdk.Definition("request")
 	url := sdk.Definition("url")
 	data := sdk.Local("data")
-	read := sdk.Local("read")
+	read := sdk.KubeRead.Result("read")
 	req := sdk.Local("req")
 	secret := sdk.Local("secret")
-	stringValue := sdk.Local("stringValue")
+	stringValue := sdk.UtilConvertString.Result("stringValue")
 	return sdk.WorkflowStepDefinition{
 		Name:    "webhook",
 		Imports: []string{"vela/builtin", "vela/http", "vela/kube", "vela/util"},
@@ -65,9 +65,9 @@ func Webhook() ([]byte, error) {
 					})),
 				})},
 				{"stringValue", sdk.Call(sdk.UtilConvertString, sdk.UtilConvertStringParams{
-					Bt: sdk.As[any](sdk.Base64.Decode(nil, sdk.At(read.Get("$returns", "value", "data"), ref.Get("key")))),
+					Bt: sdk.As[any](sdk.Base64.Decode(nil, sdk.At(read.Returns().Value().Get("data"), ref.Get("key")))),
 				})},
-				{"str", stringValue.Get("$returns", "str")},
+				{"str", stringValue.Returns().Str()},
 			}},
 			// #PostJSONTo posts #request, a body of JSON, to a URL given as is or read
 			// from a Secret; opts adds to the request. The body is passed in a struct so
@@ -129,7 +129,7 @@ func Webhook() ([]byte, error) {
 							}},
 						})),
 					})},
-					{"value", sdk.JSON.Marshal(read.Get("$returns", "value"))},
+					{"value", sdk.JSON.Marshal(read.Returns().Value())},
 				}},
 				{sdk.If(sdk.P("data").IsSet()), sdk.Obj{
 					{"value", sdk.JSON.Marshal(sdk.P("data"))},

@@ -47,11 +47,9 @@ pub fn delete_config() -> String {
 		description: "Delete a config: the Config, and with it its Secret and outputs, or the legacy Secret and its outputs".into(),
 		params: configParams.clone().into(),
 		run: obj! {
-			"deploy" => all!(CONFIG_DELETE_CONFIG, obj! {
-				"$params" => configRef.clone().with(obj! {
-					params => params_.clone(),
-				}),
-			}),
+			"deploy" => CONFIG_DELETE_CONFIG.call_with(configRef.clone().with(obj! {
+				params => params_.clone(),
+			})),
 		}.into(),
 		..Default::default()
 	}

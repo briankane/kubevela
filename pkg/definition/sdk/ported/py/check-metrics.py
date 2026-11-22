@@ -6,7 +6,7 @@ from vela_definitions.providers import BuiltinConditionalWait, BuiltinConditiona
 
 p = param_refs()
 ctx = context()
-check = local("check")
+check = MetricsPromCheck.result("check")
 
 print(define_workflow_step(
 	"check-metrics",
@@ -32,20 +32,20 @@ print(define_workflow_step(
 			failDuration=or_else(p.failDuration, "2m"),
 		)),
 		"fail": {
-			If(check["$returns"].failed.is_set()): {
-				If(eq(check["$returns"].failed, True)): {
+			If(check.returns().failed.is_set()): {
+				If(eq(check.returns().failed, True)): {
 					"breakWorkflow": call(BuiltinFail, BuiltinFailParams(
-						message=check["$returns"].message,
+						message=check.returns().message,
 					)),
 				},
 			},
 		},
 		"wait": all_of(call(BuiltinConditionalWait, BuiltinConditionalWaitParams(
-			continue_=check["$returns"].result,
+			continue_=check.returns().result,
 		)), {
-			If(check["$returns"].message.is_set()): {
+			If(check.returns().message.is_set()): {
 				"$params": {
-					"message": check["$returns"].message,
+					"message": check.returns().message,
 				},
 			},
 		}),

@@ -8,7 +8,7 @@ pub fn restart_workflow() -> String {
 	let job_ = def("job");
 	let paramCount = hidden("paramCount");
 	let script = hidden("script");
-	let job__ = local("job");
+	let job__ = KUBE_APPLY.result("job");
 	let params = local("params");
 	WorkflowStepDefinition {
 		name: "restart-workflow",
@@ -17,7 +17,7 @@ pub fn restart_workflow() -> String {
 			// #Succeeded waits until the Job applied as job has a succeeded pod.
 			succeeded => obj! {
 				job_ => any_type(),
-				..all!(BUILTIN_CONDITIONAL_WAIT, obj! {
+				..BUILTIN_CONDITIONAL_WAIT.with(obj! {
 					If(job_.get(["$returns", "value", "status"]).is_set()) => obj! {
 						If(job_.get(["$returns", "value", "status", "succeeded"]).is_set()) => obj! {
 							"$params" => obj! {

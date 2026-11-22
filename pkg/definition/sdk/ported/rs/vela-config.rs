@@ -4,7 +4,7 @@ use vela_definitions::source::*;
 
 /// vela_config publishes vela-config.
 pub fn vela_config() -> String {
-	let cfg = hidden("cfg");
+	let cfg = VELACONFIG_READ.hidden("cfg");
 	let consumerNamespace = hidden("consumerNamespace");
 	SourceDefinition {
 		name: "vela-config",
@@ -41,19 +41,17 @@ pub fn vela_config() -> String {
 			// Which configs a source may read depends on the namespace of the Application it resolves
 			// for, so the resolved value is cached per namespace rather than shared across them.
 			consumerNamespace => ctx().get("appNamespace"),
-			cfg => all!(VELACONFIG_READ, obj! {
-				"$params" => obj! {
-					"name" => p("name"),
-					If(p("namespace").is_set()) => obj! {
-						"namespace" => p("namespace"),
-					},
+			cfg => VELACONFIG_READ.call_with(obj! {
+				"name" => p("name"),
+				If(p("namespace").is_set()) => obj! {
+					"namespace" => p("namespace"),
 				},
 			}),
 			"output" => obj! {
-				"properties" => cfg.get(["$returns", "properties"]),
-				"template" => cfg.get(["$returns", "template"]),
-				"output" => cfg.get(["$returns", "output"]),
-				"outputs" => cfg.get(["$returns", "outputs"]),
+				"properties" => cfg.returns().properties(),
+				"template" => cfg.returns().template().0.clone(),
+				"output" => cfg.returns().output(),
+				"outputs" => cfg.returns().outputs(),
 			},
 		}.into(),
 		..Default::default()

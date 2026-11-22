@@ -64,7 +64,7 @@ class AddonRenderReturnsRef(val ref: Ref<AddonRenderReturns>) {
 }
 
 /** The action addon.#Render of vela/addon. */
-val AddonRender: Action<AddonRenderParams, AddonRenderReturns> = Action("vela/addon", "addon.#Render")
+val AddonRender: Action<AddonRenderParams, AddonRenderReturns, AddonRenderReturnsRef> = Action("vela/addon", "addon.#Render", ::AddonRenderReturnsRef)
 
 /** Base64EncodeParams is what Base64Encode takes. */
 class Base64EncodeParams : Val<Base64EncodeParams>, Published {
@@ -83,7 +83,7 @@ class Base64EncodeReturns : Val<Base64EncodeReturns>, Published {
 class Base64EncodeReturnsRef(val ref: Ref<Base64EncodeReturns>)
 
 /** The action base64.#Encode of vela/base64. */
-val Base64Encode: Action<Base64EncodeParams, Base64EncodeReturns> = Action("vela/base64", "base64.#Encode")
+val Base64Encode: Action<Base64EncodeParams, Base64EncodeReturns, Base64EncodeReturnsRef> = Action("vela/base64", "base64.#Encode", ::Base64EncodeReturnsRef)
 
 /** Base64DecodeParams is what Base64Decode takes. */
 class Base64DecodeParams : Val<Base64DecodeParams>, Published {
@@ -102,7 +102,7 @@ class Base64DecodeReturns : Val<Base64DecodeReturns>, Published {
 class Base64DecodeReturnsRef(val ref: Ref<Base64DecodeReturns>)
 
 /** The action base64.#Decode of vela/base64. */
-val Base64Decode: Action<Base64DecodeParams, Base64DecodeReturns> = Action("vela/base64", "base64.#Decode")
+val Base64Decode: Action<Base64DecodeParams, Base64DecodeReturns, Base64DecodeReturnsRef> = Action("vela/base64", "base64.#Decode", ::Base64DecodeReturnsRef)
 
 /** ConfigImageRegistryParamsAuth is generated. */
 class ConfigImageRegistryParamsAuth(
@@ -162,7 +162,7 @@ class ConfigImageRegistryReturnsRef(val ref: Ref<ConfigImageRegistryReturns>) {
 }
 
 /** The action config.#ImageRegistry of vela/config. */
-val ConfigImageRegistry: Action<ConfigImageRegistryParams, ConfigImageRegistryReturns> = Action("vela/config", "config.#ImageRegistry")
+val ConfigImageRegistry: Action<ConfigImageRegistryParams, ConfigImageRegistryReturns, ConfigImageRegistryReturnsRef> = Action("vela/config", "config.#ImageRegistry", ::ConfigImageRegistryReturnsRef)
 
 /** ConfigHelmRepositoryParams is what ConfigHelmRepository takes. */
 class ConfigHelmRepositoryParams(
@@ -203,7 +203,7 @@ class ConfigHelmRepositoryReturnsRef(val ref: Ref<ConfigHelmRepositoryReturns>) 
 }
 
 /** The action config.#HelmRepository of vela/config. */
-val ConfigHelmRepository: Action<ConfigHelmRepositoryParams, ConfigHelmRepositoryReturns> = Action("vela/config", "config.#HelmRepository")
+val ConfigHelmRepository: Action<ConfigHelmRepositoryParams, ConfigHelmRepositoryReturns, ConfigHelmRepositoryReturnsRef> = Action("vela/config", "config.#HelmRepository", ::ConfigHelmRepositoryReturnsRef)
 
 /** CueStrategyUnifyParams is what CueStrategyUnify takes. */
 class CueStrategyUnifyParams(
@@ -228,7 +228,7 @@ class CueStrategyUnifyReturns : Val<CueStrategyUnifyReturns>, Published {
 class CueStrategyUnifyReturnsRef(val ref: Ref<CueStrategyUnifyReturns>)
 
 /** The action cue.#StrategyUnify of vela/cue. */
-val CueStrategyUnify: Action<CueStrategyUnifyParams, CueStrategyUnifyReturns> = Action("vela/cue", "cue.#StrategyUnify")
+val CueStrategyUnify: Action<CueStrategyUnifyParams, CueStrategyUnifyReturns, CueStrategyUnifyReturnsRef> = Action("vela/cue", "cue.#StrategyUnify", ::CueStrategyUnifyReturnsRef)
 
 /** HelmRenderParamsChartAuthSecretRef is generated. */
 class HelmRenderParamsChartAuthSecretRef(
@@ -531,7 +531,7 @@ class HelmRenderReturnsRef(val ref: Ref<HelmRenderReturns>) {
 }
 
 /** The action helm.#Render of vela/helm. */
-val HelmRender: Action<HelmRenderParams, HelmRenderReturns> = Action("vela/helm", "helm.#Render")
+val HelmRender: Action<HelmRenderParams, HelmRenderReturns, HelmRenderReturnsRef> = Action("vela/helm", "helm.#Render", ::HelmRenderReturnsRef)
 
 /** HttpDoParamsRequest is generated. */
 class HttpDoParamsRequest(
@@ -594,7 +594,7 @@ class HttpDoReturnsRef(val ref: Ref<HttpDoReturns>) {
 }
 
 /** The action http.#Do of vela/http. */
-val HttpDo: Action<HttpDoParams, HttpDoReturns> = Action("vela/http", "http.#Do")
+val HttpDo: Action<HttpDoParams, HttpDoReturns, HttpDoReturnsRef> = Action("vela/http", "http.#Do", ::HttpDoReturnsRef)
 
 /** KubeApplyParamsOptionsThreeWayMergePatch is generated. */
 class KubeApplyParamsOptionsThreeWayMergePatch(
@@ -653,7 +653,7 @@ class KubeApplyReturns : Val<KubeApplyReturns>, Published {
 class KubeApplyReturnsRef(val ref: Ref<KubeApplyReturns>)
 
 /** The action kube.#Apply of vela/kube. */
-val KubeApply: Action<KubeApplyParams, KubeApplyReturns> = Action("vela/kube", "kube.#Apply")
+val KubeApply: Action<KubeApplyParams, KubeApplyReturns, KubeApplyReturnsRef> = Action("vela/kube", "kube.#Apply", ::KubeApplyReturnsRef)
 
 /** KubeGetParamsResourceMetadata is generated. */
 class KubeGetParamsResourceMetadata(
@@ -715,7 +715,7 @@ class KubeGetReturns : Val<KubeGetReturns>, Published {
 class KubeGetReturnsRef(val ref: Ref<KubeGetReturns>)
 
 /** The action kube.#Get of vela/kube. */
-val KubeGet: Action<KubeGetParams, KubeGetReturns> = Action("vela/kube", "kube.#Get")
+val KubeGet: Action<KubeGetParams, KubeGetReturns, KubeGetReturnsRef> = Action("vela/kube", "kube.#Get", ::KubeGetReturnsRef)
 
 /** KubeListParamsResource is generated. */
 class KubeListParamsResource(
@@ -777,7 +777,7 @@ class KubeListReturns : Val<KubeListReturns>, Published {
 class KubeListReturnsRef(val ref: Ref<KubeListReturns>)
 
 /** The action kube.#List of vela/kube. */
-val KubeList: Action<KubeListParams, KubeListReturns> = Action("vela/kube", "kube.#List")
+val KubeList: Action<KubeListParams, KubeListReturns, KubeListReturnsRef> = Action("vela/kube", "kube.#List", ::KubeListReturnsRef)
 
 /** KubePatchParamsResourceMetadata is generated. */
 class KubePatchParamsResourceMetadata(
@@ -842,7 +842,7 @@ class KubePatchReturns : Val<KubePatchReturns>, Published {
 class KubePatchReturnsRef(val ref: Ref<KubePatchReturns>)
 
 /** The action kube.#Patch of vela/kube. */
-val KubePatch: Action<KubePatchParams, KubePatchReturns> = Action("vela/kube", "kube.#Patch")
+val KubePatch: Action<KubePatchParams, KubePatchReturns, KubePatchReturnsRef> = Action("vela/kube", "kube.#Patch", ::KubePatchReturnsRef)
 
 /** ModuleRenderParamsPlacement is generated. */
 class ModuleRenderParamsPlacement(
@@ -893,7 +893,7 @@ class ModuleRenderReturnsRef(val ref: Ref<ModuleRenderReturns>) {
 }
 
 /** The action module.#Render of vela/module. */
-val ModuleRender: Action<ModuleRenderParams, ModuleRenderReturns> = Action("vela/module", "module.#Render")
+val ModuleRender: Action<ModuleRenderParams, ModuleRenderReturns, ModuleRenderReturnsRef> = Action("vela/module", "module.#Render", ::ModuleRenderReturnsRef)
 
 /** RegistryReadFileParams is what RegistryReadFile takes. */
 class RegistryReadFileParams(
@@ -931,7 +931,7 @@ class RegistryReadFileReturnsRef(val ref: Ref<RegistryReadFileReturns>) {
 }
 
 /** The action registry.#ReadFile of vela/registry. */
-val RegistryReadFile: Action<RegistryReadFileParams, RegistryReadFileReturns> = Action("vela/registry", "registry.#ReadFile")
+val RegistryReadFile: Action<RegistryReadFileParams, RegistryReadFileReturns, RegistryReadFileReturnsRef> = Action("vela/registry", "registry.#ReadFile", ::RegistryReadFileReturnsRef)
 
 /** VelaconfigReadParams is what VelaconfigRead takes. */
 class VelaconfigReadParams(
@@ -986,7 +986,7 @@ class VelaconfigReadReturnsRef(val ref: Ref<VelaconfigReadReturns>) {
 }
 
 /** The action velaconfig.#Read of vela/velaconfig. */
-val VelaconfigRead: Action<VelaconfigReadParams, VelaconfigReadReturns> = Action("vela/velaconfig", "velaconfig.#Read")
+val VelaconfigRead: Action<VelaconfigReadParams, VelaconfigReadReturns, VelaconfigReadReturnsRef> = Action("vela/velaconfig", "velaconfig.#Read", ::VelaconfigReadReturnsRef)
 
 /** The definition http.#Get of vela/http. */
 val HttpGet: SchemaType = packageSchema("vela/http", "http.#Get")

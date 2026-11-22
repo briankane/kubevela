@@ -1,7 +1,7 @@
 """helmchart, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import fmt
-from vela_definitions.define import (If, LABEL_APP_COMPONENT, LABEL_APP_NAME, LABEL_APP_NAMESPACE, Let, all_of, and_,
-                                     at, bool_type, context, decl, enum_type, eq, field, first_of, gt, hidden, int_type,
+from vela_definitions.define import (If, LABEL_APP_COMPONENT, LABEL_APP_NAME, LABEL_APP_NAMESPACE, Let, and_, at,
+                                     bool_type, context, decl, enum_type, eq, field, first_of, gt, hidden, int_type,
                                      key, len_, let_in, list_for, list_for_kv, list_type, local, marked, matches, not_,
                                      obj_for_kv, object_type, only_if, optional, or_, or_else, param_of, param_refs,
                                      spread, string_type)
@@ -11,7 +11,7 @@ from vela_definitions.workload import HelmRender
 
 p = param_refs()
 ctx = context()
-rendered = hidden("rendered")
+rendered = HelmRender.hidden("rendered")
 criteria = local("criteria")
 failed = local("failed")
 opts = local("opts")
@@ -55,20 +55,18 @@ print(define_component(
 				"cluster": ctx.cluster,
 			},
 		},
-		rendered: all_of(HelmRender, {
-			"$params": {
-				"chart": p.chart,
-				"release": rel,
-				If(p.values.is_set()): {
-					"values": p.values,
-				},
-				If(p.valuesFrom.is_set()): {
-					"valuesFrom": p.valuesFrom,
-				},
-				"options": opts,
-				# The ownership context the provider labels the resources with.
-				"context": velaContext,
+		rendered: HelmRender.call_with({
+			"chart": p.chart,
+			"release": rel,
+			If(p.values.is_set()): {
+				"values": p.values,
 			},
+			If(p.valuesFrom.is_set()): {
+				"valuesFrom": p.valuesFrom,
+			},
+			"options": opts,
+			# The ownership context the provider labels the resources with.
+			"context": velaContext,
 		}),
 	},
 	description="Deploy Helm charts natively in KubeVela without FluxCD",
@@ -176,13 +174,13 @@ print(define_component(
 				If(p.chart.version.is_set()): {
 					"chartVersion": p.chart.version,
 				},
-				"resourceCount": fmt("{}", len_(rendered["$returns"].resources)),
+				"resourceCount": fmt("{}", len_(rendered.returns().resources)),
 			},
 		}),
 	},
 	# Every rendered resource is an output, keyed by its position.
 	outputs={
-		**spread(only_if(rendered["$returns"].resources.is_set(), obj_for_kv(rendered["$returns"].resources, lambda i, res: {
+		**spread(only_if(rendered.returns().resources.is_set(), obj_for_kv(rendered.returns().resources, lambda i, res: {
 				key(fmt("helm-resource-{}", i)): {
 					"resource": res,
 				},

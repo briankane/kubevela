@@ -60,7 +60,7 @@ var ktLang = lang{
 		"all": "all", "with": "with", "marked": "marked", "let": "Let", "if": "If", "rawParam": "rawParam", "decl": "decl", "orElse": "orElse", "optional": "optional", "required": "required", "markers": "markers", "usage": "usage", "patchKey": "patchKey",
 		"patchStrategy": "patchStrategy", "sensitive": "sensitive", "defaultFrom": "defaultFrom",
 		"add": "add", "sub": "sub", "mul": "mul", "div": "div", "neg": "neg", "gt": "gt", "ge": "ge", "lt": "lt", "le": "le", "matches": "matches", "notMatches": "notMatches", "len": "len", "at": "at", "listFor": "listFor", "listForKV": "listForKV", "objFor": "objFor", "objForKV": "objForKV", "thenFor": "thenFor", "thenForKV": "thenForKV", "onlyIf": "onlyIf", "letIn": "letIn",
-		"firstOf": "firstOf", "rest": "rest", "field": "field", "key": "key", "spread": "spread", "open": "open"},
+		"firstOf": "firstOf", "rest": "rest", "field": "field", "key": "key", "spread": "spread", "open": "open", "result": "result", "resultHidden": "hidden", "returns": "returns()", "callWith": "callWith"},
 	computed: func(k string) string { return k },
 	types: withTypeOps(map[string]string{"string": "stringType", "int": "intType", "bool": "boolType", "number": "numberType",
 		"enum": "enumType"}, [6]string{"anyType", "objectType", "listType", "mapType", "oneOf", "closed"}, lowerFirst),
@@ -91,6 +91,9 @@ func init() {
 			out = "p(" + ktString(r.name) + ")"
 		case "local":
 			out = l.local(r.name)
+			if s, ok := l.readResult(out, l.results[r.name], r.path); ok {
+				return s
+			}
 		}
 		if len(r.path) > 0 {
 			keys := make([]string, len(r.path))
@@ -137,6 +140,7 @@ func init() {
 func emitKt(d *sdkDef, fn string) (string, error) {
 	l := ktLang
 	l.locs = map[string]bool{}
+	l.results = actionResults(d)
 	l.loopVars = map[string]int{}
 	l.kinds = map[string]bool{}
 	l.stds = map[string]bool{}
@@ -157,7 +161,12 @@ func emitKt(d *sdkDef, fn string) (string, error) {
 	b.WriteString(")\n")
 	// A port's variables are private to its file, as each is its own.
 	code, decls := declareLocals(b.String(), l.locs, l.taken(ktKeywords, l.kinds, setOf(stdNames(l.stds, lowerFirst)), map[string]bool{"obj": true, "arr": true, "v": true, strings.Trim(fn, "`"): true}),
-		func(id, kind, n string) string { return "private val " + id + " = " + kind + "(" + ktString(n) + ")\n" })
+		func(id, kind, n string) string {
+			if action, method, ok := l.resultOf(kind, n); ok {
+				return "private val " + id + " = " + l.method(action, method+"("+ktString(n)+")") + "\n"
+			}
+			return "private val " + id + " = " + kind + "(" + ktString(n) + ")\n"
+		})
 	if decls != "" {
 		code = decls + "\n" + code
 	}

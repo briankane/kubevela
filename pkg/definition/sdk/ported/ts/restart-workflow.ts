@@ -1,5 +1,5 @@
 // restart-workflow, generated from its CUE by structured.GenerateSDK.
-import { all, anyType, at, call, context, decl, def, field, fmt, gt, hidden, If, len, listFor, local, ne, onlyIf, paramOf, paramRefs, spread, stringType } from "../../ts/typed";
+import { anyType, at, call, context, decl, def, field, fmt, gt, hidden, If, len, listFor, local, ne, onlyIf, paramOf, paramRefs, spread, stringType } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
 import { job } from "../../ts/kinds";
 import { builtin, kube } from "../../ts/providers";
@@ -10,7 +10,7 @@ const succeeded = def("Succeeded");
 const job_ = def("job");
 const paramCount = hidden("paramCount");
 const script = hidden("script");
-const job__ = local("job");
+const job__ = kube.Apply.result("job");
 const params = local("params");
 
 console.log(defineWorkflowStep({
@@ -20,7 +20,7 @@ console.log(defineWorkflowStep({
 		// #Succeeded waits until the Job applied as job has a succeeded pod.
 		[succeeded]: {
 			[job_]: anyType,
-			...spread(all(builtin.ConditionalWait, {
+			...spread(builtin.ConditionalWait.with({
 				[If(job_.$returns.value.status.isSet())]: {
 					[If(job_.$returns.value.status.succeeded.isSet())]: {
 						$params: {

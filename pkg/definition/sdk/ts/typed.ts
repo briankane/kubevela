@@ -28,6 +28,8 @@ interface Ops<T> {
   with(...values: unknown[]): Unified;
   /** map builds a value from this one, present only when this one is set. */
   map<U>(fn: (v: Ref<NonNullable<T>>) => U): U;
+  /** get reads the field at keys inside the value, of a type the SDK does not know: get("status", "readyReplicas"). */
+  get(...keys: string[]): Ref<Dyn>;
 }
 
 interface NumberOps {
@@ -91,6 +93,7 @@ function ref<T>(path: string, optional = false): Ref<T> {
     isSet: () => ref(`(${path} != _|_)`),
     isUnset: () => ref(`(${path} == _|_)`),
     with: (...vs: unknown[]) => all(ref(path, optional), ...vs),
+    get: (...keys: string[]) => ref(keys.reduce(selector, path)),
     map: (fn: (v: unknown) => object) => {
       const built = fn(ref(path));
       Object.defineProperty(built, WHEN, { value: `${path} != _|_` });
@@ -246,6 +249,15 @@ export interface Provider<Params, Returns> {
   readonly action: string;
   /** of types the resource the action takes and returns as W. */
   of<W>(): Provider<Omit<Params, "value"> & { value: Expr<W> }, Omit<Returns, "value"> & { value?: W }>;
+  /** result is the field name holding a call of the action: the field's key, and what the call returns. */
+  result(name: string): Result<Returns>;
+  /** hidden is result for a hidden field, one the definition's output leaves out. */
+  hidden(name: string): Result<Returns>;
+  /** callWith is the action called with params given as an object, where they hold what Params cannot, such as a
+   * field present only when a condition holds. */
+  callWith(params: object): object;
+  /** with is the action holding vs too, for an action that takes its params as its own fields. */
+  with(...vs: unknown[]): object;
   readonly __params?: Params;
   readonly __returns?: Returns;
 }
@@ -255,8 +267,27 @@ export interface Provider<Params, Returns> {
  * (k8s.#Service): a type, or a value unified with others. */
 export function packageSchema(pkg: string, def: string): SchemaType { return new SchemaType({ $cue: def }); }
 
+/** Result is a field holding a call of an action, as Provider.result names it: a key, and what the call returns. */
+export type Result<Returns> = Name & { returns(): Ref<Returns> };
+
+function result<Returns>(name: string): Result<Returns> {
+  const r = ref<Dyn>(name);
+  return new Proxy(r as object, {
+    get(t, key) {
+      if (key === "returns") return () => ref<Returns>(selector(name, "$returns"));
+      return Reflect.get(t, key);
+    },
+  }) as Result<Returns>;
+}
+
 export function provider<Params, Returns>(pkg: string, action: string): Provider<Params, Returns> {
-  const p = { pkg, action, of: () => p, [PROVIDER]: true };
+  const p = {
+    pkg, action, of: () => p, [PROVIDER]: true,
+    result: (name: string) => result<Returns>(name),
+    hidden: (name: string) => result<Returns>("_" + name),
+    callWith: (params: object): object => all(p, { $params: params }),
+    with: (...vs: unknown[]): object => all(p, ...vs),
+  };
   return p as unknown as Provider<Params, Returns>;
 }
 

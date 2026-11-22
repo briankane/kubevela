@@ -4,12 +4,15 @@ from __future__ import annotations
 
 import json
 import re
-from typing import Any, Callable, Dict, Sequence, Tuple
+from typing import Any, Callable, Dict, Generic, Sequence, Tuple, TypeVar
 
 from .core import Action, Loop, Marked, P, Ref, Val, _Carried, _cue, _loop_var, _name_loop_vars, _publish, _When, marked
 
 NULL: Ref[Any] = Ref("null")
 """CUE's null: a None is left out of a published dict."""
+
+
+RT = TypeVar("RT")
 
 
 class Dyn(Ref[Any]):
@@ -25,6 +28,21 @@ class Dyn(Ref[Any]):
 
     def __getitem__(self, name: str) -> Dyn:
         return Dyn(self._child(name))
+
+
+class Result(Dyn, Generic[RT]):
+    """A field holding a call of an action, as Action.result names it: a key,
+    and what the call returns."""
+
+    __slots__ = ("_at",)
+
+    def __init__(self, name: str, at: Callable[[str], RT]) -> None:
+        super().__init__(name)
+        self._at = at
+
+    def returns(self) -> RT:
+        """What the call returns."""
+        return self._at(self._child("$returns"))
 
 
 class _Params:

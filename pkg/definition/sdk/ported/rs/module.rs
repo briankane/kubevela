@@ -8,7 +8,7 @@ pub fn module() -> String {
 	let placement = def("Placement");
 	let registry = local("Registry");
 	let namespace = hidden("namespace");
-	let render = hidden("render");
+	let render = MODULE_RENDER.hidden("render");
 	let first = local("first");
 	let fromAddon = local("fromAddon");
 	let phase = local("phase");
@@ -59,15 +59,13 @@ pub fn module() -> String {
 			Let("fromAddon") => and(at(ctx().get("appLabels"), "addons.oam.dev/name").is_set(), at(ctx().get("appAnnotations"), "modules.oam.dev/install-namespace").is_set()),
 			namespace => first_of!(only_if(fromAddon.clone(), at(ctx().get("appAnnotations"), "modules.oam.dev/install-namespace")), ctx().get("namespace")),
 			// The provider checks placement, during admission too.
-			render => all!(MODULE_RENDER, obj! {
-				"$params" => obj! {
-					"module" => p("module"),
-					"registry" => p("registry"),
-					"namespace" => namespace.clone(),
-					"version" => p("version"),
-					If(p("placement").is_set()) => obj! {
-						"placement" => p("placement"),
-					},
+			render => MODULE_RENDER.call_with(obj! {
+				"module" => p("module"),
+				"registry" => p("registry"),
+				"namespace" => namespace.clone(),
+				"version" => p("version"),
+				If(p("placement").is_set()) => obj! {
+					"placement" => p("placement"),
 				},
 			}),
 		},
@@ -80,7 +78,7 @@ pub fn module() -> String {
 			"namespace" => param_of(any_type()).optional().removed("namespace is no longer accepted: a module's definitions install into the namespace of the Application that installs it"),
 		}).into(),
 		workload: obj! {
-			"resource" => render.get(["$returns", "application"]),
+			"resource" => render.returns().application(),
 		}.into(),
 		..Default::default()
 	}

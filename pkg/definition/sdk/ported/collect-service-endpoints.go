@@ -25,7 +25,7 @@ func CollectServiceEndpoints() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
 	portStr := sdk.Hidden("portStr")
-	collect := sdk.Local("collect")
+	collect := sdk.QueryCollectServiceEndpoints.Result("collect")
 	endpoint := sdk.Local("endpoint")
 	eps := sdk.Local("eps")
 	eps_port_filtered := sdk.Local("eps_port_filtered")
@@ -47,15 +47,13 @@ func CollectServiceEndpoints() ([]byte, error) {
 			{"protocal", sdk.Enum("http", "https").Describe("The protocal of endpoint url").Default("http")},
 		}),
 		Run: sdk.Obj{
-			{"collect", sdk.All(sdk.QueryCollectServiceEndpoints, sdk.Obj{
-				{"$params", sdk.Obj{
-					{"app", sdk.Obj{
-						{"name", sdk.P("name")},
-						{"namespace", sdk.P("namespace")},
-						{"filter", sdk.Obj{
-							{sdk.If(sdk.P("components").IsSet()), sdk.Obj{
-								{"components", sdk.P("components")},
-							}},
+			{"collect", sdk.QueryCollectServiceEndpoints.CallWith(sdk.Obj{
+				{"app", sdk.Obj{
+					{"name", sdk.P("name")},
+					{"namespace", sdk.P("namespace")},
+					{"filter", sdk.Obj{
+						{sdk.If(sdk.P("components").IsSet()), sdk.Obj{
+							{"components", sdk.P("components")},
 						}},
 					}},
 				}},
@@ -63,10 +61,10 @@ func CollectServiceEndpoints() ([]byte, error) {
 			{"outputs", sdk.Obj{
 				{"eps_port_name_filtered", sdk.OneOf(sdk.ListType(sdk.AnyType)).Default(sdk.Arr{})},
 				{sdk.If(sdk.P("portName").IsUnset()), sdk.Obj{
-					{"eps_port_name_filtered", collect.Get("$returns", "list")},
+					{"eps_port_name_filtered", collect.Returns().List()},
 				}},
 				{sdk.If(sdk.P("portName").IsSet()), sdk.Obj{
-					{"eps_port_name_filtered", sdk.ListFor(collect.Get("$returns", "list"), func(ep sdk.Dyn) any {
+					{"eps_port_name_filtered", sdk.ListFor(collect.Returns().List(), func(ep sdk.Dyn) any {
 						return sdk.OnlyIf(sdk.Eq(sdk.P("portName"), ep.Get("endpoint", "portName")), ep)
 					})},
 				}},

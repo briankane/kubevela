@@ -5,7 +5,7 @@ use vela_definitions::providers::*;
 /// apply_terraform_config publishes apply-terraform-config.
 pub fn apply_terraform_config() -> String {
 	let namespacedRef = def("NamespacedRef");
-	let apply = local("apply");
+	let apply = KUBE_APPLY.result("apply");
 	let params = local("params");
 	WorkflowStepDefinition {
 		name: "apply-terraform-config",
@@ -74,11 +74,11 @@ pub fn apply_terraform_config() -> String {
 				}),
 				..Default::default()
 			}),
-			"check" => all!(BUILTIN_CONDITIONAL_WAIT, obj! {
-				If(apply.get(["$returns", "value", "status"]).is_set()) => obj! {
-					If(apply.get(["$returns", "value", "status", "apply"]).is_set()) => obj! {
+			"check" => BUILTIN_CONDITIONAL_WAIT.with(obj! {
+				If(apply.returns().value().get("status").is_set()) => obj! {
+					If(apply.returns().value().get(["status", "apply"]).is_set()) => obj! {
 						"$params" => obj! {
-							"continue" => eq(apply.get(["$returns", "value", "status", "apply", "state"]), "Available"),
+							"continue" => eq(apply.returns().value().get(["status", "apply", "state"]), "Available"),
 						},
 					},
 				},

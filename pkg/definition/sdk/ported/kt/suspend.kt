@@ -15,14 +15,12 @@ fun suspend(): String = defineWorkflowStep(
 		"message" to t.string().describe("The suspend message to show").optional(),
 	)),
 	run = obj(
-		"suspend" to all(BuiltinSuspend, obj(
-			"\$params" to obj(
-				If(p("duration").isSet()) to obj(
-					"duration" to p("duration"),
-				),
-				If(p("message").isSet()) to obj(
-					"message" to p("message"),
-				),
+		"suspend" to BuiltinSuspend.callWith(obj(
+			If(p("duration").isSet()) to obj(
+				"duration" to p("duration"),
+			),
+			If(p("message").isSet()) to obj(
+				"message" to p("message"),
 			),
 		)),
 	),

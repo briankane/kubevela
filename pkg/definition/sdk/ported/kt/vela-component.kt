@@ -11,7 +11,7 @@ private val name = def("name")
 private val namespace = def("namespace")
 private val service = def("service")
 private val liveStatus = local("LiveStatus")
-private val app = hidden("app")
+private val app = KubeGet.hidden("app")
 private val cluster = hidden("cluster")
 private val matches_ = hidden("matches")
 private val named = hidden("named")
@@ -81,7 +81,7 @@ fun velaComponent(): String = defineSource(
 			))),
 		)),
 		cluster to oneOf("local").default(p("cluster")),
-		services to oneOf(arr()).default(app["\$returns", "status", "services"]),
+		services to oneOf(arr()).default(app.returns().ref["status", "services"]),
 		named to listFor(services, { s -> onlyIf(eq(s["name"], p("component")), obj(
 				"cluster" to field(clusterOf.with(obj(
 					service to s,

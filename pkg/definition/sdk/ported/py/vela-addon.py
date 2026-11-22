@@ -11,7 +11,7 @@ ctx = context()
 applicationKind = def_("ApplicationKind")
 liveStatus = local("LiveStatus")
 addonNamespace = hidden("addonNamespace")
-apps = hidden("apps")
+apps = KubeList.hidden("apps")
 found = hidden("found")
 items = hidden("items")
 
@@ -52,7 +52,7 @@ print(define_source(
 				},
 			),
 		)),
-		items: one_of([]).default(apps["$returns"].items),
+		items: one_of([]).default(apps.returns().get("items")),
 		found: gt(len_(items), 0),
 		"output": {
 			"installed": found,

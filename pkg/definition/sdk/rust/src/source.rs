@@ -44,7 +44,7 @@ impl From<Base64EncodeReturns> for Val<Base64EncodeReturns> {
 pub struct Base64EncodeReturnsRef(pub Ref<Base64EncodeReturns>);
 
 /// The action base64.#Encode of vela/base64.
-pub const BASE64_ENCODE: Action<Base64EncodeParams, Base64EncodeReturns> = Action::new("vela/base64", "base64.#Encode");
+pub const BASE64_ENCODE: Action<Base64EncodeParams, Base64EncodeReturns, Base64EncodeReturnsRef> = Action::new("vela/base64", "base64.#Encode", Base64EncodeReturnsRef);
 
 /// Base64DecodeParams is what Base64Decode takes.
 #[derive(Default)]
@@ -87,7 +87,7 @@ impl From<Base64DecodeReturns> for Val<Base64DecodeReturns> {
 pub struct Base64DecodeReturnsRef(pub Ref<Base64DecodeReturns>);
 
 /// The action base64.#Decode of vela/base64.
-pub const BASE64_DECODE: Action<Base64DecodeParams, Base64DecodeReturns> = Action::new("vela/base64", "base64.#Decode");
+pub const BASE64_DECODE: Action<Base64DecodeParams, Base64DecodeReturns, Base64DecodeReturnsRef> = Action::new("vela/base64", "base64.#Decode", Base64DecodeReturnsRef);
 
 /// CueStrategyUnifyParams is what CueStrategyUnify takes.
 #[derive(Default)]
@@ -141,7 +141,7 @@ impl From<CueStrategyUnifyReturns> for Val<CueStrategyUnifyReturns> {
 pub struct CueStrategyUnifyReturnsRef(pub Ref<CueStrategyUnifyReturns>);
 
 /// The action cue.#StrategyUnify of vela/cue.
-pub const CUE_STRATEGY_UNIFY: Action<CueStrategyUnifyParams, CueStrategyUnifyReturns> = Action::new("vela/cue", "cue.#StrategyUnify");
+pub const CUE_STRATEGY_UNIFY: Action<CueStrategyUnifyParams, CueStrategyUnifyReturns, CueStrategyUnifyReturnsRef> = Action::new("vela/cue", "cue.#StrategyUnify", CueStrategyUnifyReturnsRef);
 
 /// HttpDoParamsRequest is generated.
 #[derive(Default)]
@@ -263,7 +263,7 @@ impl HttpDoReturnsRef {
 }
 
 /// The action http.#Do of vela/http.
-pub const HTTP_DO: Action<HttpDoParams, HttpDoReturns> = Action::new("vela/http", "http.#Do");
+pub const HTTP_DO: Action<HttpDoParams, HttpDoReturns, HttpDoReturnsRef> = Action::new("vela/http", "http.#Do", HttpDoReturnsRef);
 
 /// KubeGetParamsResourceMetadata is generated.
 #[derive(Default)]
@@ -390,7 +390,7 @@ impl From<KubeGetReturns> for Val<KubeGetReturns> {
 pub struct KubeGetReturnsRef(pub Ref<KubeGetReturns>);
 
 /// The action kube.#Get of vela/kube.
-pub const KUBE_GET: Action<KubeGetParams, KubeGetReturns> = Action::new("vela/kube", "kube.#Get");
+pub const KUBE_GET: Action<KubeGetParams, KubeGetReturns, KubeGetReturnsRef> = Action::new("vela/kube", "kube.#Get", KubeGetReturnsRef);
 
 /// KubeListParamsResource is generated.
 #[derive(Default)]
@@ -517,7 +517,7 @@ impl From<KubeListReturns> for Val<KubeListReturns> {
 pub struct KubeListReturnsRef(pub Ref<KubeListReturns>);
 
 /// The action kube.#List of vela/kube.
-pub const KUBE_LIST: Action<KubeListParams, KubeListReturns> = Action::new("vela/kube", "kube.#List");
+pub const KUBE_LIST: Action<KubeListParams, KubeListReturns, KubeListReturnsRef> = Action::new("vela/kube", "kube.#List", KubeListReturnsRef);
 
 /// RegistryReadFileParams is what RegistryReadFile takes.
 #[derive(Default)]
@@ -591,7 +591,7 @@ impl RegistryReadFileReturnsRef {
 }
 
 /// The action registry.#ReadFile of vela/registry.
-pub const REGISTRY_READ_FILE: Action<RegistryReadFileParams, RegistryReadFileReturns> = Action::new("vela/registry", "registry.#ReadFile");
+pub const REGISTRY_READ_FILE: Action<RegistryReadFileParams, RegistryReadFileReturns, RegistryReadFileReturnsRef> = Action::new("vela/registry", "registry.#ReadFile", RegistryReadFileReturnsRef);
 
 /// VelaconfigReadParams is what VelaconfigRead takes.
 #[derive(Default)]
@@ -701,7 +701,7 @@ impl VelaconfigReadReturnsRef {
 }
 
 /// The action velaconfig.#Read of vela/velaconfig.
-pub const VELACONFIG_READ: Action<VelaconfigReadParams, VelaconfigReadReturns> = Action::new("vela/velaconfig", "velaconfig.#Read");
+pub const VELACONFIG_READ: Action<VelaconfigReadParams, VelaconfigReadReturns, VelaconfigReadReturnsRef> = Action::new("vela/velaconfig", "velaconfig.#Read", VelaconfigReadReturnsRef);
 
 /// The definition http.#Get of vela/http.
 pub const HTTP_GET: PackageSchema = PackageSchema::new("vela/http", "http.#Get");

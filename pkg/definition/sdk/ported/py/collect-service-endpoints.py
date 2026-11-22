@@ -1,7 +1,7 @@
 """collect-service-endpoints, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, enum, fmt, integer, list_of, string
-from vela_definitions.define import (If, all_of, any_type, at, call, context, decl, eq, field, gt, hidden, len_,
-                                     list_for, list_type, local, not_, one_of, only_if, or_, param_refs, spread)
+from vela_definitions.define import (If, any_type, at, call, context, decl, eq, field, gt, hidden, len_, list_for,
+                                     list_type, local, not_, one_of, only_if, or_, param_refs, spread)
 from vela_definitions.roles import define_workflow_step
 from vela_definitions.stdlib import strconv
 from vela_definitions.providers import BuiltinConditionalWait, BuiltinConditionalWaitParams, QueryCollectServiceEndpoints
@@ -9,7 +9,7 @@ from vela_definitions.providers import BuiltinConditionalWait, BuiltinConditiona
 p = param_refs()
 ctx = context()
 portStr = hidden("portStr")
-collect = local("collect")
+collect = QueryCollectServiceEndpoints.result("collect")
 endpoint = local("endpoint")
 eps = local("eps")
 eps_port_filtered = local("eps_port_filtered")
@@ -32,15 +32,13 @@ print(define_workflow_step(
 		"protocal": enum("http", "https").describe("The protocal of endpoint url").default("http"),
 	}),
 	run={
-		"collect": all_of(QueryCollectServiceEndpoints, {
-			"$params": {
-				"app": {
-					"name": p.name,
-					"namespace": p.namespace,
-					"filter": {
-						If(p.components.is_set()): {
-							"components": p.components,
-						},
+		"collect": QueryCollectServiceEndpoints.call_with({
+			"app": {
+				"name": p.name,
+				"namespace": p.namespace,
+				"filter": {
+					If(p.components.is_set()): {
+						"components": p.components,
 					},
 				},
 			},
@@ -48,10 +46,10 @@ print(define_workflow_step(
 		"outputs": {
 			"eps_port_name_filtered": one_of(list_type(any_type)).default([]),
 			If(p.portName.is_unset()): {
-				"eps_port_name_filtered": collect["$returns"].list,
+				"eps_port_name_filtered": collect.returns().list,
 			},
 			If(p.portName.is_set()): {
-				"eps_port_name_filtered": list_for(collect["$returns"].list, lambda ep: only_if(eq(p.portName, ep.endpoint.portName), ep)),
+				"eps_port_name_filtered": list_for(collect.returns().list, lambda ep: only_if(eq(p.portName, ep.endpoint.portName), ep)),
 			},
 			"eps_port_filtered": one_of(list_type(any_type)).default([]),
 			If(p.port.is_unset()): {

@@ -18,13 +18,13 @@ pub fn notification() -> String {
 	let mail = local("mail");
 	let opts_ = local("opts");
 	let pw = local("pw");
-	let read = local("read");
+	let read = KUBE_READ.result("read");
 	let req = local("req");
 	let secret_ = local("secret");
 	let slackBlock = local("slackBlock");
 	let slackOption = local("slackOption");
 	let slackText = local("slackText");
-	let stringValue = local("stringValue");
+	let stringValue = UTIL_CONVERT_STRING.result("stringValue");
 	WorkflowStepDefinition {
 		name: "notification",
 		imports: vec!["vela/email", "vela/http", "vela/kube", "vela/util"],
@@ -55,10 +55,10 @@ pub fn notification() -> String {
 					..Default::default()
 				}),
 				"stringValue" => call(UTIL_CONVERT_STRING, UtilConvertStringParams {
-					bt: as_val(base64::decode(Value::Null, at(read.get(["$returns", "value", "data"]), ref_.get("key")))),
+					bt: as_val(base64::decode(Value::Null, at(read.returns().value().get("data"), ref_.get("key")))),
 					..Default::default()
 				}),
-				"str" => stringValue.get(["$returns", "str"]),
+				"str" => stringValue.returns().str(),
 			},
 			// #PostJSONTo posts #request, a body of JSON, to a URL given as is or read
 			// from a Secret; opts adds to the request. The body is passed in a struct so
@@ -280,25 +280,21 @@ pub fn notification() -> String {
 						"content" => e.get("content"),
 					},
 					If(pw.get("value").is_set()) => obj! {
-						"send" => all!(EMAIL_SEND_EMAIL, obj! {
-							"$params" => mail.clone().with(obj! {
-								"from" => obj! {
-									"password" => pw.get("value"),
-								},
-							}),
-						}),
+						"send" => EMAIL_SEND_EMAIL.call_with(mail.clone().with(obj! {
+							"from" => obj! {
+								"password" => pw.get("value"),
+							},
+						})),
 					},
 					If(and(pw.get("secretRef").is_set(), pw.get("value").is_unset())) => obj! {
 						"secret" => secretString.clone().with(obj! {
 							ref_ => pw.get("secretRef"),
 						}),
-						"send" => all!(EMAIL_SEND_EMAIL, obj! {
-							"$params" => mail.clone().with(obj! {
-								"from" => obj! {
-									"password" => secret_.get("str"),
-								},
-							}),
-						}),
+						"send" => EMAIL_SEND_EMAIL.call_with(mail.clone().with(obj! {
+							"from" => obj! {
+								"password" => secret_.get("str"),
+							},
+						})),
 					},
 				},
 			},

@@ -35,7 +35,7 @@ interface Published {
  * the SDK does not know, and goes wherever a value of any type does. A field whose value is an
  * optional reference, such as an optional parameter's, is present only when it is set.
  */
-class Ref<out T>(val cue: String, val optional: Boolean = false) : Val<T>, Published {
+open class Ref<out T>(val cue: String, val optional: Boolean = false) : Val<T>, Published {
     /** get reads the field key. */
     operator fun get(vararg keys: String): Ref<Nothing> = Ref(keys.fold(cue, ::selector))
 
@@ -268,13 +268,32 @@ fun firstOf(vararg values: Any?): Ref<Nothing> = Ref(cueOf(values.toList()) + "[
 fun stdCall(fn: String, vararg args: Any?): Ref<Nothing> = Ref(fn + "(" + args.joinToString(", ") { cueOf(it) } + ")")
 
 /** Action is a function of a package: what it takes, P, and returns, R. */
-class Action<P, R>(val pkg: String, val action: String) : Published {
-    /** An action as a value, unified with what sets its params where call cannot build them. */
+class Action<P, R, RR>(val pkg: String, val action: String, private val at: (Ref<R>) -> RR) : Published {
+    /** An action as a value. */
     override fun publish(): Any? = mapOf("\$cue" to action)
+
+    /** result is the field name holding a call of the action: the field's key, and what the call returns. */
+    fun result(name: String): CallResult<R, RR> = CallResult(name, at)
+
+    /** hidden is result for a hidden field, one the definition's output leaves out. */
+    fun hidden(name: String): CallResult<R, RR> = result("_$name")
+
+    /** callWith is the action called with params given as an object, where they hold what P cannot, such as a field
+     * present only when a condition holds. */
+    fun callWith(params: Any?): Obj = all(this, obj("\$params" to params))
+
+    /** with is the action holding values too, for an action that takes its params as its own fields. */
+    fun with(vararg values: Any?): Obj = all(this, *values)
+}
+
+/** CallResult is a field holding a call of an action, as Action.result names it: a key, and what the call returns. */
+class CallResult<R, RR>(name: String, private val at: (Ref<R>) -> RR) : Ref<Nothing>(name) {
+    /** returns is what the call returns. */
+    fun returns(): RR = at(Ref(selector(cue, "\$returns")))
 }
 
 /** call is a package function called with params: list its package in imports. */
-fun <P, R> call(action: Action<P, R>, params: P): Obj = all(cue(action.action), obj("\$params" to params))
+fun <P, R, RR> call(action: Action<P, R, RR>, params: P): Obj = all(cue(action.action), obj("\$params" to params))
 
 /** Param declares a parameter of type T; its modifiers each return a new one. */
 class Param<T> internal constructor(internal val decl: Map<String, Any?>) {

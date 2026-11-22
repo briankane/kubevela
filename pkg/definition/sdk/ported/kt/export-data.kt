@@ -4,7 +4,7 @@ package ported
 import io.kubevela.definitions.*
 import io.kubevela.definitions.providers.*
 
-private val getPlacements = local("getPlacements")
+private val getPlacements = OpGetPlacementsFromTopologyPolicies.result("getPlacements")
 private val object_ = local("object")
 
 /** exportData publishes export-data. */
@@ -42,7 +42,7 @@ fun exportData(): String = defineWorkflowStep(
 				"stringData" to p("data"),
 			),
 		),
-		"getPlacements" to all(OpGetPlacementsFromTopologyPolicies, obj(
+		"getPlacements" to OpGetPlacementsFromTopologyPolicies.with(obj(
 			"policies" to listType(stringType).default(arr()),
 			If(p("topology").isSet()) to obj(
 				"policies" to arr(

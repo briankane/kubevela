@@ -1,5 +1,5 @@
 // addon, generated from its CUE by structured.GenerateSDK.
-import { all, and, at, boolType, componentSchema, context, decl, def, eq, field, firstOf, fmt, gt, hidden, If, len, Let, listFor, listType, local, mapType, ne, not, objectType, onlyIf, optional, orElse, paramOf, paramRefs, statusSchema, stringType, sub, t } from "../../ts/typed";
+import { and, at, boolType, componentSchema, context, decl, def, eq, field, firstOf, fmt, gt, hidden, If, len, Let, listFor, listType, local, mapType, ne, not, objectType, onlyIf, optional, orElse, paramOf, paramRefs, statusSchema, stringType, sub, t } from "../../ts/typed";
 import { defineComponent } from "../../ts/roles";
 import { addon } from "../../ts/workload";
 
@@ -8,7 +8,7 @@ const ctx = context();
 const ownedAppStatus = def("OwnedAppStatus");
 const placement = def("Placement");
 const registry = local("Registry");
-const render = hidden("render");
+const render = addon.Render.hidden("render");
 const first = local("first");
 const phase = local("phase");
 const reason = local("reason");
@@ -53,19 +53,17 @@ console.log(defineComponent({
 	},
 	with: [registry],
 	more: {
-		[render]: all(addon.Render, {
-			$params: {
-				addon: p.addon,
-				version: p.version,
-				registry: p.registry,
-				properties: p.properties,
-				skipVersionValidate: p.skipVersionValidation,
-				// The owned Application lives in vela-system, so this is the only
-				// record of where its modules install their definitions.
-				namespace: ctx.namespace,
-				[If(p.placement.isSet())]: {
-					placement: p.placement,
-				},
+		[render]: addon.Render.callWith({
+			addon: p.addon,
+			version: p.version,
+			registry: p.registry,
+			properties: p.properties,
+			skipVersionValidate: p.skipVersionValidation,
+			// The owned Application lives in vela-system, so this is the only
+			// record of where its modules install their definitions.
+			namespace: ctx.namespace,
+			[If(p.placement.isSet())]: {
+				placement: p.placement,
 			},
 		}),
 	},
@@ -79,6 +77,6 @@ console.log(defineComponent({
 		"placement": paramOf(placement).describe("Where the addon installs, in the same form as a type: module\ncomponent's placement. Its imported modules follow it, keeping their\nhub objects on the hub. Set clusters or clusterLabelSelector. Refused\nfor an addon that defines its own topology policy or workflow.").optional(),
 	}),
 	workload: {
-		resource: render.$returns.application,
+		resource: render.returns().application,
 	},
 }));

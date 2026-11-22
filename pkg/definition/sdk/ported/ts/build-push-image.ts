@@ -1,5 +1,5 @@
 // build-push-image, generated from its CUE by structured.GenerateSDK.
-import { all, call, context, decl, def, eq, fmt, If, Let, listFor, local, marked, oneOf, onlyIf, optional, paramOf, paramRefs, stringType, t } from "../../ts/typed";
+import { call, context, decl, def, eq, fmt, If, Let, listFor, local, marked, oneOf, onlyIf, optional, paramOf, paramRefs, stringType, t } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
 import { pod } from "../../ts/kinds";
 import { strings } from "../../ts/stdlib";
@@ -12,7 +12,7 @@ const address = local("address");
 const build = local("build");
 const creds = local("creds");
 const pod_ = local("pod");
-const read = local("read");
+const read = kube.Read.result("read");
 const url = local("url");
 
 console.log(defineWorkflowStep({
@@ -146,10 +146,10 @@ console.log(defineWorkflowStep({
 				},
 			}),
 		}),
-		wait: all(builtin.ConditionalWait, {
-			[If(read.$returns.value.status.isSet())]: {
+		wait: builtin.ConditionalWait.with({
+			[If(read.returns().value.get("status").isSet())]: {
 				$params: {
-					continue: eq(read.$returns.value.status.phase, "Succeeded"),
+					continue: eq(read.returns().value.get("status", "phase"), "Succeeded"),
 				},
 			},
 		}),

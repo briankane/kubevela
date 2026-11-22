@@ -28,10 +28,10 @@ func VelaCli() ([]byte, error) {
 	succeeded := sdk.Definition("Succeeded")
 	job := sdk.Definition("job")
 	ignore := sdk.Hidden("ignore")
-	account := sdk.Local("account")
+	account := sdk.KubeRead.Result("account")
 	deDupVolumesArray := sdk.Local("deDupVolumesArray")
 	hostPaths := sdk.Local("hostPaths")
-	job_ := sdk.Local("job")
+	job_ := sdk.KubeApply.Result("job")
 	mountsArray := sdk.Local("mountsArray")
 	secrets := sdk.Local("secrets")
 	volumesList := sdk.Local("volumesList")
@@ -42,7 +42,7 @@ func VelaCli() ([]byte, error) {
 			// #Succeeded waits until the Job applied as job has a succeeded pod.
 			{succeeded, sdk.Obj{
 				{job, sdk.AnyType},
-				sdk.Spread(sdk.All(sdk.BuiltinConditionalWait, sdk.Obj{
+				sdk.Spread(sdk.BuiltinConditionalWait.With(sdk.Obj{
 					{sdk.If(job.Get("$returns", "value", "status").IsSet()), sdk.Obj{
 						{sdk.If(job.Get("$returns", "value", "status", "succeeded").IsSet()), sdk.Obj{
 							{"$params", sdk.Obj{
@@ -167,8 +167,8 @@ func VelaCli() ([]byte, error) {
 				})),
 			})},
 			{"noAccount", sdk.Obj{
-				{sdk.If(account.Get("$returns", "err").IsSet()), sdk.Obj{
-					{sdk.If(sdk.Strings.Contains(account.Get("$returns", "err"), "not found")), sdk.Obj{
+				{sdk.If(account.Returns().Err().IsSet()), sdk.Obj{
+					{sdk.If(sdk.Strings.Contains(account.Returns().Err(), "not found")), sdk.Obj{
 						{"breakWorkflow", sdk.Call(sdk.BuiltinFail, sdk.BuiltinFailParams{
 							Message: sdk.As[string](sdk.Fmt("service account %v not found in namespace %v: the vela-cli Job runs as it", sdk.P("serviceAccountName"), ctx.Get("namespace"))),
 						})},
@@ -210,9 +210,9 @@ func VelaCli() ([]byte, error) {
 			})},
 			{"log", stepLog},
 			{"fail", sdk.Obj{
-				{sdk.If(job_.Get("$returns", "value", "status").IsSet()), sdk.Obj{
-					{sdk.If(job_.Get("$returns", "value", "status", "failed").IsSet()), sdk.Obj{
-						{sdk.If(sdk.Gt(job_.Get("$returns", "value", "status", "failed"), 2)), sdk.Obj{
+				{sdk.If(job_.Returns().Value().Get("status").IsSet()), sdk.Obj{
+					{sdk.If(job_.Returns().Value().Get("status", "failed").IsSet()), sdk.Obj{
+						{sdk.If(sdk.Gt(job_.Returns().Value().Get("status", "failed"), 2)), sdk.Obj{
 							{"breakWorkflow", sdk.Call(sdk.BuiltinFail, sdk.BuiltinFailParams{
 								Message: sdk.V[string]("failed to execute vela command"),
 							})},

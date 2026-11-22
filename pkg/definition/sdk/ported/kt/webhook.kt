@@ -14,10 +14,10 @@ private val ref = def("ref")
 private val request = def("request")
 private val url = def("url")
 private val data = local("data")
-private val read = local("read")
+private val read = KubeRead.result("read")
 private val req = local("req")
 private val secret_ = local("secret")
-private val stringValue = local("stringValue")
+private val stringValue = UtilConvertString.result("stringValue")
 
 /** webhook publishes webhook. */
 fun webhook(): String = defineWorkflowStep(
@@ -47,9 +47,9 @@ fun webhook(): String = defineWorkflowStep(
 				))),
 			)),
 			"stringValue" to call(UtilConvertString, UtilConvertStringParams(
-				bt = As<Any?>(base64.decode(null, at(read["\$returns", "value", "data"], ref["key"]))),
+				bt = As<Any?>(base64.decode(null, at(read.returns().value["data"], ref["key"]))),
 			)),
-			"str" to stringValue["\$returns", "str"],
+			"str" to stringValue.returns().str,
 		),
 		// #PostJSONTo posts #request, a body of JSON, to a URL given as is or read
 		// from a Secret; opts adds to the request. The body is passed in a struct so
@@ -111,7 +111,7 @@ fun webhook(): String = defineWorkflowStep(
 						),
 					))),
 				)),
-				"value" to json.marshal(read["\$returns", "value"]),
+				"value" to json.marshal(read.returns().value),
 			),
 			If(p("data").isSet()) to obj(
 				"value" to json.marshal(p("data")),

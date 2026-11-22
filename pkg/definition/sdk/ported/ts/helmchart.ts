@@ -1,12 +1,12 @@
 // helmchart, generated from its CUE by structured.GenerateSDK.
-import { all, and, at, boolType, context, decl, enumType, eq, field, firstOf, fmt, gt, hidden, If, intType, key, labelAppComponent, labelAppName, labelAppNamespace, len, Let, letIn, listFor, listForKV, listType, local, marked, matches, not, objectType, objForKV, onlyIf, optional, or, orElse, paramOf, paramRefs, spread, stringType } from "../../ts/typed";
+import { and, at, boolType, context, decl, enumType, eq, field, firstOf, fmt, gt, hidden, If, intType, key, labelAppComponent, labelAppName, labelAppNamespace, len, Let, letIn, listFor, listForKV, listType, local, marked, matches, not, objectType, objForKV, onlyIf, optional, or, orElse, paramOf, paramRefs, spread, stringType } from "../../ts/typed";
 import { defineComponent } from "../../ts/roles";
 import { configMap } from "../../ts/kinds";
 import { helm } from "../../ts/workload";
 
 const p = paramRefs();
 const ctx = context();
-const rendered = hidden("rendered");
+const rendered = helm.Render.hidden("rendered");
 const criteria = local("criteria");
 const failed = local("failed");
 const opts = local("opts");
@@ -50,20 +50,18 @@ console.log(defineComponent({
 				cluster: ctx.cluster,
 			},
 		},
-		[rendered]: all(helm.Render, {
-			$params: {
-				chart: p.chart,
-				release: rel,
-				[If(p.values.isSet())]: {
-					values: p.values,
-				},
-				[If(p.valuesFrom.isSet())]: {
-					valuesFrom: p.valuesFrom,
-				},
-				options: opts,
-				// The ownership context the provider labels the resources with.
-				context: velaContext,
+		[rendered]: helm.Render.callWith({
+			chart: p.chart,
+			release: rel,
+			[If(p.values.isSet())]: {
+				values: p.values,
 			},
+			[If(p.valuesFrom.isSet())]: {
+				valuesFrom: p.valuesFrom,
+			},
+			options: opts,
+			// The ownership context the provider labels the resources with.
+			context: velaContext,
 		}),
 	},
 	description: "Deploy Helm charts natively in KubeVela without FluxCD",
@@ -171,13 +169,13 @@ console.log(defineComponent({
 				[If(p.chart.version.isSet())]: {
 					chartVersion: p.chart.version,
 				},
-				resourceCount: fmt`${len(rendered.$returns.resources)}`,
+				resourceCount: fmt`${len(rendered.returns().resources)}`,
 			},
 		}),
 	},
 	// Every rendered resource is an output, keyed by its position.
 	outputs: {
-		...spread(onlyIf(rendered.$returns.resources.isSet(), objForKV(rendered.$returns.resources, (i, res) => ({
+		...spread(onlyIf(rendered.returns().resources.isSet(), objForKV(rendered.returns().resources, (i, res) => ({
 				[key(fmt`helm-resource-${i}`)]: {
 					resource: res,
 				},

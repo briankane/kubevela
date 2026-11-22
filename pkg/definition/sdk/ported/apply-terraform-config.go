@@ -25,7 +25,7 @@ func ApplyTerraformConfig() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
 	namespacedRef := sdk.Definition("NamespacedRef")
-	apply := sdk.Local("apply")
+	apply := sdk.KubeApply.Result("apply")
 	params := sdk.Local("params")
 	return sdk.WorkflowStepDefinition{
 		Name:    "apply-terraform-config",
@@ -96,11 +96,11 @@ func ApplyTerraformConfig() ([]byte, error) {
 					}},
 				}),
 			})},
-			{"check", sdk.All(sdk.BuiltinConditionalWait, sdk.Obj{
-				{sdk.If(apply.Get("$returns", "value", "status").IsSet()), sdk.Obj{
-					{sdk.If(apply.Get("$returns", "value", "status", "apply").IsSet()), sdk.Obj{
+			{"check", sdk.BuiltinConditionalWait.With(sdk.Obj{
+				{sdk.If(apply.Returns().Value().Get("status").IsSet()), sdk.Obj{
+					{sdk.If(apply.Returns().Value().Get("status", "apply").IsSet()), sdk.Obj{
 						{"$params", sdk.Obj{
-							{"continue", sdk.Eq(apply.Get("$returns", "value", "status", "apply", "state"), "Available")},
+							{"continue", sdk.Eq(apply.Returns().Value().Get("status", "apply", "state"), "Available")},
 						}},
 					}},
 				}},

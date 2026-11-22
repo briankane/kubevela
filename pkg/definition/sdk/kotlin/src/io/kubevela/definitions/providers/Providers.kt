@@ -64,7 +64,7 @@ class AddonRenderReturnsRef(val ref: Ref<AddonRenderReturns>) {
 }
 
 /** The action addon.#Render of vela/addon. */
-val AddonRender: Action<AddonRenderParams, AddonRenderReturns> = Action("vela/addon", "addon.#Render")
+val AddonRender: Action<AddonRenderParams, AddonRenderReturns, AddonRenderReturnsRef> = Action("vela/addon", "addon.#Render", ::AddonRenderReturnsRef)
 
 /** BuiltinDoVarParams is what BuiltinDoVar takes. */
 class BuiltinDoVarParams(
@@ -99,7 +99,7 @@ class BuiltinDoVarReturnsRef(val ref: Ref<BuiltinDoVarReturns>) {
 }
 
 /** The action builtin.#DoVar of vela/builtin. */
-val BuiltinDoVar: Action<BuiltinDoVarParams, BuiltinDoVarReturns> = Action("vela/builtin", "builtin.#DoVar")
+val BuiltinDoVar: Action<BuiltinDoVarParams, BuiltinDoVarReturns, BuiltinDoVarReturnsRef> = Action("vela/builtin", "builtin.#DoVar", ::BuiltinDoVarReturnsRef)
 
 /** BuiltinConditionalWaitParams is what BuiltinConditionalWait takes. */
 class BuiltinConditionalWaitParams(
@@ -126,7 +126,7 @@ class BuiltinConditionalWaitReturns : Val<BuiltinConditionalWaitReturns>, Publis
 class BuiltinConditionalWaitReturnsRef(val ref: Ref<BuiltinConditionalWaitReturns>)
 
 /** The action builtin.#ConditionalWait of vela/builtin. */
-val BuiltinConditionalWait: Action<BuiltinConditionalWaitParams, BuiltinConditionalWaitReturns> = Action("vela/builtin", "builtin.#ConditionalWait")
+val BuiltinConditionalWait: Action<BuiltinConditionalWaitParams, BuiltinConditionalWaitReturns, BuiltinConditionalWaitReturnsRef> = Action("vela/builtin", "builtin.#ConditionalWait", ::BuiltinConditionalWaitReturnsRef)
 
 /** BuiltinSuspendParams is what BuiltinSuspend takes. */
 class BuiltinSuspendParams(
@@ -153,7 +153,7 @@ class BuiltinSuspendReturns : Val<BuiltinSuspendReturns>, Published {
 class BuiltinSuspendReturnsRef(val ref: Ref<BuiltinSuspendReturns>)
 
 /** The action builtin.#Suspend of vela/builtin. */
-val BuiltinSuspend: Action<BuiltinSuspendParams, BuiltinSuspendReturns> = Action("vela/builtin", "builtin.#Suspend")
+val BuiltinSuspend: Action<BuiltinSuspendParams, BuiltinSuspendReturns, BuiltinSuspendReturnsRef> = Action("vela/builtin", "builtin.#Suspend", ::BuiltinSuspendReturnsRef)
 
 /** BuiltinBreakParams is what BuiltinBreak takes. */
 class BuiltinBreakParams(
@@ -177,7 +177,7 @@ class BuiltinBreakReturns : Val<BuiltinBreakReturns>, Published {
 class BuiltinBreakReturnsRef(val ref: Ref<BuiltinBreakReturns>)
 
 /** The action builtin.#Break of vela/builtin. */
-val BuiltinBreak: Action<BuiltinBreakParams, BuiltinBreakReturns> = Action("vela/builtin", "builtin.#Break")
+val BuiltinBreak: Action<BuiltinBreakParams, BuiltinBreakReturns, BuiltinBreakReturnsRef> = Action("vela/builtin", "builtin.#Break", ::BuiltinBreakReturnsRef)
 
 /** BuiltinFailParams is what BuiltinFail takes. */
 class BuiltinFailParams(
@@ -201,7 +201,7 @@ class BuiltinFailReturns : Val<BuiltinFailReturns>, Published {
 class BuiltinFailReturnsRef(val ref: Ref<BuiltinFailReturns>)
 
 /** The action builtin.#Fail of vela/builtin. */
-val BuiltinFail: Action<BuiltinFailParams, BuiltinFailReturns> = Action("vela/builtin", "builtin.#Fail")
+val BuiltinFail: Action<BuiltinFailParams, BuiltinFailReturns, BuiltinFailReturnsRef> = Action("vela/builtin", "builtin.#Fail", ::BuiltinFailReturnsRef)
 
 /** BuiltinMessageParams is what BuiltinMessage takes. */
 class BuiltinMessageParams(
@@ -225,7 +225,7 @@ class BuiltinMessageReturns : Val<BuiltinMessageReturns>, Published {
 class BuiltinMessageReturnsRef(val ref: Ref<BuiltinMessageReturns>)
 
 /** The action builtin.#Message of vela/builtin. */
-val BuiltinMessage: Action<BuiltinMessageParams, BuiltinMessageReturns> = Action("vela/builtin", "builtin.#Message")
+val BuiltinMessage: Action<BuiltinMessageParams, BuiltinMessageReturns, BuiltinMessageReturnsRef> = Action("vela/builtin", "builtin.#Message", ::BuiltinMessageReturnsRef)
 
 /** ConfigCreateConfigParams is what ConfigCreateConfig takes. */
 class ConfigCreateConfigParams(
@@ -254,7 +254,7 @@ class ConfigCreateConfigReturns : Val<ConfigCreateConfigReturns>, Published {
 class ConfigCreateConfigReturnsRef(val ref: Ref<ConfigCreateConfigReturns>)
 
 /** The action config.#CreateConfig of vela/config. */
-val ConfigCreateConfig: Action<ConfigCreateConfigParams, ConfigCreateConfigReturns> = Action("vela/config", "config.#CreateConfig")
+val ConfigCreateConfig: Action<ConfigCreateConfigParams, ConfigCreateConfigReturns, ConfigCreateConfigReturnsRef> = Action("vela/config", "config.#CreateConfig", ::ConfigCreateConfigReturnsRef)
 
 /** ConfigDeleteConfigParams is what ConfigDeleteConfig takes. */
 class ConfigDeleteConfigParams(
@@ -279,7 +279,7 @@ class ConfigDeleteConfigReturns : Val<ConfigDeleteConfigReturns>, Published {
 class ConfigDeleteConfigReturnsRef(val ref: Ref<ConfigDeleteConfigReturns>)
 
 /** The action config.#DeleteConfig of vela/config. */
-val ConfigDeleteConfig: Action<ConfigDeleteConfigParams, ConfigDeleteConfigReturns> = Action("vela/config", "config.#DeleteConfig")
+val ConfigDeleteConfig: Action<ConfigDeleteConfigParams, ConfigDeleteConfigReturns, ConfigDeleteConfigReturnsRef> = Action("vela/config", "config.#DeleteConfig", ::ConfigDeleteConfigReturnsRef)
 
 /** ConfigReadConfigParams is what ConfigReadConfig takes. */
 class ConfigReadConfigParams(
@@ -308,7 +308,7 @@ class ConfigReadConfigReturnsRef(val ref: Ref<ConfigReadConfigReturns>) {
 }
 
 /** The action config.#ReadConfig of vela/config. */
-val ConfigReadConfig: Action<ConfigReadConfigParams, ConfigReadConfigReturns> = Action("vela/config", "config.#ReadConfig")
+val ConfigReadConfig: Action<ConfigReadConfigParams, ConfigReadConfigReturns, ConfigReadConfigReturnsRef> = Action("vela/config", "config.#ReadConfig", ::ConfigReadConfigReturnsRef)
 
 /** ConfigListConfigParams is what ConfigListConfig takes. */
 class ConfigListConfigParams(
@@ -338,7 +338,7 @@ class ConfigListConfigReturnsRef(val ref: Ref<ConfigListConfigReturns>) {
 }
 
 /** The action config.#ListConfig of vela/config. */
-val ConfigListConfig: Action<ConfigListConfigParams, ConfigListConfigReturns> = Action("vela/config", "config.#ListConfig")
+val ConfigListConfig: Action<ConfigListConfigParams, ConfigListConfigReturns, ConfigListConfigReturnsRef> = Action("vela/config", "config.#ListConfig", ::ConfigListConfigReturnsRef)
 
 /** EmailSendEmailParamsFrom is generated. */
 class EmailSendEmailParamsFrom(
@@ -408,7 +408,7 @@ class EmailSendEmailReturns : Val<EmailSendEmailReturns>, Published {
 class EmailSendEmailReturnsRef(val ref: Ref<EmailSendEmailReturns>)
 
 /** The action email.#SendEmail of vela/email. */
-val EmailSendEmail: Action<EmailSendEmailParams, EmailSendEmailReturns> = Action("vela/email", "email.#SendEmail")
+val EmailSendEmail: Action<EmailSendEmailParams, EmailSendEmailReturns, EmailSendEmailReturnsRef> = Action("vela/email", "email.#SendEmail", ::EmailSendEmailReturnsRef)
 
 /** HelmRenderParamsChartAuthSecretRef is generated. */
 class HelmRenderParamsChartAuthSecretRef(
@@ -711,7 +711,7 @@ class HelmRenderReturnsRef(val ref: Ref<HelmRenderReturns>) {
 }
 
 /** The action helm.#Render of vela/helm. */
-val HelmRender: Action<HelmRenderParams, HelmRenderReturns> = Action("vela/helm", "helm.#Render")
+val HelmRender: Action<HelmRenderParams, HelmRenderReturns, HelmRenderReturnsRef> = Action("vela/helm", "helm.#Render", ::HelmRenderReturnsRef)
 
 /** HttpHTTPDoParamsRequestRatelimiter is generated. */
 class HttpHTTPDoParamsRequestRatelimiter(
@@ -829,7 +829,7 @@ class HttpHTTPDoReturnsRef(val ref: Ref<HttpHTTPDoReturns>) {
 }
 
 /** The action http.#HTTPDo of vela/http. */
-val HttpHTTPDo: Action<HttpHTTPDoParams, HttpHTTPDoReturns> = Action("vela/http", "http.#HTTPDo")
+val HttpHTTPDo: Action<HttpHTTPDoParams, HttpHTTPDoReturns, HttpHTTPDoReturnsRef> = Action("vela/http", "http.#HTTPDo", ::HttpHTTPDoReturnsRef)
 
 /** KubeApplyParams is what KubeApply takes. */
 class KubeApplyParams(
@@ -867,7 +867,7 @@ class KubeApplyReturnsRef(val ref: Ref<KubeApplyReturns>) {
 }
 
 /** The action kube.#Apply of vela/kube. */
-val KubeApply: Action<KubeApplyParams, KubeApplyReturns> = Action("vela/kube", "kube.#Apply")
+val KubeApply: Action<KubeApplyParams, KubeApplyReturns, KubeApplyReturnsRef> = Action("vela/kube", "kube.#Apply", ::KubeApplyReturnsRef)
 
 /** KubePatchParams is what KubePatch takes. */
 class KubePatchParams(
@@ -902,7 +902,7 @@ class KubePatchReturnsRef(val ref: Ref<KubePatchReturns>) {
 }
 
 /** The action kube.#Patch of vela/kube. */
-val KubePatch: Action<KubePatchParams, KubePatchReturns> = Action("vela/kube", "kube.#Patch")
+val KubePatch: Action<KubePatchParams, KubePatchReturns, KubePatchReturnsRef> = Action("vela/kube", "kube.#Patch", ::KubePatchReturnsRef)
 
 /** KubeApplyInParallelParams is what KubeApplyInParallel takes. */
 class KubeApplyInParallelParams(
@@ -934,7 +934,7 @@ class KubeApplyInParallelReturnsRef(val ref: Ref<KubeApplyInParallelReturns>) {
 }
 
 /** The action kube.#ApplyInParallel of vela/kube. */
-val KubeApplyInParallel: Action<KubeApplyInParallelParams, KubeApplyInParallelReturns> = Action("vela/kube", "kube.#ApplyInParallel")
+val KubeApplyInParallel: Action<KubeApplyInParallelParams, KubeApplyInParallelReturns, KubeApplyInParallelReturnsRef> = Action("vela/kube", "kube.#ApplyInParallel", ::KubeApplyInParallelReturnsRef)
 
 /** KubeReadParams is what KubeRead takes. */
 class KubeReadParams(
@@ -969,7 +969,7 @@ class KubeReadReturnsRef(val ref: Ref<KubeReadReturns>) {
 }
 
 /** The action kube.#Read of vela/kube. */
-val KubeRead: Action<KubeReadParams, KubeReadReturns> = Action("vela/kube", "kube.#Read")
+val KubeRead: Action<KubeReadParams, KubeReadReturns, KubeReadReturnsRef> = Action("vela/kube", "kube.#Read", ::KubeReadReturnsRef)
 
 /** KubeListParamsResource is generated. */
 class KubeListParamsResource(
@@ -1039,7 +1039,7 @@ class KubeListReturnsRef(val ref: Ref<KubeListReturns>) {
 }
 
 /** The action kube.#List of vela/kube. */
-val KubeList: Action<KubeListParams, KubeListReturns> = Action("vela/kube", "kube.#List")
+val KubeList: Action<KubeListParams, KubeListReturns, KubeListReturnsRef> = Action("vela/kube", "kube.#List", ::KubeListReturnsRef)
 
 /** KubeDeleteParamsValueMetadata is generated. */
 class KubeDeleteParamsValueMetadata(
@@ -1128,7 +1128,7 @@ class KubeDeleteReturnsRef(val ref: Ref<KubeDeleteReturns>) {
 }
 
 /** The action kube.#Delete of vela/kube. */
-val KubeDelete: Action<KubeDeleteParams, KubeDeleteReturns> = Action("vela/kube", "kube.#Delete")
+val KubeDelete: Action<KubeDeleteParams, KubeDeleteReturns, KubeDeleteReturnsRef> = Action("vela/kube", "kube.#Delete", ::KubeDeleteReturnsRef)
 
 /** MetricsPromCheckParams is what MetricsPromCheck takes. */
 class MetricsPromCheckParams(
@@ -1167,7 +1167,7 @@ class MetricsPromCheckReturnsRef(val ref: Ref<MetricsPromCheckReturns>) {
 }
 
 /** The action metrics.#PromCheck of vela/metrics. */
-val MetricsPromCheck: Action<MetricsPromCheckParams, MetricsPromCheckReturns> = Action("vela/metrics", "metrics.#PromCheck")
+val MetricsPromCheck: Action<MetricsPromCheckParams, MetricsPromCheckReturns, MetricsPromCheckReturnsRef> = Action("vela/metrics", "metrics.#PromCheck", ::MetricsPromCheckReturnsRef)
 
 /** ModuleRenderParamsPlacement is generated. */
 class ModuleRenderParamsPlacement(
@@ -1218,7 +1218,7 @@ class ModuleRenderReturnsRef(val ref: Ref<ModuleRenderReturns>) {
 }
 
 /** The action module.#Render of vela/module. */
-val ModuleRender: Action<ModuleRenderParams, ModuleRenderReturns> = Action("vela/module", "module.#Render")
+val ModuleRender: Action<ModuleRenderParams, ModuleRenderReturns, ModuleRenderReturnsRef> = Action("vela/module", "module.#Render", ::ModuleRenderReturnsRef)
 
 /** MulticlusterListClustersParams is what MulticlusterListClusters takes. */
 class MulticlusterListClustersParams : Val<MulticlusterListClustersParams>, Published {
@@ -1253,7 +1253,7 @@ class MulticlusterListClustersReturnsRef(val ref: Ref<MulticlusterListClustersRe
 }
 
 /** The action multicluster.#ListClusters of vela/multicluster. */
-val MulticlusterListClusters: Action<MulticlusterListClustersParams, MulticlusterListClustersReturns> = Action("vela/multicluster", "multicluster.#ListClusters")
+val MulticlusterListClusters: Action<MulticlusterListClustersParams, MulticlusterListClustersReturns, MulticlusterListClustersReturnsRef> = Action("vela/multicluster", "multicluster.#ListClusters", ::MulticlusterListClustersReturnsRef)
 
 /** MulticlusterGetPlacementsFromTopologyPoliciesParams is what MulticlusterGetPlacementsFromTopologyPolicies takes. */
 class MulticlusterGetPlacementsFromTopologyPoliciesParams(
@@ -1294,7 +1294,7 @@ class MulticlusterGetPlacementsFromTopologyPoliciesReturnsRef(val ref: Ref<Multi
 }
 
 /** The action multicluster.#GetPlacementsFromTopologyPolicies of vela/multicluster. */
-val MulticlusterGetPlacementsFromTopologyPolicies: Action<MulticlusterGetPlacementsFromTopologyPoliciesParams, MulticlusterGetPlacementsFromTopologyPoliciesReturns> = Action("vela/multicluster", "multicluster.#GetPlacementsFromTopologyPolicies")
+val MulticlusterGetPlacementsFromTopologyPolicies: Action<MulticlusterGetPlacementsFromTopologyPoliciesParams, MulticlusterGetPlacementsFromTopologyPoliciesReturns, MulticlusterGetPlacementsFromTopologyPoliciesReturnsRef> = Action("vela/multicluster", "multicluster.#GetPlacementsFromTopologyPolicies", ::MulticlusterGetPlacementsFromTopologyPoliciesReturnsRef)
 
 /** MulticlusterDeployParams is what MulticlusterDeploy takes. */
 class MulticlusterDeployParams(
@@ -1323,7 +1323,7 @@ class MulticlusterDeployReturns : Val<MulticlusterDeployReturns>, Published {
 class MulticlusterDeployReturnsRef(val ref: Ref<MulticlusterDeployReturns>)
 
 /** The action multicluster.#Deploy of vela/multicluster. */
-val MulticlusterDeploy: Action<MulticlusterDeployParams, MulticlusterDeployReturns> = Action("vela/multicluster", "multicluster.#Deploy")
+val MulticlusterDeploy: Action<MulticlusterDeployParams, MulticlusterDeployReturns, MulticlusterDeployReturnsRef> = Action("vela/multicluster", "multicluster.#Deploy", ::MulticlusterDeployReturnsRef)
 
 /** OamApplyComponentParams is what OamApplyComponent takes. */
 class OamApplyComponentParams(
@@ -1368,7 +1368,7 @@ class OamApplyComponentReturnsRef(val ref: Ref<OamApplyComponentReturns>) {
 }
 
 /** The action oam.#ApplyComponent of vela/oam. */
-val OamApplyComponent: Action<OamApplyComponentParams, OamApplyComponentReturns> = Action("vela/oam", "oam.#ApplyComponent")
+val OamApplyComponent: Action<OamApplyComponentParams, OamApplyComponentReturns, OamApplyComponentReturnsRef> = Action("vela/oam", "oam.#ApplyComponent", ::OamApplyComponentReturnsRef)
 
 /** OamRenderComponentParams is what OamRenderComponent takes. */
 class OamRenderComponentParams(
@@ -1405,7 +1405,7 @@ class OamRenderComponentReturnsRef(val ref: Ref<OamRenderComponentReturns>) {
 }
 
 /** The action oam.#RenderComponent of vela/oam. */
-val OamRenderComponent: Action<OamRenderComponentParams, OamRenderComponentReturns> = Action("vela/oam", "oam.#RenderComponent")
+val OamRenderComponent: Action<OamRenderComponentParams, OamRenderComponentReturns, OamRenderComponentReturnsRef> = Action("vela/oam", "oam.#RenderComponent", ::OamRenderComponentReturnsRef)
 
 /** OamLoadComponetsParams is what OamLoadComponets takes. */
 class OamLoadComponetsParams(
@@ -1434,7 +1434,7 @@ class OamLoadComponetsReturnsRef(val ref: Ref<OamLoadComponetsReturns>) {
 }
 
 /** The action oam.#LoadComponets of vela/oam. */
-val OamLoadComponets: Action<OamLoadComponetsParams, OamLoadComponetsReturns> = Action("vela/oam", "oam.#LoadComponets")
+val OamLoadComponets: Action<OamLoadComponetsParams, OamLoadComponetsReturns, OamLoadComponetsReturnsRef> = Action("vela/oam", "oam.#LoadComponets", ::OamLoadComponetsReturnsRef)
 
 /** OamLoadPoliciesParams is what OamLoadPolicies takes. */
 class OamLoadPoliciesParams(
@@ -1463,7 +1463,7 @@ class OamLoadPoliciesReturnsRef(val ref: Ref<OamLoadPoliciesReturns>) {
 }
 
 /** The action oam.#LoadPolicies of vela/oam. */
-val OamLoadPolicies: Action<OamLoadPoliciesParams, OamLoadPoliciesReturns> = Action("vela/oam", "oam.#LoadPolicies")
+val OamLoadPolicies: Action<OamLoadPoliciesParams, OamLoadPoliciesReturns, OamLoadPoliciesReturnsRef> = Action("vela/oam", "oam.#LoadPolicies", ::OamLoadPoliciesReturnsRef)
 
 /** OamLoadComponetsInOrderParams is what OamLoadComponetsInOrder takes. */
 class OamLoadComponetsInOrderParams(
@@ -1492,7 +1492,7 @@ class OamLoadComponetsInOrderReturnsRef(val ref: Ref<OamLoadComponetsInOrderRetu
 }
 
 /** The action oam.#LoadComponetsInOrder of vela/oam. */
-val OamLoadComponetsInOrder: Action<OamLoadComponetsInOrderParams, OamLoadComponetsInOrderReturns> = Action("vela/oam", "oam.#LoadComponetsInOrder")
+val OamLoadComponetsInOrder: Action<OamLoadComponetsInOrderParams, OamLoadComponetsInOrderReturns, OamLoadComponetsInOrderReturnsRef> = Action("vela/oam", "oam.#LoadComponetsInOrder", ::OamLoadComponetsInOrderReturnsRef)
 
 /** OpListClustersParams is what OpListClusters takes. */
 class OpListClustersParams : Val<OpListClustersParams>, Published {
@@ -1511,7 +1511,7 @@ class OpListClustersReturns : Val<OpListClustersReturns>, Published {
 class OpListClustersReturnsRef(val ref: Ref<OpListClustersReturns>)
 
 /** The action op.#ListClusters of vela/op. */
-val OpListClusters: Action<OpListClustersParams, OpListClustersReturns> = Action("vela/op", "op.#ListClusters")
+val OpListClusters: Action<OpListClustersParams, OpListClustersReturns, OpListClustersReturnsRef> = Action("vela/op", "op.#ListClusters", ::OpListClustersReturnsRef)
 
 /** OpGetPlacementsFromTopologyPoliciesParams is what OpGetPlacementsFromTopologyPolicies takes. */
 class OpGetPlacementsFromTopologyPoliciesParams : Val<OpGetPlacementsFromTopologyPoliciesParams>, Published {
@@ -1530,7 +1530,7 @@ class OpGetPlacementsFromTopologyPoliciesReturns : Val<OpGetPlacementsFromTopolo
 class OpGetPlacementsFromTopologyPoliciesReturnsRef(val ref: Ref<OpGetPlacementsFromTopologyPoliciesReturns>)
 
 /** The action op.#GetPlacementsFromTopologyPolicies of vela/op. */
-val OpGetPlacementsFromTopologyPolicies: Action<OpGetPlacementsFromTopologyPoliciesParams, OpGetPlacementsFromTopologyPoliciesReturns> = Action("vela/op", "op.#GetPlacementsFromTopologyPolicies")
+val OpGetPlacementsFromTopologyPolicies: Action<OpGetPlacementsFromTopologyPoliciesParams, OpGetPlacementsFromTopologyPoliciesReturns, OpGetPlacementsFromTopologyPoliciesReturnsRef> = Action("vela/op", "op.#GetPlacementsFromTopologyPolicies", ::OpGetPlacementsFromTopologyPoliciesReturnsRef)
 
 /** OpDeployParams is what OpDeploy takes. */
 class OpDeployParams : Val<OpDeployParams>, Published {
@@ -1549,7 +1549,7 @@ class OpDeployReturns : Val<OpDeployReturns>, Published {
 class OpDeployReturnsRef(val ref: Ref<OpDeployReturns>)
 
 /** The action op.#Deploy of vela/op. */
-val OpDeploy: Action<OpDeployParams, OpDeployReturns> = Action("vela/op", "op.#Deploy")
+val OpDeploy: Action<OpDeployParams, OpDeployReturns, OpDeployReturnsRef> = Action("vela/op", "op.#Deploy", ::OpDeployReturnsRef)
 
 /** OpMakePlacementDecisionsParams is what OpMakePlacementDecisions takes. */
 class OpMakePlacementDecisionsParams : Val<OpMakePlacementDecisionsParams>, Published {
@@ -1568,7 +1568,7 @@ class OpMakePlacementDecisionsReturns : Val<OpMakePlacementDecisionsReturns>, Pu
 class OpMakePlacementDecisionsReturnsRef(val ref: Ref<OpMakePlacementDecisionsReturns>)
 
 /** The action op.#MakePlacementDecisions of vela/op. */
-val OpMakePlacementDecisions: Action<OpMakePlacementDecisionsParams, OpMakePlacementDecisionsReturns> = Action("vela/op", "op.#MakePlacementDecisions")
+val OpMakePlacementDecisions: Action<OpMakePlacementDecisionsParams, OpMakePlacementDecisionsReturns, OpMakePlacementDecisionsReturnsRef> = Action("vela/op", "op.#MakePlacementDecisions", ::OpMakePlacementDecisionsReturnsRef)
 
 /** OpPatchApplicationParams is what OpPatchApplication takes. */
 class OpPatchApplicationParams : Val<OpPatchApplicationParams>, Published {
@@ -1587,7 +1587,7 @@ class OpPatchApplicationReturns : Val<OpPatchApplicationReturns>, Published {
 class OpPatchApplicationReturnsRef(val ref: Ref<OpPatchApplicationReturns>)
 
 /** The action op.#PatchApplication of vela/op. */
-val OpPatchApplication: Action<OpPatchApplicationParams, OpPatchApplicationReturns> = Action("vela/op", "op.#PatchApplication")
+val OpPatchApplication: Action<OpPatchApplicationParams, OpPatchApplicationReturns, OpPatchApplicationReturnsRef> = Action("vela/op", "op.#PatchApplication", ::OpPatchApplicationReturnsRef)
 
 /** OpApplyComponentParams is what OpApplyComponent takes. */
 class OpApplyComponentParams : Val<OpApplyComponentParams>, Published {
@@ -1606,7 +1606,7 @@ class OpApplyComponentReturns : Val<OpApplyComponentReturns>, Published {
 class OpApplyComponentReturnsRef(val ref: Ref<OpApplyComponentReturns>)
 
 /** The action op.#ApplyComponent of vela/op. */
-val OpApplyComponent: Action<OpApplyComponentParams, OpApplyComponentReturns> = Action("vela/op", "op.#ApplyComponent")
+val OpApplyComponent: Action<OpApplyComponentParams, OpApplyComponentReturns, OpApplyComponentReturnsRef> = Action("vela/op", "op.#ApplyComponent", ::OpApplyComponentReturnsRef)
 
 /** OpRenderComponentParams is what OpRenderComponent takes. */
 class OpRenderComponentParams : Val<OpRenderComponentParams>, Published {
@@ -1625,7 +1625,7 @@ class OpRenderComponentReturns : Val<OpRenderComponentReturns>, Published {
 class OpRenderComponentReturnsRef(val ref: Ref<OpRenderComponentReturns>)
 
 /** The action op.#RenderComponent of vela/op. */
-val OpRenderComponent: Action<OpRenderComponentParams, OpRenderComponentReturns> = Action("vela/op", "op.#RenderComponent")
+val OpRenderComponent: Action<OpRenderComponentParams, OpRenderComponentReturns, OpRenderComponentReturnsRef> = Action("vela/op", "op.#RenderComponent", ::OpRenderComponentReturnsRef)
 
 /** OpLoadComponetsParams is what OpLoadComponets takes. */
 class OpLoadComponetsParams : Val<OpLoadComponetsParams>, Published {
@@ -1644,7 +1644,7 @@ class OpLoadComponetsReturns : Val<OpLoadComponetsReturns>, Published {
 class OpLoadComponetsReturnsRef(val ref: Ref<OpLoadComponetsReturns>)
 
 /** The action op.#LoadComponets of vela/op. */
-val OpLoadComponets: Action<OpLoadComponetsParams, OpLoadComponetsReturns> = Action("vela/op", "op.#LoadComponets")
+val OpLoadComponets: Action<OpLoadComponetsParams, OpLoadComponetsReturns, OpLoadComponetsReturnsRef> = Action("vela/op", "op.#LoadComponets", ::OpLoadComponetsReturnsRef)
 
 /** OpLoadPoliciesParams is what OpLoadPolicies takes. */
 class OpLoadPoliciesParams : Val<OpLoadPoliciesParams>, Published {
@@ -1663,7 +1663,7 @@ class OpLoadPoliciesReturns : Val<OpLoadPoliciesReturns>, Published {
 class OpLoadPoliciesReturnsRef(val ref: Ref<OpLoadPoliciesReturns>)
 
 /** The action op.#LoadPolicies of vela/op. */
-val OpLoadPolicies: Action<OpLoadPoliciesParams, OpLoadPoliciesReturns> = Action("vela/op", "op.#LoadPolicies")
+val OpLoadPolicies: Action<OpLoadPoliciesParams, OpLoadPoliciesReturns, OpLoadPoliciesReturnsRef> = Action("vela/op", "op.#LoadPolicies", ::OpLoadPoliciesReturnsRef)
 
 /** OpLoadComponetsInOrderParams is what OpLoadComponetsInOrder takes. */
 class OpLoadComponetsInOrderParams : Val<OpLoadComponetsInOrderParams>, Published {
@@ -1682,7 +1682,7 @@ class OpLoadComponetsInOrderReturns : Val<OpLoadComponetsInOrderReturns>, Publis
 class OpLoadComponetsInOrderReturnsRef(val ref: Ref<OpLoadComponetsInOrderReturns>)
 
 /** The action op.#LoadComponetsInOrder of vela/op. */
-val OpLoadComponetsInOrder: Action<OpLoadComponetsInOrderParams, OpLoadComponetsInOrderReturns> = Action("vela/op", "op.#LoadComponetsInOrder")
+val OpLoadComponetsInOrder: Action<OpLoadComponetsInOrderParams, OpLoadComponetsInOrderReturns, OpLoadComponetsInOrderReturnsRef> = Action("vela/op", "op.#LoadComponetsInOrder", ::OpLoadComponetsInOrderReturnsRef)
 
 /** OpLoadTerraformComponentsParams is what OpLoadTerraformComponents takes. */
 class OpLoadTerraformComponentsParams : Val<OpLoadTerraformComponentsParams>, Published {
@@ -1701,7 +1701,7 @@ class OpLoadTerraformComponentsReturns : Val<OpLoadTerraformComponentsReturns>, 
 class OpLoadTerraformComponentsReturnsRef(val ref: Ref<OpLoadTerraformComponentsReturns>)
 
 /** The action op.#LoadTerraformComponents of vela/op. */
-val OpLoadTerraformComponents: Action<OpLoadTerraformComponentsParams, OpLoadTerraformComponentsReturns> = Action("vela/op", "op.#LoadTerraformComponents")
+val OpLoadTerraformComponents: Action<OpLoadTerraformComponentsParams, OpLoadTerraformComponentsReturns, OpLoadTerraformComponentsReturnsRef> = Action("vela/op", "op.#LoadTerraformComponents", ::OpLoadTerraformComponentsReturnsRef)
 
 /** OpGetConnectionStatusParams is what OpGetConnectionStatus takes. */
 class OpGetConnectionStatusParams : Val<OpGetConnectionStatusParams>, Published {
@@ -1720,7 +1720,7 @@ class OpGetConnectionStatusReturns : Val<OpGetConnectionStatusReturns>, Publishe
 class OpGetConnectionStatusReturnsRef(val ref: Ref<OpGetConnectionStatusReturns>)
 
 /** The action op.#GetConnectionStatus of vela/op. */
-val OpGetConnectionStatus: Action<OpGetConnectionStatusParams, OpGetConnectionStatusReturns> = Action("vela/op", "op.#GetConnectionStatus")
+val OpGetConnectionStatus: Action<OpGetConnectionStatusParams, OpGetConnectionStatusReturns, OpGetConnectionStatusReturnsRef> = Action("vela/op", "op.#GetConnectionStatus", ::OpGetConnectionStatusReturnsRef)
 
 /** OpCreateConfigParams is what OpCreateConfig takes. */
 class OpCreateConfigParams : Val<OpCreateConfigParams>, Published {
@@ -1739,7 +1739,7 @@ class OpCreateConfigReturns : Val<OpCreateConfigReturns>, Published {
 class OpCreateConfigReturnsRef(val ref: Ref<OpCreateConfigReturns>)
 
 /** The action op.#CreateConfig of vela/op. */
-val OpCreateConfig: Action<OpCreateConfigParams, OpCreateConfigReturns> = Action("vela/op", "op.#CreateConfig")
+val OpCreateConfig: Action<OpCreateConfigParams, OpCreateConfigReturns, OpCreateConfigReturnsRef> = Action("vela/op", "op.#CreateConfig", ::OpCreateConfigReturnsRef)
 
 /** OpDeleteConfigParams is what OpDeleteConfig takes. */
 class OpDeleteConfigParams : Val<OpDeleteConfigParams>, Published {
@@ -1758,7 +1758,7 @@ class OpDeleteConfigReturns : Val<OpDeleteConfigReturns>, Published {
 class OpDeleteConfigReturnsRef(val ref: Ref<OpDeleteConfigReturns>)
 
 /** The action op.#DeleteConfig of vela/op. */
-val OpDeleteConfig: Action<OpDeleteConfigParams, OpDeleteConfigReturns> = Action("vela/op", "op.#DeleteConfig")
+val OpDeleteConfig: Action<OpDeleteConfigParams, OpDeleteConfigReturns, OpDeleteConfigReturnsRef> = Action("vela/op", "op.#DeleteConfig", ::OpDeleteConfigReturnsRef)
 
 /** OpReadConfigParams is what OpReadConfig takes. */
 class OpReadConfigParams : Val<OpReadConfigParams>, Published {
@@ -1777,7 +1777,7 @@ class OpReadConfigReturns : Val<OpReadConfigReturns>, Published {
 class OpReadConfigReturnsRef(val ref: Ref<OpReadConfigReturns>)
 
 /** The action op.#ReadConfig of vela/op. */
-val OpReadConfig: Action<OpReadConfigParams, OpReadConfigReturns> = Action("vela/op", "op.#ReadConfig")
+val OpReadConfig: Action<OpReadConfigParams, OpReadConfigReturns, OpReadConfigReturnsRef> = Action("vela/op", "op.#ReadConfig", ::OpReadConfigReturnsRef)
 
 /** OpListConfigParams is what OpListConfig takes. */
 class OpListConfigParams : Val<OpListConfigParams>, Published {
@@ -1796,7 +1796,7 @@ class OpListConfigReturns : Val<OpListConfigReturns>, Published {
 class OpListConfigReturnsRef(val ref: Ref<OpListConfigReturns>)
 
 /** The action op.#ListConfig of vela/op. */
-val OpListConfig: Action<OpListConfigParams, OpListConfigReturns> = Action("vela/op", "op.#ListConfig")
+val OpListConfig: Action<OpListConfigParams, OpListConfigReturns, OpListConfigReturnsRef> = Action("vela/op", "op.#ListConfig", ::OpListConfigReturnsRef)
 
 /** OpSendEmailParams is what OpSendEmail takes. */
 class OpSendEmailParams : Val<OpSendEmailParams>, Published {
@@ -1815,7 +1815,7 @@ class OpSendEmailReturns : Val<OpSendEmailReturns>, Published {
 class OpSendEmailReturnsRef(val ref: Ref<OpSendEmailReturns>)
 
 /** The action op.#SendEmail of vela/op. */
-val OpSendEmail: Action<OpSendEmailParams, OpSendEmailReturns> = Action("vela/op", "op.#SendEmail")
+val OpSendEmail: Action<OpSendEmailParams, OpSendEmailReturns, OpSendEmailReturnsRef> = Action("vela/op", "op.#SendEmail", ::OpSendEmailReturnsRef)
 
 /** OpHTTPDoParams is what OpHTTPDo takes. */
 class OpHTTPDoParams : Val<OpHTTPDoParams>, Published {
@@ -1834,7 +1834,7 @@ class OpHTTPDoReturns : Val<OpHTTPDoReturns>, Published {
 class OpHTTPDoReturnsRef(val ref: Ref<OpHTTPDoReturns>)
 
 /** The action op.#HTTPDo of vela/op. */
-val OpHTTPDo: Action<OpHTTPDoParams, OpHTTPDoReturns> = Action("vela/op", "op.#HTTPDo")
+val OpHTTPDo: Action<OpHTTPDoParams, OpHTTPDoReturns, OpHTTPDoReturnsRef> = Action("vela/op", "op.#HTTPDo", ::OpHTTPDoReturnsRef)
 
 /** OpApplyParams is what OpApply takes. */
 class OpApplyParams : Val<OpApplyParams>, Published {
@@ -1853,7 +1853,7 @@ class OpApplyReturns : Val<OpApplyReturns>, Published {
 class OpApplyReturnsRef(val ref: Ref<OpApplyReturns>)
 
 /** The action op.#Apply of vela/op. */
-val OpApply: Action<OpApplyParams, OpApplyReturns> = Action("vela/op", "op.#Apply")
+val OpApply: Action<OpApplyParams, OpApplyReturns, OpApplyReturnsRef> = Action("vela/op", "op.#Apply", ::OpApplyReturnsRef)
 
 /** OpPatchParams is what OpPatch takes. */
 class OpPatchParams : Val<OpPatchParams>, Published {
@@ -1872,7 +1872,7 @@ class OpPatchReturns : Val<OpPatchReturns>, Published {
 class OpPatchReturnsRef(val ref: Ref<OpPatchReturns>)
 
 /** The action op.#Patch of vela/op. */
-val OpPatch: Action<OpPatchParams, OpPatchReturns> = Action("vela/op", "op.#Patch")
+val OpPatch: Action<OpPatchParams, OpPatchReturns, OpPatchReturnsRef> = Action("vela/op", "op.#Patch", ::OpPatchReturnsRef)
 
 /** OpApplyInParallelParams is what OpApplyInParallel takes. */
 class OpApplyInParallelParams : Val<OpApplyInParallelParams>, Published {
@@ -1891,7 +1891,7 @@ class OpApplyInParallelReturns : Val<OpApplyInParallelReturns>, Published {
 class OpApplyInParallelReturnsRef(val ref: Ref<OpApplyInParallelReturns>)
 
 /** The action op.#ApplyInParallel of vela/op. */
-val OpApplyInParallel: Action<OpApplyInParallelParams, OpApplyInParallelReturns> = Action("vela/op", "op.#ApplyInParallel")
+val OpApplyInParallel: Action<OpApplyInParallelParams, OpApplyInParallelReturns, OpApplyInParallelReturnsRef> = Action("vela/op", "op.#ApplyInParallel", ::OpApplyInParallelReturnsRef)
 
 /** OpReadParams is what OpRead takes. */
 class OpReadParams : Val<OpReadParams>, Published {
@@ -1910,7 +1910,7 @@ class OpReadReturns : Val<OpReadReturns>, Published {
 class OpReadReturnsRef(val ref: Ref<OpReadReturns>)
 
 /** The action op.#Read of vela/op. */
-val OpRead: Action<OpReadParams, OpReadReturns> = Action("vela/op", "op.#Read")
+val OpRead: Action<OpReadParams, OpReadReturns, OpReadReturnsRef> = Action("vela/op", "op.#Read", ::OpReadReturnsRef)
 
 /** OpListParams is what OpList takes. */
 class OpListParams : Val<OpListParams>, Published {
@@ -1929,7 +1929,7 @@ class OpListReturns : Val<OpListReturns>, Published {
 class OpListReturnsRef(val ref: Ref<OpListReturns>)
 
 /** The action op.#List of vela/op. */
-val OpList: Action<OpListParams, OpListReturns> = Action("vela/op", "op.#List")
+val OpList: Action<OpListParams, OpListReturns, OpListReturnsRef> = Action("vela/op", "op.#List", ::OpListReturnsRef)
 
 /** OpDeleteParams is what OpDelete takes. */
 class OpDeleteParams : Val<OpDeleteParams>, Published {
@@ -1948,7 +1948,7 @@ class OpDeleteReturns : Val<OpDeleteReturns>, Published {
 class OpDeleteReturnsRef(val ref: Ref<OpDeleteReturns>)
 
 /** The action op.#Delete of vela/op. */
-val OpDelete: Action<OpDeleteParams, OpDeleteReturns> = Action("vela/op", "op.#Delete")
+val OpDelete: Action<OpDeleteParams, OpDeleteReturns, OpDeleteReturnsRef> = Action("vela/op", "op.#Delete", ::OpDeleteReturnsRef)
 
 /** OpPromCheckParams is what OpPromCheck takes. */
 class OpPromCheckParams : Val<OpPromCheckParams>, Published {
@@ -1967,7 +1967,7 @@ class OpPromCheckReturns : Val<OpPromCheckReturns>, Published {
 class OpPromCheckReturnsRef(val ref: Ref<OpPromCheckReturns>)
 
 /** The action op.#PromCheck of vela/op. */
-val OpPromCheck: Action<OpPromCheckParams, OpPromCheckReturns> = Action("vela/op", "op.#PromCheck")
+val OpPromCheck: Action<OpPromCheckParams, OpPromCheckReturns, OpPromCheckReturnsRef> = Action("vela/op", "op.#PromCheck", ::OpPromCheckReturnsRef)
 
 /** OpDateToTimestampParams is what OpDateToTimestamp takes. */
 class OpDateToTimestampParams : Val<OpDateToTimestampParams>, Published {
@@ -1986,7 +1986,7 @@ class OpDateToTimestampReturns : Val<OpDateToTimestampReturns>, Published {
 class OpDateToTimestampReturnsRef(val ref: Ref<OpDateToTimestampReturns>)
 
 /** The action op.#DateToTimestamp of vela/op. */
-val OpDateToTimestamp: Action<OpDateToTimestampParams, OpDateToTimestampReturns> = Action("vela/op", "op.#DateToTimestamp")
+val OpDateToTimestamp: Action<OpDateToTimestampParams, OpDateToTimestampReturns, OpDateToTimestampReturnsRef> = Action("vela/op", "op.#DateToTimestamp", ::OpDateToTimestampReturnsRef)
 
 /** OpTimestampToDateParams is what OpTimestampToDate takes. */
 class OpTimestampToDateParams : Val<OpTimestampToDateParams>, Published {
@@ -2005,7 +2005,7 @@ class OpTimestampToDateReturns : Val<OpTimestampToDateReturns>, Published {
 class OpTimestampToDateReturnsRef(val ref: Ref<OpTimestampToDateReturns>)
 
 /** The action op.#TimestampToDate of vela/op. */
-val OpTimestampToDate: Action<OpTimestampToDateParams, OpTimestampToDateReturns> = Action("vela/op", "op.#TimestampToDate")
+val OpTimestampToDate: Action<OpTimestampToDateParams, OpTimestampToDateReturns, OpTimestampToDateReturnsRef> = Action("vela/op", "op.#TimestampToDate", ::OpTimestampToDateReturnsRef)
 
 /** OpPatchK8sObjectParams is what OpPatchK8sObject takes. */
 class OpPatchK8sObjectParams : Val<OpPatchK8sObjectParams>, Published {
@@ -2024,7 +2024,7 @@ class OpPatchK8sObjectReturns : Val<OpPatchK8sObjectReturns>, Published {
 class OpPatchK8sObjectReturnsRef(val ref: Ref<OpPatchK8sObjectReturns>)
 
 /** The action op.#PatchK8sObject of vela/op. */
-val OpPatchK8sObject: Action<OpPatchK8sObjectParams, OpPatchK8sObjectReturns> = Action("vela/op", "op.#PatchK8sObject")
+val OpPatchK8sObject: Action<OpPatchK8sObjectParams, OpPatchK8sObjectReturns, OpPatchK8sObjectReturnsRef> = Action("vela/op", "op.#PatchK8sObject", ::OpPatchK8sObjectReturnsRef)
 
 /** OpConvertStringParams is what OpConvertString takes. */
 class OpConvertStringParams : Val<OpConvertStringParams>, Published {
@@ -2043,7 +2043,7 @@ class OpConvertStringReturns : Val<OpConvertStringReturns>, Published {
 class OpConvertStringReturnsRef(val ref: Ref<OpConvertStringReturns>)
 
 /** The action op.#ConvertString of vela/op. */
-val OpConvertString: Action<OpConvertStringParams, OpConvertStringReturns> = Action("vela/op", "op.#ConvertString")
+val OpConvertString: Action<OpConvertStringParams, OpConvertStringReturns, OpConvertStringReturnsRef> = Action("vela/op", "op.#ConvertString", ::OpConvertStringReturnsRef)
 
 /** OpLogParams is what OpLog takes. */
 class OpLogParams : Val<OpLogParams>, Published {
@@ -2062,7 +2062,7 @@ class OpLogReturns : Val<OpLogReturns>, Published {
 class OpLogReturnsRef(val ref: Ref<OpLogReturns>)
 
 /** The action op.#Log of vela/op. */
-val OpLog: Action<OpLogParams, OpLogReturns> = Action("vela/op", "op.#Log")
+val OpLog: Action<OpLogParams, OpLogReturns, OpLogReturnsRef> = Action("vela/op", "op.#Log", ::OpLogReturnsRef)
 
 /** OpDoVarParams is what OpDoVar takes. */
 class OpDoVarParams : Val<OpDoVarParams>, Published {
@@ -2081,7 +2081,7 @@ class OpDoVarReturns : Val<OpDoVarReturns>, Published {
 class OpDoVarReturnsRef(val ref: Ref<OpDoVarReturns>)
 
 /** The action op.#DoVar of vela/op. */
-val OpDoVar: Action<OpDoVarParams, OpDoVarReturns> = Action("vela/op", "op.#DoVar")
+val OpDoVar: Action<OpDoVarParams, OpDoVarReturns, OpDoVarReturnsRef> = Action("vela/op", "op.#DoVar", ::OpDoVarReturnsRef)
 
 /** OpConditionalWaitParams is what OpConditionalWait takes. */
 class OpConditionalWaitParams : Val<OpConditionalWaitParams>, Published {
@@ -2100,7 +2100,7 @@ class OpConditionalWaitReturns : Val<OpConditionalWaitReturns>, Published {
 class OpConditionalWaitReturnsRef(val ref: Ref<OpConditionalWaitReturns>)
 
 /** The action op.#ConditionalWait of vela/op. */
-val OpConditionalWait: Action<OpConditionalWaitParams, OpConditionalWaitReturns> = Action("vela/op", "op.#ConditionalWait")
+val OpConditionalWait: Action<OpConditionalWaitParams, OpConditionalWaitReturns, OpConditionalWaitReturnsRef> = Action("vela/op", "op.#ConditionalWait", ::OpConditionalWaitReturnsRef)
 
 /** OpSuspendParams is what OpSuspend takes. */
 class OpSuspendParams : Val<OpSuspendParams>, Published {
@@ -2119,7 +2119,7 @@ class OpSuspendReturns : Val<OpSuspendReturns>, Published {
 class OpSuspendReturnsRef(val ref: Ref<OpSuspendReturns>)
 
 /** The action op.#Suspend of vela/op. */
-val OpSuspend: Action<OpSuspendParams, OpSuspendReturns> = Action("vela/op", "op.#Suspend")
+val OpSuspend: Action<OpSuspendParams, OpSuspendReturns, OpSuspendReturnsRef> = Action("vela/op", "op.#Suspend", ::OpSuspendReturnsRef)
 
 /** OpBreakParams is what OpBreak takes. */
 class OpBreakParams : Val<OpBreakParams>, Published {
@@ -2138,7 +2138,7 @@ class OpBreakReturns : Val<OpBreakReturns>, Published {
 class OpBreakReturnsRef(val ref: Ref<OpBreakReturns>)
 
 /** The action op.#Break of vela/op. */
-val OpBreak: Action<OpBreakParams, OpBreakReturns> = Action("vela/op", "op.#Break")
+val OpBreak: Action<OpBreakParams, OpBreakReturns, OpBreakReturnsRef> = Action("vela/op", "op.#Break", ::OpBreakReturnsRef)
 
 /** OpFailParams is what OpFail takes. */
 class OpFailParams : Val<OpFailParams>, Published {
@@ -2157,7 +2157,7 @@ class OpFailReturns : Val<OpFailReturns>, Published {
 class OpFailReturnsRef(val ref: Ref<OpFailReturns>)
 
 /** The action op.#Fail of vela/op. */
-val OpFail: Action<OpFailParams, OpFailReturns> = Action("vela/op", "op.#Fail")
+val OpFail: Action<OpFailParams, OpFailReturns, OpFailReturnsRef> = Action("vela/op", "op.#Fail", ::OpFailReturnsRef)
 
 /** OpMessageParams is what OpMessage takes. */
 class OpMessageParams : Val<OpMessageParams>, Published {
@@ -2176,7 +2176,7 @@ class OpMessageReturns : Val<OpMessageReturns>, Published {
 class OpMessageReturnsRef(val ref: Ref<OpMessageReturns>)
 
 /** The action op.#Message of vela/op. */
-val OpMessage: Action<OpMessageParams, OpMessageReturns> = Action("vela/op", "op.#Message")
+val OpMessage: Action<OpMessageParams, OpMessageReturns, OpMessageReturnsRef> = Action("vela/op", "op.#Message", ::OpMessageReturnsRef)
 
 /** QlListResourcesInAppParams is what QlListResourcesInApp takes. */
 class QlListResourcesInAppParams : Val<QlListResourcesInAppParams>, Published {
@@ -2195,7 +2195,7 @@ class QlListResourcesInAppReturns : Val<QlListResourcesInAppReturns>, Published 
 class QlListResourcesInAppReturnsRef(val ref: Ref<QlListResourcesInAppReturns>)
 
 /** The action ql.#ListResourcesInApp of vela/ql. */
-val QlListResourcesInApp: Action<QlListResourcesInAppParams, QlListResourcesInAppReturns> = Action("vela/ql", "ql.#ListResourcesInApp")
+val QlListResourcesInApp: Action<QlListResourcesInAppParams, QlListResourcesInAppReturns, QlListResourcesInAppReturnsRef> = Action("vela/ql", "ql.#ListResourcesInApp", ::QlListResourcesInAppReturnsRef)
 
 /** QlListAppliedResourcesParams is what QlListAppliedResources takes. */
 class QlListAppliedResourcesParams : Val<QlListAppliedResourcesParams>, Published {
@@ -2214,7 +2214,7 @@ class QlListAppliedResourcesReturns : Val<QlListAppliedResourcesReturns>, Publis
 class QlListAppliedResourcesReturnsRef(val ref: Ref<QlListAppliedResourcesReturns>)
 
 /** The action ql.#ListAppliedResources of vela/ql. */
-val QlListAppliedResources: Action<QlListAppliedResourcesParams, QlListAppliedResourcesReturns> = Action("vela/ql", "ql.#ListAppliedResources")
+val QlListAppliedResources: Action<QlListAppliedResourcesParams, QlListAppliedResourcesReturns, QlListAppliedResourcesReturnsRef> = Action("vela/ql", "ql.#ListAppliedResources", ::QlListAppliedResourcesReturnsRef)
 
 /** QlCollectPodsParams is what QlCollectPods takes. */
 class QlCollectPodsParams : Val<QlCollectPodsParams>, Published {
@@ -2233,7 +2233,7 @@ class QlCollectPodsReturns : Val<QlCollectPodsReturns>, Published {
 class QlCollectPodsReturnsRef(val ref: Ref<QlCollectPodsReturns>)
 
 /** The action ql.#CollectPods of vela/ql. */
-val QlCollectPods: Action<QlCollectPodsParams, QlCollectPodsReturns> = Action("vela/ql", "ql.#CollectPods")
+val QlCollectPods: Action<QlCollectPodsParams, QlCollectPodsReturns, QlCollectPodsReturnsRef> = Action("vela/ql", "ql.#CollectPods", ::QlCollectPodsReturnsRef)
 
 /** QlCollectServicesParams is what QlCollectServices takes. */
 class QlCollectServicesParams : Val<QlCollectServicesParams>, Published {
@@ -2252,7 +2252,7 @@ class QlCollectServicesReturns : Val<QlCollectServicesReturns>, Published {
 class QlCollectServicesReturnsRef(val ref: Ref<QlCollectServicesReturns>)
 
 /** The action ql.#CollectServices of vela/ql. */
-val QlCollectServices: Action<QlCollectServicesParams, QlCollectServicesReturns> = Action("vela/ql", "ql.#CollectServices")
+val QlCollectServices: Action<QlCollectServicesParams, QlCollectServicesReturns, QlCollectServicesReturnsRef> = Action("vela/ql", "ql.#CollectServices", ::QlCollectServicesReturnsRef)
 
 /** QlSearchEventsParams is what QlSearchEvents takes. */
 class QlSearchEventsParams : Val<QlSearchEventsParams>, Published {
@@ -2271,7 +2271,7 @@ class QlSearchEventsReturns : Val<QlSearchEventsReturns>, Published {
 class QlSearchEventsReturnsRef(val ref: Ref<QlSearchEventsReturns>)
 
 /** The action ql.#SearchEvents of vela/ql. */
-val QlSearchEvents: Action<QlSearchEventsParams, QlSearchEventsReturns> = Action("vela/ql", "ql.#SearchEvents")
+val QlSearchEvents: Action<QlSearchEventsParams, QlSearchEventsReturns, QlSearchEventsReturnsRef> = Action("vela/ql", "ql.#SearchEvents", ::QlSearchEventsReturnsRef)
 
 /** QlCollectLogsInPodParams is what QlCollectLogsInPod takes. */
 class QlCollectLogsInPodParams : Val<QlCollectLogsInPodParams>, Published {
@@ -2290,7 +2290,7 @@ class QlCollectLogsInPodReturns : Val<QlCollectLogsInPodReturns>, Published {
 class QlCollectLogsInPodReturnsRef(val ref: Ref<QlCollectLogsInPodReturns>)
 
 /** The action ql.#CollectLogsInPod of vela/ql. */
-val QlCollectLogsInPod: Action<QlCollectLogsInPodParams, QlCollectLogsInPodReturns> = Action("vela/ql", "ql.#CollectLogsInPod")
+val QlCollectLogsInPod: Action<QlCollectLogsInPodParams, QlCollectLogsInPodReturns, QlCollectLogsInPodReturnsRef> = Action("vela/ql", "ql.#CollectLogsInPod", ::QlCollectLogsInPodReturnsRef)
 
 /** QlCollectServiceEndpointsParams is what QlCollectServiceEndpoints takes. */
 class QlCollectServiceEndpointsParams : Val<QlCollectServiceEndpointsParams>, Published {
@@ -2309,7 +2309,7 @@ class QlCollectServiceEndpointsReturns : Val<QlCollectServiceEndpointsReturns>, 
 class QlCollectServiceEndpointsReturnsRef(val ref: Ref<QlCollectServiceEndpointsReturns>)
 
 /** The action ql.#CollectServiceEndpoints of vela/ql. */
-val QlCollectServiceEndpoints: Action<QlCollectServiceEndpointsParams, QlCollectServiceEndpointsReturns> = Action("vela/ql", "ql.#CollectServiceEndpoints")
+val QlCollectServiceEndpoints: Action<QlCollectServiceEndpointsParams, QlCollectServiceEndpointsReturns, QlCollectServiceEndpointsReturnsRef> = Action("vela/ql", "ql.#CollectServiceEndpoints", ::QlCollectServiceEndpointsReturnsRef)
 
 /** QlGetApplicationTreeParams is what QlGetApplicationTree takes. */
 class QlGetApplicationTreeParams : Val<QlGetApplicationTreeParams>, Published {
@@ -2328,7 +2328,7 @@ class QlGetApplicationTreeReturns : Val<QlGetApplicationTreeReturns>, Published 
 class QlGetApplicationTreeReturnsRef(val ref: Ref<QlGetApplicationTreeReturns>)
 
 /** The action ql.#GetApplicationTree of vela/ql. */
-val QlGetApplicationTree: Action<QlGetApplicationTreeParams, QlGetApplicationTreeReturns> = Action("vela/ql", "ql.#GetApplicationTree")
+val QlGetApplicationTree: Action<QlGetApplicationTreeParams, QlGetApplicationTreeReturns, QlGetApplicationTreeReturnsRef> = Action("vela/ql", "ql.#GetApplicationTree", ::QlGetApplicationTreeReturnsRef)
 
 /** QlApplyParams is what QlApply takes. */
 class QlApplyParams : Val<QlApplyParams>, Published {
@@ -2347,7 +2347,7 @@ class QlApplyReturns : Val<QlApplyReturns>, Published {
 class QlApplyReturnsRef(val ref: Ref<QlApplyReturns>)
 
 /** The action ql.#Apply of vela/ql. */
-val QlApply: Action<QlApplyParams, QlApplyReturns> = Action("vela/ql", "ql.#Apply")
+val QlApply: Action<QlApplyParams, QlApplyReturns, QlApplyReturnsRef> = Action("vela/ql", "ql.#Apply", ::QlApplyReturnsRef)
 
 /** QlPatchParams is what QlPatch takes. */
 class QlPatchParams : Val<QlPatchParams>, Published {
@@ -2366,7 +2366,7 @@ class QlPatchReturns : Val<QlPatchReturns>, Published {
 class QlPatchReturnsRef(val ref: Ref<QlPatchReturns>)
 
 /** The action ql.#Patch of vela/ql. */
-val QlPatch: Action<QlPatchParams, QlPatchReturns> = Action("vela/ql", "ql.#Patch")
+val QlPatch: Action<QlPatchParams, QlPatchReturns, QlPatchReturnsRef> = Action("vela/ql", "ql.#Patch", ::QlPatchReturnsRef)
 
 /** QlApplyInParallelParams is what QlApplyInParallel takes. */
 class QlApplyInParallelParams : Val<QlApplyInParallelParams>, Published {
@@ -2385,7 +2385,7 @@ class QlApplyInParallelReturns : Val<QlApplyInParallelReturns>, Published {
 class QlApplyInParallelReturnsRef(val ref: Ref<QlApplyInParallelReturns>)
 
 /** The action ql.#ApplyInParallel of vela/ql. */
-val QlApplyInParallel: Action<QlApplyInParallelParams, QlApplyInParallelReturns> = Action("vela/ql", "ql.#ApplyInParallel")
+val QlApplyInParallel: Action<QlApplyInParallelParams, QlApplyInParallelReturns, QlApplyInParallelReturnsRef> = Action("vela/ql", "ql.#ApplyInParallel", ::QlApplyInParallelReturnsRef)
 
 /** QlReadParams is what QlRead takes. */
 class QlReadParams : Val<QlReadParams>, Published {
@@ -2404,7 +2404,7 @@ class QlReadReturns : Val<QlReadReturns>, Published {
 class QlReadReturnsRef(val ref: Ref<QlReadReturns>)
 
 /** The action ql.#Read of vela/ql. */
-val QlRead: Action<QlReadParams, QlReadReturns> = Action("vela/ql", "ql.#Read")
+val QlRead: Action<QlReadParams, QlReadReturns, QlReadReturnsRef> = Action("vela/ql", "ql.#Read", ::QlReadReturnsRef)
 
 /** QlListParams is what QlList takes. */
 class QlListParams : Val<QlListParams>, Published {
@@ -2423,7 +2423,7 @@ class QlListReturns : Val<QlListReturns>, Published {
 class QlListReturnsRef(val ref: Ref<QlListReturns>)
 
 /** The action ql.#List of vela/ql. */
-val QlList: Action<QlListParams, QlListReturns> = Action("vela/ql", "ql.#List")
+val QlList: Action<QlListParams, QlListReturns, QlListReturnsRef> = Action("vela/ql", "ql.#List", ::QlListReturnsRef)
 
 /** QlDeleteParams is what QlDelete takes. */
 class QlDeleteParams : Val<QlDeleteParams>, Published {
@@ -2442,7 +2442,7 @@ class QlDeleteReturns : Val<QlDeleteReturns>, Published {
 class QlDeleteReturnsRef(val ref: Ref<QlDeleteReturns>)
 
 /** The action ql.#Delete of vela/ql. */
-val QlDelete: Action<QlDeleteParams, QlDeleteReturns> = Action("vela/ql", "ql.#Delete")
+val QlDelete: Action<QlDeleteParams, QlDeleteReturns, QlDeleteReturnsRef> = Action("vela/ql", "ql.#Delete", ::QlDeleteReturnsRef)
 
 /** QueryListResourcesInAppParamsAppFilter is generated. */
 class QueryListResourcesInAppParamsAppFilter(
@@ -2525,7 +2525,7 @@ class QueryListResourcesInAppReturnsRef(val ref: Ref<QueryListResourcesInAppRetu
 }
 
 /** The action query.#ListResourcesInApp of vela/query. */
-val QueryListResourcesInApp: Action<QueryListResourcesInAppParams, QueryListResourcesInAppReturns> = Action("vela/query", "query.#ListResourcesInApp")
+val QueryListResourcesInApp: Action<QueryListResourcesInAppParams, QueryListResourcesInAppReturns, QueryListResourcesInAppReturnsRef> = Action("vela/query", "query.#ListResourcesInApp", ::QueryListResourcesInAppReturnsRef)
 
 /** QueryListAppliedResourcesParamsAppFilter is generated. */
 class QueryListAppliedResourcesParamsAppFilter(
@@ -2626,7 +2626,7 @@ class QueryListAppliedResourcesReturnsRef(val ref: Ref<QueryListAppliedResources
 }
 
 /** The action query.#ListAppliedResources of vela/query. */
-val QueryListAppliedResources: Action<QueryListAppliedResourcesParams, QueryListAppliedResourcesReturns> = Action("vela/query", "query.#ListAppliedResources")
+val QueryListAppliedResources: Action<QueryListAppliedResourcesParams, QueryListAppliedResourcesReturns, QueryListAppliedResourcesReturnsRef> = Action("vela/query", "query.#ListAppliedResources", ::QueryListAppliedResourcesReturnsRef)
 
 /** QueryCollectPodsParamsAppFilter is generated. */
 class QueryCollectPodsParamsAppFilter(
@@ -2691,7 +2691,7 @@ class QueryCollectPodsReturnsRef(val ref: Ref<QueryCollectPodsReturns>) {
 }
 
 /** The action query.#CollectPods of vela/query. */
-val QueryCollectPods: Action<QueryCollectPodsParams, QueryCollectPodsReturns> = Action("vela/query", "query.#CollectPods")
+val QueryCollectPods: Action<QueryCollectPodsParams, QueryCollectPodsReturns, QueryCollectPodsReturnsRef> = Action("vela/query", "query.#CollectPods", ::QueryCollectPodsReturnsRef)
 
 /** QueryCollectServicesParamsAppFilter is generated. */
 class QueryCollectServicesParamsAppFilter(
@@ -2756,7 +2756,7 @@ class QueryCollectServicesReturnsRef(val ref: Ref<QueryCollectServicesReturns>) 
 }
 
 /** The action query.#CollectServices of vela/query. */
-val QueryCollectServices: Action<QueryCollectServicesParams, QueryCollectServicesReturns> = Action("vela/query", "query.#CollectServices")
+val QueryCollectServices: Action<QueryCollectServicesParams, QueryCollectServicesReturns, QueryCollectServicesReturnsRef> = Action("vela/query", "query.#CollectServices", ::QueryCollectServicesReturnsRef)
 
 /** QuerySearchEventsParams is what QuerySearchEvents takes. */
 class QuerySearchEventsParams(
@@ -2785,7 +2785,7 @@ class QuerySearchEventsReturnsRef(val ref: Ref<QuerySearchEventsReturns>) {
 }
 
 /** The action query.#SearchEvents of vela/query. */
-val QuerySearchEvents: Action<QuerySearchEventsParams, QuerySearchEventsReturns> = Action("vela/query", "query.#SearchEvents")
+val QuerySearchEvents: Action<QuerySearchEventsParams, QuerySearchEventsReturns, QuerySearchEventsReturnsRef> = Action("vela/query", "query.#SearchEvents", ::QuerySearchEventsReturnsRef)
 
 /** QueryCollectLogsInPodParamsOptions is generated. */
 class QueryCollectLogsInPodParamsOptions(
@@ -2872,7 +2872,7 @@ class QueryCollectLogsInPodReturnsRef(val ref: Ref<QueryCollectLogsInPodReturns>
 }
 
 /** The action query.#CollectLogsInPod of vela/query. */
-val QueryCollectLogsInPod: Action<QueryCollectLogsInPodParams, QueryCollectLogsInPodReturns> = Action("vela/query", "query.#CollectLogsInPod")
+val QueryCollectLogsInPod: Action<QueryCollectLogsInPodParams, QueryCollectLogsInPodReturns, QueryCollectLogsInPodReturnsRef> = Action("vela/query", "query.#CollectLogsInPod", ::QueryCollectLogsInPodReturnsRef)
 
 /** QueryCollectServiceEndpointsParamsAppFilter is generated. */
 class QueryCollectServiceEndpointsParamsAppFilter(
@@ -2975,7 +2975,7 @@ class QueryCollectServiceEndpointsReturnsRef(val ref: Ref<QueryCollectServiceEnd
 }
 
 /** The action query.#CollectServiceEndpoints of vela/query. */
-val QueryCollectServiceEndpoints: Action<QueryCollectServiceEndpointsParams, QueryCollectServiceEndpointsReturns> = Action("vela/query", "query.#CollectServiceEndpoints")
+val QueryCollectServiceEndpoints: Action<QueryCollectServiceEndpointsParams, QueryCollectServiceEndpointsReturns, QueryCollectServiceEndpointsReturnsRef> = Action("vela/query", "query.#CollectServiceEndpoints", ::QueryCollectServiceEndpointsReturnsRef)
 
 /** QueryGetApplicationTreeParams is what QueryGetApplicationTree takes. */
 class QueryGetApplicationTreeParams : Val<QueryGetApplicationTreeParams>, Published {
@@ -2994,7 +2994,7 @@ class QueryGetApplicationTreeReturns : Val<QueryGetApplicationTreeReturns>, Publ
 class QueryGetApplicationTreeReturnsRef(val ref: Ref<QueryGetApplicationTreeReturns>)
 
 /** The action query.#GetApplicationTree of vela/query. */
-val QueryGetApplicationTree: Action<QueryGetApplicationTreeParams, QueryGetApplicationTreeReturns> = Action("vela/query", "query.#GetApplicationTree")
+val QueryGetApplicationTree: Action<QueryGetApplicationTreeParams, QueryGetApplicationTreeReturns, QueryGetApplicationTreeReturnsRef> = Action("vela/query", "query.#GetApplicationTree", ::QueryGetApplicationTreeReturnsRef)
 
 /** QueryApplyParams is what QueryApply takes. */
 class QueryApplyParams : Val<QueryApplyParams>, Published {
@@ -3013,7 +3013,7 @@ class QueryApplyReturns : Val<QueryApplyReturns>, Published {
 class QueryApplyReturnsRef(val ref: Ref<QueryApplyReturns>)
 
 /** The action query.#Apply of vela/query. */
-val QueryApply: Action<QueryApplyParams, QueryApplyReturns> = Action("vela/query", "query.#Apply")
+val QueryApply: Action<QueryApplyParams, QueryApplyReturns, QueryApplyReturnsRef> = Action("vela/query", "query.#Apply", ::QueryApplyReturnsRef)
 
 /** QueryPatchParams is what QueryPatch takes. */
 class QueryPatchParams : Val<QueryPatchParams>, Published {
@@ -3032,7 +3032,7 @@ class QueryPatchReturns : Val<QueryPatchReturns>, Published {
 class QueryPatchReturnsRef(val ref: Ref<QueryPatchReturns>)
 
 /** The action query.#Patch of vela/query. */
-val QueryPatch: Action<QueryPatchParams, QueryPatchReturns> = Action("vela/query", "query.#Patch")
+val QueryPatch: Action<QueryPatchParams, QueryPatchReturns, QueryPatchReturnsRef> = Action("vela/query", "query.#Patch", ::QueryPatchReturnsRef)
 
 /** QueryApplyInParallelParams is what QueryApplyInParallel takes. */
 class QueryApplyInParallelParams : Val<QueryApplyInParallelParams>, Published {
@@ -3051,7 +3051,7 @@ class QueryApplyInParallelReturns : Val<QueryApplyInParallelReturns>, Published 
 class QueryApplyInParallelReturnsRef(val ref: Ref<QueryApplyInParallelReturns>)
 
 /** The action query.#ApplyInParallel of vela/query. */
-val QueryApplyInParallel: Action<QueryApplyInParallelParams, QueryApplyInParallelReturns> = Action("vela/query", "query.#ApplyInParallel")
+val QueryApplyInParallel: Action<QueryApplyInParallelParams, QueryApplyInParallelReturns, QueryApplyInParallelReturnsRef> = Action("vela/query", "query.#ApplyInParallel", ::QueryApplyInParallelReturnsRef)
 
 /** QueryReadParams is what QueryRead takes. */
 class QueryReadParams : Val<QueryReadParams>, Published {
@@ -3070,7 +3070,7 @@ class QueryReadReturns : Val<QueryReadReturns>, Published {
 class QueryReadReturnsRef(val ref: Ref<QueryReadReturns>)
 
 /** The action query.#Read of vela/query. */
-val QueryRead: Action<QueryReadParams, QueryReadReturns> = Action("vela/query", "query.#Read")
+val QueryRead: Action<QueryReadParams, QueryReadReturns, QueryReadReturnsRef> = Action("vela/query", "query.#Read", ::QueryReadReturnsRef)
 
 /** QueryListParams is what QueryList takes. */
 class QueryListParams : Val<QueryListParams>, Published {
@@ -3089,7 +3089,7 @@ class QueryListReturns : Val<QueryListReturns>, Published {
 class QueryListReturnsRef(val ref: Ref<QueryListReturns>)
 
 /** The action query.#List of vela/query. */
-val QueryList: Action<QueryListParams, QueryListReturns> = Action("vela/query", "query.#List")
+val QueryList: Action<QueryListParams, QueryListReturns, QueryListReturnsRef> = Action("vela/query", "query.#List", ::QueryListReturnsRef)
 
 /** QueryDeleteParams is what QueryDelete takes. */
 class QueryDeleteParams : Val<QueryDeleteParams>, Published {
@@ -3108,7 +3108,7 @@ class QueryDeleteReturns : Val<QueryDeleteReturns>, Published {
 class QueryDeleteReturnsRef(val ref: Ref<QueryDeleteReturns>)
 
 /** The action query.#Delete of vela/query. */
-val QueryDelete: Action<QueryDeleteParams, QueryDeleteReturns> = Action("vela/query", "query.#Delete")
+val QueryDelete: Action<QueryDeleteParams, QueryDeleteReturns, QueryDeleteReturnsRef> = Action("vela/query", "query.#Delete", ::QueryDeleteReturnsRef)
 
 /** RegistryReadFileParams is what RegistryReadFile takes. */
 class RegistryReadFileParams(
@@ -3146,7 +3146,7 @@ class RegistryReadFileReturnsRef(val ref: Ref<RegistryReadFileReturns>) {
 }
 
 /** The action registry.#ReadFile of vela/registry. */
-val RegistryReadFile: Action<RegistryReadFileParams, RegistryReadFileReturns> = Action("vela/registry", "registry.#ReadFile")
+val RegistryReadFile: Action<RegistryReadFileParams, RegistryReadFileReturns, RegistryReadFileReturnsRef> = Action("vela/registry", "registry.#ReadFile", ::RegistryReadFileReturnsRef)
 
 /** TerraformLoadTerraformComponentsParams is what TerraformLoadTerraformComponents takes. */
 class TerraformLoadTerraformComponentsParams : Val<TerraformLoadTerraformComponentsParams>, Published {
@@ -3181,7 +3181,7 @@ class TerraformLoadTerraformComponentsReturnsRef(val ref: Ref<TerraformLoadTerra
 }
 
 /** The action terraform.#LoadTerraformComponents of vela/terraform. */
-val TerraformLoadTerraformComponents: Action<TerraformLoadTerraformComponentsParams, TerraformLoadTerraformComponentsReturns> = Action("vela/terraform", "terraform.#LoadTerraformComponents")
+val TerraformLoadTerraformComponents: Action<TerraformLoadTerraformComponentsParams, TerraformLoadTerraformComponentsReturns, TerraformLoadTerraformComponentsReturnsRef> = Action("vela/terraform", "terraform.#LoadTerraformComponents", ::TerraformLoadTerraformComponentsReturnsRef)
 
 /** TerraformGetConnectionStatusParamsInputs is generated. */
 class TerraformGetConnectionStatusParamsInputs(
@@ -3232,7 +3232,7 @@ class TerraformGetConnectionStatusReturnsRef(val ref: Ref<TerraformGetConnection
 }
 
 /** The action terraform.#GetConnectionStatus of vela/terraform. */
-val TerraformGetConnectionStatus: Action<TerraformGetConnectionStatusParams, TerraformGetConnectionStatusReturns> = Action("vela/terraform", "terraform.#GetConnectionStatus")
+val TerraformGetConnectionStatus: Action<TerraformGetConnectionStatusParams, TerraformGetConnectionStatusReturns, TerraformGetConnectionStatusReturnsRef> = Action("vela/terraform", "terraform.#GetConnectionStatus", ::TerraformGetConnectionStatusReturnsRef)
 
 /** TimeDateToTimestampParams is what TimeDateToTimestamp takes. */
 class TimeDateToTimestampParams(
@@ -3261,7 +3261,7 @@ class TimeDateToTimestampReturnsRef(val ref: Ref<TimeDateToTimestampReturns>) {
 }
 
 /** The action time.#DateToTimestamp of vela/time. */
-val TimeDateToTimestamp: Action<TimeDateToTimestampParams, TimeDateToTimestampReturns> = Action("vela/time", "time.#DateToTimestamp")
+val TimeDateToTimestamp: Action<TimeDateToTimestampParams, TimeDateToTimestampReturns, TimeDateToTimestampReturnsRef> = Action("vela/time", "time.#DateToTimestamp", ::TimeDateToTimestampReturnsRef)
 
 /** TimeTimestampToDateParams is what TimeTimestampToDate takes. */
 class TimeTimestampToDateParams(
@@ -3290,7 +3290,7 @@ class TimeTimestampToDateReturnsRef(val ref: Ref<TimeTimestampToDateReturns>) {
 }
 
 /** The action time.#TimestampToDate of vela/time. */
-val TimeTimestampToDate: Action<TimeTimestampToDateParams, TimeTimestampToDateReturns> = Action("vela/time", "time.#TimestampToDate")
+val TimeTimestampToDate: Action<TimeTimestampToDateParams, TimeTimestampToDateReturns, TimeTimestampToDateReturnsRef> = Action("vela/time", "time.#TimestampToDate", ::TimeTimestampToDateReturnsRef)
 
 /** UtilPatchK8sObjectParams is what UtilPatchK8sObject takes. */
 class UtilPatchK8sObjectParams(
@@ -3319,7 +3319,7 @@ class UtilPatchK8sObjectReturnsRef(val ref: Ref<UtilPatchK8sObjectReturns>) {
 }
 
 /** The action util.#PatchK8sObject of vela/util. */
-val UtilPatchK8sObject: Action<UtilPatchK8sObjectParams, UtilPatchK8sObjectReturns> = Action("vela/util", "util.#PatchK8sObject")
+val UtilPatchK8sObject: Action<UtilPatchK8sObjectParams, UtilPatchK8sObjectReturns, UtilPatchK8sObjectReturnsRef> = Action("vela/util", "util.#PatchK8sObject", ::UtilPatchK8sObjectReturnsRef)
 
 /** UtilConvertStringParams is what UtilConvertString takes. */
 class UtilConvertStringParams(
@@ -3346,7 +3346,7 @@ class UtilConvertStringReturnsRef(val ref: Ref<UtilConvertStringReturns>) {
 }
 
 /** The action util.#ConvertString of vela/util. */
-val UtilConvertString: Action<UtilConvertStringParams, UtilConvertStringReturns> = Action("vela/util", "util.#ConvertString")
+val UtilConvertString: Action<UtilConvertStringParams, UtilConvertStringReturns, UtilConvertStringReturnsRef> = Action("vela/util", "util.#ConvertString", ::UtilConvertStringReturnsRef)
 
 /** UtilLogParams is what UtilLog takes. */
 class UtilLogParams(
@@ -3376,7 +3376,7 @@ class UtilLogReturns : Val<UtilLogReturns>, Published {
 class UtilLogReturnsRef(val ref: Ref<UtilLogReturns>)
 
 /** The action util.#Log of vela/util. */
-val UtilLog: Action<UtilLogParams, UtilLogReturns> = Action("vela/util", "util.#Log")
+val UtilLog: Action<UtilLogParams, UtilLogReturns, UtilLogReturnsRef> = Action("vela/util", "util.#Log", ::UtilLogReturnsRef)
 
 /** VelaconfigReadParams is what VelaconfigRead takes. */
 class VelaconfigReadParams(
@@ -3431,7 +3431,7 @@ class VelaconfigReadReturnsRef(val ref: Ref<VelaconfigReadReturns>) {
 }
 
 /** The action velaconfig.#Read of vela/velaconfig. */
-val VelaconfigRead: Action<VelaconfigReadParams, VelaconfigReadReturns> = Action("vela/velaconfig", "velaconfig.#Read")
+val VelaconfigRead: Action<VelaconfigReadParams, VelaconfigReadReturns, VelaconfigReadReturnsRef> = Action("vela/velaconfig", "velaconfig.#Read", ::VelaconfigReadReturnsRef)
 
 /** The definition builtin.#Steps of vela/builtin. */
 val BuiltinSteps: SchemaType = packageSchema("vela/builtin", "builtin.#Steps")

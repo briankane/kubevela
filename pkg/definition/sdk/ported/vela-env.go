@@ -28,7 +28,7 @@ func VelaEnv() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
 	labels := sdk.Hidden("labels")
-	ns := sdk.Hidden("ns")
+	ns := source.KubeGet.Hidden("ns")
 	return sdk.SourceDefinition{
 		Name:        "vela-env",
 		Imports:     []string{"vela/kube"},
@@ -53,13 +53,13 @@ func VelaEnv() ([]byte, error) {
 					}},
 				})),
 			})},
-			{labels, sdk.OneOf(sdk.Obj{}).Default(ns.Get("$returns", "metadata", "labels"))},
+			{labels, sdk.OneOf(sdk.Obj{}).Default(ns.Returns().Get("metadata", "labels"))},
 			{"output", sdk.Obj{
 				{"name", sdk.OneOf(ctx.Get("namespace")).Default(sdk.At(labels, "namespace.oam.dev/env"))},
 				{"namespace", ctx.Get("namespace")},
 				{"managed", sdk.FirstOf(sdk.OnlyIf(sdk.At(labels, "namespace.oam.dev/env").IsSet(), true), false)},
 				{"labels", labels},
-				{"annotations", sdk.OneOf(sdk.Obj{}).Default(ns.Get("$returns", "metadata", "annotations"))},
+				{"annotations", sdk.OneOf(sdk.Obj{}).Default(ns.Returns().Get("metadata", "annotations"))},
 			}},
 		},
 	}.Publish()

@@ -7,7 +7,7 @@ import io.kubevela.definitions.source.*
 private val applicationKind = def("ApplicationKind")
 private val liveStatus = local("LiveStatus")
 private val addonNamespace = hidden("addonNamespace")
-private val apps = hidden("apps")
+private val apps = KubeList.hidden("apps")
 private val found = hidden("found")
 private val items = hidden("items")
 
@@ -49,7 +49,7 @@ fun velaAddon(): String = defineSource(
 				)),
 			),
 		)),
-		items to oneOf(arr()).default(apps["\$returns", "items"]),
+		items to oneOf(arr()).default(apps.returns().ref["items"]),
 		found to gt(len(items), 0),
 		"output" to obj(
 			"installed" to found,

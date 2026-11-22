@@ -7,7 +7,7 @@ pub fn vela_addon() -> String {
 	let applicationKind = def("ApplicationKind");
 	let liveStatus = local("LiveStatus");
 	let addonNamespace = hidden("addonNamespace");
-	let apps = hidden("apps");
+	let apps = KUBE_LIST.hidden("apps");
 	let found = hidden("found");
 	let items = hidden("items");
 	SourceDefinition {
@@ -49,7 +49,7 @@ pub fn vela_addon() -> String {
 				}.into(),
 				..Default::default()
 			}),
-			items => one_of!(arr![]).default(apps.get(["$returns", "items"])),
+			items => one_of!(arr![]).default(apps.returns().0.get("items")),
 			found => gt(len(items.clone()), 0),
 			"output" => obj! {
 				"installed" => found.clone(),

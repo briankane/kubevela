@@ -1,6 +1,6 @@
 """suspend, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import string
-from vela_definitions.define import (If, all_of, context, decl, param_refs)
+from vela_definitions.define import (If, context, decl, param_refs)
 from vela_definitions.roles import define_workflow_step
 from vela_definitions.providers import BuiltinSuspend
 
@@ -17,14 +17,12 @@ print(define_workflow_step(
 		"message": string().describe("The suspend message to show").optional(),
 	}),
 	run={
-		"suspend": all_of(BuiltinSuspend, {
-			"$params": {
-				If(p.duration.is_set()): {
-					"duration": p.duration,
-				},
-				If(p.message.is_set()): {
-					"message": p.message,
-				},
+		"suspend": BuiltinSuspend.call_with({
+			If(p.duration.is_set()): {
+				"duration": p.duration,
+			},
+			If(p.message.is_set()): {
+				"message": p.message,
 			},
 		}),
 	},

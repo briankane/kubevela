@@ -127,7 +127,7 @@ impl AddonRenderReturnsRef {
 }
 
 /// The action addon.#Render of vela/addon.
-pub const ADDON_RENDER: Action<AddonRenderParams, AddonRenderReturns> = Action::new("vela/addon", "addon.#Render");
+pub const ADDON_RENDER: Action<AddonRenderParams, AddonRenderReturns, AddonRenderReturnsRef> = Action::new("vela/addon", "addon.#Render", AddonRenderReturnsRef);
 
 /// BuiltinDoVarParams is what BuiltinDoVar takes.
 #[derive(Default)]
@@ -196,7 +196,7 @@ impl BuiltinDoVarReturnsRef {
 }
 
 /// The action builtin.#DoVar of vela/builtin.
-pub const BUILTIN_DO_VAR: Action<BuiltinDoVarParams, BuiltinDoVarReturns> = Action::new("vela/builtin", "builtin.#DoVar");
+pub const BUILTIN_DO_VAR: Action<BuiltinDoVarParams, BuiltinDoVarReturns, BuiltinDoVarReturnsRef> = Action::new("vela/builtin", "builtin.#DoVar", BuiltinDoVarReturnsRef);
 
 /// BuiltinConditionalWaitParams is what BuiltinConditionalWait takes.
 #[derive(Default)]
@@ -252,7 +252,7 @@ impl From<BuiltinConditionalWaitReturns> for Val<BuiltinConditionalWaitReturns> 
 pub struct BuiltinConditionalWaitReturnsRef(pub Ref<BuiltinConditionalWaitReturns>);
 
 /// The action builtin.#ConditionalWait of vela/builtin.
-pub const BUILTIN_CONDITIONAL_WAIT: Action<BuiltinConditionalWaitParams, BuiltinConditionalWaitReturns> = Action::new("vela/builtin", "builtin.#ConditionalWait");
+pub const BUILTIN_CONDITIONAL_WAIT: Action<BuiltinConditionalWaitParams, BuiltinConditionalWaitReturns, BuiltinConditionalWaitReturnsRef> = Action::new("vela/builtin", "builtin.#ConditionalWait", BuiltinConditionalWaitReturnsRef);
 
 /// BuiltinSuspendParams is what BuiltinSuspend takes.
 #[derive(Default)]
@@ -308,7 +308,7 @@ impl From<BuiltinSuspendReturns> for Val<BuiltinSuspendReturns> {
 pub struct BuiltinSuspendReturnsRef(pub Ref<BuiltinSuspendReturns>);
 
 /// The action builtin.#Suspend of vela/builtin.
-pub const BUILTIN_SUSPEND: Action<BuiltinSuspendParams, BuiltinSuspendReturns> = Action::new("vela/builtin", "builtin.#Suspend");
+pub const BUILTIN_SUSPEND: Action<BuiltinSuspendParams, BuiltinSuspendReturns, BuiltinSuspendReturnsRef> = Action::new("vela/builtin", "builtin.#Suspend", BuiltinSuspendReturnsRef);
 
 /// BuiltinBreakParams is what BuiltinBreak takes.
 #[derive(Default)]
@@ -359,7 +359,7 @@ impl From<BuiltinBreakReturns> for Val<BuiltinBreakReturns> {
 pub struct BuiltinBreakReturnsRef(pub Ref<BuiltinBreakReturns>);
 
 /// The action builtin.#Break of vela/builtin.
-pub const BUILTIN_BREAK: Action<BuiltinBreakParams, BuiltinBreakReturns> = Action::new("vela/builtin", "builtin.#Break");
+pub const BUILTIN_BREAK: Action<BuiltinBreakParams, BuiltinBreakReturns, BuiltinBreakReturnsRef> = Action::new("vela/builtin", "builtin.#Break", BuiltinBreakReturnsRef);
 
 /// BuiltinFailParams is what BuiltinFail takes.
 #[derive(Default)]
@@ -410,7 +410,7 @@ impl From<BuiltinFailReturns> for Val<BuiltinFailReturns> {
 pub struct BuiltinFailReturnsRef(pub Ref<BuiltinFailReturns>);
 
 /// The action builtin.#Fail of vela/builtin.
-pub const BUILTIN_FAIL: Action<BuiltinFailParams, BuiltinFailReturns> = Action::new("vela/builtin", "builtin.#Fail");
+pub const BUILTIN_FAIL: Action<BuiltinFailParams, BuiltinFailReturns, BuiltinFailReturnsRef> = Action::new("vela/builtin", "builtin.#Fail", BuiltinFailReturnsRef);
 
 /// BuiltinMessageParams is what BuiltinMessage takes.
 #[derive(Default)]
@@ -461,7 +461,7 @@ impl From<BuiltinMessageReturns> for Val<BuiltinMessageReturns> {
 pub struct BuiltinMessageReturnsRef(pub Ref<BuiltinMessageReturns>);
 
 /// The action builtin.#Message of vela/builtin.
-pub const BUILTIN_MESSAGE: Action<BuiltinMessageParams, BuiltinMessageReturns> = Action::new("vela/builtin", "builtin.#Message");
+pub const BUILTIN_MESSAGE: Action<BuiltinMessageParams, BuiltinMessageReturns, BuiltinMessageReturnsRef> = Action::new("vela/builtin", "builtin.#Message", BuiltinMessageReturnsRef);
 
 /// ConfigCreateConfigParams is what ConfigCreateConfig takes.
 #[derive(Default)]
@@ -523,7 +523,7 @@ impl From<ConfigCreateConfigReturns> for Val<ConfigCreateConfigReturns> {
 pub struct ConfigCreateConfigReturnsRef(pub Ref<ConfigCreateConfigReturns>);
 
 /// The action config.#CreateConfig of vela/config.
-pub const CONFIG_CREATE_CONFIG: Action<ConfigCreateConfigParams, ConfigCreateConfigReturns> = Action::new("vela/config", "config.#CreateConfig");
+pub const CONFIG_CREATE_CONFIG: Action<ConfigCreateConfigParams, ConfigCreateConfigReturns, ConfigCreateConfigReturnsRef> = Action::new("vela/config", "config.#CreateConfig", ConfigCreateConfigReturnsRef);
 
 /// ConfigDeleteConfigParams is what ConfigDeleteConfig takes.
 #[derive(Default)]
@@ -577,7 +577,7 @@ impl From<ConfigDeleteConfigReturns> for Val<ConfigDeleteConfigReturns> {
 pub struct ConfigDeleteConfigReturnsRef(pub Ref<ConfigDeleteConfigReturns>);
 
 /// The action config.#DeleteConfig of vela/config.
-pub const CONFIG_DELETE_CONFIG: Action<ConfigDeleteConfigParams, ConfigDeleteConfigReturns> = Action::new("vela/config", "config.#DeleteConfig");
+pub const CONFIG_DELETE_CONFIG: Action<ConfigDeleteConfigParams, ConfigDeleteConfigReturns, ConfigDeleteConfigReturnsRef> = Action::new("vela/config", "config.#DeleteConfig", ConfigDeleteConfigReturnsRef);
 
 /// ConfigReadConfigParams is what ConfigReadConfig takes.
 #[derive(Default)]
@@ -638,7 +638,7 @@ impl ConfigReadConfigReturnsRef {
 }
 
 /// The action config.#ReadConfig of vela/config.
-pub const CONFIG_READ_CONFIG: Action<ConfigReadConfigParams, ConfigReadConfigReturns> = Action::new("vela/config", "config.#ReadConfig");
+pub const CONFIG_READ_CONFIG: Action<ConfigReadConfigParams, ConfigReadConfigReturns, ConfigReadConfigReturnsRef> = Action::new("vela/config", "config.#ReadConfig", ConfigReadConfigReturnsRef);
 
 /// ConfigListConfigParams is what ConfigListConfig takes.
 #[derive(Default)]
@@ -700,7 +700,7 @@ impl ConfigListConfigReturnsRef {
 }
 
 /// The action config.#ListConfig of vela/config.
-pub const CONFIG_LIST_CONFIG: Action<ConfigListConfigParams, ConfigListConfigReturns> = Action::new("vela/config", "config.#ListConfig");
+pub const CONFIG_LIST_CONFIG: Action<ConfigListConfigParams, ConfigListConfigReturns, ConfigListConfigReturnsRef> = Action::new("vela/config", "config.#ListConfig", ConfigListConfigReturnsRef);
 
 /// EmailSendEmailParamsFrom is generated.
 #[derive(Default)]
@@ -841,7 +841,7 @@ impl From<EmailSendEmailReturns> for Val<EmailSendEmailReturns> {
 pub struct EmailSendEmailReturnsRef(pub Ref<EmailSendEmailReturns>);
 
 /// The action email.#SendEmail of vela/email.
-pub const EMAIL_SEND_EMAIL: Action<EmailSendEmailParams, EmailSendEmailReturns> = Action::new("vela/email", "email.#SendEmail");
+pub const EMAIL_SEND_EMAIL: Action<EmailSendEmailParams, EmailSendEmailReturns, EmailSendEmailReturnsRef> = Action::new("vela/email", "email.#SendEmail", EmailSendEmailReturnsRef);
 
 /// HelmRenderParamsChartAuthSecretRef is generated.
 #[derive(Default)]
@@ -1440,7 +1440,7 @@ impl HelmRenderReturnsRef {
 }
 
 /// The action helm.#Render of vela/helm.
-pub const HELM_RENDER: Action<HelmRenderParams, HelmRenderReturns> = Action::new("vela/helm", "helm.#Render");
+pub const HELM_RENDER: Action<HelmRenderParams, HelmRenderReturns, HelmRenderReturnsRef> = Action::new("vela/helm", "helm.#Render", HelmRenderReturnsRef);
 
 /// HttpHTTPDoParamsRequestRatelimiter is generated.
 #[derive(Default)]
@@ -1678,7 +1678,7 @@ impl HttpHTTPDoReturnsRef {
 }
 
 /// The action http.#HTTPDo of vela/http.
-pub const HTTP_HTTP_DO: Action<HttpHTTPDoParams, HttpHTTPDoReturns> = Action::new("vela/http", "http.#HTTPDo");
+pub const HTTP_HTTP_DO: Action<HttpHTTPDoParams, HttpHTTPDoReturns, HttpHTTPDoReturnsRef> = Action::new("vela/http", "http.#HTTPDo", HttpHTTPDoReturnsRef);
 
 /// KubeApplyParams is what KubeApply takes.
 #[derive(Default)]
@@ -1752,7 +1752,7 @@ impl KubeApplyReturnsRef {
 }
 
 /// The action kube.#Apply of vela/kube.
-pub const KUBE_APPLY: Action<KubeApplyParams, KubeApplyReturns> = Action::new("vela/kube", "kube.#Apply");
+pub const KUBE_APPLY: Action<KubeApplyParams, KubeApplyReturns, KubeApplyReturnsRef> = Action::new("vela/kube", "kube.#Apply", KubeApplyReturnsRef);
 
 /// KubePatchParams is what KubePatch takes.
 #[derive(Default)]
@@ -1821,7 +1821,7 @@ impl KubePatchReturnsRef {
 }
 
 /// The action kube.#Patch of vela/kube.
-pub const KUBE_PATCH: Action<KubePatchParams, KubePatchReturns> = Action::new("vela/kube", "kube.#Patch");
+pub const KUBE_PATCH: Action<KubePatchParams, KubePatchReturns, KubePatchReturnsRef> = Action::new("vela/kube", "kube.#Patch", KubePatchReturnsRef);
 
 /// KubeApplyInParallelParams is what KubeApplyInParallel takes.
 #[derive(Default)]
@@ -1885,7 +1885,7 @@ impl KubeApplyInParallelReturnsRef {
 }
 
 /// The action kube.#ApplyInParallel of vela/kube.
-pub const KUBE_APPLY_IN_PARALLEL: Action<KubeApplyInParallelParams, KubeApplyInParallelReturns> = Action::new("vela/kube", "kube.#ApplyInParallel");
+pub const KUBE_APPLY_IN_PARALLEL: Action<KubeApplyInParallelParams, KubeApplyInParallelReturns, KubeApplyInParallelReturnsRef> = Action::new("vela/kube", "kube.#ApplyInParallel", KubeApplyInParallelReturnsRef);
 
 /// KubeReadParams is what KubeRead takes.
 #[derive(Default)]
@@ -1954,7 +1954,7 @@ impl KubeReadReturnsRef {
 }
 
 /// The action kube.#Read of vela/kube.
-pub const KUBE_READ: Action<KubeReadParams, KubeReadReturns> = Action::new("vela/kube", "kube.#Read");
+pub const KUBE_READ: Action<KubeReadParams, KubeReadReturns, KubeReadReturnsRef> = Action::new("vela/kube", "kube.#Read", KubeReadReturnsRef);
 
 /// KubeListParamsResource is generated.
 #[derive(Default)]
@@ -2094,7 +2094,7 @@ impl KubeListReturnsRef {
 }
 
 /// The action kube.#List of vela/kube.
-pub const KUBE_LIST: Action<KubeListParams, KubeListReturns> = Action::new("vela/kube", "kube.#List");
+pub const KUBE_LIST: Action<KubeListParams, KubeListReturns, KubeListReturnsRef> = Action::new("vela/kube", "kube.#List", KubeListReturnsRef);
 
 /// KubeDeleteParamsValueMetadata is generated.
 #[derive(Default)]
@@ -2272,7 +2272,7 @@ impl KubeDeleteReturnsRef {
 }
 
 /// The action kube.#Delete of vela/kube.
-pub const KUBE_DELETE: Action<KubeDeleteParams, KubeDeleteReturns> = Action::new("vela/kube", "kube.#Delete");
+pub const KUBE_DELETE: Action<KubeDeleteParams, KubeDeleteReturns, KubeDeleteReturnsRef> = Action::new("vela/kube", "kube.#Delete", KubeDeleteReturnsRef);
 
 /// MetricsPromCheckParams is what MetricsPromCheck takes.
 #[derive(Default)]
@@ -2353,7 +2353,7 @@ impl MetricsPromCheckReturnsRef {
 }
 
 /// The action metrics.#PromCheck of vela/metrics.
-pub const METRICS_PROM_CHECK: Action<MetricsPromCheckParams, MetricsPromCheckReturns> = Action::new("vela/metrics", "metrics.#PromCheck");
+pub const METRICS_PROM_CHECK: Action<MetricsPromCheckParams, MetricsPromCheckReturns, MetricsPromCheckReturnsRef> = Action::new("vela/metrics", "metrics.#PromCheck", MetricsPromCheckReturnsRef);
 
 /// ModuleRenderParamsPlacement is generated.
 #[derive(Default)]
@@ -2461,7 +2461,7 @@ impl ModuleRenderReturnsRef {
 }
 
 /// The action module.#Render of vela/module.
-pub const MODULE_RENDER: Action<ModuleRenderParams, ModuleRenderReturns> = Action::new("vela/module", "module.#Render");
+pub const MODULE_RENDER: Action<ModuleRenderParams, ModuleRenderReturns, ModuleRenderReturnsRef> = Action::new("vela/module", "module.#Render", ModuleRenderReturnsRef);
 
 /// MulticlusterListClustersParams is what MulticlusterListClusters takes.
 #[derive(Default)]
@@ -2538,7 +2538,7 @@ impl MulticlusterListClustersReturnsRef {
 }
 
 /// The action multicluster.#ListClusters of vela/multicluster.
-pub const MULTICLUSTER_LIST_CLUSTERS: Action<MulticlusterListClustersParams, MulticlusterListClustersReturns> = Action::new("vela/multicluster", "multicluster.#ListClusters");
+pub const MULTICLUSTER_LIST_CLUSTERS: Action<MulticlusterListClustersParams, MulticlusterListClustersReturns, MulticlusterListClustersReturnsRef> = Action::new("vela/multicluster", "multicluster.#ListClusters", MulticlusterListClustersReturnsRef);
 
 /// MulticlusterGetPlacementsFromTopologyPoliciesParams is what MulticlusterGetPlacementsFromTopologyPolicies takes.
 #[derive(Default)]
@@ -2626,7 +2626,7 @@ impl MulticlusterGetPlacementsFromTopologyPoliciesReturnsRef {
 }
 
 /// The action multicluster.#GetPlacementsFromTopologyPolicies of vela/multicluster.
-pub const MULTICLUSTER_GET_PLACEMENTS_FROM_TOPOLOGY_POLICIES: Action<MulticlusterGetPlacementsFromTopologyPoliciesParams, MulticlusterGetPlacementsFromTopologyPoliciesReturns> = Action::new("vela/multicluster", "multicluster.#GetPlacementsFromTopologyPolicies");
+pub const MULTICLUSTER_GET_PLACEMENTS_FROM_TOPOLOGY_POLICIES: Action<MulticlusterGetPlacementsFromTopologyPoliciesParams, MulticlusterGetPlacementsFromTopologyPoliciesReturns, MulticlusterGetPlacementsFromTopologyPoliciesReturnsRef> = Action::new("vela/multicluster", "multicluster.#GetPlacementsFromTopologyPolicies", MulticlusterGetPlacementsFromTopologyPoliciesReturnsRef);
 
 /// MulticlusterDeployParams is what MulticlusterDeploy takes.
 #[derive(Default)]
@@ -2688,7 +2688,7 @@ impl From<MulticlusterDeployReturns> for Val<MulticlusterDeployReturns> {
 pub struct MulticlusterDeployReturnsRef(pub Ref<MulticlusterDeployReturns>);
 
 /// The action multicluster.#Deploy of vela/multicluster.
-pub const MULTICLUSTER_DEPLOY: Action<MulticlusterDeployParams, MulticlusterDeployReturns> = Action::new("vela/multicluster", "multicluster.#Deploy");
+pub const MULTICLUSTER_DEPLOY: Action<MulticlusterDeployParams, MulticlusterDeployReturns, MulticlusterDeployReturnsRef> = Action::new("vela/multicluster", "multicluster.#Deploy", MulticlusterDeployReturnsRef);
 
 /// OamApplyComponentParams is what OamApplyComponent takes.
 #[derive(Default)]
@@ -2775,7 +2775,7 @@ impl OamApplyComponentReturnsRef {
 }
 
 /// The action oam.#ApplyComponent of vela/oam.
-pub const OAM_APPLY_COMPONENT: Action<OamApplyComponentParams, OamApplyComponentReturns> = Action::new("vela/oam", "oam.#ApplyComponent");
+pub const OAM_APPLY_COMPONENT: Action<OamApplyComponentParams, OamApplyComponentReturns, OamApplyComponentReturnsRef> = Action::new("vela/oam", "oam.#ApplyComponent", OamApplyComponentReturnsRef);
 
 /// OamRenderComponentParams is what OamRenderComponent takes.
 #[derive(Default)]
@@ -2852,7 +2852,7 @@ impl OamRenderComponentReturnsRef {
 }
 
 /// The action oam.#RenderComponent of vela/oam.
-pub const OAM_RENDER_COMPONENT: Action<OamRenderComponentParams, OamRenderComponentReturns> = Action::new("vela/oam", "oam.#RenderComponent");
+pub const OAM_RENDER_COMPONENT: Action<OamRenderComponentParams, OamRenderComponentReturns, OamRenderComponentReturnsRef> = Action::new("vela/oam", "oam.#RenderComponent", OamRenderComponentReturnsRef);
 
 /// OamLoadComponetsParams is what OamLoadComponets takes.
 #[derive(Default)]
@@ -2911,7 +2911,7 @@ impl OamLoadComponetsReturnsRef {
 }
 
 /// The action oam.#LoadComponets of vela/oam.
-pub const OAM_LOAD_COMPONETS: Action<OamLoadComponetsParams, OamLoadComponetsReturns> = Action::new("vela/oam", "oam.#LoadComponets");
+pub const OAM_LOAD_COMPONETS: Action<OamLoadComponetsParams, OamLoadComponetsReturns, OamLoadComponetsReturnsRef> = Action::new("vela/oam", "oam.#LoadComponets", OamLoadComponetsReturnsRef);
 
 /// OamLoadPoliciesParams is what OamLoadPolicies takes.
 #[derive(Default)]
@@ -2970,7 +2970,7 @@ impl OamLoadPoliciesReturnsRef {
 }
 
 /// The action oam.#LoadPolicies of vela/oam.
-pub const OAM_LOAD_POLICIES: Action<OamLoadPoliciesParams, OamLoadPoliciesReturns> = Action::new("vela/oam", "oam.#LoadPolicies");
+pub const OAM_LOAD_POLICIES: Action<OamLoadPoliciesParams, OamLoadPoliciesReturns, OamLoadPoliciesReturnsRef> = Action::new("vela/oam", "oam.#LoadPolicies", OamLoadPoliciesReturnsRef);
 
 /// OamLoadComponetsInOrderParams is what OamLoadComponetsInOrder takes.
 #[derive(Default)]
@@ -3029,7 +3029,7 @@ impl OamLoadComponetsInOrderReturnsRef {
 }
 
 /// The action oam.#LoadComponetsInOrder of vela/oam.
-pub const OAM_LOAD_COMPONETS_IN_ORDER: Action<OamLoadComponetsInOrderParams, OamLoadComponetsInOrderReturns> = Action::new("vela/oam", "oam.#LoadComponetsInOrder");
+pub const OAM_LOAD_COMPONETS_IN_ORDER: Action<OamLoadComponetsInOrderParams, OamLoadComponetsInOrderReturns, OamLoadComponetsInOrderReturnsRef> = Action::new("vela/oam", "oam.#LoadComponetsInOrder", OamLoadComponetsInOrderReturnsRef);
 
 /// OpListClustersParams is what OpListClusters takes.
 #[derive(Default)]
@@ -3072,7 +3072,7 @@ impl From<OpListClustersReturns> for Val<OpListClustersReturns> {
 pub struct OpListClustersReturnsRef(pub Ref<OpListClustersReturns>);
 
 /// The action op.#ListClusters of vela/op.
-pub const OP_LIST_CLUSTERS: Action<OpListClustersParams, OpListClustersReturns> = Action::new("vela/op", "op.#ListClusters");
+pub const OP_LIST_CLUSTERS: Action<OpListClustersParams, OpListClustersReturns, OpListClustersReturnsRef> = Action::new("vela/op", "op.#ListClusters", OpListClustersReturnsRef);
 
 /// OpGetPlacementsFromTopologyPoliciesParams is what OpGetPlacementsFromTopologyPolicies takes.
 #[derive(Default)]
@@ -3115,7 +3115,7 @@ impl From<OpGetPlacementsFromTopologyPoliciesReturns> for Val<OpGetPlacementsFro
 pub struct OpGetPlacementsFromTopologyPoliciesReturnsRef(pub Ref<OpGetPlacementsFromTopologyPoliciesReturns>);
 
 /// The action op.#GetPlacementsFromTopologyPolicies of vela/op.
-pub const OP_GET_PLACEMENTS_FROM_TOPOLOGY_POLICIES: Action<OpGetPlacementsFromTopologyPoliciesParams, OpGetPlacementsFromTopologyPoliciesReturns> = Action::new("vela/op", "op.#GetPlacementsFromTopologyPolicies");
+pub const OP_GET_PLACEMENTS_FROM_TOPOLOGY_POLICIES: Action<OpGetPlacementsFromTopologyPoliciesParams, OpGetPlacementsFromTopologyPoliciesReturns, OpGetPlacementsFromTopologyPoliciesReturnsRef> = Action::new("vela/op", "op.#GetPlacementsFromTopologyPolicies", OpGetPlacementsFromTopologyPoliciesReturnsRef);
 
 /// OpDeployParams is what OpDeploy takes.
 #[derive(Default)]
@@ -3158,7 +3158,7 @@ impl From<OpDeployReturns> for Val<OpDeployReturns> {
 pub struct OpDeployReturnsRef(pub Ref<OpDeployReturns>);
 
 /// The action op.#Deploy of vela/op.
-pub const OP_DEPLOY: Action<OpDeployParams, OpDeployReturns> = Action::new("vela/op", "op.#Deploy");
+pub const OP_DEPLOY: Action<OpDeployParams, OpDeployReturns, OpDeployReturnsRef> = Action::new("vela/op", "op.#Deploy", OpDeployReturnsRef);
 
 /// OpMakePlacementDecisionsParams is what OpMakePlacementDecisions takes.
 #[derive(Default)]
@@ -3201,7 +3201,7 @@ impl From<OpMakePlacementDecisionsReturns> for Val<OpMakePlacementDecisionsRetur
 pub struct OpMakePlacementDecisionsReturnsRef(pub Ref<OpMakePlacementDecisionsReturns>);
 
 /// The action op.#MakePlacementDecisions of vela/op.
-pub const OP_MAKE_PLACEMENT_DECISIONS: Action<OpMakePlacementDecisionsParams, OpMakePlacementDecisionsReturns> = Action::new("vela/op", "op.#MakePlacementDecisions");
+pub const OP_MAKE_PLACEMENT_DECISIONS: Action<OpMakePlacementDecisionsParams, OpMakePlacementDecisionsReturns, OpMakePlacementDecisionsReturnsRef> = Action::new("vela/op", "op.#MakePlacementDecisions", OpMakePlacementDecisionsReturnsRef);
 
 /// OpPatchApplicationParams is what OpPatchApplication takes.
 #[derive(Default)]
@@ -3244,7 +3244,7 @@ impl From<OpPatchApplicationReturns> for Val<OpPatchApplicationReturns> {
 pub struct OpPatchApplicationReturnsRef(pub Ref<OpPatchApplicationReturns>);
 
 /// The action op.#PatchApplication of vela/op.
-pub const OP_PATCH_APPLICATION: Action<OpPatchApplicationParams, OpPatchApplicationReturns> = Action::new("vela/op", "op.#PatchApplication");
+pub const OP_PATCH_APPLICATION: Action<OpPatchApplicationParams, OpPatchApplicationReturns, OpPatchApplicationReturnsRef> = Action::new("vela/op", "op.#PatchApplication", OpPatchApplicationReturnsRef);
 
 /// OpApplyComponentParams is what OpApplyComponent takes.
 #[derive(Default)]
@@ -3287,7 +3287,7 @@ impl From<OpApplyComponentReturns> for Val<OpApplyComponentReturns> {
 pub struct OpApplyComponentReturnsRef(pub Ref<OpApplyComponentReturns>);
 
 /// The action op.#ApplyComponent of vela/op.
-pub const OP_APPLY_COMPONENT: Action<OpApplyComponentParams, OpApplyComponentReturns> = Action::new("vela/op", "op.#ApplyComponent");
+pub const OP_APPLY_COMPONENT: Action<OpApplyComponentParams, OpApplyComponentReturns, OpApplyComponentReturnsRef> = Action::new("vela/op", "op.#ApplyComponent", OpApplyComponentReturnsRef);
 
 /// OpRenderComponentParams is what OpRenderComponent takes.
 #[derive(Default)]
@@ -3330,7 +3330,7 @@ impl From<OpRenderComponentReturns> for Val<OpRenderComponentReturns> {
 pub struct OpRenderComponentReturnsRef(pub Ref<OpRenderComponentReturns>);
 
 /// The action op.#RenderComponent of vela/op.
-pub const OP_RENDER_COMPONENT: Action<OpRenderComponentParams, OpRenderComponentReturns> = Action::new("vela/op", "op.#RenderComponent");
+pub const OP_RENDER_COMPONENT: Action<OpRenderComponentParams, OpRenderComponentReturns, OpRenderComponentReturnsRef> = Action::new("vela/op", "op.#RenderComponent", OpRenderComponentReturnsRef);
 
 /// OpLoadComponetsParams is what OpLoadComponets takes.
 #[derive(Default)]
@@ -3373,7 +3373,7 @@ impl From<OpLoadComponetsReturns> for Val<OpLoadComponetsReturns> {
 pub struct OpLoadComponetsReturnsRef(pub Ref<OpLoadComponetsReturns>);
 
 /// The action op.#LoadComponets of vela/op.
-pub const OP_LOAD_COMPONETS: Action<OpLoadComponetsParams, OpLoadComponetsReturns> = Action::new("vela/op", "op.#LoadComponets");
+pub const OP_LOAD_COMPONETS: Action<OpLoadComponetsParams, OpLoadComponetsReturns, OpLoadComponetsReturnsRef> = Action::new("vela/op", "op.#LoadComponets", OpLoadComponetsReturnsRef);
 
 /// OpLoadPoliciesParams is what OpLoadPolicies takes.
 #[derive(Default)]
@@ -3416,7 +3416,7 @@ impl From<OpLoadPoliciesReturns> for Val<OpLoadPoliciesReturns> {
 pub struct OpLoadPoliciesReturnsRef(pub Ref<OpLoadPoliciesReturns>);
 
 /// The action op.#LoadPolicies of vela/op.
-pub const OP_LOAD_POLICIES: Action<OpLoadPoliciesParams, OpLoadPoliciesReturns> = Action::new("vela/op", "op.#LoadPolicies");
+pub const OP_LOAD_POLICIES: Action<OpLoadPoliciesParams, OpLoadPoliciesReturns, OpLoadPoliciesReturnsRef> = Action::new("vela/op", "op.#LoadPolicies", OpLoadPoliciesReturnsRef);
 
 /// OpLoadComponetsInOrderParams is what OpLoadComponetsInOrder takes.
 #[derive(Default)]
@@ -3459,7 +3459,7 @@ impl From<OpLoadComponetsInOrderReturns> for Val<OpLoadComponetsInOrderReturns> 
 pub struct OpLoadComponetsInOrderReturnsRef(pub Ref<OpLoadComponetsInOrderReturns>);
 
 /// The action op.#LoadComponetsInOrder of vela/op.
-pub const OP_LOAD_COMPONETS_IN_ORDER: Action<OpLoadComponetsInOrderParams, OpLoadComponetsInOrderReturns> = Action::new("vela/op", "op.#LoadComponetsInOrder");
+pub const OP_LOAD_COMPONETS_IN_ORDER: Action<OpLoadComponetsInOrderParams, OpLoadComponetsInOrderReturns, OpLoadComponetsInOrderReturnsRef> = Action::new("vela/op", "op.#LoadComponetsInOrder", OpLoadComponetsInOrderReturnsRef);
 
 /// OpLoadTerraformComponentsParams is what OpLoadTerraformComponents takes.
 #[derive(Default)]
@@ -3502,7 +3502,7 @@ impl From<OpLoadTerraformComponentsReturns> for Val<OpLoadTerraformComponentsRet
 pub struct OpLoadTerraformComponentsReturnsRef(pub Ref<OpLoadTerraformComponentsReturns>);
 
 /// The action op.#LoadTerraformComponents of vela/op.
-pub const OP_LOAD_TERRAFORM_COMPONENTS: Action<OpLoadTerraformComponentsParams, OpLoadTerraformComponentsReturns> = Action::new("vela/op", "op.#LoadTerraformComponents");
+pub const OP_LOAD_TERRAFORM_COMPONENTS: Action<OpLoadTerraformComponentsParams, OpLoadTerraformComponentsReturns, OpLoadTerraformComponentsReturnsRef> = Action::new("vela/op", "op.#LoadTerraformComponents", OpLoadTerraformComponentsReturnsRef);
 
 /// OpGetConnectionStatusParams is what OpGetConnectionStatus takes.
 #[derive(Default)]
@@ -3545,7 +3545,7 @@ impl From<OpGetConnectionStatusReturns> for Val<OpGetConnectionStatusReturns> {
 pub struct OpGetConnectionStatusReturnsRef(pub Ref<OpGetConnectionStatusReturns>);
 
 /// The action op.#GetConnectionStatus of vela/op.
-pub const OP_GET_CONNECTION_STATUS: Action<OpGetConnectionStatusParams, OpGetConnectionStatusReturns> = Action::new("vela/op", "op.#GetConnectionStatus");
+pub const OP_GET_CONNECTION_STATUS: Action<OpGetConnectionStatusParams, OpGetConnectionStatusReturns, OpGetConnectionStatusReturnsRef> = Action::new("vela/op", "op.#GetConnectionStatus", OpGetConnectionStatusReturnsRef);
 
 /// OpCreateConfigParams is what OpCreateConfig takes.
 #[derive(Default)]
@@ -3588,7 +3588,7 @@ impl From<OpCreateConfigReturns> for Val<OpCreateConfigReturns> {
 pub struct OpCreateConfigReturnsRef(pub Ref<OpCreateConfigReturns>);
 
 /// The action op.#CreateConfig of vela/op.
-pub const OP_CREATE_CONFIG: Action<OpCreateConfigParams, OpCreateConfigReturns> = Action::new("vela/op", "op.#CreateConfig");
+pub const OP_CREATE_CONFIG: Action<OpCreateConfigParams, OpCreateConfigReturns, OpCreateConfigReturnsRef> = Action::new("vela/op", "op.#CreateConfig", OpCreateConfigReturnsRef);
 
 /// OpDeleteConfigParams is what OpDeleteConfig takes.
 #[derive(Default)]
@@ -3631,7 +3631,7 @@ impl From<OpDeleteConfigReturns> for Val<OpDeleteConfigReturns> {
 pub struct OpDeleteConfigReturnsRef(pub Ref<OpDeleteConfigReturns>);
 
 /// The action op.#DeleteConfig of vela/op.
-pub const OP_DELETE_CONFIG: Action<OpDeleteConfigParams, OpDeleteConfigReturns> = Action::new("vela/op", "op.#DeleteConfig");
+pub const OP_DELETE_CONFIG: Action<OpDeleteConfigParams, OpDeleteConfigReturns, OpDeleteConfigReturnsRef> = Action::new("vela/op", "op.#DeleteConfig", OpDeleteConfigReturnsRef);
 
 /// OpReadConfigParams is what OpReadConfig takes.
 #[derive(Default)]
@@ -3674,7 +3674,7 @@ impl From<OpReadConfigReturns> for Val<OpReadConfigReturns> {
 pub struct OpReadConfigReturnsRef(pub Ref<OpReadConfigReturns>);
 
 /// The action op.#ReadConfig of vela/op.
-pub const OP_READ_CONFIG: Action<OpReadConfigParams, OpReadConfigReturns> = Action::new("vela/op", "op.#ReadConfig");
+pub const OP_READ_CONFIG: Action<OpReadConfigParams, OpReadConfigReturns, OpReadConfigReturnsRef> = Action::new("vela/op", "op.#ReadConfig", OpReadConfigReturnsRef);
 
 /// OpListConfigParams is what OpListConfig takes.
 #[derive(Default)]
@@ -3717,7 +3717,7 @@ impl From<OpListConfigReturns> for Val<OpListConfigReturns> {
 pub struct OpListConfigReturnsRef(pub Ref<OpListConfigReturns>);
 
 /// The action op.#ListConfig of vela/op.
-pub const OP_LIST_CONFIG: Action<OpListConfigParams, OpListConfigReturns> = Action::new("vela/op", "op.#ListConfig");
+pub const OP_LIST_CONFIG: Action<OpListConfigParams, OpListConfigReturns, OpListConfigReturnsRef> = Action::new("vela/op", "op.#ListConfig", OpListConfigReturnsRef);
 
 /// OpSendEmailParams is what OpSendEmail takes.
 #[derive(Default)]
@@ -3760,7 +3760,7 @@ impl From<OpSendEmailReturns> for Val<OpSendEmailReturns> {
 pub struct OpSendEmailReturnsRef(pub Ref<OpSendEmailReturns>);
 
 /// The action op.#SendEmail of vela/op.
-pub const OP_SEND_EMAIL: Action<OpSendEmailParams, OpSendEmailReturns> = Action::new("vela/op", "op.#SendEmail");
+pub const OP_SEND_EMAIL: Action<OpSendEmailParams, OpSendEmailReturns, OpSendEmailReturnsRef> = Action::new("vela/op", "op.#SendEmail", OpSendEmailReturnsRef);
 
 /// OpHTTPDoParams is what OpHTTPDo takes.
 #[derive(Default)]
@@ -3803,7 +3803,7 @@ impl From<OpHTTPDoReturns> for Val<OpHTTPDoReturns> {
 pub struct OpHTTPDoReturnsRef(pub Ref<OpHTTPDoReturns>);
 
 /// The action op.#HTTPDo of vela/op.
-pub const OP_HTTP_DO: Action<OpHTTPDoParams, OpHTTPDoReturns> = Action::new("vela/op", "op.#HTTPDo");
+pub const OP_HTTP_DO: Action<OpHTTPDoParams, OpHTTPDoReturns, OpHTTPDoReturnsRef> = Action::new("vela/op", "op.#HTTPDo", OpHTTPDoReturnsRef);
 
 /// OpApplyParams is what OpApply takes.
 #[derive(Default)]
@@ -3846,7 +3846,7 @@ impl From<OpApplyReturns> for Val<OpApplyReturns> {
 pub struct OpApplyReturnsRef(pub Ref<OpApplyReturns>);
 
 /// The action op.#Apply of vela/op.
-pub const OP_APPLY: Action<OpApplyParams, OpApplyReturns> = Action::new("vela/op", "op.#Apply");
+pub const OP_APPLY: Action<OpApplyParams, OpApplyReturns, OpApplyReturnsRef> = Action::new("vela/op", "op.#Apply", OpApplyReturnsRef);
 
 /// OpPatchParams is what OpPatch takes.
 #[derive(Default)]
@@ -3889,7 +3889,7 @@ impl From<OpPatchReturns> for Val<OpPatchReturns> {
 pub struct OpPatchReturnsRef(pub Ref<OpPatchReturns>);
 
 /// The action op.#Patch of vela/op.
-pub const OP_PATCH: Action<OpPatchParams, OpPatchReturns> = Action::new("vela/op", "op.#Patch");
+pub const OP_PATCH: Action<OpPatchParams, OpPatchReturns, OpPatchReturnsRef> = Action::new("vela/op", "op.#Patch", OpPatchReturnsRef);
 
 /// OpApplyInParallelParams is what OpApplyInParallel takes.
 #[derive(Default)]
@@ -3932,7 +3932,7 @@ impl From<OpApplyInParallelReturns> for Val<OpApplyInParallelReturns> {
 pub struct OpApplyInParallelReturnsRef(pub Ref<OpApplyInParallelReturns>);
 
 /// The action op.#ApplyInParallel of vela/op.
-pub const OP_APPLY_IN_PARALLEL: Action<OpApplyInParallelParams, OpApplyInParallelReturns> = Action::new("vela/op", "op.#ApplyInParallel");
+pub const OP_APPLY_IN_PARALLEL: Action<OpApplyInParallelParams, OpApplyInParallelReturns, OpApplyInParallelReturnsRef> = Action::new("vela/op", "op.#ApplyInParallel", OpApplyInParallelReturnsRef);
 
 /// OpReadParams is what OpRead takes.
 #[derive(Default)]
@@ -3975,7 +3975,7 @@ impl From<OpReadReturns> for Val<OpReadReturns> {
 pub struct OpReadReturnsRef(pub Ref<OpReadReturns>);
 
 /// The action op.#Read of vela/op.
-pub const OP_READ: Action<OpReadParams, OpReadReturns> = Action::new("vela/op", "op.#Read");
+pub const OP_READ: Action<OpReadParams, OpReadReturns, OpReadReturnsRef> = Action::new("vela/op", "op.#Read", OpReadReturnsRef);
 
 /// OpListParams is what OpList takes.
 #[derive(Default)]
@@ -4018,7 +4018,7 @@ impl From<OpListReturns> for Val<OpListReturns> {
 pub struct OpListReturnsRef(pub Ref<OpListReturns>);
 
 /// The action op.#List of vela/op.
-pub const OP_LIST: Action<OpListParams, OpListReturns> = Action::new("vela/op", "op.#List");
+pub const OP_LIST: Action<OpListParams, OpListReturns, OpListReturnsRef> = Action::new("vela/op", "op.#List", OpListReturnsRef);
 
 /// OpDeleteParams is what OpDelete takes.
 #[derive(Default)]
@@ -4061,7 +4061,7 @@ impl From<OpDeleteReturns> for Val<OpDeleteReturns> {
 pub struct OpDeleteReturnsRef(pub Ref<OpDeleteReturns>);
 
 /// The action op.#Delete of vela/op.
-pub const OP_DELETE: Action<OpDeleteParams, OpDeleteReturns> = Action::new("vela/op", "op.#Delete");
+pub const OP_DELETE: Action<OpDeleteParams, OpDeleteReturns, OpDeleteReturnsRef> = Action::new("vela/op", "op.#Delete", OpDeleteReturnsRef);
 
 /// OpPromCheckParams is what OpPromCheck takes.
 #[derive(Default)]
@@ -4104,7 +4104,7 @@ impl From<OpPromCheckReturns> for Val<OpPromCheckReturns> {
 pub struct OpPromCheckReturnsRef(pub Ref<OpPromCheckReturns>);
 
 /// The action op.#PromCheck of vela/op.
-pub const OP_PROM_CHECK: Action<OpPromCheckParams, OpPromCheckReturns> = Action::new("vela/op", "op.#PromCheck");
+pub const OP_PROM_CHECK: Action<OpPromCheckParams, OpPromCheckReturns, OpPromCheckReturnsRef> = Action::new("vela/op", "op.#PromCheck", OpPromCheckReturnsRef);
 
 /// OpDateToTimestampParams is what OpDateToTimestamp takes.
 #[derive(Default)]
@@ -4147,7 +4147,7 @@ impl From<OpDateToTimestampReturns> for Val<OpDateToTimestampReturns> {
 pub struct OpDateToTimestampReturnsRef(pub Ref<OpDateToTimestampReturns>);
 
 /// The action op.#DateToTimestamp of vela/op.
-pub const OP_DATE_TO_TIMESTAMP: Action<OpDateToTimestampParams, OpDateToTimestampReturns> = Action::new("vela/op", "op.#DateToTimestamp");
+pub const OP_DATE_TO_TIMESTAMP: Action<OpDateToTimestampParams, OpDateToTimestampReturns, OpDateToTimestampReturnsRef> = Action::new("vela/op", "op.#DateToTimestamp", OpDateToTimestampReturnsRef);
 
 /// OpTimestampToDateParams is what OpTimestampToDate takes.
 #[derive(Default)]
@@ -4190,7 +4190,7 @@ impl From<OpTimestampToDateReturns> for Val<OpTimestampToDateReturns> {
 pub struct OpTimestampToDateReturnsRef(pub Ref<OpTimestampToDateReturns>);
 
 /// The action op.#TimestampToDate of vela/op.
-pub const OP_TIMESTAMP_TO_DATE: Action<OpTimestampToDateParams, OpTimestampToDateReturns> = Action::new("vela/op", "op.#TimestampToDate");
+pub const OP_TIMESTAMP_TO_DATE: Action<OpTimestampToDateParams, OpTimestampToDateReturns, OpTimestampToDateReturnsRef> = Action::new("vela/op", "op.#TimestampToDate", OpTimestampToDateReturnsRef);
 
 /// OpPatchK8sObjectParams is what OpPatchK8sObject takes.
 #[derive(Default)]
@@ -4233,7 +4233,7 @@ impl From<OpPatchK8sObjectReturns> for Val<OpPatchK8sObjectReturns> {
 pub struct OpPatchK8sObjectReturnsRef(pub Ref<OpPatchK8sObjectReturns>);
 
 /// The action op.#PatchK8sObject of vela/op.
-pub const OP_PATCH_K8S_OBJECT: Action<OpPatchK8sObjectParams, OpPatchK8sObjectReturns> = Action::new("vela/op", "op.#PatchK8sObject");
+pub const OP_PATCH_K8S_OBJECT: Action<OpPatchK8sObjectParams, OpPatchK8sObjectReturns, OpPatchK8sObjectReturnsRef> = Action::new("vela/op", "op.#PatchK8sObject", OpPatchK8sObjectReturnsRef);
 
 /// OpConvertStringParams is what OpConvertString takes.
 #[derive(Default)]
@@ -4276,7 +4276,7 @@ impl From<OpConvertStringReturns> for Val<OpConvertStringReturns> {
 pub struct OpConvertStringReturnsRef(pub Ref<OpConvertStringReturns>);
 
 /// The action op.#ConvertString of vela/op.
-pub const OP_CONVERT_STRING: Action<OpConvertStringParams, OpConvertStringReturns> = Action::new("vela/op", "op.#ConvertString");
+pub const OP_CONVERT_STRING: Action<OpConvertStringParams, OpConvertStringReturns, OpConvertStringReturnsRef> = Action::new("vela/op", "op.#ConvertString", OpConvertStringReturnsRef);
 
 /// OpLogParams is what OpLog takes.
 #[derive(Default)]
@@ -4319,7 +4319,7 @@ impl From<OpLogReturns> for Val<OpLogReturns> {
 pub struct OpLogReturnsRef(pub Ref<OpLogReturns>);
 
 /// The action op.#Log of vela/op.
-pub const OP_LOG: Action<OpLogParams, OpLogReturns> = Action::new("vela/op", "op.#Log");
+pub const OP_LOG: Action<OpLogParams, OpLogReturns, OpLogReturnsRef> = Action::new("vela/op", "op.#Log", OpLogReturnsRef);
 
 /// OpDoVarParams is what OpDoVar takes.
 #[derive(Default)]
@@ -4362,7 +4362,7 @@ impl From<OpDoVarReturns> for Val<OpDoVarReturns> {
 pub struct OpDoVarReturnsRef(pub Ref<OpDoVarReturns>);
 
 /// The action op.#DoVar of vela/op.
-pub const OP_DO_VAR: Action<OpDoVarParams, OpDoVarReturns> = Action::new("vela/op", "op.#DoVar");
+pub const OP_DO_VAR: Action<OpDoVarParams, OpDoVarReturns, OpDoVarReturnsRef> = Action::new("vela/op", "op.#DoVar", OpDoVarReturnsRef);
 
 /// OpConditionalWaitParams is what OpConditionalWait takes.
 #[derive(Default)]
@@ -4405,7 +4405,7 @@ impl From<OpConditionalWaitReturns> for Val<OpConditionalWaitReturns> {
 pub struct OpConditionalWaitReturnsRef(pub Ref<OpConditionalWaitReturns>);
 
 /// The action op.#ConditionalWait of vela/op.
-pub const OP_CONDITIONAL_WAIT: Action<OpConditionalWaitParams, OpConditionalWaitReturns> = Action::new("vela/op", "op.#ConditionalWait");
+pub const OP_CONDITIONAL_WAIT: Action<OpConditionalWaitParams, OpConditionalWaitReturns, OpConditionalWaitReturnsRef> = Action::new("vela/op", "op.#ConditionalWait", OpConditionalWaitReturnsRef);
 
 /// OpSuspendParams is what OpSuspend takes.
 #[derive(Default)]
@@ -4448,7 +4448,7 @@ impl From<OpSuspendReturns> for Val<OpSuspendReturns> {
 pub struct OpSuspendReturnsRef(pub Ref<OpSuspendReturns>);
 
 /// The action op.#Suspend of vela/op.
-pub const OP_SUSPEND: Action<OpSuspendParams, OpSuspendReturns> = Action::new("vela/op", "op.#Suspend");
+pub const OP_SUSPEND: Action<OpSuspendParams, OpSuspendReturns, OpSuspendReturnsRef> = Action::new("vela/op", "op.#Suspend", OpSuspendReturnsRef);
 
 /// OpBreakParams is what OpBreak takes.
 #[derive(Default)]
@@ -4491,7 +4491,7 @@ impl From<OpBreakReturns> for Val<OpBreakReturns> {
 pub struct OpBreakReturnsRef(pub Ref<OpBreakReturns>);
 
 /// The action op.#Break of vela/op.
-pub const OP_BREAK: Action<OpBreakParams, OpBreakReturns> = Action::new("vela/op", "op.#Break");
+pub const OP_BREAK: Action<OpBreakParams, OpBreakReturns, OpBreakReturnsRef> = Action::new("vela/op", "op.#Break", OpBreakReturnsRef);
 
 /// OpFailParams is what OpFail takes.
 #[derive(Default)]
@@ -4534,7 +4534,7 @@ impl From<OpFailReturns> for Val<OpFailReturns> {
 pub struct OpFailReturnsRef(pub Ref<OpFailReturns>);
 
 /// The action op.#Fail of vela/op.
-pub const OP_FAIL: Action<OpFailParams, OpFailReturns> = Action::new("vela/op", "op.#Fail");
+pub const OP_FAIL: Action<OpFailParams, OpFailReturns, OpFailReturnsRef> = Action::new("vela/op", "op.#Fail", OpFailReturnsRef);
 
 /// OpMessageParams is what OpMessage takes.
 #[derive(Default)]
@@ -4577,7 +4577,7 @@ impl From<OpMessageReturns> for Val<OpMessageReturns> {
 pub struct OpMessageReturnsRef(pub Ref<OpMessageReturns>);
 
 /// The action op.#Message of vela/op.
-pub const OP_MESSAGE: Action<OpMessageParams, OpMessageReturns> = Action::new("vela/op", "op.#Message");
+pub const OP_MESSAGE: Action<OpMessageParams, OpMessageReturns, OpMessageReturnsRef> = Action::new("vela/op", "op.#Message", OpMessageReturnsRef);
 
 /// QlListResourcesInAppParams is what QlListResourcesInApp takes.
 #[derive(Default)]
@@ -4620,7 +4620,7 @@ impl From<QlListResourcesInAppReturns> for Val<QlListResourcesInAppReturns> {
 pub struct QlListResourcesInAppReturnsRef(pub Ref<QlListResourcesInAppReturns>);
 
 /// The action ql.#ListResourcesInApp of vela/ql.
-pub const QL_LIST_RESOURCES_IN_APP: Action<QlListResourcesInAppParams, QlListResourcesInAppReturns> = Action::new("vela/ql", "ql.#ListResourcesInApp");
+pub const QL_LIST_RESOURCES_IN_APP: Action<QlListResourcesInAppParams, QlListResourcesInAppReturns, QlListResourcesInAppReturnsRef> = Action::new("vela/ql", "ql.#ListResourcesInApp", QlListResourcesInAppReturnsRef);
 
 /// QlListAppliedResourcesParams is what QlListAppliedResources takes.
 #[derive(Default)]
@@ -4663,7 +4663,7 @@ impl From<QlListAppliedResourcesReturns> for Val<QlListAppliedResourcesReturns> 
 pub struct QlListAppliedResourcesReturnsRef(pub Ref<QlListAppliedResourcesReturns>);
 
 /// The action ql.#ListAppliedResources of vela/ql.
-pub const QL_LIST_APPLIED_RESOURCES: Action<QlListAppliedResourcesParams, QlListAppliedResourcesReturns> = Action::new("vela/ql", "ql.#ListAppliedResources");
+pub const QL_LIST_APPLIED_RESOURCES: Action<QlListAppliedResourcesParams, QlListAppliedResourcesReturns, QlListAppliedResourcesReturnsRef> = Action::new("vela/ql", "ql.#ListAppliedResources", QlListAppliedResourcesReturnsRef);
 
 /// QlCollectPodsParams is what QlCollectPods takes.
 #[derive(Default)]
@@ -4706,7 +4706,7 @@ impl From<QlCollectPodsReturns> for Val<QlCollectPodsReturns> {
 pub struct QlCollectPodsReturnsRef(pub Ref<QlCollectPodsReturns>);
 
 /// The action ql.#CollectPods of vela/ql.
-pub const QL_COLLECT_PODS: Action<QlCollectPodsParams, QlCollectPodsReturns> = Action::new("vela/ql", "ql.#CollectPods");
+pub const QL_COLLECT_PODS: Action<QlCollectPodsParams, QlCollectPodsReturns, QlCollectPodsReturnsRef> = Action::new("vela/ql", "ql.#CollectPods", QlCollectPodsReturnsRef);
 
 /// QlCollectServicesParams is what QlCollectServices takes.
 #[derive(Default)]
@@ -4749,7 +4749,7 @@ impl From<QlCollectServicesReturns> for Val<QlCollectServicesReturns> {
 pub struct QlCollectServicesReturnsRef(pub Ref<QlCollectServicesReturns>);
 
 /// The action ql.#CollectServices of vela/ql.
-pub const QL_COLLECT_SERVICES: Action<QlCollectServicesParams, QlCollectServicesReturns> = Action::new("vela/ql", "ql.#CollectServices");
+pub const QL_COLLECT_SERVICES: Action<QlCollectServicesParams, QlCollectServicesReturns, QlCollectServicesReturnsRef> = Action::new("vela/ql", "ql.#CollectServices", QlCollectServicesReturnsRef);
 
 /// QlSearchEventsParams is what QlSearchEvents takes.
 #[derive(Default)]
@@ -4792,7 +4792,7 @@ impl From<QlSearchEventsReturns> for Val<QlSearchEventsReturns> {
 pub struct QlSearchEventsReturnsRef(pub Ref<QlSearchEventsReturns>);
 
 /// The action ql.#SearchEvents of vela/ql.
-pub const QL_SEARCH_EVENTS: Action<QlSearchEventsParams, QlSearchEventsReturns> = Action::new("vela/ql", "ql.#SearchEvents");
+pub const QL_SEARCH_EVENTS: Action<QlSearchEventsParams, QlSearchEventsReturns, QlSearchEventsReturnsRef> = Action::new("vela/ql", "ql.#SearchEvents", QlSearchEventsReturnsRef);
 
 /// QlCollectLogsInPodParams is what QlCollectLogsInPod takes.
 #[derive(Default)]
@@ -4835,7 +4835,7 @@ impl From<QlCollectLogsInPodReturns> for Val<QlCollectLogsInPodReturns> {
 pub struct QlCollectLogsInPodReturnsRef(pub Ref<QlCollectLogsInPodReturns>);
 
 /// The action ql.#CollectLogsInPod of vela/ql.
-pub const QL_COLLECT_LOGS_IN_POD: Action<QlCollectLogsInPodParams, QlCollectLogsInPodReturns> = Action::new("vela/ql", "ql.#CollectLogsInPod");
+pub const QL_COLLECT_LOGS_IN_POD: Action<QlCollectLogsInPodParams, QlCollectLogsInPodReturns, QlCollectLogsInPodReturnsRef> = Action::new("vela/ql", "ql.#CollectLogsInPod", QlCollectLogsInPodReturnsRef);
 
 /// QlCollectServiceEndpointsParams is what QlCollectServiceEndpoints takes.
 #[derive(Default)]
@@ -4878,7 +4878,7 @@ impl From<QlCollectServiceEndpointsReturns> for Val<QlCollectServiceEndpointsRet
 pub struct QlCollectServiceEndpointsReturnsRef(pub Ref<QlCollectServiceEndpointsReturns>);
 
 /// The action ql.#CollectServiceEndpoints of vela/ql.
-pub const QL_COLLECT_SERVICE_ENDPOINTS: Action<QlCollectServiceEndpointsParams, QlCollectServiceEndpointsReturns> = Action::new("vela/ql", "ql.#CollectServiceEndpoints");
+pub const QL_COLLECT_SERVICE_ENDPOINTS: Action<QlCollectServiceEndpointsParams, QlCollectServiceEndpointsReturns, QlCollectServiceEndpointsReturnsRef> = Action::new("vela/ql", "ql.#CollectServiceEndpoints", QlCollectServiceEndpointsReturnsRef);
 
 /// QlGetApplicationTreeParams is what QlGetApplicationTree takes.
 #[derive(Default)]
@@ -4921,7 +4921,7 @@ impl From<QlGetApplicationTreeReturns> for Val<QlGetApplicationTreeReturns> {
 pub struct QlGetApplicationTreeReturnsRef(pub Ref<QlGetApplicationTreeReturns>);
 
 /// The action ql.#GetApplicationTree of vela/ql.
-pub const QL_GET_APPLICATION_TREE: Action<QlGetApplicationTreeParams, QlGetApplicationTreeReturns> = Action::new("vela/ql", "ql.#GetApplicationTree");
+pub const QL_GET_APPLICATION_TREE: Action<QlGetApplicationTreeParams, QlGetApplicationTreeReturns, QlGetApplicationTreeReturnsRef> = Action::new("vela/ql", "ql.#GetApplicationTree", QlGetApplicationTreeReturnsRef);
 
 /// QlApplyParams is what QlApply takes.
 #[derive(Default)]
@@ -4964,7 +4964,7 @@ impl From<QlApplyReturns> for Val<QlApplyReturns> {
 pub struct QlApplyReturnsRef(pub Ref<QlApplyReturns>);
 
 /// The action ql.#Apply of vela/ql.
-pub const QL_APPLY: Action<QlApplyParams, QlApplyReturns> = Action::new("vela/ql", "ql.#Apply");
+pub const QL_APPLY: Action<QlApplyParams, QlApplyReturns, QlApplyReturnsRef> = Action::new("vela/ql", "ql.#Apply", QlApplyReturnsRef);
 
 /// QlPatchParams is what QlPatch takes.
 #[derive(Default)]
@@ -5007,7 +5007,7 @@ impl From<QlPatchReturns> for Val<QlPatchReturns> {
 pub struct QlPatchReturnsRef(pub Ref<QlPatchReturns>);
 
 /// The action ql.#Patch of vela/ql.
-pub const QL_PATCH: Action<QlPatchParams, QlPatchReturns> = Action::new("vela/ql", "ql.#Patch");
+pub const QL_PATCH: Action<QlPatchParams, QlPatchReturns, QlPatchReturnsRef> = Action::new("vela/ql", "ql.#Patch", QlPatchReturnsRef);
 
 /// QlApplyInParallelParams is what QlApplyInParallel takes.
 #[derive(Default)]
@@ -5050,7 +5050,7 @@ impl From<QlApplyInParallelReturns> for Val<QlApplyInParallelReturns> {
 pub struct QlApplyInParallelReturnsRef(pub Ref<QlApplyInParallelReturns>);
 
 /// The action ql.#ApplyInParallel of vela/ql.
-pub const QL_APPLY_IN_PARALLEL: Action<QlApplyInParallelParams, QlApplyInParallelReturns> = Action::new("vela/ql", "ql.#ApplyInParallel");
+pub const QL_APPLY_IN_PARALLEL: Action<QlApplyInParallelParams, QlApplyInParallelReturns, QlApplyInParallelReturnsRef> = Action::new("vela/ql", "ql.#ApplyInParallel", QlApplyInParallelReturnsRef);
 
 /// QlReadParams is what QlRead takes.
 #[derive(Default)]
@@ -5093,7 +5093,7 @@ impl From<QlReadReturns> for Val<QlReadReturns> {
 pub struct QlReadReturnsRef(pub Ref<QlReadReturns>);
 
 /// The action ql.#Read of vela/ql.
-pub const QL_READ: Action<QlReadParams, QlReadReturns> = Action::new("vela/ql", "ql.#Read");
+pub const QL_READ: Action<QlReadParams, QlReadReturns, QlReadReturnsRef> = Action::new("vela/ql", "ql.#Read", QlReadReturnsRef);
 
 /// QlListParams is what QlList takes.
 #[derive(Default)]
@@ -5136,7 +5136,7 @@ impl From<QlListReturns> for Val<QlListReturns> {
 pub struct QlListReturnsRef(pub Ref<QlListReturns>);
 
 /// The action ql.#List of vela/ql.
-pub const QL_LIST: Action<QlListParams, QlListReturns> = Action::new("vela/ql", "ql.#List");
+pub const QL_LIST: Action<QlListParams, QlListReturns, QlListReturnsRef> = Action::new("vela/ql", "ql.#List", QlListReturnsRef);
 
 /// QlDeleteParams is what QlDelete takes.
 #[derive(Default)]
@@ -5179,7 +5179,7 @@ impl From<QlDeleteReturns> for Val<QlDeleteReturns> {
 pub struct QlDeleteReturnsRef(pub Ref<QlDeleteReturns>);
 
 /// The action ql.#Delete of vela/ql.
-pub const QL_DELETE: Action<QlDeleteParams, QlDeleteReturns> = Action::new("vela/ql", "ql.#Delete");
+pub const QL_DELETE: Action<QlDeleteParams, QlDeleteReturns, QlDeleteReturnsRef> = Action::new("vela/ql", "ql.#Delete", QlDeleteReturnsRef);
 
 /// QueryListResourcesInAppParamsAppFilter is generated.
 #[derive(Default)]
@@ -5357,7 +5357,7 @@ impl QueryListResourcesInAppReturnsRef {
 }
 
 /// The action query.#ListResourcesInApp of vela/query.
-pub const QUERY_LIST_RESOURCES_IN_APP: Action<QueryListResourcesInAppParams, QueryListResourcesInAppReturns> = Action::new("vela/query", "query.#ListResourcesInApp");
+pub const QUERY_LIST_RESOURCES_IN_APP: Action<QueryListResourcesInAppParams, QueryListResourcesInAppReturns, QueryListResourcesInAppReturnsRef> = Action::new("vela/query", "query.#ListResourcesInApp", QueryListResourcesInAppReturnsRef);
 
 /// QueryListAppliedResourcesParamsAppFilter is generated.
 #[derive(Default)]
@@ -5571,7 +5571,7 @@ impl QueryListAppliedResourcesReturnsRef {
 }
 
 /// The action query.#ListAppliedResources of vela/query.
-pub const QUERY_LIST_APPLIED_RESOURCES: Action<QueryListAppliedResourcesParams, QueryListAppliedResourcesReturns> = Action::new("vela/query", "query.#ListAppliedResources");
+pub const QUERY_LIST_APPLIED_RESOURCES: Action<QueryListAppliedResourcesParams, QueryListAppliedResourcesReturns, QueryListAppliedResourcesReturnsRef> = Action::new("vela/query", "query.#ListAppliedResources", QueryListAppliedResourcesReturnsRef);
 
 /// QueryCollectPodsParamsAppFilter is generated.
 #[derive(Default)]
@@ -5710,7 +5710,7 @@ impl QueryCollectPodsReturnsRef {
 }
 
 /// The action query.#CollectPods of vela/query.
-pub const QUERY_COLLECT_PODS: Action<QueryCollectPodsParams, QueryCollectPodsReturns> = Action::new("vela/query", "query.#CollectPods");
+pub const QUERY_COLLECT_PODS: Action<QueryCollectPodsParams, QueryCollectPodsReturns, QueryCollectPodsReturnsRef> = Action::new("vela/query", "query.#CollectPods", QueryCollectPodsReturnsRef);
 
 /// QueryCollectServicesParamsAppFilter is generated.
 #[derive(Default)]
@@ -5849,7 +5849,7 @@ impl QueryCollectServicesReturnsRef {
 }
 
 /// The action query.#CollectServices of vela/query.
-pub const QUERY_COLLECT_SERVICES: Action<QueryCollectServicesParams, QueryCollectServicesReturns> = Action::new("vela/query", "query.#CollectServices");
+pub const QUERY_COLLECT_SERVICES: Action<QueryCollectServicesParams, QueryCollectServicesReturns, QueryCollectServicesReturnsRef> = Action::new("vela/query", "query.#CollectServices", QueryCollectServicesReturnsRef);
 
 /// QuerySearchEventsParams is what QuerySearchEvents takes.
 #[derive(Default)]
@@ -5910,7 +5910,7 @@ impl QuerySearchEventsReturnsRef {
 }
 
 /// The action query.#SearchEvents of vela/query.
-pub const QUERY_SEARCH_EVENTS: Action<QuerySearchEventsParams, QuerySearchEventsReturns> = Action::new("vela/query", "query.#SearchEvents");
+pub const QUERY_SEARCH_EVENTS: Action<QuerySearchEventsParams, QuerySearchEventsReturns, QuerySearchEventsReturnsRef> = Action::new("vela/query", "query.#SearchEvents", QuerySearchEventsReturnsRef);
 
 /// QueryCollectLogsInPodParamsOptions is generated.
 #[derive(Default)]
@@ -6096,7 +6096,7 @@ impl QueryCollectLogsInPodReturnsRef {
 }
 
 /// The action query.#CollectLogsInPod of vela/query.
-pub const QUERY_COLLECT_LOGS_IN_POD: Action<QueryCollectLogsInPodParams, QueryCollectLogsInPodReturns> = Action::new("vela/query", "query.#CollectLogsInPod");
+pub const QUERY_COLLECT_LOGS_IN_POD: Action<QueryCollectLogsInPodParams, QueryCollectLogsInPodReturns, QueryCollectLogsInPodReturnsRef> = Action::new("vela/query", "query.#CollectLogsInPod", QueryCollectLogsInPodReturnsRef);
 
 /// QueryCollectServiceEndpointsParamsAppFilter is generated.
 #[derive(Default)]
@@ -6317,7 +6317,7 @@ impl QueryCollectServiceEndpointsReturnsRef {
 }
 
 /// The action query.#CollectServiceEndpoints of vela/query.
-pub const QUERY_COLLECT_SERVICE_ENDPOINTS: Action<QueryCollectServiceEndpointsParams, QueryCollectServiceEndpointsReturns> = Action::new("vela/query", "query.#CollectServiceEndpoints");
+pub const QUERY_COLLECT_SERVICE_ENDPOINTS: Action<QueryCollectServiceEndpointsParams, QueryCollectServiceEndpointsReturns, QueryCollectServiceEndpointsReturnsRef> = Action::new("vela/query", "query.#CollectServiceEndpoints", QueryCollectServiceEndpointsReturnsRef);
 
 /// QueryGetApplicationTreeParams is what QueryGetApplicationTree takes.
 #[derive(Default)]
@@ -6360,7 +6360,7 @@ impl From<QueryGetApplicationTreeReturns> for Val<QueryGetApplicationTreeReturns
 pub struct QueryGetApplicationTreeReturnsRef(pub Ref<QueryGetApplicationTreeReturns>);
 
 /// The action query.#GetApplicationTree of vela/query.
-pub const QUERY_GET_APPLICATION_TREE: Action<QueryGetApplicationTreeParams, QueryGetApplicationTreeReturns> = Action::new("vela/query", "query.#GetApplicationTree");
+pub const QUERY_GET_APPLICATION_TREE: Action<QueryGetApplicationTreeParams, QueryGetApplicationTreeReturns, QueryGetApplicationTreeReturnsRef> = Action::new("vela/query", "query.#GetApplicationTree", QueryGetApplicationTreeReturnsRef);
 
 /// QueryApplyParams is what QueryApply takes.
 #[derive(Default)]
@@ -6403,7 +6403,7 @@ impl From<QueryApplyReturns> for Val<QueryApplyReturns> {
 pub struct QueryApplyReturnsRef(pub Ref<QueryApplyReturns>);
 
 /// The action query.#Apply of vela/query.
-pub const QUERY_APPLY: Action<QueryApplyParams, QueryApplyReturns> = Action::new("vela/query", "query.#Apply");
+pub const QUERY_APPLY: Action<QueryApplyParams, QueryApplyReturns, QueryApplyReturnsRef> = Action::new("vela/query", "query.#Apply", QueryApplyReturnsRef);
 
 /// QueryPatchParams is what QueryPatch takes.
 #[derive(Default)]
@@ -6446,7 +6446,7 @@ impl From<QueryPatchReturns> for Val<QueryPatchReturns> {
 pub struct QueryPatchReturnsRef(pub Ref<QueryPatchReturns>);
 
 /// The action query.#Patch of vela/query.
-pub const QUERY_PATCH: Action<QueryPatchParams, QueryPatchReturns> = Action::new("vela/query", "query.#Patch");
+pub const QUERY_PATCH: Action<QueryPatchParams, QueryPatchReturns, QueryPatchReturnsRef> = Action::new("vela/query", "query.#Patch", QueryPatchReturnsRef);
 
 /// QueryApplyInParallelParams is what QueryApplyInParallel takes.
 #[derive(Default)]
@@ -6489,7 +6489,7 @@ impl From<QueryApplyInParallelReturns> for Val<QueryApplyInParallelReturns> {
 pub struct QueryApplyInParallelReturnsRef(pub Ref<QueryApplyInParallelReturns>);
 
 /// The action query.#ApplyInParallel of vela/query.
-pub const QUERY_APPLY_IN_PARALLEL: Action<QueryApplyInParallelParams, QueryApplyInParallelReturns> = Action::new("vela/query", "query.#ApplyInParallel");
+pub const QUERY_APPLY_IN_PARALLEL: Action<QueryApplyInParallelParams, QueryApplyInParallelReturns, QueryApplyInParallelReturnsRef> = Action::new("vela/query", "query.#ApplyInParallel", QueryApplyInParallelReturnsRef);
 
 /// QueryReadParams is what QueryRead takes.
 #[derive(Default)]
@@ -6532,7 +6532,7 @@ impl From<QueryReadReturns> for Val<QueryReadReturns> {
 pub struct QueryReadReturnsRef(pub Ref<QueryReadReturns>);
 
 /// The action query.#Read of vela/query.
-pub const QUERY_READ: Action<QueryReadParams, QueryReadReturns> = Action::new("vela/query", "query.#Read");
+pub const QUERY_READ: Action<QueryReadParams, QueryReadReturns, QueryReadReturnsRef> = Action::new("vela/query", "query.#Read", QueryReadReturnsRef);
 
 /// QueryListParams is what QueryList takes.
 #[derive(Default)]
@@ -6575,7 +6575,7 @@ impl From<QueryListReturns> for Val<QueryListReturns> {
 pub struct QueryListReturnsRef(pub Ref<QueryListReturns>);
 
 /// The action query.#List of vela/query.
-pub const QUERY_LIST: Action<QueryListParams, QueryListReturns> = Action::new("vela/query", "query.#List");
+pub const QUERY_LIST: Action<QueryListParams, QueryListReturns, QueryListReturnsRef> = Action::new("vela/query", "query.#List", QueryListReturnsRef);
 
 /// QueryDeleteParams is what QueryDelete takes.
 #[derive(Default)]
@@ -6618,7 +6618,7 @@ impl From<QueryDeleteReturns> for Val<QueryDeleteReturns> {
 pub struct QueryDeleteReturnsRef(pub Ref<QueryDeleteReturns>);
 
 /// The action query.#Delete of vela/query.
-pub const QUERY_DELETE: Action<QueryDeleteParams, QueryDeleteReturns> = Action::new("vela/query", "query.#Delete");
+pub const QUERY_DELETE: Action<QueryDeleteParams, QueryDeleteReturns, QueryDeleteReturnsRef> = Action::new("vela/query", "query.#Delete", QueryDeleteReturnsRef);
 
 /// RegistryReadFileParams is what RegistryReadFile takes.
 #[derive(Default)]
@@ -6692,7 +6692,7 @@ impl RegistryReadFileReturnsRef {
 }
 
 /// The action registry.#ReadFile of vela/registry.
-pub const REGISTRY_READ_FILE: Action<RegistryReadFileParams, RegistryReadFileReturns> = Action::new("vela/registry", "registry.#ReadFile");
+pub const REGISTRY_READ_FILE: Action<RegistryReadFileParams, RegistryReadFileReturns, RegistryReadFileReturnsRef> = Action::new("vela/registry", "registry.#ReadFile", RegistryReadFileReturnsRef);
 
 /// TerraformLoadTerraformComponentsParams is what TerraformLoadTerraformComponents takes.
 #[derive(Default)]
@@ -6769,7 +6769,7 @@ impl TerraformLoadTerraformComponentsReturnsRef {
 }
 
 /// The action terraform.#LoadTerraformComponents of vela/terraform.
-pub const TERRAFORM_LOAD_TERRAFORM_COMPONENTS: Action<TerraformLoadTerraformComponentsParams, TerraformLoadTerraformComponentsReturns> = Action::new("vela/terraform", "terraform.#LoadTerraformComponents");
+pub const TERRAFORM_LOAD_TERRAFORM_COMPONENTS: Action<TerraformLoadTerraformComponentsParams, TerraformLoadTerraformComponentsReturns, TerraformLoadTerraformComponentsReturnsRef> = Action::new("vela/terraform", "terraform.#LoadTerraformComponents", TerraformLoadTerraformComponentsReturnsRef);
 
 /// TerraformGetConnectionStatusParamsInputs is generated.
 #[derive(Default)]
@@ -6880,7 +6880,7 @@ impl TerraformGetConnectionStatusReturnsRef {
 }
 
 /// The action terraform.#GetConnectionStatus of vela/terraform.
-pub const TERRAFORM_GET_CONNECTION_STATUS: Action<TerraformGetConnectionStatusParams, TerraformGetConnectionStatusReturns> = Action::new("vela/terraform", "terraform.#GetConnectionStatus");
+pub const TERRAFORM_GET_CONNECTION_STATUS: Action<TerraformGetConnectionStatusParams, TerraformGetConnectionStatusReturns, TerraformGetConnectionStatusReturnsRef> = Action::new("vela/terraform", "terraform.#GetConnectionStatus", TerraformGetConnectionStatusReturnsRef);
 
 /// TimeDateToTimestampParams is what TimeDateToTimestamp takes.
 #[derive(Default)]
@@ -6941,7 +6941,7 @@ impl TimeDateToTimestampReturnsRef {
 }
 
 /// The action time.#DateToTimestamp of vela/time.
-pub const TIME_DATE_TO_TIMESTAMP: Action<TimeDateToTimestampParams, TimeDateToTimestampReturns> = Action::new("vela/time", "time.#DateToTimestamp");
+pub const TIME_DATE_TO_TIMESTAMP: Action<TimeDateToTimestampParams, TimeDateToTimestampReturns, TimeDateToTimestampReturnsRef> = Action::new("vela/time", "time.#DateToTimestamp", TimeDateToTimestampReturnsRef);
 
 /// TimeTimestampToDateParams is what TimeTimestampToDate takes.
 #[derive(Default)]
@@ -7002,7 +7002,7 @@ impl TimeTimestampToDateReturnsRef {
 }
 
 /// The action time.#TimestampToDate of vela/time.
-pub const TIME_TIMESTAMP_TO_DATE: Action<TimeTimestampToDateParams, TimeTimestampToDateReturns> = Action::new("vela/time", "time.#TimestampToDate");
+pub const TIME_TIMESTAMP_TO_DATE: Action<TimeTimestampToDateParams, TimeTimestampToDateReturns, TimeTimestampToDateReturnsRef> = Action::new("vela/time", "time.#TimestampToDate", TimeTimestampToDateReturnsRef);
 
 /// UtilPatchK8sObjectParams is what UtilPatchK8sObject takes.
 #[derive(Default)]
@@ -7063,7 +7063,7 @@ impl UtilPatchK8sObjectReturnsRef {
 }
 
 /// The action util.#PatchK8sObject of vela/util.
-pub const UTIL_PATCH_K8S_OBJECT: Action<UtilPatchK8sObjectParams, UtilPatchK8sObjectReturns> = Action::new("vela/util", "util.#PatchK8sObject");
+pub const UTIL_PATCH_K8S_OBJECT: Action<UtilPatchK8sObjectParams, UtilPatchK8sObjectReturns, UtilPatchK8sObjectReturnsRef> = Action::new("vela/util", "util.#PatchK8sObject", UtilPatchK8sObjectReturnsRef);
 
 /// UtilConvertStringParams is what UtilConvertString takes.
 #[derive(Default)]
@@ -7120,7 +7120,7 @@ impl UtilConvertStringReturnsRef {
 }
 
 /// The action util.#ConvertString of vela/util.
-pub const UTIL_CONVERT_STRING: Action<UtilConvertStringParams, UtilConvertStringReturns> = Action::new("vela/util", "util.#ConvertString");
+pub const UTIL_CONVERT_STRING: Action<UtilConvertStringParams, UtilConvertStringReturns, UtilConvertStringReturnsRef> = Action::new("vela/util", "util.#ConvertString", UtilConvertStringReturnsRef);
 
 /// UtilLogParams is what UtilLog takes.
 #[derive(Default)]
@@ -7181,7 +7181,7 @@ impl From<UtilLogReturns> for Val<UtilLogReturns> {
 pub struct UtilLogReturnsRef(pub Ref<UtilLogReturns>);
 
 /// The action util.#Log of vela/util.
-pub const UTIL_LOG: Action<UtilLogParams, UtilLogReturns> = Action::new("vela/util", "util.#Log");
+pub const UTIL_LOG: Action<UtilLogParams, UtilLogReturns, UtilLogReturnsRef> = Action::new("vela/util", "util.#Log", UtilLogReturnsRef);
 
 /// VelaconfigReadParams is what VelaconfigRead takes.
 #[derive(Default)]
@@ -7291,7 +7291,7 @@ impl VelaconfigReadReturnsRef {
 }
 
 /// The action velaconfig.#Read of vela/velaconfig.
-pub const VELACONFIG_READ: Action<VelaconfigReadParams, VelaconfigReadReturns> = Action::new("vela/velaconfig", "velaconfig.#Read");
+pub const VELACONFIG_READ: Action<VelaconfigReadParams, VelaconfigReadReturns, VelaconfigReadReturnsRef> = Action::new("vela/velaconfig", "velaconfig.#Read", VelaconfigReadReturnsRef);
 
 /// The definition builtin.#Steps of vela/builtin.
 pub const BUILTIN_STEPS: PackageSchema = PackageSchema::new("vela/builtin", "builtin.#Steps");

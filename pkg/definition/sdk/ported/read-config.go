@@ -67,11 +67,9 @@ func ReadConfig() ([]byte, error) {
 		Description: "Read a config, whichever holds it: a Config's Secret or a legacy one",
 		Params:      configParams,
 		Run: sdk.Obj{
-			{"output", sdk.All(sdk.ConfigReadConfig, sdk.Obj{
-				{"$params", configRef.With(sdk.Obj{
-					{params, params_},
-				})},
-			})},
+			{"output", sdk.ConfigReadConfig.CallWith(configRef.With(sdk.Obj{
+				{params, params_},
+			}))},
 		},
 	}.Publish()
 }

@@ -99,6 +99,17 @@ type lang struct {
 	loopVars map[string]int
 	// lambda is a callback taking params and giving body.
 	lambda func(params []string, body, ind string) string
+	// results are the fields and lets holding an action's call, by CUE name,
+	// read through the action's typed result where readResults is set.
+	results     map[string]gCall
+	readResults bool
+	// field reads the field name of a returns mirror, and tail reads keys
+	// below base, a mirror where mirror is set, of a type the SDK does not know.
+	field func(base, name string) string
+	tail  func(base string, keys []string, mirror bool) string
+	// unwrap is a mirror read as the reference it reads through, where a
+	// mirror is not a reference itself.
+	unwrap func(base string) string
 	// markMethod is a Marked method's name, from its name in TypeScript.
 	markMethod func(string) string
 	// withChain is whether With takes one value, so several are chained.
@@ -184,6 +195,9 @@ func (l lang) node(n gNode, ind string) string {
 			return l.node(o, ind)
 		}
 		items := withFirst(x.items)
+		if c, ok := x.items[0].(gCall); ok && items == nil && l.readResults && callsAction(c) {
+			return l.callAction(c, x.items[1:], ind)
+		}
 		args := make([]string, len(items))
 		for i, a := range items {
 			args[i] = l.node(a, ind)
@@ -655,7 +669,7 @@ var tsLang = lang{
 		"all": "all", "with": "with", "marked": "marked", "let": "Let", "if": "If", "rawParam": "rawParam", "decl": "decl", "orElse": "orElse", "optional": "optional", "required": "required",
 		"markers": "markers", "usage": "usage", "patchKey": "patchKey", "patchStrategy": "patchStrategy", "sensitive": "sensitive", "defaultFrom": "default",
 		"add": "add", "sub": "sub", "mul": "mul", "div": "div", "neg": "neg", "gt": "gt", "ge": "ge", "lt": "lt", "le": "le", "matches": "matches", "notMatches": "notMatches", "len": "len", "at": "at", "listFor": "listFor", "listForKV": "listForKV", "objFor": "objFor", "objForKV": "objForKV", "thenFor": "thenFor", "thenForKV": "thenForKV", "onlyIf": "onlyIf", "letIn": "letIn",
-		"firstOf": "firstOf", "rest": "rest", "field": "field", "key": "key", "spread": "spread", "open": "open"},
+		"firstOf": "firstOf", "rest": "rest", "field": "field", "key": "key", "spread": "spread", "open": "open", "result": "result", "resultHidden": "hidden", "returns": "returns()", "callWith": "callWith"},
 	computed: func(k string) string { return "[" + k + "]" },
 	types: withTypeOps(map[string]string{"string": "stringType", "int": "intType", "bool": "boolType", "number": "numberType",
 		"enum": "enumType"}, [6]string{"anyType", "objectType", "listType", "mapType", "oneOf", "closed"}, lowerFirst),
@@ -667,6 +681,15 @@ var tsLang = lang{
 
 func init() {
 	tsLang.ref = func(l lang, r gRef) string { return refPath(l, r, "p", "ctx", tsLang.key, false) }
+	tsLang.readResults = true
+	tsLang.field = func(base, name string) string { return tsSel(base, name) }
+	tsLang.tail = func(base string, keys []string, _ bool) string {
+		q := make([]string, len(keys))
+		for i, k := range keys {
+			q[i] = jsString(k)
+		}
+		return base + ".get(" + strings.Join(q, ", ") + ")"
+	}
 	tsLang.rawStr = func(s string) string {
 		if strings.Contains(s, "\n") && !strings.ContainsAny(s, "`") && !strings.Contains(s, "${") {
 			return "String.raw`" + s + "`"
@@ -706,7 +729,7 @@ func init() {
 // tsRefMethods are what a TypeScript reference has; a field of the same name
 // is read by index.
 var tsRefMethods = map[string]bool{"default": true, "eq": true, "ne": true, "gt": true, "ge": true, "lt": true,
-	"le": true, "and": true, "or": true, "not": true, "isSet": true, "isUnset": true, "with": true, "map": true}
+	"le": true, "and": true, "or": true, "not": true, "isSet": true, "isUnset": true, "with": true, "map": true, "returns": true, "get": true}
 
 func refPath(l lang, r gRef, params, ctx string, key func(string) string, pyItems bool) string {
 	sel := func(base, k string) string {
@@ -724,6 +747,9 @@ func refPath(l lang, r gRef, params, ctx string, key func(string) string, pyItem
 		out = sel(params, r.name)
 	case "local":
 		out = l.local(r.name)
+		if s, ok := l.readResult(out, l.results[r.name], r.path); ok {
+			return s
+		}
 	default:
 		out = ctx
 	}
@@ -733,9 +759,18 @@ func refPath(l lang, r gRef, params, ctx string, key func(string) string, pyItem
 	return out
 }
 
+// tsSel reads the field k of base in TypeScript.
+func tsSel(base, k string) string {
+	if tsLang.key(k) == k && !tsRefMethods[k] {
+		return base + "." + k
+	}
+	return base + "[" + jsString(k) + "]"
+}
+
 func emitTS(d *sdkDef) (string, error) {
 	l := tsLang
 	l.locs = map[string]bool{}
+	l.results = actionResults(d)
 	l.loopVars = map[string]int{}
 	l.kinds = map[string]bool{}
 	l.stds = map[string]bool{}
@@ -772,7 +807,12 @@ func emitTS(d *sdkDef) (string, error) {
 		importSet[n] = true
 	}
 	body, decls := declareLocals(b.String(), l.locs, l.taken(words(tsKeywords), importSet, used, l.kinds, setOf(std), map[string]bool{fn: true}),
-		func(id, kind, n string) string { return "const " + id + " = " + kind + "(" + jsString(n) + ");\n" })
+		func(id, kind, n string) string {
+			if action, method, ok := l.resultOf(kind, n); ok {
+				return "const " + id + " = " + l.method(action, method+"("+jsString(n)+")") + ";\n"
+			}
+			return "const " + id + " = " + kind + "(" + jsString(n) + ");\n"
+		})
 	// Indented with tabs: a tab inside CUE as is may be part of a description.
 	head := "// " + d.name + ", generated from its CUE by structured.GenerateSDK.\n" +
 		"import { " + strings.Join(imports, ", ") + " } from \"../../ts/typed\";\n" +
@@ -861,7 +901,7 @@ var pyLang = lang{
 		"all": "all_of", "with": "with_", "marked": "marked", "let": "Let", "if": "If", "rawParam": "raw_param", "decl": "decl", "orElse": "or_else", "optional": "optional", "required": "required",
 		"markers": "markers", "usage": "usage", "patchKey": "patch_key", "patchStrategy": "patch_strategy", "sensitive": "sensitive", "defaultFrom": "default",
 		"add": "add", "sub": "sub", "mul": "mul", "div": "div", "neg": "neg", "gt": "gt", "ge": "ge", "lt": "lt", "le": "le", "matches": "matches", "notMatches": "not_matches", "len": "len_", "at": "at", "listFor": "list_for", "listForKV": "list_for_kv", "objFor": "obj_for", "objForKV": "obj_for_kv", "thenFor": "then_for", "thenForKV": "then_for_kv", "onlyIf": "only_if", "letIn": "let_in",
-		"firstOf": "first_of", "rest": "rest", "field": "field", "key": "key", "spread": "spread", "open": "open_"},
+		"firstOf": "first_of", "rest": "rest", "field": "field", "key": "key", "spread": "spread", "open": "open_", "result": "result", "resultHidden": "hidden", "returns": "returns()", "callWith": "call_with"},
 	computed: func(k string) string { return k },
 	types: withTypeOps(map[string]string{"string": "string_type", "int": "int_type", "bool": "bool_type", "number": "number_type",
 		"enum": "enum_type"}, [6]string{"any_type", "object_type", "list_type", "map_type", "one_of", "closed"}, pySnake),
@@ -873,6 +913,21 @@ var pyLang = lang{
 
 func init() {
 	pyLang.ref = func(l lang, r gRef) string { return refPath(l, r, "p", "ctx", jsString, true) }
+	pyLang.readResults = true
+	pyLang.field = func(base, name string) string {
+		prop := pyName(name)
+		if pyRefMethods[prop] {
+			prop += "_"
+		}
+		return base + "." + prop
+	}
+	pyLang.tail = func(base string, keys []string, _ bool) string {
+		q := make([]string, len(keys))
+		for i, k := range keys {
+			q[i] = jsString(k)
+		}
+		return base + ".get(" + strings.Join(q, ", ") + ")"
+	}
 	pyLang.rawStr = func(s string) string {
 		if strings.Contains(s, "\n") && !strings.Contains(s, "'''") && !strings.HasSuffix(s, "\\") && !strings.HasSuffix(s, "'") {
 			return "r'''" + s + "'''"
@@ -950,6 +1005,7 @@ func pyImport(mod string, names []string) string {
 func emitPy(d *sdkDef) (string, error) {
 	l := pyLang
 	l.locs = map[string]bool{}
+	l.results = actionResults(d)
 	l.loopVars = map[string]int{}
 	l.kinds = map[string]bool{}
 	l.stds = map[string]bool{}
@@ -995,6 +1051,9 @@ func emitPy(d *sdkDef) (string, error) {
 		taken[n] = true
 	}
 	body, decls := declareLocals(b.String(), l.locs, taken, func(id, kind, n string) string {
+		if action, method, ok := l.resultOf(kind, n); ok {
+			return id + " = " + l.method(action, method+"("+jsString(n)+")") + "\n"
+		}
 		if kind == "def" {
 			kind = "def_"
 		}
@@ -1036,7 +1095,7 @@ var goLang = lang{
 		"or": "sdk.Or", "all": "sdk.All", "with": "With", "marked": "sdk.Marked", "let": "sdk.Let", "if": "sdk.If", "rawParam": "sdk.RawParam", "decl": "sdk.Decl", "orElse": "sdk.OrElse", "optional": "sdk.Optional",
 		"required": "sdk.Required", "markers": "sdk.Markers", "usage": "sdk.Usage", "patchKey": "sdk.PatchKey",
 		"patchStrategy": "sdk.PatchStrategy", "sensitive": "sdk.Sensitive", "defaultFrom": "DefaultFrom", "add": "sdk.Add", "sub": "sdk.Sub", "mul": "sdk.Mul", "div": "sdk.Div", "neg": "sdk.Neg", "gt": "sdk.Gt", "ge": "sdk.Ge", "lt": "sdk.Lt", "le": "sdk.Le", "matches": "sdk.Matches", "notMatches": "sdk.NotMatches", "len": "sdk.Len", "at": "sdk.At", "listFor": "sdk.ListFor", "listForKV": "sdk.ListForKV", "objFor": "sdk.ObjFor", "objForKV": "sdk.ObjForKV", "thenFor": "sdk.ThenFor", "thenForKV": "sdk.ThenForKV", "onlyIf": "sdk.OnlyIf", "letIn": "sdk.LetIn",
-		"firstOf": "sdk.FirstOf", "rest": "sdk.Rest", "field": "sdk.Field", "key": "sdk.Key", "spread": "sdk.Spread", "open": "sdk.Open"},
+		"firstOf": "sdk.FirstOf", "rest": "sdk.Rest", "field": "sdk.Field", "key": "sdk.Key", "spread": "sdk.Spread", "result": "Result", "resultHidden": "Hidden", "returns": "Returns()", "callWith": "CallWith", "open": "sdk.Open"},
 	computed: func(k string) string { return k },
 	types: withTypeOps(map[string]string{"string": "sdk.StringType", "int": "sdk.IntType", "bool": "sdk.BoolType", "number": "sdk.NumberType",
 		"enum": "sdk.EnumType"}, [6]string{"sdk.AnyType", "sdk.ObjectType", "sdk.ListType", "sdk.MapType", "sdk.OneOf", "sdk.Closed"},
@@ -1061,6 +1120,9 @@ func init() {
 			out = "sdk.P(" + strconv.Quote(r.name) + ")"
 		case "local":
 			out = l.local(r.name)
+			if s, ok := l.readResult(out, l.results[r.name], r.path); ok {
+				return s
+			}
 		default:
 			out = "ctx"
 		}
@@ -1117,6 +1179,7 @@ func emitGo(d *sdkDef, fn string) (string, error) {
 	l := goLang
 	l.cue = &d.cue
 	l.locs = map[string]bool{}
+	l.results = actionResults(d)
 	l.loopVars = map[string]int{}
 	set := roleSet(d.kind)
 	q := "sdk"
@@ -1141,6 +1204,9 @@ func emitGo(d *sdkDef, fn string) (string, error) {
 	b.WriteString("\t}.Publish()\n}\n")
 	code, decls := declareLocals(b.String(), l.locs, l.taken(words(goKeywords), map[string]bool{q: true}),
 		func(id, kind, n string) string {
+			if action, method, ok := l.resultOf(kind, n); ok {
+				return "\t" + id + " := " + l.method(action, method+"("+strconv.Quote(n)+")") + "\n"
+			}
 			ctor := map[string]string{"local": "Local", "def": "Definition", "hidden": "Hidden"}[kind]
 			return "\t" + id + " := sdk." + ctor + "(" + strconv.Quote(n) + ")\n"
 		})
@@ -1210,4 +1276,176 @@ func mergeObjects(items []gNode) (gObj, bool) {
 		out.fields = append(out.fields, o.fields...)
 	}
 	return out, len(items) > 0
+}
+
+// callsAction is whether c is a package's action, rather than a definition.
+func callsAction(c gCall) bool { return c.t != nil && c.t != schemaBinding }
+
+// actionResults are the fields and lets of d holding an action's call, by
+// their CUE name; a name bound to two actions is left out.
+func actionResults(d *sdkDef) map[string]gCall {
+	out := map[string]gCall{}
+	clash := map[string]bool{}
+	var walk func(n gNode)
+	walk = func(n gNode) {
+		switch x := n.(type) {
+		case gObj:
+			for _, f := range x.fields {
+				if f.kind == fPlain || f.kind == fLet {
+					if c, ok := actionCall(f.val); ok {
+						if prev, seen := out[f.key]; seen && (prev.path != c.path || prev.fn != c.fn) {
+							clash[f.key] = true
+						}
+						out[f.key] = c
+					}
+				}
+				walk(f.val)
+				if f.cond != nil {
+					walk(f.cond)
+				}
+			}
+		case gList:
+			for _, it := range x.items {
+				walk(it)
+			}
+		case gAll:
+			for _, it := range x.items {
+				walk(it)
+			}
+		case gLoop:
+			walk(x.body)
+		}
+	}
+	walk(d.spec)
+	if d.helpers != nil {
+		walk(d.helpers)
+	}
+	for n := range clash {
+		delete(out, n)
+	}
+	return out
+}
+
+// actionCall is the action n calls, bare: a typed call, or the action
+// unified with what sets its params.
+func actionCall(n gNode) (gCall, bool) {
+	switch x := n.(type) {
+	case gCall:
+		if callsAction(x) {
+			return gCall{path: x.path, fn: x.fn, t: x.t, bare: true}, true
+		}
+	case gAll:
+		if len(x.items) > 0 {
+			if c, ok := x.items[0].(gCall); ok && c.bare && callsAction(c) {
+				return c, true
+			}
+		}
+	}
+	return gCall{}, false
+}
+
+// resultOf is the action whose call the variable of kind and name holds, and
+// the method naming its field, where reads go through the action's result.
+func (l lang) resultOf(kind, name string) (action, method string, ok bool) {
+	if !l.readResults {
+		return "", "", false
+	}
+	cueName := name
+	if kind == "hidden" {
+		cueName = "_" + name
+	} else if kind != "local" {
+		return "", "", false
+	}
+	c, found := l.results[cueName]
+	if !found {
+		return "", "", false
+	}
+	method = l.names["result"]
+	if kind == "hidden" {
+		method = l.names["resultHidden"]
+	}
+	return l.bound(c, ""), method, true
+}
+
+// callAction is the action c called with rest: with its params where rest is
+// one object of $params alone, otherwise holding rest as its own fields.
+func (l lang) callAction(c gCall, rest []gNode, ind string) string {
+	action := l.bound(c, ind)
+	if len(rest) == 1 {
+		if o, ok := rest[0].(gObj); ok && len(o.fields) == 1 && o.fields[0].kind == fPlain && o.fields[0].key == "$params" {
+			return l.method(action, l.names["callWith"]+"("+l.node(o.fields[0].val, ind)+")")
+		}
+	}
+	args := make([]string, len(rest))
+	for i, a := range rest {
+		args[i] = l.node(a, ind)
+	}
+	if l.withChain {
+		out := action
+		for _, a := range args {
+			out = l.method(out, l.names["with"]+"("+a+")")
+		}
+		return out
+	}
+	return l.method(action, l.names["with"]+"("+strings.Join(args, ", ")+")")
+}
+
+// readResult is a read of path inside the call c's field, from the variable
+// v: through the action's typed result where path starts at $returns.
+func (l lang) readResult(v string, c gCall, path []string) (string, bool) {
+	if !l.readResults || len(path) == 0 || path[0] != "$returns" || c.t == nil || c.t.returns == nil {
+		return "", false
+	}
+	out, t := l.method(v, l.names["returns"]), c.t.returns
+	mirror := func(s string) string {
+		if l.unwrap != nil {
+			return l.unwrap(s)
+		}
+		return s
+	}
+	if len(path) == 1 {
+		return mirror(out), true
+	}
+	for i, p := range path[1:] {
+		f := returnsField(t, p)
+		if f == nil {
+			return l.tail(out, path[1+i:], true), true
+		}
+		out = l.field(out, p)
+		rest := path[2+i:]
+		ft := returnsMirror(f.typ)
+		if ft == nil {
+			if len(rest) > 0 {
+				return l.tail(out, rest, false), true
+			}
+			return out, true
+		}
+		if len(rest) == 0 {
+			return mirror(out), true
+		}
+		t = ft
+	}
+	return out, true
+}
+
+// returnsMirror is t where a provider's returns read it through a mirror of its
+// own, as the mirrorer writes them: a struct with fields, or a closed one.
+func returnsMirror(t *genType) *genType {
+	for t != nil && t.kind == "expr" {
+		t = t.elem
+	}
+	if t == nil || t.kind != "struct" || t.open && len(t.fields) == 0 {
+		return nil
+	}
+	return t
+}
+
+// returnsField is the field of t named name.
+func returnsField(t *genType, name string) *genField {
+	for i := range t.fields {
+		if t.fields[i].name == name {
+			return &t.fields[i]
+		}
+	}
+	return nil
 }

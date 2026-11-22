@@ -4,7 +4,7 @@ use vela_definitions::providers::*;
 
 /// check_metrics publishes check-metrics.
 pub fn check_metrics() -> String {
-	let check = local("check");
+	let check = METRICS_PROM_CHECK.result("check");
 	WorkflowStepDefinition {
 		name: "check-metrics",
 		imports: vec!["vela/builtin", "vela/metrics"],
@@ -30,22 +30,22 @@ pub fn check_metrics() -> String {
 				..Default::default()
 			}),
 			"fail" => obj! {
-				If(check.get(["$returns", "failed"]).is_set()) => obj! {
-					If(eq(check.get(["$returns", "failed"]), true)) => obj! {
+				If(check.returns().failed().is_set()) => obj! {
+					If(eq(check.returns().failed(), true)) => obj! {
 						"breakWorkflow" => call(BUILTIN_FAIL, BuiltinFailParams {
-							message: check.get(["$returns", "message"]).into(),
+							message: check.returns().message().into(),
 							..Default::default()
 						}),
 					},
 				},
 			},
 			"wait" => all!(call(BUILTIN_CONDITIONAL_WAIT, BuiltinConditionalWaitParams {
-				r#continue: check.get(["$returns", "result"]).into(),
+				r#continue: check.returns().result().into(),
 				..Default::default()
 			}), obj! {
-				If(check.get(["$returns", "message"]).is_set()) => obj! {
+				If(check.returns().message().is_set()) => obj! {
 					"$params" => obj! {
-						"message" => check.get(["$returns", "message"]),
+						"message" => check.returns().message(),
 					},
 				},
 			}),

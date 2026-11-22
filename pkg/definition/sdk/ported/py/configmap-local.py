@@ -7,7 +7,7 @@ from vela_definitions.source import KubeGet, KubeGetParams
 
 p = param_refs()
 ctx = context()
-cm = hidden("cm")
+cm = KubeGet.hidden("cm")
 
 print(define_source(
 	"configmap-local",
@@ -34,7 +34,7 @@ print(define_source(
 			}),
 		)),
 		"output": {
-			"data": cm["$returns"].data,
+			"data": cm.returns().get("data"),
 		},
 	},
 ))

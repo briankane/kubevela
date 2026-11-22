@@ -14,10 +14,10 @@ pub fn webhook() -> String {
 	let request = def("request");
 	let url = def("url");
 	let data = local("data");
-	let read = local("read");
+	let read = KUBE_READ.result("read");
 	let req = local("req");
 	let secret_ = local("secret");
-	let stringValue = local("stringValue");
+	let stringValue = UTIL_CONVERT_STRING.result("stringValue");
 	WorkflowStepDefinition {
 		name: "webhook",
 		imports: vec!["vela/builtin", "vela/http", "vela/kube", "vela/util"],
@@ -46,10 +46,10 @@ pub fn webhook() -> String {
 					..Default::default()
 				}),
 				"stringValue" => call(UTIL_CONVERT_STRING, UtilConvertStringParams {
-					bt: as_val(base64::decode(Value::Null, at(read.get(["$returns", "value", "data"]), ref_.get("key")))),
+					bt: as_val(base64::decode(Value::Null, at(read.returns().value().get("data"), ref_.get("key")))),
 					..Default::default()
 				}),
-				"str" => stringValue.get(["$returns", "str"]),
+				"str" => stringValue.returns().str(),
 			},
 			// #PostJSONTo posts #request, a body of JSON, to a URL given as is or read
 			// from a Secret; opts adds to the request. The body is passed in a struct so
@@ -115,7 +115,7 @@ pub fn webhook() -> String {
 						})),
 						..Default::default()
 					}),
-					"value" => json::marshal(read.get(["$returns", "value"])),
+					"value" => json::marshal(read.returns().value()),
 				},
 				If(p("data").is_set()) => obj! {
 					"value" => json::marshal(p("data")),

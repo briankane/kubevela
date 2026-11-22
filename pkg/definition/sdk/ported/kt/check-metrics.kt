@@ -4,7 +4,7 @@ package ported
 import io.kubevela.definitions.*
 import io.kubevela.definitions.providers.*
 
-private val check = local("check")
+private val check = MetricsPromCheck.result("check")
 
 /** checkMetrics publishes check-metrics. */
 fun checkMetrics(): String = defineWorkflowStep(
@@ -31,20 +31,20 @@ fun checkMetrics(): String = defineWorkflowStep(
 			failDuration = As<String>(orElse(p("failDuration"), "2m")),
 		)),
 		"fail" to obj(
-			If(check["\$returns", "failed"].isSet()) to obj(
-				If(eq(check["\$returns", "failed"], true)) to obj(
+			If(check.returns().failed.isSet()) to obj(
+				If(eq(check.returns().failed, true)) to obj(
 					"breakWorkflow" to call(BuiltinFail, BuiltinFailParams(
-						message = check["\$returns", "message"],
+						message = check.returns().message,
 					)),
 				),
 			),
 		),
 		"wait" to all(call(BuiltinConditionalWait, BuiltinConditionalWaitParams(
-			`continue` = check["\$returns", "result"],
+			`continue` = check.returns().result,
 		)), obj(
-			If(check["\$returns", "message"].isSet()) to obj(
+			If(check.returns().message.isSet()) to obj(
 				"\$params" to obj(
-					"message" to check["\$returns", "message"],
+					"message" to check.returns().message,
 				),
 			),
 		)),

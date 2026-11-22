@@ -8,7 +8,7 @@ private val ownedAppStatus = def("OwnedAppStatus")
 private val placement = def("Placement")
 private val registry = local("Registry")
 private val namespace = hidden("namespace")
-private val render = hidden("render")
+private val render = ModuleRender.hidden("render")
 private val first = local("first")
 private val fromAddon = local("fromAddon")
 private val phase = local("phase")
@@ -61,15 +61,13 @@ fun module(): String = defineComponent(
 		Let("fromAddon") to and(at(ctx["appLabels"], "addons.oam.dev/name").isSet(), at(ctx["appAnnotations"], "modules.oam.dev/install-namespace").isSet()),
 		namespace to firstOf(onlyIf(fromAddon, at(ctx["appAnnotations"], "modules.oam.dev/install-namespace")), ctx["namespace"]),
 		// The provider checks placement, during admission too.
-		render to all(ModuleRender, obj(
-			"\$params" to obj(
-				"module" to p("module"),
-				"registry" to p("registry"),
-				"namespace" to namespace,
-				"version" to p("version"),
-				If(p("placement").isSet()) to obj(
-					"placement" to p("placement"),
-				),
+		render to ModuleRender.callWith(obj(
+			"module" to p("module"),
+			"registry" to p("registry"),
+			"namespace" to namespace,
+			"version" to p("version"),
+			If(p("placement").isSet()) to obj(
+				"placement" to p("placement"),
 			),
 		)),
 	),
@@ -82,6 +80,6 @@ fun module(): String = defineComponent(
 		"namespace" to paramOf(anyType).optional().removed("namespace is no longer accepted: a module's definitions install into the namespace of the Application that installs it"),
 	)),
 	workload = obj(
-		"resource" to render["\$returns", "application"],
+		"resource" to render.returns().application,
 	),
 )

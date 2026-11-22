@@ -1,7 +1,7 @@
 """notification, generated from its CUE by structured.GenerateSDK."""
-from vela_definitions.define import (If, Let, NULL, all_of, and_, any_type, at, bool_type, call, closed, context, decl,
-                                     def_, int_type, list_type, local, marked, object_type, one_of, open_, optional,
-                                     param_of, param_refs, spread, string_type)
+from vela_definitions.define import (If, Let, NULL, and_, any_type, at, bool_type, call, closed, context, decl, def_,
+                                     int_type, list_type, local, marked, object_type, one_of, open_, optional, param_of,
+                                     param_refs, spread, string_type)
 from vela_definitions.roles import define_workflow_step
 from vela_definitions.kinds import secret
 from vela_definitions.stdlib import base64_, json_
@@ -23,13 +23,13 @@ e = local("e")
 mail = local("mail")
 opts_ = local("opts")
 pw = local("pw")
-read = local("read")
+read = KubeRead.result("read")
 req = local("req")
 secret_ = local("secret")
 slackBlock = local("slackBlock")
 slackOption = local("slackOption")
 slackText = local("slackText")
-stringValue = local("stringValue")
+stringValue = UtilConvertString.result("stringValue")
 
 print(define_workflow_step(
 	"notification",
@@ -60,9 +60,9 @@ print(define_workflow_step(
 				}),
 			)),
 			"stringValue": call(UtilConvertString, UtilConvertStringParams(
-				bt=base64_.decode(NULL, at(read["$returns"].value.data, ref.key)),
+				bt=base64_.decode(NULL, at(read.returns().value.get("data"), ref.key)),
 			)),
-			"str": stringValue["$returns"].str,
+			"str": stringValue.returns().str,
 		},
 		# #PostJSONTo posts #request, a body of JSON, to a URL given as is or read
 		# from a Secret; opts adds to the request. The body is passed in a struct so
@@ -282,25 +282,21 @@ print(define_workflow_step(
 					"content": e.content,
 				},
 				If(pw.value.is_set()): {
-					"send": all_of(EmailSendEmail, {
-						"$params": mail.with_({
-							"from": {
-								"password": pw.value,
-							},
-						}),
-					}),
+					"send": EmailSendEmail.call_with(mail.with_({
+						"from": {
+							"password": pw.value,
+						},
+					})),
 				},
 				If(and_(pw.secretRef.is_set(), pw.value.is_unset())): {
 					"secret": secretString.with_({
 						ref: pw.secretRef,
 					}),
-					"send": all_of(EmailSendEmail, {
-						"$params": mail.with_({
-							"from": {
-								"password": secret_.str,
-							},
-						}),
-					}),
+					"send": EmailSendEmail.call_with(mail.with_({
+						"from": {
+							"password": secret_.str,
+						},
+					})),
 				},
 			},
 		},

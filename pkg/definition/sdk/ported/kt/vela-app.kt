@@ -11,7 +11,7 @@ private val name = def("name")
 private val namespace = def("namespace")
 private val service = def("service")
 private val liveStatus = local("LiveStatus")
-private val app = hidden("app")
+private val app = KubeGet.hidden("app")
 private val clusters = hidden("clusters")
 private val names = hidden("names")
 private val ns = hidden("ns")
@@ -87,7 +87,7 @@ fun velaApp(): String = defineSource(
 				namespace to ns,
 			))),
 		)),
-		status to oneOf(obj()).default(app["\$returns", "status"]),
+		status to oneOf(obj()).default(app.returns().ref["status"]),
 		services to oneOf(arr()).default(status["services"]),
 		placed to listFor(services, { s -> obj(
 				"name" to s["name"],

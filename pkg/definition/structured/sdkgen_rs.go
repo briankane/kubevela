@@ -68,7 +68,7 @@ var rsLang = lang{
 		"all": "all!", "with": "with", "marked": "marked", "let": "Let", "if": "If", "rawParam": "raw_param", "decl": "decl", "orElse": "or_else", "optional": "optional", "required": "required", "markers": "markers!", "usage": "usage", "patchKey": "patch_key",
 		"patchStrategy": "patch_strategy", "sensitive": "sensitive", "defaultFrom": "default_from",
 		"add": "add", "sub": "sub", "mul": "mul", "div": "div", "neg": "neg", "gt": "gt", "ge": "ge", "lt": "lt", "le": "le", "matches": "matches", "notMatches": "not_matches", "len": "len", "at": "at", "listFor": "list_for", "listForKV": "list_for_kv", "objFor": "obj_for", "objForKV": "obj_for_kv", "thenFor": "then_for", "thenForKV": "then_for_kv", "onlyIf": "only_if", "letIn": "let_in",
-		"firstOf": "first_of!", "rest": "rest()", "field": "field!", "key": "key", "spread": "spread", "open": "open"},
+		"firstOf": "first_of!", "rest": "rest()", "field": "field!", "key": "key", "spread": "spread", "open": "open", "result": "result", "resultHidden": "hidden", "returns": "returns()", "callWith": "call_with"},
 	computed: func(k string) string { return k },
 	types: withTypeOps(map[string]string{"string": "string_type()", "int": "int_type()", "bool": "bool_type()", "number": "number_type()",
 		"enum": "enum_type!"}, [6]string{"any_type()", "object_type()", "list_type", "map_type", "one_of!", "closed"}, pySnake),
@@ -107,6 +107,9 @@ func init() {
 				return l.local(r.name) + ".clone()"
 			}
 			out = l.local(r.name)
+			if s, ok := l.readResult(out, l.results[r.name], r.path); ok {
+				return s
+			}
 		}
 		switch len(r.path) {
 		case 0:
@@ -153,6 +156,7 @@ func init() {
 func emitRs(d *sdkDef, fn string) (string, error) {
 	l := rsLang
 	l.locs = map[string]bool{}
+	l.results = actionResults(d)
 	l.loopVars = map[string]int{}
 	l.kinds = map[string]bool{}
 	l.stds = map[string]bool{}
@@ -193,7 +197,12 @@ func emitRs(d *sdkDef, fn string) (string, error) {
 	}, func(xs []string) string { return "vec![" + strings.Join(xs, ", ") + "]" }))
 	b.WriteString("\t\t..Default::default()\n\t}\n\t.publish()\n}\n")
 	code, decls := declareLocals(b.String(), l.locs, l.taken(rsKeywords, l.kinds, setOf(stdNames(l.stds, lowerFirst)), map[string]bool{"obj": true, "arr": true, "all": true, fn: true}),
-		func(id, kind, n string) string { return "\tlet " + id + " = " + kind + "(" + rsString(n) + ");\n" })
+		func(id, kind, n string) string {
+			if action, method, ok := l.resultOf(kind, n); ok {
+				return "\tlet " + id + " = " + l.method(action, method+"("+rsString(n)+")") + ";\n"
+			}
+			return "\tlet " + id + " = " + kind + "(" + rsString(n) + ");\n"
+		})
 	code = strings.Replace(code, "() -> String {\n", "() -> String {\n"+decls, 1)
 	head := "// " + d.name + ", generated from its CUE by structured.GenerateSDK.\nuse " + RustCrate + "::*;\n"
 	if usesSet {

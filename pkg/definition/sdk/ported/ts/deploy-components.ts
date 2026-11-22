@@ -9,8 +9,8 @@ const ctx = context();
 const deliveryStep = local("DeliveryStep");
 const loadedNames = hidden("loadedNames");
 const missingComponents = hidden("missingComponents");
-const components = local("components");
-const placements = local("placements");
+const components = oam.LoadComponets.result("components");
+const placements = multicluster.GetPlacementsFromTopologyPolicies.result("placements");
 
 console.log(defineWorkflowStep({
 	name: "deploy-components",
@@ -33,7 +33,7 @@ console.log(defineWorkflowStep({
 	run: {
 		components: oam.LoadComponets,
 		// Iterating (not an indexed lookup) avoids evaluating before "components" resolves.
-		[loadedNames]: listForKV(components.$returns.value, (name, _) => name),
+		[loadedNames]: listForKV(components.returns().value, (name, _) => name),
 		[missingComponents]: listFor(p.components, (entry) => onlyIf(not(list.contains(loadedNames, entry.name)), entry.name)),
 		[If(gt(len(missingComponents), 0))]: {
 			validateComponents: call(builtin.Fail, {
@@ -42,14 +42,14 @@ console.log(defineWorkflowStep({
 		},
 		[If(eq(len(missingComponents), 0))]: {
 			deploy: {
-				...spread(objForKV(components.$returns.value, (name, comp) => ({
+				...spread(objForKV(components.returns().value, (name, comp) => ({
 						...spread(objFor(p.components, (entry) => onlyIf(eq(entry.name, name), {
 								[key(fmt`${name}`)]: {
 									placements: call(multicluster.GetPlacementsFromTopologyPolicies, {
 										policies: entry.policies,
 									}),
 									apply: {
-										...spread(objFor(placements.$returns.placements, (p_) => ({
+										...spread(objFor(placements.returns().placements, (p_) => ({
 												[key(fmt`${p_.cluster}-${p_.namespace}`)]: call(oam.ApplyComponent, {
 													value: comp,
 													cluster: p_.cluster,

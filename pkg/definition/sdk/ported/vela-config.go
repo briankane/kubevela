@@ -27,7 +27,7 @@ import (
 func VelaConfig() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
-	cfg := sdk.Hidden("cfg")
+	cfg := source.VelaconfigRead.Hidden("cfg")
 	consumerNamespace := sdk.Hidden("consumerNamespace")
 	return sdk.SourceDefinition{
 		Name:        "vela-config",
@@ -64,19 +64,17 @@ func VelaConfig() ([]byte, error) {
 			// Which configs a source may read depends on the namespace of the Application it resolves
 			// for, so the resolved value is cached per namespace rather than shared across them.
 			{consumerNamespace, ctx.Get("appNamespace")},
-			{cfg, sdk.All(source.VelaconfigRead, sdk.Obj{
-				{"$params", sdk.Obj{
-					{"name", sdk.P("name")},
-					{sdk.If(sdk.P("namespace").IsSet()), sdk.Obj{
-						{"namespace", sdk.P("namespace")},
-					}},
+			{cfg, source.VelaconfigRead.CallWith(sdk.Obj{
+				{"name", sdk.P("name")},
+				{sdk.If(sdk.P("namespace").IsSet()), sdk.Obj{
+					{"namespace", sdk.P("namespace")},
 				}},
 			})},
 			{"output", sdk.Obj{
-				{"properties", cfg.Get("$returns", "properties")},
-				{"template", cfg.Get("$returns", "template")},
-				{"output", cfg.Get("$returns", "output")},
-				{"outputs", cfg.Get("$returns", "outputs")},
+				{"properties", cfg.Returns().Properties()},
+				{"template", cfg.Returns().Template()},
+				{"output", cfg.Returns().Output()},
+				{"outputs", cfg.Returns().Outputs()},
 			}},
 		},
 	}.Publish()

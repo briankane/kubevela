@@ -233,10 +233,54 @@ func init() {
 	ktLang.spread = func(fn, v string) string { return fn + "(" + v + ")" }
 	rsLang.withChain = true
 	goLang.markMethod = upperFirst
+	goLang.readResults = true
+	goLang.field = func(base, name string) string {
+		m := exported(goIdent(name))
+		if refMethods[m] {
+			m += "_"
+		}
+		return base + "." + m + "()"
+	}
+	goLang.tail = func(base string, keys []string, _ bool) string { return base + ".Get(" + quoteAll(keys) + ")" }
 	tsLang.markMethod = func(n string) string { return n }
 	ktLang.markMethod = tsLang.markMethod
 	pyLang.markMethod = pySnake
 	rsLang.markMethod = pySnake
+	ktLang.readResults = true
+	ktLang.field = func(base, name string) string {
+		prop := ktName(name)
+		if prop == "ref" {
+			prop = "ref_"
+		}
+		return base + "." + prop
+	}
+	ktLang.tail = func(base string, keys []string, mirror bool) string {
+		if mirror {
+			base += ".ref"
+		}
+		q := make([]string, len(keys))
+		for i, k := range keys {
+			q[i] = ktString(k)
+		}
+		return base + "[" + strings.Join(q, ", ") + "]"
+	}
+	ktLang.unwrap = func(base string) string { return base + ".ref" }
+	rsLang.unwrap = func(base string) string { return base + ".0.clone()" }
+	rsLang.readResults = true
+	rsLang.field = func(base, name string) string { return base + "." + rsName(name) + "()" }
+	rsLang.tail = func(base string, keys []string, mirror bool) string {
+		if mirror {
+			base += ".0"
+		}
+		if len(keys) == 1 {
+			return base + ".get(" + rsString(keys[0]) + ")"
+		}
+		q := make([]string, len(keys))
+		for i, k := range keys {
+			q[i] = rsString(k)
+		}
+		return base + ".get([" + strings.Join(q, ", ") + "])"
+	}
 	rsLang.spread = func(_, v string) string { return ".." + v }
 	goLang.std = func(p *stdPkg, fn string) string { return "sdk." + p.goName + "." + fn }
 	goLang.fmt = func(parts, args []string) string {
@@ -299,4 +343,13 @@ func setOf(xs []string) map[string]bool {
 		out[x] = true
 	}
 	return out
+}
+
+// quoteAll is keys as Go strings, comma separated.
+func quoteAll(keys []string) string {
+	q := make([]string, len(keys))
+	for i, k := range keys {
+		q[i] = strconv.Quote(k)
+	}
+	return strings.Join(q, ", ")
 }

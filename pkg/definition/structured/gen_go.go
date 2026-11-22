@@ -343,7 +343,7 @@ func GenerateGoProviders(pkg string, pkgs map[string]string) (string, error) {
 			mb.write(name+"Params", "is what "+name+" takes.", pt)
 			mb.write(name+"Returns", "is what "+name+" returns.", rt)
 			action := path[strings.LastIndex(path, "/")+1:] + "." + labelName(fd.Label)
-			fmt.Fprintf(&b, "\n// %s is the action %s of %s.\nvar %s = NewAction[%sParams, %sReturns](%q, %q)\n", name, action, path, name, name, name, path, action)
+			fmt.Fprintf(&b, "\n// %s is the action %s of %s.\nvar %s = NewAction[%sParams, %sReturns, %sReturnsRef](%q, %q, %sReturnsAt)\n", name, action, path, name, name, name, name, path, action, name)
 		}
 	}
 	if err := packageSchemas(pkgs, func(path, name, def string) {

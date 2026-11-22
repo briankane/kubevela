@@ -8,12 +8,12 @@ import { kube, util } from "../../ts/providers";
 const p = paramRefs();
 const ctx = context();
 const data = local("data");
-const dbHost = local("dbHost");
-const dbName = local("dbName");
-const dbPort = local("dbPort");
-const output = local("output");
-const password = local("password");
-const username = local("username");
+const dbHost = util.ConvertString.result("dbHost");
+const dbName = util.ConvertString.result("dbName");
+const dbPort = util.ConvertString.result("dbPort");
+const output = kube.Read.result("output");
+const password = util.ConvertString.result("password");
+const username = util.ConvertString.result("username");
 
 console.log(defineWorkflowStep({
 	name: "generate-jdbc-connection",
@@ -35,7 +35,7 @@ console.log(defineWorkflowStep({
 				},
 			}),
 		}),
-		[Let("data")]: output.$returns.value.data,
+		[Let("data")]: output.returns().value.get("data"),
 		dbHost: call(util.ConvertString, {
 			bt: base64.decode(null, at(data, "DB_HOST")),
 		}),
@@ -54,15 +54,15 @@ console.log(defineWorkflowStep({
 		env: [
 			{
 				name: "url",
-				value: add(add(add(add(add(add("jdbc://", dbHost.$returns.str), ":"), dbPort.$returns.str), "/"), dbName.$returns.str), "?characterEncoding=utf8\u0026useSSL=false"),
+				value: add(add(add(add(add(add("jdbc://", dbHost.returns().str), ":"), dbPort.returns().str), "/"), dbName.returns().str), "?characterEncoding=utf8\u0026useSSL=false"),
 			},
 			{
 				name: "username",
-				value: username.$returns.str,
+				value: username.returns().str,
 			},
 			{
 				name: "password",
-				value: password.$returns.str,
+				value: password.returns().str,
 			},
 		],
 	},

@@ -1,15 +1,15 @@
 """apply-terraform-config, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, fmt, string
-from vela_definitions.define import (If, all_of, and_, at, call, closed, context, decl, def_, eq, field, key, local,
-                                     marked, obj_for, object_type, one_of, only_if, optional, param_of, param_refs,
-                                     spread, string_type)
+from vela_definitions.define import (If, and_, at, call, closed, context, decl, def_, eq, field, key, local, marked,
+                                     obj_for, object_type, one_of, only_if, optional, param_of, param_refs, spread,
+                                     string_type)
 from vela_definitions.roles import define_workflow_step
 from vela_definitions.providers import BuiltinConditionalWait, BuiltinFail, BuiltinFailParams, KubeApply, KubeApplyParams
 
 p = param_refs()
 ctx = context()
 namespacedRef = def_("NamespacedRef")
-apply = local("apply")
+apply = KubeApply.result("apply")
 params = local("params")
 
 print(define_workflow_step(
@@ -77,11 +77,11 @@ print(define_workflow_step(
 				},
 			},
 		)),
-		"check": all_of(BuiltinConditionalWait, {
-			If(apply["$returns"].value.status.is_set()): {
-				If(apply["$returns"].value.status.apply.is_set()): {
+		"check": BuiltinConditionalWait.with_({
+			If(apply.returns().value.get("status").is_set()): {
+				If(apply.returns().value.get("status", "apply").is_set()): {
 					"$params": {
-						"continue": eq(apply["$returns"].value.status.apply.state, "Available"),
+						"continue": eq(apply.returns().value.get("status", "apply", "state"), "Available"),
 					},
 				},
 			},

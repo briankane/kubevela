@@ -29,7 +29,7 @@ func BuildPushImage() ([]byte, error) {
 	build := sdk.Local("build")
 	creds := sdk.Local("creds")
 	pod := sdk.Local("pod")
-	read := sdk.Local("read")
+	read := sdk.KubeRead.Result("read")
 	url := sdk.Local("url")
 	return sdk.WorkflowStepDefinition{
 		Name:    "build-push-image",
@@ -164,10 +164,10 @@ func BuildPushImage() ([]byte, error) {
 					}},
 				})),
 			})},
-			{"wait", sdk.All(sdk.BuiltinConditionalWait, sdk.Obj{
-				{sdk.If(read.Get("$returns", "value", "status").IsSet()), sdk.Obj{
+			{"wait", sdk.BuiltinConditionalWait.With(sdk.Obj{
+				{sdk.If(read.Returns().Value().Get("status").IsSet()), sdk.Obj{
 					{"$params", sdk.Obj{
-						{"continue", sdk.Eq(read.Get("$returns", "value", "status", "phase"), "Succeeded")},
+						{"continue", sdk.Eq(read.Returns().Value().Get("status", "phase"), "Succeeded")},
 					}},
 				}},
 			})},

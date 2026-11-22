@@ -38,13 +38,13 @@ func Notification() ([]byte, error) {
 	mail := sdk.Local("mail")
 	opts_ := sdk.Local("opts")
 	pw := sdk.Local("pw")
-	read := sdk.Local("read")
+	read := sdk.KubeRead.Result("read")
 	req := sdk.Local("req")
 	secret := sdk.Local("secret")
 	slackBlock := sdk.Local("slackBlock")
 	slackOption := sdk.Local("slackOption")
 	slackText := sdk.Local("slackText")
-	stringValue := sdk.Local("stringValue")
+	stringValue := sdk.UtilConvertString.Result("stringValue")
 	return sdk.WorkflowStepDefinition{
 		Name:    "notification",
 		Imports: []string{"vela/email", "vela/http", "vela/kube", "vela/util"},
@@ -74,9 +74,9 @@ func Notification() ([]byte, error) {
 					})),
 				})},
 				{"stringValue", sdk.Call(sdk.UtilConvertString, sdk.UtilConvertStringParams{
-					Bt: sdk.As[any](sdk.Base64.Decode(nil, sdk.At(read.Get("$returns", "value", "data"), ref.Get("key")))),
+					Bt: sdk.As[any](sdk.Base64.Decode(nil, sdk.At(read.Returns().Value().Get("data"), ref.Get("key")))),
 				})},
-				{"str", stringValue.Get("$returns", "str")},
+				{"str", stringValue.Returns().Str()},
 			}},
 			// #PostJSONTo posts #request, a body of JSON, to a URL given as is or read
 			// from a Secret; opts adds to the request. The body is passed in a struct so
@@ -296,25 +296,21 @@ func Notification() ([]byte, error) {
 						{"content", e.Get("content")},
 					}},
 					{sdk.If(pw.Get("value").IsSet()), sdk.Obj{
-						{"send", sdk.All(sdk.EmailSendEmail, sdk.Obj{
-							{"$params", mail.With(sdk.Obj{
-								{"from", sdk.Obj{
-									{"password", pw.Get("value")},
-								}},
-							})},
-						})},
+						{"send", sdk.EmailSendEmail.CallWith(mail.With(sdk.Obj{
+							{"from", sdk.Obj{
+								{"password", pw.Get("value")},
+							}},
+						}))},
 					}},
 					{sdk.If(sdk.And(pw.Get("secretRef").IsSet(), pw.Get("value").IsUnset())), sdk.Obj{
 						{"secret", secretString.With(sdk.Obj{
 							{ref, pw.Get("secretRef")},
 						})},
-						{"send", sdk.All(sdk.EmailSendEmail, sdk.Obj{
-							{"$params", mail.With(sdk.Obj{
-								{"from", sdk.Obj{
-									{"password", secret.Get("str")},
-								}},
-							})},
-						})},
+						{"send", sdk.EmailSendEmail.CallWith(mail.With(sdk.Obj{
+							{"from", sdk.Obj{
+								{"password", secret.Get("str")},
+							}},
+						}))},
 					}},
 				}},
 			}},

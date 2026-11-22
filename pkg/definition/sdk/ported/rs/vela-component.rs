@@ -11,7 +11,7 @@ pub fn vela_component() -> String {
 	let namespace = def("namespace");
 	let service = def("service");
 	let liveStatus = local("LiveStatus");
-	let app = hidden("app");
+	let app = KUBE_GET.hidden("app");
 	let cluster = hidden("cluster");
 	let matches_ = hidden("matches");
 	let named = hidden("named");
@@ -80,7 +80,7 @@ pub fn vela_component() -> String {
 				..Default::default()
 			}),
 			cluster => one_of!("local").default(p("cluster")),
-			services => one_of!(arr![]).default(app.get(["$returns", "status", "services"])),
+			services => one_of!(arr![]).default(app.returns().0.get(["status", "services"])),
 			named => list_for(services.clone(), |s| only_if(eq(s.get("name"), p("component")), obj! {
 					"cluster" => field!(clusterOf.clone().with(obj! {
 						service => s.clone(),

@@ -1,5 +1,5 @@
 // suspend, generated from its CUE by structured.GenerateSDK.
-import { all, context, decl, If, paramRefs, t } from "../../ts/typed";
+import { context, decl, If, paramRefs, t } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
 import { builtin } from "../../ts/providers";
 
@@ -16,14 +16,12 @@ console.log(defineWorkflowStep({
 		"message": t.string().describe("The suspend message to show").optional(),
 	}),
 	run: {
-		suspend: all(builtin.Suspend, {
-			$params: {
-				[If(p.duration.isSet())]: {
-					duration: p.duration,
-				},
-				[If(p.message.isSet())]: {
-					message: p.message,
-				},
+		suspend: builtin.Suspend.callWith({
+			[If(p.duration.isSet())]: {
+				duration: p.duration,
+			},
+			[If(p.message.isSet())]: {
+				message: p.message,
 			},
 		}),
 	},

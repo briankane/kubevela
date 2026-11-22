@@ -7,7 +7,7 @@ from vela_definitions.providers import BuiltinConditionalWait, BuiltinConditiona
 
 p = param_refs()
 ctx = context()
-output = local("output")
+output = KubeApply.result("output")
 readyReplicas = local("readyReplicas")
 
 print(define_workflow_step(
@@ -59,7 +59,7 @@ print(define_workflow_step(
 			}),
 		)),
 		# Kubernetes omits readyReplicas while it is zero.
-		Let("readyReplicas"): or_else(output["$returns"].value.status.readyReplicas, 0),
+		Let("readyReplicas"): or_else(output.returns().value.get("status", "readyReplicas"), 0),
 		"wait": call(BuiltinConditionalWait, BuiltinConditionalWaitParams(
 			continue_=eq(readyReplicas, p.replicas),
 		)),

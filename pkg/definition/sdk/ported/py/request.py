@@ -1,8 +1,8 @@
 """request, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import enum, fmt, string
-from vela_definitions.define import (If, all_of, at, context, decl, def_, field, ge, int_type, key, list_type, local,
-                                     map_type, marked, obj_for, object_type, only_if, param_of, param_refs,
-                                     parameter_schema, spread, string_type)
+from vela_definitions.define import (If, at, context, decl, def_, field, ge, int_type, key, list_type, local, map_type,
+                                     marked, obj_for, object_type, only_if, param_of, param_refs, parameter_schema,
+                                     spread, string_type)
 from vela_definitions.roles import define_workflow_step
 from vela_definitions.stdlib import json_
 from vela_definitions.providers import HttpHTTPDo, OpConditionalWait, OpFail, OpSteps
@@ -12,7 +12,7 @@ ctx = context()
 duration = def_("Duration")
 requestTimeout = def_("RequestTimeout")
 params = local("params")
-req = local("req")
+req = HttpHTTPDo.result("req")
 
 print(define_workflow_step(
 	"request",
@@ -46,40 +46,38 @@ print(define_workflow_step(
 }).describe("The rate limiter of the request").optional(),
 	}),
 	run={
-		"req": all_of(HttpHTTPDo, {
-			"$params": {
-				"method": p.method,
-				"url": p.url,
-				"request": {
-					If(p.body.is_set()): {
-						"body": json_.marshal(p.body),
-					},
-					**spread(obj_for([
-						"header",
-						"timeout",
-						"headersFromSecret",
-						"ratelimiter",
-					], lambda f: only_if(field(at(params, f), "value").is_set(), {
-							key(f): field(at(params, f), "value"),
-						}))),
+		"req": HttpHTTPDo.call_with({
+			"method": p.method,
+			"url": p.url,
+			"request": {
+				If(p.body.is_set()): {
+					"body": json_.marshal(p.body),
 				},
+				**spread(obj_for([
+					"header",
+					"timeout",
+					"headersFromSecret",
+					"ratelimiter",
+				], lambda f: only_if(field(at(params, f), "value").is_set(), {
+						key(f): field(at(params, f), "value"),
+					}))),
 			},
 		}),
-		"wait": all_of(OpConditionalWait, {
-			"continue": req["$returns"].is_set(),
+		"wait": OpConditionalWait.with_({
+			"continue": req.returns().is_set(),
 			"message": fmt("Waiting for response from {}", p.url),
 		}),
 		"fail": OpSteps.with_({
-			If(ge(req["$returns"].statusCode, 400)): {
-				"requestFail": all_of(OpFail, {
-					"message": fmt("request of {} is fail: {}", p.url, req["$returns"].statusCode),
+			If(ge(req.returns().statusCode, 400)): {
+				"requestFail": OpFail.with_({
+					"message": fmt("request of {} is fail: {}", p.url, req.returns().statusCode),
 				}),
 			},
 		}),
-		If(req["$returns"].is_set()): {
-			"responseBody": req["$returns"].body,
-			If(json_.valid(req["$returns"].body)): {
-				"response": json_.unmarshal(req["$returns"].body),
+		If(req.returns().is_set()): {
+			"responseBody": req.returns().body,
+			If(json_.valid(req.returns().body)): {
+				"response": json_.unmarshal(req.returns().body),
 			},
 		},
 	},

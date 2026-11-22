@@ -1,5 +1,5 @@
 // notification, generated from its CUE by structured.GenerateSDK.
-import { all, and, anyType, at, boolType, call, closed, context, decl, def, If, intType, Let, listType, local, marked, objectType, oneOf, open, optional, paramOf, paramRefs, spread, stringType } from "../../ts/typed";
+import { and, anyType, at, boolType, call, closed, context, decl, def, If, intType, Let, listType, local, marked, objectType, oneOf, open, optional, paramOf, paramRefs, spread, stringType } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
 import { secret } from "../../ts/kinds";
 import { base64, json } from "../../ts/stdlib";
@@ -21,13 +21,13 @@ const e = local("e");
 const mail = local("mail");
 const opts_ = local("opts");
 const pw = local("pw");
-const read = local("read");
+const read = kube.Read.result("read");
 const req = local("req");
 const secret_ = local("secret");
 const slackBlock = local("slackBlock");
 const slackOption = local("slackOption");
 const slackText = local("slackText");
-const stringValue = local("stringValue");
+const stringValue = util.ConvertString.result("stringValue");
 
 console.log(defineWorkflowStep({
 	name: "notification",
@@ -58,9 +58,9 @@ console.log(defineWorkflowStep({
 				}),
 			}),
 			stringValue: call(util.ConvertString, {
-				bt: base64.decode(null, at(read.$returns.value.data, ref.key)),
+				bt: base64.decode(null, at(read.returns().value.get("data"), ref.key)),
 			}),
-			str: stringValue.$returns.str,
+			str: stringValue.returns().str,
 		},
 		// #PostJSONTo posts #request, a body of JSON, to a URL given as is or read
 		// from a Secret; opts adds to the request. The body is passed in a struct so
@@ -280,25 +280,21 @@ console.log(defineWorkflowStep({
 					content: e.content,
 				},
 				[If(pw.value.isSet())]: {
-					send: all(email.SendEmail, {
-						$params: mail.with({
-							from: {
-								password: pw.value,
-							},
-						}),
-					}),
+					send: email.SendEmail.callWith(mail.with({
+						from: {
+							password: pw.value,
+						},
+					})),
 				},
 				[If(and(pw.secretRef.isSet(), pw.value.isUnset()))]: {
 					secret: secretString.with({
 						[ref]: pw.secretRef,
 					}),
-					send: all(email.SendEmail, {
-						$params: mail.with({
-							from: {
-								password: secret_.str,
-							},
-						}),
-					}),
+					send: email.SendEmail.callWith(mail.with({
+						from: {
+							password: secret_.str,
+						},
+					})),
 				},
 			},
 		},

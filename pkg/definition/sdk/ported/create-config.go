@@ -77,15 +77,13 @@ func CreateConfig() ([]byte, error) {
 			}},
 		}),
 		Run: sdk.Obj{
-			{"deploy", sdk.All(sdk.ConfigCreateConfig, sdk.Obj{
-				{"$params", configRef.With(sdk.Obj{
-					{params, params_},
-					{sdk.If(sdk.P("template").IsSet()), sdk.Obj{
-						{"template", sdk.P("template")},
-					}},
-					{"config", sdk.P("config")},
-				})},
-			})},
+			{"deploy", sdk.ConfigCreateConfig.CallWith(configRef.With(sdk.Obj{
+				{params, params_},
+				{sdk.If(sdk.P("template").IsSet()), sdk.Obj{
+					{"template", sdk.P("template")},
+				}},
+				{"config", sdk.P("config")},
+			}))},
 		},
 	}.Publish()
 }

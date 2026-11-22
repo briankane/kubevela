@@ -156,7 +156,7 @@ func GenerateKtProviders(pkg string, pkgs map[string]string) (string, error) {
 	err := providerActions(pkgs, func(path, name, action string, pt, rt *genType) {
 		mb.write(name+"Params", "is what "+name+" takes.", pt)
 		mb.write(name+"Returns", "is what "+name+" returns.", rt)
-		fmt.Fprintf(&b, "\n/** The action %s of %s. */\nval %s: Action<%sParams, %sReturns> = Action(%q, %q)\n", action, path, name, name, name, path, action)
+		fmt.Fprintf(&b, "\n/** The action %s of %s. */\nval %s: Action<%sParams, %sReturns, %sReturnsRef> = Action(%q, %q, ::%sReturnsRef)\n", action, path, name, name, name, name, path, action, name)
 	})
 	if err != nil {
 		return "", err

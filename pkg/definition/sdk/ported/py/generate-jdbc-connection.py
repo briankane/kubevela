@@ -9,12 +9,12 @@ from vela_definitions.providers import KubeRead, KubeReadParams, UtilConvertStri
 p = param_refs()
 ctx = context()
 data = local("data")
-dbHost = local("dbHost")
-dbName = local("dbName")
-dbPort = local("dbPort")
-output = local("output")
-password = local("password")
-username = local("username")
+dbHost = UtilConvertString.result("dbHost")
+dbName = UtilConvertString.result("dbName")
+dbPort = UtilConvertString.result("dbPort")
+output = KubeRead.result("output")
+password = UtilConvertString.result("password")
+username = UtilConvertString.result("username")
 
 print(define_workflow_step(
 	"generate-jdbc-connection",
@@ -36,7 +36,7 @@ print(define_workflow_step(
 				},
 			}),
 		)),
-		Let("data"): output["$returns"].value.data,
+		Let("data"): output.returns().value.get("data"),
 		"dbHost": call(UtilConvertString, UtilConvertStringParams(
 			bt=base64_.decode(NULL, at(data, "DB_HOST")),
 		)),
@@ -55,15 +55,15 @@ print(define_workflow_step(
 		"env": [
 			{
 				"name": "url",
-				"value": add(add(add(add(add(add("jdbc://", dbHost["$returns"].str), ":"), dbPort["$returns"].str), "/"), dbName["$returns"].str), "?characterEncoding=utf8\u0026useSSL=false"),
+				"value": add(add(add(add(add(add("jdbc://", dbHost.returns().str), ":"), dbPort.returns().str), "/"), dbName.returns().str), "?characterEncoding=utf8\u0026useSSL=false"),
 			},
 			{
 				"name": "username",
-				"value": username["$returns"].str,
+				"value": username.returns().str,
 			},
 			{
 				"name": "password",
-				"value": password["$returns"].str,
+				"value": password.returns().str,
 			},
 		],
 	},

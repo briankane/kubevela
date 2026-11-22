@@ -14,7 +14,7 @@ const name = def("name");
 const namespace = def("namespace");
 const service = def("service");
 const liveStatus = local("LiveStatus");
-const app = hidden("app");
+const app = kube.Get.hidden("app");
 const cluster = hidden("cluster");
 const matches_ = hidden("matches");
 const named = hidden("named");
@@ -83,7 +83,7 @@ console.log(defineSource({
 			}),
 		}),
 		[cluster]: oneOf("local").default(p.cluster),
-		[services]: oneOf([]).default(app.$returns.status.services),
+		[services]: oneOf([]).default(app.returns().get("status", "services")),
 		[named]: listFor(services, (s) => onlyIf(eq(s.name, p.component), {
 				cluster: field(clusterOf.with({
 					[service]: s,

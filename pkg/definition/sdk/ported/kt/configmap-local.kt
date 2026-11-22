@@ -4,7 +4,7 @@ package ported
 import io.kubevela.definitions.*
 import io.kubevela.definitions.source.*
 
-private val cm = hidden("cm")
+private val cm = KubeGet.hidden("cm")
 
 /** configmapLocal publishes configmap-local. */
 fun configmapLocal(): String = defineSource(
@@ -32,7 +32,7 @@ fun configmapLocal(): String = defineSource(
 			))),
 		)),
 		"output" to obj(
-			"data" to cm["\$returns", "data"],
+			"data" to cm.returns().ref["data"],
 		),
 	),
 )

@@ -7,7 +7,7 @@ pub fn request() -> String {
 	let duration = def("Duration");
 	let requestTimeout = def("RequestTimeout");
 	let params = local("params");
-	let req = local("req");
+	let req = HTTP_HTTP_DO.result("req");
 	WorkflowStepDefinition {
 		name: "request",
 		imports: vec!["vela/http", "vela/op"],
@@ -40,40 +40,38 @@ pub fn request() -> String {
 		}).describe("The rate limiter of the request").optional(),
 		}).into(),
 		run: obj! {
-			"req" => all!(HTTP_HTTP_DO, obj! {
-				"$params" => obj! {
-					"method" => p("method"),
-					"url" => p("url"),
-					"request" => obj! {
-						If(p("body").is_set()) => obj! {
-							"body" => json::marshal(p("body")),
-						},
-						..obj_for(arr![
-							"header",
-							"timeout",
-							"headersFromSecret",
-							"ratelimiter",
-						], |f| only_if(field!(at(params.clone(), f.clone()), "value").is_set(), obj! {
-								key(f.clone()) => field!(at(params.clone(), f.clone()), "value"),
-							})),
+			"req" => HTTP_HTTP_DO.call_with(obj! {
+				"method" => p("method"),
+				"url" => p("url"),
+				"request" => obj! {
+					If(p("body").is_set()) => obj! {
+						"body" => json::marshal(p("body")),
 					},
+					..obj_for(arr![
+						"header",
+						"timeout",
+						"headersFromSecret",
+						"ratelimiter",
+					], |f| only_if(field!(at(params.clone(), f.clone()), "value").is_set(), obj! {
+							key(f.clone()) => field!(at(params.clone(), f.clone()), "value"),
+						})),
 				},
 			}),
-			"wait" => all!(OP_CONDITIONAL_WAIT, obj! {
-				"continue" => req.get("$returns").is_set(),
+			"wait" => OP_CONDITIONAL_WAIT.with(obj! {
+				"continue" => req.returns().0.clone().is_set(),
 				"message" => fmt!("Waiting for response from {}", p("url")),
 			}),
 			"fail" => OP_STEPS.with(obj! {
-				If(ge(req.get(["$returns", "statusCode"]), 400)) => obj! {
-					"requestFail" => all!(OP_FAIL, obj! {
-						"message" => fmt!("request of {} is fail: {}", p("url"), req.get(["$returns", "statusCode"])),
+				If(ge(req.returns().status_code(), 400)) => obj! {
+					"requestFail" => OP_FAIL.with(obj! {
+						"message" => fmt!("request of {} is fail: {}", p("url"), req.returns().status_code()),
 					}),
 				},
 			}),
-			If(req.get("$returns").is_set()) => obj! {
-				"responseBody" => req.get(["$returns", "body"]),
-				If(json::valid(req.get(["$returns", "body"]))) => obj! {
-					"response" => json::unmarshal(req.get(["$returns", "body"])),
+			If(req.returns().0.clone().is_set()) => obj! {
+				"responseBody" => req.returns().body(),
+				If(json::valid(req.returns().body())) => obj! {
+					"response" => json::unmarshal(req.returns().body()),
 				},
 			},
 		}.into(),

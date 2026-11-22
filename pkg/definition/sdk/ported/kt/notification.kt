@@ -18,13 +18,13 @@ private val e = local("e")
 private val mail = local("mail")
 private val opts_ = local("opts")
 private val pw = local("pw")
-private val read = local("read")
+private val read = KubeRead.result("read")
 private val req = local("req")
 private val secret_ = local("secret")
 private val slackBlock = local("slackBlock")
 private val slackOption = local("slackOption")
 private val slackText = local("slackText")
-private val stringValue = local("stringValue")
+private val stringValue = UtilConvertString.result("stringValue")
 
 /** notification publishes notification. */
 fun notification(): String = defineWorkflowStep(
@@ -56,9 +56,9 @@ fun notification(): String = defineWorkflowStep(
 				))),
 			)),
 			"stringValue" to call(UtilConvertString, UtilConvertStringParams(
-				bt = As<Any?>(base64.decode(null, at(read["\$returns", "value", "data"], ref["key"]))),
+				bt = As<Any?>(base64.decode(null, at(read.returns().value["data"], ref["key"]))),
 			)),
-			"str" to stringValue["\$returns", "str"],
+			"str" to stringValue.returns().str,
 		),
 		// #PostJSONTo posts #request, a body of JSON, to a URL given as is or read
 		// from a Secret; opts adds to the request. The body is passed in a struct so
@@ -278,25 +278,21 @@ fun notification(): String = defineWorkflowStep(
 					"content" to e["content"],
 				),
 				If(pw["value"].isSet()) to obj(
-					"send" to all(EmailSendEmail, obj(
-						"\$params" to mail.with(obj(
-							"from" to obj(
-								"password" to pw["value"],
-							),
-						)),
-					)),
+					"send" to EmailSendEmail.callWith(mail.with(obj(
+						"from" to obj(
+							"password" to pw["value"],
+						),
+					))),
 				),
 				If(and(pw["secretRef"].isSet(), pw["value"].isUnset())) to obj(
 					"secret" to secretString.with(obj(
 						ref to pw["secretRef"],
 					)),
-					"send" to all(EmailSendEmail, obj(
-						"\$params" to mail.with(obj(
-							"from" to obj(
-								"password" to secret_["str"],
-							),
-						)),
-					)),
+					"send" to EmailSendEmail.callWith(mail.with(obj(
+						"from" to obj(
+							"password" to secret_["str"],
+						),
+					))),
 				),
 			),
 		),

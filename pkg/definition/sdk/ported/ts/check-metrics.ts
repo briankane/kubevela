@@ -5,7 +5,7 @@ import { builtin, metrics } from "../../ts/providers";
 
 const p = paramRefs();
 const ctx = context();
-const check = local("check");
+const check = metrics.PromCheck.result("check");
 
 console.log(defineWorkflowStep({
 	name: "check-metrics",
@@ -31,20 +31,20 @@ console.log(defineWorkflowStep({
 			failDuration: orElse(p.failDuration, "2m"),
 		}),
 		fail: {
-			[If(check.$returns.failed.isSet())]: {
-				[If(eq(check.$returns.failed, true))]: {
+			[If(check.returns().failed.isSet())]: {
+				[If(eq(check.returns().failed, true))]: {
 					breakWorkflow: call(builtin.Fail, {
-						message: check.$returns.message,
+						message: check.returns().message,
 					}),
 				},
 			},
 		},
 		wait: all(call(builtin.ConditionalWait, {
-			continue: check.$returns.result,
+			continue: check.returns().result,
 		}), {
-			[If(check.$returns.message.isSet())]: {
+			[If(check.returns().message.isSet())]: {
 				$params: {
-					message: check.$returns.message,
+					message: check.returns().message,
 				},
 			},
 		}),

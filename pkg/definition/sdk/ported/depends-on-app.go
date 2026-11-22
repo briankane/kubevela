@@ -24,9 +24,9 @@ import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 func DependsOnApp() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
-	apply := sdk.Local("apply")
-	configMap := sdk.Local("configMap")
-	dependsOn := sdk.Local("dependsOn")
+	apply := sdk.KubeApply.Result("apply")
+	configMap := sdk.KubeRead.Result("configMap")
+	dependsOn := sdk.KubeRead.Result("dependsOn")
 	template := sdk.Local("template")
 	return sdk.WorkflowStepDefinition{
 		Name:        "depends-on-app",
@@ -48,7 +48,7 @@ func DependsOnApp() ([]byte, error) {
 			})},
 			// An Application has no status.status until it is first reconciled, and the step waits for it.
 			{"load", sdk.Obj{
-				{sdk.If(dependsOn.Get("$returns", "err").IsSet()), sdk.Obj{
+				{sdk.If(dependsOn.Returns().Err().IsSet()), sdk.Obj{
 					{"configMap", sdk.Call(sdk.KubeRead, sdk.KubeReadParams{
 						Value: sdk.As[map[string]any](sdk.NewConfigMap(sdk.Obj{
 							{"metadata", sdk.Obj{
@@ -57,17 +57,17 @@ func DependsOnApp() ([]byte, error) {
 							}},
 						})),
 					})},
-					{"template", sdk.At(configMap.Get("$returns", "value", "data"), "application")},
+					{"template", sdk.At(configMap.Returns().Value().Get("data"), "application")},
 					{"apply", sdk.Call(sdk.KubeApply, sdk.KubeApplyParams{
 						Value: sdk.As[map[string]any](sdk.YAML.Unmarshal(template)),
 					})},
 					{"wait", sdk.Call(sdk.BuiltinConditionalWait, sdk.BuiltinConditionalWaitParams{
-						Continue: sdk.As[bool](sdk.FirstOf(sdk.OnlyIf(apply.Get("$returns", "value", "status", "status").IsSet(), sdk.Eq(apply.Get("$returns", "value", "status", "status"), "running")), false)),
+						Continue: sdk.As[bool](sdk.FirstOf(sdk.OnlyIf(apply.Returns().Value().Get("status", "status").IsSet(), sdk.Eq(apply.Returns().Value().Get("status", "status"), "running")), false)),
 					})},
 				}},
-				{sdk.If(dependsOn.Get("$returns", "err").IsUnset()), sdk.Obj{
+				{sdk.If(dependsOn.Returns().Err().IsUnset()), sdk.Obj{
 					{"wait", sdk.Call(sdk.BuiltinConditionalWait, sdk.BuiltinConditionalWaitParams{
-						Continue: sdk.As[bool](sdk.FirstOf(sdk.OnlyIf(dependsOn.Get("$returns", "value", "status", "status").IsSet(), sdk.Eq(dependsOn.Get("$returns", "value", "status", "status"), "running")), false)),
+						Continue: sdk.As[bool](sdk.FirstOf(sdk.OnlyIf(dependsOn.Returns().Value().Get("status", "status").IsSet(), sdk.Eq(dependsOn.Returns().Value().Get("status", "status"), "running")), false)),
 					})},
 				}},
 			}},

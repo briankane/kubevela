@@ -4,7 +4,7 @@ use vela_definitions::providers::*;
 
 /// export_service publishes export-service.
 pub fn export_service() -> String {
-	let getPlacements = local("getPlacements");
+	let getPlacements = OP_GET_PLACEMENTS_FROM_TOPOLOGY_POLICIES.result("getPlacements");
 	let meta = local("meta");
 	let objects = local("objects");
 	WorkflowStepDefinition {
@@ -64,7 +64,7 @@ pub fn export_service() -> String {
 					],
 				}),
 			],
-			"getPlacements" => all!(OP_GET_PLACEMENTS_FROM_TOPOLOGY_POLICIES, obj! {
+			"getPlacements" => OP_GET_PLACEMENTS_FROM_TOPOLOGY_POLICIES.with(obj! {
 				"policies" => list_type(string_type()).default(arr![]),
 				If(p("topology").is_set()) => obj! {
 					"policies" => arr![

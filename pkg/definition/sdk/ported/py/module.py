@@ -1,9 +1,9 @@
 """module, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import fmt, string
-from vela_definitions.define import (If, Let, all_of, and_, any_type, at, bool_type, component_schema, context, cue,
-                                     decl, def_, eq, field, first_of, gt, hidden, len_, list_for, list_type, local,
-                                     map_type, ne, not_, only_if, optional, or_else, param_of, param_refs,
-                                     status_schema, string_type, sub)
+from vela_definitions.define import (If, Let, and_, any_type, at, bool_type, component_schema, context, cue, decl, def_,
+                                     eq, field, first_of, gt, hidden, len_, list_for, list_type, local, map_type, ne,
+                                     not_, only_if, optional, or_else, param_of, param_refs, status_schema, string_type,
+                                     sub)
 from vela_definitions.roles import define_component
 from vela_definitions.workload import ModuleRender
 
@@ -13,7 +13,7 @@ ownedAppStatus = def_("OwnedAppStatus")
 placement = def_("Placement")
 registry = local("Registry")
 namespace = hidden("namespace")
-render = hidden("render")
+render = ModuleRender.hidden("render")
 first = local("first")
 fromAddon = local("fromAddon")
 phase = local("phase")
@@ -65,15 +65,13 @@ print(define_component(
 		Let("fromAddon"): and_(at(ctx.appLabels, "addons.oam.dev/name").is_set(), at(ctx.appAnnotations, "modules.oam.dev/install-namespace").is_set()),
 		namespace: first_of(only_if(fromAddon, at(ctx.appAnnotations, "modules.oam.dev/install-namespace")), ctx.namespace),
 		# The provider checks placement, during admission too.
-		render: all_of(ModuleRender, {
-			"$params": {
-				"module": p.module,
-				"registry": p.registry,
-				"namespace": namespace,
-				"version": p.version,
-				If(p.placement.is_set()): {
-					"placement": p.placement,
-				},
+		render: ModuleRender.call_with({
+			"module": p.module,
+			"registry": p.registry,
+			"namespace": namespace,
+			"version": p.version,
+			If(p.placement.is_set()): {
+				"placement": p.placement,
 			},
 		}),
 	},
@@ -86,6 +84,6 @@ print(define_component(
 		"namespace": param_of(any_type).optional().removed("namespace is no longer accepted: a module's definitions install into the namespace of the Application that installs it"),
 	}),
 	workload={
-		"resource": render["$returns"].application,
+		"resource": render.returns().application,
 	},
 ))

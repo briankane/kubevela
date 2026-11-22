@@ -22,7 +22,7 @@ class Base64EncodeReturns : Val<Base64EncodeReturns>, Published {
 class Base64EncodeReturnsRef(val ref: Ref<Base64EncodeReturns>)
 
 /** The action base64.#Encode of vela/base64. */
-val Base64Encode: Action<Base64EncodeParams, Base64EncodeReturns> = Action("vela/base64", "base64.#Encode")
+val Base64Encode: Action<Base64EncodeParams, Base64EncodeReturns, Base64EncodeReturnsRef> = Action("vela/base64", "base64.#Encode", ::Base64EncodeReturnsRef)
 
 /** Base64DecodeParams is what Base64Decode takes. */
 class Base64DecodeParams : Val<Base64DecodeParams>, Published {
@@ -41,7 +41,7 @@ class Base64DecodeReturns : Val<Base64DecodeReturns>, Published {
 class Base64DecodeReturnsRef(val ref: Ref<Base64DecodeReturns>)
 
 /** The action base64.#Decode of vela/base64. */
-val Base64Decode: Action<Base64DecodeParams, Base64DecodeReturns> = Action("vela/base64", "base64.#Decode")
+val Base64Decode: Action<Base64DecodeParams, Base64DecodeReturns, Base64DecodeReturnsRef> = Action("vela/base64", "base64.#Decode", ::Base64DecodeReturnsRef)
 
 /** CueStrategyUnifyParams is what CueStrategyUnify takes. */
 class CueStrategyUnifyParams(
@@ -66,7 +66,7 @@ class CueStrategyUnifyReturns : Val<CueStrategyUnifyReturns>, Published {
 class CueStrategyUnifyReturnsRef(val ref: Ref<CueStrategyUnifyReturns>)
 
 /** The action cue.#StrategyUnify of vela/cue. */
-val CueStrategyUnify: Action<CueStrategyUnifyParams, CueStrategyUnifyReturns> = Action("vela/cue", "cue.#StrategyUnify")
+val CueStrategyUnify: Action<CueStrategyUnifyParams, CueStrategyUnifyReturns, CueStrategyUnifyReturnsRef> = Action("vela/cue", "cue.#StrategyUnify", ::CueStrategyUnifyReturnsRef)
 
 /** HttpDoParamsRequest is generated. */
 class HttpDoParamsRequest(
@@ -129,7 +129,7 @@ class HttpDoReturnsRef(val ref: Ref<HttpDoReturns>) {
 }
 
 /** The action http.#Do of vela/http. */
-val HttpDo: Action<HttpDoParams, HttpDoReturns> = Action("vela/http", "http.#Do")
+val HttpDo: Action<HttpDoParams, HttpDoReturns, HttpDoReturnsRef> = Action("vela/http", "http.#Do", ::HttpDoReturnsRef)
 
 /** KubeGetParamsResourceMetadata is generated. */
 class KubeGetParamsResourceMetadata(
@@ -191,7 +191,7 @@ class KubeGetReturns : Val<KubeGetReturns>, Published {
 class KubeGetReturnsRef(val ref: Ref<KubeGetReturns>)
 
 /** The action kube.#Get of vela/kube. */
-val KubeGet: Action<KubeGetParams, KubeGetReturns> = Action("vela/kube", "kube.#Get")
+val KubeGet: Action<KubeGetParams, KubeGetReturns, KubeGetReturnsRef> = Action("vela/kube", "kube.#Get", ::KubeGetReturnsRef)
 
 /** KubeListParamsResource is generated. */
 class KubeListParamsResource(
@@ -253,7 +253,7 @@ class KubeListReturns : Val<KubeListReturns>, Published {
 class KubeListReturnsRef(val ref: Ref<KubeListReturns>)
 
 /** The action kube.#List of vela/kube. */
-val KubeList: Action<KubeListParams, KubeListReturns> = Action("vela/kube", "kube.#List")
+val KubeList: Action<KubeListParams, KubeListReturns, KubeListReturnsRef> = Action("vela/kube", "kube.#List", ::KubeListReturnsRef)
 
 /** RegistryReadFileParams is what RegistryReadFile takes. */
 class RegistryReadFileParams(
@@ -291,7 +291,7 @@ class RegistryReadFileReturnsRef(val ref: Ref<RegistryReadFileReturns>) {
 }
 
 /** The action registry.#ReadFile of vela/registry. */
-val RegistryReadFile: Action<RegistryReadFileParams, RegistryReadFileReturns> = Action("vela/registry", "registry.#ReadFile")
+val RegistryReadFile: Action<RegistryReadFileParams, RegistryReadFileReturns, RegistryReadFileReturnsRef> = Action("vela/registry", "registry.#ReadFile", ::RegistryReadFileReturnsRef)
 
 /** VelaconfigReadParams is what VelaconfigRead takes. */
 class VelaconfigReadParams(
@@ -346,7 +346,7 @@ class VelaconfigReadReturnsRef(val ref: Ref<VelaconfigReadReturns>) {
 }
 
 /** The action velaconfig.#Read of vela/velaconfig. */
-val VelaconfigRead: Action<VelaconfigReadParams, VelaconfigReadReturns> = Action("vela/velaconfig", "velaconfig.#Read")
+val VelaconfigRead: Action<VelaconfigReadParams, VelaconfigReadReturns, VelaconfigReadReturnsRef> = Action("vela/velaconfig", "velaconfig.#Read", ::VelaconfigReadReturnsRef)
 
 /** The definition http.#Get of vela/http. */
 val HttpGet: SchemaType = packageSchema("vela/http", "http.#Get")

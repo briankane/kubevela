@@ -7,7 +7,7 @@ import io.kubevela.definitions.providers.*
 private val duration = def("Duration")
 private val requestTimeout = def("RequestTimeout")
 private val params = local("params")
-private val req = local("req")
+private val req = HttpHTTPDo.result("req")
 
 /** request publishes request. */
 fun request(): String = defineWorkflowStep(
@@ -42,40 +42,38 @@ fun request(): String = defineWorkflowStep(
 		)).describe("The rate limiter of the request").optional(),
 	)),
 	run = obj(
-		"req" to all(HttpHTTPDo, obj(
-			"\$params" to obj(
-				"method" to p("method"),
-				"url" to p("url"),
-				"request" to obj(
-					If(p("body").isSet()) to obj(
-						"body" to json.marshal(p("body")),
-					),
-					spread(objFor(arr(
-						"header",
-						"timeout",
-						"headersFromSecret",
-						"ratelimiter",
-					), { f -> onlyIf(field(at(params, f), "value").isSet(), obj(
-							key(f) to field(at(params, f), "value"),
-						)) })),
+		"req" to HttpHTTPDo.callWith(obj(
+			"method" to p("method"),
+			"url" to p("url"),
+			"request" to obj(
+				If(p("body").isSet()) to obj(
+					"body" to json.marshal(p("body")),
 				),
+				spread(objFor(arr(
+					"header",
+					"timeout",
+					"headersFromSecret",
+					"ratelimiter",
+				), { f -> onlyIf(field(at(params, f), "value").isSet(), obj(
+						key(f) to field(at(params, f), "value"),
+					)) })),
 			),
 		)),
-		"wait" to all(OpConditionalWait, obj(
-			"continue" to req["\$returns"].isSet(),
+		"wait" to OpConditionalWait.with(obj(
+			"continue" to req.returns().ref.isSet(),
 			"message" to fmt("Waiting for response from {}", p("url")),
 		)),
 		"fail" to OpSteps.with(obj(
-			If(ge(req["\$returns", "statusCode"], 400)) to obj(
-				"requestFail" to all(OpFail, obj(
-					"message" to fmt("request of {} is fail: {}", p("url"), req["\$returns", "statusCode"]),
+			If(ge(req.returns().statusCode, 400)) to obj(
+				"requestFail" to OpFail.with(obj(
+					"message" to fmt("request of {} is fail: {}", p("url"), req.returns().statusCode),
 				)),
 			),
 		)),
-		If(req["\$returns"].isSet()) to obj(
-			"responseBody" to req["\$returns", "body"],
-			If(json.valid(req["\$returns", "body"])) to obj(
-				"response" to json.unmarshal(req["\$returns", "body"]),
+		If(req.returns().ref.isSet()) to obj(
+			"responseBody" to req.returns().body,
+			If(json.valid(req.returns().body)) to obj(
+				"response" to json.unmarshal(req.returns().body),
 			),
 		),
 	),

@@ -5,7 +5,7 @@ import io.kubevela.definitions.*
 import io.kubevela.definitions.providers.*
 
 private val portStr = hidden("portStr")
-private val collect = local("collect")
+private val collect = QueryCollectServiceEndpoints.result("collect")
 private val endpoint = local("endpoint")
 private val eps = local("eps")
 private val eps_port_filtered = local("eps_port_filtered")
@@ -29,15 +29,13 @@ fun collectServiceEndpoints(): String = defineWorkflowStep(
 		"protocal" to t.enum("http", "https").describe("The protocal of endpoint url").default("http"),
 	)),
 	run = obj(
-		"collect" to all(QueryCollectServiceEndpoints, obj(
-			"\$params" to obj(
-				"app" to obj(
-					"name" to p("name"),
-					"namespace" to p("namespace"),
-					"filter" to obj(
-						If(p("components").isSet()) to obj(
-							"components" to p("components"),
-						),
+		"collect" to QueryCollectServiceEndpoints.callWith(obj(
+			"app" to obj(
+				"name" to p("name"),
+				"namespace" to p("namespace"),
+				"filter" to obj(
+					If(p("components").isSet()) to obj(
+						"components" to p("components"),
 					),
 				),
 			),
@@ -45,10 +43,10 @@ fun collectServiceEndpoints(): String = defineWorkflowStep(
 		"outputs" to obj(
 			"eps_port_name_filtered" to oneOf(listType(anyType)).default(arr()),
 			If(p("portName").isUnset()) to obj(
-				"eps_port_name_filtered" to collect["\$returns", "list"],
+				"eps_port_name_filtered" to collect.returns().list,
 			),
 			If(p("portName").isSet()) to obj(
-				"eps_port_name_filtered" to listFor(collect["\$returns", "list"], { ep -> onlyIf(eq(p("portName"), ep["endpoint", "portName"]), ep) }),
+				"eps_port_name_filtered" to listFor(collect.returns().list, { ep -> onlyIf(eq(p("portName"), ep["endpoint", "portName"]), ep) }),
 			),
 			"eps_port_filtered" to oneOf(listType(anyType)).default(arr()),
 			If(p("port").isUnset()) to obj(

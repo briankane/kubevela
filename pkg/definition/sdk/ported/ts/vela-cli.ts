@@ -1,5 +1,5 @@
 // vela-cli, generated from its CUE by structured.GenerateSDK.
-import { add, all, and, anyType, call, context, decl, def, eq, fmt, gt, hidden, If, intType, Let, listFor, listForKV, listType, local, lt, marked, objForKV, oneOf, onlyIf, optional, paramOf, paramRefs, spread, stringType, t } from "../../ts/typed";
+import { add, and, anyType, call, context, decl, def, eq, fmt, gt, hidden, If, intType, Let, listFor, listForKV, listType, local, lt, marked, objForKV, oneOf, onlyIf, optional, paramOf, paramRefs, spread, stringType, t } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
 import { job, serviceAccount } from "../../ts/kinds";
 import { strings } from "../../ts/stdlib";
@@ -11,10 +11,10 @@ const stepLog = def("StepLog");
 const succeeded = def("Succeeded");
 const job_ = def("job");
 const ignore = hidden("ignore");
-const account = local("account");
+const account = kube.Read.result("account");
 const deDupVolumesArray = local("deDupVolumesArray");
 const hostPaths = local("hostPaths");
-const job__ = local("job");
+const job__ = kube.Apply.result("job");
 const mountsArray = local("mountsArray");
 const secrets = local("secrets");
 const volumesList = local("volumesList");
@@ -26,7 +26,7 @@ console.log(defineWorkflowStep({
 		// #Succeeded waits until the Job applied as job has a succeeded pod.
 		[succeeded]: {
 			[job_]: anyType,
-			...spread(all(builtin.ConditionalWait, {
+			...spread(builtin.ConditionalWait.with({
 				[If(job_.$returns.value.status.isSet())]: {
 					[If(job_.$returns.value.status.succeeded.isSet())]: {
 						$params: {
@@ -133,8 +133,8 @@ console.log(defineWorkflowStep({
 			}),
 		}),
 		noAccount: {
-			[If(account.$returns.err.isSet())]: {
-				[If(strings.contains(account.$returns.err, "not found"))]: {
+			[If(account.returns().err.isSet())]: {
+				[If(strings.contains(account.returns().err, "not found"))]: {
 					breakWorkflow: call(builtin.Fail, {
 						message: fmt`service account ${p.serviceAccountName} not found in namespace ${ctx.namespace}: the vela-cli Job runs as it`,
 					}),
@@ -176,9 +176,9 @@ console.log(defineWorkflowStep({
 		}),
 		log: stepLog,
 		fail: {
-			[If(job__.$returns.value.status.isSet())]: {
-				[If(job__.$returns.value.status.failed.isSet())]: {
-					[If(gt(job__.$returns.value.status.failed, 2))]: {
+			[If(job__.returns().value.get("status").isSet())]: {
+				[If(job__.returns().value.get("status", "failed").isSet())]: {
+					[If(gt(job__.returns().value.get("status", "failed"), 2))]: {
 						breakWorkflow: call(builtin.Fail, {
 							message: "failed to execute vela command",
 						}),

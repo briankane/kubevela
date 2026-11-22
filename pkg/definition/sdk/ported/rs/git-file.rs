@@ -8,7 +8,7 @@ pub fn git_file() -> String {
 	let json_ = def("json");
 	let text = def("text");
 	let yaml_ = def("yaml");
-	let file = hidden("file");
+	let file = REGISTRY_READ_FILE.hidden("file");
 	let path = hidden("path");
 	SourceDefinition {
 		name: "git-file",
@@ -38,23 +38,21 @@ pub fn git_file() -> String {
 			"required" => t::bool().describe("Fail resolution when the file is absent. Set false to read an optional file, which then resolves with found: false and content: null.").default(true),
 		}).into(),
 		run: obj! {
-			file => all!(REGISTRY_READ_FILE, obj! {
-				"$params" => obj! {
-					"registry" => p("registry"),
-					"path" => p("path"),
-					If(p("ref").is_set()) => obj! {
-						"ref" => p("ref"),
-					},
+			file => REGISTRY_READ_FILE.call_with(obj! {
+				"registry" => p("registry"),
+				"path" => p("path"),
+				If(p("ref").is_set()) => obj! {
+					"ref" => p("ref"),
 				},
 			}),
 			"errs" => arr![
-				only_if(and(p("required"), not(file.get(["$returns", "found"]))), fmt!("required file \"{}\" is not in registry \"{}\"; set required: false to read it as an optional file", p("path"), p("registry"))),
+				only_if(and(p("required"), not(file.returns().found())), fmt!("required file \"{}\" is not in registry \"{}\"; set required: false to read it as an optional file", p("path"), p("registry"))),
 			],
 			path => p("path"),
 			"output" => obj! {
-				"found" => file.get(["$returns", "found"]),
-				"content" => first_of!(only_if(not(file.get(["$returns", "found"])), Value::Null), field!(decoded.clone().with(obj! {
-					text => file.get(["$returns", "content"]),
+				"found" => file.returns().found(),
+				"content" => first_of!(only_if(not(file.returns().found()), Value::Null), field!(decoded.clone().with(obj! {
+					text => file.returns().content(),
 					json_ => strings::has_suffix(path.clone(), ".json"),
 					yaml_ => or(strings::has_suffix(path.clone(), ".yaml"), strings::has_suffix(path.clone(), ".yml")),
 				}), "out")),

@@ -7,7 +7,7 @@ import { kube } from "../../ts/source";
 const p = paramRefs();
 const ctx = context();
 const labels = hidden("labels");
-const ns = hidden("ns");
+const ns = kube.Get.hidden("ns");
 
 console.log(defineSource({
 	name: "vela-env",
@@ -34,13 +34,13 @@ console.log(defineSource({
 				},
 			}),
 		}),
-		[labels]: oneOf({}).default(ns.$returns.metadata.labels),
+		[labels]: oneOf({}).default(ns.returns().get("metadata", "labels")),
 		output: {
 			name: oneOf(ctx.namespace).default(at(labels, "namespace.oam.dev/env")),
 			namespace: ctx.namespace,
 			managed: firstOf(onlyIf(at(labels, "namespace.oam.dev/env").isSet(), true), false),
 			labels: labels,
-			annotations: oneOf({}).default(ns.$returns.metadata.annotations),
+			annotations: oneOf({}).default(ns.returns().get("metadata", "annotations")),
 		},
 	},
 }));

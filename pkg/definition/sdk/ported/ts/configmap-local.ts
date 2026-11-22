@@ -6,7 +6,7 @@ import { kube } from "../../ts/source";
 
 const p = paramRefs();
 const ctx = context();
-const cm = hidden("cm");
+const cm = kube.Get.hidden("cm");
 
 console.log(defineSource({
 	name: "configmap-local",
@@ -33,7 +33,7 @@ console.log(defineSource({
 			}),
 		}),
 		output: {
-			data: cm.$returns.data,
+			data: cm.returns().get("data"),
 		},
 	},
 }));

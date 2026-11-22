@@ -34,14 +34,12 @@ func Suspend() ([]byte, error) {
 			{"message", sdk.String().Describe("The suspend message to show").Optional()},
 		}),
 		Run: sdk.Obj{
-			{"suspend", sdk.All(sdk.BuiltinSuspend, sdk.Obj{
-				{"$params", sdk.Obj{
-					{sdk.If(sdk.P("duration").IsSet()), sdk.Obj{
-						{"duration", sdk.P("duration")},
-					}},
-					{sdk.If(sdk.P("message").IsSet()), sdk.Obj{
-						{"message", sdk.P("message")},
-					}},
+			{"suspend", sdk.BuiltinSuspend.CallWith(sdk.Obj{
+				{sdk.If(sdk.P("duration").IsSet()), sdk.Obj{
+					{"duration", sdk.P("duration")},
+				}},
+				{sdk.If(sdk.P("message").IsSet()), sdk.Obj{
+					{"message", sdk.P("message")},
 				}},
 			})},
 		},

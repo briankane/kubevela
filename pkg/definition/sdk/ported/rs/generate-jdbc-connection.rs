@@ -5,12 +5,12 @@ use vela_definitions::providers::*;
 /// generate_jdbc_connection publishes generate-jdbc-connection.
 pub fn generate_jdbc_connection() -> String {
 	let data = local("data");
-	let dbHost = local("dbHost");
-	let dbName = local("dbName");
-	let dbPort = local("dbPort");
-	let output = local("output");
-	let password = local("password");
-	let username = local("username");
+	let dbHost = UTIL_CONVERT_STRING.result("dbHost");
+	let dbName = UTIL_CONVERT_STRING.result("dbName");
+	let dbPort = UTIL_CONVERT_STRING.result("dbPort");
+	let output = KUBE_READ.result("output");
+	let password = UTIL_CONVERT_STRING.result("password");
+	let username = UTIL_CONVERT_STRING.result("username");
 	WorkflowStepDefinition {
 		name: "generate-jdbc-connection",
 		imports: vec!["vela/kube", "vela/util"],
@@ -32,7 +32,7 @@ pub fn generate_jdbc_connection() -> String {
 				})),
 				..Default::default()
 			}),
-			Let("data") => output.get(["$returns", "value", "data"]),
+			Let("data") => output.returns().value().get("data"),
 			"dbHost" => call(UTIL_CONVERT_STRING, UtilConvertStringParams {
 				bt: as_val(base64::decode(Value::Null, at(data.clone(), "DB_HOST"))),
 				..Default::default()
@@ -56,15 +56,15 @@ pub fn generate_jdbc_connection() -> String {
 			"env" => arr![
 				obj! {
 					"name" => "url",
-					"value" => add(add(add(add(add(add("jdbc://", dbHost.get(["$returns", "str"])), ":"), dbPort.get(["$returns", "str"])), "/"), dbName.get(["$returns", "str"])), "?characterEncoding=utf8&useSSL=false"),
+					"value" => add(add(add(add(add(add("jdbc://", dbHost.returns().str()), ":"), dbPort.returns().str()), "/"), dbName.returns().str()), "?characterEncoding=utf8&useSSL=false"),
 				},
 				obj! {
 					"name" => "username",
-					"value" => username.get(["$returns", "str"]),
+					"value" => username.returns().str(),
 				},
 				obj! {
 					"name" => "password",
-					"value" => password.get(["$returns", "str"]),
+					"value" => password.returns().str(),
 				},
 			],
 		}.into(),

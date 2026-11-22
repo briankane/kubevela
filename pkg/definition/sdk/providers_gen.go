@@ -101,7 +101,7 @@ func (r AddonRenderReturnsRef) Application() Ref[map[string]any] {
 }
 
 // AddonRender is the action addon.#Render of vela/addon.
-var AddonRender = NewAction[AddonRenderParams, AddonRenderReturns]("vela/addon", "addon.#Render")
+var AddonRender = NewAction[AddonRenderParams, AddonRenderReturns, AddonRenderReturnsRef]("vela/addon", "addon.#Render", AddonRenderReturnsAt)
 
 // BuiltinDoVarParams is what BuiltinDoVar takes.
 type BuiltinDoVarParams struct {
@@ -146,7 +146,7 @@ func BuiltinDoVarReturnsAt(r Ref[BuiltinDoVarReturns]) BuiltinDoVarReturnsRef {
 func (r BuiltinDoVarReturnsRef) Value() Ref[any] { return Child[any](r.Ref, "value") }
 
 // BuiltinDoVar is the action builtin.#DoVar of vela/builtin.
-var BuiltinDoVar = NewAction[BuiltinDoVarParams, BuiltinDoVarReturns]("vela/builtin", "builtin.#DoVar")
+var BuiltinDoVar = NewAction[BuiltinDoVarParams, BuiltinDoVarReturns, BuiltinDoVarReturnsRef]("vela/builtin", "builtin.#DoVar", BuiltinDoVarReturnsAt)
 
 // BuiltinConditionalWaitParams is what BuiltinConditionalWait takes.
 type BuiltinConditionalWaitParams struct {
@@ -189,7 +189,7 @@ func BuiltinConditionalWaitReturnsAt(r Ref[BuiltinConditionalWaitReturns]) Built
 }
 
 // BuiltinConditionalWait is the action builtin.#ConditionalWait of vela/builtin.
-var BuiltinConditionalWait = NewAction[BuiltinConditionalWaitParams, BuiltinConditionalWaitReturns]("vela/builtin", "builtin.#ConditionalWait")
+var BuiltinConditionalWait = NewAction[BuiltinConditionalWaitParams, BuiltinConditionalWaitReturns, BuiltinConditionalWaitReturnsRef]("vela/builtin", "builtin.#ConditionalWait", BuiltinConditionalWaitReturnsAt)
 
 // BuiltinSuspendParams is what BuiltinSuspend takes.
 type BuiltinSuspendParams struct {
@@ -226,7 +226,7 @@ func BuiltinSuspendReturnsAt(r Ref[BuiltinSuspendReturns]) BuiltinSuspendReturns
 }
 
 // BuiltinSuspend is the action builtin.#Suspend of vela/builtin.
-var BuiltinSuspend = NewAction[BuiltinSuspendParams, BuiltinSuspendReturns]("vela/builtin", "builtin.#Suspend")
+var BuiltinSuspend = NewAction[BuiltinSuspendParams, BuiltinSuspendReturns, BuiltinSuspendReturnsRef]("vela/builtin", "builtin.#Suspend", BuiltinSuspendReturnsAt)
 
 // BuiltinBreakParams is what BuiltinBreak takes.
 type BuiltinBreakParams struct {
@@ -259,7 +259,7 @@ func BuiltinBreakReturnsAt(r Ref[BuiltinBreakReturns]) BuiltinBreakReturnsRef {
 }
 
 // BuiltinBreak is the action builtin.#Break of vela/builtin.
-var BuiltinBreak = NewAction[BuiltinBreakParams, BuiltinBreakReturns]("vela/builtin", "builtin.#Break")
+var BuiltinBreak = NewAction[BuiltinBreakParams, BuiltinBreakReturns, BuiltinBreakReturnsRef]("vela/builtin", "builtin.#Break", BuiltinBreakReturnsAt)
 
 // BuiltinFailParams is what BuiltinFail takes.
 type BuiltinFailParams struct {
@@ -292,7 +292,7 @@ func BuiltinFailReturnsAt(r Ref[BuiltinFailReturns]) BuiltinFailReturnsRef {
 }
 
 // BuiltinFail is the action builtin.#Fail of vela/builtin.
-var BuiltinFail = NewAction[BuiltinFailParams, BuiltinFailReturns]("vela/builtin", "builtin.#Fail")
+var BuiltinFail = NewAction[BuiltinFailParams, BuiltinFailReturns, BuiltinFailReturnsRef]("vela/builtin", "builtin.#Fail", BuiltinFailReturnsAt)
 
 // BuiltinMessageParams is what BuiltinMessage takes.
 type BuiltinMessageParams struct {
@@ -325,7 +325,7 @@ func BuiltinMessageReturnsAt(r Ref[BuiltinMessageReturns]) BuiltinMessageReturns
 }
 
 // BuiltinMessage is the action builtin.#Message of vela/builtin.
-var BuiltinMessage = NewAction[BuiltinMessageParams, BuiltinMessageReturns]("vela/builtin", "builtin.#Message")
+var BuiltinMessage = NewAction[BuiltinMessageParams, BuiltinMessageReturns, BuiltinMessageReturnsRef]("vela/builtin", "builtin.#Message", BuiltinMessageReturnsAt)
 
 // ConfigCreateConfigParams is what ConfigCreateConfig takes.
 type ConfigCreateConfigParams struct {
@@ -370,7 +370,7 @@ func ConfigCreateConfigReturnsAt(r Ref[ConfigCreateConfigReturns]) ConfigCreateC
 }
 
 // ConfigCreateConfig is the action config.#CreateConfig of vela/config.
-var ConfigCreateConfig = NewAction[ConfigCreateConfigParams, ConfigCreateConfigReturns]("vela/config", "config.#CreateConfig")
+var ConfigCreateConfig = NewAction[ConfigCreateConfigParams, ConfigCreateConfigReturns, ConfigCreateConfigReturnsRef]("vela/config", "config.#CreateConfig", ConfigCreateConfigReturnsAt)
 
 // ConfigDeleteConfigParams is what ConfigDeleteConfig takes.
 type ConfigDeleteConfigParams struct {
@@ -407,7 +407,7 @@ func ConfigDeleteConfigReturnsAt(r Ref[ConfigDeleteConfigReturns]) ConfigDeleteC
 }
 
 // ConfigDeleteConfig is the action config.#DeleteConfig of vela/config.
-var ConfigDeleteConfig = NewAction[ConfigDeleteConfigParams, ConfigDeleteConfigReturns]("vela/config", "config.#DeleteConfig")
+var ConfigDeleteConfig = NewAction[ConfigDeleteConfigParams, ConfigDeleteConfigReturns, ConfigDeleteConfigReturnsRef]("vela/config", "config.#DeleteConfig", ConfigDeleteConfigReturnsAt)
 
 // ConfigReadConfigParams is what ConfigReadConfig takes.
 type ConfigReadConfigParams struct {
@@ -447,7 +447,7 @@ func (r ConfigReadConfigReturnsRef) Config() Ref[map[string]any] {
 }
 
 // ConfigReadConfig is the action config.#ReadConfig of vela/config.
-var ConfigReadConfig = NewAction[ConfigReadConfigParams, ConfigReadConfigReturns]("vela/config", "config.#ReadConfig")
+var ConfigReadConfig = NewAction[ConfigReadConfigParams, ConfigReadConfigReturns, ConfigReadConfigReturnsRef]("vela/config", "config.#ReadConfig", ConfigReadConfigReturnsAt)
 
 // ConfigListConfigParams is what ConfigListConfig takes.
 type ConfigListConfigParams struct {
@@ -488,7 +488,7 @@ func (r ConfigListConfigReturnsRef) Configs() Ref[[]map[string]any] {
 }
 
 // ConfigListConfig is the action config.#ListConfig of vela/config.
-var ConfigListConfig = NewAction[ConfigListConfigParams, ConfigListConfigReturns]("vela/config", "config.#ListConfig")
+var ConfigListConfig = NewAction[ConfigListConfigParams, ConfigListConfigReturns, ConfigListConfigReturnsRef]("vela/config", "config.#ListConfig", ConfigListConfigReturnsAt)
 
 // EmailSendEmailParamsFrom is generated.
 type EmailSendEmailParamsFrom struct {
@@ -588,7 +588,7 @@ func EmailSendEmailReturnsAt(r Ref[EmailSendEmailReturns]) EmailSendEmailReturns
 }
 
 // EmailSendEmail is the action email.#SendEmail of vela/email.
-var EmailSendEmail = NewAction[EmailSendEmailParams, EmailSendEmailReturns]("vela/email", "email.#SendEmail")
+var EmailSendEmail = NewAction[EmailSendEmailParams, EmailSendEmailReturns, EmailSendEmailReturnsRef]("vela/email", "email.#SendEmail", EmailSendEmailReturnsAt)
 
 // HelmRenderParamsChartAuthSecretRef is generated.
 type HelmRenderParamsChartAuthSecretRef struct {
@@ -1064,7 +1064,7 @@ func (r HelmRenderReturnsRef) Resources() Ref[[]HelmRenderReturnsResources] {
 func (r HelmRenderReturnsRef) Notes() Ref[string] { return Child[string](r.Ref, "notes") }
 
 // HelmRender is the action helm.#Render of vela/helm.
-var HelmRender = NewAction[HelmRenderParams, HelmRenderReturns]("vela/helm", "helm.#Render")
+var HelmRender = NewAction[HelmRenderParams, HelmRenderReturns, HelmRenderReturnsRef]("vela/helm", "helm.#Render", HelmRenderReturnsAt)
 
 // HttpHTTPDoParamsRequestRatelimiter is generated.
 type HttpHTTPDoParamsRequestRatelimiter struct {
@@ -1251,7 +1251,7 @@ func (r HttpHTTPDoReturnsRef) Trailer() Ref[map[string][]string] {
 func (r HttpHTTPDoReturnsRef) StatusCode() Ref[int] { return Child[int](r.Ref, "statusCode") }
 
 // HttpHTTPDo is the action http.#HTTPDo of vela/http.
-var HttpHTTPDo = NewAction[HttpHTTPDoParams, HttpHTTPDoReturns]("vela/http", "http.#HTTPDo")
+var HttpHTTPDo = NewAction[HttpHTTPDoParams, HttpHTTPDoReturns, HttpHTTPDoReturnsRef]("vela/http", "http.#HTTPDo", HttpHTTPDoReturnsAt)
 
 // KubeApplyParams is what KubeApply takes.
 type KubeApplyParams struct {
@@ -1298,7 +1298,7 @@ func (r KubeApplyReturnsRef) Value() Ref[map[string]any] {
 func (r KubeApplyReturnsRef) Err() Ref[string] { return Child[string](r.Ref, "err") }
 
 // KubeApply is the action kube.#Apply of vela/kube.
-var KubeApply = NewAction[KubeApplyParams, KubeApplyReturns]("vela/kube", "kube.#Apply")
+var KubeApply = NewAction[KubeApplyParams, KubeApplyReturns, KubeApplyReturnsRef]("vela/kube", "kube.#Apply", KubeApplyReturnsAt)
 
 // KubePatchParams is what KubePatch takes.
 type KubePatchParams struct {
@@ -1341,7 +1341,7 @@ func (r KubePatchReturnsRef) Result() Ref[map[string]any] {
 }
 
 // KubePatch is the action kube.#Patch of vela/kube.
-var KubePatch = NewAction[KubePatchParams, KubePatchReturns]("vela/kube", "kube.#Patch")
+var KubePatch = NewAction[KubePatchParams, KubePatchReturns, KubePatchReturnsRef]("vela/kube", "kube.#Patch", KubePatchReturnsAt)
 
 // KubeApplyInParallelParams is what KubeApplyInParallel takes.
 type KubeApplyInParallelParams struct {
@@ -1388,7 +1388,7 @@ func (r KubeApplyInParallelReturnsRef) Value() Ref[[]map[string]any] {
 }
 
 // KubeApplyInParallel is the action kube.#ApplyInParallel of vela/kube.
-var KubeApplyInParallel = NewAction[KubeApplyInParallelParams, KubeApplyInParallelReturns]("vela/kube", "kube.#ApplyInParallel")
+var KubeApplyInParallel = NewAction[KubeApplyInParallelParams, KubeApplyInParallelReturns, KubeApplyInParallelReturnsRef]("vela/kube", "kube.#ApplyInParallel", KubeApplyInParallelReturnsAt)
 
 // KubeReadParams is what KubeRead takes.
 type KubeReadParams struct {
@@ -1429,7 +1429,7 @@ func (r KubeReadReturnsRef) Value() Ref[map[string]any] { return Child[map[strin
 func (r KubeReadReturnsRef) Err() Ref[string] { return Child[string](r.Ref, "err") }
 
 // KubeRead is the action kube.#Read of vela/kube.
-var KubeRead = NewAction[KubeReadParams, KubeReadReturns]("vela/kube", "kube.#Read")
+var KubeRead = NewAction[KubeReadParams, KubeReadReturns, KubeReadReturnsRef]("vela/kube", "kube.#Read", KubeReadReturnsAt)
 
 // KubeListParamsResource is generated.
 type KubeListParamsResource struct {
@@ -1526,7 +1526,7 @@ func (r KubeListReturnsRef) Values() Ref[map[string]any] {
 func (r KubeListReturnsRef) Err() Ref[string] { return Child[string](r.Ref, "err") }
 
 // KubeList is the action kube.#List of vela/kube.
-var KubeList = NewAction[KubeListParams, KubeListReturns]("vela/kube", "kube.#List")
+var KubeList = NewAction[KubeListParams, KubeListReturns, KubeListReturnsRef]("vela/kube", "kube.#List", KubeListReturnsAt)
 
 // KubeDeleteParamsValueMetadata is generated.
 type KubeDeleteParamsValueMetadata struct {
@@ -1654,7 +1654,7 @@ func (r KubeDeleteReturnsRef) Value() Ref[map[string]any] {
 func (r KubeDeleteReturnsRef) Err() Ref[string] { return Child[string](r.Ref, "err") }
 
 // KubeDelete is the action kube.#Delete of vela/kube.
-var KubeDelete = NewAction[KubeDeleteParams, KubeDeleteReturns]("vela/kube", "kube.#Delete")
+var KubeDelete = NewAction[KubeDeleteParams, KubeDeleteReturns, KubeDeleteReturnsRef]("vela/kube", "kube.#Delete", KubeDeleteReturnsAt)
 
 // MetricsPromCheckParams is what MetricsPromCheck takes.
 type MetricsPromCheckParams struct {
@@ -1711,7 +1711,7 @@ func (r MetricsPromCheckReturnsRef) Failed() Ref[bool] { return Child[bool](r.Re
 func (r MetricsPromCheckReturnsRef) Result() Ref[bool] { return Child[bool](r.Ref, "result") }
 
 // MetricsPromCheck is the action metrics.#PromCheck of vela/metrics.
-var MetricsPromCheck = NewAction[MetricsPromCheckParams, MetricsPromCheckReturns]("vela/metrics", "metrics.#PromCheck")
+var MetricsPromCheck = NewAction[MetricsPromCheckParams, MetricsPromCheckReturns, MetricsPromCheckReturnsRef]("vela/metrics", "metrics.#PromCheck", MetricsPromCheckReturnsAt)
 
 // ModuleRenderParamsPlacement is generated.
 type ModuleRenderParamsPlacement struct {
@@ -1792,7 +1792,7 @@ func (r ModuleRenderReturnsRef) Application() Ref[map[string]any] {
 }
 
 // ModuleRender is the action module.#Render of vela/module.
-var ModuleRender = NewAction[ModuleRenderParams, ModuleRenderReturns]("vela/module", "module.#Render")
+var ModuleRender = NewAction[ModuleRenderParams, ModuleRenderReturns, ModuleRenderReturnsRef]("vela/module", "module.#Render", ModuleRenderReturnsAt)
 
 // MulticlusterListClustersParams is what MulticlusterListClusters takes.
 type MulticlusterListClustersParams struct {
@@ -1850,7 +1850,7 @@ func (r MulticlusterListClustersReturnsRef) Outputs() MulticlusterListClustersRe
 }
 
 // MulticlusterListClusters is the action multicluster.#ListClusters of vela/multicluster.
-var MulticlusterListClusters = NewAction[MulticlusterListClustersParams, MulticlusterListClustersReturns]("vela/multicluster", "multicluster.#ListClusters")
+var MulticlusterListClusters = NewAction[MulticlusterListClustersParams, MulticlusterListClustersReturns, MulticlusterListClustersReturnsRef]("vela/multicluster", "multicluster.#ListClusters", MulticlusterListClustersReturnsAt)
 
 // MulticlusterGetPlacementsFromTopologyPoliciesParams is what MulticlusterGetPlacementsFromTopologyPolicies takes.
 type MulticlusterGetPlacementsFromTopologyPoliciesParams struct {
@@ -1918,7 +1918,7 @@ func (r MulticlusterGetPlacementsFromTopologyPoliciesReturnsRef) Placements() Re
 }
 
 // MulticlusterGetPlacementsFromTopologyPolicies is the action multicluster.#GetPlacementsFromTopologyPolicies of vela/multicluster.
-var MulticlusterGetPlacementsFromTopologyPolicies = NewAction[MulticlusterGetPlacementsFromTopologyPoliciesParams, MulticlusterGetPlacementsFromTopologyPoliciesReturns]("vela/multicluster", "multicluster.#GetPlacementsFromTopologyPolicies")
+var MulticlusterGetPlacementsFromTopologyPolicies = NewAction[MulticlusterGetPlacementsFromTopologyPoliciesParams, MulticlusterGetPlacementsFromTopologyPoliciesReturns, MulticlusterGetPlacementsFromTopologyPoliciesReturnsRef]("vela/multicluster", "multicluster.#GetPlacementsFromTopologyPolicies", MulticlusterGetPlacementsFromTopologyPoliciesReturnsAt)
 
 // MulticlusterDeployParams is what MulticlusterDeploy takes.
 type MulticlusterDeployParams struct {
@@ -1965,7 +1965,7 @@ func MulticlusterDeployReturnsAt(r Ref[MulticlusterDeployReturns]) MulticlusterD
 }
 
 // MulticlusterDeploy is the action multicluster.#Deploy of vela/multicluster.
-var MulticlusterDeploy = NewAction[MulticlusterDeployParams, MulticlusterDeployReturns]("vela/multicluster", "multicluster.#Deploy")
+var MulticlusterDeploy = NewAction[MulticlusterDeployParams, MulticlusterDeployReturns, MulticlusterDeployReturnsRef]("vela/multicluster", "multicluster.#Deploy", MulticlusterDeployReturnsAt)
 
 // OamApplyComponentParams is what OamApplyComponent takes.
 type OamApplyComponentParams struct {
@@ -2032,7 +2032,7 @@ func (r OamApplyComponentReturnsRef) Outputs() Ref[map[string]any] {
 }
 
 // OamApplyComponent is the action oam.#ApplyComponent of vela/oam.
-var OamApplyComponent = NewAction[OamApplyComponentParams, OamApplyComponentReturns]("vela/oam", "oam.#ApplyComponent")
+var OamApplyComponent = NewAction[OamApplyComponentParams, OamApplyComponentReturns, OamApplyComponentReturnsRef]("vela/oam", "oam.#ApplyComponent", OamApplyComponentReturnsAt)
 
 // OamRenderComponentParams is what OamRenderComponent takes.
 type OamRenderComponentParams struct {
@@ -2092,7 +2092,7 @@ func (r OamRenderComponentReturnsRef) Outputs() Ref[map[string]any] {
 }
 
 // OamRenderComponent is the action oam.#RenderComponent of vela/oam.
-var OamRenderComponent = NewAction[OamRenderComponentParams, OamRenderComponentReturns]("vela/oam", "oam.#RenderComponent")
+var OamRenderComponent = NewAction[OamRenderComponentParams, OamRenderComponentReturns, OamRenderComponentReturnsRef]("vela/oam", "oam.#RenderComponent", OamRenderComponentReturnsAt)
 
 // OamLoadComponetsParams is what OamLoadComponets takes.
 type OamLoadComponetsParams struct {
@@ -2131,7 +2131,7 @@ func (r OamLoadComponetsReturnsRef) Value() Ref[map[string]any] {
 }
 
 // OamLoadComponets is the action oam.#LoadComponets of vela/oam.
-var OamLoadComponets = NewAction[OamLoadComponetsParams, OamLoadComponetsReturns]("vela/oam", "oam.#LoadComponets")
+var OamLoadComponets = NewAction[OamLoadComponetsParams, OamLoadComponetsReturns, OamLoadComponetsReturnsRef]("vela/oam", "oam.#LoadComponets", OamLoadComponetsReturnsAt)
 
 // OamLoadPoliciesParams is what OamLoadPolicies takes.
 type OamLoadPoliciesParams struct {
@@ -2170,7 +2170,7 @@ func (r OamLoadPoliciesReturnsRef) Value() Ref[map[string]any] {
 }
 
 // OamLoadPolicies is the action oam.#LoadPolicies of vela/oam.
-var OamLoadPolicies = NewAction[OamLoadPoliciesParams, OamLoadPoliciesReturns]("vela/oam", "oam.#LoadPolicies")
+var OamLoadPolicies = NewAction[OamLoadPoliciesParams, OamLoadPoliciesReturns, OamLoadPoliciesReturnsRef]("vela/oam", "oam.#LoadPolicies", OamLoadPoliciesReturnsAt)
 
 // OamLoadComponetsInOrderParams is what OamLoadComponetsInOrder takes.
 type OamLoadComponetsInOrderParams struct {
@@ -2211,7 +2211,7 @@ func OamLoadComponetsInOrderReturnsAt(r Ref[OamLoadComponetsInOrderReturns]) Oam
 func (r OamLoadComponetsInOrderReturnsRef) Value() Ref[[]any] { return Child[[]any](r.Ref, "value") }
 
 // OamLoadComponetsInOrder is the action oam.#LoadComponetsInOrder of vela/oam.
-var OamLoadComponetsInOrder = NewAction[OamLoadComponetsInOrderParams, OamLoadComponetsInOrderReturns]("vela/oam", "oam.#LoadComponetsInOrder")
+var OamLoadComponetsInOrder = NewAction[OamLoadComponetsInOrderParams, OamLoadComponetsInOrderReturns, OamLoadComponetsInOrderReturnsRef]("vela/oam", "oam.#LoadComponetsInOrder", OamLoadComponetsInOrderReturnsAt)
 
 // OpListClustersParams is what OpListClusters takes.
 type OpListClustersParams struct {
@@ -2240,7 +2240,7 @@ func OpListClustersReturnsAt(r Ref[OpListClustersReturns]) OpListClustersReturns
 }
 
 // OpListClusters is the action op.#ListClusters of vela/op.
-var OpListClusters = NewAction[OpListClustersParams, OpListClustersReturns]("vela/op", "op.#ListClusters")
+var OpListClusters = NewAction[OpListClustersParams, OpListClustersReturns, OpListClustersReturnsRef]("vela/op", "op.#ListClusters", OpListClustersReturnsAt)
 
 // OpGetPlacementsFromTopologyPoliciesParams is what OpGetPlacementsFromTopologyPolicies takes.
 type OpGetPlacementsFromTopologyPoliciesParams struct {
@@ -2273,7 +2273,7 @@ func OpGetPlacementsFromTopologyPoliciesReturnsAt(r Ref[OpGetPlacementsFromTopol
 }
 
 // OpGetPlacementsFromTopologyPolicies is the action op.#GetPlacementsFromTopologyPolicies of vela/op.
-var OpGetPlacementsFromTopologyPolicies = NewAction[OpGetPlacementsFromTopologyPoliciesParams, OpGetPlacementsFromTopologyPoliciesReturns]("vela/op", "op.#GetPlacementsFromTopologyPolicies")
+var OpGetPlacementsFromTopologyPolicies = NewAction[OpGetPlacementsFromTopologyPoliciesParams, OpGetPlacementsFromTopologyPoliciesReturns, OpGetPlacementsFromTopologyPoliciesReturnsRef]("vela/op", "op.#GetPlacementsFromTopologyPolicies", OpGetPlacementsFromTopologyPoliciesReturnsAt)
 
 // OpDeployParams is what OpDeploy takes.
 type OpDeployParams struct {
@@ -2298,7 +2298,7 @@ type OpDeployReturnsRef struct{ Ref[OpDeployReturns] }
 func OpDeployReturnsAt(r Ref[OpDeployReturns]) OpDeployReturnsRef { return OpDeployReturnsRef{r} }
 
 // OpDeploy is the action op.#Deploy of vela/op.
-var OpDeploy = NewAction[OpDeployParams, OpDeployReturns]("vela/op", "op.#Deploy")
+var OpDeploy = NewAction[OpDeployParams, OpDeployReturns, OpDeployReturnsRef]("vela/op", "op.#Deploy", OpDeployReturnsAt)
 
 // OpMakePlacementDecisionsParams is what OpMakePlacementDecisions takes.
 type OpMakePlacementDecisionsParams struct {
@@ -2331,7 +2331,7 @@ func OpMakePlacementDecisionsReturnsAt(r Ref[OpMakePlacementDecisionsReturns]) O
 }
 
 // OpMakePlacementDecisions is the action op.#MakePlacementDecisions of vela/op.
-var OpMakePlacementDecisions = NewAction[OpMakePlacementDecisionsParams, OpMakePlacementDecisionsReturns]("vela/op", "op.#MakePlacementDecisions")
+var OpMakePlacementDecisions = NewAction[OpMakePlacementDecisionsParams, OpMakePlacementDecisionsReturns, OpMakePlacementDecisionsReturnsRef]("vela/op", "op.#MakePlacementDecisions", OpMakePlacementDecisionsReturnsAt)
 
 // OpPatchApplicationParams is what OpPatchApplication takes.
 type OpPatchApplicationParams struct {
@@ -2360,7 +2360,7 @@ func OpPatchApplicationReturnsAt(r Ref[OpPatchApplicationReturns]) OpPatchApplic
 }
 
 // OpPatchApplication is the action op.#PatchApplication of vela/op.
-var OpPatchApplication = NewAction[OpPatchApplicationParams, OpPatchApplicationReturns]("vela/op", "op.#PatchApplication")
+var OpPatchApplication = NewAction[OpPatchApplicationParams, OpPatchApplicationReturns, OpPatchApplicationReturnsRef]("vela/op", "op.#PatchApplication", OpPatchApplicationReturnsAt)
 
 // OpApplyComponentParams is what OpApplyComponent takes.
 type OpApplyComponentParams struct {
@@ -2389,7 +2389,7 @@ func OpApplyComponentReturnsAt(r Ref[OpApplyComponentReturns]) OpApplyComponentR
 }
 
 // OpApplyComponent is the action op.#ApplyComponent of vela/op.
-var OpApplyComponent = NewAction[OpApplyComponentParams, OpApplyComponentReturns]("vela/op", "op.#ApplyComponent")
+var OpApplyComponent = NewAction[OpApplyComponentParams, OpApplyComponentReturns, OpApplyComponentReturnsRef]("vela/op", "op.#ApplyComponent", OpApplyComponentReturnsAt)
 
 // OpRenderComponentParams is what OpRenderComponent takes.
 type OpRenderComponentParams struct {
@@ -2418,7 +2418,7 @@ func OpRenderComponentReturnsAt(r Ref[OpRenderComponentReturns]) OpRenderCompone
 }
 
 // OpRenderComponent is the action op.#RenderComponent of vela/op.
-var OpRenderComponent = NewAction[OpRenderComponentParams, OpRenderComponentReturns]("vela/op", "op.#RenderComponent")
+var OpRenderComponent = NewAction[OpRenderComponentParams, OpRenderComponentReturns, OpRenderComponentReturnsRef]("vela/op", "op.#RenderComponent", OpRenderComponentReturnsAt)
 
 // OpLoadComponetsParams is what OpLoadComponets takes.
 type OpLoadComponetsParams struct {
@@ -2447,7 +2447,7 @@ func OpLoadComponetsReturnsAt(r Ref[OpLoadComponetsReturns]) OpLoadComponetsRetu
 }
 
 // OpLoadComponets is the action op.#LoadComponets of vela/op.
-var OpLoadComponets = NewAction[OpLoadComponetsParams, OpLoadComponetsReturns]("vela/op", "op.#LoadComponets")
+var OpLoadComponets = NewAction[OpLoadComponetsParams, OpLoadComponetsReturns, OpLoadComponetsReturnsRef]("vela/op", "op.#LoadComponets", OpLoadComponetsReturnsAt)
 
 // OpLoadPoliciesParams is what OpLoadPolicies takes.
 type OpLoadPoliciesParams struct {
@@ -2476,7 +2476,7 @@ func OpLoadPoliciesReturnsAt(r Ref[OpLoadPoliciesReturns]) OpLoadPoliciesReturns
 }
 
 // OpLoadPolicies is the action op.#LoadPolicies of vela/op.
-var OpLoadPolicies = NewAction[OpLoadPoliciesParams, OpLoadPoliciesReturns]("vela/op", "op.#LoadPolicies")
+var OpLoadPolicies = NewAction[OpLoadPoliciesParams, OpLoadPoliciesReturns, OpLoadPoliciesReturnsRef]("vela/op", "op.#LoadPolicies", OpLoadPoliciesReturnsAt)
 
 // OpLoadComponetsInOrderParams is what OpLoadComponetsInOrder takes.
 type OpLoadComponetsInOrderParams struct {
@@ -2509,7 +2509,7 @@ func OpLoadComponetsInOrderReturnsAt(r Ref[OpLoadComponetsInOrderReturns]) OpLoa
 }
 
 // OpLoadComponetsInOrder is the action op.#LoadComponetsInOrder of vela/op.
-var OpLoadComponetsInOrder = NewAction[OpLoadComponetsInOrderParams, OpLoadComponetsInOrderReturns]("vela/op", "op.#LoadComponetsInOrder")
+var OpLoadComponetsInOrder = NewAction[OpLoadComponetsInOrderParams, OpLoadComponetsInOrderReturns, OpLoadComponetsInOrderReturnsRef]("vela/op", "op.#LoadComponetsInOrder", OpLoadComponetsInOrderReturnsAt)
 
 // OpLoadTerraformComponentsParams is what OpLoadTerraformComponents takes.
 type OpLoadTerraformComponentsParams struct {
@@ -2542,7 +2542,7 @@ func OpLoadTerraformComponentsReturnsAt(r Ref[OpLoadTerraformComponentsReturns])
 }
 
 // OpLoadTerraformComponents is the action op.#LoadTerraformComponents of vela/op.
-var OpLoadTerraformComponents = NewAction[OpLoadTerraformComponentsParams, OpLoadTerraformComponentsReturns]("vela/op", "op.#LoadTerraformComponents")
+var OpLoadTerraformComponents = NewAction[OpLoadTerraformComponentsParams, OpLoadTerraformComponentsReturns, OpLoadTerraformComponentsReturnsRef]("vela/op", "op.#LoadTerraformComponents", OpLoadTerraformComponentsReturnsAt)
 
 // OpGetConnectionStatusParams is what OpGetConnectionStatus takes.
 type OpGetConnectionStatusParams struct {
@@ -2575,7 +2575,7 @@ func OpGetConnectionStatusReturnsAt(r Ref[OpGetConnectionStatusReturns]) OpGetCo
 }
 
 // OpGetConnectionStatus is the action op.#GetConnectionStatus of vela/op.
-var OpGetConnectionStatus = NewAction[OpGetConnectionStatusParams, OpGetConnectionStatusReturns]("vela/op", "op.#GetConnectionStatus")
+var OpGetConnectionStatus = NewAction[OpGetConnectionStatusParams, OpGetConnectionStatusReturns, OpGetConnectionStatusReturnsRef]("vela/op", "op.#GetConnectionStatus", OpGetConnectionStatusReturnsAt)
 
 // OpCreateConfigParams is what OpCreateConfig takes.
 type OpCreateConfigParams struct {
@@ -2604,7 +2604,7 @@ func OpCreateConfigReturnsAt(r Ref[OpCreateConfigReturns]) OpCreateConfigReturns
 }
 
 // OpCreateConfig is the action op.#CreateConfig of vela/op.
-var OpCreateConfig = NewAction[OpCreateConfigParams, OpCreateConfigReturns]("vela/op", "op.#CreateConfig")
+var OpCreateConfig = NewAction[OpCreateConfigParams, OpCreateConfigReturns, OpCreateConfigReturnsRef]("vela/op", "op.#CreateConfig", OpCreateConfigReturnsAt)
 
 // OpDeleteConfigParams is what OpDeleteConfig takes.
 type OpDeleteConfigParams struct {
@@ -2633,7 +2633,7 @@ func OpDeleteConfigReturnsAt(r Ref[OpDeleteConfigReturns]) OpDeleteConfigReturns
 }
 
 // OpDeleteConfig is the action op.#DeleteConfig of vela/op.
-var OpDeleteConfig = NewAction[OpDeleteConfigParams, OpDeleteConfigReturns]("vela/op", "op.#DeleteConfig")
+var OpDeleteConfig = NewAction[OpDeleteConfigParams, OpDeleteConfigReturns, OpDeleteConfigReturnsRef]("vela/op", "op.#DeleteConfig", OpDeleteConfigReturnsAt)
 
 // OpReadConfigParams is what OpReadConfig takes.
 type OpReadConfigParams struct {
@@ -2662,7 +2662,7 @@ func OpReadConfigReturnsAt(r Ref[OpReadConfigReturns]) OpReadConfigReturnsRef {
 }
 
 // OpReadConfig is the action op.#ReadConfig of vela/op.
-var OpReadConfig = NewAction[OpReadConfigParams, OpReadConfigReturns]("vela/op", "op.#ReadConfig")
+var OpReadConfig = NewAction[OpReadConfigParams, OpReadConfigReturns, OpReadConfigReturnsRef]("vela/op", "op.#ReadConfig", OpReadConfigReturnsAt)
 
 // OpListConfigParams is what OpListConfig takes.
 type OpListConfigParams struct {
@@ -2691,7 +2691,7 @@ func OpListConfigReturnsAt(r Ref[OpListConfigReturns]) OpListConfigReturnsRef {
 }
 
 // OpListConfig is the action op.#ListConfig of vela/op.
-var OpListConfig = NewAction[OpListConfigParams, OpListConfigReturns]("vela/op", "op.#ListConfig")
+var OpListConfig = NewAction[OpListConfigParams, OpListConfigReturns, OpListConfigReturnsRef]("vela/op", "op.#ListConfig", OpListConfigReturnsAt)
 
 // OpSendEmailParams is what OpSendEmail takes.
 type OpSendEmailParams struct {
@@ -2720,7 +2720,7 @@ func OpSendEmailReturnsAt(r Ref[OpSendEmailReturns]) OpSendEmailReturnsRef {
 }
 
 // OpSendEmail is the action op.#SendEmail of vela/op.
-var OpSendEmail = NewAction[OpSendEmailParams, OpSendEmailReturns]("vela/op", "op.#SendEmail")
+var OpSendEmail = NewAction[OpSendEmailParams, OpSendEmailReturns, OpSendEmailReturnsRef]("vela/op", "op.#SendEmail", OpSendEmailReturnsAt)
 
 // OpHTTPDoParams is what OpHTTPDo takes.
 type OpHTTPDoParams struct {
@@ -2745,7 +2745,7 @@ type OpHTTPDoReturnsRef struct{ Ref[OpHTTPDoReturns] }
 func OpHTTPDoReturnsAt(r Ref[OpHTTPDoReturns]) OpHTTPDoReturnsRef { return OpHTTPDoReturnsRef{r} }
 
 // OpHTTPDo is the action op.#HTTPDo of vela/op.
-var OpHTTPDo = NewAction[OpHTTPDoParams, OpHTTPDoReturns]("vela/op", "op.#HTTPDo")
+var OpHTTPDo = NewAction[OpHTTPDoParams, OpHTTPDoReturns, OpHTTPDoReturnsRef]("vela/op", "op.#HTTPDo", OpHTTPDoReturnsAt)
 
 // OpApplyParams is what OpApply takes.
 type OpApplyParams struct {
@@ -2770,7 +2770,7 @@ type OpApplyReturnsRef struct{ Ref[OpApplyReturns] }
 func OpApplyReturnsAt(r Ref[OpApplyReturns]) OpApplyReturnsRef { return OpApplyReturnsRef{r} }
 
 // OpApply is the action op.#Apply of vela/op.
-var OpApply = NewAction[OpApplyParams, OpApplyReturns]("vela/op", "op.#Apply")
+var OpApply = NewAction[OpApplyParams, OpApplyReturns, OpApplyReturnsRef]("vela/op", "op.#Apply", OpApplyReturnsAt)
 
 // OpPatchParams is what OpPatch takes.
 type OpPatchParams struct {
@@ -2795,7 +2795,7 @@ type OpPatchReturnsRef struct{ Ref[OpPatchReturns] }
 func OpPatchReturnsAt(r Ref[OpPatchReturns]) OpPatchReturnsRef { return OpPatchReturnsRef{r} }
 
 // OpPatch is the action op.#Patch of vela/op.
-var OpPatch = NewAction[OpPatchParams, OpPatchReturns]("vela/op", "op.#Patch")
+var OpPatch = NewAction[OpPatchParams, OpPatchReturns, OpPatchReturnsRef]("vela/op", "op.#Patch", OpPatchReturnsAt)
 
 // OpApplyInParallelParams is what OpApplyInParallel takes.
 type OpApplyInParallelParams struct {
@@ -2824,7 +2824,7 @@ func OpApplyInParallelReturnsAt(r Ref[OpApplyInParallelReturns]) OpApplyInParall
 }
 
 // OpApplyInParallel is the action op.#ApplyInParallel of vela/op.
-var OpApplyInParallel = NewAction[OpApplyInParallelParams, OpApplyInParallelReturns]("vela/op", "op.#ApplyInParallel")
+var OpApplyInParallel = NewAction[OpApplyInParallelParams, OpApplyInParallelReturns, OpApplyInParallelReturnsRef]("vela/op", "op.#ApplyInParallel", OpApplyInParallelReturnsAt)
 
 // OpReadParams is what OpRead takes.
 type OpReadParams struct {
@@ -2849,7 +2849,7 @@ type OpReadReturnsRef struct{ Ref[OpReadReturns] }
 func OpReadReturnsAt(r Ref[OpReadReturns]) OpReadReturnsRef { return OpReadReturnsRef{r} }
 
 // OpRead is the action op.#Read of vela/op.
-var OpRead = NewAction[OpReadParams, OpReadReturns]("vela/op", "op.#Read")
+var OpRead = NewAction[OpReadParams, OpReadReturns, OpReadReturnsRef]("vela/op", "op.#Read", OpReadReturnsAt)
 
 // OpListParams is what OpList takes.
 type OpListParams struct {
@@ -2874,7 +2874,7 @@ type OpListReturnsRef struct{ Ref[OpListReturns] }
 func OpListReturnsAt(r Ref[OpListReturns]) OpListReturnsRef { return OpListReturnsRef{r} }
 
 // OpList is the action op.#List of vela/op.
-var OpList = NewAction[OpListParams, OpListReturns]("vela/op", "op.#List")
+var OpList = NewAction[OpListParams, OpListReturns, OpListReturnsRef]("vela/op", "op.#List", OpListReturnsAt)
 
 // OpDeleteParams is what OpDelete takes.
 type OpDeleteParams struct {
@@ -2899,7 +2899,7 @@ type OpDeleteReturnsRef struct{ Ref[OpDeleteReturns] }
 func OpDeleteReturnsAt(r Ref[OpDeleteReturns]) OpDeleteReturnsRef { return OpDeleteReturnsRef{r} }
 
 // OpDelete is the action op.#Delete of vela/op.
-var OpDelete = NewAction[OpDeleteParams, OpDeleteReturns]("vela/op", "op.#Delete")
+var OpDelete = NewAction[OpDeleteParams, OpDeleteReturns, OpDeleteReturnsRef]("vela/op", "op.#Delete", OpDeleteReturnsAt)
 
 // OpPromCheckParams is what OpPromCheck takes.
 type OpPromCheckParams struct {
@@ -2928,7 +2928,7 @@ func OpPromCheckReturnsAt(r Ref[OpPromCheckReturns]) OpPromCheckReturnsRef {
 }
 
 // OpPromCheck is the action op.#PromCheck of vela/op.
-var OpPromCheck = NewAction[OpPromCheckParams, OpPromCheckReturns]("vela/op", "op.#PromCheck")
+var OpPromCheck = NewAction[OpPromCheckParams, OpPromCheckReturns, OpPromCheckReturnsRef]("vela/op", "op.#PromCheck", OpPromCheckReturnsAt)
 
 // OpDateToTimestampParams is what OpDateToTimestamp takes.
 type OpDateToTimestampParams struct {
@@ -2957,7 +2957,7 @@ func OpDateToTimestampReturnsAt(r Ref[OpDateToTimestampReturns]) OpDateToTimesta
 }
 
 // OpDateToTimestamp is the action op.#DateToTimestamp of vela/op.
-var OpDateToTimestamp = NewAction[OpDateToTimestampParams, OpDateToTimestampReturns]("vela/op", "op.#DateToTimestamp")
+var OpDateToTimestamp = NewAction[OpDateToTimestampParams, OpDateToTimestampReturns, OpDateToTimestampReturnsRef]("vela/op", "op.#DateToTimestamp", OpDateToTimestampReturnsAt)
 
 // OpTimestampToDateParams is what OpTimestampToDate takes.
 type OpTimestampToDateParams struct {
@@ -2986,7 +2986,7 @@ func OpTimestampToDateReturnsAt(r Ref[OpTimestampToDateReturns]) OpTimestampToDa
 }
 
 // OpTimestampToDate is the action op.#TimestampToDate of vela/op.
-var OpTimestampToDate = NewAction[OpTimestampToDateParams, OpTimestampToDateReturns]("vela/op", "op.#TimestampToDate")
+var OpTimestampToDate = NewAction[OpTimestampToDateParams, OpTimestampToDateReturns, OpTimestampToDateReturnsRef]("vela/op", "op.#TimestampToDate", OpTimestampToDateReturnsAt)
 
 // OpPatchK8sObjectParams is what OpPatchK8sObject takes.
 type OpPatchK8sObjectParams struct {
@@ -3015,7 +3015,7 @@ func OpPatchK8sObjectReturnsAt(r Ref[OpPatchK8sObjectReturns]) OpPatchK8sObjectR
 }
 
 // OpPatchK8sObject is the action op.#PatchK8sObject of vela/op.
-var OpPatchK8sObject = NewAction[OpPatchK8sObjectParams, OpPatchK8sObjectReturns]("vela/op", "op.#PatchK8sObject")
+var OpPatchK8sObject = NewAction[OpPatchK8sObjectParams, OpPatchK8sObjectReturns, OpPatchK8sObjectReturnsRef]("vela/op", "op.#PatchK8sObject", OpPatchK8sObjectReturnsAt)
 
 // OpConvertStringParams is what OpConvertString takes.
 type OpConvertStringParams struct {
@@ -3044,7 +3044,7 @@ func OpConvertStringReturnsAt(r Ref[OpConvertStringReturns]) OpConvertStringRetu
 }
 
 // OpConvertString is the action op.#ConvertString of vela/op.
-var OpConvertString = NewAction[OpConvertStringParams, OpConvertStringReturns]("vela/op", "op.#ConvertString")
+var OpConvertString = NewAction[OpConvertStringParams, OpConvertStringReturns, OpConvertStringReturnsRef]("vela/op", "op.#ConvertString", OpConvertStringReturnsAt)
 
 // OpLogParams is what OpLog takes.
 type OpLogParams struct {
@@ -3069,7 +3069,7 @@ type OpLogReturnsRef struct{ Ref[OpLogReturns] }
 func OpLogReturnsAt(r Ref[OpLogReturns]) OpLogReturnsRef { return OpLogReturnsRef{r} }
 
 // OpLog is the action op.#Log of vela/op.
-var OpLog = NewAction[OpLogParams, OpLogReturns]("vela/op", "op.#Log")
+var OpLog = NewAction[OpLogParams, OpLogReturns, OpLogReturnsRef]("vela/op", "op.#Log", OpLogReturnsAt)
 
 // OpDoVarParams is what OpDoVar takes.
 type OpDoVarParams struct {
@@ -3094,7 +3094,7 @@ type OpDoVarReturnsRef struct{ Ref[OpDoVarReturns] }
 func OpDoVarReturnsAt(r Ref[OpDoVarReturns]) OpDoVarReturnsRef { return OpDoVarReturnsRef{r} }
 
 // OpDoVar is the action op.#DoVar of vela/op.
-var OpDoVar = NewAction[OpDoVarParams, OpDoVarReturns]("vela/op", "op.#DoVar")
+var OpDoVar = NewAction[OpDoVarParams, OpDoVarReturns, OpDoVarReturnsRef]("vela/op", "op.#DoVar", OpDoVarReturnsAt)
 
 // OpConditionalWaitParams is what OpConditionalWait takes.
 type OpConditionalWaitParams struct {
@@ -3123,7 +3123,7 @@ func OpConditionalWaitReturnsAt(r Ref[OpConditionalWaitReturns]) OpConditionalWa
 }
 
 // OpConditionalWait is the action op.#ConditionalWait of vela/op.
-var OpConditionalWait = NewAction[OpConditionalWaitParams, OpConditionalWaitReturns]("vela/op", "op.#ConditionalWait")
+var OpConditionalWait = NewAction[OpConditionalWaitParams, OpConditionalWaitReturns, OpConditionalWaitReturnsRef]("vela/op", "op.#ConditionalWait", OpConditionalWaitReturnsAt)
 
 // OpSuspendParams is what OpSuspend takes.
 type OpSuspendParams struct {
@@ -3148,7 +3148,7 @@ type OpSuspendReturnsRef struct{ Ref[OpSuspendReturns] }
 func OpSuspendReturnsAt(r Ref[OpSuspendReturns]) OpSuspendReturnsRef { return OpSuspendReturnsRef{r} }
 
 // OpSuspend is the action op.#Suspend of vela/op.
-var OpSuspend = NewAction[OpSuspendParams, OpSuspendReturns]("vela/op", "op.#Suspend")
+var OpSuspend = NewAction[OpSuspendParams, OpSuspendReturns, OpSuspendReturnsRef]("vela/op", "op.#Suspend", OpSuspendReturnsAt)
 
 // OpBreakParams is what OpBreak takes.
 type OpBreakParams struct {
@@ -3173,7 +3173,7 @@ type OpBreakReturnsRef struct{ Ref[OpBreakReturns] }
 func OpBreakReturnsAt(r Ref[OpBreakReturns]) OpBreakReturnsRef { return OpBreakReturnsRef{r} }
 
 // OpBreak is the action op.#Break of vela/op.
-var OpBreak = NewAction[OpBreakParams, OpBreakReturns]("vela/op", "op.#Break")
+var OpBreak = NewAction[OpBreakParams, OpBreakReturns, OpBreakReturnsRef]("vela/op", "op.#Break", OpBreakReturnsAt)
 
 // OpFailParams is what OpFail takes.
 type OpFailParams struct {
@@ -3198,7 +3198,7 @@ type OpFailReturnsRef struct{ Ref[OpFailReturns] }
 func OpFailReturnsAt(r Ref[OpFailReturns]) OpFailReturnsRef { return OpFailReturnsRef{r} }
 
 // OpFail is the action op.#Fail of vela/op.
-var OpFail = NewAction[OpFailParams, OpFailReturns]("vela/op", "op.#Fail")
+var OpFail = NewAction[OpFailParams, OpFailReturns, OpFailReturnsRef]("vela/op", "op.#Fail", OpFailReturnsAt)
 
 // OpMessageParams is what OpMessage takes.
 type OpMessageParams struct {
@@ -3223,7 +3223,7 @@ type OpMessageReturnsRef struct{ Ref[OpMessageReturns] }
 func OpMessageReturnsAt(r Ref[OpMessageReturns]) OpMessageReturnsRef { return OpMessageReturnsRef{r} }
 
 // OpMessage is the action op.#Message of vela/op.
-var OpMessage = NewAction[OpMessageParams, OpMessageReturns]("vela/op", "op.#Message")
+var OpMessage = NewAction[OpMessageParams, OpMessageReturns, OpMessageReturnsRef]("vela/op", "op.#Message", OpMessageReturnsAt)
 
 // QlListResourcesInAppParams is what QlListResourcesInApp takes.
 type QlListResourcesInAppParams struct {
@@ -3256,7 +3256,7 @@ func QlListResourcesInAppReturnsAt(r Ref[QlListResourcesInAppReturns]) QlListRes
 }
 
 // QlListResourcesInApp is the action ql.#ListResourcesInApp of vela/ql.
-var QlListResourcesInApp = NewAction[QlListResourcesInAppParams, QlListResourcesInAppReturns]("vela/ql", "ql.#ListResourcesInApp")
+var QlListResourcesInApp = NewAction[QlListResourcesInAppParams, QlListResourcesInAppReturns, QlListResourcesInAppReturnsRef]("vela/ql", "ql.#ListResourcesInApp", QlListResourcesInAppReturnsAt)
 
 // QlListAppliedResourcesParams is what QlListAppliedResources takes.
 type QlListAppliedResourcesParams struct {
@@ -3289,7 +3289,7 @@ func QlListAppliedResourcesReturnsAt(r Ref[QlListAppliedResourcesReturns]) QlLis
 }
 
 // QlListAppliedResources is the action ql.#ListAppliedResources of vela/ql.
-var QlListAppliedResources = NewAction[QlListAppliedResourcesParams, QlListAppliedResourcesReturns]("vela/ql", "ql.#ListAppliedResources")
+var QlListAppliedResources = NewAction[QlListAppliedResourcesParams, QlListAppliedResourcesReturns, QlListAppliedResourcesReturnsRef]("vela/ql", "ql.#ListAppliedResources", QlListAppliedResourcesReturnsAt)
 
 // QlCollectPodsParams is what QlCollectPods takes.
 type QlCollectPodsParams struct {
@@ -3318,7 +3318,7 @@ func QlCollectPodsReturnsAt(r Ref[QlCollectPodsReturns]) QlCollectPodsReturnsRef
 }
 
 // QlCollectPods is the action ql.#CollectPods of vela/ql.
-var QlCollectPods = NewAction[QlCollectPodsParams, QlCollectPodsReturns]("vela/ql", "ql.#CollectPods")
+var QlCollectPods = NewAction[QlCollectPodsParams, QlCollectPodsReturns, QlCollectPodsReturnsRef]("vela/ql", "ql.#CollectPods", QlCollectPodsReturnsAt)
 
 // QlCollectServicesParams is what QlCollectServices takes.
 type QlCollectServicesParams struct {
@@ -3347,7 +3347,7 @@ func QlCollectServicesReturnsAt(r Ref[QlCollectServicesReturns]) QlCollectServic
 }
 
 // QlCollectServices is the action ql.#CollectServices of vela/ql.
-var QlCollectServices = NewAction[QlCollectServicesParams, QlCollectServicesReturns]("vela/ql", "ql.#CollectServices")
+var QlCollectServices = NewAction[QlCollectServicesParams, QlCollectServicesReturns, QlCollectServicesReturnsRef]("vela/ql", "ql.#CollectServices", QlCollectServicesReturnsAt)
 
 // QlSearchEventsParams is what QlSearchEvents takes.
 type QlSearchEventsParams struct {
@@ -3376,7 +3376,7 @@ func QlSearchEventsReturnsAt(r Ref[QlSearchEventsReturns]) QlSearchEventsReturns
 }
 
 // QlSearchEvents is the action ql.#SearchEvents of vela/ql.
-var QlSearchEvents = NewAction[QlSearchEventsParams, QlSearchEventsReturns]("vela/ql", "ql.#SearchEvents")
+var QlSearchEvents = NewAction[QlSearchEventsParams, QlSearchEventsReturns, QlSearchEventsReturnsRef]("vela/ql", "ql.#SearchEvents", QlSearchEventsReturnsAt)
 
 // QlCollectLogsInPodParams is what QlCollectLogsInPod takes.
 type QlCollectLogsInPodParams struct {
@@ -3405,7 +3405,7 @@ func QlCollectLogsInPodReturnsAt(r Ref[QlCollectLogsInPodReturns]) QlCollectLogs
 }
 
 // QlCollectLogsInPod is the action ql.#CollectLogsInPod of vela/ql.
-var QlCollectLogsInPod = NewAction[QlCollectLogsInPodParams, QlCollectLogsInPodReturns]("vela/ql", "ql.#CollectLogsInPod")
+var QlCollectLogsInPod = NewAction[QlCollectLogsInPodParams, QlCollectLogsInPodReturns, QlCollectLogsInPodReturnsRef]("vela/ql", "ql.#CollectLogsInPod", QlCollectLogsInPodReturnsAt)
 
 // QlCollectServiceEndpointsParams is what QlCollectServiceEndpoints takes.
 type QlCollectServiceEndpointsParams struct {
@@ -3438,7 +3438,7 @@ func QlCollectServiceEndpointsReturnsAt(r Ref[QlCollectServiceEndpointsReturns])
 }
 
 // QlCollectServiceEndpoints is the action ql.#CollectServiceEndpoints of vela/ql.
-var QlCollectServiceEndpoints = NewAction[QlCollectServiceEndpointsParams, QlCollectServiceEndpointsReturns]("vela/ql", "ql.#CollectServiceEndpoints")
+var QlCollectServiceEndpoints = NewAction[QlCollectServiceEndpointsParams, QlCollectServiceEndpointsReturns, QlCollectServiceEndpointsReturnsRef]("vela/ql", "ql.#CollectServiceEndpoints", QlCollectServiceEndpointsReturnsAt)
 
 // QlGetApplicationTreeParams is what QlGetApplicationTree takes.
 type QlGetApplicationTreeParams struct {
@@ -3471,7 +3471,7 @@ func QlGetApplicationTreeReturnsAt(r Ref[QlGetApplicationTreeReturns]) QlGetAppl
 }
 
 // QlGetApplicationTree is the action ql.#GetApplicationTree of vela/ql.
-var QlGetApplicationTree = NewAction[QlGetApplicationTreeParams, QlGetApplicationTreeReturns]("vela/ql", "ql.#GetApplicationTree")
+var QlGetApplicationTree = NewAction[QlGetApplicationTreeParams, QlGetApplicationTreeReturns, QlGetApplicationTreeReturnsRef]("vela/ql", "ql.#GetApplicationTree", QlGetApplicationTreeReturnsAt)
 
 // QlApplyParams is what QlApply takes.
 type QlApplyParams struct {
@@ -3496,7 +3496,7 @@ type QlApplyReturnsRef struct{ Ref[QlApplyReturns] }
 func QlApplyReturnsAt(r Ref[QlApplyReturns]) QlApplyReturnsRef { return QlApplyReturnsRef{r} }
 
 // QlApply is the action ql.#Apply of vela/ql.
-var QlApply = NewAction[QlApplyParams, QlApplyReturns]("vela/ql", "ql.#Apply")
+var QlApply = NewAction[QlApplyParams, QlApplyReturns, QlApplyReturnsRef]("vela/ql", "ql.#Apply", QlApplyReturnsAt)
 
 // QlPatchParams is what QlPatch takes.
 type QlPatchParams struct {
@@ -3521,7 +3521,7 @@ type QlPatchReturnsRef struct{ Ref[QlPatchReturns] }
 func QlPatchReturnsAt(r Ref[QlPatchReturns]) QlPatchReturnsRef { return QlPatchReturnsRef{r} }
 
 // QlPatch is the action ql.#Patch of vela/ql.
-var QlPatch = NewAction[QlPatchParams, QlPatchReturns]("vela/ql", "ql.#Patch")
+var QlPatch = NewAction[QlPatchParams, QlPatchReturns, QlPatchReturnsRef]("vela/ql", "ql.#Patch", QlPatchReturnsAt)
 
 // QlApplyInParallelParams is what QlApplyInParallel takes.
 type QlApplyInParallelParams struct {
@@ -3550,7 +3550,7 @@ func QlApplyInParallelReturnsAt(r Ref[QlApplyInParallelReturns]) QlApplyInParall
 }
 
 // QlApplyInParallel is the action ql.#ApplyInParallel of vela/ql.
-var QlApplyInParallel = NewAction[QlApplyInParallelParams, QlApplyInParallelReturns]("vela/ql", "ql.#ApplyInParallel")
+var QlApplyInParallel = NewAction[QlApplyInParallelParams, QlApplyInParallelReturns, QlApplyInParallelReturnsRef]("vela/ql", "ql.#ApplyInParallel", QlApplyInParallelReturnsAt)
 
 // QlReadParams is what QlRead takes.
 type QlReadParams struct {
@@ -3575,7 +3575,7 @@ type QlReadReturnsRef struct{ Ref[QlReadReturns] }
 func QlReadReturnsAt(r Ref[QlReadReturns]) QlReadReturnsRef { return QlReadReturnsRef{r} }
 
 // QlRead is the action ql.#Read of vela/ql.
-var QlRead = NewAction[QlReadParams, QlReadReturns]("vela/ql", "ql.#Read")
+var QlRead = NewAction[QlReadParams, QlReadReturns, QlReadReturnsRef]("vela/ql", "ql.#Read", QlReadReturnsAt)
 
 // QlListParams is what QlList takes.
 type QlListParams struct {
@@ -3600,7 +3600,7 @@ type QlListReturnsRef struct{ Ref[QlListReturns] }
 func QlListReturnsAt(r Ref[QlListReturns]) QlListReturnsRef { return QlListReturnsRef{r} }
 
 // QlList is the action ql.#List of vela/ql.
-var QlList = NewAction[QlListParams, QlListReturns]("vela/ql", "ql.#List")
+var QlList = NewAction[QlListParams, QlListReturns, QlListReturnsRef]("vela/ql", "ql.#List", QlListReturnsAt)
 
 // QlDeleteParams is what QlDelete takes.
 type QlDeleteParams struct {
@@ -3625,7 +3625,7 @@ type QlDeleteReturnsRef struct{ Ref[QlDeleteReturns] }
 func QlDeleteReturnsAt(r Ref[QlDeleteReturns]) QlDeleteReturnsRef { return QlDeleteReturnsRef{r} }
 
 // QlDelete is the action ql.#Delete of vela/ql.
-var QlDelete = NewAction[QlDeleteParams, QlDeleteReturns]("vela/ql", "ql.#Delete")
+var QlDelete = NewAction[QlDeleteParams, QlDeleteReturns, QlDeleteReturnsRef]("vela/ql", "ql.#Delete", QlDeleteReturnsAt)
 
 // QueryListResourcesInAppParamsAppFilter is generated.
 type QueryListResourcesInAppParamsAppFilter struct {
@@ -3776,7 +3776,7 @@ func (r QueryListResourcesInAppReturnsRef) List() Ref[[]QueryListResourcesInAppR
 }
 
 // QueryListResourcesInApp is the action query.#ListResourcesInApp of vela/query.
-var QueryListResourcesInApp = NewAction[QueryListResourcesInAppParams, QueryListResourcesInAppReturns]("vela/query", "query.#ListResourcesInApp")
+var QueryListResourcesInApp = NewAction[QueryListResourcesInAppParams, QueryListResourcesInAppReturns, QueryListResourcesInAppReturnsRef]("vela/query", "query.#ListResourcesInApp", QueryListResourcesInAppReturnsAt)
 
 // QueryListAppliedResourcesParamsAppFilter is generated.
 type QueryListAppliedResourcesParamsAppFilter struct {
@@ -3974,7 +3974,7 @@ func (r QueryListAppliedResourcesReturnsRef) List() Ref[[]QueryListAppliedResour
 }
 
 // QueryListAppliedResources is the action query.#ListAppliedResources of vela/query.
-var QueryListAppliedResources = NewAction[QueryListAppliedResourcesParams, QueryListAppliedResourcesReturns]("vela/query", "query.#ListAppliedResources")
+var QueryListAppliedResources = NewAction[QueryListAppliedResourcesParams, QueryListAppliedResourcesReturns, QueryListAppliedResourcesReturnsRef]("vela/query", "query.#ListAppliedResources", QueryListAppliedResourcesReturnsAt)
 
 // QueryCollectPodsParamsAppFilter is generated.
 type QueryCollectPodsParamsAppFilter struct {
@@ -4080,7 +4080,7 @@ func (r QueryCollectPodsReturnsRef) List() Ref[[]map[string]any] {
 }
 
 // QueryCollectPods is the action query.#CollectPods of vela/query.
-var QueryCollectPods = NewAction[QueryCollectPodsParams, QueryCollectPodsReturns]("vela/query", "query.#CollectPods")
+var QueryCollectPods = NewAction[QueryCollectPodsParams, QueryCollectPodsReturns, QueryCollectPodsReturnsRef]("vela/query", "query.#CollectPods", QueryCollectPodsReturnsAt)
 
 // QueryCollectServicesParamsAppFilter is generated.
 type QueryCollectServicesParamsAppFilter struct {
@@ -4194,7 +4194,7 @@ func (r QueryCollectServicesReturnsRef) List() Ref[[]map[string]any] {
 }
 
 // QueryCollectServices is the action query.#CollectServices of vela/query.
-var QueryCollectServices = NewAction[QueryCollectServicesParams, QueryCollectServicesReturns]("vela/query", "query.#CollectServices")
+var QueryCollectServices = NewAction[QueryCollectServicesParams, QueryCollectServicesReturns, QueryCollectServicesReturnsRef]("vela/query", "query.#CollectServices", QueryCollectServicesReturnsAt)
 
 // QuerySearchEventsParams is what QuerySearchEvents takes.
 type QuerySearchEventsParams struct {
@@ -4236,7 +4236,7 @@ func (r QuerySearchEventsReturnsRef) List() Ref[[]map[string]any] {
 }
 
 // QuerySearchEvents is the action query.#SearchEvents of vela/query.
-var QuerySearchEvents = NewAction[QuerySearchEventsParams, QuerySearchEventsReturns]("vela/query", "query.#SearchEvents")
+var QuerySearchEvents = NewAction[QuerySearchEventsParams, QuerySearchEventsReturns, QuerySearchEventsReturnsRef]("vela/query", "query.#SearchEvents", QuerySearchEventsReturnsAt)
 
 // QueryCollectLogsInPodParamsOptions is generated.
 type QueryCollectLogsInPodParamsOptions struct {
@@ -4393,7 +4393,7 @@ func (r QueryCollectLogsInPodReturnsRef) Outputs() QueryCollectLogsInPodReturnsO
 }
 
 // QueryCollectLogsInPod is the action query.#CollectLogsInPod of vela/query.
-var QueryCollectLogsInPod = NewAction[QueryCollectLogsInPodParams, QueryCollectLogsInPodReturns]("vela/query", "query.#CollectLogsInPod")
+var QueryCollectLogsInPod = NewAction[QueryCollectLogsInPodParams, QueryCollectLogsInPodReturns, QueryCollectLogsInPodReturnsRef]("vela/query", "query.#CollectLogsInPod", QueryCollectLogsInPodReturnsAt)
 
 // QueryCollectServiceEndpointsParamsAppFilter is generated.
 type QueryCollectServiceEndpointsParamsAppFilter struct {
@@ -4586,7 +4586,7 @@ func (r QueryCollectServiceEndpointsReturnsRef) List() Ref[[]QueryCollectService
 }
 
 // QueryCollectServiceEndpoints is the action query.#CollectServiceEndpoints of vela/query.
-var QueryCollectServiceEndpoints = NewAction[QueryCollectServiceEndpointsParams, QueryCollectServiceEndpointsReturns]("vela/query", "query.#CollectServiceEndpoints")
+var QueryCollectServiceEndpoints = NewAction[QueryCollectServiceEndpointsParams, QueryCollectServiceEndpointsReturns, QueryCollectServiceEndpointsReturnsRef]("vela/query", "query.#CollectServiceEndpoints", QueryCollectServiceEndpointsReturnsAt)
 
 // QueryGetApplicationTreeParams is what QueryGetApplicationTree takes.
 type QueryGetApplicationTreeParams struct {
@@ -4619,7 +4619,7 @@ func QueryGetApplicationTreeReturnsAt(r Ref[QueryGetApplicationTreeReturns]) Que
 }
 
 // QueryGetApplicationTree is the action query.#GetApplicationTree of vela/query.
-var QueryGetApplicationTree = NewAction[QueryGetApplicationTreeParams, QueryGetApplicationTreeReturns]("vela/query", "query.#GetApplicationTree")
+var QueryGetApplicationTree = NewAction[QueryGetApplicationTreeParams, QueryGetApplicationTreeReturns, QueryGetApplicationTreeReturnsRef]("vela/query", "query.#GetApplicationTree", QueryGetApplicationTreeReturnsAt)
 
 // QueryApplyParams is what QueryApply takes.
 type QueryApplyParams struct {
@@ -4646,7 +4646,7 @@ func QueryApplyReturnsAt(r Ref[QueryApplyReturns]) QueryApplyReturnsRef {
 }
 
 // QueryApply is the action query.#Apply of vela/query.
-var QueryApply = NewAction[QueryApplyParams, QueryApplyReturns]("vela/query", "query.#Apply")
+var QueryApply = NewAction[QueryApplyParams, QueryApplyReturns, QueryApplyReturnsRef]("vela/query", "query.#Apply", QueryApplyReturnsAt)
 
 // QueryPatchParams is what QueryPatch takes.
 type QueryPatchParams struct {
@@ -4673,7 +4673,7 @@ func QueryPatchReturnsAt(r Ref[QueryPatchReturns]) QueryPatchReturnsRef {
 }
 
 // QueryPatch is the action query.#Patch of vela/query.
-var QueryPatch = NewAction[QueryPatchParams, QueryPatchReturns]("vela/query", "query.#Patch")
+var QueryPatch = NewAction[QueryPatchParams, QueryPatchReturns, QueryPatchReturnsRef]("vela/query", "query.#Patch", QueryPatchReturnsAt)
 
 // QueryApplyInParallelParams is what QueryApplyInParallel takes.
 type QueryApplyInParallelParams struct {
@@ -4706,7 +4706,7 @@ func QueryApplyInParallelReturnsAt(r Ref[QueryApplyInParallelReturns]) QueryAppl
 }
 
 // QueryApplyInParallel is the action query.#ApplyInParallel of vela/query.
-var QueryApplyInParallel = NewAction[QueryApplyInParallelParams, QueryApplyInParallelReturns]("vela/query", "query.#ApplyInParallel")
+var QueryApplyInParallel = NewAction[QueryApplyInParallelParams, QueryApplyInParallelReturns, QueryApplyInParallelReturnsRef]("vela/query", "query.#ApplyInParallel", QueryApplyInParallelReturnsAt)
 
 // QueryReadParams is what QueryRead takes.
 type QueryReadParams struct {
@@ -4731,7 +4731,7 @@ type QueryReadReturnsRef struct{ Ref[QueryReadReturns] }
 func QueryReadReturnsAt(r Ref[QueryReadReturns]) QueryReadReturnsRef { return QueryReadReturnsRef{r} }
 
 // QueryRead is the action query.#Read of vela/query.
-var QueryRead = NewAction[QueryReadParams, QueryReadReturns]("vela/query", "query.#Read")
+var QueryRead = NewAction[QueryReadParams, QueryReadReturns, QueryReadReturnsRef]("vela/query", "query.#Read", QueryReadReturnsAt)
 
 // QueryListParams is what QueryList takes.
 type QueryListParams struct {
@@ -4756,7 +4756,7 @@ type QueryListReturnsRef struct{ Ref[QueryListReturns] }
 func QueryListReturnsAt(r Ref[QueryListReturns]) QueryListReturnsRef { return QueryListReturnsRef{r} }
 
 // QueryList is the action query.#List of vela/query.
-var QueryList = NewAction[QueryListParams, QueryListReturns]("vela/query", "query.#List")
+var QueryList = NewAction[QueryListParams, QueryListReturns, QueryListReturnsRef]("vela/query", "query.#List", QueryListReturnsAt)
 
 // QueryDeleteParams is what QueryDelete takes.
 type QueryDeleteParams struct {
@@ -4785,7 +4785,7 @@ func QueryDeleteReturnsAt(r Ref[QueryDeleteReturns]) QueryDeleteReturnsRef {
 }
 
 // QueryDelete is the action query.#Delete of vela/query.
-var QueryDelete = NewAction[QueryDeleteParams, QueryDeleteReturns]("vela/query", "query.#Delete")
+var QueryDelete = NewAction[QueryDeleteParams, QueryDeleteReturns, QueryDeleteReturnsRef]("vela/query", "query.#Delete", QueryDeleteReturnsAt)
 
 // RegistryReadFileParams is what RegistryReadFile takes.
 type RegistryReadFileParams struct {
@@ -4834,7 +4834,7 @@ func (r RegistryReadFileReturnsRef) Content() Ref[string] { return Child[string]
 func (r RegistryReadFileReturnsRef) Found() Ref[bool] { return Child[bool](r.Ref, "found") }
 
 // RegistryReadFile is the action registry.#ReadFile of vela/registry.
-var RegistryReadFile = NewAction[RegistryReadFileParams, RegistryReadFileReturns]("vela/registry", "registry.#ReadFile")
+var RegistryReadFile = NewAction[RegistryReadFileParams, RegistryReadFileReturns, RegistryReadFileReturnsRef]("vela/registry", "registry.#ReadFile", RegistryReadFileReturnsAt)
 
 // TerraformLoadTerraformComponentsParams is what TerraformLoadTerraformComponents takes.
 type TerraformLoadTerraformComponentsParams struct {
@@ -4892,7 +4892,7 @@ func (r TerraformLoadTerraformComponentsReturnsRef) Outputs() TerraformLoadTerra
 }
 
 // TerraformLoadTerraformComponents is the action terraform.#LoadTerraformComponents of vela/terraform.
-var TerraformLoadTerraformComponents = NewAction[TerraformLoadTerraformComponentsParams, TerraformLoadTerraformComponentsReturns]("vela/terraform", "terraform.#LoadTerraformComponents")
+var TerraformLoadTerraformComponents = NewAction[TerraformLoadTerraformComponentsParams, TerraformLoadTerraformComponentsReturns, TerraformLoadTerraformComponentsReturnsRef]("vela/terraform", "terraform.#LoadTerraformComponents", TerraformLoadTerraformComponentsReturnsAt)
 
 // TerraformGetConnectionStatusParamsInputs is generated.
 type TerraformGetConnectionStatusParamsInputs struct {
@@ -4975,7 +4975,7 @@ func (r TerraformGetConnectionStatusReturnsRef) Outputs() TerraformGetConnection
 }
 
 // TerraformGetConnectionStatus is the action terraform.#GetConnectionStatus of vela/terraform.
-var TerraformGetConnectionStatus = NewAction[TerraformGetConnectionStatusParams, TerraformGetConnectionStatusReturns]("vela/terraform", "terraform.#GetConnectionStatus")
+var TerraformGetConnectionStatus = NewAction[TerraformGetConnectionStatusParams, TerraformGetConnectionStatusReturns, TerraformGetConnectionStatusReturnsRef]("vela/terraform", "terraform.#GetConnectionStatus", TerraformGetConnectionStatusReturnsAt)
 
 // TimeDateToTimestampParams is what TimeDateToTimestamp takes.
 type TimeDateToTimestampParams struct {
@@ -5015,7 +5015,7 @@ func TimeDateToTimestampReturnsAt(r Ref[TimeDateToTimestampReturns]) TimeDateToT
 func (r TimeDateToTimestampReturnsRef) Timestamp() Ref[any] { return Child[any](r.Ref, "timestamp") }
 
 // TimeDateToTimestamp is the action time.#DateToTimestamp of vela/time.
-var TimeDateToTimestamp = NewAction[TimeDateToTimestampParams, TimeDateToTimestampReturns]("vela/time", "time.#DateToTimestamp")
+var TimeDateToTimestamp = NewAction[TimeDateToTimestampParams, TimeDateToTimestampReturns, TimeDateToTimestampReturnsRef]("vela/time", "time.#DateToTimestamp", TimeDateToTimestampReturnsAt)
 
 // TimeTimestampToDateParams is what TimeTimestampToDate takes.
 type TimeTimestampToDateParams struct {
@@ -5055,7 +5055,7 @@ func TimeTimestampToDateReturnsAt(r Ref[TimeTimestampToDateReturns]) TimeTimesta
 func (r TimeTimestampToDateReturnsRef) Date() Ref[string] { return Child[string](r.Ref, "date") }
 
 // TimeTimestampToDate is the action time.#TimestampToDate of vela/time.
-var TimeTimestampToDate = NewAction[TimeTimestampToDateParams, TimeTimestampToDateReturns]("vela/time", "time.#TimestampToDate")
+var TimeTimestampToDate = NewAction[TimeTimestampToDateParams, TimeTimestampToDateReturns, TimeTimestampToDateReturnsRef]("vela/time", "time.#TimestampToDate", TimeTimestampToDateReturnsAt)
 
 // UtilPatchK8sObjectParams is what UtilPatchK8sObject takes.
 type UtilPatchK8sObjectParams struct {
@@ -5099,7 +5099,7 @@ func (r UtilPatchK8sObjectReturnsRef) Result() Ref[map[string]any] {
 }
 
 // UtilPatchK8sObject is the action util.#PatchK8sObject of vela/util.
-var UtilPatchK8sObject = NewAction[UtilPatchK8sObjectParams, UtilPatchK8sObjectReturns]("vela/util", "util.#PatchK8sObject")
+var UtilPatchK8sObject = NewAction[UtilPatchK8sObjectParams, UtilPatchK8sObjectReturns, UtilPatchK8sObjectReturnsRef]("vela/util", "util.#PatchK8sObject", UtilPatchK8sObjectReturnsAt)
 
 // UtilConvertStringParams is what UtilConvertString takes.
 type UtilConvertStringParams struct {
@@ -5134,7 +5134,7 @@ func UtilConvertStringReturnsAt(r Ref[UtilConvertStringReturns]) UtilConvertStri
 func (r UtilConvertStringReturnsRef) Str() Ref[string] { return Child[string](r.Ref, "str") }
 
 // UtilConvertString is the action util.#ConvertString of vela/util.
-var UtilConvertString = NewAction[UtilConvertStringParams, UtilConvertStringReturns]("vela/util", "util.#ConvertString")
+var UtilConvertString = NewAction[UtilConvertStringParams, UtilConvertStringReturns, UtilConvertStringReturnsRef]("vela/util", "util.#ConvertString", UtilConvertStringReturnsAt)
 
 // UtilLogParams is what UtilLog takes.
 type UtilLogParams struct {
@@ -5171,7 +5171,7 @@ type UtilLogReturnsRef struct{ Ref[UtilLogReturns] }
 func UtilLogReturnsAt(r Ref[UtilLogReturns]) UtilLogReturnsRef { return UtilLogReturnsRef{r} }
 
 // UtilLog is the action util.#Log of vela/util.
-var UtilLog = NewAction[UtilLogParams, UtilLogReturns]("vela/util", "util.#Log")
+var UtilLog = NewAction[UtilLogParams, UtilLogReturns, UtilLogReturnsRef]("vela/util", "util.#Log", UtilLogReturnsAt)
 
 // VelaconfigReadParams is what VelaconfigRead takes.
 type VelaconfigReadParams struct {
@@ -5253,7 +5253,7 @@ func (r VelaconfigReadReturnsRef) Outputs() Ref[map[string]any] {
 }
 
 // VelaconfigRead is the action velaconfig.#Read of vela/velaconfig.
-var VelaconfigRead = NewAction[VelaconfigReadParams, VelaconfigReadReturns]("vela/velaconfig", "velaconfig.#Read")
+var VelaconfigRead = NewAction[VelaconfigReadParams, VelaconfigReadReturns, VelaconfigReadReturnsRef]("vela/velaconfig", "velaconfig.#Read", VelaconfigReadReturnsAt)
 
 // BuiltinSteps is the definition builtin.#Steps of vela/builtin.
 var BuiltinSteps = NewPackageSchema("vela/builtin", "builtin.#Steps")

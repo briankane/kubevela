@@ -1,5 +1,5 @@
 // read-config, generated from its CUE by structured.GenerateSDK.
-import { all, anyType, context, def, Let, local, open, parameterSchema, paramRefs, paramsSchema, stringType, workflowStepSchema } from "../../ts/typed";
+import { anyType, context, def, Let, local, open, parameterSchema, paramRefs, paramsSchema, stringType, workflowStepSchema } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
 import { config } from "../../ts/providers";
 
@@ -49,10 +49,8 @@ console.log(defineWorkflowStep({
 	description: "Read a config, whichever holds it: a Config's Secret or a legacy one",
 	params: configParams,
 	run: {
-		output: all(config.ReadConfig, {
-			$params: configRef.with({
-				[params]: params_,
-			}),
-		}),
+		output: config.ReadConfig.callWith(configRef.with({
+			[params]: params_,
+		})),
 	},
 }));

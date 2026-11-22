@@ -1,5 +1,5 @@
 // git-file, generated from its CUE by structured.GenerateSDK.
-import { all, and, anyType, boolType, context, decl, def, field, firstOf, fmt, hidden, If, not, onlyIf, or, paramRefs, stringType, t } from "../../ts/typed";
+import { and, anyType, boolType, context, decl, def, field, firstOf, fmt, hidden, If, not, onlyIf, or, paramRefs, stringType, t } from "../../ts/typed";
 import { defineSource } from "../../ts/roles";
 import { json, strings, yaml } from "../../ts/stdlib";
 import { registry } from "../../ts/source";
@@ -10,7 +10,7 @@ const decoded = def("Decoded");
 const json_ = def("json");
 const text = def("text");
 const yaml_ = def("yaml");
-const file = hidden("file");
+const file = registry.ReadFile.hidden("file");
 const path = hidden("path");
 
 console.log(defineSource({
@@ -41,23 +41,21 @@ console.log(defineSource({
 		"required": t.bool().describe("Fail resolution when the file is absent. Set false to read an optional file, which then resolves with found: false and content: null.").default(true),
 	}),
 	run: {
-		[file]: all(registry.ReadFile, {
-			$params: {
-				registry: p.registry,
-				path: p.path,
-				[If(p.ref.isSet())]: {
-					ref: p.ref,
-				},
+		[file]: registry.ReadFile.callWith({
+			registry: p.registry,
+			path: p.path,
+			[If(p.ref.isSet())]: {
+				ref: p.ref,
 			},
 		}),
 		errs: [
-			onlyIf(and(p.required, not(file.$returns.found)), fmt`required file \"${p.path}\" is not in registry \"${p.registry}\"; set required: false to read it as an optional file`),
+			onlyIf(and(p.required, not(file.returns().found)), fmt`required file \"${p.path}\" is not in registry \"${p.registry}\"; set required: false to read it as an optional file`),
 		],
 		[path]: p.path,
 		output: {
-			found: file.$returns.found,
-			content: firstOf(onlyIf(not(file.$returns.found), null), field(decoded.with({
-				[text]: file.$returns.content,
+			found: file.returns().found,
+			content: firstOf(onlyIf(not(file.returns().found), null), field(decoded.with({
+				[text]: file.returns().content,
 				[json_]: strings.hasSuffix(path, ".json"),
 				[yaml_]: or(strings.hasSuffix(path, ".yaml"), strings.hasSuffix(path, ".yml")),
 			}), "out")),

@@ -1,5 +1,5 @@
 // create-config, generated from its CUE by structured.GenerateSDK.
-import { all, anyType, context, def, If, Let, local, objectType, open, parameterSchema, paramRefs, paramsSchema, stringType, workflowStepSchema } from "../../ts/typed";
+import { anyType, context, def, If, Let, local, objectType, open, parameterSchema, paramRefs, paramsSchema, stringType, workflowStepSchema } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
 import { config } from "../../ts/providers";
 
@@ -59,14 +59,12 @@ console.log(defineWorkflowStep({
 		},
 	}),
 	run: {
-		deploy: all(config.CreateConfig, {
-			$params: configRef.with({
-				[params]: params_,
-				[If(p.template.isSet())]: {
-					template: p.template,
-				},
-				config: p.config,
-			}),
-		}),
+		deploy: config.CreateConfig.callWith(configRef.with({
+			[params]: params_,
+			[If(p.template.isSet())]: {
+				template: p.template,
+			},
+			config: p.config,
+		})),
 	},
 }));

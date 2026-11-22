@@ -1,11 +1,11 @@
 // vela-config, generated from its CUE by structured.GenerateSDK.
-import { all, anyType, context, decl, hidden, If, mapType, marked, optional, paramRefs, stringType, t } from "../../ts/typed";
+import { anyType, context, decl, hidden, If, mapType, marked, optional, paramRefs, stringType, t } from "../../ts/typed";
 import { defineSource } from "../../ts/roles";
 import { velaconfig } from "../../ts/source";
 
 const p = paramRefs();
 const ctx = context();
-const cfg = hidden("cfg");
+const cfg = velaconfig.Read.hidden("cfg");
 const consumerNamespace = hidden("consumerNamespace");
 
 console.log(defineSource({
@@ -43,19 +43,17 @@ console.log(defineSource({
 		// Which configs a source may read depends on the namespace of the Application it resolves
 		// for, so the resolved value is cached per namespace rather than shared across them.
 		[consumerNamespace]: ctx.appNamespace,
-		[cfg]: all(velaconfig.Read, {
-			$params: {
-				name: p.name,
-				[If(p.namespace.isSet())]: {
-					namespace: p.namespace,
-				},
+		[cfg]: velaconfig.Read.callWith({
+			name: p.name,
+			[If(p.namespace.isSet())]: {
+				namespace: p.namespace,
 			},
 		}),
 		output: {
-			properties: cfg.$returns.properties,
-			template: cfg.$returns.template,
-			output: cfg.$returns.output,
-			outputs: cfg.$returns.outputs,
+			properties: cfg.returns().properties,
+			template: cfg.returns().template,
+			output: cfg.returns().output,
+			outputs: cfg.returns().outputs,
 		},
 	},
 }));

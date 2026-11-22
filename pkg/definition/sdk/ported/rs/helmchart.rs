@@ -4,7 +4,7 @@ use vela_definitions::workload::*;
 
 /// helmchart publishes helmchart.
 pub fn helmchart() -> String {
-	let rendered = hidden("rendered");
+	let rendered = HELM_RENDER.hidden("rendered");
 	let criteria = local("criteria");
 	let failed = local("failed");
 	let opts = local("opts");
@@ -47,20 +47,18 @@ pub fn helmchart() -> String {
 					"cluster" => ctx().get("cluster"),
 				},
 			},
-			rendered => all!(HELM_RENDER, obj! {
-				"$params" => obj! {
-					"chart" => p("chart"),
-					"release" => rel.clone(),
-					If(p("values").is_set()) => obj! {
-						"values" => p("values"),
-					},
-					If(p("valuesFrom").is_set()) => obj! {
-						"valuesFrom" => p("valuesFrom"),
-					},
-					"options" => opts.clone(),
-					// The ownership context the provider labels the resources with.
-					"context" => velaContext.clone(),
+			rendered => HELM_RENDER.call_with(obj! {
+				"chart" => p("chart"),
+				"release" => rel.clone(),
+				If(p("values").is_set()) => obj! {
+					"values" => p("values"),
 				},
+				If(p("valuesFrom").is_set()) => obj! {
+					"valuesFrom" => p("valuesFrom"),
+				},
+				"options" => opts.clone(),
+				// The ownership context the provider labels the resources with.
+				"context" => velaContext.clone(),
 			}),
 		},
 		description: "Deploy Helm charts natively in KubeVela without FluxCD".into(),
@@ -168,13 +166,13 @@ pub fn helmchart() -> String {
 					If(p("chart").get("version").is_set()) => obj! {
 						"chartVersion" => p("chart").get("version"),
 					},
-					"resourceCount" => fmt!("{}", len(rendered.get(["$returns", "resources"]))),
+					"resourceCount" => fmt!("{}", len(rendered.returns().resources())),
 				},
 			}),
 		}.into(),
 		// Every rendered resource is an output, keyed by its position.
 		outputs: obj! {
-			..only_if(rendered.get(["$returns", "resources"]).is_set(), obj_for_kv(rendered.get(["$returns", "resources"]), |i, res| obj! {
+			..only_if(rendered.returns().resources().is_set(), obj_for_kv(rendered.returns().resources(), |i, res| obj! {
 					key(fmt!("helm-resource-{}", i.clone())) => obj! {
 						"resource" => res.clone(),
 					},

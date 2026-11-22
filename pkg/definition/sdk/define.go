@@ -205,7 +205,7 @@ func (d Dyn) With(vs ...any) Obj { return All(append([]any{d}, vs...)...) }
 func (o Obj) With(vs ...any) Obj { return All(append([]any{o}, vs...)...) }
 
 // Call is a package function called with params: list its package in Imports.
-func Call[P, R any](a Action[P, R], params P) Obj {
+func Call[P, R, RR any](a Action[P, R, RR], params P) Obj {
 	return All(Cue(a.action), Obj{{"$params", publish(reflect.ValueOf(params))}})
 }
 

@@ -1,7 +1,7 @@
 """build-push-image, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import enum, fmt, list_of, string
-from vela_definitions.define import (If, Let, all_of, call, context, decl, def_, eq, list_for, local, marked, one_of,
-                                     only_if, optional, param_of, param_refs, string_type)
+from vela_definitions.define import (If, Let, call, context, decl, def_, eq, list_for, local, marked, one_of, only_if,
+                                     optional, param_of, param_refs, string_type)
 from vela_definitions.roles import define_workflow_step
 from vela_definitions.kinds import pod
 from vela_definitions.stdlib import strings
@@ -14,7 +14,7 @@ address = local("address")
 build = local("build")
 creds = local("creds")
 pod_ = local("pod")
-read = local("read")
+read = KubeRead.result("read")
 url = local("url")
 
 print(define_workflow_step(
@@ -148,10 +148,10 @@ print(define_workflow_step(
 				},
 			}),
 		)),
-		"wait": all_of(BuiltinConditionalWait, {
-			If(read["$returns"].value.status.is_set()): {
+		"wait": BuiltinConditionalWait.with_({
+			If(read.returns().value.get("status").is_set()): {
 				"$params": {
-					"continue": eq(read["$returns"].value.status.phase, "Succeeded"),
+					"continue": eq(read.returns().value.get("status", "phase"), "Succeeded"),
 				},
 			},
 		}),

@@ -1,7 +1,7 @@
 """addon, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, fmt, string
-from vela_definitions.define import (If, Let, all_of, and_, at, bool_type, component_schema, context, decl, def_, eq,
-                                     field, first_of, gt, hidden, len_, list_for, list_type, local, map_type, ne, not_,
+from vela_definitions.define import (If, Let, and_, at, bool_type, component_schema, context, decl, def_, eq, field,
+                                     first_of, gt, hidden, len_, list_for, list_type, local, map_type, ne, not_,
                                      object_type, only_if, optional, or_else, param_of, param_refs, status_schema,
                                      string_type, sub)
 from vela_definitions.roles import define_component
@@ -12,7 +12,7 @@ ctx = context()
 ownedAppStatus = def_("OwnedAppStatus")
 placement = def_("Placement")
 registry = local("Registry")
-render = hidden("render")
+render = AddonRender.hidden("render")
 first = local("first")
 phase = local("phase")
 reason = local("reason")
@@ -57,19 +57,17 @@ print(define_component(
 	},
 	with_=[registry],
 	more={
-		render: all_of(AddonRender, {
-			"$params": {
-				"addon": p.addon,
-				"version": p.version,
-				"registry": p.registry,
-				"properties": p.properties,
-				"skipVersionValidate": p.skipVersionValidation,
-				# The owned Application lives in vela-system, so this is the only
-				# record of where its modules install their definitions.
-				"namespace": ctx.namespace,
-				If(p.placement.is_set()): {
-					"placement": p.placement,
-				},
+		render: AddonRender.call_with({
+			"addon": p.addon,
+			"version": p.version,
+			"registry": p.registry,
+			"properties": p.properties,
+			"skipVersionValidate": p.skipVersionValidation,
+			# The owned Application lives in vela-system, so this is the only
+			# record of where its modules install their definitions.
+			"namespace": ctx.namespace,
+			If(p.placement.is_set()): {
+				"placement": p.placement,
 			},
 		}),
 	},
@@ -83,6 +81,6 @@ print(define_component(
 		"placement": param_of(placement).describe("Where the addon installs, in the same form as a type: module\ncomponent's placement. Its imported modules follow it, keeping their\nhub objects on the hub. Set clusters or clusterLabelSelector. Refused\nfor an addon that defines its own topology policy or workflow.").optional(),
 	}),
 	workload={
-		"resource": render["$returns"].application,
+		"resource": render.returns().application,
 	},
 ))

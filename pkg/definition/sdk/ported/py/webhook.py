@@ -19,10 +19,10 @@ ref = def_("ref")
 request = def_("request")
 url = def_("url")
 data = local("data")
-read = local("read")
+read = KubeRead.result("read")
 req = local("req")
 secret_ = local("secret")
-stringValue = local("stringValue")
+stringValue = UtilConvertString.result("stringValue")
 
 print(define_workflow_step(
 	"webhook",
@@ -51,9 +51,9 @@ print(define_workflow_step(
 				}),
 			)),
 			"stringValue": call(UtilConvertString, UtilConvertStringParams(
-				bt=base64_.decode(NULL, at(read["$returns"].value.data, ref.key)),
+				bt=base64_.decode(NULL, at(read.returns().value.get("data"), ref.key)),
 			)),
-			"str": stringValue["$returns"].str,
+			"str": stringValue.returns().str,
 		},
 		# #PostJSONTo posts #request, a body of JSON, to a URL given as is or read
 		# from a Secret; opts adds to the request. The body is passed in a struct so
@@ -115,7 +115,7 @@ print(define_workflow_step(
 						},
 					}),
 				)),
-				"value": json_.marshal(read["$returns"].value),
+				"value": json_.marshal(read.returns().value),
 			},
 			If(p.data.is_set()): {
 				"value": json_.marshal(p.data),

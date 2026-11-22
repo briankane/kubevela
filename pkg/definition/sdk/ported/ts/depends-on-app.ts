@@ -7,9 +7,9 @@ import { builtin, kube } from "../../ts/providers";
 
 const p = paramRefs();
 const ctx = context();
-const apply = local("apply");
-const configMap_ = local("configMap");
-const dependsOn = local("dependsOn");
+const apply = kube.Apply.result("apply");
+const configMap_ = kube.Read.result("configMap");
+const dependsOn = kube.Read.result("dependsOn");
 const template = local("template");
 
 console.log(defineWorkflowStep({
@@ -32,7 +32,7 @@ console.log(defineWorkflowStep({
 		}),
 		// An Application has no status.status until it is first reconciled, and the step waits for it.
 		load: {
-			[If(dependsOn.$returns.err.isSet())]: {
+			[If(dependsOn.returns().err.isSet())]: {
 				configMap: call(kube.Read, {
 					value: configMap({
 						metadata: {
@@ -41,17 +41,17 @@ console.log(defineWorkflowStep({
 						},
 					}),
 				}),
-				template: at(configMap_.$returns.value.data, "application"),
+				template: at(configMap_.returns().value.get("data"), "application"),
 				apply: call(kube.Apply, {
 					value: yaml.unmarshal(template),
 				}),
 				wait: call(builtin.ConditionalWait, {
-					continue: firstOf(onlyIf(apply.$returns.value.status.status.isSet(), eq(apply.$returns.value.status.status, "running")), false),
+					continue: firstOf(onlyIf(apply.returns().value.get("status", "status").isSet(), eq(apply.returns().value.get("status", "status"), "running")), false),
 				}),
 			},
-			[If(dependsOn.$returns.err.isUnset())]: {
+			[If(dependsOn.returns().err.isUnset())]: {
 				wait: call(builtin.ConditionalWait, {
-					continue: firstOf(onlyIf(dependsOn.$returns.value.status.status.isSet(), eq(dependsOn.$returns.value.status.status, "running")), false),
+					continue: firstOf(onlyIf(dependsOn.returns().value.get("status", "status").isSet(), eq(dependsOn.returns().value.get("status", "status"), "running")), false),
 				}),
 			},
 		},

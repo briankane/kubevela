@@ -1,5 +1,5 @@
 """create-config, generated from its CUE by structured.GenerateSDK."""
-from vela_definitions.define import (If, Let, all_of, any_type, context, def_, local, object_type, open_, param_refs,
+from vela_definitions.define import (If, Let, any_type, context, def_, local, object_type, open_, param_refs,
                                      parameter_schema, params_schema, string_type, workflow_step_schema)
 from vela_definitions.roles import define_workflow_step
 from vela_definitions.providers import ConfigCreateConfig
@@ -60,14 +60,12 @@ print(define_workflow_step(
 		},
 	}),
 	run={
-		"deploy": all_of(ConfigCreateConfig, {
-			"$params": configRef.with_({
-				params: params_,
-				If(p.template.is_set()): {
-					"template": p.template,
-				},
-				"config": p.config,
-			}),
-		}),
+		"deploy": ConfigCreateConfig.call_with(configRef.with_({
+			params: params_,
+			If(p.template.is_set()): {
+				"template": p.template,
+			},
+			"config": p.config,
+		})),
 	},
 ))

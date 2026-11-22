@@ -1,5 +1,5 @@
 """delete-config, generated from its CUE by structured.GenerateSDK."""
-from vela_definitions.define import (Let, all_of, any_type, context, def_, local, open_, param_refs, parameter_schema,
+from vela_definitions.define import (Let, any_type, context, def_, local, open_, param_refs, parameter_schema,
                                      params_schema, string_type, workflow_step_schema)
 from vela_definitions.roles import define_workflow_step
 from vela_definitions.providers import ConfigDeleteConfig
@@ -50,10 +50,8 @@ print(define_workflow_step(
 	description="Delete a config: the Config, and with it its Secret and outputs, or the legacy Secret and its outputs",
 	params=configParams,
 	run={
-		"deploy": all_of(ConfigDeleteConfig, {
-			"$params": configRef.with_({
-				params: params_,
-			}),
-		}),
+		"deploy": ConfigDeleteConfig.call_with(configRef.with_({
+			params: params_,
+		})),
 	},
 ))

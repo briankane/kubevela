@@ -182,7 +182,7 @@ func GenerateRsProviders(sdk string, pkgs map[string]string) (string, error) {
 	err := providerActions(pkgs, func(path, name, action string, pt, rt *genType) {
 		mb.write(name+"Params", "is what "+name+" takes.", pt)
 		mb.write(name+"Returns", "is what "+name+" returns.", rt)
-		fmt.Fprintf(&b, "\n/// The action %s of %s.\npub const %s: Action<%sParams, %sReturns> = Action::new(%q, %q);\n", action, path, rsConst(name), name, name, path, action)
+		fmt.Fprintf(&b, "\n/// The action %s of %s.\npub const %s: Action<%sParams, %sReturns, %sReturnsRef> = Action::new(%q, %q, %sReturnsRef);\n", action, path, rsConst(name), name, name, name, path, action, name)
 	})
 	if err != nil {
 		return "", err

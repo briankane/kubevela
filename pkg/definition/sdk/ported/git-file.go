@@ -31,7 +31,7 @@ func GitFile() ([]byte, error) {
 	json := sdk.Definition("json")
 	text := sdk.Definition("text")
 	yaml := sdk.Definition("yaml")
-	file := sdk.Hidden("file")
+	file := source.RegistryReadFile.Hidden("file")
 	path := sdk.Hidden("path")
 	return sdk.SourceDefinition{
 		Name:    "git-file",
@@ -61,23 +61,21 @@ func GitFile() ([]byte, error) {
 			{"required", sdk.Bool().Describe("Fail resolution when the file is absent. Set false to read an optional file, which then resolves with found: false and content: null.").Default(true)},
 		}),
 		Run: sdk.Obj{
-			{file, sdk.All(source.RegistryReadFile, sdk.Obj{
-				{"$params", sdk.Obj{
-					{"registry", sdk.P("registry")},
-					{"path", sdk.P("path")},
-					{sdk.If(sdk.P("ref").IsSet()), sdk.Obj{
-						{"ref", sdk.P("ref")},
-					}},
+			{file, source.RegistryReadFile.CallWith(sdk.Obj{
+				{"registry", sdk.P("registry")},
+				{"path", sdk.P("path")},
+				{sdk.If(sdk.P("ref").IsSet()), sdk.Obj{
+					{"ref", sdk.P("ref")},
 				}},
 			})},
 			{"errs", sdk.Arr{
-				sdk.OnlyIf(sdk.And(sdk.P("required"), sdk.Not(file.Get("$returns", "found"))), sdk.Fmt("required file \"%v\" is not in registry \"%v\"; set required: false to read it as an optional file", sdk.P("path"), sdk.P("registry"))),
+				sdk.OnlyIf(sdk.And(sdk.P("required"), sdk.Not(file.Returns().Found())), sdk.Fmt("required file \"%v\" is not in registry \"%v\"; set required: false to read it as an optional file", sdk.P("path"), sdk.P("registry"))),
 			}},
 			{path, sdk.P("path")},
 			{"output", sdk.Obj{
-				{"found", file.Get("$returns", "found")},
-				{"content", sdk.FirstOf(sdk.OnlyIf(sdk.Not(file.Get("$returns", "found")), nil), sdk.Field(decoded.With(sdk.Obj{
-					{text, file.Get("$returns", "content")},
+				{"found", file.Returns().Found()},
+				{"content", sdk.FirstOf(sdk.OnlyIf(sdk.Not(file.Returns().Found()), nil), sdk.Field(decoded.With(sdk.Obj{
+					{text, file.Returns().Content()},
 					{json, sdk.Strings.HasSuffix(path, ".json")},
 					{yaml, sdk.Or(sdk.Strings.HasSuffix(path, ".yaml"), sdk.Strings.HasSuffix(path, ".yml"))},
 				}), "out"))},

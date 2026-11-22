@@ -8,10 +8,10 @@ pub fn vela_cli() -> String {
 	let succeeded = def("Succeeded");
 	let job_ = def("job");
 	let ignore = hidden("ignore");
-	let account = local("account");
+	let account = KUBE_READ.result("account");
 	let deDupVolumesArray = local("deDupVolumesArray");
 	let hostPaths = local("hostPaths");
-	let job__ = local("job");
+	let job__ = KUBE_APPLY.result("job");
 	let mountsArray = local("mountsArray");
 	let secrets = local("secrets");
 	let volumesList = local("volumesList");
@@ -22,7 +22,7 @@ pub fn vela_cli() -> String {
 			// #Succeeded waits until the Job applied as job has a succeeded pod.
 			succeeded => obj! {
 				job_ => any_type(),
-				..all!(BUILTIN_CONDITIONAL_WAIT, obj! {
+				..BUILTIN_CONDITIONAL_WAIT.with(obj! {
 					If(job_.get(["$returns", "value", "status"]).is_set()) => obj! {
 						If(job_.get(["$returns", "value", "status", "succeeded"]).is_set()) => obj! {
 							"$params" => obj! {
@@ -131,8 +131,8 @@ pub fn vela_cli() -> String {
 				..Default::default()
 			}),
 			"noAccount" => obj! {
-				If(account.get(["$returns", "err"]).is_set()) => obj! {
-					If(strings::contains(account.get(["$returns", "err"]), "not found")) => obj! {
+				If(account.returns().err().is_set()) => obj! {
+					If(strings::contains(account.returns().err(), "not found")) => obj! {
 						"breakWorkflow" => call(BUILTIN_FAIL, BuiltinFailParams {
 							message: as_val(fmt!("service account {} not found in namespace {}: the vela-cli Job runs as it", p("serviceAccountName"), ctx().get("namespace"))),
 							..Default::default()
@@ -176,9 +176,9 @@ pub fn vela_cli() -> String {
 			}),
 			"log" => stepLog.clone(),
 			"fail" => obj! {
-				If(job__.get(["$returns", "value", "status"]).is_set()) => obj! {
-					If(job__.get(["$returns", "value", "status", "failed"]).is_set()) => obj! {
-						If(gt(job__.get(["$returns", "value", "status", "failed"]), 2)) => obj! {
+				If(job__.returns().value().get("status").is_set()) => obj! {
+					If(job__.returns().value().get(["status", "failed"]).is_set()) => obj! {
+						If(gt(job__.returns().value().get(["status", "failed"]), 2)) => obj! {
 							"breakWorkflow" => call(BUILTIN_FAIL, BuiltinFailParams {
 								message: "failed to execute vela command".into(),
 								..Default::default()

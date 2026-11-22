@@ -8,9 +8,9 @@ from vela_definitions.providers import BuiltinConditionalWait, BuiltinConditiona
 
 p = param_refs()
 ctx = context()
-apply = local("apply")
-configMap = local("configMap")
-dependsOn = local("dependsOn")
+apply = KubeApply.result("apply")
+configMap = KubeRead.result("configMap")
+dependsOn = KubeRead.result("dependsOn")
 template = local("template")
 
 print(define_workflow_step(
@@ -33,7 +33,7 @@ print(define_workflow_step(
 		)),
 		# An Application has no status.status until it is first reconciled, and the step waits for it.
 		"load": {
-			If(dependsOn["$returns"].err.is_set()): {
+			If(dependsOn.returns().err.is_set()): {
 				"configMap": call(KubeRead, KubeReadParams(
 					value=config_map({
 						"metadata": {
@@ -42,17 +42,17 @@ print(define_workflow_step(
 						},
 					}),
 				)),
-				"template": at(configMap["$returns"].value.data, "application"),
+				"template": at(configMap.returns().value.get("data"), "application"),
 				"apply": call(KubeApply, KubeApplyParams(
 					value=yaml.unmarshal(template),
 				)),
 				"wait": call(BuiltinConditionalWait, BuiltinConditionalWaitParams(
-					continue_=first_of(only_if(apply["$returns"].value.status.status.is_set(), eq(apply["$returns"].value.status.status, "running")), False),
+					continue_=first_of(only_if(apply.returns().value.get("status", "status").is_set(), eq(apply.returns().value.get("status", "status"), "running")), False),
 				)),
 			},
-			If(dependsOn["$returns"].err.is_unset()): {
+			If(dependsOn.returns().err.is_unset()): {
 				"wait": call(BuiltinConditionalWait, BuiltinConditionalWaitParams(
-					continue_=first_of(only_if(dependsOn["$returns"].value.status.status.is_set(), eq(dependsOn["$returns"].value.status.status, "running")), False),
+					continue_=first_of(only_if(dependsOn.returns().value.get("status", "status").is_set(), eq(dependsOn.returns().value.get("status", "status"), "running")), False),
 				)),
 			},
 		},

@@ -8,10 +8,10 @@ private val stepLog = def("StepLog")
 private val succeeded = def("Succeeded")
 private val job_ = def("job")
 private val ignore = hidden("ignore")
-private val account = local("account")
+private val account = KubeRead.result("account")
 private val deDupVolumesArray = local("deDupVolumesArray")
 private val hostPaths = local("hostPaths")
-private val job__ = local("job")
+private val job__ = KubeApply.result("job")
 private val mountsArray = local("mountsArray")
 private val secrets = local("secrets")
 private val volumesList = local("volumesList")
@@ -24,7 +24,7 @@ fun velaCli(): String = defineWorkflowStep(
 		// #Succeeded waits until the Job applied as job has a succeeded pod.
 		succeeded to obj(
 			job_ to anyType,
-			spread(all(BuiltinConditionalWait, obj(
+			spread(BuiltinConditionalWait.with(obj(
 				If(job_["\$returns", "value", "status"].isSet()) to obj(
 					If(job_["\$returns", "value", "status", "succeeded"].isSet()) to obj(
 						"\$params" to obj(
@@ -131,8 +131,8 @@ fun velaCli(): String = defineWorkflowStep(
 			))),
 		)),
 		"noAccount" to obj(
-			If(account["\$returns", "err"].isSet()) to obj(
-				If(strings.contains(account["\$returns", "err"], "not found")) to obj(
+			If(account.returns().err.isSet()) to obj(
+				If(strings.contains(account.returns().err, "not found")) to obj(
 					"breakWorkflow" to call(BuiltinFail, BuiltinFailParams(
 						message = As<String>(fmt("service account {} not found in namespace {}: the vela-cli Job runs as it", p("serviceAccountName"), ctx["namespace"])),
 					)),
@@ -174,9 +174,9 @@ fun velaCli(): String = defineWorkflowStep(
 		)),
 		"log" to stepLog,
 		"fail" to obj(
-			If(job__["\$returns", "value", "status"].isSet()) to obj(
-				If(job__["\$returns", "value", "status", "failed"].isSet()) to obj(
-					If(gt(job__["\$returns", "value", "status", "failed"], 2)) to obj(
+			If(job__.returns().value["status"].isSet()) to obj(
+				If(job__.returns().value["status", "failed"].isSet()) to obj(
+					If(gt(job__.returns().value["status", "failed"], 2)) to obj(
 						"breakWorkflow" to call(BuiltinFail, BuiltinFailParams(
 							message = v<String>("failed to execute vela command"),
 						)),

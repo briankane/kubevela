@@ -8,7 +8,7 @@ private val decoded = def("Decoded")
 private val json_ = def("json")
 private val text = def("text")
 private val yaml_ = def("yaml")
-private val file = hidden("file")
+private val file = RegistryReadFile.hidden("file")
 private val path = hidden("path")
 
 /** gitFile publishes git-file. */
@@ -40,23 +40,21 @@ fun gitFile(): String = defineSource(
 		"required" to t.bool().describe("Fail resolution when the file is absent. Set false to read an optional file, which then resolves with found: false and content: null.").default(true),
 	)),
 	run = obj(
-		file to all(RegistryReadFile, obj(
-			"\$params" to obj(
-				"registry" to p("registry"),
-				"path" to p("path"),
-				If(p("ref").isSet()) to obj(
-					"ref" to p("ref"),
-				),
+		file to RegistryReadFile.callWith(obj(
+			"registry" to p("registry"),
+			"path" to p("path"),
+			If(p("ref").isSet()) to obj(
+				"ref" to p("ref"),
 			),
 		)),
 		"errs" to arr(
-			onlyIf(and(p("required"), not(file["\$returns", "found"])), fmt("required file \"{}\" is not in registry \"{}\"; set required: false to read it as an optional file", p("path"), p("registry"))),
+			onlyIf(and(p("required"), not(file.returns().found)), fmt("required file \"{}\" is not in registry \"{}\"; set required: false to read it as an optional file", p("path"), p("registry"))),
 		),
 		path to p("path"),
 		"output" to obj(
-			"found" to file["\$returns", "found"],
-			"content" to firstOf(onlyIf(not(file["\$returns", "found"]), null), field(decoded.with(obj(
-				text to file["\$returns", "content"],
+			"found" to file.returns().found,
+			"content" to firstOf(onlyIf(not(file.returns().found), null), field(decoded.with(obj(
+				text to file.returns().content,
 				json_ to strings.hasSuffix(path, ".json"),
 				yaml_ to or(strings.hasSuffix(path, ".yaml"), strings.hasSuffix(path, ".yml")),
 			)), "out")),

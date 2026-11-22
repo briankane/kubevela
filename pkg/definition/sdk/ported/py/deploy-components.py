@@ -12,8 +12,8 @@ ctx = context()
 deliveryStep = local("DeliveryStep")
 loadedNames = hidden("loadedNames")
 missingComponents = hidden("missingComponents")
-components = local("components")
-placements = local("placements")
+components = OamLoadComponets.result("components")
+placements = MulticlusterGetPlacementsFromTopologyPolicies.result("placements")
 
 print(define_workflow_step(
 	"deploy-components",
@@ -36,7 +36,7 @@ print(define_workflow_step(
 	run={
 		"components": OamLoadComponets,
 		# Iterating (not an indexed lookup) avoids evaluating before "components" resolves.
-		loadedNames: list_for_kv(components["$returns"].value, lambda name, _: name),
+		loadedNames: list_for_kv(components.returns().value, lambda name, _: name),
 		missingComponents: list_for(p.components, lambda entry: only_if(not_(list_.contains(loadedNames, entry.name)), entry.name)),
 		If(gt(len_(missingComponents), 0)): {
 			"validateComponents": call(BuiltinFail, BuiltinFailParams(
@@ -45,14 +45,14 @@ print(define_workflow_step(
 		},
 		If(eq(len_(missingComponents), 0)): {
 			"deploy": {
-				**spread(obj_for_kv(components["$returns"].value, lambda name, comp: {
+				**spread(obj_for_kv(components.returns().value, lambda name, comp: {
 						**spread(obj_for(p.components, lambda entry: only_if(eq(entry.name, name), {
 								key(fmt("{}", name)): {
 									"placements": call(MulticlusterGetPlacementsFromTopologyPolicies, MulticlusterGetPlacementsFromTopologyPoliciesParams(
 										policies=entry.policies,
 									)),
 									"apply": {
-										**spread(obj_for(placements["$returns"].placements, lambda p_: {
+										**spread(obj_for(placements.returns().placements, lambda p_: {
 												key(fmt("{}-{}", p_.cluster, p_.namespace)): call(OamApplyComponent, OamApplyComponentParams(
 													value=comp,
 													cluster=p_.cluster,

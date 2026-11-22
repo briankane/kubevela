@@ -47,11 +47,9 @@ pub fn read_config() -> String {
 		description: "Read a config, whichever holds it: a Config's Secret or a legacy one".into(),
 		params: configParams.clone().into(),
 		run: obj! {
-			"output" => all!(CONFIG_READ_CONFIG, obj! {
-				"$params" => configRef.clone().with(obj! {
-					params => params_.clone(),
-				}),
-			}),
+			"output" => CONFIG_READ_CONFIG.call_with(configRef.clone().with(obj! {
+				params => params_.clone(),
+			})),
 		}.into(),
 		..Default::default()
 	}

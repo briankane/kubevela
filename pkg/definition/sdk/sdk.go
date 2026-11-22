@@ -94,6 +94,10 @@ func (r Ref[T]) IsUnset() Ref[bool] { return Ref[bool]{path: "(" + r.path + " ==
 // Child is the field name of r, for generated accessors.
 func Child[F, T any](r Ref[T], name string) Ref[F] { return Ref[F]{path: selector(r.path, name)} }
 
+// Get reads the field at keys inside r's value, of a type the SDK does not
+// know: Get("status", "readyReplicas").
+func (r Ref[T]) Get(keys ...string) Dyn { return Dyn{r.path}.Get(keys...) }
+
 // Cast is r read as a value of type F, unchecked.
 func Cast[F, T any](r Ref[T]) Ref[F] { return Ref[F]{path: r.path, optional: r.optional} }
 
@@ -511,16 +515,59 @@ func PublishComponent[P, W, R any](d ComponentDef[P, W, R]) ([]byte, error) {
 	return document("component", d.Name, nil, spec)
 }
 
-// Action is an action of a provider package, taking P and returning R.
-type Action[P, R any] struct{ pkg, action string }
+// Action is an action of a provider package, taking P and returning R, which
+// RR reads through its fields.
+type Action[P, R, RR any] struct {
+	pkg, action string
+	at          func(Ref[R]) RR
+}
 
 // NewAction is the action of the package at pkg, written as CUE refers to
-// it (kube.#Delete): what a package's generated code declares.
-func NewAction[P, R any](pkg, action string) Action[P, R] { return Action[P, R]{pkg, action} }
+// it (kube.#Delete), with at reading what it returns: what a package's
+// generated code declares.
+func NewAction[P, R, RR any](pkg, action string, at func(Ref[R]) RR) Action[P, R, RR] {
+	return Action[P, R, RR]{pkg, action, at}
+}
 
-// Cue is the action as a value, for unifying with what sets its params
-// where Call cannot build them.
-func (a Action[P, R]) Cue() string { return a.action }
+// Cue is the action as a value.
+func (a Action[P, R, RR]) Cue() string { return a.action }
+
+// CallWith is the action called with params given as an object, where they
+// hold what P cannot, such as a field present only when a condition holds.
+func (a Action[P, R, RR]) CallWith(params Obj) Obj { return All(a, Obj{{"$params", params}}) }
+
+// With is the action holding vs too, for an action that takes its params as
+// its own fields rather than under $params.
+func (a Action[P, R, RR]) With(vs ...any) Obj { return All(append([]any{a}, vs...)...) }
+
+// Result is the field name holding a call of the action: the field's key,
+// and what the call returns, read through Returns.
+func (a Action[P, R, RR]) Result(name string) Result[RR] {
+	return Result[RR]{name, func(path string) RR { return a.at(Ref[R]{path: path}) }}
+}
+
+// Hidden is Result for a hidden field, one the definition's output leaves out.
+func (a Action[P, R, RR]) Hidden(name string) Result[RR] { return a.Result("_" + name) }
+
+// Result is a field holding a call of an action, as Action.Result names it.
+type Result[RR any] struct {
+	name string
+	at   func(string) RR
+}
+
+// Cue is the field's name, for its key.
+func (r Result[RR]) Cue() string { return r.name }
+
+// Returns is what the call returns.
+func (r Result[RR]) Returns() RR { return r.at(selector(r.name, "$returns")) }
+
+// Get reads the field at keys of the call, for an action that returns its
+// results as its own fields rather than under $returns.
+func (r Result[RR]) Get(keys ...string) Dyn { return Dyn{r.name}.Get(keys...) }
+
+// IsSet and IsUnset are whether the field holding the call is set.
+func (r Result[RR]) IsSet() Ref[bool]   { return Dyn{r.name}.IsSet() }
+func (r Result[RR]) IsUnset() Ref[bool] { return Dyn{r.name}.IsUnset() }
 
 // PackageSchema is a definition of a package that is not an action, such as
 // k8s.#Service: a type, or a value unified with others.
@@ -550,7 +597,7 @@ type Run struct {
 }
 
 // Task runs action as the step's task name, and is its result.
-func Task[P, R any](run *Run, name string, action Action[P, R], params P) Ref[R] {
+func Task[P, R, RR any](run *Run, name string, action Action[P, R, RR], params P) Ref[R] {
 	run.imports[action.pkg] = true
 	run.tasks[name] = map[string]any{"$and": []any{
 		map[string]string{"$cue": action.action},

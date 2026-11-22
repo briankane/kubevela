@@ -14,14 +14,12 @@ pub fn suspend() -> String {
 			"message" => t::string().describe("The suspend message to show").optional(),
 		}).into(),
 		run: obj! {
-			"suspend" => all!(BUILTIN_SUSPEND, obj! {
-				"$params" => obj! {
-					If(p("duration").is_set()) => obj! {
-						"duration" => p("duration"),
-					},
-					If(p("message").is_set()) => obj! {
-						"message" => p("message"),
-					},
+			"suspend" => BUILTIN_SUSPEND.call_with(obj! {
+				If(p("duration").is_set()) => obj! {
+					"duration" => p("duration"),
+				},
+				If(p("message").is_set()) => obj! {
+					"message" => p("message"),
 				},
 			}),
 		}.into(),

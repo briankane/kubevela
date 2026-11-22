@@ -67,11 +67,9 @@ func DeleteConfig() ([]byte, error) {
 		Description: "Delete a config: the Config, and with it its Secret and outputs, or the legacy Secret and its outputs",
 		Params:      configParams,
 		Run: sdk.Obj{
-			{"deploy", sdk.All(sdk.ConfigDeleteConfig, sdk.Obj{
-				{"$params", configRef.With(sdk.Obj{
-					{params, params_},
-				})},
-			})},
+			{"deploy", sdk.ConfigDeleteConfig.CallWith(configRef.With(sdk.Obj{
+				{params, params_},
+			}))},
 		},
 	}.Publish()
 }

@@ -1,5 +1,5 @@
 // delete-config, generated from its CUE by structured.GenerateSDK.
-import { all, anyType, context, def, Let, local, open, parameterSchema, paramRefs, paramsSchema, stringType, workflowStepSchema } from "../../ts/typed";
+import { anyType, context, def, Let, local, open, parameterSchema, paramRefs, paramsSchema, stringType, workflowStepSchema } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
 import { config } from "../../ts/providers";
 
@@ -49,10 +49,8 @@ console.log(defineWorkflowStep({
 	description: "Delete a config: the Config, and with it its Secret and outputs, or the legacy Secret and its outputs",
 	params: configParams,
 	run: {
-		deploy: all(config.DeleteConfig, {
-			$params: configRef.with({
-				[params]: params_,
-			}),
-		}),
+		deploy: config.DeleteConfig.callWith(configRef.with({
+			[params]: params_,
+		})),
 	},
 }));

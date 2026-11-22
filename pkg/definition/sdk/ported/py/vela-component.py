@@ -17,7 +17,7 @@ name = def_("name")
 namespace = def_("namespace")
 service = def_("service")
 liveStatus = local("LiveStatus")
-app = hidden("app")
+app = KubeGet.hidden("app")
 cluster = hidden("cluster")
 matches_ = hidden("matches")
 named = hidden("named")
@@ -86,7 +86,7 @@ print(define_source(
 			}),
 		)),
 		cluster: one_of("local").default(p.cluster),
-		services: one_of([]).default(app["$returns"].status.services),
+		services: one_of([]).default(app.returns().get("status", "services")),
 		named: list_for(services, lambda s: only_if(eq(s.name, p.component), {
 				"cluster": field(clusterOf.with_({
 					service: s,

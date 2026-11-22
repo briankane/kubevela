@@ -34,7 +34,7 @@ func VelaApp() ([]byte, error) {
 	namespace := sdk.Definition("namespace")
 	service := sdk.Definition("service")
 	liveStatus := sdk.Local("LiveStatus")
-	app := sdk.Hidden("app")
+	app := source.KubeGet.Hidden("app")
 	clusters := sdk.Hidden("clusters")
 	names := sdk.Hidden("names")
 	ns := sdk.Hidden("ns")
@@ -108,7 +108,7 @@ func VelaApp() ([]byte, error) {
 					{namespace, ns},
 				})),
 			})},
-			{status, sdk.OneOf(sdk.Obj{}).Default(app.Get("$returns", "status"))},
+			{status, sdk.OneOf(sdk.Obj{}).Default(app.Returns().Get("status"))},
 			{services, sdk.OneOf(sdk.Arr{}).Default(status.Get("services"))},
 			{placed, sdk.ListFor(services, func(s sdk.Dyn) any {
 				return sdk.Obj{

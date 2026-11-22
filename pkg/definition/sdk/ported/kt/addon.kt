@@ -7,7 +7,7 @@ import io.kubevela.definitions.workload.*
 private val ownedAppStatus = def("OwnedAppStatus")
 private val placement = def("Placement")
 private val registry = local("Registry")
-private val render = hidden("render")
+private val render = AddonRender.hidden("render")
 private val first = local("first")
 private val phase = local("phase")
 private val reason = local("reason")
@@ -53,19 +53,17 @@ fun addon(): String = defineComponent(
 	),
 	with = listOf(registry),
 	more = obj(
-		render to all(AddonRender, obj(
-			"\$params" to obj(
-				"addon" to p("addon"),
-				"version" to p("version"),
-				"registry" to p("registry"),
-				"properties" to p("properties"),
-				"skipVersionValidate" to p("skipVersionValidation"),
-				// The owned Application lives in vela-system, so this is the only
-				// record of where its modules install their definitions.
-				"namespace" to ctx["namespace"],
-				If(p("placement").isSet()) to obj(
-					"placement" to p("placement"),
-				),
+		render to AddonRender.callWith(obj(
+			"addon" to p("addon"),
+			"version" to p("version"),
+			"registry" to p("registry"),
+			"properties" to p("properties"),
+			"skipVersionValidate" to p("skipVersionValidation"),
+			// The owned Application lives in vela-system, so this is the only
+			// record of where its modules install their definitions.
+			"namespace" to ctx["namespace"],
+			If(p("placement").isSet()) to obj(
+				"placement" to p("placement"),
 			),
 		)),
 	),
@@ -79,6 +77,6 @@ fun addon(): String = defineComponent(
 		"placement" to paramOf(placement).describe("Where the addon installs, in the same form as a type: module\ncomponent's placement. Its imported modules follow it, keeping their\nhub objects on the hub. Set clusters or clusterLabelSelector. Refused\nfor an addon that defines its own topology policy or workflow.").optional(),
 	)),
 	workload = obj(
-		"resource" to render["\$returns", "application"],
+		"resource" to render.returns().application,
 	),
 )

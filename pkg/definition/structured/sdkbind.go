@@ -58,13 +58,22 @@ func NewBindings(sets map[string]map[string]string) (Bindings, error) {
 					continue
 				}
 				pt := &genType{kind: "struct"}
+				rt := &genType{kind: "struct"}
 				for _, el := range s.Elts {
-					if ef, ok := el.(*ast.Field); ok && labelName(ef.Label) == "$params" {
-						if t, err := genOf(ef.Value); err == nil && t.kind == "struct" {
+					ef, ok := el.(*ast.Field)
+					if !ok {
+						continue
+					}
+					if t, err := genOf(ef.Value); err == nil && t.kind == "struct" {
+						switch labelName(ef.Label) {
+						case "$params":
 							pt = t
+						case "$returns":
+							rt = t
 						}
 					}
 				}
+				pt.returns = rt
 				fns[name] = pt
 			}
 			out[set][path] = fns

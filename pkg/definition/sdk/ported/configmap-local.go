@@ -27,7 +27,7 @@ import (
 func ConfigmapLocal() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
-	cm := sdk.Hidden("cm")
+	cm := source.KubeGet.Hidden("cm")
 	return sdk.SourceDefinition{
 		Name:        "configmap-local",
 		Imports:     []string{"vela/kube"},
@@ -53,7 +53,7 @@ func ConfigmapLocal() ([]byte, error) {
 				})),
 			})},
 			{"output", sdk.Obj{
-				{"data", cm.Get("$returns", "data")},
+				{"data", cm.Returns().Get("data")},
 			}},
 		},
 	}.Publish()

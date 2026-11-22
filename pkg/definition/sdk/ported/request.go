@@ -27,7 +27,7 @@ func Request() ([]byte, error) {
 	duration := sdk.Definition("Duration")
 	requestTimeout := sdk.Definition("RequestTimeout")
 	params := sdk.Local("params")
-	req := sdk.Local("req")
+	req := sdk.HttpHTTPDo.Result("req")
 	return sdk.WorkflowStepDefinition{
 		Name:    "request",
 		Imports: []string{"vela/http", "vela/op"},
@@ -60,42 +60,40 @@ func Request() ([]byte, error) {
 			}).Describe("The rate limiter of the request").Optional()},
 		}),
 		Run: sdk.Obj{
-			{"req", sdk.All(sdk.HttpHTTPDo, sdk.Obj{
-				{"$params", sdk.Obj{
-					{"method", sdk.P("method")},
-					{"url", sdk.P("url")},
-					{"request", sdk.Obj{
-						{sdk.If(sdk.P("body").IsSet()), sdk.Obj{
-							{"body", sdk.JSON.Marshal(sdk.P("body"))},
-						}},
-						sdk.Spread(sdk.ObjFor(sdk.Arr{
-							"header",
-							"timeout",
-							"headersFromSecret",
-							"ratelimiter",
-						}, func(f sdk.Dyn) any {
-							return sdk.OnlyIf(sdk.Field(sdk.At(params, f), "value").IsSet(), sdk.Obj{
-								{sdk.Key(f), sdk.Field(sdk.At(params, f), "value")},
-							})
-						})),
+			{"req", sdk.HttpHTTPDo.CallWith(sdk.Obj{
+				{"method", sdk.P("method")},
+				{"url", sdk.P("url")},
+				{"request", sdk.Obj{
+					{sdk.If(sdk.P("body").IsSet()), sdk.Obj{
+						{"body", sdk.JSON.Marshal(sdk.P("body"))},
 					}},
+					sdk.Spread(sdk.ObjFor(sdk.Arr{
+						"header",
+						"timeout",
+						"headersFromSecret",
+						"ratelimiter",
+					}, func(f sdk.Dyn) any {
+						return sdk.OnlyIf(sdk.Field(sdk.At(params, f), "value").IsSet(), sdk.Obj{
+							{sdk.Key(f), sdk.Field(sdk.At(params, f), "value")},
+						})
+					})),
 				}},
 			})},
-			{"wait", sdk.All(sdk.OpConditionalWait, sdk.Obj{
-				{"continue", req.Get("$returns").IsSet()},
+			{"wait", sdk.OpConditionalWait.With(sdk.Obj{
+				{"continue", req.Returns().IsSet()},
 				{"message", sdk.Fmt("Waiting for response from %v", sdk.P("url"))},
 			})},
 			{"fail", sdk.OpSteps.With(sdk.Obj{
-				{sdk.If(sdk.Ge(req.Get("$returns", "statusCode"), 400)), sdk.Obj{
-					{"requestFail", sdk.All(sdk.OpFail, sdk.Obj{
-						{"message", sdk.Fmt("request of %v is fail: %v", sdk.P("url"), req.Get("$returns", "statusCode"))},
+				{sdk.If(sdk.Ge(req.Returns().StatusCode(), 400)), sdk.Obj{
+					{"requestFail", sdk.OpFail.With(sdk.Obj{
+						{"message", sdk.Fmt("request of %v is fail: %v", sdk.P("url"), req.Returns().StatusCode())},
 					})},
 				}},
 			})},
-			{sdk.If(req.Get("$returns").IsSet()), sdk.Obj{
-				{"responseBody", req.Get("$returns", "body")},
-				{sdk.If(sdk.JSON.Valid(req.Get("$returns", "body"))), sdk.Obj{
-					{"response", sdk.JSON.Unmarshal(req.Get("$returns", "body"))},
+			{sdk.If(req.Returns().IsSet()), sdk.Obj{
+				{"responseBody", req.Returns().Body()},
+				{sdk.If(sdk.JSON.Valid(req.Returns().Body())), sdk.Obj{
+					{"response", sdk.JSON.Unmarshal(req.Returns().Body())},
 				}},
 			}},
 		},

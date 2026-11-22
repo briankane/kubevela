@@ -7,8 +7,8 @@ pub fn deploy_components() -> String {
 	let deliveryStep = local("DeliveryStep");
 	let loadedNames = hidden("loadedNames");
 	let missingComponents = hidden("missingComponents");
-	let components = local("components");
-	let placements = local("placements");
+	let components = OAM_LOAD_COMPONETS.result("components");
+	let placements = MULTICLUSTER_GET_PLACEMENTS_FROM_TOPOLOGY_POLICIES.result("placements");
 	WorkflowStepDefinition {
 		name: "deploy-components",
 		imports: vec!["vela/builtin", "vela/multicluster", "vela/oam"],
@@ -30,7 +30,7 @@ pub fn deploy_components() -> String {
 		run: obj! {
 			"components" => OAM_LOAD_COMPONETS,
 			// Iterating (not an indexed lookup) avoids evaluating before "components" resolves.
-			loadedNames => list_for_kv(components.get(["$returns", "value"]), |name, _| name.clone()),
+			loadedNames => list_for_kv(components.returns().value(), |name, _| name.clone()),
 			missingComponents => list_for(p("components"), |entry| only_if(not(list::contains(loadedNames.clone(), entry.get("name"))), entry.get("name"))),
 			If(gt(len(missingComponents.clone()), 0)) => obj! {
 				"validateComponents" => call(BUILTIN_FAIL, BuiltinFailParams {
@@ -40,7 +40,7 @@ pub fn deploy_components() -> String {
 			},
 			If(eq(len(missingComponents.clone()), 0)) => obj! {
 				"deploy" => obj! {
-					..obj_for_kv(components.get(["$returns", "value"]), |name, comp| obj! {
+					..obj_for_kv(components.returns().value(), |name, comp| obj! {
 							..obj_for(p("components"), |entry| only_if(eq(entry.get("name"), name.clone()), obj! {
 									key(fmt!("{}", name.clone())) => obj! {
 										"placements" => call(MULTICLUSTER_GET_PLACEMENTS_FROM_TOPOLOGY_POLICIES, MulticlusterGetPlacementsFromTopologyPoliciesParams {
@@ -48,7 +48,7 @@ pub fn deploy_components() -> String {
 											..Default::default()
 										}),
 										"apply" => obj! {
-											..obj_for(placements.get(["$returns", "placements"]), |p_| obj! {
+											..obj_for(placements.returns().placements(), |p_| obj! {
 													key(fmt!("{}-{}", p_.get("cluster"), p_.get("namespace"))) => call(OAM_APPLY_COMPONENT, OamApplyComponentParams {
 														value: comp.clone().into(),
 														cluster: p_.get("cluster").into(),

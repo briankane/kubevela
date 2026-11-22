@@ -1,8 +1,8 @@
 """vela-cli, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import fmt, list_of, string
-from vela_definitions.define import (If, Let, add, all_of, and_, any_type, call, context, decl, def_, eq, gt, hidden,
-                                     int_type, list_for, list_for_kv, list_type, local, lt, marked, obj_for_kv, one_of,
-                                     only_if, optional, param_of, param_refs, spread, string_type)
+from vela_definitions.define import (If, Let, add, and_, any_type, call, context, decl, def_, eq, gt, hidden, int_type,
+                                     list_for, list_for_kv, list_type, local, lt, marked, obj_for_kv, one_of, only_if,
+                                     optional, param_of, param_refs, spread, string_type)
 from vela_definitions.roles import define_workflow_step
 from vela_definitions.kinds import job, service_account
 from vela_definitions.stdlib import strings
@@ -14,10 +14,10 @@ stepLog = def_("StepLog")
 succeeded = def_("Succeeded")
 job_ = def_("job")
 ignore = hidden("ignore")
-account = local("account")
+account = KubeRead.result("account")
 deDupVolumesArray = local("deDupVolumesArray")
 hostPaths = local("hostPaths")
-job__ = local("job")
+job__ = KubeApply.result("job")
 mountsArray = local("mountsArray")
 secrets = local("secrets")
 volumesList = local("volumesList")
@@ -29,7 +29,7 @@ print(define_workflow_step(
 		# #Succeeded waits until the Job applied as job has a succeeded pod.
 		succeeded: {
 			job_: any_type,
-			**spread(all_of(BuiltinConditionalWait, {
+			**spread(BuiltinConditionalWait.with_({
 				If(job_["$returns"].value.status.is_set()): {
 					If(job_["$returns"].value.status.succeeded.is_set()): {
 						"$params": {
@@ -136,8 +136,8 @@ print(define_workflow_step(
 			}),
 		)),
 		"noAccount": {
-			If(account["$returns"].err.is_set()): {
-				If(strings.contains(account["$returns"].err, "not found")): {
+			If(account.returns().err.is_set()): {
+				If(strings.contains(account.returns().err, "not found")): {
 					"breakWorkflow": call(BuiltinFail, BuiltinFailParams(
 						message=fmt("service account {} not found in namespace {}: the vela-cli Job runs as it", p.serviceAccountName, ctx.namespace),
 					)),
@@ -179,9 +179,9 @@ print(define_workflow_step(
 		)),
 		"log": stepLog,
 		"fail": {
-			If(job__["$returns"].value.status.is_set()): {
-				If(job__["$returns"].value.status.failed.is_set()): {
-					If(gt(job__["$returns"].value.status.failed, 2)): {
+			If(job__.returns().value.get("status").is_set()): {
+				If(job__.returns().value.get("status", "failed").is_set()): {
+					If(gt(job__.returns().value.get("status", "failed"), 2)): {
 						"breakWorkflow": call(BuiltinFail, BuiltinFailParams(
 							message="failed to execute vela command",
 						)),

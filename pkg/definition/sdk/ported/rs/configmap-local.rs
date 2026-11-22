@@ -4,7 +4,7 @@ use vela_definitions::source::*;
 
 /// configmap_local publishes configmap-local.
 pub fn configmap_local() -> String {
-	let cm = hidden("cm");
+	let cm = KUBE_GET.hidden("cm");
 	SourceDefinition {
 		name: "configmap-local",
 		imports: vec!["vela/kube"],
@@ -31,7 +31,7 @@ pub fn configmap_local() -> String {
 				..Default::default()
 			}),
 			"output" => obj! {
-				"data" => cm.get(["$returns", "data"]),
+				"data" => cm.returns().0.get("data"),
 			},
 		}.into(),
 		..Default::default()

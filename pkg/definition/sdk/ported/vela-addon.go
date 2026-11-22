@@ -30,7 +30,7 @@ func VelaAddon() ([]byte, error) {
 	applicationKind := sdk.Definition("ApplicationKind")
 	liveStatus := sdk.Local("LiveStatus")
 	addonNamespace := sdk.Hidden("addonNamespace")
-	apps := sdk.Hidden("apps")
+	apps := source.KubeList.Hidden("apps")
 	found := sdk.Hidden("found")
 	items := sdk.Hidden("items")
 	return sdk.SourceDefinition{
@@ -70,7 +70,7 @@ func VelaAddon() ([]byte, error) {
 					}),
 				},
 			})},
-			{items, sdk.OneOf(sdk.Arr{}).Default(apps.Get("$returns", "items"))},
+			{items, sdk.OneOf(sdk.Arr{}).Default(apps.Returns().Get("items"))},
 			{found, sdk.Gt(sdk.Len(items), 0)},
 			{"output", sdk.Obj{
 				{"installed", found},

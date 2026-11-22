@@ -9,7 +9,7 @@ const ctx = context();
 const applicationKind = def("ApplicationKind");
 const liveStatus = local("LiveStatus");
 const addonNamespace = hidden("addonNamespace");
-const apps = hidden("apps");
+const apps = kube.List.hidden("apps");
 const found = hidden("found");
 const items = hidden("items");
 
@@ -50,7 +50,7 @@ console.log(defineSource({
 				},
 			},
 		}),
-		[items]: oneOf([]).default(apps.$returns.items),
+		[items]: oneOf([]).default(apps.returns().get("items")),
 		[found]: gt(len(items), 0),
 		output: {
 			installed: found,

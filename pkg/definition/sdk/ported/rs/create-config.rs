@@ -57,15 +57,13 @@ pub fn create_config() -> String {
 			},
 		}).into(),
 		run: obj! {
-			"deploy" => all!(CONFIG_CREATE_CONFIG, obj! {
-				"$params" => configRef.clone().with(obj! {
-					params => params_.clone(),
-					If(p("template").is_set()) => obj! {
-						"template" => p("template"),
-					},
-					"config" => p("config"),
-				}),
-			}),
+			"deploy" => CONFIG_CREATE_CONFIG.call_with(configRef.clone().with(obj! {
+				params => params_.clone(),
+				If(p("template").is_set()) => obj! {
+					"template" => p("template"),
+				},
+				"config" => p("config"),
+			})),
 		}.into(),
 		..Default::default()
 	}

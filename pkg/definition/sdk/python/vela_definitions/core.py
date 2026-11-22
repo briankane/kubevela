@@ -9,8 +9,11 @@ from __future__ import annotations
 import dataclasses
 import json
 import re
-from typing import (Any, Callable, Dict, Generic, List, Mapping, Optional,
+from typing import (TYPE_CHECKING, Any, Callable, Dict, Generic, List, Mapping, Optional,
                     Sequence, Type, TypeVar, Union, cast)
+
+if TYPE_CHECKING:
+    from .define import Dyn, Result
 
 T = TypeVar("T")
 U = TypeVar("U")
@@ -46,6 +49,16 @@ class Ref(Generic[T_co]):
 
     def _child(self, name: str) -> str:
         return _selector(self._path, name)
+
+    def get(self, *keys: str) -> "Dyn":
+        """Reads the field at keys inside the value, of a type the SDK does
+        not know: get("status", "readyReplicas")."""
+        from .define import Dyn
+
+        path = self._path
+        for k in keys:
+            path = _selector(path, k)
+        return Dyn(path)
 
     def cue(self) -> str:
         """The CUE the reference reads."""
@@ -454,6 +467,28 @@ class Action(Generic[PT, RT]):
 
     def __init__(self, pkg: str, action: str, returns: Callable[[str], RT]) -> None:
         self.pkg, self.action, self.returns = pkg, action, returns
+
+    def result(self, name: str) -> "Result[RT]":
+        """The field name holding a call of the action: the field's key, and
+        what the call returns, read through returns()."""
+        from .define import Result
+
+        return Result(name, self.returns)
+
+    def hidden(self, name: str) -> "Result[RT]":
+        """result for a hidden field, one the definition's output leaves out."""
+        return self.result("_" + name)
+
+    def call_with(self, params: Any) -> Dict[str, Any]:
+        """The action called with params given as an object, where they hold
+        what its params type cannot, such as a field present only when a
+        condition holds."""
+        return {"$and": [self, {"$params": params}]}
+
+    def with_(self, *values: Any) -> Dict[str, Any]:
+        """The action holding values too, for an action that takes its params
+        as its own fields."""
+        return {"$and": [self, *values]}
 
 
 class Run:

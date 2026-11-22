@@ -16,7 +16,7 @@ name = def_("name")
 namespace = def_("namespace")
 service = def_("service")
 liveStatus = local("LiveStatus")
-app = hidden("app")
+app = KubeGet.hidden("app")
 clusters = hidden("clusters")
 names = hidden("names")
 ns = hidden("ns")
@@ -91,7 +91,7 @@ print(define_source(
 				namespace: ns,
 			}),
 		)),
-		status: one_of({}).default(app["$returns"].status),
+		status: one_of({}).default(app.returns().get("status")),
 		services: one_of([]).default(status.services),
 		placed: list_for(services, lambda s: {
 				"name": s.name,

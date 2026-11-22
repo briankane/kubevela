@@ -6,7 +6,7 @@ import { builtin, kube } from "../../ts/providers";
 
 const p = paramRefs();
 const ctx = context();
-const output = local("output");
+const output = kube.Apply.result("output");
 const readyReplicas = local("readyReplicas");
 
 console.log(defineWorkflowStep({
@@ -58,7 +58,7 @@ console.log(defineWorkflowStep({
 			}),
 		}),
 		// Kubernetes omits readyReplicas while it is zero.
-		[Let("readyReplicas")]: orElse(output.$returns.value.status.readyReplicas, 0),
+		[Let("readyReplicas")]: orElse(output.returns().value.get("status", "readyReplicas"), 0),
 		wait: call(builtin.ConditionalWait, {
 			continue: eq(readyReplicas, p.replicas),
 		}),

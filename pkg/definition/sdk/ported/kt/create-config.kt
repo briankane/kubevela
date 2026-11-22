@@ -59,14 +59,12 @@ fun createConfig(): String = defineWorkflowStep(
 		),
 	)),
 	run = obj(
-		"deploy" to all(ConfigCreateConfig, obj(
-			"\$params" to configRef.with(obj(
-				params to params_,
-				If(p("template").isSet()) to obj(
-					"template" to p("template"),
-				),
-				"config" to p("config"),
-			)),
-		)),
+		"deploy" to ConfigCreateConfig.callWith(configRef.with(obj(
+			params to params_,
+			If(p("template").isSet()) to obj(
+				"template" to p("template"),
+			),
+			"config" to p("config"),
+		))),
 	),
 )

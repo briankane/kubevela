@@ -41,6 +41,8 @@ type genType struct {
 	fields []genField
 	embeds []string
 	open   bool
+	// returns is what an action returns, on the type of what it takes.
+	returns *genType
 }
 
 type genField struct {

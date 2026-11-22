@@ -40,7 +40,7 @@ var pyKeywords = map[string]bool{
 // pyRefMethods are what a Ref already has; a field of the same name is read
 // through a property with a trailing underscore.
 var pyRefMethods = map[string]bool{"cue": true, "default": true, "eq": true, "ne": true, "is_set": true, "is_unset": true, "with_": true,
-	"gt": true, "ge": true, "lt": true, "le": true, "and_": true, "or_": true, "not_": true}
+	"gt": true, "ge": true, "lt": true, "le": true, "and_": true, "or_": true, "not_": true, "get": true, "returns": true}
 
 // pyName is a JSON name as a Python identifier: a keyword gets a trailing
 // underscore, which publishing strips.

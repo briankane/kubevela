@@ -1,5 +1,5 @@
 // module, generated from its CUE by structured.GenerateSDK.
-import { all, and, anyType, at, boolType, componentSchema, context, decl, def, eq, field, firstOf, fmt, gt, hidden, If, len, Let, listFor, listType, local, mapType, ne, not, onlyIf, optional, orElse, paramOf, paramRefs, statusSchema, stringType, sub, t } from "../../ts/typed";
+import { and, anyType, at, boolType, componentSchema, context, decl, def, eq, field, firstOf, fmt, gt, hidden, If, len, Let, listFor, listType, local, mapType, ne, not, onlyIf, optional, orElse, paramOf, paramRefs, statusSchema, stringType, sub, t } from "../../ts/typed";
 import { defineComponent } from "../../ts/roles";
 import { module_ } from "../../ts/workload";
 
@@ -9,7 +9,7 @@ const ownedAppStatus = def("OwnedAppStatus");
 const placement = def("Placement");
 const registry = local("Registry");
 const namespace = hidden("namespace");
-const render = hidden("render");
+const render = module_.Render.hidden("render");
 const first = local("first");
 const fromAddon = local("fromAddon");
 const phase = local("phase");
@@ -61,15 +61,13 @@ console.log(defineComponent({
 		[Let("fromAddon")]: and(at(ctx.appLabels, "addons.oam.dev/name").isSet(), at(ctx.appAnnotations, "modules.oam.dev/install-namespace").isSet()),
 		[namespace]: firstOf(onlyIf(fromAddon, at(ctx.appAnnotations, "modules.oam.dev/install-namespace")), ctx.namespace),
 		// The provider checks placement, during admission too.
-		[render]: all(module_.Render, {
-			$params: {
-				module: p.module,
-				registry: p.registry,
-				namespace: namespace,
-				version: p.version,
-				[If(p.placement.isSet())]: {
-					placement: p.placement,
-				},
+		[render]: module_.Render.callWith({
+			module: p.module,
+			registry: p.registry,
+			namespace: namespace,
+			version: p.version,
+			[If(p.placement.isSet())]: {
+				placement: p.placement,
 			},
 		}),
 	},
@@ -82,6 +80,6 @@ console.log(defineComponent({
 		"namespace": paramOf(anyType).optional().removed("namespace is no longer accepted: a module's definitions install into the namespace of the Application that installs it"),
 	}),
 	workload: {
-		resource: render.$returns.application,
+		resource: render.returns().application,
 	},
 }));

@@ -33,7 +33,7 @@ func Base64EncodeReturnsAt(r sdk.Ref[Base64EncodeReturns]) Base64EncodeReturnsRe
 }
 
 // Base64Encode is the action base64.#Encode of vela/base64.
-var Base64Encode = sdk.NewAction[Base64EncodeParams, Base64EncodeReturns]("vela/base64", "base64.#Encode")
+var Base64Encode = sdk.NewAction[Base64EncodeParams, Base64EncodeReturns, Base64EncodeReturnsRef]("vela/base64", "base64.#Encode", Base64EncodeReturnsAt)
 
 // Base64DecodeParams is what Base64Decode takes.
 type Base64DecodeParams struct {
@@ -62,7 +62,7 @@ func Base64DecodeReturnsAt(r sdk.Ref[Base64DecodeReturns]) Base64DecodeReturnsRe
 }
 
 // Base64Decode is the action base64.#Decode of vela/base64.
-var Base64Decode = sdk.NewAction[Base64DecodeParams, Base64DecodeReturns]("vela/base64", "base64.#Decode")
+var Base64Decode = sdk.NewAction[Base64DecodeParams, Base64DecodeReturns, Base64DecodeReturnsRef]("vela/base64", "base64.#Decode", Base64DecodeReturnsAt)
 
 // CueStrategyUnifyParams is what CueStrategyUnify takes.
 type CueStrategyUnifyParams struct {
@@ -105,7 +105,7 @@ func CueStrategyUnifyReturnsAt(r sdk.Ref[CueStrategyUnifyReturns]) CueStrategyUn
 }
 
 // CueStrategyUnify is the action cue.#StrategyUnify of vela/cue.
-var CueStrategyUnify = sdk.NewAction[CueStrategyUnifyParams, CueStrategyUnifyReturns]("vela/cue", "cue.#StrategyUnify")
+var CueStrategyUnify = sdk.NewAction[CueStrategyUnifyParams, CueStrategyUnifyReturns, CueStrategyUnifyReturnsRef]("vela/cue", "cue.#StrategyUnify", CueStrategyUnifyReturnsAt)
 
 // HttpDoParamsRequest is generated.
 type HttpDoParamsRequest struct {
@@ -193,7 +193,7 @@ func (r HttpDoReturnsRef) Trailer() sdk.Ref[map[string][]string] {
 func (r HttpDoReturnsRef) StatusCode() sdk.Ref[int] { return sdk.Child[int](r.Ref, "statusCode") }
 
 // HttpDo is the action http.#Do of vela/http.
-var HttpDo = sdk.NewAction[HttpDoParams, HttpDoReturns]("vela/http", "http.#Do")
+var HttpDo = sdk.NewAction[HttpDoParams, HttpDoReturns, HttpDoReturnsRef]("vela/http", "http.#Do", HttpDoReturnsAt)
 
 // KubeGetParamsResourceMetadata is generated.
 type KubeGetParamsResourceMetadata struct {
@@ -284,7 +284,7 @@ type KubeGetReturnsRef struct{ sdk.Ref[KubeGetReturns] }
 func KubeGetReturnsAt(r sdk.Ref[KubeGetReturns]) KubeGetReturnsRef { return KubeGetReturnsRef{r} }
 
 // KubeGet is the action kube.#Get of vela/kube.
-var KubeGet = sdk.NewAction[KubeGetParams, KubeGetReturns]("vela/kube", "kube.#Get")
+var KubeGet = sdk.NewAction[KubeGetParams, KubeGetReturns, KubeGetReturnsRef]("vela/kube", "kube.#Get", KubeGetReturnsAt)
 
 // KubeListParamsResource is generated.
 type KubeListParamsResource struct {
@@ -375,7 +375,7 @@ type KubeListReturnsRef struct{ sdk.Ref[KubeListReturns] }
 func KubeListReturnsAt(r sdk.Ref[KubeListReturns]) KubeListReturnsRef { return KubeListReturnsRef{r} }
 
 // KubeList is the action kube.#List of vela/kube.
-var KubeList = sdk.NewAction[KubeListParams, KubeListReturns]("vela/kube", "kube.#List")
+var KubeList = sdk.NewAction[KubeListParams, KubeListReturns, KubeListReturnsRef]("vela/kube", "kube.#List", KubeListReturnsAt)
 
 // RegistryReadFileParams is what RegistryReadFile takes.
 type RegistryReadFileParams struct {
@@ -432,7 +432,7 @@ func (r RegistryReadFileReturnsRef) Content() sdk.Ref[string] {
 func (r RegistryReadFileReturnsRef) Found() sdk.Ref[bool] { return sdk.Child[bool](r.Ref, "found") }
 
 // RegistryReadFile is the action registry.#ReadFile of vela/registry.
-var RegistryReadFile = sdk.NewAction[RegistryReadFileParams, RegistryReadFileReturns]("vela/registry", "registry.#ReadFile")
+var RegistryReadFile = sdk.NewAction[RegistryReadFileParams, RegistryReadFileReturns, RegistryReadFileReturnsRef]("vela/registry", "registry.#ReadFile", RegistryReadFileReturnsAt)
 
 // VelaconfigReadParams is what VelaconfigRead takes.
 type VelaconfigReadParams struct {
@@ -518,7 +518,7 @@ func (r VelaconfigReadReturnsRef) Outputs() sdk.Ref[map[string]any] {
 }
 
 // VelaconfigRead is the action velaconfig.#Read of vela/velaconfig.
-var VelaconfigRead = sdk.NewAction[VelaconfigReadParams, VelaconfigReadReturns]("vela/velaconfig", "velaconfig.#Read")
+var VelaconfigRead = sdk.NewAction[VelaconfigReadParams, VelaconfigReadReturns, VelaconfigReadReturnsRef]("vela/velaconfig", "velaconfig.#Read", VelaconfigReadReturnsAt)
 
 // HttpGet is the definition http.#Get of vela/http.
 var HttpGet = sdk.NewPackageSchema("vela/http", "http.#Get")

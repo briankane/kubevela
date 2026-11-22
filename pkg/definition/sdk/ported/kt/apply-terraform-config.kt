@@ -5,7 +5,7 @@ import io.kubevela.definitions.*
 import io.kubevela.definitions.providers.*
 
 private val namespacedRef = def("NamespacedRef")
-private val apply = local("apply")
+private val apply = KubeApply.result("apply")
 private val params = local("params")
 
 /** applyTerraformConfig publishes apply-terraform-config. */
@@ -74,11 +74,11 @@ fun applyTerraformConfig(): String = defineWorkflowStep(
 				),
 			)),
 		)),
-		"check" to all(BuiltinConditionalWait, obj(
-			If(apply["\$returns", "value", "status"].isSet()) to obj(
-				If(apply["\$returns", "value", "status", "apply"].isSet()) to obj(
+		"check" to BuiltinConditionalWait.with(obj(
+			If(apply.returns().value["status"].isSet()) to obj(
+				If(apply.returns().value["status", "apply"].isSet()) to obj(
 					"\$params" to obj(
-						"continue" to eq(apply["\$returns", "value", "status", "apply", "state"], "Available"),
+						"continue" to eq(apply.returns().value["status", "apply", "state"], "Available"),
 					),
 				),
 			),

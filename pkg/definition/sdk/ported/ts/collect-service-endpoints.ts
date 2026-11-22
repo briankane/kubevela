@@ -1,5 +1,5 @@
 // collect-service-endpoints, generated from its CUE by structured.GenerateSDK.
-import { all, anyType, at, call, context, decl, eq, field, fmt, gt, hidden, If, len, listFor, listType, local, not, oneOf, onlyIf, or, paramRefs, spread, t } from "../../ts/typed";
+import { anyType, at, call, context, decl, eq, field, fmt, gt, hidden, If, len, listFor, listType, local, not, oneOf, onlyIf, or, paramRefs, spread, t } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
 import { strconv } from "../../ts/stdlib";
 import { builtin, query } from "../../ts/providers";
@@ -7,7 +7,7 @@ import { builtin, query } from "../../ts/providers";
 const p = paramRefs();
 const ctx = context();
 const portStr = hidden("portStr");
-const collect = local("collect");
+const collect = query.CollectServiceEndpoints.result("collect");
 const endpoint = local("endpoint");
 const eps = local("eps");
 const eps_port_filtered = local("eps_port_filtered");
@@ -30,15 +30,13 @@ console.log(defineWorkflowStep({
 		"protocal": t.enum("http", "https").describe("The protocal of endpoint url").default("http"),
 	}),
 	run: {
-		collect: all(query.CollectServiceEndpoints, {
-			$params: {
-				app: {
-					name: p.name,
-					namespace: p.namespace,
-					filter: {
-						[If(p.components.isSet())]: {
-							components: p.components,
-						},
+		collect: query.CollectServiceEndpoints.callWith({
+			app: {
+				name: p.name,
+				namespace: p.namespace,
+				filter: {
+					[If(p.components.isSet())]: {
+						components: p.components,
 					},
 				},
 			},
@@ -46,10 +44,10 @@ console.log(defineWorkflowStep({
 		outputs: {
 			eps_port_name_filtered: oneOf(listType(anyType)).default([]),
 			[If(p.portName.isUnset())]: {
-				eps_port_name_filtered: collect.$returns.list,
+				eps_port_name_filtered: collect.returns().list,
 			},
 			[If(p.portName.isSet())]: {
-				eps_port_name_filtered: listFor(collect.$returns.list, (ep) => onlyIf(eq(p.portName, ep.endpoint.portName), ep)),
+				eps_port_name_filtered: listFor(collect.returns().list, (ep) => onlyIf(eq(p.portName, ep.endpoint.portName), ep)),
 			},
 			eps_port_filtered: oneOf(listType(anyType)).default([]),
 			[If(p.port.isUnset())]: {

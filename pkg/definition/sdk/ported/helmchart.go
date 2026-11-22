@@ -27,7 +27,7 @@ import (
 func Helmchart() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
-	rendered := sdk.Hidden("rendered")
+	rendered := workload.HelmRender.Hidden("rendered")
 	criteria := sdk.Local("criteria")
 	failed := sdk.Local("failed")
 	opts := sdk.Local("opts")
@@ -70,20 +70,18 @@ func Helmchart() ([]byte, error) {
 					{"cluster", ctx.Get("cluster")},
 				}},
 			}},
-			{rendered, sdk.All(workload.HelmRender, sdk.Obj{
-				{"$params", sdk.Obj{
-					{"chart", sdk.P("chart")},
-					{"release", rel},
-					{sdk.If(sdk.P("values").IsSet()), sdk.Obj{
-						{"values", sdk.P("values")},
-					}},
-					{sdk.If(sdk.P("valuesFrom").IsSet()), sdk.Obj{
-						{"valuesFrom", sdk.P("valuesFrom")},
-					}},
-					{"options", opts},
-					// The ownership context the provider labels the resources with.
-					{"context", velaContext},
+			{rendered, workload.HelmRender.CallWith(sdk.Obj{
+				{"chart", sdk.P("chart")},
+				{"release", rel},
+				{sdk.If(sdk.P("values").IsSet()), sdk.Obj{
+					{"values", sdk.P("values")},
 				}},
+				{sdk.If(sdk.P("valuesFrom").IsSet()), sdk.Obj{
+					{"valuesFrom", sdk.P("valuesFrom")},
+				}},
+				{"options", opts},
+				// The ownership context the provider labels the resources with.
+				{"context", velaContext},
 			})},
 		},
 		Description: "Deploy Helm charts natively in KubeVela without FluxCD",
@@ -191,13 +189,13 @@ func Helmchart() ([]byte, error) {
 					{sdk.If(sdk.P("chart").Get("version").IsSet()), sdk.Obj{
 						{"chartVersion", sdk.P("chart").Get("version")},
 					}},
-					{"resourceCount", sdk.Fmt("%v", sdk.Len(rendered.Get("$returns", "resources")))},
+					{"resourceCount", sdk.Fmt("%v", sdk.Len(rendered.Returns().Resources()))},
 				}},
 			})},
 		},
 		// Every rendered resource is an output, keyed by its position.
 		Outputs: sdk.Obj{
-			sdk.Spread(sdk.OnlyIf(rendered.Get("$returns", "resources").IsSet(), sdk.ObjForKV(rendered.Get("$returns", "resources"), func(i, res sdk.Dyn) any {
+			sdk.Spread(sdk.OnlyIf(rendered.Returns().Resources().IsSet(), sdk.ObjForKV(rendered.Returns().Resources(), func(i, res sdk.Dyn) any {
 				return sdk.Obj{
 					{sdk.Key(sdk.Fmt("helm-resource-%v", i)), sdk.Obj{
 						{"resource", res},

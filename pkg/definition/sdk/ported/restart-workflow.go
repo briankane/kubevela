@@ -28,7 +28,7 @@ func RestartWorkflow() ([]byte, error) {
 	job := sdk.Definition("job")
 	paramCount := sdk.Hidden("paramCount")
 	script := sdk.Hidden("script")
-	job_ := sdk.Local("job")
+	job_ := sdk.KubeApply.Result("job")
 	params := sdk.Local("params")
 	return sdk.WorkflowStepDefinition{
 		Name:    "restart-workflow",
@@ -37,7 +37,7 @@ func RestartWorkflow() ([]byte, error) {
 			// #Succeeded waits until the Job applied as job has a succeeded pod.
 			{succeeded, sdk.Obj{
 				{job, sdk.AnyType},
-				sdk.Spread(sdk.All(sdk.BuiltinConditionalWait, sdk.Obj{
+				sdk.Spread(sdk.BuiltinConditionalWait.With(sdk.Obj{
 					{sdk.If(job.Get("$returns", "value", "status").IsSet()), sdk.Obj{
 						{sdk.If(job.Get("$returns", "value", "status", "succeeded").IsSet()), sdk.Obj{
 							{"$params", sdk.Obj{

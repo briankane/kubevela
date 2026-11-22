@@ -5,12 +5,12 @@ import io.kubevela.definitions.*
 import io.kubevela.definitions.providers.*
 
 private val data = local("data")
-private val dbHost = local("dbHost")
-private val dbName = local("dbName")
-private val dbPort = local("dbPort")
-private val output = local("output")
-private val password = local("password")
-private val username = local("username")
+private val dbHost = UtilConvertString.result("dbHost")
+private val dbName = UtilConvertString.result("dbName")
+private val dbPort = UtilConvertString.result("dbPort")
+private val output = KubeRead.result("output")
+private val password = UtilConvertString.result("password")
+private val username = UtilConvertString.result("username")
 
 /** generateJdbcConnection publishes generate-jdbc-connection. */
 fun generateJdbcConnection(): String = defineWorkflowStep(
@@ -33,7 +33,7 @@ fun generateJdbcConnection(): String = defineWorkflowStep(
 				),
 			))),
 		)),
-		Let("data") to output["\$returns", "value", "data"],
+		Let("data") to output.returns().value["data"],
 		"dbHost" to call(UtilConvertString, UtilConvertStringParams(
 			bt = As<Any?>(base64.decode(null, at(data, "DB_HOST"))),
 		)),
@@ -52,15 +52,15 @@ fun generateJdbcConnection(): String = defineWorkflowStep(
 		"env" to arr(
 			obj(
 				"name" to "url",
-				"value" to add(add(add(add(add(add("jdbc://", dbHost["\$returns", "str"]), ":"), dbPort["\$returns", "str"]), "/"), dbName["\$returns", "str"]), "?characterEncoding=utf8&useSSL=false"),
+				"value" to add(add(add(add(add(add("jdbc://", dbHost.returns().str), ":"), dbPort.returns().str), "/"), dbName.returns().str), "?characterEncoding=utf8&useSSL=false"),
 			),
 			obj(
 				"name" to "username",
-				"value" to username["\$returns", "str"],
+				"value" to username.returns().str,
 			),
 			obj(
 				"name" to "password",
-				"value" to password["\$returns", "str"],
+				"value" to password.returns().str,
 			),
 		),
 	),

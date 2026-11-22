@@ -17,10 +17,10 @@ const ref = def("ref");
 const request = def("request");
 const url = def("url");
 const data = local("data");
-const read = local("read");
+const read = kube.Read.result("read");
 const req = local("req");
 const secret_ = local("secret");
-const stringValue = local("stringValue");
+const stringValue = util.ConvertString.result("stringValue");
 
 console.log(defineWorkflowStep({
 	name: "webhook",
@@ -49,9 +49,9 @@ console.log(defineWorkflowStep({
 				}),
 			}),
 			stringValue: call(util.ConvertString, {
-				bt: base64.decode(null, at(read.$returns.value.data, ref.key)),
+				bt: base64.decode(null, at(read.returns().value.get("data"), ref.key)),
 			}),
-			str: stringValue.$returns.str,
+			str: stringValue.returns().str,
 		},
 		// #PostJSONTo posts #request, a body of JSON, to a URL given as is or read
 		// from a Secret; opts adds to the request. The body is passed in a struct so
@@ -113,7 +113,7 @@ console.log(defineWorkflowStep({
 						},
 					}),
 				}),
-				value: json.marshal(read.$returns.value),
+				value: json.marshal(read.returns().value),
 			},
 			[If(p.data.isSet())]: {
 				value: json.marshal(p.data),

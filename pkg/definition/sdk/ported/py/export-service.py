@@ -1,14 +1,14 @@
 """export-service, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import fmt, integer, string
-from vela_definitions.define import (If, all_of, call, context, decl, key, list_type, local, obj_for, param_refs,
-                                     spread, string_type)
+from vela_definitions.define import (If, call, context, decl, key, list_type, local, obj_for, param_refs, spread,
+                                     string_type)
 from vela_definitions.roles import define_workflow_step
 from vela_definitions.kinds import endpoints, service
 from vela_definitions.providers import KubeApply, KubeApplyParams, OpGetPlacementsFromTopologyPolicies
 
 p = param_refs()
 ctx = context()
-getPlacements = local("getPlacements")
+getPlacements = OpGetPlacementsFromTopologyPolicies.result("getPlacements")
 meta = local("meta")
 objects = local("objects")
 
@@ -69,7 +69,7 @@ print(define_workflow_step(
 				],
 			}),
 		],
-		"getPlacements": all_of(OpGetPlacementsFromTopologyPolicies, {
+		"getPlacements": OpGetPlacementsFromTopologyPolicies.with_({
 			"policies": list_type(string_type).default([]),
 			If(p.topology.is_set()): {
 				"policies": [
