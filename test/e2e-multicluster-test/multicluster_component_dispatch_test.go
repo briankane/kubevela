@@ -92,15 +92,41 @@ var _ = Describe("Component dispatch across clusters", Label("component-dispatch
 		return k8sClient.Get(ctx, types.NamespacedName{Namespace: namespace, Name: name}, obj)
 	}
 
-	// applied is the Component's revision once vela-agent has applied it and found it healthy.
-	applied := func(ctx context.Context, name string) func(g Gomega) int64 {
+	// componentFor is the name of the Component delivering component of app to cluster, found
+	// by its labels; "" while there is none.
+	componentFor := func(g Gomega, ctx context.Context, app, component, cluster string) string {
+		list := &v1alpha1.ComponentList{}
+		g.Expect(k8sClient.List(ctx, list, client.InNamespace(namespace), client.MatchingLabels{
+			oam.LabelAppName: app, oam.LabelAppComponent: component, oam.LabelComponentCluster: cluster})).To(Succeed())
+		var names []string
+		for _, c := range list.Items {
+			if _, cp := c.Labels[oam.LabelControlPlaneFor]; !cp {
+				names = append(names, c.Name)
+			}
+		}
+		g.Expect(len(names)).To(BeNumerically("<=", 1), "%v", names)
+		if len(names) == 0 {
+			return ""
+		}
+		return names[0]
+	}
+
+	// appliedNamed is the Component's revision once vela-agent has applied it and found it healthy.
+	appliedNamed := func(g Gomega, ctx context.Context, name string) int64 {
+		c := &v1alpha1.Component{}
+		g.Expect(get(ctx, name, c)).To(Succeed())
+		g.Expect(c.Status.ObservedRevision).To(Equal(c.Spec.Revision))
+		g.Expect(c.Status.Health).NotTo(BeNil())
+		g.Expect(c.Status.Health.Healthy).To(BeTrue())
+		return c.Spec.Revision
+	}
+
+	// applied is appliedNamed for the Component delivering component of app to cluster.
+	applied := func(ctx context.Context, app, component, cluster string) func(g Gomega) int64 {
 		return func(g Gomega) int64 {
-			c := &v1alpha1.Component{}
-			g.Expect(get(ctx, name, c)).To(Succeed())
-			g.Expect(c.Status.ObservedRevision).To(Equal(c.Spec.Revision))
-			g.Expect(c.Status.Health).NotTo(BeNil())
-			g.Expect(c.Status.Health.Healthy).To(BeTrue())
-			return c.Spec.Revision
+			name := componentFor(g, ctx, app, component, cluster)
+			g.Expect(name).NotTo(BeEmpty())
+			return appliedNamed(g, ctx, name)
 		}
 	}
 
@@ -112,7 +138,7 @@ var _ = Describe("Component dispatch across clusters", Label("component-dispatch
 			g.Expect(k8sClient.List(hubCtx, list, client.InNamespace(namespace), client.MatchingLabels{
 				oam.LabelAppName: app, oam.LabelAppComponent: component, oam.LabelControlPlaneFor: WorkerClusterName})).To(Succeed())
 			g.Expect(list.Items).To(HaveLen(1))
-			return applied(hubCtx, list.Items[0].Name)(g)
+			return appliedNamed(g, hubCtx, list.Items[0].Name)
 		}
 	}
 
@@ -142,8 +168,7 @@ spec:
 `, true)
 		Eventually(running(app)).WithTimeout(3 * time.Minute).WithPolling(3 * time.Second).Should(Succeed())
 		for cluster, ctx := range map[string]context.Context{"local": hubCtx, WorkerClusterName: workerCtx} {
-			name := "dispatch-web-web-" + cluster
-			Eventually(applied(ctx, name)).WithTimeout(time.Minute).WithPolling(2*time.Second).Should(BeNumerically(">=", 2),
+			Eventually(applied(ctx, "dispatch-web", "web", cluster)).WithTimeout(time.Minute).WithPolling(2*time.Second).Should(BeNumerically(">=", 2),
 				"the expose Service arrives once the workload is healthy, in a later revision on %s", cluster)
 			Eventually(func(g Gomega) {
 				d := &appsv1.Deployment{}
@@ -162,13 +187,10 @@ spec:
 		By("deleting the Application collects every Component and what it applied")
 		Expect(k8sClient.Delete(hubCtx, live)).To(Succeed())
 		for cluster, ctx := range map[string]context.Context{"local": hubCtx, WorkerClusterName: workerCtx} {
-			for name, obj := range map[string]client.Object{
-				"dispatch-web-web-" + cluster: &v1alpha1.Component{},
-				"web":                         &appsv1.Deployment{},
-			} {
-				Eventually(func() bool { return kerrors.IsNotFound(get(ctx, name, obj)) }).
-					WithTimeout(2*time.Minute).WithPolling(2*time.Second).Should(BeTrue(), "%T %s on %s", obj, name, cluster)
-			}
+			Eventually(func(g Gomega) string { return componentFor(g, ctx, "dispatch-web", "web", cluster) }).
+				WithTimeout(2*time.Minute).WithPolling(2*time.Second).Should(BeEmpty(), "the Component on %s", cluster)
+			Eventually(func() bool { return kerrors.IsNotFound(get(ctx, "web", &appsv1.Deployment{})) }).
+				WithTimeout(2*time.Minute).WithPolling(2*time.Second).Should(BeTrue(), "the Deployment on %s", cluster)
 		}
 	})
 
@@ -245,7 +267,7 @@ spec:
     - {name: worker, type: topology, properties: {clusters: ["WORKER"], namespace: NAMESPACE}}
 `, true)
 		Eventually(running(app)).WithTimeout(3 * time.Minute).WithPolling(3 * time.Second).Should(Succeed())
-		Eventually(applied(workerCtx, "dispatch-cp-api-"+WorkerClusterName)).WithTimeout(time.Minute).Should(BeNumerically(">=", 1))
+		Eventually(applied(workerCtx, "dispatch-cp", "api", WorkerClusterName)).WithTimeout(time.Minute).Should(BeNumerically(">=", 1))
 		Eventually(controlPlaneApplied("dispatch-cp", "api")).WithTimeout(time.Minute).Should(BeNumerically(">=", 1))
 		Expect(get(workerCtx, "api", &appsv1.Deployment{})).To(Succeed())
 		Expect(ownerKind(hubCtx, "api-record", &corev1.ConfigMap{})()).To(Equal(v1alpha1.ComponentKind))
@@ -292,7 +314,6 @@ spec:
 			g.Expect(k8sClient.Get(hubCtx, client.ObjectKeyFromObject(app), live)).To(Succeed())
 			g.Expect(live.Status.GetCondition("Handover").Status).To(Equal(corev1.ConditionTrue), live.Status.GetCondition("Handover").Message)
 		}
-		compName := "dispatch-handover-cart-" + WorkerClusterName
 
 		By("dispatching it hands the Deployment and Service to its Component in place")
 		setDispatch(true)
@@ -301,7 +322,9 @@ spec:
 		}
 		Eventually(func(g Gomega) {
 			c := &v1alpha1.Component{}
-			g.Expect(get(workerCtx, compName, c)).To(Succeed())
+			name := componentFor(g, workerCtx, "dispatch-handover", "cart", WorkerClusterName)
+			g.Expect(name).NotTo(BeEmpty())
+			g.Expect(get(workerCtx, name, c)).To(Succeed())
 			g.Expect(c.Spec.Apply.AdoptFrom).To(BeEmpty())
 			handover(g)
 		}).WithTimeout(2 * time.Minute).WithPolling(2 * time.Second).Should(Succeed())
@@ -313,7 +336,7 @@ spec:
 			Eventually(ownerKind(workerCtx, "cart", obj)).WithTimeout(2*time.Minute).WithPolling(2*time.Second).Should(Equal(v1beta1.ApplicationKind), "%T", obj)
 		}
 		Eventually(func(g Gomega) {
-			g.Expect(kerrors.IsNotFound(get(workerCtx, compName, &v1alpha1.Component{}))).To(BeTrue())
+			g.Expect(componentFor(g, workerCtx, "dispatch-handover", "cart", WorkerClusterName)).To(BeEmpty())
 			handover(g)
 		}).WithTimeout(2 * time.Minute).WithPolling(2 * time.Second).Should(Succeed())
 		Expect(uids()).To(Equal(before))
