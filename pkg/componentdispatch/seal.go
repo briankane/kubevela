@@ -87,7 +87,7 @@ func (k *KeyRing) Open(keyID, sealed string) ([]byte, error) {
 	}
 	raw, err := base64.StdEncoding.DecodeString(sealed)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrCannotOpen, err)
+		return nil, fmt.Errorf("%w: %w", ErrCannotOpen, err)
 	}
 	opened, ok := box.OpenAnonymous(nil, raw, pub, priv)
 	if !ok {

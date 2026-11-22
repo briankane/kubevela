@@ -68,12 +68,12 @@ func TestPushedKeysAreWhatTheAgentTrusts(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, ring.Trusted(), keys)
 
-	_, err = componentdispatch.RotateSigningKey(ctx, testClient, ns)
+	rotated, err := componentdispatch.RotateSigningKey(ctx, testClient, ns)
 	require.NoError(t, err)
 	require.NoError(t, pusher.Push(ctx))
 	keys, err = source.TrustedKeys(ctx)
 	require.NoError(t, err)
-	require.Len(t, keys, 2, "both keys are trusted through a rotation")
+	require.Equal(t, rotated.Trusted()[rotated.Active], keys[rotated.Active], "the new key is trusted once pushed")
 }
 
 func TestAKeyTheHubDidNotIssueIsRemoved(t *testing.T) {
@@ -96,4 +96,72 @@ func TestAKeyTheHubDidNotIssueIsRemoved(t *testing.T) {
 	require.Contains(t, event, "Warning")
 	require.Contains(t, event, "hub-intruder")
 	require.Contains(t, event, "local")
+}
+
+// An operator asks for a rotation by annotating the signing keys Secret: the next push adds a
+// key, makes it the active one and trusts both everywhere.
+func TestRotatesTheSigningKeyWhenAsked(t *testing.T) {
+	ctx, ns := context.Background(), trustNamespace(t)
+	pusher := newPusher(ns, record.NewFakeRecorder(10))
+	require.NoError(t, pusher.Push(ctx))
+	before, err := componentdispatch.EnsureSigningKeys(ctx, testClient, ns)
+	require.NoError(t, err)
+
+	signing := &corev1.Secret{}
+	require.NoError(t, testClient.Get(ctx, client.ObjectKey{Namespace: ns, Name: componentdispatch.SigningKeysSecret}, signing))
+	metav1.SetMetaDataAnnotation(&signing.ObjectMeta, componentdispatch.AnnotationRotateSigningKey, "2026-11-22")
+	require.NoError(t, testClient.Update(ctx, signing))
+	require.NoError(t, pusher.Push(ctx))
+
+	after, err := componentdispatch.EnsureSigningKeys(ctx, testClient, ns)
+	require.NoError(t, err)
+	require.NotEqual(t, before.Active, after.Active, "a new key signs")
+	require.Contains(t, after.Keys, before.Active, "the old key stays trusted while Components carry it")
+	require.NoError(t, testClient.Get(ctx, client.ObjectKey{Namespace: ns, Name: componentdispatch.SigningKeysSecret}, signing))
+	require.NotContains(t, signing.Annotations, componentdispatch.AnnotationRotateSigningKey, "one request, one rotation")
+	keys, err := SecretKeySource{Reader: testClient, Namespace: ns}.TrustedKeys(ctx)
+	require.NoError(t, err)
+	require.Len(t, keys, 2)
+}
+
+// A key that is no longer active is retired, and leaves every cluster's trust, once no
+// Component is signed with it or carries values sealed to it.
+func TestRetiresAKeyNoComponentCarries(t *testing.T) {
+	h := newHub(t)
+	ctx, ns := context.Background(), h.ns
+	pusher := newPusher(ns, record.NewFakeRecorder(10))
+	require.NoError(t, pusher.Push(ctx))
+	old, err := componentdispatch.EnsureSigningKeys(ctx, testClient, ns)
+	require.NoError(t, err)
+	ring, err := componentdispatch.RotateSigningKey(ctx, testClient, ns)
+	require.NoError(t, err)
+
+	c, _ := h.component("backend", 1, ready(h, "yes"), nil)
+	c.Spec.Signature.KeyID = old.Active
+	require.NoError(t, testClient.Create(ctx, c))
+	require.NoError(t, pusher.Push(ctx))
+	current, err := componentdispatch.EnsureSigningKeys(ctx, testClient, ns)
+	require.NoError(t, err)
+	require.Contains(t, current.Keys, old.Active, "a Component is still signed with it")
+
+	c = h.get("backend")
+	c.Spec.Signature.KeyID = ring.Active
+	require.NoError(t, testClient.Update(ctx, c))
+	c.Status.SealedWith = old.Active
+	require.NoError(t, testClient.Status().Update(ctx, c))
+	require.NoError(t, pusher.Push(ctx))
+	current, err = componentdispatch.EnsureSigningKeys(ctx, testClient, ns)
+	require.NoError(t, err)
+	require.Contains(t, current.Keys, old.Active, "values are still sealed to it")
+
+	c = h.get("backend")
+	c.Status.SealedWith = ring.Active
+	require.NoError(t, testClient.Status().Update(ctx, c))
+	require.NoError(t, pusher.Push(ctx))
+	current, err = componentdispatch.EnsureSigningKeys(ctx, testClient, ns)
+	require.NoError(t, err)
+	require.NotContains(t, current.Keys, old.Active, "retired")
+	keys, err := SecretKeySource{Reader: testClient, Namespace: ns}.TrustedKeys(ctx)
+	require.NoError(t, err)
+	require.NotContains(t, keys, old.Active, "and no longer trusted")
 }

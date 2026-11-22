@@ -696,6 +696,11 @@ func (h *AppHandler) dispatchedPlacements(ctx context.Context, component string)
 	if err != nil {
 		return nil, err
 	}
+	return placementsOf(comps), nil
+}
+
+// placementsOf is where comps deliver their component, leaving out hub control-plane Components.
+func placementsOf(comps []*v1alpha1.Component) []componentPlacement {
 	var out []componentPlacement
 	for _, c := range comps {
 		if _, cp := c.Labels[oam.LabelControlPlaneFor]; cp || c.Spec.Delete {
@@ -703,7 +708,43 @@ func (h *AppHandler) dispatchedPlacements(ctx context.Context, component string)
 		}
 		out = append(out, componentPlacement{cluster: c.Labels[oam.LabelComponentCluster], namespace: c.Namespace, replicaKey: c.Labels[oam.LabelReplicaKey]})
 	}
-	return out, nil
+	return out
+}
+
+// resignComponents dispatches a component again, at each of its placements, when any of its
+// Components is signed with a key other than the active one: after a rotation the old key is
+// retired only once no Component carries it. The spec is unchanged, so the revision is too.
+func (h *AppHandler) resignComponents(ctx monitorContext.Context, appParser *appfile.Parser, af *appfile.Appfile) error {
+	if !h.dispatchesComponents() {
+		return nil
+	}
+	ring, err := h.keyRing(ctx.GetContext())
+	if err != nil {
+		return errors.WithMessage(err, "loading the component signing key")
+	}
+	apply := h.applyComponentFunc(appParser, af)
+	var errs []error
+	for _, comp := range h.app.Spec.Components {
+		_, dispatched := splitTracked(h.resourceKeeper.TrackedComponentResources(comp.Name))
+		comps, err := h.liveComponents(ctx.GetContext(), dispatched)
+		if err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		stale := false
+		for _, c := range comps {
+			stale = stale || (!c.Spec.Delete && c.Spec.Signature.KeyID != ring.Active)
+		}
+		if !stale {
+			continue
+		}
+		for _, p := range placementsOf(comps) {
+			if err := p.apply(ctx.GetContext(), apply, comp); err != nil {
+				errs = append(errs, errors.WithMessagef(err, "signing the Components of component %s with key %s", comp.Name, ring.Active))
+			}
+		}
+	}
+	return velaerrors.AggregateErrors(errs)
 }
 
 // workloadHealthyAt reports whether component's workload is healthy at the placement, by every

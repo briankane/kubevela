@@ -871,6 +871,10 @@ func (r *Reconciler) handoverAndStateKeep(logCtx monitorContext.Context, handler
 		logCtx.Error(err, "Failed to complete a change of dispatch mode")
 		r.Recorder.Event(app, event.Warning(velatypes.ReasonFailedGC, err))
 	}
+	if err := handler.resignComponents(logCtx, appParser, af); err != nil {
+		logCtx.Error(err, "Failed to sign Components with the active key")
+		r.Recorder.Event(app, event.Warning(velatypes.ReasonFailedApply, err))
+	}
 	r.stateKeep(logCtx, handler, app)
 
 	var previous *condition.Condition
