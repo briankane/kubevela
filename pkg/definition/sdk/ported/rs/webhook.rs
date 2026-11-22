@@ -31,7 +31,7 @@ pub fn webhook() -> String {
 			},
 			// #Duration is a Go duration string, which the http provider bounds when the step runs.
 			duration => string_type().matches("^(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+$"),
-			requestTimeout => all!(parameter_schema(), obj! {
+			requestTimeout => parameter_schema().with(obj! {
 				"type" => duration.clone(),
 				"description" => "The timeout of this request (Go duration string, e.g. \"30s\", \"2m\", \"500ms\"). Defaults to 3s when omitted; must be greater than 0 and at most the controller's maximum, 60s by default. Invalid values fail when the step runs.",
 			}),
@@ -62,11 +62,11 @@ pub fn webhook() -> String {
 					"body" => any_type(),
 				}),
 				opts => object_type(),
-				Let("req") => all!(obj! {
+				Let("req") => request.clone().with(obj! {
 					"header" => obj! {
 						"Content-Type" => "application/json",
 					},
-				}, request.clone(), opts.clone()),
+				}).with(opts.clone()),
 				If(url.get("value").is_set()) => obj! {
 					"post" => call(HTTP_HTTP_DO, HttpHTTPDoParams {
 						method: "POST".into(),
@@ -76,7 +76,7 @@ pub fn webhook() -> String {
 					}),
 				},
 				If(and(url.get("secretRef").is_set(), url.get("value").is_unset())) => obj! {
-					"secret" => all!(secretString.clone(), obj! {
+					"secret" => secretString.clone().with(obj! {
 						ref_ => url.get("secretRef"),
 					}),
 					"post" => call(HTTP_HTTP_DO, HttpHTTPDoParams {
@@ -123,7 +123,7 @@ pub fn webhook() -> String {
 					"value" => json::marshal(p("data")),
 				},
 			},
-			"webhook" => all!(postJSONTo.clone(), obj! {
+			"webhook" => postJSONTo.clone().with(obj! {
 				url => p("url"),
 				request => obj! {
 					"body" => data.get("value"),

@@ -24,7 +24,7 @@ pub fn storage() -> String {
 		helpers: Some(obj! {
 			// A trait patching the pod template of the common pod-owning workloads, which
 			// restarts their pods.
-			Let("PodTrait") => all!(trait_schema(), obj! {
+			Let("PodTrait") => trait_schema().with(obj! {
 				"podDisruptive" => true,
 				"appliesTo" => list_type(string_type()).default(arr![
 					"deployments.apps",
@@ -122,25 +122,25 @@ pub fn storage() -> String {
 			},
 			Let("mounts") => list::concat(arr![
 				arr![
-					list_for(pvcs.clone(), |v_| only_if(eq(v_.get("volumeMode"), "Filesystem"), all!(mountOf.clone(), obj! {
+					list_for(pvcs.clone(), |v_| only_if(eq(v_.get("volumeMode"), "Filesystem"), mountOf.clone().with(obj! {
 							prefix => "pvc-",
 							v => v_.clone(),
 						}))),
 				],
 				arr![
-					list_for(configMaps.clone(), |v_| only_if(v_.get("mountPath").is_set(), all!(mountOf.clone(), obj! {
+					list_for(configMaps.clone(), |v_| only_if(v_.get("mountPath").is_set(), mountOf.clone().with(obj! {
 							prefix => "configmap-",
 							v => v_.clone(),
 						}))),
 				],
 				arr![
-					list_for(secrets.clone(), |v_| only_if(v_.get("mountPath").is_set(), all!(mountOf.clone(), obj! {
+					list_for(secrets.clone(), |v_| only_if(v_.get("mountPath").is_set(), mountOf.clone().with(obj! {
 							prefix => "secret-",
 							v => v_.clone(),
 						}))),
 				],
 				arr![
-					list_for(emptyDirs.clone(), |v_| all!(mountOf.clone(), obj! {
+					list_for(emptyDirs.clone(), |v_| mountOf.clone().with(obj! {
 							prefix => "emptydir-",
 							v => v_.clone(),
 						})),

@@ -29,7 +29,7 @@ func Export2config() ([]byte, error) {
 		Name:    "export2config",
 		Imports: []string{"vela/kube"},
 		Helpers: sdk.Obj{
-			{exportCluster, sdk.All(sdk.ParameterSchema, sdk.Obj{
+			{exportCluster, sdk.ParameterSchema.With(sdk.Obj{
 				{"type", sdk.StringType},
 				{"default", ""},
 			})},
@@ -40,7 +40,7 @@ func Export2config() ([]byte, error) {
 			{"configName", sdk.String().Describe("Specify the name of the config map")},
 			{"namespace", sdk.String().Describe("Specify the namespace of the config map").Optional()},
 			{"data", sdk.ParamOf(sdk.Obj{}).Describe("Specify the data of config map")},
-			{"cluster", sdk.All(exportCluster, sdk.Obj{
+			{"cluster", exportCluster.With(sdk.Obj{
 				{"description", "Specify the cluster of the config map"},
 			})},
 		}),

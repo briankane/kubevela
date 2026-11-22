@@ -22,7 +22,7 @@ fun addon(): String = defineComponent(
 	helpers = obj(
 		// #OwnedAppStatus reports the owned Application's health: Ready:<healthy>/<total>
 		// of its components, the shape webservice reports, naming the first failing one.
-		ownedAppStatus to all(statusSchema, obj(
+		ownedAppStatus to statusSchema.with(obj(
 			Let("st") to ctx["output", "status"],
 			Let("phase") to orElse(st["status"], ""),
 			Let("services") to orElse(st["services"], arr()),
@@ -41,7 +41,7 @@ fun addon(): String = defineComponent(
 		// Registry is a component rendering an owned Application. What it renders can
 		// change while the properties stay the same (a new tag, or a tag re-pushed), so
 		// every workflow run applies it again.
-		Let("Registry") to all(componentSchema, obj(
+		Let("Registry") to componentSchema.with(obj(
 			"annotations" to obj(
 				"definition.oam.dev/redispatch-on-workflow-run" to "true",
 			),

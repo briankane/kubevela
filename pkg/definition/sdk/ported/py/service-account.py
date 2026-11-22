@@ -1,6 +1,6 @@
 """service-account, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, fmt, string
-from vela_definitions.define import (Doc, If, Let, add, all_of, context, decl, def_, enum_type, eq, gt, len_, list_for,
+from vela_definitions.define import (Doc, If, Let, add, context, decl, def_, enum_type, eq, gt, len_, list_for,
                                      list_type, local, one_of, only_if, optional, param_of, param_refs, patch_strategy,
                                      string_type, usage)
 from vela_definitions.roles import define_trait
@@ -132,7 +132,7 @@ print(define_trait(
 		},
 		"cluster-role": {
 			"when": gt(len_(cluster), 0),
-			"resource": all_of(role, {
+			"resource": role.with_({
 				kind: "ClusterRole",
 				name: clusterName,
 				privileges_: cluster,
@@ -140,7 +140,7 @@ print(define_trait(
 		},
 		"cluster-role-binding": {
 			"when": gt(len_(cluster), 0),
-			"resource": all_of(binding, {
+			"resource": binding.with_({
 				kind: "ClusterRole",
 				name: clusterName,
 				account: account_,
@@ -148,7 +148,7 @@ print(define_trait(
 		},
 		"role": {
 			"when": gt(len_(namespaced), 0),
-			"resource": all_of(role, {
+			"resource": role.with_({
 				kind: "Role",
 				name: account_,
 				privileges_: namespaced,
@@ -156,7 +156,7 @@ print(define_trait(
 		},
 		"role-binding": {
 			"when": gt(len_(namespaced), 0),
-			"resource": all_of(binding, {
+			"resource": binding.with_({
 				kind: "Role",
 				name: account_,
 				account: account_,

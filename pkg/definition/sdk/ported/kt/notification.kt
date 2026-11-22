@@ -72,11 +72,11 @@ fun notification(): String = defineWorkflowStep(
 				"body" to anyType,
 			)),
 			opts to objectType,
-			Let("req") to all(obj(
+			Let("req") to request.with(obj(
 				"header" to obj(
 					"Content-Type" to "application/json",
 				),
-			), request, opts),
+			), opts),
 			If(url["value"].isSet()) to obj(
 				"post" to call(HttpHTTPDo, HttpHTTPDoParams(
 					method = v<String>("POST"),
@@ -85,7 +85,7 @@ fun notification(): String = defineWorkflowStep(
 				)),
 			),
 			If(and(url["secretRef"].isSet(), url["value"].isUnset())) to obj(
-				"secret" to all(secretString, obj(
+				"secret" to secretString.with(obj(
 					ref to url["secretRef"],
 				)),
 				"post" to call(HttpHTTPDo, HttpHTTPDoParams(
@@ -256,7 +256,7 @@ fun notification(): String = defineWorkflowStep(
 		),
 		"ding" to obj(
 			If(p("dingding").isSet()) to obj(
-				spread(all(postJSONTo, obj(
+				spread(postJSONTo.with(obj(
 					url to p("dingding")["url"],
 					request to obj(
 						"body" to json.marshal(p("dingding")["message"]),
@@ -267,7 +267,7 @@ fun notification(): String = defineWorkflowStep(
 		),
 		"lark" to obj(
 			If(p("lark").isSet()) to obj(
-				spread(all(postJSONTo, obj(
+				spread(postJSONTo.with(obj(
 					url to p("lark")["url"],
 					request to obj(
 						"body" to json.marshal(p("lark")["message"]),
@@ -278,7 +278,7 @@ fun notification(): String = defineWorkflowStep(
 		),
 		"slack" to obj(
 			If(p("slack").isSet()) to obj(
-				spread(all(postJSONTo, obj(
+				spread(postJSONTo.with(obj(
 					url to p("slack")["url"],
 					request to obj(
 						"body" to json.marshal(p("slack")["message"]),
@@ -305,7 +305,7 @@ fun notification(): String = defineWorkflowStep(
 				),
 				If(pw["value"].isSet()) to obj(
 					"send" to all(EmailSendEmail, obj(
-						"\$params" to all(mail, obj(
+						"\$params" to mail.with(obj(
 							"from" to obj(
 								"password" to pw["value"],
 							),
@@ -313,11 +313,11 @@ fun notification(): String = defineWorkflowStep(
 					)),
 				),
 				If(and(pw["secretRef"].isSet(), pw["value"].isUnset())) to obj(
-					"secret" to all(secretString, obj(
+					"secret" to secretString.with(obj(
 						ref to pw["secretRef"],
 					)),
 					"send" to all(EmailSendEmail, obj(
-						"\$params" to all(mail, obj(
+						"\$params" to mail.with(obj(
 							"from" to obj(
 								"password" to secret_["str"],
 							),

@@ -12,7 +12,7 @@ pub fn share_cloud_resource() -> String {
 		imports: vec!["vela/op"],
 		helpers: Some(obj! {
 			// The env-binding policy and env a cloud resource is delivered through.
-			envBindingParams => all!(params_schema(), obj! {
+			envBindingParams => params_schema().with(obj! {
 				"policy" => obj! {
 					"type" => string_type(),
 					"default" => "",
@@ -29,7 +29,7 @@ pub fn share_cloud_resource() -> String {
 				"namespace" => ctx().get("namespace"),
 				"name" => ctx().get("name"),
 			}),
-			Let("CloudResourceStep") => all!(workflow_step_schema(), obj! {
+			Let("CloudResourceStep") => workflow_step_schema().with(obj! {
 				"category" => "Application Delivery",
 				"scope" => "Application",
 				"params" => envBindingParams.clone(),
@@ -44,7 +44,7 @@ pub fn share_cloud_resource() -> String {
 		})).describe("Declare the location to bind"),
 		}).into(),
 		run: obj! {
-			"app" => all!(OP_SHARE_CLOUD_RESOURCE, thisApp.clone(), obj! {
+			"app" => OP_SHARE_CLOUD_RESOURCE.with(thisApp.clone()).with(obj! {
 				"env" => p("env"),
 				"policy" => p("policy"),
 				"placements" => p("placements"),

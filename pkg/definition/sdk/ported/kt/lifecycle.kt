@@ -13,7 +13,7 @@ fun lifecycle(): String = defineTrait(
 	helpers = obj(
 		// A trait patching the pod template of the common pod-owning workloads, which
 		// restarts their pods.
-		Let("PodTrait") to all(traitSchema, obj(
+		Let("PodTrait") to traitSchema.with(obj(
 			"podDisruptive" to true,
 			"appliesTo" to listType(stringType).default(arr(
 				"deployments.apps",

@@ -57,11 +57,11 @@ func PureIngress() ([]byte, error) {
 					}},
 				}},
 			}},
-			{domain, sdk.All(sdk.ParameterSchema, sdk.Obj{
+			{domain, sdk.ParameterSchema.With(sdk.Obj{
 				{"type", sdk.StringType},
 				{"description", "Specify the domain you want to expose"},
 			})},
-			{http, sdk.All(sdk.ParameterSchema, sdk.Obj{
+			{http, sdk.ParameterSchema.With(sdk.Obj{
 				{"type", sdk.MapType(sdk.IntType)},
 				{"required", true},
 				{"description", "Specify the mapping relationship between the http path and the workload port"},
@@ -79,7 +79,7 @@ func PureIngress() ([]byte, error) {
 		ConflictsWith:   sdk.Arr{},
 		WorkloadRefPath: "",
 		Params: sdk.Decl(sdk.Obj{
-			{"domain", sdk.All(domain, sdk.Obj{
+			{"domain", domain.With(sdk.Obj{
 				{"required", true},
 			})},
 			{"http", http},
@@ -103,7 +103,7 @@ func PureIngress() ([]byte, error) {
 											{sdk.If(sdk.Not(legacy)), sdk.Obj{
 												{"pathType", "ImplementationSpecific"},
 											}},
-											{"backend", sdk.All(backend, sdk.Obj{
+											{"backend", backend.With(sdk.Obj{
 												{service, ctx.Get("name")},
 												{port, v},
 											})},

@@ -11,7 +11,7 @@ pub fn podsecuritycontext() -> String {
 		helpers: Some(obj! {
 			// A trait patching the pod template of the common pod-owning workloads, which
 			// restarts their pods.
-			Let("PodTrait") => all!(trait_schema(), obj! {
+			Let("PodTrait") => trait_schema().with(obj! {
 				"podDisruptive" => true,
 				"appliesTo" => list_type(string_type()).default(arr![
 					"deployments.apps",

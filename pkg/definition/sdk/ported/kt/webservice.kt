@@ -44,7 +44,7 @@ fun webservice(): String = defineComponent(
 	imports = listOf("vela/k8s"),
 	helpers = obj(
 		// _Pod is a workload whose resource carries _pod, the pod template.
-		pod to all(componentSchema, obj(
+		pod to componentSchema.with(obj(
 			"params" to podParams,
 			Let("vm") to p("volumeMounts"),
 			Let("mounts") to listFor(arr(
@@ -219,7 +219,7 @@ fun webservice(): String = defineComponent(
 		)),
 		// _Service is a long-running apps/v1 workload of kind #kind, its exposed ports
 		// published as the Service #expose.
-		service_ to all(pod, obj(
+		service_ to pod.with(obj(
 			kind to stringType,
 			expose to stringType,
 			"params" to serviceParams,
@@ -269,7 +269,7 @@ fun webservice(): String = defineComponent(
 			"outputs" to obj(
 				key(expose) to obj(
 					"when" to ne(len(exposed), 0),
-					"resource" to all(K8sService, service(obj(
+					"resource" to K8sService.with(service(obj(
 						"metadata" to obj(
 							"name" to ctx["name"],
 						),
@@ -285,7 +285,7 @@ fun webservice(): String = defineComponent(
 			),
 		)),
 		// _Routed is a _Service whose ports may target another container port and pin a node port.
-		routed to all(service_, obj(
+		routed to service_.with(obj(
 			"params" to obj(
 				"ports" to obj(
 					"type" to listType(obj(
@@ -498,7 +498,7 @@ fun webservice(): String = defineComponent(
 		)),
 		// #PodParams are the parameters every workload component shares; the probe and
 		// volumeMounts types differ, so each mixin sets them.
-		podParams to all(paramsSchema, obj(
+		podParams to paramsSchema.with(obj(
 			"labels" to obj(
 				"type" to mapType(stringType),
 				"description" to "Specify the labels in the workload",
@@ -549,7 +549,7 @@ fun webservice(): String = defineComponent(
 			),
 		)),
 		// #ServiceParams are what the long-running workloads add.
-		serviceParams to all(paramsSchema, obj(
+		serviceParams to paramsSchema.with(obj(
 			"port" to obj(
 				"type" to intType,
 				"hidden" to true,
@@ -577,7 +577,7 @@ fun webservice(): String = defineComponent(
 			),
 		)),
 		// #ReplicaHealth is the health of a Deployment or StatefulSet.
-		replicaHealth to all(statusSchema, obj(
+		replicaHealth to statusSchema.with(obj(
 			Let("out") to ctx["output"],
 			Let("ready") to orElse(out["status", "readyReplicas"], 0),
 			Let("updated") to orElse(out["status", "updatedReplicas"], 0),

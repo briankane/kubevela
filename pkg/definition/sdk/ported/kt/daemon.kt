@@ -40,7 +40,7 @@ fun daemon(): String = defineComponent(
 	imports = listOf("vela/k8s"),
 	helpers = obj(
 		// _Pod is a workload whose resource carries _pod, the pod template.
-		pod to all(componentSchema, obj(
+		pod to componentSchema.with(obj(
 			"params" to podParams,
 			Let("vm") to p("volumeMounts"),
 			Let("mounts") to listFor(arr(
@@ -215,7 +215,7 @@ fun daemon(): String = defineComponent(
 		)),
 		// _Service is a long-running apps/v1 workload of kind #kind, its exposed ports
 		// published as the Service #expose.
-		service_ to all(pod, obj(
+		service_ to pod.with(obj(
 			kind to stringType,
 			expose to stringType,
 			"params" to serviceParams,
@@ -265,7 +265,7 @@ fun daemon(): String = defineComponent(
 			"outputs" to obj(
 				key(expose) to obj(
 					"when" to ne(len(exposed), 0),
-					"resource" to all(K8sService, service(obj(
+					"resource" to K8sService.with(service(obj(
 						"metadata" to obj(
 							"name" to ctx["name"],
 						),
@@ -418,7 +418,7 @@ fun daemon(): String = defineComponent(
 		)),
 		// #PodParams are the parameters every workload component shares; the probe and
 		// volumeMounts types differ, so each mixin sets them.
-		podParams to all(paramsSchema, obj(
+		podParams to paramsSchema.with(obj(
 			"labels" to obj(
 				"type" to mapType(stringType),
 				"description" to "Specify the labels in the workload",
@@ -469,7 +469,7 @@ fun daemon(): String = defineComponent(
 			),
 		)),
 		// #ServiceParams are what the long-running workloads add.
-		serviceParams to all(paramsSchema, obj(
+		serviceParams to paramsSchema.with(obj(
 			"port" to obj(
 				"type" to intType,
 				"hidden" to true,

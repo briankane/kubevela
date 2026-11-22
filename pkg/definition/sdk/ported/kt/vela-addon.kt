@@ -18,7 +18,7 @@ fun velaAddon(): String = defineSource(
 	helpers = obj(
 		applicationKind to application(obj()),
 		// A source reporting live status: kept for a minute, and never served stale.
-		Let("LiveStatus") to all(sourceSchema, obj(
+		Let("LiveStatus") to sourceSchema.with(obj(
 			"storage" to obj(
 				"storageTTL" to "1m",
 				"onStaleFailure" to "fail",

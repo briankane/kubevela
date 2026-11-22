@@ -76,11 +76,11 @@ print(define_workflow_step(
 				"body": any_type,
 			}),
 			opts: object_type,
-			Let("req"): all_of({
+			Let("req"): request.with_({
 				"header": {
 					"Content-Type": "application/json",
 				},
-			}, request, opts),
+			}, opts),
 			If(url.value.is_set()): {
 				"post": call(HttpHTTPDo, HttpHTTPDoParams(
 					method="POST",
@@ -89,7 +89,7 @@ print(define_workflow_step(
 				)),
 			},
 			If(and_(url.secretRef.is_set(), url.value.is_unset())): {
-				"secret": all_of(secretString, {
+				"secret": secretString.with_({
 					ref: url.secretRef,
 				}),
 				"post": call(HttpHTTPDo, HttpHTTPDoParams(
@@ -260,7 +260,7 @@ print(define_workflow_step(
 		},
 		"ding": {
 			If(p.dingding.is_set()): {
-				**spread(all_of(postJSONTo, {
+				**spread(postJSONTo.with_({
 					url: p.dingding.url,
 					request: {
 						"body": json_.marshal(p.dingding.message),
@@ -271,7 +271,7 @@ print(define_workflow_step(
 		},
 		"lark": {
 			If(p.lark.is_set()): {
-				**spread(all_of(postJSONTo, {
+				**spread(postJSONTo.with_({
 					url: p.lark.url,
 					request: {
 						"body": json_.marshal(p.lark.message),
@@ -282,7 +282,7 @@ print(define_workflow_step(
 		},
 		"slack": {
 			If(p.slack.is_set()): {
-				**spread(all_of(postJSONTo, {
+				**spread(postJSONTo.with_({
 					url: p.slack.url,
 					request: {
 						"body": json_.marshal(p.slack.message),
@@ -309,7 +309,7 @@ print(define_workflow_step(
 				},
 				If(pw.value.is_set()): {
 					"send": all_of(EmailSendEmail, {
-						"$params": all_of(mail, {
+						"$params": mail.with_({
 							"from": {
 								"password": pw.value,
 							},
@@ -317,11 +317,11 @@ print(define_workflow_step(
 					}),
 				},
 				If(and_(pw.secretRef.is_set(), pw.value.is_unset())): {
-					"secret": all_of(secretString, {
+					"secret": secretString.with_({
 						ref: pw.secretRef,
 					}),
 					"send": all_of(EmailSendEmail, {
-						"$params": all_of(mail, {
+						"$params": mail.with_({
 							"from": {
 								"password": secret_.str,
 							},

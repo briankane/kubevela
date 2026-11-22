@@ -12,7 +12,7 @@ pub fn cpuscaler() -> String {
 		name: "cpuscaler",
 		helpers: Some(obj! {
 			// The replica bounds and scale target every HorizontalPodAutoscaler trait takes.
-			scaleParams => all!(params_schema(), obj! {
+			scaleParams => params_schema().with(obj! {
 				"min" => obj! {
 					"type" => int_type(),
 					"default" => 1,
@@ -45,7 +45,7 @@ pub fn cpuscaler() -> String {
 				"minReplicas" => params.get(["min", "value"]),
 				"maxReplicas" => params.get(["max", "value"]),
 			}),
-			Let("Autoscaler") => all!(trait_schema(), obj! {
+			Let("Autoscaler") => trait_schema().with(obj! {
 				"appliesTo" => arr![
 					"deployments.apps",
 					"statefulsets.apps",
@@ -66,9 +66,9 @@ pub fn cpuscaler() -> String {
 					"metadata" => obj! {
 						"name" => ctx().get("name"),
 					},
-					"spec" => all!(all!(scaleSpec.clone(), obj! {
+					"spec" => scaleSpec.clone().with(obj! {
 						params => params_.clone(),
-					}), obj! {
+					}).with(obj! {
 						"targetCPUUtilizationPercentage" => p("cpuUtil"),
 					}),
 				},

@@ -222,7 +222,7 @@ func VelaCli() ([]byte, error) {
 					}},
 				}},
 			}},
-			{"wait", sdk.All(succeeded, sdk.Obj{
+			{"wait", succeeded.With(sdk.Obj{
 				{job, job_},
 			})},
 		},

@@ -16,7 +16,7 @@ pub fn vela_addon() -> String {
 		helpers: Some(obj! {
 			applicationKind => application(obj! {}),
 			// A source reporting live status: kept for a minute, and never served stale.
-			Let("LiveStatus") => all!(source_schema(), obj! {
+			Let("LiveStatus") => source_schema().with(obj! {
 				"storage" => obj! {
 					"storageTTL" => "1m",
 					"onStaleFailure" => "fail",

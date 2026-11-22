@@ -41,11 +41,11 @@ fun gateway(): String = defineTrait(
 				),
 			),
 		),
-		domain to all(parameterSchema, obj(
+		domain to parameterSchema.with(obj(
 			"type" to stringType,
 			"description" to "Specify the domain you want to expose",
 		)),
-		http to all(parameterSchema, obj(
+		http to parameterSchema.with(obj(
 			"type" to mapType(intType),
 			"required" to true,
 			"description" to "Specify the mapping relationship between the http path and the workload port",
@@ -141,7 +141,7 @@ fun gateway(): String = defineTrait(
 								"paths" to listForKV(p("http"), { k, v_ -> obj(
 										"path" to k,
 										"pathType" to p("pathType"),
-										"backend" to all(backend, obj(
+										"backend" to backend.with(obj(
 											service_ to serviceName,
 											port to v_,
 										)),

@@ -1,5 +1,5 @@
 """take-over, generated from its CUE by structured.GenerateSDK."""
-from vela_definitions.define import (Doc, Let, all_of, context, decl, def_, list_type, local, optional, param_refs,
+from vela_definitions.define import (Doc, Let, context, decl, def_, list_type, local, optional, param_refs,
                                      policy_schema, string_type, usage)
 from vela_definitions.roles import define_policy
 
@@ -33,7 +33,7 @@ print(define_policy(
 			"selector": ruleSelector,
 		},
 		# SelectorRules is a policy whose rules are only selectors.
-		Let("SelectorRules"): all_of(policy_schema, {
+		Let("SelectorRules"): policy_schema.with_({
 			"params": {
 				"rules": {
 					"type": list_type(selectorRule),

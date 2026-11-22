@@ -1,5 +1,5 @@
 // podsecuritycontext, generated from its CUE by structured.GenerateSDK.
-import { all, context, decl, def, Doc, enumType, key, Let, listType, local, objForKV, onlyIf, optional, paramOf, paramRefs, spread, stringType, t, traitSchema } from "../../ts/typed";
+import { context, decl, def, Doc, enumType, key, Let, listType, local, objForKV, onlyIf, optional, paramOf, paramRefs, spread, stringType, t, traitSchema } from "../../ts/typed";
 import { defineTrait } from "../../ts/roles";
 
 const p = paramRefs();
@@ -13,7 +13,7 @@ console.log(defineTrait({
 	helpers: {
 		// A trait patching the pod template of the common pod-owning workloads, which
 		// restarts their pods.
-		[Let("PodTrait")]: all(traitSchema, {
+		[Let("PodTrait")]: traitSchema.with({
 			podDisruptive: true,
 			appliesTo: listType(stringType).default([
 				"deployments.apps",

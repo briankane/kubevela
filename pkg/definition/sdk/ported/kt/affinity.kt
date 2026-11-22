@@ -123,14 +123,14 @@ fun affinity(): String = defineTrait(
 			If(given["affinity"].isUnset()) to obj(
 				If(given["podAffinity"].isSet()) to obj(
 					"affinity" to obj(
-						"podAffinity" to all(podAffinity, obj(
+						"podAffinity" to podAffinity.with(obj(
 							rules to given["podAffinity"],
 						)),
 					),
 				),
 				If(given["podAntiAffinity"].isSet()) to obj(
 					"affinity" to obj(
-						"podAntiAffinity" to all(podAffinity, obj(
+						"podAntiAffinity" to podAffinity.with(obj(
 							rules to given["podAntiAffinity"],
 						)),
 					),
@@ -205,13 +205,13 @@ fun affinity(): String = defineTrait(
 		Let("scheduleAppComponents") to obj(
 			"components" to anyType,
 			"out" to listFor(components, { c -> obj(
-					If(field(all(skipScheduling, obj(
+					If(field(skipScheduling.with(obj(
 						"name" to c["name"],
 						"type" to c["type"],
 					)), "skip")) to obj(
 						spread(c),
 					),
-					If(not(field(all(skipScheduling, obj(
+					If(not(field(skipScheduling.with(obj(
 						"name" to c["name"],
 						"type" to c["type"],
 					)), "skip"))) to obj(
@@ -239,7 +239,7 @@ fun affinity(): String = defineTrait(
 																spread(objForKV(o["spec", "template"], { k, v_ -> onlyIf(ne(k, "spec"), obj(
 																		key(k) to v_,
 																	)) })),
-																"spec" to all(scheduled, obj(
+																"spec" to scheduled.with(obj(
 																	spec to o["spec", "template", "spec"],
 																)),
 															),
@@ -267,7 +267,7 @@ fun affinity(): String = defineTrait(
 																		spread(objForKV(o["spec", "jobTemplate", "spec", "template"], { k, v_ -> onlyIf(ne(k, "spec"), obj(
 																				key(k) to v_,
 																			)) })),
-																		"spec" to all(scheduled, obj(
+																		"spec" to scheduled.with(obj(
 																			spec to o["spec", "jobTemplate", "spec", "template", "spec"],
 																		)),
 																	),
@@ -369,7 +369,7 @@ fun affinity(): String = defineTrait(
 		),
 		If(and(and(eq(ctx["output", "kind"], "Application"), ctx["output", "spec"].isSet()), ctx["output", "spec", "components"].isSet())) to obj(
 			"spec" to obj(
-				"components" to field(all(scheduleAppComponents, obj(
+				"components" to field(scheduleAppComponents.with(obj(
 					"components" to ctx["output", "spec", "components"],
 				)), "out"),
 			),
@@ -405,7 +405,7 @@ fun affinity(): String = defineTrait(
 				If(and(and(eq(o["kind"], "Application"), o["spec"].isSet()), o["spec", "components"].isSet())) to obj(
 					key(name) to obj(
 						"spec" to obj(
-							"components" to field(all(scheduleAppComponents, obj(
+							"components" to field(scheduleAppComponents.with(obj(
 								"components" to o["spec", "components"],
 							)), "out"),
 						),

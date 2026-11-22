@@ -63,7 +63,7 @@ func VelaComponent() ([]byte, error) {
 				{"out", sdk.FirstOf(sdk.OnlyIf(sdk.Ne(sdk.OneOf("").Default(service.Get("cluster")), ""), sdk.OneOf("").Default(service.Get("cluster"))), "local")},
 			}},
 			// A source reporting live status: kept for a minute, and never served stale.
-			{sdk.Let("LiveStatus"), sdk.All(sdk.SourceSchema, sdk.Obj{
+			{sdk.Let("LiveStatus"), sdk.SourceSchema.With(sdk.Obj{
 				{"storage", sdk.Obj{
 					{"storageTTL", "1m"},
 					{"onStaleFailure", "fail"},
@@ -96,7 +96,7 @@ func VelaComponent() ([]byte, error) {
 		Run: sdk.Obj{
 			{ns, sdk.OneOf(ctx.Get("namespace")).Default(sdk.P("namespace"))},
 			{app, sdk.Call(source.KubeGet, source.KubeGetParams{
-				Resource: sdk.As[source.KubeGetParamsResource](sdk.All(application, sdk.Obj{
+				Resource: sdk.As[source.KubeGetParamsResource](application.With(sdk.Obj{
 					{name, sdk.P("app")},
 					{namespace, ns},
 				})),
@@ -105,7 +105,7 @@ func VelaComponent() ([]byte, error) {
 			{services, sdk.OneOf(sdk.Arr{}).Default(app.Get("$returns", "status", "services"))},
 			{named, sdk.ListFor(services, func(s sdk.Dyn) any {
 				return sdk.OnlyIf(sdk.Eq(s.Get("name"), sdk.P("component")), sdk.Obj{
-					{"cluster", sdk.Field(sdk.All(clusterOf, sdk.Obj{
+					{"cluster", sdk.Field(clusterOf.With(sdk.Obj{
 						{service, s},
 					}), "out")},
 					{"svc", s},

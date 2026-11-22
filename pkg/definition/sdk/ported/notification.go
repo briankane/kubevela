@@ -90,11 +90,11 @@ func Notification() ([]byte, error) {
 					{"body", sdk.AnyType},
 				})},
 				{opts, sdk.ObjectType},
-				{sdk.Let("req"), sdk.All(sdk.Obj{
+				{sdk.Let("req"), request.With(sdk.Obj{
 					{"header", sdk.Obj{
 						{"Content-Type", "application/json"},
 					}},
-				}, request, opts)},
+				}, opts)},
 				{sdk.If(url.Get("value").IsSet()), sdk.Obj{
 					{"post", sdk.Call(sdk.HttpHTTPDo, sdk.HttpHTTPDoParams{
 						Method:  sdk.V[string]("POST"),
@@ -103,7 +103,7 @@ func Notification() ([]byte, error) {
 					})},
 				}},
 				{sdk.If(sdk.And(url.Get("secretRef").IsSet(), url.Get("value").IsUnset())), sdk.Obj{
-					{"secret", sdk.All(secretString, sdk.Obj{
+					{"secret", secretString.With(sdk.Obj{
 						{ref, url.Get("secretRef")},
 					})},
 					{"post", sdk.Call(sdk.HttpHTTPDo, sdk.HttpHTTPDoParams{
@@ -274,7 +274,7 @@ func Notification() ([]byte, error) {
 			}},
 			{"ding", sdk.Obj{
 				{sdk.If(sdk.P("dingding").IsSet()), sdk.Obj{
-					sdk.Spread(sdk.All(postJSONTo, sdk.Obj{
+					sdk.Spread(postJSONTo.With(sdk.Obj{
 						{url, sdk.P("dingding").Get("url")},
 						{request, sdk.Obj{
 							{"body", sdk.JSON.Marshal(sdk.P("dingding").Get("message"))},
@@ -285,7 +285,7 @@ func Notification() ([]byte, error) {
 			}},
 			{"lark", sdk.Obj{
 				{sdk.If(sdk.P("lark").IsSet()), sdk.Obj{
-					sdk.Spread(sdk.All(postJSONTo, sdk.Obj{
+					sdk.Spread(postJSONTo.With(sdk.Obj{
 						{url, sdk.P("lark").Get("url")},
 						{request, sdk.Obj{
 							{"body", sdk.JSON.Marshal(sdk.P("lark").Get("message"))},
@@ -296,7 +296,7 @@ func Notification() ([]byte, error) {
 			}},
 			{"slack", sdk.Obj{
 				{sdk.If(sdk.P("slack").IsSet()), sdk.Obj{
-					sdk.Spread(sdk.All(postJSONTo, sdk.Obj{
+					sdk.Spread(postJSONTo.With(sdk.Obj{
 						{url, sdk.P("slack").Get("url")},
 						{request, sdk.Obj{
 							{"body", sdk.JSON.Marshal(sdk.P("slack").Get("message"))},
@@ -323,7 +323,7 @@ func Notification() ([]byte, error) {
 					}},
 					{sdk.If(pw.Get("value").IsSet()), sdk.Obj{
 						{"send", sdk.All(sdk.EmailSendEmail, sdk.Obj{
-							{"$params", sdk.All(mail, sdk.Obj{
+							{"$params", mail.With(sdk.Obj{
 								{"from", sdk.Obj{
 									{"password", pw.Get("value")},
 								}},
@@ -331,11 +331,11 @@ func Notification() ([]byte, error) {
 						})},
 					}},
 					{sdk.If(sdk.And(pw.Get("secretRef").IsSet(), pw.Get("value").IsUnset())), sdk.Obj{
-						{"secret", sdk.All(secretString, sdk.Obj{
+						{"secret", secretString.With(sdk.Obj{
 							{ref, pw.Get("secretRef")},
 						})},
 						{"send", sdk.All(sdk.EmailSendEmail, sdk.Obj{
-							{"$params", sdk.All(mail, sdk.Obj{
+							{"$params", mail.With(sdk.Obj{
 								{"from", sdk.Obj{
 									{"password", secret.Get("str")},
 								}},

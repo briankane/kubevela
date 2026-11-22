@@ -31,7 +31,7 @@ func K8sObjects() ([]byte, error) {
 			// Objects is a component whose objects are given as properties: the first is
 			// the output and the rest are outputs, numbered from one. Each definition gives
 			// the objects param its type.
-			{sdk.Let("Objects"), sdk.All(sdk.ComponentSchema, sdk.Obj{
+			{sdk.Let("Objects"), sdk.ComponentSchema.With(sdk.Obj{
 				{"params", sdk.Obj{
 					{"objects", sdk.Obj{}},
 				}},

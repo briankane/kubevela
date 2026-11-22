@@ -38,7 +38,7 @@ fun httpGet(): String = defineSource(
 		"url" to t.string().describe("The URL to GET"),
 	)),
 	run = obj(
-		res to all(HttpGet, obj(
+		res to HttpGet.with(obj(
 			"\$params" to obj(
 				"url" to p("url"),
 			),
@@ -50,7 +50,7 @@ fun httpGet(): String = defineSource(
 		contentType to oneOf("").default(strings.toLower(at(at(res["\$returns", "header"], "Content-Type"), 0))),
 		"output" to obj(
 			"statusCode" to status,
-			"content" to field(all(decoded, obj(
+			"content" to field(decoded.with(obj(
 				text to oneOf("").default(res["\$returns", "body"]),
 				json_ to strings.contains(contentType, "json"),
 				yaml_ to or(strings.contains(contentType, "yaml"), strings.contains(contentType, "yml")),

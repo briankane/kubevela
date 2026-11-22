@@ -42,7 +42,7 @@ pub fn statefulset() -> String {
 		imports: vec!["vela/k8s"],
 		helpers: Some(obj! {
 			// _Pod is a workload whose resource carries _pod, the pod template.
-			pod => all!(component_schema(), obj! {
+			pod => component_schema().with(obj! {
 				"params" => podParams.clone(),
 				Let("vm") => p("volumeMounts"),
 				Let("mounts") => list_for(arr![
@@ -217,7 +217,7 @@ pub fn statefulset() -> String {
 			}),
 			// _Service is a long-running apps/v1 workload of kind #kind, its exposed ports
 			// published as the Service #expose.
-			service_ => all!(pod.clone(), obj! {
+			service_ => pod.clone().with(obj! {
 				kind => string_type(),
 				expose => string_type(),
 				"params" => serviceParams.clone(),
@@ -267,7 +267,7 @@ pub fn statefulset() -> String {
 				"outputs" => obj! {
 					key(expose.clone()) => obj! {
 						"when" => ne(len(exposed.clone()), 0),
-						"resource" => all!(K8S_SERVICE, service(obj! {
+						"resource" => K8S_SERVICE.with(service(obj! {
 							"metadata" => obj! {
 								"name" => ctx().get("name"),
 							},
@@ -283,7 +283,7 @@ pub fn statefulset() -> String {
 				},
 			}),
 			// _Routed is a _Service whose ports may target another container port and pin a node port.
-			routed => all!(service_.clone(), obj! {
+			routed => service_.clone().with(obj! {
 				"params" => obj! {
 					"ports" => obj! {
 						"type" => list_type(obj! {
@@ -496,7 +496,7 @@ pub fn statefulset() -> String {
 			}),
 			// #PodParams are the parameters every workload component shares; the probe and
 			// volumeMounts types differ, so each mixin sets them.
-			podParams => all!(params_schema(), obj! {
+			podParams => params_schema().with(obj! {
 				"labels" => obj! {
 					"type" => map_type(string_type()),
 					"description" => "Specify the labels in the workload",
@@ -547,7 +547,7 @@ pub fn statefulset() -> String {
 				},
 			}),
 			// #ServiceParams are what the long-running workloads add.
-			serviceParams => all!(params_schema(), obj! {
+			serviceParams => params_schema().with(obj! {
 				"port" => obj! {
 					"type" => int_type(),
 					"hidden" => true,
@@ -575,7 +575,7 @@ pub fn statefulset() -> String {
 				},
 			}),
 			// #ReplicaHealth is the health of a Deployment or StatefulSet.
-			replicaHealth => all!(status_schema(), obj! {
+			replicaHealth => status_schema().with(obj! {
 				Let("out") => ctx().get("output"),
 				Let("ready") => or_else(out.get(["status", "readyReplicas"]), 0),
 				Let("updated") => or_else(out.get(["status", "updatedReplicas"]), 0),

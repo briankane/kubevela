@@ -11,7 +11,7 @@ fun export2config(): String = defineWorkflowStep(
 	name = "export2config",
 	imports = listOf("vela/kube"),
 	helpers = obj(
-		exportCluster to all(parameterSchema, obj(
+		exportCluster to parameterSchema.with(obj(
 			"type" to stringType,
 			"default" to "",
 		)),
@@ -22,7 +22,7 @@ fun export2config(): String = defineWorkflowStep(
 		"configName" to t.string().describe("Specify the name of the config map"),
 		"namespace" to t.string().describe("Specify the namespace of the config map").optional(),
 		"data" to paramOf(obj()).describe("Specify the data of config map"),
-		"cluster" to all(exportCluster, obj(
+		"cluster" to exportCluster.with(obj(
 			"description" to "Specify the cluster of the config map",
 		)),
 	)),

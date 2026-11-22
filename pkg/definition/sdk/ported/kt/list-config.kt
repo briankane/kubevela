@@ -14,13 +14,13 @@ fun listConfig(): String = defineWorkflowStep(
 	helpers = obj(
 		// A default read from the context is not concrete when the schema is
 		// published, so required keeps the parameter listed as required there.
-		configNamespace to all(parameterSchema, obj(
+		configNamespace to parameterSchema.with(obj(
 			"type" to stringType,
 			"default" to ctx["namespace"],
 			"required" to true,
 			"description" to "Specify the namespace of the config.",
 		)),
-		Let("ConfigStep") to all(workflowStepSchema, obj(
+		Let("ConfigStep") to workflowStepSchema.with(obj(
 			"category" to "Config Management",
 		)),
 	),

@@ -18,7 +18,7 @@ fun sidecar(): String = defineTrait(
 	helpers = obj(
 		// A trait patching the pod template of the common pod-owning workloads, which
 		// restarts their pods.
-		Let("PodTrait") to all(traitSchema, obj(
+		Let("PodTrait") to traitSchema.with(obj(
 			"podDisruptive" to true,
 			"appliesTo" to listType(stringType).default(arr(
 				"deployments.apps",
@@ -54,7 +54,7 @@ fun sidecar(): String = defineTrait(
 			),
 		),
 		// A trait adding a container of its own to the pod, called a #kind container.
-		Let("AddsContainer") to all(podTrait, obj(
+		Let("AddsContainer") to podTrait.with(obj(
 			kind to stringType,
 			"params" to obj(
 				"name" to obj(

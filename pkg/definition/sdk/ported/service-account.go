@@ -153,7 +153,7 @@ func ServiceAccount() ([]byte, error) {
 			}},
 			{"cluster-role", sdk.Obj{
 				{"when", sdk.Gt(sdk.Len(cluster), 0)},
-				{"resource", sdk.All(role, sdk.Obj{
+				{"resource", role.With(sdk.Obj{
 					{kind, "ClusterRole"},
 					{name, clusterName},
 					{privileges_, cluster},
@@ -161,7 +161,7 @@ func ServiceAccount() ([]byte, error) {
 			}},
 			{"cluster-role-binding", sdk.Obj{
 				{"when", sdk.Gt(sdk.Len(cluster), 0)},
-				{"resource", sdk.All(binding, sdk.Obj{
+				{"resource", binding.With(sdk.Obj{
 					{kind, "ClusterRole"},
 					{name, clusterName},
 					{account, account_},
@@ -169,7 +169,7 @@ func ServiceAccount() ([]byte, error) {
 			}},
 			{"role", sdk.Obj{
 				{"when", sdk.Gt(sdk.Len(namespaced), 0)},
-				{"resource", sdk.All(role, sdk.Obj{
+				{"resource", role.With(sdk.Obj{
 					{kind, "Role"},
 					{name, account_},
 					{privileges_, namespaced},
@@ -177,7 +177,7 @@ func ServiceAccount() ([]byte, error) {
 			}},
 			{"role-binding", sdk.Obj{
 				{"when", sdk.Gt(sdk.Len(namespaced), 0)},
-				{"resource", sdk.All(binding, sdk.Obj{
+				{"resource", binding.With(sdk.Obj{
 					{kind, "Role"},
 					{name, account_},
 					{account, account_},

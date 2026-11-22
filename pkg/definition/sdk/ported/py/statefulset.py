@@ -1,7 +1,7 @@
 """statefulset, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import fmt
 from vela_definitions.define import (Doc, If, LABEL_APP_COMPONENT, LABEL_APP_COMPONENT_REVISION, LABEL_APP_NAME, Let,
-                                     add, all_of, and_, any_type, at, bool_type, component_schema, context, decl, def_,
+                                     add, and_, any_type, at, bool_type, component_schema, context, decl, def_,
                                      enum_type, eq, first_of, ge, hidden, int_type, key, len_, list_for, list_for_kv,
                                      list_type, local, lt, map_type, ne, not_, one_of, only_if, optional, or_else,
                                      param_of, param_refs, params_schema, patch_key, spread, status_schema, string_type,
@@ -52,7 +52,7 @@ print(define_component(
 	imports=["vela/k8s"],
 	helpers={
 		# _Pod is a workload whose resource carries _pod, the pod template.
-		pod: all_of(component_schema, {
+		pod: component_schema.with_({
 			"params": podParams,
 			Let("vm"): p.volumeMounts,
 			Let("mounts"): list_for([
@@ -227,7 +227,7 @@ print(define_component(
 		}),
 		# _Service is a long-running apps/v1 workload of kind #kind, its exposed ports
 		# published as the Service #expose.
-		service_: all_of(pod, {
+		service_: pod.with_({
 			kind: string_type,
 			expose: string_type,
 			"params": serviceParams,
@@ -277,7 +277,7 @@ print(define_component(
 			"outputs": {
 				key(expose): {
 					"when": ne(len_(exposed), 0),
-					"resource": all_of(K8sService, service({
+					"resource": K8sService.with_(service({
 						"metadata": {
 							"name": ctx.name,
 						},
@@ -293,7 +293,7 @@ print(define_component(
 			},
 		}),
 		# _Routed is a _Service whose ports may target another container port and pin a node port.
-		routed: all_of(service_, {
+		routed: service_.with_({
 			"params": {
 				"ports": {
 					"type": list_type({
@@ -506,7 +506,7 @@ print(define_component(
 		}),
 		# #PodParams are the parameters every workload component shares; the probe and
 		# volumeMounts types differ, so each mixin sets them.
-		podParams: all_of(params_schema, {
+		podParams: params_schema.with_({
 			"labels": {
 				"type": map_type(string_type),
 				"description": "Specify the labels in the workload",
@@ -557,7 +557,7 @@ print(define_component(
 			},
 		}),
 		# #ServiceParams are what the long-running workloads add.
-		serviceParams: all_of(params_schema, {
+		serviceParams: params_schema.with_({
 			"port": {
 				"type": int_type,
 				"hidden": True,
@@ -585,7 +585,7 @@ print(define_component(
 			},
 		}),
 		# #ReplicaHealth is the health of a Deployment or StatefulSet.
-		replicaHealth: all_of(status_schema, {
+		replicaHealth: status_schema.with_({
 			Let("out"): ctx.output,
 			Let("ready"): or_else(out.status.readyReplicas, 0),
 			Let("updated"): or_else(out.status.updatedReplicas, 0),

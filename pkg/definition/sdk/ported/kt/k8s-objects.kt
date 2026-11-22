@@ -12,7 +12,7 @@ fun k8sObjects(): String = defineComponent(
 		// Objects is a component whose objects are given as properties: the first is
 		// the output and the rest are outputs, numbered from one. Each definition gives
 		// the objects param its type.
-		Let("Objects") to all(componentSchema, obj(
+		Let("Objects") to componentSchema.with(obj(
 			"params" to obj(
 				"objects" to obj(),
 			),

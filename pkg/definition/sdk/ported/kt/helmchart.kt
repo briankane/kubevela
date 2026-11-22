@@ -88,16 +88,15 @@ fun helmchart(): String = defineComponent(
 				),
 			),
 		)).describe("Chart source configuration"),
-		"release" to all(obj(
+		"release" to obj(
 			"description" to "Release configuration (optional - uses context defaults)",
-		), obj(
 			"type" to obj(
 				Doc(optional("name")) to "Release name (defaults to component name)",
 				optional("name") to stringType.default(ctx["name"]),
 				Doc(optional("namespace")) to "Target namespace (defaults to Application namespace)",
 				optional("namespace") to stringType.default(ctx["namespace"]),
 			),
-		)),
+		),
 		"values" to paramOf(objectType).describe("Inline values merged with the highest priority; override everything in valuesFrom.").optional(),
 		"valuesFrom" to paramOf(listType(obj(
 			Doc("kind") to usage("Source kind. Only Secret and ConfigMap are supported; OCIRepository is reserved for a future release."),
@@ -111,9 +110,8 @@ fun helmchart(): String = defineComponent(
 			Doc(optional("optional")) to usage("If true, a missing Secret/ConfigMap or missing key is skipped silently. Parse errors and permission errors still fail the render."),
 			optional("optional") to boolType.default(false),
 		))).describe("Additional values sources merged in array order. Later entries override earlier ones on conflict, and inline `values` override everything in valuesFrom. Deep-merges map keys; arrays are replaced (not concatenated); null is preserved. On every reconcile the controller computes a content fingerprint over all referenced sources and folds it into the workflow revision; an external edit to a referenced ConfigMap/Secret triggers a `helm upgrade` on the next reconcile (default resync ~5 min). Sources are read from the control-plane cluster regardless of where the chart is deployed. Suppressed when the `app.oam.dev/publishVersion` annotation is set so explicit pins remain hard.").optional(),
-		"healthStatus" to all(obj(
+		"healthStatus" to obj(
 			"description" to "Health status criteria - defines when the Helm deployment is considered healthy",
-		), obj(
 			"type" to listType(obj(
 				Doc("resource") to "Resource to check",
 				"resource" to obj(
@@ -129,10 +127,9 @@ fun helmchart(): String = defineComponent(
 					optional("status") to enumType("True", "False"),
 				),
 			)),
-		)),
-		"options" to all(obj(
+		),
+		"options" to obj(
 			"description" to "Rendering options",
-		), obj(
 			"type" to obj(
 				optional("includeCRDs") to boolType.default(true),
 				optional("skipTests") to boolType.default(true),
@@ -164,7 +161,7 @@ fun helmchart(): String = defineComponent(
 					optional("mutableTTL") to stringType,
 				),
 			),
-		)),
+		),
 	)),
 	// The output is a ConfigMap recording the release, a stable primary
 	// resource whatever the chart holds and in whatever order it renders.

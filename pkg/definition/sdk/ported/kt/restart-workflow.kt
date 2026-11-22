@@ -93,7 +93,7 @@ fun restartWorkflow(): String = defineWorkflowStep(
 				),
 			))),
 		)),
-		"wait" to all(succeeded, obj(
+		"wait" to succeeded.with(obj(
 			job_ to job__,
 		)),
 	),

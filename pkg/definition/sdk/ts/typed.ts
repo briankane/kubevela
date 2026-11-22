@@ -24,6 +24,8 @@ interface Ops<T> {
   isSet(): Ref<boolean>;
   /** isUnset is whether the value is not set. */
   isUnset(): Ref<boolean>;
+  /** with is this value holding values too: a schema with values filled in. */
+  with(...values: unknown[]): Unified;
   /** map builds a value from this one, present only when this one is set. */
   map<U>(fn: (v: Ref<NonNullable<T>>) => U): U;
 }
@@ -88,6 +90,7 @@ function ref<T>(path: string, optional = false): Ref<T> {
     not: () => ref(`!(${path})`),
     isSet: () => ref(`(${path} != _|_)`),
     isUnset: () => ref(`(${path} == _|_)`),
+    with: (...vs: unknown[]) => all(ref(path, optional), ...vs),
     map: (fn: (v: unknown) => object) => {
       const built = fn(ref(path));
       Object.defineProperty(built, WHEN, { value: `${path} != _|_` });
@@ -543,6 +546,8 @@ export class SchemaType {
   constructor(private readonly doc: unknown) {}
   /** default is the type, taking v when nothing else is given. */
   default(v: unknown): SchemaType { return new SchemaType({ $default: [v, this] }); }
+  /** with is the type holding values too. */
+  with(...values: unknown[]): Unified { return all(this, ...values); }
   /** matches and notMatches constrain a string to match a regular expression, or not to. */
   matches(re: string): SchemaType { return this.constrain("=~", re); }
   notMatches(re: string): SchemaType { return this.constrain("!~", re); }

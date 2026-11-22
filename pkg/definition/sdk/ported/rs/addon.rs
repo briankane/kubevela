@@ -20,7 +20,7 @@ pub fn addon() -> String {
 		helpers: Some(obj! {
 			// #OwnedAppStatus reports the owned Application's health: Ready:<healthy>/<total>
 			// of its components, the shape webservice reports, naming the first failing one.
-			ownedAppStatus => all!(status_schema(), obj! {
+			ownedAppStatus => status_schema().with(obj! {
 				Let("st") => ctx().get(["output", "status"]),
 				Let("phase") => or_else(st.get("status"), ""),
 				Let("services") => or_else(st.get("services"), arr![]),
@@ -39,7 +39,7 @@ pub fn addon() -> String {
 			// Registry is a component rendering an owned Application. What it renders can
 			// change while the properties stay the same (a new tag, or a tag re-pushed), so
 			// every workflow run applies it again.
-			Let("Registry") => all!(component_schema(), obj! {
+			Let("Registry") => component_schema().with(obj! {
 				"annotations" => obj! {
 					"definition.oam.dev/redispatch-on-workflow-run" => "true",
 				},

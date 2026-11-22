@@ -128,7 +128,7 @@ fun serviceAccount(): String = defineTrait(
 		),
 		"cluster-role" to obj(
 			"when" to gt(len(cluster), 0),
-			"resource" to all(role, obj(
+			"resource" to role.with(obj(
 				kind to "ClusterRole",
 				name to clusterName,
 				privileges_ to cluster,
@@ -136,7 +136,7 @@ fun serviceAccount(): String = defineTrait(
 		),
 		"cluster-role-binding" to obj(
 			"when" to gt(len(cluster), 0),
-			"resource" to all(binding, obj(
+			"resource" to binding.with(obj(
 				kind to "ClusterRole",
 				name to clusterName,
 				account to account_,
@@ -144,7 +144,7 @@ fun serviceAccount(): String = defineTrait(
 		),
 		"role" to obj(
 			"when" to gt(len(namespaced), 0),
-			"resource" to all(role, obj(
+			"resource" to role.with(obj(
 				kind to "Role",
 				name to account_,
 				privileges_ to namespaced,
@@ -152,7 +152,7 @@ fun serviceAccount(): String = defineTrait(
 		),
 		"role-binding" to obj(
 			"when" to gt(len(namespaced), 0),
-			"resource" to all(binding, obj(
+			"resource" to binding.with(obj(
 				kind to "Role",
 				name to account_,
 				account to account_,

@@ -1,7 +1,7 @@
 """vela-addon, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import fmt, string
-from vela_definitions.define import (Let, all_of, at, bool_type, call, context, decl, def_, eq, field, first_of, gt,
-                                     hidden, len_, local, one_of, only_if, param_refs, source_schema, string_type)
+from vela_definitions.define import (Let, at, bool_type, call, context, decl, def_, eq, field, first_of, gt, hidden,
+                                     len_, local, one_of, only_if, param_refs, source_schema, string_type)
 from vela_definitions.roles import define_source
 from vela_definitions.kinds import application
 from vela_definitions.source import KubeList, KubeListParams, KubeListParamsFilter
@@ -21,7 +21,7 @@ print(define_source(
 	helpers={
 		applicationKind: application({}),
 		# A source reporting live status: kept for a minute, and never served stale.
-		Let("LiveStatus"): all_of(source_schema, {
+		Let("LiveStatus"): source_schema.with_({
 			"storage": {
 				"storageTTL": "1m",
 				"onStaleFailure": "fail",

@@ -18,21 +18,21 @@ print(define_workflow_step(
 	"create-config",
 	imports=["vela/config"],
 	helpers={
-		configName: all_of(parameter_schema, {
+		configName: parameter_schema.with_({
 			"type": string_type,
 			"required": True,
 			"description": "Specify the name of the config.",
 		}),
 		# A default read from the context is not concrete when the schema is
 		# published, so required keeps the parameter listed as required there.
-		configNamespace: all_of(parameter_schema, {
+		configNamespace: parameter_schema.with_({
 			"type": string_type,
 			"default": ctx.namespace,
 			"required": True,
 			"description": "Specify the namespace of the config.",
 		}),
 		# The parameters naming one config.
-		configParams: all_of(params_schema, {
+		configParams: params_schema.with_({
 			"name": configName,
 			"namespace": configNamespace,
 		}),
@@ -42,13 +42,13 @@ print(define_workflow_step(
 			"name": params.name.value,
 			"namespace": params.namespace.value,
 		}),
-		Let("ConfigStep"): all_of(workflow_step_schema, {
+		Let("ConfigStep"): workflow_step_schema.with_({
 			"category": "Config Management",
 		}),
 	},
 	with_=[configStep],
 	description="Create or update a config: a Config the Config controller renders into its Secret, written through the application and garbage-collected with it (a legacy Secret where the cluster does not serve the Config kind)",
-	params=all_of(configParams, {
+	params=configParams.with_({
 		"template": {
 			"type": string_type,
 			"description": "Specify the template of the config.",
@@ -61,7 +61,7 @@ print(define_workflow_step(
 	}),
 	run={
 		"deploy": all_of(ConfigCreateConfig, {
-			"$params": all_of(configRef, {
+			"$params": configRef.with_({
 				params: params_,
 				If(p.template.is_set()): {
 					"template": p.template,

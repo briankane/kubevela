@@ -28,7 +28,7 @@ fun cronTask(): String = defineComponent(
 	imports = listOf("vela/k8s"),
 	helpers = obj(
 		// _Pod is a workload whose resource carries _pod, the pod template.
-		pod to all(componentSchema, obj(
+		pod to componentSchema.with(obj(
 			"params" to podParams,
 			Let("vm") to p("volumeMounts"),
 			Let("mounts") to listFor(arr(
@@ -337,7 +337,7 @@ fun cronTask(): String = defineComponent(
 		)),
 		// #PodParams are the parameters every workload component shares; the probe and
 		// volumeMounts types differ, so each mixin sets them.
-		podParams to all(paramsSchema, obj(
+		podParams to paramsSchema.with(obj(
 			"labels" to obj(
 				"type" to mapType(stringType),
 				"description" to "Specify the labels in the workload",
@@ -404,7 +404,7 @@ fun cronTask(): String = defineComponent(
 	),
 	// The resource is a CronJob, checked field by field.
 	workload = obj(
-		"resource" to all(K8sCronJob, obj(
+		"resource" to K8sCronJob.with(obj(
 			If(lt(ctx["clusterVersion", "minor"], 25)) to obj(
 				"apiVersion" to "batch/v1beta1",
 			),

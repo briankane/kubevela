@@ -1,5 +1,5 @@
 // topologyspreadconstraints, generated from its CUE by structured.GenerateSDK.
-import { all, at, context, decl, def, Doc, intType, key, Let, listFor, listType, local, mapType, objFor, oneOf, onlyIf, optional, paramOf, paramRefs, spread, stringType, traitSchema, usage } from "../../ts/typed";
+import { at, context, decl, def, Doc, intType, key, Let, listFor, listType, local, mapType, objFor, oneOf, onlyIf, optional, paramOf, paramRefs, spread, stringType, traitSchema, usage } from "../../ts/typed";
 import { defineTrait } from "../../ts/roles";
 
 const p = paramRefs();
@@ -12,7 +12,7 @@ console.log(defineTrait({
 	helpers: {
 		// A trait patching the pod template of the common pod-owning workloads, which
 		// restarts their pods.
-		[Let("PodTrait")]: all(traitSchema, {
+		[Let("PodTrait")]: traitSchema.with({
 			podDisruptive: true,
 			appliesTo: listType(stringType).default([
 				"deployments.apps",

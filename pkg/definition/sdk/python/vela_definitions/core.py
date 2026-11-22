@@ -64,6 +64,10 @@ class Ref(Generic[T_co]):
     def is_set(self) -> Ref[bool]:
         return Ref(f"({self._path} != _|_)")
 
+    def with_(self, *values: Any) -> Dict[str, Any]:
+        """This value holding values too: a schema with values filled in."""
+        return {"$and": [self, *values]}
+
     def is_unset(self) -> Ref[bool]:
         """Whether the value is not set."""
         return Ref(f"({self._path} == _|_)")

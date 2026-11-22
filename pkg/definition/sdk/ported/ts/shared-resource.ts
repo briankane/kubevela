@@ -1,5 +1,5 @@
 // shared-resource, generated from its CUE by structured.GenerateSDK.
-import { all, context, decl, def, Doc, Let, listType, local, optional, paramRefs, policySchema, stringType, usage } from "../../ts/typed";
+import { context, decl, def, Doc, Let, listType, local, optional, paramRefs, policySchema, stringType, usage } from "../../ts/typed";
 import { definePolicy } from "../../ts/roles";
 
 const p = paramRefs();
@@ -32,7 +32,7 @@ console.log(definePolicy({
 			selector: ruleSelector,
 		},
 		// SelectorRules is a policy whose rules are only selectors.
-		[Let("SelectorRules")]: all(policySchema, {
+		[Let("SelectorRules")]: policySchema.with({
 			params: {
 				rules: {
 					type: listType(selectorRule),

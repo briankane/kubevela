@@ -1,7 +1,7 @@
 """hpa, generated from its CUE by structured.GenerateSDK."""
-from vela_definitions.define import (Doc, If, Let, all_of, any_type, context, decl, def_, enum_type, eq, first_of,
-                                     int_type, list_for, list_type, local, lt, one_of, only_if, open_, param_of,
-                                     param_refs, params_schema, string_type, trait_schema, usage)
+from vela_definitions.define import (Doc, If, Let, any_type, context, decl, def_, enum_type, eq, first_of, int_type,
+                                     list_for, list_type, local, lt, one_of, only_if, open_, param_of, param_refs,
+                                     params_schema, string_type, trait_schema, usage)
 from vela_definitions.roles import define_trait
 
 p = param_refs()
@@ -19,7 +19,7 @@ print(define_trait(
 	"hpa",
 	helpers={
 		# The replica bounds and scale target every HorizontalPodAutoscaler trait takes.
-		scaleParams: all_of(params_schema, {
+		scaleParams: params_schema.with_({
 			"min": {
 				"type": int_type,
 				"default": 1,
@@ -64,7 +64,7 @@ print(define_trait(
 				"averageValue": value,
 			},
 		},
-		Let("Autoscaler"): all_of(trait_schema, {
+		Let("Autoscaler"): trait_schema.with_({
 			"appliesTo": [
 				"deployments.apps",
 				"statefulsets.apps",
@@ -103,15 +103,15 @@ print(define_trait(
 				"metadata": {
 					"name": ctx.name,
 				},
-				"spec": all_of(all_of(scaleSpec, {
+				"spec": scaleSpec.with_({
 					params: params_,
-				}), {
+				}, {
 					"metrics": [
 						{
 							"type": "Resource",
 							"resource": {
 								"name": "cpu",
-								"target": all_of(target, {
+								"target": target.with_({
 									type: p.cpu.type,
 									value: p.cpu.value,
 								}),
@@ -121,7 +121,7 @@ print(define_trait(
 							"type": "Resource",
 							"resource": {
 								"name": "memory",
-								"target": all_of(target, {
+								"target": target.with_({
 									type: p.mem.type,
 									value: p.mem.value,
 								}),

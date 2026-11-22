@@ -36,7 +36,7 @@ func Hpa() ([]byte, error) {
 		Name: "hpa",
 		Helpers: sdk.Obj{
 			// The replica bounds and scale target every HorizontalPodAutoscaler trait takes.
-			{scaleParams, sdk.All(sdk.ParamsSchema, sdk.Obj{
+			{scaleParams, sdk.ParamsSchema.With(sdk.Obj{
 				{"min", sdk.Obj{
 					{"type", sdk.IntType},
 					{"default", 1},
@@ -81,7 +81,7 @@ func Hpa() ([]byte, error) {
 					{"averageValue", value},
 				}},
 			}},
-			{sdk.Let("Autoscaler"), sdk.All(sdk.TraitSchema, sdk.Obj{
+			{sdk.Let("Autoscaler"), sdk.TraitSchema.With(sdk.Obj{
 				{"appliesTo", sdk.Arr{
 					"deployments.apps",
 					"statefulsets.apps",
@@ -120,15 +120,15 @@ func Hpa() ([]byte, error) {
 					{"metadata", sdk.Obj{
 						{"name", ctx.Get("name")},
 					}},
-					{"spec", sdk.All(sdk.All(scaleSpec, sdk.Obj{
+					{"spec", scaleSpec.With(sdk.Obj{
 						{params, params_},
-					}), sdk.Obj{
+					}, sdk.Obj{
 						{"metrics", sdk.Arr{
 							sdk.Obj{
 								{"type", "Resource"},
 								{"resource", sdk.Obj{
 									{"name", "cpu"},
-									{"target", sdk.All(target, sdk.Obj{
+									{"target", target.With(sdk.Obj{
 										{type_, sdk.P("cpu").Get("type")},
 										{value, sdk.P("cpu").Get("value")},
 									})},
@@ -138,7 +138,7 @@ func Hpa() ([]byte, error) {
 								{"type", "Resource"},
 								{"resource", sdk.Obj{
 									{"name", "memory"},
-									{"target", sdk.All(target, sdk.Obj{
+									{"target", target.With(sdk.Obj{
 										{type_, sdk.P("mem").Get("type")},
 										{value, sdk.P("mem").Get("value")},
 									})},

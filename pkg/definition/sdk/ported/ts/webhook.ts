@@ -1,5 +1,5 @@
 // webhook, generated from its CUE by structured.GenerateSDK.
-import { all, and, anyType, at, call, closed, context, decl, def, Doc, If, Let, local, objectType, oneOf, open, parameterSchema, paramOf, paramRefs, stringType, usage } from "../../ts/typed";
+import { and, anyType, at, call, closed, context, decl, def, Doc, If, Let, local, objectType, oneOf, open, parameterSchema, paramOf, paramRefs, stringType, usage } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
 import { application, secret } from "../../ts/kinds";
 import { base64, json } from "../../ts/stdlib";
@@ -35,7 +35,7 @@ console.log(defineWorkflowStep({
 		},
 		// #Duration is a Go duration string, which the http provider bounds when the step runs.
 		[duration]: stringType.matches("^(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+$"),
-		[requestTimeout]: all(parameterSchema, {
+		[requestTimeout]: parameterSchema.with({
 			type: duration,
 			description: "The timeout of this request (Go duration string, e.g. \"30s\", \"2m\", \"500ms\"). Defaults to 3s when omitted; must be greater than 0 and at most the controller's maximum, 60s by default. Invalid values fail when the step runs.",
 		}),
@@ -64,11 +64,11 @@ console.log(defineWorkflowStep({
 				body: anyType,
 			}),
 			[opts]: objectType,
-			[Let("req")]: all({
+			[Let("req")]: request.with({
 				header: {
 					"Content-Type": "application/json",
 				},
-			}, request, opts),
+			}, opts),
 			[If(url.value.isSet())]: {
 				post: call(http.HTTPDo, {
 					method: "POST",
@@ -77,7 +77,7 @@ console.log(defineWorkflowStep({
 				}),
 			},
 			[If(and(url.secretRef.isSet(), url.value.isUnset()))]: {
-				secret: all(secretString, {
+				secret: secretString.with({
 					[ref]: url.secretRef,
 				}),
 				post: call(http.HTTPDo, {
@@ -121,7 +121,7 @@ console.log(defineWorkflowStep({
 				value: json.marshal(p.data),
 			},
 		},
-		webhook: all(postJSONTo, {
+		webhook: postJSONTo.with({
 			[url]: p.url,
 			[request]: {
 				body: data.value,

@@ -1,7 +1,7 @@
 """webhook, generated from its CUE by structured.GenerateSDK."""
-from vela_definitions.define import (Doc, If, Let, NULL, all_of, and_, any_type, at, call, closed, context, decl, def_,
-                                     local, object_type, one_of, open_, param_of, param_refs, parameter_schema,
-                                     string_type, usage)
+from vela_definitions.define import (Doc, If, Let, NULL, and_, any_type, at, call, closed, context, decl, def_, local,
+                                     object_type, one_of, open_, param_of, param_refs, parameter_schema, string_type,
+                                     usage)
 from vela_definitions.roles import define_workflow_step
 from vela_definitions.kinds import application, secret
 from vela_definitions.stdlib import base64_, json_
@@ -37,7 +37,7 @@ print(define_workflow_step(
 		},
 		# #Duration is a Go duration string, which the http provider bounds when the step runs.
 		duration: string_type.matches("^(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+$"),
-		requestTimeout: all_of(parameter_schema, {
+		requestTimeout: parameter_schema.with_({
 			"type": duration,
 			"description": "The timeout of this request (Go duration string, e.g. \"30s\", \"2m\", \"500ms\"). Defaults to 3s when omitted; must be greater than 0 and at most the controller's maximum, 60s by default. Invalid values fail when the step runs.",
 		}),
@@ -66,11 +66,11 @@ print(define_workflow_step(
 				"body": any_type,
 			}),
 			opts: object_type,
-			Let("req"): all_of({
+			Let("req"): request.with_({
 				"header": {
 					"Content-Type": "application/json",
 				},
-			}, request, opts),
+			}, opts),
 			If(url.value.is_set()): {
 				"post": call(HttpHTTPDo, HttpHTTPDoParams(
 					method="POST",
@@ -79,7 +79,7 @@ print(define_workflow_step(
 				)),
 			},
 			If(and_(url.secretRef.is_set(), url.value.is_unset())): {
-				"secret": all_of(secretString, {
+				"secret": secretString.with_({
 					ref: url.secretRef,
 				}),
 				"post": call(HttpHTTPDo, HttpHTTPDoParams(
@@ -123,7 +123,7 @@ print(define_workflow_step(
 				"value": json_.marshal(p.data),
 			},
 		},
-		"webhook": all_of(postJSONTo, {
+		"webhook": postJSONTo.with_({
 			url: p.url,
 			request: {
 				"body": data.value,

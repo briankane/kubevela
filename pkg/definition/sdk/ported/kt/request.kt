@@ -16,7 +16,7 @@ fun request(): String = defineWorkflowStep(
 	helpers = obj(
 		// #Duration is a Go duration string, which the http provider bounds when the step runs.
 		duration to stringType.matches("^(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+\$"),
-		requestTimeout to all(parameterSchema, obj(
+		requestTimeout to parameterSchema.with(obj(
 			"type" to duration,
 			"description" to "The timeout of this request (Go duration string, e.g. \"30s\", \"2m\", \"500ms\"). Defaults to 3s when omitted; must be greater than 0 and at most the controller's maximum, 60s by default. Invalid values fail when the step runs.",
 		)),
@@ -70,7 +70,7 @@ fun request(): String = defineWorkflowStep(
 			"continue" to req["\$returns"].isSet(),
 			"message" to fmt("Waiting for response from {}", p("url")),
 		)),
-		"fail" to all(OpSteps, obj(
+		"fail" to OpSteps.with(obj(
 			If(ge(req["\$returns", "statusCode"], 400)) to obj(
 				"requestFail" to all(OpFail, obj(
 					"message" to fmt("request of {} is fail: {}", p("url"), req["\$returns", "statusCode"]),

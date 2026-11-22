@@ -26,7 +26,7 @@ print(define_component(
 	helpers={
 		# #OwnedAppStatus reports the owned Application's health: Ready:<healthy>/<total>
 		# of its components, the shape webservice reports, naming the first failing one.
-		ownedAppStatus: all_of(status_schema, {
+		ownedAppStatus: status_schema.with_({
 			Let("st"): ctx.output.status,
 			Let("phase"): or_else(st.status, ""),
 			Let("services"): or_else(st.services, []),
@@ -45,7 +45,7 @@ print(define_component(
 		# Registry is a component rendering an owned Application. What it renders can
 		# change while the properties stay the same (a new tag, or a tag re-pushed), so
 		# every workflow run applies it again.
-		Let("Registry"): all_of(component_schema, {
+		Let("Registry"): component_schema.with_({
 			"annotations": {
 				"definition.oam.dev/redispatch-on-workflow-run": "true",
 			},

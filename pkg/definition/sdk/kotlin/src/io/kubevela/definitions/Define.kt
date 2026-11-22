@@ -46,6 +46,8 @@ class Ref<out T>(val cue: String, val optional: Boolean = false) : Val<T>, Publi
     fun isSet(): Ref<Boolean> = Ref("($cue != _|_)")
     /** isUnset is whether the value is not set. */
     fun isUnset(): Ref<Boolean> = Ref("($cue == _|_)")
+    /** with is this value holding values too: a schema with values filled in. */
+    fun with(vararg values: Any?): Obj = all(this, *values)
 
     override fun publish(): Any? = mapOf("\$cue" to cue)
 }
@@ -76,6 +78,9 @@ fun cue(src: String): Ref<Nothing> = Ref(src)
 
 /** Obj is an object whose fields keep their order. A key is a field's name, or a key from If, Key, Embed, Let or Doc. */
 class Obj(val fields: List<Pair<String, Any?>>) : Published {
+    /** with is this holding values too. */
+    fun with(vararg values: Any?): Obj = all(this, *values)
+
     override fun publish(): Any? = this
 }
 
@@ -442,6 +447,9 @@ fun toJson(v: Any?): String = when (v) {
  * built from the types here, schemas the definition declares (def) and objects of types.
  */
 class SchemaType internal constructor(private val doc: Any?) : Published {
+    /** with is this holding values too. */
+    fun with(vararg values: Any?): Obj = all(this, *values)
+
     /** default is the type, taking v when nothing else is given. */
     fun default(v: Any?): SchemaType = SchemaType(obj("\$default" to listOf(v, this)))
     /** matches and notMatches constrain a string to match a regular expression, or not to. */

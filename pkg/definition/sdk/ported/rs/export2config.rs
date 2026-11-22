@@ -9,7 +9,7 @@ pub fn export2config() -> String {
 		name: "export2config",
 		imports: vec!["vela/kube"],
 		helpers: Some(obj! {
-			exportCluster => all!(parameter_schema(), obj! {
+			exportCluster => parameter_schema().with(obj! {
 				"type" => string_type(),
 				"default" => "",
 			}),
@@ -20,7 +20,7 @@ pub fn export2config() -> String {
 			"configName" => t::string().describe("Specify the name of the config map"),
 			"namespace" => t::string().describe("Specify the namespace of the config map").optional(),
 			"data" => param_of(obj! {}).describe("Specify the data of config map"),
-			"cluster" => all!(exportCluster.clone(), obj! {
+			"cluster" => exportCluster.clone().with(obj! {
 				"description" => "Specify the cluster of the config map",
 			}),
 		}).into(),

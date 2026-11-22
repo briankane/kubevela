@@ -302,6 +302,10 @@ class SchemaType:
 
     __slots__ = ("_doc",)
 
+    def with_(self, *values: Any) -> Dict[str, Any]:
+        """The type holding values too."""
+        return {"$and": [self, *values]}
+
     def __init__(self, doc: Any) -> None:
         self._doc = doc
 

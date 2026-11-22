@@ -96,7 +96,7 @@ print(define_workflow_step(
 				},
 			}),
 		)),
-		"wait": all_of(succeeded, {
+		"wait": succeeded.with_({
 			job_: job__,
 		}),
 	},

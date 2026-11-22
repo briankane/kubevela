@@ -1,5 +1,5 @@
 // vela-addon, generated from its CUE by structured.GenerateSDK.
-import { all, at, boolType, call, context, decl, def, eq, field, firstOf, fmt, gt, hidden, len, Let, local, oneOf, onlyIf, paramRefs, sourceSchema, stringType, t } from "../../ts/typed";
+import { at, boolType, call, context, decl, def, eq, field, firstOf, fmt, gt, hidden, len, Let, local, oneOf, onlyIf, paramRefs, sourceSchema, stringType, t } from "../../ts/typed";
 import { defineSource } from "../../ts/roles";
 import { application } from "../../ts/kinds";
 import { kube } from "../../ts/source";
@@ -19,7 +19,7 @@ console.log(defineSource({
 	helpers: {
 		[applicationKind]: application({}),
 		// A source reporting live status: kept for a minute, and never served stale.
-		[Let("LiveStatus")]: all(sourceSchema, {
+		[Let("LiveStatus")]: sourceSchema.with({
 			storage: {
 				storageTTL: "1m",
 				onStaleFailure: "fail",

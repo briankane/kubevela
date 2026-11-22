@@ -36,11 +36,11 @@ pub fn pure_ingress() -> String {
 					},
 				},
 			},
-			domain => all!(parameter_schema(), obj! {
+			domain => parameter_schema().with(obj! {
 				"type" => string_type(),
 				"description" => "Specify the domain you want to expose",
 			}),
-			http => all!(parameter_schema(), obj! {
+			http => parameter_schema().with(obj! {
 				"type" => map_type(int_type()),
 				"required" => true,
 				"description" => "Specify the mapping relationship between the http path and the workload port",
@@ -58,7 +58,7 @@ pub fn pure_ingress() -> String {
 		conflicts_with: arr![].into(),
 		workload_ref_path: "".into(),
 		params: decl(obj! {
-			"domain" => all!(domain.clone(), obj! {
+			"domain" => domain.clone().with(obj! {
 				"required" => true,
 			}),
 			"http" => http.clone(),
@@ -81,7 +81,7 @@ pub fn pure_ingress() -> String {
 											If(not(legacy.clone())) => obj! {
 												"pathType" => "ImplementationSpecific",
 											},
-											"backend" => all!(backend.clone(), obj! {
+											"backend" => backend.clone().with(obj! {
 												service => ctx().get("name"),
 												port => v.clone(),
 											}),

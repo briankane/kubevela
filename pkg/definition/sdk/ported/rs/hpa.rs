@@ -15,7 +15,7 @@ pub fn hpa() -> String {
 		name: "hpa",
 		helpers: Some(obj! {
 			// The replica bounds and scale target every HorizontalPodAutoscaler trait takes.
-			scaleParams => all!(params_schema(), obj! {
+			scaleParams => params_schema().with(obj! {
 				"min" => obj! {
 					"type" => int_type(),
 					"default" => 1,
@@ -60,7 +60,7 @@ pub fn hpa() -> String {
 					"averageValue" => value.clone(),
 				},
 			},
-			Let("Autoscaler") => all!(trait_schema(), obj! {
+			Let("Autoscaler") => trait_schema().with(obj! {
 				"appliesTo" => arr![
 					"deployments.apps",
 					"statefulsets.apps",
@@ -99,15 +99,15 @@ pub fn hpa() -> String {
 					"metadata" => obj! {
 						"name" => ctx().get("name"),
 					},
-					"spec" => all!(all!(scaleSpec.clone(), obj! {
+					"spec" => scaleSpec.clone().with(obj! {
 						params => params_.clone(),
-					}), obj! {
+					}).with(obj! {
 						"metrics" => arr![
 							obj! {
 								"type" => "Resource",
 								"resource" => obj! {
 									"name" => "cpu",
-									"target" => all!(target.clone(), obj! {
+									"target" => target.clone().with(obj! {
 										type_ => p("cpu").get("type"),
 										value => p("cpu").get("value"),
 									}),
@@ -117,7 +117,7 @@ pub fn hpa() -> String {
 								"type" => "Resource",
 								"resource" => obj! {
 									"name" => "memory",
-									"target" => all!(target.clone(), obj! {
+									"target" => target.clone().with(obj! {
 										type_ => p("mem").get("type"),
 										value => p("mem").get("value"),
 									}),

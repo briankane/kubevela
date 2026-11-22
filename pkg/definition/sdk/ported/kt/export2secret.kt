@@ -14,7 +14,7 @@ fun export2secret(): String = defineWorkflowStep(
 	name = "export2secret",
 	imports = listOf("vela/kube"),
 	helpers = obj(
-		exportCluster to all(parameterSchema, obj(
+		exportCluster to parameterSchema.with(obj(
 			"type" to stringType,
 			"default" to "",
 		)),
@@ -26,7 +26,7 @@ fun export2secret(): String = defineWorkflowStep(
 		"namespace" to t.string().describe("Specify the namespace of the secret").optional(),
 		"type" to t.string().describe("Specify the type of the secret").optional(),
 		"data" to paramOf(obj()).describe("Specify the data of secret"),
-		"cluster" to all(exportCluster, obj(
+		"cluster" to exportCluster.with(obj(
 			"description" to "Specify the cluster of the secret",
 		)),
 		"kind" to t.enum("generic", "docker-registry").describe("Specify the kind of the secret").default("generic"),

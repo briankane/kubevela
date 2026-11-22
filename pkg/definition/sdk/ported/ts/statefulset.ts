@@ -1,5 +1,5 @@
 // statefulset, generated from its CUE by structured.GenerateSDK.
-import { add, all, and, anyType, at, boolType, componentSchema, context, decl, def, Doc, enumType, eq, firstOf, fmt, ge, hidden, If, intType, key, labelAppComponent, labelAppComponentRevision, labelAppName, len, Let, listFor, listForKV, listType, local, lt, mapType, ne, not, oneOf, onlyIf, optional, orElse, paramOf, paramRefs, paramsSchema, patchKey, spread, statusSchema, stringType, thenFor, usage } from "../../ts/typed";
+import { add, and, anyType, at, boolType, componentSchema, context, decl, def, Doc, enumType, eq, firstOf, fmt, ge, hidden, If, intType, key, labelAppComponent, labelAppComponentRevision, labelAppName, len, Let, listFor, listForKV, listType, local, lt, mapType, ne, not, oneOf, onlyIf, optional, orElse, paramOf, paramRefs, paramsSchema, patchKey, spread, statusSchema, stringType, thenFor, usage } from "../../ts/typed";
 import { defineComponent } from "../../ts/roles";
 import { service } from "../../ts/kinds";
 import { strconv, strings } from "../../ts/stdlib";
@@ -46,7 +46,7 @@ console.log(defineComponent({
 	imports: ["vela/k8s"],
 	helpers: {
 		// _Pod is a workload whose resource carries _pod, the pod template.
-		[pod]: all(componentSchema, {
+		[pod]: componentSchema.with({
 			params: podParams,
 			[Let("vm")]: p.volumeMounts,
 			[Let("mounts")]: listFor([
@@ -221,7 +221,7 @@ console.log(defineComponent({
 		}),
 		// _Service is a long-running apps/v1 workload of kind #kind, its exposed ports
 		// published as the Service #expose.
-		[service_]: all(pod, {
+		[service_]: pod.with({
 			[kind]: stringType,
 			[expose]: stringType,
 			params: serviceParams,
@@ -271,7 +271,7 @@ console.log(defineComponent({
 			outputs: {
 				[key(expose)]: {
 					when: ne(len(exposed), 0),
-					resource: all(k8s.Service, service({
+					resource: k8s.Service.with(service({
 						metadata: {
 							name: ctx.name,
 						},
@@ -287,7 +287,7 @@ console.log(defineComponent({
 			},
 		}),
 		// _Routed is a _Service whose ports may target another container port and pin a node port.
-		[routed]: all(service_, {
+		[routed]: service_.with({
 			params: {
 				ports: {
 					type: listType({
@@ -500,7 +500,7 @@ console.log(defineComponent({
 		}),
 		// #PodParams are the parameters every workload component shares; the probe and
 		// volumeMounts types differ, so each mixin sets them.
-		[podParams]: all(paramsSchema, {
+		[podParams]: paramsSchema.with({
 			labels: {
 				type: mapType(stringType),
 				description: "Specify the labels in the workload",
@@ -551,7 +551,7 @@ console.log(defineComponent({
 			},
 		}),
 		// #ServiceParams are what the long-running workloads add.
-		[serviceParams]: all(paramsSchema, {
+		[serviceParams]: paramsSchema.with({
 			port: {
 				type: intType,
 				hidden: true,
@@ -579,7 +579,7 @@ console.log(defineComponent({
 			},
 		}),
 		// #ReplicaHealth is the health of a Deployment or StatefulSet.
-		[replicaHealth]: all(statusSchema, {
+		[replicaHealth]: statusSchema.with({
 			[Let("out")]: ctx.output,
 			[Let("ready")]: orElse(out.status.readyReplicas, 0),
 			[Let("updated")]: orElse(out.status.updatedReplicas, 0),

@@ -20,7 +20,7 @@ pub fn k8s_update_strategy() -> String {
 		more: obj! {
 			Let("s") => p("strategy"),
 			Let("target") => p("targetKind"),
-			Let("rolling") => all!(rolling.clone(), obj! {
+			Let("rolling") => rolling.clone().with(obj! {
 				If(s.get("rollingStrategy").is_set()) => obj! {
 					..s.get("rollingStrategy"),
 				},

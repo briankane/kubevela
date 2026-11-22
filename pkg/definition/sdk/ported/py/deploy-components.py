@@ -1,6 +1,6 @@
 """deploy-components, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import fmt
-from vela_definitions.define import (Doc, If, Let, all_of, call, context, decl, eq, gt, hidden, key, len_, list_for,
+from vela_definitions.define import (Doc, If, Let, call, context, decl, eq, gt, hidden, key, len_, list_for,
                                      list_for_kv, list_type, local, not_, obj_for, obj_for_kv, only_if, param_of,
                                      param_refs, spread, string_type, usage, workflow_step_schema)
 from vela_definitions.roles import define_workflow_step
@@ -20,7 +20,7 @@ print(define_workflow_step(
 	imports=["vela/builtin", "vela/multicluster", "vela/oam"],
 	helpers={
 		# A step delivering the Application's own components.
-		Let("DeliveryStep"): all_of(workflow_step_schema, {
+		Let("DeliveryStep"): workflow_step_schema.with_({
 			"category": "Application Delivery",
 			"scope": "Application",
 		}),

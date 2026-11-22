@@ -121,14 +121,14 @@ pub fn affinity() -> String {
 				If(given.get("affinity").is_unset()) => obj! {
 					If(given.get("podAffinity").is_set()) => obj! {
 						"affinity" => obj! {
-							"podAffinity" => all!(podAffinity.clone(), obj! {
+							"podAffinity" => podAffinity.clone().with(obj! {
 								rules => given.get("podAffinity"),
 							}),
 						},
 					},
 					If(given.get("podAntiAffinity").is_set()) => obj! {
 						"affinity" => obj! {
-							"podAntiAffinity" => all!(podAffinity.clone(), obj! {
+							"podAntiAffinity" => podAffinity.clone().with(obj! {
 								rules => given.get("podAntiAffinity"),
 							}),
 						},
@@ -203,13 +203,13 @@ pub fn affinity() -> String {
 			Let("scheduleAppComponents") => obj! {
 				"components" => any_type(),
 				"out" => list_for(components.clone(), |c| obj! {
-						If(field!(all!(skipScheduling.clone(), obj! {
+						If(field!(skipScheduling.clone().with(obj! {
 							"name" => c.get("name"),
 							"type" => c.get("type"),
 						}), "skip")) => obj! {
 							..c.clone(),
 						},
-						If(not(field!(all!(skipScheduling.clone(), obj! {
+						If(not(field!(skipScheduling.clone().with(obj! {
 							"name" => c.get("name"),
 							"type" => c.get("type"),
 						}), "skip"))) => obj! {
@@ -237,7 +237,7 @@ pub fn affinity() -> String {
 																	..obj_for_kv(o.get(["spec", "template"]), |k, v| only_if(ne(k.clone(), "spec"), obj! {
 																			key(k.clone()) => v.clone(),
 																		})),
-																	"spec" => all!(scheduled.clone(), obj! {
+																	"spec" => scheduled.clone().with(obj! {
 																		spec => o.get(["spec", "template", "spec"]),
 																	}),
 																},
@@ -265,7 +265,7 @@ pub fn affinity() -> String {
 																			..obj_for_kv(o.get(["spec", "jobTemplate", "spec", "template"]), |k, v| only_if(ne(k.clone(), "spec"), obj! {
 																					key(k.clone()) => v.clone(),
 																				})),
-																			"spec" => all!(scheduled.clone(), obj! {
+																			"spec" => scheduled.clone().with(obj! {
 																				spec => o.get(["spec", "jobTemplate", "spec", "template", "spec"]),
 																			}),
 																		},
@@ -367,7 +367,7 @@ pub fn affinity() -> String {
 			},
 			If(and(and(eq(ctx().get(["output", "kind"]), "Application"), ctx().get(["output", "spec"]).is_set()), ctx().get(["output", "spec", "components"]).is_set())) => obj! {
 				"spec" => obj! {
-					"components" => field!(all!(scheduleAppComponents.clone(), obj! {
+					"components" => field!(scheduleAppComponents.clone().with(obj! {
 						"components" => ctx().get(["output", "spec", "components"]),
 					}), "out"),
 				},
@@ -403,7 +403,7 @@ pub fn affinity() -> String {
 					If(and(and(eq(o.get("kind"), "Application"), o.get("spec").is_set()), o.get(["spec", "components"]).is_set())) => obj! {
 						key(name.clone()) => obj! {
 							"spec" => obj! {
-								"components" => field!(all!(scheduleAppComponents.clone(), obj! {
+								"components" => field!(scheduleAppComponents.clone().with(obj! {
 									"components" => o.get(["spec", "components"]),
 								}), "out"),
 							},

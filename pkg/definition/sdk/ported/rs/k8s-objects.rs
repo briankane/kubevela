@@ -10,7 +10,7 @@ pub fn k8s_objects() -> String {
 			// Objects is a component whose objects are given as properties: the first is
 			// the output and the rest are outputs, numbered from one. Each definition gives
 			// the objects param its type.
-			Let("Objects") => all!(component_schema(), obj! {
+			Let("Objects") => component_schema().with(obj! {
 				"params" => obj! {
 					"objects" => obj! {},
 				},

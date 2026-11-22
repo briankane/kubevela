@@ -1,6 +1,6 @@
 """deploy, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, fmt, integer, list_of, string
-from vela_definitions.define import (If, Let, all_of, call, context, decl, eq, local, param_refs, workflow_step_schema)
+from vela_definitions.define import (If, Let, call, context, decl, eq, local, param_refs, workflow_step_schema)
 from vela_definitions.roles import define_workflow_step
 from vela_definitions.providers import BuiltinSuspend, BuiltinSuspendParams, MulticlusterDeploy, MulticlusterDeployParams
 
@@ -13,7 +13,7 @@ print(define_workflow_step(
 	imports=["vela/builtin", "vela/multicluster"],
 	helpers={
 		# A step delivering the Application's own components.
-		Let("DeliveryStep"): all_of(workflow_step_schema, {
+		Let("DeliveryStep"): workflow_step_schema.with_({
 			"category": "Application Delivery",
 			"scope": "Application",
 		}),

@@ -37,7 +37,7 @@ func Sidecar() ([]byte, error) {
 		Helpers: sdk.Obj{
 			// A trait patching the pod template of the common pod-owning workloads, which
 			// restarts their pods.
-			{sdk.Let("PodTrait"), sdk.All(sdk.TraitSchema, sdk.Obj{
+			{sdk.Let("PodTrait"), sdk.TraitSchema.With(sdk.Obj{
 				{"podDisruptive", true},
 				{"appliesTo", sdk.ListType(sdk.StringType).Default(sdk.Arr{
 					"deployments.apps",
@@ -73,7 +73,7 @@ func Sidecar() ([]byte, error) {
 				}},
 			}},
 			// A trait adding a container of its own to the pod, called a #kind container.
-			{sdk.Let("AddsContainer"), sdk.All(podTrait, sdk.Obj{
+			{sdk.Let("AddsContainer"), podTrait.With(sdk.Obj{
 				{kind, sdk.StringType},
 				{"params", sdk.Obj{
 					{"name", sdk.Obj{

@@ -45,7 +45,7 @@ func Module() ([]byte, error) {
 		Helpers: sdk.Obj{
 			// #OwnedAppStatus reports the owned Application's health: Ready:<healthy>/<total>
 			// of its components, the shape webservice reports, naming the first failing one.
-			{ownedAppStatus, sdk.All(sdk.StatusSchema, sdk.Obj{
+			{ownedAppStatus, sdk.StatusSchema.With(sdk.Obj{
 				{sdk.Let("st"), ctx.Get("output", "status")},
 				{sdk.Let("phase"), sdk.OrElse(st.Get("status"), "")},
 				{sdk.Let("services"), sdk.OrElse(st.Get("services"), sdk.Arr{})},
@@ -66,7 +66,7 @@ func Module() ([]byte, error) {
 			// Registry is a component rendering an owned Application. What it renders can
 			// change while the properties stay the same (a new tag, or a tag re-pushed), so
 			// every workflow run applies it again.
-			{sdk.Let("Registry"), sdk.All(sdk.ComponentSchema, sdk.Obj{
+			{sdk.Let("Registry"), sdk.ComponentSchema.With(sdk.Obj{
 				{"annotations", sdk.Obj{
 					{"definition.oam.dev/redispatch-on-workflow-run", "true"},
 				}},

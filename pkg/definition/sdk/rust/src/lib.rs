@@ -345,6 +345,15 @@ macro_rules! all {
     };
 }
 
+/// With is any value holding another too: a schema with values filled in,
+/// component_schema().with(obj!{...}).
+pub trait With: IntoValue + Sized {
+    fn with(self, v: impl IntoValue) -> Value {
+        all!(self, v)
+    }
+}
+impl<T: IntoValue> With for T {}
+
 /// p reads a parameter's value.
 pub fn p(name: &str) -> Cue {
     Cue(selector("params", name) + ".value")

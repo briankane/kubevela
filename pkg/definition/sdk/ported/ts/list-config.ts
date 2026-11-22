@@ -1,5 +1,5 @@
 // list-config, generated from its CUE by structured.GenerateSDK.
-import { all, call, context, decl, def, Let, local, parameterSchema, paramRefs, stringType, t, workflowStepSchema } from "../../ts/typed";
+import { call, context, decl, def, Let, local, parameterSchema, paramRefs, stringType, t, workflowStepSchema } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
 import { config } from "../../ts/providers";
 
@@ -14,13 +14,13 @@ console.log(defineWorkflowStep({
 	helpers: {
 		// A default read from the context is not concrete when the schema is
 		// published, so required keeps the parameter listed as required there.
-		[configNamespace]: all(parameterSchema, {
+		[configNamespace]: parameterSchema.with({
 			type: stringType,
 			default: ctx.namespace,
 			required: true,
 			description: "Specify the namespace of the config.",
 		}),
-		[Let("ConfigStep")]: all(workflowStepSchema, {
+		[Let("ConfigStep")]: workflowStepSchema.with({
 			category: "Config Management",
 		}),
 	},

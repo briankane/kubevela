@@ -1,5 +1,5 @@
 """lifecycle, generated from its CUE by structured.GenerateSDK."""
-from vela_definitions.define import (If, Let, all_of, context, decl, def_, int_type, list_type, local, one_of, optional,
+from vela_definitions.define import (If, Let, context, decl, def_, int_type, list_type, local, one_of, optional,
                                      param_of, param_refs, string_type, trait_schema)
 from vela_definitions.roles import define_trait
 
@@ -14,7 +14,7 @@ print(define_trait(
 	helpers={
 		# A trait patching the pod template of the common pod-owning workloads, which
 		# restarts their pods.
-		Let("PodTrait"): all_of(trait_schema, {
+		Let("PodTrait"): trait_schema.with_({
 			"podDisruptive": True,
 			"appliesTo": list_type(string_type).default([
 				"deployments.apps",

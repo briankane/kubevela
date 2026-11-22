@@ -152,14 +152,14 @@ func Affinity() ([]byte, error) {
 				{sdk.If(given.Get("affinity").IsUnset()), sdk.Obj{
 					{sdk.If(given.Get("podAffinity").IsSet()), sdk.Obj{
 						{"affinity", sdk.Obj{
-							{"podAffinity", sdk.All(podAffinity, sdk.Obj{
+							{"podAffinity", podAffinity.With(sdk.Obj{
 								{rules, given.Get("podAffinity")},
 							})},
 						}},
 					}},
 					{sdk.If(given.Get("podAntiAffinity").IsSet()), sdk.Obj{
 						{"affinity", sdk.Obj{
-							{"podAntiAffinity", sdk.All(podAffinity, sdk.Obj{
+							{"podAntiAffinity", podAffinity.With(sdk.Obj{
 								{rules, given.Get("podAntiAffinity")},
 							})},
 						}},
@@ -247,13 +247,13 @@ func Affinity() ([]byte, error) {
 				{"components", sdk.AnyType},
 				{"out", sdk.ListFor(components, func(c sdk.Dyn) any {
 					return sdk.Obj{
-						{sdk.If(sdk.Field(sdk.All(skipScheduling, sdk.Obj{
+						{sdk.If(sdk.Field(skipScheduling.With(sdk.Obj{
 							{"name", c.Get("name")},
 							{"type", c.Get("type")},
 						}), "skip")), sdk.Obj{
 							sdk.Spread(c),
 						}},
-						{sdk.If(sdk.Not(sdk.Field(sdk.All(skipScheduling, sdk.Obj{
+						{sdk.If(sdk.Not(sdk.Field(skipScheduling.With(sdk.Obj{
 							{"name", c.Get("name")},
 							{"type", c.Get("type")},
 						}), "skip"))), sdk.Obj{
@@ -292,7 +292,7 @@ func Affinity() ([]byte, error) {
 																			{sdk.Key(k), v},
 																		})
 																	})),
-																	{"spec", sdk.All(scheduled, sdk.Obj{
+																	{"spec", scheduled.With(sdk.Obj{
 																		{spec, o.Get("spec", "template", "spec")},
 																	})},
 																}},
@@ -330,7 +330,7 @@ func Affinity() ([]byte, error) {
 																					{sdk.Key(k), v},
 																				})
 																			})),
-																			{"spec", sdk.All(scheduled, sdk.Obj{
+																			{"spec", scheduled.With(sdk.Obj{
 																				{spec, o.Get("spec", "jobTemplate", "spec", "template", "spec")},
 																			})},
 																		}},
@@ -436,7 +436,7 @@ func Affinity() ([]byte, error) {
 			}},
 			{sdk.If(sdk.And(sdk.And(sdk.Eq(ctx.Get("output", "kind"), "Application"), ctx.Get("output", "spec").IsSet()), ctx.Get("output", "spec", "components").IsSet())), sdk.Obj{
 				{"spec", sdk.Obj{
-					{"components", sdk.Field(sdk.All(scheduleAppComponents, sdk.Obj{
+					{"components", sdk.Field(scheduleAppComponents.With(sdk.Obj{
 						{"components", ctx.Get("output", "spec", "components")},
 					}), "out")},
 				}},
@@ -473,7 +473,7 @@ func Affinity() ([]byte, error) {
 					{sdk.If(sdk.And(sdk.And(sdk.Eq(o.Get("kind"), "Application"), o.Get("spec").IsSet()), o.Get("spec", "components").IsSet())), sdk.Obj{
 						{sdk.Key(name), sdk.Obj{
 							{"spec", sdk.Obj{
-								{"components", sdk.Field(sdk.All(scheduleAppComponents, sdk.Obj{
+								{"components", sdk.Field(scheduleAppComponents.With(sdk.Obj{
 									{"components", o.Get("spec", "components")},
 								}), "out")},
 							}},

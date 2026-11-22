@@ -1,6 +1,6 @@
 """init-container, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import enum, fmt, string
-from vela_definitions.define import (Doc, If, Let, all_of, context, decl, def_, list_type, local, optional, param_of,
+from vela_definitions.define import (Doc, If, Let, context, decl, def_, list_type, local, optional, param_of,
                                      param_refs, patch_key, string_type, trait_schema, usage)
 from vela_definitions.roles import define_trait
 from vela_definitions.stdlib import list_
@@ -21,7 +21,7 @@ print(define_trait(
 	helpers={
 		# A trait patching the pod template of the common pod-owning workloads, which
 		# restarts their pods.
-		Let("PodTrait"): all_of(trait_schema, {
+		Let("PodTrait"): trait_schema.with_({
 			"podDisruptive": True,
 			"appliesTo": list_type(string_type).default([
 				"deployments.apps",
@@ -57,7 +57,7 @@ print(define_trait(
 			},
 		},
 		# A trait adding a container of its own to the pod, called a #kind container.
-		Let("AddsContainer"): all_of(podTrait, {
+		Let("AddsContainer"): podTrait.with_({
 			kind: string_type,
 			"params": {
 				"name": {

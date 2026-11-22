@@ -39,7 +39,7 @@ func Resource() ([]byte, error) {
 		Helpers: sdk.Obj{
 			// A trait patching the pod template of the common pod-owning workloads, which
 			// restarts their pods.
-			{sdk.Let("PodTrait"), sdk.All(sdk.TraitSchema, sdk.Obj{
+			{sdk.Let("PodTrait"), sdk.TraitSchema.With(sdk.Obj{
 				{"podDisruptive", true},
 				{"appliesTo", sdk.ListType(sdk.StringType).Default(sdk.Arr{
 					"deployments.apps",

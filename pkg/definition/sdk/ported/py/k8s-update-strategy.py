@@ -1,7 +1,7 @@
 """k8s-update-strategy, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import enum, string
-from vela_definitions.define import (Doc, If, Let, all_of, and_, context, decl, def_, eq, int_type, local, ne, one_of,
-                                     optional, param_of, param_refs, patch_strategy, spread, string_type, usage)
+from vela_definitions.define import (Doc, If, Let, and_, context, decl, def_, eq, int_type, local, ne, one_of, optional,
+                                     param_of, param_refs, patch_strategy, spread, string_type, usage)
 from vela_definitions.roles import define_trait
 
 p = param_refs()
@@ -24,7 +24,7 @@ print(define_trait(
 	more={
 		Let("s"): p.strategy,
 		Let("target"): p.targetKind,
-		Let("rolling"): all_of(rolling, {
+		Let("rolling"): rolling.with_({
 			If(s.rollingStrategy.is_set()): {
 				**spread(s.rollingStrategy),
 			},

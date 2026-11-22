@@ -35,21 +35,21 @@ func CreateConfig() ([]byte, error) {
 		Name:    "create-config",
 		Imports: []string{"vela/config"},
 		Helpers: sdk.Obj{
-			{configName, sdk.All(sdk.ParameterSchema, sdk.Obj{
+			{configName, sdk.ParameterSchema.With(sdk.Obj{
 				{"type", sdk.StringType},
 				{"required", true},
 				{"description", "Specify the name of the config."},
 			})},
 			// A default read from the context is not concrete when the schema is
 			// published, so required keeps the parameter listed as required there.
-			{configNamespace, sdk.All(sdk.ParameterSchema, sdk.Obj{
+			{configNamespace, sdk.ParameterSchema.With(sdk.Obj{
 				{"type", sdk.StringType},
 				{"default", ctx.Get("namespace")},
 				{"required", true},
 				{"description", "Specify the namespace of the config."},
 			})},
 			// The parameters naming one config.
-			{configParams, sdk.All(sdk.ParamsSchema, sdk.Obj{
+			{configParams, sdk.ParamsSchema.With(sdk.Obj{
 				{"name", configName},
 				{"namespace", configNamespace},
 			})},
@@ -59,13 +59,13 @@ func CreateConfig() ([]byte, error) {
 				{"name", params.Get("name", "value")},
 				{"namespace", params.Get("namespace", "value")},
 			})},
-			{sdk.Let("ConfigStep"), sdk.All(sdk.WorkflowStepSchema, sdk.Obj{
+			{sdk.Let("ConfigStep"), sdk.WorkflowStepSchema.With(sdk.Obj{
 				{"category", "Config Management"},
 			})},
 		},
 		With:        []any{configStep},
 		Description: "Create or update a config: a Config the Config controller renders into its Secret, written through the application and garbage-collected with it (a legacy Secret where the cluster does not serve the Config kind)",
-		Params: sdk.All(configParams, sdk.Obj{
+		Params: configParams.With(sdk.Obj{
 			{"template", sdk.Obj{
 				{"type", sdk.StringType},
 				{"description", "Specify the template of the config."},
@@ -78,7 +78,7 @@ func CreateConfig() ([]byte, error) {
 		}),
 		Run: sdk.Obj{
 			{"deploy", sdk.All(sdk.ConfigCreateConfig, sdk.Obj{
-				{"$params", sdk.All(configRef, sdk.Obj{
+				{"$params", configRef.With(sdk.Obj{
 					{params, params_},
 					{sdk.If(sdk.P("template").IsSet()), sdk.Obj{
 						{"template", sdk.P("template")},

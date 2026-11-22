@@ -1,5 +1,5 @@
 """pure-ingress, generated from its CUE by structured.GenerateSDK."""
-from vela_definitions.define import (If, Let, add, all_of, at, context, decl, def_, field, first_of, gt, int_type, len_,
+from vela_definitions.define import (If, Let, add, at, context, decl, def_, field, first_of, gt, int_type, len_,
                                      list_for_kv, local, lt, map_type, not_, only_if, param_refs, parameter_schema,
                                      string_type)
 from vela_definitions.roles import define_trait
@@ -40,11 +40,11 @@ print(define_trait(
 				},
 			},
 		},
-		domain: all_of(parameter_schema, {
+		domain: parameter_schema.with_({
 			"type": string_type,
 			"description": "Specify the domain you want to expose",
 		}),
-		http: all_of(parameter_schema, {
+		http: parameter_schema.with_({
 			"type": map_type(int_type),
 			"required": True,
 			"description": "Specify the mapping relationship between the http path and the workload port",
@@ -62,7 +62,7 @@ print(define_trait(
 	conflictsWith=[],
 	workloadRefPath="",
 	params=decl({
-		"domain": all_of(domain, {
+		"domain": domain.with_({
 			"required": True,
 		}),
 		"http": http,
@@ -85,7 +85,7 @@ print(define_trait(
 										If(not_(legacy)): {
 											"pathType": "ImplementationSpecific",
 										},
-										"backend": all_of(backend, {
+										"backend": backend.with_({
 											service: ctx.name,
 											port: v,
 										}),

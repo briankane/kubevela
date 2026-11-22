@@ -1,5 +1,5 @@
 // cron-task, generated from its CUE by structured.GenerateSDK.
-import { all, and, at, componentSchema, context, decl, def, Doc, enumType, eq, ge, hidden, If, intType, labelAppComponent, labelAppName, len, Let, listFor, listForKV, listType, local, lt, mapType, oneOf, onlyIf, optional, orElse, paramOf, paramRefs, paramsSchema, spread, stringType, t, thenFor, usage } from "../../ts/typed";
+import { and, at, componentSchema, context, decl, def, Doc, enumType, eq, ge, hidden, If, intType, labelAppComponent, labelAppName, len, Let, listFor, listForKV, listType, local, lt, mapType, oneOf, onlyIf, optional, orElse, paramOf, paramRefs, paramsSchema, spread, stringType, t, thenFor, usage } from "../../ts/typed";
 import { defineComponent } from "../../ts/roles";
 import { k8s } from "../../ts/workload";
 
@@ -28,7 +28,7 @@ console.log(defineComponent({
 	imports: ["vela/k8s"],
 	helpers: {
 		// _Pod is a workload whose resource carries _pod, the pod template.
-		[pod]: all(componentSchema, {
+		[pod]: componentSchema.with({
 			params: podParams,
 			[Let("vm")]: p.volumeMounts,
 			[Let("mounts")]: listFor([
@@ -337,7 +337,7 @@ console.log(defineComponent({
 		}),
 		// #PodParams are the parameters every workload component shares; the probe and
 		// volumeMounts types differ, so each mixin sets them.
-		[podParams]: all(paramsSchema, {
+		[podParams]: paramsSchema.with({
 			labels: {
 				type: mapType(stringType),
 				description: "Specify the labels in the workload",
@@ -404,7 +404,7 @@ console.log(defineComponent({
 	},
 	// The resource is a CronJob, checked field by field.
 	workload: {
-		resource: all(k8s.CronJob, {
+		resource: k8s.CronJob.with({
 			[If(lt(ctx.clusterVersion.minor, 25))]: {
 				apiVersion: "batch/v1beta1",
 			},

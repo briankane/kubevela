@@ -89,16 +89,15 @@ console.log(defineComponent({
 		},
 	},
 }).describe("Chart source configuration"),
-		"release": all({
+		"release": {
 			description: "Release configuration (optional - uses context defaults)",
-		}, {
 			type: {
 				[Doc(optional("name"))]: "Release name (defaults to component name)",
 				[optional("name")]: stringType.default(ctx.name),
 				[Doc(optional("namespace"))]: "Target namespace (defaults to Application namespace)",
 				[optional("namespace")]: stringType.default(ctx.namespace),
 			},
-		}),
+		},
 		"values": paramOf(objectType).describe("Inline values merged with the highest priority; override everything in valuesFrom.").optional(),
 		"valuesFrom": paramOf(listType({
 	[Doc("kind")]: usage("Source kind. Only Secret and ConfigMap are supported; OCIRepository is reserved for a future release."),
@@ -112,9 +111,8 @@ console.log(defineComponent({
 	[Doc(optional("optional"))]: usage("If true, a missing Secret/ConfigMap or missing key is skipped silently. Parse errors and permission errors still fail the render."),
 	[optional("optional")]: boolType.default(false),
 })).describe("Additional values sources merged in array order. Later entries override earlier ones on conflict, and inline `values` override everything in valuesFrom. Deep-merges map keys; arrays are replaced (not concatenated); null is preserved. On every reconcile the controller computes a content fingerprint over all referenced sources and folds it into the workflow revision; an external edit to a referenced ConfigMap/Secret triggers a `helm upgrade` on the next reconcile (default resync ~5 min). Sources are read from the control-plane cluster regardless of where the chart is deployed. Suppressed when the `app.oam.dev/publishVersion` annotation is set so explicit pins remain hard.").optional(),
-		"healthStatus": all({
+		"healthStatus": {
 			description: "Health status criteria - defines when the Helm deployment is considered healthy",
-		}, {
 			type: listType({
 				[Doc("resource")]: "Resource to check",
 				resource: {
@@ -130,10 +128,9 @@ console.log(defineComponent({
 					[optional("status")]: enumType("True", "False"),
 				},
 			}),
-		}),
-		"options": all({
+		},
+		"options": {
 			description: "Rendering options",
-		}, {
 			type: {
 				[optional("includeCRDs")]: boolType.default(true),
 				[optional("skipTests")]: boolType.default(true),
@@ -165,7 +162,7 @@ console.log(defineComponent({
 					[optional("mutableTTL")]: stringType,
 				},
 			},
-		}),
+		},
 	}),
 	// The output is a ConfigMap recording the release, a stable primary
 	// resource whatever the chart holds and in whatever order it renders.

@@ -53,7 +53,7 @@ pub fn git_file() -> String {
 			path => p("path"),
 			"output" => obj! {
 				"found" => file.get(["$returns", "found"]),
-				"content" => first_of!(only_if(not(file.get(["$returns", "found"])), Value::Null), field!(all!(decoded.clone(), obj! {
+				"content" => first_of!(only_if(not(file.get(["$returns", "found"])), Value::Null), field!(decoded.clone().with(obj! {
 					text => file.get(["$returns", "content"]),
 					json_ => strings::has_suffix(path.clone(), ".json"),
 					yaml_ => or(strings::has_suffix(path.clone(), ".yaml"), strings::has_suffix(path.clone(), ".yml")),

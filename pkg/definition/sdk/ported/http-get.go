@@ -59,7 +59,7 @@ func HttpGet() ([]byte, error) {
 			{"url", sdk.String().Describe("The URL to GET")},
 		}),
 		Run: sdk.Obj{
-			{res, sdk.All(source.HttpGet, sdk.Obj{
+			{res, source.HttpGet.With(sdk.Obj{
 				{"$params", sdk.Obj{
 					{"url", sdk.P("url")},
 				}},
@@ -71,7 +71,7 @@ func HttpGet() ([]byte, error) {
 			{contentType, sdk.OneOf("").Default(sdk.Strings.ToLower(sdk.At(sdk.At(res.Get("$returns", "header"), "Content-Type"), 0)))},
 			{"output", sdk.Obj{
 				{"statusCode", status},
-				{"content", sdk.Field(sdk.All(decoded, sdk.Obj{
+				{"content", sdk.Field(decoded.With(sdk.Obj{
 					{text, sdk.OneOf("").Default(res.Get("$returns", "body"))},
 					{json, sdk.Strings.Contains(contentType, "json")},
 					{yaml, sdk.Or(sdk.Strings.Contains(contentType, "yaml"), sdk.Strings.Contains(contentType, "yml"))},

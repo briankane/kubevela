@@ -1,5 +1,5 @@
 // vela-app, generated from its CUE by structured.GenerateSDK.
-import { all, and, anyType, boolType, call, context, decl, def, eq, field, firstOf, fmt, gt, hidden, If, key, len, Let, listFor, listType, local, mapType, ne, not, objFor, oneOf, onlyIf, optional, paramRefs, sourceSchema, spread, stringType, t } from "../../ts/typed";
+import { and, anyType, boolType, call, context, decl, def, eq, field, firstOf, fmt, gt, hidden, If, key, len, Let, listFor, listType, local, mapType, ne, not, objFor, oneOf, onlyIf, optional, paramRefs, sourceSchema, spread, stringType, t } from "../../ts/typed";
 import { defineSource } from "../../ts/roles";
 import { application } from "../../ts/kinds";
 import { kube } from "../../ts/source";
@@ -42,7 +42,7 @@ console.log(defineSource({
 			out: firstOf(onlyIf(ne(oneOf("").default(service.cluster), ""), oneOf("").default(service.cluster)), "local"),
 		},
 		// A source reporting live status: kept for a minute, and never served stale.
-		[Let("LiveStatus")]: all(sourceSchema, {
+		[Let("LiveStatus")]: sourceSchema.with({
 			storage: {
 				storageTTL: "1m",
 				onStaleFailure: "fail",
@@ -83,7 +83,7 @@ console.log(defineSource({
 	run: {
 		[ns]: oneOf(ctx.namespace).default(p.namespace),
 		[app]: call(kube.Get, {
-			resource: all(application_, {
+			resource: application_.with({
 				[name]: p.name,
 				[namespace]: ns,
 			}),
@@ -92,7 +92,7 @@ console.log(defineSource({
 		[services]: oneOf([]).default(status.services),
 		[placed]: listFor(services, (s) => ({
 				name: s.name,
-				cluster: field(all(clusterOf, {
+				cluster: field(clusterOf.with({
 					[service]: s,
 				}), "out"),
 				healthy: s.healthy,

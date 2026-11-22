@@ -22,7 +22,7 @@ fun k8sUpdateStrategy(): String = defineTrait(
 	more = obj(
 		Let("s") to p("strategy"),
 		Let("target") to p("targetKind"),
-		Let("rolling") to all(rolling, obj(
+		Let("rolling") to rolling.with(obj(
 			If(s["rollingStrategy"].isSet()) to obj(
 				spread(s["rollingStrategy"]),
 			),

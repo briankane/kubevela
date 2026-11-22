@@ -18,21 +18,21 @@ print(define_workflow_step(
 	"read-config",
 	imports=["vela/config"],
 	helpers={
-		configName: all_of(parameter_schema, {
+		configName: parameter_schema.with_({
 			"type": string_type,
 			"required": True,
 			"description": "Specify the name of the config.",
 		}),
 		# A default read from the context is not concrete when the schema is
 		# published, so required keeps the parameter listed as required there.
-		configNamespace: all_of(parameter_schema, {
+		configNamespace: parameter_schema.with_({
 			"type": string_type,
 			"default": ctx.namespace,
 			"required": True,
 			"description": "Specify the namespace of the config.",
 		}),
 		# The parameters naming one config.
-		configParams: all_of(params_schema, {
+		configParams: params_schema.with_({
 			"name": configName,
 			"namespace": configNamespace,
 		}),
@@ -42,7 +42,7 @@ print(define_workflow_step(
 			"name": params.name.value,
 			"namespace": params.namespace.value,
 		}),
-		Let("ConfigStep"): all_of(workflow_step_schema, {
+		Let("ConfigStep"): workflow_step_schema.with_({
 			"category": "Config Management",
 		}),
 	},
@@ -51,7 +51,7 @@ print(define_workflow_step(
 	params=configParams,
 	run={
 		"output": all_of(ConfigReadConfig, {
-			"$params": all_of(configRef, {
+			"$params": configRef.with_({
 				params: params_,
 			}),
 		}),

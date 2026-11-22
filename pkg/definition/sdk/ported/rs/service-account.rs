@@ -126,7 +126,7 @@ pub fn service_account() -> String {
 			},
 			"cluster-role" => obj! {
 				"when" => gt(len(cluster.clone()), 0),
-				"resource" => all!(role.clone(), obj! {
+				"resource" => role.clone().with(obj! {
 					kind => "ClusterRole",
 					name => clusterName.clone(),
 					privileges_ => cluster.clone(),
@@ -134,7 +134,7 @@ pub fn service_account() -> String {
 			},
 			"cluster-role-binding" => obj! {
 				"when" => gt(len(cluster.clone()), 0),
-				"resource" => all!(binding.clone(), obj! {
+				"resource" => binding.clone().with(obj! {
 					kind => "ClusterRole",
 					name => clusterName.clone(),
 					account => account_.clone(),
@@ -142,7 +142,7 @@ pub fn service_account() -> String {
 			},
 			"role" => obj! {
 				"when" => gt(len(namespaced.clone()), 0),
-				"resource" => all!(role.clone(), obj! {
+				"resource" => role.clone().with(obj! {
 					kind => "Role",
 					name => account_.clone(),
 					privileges_ => namespaced.clone(),
@@ -150,7 +150,7 @@ pub fn service_account() -> String {
 			},
 			"role-binding" => obj! {
 				"when" => gt(len(namespaced.clone()), 0),
-				"resource" => all!(binding.clone(), obj! {
+				"resource" => binding.clone().with(obj! {
 					kind => "Role",
 					name => account_.clone(),
 					account => account_.clone(),

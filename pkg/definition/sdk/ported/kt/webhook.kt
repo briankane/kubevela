@@ -33,7 +33,7 @@ fun webhook(): String = defineWorkflowStep(
 		),
 		// #Duration is a Go duration string, which the http provider bounds when the step runs.
 		duration to stringType.matches("^(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+\$"),
-		requestTimeout to all(parameterSchema, obj(
+		requestTimeout to parameterSchema.with(obj(
 			"type" to duration,
 			"description" to "The timeout of this request (Go duration string, e.g. \"30s\", \"2m\", \"500ms\"). Defaults to 3s when omitted; must be greater than 0 and at most the controller's maximum, 60s by default. Invalid values fail when the step runs.",
 		)),
@@ -62,11 +62,11 @@ fun webhook(): String = defineWorkflowStep(
 				"body" to anyType,
 			)),
 			opts to objectType,
-			Let("req") to all(obj(
+			Let("req") to request.with(obj(
 				"header" to obj(
 					"Content-Type" to "application/json",
 				),
-			), request, opts),
+			), opts),
 			If(url["value"].isSet()) to obj(
 				"post" to call(HttpHTTPDo, HttpHTTPDoParams(
 					method = v<String>("POST"),
@@ -75,7 +75,7 @@ fun webhook(): String = defineWorkflowStep(
 				)),
 			),
 			If(and(url["secretRef"].isSet(), url["value"].isUnset())) to obj(
-				"secret" to all(secretString, obj(
+				"secret" to secretString.with(obj(
 					ref to url["secretRef"],
 				)),
 				"post" to call(HttpHTTPDo, HttpHTTPDoParams(
@@ -119,7 +119,7 @@ fun webhook(): String = defineWorkflowStep(
 				"value" to json.marshal(p("data")),
 			),
 		),
-		"webhook" to all(postJSONTo, obj(
+		"webhook" to postJSONTo.with(obj(
 			url to p("url"),
 			request to obj(
 				"body" to data["value"],

@@ -188,7 +188,7 @@ console.log(defineWorkflowStep({
 				},
 			},
 		},
-		wait: all(succeeded, {
+		wait: succeeded.with({
 			[job_]: job__,
 		}),
 	},

@@ -32,7 +32,7 @@ func Export2secret() ([]byte, error) {
 		Name:    "export2secret",
 		Imports: []string{"vela/kube"},
 		Helpers: sdk.Obj{
-			{exportCluster, sdk.All(sdk.ParameterSchema, sdk.Obj{
+			{exportCluster, sdk.ParameterSchema.With(sdk.Obj{
 				{"type", sdk.StringType},
 				{"default", ""},
 			})},
@@ -44,7 +44,7 @@ func Export2secret() ([]byte, error) {
 			{"namespace", sdk.String().Describe("Specify the namespace of the secret").Optional()},
 			{"type", sdk.String().Describe("Specify the type of the secret").Optional()},
 			{"data", sdk.ParamOf(sdk.Obj{}).Describe("Specify the data of secret")},
-			{"cluster", sdk.All(exportCluster, sdk.Obj{
+			{"cluster", exportCluster.With(sdk.Obj{
 				{"description", "Specify the cluster of the secret"},
 			})},
 			{"kind", sdk.Enum("generic", "docker-registry").Describe("Specify the kind of the secret").Default("generic")},

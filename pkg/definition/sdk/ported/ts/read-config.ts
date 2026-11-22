@@ -17,21 +17,21 @@ console.log(defineWorkflowStep({
 	name: "read-config",
 	imports: ["vela/config"],
 	helpers: {
-		[configName]: all(parameterSchema, {
+		[configName]: parameterSchema.with({
 			type: stringType,
 			required: true,
 			description: "Specify the name of the config.",
 		}),
 		// A default read from the context is not concrete when the schema is
 		// published, so required keeps the parameter listed as required there.
-		[configNamespace]: all(parameterSchema, {
+		[configNamespace]: parameterSchema.with({
 			type: stringType,
 			default: ctx.namespace,
 			required: true,
 			description: "Specify the namespace of the config.",
 		}),
 		// The parameters naming one config.
-		[configParams]: all(paramsSchema, {
+		[configParams]: paramsSchema.with({
 			name: configName,
 			namespace: configNamespace,
 		}),
@@ -41,7 +41,7 @@ console.log(defineWorkflowStep({
 			name: params.name.value,
 			namespace: params.namespace.value,
 		}),
-		[Let("ConfigStep")]: all(workflowStepSchema, {
+		[Let("ConfigStep")]: workflowStepSchema.with({
 			category: "Config Management",
 		}),
 	},
@@ -50,7 +50,7 @@ console.log(defineWorkflowStep({
 	params: configParams,
 	run: {
 		output: all(config.ReadConfig, {
-			$params: all(configRef, {
+			$params: configRef.with({
 				[params]: params_,
 			}),
 		}),

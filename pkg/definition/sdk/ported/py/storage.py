@@ -1,9 +1,9 @@
 """storage, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import fmt
-from vela_definitions.define import (Doc, If, Let, add, all_of, any_type, at, bool_type, context, decl, def_, eq,
-                                     int_type, key, list_for, list_for_kv, list_type, local, map_type, markers, not_,
-                                     obj_for, object_type, one_of, only_if, optional, or_else, param_of, param_refs,
-                                     patch_key, patch_strategy, rest, spread, string_type, then_for, trait_schema)
+from vela_definitions.define import (Doc, If, Let, add, any_type, at, bool_type, context, decl, def_, eq, int_type, key,
+                                     list_for, list_for_kv, list_type, local, map_type, markers, not_, obj_for,
+                                     object_type, one_of, only_if, optional, or_else, param_of, param_refs, patch_key,
+                                     patch_strategy, rest, spread, string_type, then_for, trait_schema)
 from vela_definitions.roles import define_trait
 from vela_definitions.kinds import config_map, persistent_volume_claim, secret
 from vela_definitions.stdlib import list_
@@ -32,7 +32,7 @@ print(define_trait(
 	helpers={
 		# A trait patching the pod template of the common pod-owning workloads, which
 		# restarts their pods.
-		Let("PodTrait"): all_of(trait_schema, {
+		Let("PodTrait"): trait_schema.with_({
 			"podDisruptive": True,
 			"appliesTo": list_type(string_type).default([
 				"deployments.apps",
@@ -130,25 +130,25 @@ print(define_trait(
 		},
 		Let("mounts"): list_.concat([
 			[
-				list_for(pvcs, lambda v_: only_if(eq(v_.volumeMode, "Filesystem"), all_of(mountOf, {
+				list_for(pvcs, lambda v_: only_if(eq(v_.volumeMode, "Filesystem"), mountOf.with_({
 						prefix: "pvc-",
 						v: v_,
 					}))),
 			],
 			[
-				list_for(configMaps, lambda v_: only_if(v_.mountPath.is_set(), all_of(mountOf, {
+				list_for(configMaps, lambda v_: only_if(v_.mountPath.is_set(), mountOf.with_({
 						prefix: "configmap-",
 						v: v_,
 					}))),
 			],
 			[
-				list_for(secrets, lambda v_: only_if(v_.mountPath.is_set(), all_of(mountOf, {
+				list_for(secrets, lambda v_: only_if(v_.mountPath.is_set(), mountOf.with_({
 						prefix: "secret-",
 						v: v_,
 					}))),
 			],
 			[
-				list_for(emptyDirs, lambda v_: all_of(mountOf, {
+				list_for(emptyDirs, lambda v_: mountOf.with_({
 						prefix: "emptydir-",
 						v: v_,
 					})),

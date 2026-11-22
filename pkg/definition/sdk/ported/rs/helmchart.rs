@@ -86,16 +86,15 @@ pub fn helmchart() -> String {
 				},
 			},
 		}).describe("Chart source configuration"),
-			"release" => all!(obj! {
+			"release" => obj! {
 				"description" => "Release configuration (optional - uses context defaults)",
-			}, obj! {
 				"type" => obj! {
 					Doc(optional("name")) => "Release name (defaults to component name)",
 					optional("name") => string_type().default(ctx().get("name")),
 					Doc(optional("namespace")) => "Target namespace (defaults to Application namespace)",
 					optional("namespace") => string_type().default(ctx().get("namespace")),
 				},
-			}),
+			},
 			"values" => param_of(object_type()).describe("Inline values merged with the highest priority; override everything in valuesFrom.").optional(),
 			"valuesFrom" => param_of(list_type(obj! {
 			Doc("kind") => usage("Source kind. Only Secret and ConfigMap are supported; OCIRepository is reserved for a future release."),
@@ -109,9 +108,8 @@ pub fn helmchart() -> String {
 			Doc(optional("optional")) => usage("If true, a missing Secret/ConfigMap or missing key is skipped silently. Parse errors and permission errors still fail the render."),
 			optional("optional") => bool_type().default(false),
 		})).describe("Additional values sources merged in array order. Later entries override earlier ones on conflict, and inline `values` override everything in valuesFrom. Deep-merges map keys; arrays are replaced (not concatenated); null is preserved. On every reconcile the controller computes a content fingerprint over all referenced sources and folds it into the workflow revision; an external edit to a referenced ConfigMap/Secret triggers a `helm upgrade` on the next reconcile (default resync ~5 min). Sources are read from the control-plane cluster regardless of where the chart is deployed. Suppressed when the `app.oam.dev/publishVersion` annotation is set so explicit pins remain hard.").optional(),
-			"healthStatus" => all!(obj! {
+			"healthStatus" => obj! {
 				"description" => "Health status criteria - defines when the Helm deployment is considered healthy",
-			}, obj! {
 				"type" => list_type(obj! {
 					Doc("resource") => "Resource to check",
 					"resource" => obj! {
@@ -127,10 +125,9 @@ pub fn helmchart() -> String {
 						optional("status") => enum_type!("True", "False"),
 					},
 				}),
-			}),
-			"options" => all!(obj! {
+			},
+			"options" => obj! {
 				"description" => "Rendering options",
-			}, obj! {
 				"type" => obj! {
 					optional("includeCRDs") => bool_type().default(true),
 					optional("skipTests") => bool_type().default(true),
@@ -162,7 +159,7 @@ pub fn helmchart() -> String {
 						optional("mutableTTL") => string_type(),
 					},
 				},
-			}),
+			},
 		}).into(),
 		// The output is a ConfigMap recording the release, a stable primary
 		// resource whatever the chart holds and in whatever order it renders.

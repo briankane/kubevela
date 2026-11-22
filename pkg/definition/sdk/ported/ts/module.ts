@@ -24,7 +24,7 @@ console.log(defineComponent({
 	helpers: {
 		// #OwnedAppStatus reports the owned Application's health: Ready:<healthy>/<total>
 		// of its components, the shape webservice reports, naming the first failing one.
-		[ownedAppStatus]: all(statusSchema, {
+		[ownedAppStatus]: statusSchema.with({
 			[Let("st")]: ctx.output.status,
 			[Let("phase")]: orElse(st.status, ""),
 			[Let("services")]: orElse(st.services, []),
@@ -43,7 +43,7 @@ console.log(defineComponent({
 		// Registry is a component rendering an owned Application. What it renders can
 		// change while the properties stay the same (a new tag, or a tag re-pushed), so
 		// every workflow run applies it again.
-		[Let("Registry")]: all(componentSchema, {
+		[Let("Registry")]: componentSchema.with({
 			annotations: {
 				"definition.oam.dev/redispatch-on-workflow-run": "true",
 			},

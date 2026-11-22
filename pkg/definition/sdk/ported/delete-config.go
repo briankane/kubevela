@@ -35,21 +35,21 @@ func DeleteConfig() ([]byte, error) {
 		Name:    "delete-config",
 		Imports: []string{"vela/config"},
 		Helpers: sdk.Obj{
-			{configName, sdk.All(sdk.ParameterSchema, sdk.Obj{
+			{configName, sdk.ParameterSchema.With(sdk.Obj{
 				{"type", sdk.StringType},
 				{"required", true},
 				{"description", "Specify the name of the config."},
 			})},
 			// A default read from the context is not concrete when the schema is
 			// published, so required keeps the parameter listed as required there.
-			{configNamespace, sdk.All(sdk.ParameterSchema, sdk.Obj{
+			{configNamespace, sdk.ParameterSchema.With(sdk.Obj{
 				{"type", sdk.StringType},
 				{"default", ctx.Get("namespace")},
 				{"required", true},
 				{"description", "Specify the namespace of the config."},
 			})},
 			// The parameters naming one config.
-			{configParams, sdk.All(sdk.ParamsSchema, sdk.Obj{
+			{configParams, sdk.ParamsSchema.With(sdk.Obj{
 				{"name", configName},
 				{"namespace", configNamespace},
 			})},
@@ -59,7 +59,7 @@ func DeleteConfig() ([]byte, error) {
 				{"name", params.Get("name", "value")},
 				{"namespace", params.Get("namespace", "value")},
 			})},
-			{sdk.Let("ConfigStep"), sdk.All(sdk.WorkflowStepSchema, sdk.Obj{
+			{sdk.Let("ConfigStep"), sdk.WorkflowStepSchema.With(sdk.Obj{
 				{"category", "Config Management"},
 			})},
 		},
@@ -68,7 +68,7 @@ func DeleteConfig() ([]byte, error) {
 		Params:      configParams,
 		Run: sdk.Obj{
 			{"deploy", sdk.All(sdk.ConfigDeleteConfig, sdk.Obj{
-				{"$params", sdk.All(configRef, sdk.Obj{
+				{"$params", configRef.With(sdk.Obj{
 					{params, params_},
 				})},
 			})},

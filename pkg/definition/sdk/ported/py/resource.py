@@ -1,6 +1,6 @@
 """resource, generated from its CUE by structured.GenerateSDK."""
-from vela_definitions.define import (Doc, If, Let, all_of, and_, any_type, context, decl, def_, first_of, list_type,
-                                     local, ne, not_, number_type, one_of, only_if, param_of, param_refs, patch_key,
+from vela_definitions.define import (Doc, If, Let, and_, any_type, context, decl, def_, first_of, list_type, local, ne,
+                                     not_, number_type, one_of, only_if, param_of, param_refs, patch_key,
                                      patch_strategy, string_type, trait_schema, usage)
 from vela_definitions.roles import define_trait
 
@@ -22,7 +22,7 @@ print(define_trait(
 	helpers={
 		# A trait patching the pod template of the common pod-owning workloads, which
 		# restarts their pods.
-		Let("PodTrait"): all_of(trait_schema, {
+		Let("PodTrait"): trait_schema.with_({
 			"podDisruptive": True,
 			"appliesTo": list_type(string_type).default([
 				"deployments.apps",

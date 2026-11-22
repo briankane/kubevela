@@ -99,6 +99,8 @@ type lang struct {
 	loopVars map[string]int
 	// lambda is a callback taking params and giving body.
 	lambda func(params []string, body, ind string) string
+	// withChain is whether With takes one value, so several are chained.
+	withChain bool
 	// spread is an object's entry adding v's fields, fn being the spread function.
 	spread              func(fn, v string) string
 	str                 func(string) string // a string literal
@@ -176,11 +178,28 @@ func (l lang) node(n gNode, ind string) string {
 		}
 		return l.call(l.used(l.names[x.op]), args...)
 	case gAll:
-		args := make([]string, len(x.items))
-		for i, a := range x.items {
+		if o, ok := mergeObjects(x.items); ok {
+			return l.node(o, ind)
+		}
+		items := withFirst(x.items)
+		args := make([]string, len(items))
+		for i, a := range items {
 			args[i] = l.node(a, ind)
 		}
-		return l.call(l.names["all"], args...)
+		if items == nil {
+			for _, a := range x.items {
+				args = append(args, l.node(a, ind))
+			}
+			return l.call(l.names["all"], args...)
+		}
+		if l.withChain {
+			out := args[0]
+			for _, a := range args[1:] {
+				out = l.method(out, l.names["with"]+"("+a+")")
+			}
+			return out
+		}
+		return l.method(args[0], l.names["with"]+"("+strings.Join(args[1:], ", ")+")")
 	case gList:
 		if len(x.items) == 0 {
 			return l.listOpen + l.listClose
@@ -641,7 +660,7 @@ var tsLang = lang{
 	call:   func(fn string, args ...string) string { return fn + "(" + strings.Join(args, ", ") + ")" },
 	method: func(recv, m string) string { return recv + "." + m },
 	names: map[string]string{"cue": "cue", "isSet": "isSet()", "isUnset": "isUnset()", "eq": "eq", "ne": "ne", "not": "not", "and": "and", "or": "or",
-		"all": "all", "doc": "Doc", "let": "Let", "if": "If", "rawParam": "rawParam", "decl": "decl", "orElse": "orElse", "optional": "optional", "required": "required",
+		"all": "all", "with": "with", "doc": "Doc", "let": "Let", "if": "If", "rawParam": "rawParam", "decl": "decl", "orElse": "orElse", "optional": "optional", "required": "required",
 		"markers": "markers", "usage": "usage", "patchKey": "patchKey", "patchStrategy": "patchStrategy", "sensitive": "sensitive", "defaultFrom": "default",
 		"add": "add", "sub": "sub", "mul": "mul", "div": "div", "neg": "neg", "gt": "gt", "ge": "ge", "lt": "lt", "le": "le", "matches": "matches", "notMatches": "notMatches", "len": "len", "at": "at", "listFor": "listFor", "listForKV": "listForKV", "objFor": "objFor", "objForKV": "objForKV", "thenFor": "thenFor", "thenForKV": "thenForKV", "onlyIf": "onlyIf", "letIn": "letIn",
 		"firstOf": "firstOf", "rest": "rest", "field": "field", "key": "key", "spread": "spread", "open": "open"},
@@ -692,12 +711,17 @@ func init() {
 
 // refPath writes a read of params or context: p.name.field, or by index for
 // a name that is not an identifier.
+// tsRefMethods are what a TypeScript reference has; a field of the same name
+// is read by index.
+var tsRefMethods = map[string]bool{"default": true, "eq": true, "ne": true, "gt": true, "ge": true, "lt": true,
+	"le": true, "and": true, "or": true, "not": true, "isSet": true, "isUnset": true, "with": true, "map": true}
+
 func refPath(l lang, r gRef, params, ctx string, key func(string) string, pyItems bool) string {
 	sel := func(base, k string) string {
-		if key(k) == k && !pyItems {
+		if key(k) == k && !pyItems && !tsRefMethods[k] {
 			return base + "." + k
 		}
-		if pyItems && identRE.MatchString(k) && !strings.Contains(k, "$") && !pyReserved[k] && !strings.HasPrefix(k, "_") {
+		if pyItems && identRE.MatchString(k) && !strings.Contains(k, "$") && !pyReserved[k] && !pyRefMethods[k] && !strings.HasPrefix(k, "_") {
 			return base + "." + k
 		}
 		return base + "[" + jsString(k) + "]"
@@ -842,7 +866,7 @@ var pyLang = lang{
 	call:   func(fn string, args ...string) string { return fn + "(" + strings.Join(args, ", ") + ")" },
 	method: func(recv, m string) string { return recv + "." + m },
 	names: map[string]string{"cue": "cue", "isSet": "is_set()", "isUnset": "is_unset()", "eq": "eq", "ne": "ne", "not": "not_", "and": "and_", "or": "or_",
-		"all": "all_of", "doc": "Doc", "let": "Let", "if": "If", "rawParam": "raw_param", "decl": "decl", "orElse": "or_else", "optional": "optional", "required": "required",
+		"all": "all_of", "with": "with_", "doc": "Doc", "let": "Let", "if": "If", "rawParam": "raw_param", "decl": "decl", "orElse": "or_else", "optional": "optional", "required": "required",
 		"markers": "markers", "usage": "usage", "patchKey": "patch_key", "patchStrategy": "patch_strategy", "sensitive": "sensitive", "defaultFrom": "default",
 		"add": "add", "sub": "sub", "mul": "mul", "div": "div", "neg": "neg", "gt": "gt", "ge": "ge", "lt": "lt", "le": "le", "matches": "matches", "notMatches": "not_matches", "len": "len_", "at": "at", "listFor": "list_for", "listForKV": "list_for_kv", "objFor": "obj_for", "objForKV": "obj_for_kv", "thenFor": "then_for", "thenForKV": "then_for_kv", "onlyIf": "only_if", "letIn": "let_in",
 		"firstOf": "first_of", "rest": "rest", "field": "field", "key": "key", "spread": "spread", "open": "open_"},
@@ -1017,7 +1041,7 @@ var goLang = lang{
 	call:   func(fn string, args ...string) string { return fn + "(" + strings.Join(args, ", ") + ")" },
 	method: func(recv, m string) string { return recv + "." + m },
 	names: map[string]string{"cue": "sdk.Raw", "isSet": "IsSet()", "isUnset": "IsUnset()", "eq": "sdk.Eq", "ne": "sdk.Ne", "not": "sdk.Not", "and": "sdk.And",
-		"or": "sdk.Or", "all": "sdk.All", "doc": "sdk.Doc", "let": "sdk.Let", "if": "sdk.If", "rawParam": "sdk.RawParam", "decl": "sdk.Decl", "orElse": "sdk.OrElse", "optional": "sdk.Optional",
+		"or": "sdk.Or", "all": "sdk.All", "with": "With", "doc": "sdk.Doc", "let": "sdk.Let", "if": "sdk.If", "rawParam": "sdk.RawParam", "decl": "sdk.Decl", "orElse": "sdk.OrElse", "optional": "sdk.Optional",
 		"required": "sdk.Required", "markers": "sdk.Markers", "usage": "sdk.Usage", "patchKey": "sdk.PatchKey",
 		"patchStrategy": "sdk.PatchStrategy", "sensitive": "sdk.Sensitive", "defaultFrom": "DefaultFrom", "add": "sdk.Add", "sub": "sdk.Sub", "mul": "sdk.Mul", "div": "sdk.Div", "neg": "sdk.Neg", "gt": "sdk.Gt", "ge": "sdk.Ge", "lt": "sdk.Lt", "le": "sdk.Le", "matches": "sdk.Matches", "notMatches": "sdk.NotMatches", "len": "sdk.Len", "at": "sdk.At", "listFor": "sdk.ListFor", "listForKV": "sdk.ListForKV", "objFor": "sdk.ObjFor", "objForKV": "sdk.ObjForKV", "thenFor": "sdk.ThenFor", "thenForKV": "sdk.ThenForKV", "onlyIf": "sdk.OnlyIf", "letIn": "sdk.LetIn",
 		"firstOf": "sdk.FirstOf", "rest": "sdk.Rest", "field": "sdk.Field", "key": "sdk.Key", "spread": "sdk.Spread", "open": "sdk.Open"},
@@ -1134,4 +1158,64 @@ func emitGo(d *sdkDef, fn string) (string, error) {
 		imports = "import (\n\t\"" + sdkImport + "\"\n\t\"" + sdkImport + "/" + q + "\"\n)\n\n"
 	}
 	return "// Code generated by structured.GenerateSDK from the CUE port. DO NOT EDIT.\n\npackage ported\n\n" + imports + code, nil
+}
+
+// withFirst is the values nested unifies, with one that has a With method
+// first, as unifying depends on neither order nor grouping: a reference, a
+// schema, or a package's definition. It is nil where none has, such as an action, which
+// is called rather than unified with its params.
+func withFirst(nested []gNode) []gNode {
+	// Values unified with others are those values, one list of them.
+	var items []gNode
+	for _, n := range nested {
+		if a, ok := n.(gAll); ok && withFirst(a.items) != nil {
+			items = append(items, a.items...)
+		} else {
+			items = append(items, n)
+		}
+	}
+	can := func(n gNode) bool {
+		switch x := n.(type) {
+		case gRef, gSchema:
+			return true
+		case gCall:
+			return x.bare && x.t != nil && x.t.kind == "schema"
+		}
+		return false
+	}
+	if len(items) > 0 {
+		if c, ok := items[0].(gCall); ok && c.bare && (c.t == nil || c.t.kind != "schema") {
+			return nil
+		}
+	}
+	for i, n := range items {
+		if can(n) {
+			out := append([]gNode{n}, items[:i]...)
+			return append(out, items[i+1:]...)
+		}
+	}
+	return nil
+}
+
+// mergeObjects is objects as one, where every item is an object and no plain
+// field is in two of them: what unifying them gives.
+func mergeObjects(items []gNode) (gObj, bool) {
+	var out gObj
+	seen := map[string]bool{}
+	for _, n := range items {
+		o, ok := n.(gObj)
+		if !ok {
+			return gObj{}, false
+		}
+		for _, f := range o.fields {
+			if f.kind == fPlain {
+				if seen[f.key] {
+					return gObj{}, false
+				}
+				seen[f.key] = true
+			}
+		}
+		out.fields = append(out.fields, o.fields...)
+	}
+	return out, len(items) > 0
 }

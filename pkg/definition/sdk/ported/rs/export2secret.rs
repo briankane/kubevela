@@ -12,7 +12,7 @@ pub fn export2secret() -> String {
 		name: "export2secret",
 		imports: vec!["vela/kube"],
 		helpers: Some(obj! {
-			exportCluster => all!(parameter_schema(), obj! {
+			exportCluster => parameter_schema().with(obj! {
 				"type" => string_type(),
 				"default" => "",
 			}),
@@ -24,7 +24,7 @@ pub fn export2secret() -> String {
 			"namespace" => t::string().describe("Specify the namespace of the secret").optional(),
 			"type" => t::string().describe("Specify the type of the secret").optional(),
 			"data" => param_of(obj! {}).describe("Specify the data of secret"),
-			"cluster" => all!(exportCluster.clone(), obj! {
+			"cluster" => exportCluster.clone().with(obj! {
 				"description" => "Specify the cluster of the secret",
 			}),
 			"kind" => t::one_of(&["generic", "docker-registry"]).describe("Specify the kind of the secret").default("generic"),

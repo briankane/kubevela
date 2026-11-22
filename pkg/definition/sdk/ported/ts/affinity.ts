@@ -1,5 +1,5 @@
 // affinity, generated from its CUE by structured.GenerateSDK.
-import { all, and, anyType, at, context, decl, def, Doc, enumType, eq, field, fmt, If, intType, key, Let, listFor, listType, local, mapType, ne, not, objectType, objFor, objForKV, oneOf, onlyIf, optional, or, paramOf, paramRefs, patchStrategy, spread, stringType, t, usage } from "../../ts/typed";
+import { and, anyType, at, context, decl, def, Doc, enumType, eq, field, fmt, If, intType, key, Let, listFor, listType, local, mapType, ne, not, objectType, objFor, objForKV, oneOf, onlyIf, optional, or, paramOf, paramRefs, patchStrategy, spread, stringType, t, usage } from "../../ts/typed";
 import { defineTrait } from "../../ts/roles";
 import { list, strings } from "../../ts/stdlib";
 
@@ -124,14 +124,14 @@ console.log(defineTrait({
 			[If(given.affinity.isUnset())]: {
 				[If(given.podAffinity.isSet())]: {
 					affinity: {
-						podAffinity: all(podAffinity, {
+						podAffinity: podAffinity.with({
 							[rules]: given.podAffinity,
 						}),
 					},
 				},
 				[If(given.podAntiAffinity.isSet())]: {
 					affinity: {
-						podAntiAffinity: all(podAffinity, {
+						podAntiAffinity: podAffinity.with({
 							[rules]: given.podAntiAffinity,
 						}),
 					},
@@ -206,13 +206,13 @@ console.log(defineTrait({
 		[Let("scheduleAppComponents")]: {
 			components: anyType,
 			out: listFor(components, (c) => ({
-					[If(field(all(skipScheduling, {
+					[If(field(skipScheduling.with({
 						name: c.name,
 						type: c.type,
 					}), "skip"))]: {
 						...spread(c),
 					},
-					[If(not(field(all(skipScheduling, {
+					[If(not(field(skipScheduling.with({
 						name: c.name,
 						type: c.type,
 					}), "skip")))]: {
@@ -240,7 +240,7 @@ console.log(defineTrait({
 																...spread(objForKV(o.spec.template, (k, v) => onlyIf(ne(k, "spec"), {
 																		[key(k)]: v,
 																	}))),
-																spec: all(scheduled, {
+																spec: scheduled.with({
 																	[spec]: o.spec.template.spec,
 																}),
 															},
@@ -268,7 +268,7 @@ console.log(defineTrait({
 																		...spread(objForKV(o.spec.jobTemplate.spec.template, (k, v) => onlyIf(ne(k, "spec"), {
 																				[key(k)]: v,
 																			}))),
-																		spec: all(scheduled, {
+																		spec: scheduled.with({
 																			[spec]: o.spec.jobTemplate.spec.template.spec,
 																		}),
 																	},
@@ -370,7 +370,7 @@ console.log(defineTrait({
 		},
 		[If(and(and(eq(ctx.output.kind, "Application"), ctx.output.spec.isSet()), ctx.output.spec.components.isSet()))]: {
 			spec: {
-				components: field(all(scheduleAppComponents, {
+				components: field(scheduleAppComponents.with({
 					components: ctx.output.spec.components,
 				}), "out"),
 			},
@@ -406,7 +406,7 @@ console.log(defineTrait({
 				[If(and(and(eq(o.kind, "Application"), o.spec.isSet()), o.spec.components.isSet()))]: {
 					[key(name)]: {
 						spec: {
-							components: field(all(scheduleAppComponents, {
+							components: field(scheduleAppComponents.with({
 								components: o.spec.components,
 							}), "out"),
 						},

@@ -1,5 +1,5 @@
 // export2secret, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, context, decl, def, Doc, eq, fmt, If, key, Let, local, oneOf, parameterSchema, paramOf, paramRefs, stringType, t, usage } from "../../ts/typed";
+import { and, call, context, decl, def, Doc, eq, fmt, If, key, Let, local, oneOf, parameterSchema, paramOf, paramRefs, stringType, t, usage } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
 import { secret } from "../../ts/kinds";
 import { base64, json } from "../../ts/stdlib";
@@ -16,7 +16,7 @@ console.log(defineWorkflowStep({
 	name: "export2secret",
 	imports: ["vela/kube"],
 	helpers: {
-		[exportCluster]: all(parameterSchema, {
+		[exportCluster]: parameterSchema.with({
 			type: stringType,
 			default: "",
 		}),
@@ -28,7 +28,7 @@ console.log(defineWorkflowStep({
 		"namespace": t.string().describe("Specify the namespace of the secret").optional(),
 		"type": t.string().describe("Specify the type of the secret").optional(),
 		"data": paramOf({}).describe("Specify the data of secret"),
-		"cluster": all(exportCluster, {
+		"cluster": exportCluster.with({
 			description: "Specify the cluster of the secret",
 		}),
 		"kind": t.enum("generic", "docker-registry").describe("Specify the kind of the secret").default("generic"),

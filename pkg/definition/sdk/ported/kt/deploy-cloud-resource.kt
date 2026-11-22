@@ -14,7 +14,7 @@ fun deployCloudResource(): String = defineWorkflowStep(
 	imports = listOf("vela/op"),
 	helpers = obj(
 		// The env-binding policy and env a cloud resource is delivered through.
-		envBindingParams to all(paramsSchema, obj(
+		envBindingParams to paramsSchema.with(obj(
 			"policy" to obj(
 				"type" to stringType,
 				"default" to "",
@@ -31,7 +31,7 @@ fun deployCloudResource(): String = defineWorkflowStep(
 			"namespace" to ctx["namespace"],
 			"name" to ctx["name"],
 		)),
-		Let("CloudResourceStep") to all(workflowStepSchema, obj(
+		Let("CloudResourceStep") to workflowStepSchema.with(obj(
 			"category" to "Application Delivery",
 			"scope" to "Application",
 			"params" to envBindingParams,
@@ -42,7 +42,7 @@ fun deployCloudResource(): String = defineWorkflowStep(
 	// Declared here so run can read it: a reference resolves lexically.
 	params = envBindingParams,
 	run = obj(
-		"app" to all(OpDeployCloudResource, thisApp, obj(
+		"app" to OpDeployCloudResource.with(thisApp, obj(
 			"env" to p("env"),
 			"policy" to p("policy"),
 		)),

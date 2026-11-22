@@ -1,9 +1,9 @@
 """cron-task, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, enum, integer, string
-from vela_definitions.define import (Doc, If, LABEL_APP_COMPONENT, LABEL_APP_NAME, Let, all_of, and_, at,
-                                     component_schema, context, decl, def_, enum_type, eq, ge, hidden, int_type, len_,
-                                     list_for, list_for_kv, list_type, local, lt, map_type, one_of, only_if, optional,
-                                     or_else, param_of, param_refs, params_schema, spread, string_type, then_for, usage)
+from vela_definitions.define import (Doc, If, LABEL_APP_COMPONENT, LABEL_APP_NAME, Let, and_, at, component_schema,
+                                     context, decl, def_, enum_type, eq, ge, hidden, int_type, len_, list_for,
+                                     list_for_kv, list_type, local, lt, map_type, one_of, only_if, optional, or_else,
+                                     param_of, param_refs, params_schema, spread, string_type, then_for, usage)
 from vela_definitions.roles import define_component
 from vela_definitions.workload import K8sCronJob
 
@@ -32,7 +32,7 @@ print(define_component(
 	imports=["vela/k8s"],
 	helpers={
 		# _Pod is a workload whose resource carries _pod, the pod template.
-		pod: all_of(component_schema, {
+		pod: component_schema.with_({
 			"params": podParams,
 			Let("vm"): p.volumeMounts,
 			Let("mounts"): list_for([
@@ -341,7 +341,7 @@ print(define_component(
 		}),
 		# #PodParams are the parameters every workload component shares; the probe and
 		# volumeMounts types differ, so each mixin sets them.
-		podParams: all_of(params_schema, {
+		podParams: params_schema.with_({
 			"labels": {
 				"type": map_type(string_type),
 				"description": "Specify the labels in the workload",
@@ -408,7 +408,7 @@ print(define_component(
 	},
 	# The resource is a CronJob, checked field by field.
 	workload={
-		"resource": all_of(K8sCronJob, {
+		"resource": K8sCronJob.with_({
 			If(lt(ctx.clusterVersion.minor, 25)): {
 				"apiVersion": "batch/v1beta1",
 			},

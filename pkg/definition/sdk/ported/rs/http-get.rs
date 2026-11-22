@@ -36,7 +36,7 @@ pub fn http_get() -> String {
 			"url" => t::string().describe("The URL to GET"),
 		}).into(),
 		run: obj! {
-			res => all!(HTTP_GET, obj! {
+			res => HTTP_GET.with(obj! {
 				"$params" => obj! {
 					"url" => p("url"),
 				},
@@ -48,7 +48,7 @@ pub fn http_get() -> String {
 			contentType => one_of!("").default(strings::to_lower(at(at(res.get(["$returns", "header"]), "Content-Type"), 0))),
 			"output" => obj! {
 				"statusCode" => status.clone(),
-				"content" => field!(all!(decoded.clone(), obj! {
+				"content" => field!(decoded.clone().with(obj! {
 					text => one_of!("").default(res.get(["$returns", "body"])),
 					json_ => strings::contains(contentType.clone(), "json"),
 					yaml_ => or(strings::contains(contentType.clone(), "yaml"), strings::contains(contentType.clone(), "yml")),

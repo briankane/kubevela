@@ -1,5 +1,5 @@
 """deploy-cloud-resource, generated from its CUE by structured.GenerateSDK."""
-from vela_definitions.define import (Let, all_of, context, def_, local, open_, param_refs, params_schema, string_type,
+from vela_definitions.define import (Let, context, def_, local, open_, param_refs, params_schema, string_type,
                                      workflow_step_schema)
 from vela_definitions.roles import define_workflow_step
 from vela_definitions.providers import OpDeployCloudResource
@@ -15,7 +15,7 @@ print(define_workflow_step(
 	imports=["vela/op"],
 	helpers={
 		# The env-binding policy and env a cloud resource is delivered through.
-		envBindingParams: all_of(params_schema, {
+		envBindingParams: params_schema.with_({
 			"policy": {
 				"type": string_type,
 				"default": "",
@@ -32,7 +32,7 @@ print(define_workflow_step(
 			"namespace": ctx.namespace,
 			"name": ctx.name,
 		}),
-		Let("CloudResourceStep"): all_of(workflow_step_schema, {
+		Let("CloudResourceStep"): workflow_step_schema.with_({
 			"category": "Application Delivery",
 			"scope": "Application",
 			"params": envBindingParams,
@@ -43,7 +43,7 @@ print(define_workflow_step(
 	# Declared here so run can read it: a reference resolves lexically.
 	params=envBindingParams,
 	run={
-		"app": all_of(OpDeployCloudResource, thisApp, {
+		"app": OpDeployCloudResource.with_(thisApp, {
 			"env": p.env,
 			"policy": p.policy,
 		}),

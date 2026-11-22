@@ -51,7 +51,7 @@ func TakeOver() ([]byte, error) {
 				{"selector", ruleSelector},
 			}},
 			// SelectorRules is a policy whose rules are only selectors.
-			{sdk.Let("SelectorRules"), sdk.All(sdk.PolicySchema, sdk.Obj{
+			{sdk.Let("SelectorRules"), sdk.PolicySchema.With(sdk.Obj{
 				{"params", sdk.Obj{
 					{"rules", sdk.Obj{
 						{"type", sdk.ListType(selectorRule)},

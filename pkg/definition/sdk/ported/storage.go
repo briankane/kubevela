@@ -45,7 +45,7 @@ func Storage() ([]byte, error) {
 		Helpers: sdk.Obj{
 			// A trait patching the pod template of the common pod-owning workloads, which
 			// restarts their pods.
-			{sdk.Let("PodTrait"), sdk.All(sdk.TraitSchema, sdk.Obj{
+			{sdk.Let("PodTrait"), sdk.TraitSchema.With(sdk.Obj{
 				{"podDisruptive", true},
 				{"appliesTo", sdk.ListType(sdk.StringType).Default(sdk.Arr{
 					"deployments.apps",
@@ -154,7 +154,7 @@ func Storage() ([]byte, error) {
 			{sdk.Let("mounts"), sdk.Lists.Concat(sdk.Arr{
 				sdk.Arr{
 					sdk.ListFor(pvcs, func(v_ sdk.Dyn) any {
-						return sdk.OnlyIf(sdk.Eq(v_.Get("volumeMode"), "Filesystem"), sdk.All(mountOf, sdk.Obj{
+						return sdk.OnlyIf(sdk.Eq(v_.Get("volumeMode"), "Filesystem"), mountOf.With(sdk.Obj{
 							{prefix, "pvc-"},
 							{v, v_},
 						}))
@@ -162,7 +162,7 @@ func Storage() ([]byte, error) {
 				},
 				sdk.Arr{
 					sdk.ListFor(configMaps, func(v_ sdk.Dyn) any {
-						return sdk.OnlyIf(v_.Get("mountPath").IsSet(), sdk.All(mountOf, sdk.Obj{
+						return sdk.OnlyIf(v_.Get("mountPath").IsSet(), mountOf.With(sdk.Obj{
 							{prefix, "configmap-"},
 							{v, v_},
 						}))
@@ -170,7 +170,7 @@ func Storage() ([]byte, error) {
 				},
 				sdk.Arr{
 					sdk.ListFor(secrets, func(v_ sdk.Dyn) any {
-						return sdk.OnlyIf(v_.Get("mountPath").IsSet(), sdk.All(mountOf, sdk.Obj{
+						return sdk.OnlyIf(v_.Get("mountPath").IsSet(), mountOf.With(sdk.Obj{
 							{prefix, "secret-"},
 							{v, v_},
 						}))
@@ -178,7 +178,7 @@ func Storage() ([]byte, error) {
 				},
 				sdk.Arr{
 					sdk.ListFor(emptyDirs, func(v_ sdk.Dyn) any {
-						return sdk.All(mountOf, sdk.Obj{
+						return mountOf.With(sdk.Obj{
 							{prefix, "emptydir-"},
 							{v, v_},
 						})

@@ -17,7 +17,7 @@ fun hpa(): String = defineTrait(
 	name = "hpa",
 	helpers = obj(
 		// The replica bounds and scale target every HorizontalPodAutoscaler trait takes.
-		scaleParams to all(paramsSchema, obj(
+		scaleParams to paramsSchema.with(obj(
 			"min" to obj(
 				"type" to intType,
 				"default" to 1,
@@ -62,7 +62,7 @@ fun hpa(): String = defineTrait(
 				"averageValue" to value,
 			),
 		),
-		Let("Autoscaler") to all(traitSchema, obj(
+		Let("Autoscaler") to traitSchema.with(obj(
 			"appliesTo" to arr(
 				"deployments.apps",
 				"statefulsets.apps",
@@ -101,15 +101,15 @@ fun hpa(): String = defineTrait(
 				"metadata" to obj(
 					"name" to ctx["name"],
 				),
-				"spec" to all(all(scaleSpec, obj(
+				"spec" to scaleSpec.with(obj(
 					params to params_,
-				)), obj(
+				), obj(
 					"metrics" to arr(
 						obj(
 							"type" to "Resource",
 							"resource" to obj(
 								"name" to "cpu",
-								"target" to all(target, obj(
+								"target" to target.with(obj(
 									type to p("cpu")["type"],
 									value to p("cpu")["value"],
 								)),
@@ -119,7 +119,7 @@ fun hpa(): String = defineTrait(
 							"type" to "Resource",
 							"resource" to obj(
 								"name" to "memory",
-								"target" to all(target, obj(
+								"target" to target.with(obj(
 									type to p("mem")["type"],
 									value to p("mem")["value"],
 								)),

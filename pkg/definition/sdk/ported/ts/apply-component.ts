@@ -1,5 +1,5 @@
 // apply-component, generated from its CUE by structured.GenerateSDK.
-import { all, context, decl, Let, local, paramRefs, t, workflowStepSchema } from "../../ts/typed";
+import { context, decl, Let, local, paramRefs, t, workflowStepSchema } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
 
 const p = paramRefs();
@@ -10,7 +10,7 @@ console.log(defineWorkflowStep({
 	name: "apply-component",
 	helpers: {
 		// A step delivering the Application's own components.
-		[Let("DeliveryStep")]: all(workflowStepSchema, {
+		[Let("DeliveryStep")]: workflowStepSchema.with({
 			category: "Application Delivery",
 			scope: "Application",
 		}),

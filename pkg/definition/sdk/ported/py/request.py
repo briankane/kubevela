@@ -20,7 +20,7 @@ print(define_workflow_step(
 	helpers={
 		# #Duration is a Go duration string, which the http provider bounds when the step runs.
 		duration: string_type.matches("^(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+$"),
-		requestTimeout: all_of(parameter_schema, {
+		requestTimeout: parameter_schema.with_({
 			"type": duration,
 			"description": "The timeout of this request (Go duration string, e.g. \"30s\", \"2m\", \"500ms\"). Defaults to 3s when omitted; must be greater than 0 and at most the controller's maximum, 60s by default. Invalid values fail when the step runs.",
 		}),
@@ -74,7 +74,7 @@ print(define_workflow_step(
 			"continue": req["$returns"].is_set(),
 			"message": fmt("Waiting for response from {}", p.url),
 		}),
-		"fail": all_of(OpSteps, {
+		"fail": OpSteps.with_({
 			If(ge(req["$returns"].statusCode, 400)): {
 				"requestFail": all_of(OpFail, {
 					"message": fmt("request of {} is fail: {}", p.url, req["$returns"].statusCode),

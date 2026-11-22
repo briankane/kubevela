@@ -1,5 +1,5 @@
 // storage, generated from its CUE by structured.GenerateSDK.
-import { add, all, anyType, at, boolType, context, decl, def, Doc, eq, fmt, If, intType, key, Let, listFor, listForKV, listType, local, mapType, markers, not, objectType, objFor, oneOf, onlyIf, optional, orElse, paramOf, paramRefs, patchKey, patchStrategy, rest, spread, stringType, thenFor, traitSchema } from "../../ts/typed";
+import { add, anyType, at, boolType, context, decl, def, Doc, eq, fmt, If, intType, key, Let, listFor, listForKV, listType, local, mapType, markers, not, objectType, objFor, oneOf, onlyIf, optional, orElse, paramOf, paramRefs, patchKey, patchStrategy, rest, spread, stringType, thenFor, traitSchema } from "../../ts/typed";
 import { defineTrait } from "../../ts/roles";
 import { configMap, persistentVolumeClaim, secret } from "../../ts/kinds";
 import { list } from "../../ts/stdlib";
@@ -28,7 +28,7 @@ console.log(defineTrait({
 	helpers: {
 		// A trait patching the pod template of the common pod-owning workloads, which
 		// restarts their pods.
-		[Let("PodTrait")]: all(traitSchema, {
+		[Let("PodTrait")]: traitSchema.with({
 			podDisruptive: true,
 			appliesTo: listType(stringType).default([
 				"deployments.apps",
@@ -126,25 +126,25 @@ console.log(defineTrait({
 		},
 		[Let("mounts")]: list.concat([
 			[
-				listFor(pvcs, (v_) => onlyIf(eq(v_.volumeMode, "Filesystem"), all(mountOf, {
+				listFor(pvcs, (v_) => onlyIf(eq(v_.volumeMode, "Filesystem"), mountOf.with({
 						[prefix]: "pvc-",
 						[v]: v_,
 					}))),
 			],
 			[
-				listFor(configMaps, (v_) => onlyIf(v_.mountPath.isSet(), all(mountOf, {
+				listFor(configMaps, (v_) => onlyIf(v_.mountPath.isSet(), mountOf.with({
 						[prefix]: "configmap-",
 						[v]: v_,
 					}))),
 			],
 			[
-				listFor(secrets, (v_) => onlyIf(v_.mountPath.isSet(), all(mountOf, {
+				listFor(secrets, (v_) => onlyIf(v_.mountPath.isSet(), mountOf.with({
 						[prefix]: "secret-",
 						[v]: v_,
 					}))),
 			],
 			[
-				listFor(emptyDirs, (v_) => all(mountOf, {
+				listFor(emptyDirs, (v_) => mountOf.with({
 						[prefix]: "emptydir-",
 						[v]: v_,
 					})),

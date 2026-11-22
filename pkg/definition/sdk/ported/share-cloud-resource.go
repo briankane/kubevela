@@ -32,7 +32,7 @@ func ShareCloudResource() ([]byte, error) {
 		Imports: []string{"vela/op"},
 		Helpers: sdk.Obj{
 			// The env-binding policy and env a cloud resource is delivered through.
-			{envBindingParams, sdk.All(sdk.ParamsSchema, sdk.Obj{
+			{envBindingParams, sdk.ParamsSchema.With(sdk.Obj{
 				{"policy", sdk.Obj{
 					{"type", sdk.StringType},
 					{"default", ""},
@@ -49,7 +49,7 @@ func ShareCloudResource() ([]byte, error) {
 				{"namespace", ctx.Get("namespace")},
 				{"name", ctx.Get("name")},
 			})},
-			{sdk.Let("CloudResourceStep"), sdk.All(sdk.WorkflowStepSchema, sdk.Obj{
+			{sdk.Let("CloudResourceStep"), sdk.WorkflowStepSchema.With(sdk.Obj{
 				{"category", "Application Delivery"},
 				{"scope", "Application"},
 				{"params", envBindingParams},
@@ -64,7 +64,7 @@ func ShareCloudResource() ([]byte, error) {
 			})).Describe("Declare the location to bind")},
 		}),
 		Run: sdk.Obj{
-			{"app", sdk.All(sdk.OpShareCloudResource, thisApp, sdk.Obj{
+			{"app", sdk.OpShareCloudResource.With(thisApp, sdk.Obj{
 				{"env", sdk.P("env")},
 				{"policy", sdk.P("policy")},
 				{"placements", sdk.P("placements")},

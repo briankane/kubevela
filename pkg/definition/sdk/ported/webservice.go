@@ -65,7 +65,7 @@ func Webservice() ([]byte, error) {
 		Imports: []string{"vela/k8s"},
 		Helpers: sdk.Obj{
 			// _Pod is a workload whose resource carries _pod, the pod template.
-			{pod, sdk.All(sdk.ComponentSchema, sdk.Obj{
+			{pod, sdk.ComponentSchema.With(sdk.Obj{
 				{"params", podParams},
 				{sdk.Let("vm"), sdk.P("volumeMounts")},
 				{sdk.Let("mounts"), sdk.ListFor(sdk.Arr{
@@ -264,7 +264,7 @@ func Webservice() ([]byte, error) {
 			})},
 			// _Service is a long-running apps/v1 workload of kind #kind, its exposed ports
 			// published as the Service #expose.
-			{service, sdk.All(pod, sdk.Obj{
+			{service, pod.With(sdk.Obj{
 				{kind, sdk.StringType},
 				{expose, sdk.StringType},
 				{"params", serviceParams},
@@ -314,7 +314,7 @@ func Webservice() ([]byte, error) {
 				{"outputs", sdk.Obj{
 					{sdk.Key(expose), sdk.Obj{
 						{"when", sdk.Ne(sdk.Len(exposed), 0)},
-						{"resource", sdk.All(workload.K8sService, sdk.NewService(sdk.Obj{
+						{"resource", workload.K8sService.With(sdk.NewService(sdk.Obj{
 							{"metadata", sdk.Obj{
 								{"name", ctx.Get("name")},
 							}},
@@ -330,7 +330,7 @@ func Webservice() ([]byte, error) {
 				}},
 			})},
 			// _Routed is a _Service whose ports may target another container port and pin a node port.
-			{routed, sdk.All(service, sdk.Obj{
+			{routed, service.With(sdk.Obj{
 				{"params", sdk.Obj{
 					{"ports", sdk.Obj{
 						{"type", sdk.ListType(sdk.Obj{
@@ -549,7 +549,7 @@ func Webservice() ([]byte, error) {
 			})},
 			// #PodParams are the parameters every workload component shares; the probe and
 			// volumeMounts types differ, so each mixin sets them.
-			{podParams, sdk.All(sdk.ParamsSchema, sdk.Obj{
+			{podParams, sdk.ParamsSchema.With(sdk.Obj{
 				{"labels", sdk.Obj{
 					{"type", sdk.MapType(sdk.StringType)},
 					{"description", "Specify the labels in the workload"},
@@ -600,7 +600,7 @@ func Webservice() ([]byte, error) {
 				}},
 			})},
 			// #ServiceParams are what the long-running workloads add.
-			{serviceParams, sdk.All(sdk.ParamsSchema, sdk.Obj{
+			{serviceParams, sdk.ParamsSchema.With(sdk.Obj{
 				{"port", sdk.Obj{
 					{"type", sdk.IntType},
 					{"hidden", true},
@@ -628,7 +628,7 @@ func Webservice() ([]byte, error) {
 				}},
 			})},
 			// #ReplicaHealth is the health of a Deployment or StatefulSet.
-			{replicaHealth, sdk.All(sdk.StatusSchema, sdk.Obj{
+			{replicaHealth, sdk.StatusSchema.With(sdk.Obj{
 				{sdk.Let("out"), ctx.Get("output")},
 				{sdk.Let("ready"), sdk.OrElse(out.Get("status", "readyReplicas"), 0)},
 				{sdk.Let("updated"), sdk.OrElse(out.Get("status", "updatedReplicas"), 0)},

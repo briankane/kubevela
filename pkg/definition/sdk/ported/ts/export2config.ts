@@ -1,5 +1,5 @@
 // export2config, generated from its CUE by structured.GenerateSDK.
-import { all, call, context, decl, def, If, parameterSchema, paramOf, paramRefs, stringType, t } from "../../ts/typed";
+import { call, context, decl, def, If, parameterSchema, paramOf, paramRefs, stringType, t } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
 import { configMap } from "../../ts/kinds";
 import { kube } from "../../ts/providers";
@@ -12,7 +12,7 @@ console.log(defineWorkflowStep({
 	name: "export2config",
 	imports: ["vela/kube"],
 	helpers: {
-		[exportCluster]: all(parameterSchema, {
+		[exportCluster]: parameterSchema.with({
 			type: stringType,
 			default: "",
 		}),
@@ -23,7 +23,7 @@ console.log(defineWorkflowStep({
 		"configName": t.string().describe("Specify the name of the config map"),
 		"namespace": t.string().describe("Specify the namespace of the config map").optional(),
 		"data": paramOf({}).describe("Specify the data of config map"),
-		"cluster": all(exportCluster, {
+		"cluster": exportCluster.with({
 			description: "Specify the cluster of the config map",
 		}),
 	}),

@@ -1,6 +1,6 @@
 """apply-component, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import string
-from vela_definitions.define import (Let, all_of, context, decl, local, param_refs, workflow_step_schema)
+from vela_definitions.define import (Let, context, decl, local, param_refs, workflow_step_schema)
 from vela_definitions.roles import define_workflow_step
 
 p = param_refs()
@@ -11,7 +11,7 @@ print(define_workflow_step(
 	"apply-component",
 	helpers={
 		# A step delivering the Application's own components.
-		Let("DeliveryStep"): all_of(workflow_step_schema, {
+		Let("DeliveryStep"): workflow_step_schema.with_({
 			"category": "Application Delivery",
 			"scope": "Application",
 		}),

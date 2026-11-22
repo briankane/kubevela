@@ -58,7 +58,7 @@ print(define_source(
 		path: p.path,
 		"output": {
 			"found": file["$returns"].found,
-			"content": first_of(only_if(not_(file["$returns"].found), NULL), field(all_of(decoded, {
+			"content": first_of(only_if(not_(file["$returns"].found), NULL), field(decoded.with_({
 				text: file["$returns"].content,
 				json: strings.has_suffix(path, ".json"),
 				yaml_: or_(strings.has_suffix(path, ".yaml"), strings.has_suffix(path, ".yml")),

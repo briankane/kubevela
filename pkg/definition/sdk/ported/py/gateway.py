@@ -1,8 +1,8 @@
 """gateway, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, enum, fmt, string
-from vela_definitions.define import (If, LABEL_APP_COMPONENT, Let, add, all_of, at, context, decl, def_, eq, field,
-                                     first_of, gt, int_type, key, len_, list_for, list_for_kv, local, lt, map_type,
-                                     not_, obj_for_kv, one_of, only_if, param_of, param_refs, parameter_schema, spread,
+from vela_definitions.define import (If, LABEL_APP_COMPONENT, Let, add, at, context, decl, def_, eq, field, first_of,
+                                     gt, int_type, key, len_, list_for, list_for_kv, local, lt, map_type, not_,
+                                     obj_for_kv, one_of, only_if, param_of, param_refs, parameter_schema, spread,
                                      string_type, then_for)
 from vela_definitions.roles import define_trait
 from vela_definitions.kinds import service
@@ -47,11 +47,11 @@ print(define_trait(
 				},
 			},
 		},
-		domain: all_of(parameter_schema, {
+		domain: parameter_schema.with_({
 			"type": string_type,
 			"description": "Specify the domain you want to expose",
 		}),
-		http: all_of(parameter_schema, {
+		http: parameter_schema.with_({
 			"type": map_type(int_type),
 			"required": True,
 			"description": "Specify the mapping relationship between the http path and the workload port",
@@ -147,7 +147,7 @@ print(define_trait(
 								"paths": list_for_kv(p.http, lambda k, v: {
 										"path": k,
 										"pathType": p.pathType,
-										"backend": all_of(backend, {
+										"backend": backend.with_({
 											service_: serviceName,
 											port: v,
 										}),

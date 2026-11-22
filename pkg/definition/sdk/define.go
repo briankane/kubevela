@@ -194,8 +194,15 @@ func Let(name string) string { return "$let " + name }
 // Doc is the key of a field's doc comment, such as +patchKey=name.
 func Doc(field string) string { return "$doc " + field }
 
-// All is the values unified.
+// All is the values unified; a value's With is the same, read from the value.
 func All(vs ...any) Obj { return Obj{{"$and", Arr(vs)}} }
+
+// With is d holding vs too: a schema with values filled in, such as
+// ComponentSchema.With(sdk.Obj{...}).
+func (d Dyn) With(vs ...any) Obj { return All(append([]any{d}, vs...)...) }
+
+// With is o holding vs too.
+func (o Obj) With(vs ...any) Obj { return All(append([]any{o}, vs...)...) }
 
 // Call is a package function called with params: list its package in Imports.
 func Call[P, R any](a Action[P, R], params P) Obj {

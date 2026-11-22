@@ -189,7 +189,7 @@ pub fn vela_cli() -> String {
 					},
 				},
 			},
-			"wait" => all!(succeeded.clone(), obj! {
+			"wait" => succeeded.clone().with(obj! {
 				job_ => job__.clone(),
 			}),
 		}.into(),

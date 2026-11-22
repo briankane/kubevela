@@ -1,9 +1,9 @@
 """affinity, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import fmt, string
-from vela_definitions.define import (Doc, If, Let, all_of, and_, any_type, at, context, decl, def_, enum_type, eq,
-                                     field, int_type, key, list_for, list_type, local, map_type, ne, not_, obj_for,
-                                     obj_for_kv, object_type, one_of, only_if, optional, or_, param_of, param_refs,
-                                     patch_strategy, spread, string_type, usage)
+from vela_definitions.define import (Doc, If, Let, and_, any_type, at, context, decl, def_, enum_type, eq, field,
+                                     int_type, key, list_for, list_type, local, map_type, ne, not_, obj_for, obj_for_kv,
+                                     object_type, one_of, only_if, optional, or_, param_of, param_refs, patch_strategy,
+                                     spread, string_type, usage)
 from vela_definitions.roles import define_trait
 from vela_definitions.stdlib import list_, strings
 
@@ -128,14 +128,14 @@ print(define_trait(
 			If(given.affinity.is_unset()): {
 				If(given.podAffinity.is_set()): {
 					"affinity": {
-						"podAffinity": all_of(podAffinity, {
+						"podAffinity": podAffinity.with_({
 							rules: given.podAffinity,
 						}),
 					},
 				},
 				If(given.podAntiAffinity.is_set()): {
 					"affinity": {
-						"podAntiAffinity": all_of(podAffinity, {
+						"podAntiAffinity": podAffinity.with_({
 							rules: given.podAntiAffinity,
 						}),
 					},
@@ -210,13 +210,13 @@ print(define_trait(
 		Let("scheduleAppComponents"): {
 			"components": any_type,
 			"out": list_for(components, lambda c: {
-					If(field(all_of(skipScheduling, {
+					If(field(skipScheduling.with_({
 						"name": c.name,
 						"type": c.type,
 					}), "skip")): {
 						**spread(c),
 					},
-					If(not_(field(all_of(skipScheduling, {
+					If(not_(field(skipScheduling.with_({
 						"name": c.name,
 						"type": c.type,
 					}), "skip"))): {
@@ -244,7 +244,7 @@ print(define_trait(
 																**spread(obj_for_kv(o.spec.template, lambda k, v: only_if(ne(k, "spec"), {
 																		key(k): v,
 																	}))),
-																"spec": all_of(scheduled, {
+																"spec": scheduled.with_({
 																	spec: o.spec.template.spec,
 																}),
 															},
@@ -272,7 +272,7 @@ print(define_trait(
 																		**spread(obj_for_kv(o.spec.jobTemplate.spec.template, lambda k, v: only_if(ne(k, "spec"), {
 																				key(k): v,
 																			}))),
-																		"spec": all_of(scheduled, {
+																		"spec": scheduled.with_({
 																			spec: o.spec.jobTemplate.spec.template.spec,
 																		}),
 																	},
@@ -374,7 +374,7 @@ print(define_trait(
 		},
 		If(and_(and_(eq(ctx.output.kind, "Application"), ctx.output.spec.is_set()), ctx.output.spec.components.is_set())): {
 			"spec": {
-				"components": field(all_of(scheduleAppComponents, {
+				"components": field(scheduleAppComponents.with_({
 					"components": ctx.output.spec.components,
 				}), "out"),
 			},
@@ -410,7 +410,7 @@ print(define_trait(
 				If(and_(and_(eq(o.kind, "Application"), o.spec.is_set()), o.spec.components.is_set())): {
 					key(name): {
 						"spec": {
-							"components": field(all_of(scheduleAppComponents, {
+							"components": field(scheduleAppComponents.with_({
 								"components": o.spec.components,
 							}), "out"),
 						},

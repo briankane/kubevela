@@ -39,7 +39,7 @@ func VelaAddon() ([]byte, error) {
 		Helpers: sdk.Obj{
 			{applicationKind, sdk.NewApplication(sdk.Obj{})},
 			// A source reporting live status: kept for a minute, and never served stale.
-			{sdk.Let("LiveStatus"), sdk.All(sdk.SourceSchema, sdk.Obj{
+			{sdk.Let("LiveStatus"), sdk.SourceSchema.With(sdk.Obj{
 				{"storage", sdk.Obj{
 					{"storageTTL", "1m"},
 					{"onStaleFailure", "fail"},

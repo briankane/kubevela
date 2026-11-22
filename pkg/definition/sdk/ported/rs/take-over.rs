@@ -30,7 +30,7 @@ pub fn take_over() -> String {
 				"selector" => ruleSelector.clone(),
 			},
 			// SelectorRules is a policy whose rules are only selectors.
-			Let("SelectorRules") => all!(policy_schema(), obj! {
+			Let("SelectorRules") => policy_schema().with(obj! {
 				"params" => obj! {
 					"rules" => obj! {
 						"type" => list_type(selectorRule.clone()),

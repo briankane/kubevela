@@ -26,7 +26,7 @@ pub fn cron_task() -> String {
 		imports: vec!["vela/k8s"],
 		helpers: Some(obj! {
 			// _Pod is a workload whose resource carries _pod, the pod template.
-			pod => all!(component_schema(), obj! {
+			pod => component_schema().with(obj! {
 				"params" => podParams.clone(),
 				Let("vm") => p("volumeMounts"),
 				Let("mounts") => list_for(arr![
@@ -335,7 +335,7 @@ pub fn cron_task() -> String {
 			}),
 			// #PodParams are the parameters every workload component shares; the probe and
 			// volumeMounts types differ, so each mixin sets them.
-			podParams => all!(params_schema(), obj! {
+			podParams => params_schema().with(obj! {
 				"labels" => obj! {
 					"type" => map_type(string_type()),
 					"description" => "Specify the labels in the workload",
@@ -402,7 +402,7 @@ pub fn cron_task() -> String {
 		},
 		// The resource is a CronJob, checked field by field.
 		workload: obj! {
-			"resource" => all!(K8S_CRON_JOB, obj! {
+			"resource" => K8S_CRON_JOB.with(obj! {
 				If(lt(ctx().get(["clusterVersion", "minor"]), 25)) => obj! {
 					"apiVersion" => "batch/v1beta1",
 				},

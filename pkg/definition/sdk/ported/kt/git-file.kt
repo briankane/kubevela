@@ -55,7 +55,7 @@ fun gitFile(): String = defineSource(
 		path to p("path"),
 		"output" to obj(
 			"found" to file["\$returns", "found"],
-			"content" to firstOf(onlyIf(not(file["\$returns", "found"]), null), field(all(decoded, obj(
+			"content" to firstOf(onlyIf(not(file["\$returns", "found"]), null), field(decoded.with(obj(
 				text to file["\$returns", "content"],
 				json_ to strings.hasSuffix(path, ".json"),
 				yaml_ to or(strings.hasSuffix(path, ".yaml"), strings.hasSuffix(path, ".yml")),

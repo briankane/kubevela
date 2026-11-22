@@ -1,6 +1,6 @@
 """cpuscaler, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import integer
-from vela_definitions.define import (Let, all_of, any_type, context, decl, def_, int_type, local, open_, param_refs,
+from vela_definitions.define import (Let, any_type, context, decl, def_, int_type, local, open_, param_refs,
                                      params_schema, string_type, trait_schema)
 from vela_definitions.roles import define_trait
 
@@ -16,7 +16,7 @@ print(define_trait(
 	"cpuscaler",
 	helpers={
 		# The replica bounds and scale target every HorizontalPodAutoscaler trait takes.
-		scaleParams: all_of(params_schema, {
+		scaleParams: params_schema.with_({
 			"min": {
 				"type": int_type,
 				"default": 1,
@@ -49,7 +49,7 @@ print(define_trait(
 			"minReplicas": params.min.value,
 			"maxReplicas": params.max.value,
 		}),
-		Let("Autoscaler"): all_of(trait_schema, {
+		Let("Autoscaler"): trait_schema.with_({
 			"appliesTo": [
 				"deployments.apps",
 				"statefulsets.apps",
@@ -70,9 +70,9 @@ print(define_trait(
 				"metadata": {
 					"name": ctx.name,
 				},
-				"spec": all_of(all_of(scaleSpec, {
+				"spec": scaleSpec.with_({
 					params: params_,
-				}), {
+				}, {
 					"targetCPUUtilizationPercentage": p.cpuUtil,
 				}),
 			},

@@ -109,16 +109,15 @@ func Helmchart() ([]byte, error) {
 					}},
 				}},
 			}).Describe("Chart source configuration")},
-			{"release", sdk.All(sdk.Obj{
+			{"release", sdk.Obj{
 				{"description", "Release configuration (optional - uses context defaults)"},
-			}, sdk.Obj{
 				{"type", sdk.Obj{
 					{sdk.Doc(sdk.Optional("name")), "Release name (defaults to component name)"},
 					{sdk.Optional("name"), sdk.StringType.Default(ctx.Get("name"))},
 					{sdk.Doc(sdk.Optional("namespace")), "Target namespace (defaults to Application namespace)"},
 					{sdk.Optional("namespace"), sdk.StringType.Default(ctx.Get("namespace"))},
 				}},
-			})},
+			}},
 			{"values", sdk.ParamOf(sdk.ObjectType).Describe("Inline values merged with the highest priority; override everything in valuesFrom.").Optional()},
 			{"valuesFrom", sdk.ParamOf(sdk.ListType(sdk.Obj{
 				{sdk.Doc("kind"), sdk.Usage("Source kind. Only Secret and ConfigMap are supported; OCIRepository is reserved for a future release.")},
@@ -132,9 +131,8 @@ func Helmchart() ([]byte, error) {
 				{sdk.Doc(sdk.Optional("optional")), sdk.Usage("If true, a missing Secret/ConfigMap or missing key is skipped silently. Parse errors and permission errors still fail the render.")},
 				{sdk.Optional("optional"), sdk.BoolType.Default(false)},
 			})).Describe("Additional values sources merged in array order. Later entries override earlier ones on conflict, and inline `values` override everything in valuesFrom. Deep-merges map keys; arrays are replaced (not concatenated); null is preserved. On every reconcile the controller computes a content fingerprint over all referenced sources and folds it into the workflow revision; an external edit to a referenced ConfigMap/Secret triggers a `helm upgrade` on the next reconcile (default resync ~5 min). Sources are read from the control-plane cluster regardless of where the chart is deployed. Suppressed when the `app.oam.dev/publishVersion` annotation is set so explicit pins remain hard.").Optional()},
-			{"healthStatus", sdk.All(sdk.Obj{
+			{"healthStatus", sdk.Obj{
 				{"description", "Health status criteria - defines when the Helm deployment is considered healthy"},
-			}, sdk.Obj{
 				{"type", sdk.ListType(sdk.Obj{
 					{sdk.Doc("resource"), "Resource to check"},
 					{"resource", sdk.Obj{
@@ -150,10 +148,9 @@ func Helmchart() ([]byte, error) {
 						{sdk.Optional("status"), sdk.EnumType("True", "False")},
 					}},
 				})},
-			})},
-			{"options", sdk.All(sdk.Obj{
+			}},
+			{"options", sdk.Obj{
 				{"description", "Rendering options"},
-			}, sdk.Obj{
 				{"type", sdk.Obj{
 					{sdk.Optional("includeCRDs"), sdk.BoolType.Default(true)},
 					{sdk.Optional("skipTests"), sdk.BoolType.Default(true)},
@@ -185,7 +182,7 @@ func Helmchart() ([]byte, error) {
 						{sdk.Optional("mutableTTL"), sdk.StringType},
 					}},
 				}},
-			})},
+			}},
 		}),
 		// The output is a ConfigMap recording the release, a stable primary
 		// resource whatever the chart holds and in whatever order it renders.

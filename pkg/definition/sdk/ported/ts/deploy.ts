@@ -1,5 +1,5 @@
 // deploy, generated from its CUE by structured.GenerateSDK.
-import { all, call, context, decl, eq, fmt, If, Let, local, paramRefs, t, workflowStepSchema } from "../../ts/typed";
+import { call, context, decl, eq, fmt, If, Let, local, paramRefs, t, workflowStepSchema } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
 import { builtin, multicluster } from "../../ts/providers";
 
@@ -12,7 +12,7 @@ console.log(defineWorkflowStep({
 	imports: ["vela/builtin", "vela/multicluster"],
 	helpers: {
 		// A step delivering the Application's own components.
-		[Let("DeliveryStep")]: all(workflowStepSchema, {
+		[Let("DeliveryStep")]: workflowStepSchema.with({
 			category: "Application Delivery",
 			scope: "Application",
 		}),

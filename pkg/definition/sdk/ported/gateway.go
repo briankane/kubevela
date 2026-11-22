@@ -60,11 +60,11 @@ func Gateway() ([]byte, error) {
 					}},
 				}},
 			}},
-			{domain, sdk.All(sdk.ParameterSchema, sdk.Obj{
+			{domain, sdk.ParameterSchema.With(sdk.Obj{
 				{"type", sdk.StringType},
 				{"description", "Specify the domain you want to expose"},
 			})},
-			{http, sdk.All(sdk.ParameterSchema, sdk.Obj{
+			{http, sdk.ParameterSchema.With(sdk.Obj{
 				{"type", sdk.MapType(sdk.IntType)},
 				{"required", true},
 				{"description", "Specify the mapping relationship between the http path and the workload port"},
@@ -167,7 +167,7 @@ func Gateway() ([]byte, error) {
 										return sdk.Obj{
 											{"path", k},
 											{"pathType", sdk.P("pathType")},
-											{"backend", sdk.All(backend, sdk.Obj{
+											{"backend", backend.With(sdk.Obj{
 												{service, serviceName},
 												{port, v},
 											})},

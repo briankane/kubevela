@@ -51,7 +51,7 @@ func Webhook() ([]byte, error) {
 			}},
 			// #Duration is a Go duration string, which the http provider bounds when the step runs.
 			{duration, sdk.StringType.Matches("^(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+$")},
-			{requestTimeout, sdk.All(sdk.ParameterSchema, sdk.Obj{
+			{requestTimeout, sdk.ParameterSchema.With(sdk.Obj{
 				{"type", duration},
 				{"description", "The timeout of this request (Go duration string, e.g. \"30s\", \"2m\", \"500ms\"). Defaults to 3s when omitted; must be greater than 0 and at most the controller's maximum, 60s by default. Invalid values fail when the step runs."},
 			})},
@@ -80,11 +80,11 @@ func Webhook() ([]byte, error) {
 					{"body", sdk.AnyType},
 				})},
 				{opts, sdk.ObjectType},
-				{sdk.Let("req"), sdk.All(sdk.Obj{
+				{sdk.Let("req"), request.With(sdk.Obj{
 					{"header", sdk.Obj{
 						{"Content-Type", "application/json"},
 					}},
-				}, request, opts)},
+				}, opts)},
 				{sdk.If(url.Get("value").IsSet()), sdk.Obj{
 					{"post", sdk.Call(sdk.HttpHTTPDo, sdk.HttpHTTPDoParams{
 						Method:  sdk.V[string]("POST"),
@@ -93,7 +93,7 @@ func Webhook() ([]byte, error) {
 					})},
 				}},
 				{sdk.If(sdk.And(url.Get("secretRef").IsSet(), url.Get("value").IsUnset())), sdk.Obj{
-					{"secret", sdk.All(secretString, sdk.Obj{
+					{"secret", secretString.With(sdk.Obj{
 						{ref, url.Get("secretRef")},
 					})},
 					{"post", sdk.Call(sdk.HttpHTTPDo, sdk.HttpHTTPDoParams{
@@ -137,7 +137,7 @@ func Webhook() ([]byte, error) {
 					{"value", sdk.JSON.Marshal(sdk.P("data"))},
 				}},
 			}},
-			{"webhook", sdk.All(postJSONTo, sdk.Obj{
+			{"webhook", postJSONTo.With(sdk.Obj{
 				{url, sdk.P("url")},
 				{request, sdk.Obj{
 					{"body", data.Get("value")},

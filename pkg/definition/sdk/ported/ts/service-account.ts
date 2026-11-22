@@ -1,5 +1,5 @@
 // service-account, generated from its CUE by structured.GenerateSDK.
-import { add, all, context, decl, def, Doc, enumType, eq, fmt, gt, If, len, Let, listFor, listType, local, oneOf, onlyIf, optional, paramOf, paramRefs, patchStrategy, stringType, t, usage } from "../../ts/typed";
+import { add, context, decl, def, Doc, enumType, eq, fmt, gt, If, len, Let, listFor, listType, local, oneOf, onlyIf, optional, paramOf, paramRefs, patchStrategy, stringType, t, usage } from "../../ts/typed";
 import { defineTrait } from "../../ts/roles";
 import { serviceAccount } from "../../ts/kinds";
 
@@ -129,7 +129,7 @@ console.log(defineTrait({
 		},
 		"cluster-role": {
 			when: gt(len(cluster), 0),
-			resource: all(role, {
+			resource: role.with({
 				[kind]: "ClusterRole",
 				[name]: clusterName,
 				[privileges_]: cluster,
@@ -137,7 +137,7 @@ console.log(defineTrait({
 		},
 		"cluster-role-binding": {
 			when: gt(len(cluster), 0),
-			resource: all(binding, {
+			resource: binding.with({
 				[kind]: "ClusterRole",
 				[name]: clusterName,
 				[account]: account_,
@@ -145,7 +145,7 @@ console.log(defineTrait({
 		},
 		role: {
 			when: gt(len(namespaced), 0),
-			resource: all(role, {
+			resource: role.with({
 				[kind]: "Role",
 				[name]: account_,
 				[privileges_]: namespaced,
@@ -153,7 +153,7 @@ console.log(defineTrait({
 		},
 		"role-binding": {
 			when: gt(len(namespaced), 0),
-			resource: all(binding, {
+			resource: binding.with({
 				[kind]: "Role",
 				[name]: account_,
 				[account]: account_,

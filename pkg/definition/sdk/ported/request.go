@@ -34,7 +34,7 @@ func Request() ([]byte, error) {
 		Helpers: sdk.Obj{
 			// #Duration is a Go duration string, which the http provider bounds when the step runs.
 			{duration, sdk.StringType.Matches("^(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+$")},
-			{requestTimeout, sdk.All(sdk.ParameterSchema, sdk.Obj{
+			{requestTimeout, sdk.ParameterSchema.With(sdk.Obj{
 				{"type", duration},
 				{"description", "The timeout of this request (Go duration string, e.g. \"30s\", \"2m\", \"500ms\"). Defaults to 3s when omitted; must be greater than 0 and at most the controller's maximum, 60s by default. Invalid values fail when the step runs."},
 			})},
@@ -90,7 +90,7 @@ func Request() ([]byte, error) {
 				{"continue", req.Get("$returns").IsSet()},
 				{"message", sdk.Fmt("Waiting for response from %v", sdk.P("url"))},
 			})},
-			{"fail", sdk.All(sdk.OpSteps, sdk.Obj{
+			{"fail", sdk.OpSteps.With(sdk.Obj{
 				{sdk.If(sdk.Ge(req.Get("$returns", "statusCode"), 400)), sdk.Obj{
 					{"requestFail", sdk.All(sdk.OpFail, sdk.Obj{
 						{"message", sdk.Fmt("request of %v is fail: %v", sdk.P("url"), req.Get("$returns", "statusCode"))},

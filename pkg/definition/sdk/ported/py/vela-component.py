@@ -1,7 +1,7 @@
 """vela-component, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import fmt, string
-from vela_definitions.define import (Let, add, all_of, and_, any_type, at, bool_type, call, context, decl, def_, eq,
-                                     field, first_of, gt, hidden, key, len_, list_for, list_for_kv, local, map_type, ne,
+from vela_definitions.define import (Let, add, and_, any_type, at, bool_type, call, context, decl, def_, eq, field,
+                                     first_of, gt, hidden, key, len_, list_for, list_for_kv, local, map_type, ne,
                                      obj_for_kv, one_of, only_if, param_refs, source_schema, spread, string_type)
 from vela_definitions.roles import define_source
 from vela_definitions.kinds import application
@@ -47,7 +47,7 @@ print(define_source(
 			"out": first_of(only_if(ne(one_of("").default(service.cluster), ""), one_of("").default(service.cluster)), "local"),
 		},
 		# A source reporting live status: kept for a minute, and never served stale.
-		Let("LiveStatus"): all_of(source_schema, {
+		Let("LiveStatus"): source_schema.with_({
 			"storage": {
 				"storageTTL": "1m",
 				"onStaleFailure": "fail",
@@ -80,7 +80,7 @@ print(define_source(
 	run={
 		ns: one_of(ctx.namespace).default(p.namespace),
 		app: call(KubeGet, KubeGetParams(
-			resource=all_of(application_, {
+			resource=application_.with_({
 				name: p.app,
 				namespace: ns,
 			}),
@@ -88,7 +88,7 @@ print(define_source(
 		cluster: one_of("local").default(p.cluster),
 		services: one_of([]).default(app["$returns"].status.services),
 		named: list_for(services, lambda s: only_if(eq(s.name, p.component), {
-				"cluster": field(all_of(clusterOf, {
+				"cluster": field(clusterOf.with_({
 					service: s,
 				}), "out"),
 				"svc": s,

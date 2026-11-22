@@ -1,5 +1,5 @@
 // hpa, generated from its CUE by structured.GenerateSDK.
-import { all, anyType, context, decl, def, Doc, enumType, eq, firstOf, If, intType, Let, listFor, listType, local, lt, oneOf, onlyIf, open, paramOf, paramRefs, paramsSchema, stringType, traitSchema, usage } from "../../ts/typed";
+import { anyType, context, decl, def, Doc, enumType, eq, firstOf, If, intType, Let, listFor, listType, local, lt, oneOf, onlyIf, open, paramOf, paramRefs, paramsSchema, stringType, traitSchema, usage } from "../../ts/typed";
 import { defineTrait } from "../../ts/roles";
 
 const p = paramRefs();
@@ -17,7 +17,7 @@ console.log(defineTrait({
 	name: "hpa",
 	helpers: {
 		// The replica bounds and scale target every HorizontalPodAutoscaler trait takes.
-		[scaleParams]: all(paramsSchema, {
+		[scaleParams]: paramsSchema.with({
 			min: {
 				type: intType,
 				default: 1,
@@ -62,7 +62,7 @@ console.log(defineTrait({
 				averageValue: value,
 			},
 		},
-		[Let("Autoscaler")]: all(traitSchema, {
+		[Let("Autoscaler")]: traitSchema.with({
 			appliesTo: [
 				"deployments.apps",
 				"statefulsets.apps",
@@ -101,15 +101,15 @@ console.log(defineTrait({
 				metadata: {
 					name: ctx.name,
 				},
-				spec: all(all(scaleSpec, {
+				spec: scaleSpec.with({
 					[params]: params_,
-				}), {
+				}, {
 					metrics: [
 						{
 							type: "Resource",
 							resource: {
 								name: "cpu",
-								target: all(target, {
+								target: target.with({
 									[type]: p.cpu.type,
 									[value]: p.cpu.value,
 								}),
@@ -119,7 +119,7 @@ console.log(defineTrait({
 							type: "Resource",
 							resource: {
 								name: "memory",
-								target: all(target, {
+								target: target.with({
 									[type]: p.mem.type,
 									[value]: p.mem.value,
 								}),

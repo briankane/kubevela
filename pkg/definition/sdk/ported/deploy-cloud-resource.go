@@ -32,7 +32,7 @@ func DeployCloudResource() ([]byte, error) {
 		Imports: []string{"vela/op"},
 		Helpers: sdk.Obj{
 			// The env-binding policy and env a cloud resource is delivered through.
-			{envBindingParams, sdk.All(sdk.ParamsSchema, sdk.Obj{
+			{envBindingParams, sdk.ParamsSchema.With(sdk.Obj{
 				{"policy", sdk.Obj{
 					{"type", sdk.StringType},
 					{"default", ""},
@@ -49,7 +49,7 @@ func DeployCloudResource() ([]byte, error) {
 				{"namespace", ctx.Get("namespace")},
 				{"name", ctx.Get("name")},
 			})},
-			{sdk.Let("CloudResourceStep"), sdk.All(sdk.WorkflowStepSchema, sdk.Obj{
+			{sdk.Let("CloudResourceStep"), sdk.WorkflowStepSchema.With(sdk.Obj{
 				{"category", "Application Delivery"},
 				{"scope", "Application"},
 				{"params", envBindingParams},
@@ -60,7 +60,7 @@ func DeployCloudResource() ([]byte, error) {
 		// Declared here so run can read it: a reference resolves lexically.
 		Params: envBindingParams,
 		Run: sdk.Obj{
-			{"app", sdk.All(sdk.OpDeployCloudResource, thisApp, sdk.Obj{
+			{"app", sdk.OpDeployCloudResource.With(thisApp, sdk.Obj{
 				{"env", sdk.P("env")},
 				{"policy", sdk.P("policy")},
 			})},

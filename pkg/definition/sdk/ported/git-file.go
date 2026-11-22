@@ -76,7 +76,7 @@ func GitFile() ([]byte, error) {
 			{path, sdk.P("path")},
 			{"output", sdk.Obj{
 				{"found", file.Get("$returns", "found")},
-				{"content", sdk.FirstOf(sdk.OnlyIf(sdk.Not(file.Get("$returns", "found")), nil), sdk.Field(sdk.All(decoded, sdk.Obj{
+				{"content", sdk.FirstOf(sdk.OnlyIf(sdk.Not(file.Get("$returns", "found")), nil), sdk.Field(decoded.With(sdk.Obj{
 					{text, file.Get("$returns", "content")},
 					{json, sdk.Strings.HasSuffix(path, ".json")},
 					{yaml, sdk.Or(sdk.Strings.HasSuffix(path, ".yaml"), sdk.Strings.HasSuffix(path, ".yml"))},

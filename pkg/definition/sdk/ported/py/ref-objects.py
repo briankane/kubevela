@@ -1,8 +1,8 @@
 """ref-objects, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import fmt, list_of, string
-from vela_definitions.define import (Doc, If, Let, all_of, and_, at, component_schema, context, decl, def_, eq,
-                                     first_of, ge, gt, key, len_, list_type, local, map_type, obj_for_kv, only_if,
-                                     open_, optional, or_else, param_of, param_refs, spread, string_type, usage)
+from vela_definitions.define import (Doc, If, Let, and_, at, component_schema, context, decl, def_, eq, first_of, ge,
+                                     gt, key, len_, list_type, local, map_type, obj_for_kv, only_if, open_, optional,
+                                     or_else, param_of, param_refs, spread, string_type, usage)
 from vela_definitions.roles import define_component
 
 p = param_refs()
@@ -22,7 +22,7 @@ print(define_component(
 		# Objects is a component whose objects are given as properties: the first is
 		# the output and the rest are outputs, numbered from one. Each definition gives
 		# the objects param its type.
-		Let("Objects"): all_of(component_schema, {
+		Let("Objects"): component_schema.with_({
 			"params": {
 				"objects": {},
 			},

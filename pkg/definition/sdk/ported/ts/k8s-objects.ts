@@ -1,5 +1,5 @@
 // k8s-objects, generated from its CUE by structured.GenerateSDK.
-import { all, at, componentSchema, context, decl, fmt, gt, If, key, len, Let, listType, local, objForKV, onlyIf, open, paramOf, paramRefs, spread } from "../../ts/typed";
+import { at, componentSchema, context, decl, fmt, gt, If, key, len, Let, listType, local, objForKV, onlyIf, open, paramOf, paramRefs, spread } from "../../ts/typed";
 import { defineComponent } from "../../ts/roles";
 
 const p = paramRefs();
@@ -12,7 +12,7 @@ console.log(defineComponent({
 		// Objects is a component whose objects are given as properties: the first is
 		// the output and the rest are outputs, numbered from one. Each definition gives
 		// the objects param its type.
-		[Let("Objects")]: all(componentSchema, {
+		[Let("Objects")]: componentSchema.with({
 			params: {
 				objects: {},
 			},

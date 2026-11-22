@@ -40,7 +40,7 @@ pub fn vela_component() -> String {
 				"out" => first_of!(only_if(ne(one_of!("").default(service.get("cluster")), ""), one_of!("").default(service.get("cluster"))), "local"),
 			},
 			// A source reporting live status: kept for a minute, and never served stale.
-			Let("LiveStatus") => all!(source_schema(), obj! {
+			Let("LiveStatus") => source_schema().with(obj! {
 				"storage" => obj! {
 					"storageTTL" => "1m",
 					"onStaleFailure" => "fail",
@@ -73,7 +73,7 @@ pub fn vela_component() -> String {
 		run: obj! {
 			ns => one_of!(ctx().get("namespace")).default(p("namespace")),
 			app => call(KUBE_GET, KubeGetParams {
-				resource: as_val(all!(application_.clone(), obj! {
+				resource: as_val(application_.clone().with(obj! {
 					name => p("app"),
 					namespace => ns.clone(),
 				})),
@@ -82,7 +82,7 @@ pub fn vela_component() -> String {
 			cluster => one_of!("local").default(p("cluster")),
 			services => one_of!(arr![]).default(app.get(["$returns", "status", "services"])),
 			named => list_for(services.clone(), |s| only_if(eq(s.get("name"), p("component")), obj! {
-					"cluster" => field!(all!(clusterOf.clone(), obj! {
+					"cluster" => field!(clusterOf.clone().with(obj! {
 						service => s.clone(),
 					}), "out"),
 					"svc" => s.clone(),

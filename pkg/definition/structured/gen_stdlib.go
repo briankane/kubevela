@@ -231,6 +231,7 @@ func init() {
 	tsLang.spread = func(fn, v string) string { return "..." + fn + "(" + v + ")" }
 	pyLang.spread = func(fn, v string) string { return "**" + fn + "(" + v + ")" }
 	ktLang.spread = func(fn, v string) string { return fn + "(" + v + ")" }
+	rsLang.withChain = true
 	rsLang.spread = func(_, v string) string { return ".." + v }
 	goLang.std = func(p *stdPkg, fn string) string { return "sdk." + p.goName + "." + fn }
 	goLang.fmt = func(parts, args []string) string {

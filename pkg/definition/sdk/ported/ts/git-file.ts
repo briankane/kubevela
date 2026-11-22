@@ -56,7 +56,7 @@ console.log(defineSource({
 		[path]: p.path,
 		output: {
 			found: file.$returns.found,
-			content: firstOf(onlyIf(not(file.$returns.found), null), field(all(decoded, {
+			content: firstOf(onlyIf(not(file.$returns.found), null), field(decoded.with({
 				[text]: file.$returns.content,
 				[json_]: strings.hasSuffix(path, ".json"),
 				[yaml_]: or(strings.hasSuffix(path, ".yaml"), strings.hasSuffix(path, ".yml")),

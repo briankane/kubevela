@@ -1,5 +1,5 @@
 // resource, generated from its CUE by structured.GenerateSDK.
-import { all, and, anyType, context, decl, def, Doc, firstOf, If, Let, listType, local, ne, not, numberType, oneOf, onlyIf, paramOf, paramRefs, patchKey, patchStrategy, stringType, traitSchema, usage } from "../../ts/typed";
+import { and, anyType, context, decl, def, Doc, firstOf, If, Let, listType, local, ne, not, numberType, oneOf, onlyIf, paramOf, paramRefs, patchKey, patchStrategy, stringType, traitSchema, usage } from "../../ts/typed";
 import { defineTrait } from "../../ts/roles";
 
 const p = paramRefs();
@@ -20,7 +20,7 @@ console.log(defineTrait({
 	helpers: {
 		// A trait patching the pod template of the common pod-owning workloads, which
 		// restarts their pods.
-		[Let("PodTrait")]: all(traitSchema, {
+		[Let("PodTrait")]: traitSchema.with({
 			podDisruptive: true,
 			appliesTo: listType(stringType).default([
 				"deployments.apps",

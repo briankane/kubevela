@@ -26,7 +26,7 @@ fun storage(): String = defineTrait(
 	helpers = obj(
 		// A trait patching the pod template of the common pod-owning workloads, which
 		// restarts their pods.
-		Let("PodTrait") to all(traitSchema, obj(
+		Let("PodTrait") to traitSchema.with(obj(
 			"podDisruptive" to true,
 			"appliesTo" to listType(stringType).default(arr(
 				"deployments.apps",
@@ -124,25 +124,25 @@ fun storage(): String = defineTrait(
 		),
 		Let("mounts") to list.concat(arr(
 			arr(
-				listFor(pvcs, { v__ -> onlyIf(eq(v__["volumeMode"], "Filesystem"), all(mountOf, obj(
+				listFor(pvcs, { v__ -> onlyIf(eq(v__["volumeMode"], "Filesystem"), mountOf.with(obj(
 						prefix to "pvc-",
 						v_ to v__,
 					))) }),
 			),
 			arr(
-				listFor(configMaps, { v__ -> onlyIf(v__["mountPath"].isSet(), all(mountOf, obj(
+				listFor(configMaps, { v__ -> onlyIf(v__["mountPath"].isSet(), mountOf.with(obj(
 						prefix to "configmap-",
 						v_ to v__,
 					))) }),
 			),
 			arr(
-				listFor(secrets, { v__ -> onlyIf(v__["mountPath"].isSet(), all(mountOf, obj(
+				listFor(secrets, { v__ -> onlyIf(v__["mountPath"].isSet(), mountOf.with(obj(
 						prefix to "secret-",
 						v_ to v__,
 					))) }),
 			),
 			arr(
-				listFor(emptyDirs, { v__ -> all(mountOf, obj(
+				listFor(emptyDirs, { v__ -> mountOf.with(obj(
 						prefix to "emptydir-",
 						v_ to v__,
 					)) }),

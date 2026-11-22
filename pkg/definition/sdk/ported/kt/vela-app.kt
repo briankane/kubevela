@@ -41,7 +41,7 @@ fun velaApp(): String = defineSource(
 			"out" to firstOf(onlyIf(ne(oneOf("").default(service["cluster"]), ""), oneOf("").default(service["cluster"])), "local"),
 		),
 		// A source reporting live status: kept for a minute, and never served stale.
-		Let("LiveStatus") to all(sourceSchema, obj(
+		Let("LiveStatus") to sourceSchema.with(obj(
 			"storage" to obj(
 				"storageTTL" to "1m",
 				"onStaleFailure" to "fail",
@@ -82,7 +82,7 @@ fun velaApp(): String = defineSource(
 	run = obj(
 		ns to oneOf(ctx["namespace"]).default(p("namespace")),
 		app to call(KubeGet, KubeGetParams(
-			resource = As<KubeGetParamsResource>(all(application_, obj(
+			resource = As<KubeGetParamsResource>(application_.with(obj(
 				name to p("name"),
 				namespace to ns,
 			))),
@@ -91,7 +91,7 @@ fun velaApp(): String = defineSource(
 		services to oneOf(arr()).default(status["services"]),
 		placed to listFor(services, { s -> obj(
 				"name" to s["name"],
-				"cluster" to field(all(clusterOf, obj(
+				"cluster" to field(clusterOf.with(obj(
 					service to s,
 				)), "out"),
 				"healthy" to s["healthy"],

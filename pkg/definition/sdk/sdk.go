@@ -526,6 +526,10 @@ func (a Action[P, R]) Cue() string { return a.action }
 // k8s.#Service: a type, or a value unified with others.
 type PackageSchema struct{ pkg, def string }
 
+// With is the package's definition holding vs too: k8s.#Service with a
+// Service's values.
+func (s PackageSchema) With(vs ...any) Obj { return All(append([]any{s}, vs...)...) }
+
 // NewPackageSchema is the definition of the package at pkg, written as CUE
 // refers to it (k8s.#Service): what a package's generated code declares.
 func NewPackageSchema(pkg, def string) PackageSchema { return PackageSchema{pkg, def} }

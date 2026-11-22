@@ -74,11 +74,11 @@ console.log(defineWorkflowStep({
 				body: anyType,
 			}),
 			[opts]: objectType,
-			[Let("req")]: all({
+			[Let("req")]: request.with({
 				header: {
 					"Content-Type": "application/json",
 				},
-			}, request, opts),
+			}, opts),
 			[If(url.value.isSet())]: {
 				post: call(http.HTTPDo, {
 					method: "POST",
@@ -87,7 +87,7 @@ console.log(defineWorkflowStep({
 				}),
 			},
 			[If(and(url.secretRef.isSet(), url.value.isUnset()))]: {
-				secret: all(secretString, {
+				secret: secretString.with({
 					[ref]: url.secretRef,
 				}),
 				post: call(http.HTTPDo, {
@@ -258,7 +258,7 @@ console.log(defineWorkflowStep({
 		},
 		ding: {
 			[If(p.dingding.isSet())]: {
-				...spread(all(postJSONTo, {
+				...spread(postJSONTo.with({
 					[url]: p.dingding.url,
 					[request]: {
 						body: json.marshal(p.dingding.message),
@@ -269,7 +269,7 @@ console.log(defineWorkflowStep({
 		},
 		lark: {
 			[If(p.lark.isSet())]: {
-				...spread(all(postJSONTo, {
+				...spread(postJSONTo.with({
 					[url]: p.lark.url,
 					[request]: {
 						body: json.marshal(p.lark.message),
@@ -280,7 +280,7 @@ console.log(defineWorkflowStep({
 		},
 		slack: {
 			[If(p.slack.isSet())]: {
-				...spread(all(postJSONTo, {
+				...spread(postJSONTo.with({
 					[url]: p.slack.url,
 					[request]: {
 						body: json.marshal(p.slack.message),
@@ -307,7 +307,7 @@ console.log(defineWorkflowStep({
 				},
 				[If(pw.value.isSet())]: {
 					send: all(email.SendEmail, {
-						$params: all(mail, {
+						$params: mail.with({
 							from: {
 								password: pw.value,
 							},
@@ -315,11 +315,11 @@ console.log(defineWorkflowStep({
 					}),
 				},
 				[If(and(pw.secretRef.isSet(), pw.value.isUnset()))]: {
-					secret: all(secretString, {
+					secret: secretString.with({
 						[ref]: pw.secretRef,
 					}),
 					send: all(email.SendEmail, {
-						$params: all(mail, {
+						$params: mail.with({
 							from: {
 								password: secret_.str,
 							},

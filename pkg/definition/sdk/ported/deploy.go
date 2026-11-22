@@ -30,7 +30,7 @@ func Deploy() ([]byte, error) {
 		Imports: []string{"vela/builtin", "vela/multicluster"},
 		Helpers: sdk.Obj{
 			// A step delivering the Application's own components.
-			{sdk.Let("DeliveryStep"), sdk.All(sdk.WorkflowStepSchema, sdk.Obj{
+			{sdk.Let("DeliveryStep"), sdk.WorkflowStepSchema.With(sdk.Obj{
 				{"category", "Application Delivery"},
 				{"scope", "Application"},
 			})},

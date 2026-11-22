@@ -32,7 +32,7 @@ fun readOnly(): String = definePolicy(
 			"selector" to ruleSelector,
 		),
 		// SelectorRules is a policy whose rules are only selectors.
-		Let("SelectorRules") to all(policySchema, obj(
+		Let("SelectorRules") to policySchema.with(obj(
 			"params" to obj(
 				"rules" to obj(
 					"type" to listType(selectorRule),

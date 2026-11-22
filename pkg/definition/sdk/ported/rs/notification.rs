@@ -72,11 +72,11 @@ pub fn notification() -> String {
 					"body" => any_type(),
 				}),
 				opts => object_type(),
-				Let("req") => all!(obj! {
+				Let("req") => request.clone().with(obj! {
 					"header" => obj! {
 						"Content-Type" => "application/json",
 					},
-				}, request.clone(), opts.clone()),
+				}).with(opts.clone()),
 				If(url.get("value").is_set()) => obj! {
 					"post" => call(HTTP_HTTP_DO, HttpHTTPDoParams {
 						method: "POST".into(),
@@ -86,7 +86,7 @@ pub fn notification() -> String {
 					}),
 				},
 				If(and(url.get("secretRef").is_set(), url.get("value").is_unset())) => obj! {
-					"secret" => all!(secretString.clone(), obj! {
+					"secret" => secretString.clone().with(obj! {
 						ref_ => url.get("secretRef"),
 					}),
 					"post" => call(HTTP_HTTP_DO, HttpHTTPDoParams {
@@ -258,7 +258,7 @@ pub fn notification() -> String {
 			},
 			"ding" => obj! {
 				If(p("dingding").is_set()) => obj! {
-					..all!(postJSONTo.clone(), obj! {
+					..postJSONTo.clone().with(obj! {
 						url => p("dingding").get("url"),
 						request => obj! {
 							"body" => json::marshal(p("dingding").get("message")),
@@ -269,7 +269,7 @@ pub fn notification() -> String {
 			},
 			"lark" => obj! {
 				If(p("lark").is_set()) => obj! {
-					..all!(postJSONTo.clone(), obj! {
+					..postJSONTo.clone().with(obj! {
 						url => p("lark").get("url"),
 						request => obj! {
 							"body" => json::marshal(p("lark").get("message")),
@@ -280,7 +280,7 @@ pub fn notification() -> String {
 			},
 			"slack" => obj! {
 				If(p("slack").is_set()) => obj! {
-					..all!(postJSONTo.clone(), obj! {
+					..postJSONTo.clone().with(obj! {
 						url => p("slack").get("url"),
 						request => obj! {
 							"body" => json::marshal(p("slack").get("message")),
@@ -307,7 +307,7 @@ pub fn notification() -> String {
 					},
 					If(pw.get("value").is_set()) => obj! {
 						"send" => all!(EMAIL_SEND_EMAIL, obj! {
-							"$params" => all!(mail.clone(), obj! {
+							"$params" => mail.clone().with(obj! {
 								"from" => obj! {
 									"password" => pw.get("value"),
 								},
@@ -315,11 +315,11 @@ pub fn notification() -> String {
 						}),
 					},
 					If(and(pw.get("secretRef").is_set(), pw.get("value").is_unset())) => obj! {
-						"secret" => all!(secretString.clone(), obj! {
+						"secret" => secretString.clone().with(obj! {
 							ref_ => pw.get("secretRef"),
 						}),
 						"send" => all!(EMAIL_SEND_EMAIL, obj! {
-							"$params" => all!(mail.clone(), obj! {
+							"$params" => mail.clone().with(obj! {
 								"from" => obj! {
 									"password" => secret_.get("str"),
 								},

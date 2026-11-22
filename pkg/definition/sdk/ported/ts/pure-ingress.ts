@@ -1,5 +1,5 @@
 // pure-ingress, generated from its CUE by structured.GenerateSDK.
-import { add, all, at, context, decl, def, field, firstOf, gt, If, intType, len, Let, listForKV, local, lt, mapType, not, onlyIf, parameterSchema, paramRefs, stringType } from "../../ts/typed";
+import { add, at, context, decl, def, field, firstOf, gt, If, intType, len, Let, listForKV, local, lt, mapType, not, onlyIf, parameterSchema, paramRefs, stringType } from "../../ts/typed";
 import { defineTrait } from "../../ts/roles";
 
 const p = paramRefs();
@@ -38,11 +38,11 @@ console.log(defineTrait({
 				},
 			},
 		},
-		[domain]: all(parameterSchema, {
+		[domain]: parameterSchema.with({
 			type: stringType,
 			description: "Specify the domain you want to expose",
 		}),
-		[http]: all(parameterSchema, {
+		[http]: parameterSchema.with({
 			type: mapType(intType),
 			required: true,
 			description: "Specify the mapping relationship between the http path and the workload port",
@@ -60,7 +60,7 @@ console.log(defineTrait({
 	conflictsWith: [],
 	workloadRefPath: "",
 	params: decl({
-		"domain": all(domain, {
+		"domain": domain.with({
 			required: true,
 		}),
 		"http": http,
@@ -83,7 +83,7 @@ console.log(defineTrait({
 										[If(not(legacy))]: {
 											pathType: "ImplementationSpecific",
 										},
-										backend: all(backend, {
+										backend: backend.with({
 											[service]: ctx.name,
 											[port]: v,
 										}),

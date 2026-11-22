@@ -15,21 +15,21 @@ pub fn read_config() -> String {
 		name: "read-config",
 		imports: vec!["vela/config"],
 		helpers: Some(obj! {
-			configName => all!(parameter_schema(), obj! {
+			configName => parameter_schema().with(obj! {
 				"type" => string_type(),
 				"required" => true,
 				"description" => "Specify the name of the config.",
 			}),
 			// A default read from the context is not concrete when the schema is
 			// published, so required keeps the parameter listed as required there.
-			configNamespace => all!(parameter_schema(), obj! {
+			configNamespace => parameter_schema().with(obj! {
 				"type" => string_type(),
 				"default" => ctx().get("namespace"),
 				"required" => true,
 				"description" => "Specify the namespace of the config.",
 			}),
 			// The parameters naming one config.
-			configParams => all!(params_schema(), obj! {
+			configParams => params_schema().with(obj! {
 				"name" => configName.clone(),
 				"namespace" => configNamespace.clone(),
 			}),
@@ -39,7 +39,7 @@ pub fn read_config() -> String {
 				"name" => params.get(["name", "value"]),
 				"namespace" => params.get(["namespace", "value"]),
 			}),
-			Let("ConfigStep") => all!(workflow_step_schema(), obj! {
+			Let("ConfigStep") => workflow_step_schema().with(obj! {
 				"category" => "Config Management",
 			}),
 		}.into_value()),
@@ -48,7 +48,7 @@ pub fn read_config() -> String {
 		params: configParams.clone().into(),
 		run: obj! {
 			"output" => all!(CONFIG_READ_CONFIG, obj! {
-				"$params" => all!(configRef.clone(), obj! {
+				"$params" => configRef.clone().with(obj! {
 					params => params_.clone(),
 				}),
 			}),

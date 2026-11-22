@@ -61,7 +61,7 @@ func Daemon() ([]byte, error) {
 		Imports: []string{"vela/k8s"},
 		Helpers: sdk.Obj{
 			// _Pod is a workload whose resource carries _pod, the pod template.
-			{pod, sdk.All(sdk.ComponentSchema, sdk.Obj{
+			{pod, sdk.ComponentSchema.With(sdk.Obj{
 				{"params", podParams},
 				{sdk.Let("vm"), sdk.P("volumeMounts")},
 				{sdk.Let("mounts"), sdk.ListFor(sdk.Arr{
@@ -260,7 +260,7 @@ func Daemon() ([]byte, error) {
 			})},
 			// _Service is a long-running apps/v1 workload of kind #kind, its exposed ports
 			// published as the Service #expose.
-			{service, sdk.All(pod, sdk.Obj{
+			{service, pod.With(sdk.Obj{
 				{kind, sdk.StringType},
 				{expose, sdk.StringType},
 				{"params", serviceParams},
@@ -310,7 +310,7 @@ func Daemon() ([]byte, error) {
 				{"outputs", sdk.Obj{
 					{sdk.Key(expose), sdk.Obj{
 						{"when", sdk.Ne(sdk.Len(exposed), 0)},
-						{"resource", sdk.All(workload.K8sService, sdk.NewService(sdk.Obj{
+						{"resource", workload.K8sService.With(sdk.NewService(sdk.Obj{
 							{"metadata", sdk.Obj{
 								{"name", ctx.Get("name")},
 							}},
@@ -463,7 +463,7 @@ func Daemon() ([]byte, error) {
 			})},
 			// #PodParams are the parameters every workload component shares; the probe and
 			// volumeMounts types differ, so each mixin sets them.
-			{podParams, sdk.All(sdk.ParamsSchema, sdk.Obj{
+			{podParams, sdk.ParamsSchema.With(sdk.Obj{
 				{"labels", sdk.Obj{
 					{"type", sdk.MapType(sdk.StringType)},
 					{"description", "Specify the labels in the workload"},
@@ -514,7 +514,7 @@ func Daemon() ([]byte, error) {
 				}},
 			})},
 			// #ServiceParams are what the long-running workloads add.
-			{serviceParams, sdk.All(sdk.ParamsSchema, sdk.Obj{
+			{serviceParams, sdk.ParamsSchema.With(sdk.Obj{
 				{"port", sdk.Obj{
 					{"type", sdk.IntType},
 					{"hidden", true},

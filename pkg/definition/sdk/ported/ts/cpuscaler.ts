@@ -1,5 +1,5 @@
 // cpuscaler, generated from its CUE by structured.GenerateSDK.
-import { all, anyType, context, decl, def, intType, Let, local, open, paramRefs, paramsSchema, stringType, t, traitSchema } from "../../ts/typed";
+import { anyType, context, decl, def, intType, Let, local, open, paramRefs, paramsSchema, stringType, t, traitSchema } from "../../ts/typed";
 import { defineTrait } from "../../ts/roles";
 
 const p = paramRefs();
@@ -14,7 +14,7 @@ console.log(defineTrait({
 	name: "cpuscaler",
 	helpers: {
 		// The replica bounds and scale target every HorizontalPodAutoscaler trait takes.
-		[scaleParams]: all(paramsSchema, {
+		[scaleParams]: paramsSchema.with({
 			min: {
 				type: intType,
 				default: 1,
@@ -47,7 +47,7 @@ console.log(defineTrait({
 			minReplicas: params.min.value,
 			maxReplicas: params.max.value,
 		}),
-		[Let("Autoscaler")]: all(traitSchema, {
+		[Let("Autoscaler")]: traitSchema.with({
 			appliesTo: [
 				"deployments.apps",
 				"statefulsets.apps",
@@ -68,9 +68,9 @@ console.log(defineTrait({
 				metadata: {
 					name: ctx.name,
 				},
-				spec: all(all(scaleSpec, {
+				spec: scaleSpec.with({
 					[params]: params_,
-				}), {
+				}, {
 					targetCPUUtilizationPercentage: p.cpuUtil,
 				}),
 			},

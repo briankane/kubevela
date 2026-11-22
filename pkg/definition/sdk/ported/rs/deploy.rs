@@ -10,7 +10,7 @@ pub fn deploy() -> String {
 		imports: vec!["vela/builtin", "vela/multicluster"],
 		helpers: Some(obj! {
 			// A step delivering the Application's own components.
-			Let("DeliveryStep") => all!(workflow_step_schema(), obj! {
+			Let("DeliveryStep") => workflow_step_schema().with(obj! {
 				"category" => "Application Delivery",
 				"scope" => "Application",
 			}),

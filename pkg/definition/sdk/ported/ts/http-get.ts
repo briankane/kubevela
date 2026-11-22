@@ -1,5 +1,5 @@
 // http-get, generated from its CUE by structured.GenerateSDK.
-import { all, anyType, at, boolType, context, decl, def, field, firstOf, fmt, gt, hidden, intType, lt, oneOf, onlyIf, or, paramRefs, stringType, t } from "../../ts/typed";
+import { anyType, at, boolType, context, decl, def, field, firstOf, fmt, gt, hidden, intType, lt, oneOf, onlyIf, or, paramRefs, stringType, t } from "../../ts/typed";
 import { defineSource } from "../../ts/roles";
 import { json, strings, yaml } from "../../ts/stdlib";
 import { http } from "../../ts/source";
@@ -39,7 +39,7 @@ console.log(defineSource({
 		"url": t.string().describe("The URL to GET"),
 	}),
 	run: {
-		[res]: all(http.Get, {
+		[res]: http.Get.with({
 			$params: {
 				url: p.url,
 			},
@@ -51,7 +51,7 @@ console.log(defineSource({
 		[contentType]: oneOf("").default(strings.toLower(at(at(res.$returns.header, "Content-Type"), 0))),
 		output: {
 			statusCode: status,
-			content: field(all(decoded, {
+			content: field(decoded.with({
 				[text]: oneOf("").default(res.$returns.body),
 				[json_]: strings.contains(contentType, "json"),
 				[yaml_]: or(strings.contains(contentType, "yaml"), strings.contains(contentType, "yml")),

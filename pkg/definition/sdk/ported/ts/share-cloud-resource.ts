@@ -1,5 +1,5 @@
 // share-cloud-resource, generated from its CUE by structured.GenerateSDK.
-import { all, context, decl, def, Let, listType, local, open, optional, paramOf, paramRefs, paramsSchema, stringType, workflowStepSchema } from "../../ts/typed";
+import { context, decl, def, Let, listType, local, open, optional, paramOf, paramRefs, paramsSchema, stringType, workflowStepSchema } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
 import { op } from "../../ts/providers";
 
@@ -14,7 +14,7 @@ console.log(defineWorkflowStep({
 	imports: ["vela/op"],
 	helpers: {
 		// The env-binding policy and env a cloud resource is delivered through.
-		[envBindingParams]: all(paramsSchema, {
+		[envBindingParams]: paramsSchema.with({
 			policy: {
 				type: stringType,
 				default: "",
@@ -31,7 +31,7 @@ console.log(defineWorkflowStep({
 			namespace: ctx.namespace,
 			name: ctx.name,
 		}),
-		[Let("CloudResourceStep")]: all(workflowStepSchema, {
+		[Let("CloudResourceStep")]: workflowStepSchema.with({
 			category: "Application Delivery",
 			scope: "Application",
 			params: envBindingParams,
@@ -46,7 +46,7 @@ console.log(defineWorkflowStep({
 })).describe("Declare the location to bind"),
 	}),
 	run: {
-		app: all(op.ShareCloudResource, thisApp, {
+		app: op.ShareCloudResource.with(thisApp, {
 			env: p.env,
 			policy: p.policy,
 			placements: p.placements,

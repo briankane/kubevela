@@ -93,7 +93,7 @@ pub fn restart_workflow() -> String {
 				})),
 				..Default::default()
 			}),
-			"wait" => all!(succeeded.clone(), obj! {
+			"wait" => succeeded.clone().with(obj! {
 				job_ => job__.clone(),
 			}),
 		}.into(),
