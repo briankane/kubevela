@@ -92,9 +92,10 @@ func (p Producers) String() string {
 	return strings.Join(out, ", ")
 }
 
-// ValidatingHandler refuses anyone but a producer creating, deleting, or changing the spec
-// of a Component. Others may change metadata, which the signature does not cover: vela-agent
-// manages its finalizer that way.
+// ValidatingHandler refuses anyone but a producer creating a Component or changing its spec.
+// Others may change metadata, which the signature does not cover: vela-agent manages its
+// finalizer that way. Anyone may delete one, as far as RBAC allows: without a signed tombstone
+// vela-agent leaves its resources in place.
 type ValidatingHandler struct {
 	Decoder   admission.Decoder
 	Producers Producers
@@ -117,7 +118,7 @@ func (h *ValidatingHandler) Handle(_ context.Context, req admission.Request) adm
 			return admission.Allowed("")
 		}
 	}
-	if req.Operation == admissionv1.Connect {
+	if req.Operation == admissionv1.Connect || req.Operation == admissionv1.Delete {
 		return admission.Allowed("")
 	}
 	if h.Producers.empty() {

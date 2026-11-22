@@ -150,7 +150,6 @@ webhooks:
         operations:
           - CREATE
           - UPDATE
-          - DELETE
         resources:
           - components
     timeoutSeconds: {{ .Values.admissionWebhookTimeout }}
