@@ -74,6 +74,33 @@ func newRingKeys(priv ed25519.PrivateKey) ringKeys {
 	return ringKeys{ring: &componentdispatch.KeyRing{Active: "hub-1", Keys: map[string]ed25519.PrivateKey{"hub-1": priv}}}
 }
 
+// dispatchDeployStepDefinition is the deploy step, without its approval.
+const dispatchDeployStepDefinition = `
+apiVersion: core.oam.dev/v1beta1
+kind: WorkflowStepDefinition
+metadata:
+  name: deploy
+  namespace: vela-system
+spec:
+  schematic:
+    cue:
+      template: |
+        import "vela/multicluster"
+
+        deploy: multicluster.#Deploy & {
+          $params: {
+            policies:                 parameter.policies
+            parallelism:              parameter.parallelism
+            ignoreTerraformComponent: parameter.ignoreTerraformComponent
+          }
+        }
+        parameter: {
+          policies:                 *[] | [...string]
+          parallelism:              *5 | int
+          ignoreTerraformComponent: *true | bool
+        }
+`
+
 const dispatchConfigDefinition = `
 apiVersion: core.oam.dev/v1beta1
 kind: ComponentDefinition
@@ -989,5 +1016,83 @@ var _ = Describe("Component dispatch", func() {
 		Eventually(stepMessage, "15s", "200ms").Should(ContainSubstring(
 			"vela-agent on cluster local has not applied revision 2 of Component " + ns + "/shop-web-local"))
 		Expect(serviceMessage()).To(ContainSubstring("(last applied 1)"))
+	})
+
+	It("dispatches a changed spec from a deploy step, which then waits on vela-agent", func() {
+		featuregatetesting.SetFeatureGateDuringTest(GinkgoT(), utilfeature.DefaultFeatureGate, features.EnableComponentDispatch, true)
+		pub, priv, err := ed25519.GenerateKey(rand.Reader)
+		Expect(err).NotTo(HaveOccurred())
+		reconciler.ComponentKeys = newRingKeys(priv)
+		DeferCleanup(func() { reconciler.ComponentKeys = nil })
+		agent := &component.Reconciler{Client: k8sClient, Keys: component.StaticKeys{"hub-1": pub}, Cluster: "local", Recorder: record.NewFakeRecorder(100)}
+
+		ns := "component-revert"
+		Expect(k8sClient.Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: ns}})).Should(SatisfyAny(BeNil(), &util.AlreadyExistMatcher{}))
+		def := &v1beta1.ComponentDefinition{}
+		defJSON, err := yaml.YAMLToJSON([]byte(dispatchConfigDefinition))
+		Expect(err).NotTo(HaveOccurred())
+		Expect(json.Unmarshal(defJSON, def)).To(Succeed())
+		Expect(k8sClient.Create(ctx, def)).Should(SatisfyAny(BeNil(), &util.AlreadyExistMatcher{}))
+		step := &v1beta1.WorkflowStepDefinition{}
+		stepJSON, err := yaml.YAMLToJSON([]byte(dispatchDeployStepDefinition))
+		Expect(err).NotTo(HaveOccurred())
+		Expect(json.Unmarshal(stepJSON, step)).To(Succeed())
+		Expect(k8sClient.Create(ctx, step)).Should(SatisfyAny(BeNil(), &util.AlreadyExistMatcher{}))
+
+		app := &v1beta1.Application{
+			ObjectMeta: metav1.ObjectMeta{Name: "shop", Namespace: ns,
+				Annotations: map[string]string{oam.AnnotationDispatch: oam.DispatchComponent}},
+			Spec: v1beta1.ApplicationSpec{Components: []common.ApplicationComponent{
+				{Name: "web", Type: "dispatch-config", Properties: &runtime.RawExtension{Raw: []byte(`{"ready":"yes","note":"a"}`)}}},
+				Workflow: &v1beta1.Workflow{Steps: []wfTypesv1alpha1.WorkflowStep{
+					{WorkflowStepBase: wfTypesv1alpha1.WorkflowStepBase{Name: "deploy", Type: "deploy"}}}},
+			},
+		}
+		Expect(k8sClient.Create(ctx, app)).To(Succeed())
+		appKey := client.ObjectKeyFromObject(app)
+		compKey := types.NamespacedName{Namespace: ns, Name: "shop-web-local"}
+		reconcileHub := func() {
+			_, err := testutil.ReconcileOnceAfterFinalizer(reconciler, reconcile.Request{NamespacedName: appKey})
+			Expect(err).NotTo(HaveOccurred())
+		}
+		runningWithAgent := func() {
+			Eventually(func() string {
+				reconcileHub()
+				_, err := agent.Reconcile(ctx, ctrl.Request{NamespacedName: compKey})
+				Expect(err).NotTo(HaveOccurred())
+				Expect(k8sClient.Get(ctx, appKey, app)).To(Succeed())
+				msg := ""
+				if app.Status.Workflow != nil && len(app.Status.Workflow.Steps) > 0 {
+					msg = string(app.Status.Workflow.Steps[0].Phase) + " " + app.Status.Workflow.Steps[0].Message
+				}
+				for _, svc := range app.Status.Services {
+					msg += " | " + svc.Message
+				}
+				return string(app.Status.Phase) + ": " + msg
+			}, "15s", "100ms").Should(HavePrefix(string(common.ApplicationRunning) + ":"))
+		}
+		setNote := func(v string) {
+			Eventually(func() error {
+				Expect(k8sClient.Get(ctx, appKey, app)).To(Succeed())
+				app.Spec.Components[0].Properties = &runtime.RawExtension{Raw: []byte(`{"ready":"yes","note":"` + v + `"}`)}
+				return k8sClient.Update(ctx, app)
+			}, "5s", "100ms").Should(Succeed())
+		}
+		runningWithAgent()
+		applied := &v1alpha1.Component{}
+		Expect(k8sClient.Get(ctx, compKey, applied)).To(Succeed())
+
+		By("changing the spec, with no vela-agent to apply it")
+		setNote("b")
+		for range 10 {
+			reconcileHub()
+		}
+		comp := &v1alpha1.Component{}
+		Expect(k8sClient.Get(ctx, compKey, comp)).To(Succeed())
+		Expect(comp.Spec.Revision).To(BeNumerically(">", applied.Spec.Revision), "the deploy step dispatches the new spec")
+		Expect(k8sClient.Get(ctx, appKey, app)).To(Succeed())
+		Expect(app.Status.Phase).NotTo(Equal(common.ApplicationRunning), "nothing has applied it yet")
+		Expect(app.Status.Workflow.Steps[0].Phase).NotTo(BeEquivalentTo("succeeded"),
+			"the deploy step waits on vela-agent: %s", app.Status.Workflow.Steps[0].Message)
 	})
 })
