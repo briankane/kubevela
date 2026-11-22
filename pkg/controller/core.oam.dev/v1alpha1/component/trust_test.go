@@ -129,7 +129,8 @@ func TestRotatesTheSigningKeyWhenAsked(t *testing.T) {
 func TestRetiresAKeyNoComponentCarries(t *testing.T) {
 	h := newHub(t)
 	ctx, ns := context.Background(), h.ns
-	pusher := newPusher(ns, record.NewFakeRecorder(10))
+	events := record.NewFakeRecorder(50)
+	pusher := newPusher(ns, events)
 	require.NoError(t, pusher.Push(ctx))
 	old, err := componentdispatch.EnsureSigningKeys(ctx, testClient, ns)
 	require.NoError(t, err)
@@ -164,4 +165,8 @@ func TestRetiresAKeyNoComponentCarries(t *testing.T) {
 	keys, err := SecretKeySource{Reader: testClient, Namespace: ns}.TrustedKeys(ctx)
 	require.NoError(t, err)
 	require.NotContains(t, keys, old.Active, "and no longer trusted")
+	close(events.Events)
+	for event := range events.Events {
+		require.NotContains(t, event, "Warning", "a key the hub retired is not foreign")
+	}
 }
