@@ -125,6 +125,9 @@ type Reconciler struct {
 	// (oam.AnnotationDispatch), and opens what vela-agent sealed. Nil when Component
 	// dispatch is off.
 	ComponentKeys ComponentKeys
+	// componentKeysNamespace holds the signing keys Secret, watched so that a new active key
+	// re-signs every dispatched Application's Components.
+	componentKeysNamespace string
 	options
 	// ownWrites holds, per existing Application, the resourceVersion of the last copy a reconcile
 	// finished with, its own status write included. Nil turns the read-your-writes check off.
@@ -1597,7 +1600,7 @@ func isHealthy(services []common.ApplicationComponentStatus) bool {
 
 // SetupWithManager install to manager
 func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
-	return ctrl.NewControllerManagedBy(mgr).
+	b := ctrl.NewControllerManagedBy(mgr).
 		Watches(
 			&v1beta1.ResourceTracker{},
 			ctrlHandler.EnqueueRequestsFromMapFunc(findObjectForResourceTracker)).
@@ -1616,8 +1619,15 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 			},
 		}).
 		Watches(&v1beta1.PolicyDefinition{}, r.policyDefinitionEventHandler()).
-		For(&v1beta1.Application{}).
-		Complete(r)
+		For(&v1beta1.Application{})
+	if r.componentKeysNamespace != "" {
+		keys, err := r.watchSigningKeys(mgr, r.componentKeysNamespace)
+		if err != nil {
+			return err
+		}
+		b = b.WatchesRawSource(keys)
+	}
+	return b.Complete(r)
 }
 
 // applicationUpdateNeedsReconcile filters Application update events: workflow status changes are
@@ -1704,6 +1714,7 @@ func Setup(mgr ctrl.Manager, args core.Args) error {
 	}
 	if args.ComponentKeysNamespace != "" {
 		reconciler.ComponentKeys = componentdispatch.HubKeys{Client: mgr.GetClient(), Reader: mgr.GetAPIReader(), Namespace: args.ComponentKeysNamespace}
+		reconciler.componentKeysNamespace = args.ComponentKeysNamespace
 		clusterReader, err := multicluster.NewClusterReader(mgr.GetConfig(), mgr.GetRESTMapper())
 		if err != nil {
 			return err

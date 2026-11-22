@@ -34,6 +34,8 @@ import (
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	velatypes "github.com/oam-dev/kubevela/apis/types"
+	"github.com/oam-dev/kubevela/pkg/componentdispatch"
 	"github.com/oam-dev/kubevela/pkg/oam"
 )
 
@@ -340,5 +342,63 @@ spec:
 			handover(g)
 		}).WithTimeout(2 * time.Minute).WithPolling(2 * time.Second).Should(Succeed())
 		Expect(uids()).To(Equal(before))
+	})
+
+	It("signs every Component with a new key on request, and retires the old one once none carries it", func() {
+		app := create(`
+metadata: {name: dispatch-rotate}
+spec:
+  components:
+    - name: cfg
+      type: k8s-objects
+      properties:
+        objects: [{apiVersion: v1, kind: ConfigMap, metadata: {name: rotate-cfg}, data: {k: v}}]
+  policies:
+    - {name: worker, type: topology, properties: {clusters: ["WORKER"], namespace: NAMESPACE}}
+`, true)
+		Eventually(running(app)).WithTimeout(2 * time.Minute).WithPolling(2 * time.Second).Should(Succeed())
+		var revision int64
+		Eventually(func(g Gomega) { revision = applied(workerCtx, app.Name, "cfg", WorkerClusterName)(g) }).
+			WithTimeout(2 * time.Minute).WithPolling(2 * time.Second).Should(Succeed())
+
+		keysKey := client.ObjectKey{Namespace: velatypes.DefaultKubeVelaNS, Name: componentdispatch.SigningKeysSecret}
+		active := func() string {
+			keys := &corev1.Secret{}
+			Expect(k8sClient.Get(hubCtx, keysKey, keys)).To(Succeed())
+			return componentdispatch.ActiveKeyID(keys)
+		}
+		signedWith := func(g Gomega) string {
+			name := componentFor(g, workerCtx, app.Name, "cfg", WorkerClusterName)
+			g.Expect(name).NotTo(BeEmpty())
+			c := &v1alpha1.Component{}
+			g.Expect(get(workerCtx, name, c)).To(Succeed())
+			return c.Spec.Signature.KeyID
+		}
+		old := active()
+		Eventually(signedWith).WithTimeout(time.Minute).WithPolling(2 * time.Second).Should(Equal(old))
+
+		By("asking for a rotation")
+		Eventually(func(g Gomega) {
+			keys := &corev1.Secret{}
+			g.Expect(k8sClient.Get(hubCtx, keysKey, keys)).To(Succeed())
+			metav1.SetMetaDataAnnotation(&keys.ObjectMeta, componentdispatch.AnnotationRotateSigningKey, "e2e")
+			g.Expect(k8sClient.Update(hubCtx, keys)).To(Succeed())
+		}).WithTimeout(30 * time.Second).WithPolling(2 * time.Second).Should(Succeed())
+		Eventually(active).WithTimeout(2 * time.Minute).WithPolling(2 * time.Second).ShouldNot(Equal(old))
+		current := active()
+
+		By("re-signing straight away, well inside the Application's resync, at the same revision")
+		Eventually(signedWith).WithTimeout(time.Minute).WithPolling(2 * time.Second).Should(Equal(current))
+		Eventually(applied(workerCtx, app.Name, "cfg", WorkerClusterName)).
+			WithTimeout(time.Minute).WithPolling(2 * time.Second).Should(Equal(revision))
+
+		By("retiring the old key on the hub and every cluster")
+		Eventually(func(g Gomega) {
+			keys, trust := &corev1.Secret{}, &corev1.Secret{}
+			g.Expect(k8sClient.Get(hubCtx, keysKey, keys)).To(Succeed())
+			g.Expect(k8sClient.Get(workerCtx, client.ObjectKey{Namespace: velatypes.DefaultKubeVelaNS, Name: componentdispatch.TrustSecret}, trust)).To(Succeed())
+			g.Expect(keys.Data).NotTo(HaveKey(old))
+			g.Expect(trust.Data).NotTo(HaveKey(old))
+		}).WithTimeout(4 * time.Minute).WithPolling(5 * time.Second).Should(Succeed())
 	})
 })
