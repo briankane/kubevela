@@ -80,7 +80,7 @@ func TestRotationKeepsTheOldKeyTrustedUntilRetired(t *testing.T) {
 func TestTrustSecretRoundTrip(t *testing.T) {
 	ring, err := EnsureSigningKeys(context.Background(), fakeClient(t), "vela-system")
 	require.NoError(t, err)
-	secret := &corev1.Secret{Data: TrustSecretData(ring.Trusted())}
+	secret := &corev1.Secret{Data: TrustSecretData(ring)}
 	keys, err := TrustedKeysFromSecret(secret)
 	require.NoError(t, err)
 	require.Equal(t, ring.Trusted(), keys)
