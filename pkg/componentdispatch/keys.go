@@ -24,6 +24,7 @@ import (
 	"errors"
 	"fmt"
 	"sort"
+	"strings"
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
@@ -194,11 +195,16 @@ func newKey() (string, ed25519.PrivateKey, error) {
 	return fmt.Sprintf("hub-%s-%s", time.Now().UTC().Format("20060102"), hex.EncodeToString(suffix)), priv, nil
 }
 
-// TrustSecretData is the trust Secret's data for keys: each key ID to its raw public key.
-func TrustSecretData(keys TrustedKeys) map[string][]byte {
-	out := make(map[string][]byte, len(keys))
-	for id, pub := range keys {
+// TrustSecretData is the trust Secret's data for a key ring: each key ID to its raw Ed25519
+// public key, and <ID>.seal to the raw X25519 public key vela-agent seals values to.
+func TrustSecretData(ring *KeyRing) map[string][]byte {
+	trusted, sealing := ring.Trusted(), ring.Sealing()
+	out := make(map[string][]byte, len(trusted)+len(sealing))
+	for id, pub := range trusted {
 		out[id] = []byte(pub)
+	}
+	for id, pub := range sealing {
+		out[id+sealingSuffix] = pub[:]
 	}
 	return out
 }
@@ -208,6 +214,9 @@ func TrustedKeysFromSecret(secret *corev1.Secret) (TrustedKeys, error) {
 	keys := make(TrustedKeys, len(secret.Data))
 	var bad []string
 	for id, raw := range secret.Data {
+		if strings.HasSuffix(id, sealingSuffix) {
+			continue
+		}
 		if len(raw) != ed25519.PublicKeySize {
 			bad = append(bad, fmt.Sprintf("%q", id))
 			continue

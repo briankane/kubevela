@@ -101,7 +101,7 @@ func (p *TrustPusher) Push(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	want := componentdispatch.TrustSecretData(ring.Trusted())
+	want := componentdispatch.TrustSecretData(ring)
 	clusters, err := p.Clusters(ctx)
 	if err != nil {
 		return fmt.Errorf("listing clusters: %w", err)
