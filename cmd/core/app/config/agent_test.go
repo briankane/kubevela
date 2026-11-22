@@ -34,9 +34,10 @@ func TestAgentFlags(t *testing.T) {
 
 	fs := pflag.NewFlagSet("agent", pflag.ContinueOnError)
 	c.AddFlags(fs)
-	require.NoError(t, fs.Parse([]string{"--agent-only", "--agent-cluster-name=prod-use1"}))
+	require.NoError(t, fs.Parse([]string{"--agent-only", "--agent-cluster-name=prod-use1", "--component-producers=hub-user,group:vela-hubs"}))
 	require.True(t, c.AgentOnly)
 	require.Equal(t, "prod-use1", c.ClusterName)
+	require.Equal(t, []string{"hub-user", "group:vela-hubs"}, c.Producers)
 }
 
 func TestAgentOnlyNeedsTheGate(t *testing.T) {

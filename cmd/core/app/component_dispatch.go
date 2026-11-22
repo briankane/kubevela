@@ -26,11 +26,21 @@ import (
 	"github.com/oam-dev/kubevela/cmd/core/app/options"
 	"github.com/oam-dev/kubevela/pkg/controller/core.oam.dev/v1alpha1/component"
 	"github.com/oam-dev/kubevela/pkg/multicluster"
+	componentwebhook "github.com/oam-dev/kubevela/pkg/webhook/core.oam.dev/v1alpha1/component"
 )
 
 // setupAgent registers vela-agent: the Component reconciler, trusting the keys in this
-// cluster's trust Secret. Keys are read live, so a rotation the hub pushes applies at once.
+// cluster's trust Secret, and with webhooks on, the admission of Components from their
+// producers only. Keys are read live, so a rotation the hub pushes applies at once.
 func setupAgent(manager ctrl.Manager, coreOptions *options.CoreOptions) error {
+	if coreOptions.Webhook.UseWebhook {
+		producers, err := componentwebhook.ParseProducers(coreOptions.Agent.Producers)
+		if err != nil {
+			return err
+		}
+		klog.InfoS("Registering the Component admission webhook", "producers", producers.String())
+		componentwebhook.RegisterValidatingHandler(manager, producers)
+	}
 	reconciler := &component.Reconciler{
 		Client:  manager.GetClient(),
 		Keys:    component.SecretKeySource{Reader: manager.GetAPIReader(), Namespace: resolveControllerNamespace(coreOptions.Server.LeaderElectionNamespace)},
