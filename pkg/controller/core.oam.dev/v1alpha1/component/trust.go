@@ -90,6 +90,8 @@ type TrustPusher struct {
 	Clusters func(ctx context.Context) ([]string, error)
 	Recorder record.EventRecorder
 	Interval time.Duration
+	// MaxKeyAge, when set, rotates the signing key once it has been active for longer.
+	MaxKeyAge time.Duration
 
 	// retired holds the keys this pusher retired, which leave each cluster's trust without being
 	// reported as foreign.
@@ -119,10 +121,16 @@ func (p *TrustPusher) Start(ctx context.Context) error {
 // NeedLeaderElection is true: one replica pushes.
 func (p *TrustPusher) NeedLeaderElection() bool { return true }
 
-// Push rotates the signing key if an operator asked for it, retires keys no Component carries,
-// then writes the trusted keys to every cluster and reports keys it did not issue.
+// Push rotates the signing key if an operator asked for it or it is older than MaxKeyAge,
+// retires keys no Component carries, then writes the trusted keys to every cluster and reports
+// keys it did not issue.
 func (p *TrustPusher) Push(ctx context.Context) error {
 	keys := componentdispatch.ReadThrough{Client: p.Client, Reader: p.Reader}
+	if p.MaxKeyAge > 0 {
+		if err := componentdispatch.RequestRotationIfOlder(ctx, keys, p.Namespace, p.MaxKeyAge); err != nil {
+			return fmt.Errorf("checking the component signing key's age: %w", err)
+		}
+	}
 	rotated, err := componentdispatch.RotateIfRequested(ctx, keys, p.Namespace)
 	if err != nil {
 		return fmt.Errorf("rotating the component signing key: %w", err)

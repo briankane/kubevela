@@ -128,10 +128,12 @@ Trust therefore rests on write access to `vela-system` in the target cluster. An
 
 ### Rotation
 
-Manual, with an overlap window:
+On request or on a schedule, with an overlap window:
 
 1. An operator annotates `vela-component-signing-keys` with `component.oam.dev/rotate-signing-key`. On its next pass the trust push generates a new key, makes it the active one, removes the annotation and pushes both keys everywhere.
 2. Each dispatched Application re-signs its Components with the new key on its next reconcile, at the same revision, since the spec is unchanged.
 3. On a later pass, a key that is not active and that no Component on any cluster is signed with, or has sealed values to (`status.sealedWith`), is retired: deleted from the signing keys and dropped from every cluster's trust. A cluster the hub cannot list holds every key in use.
+
+With `--component-signing-key-max-age` set (off by default), the trust push sets the same annotation itself once the active key has been active for longer, going by `component.oam.dev/active-since` on the signing keys Secret. A Secret without that annotation starts its clock when first seen, so turning the schedule on never rotates at once. While a cluster cannot be listed, scheduled rotations add keys that none retire until it can.
 
 There is no rotation timer to get wrong; a scheduled rotation can trigger step 1 later without changing the rest.

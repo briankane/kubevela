@@ -68,6 +68,7 @@ func setupComponentDispatch(manager ctrl.Manager, coreOptions *options.CoreOptio
 		Namespace: resolveControllerNamespace(coreOptions.Server.LeaderElectionNamespace),
 		Clusters:  joinedClusters(manager.GetClient()),
 		Recorder:  manager.GetEventRecorderFor("vela-core"), //nolint:staticcheck // the application controller records with the same API
+		MaxKeyAge: coreOptions.Agent.SigningKeyMaxAge,
 	})
 }
 

@@ -23,6 +23,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
@@ -169,4 +170,30 @@ func TestRetiresAKeyNoComponentCarries(t *testing.T) {
 	for event := range events.Events {
 		require.NotContains(t, event, "Warning", "a key the hub retired is not foreign")
 	}
+}
+
+// With a maximum key age, the push rotates a key that has been active for longer.
+func TestRotatesAKeyOlderThanTheMaximumAge(t *testing.T) {
+	ctx, ns := context.Background(), trustNamespace(t)
+	events := record.NewFakeRecorder(10)
+	pusher := newPusher(ns, events)
+	require.NoError(t, pusher.Push(ctx))
+	before, err := componentdispatch.EnsureSigningKeys(ctx, testClient, ns)
+	require.NoError(t, err)
+
+	signing := &corev1.Secret{}
+	require.NoError(t, testClient.Get(ctx, client.ObjectKey{Namespace: ns, Name: componentdispatch.SigningKeysSecret}, signing))
+	metav1.SetMetaDataAnnotation(&signing.ObjectMeta, componentdispatch.AnnotationActiveSince, time.Now().Add(-48*time.Hour).UTC().Format(time.RFC3339))
+	require.NoError(t, testClient.Update(ctx, signing))
+	require.NoError(t, pusher.Push(ctx))
+	same, err := componentdispatch.EnsureSigningKeys(ctx, testClient, ns)
+	require.NoError(t, err)
+	require.Equal(t, before.Active, same.Active, "without a maximum age, keys rotate only when asked")
+
+	pusher.MaxKeyAge = 24 * time.Hour
+	require.NoError(t, pusher.Push(ctx))
+	after, err := componentdispatch.EnsureSigningKeys(ctx, testClient, ns)
+	require.NoError(t, err)
+	require.NotEqual(t, before.Active, after.Active)
+	require.Contains(t, <-events.Events, "RotatedSigningKey")
 }

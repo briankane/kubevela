@@ -44,6 +44,9 @@ const (
 	// AnnotationRotateSigningKey on the signing keys Secret asks for a rotation: the hub adds a
 	// key, makes it the active one, and removes the annotation.
 	AnnotationRotateSigningKey = "component.oam.dev/rotate-signing-key"
+	// AnnotationActiveSince on the signing keys Secret is when the active key became active, in
+	// RFC 3339.
+	AnnotationActiveSince = "component.oam.dev/active-since"
 	// activeKey names, in the signing keys Secret, the key ID new signatures use. Key IDs
 	// cannot collide with it: they always start with "hub-".
 	activeKey = "active"
@@ -99,13 +102,9 @@ func EnsureSigningKeys(ctx context.Context, cli client.Client, namespace string)
 	secret := &corev1.Secret{}
 	err := cli.Get(ctx, client.ObjectKey{Namespace: namespace, Name: SigningKeysSecret}, secret)
 	if kerrors.IsNotFound(err) {
-		id, priv, err := newKey()
-		if err != nil {
+		secret = &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: SigningKeysSecret}}
+		if err := addActiveKey(secret); err != nil {
 			return nil, err
-		}
-		secret = &corev1.Secret{
-			ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: SigningKeysSecret},
-			Data:       map[string][]byte{activeKey: []byte(id), id: priv.Seed()},
 		}
 		if err := cli.Create(ctx, secret); err != nil {
 			if !kerrors.IsAlreadyExists(err) {
@@ -132,15 +131,13 @@ func RotateSigningKey(ctx context.Context, cli client.Client, namespace string) 
 		if err := cli.Get(ctx, client.ObjectKey{Namespace: namespace, Name: SigningKeysSecret}, secret); err != nil {
 			return err
 		}
-		id, priv, err := newKey()
-		if err != nil {
+		if err := addActiveKey(secret); err != nil {
 			return err
 		}
-		secret.Data[id] = priv.Seed()
-		secret.Data[activeKey] = []byte(id)
 		if err := cli.Update(ctx, secret); err != nil {
 			return err
 		}
+		var err error
 		ring, err = ringFromSecret(secret)
 		return err
 	})
@@ -165,13 +162,10 @@ func RotateIfRequested(ctx context.Context, cli client.Client, namespace string)
 		if _, ok := secret.Annotations[AnnotationRotateSigningKey]; !ok {
 			return nil
 		}
-		id, priv, err := newKey()
-		if err != nil {
+		delete(secret.Annotations, AnnotationRotateSigningKey)
+		if err := addActiveKey(secret); err != nil {
 			return err
 		}
-		delete(secret.Annotations, AnnotationRotateSigningKey)
-		secret.Data[id] = priv.Seed()
-		secret.Data[activeKey] = []byte(id)
 		if err := cli.Update(ctx, secret); err != nil {
 			return err
 		}
@@ -179,6 +173,32 @@ func RotateIfRequested(ctx context.Context, cli client.Client, namespace string)
 		return nil
 	})
 	return rotated, err
+}
+
+// RequestRotationIfOlder asks for a rotation, as an operator would with
+// AnnotationRotateSigningKey, once the active key has been active for longer than maxAge. A
+// key that does not say when it became active is treated as active from now.
+func RequestRotationIfOlder(ctx context.Context, cli client.Client, namespace string, maxAge time.Duration) error {
+	return retry.RetryOnConflict(retry.DefaultRetry, func() error {
+		secret := &corev1.Secret{}
+		err := cli.Get(ctx, client.ObjectKey{Namespace: namespace, Name: SigningKeysSecret}, secret)
+		if kerrors.IsNotFound(err) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		since, err := time.Parse(time.RFC3339, secret.Annotations[AnnotationActiveSince])
+		switch {
+		case err != nil:
+			metav1.SetMetaDataAnnotation(&secret.ObjectMeta, AnnotationActiveSince, time.Now().UTC().Format(time.RFC3339))
+		case time.Since(since) > maxAge:
+			metav1.SetMetaDataAnnotation(&secret.ObjectMeta, AnnotationRotateSigningKey, "max-age "+maxAge.String())
+		default:
+			return nil
+		}
+		return cli.Update(ctx, secret)
+	})
 }
 
 // RetireSigningKey removes a key that is no longer active.
@@ -197,6 +217,21 @@ func RetireSigningKey(ctx context.Context, cli client.Client, namespace, keyID s
 		delete(secret.Data, keyID)
 		return cli.Update(ctx, secret)
 	})
+}
+
+// addActiveKey adds a new key to the signing keys Secret and makes it the active one, from now.
+func addActiveKey(secret *corev1.Secret) error {
+	id, priv, err := newKey()
+	if err != nil {
+		return err
+	}
+	if secret.Data == nil {
+		secret.Data = map[string][]byte{}
+	}
+	secret.Data[id] = priv.Seed()
+	secret.Data[activeKey] = []byte(id)
+	metav1.SetMetaDataAnnotation(&secret.ObjectMeta, AnnotationActiveSince, time.Now().UTC().Format(time.RFC3339))
+	return nil
 }
 
 func ringFromSecret(secret *corev1.Secret) (*KeyRing, error) {

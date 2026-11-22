@@ -506,6 +506,9 @@ spec:
             - "--agent-only={{ .Values.agent.only }}"
             - "--agent-cluster-name={{ .Values.agent.clusterName }}"
             - "--component-producers=system:serviceaccount:{{ .Release.Namespace }}:{{ include "kubevela.serviceAccountName" . }}{{ range .Values.agent.producers }},{{ . }}{{ end }}"
+            {{- with .Values.componentDispatch.signingKeyMaxAge }}
+            - "--component-signing-key-max-age={{ . }}"
+            {{- end }}
             - "--feature-gates=DisableWorkflowHTTP={{- .Values.featureGates.disableWorkflowHTTP | toString -}}"
             - "--feature-gates=BlockPrivateHTTPAddresses={{- .Values.featureGates.blockPrivateHTTPAddresses | toString -}}"
             - "--feature-gates=ValidateDefinitionPermissions={{ .Values.authorization.definitionValidationEnabled | toString -}}"

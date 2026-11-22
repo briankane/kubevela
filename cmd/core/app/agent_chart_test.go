@@ -151,3 +151,18 @@ func TestChartInstallsTheHubWhenNotAgentOnly(t *testing.T) {
 	require.Greater(t, len(objects["admission-webhooks/validatingWebhookConfiguration.yaml ValidatingWebhookConfiguration"][0].Webhooks), 1)
 	require.Contains(t, controllerArgs(t, objects), "--enable-cluster-gateway")
 }
+
+// The hub rotates its signing key on a schedule only when a maximum age is set.
+func TestChartSetsTheSigningKeyMaxAge(t *testing.T) {
+	gate := map[string]interface{}{"enableComponentDispatch": true}
+	objects, err := renderChartObjects(t, map[string]interface{}{"featureGates": gate})
+	require.NoError(t, err)
+	for _, arg := range controllerArgs(t, objects) {
+		require.NotContains(t, arg, "--component-signing-key-max-age")
+	}
+
+	objects, err = renderChartObjects(t, map[string]interface{}{"featureGates": gate,
+		"componentDispatch": map[string]interface{}{"signingKeyMaxAge": "2160h"}})
+	require.NoError(t, err)
+	require.Contains(t, controllerArgs(t, objects), "--component-signing-key-max-age=2160h")
+}
