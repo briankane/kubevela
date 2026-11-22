@@ -433,6 +433,37 @@ func TestATombstoneCollectsEverything(t *testing.T) {
 	require.Empty(t, h.trackers("backend"))
 }
 
+// The hub deletes a Component once its tombstone is observed, so a tombstone is observed only
+// when everything has been collected.
+func TestATombstoneIsObservedOnceCollected(t *testing.T) {
+	ctx := context.Background()
+	h := newHub(t)
+	h.dispatch(h.component("backend", 1, ready(h, "yes"), nil))
+	h.settle("backend")
+	cm := h.configMap("settings")
+	cm.Finalizers = append(cm.Finalizers, "example.com/hold")
+	require.NoError(t, testClient.Update(ctx, cm))
+
+	h.dispatch(h.component("backend", 2, nil, func(c *v1alpha1.Component) {
+		c.Spec.Delete = true
+		c.Spec.Payload = nil
+		c.Spec.Health = v1alpha1.ComponentHealth{}
+		c.Spec.StatusPaths = nil
+	}))
+	for i := 0; i < 3; i++ {
+		h.reconcile("backend")
+	}
+	require.EqualValues(t, 1, h.get("backend").Status.ObservedRevision, "not observed while a resource is still being deleted")
+	require.Equal(t, "Deleting", h.condition("backend", ConditionApplied).Reason)
+
+	cm = h.configMap("settings")
+	cm.Finalizers = nil
+	require.NoError(t, testClient.Update(ctx, cm))
+	h.settle("backend")
+	require.EqualValues(t, 2, h.get("backend").Status.ObservedRevision)
+	require.Equal(t, "Deleted", h.condition("backend", ConditionApplied).Reason)
+}
+
 func TestStatusPathsCanReadNestedFields(t *testing.T) {
 	h := newHub(t)
 	h.dispatch(h.component("backend", 1, ready(h, "yes"), func(c *v1alpha1.Component) {

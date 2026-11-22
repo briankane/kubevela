@@ -169,7 +169,8 @@ A Component disappearing is not enough to garbage-collect its resources: the con
 Deletion is two steps:
 
 1. The hub writes a **tombstone**: the next revision, `spec.delete: true`, signed as usual.
-2. The hub removes the Component.
+2. The controller garbage-collects everything the Component applied, and only then sets `status.observedRevision` to the tombstone's revision (`Applied=False`, reason `Deleting` while it collects, `Deleted` once done).
+3. The hub sees the tombstone observed and removes the Component.
 
 The controller holds a finalizer and garbage-collects only after verifying a tombstone. A Component deleted without one keeps its resources in place, releases its finalizer, and raises a warning event naming what was left behind.
 

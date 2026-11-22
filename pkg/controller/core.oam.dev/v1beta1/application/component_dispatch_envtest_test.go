@@ -50,6 +50,7 @@ import (
 	"github.com/oam-dev/kubevela/pkg/oam"
 	"github.com/oam-dev/kubevela/pkg/oam/testutil"
 	"github.com/oam-dev/kubevela/pkg/oam/util"
+	"github.com/oam-dev/kubevela/pkg/resourcekeeper"
 )
 
 // staticSigner signs with one fixed key.
@@ -323,5 +324,106 @@ var _ = Describe("Component dispatch", func() {
 			Expect(dispatched.Message).To(ContainSubstring("(web in parity@parity-v1)"))
 			Expect(comparable(dispatched)).To(Equal(comparable(inProcess)))
 		}
+	})
+
+	It("collects a removed component, and a deleted Application, through signed tombstones", func() {
+		featuregatetesting.SetFeatureGateDuringTest(GinkgoT(), utilfeature.DefaultFeatureGate, features.EnableComponentDispatch, true)
+		pub, priv, err := ed25519.GenerateKey(rand.Reader)
+		Expect(err).NotTo(HaveOccurred())
+		keys := componentdispatch.TrustedKeys{"hub-1": pub}
+		reconciler.ComponentSigner = staticSigner{KeyID: "hub-1", Key: priv}
+		DeferCleanup(func() { reconciler.ComponentSigner = nil })
+		agent := &component.Reconciler{Client: k8sClient, Keys: component.StaticKeys(keys), Cluster: "local", Recorder: record.NewFakeRecorder(100)}
+		DeferCleanup(func(p float64) { resourcekeeper.MarkWithProbability = p }, resourcekeeper.MarkWithProbability)
+		resourcekeeper.MarkWithProbability = 1.0
+
+		ns := "component-tombstones"
+		Expect(k8sClient.Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: ns}})).Should(SatisfyAny(BeNil(), &util.AlreadyExistMatcher{}))
+		def := &v1beta1.ComponentDefinition{}
+		defJSON, err := yaml.YAMLToJSON([]byte(dispatchConfigDefinition))
+		Expect(err).NotTo(HaveOccurred())
+		Expect(json.Unmarshal(defJSON, def)).To(Succeed())
+		Expect(k8sClient.Create(ctx, def)).Should(SatisfyAny(BeNil(), &util.AlreadyExistMatcher{}))
+
+		appComponent := func(name string) common.ApplicationComponent {
+			return common.ApplicationComponent{Name: name, Type: "dispatch-config", Properties: &runtime.RawExtension{Raw: []byte(`{"ready":"yes"}`)}}
+		}
+		app := &v1beta1.Application{
+			ObjectMeta: metav1.ObjectMeta{Name: "shop", Namespace: ns, Annotations: map[string]string{oam.AnnotationDispatch: oam.DispatchComponent}},
+			Spec:       v1beta1.ApplicationSpec{Components: []common.ApplicationComponent{appComponent("web"), appComponent("api")}},
+		}
+		Expect(k8sClient.Create(ctx, app)).To(Succeed())
+		appKey := client.ObjectKeyFromObject(app)
+		compKey := func(name string) types.NamespacedName {
+			return types.NamespacedName{Namespace: ns, Name: "shop-" + name + "-local"}
+		}
+		configMapExists := func(name string) bool {
+			err := k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: name}, &corev1.ConfigMap{})
+			if kerrors.IsNotFound(err) {
+				return false
+			}
+			Expect(err).NotTo(HaveOccurred())
+			return true
+		}
+		// reconcileAll runs the hub, then vela-agent on each named Component.
+		reconcileAll := func(components ...string) {
+			_, err := testutil.ReconcileOnceAfterFinalizer(reconciler, reconcile.Request{NamespacedName: appKey})
+			if err != nil && !kerrors.IsNotFound(err) {
+				Expect(err).NotTo(HaveOccurred())
+			}
+			for _, c := range components {
+				_, err := agent.Reconcile(ctx, ctrl.Request{NamespacedName: compKey(c)})
+				Expect(err).NotTo(HaveOccurred())
+			}
+		}
+		Eventually(func() common.ApplicationPhase {
+			reconcileAll("web", "api")
+			current := &v1beta1.Application{}
+			Expect(k8sClient.Get(ctx, appKey, current)).To(Succeed())
+			return current.Status.Phase
+		}, "15s", "100ms").Should(Equal(common.ApplicationRunning))
+		Expect(configMapExists("api")).To(BeTrue())
+
+		By("removing a component tombstones its Component, which waits for vela-agent")
+		current := &v1beta1.Application{}
+		Expect(k8sClient.Get(ctx, appKey, current)).To(Succeed())
+		current.Spec.Components = []common.ApplicationComponent{appComponent("web")}
+		Expect(k8sClient.Update(ctx, current)).To(Succeed())
+		tombstone := &v1alpha1.Component{}
+		Eventually(func() bool {
+			reconcileAll("web")
+			Expect(k8sClient.Get(ctx, compKey("api"), tombstone)).To(Succeed())
+			return tombstone.Spec.Delete
+		}, "15s", "100ms").Should(BeTrue())
+		Expect(keys.Verify(tombstone)).To(Succeed())
+		Expect(tombstone.Spec.Revision).To(Equal(int64(2)))
+		Expect(tombstone.Spec.Payload).To(BeNil())
+		reconcileAll("web")
+		Expect(k8sClient.Get(ctx, compKey("api"), tombstone)).To(Succeed(), "not deleted before vela-agent collects")
+		Expect(tombstone.DeletionTimestamp).To(BeNil())
+		Expect(configMapExists("api")).To(BeTrue())
+		Expect(k8sClient.Get(ctx, appKey, current)).To(Succeed())
+		var messages []string
+		for _, c := range current.Status.Conditions {
+			messages = append(messages, c.Message)
+		}
+		Expect(messages).To(ContainElement(ContainSubstring("Waiting for vela-agent on cluster local to collect the resources of Component " + ns + "/shop-api-local")))
+
+		By("once vela-agent has collected, the hub deletes the Component")
+		Eventually(func() bool {
+			reconcileAll("web", "api")
+			return kerrors.IsNotFound(k8sClient.Get(ctx, compKey("api"), &v1alpha1.Component{}))
+		}, "15s", "100ms").Should(BeTrue())
+		Expect(configMapExists("api")).To(BeFalse())
+		Expect(configMapExists("web")).To(BeTrue())
+
+		By("deleting the Application collects the rest the same way")
+		Expect(k8sClient.Delete(ctx, current)).To(Succeed())
+		Eventually(func() bool {
+			reconcileAll("web")
+			return kerrors.IsNotFound(k8sClient.Get(ctx, appKey, &v1beta1.Application{}))
+		}, "20s", "100ms").Should(BeTrue())
+		Expect(kerrors.IsNotFound(k8sClient.Get(ctx, compKey("web"), &v1alpha1.Component{}))).To(BeTrue())
+		Expect(configMapExists("web")).To(BeFalse())
 	})
 })

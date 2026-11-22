@@ -147,6 +147,8 @@ The Application's `ResourceTracker` records the Components it dispatched, per cl
 | A cluster leaves the topology | Tombstone, then delete the Component for that cluster | Same, on that cluster |
 | The Application is deleted | Tombstones for every Component | Same, everywhere |
 
+The delete waits on vela-agent: the hub holds it until the tombstone's revision is observed, which vela-agent reports only once it has collected everything. A cluster that never answers (no agent, or unreachable) keeps its Component and its resources, and the Application's `Deleting` condition and a `WaitingForTombstone` event name the Component and cluster it waits on. Nothing is orphaned silently; an operator who gives up on a cluster removes the Component by hand, which leaves its resources in place.
+
 A Component's name is `<app>-<component>-<cluster>`. Dash-joined names can collide for two different triples, so the hub refuses to update a Component whose labels name a different Application, component or cluster.
 
 Tooling that walks the Application's tracker to list resources (`vela status --tree`, prism's `ApplicationResourceTracker`, VelaUX resource views) will find Components there, and must follow each into its resources. `vela status` and `Application.status.services` work unchanged, since they come from `Component.status.health`.
