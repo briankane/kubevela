@@ -439,3 +439,26 @@ func TestStatusPathsCanReadNestedFields(t *testing.T) {
 	require.Equal(t, map[string]interface{}{"ready": "yes", "name": "settings"}, got, "a missing field is left out")
 }
 
+
+// Handover: the first Component of an Application names it in adoptFrom, inside the signature.
+func TestAdoptsResourcesFromTheNamedOwner(t *testing.T) {
+	h := newHub(t)
+	existing := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: "settings", Namespace: h.ns, Labels: map[string]string{
+		oam.LabelOwnerKind: "Application", oam.LabelOwnerNamespace: h.ns, oam.LabelOwnerName: "shop",
+	}}, Data: map[string]string{"ready": "yes"}}
+	require.NoError(t, testClient.Create(context.Background(), existing))
+
+	h.dispatch(h.component("backend", 1, ready(h, "yes"), nil))
+	_, err := h.reconc.Reconcile(context.Background(), ctrl.Request{NamespacedName: types.NamespacedName{Namespace: h.ns, Name: "backend"}})
+	require.ErrorContains(t, err, "Application/"+h.ns+"/shop", "not adopted without adoptFrom")
+	require.Equal(t, metav1.ConditionFalse, h.condition("backend", ConditionApplied).Status)
+
+	h.dispatch(h.component("backend", 2, ready(h, "yes"), func(c *v1alpha1.Component) {
+		c.Spec.Apply.AdoptFrom = "Application/" + h.ns + "/shop"
+	}))
+	h.settle("backend")
+	require.Equal(t, metav1.ConditionTrue, h.condition("backend", ConditionApplied).Status)
+	cm := h.configMap("settings")
+	require.Equal(t, existing.UID, cm.UID, "adopted in place")
+	require.Equal(t, v1alpha1.ComponentKind, cm.Labels[oam.LabelOwnerKind])
+}
