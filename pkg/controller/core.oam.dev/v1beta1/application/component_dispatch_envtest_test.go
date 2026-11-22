@@ -1,0 +1,327 @@
+/*
+Copyright 2026 The KubeVela Authors.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+package application
+
+import (
+	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+	"encoding/json"
+	"fmt"
+	"sort"
+	"strings"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	corev1 "k8s.io/api/core/v1"
+	kerrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/types"
+	utilfeature "k8s.io/apiserver/pkg/util/feature"
+	"k8s.io/client-go/tools/record"
+	featuregatetesting "k8s.io/component-base/featuregate/testing"
+	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/reconcile"
+	"sigs.k8s.io/yaml"
+
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/pkg/componentdispatch"
+	"github.com/oam-dev/kubevela/pkg/controller/core.oam.dev/v1alpha1/component"
+	"github.com/oam-dev/kubevela/pkg/features"
+	"github.com/oam-dev/kubevela/pkg/oam"
+	"github.com/oam-dev/kubevela/pkg/oam/testutil"
+	"github.com/oam-dev/kubevela/pkg/oam/util"
+)
+
+// staticSigner signs with one fixed key.
+type staticSigner componentdispatch.Signer
+
+func (s staticSigner) Signer(context.Context) (componentdispatch.Signer, error) {
+	return componentdispatch.Signer(s), nil
+}
+
+const dispatchConfigDefinition = `
+apiVersion: core.oam.dev/v1beta1
+kind: ComponentDefinition
+metadata:
+  name: dispatch-config
+  namespace: vela-system
+spec:
+  workload:
+    definition:
+      apiVersion: v1
+      kind: ConfigMap
+  schematic:
+    cue:
+      template: |
+        output: {
+          apiVersion: "v1"
+          kind:       "ConfigMap"
+          metadata: name: context.name
+          data: ready: parameter.ready
+        }
+        parameter: ready: string
+  status:
+    healthPolicy: |
+      isHealth: context.output.data.ready == "yes"
+    customStatus: |
+      message: "ready: \(context.output.data.ready)"
+`
+
+// parityDefinitions read every part of the health context: output, outputs, a trait's
+// outputs, parameter, details and the base context.
+const parityDefinitions = `
+apiVersion: core.oam.dev/v1beta1
+kind: ComponentDefinition
+metadata:
+  name: parity-config
+  namespace: vela-system
+spec:
+  workload:
+    definition:
+      apiVersion: v1
+      kind: ConfigMap
+  schematic:
+    cue:
+      template: |
+        output: {
+          apiVersion: "v1"
+          kind:       "ConfigMap"
+          metadata: name: context.name
+          data: ready: parameter.ready
+        }
+        outputs: extra: {
+          apiVersion: "v1"
+          kind:       "ConfigMap"
+          metadata: name: context.name + "-extra"
+          data: owner: context.appName
+        }
+        parameter: ready: string
+  status:
+    healthPolicy: |
+      isHealth: context.output.data.ready == "yes"
+    customStatus: |
+      message: "ready: \(context.output.data.ready) (\(context.name) in \(context.appName)@\(context.appRevision))"
+    details: |
+      owner: context.outputs.extra.data.owner
+      want: parameter.ready
+---
+apiVersion: core.oam.dev/v1beta1
+kind: TraitDefinition
+metadata:
+  name: parity-note
+  namespace: vela-system
+spec:
+  schematic:
+    cue:
+      template: |
+        outputs: note: {
+          apiVersion: "v1"
+          kind:       "ConfigMap"
+          metadata: name: context.name + "-note"
+          data: text: parameter.text
+        }
+        parameter: text: string
+  status:
+    healthPolicy: |
+      isHealth: context.outputs.note.data.text == "ok"
+    customStatus: |
+      message: "note: \(context.outputs.note.data.text)"
+`
+
+var _ = Describe("Component dispatch", func() {
+	ctx := context.Background()
+
+	It("delivers an annotated Application's component as a signed Component, and reports its health", func() {
+		featuregatetesting.SetFeatureGateDuringTest(GinkgoT(), utilfeature.DefaultFeatureGate, features.EnableComponentDispatch, true)
+		pub, priv, err := ed25519.GenerateKey(rand.Reader)
+		Expect(err).NotTo(HaveOccurred())
+		keys := componentdispatch.TrustedKeys{"hub-1": pub}
+		reconciler.ComponentSigner = staticSigner{KeyID: "hub-1", Key: priv}
+		DeferCleanup(func() { reconciler.ComponentSigner = nil })
+		agent := &component.Reconciler{Client: k8sClient, Keys: component.StaticKeys(keys), Cluster: "local", Recorder: record.NewFakeRecorder(100)}
+
+		ns := "component-dispatch"
+		Expect(k8sClient.Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: ns}})).Should(SatisfyAny(BeNil(), &util.AlreadyExistMatcher{}))
+		def := &v1beta1.ComponentDefinition{}
+		defJSON, err := yaml.YAMLToJSON([]byte(dispatchConfigDefinition))
+		Expect(err).NotTo(HaveOccurred())
+		Expect(json.Unmarshal(defJSON, def)).To(Succeed())
+		Expect(k8sClient.Create(ctx, def)).Should(SatisfyAny(BeNil(), &util.AlreadyExistMatcher{}))
+
+		app := &v1beta1.Application{
+			ObjectMeta: metav1.ObjectMeta{Name: "shop", Namespace: ns, Annotations: map[string]string{oam.AnnotationDispatch: oam.DispatchComponent}},
+			Spec: v1beta1.ApplicationSpec{Components: []common.ApplicationComponent{{
+				Name: "web", Type: "dispatch-config", Properties: &runtime.RawExtension{Raw: []byte(`{"ready":"no"}`)},
+			}}},
+		}
+		Expect(k8sClient.Create(ctx, app)).To(Succeed())
+		appKey := client.ObjectKeyFromObject(app)
+		compKey := types.NamespacedName{Namespace: ns, Name: "shop-web-local"}
+
+		reconcileApp := func() *v1beta1.Application {
+			_, err := testutil.ReconcileOnceAfterFinalizer(reconciler, reconcile.Request{NamespacedName: appKey})
+			Expect(err).NotTo(HaveOccurred())
+			current := &v1beta1.Application{}
+			Expect(k8sClient.Get(ctx, appKey, current)).To(Succeed())
+			return current
+		}
+		runAgent := func() {
+			for i := 0; i < 3; i++ {
+				_, err := agent.Reconcile(ctx, ctrl.Request{NamespacedName: compKey})
+				Expect(err).NotTo(HaveOccurred())
+			}
+		}
+		getComponent := func() *v1alpha1.Component {
+			c := &v1alpha1.Component{}
+			Expect(k8sClient.Get(ctx, compKey, c)).To(Succeed())
+			return c
+		}
+
+		By("the hub dispatches a signed Component and its payload, and applies nothing itself")
+		Eventually(func() error {
+			reconcileApp()
+			return k8sClient.Get(ctx, compKey, &v1alpha1.Component{})
+		}, "10s", "100ms").Should(Succeed())
+		comp := getComponent()
+		Expect(comp.Spec.Revision).To(Equal(int64(1)))
+		Expect(keys.Verify(comp)).To(Succeed())
+		Expect(comp.Labels).To(HaveKeyWithValue(oam.LabelAppComponent, "web"))
+		Expect(comp.Labels).To(HaveKeyWithValue(oam.LabelComponentCluster, "local"))
+		Expect(comp.Spec.Resources).To(HaveLen(1))
+		Expect(comp.Spec.Resources[0].Kind).To(Equal("ConfigMap"))
+		Expect(comp.Spec.Resources[0].Role).To(Equal("output"))
+		Expect(comp.Spec.Health.Workload.HealthPolicy).To(ContainSubstring(`context.output.data.ready == "yes"`))
+		Expect(comp.Spec.Health.Context).To(HaveKeyWithValue("name", "web"))
+		Expect(comp.Spec.Health.Context).To(HaveKeyWithValue("appName", "shop"))
+		Expect(k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: "shop-web-local-payload"}, &corev1.Secret{})).To(Succeed())
+		Expect(kerrors.IsNotFound(k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: "web"}, &corev1.ConfigMap{}))).To(BeTrue(),
+			"the workload is vela-agent's to apply")
+
+		current := reconcileApp()
+		Expect(current.Status.Services).To(HaveLen(1))
+		Expect(current.Status.Services[0].Healthy).To(BeFalse())
+		Expect(current.Status.Services[0].Message).To(ContainSubstring("waiting for vela-agent on cluster local to apply revision 1"))
+		var kinds []string
+		for _, r := range current.Status.AppliedResources {
+			kinds = append(kinds, r.Kind)
+		}
+		Expect(kinds).To(ConsistOf("Secret", "Component"))
+
+		By("vela-agent applies it, and the hub reports the health it evaluated")
+		runAgent()
+		cm := &corev1.ConfigMap{}
+		Expect(k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: "web"}, cm)).To(Succeed())
+		Expect(cm.Data).To(HaveKeyWithValue("ready", "no"))
+		Expect(cm.Labels).NotTo(HaveKey(oam.LabelAppCluster))
+		current = reconcileApp()
+		Expect(current.Status.Services[0].Healthy).To(BeFalse())
+		Expect(current.Status.Services[0].Message).To(Equal("ready: no"))
+
+		By("an unchanged render keeps the revision")
+		reconcileApp()
+		Expect(getComponent().Spec.Revision).To(Equal(int64(1)))
+
+		By("a changed render is the next revision, and becomes healthy once applied")
+		Expect(k8sClient.Get(ctx, appKey, current)).To(Succeed())
+		current.Spec.Components[0].Properties = &runtime.RawExtension{Raw: []byte(`{"ready":"yes"}`)}
+		Expect(k8sClient.Update(ctx, current)).To(Succeed())
+		Eventually(func() int64 {
+			reconcileApp()
+			return getComponent().Spec.Revision
+		}, "10s", "100ms").Should(Equal(int64(2)))
+		comp = getComponent()
+		Expect(keys.Verify(comp)).To(Succeed())
+		runAgent()
+		Eventually(func() common.ApplicationPhase {
+			current = reconcileApp()
+			return current.Status.Phase
+		}, "10s", "100ms").Should(Equal(common.ApplicationRunning))
+		Expect(current.Status.Services[0].Healthy).To(BeTrue())
+		Expect(current.Status.Services[0].Message).To(Equal("ready: yes"))
+		Expect(getComponent().Spec.Revision).To(Equal(int64(2)))
+	})
+
+	It("reports the same health as the in-process path", func() {
+		featuregatetesting.SetFeatureGateDuringTest(GinkgoT(), utilfeature.DefaultFeatureGate, features.EnableComponentDispatch, true)
+		pub, priv, err := ed25519.GenerateKey(rand.Reader)
+		Expect(err).NotTo(HaveOccurred())
+		reconciler.ComponentSigner = staticSigner{KeyID: "hub-1", Key: priv}
+		DeferCleanup(func() { reconciler.ComponentSigner = nil })
+		agent := &component.Reconciler{Client: k8sClient, Keys: component.StaticKeys{"hub-1": pub}, Cluster: "local", Recorder: record.NewFakeRecorder(100)}
+
+		for _, doc := range strings.Split(parityDefinitions, "\n---\n") {
+			obj := &unstructured.Unstructured{}
+			raw, err := yaml.YAMLToJSON([]byte(doc))
+			Expect(err).NotTo(HaveOccurred())
+			Expect(obj.UnmarshalJSON(raw)).To(Succeed())
+			Expect(k8sClient.Create(ctx, obj)).Should(SatisfyAny(BeNil(), &util.AlreadyExistMatcher{}))
+		}
+
+		// The same Application, by name, in two namespaces: the context is the same in both.
+		services := func(ns string, dispatch bool, properties, note string) common.ApplicationComponentStatus {
+			Expect(k8sClient.Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: ns}})).Should(SatisfyAny(BeNil(), &util.AlreadyExistMatcher{}))
+			app := &v1beta1.Application{
+				ObjectMeta: metav1.ObjectMeta{Name: "parity", Namespace: ns},
+				Spec: v1beta1.ApplicationSpec{Components: []common.ApplicationComponent{{
+					Name: "web", Type: "parity-config", Properties: &runtime.RawExtension{Raw: []byte(properties)},
+					Traits: []common.ApplicationTrait{{Type: "parity-note", Properties: &runtime.RawExtension{Raw: []byte(note)}}},
+				}}},
+			}
+			if dispatch {
+				app.Annotations = map[string]string{oam.AnnotationDispatch: oam.DispatchComponent}
+			}
+			Expect(k8sClient.Create(ctx, app)).To(Succeed())
+			key := client.ObjectKeyFromObject(app)
+			current := &v1beta1.Application{}
+			Eventually(func() []common.ApplicationComponentStatus {
+				_, err := testutil.ReconcileOnceAfterFinalizer(reconciler, reconcile.Request{NamespacedName: key})
+				Expect(err).NotTo(HaveOccurred())
+				if dispatch {
+					_, err := agent.Reconcile(ctx, ctrl.Request{NamespacedName: types.NamespacedName{Namespace: ns, Name: "parity-web-local"}})
+					Expect(err).NotTo(HaveOccurred())
+				}
+				Expect(k8sClient.Get(ctx, key, current)).To(Succeed())
+				if len(current.Status.Services) == 1 && strings.HasPrefix(current.Status.Services[0].Message, "waiting for") {
+					return nil
+				}
+				return current.Status.Services
+			}, "15s", "200ms").Should(HaveLen(1))
+			return current.Status.Services[0]
+		}
+		comparable := func(s common.ApplicationComponentStatus) common.ApplicationComponentStatus {
+			s.Namespace = ""
+			sort.Slice(s.Traits, func(i, j int) bool { return s.Traits[i].Type < s.Traits[j].Type })
+			return s
+		}
+
+		for i, c := range []struct{ properties, note string }{
+			{`{"ready":"no"}`, `{"text":"pending"}`},
+			{`{"ready":"yes"}`, `{"text":"ok"}`},
+		} {
+			inProcess := services(fmt.Sprintf("parity-inproc-%d", i), false, c.properties, c.note)
+			dispatched := services(fmt.Sprintf("parity-dispatch-%d", i), true, c.properties, c.note)
+			Expect(dispatched.Message).To(ContainSubstring("(web in parity@parity-v1)"))
+			Expect(comparable(dispatched)).To(Equal(comparable(inProcess)))
+		}
+	})
+})

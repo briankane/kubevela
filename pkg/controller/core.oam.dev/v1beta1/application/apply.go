@@ -64,6 +64,8 @@ type AppHandler struct {
 	client.Client
 	// apiReader reads past the cache: the Reconciler's, nil when it has none.
 	apiReader client.Reader
+	// componentSigner signs dispatched Components: the Reconciler's, nil when dispatch is off.
+	componentSigner ComponentSigner
 
 	app           *v1beta1.Application
 	currentAppRev *v1beta1.ApplicationRevision
@@ -161,6 +163,7 @@ func NewAppHandler(ctx context.Context, r *Reconciler, app *v1beta1.Application)
 	return &AppHandler{
 		Client:                      r.Client,
 		apiReader:                   r.APIReader,
+		componentSigner:             r.ComponentSigner,
 		app:                         app,
 		resourceKeeper:              resourceHandler,
 		applicationScopedPolicyDefs: make(map[string]*v1beta1.PolicyDefinition),
@@ -974,7 +977,12 @@ func extractOutputs(templateContext map[string]interface{}) []*unstructured.Unst
 
 // applyPostDispatchTraits applies PostDispatch stage traits for healthy components.
 // This is called after the workflow succeeds and component health is confirmed.
+// An Application whose components are dispatched applies nothing here: its resources
+// reach their clusters only inside Components.
 func (h *AppHandler) applyPostDispatchTraits(ctx monitorContext.Context, appParser *appfile.Parser, af *appfile.Appfile) error {
+	if h.dispatchesComponents() {
+		return nil
+	}
 	// The reconciler calls this with its own context, which names no requester.
 	// Reads made for the Application act as its requester, as in the workflow's
 	// apply; writes already do, through the resource keeper.

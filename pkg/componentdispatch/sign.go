@@ -19,6 +19,7 @@ limitations under the License.
 package componentdispatch
 
 import (
+	"bytes"
 	"crypto/ed25519"
 	"encoding/base64"
 	"encoding/json"
@@ -89,6 +90,26 @@ func (k TrustedKeys) Verify(c *v1alpha1.Component) error {
 		return fmt.Errorf("%w under key %q", ErrBadSignature, sig.KeyID)
 	}
 	return nil
+}
+
+// SameSpec reports whether two Components ask for the same thing: their specs, without
+// signatures, are equal in canonical JSON.
+func SameSpec(a, b *v1alpha1.Component) (bool, error) {
+	ma, err := canonicalSpec(a)
+	if err != nil {
+		return false, err
+	}
+	mb, err := canonicalSpec(b)
+	if err != nil {
+		return false, err
+	}
+	return bytes.Equal(ma, mb), nil
+}
+
+func canonicalSpec(c *v1alpha1.Component) ([]byte, error) {
+	spec := c.Spec.DeepCopy()
+	spec.Signature = v1alpha1.ComponentSignature{}
+	return canonicalJSON(spec)
 }
 
 // signingMessage is what a signature covers: the Component's namespace, name and spec

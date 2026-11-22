@@ -88,13 +88,15 @@ func TestTamperingFailsVerification(t *testing.T) {
 	s, pub := newSigner(t, "hub-1")
 	keys := TrustedKeys{"hub-1": pub}
 	for name, tamper := range map[string]func(*v1alpha1.Component){
-		"target":     func(c *v1alpha1.Component) { c.Spec.Target.Cluster = "other" },
-		"revision":   func(c *v1alpha1.Component) { c.Spec.Revision = 2 },
-		"tombstone":  func(c *v1alpha1.Component) { c.Spec.Delete = true },
-		"resources":  func(c *v1alpha1.Component) { c.Spec.Resources[0].Name = "other" },
-		"apply":      func(c *v1alpha1.Component) { c.Spec.Apply.ReadOnly = &v1alpha1.ReadOnlyPolicySpec{} },
-		"health":     func(c *v1alpha1.Component) { c.Spec.Health.Workload.HealthPolicy = "isHealth: false" },
-		"parameter":  func(c *v1alpha1.Component) { c.Spec.Health.Workload.Parameter.Raw = []byte(`{"replicas":3,"image":"nginx"}`) },
+		"target":    func(c *v1alpha1.Component) { c.Spec.Target.Cluster = "other" },
+		"revision":  func(c *v1alpha1.Component) { c.Spec.Revision = 2 },
+		"tombstone": func(c *v1alpha1.Component) { c.Spec.Delete = true },
+		"resources": func(c *v1alpha1.Component) { c.Spec.Resources[0].Name = "other" },
+		"apply":     func(c *v1alpha1.Component) { c.Spec.Apply.ReadOnly = &v1alpha1.ReadOnlyPolicySpec{} },
+		"health":    func(c *v1alpha1.Component) { c.Spec.Health.Workload.HealthPolicy = "isHealth: false" },
+		"parameter": func(c *v1alpha1.Component) {
+			c.Spec.Health.Workload.Parameter.Raw = []byte(`{"replicas":3,"image":"nginx"}`)
+		},
 		"payload":    func(c *v1alpha1.Component) { c.Spec.Payload.SHA256 = "000" },
 		"namespace":  func(c *v1alpha1.Component) { c.Namespace = "team-b" },
 		"name":       func(c *v1alpha1.Component) { c.Name = "other" },

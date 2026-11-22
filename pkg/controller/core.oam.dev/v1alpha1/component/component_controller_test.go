@@ -439,7 +439,6 @@ func TestStatusPathsCanReadNestedFields(t *testing.T) {
 	require.Equal(t, map[string]interface{}{"ready": "yes", "name": "settings"}, got, "a missing field is left out")
 }
 
-
 // Handover: the first Component of an Application names it in adoptFrom, inside the signature.
 func TestAdoptsResourcesFromTheNamedOwner(t *testing.T) {
 	h := newHub(t)

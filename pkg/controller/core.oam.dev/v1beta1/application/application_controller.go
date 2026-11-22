@@ -70,6 +70,7 @@ import (
 	"github.com/oam-dev/kubevela/pkg/appfile"
 	"github.com/oam-dev/kubevela/pkg/appkeeper"
 	"github.com/oam-dev/kubevela/pkg/auth"
+	"github.com/oam-dev/kubevela/pkg/componentdispatch"
 	common2 "github.com/oam-dev/kubevela/pkg/controller/common"
 	core "github.com/oam-dev/kubevela/pkg/controller/core.oam.dev"
 	"github.com/oam-dev/kubevela/pkg/cue/cuex/providers/helm"
@@ -114,6 +115,9 @@ type Reconciler struct {
 	// APIReader reads Applications from the API server, past the cache. Without it a reconcile
 	// trusts the cache, and a status write that conflicts is not retried.
 	APIReader client.Reader
+	// ComponentSigner signs the Components dispatched for Applications that opt in
+	// (oam.AnnotationDispatch). Nil when Component dispatch is off.
+	ComponentSigner ComponentSigner
 	options
 	// ownWrites holds, per existing Application, the resourceVersion of the last copy a reconcile
 	// finished with, its own status write included. Nil turns the read-your-writes check off.
@@ -1639,6 +1643,9 @@ func Setup(mgr ctrl.Manager, args core.Args) error {
 		APIReader: mgr.GetAPIReader(),
 		options:   parseOptions(args),
 		ownWrites: &sync.Map{},
+	}
+	if args.ComponentKeysNamespace != "" {
+		reconciler.ComponentSigner = componentdispatch.HubKeys{Client: mgr.GetClient(), Reader: mgr.GetAPIReader(), Namespace: args.ComponentKeysNamespace}
 	}
 	return reconciler.SetupWithManager(mgr)
 }

@@ -49,4 +49,8 @@ type Args struct {
 	// the first GetWebhookServer call adds the server to the manager, and without the
 	// serving certificates the manager fails to start.
 	UseWebhook bool
+
+	// ComponentKeysNamespace holds the hub's component signing keys. Set when Component
+	// dispatch is on; the Application controller signs what it dispatches with them.
+	ComponentKeysNamespace string
 }

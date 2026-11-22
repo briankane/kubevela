@@ -1,0 +1,313 @@
+/*
+Copyright 2026 The KubeVela Authors.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+package application
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+
+	"github.com/pkg/errors"
+	kerrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime"
+	utilfeature "k8s.io/apiserver/pkg/util/feature"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
+	"github.com/oam-dev/kubevela/apis/types"
+	"github.com/oam-dev/kubevela/pkg/appfile"
+	"github.com/oam-dev/kubevela/pkg/appkeeper"
+	"github.com/oam-dev/kubevela/pkg/componentdispatch"
+	"github.com/oam-dev/kubevela/pkg/cue/definition"
+	"github.com/oam-dev/kubevela/pkg/cue/definition/health"
+	"github.com/oam-dev/kubevela/pkg/features"
+	"github.com/oam-dev/kubevela/pkg/multicluster"
+	"github.com/oam-dev/kubevela/pkg/oam"
+	"github.com/oam-dev/kubevela/pkg/oam/util"
+)
+
+// ComponentSigner signs the Components the hub dispatches.
+type ComponentSigner interface {
+	Signer(ctx context.Context) (componentdispatch.Signer, error)
+}
+
+// dispatchesComponents reports whether this Application's components are delivered as
+// Components rather than applied in-process.
+func (h *AppHandler) dispatchesComponents() bool {
+	return utilfeature.DefaultMutableFeatureGate.Enabled(features.EnableComponentDispatch) &&
+		h.app.GetAnnotations()[oam.AnnotationDispatch] == oam.DispatchComponent
+}
+
+// reader reads past the cache, as reads of another cluster must.
+func (h *AppHandler) reader() client.Reader {
+	if h.apiReader != nil {
+		return h.apiReader
+	}
+	return h.Client
+}
+
+// dispatchComponent packages one rendered component for one placement, delivers it as
+// signed Components, and reports their health as the component's service status.
+func (h *AppHandler) dispatchComponent(ctx context.Context, wl *appfile.Component, workload *unstructured.Unstructured,
+	traits []*unstructured.Unstructured, cluster, overrideNamespace, replicaKey string) (bool, error) {
+	rendered, err := h.renderedComponent(wl, workload, traits, cluster, overrideNamespace, replicaKey)
+	if err != nil {
+		return false, err
+	}
+	packages, err := rendered.packages()
+	if err != nil {
+		return false, err
+	}
+	delivered := make([]deliveredComponent, 0, len(packages))
+	for _, p := range packages {
+		d, err := h.deliver(ctx, p)
+		if err != nil {
+			return false, err
+		}
+		delivered = append(delivered, d)
+	}
+	status := h.reportComponentHealth(wl, cluster, rendered.target, delivered)
+	return status.Healthy, nil
+}
+
+// componentHealthCheck reads the health of a component's Components without dispatching.
+func (h *AppHandler) componentHealthCheck(ctx context.Context, wl *appfile.Component, cluster, overrideNamespace, replicaKey string) (bool, *common.ApplicationComponentStatus, error) {
+	target := h.componentTarget(wl, cluster, overrideNamespace, replicaKey)
+	targets := []componentTarget{target}
+	if target.cluster != multicluster.ClusterLocalName {
+		targets = append(targets, target.controlPlane())
+	}
+	var delivered []deliveredComponent
+	for i, t := range targets {
+		live, err := h.liveComponent(ctx, t)
+		if err != nil {
+			return false, nil, err
+		}
+		if live == nil {
+			if i > 0 {
+				continue // no control-plane resources
+			}
+			live = &v1alpha1.Component{}
+			live.Name, live.Namespace = t.name(), t.namespace
+		}
+		delivered = append(delivered, deliveredComponent{target: t, component: live, observed: observedHealth(live)})
+	}
+	status := h.reportComponentHealth(wl, cluster, target, delivered)
+	return status.Healthy, &status, nil
+}
+
+func (h *AppHandler) componentTarget(wl *appfile.Component, cluster, overrideNamespace, replicaKey string) componentTarget {
+	if cluster == "" {
+		cluster = multicluster.ClusterLocalName
+	}
+	return componentTarget{
+		app: h.app.Name, appNamespace: h.app.Namespace, component: wl.Name, replicaKey: replicaKey, cluster: cluster,
+		namespace: util.NewApplicationResourceNamespaceAccessor(h.app.Namespace, overrideNamespace).Namespace(),
+	}
+}
+
+func (h *AppHandler) renderedComponent(wl *appfile.Component, workload *unstructured.Unstructured,
+	traits []*unstructured.Unstructured, cluster, overrideNamespace, replicaKey string) (renderedComponent, error) {
+	r := renderedComponent{
+		target:    h.componentTarget(wl, cluster, overrideNamespace, replicaKey),
+		terraform: wl.CapabilityCategory == types.TerraformCategory,
+		context:   definition.GetBaseContextLabels(wl.Ctx),
+	}
+	policies, err := appkeeper.Policies(h.app)
+	if err != nil {
+		return r, err
+	}
+	r.apply = v1alpha1.ComponentApply{
+		ApplyOnce: policies.ApplyOnce, GarbageCollect: policies.GarbageCollect, SharedResource: policies.SharedResource,
+		TakeOver: policies.TakeOver, ReadOnly: policies.ReadOnly, ResourceUpdate: policies.ResourceUpdate,
+	}
+	if !wl.SkipApplyWorkload {
+		r.workload = workload
+		s, err := healthSubject(wl.FullTemplate.AsStatusRequest(wl.Params))
+		if err != nil {
+			return r, errors.WithMessagef(err, "component %s", wl.Name)
+		}
+		r.workloadHealth = &s
+	}
+	r.traits = traits
+	for _, tr := range wl.Traits {
+		s, err := healthSubject(tr.FullTemplate.AsStatusRequest(tr.Params))
+		if err != nil {
+			return r, errors.WithMessagef(err, "component %s, trait %s", wl.Name, tr.Name)
+		}
+		r.traitHealth = append(r.traitHealth, renderedTrait{
+			name: tr.Name, typeLabel: tr.GetTypeLabel(),
+			controlPlaneOnly: tr.FullTemplate.TraitDefinition != nil && tr.FullTemplate.TraitDefinition.Spec.ControlPlaneOnly,
+			health:           s,
+		})
+	}
+	return r, nil
+}
+
+func healthSubject(req *health.StatusRequest) (v1alpha1.ComponentHealthSubject, error) {
+	s := v1alpha1.ComponentHealthSubject{HealthSnippets: v1alpha1.HealthSnippets{
+		HealthPolicy: req.Health, CustomStatus: req.Custom, Details: req.Details,
+	}}
+	for _, a := range req.Ancestors {
+		s.Ancestors = append(s.Ancestors, v1alpha1.HealthSnippets{HealthPolicy: a.Health, CustomStatus: a.Custom, Details: a.Details})
+	}
+	if len(req.Parameter) > 0 {
+		raw, err := json.Marshal(req.Parameter)
+		if err != nil {
+			return s, errors.Wrap(err, "encoding health parameters")
+		}
+		s.Parameter = &runtime.RawExtension{Raw: raw}
+	}
+	return s, nil
+}
+
+// deliveredComponent is a Component as dispatched, with the health vela-agent reported for
+// that revision, nil until it has.
+type deliveredComponent struct {
+	target    componentTarget
+	component *v1alpha1.Component
+	observed  *common.ApplicationComponentStatus
+}
+
+// deliver writes the payload Secret, then the signed Component, keeping the live revision
+// when nothing changed and moving to the next when anything did.
+func (h *AppHandler) deliver(ctx context.Context, p componentPackage) (deliveredComponent, error) {
+	live, err := h.liveComponent(ctx, p.target)
+	if err != nil {
+		return deliveredComponent{}, err
+	}
+	revision := int64(1)
+	if live != nil {
+		revision = live.Spec.Revision
+	}
+	comp, secret, err := p.build(revision)
+	if err != nil {
+		return deliveredComponent{}, err
+	}
+	if live != nil {
+		same, err := componentdispatch.SameSpec(live, comp)
+		if err != nil {
+			return deliveredComponent{}, err
+		}
+		if !same {
+			comp.Spec.Revision++
+		}
+	}
+	if h.componentSigner == nil {
+		return deliveredComponent{}, errors.New("component dispatch is on, but the controller has no component signing keys")
+	}
+	signer, err := h.componentSigner.Signer(ctx)
+	if err != nil {
+		return deliveredComponent{}, errors.WithMessage(err, "loading the component signing key")
+	}
+	if err := signer.Sign(comp); err != nil {
+		return deliveredComponent{}, err
+	}
+	// Separate dispatches, so the payload is in place before the Component that names it.
+	for _, obj := range []runtime.Object{secret, comp} {
+		u, err := toManifest(obj)
+		if err != nil {
+			return deliveredComponent{}, err
+		}
+		if err := h.Dispatch(ctx, h.Client, p.target.cluster, common.WorkflowResourceCreator, u); err != nil {
+			return deliveredComponent{}, errors.WithMessagef(err, "dispatching component %s/%s to cluster %s", comp.Namespace, comp.Name, p.target.cluster)
+		}
+	}
+	d := deliveredComponent{target: p.target, component: comp}
+	if live != nil && live.Spec.Revision == comp.Spec.Revision {
+		d.observed = observedHealth(live)
+	}
+	return d, nil
+}
+
+// liveComponent reads the Component for target from its cluster, nil if there is none. One
+// that names a different Application, component or cluster is a name collision.
+func (h *AppHandler) liveComponent(ctx context.Context, target componentTarget) (*v1alpha1.Component, error) {
+	live := &v1alpha1.Component{}
+	key := client.ObjectKey{Namespace: target.namespace, Name: target.name()}
+	err := h.reader().Get(multicluster.ContextWithClusterName(ctx, target.cluster), key, live)
+	if kerrors.IsNotFound(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, errors.WithMessagef(err, "reading component %s on cluster %s", key, target.cluster)
+	}
+	for k, v := range target.labels() {
+		if live.Labels[k] != v {
+			return nil, fmt.Errorf("component %s on cluster %s belongs to something else (%s=%q, not %q)", key, target.cluster, k, live.Labels[k], v)
+		}
+	}
+	return live, nil
+}
+
+func observedHealth(c *v1alpha1.Component) *common.ApplicationComponentStatus {
+	if c.Spec.Revision == 0 || c.Status.ObservedRevision != c.Spec.Revision {
+		return nil
+	}
+	return c.Status.Health
+}
+
+// reportComponentHealth records and returns the component's service status, from what
+// vela-agent reported for each of its Components. The status names the cluster as the
+// placement did, empty for the hub by default, as the in-process path does.
+func (h *AppHandler) reportComponentHealth(wl *appfile.Component, cluster string, target componentTarget, delivered []deliveredComponent) common.ApplicationComponentStatus {
+	status := h.getServiceStatus(common.ApplicationComponentStatus{
+		Name:               wl.Name,
+		WorkloadDefinition: wl.FullTemplate.Reference.Definition,
+		Namespace:          target.namespace,
+		Cluster:            cluster,
+	})
+	status.Healthy, status.WorkloadHealthy, status.Message, status.Details, status.Traits = true, false, "", nil, nil
+	for _, d := range delivered {
+		if d.observed == nil {
+			status.Healthy, status.WorkloadHealthy, status.Traits = false, false, nil
+			status.Message = fmt.Sprintf("waiting for vela-agent on cluster %s to apply revision %d of Component %s/%s",
+				d.target.cluster, d.component.Spec.Revision, d.component.Namespace, d.component.Name)
+			if d.component.Spec.Revision == 0 {
+				status.Message = fmt.Sprintf("Component %s/%s has not been dispatched to cluster %s", d.component.Namespace, d.component.Name, d.target.cluster)
+			}
+			break
+		}
+		o := d.observed
+		if d.target.controlPlaneFor == "" {
+			status.WorkloadHealthy = o.WorkloadHealthy
+			status.Details = o.Details
+		}
+		status.Healthy = status.Healthy && o.Healthy
+		if status.Message == "" {
+			status.Message = o.Message
+		}
+		status.Traits = append(status.Traits, o.Traits...)
+	}
+	h.recordComponentSourceReads(wl, &status)
+	h.addServiceStatus(true, status)
+	return status
+}
+
+// toManifest is obj as the keeper applies it: no status, no server-set metadata.
+func toManifest(obj runtime.Object) (*unstructured.Unstructured, error) {
+	m, err := runtime.DefaultUnstructuredConverter.ToUnstructured(obj)
+	if err != nil {
+		return nil, err
+	}
+	u := &unstructured.Unstructured{Object: m}
+	delete(u.Object, "status")
+	unstructured.RemoveNestedField(u.Object, "metadata", "creationTimestamp")
+	return u, nil
+}
