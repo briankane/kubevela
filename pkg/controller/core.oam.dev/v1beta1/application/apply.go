@@ -19,7 +19,6 @@ package application
 import (
 	"context"
 	"encoding/json"
-	"github.com/crossplane/crossplane-runtime/v2/pkg/event"
 	"maps"
 	"slices"
 	"sort"
@@ -27,6 +26,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/crossplane/crossplane-runtime/v2/pkg/event"
 	"github.com/pkg/errors"
 	corev1 "k8s.io/api/core/v1"
 	kerrors "k8s.io/apimachinery/pkg/api/errors"
@@ -43,11 +43,13 @@ import (
 	terraforv1beta2 "github.com/oam-dev/terraform-controller/api/v1beta2"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/apis/types"
 	"github.com/oam-dev/kubevela/pkg/appfile"
 	"github.com/oam-dev/kubevela/pkg/appkeeper"
 	"github.com/oam-dev/kubevela/pkg/auth"
+	"github.com/oam-dev/kubevela/pkg/componentdispatch"
 	"github.com/oam-dev/kubevela/pkg/componenthealth"
 	velaprocess "github.com/oam-dev/kubevela/pkg/cue/process"
 	"github.com/oam-dev/kubevela/pkg/features"
@@ -76,6 +78,11 @@ type AppHandler struct {
 	// componentKeys signs dispatched Components and opens sealed observations: the
 	// Reconciler's, nil when dispatch is off.
 	componentKeys ComponentKeys
+	keyRingMu     sync.Mutex
+	ring          *componentdispatch.KeyRing
+	// live holds this reconcile's reads and writes of dispatched Components, by cluster/namespace/name.
+	liveMu sync.Mutex
+	live   map[string]*v1alpha1.Component
 	// tombstoneWaits names, in the order met, the Components whose delete waits on vela-agent
 	// collecting their resources.
 	tombstoneWaits []string

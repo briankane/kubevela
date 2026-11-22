@@ -20,11 +20,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/crossplane/crossplane-runtime/v2/pkg/event"
 	"sort"
 	"strings"
 	"time"
 
+	"github.com/crossplane/crossplane-runtime/v2/pkg/event"
 	monitorContext "github.com/kubevela/pkg/monitor/context"
 	"github.com/pkg/errors"
 	kerrors "k8s.io/apimachinery/pkg/api/errors"
@@ -56,8 +56,34 @@ import (
 // ComponentKeys signs the Components the hub dispatches, and opens what vela-agent sealed
 // to the hub.
 type ComponentKeys interface {
-	Signer(ctx context.Context) (componentdispatch.Signer, error)
-	Open(ctx context.Context, keyID, sealed string) ([]byte, error)
+	Ring(ctx context.Context) (*componentdispatch.KeyRing, error)
+}
+
+// keyRing is the hub's signing keys, read on first use and kept for the rest of the reconcile.
+func (h *AppHandler) keyRing(ctx context.Context) (*componentdispatch.KeyRing, error) {
+	h.keyRingMu.Lock()
+	defer h.keyRingMu.Unlock()
+	if h.ring != nil {
+		return h.ring, nil
+	}
+	ring, err := h.componentKeys.Ring(ctx)
+	if err != nil {
+		return nil, err
+	}
+	h.ring = ring
+	return ring, nil
+}
+
+// openSealed opens a value vela-agent sealed to the hub's key keyID.
+func (h *AppHandler) openSealed(ctx context.Context, keyID, sealed string) ([]byte, error) {
+	if h.componentKeys == nil {
+		return nil, errors.New("no component keys to open a sealed observation with")
+	}
+	ring, err := h.keyRing(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return ring.Open(keyID, sealed)
 }
 
 // dispatchesComponents reports whether this Application's components are delivered as
@@ -279,11 +305,11 @@ func (h *AppHandler) deliver(ctx context.Context, p componentPackage) (delivered
 	if h.componentKeys == nil {
 		return deliveredComponent{}, errors.New("component dispatch is on, but the controller has no component signing keys")
 	}
-	signer, err := h.componentKeys.Signer(ctx)
+	ring, err := h.keyRing(ctx)
 	if err != nil {
 		return deliveredComponent{}, errors.WithMessage(err, "loading the component signing key")
 	}
-	if err := signer.Sign(comp); err != nil {
+	if err := ring.Signer().Sign(comp); err != nil {
 		return deliveredComponent{}, err
 	}
 	// Separate dispatches, so the payload is in place before the Component that names it.
@@ -296,6 +322,11 @@ func (h *AppHandler) deliver(ctx context.Context, p componentPackage) (delivered
 			return deliveredComponent{}, errors.WithMessagef(err, "dispatching component %s/%s to cluster %s", comp.Namespace, comp.Name, p.target.cluster)
 		}
 	}
+	remembered := comp.DeepCopy()
+	if live != nil {
+		remembered.Status = live.Status
+	}
+	h.rememberComponent(p.target, remembered)
 	d := deliveredComponent{target: p.target, component: comp, dispatchedAt: written}
 	if live != nil {
 		d.reported = live.Status.Health
@@ -307,13 +338,24 @@ func (h *AppHandler) deliver(ctx context.Context, p componentPackage) (delivered
 	return d, nil
 }
 
-// liveComponent reads the Component for target from its cluster, nil if there is none. One
-// that names a different Application, component or cluster is a name collision.
+// liveComponent is the Component for target on its cluster, nil if there is none. It is read
+// once per reconcile; what the reconcile writes since replaces it (rememberComponent). One that
+// names a different Application, component or cluster is a name collision.
 func (h *AppHandler) liveComponent(ctx context.Context, target componentTarget) (*v1alpha1.Component, error) {
-	live := &v1alpha1.Component{}
 	key := client.ObjectKey{Namespace: target.namespace, Name: target.name()}
+	h.liveMu.Lock()
+	seen, ok := h.live[target.cluster+"/"+key.String()]
+	h.liveMu.Unlock()
+	if ok {
+		if seen == nil {
+			return nil, nil
+		}
+		return seen.DeepCopy(), nil
+	}
+	live := &v1alpha1.Component{}
 	err := h.reader().Get(multicluster.ContextWithClusterName(ctx, target.cluster), key, live)
 	if kerrors.IsNotFound(err) {
+		h.rememberComponent(target, nil)
 		return nil, nil
 	}
 	if err != nil {
@@ -324,7 +366,21 @@ func (h *AppHandler) liveComponent(ctx context.Context, target componentTarget) 
 			return nil, fmt.Errorf("component %s on cluster %s belongs to something else (%s=%q, not %q)", key, target.cluster, k, live.Labels[k], v)
 		}
 	}
-	return live, nil
+	h.rememberComponent(target, live)
+	return live.DeepCopy(), nil
+}
+
+// rememberComponent records c as target's Component for the rest of the reconcile, nil for none.
+func (h *AppHandler) rememberComponent(target componentTarget, c *v1alpha1.Component) {
+	h.liveMu.Lock()
+	defer h.liveMu.Unlock()
+	if h.live == nil {
+		h.live = map[string]*v1alpha1.Component{}
+	}
+	if c != nil {
+		c = c.DeepCopy()
+	}
+	h.live[target.cluster+"/"+target.namespace+"/"+target.name()] = c
 }
 
 func observedHealth(c *v1alpha1.Component) *common.ApplicationComponentStatus {
@@ -472,11 +528,11 @@ func (h *AppHandler) tombstoneFirst(ctx context.Context, obj *unstructured.Unstr
 			Delete:   true,
 			Apply:    live.Spec.Apply,
 		}
-		signer, err := h.componentKeys.Signer(ctx)
+		ring, err := h.keyRing(ctx)
 		if err != nil {
 			return false, errors.WithMessage(err, "loading the component signing key")
 		}
-		if err := signer.Sign(live); err != nil {
+		if err := ring.Signer().Sign(live); err != nil {
 			return false, err
 		}
 		if err := h.Client.Update(ctx, live); err != nil {
@@ -530,10 +586,7 @@ func (h *AppHandler) observedObjects(ctx context.Context, component, cluster, ns
 				c.Spec.Target.Cluster, c.Spec.Revision, c.Namespace, c.Name)}
 		}
 		w, o, err := observedResources(c, func(sealed string) ([]byte, error) {
-			if h.componentKeys == nil {
-				return nil, errors.New("no component keys to open a sealed observation with")
-			}
-			return h.componentKeys.Open(ctx, c.Status.SealedWith, sealed)
+			return h.openSealed(ctx, c.Status.SealedWith, sealed)
 		})
 		if err != nil {
 			return nil, nil, err
@@ -574,10 +627,7 @@ func (h *AppHandler) observedOutput(ctx context.Context, wl *appfile.Component, 
 		return rendered, err
 	}
 	return withObservedStatus(rendered, live, func(sealed string) ([]byte, error) {
-		if h.componentKeys == nil {
-			return nil, errors.New("no component keys to open a sealed observation with")
-		}
-		return h.componentKeys.Open(ctx, live.Status.SealedWith, sealed)
+		return h.openSealed(ctx, live.Status.SealedWith, sealed)
 	})
 }
 

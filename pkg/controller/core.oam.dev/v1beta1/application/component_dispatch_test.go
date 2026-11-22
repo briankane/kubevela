@@ -17,15 +17,22 @@ limitations under the License.
 package application
 
 import (
+	"context"
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/json"
+	"errors"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/require"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/pkg/componentdispatch"
@@ -355,4 +362,92 @@ func TestReportsAComponentNothingHasAppliedInTime(t *testing.T) {
 	unstamped := d(1, 0)
 	unstamped.dispatchedAt = time.Time{}
 	require.Empty(t, overdue(unstamped, written.Add(time.Hour), 2*time.Minute), "no time to measure from")
+}
+
+type countingKeys struct {
+	calls atomic.Int32
+	fail  bool
+}
+
+func (k *countingKeys) Ring(context.Context) (*componentdispatch.KeyRing, error) {
+	k.calls.Add(1)
+	if k.fail {
+		return nil, errors.New("no keys")
+	}
+	return &componentdispatch.KeyRing{Active: "hub-1"}, nil
+}
+
+// One reconcile reads the hub's keys once, however many Components it signs or opens, the deploy
+// step's parallel applies included.
+func TestReadsTheKeysOncePerReconcile(t *testing.T) {
+	keys := &countingKeys{}
+	h := &AppHandler{componentKeys: keys}
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			_, err := h.keyRing(context.Background())
+			require.NoError(t, err)
+		}()
+	}
+	wg.Wait()
+	require.EqualValues(t, 1, keys.calls.Load())
+
+	failing := &countingKeys{fail: true}
+	h = &AppHandler{componentKeys: failing}
+	_, err := h.keyRing(context.Background())
+	require.Error(t, err)
+	_, err = h.keyRing(context.Background())
+	require.Error(t, err)
+	require.EqualValues(t, 2, failing.calls.Load(), "a failed read is tried again")
+}
+
+type componentGetCounter struct {
+	client.Reader
+	gets atomic.Int32
+}
+
+func (r *componentGetCounter) Get(ctx context.Context, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
+	r.gets.Add(1)
+	return r.Reader.Get(ctx, key, obj, opts...)
+}
+
+// One reconcile reads each Component from its cluster once, and sees what it wrote itself since.
+func TestReadsEachComponentOncePerReconcile(t *testing.T) {
+	scheme := runtime.NewScheme()
+	require.NoError(t, v1alpha1.AddToScheme(scheme))
+	target := componentTarget{app: "shop", appNamespace: "default", component: "web", cluster: "local", namespace: "prod"}
+	existing := &v1alpha1.Component{
+		ObjectMeta: metav1.ObjectMeta{Name: target.name(), Namespace: "prod", Labels: target.labels()},
+		Spec:       v1alpha1.ComponentSpec{Revision: 3},
+	}
+	cli := fake.NewClientBuilder().WithScheme(scheme).WithObjects(existing).Build()
+	reader := &componentGetCounter{Reader: cli}
+	h := &AppHandler{Client: cli, clusterReader: reader}
+	ctx := context.Background()
+
+	for range 3 {
+		live, err := h.liveComponent(ctx, target)
+		require.NoError(t, err)
+		require.EqualValues(t, 3, live.Spec.Revision)
+	}
+	require.EqualValues(t, 1, reader.gets.Load())
+
+	written := existing.DeepCopy()
+	written.Spec.Revision = 4
+	h.rememberComponent(target, written)
+	live, err := h.liveComponent(ctx, target)
+	require.NoError(t, err)
+	require.EqualValues(t, 4, live.Spec.Revision, "a later dispatch builds on the revision written")
+	require.EqualValues(t, 1, reader.gets.Load())
+
+	missing := target
+	missing.component = "api"
+	for range 2 {
+		live, err := h.liveComponent(ctx, missing)
+		require.NoError(t, err)
+		require.Nil(t, live)
+	}
+	require.EqualValues(t, 2, reader.gets.Load(), "a Component that is not there is remembered too")
 }
