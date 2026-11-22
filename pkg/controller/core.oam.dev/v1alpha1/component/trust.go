@@ -90,6 +90,10 @@ type TrustPusher struct {
 	Clusters func(ctx context.Context) ([]string, error)
 	Recorder record.EventRecorder
 	Interval time.Duration
+
+	// retired holds the keys this pusher retired, which leave each cluster's trust without being
+	// reported as foreign.
+	retired map[string]bool
 }
 
 // Start pushes on every interval until ctx ends.
@@ -189,6 +193,10 @@ func (p *TrustPusher) retireUnused(ctx context.Context, keys client.Client, ring
 			return retired, fmt.Errorf("retiring component signing key %s: %w", id, err)
 		}
 		retired = true
+		if p.retired == nil {
+			p.retired = map[string]bool{}
+		}
+		p.retired[id] = true
 		p.Recorder.Eventf(p.signingKeysRef(), corev1.EventTypeNormal, "RetiredSigningKey",
 			"component signing key %s retired: no Component carries it", id)
 	}
@@ -210,7 +218,7 @@ func (p *TrustPusher) pushTo(ctx context.Context, cluster string, want map[strin
 	if sameData(secret.Data, want) {
 		return nil
 	}
-	if foreign := foreignKeys(secret.Data, want); len(foreign) > 0 {
+	if foreign := foreignKeys(secret.Data, want, p.retired); len(foreign) > 0 {
 		p.Recorder.Eventf(p.signingKeysRef(), corev1.EventTypeWarning, "ForeignTrustedKey",
 			"cluster %s trusted component signing keys the hub did not issue, now removed: %v", cluster, foreign)
 	}
@@ -235,11 +243,16 @@ func sameData(a, b map[string][]byte) bool {
 	return true
 }
 
-// foreignKeys lists key IDs in have that are absent from, or differ in, want.
-func foreignKeys(have, want map[string][]byte) []string {
+// foreignKeys lists the entries in have that are absent from, or differ in, want, other than
+// those of a retired key that are simply absent.
+func foreignKeys(have, want map[string][]byte, retired map[string]bool) []string {
 	var out []string
 	for k, v := range have {
-		if w, ok := want[k]; !ok || !bytes.Equal(v, w) {
+		w, ok := want[k]
+		if !ok && retired[componentdispatch.TrustEntryKeyID(k)] {
+			continue
+		}
+		if !ok || !bytes.Equal(v, w) {
 			out = append(out, k)
 		}
 	}

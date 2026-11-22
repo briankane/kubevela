@@ -134,3 +134,9 @@ func SealingKeysFromSecret(secret *corev1.Secret) (SealingKeys, error) {
 	}
 	return keys, nil
 }
+
+// TrustEntryKeyID is the signing key a trust Secret entry belongs to: the entry itself, or the
+// key whose sealing key it holds.
+func TrustEntryKeyID(entry string) string {
+	return strings.TrimSuffix(entry, sealingSuffix)
+}
