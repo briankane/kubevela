@@ -17,7 +17,9 @@ limitations under the License.
 package application
 
 import (
+	"encoding/json"
 	"fmt"
+	"sort"
 	"strings"
 
 	corev1 "k8s.io/api/core/v1"
@@ -107,6 +109,9 @@ type renderedComponent struct {
 	workloadHealth *v1alpha1.ComponentHealthSubject
 	traitHealth    []renderedTrait
 	apply          v1alpha1.ComponentApply
+	// reads are other components' reads of this one, each below the producer:
+	// ["output", ...] or ["outputs", <name>, ...].
+	reads [][]string
 }
 
 // renderedTrait is a trait's health, with the type label its resources carry.
@@ -123,6 +128,7 @@ type componentPackage struct {
 	index   []v1alpha1.ComponentResource
 	health  v1alpha1.ComponentHealth
 	apply   v1alpha1.ComponentApply
+	observe []v1alpha1.ComponentObservation
 }
 
 // packages splits a rendered component into the Components that carry it. A component on
@@ -174,11 +180,100 @@ func (r renderedComponent) packages() ([]componentPackage, error) {
 		}
 	}
 
+	main.observeAll(r.reads)
+	cp.observeAll(r.reads)
 	out := []componentPackage{main}
 	if len(cp.objects) > 0 || len(cp.health.Traits) > 0 {
 		out = append(out, cp)
 	}
 	return out, nil
+}
+
+// observeAll asks for the workload's status, which PostDispatch traits read, and for every
+// read of a resource this package carries. A read of a Secret is sensitive.
+func (p *componentPackage) observeAll(reads [][]string) {
+	kinds := map[string]string{}
+	for _, r := range p.index {
+		if _, dup := kinds[r.Role]; !dup || r.Trait == "" {
+			kinds[r.Role] = r.Kind
+		}
+	}
+	seen := map[string]bool{}
+	add := func(role string, fields []string) {
+		name := observationName(fields)
+		if seen[role+" "+name] {
+			return
+		}
+		seen[role+" "+name] = true
+		p.observe = append(p.observe, v1alpha1.ComponentObservation{
+			Resource: role, Name: name, Path: observationPath(fields), Sensitive: kinds[role] == "Secret",
+		})
+	}
+	if _, ok := kinds[outputRole]; ok {
+		add(outputRole, []string{"status"})
+	}
+	first := len(p.observe)
+	for _, read := range reads {
+		role, fields, ok := observedRead(read)
+		if _, carried := kinds[role]; ok && carried {
+			add(role, fields)
+		}
+	}
+	rest := p.observe[first:]
+	sort.Slice(rest, func(i, j int) bool {
+		if rest[i].Resource != rest[j].Resource {
+			return rest[i].Resource < rest[j].Resource
+		}
+		return rest[i].Name < rest[j].Name
+	})
+}
+
+// observedRead is the resource role a read names, and the fields to observe for it: up to
+// the first list index, or field JSONPath cannot spell, whose parent is observed whole.
+func observedRead(read []string) (role string, fields []string, ok bool) {
+	switch {
+	case len(read) >= 1 && read[0] == outputRole:
+		role, fields = outputRole, read[1:]
+	case len(read) >= 2 && read[0] == "outputs":
+		role, fields = outputsRolePrefix+read[1], read[2:]
+	default:
+		return "", nil, false
+	}
+	for i, f := range fields {
+		if f == "" || strings.ContainsAny(f, "[]{}\\ ") || isIndex(f) {
+			return role, fields[:i], true
+		}
+	}
+	return role, fields, true
+}
+
+func isIndex(s string) bool {
+	for _, c := range s {
+		if c < '0' || c > '9' {
+			return false
+		}
+	}
+	return s != ""
+}
+
+// observationName names an observation by its fields, as a JSON list, so the hub can put
+// the value back where it was read from.
+func observationName(fields []string) string {
+	if fields == nil {
+		fields = []string{}
+	}
+	b, _ := json.Marshal(fields)
+	return string(b)
+}
+
+// observationPath is fields as a JSONPath, dots in a field escaped; empty for the whole resource.
+func observationPath(fields []string) string {
+	var b strings.Builder
+	for _, f := range fields {
+		b.WriteString(".")
+		b.WriteString(strings.ReplaceAll(f, ".", `\.`))
+	}
+	return b.String()
 }
 
 // add indexes obj without its cluster label: a Component's resources are applied in the
@@ -221,6 +316,7 @@ func (p componentPackage) build(revision int64) (*v1alpha1.Component, *corev1.Se
 			Resources: p.index,
 			Apply:     p.apply,
 			Health:    p.health,
+			Observe:   p.observe,
 			Payload: &v1alpha1.ComponentPayload{
 				SecretRef: v1alpha1.ComponentSecretReference{Name: secret.Name},
 				Format:    componentdispatch.PayloadFormat,

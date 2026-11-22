@@ -64,8 +64,9 @@ type AppHandler struct {
 	client.Client
 	// apiReader reads past the cache: the Reconciler's, nil when it has none.
 	apiReader client.Reader
-	// componentSigner signs dispatched Components: the Reconciler's, nil when dispatch is off.
-	componentSigner ComponentSigner
+	// componentKeys signs dispatched Components and opens sealed observations: the
+	// Reconciler's, nil when dispatch is off.
+	componentKeys ComponentKeys
 	// tombstoneWaits names, in the order met, the Components whose delete waits on vela-agent
 	// collecting their resources.
 	tombstoneWaits []string
@@ -162,7 +163,7 @@ func NewAppHandler(ctx context.Context, r *Reconciler, app *v1beta1.Application)
 	h := &AppHandler{
 		Client:                      r.Client,
 		apiReader:                   r.APIReader,
-		componentSigner:             r.ComponentSigner,
+		componentKeys:               r.ComponentKeys,
 		app:                         app,
 		applicationScopedPolicyDefs: make(map[string]*v1beta1.PolicyDefinition),
 	}

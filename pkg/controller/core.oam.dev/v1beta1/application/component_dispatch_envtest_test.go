@@ -53,11 +53,19 @@ import (
 	"github.com/oam-dev/kubevela/pkg/resourcekeeper"
 )
 
-// staticSigner signs with one fixed key.
-type staticSigner componentdispatch.Signer
+// ringKeys signs with, and opens with, a fixed key ring.
+type ringKeys struct{ ring *componentdispatch.KeyRing }
 
-func (s staticSigner) Signer(context.Context) (componentdispatch.Signer, error) {
-	return componentdispatch.Signer(s), nil
+func (k ringKeys) Signer(context.Context) (componentdispatch.Signer, error) {
+	return k.ring.Signer(), nil
+}
+
+func (k ringKeys) Open(_ context.Context, keyID, sealed string) ([]byte, error) {
+	return k.ring.Open(keyID, sealed)
+}
+
+func newRingKeys(priv ed25519.PrivateKey) ringKeys {
+	return ringKeys{ring: &componentdispatch.KeyRing{Active: "hub-1", Keys: map[string]ed25519.PrivateKey{"hub-1": priv}}}
 }
 
 const dispatchConfigDefinition = `
@@ -157,8 +165,8 @@ var _ = Describe("Component dispatch", func() {
 		pub, priv, err := ed25519.GenerateKey(rand.Reader)
 		Expect(err).NotTo(HaveOccurred())
 		keys := componentdispatch.TrustedKeys{"hub-1": pub}
-		reconciler.ComponentSigner = staticSigner{KeyID: "hub-1", Key: priv}
-		DeferCleanup(func() { reconciler.ComponentSigner = nil })
+		reconciler.ComponentKeys = newRingKeys(priv)
+		DeferCleanup(func() { reconciler.ComponentKeys = nil })
 		agent := &component.Reconciler{Client: k8sClient, Keys: component.StaticKeys(keys), Cluster: "local", Recorder: record.NewFakeRecorder(100)}
 
 		ns := "component-dispatch"
@@ -266,8 +274,8 @@ var _ = Describe("Component dispatch", func() {
 		featuregatetesting.SetFeatureGateDuringTest(GinkgoT(), utilfeature.DefaultFeatureGate, features.EnableComponentDispatch, true)
 		pub, priv, err := ed25519.GenerateKey(rand.Reader)
 		Expect(err).NotTo(HaveOccurred())
-		reconciler.ComponentSigner = staticSigner{KeyID: "hub-1", Key: priv}
-		DeferCleanup(func() { reconciler.ComponentSigner = nil })
+		reconciler.ComponentKeys = newRingKeys(priv)
+		DeferCleanup(func() { reconciler.ComponentKeys = nil })
 		agent := &component.Reconciler{Client: k8sClient, Keys: component.StaticKeys{"hub-1": pub}, Cluster: "local", Recorder: record.NewFakeRecorder(100)}
 
 		for _, doc := range strings.Split(parityDefinitions, "\n---\n") {
@@ -331,8 +339,8 @@ var _ = Describe("Component dispatch", func() {
 		pub, priv, err := ed25519.GenerateKey(rand.Reader)
 		Expect(err).NotTo(HaveOccurred())
 		keys := componentdispatch.TrustedKeys{"hub-1": pub}
-		reconciler.ComponentSigner = staticSigner{KeyID: "hub-1", Key: priv}
-		DeferCleanup(func() { reconciler.ComponentSigner = nil })
+		reconciler.ComponentKeys = newRingKeys(priv)
+		DeferCleanup(func() { reconciler.ComponentKeys = nil })
 		agent := &component.Reconciler{Client: k8sClient, Keys: component.StaticKeys(keys), Cluster: "local", Recorder: record.NewFakeRecorder(100)}
 		DeferCleanup(func(p float64) { resourcekeeper.MarkWithProbability = p }, resourcekeeper.MarkWithProbability)
 		resourcekeeper.MarkWithProbability = 1.0

@@ -161,6 +161,62 @@ func TestPayloadResourcesCarryNoClusterLabel(t *testing.T) {
 	require.Equal(t, "prod-use1", oam.GetCluster(r.workload), "the rendered objects are not changed")
 }
 
+func observationsOf(p componentPackage) map[string]v1alpha1.ComponentObservation {
+	out := map[string]v1alpha1.ComponentObservation{}
+	for _, o := range p.observe {
+		out[o.Resource+" "+o.Name] = o
+	}
+	return out
+}
+
+func TestObservesTheWorkloadStatus(t *testing.T) {
+	packages, err := shop("local").packages()
+	require.NoError(t, err)
+	require.Equal(t, map[string]v1alpha1.ComponentObservation{
+		`output ["status"]`: {Resource: "output", Name: `["status"]`, Path: ".status"},
+	}, observationsOf(packages[0]))
+}
+
+func TestObservesWhatOtherComponentsRead(t *testing.T) {
+	r := shop("prod-use1")
+	r.traits = append(r.traits, renderedObject("Secret", "prod", "web-creds",
+		map[string]string{oam.TraitTypeLabel: definition.AuxiliaryWorkload, oam.TraitResource: "creds"}))
+	r.reads = [][]string{
+		{"output", "status", "endpoint"},
+		{"output", "status", "conditions", "0", "type"},
+		{"output"},
+		{"outputs", "service", "spec", "clusterIP"},
+		{"outputs", "route", "metadata", "labels", "example.com/tier"},
+		{"outputs", "route", "data", "odd[key]", "x"},
+		{"outputs", "creds", "data", "password"},
+		{"outputs", "record", "data", "note"},
+		{"outputs", "absent", "spec"},
+	}
+	packages, err := r.packages()
+	require.NoError(t, err)
+	require.Len(t, packages, 2)
+
+	require.Equal(t, map[string]v1alpha1.ComponentObservation{
+		`output ["status"]`:                    {Resource: "output", Name: `["status"]`, Path: ".status"},
+		`output ["status","endpoint"]`:         {Resource: "output", Name: `["status","endpoint"]`, Path: ".status.endpoint"},
+		`output ["status","conditions"]`:       {Resource: "output", Name: `["status","conditions"]`, Path: ".status.conditions"},
+		`output []`:                            {Resource: "output", Name: `[]`, Path: ""},
+		`outputs.service ["spec","clusterIP"]`: {Resource: "outputs.service", Name: `["spec","clusterIP"]`, Path: ".spec.clusterIP"},
+		`outputs.route ["metadata","labels","example.com/tier"]`: {Resource: "outputs.route",
+			Name: `["metadata","labels","example.com/tier"]`, Path: `.metadata.labels.example\.com/tier`},
+		`outputs.route ["data"]`:            {Resource: "outputs.route", Name: `["data"]`, Path: ".data"},
+		`outputs.creds ["data","password"]`: {Resource: "outputs.creds", Name: `["data","password"]`, Path: ".data.password", Sensitive: true},
+	}, observationsOf(packages[0]), "a read of a resource elsewhere is left to its Component; a read of no resource, to the reader's error")
+	require.Equal(t, map[string]v1alpha1.ComponentObservation{
+		`outputs.record ["data","note"]`: {Resource: "outputs.record", Name: `["data","note"]`, Path: ".data.note"},
+	}, observationsOf(packages[1]))
+
+	comp, _, err := packages[0].build(1)
+	require.NoError(t, err)
+	require.Len(t, comp.Spec.Observe, 8)
+	require.Equal(t, `output ["status"]`, comp.Spec.Observe[0].Resource+" "+comp.Spec.Observe[0].Name, "in a stable order")
+}
+
 func TestRefusesATerraformComponent(t *testing.T) {
 	r := shop("local")
 	r.terraform = true
