@@ -51,6 +51,7 @@ import (
 	"github.com/oam-dev/kubevela/pkg/sources"
 	"github.com/oam-dev/kubevela/pkg/utils/apply"
 	velaerrors "github.com/oam-dev/kubevela/pkg/utils/errors"
+	oamprovidertypes "github.com/oam-dev/kubevela/pkg/workflow/providers/types"
 )
 
 // ComponentKeys signs the Components the hub dispatches, and opens what vela-agent sealed
@@ -656,16 +657,69 @@ func (h *AppHandler) redispatchPostDispatch(ctx monitorContext.Context, appParse
 	}
 	apply := h.applyComponentFunc(appParser, af)
 	var errs []error
-	for _, svc := range append([]common.ApplicationComponentStatus(nil), h.services...) {
-		comp, ok := byName[svc.Name]
-		if !ok || !(svc.WorkloadHealthy || svc.Healthy) {
+	for _, comp := range byName {
+		placements, err := h.dispatchedPlacements(ctx.GetContext(), comp.Name)
+		if err != nil {
+			errs = append(errs, err)
 			continue
 		}
-		if _, _, _, _, err := apply(ctx.GetContext(), comp, nil, svc.Cluster, svc.Namespace); err != nil {
-			errs = append(errs, errors.WithMessagef(err, "dispatching the PostDispatch traits of component %s", comp.Name))
+		for _, p := range placements {
+			if !h.workloadHealthyAt(comp.Name, p) {
+				continue
+			}
+			if err := p.apply(ctx.GetContext(), apply, comp); err != nil {
+				errs = append(errs, errors.WithMessagef(err, "dispatching the PostDispatch traits of component %s", comp.Name))
+			}
 		}
 	}
 	return velaerrors.AggregateErrors(errs)
+}
+
+// componentPlacement is where one of a component's Components delivers it.
+type componentPlacement struct {
+	cluster, namespace, replicaKey string
+}
+
+// apply applies comp at the placement, as the replica it delivers.
+func (p componentPlacement) apply(ctx context.Context, apply oamprovidertypes.ComponentApply, comp common.ApplicationComponent) error {
+	comp.ReplicaKey = p.replicaKey
+	_, _, _, _, err := apply(ctx, comp, nil, p.cluster, p.namespace)
+	return err
+}
+
+// dispatchedPlacements is every placement of component that the Application's Components
+// deliver, replica keys included, read from those Components. A hub control-plane Component
+// follows the placement it serves and is left out.
+func (h *AppHandler) dispatchedPlacements(ctx context.Context, component string) ([]componentPlacement, error) {
+	_, dispatched := splitTracked(h.resourceKeeper.TrackedComponentResources(component))
+	comps, err := h.liveComponents(ctx, dispatched)
+	if err != nil {
+		return nil, err
+	}
+	var out []componentPlacement
+	for _, c := range comps {
+		if _, cp := c.Labels[oam.LabelControlPlaneFor]; cp || c.Spec.Delete {
+			continue
+		}
+		out = append(out, componentPlacement{cluster: c.Labels[oam.LabelComponentCluster], namespace: c.Namespace, replicaKey: c.Labels[oam.LabelReplicaKey]})
+	}
+	return out, nil
+}
+
+// workloadHealthyAt reports whether component's workload is healthy at the placement, by every
+// service status recorded there.
+func (h *AppHandler) workloadHealthyAt(component string, p componentPlacement) bool {
+	found := false
+	for _, svc := range h.services {
+		if svc.Name != component || normaliseCluster(svc.Cluster) != normaliseCluster(p.cluster) || svc.Namespace != p.namespace {
+			continue
+		}
+		if !(svc.WorkloadHealthy || svc.Healthy) {
+			return false
+		}
+		found = true
+	}
+	return found
 }
 
 // appliedInProcess reports whether the Application's trackers still record resources of
@@ -740,13 +794,16 @@ func (h *AppHandler) completeHandover(ctx monitorContext.Context, appParser *app
 	}
 	if len(redispatch) > 0 {
 		apply := h.applyComponentFunc(appParser, af)
-		for _, svc := range append([]common.ApplicationComponentStatus(nil), h.services...) {
-			comp, ok := redispatch[svc.Name]
-			if !ok {
+		for _, comp := range redispatch {
+			placements, err := h.dispatchedPlacements(ctx.GetContext(), comp.Name)
+			if err != nil {
+				errs = append(errs, err)
 				continue
 			}
-			if _, _, _, _, err := apply(ctx.GetContext(), comp, nil, svc.Cluster, svc.Namespace); err != nil {
-				errs = append(errs, errors.WithMessagef(err, "dispatching component %s without adoptFrom", comp.Name))
+			for _, p := range placements {
+				if err := p.apply(ctx.GetContext(), apply, comp); err != nil {
+					errs = append(errs, errors.WithMessagef(err, "dispatching component %s without adoptFrom", comp.Name))
+				}
 			}
 		}
 	}
