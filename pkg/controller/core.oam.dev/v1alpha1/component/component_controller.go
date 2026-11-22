@@ -267,10 +267,16 @@ func (r *Reconciler) collectAll(ctx context.Context, comp *v1alpha1.Component) (
 		return ctrl.Result{}, err
 	}
 	setCondition(comp, ConditionVerified, metav1.ConditionTrue, ConditionVerified, "")
-	setCondition(comp, ConditionApplied, metav1.ConditionFalse, "Deleted", "tombstone: resources collected")
 	meta.RemoveStatusCondition(&comp.Status.Conditions, ConditionHealthy)
-	comp.Status.ObservedRevision = comp.Spec.Revision
 	comp.Status.Health, comp.Status.Outputs = nil, nil
+	// The tombstone is observed only once everything is collected: the hub deletes the
+	// Component on seeing it observed.
+	if finished {
+		setCondition(comp, ConditionApplied, metav1.ConditionFalse, "Deleted", "tombstone: resources collected")
+		comp.Status.ObservedRevision = comp.Spec.Revision
+	} else {
+		setCondition(comp, ConditionApplied, metav1.ConditionFalse, "Deleting", "tombstone: collecting resources")
+	}
 	if err := r.Status().Update(ctx, comp); err != nil {
 		return ctrl.Result{}, err
 	}

@@ -40,6 +40,7 @@ import (
 	"github.com/oam-dev/kubevela/pkg/multicluster"
 	"github.com/oam-dev/kubevela/pkg/oam"
 	"github.com/oam-dev/kubevela/pkg/oam/util"
+	"github.com/oam-dev/kubevela/pkg/resourcekeeper"
 )
 
 // ComponentSigner signs the Components the hub dispatches.
@@ -310,4 +311,55 @@ func toManifest(obj runtime.Object) (*unstructured.Unstructured, error) {
 	delete(u.Object, "status")
 	unstructured.RemoveNestedField(u.Object, "metadata", "creationTimestamp")
 	return u, nil
+}
+
+// keeperOptions holds the delete of a dispatched Component until vela-agent has collected what
+// it applied. Without signing keys there is nothing to sign a tombstone with, and a delete goes
+// straight through, which vela-agent treats as leaving the resources in place.
+func (h *AppHandler) keeperOptions(opts *resourcekeeper.Options) {
+	if h.componentSigner != nil {
+		opts.BeforeDelete = h.tombstoneFirst
+	}
+}
+
+// tombstoneFirst lets a Component's delete through once vela-agent has observed its signed
+// tombstone, which it does only after collecting everything the Component applied. Until then
+// it writes the tombstone if it is missing, and records what the delete waits on. It waits for
+// as long as it takes: a cluster that never answers keeps the Component, and its resources.
+func (h *AppHandler) tombstoneFirst(ctx context.Context, obj *unstructured.Unstructured) (bool, error) {
+	if obj.GroupVersionKind() != v1alpha1.ComponentGroupVersionKind {
+		return true, nil
+	}
+	live := &v1alpha1.Component{}
+	if err := h.reader().Get(ctx, client.ObjectKeyFromObject(obj), live); err != nil {
+		if kerrors.IsNotFound(err) {
+			return true, nil
+		}
+		return false, err
+	}
+	if live.Spec.Delete && live.Status.ObservedRevision >= live.Spec.Revision {
+		return true, nil
+	}
+	if !live.Spec.Delete {
+		live.Spec = v1alpha1.ComponentSpec{
+			Target:   live.Spec.Target,
+			Revision: live.Spec.Revision + 1,
+			Delete:   true,
+			Apply:    live.Spec.Apply,
+		}
+		signer, err := h.componentSigner.Signer(ctx)
+		if err != nil {
+			return false, errors.WithMessage(err, "loading the component signing key")
+		}
+		if err := signer.Sign(live); err != nil {
+			return false, err
+		}
+		if err := h.Client.Update(ctx, live); err != nil {
+			return false, errors.WithMessagef(err, "writing the tombstone for component %s/%s", live.Namespace, live.Name)
+		}
+	}
+	h.tombstoneWaits = append(h.tombstoneWaits, fmt.Sprintf(
+		"Waiting for vela-agent on cluster %s to collect the resources of Component %s/%s (tombstone, revision %d)",
+		live.Spec.Target.Cluster, live.Namespace, live.Name, live.Spec.Revision))
+	return false, nil
 }

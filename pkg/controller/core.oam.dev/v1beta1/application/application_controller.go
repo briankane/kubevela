@@ -910,6 +910,10 @@ func (r *Reconciler) gcResourceTrackers(logCtx monitorContext.Context, handler *
 		if len(waiting) > 0 {
 			cond.Message = fmt.Sprintf("Waiting for %s to delete. (At least %d resources are deleting.)", waiting[0].DisplayName(), len(waiting))
 		}
+		if len(handler.tombstoneWaits) > 0 {
+			cond.Message = handler.tombstoneWaits[0]
+			r.Recorder.Event(handler.app, event.Normal(velatypes.ReasonWaitingForTombstone, handler.tombstoneWaits[0]))
+		}
 		handler.app.Status.SetConditions(cond)
 		now := time.Now()
 		original, _ := originalAppFrom(logCtx)

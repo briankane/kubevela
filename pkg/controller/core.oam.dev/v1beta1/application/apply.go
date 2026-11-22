@@ -66,6 +66,9 @@ type AppHandler struct {
 	apiReader client.Reader
 	// componentSigner signs dispatched Components: the Reconciler's, nil when dispatch is off.
 	componentSigner ComponentSigner
+	// tombstoneWaits names, in the order met, the Components whose delete waits on vela-agent
+	// collecting their resources.
+	tombstoneWaits []string
 
 	app           *v1beta1.Application
 	currentAppRev *v1beta1.ApplicationRevision
@@ -156,18 +159,19 @@ func NewAppHandler(ctx context.Context, r *Reconciler, app *v1beta1.Application)
 		}))
 		defer subCtx.Commit("finish create appHandler")
 	}
-	resourceHandler, err := appkeeper.New(ctx, r.Client, app)
-	if err != nil {
-		return nil, errors.Wrapf(err, "failed to create resourceKeeper")
-	}
-	return &AppHandler{
+	h := &AppHandler{
 		Client:                      r.Client,
 		apiReader:                   r.APIReader,
 		componentSigner:             r.ComponentSigner,
 		app:                         app,
-		resourceKeeper:              resourceHandler,
 		applicationScopedPolicyDefs: make(map[string]*v1beta1.PolicyDefinition),
-	}, nil
+	}
+	resourceHandler, err := appkeeper.New(ctx, r.Client, app, h.keeperOptions)
+	if err != nil {
+		return nil, errors.Wrapf(err, "failed to create resourceKeeper")
+	}
+	h.resourceKeeper = resourceHandler
+	return h, nil
 }
 
 // Dispatch apply manifests into k8s.
