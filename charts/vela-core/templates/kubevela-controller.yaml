@@ -1,3 +1,6 @@
+{{- if and .Values.agent.only (not .Values.featureGates.enableComponentDispatch) }}
+{{- fail "agent.only needs featureGates.enableComponentDispatch: vela-agent applies the Components a hub dispatches, and the gate turns it on" }}
+{{- end }}
 {{- if .Values.serviceAccount.create -}}
 apiVersion: v1
 kind: ServiceAccount
