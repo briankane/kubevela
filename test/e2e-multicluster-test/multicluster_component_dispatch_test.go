@@ -1,0 +1,309 @@
+/*
+Copyright 2026 The KubeVela Authors.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+package e2e_multicluster_test
+
+import (
+	"context"
+	"strings"
+	"time"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	appsv1 "k8s.io/api/apps/v1"
+	corev1 "k8s.io/api/core/v1"
+	kerrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/yaml"
+
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/pkg/oam"
+)
+
+// Component dispatch: Applications annotated to deliver each component as a signed
+// Component, which vela-agent applies on its cluster. They need the
+// EnableComponentDispatch gate on the hub and vela-agent on the worker, named as the
+// suite joins it, so they carry their own label (make e2e-component-dispatch-test).
+var _ = Describe("Component dispatch across clusters", Label("component-dispatch"), func() {
+	var namespace string
+	var hubCtx context.Context
+	var workerCtx context.Context
+
+	BeforeEach(func() {
+		hubCtx, workerCtx, namespace = initializeContextAndNamespace()
+	})
+
+	AfterEach(func() {
+		cleanUpNamespace(hubCtx, workerCtx, namespace)
+	})
+
+	// create makes the Application in doc in the test namespace, annotated for Component
+	// dispatch when dispatch is true, and deletes it, waiting for it to go, after the spec.
+	create := func(doc string, dispatch bool) *v1beta1.Application {
+		GinkgoHelper()
+		app := &v1beta1.Application{}
+		Expect(yaml.Unmarshal([]byte(strings.NewReplacer("NAMESPACE", namespace, "WORKER", WorkerClusterName).Replace(doc)), app)).To(Succeed())
+		app.SetNamespace(namespace)
+		annotations := map[string]string{oam.AnnotationCelExpressions: "true"}
+		if dispatch {
+			annotations[oam.AnnotationDispatch] = oam.DispatchComponent
+		}
+		app.SetAnnotations(annotations)
+		Eventually(func(g Gomega) {
+			g.Expect(k8sClient.Create(hubCtx, app)).Should(Succeed())
+		}).WithTimeout(10 * time.Second).WithPolling(2 * time.Second).Should(Succeed())
+		DeferCleanup(func() {
+			key := client.ObjectKeyFromObject(app)
+			Expect(client.IgnoreNotFound(k8sClient.Delete(hubCtx, &v1beta1.Application{ObjectMeta: metav1.ObjectMeta{Name: key.Name, Namespace: key.Namespace}}))).To(Succeed())
+			Eventually(func() bool {
+				return kerrors.IsNotFound(k8sClient.Get(hubCtx, key, &v1beta1.Application{}))
+			}).WithTimeout(2 * time.Minute).WithPolling(2 * time.Second).Should(BeTrue())
+		})
+		return app
+	}
+
+	running := func(app *v1beta1.Application) func(g Gomega) {
+		return func(g Gomega) {
+			live := &v1beta1.Application{}
+			g.Expect(k8sClient.Get(hubCtx, client.ObjectKeyFromObject(app), live)).To(Succeed())
+			g.Expect(live.Status.ObservedGeneration).To(Equal(live.Generation))
+			g.Expect(live.Status.Phase).To(Equal(common.ApplicationRunning))
+		}
+	}
+
+	get := func(ctx context.Context, name string, obj client.Object) error {
+		return k8sClient.Get(ctx, types.NamespacedName{Namespace: namespace, Name: name}, obj)
+	}
+
+	// applied is the Component's revision once vela-agent has applied it and found it healthy.
+	applied := func(ctx context.Context, name string) func(g Gomega) int64 {
+		return func(g Gomega) int64 {
+			c := &v1alpha1.Component{}
+			g.Expect(get(ctx, name, c)).To(Succeed())
+			g.Expect(c.Status.ObservedRevision).To(Equal(c.Spec.Revision))
+			g.Expect(c.Status.Health).NotTo(BeNil())
+			g.Expect(c.Status.Health.Healthy).To(BeTrue())
+			return c.Spec.Revision
+		}
+	}
+
+	ownerKind := func(ctx context.Context, name string, obj client.Object) func() (string, error) {
+		return func() (string, error) {
+			if err := get(ctx, name, obj); err != nil {
+				return "", err
+			}
+			return obj.GetLabels()[oam.LabelOwnerKind], nil
+		}
+	}
+
+	It("delivers each placement as a Component, PostDispatch traits as its next revision, and collects them on delete", func() {
+		app := create(`
+metadata: {name: dispatch-web}
+spec:
+  components:
+    - name: web
+      type: webservice
+      properties:
+        image: nginx:1.27-alpine
+      traits:
+        - {type: scaler, properties: {replicas: 2}}
+        - {type: expose, properties: {port: [80]}}
+  policies:
+    - {name: both, type: topology, properties: {clusters: ["local", "WORKER"], namespace: NAMESPACE}}
+`, true)
+		Eventually(running(app)).WithTimeout(3 * time.Minute).WithPolling(3 * time.Second).Should(Succeed())
+		for cluster, ctx := range map[string]context.Context{"local": hubCtx, WorkerClusterName: workerCtx} {
+			name := "dispatch-web-web-" + cluster
+			Eventually(applied(ctx, name)).WithTimeout(time.Minute).WithPolling(2*time.Second).Should(BeNumerically(">=", 2),
+				"the expose Service arrives once the workload is healthy, in a later revision on %s", cluster)
+			Eventually(func(g Gomega) {
+				d := &appsv1.Deployment{}
+				g.Expect(get(ctx, "web", d)).To(Succeed())
+				g.Expect(d.Status.ReadyReplicas).To(Equal(int32(2)))
+			}).WithTimeout(time.Minute).WithPolling(2 * time.Second).Should(Succeed())
+			Eventually(ownerKind(ctx, "web", &corev1.Service{})).WithTimeout(time.Minute).WithPolling(2*time.Second).
+				Should(Equal(v1alpha1.ComponentKind), "the Service on %s is vela-agent's", cluster)
+		}
+		live := &v1beta1.Application{}
+		Expect(k8sClient.Get(hubCtx, client.ObjectKeyFromObject(app), live)).To(Succeed())
+		for _, svc := range live.Status.Services {
+			Expect(svc.Healthy).To(BeTrue(), "%s on %q: %s", svc.Name, svc.Cluster, svc.Message)
+		}
+
+		By("deleting the Application collects every Component and what it applied")
+		Expect(k8sClient.Delete(hubCtx, live)).To(Succeed())
+		for cluster, ctx := range map[string]context.Context{"local": hubCtx, WorkerClusterName: workerCtx} {
+			for name, obj := range map[string]client.Object{
+				"dispatch-web-web-" + cluster: &v1alpha1.Component{},
+				"web":                         &appsv1.Deployment{},
+			} {
+				Eventually(func() bool { return kerrors.IsNotFound(get(ctx, name, obj)) }).
+					WithTimeout(2*time.Minute).WithPolling(2*time.Second).Should(BeTrue(), "%T %s on %s", obj, name, cluster)
+			}
+		}
+	})
+
+	It("reads a dispatched producer on another cluster", func() {
+		create(`
+metadata: {name: dispatch-reads}
+spec:
+  components:
+    - name: db
+      type: k8s-objects
+      properties:
+        objects:
+          - {apiVersion: v1, kind: ConfigMap, metadata: {name: dispatch-db}, data: {host: 'db.$(context.cluster)'}}
+    - name: reader
+      type: k8s-objects
+      properties:
+        objects:
+          - apiVersion: v1
+            kind: ConfigMap
+            metadata: {name: dispatch-reader}
+            data:
+              remote: '$(component.db.cluster("WORKER").output.data.host)'
+              beside: '$(component.db.output.data.host)'
+  policies:
+    - {name: both, type: topology, properties: {clusters: ["local", "WORKER"], namespace: NAMESPACE}}
+`, true)
+		data := func(ctx context.Context) func() (map[string]string, error) {
+			return func() (map[string]string, error) {
+				cm := &corev1.ConfigMap{}
+				err := get(ctx, "dispatch-reader", cm)
+				return cm.Data, err
+			}
+		}
+		Eventually(data(hubCtx)).WithTimeout(3 * time.Minute).WithPolling(3 * time.Second).Should(Equal(map[string]string{
+			"remote": "db." + WorkerClusterName,
+			"beside": "db.local",
+		}))
+		Eventually(data(workerCtx)).WithTimeout(3*time.Minute).WithPolling(3*time.Second).Should(Equal(map[string]string{
+			"remote": "db." + WorkerClusterName,
+			"beside": "db." + WorkerClusterName,
+		}), "answered from what each db Component's vela-agent observed")
+	})
+
+	It("keeps a control-plane-only trait's resources on the hub, in a Component of their own", func() {
+		def := &v1beta1.TraitDefinition{}
+		Expect(yaml.Unmarshal([]byte(`
+metadata: {name: dispatch-hub-record, namespace: vela-system}
+spec:
+  controlPlaneOnly: true
+  schematic:
+    cue:
+      template: |
+        outputs: record: {
+          apiVersion: "v1"
+          kind:       "ConfigMap"
+          metadata: name: context.name + "-record"
+          data: cluster: context.cluster
+        }
+        parameter: {}
+`), def)).To(Succeed())
+		Expect(client.IgnoreAlreadyExists(k8sClient.Create(hubCtx, def))).To(Succeed())
+		DeferCleanup(func() { Expect(client.IgnoreNotFound(k8sClient.Delete(hubCtx, def))).To(Succeed()) })
+
+		app := create(`
+metadata: {name: dispatch-cp}
+spec:
+  components:
+    - name: api
+      type: webservice
+      properties: {image: nginx:1.27-alpine}
+      traits:
+        - {type: dispatch-hub-record}
+  policies:
+    - {name: worker, type: topology, properties: {clusters: ["WORKER"], namespace: NAMESPACE}}
+`, true)
+		Eventually(running(app)).WithTimeout(3 * time.Minute).WithPolling(3 * time.Second).Should(Succeed())
+		Eventually(applied(workerCtx, "dispatch-cp-api-"+WorkerClusterName)).WithTimeout(time.Minute).Should(BeNumerically(">=", 1))
+		Eventually(applied(hubCtx, "dispatch-cp-api-"+WorkerClusterName+"-cp")).WithTimeout(time.Minute).Should(BeNumerically(">=", 1))
+		Expect(get(workerCtx, "api", &appsv1.Deployment{})).To(Succeed())
+		Expect(ownerKind(hubCtx, "api-record", &corev1.ConfigMap{})()).To(Equal(v1alpha1.ComponentKind))
+		Expect(kerrors.IsNotFound(get(workerCtx, "api-record", &corev1.ConfigMap{}))).To(BeTrue(), "the record is the hub's alone")
+	})
+
+	It("hands an in-process component to vela-agent and back, keeping every resource", func() {
+		app := create(`
+metadata: {name: dispatch-handover}
+spec:
+  components:
+    - name: cart
+      type: webservice
+      properties: {image: nginx:1.27-alpine}
+      traits:
+        - {type: expose, properties: {port: [80]}}
+  policies:
+    - {name: worker, type: topology, properties: {clusters: ["WORKER"], namespace: NAMESPACE}}
+`, false)
+		Eventually(running(app)).WithTimeout(3 * time.Minute).WithPolling(3 * time.Second).Should(Succeed())
+		Eventually(func() error { return get(workerCtx, "cart", &corev1.Service{}) }).WithTimeout(time.Minute).Should(Succeed())
+		uids := func() map[string]types.UID {
+			GinkgoHelper()
+			d, s := &appsv1.Deployment{}, &corev1.Service{}
+			Expect(get(workerCtx, "cart", d)).To(Succeed())
+			Expect(get(workerCtx, "cart", s)).To(Succeed())
+			return map[string]types.UID{"Deployment": d.UID, "Service": s.UID}
+		}
+		before := uids()
+		setDispatch := func(on bool) {
+			Eventually(func(g Gomega) {
+				live := &v1beta1.Application{}
+				g.Expect(k8sClient.Get(hubCtx, client.ObjectKeyFromObject(app), live)).To(Succeed())
+				if on {
+					metav1.SetMetaDataAnnotation(&live.ObjectMeta, oam.AnnotationDispatch, oam.DispatchComponent)
+				} else {
+					delete(live.Annotations, oam.AnnotationDispatch)
+				}
+				g.Expect(k8sClient.Update(hubCtx, live)).To(Succeed())
+			}).WithTimeout(10 * time.Second).Should(Succeed())
+		}
+		handover := func(g Gomega) {
+			live := &v1beta1.Application{}
+			g.Expect(k8sClient.Get(hubCtx, client.ObjectKeyFromObject(app), live)).To(Succeed())
+			g.Expect(live.Status.GetCondition("Handover").Status).To(Equal(corev1.ConditionTrue), live.Status.GetCondition("Handover").Message)
+		}
+		compName := "dispatch-handover-cart-" + WorkerClusterName
+
+		By("dispatching it hands the Deployment and Service to its Component in place")
+		setDispatch(true)
+		for _, obj := range []client.Object{&appsv1.Deployment{}, &corev1.Service{}} {
+			Eventually(ownerKind(workerCtx, "cart", obj)).WithTimeout(2*time.Minute).WithPolling(2*time.Second).Should(Equal(v1alpha1.ComponentKind), "%T", obj)
+		}
+		Eventually(func(g Gomega) {
+			c := &v1alpha1.Component{}
+			g.Expect(get(workerCtx, compName, c)).To(Succeed())
+			g.Expect(c.Spec.Apply.AdoptFrom).To(BeEmpty())
+			handover(g)
+		}).WithTimeout(2 * time.Minute).WithPolling(2 * time.Second).Should(Succeed())
+		Expect(uids()).To(Equal(before))
+
+		By("dropping the annotation hands them back to the Application in place, and retires the Component")
+		setDispatch(false)
+		for _, obj := range []client.Object{&appsv1.Deployment{}, &corev1.Service{}} {
+			Eventually(ownerKind(workerCtx, "cart", obj)).WithTimeout(2*time.Minute).WithPolling(2*time.Second).Should(Equal(v1beta1.ApplicationKind), "%T", obj)
+		}
+		Eventually(func(g Gomega) {
+			g.Expect(kerrors.IsNotFound(get(workerCtx, compName, &v1alpha1.Component{}))).To(BeTrue())
+			handover(g)
+		}).WithTimeout(2 * time.Minute).WithPolling(2 * time.Second).Should(Succeed())
+		Expect(uids()).To(Equal(before))
+	})
+})
