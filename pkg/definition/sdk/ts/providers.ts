@@ -3,7 +3,7 @@ import { Expr } from "./types";
 import { provider } from "./typed";
 
 export namespace builtin {
-  export const DoVar = provider<{ method?: Expr<"Put">; path: Expr<string>; value?: Expr<unknown> }, { value: Expr<unknown> }>("vela/builtin", "builtin.#DoVar");
+  export const DoVar = provider<{ method?: Expr<"Get" | "Put">; path: Expr<string>; value?: Expr<unknown> }, { value: Expr<unknown> }>("vela/builtin", "builtin.#DoVar");
   export const ConditionalWait = provider<{ continue?: Expr<boolean>; message?: Expr<string> }, Record<string, never>>("vela/builtin", "builtin.#ConditionalWait");
   export const Suspend = provider<{ duration?: Expr<string>; message?: Expr<string> }, Record<string, never>>("vela/builtin", "builtin.#Suspend");
   export const Break = provider<{ message?: Expr<string> }, Record<string, never>>("vela/builtin", "builtin.#Break");

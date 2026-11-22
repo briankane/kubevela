@@ -422,6 +422,16 @@ func PublishComponent[P, W, R any](d ComponentDef[P, W, R]) ([]byte, error) {
 // Action is an action of a provider package, taking P and returning R.
 type Action[P, R any] struct{ pkg, action string }
 
+// NewAction is the action of the package at pkg, written as CUE refers to
+// it (kube.#Delete): what a package's generated code declares.
+func NewAction[P, R any](pkg, action string) Action[P, R] { return Action[P, R]{pkg, action} }
+
+// ValOf, embedded, makes a generated struct a Val of itself. Val is sealed,
+// and this is how a struct generated outside this package joins it.
+type ValOf[T any] struct{}
+
+func (ValOf[T]) val(T) {}
+
 // Run is a step's program: the tasks it runs, by name.
 type Run struct {
 	tasks   map[string]any

@@ -288,6 +288,10 @@ export function Doc(field: string): string { return "$doc " + field; }
 export function each(key: string, value: unknown): object { return { ["$list " + key.slice(1)]: value }; }
 /** all is the values unified. */
 export function all(...values: unknown[]): object { return { $and: values }; }
+/** call is a package function called with params: list its package in imports. */
+export function call<Params, Returns>(action: Provider<Params, Returns>, params: Params): object {
+  return { $and: [{ $cue: action.action }, { $params: params }] };
+}
 
 /** rawParam is a parameter declared in CUE as is. */
 export function rawParam(src: string): Cue<Parameter> { return { $cue: src } as Cue<Parameter>; }

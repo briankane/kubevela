@@ -131,6 +131,7 @@ type WorkloadDefinition struct {
 
 // AppIdentity is generated.
 type AppIdentity struct {
+	ValOf[AppIdentity] `json:"-"`
 	// The Application's name
 	AppName Val[string] `json:"appName,omitzero"`
 	// The namespace being rendered for: the Application's, or the one a topology policy places the component in
@@ -146,8 +147,6 @@ type AppIdentity struct {
 	// Annotations on the Application, read by key
 	AppAnnotations Val[map[string]string] `json:"appAnnotations,omitzero"`
 }
-
-func (AppIdentity) val(AppIdentity) {}
 
 // AppIdentityRef reads a AppIdentity through its fields.
 type AppIdentityRef struct{ Ref[AppIdentity] }
@@ -175,11 +174,10 @@ func (r AppIdentityRef) AppAnnotations() Ref[map[string]string] {
 
 // ClusterIdentity is generated.
 type ClusterIdentity struct {
+	ValOf[ClusterIdentity] `json:"-"`
 	// The cluster being rendered for
 	Cluster Val[string] `json:"cluster,omitzero"`
 }
-
-func (ClusterIdentity) val(ClusterIdentity) {}
 
 // ClusterIdentityRef reads a ClusterIdentity through its fields.
 type ClusterIdentityRef struct{ Ref[ClusterIdentity] }
@@ -191,13 +189,12 @@ func (r ClusterIdentityRef) Cluster() Ref[string] { return Child[string](r.Ref, 
 
 // ComponentContextClusterVersion is generated.
 type ComponentContextClusterVersion struct {
-	Major      Val[string] `json:"major,omitzero"`
-	Minor      Val[int]    `json:"minor,omitzero"`
-	GitVersion Val[string] `json:"gitVersion,omitzero"`
-	Platform   Val[string] `json:"platform,omitzero"`
+	ValOf[ComponentContextClusterVersion] `json:"-"`
+	Major                                 Val[string] `json:"major,omitzero"`
+	Minor                                 Val[int]    `json:"minor,omitzero"`
+	GitVersion                            Val[string] `json:"gitVersion,omitzero"`
+	Platform                              Val[string] `json:"platform,omitzero"`
 }
-
-func (ComponentContextClusterVersion) val(ComponentContextClusterVersion) {}
 
 // ComponentContextClusterVersionRef reads a ComponentContextClusterVersion through its fields.
 type ComponentContextClusterVersionRef struct {
@@ -223,6 +220,7 @@ func (r ComponentContextClusterVersionRef) Platform() Ref[string] {
 
 // ComponentContext is generated.
 type ComponentContext struct {
+	ValOf[ComponentContext] `json:"-"`
 	// The Application's name
 	AppName Val[string] `json:"appName,omitzero"`
 	// The namespace being rendered for: the Application's, or the one a topology policy places the component in
@@ -258,8 +256,6 @@ type ComponentContext struct {
 	// The component being rendered
 	Name Val[string] `json:"name,omitzero"`
 }
-
-func (ComponentContext) val(ComponentContext) {}
 
 // ComponentContextRef reads a ComponentContext through its fields.
 type ComponentContextRef struct{ Ref[ComponentContext] }
@@ -315,6 +311,7 @@ func (r ComponentContextRef) Name() Ref[string] { return Child[string](r.Ref, "n
 
 // ComponentIdentity is generated.
 type ComponentIdentity struct {
+	ValOf[ComponentIdentity] `json:"-"`
 	// The component being rendered
 	ComponentName Val[string] `json:"componentName,omitzero"`
 	// The component's definition type
@@ -324,8 +321,6 @@ type ComponentIdentity struct {
 	// Replica key, set by the replication policy
 	ReplicaKey Val[string] `json:"replicaKey,omitzero"`
 }
-
-func (ComponentIdentity) val(ComponentIdentity) {}
 
 // ComponentIdentityRef reads a ComponentIdentity through its fields.
 type ComponentIdentityRef struct{ Ref[ComponentIdentity] }
@@ -349,13 +344,12 @@ func (r ComponentIdentityRef) ReplicaKey() Ref[string] { return Child[string](r.
 
 // DeliveryIdentityClusterVersion is generated.
 type DeliveryIdentityClusterVersion struct {
-	Major      Val[string] `json:"major,omitzero"`
-	Minor      Val[int]    `json:"minor,omitzero"`
-	GitVersion Val[string] `json:"gitVersion,omitzero"`
-	Platform   Val[string] `json:"platform,omitzero"`
+	ValOf[DeliveryIdentityClusterVersion] `json:"-"`
+	Major                                 Val[string] `json:"major,omitzero"`
+	Minor                                 Val[int]    `json:"minor,omitzero"`
+	GitVersion                            Val[string] `json:"gitVersion,omitzero"`
+	Platform                              Val[string] `json:"platform,omitzero"`
 }
-
-func (DeliveryIdentityClusterVersion) val(DeliveryIdentityClusterVersion) {}
 
 // DeliveryIdentityClusterVersionRef reads a DeliveryIdentityClusterVersion through its fields.
 type DeliveryIdentityClusterVersionRef struct {
@@ -381,6 +375,7 @@ func (r DeliveryIdentityClusterVersionRef) Platform() Ref[string] {
 
 // DeliveryIdentity is generated.
 type DeliveryIdentity struct {
+	ValOf[DeliveryIdentity] `json:"-"`
 	// Version of the target cluster. A struct, so never a cache-key segment
 	ClusterVersion Val[DeliveryIdentityClusterVersion] `json:"clusterVersion,omitzero"`
 	// The publish version, when set
@@ -388,8 +383,6 @@ type DeliveryIdentity struct {
 	// The workflow being executed, when set
 	WorkflowName Val[string] `json:"workflowName,omitzero"`
 }
-
-func (DeliveryIdentity) val(DeliveryIdentity) {}
 
 // DeliveryIdentityRef reads a DeliveryIdentity through its fields.
 type DeliveryIdentityRef struct{ Ref[DeliveryIdentity] }
@@ -409,6 +402,7 @@ func (r DeliveryIdentityRef) WorkflowName() Ref[string] { return Child[string](r
 
 // HTTPGet is generated.
 type HTTPGet struct {
+	ValOf[HTTPGet] `json:"-"`
 	// Path to request
 	Path Val[string] `json:"path,omitzero"`
 	// Port to request on
@@ -418,8 +412,6 @@ type HTTPGet struct {
 	// Scheme to connect with
 	Scheme Val[string] `json:"scheme,omitzero"`
 }
-
-func (HTTPGet) val(HTTPGet) {}
 
 // HTTPGetRef reads a HTTPGet through its fields.
 type HTTPGetRef struct{ Ref[HTTPGet] }
@@ -437,13 +429,12 @@ func (r HTTPGetRef) Scheme() Ref[string] { return Child[string](r.Ref, "scheme")
 
 // PolicyIdentity is generated.
 type PolicyIdentity struct {
+	ValOf[PolicyIdentity] `json:"-"`
 	// The policy's name, from its spec.policies[] entry
 	PolicyName Val[string] `json:"policyName,omitzero"`
 	// The policy's type
 	PolicyType Val[string] `json:"policyType,omitzero"`
 }
-
-func (PolicyIdentity) val(PolicyIdentity) {}
 
 // PolicyIdentityRef reads a PolicyIdentity through its fields.
 type PolicyIdentityRef struct{ Ref[PolicyIdentity] }
@@ -457,13 +448,12 @@ func (r PolicyIdentityRef) PolicyType() Ref[string] { return Child[string](r.Ref
 
 // PolicyRenderedContextClusterVersion is generated.
 type PolicyRenderedContextClusterVersion struct {
-	Major      Val[string] `json:"major,omitzero"`
-	Minor      Val[int]    `json:"minor,omitzero"`
-	GitVersion Val[string] `json:"gitVersion,omitzero"`
-	Platform   Val[string] `json:"platform,omitzero"`
+	ValOf[PolicyRenderedContextClusterVersion] `json:"-"`
+	Major                                      Val[string] `json:"major,omitzero"`
+	Minor                                      Val[int]    `json:"minor,omitzero"`
+	GitVersion                                 Val[string] `json:"gitVersion,omitzero"`
+	Platform                                   Val[string] `json:"platform,omitzero"`
 }
-
-func (PolicyRenderedContextClusterVersion) val(PolicyRenderedContextClusterVersion) {}
 
 // PolicyRenderedContextClusterVersionRef reads a PolicyRenderedContextClusterVersion through its fields.
 type PolicyRenderedContextClusterVersionRef struct {
@@ -491,6 +481,7 @@ func (r PolicyRenderedContextClusterVersionRef) Platform() Ref[string] {
 
 // PolicyRenderedContext is generated.
 type PolicyRenderedContext struct {
+	ValOf[PolicyRenderedContext] `json:"-"`
 	// The Application's name
 	AppName Val[string] `json:"appName,omitzero"`
 	// The namespace being rendered for: the Application's, or the one a topology policy places the component in
@@ -522,8 +513,6 @@ type PolicyRenderedContext struct {
 	// The policy being rendered
 	Name Val[string] `json:"name,omitzero"`
 }
-
-func (PolicyRenderedContext) val(PolicyRenderedContext) {}
 
 // PolicyRenderedContextRef reads a PolicyRenderedContext through its fields.
 type PolicyRenderedContextRef struct{ Ref[PolicyRenderedContext] }
@@ -581,12 +570,11 @@ func (r PolicyRenderedContextRef) Name() Ref[string] { return Child[string](r.Re
 
 // PolicyRevisionIdentity is generated.
 type PolicyRevisionIdentity struct {
-	PolicyRevisionName Val[string] `json:"policyRevisionName,omitzero"`
-	PolicyRevisionHash Val[string] `json:"policyRevisionHash,omitzero"`
-	PolicyRevision     Val[int]    `json:"policyRevision,omitzero"`
+	ValOf[PolicyRevisionIdentity] `json:"-"`
+	PolicyRevisionName            Val[string] `json:"policyRevisionName,omitzero"`
+	PolicyRevisionHash            Val[string] `json:"policyRevisionHash,omitzero"`
+	PolicyRevision                Val[int]    `json:"policyRevision,omitzero"`
 }
-
-func (PolicyRevisionIdentity) val(PolicyRevisionIdentity) {}
 
 // PolicyRevisionIdentityRef reads a PolicyRevisionIdentity through its fields.
 type PolicyRevisionIdentityRef struct{ Ref[PolicyRevisionIdentity] }
@@ -610,11 +598,10 @@ func (r PolicyRevisionIdentityRef) PolicyRevision() Ref[int] {
 
 // PublishedContext is generated.
 type PublishedContext struct {
+	ValOf[PublishedContext] `json:"-"`
 	// Data published by an Application-scoped policy's output.ctx. Absent unless a policy set it, and unshaped - a read needs a type assertion and a default
 	Custom Val[any] `json:"custom,omitzero"`
 }
-
-func (PublishedContext) val(PublishedContext) {}
 
 // PublishedContextRef reads a PublishedContext through its fields.
 type PublishedContextRef struct{ Ref[PublishedContext] }
@@ -626,13 +613,12 @@ func (r PublishedContextRef) Custom() Ref[any] { return Child[any](r.Ref, "custo
 
 // StepIdentity is generated.
 type StepIdentity struct {
+	ValOf[StepIdentity] `json:"-"`
 	// The step being rendered
 	StepName Val[string] `json:"stepName,omitzero"`
 	// The step's definition type
 	StepType Val[string] `json:"stepType,omitzero"`
 }
-
-func (StepIdentity) val(StepIdentity) {}
 
 // StepIdentityRef reads a StepIdentity through its fields.
 type StepIdentityRef struct{ Ref[StepIdentity] }
@@ -646,13 +632,12 @@ func (r StepIdentityRef) StepType() Ref[string] { return Child[string](r.Ref, "s
 
 // StepRun is generated.
 type StepRun struct {
+	ValOf[StepRun] `json:"-"`
 	// The step being run
 	StepName Val[string] `json:"stepName,omitzero"`
 	// The step's ID in the workflow status
 	StepSessionID Val[string] `json:"stepSessionID,omitzero"`
 }
-
-func (StepRun) val(StepRun) {}
 
 // StepRunRef reads a StepRun through its fields.
 type StepRunRef struct{ Ref[StepRun] }
@@ -666,13 +651,12 @@ func (r StepRunRef) StepSessionID() Ref[string] { return Child[string](r.Ref, "s
 
 // TraitContextClusterVersion is generated.
 type TraitContextClusterVersion struct {
-	Major      Val[string] `json:"major,omitzero"`
-	Minor      Val[int]    `json:"minor,omitzero"`
-	GitVersion Val[string] `json:"gitVersion,omitzero"`
-	Platform   Val[string] `json:"platform,omitzero"`
+	ValOf[TraitContextClusterVersion] `json:"-"`
+	Major                             Val[string] `json:"major,omitzero"`
+	Minor                             Val[int]    `json:"minor,omitzero"`
+	GitVersion                        Val[string] `json:"gitVersion,omitzero"`
+	Platform                          Val[string] `json:"platform,omitzero"`
 }
-
-func (TraitContextClusterVersion) val(TraitContextClusterVersion) {}
 
 // TraitContextClusterVersionRef reads a TraitContextClusterVersion through its fields.
 type TraitContextClusterVersionRef struct {
@@ -698,6 +682,7 @@ func (r TraitContextClusterVersionRef) Platform() Ref[string] {
 
 // TraitContext is generated.
 type TraitContext struct {
+	ValOf[TraitContext] `json:"-"`
 	// The Application's name
 	AppName Val[string] `json:"appName,omitzero"`
 	// The namespace being rendered for: the Application's, or the one a topology policy places the component in
@@ -735,8 +720,6 @@ type TraitContext struct {
 	// The trait's definition type
 	TraitType Val[string] `json:"traitType,omitzero"`
 }
-
-func (TraitContext) val(TraitContext) {}
 
 // TraitContextRef reads a TraitContext through its fields.
 type TraitContextRef struct{ Ref[TraitContext] }
@@ -788,11 +771,10 @@ func (r TraitContextRef) TraitType() Ref[string] { return Child[string](r.Ref, "
 
 // TraitIdentity is generated.
 type TraitIdentity struct {
+	ValOf[TraitIdentity] `json:"-"`
 	// The trait's definition type
 	TraitType Val[string] `json:"traitType,omitzero"`
 }
-
-func (TraitIdentity) val(TraitIdentity) {}
 
 // TraitIdentityRef reads a TraitIdentity through its fields.
 type TraitIdentityRef struct{ Ref[TraitIdentity] }
@@ -804,13 +786,12 @@ func (r TraitIdentityRef) TraitType() Ref[string] { return Child[string](r.Ref, 
 
 // WorkflowstepTemplateContextClusterVersion is generated.
 type WorkflowstepTemplateContextClusterVersion struct {
-	Major      Val[string] `json:"major,omitzero"`
-	Minor      Val[int]    `json:"minor,omitzero"`
-	GitVersion Val[string] `json:"gitVersion,omitzero"`
-	Platform   Val[string] `json:"platform,omitzero"`
+	ValOf[WorkflowstepTemplateContextClusterVersion] `json:"-"`
+	Major                                            Val[string] `json:"major,omitzero"`
+	Minor                                            Val[int]    `json:"minor,omitzero"`
+	GitVersion                                       Val[string] `json:"gitVersion,omitzero"`
+	Platform                                         Val[string] `json:"platform,omitzero"`
 }
-
-func (WorkflowstepTemplateContextClusterVersion) val(WorkflowstepTemplateContextClusterVersion) {}
 
 // WorkflowstepTemplateContextClusterVersionRef reads a WorkflowstepTemplateContextClusterVersion through its fields.
 type WorkflowstepTemplateContextClusterVersionRef struct {
@@ -840,13 +821,12 @@ func (r WorkflowstepTemplateContextClusterVersionRef) Platform() Ref[string] {
 
 // WorkflowstepTemplateContextEach is generated.
 type WorkflowstepTemplateContextEach struct {
-	Item  Val[any] `json:"item,omitzero"`
-	Index Val[int] `json:"index,omitzero"`
+	ValOf[WorkflowstepTemplateContextEach] `json:"-"`
+	Item                                   Val[any] `json:"item,omitzero"`
+	Index                                  Val[int] `json:"index,omitzero"`
 	// The item's forEach.key, or its index when the loop has none.
 	Key Val[string] `json:"key,omitzero"`
 }
-
-func (WorkflowstepTemplateContextEach) val(WorkflowstepTemplateContextEach) {}
 
 // WorkflowstepTemplateContextEachRef reads a WorkflowstepTemplateContextEach through its fields.
 type WorkflowstepTemplateContextEachRef struct {
@@ -866,6 +846,7 @@ func (r WorkflowstepTemplateContextEachRef) Key() Ref[string] { return Child[str
 
 // WorkflowstepTemplateContext is generated.
 type WorkflowstepTemplateContext struct {
+	ValOf[WorkflowstepTemplateContext] `json:"-"`
 	// The Application's name
 	AppName Val[string] `json:"appName,omitzero"`
 	// The namespace being rendered for: the Application's, or the one a topology policy places the component in
@@ -897,8 +878,6 @@ type WorkflowstepTemplateContext struct {
 	// The pass of a forEach running the step: the item and its index. Set only inside a forEach
 	Each Val[WorkflowstepTemplateContextEach] `json:"each,omitzero"`
 }
-
-func (WorkflowstepTemplateContext) val(WorkflowstepTemplateContext) {}
 
 // WorkflowstepTemplateContextRef reads a WorkflowstepTemplateContext through its fields.
 type WorkflowstepTemplateContextRef struct {

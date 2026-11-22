@@ -4,6 +4,7 @@ package sdk
 
 // BuiltinDoVarParams is what BuiltinDoVar takes.
 type BuiltinDoVarParams struct {
+	ValOf[BuiltinDoVarParams] `json:"-"`
 	// The method to call on the variable
 	Method Val[string] `json:"method,omitzero"`
 	// The path to the variable
@@ -11,8 +12,6 @@ type BuiltinDoVarParams struct {
 	// The value of the variable
 	Value Val[any] `json:"value,omitzero"`
 }
-
-func (BuiltinDoVarParams) val(BuiltinDoVarParams) {}
 
 // BuiltinDoVarParamsRef reads a BuiltinDoVarParams through its fields.
 type BuiltinDoVarParamsRef struct{ Ref[BuiltinDoVarParams] }
@@ -30,11 +29,10 @@ func (r BuiltinDoVarParamsRef) Value() Ref[any] { return Child[any](r.Ref, "valu
 
 // BuiltinDoVarReturns is what BuiltinDoVar returns.
 type BuiltinDoVarReturns struct {
+	ValOf[BuiltinDoVarReturns] `json:"-"`
 	// The value of the variable
 	Value Val[any] `json:"value,omitzero"`
 }
-
-func (BuiltinDoVarReturns) val(BuiltinDoVarReturns) {}
 
 // BuiltinDoVarReturnsRef reads a BuiltinDoVarReturns through its fields.
 type BuiltinDoVarReturnsRef struct{ Ref[BuiltinDoVarReturns] }
@@ -47,17 +45,16 @@ func BuiltinDoVarReturnsAt(r Ref[BuiltinDoVarReturns]) BuiltinDoVarReturnsRef {
 func (r BuiltinDoVarReturnsRef) Value() Ref[any] { return Child[any](r.Ref, "value") }
 
 // BuiltinDoVar is the action builtin.#DoVar of vela/builtin.
-var BuiltinDoVar = Action[BuiltinDoVarParams, BuiltinDoVarReturns]{pkg: "vela/builtin", action: "builtin.#DoVar"}
+var BuiltinDoVar = NewAction[BuiltinDoVarParams, BuiltinDoVarReturns]("vela/builtin", "builtin.#DoVar")
 
 // BuiltinConditionalWaitParams is what BuiltinConditionalWait takes.
 type BuiltinConditionalWaitParams struct {
+	ValOf[BuiltinConditionalWaitParams] `json:"-"`
 	// If continue is false, the step will wait for continue to be true.
 	Continue Val[bool] `json:"continue,omitzero"`
 	// Optional message that will be shown in workflow step status, note that the message might be override by other actions.
 	Message Val[string] `json:"message,omitzero"`
 }
-
-func (BuiltinConditionalWaitParams) val(BuiltinConditionalWaitParams) {}
 
 // BuiltinConditionalWaitParamsRef reads a BuiltinConditionalWaitParams through its fields.
 type BuiltinConditionalWaitParamsRef struct {
@@ -77,9 +74,8 @@ func (r BuiltinConditionalWaitParamsRef) Message() Ref[string] {
 
 // BuiltinConditionalWaitReturns is what BuiltinConditionalWait returns.
 type BuiltinConditionalWaitReturns struct {
+	ValOf[BuiltinConditionalWaitReturns] `json:"-"`
 }
-
-func (BuiltinConditionalWaitReturns) val(BuiltinConditionalWaitReturns) {}
 
 // BuiltinConditionalWaitReturnsRef reads a BuiltinConditionalWaitReturns through its fields.
 type BuiltinConditionalWaitReturnsRef struct {
@@ -92,17 +88,16 @@ func BuiltinConditionalWaitReturnsAt(r Ref[BuiltinConditionalWaitReturns]) Built
 }
 
 // BuiltinConditionalWait is the action builtin.#ConditionalWait of vela/builtin.
-var BuiltinConditionalWait = Action[BuiltinConditionalWaitParams, BuiltinConditionalWaitReturns]{pkg: "vela/builtin", action: "builtin.#ConditionalWait"}
+var BuiltinConditionalWait = NewAction[BuiltinConditionalWaitParams, BuiltinConditionalWaitReturns]("vela/builtin", "builtin.#ConditionalWait")
 
 // BuiltinSuspendParams is what BuiltinSuspend takes.
 type BuiltinSuspendParams struct {
+	ValOf[BuiltinSuspendParams] `json:"-"`
 	// Specify the wait duration time to resume automaticlly such as "30s", "1min" or "2m15s"
 	Duration Val[string] `json:"duration,omitzero"`
 	// Optional message that will be shown in workflow step status, note that the message might be override by other actions.
 	Message Val[string] `json:"message,omitzero"`
 }
-
-func (BuiltinSuspendParams) val(BuiltinSuspendParams) {}
 
 // BuiltinSuspendParamsRef reads a BuiltinSuspendParams through its fields.
 type BuiltinSuspendParamsRef struct{ Ref[BuiltinSuspendParams] }
@@ -118,9 +113,8 @@ func (r BuiltinSuspendParamsRef) Message() Ref[string] { return Child[string](r.
 
 // BuiltinSuspendReturns is what BuiltinSuspend returns.
 type BuiltinSuspendReturns struct {
+	ValOf[BuiltinSuspendReturns] `json:"-"`
 }
-
-func (BuiltinSuspendReturns) val(BuiltinSuspendReturns) {}
 
 // BuiltinSuspendReturnsRef reads a BuiltinSuspendReturns through its fields.
 type BuiltinSuspendReturnsRef struct{ Ref[BuiltinSuspendReturns] }
@@ -131,15 +125,14 @@ func BuiltinSuspendReturnsAt(r Ref[BuiltinSuspendReturns]) BuiltinSuspendReturns
 }
 
 // BuiltinSuspend is the action builtin.#Suspend of vela/builtin.
-var BuiltinSuspend = Action[BuiltinSuspendParams, BuiltinSuspendReturns]{pkg: "vela/builtin", action: "builtin.#Suspend"}
+var BuiltinSuspend = NewAction[BuiltinSuspendParams, BuiltinSuspendReturns]("vela/builtin", "builtin.#Suspend")
 
 // BuiltinBreakParams is what BuiltinBreak takes.
 type BuiltinBreakParams struct {
+	ValOf[BuiltinBreakParams] `json:"-"`
 	// Optional message that will be shown in workflow step status, note that the message might be override by other actions.
 	Message Val[string] `json:"message,omitzero"`
 }
-
-func (BuiltinBreakParams) val(BuiltinBreakParams) {}
 
 // BuiltinBreakParamsRef reads a BuiltinBreakParams through its fields.
 type BuiltinBreakParamsRef struct{ Ref[BuiltinBreakParams] }
@@ -153,9 +146,8 @@ func (r BuiltinBreakParamsRef) Message() Ref[string] { return Child[string](r.Re
 
 // BuiltinBreakReturns is what BuiltinBreak returns.
 type BuiltinBreakReturns struct {
+	ValOf[BuiltinBreakReturns] `json:"-"`
 }
-
-func (BuiltinBreakReturns) val(BuiltinBreakReturns) {}
 
 // BuiltinBreakReturnsRef reads a BuiltinBreakReturns through its fields.
 type BuiltinBreakReturnsRef struct{ Ref[BuiltinBreakReturns] }
@@ -166,15 +158,14 @@ func BuiltinBreakReturnsAt(r Ref[BuiltinBreakReturns]) BuiltinBreakReturnsRef {
 }
 
 // BuiltinBreak is the action builtin.#Break of vela/builtin.
-var BuiltinBreak = Action[BuiltinBreakParams, BuiltinBreakReturns]{pkg: "vela/builtin", action: "builtin.#Break"}
+var BuiltinBreak = NewAction[BuiltinBreakParams, BuiltinBreakReturns]("vela/builtin", "builtin.#Break")
 
 // BuiltinFailParams is what BuiltinFail takes.
 type BuiltinFailParams struct {
+	ValOf[BuiltinFailParams] `json:"-"`
 	// Optional message that will be shown in workflow step status, note that the message might be override by other actions.
 	Message Val[string] `json:"message,omitzero"`
 }
-
-func (BuiltinFailParams) val(BuiltinFailParams) {}
 
 // BuiltinFailParamsRef reads a BuiltinFailParams through its fields.
 type BuiltinFailParamsRef struct{ Ref[BuiltinFailParams] }
@@ -188,9 +179,8 @@ func (r BuiltinFailParamsRef) Message() Ref[string] { return Child[string](r.Ref
 
 // BuiltinFailReturns is what BuiltinFail returns.
 type BuiltinFailReturns struct {
+	ValOf[BuiltinFailReturns] `json:"-"`
 }
-
-func (BuiltinFailReturns) val(BuiltinFailReturns) {}
 
 // BuiltinFailReturnsRef reads a BuiltinFailReturns through its fields.
 type BuiltinFailReturnsRef struct{ Ref[BuiltinFailReturns] }
@@ -201,15 +191,14 @@ func BuiltinFailReturnsAt(r Ref[BuiltinFailReturns]) BuiltinFailReturnsRef {
 }
 
 // BuiltinFail is the action builtin.#Fail of vela/builtin.
-var BuiltinFail = Action[BuiltinFailParams, BuiltinFailReturns]{pkg: "vela/builtin", action: "builtin.#Fail"}
+var BuiltinFail = NewAction[BuiltinFailParams, BuiltinFailReturns]("vela/builtin", "builtin.#Fail")
 
 // BuiltinMessageParams is what BuiltinMessage takes.
 type BuiltinMessageParams struct {
+	ValOf[BuiltinMessageParams] `json:"-"`
 	// Optional message that will be shown in workflow step status, note that the message might be override by other actions.
 	Message Val[string] `json:"message,omitzero"`
 }
-
-func (BuiltinMessageParams) val(BuiltinMessageParams) {}
 
 // BuiltinMessageParamsRef reads a BuiltinMessageParams through its fields.
 type BuiltinMessageParamsRef struct{ Ref[BuiltinMessageParams] }
@@ -223,9 +212,8 @@ func (r BuiltinMessageParamsRef) Message() Ref[string] { return Child[string](r.
 
 // BuiltinMessageReturns is what BuiltinMessage returns.
 type BuiltinMessageReturns struct {
+	ValOf[BuiltinMessageReturns] `json:"-"`
 }
-
-func (BuiltinMessageReturns) val(BuiltinMessageReturns) {}
 
 // BuiltinMessageReturnsRef reads a BuiltinMessageReturns through its fields.
 type BuiltinMessageReturnsRef struct{ Ref[BuiltinMessageReturns] }
@@ -236,10 +224,11 @@ func BuiltinMessageReturnsAt(r Ref[BuiltinMessageReturns]) BuiltinMessageReturns
 }
 
 // BuiltinMessage is the action builtin.#Message of vela/builtin.
-var BuiltinMessage = Action[BuiltinMessageParams, BuiltinMessageReturns]{pkg: "vela/builtin", action: "builtin.#Message"}
+var BuiltinMessage = NewAction[BuiltinMessageParams, BuiltinMessageReturns]("vela/builtin", "builtin.#Message")
 
 // KubeApplyParams is what KubeApply takes.
 type KubeApplyParams struct {
+	ValOf[KubeApplyParams] `json:"-"`
 	// The cluster to use
 	Cluster Val[string] `json:"cluster,omitzero"`
 	// The resource to apply
@@ -247,8 +236,6 @@ type KubeApplyParams struct {
 	// The patcher that will be applied to the resource, you can define the strategy of list merge through comments. Reference doc here: https://kubevela.io/docs/platform-engineers/traits/patch-trait#patch-in-workflow-step
 	Patch Val[map[string]any] `json:"patch,omitzero"`
 }
-
-func (KubeApplyParams) val(KubeApplyParams) {}
 
 // KubeApplyParamsRef reads a KubeApplyParams through its fields.
 type KubeApplyParamsRef struct{ Ref[KubeApplyParams] }
@@ -264,13 +251,12 @@ func (r KubeApplyParamsRef) Patch() Ref[map[string]any] { return Child[map[strin
 
 // KubeApplyReturns is what KubeApply returns.
 type KubeApplyReturns struct {
+	ValOf[KubeApplyReturns] `json:"-"`
 	// The resource after applied will be filled in this field after the action is executed
 	Value Val[map[string]any] `json:"value,omitzero"`
 	// The error message if the action failed
 	Err Val[string] `json:"err,omitzero"`
 }
-
-func (KubeApplyReturns) val(KubeApplyReturns) {}
 
 // KubeApplyReturnsRef reads a KubeApplyReturns through its fields.
 type KubeApplyReturnsRef struct{ Ref[KubeApplyReturns] }
@@ -285,10 +271,11 @@ func (r KubeApplyReturnsRef) Value() Ref[map[string]any] {
 func (r KubeApplyReturnsRef) Err() Ref[string] { return Child[string](r.Ref, "err") }
 
 // KubeApply is the action kube.#Apply of vela/kube.
-var KubeApply = Action[KubeApplyParams, KubeApplyReturns]{pkg: "vela/kube", action: "kube.#Apply"}
+var KubeApply = NewAction[KubeApplyParams, KubeApplyReturns]("vela/kube", "kube.#Apply")
 
 // KubePatchParams is what KubePatch takes.
 type KubePatchParams struct {
+	ValOf[KubePatchParams] `json:"-"`
 	// The cluster to use
 	Cluster Val[string] `json:"cluster,omitzero"`
 	// The resource to patch, we'll first get the resource from the cluster, then apply the patcher to it
@@ -296,8 +283,6 @@ type KubePatchParams struct {
 	// The patcher that will be applied to the resource, you can define the strategy of list merge through comments. Reference doc here: https://kubevela.io/docs/platform-engineers/traits/patch-trait#patch-in-workflow-step
 	Patch Val[map[string]any] `json:"patch,omitzero"`
 }
-
-func (KubePatchParams) val(KubePatchParams) {}
 
 // KubePatchParamsRef reads a KubePatchParams through its fields.
 type KubePatchParamsRef struct{ Ref[KubePatchParams] }
@@ -313,11 +298,10 @@ func (r KubePatchParamsRef) Patch() Ref[map[string]any] { return Child[map[strin
 
 // KubePatchReturns is what KubePatch returns.
 type KubePatchReturns struct {
+	ValOf[KubePatchReturns] `json:"-"`
 	// The resource after patched will be filled in this field after the action is executed
 	Result Val[map[string]any] `json:"result,omitzero"`
 }
-
-func (KubePatchReturns) val(KubePatchReturns) {}
 
 // KubePatchReturnsRef reads a KubePatchReturns through its fields.
 type KubePatchReturnsRef struct{ Ref[KubePatchReturns] }
@@ -330,17 +314,16 @@ func (r KubePatchReturnsRef) Result() Ref[map[string]any] {
 }
 
 // KubePatch is the action kube.#Patch of vela/kube.
-var KubePatch = Action[KubePatchParams, KubePatchReturns]{pkg: "vela/kube", action: "kube.#Patch"}
+var KubePatch = NewAction[KubePatchParams, KubePatchReturns]("vela/kube", "kube.#Patch")
 
 // KubeApplyInParallelParams is what KubeApplyInParallel takes.
 type KubeApplyInParallelParams struct {
+	ValOf[KubeApplyInParallelParams] `json:"-"`
 	// The cluster to use
 	Cluster Val[string] `json:"cluster,omitzero"`
 	// The resources to apply in parallel
 	Value Val[[]map[string]any] `json:"value,omitzero"`
 }
-
-func (KubeApplyInParallelParams) val(KubeApplyInParallelParams) {}
 
 // KubeApplyInParallelParamsRef reads a KubeApplyInParallelParams through its fields.
 type KubeApplyInParallelParamsRef struct{ Ref[KubeApplyInParallelParams] }
@@ -358,11 +341,10 @@ func (r KubeApplyInParallelParamsRef) Value() Ref[[]map[string]any] {
 
 // KubeApplyInParallelReturns is what KubeApplyInParallel returns.
 type KubeApplyInParallelReturns struct {
+	ValOf[KubeApplyInParallelReturns] `json:"-"`
 	// The resource after applied will be filled in this field after the action is executed
 	Value Val[[]map[string]any] `json:"value,omitzero"`
 }
-
-func (KubeApplyInParallelReturns) val(KubeApplyInParallelReturns) {}
 
 // KubeApplyInParallelReturnsRef reads a KubeApplyInParallelReturns through its fields.
 type KubeApplyInParallelReturnsRef struct {
@@ -379,17 +361,16 @@ func (r KubeApplyInParallelReturnsRef) Value() Ref[[]map[string]any] {
 }
 
 // KubeApplyInParallel is the action kube.#ApplyInParallel of vela/kube.
-var KubeApplyInParallel = Action[KubeApplyInParallelParams, KubeApplyInParallelReturns]{pkg: "vela/kube", action: "kube.#ApplyInParallel"}
+var KubeApplyInParallel = NewAction[KubeApplyInParallelParams, KubeApplyInParallelReturns]("vela/kube", "kube.#ApplyInParallel")
 
 // KubeReadParams is what KubeRead takes.
 type KubeReadParams struct {
+	ValOf[KubeReadParams] `json:"-"`
 	// The cluster to use
 	Cluster Val[string] `json:"cluster,omitzero"`
 	// The resource to read, this field will be filled with the resource read from the cluster after the action is executed
 	Value Val[map[string]any] `json:"value,omitzero"`
 }
-
-func (KubeReadParams) val(KubeReadParams) {}
 
 // KubeReadParamsRef reads a KubeReadParams through its fields.
 type KubeReadParamsRef struct{ Ref[KubeReadParams] }
@@ -403,13 +384,12 @@ func (r KubeReadParamsRef) Value() Ref[map[string]any] { return Child[map[string
 
 // KubeReadReturns is what KubeRead returns.
 type KubeReadReturns struct {
+	ValOf[KubeReadReturns] `json:"-"`
 	// The read resource will be filled in this field after the action is executed
 	Value Val[map[string]any] `json:"value,omitzero"`
 	// The error message if the action failed
 	Err Val[string] `json:"err,omitzero"`
 }
-
-func (KubeReadReturns) val(KubeReadReturns) {}
 
 // KubeReadReturnsRef reads a KubeReadReturns through its fields.
 type KubeReadReturnsRef struct{ Ref[KubeReadReturns] }
@@ -422,17 +402,16 @@ func (r KubeReadReturnsRef) Value() Ref[map[string]any] { return Child[map[strin
 func (r KubeReadReturnsRef) Err() Ref[string] { return Child[string](r.Ref, "err") }
 
 // KubeRead is the action kube.#Read of vela/kube.
-var KubeRead = Action[KubeReadParams, KubeReadReturns]{pkg: "vela/kube", action: "kube.#Read"}
+var KubeRead = NewAction[KubeReadParams, KubeReadReturns]("vela/kube", "kube.#Read")
 
 // KubeListParamsResource is generated.
 type KubeListParamsResource struct {
+	ValOf[KubeListParamsResource] `json:"-"`
 	// The api version of the resource
 	ApiVersion Val[string] `json:"apiVersion,omitzero"`
 	// The kind of the resource
 	Kind Val[string] `json:"kind,omitzero"`
 }
-
-func (KubeListParamsResource) val(KubeListParamsResource) {}
 
 // KubeListParamsResourceRef reads a KubeListParamsResource through its fields.
 type KubeListParamsResourceRef struct{ Ref[KubeListParamsResource] }
@@ -450,13 +429,12 @@ func (r KubeListParamsResourceRef) Kind() Ref[string] { return Child[string](r.R
 
 // KubeListParamsFilter is generated.
 type KubeListParamsFilter struct {
+	ValOf[KubeListParamsFilter] `json:"-"`
 	// The namespace to list the resources
 	Namespace Val[string] `json:"namespace,omitzero"`
 	// The label selector to filter the resources
 	MatchingLabels Val[map[string]any] `json:"matchingLabels,omitzero"`
 }
-
-func (KubeListParamsFilter) val(KubeListParamsFilter) {}
 
 // KubeListParamsFilterRef reads a KubeListParamsFilter through its fields.
 type KubeListParamsFilterRef struct{ Ref[KubeListParamsFilter] }
@@ -474,6 +452,7 @@ func (r KubeListParamsFilterRef) MatchingLabels() Ref[map[string]any] {
 
 // KubeListParams is what KubeList takes.
 type KubeListParams struct {
+	ValOf[KubeListParams] `json:"-"`
 	// The cluster to use
 	Cluster Val[string] `json:"cluster,omitzero"`
 	// The resource to list
@@ -481,8 +460,6 @@ type KubeListParams struct {
 	// The filter to list the resources
 	Filter Val[KubeListParamsFilter] `json:"filter,omitzero"`
 }
-
-func (KubeListParams) val(KubeListParams) {}
 
 // KubeListParamsRef reads a KubeListParams through its fields.
 type KubeListParamsRef struct{ Ref[KubeListParams] }
@@ -502,13 +479,12 @@ func (r KubeListParamsRef) Filter() KubeListParamsFilterRef {
 
 // KubeListReturns is what KubeList returns.
 type KubeListReturns struct {
+	ValOf[KubeListReturns] `json:"-"`
 	// The listed resources will be filled in this field after the action is executed
 	Values Val[map[string]any] `json:"values,omitzero"`
 	// The error message if the action failed
 	Err Val[string] `json:"err,omitzero"`
 }
-
-func (KubeListReturns) val(KubeListReturns) {}
 
 // KubeListReturnsRef reads a KubeListReturns through its fields.
 type KubeListReturnsRef struct{ Ref[KubeListReturns] }
@@ -523,17 +499,16 @@ func (r KubeListReturnsRef) Values() Ref[map[string]any] {
 func (r KubeListReturnsRef) Err() Ref[string] { return Child[string](r.Ref, "err") }
 
 // KubeList is the action kube.#List of vela/kube.
-var KubeList = Action[KubeListParams, KubeListReturns]{pkg: "vela/kube", action: "kube.#List"}
+var KubeList = NewAction[KubeListParams, KubeListReturns]("vela/kube", "kube.#List")
 
 // KubeDeleteParamsValueMetadata is generated.
 type KubeDeleteParamsValueMetadata struct {
+	ValOf[KubeDeleteParamsValueMetadata] `json:"-"`
 	// The name of the resource
 	Name Val[string] `json:"name,omitzero"`
 	// The namespace of the resource
 	Namespace Val[string] `json:"namespace,omitzero"`
 }
-
-func (KubeDeleteParamsValueMetadata) val(KubeDeleteParamsValueMetadata) {}
 
 // KubeDeleteParamsValueMetadataRef reads a KubeDeleteParamsValueMetadata through its fields.
 type KubeDeleteParamsValueMetadataRef struct {
@@ -553,6 +528,7 @@ func (r KubeDeleteParamsValueMetadataRef) Namespace() Ref[string] {
 
 // KubeDeleteParamsValue is generated.
 type KubeDeleteParamsValue struct {
+	ValOf[KubeDeleteParamsValue] `json:"-"`
 	// The api version of the resource
 	ApiVersion Val[string] `json:"apiVersion,omitzero"`
 	// The kind of the resource
@@ -560,8 +536,6 @@ type KubeDeleteParamsValue struct {
 	// The metadata of the resource
 	Metadata Val[KubeDeleteParamsValueMetadata] `json:"metadata,omitzero"`
 }
-
-func (KubeDeleteParamsValue) val(KubeDeleteParamsValue) {}
 
 // KubeDeleteParamsValueRef reads a KubeDeleteParamsValue through its fields.
 type KubeDeleteParamsValueRef struct{ Ref[KubeDeleteParamsValue] }
@@ -581,13 +555,12 @@ func (r KubeDeleteParamsValueRef) Metadata() KubeDeleteParamsValueMetadataRef {
 
 // KubeDeleteParamsFilter is generated.
 type KubeDeleteParamsFilter struct {
+	ValOf[KubeDeleteParamsFilter] `json:"-"`
 	// The namespace to list the resources
 	Namespace Val[string] `json:"namespace,omitzero"`
 	// The label selector to filter the resources
 	MatchingLabels Val[map[string]any] `json:"matchingLabels,omitzero"`
 }
-
-func (KubeDeleteParamsFilter) val(KubeDeleteParamsFilter) {}
 
 // KubeDeleteParamsFilterRef reads a KubeDeleteParamsFilter through its fields.
 type KubeDeleteParamsFilterRef struct{ Ref[KubeDeleteParamsFilter] }
@@ -605,6 +578,7 @@ func (r KubeDeleteParamsFilterRef) MatchingLabels() Ref[map[string]any] {
 
 // KubeDeleteParams is what KubeDelete takes.
 type KubeDeleteParams struct {
+	ValOf[KubeDeleteParams] `json:"-"`
 	// The cluster to use
 	Cluster Val[string] `json:"cluster,omitzero"`
 	// The resource to delete
@@ -612,8 +586,6 @@ type KubeDeleteParams struct {
 	// The filter to delete the resources
 	Filter Val[KubeDeleteParamsFilter] `json:"filter,omitzero"`
 }
-
-func (KubeDeleteParams) val(KubeDeleteParams) {}
 
 // KubeDeleteParamsRef reads a KubeDeleteParams through its fields.
 type KubeDeleteParamsRef struct{ Ref[KubeDeleteParams] }
@@ -633,13 +605,12 @@ func (r KubeDeleteParamsRef) Filter() KubeDeleteParamsFilterRef {
 
 // KubeDeleteReturns is what KubeDelete returns.
 type KubeDeleteReturns struct {
+	ValOf[KubeDeleteReturns] `json:"-"`
 	// The deleted resource will be filled in this field after the action is executed
 	Value Val[map[string]any] `json:"value,omitzero"`
 	// The error message if the action failed
 	Err Val[string] `json:"err,omitzero"`
 }
-
-func (KubeDeleteReturns) val(KubeDeleteReturns) {}
 
 // KubeDeleteReturnsRef reads a KubeDeleteReturns through its fields.
 type KubeDeleteReturnsRef struct{ Ref[KubeDeleteReturns] }
@@ -656,4 +627,4 @@ func (r KubeDeleteReturnsRef) Value() Ref[map[string]any] {
 func (r KubeDeleteReturnsRef) Err() Ref[string] { return Child[string](r.Ref, "err") }
 
 // KubeDelete is the action kube.#Delete of vela/kube.
-var KubeDelete = Action[KubeDeleteParams, KubeDeleteReturns]{pkg: "vela/kube", action: "kube.#Delete"}
+var KubeDelete = NewAction[KubeDeleteParams, KubeDeleteReturns]("vela/kube", "kube.#Delete")

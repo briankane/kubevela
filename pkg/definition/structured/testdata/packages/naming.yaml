@@ -1,0 +1,35 @@
+# A user's package, from outside the codebase: an HTTP server answering
+# naming.#Name with an approved name for a resource.
+apiVersion: cue.oam.dev/v1alpha1
+kind: Package
+metadata:
+  name: naming
+  namespace: vela-system
+spec:
+  path: acme.com/naming
+  provider:
+    protocol: http
+    endpoint: http://naming.acme.svc/api
+  templates:
+    naming.cue: |
+      package naming
+
+      // #Name is an approved name for a resource.
+      #Name: {
+      	#do:       "name"
+      	#provider: "naming"
+      	$params: {
+      		// +usage=The application the resource belongs to
+      		app: string
+      		// +usage=What kind of resource it is
+      		kind: "service" | "database" | "queue"
+      		// +usage=The environment it runs in
+      		env: *"dev" | "staging" | "prod"
+      	}
+      	$returns: {
+      		// +usage=The approved name
+      		name: string
+      		// +usage=Whether the name was already reserved
+      		reserved: bool
+      	}
+      }

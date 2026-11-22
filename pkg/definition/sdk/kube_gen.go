@@ -4,13 +4,12 @@ package sdk
 
 // AWSElasticBlockStoreVolumeSource is the Kubernetes API type, with every field taking a Val.
 type AWSElasticBlockStoreVolumeSource struct {
-	VolumeID  Val[string] `json:"volumeID,omitzero"`
-	FsType    Val[string] `json:"fsType,omitzero"`
-	Partition Val[int]    `json:"partition,omitzero"`
-	ReadOnly  Val[bool]   `json:"readOnly,omitzero"`
+	ValOf[AWSElasticBlockStoreVolumeSource] `json:"-"`
+	VolumeID                                Val[string] `json:"volumeID,omitzero"`
+	FsType                                  Val[string] `json:"fsType,omitzero"`
+	Partition                               Val[int]    `json:"partition,omitzero"`
+	ReadOnly                                Val[bool]   `json:"readOnly,omitzero"`
 }
-
-func (AWSElasticBlockStoreVolumeSource) val(AWSElasticBlockStoreVolumeSource) {}
 
 // AWSElasticBlockStoreVolumeSourceRef reads a AWSElasticBlockStoreVolumeSource through its fields.
 type AWSElasticBlockStoreVolumeSourceRef struct {
@@ -40,12 +39,11 @@ func (r AWSElasticBlockStoreVolumeSourceRef) ReadOnly() Ref[bool] {
 
 // Affinity is the Kubernetes API type, with every field taking a Val.
 type Affinity struct {
+	ValOf[Affinity] `json:"-"`
 	NodeAffinity    Val[NodeAffinity]    `json:"nodeAffinity,omitzero"`
 	PodAffinity     Val[PodAffinity]     `json:"podAffinity,omitzero"`
 	PodAntiAffinity Val[PodAntiAffinity] `json:"podAntiAffinity,omitzero"`
 }
-
-func (Affinity) val(Affinity) {}
 
 // AffinityRef reads a Affinity through its fields.
 type AffinityRef struct{ Ref[Affinity] }
@@ -67,11 +65,10 @@ func (r AffinityRef) PodAntiAffinity() PodAntiAffinityRef {
 
 // AppArmorProfile is the Kubernetes API type, with every field taking a Val.
 type AppArmorProfile struct {
-	Type             Val[string] `json:"type,omitzero"`
-	LocalhostProfile Val[string] `json:"localhostProfile,omitzero"`
+	ValOf[AppArmorProfile] `json:"-"`
+	Type                   Val[string] `json:"type,omitzero"`
+	LocalhostProfile       Val[string] `json:"localhostProfile,omitzero"`
 }
-
-func (AppArmorProfile) val(AppArmorProfile) {}
 
 // AppArmorProfileRef reads a AppArmorProfile through its fields.
 type AppArmorProfileRef struct{ Ref[AppArmorProfile] }
@@ -87,15 +84,14 @@ func (r AppArmorProfileRef) LocalhostProfile() Ref[string] {
 
 // AzureDiskVolumeSource is the Kubernetes API type, with every field taking a Val.
 type AzureDiskVolumeSource struct {
-	DiskName    Val[string] `json:"diskName,omitzero"`
-	DiskURI     Val[string] `json:"diskURI,omitzero"`
-	CachingMode Val[string] `json:"cachingMode,omitzero"`
-	FsType      Val[string] `json:"fsType,omitzero"`
-	ReadOnly    Val[bool]   `json:"readOnly,omitzero"`
-	Kind        Val[string] `json:"kind,omitzero"`
+	ValOf[AzureDiskVolumeSource] `json:"-"`
+	DiskName                     Val[string] `json:"diskName,omitzero"`
+	DiskURI                      Val[string] `json:"diskURI,omitzero"`
+	CachingMode                  Val[string] `json:"cachingMode,omitzero"`
+	FsType                       Val[string] `json:"fsType,omitzero"`
+	ReadOnly                     Val[bool]   `json:"readOnly,omitzero"`
+	Kind                         Val[string] `json:"kind,omitzero"`
 }
-
-func (AzureDiskVolumeSource) val(AzureDiskVolumeSource) {}
 
 // AzureDiskVolumeSourceRef reads a AzureDiskVolumeSource through its fields.
 type AzureDiskVolumeSourceRef struct{ Ref[AzureDiskVolumeSource] }
@@ -121,12 +117,11 @@ func (r AzureDiskVolumeSourceRef) Kind() Ref[string] { return Child[string](r.Re
 
 // AzureFileVolumeSource is the Kubernetes API type, with every field taking a Val.
 type AzureFileVolumeSource struct {
-	SecretName Val[string] `json:"secretName,omitzero"`
-	ShareName  Val[string] `json:"shareName,omitzero"`
-	ReadOnly   Val[bool]   `json:"readOnly,omitzero"`
+	ValOf[AzureFileVolumeSource] `json:"-"`
+	SecretName                   Val[string] `json:"secretName,omitzero"`
+	ShareName                    Val[string] `json:"shareName,omitzero"`
+	ReadOnly                     Val[bool]   `json:"readOnly,omitzero"`
 }
-
-func (AzureFileVolumeSource) val(AzureFileVolumeSource) {}
 
 // AzureFileVolumeSourceRef reads a AzureFileVolumeSource through its fields.
 type AzureFileVolumeSourceRef struct{ Ref[AzureFileVolumeSource] }
@@ -144,14 +139,13 @@ func (r AzureFileVolumeSourceRef) ReadOnly() Ref[bool] { return Child[bool](r.Re
 
 // CSIVolumeSource is the Kubernetes API type, with every field taking a Val.
 type CSIVolumeSource struct {
-	Driver               Val[string]               `json:"driver,omitzero"`
-	ReadOnly             Val[bool]                 `json:"readOnly,omitzero"`
-	FsType               Val[string]               `json:"fsType,omitzero"`
-	VolumeAttributes     Val[map[string]string]    `json:"volumeAttributes,omitzero"`
-	NodePublishSecretRef Val[LocalObjectReference] `json:"nodePublishSecretRef,omitzero"`
+	ValOf[CSIVolumeSource] `json:"-"`
+	Driver                 Val[string]               `json:"driver,omitzero"`
+	ReadOnly               Val[bool]                 `json:"readOnly,omitzero"`
+	FsType                 Val[string]               `json:"fsType,omitzero"`
+	VolumeAttributes       Val[map[string]string]    `json:"volumeAttributes,omitzero"`
+	NodePublishSecretRef   Val[LocalObjectReference] `json:"nodePublishSecretRef,omitzero"`
 }
-
-func (CSIVolumeSource) val(CSIVolumeSource) {}
 
 // CSIVolumeSourceRef reads a CSIVolumeSource through its fields.
 type CSIVolumeSourceRef struct{ Ref[CSIVolumeSource] }
@@ -175,11 +169,10 @@ func (r CSIVolumeSourceRef) NodePublishSecretRef() LocalObjectReferenceRef {
 
 // Capabilities is the Kubernetes API type, with every field taking a Val.
 type Capabilities struct {
-	Add  Val[[]string] `json:"add,omitzero"`
-	Drop Val[[]string] `json:"drop,omitzero"`
+	ValOf[Capabilities] `json:"-"`
+	Add                 Val[[]string] `json:"add,omitzero"`
+	Drop                Val[[]string] `json:"drop,omitzero"`
 }
-
-func (Capabilities) val(Capabilities) {}
 
 // CapabilitiesRef reads a Capabilities through its fields.
 type CapabilitiesRef struct{ Ref[Capabilities] }
@@ -193,15 +186,14 @@ func (r CapabilitiesRef) Drop() Ref[[]string] { return Child[[]string](r.Ref, "d
 
 // CephFSVolumeSource is the Kubernetes API type, with every field taking a Val.
 type CephFSVolumeSource struct {
-	Monitors   Val[[]string]             `json:"monitors,omitzero"`
-	Path       Val[string]               `json:"path,omitzero"`
-	User       Val[string]               `json:"user,omitzero"`
-	SecretFile Val[string]               `json:"secretFile,omitzero"`
-	SecretRef  Val[LocalObjectReference] `json:"secretRef,omitzero"`
-	ReadOnly   Val[bool]                 `json:"readOnly,omitzero"`
+	ValOf[CephFSVolumeSource] `json:"-"`
+	Monitors                  Val[[]string]             `json:"monitors,omitzero"`
+	Path                      Val[string]               `json:"path,omitzero"`
+	User                      Val[string]               `json:"user,omitzero"`
+	SecretFile                Val[string]               `json:"secretFile,omitzero"`
+	SecretRef                 Val[LocalObjectReference] `json:"secretRef,omitzero"`
+	ReadOnly                  Val[bool]                 `json:"readOnly,omitzero"`
 }
-
-func (CephFSVolumeSource) val(CephFSVolumeSource) {}
 
 // CephFSVolumeSourceRef reads a CephFSVolumeSource through its fields.
 type CephFSVolumeSourceRef struct{ Ref[CephFSVolumeSource] }
@@ -227,13 +219,12 @@ func (r CephFSVolumeSourceRef) ReadOnly() Ref[bool] { return Child[bool](r.Ref, 
 
 // CinderVolumeSource is the Kubernetes API type, with every field taking a Val.
 type CinderVolumeSource struct {
-	VolumeID  Val[string]               `json:"volumeID,omitzero"`
-	FsType    Val[string]               `json:"fsType,omitzero"`
-	ReadOnly  Val[bool]                 `json:"readOnly,omitzero"`
-	SecretRef Val[LocalObjectReference] `json:"secretRef,omitzero"`
+	ValOf[CinderVolumeSource] `json:"-"`
+	VolumeID                  Val[string]               `json:"volumeID,omitzero"`
+	FsType                    Val[string]               `json:"fsType,omitzero"`
+	ReadOnly                  Val[bool]                 `json:"readOnly,omitzero"`
+	SecretRef                 Val[LocalObjectReference] `json:"secretRef,omitzero"`
 }
-
-func (CinderVolumeSource) val(CinderVolumeSource) {}
 
 // CinderVolumeSourceRef reads a CinderVolumeSource through its fields.
 type CinderVolumeSourceRef struct{ Ref[CinderVolumeSource] }
@@ -255,10 +246,9 @@ func (r CinderVolumeSourceRef) SecretRef() LocalObjectReferenceRef {
 
 // ClientIPConfig is the Kubernetes API type, with every field taking a Val.
 type ClientIPConfig struct {
-	TimeoutSeconds Val[int] `json:"timeoutSeconds,omitzero"`
+	ValOf[ClientIPConfig] `json:"-"`
+	TimeoutSeconds        Val[int] `json:"timeoutSeconds,omitzero"`
 }
-
-func (ClientIPConfig) val(ClientIPConfig) {}
 
 // ClientIPConfigRef reads a ClientIPConfig through its fields.
 type ClientIPConfigRef struct{ Ref[ClientIPConfig] }
@@ -270,15 +260,14 @@ func (r ClientIPConfigRef) TimeoutSeconds() Ref[int] { return Child[int](r.Ref, 
 
 // ClusterTrustBundleProjection is the Kubernetes API type, with every field taking a Val.
 type ClusterTrustBundleProjection struct {
-	Name          Val[string]        `json:"name,omitzero"`
-	SignerName    Val[string]        `json:"signerName,omitzero"`
-	LabelSelector Val[LabelSelector] `json:"labelSelector,omitzero"`
-	Optional      Val[bool]          `json:"optional,omitzero"`
-	Path          Val[string]        `json:"path,omitzero"`
-	User          Val[int]           `json:"user,omitzero"`
+	ValOf[ClusterTrustBundleProjection] `json:"-"`
+	Name                                Val[string]        `json:"name,omitzero"`
+	SignerName                          Val[string]        `json:"signerName,omitzero"`
+	LabelSelector                       Val[LabelSelector] `json:"labelSelector,omitzero"`
+	Optional                            Val[bool]          `json:"optional,omitzero"`
+	Path                                Val[string]        `json:"path,omitzero"`
+	User                                Val[int]           `json:"user,omitzero"`
 }
-
-func (ClusterTrustBundleProjection) val(ClusterTrustBundleProjection) {}
 
 // ClusterTrustBundleProjectionRef reads a ClusterTrustBundleProjection through its fields.
 type ClusterTrustBundleProjectionRef struct {
@@ -308,6 +297,7 @@ func (r ClusterTrustBundleProjectionRef) User() Ref[int] { return Child[int](r.R
 
 // Condition is the Kubernetes API type, with every field taking a Val.
 type Condition struct {
+	ValOf[Condition]   `json:"-"`
 	Type               Val[string] `json:"type,omitzero"`
 	Status             Val[string] `json:"status,omitzero"`
 	ObservedGeneration Val[int]    `json:"observedGeneration,omitzero"`
@@ -315,8 +305,6 @@ type Condition struct {
 	Reason             Val[string] `json:"reason,omitzero"`
 	Message            Val[string] `json:"message,omitzero"`
 }
-
-func (Condition) val(Condition) {}
 
 // ConditionRef reads a Condition through its fields.
 type ConditionRef struct{ Ref[Condition] }
@@ -340,11 +328,10 @@ func (r ConditionRef) Message() Ref[string] { return Child[string](r.Ref, "messa
 
 // ConfigMapEnvSource is the Kubernetes API type, with every field taking a Val.
 type ConfigMapEnvSource struct {
-	Name     Val[string] `json:"name,omitzero"`
-	Optional Val[bool]   `json:"optional,omitzero"`
+	ValOf[ConfigMapEnvSource] `json:"-"`
+	Name                      Val[string] `json:"name,omitzero"`
+	Optional                  Val[bool]   `json:"optional,omitzero"`
 }
-
-func (ConfigMapEnvSource) val(ConfigMapEnvSource) {}
 
 // ConfigMapEnvSourceRef reads a ConfigMapEnvSource through its fields.
 type ConfigMapEnvSourceRef struct{ Ref[ConfigMapEnvSource] }
@@ -360,12 +347,11 @@ func (r ConfigMapEnvSourceRef) Optional() Ref[bool] { return Child[bool](r.Ref, 
 
 // ConfigMapKeySelector is the Kubernetes API type, with every field taking a Val.
 type ConfigMapKeySelector struct {
-	Name     Val[string] `json:"name,omitzero"`
-	Key      Val[string] `json:"key,omitzero"`
-	Optional Val[bool]   `json:"optional,omitzero"`
+	ValOf[ConfigMapKeySelector] `json:"-"`
+	Name                        Val[string] `json:"name,omitzero"`
+	Key                         Val[string] `json:"key,omitzero"`
+	Optional                    Val[bool]   `json:"optional,omitzero"`
 }
-
-func (ConfigMapKeySelector) val(ConfigMapKeySelector) {}
 
 // ConfigMapKeySelectorRef reads a ConfigMapKeySelector through its fields.
 type ConfigMapKeySelectorRef struct{ Ref[ConfigMapKeySelector] }
@@ -383,12 +369,11 @@ func (r ConfigMapKeySelectorRef) Optional() Ref[bool] { return Child[bool](r.Ref
 
 // ConfigMapProjection is the Kubernetes API type, with every field taking a Val.
 type ConfigMapProjection struct {
-	Name     Val[string]      `json:"name,omitzero"`
-	Items    Val[[]KeyToPath] `json:"items,omitzero"`
-	Optional Val[bool]        `json:"optional,omitzero"`
+	ValOf[ConfigMapProjection] `json:"-"`
+	Name                       Val[string]      `json:"name,omitzero"`
+	Items                      Val[[]KeyToPath] `json:"items,omitzero"`
+	Optional                   Val[bool]        `json:"optional,omitzero"`
 }
-
-func (ConfigMapProjection) val(ConfigMapProjection) {}
 
 // ConfigMapProjectionRef reads a ConfigMapProjection through its fields.
 type ConfigMapProjectionRef struct{ Ref[ConfigMapProjection] }
@@ -406,14 +391,13 @@ func (r ConfigMapProjectionRef) Optional() Ref[bool] { return Child[bool](r.Ref,
 
 // ConfigMapVolumeSource is the Kubernetes API type, with every field taking a Val.
 type ConfigMapVolumeSource struct {
-	Name        Val[string]      `json:"name,omitzero"`
-	Items       Val[[]KeyToPath] `json:"items,omitzero"`
-	DefaultMode Val[int]         `json:"defaultMode,omitzero"`
-	Optional    Val[bool]        `json:"optional,omitzero"`
-	DefaultUser Val[int]         `json:"defaultUser,omitzero"`
+	ValOf[ConfigMapVolumeSource] `json:"-"`
+	Name                         Val[string]      `json:"name,omitzero"`
+	Items                        Val[[]KeyToPath] `json:"items,omitzero"`
+	DefaultMode                  Val[int]         `json:"defaultMode,omitzero"`
+	Optional                     Val[bool]        `json:"optional,omitzero"`
+	DefaultUser                  Val[int]         `json:"defaultUser,omitzero"`
 }
-
-func (ConfigMapVolumeSource) val(ConfigMapVolumeSource) {}
 
 // ConfigMapVolumeSourceRef reads a ConfigMapVolumeSource through its fields.
 type ConfigMapVolumeSourceRef struct{ Ref[ConfigMapVolumeSource] }
@@ -435,6 +419,7 @@ func (r ConfigMapVolumeSourceRef) DefaultUser() Ref[int] { return Child[int](r.R
 
 // Container is the Kubernetes API type, with every field taking a Val.
 type Container struct {
+	ValOf[Container]         `json:"-"`
 	Name                     Val[string]                  `json:"name,omitzero"`
 	Image                    Val[string]                  `json:"image,omitzero"`
 	Command                  Val[[]string]                `json:"command,omitzero"`
@@ -461,8 +446,6 @@ type Container struct {
 	StdinOnce                Val[bool]                    `json:"stdinOnce,omitzero"`
 	Tty                      Val[bool]                    `json:"tty,omitzero"`
 }
-
-func (Container) val(Container) {}
 
 // ContainerRef reads a Container through its fields.
 type ContainerRef struct{ Ref[Container] }
@@ -542,14 +525,13 @@ func (r ContainerRef) Tty() Ref[bool] { return Child[bool](r.Ref, "tty") }
 
 // ContainerPort is the Kubernetes API type, with every field taking a Val.
 type ContainerPort struct {
-	Name          Val[string] `json:"name,omitzero"`
-	HostPort      Val[int]    `json:"hostPort,omitzero"`
-	ContainerPort Val[int]    `json:"containerPort,omitzero"`
-	Protocol      Val[string] `json:"protocol,omitzero"`
-	HostIP        Val[string] `json:"hostIP,omitzero"`
+	ValOf[ContainerPort] `json:"-"`
+	Name                 Val[string] `json:"name,omitzero"`
+	HostPort             Val[int]    `json:"hostPort,omitzero"`
+	ContainerPort        Val[int]    `json:"containerPort,omitzero"`
+	Protocol             Val[string] `json:"protocol,omitzero"`
+	HostIP               Val[string] `json:"hostIP,omitzero"`
 }
-
-func (ContainerPort) val(ContainerPort) {}
 
 // ContainerPortRef reads a ContainerPort through its fields.
 type ContainerPortRef struct{ Ref[ContainerPort] }
@@ -569,11 +551,10 @@ func (r ContainerPortRef) HostIP() Ref[string] { return Child[string](r.Ref, "ho
 
 // ContainerResizePolicy is the Kubernetes API type, with every field taking a Val.
 type ContainerResizePolicy struct {
-	ResourceName  Val[string] `json:"resourceName,omitzero"`
-	RestartPolicy Val[string] `json:"restartPolicy,omitzero"`
+	ValOf[ContainerResizePolicy] `json:"-"`
+	ResourceName                 Val[string] `json:"resourceName,omitzero"`
+	RestartPolicy                Val[string] `json:"restartPolicy,omitzero"`
 }
-
-func (ContainerResizePolicy) val(ContainerResizePolicy) {}
 
 // ContainerResizePolicyRef reads a ContainerResizePolicy through its fields.
 type ContainerResizePolicyRef struct{ Ref[ContainerResizePolicy] }
@@ -593,11 +574,10 @@ func (r ContainerResizePolicyRef) RestartPolicy() Ref[string] {
 
 // ContainerRestartRule is the Kubernetes API type, with every field taking a Val.
 type ContainerRestartRule struct {
-	Action    Val[string]                          `json:"action,omitzero"`
-	ExitCodes Val[ContainerRestartRuleOnExitCodes] `json:"exitCodes,omitzero"`
+	ValOf[ContainerRestartRule] `json:"-"`
+	Action                      Val[string]                          `json:"action,omitzero"`
+	ExitCodes                   Val[ContainerRestartRuleOnExitCodes] `json:"exitCodes,omitzero"`
 }
-
-func (ContainerRestartRule) val(ContainerRestartRule) {}
 
 // ContainerRestartRuleRef reads a ContainerRestartRule through its fields.
 type ContainerRestartRuleRef struct{ Ref[ContainerRestartRule] }
@@ -615,11 +595,10 @@ func (r ContainerRestartRuleRef) ExitCodes() ContainerRestartRuleOnExitCodesRef 
 
 // ContainerRestartRuleOnExitCodes is the Kubernetes API type, with every field taking a Val.
 type ContainerRestartRuleOnExitCodes struct {
-	Operator Val[string] `json:"operator,omitzero"`
-	Values   Val[[]int]  `json:"values,omitzero"`
+	ValOf[ContainerRestartRuleOnExitCodes] `json:"-"`
+	Operator                               Val[string] `json:"operator,omitzero"`
+	Values                                 Val[[]int]  `json:"values,omitzero"`
 }
-
-func (ContainerRestartRuleOnExitCodes) val(ContainerRestartRuleOnExitCodes) {}
 
 // ContainerRestartRuleOnExitCodesRef reads a ContainerRestartRuleOnExitCodes through its fields.
 type ContainerRestartRuleOnExitCodesRef struct {
@@ -639,14 +618,13 @@ func (r ContainerRestartRuleOnExitCodesRef) Values() Ref[[]int] { return Child[[
 
 // Deployment is the Kubernetes API type, with every field taking a Val.
 type Deployment struct {
-	ApiVersion Val[string]           `json:"apiVersion,omitzero"`
-	Kind       Val[string]           `json:"kind,omitzero"`
-	Metadata   Val[ObjectMeta]       `json:"metadata,omitzero"`
-	Spec       Val[DeploymentSpec]   `json:"spec,omitzero"`
-	Status     Val[DeploymentStatus] `json:"status,omitzero"`
+	ValOf[Deployment] `json:"-"`
+	ApiVersion        Val[string]           `json:"apiVersion,omitzero"`
+	Kind              Val[string]           `json:"kind,omitzero"`
+	Metadata          Val[ObjectMeta]       `json:"metadata,omitzero"`
+	Spec              Val[DeploymentSpec]   `json:"spec,omitzero"`
+	Status            Val[DeploymentStatus] `json:"status,omitzero"`
 }
-
-func (Deployment) val(Deployment) {}
 
 // DeploymentRef reads a Deployment through its fields.
 type DeploymentRef struct{ Ref[Deployment] }
@@ -672,15 +650,14 @@ func (r DeploymentRef) Status() DeploymentStatusRef {
 
 // DeploymentCondition is the Kubernetes API type, with every field taking a Val.
 type DeploymentCondition struct {
-	Type               Val[string] `json:"type,omitzero"`
-	Status             Val[string] `json:"status,omitzero"`
-	LastUpdateTime     Val[string] `json:"lastUpdateTime,omitzero"`
-	LastTransitionTime Val[string] `json:"lastTransitionTime,omitzero"`
-	Reason             Val[string] `json:"reason,omitzero"`
-	Message            Val[string] `json:"message,omitzero"`
+	ValOf[DeploymentCondition] `json:"-"`
+	Type                       Val[string] `json:"type,omitzero"`
+	Status                     Val[string] `json:"status,omitzero"`
+	LastUpdateTime             Val[string] `json:"lastUpdateTime,omitzero"`
+	LastTransitionTime         Val[string] `json:"lastTransitionTime,omitzero"`
+	Reason                     Val[string] `json:"reason,omitzero"`
+	Message                    Val[string] `json:"message,omitzero"`
 }
-
-func (DeploymentCondition) val(DeploymentCondition) {}
 
 // DeploymentConditionRef reads a DeploymentCondition through its fields.
 type DeploymentConditionRef struct{ Ref[DeploymentCondition] }
@@ -708,6 +685,7 @@ func (r DeploymentConditionRef) Message() Ref[string] { return Child[string](r.R
 
 // DeploymentSpec is the Kubernetes API type, with every field taking a Val.
 type DeploymentSpec struct {
+	ValOf[DeploymentSpec]   `json:"-"`
 	Replicas                Val[int]                `json:"replicas,omitzero"`
 	Selector                Val[LabelSelector]      `json:"selector,omitzero"`
 	Template                Val[PodTemplateSpec]    `json:"template,omitzero"`
@@ -717,8 +695,6 @@ type DeploymentSpec struct {
 	Paused                  Val[bool]               `json:"paused,omitzero"`
 	ProgressDeadlineSeconds Val[int]                `json:"progressDeadlineSeconds,omitzero"`
 }
-
-func (DeploymentSpec) val(DeploymentSpec) {}
 
 // DeploymentSpecRef reads a DeploymentSpec through its fields.
 type DeploymentSpecRef struct{ Ref[DeploymentSpec] }
@@ -754,18 +730,17 @@ func (r DeploymentSpecRef) ProgressDeadlineSeconds() Ref[int] {
 
 // DeploymentStatus is the Kubernetes API type, with every field taking a Val.
 type DeploymentStatus struct {
-	ObservedGeneration  Val[int]                   `json:"observedGeneration,omitzero"`
-	Replicas            Val[int]                   `json:"replicas,omitzero"`
-	UpdatedReplicas     Val[int]                   `json:"updatedReplicas,omitzero"`
-	ReadyReplicas       Val[int]                   `json:"readyReplicas,omitzero"`
-	AvailableReplicas   Val[int]                   `json:"availableReplicas,omitzero"`
-	UnavailableReplicas Val[int]                   `json:"unavailableReplicas,omitzero"`
-	TerminatingReplicas Val[int]                   `json:"terminatingReplicas,omitzero"`
-	Conditions          Val[[]DeploymentCondition] `json:"conditions,omitzero"`
-	CollisionCount      Val[int]                   `json:"collisionCount,omitzero"`
+	ValOf[DeploymentStatus] `json:"-"`
+	ObservedGeneration      Val[int]                   `json:"observedGeneration,omitzero"`
+	Replicas                Val[int]                   `json:"replicas,omitzero"`
+	UpdatedReplicas         Val[int]                   `json:"updatedReplicas,omitzero"`
+	ReadyReplicas           Val[int]                   `json:"readyReplicas,omitzero"`
+	AvailableReplicas       Val[int]                   `json:"availableReplicas,omitzero"`
+	UnavailableReplicas     Val[int]                   `json:"unavailableReplicas,omitzero"`
+	TerminatingReplicas     Val[int]                   `json:"terminatingReplicas,omitzero"`
+	Conditions              Val[[]DeploymentCondition] `json:"conditions,omitzero"`
+	CollisionCount          Val[int]                   `json:"collisionCount,omitzero"`
 }
-
-func (DeploymentStatus) val(DeploymentStatus) {}
 
 // DeploymentStatusRef reads a DeploymentStatus through its fields.
 type DeploymentStatusRef struct{ Ref[DeploymentStatus] }
@@ -803,11 +778,10 @@ func (r DeploymentStatusRef) CollisionCount() Ref[int] { return Child[int](r.Ref
 
 // DeploymentStrategy is the Kubernetes API type, with every field taking a Val.
 type DeploymentStrategy struct {
-	Type          Val[string]                  `json:"type,omitzero"`
-	RollingUpdate Val[RollingUpdateDeployment] `json:"rollingUpdate,omitzero"`
+	ValOf[DeploymentStrategy] `json:"-"`
+	Type                      Val[string]                  `json:"type,omitzero"`
+	RollingUpdate             Val[RollingUpdateDeployment] `json:"rollingUpdate,omitzero"`
 }
-
-func (DeploymentStrategy) val(DeploymentStrategy) {}
 
 // DeploymentStrategyRef reads a DeploymentStrategy through its fields.
 type DeploymentStrategyRef struct{ Ref[DeploymentStrategy] }
@@ -825,10 +799,9 @@ func (r DeploymentStrategyRef) RollingUpdate() RollingUpdateDeploymentRef {
 
 // DownwardAPIProjection is the Kubernetes API type, with every field taking a Val.
 type DownwardAPIProjection struct {
-	Items Val[[]DownwardAPIVolumeFile] `json:"items,omitzero"`
+	ValOf[DownwardAPIProjection] `json:"-"`
+	Items                        Val[[]DownwardAPIVolumeFile] `json:"items,omitzero"`
 }
-
-func (DownwardAPIProjection) val(DownwardAPIProjection) {}
 
 // DownwardAPIProjectionRef reads a DownwardAPIProjection through its fields.
 type DownwardAPIProjectionRef struct{ Ref[DownwardAPIProjection] }
@@ -844,14 +817,13 @@ func (r DownwardAPIProjectionRef) Items() Ref[[]DownwardAPIVolumeFile] {
 
 // DownwardAPIVolumeFile is the Kubernetes API type, with every field taking a Val.
 type DownwardAPIVolumeFile struct {
-	Path             Val[string]                `json:"path,omitzero"`
-	FieldRef         Val[ObjectFieldSelector]   `json:"fieldRef,omitzero"`
-	ResourceFieldRef Val[ResourceFieldSelector] `json:"resourceFieldRef,omitzero"`
-	Mode             Val[int]                   `json:"mode,omitzero"`
-	User             Val[int]                   `json:"user,omitzero"`
+	ValOf[DownwardAPIVolumeFile] `json:"-"`
+	Path                         Val[string]                `json:"path,omitzero"`
+	FieldRef                     Val[ObjectFieldSelector]   `json:"fieldRef,omitzero"`
+	ResourceFieldRef             Val[ResourceFieldSelector] `json:"resourceFieldRef,omitzero"`
+	Mode                         Val[int]                   `json:"mode,omitzero"`
+	User                         Val[int]                   `json:"user,omitzero"`
 }
-
-func (DownwardAPIVolumeFile) val(DownwardAPIVolumeFile) {}
 
 // DownwardAPIVolumeFileRef reads a DownwardAPIVolumeFile through its fields.
 type DownwardAPIVolumeFileRef struct{ Ref[DownwardAPIVolumeFile] }
@@ -877,12 +849,11 @@ func (r DownwardAPIVolumeFileRef) User() Ref[int] { return Child[int](r.Ref, "us
 
 // DownwardAPIVolumeSource is the Kubernetes API type, with every field taking a Val.
 type DownwardAPIVolumeSource struct {
-	Items       Val[[]DownwardAPIVolumeFile] `json:"items,omitzero"`
-	DefaultMode Val[int]                     `json:"defaultMode,omitzero"`
-	DefaultUser Val[int]                     `json:"defaultUser,omitzero"`
+	ValOf[DownwardAPIVolumeSource] `json:"-"`
+	Items                          Val[[]DownwardAPIVolumeFile] `json:"items,omitzero"`
+	DefaultMode                    Val[int]                     `json:"defaultMode,omitzero"`
+	DefaultUser                    Val[int]                     `json:"defaultUser,omitzero"`
 }
-
-func (DownwardAPIVolumeSource) val(DownwardAPIVolumeSource) {}
 
 // DownwardAPIVolumeSourceRef reads a DownwardAPIVolumeSource through its fields.
 type DownwardAPIVolumeSourceRef struct{ Ref[DownwardAPIVolumeSource] }
@@ -902,12 +873,11 @@ func (r DownwardAPIVolumeSourceRef) DefaultUser() Ref[int] { return Child[int](r
 
 // EmptyDirVolumeSource is the Kubernetes API type, with every field taking a Val.
 type EmptyDirVolumeSource struct {
-	Medium    Val[string] `json:"medium,omitzero"`
-	SizeLimit Val[string] `json:"sizeLimit,omitzero"`
-	Mode      Val[int]    `json:"mode,omitzero"`
+	ValOf[EmptyDirVolumeSource] `json:"-"`
+	Medium                      Val[string] `json:"medium,omitzero"`
+	SizeLimit                   Val[string] `json:"sizeLimit,omitzero"`
+	Mode                        Val[int]    `json:"mode,omitzero"`
 }
-
-func (EmptyDirVolumeSource) val(EmptyDirVolumeSource) {}
 
 // EmptyDirVolumeSourceRef reads a EmptyDirVolumeSource through its fields.
 type EmptyDirVolumeSourceRef struct{ Ref[EmptyDirVolumeSource] }
@@ -925,12 +895,11 @@ func (r EmptyDirVolumeSourceRef) Mode() Ref[int] { return Child[int](r.Ref, "mod
 
 // EnvFromSource is the Kubernetes API type, with every field taking a Val.
 type EnvFromSource struct {
-	Prefix       Val[string]             `json:"prefix,omitzero"`
-	ConfigMapRef Val[ConfigMapEnvSource] `json:"configMapRef,omitzero"`
-	SecretRef    Val[SecretEnvSource]    `json:"secretRef,omitzero"`
+	ValOf[EnvFromSource] `json:"-"`
+	Prefix               Val[string]             `json:"prefix,omitzero"`
+	ConfigMapRef         Val[ConfigMapEnvSource] `json:"configMapRef,omitzero"`
+	SecretRef            Val[SecretEnvSource]    `json:"secretRef,omitzero"`
 }
-
-func (EnvFromSource) val(EnvFromSource) {}
 
 // EnvFromSourceRef reads a EnvFromSource through its fields.
 type EnvFromSourceRef struct{ Ref[EnvFromSource] }
@@ -950,12 +919,11 @@ func (r EnvFromSourceRef) SecretRef() SecretEnvSourceRef {
 
 // EnvVar is the Kubernetes API type, with every field taking a Val.
 type EnvVar struct {
-	Name      Val[string]       `json:"name,omitzero"`
-	Value     Val[string]       `json:"value,omitzero"`
-	ValueFrom Val[EnvVarSource] `json:"valueFrom,omitzero"`
+	ValOf[EnvVar] `json:"-"`
+	Name          Val[string]       `json:"name,omitzero"`
+	Value         Val[string]       `json:"value,omitzero"`
+	ValueFrom     Val[EnvVarSource] `json:"valueFrom,omitzero"`
 }
-
-func (EnvVar) val(EnvVar) {}
 
 // EnvVarRef reads a EnvVar through its fields.
 type EnvVarRef struct{ Ref[EnvVar] }
@@ -973,14 +941,13 @@ func (r EnvVarRef) ValueFrom() EnvVarSourceRef {
 
 // EnvVarSource is the Kubernetes API type, with every field taking a Val.
 type EnvVarSource struct {
-	FieldRef         Val[ObjectFieldSelector]   `json:"fieldRef,omitzero"`
-	ResourceFieldRef Val[ResourceFieldSelector] `json:"resourceFieldRef,omitzero"`
-	ConfigMapKeyRef  Val[ConfigMapKeySelector]  `json:"configMapKeyRef,omitzero"`
-	SecretKeyRef     Val[SecretKeySelector]     `json:"secretKeyRef,omitzero"`
-	FileKeyRef       Val[FileKeySelector]       `json:"fileKeyRef,omitzero"`
+	ValOf[EnvVarSource] `json:"-"`
+	FieldRef            Val[ObjectFieldSelector]   `json:"fieldRef,omitzero"`
+	ResourceFieldRef    Val[ResourceFieldSelector] `json:"resourceFieldRef,omitzero"`
+	ConfigMapKeyRef     Val[ConfigMapKeySelector]  `json:"configMapKeyRef,omitzero"`
+	SecretKeyRef        Val[SecretKeySelector]     `json:"secretKeyRef,omitzero"`
+	FileKeyRef          Val[FileKeySelector]       `json:"fileKeyRef,omitzero"`
 }
-
-func (EnvVarSource) val(EnvVarSource) {}
 
 // EnvVarSourceRef reads a EnvVarSource through its fields.
 type EnvVarSourceRef struct{ Ref[EnvVarSource] }
@@ -1010,35 +977,34 @@ func (r EnvVarSourceRef) FileKeyRef() FileKeySelectorRef {
 
 // EphemeralContainer is the Kubernetes API type, with every field taking a Val.
 type EphemeralContainer struct {
-	Name                     Val[string]                  `json:"name,omitzero"`
-	Image                    Val[string]                  `json:"image,omitzero"`
-	Command                  Val[[]string]                `json:"command,omitzero"`
-	Args                     Val[[]string]                `json:"args,omitzero"`
-	WorkingDir               Val[string]                  `json:"workingDir,omitzero"`
-	Ports                    Val[[]ContainerPort]         `json:"ports,omitzero"`
-	EnvFrom                  Val[[]EnvFromSource]         `json:"envFrom,omitzero"`
-	Env                      Val[[]EnvVar]                `json:"env,omitzero"`
-	Resources                Val[ResourceRequirements]    `json:"resources,omitzero"`
-	ResizePolicy             Val[[]ContainerResizePolicy] `json:"resizePolicy,omitzero"`
-	RestartPolicy            Val[string]                  `json:"restartPolicy,omitzero"`
-	RestartPolicyRules       Val[[]ContainerRestartRule]  `json:"restartPolicyRules,omitzero"`
-	VolumeMounts             Val[[]VolumeMount]           `json:"volumeMounts,omitzero"`
-	VolumeDevices            Val[[]VolumeDevice]          `json:"volumeDevices,omitzero"`
-	LivenessProbe            Val[Probe]                   `json:"livenessProbe,omitzero"`
-	ReadinessProbe           Val[Probe]                   `json:"readinessProbe,omitzero"`
-	StartupProbe             Val[Probe]                   `json:"startupProbe,omitzero"`
-	Lifecycle                Val[Lifecycle]               `json:"lifecycle,omitzero"`
-	TerminationMessagePath   Val[string]                  `json:"terminationMessagePath,omitzero"`
-	TerminationMessagePolicy Val[string]                  `json:"terminationMessagePolicy,omitzero"`
-	ImagePullPolicy          Val[string]                  `json:"imagePullPolicy,omitzero"`
-	SecurityContext          Val[SecurityContext]         `json:"securityContext,omitzero"`
-	Stdin                    Val[bool]                    `json:"stdin,omitzero"`
-	StdinOnce                Val[bool]                    `json:"stdinOnce,omitzero"`
-	Tty                      Val[bool]                    `json:"tty,omitzero"`
-	TargetContainerName      Val[string]                  `json:"targetContainerName,omitzero"`
+	ValOf[EphemeralContainer] `json:"-"`
+	Name                      Val[string]                  `json:"name,omitzero"`
+	Image                     Val[string]                  `json:"image,omitzero"`
+	Command                   Val[[]string]                `json:"command,omitzero"`
+	Args                      Val[[]string]                `json:"args,omitzero"`
+	WorkingDir                Val[string]                  `json:"workingDir,omitzero"`
+	Ports                     Val[[]ContainerPort]         `json:"ports,omitzero"`
+	EnvFrom                   Val[[]EnvFromSource]         `json:"envFrom,omitzero"`
+	Env                       Val[[]EnvVar]                `json:"env,omitzero"`
+	Resources                 Val[ResourceRequirements]    `json:"resources,omitzero"`
+	ResizePolicy              Val[[]ContainerResizePolicy] `json:"resizePolicy,omitzero"`
+	RestartPolicy             Val[string]                  `json:"restartPolicy,omitzero"`
+	RestartPolicyRules        Val[[]ContainerRestartRule]  `json:"restartPolicyRules,omitzero"`
+	VolumeMounts              Val[[]VolumeMount]           `json:"volumeMounts,omitzero"`
+	VolumeDevices             Val[[]VolumeDevice]          `json:"volumeDevices,omitzero"`
+	LivenessProbe             Val[Probe]                   `json:"livenessProbe,omitzero"`
+	ReadinessProbe            Val[Probe]                   `json:"readinessProbe,omitzero"`
+	StartupProbe              Val[Probe]                   `json:"startupProbe,omitzero"`
+	Lifecycle                 Val[Lifecycle]               `json:"lifecycle,omitzero"`
+	TerminationMessagePath    Val[string]                  `json:"terminationMessagePath,omitzero"`
+	TerminationMessagePolicy  Val[string]                  `json:"terminationMessagePolicy,omitzero"`
+	ImagePullPolicy           Val[string]                  `json:"imagePullPolicy,omitzero"`
+	SecurityContext           Val[SecurityContext]         `json:"securityContext,omitzero"`
+	Stdin                     Val[bool]                    `json:"stdin,omitzero"`
+	StdinOnce                 Val[bool]                    `json:"stdinOnce,omitzero"`
+	Tty                       Val[bool]                    `json:"tty,omitzero"`
+	TargetContainerName       Val[string]                  `json:"targetContainerName,omitzero"`
 }
-
-func (EphemeralContainer) val(EphemeralContainer) {}
 
 // EphemeralContainerRef reads a EphemeralContainer through its fields.
 type EphemeralContainerRef struct{ Ref[EphemeralContainer] }
@@ -1136,34 +1102,33 @@ func (r EphemeralContainerRef) TargetContainerName() Ref[string] {
 
 // EphemeralContainerCommon is the Kubernetes API type, with every field taking a Val.
 type EphemeralContainerCommon struct {
-	Name                     Val[string]                  `json:"name,omitzero"`
-	Image                    Val[string]                  `json:"image,omitzero"`
-	Command                  Val[[]string]                `json:"command,omitzero"`
-	Args                     Val[[]string]                `json:"args,omitzero"`
-	WorkingDir               Val[string]                  `json:"workingDir,omitzero"`
-	Ports                    Val[[]ContainerPort]         `json:"ports,omitzero"`
-	EnvFrom                  Val[[]EnvFromSource]         `json:"envFrom,omitzero"`
-	Env                      Val[[]EnvVar]                `json:"env,omitzero"`
-	Resources                Val[ResourceRequirements]    `json:"resources,omitzero"`
-	ResizePolicy             Val[[]ContainerResizePolicy] `json:"resizePolicy,omitzero"`
-	RestartPolicy            Val[string]                  `json:"restartPolicy,omitzero"`
-	RestartPolicyRules       Val[[]ContainerRestartRule]  `json:"restartPolicyRules,omitzero"`
-	VolumeMounts             Val[[]VolumeMount]           `json:"volumeMounts,omitzero"`
-	VolumeDevices            Val[[]VolumeDevice]          `json:"volumeDevices,omitzero"`
-	LivenessProbe            Val[Probe]                   `json:"livenessProbe,omitzero"`
-	ReadinessProbe           Val[Probe]                   `json:"readinessProbe,omitzero"`
-	StartupProbe             Val[Probe]                   `json:"startupProbe,omitzero"`
-	Lifecycle                Val[Lifecycle]               `json:"lifecycle,omitzero"`
-	TerminationMessagePath   Val[string]                  `json:"terminationMessagePath,omitzero"`
-	TerminationMessagePolicy Val[string]                  `json:"terminationMessagePolicy,omitzero"`
-	ImagePullPolicy          Val[string]                  `json:"imagePullPolicy,omitzero"`
-	SecurityContext          Val[SecurityContext]         `json:"securityContext,omitzero"`
-	Stdin                    Val[bool]                    `json:"stdin,omitzero"`
-	StdinOnce                Val[bool]                    `json:"stdinOnce,omitzero"`
-	Tty                      Val[bool]                    `json:"tty,omitzero"`
+	ValOf[EphemeralContainerCommon] `json:"-"`
+	Name                            Val[string]                  `json:"name,omitzero"`
+	Image                           Val[string]                  `json:"image,omitzero"`
+	Command                         Val[[]string]                `json:"command,omitzero"`
+	Args                            Val[[]string]                `json:"args,omitzero"`
+	WorkingDir                      Val[string]                  `json:"workingDir,omitzero"`
+	Ports                           Val[[]ContainerPort]         `json:"ports,omitzero"`
+	EnvFrom                         Val[[]EnvFromSource]         `json:"envFrom,omitzero"`
+	Env                             Val[[]EnvVar]                `json:"env,omitzero"`
+	Resources                       Val[ResourceRequirements]    `json:"resources,omitzero"`
+	ResizePolicy                    Val[[]ContainerResizePolicy] `json:"resizePolicy,omitzero"`
+	RestartPolicy                   Val[string]                  `json:"restartPolicy,omitzero"`
+	RestartPolicyRules              Val[[]ContainerRestartRule]  `json:"restartPolicyRules,omitzero"`
+	VolumeMounts                    Val[[]VolumeMount]           `json:"volumeMounts,omitzero"`
+	VolumeDevices                   Val[[]VolumeDevice]          `json:"volumeDevices,omitzero"`
+	LivenessProbe                   Val[Probe]                   `json:"livenessProbe,omitzero"`
+	ReadinessProbe                  Val[Probe]                   `json:"readinessProbe,omitzero"`
+	StartupProbe                    Val[Probe]                   `json:"startupProbe,omitzero"`
+	Lifecycle                       Val[Lifecycle]               `json:"lifecycle,omitzero"`
+	TerminationMessagePath          Val[string]                  `json:"terminationMessagePath,omitzero"`
+	TerminationMessagePolicy        Val[string]                  `json:"terminationMessagePolicy,omitzero"`
+	ImagePullPolicy                 Val[string]                  `json:"imagePullPolicy,omitzero"`
+	SecurityContext                 Val[SecurityContext]         `json:"securityContext,omitzero"`
+	Stdin                           Val[bool]                    `json:"stdin,omitzero"`
+	StdinOnce                       Val[bool]                    `json:"stdinOnce,omitzero"`
+	Tty                             Val[bool]                    `json:"tty,omitzero"`
 }
-
-func (EphemeralContainerCommon) val(EphemeralContainerCommon) {}
 
 // EphemeralContainerCommonRef reads a EphemeralContainerCommon through its fields.
 type EphemeralContainerCommonRef struct{ Ref[EphemeralContainerCommon] }
@@ -1261,10 +1226,9 @@ func (r EphemeralContainerCommonRef) Tty() Ref[bool] { return Child[bool](r.Ref,
 
 // EphemeralVolumeSource is the Kubernetes API type, with every field taking a Val.
 type EphemeralVolumeSource struct {
-	VolumeClaimTemplate Val[PersistentVolumeClaimTemplate] `json:"volumeClaimTemplate,omitzero"`
+	ValOf[EphemeralVolumeSource] `json:"-"`
+	VolumeClaimTemplate          Val[PersistentVolumeClaimTemplate] `json:"volumeClaimTemplate,omitzero"`
 }
-
-func (EphemeralVolumeSource) val(EphemeralVolumeSource) {}
 
 // EphemeralVolumeSourceRef reads a EphemeralVolumeSource through its fields.
 type EphemeralVolumeSourceRef struct{ Ref[EphemeralVolumeSource] }
@@ -1280,11 +1244,10 @@ func (r EphemeralVolumeSourceRef) VolumeClaimTemplate() PersistentVolumeClaimTem
 
 // EvictionResponder is the Kubernetes API type, with every field taking a Val.
 type EvictionResponder struct {
-	Name     Val[string] `json:"name,omitzero"`
-	Priority Val[int]    `json:"priority,omitzero"`
+	ValOf[EvictionResponder] `json:"-"`
+	Name                     Val[string] `json:"name,omitzero"`
+	Priority                 Val[int]    `json:"priority,omitzero"`
 }
-
-func (EvictionResponder) val(EvictionResponder) {}
 
 // EvictionResponderRef reads a EvictionResponder through its fields.
 type EvictionResponderRef struct{ Ref[EvictionResponder] }
@@ -1300,10 +1263,9 @@ func (r EvictionResponderRef) Priority() Ref[int] { return Child[int](r.Ref, "pr
 
 // ExecAction is the Kubernetes API type, with every field taking a Val.
 type ExecAction struct {
-	Command Val[[]string] `json:"command,omitzero"`
+	ValOf[ExecAction] `json:"-"`
+	Command           Val[[]string] `json:"command,omitzero"`
 }
-
-func (ExecAction) val(ExecAction) {}
 
 // ExecActionRef reads a ExecAction through its fields.
 type ExecActionRef struct{ Ref[ExecAction] }
@@ -1315,14 +1277,13 @@ func (r ExecActionRef) Command() Ref[[]string] { return Child[[]string](r.Ref, "
 
 // FCVolumeSource is the Kubernetes API type, with every field taking a Val.
 type FCVolumeSource struct {
-	TargetWWNs Val[[]string] `json:"targetWWNs,omitzero"`
-	Lun        Val[int]      `json:"lun,omitzero"`
-	FsType     Val[string]   `json:"fsType,omitzero"`
-	ReadOnly   Val[bool]     `json:"readOnly,omitzero"`
-	Wwids      Val[[]string] `json:"wwids,omitzero"`
+	ValOf[FCVolumeSource] `json:"-"`
+	TargetWWNs            Val[[]string] `json:"targetWWNs,omitzero"`
+	Lun                   Val[int]      `json:"lun,omitzero"`
+	FsType                Val[string]   `json:"fsType,omitzero"`
+	ReadOnly              Val[bool]     `json:"readOnly,omitzero"`
+	Wwids                 Val[[]string] `json:"wwids,omitzero"`
 }
-
-func (FCVolumeSource) val(FCVolumeSource) {}
 
 // FCVolumeSourceRef reads a FCVolumeSource through its fields.
 type FCVolumeSourceRef struct{ Ref[FCVolumeSource] }
@@ -1342,9 +1303,8 @@ func (r FCVolumeSourceRef) Wwids() Ref[[]string] { return Child[[]string](r.Ref,
 
 // FieldsV1 is the Kubernetes API type, with every field taking a Val.
 type FieldsV1 struct {
+	ValOf[FieldsV1] `json:"-"`
 }
-
-func (FieldsV1) val(FieldsV1) {}
 
 // FieldsV1Ref reads a FieldsV1 through its fields.
 type FieldsV1Ref struct{ Ref[FieldsV1] }
@@ -1354,13 +1314,12 @@ func FieldsV1At(r Ref[FieldsV1]) FieldsV1Ref { return FieldsV1Ref{r} }
 
 // FileKeySelector is the Kubernetes API type, with every field taking a Val.
 type FileKeySelector struct {
-	VolumeName Val[string] `json:"volumeName,omitzero"`
-	Path       Val[string] `json:"path,omitzero"`
-	Key        Val[string] `json:"key,omitzero"`
-	Optional   Val[bool]   `json:"optional,omitzero"`
+	ValOf[FileKeySelector] `json:"-"`
+	VolumeName             Val[string] `json:"volumeName,omitzero"`
+	Path                   Val[string] `json:"path,omitzero"`
+	Key                    Val[string] `json:"key,omitzero"`
+	Optional               Val[bool]   `json:"optional,omitzero"`
 }
-
-func (FileKeySelector) val(FileKeySelector) {}
 
 // FileKeySelectorRef reads a FileKeySelector through its fields.
 type FileKeySelectorRef struct{ Ref[FileKeySelector] }
@@ -1378,14 +1337,13 @@ func (r FileKeySelectorRef) Optional() Ref[bool] { return Child[bool](r.Ref, "op
 
 // FlexVolumeSource is the Kubernetes API type, with every field taking a Val.
 type FlexVolumeSource struct {
-	Driver    Val[string]               `json:"driver,omitzero"`
-	FsType    Val[string]               `json:"fsType,omitzero"`
-	SecretRef Val[LocalObjectReference] `json:"secretRef,omitzero"`
-	ReadOnly  Val[bool]                 `json:"readOnly,omitzero"`
-	Options   Val[map[string]string]    `json:"options,omitzero"`
+	ValOf[FlexVolumeSource] `json:"-"`
+	Driver                  Val[string]               `json:"driver,omitzero"`
+	FsType                  Val[string]               `json:"fsType,omitzero"`
+	SecretRef               Val[LocalObjectReference] `json:"secretRef,omitzero"`
+	ReadOnly                Val[bool]                 `json:"readOnly,omitzero"`
+	Options                 Val[map[string]string]    `json:"options,omitzero"`
 }
-
-func (FlexVolumeSource) val(FlexVolumeSource) {}
 
 // FlexVolumeSourceRef reads a FlexVolumeSource through its fields.
 type FlexVolumeSourceRef struct{ Ref[FlexVolumeSource] }
@@ -1409,11 +1367,10 @@ func (r FlexVolumeSourceRef) Options() Ref[map[string]string] {
 
 // FlockerVolumeSource is the Kubernetes API type, with every field taking a Val.
 type FlockerVolumeSource struct {
-	DatasetName Val[string] `json:"datasetName,omitzero"`
-	DatasetUUID Val[string] `json:"datasetUUID,omitzero"`
+	ValOf[FlockerVolumeSource] `json:"-"`
+	DatasetName                Val[string] `json:"datasetName,omitzero"`
+	DatasetUUID                Val[string] `json:"datasetUUID,omitzero"`
 }
-
-func (FlockerVolumeSource) val(FlockerVolumeSource) {}
 
 // FlockerVolumeSourceRef reads a FlockerVolumeSource through its fields.
 type FlockerVolumeSourceRef struct{ Ref[FlockerVolumeSource] }
@@ -1429,13 +1386,12 @@ func (r FlockerVolumeSourceRef) DatasetUUID() Ref[string] { return Child[string]
 
 // GCEPersistentDiskVolumeSource is the Kubernetes API type, with every field taking a Val.
 type GCEPersistentDiskVolumeSource struct {
-	PdName    Val[string] `json:"pdName,omitzero"`
-	FsType    Val[string] `json:"fsType,omitzero"`
-	Partition Val[int]    `json:"partition,omitzero"`
-	ReadOnly  Val[bool]   `json:"readOnly,omitzero"`
+	ValOf[GCEPersistentDiskVolumeSource] `json:"-"`
+	PdName                               Val[string] `json:"pdName,omitzero"`
+	FsType                               Val[string] `json:"fsType,omitzero"`
+	Partition                            Val[int]    `json:"partition,omitzero"`
+	ReadOnly                             Val[bool]   `json:"readOnly,omitzero"`
 }
-
-func (GCEPersistentDiskVolumeSource) val(GCEPersistentDiskVolumeSource) {}
 
 // GCEPersistentDiskVolumeSourceRef reads a GCEPersistentDiskVolumeSource through its fields.
 type GCEPersistentDiskVolumeSourceRef struct {
@@ -1457,12 +1413,11 @@ func (r GCEPersistentDiskVolumeSourceRef) ReadOnly() Ref[bool] { return Child[bo
 
 // GRPCAction is the Kubernetes API type, with every field taking a Val.
 type GRPCAction struct {
-	Port    Val[int]    `json:"port,omitzero"`
-	Service Val[string] `json:"service,omitzero"`
-	Mode    Val[string] `json:"mode,omitzero"`
+	ValOf[GRPCAction] `json:"-"`
+	Port              Val[int]    `json:"port,omitzero"`
+	Service           Val[string] `json:"service,omitzero"`
+	Mode              Val[string] `json:"mode,omitzero"`
 }
-
-func (GRPCAction) val(GRPCAction) {}
 
 // GRPCActionRef reads a GRPCAction through its fields.
 type GRPCActionRef struct{ Ref[GRPCAction] }
@@ -1478,12 +1433,11 @@ func (r GRPCActionRef) Mode() Ref[string] { return Child[string](r.Ref, "mode") 
 
 // GitRepoVolumeSource is the Kubernetes API type, with every field taking a Val.
 type GitRepoVolumeSource struct {
-	Repository Val[string] `json:"repository,omitzero"`
-	Revision   Val[string] `json:"revision,omitzero"`
-	Directory  Val[string] `json:"directory,omitzero"`
+	ValOf[GitRepoVolumeSource] `json:"-"`
+	Repository                 Val[string] `json:"repository,omitzero"`
+	Revision                   Val[string] `json:"revision,omitzero"`
+	Directory                  Val[string] `json:"directory,omitzero"`
 }
-
-func (GitRepoVolumeSource) val(GitRepoVolumeSource) {}
 
 // GitRepoVolumeSourceRef reads a GitRepoVolumeSource through its fields.
 type GitRepoVolumeSourceRef struct{ Ref[GitRepoVolumeSource] }
@@ -1501,12 +1455,11 @@ func (r GitRepoVolumeSourceRef) Directory() Ref[string] { return Child[string](r
 
 // GlusterfsVolumeSource is the Kubernetes API type, with every field taking a Val.
 type GlusterfsVolumeSource struct {
-	Endpoints Val[string] `json:"endpoints,omitzero"`
-	Path      Val[string] `json:"path,omitzero"`
-	ReadOnly  Val[bool]   `json:"readOnly,omitzero"`
+	ValOf[GlusterfsVolumeSource] `json:"-"`
+	Endpoints                    Val[string] `json:"endpoints,omitzero"`
+	Path                         Val[string] `json:"path,omitzero"`
+	ReadOnly                     Val[bool]   `json:"readOnly,omitzero"`
 }
-
-func (GlusterfsVolumeSource) val(GlusterfsVolumeSource) {}
 
 // GlusterfsVolumeSourceRef reads a GlusterfsVolumeSource through its fields.
 type GlusterfsVolumeSourceRef struct{ Ref[GlusterfsVolumeSource] }
@@ -1524,15 +1477,14 @@ func (r GlusterfsVolumeSourceRef) ReadOnly() Ref[bool] { return Child[bool](r.Re
 
 // HTTPGetAction is the Kubernetes API type, with every field taking a Val.
 type HTTPGetAction struct {
-	Path        Val[string]       `json:"path,omitzero"`
-	Port        Val[int]          `json:"port,omitzero"`
-	Host        Val[string]       `json:"host,omitzero"`
-	Scheme      Val[string]       `json:"scheme,omitzero"`
-	HttpHeaders Val[[]HTTPHeader] `json:"httpHeaders,omitzero"`
-	Protocol    Val[string]       `json:"protocol,omitzero"`
+	ValOf[HTTPGetAction] `json:"-"`
+	Path                 Val[string]       `json:"path,omitzero"`
+	Port                 Val[int]          `json:"port,omitzero"`
+	Host                 Val[string]       `json:"host,omitzero"`
+	Scheme               Val[string]       `json:"scheme,omitzero"`
+	HttpHeaders          Val[[]HTTPHeader] `json:"httpHeaders,omitzero"`
+	Protocol             Val[string]       `json:"protocol,omitzero"`
 }
-
-func (HTTPGetAction) val(HTTPGetAction) {}
 
 // HTTPGetActionRef reads a HTTPGetAction through its fields.
 type HTTPGetActionRef struct{ Ref[HTTPGetAction] }
@@ -1556,11 +1508,10 @@ func (r HTTPGetActionRef) Protocol() Ref[string] { return Child[string](r.Ref, "
 
 // HTTPHeader is the Kubernetes API type, with every field taking a Val.
 type HTTPHeader struct {
-	Name  Val[string] `json:"name,omitzero"`
-	Value Val[string] `json:"value,omitzero"`
+	ValOf[HTTPHeader] `json:"-"`
+	Name              Val[string] `json:"name,omitzero"`
+	Value             Val[string] `json:"value,omitzero"`
 }
-
-func (HTTPHeader) val(HTTPHeader) {}
 
 // HTTPHeaderRef reads a HTTPHeader through its fields.
 type HTTPHeaderRef struct{ Ref[HTTPHeader] }
@@ -1574,11 +1525,10 @@ func (r HTTPHeaderRef) Value() Ref[string] { return Child[string](r.Ref, "value"
 
 // HostAlias is the Kubernetes API type, with every field taking a Val.
 type HostAlias struct {
-	Ip        Val[string]   `json:"ip,omitzero"`
-	Hostnames Val[[]string] `json:"hostnames,omitzero"`
+	ValOf[HostAlias] `json:"-"`
+	Ip               Val[string]   `json:"ip,omitzero"`
+	Hostnames        Val[[]string] `json:"hostnames,omitzero"`
 }
-
-func (HostAlias) val(HostAlias) {}
 
 // HostAliasRef reads a HostAlias through its fields.
 type HostAliasRef struct{ Ref[HostAlias] }
@@ -1592,11 +1542,10 @@ func (r HostAliasRef) Hostnames() Ref[[]string] { return Child[[]string](r.Ref, 
 
 // HostPathVolumeSource is the Kubernetes API type, with every field taking a Val.
 type HostPathVolumeSource struct {
-	Path Val[string] `json:"path,omitzero"`
-	Type Val[string] `json:"type,omitzero"`
+	ValOf[HostPathVolumeSource] `json:"-"`
+	Path                        Val[string] `json:"path,omitzero"`
+	Type                        Val[string] `json:"type,omitzero"`
 }
-
-func (HostPathVolumeSource) val(HostPathVolumeSource) {}
 
 // HostPathVolumeSourceRef reads a HostPathVolumeSource through its fields.
 type HostPathVolumeSourceRef struct{ Ref[HostPathVolumeSource] }
@@ -1612,20 +1561,19 @@ func (r HostPathVolumeSourceRef) Type() Ref[string] { return Child[string](r.Ref
 
 // ISCSIVolumeSource is the Kubernetes API type, with every field taking a Val.
 type ISCSIVolumeSource struct {
-	TargetPortal      Val[string]               `json:"targetPortal,omitzero"`
-	Iqn               Val[string]               `json:"iqn,omitzero"`
-	Lun               Val[int]                  `json:"lun,omitzero"`
-	IscsiInterface    Val[string]               `json:"iscsiInterface,omitzero"`
-	FsType            Val[string]               `json:"fsType,omitzero"`
-	ReadOnly          Val[bool]                 `json:"readOnly,omitzero"`
-	Portals           Val[[]string]             `json:"portals,omitzero"`
-	ChapAuthDiscovery Val[bool]                 `json:"chapAuthDiscovery,omitzero"`
-	ChapAuthSession   Val[bool]                 `json:"chapAuthSession,omitzero"`
-	SecretRef         Val[LocalObjectReference] `json:"secretRef,omitzero"`
-	InitiatorName     Val[string]               `json:"initiatorName,omitzero"`
+	ValOf[ISCSIVolumeSource] `json:"-"`
+	TargetPortal             Val[string]               `json:"targetPortal,omitzero"`
+	Iqn                      Val[string]               `json:"iqn,omitzero"`
+	Lun                      Val[int]                  `json:"lun,omitzero"`
+	IscsiInterface           Val[string]               `json:"iscsiInterface,omitzero"`
+	FsType                   Val[string]               `json:"fsType,omitzero"`
+	ReadOnly                 Val[bool]                 `json:"readOnly,omitzero"`
+	Portals                  Val[[]string]             `json:"portals,omitzero"`
+	ChapAuthDiscovery        Val[bool]                 `json:"chapAuthDiscovery,omitzero"`
+	ChapAuthSession          Val[bool]                 `json:"chapAuthSession,omitzero"`
+	SecretRef                Val[LocalObjectReference] `json:"secretRef,omitzero"`
+	InitiatorName            Val[string]               `json:"initiatorName,omitzero"`
 }
-
-func (ISCSIVolumeSource) val(ISCSIVolumeSource) {}
 
 // ISCSIVolumeSourceRef reads a ISCSIVolumeSource through its fields.
 type ISCSIVolumeSourceRef struct{ Ref[ISCSIVolumeSource] }
@@ -1669,11 +1617,10 @@ func (r ISCSIVolumeSourceRef) InitiatorName() Ref[string] {
 
 // ImageVolumeSource is the Kubernetes API type, with every field taking a Val.
 type ImageVolumeSource struct {
-	Reference  Val[string] `json:"reference,omitzero"`
-	PullPolicy Val[string] `json:"pullPolicy,omitzero"`
+	ValOf[ImageVolumeSource] `json:"-"`
+	Reference                Val[string] `json:"reference,omitzero"`
+	PullPolicy               Val[string] `json:"pullPolicy,omitzero"`
 }
-
-func (ImageVolumeSource) val(ImageVolumeSource) {}
 
 // ImageVolumeSourceRef reads a ImageVolumeSource through its fields.
 type ImageVolumeSourceRef struct{ Ref[ImageVolumeSource] }
@@ -1689,13 +1636,12 @@ func (r ImageVolumeSourceRef) PullPolicy() Ref[string] { return Child[string](r.
 
 // KeyToPath is the Kubernetes API type, with every field taking a Val.
 type KeyToPath struct {
-	Key  Val[string] `json:"key,omitzero"`
-	Path Val[string] `json:"path,omitzero"`
-	Mode Val[int]    `json:"mode,omitzero"`
-	User Val[int]    `json:"user,omitzero"`
+	ValOf[KeyToPath] `json:"-"`
+	Key              Val[string] `json:"key,omitzero"`
+	Path             Val[string] `json:"path,omitzero"`
+	Mode             Val[int]    `json:"mode,omitzero"`
+	User             Val[int]    `json:"user,omitzero"`
 }
-
-func (KeyToPath) val(KeyToPath) {}
 
 // KeyToPathRef reads a KeyToPath through its fields.
 type KeyToPathRef struct{ Ref[KeyToPath] }
@@ -1713,11 +1659,10 @@ func (r KeyToPathRef) User() Ref[int] { return Child[int](r.Ref, "user") }
 
 // LabelSelector is the Kubernetes API type, with every field taking a Val.
 type LabelSelector struct {
-	MatchLabels      Val[map[string]string]          `json:"matchLabels,omitzero"`
-	MatchExpressions Val[[]LabelSelectorRequirement] `json:"matchExpressions,omitzero"`
+	ValOf[LabelSelector] `json:"-"`
+	MatchLabels          Val[map[string]string]          `json:"matchLabels,omitzero"`
+	MatchExpressions     Val[[]LabelSelectorRequirement] `json:"matchExpressions,omitzero"`
 }
-
-func (LabelSelector) val(LabelSelector) {}
 
 // LabelSelectorRef reads a LabelSelector through its fields.
 type LabelSelectorRef struct{ Ref[LabelSelector] }
@@ -1735,12 +1680,11 @@ func (r LabelSelectorRef) MatchExpressions() Ref[[]LabelSelectorRequirement] {
 
 // LabelSelectorRequirement is the Kubernetes API type, with every field taking a Val.
 type LabelSelectorRequirement struct {
-	Key      Val[string]   `json:"key,omitzero"`
-	Operator Val[string]   `json:"operator,omitzero"`
-	Values   Val[[]string] `json:"values,omitzero"`
+	ValOf[LabelSelectorRequirement] `json:"-"`
+	Key                             Val[string]   `json:"key,omitzero"`
+	Operator                        Val[string]   `json:"operator,omitzero"`
+	Values                          Val[[]string] `json:"values,omitzero"`
 }
-
-func (LabelSelectorRequirement) val(LabelSelectorRequirement) {}
 
 // LabelSelectorRequirementRef reads a LabelSelectorRequirement through its fields.
 type LabelSelectorRequirementRef struct{ Ref[LabelSelectorRequirement] }
@@ -1758,12 +1702,11 @@ func (r LabelSelectorRequirementRef) Values() Ref[[]string] { return Child[[]str
 
 // Lifecycle is the Kubernetes API type, with every field taking a Val.
 type Lifecycle struct {
-	PostStart  Val[LifecycleHandler] `json:"postStart,omitzero"`
-	PreStop    Val[LifecycleHandler] `json:"preStop,omitzero"`
-	StopSignal Val[string]           `json:"stopSignal,omitzero"`
+	ValOf[Lifecycle] `json:"-"`
+	PostStart        Val[LifecycleHandler] `json:"postStart,omitzero"`
+	PreStop          Val[LifecycleHandler] `json:"preStop,omitzero"`
+	StopSignal       Val[string]           `json:"stopSignal,omitzero"`
 }
-
-func (Lifecycle) val(Lifecycle) {}
 
 // LifecycleRef reads a Lifecycle through its fields.
 type LifecycleRef struct{ Ref[Lifecycle] }
@@ -1783,13 +1726,12 @@ func (r LifecycleRef) StopSignal() Ref[string] { return Child[string](r.Ref, "st
 
 // LifecycleHandler is the Kubernetes API type, with every field taking a Val.
 type LifecycleHandler struct {
-	Exec      Val[ExecAction]      `json:"exec,omitzero"`
-	HttpGet   Val[HTTPGetAction]   `json:"httpGet,omitzero"`
-	TcpSocket Val[TCPSocketAction] `json:"tcpSocket,omitzero"`
-	Sleep     Val[SleepAction]     `json:"sleep,omitzero"`
+	ValOf[LifecycleHandler] `json:"-"`
+	Exec                    Val[ExecAction]      `json:"exec,omitzero"`
+	HttpGet                 Val[HTTPGetAction]   `json:"httpGet,omitzero"`
+	TcpSocket               Val[TCPSocketAction] `json:"tcpSocket,omitzero"`
+	Sleep                   Val[SleepAction]     `json:"sleep,omitzero"`
 }
-
-func (LifecycleHandler) val(LifecycleHandler) {}
 
 // LifecycleHandlerRef reads a LifecycleHandler through its fields.
 type LifecycleHandlerRef struct{ Ref[LifecycleHandler] }
@@ -1815,13 +1757,12 @@ func (r LifecycleHandlerRef) Sleep() SleepActionRef {
 
 // LoadBalancerIngress is the Kubernetes API type, with every field taking a Val.
 type LoadBalancerIngress struct {
-	Ip       Val[string]       `json:"ip,omitzero"`
-	Hostname Val[string]       `json:"hostname,omitzero"`
-	IpMode   Val[string]       `json:"ipMode,omitzero"`
-	Ports    Val[[]PortStatus] `json:"ports,omitzero"`
+	ValOf[LoadBalancerIngress] `json:"-"`
+	Ip                         Val[string]       `json:"ip,omitzero"`
+	Hostname                   Val[string]       `json:"hostname,omitzero"`
+	IpMode                     Val[string]       `json:"ipMode,omitzero"`
+	Ports                      Val[[]PortStatus] `json:"ports,omitzero"`
 }
-
-func (LoadBalancerIngress) val(LoadBalancerIngress) {}
 
 // LoadBalancerIngressRef reads a LoadBalancerIngress through its fields.
 type LoadBalancerIngressRef struct{ Ref[LoadBalancerIngress] }
@@ -1841,10 +1782,9 @@ func (r LoadBalancerIngressRef) Ports() Ref[[]PortStatus] { return Child[[]PortS
 
 // LoadBalancerStatus is the Kubernetes API type, with every field taking a Val.
 type LoadBalancerStatus struct {
-	Ingress Val[[]LoadBalancerIngress] `json:"ingress,omitzero"`
+	ValOf[LoadBalancerStatus] `json:"-"`
+	Ingress                   Val[[]LoadBalancerIngress] `json:"ingress,omitzero"`
 }
-
-func (LoadBalancerStatus) val(LoadBalancerStatus) {}
 
 // LoadBalancerStatusRef reads a LoadBalancerStatus through its fields.
 type LoadBalancerStatusRef struct{ Ref[LoadBalancerStatus] }
@@ -1860,10 +1800,9 @@ func (r LoadBalancerStatusRef) Ingress() Ref[[]LoadBalancerIngress] {
 
 // LocalObjectReference is the Kubernetes API type, with every field taking a Val.
 type LocalObjectReference struct {
-	Name Val[string] `json:"name,omitzero"`
+	ValOf[LocalObjectReference] `json:"-"`
+	Name                        Val[string] `json:"name,omitzero"`
 }
-
-func (LocalObjectReference) val(LocalObjectReference) {}
 
 // LocalObjectReferenceRef reads a LocalObjectReference through its fields.
 type LocalObjectReferenceRef struct{ Ref[LocalObjectReference] }
@@ -1877,16 +1816,15 @@ func (r LocalObjectReferenceRef) Name() Ref[string] { return Child[string](r.Ref
 
 // ManagedFieldsEntry is the Kubernetes API type, with every field taking a Val.
 type ManagedFieldsEntry struct {
-	Manager     Val[string]   `json:"manager,omitzero"`
-	Operation   Val[string]   `json:"operation,omitzero"`
-	ApiVersion  Val[string]   `json:"apiVersion,omitzero"`
-	Time        Val[string]   `json:"time,omitzero"`
-	FieldsType  Val[string]   `json:"fieldsType,omitzero"`
-	FieldsV1    Val[FieldsV1] `json:"fieldsV1,omitzero"`
-	Subresource Val[string]   `json:"subresource,omitzero"`
+	ValOf[ManagedFieldsEntry] `json:"-"`
+	Manager                   Val[string]   `json:"manager,omitzero"`
+	Operation                 Val[string]   `json:"operation,omitzero"`
+	ApiVersion                Val[string]   `json:"apiVersion,omitzero"`
+	Time                      Val[string]   `json:"time,omitzero"`
+	FieldsType                Val[string]   `json:"fieldsType,omitzero"`
+	FieldsV1                  Val[FieldsV1] `json:"fieldsV1,omitzero"`
+	Subresource               Val[string]   `json:"subresource,omitzero"`
 }
-
-func (ManagedFieldsEntry) val(ManagedFieldsEntry) {}
 
 // ManagedFieldsEntryRef reads a ManagedFieldsEntry through its fields.
 type ManagedFieldsEntryRef struct{ Ref[ManagedFieldsEntry] }
@@ -1914,12 +1852,11 @@ func (r ManagedFieldsEntryRef) Subresource() Ref[string] { return Child[string](
 
 // NFSVolumeSource is the Kubernetes API type, with every field taking a Val.
 type NFSVolumeSource struct {
-	Server   Val[string] `json:"server,omitzero"`
-	Path     Val[string] `json:"path,omitzero"`
-	ReadOnly Val[bool]   `json:"readOnly,omitzero"`
+	ValOf[NFSVolumeSource] `json:"-"`
+	Server                 Val[string] `json:"server,omitzero"`
+	Path                   Val[string] `json:"path,omitzero"`
+	ReadOnly               Val[bool]   `json:"readOnly,omitzero"`
 }
-
-func (NFSVolumeSource) val(NFSVolumeSource) {}
 
 // NFSVolumeSourceRef reads a NFSVolumeSource through its fields.
 type NFSVolumeSourceRef struct{ Ref[NFSVolumeSource] }
@@ -1935,11 +1872,10 @@ func (r NFSVolumeSourceRef) ReadOnly() Ref[bool] { return Child[bool](r.Ref, "re
 
 // NodeAffinity is the Kubernetes API type, with every field taking a Val.
 type NodeAffinity struct {
+	ValOf[NodeAffinity]                             `json:"-"`
 	RequiredDuringSchedulingIgnoredDuringExecution  Val[NodeSelector]              `json:"requiredDuringSchedulingIgnoredDuringExecution,omitzero"`
 	PreferredDuringSchedulingIgnoredDuringExecution Val[[]PreferredSchedulingTerm] `json:"preferredDuringSchedulingIgnoredDuringExecution,omitzero"`
 }
-
-func (NodeAffinity) val(NodeAffinity) {}
 
 // NodeAffinityRef reads a NodeAffinity through its fields.
 type NodeAffinityRef struct{ Ref[NodeAffinity] }
@@ -1957,10 +1893,9 @@ func (r NodeAffinityRef) PreferredDuringSchedulingIgnoredDuringExecution() Ref[[
 
 // NodeSelector is the Kubernetes API type, with every field taking a Val.
 type NodeSelector struct {
-	NodeSelectorTerms Val[[]NodeSelectorTerm] `json:"nodeSelectorTerms,omitzero"`
+	ValOf[NodeSelector] `json:"-"`
+	NodeSelectorTerms   Val[[]NodeSelectorTerm] `json:"nodeSelectorTerms,omitzero"`
 }
-
-func (NodeSelector) val(NodeSelector) {}
 
 // NodeSelectorRef reads a NodeSelector through its fields.
 type NodeSelectorRef struct{ Ref[NodeSelector] }
@@ -1974,12 +1909,11 @@ func (r NodeSelectorRef) NodeSelectorTerms() Ref[[]NodeSelectorTerm] {
 
 // NodeSelectorRequirement is the Kubernetes API type, with every field taking a Val.
 type NodeSelectorRequirement struct {
-	Key      Val[string]   `json:"key,omitzero"`
-	Operator Val[string]   `json:"operator,omitzero"`
-	Values   Val[[]string] `json:"values,omitzero"`
+	ValOf[NodeSelectorRequirement] `json:"-"`
+	Key                            Val[string]   `json:"key,omitzero"`
+	Operator                       Val[string]   `json:"operator,omitzero"`
+	Values                         Val[[]string] `json:"values,omitzero"`
 }
-
-func (NodeSelectorRequirement) val(NodeSelectorRequirement) {}
 
 // NodeSelectorRequirementRef reads a NodeSelectorRequirement through its fields.
 type NodeSelectorRequirementRef struct{ Ref[NodeSelectorRequirement] }
@@ -1997,11 +1931,10 @@ func (r NodeSelectorRequirementRef) Values() Ref[[]string] { return Child[[]stri
 
 // NodeSelectorTerm is the Kubernetes API type, with every field taking a Val.
 type NodeSelectorTerm struct {
-	MatchExpressions Val[[]NodeSelectorRequirement] `json:"matchExpressions,omitzero"`
-	MatchFields      Val[[]NodeSelectorRequirement] `json:"matchFields,omitzero"`
+	ValOf[NodeSelectorTerm] `json:"-"`
+	MatchExpressions        Val[[]NodeSelectorRequirement] `json:"matchExpressions,omitzero"`
+	MatchFields             Val[[]NodeSelectorRequirement] `json:"matchFields,omitzero"`
 }
-
-func (NodeSelectorTerm) val(NodeSelectorTerm) {}
 
 // NodeSelectorTermRef reads a NodeSelectorTerm through its fields.
 type NodeSelectorTermRef struct{ Ref[NodeSelectorTerm] }
@@ -2019,11 +1952,10 @@ func (r NodeSelectorTermRef) MatchFields() Ref[[]NodeSelectorRequirement] {
 
 // ObjectFieldSelector is the Kubernetes API type, with every field taking a Val.
 type ObjectFieldSelector struct {
-	ApiVersion Val[string] `json:"apiVersion,omitzero"`
-	FieldPath  Val[string] `json:"fieldPath,omitzero"`
+	ValOf[ObjectFieldSelector] `json:"-"`
+	ApiVersion                 Val[string] `json:"apiVersion,omitzero"`
+	FieldPath                  Val[string] `json:"fieldPath,omitzero"`
 }
-
-func (ObjectFieldSelector) val(ObjectFieldSelector) {}
 
 // ObjectFieldSelectorRef reads a ObjectFieldSelector through its fields.
 type ObjectFieldSelectorRef struct{ Ref[ObjectFieldSelector] }
@@ -2039,6 +1971,7 @@ func (r ObjectFieldSelectorRef) FieldPath() Ref[string] { return Child[string](r
 
 // ObjectMeta is the Kubernetes API type, with every field taking a Val.
 type ObjectMeta struct {
+	ValOf[ObjectMeta]          `json:"-"`
 	Name                       Val[string]               `json:"name,omitzero"`
 	GenerateName               Val[string]               `json:"generateName,omitzero"`
 	Namespace                  Val[string]               `json:"namespace,omitzero"`
@@ -2055,8 +1988,6 @@ type ObjectMeta struct {
 	Finalizers                 Val[[]string]             `json:"finalizers,omitzero"`
 	ManagedFields              Val[[]ManagedFieldsEntry] `json:"managedFields,omitzero"`
 }
-
-func (ObjectMeta) val(ObjectMeta) {}
 
 // ObjectMetaRef reads a ObjectMeta through its fields.
 type ObjectMetaRef struct{ Ref[ObjectMeta] }
@@ -2110,15 +2041,14 @@ func (r ObjectMetaRef) ManagedFields() Ref[[]ManagedFieldsEntry] {
 
 // OwnerReference is the Kubernetes API type, with every field taking a Val.
 type OwnerReference struct {
-	ApiVersion         Val[string] `json:"apiVersion,omitzero"`
-	Kind               Val[string] `json:"kind,omitzero"`
-	Name               Val[string] `json:"name,omitzero"`
-	Uid                Val[string] `json:"uid,omitzero"`
-	Controller         Val[bool]   `json:"controller,omitzero"`
-	BlockOwnerDeletion Val[bool]   `json:"blockOwnerDeletion,omitzero"`
+	ValOf[OwnerReference] `json:"-"`
+	ApiVersion            Val[string] `json:"apiVersion,omitzero"`
+	Kind                  Val[string] `json:"kind,omitzero"`
+	Name                  Val[string] `json:"name,omitzero"`
+	Uid                   Val[string] `json:"uid,omitzero"`
+	Controller            Val[bool]   `json:"controller,omitzero"`
+	BlockOwnerDeletion    Val[bool]   `json:"blockOwnerDeletion,omitzero"`
 }
-
-func (OwnerReference) val(OwnerReference) {}
 
 // OwnerReferenceRef reads a OwnerReference through its fields.
 type OwnerReferenceRef struct{ Ref[OwnerReference] }
@@ -2142,18 +2072,17 @@ func (r OwnerReferenceRef) BlockOwnerDeletion() Ref[bool] {
 
 // PersistentVolumeClaimSpec is the Kubernetes API type, with every field taking a Val.
 type PersistentVolumeClaimSpec struct {
-	AccessModes               Val[[]string]                   `json:"accessModes,omitzero"`
-	Selector                  Val[LabelSelector]              `json:"selector,omitzero"`
-	Resources                 Val[VolumeResourceRequirements] `json:"resources,omitzero"`
-	VolumeName                Val[string]                     `json:"volumeName,omitzero"`
-	StorageClassName          Val[string]                     `json:"storageClassName,omitzero"`
-	VolumeMode                Val[string]                     `json:"volumeMode,omitzero"`
-	DataSource                Val[TypedLocalObjectReference]  `json:"dataSource,omitzero"`
-	DataSourceRef             Val[TypedObjectReference]       `json:"dataSourceRef,omitzero"`
-	VolumeAttributesClassName Val[string]                     `json:"volumeAttributesClassName,omitzero"`
+	ValOf[PersistentVolumeClaimSpec] `json:"-"`
+	AccessModes                      Val[[]string]                   `json:"accessModes,omitzero"`
+	Selector                         Val[LabelSelector]              `json:"selector,omitzero"`
+	Resources                        Val[VolumeResourceRequirements] `json:"resources,omitzero"`
+	VolumeName                       Val[string]                     `json:"volumeName,omitzero"`
+	StorageClassName                 Val[string]                     `json:"storageClassName,omitzero"`
+	VolumeMode                       Val[string]                     `json:"volumeMode,omitzero"`
+	DataSource                       Val[TypedLocalObjectReference]  `json:"dataSource,omitzero"`
+	DataSourceRef                    Val[TypedObjectReference]       `json:"dataSourceRef,omitzero"`
+	VolumeAttributesClassName        Val[string]                     `json:"volumeAttributesClassName,omitzero"`
 }
-
-func (PersistentVolumeClaimSpec) val(PersistentVolumeClaimSpec) {}
 
 // PersistentVolumeClaimSpecRef reads a PersistentVolumeClaimSpec through its fields.
 type PersistentVolumeClaimSpecRef struct{ Ref[PersistentVolumeClaimSpec] }
@@ -2201,11 +2130,10 @@ func (r PersistentVolumeClaimSpecRef) VolumeAttributesClassName() Ref[string] {
 
 // PersistentVolumeClaimTemplate is the Kubernetes API type, with every field taking a Val.
 type PersistentVolumeClaimTemplate struct {
-	Metadata Val[ObjectMeta]                `json:"metadata,omitzero"`
-	Spec     Val[PersistentVolumeClaimSpec] `json:"spec,omitzero"`
+	ValOf[PersistentVolumeClaimTemplate] `json:"-"`
+	Metadata                             Val[ObjectMeta]                `json:"metadata,omitzero"`
+	Spec                                 Val[PersistentVolumeClaimSpec] `json:"spec,omitzero"`
 }
-
-func (PersistentVolumeClaimTemplate) val(PersistentVolumeClaimTemplate) {}
 
 // PersistentVolumeClaimTemplateRef reads a PersistentVolumeClaimTemplate through its fields.
 type PersistentVolumeClaimTemplateRef struct {
@@ -2227,11 +2155,10 @@ func (r PersistentVolumeClaimTemplateRef) Spec() PersistentVolumeClaimSpecRef {
 
 // PersistentVolumeClaimVolumeSource is the Kubernetes API type, with every field taking a Val.
 type PersistentVolumeClaimVolumeSource struct {
-	ClaimName Val[string] `json:"claimName,omitzero"`
-	ReadOnly  Val[bool]   `json:"readOnly,omitzero"`
+	ValOf[PersistentVolumeClaimVolumeSource] `json:"-"`
+	ClaimName                                Val[string] `json:"claimName,omitzero"`
+	ReadOnly                                 Val[bool]   `json:"readOnly,omitzero"`
 }
-
-func (PersistentVolumeClaimVolumeSource) val(PersistentVolumeClaimVolumeSource) {}
 
 // PersistentVolumeClaimVolumeSourceRef reads a PersistentVolumeClaimVolumeSource through its fields.
 type PersistentVolumeClaimVolumeSourceRef struct {
@@ -2253,11 +2180,10 @@ func (r PersistentVolumeClaimVolumeSourceRef) ReadOnly() Ref[bool] {
 
 // PhotonPersistentDiskVolumeSource is the Kubernetes API type, with every field taking a Val.
 type PhotonPersistentDiskVolumeSource struct {
-	PdID   Val[string] `json:"pdID,omitzero"`
-	FsType Val[string] `json:"fsType,omitzero"`
+	ValOf[PhotonPersistentDiskVolumeSource] `json:"-"`
+	PdID                                    Val[string] `json:"pdID,omitzero"`
+	FsType                                  Val[string] `json:"fsType,omitzero"`
 }
-
-func (PhotonPersistentDiskVolumeSource) val(PhotonPersistentDiskVolumeSource) {}
 
 // PhotonPersistentDiskVolumeSourceRef reads a PhotonPersistentDiskVolumeSource through its fields.
 type PhotonPersistentDiskVolumeSourceRef struct {
@@ -2277,11 +2203,10 @@ func (r PhotonPersistentDiskVolumeSourceRef) FsType() Ref[string] {
 
 // PodAffinity is the Kubernetes API type, with every field taking a Val.
 type PodAffinity struct {
+	ValOf[PodAffinity]                              `json:"-"`
 	RequiredDuringSchedulingIgnoredDuringExecution  Val[[]PodAffinityTerm]         `json:"requiredDuringSchedulingIgnoredDuringExecution,omitzero"`
 	PreferredDuringSchedulingIgnoredDuringExecution Val[[]WeightedPodAffinityTerm] `json:"preferredDuringSchedulingIgnoredDuringExecution,omitzero"`
 }
-
-func (PodAffinity) val(PodAffinity) {}
 
 // PodAffinityRef reads a PodAffinity through its fields.
 type PodAffinityRef struct{ Ref[PodAffinity] }
@@ -2299,15 +2224,14 @@ func (r PodAffinityRef) PreferredDuringSchedulingIgnoredDuringExecution() Ref[[]
 
 // PodAffinityTerm is the Kubernetes API type, with every field taking a Val.
 type PodAffinityTerm struct {
-	LabelSelector     Val[LabelSelector] `json:"labelSelector,omitzero"`
-	Namespaces        Val[[]string]      `json:"namespaces,omitzero"`
-	TopologyKey       Val[string]        `json:"topologyKey,omitzero"`
-	NamespaceSelector Val[LabelSelector] `json:"namespaceSelector,omitzero"`
-	MatchLabelKeys    Val[[]string]      `json:"matchLabelKeys,omitzero"`
-	MismatchLabelKeys Val[[]string]      `json:"mismatchLabelKeys,omitzero"`
+	ValOf[PodAffinityTerm] `json:"-"`
+	LabelSelector          Val[LabelSelector] `json:"labelSelector,omitzero"`
+	Namespaces             Val[[]string]      `json:"namespaces,omitzero"`
+	TopologyKey            Val[string]        `json:"topologyKey,omitzero"`
+	NamespaceSelector      Val[LabelSelector] `json:"namespaceSelector,omitzero"`
+	MatchLabelKeys         Val[[]string]      `json:"matchLabelKeys,omitzero"`
+	MismatchLabelKeys      Val[[]string]      `json:"mismatchLabelKeys,omitzero"`
 }
-
-func (PodAffinityTerm) val(PodAffinityTerm) {}
 
 // PodAffinityTermRef reads a PodAffinityTerm through its fields.
 type PodAffinityTermRef struct{ Ref[PodAffinityTerm] }
@@ -2337,11 +2261,10 @@ func (r PodAffinityTermRef) MismatchLabelKeys() Ref[[]string] {
 
 // PodAntiAffinity is the Kubernetes API type, with every field taking a Val.
 type PodAntiAffinity struct {
+	ValOf[PodAntiAffinity]                          `json:"-"`
 	RequiredDuringSchedulingIgnoredDuringExecution  Val[[]PodAffinityTerm]         `json:"requiredDuringSchedulingIgnoredDuringExecution,omitzero"`
 	PreferredDuringSchedulingIgnoredDuringExecution Val[[]WeightedPodAffinityTerm] `json:"preferredDuringSchedulingIgnoredDuringExecution,omitzero"`
 }
-
-func (PodAntiAffinity) val(PodAntiAffinity) {}
 
 // PodAntiAffinityRef reads a PodAntiAffinity through its fields.
 type PodAntiAffinityRef struct{ Ref[PodAntiAffinity] }
@@ -2359,17 +2282,16 @@ func (r PodAntiAffinityRef) PreferredDuringSchedulingIgnoredDuringExecution() Re
 
 // PodCertificateProjection is the Kubernetes API type, with every field taking a Val.
 type PodCertificateProjection struct {
-	SignerName           Val[string]            `json:"signerName,omitzero"`
-	KeyType              Val[string]            `json:"keyType,omitzero"`
-	MaxExpirationSeconds Val[int]               `json:"maxExpirationSeconds,omitzero"`
-	CredentialBundlePath Val[string]            `json:"credentialBundlePath,omitzero"`
-	KeyPath              Val[string]            `json:"keyPath,omitzero"`
-	CertificateChainPath Val[string]            `json:"certificateChainPath,omitzero"`
-	UserAnnotations      Val[map[string]string] `json:"userAnnotations,omitzero"`
-	User                 Val[int]               `json:"user,omitzero"`
+	ValOf[PodCertificateProjection] `json:"-"`
+	SignerName                      Val[string]            `json:"signerName,omitzero"`
+	KeyType                         Val[string]            `json:"keyType,omitzero"`
+	MaxExpirationSeconds            Val[int]               `json:"maxExpirationSeconds,omitzero"`
+	CredentialBundlePath            Val[string]            `json:"credentialBundlePath,omitzero"`
+	KeyPath                         Val[string]            `json:"keyPath,omitzero"`
+	CertificateChainPath            Val[string]            `json:"certificateChainPath,omitzero"`
+	UserAnnotations                 Val[map[string]string] `json:"userAnnotations,omitzero"`
+	User                            Val[int]               `json:"user,omitzero"`
 }
-
-func (PodCertificateProjection) val(PodCertificateProjection) {}
 
 // PodCertificateProjectionRef reads a PodCertificateProjection through its fields.
 type PodCertificateProjectionRef struct{ Ref[PodCertificateProjection] }
@@ -2407,12 +2329,11 @@ func (r PodCertificateProjectionRef) User() Ref[int] { return Child[int](r.Ref, 
 
 // PodDNSConfig is the Kubernetes API type, with every field taking a Val.
 type PodDNSConfig struct {
-	Nameservers Val[[]string]             `json:"nameservers,omitzero"`
-	Searches    Val[[]string]             `json:"searches,omitzero"`
-	Options     Val[[]PodDNSConfigOption] `json:"options,omitzero"`
+	ValOf[PodDNSConfig] `json:"-"`
+	Nameservers         Val[[]string]             `json:"nameservers,omitzero"`
+	Searches            Val[[]string]             `json:"searches,omitzero"`
+	Options             Val[[]PodDNSConfigOption] `json:"options,omitzero"`
 }
-
-func (PodDNSConfig) val(PodDNSConfig) {}
 
 // PodDNSConfigRef reads a PodDNSConfig through its fields.
 type PodDNSConfigRef struct{ Ref[PodDNSConfig] }
@@ -2430,11 +2351,10 @@ func (r PodDNSConfigRef) Options() Ref[[]PodDNSConfigOption] {
 
 // PodDNSConfigOption is the Kubernetes API type, with every field taking a Val.
 type PodDNSConfigOption struct {
-	Name  Val[string] `json:"name,omitzero"`
-	Value Val[string] `json:"value,omitzero"`
+	ValOf[PodDNSConfigOption] `json:"-"`
+	Name                      Val[string] `json:"name,omitzero"`
+	Value                     Val[string] `json:"value,omitzero"`
 }
-
-func (PodDNSConfigOption) val(PodDNSConfigOption) {}
 
 // PodDNSConfigOptionRef reads a PodDNSConfigOption through its fields.
 type PodDNSConfigOptionRef struct{ Ref[PodDNSConfigOption] }
@@ -2450,10 +2370,9 @@ func (r PodDNSConfigOptionRef) Value() Ref[string] { return Child[string](r.Ref,
 
 // PodOS is the Kubernetes API type, with every field taking a Val.
 type PodOS struct {
-	Name Val[string] `json:"name,omitzero"`
+	ValOf[PodOS] `json:"-"`
+	Name         Val[string] `json:"name,omitzero"`
 }
-
-func (PodOS) val(PodOS) {}
 
 // PodOSRef reads a PodOS through its fields.
 type PodOSRef struct{ Ref[PodOS] }
@@ -2465,10 +2384,9 @@ func (r PodOSRef) Name() Ref[string] { return Child[string](r.Ref, "name") }
 
 // PodReadinessGate is the Kubernetes API type, with every field taking a Val.
 type PodReadinessGate struct {
-	ConditionType Val[string] `json:"conditionType,omitzero"`
+	ValOf[PodReadinessGate] `json:"-"`
+	ConditionType           Val[string] `json:"conditionType,omitzero"`
 }
-
-func (PodReadinessGate) val(PodReadinessGate) {}
 
 // PodReadinessGateRef reads a PodReadinessGate through its fields.
 type PodReadinessGateRef struct{ Ref[PodReadinessGate] }
@@ -2482,12 +2400,11 @@ func (r PodReadinessGateRef) ConditionType() Ref[string] {
 
 // PodResourceClaim is the Kubernetes API type, with every field taking a Val.
 type PodResourceClaim struct {
+	ValOf[PodResourceClaim]   `json:"-"`
 	Name                      Val[string] `json:"name,omitzero"`
 	ResourceClaimName         Val[string] `json:"resourceClaimName,omitzero"`
 	ResourceClaimTemplateName Val[string] `json:"resourceClaimTemplateName,omitzero"`
 }
-
-func (PodResourceClaim) val(PodResourceClaim) {}
 
 // PodResourceClaimRef reads a PodResourceClaim through its fields.
 type PodResourceClaimRef struct{ Ref[PodResourceClaim] }
@@ -2507,10 +2424,9 @@ func (r PodResourceClaimRef) ResourceClaimTemplateName() Ref[string] {
 
 // PodSchedulingGate is the Kubernetes API type, with every field taking a Val.
 type PodSchedulingGate struct {
-	Name Val[string] `json:"name,omitzero"`
+	ValOf[PodSchedulingGate] `json:"-"`
+	Name                     Val[string] `json:"name,omitzero"`
 }
-
-func (PodSchedulingGate) val(PodSchedulingGate) {}
 
 // PodSchedulingGateRef reads a PodSchedulingGate through its fields.
 type PodSchedulingGateRef struct{ Ref[PodSchedulingGate] }
@@ -2524,10 +2440,9 @@ func (r PodSchedulingGateRef) Name() Ref[string] { return Child[string](r.Ref, "
 
 // PodSchedulingGroup is the Kubernetes API type, with every field taking a Val.
 type PodSchedulingGroup struct {
-	PodGroupName Val[string] `json:"podGroupName,omitzero"`
+	ValOf[PodSchedulingGroup] `json:"-"`
+	PodGroupName              Val[string] `json:"podGroupName,omitzero"`
 }
-
-func (PodSchedulingGroup) val(PodSchedulingGroup) {}
 
 // PodSchedulingGroupRef reads a PodSchedulingGroup through its fields.
 type PodSchedulingGroupRef struct{ Ref[PodSchedulingGroup] }
@@ -2543,22 +2458,21 @@ func (r PodSchedulingGroupRef) PodGroupName() Ref[string] {
 
 // PodSecurityContext is the Kubernetes API type, with every field taking a Val.
 type PodSecurityContext struct {
-	SeLinuxOptions           Val[SELinuxOptions]                `json:"seLinuxOptions,omitzero"`
-	WindowsOptions           Val[WindowsSecurityContextOptions] `json:"windowsOptions,omitzero"`
-	RunAsUser                Val[int]                           `json:"runAsUser,omitzero"`
-	RunAsGroup               Val[int]                           `json:"runAsGroup,omitzero"`
-	RunAsNonRoot             Val[bool]                          `json:"runAsNonRoot,omitzero"`
-	SupplementalGroups       Val[[]int]                         `json:"supplementalGroups,omitzero"`
-	SupplementalGroupsPolicy Val[string]                        `json:"supplementalGroupsPolicy,omitzero"`
-	FsGroup                  Val[int]                           `json:"fsGroup,omitzero"`
-	Sysctls                  Val[[]Sysctl]                      `json:"sysctls,omitzero"`
-	FsGroupChangePolicy      Val[string]                        `json:"fsGroupChangePolicy,omitzero"`
-	SeccompProfile           Val[SeccompProfile]                `json:"seccompProfile,omitzero"`
-	AppArmorProfile          Val[AppArmorProfile]               `json:"appArmorProfile,omitzero"`
-	SeLinuxChangePolicy      Val[string]                        `json:"seLinuxChangePolicy,omitzero"`
+	ValOf[PodSecurityContext] `json:"-"`
+	SeLinuxOptions            Val[SELinuxOptions]                `json:"seLinuxOptions,omitzero"`
+	WindowsOptions            Val[WindowsSecurityContextOptions] `json:"windowsOptions,omitzero"`
+	RunAsUser                 Val[int]                           `json:"runAsUser,omitzero"`
+	RunAsGroup                Val[int]                           `json:"runAsGroup,omitzero"`
+	RunAsNonRoot              Val[bool]                          `json:"runAsNonRoot,omitzero"`
+	SupplementalGroups        Val[[]int]                         `json:"supplementalGroups,omitzero"`
+	SupplementalGroupsPolicy  Val[string]                        `json:"supplementalGroupsPolicy,omitzero"`
+	FsGroup                   Val[int]                           `json:"fsGroup,omitzero"`
+	Sysctls                   Val[[]Sysctl]                      `json:"sysctls,omitzero"`
+	FsGroupChangePolicy       Val[string]                        `json:"fsGroupChangePolicy,omitzero"`
+	SeccompProfile            Val[SeccompProfile]                `json:"seccompProfile,omitzero"`
+	AppArmorProfile           Val[AppArmorProfile]               `json:"appArmorProfile,omitzero"`
+	SeLinuxChangePolicy       Val[string]                        `json:"seLinuxChangePolicy,omitzero"`
 }
-
-func (PodSecurityContext) val(PodSecurityContext) {}
 
 // PodSecurityContextRef reads a PodSecurityContext through its fields.
 type PodSecurityContextRef struct{ Ref[PodSecurityContext] }
@@ -2612,6 +2526,7 @@ func (r PodSecurityContextRef) SeLinuxChangePolicy() Ref[string] {
 
 // PodSpec is the Kubernetes API type, with every field taking a Val.
 type PodSpec struct {
+	ValOf[PodSpec]                `json:"-"`
 	Volumes                       Val[[]Volume]                   `json:"volumes,omitzero"`
 	InitContainers                Val[[]Container]                `json:"initContainers,omitzero"`
 	Containers                    Val[[]Container]                `json:"containers,omitzero"`
@@ -2656,8 +2571,6 @@ type PodSpec struct {
 	SchedulingGroup               Val[PodSchedulingGroup]         `json:"schedulingGroup,omitzero"`
 	EvictionResponders            Val[[]EvictionResponder]        `json:"evictionResponders,omitzero"`
 }
-
-func (PodSpec) val(PodSpec) {}
 
 // PodSpecRef reads a PodSpec through its fields.
 type PodSpecRef struct{ Ref[PodSpec] }
@@ -2791,11 +2704,10 @@ func (r PodSpecRef) EvictionResponders() Ref[[]EvictionResponder] {
 
 // PodTemplateSpec is the Kubernetes API type, with every field taking a Val.
 type PodTemplateSpec struct {
-	Metadata Val[ObjectMeta] `json:"metadata,omitzero"`
-	Spec     Val[PodSpec]    `json:"spec,omitzero"`
+	ValOf[PodTemplateSpec] `json:"-"`
+	Metadata               Val[ObjectMeta] `json:"metadata,omitzero"`
+	Spec                   Val[PodSpec]    `json:"spec,omitzero"`
 }
-
-func (PodTemplateSpec) val(PodTemplateSpec) {}
 
 // PodTemplateSpecRef reads a PodTemplateSpec through its fields.
 type PodTemplateSpecRef struct{ Ref[PodTemplateSpec] }
@@ -2811,12 +2723,11 @@ func (r PodTemplateSpecRef) Spec() PodSpecRef { return PodSpecAt(Child[PodSpec](
 
 // PortStatus is the Kubernetes API type, with every field taking a Val.
 type PortStatus struct {
-	Port     Val[int]    `json:"port,omitzero"`
-	Protocol Val[string] `json:"protocol,omitzero"`
-	Error    Val[string] `json:"error,omitzero"`
+	ValOf[PortStatus] `json:"-"`
+	Port              Val[int]    `json:"port,omitzero"`
+	Protocol          Val[string] `json:"protocol,omitzero"`
+	Error             Val[string] `json:"error,omitzero"`
 }
-
-func (PortStatus) val(PortStatus) {}
 
 // PortStatusRef reads a PortStatus through its fields.
 type PortStatusRef struct{ Ref[PortStatus] }
@@ -2832,12 +2743,11 @@ func (r PortStatusRef) Error() Ref[string] { return Child[string](r.Ref, "error"
 
 // PortworxVolumeSource is the Kubernetes API type, with every field taking a Val.
 type PortworxVolumeSource struct {
-	VolumeID Val[string] `json:"volumeID,omitzero"`
-	FsType   Val[string] `json:"fsType,omitzero"`
-	ReadOnly Val[bool]   `json:"readOnly,omitzero"`
+	ValOf[PortworxVolumeSource] `json:"-"`
+	VolumeID                    Val[string] `json:"volumeID,omitzero"`
+	FsType                      Val[string] `json:"fsType,omitzero"`
+	ReadOnly                    Val[bool]   `json:"readOnly,omitzero"`
 }
-
-func (PortworxVolumeSource) val(PortworxVolumeSource) {}
 
 // PortworxVolumeSourceRef reads a PortworxVolumeSource through its fields.
 type PortworxVolumeSourceRef struct{ Ref[PortworxVolumeSource] }
@@ -2855,11 +2765,10 @@ func (r PortworxVolumeSourceRef) ReadOnly() Ref[bool] { return Child[bool](r.Ref
 
 // PreferredSchedulingTerm is the Kubernetes API type, with every field taking a Val.
 type PreferredSchedulingTerm struct {
-	Weight     Val[int]              `json:"weight,omitzero"`
-	Preference Val[NodeSelectorTerm] `json:"preference,omitzero"`
+	ValOf[PreferredSchedulingTerm] `json:"-"`
+	Weight                         Val[int]              `json:"weight,omitzero"`
+	Preference                     Val[NodeSelectorTerm] `json:"preference,omitzero"`
 }
-
-func (PreferredSchedulingTerm) val(PreferredSchedulingTerm) {}
 
 // PreferredSchedulingTermRef reads a PreferredSchedulingTerm through its fields.
 type PreferredSchedulingTermRef struct{ Ref[PreferredSchedulingTerm] }
@@ -2877,6 +2786,7 @@ func (r PreferredSchedulingTermRef) Preference() NodeSelectorTermRef {
 
 // Probe is the Kubernetes API type, with every field taking a Val.
 type Probe struct {
+	ValOf[Probe]                  `json:"-"`
 	Exec                          Val[ExecAction]      `json:"exec,omitzero"`
 	HttpGet                       Val[HTTPGetAction]   `json:"httpGet,omitzero"`
 	TcpSocket                     Val[TCPSocketAction] `json:"tcpSocket,omitzero"`
@@ -2888,8 +2798,6 @@ type Probe struct {
 	FailureThreshold              Val[int]             `json:"failureThreshold,omitzero"`
 	TerminationGracePeriodSeconds Val[int]             `json:"terminationGracePeriodSeconds,omitzero"`
 }
-
-func (Probe) val(Probe) {}
 
 // ProbeRef reads a Probe through its fields.
 type ProbeRef struct{ Ref[Probe] }
@@ -2925,13 +2833,12 @@ func (r ProbeRef) TerminationGracePeriodSeconds() Ref[int] {
 
 // ProbeHandler is the Kubernetes API type, with every field taking a Val.
 type ProbeHandler struct {
-	Exec      Val[ExecAction]      `json:"exec,omitzero"`
-	HttpGet   Val[HTTPGetAction]   `json:"httpGet,omitzero"`
-	TcpSocket Val[TCPSocketAction] `json:"tcpSocket,omitzero"`
-	Grpc      Val[GRPCAction]      `json:"grpc,omitzero"`
+	ValOf[ProbeHandler] `json:"-"`
+	Exec                Val[ExecAction]      `json:"exec,omitzero"`
+	HttpGet             Val[HTTPGetAction]   `json:"httpGet,omitzero"`
+	TcpSocket           Val[TCPSocketAction] `json:"tcpSocket,omitzero"`
+	Grpc                Val[GRPCAction]      `json:"grpc,omitzero"`
 }
-
-func (ProbeHandler) val(ProbeHandler) {}
 
 // ProbeHandlerRef reads a ProbeHandler through its fields.
 type ProbeHandlerRef struct{ Ref[ProbeHandler] }
@@ -2953,12 +2860,11 @@ func (r ProbeHandlerRef) Grpc() GRPCActionRef { return GRPCActionAt(Child[GRPCAc
 
 // ProjectedVolumeSource is the Kubernetes API type, with every field taking a Val.
 type ProjectedVolumeSource struct {
-	Sources     Val[[]VolumeProjection] `json:"sources,omitzero"`
-	DefaultMode Val[int]                `json:"defaultMode,omitzero"`
-	DefaultUser Val[int]                `json:"defaultUser,omitzero"`
+	ValOf[ProjectedVolumeSource] `json:"-"`
+	Sources                      Val[[]VolumeProjection] `json:"sources,omitzero"`
+	DefaultMode                  Val[int]                `json:"defaultMode,omitzero"`
+	DefaultUser                  Val[int]                `json:"defaultUser,omitzero"`
 }
-
-func (ProjectedVolumeSource) val(ProjectedVolumeSource) {}
 
 // ProjectedVolumeSourceRef reads a ProjectedVolumeSource through its fields.
 type ProjectedVolumeSourceRef struct{ Ref[ProjectedVolumeSource] }
@@ -2978,15 +2884,14 @@ func (r ProjectedVolumeSourceRef) DefaultUser() Ref[int] { return Child[int](r.R
 
 // QuobyteVolumeSource is the Kubernetes API type, with every field taking a Val.
 type QuobyteVolumeSource struct {
-	Registry Val[string] `json:"registry,omitzero"`
-	Volume   Val[string] `json:"volume,omitzero"`
-	ReadOnly Val[bool]   `json:"readOnly,omitzero"`
-	User     Val[string] `json:"user,omitzero"`
-	Group    Val[string] `json:"group,omitzero"`
-	Tenant   Val[string] `json:"tenant,omitzero"`
+	ValOf[QuobyteVolumeSource] `json:"-"`
+	Registry                   Val[string] `json:"registry,omitzero"`
+	Volume                     Val[string] `json:"volume,omitzero"`
+	ReadOnly                   Val[bool]   `json:"readOnly,omitzero"`
+	User                       Val[string] `json:"user,omitzero"`
+	Group                      Val[string] `json:"group,omitzero"`
+	Tenant                     Val[string] `json:"tenant,omitzero"`
 }
-
-func (QuobyteVolumeSource) val(QuobyteVolumeSource) {}
 
 // QuobyteVolumeSourceRef reads a QuobyteVolumeSource through its fields.
 type QuobyteVolumeSourceRef struct{ Ref[QuobyteVolumeSource] }
@@ -3010,17 +2915,16 @@ func (r QuobyteVolumeSourceRef) Tenant() Ref[string] { return Child[string](r.Re
 
 // RBDVolumeSource is the Kubernetes API type, with every field taking a Val.
 type RBDVolumeSource struct {
-	Monitors  Val[[]string]             `json:"monitors,omitzero"`
-	Image     Val[string]               `json:"image,omitzero"`
-	FsType    Val[string]               `json:"fsType,omitzero"`
-	Pool      Val[string]               `json:"pool,omitzero"`
-	User      Val[string]               `json:"user,omitzero"`
-	Keyring   Val[string]               `json:"keyring,omitzero"`
-	SecretRef Val[LocalObjectReference] `json:"secretRef,omitzero"`
-	ReadOnly  Val[bool]                 `json:"readOnly,omitzero"`
+	ValOf[RBDVolumeSource] `json:"-"`
+	Monitors               Val[[]string]             `json:"monitors,omitzero"`
+	Image                  Val[string]               `json:"image,omitzero"`
+	FsType                 Val[string]               `json:"fsType,omitzero"`
+	Pool                   Val[string]               `json:"pool,omitzero"`
+	User                   Val[string]               `json:"user,omitzero"`
+	Keyring                Val[string]               `json:"keyring,omitzero"`
+	SecretRef              Val[LocalObjectReference] `json:"secretRef,omitzero"`
+	ReadOnly               Val[bool]                 `json:"readOnly,omitzero"`
 }
-
-func (RBDVolumeSource) val(RBDVolumeSource) {}
 
 // RBDVolumeSourceRef reads a RBDVolumeSource through its fields.
 type RBDVolumeSourceRef struct{ Ref[RBDVolumeSource] }
@@ -3048,11 +2952,10 @@ func (r RBDVolumeSourceRef) ReadOnly() Ref[bool] { return Child[bool](r.Ref, "re
 
 // ResourceClaim is the Kubernetes API type, with every field taking a Val.
 type ResourceClaim struct {
-	Name    Val[string] `json:"name,omitzero"`
-	Request Val[string] `json:"request,omitzero"`
+	ValOf[ResourceClaim] `json:"-"`
+	Name                 Val[string] `json:"name,omitzero"`
+	Request              Val[string] `json:"request,omitzero"`
 }
-
-func (ResourceClaim) val(ResourceClaim) {}
 
 // ResourceClaimRef reads a ResourceClaim through its fields.
 type ResourceClaimRef struct{ Ref[ResourceClaim] }
@@ -3066,12 +2969,11 @@ func (r ResourceClaimRef) Request() Ref[string] { return Child[string](r.Ref, "r
 
 // ResourceFieldSelector is the Kubernetes API type, with every field taking a Val.
 type ResourceFieldSelector struct {
-	ContainerName Val[string] `json:"containerName,omitzero"`
-	Resource      Val[string] `json:"resource,omitzero"`
-	Divisor       Val[string] `json:"divisor,omitzero"`
+	ValOf[ResourceFieldSelector] `json:"-"`
+	ContainerName                Val[string] `json:"containerName,omitzero"`
+	Resource                     Val[string] `json:"resource,omitzero"`
+	Divisor                      Val[string] `json:"divisor,omitzero"`
 }
-
-func (ResourceFieldSelector) val(ResourceFieldSelector) {}
 
 // ResourceFieldSelectorRef reads a ResourceFieldSelector through its fields.
 type ResourceFieldSelectorRef struct{ Ref[ResourceFieldSelector] }
@@ -3091,12 +2993,11 @@ func (r ResourceFieldSelectorRef) Divisor() Ref[string] { return Child[string](r
 
 // ResourceRequirements is the Kubernetes API type, with every field taking a Val.
 type ResourceRequirements struct {
-	Limits   Val[map[string]string] `json:"limits,omitzero"`
-	Requests Val[map[string]string] `json:"requests,omitzero"`
-	Claims   Val[[]ResourceClaim]   `json:"claims,omitzero"`
+	ValOf[ResourceRequirements] `json:"-"`
+	Limits                      Val[map[string]string] `json:"limits,omitzero"`
+	Requests                    Val[map[string]string] `json:"requests,omitzero"`
+	Claims                      Val[[]ResourceClaim]   `json:"claims,omitzero"`
 }
-
-func (ResourceRequirements) val(ResourceRequirements) {}
 
 // ResourceRequirementsRef reads a ResourceRequirements through its fields.
 type ResourceRequirementsRef struct{ Ref[ResourceRequirements] }
@@ -3120,11 +3021,10 @@ func (r ResourceRequirementsRef) Claims() Ref[[]ResourceClaim] {
 
 // RollingUpdateDeployment is the Kubernetes API type, with every field taking a Val.
 type RollingUpdateDeployment struct {
-	MaxUnavailable Val[int] `json:"maxUnavailable,omitzero"`
-	MaxSurge       Val[int] `json:"maxSurge,omitzero"`
+	ValOf[RollingUpdateDeployment] `json:"-"`
+	MaxUnavailable                 Val[int] `json:"maxUnavailable,omitzero"`
+	MaxSurge                       Val[int] `json:"maxSurge,omitzero"`
 }
-
-func (RollingUpdateDeployment) val(RollingUpdateDeployment) {}
 
 // RollingUpdateDeploymentRef reads a RollingUpdateDeployment through its fields.
 type RollingUpdateDeploymentRef struct{ Ref[RollingUpdateDeployment] }
@@ -3142,13 +3042,12 @@ func (r RollingUpdateDeploymentRef) MaxSurge() Ref[int] { return Child[int](r.Re
 
 // SELinuxOptions is the Kubernetes API type, with every field taking a Val.
 type SELinuxOptions struct {
-	User  Val[string] `json:"user,omitzero"`
-	Role  Val[string] `json:"role,omitzero"`
-	Type  Val[string] `json:"type,omitzero"`
-	Level Val[string] `json:"level,omitzero"`
+	ValOf[SELinuxOptions] `json:"-"`
+	User                  Val[string] `json:"user,omitzero"`
+	Role                  Val[string] `json:"role,omitzero"`
+	Type                  Val[string] `json:"type,omitzero"`
+	Level                 Val[string] `json:"level,omitzero"`
 }
-
-func (SELinuxOptions) val(SELinuxOptions) {}
 
 // SELinuxOptionsRef reads a SELinuxOptions through its fields.
 type SELinuxOptionsRef struct{ Ref[SELinuxOptions] }
@@ -3166,19 +3065,18 @@ func (r SELinuxOptionsRef) Level() Ref[string] { return Child[string](r.Ref, "le
 
 // ScaleIOVolumeSource is the Kubernetes API type, with every field taking a Val.
 type ScaleIOVolumeSource struct {
-	Gateway          Val[string]               `json:"gateway,omitzero"`
-	System           Val[string]               `json:"system,omitzero"`
-	SecretRef        Val[LocalObjectReference] `json:"secretRef,omitzero"`
-	SslEnabled       Val[bool]                 `json:"sslEnabled,omitzero"`
-	ProtectionDomain Val[string]               `json:"protectionDomain,omitzero"`
-	StoragePool      Val[string]               `json:"storagePool,omitzero"`
-	StorageMode      Val[string]               `json:"storageMode,omitzero"`
-	VolumeName       Val[string]               `json:"volumeName,omitzero"`
-	FsType           Val[string]               `json:"fsType,omitzero"`
-	ReadOnly         Val[bool]                 `json:"readOnly,omitzero"`
+	ValOf[ScaleIOVolumeSource] `json:"-"`
+	Gateway                    Val[string]               `json:"gateway,omitzero"`
+	System                     Val[string]               `json:"system,omitzero"`
+	SecretRef                  Val[LocalObjectReference] `json:"secretRef,omitzero"`
+	SslEnabled                 Val[bool]                 `json:"sslEnabled,omitzero"`
+	ProtectionDomain           Val[string]               `json:"protectionDomain,omitzero"`
+	StoragePool                Val[string]               `json:"storagePool,omitzero"`
+	StorageMode                Val[string]               `json:"storageMode,omitzero"`
+	VolumeName                 Val[string]               `json:"volumeName,omitzero"`
+	FsType                     Val[string]               `json:"fsType,omitzero"`
+	ReadOnly                   Val[bool]                 `json:"readOnly,omitzero"`
 }
-
-func (ScaleIOVolumeSource) val(ScaleIOVolumeSource) {}
 
 // ScaleIOVolumeSourceRef reads a ScaleIOVolumeSource through its fields.
 type ScaleIOVolumeSourceRef struct{ Ref[ScaleIOVolumeSource] }
@@ -3214,11 +3112,10 @@ func (r ScaleIOVolumeSourceRef) ReadOnly() Ref[bool] { return Child[bool](r.Ref,
 
 // SeccompProfile is the Kubernetes API type, with every field taking a Val.
 type SeccompProfile struct {
-	Type             Val[string] `json:"type,omitzero"`
-	LocalhostProfile Val[string] `json:"localhostProfile,omitzero"`
+	ValOf[SeccompProfile] `json:"-"`
+	Type                  Val[string] `json:"type,omitzero"`
+	LocalhostProfile      Val[string] `json:"localhostProfile,omitzero"`
 }
-
-func (SeccompProfile) val(SeccompProfile) {}
 
 // SeccompProfileRef reads a SeccompProfile through its fields.
 type SeccompProfileRef struct{ Ref[SeccompProfile] }
@@ -3234,11 +3131,10 @@ func (r SeccompProfileRef) LocalhostProfile() Ref[string] {
 
 // SecretEnvSource is the Kubernetes API type, with every field taking a Val.
 type SecretEnvSource struct {
-	Name     Val[string] `json:"name,omitzero"`
-	Optional Val[bool]   `json:"optional,omitzero"`
+	ValOf[SecretEnvSource] `json:"-"`
+	Name                   Val[string] `json:"name,omitzero"`
+	Optional               Val[bool]   `json:"optional,omitzero"`
 }
-
-func (SecretEnvSource) val(SecretEnvSource) {}
 
 // SecretEnvSourceRef reads a SecretEnvSource through its fields.
 type SecretEnvSourceRef struct{ Ref[SecretEnvSource] }
@@ -3252,12 +3148,11 @@ func (r SecretEnvSourceRef) Optional() Ref[bool] { return Child[bool](r.Ref, "op
 
 // SecretKeySelector is the Kubernetes API type, with every field taking a Val.
 type SecretKeySelector struct {
-	Name     Val[string] `json:"name,omitzero"`
-	Key      Val[string] `json:"key,omitzero"`
-	Optional Val[bool]   `json:"optional,omitzero"`
+	ValOf[SecretKeySelector] `json:"-"`
+	Name                     Val[string] `json:"name,omitzero"`
+	Key                      Val[string] `json:"key,omitzero"`
+	Optional                 Val[bool]   `json:"optional,omitzero"`
 }
-
-func (SecretKeySelector) val(SecretKeySelector) {}
 
 // SecretKeySelectorRef reads a SecretKeySelector through its fields.
 type SecretKeySelectorRef struct{ Ref[SecretKeySelector] }
@@ -3275,12 +3170,11 @@ func (r SecretKeySelectorRef) Optional() Ref[bool] { return Child[bool](r.Ref, "
 
 // SecretProjection is the Kubernetes API type, with every field taking a Val.
 type SecretProjection struct {
-	Name     Val[string]      `json:"name,omitzero"`
-	Items    Val[[]KeyToPath] `json:"items,omitzero"`
-	Optional Val[bool]        `json:"optional,omitzero"`
+	ValOf[SecretProjection] `json:"-"`
+	Name                    Val[string]      `json:"name,omitzero"`
+	Items                   Val[[]KeyToPath] `json:"items,omitzero"`
+	Optional                Val[bool]        `json:"optional,omitzero"`
 }
-
-func (SecretProjection) val(SecretProjection) {}
 
 // SecretProjectionRef reads a SecretProjection through its fields.
 type SecretProjectionRef struct{ Ref[SecretProjection] }
@@ -3296,14 +3190,13 @@ func (r SecretProjectionRef) Optional() Ref[bool] { return Child[bool](r.Ref, "o
 
 // SecretVolumeSource is the Kubernetes API type, with every field taking a Val.
 type SecretVolumeSource struct {
-	SecretName  Val[string]      `json:"secretName,omitzero"`
-	Items       Val[[]KeyToPath] `json:"items,omitzero"`
-	DefaultMode Val[int]         `json:"defaultMode,omitzero"`
-	Optional    Val[bool]        `json:"optional,omitzero"`
-	DefaultUser Val[int]         `json:"defaultUser,omitzero"`
+	ValOf[SecretVolumeSource] `json:"-"`
+	SecretName                Val[string]      `json:"secretName,omitzero"`
+	Items                     Val[[]KeyToPath] `json:"items,omitzero"`
+	DefaultMode               Val[int]         `json:"defaultMode,omitzero"`
+	Optional                  Val[bool]        `json:"optional,omitzero"`
+	DefaultUser               Val[int]         `json:"defaultUser,omitzero"`
 }
-
-func (SecretVolumeSource) val(SecretVolumeSource) {}
 
 // SecretVolumeSourceRef reads a SecretVolumeSource through its fields.
 type SecretVolumeSourceRef struct{ Ref[SecretVolumeSource] }
@@ -3325,6 +3218,7 @@ func (r SecretVolumeSourceRef) DefaultUser() Ref[int] { return Child[int](r.Ref,
 
 // SecurityContext is the Kubernetes API type, with every field taking a Val.
 type SecurityContext struct {
+	ValOf[SecurityContext]   `json:"-"`
 	Capabilities             Val[Capabilities]                  `json:"capabilities,omitzero"`
 	Privileged               Val[bool]                          `json:"privileged,omitzero"`
 	SeLinuxOptions           Val[SELinuxOptions]                `json:"seLinuxOptions,omitzero"`
@@ -3338,8 +3232,6 @@ type SecurityContext struct {
 	SeccompProfile           Val[SeccompProfile]                `json:"seccompProfile,omitzero"`
 	AppArmorProfile          Val[AppArmorProfile]               `json:"appArmorProfile,omitzero"`
 }
-
-func (SecurityContext) val(SecurityContext) {}
 
 // SecurityContextRef reads a SecurityContext through its fields.
 type SecurityContextRef struct{ Ref[SecurityContext] }
@@ -3387,14 +3279,13 @@ func (r SecurityContextRef) AppArmorProfile() AppArmorProfileRef {
 
 // Service is the Kubernetes API type, with every field taking a Val.
 type Service struct {
-	ApiVersion Val[string]        `json:"apiVersion,omitzero"`
-	Kind       Val[string]        `json:"kind,omitzero"`
-	Metadata   Val[ObjectMeta]    `json:"metadata,omitzero"`
-	Spec       Val[ServiceSpec]   `json:"spec,omitzero"`
-	Status     Val[ServiceStatus] `json:"status,omitzero"`
+	ValOf[Service] `json:"-"`
+	ApiVersion     Val[string]        `json:"apiVersion,omitzero"`
+	Kind           Val[string]        `json:"kind,omitzero"`
+	Metadata       Val[ObjectMeta]    `json:"metadata,omitzero"`
+	Spec           Val[ServiceSpec]   `json:"spec,omitzero"`
+	Status         Val[ServiceStatus] `json:"status,omitzero"`
 }
-
-func (Service) val(Service) {}
 
 // ServiceRef reads a Service through its fields.
 type ServiceRef struct{ Ref[Service] }
@@ -3418,13 +3309,12 @@ func (r ServiceRef) Status() ServiceStatusRef {
 
 // ServiceAccountTokenProjection is the Kubernetes API type, with every field taking a Val.
 type ServiceAccountTokenProjection struct {
-	Audience          Val[string] `json:"audience,omitzero"`
-	ExpirationSeconds Val[int]    `json:"expirationSeconds,omitzero"`
-	Path              Val[string] `json:"path,omitzero"`
-	User              Val[int]    `json:"user,omitzero"`
+	ValOf[ServiceAccountTokenProjection] `json:"-"`
+	Audience                             Val[string] `json:"audience,omitzero"`
+	ExpirationSeconds                    Val[int]    `json:"expirationSeconds,omitzero"`
+	Path                                 Val[string] `json:"path,omitzero"`
+	User                                 Val[int]    `json:"user,omitzero"`
 }
-
-func (ServiceAccountTokenProjection) val(ServiceAccountTokenProjection) {}
 
 // ServiceAccountTokenProjectionRef reads a ServiceAccountTokenProjection through its fields.
 type ServiceAccountTokenProjectionRef struct {
@@ -3450,15 +3340,14 @@ func (r ServiceAccountTokenProjectionRef) User() Ref[int] { return Child[int](r.
 
 // ServicePort is the Kubernetes API type, with every field taking a Val.
 type ServicePort struct {
-	Name        Val[string] `json:"name,omitzero"`
-	Protocol    Val[string] `json:"protocol,omitzero"`
-	AppProtocol Val[string] `json:"appProtocol,omitzero"`
-	Port        Val[int]    `json:"port,omitzero"`
-	TargetPort  Val[int]    `json:"targetPort,omitzero"`
-	NodePort    Val[int]    `json:"nodePort,omitzero"`
+	ValOf[ServicePort] `json:"-"`
+	Name               Val[string] `json:"name,omitzero"`
+	Protocol           Val[string] `json:"protocol,omitzero"`
+	AppProtocol        Val[string] `json:"appProtocol,omitzero"`
+	Port               Val[int]    `json:"port,omitzero"`
+	TargetPort         Val[int]    `json:"targetPort,omitzero"`
+	NodePort           Val[int]    `json:"nodePort,omitzero"`
 }
-
-func (ServicePort) val(ServicePort) {}
 
 // ServicePortRef reads a ServicePort through its fields.
 type ServicePortRef struct{ Ref[ServicePort] }
@@ -3480,6 +3369,7 @@ func (r ServicePortRef) NodePort() Ref[int] { return Child[int](r.Ref, "nodePort
 
 // ServiceSpec is the Kubernetes API type, with every field taking a Val.
 type ServiceSpec struct {
+	ValOf[ServiceSpec]            `json:"-"`
 	Ports                         Val[[]ServicePort]         `json:"ports,omitzero"`
 	Selector                      Val[map[string]string]     `json:"selector,omitzero"`
 	ClusterIP                     Val[string]                `json:"clusterIP,omitzero"`
@@ -3501,8 +3391,6 @@ type ServiceSpec struct {
 	InternalTrafficPolicy         Val[string]                `json:"internalTrafficPolicy,omitzero"`
 	TrafficDistribution           Val[string]                `json:"trafficDistribution,omitzero"`
 }
-
-func (ServiceSpec) val(ServiceSpec) {}
 
 // ServiceSpecRef reads a ServiceSpec through its fields.
 type ServiceSpecRef struct{ Ref[ServiceSpec] }
@@ -3572,11 +3460,10 @@ func (r ServiceSpecRef) TrafficDistribution() Ref[string] {
 
 // ServiceStatus is the Kubernetes API type, with every field taking a Val.
 type ServiceStatus struct {
-	LoadBalancer Val[LoadBalancerStatus] `json:"loadBalancer,omitzero"`
-	Conditions   Val[[]Condition]        `json:"conditions,omitzero"`
+	ValOf[ServiceStatus] `json:"-"`
+	LoadBalancer         Val[LoadBalancerStatus] `json:"loadBalancer,omitzero"`
+	Conditions           Val[[]Condition]        `json:"conditions,omitzero"`
 }
-
-func (ServiceStatus) val(ServiceStatus) {}
 
 // ServiceStatusRef reads a ServiceStatus through its fields.
 type ServiceStatusRef struct{ Ref[ServiceStatus] }
@@ -3594,10 +3481,9 @@ func (r ServiceStatusRef) Conditions() Ref[[]Condition] {
 
 // SessionAffinityConfig is the Kubernetes API type, with every field taking a Val.
 type SessionAffinityConfig struct {
-	ClientIP Val[ClientIPConfig] `json:"clientIP,omitzero"`
+	ValOf[SessionAffinityConfig] `json:"-"`
+	ClientIP                     Val[ClientIPConfig] `json:"clientIP,omitzero"`
 }
-
-func (SessionAffinityConfig) val(SessionAffinityConfig) {}
 
 // SessionAffinityConfigRef reads a SessionAffinityConfig through its fields.
 type SessionAffinityConfigRef struct{ Ref[SessionAffinityConfig] }
@@ -3613,10 +3499,9 @@ func (r SessionAffinityConfigRef) ClientIP() ClientIPConfigRef {
 
 // SleepAction is the Kubernetes API type, with every field taking a Val.
 type SleepAction struct {
-	Seconds Val[int] `json:"seconds,omitzero"`
+	ValOf[SleepAction] `json:"-"`
+	Seconds            Val[int] `json:"seconds,omitzero"`
 }
-
-func (SleepAction) val(SleepAction) {}
 
 // SleepActionRef reads a SleepAction through its fields.
 type SleepActionRef struct{ Ref[SleepAction] }
@@ -3628,14 +3513,13 @@ func (r SleepActionRef) Seconds() Ref[int] { return Child[int](r.Ref, "seconds")
 
 // StorageOSVolumeSource is the Kubernetes API type, with every field taking a Val.
 type StorageOSVolumeSource struct {
-	VolumeName      Val[string]               `json:"volumeName,omitzero"`
-	VolumeNamespace Val[string]               `json:"volumeNamespace,omitzero"`
-	FsType          Val[string]               `json:"fsType,omitzero"`
-	ReadOnly        Val[bool]                 `json:"readOnly,omitzero"`
-	SecretRef       Val[LocalObjectReference] `json:"secretRef,omitzero"`
+	ValOf[StorageOSVolumeSource] `json:"-"`
+	VolumeName                   Val[string]               `json:"volumeName,omitzero"`
+	VolumeNamespace              Val[string]               `json:"volumeNamespace,omitzero"`
+	FsType                       Val[string]               `json:"fsType,omitzero"`
+	ReadOnly                     Val[bool]                 `json:"readOnly,omitzero"`
+	SecretRef                    Val[LocalObjectReference] `json:"secretRef,omitzero"`
 }
-
-func (StorageOSVolumeSource) val(StorageOSVolumeSource) {}
 
 // StorageOSVolumeSourceRef reads a StorageOSVolumeSource through its fields.
 type StorageOSVolumeSourceRef struct{ Ref[StorageOSVolumeSource] }
@@ -3661,11 +3545,10 @@ func (r StorageOSVolumeSourceRef) SecretRef() LocalObjectReferenceRef {
 
 // Sysctl is the Kubernetes API type, with every field taking a Val.
 type Sysctl struct {
-	Name  Val[string] `json:"name,omitzero"`
-	Value Val[string] `json:"value,omitzero"`
+	ValOf[Sysctl] `json:"-"`
+	Name          Val[string] `json:"name,omitzero"`
+	Value         Val[string] `json:"value,omitzero"`
 }
-
-func (Sysctl) val(Sysctl) {}
 
 // SysctlRef reads a Sysctl through its fields.
 type SysctlRef struct{ Ref[Sysctl] }
@@ -3679,11 +3562,10 @@ func (r SysctlRef) Value() Ref[string] { return Child[string](r.Ref, "value") }
 
 // TCPSocketAction is the Kubernetes API type, with every field taking a Val.
 type TCPSocketAction struct {
-	Port Val[int]    `json:"port,omitzero"`
-	Host Val[string] `json:"host,omitzero"`
+	ValOf[TCPSocketAction] `json:"-"`
+	Port                   Val[int]    `json:"port,omitzero"`
+	Host                   Val[string] `json:"host,omitzero"`
 }
-
-func (TCPSocketAction) val(TCPSocketAction) {}
 
 // TCPSocketActionRef reads a TCPSocketAction through its fields.
 type TCPSocketActionRef struct{ Ref[TCPSocketAction] }
@@ -3697,14 +3579,13 @@ func (r TCPSocketActionRef) Host() Ref[string] { return Child[string](r.Ref, "ho
 
 // Toleration is the Kubernetes API type, with every field taking a Val.
 type Toleration struct {
+	ValOf[Toleration] `json:"-"`
 	Key               Val[string] `json:"key,omitzero"`
 	Operator          Val[string] `json:"operator,omitzero"`
 	Value             Val[string] `json:"value,omitzero"`
 	Effect            Val[string] `json:"effect,omitzero"`
 	TolerationSeconds Val[int]    `json:"tolerationSeconds,omitzero"`
 }
-
-func (Toleration) val(Toleration) {}
 
 // TolerationRef reads a Toleration through its fields.
 type TolerationRef struct{ Ref[Toleration] }
@@ -3724,17 +3605,16 @@ func (r TolerationRef) TolerationSeconds() Ref[int] { return Child[int](r.Ref, "
 
 // TopologySpreadConstraint is the Kubernetes API type, with every field taking a Val.
 type TopologySpreadConstraint struct {
-	MaxSkew            Val[int]           `json:"maxSkew,omitzero"`
-	TopologyKey        Val[string]        `json:"topologyKey,omitzero"`
-	WhenUnsatisfiable  Val[string]        `json:"whenUnsatisfiable,omitzero"`
-	LabelSelector      Val[LabelSelector] `json:"labelSelector,omitzero"`
-	MinDomains         Val[int]           `json:"minDomains,omitzero"`
-	NodeAffinityPolicy Val[string]        `json:"nodeAffinityPolicy,omitzero"`
-	NodeTaintsPolicy   Val[string]        `json:"nodeTaintsPolicy,omitzero"`
-	MatchLabelKeys     Val[[]string]      `json:"matchLabelKeys,omitzero"`
+	ValOf[TopologySpreadConstraint] `json:"-"`
+	MaxSkew                         Val[int]           `json:"maxSkew,omitzero"`
+	TopologyKey                     Val[string]        `json:"topologyKey,omitzero"`
+	WhenUnsatisfiable               Val[string]        `json:"whenUnsatisfiable,omitzero"`
+	LabelSelector                   Val[LabelSelector] `json:"labelSelector,omitzero"`
+	MinDomains                      Val[int]           `json:"minDomains,omitzero"`
+	NodeAffinityPolicy              Val[string]        `json:"nodeAffinityPolicy,omitzero"`
+	NodeTaintsPolicy                Val[string]        `json:"nodeTaintsPolicy,omitzero"`
+	MatchLabelKeys                  Val[[]string]      `json:"matchLabelKeys,omitzero"`
 }
-
-func (TopologySpreadConstraint) val(TopologySpreadConstraint) {}
 
 // TopologySpreadConstraintRef reads a TopologySpreadConstraint through its fields.
 type TopologySpreadConstraintRef struct{ Ref[TopologySpreadConstraint] }
@@ -3774,11 +3654,10 @@ func (r TopologySpreadConstraintRef) MatchLabelKeys() Ref[[]string] {
 
 // TypeMeta is the Kubernetes API type, with every field taking a Val.
 type TypeMeta struct {
-	Kind       Val[string] `json:"kind,omitzero"`
-	ApiVersion Val[string] `json:"apiVersion,omitzero"`
+	ValOf[TypeMeta] `json:"-"`
+	Kind            Val[string] `json:"kind,omitzero"`
+	ApiVersion      Val[string] `json:"apiVersion,omitzero"`
 }
-
-func (TypeMeta) val(TypeMeta) {}
 
 // TypeMetaRef reads a TypeMeta through its fields.
 type TypeMetaRef struct{ Ref[TypeMeta] }
@@ -3792,12 +3671,11 @@ func (r TypeMetaRef) ApiVersion() Ref[string] { return Child[string](r.Ref, "api
 
 // TypedLocalObjectReference is the Kubernetes API type, with every field taking a Val.
 type TypedLocalObjectReference struct {
-	ApiGroup Val[string] `json:"apiGroup,omitzero"`
-	Kind     Val[string] `json:"kind,omitzero"`
-	Name     Val[string] `json:"name,omitzero"`
+	ValOf[TypedLocalObjectReference] `json:"-"`
+	ApiGroup                         Val[string] `json:"apiGroup,omitzero"`
+	Kind                             Val[string] `json:"kind,omitzero"`
+	Name                             Val[string] `json:"name,omitzero"`
 }
-
-func (TypedLocalObjectReference) val(TypedLocalObjectReference) {}
 
 // TypedLocalObjectReferenceRef reads a TypedLocalObjectReference through its fields.
 type TypedLocalObjectReferenceRef struct{ Ref[TypedLocalObjectReference] }
@@ -3815,13 +3693,12 @@ func (r TypedLocalObjectReferenceRef) Name() Ref[string] { return Child[string](
 
 // TypedObjectReference is the Kubernetes API type, with every field taking a Val.
 type TypedObjectReference struct {
-	ApiGroup  Val[string] `json:"apiGroup,omitzero"`
-	Kind      Val[string] `json:"kind,omitzero"`
-	Name      Val[string] `json:"name,omitzero"`
-	Namespace Val[string] `json:"namespace,omitzero"`
+	ValOf[TypedObjectReference] `json:"-"`
+	ApiGroup                    Val[string] `json:"apiGroup,omitzero"`
+	Kind                        Val[string] `json:"kind,omitzero"`
+	Name                        Val[string] `json:"name,omitzero"`
+	Namespace                   Val[string] `json:"namespace,omitzero"`
 }
-
-func (TypedObjectReference) val(TypedObjectReference) {}
 
 // TypedObjectReferenceRef reads a TypedObjectReference through its fields.
 type TypedObjectReferenceRef struct{ Ref[TypedObjectReference] }
@@ -3841,6 +3718,7 @@ func (r TypedObjectReferenceRef) Namespace() Ref[string] { return Child[string](
 
 // Volume is the Kubernetes API type, with every field taking a Val.
 type Volume struct {
+	ValOf[Volume]         `json:"-"`
 	Name                  Val[string]                            `json:"name,omitzero"`
 	HostPath              Val[HostPathVolumeSource]              `json:"hostPath,omitzero"`
 	EmptyDir              Val[EmptyDirVolumeSource]              `json:"emptyDir,omitzero"`
@@ -3873,8 +3751,6 @@ type Volume struct {
 	Ephemeral             Val[EphemeralVolumeSource]             `json:"ephemeral,omitzero"`
 	Image                 Val[ImageVolumeSource]                 `json:"image,omitzero"`
 }
-
-func (Volume) val(Volume) {}
 
 // VolumeRef reads a Volume through its fields.
 type VolumeRef struct{ Ref[Volume] }
@@ -4006,11 +3882,10 @@ func (r VolumeRef) Image() ImageVolumeSourceRef {
 
 // VolumeDevice is the Kubernetes API type, with every field taking a Val.
 type VolumeDevice struct {
-	Name       Val[string] `json:"name,omitzero"`
-	DevicePath Val[string] `json:"devicePath,omitzero"`
+	ValOf[VolumeDevice] `json:"-"`
+	Name                Val[string] `json:"name,omitzero"`
+	DevicePath          Val[string] `json:"devicePath,omitzero"`
 }
-
-func (VolumeDevice) val(VolumeDevice) {}
 
 // VolumeDeviceRef reads a VolumeDevice through its fields.
 type VolumeDeviceRef struct{ Ref[VolumeDevice] }
@@ -4024,17 +3899,16 @@ func (r VolumeDeviceRef) DevicePath() Ref[string] { return Child[string](r.Ref, 
 
 // VolumeMount is the Kubernetes API type, with every field taking a Val.
 type VolumeMount struct {
-	Name              Val[string]   `json:"name,omitzero"`
-	ReadOnly          Val[bool]     `json:"readOnly,omitzero"`
-	RecursiveReadOnly Val[string]   `json:"recursiveReadOnly,omitzero"`
-	MountPath         Val[string]   `json:"mountPath,omitzero"`
-	SubPath           Val[string]   `json:"subPath,omitzero"`
-	MountPropagation  Val[string]   `json:"mountPropagation,omitzero"`
-	SubPathExpr       Val[string]   `json:"subPathExpr,omitzero"`
-	BindMountOptions  Val[[]string] `json:"bindMountOptions,omitzero"`
+	ValOf[VolumeMount] `json:"-"`
+	Name               Val[string]   `json:"name,omitzero"`
+	ReadOnly           Val[bool]     `json:"readOnly,omitzero"`
+	RecursiveReadOnly  Val[string]   `json:"recursiveReadOnly,omitzero"`
+	MountPath          Val[string]   `json:"mountPath,omitzero"`
+	SubPath            Val[string]   `json:"subPath,omitzero"`
+	MountPropagation   Val[string]   `json:"mountPropagation,omitzero"`
+	SubPathExpr        Val[string]   `json:"subPathExpr,omitzero"`
+	BindMountOptions   Val[[]string] `json:"bindMountOptions,omitzero"`
 }
-
-func (VolumeMount) val(VolumeMount) {}
 
 // VolumeMountRef reads a VolumeMount through its fields.
 type VolumeMountRef struct{ Ref[VolumeMount] }
@@ -4066,15 +3940,14 @@ func (r VolumeMountRef) BindMountOptions() Ref[[]string] {
 
 // VolumeProjection is the Kubernetes API type, with every field taking a Val.
 type VolumeProjection struct {
-	Secret              Val[SecretProjection]              `json:"secret,omitzero"`
-	DownwardAPI         Val[DownwardAPIProjection]         `json:"downwardAPI,omitzero"`
-	ConfigMap           Val[ConfigMapProjection]           `json:"configMap,omitzero"`
-	ServiceAccountToken Val[ServiceAccountTokenProjection] `json:"serviceAccountToken,omitzero"`
-	ClusterTrustBundle  Val[ClusterTrustBundleProjection]  `json:"clusterTrustBundle,omitzero"`
-	PodCertificate      Val[PodCertificateProjection]      `json:"podCertificate,omitzero"`
+	ValOf[VolumeProjection] `json:"-"`
+	Secret                  Val[SecretProjection]              `json:"secret,omitzero"`
+	DownwardAPI             Val[DownwardAPIProjection]         `json:"downwardAPI,omitzero"`
+	ConfigMap               Val[ConfigMapProjection]           `json:"configMap,omitzero"`
+	ServiceAccountToken     Val[ServiceAccountTokenProjection] `json:"serviceAccountToken,omitzero"`
+	ClusterTrustBundle      Val[ClusterTrustBundleProjection]  `json:"clusterTrustBundle,omitzero"`
+	PodCertificate          Val[PodCertificateProjection]      `json:"podCertificate,omitzero"`
 }
-
-func (VolumeProjection) val(VolumeProjection) {}
 
 // VolumeProjectionRef reads a VolumeProjection through its fields.
 type VolumeProjectionRef struct{ Ref[VolumeProjection] }
@@ -4108,11 +3981,10 @@ func (r VolumeProjectionRef) PodCertificate() PodCertificateProjectionRef {
 
 // VolumeResourceRequirements is the Kubernetes API type, with every field taking a Val.
 type VolumeResourceRequirements struct {
-	Limits   Val[map[string]string] `json:"limits,omitzero"`
-	Requests Val[map[string]string] `json:"requests,omitzero"`
+	ValOf[VolumeResourceRequirements] `json:"-"`
+	Limits                            Val[map[string]string] `json:"limits,omitzero"`
+	Requests                          Val[map[string]string] `json:"requests,omitzero"`
 }
-
-func (VolumeResourceRequirements) val(VolumeResourceRequirements) {}
 
 // VolumeResourceRequirementsRef reads a VolumeResourceRequirements through its fields.
 type VolumeResourceRequirementsRef struct {
@@ -4134,6 +4006,7 @@ func (r VolumeResourceRequirementsRef) Requests() Ref[map[string]string] {
 
 // VolumeSource is the Kubernetes API type, with every field taking a Val.
 type VolumeSource struct {
+	ValOf[VolumeSource]   `json:"-"`
 	HostPath              Val[HostPathVolumeSource]              `json:"hostPath,omitzero"`
 	EmptyDir              Val[EmptyDirVolumeSource]              `json:"emptyDir,omitzero"`
 	GcePersistentDisk     Val[GCEPersistentDiskVolumeSource]     `json:"gcePersistentDisk,omitzero"`
@@ -4165,8 +4038,6 @@ type VolumeSource struct {
 	Ephemeral             Val[EphemeralVolumeSource]             `json:"ephemeral,omitzero"`
 	Image                 Val[ImageVolumeSource]                 `json:"image,omitzero"`
 }
-
-func (VolumeSource) val(VolumeSource) {}
 
 // VolumeSourceRef reads a VolumeSource through its fields.
 type VolumeSourceRef struct{ Ref[VolumeSource] }
@@ -4296,13 +4167,12 @@ func (r VolumeSourceRef) Image() ImageVolumeSourceRef {
 
 // VsphereVirtualDiskVolumeSource is the Kubernetes API type, with every field taking a Val.
 type VsphereVirtualDiskVolumeSource struct {
-	VolumePath        Val[string] `json:"volumePath,omitzero"`
-	FsType            Val[string] `json:"fsType,omitzero"`
-	StoragePolicyName Val[string] `json:"storagePolicyName,omitzero"`
-	StoragePolicyID   Val[string] `json:"storagePolicyID,omitzero"`
+	ValOf[VsphereVirtualDiskVolumeSource] `json:"-"`
+	VolumePath                            Val[string] `json:"volumePath,omitzero"`
+	FsType                                Val[string] `json:"fsType,omitzero"`
+	StoragePolicyName                     Val[string] `json:"storagePolicyName,omitzero"`
+	StoragePolicyID                       Val[string] `json:"storagePolicyID,omitzero"`
 }
-
-func (VsphereVirtualDiskVolumeSource) val(VsphereVirtualDiskVolumeSource) {}
 
 // VsphereVirtualDiskVolumeSourceRef reads a VsphereVirtualDiskVolumeSource through its fields.
 type VsphereVirtualDiskVolumeSourceRef struct {
@@ -4332,11 +4202,10 @@ func (r VsphereVirtualDiskVolumeSourceRef) StoragePolicyID() Ref[string] {
 
 // WeightedPodAffinityTerm is the Kubernetes API type, with every field taking a Val.
 type WeightedPodAffinityTerm struct {
-	Weight          Val[int]             `json:"weight,omitzero"`
-	PodAffinityTerm Val[PodAffinityTerm] `json:"podAffinityTerm,omitzero"`
+	ValOf[WeightedPodAffinityTerm] `json:"-"`
+	Weight                         Val[int]             `json:"weight,omitzero"`
+	PodAffinityTerm                Val[PodAffinityTerm] `json:"podAffinityTerm,omitzero"`
 }
-
-func (WeightedPodAffinityTerm) val(WeightedPodAffinityTerm) {}
 
 // WeightedPodAffinityTermRef reads a WeightedPodAffinityTerm through its fields.
 type WeightedPodAffinityTermRef struct{ Ref[WeightedPodAffinityTerm] }
@@ -4354,13 +4223,12 @@ func (r WeightedPodAffinityTermRef) PodAffinityTerm() PodAffinityTermRef {
 
 // WindowsSecurityContextOptions is the Kubernetes API type, with every field taking a Val.
 type WindowsSecurityContextOptions struct {
-	GmsaCredentialSpecName Val[string] `json:"gmsaCredentialSpecName,omitzero"`
-	GmsaCredentialSpec     Val[string] `json:"gmsaCredentialSpec,omitzero"`
-	RunAsUserName          Val[string] `json:"runAsUserName,omitzero"`
-	HostProcess            Val[bool]   `json:"hostProcess,omitzero"`
+	ValOf[WindowsSecurityContextOptions] `json:"-"`
+	GmsaCredentialSpecName               Val[string] `json:"gmsaCredentialSpecName,omitzero"`
+	GmsaCredentialSpec                   Val[string] `json:"gmsaCredentialSpec,omitzero"`
+	RunAsUserName                        Val[string] `json:"runAsUserName,omitzero"`
+	HostProcess                          Val[bool]   `json:"hostProcess,omitzero"`
 }
-
-func (WindowsSecurityContextOptions) val(WindowsSecurityContextOptions) {}
 
 // WindowsSecurityContextOptionsRef reads a WindowsSecurityContextOptions through its fields.
 type WindowsSecurityContextOptionsRef struct {

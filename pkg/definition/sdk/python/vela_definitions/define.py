@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from typing import Any, Dict, Sequence
 
-from .core import P, Ref, Val, _cue, _publish
+from .core import Action, P, Ref, Val, _cue, _publish
 
 NULL: Ref[Any] = Ref("null")
 """CUE's null: a None is left out of a published dict."""
@@ -130,3 +130,8 @@ def define(kind: str, name: str, spec: Any, imports: Sequence[str] = (), helpers
     values the spec uses that are not part of it, such as #definitions, built
     like the spec or written as CUE."""
     return json.dumps({"kind": kind, "name": name, "imports": list(imports), "helpers": helpers if isinstance(helpers, str) else _publish(helpers), "spec": _publish(spec)})
+
+
+def call(action: Action[Any, Any], params: Any) -> Dict[str, Any]:
+    """A package function called with params: list its package in imports."""
+    return {"$and": [{"$cue": action.action}, {"$params": _publish(params)}]}

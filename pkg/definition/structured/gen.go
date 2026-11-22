@@ -191,17 +191,28 @@ func genOf(e ast.Expr) (*genType, error) {
 			return &genType{kind: e.Name}, nil
 		case "float":
 			return &genType{kind: "number"}, nil
+		case "true", "false":
+			return &genType{kind: "bool"}, nil
 		}
 		if strings.HasPrefix(e.Name, "#") {
 			return &genType{kind: "ref", ref: strings.TrimPrefix(e.Name, "#")}, nil
 		}
 		return &genType{kind: "any"}, nil
 	case *ast.BasicLit:
-		if e.Kind == token.STRING {
+		switch e.Kind {
+		case token.STRING:
 			s, _ := literal.Unquote(e.Value)
 			return &genType{kind: "enum", enums: []string{s}}, nil
+		case token.INT:
+			return &genType{kind: "int"}, nil
+		case token.FLOAT:
+			return &genType{kind: "number"}, nil
+		case token.TRUE, token.FALSE:
+			return &genType{kind: "bool"}, nil
 		}
 		return &genType{kind: "any"}, nil
+	case *ast.Interpolation:
+		return &genType{kind: "string"}, nil
 	case *ast.UnaryExpr:
 		return genOf(e.X)
 	case *ast.ParenExpr:
@@ -218,27 +229,37 @@ func genOf(e ast.Expr) (*genType, error) {
 				flatten(b.Y)
 				return
 			}
-			if u, ok := x.(*ast.UnaryExpr); ok && u.Op == token.MUL {
-				return // the default stands for its type
-			}
 			alts = append(alts, x)
 		}
 		flatten(e)
+		// A disjunction of strings is an enum; otherwise one type, which a
+		// default of it or string literals beside string are part of.
 		var enums []string
+		var others []*genType
 		for _, a := range alts {
 			t, err := genOf(a)
 			if err != nil {
 				return nil, err
 			}
-			if t.kind != "enum" {
-				if len(alts) == 1 {
-					return t, nil
-				}
+			if t.kind == "enum" {
+				enums = append(enums, t.enums...)
+			} else {
+				others = append(others, t)
+			}
+		}
+		if len(others) == 0 {
+			return &genType{kind: "enum", enums: enums}, nil
+		}
+		t := others[0]
+		for _, o := range others[1:] {
+			if o.kind != t.kind || o.kind == "struct" || o.kind == "list" || o.kind == "ref" {
 				return &genType{kind: "any"}, nil
 			}
-			enums = append(enums, t.enums...)
 		}
-		return &genType{kind: "enum", enums: enums}, nil
+		if len(enums) > 0 && t.kind != "string" {
+			return &genType{kind: "any"}, nil
+		}
+		return t, nil
 	case *ast.ListLit:
 		if len(e.Elts) == 1 {
 			if el, ok := e.Elts[0].(*ast.Ellipsis); ok {

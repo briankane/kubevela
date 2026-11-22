@@ -156,6 +156,11 @@ func Each(key string, v any) Obj { return Obj{{"$list " + strings.TrimPrefix(key
 // All is the values unified.
 func All(vs ...any) Obj { return Obj{{"$and", Arr(vs)}} }
 
+// Call is a package function called with params: list its package in Imports.
+func Call[P, R any](a Action[P, R], params P) Obj {
+	return All(Cue(a.action), Obj{{"$params", publish(reflect.ValueOf(params))}})
+}
+
 // Decl declares parameters: each value a Param, or a RawParam.
 func Decl(params Obj) Obj {
 	out := make(Obj, 0, len(params))

@@ -51,14 +51,14 @@ func writeMirror(b *strings.Builder, name, doc string, fields []mirrorField) {
 	} else {
 		fmt.Fprintf(b, "\n// %s is generated.\n", name)
 	}
-	fmt.Fprintf(b, "type %s struct {\n", name)
+	fmt.Fprintf(b, "type %s struct {\n\tValOf[%s] `json:\"-\"`\n", name, name)
 	for _, f := range fields {
 		if f.doc != "" {
 			fmt.Fprintf(b, "\t// %s\n", f.doc)
 		}
 		fmt.Fprintf(b, "\t%s %s `json:\"%s,omitzero\"`\n", exported(goIdent(f.name)), f.val, f.name)
 	}
-	fmt.Fprintf(b, "}\n\nfunc (%s) val(%s) {}\n\n", name, name)
+	b.WriteString("}\n\n")
 	fmt.Fprintf(b, "// %sRef reads a %s through its fields.\ntype %sRef struct{ Ref[%s] }\n\n", name, name, name, name)
 	fmt.Fprintf(b, "// %sAt reads r through its fields.\nfunc %sAt(r Ref[%s]) %sRef { return %sRef{r} }\n", name, name, name, name, name)
 	for _, f := range fields {
@@ -337,8 +337,11 @@ func GenerateGoProviders(pkg string, pkgs map[string]string) (string, error) {
 			mb.write(name+"Params", "is what "+name+" takes.", pt)
 			mb.write(name+"Returns", "is what "+name+" returns.", rt)
 			action := path[strings.LastIndex(path, "/")+1:] + "." + labelName(fd.Label)
-			fmt.Fprintf(&b, "\n// %s is the action %s of %s.\nvar %s = Action[%sParams, %sReturns]{pkg: %q, action: %q}\n", name, action, path, name, name, name, path, action)
+			fmt.Fprintf(&b, "\n// %s is the action %s of %s.\nvar %s = NewAction[%sParams, %sReturns](%q, %q)\n", name, action, path, name, name, name, path, action)
 		}
+	}
+	if pkg != "sdk" {
+		return qualifySDK(b.String())
 	}
 	out, err := format.Source([]byte(b.String()))
 	if err != nil {
