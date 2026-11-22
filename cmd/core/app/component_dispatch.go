@@ -48,6 +48,7 @@ func setupComponentDispatch(manager ctrl.Manager, coreOptions *options.CoreOptio
 	klog.InfoS("Setting up the component signing key push")
 	return manager.Add(&component.TrustPusher{
 		Client:    manager.GetClient(),
+		Reader:    manager.GetAPIReader(),
 		Namespace: resolveControllerNamespace(coreOptions.Server.LeaderElectionNamespace),
 		Clusters:  joinedClusters(manager.GetClient()),
 		Recorder:  manager.GetEventRecorderFor("vela-core"), //nolint:staticcheck // the application controller records with the same API
