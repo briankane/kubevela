@@ -63,7 +63,7 @@ print(define(
 		},
 	},
 	imports=["encoding/base64", "encoding/json", "vela/builtin", "vela/http", "vela/kube", "vela/util"],
-	prelude={
+	helpers={
 		# #SecretRef names a key of a Secret in the step's namespace.
 		"#SecretRef": {
 			Doc("name"): "+usage=name is the name of the secret",

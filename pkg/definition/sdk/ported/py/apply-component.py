@@ -17,7 +17,7 @@ print(define(
 			"namespace": string().describe("Specify the namespace").default(""),
 		}),
 	}),
-	prelude={
+	helpers={
 		# A step delivering the Application's own components.
 		Let("DeliveryStep"): all_of(cue("definition.#WorkflowStep"), {
 			"category": "Application Delivery",

@@ -8,7 +8,7 @@ console.log(define({
 	kind: "workflow-step",
 	name: "export2config",
 	imports: ["vela/kube"],
-	prelude: {
+	helpers: {
 		"#ExportCluster": all(cue("definition.#Parameter"), {
 			type: cue("string"),
 			default: "",

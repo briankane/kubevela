@@ -43,13 +43,13 @@ import (
 // In a list, an object whose one key is "$list <clauses>" is a comprehension:
 // {"$list for v in <list>": {...}} is the element for each value.
 //
-// Prelude is the fields the spec shares, such as #definitions: an object
-// like the spec, or CUE as a string.
+// Helpers are the types and values the spec uses that are not part of it,
+// such as #definitions: an object like the spec, or CUE as a string.
 type Document struct {
 	Kind    string          `json:"kind"`
 	Name    string          `json:"name"`
 	Imports []string        `json:"imports,omitempty"`
-	Prelude json.RawMessage `json:"prelude,omitempty"`
+	Helpers json.RawMessage `json:"helpers,omitempty"`
 	Spec    json.RawMessage `json:"spec"`
 }
 
@@ -68,22 +68,22 @@ func FromJSON(doc []byte) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("%s: %w", d.Name, err)
 	}
-	prelude, err := preludeCUE(d.Prelude)
+	helpers, err := helpersCUE(d.Helpers)
 	if err != nil {
-		return "", fmt.Errorf("%s: prelude: %w", d.Name, err)
+		return "", fmt.Errorf("%s: helpers: %w", d.Name, err)
 	}
 	var b strings.Builder
 	b.WriteString("import (\n\t\"" + importPath + "\"\n")
 	for _, i := range d.Imports {
 		fmt.Fprintf(&b, "\t%q\n", i)
 	}
-	b.WriteString(")\n\n" + prelude + "\n")
+	b.WriteString(")\n\n" + helpers + "\n")
 	fmt.Fprintf(&b, "%s: %s.%s & %s\n", literal.String.Quote(d.Name), PackageName, role, body)
 	return b.String(), nil
 }
 
-// preludeCUE is a document's prelude as file-level CUE.
-func preludeCUE(raw json.RawMessage) (string, error) {
+// helpersCUE is a document's helpers as file-level CUE.
+func helpersCUE(raw json.RawMessage) (string, error) {
 	var text string
 	if len(raw) == 0 || string(raw) == "null" {
 		return "", nil
@@ -95,7 +95,7 @@ func preludeCUE(raw json.RawMessage) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	e, err := parser.ParseExpr("prelude", obj, parser.ParseComments)
+	e, err := parser.ParseExpr("helpers", obj, parser.ParseComments)
 	if err != nil {
 		return "", err
 	}

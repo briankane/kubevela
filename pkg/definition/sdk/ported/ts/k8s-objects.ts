@@ -7,7 +7,7 @@ const ctx = context();
 console.log(define({
 	kind: "component",
 	name: "k8s-objects",
-	prelude: {
+	helpers: {
 		// Objects is a component whose objects are given as properties: the first is
 		// the output and the rest are outputs, numbered from one. Each definition gives
 		// the objects param its type.

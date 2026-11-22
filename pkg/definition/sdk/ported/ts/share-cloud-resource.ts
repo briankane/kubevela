@@ -8,7 +8,7 @@ console.log(define({
 	kind: "workflow-step",
 	name: "share-cloud-resource",
 	imports: ["vela/op"],
-	prelude: {
+	helpers: {
 		// The env-binding policy and env a cloud resource is delivered through.
 		"#EnvBindingParams": all(cue("definition.#Params"), {
 			policy: {

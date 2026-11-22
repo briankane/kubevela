@@ -77,7 +77,7 @@ print(define(
 		},
 	}),
 	imports=["strconv", "vela/k8s"],
-	prelude={
+	helpers={
 		# _Pod is a workload whose resource carries _pod, the pod template.
 		"_Pod": all_of(cue("definition.#Component"), {
 			"params": cue("#PodParams"),

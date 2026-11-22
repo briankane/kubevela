@@ -73,7 +73,7 @@ print(define(
 		},
 	},
 	imports=["vela/builtin", "vela/kube"],
-	prelude={
+	helpers={
 		# #NamespacedRef names an object, in the step's namespace unless given.
 		"#NamespacedRef": {
 			"name": cue("string"),

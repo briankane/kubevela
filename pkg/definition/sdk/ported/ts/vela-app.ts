@@ -8,7 +8,7 @@ console.log(define({
 	kind: "source",
 	name: "vela-app",
 	imports: ["vela/kube"],
-	prelude: {
+	helpers: {
 		"#ApplicationKind": {
 			apiVersion: "core.oam.dev/v1beta1",
 			kind: "Application",

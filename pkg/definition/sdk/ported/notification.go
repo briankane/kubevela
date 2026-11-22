@@ -28,7 +28,7 @@ func Notification() ([]byte, error) {
 		Kind:    "workflow-step",
 		Name:    "notification",
 		Imports: []string{"encoding/base64", "encoding/json", "vela/email", "vela/http", "vela/kube", "vela/util"},
-		Prelude: sdk.Obj{
+		Helpers: sdk.Obj{
 			// #SecretRef names a key of a Secret in the step's namespace.
 			{"#SecretRef", sdk.Obj{
 				{sdk.Doc("name"), "+usage=name is the name of the secret"},

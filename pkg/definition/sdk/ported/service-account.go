@@ -27,7 +27,7 @@ func ServiceAccount() ([]byte, error) {
 	return sdk.Define(sdk.Def{
 		Kind: "trait",
 		Name: "service-account",
-		Prelude: sdk.Obj{
+		Helpers: sdk.Obj{
 			// What one RBAC rule allows.
 			{"#Privileges", sdk.Obj{
 				{sdk.Doc("verbs"), "+usage=Specify the verbs to be allowed for the resource"},

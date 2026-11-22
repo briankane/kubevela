@@ -7,7 +7,7 @@ const ctx = context();
 console.log(define({
 	kind: "trait",
 	name: "k8s-update-strategy",
-	prelude: {
+	helpers: {
 		// The rolling update bounds, each defaulted when left out.
 		"#Rolling": {
 			maxSurge: cue("*\"25%\" | string"),

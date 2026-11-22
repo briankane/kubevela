@@ -27,6 +27,6 @@ export const ctx = {
 };
 
 /** publish is the document the engine reads a definition of a kind from. */
-export function publish(kind: string, name: string, spec: unknown, opts: { imports?: string[]; prelude?: string } = {}): string {
-  return JSON.stringify({ kind, name, imports: opts.imports, prelude: opts.prelude, spec });
+export function publish(kind: string, name: string, spec: unknown, opts: { imports?: string[]; helpers?: string } = {}): string {
+  return JSON.stringify({ kind, name, imports: opts.imports, helpers: opts.helpers, spec });
 }

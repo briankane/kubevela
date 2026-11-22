@@ -25,7 +25,7 @@ print(define(
 		},
 	}),
 	imports=["vela/config"],
-	prelude={
+	helpers={
 		# A default read from the context is not concrete when the schema is
 		# published, so required keeps the parameter listed as required there.
 		"#ConfigNamespace": all_of(cue("definition.#Parameter"), {

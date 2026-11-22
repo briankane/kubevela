@@ -28,7 +28,7 @@ func CreateConfig() ([]byte, error) {
 		Kind:    "workflow-step",
 		Name:    "create-config",
 		Imports: []string{"vela/config"},
-		Prelude: sdk.Obj{
+		Helpers: sdk.Obj{
 			{"#ConfigName", sdk.All(sdk.Raw("definition.#Parameter"), sdk.Obj{
 				{"type", sdk.Raw("string")},
 				{"required", true},

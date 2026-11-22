@@ -8,7 +8,7 @@ console.log(define({
 	kind: "component",
 	name: "cron-task",
 	imports: ["vela/k8s"],
-	prelude: {
+	helpers: {
 		// _Pod is a workload whose resource carries _pod, the pod template.
 		_Pod: all(cue("definition.#Component"), {
 			params: cue("#PodParams"),

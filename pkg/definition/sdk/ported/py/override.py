@@ -16,7 +16,7 @@ print(define(
 			"selector": list_of(string()).describe("Specify a list of component names to use, if empty, all components will be selected.").optional(),
 		}),
 	},
-	prelude={
+	helpers={
 		"#PatchParams": {
 			Doc("name?"): "+usage=Specify the name of the patch component, if empty, all components will be merged",
 			"name?": cue("string"),

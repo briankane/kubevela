@@ -8,7 +8,7 @@ console.log(define({
 	kind: "trait",
 	name: "affinity",
 	imports: ["list", "strings"],
-	prelude: {
+	helpers: {
 		"#LabelSelector": {
 			"matchLabels?": cue(String.raw`{
 	[string]: string

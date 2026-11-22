@@ -28,7 +28,7 @@ func VelaCli() ([]byte, error) {
 		Kind:    "workflow-step",
 		Name:    "vela-cli",
 		Imports: []string{"strings", "vela/builtin", "vela/kube", "vela/util"},
-		Prelude: sdk.Obj{
+		Helpers: sdk.Obj{
 			// #Succeeded waits until the Job applied as job has a succeeded pod.
 			{"#Succeeded", sdk.Raw(`{
 	#job: _

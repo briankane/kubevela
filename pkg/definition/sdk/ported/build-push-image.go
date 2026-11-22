@@ -28,7 +28,7 @@ func BuildPushImage() ([]byte, error) {
 		Kind:    "workflow-step",
 		Name:    "build-push-image",
 		Imports: []string{"strings", "vela/builtin", "vela/kube", "vela/util"},
-		Prelude: sdk.Obj{
+		Helpers: sdk.Obj{
 			// #Git is a build context in a branch of a git repository.
 			{"#Git", sdk.Obj{
 				{"git", sdk.Raw("string")},

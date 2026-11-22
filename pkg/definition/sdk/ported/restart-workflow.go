@@ -28,7 +28,7 @@ func RestartWorkflow() ([]byte, error) {
 		Kind:    "workflow-step",
 		Name:    "restart-workflow",
 		Imports: []string{"vela/builtin", "vela/kube"},
-		Prelude: sdk.Obj{
+		Helpers: sdk.Obj{
 			// #Succeeded waits until the Job applied as job has a succeeded pod.
 			{"#Succeeded", sdk.Raw(`{
 	#job: _

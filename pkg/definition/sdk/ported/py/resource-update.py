@@ -25,7 +25,7 @@ print(define(
 }]''').describe("Specify the list of rules to control resource update strategy at resource level.").optional(),
 		}),
 	},
-	prelude={
+	helpers={
 		# #RuleSelector picks the resources a rule of the resource policies applies to.
 		"#RuleSelector": {
 			Doc("componentNames?"): "+usage=Select resources by component names",

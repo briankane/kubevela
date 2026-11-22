@@ -27,7 +27,7 @@ func Override() ([]byte, error) {
 	return sdk.Define(sdk.Def{
 		Kind: "policy",
 		Name: "override",
-		Prelude: sdk.Obj{
+		Helpers: sdk.Obj{
 			{"#PatchParams", sdk.Obj{
 				{sdk.Doc("name?"), "+usage=Specify the name of the patch component, if empty, all components will be merged"},
 				{"name?", sdk.Raw("string")},

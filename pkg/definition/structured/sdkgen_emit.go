@@ -185,8 +185,8 @@ func (l lang) clauseKey(f gField, ind string) string {
 	return l.call(l.names["clause"], l.str(f.key))
 }
 
-// prelude is a definition's prelude as code: built like the spec, or CUE as is.
-func (l lang) prelude(n gNode, ind string) string {
+// helpers writes a definition's helpers as code: built like the spec, or CUE as is.
+func (l lang) helpers(n gNode, ind string) string {
 	if r, ok := n.(gRaw); ok {
 		return l.rawStr(r.src)
 	}
@@ -332,8 +332,8 @@ func emitTS(d *sdkDef) string {
 		}
 		b.WriteString("\timports: [" + strings.Join(q, ", ") + "],\n")
 	}
-	if d.prelude != nil {
-		b.WriteString("\tprelude: " + tsLang.prelude(d.prelude, "\t") + ",\n")
+	if d.helpers != nil {
+		b.WriteString("\thelpers: " + tsLang.helpers(d.helpers, "\t") + ",\n")
 	}
 	b.WriteString("\tspec: " + tsLang.node(d.spec, "\t") + ",\n}));\n")
 	// Indented with tabs: a tab inside CUE as is may be part of a description.
@@ -421,8 +421,8 @@ func emitPy(d *sdkDef) string {
 		}
 		b.WriteString("\timports=[" + strings.Join(q, ", ") + "],\n")
 	}
-	if d.prelude != nil {
-		b.WriteString("\tprelude=" + pyLang.prelude(d.prelude, "\t") + ",\n")
+	if d.helpers != nil {
+		b.WriteString("\thelpers=" + pyLang.helpers(d.helpers, "\t") + ",\n")
 	}
 	b.WriteString("))\n")
 	return b.String()
@@ -510,8 +510,8 @@ func emitGo(d *sdkDef, fn string) string {
 		}
 		b.WriteString("\t\tImports: []string{" + strings.Join(q, ", ") + "},\n")
 	}
-	if d.prelude != nil {
-		b.WriteString("\t\tPrelude: " + goLang.prelude(d.prelude, "\t\t") + ",\n")
+	if d.helpers != nil {
+		b.WriteString("\t\tHelpers: " + goLang.helpers(d.helpers, "\t\t") + ",\n")
 	}
 	b.WriteString("\t\tSpec: " + goLang.node(d.spec, "\t\t") + ",\n\t})\n}\n")
 	return b.String()

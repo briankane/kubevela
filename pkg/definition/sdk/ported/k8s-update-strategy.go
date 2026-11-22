@@ -27,7 +27,7 @@ func K8sUpdateStrategy() ([]byte, error) {
 	return sdk.Define(sdk.Def{
 		Kind: "trait",
 		Name: "k8s-update-strategy",
-		Prelude: sdk.Obj{
+		Helpers: sdk.Obj{
 			// The rolling update bounds, each defaulted when left out.
 			{"#Rolling", sdk.Obj{
 				{"maxSurge", sdk.Raw("*\"25%\" | string")},

@@ -28,7 +28,7 @@ func Export2config() ([]byte, error) {
 		Kind:    "workflow-step",
 		Name:    "export2config",
 		Imports: []string{"vela/kube"},
-		Prelude: sdk.Obj{
+		Helpers: sdk.Obj{
 			{"#ExportCluster", sdk.All(sdk.Raw("definition.#Parameter"), sdk.Obj{
 				{"type", sdk.Raw("string")},
 				{"default", ""},

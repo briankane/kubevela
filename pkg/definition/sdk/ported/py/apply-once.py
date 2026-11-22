@@ -26,7 +26,7 @@ print(define(
 }]''').describe("Specify the rules for configuring apply-once policy in resource level").optional(),
 		}),
 	},
-	prelude={
+	helpers={
 		# #RuleSelector picks the resources a rule of the resource policies applies to.
 		"#RuleSelector": {
 			Doc("componentNames?"): "+usage=Select resources by component names",

@@ -27,7 +27,7 @@ func SharedResource() ([]byte, error) {
 	return sdk.Define(sdk.Def{
 		Kind: "policy",
 		Name: "shared-resource",
-		Prelude: sdk.Obj{
+		Helpers: sdk.Obj{
 			// #RuleSelector picks the resources a rule of the resource policies applies to.
 			{"#RuleSelector", sdk.Obj{
 				{sdk.Doc("componentNames?"), "+usage=Select resources by component names"},

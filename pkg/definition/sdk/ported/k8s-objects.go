@@ -27,7 +27,7 @@ func K8sObjects() ([]byte, error) {
 	return sdk.Define(sdk.Def{
 		Kind: "component",
 		Name: "k8s-objects",
-		Prelude: sdk.Obj{
+		Helpers: sdk.Obj{
 			// Objects is a component whose objects are given as properties: the first is
 			// the output and the rest are outputs, numbered from one. Each definition gives
 			// the objects param its type.

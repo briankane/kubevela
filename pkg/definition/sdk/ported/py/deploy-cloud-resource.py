@@ -21,7 +21,7 @@ print(define(
 		},
 	}),
 	imports=["vela/op"],
-	prelude={
+	helpers={
 		# The env-binding policy and env a cloud resource is delivered through.
 		"#EnvBindingParams": all_of(cue("definition.#Params"), {
 			"policy": {

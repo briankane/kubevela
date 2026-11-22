@@ -28,7 +28,7 @@ func DeployCloudResource() ([]byte, error) {
 		Kind:    "workflow-step",
 		Name:    "deploy-cloud-resource",
 		Imports: []string{"vela/op"},
-		Prelude: sdk.Obj{
+		Helpers: sdk.Obj{
 			// The env-binding policy and env a cloud resource is delivered through.
 			{"#EnvBindingParams", sdk.All(sdk.Raw("definition.#Params"), sdk.Obj{
 				{"policy", sdk.Obj{

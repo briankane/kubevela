@@ -8,7 +8,7 @@ console.log(define({
 	kind: "trait",
 	name: "nocalhost",
 	imports: ["encoding/json"],
-	prelude: {
+	helpers: {
 		// The dev image for each language nocalhost ships one for.
 		"#DevImages": {
 			go: "nocalhost-docker.pkg.coding.net/nocalhost/dev-images/golang:latest",

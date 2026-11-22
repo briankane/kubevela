@@ -28,7 +28,7 @@ func ListConfig() ([]byte, error) {
 		Kind:    "workflow-step",
 		Name:    "list-config",
 		Imports: []string{"vela/config"},
-		Prelude: sdk.Obj{
+		Helpers: sdk.Obj{
 			// A default read from the context is not concrete when the schema is
 			// published, so required keeps the parameter listed as required there.
 			{"#ConfigNamespace", sdk.All(sdk.Raw("definition.#Parameter"), sdk.Obj{

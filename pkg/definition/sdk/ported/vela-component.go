@@ -28,7 +28,7 @@ func VelaComponent() ([]byte, error) {
 		Kind:    "source",
 		Name:    "vela-component",
 		Imports: []string{"strings", "vela/kube"},
-		Prelude: sdk.Obj{
+		Helpers: sdk.Obj{
 			{"#ApplicationKind", sdk.Obj{
 				{"apiVersion", "core.oam.dev/v1beta1"},
 				{"kind", "Application"},

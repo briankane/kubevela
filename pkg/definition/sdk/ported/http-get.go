@@ -28,7 +28,7 @@ func HttpGet() ([]byte, error) {
 		Kind:    "source",
 		Name:    "http-get",
 		Imports: []string{"encoding/json", "encoding/yaml", "strings", "vela/http"},
-		Prelude: sdk.Obj{
+		Helpers: sdk.Obj{
 			// Text decoded as JSON or YAML when it is marked as such, and kept as a string otherwise.
 			{"#Decoded", sdk.Obj{
 				{"#text", sdk.Raw("string")},

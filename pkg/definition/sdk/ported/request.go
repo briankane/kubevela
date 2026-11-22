@@ -28,7 +28,7 @@ func Request() ([]byte, error) {
 		Kind:    "workflow-step",
 		Name:    "request",
 		Imports: []string{"encoding/json", "vela/http", "vela/op"},
-		Prelude: sdk.Obj{
+		Helpers: sdk.Obj{
 			// #Duration is a Go duration string, which the http provider bounds when the step runs.
 			{"#Duration", sdk.Raw("string & =~\"^(([0-9]+(\\\\.[0-9]*)?|\\\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+$\"")},
 			{"#RequestTimeout", sdk.All(sdk.Raw("definition.#Parameter"), sdk.Obj{

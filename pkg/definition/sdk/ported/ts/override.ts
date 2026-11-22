@@ -7,7 +7,7 @@ const ctx = context();
 console.log(define({
 	kind: "policy",
 	name: "override",
-	prelude: {
+	helpers: {
 		"#PatchParams": {
 			[Doc("name?")]: "+usage=Specify the name of the patch component, if empty, all components will be merged",
 			"name?": cue("string"),

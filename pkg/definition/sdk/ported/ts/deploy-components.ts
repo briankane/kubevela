@@ -8,7 +8,7 @@ console.log(define({
 	kind: "workflow-step",
 	name: "deploy-components",
 	imports: ["list", "strings", "vela/builtin", "vela/multicluster", "vela/oam"],
-	prelude: {
+	helpers: {
 		// A step delivering the Application's own components.
 		[Let("DeliveryStep")]: all(cue("definition.#WorkflowStep"), {
 			category: "Application Delivery",

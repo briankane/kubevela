@@ -28,7 +28,7 @@ func Gateway() ([]byte, error) {
 		Kind:    "trait",
 		Name:    "gateway",
 		Imports: []string{"strconv"},
-		Prelude: sdk.Obj{
+		Helpers: sdk.Obj{
 			// Clusters before 1.19 serve only the beta Ingress API.
 			{"#Legacy", sdk.Raw("context.clusterVersion.minor < 19")},
 			{"#IngressAPIVersion", sdk.Raw("[if #Legacy {\"networking.k8s.io/v1beta1\"}, \"networking.k8s.io/v1\"][0]")},

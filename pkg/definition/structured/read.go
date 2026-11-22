@@ -118,7 +118,7 @@ func Read(src string, compile Compile) (*Definition, bool, error) {
 		path, _ := unquote(s.Path.Value)
 		d.Imports = append(d.Imports, path)
 	}
-	if d.Prelude, err = nodeText(&ast.File{Decls: pf.top}); err != nil {
+	if d.Helpers, err = nodeText(&ast.File{Decls: pf.top}); err != nil {
 		return nil, true, err
 	}
 	// The definition as written, run and all, is what is checked against the
@@ -157,7 +157,7 @@ func Read(src string, compile Compile) (*Definition, bool, error) {
 	if err := checkContextReads(pf.role, append(append(append([]ast.Decl{}, pf.top...), runDecls...), &ast.EmbedDecl{Expr: pf.body})); err != nil {
 		return nil, true, fmt.Errorf("%s: %w", name, err)
 	}
-	v, err := compile(importsText(d.Imports) + schemaText() + d.Prelude + "\n_def: " + schemaLet + "." + pf.role + " & " + written + "\n" + ctxText)
+	v, err := compile(importsText(d.Imports) + schemaText() + d.Helpers + "\n_def: " + schemaLet + "." + pf.role + " & " + written + "\n" + ctxText)
 	if err == nil {
 		err = v.Err()
 	}

@@ -8,7 +8,7 @@ console.log(define({
 	kind: "workflow-step",
 	name: "list-config",
 	imports: ["vela/config"],
-	prelude: {
+	helpers: {
 		// A default read from the context is not concrete when the schema is
 		// published, so required keeps the parameter listed as required there.
 		"#ConfigNamespace": all(cue("definition.#Parameter"), {

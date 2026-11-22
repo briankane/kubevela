@@ -35,7 +35,7 @@ print(define(
 		},
 	}),
 	imports=["vela/config"],
-	prelude={
+	helpers={
 		"#ConfigName": all_of(cue("definition.#Parameter"), {
 			"type": cue("string"),
 			"required": True,

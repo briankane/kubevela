@@ -28,7 +28,7 @@ func ApplyTerraformConfig() ([]byte, error) {
 		Kind:    "workflow-step",
 		Name:    "apply-terraform-config",
 		Imports: []string{"vela/builtin", "vela/kube"},
-		Prelude: sdk.Obj{
+		Helpers: sdk.Obj{
 			// #NamespacedRef names an object, in the step's namespace unless given.
 			{"#NamespacedRef", sdk.Obj{
 				{"name", sdk.Raw("string")},

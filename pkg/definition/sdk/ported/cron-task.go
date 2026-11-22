@@ -28,7 +28,7 @@ func CronTask() ([]byte, error) {
 		Kind:    "component",
 		Name:    "cron-task",
 		Imports: []string{"vela/k8s"},
-		Prelude: sdk.Obj{
+		Helpers: sdk.Obj{
 			// _Pod is a workload whose resource carries _pod, the pod template.
 			{"_Pod", sdk.All(sdk.Raw("definition.#Component"), sdk.Obj{
 				{"params", sdk.Raw("#PodParams")},

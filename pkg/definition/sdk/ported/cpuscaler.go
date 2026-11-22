@@ -27,7 +27,7 @@ func Cpuscaler() ([]byte, error) {
 	return sdk.Define(sdk.Def{
 		Kind: "trait",
 		Name: "cpuscaler",
-		Prelude: sdk.Obj{
+		Helpers: sdk.Obj{
 			// The replica bounds and scale target every HorizontalPodAutoscaler trait takes.
 			{"#ScaleParams", sdk.All(sdk.Raw("definition.#Params"), sdk.Obj{
 				{"min", sdk.Obj{

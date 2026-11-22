@@ -157,7 +157,7 @@ print(define(
 		},
 	},
 	imports=["strings", "vela/builtin", "vela/kube", "vela/util"],
-	prelude={
+	helpers={
 		# #Git is a build context in a branch of a git repository.
 		"#Git": {
 			"git": cue("string"),

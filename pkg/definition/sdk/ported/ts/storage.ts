@@ -8,7 +8,7 @@ console.log(define({
 	kind: "trait",
 	name: "storage",
 	imports: ["list"],
-	prelude: {
+	helpers: {
 		// A trait patching the pod template of the common pod-owning workloads, which
 		// restarts their pods.
 		[Let("PodTrait")]: all(cue("definition.#Trait"), {

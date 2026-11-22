@@ -44,4 +44,4 @@ const webService = web(
   { [when(isSet(param("replicas")))]: { replicas: param("replicas") } },
 );
 
-console.log(publish("component", "web-service", webService, { prelude: probe }));
+console.log(publish("component", "web-service", webService, { helpers: probe }));

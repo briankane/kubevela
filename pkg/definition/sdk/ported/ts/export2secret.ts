@@ -8,7 +8,7 @@ console.log(define({
 	kind: "workflow-step",
 	name: "export2secret",
 	imports: ["encoding/base64", "encoding/json", "vela/kube"],
-	prelude: {
+	helpers: {
 		"#ExportCluster": all(cue("definition.#Parameter"), {
 			type: cue("string"),
 			default: "",

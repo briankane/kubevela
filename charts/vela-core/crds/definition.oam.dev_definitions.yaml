@@ -104,8 +104,8 @@ spec:
                   - type
                   type: object
                 type: array
-              prelude:
-                description: 'Prelude is the lets, #definitions and hidden fields
+              helpers:
+                description: 'Helpers are the lets, #definitions and hidden fields
                   the body reads.'
                 type: string
               role:

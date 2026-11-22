@@ -468,7 +468,7 @@ func PublishStep[P any](d StepDef[P]) ([]byte, error) {
 // File is what a definition shares with others: imports and CUE pieces.
 type File struct {
 	Imports []string
-	Prelude string
+	Helpers string
 }
 
 // Publish is the document of a definition built from the generated types
@@ -478,7 +478,7 @@ func Publish(kind, name string, spec any, f File) ([]byte, error) {
 	if !ok {
 		return nil, fmt.Errorf("%s: the spec is not a struct or map", name)
 	}
-	return json.Marshal(map[string]any{"kind": kind, "name": name, "imports": f.Imports, "prelude": f.Prelude, "spec": s})
+	return json.Marshal(map[string]any{"kind": kind, "name": name, "imports": f.Imports, "helpers": f.Helpers, "spec": s})
 }
 
 // Param reads a parameter's value, untyped.

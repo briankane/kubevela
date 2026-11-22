@@ -28,7 +28,7 @@ func Addon() ([]byte, error) {
 		Kind:    "component",
 		Name:    "addon",
 		Imports: []string{"vela/addon"},
-		Prelude: sdk.Obj{
+		Helpers: sdk.Obj{
 			// #OwnedAppStatus reports the owned Application's health: Ready:<healthy>/<total>
 			// of its components, the shape webservice reports, naming the first failing one.
 			{"#OwnedAppStatus", sdk.All(sdk.Raw("definition.#Status"), sdk.Obj{

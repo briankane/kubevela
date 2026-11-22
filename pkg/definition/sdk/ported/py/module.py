@@ -40,7 +40,7 @@ print(define(
 		},
 	}),
 	imports=["vela/module"],
-	prelude={
+	helpers={
 		# #OwnedAppStatus reports the owned Application's health: Ready:<healthy>/<total>
 		# of its components, the shape webservice reports, naming the first failing one.
 		"#OwnedAppStatus": all_of(cue("definition.#Status"), {

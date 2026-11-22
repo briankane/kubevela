@@ -28,7 +28,7 @@ func Affinity() ([]byte, error) {
 		Kind:    "trait",
 		Name:    "affinity",
 		Imports: []string{"list", "strings"},
-		Prelude: sdk.Obj{
+		Helpers: sdk.Obj{
 			{"#LabelSelector", sdk.Obj{
 				{"matchLabels?", sdk.Raw(`{
 	[string]: string

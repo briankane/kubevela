@@ -28,7 +28,7 @@ func Export2secret() ([]byte, error) {
 		Kind:    "workflow-step",
 		Name:    "export2secret",
 		Imports: []string{"encoding/base64", "encoding/json", "vela/kube"},
-		Prelude: sdk.Obj{
+		Helpers: sdk.Obj{
 			{"#ExportCluster", sdk.All(sdk.Raw("definition.#Parameter"), sdk.Obj{
 				{"type", sdk.Raw("string")},
 				{"default", ""},

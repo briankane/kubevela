@@ -361,7 +361,7 @@ print(define(
 			},
 		},
 	},
-	prelude={
+	helpers={
 		"#HealthProbe": {
 			Doc("exec?"): "+usage=Instructions for assessing container health by executing a command. Either this attribute or the httpGet attribute or the tcpSocket attribute MUST be specified. This attribute is mutually exclusive with both the httpGet attribute and the tcpSocket attribute.",
 			"exec?": {

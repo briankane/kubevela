@@ -25,7 +25,7 @@ print(define(
 }]''').describe("Specify the list of rules to control gc strategy at resource level, if one resource is controlled by multiple rules, first rule will be used").optional(),
 		}),
 	},
-	prelude={
+	helpers={
 		# #RuleSelector picks the resources a rule of the resource policies applies to.
 		"#RuleSelector": {
 			Doc("componentNames?"): "+usage=Select resources by component names",

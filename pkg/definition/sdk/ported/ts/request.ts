@@ -8,7 +8,7 @@ console.log(define({
 	kind: "workflow-step",
 	name: "request",
 	imports: ["encoding/json", "vela/http", "vela/op"],
-	prelude: {
+	helpers: {
 		// #Duration is a Go duration string, which the http provider bounds when the step runs.
 		"#Duration": cue("string \u0026 =~\"^(([0-9]+(\\\\.[0-9]*)?|\\\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+$\""),
 		"#RequestTimeout": all(cue("definition.#Parameter"), {

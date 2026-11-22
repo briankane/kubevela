@@ -244,7 +244,7 @@ print(define(
 }'''),
 	},
 	imports=["list", "strings"],
-	prelude={
+	helpers={
 		"#LabelSelector": {
 			"matchLabels?": cue(r'''{
 	[string]: string

@@ -31,7 +31,7 @@ print(define(
 			},
 		},
 	}),
-	prelude={
+	helpers={
 		# The replica bounds and scale target every HorizontalPodAutoscaler trait takes.
 		"#ScaleParams": all_of(cue("definition.#Params"), {
 			"min": {

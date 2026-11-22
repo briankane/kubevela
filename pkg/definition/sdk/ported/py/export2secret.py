@@ -73,7 +73,7 @@ print(define(
 		},
 	},
 	imports=["encoding/base64", "encoding/json", "vela/kube"],
-	prelude={
+	helpers={
 		"#ExportCluster": all_of(cue("definition.#Parameter"), {
 			"type": cue("string"),
 			"default": "",

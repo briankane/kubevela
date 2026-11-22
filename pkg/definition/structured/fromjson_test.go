@@ -28,16 +28,16 @@ func TestFromJSON(t *testing.T) {
 		doc  string
 		want []string
 	}{
-		"a prelude object is written at file level": {
-			doc:  `{"kind": "trait", "name": "x", "prelude": {"#Port": {"$cue": "int"}, "$let base": {"a": 1}}, "spec": {}}`,
+		"helpers as an object are written at file level": {
+			doc:  `{"kind": "trait", "name": "x", "helpers": {"#Port": {"$cue": "int"}, "$let base": {"a": 1}}, "spec": {}}`,
 			want: []string{"\n#Port: int\nlet base = {a: 1}\n"},
 		},
-		"a prelude string is CUE as is": {
-			doc:  `{"kind": "trait", "name": "x", "prelude": "#Port: int", "spec": {}}`,
+		"helpers as a string are CUE as is": {
+			doc:  `{"kind": "trait", "name": "x", "helpers": "#Port: int", "spec": {}}`,
 			want: []string{"\n#Port: int\n"},
 		},
 		"a key ending ? or ! is an optional or a required field": {
-			doc:  `{"kind": "trait", "name": "x", "prelude": {"#Probe": {"host?": {"$cue": "string"}, "port!": {"$cue": "int"}}}, "spec": {}}`,
+			doc:  `{"kind": "trait", "name": "x", "helpers": {"#Probe": {"host?": {"$cue": "string"}, "port!": {"$cue": "int"}}}, "spec": {}}`,
 			want: []string{"host?: string", "port!: int"},
 		},
 		"a field named as a let in scope is quoted": {

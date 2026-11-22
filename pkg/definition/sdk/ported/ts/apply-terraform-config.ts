@@ -8,7 +8,7 @@ console.log(define({
 	kind: "workflow-step",
 	name: "apply-terraform-config",
 	imports: ["vela/builtin", "vela/kube"],
-	prelude: {
+	helpers: {
 		// #NamespacedRef names an object, in the step's namespace unless given.
 		"#NamespacedRef": {
 			name: cue("string"),

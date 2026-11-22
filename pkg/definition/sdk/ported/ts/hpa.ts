@@ -7,7 +7,7 @@ const ctx = context();
 console.log(define({
 	kind: "trait",
 	name: "hpa",
-	prelude: {
+	helpers: {
 		// The replica bounds and scale target every HorizontalPodAutoscaler trait takes.
 		"#ScaleParams": all(cue("definition.#Params"), {
 			min: {

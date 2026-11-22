@@ -7,7 +7,7 @@ const ctx = context();
 console.log(define({
 	kind: "trait",
 	name: "service-account",
-	prelude: {
+	helpers: {
 		// What one RBAC rule allows.
 		"#Privileges": {
 			[Doc("verbs")]: "+usage=Specify the verbs to be allowed for the resource",

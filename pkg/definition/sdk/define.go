@@ -30,15 +30,15 @@ type Def struct {
 	Kind    string
 	Name    string
 	Imports []string
-	// Prelude is the fields the spec shares, such as #definitions: an Obj
-	// built like the spec, or CUE as a string.
-	Prelude any
+	// Helpers are the types and values the spec uses that are not part of
+	// it, such as #definitions: an Obj built like the spec, or CUE as a string.
+	Helpers any
 	Spec    any
 }
 
 // Define is the document of d.
 func Define(d Def) ([]byte, error) {
-	return json.Marshal(Obj{{"kind", d.Kind}, {"name", d.Name}, {"imports", d.Imports}, {"prelude", d.Prelude}, {"spec", d.Spec}})
+	return json.Marshal(Obj{{"kind", d.Kind}, {"name", d.Name}, {"imports", d.Imports}, {"helpers", d.Helpers}, {"spec", d.Spec}})
 }
 
 // Obj is an object whose fields keep their order. A key is a field's name,

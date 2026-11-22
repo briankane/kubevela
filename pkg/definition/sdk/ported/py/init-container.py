@@ -75,7 +75,7 @@ print(define(
 		},
 	}),
 	imports=["list"],
-	prelude={
+	helpers={
 		# A trait patching the pod template of the common pod-owning workloads, which
 		# restarts their pods.
 		Let("PodTrait"): all_of(cue("definition.#Trait"), {

@@ -28,7 +28,7 @@ func Deploy() ([]byte, error) {
 		Kind:    "workflow-step",
 		Name:    "deploy",
 		Imports: []string{"vela/builtin", "vela/multicluster"},
-		Prelude: sdk.Obj{
+		Helpers: sdk.Obj{
 			// A step delivering the Application's own components.
 			{sdk.Let("DeliveryStep"), sdk.All(sdk.Raw("definition.#WorkflowStep"), sdk.Obj{
 				{"category", "Application Delivery"},

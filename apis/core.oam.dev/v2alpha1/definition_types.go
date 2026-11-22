@@ -54,8 +54,8 @@ type DefinitionSpec struct {
 	// Slots maps each runtime slot the definition feeds to its field's path.
 	Slots   map[string]string `json:"slots,omitempty"`
 	Imports []string          `json:"imports,omitempty"`
-	// Prelude is the lets, #definitions and hidden fields the body reads.
-	Prelude string `json:"prelude,omitempty"`
+	// Helpers are the lets, #definitions and hidden fields the body reads.
+	Helpers string `json:"helpers,omitempty"`
 	// Body is the definition itself, read against the role's schema type.
 	Body string `json:"body"`
 	// Run is a program, as CUE: lifted to the template's top level, where the

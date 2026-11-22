@@ -8,7 +8,7 @@ console.log(define({
 	kind: "workflow-step",
 	name: "read-config",
 	imports: ["vela/config"],
-	prelude: {
+	helpers: {
 		"#ConfigName": all(cue("definition.#Parameter"), {
 			type: cue("string"),
 			required: true,

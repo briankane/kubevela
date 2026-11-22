@@ -68,7 +68,7 @@ func program(d *Definition, checking bool) (string, error) {
 	if !synthesized[d.Role] {
 		return "", fmt.Errorf("%s: %w", d.Name, ErrNotSynthesized)
 	}
-	prelude, body, err := readsOfParameter(d.Prelude, d.Body)
+	helpers, body, err := readsOfParameter(d.Helpers, d.Body)
 	if err != nil {
 		return "", fmt.Errorf("%s: %w", d.Name, err)
 	}
@@ -80,7 +80,7 @@ func program(d *Definition, checking bool) (string, error) {
 			}
 		}
 	}
-	b.WriteString(prelude + "\n" + parameterBlock(d.Params) + runtimeSchemaText() +
+	b.WriteString(helpers + "\n" + parameterBlock(d.Params) + runtimeSchemaText() +
 		"_def: " + schemaLet + "." + d.Role + " & " + body + " & " + valueWiring(d.Params) + "\n")
 	if d.Run != "" {
 		// Lifted, not referenced: the workflow engine runs tasks by their path
@@ -124,7 +124,7 @@ func program(d *Definition, checking bool) (string, error) {
 }
 
 // patchMarkers are the +patch markers on the field at path, in the definition
-// or a piece of its prelude: the controller reads a patch's strategy from the
+// or one of its helpers: the controller reads a patch's strategy from the
 // doc comment of the template's own patch field, which the program writes as
 // a reference to the definition's.
 func patchMarkers(d *Definition, path string) []string {
@@ -132,7 +132,7 @@ func patchMarkers(d *Definition, path string) []string {
 	if e, err := parser.ParseExpr("body", d.Body, parser.ParseComments); err == nil {
 		roots = append(roots, e)
 	}
-	if f, err := parser.ParseFile("prelude", d.Prelude, parser.ParseComments); err == nil {
+	if f, err := parser.ParseFile("helpers", d.Helpers, parser.ParseComments); err == nil {
 		for _, decl := range f.Decls {
 			if fd, ok := decl.(*ast.Field); ok {
 				roots = append(roots, fd.Value)
@@ -172,8 +172,8 @@ func patchMarkers(d *Definition, path string) []string {
 // conjuncts by its input) and errors name the parameter, as they always have.
 // Reads through anything else, such as a piece given params as an argument,
 // keep going through params.
-func readsOfParameter(prelude, body string) (string, string, error) {
-	f, err := parser.ParseFile("-", prelude, parser.ParseComments)
+func readsOfParameter(helpers, body string) (string, string, error) {
+	f, err := parser.ParseFile("-", helpers, parser.ParseComments)
 	if err != nil {
 		return "", "", err
 	}

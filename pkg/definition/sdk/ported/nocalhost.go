@@ -28,7 +28,7 @@ func Nocalhost() ([]byte, error) {
 		Kind:    "trait",
 		Name:    "nocalhost",
 		Imports: []string{"encoding/json"},
-		Prelude: sdk.Obj{
+		Helpers: sdk.Obj{
 			// The dev image for each language nocalhost ships one for.
 			{"#DevImages", sdk.Obj{
 				{"go", "nocalhost-docker.pkg.coding.net/nocalhost/dev-images/golang:latest"},

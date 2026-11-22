@@ -8,7 +8,7 @@ console.log(define({
 	kind: "workflow-step",
 	name: "vela-cli",
 	imports: ["strings", "vela/builtin", "vela/kube", "vela/util"],
-	prelude: {
+	helpers: {
 		// #Succeeded waits until the Job applied as job has a succeeded pod.
 		"#Succeeded": cue(String.raw`{
 	#job: _

@@ -7,7 +7,7 @@ const ctx = context();
 console.log(define({
 	kind: "policy",
 	name: "read-only",
-	prelude: {
+	helpers: {
 		// #RuleSelector picks the resources a rule of the resource policies applies to.
 		"#RuleSelector": {
 			[Doc("componentNames?")]: "+usage=Select resources by component names",

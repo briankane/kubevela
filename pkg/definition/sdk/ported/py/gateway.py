@@ -115,7 +115,7 @@ print(define(
 		},
 	},
 	imports=["strconv"],
-	prelude={
+	helpers={
 		# Clusters before 1.19 serve only the beta Ingress API.
 		"#Legacy": cue("context.clusterVersion.minor \u003c 19"),
 		"#IngressAPIVersion": cue("[if #Legacy {\"networking.k8s.io/v1beta1\"}, \"networking.k8s.io/v1\"][0]"),

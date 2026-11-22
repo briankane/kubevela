@@ -42,7 +42,7 @@ print(define(
 		},
 	},
 	imports=["encoding/json", "encoding/yaml", "strings", "vela/http"],
-	prelude={
+	helpers={
 		# Text decoded as JSON or YAML when it is marked as such, and kept as a string otherwise.
 		"#Decoded": {
 			"#text": cue("string"),

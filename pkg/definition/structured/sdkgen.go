@@ -86,7 +86,7 @@ const (
 type sdkDef struct {
 	kind, name string
 	imports    []string
-	prelude    gNode // nil when there is none
+	helpers    gNode // nil when there is none
 	spec       gNode
 }
 
@@ -141,13 +141,13 @@ func readSDKDef(src string) (*sdkDef, error) {
 	c := &converter{alias: alias}
 	if len(rest) > 0 {
 		if o, ok := c.object(&ast.StructLit{Elts: rest}, false); ok {
-			d.prelude = o
+			d.helpers = o
 		} else {
 			t, err := nodeText(&ast.File{Decls: rest})
 			if err != nil {
 				return nil, err
 			}
-			d.prelude = gRaw{strings.TrimSpace(t) + "\n"}
+			d.helpers = gRaw{strings.TrimSpace(t) + "\n"}
 		}
 	}
 	var parts []gNode

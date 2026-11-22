@@ -35,7 +35,7 @@ print(define(
 		},
 	}),
 	imports=["vela/builtin", "vela/multicluster"],
-	prelude={
+	helpers={
 		# A step delivering the Application's own components.
 		Let("DeliveryStep"): all_of(cue("definition.#WorkflowStep"), {
 			"category": "Application Delivery",
