@@ -342,6 +342,11 @@ func (h *AppHandler) checkComponentHealth(appParser *appfile.Parser, af *appfile
 		}
 		h.renderAsRequester(ctx, wl)
 
+		if h.dispatchesComponents() {
+			isHealth, status, err := h.componentHealthCheck(ctx, wl, clusterName, overrideNamespace, comp.ReplicaKey)
+			return isHealth, status, nil, nil, err
+		}
+
 		readyWorkload, readyTraits, err := renderComponentsAndTraits(manifest, h.currentAppRev, clusterName, overrideNamespace)
 		if err != nil {
 			return false, nil, nil, nil, err
@@ -395,6 +400,14 @@ func (h *AppHandler) applyComponentFunc(appParser *appfile.Parser, af *appfile.A
 			return nil, nil, false, "", err
 		}
 		checkSkipApplyWorkload(wl)
+
+		if h.dispatchesComponents() {
+			isHealth, err := h.dispatchComponent(ctx, wl, readyWorkload, readyTraits, clusterName, overrideNamespace, comp.ReplicaKey)
+			if err != nil {
+				return nil, nil, false, "", errors.WithMessage(err, "DispatchComponent")
+			}
+			return readyWorkload, readyTraits, isHealth, "", nil
+		}
 
 		isHealth := true
 		if utilfeature.DefaultMutableFeatureGate.Enabled(features.MultiStageComponentApply) {

@@ -1,0 +1,186 @@
+/*
+Copyright 2026 The KubeVela Authors.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+package application
+
+import (
+	"crypto/ed25519"
+	"crypto/rand"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
+	"github.com/oam-dev/kubevela/pkg/componentdispatch"
+	"github.com/oam-dev/kubevela/pkg/cue/definition"
+	"github.com/oam-dev/kubevela/pkg/oam"
+)
+
+func renderedObject(kind, ns, name string, labels map[string]string) *unstructured.Unstructured {
+	u := &unstructured.Unstructured{}
+	u.SetAPIVersion("v1")
+	u.SetKind(kind)
+	u.SetNamespace(ns)
+	u.SetName(name)
+	u.SetLabels(labels)
+	return u
+}
+
+func subject(health string) v1alpha1.ComponentHealthSubject {
+	return v1alpha1.ComponentHealthSubject{HealthSnippets: v1alpha1.HealthSnippets{HealthPolicy: health}}
+}
+
+// shop is the "web" component of Application "shop": a workload with an auxiliary
+// resource, a gateway trait with one output, and a control-plane-only trait.
+func shop(cluster string) renderedComponent {
+	workload := renderedObject("ConfigMap", "prod", "web", nil)
+	return renderedComponent{
+		target:   componentTarget{app: "shop", appNamespace: "default", component: "web", cluster: cluster, namespace: "prod"},
+		workload: workload,
+		traits: []*unstructured.Unstructured{
+			renderedObject("Service", "prod", "web-svc", map[string]string{oam.TraitTypeLabel: definition.AuxiliaryWorkload, oam.TraitResource: "service"}),
+			renderedObject("ConfigMap", "prod", "web-route", map[string]string{oam.TraitTypeLabel: "gateway-v2", oam.TraitResource: "route"}),
+			renderedObject("ConfigMap", "default", "web-record", map[string]string{oam.TraitTypeLabel: "hub-record", oam.TraitResource: "record"}),
+		},
+		context:        map[string]string{"name": "web", "appName": "shop", "appRevision": "shop-v1"},
+		workloadHealth: ptrTo(subject("isHealth: true")),
+		traitHealth: []renderedTrait{
+			{name: "gateway", typeLabel: "gateway-v2", health: subject("isHealth: context.outputs.route != _|_")},
+			{name: "hub-record", typeLabel: "hub-record", controlPlaneOnly: true, health: subject("isHealth: true")},
+		},
+		apply: v1alpha1.ComponentApply{GarbageCollect: &v1alpha1.GarbageCollectPolicySpec{KeepLegacyResource: true}},
+	}
+}
+
+func ptrTo[T any](v T) *T { return &v }
+
+func TestComponentNames(t *testing.T) {
+	target := componentTarget{app: "shop", component: "web", cluster: "prod-use1"}
+	require.Equal(t, "shop-web-prod-use1", target.name())
+	target.replicaKey = "beijing"
+	require.Equal(t, "shop-web-beijing-prod-use1", target.name())
+	require.Equal(t, "shop-web-beijing-prod-use1-cp", target.controlPlane().name())
+}
+
+func TestPackagesOneComponentOnTheHub(t *testing.T) {
+	packages, err := shop("local").packages()
+	require.NoError(t, err)
+	require.Len(t, packages, 1, "a component on the hub carries its control-plane resources itself")
+	p := packages[0]
+	require.Equal(t, "shop-web-local", p.target.name())
+	require.Equal(t, []v1alpha1.ComponentResource{
+		{APIVersion: "v1", Kind: "ConfigMap", Namespace: "prod", Name: "web", Role: "output"},
+		{APIVersion: "v1", Kind: "Service", Namespace: "prod", Name: "web-svc", Role: "outputs.service"},
+		{APIVersion: "v1", Kind: "ConfigMap", Namespace: "prod", Name: "web-route", Role: "outputs.route", Trait: "gateway"},
+		{APIVersion: "v1", Kind: "ConfigMap", Namespace: "default", Name: "web-record", Role: "outputs.record", Trait: "hub-record"},
+	}, withoutHashes(p.index))
+	require.Len(t, p.health.Traits, 2)
+	require.Equal(t, "isHealth: true", p.health.Workload.HealthPolicy)
+}
+
+func TestSplitsControlPlaneResourcesOffASpoke(t *testing.T) {
+	packages, err := shop("prod-use1").packages()
+	require.NoError(t, err)
+	require.Len(t, packages, 2)
+	spoke, hub := packages[0], packages[1]
+
+	require.Equal(t, componentTarget{app: "shop", appNamespace: "default", component: "web", cluster: "prod-use1", namespace: "prod"}, spoke.target)
+	require.Len(t, spoke.index, 3)
+	require.Equal(t, []string{"gateway"}, traitTypes(spoke.health))
+	require.NotNil(t, spoke.health.Workload)
+
+	require.Equal(t, "shop-web-prod-use1-cp", hub.target.name())
+	require.Equal(t, "local", hub.target.cluster)
+	require.Equal(t, "default", hub.target.namespace, "the hub Component lives with the Application")
+	require.Equal(t, "prod-use1", hub.target.controlPlaneFor)
+	require.Equal(t, []v1alpha1.ComponentResource{
+		{APIVersion: "v1", Kind: "ConfigMap", Namespace: "default", Name: "web-record", Role: "outputs.record", Trait: "hub-record"},
+	}, withoutHashes(hub.index))
+	require.Nil(t, hub.health.Workload, "the workload's health is the spoke's to report")
+	require.Equal(t, []string{"hub-record"}, traitTypes(hub.health))
+	require.Equal(t, spoke.health.Context, hub.health.Context)
+}
+
+func TestBuildsASignedComponentAndItsPayload(t *testing.T) {
+	packages, err := shop("prod-use1").packages()
+	require.NoError(t, err)
+	comp, secret, err := packages[1].build(3)
+	require.NoError(t, err)
+
+	require.Equal(t, "shop-web-prod-use1-cp", comp.Name)
+	require.Equal(t, "default", comp.Namespace)
+	require.Equal(t, v1alpha1.ComponentGroupVersionKind, comp.GroupVersionKind())
+	require.Equal(t, map[string]string{
+		oam.LabelAppName: "shop", oam.LabelAppNamespace: "default", oam.LabelAppComponent: "web",
+		oam.LabelComponentCluster: "local", oam.LabelControlPlaneFor: "prod-use1",
+	}, comp.Labels)
+	require.Equal(t, int64(3), comp.Spec.Revision)
+	require.Equal(t, "local", comp.Spec.Target.Cluster)
+	require.True(t, comp.Spec.Apply.GarbageCollect.KeepLegacyResource)
+
+	require.Equal(t, comp.Name+"-payload", secret.Name)
+	require.Equal(t, comp.Namespace, secret.Namespace)
+	require.Equal(t, secret.Name, comp.Spec.Payload.SecretRef.Name)
+	objs, err := componentdispatch.DecodePayload(secret.Data[componentdispatch.PayloadKey], comp.Spec.Payload.SHA256)
+	require.NoError(t, err)
+	require.NoError(t, componentdispatch.CheckIndex(objs, comp.Spec.Resources))
+
+	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	require.NoError(t, err)
+	require.NoError(t, componentdispatch.Signer{KeyID: "hub-1", Key: priv}.Sign(comp))
+	require.NoError(t, componentdispatch.TrustedKeys{"hub-1": pub}.Verify(comp))
+}
+
+func TestPayloadResourcesCarryNoClusterLabel(t *testing.T) {
+	r := shop("prod-use1")
+	for _, obj := range append([]*unstructured.Unstructured{r.workload}, r.traits...) {
+		oam.SetCluster(obj, "prod-use1")
+	}
+	r.traits[2].SetLabels(map[string]string{oam.TraitTypeLabel: "hub-record", oam.TraitResource: "record", oam.LabelAppCluster: "local"})
+	packages, err := r.packages()
+	require.NoError(t, err)
+	for _, p := range packages {
+		for _, obj := range p.objects {
+			require.NotContains(t, obj.GetLabels(), oam.LabelAppCluster, "%s/%s", obj.GetKind(), obj.GetName())
+		}
+	}
+	require.Equal(t, "prod-use1", oam.GetCluster(r.workload), "the rendered objects are not changed")
+}
+
+func TestRefusesATerraformComponent(t *testing.T) {
+	r := shop("local")
+	r.terraform = true
+	_, err := r.packages()
+	require.ErrorContains(t, err, `component "web" is a Terraform component`)
+}
+
+func withoutHashes(index []v1alpha1.ComponentResource) []v1alpha1.ComponentResource {
+	out := make([]v1alpha1.ComponentResource, len(index))
+	for i, r := range index {
+		r.SHA256 = ""
+		out[i] = r
+	}
+	return out
+}
+
+func traitTypes(h v1alpha1.ComponentHealth) []string {
+	var out []string
+	for _, t := range h.Traits {
+		out = append(out, t.Type)
+	}
+	return out
+}

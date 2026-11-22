@@ -31,6 +31,8 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/util/retry"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	pkgmulticluster "github.com/kubevela/pkg/multicluster"
 )
 
 const (
@@ -61,6 +63,35 @@ func (k *KeyRing) Trusted() TrustedKeys {
 		out[id] = priv.Public().(ed25519.PublicKey)
 	}
 	return out
+}
+
+// HubKeys reads the hub's signing keys on each use, so a rotation applies at once.
+type HubKeys struct {
+	Client client.Client
+	// Reader reads the keys Secret past the manager's cache.
+	Reader    client.Reader
+	Namespace string
+}
+
+// Signer signs with the active key, generating the first key if there is none. The keys are
+// read from the hub, whatever cluster ctx names.
+func (k HubKeys) Signer(ctx context.Context) (Signer, error) {
+	ring, err := EnsureSigningKeys(pkgmulticluster.WithCluster(ctx, pkgmulticluster.Local), ReadThrough{Client: k.Client, Reader: k.Reader}, k.Namespace)
+	if err != nil {
+		return Signer{}, err
+	}
+	return ring.Signer(), nil
+}
+
+// ReadThrough is a client whose Gets go to Reader.
+type ReadThrough struct {
+	client.Client
+	Reader client.Reader
+}
+
+// Get reads through Reader.
+func (r ReadThrough) Get(ctx context.Context, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
+	return r.Reader.Get(ctx, key, obj, opts...)
 }
 
 // EnsureSigningKeys loads the hub's signing keys, generating the first one if there are none.

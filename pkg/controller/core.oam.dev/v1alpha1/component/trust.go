@@ -97,7 +97,7 @@ func (p *TrustPusher) NeedLeaderElection() bool { return true }
 
 // Push writes the trusted keys to every cluster and reports keys it did not issue.
 func (p *TrustPusher) Push(ctx context.Context) error {
-	ring, err := componentdispatch.EnsureSigningKeys(ctx, readThrough{Client: p.Client, reader: p.Reader}, p.Namespace)
+	ring, err := componentdispatch.EnsureSigningKeys(ctx, componentdispatch.ReadThrough{Client: p.Client, Reader: p.Reader}, p.Namespace)
 	if err != nil {
 		return err
 	}
@@ -141,16 +141,6 @@ func (p *TrustPusher) pushTo(ctx context.Context, cluster string, want map[strin
 // signingKeysRef is what trust events are recorded against: the hub's signing keys Secret.
 func (p *TrustPusher) signingKeysRef() *corev1.Secret {
 	return &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Namespace: p.Namespace, Name: componentdispatch.SigningKeysSecret}}
-}
-
-// readThrough is a client whose reads go to reader.
-type readThrough struct {
-	client.Client
-	reader client.Reader
-}
-
-func (r readThrough) Get(ctx context.Context, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
-	return r.reader.Get(ctx, key, obj, opts...)
 }
 
 func sameData(a, b map[string][]byte) bool {
