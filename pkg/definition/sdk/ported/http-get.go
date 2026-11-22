@@ -33,7 +33,7 @@ func HttpGet() ([]byte, error) {
 	status := sdk.Hidden("status")
 	return sdk.SourceDefinition{
 		Name:    "http-get",
-		Imports: []string{"encoding/json", "encoding/yaml", "strings", "vela/http"},
+		Imports: []string{"vela/http"},
 		Helpers: sdk.Obj{
 			// Text decoded as JSON or YAML when it is marked as such, and kept as a string otherwise.
 			{decoded, sdk.Obj{
@@ -67,7 +67,7 @@ func HttpGet() ([]byte, error) {
 			})},
 			{status, res.Get("$returns").Get("statusCode")},
 			{"errs", sdk.Raw("[if _status < 200 || _status > 299 {\"GET \\(params.url.value) returned \\(_status)\"}]")},
-			{contentType, sdk.Raw("*strings.ToLower(_res.$returns.header[\"Content-Type\"][0]) | \"\"")},
+			{contentType, sdk.OneOf("").Default(sdk.Strings.ToLower(sdk.At(sdk.At(res.Get("$returns").Get("header"), "Content-Type"), 0)))},
 			{"output", sdk.Obj{
 				{"statusCode", status},
 				{"content", sdk.Raw(`(#Decoded & {

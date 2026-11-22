@@ -53,6 +53,7 @@ export type Ref<T> = Cue<T> &
   Fields<NonNullable<T>>;
 
 function cueOf(v: unknown): string {
+  if (Array.isArray(v)) return `[${v.map(cueOf).join(", ")}]`;
   const src = v !== null && typeof v === "object" ? (v as Cue).$cue : undefined;
   return typeof src === "string" ? src : JSON.stringify(v);
 }
@@ -280,6 +281,34 @@ export function ne(a: unknown, b: unknown): Ref<boolean> { return ref(`(${cueOf(
 export function not(a: unknown): Ref<boolean> { return ref(`!(${cueOf(a)})`); }
 export function and(a: unknown, b: unknown): Ref<boolean> { return ref(`(${cueOf(a)} && ${cueOf(b)})`); }
 export function or(a: unknown, b: unknown): Ref<boolean> { return ref(`(${cueOf(a)} || ${cueOf(b)})`); }
+
+/** gt, ge, lt and le compare numbers. */
+export function gt(a: unknown, b: unknown): Ref<boolean> { return ref(`(${cueOf(a)} > ${cueOf(b)})`); }
+export function ge(a: unknown, b: unknown): Ref<boolean> { return ref(`(${cueOf(a)} >= ${cueOf(b)})`); }
+export function lt(a: unknown, b: unknown): Ref<boolean> { return ref(`(${cueOf(a)} < ${cueOf(b)})`); }
+export function le(a: unknown, b: unknown): Ref<boolean> { return ref(`(${cueOf(a)} <= ${cueOf(b)})`); }
+
+/** matches and notMatches are whether a string matches a regular expression, or does not. */
+export function matches(s: unknown, re: unknown): Ref<boolean> { return ref(`(${cueOf(s)} =~ ${cueOf(re)})`); }
+export function notMatches(s: unknown, re: unknown): Ref<boolean> { return ref(`(${cueOf(s)} !~ ${cueOf(re)})`); }
+
+/** add, sub, mul and div are arithmetic; add also joins two strings or two lists. */
+export function add(a: unknown, b: unknown): Ref<Dyn> { return ref(`(${cueOf(a)} + ${cueOf(b)})`); }
+export function sub(a: unknown, b: unknown): Ref<Dyn> { return ref(`(${cueOf(a)} - ${cueOf(b)})`); }
+export function mul(a: unknown, b: unknown): Ref<Dyn> { return ref(`(${cueOf(a)} * ${cueOf(b)})`); }
+export function div(a: unknown, b: unknown): Ref<Dyn> { return ref(`(${cueOf(a)} / ${cueOf(b)})`); }
+
+/** neg is -a. */
+export function neg(a: unknown): Ref<Dyn> { return ref(`-${cueOf(a)}`); }
+
+/** len is the length of a string, list or object. */
+export function len(x: unknown): Ref<Dyn> { return ref(`len(${cueOf(x)})`); }
+
+/** at is the element i of a list, or the field i of an object. */
+export function at(x: unknown, i: unknown): Ref<Dyn> { return ref(`${cueOf(x)}[${cueOf(i)}]`); }
+
+/** stdCall is the standard library function fn called with args. */
+export function stdCall(fn: string, ...args: unknown[]): Ref<Dyn> { return ref(`${fn}(${args.map(cueOf).join(", ")})`); }
 
 /** If is the key of fields present when cond holds. */
 export function If(cond: unknown): string { return "$if " + cueOf(cond); }

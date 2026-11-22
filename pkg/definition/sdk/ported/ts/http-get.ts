@@ -1,6 +1,7 @@
 // http-get, generated from its CUE by structured.GenerateSDK.
-import { all, and, anyType, boolType, call, Clause, context, cue, decl, def, Doc, each, eq, For, hidden, If, intType, Let, ne, not, or, paramRefs, rawParam, stringType, t } from "../../ts/typed";
+import { all, and, anyType, at, boolType, call, Clause, context, cue, decl, def, Doc, each, eq, For, hidden, If, intType, Let, ne, not, oneOf, or, paramRefs, rawParam, stringType, t } from "../../ts/typed";
 import { defineSource } from "../../ts/roles";
+import { strings } from "../../ts/stdlib";
 
 const p = paramRefs();
 const ctx = context();
@@ -14,7 +15,7 @@ const status = hidden("status");
 
 console.log(defineSource({
 	name: "http-get",
-	imports: ["encoding/json", "encoding/yaml", "strings", "vela/http"],
+	imports: ["vela/http"],
 	helpers: {
 		// Text decoded as JSON or YAML when it is marked as such, and kept as a string otherwise.
 		[decoded]: {
@@ -48,7 +49,7 @@ console.log(defineSource({
 		}),
 		[status]: res.$returns.statusCode,
 		errs: cue("[if _status \u003c 200 || _status \u003e 299 {\"GET \\(params.url.value) returned \\(_status)\"}]"),
-		[contentType]: cue("*strings.ToLower(_res.$returns.header[\"Content-Type\"][0]) | \"\""),
+		[contentType]: oneOf("").default(strings.toLower(at(at(res.$returns.header, "Content-Type"), 0))),
 		output: {
 			statusCode: status,
 			content: cue(String.raw`(#Decoded & {

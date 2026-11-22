@@ -59,7 +59,8 @@ var ktLang = lang{
 	names: map[string]string{"cue": "cue", "isSet": "isSet()", "eq": "eq", "ne": "ne", "not": "not", "and": "and", "or": "or",
 		"all": "all", "each": "each", "doc": "Doc", "let": "Let", "if": "If", "for": "For", "clause": "Clause",
 		"rawParam": "rawParam", "decl": "decl", "orElse": "orElse", "optional": "optional", "required": "required", "markers": "markers", "usage": "usage", "patchKey": "patchKey",
-		"patchStrategy": "patchStrategy", "sensitive": "sensitive", "defaultFrom": "defaultFrom"},
+		"patchStrategy": "patchStrategy", "sensitive": "sensitive", "defaultFrom": "defaultFrom",
+		"add": "add", "sub": "sub", "mul": "mul", "div": "div", "neg": "neg", "gt": "gt", "ge": "ge", "lt": "lt", "le": "le", "matches": "matches", "notMatches": "notMatches", "len": "len", "at": "at"},
 	computed: func(k string) string { return k },
 	types: withTypeOps(map[string]string{"string": "stringType", "int": "intType", "bool": "boolType", "number": "numberType",
 		"enum": "enumType"}, [6]string{"anyType", "objectType", "listType", "mapType", "oneOf", "closed"}, lowerFirst),
@@ -133,6 +134,7 @@ func emitKt(d *sdkDef, fn string) (string, error) {
 	l := ktLang
 	l.locs = map[string]bool{}
 	l.kinds = map[string]bool{}
+	l.stds = map[string]bool{}
 	usesSet := false
 	l.bound = func(c gCall, ind string) string {
 		usesSet = true
@@ -149,7 +151,7 @@ func emitKt(d *sdkDef, fn string) (string, error) {
 		func(xs []string) string { return "listOf(" + strings.Join(xs, ", ") + ")" }, func(xs []string) string { return "listOf(" + strings.Join(xs, ", ") + ")" }))
 	b.WriteString(")\n")
 	// A port's variables are private to its file, as each is its own.
-	code, decls := declareLocals(b.String(), l.locs, l.taken(ktKeywords, l.kinds, map[string]bool{"obj": true, "arr": true, "v": true, strings.Trim(fn, "`"): true}),
+	code, decls := declareLocals(b.String(), l.locs, l.taken(ktKeywords, l.kinds, setOf(stdNames(l.stds, lowerFirst)), map[string]bool{"obj": true, "arr": true, "v": true, strings.Trim(fn, "`"): true}),
 		func(id, kind, n string) string { return "private val " + id + " = " + kind + "(" + ktString(n) + ")\n" })
 	if decls != "" {
 		code = decls + "\n" + code

@@ -22,7 +22,7 @@ pub fn vela_component() -> String {
 	let s = local("s");
 	SourceDefinition {
 		name: "vela-component",
-		imports: vec!["strings", "vela/kube"],
+		imports: vec!["vela/kube"],
 		helpers: Some(obj! {
 			applicationKind => application(obj! {}),
 			// An Application by name and namespace, as kube.#Get takes it.

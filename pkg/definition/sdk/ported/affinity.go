@@ -37,8 +37,7 @@ func Affinity() ([]byte, error) {
 	podSpec := sdk.Local("podSpec")
 	type_ := sdk.Local("type")
 	return sdk.TraitDefinition{
-		Name:    "affinity",
-		Imports: []string{"list", "strings"},
+		Name: "affinity",
 		Helpers: sdk.Obj{
 			{labelSelector, sdk.Obj{
 				{sdk.Optional("matchLabels"), sdk.MapType(sdk.StringType)},
@@ -83,7 +82,7 @@ func Affinity() ([]byte, error) {
 			{skipScheduling, sdk.Obj{
 				{"name", sdk.StringType},
 				{"type", sdk.StringType},
-				{"skip", sdk.Or(sdk.Eq(type_, "raw"), sdk.And(sdk.Eq(type_, "k8s-objects"), sdk.Or(sdk.Raw("strings.HasSuffix(name, \"-ns\")"), sdk.Raw("strings.HasSuffix(name, \"-namespace\")"))))},
+				{"skip", sdk.Or(sdk.Eq(type_, "raw"), sdk.And(sdk.Eq(type_, "k8s-objects"), sdk.Raw("(strings.HasSuffix(name, \"-ns\") || strings.HasSuffix(name, \"-namespace\"))")))},
 			}},
 			// The pod affinity rules in Kubernetes' spelling.
 			{podAffinity, sdk.Obj{

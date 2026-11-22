@@ -1,8 +1,8 @@
 """module, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
-from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, any_type, bool_type, call,
-                                     component_schema, context, cue, decl, def_, each, eq, hidden, list_type, local,
-                                     map_type, ne, not_, optional, or_, or_else, param_of, param_refs, raw_param,
+from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, any_type, at, bool_type, call,
+                                     component_schema, context, cue, decl, def_, each, eq, hidden, len_, list_type,
+                                     local, map_type, ne, not_, optional, or_, or_else, param_of, param_refs, raw_param,
                                      status_schema, string_type)
 from vela_definitions.roles import define_component
 from vela_definitions.workload import ModuleRender
@@ -16,6 +16,7 @@ namespace = hidden("namespace")
 render = hidden("render")
 phase = local("phase")
 st = local("st")
+unhealthy = local("unhealthy")
 
 print(define_component(
 	"module",
@@ -34,7 +35,7 @@ print(define_component(
 	if phase != "running" && phase != "" {" \(phase)"},
 	"",
 ][0]'''),
-			"healthy": and_(eq(phase, "running"), eq(cue("len(unhealthy)"), 0)),
+			"healthy": and_(eq(phase, "running"), eq(len_(unhealthy), 0)),
 			# With nothing to count yet, the phase is all there is to report.
 			"message": cue(r'''[
 	if len(services) > 0 {"Ready:\(len(services)-len(unhealthy))/\(len(services))\(reason)"},
@@ -65,7 +66,7 @@ print(define_component(
 		# The definitions install into the namespace of the Application installing
 		# the module. An owned addon Application lives in vela-system, so it carries
 		# the installing namespace in an annotation, honoured only there.
-		Let("fromAddon"): and_(ctx.appLabels["addons.oam.dev/name"].is_set(), ctx.appAnnotations["modules.oam.dev/install-namespace"].is_set()),
+		Let("fromAddon"): and_(at(ctx.appLabels, "addons.oam.dev/name").is_set(), at(ctx.appAnnotations, "modules.oam.dev/install-namespace").is_set()),
 		namespace: cue("[if fromAddon {context.appAnnotations[\"modules.oam.dev/install-namespace\"]}, context.namespace][0]"),
 		# The provider checks placement, during admission too.
 		render: all_of(ModuleRender, {

@@ -1,8 +1,8 @@
 """service-account, generated from its CUE by structured.GenerateSDK."""
-from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
-from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, def_,
-                                     each, enum_type, eq, list_type, local, ne, not_, one_of, optional, or_, param_of,
-                                     param_refs, patch_strategy, raw_param, string_type, usage)
+from vela_definitions.core import boolean, cue_type, enum, fmt, integer, list_of, number, string
+from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, add, all_of, and_, call, context, cue, decl, def_,
+                                     each, enum_type, eq, gt, len_, list_type, local, ne, not_, one_of, optional, or_,
+                                     param_of, param_refs, patch_strategy, raw_param, string_type, usage)
 from vela_definitions.roles import define_trait
 from vela_definitions.kinds import service_account
 
@@ -73,7 +73,7 @@ print(define_trait(
 			name: string_type,
 			account: string_type,
 			"apiVersion": "rbac.authorization.k8s.io/v1",
-			"kind": cue("#kind + \"Binding\""),
+			"kind": add(kind, "Binding"),
 			"metadata": {
 				"name": name,
 			},
@@ -96,7 +96,7 @@ print(define_trait(
 	more={
 		Doc("patch"): patch_strategy("retainKeys"),
 		Let("account"): p.name,
-		Let("clusterName"): cue("\"\\(context.namespace):\\(account)\""),
+		Let("clusterName"): fmt("{}:{}", ctx.namespace, account_),
 		Let("granted"): one_of([]).default(p.privileges),
 		Let("cluster"): cue("[for p in granted if p.scope == \"cluster\" {p}]"),
 		Let("namespaced"): cue("[for p in granted if p.scope == \"namespace\" {p}]"),
@@ -133,7 +133,7 @@ print(define_trait(
 			}),
 		},
 		"cluster-role": {
-			"when": cue("len(cluster) \u003e 0"),
+			"when": gt(len_(cluster), 0),
 			"resource": all_of(role, {
 				kind: "ClusterRole",
 				name: clusterName,
@@ -141,7 +141,7 @@ print(define_trait(
 			}),
 		},
 		"cluster-role-binding": {
-			"when": cue("len(cluster) \u003e 0"),
+			"when": gt(len_(cluster), 0),
 			"resource": all_of(binding, {
 				kind: "ClusterRole",
 				name: clusterName,
@@ -149,7 +149,7 @@ print(define_trait(
 			}),
 		},
 		"role": {
-			"when": cue("len(namespaced) \u003e 0"),
+			"when": gt(len_(namespaced), 0),
 			"resource": all_of(role, {
 				kind: "Role",
 				name: account_,
@@ -157,7 +157,7 @@ print(define_trait(
 			}),
 		},
 		"role-binding": {
-			"when": cue("len(namespaced) \u003e 0"),
+			"when": gt(len_(namespaced), 0),
 			"resource": all_of(binding, {
 				kind: "Role",
 				name: account_,

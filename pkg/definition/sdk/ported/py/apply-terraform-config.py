@@ -1,5 +1,5 @@
 """apply-terraform-config, generated from its CUE by structured.GenerateSDK."""
-from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
+from vela_definitions.core import boolean, cue_type, enum, fmt, integer, list_of, number, string
 from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, closed, context, cue, decl,
                                      def_, each, eq, local, ne, not_, object_type, one_of, optional, or_, param_of,
                                      param_refs, raw_param, string_type, usage)
@@ -54,7 +54,7 @@ print(define_workflow_step(
 				"apiVersion": "terraform.core.oam.dev/v1beta2",
 				"kind": "Configuration",
 				"metadata": {
-					"name": cue("\"\\(context.name)-\\(context.stepName)\""),
+					"name": fmt("{}-{}", ctx.name, ctx.stepName),
 					"namespace": ctx.namespace,
 				},
 				"spec": cue(r'''{

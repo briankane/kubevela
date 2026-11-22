@@ -24,6 +24,7 @@ private val pod_ = hidden("pod")
 private val disabled = local("disabled")
 private val legacy = local("legacy")
 private val mounts = local("mounts")
+private val observed = local("observed")
 private val out = local("out")
 private val p_ = local("p")
 private val podVolumes = local("podVolumes")
@@ -38,7 +39,7 @@ private val v_ = local("v")
 /** webservice publishes webservice. */
 fun webservice(): String = defineComponent(
 	name = "webservice",
-	imports = listOf("strconv", "strings", "vela/k8s"),
+	imports = listOf("vela/k8s"),
 	helpers = obj(
 		// _Pod is a workload whose resource carries _pod, the pod template.
 		pod to all(componentSchema, obj(
@@ -314,7 +315,7 @@ fun webservice(): String = defineComponent(
 			Let("portList") to arr(
 				each(Clause("if params.ports.value != _|_ for v in params.ports.value"), obj(
 					Let("target") to orElse(v_["containerPort"], v_["port"]),
-					Let("auto") to cue("\"port-\" + strconv.FormatInt(target, 10)"),
+					Let("auto") to add("port-", strconv.formatInt(target, 10)),
 					"port" to v_["port"],
 					"expose" to v_["expose"],
 					"targetPort" to target,
@@ -587,14 +588,14 @@ fun webservice(): String = defineComponent(
 			Let("updated") to orElse(out["status"]["updatedReplicas"], 0),
 			Let("replicas") to orElse(out["status"]["replicas"], 0),
 			Let("observed") to orElse(out["status"]["observedGeneration"], 0),
-			Let("disabled") to out["metadata"]["annotations"]["app.oam.dev/disable-health-check"].isSet(),
+			Let("disabled") to at(out["metadata"]["annotations"], "app.oam.dev/disable-health-check").isSet(),
 			If(disabled) to obj(
 				"healthy" to true,
 			),
 			If(not(disabled)) to obj(
-				"healthy" to and(and(and(eq(out["spec"]["replicas"], ready), eq(out["spec"]["replicas"], updated)), eq(out["spec"]["replicas"], replicas)), cue("(observed >= out.metadata.generation)")),
+				"healthy" to and(and(and(eq(out["spec"]["replicas"], ready), eq(out["spec"]["replicas"], updated)), eq(out["spec"]["replicas"], replicas)), ge(observed, out["metadata"]["generation"])),
 			),
-			"message" to cue("\"Ready:\\(ready)/\\(out.spec.replicas)\""),
+			"message" to fmt("Ready:{}/{}", ready, out["spec"]["replicas"]),
 		)),
 	),
 	with = listOf(routed),

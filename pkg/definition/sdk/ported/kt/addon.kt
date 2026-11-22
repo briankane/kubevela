@@ -10,6 +10,7 @@ private val registry = local("Registry")
 private val render = hidden("render")
 private val phase = local("phase")
 private val st = local("st")
+private val unhealthy = local("unhealthy")
 
 /** addon publishes addon. */
 fun addon(): String = defineComponent(
@@ -29,7 +30,7 @@ fun addon(): String = defineComponent(
 	if phase != "running" && phase != "" {" \(phase)"},
 	"",
 ][0]"""),
-			"healthy" to and(eq(phase, "running"), eq(cue("len(unhealthy)"), 0)),
+			"healthy" to and(eq(phase, "running"), eq(len(unhealthy), 0)),
 			// With nothing to count yet, the phase is all there is to report.
 			"message" to cue("""[
 	if len(services) > 0 {"Ready:\(len(services)-len(unhealthy))/\(len(services))\(reason)"},

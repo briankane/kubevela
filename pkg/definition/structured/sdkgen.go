@@ -72,6 +72,17 @@ type (
 	}
 	// gSchema is one of the definition package's schemas, such as #Component.
 	gSchema struct{ name string }
+	// gFmt is a string with values interpolated: parts has one more element
+	// than args.
+	gFmt struct {
+		parts []string
+		args  []gNode
+	}
+	// gStd is a function of CUE's standard library: strings.Join.
+	gStd struct {
+		pkg, fn string
+		args    []gNode
+	}
 	// gTypeOp is a type built from others: any, object (an open struct),
 	// list, map, oneOf and closed take args; matches, notMatches, min, max,
 	// above and below constrain args[0] by lit. def is the default, if any.
@@ -132,7 +143,10 @@ func readSDKDef(src string, bindings Bindings) (*sdkDef, error) {
 		case *ast.ImportDecl:
 			for _, s := range x.Specs {
 				if p, err := literal.Unquote(s.Path.Value); err == nil && p != importPath {
-					d.imports = append(d.imports, p)
+					// The document imports the standard packages it reads.
+					if !isStdlib(p) {
+						d.imports = append(d.imports, p)
+					}
 					name := p[strings.LastIndex(p, "/")+1:]
 					if s.Name != nil {
 						name = s.Name.Name
@@ -296,10 +310,27 @@ func (c *converter) value(e ast.Expr) gNode {
 				return gTypeOp{op: "closed", args: []gNode{v}}
 			}
 		}
+		if isIdentNamed(x.Fun, "len") && len(x.Args) == 1 && c.scope["len"] == 0 {
+			if a := c.operand(x.Args[0]); isExpr(a) {
+				return gOp{"len", []gNode{a}}
+			}
+		}
+		if s, ok := c.std(x); ok {
+			return s
+		}
+	case *ast.Interpolation:
+		if f, ok := c.interpolation(x); ok {
+			return f
+		}
 	case *ast.IndexExpr:
 		if v, d, ok := orElse(x); ok {
 			if a := c.value(v); !isRaw(a) {
 				return gOp{"orElse", []gNode{a, c.value(d)}}
+			}
+		}
+		if _, isList := x.X.(*ast.ListLit); !isList {
+			if a, i := c.operand(x.X), c.operand(x.Index); isExpr(a) && isExpr(i) {
+				return gOp{"at", []gNode{a, i}}
 			}
 		}
 	case *ast.StructLit:
@@ -335,6 +366,13 @@ func (c *converter) value(e ast.Expr) gNode {
 		if x.Op == token.NOT {
 			if v := c.operand(x.X); boolish(v) {
 				return gOp{"not", []gNode{v}}
+			}
+		}
+		if x.Op == token.SUB {
+			if _, isLit := x.X.(*ast.BasicLit); !isLit {
+				if a := c.operand(x.X); isExpr(a) {
+					return gOp{"neg", []gNode{a}}
+				}
 			}
 		}
 	case *ast.BinaryExpr:
@@ -378,6 +416,10 @@ func (c *converter) value(e ast.Expr) gNode {
 				}
 				return gOp{op, []gNode{a, b}}
 			}
+		case binaryOps[x.Op] != "":
+			if a, b := c.operand(x.X), c.operand(x.Y); isExpr(a) && isExpr(b) {
+				return gOp{binaryOps[x.Op], []gNode{a, b}}
+			}
 		case x.Op == token.LAND || x.Op == token.LOR:
 			a, b := c.operand(x.X), c.operand(x.Y)
 			if boolish(a) && boolish(b) {
@@ -393,6 +435,97 @@ func (c *converter) value(e ast.Expr) gNode {
 		return r
 	}
 	return c.raw(e)
+}
+
+// isExpr is whether n is an expression each SDK writes as CUE inside
+// another: a reference, literal, operator or call, or a list of them, but no
+// object or comprehension, which only a document can carry.
+func isExpr(n gNode) bool {
+	switch x := n.(type) {
+	case gRef, gRaw, gOp, gStd, gFmt, gSchema:
+		return true
+	case gLit:
+		return true
+	case gCall:
+		return x.bare
+	case gList:
+		for _, it := range x.items {
+			if !isExpr(it) {
+				return false
+			}
+		}
+		return true
+	}
+	return false
+}
+
+// binaryOps are the SDK's functions for CUE's arithmetic, comparison and
+// matching operators.
+var binaryOps = map[token.Token]string{token.ADD: "add", token.SUB: "sub", token.MUL: "mul", token.QUO: "div",
+	token.GTR: "gt", token.GEQ: "ge", token.LSS: "lt", token.LEQ: "le", token.MAT: "matches", token.NMAT: "notMatches"}
+
+// std is x as a call of a standard library function the SDKs have.
+func (c *converter) std(x *ast.CallExpr) (gNode, bool) {
+	sel, ok := x.Fun.(*ast.SelectorExpr)
+	if !ok {
+		return nil, false
+	}
+	id, ok := sel.X.(*ast.Ident)
+	if !ok || c.scope[id.Name] > 0 {
+		return nil, false
+	}
+	path := c.imports[id.Name]
+	pkg, fn := stdlibFunc(path, labelName(sel.Sel))
+	if pkg == nil || fn.arity != len(x.Args) {
+		return nil, false
+	}
+	args := make([]gNode, len(x.Args))
+	for i, a := range x.Args {
+		if args[i] = c.operand(a); !isExpr(args[i]) {
+			return nil, false
+		}
+	}
+	return gStd{pkg: pkg.name, fn: fn.name, args: args}, true
+}
+
+// interpolation is a single-line string interpolation, its text the parts
+// between the values. A part may not hold any SDK's placeholder.
+func (c *converter) interpolation(x *ast.Interpolation) (gNode, bool) {
+	var f gFmt
+	for i, e := range x.Elts {
+		if i%2 == 1 {
+			a := c.operand(e)
+			if !isExpr(a) {
+				return nil, false
+			}
+			f.args = append(f.args, a)
+			continue
+		}
+		b, ok := e.(*ast.BasicLit)
+		if !ok {
+			return nil, false
+		}
+		t := b.Value
+		if i == 0 {
+			if !strings.HasPrefix(t, `"`) || strings.HasPrefix(t, `"""`) {
+				return nil, false
+			}
+			t = t[1:]
+		} else {
+			t = strings.TrimPrefix(t, ")")
+		}
+		if i == len(x.Elts)-1 {
+			t = strings.TrimSuffix(t, `"`)
+		} else {
+			t = strings.TrimSuffix(t, `\(`)
+		}
+		part, err := literal.Unquote(`"` + t + `"`)
+		if err != nil || strings.Contains(part, "{}") || strings.Contains(part, "%v") || strings.Contains(part, "${") || strings.Contains(part, "`") {
+			return nil, false
+		}
+		f.parts = append(f.parts, part)
+	}
+	return f, true
 }
 
 // schemaNames are the definition package's schemas the SDKs name.
@@ -768,6 +901,15 @@ func (c *converter) describe() func() {
 	was := c.describing
 	c.describing = true
 	return func() { c.describing = was }
+}
+
+func isStdlib(path string) bool {
+	for _, p := range stdlibPackages {
+		if p == path {
+			return true
+		}
+	}
+	return false
 }
 
 // cuePredeclared are the identifiers CUE declares itself.

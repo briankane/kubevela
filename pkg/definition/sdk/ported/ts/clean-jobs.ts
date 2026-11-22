@@ -1,5 +1,5 @@
 // clean-jobs, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, local, ne, not, objectType, or, paramOf, paramRefs, rawParam, t } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, Doc, each, eq, fmt, For, If, Let, local, ne, not, objectType, or, paramOf, paramRefs, rawParam, t } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
 import { job } from "../../ts/kinds";
 import { kube } from "../../ts/providers";
@@ -20,7 +20,7 @@ console.log(defineWorkflowStep({
 	}),
 	run: {
 		// Interpolating resolves the parameter's default before it meets kube.#Delete's own default.
-		[Let("targetNamespace")]: cue("\"\\(params.namespace.value)\""),
+		[Let("targetNamespace")]: fmt`${p.namespace}`,
 		[Let("filter")]: {
 			namespace: targetNamespace,
 			[If(p.labelselector.isSet())]: {

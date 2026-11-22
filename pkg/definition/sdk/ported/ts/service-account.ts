@@ -1,5 +1,5 @@
 // service-account, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, def, Doc, each, enumType, eq, For, If, Let, listType, local, ne, not, oneOf, optional, or, paramOf, paramRefs, patchStrategy, rawParam, stringType, t, usage } from "../../ts/typed";
+import { add, all, and, call, Clause, context, cue, decl, def, Doc, each, enumType, eq, fmt, For, gt, If, len, Let, listType, local, ne, not, oneOf, optional, or, paramOf, paramRefs, patchStrategy, rawParam, stringType, t, usage } from "../../ts/typed";
 import { defineTrait } from "../../ts/roles";
 import { serviceAccount } from "../../ts/kinds";
 
@@ -70,7 +70,7 @@ console.log(defineTrait({
 			[name]: stringType,
 			[account]: stringType,
 			apiVersion: "rbac.authorization.k8s.io/v1",
-			kind: cue("#kind + \"Binding\""),
+			kind: add(kind, "Binding"),
 			metadata: {
 				name: name,
 			},
@@ -93,7 +93,7 @@ console.log(defineTrait({
 	more: {
 		[Doc("patch")]: patchStrategy("retainKeys"),
 		[Let("account")]: p.name,
-		[Let("clusterName")]: cue("\"\\(context.namespace):\\(account)\""),
+		[Let("clusterName")]: fmt`${ctx.namespace}:${account_}`,
 		[Let("granted")]: oneOf([]).default(p.privileges),
 		[Let("cluster")]: cue("[for p in granted if p.scope == \"cluster\" {p}]"),
 		[Let("namespaced")]: cue("[for p in granted if p.scope == \"namespace\" {p}]"),
@@ -130,7 +130,7 @@ console.log(defineTrait({
 			}),
 		},
 		"cluster-role": {
-			when: cue("len(cluster) \u003e 0"),
+			when: gt(len(cluster), 0),
 			resource: all(role, {
 				[kind]: "ClusterRole",
 				[name]: clusterName,
@@ -138,7 +138,7 @@ console.log(defineTrait({
 			}),
 		},
 		"cluster-role-binding": {
-			when: cue("len(cluster) \u003e 0"),
+			when: gt(len(cluster), 0),
 			resource: all(binding, {
 				[kind]: "ClusterRole",
 				[name]: clusterName,
@@ -146,7 +146,7 @@ console.log(defineTrait({
 			}),
 		},
 		role: {
-			when: cue("len(namespaced) \u003e 0"),
+			when: gt(len(namespaced), 0),
 			resource: all(role, {
 				[kind]: "Role",
 				[name]: account_,
@@ -154,7 +154,7 @@ console.log(defineTrait({
 			}),
 		},
 		"role-binding": {
-			when: cue("len(namespaced) \u003e 0"),
+			when: gt(len(namespaced), 0),
 			resource: all(binding, {
 				[kind]: "Role",
 				[name]: account_,

@@ -23,6 +23,7 @@ pub fn daemon() -> String {
 	let desired = local("desired");
 	let legacy = local("legacy");
 	let mounts = local("mounts");
+	let observed = local("observed");
 	let out = local("out");
 	let p_ = local("p");
 	let podVolumes = local("podVolumes");
@@ -33,7 +34,7 @@ pub fn daemon() -> String {
 	let v = local("v");
 	ComponentDefinition {
 		name: "daemon",
-		imports: vec!["strconv", "vela/k8s"],
+		imports: vec!["vela/k8s"],
 		helpers: Some(obj! {
 			// _Pod is a workload whose resource carries _pod, the pod template.
 			pod => all!(component_schema(), obj! {
@@ -503,7 +504,7 @@ pub fn daemon() -> String {
 					"port" => v.get("port"),
 					"expose" => v.get("expose"),
 					"protocol" => v.get("protocol"),
-					"name" => or_else(v.get("name"), cue("\"port-\" + strconv.FormatInt(v.port, 10)")),
+					"name" => or_else(v.get("name"), add("port-", strconv::format_int(v.get("port"), 10))),
 				}),
 			],
 			pod_ => obj! {
@@ -559,8 +560,8 @@ pub fn daemon() -> String {
 			Let("current") => or_else(out.get("status").get("currentNumberScheduled"), 0),
 			Let("updated") => or_else(out.get("status").get("updatedNumberScheduled"), 0),
 			Let("observed") => or_else(out.get("status").get("observedGeneration"), 0),
-			"healthy" => and(and(and(eq(desired.clone(), ready.clone()), eq(desired.clone(), updated.clone())), eq(desired.clone(), current.clone())), cue("(observed >= out.metadata.generation)")),
-			"message" => cue("\"Ready:\\(ready)/\\(desired)\""),
+			"healthy" => and(and(and(eq(desired.clone(), ready.clone()), eq(desired.clone(), updated.clone())), eq(desired.clone(), current.clone())), ge(observed.clone(), out.get("metadata").get("generation"))),
+			"message" => fmt!("Ready:{}/{}", ready.clone(), desired.clone()),
 		}.into(),
 		..Default::default()
 	}

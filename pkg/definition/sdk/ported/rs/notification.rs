@@ -17,6 +17,7 @@ pub fn notification() -> String {
 	let e = local("e");
 	let mail = local("mail");
 	let pw = local("pw");
+	let read = local("read");
 	let req = local("req");
 	let secret_ = local("secret");
 	let slackBlock = local("slackBlock");
@@ -25,7 +26,7 @@ pub fn notification() -> String {
 	let stringValue = local("stringValue");
 	WorkflowStepDefinition {
 		name: "notification",
-		imports: vec!["encoding/base64", "encoding/json", "vela/email", "vela/http", "vela/kube", "vela/util"],
+		imports: vec!["vela/email", "vela/http", "vela/kube", "vela/util"],
 		helpers: Some(obj! {
 			// #SecretRef names a key of a Secret in the step's namespace.
 			secretRef => obj! {
@@ -56,7 +57,7 @@ pub fn notification() -> String {
 					..Default::default()
 				}),
 				"stringValue" => call(UTIL_CONVERT_STRING, UtilConvertStringParams {
-					bt: cue("base64.Decode(null, read.$returns.value.data[#ref.key])").into(),
+					bt: as_val(base64::decode(Value::Null, at(read.get("$returns").get("value").get("data"), ref_.get("key")))),
 					..Default::default()
 				}),
 				"str" => stringValue.get("$returns").get("str"),

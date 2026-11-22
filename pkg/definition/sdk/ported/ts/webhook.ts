@@ -1,7 +1,8 @@
 // webhook, generated from its CUE by structured.GenerateSDK.
-import { all, and, anyType, call, Clause, closed, context, cue, decl, def, Doc, each, eq, For, If, Let, local, ne, not, objectType, oneOf, or, parameterSchema, paramOf, paramRefs, rawParam, stringType, t, usage } from "../../ts/typed";
+import { all, and, anyType, at, call, Clause, closed, context, cue, decl, def, Doc, each, eq, For, If, Let, local, ne, not, objectType, oneOf, or, parameterSchema, paramOf, paramRefs, rawParam, stringType, t, usage } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
 import { application, secret } from "../../ts/kinds";
+import { base64, json } from "../../ts/stdlib";
 import { builtin, http, kube, util } from "../../ts/providers";
 
 const p = paramRefs();
@@ -16,13 +17,14 @@ const ref = def("ref");
 const request = def("request");
 const url = def("url");
 const data = local("data");
+const read = local("read");
 const req = local("req");
 const secret_ = local("secret");
 const stringValue = local("stringValue");
 
 console.log(defineWorkflowStep({
 	name: "webhook",
-	imports: ["encoding/base64", "encoding/json", "vela/builtin", "vela/http", "vela/kube", "vela/util"],
+	imports: ["vela/builtin", "vela/http", "vela/kube", "vela/util"],
 	helpers: {
 		// #SecretRef names a key of a Secret in the step's namespace.
 		[secretRef]: {
@@ -49,7 +51,7 @@ console.log(defineWorkflowStep({
 				}),
 			}),
 			stringValue: call(util.ConvertString, {
-				bt: cue("base64.Decode(null, read.$returns.value.data[#ref.key])"),
+				bt: base64.decode(null, at(read.$returns.value.data, ref.key)),
 			}),
 			str: stringValue.$returns.str,
 		},
@@ -111,10 +113,10 @@ console.log(defineWorkflowStep({
 						},
 					}),
 				}),
-				value: cue("json.Marshal(read.$returns.value)"),
+				value: json.marshal(read.$returns.value),
 			},
 			[If(p.data.isSet())]: {
-				value: cue("json.Marshal(params.data.value)"),
+				value: json.marshal(p.data),
 			},
 		},
 		webhook: all(postJSONTo, {

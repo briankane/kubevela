@@ -5,16 +5,18 @@ from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, an
                                      raw_param, string_type, usage)
 from vela_definitions.roles import define_workflow_step
 from vela_definitions.kinds import secret
+from vela_definitions.stdlib import json_
 from vela_definitions.providers import KubeApply, KubeApplyParams
 
 p = param_refs()
 ctx = context()
 exportCluster = def_("ExportCluster")
 data = local("data")
+registryData = local("registryData")
 
 print(define_workflow_step(
 	"export2secret",
-	imports=["encoding/base64", "encoding/json", "vela/kube"],
+	imports=["vela/kube"],
 	helpers={
 		exportCluster: all_of(parameter_schema, {
 			"type": string_type,
@@ -56,7 +58,7 @@ print(define_workflow_step(
 }'''),
 				},
 				"data": {
-					".dockerconfigjson": cue("json.Marshal(registryData)"),
+					".dockerconfigjson": json_.marshal(registryData),
 				},
 			},
 			"apply": call(KubeApply, KubeApplyParams(

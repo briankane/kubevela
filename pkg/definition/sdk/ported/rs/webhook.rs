@@ -14,12 +14,13 @@ pub fn webhook() -> String {
 	let request = def("request");
 	let url = def("url");
 	let data = local("data");
+	let read = local("read");
 	let req = local("req");
 	let secret_ = local("secret");
 	let stringValue = local("stringValue");
 	WorkflowStepDefinition {
 		name: "webhook",
-		imports: vec!["encoding/base64", "encoding/json", "vela/builtin", "vela/http", "vela/kube", "vela/util"],
+		imports: vec!["vela/builtin", "vela/http", "vela/kube", "vela/util"],
 		helpers: Some(obj! {
 			// #SecretRef names a key of a Secret in the step's namespace.
 			secretRef => obj! {
@@ -47,7 +48,7 @@ pub fn webhook() -> String {
 					..Default::default()
 				}),
 				"stringValue" => call(UTIL_CONVERT_STRING, UtilConvertStringParams {
-					bt: cue("base64.Decode(null, read.$returns.value.data[#ref.key])").into(),
+					bt: as_val(base64::decode(Value::Null, at(read.get("$returns").get("value").get("data"), ref_.get("key")))),
 					..Default::default()
 				}),
 				"str" => stringValue.get("$returns").get("str"),
@@ -114,10 +115,10 @@ pub fn webhook() -> String {
 						})),
 						..Default::default()
 					}),
-					"value" => cue("json.Marshal(read.$returns.value)"),
+					"value" => json::marshal(read.get("$returns").get("value")),
 				},
 				If(p("data").is_set()) => obj! {
-					"value" => cue("json.Marshal(params.data.value)"),
+					"value" => json::marshal(p("data")),
 				},
 			},
 			"webhook" => all!(postJSONTo.clone(), obj! {

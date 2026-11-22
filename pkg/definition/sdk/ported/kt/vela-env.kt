@@ -35,7 +35,7 @@ fun velaEnv(): String = defineSource(
 		)),
 		labels to oneOf(obj()).default(ns["\$returns"]["metadata"]["labels"]),
 		"output" to obj(
-			"name" to oneOf(ctx["namespace"]).default(labels["namespace.oam.dev/env"]),
+			"name" to oneOf(ctx["namespace"]).default(at(labels, "namespace.oam.dev/env")),
 			"namespace" to ctx["namespace"],
 			"managed" to cue("[if _labels[\"namespace.oam.dev/env\"] != _|_ {true}, false][0]"),
 			"labels" to labels,

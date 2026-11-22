@@ -1,9 +1,10 @@
 """http-get, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
-from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, any_type, bool_type, call, context,
-                                     cue, decl, def_, each, eq, hidden, int_type, ne, not_, or_, param_refs, raw_param,
-                                     string_type)
+from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, any_type, at, bool_type, call,
+                                     context, cue, decl, def_, each, eq, hidden, int_type, ne, not_, one_of, or_,
+                                     param_refs, raw_param, string_type)
 from vela_definitions.roles import define_source
+from vela_definitions.stdlib import strings
 
 p = param_refs()
 ctx = context()
@@ -17,7 +18,7 @@ status = hidden("status")
 
 print(define_source(
 	"http-get",
-	imports=["encoding/json", "encoding/yaml", "strings", "vela/http"],
+	imports=["vela/http"],
 	helpers={
 		# Text decoded as JSON or YAML when it is marked as such, and kept as a string otherwise.
 		decoded: {
@@ -51,7 +52,7 @@ print(define_source(
 		}),
 		status: res["$returns"].statusCode,
 		"errs": cue("[if _status \u003c 200 || _status \u003e 299 {\"GET \\(params.url.value) returned \\(_status)\"}]"),
-		contentType: cue("*strings.ToLower(_res.$returns.header[\"Content-Type\"][0]) | \"\""),
+		contentType: one_of("").default(strings.to_lower(at(at(res["$returns"].header, "Content-Type"), 0))),
 		"output": {
 			"statusCode": status,
 			"content": cue(r'''(#Decoded & {

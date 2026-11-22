@@ -28,7 +28,7 @@ fun deploy(): String = defineWorkflowStep(
 	run = obj(
 		If(eq(p("auto"), false)) to obj(
 			"suspend" to call(BuiltinSuspend, BuiltinSuspendParams(
-				message = cue("\"Waiting approval to the deploy step \\\"\\(context.stepName)\\\"\""),
+				message = As<String>(fmt("Waiting approval to the deploy step \"{}\"", ctx["stepName"])),
 			)),
 		),
 		"deploy" to call(MulticlusterDeploy, MulticlusterDeployParams(

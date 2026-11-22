@@ -35,7 +35,7 @@ export namespace kube {
   export const Patch = provider<{ cluster?: Expr<string>; resource: Expr<{ apiVersion: Expr<string>; kind: Expr<string>; metadata: Expr<{ name: Expr<string>; namespace?: Expr<string> }> }>; patch?: Expr<unknown> }, Record<string, Expr<unknown>>>("vela/kube", "kube.#Patch");
 }
 
-export namespace module {
+export namespace module_ {
   export const Render = provider<{ module: Expr<string>; registry?: Expr<string>; namespace?: Expr<string>; version?: Expr<string>; placement?: Expr<{ clusters?: Expr<Array<Expr<string>>>; clusterLabelSelector?: Expr<Record<string, Expr<string>>>; allowEmpty?: Expr<boolean> }> }, { application: Expr<Record<string, Expr<unknown>>>; [field: string]: unknown }>("vela/module", "module.#Render");
 }
 

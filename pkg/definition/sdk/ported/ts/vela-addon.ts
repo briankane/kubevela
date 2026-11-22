@@ -1,5 +1,5 @@
 // vela-addon, generated from its CUE by structured.GenerateSDK.
-import { all, and, boolType, call, Clause, context, cue, decl, def, Doc, each, eq, For, hidden, If, Let, local, ne, not, oneOf, or, paramRefs, rawParam, sourceSchema, stringType, t } from "../../ts/typed";
+import { all, and, boolType, call, Clause, context, cue, decl, def, Doc, each, eq, fmt, For, gt, hidden, If, len, Let, local, ne, not, oneOf, or, paramRefs, rawParam, sourceSchema, stringType, t } from "../../ts/typed";
 import { defineSource } from "../../ts/roles";
 import { application } from "../../ts/kinds";
 import { kube } from "../../ts/source";
@@ -40,7 +40,7 @@ console.log(defineSource({
 	}),
 	run: {
 		// interpolated, so the parameter's default is settled before it meets kube.#List's own default for filter.namespace
-		[addonNamespace]: cue("\"\\(params.namespace.value)\""),
+		[addonNamespace]: fmt`${p.namespace}`,
 		[apps]: call(kube.List, {
 			resource: applicationKind,
 			filter: {
@@ -51,7 +51,7 @@ console.log(defineSource({
 			},
 		}),
 		[items]: oneOf([]).default(apps.$returns.items),
-		[found]: cue("len(_items) \u003e 0"),
+		[found]: gt(len(items), 0),
 		output: {
 			installed: found,
 			running: cue("[if _found if (*_items[0].status.status | \"\") == \"running\" {true}, false][0]"),

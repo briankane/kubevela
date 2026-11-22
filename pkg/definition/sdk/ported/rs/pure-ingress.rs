@@ -16,7 +16,7 @@ pub fn pure_ingress() -> String {
 		name: "pure-ingress",
 		helpers: Some(obj! {
 			// Clusters before 1.19 serve only the beta Ingress API.
-			legacy => cue("context.clusterVersion.minor < 19"),
+			legacy => lt(ctx().get("clusterVersion").get("minor"), 19),
 			ingressAPIVersion => cue("[if #Legacy {\"networking.k8s.io/v1beta1\"}, \"networking.k8s.io/v1\"][0]"),
 			// The backend an Ingress path routes to, in the shape its API version takes.
 			backend => obj! {

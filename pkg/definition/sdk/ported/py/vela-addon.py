@@ -1,8 +1,8 @@
 """vela-addon, generated from its CUE by structured.GenerateSDK."""
-from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
+from vela_definitions.core import boolean, cue_type, enum, fmt, integer, list_of, number, string
 from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, bool_type, call, context, cue, decl,
-                                     def_, each, eq, hidden, local, ne, not_, one_of, or_, param_refs, raw_param,
-                                     source_schema, string_type)
+                                     def_, each, eq, gt, hidden, len_, local, ne, not_, one_of, or_, param_refs,
+                                     raw_param, source_schema, string_type)
 from vela_definitions.roles import define_source
 from vela_definitions.kinds import application
 from vela_definitions.source import KubeList, KubeListParams, KubeListParamsFilter
@@ -43,7 +43,7 @@ print(define_source(
 	}),
 	run={
 		# interpolated, so the parameter's default is settled before it meets kube.#List's own default for filter.namespace
-		addonNamespace: cue("\"\\(params.namespace.value)\""),
+		addonNamespace: fmt("{}", p.namespace),
 		apps: call(KubeList, KubeListParams(
 			resource=applicationKind,
 			filter=KubeListParamsFilter(
@@ -54,7 +54,7 @@ print(define_source(
 			),
 		)),
 		items: one_of([]).default(apps["$returns"].items),
-		found: cue("len(_items) \u003e 0"),
+		found: gt(len_(items), 0),
 		"output": {
 			"installed": found,
 			"running": cue("[if _found if (*_items[0].status.status | \"\") == \"running\" {true}, false][0]"),

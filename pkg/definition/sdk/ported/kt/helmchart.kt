@@ -5,6 +5,7 @@ import io.kubevela.definitions.*
 import io.kubevela.definitions.workload.*
 
 private val rendered = hidden("rendered")
+private val failed = local("failed")
 private val opts = local("opts")
 private val rel = local("rel")
 private val velaContext = local("velaContext")
@@ -168,13 +169,13 @@ fun helmchart(): String = defineComponent(
 		"type" to "autodetects.core.oam.dev",
 		"resource" to configMap(obj(
 			"metadata" to obj(
-				"name" to cue("\"\\(rel.name)-helm-release\""),
+				"name" to fmt("{}-helm-release", rel["name"]),
 				"namespace" to rel["namespace"],
 				"labels" to obj(
 					labelAppName to ctx["appName"],
 					labelAppNamespace to ctx["namespace"],
 					labelAppComponent to ctx["name"],
-					If(cue("params.chart.value.source =~ \"^[A-Za-z0-9]([A-Za-z0-9._-]{0,61}[A-Za-z0-9])?\$\"")) to obj(
+					If(matches(p("chart")["source"], "^[A-Za-z0-9]([A-Za-z0-9._-]{0,61}[A-Za-z0-9])?\$")) to obj(
 						"helm.oam.dev/chart" to p("chart")["source"],
 					),
 				),
@@ -192,7 +193,7 @@ fun helmchart(): String = defineComponent(
 				If(p("chart")["version"].isSet()) to obj(
 					"chartVersion" to p("chart")["version"],
 				),
-				"resourceCount" to cue("\"\\(len(_rendered.\$returns.resources))\""),
+				"resourceCount" to fmt("{}", len(rendered["\$returns"]["resources"])),
 			),
 		)),
 	),
@@ -213,7 +214,7 @@ fun helmchart(): String = defineComponent(
 		false,
 	][0]
 	if !met {c}]"""),
-		"healthy" to eq(cue("len(failed)"), 0),
+		"healthy" to eq(len(failed), 0),
 		"message" to cue("[if context.status.healthy {\"Deployed\"}, \"Deploying\"][0]"),
 	),
 )

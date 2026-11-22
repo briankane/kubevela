@@ -6,11 +6,13 @@ use vela_definitions::providers::*;
 pub fn collect_service_endpoints() -> String {
 	let portStr = hidden("portStr");
 	let collect = local("collect");
+	let endpoint = local("endpoint");
 	let eps_port_filtered = local("eps_port_filtered");
 	let eps_port_name_filtered = local("eps_port_name_filtered");
+	let outputs = local("outputs");
 	WorkflowStepDefinition {
 		name: "collect-service-endpoints",
-		imports: vec!["strconv", "vela/builtin", "vela/query"],
+		imports: vec!["vela/builtin", "vela/query"],
 		description: "Collect service endpoints for the application.".into(),
 		category: "Application Delivery".into(),
 		params: decl(obj! {
@@ -70,14 +72,14 @@ pub fn collect_service_endpoints() -> String {
 				},
 			},
 			"wait" => call(BUILTIN_CONDITIONAL_WAIT, BuiltinConditionalWaitParams {
-				r#continue: cue("len(outputs.endpoints) > 0").into(),
+				r#continue: as_val(gt(len(outputs.get("endpoints")), 0)),
 				..Default::default()
 			}),
 			"value" => obj! {
-				If(cue("len(outputs.endpoints) > 0")) => obj! {
+				If(gt(len(outputs.get("endpoints")), 0)) => obj! {
 					"endpoint" => cue("outputs.endpoints[0].endpoint"),
-					portStr => cue("strconv.FormatInt(endpoint.port, 10)"),
-					"url" => cue("\"\\(params.protocal.value)://\\(endpoint.host):\\(_portStr)\""),
+					portStr => strconv::format_int(endpoint.get("port"), 10),
+					"url" => fmt!("{}://{}:{}", p("protocal"), endpoint.get("host"), portStr.clone()),
 				},
 			},
 		}.into(),

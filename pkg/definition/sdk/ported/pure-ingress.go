@@ -37,7 +37,7 @@ func PureIngress() ([]byte, error) {
 		Name: "pure-ingress",
 		Helpers: sdk.Obj{
 			// Clusters before 1.19 serve only the beta Ingress API.
-			{legacy, sdk.Raw("context.clusterVersion.minor < 19")},
+			{legacy, sdk.Lt(ctx.Get("clusterVersion").Get("minor"), 19)},
 			{ingressAPIVersion, sdk.Raw("[if #Legacy {\"networking.k8s.io/v1beta1\"}, \"networking.k8s.io/v1\"][0]")},
 			// The backend an Ingress path routes to, in the shape its API version takes.
 			{backend, sdk.Obj{

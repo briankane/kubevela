@@ -5,6 +5,7 @@ use vela_definitions::workload::*;
 /// helmchart publishes helmchart.
 pub fn helmchart() -> String {
 	let rendered = hidden("rendered");
+	let failed = local("failed");
 	let opts = local("opts");
 	let rel = local("rel");
 	let velaContext = local("velaContext");
@@ -166,13 +167,13 @@ pub fn helmchart() -> String {
 			"type" => "autodetects.core.oam.dev",
 			"resource" => config_map(obj! {
 				"metadata" => obj! {
-					"name" => cue("\"\\(rel.name)-helm-release\""),
+					"name" => fmt!("{}-helm-release", rel.get("name")),
 					"namespace" => rel.get("namespace"),
 					"labels" => obj! {
 						LABEL_APP_NAME => ctx().get("appName"),
 						LABEL_APP_NAMESPACE => ctx().get("namespace"),
 						LABEL_APP_COMPONENT => ctx().get("name"),
-						If(cue("params.chart.value.source =~ \"^[A-Za-z0-9]([A-Za-z0-9._-]{0,61}[A-Za-z0-9])?$\"")) => obj! {
+						If(matches(p("chart").get("source"), "^[A-Za-z0-9]([A-Za-z0-9._-]{0,61}[A-Za-z0-9])?$")) => obj! {
 							"helm.oam.dev/chart" => p("chart").get("source"),
 						},
 					},
@@ -190,7 +191,7 @@ pub fn helmchart() -> String {
 					If(p("chart").get("version").is_set()) => obj! {
 						"chartVersion" => p("chart").get("version"),
 					},
-					"resourceCount" => cue("\"\\(len(_rendered.$returns.resources))\""),
+					"resourceCount" => fmt!("{}", len(rendered.get("$returns").get("resources"))),
 				},
 			}),
 		}.into(),
@@ -215,7 +216,7 @@ pub fn helmchart() -> String {
 		false,
 	][0]
 	if !met {c}]"#),
-			"healthy" => eq(cue("len(failed)"), 0),
+			"healthy" => eq(len(failed.clone()), 0),
 			"message" => cue("[if context.status.healthy {\"Deployed\"}, \"Deploying\"][0]"),
 		}.into(),
 		..Default::default()

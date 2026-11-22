@@ -102,18 +102,47 @@ func (cast[F]) val(F) {}
 
 func (c cast[F]) inner() any { return c.v }
 
-// Numeric is the types the comparisons take.
-type Numeric interface{ ~int | ~int64 | ~float64 }
-
 func binary(op string, a, b any) Ref[bool] {
 	return Ref[bool]{path: "(" + cueOf(a) + " " + op + " " + cueOf(b) + ")"}
 }
 
 // Gt, Ge, Lt and Le compare numbers.
-func Gt[N Numeric](a, b Val[N]) Ref[bool] { return binary(">", a, b) }
-func Ge[N Numeric](a, b Val[N]) Ref[bool] { return binary(">=", a, b) }
-func Lt[N Numeric](a, b Val[N]) Ref[bool] { return binary("<", a, b) }
-func Le[N Numeric](a, b Val[N]) Ref[bool] { return binary("<=", a, b) }
+func Gt(a, b any) Ref[bool] { return binary(">", a, b) }
+func Ge(a, b any) Ref[bool] { return binary(">=", a, b) }
+func Lt(a, b any) Ref[bool] { return binary("<", a, b) }
+func Le(a, b any) Ref[bool] { return binary("<=", a, b) }
+
+// Matches and NotMatches are whether a string matches a regular expression,
+// or does not.
+func Matches(s, re any) Ref[bool]    { return binary("=~", s, re) }
+func NotMatches(s, re any) Ref[bool] { return binary("!~", s, re) }
+
+// Add, Sub, Mul and Div are arithmetic; Add also joins two strings or two
+// lists.
+func Add(a, b any) Dyn { return arith("+", a, b) }
+func Sub(a, b any) Dyn { return arith("-", a, b) }
+func Mul(a, b any) Dyn { return arith("*", a, b) }
+func Div(a, b any) Dyn { return arith("/", a, b) }
+
+// Neg is -a.
+func Neg(a any) Dyn { return Dyn{"-" + cueOf(a)} }
+
+// Len is the length of a string, list or object.
+func Len(x any) Dyn { return Dyn{"len(" + cueOf(x) + ")"} }
+
+// At is the element i of a list, or the field i of an object.
+func At(x, i any) Dyn { return Dyn{cueOf(x) + "[" + cueOf(i) + "]"} }
+
+func arith(op string, a, b any) Dyn { return Dyn{"(" + cueOf(a) + " " + op + " " + cueOf(b) + ")"} }
+
+// stdCall is the standard library function fn called with args.
+func stdCall(fn string, args ...any) Dyn {
+	q := make([]string, len(args))
+	for i, a := range args {
+		q[i] = cueOf(a)
+	}
+	return Dyn{fn + "(" + strings.Join(q, ", ") + ")"}
+}
 
 // And, Or and Not combine conditions.
 func And(a, b Val[bool]) Ref[bool] { return binary("&&", a, b) }
@@ -165,16 +194,26 @@ func selector(path, key string) string {
 	return path + "[" + strconv.Quote(key) + "]"
 }
 
-// cueOf is a value's CUE: a reference's expression, or a literal's JSON.
+// cueOf is a value's CUE: a reference's expression, a list of values', or a
+// literal's JSON.
 func cueOf(v any) string {
 	if r, ok := v.(interface{ Cue() string }); ok {
 		return r.Cue()
 	}
-	bs, err := json.Marshal(publish(reflect.ValueOf(v)))
-	if err != nil {
+	if l, ok := v.(Arr); ok {
+		q := make([]string, len(l))
+		for i, x := range l {
+			q[i] = cueOf(x)
+		}
+		return "[" + strings.Join(q, ", ") + "]"
+	}
+	var b strings.Builder
+	enc := json.NewEncoder(&b)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(publish(reflect.ValueOf(v))); err != nil {
 		panic(err)
 	}
-	return string(bs)
+	return strings.TrimSuffix(b.String(), "\n")
 }
 
 // condition is when a value is present: an optional reference only when set,

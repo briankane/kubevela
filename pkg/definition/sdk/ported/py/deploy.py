@@ -1,5 +1,5 @@
 """deploy, generated from its CUE by structured.GenerateSDK."""
-from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
+from vela_definitions.core import boolean, cue_type, enum, fmt, integer, list_of, number, string
 from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, each, eq,
                                      local, ne, not_, or_, param_refs, raw_param, workflow_step_schema)
 from vela_definitions.roles import define_workflow_step
@@ -30,7 +30,7 @@ print(define_workflow_step(
 	run={
 		If(eq(p.auto, False)): {
 			"suspend": call(BuiltinSuspend, BuiltinSuspendParams(
-				message=cue("\"Waiting approval to the deploy step \\\"\\(context.stepName)\\\"\""),
+				message=fmt("Waiting approval to the deploy step \"{}\"", ctx.stepName),
 			)),
 		},
 		"deploy": call(MulticlusterDeploy, MulticlusterDeployParams(

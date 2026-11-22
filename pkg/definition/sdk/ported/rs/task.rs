@@ -4,6 +4,8 @@ use vela_definitions::*;
 /// task publishes task.
 pub fn task() -> String {
 	let healthProbe = def("HealthProbe");
+	let active = local("active");
+	let failed = local("failed");
 	let st = local("st");
 	let succeeded = local("succeeded");
 	let type_ = local("type");
@@ -120,14 +122,14 @@ pub fn task() -> String {
 			Let("failed") => or_else(st.get("failed"), 0),
 			Let("succeeded") => or_else(st.get("succeeded"), 0),
 			"healthy" => eq(succeeded.clone(), ctx().get("output").get("spec").get("parallelism")),
-			"message" => cue("\"Active/Failed/Succeeded:\\(active)/\\(failed)/\\(succeeded)\""),
+			"message" => fmt!("Active/Failed/Succeeded:{}/{}/{}", active.clone(), failed.clone(), succeeded.clone()),
 		}.into(),
 		workload: obj! {
 			"definition" => job(obj! {}),
 			"type" => "jobs.batch",
 			"resource" => job(obj! {
 				"metadata" => obj! {
-					"name" => cue("\"\\(context.appName)-\\(context.name)\""),
+					"name" => fmt!("{}-{}", ctx().get("appName"), ctx().get("name")),
 				},
 				"spec" => obj! {
 					"parallelism" => p("count"),

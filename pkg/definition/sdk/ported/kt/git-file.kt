@@ -14,7 +14,7 @@ private val path = hidden("path")
 /** gitFile publishes git-file. */
 fun gitFile(): String = defineSource(
 	name = "git-file",
-	imports = listOf("encoding/json", "encoding/yaml", "strings", "vela/registry"),
+	imports = listOf("vela/registry"),
 	helpers = obj(
 		// Text decoded as JSON or YAML when it is marked as such, and kept as a string otherwise.
 		decoded to obj(

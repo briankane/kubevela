@@ -5,6 +5,7 @@ import io.kubevela.definitions.*
 import io.kubevela.definitions.providers.*
 
 private val git = def("Git")
+private val address = local("address")
 private val build = local("build")
 private val creds = local("creds")
 private val pod_ = local("pod")
@@ -13,7 +14,7 @@ private val read = local("read")
 /** buildPushImage publishes build-push-image. */
 fun buildPushImage(): String = defineWorkflowStep(
 	name = "build-push-image",
-	imports = listOf("strings", "vela/builtin", "vela/kube", "vela/util"),
+	imports = listOf("vela/builtin", "vela/kube", "vela/util"),
 	helpers = obj(
 		// #Git is a build context in a branch of a git repository.
 		git to obj(
@@ -53,11 +54,11 @@ fun buildPushImage(): String = defineWorkflowStep(
 	run = obj(
 		Let("build") to p("context"),
 		Let("creds") to p("credentials"),
-		Let("pod") to cue("\"\\(context.name)-\\(context.stepSessionID)-kaniko\""),
+		Let("pod") to fmt("{}-{}-kaniko", ctx["name"], ctx["stepSessionID"]),
 		"url" to obj(
 			If(build["git"].isSet()) to obj(
-				"address" to cue("strings.TrimPrefix(build.git, \"git://\")"),
-				"value" to cue("\"git://\\(address)#refs/heads/\\(build.branch)\""),
+				"address" to strings.trimPrefix(build["git"], "git://"),
+				"value" to fmt("git://{}#refs/heads/{}", address, build["branch"]),
 			),
 			If(not(build["git"].isSet())) to obj(
 				"value" to build,

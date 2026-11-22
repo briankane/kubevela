@@ -1,7 +1,8 @@
 // expose, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, hidden, If, intType, labelAppComponent, Let, listType, local, mapType, ne, not, oneOf, optional, or, paramOf, paramRefs, rawParam, stringType, t, usage } from "../../ts/typed";
+import { add, all, and, call, Clause, context, cue, decl, Doc, each, eq, For, hidden, If, intType, labelAppComponent, Let, listType, local, mapType, ne, not, oneOf, optional, or, paramOf, paramRefs, rawParam, stringType, t, usage } from "../../ts/typed";
 import { defineTrait } from "../../ts/roles";
 import { service } from "../../ts/kinds";
+import { strconv, strings } from "../../ts/stdlib";
 
 const p = paramRefs();
 const ctx = context();
@@ -13,7 +14,6 @@ const v = local("v");
 
 console.log(defineTrait({
 	name: "expose",
-	imports: ["strconv", "strings"],
 	description: "Expose port to enable web traffic for your component.",
 	podDisruptive: false,
 	stage: "PostDispatch",
@@ -56,7 +56,7 @@ console.log(defineTrait({
 					[Clause("if params.port.value != _|_ if params.ports.value == _|_")]: {
 						ports: [
 							each(For("p", p.port), {
-								name: cue("\"port-\" + strconv.FormatInt(p, 10)"),
+								name: add("port-", strconv.formatInt(p_, 10)),
 								port: p_,
 								targetPort: p_,
 							}),
@@ -71,10 +71,10 @@ console.log(defineTrait({
 									name: v.name,
 								},
 								[If(not(v.name.isSet()))]: {
-									[name]: cue("\"port-\" + strconv.FormatInt(v.port, 10)"),
+									[name]: add("port-", strconv.formatInt(v.port, 10)),
 									name: stringType.default(name),
 									[If(ne(v.protocol, "TCP"))]: {
-										name: cue("_name + \"-\" + strings.ToLower(v.protocol)"),
+										name: add(add(name, "-"), strings.toLower(v.protocol)),
 									},
 								},
 								[Clause("if v.nodePort != _|_ if params.type.value == \"NodePort\"")]: {

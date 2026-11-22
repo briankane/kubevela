@@ -35,7 +35,7 @@ func GitFile() ([]byte, error) {
 	path := sdk.Hidden("path")
 	return sdk.SourceDefinition{
 		Name:    "git-file",
-		Imports: []string{"encoding/json", "encoding/yaml", "strings", "vela/registry"},
+		Imports: []string{"vela/registry"},
 		Helpers: sdk.Obj{
 			// Text decoded as JSON or YAML when it is marked as such, and kept as a string otherwise.
 			{decoded, sdk.Obj{

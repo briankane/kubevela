@@ -28,7 +28,7 @@ s = local("s")
 
 print(define_source(
 	"vela-component",
-	imports=["strings", "vela/kube"],
+	imports=["vela/kube"],
 	helpers={
 		applicationKind: application({}),
 		# An Application by name and namespace, as kube.#Get takes it.

@@ -1,10 +1,11 @@
 """expose, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
-from vela_definitions.define import (Clause, Doc, For, If, LABEL_APP_COMPONENT, Let, NULL, all_of, and_, call, context,
-                                     cue, decl, each, eq, hidden, int_type, list_type, local, map_type, ne, not_,
-                                     one_of, optional, or_, param_of, param_refs, raw_param, string_type, usage)
+from vela_definitions.define import (Clause, Doc, For, If, LABEL_APP_COMPONENT, Let, NULL, add, all_of, and_, call,
+                                     context, cue, decl, each, eq, hidden, int_type, list_type, local, map_type, ne,
+                                     not_, one_of, optional, or_, param_of, param_refs, raw_param, string_type, usage)
 from vela_definitions.roles import define_trait
 from vela_definitions.kinds import service
+from vela_definitions.stdlib import strconv, strings
 
 p = param_refs()
 ctx = context()
@@ -16,7 +17,6 @@ v = local("v")
 
 print(define_trait(
 	"expose",
-	imports=["strconv", "strings"],
 	description="Expose port to enable web traffic for your component.",
 	podDisruptive=False,
 	stage="PostDispatch",
@@ -59,7 +59,7 @@ print(define_trait(
 					Clause("if params.port.value != _|_ if params.ports.value == _|_"): {
 						"ports": [
 							each(For("p", p.port), {
-								"name": cue("\"port-\" + strconv.FormatInt(p, 10)"),
+								"name": add("port-", strconv.format_int(p_, 10)),
 								"port": p_,
 								"targetPort": p_,
 							}),
@@ -74,10 +74,10 @@ print(define_trait(
 									"name": v.name,
 								},
 								If(not_(v.name.is_set())): {
-									name: cue("\"port-\" + strconv.FormatInt(v.port, 10)"),
+									name: add("port-", strconv.format_int(v.port, 10)),
 									"name": string_type.default(name),
 									If(ne(v.protocol, "TCP")): {
-										"name": cue("_name + \"-\" + strings.ToLower(v.protocol)"),
+										"name": add(add(name, "-"), strings.to_lower(v.protocol)),
 									},
 								},
 								Clause("if v.nodePort != _|_ if params.type.value == \"NodePort\""): {

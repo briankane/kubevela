@@ -34,7 +34,7 @@ pub fn vela_env() -> String {
 			}),
 			labels => one_of!(obj! {}).default(ns.get("$returns").get("metadata").get("labels")),
 			"output" => obj! {
-				"name" => one_of!(ctx().get("namespace")).default(labels.get("namespace.oam.dev/env")),
+				"name" => one_of!(ctx().get("namespace")).default(at(labels.clone(), "namespace.oam.dev/env")),
 				"namespace" => ctx().get("namespace"),
 				"managed" => cue("[if _labels[\"namespace.oam.dev/env\"] != _|_ {true}, false][0]"),
 				"labels" => labels.clone(),

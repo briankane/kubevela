@@ -17,7 +17,6 @@ pub fn affinity() -> String {
 	let type_ = local("type");
 	TraitDefinition {
 		name: "affinity",
-		imports: vec!["list", "strings"],
 		helpers: Some(obj! {
 			labelSelector => obj! {
 				optional("matchLabels") => map_type(string_type()),
@@ -62,7 +61,7 @@ pub fn affinity() -> String {
 			skipScheduling => obj! {
 				"name" => string_type(),
 				"type" => string_type(),
-				"skip" => or(eq(type_.clone(), "raw"), and(eq(type_.clone(), "k8s-objects"), or(cue("strings.HasSuffix(name, \"-ns\")"), cue("strings.HasSuffix(name, \"-namespace\")")))),
+				"skip" => or(eq(type_.clone(), "raw"), and(eq(type_.clone(), "k8s-objects"), cue("(strings.HasSuffix(name, \"-ns\") || strings.HasSuffix(name, \"-namespace\"))"))),
 			},
 			// The pod affinity rules in Kubernetes' spelling.
 			podAffinity => obj! {

@@ -1,17 +1,19 @@
 // depends-on-app, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, local, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
+import { all, and, at, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, local, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
 import { application, configMap } from "../../ts/kinds";
+import { yaml } from "../../ts/stdlib";
 import { builtin, kube } from "../../ts/providers";
 
 const p = paramRefs();
 const ctx = context();
 const configMap_ = local("configMap");
 const dependsOn = local("dependsOn");
+const template = local("template");
 
 console.log(defineWorkflowStep({
 	name: "depends-on-app",
-	imports: ["encoding/yaml", "vela/builtin", "vela/kube"],
+	imports: ["vela/builtin", "vela/kube"],
 	description: "Wait for the specified Application to complete.",
 	category: "Application Delivery",
 	params: decl({
@@ -38,9 +40,9 @@ console.log(defineWorkflowStep({
 						},
 					}),
 				}),
-				template: configMap_.$returns.value.data.application,
+				template: at(configMap_.$returns.value.data, "application"),
 				apply: call(kube.Apply, {
-					value: cue("yaml.Unmarshal(template)"),
+					value: yaml.unmarshal(template),
 				}),
 				wait: call(builtin.ConditionalWait, {
 					continue: cue("[if apply.$returns.value.status.status != _|_ {apply.$returns.value.status.status == \"running\"}, false][0]"),

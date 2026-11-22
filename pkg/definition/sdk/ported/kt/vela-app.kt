@@ -105,7 +105,7 @@ fun velaApp(): String = defineSource(
 			"name" to p("name"),
 			"namespace" to ns,
 			"phase" to oneOf("unknown").default(status["status"]),
-			"healthy" to and(cue("(len(_services) > 0)"), eq(cue("len([for s in _services if !s.healthy {s}])"), 0)),
+			"healthy" to and(gt(len(services), 0), eq(len(cue("[for s in _services if !s.healthy {s}]")), 0)),
 			If(status["latestRevision"].isSet()) to obj(
 				"revision" to status["latestRevision"]["name"],
 			),

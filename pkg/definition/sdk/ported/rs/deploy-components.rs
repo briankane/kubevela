@@ -9,7 +9,7 @@ pub fn deploy_components() -> String {
 	let missingComponents = hidden("missingComponents");
 	WorkflowStepDefinition {
 		name: "deploy-components",
-		imports: vec!["list", "strings", "vela/builtin", "vela/multicluster", "vela/oam"],
+		imports: vec!["vela/builtin", "vela/multicluster", "vela/oam"],
 		helpers: Some(obj! {
 			// A step delivering the Application's own components.
 			Let("DeliveryStep") => all!(workflow_step_schema(), obj! {
@@ -32,13 +32,13 @@ pub fn deploy_components() -> String {
 			// Iterating (not an indexed lookup) avoids evaluating before "components" resolves.
 			loadedNames => cue("[for name, _ in components.$returns.value {name}]"),
 			missingComponents => cue("[for entry in params.components.value if !list.Contains(_loadedNames, entry.name) {entry.name}]"),
-			If(cue("len(_missingComponents) > 0")) => obj! {
+			If(gt(len(missingComponents.clone()), 0)) => obj! {
 				"validateComponents" => call(BUILTIN_FAIL, BuiltinFailParams {
-					message: cue("\"component(s) not found in application: \\(strings.Join(_missingComponents, \", \"))\"").into(),
+					message: as_val(fmt!("component(s) not found in application: {}", strings::join(missingComponents.clone(), ", "))),
 					..Default::default()
 				}),
 			},
-			If(eq(cue("len(_missingComponents)"), 0)) => obj! {
+			If(eq(len(missingComponents.clone()), 0)) => obj! {
 				"deploy" => cue(r#"{
 	// "comp", not "value": "value" would shadow the $params.value field below.
 	for name, comp in components.$returns.value {

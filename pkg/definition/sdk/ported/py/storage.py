@@ -1,10 +1,11 @@
 """storage, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
-from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, bool_type, call, context, cue, decl,
-                                     def_, each, eq, int_type, list_type, local, map_type, ne, not_, object_type,
+from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, add, all_of, and_, bool_type, call, context, cue,
+                                     decl, def_, each, eq, int_type, list_type, local, map_type, ne, not_, object_type,
                                      one_of, optional, or_, or_else, param_of, param_refs, patch_key, raw_param,
                                      string_type, trait_schema)
 from vela_definitions.roles import define_trait
+from vela_definitions.stdlib import list_
 
 p = param_refs()
 ctx = context()
@@ -18,7 +19,6 @@ v_ = local("v")
 
 print(define_trait(
 	"storage",
-	imports=["list"],
 	helpers={
 		# A trait patching the pod template of the common pod-owning workloads, which
 		# restarts their pods.
@@ -81,7 +81,7 @@ print(define_trait(
 		Let("mountOf"): {
 			prefix: string_type,
 			v: object_type,
-			"name": cue("#prefix + #v.name"),
+			"name": add(prefix, v.name),
 			"mountPath": v.mountPath,
 			If(v.subPath.is_set()): {
 				"subPath": v.subPath,
@@ -98,15 +98,15 @@ print(define_trait(
 	[for v in hostPaths {name: "hostpath-" + v.name, mountPath: v.mountPath}],
 ])'''),
 		# Each key fed to an environment variable, as [name, source, key].
-		Let("envKeys"): cue(r'''list.Concat([
-	[for v in configMaps if v.mountToEnv != _|_ {[v.mountToEnv.envName, "configMapKeyRef", v.name, v.mountToEnv.configMapKey]}],
-	[for v in configMaps if v.mountToEnvs != _|_ for k in v.mountToEnvs {[k.envName, "configMapKeyRef", v.name, k.configMapKey]}],
-	[for v in secrets if v.mountToEnv != _|_ {[v.mountToEnv.envName, "secretKeyRef", v.name, v.mountToEnv.secretKey]}],
-	[for v in secrets if v.mountToEnvs != _|_ for k in v.mountToEnvs {[k.envName, "secretKeyRef", v.name, k.secretKey]}],
-])'''),
+		Let("envKeys"): list_.concat([
+			cue("[for v in configMaps if v.mountToEnv != _|_ {[v.mountToEnv.envName, \"configMapKeyRef\", v.name, v.mountToEnv.configMapKey]}]"),
+			cue("[for v in configMaps if v.mountToEnvs != _|_ for k in v.mountToEnvs {[k.envName, \"configMapKeyRef\", v.name, k.configMapKey]}]"),
+			cue("[for v in secrets if v.mountToEnv != _|_ {[v.mountToEnv.envName, \"secretKeyRef\", v.name, v.mountToEnv.secretKey]}]"),
+			cue("[for v in secrets if v.mountToEnvs != _|_ for k in v.mountToEnvs {[k.envName, \"secretKeyRef\", v.name, k.secretKey]}]"),
+		]),
 		Let("devices"): [
 			each(Clause("for v in pvcs if v.volumeMode == \"Block\""), {
-				"name": cue("\"pvc-\" + v.name"),
+				"name": add("pvc-", v_.name),
 				"devicePath": v_.mountPath,
 				If(v_.subPath.is_set()): {
 					"subPath": v_.subPath,

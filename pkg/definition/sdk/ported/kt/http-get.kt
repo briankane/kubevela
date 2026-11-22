@@ -14,7 +14,7 @@ private val status = hidden("status")
 /** httpGet publishes http-get. */
 fun httpGet(): String = defineSource(
 	name = "http-get",
-	imports = listOf("encoding/json", "encoding/yaml", "strings", "vela/http"),
+	imports = listOf("vela/http"),
 	helpers = obj(
 		// Text decoded as JSON or YAML when it is marked as such, and kept as a string otherwise.
 		decoded to obj(
@@ -48,7 +48,7 @@ fun httpGet(): String = defineSource(
 		)),
 		status to res["\$returns"]["statusCode"],
 		"errs" to cue("[if _status < 200 || _status > 299 {\"GET \\(params.url.value) returned \\(_status)\"}]"),
-		contentType to cue("*strings.ToLower(_res.\$returns.header[\"Content-Type\"][0]) | \"\""),
+		contentType to oneOf("").default(strings.toLower(at(at(res["\$returns"]["header"], "Content-Type"), 0))),
 		"output" to obj(
 			"statusCode" to status,
 			"content" to cue("(#Decoded & {\n\t#text: *_res.\$returns.body | \"\"\n\t#json: strings.Contains(_contentType, \"json\")\n\t#yaml: strings.Contains(_contentType, \"yaml\") || strings.Contains(_contentType, \"yml\")\n}).out"),

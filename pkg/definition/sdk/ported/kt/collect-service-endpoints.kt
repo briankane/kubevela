@@ -6,13 +6,15 @@ import io.kubevela.definitions.providers.*
 
 private val portStr = hidden("portStr")
 private val collect = local("collect")
+private val endpoint = local("endpoint")
 private val eps_port_filtered = local("eps_port_filtered")
 private val eps_port_name_filtered = local("eps_port_name_filtered")
+private val outputs = local("outputs")
 
 /** collectServiceEndpoints publishes collect-service-endpoints. */
 fun collectServiceEndpoints(): String = defineWorkflowStep(
 	name = "collect-service-endpoints",
-	imports = listOf("strconv", "vela/builtin", "vela/query"),
+	imports = listOf("vela/builtin", "vela/query"),
 	description = "Collect service endpoints for the application.",
 	category = "Application Delivery",
 	params = decl(obj(
@@ -72,13 +74,13 @@ fun collectServiceEndpoints(): String = defineWorkflowStep(
 			),
 		),
 		"wait" to call(BuiltinConditionalWait, BuiltinConditionalWaitParams(
-			`continue` = cue("len(outputs.endpoints) > 0"),
+			`continue` = As<Boolean>(gt(len(outputs["endpoints"]), 0)),
 		)),
 		"value" to obj(
-			If(cue("len(outputs.endpoints) > 0")) to obj(
+			If(gt(len(outputs["endpoints"]), 0)) to obj(
 				"endpoint" to cue("outputs.endpoints[0].endpoint"),
-				portStr to cue("strconv.FormatInt(endpoint.port, 10)"),
-				"url" to cue("\"\\(params.protocal.value)://\\(endpoint.host):\\(_portStr)\""),
+				portStr to strconv.formatInt(endpoint["port"], 10),
+				"url" to fmt("{}://{}:{}", p("protocal"), endpoint["host"], portStr),
 			),
 		),
 	),

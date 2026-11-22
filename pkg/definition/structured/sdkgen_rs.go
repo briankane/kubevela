@@ -67,7 +67,8 @@ var rsLang = lang{
 	names: map[string]string{"cue": "cue", "isSet": "is_set()", "eq": "eq", "ne": "ne", "not": "not", "and": "and", "or": "or",
 		"all": "all!", "each": "each", "doc": "Doc", "let": "Let", "if": "If", "for": "For", "clause": "Clause",
 		"rawParam": "raw_param", "decl": "decl", "orElse": "or_else", "optional": "optional", "required": "required", "markers": "markers!", "usage": "usage", "patchKey": "patch_key",
-		"patchStrategy": "patch_strategy", "sensitive": "sensitive", "defaultFrom": "default_from"},
+		"patchStrategy": "patch_strategy", "sensitive": "sensitive", "defaultFrom": "default_from",
+		"add": "add", "sub": "sub", "mul": "mul", "div": "div", "neg": "neg", "gt": "gt", "ge": "ge", "lt": "lt", "le": "le", "matches": "matches", "notMatches": "not_matches", "len": "len", "at": "at"},
 	computed: func(k string) string { return k },
 	types: withTypeOps(map[string]string{"string": "string_type()", "int": "int_type()", "bool": "bool_type()", "number": "number_type()",
 		"enum": "enum_type!"}, [6]string{"any_type()", "object_type()", "list_type", "map_type", "one_of!", "closed"}, pySnake),
@@ -145,6 +146,7 @@ func emitRs(d *sdkDef, fn string) (string, error) {
 	l := rsLang
 	l.locs = map[string]bool{}
 	l.kinds = map[string]bool{}
+	l.stds = map[string]bool{}
 	// A port named after a kind calls the kind's constructor by its path.
 	l.kindFunc = func(k kubeKind) string {
 		if f := kindFunc(k, true); f != fn {
@@ -181,7 +183,7 @@ func emitRs(d *sdkDef, fn string) (string, error) {
 		return "vec![" + strings.Join(xs, ", ") + "]"
 	}, func(xs []string) string { return "vec![" + strings.Join(xs, ", ") + "]" }))
 	b.WriteString("\t\t..Default::default()\n\t}\n\t.publish()\n}\n")
-	code, decls := declareLocals(b.String(), l.locs, l.taken(rsKeywords, l.kinds, map[string]bool{"obj": true, "arr": true, "all": true, fn: true}),
+	code, decls := declareLocals(b.String(), l.locs, l.taken(rsKeywords, l.kinds, setOf(stdNames(l.stds, lowerFirst)), map[string]bool{"obj": true, "arr": true, "all": true, fn: true}),
 		func(id, kind, n string) string { return "\tlet " + id + " = " + kind + "(" + rsString(n) + ");\n" })
 	code = strings.Replace(code, "() -> String {\n", "() -> String {\n"+decls, 1)
 	head := "// " + d.name + ", generated from its CUE by structured.GenerateSDK.\nuse " + RustCrate + "::*;\n"

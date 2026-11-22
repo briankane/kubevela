@@ -33,6 +33,7 @@ func Addon() ([]byte, error) {
 	render := sdk.Hidden("render")
 	phase := sdk.Local("phase")
 	st := sdk.Local("st")
+	unhealthy := sdk.Local("unhealthy")
 	return sdk.ComponentDefinition{
 		Name:    "addon",
 		Imports: []string{"vela/addon"},
@@ -50,7 +51,7 @@ func Addon() ([]byte, error) {
 	if phase != "running" && phase != "" {" \(phase)"},
 	"",
 ][0]`)},
-				{"healthy", sdk.And(sdk.Eq(phase, "running"), sdk.Eq(sdk.Raw("len(unhealthy)"), 0))},
+				{"healthy", sdk.And(sdk.Eq(phase, "running"), sdk.Eq(sdk.Len(unhealthy), 0))},
 				// With nothing to count yet, the phase is all there is to report.
 				{"message", sdk.Raw(`[
 	if len(services) > 0 {"Ready:\(len(services)-len(unhealthy))/\(len(services))\(reason)"},

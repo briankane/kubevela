@@ -1,5 +1,5 @@
 // helmchart, generated from its CUE by structured.GenerateSDK.
-import { all, and, boolType, call, Clause, context, cue, decl, Doc, each, enumType, eq, For, hidden, If, intType, labelAppComponent, labelAppName, labelAppNamespace, Let, listType, local, ne, not, objectType, optional, or, orElse, paramOf, paramRefs, rawParam, stringType, t, usage } from "../../ts/typed";
+import { all, and, boolType, call, Clause, context, cue, decl, Doc, each, enumType, eq, fmt, For, hidden, If, intType, labelAppComponent, labelAppName, labelAppNamespace, len, Let, listType, local, matches, ne, not, objectType, optional, or, orElse, paramOf, paramRefs, rawParam, stringType, t, usage } from "../../ts/typed";
 import { defineComponent } from "../../ts/roles";
 import { configMap } from "../../ts/kinds";
 import { helm } from "../../ts/workload";
@@ -7,6 +7,7 @@ import { helm } from "../../ts/workload";
 const p = paramRefs();
 const ctx = context();
 const rendered = hidden("rendered");
+const failed = local("failed");
 const opts = local("opts");
 const rel = local("rel");
 const velaContext = local("velaContext");
@@ -169,13 +170,13 @@ console.log(defineComponent({
 		type: "autodetects.core.oam.dev",
 		resource: configMap({
 			metadata: {
-				name: cue("\"\\(rel.name)-helm-release\""),
+				name: fmt`${rel.name}-helm-release`,
 				namespace: rel.namespace,
 				labels: {
 					[labelAppName]: ctx.appName,
 					[labelAppNamespace]: ctx.namespace,
 					[labelAppComponent]: ctx.name,
-					[If(cue("params.chart.value.source =~ \"^[A-Za-z0-9]([A-Za-z0-9._-]{0,61}[A-Za-z0-9])?$\""))]: {
+					[If(matches(p.chart.source, "^[A-Za-z0-9]([A-Za-z0-9._-]{0,61}[A-Za-z0-9])?$"))]: {
 						"helm.oam.dev/chart": p.chart.source,
 					},
 				},
@@ -193,7 +194,7 @@ console.log(defineComponent({
 				[If(p.chart.version.isSet())]: {
 					chartVersion: p.chart.version,
 				},
-				resourceCount: cue("\"\\(len(_rendered.$returns.resources))\""),
+				resourceCount: fmt`${len(rendered.$returns.resources)}`,
 			},
 		}),
 	},
@@ -218,7 +219,7 @@ console.log(defineComponent({
 		false,
 	][0]
 	if !met {c}]`),
-		healthy: eq(cue("len(failed)"), 0),
+		healthy: eq(len(failed), 0),
 		message: cue("[if context.status.healthy {\"Deployed\"}, \"Deploying\"][0]"),
 	},
 }));

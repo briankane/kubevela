@@ -17,7 +17,7 @@ path = hidden("path")
 
 print(define_source(
 	"git-file",
-	imports=["encoding/json", "encoding/yaml", "strings", "vela/registry"],
+	imports=["vela/registry"],
 	helpers={
 		# Text decoded as JSON or YAML when it is marked as such, and kept as a string otherwise.
 		decoded: {

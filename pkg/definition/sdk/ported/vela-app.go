@@ -126,7 +126,7 @@ func VelaApp() ([]byte, error) {
 				{"name", sdk.P("name")},
 				{"namespace", ns},
 				{"phase", sdk.OneOf("unknown").Default(status.Get("status"))},
-				{"healthy", sdk.And(sdk.Raw("(len(_services) > 0)"), sdk.Eq(sdk.Raw("len([for s in _services if !s.healthy {s}])"), 0))},
+				{"healthy", sdk.And(sdk.Gt(sdk.Len(services), 0), sdk.Eq(sdk.Len(sdk.Raw("[for s in _services if !s.healthy {s}]")), 0))},
 				{sdk.If(status.Get("latestRevision").IsSet()), sdk.Obj{
 					{"revision", status.Get("latestRevision").Get("name")},
 				}},

@@ -1,11 +1,12 @@
 """notification, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
-from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, any_type, bool_type, call, closed,
-                                     context, cue, decl, def_, each, eq, int_type, list_type, local, ne, not_,
+from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, any_type, at, bool_type, call,
+                                     closed, context, cue, decl, def_, each, eq, int_type, list_type, local, ne, not_,
                                      object_type, one_of, optional, or_, param_of, param_refs, raw_param, string_type,
                                      usage)
 from vela_definitions.roles import define_workflow_step
 from vela_definitions.kinds import secret
+from vela_definitions.stdlib import base64_
 from vela_definitions.providers import EmailSendEmail, HttpHTTPDo, HttpHTTPDoParams, KubeRead, KubeReadParams, UtilConvertString, UtilConvertStringParams
 
 p = param_refs()
@@ -23,6 +24,7 @@ url = def_("url")
 e = local("e")
 mail = local("mail")
 pw = local("pw")
+read = local("read")
 req = local("req")
 secret_ = local("secret")
 slackBlock = local("slackBlock")
@@ -32,7 +34,7 @@ stringValue = local("stringValue")
 
 print(define_workflow_step(
 	"notification",
-	imports=["encoding/base64", "encoding/json", "vela/email", "vela/http", "vela/kube", "vela/util"],
+	imports=["vela/email", "vela/http", "vela/kube", "vela/util"],
 	helpers={
 		# #SecretRef names a key of a Secret in the step's namespace.
 		secretRef: {
@@ -62,7 +64,7 @@ print(define_workflow_step(
 				}),
 			)),
 			"stringValue": call(UtilConvertString, UtilConvertStringParams(
-				bt=cue("base64.Decode(null, read.$returns.value.data[#ref.key])"),
+				bt=base64_.decode(NULL, at(read["$returns"].value.data, ref.key)),
 			)),
 			"str": stringValue["$returns"].str,
 		},

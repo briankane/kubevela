@@ -27,6 +27,7 @@ func Worker() ([]byte, error) {
 	healthProbe := sdk.Definition("HealthProbe")
 	deDupVolumesArray := sdk.Local("deDupVolumesArray")
 	mountsArray := sdk.Local("mountsArray")
+	observed := sdk.Local("observed")
 	out := sdk.Local("out")
 	ready := sdk.Local("ready")
 	replicas := sdk.Local("replicas")
@@ -303,8 +304,8 @@ func Worker() ([]byte, error) {
 			{sdk.Let("updated"), sdk.OrElse(out.Get("status").Get("updatedReplicas"), 0)},
 			{sdk.Let("replicas"), sdk.OrElse(out.Get("status").Get("replicas"), 0)},
 			{sdk.Let("observed"), sdk.OrElse(out.Get("status").Get("observedGeneration"), 0)},
-			{"healthy", sdk.And(sdk.And(sdk.And(sdk.Eq(out.Get("spec").Get("replicas"), ready), sdk.Eq(out.Get("spec").Get("replicas"), updated)), sdk.Eq(out.Get("spec").Get("replicas"), replicas)), sdk.Raw("(observed >= out.metadata.generation)"))},
-			{"message", sdk.Raw("\"Ready:\\(ready)/\\(out.spec.replicas)\"")},
+			{"healthy", sdk.And(sdk.And(sdk.And(sdk.Eq(out.Get("spec").Get("replicas"), ready), sdk.Eq(out.Get("spec").Get("replicas"), updated)), sdk.Eq(out.Get("spec").Get("replicas"), replicas)), sdk.Ge(observed, out.Get("metadata").Get("generation")))},
+			{"message", sdk.Fmt("Ready:%v/%v", ready, out.Get("spec").Get("replicas"))},
 		},
 		Workload: sdk.Obj{
 			{"type", "deployments.apps"},

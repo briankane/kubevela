@@ -69,7 +69,7 @@ fun serviceAccount(): String = defineTrait(
 			name to stringType,
 			account to stringType,
 			"apiVersion" to "rbac.authorization.k8s.io/v1",
-			"kind" to cue("#kind + \"Binding\""),
+			"kind" to add(kind, "Binding"),
 			"metadata" to obj(
 				"name" to name,
 			),
@@ -92,7 +92,7 @@ fun serviceAccount(): String = defineTrait(
 	more = obj(
 		Doc("patch") to patchStrategy("retainKeys"),
 		Let("account") to p("name"),
-		Let("clusterName") to cue("\"\\(context.namespace):\\(account)\""),
+		Let("clusterName") to fmt("{}:{}", ctx["namespace"], account_),
 		Let("granted") to oneOf(arr()).default(p("privileges")),
 		Let("cluster") to cue("[for p in granted if p.scope == \"cluster\" {p}]"),
 		Let("namespaced") to cue("[for p in granted if p.scope == \"namespace\" {p}]"),
@@ -129,7 +129,7 @@ fun serviceAccount(): String = defineTrait(
 			)),
 		),
 		"cluster-role" to obj(
-			"when" to cue("len(cluster) > 0"),
+			"when" to gt(len(cluster), 0),
 			"resource" to all(role, obj(
 				kind to "ClusterRole",
 				name to clusterName,
@@ -137,7 +137,7 @@ fun serviceAccount(): String = defineTrait(
 			)),
 		),
 		"cluster-role-binding" to obj(
-			"when" to cue("len(cluster) > 0"),
+			"when" to gt(len(cluster), 0),
 			"resource" to all(binding, obj(
 				kind to "ClusterRole",
 				name to clusterName,
@@ -145,7 +145,7 @@ fun serviceAccount(): String = defineTrait(
 			)),
 		),
 		"role" to obj(
-			"when" to cue("len(namespaced) > 0"),
+			"when" to gt(len(namespaced), 0),
 			"resource" to all(role, obj(
 				kind to "Role",
 				name to account_,
@@ -153,7 +153,7 @@ fun serviceAccount(): String = defineTrait(
 			)),
 		),
 		"role-binding" to obj(
-			"when" to cue("len(namespaced) > 0"),
+			"when" to gt(len(namespaced), 0),
 			"resource" to all(binding, obj(
 				kind to "Role",
 				name to account_,

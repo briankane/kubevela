@@ -11,7 +11,7 @@ private val req = local("req")
 /** request publishes request. */
 fun request(): String = defineWorkflowStep(
 	name = "request",
-	imports = listOf("encoding/json", "vela/http", "vela/op"),
+	imports = listOf("vela/http", "vela/op"),
 	helpers = obj(
 		// #Duration is a Go duration string, which the http provider bounds when the step runs.
 		duration to stringType.matches("^(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+\$"),
@@ -60,19 +60,19 @@ fun request(): String = defineWorkflowStep(
 		)),
 		"wait" to all(OpConditionalWait, obj(
 			"continue" to req["\$returns"].isSet(),
-			"message" to cue("\"Waiting for response from \\(params.url.value)\""),
+			"message" to fmt("Waiting for response from {}", p("url")),
 		)),
 		"fail" to all(cue("op.#Steps"), obj(
-			If(cue("req.\$returns.statusCode >= 400")) to obj(
+			If(ge(req["\$returns"]["statusCode"], 400)) to obj(
 				"requestFail" to all(OpFail, obj(
-					"message" to cue("\"request of \\(params.url.value) is fail: \\(req.\$returns.statusCode)\""),
+					"message" to fmt("request of {} is fail: {}", p("url"), req["\$returns"]["statusCode"]),
 				)),
 			),
 		)),
 		If(req["\$returns"].isSet()) to obj(
 			"responseBody" to req["\$returns"]["body"],
-			If(cue("json.Valid(req.\$returns.body)")) to obj(
-				"response" to cue("json.Unmarshal(req.\$returns.body)"),
+			If(json.valid(req["\$returns"]["body"])) to obj(
+				"response" to json.unmarshal(req["\$returns"]["body"]),
 			),
 		),
 	),

@@ -6,9 +6,10 @@ use vela_definitions::providers::*;
 pub fn export2secret() -> String {
 	let exportCluster = def("ExportCluster");
 	let data = local("data");
+	let registryData = local("registryData");
 	WorkflowStepDefinition {
 		name: "export2secret",
-		imports: vec!["encoding/base64", "encoding/json", "vela/kube"],
+		imports: vec!["vela/kube"],
 		helpers: Some(obj! {
 			exportCluster => all!(parameter_schema(), obj! {
 				"type" => string_type(),
@@ -50,7 +51,7 @@ pub fn export2secret() -> String {
 }"#),
 					},
 					"data" => obj! {
-						".dockerconfigjson" => cue("json.Marshal(registryData)"),
+						".dockerconfigjson" => json::marshal(registryData.clone()),
 					},
 				},
 				"apply" => call(KUBE_APPLY, KubeApplyParams {

@@ -1,5 +1,5 @@
 // restart-workflow, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, def, Doc, each, eq, For, hidden, If, Let, local, ne, not, or, paramOf, paramRefs, rawParam, stringType, t } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, def, Doc, each, eq, fmt, For, hidden, If, len, Let, local, ne, not, or, paramOf, paramRefs, rawParam, stringType, t } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
 import { job } from "../../ts/kinds";
 import { builtin, kube } from "../../ts/providers";
@@ -35,10 +35,10 @@ console.log(defineWorkflowStep({
 		"every": paramOf(stringType.matches("^[0-9]+(s|m|h|d)$")).describe("Schedule recurring restarts every specified duration (e.g., \"5m\", \"1h\", \"24h\")").optional(),
 	}),
 	run: {
-		[paramCount]: cue("len([for k in [\"at\", \"after\", \"every\"] if params[k].value != _|_ {1}])"),
+		[paramCount]: len(cue("[for k in [\"at\", \"after\", \"every\"] if params[k].value != _|_ {1}]")),
 		[If(ne(paramCount, 1))]: {
 			validateParams: call(builtin.Fail, {
-				message: cue("\"Exactly one of 'at', 'after', or 'every' parameters must be specified (found \\(_paramCount))\""),
+				message: fmt`Exactly one of 'at', 'after', or 'every' parameters must be specified (found ${paramCount})`,
 			}),
 		},
 		// The annotation value the script sets, in VALUE.
@@ -64,7 +64,7 @@ console.log(defineWorkflowStep({
 		job: call(kube.Apply, {
 			value: job({
 				metadata: {
-					name: cue("\"\\(context.name)-restart-workflow-\\(context.stepSessionID)\""),
+					name: fmt`${ctx.name}-restart-workflow-${ctx.stepSessionID}`,
 					namespace: "vela-system",
 				},
 				spec: {

@@ -117,6 +117,34 @@ fun not(a: Any?): Ref<Boolean> = Ref("!(" + cueOf(a) + ")")
 fun and(a: Any?, b: Any?): Ref<Boolean> = Ref("(" + cueOf(a) + " && " + cueOf(b) + ")")
 fun or(a: Any?, b: Any?): Ref<Boolean> = Ref("(" + cueOf(a) + " || " + cueOf(b) + ")")
 
+/** gt, ge, lt and le compare numbers. */
+fun gt(a: Any?, b: Any?): Ref<Boolean> = Ref("(" + cueOf(a) + " > " + cueOf(b) + ")")
+fun ge(a: Any?, b: Any?): Ref<Boolean> = Ref("(" + cueOf(a) + " >= " + cueOf(b) + ")")
+fun lt(a: Any?, b: Any?): Ref<Boolean> = Ref("(" + cueOf(a) + " < " + cueOf(b) + ")")
+fun le(a: Any?, b: Any?): Ref<Boolean> = Ref("(" + cueOf(a) + " <= " + cueOf(b) + ")")
+
+/** matches and notMatches are whether a string matches a regular expression, or does not. */
+fun matches(s: Any?, re: Any?): Ref<Boolean> = Ref("(" + cueOf(s) + " =~ " + cueOf(re) + ")")
+fun notMatches(s: Any?, re: Any?): Ref<Boolean> = Ref("(" + cueOf(s) + " !~ " + cueOf(re) + ")")
+
+/** add, sub, mul and div are arithmetic; add also joins two strings or two lists. */
+fun add(a: Any?, b: Any?): Ref<Nothing> = Ref("(" + cueOf(a) + " + " + cueOf(b) + ")")
+fun sub(a: Any?, b: Any?): Ref<Nothing> = Ref("(" + cueOf(a) + " - " + cueOf(b) + ")")
+fun mul(a: Any?, b: Any?): Ref<Nothing> = Ref("(" + cueOf(a) + " * " + cueOf(b) + ")")
+fun div(a: Any?, b: Any?): Ref<Nothing> = Ref("(" + cueOf(a) + " / " + cueOf(b) + ")")
+
+/** neg is -a. */
+fun neg(a: Any?): Ref<Nothing> = Ref("-" + cueOf(a))
+
+/** len is the length of a string, list or object. */
+fun len(x: Any?): Ref<Nothing> = Ref("len(" + cueOf(x) + ")")
+
+/** at is the element i of a list, or the field i of an object. */
+fun at(x: Any?, i: Any?): Ref<Nothing> = Ref(cueOf(x) + "[" + cueOf(i) + "]")
+
+/** stdCall is the standard library function fn called with args. */
+fun stdCall(fn: String, vararg args: Any?): Ref<Nothing> = Ref(fn + "(" + args.joinToString(", ") { cueOf(it) } + ")")
+
 /** Action is a function of a package: what it takes, P, and returns, R. */
 class Action<P, R>(val pkg: String, val action: String) : Published {
     /** An action as a value, unified with what sets its params where call cannot build them. */
@@ -246,7 +274,11 @@ fun fields(vararg fields: Pair<String, Any?>): Obj {
 internal fun selector(path: String, key: String): String =
     if (Regex("^[A-Za-z_\$][A-Za-z0-9_\$]*$").matches(key)) "$path.$key" else path + "[" + quote(key) + "]"
 
-internal fun cueOf(v: Any?): String = if (v is Ref<*>) v.cue else toJson(v)
+internal fun cueOf(v: Any?): String = when (v) {
+    is Ref<*> -> v.cue
+    is List<*> -> v.joinToString(", ", "[", "]") { cueOf(it) }
+    else -> toJson(v)
+}
 
 internal fun quote(s: String): String {
     val b = StringBuilder("\"")

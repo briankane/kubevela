@@ -266,9 +266,21 @@ func literalFits(lit gLit, plain string) bool {
 	return false
 }
 
+// tsNamespace is the TypeScript namespace of the package at path: its last
+// element, with _ after one CommonJS declares itself (module, exports,
+// require), which a namespace of that name would never be exported over.
+func tsNamespace(path string) string {
+	ns := path[strings.LastIndex(path, "/")+1:]
+	switch ns {
+	case "module", "exports", "require":
+		return ns + "_"
+	}
+	return ns
+}
+
 // tsBound is c in TypeScript.
 func tsBound(l lang, c gCall, ind string) string {
-	ns := c.path[strings.LastIndex(c.path, "/")+1:]
+	ns := tsNamespace(c.path)
 	if c.bare {
 		return ns + "." + c.fn
 	}

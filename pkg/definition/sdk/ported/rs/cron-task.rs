@@ -408,10 +408,10 @@ pub fn cron_task() -> String {
 		// The resource is a CronJob, checked field by field.
 		workload: obj! {
 			"resource" => all!(cue("k8s.#CronJob"), obj! {
-				If(cue("context.clusterVersion.minor < 25")) => obj! {
+				If(lt(ctx().get("clusterVersion").get("minor"), 25)) => obj! {
 					"apiVersion" => "batch/v1beta1",
 				},
-				If(cue("context.clusterVersion.minor >= 25")) => obj! {
+				If(ge(ctx().get("clusterVersion").get("minor"), 25)) => obj! {
 					"apiVersion" => "batch/v1",
 				},
 				"kind" => "CronJob",

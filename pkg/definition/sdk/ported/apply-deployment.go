@@ -49,14 +49,14 @@ func ApplyDeployment() ([]byte, error) {
 					{"spec", sdk.Obj{
 						{"selector", sdk.Obj{
 							{"matchLabels", sdk.Obj{
-								{"workflow.oam.dev/step-name", sdk.Raw("\"\\(context.name)-\\(context.stepName)\"")},
+								{"workflow.oam.dev/step-name", sdk.Fmt("%v-%v", ctx.Get("name"), ctx.Get("stepName"))},
 							}},
 						}},
 						{"replicas", sdk.P("replicas")},
 						{"template", sdk.Obj{
 							{"metadata", sdk.Obj{
 								{"labels", sdk.Obj{
-									{"workflow.oam.dev/step-name", sdk.Raw("\"\\(context.name)-\\(context.stepName)\"")},
+									{"workflow.oam.dev/step-name", sdk.Fmt("%v-%v", ctx.Get("name"), ctx.Get("stepName"))},
 								}},
 							}},
 							{"spec", sdk.Obj{

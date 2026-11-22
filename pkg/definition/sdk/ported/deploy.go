@@ -46,7 +46,7 @@ func Deploy() ([]byte, error) {
 		Run: sdk.Obj{
 			{sdk.If(sdk.Eq(sdk.P("auto"), false)), sdk.Obj{
 				{"suspend", sdk.Call(sdk.BuiltinSuspend, sdk.BuiltinSuspendParams{
-					Message: sdk.As[string](sdk.Raw("\"Waiting approval to the deploy step \\\"\\(context.stepName)\\\"\"")),
+					Message: sdk.As[string](sdk.Fmt("Waiting approval to the deploy step \"%v\"", ctx.Get("stepName"))),
 				})},
 			}},
 			{"deploy", sdk.Call(sdk.MulticlusterDeploy, sdk.MulticlusterDeployParams{

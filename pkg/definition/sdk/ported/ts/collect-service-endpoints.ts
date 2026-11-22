@@ -1,18 +1,21 @@
 // collect-service-endpoints, generated from its CUE by structured.GenerateSDK.
-import { all, and, anyType, call, Clause, context, cue, decl, Doc, each, eq, For, hidden, If, Let, listType, local, ne, not, oneOf, or, paramRefs, rawParam, t } from "../../ts/typed";
+import { all, and, anyType, call, Clause, context, cue, decl, Doc, each, eq, fmt, For, gt, hidden, If, len, Let, listType, local, ne, not, oneOf, or, paramRefs, rawParam, t } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
+import { strconv } from "../../ts/stdlib";
 import { builtin, query } from "../../ts/providers";
 
 const p = paramRefs();
 const ctx = context();
 const portStr = hidden("portStr");
 const collect = local("collect");
+const endpoint = local("endpoint");
 const eps_port_filtered = local("eps_port_filtered");
 const eps_port_name_filtered = local("eps_port_name_filtered");
+const outputs = local("outputs");
 
 console.log(defineWorkflowStep({
 	name: "collect-service-endpoints",
-	imports: ["strconv", "vela/builtin", "vela/query"],
+	imports: ["vela/builtin", "vela/query"],
 	description: "Collect service endpoints for the application.",
 	category: "Application Delivery",
 	params: decl({
@@ -72,13 +75,13 @@ console.log(defineWorkflowStep({
 			},
 		},
 		wait: call(builtin.ConditionalWait, {
-			continue: cue("len(outputs.endpoints) \u003e 0"),
+			continue: gt(len(outputs.endpoints), 0),
 		}),
 		value: {
-			[If(cue("len(outputs.endpoints) \u003e 0"))]: {
+			[If(gt(len(outputs.endpoints), 0))]: {
 				endpoint: cue("outputs.endpoints[0].endpoint"),
-				[portStr]: cue("strconv.FormatInt(endpoint.port, 10)"),
-				url: cue("\"\\(params.protocal.value)://\\(endpoint.host):\\(_portStr)\""),
+				[portStr]: strconv.formatInt(endpoint.port, 10),
+				url: fmt`${p.protocal}://${endpoint.host}:${portStr}`,
 			},
 		},
 	},

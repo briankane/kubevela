@@ -39,7 +39,7 @@ fun velaAddon(): String = defineSource(
 	)),
 	run = obj(
 		// interpolated, so the parameter's default is settled before it meets kube.#List's own default for filter.namespace
-		addonNamespace to cue("\"\\(params.namespace.value)\""),
+		addonNamespace to fmt("{}", p("namespace")),
 		apps to call(KubeList, KubeListParams(
 			resource = applicationKind,
 			filter = KubeListParamsFilter(
@@ -50,7 +50,7 @@ fun velaAddon(): String = defineSource(
 			),
 		)),
 		items to oneOf(arr()).default(apps["\$returns"]["items"]),
-		found to cue("len(_items) > 0"),
+		found to gt(len(items), 0),
 		"output" to obj(
 			"installed" to found,
 			"running" to cue("[if _found if (*_items[0].status.status | \"\") == \"running\" {true}, false][0]"),

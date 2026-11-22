@@ -19,7 +19,6 @@ private val type = local("type")
 /** affinity publishes affinity. */
 fun affinity(): String = defineTrait(
 	name = "affinity",
-	imports = listOf("list", "strings"),
 	helpers = obj(
 		labelSelector to obj(
 			optional("matchLabels") to mapType(stringType),
@@ -64,7 +63,7 @@ fun affinity(): String = defineTrait(
 		skipScheduling to obj(
 			"name" to stringType,
 			"type" to stringType,
-			"skip" to or(eq(type, "raw"), and(eq(type, "k8s-objects"), or(cue("strings.HasSuffix(name, \"-ns\")"), cue("strings.HasSuffix(name, \"-namespace\")")))),
+			"skip" to or(eq(type, "raw"), and(eq(type, "k8s-objects"), cue("(strings.HasSuffix(name, \"-ns\") || strings.HasSuffix(name, \"-namespace\"))"))),
 		),
 		// The pod affinity rules in Kubernetes' spelling.
 		podAffinity to obj(

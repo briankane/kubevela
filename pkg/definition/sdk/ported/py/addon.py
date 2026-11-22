@@ -1,8 +1,8 @@
 """addon, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
 from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, bool_type, call, component_schema,
-                                     context, cue, decl, def_, each, eq, hidden, list_type, local, map_type, ne, not_,
-                                     object_type, optional, or_, or_else, param_of, param_refs, raw_param,
+                                     context, cue, decl, def_, each, eq, hidden, len_, list_type, local, map_type, ne,
+                                     not_, object_type, optional, or_, or_else, param_of, param_refs, raw_param,
                                      status_schema, string_type)
 from vela_definitions.roles import define_component
 from vela_definitions.workload import AddonRender
@@ -15,6 +15,7 @@ registry = local("Registry")
 render = hidden("render")
 phase = local("phase")
 st = local("st")
+unhealthy = local("unhealthy")
 
 print(define_component(
 	"addon",
@@ -33,7 +34,7 @@ print(define_component(
 	if phase != "running" && phase != "" {" \(phase)"},
 	"",
 ][0]'''),
-			"healthy": and_(eq(phase, "running"), eq(cue("len(unhealthy)"), 0)),
+			"healthy": and_(eq(phase, "running"), eq(len_(unhealthy), 0)),
 			# With nothing to count yet, the phase is all there is to report.
 			"message": cue(r'''[
 	if len(services) > 0 {"Ready:\(len(services)-len(unhealthy))/\(len(services))\(reason)"},

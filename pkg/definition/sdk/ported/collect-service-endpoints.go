@@ -26,11 +26,13 @@ func CollectServiceEndpoints() ([]byte, error) {
 	_ = ctx
 	portStr := sdk.Hidden("portStr")
 	collect := sdk.Local("collect")
+	endpoint := sdk.Local("endpoint")
 	eps_port_filtered := sdk.Local("eps_port_filtered")
 	eps_port_name_filtered := sdk.Local("eps_port_name_filtered")
+	outputs := sdk.Local("outputs")
 	return sdk.WorkflowStepDefinition{
 		Name:        "collect-service-endpoints",
-		Imports:     []string{"strconv", "vela/builtin", "vela/query"},
+		Imports:     []string{"vela/builtin", "vela/query"},
 		Description: "Collect service endpoints for the application.",
 		Category:    "Application Delivery",
 		Params: sdk.Decl(sdk.Obj{
@@ -90,13 +92,13 @@ func CollectServiceEndpoints() ([]byte, error) {
 				}},
 			}},
 			{"wait", sdk.Call(sdk.BuiltinConditionalWait, sdk.BuiltinConditionalWaitParams{
-				Continue: sdk.As[bool](sdk.Raw("len(outputs.endpoints) > 0")),
+				Continue: sdk.As[bool](sdk.Gt(sdk.Len(outputs.Get("endpoints")), 0)),
 			})},
 			{"value", sdk.Obj{
-				{sdk.If(sdk.Raw("len(outputs.endpoints) > 0")), sdk.Obj{
+				{sdk.If(sdk.Gt(sdk.Len(outputs.Get("endpoints")), 0)), sdk.Obj{
 					{"endpoint", sdk.Raw("outputs.endpoints[0].endpoint")},
-					{portStr, sdk.Raw("strconv.FormatInt(endpoint.port, 10)")},
-					{"url", sdk.Raw("\"\\(params.protocal.value)://\\(endpoint.host):\\(_portStr)\"")},
+					{portStr, sdk.Strconv.FormatInt(endpoint.Get("port"), 10)},
+					{"url", sdk.Fmt("%v://%v:%v", sdk.P("protocal"), endpoint.Get("host"), portStr)},
 				}},
 			}},
 		},

@@ -19,7 +19,7 @@ fun cleanJobs(): String = defineWorkflowStep(
 	)),
 	run = obj(
 		// Interpolating resolves the parameter's default before it meets kube.#Delete's own default.
-		Let("targetNamespace") to cue("\"\\(params.namespace.value)\""),
+		Let("targetNamespace") to fmt("{}", p("namespace")),
 		Let("filter") to obj(
 			"namespace" to targetNamespace,
 			If(p("labelselector").isSet()) to obj(

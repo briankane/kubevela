@@ -29,7 +29,7 @@ func Request() ([]byte, error) {
 	req := sdk.Local("req")
 	return sdk.WorkflowStepDefinition{
 		Name:    "request",
-		Imports: []string{"encoding/json", "vela/http", "vela/op"},
+		Imports: []string{"vela/http", "vela/op"},
 		Helpers: sdk.Obj{
 			// #Duration is a Go duration string, which the http provider bounds when the step runs.
 			{duration, sdk.StringType.Matches("^(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+$")},
@@ -78,19 +78,19 @@ func Request() ([]byte, error) {
 			})},
 			{"wait", sdk.All(sdk.OpConditionalWait, sdk.Obj{
 				{"continue", req.Get("$returns").IsSet()},
-				{"message", sdk.Raw("\"Waiting for response from \\(params.url.value)\"")},
+				{"message", sdk.Fmt("Waiting for response from %v", sdk.P("url"))},
 			})},
 			{"fail", sdk.All(sdk.Raw("op.#Steps"), sdk.Obj{
-				{sdk.If(sdk.Raw("req.$returns.statusCode >= 400")), sdk.Obj{
+				{sdk.If(sdk.Ge(req.Get("$returns").Get("statusCode"), 400)), sdk.Obj{
 					{"requestFail", sdk.All(sdk.OpFail, sdk.Obj{
-						{"message", sdk.Raw("\"request of \\(params.url.value) is fail: \\(req.$returns.statusCode)\"")},
+						{"message", sdk.Fmt("request of %v is fail: %v", sdk.P("url"), req.Get("$returns").Get("statusCode"))},
 					})},
 				}},
 			})},
 			{sdk.If(req.Get("$returns").IsSet()), sdk.Obj{
 				{"responseBody", req.Get("$returns").Get("body")},
-				{sdk.If(sdk.Raw("json.Valid(req.$returns.body)")), sdk.Obj{
-					{"response", sdk.Raw("json.Unmarshal(req.$returns.body)")},
+				{sdk.If(sdk.JSON.Valid(req.Get("$returns").Get("body"))), sdk.Obj{
+					{"response", sdk.JSON.Unmarshal(req.Get("$returns").Get("body"))},
 				}},
 			}},
 		},

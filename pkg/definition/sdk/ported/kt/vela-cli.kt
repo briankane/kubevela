@@ -17,7 +17,7 @@ private val v_ = local("v")
 /** velaCli publishes vela-cli. */
 fun velaCli(): String = defineWorkflowStep(
 	name = "vela-cli",
-	imports = listOf("strings", "vela/builtin", "vela/kube", "vela/util"),
+	imports = listOf("vela/builtin", "vela/kube", "vela/util"),
 	helpers = obj(
 		// #Succeeded waits until the Job applied as job has a succeeded pod.
 		succeeded to cue("{\n\t#job: _\n\tbuiltin.#ConditionalWait & {\n\t\tif #job.\$returns.value.status != _|_ if #job.\$returns.value.status.succeeded != _|_ {\n\t\t\t\$params: continue: #job.\$returns.value.status.succeeded > 0\n\t\t}\n\t}\n}"),
@@ -27,7 +27,7 @@ fun velaCli(): String = defineWorkflowStep(
 				"resources" to arr(
 					obj(
 						"labelSelector" to obj(
-							"workflow.oam.dev/step-name" to cue("\"\\(context.name)-\\(context.stepName)\""),
+							"workflow.oam.dev/step-name" to fmt("{}-{}", ctx["name"], ctx["stepName"]),
 						),
 					),
 				),
@@ -68,20 +68,20 @@ fun velaCli(): String = defineWorkflowStep(
 		Let("hostPaths") to cue("[if params.storage.value != _|_ if params.storage.value.hostPath != _|_ for v in params.storage.value.hostPath {v}]"),
 		"mountsArray" to arr(
 			each(For("v", secrets), obj(
-				"name" to cue("\"secret-\" + v.name"),
+				"name" to add("secret-", v_["name"]),
 				"mountPath" to v_["mountPath"],
 				If(v_["subPath"].isSet()) to obj(
 					"subPath" to v_["subPath"],
 				),
 			)),
 			each(For("v", hostPaths), obj(
-				"name" to cue("\"hostpath-\" + v.name"),
+				"name" to add("hostpath-", v_["name"]),
 				"mountPath" to v_["mountPath"],
 			)),
 		),
 		"volumesList" to arr(
 			each(For("v", secrets), obj(
-				"name" to cue("\"secret-\" + v.name"),
+				"name" to add("secret-", v_["name"]),
 				"secret" to obj(
 					"defaultMode" to v_["defaultMode"],
 					"secretName" to v_["secretName"],
@@ -91,7 +91,7 @@ fun velaCli(): String = defineWorkflowStep(
 				),
 			)),
 			each(For("v", hostPaths), obj(
-				"name" to cue("\"hostpath-\" + v.name"),
+				"name" to add("hostpath-", v_["name"]),
 				"hostPath" to obj(
 					"path" to v_["path"],
 					"type" to v_["type"],
@@ -124,14 +124,14 @@ fun velaCli(): String = defineWorkflowStep(
 		"noAccount" to obj(
 			Clause("if account.\$returns.err != _|_ if strings.Contains(account.\$returns.err, \"not found\")") to obj(
 				"breakWorkflow" to call(BuiltinFail, BuiltinFailParams(
-					message = cue("\"service account \\(params.serviceAccountName.value) not found in namespace \\(context.namespace): the vela-cli Job runs as it\""),
+					message = As<String>(fmt("service account {} not found in namespace {}: the vela-cli Job runs as it", p("serviceAccountName"), ctx["namespace"])),
 				)),
 			),
 		),
 		"job" to call(KubeApply, KubeApplyParams(
 			value = As<Map<String, Val<Any?>>>(job(obj(
 				"metadata" to obj(
-					"name" to cue("\"\\(context.name)-\\(context.stepName)-\\(context.stepSessionID)\""),
+					"name" to fmt("{}-{}-{}", ctx["name"], ctx["stepName"], ctx["stepSessionID"]),
 					// The Application's namespace, whatever service account is named: the Job
 					// runs with what an account of that name there may do.
 					"namespace" to ctx["namespace"],
@@ -141,13 +141,13 @@ fun velaCli(): String = defineWorkflowStep(
 					"template" to obj(
 						"metadata" to obj(
 							"labels" to obj(
-								"workflow.oam.dev/step-name" to cue("\"\\(context.name)-\\(context.stepName)\""),
+								"workflow.oam.dev/step-name" to fmt("{}-{}", ctx["name"], ctx["stepName"]),
 							),
 						),
 						"spec" to obj(
 							"containers" to arr(
 								obj(
-									"name" to cue("\"\\(context.name)-\\(context.stepName)-\\(context.stepSessionID)-job\""),
+									"name" to fmt("{}-{}-{}-job", ctx["name"], ctx["stepName"], ctx["stepSessionID"]),
 									"image" to p("image"),
 									"command" to p("command"),
 									"volumeMounts" to mountsArray,
@@ -164,7 +164,7 @@ fun velaCli(): String = defineWorkflowStep(
 		"log" to stepLog,
 		"fail" to obj(
 			Clause("if job.\$returns.value.status != _|_ if job.\$returns.value.status.failed != _|_") to obj(
-				If(cue("job.\$returns.value.status.failed > 2")) to obj(
+				If(gt(job__["\$returns"]["value"]["status"]["failed"], 2)) to obj(
 					"breakWorkflow" to call(BuiltinFail, BuiltinFailParams(
 						message = v<String>("failed to execute vela command"),
 					)),

@@ -1,9 +1,10 @@
 """deploy-components, generated from its CUE by structured.GenerateSDK."""
-from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
+from vela_definitions.core import boolean, cue_type, enum, fmt, integer, list_of, number, string
 from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, each, eq,
-                                     hidden, list_type, local, ne, not_, or_, param_of, param_refs, raw_param,
+                                     gt, hidden, len_, list_type, local, ne, not_, or_, param_of, param_refs, raw_param,
                                      string_type, usage, workflow_step_schema)
 from vela_definitions.roles import define_workflow_step
+from vela_definitions.stdlib import strings
 from vela_definitions.providers import BuiltinFail, BuiltinFailParams, OamLoadComponets
 
 p = param_refs()
@@ -14,7 +15,7 @@ missingComponents = hidden("missingComponents")
 
 print(define_workflow_step(
 	"deploy-components",
-	imports=["list", "strings", "vela/builtin", "vela/multicluster", "vela/oam"],
+	imports=["vela/builtin", "vela/multicluster", "vela/oam"],
 	helpers={
 		# A step delivering the Application's own components.
 		Let("DeliveryStep"): all_of(workflow_step_schema, {
@@ -37,12 +38,12 @@ print(define_workflow_step(
 		# Iterating (not an indexed lookup) avoids evaluating before "components" resolves.
 		loadedNames: cue("[for name, _ in components.$returns.value {name}]"),
 		missingComponents: cue("[for entry in params.components.value if !list.Contains(_loadedNames, entry.name) {entry.name}]"),
-		If(cue("len(_missingComponents) \u003e 0")): {
+		If(gt(len_(missingComponents), 0)): {
 			"validateComponents": call(BuiltinFail, BuiltinFailParams(
-				message=cue("\"component(s) not found in application: \\(strings.Join(_missingComponents, \", \"))\""),
+				message=fmt("component(s) not found in application: {}", strings.join(missingComponents, ", ")),
 			)),
 		},
-		If(eq(cue("len(_missingComponents)"), 0)): {
+		If(eq(len_(missingComponents), 0)): {
 			"deploy": cue(r'''{
 	// "comp", not "value": "value" would shadow the $params.value field below.
 	for name, comp in components.$returns.value {

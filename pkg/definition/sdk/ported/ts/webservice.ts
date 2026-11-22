@@ -1,6 +1,7 @@
 // webservice, generated from its CUE by structured.GenerateSDK.
-import { all, and, anyType, boolType, call, Clause, componentSchema, context, cue, decl, def, Doc, each, enumType, eq, For, hidden, If, intType, labelAppComponent, labelAppComponentRevision, Let, listType, local, mapType, ne, not, oneOf, optional, or, orElse, paramOf, paramRefs, paramsSchema, patchKey, rawParam, statusSchema, stringType, t, usage } from "../../ts/typed";
+import { add, all, and, anyType, at, boolType, call, Clause, componentSchema, context, cue, decl, def, Doc, each, enumType, eq, fmt, For, ge, hidden, If, intType, labelAppComponent, labelAppComponentRevision, Let, listType, local, mapType, ne, not, oneOf, optional, or, orElse, paramOf, paramRefs, paramsSchema, patchKey, rawParam, statusSchema, stringType, t, usage } from "../../ts/typed";
 import { defineComponent } from "../../ts/roles";
+import { strconv } from "../../ts/stdlib";
 
 const p = paramRefs();
 const ctx = context();
@@ -25,6 +26,7 @@ const pod_ = hidden("pod");
 const disabled = local("disabled");
 const legacy = local("legacy");
 const mounts = local("mounts");
+const observed = local("observed");
 const out = local("out");
 const p_ = local("p");
 const podVolumes = local("podVolumes");
@@ -38,7 +40,7 @@ const v = local("v");
 
 console.log(defineComponent({
 	name: "webservice",
-	imports: ["strconv", "strings", "vela/k8s"],
+	imports: ["vela/k8s"],
 	helpers: {
 		// _Pod is a workload whose resource carries _pod, the pod template.
 		[pod]: all(componentSchema, {
@@ -314,7 +316,7 @@ console.log(defineComponent({
 			[Let("portList")]: [
 				each(Clause("if params.ports.value != _|_ for v in params.ports.value"), {
 					[Let("target")]: orElse(v.containerPort, v.port),
-					[Let("auto")]: cue("\"port-\" + strconv.FormatInt(target, 10)"),
+					[Let("auto")]: add("port-", strconv.formatInt(target, 10)),
 					port: v.port,
 					expose: v.expose,
 					targetPort: target,
@@ -587,14 +589,14 @@ console.log(defineComponent({
 			[Let("updated")]: orElse(out.status.updatedReplicas, 0),
 			[Let("replicas")]: orElse(out.status.replicas, 0),
 			[Let("observed")]: orElse(out.status.observedGeneration, 0),
-			[Let("disabled")]: out.metadata.annotations["app.oam.dev/disable-health-check"].isSet(),
+			[Let("disabled")]: at(out.metadata.annotations, "app.oam.dev/disable-health-check").isSet(),
 			[If(disabled)]: {
 				healthy: true,
 			},
 			[If(not(disabled))]: {
-				healthy: and(and(and(eq(out.spec.replicas, ready), eq(out.spec.replicas, updated)), eq(out.spec.replicas, replicas)), cue("(observed \u003e= out.metadata.generation)")),
+				healthy: and(and(and(eq(out.spec.replicas, ready), eq(out.spec.replicas, updated)), eq(out.spec.replicas, replicas)), ge(observed, out.metadata.generation)),
 			},
-			message: cue("\"Ready:\\(ready)/\\(out.spec.replicas)\""),
+			message: fmt`Ready:${ready}/${out.spec.replicas}`,
 		}),
 	},
 	with: [routed],

@@ -4,6 +4,8 @@ package ported
 import io.kubevela.definitions.*
 
 private val healthProbe = def("HealthProbe")
+private val active = local("active")
+private val failed = local("failed")
 private val st = local("st")
 private val succeeded = local("succeeded")
 private val type = local("type")
@@ -122,14 +124,14 @@ fun task(): String = defineComponent(
 		Let("failed") to orElse(st["failed"], 0),
 		Let("succeeded") to orElse(st["succeeded"], 0),
 		"healthy" to eq(succeeded, ctx["output"]["spec"]["parallelism"]),
-		"message" to cue("\"Active/Failed/Succeeded:\\(active)/\\(failed)/\\(succeeded)\""),
+		"message" to fmt("Active/Failed/Succeeded:{}/{}/{}", active, failed, succeeded),
 	),
 	workload = obj(
 		"definition" to job(obj()),
 		"type" to "jobs.batch",
 		"resource" to job(obj(
 			"metadata" to obj(
-				"name" to cue("\"\\(context.appName)-\\(context.name)\""),
+				"name" to fmt("{}-{}", ctx["appName"], ctx["name"]),
 			),
 			"spec" to obj(
 				"parallelism" to p("count"),

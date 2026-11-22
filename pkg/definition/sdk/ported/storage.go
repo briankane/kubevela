@@ -32,8 +32,7 @@ func Storage() ([]byte, error) {
 	podTrait := sdk.Local("PodTrait")
 	v_ := sdk.Local("v")
 	return sdk.TraitDefinition{
-		Name:    "storage",
-		Imports: []string{"list"},
+		Name: "storage",
 		Helpers: sdk.Obj{
 			// A trait patching the pod template of the common pod-owning workloads, which
 			// restarts their pods.
@@ -96,7 +95,7 @@ func Storage() ([]byte, error) {
 			{sdk.Let("mountOf"), sdk.Obj{
 				{prefix, sdk.StringType},
 				{v, sdk.ObjectType},
-				{"name", sdk.Raw("#prefix + #v.name")},
+				{"name", sdk.Add(prefix, v.Get("name"))},
 				{"mountPath", v.Get("mountPath")},
 				{sdk.If(v.Get("subPath").IsSet()), sdk.Obj{
 					{"subPath", v.Get("subPath")},
@@ -113,15 +112,15 @@ func Storage() ([]byte, error) {
 	[for v in hostPaths {name: "hostpath-" + v.name, mountPath: v.mountPath}],
 ])`)},
 			// Each key fed to an environment variable, as [name, source, key].
-			{sdk.Let("envKeys"), sdk.Raw(`list.Concat([
-	[for v in configMaps if v.mountToEnv != _|_ {[v.mountToEnv.envName, "configMapKeyRef", v.name, v.mountToEnv.configMapKey]}],
-	[for v in configMaps if v.mountToEnvs != _|_ for k in v.mountToEnvs {[k.envName, "configMapKeyRef", v.name, k.configMapKey]}],
-	[for v in secrets if v.mountToEnv != _|_ {[v.mountToEnv.envName, "secretKeyRef", v.name, v.mountToEnv.secretKey]}],
-	[for v in secrets if v.mountToEnvs != _|_ for k in v.mountToEnvs {[k.envName, "secretKeyRef", v.name, k.secretKey]}],
-])`)},
+			{sdk.Let("envKeys"), sdk.Lists.Concat(sdk.Arr{
+				sdk.Raw("[for v in configMaps if v.mountToEnv != _|_ {[v.mountToEnv.envName, \"configMapKeyRef\", v.name, v.mountToEnv.configMapKey]}]"),
+				sdk.Raw("[for v in configMaps if v.mountToEnvs != _|_ for k in v.mountToEnvs {[k.envName, \"configMapKeyRef\", v.name, k.configMapKey]}]"),
+				sdk.Raw("[for v in secrets if v.mountToEnv != _|_ {[v.mountToEnv.envName, \"secretKeyRef\", v.name, v.mountToEnv.secretKey]}]"),
+				sdk.Raw("[for v in secrets if v.mountToEnvs != _|_ for k in v.mountToEnvs {[k.envName, \"secretKeyRef\", v.name, k.secretKey]}]"),
+			})},
 			{sdk.Let("devices"), sdk.Arr{
 				sdk.Each(sdk.Clause("for v in pvcs if v.volumeMode == \"Block\""), sdk.Obj{
-					{"name", sdk.Raw("\"pvc-\" + v.name")},
+					{"name", sdk.Add("pvc-", v_.Get("name"))},
 					{"devicePath", v_.Get("mountPath")},
 					{sdk.If(v_.Get("subPath").IsSet()), sdk.Obj{
 						{"subPath", v_.Get("subPath")},

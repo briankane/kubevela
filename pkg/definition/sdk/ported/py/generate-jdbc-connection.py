@@ -1,20 +1,25 @@
 """generate-jdbc-connection, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
-from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, each, eq,
-                                     local, ne, not_, or_, param_refs, raw_param)
+from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, add, all_of, and_, at, call, context, cue, decl,
+                                     each, eq, local, ne, not_, or_, param_refs, raw_param)
 from vela_definitions.roles import define_workflow_step
 from vela_definitions.kinds import secret
+from vela_definitions.stdlib import base64_
 from vela_definitions.providers import KubeRead, KubeReadParams, UtilConvertString, UtilConvertStringParams
 
 p = param_refs()
 ctx = context()
+data = local("data")
+dbHost = local("dbHost")
+dbName = local("dbName")
+dbPort = local("dbPort")
 output = local("output")
 password = local("password")
 username = local("username")
 
 print(define_workflow_step(
 	"generate-jdbc-connection",
-	imports=["encoding/base64", "vela/kube", "vela/util"],
+	imports=["vela/kube", "vela/util"],
 	description="Generate a JDBC connection based on Component of alibaba-rds",
 	category="Terraform",
 	params=decl({
@@ -34,24 +39,24 @@ print(define_workflow_step(
 		)),
 		Let("data"): output["$returns"].value.data,
 		"dbHost": call(UtilConvertString, UtilConvertStringParams(
-			bt=cue("base64.Decode(null, data[\"DB_HOST\"])"),
+			bt=base64_.decode(NULL, at(data, "DB_HOST")),
 		)),
 		"dbPort": call(UtilConvertString, UtilConvertStringParams(
-			bt=cue("base64.Decode(null, data[\"DB_PORT\"])"),
+			bt=base64_.decode(NULL, at(data, "DB_PORT")),
 		)),
 		"dbName": call(UtilConvertString, UtilConvertStringParams(
-			bt=cue("base64.Decode(null, data[\"DB_NAME\"])"),
+			bt=base64_.decode(NULL, at(data, "DB_NAME")),
 		)),
 		"username": call(UtilConvertString, UtilConvertStringParams(
-			bt=cue("base64.Decode(null, data[\"DB_USER\"])"),
+			bt=base64_.decode(NULL, at(data, "DB_USER")),
 		)),
 		"password": call(UtilConvertString, UtilConvertStringParams(
-			bt=cue("base64.Decode(null, data[\"DB_PASSWORD\"])"),
+			bt=base64_.decode(NULL, at(data, "DB_PASSWORD")),
 		)),
 		"env": [
 			{
 				"name": "url",
-				"value": cue("\"jdbc://\" + dbHost.$returns.str + \":\" + dbPort.$returns.str + \"/\" + dbName.$returns.str + \"?characterEncoding=utf8\u0026useSSL=false\""),
+				"value": add(add(add(add(add(add("jdbc://", dbHost["$returns"].str), ":"), dbPort["$returns"].str), "/"), dbName["$returns"].str), "?characterEncoding=utf8\u0026useSSL=false"),
 			},
 			{
 				"name": "username",

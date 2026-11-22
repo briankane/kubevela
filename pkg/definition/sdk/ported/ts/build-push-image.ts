@@ -1,12 +1,14 @@
 // build-push-image, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, def, Doc, each, eq, For, If, Let, local, ne, not, oneOf, optional, or, paramOf, paramRefs, rawParam, stringType, t, usage } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, def, Doc, each, eq, fmt, For, If, Let, local, ne, not, oneOf, optional, or, paramOf, paramRefs, rawParam, stringType, t, usage } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
 import { pod } from "../../ts/kinds";
+import { strings } from "../../ts/stdlib";
 import { builtin, kube, util } from "../../ts/providers";
 
 const p = paramRefs();
 const ctx = context();
 const git = def("Git");
+const address = local("address");
 const build = local("build");
 const creds = local("creds");
 const pod_ = local("pod");
@@ -14,7 +16,7 @@ const read = local("read");
 
 console.log(defineWorkflowStep({
 	name: "build-push-image",
-	imports: ["strings", "vela/builtin", "vela/kube", "vela/util"],
+	imports: ["vela/builtin", "vela/kube", "vela/util"],
 	helpers: {
 		// #Git is a build context in a branch of a git repository.
 		[git]: {
@@ -54,11 +56,11 @@ console.log(defineWorkflowStep({
 	run: {
 		[Let("build")]: p.context,
 		[Let("creds")]: p.credentials,
-		[Let("pod")]: cue("\"\\(context.name)-\\(context.stepSessionID)-kaniko\""),
+		[Let("pod")]: fmt`${ctx.name}-${ctx.stepSessionID}-kaniko`,
 		url: {
 			[If(build.git.isSet())]: {
-				address: cue("strings.TrimPrefix(build.git, \"git://\")"),
-				value: cue("\"git://\\(address)#refs/heads/\\(build.branch)\""),
+				address: strings.trimPrefix(build.git, "git://"),
+				value: fmt`git://${address}#refs/heads/${build.branch}`,
 			},
 			[If(not(build.git.isSet()))]: {
 				value: build,

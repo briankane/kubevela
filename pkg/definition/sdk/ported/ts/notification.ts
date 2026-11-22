@@ -1,7 +1,8 @@
 // notification, generated from its CUE by structured.GenerateSDK.
-import { all, and, anyType, boolType, call, Clause, closed, context, cue, decl, def, Doc, each, eq, For, If, intType, Let, listType, local, ne, not, objectType, oneOf, optional, or, paramOf, paramRefs, rawParam, stringType, t, usage } from "../../ts/typed";
+import { all, and, anyType, at, boolType, call, Clause, closed, context, cue, decl, def, Doc, each, eq, For, If, intType, Let, listType, local, ne, not, objectType, oneOf, optional, or, paramOf, paramRefs, rawParam, stringType, t, usage } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
 import { secret } from "../../ts/kinds";
+import { base64 } from "../../ts/stdlib";
 import { email, http, kube, util } from "../../ts/providers";
 
 const p = paramRefs();
@@ -19,6 +20,7 @@ const url = def("url");
 const e = local("e");
 const mail = local("mail");
 const pw = local("pw");
+const read = local("read");
 const req = local("req");
 const secret_ = local("secret");
 const slackBlock = local("slackBlock");
@@ -28,7 +30,7 @@ const stringValue = local("stringValue");
 
 console.log(defineWorkflowStep({
 	name: "notification",
-	imports: ["encoding/base64", "encoding/json", "vela/email", "vela/http", "vela/kube", "vela/util"],
+	imports: ["vela/email", "vela/http", "vela/kube", "vela/util"],
 	helpers: {
 		// #SecretRef names a key of a Secret in the step's namespace.
 		[secretRef]: {
@@ -58,7 +60,7 @@ console.log(defineWorkflowStep({
 				}),
 			}),
 			stringValue: call(util.ConvertString, {
-				bt: cue("base64.Decode(null, read.$returns.value.data[#ref.key])"),
+				bt: base64.decode(null, at(read.$returns.value.data, ref.key)),
 			}),
 			str: stringValue.$returns.str,
 		},

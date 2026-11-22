@@ -9,7 +9,7 @@ pub fn request() -> String {
 	let req = local("req");
 	WorkflowStepDefinition {
 		name: "request",
-		imports: vec!["encoding/json", "vela/http", "vela/op"],
+		imports: vec!["vela/http", "vela/op"],
 		helpers: Some(obj! {
 			// #Duration is a Go duration string, which the http provider bounds when the step runs.
 			duration => string_type().matches("^(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+$"),
@@ -59,19 +59,19 @@ pub fn request() -> String {
 			}),
 			"wait" => all!(OP_CONDITIONAL_WAIT, obj! {
 				"continue" => req.get("$returns").is_set(),
-				"message" => cue("\"Waiting for response from \\(params.url.value)\""),
+				"message" => fmt!("Waiting for response from {}", p("url")),
 			}),
 			"fail" => all!(cue("op.#Steps"), obj! {
-				If(cue("req.$returns.statusCode >= 400")) => obj! {
+				If(ge(req.get("$returns").get("statusCode"), 400)) => obj! {
 					"requestFail" => all!(OP_FAIL, obj! {
-						"message" => cue("\"request of \\(params.url.value) is fail: \\(req.$returns.statusCode)\""),
+						"message" => fmt!("request of {} is fail: {}", p("url"), req.get("$returns").get("statusCode")),
 					}),
 				},
 			}),
 			If(req.get("$returns").is_set()) => obj! {
 				"responseBody" => req.get("$returns").get("body"),
-				If(cue("json.Valid(req.$returns.body)")) => obj! {
-					"response" => cue("json.Unmarshal(req.$returns.body)"),
+				If(json::valid(req.get("$returns").get("body"))) => obj! {
+					"response" => json::unmarshal(req.get("$returns").get("body")),
 				},
 			},
 		}.into(),

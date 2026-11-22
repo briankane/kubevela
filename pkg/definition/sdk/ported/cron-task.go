@@ -429,10 +429,10 @@ func CronTask() ([]byte, error) {
 		// The resource is a CronJob, checked field by field.
 		Workload: sdk.Obj{
 			{"resource", sdk.All(sdk.Raw("k8s.#CronJob"), sdk.Obj{
-				{sdk.If(sdk.Raw("context.clusterVersion.minor < 25")), sdk.Obj{
+				{sdk.If(sdk.Lt(ctx.Get("clusterVersion").Get("minor"), 25)), sdk.Obj{
 					{"apiVersion", "batch/v1beta1"},
 				}},
-				{sdk.If(sdk.Raw("context.clusterVersion.minor >= 25")), sdk.Obj{
+				{sdk.If(sdk.Ge(ctx.Get("clusterVersion").Get("minor"), 25)), sdk.Obj{
 					{"apiVersion", "batch/v1"},
 				}},
 				{"kind", "CronJob"},

@@ -26,7 +26,7 @@ pub fn deploy() -> String {
 		run: obj! {
 			If(eq(p("auto"), false)) => obj! {
 				"suspend" => call(BUILTIN_SUSPEND, BuiltinSuspendParams {
-					message: cue("\"Waiting approval to the deploy step \\\"\\(context.stepName)\\\"\"").into(),
+					message: as_val(fmt!("Waiting approval to the deploy step \"{}\"", ctx().get("stepName"))),
 					..Default::default()
 				}),
 			},

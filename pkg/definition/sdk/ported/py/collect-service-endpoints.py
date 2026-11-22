@@ -1,20 +1,24 @@
 """collect-service-endpoints, generated from its CUE by structured.GenerateSDK."""
-from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
+from vela_definitions.core import boolean, cue_type, enum, fmt, integer, list_of, number, string
 from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, any_type, call, context, cue, decl,
-                                     each, eq, hidden, list_type, local, ne, not_, one_of, or_, param_refs, raw_param)
+                                     each, eq, gt, hidden, len_, list_type, local, ne, not_, one_of, or_, param_refs,
+                                     raw_param)
 from vela_definitions.roles import define_workflow_step
+from vela_definitions.stdlib import strconv
 from vela_definitions.providers import BuiltinConditionalWait, BuiltinConditionalWaitParams, QueryCollectServiceEndpoints
 
 p = param_refs()
 ctx = context()
 portStr = hidden("portStr")
 collect = local("collect")
+endpoint = local("endpoint")
 eps_port_filtered = local("eps_port_filtered")
 eps_port_name_filtered = local("eps_port_name_filtered")
+outputs = local("outputs")
 
 print(define_workflow_step(
 	"collect-service-endpoints",
-	imports=["strconv", "vela/builtin", "vela/query"],
+	imports=["vela/builtin", "vela/query"],
 	description="Collect service endpoints for the application.",
 	category="Application Delivery",
 	params=decl({
@@ -74,13 +78,13 @@ print(define_workflow_step(
 			},
 		},
 		"wait": call(BuiltinConditionalWait, BuiltinConditionalWaitParams(
-			continue_=cue("len(outputs.endpoints) \u003e 0"),
+			continue_=gt(len_(outputs.endpoints), 0),
 		)),
 		"value": {
-			If(cue("len(outputs.endpoints) \u003e 0")): {
+			If(gt(len_(outputs.endpoints), 0)): {
 				"endpoint": cue("outputs.endpoints[0].endpoint"),
-				portStr: cue("strconv.FormatInt(endpoint.port, 10)"),
-				"url": cue("\"\\(params.protocal.value)://\\(endpoint.host):\\(_portStr)\""),
+				portStr: strconv.format_int(endpoint.port, 10),
+				"url": fmt("{}://{}:{}", p.protocal, endpoint.host, portStr),
 			},
 		},
 	},

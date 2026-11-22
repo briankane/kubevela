@@ -44,6 +44,7 @@ func Daemon() ([]byte, error) {
 	desired := sdk.Local("desired")
 	legacy := sdk.Local("legacy")
 	mounts := sdk.Local("mounts")
+	observed := sdk.Local("observed")
 	out := sdk.Local("out")
 	p_ := sdk.Local("p")
 	podVolumes := sdk.Local("podVolumes")
@@ -54,7 +55,7 @@ func Daemon() ([]byte, error) {
 	v := sdk.Local("v")
 	return sdk.ComponentDefinition{
 		Name:    "daemon",
-		Imports: []string{"strconv", "vela/k8s"},
+		Imports: []string{"vela/k8s"},
 		Helpers: sdk.Obj{
 			// _Pod is a workload whose resource carries _pod, the pod template.
 			{pod, sdk.All(sdk.ComponentSchema, sdk.Obj{
@@ -524,7 +525,7 @@ func Daemon() ([]byte, error) {
 					{"port", v.Get("port")},
 					{"expose", v.Get("expose")},
 					{"protocol", v.Get("protocol")},
-					{"name", sdk.OrElse(v.Get("name"), sdk.Raw("\"port-\" + strconv.FormatInt(v.port, 10)"))},
+					{"name", sdk.OrElse(v.Get("name"), sdk.Add("port-", sdk.Strconv.FormatInt(v.Get("port"), 10)))},
 				}),
 			}},
 			{pod_, sdk.Obj{
@@ -580,8 +581,8 @@ func Daemon() ([]byte, error) {
 			{sdk.Let("current"), sdk.OrElse(out.Get("status").Get("currentNumberScheduled"), 0)},
 			{sdk.Let("updated"), sdk.OrElse(out.Get("status").Get("updatedNumberScheduled"), 0)},
 			{sdk.Let("observed"), sdk.OrElse(out.Get("status").Get("observedGeneration"), 0)},
-			{"healthy", sdk.And(sdk.And(sdk.And(sdk.Eq(desired, ready), sdk.Eq(desired, updated)), sdk.Eq(desired, current)), sdk.Raw("(observed >= out.metadata.generation)"))},
-			{"message", sdk.Raw("\"Ready:\\(ready)/\\(desired)\"")},
+			{"healthy", sdk.And(sdk.And(sdk.And(sdk.Eq(desired, ready), sdk.Eq(desired, updated)), sdk.Eq(desired, current)), sdk.Ge(observed, out.Get("metadata").Get("generation")))},
+			{"message", sdk.Fmt("Ready:%v/%v", ready, desired)},
 		},
 	}.Publish()
 }

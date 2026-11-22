@@ -1,7 +1,7 @@
 // module, generated from its CUE by structured.GenerateSDK.
-import { all, and, anyType, boolType, call, Clause, componentSchema, context, cue, decl, def, Doc, each, eq, For, hidden, If, Let, listType, local, mapType, ne, not, optional, or, orElse, paramOf, paramRefs, rawParam, statusSchema, stringType, t } from "../../ts/typed";
+import { all, and, anyType, at, boolType, call, Clause, componentSchema, context, cue, decl, def, Doc, each, eq, For, hidden, If, len, Let, listType, local, mapType, ne, not, optional, or, orElse, paramOf, paramRefs, rawParam, statusSchema, stringType, t } from "../../ts/typed";
 import { defineComponent } from "../../ts/roles";
-import { module } from "../../ts/workload";
+import { module_ } from "../../ts/workload";
 
 const p = paramRefs();
 const ctx = context();
@@ -12,6 +12,7 @@ const namespace = hidden("namespace");
 const render = hidden("render");
 const phase = local("phase");
 const st = local("st");
+const unhealthy = local("unhealthy");
 
 console.log(defineComponent({
 	name: "module",
@@ -30,7 +31,7 @@ console.log(defineComponent({
 	if phase != "running" && phase != "" {" \(phase)"},
 	"",
 ][0]`),
-			healthy: and(eq(phase, "running"), eq(cue("len(unhealthy)"), 0)),
+			healthy: and(eq(phase, "running"), eq(len(unhealthy), 0)),
 			// With nothing to count yet, the phase is all there is to report.
 			message: cue(String.raw`[
 	if len(services) > 0 {"Ready:\(len(services)-len(unhealthy))/\(len(services))\(reason)"},
@@ -61,10 +62,10 @@ console.log(defineComponent({
 		// The definitions install into the namespace of the Application installing
 		// the module. An owned addon Application lives in vela-system, so it carries
 		// the installing namespace in an annotation, honoured only there.
-		[Let("fromAddon")]: and(ctx.appLabels["addons.oam.dev/name"].isSet(), ctx.appAnnotations["modules.oam.dev/install-namespace"].isSet()),
+		[Let("fromAddon")]: and(at(ctx.appLabels, "addons.oam.dev/name").isSet(), at(ctx.appAnnotations, "modules.oam.dev/install-namespace").isSet()),
 		[namespace]: cue("[if fromAddon {context.appAnnotations[\"modules.oam.dev/install-namespace\"]}, context.namespace][0]"),
 		// The provider checks placement, during admission too.
-		[render]: all(module.Render, {
+		[render]: all(module_.Render, {
 			$params: {
 				module: p.module,
 				registry: p.registry,

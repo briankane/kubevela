@@ -1,11 +1,13 @@
 // task, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, def, Doc, each, eq, For, If, intType, Let, listType, local, mapType, ne, not, oneOf, optional, or, orElse, paramOf, paramRefs, rawParam, stringType, t, usage } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, def, Doc, each, eq, fmt, For, If, intType, Let, listType, local, mapType, ne, not, oneOf, optional, or, orElse, paramOf, paramRefs, rawParam, stringType, t, usage } from "../../ts/typed";
 import { defineComponent } from "../../ts/roles";
 import { job } from "../../ts/kinds";
 
 const p = paramRefs();
 const ctx = context();
 const healthProbe = def("HealthProbe");
+const active = local("active");
+const failed = local("failed");
 const st = local("st");
 const succeeded = local("succeeded");
 const type = local("type");
@@ -123,14 +125,14 @@ console.log(defineComponent({
 		[Let("failed")]: orElse(st.failed, 0),
 		[Let("succeeded")]: orElse(st.succeeded, 0),
 		healthy: eq(succeeded, ctx.output.spec.parallelism),
-		message: cue("\"Active/Failed/Succeeded:\\(active)/\\(failed)/\\(succeeded)\""),
+		message: fmt`Active/Failed/Succeeded:${active}/${failed}/${succeeded}`,
 	},
 	workload: {
 		definition: job({}),
 		type: "jobs.batch",
 		resource: job({
 			metadata: {
-				name: cue("\"\\(context.appName)-\\(context.name)\""),
+				name: fmt`${ctx.appName}-${ctx.name}`,
 			},
 			spec: {
 				parallelism: p.count,

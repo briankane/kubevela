@@ -5,13 +5,14 @@ use vela_definitions::providers::*;
 /// build_push_image publishes build-push-image.
 pub fn build_push_image() -> String {
 	let git = def("Git");
+	let address = local("address");
 	let build = local("build");
 	let creds = local("creds");
 	let pod_ = local("pod");
 	let read = local("read");
 	WorkflowStepDefinition {
 		name: "build-push-image",
-		imports: vec!["strings", "vela/builtin", "vela/kube", "vela/util"],
+		imports: vec!["vela/builtin", "vela/kube", "vela/util"],
 		helpers: Some(obj! {
 			// #Git is a build context in a branch of a git repository.
 			git => obj! {
@@ -51,11 +52,11 @@ pub fn build_push_image() -> String {
 		run: obj! {
 			Let("build") => p("context"),
 			Let("creds") => p("credentials"),
-			Let("pod") => cue("\"\\(context.name)-\\(context.stepSessionID)-kaniko\""),
+			Let("pod") => fmt!("{}-{}-kaniko", ctx().get("name"), ctx().get("stepSessionID")),
 			"url" => obj! {
 				If(build.get("git").is_set()) => obj! {
-					"address" => cue("strings.TrimPrefix(build.git, \"git://\")"),
-					"value" => cue("\"git://\\(address)#refs/heads/\\(build.branch)\""),
+					"address" => strings::trim_prefix(build.get("git"), "git://"),
+					"value" => fmt!("git://{}#refs/heads/{}", address.clone(), build.get("branch")),
 				},
 				If(not(build.get("git").is_set())) => obj! {
 					"value" => build.clone(),

@@ -23,7 +23,6 @@ type = local("type")
 
 print(define_trait(
 	"affinity",
-	imports=["list", "strings"],
 	helpers={
 		labelSelector: {
 			optional("matchLabels"): map_type(string_type),
@@ -68,7 +67,7 @@ print(define_trait(
 		skipScheduling: {
 			"name": string_type,
 			"type": string_type,
-			"skip": or_(eq(type, "raw"), and_(eq(type, "k8s-objects"), or_(cue("strings.HasSuffix(name, \"-ns\")"), cue("strings.HasSuffix(name, \"-namespace\")")))),
+			"skip": or_(eq(type, "raw"), and_(eq(type, "k8s-objects"), cue("(strings.HasSuffix(name, \"-ns\") || strings.HasSuffix(name, \"-namespace\"))"))),
 		},
 		# The pod affinity rules in Kubernetes' spelling.
 		podAffinity: {

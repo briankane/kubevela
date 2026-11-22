@@ -1,11 +1,12 @@
 """webservice, generated from its CUE by structured.GenerateSDK."""
-from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
+from vela_definitions.core import boolean, cue_type, enum, fmt, integer, list_of, number, string
 from vela_definitions.define import (Clause, Doc, For, If, LABEL_APP_COMPONENT, LABEL_APP_COMPONENT_REVISION, Let, NULL,
-                                     all_of, and_, any_type, bool_type, call, component_schema, context, cue, decl,
-                                     def_, each, enum_type, eq, hidden, int_type, list_type, local, map_type, ne, not_,
-                                     one_of, optional, or_, or_else, param_of, param_refs, params_schema, patch_key,
-                                     raw_param, status_schema, string_type, usage)
+                                     add, all_of, and_, any_type, at, bool_type, call, component_schema, context, cue,
+                                     decl, def_, each, enum_type, eq, ge, hidden, int_type, list_type, local, map_type,
+                                     ne, not_, one_of, optional, or_, or_else, param_of, param_refs, params_schema,
+                                     patch_key, raw_param, status_schema, string_type, usage)
 from vela_definitions.roles import define_component
+from vela_definitions.stdlib import strconv
 
 p = param_refs()
 ctx = context()
@@ -30,6 +31,7 @@ pod_ = hidden("pod")
 disabled = local("disabled")
 legacy = local("legacy")
 mounts = local("mounts")
+observed = local("observed")
 out = local("out")
 p_ = local("p")
 podVolumes = local("podVolumes")
@@ -43,7 +45,7 @@ v = local("v")
 
 print(define_component(
 	"webservice",
-	imports=["strconv", "strings", "vela/k8s"],
+	imports=["vela/k8s"],
 	helpers={
 		# _Pod is a workload whose resource carries _pod, the pod template.
 		pod: all_of(component_schema, {
@@ -319,7 +321,7 @@ print(define_component(
 			Let("portList"): [
 				each(Clause("if params.ports.value != _|_ for v in params.ports.value"), {
 					Let("target"): or_else(v.containerPort, v.port),
-					Let("auto"): cue("\"port-\" + strconv.FormatInt(target, 10)"),
+					Let("auto"): add("port-", strconv.format_int(target, 10)),
 					"port": v.port,
 					"expose": v.expose,
 					"targetPort": target,
@@ -592,14 +594,14 @@ print(define_component(
 			Let("updated"): or_else(out.status.updatedReplicas, 0),
 			Let("replicas"): or_else(out.status.replicas, 0),
 			Let("observed"): or_else(out.status.observedGeneration, 0),
-			Let("disabled"): out.metadata.annotations["app.oam.dev/disable-health-check"].is_set(),
+			Let("disabled"): at(out.metadata.annotations, "app.oam.dev/disable-health-check").is_set(),
 			If(disabled): {
 				"healthy": True,
 			},
 			If(not_(disabled)): {
-				"healthy": and_(and_(and_(eq(out.spec.replicas, ready), eq(out.spec.replicas, updated)), eq(out.spec.replicas, replicas)), cue("(observed \u003e= out.metadata.generation)")),
+				"healthy": and_(and_(and_(eq(out.spec.replicas, ready), eq(out.spec.replicas, updated)), eq(out.spec.replicas, replicas)), ge(observed, out.metadata.generation)),
 			},
-			"message": cue("\"Ready:\\(ready)/\\(out.spec.replicas)\""),
+			"message": fmt("Ready:{}/{}", ready, out.spec.replicas),
 		}),
 	},
 	with_=[routed],

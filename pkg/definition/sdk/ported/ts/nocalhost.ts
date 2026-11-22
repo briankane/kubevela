@@ -10,7 +10,6 @@ const servicePort = local("servicePort");
 
 console.log(defineTrait({
 	name: "nocalhost",
-	imports: ["encoding/json"],
 	helpers: {
 		// The dev image for each language nocalhost ships one for.
 		[devImages]: {

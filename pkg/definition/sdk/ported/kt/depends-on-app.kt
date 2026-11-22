@@ -6,11 +6,12 @@ import io.kubevela.definitions.providers.*
 
 private val configMap_ = local("configMap")
 private val dependsOn = local("dependsOn")
+private val template = local("template")
 
 /** dependsOnApp publishes depends-on-app. */
 fun dependsOnApp(): String = defineWorkflowStep(
 	name = "depends-on-app",
-	imports = listOf("encoding/yaml", "vela/builtin", "vela/kube"),
+	imports = listOf("vela/builtin", "vela/kube"),
 	description = "Wait for the specified Application to complete.",
 	category = "Application Delivery",
 	params = decl(obj(
@@ -37,9 +38,9 @@ fun dependsOnApp(): String = defineWorkflowStep(
 						),
 					))),
 				)),
-				"template" to configMap_["\$returns"]["value"]["data"]["application"],
+				"template" to at(configMap_["\$returns"]["value"]["data"], "application"),
 				"apply" to call(KubeApply, KubeApplyParams(
-					value = cue("yaml.Unmarshal(template)"),
+					value = As<Map<String, Val<Any?>>>(yaml.unmarshal(template)),
 				)),
 				"wait" to call(BuiltinConditionalWait, BuiltinConditionalWaitParams(
 					`continue` = cue("[if apply.\$returns.value.status.status != _|_ {apply.\$returns.value.status.status == \"running\"}, false][0]"),

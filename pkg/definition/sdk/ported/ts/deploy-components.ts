@@ -1,6 +1,7 @@
 // deploy-components, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, hidden, If, Let, listType, local, ne, not, or, paramOf, paramRefs, rawParam, stringType, t, usage, workflowStepSchema } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, Doc, each, eq, fmt, For, gt, hidden, If, len, Let, listType, local, ne, not, or, paramOf, paramRefs, rawParam, stringType, t, usage, workflowStepSchema } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
+import { strings } from "../../ts/stdlib";
 import { builtin, oam } from "../../ts/providers";
 
 const p = paramRefs();
@@ -11,7 +12,7 @@ const missingComponents = hidden("missingComponents");
 
 console.log(defineWorkflowStep({
 	name: "deploy-components",
-	imports: ["list", "strings", "vela/builtin", "vela/multicluster", "vela/oam"],
+	imports: ["vela/builtin", "vela/multicluster", "vela/oam"],
 	helpers: {
 		// A step delivering the Application's own components.
 		[Let("DeliveryStep")]: all(workflowStepSchema, {
@@ -34,12 +35,12 @@ console.log(defineWorkflowStep({
 		// Iterating (not an indexed lookup) avoids evaluating before "components" resolves.
 		[loadedNames]: cue("[for name, _ in components.$returns.value {name}]"),
 		[missingComponents]: cue("[for entry in params.components.value if !list.Contains(_loadedNames, entry.name) {entry.name}]"),
-		[If(cue("len(_missingComponents) \u003e 0"))]: {
+		[If(gt(len(missingComponents), 0))]: {
 			validateComponents: call(builtin.Fail, {
-				message: cue("\"component(s) not found in application: \\(strings.Join(_missingComponents, \", \"))\""),
+				message: fmt`component(s) not found in application: ${strings.join(missingComponents, ", ")}`,
 			}),
 		},
-		[If(eq(cue("len(_missingComponents)"), 0))]: {
+		[If(eq(len(missingComponents), 0))]: {
 			deploy: cue(String.raw`{
 	// "comp", not "value": "value" would shadow the $params.value field below.
 	for name, comp in components.$returns.value {

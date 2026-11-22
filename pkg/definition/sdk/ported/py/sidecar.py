@@ -1,5 +1,5 @@
 """sidecar, generated from its CUE by structured.GenerateSDK."""
-from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
+from vela_definitions.core import boolean, cue_type, enum, fmt, integer, list_of, number, string
 from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, def_,
                                      each, eq, int_type, list_type, local, ne, not_, one_of, optional, or_, param_of,
                                      param_refs, patch_key, raw_param, string_type, trait_schema, usage)
@@ -64,12 +64,12 @@ print(define_trait(
 				"name": {
 					"type": string_type,
 					"required": True,
-					"description": cue("\"Specify the name of \\(#kind) container\""),
+					"description": fmt("Specify the name of {} container", kind),
 				},
 				"image": {
 					"type": string_type,
 					"required": True,
-					"description": cue("\"Specify the image of \\(#kind) container\""),
+					"description": fmt("Specify the image of {} container", kind),
 				},
 				"cmd": {
 					"type": list_type(string_type),

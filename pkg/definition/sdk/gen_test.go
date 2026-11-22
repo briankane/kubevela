@@ -116,6 +116,10 @@ func TestGeneratedSDKs(t *testing.T) {
 	files["kinds_gen.go"], files["ts/kinds.ts"] = structured.GenerateGoKinds("sdk"), structured.GenerateTSKinds()
 	files["python/vela_definitions/kinds.py"] = structured.GeneratePyKinds()
 	files[ktDir+"Kinds.kt"], files["rust/src/kinds.rs"] = structured.GenerateKtKinds(structured.KotlinPackage), structured.GenerateRsKinds()
+	// CUE's standard library, by language.
+	files["stdlib_gen.go"], files["ts/stdlib.ts"] = structured.GenerateGoStdlib("sdk"), structured.GenerateTSStdlib()
+	files["python/vela_definitions/stdlib.py"] = structured.GeneratePyStdlib()
+	files[ktDir+"Stdlib.kt"], files["rust/src/stdlib.rs"] = structured.GenerateKtStdlib(structured.KotlinPackage), structured.GenerateRsStdlib()
 	for file, want := range map[string]string{
 		"python/vela_definitions/schema.py": pySchema, "python/vela_definitions/k8s.py": pyKube,
 		"python/vela_definitions/providers.py": pyProviders,

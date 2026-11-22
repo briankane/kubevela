@@ -19,7 +19,6 @@ const type = local("type");
 
 console.log(defineTrait({
 	name: "affinity",
-	imports: ["list", "strings"],
 	helpers: {
 		[labelSelector]: {
 			[optional("matchLabels")]: mapType(stringType),
@@ -64,7 +63,7 @@ console.log(defineTrait({
 		[skipScheduling]: {
 			name: stringType,
 			type: stringType,
-			skip: or(eq(type, "raw"), and(eq(type, "k8s-objects"), or(cue("strings.HasSuffix(name, \"-ns\")"), cue("strings.HasSuffix(name, \"-namespace\")")))),
+			skip: or(eq(type, "raw"), and(eq(type, "k8s-objects"), cue("(strings.HasSuffix(name, \"-ns\") || strings.HasSuffix(name, \"-namespace\"))"))),
 		},
 		// The pod affinity rules in Kubernetes' spelling.
 		[podAffinity]: {

@@ -1,11 +1,12 @@
 """daemon, generated from its CUE by structured.GenerateSDK."""
-from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
+from vela_definitions.core import boolean, cue_type, enum, fmt, integer, list_of, number, string
 from vela_definitions.define import (Clause, Doc, For, If, LABEL_APP_COMPONENT, LABEL_APP_COMPONENT_REVISION, Let, NULL,
-                                     all_of, and_, any_type, bool_type, call, component_schema, context, cue, decl,
-                                     def_, each, enum_type, eq, hidden, int_type, list_type, local, map_type, ne, not_,
-                                     one_of, optional, or_, or_else, param_of, param_refs, params_schema, patch_key,
-                                     raw_param, string_type, usage)
+                                     add, all_of, and_, any_type, bool_type, call, component_schema, context, cue, decl,
+                                     def_, each, enum_type, eq, ge, hidden, int_type, list_type, local, map_type, ne,
+                                     not_, one_of, optional, or_, or_else, param_of, param_refs, params_schema,
+                                     patch_key, raw_param, string_type, usage)
 from vela_definitions.roles import define_component
+from vela_definitions.stdlib import strconv
 
 p = param_refs()
 ctx = context()
@@ -29,6 +30,7 @@ current = local("current")
 desired = local("desired")
 legacy = local("legacy")
 mounts = local("mounts")
+observed = local("observed")
 out = local("out")
 p_ = local("p")
 podVolumes = local("podVolumes")
@@ -40,7 +42,7 @@ v = local("v")
 
 print(define_component(
 	"daemon",
-	imports=["strconv", "vela/k8s"],
+	imports=["vela/k8s"],
 	helpers={
 		# _Pod is a workload whose resource carries _pod, the pod template.
 		pod: all_of(component_schema, {
@@ -510,7 +512,7 @@ print(define_component(
 				"port": v.port,
 				"expose": v.expose,
 				"protocol": v.protocol,
-				"name": or_else(v.name, cue("\"port-\" + strconv.FormatInt(v.port, 10)")),
+				"name": or_else(v.name, add("port-", strconv.format_int(v.port, 10))),
 			}),
 		],
 		pod_: {
@@ -566,7 +568,7 @@ print(define_component(
 		Let("current"): or_else(out.status.currentNumberScheduled, 0),
 		Let("updated"): or_else(out.status.updatedNumberScheduled, 0),
 		Let("observed"): or_else(out.status.observedGeneration, 0),
-		"healthy": and_(and_(and_(eq(desired, ready), eq(desired, updated)), eq(desired, current)), cue("(observed \u003e= out.metadata.generation)")),
-		"message": cue("\"Ready:\\(ready)/\\(desired)\""),
+		"healthy": and_(and_(and_(eq(desired, ready), eq(desired, updated)), eq(desired, current)), ge(observed, out.metadata.generation)),
+		"message": fmt("Ready:{}/{}", ready, desired),
 	},
 ))

@@ -1,5 +1,5 @@
 // apply-deployment, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, local, ne, not, or, orElse, paramRefs, rawParam, t } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, Doc, each, eq, fmt, For, If, Let, local, ne, not, or, orElse, paramRefs, rawParam, t } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
 import { deployment } from "../../ts/kinds";
 import { builtin, kube } from "../../ts/providers";
@@ -32,14 +32,14 @@ console.log(defineWorkflowStep({
 				spec: {
 					selector: {
 						matchLabels: {
-							"workflow.oam.dev/step-name": cue("\"\\(context.name)-\\(context.stepName)\""),
+							"workflow.oam.dev/step-name": fmt`${ctx.name}-${ctx.stepName}`,
 						},
 					},
 					replicas: p.replicas,
 					template: {
 						metadata: {
 							labels: {
-								"workflow.oam.dev/step-name": cue("\"\\(context.name)-\\(context.stepName)\""),
+								"workflow.oam.dev/step-name": fmt`${ctx.name}-${ctx.stepName}`,
 							},
 						},
 						spec: {

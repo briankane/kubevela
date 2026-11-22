@@ -26,9 +26,10 @@ func DependsOnApp() ([]byte, error) {
 	_ = ctx
 	configMap := sdk.Local("configMap")
 	dependsOn := sdk.Local("dependsOn")
+	template := sdk.Local("template")
 	return sdk.WorkflowStepDefinition{
 		Name:        "depends-on-app",
-		Imports:     []string{"encoding/yaml", "vela/builtin", "vela/kube"},
+		Imports:     []string{"vela/builtin", "vela/kube"},
 		Description: "Wait for the specified Application to complete.",
 		Category:    "Application Delivery",
 		Params: sdk.Decl(sdk.Obj{
@@ -55,9 +56,9 @@ func DependsOnApp() ([]byte, error) {
 							}},
 						})),
 					})},
-					{"template", configMap.Get("$returns").Get("value").Get("data").Get("application")},
+					{"template", sdk.At(configMap.Get("$returns").Get("value").Get("data"), "application")},
 					{"apply", sdk.Call(sdk.KubeApply, sdk.KubeApplyParams{
-						Value: sdk.As[map[string]any](sdk.Raw("yaml.Unmarshal(template)")),
+						Value: sdk.As[map[string]any](sdk.YAML.Unmarshal(template)),
 					})},
 					{"wait", sdk.Call(sdk.BuiltinConditionalWait, sdk.BuiltinConditionalWaitParams{
 						Continue: sdk.As[bool](sdk.Raw("[if apply.$returns.value.status.status != _|_ {apply.$returns.value.status.status == \"running\"}, false][0]")),

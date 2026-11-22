@@ -17,7 +17,7 @@ pub fn clean_jobs() -> String {
 		}).into(),
 		run: obj! {
 			// Interpolating resolves the parameter's default before it meets kube.#Delete's own default.
-			Let("targetNamespace") => cue("\"\\(params.namespace.value)\""),
+			Let("targetNamespace") => fmt!("{}", p("namespace")),
 			Let("filter") => obj! {
 				"namespace" => targetNamespace.clone(),
 				If(p("labelselector").is_set()) => obj! {

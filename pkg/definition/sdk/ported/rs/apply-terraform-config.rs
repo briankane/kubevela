@@ -50,7 +50,7 @@ pub fn apply_terraform_config() -> String {
 					"apiVersion" => "terraform.core.oam.dev/v1beta2",
 					"kind" => "Configuration",
 					"metadata" => obj! {
-						"name" => cue("\"\\(context.name)-\\(context.stepName)\""),
+						"name" => fmt!("{}-{}", ctx().get("name"), ctx().get("stepName")),
 						"namespace" => ctx().get("namespace"),
 					},
 					"spec" => cue(r#"{

@@ -1,5 +1,5 @@
 // apply-terraform-config, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, closed, context, cue, decl, def, Doc, each, eq, For, If, Let, local, ne, not, objectType, oneOf, optional, or, paramOf, paramRefs, rawParam, stringType, t, usage } from "../../ts/typed";
+import { all, and, call, Clause, closed, context, cue, decl, def, Doc, each, eq, fmt, For, If, Let, local, ne, not, objectType, oneOf, optional, or, paramOf, paramRefs, rawParam, stringType, t, usage } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
 import { builtin, kube } from "../../ts/providers";
 
@@ -51,7 +51,7 @@ console.log(defineWorkflowStep({
 				apiVersion: "terraform.core.oam.dev/v1beta2",
 				kind: "Configuration",
 				metadata: {
-					name: cue("\"\\(context.name)-\\(context.stepName)\""),
+					name: fmt`${ctx.name}-${ctx.stepName}`,
 					namespace: ctx.namespace,
 				},
 				spec: cue(String.raw`{

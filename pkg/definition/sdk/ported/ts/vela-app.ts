@@ -1,5 +1,5 @@
 // vela-app, generated from its CUE by structured.GenerateSDK.
-import { all, and, anyType, boolType, call, Clause, context, cue, decl, def, Doc, each, eq, For, hidden, If, Let, listType, local, mapType, ne, not, oneOf, optional, or, paramRefs, rawParam, sourceSchema, stringType, t } from "../../ts/typed";
+import { all, and, anyType, boolType, call, Clause, context, cue, decl, def, Doc, each, eq, For, gt, hidden, If, len, Let, listType, local, mapType, ne, not, oneOf, optional, or, paramRefs, rawParam, sourceSchema, stringType, t } from "../../ts/typed";
 import { defineSource } from "../../ts/roles";
 import { application } from "../../ts/kinds";
 import { kube } from "../../ts/source";
@@ -106,7 +106,7 @@ console.log(defineSource({
 			name: p.name,
 			namespace: ns,
 			phase: oneOf("unknown").default(status.status),
-			healthy: and(cue("(len(_services) \u003e 0)"), eq(cue("len([for s in _services if !s.healthy {s}])"), 0)),
+			healthy: and(gt(len(services), 0), eq(len(cue("[for s in _services if !s.healthy {s}]")), 0)),
 			[If(status.latestRevision.isSet())]: {
 				revision: status.latestRevision.name,
 			},

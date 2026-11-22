@@ -24,6 +24,7 @@ use std::marker::PhantomData;
 pub mod k8s;
 pub mod providers;
 mod kinds;
+mod stdlib;
 mod roles;
 pub mod schema;
 pub mod source;
@@ -31,6 +32,7 @@ mod typed;
 pub mod workload;
 
 pub use kinds::*;
+pub use stdlib::*;
 pub use roles::*;
 pub use typed::*;
 
@@ -367,6 +369,68 @@ pub fn or(a: impl IntoValue, b: impl IntoValue) -> Cue {
     Cue(format!("({} || {})", cue_of(a), cue_of(b)))
 }
 
+fn binary(op: &str, a: impl IntoValue, b: impl IntoValue) -> Cue {
+    Cue(format!("({} {op} {})", cue_of(a), cue_of(b)))
+}
+
+/// gt, ge, lt and le compare numbers.
+pub fn gt(a: impl IntoValue, b: impl IntoValue) -> Cue {
+    binary(">", a, b)
+}
+pub fn ge(a: impl IntoValue, b: impl IntoValue) -> Cue {
+    binary(">=", a, b)
+}
+pub fn lt(a: impl IntoValue, b: impl IntoValue) -> Cue {
+    binary("<", a, b)
+}
+pub fn le(a: impl IntoValue, b: impl IntoValue) -> Cue {
+    binary("<=", a, b)
+}
+
+/// matches and not_matches are whether a string matches a regular
+/// expression, or does not.
+pub fn matches(s: impl IntoValue, re: impl IntoValue) -> Cue {
+    binary("=~", s, re)
+}
+pub fn not_matches(s: impl IntoValue, re: impl IntoValue) -> Cue {
+    binary("!~", s, re)
+}
+
+/// add, sub, mul and div are arithmetic; add also joins two strings or two
+/// lists.
+pub fn add(a: impl IntoValue, b: impl IntoValue) -> Cue {
+    binary("+", a, b)
+}
+pub fn sub(a: impl IntoValue, b: impl IntoValue) -> Cue {
+    binary("-", a, b)
+}
+pub fn mul(a: impl IntoValue, b: impl IntoValue) -> Cue {
+    binary("*", a, b)
+}
+pub fn div(a: impl IntoValue, b: impl IntoValue) -> Cue {
+    binary("/", a, b)
+}
+
+/// neg is -a.
+pub fn neg(a: impl IntoValue) -> Cue {
+    Cue(format!("-{}", cue_of(a)))
+}
+
+/// len is the length of a string, list or object.
+pub fn len(x: impl IntoValue) -> Cue {
+    Cue(format!("len({})", cue_of(x)))
+}
+
+/// at is the element i of a list, or the field i of an object.
+pub fn at(x: impl IntoValue, i: impl IntoValue) -> Cue {
+    Cue(format!("{}[{}]", cue_of(x), cue_of(i)))
+}
+
+/// std_call is the standard library function name called with args.
+pub fn std_call(name: &str, args: Vec<Value>) -> Cue {
+    Cue(format!("{name}({})", args.into_iter().map(cue_of).collect::<Vec<_>>().join(", ")))
+}
+
 /// Action is a function of a package: what it takes, P, and returns, R.
 pub struct Action<P, R> {
     pub pkg: &'static str,
@@ -588,6 +652,7 @@ pub(crate) fn cue_of(v: impl IntoValue) -> String {
     match v.into_value() {
         Value::Cue(s) => s,
         Value::When(_, inner) => cue_of(*inner),
+        Value::List(xs) => format!("[{}]", xs.into_iter().map(cue_of).collect::<Vec<_>>().join(", ")),
         other => to_json(&other),
     }
 }

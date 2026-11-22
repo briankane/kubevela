@@ -14,7 +14,7 @@ const path = hidden("path");
 
 console.log(defineSource({
 	name: "git-file",
-	imports: ["encoding/json", "encoding/yaml", "strings", "vela/registry"],
+	imports: ["vela/registry"],
 	helpers: {
 		// Text decoded as JSON or YAML when it is marked as such, and kept as a string otherwise.
 		[decoded]: {

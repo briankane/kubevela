@@ -2,16 +2,18 @@
 import { all, and, call, Clause, context, cue, decl, def, Doc, each, eq, For, If, Let, local, ne, not, oneOf, or, parameterSchema, paramOf, paramRefs, rawParam, stringType, t, usage } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
 import { secret } from "../../ts/kinds";
+import { json } from "../../ts/stdlib";
 import { kube } from "../../ts/providers";
 
 const p = paramRefs();
 const ctx = context();
 const exportCluster = def("ExportCluster");
 const data = local("data");
+const registryData = local("registryData");
 
 console.log(defineWorkflowStep({
 	name: "export2secret",
-	imports: ["encoding/base64", "encoding/json", "vela/kube"],
+	imports: ["vela/kube"],
 	helpers: {
 		[exportCluster]: all(parameterSchema, {
 			type: stringType,
@@ -53,7 +55,7 @@ console.log(defineWorkflowStep({
 }`),
 				},
 				data: {
-					".dockerconfigjson": cue("json.Marshal(registryData)"),
+					".dockerconfigjson": json.marshal(registryData),
 				},
 			},
 			apply: call(kube.Apply, {

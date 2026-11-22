@@ -51,7 +51,7 @@ fun applyTerraformConfig(): String = defineWorkflowStep(
 				"apiVersion" to "terraform.core.oam.dev/v1beta2",
 				"kind" to "Configuration",
 				"metadata" to obj(
-					"name" to cue("\"\\(context.name)-\\(context.stepName)\""),
+					"name" to fmt("{}-{}", ctx["name"], ctx["stepName"]),
 					"namespace" to ctx["namespace"],
 				),
 				"spec" to cue("""{

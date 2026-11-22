@@ -104,7 +104,7 @@ pub fn vela_app() -> String {
 				"name" => p("name"),
 				"namespace" => ns.clone(),
 				"phase" => one_of!("unknown").default(status.get("status")),
-				"healthy" => and(cue("(len(_services) > 0)"), eq(cue("len([for s in _services if !s.healthy {s}])"), 0)),
+				"healthy" => and(gt(len(services.clone()), 0), eq(len(cue("[for s in _services if !s.healthy {s}]")), 0)),
 				If(status.get("latestRevision").is_set()) => obj! {
 					"revision" => status.get("latestRevision").get("name"),
 				},

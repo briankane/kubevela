@@ -4,6 +4,10 @@ package ported
 import io.kubevela.definitions.*
 import io.kubevela.definitions.providers.*
 
+private val data = local("data")
+private val dbHost = local("dbHost")
+private val dbName = local("dbName")
+private val dbPort = local("dbPort")
 private val output = local("output")
 private val password = local("password")
 private val username = local("username")
@@ -11,7 +15,7 @@ private val username = local("username")
 /** generateJdbcConnection publishes generate-jdbc-connection. */
 fun generateJdbcConnection(): String = defineWorkflowStep(
 	name = "generate-jdbc-connection",
-	imports = listOf("encoding/base64", "vela/kube", "vela/util"),
+	imports = listOf("vela/kube", "vela/util"),
 	description = "Generate a JDBC connection based on Component of alibaba-rds",
 	category = "Terraform",
 	params = decl(obj(
@@ -31,24 +35,24 @@ fun generateJdbcConnection(): String = defineWorkflowStep(
 		)),
 		Let("data") to output["\$returns"]["value"]["data"],
 		"dbHost" to call(UtilConvertString, UtilConvertStringParams(
-			bt = cue("base64.Decode(null, data[\"DB_HOST\"])"),
+			bt = As<Any?>(base64.decode(null, at(data, "DB_HOST"))),
 		)),
 		"dbPort" to call(UtilConvertString, UtilConvertStringParams(
-			bt = cue("base64.Decode(null, data[\"DB_PORT\"])"),
+			bt = As<Any?>(base64.decode(null, at(data, "DB_PORT"))),
 		)),
 		"dbName" to call(UtilConvertString, UtilConvertStringParams(
-			bt = cue("base64.Decode(null, data[\"DB_NAME\"])"),
+			bt = As<Any?>(base64.decode(null, at(data, "DB_NAME"))),
 		)),
 		"username" to call(UtilConvertString, UtilConvertStringParams(
-			bt = cue("base64.Decode(null, data[\"DB_USER\"])"),
+			bt = As<Any?>(base64.decode(null, at(data, "DB_USER"))),
 		)),
 		"password" to call(UtilConvertString, UtilConvertStringParams(
-			bt = cue("base64.Decode(null, data[\"DB_PASSWORD\"])"),
+			bt = As<Any?>(base64.decode(null, at(data, "DB_PASSWORD"))),
 		)),
 		"env" to arr(
 			obj(
 				"name" to "url",
-				"value" to cue("\"jdbc://\" + dbHost.\$returns.str + \":\" + dbPort.\$returns.str + \"/\" + dbName.\$returns.str + \"?characterEncoding=utf8&useSSL=false\""),
+				"value" to add(add(add(add(add(add("jdbc://", dbHost["\$returns"]["str"]), ":"), dbPort["\$returns"]["str"]), "/"), dbName["\$returns"]["str"]), "?characterEncoding=utf8&useSSL=false"),
 			),
 			obj(
 				"name" to "username",

@@ -13,7 +13,6 @@ pub fn init_container() -> String {
 	let mount = local("mount");
 	TraitDefinition {
 		name: "init-container",
-		imports: vec!["list"],
 		helpers: Some(obj! {
 			// A trait patching the pod template of the common pod-owning workloads, which
 			// restarts their pods.
@@ -59,12 +58,12 @@ pub fn init_container() -> String {
 					"name" => obj! {
 						"type" => string_type(),
 						"required" => true,
-						"description" => cue("\"Specify the name of \\(#kind) container\""),
+						"description" => fmt!("Specify the name of {} container", kind.clone()),
 					},
 					"image" => obj! {
 						"type" => string_type(),
 						"required" => true,
-						"description" => cue("\"Specify the image of \\(#kind) container\""),
+						"description" => fmt!("Specify the image of {} container", kind.clone()),
 					},
 					"cmd" => obj! {
 						"type" => list_type(string_type()),
@@ -97,7 +96,7 @@ pub fn init_container() -> String {
 			kind => "init",
 			// The patcher matches entries on a concrete name and does not resolve
 			// defaults, so mountName is interpolated wherever it is a patch key.
-			Let("mount") => cue("\"\\(params.mountName.value)\""),
+			Let("mount") => fmt!("{}", p("mountName")),
 			container => obj! {
 				"imagePullPolicy" => p("imagePullPolicy"),
 				Doc("volumeMounts") => patch_key("name"),

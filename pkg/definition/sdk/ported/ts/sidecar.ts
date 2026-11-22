@@ -1,5 +1,5 @@
 // sidecar, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, def, Doc, each, eq, For, If, intType, Let, listType, local, ne, not, oneOf, optional, or, paramOf, paramRefs, patchKey, rawParam, stringType, t, traitSchema, usage } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, def, Doc, each, eq, fmt, For, If, intType, Let, listType, local, ne, not, oneOf, optional, or, paramOf, paramRefs, patchKey, rawParam, stringType, t, traitSchema, usage } from "../../ts/typed";
 import { defineTrait } from "../../ts/roles";
 
 const p = paramRefs();
@@ -61,12 +61,12 @@ console.log(defineTrait({
 				name: {
 					type: stringType,
 					required: true,
-					description: cue("\"Specify the name of \\(#kind) container\""),
+					description: fmt`Specify the name of ${kind} container`,
 				},
 				image: {
 					type: stringType,
 					required: true,
-					description: cue("\"Specify the image of \\(#kind) container\""),
+					description: fmt`Specify the image of ${kind} container`,
 				},
 				cmd: {
 					type: listType(stringType),

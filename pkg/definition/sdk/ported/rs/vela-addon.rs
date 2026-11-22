@@ -37,7 +37,7 @@ pub fn vela_addon() -> String {
 		}).into(),
 		run: obj! {
 			// interpolated, so the parameter's default is settled before it meets kube.#List's own default for filter.namespace
-			addonNamespace => cue("\"\\(params.namespace.value)\""),
+			addonNamespace => fmt!("{}", p("namespace")),
 			apps => call(KUBE_LIST, KubeListParams {
 				resource: applicationKind.clone().into(),
 				filter: KubeListParamsFilter {
@@ -50,7 +50,7 @@ pub fn vela_addon() -> String {
 				..Default::default()
 			}),
 			items => one_of!(arr![]).default(apps.get("$returns").get("items")),
-			found => cue("len(_items) > 0"),
+			found => gt(len(items.clone()), 0),
 			"output" => obj! {
 				"installed" => found.clone(),
 				"running" => cue("[if _found if (*_items[0].status.status | \"\") == \"running\" {true}, false][0]"),

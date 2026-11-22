@@ -1,5 +1,5 @@
 """init-container, generated from its CUE by structured.GenerateSDK."""
-from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
+from vela_definitions.core import boolean, cue_type, enum, fmt, integer, list_of, number, string
 from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, def_,
                                      each, eq, list_type, local, ne, not_, optional, or_, param_of, param_refs,
                                      patch_key, raw_param, string_type, trait_schema, usage)
@@ -18,7 +18,6 @@ mount = local("mount")
 
 print(define_trait(
 	"init-container",
-	imports=["list"],
 	helpers={
 		# A trait patching the pod template of the common pod-owning workloads, which
 		# restarts their pods.
@@ -64,12 +63,12 @@ print(define_trait(
 				"name": {
 					"type": string_type,
 					"required": True,
-					"description": cue("\"Specify the name of \\(#kind) container\""),
+					"description": fmt("Specify the name of {} container", kind),
 				},
 				"image": {
 					"type": string_type,
 					"required": True,
-					"description": cue("\"Specify the image of \\(#kind) container\""),
+					"description": fmt("Specify the image of {} container", kind),
 				},
 				"cmd": {
 					"type": list_type(string_type),
@@ -102,7 +101,7 @@ print(define_trait(
 		kind: "init",
 		# The patcher matches entries on a concrete name and does not resolve
 		# defaults, so mountName is interpolated wherever it is a patch key.
-		Let("mount"): cue("\"\\(params.mountName.value)\""),
+		Let("mount"): fmt("{}", p.mountName),
 		container: {
 			"imagePullPolicy": p.imagePullPolicy,
 			Doc("volumeMounts"): patch_key("name"),

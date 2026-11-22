@@ -31,7 +31,6 @@ func Expose() ([]byte, error) {
 	v := sdk.Local("v")
 	return sdk.TraitDefinition{
 		Name:          "expose",
-		Imports:       []string{"strconv", "strings"},
 		Description:   "Expose port to enable web traffic for your component.",
 		PodDisruptive: false,
 		Stage:         "PostDispatch",
@@ -74,7 +73,7 @@ func Expose() ([]byte, error) {
 						{sdk.Clause("if params.port.value != _|_ if params.ports.value == _|_"), sdk.Obj{
 							{"ports", sdk.Arr{
 								sdk.Each(sdk.For("p", sdk.P("port")), sdk.Obj{
-									{"name", sdk.Raw("\"port-\" + strconv.FormatInt(p, 10)")},
+									{"name", sdk.Add("port-", sdk.Strconv.FormatInt(p_, 10))},
 									{"port", p_},
 									{"targetPort", p_},
 								}),
@@ -89,10 +88,10 @@ func Expose() ([]byte, error) {
 										{"name", v.Get("name")},
 									}},
 									{sdk.If(sdk.Not(v.Get("name").IsSet())), sdk.Obj{
-										{name, sdk.Raw("\"port-\" + strconv.FormatInt(v.port, 10)")},
+										{name, sdk.Add("port-", sdk.Strconv.FormatInt(v.Get("port"), 10))},
 										{"name", sdk.StringType.Default(name)},
 										{sdk.If(sdk.Ne(v.Get("protocol"), "TCP")), sdk.Obj{
-											{"name", sdk.Raw("_name + \"-\" + strings.ToLower(v.protocol)")},
+											{"name", sdk.Add(sdk.Add(name, "-"), sdk.Strings.ToLower(v.Get("protocol")))},
 										}},
 									}},
 									{sdk.Clause("if v.nodePort != _|_ if params.type.value == \"NodePort\""), sdk.Obj{

@@ -11,6 +11,7 @@ private val namespace = hidden("namespace")
 private val render = hidden("render")
 private val phase = local("phase")
 private val st = local("st")
+private val unhealthy = local("unhealthy")
 
 /** module publishes module. */
 fun module(): String = defineComponent(
@@ -30,7 +31,7 @@ fun module(): String = defineComponent(
 	if phase != "running" && phase != "" {" \(phase)"},
 	"",
 ][0]"""),
-			"healthy" to and(eq(phase, "running"), eq(cue("len(unhealthy)"), 0)),
+			"healthy" to and(eq(phase, "running"), eq(len(unhealthy), 0)),
 			// With nothing to count yet, the phase is all there is to report.
 			"message" to cue("""[
 	if len(services) > 0 {"Ready:\(len(services)-len(unhealthy))/\(len(services))\(reason)"},
@@ -61,7 +62,7 @@ fun module(): String = defineComponent(
 		// The definitions install into the namespace of the Application installing
 		// the module. An owned addon Application lives in vela-system, so it carries
 		// the installing namespace in an annotation, honoured only there.
-		Let("fromAddon") to and(ctx["appLabels"]["addons.oam.dev/name"].isSet(), ctx["appAnnotations"]["modules.oam.dev/install-namespace"].isSet()),
+		Let("fromAddon") to and(at(ctx["appLabels"], "addons.oam.dev/name").isSet(), at(ctx["appAnnotations"], "modules.oam.dev/install-namespace").isSet()),
 		namespace to cue("[if fromAddon {context.appAnnotations[\"modules.oam.dev/install-namespace\"]}, context.namespace][0]"),
 		// The provider checks placement, during admission too.
 		render to all(ModuleRender, obj(

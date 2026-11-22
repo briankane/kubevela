@@ -1,5 +1,5 @@
 """task, generated from its CUE by structured.GenerateSDK."""
-from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
+from vela_definitions.core import boolean, cue_type, enum, fmt, integer, list_of, number, string
 from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, def_,
                                      each, eq, int_type, list_type, local, map_type, ne, not_, one_of, optional, or_,
                                      or_else, param_of, param_refs, raw_param, string_type, usage)
@@ -9,6 +9,8 @@ from vela_definitions.kinds import job
 p = param_refs()
 ctx = context()
 healthProbe = def_("HealthProbe")
+active = local("active")
+failed = local("failed")
 st = local("st")
 succeeded = local("succeeded")
 type = local("type")
@@ -126,14 +128,14 @@ print(define_component(
 		Let("failed"): or_else(st.failed, 0),
 		Let("succeeded"): or_else(st.succeeded, 0),
 		"healthy": eq(succeeded, ctx.output.spec.parallelism),
-		"message": cue("\"Active/Failed/Succeeded:\\(active)/\\(failed)/\\(succeeded)\""),
+		"message": fmt("Active/Failed/Succeeded:{}/{}/{}", active, failed, succeeded),
 	},
 	workload={
 		"definition": job({}),
 		"type": "jobs.batch",
 		"resource": job({
 			"metadata": {
-				"name": cue("\"\\(context.appName)-\\(context.name)\""),
+				"name": fmt("{}-{}", ctx.appName, ctx.name),
 			},
 			"spec": {
 				"parallelism": p.count,

@@ -25,7 +25,7 @@ const s = local("s");
 
 console.log(defineSource({
 	name: "vela-component",
-	imports: ["strings", "vela/kube"],
+	imports: ["vela/kube"],
 	helpers: {
 		[applicationKind]: application({}),
 		// An Application by name and namespace, as kube.#Get takes it.

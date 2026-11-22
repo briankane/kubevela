@@ -17,6 +17,7 @@ private val url = def("url")
 private val e = local("e")
 private val mail = local("mail")
 private val pw = local("pw")
+private val read = local("read")
 private val req = local("req")
 private val secret_ = local("secret")
 private val slackBlock = local("slackBlock")
@@ -27,7 +28,7 @@ private val stringValue = local("stringValue")
 /** notification publishes notification. */
 fun notification(): String = defineWorkflowStep(
 	name = "notification",
-	imports = listOf("encoding/base64", "encoding/json", "vela/email", "vela/http", "vela/kube", "vela/util"),
+	imports = listOf("vela/email", "vela/http", "vela/kube", "vela/util"),
 	helpers = obj(
 		// #SecretRef names a key of a Secret in the step's namespace.
 		secretRef to obj(
@@ -57,7 +58,7 @@ fun notification(): String = defineWorkflowStep(
 				))),
 			)),
 			"stringValue" to call(UtilConvertString, UtilConvertStringParams(
-				bt = cue("base64.Decode(null, read.\$returns.value.data[#ref.key])"),
+				bt = As<Any?>(base64.decode(null, at(read["\$returns"]["value"]["data"], ref["key"]))),
 			)),
 			"str" to stringValue["\$returns"]["str"],
 		),

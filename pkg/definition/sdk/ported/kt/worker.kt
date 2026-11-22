@@ -6,6 +6,7 @@ import io.kubevela.definitions.*
 private val healthProbe = def("HealthProbe")
 private val deDupVolumesArray = local("deDupVolumesArray")
 private val mountsArray = local("mountsArray")
+private val observed = local("observed")
 private val out = local("out")
 private val ready = local("ready")
 private val replicas = local("replicas")
@@ -284,8 +285,8 @@ fun worker(): String = defineComponent(
 		Let("updated") to orElse(out["status"]["updatedReplicas"], 0),
 		Let("replicas") to orElse(out["status"]["replicas"], 0),
 		Let("observed") to orElse(out["status"]["observedGeneration"], 0),
-		"healthy" to and(and(and(eq(out["spec"]["replicas"], ready), eq(out["spec"]["replicas"], updated)), eq(out["spec"]["replicas"], replicas)), cue("(observed >= out.metadata.generation)")),
-		"message" to cue("\"Ready:\\(ready)/\\(out.spec.replicas)\""),
+		"healthy" to and(and(and(eq(out["spec"]["replicas"], ready), eq(out["spec"]["replicas"], updated)), eq(out["spec"]["replicas"], replicas)), ge(observed, out["metadata"]["generation"])),
+		"message" to fmt("Ready:{}/{}", ready, out["spec"]["replicas"]),
 	),
 	workload = obj(
 		"type" to "deployments.apps",

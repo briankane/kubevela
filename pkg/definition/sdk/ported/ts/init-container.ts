@@ -1,5 +1,5 @@
 // init-container, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, def, Doc, each, eq, For, If, Let, listType, local, ne, not, optional, or, paramOf, paramRefs, patchKey, rawParam, stringType, t, traitSchema, usage } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, def, Doc, each, eq, fmt, For, If, Let, listType, local, ne, not, optional, or, paramOf, paramRefs, patchKey, rawParam, stringType, t, traitSchema, usage } from "../../ts/typed";
 import { defineTrait } from "../../ts/roles";
 
 const p = paramRefs();
@@ -15,7 +15,6 @@ const mount = local("mount");
 
 console.log(defineTrait({
 	name: "init-container",
-	imports: ["list"],
 	helpers: {
 		// A trait patching the pod template of the common pod-owning workloads, which
 		// restarts their pods.
@@ -61,12 +60,12 @@ console.log(defineTrait({
 				name: {
 					type: stringType,
 					required: true,
-					description: cue("\"Specify the name of \\(#kind) container\""),
+					description: fmt`Specify the name of ${kind} container`,
 				},
 				image: {
 					type: stringType,
 					required: true,
-					description: cue("\"Specify the image of \\(#kind) container\""),
+					description: fmt`Specify the image of ${kind} container`,
 				},
 				cmd: {
 					type: listType(stringType),
@@ -99,7 +98,7 @@ console.log(defineTrait({
 		[kind]: "init",
 		// The patcher matches entries on a concrete name and does not resolve
 		// defaults, so mountName is interpolated wherever it is a patch key.
-		[Let("mount")]: cue("\"\\(params.mountName.value)\""),
+		[Let("mount")]: fmt`${p.mountName}`,
 		[container]: {
 			imagePullPolicy: p.imagePullPolicy,
 			[Doc("volumeMounts")]: patchKey("name"),

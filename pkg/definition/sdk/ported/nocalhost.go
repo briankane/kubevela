@@ -27,8 +27,7 @@ func Nocalhost() ([]byte, error) {
 	devImages := sdk.Definition("DevImages")
 	servicePort := sdk.Local("servicePort")
 	return sdk.TraitDefinition{
-		Name:    "nocalhost",
-		Imports: []string{"encoding/json"},
+		Name: "nocalhost",
 		Helpers: sdk.Obj{
 			// The dev image for each language nocalhost ships one for.
 			{devImages, sdk.Obj{

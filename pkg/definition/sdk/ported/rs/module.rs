@@ -11,6 +11,7 @@ pub fn module() -> String {
 	let render = hidden("render");
 	let phase = local("phase");
 	let st = local("st");
+	let unhealthy = local("unhealthy");
 	ComponentDefinition {
 		name: "module",
 		imports: vec!["vela/module"],
@@ -28,7 +29,7 @@ pub fn module() -> String {
 	if phase != "running" && phase != "" {" \(phase)"},
 	"",
 ][0]"#),
-				"healthy" => and(eq(phase.clone(), "running"), eq(cue("len(unhealthy)"), 0)),
+				"healthy" => and(eq(phase.clone(), "running"), eq(len(unhealthy.clone()), 0)),
 				// With nothing to count yet, the phase is all there is to report.
 				"message" => cue(r#"[
 	if len(services) > 0 {"Ready:\(len(services)-len(unhealthy))/\(len(services))\(reason)"},
@@ -59,7 +60,7 @@ pub fn module() -> String {
 			// The definitions install into the namespace of the Application installing
 			// the module. An owned addon Application lives in vela-system, so it carries
 			// the installing namespace in an annotation, honoured only there.
-			Let("fromAddon") => and(ctx().get("appLabels").get("addons.oam.dev/name").is_set(), ctx().get("appAnnotations").get("modules.oam.dev/install-namespace").is_set()),
+			Let("fromAddon") => and(at(ctx().get("appLabels"), "addons.oam.dev/name").is_set(), at(ctx().get("appAnnotations"), "modules.oam.dev/install-namespace").is_set()),
 			namespace => cue("[if fromAddon {context.appAnnotations[\"modules.oam.dev/install-namespace\"]}, context.namespace][0]"),
 			// The provider checks placement, during admission too.
 			render => all!(MODULE_RENDER, obj! {

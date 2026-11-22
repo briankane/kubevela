@@ -6,11 +6,12 @@ import io.kubevela.definitions.providers.*
 
 private val exportCluster = def("ExportCluster")
 private val data = local("data")
+private val registryData = local("registryData")
 
 /** export2secret publishes export2secret. */
 fun export2secret(): String = defineWorkflowStep(
 	name = "export2secret",
-	imports = listOf("encoding/base64", "encoding/json", "vela/kube"),
+	imports = listOf("vela/kube"),
 	helpers = obj(
 		exportCluster to all(parameterSchema, obj(
 			"type" to stringType,
@@ -52,7 +53,7 @@ fun export2secret(): String = defineWorkflowStep(
 }"""),
 				),
 				"data" to obj(
-					".dockerconfigjson" to cue("json.Marshal(registryData)"),
+					".dockerconfigjson" to json.marshal(registryData),
 				),
 			),
 			"apply" to call(KubeApply, KubeApplyParams(

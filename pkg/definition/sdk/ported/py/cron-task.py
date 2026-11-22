@@ -1,9 +1,9 @@
 """cron-task, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
 from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, component_schema, context,
-                                     cue, decl, def_, each, enum_type, eq, hidden, int_type, list_type, local, map_type,
-                                     ne, not_, one_of, optional, or_, or_else, param_of, param_refs, params_schema,
-                                     raw_param, string_type, usage)
+                                     cue, decl, def_, each, enum_type, eq, ge, hidden, int_type, list_type, local, lt,
+                                     map_type, ne, not_, one_of, optional, or_, or_else, param_of, param_refs,
+                                     params_schema, raw_param, string_type, usage)
 from vela_definitions.roles import define_component
 
 p = param_refs()
@@ -414,10 +414,10 @@ print(define_component(
 	# The resource is a CronJob, checked field by field.
 	workload={
 		"resource": all_of(cue("k8s.#CronJob"), {
-			If(cue("context.clusterVersion.minor \u003c 25")): {
+			If(lt(ctx.clusterVersion.minor, 25)): {
 				"apiVersion": "batch/v1beta1",
 			},
-			If(cue("context.clusterVersion.minor \u003e= 25")): {
+			If(ge(ctx.clusterVersion.minor, 25)): {
 				"apiVersion": "batch/v1",
 			},
 			"kind": "CronJob",

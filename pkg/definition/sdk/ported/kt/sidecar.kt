@@ -61,12 +61,12 @@ fun sidecar(): String = defineTrait(
 				"name" to obj(
 					"type" to stringType,
 					"required" to true,
-					"description" to cue("\"Specify the name of \\(#kind) container\""),
+					"description" to fmt("Specify the name of {} container", kind),
 				),
 				"image" to obj(
 					"type" to stringType,
 					"required" to true,
-					"description" to cue("\"Specify the image of \\(#kind) container\""),
+					"description" to fmt("Specify the image of {} container", kind),
 				),
 				"cmd" to obj(
 					"type" to listType(stringType),

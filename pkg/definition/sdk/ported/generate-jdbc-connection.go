@@ -24,12 +24,16 @@ import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 func GenerateJdbcConnection() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
+	data := sdk.Local("data")
+	dbHost := sdk.Local("dbHost")
+	dbName := sdk.Local("dbName")
+	dbPort := sdk.Local("dbPort")
 	output := sdk.Local("output")
 	password := sdk.Local("password")
 	username := sdk.Local("username")
 	return sdk.WorkflowStepDefinition{
 		Name:        "generate-jdbc-connection",
-		Imports:     []string{"encoding/base64", "vela/kube", "vela/util"},
+		Imports:     []string{"vela/kube", "vela/util"},
 		Description: "Generate a JDBC connection based on Component of alibaba-rds",
 		Category:    "Terraform",
 		Params: sdk.Decl(sdk.Obj{
@@ -49,24 +53,24 @@ func GenerateJdbcConnection() ([]byte, error) {
 			})},
 			{sdk.Let("data"), output.Get("$returns").Get("value").Get("data")},
 			{"dbHost", sdk.Call(sdk.UtilConvertString, sdk.UtilConvertStringParams{
-				Bt: sdk.As[any](sdk.Raw("base64.Decode(null, data[\"DB_HOST\"])")),
+				Bt: sdk.As[any](sdk.Base64.Decode(nil, sdk.At(data, "DB_HOST"))),
 			})},
 			{"dbPort", sdk.Call(sdk.UtilConvertString, sdk.UtilConvertStringParams{
-				Bt: sdk.As[any](sdk.Raw("base64.Decode(null, data[\"DB_PORT\"])")),
+				Bt: sdk.As[any](sdk.Base64.Decode(nil, sdk.At(data, "DB_PORT"))),
 			})},
 			{"dbName", sdk.Call(sdk.UtilConvertString, sdk.UtilConvertStringParams{
-				Bt: sdk.As[any](sdk.Raw("base64.Decode(null, data[\"DB_NAME\"])")),
+				Bt: sdk.As[any](sdk.Base64.Decode(nil, sdk.At(data, "DB_NAME"))),
 			})},
 			{"username", sdk.Call(sdk.UtilConvertString, sdk.UtilConvertStringParams{
-				Bt: sdk.As[any](sdk.Raw("base64.Decode(null, data[\"DB_USER\"])")),
+				Bt: sdk.As[any](sdk.Base64.Decode(nil, sdk.At(data, "DB_USER"))),
 			})},
 			{"password", sdk.Call(sdk.UtilConvertString, sdk.UtilConvertStringParams{
-				Bt: sdk.As[any](sdk.Raw("base64.Decode(null, data[\"DB_PASSWORD\"])")),
+				Bt: sdk.As[any](sdk.Base64.Decode(nil, sdk.At(data, "DB_PASSWORD"))),
 			})},
 			{"env", sdk.Arr{
 				sdk.Obj{
 					{"name", "url"},
-					{"value", sdk.Raw("\"jdbc://\" + dbHost.$returns.str + \":\" + dbPort.$returns.str + \"/\" + dbName.$returns.str + \"?characterEncoding=utf8&useSSL=false\"")},
+					{"value", sdk.Add(sdk.Add(sdk.Add(sdk.Add(sdk.Add(sdk.Add("jdbc://", dbHost.Get("$returns").Get("str")), ":"), dbPort.Get("$returns").Get("str")), "/"), dbName.Get("$returns").Get("str")), "?characterEncoding=utf8&useSSL=false")},
 				},
 				sdk.Obj{
 					{"name", "username"},

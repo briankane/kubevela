@@ -12,7 +12,7 @@ pub fn http_get() -> String {
 	let status = hidden("status");
 	SourceDefinition {
 		name: "http-get",
-		imports: vec!["encoding/json", "encoding/yaml", "strings", "vela/http"],
+		imports: vec!["vela/http"],
 		helpers: Some(obj! {
 			// Text decoded as JSON or YAML when it is marked as such, and kept as a string otherwise.
 			decoded => obj! {
@@ -46,7 +46,7 @@ pub fn http_get() -> String {
 			}),
 			status => res.get("$returns").get("statusCode"),
 			"errs" => cue("[if _status < 200 || _status > 299 {\"GET \\(params.url.value) returned \\(_status)\"}]"),
-			contentType => cue("*strings.ToLower(_res.$returns.header[\"Content-Type\"][0]) | \"\""),
+			contentType => one_of!("").default(strings::to_lower(at(at(res.get("$returns").get("header"), "Content-Type"), 0))),
 			"output" => obj! {
 				"statusCode" => status.clone(),
 				"content" => cue(r#"(#Decoded & {

@@ -26,9 +26,10 @@ func Export2secret() ([]byte, error) {
 	_ = ctx
 	exportCluster := sdk.Definition("ExportCluster")
 	data := sdk.Local("data")
+	registryData := sdk.Local("registryData")
 	return sdk.WorkflowStepDefinition{
 		Name:    "export2secret",
-		Imports: []string{"encoding/base64", "encoding/json", "vela/kube"},
+		Imports: []string{"vela/kube"},
 		Helpers: sdk.Obj{
 			{exportCluster, sdk.All(sdk.ParameterSchema, sdk.Obj{
 				{"type", sdk.StringType},
@@ -70,7 +71,7 @@ func Export2secret() ([]byte, error) {
 }`)},
 					}},
 					{"data", sdk.Obj{
-						{".dockerconfigjson", sdk.Raw("json.Marshal(registryData)")},
+						{".dockerconfigjson", sdk.JSON.Marshal(registryData)},
 					}},
 				}},
 				{"apply", sdk.Call(sdk.KubeApply, sdk.KubeApplyParams{

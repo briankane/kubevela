@@ -6,6 +6,7 @@ pub fn worker() -> String {
 	let healthProbe = def("HealthProbe");
 	let deDupVolumesArray = local("deDupVolumesArray");
 	let mountsArray = local("mountsArray");
+	let observed = local("observed");
 	let out = local("out");
 	let ready = local("ready");
 	let replicas = local("replicas");
@@ -282,8 +283,8 @@ pub fn worker() -> String {
 			Let("updated") => or_else(out.get("status").get("updatedReplicas"), 0),
 			Let("replicas") => or_else(out.get("status").get("replicas"), 0),
 			Let("observed") => or_else(out.get("status").get("observedGeneration"), 0),
-			"healthy" => and(and(and(eq(out.get("spec").get("replicas"), ready.clone()), eq(out.get("spec").get("replicas"), updated.clone())), eq(out.get("spec").get("replicas"), replicas.clone())), cue("(observed >= out.metadata.generation)")),
-			"message" => cue("\"Ready:\\(ready)/\\(out.spec.replicas)\""),
+			"healthy" => and(and(and(eq(out.get("spec").get("replicas"), ready.clone()), eq(out.get("spec").get("replicas"), updated.clone())), eq(out.get("spec").get("replicas"), replicas.clone())), ge(observed.clone(), out.get("metadata").get("generation"))),
+			"message" => fmt!("Ready:{}/{}", ready.clone(), out.get("spec").get("replicas")),
 		}.into(),
 		workload: obj! {
 			"type" => "deployments.apps",

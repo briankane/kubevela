@@ -1,7 +1,7 @@
 """restart-workflow, generated from its CUE by structured.GenerateSDK."""
-from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
+from vela_definitions.core import boolean, cue_type, enum, fmt, integer, list_of, number, string
 from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, def_,
-                                     each, eq, hidden, local, ne, not_, or_, param_of, param_refs, raw_param,
+                                     each, eq, hidden, len_, local, ne, not_, or_, param_of, param_refs, raw_param,
                                      string_type)
 from vela_definitions.roles import define_workflow_step
 from vela_definitions.kinds import job
@@ -38,10 +38,10 @@ print(define_workflow_step(
 		"every": param_of(string_type.matches("^[0-9]+(s|m|h|d)$")).describe("Schedule recurring restarts every specified duration (e.g., \"5m\", \"1h\", \"24h\")").optional(),
 	}),
 	run={
-		paramCount: cue("len([for k in [\"at\", \"after\", \"every\"] if params[k].value != _|_ {1}])"),
+		paramCount: len_(cue("[for k in [\"at\", \"after\", \"every\"] if params[k].value != _|_ {1}]")),
 		If(ne(paramCount, 1)): {
 			"validateParams": call(BuiltinFail, BuiltinFailParams(
-				message=cue("\"Exactly one of 'at', 'after', or 'every' parameters must be specified (found \\(_paramCount))\""),
+				message=fmt("Exactly one of 'at', 'after', or 'every' parameters must be specified (found {})", paramCount),
 			)),
 		},
 		# The annotation value the script sets, in VALUE.
@@ -89,7 +89,7 @@ print(define_workflow_step(
 		"job": call(KubeApply, KubeApplyParams(
 			value=job({
 				"metadata": {
-					"name": cue("\"\\(context.name)-restart-workflow-\\(context.stepSessionID)\""),
+					"name": fmt("{}-restart-workflow-{}", ctx.name, ctx.stepSessionID),
 					"namespace": "vela-system",
 				},
 				"spec": {

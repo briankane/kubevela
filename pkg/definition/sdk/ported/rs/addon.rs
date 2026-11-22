@@ -10,6 +10,7 @@ pub fn addon() -> String {
 	let render = hidden("render");
 	let phase = local("phase");
 	let st = local("st");
+	let unhealthy = local("unhealthy");
 	ComponentDefinition {
 		name: "addon",
 		imports: vec!["vela/addon"],
@@ -27,7 +28,7 @@ pub fn addon() -> String {
 	if phase != "running" && phase != "" {" \(phase)"},
 	"",
 ][0]"#),
-				"healthy" => and(eq(phase.clone(), "running"), eq(cue("len(unhealthy)"), 0)),
+				"healthy" => and(eq(phase.clone(), "running"), eq(len(unhealthy.clone()), 0)),
 				// With nothing to count yet, the phase is all there is to report.
 				"message" => cue(r#"[
 	if len(services) > 0 {"Ready:\(len(services)-len(unhealthy))/\(len(services))\(reason)"},

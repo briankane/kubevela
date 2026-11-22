@@ -1,5 +1,5 @@
 // addon, generated from its CUE by structured.GenerateSDK.
-import { all, and, boolType, call, Clause, componentSchema, context, cue, decl, def, Doc, each, eq, For, hidden, If, Let, listType, local, mapType, ne, not, objectType, optional, or, orElse, paramOf, paramRefs, rawParam, statusSchema, stringType, t } from "../../ts/typed";
+import { all, and, boolType, call, Clause, componentSchema, context, cue, decl, def, Doc, each, eq, For, hidden, If, len, Let, listType, local, mapType, ne, not, objectType, optional, or, orElse, paramOf, paramRefs, rawParam, statusSchema, stringType, t } from "../../ts/typed";
 import { defineComponent } from "../../ts/roles";
 import { addon } from "../../ts/workload";
 
@@ -11,6 +11,7 @@ const registry = local("Registry");
 const render = hidden("render");
 const phase = local("phase");
 const st = local("st");
+const unhealthy = local("unhealthy");
 
 console.log(defineComponent({
 	name: "addon",
@@ -29,7 +30,7 @@ console.log(defineComponent({
 	if phase != "running" && phase != "" {" \(phase)"},
 	"",
 ][0]`),
-			healthy: and(eq(phase, "running"), eq(cue("len(unhealthy)"), 0)),
+			healthy: and(eq(phase, "running"), eq(len(unhealthy), 0)),
 			// With nothing to count yet, the phase is all there is to report.
 			message: cue(String.raw`[
 	if len(services) > 0 {"Ready:\(len(services)-len(unhealthy))/\(len(services))\(reason)"},

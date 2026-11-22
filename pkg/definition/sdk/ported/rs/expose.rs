@@ -10,7 +10,6 @@ pub fn expose() -> String {
 	let v = local("v");
 	TraitDefinition {
 		name: "expose",
-		imports: vec!["strconv", "strings"],
 		description: "Expose port to enable web traffic for your component.".into(),
 		pod_disruptive: false.into(),
 		stage: "PostDispatch".into(),
@@ -53,7 +52,7 @@ pub fn expose() -> String {
 						Clause("if params.port.value != _|_ if params.ports.value == _|_") => obj! {
 							"ports" => arr![
 								each(For("p", p("port")), obj! {
-									"name" => cue("\"port-\" + strconv.FormatInt(p, 10)"),
+									"name" => add("port-", strconv::format_int(p_.clone(), 10)),
 									"port" => p_.clone(),
 									"targetPort" => p_.clone(),
 								}),
@@ -68,10 +67,10 @@ pub fn expose() -> String {
 										"name" => v.get("name"),
 									},
 									If(not(v.get("name").is_set())) => obj! {
-										name => cue("\"port-\" + strconv.FormatInt(v.port, 10)"),
+										name => add("port-", strconv::format_int(v.get("port"), 10)),
 										"name" => string_type().default(name.clone()),
 										If(ne(v.get("protocol"), "TCP")) => obj! {
-											"name" => cue("_name + \"-\" + strings.ToLower(v.protocol)"),
+											"name" => add(add(name.clone(), "-"), strings::to_lower(v.get("protocol"))),
 										},
 									},
 									Clause("if v.nodePort != _|_ if params.type.value == \"NodePort\"") => obj! {

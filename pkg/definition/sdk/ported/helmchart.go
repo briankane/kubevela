@@ -28,6 +28,7 @@ func Helmchart() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
 	rendered := sdk.Hidden("rendered")
+	failed := sdk.Local("failed")
 	opts := sdk.Local("opts")
 	rel := sdk.Local("rel")
 	velaContext := sdk.Local("velaContext")
@@ -189,13 +190,13 @@ func Helmchart() ([]byte, error) {
 			{"type", "autodetects.core.oam.dev"},
 			{"resource", sdk.NewConfigMap(sdk.Obj{
 				{"metadata", sdk.Obj{
-					{"name", sdk.Raw("\"\\(rel.name)-helm-release\"")},
+					{"name", sdk.Fmt("%v-helm-release", rel.Get("name"))},
 					{"namespace", rel.Get("namespace")},
 					{"labels", sdk.Obj{
 						{sdk.LabelAppName, ctx.Get("appName")},
 						{sdk.LabelAppNamespace, ctx.Get("namespace")},
 						{sdk.LabelAppComponent, ctx.Get("name")},
-						{sdk.If(sdk.Raw("params.chart.value.source =~ \"^[A-Za-z0-9]([A-Za-z0-9._-]{0,61}[A-Za-z0-9])?$\"")), sdk.Obj{
+						{sdk.If(sdk.Matches(sdk.P("chart").Get("source"), "^[A-Za-z0-9]([A-Za-z0-9._-]{0,61}[A-Za-z0-9])?$")), sdk.Obj{
 							{"helm.oam.dev/chart", sdk.P("chart").Get("source")},
 						}},
 					}},
@@ -213,7 +214,7 @@ func Helmchart() ([]byte, error) {
 					{sdk.If(sdk.P("chart").Get("version").IsSet()), sdk.Obj{
 						{"chartVersion", sdk.P("chart").Get("version")},
 					}},
-					{"resourceCount", sdk.Raw("\"\\(len(_rendered.$returns.resources))\"")},
+					{"resourceCount", sdk.Fmt("%v", sdk.Len(rendered.Get("$returns").Get("resources")))},
 				}},
 			})},
 		},
@@ -238,7 +239,7 @@ func Helmchart() ([]byte, error) {
 		false,
 	][0]
 	if !met {c}]`)},
-			{"healthy", sdk.Eq(sdk.Raw("len(failed)"), 0)},
+			{"healthy", sdk.Eq(sdk.Len(failed), 0)},
 			{"message", sdk.Raw("[if context.status.healthy {\"Deployed\"}, \"Deploying\"][0]")},
 		},
 	}.Publish()

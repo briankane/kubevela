@@ -45,6 +45,7 @@ func Statefulset() ([]byte, error) {
 	disabled := sdk.Local("disabled")
 	legacy := sdk.Local("legacy")
 	mounts := sdk.Local("mounts")
+	observed := sdk.Local("observed")
 	out := sdk.Local("out")
 	p_ := sdk.Local("p")
 	podVolumes := sdk.Local("podVolumes")
@@ -57,7 +58,7 @@ func Statefulset() ([]byte, error) {
 	v := sdk.Local("v")
 	return sdk.ComponentDefinition{
 		Name:    "statefulset",
-		Imports: []string{"strconv", "strings", "vela/k8s"},
+		Imports: []string{"vela/k8s"},
 		Helpers: sdk.Obj{
 			// _Pod is a workload whose resource carries _pod, the pod template.
 			{pod, sdk.All(sdk.ComponentSchema, sdk.Obj{
@@ -333,7 +334,7 @@ func Statefulset() ([]byte, error) {
 				{sdk.Let("portList"), sdk.Arr{
 					sdk.Each(sdk.Clause("if params.ports.value != _|_ for v in params.ports.value"), sdk.Obj{
 						{sdk.Let("target"), sdk.OrElse(v.Get("containerPort"), v.Get("port"))},
-						{sdk.Let("auto"), sdk.Raw("\"port-\" + strconv.FormatInt(target, 10)")},
+						{sdk.Let("auto"), sdk.Add("port-", sdk.Strconv.FormatInt(target, 10))},
 						{"port", v.Get("port")},
 						{"expose", v.Get("expose")},
 						{"targetPort", target},
@@ -606,14 +607,14 @@ func Statefulset() ([]byte, error) {
 				{sdk.Let("updated"), sdk.OrElse(out.Get("status").Get("updatedReplicas"), 0)},
 				{sdk.Let("replicas"), sdk.OrElse(out.Get("status").Get("replicas"), 0)},
 				{sdk.Let("observed"), sdk.OrElse(out.Get("status").Get("observedGeneration"), 0)},
-				{sdk.Let("disabled"), out.Get("metadata").Get("annotations").Get("app.oam.dev/disable-health-check").IsSet()},
+				{sdk.Let("disabled"), sdk.At(out.Get("metadata").Get("annotations"), "app.oam.dev/disable-health-check").IsSet()},
 				{sdk.If(disabled), sdk.Obj{
 					{"healthy", true},
 				}},
 				{sdk.If(sdk.Not(disabled)), sdk.Obj{
-					{"healthy", sdk.And(sdk.And(sdk.And(sdk.Eq(out.Get("spec").Get("replicas"), ready), sdk.Eq(out.Get("spec").Get("replicas"), updated)), sdk.Eq(out.Get("spec").Get("replicas"), replicas)), sdk.Raw("(observed >= out.metadata.generation)"))},
+					{"healthy", sdk.And(sdk.And(sdk.And(sdk.Eq(out.Get("spec").Get("replicas"), ready), sdk.Eq(out.Get("spec").Get("replicas"), updated)), sdk.Eq(out.Get("spec").Get("replicas"), replicas)), sdk.Ge(observed, out.Get("metadata").Get("generation")))},
 				}},
-				{"message", sdk.Raw("\"Ready:\\(ready)/\\(out.spec.replicas)\"")},
+				{"message", sdk.Fmt("Ready:%v/%v", ready, out.Get("spec").Get("replicas"))},
 			})},
 		},
 		With: []any{routed},

@@ -34,12 +34,13 @@ func Webhook() ([]byte, error) {
 	request := sdk.Definition("request")
 	url := sdk.Definition("url")
 	data := sdk.Local("data")
+	read := sdk.Local("read")
 	req := sdk.Local("req")
 	secret := sdk.Local("secret")
 	stringValue := sdk.Local("stringValue")
 	return sdk.WorkflowStepDefinition{
 		Name:    "webhook",
-		Imports: []string{"encoding/base64", "encoding/json", "vela/builtin", "vela/http", "vela/kube", "vela/util"},
+		Imports: []string{"vela/builtin", "vela/http", "vela/kube", "vela/util"},
 		Helpers: sdk.Obj{
 			// #SecretRef names a key of a Secret in the step's namespace.
 			{secretRef, sdk.Obj{
@@ -66,7 +67,7 @@ func Webhook() ([]byte, error) {
 					})),
 				})},
 				{"stringValue", sdk.Call(sdk.UtilConvertString, sdk.UtilConvertStringParams{
-					Bt: sdk.As[any](sdk.Raw("base64.Decode(null, read.$returns.value.data[#ref.key])")),
+					Bt: sdk.As[any](sdk.Base64.Decode(nil, sdk.At(read.Get("$returns").Get("value").Get("data"), ref.Get("key")))),
 				})},
 				{"str", stringValue.Get("$returns").Get("str")},
 			}},
@@ -128,10 +129,10 @@ func Webhook() ([]byte, error) {
 							}},
 						})),
 					})},
-					{"value", sdk.Raw("json.Marshal(read.$returns.value)")},
+					{"value", sdk.JSON.Marshal(read.Get("$returns").Get("value"))},
 				}},
 				{sdk.If(sdk.P("data").IsSet()), sdk.Obj{
-					{"value", sdk.Raw("json.Marshal(params.data.value)")},
+					{"value", sdk.JSON.Marshal(sdk.P("data"))},
 				}},
 			}},
 			{"webhook", sdk.All(postJSONTo, sdk.Obj{

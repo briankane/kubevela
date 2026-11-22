@@ -52,10 +52,10 @@ func RestartWorkflow() ([]byte, error) {
 			{"every", sdk.ParamOf(sdk.StringType.Matches("^[0-9]+(s|m|h|d)$")).Describe("Schedule recurring restarts every specified duration (e.g., \"5m\", \"1h\", \"24h\")").Optional()},
 		}),
 		Run: sdk.Obj{
-			{paramCount, sdk.Raw("len([for k in [\"at\", \"after\", \"every\"] if params[k].value != _|_ {1}])")},
+			{paramCount, sdk.Len(sdk.Raw("[for k in [\"at\", \"after\", \"every\"] if params[k].value != _|_ {1}]"))},
 			{sdk.If(sdk.Ne(paramCount, 1)), sdk.Obj{
 				{"validateParams", sdk.Call(sdk.BuiltinFail, sdk.BuiltinFailParams{
-					Message: sdk.As[string](sdk.Raw("\"Exactly one of 'at', 'after', or 'every' parameters must be specified (found \\(_paramCount))\"")),
+					Message: sdk.As[string](sdk.Fmt("Exactly one of 'at', 'after', or 'every' parameters must be specified (found %v)", paramCount)),
 				})},
 			}},
 			// The annotation value the script sets, in VALUE.
@@ -103,7 +103,7 @@ func RestartWorkflow() ([]byte, error) {
 			{"job", sdk.Call(sdk.KubeApply, sdk.KubeApplyParams{
 				Value: sdk.As[map[string]any](sdk.NewJob(sdk.Obj{
 					{"metadata", sdk.Obj{
-						{"name", sdk.Raw("\"\\(context.name)-restart-workflow-\\(context.stepSessionID)\"")},
+						{"name", sdk.Fmt("%v-restart-workflow-%v", ctx.Get("name"), ctx.Get("stepSessionID"))},
 						{"namespace", "vela-system"},
 					}},
 					{"spec", sdk.Obj{

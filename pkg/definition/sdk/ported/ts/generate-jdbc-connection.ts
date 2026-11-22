@@ -1,18 +1,23 @@
 // generate-jdbc-connection, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, local, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
+import { add, all, and, at, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, local, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
 import { secret } from "../../ts/kinds";
+import { base64 } from "../../ts/stdlib";
 import { kube, util } from "../../ts/providers";
 
 const p = paramRefs();
 const ctx = context();
+const data = local("data");
+const dbHost = local("dbHost");
+const dbName = local("dbName");
+const dbPort = local("dbPort");
 const output = local("output");
 const password = local("password");
 const username = local("username");
 
 console.log(defineWorkflowStep({
 	name: "generate-jdbc-connection",
-	imports: ["encoding/base64", "vela/kube", "vela/util"],
+	imports: ["vela/kube", "vela/util"],
 	description: "Generate a JDBC connection based on Component of alibaba-rds",
 	category: "Terraform",
 	params: decl({
@@ -32,24 +37,24 @@ console.log(defineWorkflowStep({
 		}),
 		[Let("data")]: output.$returns.value.data,
 		dbHost: call(util.ConvertString, {
-			bt: cue("base64.Decode(null, data[\"DB_HOST\"])"),
+			bt: base64.decode(null, at(data, "DB_HOST")),
 		}),
 		dbPort: call(util.ConvertString, {
-			bt: cue("base64.Decode(null, data[\"DB_PORT\"])"),
+			bt: base64.decode(null, at(data, "DB_PORT")),
 		}),
 		dbName: call(util.ConvertString, {
-			bt: cue("base64.Decode(null, data[\"DB_NAME\"])"),
+			bt: base64.decode(null, at(data, "DB_NAME")),
 		}),
 		username: call(util.ConvertString, {
-			bt: cue("base64.Decode(null, data[\"DB_USER\"])"),
+			bt: base64.decode(null, at(data, "DB_USER")),
 		}),
 		password: call(util.ConvertString, {
-			bt: cue("base64.Decode(null, data[\"DB_PASSWORD\"])"),
+			bt: base64.decode(null, at(data, "DB_PASSWORD")),
 		}),
 		env: [
 			{
 				name: "url",
-				value: cue("\"jdbc://\" + dbHost.$returns.str + \":\" + dbPort.$returns.str + \"/\" + dbName.$returns.str + \"?characterEncoding=utf8\u0026useSSL=false\""),
+				value: add(add(add(add(add(add("jdbc://", dbHost.$returns.str), ":"), dbPort.$returns.str), "/"), dbName.$returns.str), "?characterEncoding=utf8\u0026useSSL=false"),
 			},
 			{
 				name: "username",

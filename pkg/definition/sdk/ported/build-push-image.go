@@ -25,13 +25,14 @@ func BuildPushImage() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
 	git := sdk.Definition("Git")
+	address := sdk.Local("address")
 	build := sdk.Local("build")
 	creds := sdk.Local("creds")
 	pod := sdk.Local("pod")
 	read := sdk.Local("read")
 	return sdk.WorkflowStepDefinition{
 		Name:    "build-push-image",
-		Imports: []string{"strings", "vela/builtin", "vela/kube", "vela/util"},
+		Imports: []string{"vela/builtin", "vela/kube", "vela/util"},
 		Helpers: sdk.Obj{
 			// #Git is a build context in a branch of a git repository.
 			{git, sdk.Obj{
@@ -71,11 +72,11 @@ func BuildPushImage() ([]byte, error) {
 		Run: sdk.Obj{
 			{sdk.Let("build"), sdk.P("context")},
 			{sdk.Let("creds"), sdk.P("credentials")},
-			{sdk.Let("pod"), sdk.Raw("\"\\(context.name)-\\(context.stepSessionID)-kaniko\"")},
+			{sdk.Let("pod"), sdk.Fmt("%v-%v-kaniko", ctx.Get("name"), ctx.Get("stepSessionID"))},
 			{"url", sdk.Obj{
 				{sdk.If(build.Get("git").IsSet()), sdk.Obj{
-					{"address", sdk.Raw("strings.TrimPrefix(build.git, \"git://\")")},
-					{"value", sdk.Raw("\"git://\\(address)#refs/heads/\\(build.branch)\"")},
+					{"address", sdk.Strings.TrimPrefix(build.Get("git"), "git://")},
+					{"value", sdk.Fmt("git://%v#refs/heads/%v", address, build.Get("branch"))},
 				}},
 				{sdk.If(sdk.Not(build.Get("git").IsSet())), sdk.Obj{
 					{"value", build},

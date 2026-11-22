@@ -7,7 +7,6 @@ pub fn nocalhost() -> String {
 	let servicePort = local("servicePort");
 	TraitDefinition {
 		name: "nocalhost",
-		imports: vec!["encoding/json"],
 		helpers: Some(obj! {
 			// The dev image for each language nocalhost ships one for.
 			devImages => obj! {

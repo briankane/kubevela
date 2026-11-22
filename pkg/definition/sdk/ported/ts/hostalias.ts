@@ -7,7 +7,6 @@ const ctx = context();
 
 console.log(defineTrait({
 	name: "hostalias",
-	imports: ["list", "strings"],
 	more: {
 		// each IP appears once, in order: the pod's aliases first, then the trait's, with every hostname listed once.
 		// The patch is checked without context, so its values reach the pod's aliases only through loop variables.

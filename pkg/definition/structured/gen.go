@@ -622,7 +622,7 @@ func GenerateTSProviders(pkgs map[string]string) (string, error) {
 		for _, name := range refsOf(used, types) {
 			decls = append(decls, fmt.Sprintf("  export type %s = %s;\n", name, tsExprType(types[name])))
 		}
-		fmt.Fprintf(&b, "\nexport namespace %s {\n%s%s}\n", ns, strings.Join(decls, ""), strings.Join(actions, ""))
+		fmt.Fprintf(&b, "\nexport namespace %s {\n%s%s}\n", tsNamespace(path), strings.Join(decls, ""), strings.Join(actions, ""))
 	}
 	return b.String(), nil
 }

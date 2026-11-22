@@ -69,7 +69,7 @@ func ApplyTerraformConfig() ([]byte, error) {
 					{"apiVersion", "terraform.core.oam.dev/v1beta2"},
 					{"kind", "Configuration"},
 					{"metadata", sdk.Obj{
-						{"name", sdk.Raw("\"\\(context.name)-\\(context.stepName)\"")},
+						{"name", sdk.Fmt("%v-%v", ctx.Get("name"), ctx.Get("stepName"))},
 						{"namespace", ctx.Get("namespace")},
 					}},
 					{"spec", sdk.Raw(`{

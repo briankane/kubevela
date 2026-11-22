@@ -24,7 +24,7 @@ private val s = local("s")
 /** velaComponent publishes vela-component. */
 fun velaComponent(): String = defineSource(
 	name = "vela-component",
-	imports = listOf("strings", "vela/kube"),
+	imports = listOf("vela/kube"),
 	helpers = obj(
 		applicationKind to application(obj()),
 		// An Application by name and namespace, as kube.#Get takes it.

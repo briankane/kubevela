@@ -20,10 +20,12 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
 	"cuelang.org/go/cue/ast"
+	"cuelang.org/go/cue/ast/astutil"
 	"cuelang.org/go/cue/literal"
 	"cuelang.org/go/cue/parser"
 	"cuelang.org/go/cue/token"
@@ -77,14 +79,56 @@ func FromJSON(doc []byte) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("%s: helpers: %w", d.Name, err)
 	}
+	rest := helpers + "\n" + fmt.Sprintf("%s: %s.%s & %s\n", literal.String.Quote(d.Name), PackageName, role, body)
+	imports := append([]string{importPath}, d.Imports...)
+	std, err := stdlibRead(imports, rest)
+	if err != nil {
+		return "", fmt.Errorf("%s: %w", d.Name, err)
+	}
 	var b strings.Builder
-	b.WriteString("import (\n\t\"" + importPath + "\"\n")
-	for _, i := range d.Imports {
+	b.WriteString("import (\n")
+	for _, i := range append(imports, std...) {
 		fmt.Fprintf(&b, "\t%q\n", i)
 	}
-	b.WriteString(")\n\n" + helpers + "\n")
-	fmt.Fprintf(&b, "%s: %s.%s & %s\n", literal.String.Quote(d.Name), PackageName, role, body)
+	b.WriteString(")\n\n" + rest)
 	return b.String(), nil
+}
+
+// stdlibPackages are CUE's standard packages by the name a file reads them
+// by, which a document need not import.
+var stdlibPackages = map[string]string{"strings": "strings", "list": "list", "strconv": "strconv", "math": "math",
+	"regexp": "regexp", "path": "path", "net": "net", "time": "time", "struct": "struct", "bits": "math/bits",
+	"json": "encoding/json", "yaml": "encoding/yaml", "base64": "encoding/base64", "hex": "encoding/hex",
+	"csv": "encoding/csv", "sha256": "crypto/sha256", "uuid": "uuid"}
+
+// stdlibRead is the standard packages src reads and imports does not have:
+// each name read as a package that nothing in src declares.
+func stdlibRead(imports []string, src string) ([]string, error) {
+	var b strings.Builder
+	b.WriteString("import (\n")
+	declared := map[string]bool{}
+	for _, i := range imports {
+		fmt.Fprintf(&b, "\t%q\n", i)
+		declared[i] = true
+	}
+	b.WriteString(")\n\n" + src)
+	f, err := parser.ParseFile("document", b.String(), parser.ParseComments)
+	if err != nil {
+		return nil, err
+	}
+	astutil.Resolve(f, func(token.Pos, string, ...interface{}) {})
+	need := map[string]bool{}
+	ast.Walk(f, func(n ast.Node) bool {
+		if sel, ok := n.(*ast.SelectorExpr); ok {
+			if id, ok := sel.X.(*ast.Ident); ok && id.Node == nil && id.Scope == nil {
+				if p, ok := stdlibPackages[id.Name]; ok && !declared[p] {
+					need[p] = true
+				}
+			}
+		}
+		return true
+	}, nil)
+	return slices.Sorted(maps.Keys(need)), nil
 }
 
 // helpersCUE is a document's helpers as file-level CUE.

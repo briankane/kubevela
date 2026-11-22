@@ -18,7 +18,7 @@ fun pureIngress(): String = defineTrait(
 	name = "pure-ingress",
 	helpers = obj(
 		// Clusters before 1.19 serve only the beta Ingress API.
-		legacy to cue("context.clusterVersion.minor < 19"),
+		legacy to lt(ctx["clusterVersion"]["minor"], 19),
 		ingressAPIVersion to cue("[if #Legacy {\"networking.k8s.io/v1beta1\"}, \"networking.k8s.io/v1\"][0]"),
 		// The backend an Ingress path routes to, in the shape its API version takes.
 		backend to obj(

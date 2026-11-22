@@ -31,12 +31,13 @@ func Gateway() ([]byte, error) {
 	legacy := sdk.Definition("Legacy")
 	port := sdk.Definition("port")
 	service := sdk.Definition("service")
+	ingresses := sdk.Local("ingresses")
+	suffix := sdk.Local("suffix")
 	return sdk.TraitDefinition{
-		Name:    "gateway",
-		Imports: []string{"strconv"},
+		Name: "gateway",
 		Helpers: sdk.Obj{
 			// Clusters before 1.19 serve only the beta Ingress API.
-			{legacy, sdk.Raw("context.clusterVersion.minor < 19")},
+			{legacy, sdk.Lt(ctx.Get("clusterVersion").Get("minor"), 19)},
 			{ingressAPIVersion, sdk.Raw("[if #Legacy {\"networking.k8s.io/v1beta1\"}, \"networking.k8s.io/v1\"][0]")},
 			// The backend an Ingress path routes to, in the shape its API version takes.
 			{backend, sdk.Obj{
@@ -68,8 +69,8 @@ func Gateway() ([]byte, error) {
 		More: sdk.Obj{
 			// a name suffixes every object, so several gateways can sit on one component
 			{sdk.Let("suffix"), sdk.Raw("[if params.name.value != _|_ {\"-\" + params.name.value}, \"\"][0]")},
-			{sdk.Let("serviceName"), sdk.Raw("*params.existingServiceName.value | context.name+suffix")},
-			{sdk.Let("ingressName"), sdk.Raw("context.name + suffix")},
+			{sdk.Let("serviceName"), sdk.OneOf(sdk.Add(ctx.Get("name"), suffix)).Default(sdk.P("existingServiceName"))},
+			{sdk.Let("ingressName"), sdk.Add(ctx.Get("name"), suffix)},
 		},
 		Description:   "Enable public web traffic for the component, the ingress API matches K8s v1.20+.",
 		PodDisruptive: false,
@@ -157,7 +158,7 @@ func Gateway() ([]byte, error) {
 			{sdk.Let("ingresses"), sdk.Raw("[for i in context.outputs if i.kind == \"Ingress\" if i.metadata.name == ingressName {i}]")},
 			{sdk.Let("lbs"), sdk.Raw("[for ig in ingresses if ig.status.loadBalancer.ingress != _|_ for lb in ig.status.loadBalancer.ingress {lb}]")},
 			{sdk.Let("hosts"), sdk.Raw("[for ig in ingresses if ig.spec.rules != _|_ for r in ig.spec.rules if r.host != _|_ {r.host}]")},
-			{"healthy", sdk.Raw("len(ingresses) > 0")},
+			{"healthy", sdk.Gt(sdk.Len(ingresses), 0)},
 			{"message", sdk.Raw(`[
 	if len(lbs) == 0 {"No loadBalancer found, visiting by using 'vela port-forward " + context.appName + "'\n"},
 	if lbs[0].ip != _|_ if len(hosts) > 0 {"Visiting URL: \(hosts[0]), IP: \(lbs[0].ip)\n"},

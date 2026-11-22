@@ -1,8 +1,8 @@
 """gateway, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
-from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, def_,
-                                     each, eq, int_type, map_type, ne, not_, or_, param_of, param_refs,
-                                     parameter_schema, raw_param, string_type)
+from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, add, all_of, and_, call, context, cue, decl, def_,
+                                     each, eq, gt, int_type, len_, local, lt, map_type, ne, not_, one_of, or_, param_of,
+                                     param_refs, parameter_schema, raw_param, string_type)
 from vela_definitions.roles import define_trait
 
 p = param_refs()
@@ -14,13 +14,14 @@ ingressAPIVersion = def_("IngressAPIVersion")
 legacy = def_("Legacy")
 port = def_("port")
 service = def_("service")
+ingresses = local("ingresses")
+suffix = local("suffix")
 
 print(define_trait(
 	"gateway",
-	imports=["strconv"],
 	helpers={
 		# Clusters before 1.19 serve only the beta Ingress API.
-		legacy: cue("context.clusterVersion.minor \u003c 19"),
+		legacy: lt(ctx.clusterVersion.minor, 19),
 		ingressAPIVersion: cue("[if #Legacy {\"networking.k8s.io/v1beta1\"}, \"networking.k8s.io/v1\"][0]"),
 		# The backend an Ingress path routes to, in the shape its API version takes.
 		backend: {
@@ -52,8 +53,8 @@ print(define_trait(
 	more={
 		# a name suffixes every object, so several gateways can sit on one component
 		Let("suffix"): cue("[if params.name.value != _|_ {\"-\" + params.name.value}, \"\"][0]"),
-		Let("serviceName"): cue("*params.existingServiceName.value | context.name+suffix"),
-		Let("ingressName"): cue("context.name + suffix"),
+		Let("serviceName"): one_of(add(ctx.name, suffix)).default(p.existingServiceName),
+		Let("ingressName"): add(ctx.name, suffix),
 	},
 	description="Enable public web traffic for the component, the ingress API matches K8s v1.20+.",
 	podDisruptive=False,
@@ -141,7 +142,7 @@ print(define_trait(
 		Let("ingresses"): cue("[for i in context.outputs if i.kind == \"Ingress\" if i.metadata.name == ingressName {i}]"),
 		Let("lbs"): cue("[for ig in ingresses if ig.status.loadBalancer.ingress != _|_ for lb in ig.status.loadBalancer.ingress {lb}]"),
 		Let("hosts"): cue("[for ig in ingresses if ig.spec.rules != _|_ for r in ig.spec.rules if r.host != _|_ {r.host}]"),
-		"healthy": cue("len(ingresses) \u003e 0"),
+		"healthy": gt(len_(ingresses), 0),
 		"message": cue(r'''[
 	if len(lbs) == 0 {"No loadBalancer found, visiting by using 'vela port-forward " + context.appName + "'\n"},
 	if lbs[0].ip != _|_ if len(hosts) > 0 {"Visiting URL: \(hosts[0]), IP: \(lbs[0].ip)\n"},

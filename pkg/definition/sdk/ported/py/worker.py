@@ -1,7 +1,7 @@
 """worker, generated from its CUE by structured.GenerateSDK."""
-from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
+from vela_definitions.core import boolean, cue_type, enum, fmt, integer, list_of, number, string
 from vela_definitions.define import (Clause, Doc, For, If, LABEL_APP_COMPONENT, LABEL_APP_NAME, Let, NULL, all_of, and_,
-                                     call, context, cue, decl, def_, each, eq, int_type, list_type, local, ne, not_,
+                                     call, context, cue, decl, def_, each, eq, ge, int_type, list_type, local, ne, not_,
                                      one_of, optional, or_, or_else, param_of, param_refs, raw_param, string_type,
                                      usage)
 from vela_definitions.roles import define_component
@@ -12,6 +12,7 @@ ctx = context()
 healthProbe = def_("HealthProbe")
 deDupVolumesArray = local("deDupVolumesArray")
 mountsArray = local("mountsArray")
+observed = local("observed")
 out = local("out")
 ready = local("ready")
 replicas = local("replicas")
@@ -289,8 +290,8 @@ print(define_component(
 		Let("updated"): or_else(out.status.updatedReplicas, 0),
 		Let("replicas"): or_else(out.status.replicas, 0),
 		Let("observed"): or_else(out.status.observedGeneration, 0),
-		"healthy": and_(and_(and_(eq(out.spec.replicas, ready), eq(out.spec.replicas, updated)), eq(out.spec.replicas, replicas)), cue("(observed \u003e= out.metadata.generation)")),
-		"message": cue("\"Ready:\\(ready)/\\(out.spec.replicas)\""),
+		"healthy": and_(and_(and_(eq(out.spec.replicas, ready), eq(out.spec.replicas, updated)), eq(out.spec.replicas, replicas)), ge(observed, out.metadata.generation)),
+		"message": fmt("Ready:{}/{}", ready, out.spec.replicas),
 	},
 	workload={
 		"type": "deployments.apps",

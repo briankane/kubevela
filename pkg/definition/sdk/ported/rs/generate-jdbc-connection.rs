@@ -4,12 +4,16 @@ use vela_definitions::providers::*;
 
 /// generate_jdbc_connection publishes generate-jdbc-connection.
 pub fn generate_jdbc_connection() -> String {
+	let data = local("data");
+	let dbHost = local("dbHost");
+	let dbName = local("dbName");
+	let dbPort = local("dbPort");
 	let output = local("output");
 	let password = local("password");
 	let username = local("username");
 	WorkflowStepDefinition {
 		name: "generate-jdbc-connection",
-		imports: vec!["encoding/base64", "vela/kube", "vela/util"],
+		imports: vec!["vela/kube", "vela/util"],
 		description: "Generate a JDBC connection based on Component of alibaba-rds".into(),
 		category: "Terraform".into(),
 		params: decl(obj! {
@@ -30,29 +34,29 @@ pub fn generate_jdbc_connection() -> String {
 			}),
 			Let("data") => output.get("$returns").get("value").get("data"),
 			"dbHost" => call(UTIL_CONVERT_STRING, UtilConvertStringParams {
-				bt: cue("base64.Decode(null, data[\"DB_HOST\"])").into(),
+				bt: as_val(base64::decode(Value::Null, at(data.clone(), "DB_HOST"))),
 				..Default::default()
 			}),
 			"dbPort" => call(UTIL_CONVERT_STRING, UtilConvertStringParams {
-				bt: cue("base64.Decode(null, data[\"DB_PORT\"])").into(),
+				bt: as_val(base64::decode(Value::Null, at(data.clone(), "DB_PORT"))),
 				..Default::default()
 			}),
 			"dbName" => call(UTIL_CONVERT_STRING, UtilConvertStringParams {
-				bt: cue("base64.Decode(null, data[\"DB_NAME\"])").into(),
+				bt: as_val(base64::decode(Value::Null, at(data.clone(), "DB_NAME"))),
 				..Default::default()
 			}),
 			"username" => call(UTIL_CONVERT_STRING, UtilConvertStringParams {
-				bt: cue("base64.Decode(null, data[\"DB_USER\"])").into(),
+				bt: as_val(base64::decode(Value::Null, at(data.clone(), "DB_USER"))),
 				..Default::default()
 			}),
 			"password" => call(UTIL_CONVERT_STRING, UtilConvertStringParams {
-				bt: cue("base64.Decode(null, data[\"DB_PASSWORD\"])").into(),
+				bt: as_val(base64::decode(Value::Null, at(data.clone(), "DB_PASSWORD"))),
 				..Default::default()
 			}),
 			"env" => arr![
 				obj! {
 					"name" => "url",
-					"value" => cue("\"jdbc://\" + dbHost.$returns.str + \":\" + dbPort.$returns.str + \"/\" + dbName.$returns.str + \"?characterEncoding=utf8&useSSL=false\""),
+					"value" => add(add(add(add(add(add("jdbc://", dbHost.get("$returns").get("str")), ":"), dbPort.get("$returns").get("str")), "/"), dbName.get("$returns").get("str")), "?characterEncoding=utf8&useSSL=false"),
 				},
 				obj! {
 					"name" => "username",

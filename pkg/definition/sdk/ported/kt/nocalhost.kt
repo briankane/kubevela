@@ -9,7 +9,6 @@ private val servicePort = local("servicePort")
 /** nocalhost publishes nocalhost. */
 fun nocalhost(): String = defineTrait(
 	name = "nocalhost",
-	imports = listOf("encoding/json"),
 	helpers = obj(
 		// The dev image for each language nocalhost ships one for.
 		devImages to obj(

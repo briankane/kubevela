@@ -31,14 +31,14 @@ fun applyDeployment(): String = defineWorkflowStep(
 				"spec" to obj(
 					"selector" to obj(
 						"matchLabels" to obj(
-							"workflow.oam.dev/step-name" to cue("\"\\(context.name)-\\(context.stepName)\""),
+							"workflow.oam.dev/step-name" to fmt("{}-{}", ctx["name"], ctx["stepName"]),
 						),
 					),
 					"replicas" to p("replicas"),
 					"template" to obj(
 						"metadata" to obj(
 							"labels" to obj(
-								"workflow.oam.dev/step-name" to cue("\"\\(context.name)-\\(context.stepName)\""),
+								"workflow.oam.dev/step-name" to fmt("{}-{}", ctx["name"], ctx["stepName"]),
 							),
 						),
 						"spec" to obj(

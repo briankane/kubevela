@@ -1,5 +1,5 @@
 // deploy, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, local, ne, not, or, paramRefs, rawParam, t, workflowStepSchema } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, Doc, each, eq, fmt, For, If, Let, local, ne, not, or, paramRefs, rawParam, t, workflowStepSchema } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
 import { builtin, multicluster } from "../../ts/providers";
 
@@ -28,7 +28,7 @@ console.log(defineWorkflowStep({
 	run: {
 		[If(eq(p.auto, false))]: {
 			suspend: call(builtin.Suspend, {
-				message: cue("\"Waiting approval to the deploy step \\\"\\(context.stepName)\\\"\""),
+				message: fmt`Waiting approval to the deploy step \"${ctx.stepName}\"`,
 			}),
 		},
 		deploy: call(multicluster.Deploy, {

@@ -80,12 +80,12 @@ func Sidecar() ([]byte, error) {
 					{"name", sdk.Obj{
 						{"type", sdk.StringType},
 						{"required", true},
-						{"description", sdk.Raw("\"Specify the name of \\(#kind) container\"")},
+						{"description", sdk.Fmt("Specify the name of %v container", kind)},
 					}},
 					{"image", sdk.Obj{
 						{"type", sdk.StringType},
 						{"required", true},
-						{"description", sdk.Raw("\"Specify the image of \\(#kind) container\"")},
+						{"description", sdk.Fmt("Specify the image of %v container", kind)},
 					}},
 					{"cmd", sdk.Obj{
 						{"type", sdk.ListType(sdk.StringType)},

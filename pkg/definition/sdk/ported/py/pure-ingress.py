@@ -1,8 +1,8 @@
 """pure-ingress, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
 from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, def_,
-                                     each, eq, int_type, local, map_type, ne, not_, or_, param_refs, parameter_schema,
-                                     raw_param, string_type)
+                                     each, eq, int_type, local, lt, map_type, ne, not_, or_, param_refs,
+                                     parameter_schema, raw_param, string_type)
 from vela_definitions.roles import define_trait
 
 p = param_refs()
@@ -21,7 +21,7 @@ print(define_trait(
 	"pure-ingress",
 	helpers={
 		# Clusters before 1.19 serve only the beta Ingress API.
-		legacy: cue("context.clusterVersion.minor \u003c 19"),
+		legacy: lt(ctx.clusterVersion.minor, 19),
 		ingressAPIVersion: cue("[if #Legacy {\"networking.k8s.io/v1beta1\"}, \"networking.k8s.io/v1\"][0]"),
 		# The backend an Ingress path routes to, in the shape its API version takes.
 		backend: {

@@ -6,9 +6,10 @@ use vela_definitions::providers::*;
 pub fn depends_on_app() -> String {
 	let configMap = local("configMap");
 	let dependsOn = local("dependsOn");
+	let template = local("template");
 	WorkflowStepDefinition {
 		name: "depends-on-app",
-		imports: vec!["encoding/yaml", "vela/builtin", "vela/kube"],
+		imports: vec!["vela/builtin", "vela/kube"],
 		description: "Wait for the specified Application to complete.".into(),
 		category: "Application Delivery".into(),
 		params: decl(obj! {
@@ -37,9 +38,9 @@ pub fn depends_on_app() -> String {
 						})),
 						..Default::default()
 					}),
-					"template" => configMap.get("$returns").get("value").get("data").get("application"),
+					"template" => at(configMap.get("$returns").get("value").get("data"), "application"),
 					"apply" => call(KUBE_APPLY, KubeApplyParams {
-						value: cue("yaml.Unmarshal(template)").into(),
+						value: as_val(yaml::unmarshal(template.clone())),
 						..Default::default()
 					}),
 					"wait" => call(BUILTIN_CONDITIONAL_WAIT, BuiltinConditionalWaitParams {

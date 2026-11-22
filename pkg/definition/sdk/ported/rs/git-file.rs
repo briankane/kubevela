@@ -12,7 +12,7 @@ pub fn git_file() -> String {
 	let path = hidden("path");
 	SourceDefinition {
 		name: "git-file",
-		imports: vec!["encoding/json", "encoding/yaml", "strings", "vela/registry"],
+		imports: vec!["vela/registry"],
 		helpers: Some(obj! {
 			// Text decoded as JSON or YAML when it is marked as such, and kept as a string otherwise.
 			decoded => obj! {

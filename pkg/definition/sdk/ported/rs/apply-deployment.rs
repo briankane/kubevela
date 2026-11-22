@@ -29,14 +29,14 @@ pub fn apply_deployment() -> String {
 					"spec" => obj! {
 						"selector" => obj! {
 							"matchLabels" => obj! {
-								"workflow.oam.dev/step-name" => cue("\"\\(context.name)-\\(context.stepName)\""),
+								"workflow.oam.dev/step-name" => fmt!("{}-{}", ctx().get("name"), ctx().get("stepName")),
 							},
 						},
 						"replicas" => p("replicas"),
 						"template" => obj! {
 							"metadata" => obj! {
 								"labels" => obj! {
-									"workflow.oam.dev/step-name" => cue("\"\\(context.name)-\\(context.stepName)\""),
+									"workflow.oam.dev/step-name" => fmt!("{}-{}", ctx().get("name"), ctx().get("stepName")),
 								},
 							},
 							"spec" => obj! {

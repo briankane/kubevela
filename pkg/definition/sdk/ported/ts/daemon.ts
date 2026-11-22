@@ -1,6 +1,7 @@
 // daemon, generated from its CUE by structured.GenerateSDK.
-import { all, and, anyType, boolType, call, Clause, componentSchema, context, cue, decl, def, Doc, each, enumType, eq, For, hidden, If, intType, labelAppComponent, labelAppComponentRevision, Let, listType, local, mapType, ne, not, oneOf, optional, or, orElse, paramOf, paramRefs, paramsSchema, patchKey, rawParam, stringType, t, usage } from "../../ts/typed";
+import { add, all, and, anyType, boolType, call, Clause, componentSchema, context, cue, decl, def, Doc, each, enumType, eq, fmt, For, ge, hidden, If, intType, labelAppComponent, labelAppComponentRevision, Let, listType, local, mapType, ne, not, oneOf, optional, or, orElse, paramOf, paramRefs, paramsSchema, patchKey, rawParam, stringType, t, usage } from "../../ts/typed";
 import { defineComponent } from "../../ts/roles";
+import { strconv } from "../../ts/stdlib";
 
 const p = paramRefs();
 const ctx = context();
@@ -24,6 +25,7 @@ const current = local("current");
 const desired = local("desired");
 const legacy = local("legacy");
 const mounts = local("mounts");
+const observed = local("observed");
 const out = local("out");
 const p_ = local("p");
 const podVolumes = local("podVolumes");
@@ -35,7 +37,7 @@ const v = local("v");
 
 console.log(defineComponent({
 	name: "daemon",
-	imports: ["strconv", "vela/k8s"],
+	imports: ["vela/k8s"],
 	helpers: {
 		// _Pod is a workload whose resource carries _pod, the pod template.
 		[pod]: all(componentSchema, {
@@ -505,7 +507,7 @@ console.log(defineComponent({
 				port: v.port,
 				expose: v.expose,
 				protocol: v.protocol,
-				name: orElse(v.name, cue("\"port-\" + strconv.FormatInt(v.port, 10)")),
+				name: orElse(v.name, add("port-", strconv.formatInt(v.port, 10))),
 			}),
 		],
 		[pod_]: {
@@ -561,7 +563,7 @@ console.log(defineComponent({
 		[Let("current")]: orElse(out.status.currentNumberScheduled, 0),
 		[Let("updated")]: orElse(out.status.updatedNumberScheduled, 0),
 		[Let("observed")]: orElse(out.status.observedGeneration, 0),
-		healthy: and(and(and(eq(desired, ready), eq(desired, updated)), eq(desired, current)), cue("(observed \u003e= out.metadata.generation)")),
-		message: cue("\"Ready:\\(ready)/\\(desired)\""),
+		healthy: and(and(and(eq(desired, ready), eq(desired, updated)), eq(desired, current)), ge(observed, out.metadata.generation)),
+		message: fmt`Ready:${ready}/${desired}`,
 	},
 }));

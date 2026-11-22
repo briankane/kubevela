@@ -33,8 +33,7 @@ func InitContainer() ([]byte, error) {
 	podTrait := sdk.Local("PodTrait")
 	mount := sdk.Local("mount")
 	return sdk.TraitDefinition{
-		Name:    "init-container",
-		Imports: []string{"list"},
+		Name: "init-container",
 		Helpers: sdk.Obj{
 			// A trait patching the pod template of the common pod-owning workloads, which
 			// restarts their pods.
@@ -80,12 +79,12 @@ func InitContainer() ([]byte, error) {
 					{"name", sdk.Obj{
 						{"type", sdk.StringType},
 						{"required", true},
-						{"description", sdk.Raw("\"Specify the name of \\(#kind) container\"")},
+						{"description", sdk.Fmt("Specify the name of %v container", kind)},
 					}},
 					{"image", sdk.Obj{
 						{"type", sdk.StringType},
 						{"required", true},
-						{"description", sdk.Raw("\"Specify the image of \\(#kind) container\"")},
+						{"description", sdk.Fmt("Specify the image of %v container", kind)},
 					}},
 					{"cmd", sdk.Obj{
 						{"type", sdk.ListType(sdk.StringType)},
@@ -118,7 +117,7 @@ func InitContainer() ([]byte, error) {
 			{kind, "init"},
 			// The patcher matches entries on a concrete name and does not resolve
 			// defaults, so mountName is interpolated wherever it is a patch key.
-			{sdk.Let("mount"), sdk.Raw("\"\\(params.mountName.value)\"")},
+			{sdk.Let("mount"), sdk.Fmt("%v", sdk.P("mountName"))},
 			{container, sdk.Obj{
 				{"imagePullPolicy", sdk.P("imagePullPolicy")},
 				{sdk.Doc("volumeMounts"), sdk.PatchKey("name")},

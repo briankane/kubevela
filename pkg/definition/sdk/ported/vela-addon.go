@@ -60,7 +60,7 @@ func VelaAddon() ([]byte, error) {
 		}),
 		Run: sdk.Obj{
 			// interpolated, so the parameter's default is settled before it meets kube.#List's own default for filter.namespace
-			{addonNamespace, sdk.Raw("\"\\(params.namespace.value)\"")},
+			{addonNamespace, sdk.Fmt("%v", sdk.P("namespace"))},
 			{apps, sdk.Call(source.KubeList, source.KubeListParams{
 				Resource: sdk.As[source.KubeListParamsResource](applicationKind),
 				Filter: source.KubeListParamsFilter{
@@ -71,7 +71,7 @@ func VelaAddon() ([]byte, error) {
 				},
 			})},
 			{items, sdk.OneOf(sdk.Arr{}).Default(apps.Get("$returns").Get("items"))},
-			{found, sdk.Raw("len(_items) > 0")},
+			{found, sdk.Gt(sdk.Len(items), 0)},
 			{"output", sdk.Obj{
 				{"installed", found},
 				{"running", sdk.Raw("[if _found if (*_items[0].status.status | \"\") == \"running\" {true}, false][0]")},

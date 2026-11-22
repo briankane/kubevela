@@ -14,6 +14,7 @@ private val ref = def("ref")
 private val request = def("request")
 private val url = def("url")
 private val data = local("data")
+private val read = local("read")
 private val req = local("req")
 private val secret_ = local("secret")
 private val stringValue = local("stringValue")
@@ -21,7 +22,7 @@ private val stringValue = local("stringValue")
 /** webhook publishes webhook. */
 fun webhook(): String = defineWorkflowStep(
 	name = "webhook",
-	imports = listOf("encoding/base64", "encoding/json", "vela/builtin", "vela/http", "vela/kube", "vela/util"),
+	imports = listOf("vela/builtin", "vela/http", "vela/kube", "vela/util"),
 	helpers = obj(
 		// #SecretRef names a key of a Secret in the step's namespace.
 		secretRef to obj(
@@ -48,7 +49,7 @@ fun webhook(): String = defineWorkflowStep(
 				))),
 			)),
 			"stringValue" to call(UtilConvertString, UtilConvertStringParams(
-				bt = cue("base64.Decode(null, read.\$returns.value.data[#ref.key])"),
+				bt = As<Any?>(base64.decode(null, at(read["\$returns"]["value"]["data"], ref["key"]))),
 			)),
 			"str" to stringValue["\$returns"]["str"],
 		),
@@ -110,10 +111,10 @@ fun webhook(): String = defineWorkflowStep(
 						),
 					))),
 				)),
-				"value" to cue("json.Marshal(read.\$returns.value)"),
+				"value" to json.marshal(read["\$returns"]["value"]),
 			),
 			If(p("data").isSet()) to obj(
-				"value" to cue("json.Marshal(params.data.value)"),
+				"value" to json.marshal(p("data")),
 			),
 		),
 		"webhook" to all(postJSONTo, obj(

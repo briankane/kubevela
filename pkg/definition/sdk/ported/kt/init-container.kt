@@ -15,7 +15,6 @@ private val mount = local("mount")
 /** initContainer publishes init-container. */
 fun initContainer(): String = defineTrait(
 	name = "init-container",
-	imports = listOf("list"),
 	helpers = obj(
 		// A trait patching the pod template of the common pod-owning workloads, which
 		// restarts their pods.
@@ -61,12 +60,12 @@ fun initContainer(): String = defineTrait(
 				"name" to obj(
 					"type" to stringType,
 					"required" to true,
-					"description" to cue("\"Specify the name of \\(#kind) container\""),
+					"description" to fmt("Specify the name of {} container", kind),
 				),
 				"image" to obj(
 					"type" to stringType,
 					"required" to true,
-					"description" to cue("\"Specify the image of \\(#kind) container\""),
+					"description" to fmt("Specify the image of {} container", kind),
 				),
 				"cmd" to obj(
 					"type" to listType(stringType),
@@ -99,7 +98,7 @@ fun initContainer(): String = defineTrait(
 		kind to "init",
 		// The patcher matches entries on a concrete name and does not resolve
 		// defaults, so mountName is interpolated wherever it is a patch key.
-		Let("mount") to cue("\"\\(params.mountName.value)\""),
+		Let("mount") to fmt("{}", p("mountName")),
 		container to obj(
 			"imagePullPolicy" to p("imagePullPolicy"),
 			Doc("volumeMounts") to patchKey("name"),

@@ -15,7 +15,7 @@ pub fn vela_cli() -> String {
 	let v = local("v");
 	WorkflowStepDefinition {
 		name: "vela-cli",
-		imports: vec!["strings", "vela/builtin", "vela/kube", "vela/util"],
+		imports: vec!["vela/builtin", "vela/kube", "vela/util"],
 		helpers: Some(obj! {
 			// #Succeeded waits until the Job applied as job has a succeeded pod.
 			succeeded => cue(r#"{
@@ -32,7 +32,7 @@ pub fn vela_cli() -> String {
 					"resources" => arr![
 						obj! {
 							"labelSelector" => obj! {
-								"workflow.oam.dev/step-name" => cue("\"\\(context.name)-\\(context.stepName)\""),
+								"workflow.oam.dev/step-name" => fmt!("{}-{}", ctx().get("name"), ctx().get("stepName")),
 							},
 						},
 					],
@@ -74,20 +74,20 @@ pub fn vela_cli() -> String {
 			Let("hostPaths") => cue("[if params.storage.value != _|_ if params.storage.value.hostPath != _|_ for v in params.storage.value.hostPath {v}]"),
 			"mountsArray" => arr![
 				each(For("v", secrets.clone()), obj! {
-					"name" => cue("\"secret-\" + v.name"),
+					"name" => add("secret-", v.get("name")),
 					"mountPath" => v.get("mountPath"),
 					If(v.get("subPath").is_set()) => obj! {
 						"subPath" => v.get("subPath"),
 					},
 				}),
 				each(For("v", hostPaths.clone()), obj! {
-					"name" => cue("\"hostpath-\" + v.name"),
+					"name" => add("hostpath-", v.get("name")),
 					"mountPath" => v.get("mountPath"),
 				}),
 			],
 			"volumesList" => arr![
 				each(For("v", secrets.clone()), obj! {
-					"name" => cue("\"secret-\" + v.name"),
+					"name" => add("secret-", v.get("name")),
 					"secret" => obj! {
 						"defaultMode" => v.get("defaultMode"),
 						"secretName" => v.get("secretName"),
@@ -97,7 +97,7 @@ pub fn vela_cli() -> String {
 					},
 				}),
 				each(For("v", hostPaths.clone()), obj! {
-					"name" => cue("\"hostpath-\" + v.name"),
+					"name" => add("hostpath-", v.get("name")),
 					"hostPath" => obj! {
 						"path" => v.get("path"),
 						"type" => v.get("type"),
@@ -131,7 +131,7 @@ pub fn vela_cli() -> String {
 			"noAccount" => obj! {
 				Clause("if account.$returns.err != _|_ if strings.Contains(account.$returns.err, \"not found\")") => obj! {
 					"breakWorkflow" => call(BUILTIN_FAIL, BuiltinFailParams {
-						message: cue("\"service account \\(params.serviceAccountName.value) not found in namespace \\(context.namespace): the vela-cli Job runs as it\"").into(),
+						message: as_val(fmt!("service account {} not found in namespace {}: the vela-cli Job runs as it", p("serviceAccountName"), ctx().get("namespace"))),
 						..Default::default()
 					}),
 				},
@@ -139,7 +139,7 @@ pub fn vela_cli() -> String {
 			"job" => call(KUBE_APPLY, KubeApplyParams {
 				value: as_val(job(obj! {
 					"metadata" => obj! {
-						"name" => cue("\"\\(context.name)-\\(context.stepName)-\\(context.stepSessionID)\""),
+						"name" => fmt!("{}-{}-{}", ctx().get("name"), ctx().get("stepName"), ctx().get("stepSessionID")),
 						// The Application's namespace, whatever service account is named: the Job
 						// runs with what an account of that name there may do.
 						"namespace" => ctx().get("namespace"),
@@ -149,13 +149,13 @@ pub fn vela_cli() -> String {
 						"template" => obj! {
 							"metadata" => obj! {
 								"labels" => obj! {
-									"workflow.oam.dev/step-name" => cue("\"\\(context.name)-\\(context.stepName)\""),
+									"workflow.oam.dev/step-name" => fmt!("{}-{}", ctx().get("name"), ctx().get("stepName")),
 								},
 							},
 							"spec" => obj! {
 								"containers" => arr![
 									obj! {
-										"name" => cue("\"\\(context.name)-\\(context.stepName)-\\(context.stepSessionID)-job\""),
+										"name" => fmt!("{}-{}-{}-job", ctx().get("name"), ctx().get("stepName"), ctx().get("stepSessionID")),
 										"image" => p("image"),
 										"command" => p("command"),
 										"volumeMounts" => mountsArray.clone(),
@@ -173,7 +173,7 @@ pub fn vela_cli() -> String {
 			"log" => stepLog.clone(),
 			"fail" => obj! {
 				Clause("if job.$returns.value.status != _|_ if job.$returns.value.status.failed != _|_") => obj! {
-					If(cue("job.$returns.value.status.failed > 2")) => obj! {
+					If(gt(job__.get("$returns").get("value").get("status").get("failed"), 2)) => obj! {
 						"breakWorkflow" => call(BUILTIN_FAIL, BuiltinFailParams {
 							message: "failed to execute vela command".into(),
 							..Default::default()

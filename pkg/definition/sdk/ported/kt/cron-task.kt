@@ -410,10 +410,10 @@ fun cronTask(): String = defineComponent(
 	// The resource is a CronJob, checked field by field.
 	workload = obj(
 		"resource" to all(cue("k8s.#CronJob"), obj(
-			If(cue("context.clusterVersion.minor < 25")) to obj(
+			If(lt(ctx["clusterVersion"]["minor"], 25)) to obj(
 				"apiVersion" to "batch/v1beta1",
 			),
-			If(cue("context.clusterVersion.minor >= 25")) to obj(
+			If(ge(ctx["clusterVersion"]["minor"], 25)) to obj(
 				"apiVersion" to "batch/v1",
 			),
 			"kind" to "CronJob",

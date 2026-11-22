@@ -1,15 +1,17 @@
 """build-push-image, generated from its CUE by structured.GenerateSDK."""
-from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
+from vela_definitions.core import boolean, cue_type, enum, fmt, integer, list_of, number, string
 from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, def_,
                                      each, eq, local, ne, not_, one_of, optional, or_, param_of, param_refs, raw_param,
                                      string_type, usage)
 from vela_definitions.roles import define_workflow_step
 from vela_definitions.kinds import pod
+from vela_definitions.stdlib import strings
 from vela_definitions.providers import BuiltinConditionalWait, KubeApply, KubeApplyParams, KubeRead, KubeReadParams, UtilLog, UtilLogParams
 
 p = param_refs()
 ctx = context()
 git = def_("Git")
+address = local("address")
 build = local("build")
 creds = local("creds")
 pod_ = local("pod")
@@ -17,7 +19,7 @@ read = local("read")
 
 print(define_workflow_step(
 	"build-push-image",
-	imports=["strings", "vela/builtin", "vela/kube", "vela/util"],
+	imports=["vela/builtin", "vela/kube", "vela/util"],
 	helpers={
 		# #Git is a build context in a branch of a git repository.
 		git: {
@@ -57,11 +59,11 @@ print(define_workflow_step(
 	run={
 		Let("build"): p.context,
 		Let("creds"): p.credentials,
-		Let("pod"): cue("\"\\(context.name)-\\(context.stepSessionID)-kaniko\""),
+		Let("pod"): fmt("{}-{}-kaniko", ctx.name, ctx.stepSessionID),
 		"url": {
 			If(build.git.is_set()): {
-				"address": cue("strings.TrimPrefix(build.git, \"git://\")"),
-				"value": cue("\"git://\\(address)#refs/heads/\\(build.branch)\""),
+				"address": strings.trim_prefix(build.git, "git://"),
+				"value": fmt("git://{}#refs/heads/{}", address, build.branch),
 			},
 			If(not_(build.git.is_set())): {
 				"value": build,

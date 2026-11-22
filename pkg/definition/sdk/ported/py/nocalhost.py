@@ -13,7 +13,6 @@ servicePort = local("servicePort")
 
 print(define_trait(
 	"nocalhost",
-	imports=["encoding/json"],
 	helpers={
 		# The dev image for each language nocalhost ships one for.
 		devImages: {

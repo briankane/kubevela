@@ -37,7 +37,7 @@ func CleanJobs() ([]byte, error) {
 		}),
 		Run: sdk.Obj{
 			// Interpolating resolves the parameter's default before it meets kube.#Delete's own default.
-			{sdk.Let("targetNamespace"), sdk.Raw("\"\\(params.namespace.value)\"")},
+			{sdk.Let("targetNamespace"), sdk.Fmt("%v", sdk.P("namespace"))},
 			{sdk.Let("filter"), sdk.Obj{
 				{"namespace", targetNamespace},
 				{sdk.If(sdk.P("labelselector").IsSet()), sdk.Obj{

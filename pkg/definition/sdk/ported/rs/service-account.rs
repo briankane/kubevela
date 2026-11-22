@@ -67,7 +67,7 @@ pub fn service_account() -> String {
 				name => string_type(),
 				account => string_type(),
 				"apiVersion" => "rbac.authorization.k8s.io/v1",
-				"kind" => cue("#kind + \"Binding\""),
+				"kind" => add(kind.clone(), "Binding"),
 				"metadata" => obj! {
 					"name" => name.clone(),
 				},
@@ -90,7 +90,7 @@ pub fn service_account() -> String {
 		more: obj! {
 			Doc("patch") => patch_strategy("retainKeys"),
 			Let("account") => p("name"),
-			Let("clusterName") => cue("\"\\(context.namespace):\\(account)\""),
+			Let("clusterName") => fmt!("{}:{}", ctx().get("namespace"), account_.clone()),
 			Let("granted") => one_of!(arr![]).default(p("privileges")),
 			Let("cluster") => cue("[for p in granted if p.scope == \"cluster\" {p}]"),
 			Let("namespaced") => cue("[for p in granted if p.scope == \"namespace\" {p}]"),
@@ -127,7 +127,7 @@ pub fn service_account() -> String {
 				}),
 			},
 			"cluster-role" => obj! {
-				"when" => cue("len(cluster) > 0"),
+				"when" => gt(len(cluster.clone()), 0),
 				"resource" => all!(role.clone(), obj! {
 					kind => "ClusterRole",
 					name => clusterName.clone(),
@@ -135,7 +135,7 @@ pub fn service_account() -> String {
 				}),
 			},
 			"cluster-role-binding" => obj! {
-				"when" => cue("len(cluster) > 0"),
+				"when" => gt(len(cluster.clone()), 0),
 				"resource" => all!(binding.clone(), obj! {
 					kind => "ClusterRole",
 					name => clusterName.clone(),
@@ -143,7 +143,7 @@ pub fn service_account() -> String {
 				}),
 			},
 			"role" => obj! {
-				"when" => cue("len(namespaced) > 0"),
+				"when" => gt(len(namespaced.clone()), 0),
 				"resource" => all!(role.clone(), obj! {
 					kind => "Role",
 					name => account_.clone(),
@@ -151,7 +151,7 @@ pub fn service_account() -> String {
 				}),
 			},
 			"role-binding" => obj! {
-				"when" => cue("len(namespaced) > 0"),
+				"when" => gt(len(namespaced.clone()), 0),
 				"resource" => all!(binding.clone(), obj! {
 					kind => "Role",
 					name => account_.clone(),

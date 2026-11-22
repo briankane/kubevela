@@ -34,6 +34,7 @@ func Module() ([]byte, error) {
 	render := sdk.Hidden("render")
 	phase := sdk.Local("phase")
 	st := sdk.Local("st")
+	unhealthy := sdk.Local("unhealthy")
 	return sdk.ComponentDefinition{
 		Name:    "module",
 		Imports: []string{"vela/module"},
@@ -51,7 +52,7 @@ func Module() ([]byte, error) {
 	if phase != "running" && phase != "" {" \(phase)"},
 	"",
 ][0]`)},
-				{"healthy", sdk.And(sdk.Eq(phase, "running"), sdk.Eq(sdk.Raw("len(unhealthy)"), 0))},
+				{"healthy", sdk.And(sdk.Eq(phase, "running"), sdk.Eq(sdk.Len(unhealthy), 0))},
 				// With nothing to count yet, the phase is all there is to report.
 				{"message", sdk.Raw(`[
 	if len(services) > 0 {"Ready:\(len(services)-len(unhealthy))/\(len(services))\(reason)"},
@@ -82,7 +83,7 @@ func Module() ([]byte, error) {
 			// The definitions install into the namespace of the Application installing
 			// the module. An owned addon Application lives in vela-system, so it carries
 			// the installing namespace in an annotation, honoured only there.
-			{sdk.Let("fromAddon"), sdk.And(ctx.Get("appLabels").Get("addons.oam.dev/name").IsSet(), ctx.Get("appAnnotations").Get("modules.oam.dev/install-namespace").IsSet())},
+			{sdk.Let("fromAddon"), sdk.And(sdk.At(ctx.Get("appLabels"), "addons.oam.dev/name").IsSet(), sdk.At(ctx.Get("appAnnotations"), "modules.oam.dev/install-namespace").IsSet())},
 			{namespace, sdk.Raw("[if fromAddon {context.appAnnotations[\"modules.oam.dev/install-namespace\"]}, context.namespace][0]")},
 			// The provider checks placement, during admission too.
 			{render, sdk.All(workload.ModuleRender, sdk.Obj{

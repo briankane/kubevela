@@ -12,7 +12,6 @@ pub fn storage() -> String {
 	let v_ = local("v");
 	TraitDefinition {
 		name: "storage",
-		imports: vec!["list"],
 		helpers: Some(obj! {
 			// A trait patching the pod template of the common pod-owning workloads, which
 			// restarts their pods.
@@ -75,7 +74,7 @@ pub fn storage() -> String {
 			Let("mountOf") => obj! {
 				prefix => string_type(),
 				v => object_type(),
-				"name" => cue("#prefix + #v.name"),
+				"name" => add(prefix.clone(), v.get("name")),
 				"mountPath" => v.get("mountPath"),
 				If(v.get("subPath").is_set()) => obj! {
 					"subPath" => v.get("subPath"),
@@ -92,15 +91,15 @@ pub fn storage() -> String {
 	[for v in hostPaths {name: "hostpath-" + v.name, mountPath: v.mountPath}],
 ])"#),
 			// Each key fed to an environment variable, as [name, source, key].
-			Let("envKeys") => cue(r#"list.Concat([
-	[for v in configMaps if v.mountToEnv != _|_ {[v.mountToEnv.envName, "configMapKeyRef", v.name, v.mountToEnv.configMapKey]}],
-	[for v in configMaps if v.mountToEnvs != _|_ for k in v.mountToEnvs {[k.envName, "configMapKeyRef", v.name, k.configMapKey]}],
-	[for v in secrets if v.mountToEnv != _|_ {[v.mountToEnv.envName, "secretKeyRef", v.name, v.mountToEnv.secretKey]}],
-	[for v in secrets if v.mountToEnvs != _|_ for k in v.mountToEnvs {[k.envName, "secretKeyRef", v.name, k.secretKey]}],
-])"#),
+			Let("envKeys") => list::concat(arr![
+				cue("[for v in configMaps if v.mountToEnv != _|_ {[v.mountToEnv.envName, \"configMapKeyRef\", v.name, v.mountToEnv.configMapKey]}]"),
+				cue("[for v in configMaps if v.mountToEnvs != _|_ for k in v.mountToEnvs {[k.envName, \"configMapKeyRef\", v.name, k.configMapKey]}]"),
+				cue("[for v in secrets if v.mountToEnv != _|_ {[v.mountToEnv.envName, \"secretKeyRef\", v.name, v.mountToEnv.secretKey]}]"),
+				cue("[for v in secrets if v.mountToEnvs != _|_ for k in v.mountToEnvs {[k.envName, \"secretKeyRef\", v.name, k.secretKey]}]"),
+			]),
 			Let("devices") => arr![
 				each(Clause("for v in pvcs if v.volumeMode == \"Block\""), obj! {
-					"name" => cue("\"pvc-\" + v.name"),
+					"name" => add("pvc-", v_.get("name")),
 					"devicePath" => v_.get("mountPath"),
 					If(v_.get("subPath").is_set()) => obj! {
 						"subPath" => v_.get("subPath"),

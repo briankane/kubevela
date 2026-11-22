@@ -27,10 +27,10 @@ fun restartWorkflow(): String = defineWorkflowStep(
 		"every" to paramOf(stringType.matches("^[0-9]+(s|m|h|d)\$")).describe("Schedule recurring restarts every specified duration (e.g., \"5m\", \"1h\", \"24h\")").optional(),
 	)),
 	run = obj(
-		paramCount to cue("len([for k in [\"at\", \"after\", \"every\"] if params[k].value != _|_ {1}])"),
+		paramCount to len(cue("[for k in [\"at\", \"after\", \"every\"] if params[k].value != _|_ {1}]")),
 		If(ne(paramCount, 1)) to obj(
 			"validateParams" to call(BuiltinFail, BuiltinFailParams(
-				message = cue("\"Exactly one of 'at', 'after', or 'every' parameters must be specified (found \\(_paramCount))\""),
+				message = As<String>(fmt("Exactly one of 'at', 'after', or 'every' parameters must be specified (found {})", paramCount)),
 			)),
 		),
 		// The annotation value the script sets, in VALUE.
@@ -50,7 +50,7 @@ fun restartWorkflow(): String = defineWorkflowStep(
 		"job" to call(KubeApply, KubeApplyParams(
 			value = As<Map<String, Val<Any?>>>(job(obj(
 				"metadata" to obj(
-					"name" to cue("\"\\(context.name)-restart-workflow-\\(context.stepSessionID)\""),
+					"name" to fmt("{}-restart-workflow-{}", ctx["name"], ctx["stepSessionID"]),
 					"namespace" to "vela-system",
 				),
 				"spec" to obj(

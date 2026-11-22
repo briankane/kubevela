@@ -1,10 +1,11 @@
 """webhook, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
-from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, any_type, call, closed, context,
+from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, any_type, at, call, closed, context,
                                      cue, decl, def_, each, eq, local, ne, not_, object_type, one_of, or_, param_of,
                                      param_refs, parameter_schema, raw_param, string_type, usage)
 from vela_definitions.roles import define_workflow_step
 from vela_definitions.kinds import application, secret
+from vela_definitions.stdlib import base64_, json_
 from vela_definitions.providers import BuiltinFail, BuiltinFailParams, HttpHTTPDo, HttpHTTPDoParams, KubeRead, KubeReadParams, UtilConvertString, UtilConvertStringParams
 
 p = param_refs()
@@ -19,13 +20,14 @@ ref = def_("ref")
 request = def_("request")
 url = def_("url")
 data = local("data")
+read = local("read")
 req = local("req")
 secret_ = local("secret")
 stringValue = local("stringValue")
 
 print(define_workflow_step(
 	"webhook",
-	imports=["encoding/base64", "encoding/json", "vela/builtin", "vela/http", "vela/kube", "vela/util"],
+	imports=["vela/builtin", "vela/http", "vela/kube", "vela/util"],
 	helpers={
 		# #SecretRef names a key of a Secret in the step's namespace.
 		secretRef: {
@@ -52,7 +54,7 @@ print(define_workflow_step(
 				}),
 			)),
 			"stringValue": call(UtilConvertString, UtilConvertStringParams(
-				bt=cue("base64.Decode(null, read.$returns.value.data[#ref.key])"),
+				bt=base64_.decode(NULL, at(read["$returns"].value.data, ref.key)),
 			)),
 			"str": stringValue["$returns"].str,
 		},
@@ -114,10 +116,10 @@ print(define_workflow_step(
 						},
 					}),
 				)),
-				"value": cue("json.Marshal(read.$returns.value)"),
+				"value": json_.marshal(read["$returns"].value),
 			},
 			If(p.data.is_set()): {
-				"value": cue("json.Marshal(params.data.value)"),
+				"value": json_.marshal(p.data),
 			},
 		},
 		"webhook": all_of(postJSONTo, {

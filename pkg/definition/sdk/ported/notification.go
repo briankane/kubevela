@@ -37,6 +37,7 @@ func Notification() ([]byte, error) {
 	e := sdk.Local("e")
 	mail := sdk.Local("mail")
 	pw := sdk.Local("pw")
+	read := sdk.Local("read")
 	req := sdk.Local("req")
 	secret := sdk.Local("secret")
 	slackBlock := sdk.Local("slackBlock")
@@ -45,7 +46,7 @@ func Notification() ([]byte, error) {
 	stringValue := sdk.Local("stringValue")
 	return sdk.WorkflowStepDefinition{
 		Name:    "notification",
-		Imports: []string{"encoding/base64", "encoding/json", "vela/email", "vela/http", "vela/kube", "vela/util"},
+		Imports: []string{"vela/email", "vela/http", "vela/kube", "vela/util"},
 		Helpers: sdk.Obj{
 			// #SecretRef names a key of a Secret in the step's namespace.
 			{secretRef, sdk.Obj{
@@ -75,7 +76,7 @@ func Notification() ([]byte, error) {
 					})),
 				})},
 				{"stringValue", sdk.Call(sdk.UtilConvertString, sdk.UtilConvertStringParams{
-					Bt: sdk.As[any](sdk.Raw("base64.Decode(null, read.$returns.value.data[#ref.key])")),
+					Bt: sdk.As[any](sdk.Base64.Decode(nil, sdk.At(read.Get("$returns").Get("value").Get("data"), ref.Get("key")))),
 				})},
 				{"str", stringValue.Get("$returns").Get("str")},
 			}},

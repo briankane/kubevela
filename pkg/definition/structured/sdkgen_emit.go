@@ -110,6 +110,12 @@ type lang struct {
 	// locs is the let and for variables the code reads, written as
 	// localToken until declareLocals names them.
 	locs map[string]bool
+	// std is a standard library function's name; stds records the
+	// packages the code uses.
+	std  func(p *stdPkg, fn string) string
+	stds map[string]bool
+	// fmt is a string with values interpolated, from its parts and args.
+	fmt func(parts, args []string) string
 	// kindFunc is a kind's constructor; kinds records those the code uses.
 	kindFunc func(k kubeKind) string
 	kinds    map[string]bool
@@ -178,6 +184,25 @@ func (l lang) node(n gNode, ind string) string {
 		return l.used(l.schema(x.name))
 	case gTypeOp:
 		return l.typeOp(x, ind)
+	case gFmt:
+		args := make([]string, len(x.args))
+		for i, a := range x.args {
+			args[i] = l.node(a, ind)
+		}
+		if l.stds != nil {
+			l.stds["$fmt"] = true
+		}
+		return l.fmt(x.parts, args)
+	case gStd:
+		p, _ := stdlibFunc(stdPath(x.pkg), x.fn)
+		if l.stds != nil {
+			l.stds[x.pkg] = true
+		}
+		args := make([]string, len(x.args))
+		for i, a := range x.args {
+			args[i] = l.node(a, ind)
+		}
+		return l.call(l.std(p, x.fn), args...)
 	case gKube:
 		fn := l.kindFunc(x.kind)
 		if l.kinds != nil {
@@ -536,7 +561,8 @@ var tsLang = lang{
 	names: map[string]string{"cue": "cue", "isSet": "isSet()", "eq": "eq", "ne": "ne", "not": "not", "and": "and", "or": "or",
 		"all": "all", "each": "each", "doc": "Doc", "let": "Let", "if": "If", "for": "For", "clause": "Clause",
 		"rawParam": "rawParam", "decl": "decl", "orElse": "orElse", "optional": "optional", "required": "required",
-		"markers": "markers", "usage": "usage", "patchKey": "patchKey", "patchStrategy": "patchStrategy", "sensitive": "sensitive", "defaultFrom": "default"},
+		"markers": "markers", "usage": "usage", "patchKey": "patchKey", "patchStrategy": "patchStrategy", "sensitive": "sensitive", "defaultFrom": "default",
+		"add": "add", "sub": "sub", "mul": "mul", "div": "div", "neg": "neg", "gt": "gt", "ge": "ge", "lt": "lt", "le": "le", "matches": "matches", "notMatches": "notMatches", "len": "len", "at": "at"},
 	computed: func(k string) string { return "[" + k + "]" },
 	types: withTypeOps(map[string]string{"string": "stringType", "int": "intType", "bool": "boolType", "number": "numberType",
 		"enum": "enumType"}, [6]string{"anyType", "objectType", "listType", "mapType", "oneOf", "closed"}, lowerFirst),
@@ -616,11 +642,12 @@ func emitTS(d *sdkDef) (string, error) {
 	l := tsLang
 	l.locs = map[string]bool{}
 	l.kinds = map[string]bool{}
+	l.stds = map[string]bool{}
 	used := map[string]bool{}
 	names := map[string]bool{}
 	l.use = func(n string) string { names[n] = true; return n }
 	l.bound = func(c gCall, ind string) string {
-		used[c.path[strings.LastIndex(c.path, "/")+1:]] = true
+		used[tsNamespace(c.path)] = true
 		return tsBound(l, c, ind)
 	}
 	s, err := splitRole(d)
@@ -637,12 +664,16 @@ func emitTS(d *sdkDef) (string, error) {
 		kind, _ := localKind(n)
 		names[kind] = true
 	}
+	std := stdNames(l.stds, func(n string) string { return n })
+	if l.stds["$fmt"] {
+		names["fmt"] = true
+	}
 	imports := tsImports(names)
 	importSet := map[string]bool{}
 	for _, n := range imports {
 		importSet[n] = true
 	}
-	body, decls := declareLocals(b.String(), l.locs, l.taken(words(tsKeywords), importSet, used, l.kinds, map[string]bool{fn: true}),
+	body, decls := declareLocals(b.String(), l.locs, l.taken(words(tsKeywords), importSet, used, l.kinds, setOf(std), map[string]bool{fn: true}),
 		func(id, kind, n string) string { return "const " + id + " = " + kind + "(" + jsString(n) + ");\n" })
 	// Indented with tabs: a tab inside CUE as is may be part of a description.
 	head := "// " + d.name + ", generated from its CUE by structured.GenerateSDK.\n" +
@@ -650,6 +681,9 @@ func emitTS(d *sdkDef) (string, error) {
 		"import { " + fn + " } from \"../../ts/roles\";\n"
 	if len(l.kinds) > 0 {
 		head += "import { " + strings.Join(sortedSet(l.kinds), ", ") + " } from \"../../ts/kinds\";\n"
+	}
+	if len(std) > 0 {
+		head += "import { " + strings.Join(std, ", ") + " } from \"../../ts/stdlib\";\n"
 	}
 	if len(used) > 0 {
 		head += "import { " + strings.Join(sortedSet(used), ", ") + " } from \"../../ts/" + sdkModule[roleSet(d.kind)] + "\";\n"
@@ -725,7 +759,8 @@ var pyLang = lang{
 	names: map[string]string{"cue": "cue", "isSet": "is_set()", "eq": "eq", "ne": "ne", "not": "not_", "and": "and_", "or": "or_",
 		"all": "all_of", "each": "each", "doc": "Doc", "let": "Let", "if": "If", "for": "For", "clause": "Clause",
 		"rawParam": "raw_param", "decl": "decl", "orElse": "or_else", "optional": "optional", "required": "required",
-		"markers": "markers", "usage": "usage", "patchKey": "patch_key", "patchStrategy": "patch_strategy", "sensitive": "sensitive", "defaultFrom": "default"},
+		"markers": "markers", "usage": "usage", "patchKey": "patch_key", "patchStrategy": "patch_strategy", "sensitive": "sensitive", "defaultFrom": "default",
+		"add": "add", "sub": "sub", "mul": "mul", "div": "div", "neg": "neg", "gt": "gt", "ge": "ge", "lt": "lt", "le": "le", "matches": "matches", "notMatches": "not_matches", "len": "len_", "at": "at"},
 	computed: func(k string) string { return k },
 	types: withTypeOps(map[string]string{"string": "string_type", "int": "int_type", "bool": "bool_type", "number": "number_type",
 		"enum": "enum_type"}, [6]string{"any_type", "object_type", "list_type", "map_type", "one_of", "closed"}, pySnake),
@@ -812,6 +847,7 @@ func emitPy(d *sdkDef) (string, error) {
 	l := pyLang
 	l.locs = map[string]bool{}
 	l.kinds = map[string]bool{}
+	l.stds = map[string]bool{}
 	used := map[string]bool{}
 	names := map[string]bool{}
 	l.use = func(n string) string { names[n] = true; return n }
@@ -837,7 +873,11 @@ func emitPy(d *sdkDef) (string, error) {
 	}
 	imports := pyImports(names)
 	core := []string{"boolean", "cue_type", "enum", "integer", "list_of", "number", "string"}
-	taken := l.taken(pyReserved, words(strings.Join(core, " ")), used, l.kinds, map[string]bool{fn: true})
+	if l.stds["$fmt"] {
+		core = []string{"boolean", "cue_type", "enum", "fmt", "integer", "list_of", "number", "string"}
+	}
+	std := stdNames(l.stds, stdlibPyName)
+	taken := l.taken(pyReserved, words(strings.Join(core, " ")), used, l.kinds, setOf(std), map[string]bool{fn: true})
 	for _, n := range imports {
 		taken[n] = true
 	}
@@ -848,11 +888,14 @@ func emitPy(d *sdkDef) (string, error) {
 		return id + " = " + kind + "(" + jsString(n) + ")\n"
 	})
 	head := `"""` + d.name + `, generated from its CUE by structured.GenerateSDK."""` + "\n" +
-		"from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string\n" +
+		"from vela_definitions.core import " + strings.Join(core, ", ") + "\n" +
 		pyImport("vela_definitions.define", imports) +
 		"from vela_definitions.roles import " + fn + "\n"
 	if len(l.kinds) > 0 {
 		head += "from vela_definitions.kinds import " + strings.Join(sortedSet(l.kinds), ", ") + "\n"
+	}
+	if len(std) > 0 {
+		head += "from vela_definitions.stdlib import " + strings.Join(std, ", ") + "\n"
 	}
 	if len(used) > 0 {
 		head += "from vela_definitions." + sdkModule[roleSet(d.kind)] + " import " + strings.Join(sortedSet(used), ", ") + "\n"
@@ -878,7 +921,7 @@ var goLang = lang{
 		"or": "sdk.Or", "all": "sdk.All", "each": "sdk.Each", "doc": "sdk.Doc", "let": "sdk.Let", "if": "sdk.If", "for": "sdk.For",
 		"clause": "sdk.Clause", "rawParam": "sdk.RawParam", "decl": "sdk.Decl", "orElse": "sdk.OrElse", "optional": "sdk.Optional",
 		"required": "sdk.Required", "markers": "sdk.Markers", "usage": "sdk.Usage", "patchKey": "sdk.PatchKey",
-		"patchStrategy": "sdk.PatchStrategy", "sensitive": "sdk.Sensitive", "defaultFrom": "DefaultFrom"},
+		"patchStrategy": "sdk.PatchStrategy", "sensitive": "sdk.Sensitive", "defaultFrom": "DefaultFrom", "add": "sdk.Add", "sub": "sdk.Sub", "mul": "sdk.Mul", "div": "sdk.Div", "neg": "sdk.Neg", "gt": "sdk.Gt", "ge": "sdk.Ge", "lt": "sdk.Lt", "le": "sdk.Le", "matches": "sdk.Matches", "notMatches": "sdk.NotMatches", "len": "sdk.Len", "at": "sdk.At"},
 	computed: func(k string) string { return k },
 	types: withTypeOps(map[string]string{"string": "sdk.StringType", "int": "sdk.IntType", "bool": "sdk.BoolType", "number": "sdk.NumberType",
 		"enum": "sdk.EnumType"}, [6]string{"sdk.AnyType", "sdk.ObjectType", "sdk.ListType", "sdk.MapType", "sdk.OneOf", "sdk.Closed"},

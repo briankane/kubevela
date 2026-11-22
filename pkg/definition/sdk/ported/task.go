@@ -25,6 +25,8 @@ func Task() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
 	healthProbe := sdk.Definition("HealthProbe")
+	active := sdk.Local("active")
+	failed := sdk.Local("failed")
 	st := sdk.Local("st")
 	succeeded := sdk.Local("succeeded")
 	type_ := sdk.Local("type")
@@ -141,14 +143,14 @@ func Task() ([]byte, error) {
 			{sdk.Let("failed"), sdk.OrElse(st.Get("failed"), 0)},
 			{sdk.Let("succeeded"), sdk.OrElse(st.Get("succeeded"), 0)},
 			{"healthy", sdk.Eq(succeeded, ctx.Get("output").Get("spec").Get("parallelism"))},
-			{"message", sdk.Raw("\"Active/Failed/Succeeded:\\(active)/\\(failed)/\\(succeeded)\"")},
+			{"message", sdk.Fmt("Active/Failed/Succeeded:%v/%v/%v", active, failed, succeeded)},
 		},
 		Workload: sdk.Obj{
 			{"definition", sdk.NewJob(sdk.Obj{})},
 			{"type", "jobs.batch"},
 			{"resource", sdk.NewJob(sdk.Obj{
 				{"metadata", sdk.Obj{
-					{"name", sdk.Raw("\"\\(context.appName)-\\(context.name)\"")},
+					{"name", sdk.Fmt("%v-%v", ctx.Get("appName"), ctx.Get("name"))},
 				}},
 				{"spec", sdk.Obj{
 					{"parallelism", sdk.P("count")},

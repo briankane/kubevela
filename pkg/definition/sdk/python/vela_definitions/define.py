@@ -71,6 +71,76 @@ def or_(a: Val[Any], b: Val[Any]) -> Ref[bool]:
     return Ref(f"({_cue(a)} || {_cue(b)})")
 
 
+def gt(a: Any, b: Any) -> Ref[bool]:
+    """Whether a is more than b."""
+    return Ref(f"({_cue(a)} > {_cue(b)})")
+
+
+def ge(a: Any, b: Any) -> Ref[bool]:
+    """Whether a is no less than b."""
+    return Ref(f"({_cue(a)} >= {_cue(b)})")
+
+
+def lt(a: Any, b: Any) -> Ref[bool]:
+    """Whether a is less than b."""
+    return Ref(f"({_cue(a)} < {_cue(b)})")
+
+
+def le(a: Any, b: Any) -> Ref[bool]:
+    """Whether a is no more than b."""
+    return Ref(f"({_cue(a)} <= {_cue(b)})")
+
+
+def matches(s: Any, regexp: Any) -> Ref[bool]:
+    """Whether the string s matches the regular expression."""
+    return Ref(f"({_cue(s)} =~ {_cue(regexp)})")
+
+
+def not_matches(s: Any, regexp: Any) -> Ref[bool]:
+    """Whether the string s does not match the regular expression."""
+    return Ref(f"({_cue(s)} !~ {_cue(regexp)})")
+
+
+def add(a: Any, b: Any) -> Dyn:
+    """a plus b; also two strings or two lists joined."""
+    return Dyn(f"({_cue(a)} + {_cue(b)})")
+
+
+def sub(a: Any, b: Any) -> Dyn:
+    """a minus b."""
+    return Dyn(f"({_cue(a)} - {_cue(b)})")
+
+
+def mul(a: Any, b: Any) -> Dyn:
+    """a times b."""
+    return Dyn(f"({_cue(a)} * {_cue(b)})")
+
+
+def div(a: Any, b: Any) -> Dyn:
+    """a divided by b."""
+    return Dyn(f"({_cue(a)} / {_cue(b)})")
+
+
+def neg(a: Any) -> Dyn:
+    """-a."""
+    return Dyn(f"-{_cue(a)}")
+
+
+def len_(x: Any) -> Dyn:
+    """The length of a string, list or object."""
+    return Dyn(f"len({_cue(x)})")
+
+
+def at(x: Any, i: Any) -> Dyn:
+    """The element i of a list, or the field i of an object."""
+    return Dyn(f"{_cue(x)}[{_cue(i)}]")
+
+
+def std_call(fn: str, *args: Any) -> Dyn:
+    """The standard library function fn called with args."""
+    return Dyn(f"{fn}({', '.join(_cue(a) for a in args)})")
+
+
 def If(cond: Val[Any]) -> str:  # noqa: N802
     """The key of fields present when cond holds."""
     return "$if " + _cue(cond)

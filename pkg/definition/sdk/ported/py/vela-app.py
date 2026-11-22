@@ -1,8 +1,8 @@
 """vela-app, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
 from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, any_type, bool_type, call, context,
-                                     cue, decl, def_, each, eq, hidden, list_type, local, map_type, ne, not_, one_of,
-                                     optional, or_, param_refs, raw_param, source_schema, string_type)
+                                     cue, decl, def_, each, eq, gt, hidden, len_, list_type, local, map_type, ne, not_,
+                                     one_of, optional, or_, param_refs, raw_param, source_schema, string_type)
 from vela_definitions.roles import define_source
 from vela_definitions.kinds import application
 from vela_definitions.source import KubeGet, KubeGetParams
@@ -109,7 +109,7 @@ print(define_source(
 			"name": p.name,
 			"namespace": ns,
 			"phase": one_of("unknown").default(status.status),
-			"healthy": and_(cue("(len(_services) \u003e 0)"), eq(cue("len([for s in _services if !s.healthy {s}])"), 0)),
+			"healthy": and_(gt(len_(services), 0), eq(len_(cue("[for s in _services if !s.healthy {s}]")), 0)),
 			If(status.latestRevision.is_set()): {
 				"revision": status.latestRevision.name,
 			},

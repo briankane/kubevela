@@ -12,7 +12,6 @@ private val v_ = local("v")
 /** expose publishes expose. */
 fun expose(): String = defineTrait(
 	name = "expose",
-	imports = listOf("strconv", "strings"),
 	description = "Expose port to enable web traffic for your component.",
 	podDisruptive = false,
 	stage = "PostDispatch",
@@ -55,7 +54,7 @@ fun expose(): String = defineTrait(
 					Clause("if params.port.value != _|_ if params.ports.value == _|_") to obj(
 						"ports" to arr(
 							each(For("p", p("port")), obj(
-								"name" to cue("\"port-\" + strconv.FormatInt(p, 10)"),
+								"name" to add("port-", strconv.formatInt(p_, 10)),
 								"port" to p_,
 								"targetPort" to p_,
 							)),
@@ -70,10 +69,10 @@ fun expose(): String = defineTrait(
 									"name" to v_["name"],
 								),
 								If(not(v_["name"].isSet())) to obj(
-									name to cue("\"port-\" + strconv.FormatInt(v.port, 10)"),
+									name to add("port-", strconv.formatInt(v_["port"], 10)),
 									"name" to stringType.default(name),
 									If(ne(v_["protocol"], "TCP")) to obj(
-										"name" to cue("_name + \"-\" + strings.ToLower(v.protocol)"),
+										"name" to add(add(name, "-"), strings.toLower(v_["protocol"])),
 									),
 								),
 								Clause("if v.nodePort != _|_ if params.type.value == \"NodePort\"") to obj(

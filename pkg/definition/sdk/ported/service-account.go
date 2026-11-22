@@ -88,7 +88,7 @@ func ServiceAccount() ([]byte, error) {
 				{name, sdk.StringType},
 				{account, sdk.StringType},
 				{"apiVersion", "rbac.authorization.k8s.io/v1"},
-				{"kind", sdk.Raw("#kind + \"Binding\"")},
+				{"kind", sdk.Add(kind, "Binding")},
 				{"metadata", sdk.Obj{
 					{"name", name},
 				}},
@@ -111,7 +111,7 @@ func ServiceAccount() ([]byte, error) {
 		More: sdk.Obj{
 			{sdk.Doc("patch"), sdk.PatchStrategy("retainKeys")},
 			{sdk.Let("account"), sdk.P("name")},
-			{sdk.Let("clusterName"), sdk.Raw("\"\\(context.namespace):\\(account)\"")},
+			{sdk.Let("clusterName"), sdk.Fmt("%v:%v", ctx.Get("namespace"), account_)},
 			{sdk.Let("granted"), sdk.OneOf(sdk.Arr{}).Default(sdk.P("privileges"))},
 			{sdk.Let("cluster"), sdk.Raw("[for p in granted if p.scope == \"cluster\" {p}]")},
 			{sdk.Let("namespaced"), sdk.Raw("[for p in granted if p.scope == \"namespace\" {p}]")},
@@ -148,7 +148,7 @@ func ServiceAccount() ([]byte, error) {
 				})},
 			}},
 			{"cluster-role", sdk.Obj{
-				{"when", sdk.Raw("len(cluster) > 0")},
+				{"when", sdk.Gt(sdk.Len(cluster), 0)},
 				{"resource", sdk.All(role, sdk.Obj{
 					{kind, "ClusterRole"},
 					{name, clusterName},
@@ -156,7 +156,7 @@ func ServiceAccount() ([]byte, error) {
 				})},
 			}},
 			{"cluster-role-binding", sdk.Obj{
-				{"when", sdk.Raw("len(cluster) > 0")},
+				{"when", sdk.Gt(sdk.Len(cluster), 0)},
 				{"resource", sdk.All(binding, sdk.Obj{
 					{kind, "ClusterRole"},
 					{name, clusterName},
@@ -164,7 +164,7 @@ func ServiceAccount() ([]byte, error) {
 				})},
 			}},
 			{"role", sdk.Obj{
-				{"when", sdk.Raw("len(namespaced) > 0")},
+				{"when", sdk.Gt(sdk.Len(namespaced), 0)},
 				{"resource", sdk.All(role, sdk.Obj{
 					{kind, "Role"},
 					{name, account_},
@@ -172,7 +172,7 @@ func ServiceAccount() ([]byte, error) {
 				})},
 			}},
 			{"role-binding", sdk.Obj{
-				{"when", sdk.Raw("len(namespaced) > 0")},
+				{"when", sdk.Gt(sdk.Len(namespaced), 0)},
 				{"resource", sdk.All(binding, sdk.Obj{
 					{kind, "Role"},
 					{name, account_},

@@ -59,12 +59,12 @@ pub fn sidecar() -> String {
 					"name" => obj! {
 						"type" => string_type(),
 						"required" => true,
-						"description" => cue("\"Specify the name of \\(#kind) container\""),
+						"description" => fmt!("Specify the name of {} container", kind.clone()),
 					},
 					"image" => obj! {
 						"type" => string_type(),
 						"required" => true,
-						"description" => cue("\"Specify the image of \\(#kind) container\""),
+						"description" => fmt!("Specify the image of {} container", kind.clone()),
 					},
 					"cmd" => obj! {
 						"type" => list_type(string_type()),

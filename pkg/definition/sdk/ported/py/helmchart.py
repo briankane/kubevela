@@ -1,9 +1,9 @@
 """helmchart, generated from its CUE by structured.GenerateSDK."""
-from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
+from vela_definitions.core import boolean, cue_type, enum, fmt, integer, list_of, number, string
 from vela_definitions.define import (Clause, Doc, For, If, LABEL_APP_COMPONENT, LABEL_APP_NAME, LABEL_APP_NAMESPACE,
                                      Let, NULL, all_of, and_, bool_type, call, context, cue, decl, each, enum_type, eq,
-                                     hidden, int_type, list_type, local, ne, not_, object_type, optional, or_, or_else,
-                                     param_of, param_refs, raw_param, string_type, usage)
+                                     hidden, int_type, len_, list_type, local, matches, ne, not_, object_type, optional,
+                                     or_, or_else, param_of, param_refs, raw_param, string_type, usage)
 from vela_definitions.roles import define_component
 from vela_definitions.kinds import config_map
 from vela_definitions.workload import HelmRender
@@ -11,6 +11,7 @@ from vela_definitions.workload import HelmRender
 p = param_refs()
 ctx = context()
 rendered = hidden("rendered")
+failed = local("failed")
 opts = local("opts")
 rel = local("rel")
 velaContext = local("velaContext")
@@ -173,13 +174,13 @@ print(define_component(
 		"type": "autodetects.core.oam.dev",
 		"resource": config_map({
 			"metadata": {
-				"name": cue("\"\\(rel.name)-helm-release\""),
+				"name": fmt("{}-helm-release", rel.name),
 				"namespace": rel.namespace,
 				"labels": {
 					LABEL_APP_NAME: ctx.appName,
 					LABEL_APP_NAMESPACE: ctx.namespace,
 					LABEL_APP_COMPONENT: ctx.name,
-					If(cue("params.chart.value.source =~ \"^[A-Za-z0-9]([A-Za-z0-9._-]{0,61}[A-Za-z0-9])?$\"")): {
+					If(matches(p.chart.source, "^[A-Za-z0-9]([A-Za-z0-9._-]{0,61}[A-Za-z0-9])?$")): {
 						"helm.oam.dev/chart": p.chart.source,
 					},
 				},
@@ -197,7 +198,7 @@ print(define_component(
 				If(p.chart.version.is_set()): {
 					"chartVersion": p.chart.version,
 				},
-				"resourceCount": cue("\"\\(len(_rendered.$returns.resources))\""),
+				"resourceCount": fmt("{}", len_(rendered["$returns"].resources)),
 			},
 		}),
 	},
@@ -222,7 +223,7 @@ print(define_component(
 		false,
 	][0]
 	if !met {c}]'''),
-		"healthy": eq(cue("len(failed)"), 0),
+		"healthy": eq(len_(failed), 0),
 		"message": cue("[if context.status.healthy {\"Deployed\"}, \"Deploying\"][0]"),
 	},
 ))

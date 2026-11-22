@@ -1,5 +1,5 @@
 // worker, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, def, Doc, each, eq, For, If, intType, labelAppComponent, labelAppName, Let, listType, local, ne, not, oneOf, optional, or, orElse, paramOf, paramRefs, rawParam, stringType, t, usage } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, def, Doc, each, eq, fmt, For, ge, If, intType, labelAppComponent, labelAppName, Let, listType, local, ne, not, oneOf, optional, or, orElse, paramOf, paramRefs, rawParam, stringType, t, usage } from "../../ts/typed";
 import { defineComponent } from "../../ts/roles";
 import { deployment } from "../../ts/kinds";
 
@@ -8,6 +8,7 @@ const ctx = context();
 const healthProbe = def("HealthProbe");
 const deDupVolumesArray = local("deDupVolumesArray");
 const mountsArray = local("mountsArray");
+const observed = local("observed");
 const out = local("out");
 const ready = local("ready");
 const replicas = local("replicas");
@@ -285,8 +286,8 @@ console.log(defineComponent({
 		[Let("updated")]: orElse(out.status.updatedReplicas, 0),
 		[Let("replicas")]: orElse(out.status.replicas, 0),
 		[Let("observed")]: orElse(out.status.observedGeneration, 0),
-		healthy: and(and(and(eq(out.spec.replicas, ready), eq(out.spec.replicas, updated)), eq(out.spec.replicas, replicas)), cue("(observed \u003e= out.metadata.generation)")),
-		message: cue("\"Ready:\\(ready)/\\(out.spec.replicas)\""),
+		healthy: and(and(and(eq(out.spec.replicas, ready), eq(out.spec.replicas, updated)), eq(out.spec.replicas, replicas)), ge(observed, out.metadata.generation)),
+		message: fmt`Ready:${ready}/${out.spec.replicas}`,
 	},
 	workload: {
 		type: "deployments.apps",

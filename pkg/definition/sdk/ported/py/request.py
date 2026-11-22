@@ -1,9 +1,10 @@
 """request, generated from its CUE by structured.GenerateSDK."""
-from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
+from vela_definitions.core import boolean, cue_type, enum, fmt, integer, list_of, number, string
 from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, def_,
-                                     each, eq, int_type, list_type, local, map_type, ne, not_, object_type, or_,
+                                     each, eq, ge, int_type, list_type, local, map_type, ne, not_, object_type, or_,
                                      param_of, param_refs, parameter_schema, raw_param, string_type, usage)
 from vela_definitions.roles import define_workflow_step
+from vela_definitions.stdlib import json_
 from vela_definitions.providers import HttpHTTPDo, HttpHTTPDoParams, OpConditionalWait, OpFail
 
 p = param_refs()
@@ -14,7 +15,7 @@ req = local("req")
 
 print(define_workflow_step(
 	"request",
-	imports=["encoding/json", "vela/http", "vela/op"],
+	imports=["vela/http", "vela/op"],
 	helpers={
 		# #Duration is a Go duration string, which the http provider bounds when the step runs.
 		duration: string_type.matches("^(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+$"),
@@ -63,19 +64,19 @@ print(define_workflow_step(
 		)),
 		"wait": all_of(OpConditionalWait, {
 			"continue": req["$returns"].is_set(),
-			"message": cue("\"Waiting for response from \\(params.url.value)\""),
+			"message": fmt("Waiting for response from {}", p.url),
 		}),
 		"fail": all_of(cue("op.#Steps"), {
-			If(cue("req.$returns.statusCode \u003e= 400")): {
+			If(ge(req["$returns"].statusCode, 400)): {
 				"requestFail": all_of(OpFail, {
-					"message": cue("\"request of \\(params.url.value) is fail: \\(req.$returns.statusCode)\""),
+					"message": fmt("request of {} is fail: {}", p.url, req["$returns"].statusCode),
 				}),
 			},
 		}),
 		If(req["$returns"].is_set()): {
 			"responseBody": req["$returns"].body,
-			If(cue("json.Valid(req.$returns.body)")): {
-				"response": cue("json.Unmarshal(req.$returns.body)"),
+			If(json_.valid(req["$returns"].body)): {
+				"response": json_.unmarshal(req["$returns"].body),
 			},
 		},
 	},

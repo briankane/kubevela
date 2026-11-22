@@ -45,7 +45,7 @@ func VelaComponent() ([]byte, error) {
 	s := sdk.Local("s")
 	return sdk.SourceDefinition{
 		Name:    "vela-component",
-		Imports: []string{"strings", "vela/kube"},
+		Imports: []string{"vela/kube"},
 		Helpers: sdk.Obj{
 			{applicationKind, sdk.NewApplication(sdk.Obj{})},
 			// An Application by name and namespace, as kube.#Get takes it.

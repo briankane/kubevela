@@ -1,6 +1,7 @@
 // request, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, def, Doc, each, eq, For, If, intType, Let, listType, local, mapType, ne, not, objectType, or, parameterSchema, paramOf, paramRefs, rawParam, stringType, t, usage } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, def, Doc, each, eq, fmt, For, ge, If, intType, Let, listType, local, mapType, ne, not, objectType, or, parameterSchema, paramOf, paramRefs, rawParam, stringType, t, usage } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
+import { json } from "../../ts/stdlib";
 import { http, op } from "../../ts/providers";
 
 const p = paramRefs();
@@ -11,7 +12,7 @@ const req = local("req");
 
 console.log(defineWorkflowStep({
 	name: "request",
-	imports: ["encoding/json", "vela/http", "vela/op"],
+	imports: ["vela/http", "vela/op"],
 	helpers: {
 		// #Duration is a Go duration string, which the http provider bounds when the step runs.
 		[duration]: stringType.matches("^(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+$"),
@@ -60,19 +61,19 @@ console.log(defineWorkflowStep({
 		}),
 		wait: all(op.ConditionalWait, {
 			continue: req.$returns.isSet(),
-			message: cue("\"Waiting for response from \\(params.url.value)\""),
+			message: fmt`Waiting for response from ${p.url}`,
 		}),
 		fail: all(cue("op.#Steps"), {
-			[If(cue("req.$returns.statusCode \u003e= 400"))]: {
+			[If(ge(req.$returns.statusCode, 400))]: {
 				requestFail: all(op.Fail, {
-					message: cue("\"request of \\(params.url.value) is fail: \\(req.$returns.statusCode)\""),
+					message: fmt`request of ${p.url} is fail: ${req.$returns.statusCode}`,
 				}),
 			},
 		}),
 		[If(req.$returns.isSet())]: {
 			responseBody: req.$returns.body,
-			[If(cue("json.Valid(req.$returns.body)"))]: {
-				response: cue("json.Unmarshal(req.$returns.body)"),
+			[If(json.valid(req.$returns.body))]: {
+				response: json.unmarshal(req.$returns.body),
 			},
 		},
 	},

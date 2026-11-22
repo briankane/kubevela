@@ -1,5 +1,5 @@
 """apply-deployment, generated from its CUE by structured.GenerateSDK."""
-from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
+from vela_definitions.core import boolean, cue_type, enum, fmt, integer, list_of, number, string
 from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, each, eq,
                                      local, ne, not_, or_, or_else, param_refs, raw_param)
 from vela_definitions.roles import define_workflow_step
@@ -34,14 +34,14 @@ print(define_workflow_step(
 				"spec": {
 					"selector": {
 						"matchLabels": {
-							"workflow.oam.dev/step-name": cue("\"\\(context.name)-\\(context.stepName)\""),
+							"workflow.oam.dev/step-name": fmt("{}-{}", ctx.name, ctx.stepName),
 						},
 					},
 					"replicas": p.replicas,
 					"template": {
 						"metadata": {
 							"labels": {
-								"workflow.oam.dev/step-name": cue("\"\\(context.name)-\\(context.stepName)\""),
+								"workflow.oam.dev/step-name": fmt("{}-{}", ctx.name, ctx.stepName),
 							},
 						},
 						"spec": {

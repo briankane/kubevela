@@ -129,6 +129,8 @@ def when(cond: Val[bool], v: T) -> T:
 def _cue(v: Any) -> str:
     if isinstance(v, Ref):
         return v._path
+    if isinstance(v, (list, tuple)):
+        return "[" + ", ".join(_cue(x) for x in v) + "]"
     return json.dumps(_publish(v), ensure_ascii=False)
 
 

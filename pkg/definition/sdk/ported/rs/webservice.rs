@@ -24,6 +24,7 @@ pub fn webservice() -> String {
 	let disabled = local("disabled");
 	let legacy = local("legacy");
 	let mounts = local("mounts");
+	let observed = local("observed");
 	let out = local("out");
 	let p_ = local("p");
 	let podVolumes = local("podVolumes");
@@ -36,7 +37,7 @@ pub fn webservice() -> String {
 	let v = local("v");
 	ComponentDefinition {
 		name: "webservice",
-		imports: vec!["strconv", "strings", "vela/k8s"],
+		imports: vec!["vela/k8s"],
 		helpers: Some(obj! {
 			// _Pod is a workload whose resource carries _pod, the pod template.
 			pod => all!(component_schema(), obj! {
@@ -312,7 +313,7 @@ pub fn webservice() -> String {
 				Let("portList") => arr![
 					each(Clause("if params.ports.value != _|_ for v in params.ports.value"), obj! {
 						Let("target") => or_else(v.get("containerPort"), v.get("port")),
-						Let("auto") => cue("\"port-\" + strconv.FormatInt(target, 10)"),
+						Let("auto") => add("port-", strconv::format_int(target.clone(), 10)),
 						"port" => v.get("port"),
 						"expose" => v.get("expose"),
 						"targetPort" => target.clone(),
@@ -585,14 +586,14 @@ pub fn webservice() -> String {
 				Let("updated") => or_else(out.get("status").get("updatedReplicas"), 0),
 				Let("replicas") => or_else(out.get("status").get("replicas"), 0),
 				Let("observed") => or_else(out.get("status").get("observedGeneration"), 0),
-				Let("disabled") => out.get("metadata").get("annotations").get("app.oam.dev/disable-health-check").is_set(),
+				Let("disabled") => at(out.get("metadata").get("annotations"), "app.oam.dev/disable-health-check").is_set(),
 				If(disabled.clone()) => obj! {
 					"healthy" => true,
 				},
 				If(not(disabled.clone())) => obj! {
-					"healthy" => and(and(and(eq(out.get("spec").get("replicas"), ready.clone()), eq(out.get("spec").get("replicas"), updated.clone())), eq(out.get("spec").get("replicas"), replicas.clone())), cue("(observed >= out.metadata.generation)")),
+					"healthy" => and(and(and(eq(out.get("spec").get("replicas"), ready.clone()), eq(out.get("spec").get("replicas"), updated.clone())), eq(out.get("spec").get("replicas"), replicas.clone())), ge(observed.clone(), out.get("metadata").get("generation"))),
 				},
-				"message" => cue("\"Ready:\\(ready)/\\(out.spec.replicas)\""),
+				"message" => fmt!("Ready:{}/{}", ready.clone(), out.get("spec").get("replicas")),
 			}),
 		}.into_value()),
 		with: vec![routed.clone().into_value()],

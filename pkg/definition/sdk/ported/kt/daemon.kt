@@ -23,6 +23,7 @@ private val current = local("current")
 private val desired = local("desired")
 private val legacy = local("legacy")
 private val mounts = local("mounts")
+private val observed = local("observed")
 private val out = local("out")
 private val p_ = local("p")
 private val podVolumes = local("podVolumes")
@@ -35,7 +36,7 @@ private val v_ = local("v")
 /** daemon publishes daemon. */
 fun daemon(): String = defineComponent(
 	name = "daemon",
-	imports = listOf("strconv", "vela/k8s"),
+	imports = listOf("vela/k8s"),
 	helpers = obj(
 		// _Pod is a workload whose resource carries _pod, the pod template.
 		pod to all(componentSchema, obj(
@@ -505,7 +506,7 @@ fun daemon(): String = defineComponent(
 				"port" to v_["port"],
 				"expose" to v_["expose"],
 				"protocol" to v_["protocol"],
-				"name" to orElse(v_["name"], cue("\"port-\" + strconv.FormatInt(v.port, 10)")),
+				"name" to orElse(v_["name"], add("port-", strconv.formatInt(v_["port"], 10))),
 			)),
 		),
 		pod_ to obj(
@@ -561,7 +562,7 @@ fun daemon(): String = defineComponent(
 		Let("current") to orElse(out["status"]["currentNumberScheduled"], 0),
 		Let("updated") to orElse(out["status"]["updatedNumberScheduled"], 0),
 		Let("observed") to orElse(out["status"]["observedGeneration"], 0),
-		"healthy" to and(and(and(eq(desired, ready), eq(desired, updated)), eq(desired, current)), cue("(observed >= out.metadata.generation)")),
-		"message" to cue("\"Ready:\\(ready)/\\(desired)\""),
+		"healthy" to and(and(and(eq(desired, ready), eq(desired, updated)), eq(desired, current)), ge(observed, out["metadata"]["generation"])),
+		"message" to fmt("Ready:{}/{}", ready, desired),
 	),
 )

@@ -47,7 +47,7 @@ export namespace metrics {
   export const PromCheck = provider<{ query: Expr<string>; metricEndpoint?: Expr<string>; condition: Expr<string>; failDuration?: Expr<string>; duration?: Expr<string> }, { message?: Expr<string>; failed: Expr<boolean>; result: Expr<boolean> }>("vela/metrics", "metrics.#PromCheck");
 }
 
-export namespace module {
+export namespace module_ {
   export const Render = provider<{ module: Expr<string>; registry?: Expr<string>; namespace?: Expr<string>; version?: Expr<string>; placement?: Expr<{ clusters?: Expr<Array<Expr<string>>>; clusterLabelSelector?: Expr<Record<string, Expr<string>>>; allowEmpty?: Expr<boolean> }> }, { application: Expr<Record<string, Expr<unknown>>>; [field: string]: unknown }>("vela/module", "module.#Render");
 }
 
