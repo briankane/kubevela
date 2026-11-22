@@ -1,5 +1,5 @@
 // export-service, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, Doc, each, eq, fmt, For, If, key, Let, listType, local, ne, not, or, paramRefs, rawParam, stringType, t } from "../../ts/typed";
+import { all, call, context, decl, fmt, For, If, key, listType, local, paramRefs, stringType, t } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
 import { endpoints, service } from "../../ts/kinds";
 import { kube, op } from "../../ts/providers";

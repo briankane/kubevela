@@ -1,5 +1,5 @@
 // gateway, generated from its CUE by structured.GenerateSDK.
-import { add, all, and, at, call, Clause, clauses, context, cue, decl, def, Doc, each, eq, field, firstOf, fmt, For, gt, If, intType, key, labelAppComponent, len, Let, local, lt, mapType, ne, not, oneOf, or, parameterSchema, paramOf, paramRefs, rawParam, stringType, t } from "../../ts/typed";
+import { add, all, at, clauses, context, decl, def, each, eq, field, firstOf, fmt, For, gt, If, intType, key, labelAppComponent, len, Let, local, lt, mapType, not, oneOf, parameterSchema, paramOf, paramRefs, stringType, t } from "../../ts/typed";
 import { defineTrait } from "../../ts/roles";
 import { service } from "../../ts/kinds";
 import { strconv } from "../../ts/stdlib";

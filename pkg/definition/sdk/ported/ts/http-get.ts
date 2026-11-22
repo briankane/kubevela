@@ -1,5 +1,5 @@
 // http-get, generated from its CUE by structured.GenerateSDK.
-import { all, and, anyType, at, boolType, call, Clause, context, cue, decl, def, Doc, each, eq, field, firstOf, fmt, For, gt, hidden, If, intType, Let, lt, ne, not, oneOf, or, paramRefs, rawParam, stringType, t } from "../../ts/typed";
+import { all, anyType, at, boolType, context, decl, def, each, field, firstOf, fmt, gt, hidden, If, intType, lt, oneOf, or, paramRefs, stringType, t } from "../../ts/typed";
 import { defineSource } from "../../ts/roles";
 import { json, strings, yaml } from "../../ts/stdlib";
 import { http } from "../../ts/source";

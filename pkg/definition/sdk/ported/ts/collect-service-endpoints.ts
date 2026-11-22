@@ -1,5 +1,5 @@
 // collect-service-endpoints, generated from its CUE by structured.GenerateSDK.
-import { all, and, anyType, at, call, Clause, clauses, context, cue, decl, Doc, each, embed, eq, field, fmt, For, gt, hidden, If, len, Let, listType, local, ne, not, oneOf, or, paramRefs, rawParam, t } from "../../ts/typed";
+import { all, anyType, at, call, clauses, context, decl, each, embed, eq, field, fmt, For, gt, hidden, If, len, listType, local, not, oneOf, or, paramRefs, t } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
 import { strconv } from "../../ts/stdlib";
 import { builtin, query } from "../../ts/providers";

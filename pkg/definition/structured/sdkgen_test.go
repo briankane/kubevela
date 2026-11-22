@@ -292,3 +292,18 @@ func pyDocs(t *testing.T, out map[string][]byte) {
 		out[strings.TrimSuffix(filepath.Base(f), ".py")] = doc
 	}
 }
+
+// A port is SDK code only: a definition holding what no SDK can say is an
+// error naming it, never CUE passed through.
+func TestGenerateSDKRefusesCUE(t *testing.T) {
+	src := `import "vela/definition"
+
+tags: definition.#Trait & {
+	description: "Labels a workload."
+	appliesTo: ["deployments.apps"]
+	patch: metadata: annotations: sizes: [1, ...int]
+}
+`
+	_, err := structured.GenerateSDK(src, packageBindings(t))
+	require.ErrorContains(t, err, `tags: no SDK writes 1 part(s) of it, starting "[1, ...int]"`)
+}

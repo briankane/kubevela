@@ -1,5 +1,5 @@
 // resource, generated from its CUE by structured.GenerateSDK.
-import { all, and, anyType, call, Clause, clauses, context, cue, decl, def, Doc, each, eq, firstOf, For, If, Let, listType, local, ne, not, numberType, oneOf, or, paramOf, paramRefs, patchKey, patchStrategy, rawParam, stringType, t, traitSchema, usage } from "../../ts/typed";
+import { all, and, anyType, clauses, context, decl, def, Doc, each, firstOf, If, Let, listType, local, ne, not, numberType, oneOf, paramOf, paramRefs, patchKey, patchStrategy, stringType, traitSchema, usage } from "../../ts/typed";
 import { defineTrait } from "../../ts/roles";
 
 const p = paramRefs();

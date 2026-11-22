@@ -1,5 +1,5 @@
 // apply-terraform-config, generated from its CUE by structured.GenerateSDK.
-import { all, and, at, call, Clause, clauses, closed, context, cue, decl, def, Doc, each, eq, field, fmt, For, If, key, Let, local, ne, not, objectType, oneOf, optional, or, paramOf, paramRefs, rawParam, stringType, t, usage } from "../../ts/typed";
+import { all, and, at, call, clauses, closed, context, decl, def, Doc, eq, field, fmt, For, If, key, local, not, objectType, oneOf, optional, paramOf, paramRefs, stringType, t, usage } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
 import { builtin, kube } from "../../ts/providers";
 

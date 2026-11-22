@@ -1,5 +1,5 @@
 // topologyspreadconstraints, generated from its CUE by structured.GenerateSDK.
-import { all, and, at, call, Clause, clauses, context, cue, decl, def, Doc, each, eq, For, If, intType, key, Let, listType, local, mapType, ne, not, oneOf, optional, or, paramOf, paramRefs, rawParam, stringType, t, traitSchema, usage } from "../../ts/typed";
+import { all, at, clauses, context, decl, def, Doc, each, For, If, intType, key, Let, listType, local, mapType, oneOf, optional, paramOf, paramRefs, stringType, traitSchema, usage } from "../../ts/typed";
 import { defineTrait } from "../../ts/roles";
 
 const p = paramRefs();

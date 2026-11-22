@@ -1,5 +1,5 @@
 // vela-env, generated from its CUE by structured.GenerateSDK.
-import { all, and, at, boolType, call, Clause, context, cue, decl, Doc, each, eq, firstOf, For, hidden, If, Let, mapType, ne, not, oneOf, or, paramRefs, rawParam, stringType, t } from "../../ts/typed";
+import { at, boolType, call, context, decl, each, firstOf, hidden, If, mapType, oneOf, paramRefs, stringType } from "../../ts/typed";
 import { defineSource } from "../../ts/roles";
 import { namespace } from "../../ts/kinds";
 import { kube } from "../../ts/source";

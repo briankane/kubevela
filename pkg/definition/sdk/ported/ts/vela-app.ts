@@ -1,5 +1,5 @@
 // vela-app, generated from its CUE by structured.GenerateSDK.
-import { all, and, anyType, boolType, call, Clause, clauses, context, cue, decl, def, Doc, each, embed, eq, field, firstOf, fmt, For, gt, hidden, If, key, len, Let, listType, local, mapType, ne, not, oneOf, optional, or, paramRefs, rawParam, sourceSchema, stringType, t } from "../../ts/typed";
+import { all, and, anyType, boolType, call, clauses, context, decl, def, each, embed, eq, field, firstOf, fmt, For, gt, hidden, If, key, len, Let, listType, local, mapType, ne, not, oneOf, optional, paramRefs, sourceSchema, stringType, t } from "../../ts/typed";
 import { defineSource } from "../../ts/roles";
 import { application } from "../../ts/kinds";
 import { kube } from "../../ts/source";

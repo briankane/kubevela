@@ -1,5 +1,5 @@
 // k8s-update-strategy, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, def, Doc, each, embed, eq, For, If, intType, Let, local, ne, not, oneOf, optional, or, paramOf, paramRefs, patchStrategy, rawParam, stringType, t, usage } from "../../ts/typed";
+import { all, and, context, decl, def, Doc, embed, eq, If, intType, Let, local, ne, oneOf, optional, paramOf, paramRefs, patchStrategy, stringType, t, usage } from "../../ts/typed";
 import { defineTrait } from "../../ts/roles";
 
 const p = paramRefs();

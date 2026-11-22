@@ -1,5 +1,5 @@
 // pure-ingress, generated from its CUE by structured.GenerateSDK.
-import { add, all, and, at, call, Clause, clauses, context, cue, decl, def, Doc, each, eq, field, firstOf, For, gt, If, intType, len, Let, local, lt, mapType, ne, not, or, parameterSchema, paramRefs, rawParam, stringType, t } from "../../ts/typed";
+import { add, all, at, clauses, context, decl, def, each, field, firstOf, For, gt, If, intType, len, Let, local, lt, mapType, not, parameterSchema, paramRefs, stringType } from "../../ts/typed";
 import { defineTrait } from "../../ts/roles";
 
 const p = paramRefs();

@@ -1,5 +1,5 @@
 // garbage-collect, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, def, Doc, each, enumType, eq, For, If, Let, listType, ne, not, oneOf, optional, or, paramOf, paramRefs, rawParam, stringType, t, usage } from "../../ts/typed";
+import { context, decl, def, Doc, enumType, listType, oneOf, optional, paramOf, paramRefs, stringType, t, usage } from "../../ts/typed";
 import { definePolicy } from "../../ts/roles";
 
 const p = paramRefs();

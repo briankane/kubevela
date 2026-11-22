@@ -1,5 +1,5 @@
 // vela-addon, generated from its CUE by structured.GenerateSDK.
-import { all, and, at, boolType, call, Clause, clauses, context, cue, decl, def, Doc, each, eq, field, firstOf, fmt, For, gt, hidden, If, len, Let, local, ne, not, oneOf, or, paramRefs, rawParam, sourceSchema, stringType, t } from "../../ts/typed";
+import { all, at, boolType, call, clauses, context, decl, def, each, eq, field, firstOf, fmt, gt, hidden, If, len, Let, local, oneOf, paramRefs, sourceSchema, stringType, t } from "../../ts/typed";
 import { defineSource } from "../../ts/roles";
 import { application } from "../../ts/kinds";
 import { kube } from "../../ts/source";

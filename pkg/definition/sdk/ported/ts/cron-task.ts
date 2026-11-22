@@ -1,5 +1,5 @@
 // cron-task, generated from its CUE by structured.GenerateSDK.
-import { all, and, at, call, Clause, clauses, componentSchema, context, cue, decl, def, Doc, each, embed, enumType, eq, For, ge, hidden, If, intType, labelAppComponent, labelAppName, len, Let, listType, local, lt, mapType, ne, not, oneOf, optional, or, orElse, paramOf, paramRefs, paramsSchema, rawParam, stringType, t, usage } from "../../ts/typed";
+import { all, and, at, clauses, componentSchema, context, decl, def, Doc, each, embed, enumType, eq, For, ge, hidden, If, intType, labelAppComponent, labelAppName, len, Let, listType, local, lt, mapType, not, oneOf, optional, orElse, paramOf, paramRefs, paramsSchema, stringType, t, usage } from "../../ts/typed";
 import { defineComponent } from "../../ts/roles";
 import { k8s } from "../../ts/workload";
 

@@ -1,5 +1,5 @@
 // vela-component, generated from its CUE by structured.GenerateSDK.
-import { add, all, and, anyType, at, boolType, call, Clause, clauses, context, cue, decl, def, Doc, each, embed, eq, field, firstOf, fmt, For, gt, hidden, If, key, len, Let, local, mapType, ne, not, oneOf, or, paramRefs, rawParam, sourceSchema, stringType, t } from "../../ts/typed";
+import { add, all, and, anyType, at, boolType, call, clauses, context, decl, def, each, embed, eq, field, firstOf, fmt, For, gt, hidden, If, key, len, Let, local, mapType, ne, oneOf, paramRefs, sourceSchema, stringType, t } from "../../ts/typed";
 import { defineSource } from "../../ts/roles";
 import { application } from "../../ts/kinds";
 import { strings } from "../../ts/stdlib";

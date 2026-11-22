@@ -1,5 +1,5 @@
 // apply-deployment, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, Doc, each, eq, fmt, For, If, Let, local, ne, not, or, orElse, paramRefs, rawParam, t } from "../../ts/typed";
+import { call, context, decl, eq, fmt, If, Let, local, orElse, paramRefs, t } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
 import { deployment } from "../../ts/kinds";
 import { builtin, kube } from "../../ts/providers";

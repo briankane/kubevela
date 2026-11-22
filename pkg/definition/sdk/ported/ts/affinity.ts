@@ -1,5 +1,5 @@
 // affinity, generated from its CUE by structured.GenerateSDK.
-import { all, and, anyType, at, call, Clause, clauses, context, cue, decl, def, Doc, each, embed, enumType, eq, field, fmt, For, If, intType, key, Let, listType, local, mapType, ne, not, objectType, oneOf, optional, or, paramOf, paramRefs, patchStrategy, rawParam, stringType, t, usage } from "../../ts/typed";
+import { all, and, anyType, at, clauses, context, decl, def, Doc, each, embed, enumType, eq, field, fmt, For, If, intType, key, Let, listType, local, mapType, ne, not, objectType, oneOf, optional, or, paramOf, paramRefs, patchStrategy, stringType, t, usage } from "../../ts/typed";
 import { defineTrait } from "../../ts/roles";
 import { list, strings } from "../../ts/stdlib";
 

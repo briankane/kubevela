@@ -1,5 +1,5 @@
 // webhook, generated from its CUE by structured.GenerateSDK.
-import { all, and, anyType, at, call, Clause, closed, context, cue, decl, def, Doc, each, eq, For, If, Let, local, ne, not, objectType, oneOf, open, or, parameterSchema, paramOf, paramRefs, rawParam, stringType, t, usage } from "../../ts/typed";
+import { all, and, anyType, at, call, closed, context, decl, def, Doc, If, Let, local, not, objectType, oneOf, open, parameterSchema, paramOf, paramRefs, stringType, usage } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
 import { application, secret } from "../../ts/kinds";
 import { base64, json } from "../../ts/stdlib";

@@ -1,5 +1,5 @@
 // cpuscaler, generated from its CUE by structured.GenerateSDK.
-import { all, and, anyType, call, Clause, context, cue, decl, def, Doc, each, eq, For, If, intType, Let, local, ne, not, open, or, paramRefs, paramsSchema, rawParam, stringType, t, traitSchema } from "../../ts/typed";
+import { all, anyType, context, decl, def, intType, Let, local, open, paramRefs, paramsSchema, stringType, t, traitSchema } from "../../ts/typed";
 import { defineTrait } from "../../ts/roles";
 
 const p = paramRefs();

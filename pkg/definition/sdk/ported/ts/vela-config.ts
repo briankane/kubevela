@@ -1,5 +1,5 @@
 // vela-config, generated from its CUE by structured.GenerateSDK.
-import { all, and, anyType, call, Clause, context, cue, decl, Doc, each, eq, For, hidden, If, Let, mapType, ne, not, optional, or, paramRefs, rawParam, sensitive, stringType, t } from "../../ts/typed";
+import { all, anyType, context, decl, Doc, hidden, If, mapType, optional, paramRefs, sensitive, stringType, t } from "../../ts/typed";
 import { defineSource } from "../../ts/roles";
 import { velaconfig } from "../../ts/source";
 

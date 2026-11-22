@@ -1,5 +1,5 @@
 // override, generated from its CUE by structured.GenerateSDK.
-import { all, and, boolType, call, Clause, context, cue, decl, def, Doc, each, eq, For, If, Let, listType, ne, not, objectType, optional, or, paramOf, paramRefs, rawParam, stringType, t, usage } from "../../ts/typed";
+import { boolType, context, decl, def, Doc, listType, objectType, optional, paramOf, paramRefs, stringType, t, usage } from "../../ts/typed";
 import { definePolicy } from "../../ts/roles";
 
 const p = paramRefs();

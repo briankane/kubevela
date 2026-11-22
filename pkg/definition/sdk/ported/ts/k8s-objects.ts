@@ -1,5 +1,5 @@
 // k8s-objects, generated from its CUE by structured.GenerateSDK.
-import { all, and, at, call, Clause, clauses, componentSchema, context, cue, decl, Doc, each, embed, eq, fmt, For, gt, If, key, len, Let, listType, local, ne, not, open, or, paramOf, paramRefs, rawParam, t } from "../../ts/typed";
+import { all, at, clauses, componentSchema, context, decl, embed, fmt, For, gt, If, key, len, Let, listType, local, open, paramOf, paramRefs } from "../../ts/typed";
 import { defineComponent } from "../../ts/roles";
 
 const p = paramRefs();

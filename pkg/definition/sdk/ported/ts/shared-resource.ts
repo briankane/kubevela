@@ -1,5 +1,5 @@
 // shared-resource, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, def, Doc, each, eq, For, If, Let, listType, local, ne, not, optional, or, paramRefs, policySchema, rawParam, stringType, t, usage } from "../../ts/typed";
+import { all, context, decl, def, Doc, Let, listType, local, optional, paramRefs, policySchema, stringType, usage } from "../../ts/typed";
 import { definePolicy } from "../../ts/roles";
 
 const p = paramRefs();

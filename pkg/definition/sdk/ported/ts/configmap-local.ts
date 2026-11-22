@@ -1,5 +1,5 @@
 // configmap-local, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, hidden, If, Let, mapType, ne, not, or, paramRefs, rawParam, stringType, t } from "../../ts/typed";
+import { call, context, decl, hidden, mapType, paramRefs, stringType, t } from "../../ts/typed";
 import { defineSource } from "../../ts/roles";
 import { configMap } from "../../ts/kinds";
 import { kube } from "../../ts/source";

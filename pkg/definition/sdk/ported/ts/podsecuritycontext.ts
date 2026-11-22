@@ -1,5 +1,5 @@
 // podsecuritycontext, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, clauses, context, cue, decl, def, Doc, each, enumType, eq, For, If, key, Let, listType, local, ne, not, optional, or, paramOf, paramRefs, rawParam, stringType, t, traitSchema } from "../../ts/typed";
+import { all, clauses, context, decl, def, Doc, enumType, For, If, key, Let, listType, local, optional, paramOf, paramRefs, stringType, t, traitSchema } from "../../ts/typed";
 import { defineTrait } from "../../ts/roles";
 
 const p = paramRefs();

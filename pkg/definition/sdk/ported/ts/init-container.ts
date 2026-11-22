@@ -1,5 +1,5 @@
 // init-container, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, def, Doc, each, eq, fmt, For, If, Let, listType, local, ne, not, optional, or, paramOf, paramRefs, patchKey, rawParam, stringType, t, traitSchema, usage } from "../../ts/typed";
+import { all, context, decl, def, Doc, fmt, If, Let, listType, local, optional, paramOf, paramRefs, patchKey, stringType, t, traitSchema, usage } from "../../ts/typed";
 import { defineTrait } from "../../ts/roles";
 import { list } from "../../ts/stdlib";
 

@@ -1,5 +1,5 @@
 // hostalias, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, clauses, context, cue, decl, Doc, each, eq, fmt, For, If, Let, listType, local, ne, not, or, orElse, paramOf, paramRefs, patchStrategy, rawParam, stringType, t } from "../../ts/typed";
+import { and, clauses, context, decl, Doc, each, eq, fmt, For, If, Let, listType, local, not, orElse, paramOf, paramRefs, patchStrategy, stringType } from "../../ts/typed";
 import { defineTrait } from "../../ts/roles";
 import { list, strings } from "../../ts/stdlib";
 

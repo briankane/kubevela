@@ -1,5 +1,5 @@
 // sidecar, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, def, Doc, each, eq, fmt, For, If, intType, Let, listType, local, ne, not, oneOf, optional, or, paramOf, paramRefs, patchKey, rawParam, stringType, t, traitSchema, usage } from "../../ts/typed";
+import { all, context, decl, def, Doc, each, fmt, For, If, intType, Let, listType, local, oneOf, optional, paramOf, paramRefs, patchKey, stringType, traitSchema, usage } from "../../ts/typed";
 import { defineTrait } from "../../ts/roles";
 
 const p = paramRefs();

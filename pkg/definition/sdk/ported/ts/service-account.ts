@@ -1,5 +1,5 @@
 // service-account, generated from its CUE by structured.GenerateSDK.
-import { add, all, and, call, Clause, clauses, context, cue, decl, def, Doc, each, enumType, eq, fmt, For, gt, If, len, Let, listType, local, ne, not, oneOf, optional, or, paramOf, paramRefs, patchStrategy, rawParam, stringType, t, usage } from "../../ts/typed";
+import { add, all, clauses, context, decl, def, Doc, each, enumType, eq, fmt, For, gt, If, len, Let, listType, local, oneOf, optional, paramOf, paramRefs, patchStrategy, stringType, t, usage } from "../../ts/typed";
 import { defineTrait } from "../../ts/roles";
 import { serviceAccount } from "../../ts/kinds";
 

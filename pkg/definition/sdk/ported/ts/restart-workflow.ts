@@ -1,5 +1,5 @@
 // restart-workflow, generated from its CUE by structured.GenerateSDK.
-import { all, and, anyType, at, call, Clause, clauses, context, cue, decl, def, Doc, each, embed, eq, field, fmt, For, gt, hidden, If, len, Let, local, ne, not, or, paramOf, paramRefs, rawParam, stringType, t } from "../../ts/typed";
+import { all, anyType, at, call, clauses, context, decl, def, each, embed, field, fmt, For, gt, hidden, If, len, local, ne, paramOf, paramRefs, stringType } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
 import { job } from "../../ts/kinds";
 import { builtin, kube } from "../../ts/providers";

@@ -1,5 +1,5 @@
 // addon, generated from its CUE by structured.GenerateSDK.
-import { all, and, at, boolType, call, Clause, clauses, componentSchema, context, cue, decl, def, Doc, each, eq, field, firstOf, fmt, For, gt, hidden, If, len, Let, listType, local, mapType, ne, not, objectType, optional, or, orElse, paramOf, paramRefs, rawParam, statusSchema, stringType, sub, t } from "../../ts/typed";
+import { all, and, at, boolType, clauses, componentSchema, context, decl, def, each, eq, field, firstOf, fmt, For, gt, hidden, If, len, Let, listType, local, mapType, ne, not, objectType, optional, orElse, paramOf, paramRefs, statusSchema, stringType, sub, t } from "../../ts/typed";
 import { defineComponent } from "../../ts/roles";
 import { addon } from "../../ts/workload";
 

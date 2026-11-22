@@ -1,5 +1,5 @@
 // statefulset, generated from its CUE by structured.GenerateSDK.
-import { add, all, and, anyType, at, boolType, call, Clause, clauses, componentSchema, context, cue, decl, def, Doc, each, embed, enumType, eq, firstOf, fmt, For, ge, hidden, If, intType, key, labelAppComponent, labelAppComponentRevision, labelAppName, len, Let, listType, local, lt, mapType, ne, not, oneOf, optional, or, orElse, paramOf, paramRefs, paramsSchema, patchKey, rawParam, statusSchema, stringType, t, usage } from "../../ts/typed";
+import { add, all, and, anyType, at, boolType, clauses, componentSchema, context, decl, def, Doc, each, embed, enumType, eq, firstOf, fmt, For, ge, hidden, If, intType, key, labelAppComponent, labelAppComponentRevision, labelAppName, len, Let, listType, local, lt, mapType, ne, not, oneOf, optional, orElse, paramOf, paramRefs, paramsSchema, patchKey, statusSchema, stringType, usage } from "../../ts/typed";
 import { defineComponent } from "../../ts/roles";
 import { service } from "../../ts/kinds";
 import { strconv, strings } from "../../ts/stdlib";

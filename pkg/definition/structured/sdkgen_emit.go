@@ -36,10 +36,9 @@ type SDKCode struct {
 }
 
 // GenerateSDK writes a definition, as Split or LoadDir writes it, as code
-// for the TypeScript, Go, Python, Kotlin and Rust SDKs. Each publishes the document the
-// definition reads back as: objects, lists, literals, reads of params and
-// context, conditions and calls of the package functions bindings has are
-// the SDK's own; anything else is CUE as is.
+// for the TypeScript, Go, Python, Kotlin and Rust SDKs. Each publishes the
+// document the definition reads back as, in the SDK's own terms only: a
+// definition holding anything the SDKs cannot say is an error.
 func GenerateSDK(src string, bindings Bindings) (*SDKCode, error) {
 	d, err := readSDKDef(src, bindings)
 	if err != nil {
@@ -60,7 +59,17 @@ func GenerateSDK(src string, bindings Bindings) (*SDKCode, error) {
 			return nil, err
 		}
 	}
+	// A port is SDK code only: what the SDKs cannot say is a gap to close in
+	// them, not CUE to pass through.
+	if len(d.cue) > 0 {
+		return nil, fmt.Errorf("%s: no SDK writes %d part(s) of it, starting %q", d.name, len(d.cue), firstLine(d.cue[0]))
+	}
 	return out, nil
+}
+
+func firstLine(s string) string {
+	first, _, _ := strings.Cut(s, "\n")
+	return first
 }
 
 func goName(name string) string {
@@ -82,6 +91,9 @@ func goName(name string) string {
 
 // lang is what differs between the SDKs' code.
 type lang struct {
+	// cue, when set, gathers the CUE the code writes as is, which
+	// GenerateSDK refuses.
+	cue *[]string
 	str                 func(string) string // a string literal
 	rawStr              func(string) string // CUE source, which may span lines
 	null                string
@@ -143,6 +155,7 @@ func (l lang) node(n gNode, ind string) string {
 			return v.String()
 		}
 	case gRaw:
+		l.needsCUE(x.src)
 		return l.call(l.names["cue"], l.rawStr(x.src))
 	case gRef:
 		return l.ref(l, x)
@@ -260,6 +273,7 @@ func (l lang) node(n gNode, ind string) string {
 			case p.node != nil:
 				v = l.node(p.node, in)
 			default:
+				l.needsCUE(p.raw)
 				v = l.call(l.names["rawParam"], l.rawStr(p.raw))
 			}
 			b.WriteString(in + l.kv(l.str(p.name), v) + ",\n")
@@ -479,6 +493,13 @@ func (l lang) taken(more ...map[string]bool) map[string]bool {
 	return out
 }
 
+// needsCUE notes src, CUE the code would write as is.
+func (l lang) needsCUE(src string) {
+	if l.cue != nil {
+		*l.cue = append(*l.cue, strings.TrimSpace(src))
+	}
+}
+
 func (l lang) used(name string) string {
 	if l.use != nil {
 		return l.use(name)
@@ -501,12 +522,14 @@ func (l lang) clauseKey(f gField, ind string) string {
 		}
 		return l.call(l.used(l.names["clauses"]), keys...)
 	}
+	l.needsCUE(f.key)
 	return l.call(l.names["clause"], l.str(f.key))
 }
 
 // helpers writes a definition's helpers as code: built like the spec, or CUE as is.
 func (l lang) helpers(n gNode, ind string) string {
 	if r, ok := n.(gRaw); ok {
+		l.needsCUE(r.src)
 		return l.rawStr(r.src)
 	}
 	return l.node(n, ind)
@@ -525,8 +548,10 @@ func modifiers(p gParam, l lang, describe, def, defCue, optional, short, hidden,
 		} else if _, isLit := p.def.(gLit); !isLit && !isRaw(p.def) {
 			b.WriteString(l.method("", l.names["defaultFrom"]) + "(" + l.node(p.def, "") + ")")
 		} else if defCue != "" {
+			l.needsCUE(p.defSrc)
 			b.WriteString(l.method("", defCue) + "(" + l.str(p.defSrc) + ")")
 		} else {
+			l.needsCUE(p.defSrc)
 			b.WriteString(l.method("", def) + "(" + l.call(l.names["cue"], l.str(p.defSrc)) + ")")
 		}
 	}
@@ -684,7 +709,7 @@ func emitTS(d *sdkDef) (string, error) {
 	if l.stds["$fmt"] {
 		names["fmt"] = true
 	}
-	imports := tsImports(names)
+	imports := tsImports(names, b.String())
 	importSet := map[string]bool{}
 	for _, n := range imports {
 		importSet[n] = true
@@ -707,13 +732,16 @@ func emitTS(d *sdkDef) (string, error) {
 	return head + "\nconst p = paramRefs();\nconst ctx = context();\n" + decls + "\n" + body, nil
 }
 
-// tsImports are the typed module's names a port uses: those every port may,
-// and the types, schemas and operators it does.
-func tsImports(used map[string]bool) []string {
-	names := map[string]bool{}
-	for _, n := range []string{"all", "and", "call", "Clause", "context", "cue", "decl", "Doc", "each", "eq", "For", "If", "Let",
-		"ne", "not", "or", "paramRefs", "rawParam", "t"} {
-		names[n] = true
+// tsImports are the typed module's names a port uses: paramRefs and
+// context, which every port declares, those of the common ones code calls,
+// and the types, schemas and operators it uses.
+func tsImports(used map[string]bool, code string) []string {
+	names := map[string]bool{"context": true, "paramRefs": true}
+	for _, n := range []string{"all", "and", "call", "Clause", "cue", "decl", "Doc", "each", "eq", "For", "If", "Let",
+		"ne", "not", "or", "rawParam", "t"} {
+		if regexp.MustCompile(`\b` + n + `[(.]`).MatchString(code) {
+			names[n] = true
+		}
 	}
 	for n := range used {
 		names[n] = true
@@ -986,9 +1014,11 @@ func init() {
 			t = "sdk.ListOf(sdk." + names[args[0]] + "())"
 			def = ""
 		case "cue":
-			t = "sdk.CueType(" + goLang.rawStr(args[0]) + ")"
 			if p.typNode != nil {
 				t = "sdk.ParamOf(" + l.node(p.typNode, "\t\t") + ")"
+			} else {
+				l.needsCUE(args[0])
+				t = "sdk.CueType(" + goLang.rawStr(args[0]) + ")"
 			}
 		default:
 			t = "sdk." + names[kind] + "()"
@@ -1010,6 +1040,7 @@ complex copy delete imag len make max min new panic print println real recover s
 
 func emitGo(d *sdkDef, fn string) (string, error) {
 	l := goLang
+	l.cue = &d.cue
 	l.locs = map[string]bool{}
 	set := roleSet(d.kind)
 	q := "sdk"

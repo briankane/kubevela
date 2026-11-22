@@ -1,5 +1,5 @@
 // notification, generated from its CUE by structured.GenerateSDK.
-import { all, and, anyType, at, boolType, call, Clause, closed, context, cue, decl, def, Doc, each, embed, eq, For, If, intType, Let, listType, local, ne, not, objectType, oneOf, open, optional, or, paramOf, paramRefs, rawParam, stringType, t, usage } from "../../ts/typed";
+import { all, and, anyType, at, boolType, call, closed, context, decl, def, Doc, embed, If, intType, Let, listType, local, not, objectType, oneOf, open, optional, paramOf, paramRefs, stringType, usage } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
 import { secret } from "../../ts/kinds";
 import { base64, json } from "../../ts/stdlib";

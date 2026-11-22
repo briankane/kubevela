@@ -1,5 +1,5 @@
 // helmchart, generated from its CUE by structured.GenerateSDK.
-import { all, and, at, boolType, call, Clause, clauses, context, cue, decl, Doc, each, embed, enumType, eq, field, firstOf, fmt, For, gt, hidden, If, intType, key, labelAppComponent, labelAppName, labelAppNamespace, len, Let, letIn, listType, local, matches, ne, not, objectType, optional, or, orElse, paramOf, paramRefs, rawParam, stringType, t, usage } from "../../ts/typed";
+import { all, and, at, boolType, clauses, context, decl, Doc, each, embed, enumType, eq, field, firstOf, fmt, For, gt, hidden, If, intType, key, labelAppComponent, labelAppName, labelAppNamespace, len, Let, letIn, listType, local, matches, not, objectType, optional, or, orElse, paramOf, paramRefs, stringType, usage } from "../../ts/typed";
 import { defineComponent } from "../../ts/roles";
 import { configMap } from "../../ts/kinds";
 import { helm } from "../../ts/workload";

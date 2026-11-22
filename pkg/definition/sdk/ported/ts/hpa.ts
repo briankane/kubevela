@@ -1,5 +1,5 @@
 // hpa, generated from its CUE by structured.GenerateSDK.
-import { all, and, anyType, call, Clause, clauses, context, cue, decl, def, Doc, each, enumType, eq, firstOf, For, If, intType, Let, listType, local, lt, ne, not, oneOf, open, or, paramOf, paramRefs, paramsSchema, rawParam, stringType, t, traitSchema, usage } from "../../ts/typed";
+import { all, anyType, clauses, context, decl, def, Doc, each, enumType, eq, firstOf, For, If, intType, Let, listType, local, lt, oneOf, open, paramOf, paramRefs, paramsSchema, stringType, traitSchema, usage } from "../../ts/typed";
 import { defineTrait } from "../../ts/roles";
 
 const p = paramRefs();

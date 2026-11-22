@@ -123,6 +123,8 @@ const (
 
 // sdkDef is a definition as the SDKs build it.
 type sdkDef struct {
+	// cue is what the SDK code would write as CUE, which none may.
+	cue        []string
 	kind, name string
 	imports    []string
 	helpers    gNode // nil when there is none
