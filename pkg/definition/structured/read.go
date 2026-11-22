@@ -179,6 +179,12 @@ func Read(src string, compile Compile) (*Definition, bool, error) {
 				if d.Params, err = readParams(fv); err != nil {
 					return nil, true, fmt.Errorf("%s: %w", name, err)
 				}
+				// A definition that extends another may read its parameters too.
+				if !def.LookupPath(cue.ParsePath("extends")).Exists() {
+					if err := paramReads(pf.body, d.Params); err != nil {
+						return nil, true, fmt.Errorf("%s: %w", name, err)
+					}
+				}
 			case "render":
 				if fv.Exists() {
 					d.Slots[m.value] = strings.Join(f.path, ".")
@@ -516,4 +522,59 @@ func importsText(paths []string) string {
 // schemaText binds the schema to the let a stored template reads it through.
 func schemaText() string {
 	return "let " + schemaLet + " = {\n" + schemaPreamble.ReplaceAllString(Schema, "") + "}\n"
+}
+
+// paramReads refuses a read of params.<name> where no parameter has the name.
+// Only references the parser resolves to the definition's own params field
+// count, so a nested field or loop variable named params is left alone.
+func paramReads(body ast.Expr, params []Param) error {
+	declared := map[string]bool{}
+	for _, p := range params {
+		declared[p.Name] = true
+	}
+	own := map[ast.Node]bool{}
+	var operands func(e ast.Expr)
+	operands = func(e ast.Expr) {
+		switch x := e.(type) {
+		case *ast.BinaryExpr:
+			operands(x.X)
+			operands(x.Y)
+		case *ast.StructLit:
+			for _, el := range x.Elts {
+				if f, ok := el.(*ast.Field); ok && labelName(f.Label) == "params" {
+					own[f.Value] = true
+				}
+			}
+		}
+	}
+	operands(body)
+	var bad error
+	ast.Walk(body, func(n ast.Node) bool {
+		var x ast.Expr
+		var key string
+		switch r := n.(type) {
+		case *ast.SelectorExpr:
+			x, key = r.X, labelName(r.Sel)
+		case *ast.IndexExpr:
+			lit, ok := r.Index.(*ast.BasicLit)
+			if !ok || lit.Kind != token.STRING {
+				return true
+			}
+			x, key = r.X, unquoteOr(lit.Value)
+		default:
+			return true
+		}
+		if id, ok := x.(*ast.Ident); ok && bad == nil && own[id.Node] && !declared[key] {
+			bad = fmt.Errorf("params.%s: read, but no parameter is declared by that name", key)
+		}
+		return bad == nil
+	}, nil)
+	return bad
+}
+
+func unquoteOr(s string) string {
+	if u, err := unquote(s); err == nil {
+		return u
+	}
+	return s
 }

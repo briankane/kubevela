@@ -54,6 +54,13 @@ d: definition.#Component & {
 	workload: resource: {apiVersion: "v1", kind: "ConfigMap"}
 	outputs: o: {resouce: {apiVersion: "v1", kind: "Secret"}}
 }`, "resouce"},
+		"a parameter read that nothing declares": {`
+import "vela/definition"
+d: definition.#Trait & {
+	description: "x"
+	params: replicas: {type: int}
+	patch: spec: replicas: params.replcas.value
+}`, `params.replcas: read, but no parameter is declared by that name`},
 	}
 	{
 		for name, c := range cases {
@@ -62,5 +69,39 @@ d: definition.#Component & {
 				require.ErrorContains(t, def.FromCUEString(c.src, nil), c.want)
 			})
 		}
+	}
+}
+
+// Reads of params that are not the definition's own parameters are left to CUE.
+func TestParamReadsAccepted(t *testing.T) {
+	cases := map[string]string{
+		"a nested field named params": `
+import "vela/definition"
+d: definition.#Trait & {
+	description: "x"
+	params: n: {type: int}
+	patch: spec: {params: other: 1, v: params.other}
+}`,
+		"a loop variable named params": `
+import "vela/definition"
+d: definition.#Trait & {
+	description: "x"
+	params: n: {type: int}
+	patch: spec: list: [for params in [{a: 1}] {params.a}]
+}`,
+		"a definition that extends another, whose parameters it may read": `
+import "vela/definition"
+d: definition.#Trait & {
+	description: "x"
+	extends: "base"
+	params: n: {type: int}
+	patch: spec: v: params.fromBase.value
+}`,
+	}
+	for name, src := range cases {
+		t.Run(name, func(t *testing.T) {
+			def := &definition.Definition{Unstructured: unstructured.Unstructured{}}
+			require.NoError(t, def.FromCUEString(src, nil))
+		})
 	}
 }
