@@ -1,8 +1,8 @@
 """apply-terraform-config, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, fmt, integer, list_of, number, string
 from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, at, call, clauses, closed, context,
-                                     cue, decl, def_, each, eq, key, local, ne, not_, object_type, one_of, optional,
-                                     or_, param_of, param_refs, raw_param, string_type, usage)
+                                     cue, decl, def_, each, eq, field, key, local, ne, not_, object_type, one_of,
+                                     optional, or_, param_of, param_refs, raw_param, string_type, usage)
 from vela_definitions.roles import define_workflow_step
 from vela_definitions.providers import BuiltinConditionalWait, BuiltinFail, BuiltinFailParams, KubeApply, KubeApplyParams
 
@@ -11,6 +11,7 @@ ctx = context()
 namespacedRef = def_("NamespacedRef")
 apply = local("apply")
 f = local("f")
+params = local("params")
 
 print(define_workflow_step(
 	"apply-terraform-config",
@@ -74,8 +75,8 @@ print(define_workflow_step(
 						"jobEnv",
 						"writeConnectionSecretToRef",
 						"region",
-					]), If(cue("params[f].value").is_set())): {
-						key(f): cue("params[f].value"),
+					]), If(field(at(params, f), "value").is_set())): {
+						key(f): field(at(params, f), "value"),
 					},
 				},
 			},

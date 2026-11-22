@@ -15,12 +15,14 @@ const podTrait = local("PodTrait");
 const configMaps = local("configMaps");
 const emptyDirs = local("emptyDirs");
 const hostPaths = local("hostPaths");
+const i = local("i");
 const k = local("k");
 const mountOf = local("mountOf");
 const pvcs = local("pvcs");
 const secrets = local("secrets");
 const v_ = local("v");
 const vols = local("vols");
+const w = local("w");
 
 console.log(defineTrait({
 	name: "storage",
@@ -286,7 +288,9 @@ console.log(defineTrait({
 				spec: {
 					[Doc("volumes")]: patchKey("name"),
 					volumes: [
-						each(clauses(For("i, v", vols), If(cue("!list.Contains([for w in list.Slice(vols, 0, i) {w.name}], v.name)"))), v_),
+						each(clauses(For("i, v", vols), If(not(list.contains([
+							each(For("w", list.slice(vols, 0, i)), w.name),
+						], v_.name)))), v_),
 					],
 					containers: cue(String.raw`[{
 	// +patchKey=name

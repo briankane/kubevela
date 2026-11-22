@@ -419,6 +419,10 @@ func expandDocs(s string) (string, error) {
 		if err != nil {
 			return "", err
 		}
+		// An expression around it may bind tighter than its own operators.
+		if !strings.HasPrefix(text, "{") && !strings.HasPrefix(text, "[") {
+			text = "(" + text + ")"
+		}
 		b.WriteString(s[:i] + text)
 		s = s[i+1+j+1:]
 	}

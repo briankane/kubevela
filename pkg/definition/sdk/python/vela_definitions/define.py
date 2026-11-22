@@ -3,6 +3,7 @@ and CUE, with special keys for what a dict cannot say on its own."""
 from __future__ import annotations
 
 import json
+import re
 from typing import Any, Dict, Sequence, Tuple
 
 from .core import Action, P, Ref, Val, _cue, _publish
@@ -134,6 +135,15 @@ def len_(x: Any) -> Dyn:
 def at(x: Any, i: Any) -> Dyn:
     """The element i of a list, or the field i of an object."""
     return Dyn(f"{_cue(x)}[{_cue(i)}]")
+
+
+def field(v: Any, *path: str) -> Dyn:
+    """The field at path of v, a value that is not a reference, such as an
+    element: field(at(lbs, 0), "ip")."""
+    out = _cue(v)
+    for p in path:
+        out += "." + p if re.fullmatch(r"[#_$A-Za-z][$_A-Za-z0-9]*", p) else f"[{json.dumps(p, ensure_ascii=False)}]"
+    return Dyn(out)
 
 
 def first_of(*values: Any) -> Dyn:

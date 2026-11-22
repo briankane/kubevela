@@ -1,5 +1,5 @@
 // gateway, generated from its CUE by structured.GenerateSDK.
-import { add, all, and, at, call, Clause, clauses, context, cue, decl, def, Doc, each, eq, firstOf, fmt, For, gt, If, intType, key, labelAppComponent, len, Let, local, lt, mapType, ne, not, oneOf, or, parameterSchema, paramOf, paramRefs, rawParam, stringType, t } from "../../ts/typed";
+import { add, all, and, at, call, Clause, clauses, context, cue, decl, def, Doc, each, eq, field, firstOf, fmt, For, gt, If, intType, key, labelAppComponent, len, Let, local, lt, mapType, ne, not, oneOf, or, parameterSchema, paramOf, paramRefs, rawParam, stringType, t } from "../../ts/typed";
 import { defineTrait } from "../../ts/roles";
 import { service } from "../../ts/kinds";
 import { strconv } from "../../ts/stdlib";
@@ -176,6 +176,6 @@ console.log(defineTrait({
 			each(clauses(For("ig", ingresses), If(ig.spec.rules.isSet()), For("r", ig.spec.rules), If(r.host.isSet())), r.host),
 		],
 		healthy: gt(len(ingresses), 0),
-		message: firstOf(each(If(eq(len(lbs), 0)), add(add("No loadBalancer found, visiting by using 'vela port-forward ", ctx.appName), "'\n")), each(clauses(If(cue("lbs[0].ip").isSet()), If(gt(len(hosts), 0))), fmt`Visiting URL: ${at(hosts, 0)}, IP: ${cue("lbs[0].ip")}\n`), each(If(cue("lbs[0].ip").isSet()), fmt`Host not specified, visit the cluster or load balancer in front of the cluster, IP: ${cue("lbs[0].ip")}\n`), each(If(gt(len(hosts), 0)), fmt`Visiting URL: ${at(hosts, 0)}\n`), "Host not specified, visit the cluster or load balancer in front of the cluster\n"),
+		message: firstOf(each(If(eq(len(lbs), 0)), add(add("No loadBalancer found, visiting by using 'vela port-forward ", ctx.appName), "'\n")), each(clauses(If(field(at(lbs, 0), "ip").isSet()), If(gt(len(hosts), 0))), fmt`Visiting URL: ${at(hosts, 0)}, IP: ${field(at(lbs, 0), "ip")}\n`), each(If(field(at(lbs, 0), "ip").isSet()), fmt`Host not specified, visit the cluster or load balancer in front of the cluster, IP: ${field(at(lbs, 0), "ip")}\n`), each(If(gt(len(hosts), 0)), fmt`Visiting URL: ${at(hosts, 0)}\n`), "Host not specified, visit the cluster or load balancer in front of the cluster\n"),
 	},
 }));

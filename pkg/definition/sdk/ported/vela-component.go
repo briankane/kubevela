@@ -66,7 +66,7 @@ func VelaComponent() ([]byte, error) {
 			// The cluster an Application's service entry is placed in, the hub reporting none.
 			{clusterOf, sdk.Obj{
 				{service, sdk.AnyType},
-				{"out", sdk.FirstOf(sdk.Each(sdk.If(sdk.Raw("(*#service.cluster | \"\") != \"\"")), sdk.OneOf("").Default(service.Get("cluster"))), "local")},
+				{"out", sdk.FirstOf(sdk.Each(sdk.If(sdk.Ne(sdk.OneOf("").Default(service.Get("cluster")), "")), sdk.OneOf("").Default(service.Get("cluster"))), "local")},
 			}},
 			// A source reporting live status: kept for a minute, and never served stale.
 			{sdk.Let("LiveStatus"), sdk.All(sdk.SourceSchema, sdk.Obj{
@@ -111,7 +111,9 @@ func VelaComponent() ([]byte, error) {
 			{services, sdk.OneOf(sdk.Arr{}).Default(app.Get("$returns").Get("status").Get("services"))},
 			{named, sdk.Arr{
 				sdk.Each(sdk.Clauses(sdk.For("s", services), sdk.If(sdk.Eq(s.Get("name"), sdk.P("component")))), sdk.Obj{
-					{"cluster", sdk.Raw("(#ClusterOf & {#service: s}).out")},
+					{"cluster", sdk.Field(sdk.All(clusterOf, sdk.Obj{
+						{service, s},
+					}), "out")},
 					{"svc", s},
 				}),
 			}},
@@ -124,7 +126,7 @@ func VelaComponent() ([]byte, error) {
 					sdk.Each(sdk.For("p", named), p_.Get("cluster")),
 				}, ", "))),
 			}},
-			{svc, sdk.FirstOf(sdk.Each(sdk.If(sdk.Gt(sdk.Len(matches), 0)), sdk.Raw("_matches[0].svc")), sdk.Obj{})},
+			{svc, sdk.FirstOf(sdk.Each(sdk.If(sdk.Gt(sdk.Len(matches), 0)), sdk.Field(sdk.At(matches, 0), "svc")), sdk.Obj{})},
 			{traits, sdk.OneOf(sdk.Arr{}).Default(svc.Get("traits"))},
 			{"output", sdk.Obj{
 				{"name", sdk.P("component")},

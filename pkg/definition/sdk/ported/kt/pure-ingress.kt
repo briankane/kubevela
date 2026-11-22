@@ -102,7 +102,7 @@ fun pureIngress(): String = defineTrait(
 	status = obj(
 		Let("lb") to ctx["outputs"]["ingress"]["status"]["loadBalancer"],
 		Let("rules") to ctx["outputs"]["ingress"]["spec"]["rules"],
-		Let("host") to firstOf(each(clauses(If(rules.isSet()), If(gt(len(rules), 0)), If(cue("rules[0].host").isSet())), cue("rules[0].host")), ""),
-		"message" to firstOf(each(If(not(lb["ingress"].isSet())), add(add("No loadBalancer found, visiting by using 'vela port-forward ", ctx["appName"]), " --route'\n")), each(clauses(If(lb["ingress"].isSet()), If(gt(len(lb["ingress"]), 0)), If(cue("lb.ingress[0].ip").isSet())), add(add(add("Visiting URL: ", host), ", IP: "), cue("lb.ingress[0].ip"))), each(clauses(If(lb["ingress"].isSet()), If(gt(len(lb["ingress"]), 0))), add("Visiting URL: ", host))),
+		Let("host") to firstOf(each(clauses(If(rules.isSet()), If(gt(len(rules), 0)), If(field(at(rules, 0), "host").isSet())), field(at(rules, 0), "host")), ""),
+		"message" to firstOf(each(If(not(lb["ingress"].isSet())), add(add("No loadBalancer found, visiting by using 'vela port-forward ", ctx["appName"]), " --route'\n")), each(clauses(If(lb["ingress"].isSet()), If(gt(len(lb["ingress"]), 0)), If(field(at(lb["ingress"], 0), "ip").isSet())), add(add(add("Visiting URL: ", host), ", IP: "), field(at(lb["ingress"], 0), "ip"))), each(clauses(If(lb["ingress"].isSet()), If(gt(len(lb["ingress"]), 0))), add("Visiting URL: ", host))),
 	),
 )

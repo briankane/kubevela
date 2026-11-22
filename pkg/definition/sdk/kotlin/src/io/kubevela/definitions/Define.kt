@@ -153,6 +153,10 @@ fun len(x: Any?): Ref<Nothing> = Ref("len(" + cueOf(x) + ")")
 /** at is the element i of a list, or the field i of an object. */
 fun at(x: Any?, i: Any?): Ref<Nothing> = Ref(cueOf(x) + "[" + cueOf(i) + "]")
 
+/** field is the field at path of v, a value that is not a reference, such as an element: field(at(lbs, 0), "ip"). */
+fun field(v: Any?, vararg path: String): Ref<Nothing> =
+    Ref(path.fold(cueOf(v)) { out, p -> out + if (Regex("^[#_\$A-Za-z][\$_A-Za-z0-9]*$").matches(p)) ".$p" else "[" + quote(p) + "]" })
+
 /** firstOf is the first of values present: each(If(c), v) is present only when c holds. */
 fun firstOf(vararg values: Any?): Ref<Nothing> = Ref(cueOf(values.toList()) + "[0]")
 

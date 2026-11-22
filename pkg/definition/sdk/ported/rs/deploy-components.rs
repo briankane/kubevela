@@ -40,7 +40,7 @@ pub fn deploy_components() -> String {
 				each(For("name, _", components.get("$returns").get("value")), name.clone()),
 			],
 			missingComponents => arr![
-				each(clauses!(For("entry", p("components")), If(cue("!list.Contains(_loadedNames, entry.name)"))), entry.get("name")),
+				each(clauses!(For("entry", p("components")), If(not(list::contains(loadedNames.clone(), entry.get("name"))))), entry.get("name")),
 			],
 			If(gt(len(missingComponents.clone()), 0)) => obj! {
 				"validateComponents" => call(BUILTIN_FAIL, BuiltinFailParams {

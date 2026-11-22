@@ -60,7 +60,7 @@ func DeployComponents() ([]byte, error) {
 				sdk.Each(sdk.For("name, _", components.Get("$returns").Get("value")), name),
 			}},
 			{missingComponents, sdk.Arr{
-				sdk.Each(sdk.Clauses(sdk.For("entry", sdk.P("components")), sdk.If(sdk.Raw("!list.Contains(_loadedNames, entry.name)"))), entry.Get("name")),
+				sdk.Each(sdk.Clauses(sdk.For("entry", sdk.P("components")), sdk.If(sdk.Not(sdk.Lists.Contains(loadedNames, entry.Get("name"))))), entry.Get("name")),
 			}},
 			{sdk.If(sdk.Gt(sdk.Len(missingComponents), 0)), sdk.Obj{
 				{"validateComponents", sdk.Call(sdk.BuiltinFail, sdk.BuiltinFailParams{

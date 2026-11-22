@@ -53,11 +53,11 @@ pub fn git_file() -> String {
 			path => p("path"),
 			"output" => obj! {
 				"found" => file.get("$returns").get("found"),
-				"content" => first_of!(each(If(not(file.get("$returns").get("found"))), Value::Null), cue(r#"(#Decoded & {
-	#text: _file.$returns.content
-	#json: strings.HasSuffix(_path, ".json")
-	#yaml: strings.HasSuffix(_path, ".yaml") || strings.HasSuffix(_path, ".yml")
-}).out"#)),
+				"content" => first_of!(each(If(not(file.get("$returns").get("found"))), Value::Null), field!(all!(decoded.clone(), obj! {
+					text => file.get("$returns").get("content"),
+					json_ => strings::has_suffix(path.clone(), ".json"),
+					yaml_ => or(strings::has_suffix(path.clone(), ".yaml"), strings::has_suffix(path.clone(), ".yml")),
+				}), "out")),
 			},
 		}.into(),
 		..Default::default()

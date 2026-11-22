@@ -19,12 +19,14 @@ podTrait = local("PodTrait")
 configMaps = local("configMaps")
 emptyDirs = local("emptyDirs")
 hostPaths = local("hostPaths")
+i = local("i")
 k = local("k")
 mountOf = local("mountOf")
 pvcs = local("pvcs")
 secrets = local("secrets")
 v_ = local("v")
 vols = local("vols")
+w = local("w")
 
 print(define_trait(
 	"storage",
@@ -290,7 +292,9 @@ print(define_trait(
 				"spec": {
 					Doc("volumes"): patch_key("name"),
 					"volumes": [
-						each(clauses(For("i, v", vols), If(cue("!list.Contains([for w in list.Slice(vols, 0, i) {w.name}], v.name)"))), v_),
+						each(clauses(For("i, v", vols), If(not_(list_.contains([
+							each(For("w", list_.slice(vols, 0, i)), w.name),
+						], v_.name)))), v_),
 					],
 					"containers": cue(r'''[{
 	// +patchKey=name

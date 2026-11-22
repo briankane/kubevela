@@ -1,5 +1,5 @@
 // collect-service-endpoints, generated from its CUE by structured.GenerateSDK.
-import { all, and, anyType, call, Clause, clauses, context, cue, decl, Doc, each, embed, eq, fmt, For, gt, hidden, If, len, Let, listType, local, ne, not, oneOf, or, paramRefs, rawParam, t } from "../../ts/typed";
+import { all, and, anyType, at, call, Clause, clauses, context, cue, decl, Doc, each, embed, eq, field, fmt, For, gt, hidden, If, len, Let, listType, local, ne, not, oneOf, or, paramRefs, rawParam, t } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
 import { strconv } from "../../ts/stdlib";
 import { builtin, query } from "../../ts/providers";
@@ -90,7 +90,7 @@ console.log(defineWorkflowStep({
 		}),
 		value: {
 			[If(gt(len(outputs.endpoints), 0))]: {
-				endpoint: cue("outputs.endpoints[0].endpoint"),
+				endpoint: field(at(outputs.endpoints, 0), "endpoint"),
 				[portStr]: strconv.formatInt(endpoint.port, 10),
 				url: fmt`${p.protocal}://${endpoint.host}:${portStr}`,
 			},

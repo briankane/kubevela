@@ -453,6 +453,29 @@ pub fn at(x: impl IntoValue, i: impl IntoValue) -> Cue {
     Cue(format!("{}[{}]", cue_of(x), cue_of(i)))
 }
 
+/// field_at is the field at path of v, a value that is not a reference,
+/// such as an element; field! takes the path as arguments.
+pub fn field_at(v: Value, path: &[&str]) -> Cue {
+    let mut out = cue_of(v);
+    for p in path {
+        let ident = p.chars().enumerate().all(|(i, c)| c == '#' && i == 0 || c == '_' || c == '$' || c.is_ascii_alphabetic() || (i > 0 && c.is_ascii_digit()));
+        if ident && !p.is_empty() {
+            out += &format!(".{p}");
+        } else {
+            out += &format!("[{}]", quote(p));
+        }
+    }
+    Cue(out)
+}
+
+/// field! is the field at the path of its first argument.
+#[macro_export]
+macro_rules! field {
+    ($v:expr $(, $p:expr)* $(,)?) => {
+        $crate::field_at($crate::IntoValue::into_value($v), &[$($p),*])
+    };
+}
+
 /// first_of_values is the first of values present: each(If(c), v) is
 /// present only when c holds; first_of! takes them as arguments.
 pub fn first_of_values(values: Vec<Value>) -> Cue {

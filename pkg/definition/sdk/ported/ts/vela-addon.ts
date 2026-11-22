@@ -1,5 +1,5 @@
 // vela-addon, generated from its CUE by structured.GenerateSDK.
-import { all, and, boolType, call, Clause, clauses, context, cue, decl, def, Doc, each, eq, firstOf, fmt, For, gt, hidden, If, len, Let, local, ne, not, oneOf, or, paramRefs, rawParam, sourceSchema, stringType, t } from "../../ts/typed";
+import { all, and, at, boolType, call, Clause, clauses, context, cue, decl, def, Doc, each, eq, field, firstOf, fmt, For, gt, hidden, If, len, Let, local, ne, not, oneOf, or, paramRefs, rawParam, sourceSchema, stringType, t } from "../../ts/typed";
 import { defineSource } from "../../ts/roles";
 import { application } from "../../ts/kinds";
 import { kube } from "../../ts/source";
@@ -54,8 +54,8 @@ console.log(defineSource({
 		[found]: gt(len(items), 0),
 		output: {
 			installed: found,
-			running: firstOf(each(clauses(If(found), If(eq(cue("(*_items[0].status.status | \"\")"), "running"))), true), false),
-			app: firstOf(each(If(found), cue("_items[0].metadata.name")), ""),
+			running: firstOf(each(clauses(If(found), If(eq(oneOf("").default(field(at(items, 0), "status", "status")), "running"))), true), false),
+			app: firstOf(each(If(found), field(at(items, 0), "metadata", "name")), ""),
 			namespace: addonNamespace,
 		},
 	},

@@ -7,6 +7,7 @@ pub fn request() -> String {
 	let duration = def("Duration");
 	let requestTimeout = def("RequestTimeout");
 	let f = local("f");
+	let params = local("params");
 	let req = local("req");
 	WorkflowStepDefinition {
 		name: "request",
@@ -58,8 +59,8 @@ pub fn request() -> String {
 							"timeout",
 							"headersFromSecret",
 							"ratelimiter",
-						]), If(cue("params[f].value").is_set())) => obj! {
-							key(f.clone()) => cue("params[f].value"),
+						]), If(field!(at(params.clone(), f.clone()), "value").is_set())) => obj! {
+							key(f.clone()) => field!(at(params.clone(), f.clone()), "value"),
 						},
 					},
 				},

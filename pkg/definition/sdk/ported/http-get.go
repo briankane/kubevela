@@ -68,11 +68,11 @@ func HttpGet() ([]byte, error) {
 			{contentType, sdk.OneOf("").Default(sdk.Strings.ToLower(sdk.At(sdk.At(res.Get("$returns").Get("header"), "Content-Type"), 0)))},
 			{"output", sdk.Obj{
 				{"statusCode", status},
-				{"content", sdk.Raw(`(#Decoded & {
-	#text: *_res.$returns.body | ""
-	#json: strings.Contains(_contentType, "json")
-	#yaml: strings.Contains(_contentType, "yaml") || strings.Contains(_contentType, "yml")
-}).out`)},
+				{"content", sdk.Field(sdk.All(decoded, sdk.Obj{
+					{text, sdk.OneOf("").Default(res.Get("$returns").Get("body"))},
+					{json, sdk.Strings.Contains(contentType, "json")},
+					{yaml, sdk.Or(sdk.Strings.Contains(contentType, "yaml"), sdk.Strings.Contains(contentType, "yml"))},
+				}), "out")},
 			}},
 		},
 	}.Publish()

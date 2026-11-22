@@ -121,8 +121,8 @@ func PureIngress() ([]byte, error) {
 		Status: sdk.Obj{
 			{sdk.Let("lb"), ctx.Get("outputs").Get("ingress").Get("status").Get("loadBalancer")},
 			{sdk.Let("rules"), ctx.Get("outputs").Get("ingress").Get("spec").Get("rules")},
-			{sdk.Let("host"), sdk.FirstOf(sdk.Each(sdk.Clauses(sdk.If(rules.IsSet()), sdk.If(sdk.Gt(sdk.Len(rules), 0)), sdk.If(sdk.Raw("rules[0].host").IsSet())), sdk.Raw("rules[0].host")), "")},
-			{"message", sdk.FirstOf(sdk.Each(sdk.If(sdk.Not(lb.Get("ingress").IsSet())), sdk.Add(sdk.Add("No loadBalancer found, visiting by using 'vela port-forward ", ctx.Get("appName")), " --route'\n")), sdk.Each(sdk.Clauses(sdk.If(lb.Get("ingress").IsSet()), sdk.If(sdk.Gt(sdk.Len(lb.Get("ingress")), 0)), sdk.If(sdk.Raw("lb.ingress[0].ip").IsSet())), sdk.Add(sdk.Add(sdk.Add("Visiting URL: ", host), ", IP: "), sdk.Raw("lb.ingress[0].ip"))), sdk.Each(sdk.Clauses(sdk.If(lb.Get("ingress").IsSet()), sdk.If(sdk.Gt(sdk.Len(lb.Get("ingress")), 0))), sdk.Add("Visiting URL: ", host)))},
+			{sdk.Let("host"), sdk.FirstOf(sdk.Each(sdk.Clauses(sdk.If(rules.IsSet()), sdk.If(sdk.Gt(sdk.Len(rules), 0)), sdk.If(sdk.Field(sdk.At(rules, 0), "host").IsSet())), sdk.Field(sdk.At(rules, 0), "host")), "")},
+			{"message", sdk.FirstOf(sdk.Each(sdk.If(sdk.Not(lb.Get("ingress").IsSet())), sdk.Add(sdk.Add("No loadBalancer found, visiting by using 'vela port-forward ", ctx.Get("appName")), " --route'\n")), sdk.Each(sdk.Clauses(sdk.If(lb.Get("ingress").IsSet()), sdk.If(sdk.Gt(sdk.Len(lb.Get("ingress")), 0)), sdk.If(sdk.Field(sdk.At(lb.Get("ingress"), 0), "ip").IsSet())), sdk.Add(sdk.Add(sdk.Add("Visiting URL: ", host), ", IP: "), sdk.Field(sdk.At(lb.Get("ingress"), 0), "ip"))), sdk.Each(sdk.Clauses(sdk.If(lb.Get("ingress").IsSet()), sdk.If(sdk.Gt(sdk.Len(lb.Get("ingress")), 0))), sdk.Add("Visiting URL: ", host)))},
 		},
 	}.Publish()
 }

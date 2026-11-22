@@ -29,6 +29,8 @@ func RestartWorkflow() ([]byte, error) {
 	paramCount := sdk.Hidden("paramCount")
 	script := sdk.Hidden("script")
 	job_ := sdk.Local("job")
+	k := sdk.Local("k")
+	params := sdk.Local("params")
 	return sdk.WorkflowStepDefinition{
 		Name:    "restart-workflow",
 		Imports: []string{"vela/builtin", "vela/kube"},
@@ -59,7 +61,7 @@ func RestartWorkflow() ([]byte, error) {
 					"at",
 					"after",
 					"every",
-				}), sdk.If(sdk.Raw("params[k].value").IsSet())), 1),
+				}), sdk.If(sdk.Field(sdk.At(params, k), "value").IsSet())), 1),
 			})},
 			{sdk.If(sdk.Ne(paramCount, 1)), sdk.Obj{
 				{"validateParams", sdk.Call(sdk.BuiltinFail, sdk.BuiltinFailParams{

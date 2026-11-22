@@ -42,7 +42,7 @@ fun deployComponents(): String = defineWorkflowStep(
 			each(For("name, _", components["\$returns"]["value"]), name),
 		),
 		missingComponents to arr(
-			each(clauses(For("entry", p("components")), If(cue("!list.Contains(_loadedNames, entry.name)"))), entry["name"]),
+			each(clauses(For("entry", p("components")), If(not(list.contains(loadedNames, entry["name"])))), entry["name"]),
 		),
 		If(gt(len(missingComponents), 0)) to obj(
 			"validateComponents" to call(BuiltinFail, BuiltinFailParams(

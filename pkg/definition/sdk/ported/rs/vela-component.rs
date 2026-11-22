@@ -43,7 +43,7 @@ pub fn vela_component() -> String {
 			// The cluster an Application's service entry is placed in, the hub reporting none.
 			clusterOf => obj! {
 				service => any_type(),
-				"out" => first_of!(each(If(cue("(*#service.cluster | \"\") != \"\"")), one_of!("").default(service.get("cluster"))), "local"),
+				"out" => first_of!(each(If(ne(one_of!("").default(service.get("cluster")), "")), one_of!("").default(service.get("cluster"))), "local"),
 			},
 			// A source reporting live status: kept for a minute, and never served stale.
 			Let("LiveStatus") => all!(source_schema(), obj! {
@@ -89,7 +89,9 @@ pub fn vela_component() -> String {
 			services => one_of!(arr![]).default(app.get("$returns").get("status").get("services")),
 			named => arr![
 				each(clauses!(For("s", services.clone()), If(eq(s.get("name"), p("component")))), obj! {
-					"cluster" => cue("(#ClusterOf & {#service: s}).out"),
+					"cluster" => field!(all!(clusterOf.clone(), obj! {
+						service => s.clone(),
+					}), "out"),
 					"svc" => s.clone(),
 				}),
 			],
@@ -102,7 +104,7 @@ pub fn vela_component() -> String {
 					each(For("p", named.clone()), p_.get("cluster")),
 				], ", "))),
 			],
-			svc => first_of!(each(If(gt(len(matches_.clone()), 0)), cue("_matches[0].svc")), obj! {}),
+			svc => first_of!(each(If(gt(len(matches_.clone()), 0)), field!(at(matches_.clone(), 0), "svc")), obj! {}),
 			traits => one_of!(arr![]).default(svc.get("traits")),
 			"output" => obj! {
 				"name" => p("component"),

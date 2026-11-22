@@ -1,8 +1,8 @@
 """http-get, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, fmt, integer, list_of, number, string
 from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, any_type, at, bool_type, call,
-                                     context, cue, decl, def_, each, eq, first_of, gt, hidden, int_type, lt, ne, not_,
-                                     one_of, or_, param_refs, raw_param, string_type)
+                                     context, cue, decl, def_, each, eq, field, first_of, gt, hidden, int_type, lt, ne,
+                                     not_, one_of, or_, param_refs, raw_param, string_type)
 from vela_definitions.roles import define_source
 from vela_definitions.stdlib import json_, strings, yaml
 
@@ -53,11 +53,11 @@ print(define_source(
 		contentType: one_of("").default(strings.to_lower(at(at(res["$returns"].header, "Content-Type"), 0))),
 		"output": {
 			"statusCode": status,
-			"content": cue(r'''(#Decoded & {
-	#text: *_res.$returns.body | ""
-	#json: strings.Contains(_contentType, "json")
-	#yaml: strings.Contains(_contentType, "yaml") || strings.Contains(_contentType, "yml")
-}).out'''),
+			"content": field(all_of(decoded, {
+				text: one_of("").default(res["$returns"].body),
+				json: strings.contains(contentType, "json"),
+				yaml_: or_(strings.contains(contentType, "yaml"), strings.contains(contentType, "yml")),
+			}), "out"),
 		},
 	},
 ))

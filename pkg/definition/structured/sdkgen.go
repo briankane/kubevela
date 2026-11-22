@@ -264,7 +264,7 @@ func (c *converter) operand(e ast.Expr) gNode {
 
 func boolish(n gNode) bool {
 	switch n.(type) {
-	case gRef, gRaw, gOp:
+	case gRef, gRaw, gOp, gStd:
 		return true
 	}
 	return false
@@ -308,6 +308,9 @@ func (c *converter) value(e ast.Expr) gNode {
 		}
 		if a, ok := c.action(x); ok {
 			return a
+		}
+		if f, ok := c.field(x); ok {
+			return f
 		}
 	case *ast.CallExpr:
 		if isIdentNamed(x.Fun, "close") && len(x.Args) == 1 {
@@ -376,9 +379,7 @@ func (c *converter) value(e ast.Expr) gNode {
 		}
 	case *ast.UnaryExpr:
 		if x.Op == token.NOT {
-			if v := c.operand(x.X); boolish(v) {
-				return gOp{"not", []gNode{v}}
-			}
+			return gOp{"not", []gNode{c.operand(x.X)}}
 		}
 		if x.Op == token.SUB {
 			if _, isLit := x.X.(*ast.BasicLit); !isLit {
@@ -418,25 +419,19 @@ func (c *converter) value(e ast.Expr) gNode {
 				return set
 			}
 		case x.Op == token.EQL || x.Op == token.NEQ:
-			a, b := c.operand(x.X), c.operand(x.Y)
-			if (boolish(a) || isLit(a)) && (boolish(b) || isLit(b)) {
-				op := "eq"
-				if x.Op == token.NEQ {
-					op = "ne"
-				}
-				return gOp{op, []gNode{a, b}}
+			op := "eq"
+			if x.Op == token.NEQ {
+				op = "ne"
 			}
+			return gOp{op, []gNode{c.operand(x.X), c.operand(x.Y)}}
 		case binaryOps[x.Op] != "":
 			return gOp{binaryOps[x.Op], []gNode{c.operand(x.X), c.operand(x.Y)}}
 		case x.Op == token.LAND || x.Op == token.LOR:
-			a, b := c.operand(x.X), c.operand(x.Y)
-			if boolish(a) && boolish(b) {
-				op := "and"
-				if x.Op == token.LOR {
-					op = "or"
-				}
-				return gOp{op, []gNode{a, b}}
+			op := "and"
+			if x.Op == token.LOR {
+				op = "or"
 			}
+			return gOp{op, []gNode{c.operand(x.X), c.operand(x.Y)}}
 		}
 	}
 	if r, ok := c.refOf(e); ok {
@@ -707,6 +702,40 @@ func isLit(n gNode) bool {
 // of one of these names is not read through one.
 var opNames = map[string]bool{"default": true, "eq": true, "ne": true, "isSet": true, "map": true, "gt": true,
 	"ge": true, "lt": true, "le": true, "and": true, "or": true, "not": true, "toJSON": true, "$cue": true}
+
+// field reads a field of a value that is not itself a reference, such as an
+// element: lbs[0].ip, or (#A & {...}).out.
+func (c *converter) field(e ast.Expr) (gNode, bool) {
+	if _, ok := c.refOf(e); ok {
+		return nil, false
+	}
+	var path []gNode
+	for {
+		switch x := e.(type) {
+		case *ast.SelectorExpr:
+			path = append([]gNode{gLit{labelName(x.Sel)}}, path...)
+			e = x.X
+			continue
+		case *ast.IndexExpr:
+			if b, ok := x.Index.(*ast.BasicLit); ok && b.Kind == token.STRING {
+				if s, err := literal.Unquote(b.Value); err == nil {
+					path = append([]gNode{gLit{s}}, path...)
+					e = x.X
+					continue
+				}
+			}
+		}
+		break
+	}
+	if len(path) == 0 {
+		return nil, false
+	}
+	v := c.value(e)
+	if isRaw(v) {
+		return nil, false
+	}
+	return gOp{"field", append([]gNode{v}, path...)}, true
+}
 
 // refOf reads params.<name>.value..., context... or a variable in scope.
 func (c *converter) refOf(e ast.Expr) (gRef, bool) {

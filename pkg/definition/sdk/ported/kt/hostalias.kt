@@ -8,9 +8,12 @@ private val aliases = local("aliases")
 private val b = local("b")
 private val e = local("e")
 private val existing = local("existing")
+private val existingIPs = local("existingIPs")
 private val extra = local("extra")
 private val h = local("h")
 private val have = local("have")
+private val i = local("i")
+private val j = local("j")
 private val names = local("names")
 
 /** hostalias publishes hostalias. */
@@ -59,19 +62,21 @@ fun hostalias(): String = defineTrait(
 								"hostnames" to list.concat(arr(
 									have,
 									arr(
-										each(clauses(For("i, h", extra), If(and(cue("(!list.Contains(have, h))"), cue("(!list.Contains(list.Slice(extra, 0, i), h))")))), h),
+										each(clauses(For("i, h", extra), If(and(not(list.contains(have, h)), not(list.contains(list.slice(extra, 0, i), h))))), h),
 									),
 								)),
 							)),
 						),
 						arr(
-							each(clauses(For("i, a", aliases), If(and(cue("(!list.Contains(existingIPs, a.ip))"), cue("(!list.Contains([for b in list.Slice(aliases, 0, i) {b.ip}], a.ip))")))), obj(
+							each(clauses(For("i, a", aliases), If(and(not(list.contains(existingIPs, a["ip"])), not(list.contains(arr(
+								each(For("b", list.slice(aliases, 0, i)), b["ip"]),
+							), a["ip"]))))), obj(
 								Let("names") to list.concat(arr(
 									each(clauses(For("b", aliases), If(eq(b["ip"], a["ip"]))), b["hostnames"]),
 								)),
 								"ip" to a["ip"],
 								"hostnames" to arr(
-									each(clauses(For("j, h", names), If(cue("!list.Contains(list.Slice(names, 0, j), h)"))), h),
+									each(clauses(For("j, h", names), If(not(list.contains(list.slice(names, 0, j), h)))), h),
 								),
 							)),
 						),

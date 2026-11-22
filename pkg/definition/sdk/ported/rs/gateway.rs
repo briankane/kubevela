@@ -172,7 +172,7 @@ pub fn gateway() -> String {
 				each(clauses!(For("ig", ingresses.clone()), If(ig.get("spec").get("rules").is_set()), For("r", ig.get("spec").get("rules")), If(r.get("host").is_set())), r.get("host")),
 			],
 			"healthy" => gt(len(ingresses.clone()), 0),
-			"message" => first_of!(each(If(eq(len(lbs.clone()), 0)), add(add("No loadBalancer found, visiting by using 'vela port-forward ", ctx().get("appName")), "'\n")), each(clauses!(If(cue("lbs[0].ip").is_set()), If(gt(len(hosts.clone()), 0))), fmt!("Visiting URL: {}, IP: {}\n", at(hosts.clone(), 0), cue("lbs[0].ip"))), each(If(cue("lbs[0].ip").is_set()), fmt!("Host not specified, visit the cluster or load balancer in front of the cluster, IP: {}\n", cue("lbs[0].ip"))), each(If(gt(len(hosts.clone()), 0)), fmt!("Visiting URL: {}\n", at(hosts.clone(), 0))), "Host not specified, visit the cluster or load balancer in front of the cluster\n"),
+			"message" => first_of!(each(If(eq(len(lbs.clone()), 0)), add(add("No loadBalancer found, visiting by using 'vela port-forward ", ctx().get("appName")), "'\n")), each(clauses!(If(field!(at(lbs.clone(), 0), "ip").is_set()), If(gt(len(hosts.clone()), 0))), fmt!("Visiting URL: {}, IP: {}\n", at(hosts.clone(), 0), field!(at(lbs.clone(), 0), "ip"))), each(If(field!(at(lbs.clone(), 0), "ip").is_set()), fmt!("Host not specified, visit the cluster or load balancer in front of the cluster, IP: {}\n", field!(at(lbs.clone(), 0), "ip"))), each(If(gt(len(hosts.clone()), 0)), fmt!("Visiting URL: {}\n", at(hosts.clone(), 0))), "Host not specified, visit the cluster or load balancer in front of the cluster\n"),
 		}.into(),
 		..Default::default()
 	}

@@ -13,9 +13,12 @@ aliases = local("aliases")
 b = local("b")
 e = local("e")
 existing = local("existing")
+existingIPs = local("existingIPs")
 extra = local("extra")
 h = local("h")
 have = local("have")
+i = local("i")
+j = local("j")
 names = local("names")
 
 print(define_trait(
@@ -63,19 +66,21 @@ print(define_trait(
 								"hostnames": list_.concat([
 									have,
 									[
-										each(clauses(For("i, h", extra), If(and_(cue("(!list.Contains(have, h))"), cue("(!list.Contains(list.Slice(extra, 0, i), h))")))), h),
+										each(clauses(For("i, h", extra), If(and_(not_(list_.contains(have, h)), not_(list_.contains(list_.slice(extra, 0, i), h))))), h),
 									],
 								]),
 							}),
 						],
 						[
-							each(clauses(For("i, a", aliases), If(and_(cue("(!list.Contains(existingIPs, a.ip))"), cue("(!list.Contains([for b in list.Slice(aliases, 0, i) {b.ip}], a.ip))")))), {
+							each(clauses(For("i, a", aliases), If(and_(not_(list_.contains(existingIPs, a.ip)), not_(list_.contains([
+								each(For("b", list_.slice(aliases, 0, i)), b.ip),
+							], a.ip))))), {
 								Let("names"): list_.concat([
 									each(clauses(For("b", aliases), If(eq(b.ip, a.ip))), b.hostnames),
 								]),
 								"ip": a.ip,
 								"hostnames": [
-									each(clauses(For("j, h", names), If(cue("!list.Contains(list.Slice(names, 0, j), h)"))), h),
+									each(clauses(For("j, h", names), If(not_(list_.contains(list_.slice(names, 0, j), h)))), h),
 								],
 							}),
 						],

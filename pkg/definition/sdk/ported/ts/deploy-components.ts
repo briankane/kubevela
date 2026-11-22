@@ -1,7 +1,7 @@
 // deploy-components, generated from its CUE by structured.GenerateSDK.
 import { all, and, call, Clause, clauses, context, cue, decl, Doc, each, eq, fmt, For, gt, hidden, If, key, len, Let, listType, local, ne, not, or, paramOf, paramRefs, rawParam, stringType, t, usage, workflowStepSchema } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
-import { strings } from "../../ts/stdlib";
+import { list, strings } from "../../ts/stdlib";
 import { builtin, multicluster, oam } from "../../ts/providers";
 
 const p = paramRefs();
@@ -43,7 +43,7 @@ console.log(defineWorkflowStep({
 			each(For("name, _", components.$returns.value), name),
 		],
 		[missingComponents]: [
-			each(clauses(For("entry", p.components), If(cue("!list.Contains(_loadedNames, entry.name)"))), entry.name),
+			each(clauses(For("entry", p.components), If(not(list.contains(loadedNames, entry.name)))), entry.name),
 		],
 		[If(gt(len(missingComponents), 0))]: {
 			validateComponents: call(builtin.Fail, {

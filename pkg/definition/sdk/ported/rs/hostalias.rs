@@ -8,9 +8,12 @@ pub fn hostalias() -> String {
 	let b = local("b");
 	let e = local("e");
 	let existing = local("existing");
+	let existingIPs = local("existingIPs");
 	let extra = local("extra");
 	let h = local("h");
 	let have = local("have");
+	let i = local("i");
+	let j = local("j");
 	let names = local("names");
 	TraitDefinition {
 		name: "hostalias",
@@ -57,19 +60,21 @@ pub fn hostalias() -> String {
 									"hostnames" => list::concat(arr![
 										have.clone(),
 										arr![
-											each(clauses!(For("i, h", extra.clone()), If(and(cue("(!list.Contains(have, h))"), cue("(!list.Contains(list.Slice(extra, 0, i), h))")))), h.clone()),
+											each(clauses!(For("i, h", extra.clone()), If(and(not(list::contains(have.clone(), h.clone())), not(list::contains(list::slice(extra.clone(), 0, i.clone()), h.clone()))))), h.clone()),
 										],
 									]),
 								}),
 							],
 							arr![
-								each(clauses!(For("i, a", aliases.clone()), If(and(cue("(!list.Contains(existingIPs, a.ip))"), cue("(!list.Contains([for b in list.Slice(aliases, 0, i) {b.ip}], a.ip))")))), obj! {
+								each(clauses!(For("i, a", aliases.clone()), If(and(not(list::contains(existingIPs.clone(), a.get("ip"))), not(list::contains(arr![
+									each(For("b", list::slice(aliases.clone(), 0, i.clone())), b.get("ip")),
+								], a.get("ip")))))), obj! {
 									Let("names") => list::concat(arr![
 										each(clauses!(For("b", aliases.clone()), If(eq(b.get("ip"), a.get("ip")))), b.get("hostnames")),
 									]),
 									"ip" => a.get("ip"),
 									"hostnames" => arr![
-										each(clauses!(For("j, h", names.clone()), If(cue("!list.Contains(list.Slice(names, 0, j), h)"))), h.clone()),
+										each(clauses!(For("j, h", names.clone()), If(not(list::contains(list::slice(names.clone(), 0, j.clone()), h.clone())))), h.clone()),
 									],
 								}),
 							],

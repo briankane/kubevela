@@ -9,6 +9,8 @@ private val job_ = def("job")
 private val paramCount = hidden("paramCount")
 private val script = hidden("script")
 private val job__ = local("job")
+private val k = local("k")
+private val params = local("params")
 
 /** restartWorkflow publishes restart-workflow. */
 fun restartWorkflow(): String = defineWorkflowStep(
@@ -41,7 +43,7 @@ fun restartWorkflow(): String = defineWorkflowStep(
 				"at",
 				"after",
 				"every",
-			)), If(cue("params[k].value").isSet())), 1),
+			)), If(field(at(params, k), "value").isSet())), 1),
 		)),
 		If(ne(paramCount, 1)) to obj(
 			"validateParams" to call(BuiltinFail, BuiltinFailParams(

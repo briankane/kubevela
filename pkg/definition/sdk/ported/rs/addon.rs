@@ -28,7 +28,7 @@ pub fn addon() -> String {
 				Let("unhealthy") => arr![
 					each(clauses!(For("s", services.clone()), If(not(s.get("healthy")))), s.clone()),
 				],
-				Let("first") => first_of!(each(clauses!(If(gt(len(unhealthy.clone()), 0)), If(cue("unhealthy[0].name").is_set())), cue("unhealthy[0].name")), ""),
+				Let("first") => first_of!(each(clauses!(If(gt(len(unhealthy.clone()), 0)), If(field!(at(unhealthy.clone(), 0), "name").is_set())), field!(at(unhealthy.clone(), 0), "name")), ""),
 				Let("reason") => first_of!(each(If(gt(len(unhealthy.clone()), 0)), fmt!(" {} unhealthy", first.clone())), each(If(and(ne(phase.clone(), "running"), ne(phase.clone(), ""))), fmt!(" {}", phase.clone())), ""),
 				"healthy" => and(eq(phase.clone(), "running"), eq(len(unhealthy.clone()), 0)),
 				// With nothing to count yet, the phase is all there is to report.

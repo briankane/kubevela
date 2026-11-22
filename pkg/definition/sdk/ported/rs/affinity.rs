@@ -24,6 +24,8 @@ pub fn affinity() -> String {
 	let params = local("params");
 	let passed = local("passed");
 	let podSpec = local("podSpec");
+	let schedKeys = local("schedKeys");
+	let scheduleAppComponents = local("scheduleAppComponents");
 	let scheduled = local("scheduled");
 	let t_ = local("t");
 	let type_ = local("type");
@@ -74,7 +76,7 @@ pub fn affinity() -> String {
 			skipScheduling => obj! {
 				"name" => string_type(),
 				"type" => string_type(),
-				"skip" => or(eq(type_.clone(), "raw"), and(eq(type_.clone(), "k8s-objects"), cue("(strings.HasSuffix(name, \"-ns\") || strings.HasSuffix(name, \"-namespace\"))"))),
+				"skip" => or(eq(type_.clone(), "raw"), and(eq(type_.clone(), "k8s-objects"), or(strings::has_suffix(name.clone(), "-ns"), strings::has_suffix(name.clone(), "-namespace")))),
 			},
 			// The pod affinity rules in Kubernetes' spelling.
 			podAffinity => obj! {
@@ -205,7 +207,7 @@ pub fn affinity() -> String {
 			// A pod spec with the scheduling keys replaced by the trait's.
 			Let("scheduled") => obj! {
 				spec => object_type(),
-				clauses!(For("k, v", spec.clone()), If(cue("!list.Contains(schedKeys, k)"))) => obj! {
+				clauses!(For("k, v", spec.clone()), If(not(list::contains(schedKeys.clone(), k.clone())))) => obj! {
 					key(k.clone()) => v.clone(),
 				},
 				embed() => podSpec.clone(),
@@ -219,10 +221,16 @@ pub fn affinity() -> String {
 				"components" => any_type(),
 				"out" => arr![
 					each(For("c", components.clone()), obj! {
-						If(cue("(#SkipScheduling & {name: c.name, type: c.type}).skip")) => obj! {
+						If(field!(all!(skipScheduling.clone(), obj! {
+							"name" => c.get("name"),
+							"type" => c.get("type"),
+						}), "skip")) => obj! {
 							embed() => c.clone(),
 						},
-						If(not(cue("(#SkipScheduling & {name: c.name, type: c.type}).skip"))) => obj! {
+						If(not(field!(all!(skipScheduling.clone(), obj! {
+							"name" => c.get("name"),
+							"type" => c.get("type"),
+						}), "skip"))) => obj! {
 							embed() => obj! {
 								clauses!(For("k, v", c.clone()), If(and(ne(k.clone(), "traits"), ne(k.clone(), "properties")))) => obj! {
 									key(k.clone()) => v.clone(),
@@ -380,7 +388,9 @@ pub fn affinity() -> String {
 			},
 			If(and(and(eq(ctx().get("output").get("kind"), "Application"), ctx().get("output").get("spec").is_set()), ctx().get("output").get("spec").get("components").is_set())) => obj! {
 				"spec" => obj! {
-					"components" => cue("(scheduleAppComponents & {components: context.output.spec.components}).out"),
+					"components" => field!(all!(scheduleAppComponents.clone(), obj! {
+						"components" => ctx().get("output").get("spec").get("components"),
+					}), "out"),
 				},
 			},
 		}.into(),
@@ -414,7 +424,9 @@ pub fn affinity() -> String {
 				If(and(and(eq(o.get("kind"), "Application"), o.get("spec").is_set()), o.get("spec").get("components").is_set())) => obj! {
 					key(name.clone()) => obj! {
 						"spec" => obj! {
-							"components" => cue("(scheduleAppComponents & {components: o.spec.components}).out"),
+							"components" => field!(all!(scheduleAppComponents.clone(), obj! {
+								"components" => o.get("spec").get("components"),
+							}), "out"),
 						},
 					},
 				},

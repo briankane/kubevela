@@ -1,9 +1,9 @@
 """request, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, fmt, integer, list_of, number, string
-from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, clauses, context, cue, decl,
-                                     def_, each, eq, ge, int_type, key, list_type, local, map_type, ne, not_,
-                                     object_type, or_, param_of, param_refs, parameter_schema, raw_param, string_type,
-                                     usage)
+from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, at, call, clauses, context, cue,
+                                     decl, def_, each, eq, field, ge, int_type, key, list_type, local, map_type, ne,
+                                     not_, object_type, or_, param_of, param_refs, parameter_schema, raw_param,
+                                     string_type, usage)
 from vela_definitions.roles import define_workflow_step
 from vela_definitions.stdlib import json_
 from vela_definitions.providers import HttpHTTPDo, OpConditionalWait, OpFail
@@ -13,6 +13,7 @@ ctx = context()
 duration = def_("Duration")
 requestTimeout = def_("RequestTimeout")
 f = local("f")
+params = local("params")
 req = local("req")
 
 print(define_workflow_step(
@@ -65,8 +66,8 @@ print(define_workflow_step(
 						"timeout",
 						"headersFromSecret",
 						"ratelimiter",
-					]), If(cue("params[f].value").is_set())): {
-						key(f): cue("params[f].value"),
+					]), If(field(at(params, f), "value").is_set())): {
+						key(f): field(at(params, f), "value"),
 					},
 				},
 			},

@@ -40,7 +40,7 @@ pub fn vela_app() -> String {
 			// The cluster an Application's service entry is placed in, the hub reporting none.
 			clusterOf => obj! {
 				service => any_type(),
-				"out" => first_of!(each(If(cue("(*#service.cluster | \"\") != \"\"")), one_of!("").default(service.get("cluster"))), "local"),
+				"out" => first_of!(each(If(ne(one_of!("").default(service.get("cluster")), "")), one_of!("").default(service.get("cluster"))), "local"),
 			},
 			// A source reporting live status: kept for a minute, and never served stale.
 			Let("LiveStatus") => all!(source_schema(), obj! {
@@ -95,7 +95,9 @@ pub fn vela_app() -> String {
 			placed => arr![
 				each(For("s", services.clone()), obj! {
 					"name" => s.get("name"),
-					"cluster" => cue("(#ClusterOf & {#service: s}).out"),
+					"cluster" => field!(all!(clusterOf.clone(), obj! {
+						service => s.clone(),
+					}), "out"),
 					"healthy" => s.get("healthy"),
 					"message" => one_of!("").default(s.get("message")),
 					"namespace" => one_of!("").default(s.get("namespace")),

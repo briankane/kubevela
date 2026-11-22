@@ -1,5 +1,5 @@
 // http-get, generated from its CUE by structured.GenerateSDK.
-import { all, and, anyType, at, boolType, call, Clause, context, cue, decl, def, Doc, each, eq, firstOf, fmt, For, gt, hidden, If, intType, Let, lt, ne, not, oneOf, or, paramRefs, rawParam, stringType, t } from "../../ts/typed";
+import { all, and, anyType, at, boolType, call, Clause, context, cue, decl, def, Doc, each, eq, field, firstOf, fmt, For, gt, hidden, If, intType, Let, lt, ne, not, oneOf, or, paramRefs, rawParam, stringType, t } from "../../ts/typed";
 import { defineSource } from "../../ts/roles";
 import { json, strings, yaml } from "../../ts/stdlib";
 
@@ -50,11 +50,11 @@ console.log(defineSource({
 		[contentType]: oneOf("").default(strings.toLower(at(at(res.$returns.header, "Content-Type"), 0))),
 		output: {
 			statusCode: status,
-			content: cue(String.raw`(#Decoded & {
-	#text: *_res.$returns.body | ""
-	#json: strings.Contains(_contentType, "json")
-	#yaml: strings.Contains(_contentType, "yaml") || strings.Contains(_contentType, "yml")
-}).out`),
+			content: field(all(decoded, {
+				[text]: oneOf("").default(res.$returns.body),
+				[json_]: strings.contains(contentType, "json"),
+				[yaml_]: or(strings.contains(contentType, "yaml"), strings.contains(contentType, "yml")),
+			}), "out"),
 		},
 	},
 }));

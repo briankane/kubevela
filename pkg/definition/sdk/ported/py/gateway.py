@@ -1,9 +1,9 @@
 """gateway, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, fmt, integer, list_of, number, string
 from vela_definitions.define import (Clause, Doc, For, If, LABEL_APP_COMPONENT, Let, NULL, add, all_of, and_, at, call,
-                                     clauses, context, cue, decl, def_, each, eq, first_of, gt, int_type, key, len_,
-                                     local, lt, map_type, ne, not_, one_of, or_, param_of, param_refs, parameter_schema,
-                                     raw_param, string_type)
+                                     clauses, context, cue, decl, def_, each, eq, field, first_of, gt, int_type, key,
+                                     len_, local, lt, map_type, ne, not_, one_of, or_, param_of, param_refs,
+                                     parameter_schema, raw_param, string_type)
 from vela_definitions.roles import define_trait
 from vela_definitions.kinds import service
 from vela_definitions.stdlib import strconv
@@ -180,6 +180,6 @@ print(define_trait(
 			each(clauses(For("ig", ingresses), If(ig.spec.rules.is_set()), For("r", ig.spec.rules), If(r.host.is_set())), r.host),
 		],
 		"healthy": gt(len_(ingresses), 0),
-		"message": first_of(each(If(eq(len_(lbs), 0)), add(add("No loadBalancer found, visiting by using 'vela port-forward ", ctx.appName), "'\n")), each(clauses(If(cue("lbs[0].ip").is_set()), If(gt(len_(hosts), 0))), fmt("Visiting URL: {}, IP: {}\n", at(hosts, 0), cue("lbs[0].ip"))), each(If(cue("lbs[0].ip").is_set()), fmt("Host not specified, visit the cluster or load balancer in front of the cluster, IP: {}\n", cue("lbs[0].ip"))), each(If(gt(len_(hosts), 0)), fmt("Visiting URL: {}\n", at(hosts, 0))), "Host not specified, visit the cluster or load balancer in front of the cluster\n"),
+		"message": first_of(each(If(eq(len_(lbs), 0)), add(add("No loadBalancer found, visiting by using 'vela port-forward ", ctx.appName), "'\n")), each(clauses(If(field(at(lbs, 0), "ip").is_set()), If(gt(len_(hosts), 0))), fmt("Visiting URL: {}, IP: {}\n", at(hosts, 0), field(at(lbs, 0), "ip"))), each(If(field(at(lbs, 0), "ip").is_set()), fmt("Host not specified, visit the cluster or load balancer in front of the cluster, IP: {}\n", field(at(lbs, 0), "ip"))), each(If(gt(len_(hosts), 0)), fmt("Visiting URL: {}\n", at(hosts, 0))), "Host not specified, visit the cluster or load balancer in front of the cluster\n"),
 	},
 ))

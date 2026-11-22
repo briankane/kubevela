@@ -174,6 +174,6 @@ fun gateway(): String = defineTrait(
 			each(clauses(For("ig", ingresses), If(ig["spec"]["rules"].isSet()), For("r", ig["spec"]["rules"]), If(r["host"].isSet())), r["host"]),
 		),
 		"healthy" to gt(len(ingresses), 0),
-		"message" to firstOf(each(If(eq(len(lbs), 0)), add(add("No loadBalancer found, visiting by using 'vela port-forward ", ctx["appName"]), "'\n")), each(clauses(If(cue("lbs[0].ip").isSet()), If(gt(len(hosts), 0))), fmt("Visiting URL: {}, IP: {}\n", at(hosts, 0), cue("lbs[0].ip"))), each(If(cue("lbs[0].ip").isSet()), fmt("Host not specified, visit the cluster or load balancer in front of the cluster, IP: {}\n", cue("lbs[0].ip"))), each(If(gt(len(hosts), 0)), fmt("Visiting URL: {}\n", at(hosts, 0))), "Host not specified, visit the cluster or load balancer in front of the cluster\n"),
+		"message" to firstOf(each(If(eq(len(lbs), 0)), add(add("No loadBalancer found, visiting by using 'vela port-forward ", ctx["appName"]), "'\n")), each(clauses(If(field(at(lbs, 0), "ip").isSet()), If(gt(len(hosts), 0))), fmt("Visiting URL: {}, IP: {}\n", at(hosts, 0), field(at(lbs, 0), "ip"))), each(If(field(at(lbs, 0), "ip").isSet()), fmt("Host not specified, visit the cluster or load balancer in front of the cluster, IP: {}\n", field(at(lbs, 0), "ip"))), each(If(gt(len(hosts), 0)), fmt("Visiting URL: {}\n", at(hosts, 0))), "Host not specified, visit the cluster or load balancer in front of the cluster\n"),
 	),
 )

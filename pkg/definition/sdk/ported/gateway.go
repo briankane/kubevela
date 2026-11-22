@@ -193,7 +193,7 @@ func Gateway() ([]byte, error) {
 				sdk.Each(sdk.Clauses(sdk.For("ig", ingresses), sdk.If(ig.Get("spec").Get("rules").IsSet()), sdk.For("r", ig.Get("spec").Get("rules")), sdk.If(r.Get("host").IsSet())), r.Get("host")),
 			}},
 			{"healthy", sdk.Gt(sdk.Len(ingresses), 0)},
-			{"message", sdk.FirstOf(sdk.Each(sdk.If(sdk.Eq(sdk.Len(lbs), 0)), sdk.Add(sdk.Add("No loadBalancer found, visiting by using 'vela port-forward ", ctx.Get("appName")), "'\n")), sdk.Each(sdk.Clauses(sdk.If(sdk.Raw("lbs[0].ip").IsSet()), sdk.If(sdk.Gt(sdk.Len(hosts), 0))), sdk.Fmt("Visiting URL: %v, IP: %v\n", sdk.At(hosts, 0), sdk.Raw("lbs[0].ip"))), sdk.Each(sdk.If(sdk.Raw("lbs[0].ip").IsSet()), sdk.Fmt("Host not specified, visit the cluster or load balancer in front of the cluster, IP: %v\n", sdk.Raw("lbs[0].ip"))), sdk.Each(sdk.If(sdk.Gt(sdk.Len(hosts), 0)), sdk.Fmt("Visiting URL: %v\n", sdk.At(hosts, 0))), "Host not specified, visit the cluster or load balancer in front of the cluster\n")},
+			{"message", sdk.FirstOf(sdk.Each(sdk.If(sdk.Eq(sdk.Len(lbs), 0)), sdk.Add(sdk.Add("No loadBalancer found, visiting by using 'vela port-forward ", ctx.Get("appName")), "'\n")), sdk.Each(sdk.Clauses(sdk.If(sdk.Field(sdk.At(lbs, 0), "ip").IsSet()), sdk.If(sdk.Gt(sdk.Len(hosts), 0))), sdk.Fmt("Visiting URL: %v, IP: %v\n", sdk.At(hosts, 0), sdk.Field(sdk.At(lbs, 0), "ip"))), sdk.Each(sdk.If(sdk.Field(sdk.At(lbs, 0), "ip").IsSet()), sdk.Fmt("Host not specified, visit the cluster or load balancer in front of the cluster, IP: %v\n", sdk.Field(sdk.At(lbs, 0), "ip"))), sdk.Each(sdk.If(sdk.Gt(sdk.Len(hosts), 0)), sdk.Fmt("Visiting URL: %v\n", sdk.At(hosts, 0))), "Host not specified, visit the cluster or load balancer in front of the cluster\n")},
 		},
 	}.Publish()
 }

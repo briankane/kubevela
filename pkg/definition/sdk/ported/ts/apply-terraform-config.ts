@@ -1,5 +1,5 @@
 // apply-terraform-config, generated from its CUE by structured.GenerateSDK.
-import { all, and, at, call, Clause, clauses, closed, context, cue, decl, def, Doc, each, eq, fmt, For, If, key, Let, local, ne, not, objectType, oneOf, optional, or, paramOf, paramRefs, rawParam, stringType, t, usage } from "../../ts/typed";
+import { all, and, at, call, Clause, clauses, closed, context, cue, decl, def, Doc, each, eq, field, fmt, For, If, key, Let, local, ne, not, objectType, oneOf, optional, or, paramOf, paramRefs, rawParam, stringType, t, usage } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
 import { builtin, kube } from "../../ts/providers";
 
@@ -8,6 +8,7 @@ const ctx = context();
 const namespacedRef = def("NamespacedRef");
 const apply = local("apply");
 const f = local("f");
+const params = local("params");
 
 console.log(defineWorkflowStep({
 	name: "apply-terraform-config",
@@ -71,8 +72,8 @@ console.log(defineWorkflowStep({
 						"jobEnv",
 						"writeConnectionSecretToRef",
 						"region",
-					]), If(cue("params[f].value").isSet()))]: {
-						[key(f)]: cue("params[f].value"),
+					]), If(field(at(params, f), "value").isSet()))]: {
+						[key(f)]: field(at(params, f), "value"),
 					},
 				},
 			},

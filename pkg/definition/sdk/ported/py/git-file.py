@@ -1,10 +1,10 @@
 """git-file, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, fmt, integer, list_of, number, string
 from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, any_type, bool_type, call, context,
-                                     cue, decl, def_, each, eq, first_of, hidden, ne, not_, or_, param_refs, raw_param,
-                                     string_type)
+                                     cue, decl, def_, each, eq, field, first_of, hidden, ne, not_, or_, param_refs,
+                                     raw_param, string_type)
 from vela_definitions.roles import define_source
-from vela_definitions.stdlib import json_, yaml
+from vela_definitions.stdlib import json_, strings, yaml
 from vela_definitions.source import RegistryReadFile
 
 p = param_refs()
@@ -59,11 +59,11 @@ print(define_source(
 		path: p.path,
 		"output": {
 			"found": file["$returns"].found,
-			"content": first_of(each(If(not_(file["$returns"].found)), NULL), cue(r'''(#Decoded & {
-	#text: _file.$returns.content
-	#json: strings.HasSuffix(_path, ".json")
-	#yaml: strings.HasSuffix(_path, ".yaml") || strings.HasSuffix(_path, ".yml")
-}).out''')),
+			"content": first_of(each(If(not_(file["$returns"].found)), NULL), field(all_of(decoded, {
+				text: file["$returns"].content,
+				json: strings.has_suffix(path, ".json"),
+				yaml_: or_(strings.has_suffix(path, ".yaml"), strings.has_suffix(path, ".yml")),
+			}), "out")),
 		},
 	},
 ))

@@ -316,6 +316,11 @@ export function len(x: unknown): Ref<Dyn> { return ref(`len(${cueOf(x)})`); }
 /** at is the element i of a list, or the field i of an object. */
 export function at(x: unknown, i: unknown): Ref<Dyn> { return ref(`${cueOf(x)}[${cueOf(i)}]`); }
 
+/** field is the field at path of v, a value that is not a reference, such as an element: field(at(lbs, 0), "ip"). */
+export function field(v: unknown, ...path: string[]): Ref<Dyn> {
+  return ref(path.reduce((out, p) => out + (/^[#_$A-Za-z][$_A-Za-z0-9]*$/.test(p) ? "." + p : `[${JSON.stringify(p)}]`), cueOf(v)));
+}
+
 /** firstOf is the first of values present: each(If(c), v) is present only when c holds. */
 export function firstOf(...values: unknown[]): Ref<Dyn> { return ref(`${cueOf(values)}[0]`); }
 

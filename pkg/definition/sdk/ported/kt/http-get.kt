@@ -49,7 +49,11 @@ fun httpGet(): String = defineSource(
 		contentType to oneOf("").default(strings.toLower(at(at(res["\$returns"]["header"], "Content-Type"), 0))),
 		"output" to obj(
 			"statusCode" to status,
-			"content" to cue("(#Decoded & {\n\t#text: *_res.\$returns.body | \"\"\n\t#json: strings.Contains(_contentType, \"json\")\n\t#yaml: strings.Contains(_contentType, \"yaml\") || strings.Contains(_contentType, \"yml\")\n}).out"),
+			"content" to field(all(decoded, obj(
+				text to oneOf("").default(res["\$returns"]["body"]),
+				json_ to strings.contains(contentType, "json"),
+				yaml_ to or(strings.contains(contentType, "yaml"), strings.contains(contentType, "yml")),
+			)), "out"),
 		),
 	),
 )

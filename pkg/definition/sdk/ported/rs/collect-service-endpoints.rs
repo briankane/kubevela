@@ -88,7 +88,7 @@ pub fn collect_service_endpoints() -> String {
 			}),
 			"value" => obj! {
 				If(gt(len(outputs.get("endpoints")), 0)) => obj! {
-					"endpoint" => cue("outputs.endpoints[0].endpoint"),
+					"endpoint" => field!(at(outputs.get("endpoints"), 0), "endpoint"),
 					portStr => strconv::format_int(endpoint.get("port"), 10),
 					"url" => fmt!("{}://{}:{}", p("protocal"), endpoint.get("host"), portStr.clone()),
 				},

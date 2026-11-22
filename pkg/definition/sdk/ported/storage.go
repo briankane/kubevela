@@ -33,12 +33,14 @@ func Storage() ([]byte, error) {
 	configMaps := sdk.Local("configMaps")
 	emptyDirs := sdk.Local("emptyDirs")
 	hostPaths := sdk.Local("hostPaths")
+	i := sdk.Local("i")
 	k := sdk.Local("k")
 	mountOf := sdk.Local("mountOf")
 	pvcs := sdk.Local("pvcs")
 	secrets := sdk.Local("secrets")
 	v_ := sdk.Local("v")
 	vols := sdk.Local("vols")
+	w := sdk.Local("w")
 	return sdk.TraitDefinition{
 		Name: "storage",
 		Helpers: sdk.Obj{
@@ -303,7 +305,9 @@ func Storage() ([]byte, error) {
 					{"spec", sdk.Obj{
 						{sdk.Doc("volumes"), sdk.PatchKey("name")},
 						{"volumes", sdk.Arr{
-							sdk.Each(sdk.Clauses(sdk.For("i, v", vols), sdk.If(sdk.Raw("!list.Contains([for w in list.Slice(vols, 0, i) {w.name}], v.name)"))), v_),
+							sdk.Each(sdk.Clauses(sdk.For("i, v", vols), sdk.If(sdk.Not(sdk.Lists.Contains(sdk.Arr{
+								sdk.Each(sdk.For("w", sdk.Lists.Slice(vols, 0, i)), w.Get("name")),
+							}, v_.Get("name"))))), v_),
 						}},
 						{"containers", sdk.Raw(`[{
 	// +patchKey=name

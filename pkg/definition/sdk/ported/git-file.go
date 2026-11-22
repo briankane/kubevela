@@ -76,11 +76,11 @@ func GitFile() ([]byte, error) {
 			{path, sdk.P("path")},
 			{"output", sdk.Obj{
 				{"found", file.Get("$returns").Get("found")},
-				{"content", sdk.FirstOf(sdk.Each(sdk.If(sdk.Not(file.Get("$returns").Get("found"))), nil), sdk.Raw(`(#Decoded & {
-	#text: _file.$returns.content
-	#json: strings.HasSuffix(_path, ".json")
-	#yaml: strings.HasSuffix(_path, ".yaml") || strings.HasSuffix(_path, ".yml")
-}).out`))},
+				{"content", sdk.FirstOf(sdk.Each(sdk.If(sdk.Not(file.Get("$returns").Get("found"))), nil), sdk.Field(sdk.All(decoded, sdk.Obj{
+					{text, file.Get("$returns").Get("content")},
+					{json, sdk.Strings.HasSuffix(path, ".json")},
+					{yaml, sdk.Or(sdk.Strings.HasSuffix(path, ".yaml"), sdk.Strings.HasSuffix(path, ".yml"))},
+				}), "out"))},
 			}},
 		},
 	}.Publish()

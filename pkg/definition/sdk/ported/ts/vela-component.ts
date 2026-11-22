@@ -1,5 +1,5 @@
 // vela-component, generated from its CUE by structured.GenerateSDK.
-import { add, all, and, anyType, boolType, call, Clause, clauses, context, cue, decl, def, Doc, each, embed, eq, firstOf, fmt, For, gt, hidden, If, key, len, Let, local, mapType, ne, not, oneOf, or, paramRefs, rawParam, sourceSchema, stringType, t } from "../../ts/typed";
+import { add, all, and, anyType, at, boolType, call, Clause, clauses, context, cue, decl, def, Doc, each, embed, eq, field, firstOf, fmt, For, gt, hidden, If, key, len, Let, local, mapType, ne, not, oneOf, or, paramRefs, rawParam, sourceSchema, stringType, t } from "../../ts/typed";
 import { defineSource } from "../../ts/roles";
 import { application } from "../../ts/kinds";
 import { strings } from "../../ts/stdlib";
@@ -47,7 +47,7 @@ console.log(defineSource({
 		// The cluster an Application's service entry is placed in, the hub reporting none.
 		[clusterOf]: {
 			[service]: anyType,
-			out: firstOf(each(If(cue("(*#service.cluster | \"\") != \"\"")), oneOf("").default(service.cluster)), "local"),
+			out: firstOf(each(If(ne(oneOf("").default(service.cluster), "")), oneOf("").default(service.cluster)), "local"),
 		},
 		// A source reporting live status: kept for a minute, and never served stale.
 		[Let("LiveStatus")]: all(sourceSchema, {
@@ -92,7 +92,9 @@ console.log(defineSource({
 		[services]: oneOf([]).default(app.$returns.status.services),
 		[named]: [
 			each(clauses(For("s", services), If(eq(s.name, p.component))), {
-				cluster: cue("(#ClusterOf \u0026 {#service: s}).out"),
+				cluster: field(all(clusterOf, {
+					[service]: s,
+				}), "out"),
 				svc: s,
 			}),
 		],
@@ -105,7 +107,7 @@ console.log(defineSource({
 				each(For("p", named), p_.cluster),
 			], ", "))),
 		],
-		[svc]: firstOf(each(If(gt(len(matches_), 0)), cue("_matches[0].svc")), {}),
+		[svc]: firstOf(each(If(gt(len(matches_), 0)), field(at(matches_, 0), "svc")), {}),
 		[traits]: oneOf([]).default(svc.traits),
 		output: {
 			name: p.component,

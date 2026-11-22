@@ -1,7 +1,7 @@
 // affinity, generated from its CUE by structured.GenerateSDK.
-import { all, and, anyType, at, call, Clause, clauses, context, cue, decl, def, Doc, each, embed, enumType, eq, fmt, For, If, intType, key, Let, listType, local, mapType, ne, not, objectType, oneOf, optional, or, paramOf, paramRefs, patchStrategy, rawParam, stringType, t, usage } from "../../ts/typed";
+import { all, and, anyType, at, call, Clause, clauses, context, cue, decl, def, Doc, each, embed, enumType, eq, field, fmt, For, If, intType, key, Let, listType, local, mapType, ne, not, objectType, oneOf, optional, or, paramOf, paramRefs, patchStrategy, rawParam, stringType, t, usage } from "../../ts/typed";
 import { defineTrait } from "../../ts/roles";
-import { list } from "../../ts/stdlib";
+import { list, strings } from "../../ts/stdlib";
 
 const p = paramRefs();
 const ctx = context();
@@ -26,6 +26,8 @@ const p_ = local("p");
 const params = local("params");
 const passed = local("passed");
 const podSpec = local("podSpec");
+const schedKeys = local("schedKeys");
+const scheduleAppComponents = local("scheduleAppComponents");
 const scheduled = local("scheduled");
 const t_ = local("t");
 const type = local("type");
@@ -77,7 +79,7 @@ console.log(defineTrait({
 		[skipScheduling]: {
 			name: stringType,
 			type: stringType,
-			skip: or(eq(type, "raw"), and(eq(type, "k8s-objects"), cue("(strings.HasSuffix(name, \"-ns\") || strings.HasSuffix(name, \"-namespace\"))"))),
+			skip: or(eq(type, "raw"), and(eq(type, "k8s-objects"), or(strings.hasSuffix(name, "-ns"), strings.hasSuffix(name, "-namespace")))),
 		},
 		// The pod affinity rules in Kubernetes' spelling.
 		[podAffinity]: {
@@ -208,7 +210,7 @@ console.log(defineTrait({
 		// A pod spec with the scheduling keys replaced by the trait's.
 		[Let("scheduled")]: {
 			[spec]: objectType,
-			[clauses(For("k, v", spec), If(cue("!list.Contains(schedKeys, k)")))]: {
+			[clauses(For("k, v", spec), If(not(list.contains(schedKeys, k))))]: {
 				[key(k)]: v,
 			},
 			[embed()]: podSpec,
@@ -222,10 +224,16 @@ console.log(defineTrait({
 			components: anyType,
 			out: [
 				each(For("c", components), {
-					[If(cue("(#SkipScheduling \u0026 {name: c.name, type: c.type}).skip"))]: {
+					[If(field(all(skipScheduling, {
+						name: c.name,
+						type: c.type,
+					}), "skip"))]: {
 						[embed()]: c,
 					},
-					[If(not(cue("(#SkipScheduling \u0026 {name: c.name, type: c.type}).skip")))]: {
+					[If(not(field(all(skipScheduling, {
+						name: c.name,
+						type: c.type,
+					}), "skip")))]: {
 						[embed()]: {
 							[clauses(For("k, v", c), If(and(ne(k, "traits"), ne(k, "properties"))))]: {
 								[key(k)]: v,
@@ -383,7 +391,9 @@ console.log(defineTrait({
 		},
 		[If(and(and(eq(ctx.output.kind, "Application"), ctx.output.spec.isSet()), ctx.output.spec.components.isSet()))]: {
 			spec: {
-				components: cue("(scheduleAppComponents \u0026 {components: context.output.spec.components}).out"),
+				components: field(all(scheduleAppComponents, {
+					components: ctx.output.spec.components,
+				}), "out"),
 			},
 		},
 	},
@@ -417,7 +427,9 @@ console.log(defineTrait({
 			[If(and(and(eq(o.kind, "Application"), o.spec.isSet()), o.spec.components.isSet()))]: {
 				[key(name)]: {
 					spec: {
-						components: cue("(scheduleAppComponents \u0026 {components: o.spec.components}).out"),
+						components: field(all(scheduleAppComponents, {
+							components: o.spec.components,
+						}), "out"),
 					},
 				},
 			},

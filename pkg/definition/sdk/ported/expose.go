@@ -110,7 +110,7 @@ func Expose() ([]byte, error) {
 		},
 		Status: sdk.Obj{
 			{sdk.Let("svc"), ctx.Get("outputs").Get("service")},
-			{sdk.Let("ip"), sdk.FirstOf(sdk.Each(sdk.If(sdk.Raw("svc.status.loadBalancer.ingress[0].ip").IsSet()), sdk.Raw("svc.status.loadBalancer.ingress[0].ip")), "")},
+			{sdk.Let("ip"), sdk.OrElse(sdk.Field(sdk.At(svc.Get("status").Get("loadBalancer").Get("ingress"), 0), "ip"), "")},
 			{"healthy", sdk.Or(sdk.Ne(svc.Get("spec").Get("type"), "LoadBalancer"), sdk.Ne(ip, ""))},
 			{"message", sdk.FirstOf(sdk.Each(sdk.If(sdk.Eq(svc.Get("spec").Get("type"), "ClusterIP")), sdk.Fmt("ClusterIP: %v", svc.Get("spec").Get("clusterIP"))), sdk.Each(sdk.If(sdk.And(sdk.Eq(svc.Get("spec").Get("type"), "LoadBalancer"), sdk.Ne(ip, ""))), sdk.Fmt("ExternalIP: %v", ip)), sdk.Each(sdk.If(sdk.Eq(svc.Get("spec").Get("type"), "LoadBalancer")), "ExternalIP: Pending"), "")},
 		},

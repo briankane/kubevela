@@ -9,6 +9,8 @@ pub fn restart_workflow() -> String {
 	let paramCount = hidden("paramCount");
 	let script = hidden("script");
 	let job__ = local("job");
+	let k = local("k");
+	let params = local("params");
 	WorkflowStepDefinition {
 		name: "restart-workflow",
 		imports: vec!["vela/builtin", "vela/kube"],
@@ -39,7 +41,7 @@ pub fn restart_workflow() -> String {
 					"at",
 					"after",
 					"every",
-				]), If(cue("params[k].value").is_set())), 1),
+				]), If(field!(at(params.clone(), k.clone()), "value").is_set())), 1),
 			]),
 			If(ne(paramCount.clone(), 1)) => obj! {
 				"validateParams" => call(BUILTIN_FAIL, BuiltinFailParams {

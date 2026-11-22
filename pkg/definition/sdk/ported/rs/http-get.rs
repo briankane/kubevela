@@ -47,11 +47,11 @@ pub fn http_get() -> String {
 			contentType => one_of!("").default(strings::to_lower(at(at(res.get("$returns").get("header"), "Content-Type"), 0))),
 			"output" => obj! {
 				"statusCode" => status.clone(),
-				"content" => cue(r#"(#Decoded & {
-	#text: *_res.$returns.body | ""
-	#json: strings.Contains(_contentType, "json")
-	#yaml: strings.Contains(_contentType, "yaml") || strings.Contains(_contentType, "yml")
-}).out"#),
+				"content" => field!(all!(decoded.clone(), obj! {
+					text => one_of!("").default(res.get("$returns").get("body")),
+					json_ => strings::contains(contentType.clone(), "json"),
+					yaml_ => or(strings::contains(contentType.clone(), "yaml"), strings::contains(contentType.clone(), "yml")),
+				}), "out"),
 			},
 		}.into(),
 		..Default::default()

@@ -107,7 +107,7 @@ func CollectServiceEndpoints() ([]byte, error) {
 			})},
 			{"value", sdk.Obj{
 				{sdk.If(sdk.Gt(sdk.Len(outputs.Get("endpoints")), 0)), sdk.Obj{
-					{"endpoint", sdk.Raw("outputs.endpoints[0].endpoint")},
+					{"endpoint", sdk.Field(sdk.At(outputs.Get("endpoints"), 0), "endpoint")},
 					{portStr, sdk.Strconv.FormatInt(endpoint.Get("port"), 10)},
 					{"url", sdk.Fmt("%v://%v:%v", sdk.P("protocal"), endpoint.Get("host"), portStr)},
 				}},

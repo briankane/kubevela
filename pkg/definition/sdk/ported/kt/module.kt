@@ -32,7 +32,7 @@ fun module(): String = defineComponent(
 			Let("unhealthy") to arr(
 				each(clauses(For("s", services), If(not(s["healthy"]))), s),
 			),
-			Let("first") to firstOf(each(clauses(If(gt(len(unhealthy), 0)), If(cue("unhealthy[0].name").isSet())), cue("unhealthy[0].name")), ""),
+			Let("first") to firstOf(each(clauses(If(gt(len(unhealthy), 0)), If(field(at(unhealthy, 0), "name").isSet())), field(at(unhealthy, 0), "name")), ""),
 			Let("reason") to firstOf(each(If(gt(len(unhealthy), 0)), fmt(" {} unhealthy", first)), each(If(and(ne(phase, "running"), ne(phase, ""))), fmt(" {}", phase)), ""),
 			"healthy" to and(eq(phase, "running"), eq(len(unhealthy), 0)),
 			// With nothing to count yet, the phase is all there is to report.

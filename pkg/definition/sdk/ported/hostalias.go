@@ -29,9 +29,12 @@ func Hostalias() ([]byte, error) {
 	b := sdk.Local("b")
 	e := sdk.Local("e")
 	existing := sdk.Local("existing")
+	existingIPs := sdk.Local("existingIPs")
 	extra := sdk.Local("extra")
 	h := sdk.Local("h")
 	have := sdk.Local("have")
+	i := sdk.Local("i")
+	j := sdk.Local("j")
 	names := sdk.Local("names")
 	return sdk.TraitDefinition{
 		Name: "hostalias",
@@ -78,19 +81,21 @@ func Hostalias() ([]byte, error) {
 									{"hostnames", sdk.Lists.Concat(sdk.Arr{
 										have,
 										sdk.Arr{
-											sdk.Each(sdk.Clauses(sdk.For("i, h", extra), sdk.If(sdk.And(sdk.Raw("(!list.Contains(have, h))"), sdk.Raw("(!list.Contains(list.Slice(extra, 0, i), h))")))), h),
+											sdk.Each(sdk.Clauses(sdk.For("i, h", extra), sdk.If(sdk.And(sdk.Not(sdk.Lists.Contains(have, h)), sdk.Not(sdk.Lists.Contains(sdk.Lists.Slice(extra, 0, i), h))))), h),
 										},
 									})},
 								}),
 							},
 							sdk.Arr{
-								sdk.Each(sdk.Clauses(sdk.For("i, a", aliases), sdk.If(sdk.And(sdk.Raw("(!list.Contains(existingIPs, a.ip))"), sdk.Raw("(!list.Contains([for b in list.Slice(aliases, 0, i) {b.ip}], a.ip))")))), sdk.Obj{
+								sdk.Each(sdk.Clauses(sdk.For("i, a", aliases), sdk.If(sdk.And(sdk.Not(sdk.Lists.Contains(existingIPs, a.Get("ip"))), sdk.Not(sdk.Lists.Contains(sdk.Arr{
+									sdk.Each(sdk.For("b", sdk.Lists.Slice(aliases, 0, i)), b.Get("ip")),
+								}, a.Get("ip")))))), sdk.Obj{
 									{sdk.Let("names"), sdk.Lists.Concat(sdk.Arr{
 										sdk.Each(sdk.Clauses(sdk.For("b", aliases), sdk.If(sdk.Eq(b.Get("ip"), a.Get("ip")))), b.Get("hostnames")),
 									})},
 									{"ip", a.Get("ip")},
 									{"hostnames", sdk.Arr{
-										sdk.Each(sdk.Clauses(sdk.For("j, h", names), sdk.If(sdk.Raw("!list.Contains(list.Slice(names, 0, j), h)"))), h),
+										sdk.Each(sdk.Clauses(sdk.For("j, h", names), sdk.If(sdk.Not(sdk.Lists.Contains(sdk.Lists.Slice(names, 0, j), h)))), h),
 									}},
 								}),
 							},

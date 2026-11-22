@@ -7,6 +7,7 @@ pub fn apply_terraform_config() -> String {
 	let namespacedRef = def("NamespacedRef");
 	let apply = local("apply");
 	let f = local("f");
+	let params = local("params");
 	WorkflowStepDefinition {
 		name: "apply-terraform-config",
 		imports: vec!["vela/builtin", "vela/kube"],
@@ -70,8 +71,8 @@ pub fn apply_terraform_config() -> String {
 							"jobEnv",
 							"writeConnectionSecretToRef",
 							"region",
-						]), If(cue("params[f].value").is_set())) => obj! {
-							key(f.clone()) => cue("params[f].value"),
+						]), If(field!(at(params.clone(), f.clone()), "value").is_set())) => obj! {
+							key(f.clone()) => field!(at(params.clone(), f.clone()), "value"),
 						},
 					},
 				}),

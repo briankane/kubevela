@@ -89,7 +89,7 @@ fun collectServiceEndpoints(): String = defineWorkflowStep(
 		)),
 		"value" to obj(
 			If(gt(len(outputs["endpoints"]), 0)) to obj(
-				"endpoint" to cue("outputs.endpoints[0].endpoint"),
+				"endpoint" to field(at(outputs["endpoints"], 0), "endpoint"),
 				portStr to strconv.formatInt(endpoint["port"], 10),
 				"url" to fmt("{}://{}:{}", p("protocal"), endpoint["host"], portStr),
 			),

@@ -89,7 +89,7 @@ pub fn expose() -> String {
 		}.into(),
 		status: obj! {
 			Let("svc") => ctx().get("outputs").get("service"),
-			Let("ip") => first_of!(each(If(cue("svc.status.loadBalancer.ingress[0].ip").is_set()), cue("svc.status.loadBalancer.ingress[0].ip")), ""),
+			Let("ip") => or_else(field!(at(svc.get("status").get("loadBalancer").get("ingress"), 0), "ip"), ""),
 			"healthy" => or(ne(svc.get("spec").get("type"), "LoadBalancer"), ne(ip.clone(), "")),
 			"message" => first_of!(each(If(eq(svc.get("spec").get("type"), "ClusterIP")), fmt!("ClusterIP: {}", svc.get("spec").get("clusterIP"))), each(If(and(eq(svc.get("spec").get("type"), "LoadBalancer"), ne(ip.clone(), ""))), fmt!("ExternalIP: {}", ip.clone())), each(If(eq(svc.get("spec").get("type"), "LoadBalancer")), "ExternalIP: Pending"), ""),
 		}.into(),

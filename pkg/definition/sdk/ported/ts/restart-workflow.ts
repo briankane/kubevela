@@ -1,5 +1,5 @@
 // restart-workflow, generated from its CUE by structured.GenerateSDK.
-import { all, and, anyType, call, Clause, clauses, context, cue, decl, def, Doc, each, embed, eq, fmt, For, gt, hidden, If, len, Let, local, ne, not, or, paramOf, paramRefs, rawParam, stringType, t } from "../../ts/typed";
+import { all, and, anyType, at, call, Clause, clauses, context, cue, decl, def, Doc, each, embed, eq, field, fmt, For, gt, hidden, If, len, Let, local, ne, not, or, paramOf, paramRefs, rawParam, stringType, t } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
 import { job } from "../../ts/kinds";
 import { builtin, kube } from "../../ts/providers";
@@ -11,6 +11,8 @@ const job_ = def("job");
 const paramCount = hidden("paramCount");
 const script = hidden("script");
 const job__ = local("job");
+const k = local("k");
+const params = local("params");
 
 console.log(defineWorkflowStep({
 	name: "restart-workflow",
@@ -42,7 +44,7 @@ console.log(defineWorkflowStep({
 				"at",
 				"after",
 				"every",
-			]), If(cue("params[k].value").isSet())), 1),
+			]), If(field(at(params, k), "value").isSet())), 1),
 		]),
 		[If(ne(paramCount, 1))]: {
 			validateParams: call(builtin.Fail, {

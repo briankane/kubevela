@@ -100,8 +100,8 @@ pub fn pure_ingress() -> String {
 		status: obj! {
 			Let("lb") => ctx().get("outputs").get("ingress").get("status").get("loadBalancer"),
 			Let("rules") => ctx().get("outputs").get("ingress").get("spec").get("rules"),
-			Let("host") => first_of!(each(clauses!(If(rules.clone().is_set()), If(gt(len(rules.clone()), 0)), If(cue("rules[0].host").is_set())), cue("rules[0].host")), ""),
-			"message" => first_of!(each(If(not(lb.get("ingress").is_set())), add(add("No loadBalancer found, visiting by using 'vela port-forward ", ctx().get("appName")), " --route'\n")), each(clauses!(If(lb.get("ingress").is_set()), If(gt(len(lb.get("ingress")), 0)), If(cue("lb.ingress[0].ip").is_set())), add(add(add("Visiting URL: ", host.clone()), ", IP: "), cue("lb.ingress[0].ip"))), each(clauses!(If(lb.get("ingress").is_set()), If(gt(len(lb.get("ingress")), 0))), add("Visiting URL: ", host.clone()))),
+			Let("host") => first_of!(each(clauses!(If(rules.clone().is_set()), If(gt(len(rules.clone()), 0)), If(field!(at(rules.clone(), 0), "host").is_set())), field!(at(rules.clone(), 0), "host")), ""),
+			"message" => first_of!(each(If(not(lb.get("ingress").is_set())), add(add("No loadBalancer found, visiting by using 'vela port-forward ", ctx().get("appName")), " --route'\n")), each(clauses!(If(lb.get("ingress").is_set()), If(gt(len(lb.get("ingress")), 0)), If(field!(at(lb.get("ingress"), 0), "ip").is_set())), add(add(add("Visiting URL: ", host.clone()), ", IP: "), field!(at(lb.get("ingress"), 0), "ip"))), each(clauses!(If(lb.get("ingress").is_set()), If(gt(len(lb.get("ingress")), 0))), add("Visiting URL: ", host.clone()))),
 		}.into(),
 		..Default::default()
 	}

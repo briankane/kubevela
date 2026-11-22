@@ -133,6 +133,16 @@ func Len(x any) Dyn { return Dyn{"len(" + cueOf(x) + ")"} }
 // At is the element i of a list, or the field i of an object.
 func At(x, i any) Dyn { return Dyn{cueOf(x) + "[" + cueOf(i) + "]"} }
 
+// Field is the field at path of v, a value that is not a reference, such as
+// an element: Field(At(lbs, 0), "ip").
+func Field(v any, path ...string) Dyn {
+	out := cueOf(v)
+	for _, p := range path {
+		out = selector(out, p)
+	}
+	return Dyn{out}
+}
+
 // FirstOf is the first of vs present: Each(If(c), v) is present only when
 // c holds.
 func FirstOf(vs ...any) Dyn { return Dyn{cueOf(Arr(vs)) + "[0]"} }
@@ -189,7 +199,10 @@ type Map[T any] map[string]Val[T]
 
 func (Map[T]) val(map[string]T) {}
 
-var identRE = regexp.MustCompile(`^[A-Za-z_$][A-Za-z0-9_$]*$`)
+var identRE = regexp.MustCompile(`^#?[A-Za-z_$][A-Za-z0-9_$]*$`)
+
+// selector is path then its field key: .key, or ["key"] where key is no
+// identifier.
 
 func selector(path, key string) string {
 	if identRE.MatchString(key) {

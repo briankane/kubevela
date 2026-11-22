@@ -4,7 +4,7 @@ from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, an
                                      each, eq, gt, hidden, key, len_, list_type, local, ne, not_, or_, param_of,
                                      param_refs, raw_param, string_type, usage, workflow_step_schema)
 from vela_definitions.roles import define_workflow_step
-from vela_definitions.stdlib import strings
+from vela_definitions.stdlib import list_, strings
 from vela_definitions.providers import BuiltinFail, BuiltinFailParams, MulticlusterGetPlacementsFromTopologyPolicies, MulticlusterGetPlacementsFromTopologyPoliciesParams, OamApplyComponent, OamApplyComponentParams, OamLoadComponets
 
 p = param_refs()
@@ -46,7 +46,7 @@ print(define_workflow_step(
 			each(For("name, _", components["$returns"].value), name),
 		],
 		missingComponents: [
-			each(clauses(For("entry", p.components), If(cue("!list.Contains(_loadedNames, entry.name)"))), entry.name),
+			each(clauses(For("entry", p.components), If(not_(list_.contains(loadedNames, entry.name)))), entry.name),
 		],
 		If(gt(len_(missingComponents), 0)): {
 			"validateComponents": call(BuiltinFail, BuiltinFailParams(

@@ -1,8 +1,8 @@
 """addon, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, fmt, integer, list_of, number, string
-from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, bool_type, call, clauses,
-                                     component_schema, context, cue, decl, def_, each, eq, first_of, gt, hidden, len_,
-                                     list_type, local, map_type, ne, not_, object_type, optional, or_, or_else,
+from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, at, bool_type, call, clauses,
+                                     component_schema, context, cue, decl, def_, each, eq, field, first_of, gt, hidden,
+                                     len_, list_type, local, map_type, ne, not_, object_type, optional, or_, or_else,
                                      param_of, param_refs, raw_param, status_schema, string_type, sub)
 from vela_definitions.roles import define_component
 from vela_definitions.workload import AddonRender
@@ -34,7 +34,7 @@ print(define_component(
 			Let("unhealthy"): [
 				each(clauses(For("s", services), If(not_(s.healthy))), s),
 			],
-			Let("first"): first_of(each(clauses(If(gt(len_(unhealthy), 0)), If(cue("unhealthy[0].name").is_set())), cue("unhealthy[0].name")), ""),
+			Let("first"): first_of(each(clauses(If(gt(len_(unhealthy), 0)), If(field(at(unhealthy, 0), "name").is_set())), field(at(unhealthy, 0), "name")), ""),
 			Let("reason"): first_of(each(If(gt(len_(unhealthy), 0)), fmt(" {} unhealthy", first)), each(If(and_(ne(phase, "running"), ne(phase, ""))), fmt(" {}", phase)), ""),
 			"healthy": and_(eq(phase, "running"), eq(len_(unhealthy), 0)),
 			# With nothing to count yet, the phase is all there is to report.

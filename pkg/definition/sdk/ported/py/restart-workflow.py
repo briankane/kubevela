@@ -1,8 +1,8 @@
 """restart-workflow, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, fmt, integer, list_of, number, string
-from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, any_type, call, clauses, context,
-                                     cue, decl, def_, each, embed, eq, gt, hidden, len_, local, ne, not_, or_, param_of,
-                                     param_refs, raw_param, string_type)
+from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, any_type, at, call, clauses,
+                                     context, cue, decl, def_, each, embed, eq, field, gt, hidden, len_, local, ne,
+                                     not_, or_, param_of, param_refs, raw_param, string_type)
 from vela_definitions.roles import define_workflow_step
 from vela_definitions.kinds import job
 from vela_definitions.providers import BuiltinConditionalWait, BuiltinFail, BuiltinFailParams, KubeApply, KubeApplyParams
@@ -14,6 +14,8 @@ job_ = def_("job")
 paramCount = hidden("paramCount")
 script = hidden("script")
 job__ = local("job")
+k = local("k")
+params = local("params")
 
 print(define_workflow_step(
 	"restart-workflow",
@@ -45,7 +47,7 @@ print(define_workflow_step(
 				"at",
 				"after",
 				"every",
-			]), If(cue("params[k].value").is_set())), 1),
+			]), If(field(at(params, k), "value").is_set())), 1),
 		]),
 		If(ne(paramCount, 1)): {
 			"validateParams": call(BuiltinFail, BuiltinFailParams(

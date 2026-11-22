@@ -1,8 +1,8 @@
 """collect-service-endpoints, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, fmt, integer, list_of, number, string
-from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, any_type, call, clauses, context,
-                                     cue, decl, each, embed, eq, gt, hidden, len_, list_type, local, ne, not_, one_of,
-                                     or_, param_refs, raw_param)
+from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, any_type, at, call, clauses,
+                                     context, cue, decl, each, embed, eq, field, gt, hidden, len_, list_type, local, ne,
+                                     not_, one_of, or_, param_refs, raw_param)
 from vela_definitions.roles import define_workflow_step
 from vela_definitions.stdlib import strconv
 from vela_definitions.providers import BuiltinConditionalWait, BuiltinConditionalWaitParams, QueryCollectServiceEndpoints
@@ -93,7 +93,7 @@ print(define_workflow_step(
 		)),
 		"value": {
 			If(gt(len_(outputs.endpoints), 0)): {
-				"endpoint": cue("outputs.endpoints[0].endpoint"),
+				"endpoint": field(at(outputs.endpoints, 0), "endpoint"),
 				portStr: strconv.format_int(endpoint.port, 10),
 				"url": fmt("{}://{}:{}", p.protocal, endpoint.host, portStr),
 			},

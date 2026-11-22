@@ -1,7 +1,7 @@
 // git-file, generated from its CUE by structured.GenerateSDK.
-import { all, and, anyType, boolType, call, Clause, context, cue, decl, def, Doc, each, eq, firstOf, fmt, For, hidden, If, Let, ne, not, or, paramRefs, rawParam, stringType, t } from "../../ts/typed";
+import { all, and, anyType, boolType, call, Clause, context, cue, decl, def, Doc, each, eq, field, firstOf, fmt, For, hidden, If, Let, ne, not, or, paramRefs, rawParam, stringType, t } from "../../ts/typed";
 import { defineSource } from "../../ts/roles";
-import { json, yaml } from "../../ts/stdlib";
+import { json, strings, yaml } from "../../ts/stdlib";
 import { registry } from "../../ts/source";
 
 const p = paramRefs();
@@ -56,11 +56,11 @@ console.log(defineSource({
 		[path]: p.path,
 		output: {
 			found: file.$returns.found,
-			content: firstOf(each(If(not(file.$returns.found)), null), cue(String.raw`(#Decoded & {
-	#text: _file.$returns.content
-	#json: strings.HasSuffix(_path, ".json")
-	#yaml: strings.HasSuffix(_path, ".yaml") || strings.HasSuffix(_path, ".yml")
-}).out`)),
+			content: firstOf(each(If(not(file.$returns.found)), null), field(all(decoded, {
+				[text]: file.$returns.content,
+				[json_]: strings.hasSuffix(path, ".json"),
+				[yaml_]: or(strings.hasSuffix(path, ".yaml"), strings.hasSuffix(path, ".yml")),
+			}), "out")),
 		},
 	},
 }));

@@ -1,5 +1,5 @@
 // request, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, clauses, context, cue, decl, def, Doc, each, eq, fmt, For, ge, If, intType, key, Let, listType, local, mapType, ne, not, objectType, or, parameterSchema, paramOf, paramRefs, rawParam, stringType, t, usage } from "../../ts/typed";
+import { all, and, at, call, Clause, clauses, context, cue, decl, def, Doc, each, eq, field, fmt, For, ge, If, intType, key, Let, listType, local, mapType, ne, not, objectType, or, parameterSchema, paramOf, paramRefs, rawParam, stringType, t, usage } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
 import { json } from "../../ts/stdlib";
 import { http, op } from "../../ts/providers";
@@ -9,6 +9,7 @@ const ctx = context();
 const duration = def("Duration");
 const requestTimeout = def("RequestTimeout");
 const f = local("f");
+const params = local("params");
 const req = local("req");
 
 console.log(defineWorkflowStep({
@@ -61,8 +62,8 @@ console.log(defineWorkflowStep({
 						"timeout",
 						"headersFromSecret",
 						"ratelimiter",
-					]), If(cue("params[f].value").isSet()))]: {
-						[key(f)]: cue("params[f].value"),
+					]), If(field(at(params, f), "value").isSet()))]: {
+						[key(f)]: field(at(params, f), "value"),
 					},
 				},
 			},

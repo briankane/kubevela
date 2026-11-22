@@ -12,12 +12,14 @@ pub fn storage() -> String {
 	let configMaps = local("configMaps");
 	let emptyDirs = local("emptyDirs");
 	let hostPaths = local("hostPaths");
+	let i = local("i");
 	let k = local("k");
 	let mountOf = local("mountOf");
 	let pvcs = local("pvcs");
 	let secrets = local("secrets");
 	let v_ = local("v");
 	let vols = local("vols");
+	let w = local("w");
 	TraitDefinition {
 		name: "storage",
 		helpers: Some(obj! {
@@ -282,7 +284,9 @@ pub fn storage() -> String {
 					"spec" => obj! {
 						Doc("volumes") => patch_key("name"),
 						"volumes" => arr![
-							each(clauses!(For("i, v", vols.clone()), If(cue("!list.Contains([for w in list.Slice(vols, 0, i) {w.name}], v.name)"))), v_.clone()),
+							each(clauses!(For("i, v", vols.clone()), If(not(list::contains(arr![
+								each(For("w", list::slice(vols.clone(), 0, i.clone())), w.get("name")),
+							], v_.get("name"))))), v_.clone()),
 						],
 						"containers" => cue(r#"[{
 	// +patchKey=name

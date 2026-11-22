@@ -27,6 +27,7 @@ func Request() ([]byte, error) {
 	duration := sdk.Definition("Duration")
 	requestTimeout := sdk.Definition("RequestTimeout")
 	f := sdk.Local("f")
+	params := sdk.Local("params")
 	req := sdk.Local("req")
 	return sdk.WorkflowStepDefinition{
 		Name:    "request",
@@ -78,8 +79,8 @@ func Request() ([]byte, error) {
 							"timeout",
 							"headersFromSecret",
 							"ratelimiter",
-						}), sdk.If(sdk.Raw("params[f].value").IsSet())), sdk.Obj{
-							{sdk.Key(f), sdk.Raw("params[f].value")},
+						}), sdk.If(sdk.Field(sdk.At(params, f), "value").IsSet())), sdk.Obj{
+							{sdk.Key(f), sdk.Field(sdk.At(params, f), "value")},
 						}},
 					}},
 				}},

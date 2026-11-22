@@ -1,11 +1,11 @@
 """affinity, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, fmt, integer, list_of, number, string
 from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, any_type, at, call, clauses,
-                                     context, cue, decl, def_, each, embed, enum_type, eq, int_type, key, list_type,
-                                     local, map_type, ne, not_, object_type, one_of, optional, or_, param_of,
+                                     context, cue, decl, def_, each, embed, enum_type, eq, field, int_type, key,
+                                     list_type, local, map_type, ne, not_, object_type, one_of, optional, or_, param_of,
                                      param_refs, patch_strategy, raw_param, string_type, usage)
 from vela_definitions.roles import define_trait
-from vela_definitions.stdlib import list_
+from vela_definitions.stdlib import list_, strings
 
 p = param_refs()
 ctx = context()
@@ -30,6 +30,8 @@ p_ = local("p")
 params = local("params")
 passed = local("passed")
 podSpec = local("podSpec")
+schedKeys = local("schedKeys")
+scheduleAppComponents = local("scheduleAppComponents")
 scheduled = local("scheduled")
 t_ = local("t")
 type = local("type")
@@ -81,7 +83,7 @@ print(define_trait(
 		skipScheduling: {
 			"name": string_type,
 			"type": string_type,
-			"skip": or_(eq(type, "raw"), and_(eq(type, "k8s-objects"), cue("(strings.HasSuffix(name, \"-ns\") || strings.HasSuffix(name, \"-namespace\"))"))),
+			"skip": or_(eq(type, "raw"), and_(eq(type, "k8s-objects"), or_(strings.has_suffix(name, "-ns"), strings.has_suffix(name, "-namespace")))),
 		},
 		# The pod affinity rules in Kubernetes' spelling.
 		podAffinity: {
@@ -212,7 +214,7 @@ print(define_trait(
 		# A pod spec with the scheduling keys replaced by the trait's.
 		Let("scheduled"): {
 			spec: object_type,
-			clauses(For("k, v", spec), If(cue("!list.Contains(schedKeys, k)"))): {
+			clauses(For("k, v", spec), If(not_(list_.contains(schedKeys, k)))): {
 				key(k): v,
 			},
 			embed(): podSpec,
@@ -226,10 +228,16 @@ print(define_trait(
 			"components": any_type,
 			"out": [
 				each(For("c", components), {
-					If(cue("(#SkipScheduling \u0026 {name: c.name, type: c.type}).skip")): {
+					If(field(all_of(skipScheduling, {
+						"name": c.name,
+						"type": c.type,
+					}), "skip")): {
 						embed(): c,
 					},
-					If(not_(cue("(#SkipScheduling \u0026 {name: c.name, type: c.type}).skip"))): {
+					If(not_(field(all_of(skipScheduling, {
+						"name": c.name,
+						"type": c.type,
+					}), "skip"))): {
 						embed(): {
 							clauses(For("k, v", c), If(and_(ne(k, "traits"), ne(k, "properties")))): {
 								key(k): v,
@@ -387,7 +395,9 @@ print(define_trait(
 		},
 		If(and_(and_(eq(ctx.output.kind, "Application"), ctx.output.spec.is_set()), ctx.output.spec.components.is_set())): {
 			"spec": {
-				"components": cue("(scheduleAppComponents \u0026 {components: context.output.spec.components}).out"),
+				"components": field(all_of(scheduleAppComponents, {
+					"components": ctx.output.spec.components,
+				}), "out"),
 			},
 		},
 	},
@@ -421,7 +431,9 @@ print(define_trait(
 			If(and_(and_(eq(o.kind, "Application"), o.spec.is_set()), o.spec.components.is_set())): {
 				key(name): {
 					"spec": {
-						"components": cue("(scheduleAppComponents \u0026 {components: o.spec.components}).out"),
+						"components": field(all_of(scheduleAppComponents, {
+							"components": o.spec.components,
+						}), "out"),
 					},
 				},
 			},

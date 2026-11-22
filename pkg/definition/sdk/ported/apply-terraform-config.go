@@ -27,6 +27,7 @@ func ApplyTerraformConfig() ([]byte, error) {
 	namespacedRef := sdk.Definition("NamespacedRef")
 	apply := sdk.Local("apply")
 	f := sdk.Local("f")
+	params := sdk.Local("params")
 	return sdk.WorkflowStepDefinition{
 		Name:    "apply-terraform-config",
 		Imports: []string{"vela/builtin", "vela/kube"},
@@ -89,8 +90,8 @@ func ApplyTerraformConfig() ([]byte, error) {
 							"jobEnv",
 							"writeConnectionSecretToRef",
 							"region",
-						}), sdk.If(sdk.Raw("params[f].value").IsSet())), sdk.Obj{
-							{sdk.Key(f), sdk.Raw("params[f].value")},
+						}), sdk.If(sdk.Field(sdk.At(params, f), "value").IsSet())), sdk.Obj{
+							{sdk.Key(f), sdk.Field(sdk.At(params, f), "value")},
 						}},
 					}},
 				}),

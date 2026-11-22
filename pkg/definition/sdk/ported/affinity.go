@@ -45,6 +45,8 @@ func Affinity() ([]byte, error) {
 	params := sdk.Local("params")
 	passed := sdk.Local("passed")
 	podSpec := sdk.Local("podSpec")
+	schedKeys := sdk.Local("schedKeys")
+	scheduleAppComponents := sdk.Local("scheduleAppComponents")
 	scheduled := sdk.Local("scheduled")
 	t_ := sdk.Local("t")
 	type_ := sdk.Local("type")
@@ -95,7 +97,7 @@ func Affinity() ([]byte, error) {
 			{skipScheduling, sdk.Obj{
 				{"name", sdk.StringType},
 				{"type", sdk.StringType},
-				{"skip", sdk.Or(sdk.Eq(type_, "raw"), sdk.And(sdk.Eq(type_, "k8s-objects"), sdk.Raw("(strings.HasSuffix(name, \"-ns\") || strings.HasSuffix(name, \"-namespace\"))")))},
+				{"skip", sdk.Or(sdk.Eq(type_, "raw"), sdk.And(sdk.Eq(type_, "k8s-objects"), sdk.Or(sdk.Strings.HasSuffix(name, "-ns"), sdk.Strings.HasSuffix(name, "-namespace"))))},
 			}},
 			// The pod affinity rules in Kubernetes' spelling.
 			{podAffinity, sdk.Obj{
@@ -226,7 +228,7 @@ func Affinity() ([]byte, error) {
 			// A pod spec with the scheduling keys replaced by the trait's.
 			{sdk.Let("scheduled"), sdk.Obj{
 				{spec, sdk.ObjectType},
-				{sdk.Clauses(sdk.For("k, v", spec), sdk.If(sdk.Raw("!list.Contains(schedKeys, k)"))), sdk.Obj{
+				{sdk.Clauses(sdk.For("k, v", spec), sdk.If(sdk.Not(sdk.Lists.Contains(schedKeys, k)))), sdk.Obj{
 					{sdk.Key(k), v},
 				}},
 				{sdk.Embed(), podSpec},
@@ -240,10 +242,16 @@ func Affinity() ([]byte, error) {
 				{"components", sdk.AnyType},
 				{"out", sdk.Arr{
 					sdk.Each(sdk.For("c", components), sdk.Obj{
-						{sdk.If(sdk.Raw("(#SkipScheduling & {name: c.name, type: c.type}).skip")), sdk.Obj{
+						{sdk.If(sdk.Field(sdk.All(skipScheduling, sdk.Obj{
+							{"name", c.Get("name")},
+							{"type", c.Get("type")},
+						}), "skip")), sdk.Obj{
 							{sdk.Embed(), c},
 						}},
-						{sdk.If(sdk.Not(sdk.Raw("(#SkipScheduling & {name: c.name, type: c.type}).skip"))), sdk.Obj{
+						{sdk.If(sdk.Not(sdk.Field(sdk.All(skipScheduling, sdk.Obj{
+							{"name", c.Get("name")},
+							{"type", c.Get("type")},
+						}), "skip"))), sdk.Obj{
 							{sdk.Embed(), sdk.Obj{
 								{sdk.Clauses(sdk.For("k, v", c), sdk.If(sdk.And(sdk.Ne(k, "traits"), sdk.Ne(k, "properties")))), sdk.Obj{
 									{sdk.Key(k), v},
@@ -401,7 +409,9 @@ func Affinity() ([]byte, error) {
 			}},
 			{sdk.If(sdk.And(sdk.And(sdk.Eq(ctx.Get("output").Get("kind"), "Application"), ctx.Get("output").Get("spec").IsSet()), ctx.Get("output").Get("spec").Get("components").IsSet())), sdk.Obj{
 				{"spec", sdk.Obj{
-					{"components", sdk.Raw("(scheduleAppComponents & {components: context.output.spec.components}).out")},
+					{"components", sdk.Field(sdk.All(scheduleAppComponents, sdk.Obj{
+						{"components", ctx.Get("output").Get("spec").Get("components")},
+					}), "out")},
 				}},
 			}},
 		},
@@ -435,7 +445,9 @@ func Affinity() ([]byte, error) {
 				{sdk.If(sdk.And(sdk.And(sdk.Eq(o.Get("kind"), "Application"), o.Get("spec").IsSet()), o.Get("spec").Get("components").IsSet())), sdk.Obj{
 					{sdk.Key(name), sdk.Obj{
 						{"spec", sdk.Obj{
-							{"components", sdk.Raw("(scheduleAppComponents & {components: o.spec.components}).out")},
+							{"components", sdk.Field(sdk.All(scheduleAppComponents, sdk.Obj{
+								{"components", o.Get("spec").Get("components")},
+							}), "out")},
 						}},
 					}},
 				}},

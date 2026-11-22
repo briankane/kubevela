@@ -1,9 +1,9 @@
 """vela-component, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, fmt, integer, list_of, number, string
-from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, add, all_of, and_, any_type, bool_type, call,
-                                     clauses, context, cue, decl, def_, each, embed, eq, first_of, gt, hidden, key,
-                                     len_, local, map_type, ne, not_, one_of, or_, param_refs, raw_param, source_schema,
-                                     string_type)
+from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, add, all_of, and_, any_type, at, bool_type, call,
+                                     clauses, context, cue, decl, def_, each, embed, eq, field, first_of, gt, hidden,
+                                     key, len_, local, map_type, ne, not_, one_of, or_, param_refs, raw_param,
+                                     source_schema, string_type)
 from vela_definitions.roles import define_source
 from vela_definitions.kinds import application
 from vela_definitions.stdlib import strings
@@ -51,7 +51,7 @@ print(define_source(
 		# The cluster an Application's service entry is placed in, the hub reporting none.
 		clusterOf: {
 			service: any_type,
-			"out": first_of(each(If(cue("(*#service.cluster | \"\") != \"\"")), one_of("").default(service.cluster)), "local"),
+			"out": first_of(each(If(ne(one_of("").default(service.cluster), "")), one_of("").default(service.cluster)), "local"),
 		},
 		# A source reporting live status: kept for a minute, and never served stale.
 		Let("LiveStatus"): all_of(source_schema, {
@@ -96,7 +96,9 @@ print(define_source(
 		services: one_of([]).default(app["$returns"].status.services),
 		named: [
 			each(clauses(For("s", services), If(eq(s.name, p.component))), {
-				"cluster": cue("(#ClusterOf \u0026 {#service: s}).out"),
+				"cluster": field(all_of(clusterOf, {
+					service: s,
+				}), "out"),
 				"svc": s,
 			}),
 		],
@@ -109,7 +111,7 @@ print(define_source(
 				each(For("p", named), p_.cluster),
 			], ", "))),
 		],
-		svc: first_of(each(If(gt(len_(matches_), 0)), cue("_matches[0].svc")), {}),
+		svc: first_of(each(If(gt(len_(matches_), 0)), field(at(matches_, 0), "svc")), {}),
 		traits: one_of([]).default(svc.traits),
 		"output": {
 			"name": p.component,

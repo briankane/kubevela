@@ -7,6 +7,7 @@ import io.kubevela.definitions.providers.*
 private val namespacedRef = def("NamespacedRef")
 private val apply = local("apply")
 private val f = local("f")
+private val params = local("params")
 
 /** applyTerraformConfig publishes apply-terraform-config. */
 fun applyTerraformConfig(): String = defineWorkflowStep(
@@ -71,8 +72,8 @@ fun applyTerraformConfig(): String = defineWorkflowStep(
 						"jobEnv",
 						"writeConnectionSecretToRef",
 						"region",
-					)), If(cue("params[f].value").isSet())) to obj(
-						key(f) to cue("params[f].value"),
+					)), If(field(at(params, f), "value").isSet())) to obj(
+						key(f) to field(at(params, f), "value"),
 					),
 				),
 			)),

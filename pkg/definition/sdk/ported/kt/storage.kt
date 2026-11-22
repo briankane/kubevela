@@ -12,12 +12,14 @@ private val podTrait = local("PodTrait")
 private val configMaps = local("configMaps")
 private val emptyDirs = local("emptyDirs")
 private val hostPaths = local("hostPaths")
+private val i = local("i")
 private val k = local("k")
 private val mountOf = local("mountOf")
 private val pvcs = local("pvcs")
 private val secrets = local("secrets")
 private val v__ = local("v")
 private val vols = local("vols")
+private val w = local("w")
 
 /** storage publishes storage. */
 fun storage(): String = defineTrait(
@@ -284,7 +286,9 @@ fun storage(): String = defineTrait(
 				"spec" to obj(
 					Doc("volumes") to patchKey("name"),
 					"volumes" to arr(
-						each(clauses(For("i, v", vols), If(cue("!list.Contains([for w in list.Slice(vols, 0, i) {w.name}], v.name)"))), v__),
+						each(clauses(For("i, v", vols), If(not(list.contains(arr(
+							each(For("w", list.slice(vols, 0, i)), w["name"]),
+						), v__["name"])))), v__),
 					),
 					"containers" to cue("""[{
 	// +patchKey=name
