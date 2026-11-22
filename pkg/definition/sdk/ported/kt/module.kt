@@ -39,9 +39,7 @@ fun module(): String = defineComponent(
 		)),
 		placement to obj(
 			optional("clusters") to listType(stringType),
-			optional("clusterLabelSelector") to cue("""{
-	[string]: string
-}"""),
+			optional("clusterLabelSelector") to mapType(stringType),
 			optional("allowEmpty") to boolType,
 		),
 		// Registry is a component rendering an owned Application. What it renders can
@@ -79,11 +77,11 @@ fun module(): String = defineComponent(
 	),
 	description = "Install a module: fetch it and render its owned Application",
 	params = decl(obj(
-		"module" to t.string().describe("Module name; defaults to the component name.").defaultCue("context.name"),
+		"module" to t.string().describe("Module name; defaults to the component name.").defaultFrom(ctx["name"]),
 		"registry" to t.string().describe("Registry name; empty means the configured default.").default(""),
 		"version" to t.string().describe("Module package version (the OCI/ECR tag vela module publish writes from\n_module.cue's version field). Empty means the latest published version.\nThis is not the API line (apiVersion v1/v2), which is unaffected.").default(""),
-		"placement" to t.cue("#Placement").describe("Where objects marked runtime are installed. Unmarked objects and\ndefinitions stay on the hub. Set clusters or clusterLabelSelector.").optional(),
-		"namespace" to t.cue("_").optional().removed("namespace is no longer accepted: a module's definitions install into the namespace of the Application that installs it"),
+		"placement" to paramOf(placement).describe("Where objects marked runtime are installed. Unmarked objects and\ndefinitions stay on the hub. Set clusters or clusterLabelSelector.").optional(),
+		"namespace" to paramOf(anyType).optional().removed("namespace is no longer accepted: a module's definitions install into the namespace of the Application that installs it"),
 	)),
 	workload = obj(
 		"resource" to render["\$returns"]["application"],

@@ -49,7 +49,7 @@ func Webhook() ([]byte, error) {
 				{"key", sdk.StringType},
 			}},
 			// #Duration is a Go duration string, which the http provider bounds when the step runs.
-			{duration, sdk.All(sdk.StringType, sdk.Raw("=~\"^(([0-9]+(\\\\.[0-9]*)?|\\\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+$\""))},
+			{duration, sdk.StringType.Matches("^(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+$")},
 			{requestTimeout, sdk.All(sdk.ParameterSchema, sdk.Obj{
 				{"type", duration},
 				{"description", "The timeout of this request (Go duration string, e.g. \"30s\", \"2m\", \"500ms\"). Defaults to 3s when omitted; must be greater than 0 and at most the controller's maximum, 60s by default. Invalid values fail when the step runs."},
@@ -74,9 +74,9 @@ func Webhook() ([]byte, error) {
 			// from a Secret; opts adds to the request. The body is passed in a struct so
 			// an error in it shows the expression it was built from.
 			{postJSONTo, sdk.Obj{
-				{url, sdk.Raw("_")},
+				{url, sdk.AnyType},
 				{request, sdk.Raw("{body: _, ...}")},
-				{opts, sdk.Raw("{...}")},
+				{opts, sdk.ObjectType},
 				{sdk.Let("req"), sdk.All(sdk.Obj{
 					{"header", sdk.Obj{
 						{"Content-Type", "application/json"},
@@ -104,13 +104,13 @@ func Webhook() ([]byte, error) {
 		Description: "Send a POST request to the specified Webhook URL. If no request body is specified, the current Application body will be sent by default.",
 		Category:    "External Intergration",
 		Params: sdk.Decl(sdk.Obj{
-			{"url", sdk.CueType(`close({
-	value: string
-}) | close({
-	secretRef: #SecretRef
-})`).Describe("Specify the webhook url")},
-			{"data", sdk.CueType("{...}").Describe("Specify the data you want to send").Optional()},
-			{"timeout", sdk.RawParam("#RequestTimeout")},
+			{"url", sdk.ParamOf(sdk.OneOf(sdk.Closed(sdk.Obj{
+				{"value", sdk.StringType},
+			}), sdk.Closed(sdk.Obj{
+				{"secretRef", secretRef},
+			}))).Describe("Specify the webhook url")},
+			{"data", sdk.ParamOf(sdk.ObjectType).Describe("Specify the data you want to send").Optional()},
+			{"timeout", requestTimeout},
 		}),
 		Run: sdk.Obj{
 			{sdk.If(sdk.And(sdk.Not(sdk.P("url").Get("value").IsSet()), sdk.Not(sdk.P("url").Get("secretRef").IsSet()))), sdk.Obj{

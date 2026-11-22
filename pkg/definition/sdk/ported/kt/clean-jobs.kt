@@ -14,8 +14,8 @@ fun cleanJobs(): String = defineWorkflowStep(
 	description = "clean applied jobs in the cluster",
 	category = "Resource Management",
 	params = decl(obj(
-		"labelselector" to t.cue("{...}").optional(),
-		"namespace" to t.string().defaultCue("context.namespace"),
+		"labelselector" to paramOf(objectType).optional(),
+		"namespace" to t.string().defaultFrom(ctx["namespace"]),
 	)),
 	run = obj(
 		// Interpolating resolves the parameter's default before it meets kube.#Delete's own default.

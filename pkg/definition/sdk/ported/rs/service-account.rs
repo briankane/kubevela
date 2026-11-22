@@ -31,13 +31,13 @@ pub fn service_account() -> String {
 				Doc(optional("nonResourceURLs")) => usage("Specify the resource url to be allowed"),
 				optional("nonResourceURLs") => list_type(string_type()),
 				Doc("scope") => usage("Specify the scope of the privileges, default to be namespace scope"),
-				"scope" => cue("*\"namespace\" | \"cluster\""),
+				"scope" => one_of!("cluster").default("namespace"),
 			},
 			// A Role or ClusterRole granting the privileges given.
 			role => obj! {
 				kind => enum_type!("Role", "ClusterRole"),
 				name => string_type(),
-				privileges_ => cue("[...#Privileges]"),
+				privileges_ => list_type(privileges.clone()),
 				"apiVersion" => "rbac.authorization.k8s.io/v1",
 				"kind" => kind.clone(),
 				"metadata" => obj! {
@@ -91,7 +91,7 @@ pub fn service_account() -> String {
 			Doc("patch") => patch_strategy("retainKeys"),
 			Let("account") => p("name"),
 			Let("clusterName") => cue("\"\\(context.namespace):\\(account)\""),
-			Let("granted") => cue("*params.privileges.value | []"),
+			Let("granted") => one_of!(arr![]).default(p("privileges")),
 			Let("cluster") => cue("[for p in granted if p.scope == \"cluster\" {p}]"),
 			Let("namespaced") => cue("[for p in granted if p.scope == \"namespace\" {p}]"),
 		},
@@ -106,7 +106,7 @@ pub fn service_account() -> String {
 		params: decl(obj! {
 			"name" => t::string().describe("Specify the name of ServiceAccount"),
 			"create" => t::bool().describe("Specify whether to create new ServiceAccount or not").default(false),
-			"privileges" => t::cue("[...#Privileges]").describe("Specify the privileges of the ServiceAccount, if not empty, RoleBindings(ClusterRoleBindings) will be created").optional(),
+			"privileges" => param_of(list_type(privileges.clone())).describe("Specify the privileges of the ServiceAccount, if not empty, RoleBindings(ClusterRoleBindings) will be created").optional(),
 		}).into(),
 		patch: obj! {
 			"spec" => obj! {

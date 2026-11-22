@@ -409,6 +409,11 @@ impl<T> Param<T> {
     {
         self.with("default", v.into().into_value())
     }
+    /// default_from makes the parameter present with v, a reference such as
+    /// the context's namespace, unless a user sets it.
+    pub fn default_from(self, v: impl IntoValue) -> Self {
+        self.with("default", v.into_value())
+    }
     /// default_cue makes the parameter present with the CUE expression src unless a user sets it.
     pub fn default_cue(self, src: &str) -> Self {
         self.with("default", Value::Cue(src.to_string()))
@@ -493,7 +498,14 @@ pub fn raw_param(src: &str) -> Cue {
     cue(src)
 }
 
-/// decl declares parameters: each value a Param, or a raw_param.
+/// param_of declares a parameter of the type t: a type, a def or an object
+/// of types.
+pub fn param_of(t: impl IntoValue) -> Param<Value> {
+    Param { decl: vec![("type".to_string(), t.into_value())], _t: PhantomData }
+}
+
+/// decl declares parameters: each value a Param, or a parameter declared
+/// whole, such as a def.
 pub fn decl(params: Value) -> Value {
     params
 }
@@ -605,45 +617,106 @@ pub fn to_json(v: &Value) -> String {
     }
 }
 
-/// SchemaType is a CUE type where a schema names one, such as a helper's field.
+/// SchemaType is a type where a schema names one, such as a helper's field
+/// or a parameter's type. A type is built from the types here, schemas the
+/// definition declares (def) and objects of types.
 #[derive(Clone, Debug)]
-pub struct SchemaType(pub String);
+pub struct SchemaType(Value);
 
 impl SchemaType {
     /// default is the type, taking v when nothing else is given.
     pub fn default(self, v: impl IntoValue) -> SchemaType {
-        SchemaType(format!("*{} | {}", cue_of(v), self.0))
+        SchemaType(obj! {"$default" => arr![v, self]})
+    }
+    /// matches and not_matches constrain a string to match a regular
+    /// expression, or not to.
+    pub fn matches(self, re: &str) -> SchemaType {
+        self.constrain("=~", re)
+    }
+    pub fn not_matches(self, re: &str) -> SchemaType {
+        self.constrain("!~", re)
+    }
+    /// min and max bound a number inclusively, above and below exclusively.
+    pub fn min(self, n: impl IntoValue) -> SchemaType {
+        self.constrain(">=", n)
+    }
+    pub fn max(self, n: impl IntoValue) -> SchemaType {
+        self.constrain("<=", n)
+    }
+    pub fn above(self, n: impl IntoValue) -> SchemaType {
+        self.constrain(">", n)
+    }
+    pub fn below(self, n: impl IntoValue) -> SchemaType {
+        self.constrain("<", n)
+    }
+    fn constrain(self, op: &str, v: impl IntoValue) -> SchemaType {
+        SchemaType(all![self, Value::Cue(format!("{op}{}", cue_of(v)))])
     }
 }
 
 impl IntoValue for SchemaType {
     fn into_value(self) -> Value {
-        Value::Cue(self.0)
+        self.0
     }
 }
 
-/// string_type, int_type, bool_type and number_type are CUE's own types.
-pub fn string_type() -> SchemaType {
-    SchemaType("string".to_string())
-}
-pub fn int_type() -> SchemaType {
-    SchemaType("int".to_string())
-}
-pub fn bool_type() -> SchemaType {
-    SchemaType("bool".to_string())
-}
-pub fn number_type() -> SchemaType {
-    SchemaType("number".to_string())
+fn cue_type(src: &str) -> SchemaType {
+    SchemaType(Value::Cue(src.to_string()))
 }
 
-/// list_type is a list of elem.
-pub fn list_type(elem: SchemaType) -> SchemaType {
-    SchemaType(format!("[...{}]", elem.0))
+/// string_type, int_type, bool_type and number_type are the scalar types;
+/// any_type is any value and object_type any object.
+pub fn string_type() -> SchemaType {
+    cue_type("string")
+}
+pub fn int_type() -> SchemaType {
+    cue_type("int")
+}
+pub fn bool_type() -> SchemaType {
+    cue_type("bool")
+}
+pub fn number_type() -> SchemaType {
+    cue_type("number")
+}
+pub fn any_type() -> SchemaType {
+    cue_type("_")
+}
+pub fn object_type() -> SchemaType {
+    cue_type("{...}")
+}
+
+/// list_type is a list of elem: a type, a def or an object of types.
+pub fn list_type(elem: impl IntoValue) -> SchemaType {
+    SchemaType(obj! {"$listOf" => elem})
+}
+
+/// map_type is an object of elem by name.
+pub fn map_type(elem: impl IntoValue) -> SchemaType {
+    SchemaType(obj! {"$mapOf" => elem})
+}
+
+/// one_of_values is any of types: types, defs or values; one_of! takes
+/// them as arguments.
+pub fn one_of_values(types: Vec<Value>) -> SchemaType {
+    SchemaType(obj! {"$oneOf" => Value::List(types)})
+}
+
+/// one_of! is any of its arguments: one_of!(string_type(), def("Git")).
+#[macro_export]
+macro_rules! one_of {
+    ($($v:expr),* $(,)?) => {
+        $crate::one_of_values(vec![$($crate::IntoValue::into_value($v)),*])
+    };
+}
+
+/// closed is the object type o with no fields but its own.
+pub fn closed(o: impl IntoValue) -> SchemaType {
+    SchemaType(obj! {"$closed" => o})
 }
 
 /// enum_type_of is one of values; enum_type! takes them as arguments.
 pub fn enum_type_of(values: &[&str]) -> SchemaType {
-    SchemaType(values.iter().map(|v| quote(v)).collect::<Vec<_>>().join(" | "))
+    cue_type(&values.iter().map(|v| quote(v)).collect::<Vec<_>>().join(" | "))
 }
 
 /// enum_type! is one of its arguments: enum_type!("a", "b").

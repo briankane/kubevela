@@ -1,7 +1,8 @@
 """deploy-components, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
 from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, each, eq,
-                                     hidden, local, ne, not_, or_, param_refs, raw_param, workflow_step_schema)
+                                     hidden, list_type, local, ne, not_, or_, param_of, param_refs, raw_param,
+                                     string_type, usage, workflow_step_schema)
 from vela_definitions.roles import define_workflow_step
 from vela_definitions.providers import BuiltinFail, BuiltinFailParams
 
@@ -24,12 +25,12 @@ print(define_workflow_step(
 	with_=[deliveryStep],
 	description="Deploy each component to the cluster(s) resolved from its own topology policies. Applies are executed sequentially, one at a time -- unlike \"deploy\", there is no parallelism setting to configure.",
 	params=decl({
-		"components": cue_type(r'''[...{
-	// +usage=the name of the component in the application to apply
-	name: string
-	// +usage=names of topology policies (declared at the Application level) used to resolve this component's target cluster(s)
-	policies: [...string]
-}]''').describe("Per-component mapping of which topology policies determine its target cluster(s)"),
+		"components": param_of(list_type({
+	Doc("name"): usage("the name of the component in the application to apply"),
+	"name": string_type,
+	Doc("policies"): usage("names of topology policies (declared at the Application level) used to resolve this component's target cluster(s)"),
+	"policies": list_type(string_type),
+})).describe("Per-component mapping of which topology policies determine its target cluster(s)"),
 	}),
 	run={
 		"components": cue("oam.#LoadComponets"),

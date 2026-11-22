@@ -1,5 +1,5 @@
 // apply-object, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, ne, not, objectType, or, paramOf, paramRefs, rawParam, t } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
 import { kube } from "../../ts/providers";
 
@@ -12,7 +12,7 @@ console.log(defineWorkflowStep({
 	description: "Apply raw kubernetes objects for your workflow steps",
 	category: "Resource Management",
 	params: decl({
-		"value": t.cue("{...}").describe("Specify Kubernetes native resource object to be applied"),
+		"value": paramOf(objectType).describe("Specify Kubernetes native resource object to be applied"),
 		"cluster": t.string().describe("The cluster you want to apply the resource to, default is the current control plane cluster").default(""),
 	}),
 	run: {

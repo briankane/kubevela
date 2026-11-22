@@ -165,4 +165,6 @@ func GenerateRsKinds() string {
 	return b.String()
 }
 
+func lowerFirst(s string) string { return strings.ToLower(s[:1]) + s[1:] }
+
 func upperFirst(s string) string { return strings.ToUpper(s[:1]) + s[1:] }

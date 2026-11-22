@@ -34,8 +34,8 @@ func CollectServiceEndpoints() ([]byte, error) {
 		Description: "Collect service endpoints for the application.",
 		Category:    "Application Delivery",
 		Params: sdk.Decl(sdk.Obj{
-			{"name", sdk.String().Describe("Specify the name of the application").DefaultCue("context.name")},
-			{"namespace", sdk.String().Describe("Specify the namespace of the application").DefaultCue("context.namespace")},
+			{"name", sdk.String().Describe("Specify the name of the application").DefaultFrom(ctx.Get("name"))},
+			{"namespace", sdk.String().Describe("Specify the namespace of the application").DefaultFrom(ctx.Get("namespace"))},
 			{"components", sdk.ListOf(sdk.String()).Describe("Filter the component of the endpoints").Optional()},
 			{"port", sdk.Int().Describe("Filter the port of the endpoints").Optional()},
 			{"portName", sdk.String().Describe("Filter the port name of the endpoints").Optional()},
@@ -57,14 +57,14 @@ func CollectServiceEndpoints() ([]byte, error) {
 				}},
 			})},
 			{"outputs", sdk.Obj{
-				{"eps_port_name_filtered", sdk.Raw("*[] | [...]")},
+				{"eps_port_name_filtered", sdk.OneOf(sdk.ListType(sdk.AnyType)).Default(sdk.Arr{})},
 				{sdk.If(sdk.Not(sdk.P("portName").IsSet())), sdk.Obj{
 					{"eps_port_name_filtered", collect.Get("$returns").Get("list")},
 				}},
 				{sdk.If(sdk.P("portName").IsSet()), sdk.Obj{
 					{"eps_port_name_filtered", sdk.Raw("[for ep in collect.$returns.list if params.portName.value == ep.endpoint.portName {ep}]")},
 				}},
-				{"eps_port_filtered", sdk.Raw("*[] | [...]")},
+				{"eps_port_filtered", sdk.OneOf(sdk.ListType(sdk.AnyType)).Default(sdk.Arr{})},
 				{sdk.If(sdk.Not(sdk.P("port").IsSet())), sdk.Obj{
 					{"eps_port_filtered", eps_port_name_filtered},
 				}},
@@ -72,7 +72,7 @@ func CollectServiceEndpoints() ([]byte, error) {
 					{"eps_port_filtered", sdk.Raw("[for ep in eps_port_name_filtered if params.port.value == ep.endpoint.port {ep}]")},
 				}},
 				{"eps", eps_port_filtered},
-				{"endpoints", sdk.Raw("*[] | [...]")},
+				{"endpoints", sdk.OneOf(sdk.ListType(sdk.AnyType)).Default(sdk.Arr{})},
 				{sdk.If(sdk.P("outer").IsSet()), sdk.Obj{
 					{"tmps", sdk.Raw(`[for ep in eps {
 	ep

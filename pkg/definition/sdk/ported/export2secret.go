@@ -41,21 +41,23 @@ func Export2secret() ([]byte, error) {
 			{"secretName", sdk.String().Describe("Specify the name of the secret")},
 			{"namespace", sdk.String().Describe("Specify the namespace of the secret").Optional()},
 			{"type", sdk.String().Describe("Specify the type of the secret").Optional()},
-			{"data", sdk.CueType("{}").Describe("Specify the data of secret")},
-			{"cluster", sdk.RawParam("#ExportCluster & {description: \"Specify the cluster of the secret\"}")},
+			{"data", sdk.ParamOf(sdk.Obj{}).Describe("Specify the data of secret")},
+			{"cluster", sdk.All(exportCluster, sdk.Obj{
+				{"description", "Specify the cluster of the secret"},
+			})},
 			{"kind", sdk.Enum("generic", "docker-registry").Describe("Specify the kind of the secret").Default("generic")},
-			{"dockerRegistry", sdk.CueType(`{
-	// +usage=Specify the username of the docker registry
-	username: string
-	// +usage=Specify the password of the docker registry
-	password: string
-	// +usage=Specify the server of the docker registry
-	server: *"https://index.docker.io/v1/" | string
-}`).Describe("Specify the docker data").Optional()},
+			{"dockerRegistry", sdk.ParamOf(sdk.Obj{
+				{sdk.Doc("username"), sdk.Usage("Specify the username of the docker registry")},
+				{"username", sdk.StringType},
+				{sdk.Doc("password"), sdk.Usage("Specify the password of the docker registry")},
+				{"password", sdk.StringType},
+				{sdk.Doc("server"), sdk.Usage("Specify the server of the docker registry")},
+				{"server", sdk.StringType.Default("https://index.docker.io/v1/")},
+			}).Describe("Specify the docker data").Optional()},
 		}),
 		Run: sdk.Obj{
 			{"secret", sdk.Obj{
-				{"data", sdk.Raw("*params.data.value | {}")},
+				{"data", sdk.OneOf(sdk.Obj{}).Default(sdk.P("data"))},
 				{sdk.If(sdk.And(sdk.Eq(sdk.P("kind"), "docker-registry"), sdk.P("dockerRegistry").IsSet())), sdk.Obj{
 					{sdk.Let("registry"), sdk.P("dockerRegistry")},
 					{"registryData", sdk.Obj{

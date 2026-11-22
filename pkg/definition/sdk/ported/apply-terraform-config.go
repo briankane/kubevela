@@ -41,21 +41,21 @@ func ApplyTerraformConfig() ([]byte, error) {
 		Attributes:  sdk.Obj{},
 		Category:    "Terraform",
 		Params: sdk.Decl(sdk.Obj{
-			{"source", sdk.CueType(`close({
-	// +usage=directly specify the hcl of the terraform configuration
-	hcl: string
-}) | close({
-	// +usage=specify the remote url of the terraform configuration
-	remote: *"https://github.com/kubevela-contrib/terraform-modules.git" | string
-	// +usage=specify the path of the terraform configuration
-	path?: string
-})`).Describe("specify the source of the terraform configuration")},
+			{"source", sdk.ParamOf(sdk.OneOf(sdk.Closed(sdk.Obj{
+				{sdk.Doc("hcl"), sdk.Usage("directly specify the hcl of the terraform configuration")},
+				{"hcl", sdk.StringType},
+			}), sdk.Closed(sdk.Obj{
+				{sdk.Doc("remote"), sdk.Usage("specify the remote url of the terraform configuration")},
+				{"remote", sdk.StringType.Default("https://github.com/kubevela-contrib/terraform-modules.git")},
+				{sdk.Doc(sdk.Optional("path")), sdk.Usage("specify the path of the terraform configuration")},
+				{sdk.Optional("path"), sdk.StringType},
+			}))).Describe("specify the source of the terraform configuration")},
 			{"deleteResource", sdk.Bool().Describe("whether to delete resource").Default(true)},
-			{"variable", sdk.CueType("{...}").Describe("the variable in the configuration")},
-			{"writeConnectionSecretToRef", sdk.CueType("#NamespacedRef").Describe("this specifies the namespace and name of a secret to which any connection details for this managed resource should be written.").Optional()},
-			{"providerRef", sdk.CueType("#NamespacedRef").Describe("providerRef specifies the reference to Provider").Optional()},
+			{"variable", sdk.ParamOf(sdk.ObjectType).Describe("the variable in the configuration")},
+			{"writeConnectionSecretToRef", sdk.ParamOf(namespacedRef).Describe("this specifies the namespace and name of a secret to which any connection details for this managed resource should be written.").Optional()},
+			{"providerRef", sdk.ParamOf(namespacedRef).Describe("providerRef specifies the reference to Provider").Optional()},
 			{"region", sdk.String().Describe("region is cloud provider's region. It will override the region in the region field of providerRef").Optional()},
-			{"jobEnv", sdk.CueType("{...}").Describe("the envs for job").Optional()},
+			{"jobEnv", sdk.ParamOf(sdk.ObjectType).Describe("the envs for job").Optional()},
 			{"forceDelete", sdk.Bool().Describe("forceDelete will force delete Configuration no matter which state it is or whether it has provisioned some resources").Default(false)},
 		}),
 		Run: sdk.Obj{

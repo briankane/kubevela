@@ -72,7 +72,7 @@ func CreateConfig() ([]byte, error) {
 				{"description", "Specify the template of the config."},
 			}},
 			{"config", sdk.Obj{
-				{"type", sdk.Raw("{...}")},
+				{"type", sdk.ObjectType},
 				{"required", true},
 				{"description", "Specify the content of the config."},
 			}},

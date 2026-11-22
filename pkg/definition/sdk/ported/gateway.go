@@ -60,9 +60,7 @@ func Gateway() ([]byte, error) {
 				{"description", "Specify the domain you want to expose"},
 			})},
 			{http, sdk.All(sdk.ParameterSchema, sdk.Obj{
-				{"type", sdk.Raw(`{
-	[string]: int
-}`)},
+				{"type", sdk.MapType(sdk.IntType)},
 				{"required", true},
 				{"description", "Specify the mapping relationship between the http path and the workload port"},
 			})},
@@ -80,20 +78,16 @@ func Gateway() ([]byte, error) {
 			"statefulsets.apps",
 		},
 		Params: sdk.Decl(sdk.Obj{
-			{"domain", sdk.RawParam("#Domain")},
-			{"http", sdk.RawParam("#HTTP")},
+			{"domain", domain},
+			{"http", http},
 			{"class", sdk.String().Describe("Specify the class of ingress to use").Default("nginx")},
 			{"classInSpec", sdk.Bool().Describe("Set ingress class in '.spec.ingressClassName' instead of 'kubernetes.io/ingress.class' annotation.").Default(false)},
 			{"secretName", sdk.String().Describe("Specify the secret name you want to quote to use tls.").Optional()},
 			{"gatewayHost", sdk.String().Describe("Specify the host of the ingress gateway, which is used to generate the endpoints when the host is empty.").Optional()},
 			{"name", sdk.String().Describe("Specify a unique name for this gateway, required to support multiple gateway traits on a component").Optional()},
 			{"pathType", sdk.Enum("ImplementationSpecific", "Prefix", "Exact").Describe("Specify a pathType for the ingress rules, defaults to \"ImplementationSpecific\"").Default("ImplementationSpecific")},
-			{"annotations", sdk.CueType(`{
-	[string]: string
-}`).Describe("Specify the annotations to be added to the ingress").Optional()},
-			{"labels", sdk.CueType(`{
-	[string]: string
-}`).Describe("Specify the labels to be added to the ingress").Optional()},
+			{"annotations", sdk.ParamOf(sdk.MapType(sdk.StringType)).Describe("Specify the annotations to be added to the ingress").Optional()},
+			{"labels", sdk.ParamOf(sdk.MapType(sdk.StringType)).Describe("Specify the labels to be added to the ingress").Optional()},
 			{"existingServiceName", sdk.String().Describe("If specified, use an existing Service rather than creating one").Optional()},
 		}),
 		Outputs: sdk.All(sdk.Raw(`{

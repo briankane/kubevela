@@ -53,7 +53,7 @@ pub fn ref_objects() -> String {
 			"ui-hidden" => "true",
 		}.into(),
 		params: decl(obj! {
-			"objects" => t::cue("[...#K8sObject]").describe("If specified, application will fetch native Kubernetes objects according to the object description").optional(),
+			"objects" => param_of(list_type(k8sObject.clone())).describe("If specified, application will fetch native Kubernetes objects according to the object description").optional(),
 			"urls" => t::list(t::string()).describe("If specified, the objects in the urls will be loaded.").optional(),
 		}).into(),
 		// A Deployment reports its replicas; anything else is healthy as it stands.

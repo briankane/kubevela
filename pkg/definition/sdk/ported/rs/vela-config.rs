@@ -11,7 +11,7 @@ pub fn vela_config() -> String {
 		description: "Reads a KubeVela Config: its properties, the ConfigTemplate it satisfies, and references to the Secret and named objects that template produced. Output values are never returned, only their references. A Config marked sensitive is refused.".into(),
 		schema: obj! {
 			Doc("properties") => sensitive(),
-			"properties" => cue("_"),
+			"properties" => any_type(),
 			"template" => obj! {
 				"name" => string_type(),
 				optional("namespace") => string_type(),
@@ -22,14 +22,12 @@ pub fn vela_config() -> String {
 				"name" => string_type(),
 				optional("namespace") => string_type(),
 			},
-			"outputs" => cue(r#"{
-	[string]: {
-		apiVersion: string
-		kind:       string
-		name:       string
-		namespace?: string
-	}
-}"#),
+			"outputs" => map_type(obj! {
+				"apiVersion" => string_type(),
+				"kind" => string_type(),
+				"name" => string_type(),
+				optional("namespace") => string_type(),
+			}),
 		}.into(),
 		storage: obj! {
 			"storageTTL" => "5m",

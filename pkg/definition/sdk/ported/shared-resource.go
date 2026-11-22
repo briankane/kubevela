@@ -54,7 +54,7 @@ func SharedResource() ([]byte, error) {
 			{sdk.Let("SelectorRules"), sdk.All(sdk.PolicySchema, sdk.Obj{
 				{"params", sdk.Obj{
 					{"rules", sdk.Obj{
-						{"type", sdk.Raw("[...#SelectorRule]")},
+						{"type", sdk.ListType(selectorRule)},
 					}},
 				}},
 			})},
@@ -62,9 +62,9 @@ func SharedResource() ([]byte, error) {
 		With:        []any{selectorRules},
 		Description: "Configure the resources to be sharable across applications.",
 		Params: sdk.Decl(sdk.Obj{
-			{"rules", sdk.RawParam(`{
-	description: "Specify the list of rules to control shared-resource strategy at resource level.\nThe selected resource will be sharable across applications. (That means multiple applications\ncan all read it without conflict, but only the first one can write it)"
-}`)},
+			{"rules", sdk.Obj{
+				{"description", "Specify the list of rules to control shared-resource strategy at resource level.\nThe selected resource will be sharable across applications. (That means multiple applications\ncan all read it without conflict, but only the first one can write it)"},
+			}},
 		}),
 	}.Publish()
 }

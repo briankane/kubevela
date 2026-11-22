@@ -39,8 +39,10 @@ func Export2config() ([]byte, error) {
 		Params: sdk.Decl(sdk.Obj{
 			{"configName", sdk.String().Describe("Specify the name of the config map")},
 			{"namespace", sdk.String().Describe("Specify the namespace of the config map").Optional()},
-			{"data", sdk.CueType("{}").Describe("Specify the data of config map")},
-			{"cluster", sdk.RawParam("#ExportCluster & {description: \"Specify the cluster of the config map\"}")},
+			{"data", sdk.ParamOf(sdk.Obj{}).Describe("Specify the data of config map")},
+			{"cluster", sdk.All(exportCluster, sdk.Obj{
+				{"description", "Specify the cluster of the config map"},
+			})},
 		}),
 		Run: sdk.Obj{
 			{"apply", sdk.Call(sdk.KubeApply, sdk.KubeApplyParams{

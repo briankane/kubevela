@@ -39,42 +39,56 @@ fun nocalhost(): String = defineTrait(
 		"port" to t.int(),
 		"serviceType" to t.string().default("deployment"),
 		"gitUrl" to t.string().optional(),
-		"image" to t.cue("\"go\" | \"java\" | \"python\" | \"node\" | \"ruby\" | string"),
+		"image" to paramOf(oneOf("go", "java", "python", "node", "ruby", stringType)),
 		"shell" to t.string().default("bash"),
 		"workDir" to t.string().default("/home/nocalhost-dev"),
 		"storageClass" to t.string().optional(),
-		"command" to t.cue("""{
-	run: *["sh", "run.sh"] | [...string]
-	debug: *["sh", "debug.sh"] | [...string]
-}"""),
-		"debug" to t.cue("""{
-	remoteDebugPort?: int
-}""").optional(),
+		"command" to paramOf(obj(
+			"run" to listType(stringType).default(arr(
+				"sh",
+				"run.sh",
+			)),
+			"debug" to listType(stringType).default(arr(
+				"sh",
+				"debug.sh",
+			)),
+		)),
+		"debug" to paramOf(obj(
+			optional("remoteDebugPort") to intType,
+		)).optional(),
 		"hotReload" to t.bool().default(true),
-		"sync" to t.cue("""{
-	type: *"send" | string
-	filePattern: *["./"] | [...string]
-	ignoreFilePattern: *[".git", ".vscode", ".idea", ".gradle", "build"] | [...string]
-}"""),
-		"env" to t.cue("""[...{
-	name:  string
-	value: string
-}]""").optional(),
+		"sync" to paramOf(obj(
+			"type" to stringType.default("send"),
+			"filePattern" to listType(stringType).default(arr(
+				"./",
+			)),
+			"ignoreFilePattern" to listType(stringType).default(arr(
+				".git",
+				".vscode",
+				".idea",
+				".gradle",
+				"build",
+			)),
+		)),
+		"env" to paramOf(listType(obj(
+			"name" to stringType,
+			"value" to stringType,
+		))).optional(),
 		"portForward" to t.list(t.string()).optional(),
-		"persistentVolumeDirs" to t.cue("""[...{
-	path:     string
-	capacity: string
-}]""").optional(),
-		"resources" to t.cue("""{
-	limits: {
-		memory: *"2Gi" | string
-		cpu:    *"2" | string
-	}
-	requests: {
-		memory: *"512Mi" | string
-		cpu:    *"0.5" | string
-	}
-}"""),
+		"persistentVolumeDirs" to paramOf(listType(obj(
+			"path" to stringType,
+			"capacity" to stringType,
+		))).optional(),
+		"resources" to paramOf(obj(
+			"limits" to obj(
+				"memory" to stringType.default("2Gi"),
+				"cpu" to stringType.default("2"),
+			),
+			"requests" to obj(
+				"memory" to stringType.default("512Mi"),
+				"cpu" to stringType.default("0.5"),
+			),
+		)),
 	)),
 	outputs = obj(
 		"nocalhostService" to obj(

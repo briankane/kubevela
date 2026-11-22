@@ -1,7 +1,8 @@
 """ref-objects, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
 from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, component_schema, context,
-                                     cue, decl, def_, each, eq, local, ne, not_, or_, or_else, param_refs, raw_param)
+                                     cue, decl, def_, each, eq, list_type, local, ne, not_, or_, or_else, param_of,
+                                     param_refs, raw_param)
 from vela_definitions.roles import define_component
 
 p = param_refs()
@@ -57,7 +58,7 @@ print(define_component(
 		"ui-hidden": "true",
 	},
 	params=decl({
-		"objects": cue_type("[...#K8sObject]").describe("If specified, application will fetch native Kubernetes objects according to the object description").optional(),
+		"objects": param_of(list_type(k8sObject)).describe("If specified, application will fetch native Kubernetes objects according to the object description").optional(),
 		"urls": list_of(string()).describe("If specified, the objects in the urls will be loaded.").optional(),
 	}),
 	# A Deployment reports its replicas; anything else is healthy as it stands.

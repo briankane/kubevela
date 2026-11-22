@@ -35,7 +35,7 @@ fun readOnly(): String = definePolicy(
 		Let("SelectorRules") to all(policySchema, obj(
 			"params" to obj(
 				"rules" to obj(
-					"type" to cue("[...#SelectorRule]"),
+					"type" to listType(selectorRule),
 				),
 			),
 		)),
@@ -43,8 +43,8 @@ fun readOnly(): String = definePolicy(
 	with = listOf(selectorRules),
 	description = "Configure the resources to be read-only in the application (no update / state-keep).",
 	params = decl(obj(
-		"rules" to rawParam("""{
-	description: "Specify the list of rules to control read only strategy at resource level.\nThe selected resource will be read-only to the current application. If the target resource does\nnot exist, error will be raised."
-}"""),
+		"rules" to obj(
+			"description" to "Specify the list of rules to control read only strategy at resource level.\nThe selected resource will be read-only to the current application. If the target resource does\nnot exist, error will be raised.",
+		),
 	)),
 )

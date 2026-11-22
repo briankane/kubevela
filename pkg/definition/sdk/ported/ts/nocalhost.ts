@@ -1,5 +1,5 @@
 // nocalhost, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, def, Doc, each, eq, For, If, labelAppComponent, Let, local, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, def, Doc, each, eq, For, If, intType, labelAppComponent, Let, listType, local, ne, not, oneOf, optional, or, paramOf, paramRefs, rawParam, stringType, t } from "../../ts/typed";
 import { defineTrait } from "../../ts/roles";
 import { service } from "../../ts/kinds";
 
@@ -40,42 +40,56 @@ console.log(defineTrait({
 		"port": t.int(),
 		"serviceType": t.string().default("deployment"),
 		"gitUrl": t.string().optional(),
-		"image": t.cue("\"go\" | \"java\" | \"python\" | \"node\" | \"ruby\" | string"),
+		"image": paramOf(oneOf("go", "java", "python", "node", "ruby", stringType)),
 		"shell": t.string().default("bash"),
 		"workDir": t.string().default("/home/nocalhost-dev"),
 		"storageClass": t.string().optional(),
-		"command": t.cue(String.raw`{
-	run: *["sh", "run.sh"] | [...string]
-	debug: *["sh", "debug.sh"] | [...string]
-}`),
-		"debug": t.cue(String.raw`{
-	remoteDebugPort?: int
-}`).optional(),
+		"command": paramOf({
+	run: listType(stringType).default([
+		"sh",
+		"run.sh",
+	]),
+	debug: listType(stringType).default([
+		"sh",
+		"debug.sh",
+	]),
+}),
+		"debug": paramOf({
+	[optional("remoteDebugPort")]: intType,
+}).optional(),
 		"hotReload": t.bool().default(true),
-		"sync": t.cue(String.raw`{
-	type: *"send" | string
-	filePattern: *["./"] | [...string]
-	ignoreFilePattern: *[".git", ".vscode", ".idea", ".gradle", "build"] | [...string]
-}`),
-		"env": t.cue(String.raw`[...{
-	name:  string
-	value: string
-}]`).optional(),
+		"sync": paramOf({
+	type: stringType.default("send"),
+	filePattern: listType(stringType).default([
+		"./",
+	]),
+	ignoreFilePattern: listType(stringType).default([
+		".git",
+		".vscode",
+		".idea",
+		".gradle",
+		"build",
+	]),
+}),
+		"env": paramOf(listType({
+	name: stringType,
+	value: stringType,
+})).optional(),
 		"portForward": t.list(t.string()).optional(),
-		"persistentVolumeDirs": t.cue(String.raw`[...{
-	path:     string
-	capacity: string
-}]`).optional(),
-		"resources": t.cue(String.raw`{
+		"persistentVolumeDirs": paramOf(listType({
+	path: stringType,
+	capacity: stringType,
+})).optional(),
+		"resources": paramOf({
 	limits: {
-		memory: *"2Gi" | string
-		cpu:    *"2" | string
-	}
+		memory: stringType.default("2Gi"),
+		cpu: stringType.default("2"),
+	},
 	requests: {
-		memory: *"512Mi" | string
-		cpu:    *"0.5" | string
-	}
-}`),
+		memory: stringType.default("512Mi"),
+		cpu: stringType.default("0.5"),
+	},
+}),
 	}),
 	outputs: {
 		nocalhostService: {

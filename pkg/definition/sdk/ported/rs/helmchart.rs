@@ -63,146 +63,101 @@ pub fn helmchart() -> String {
 			"custom.definition.oam.dev/category" => "helm",
 		}.into(),
 		params: decl(obj! {
-			"chart" => t::cue(r#"{
-	// Chart location - automatically detected based on format:
-	// - OCI: "oci://ghcr.io/org/charts/app"
-	// - Direct URL: "https://example.com/charts/app-1.0.0.tgz"
-	// - Repo chart: "postgresql" (requires repoURL to be set)
-	source: string
-
-	// Repository URL for repository-based charts
-	repoURL?: string
-
-	// Version/tag for repository and OCI charts (ignored for direct URLs)
-	version?: string | *"latest"
-
-	// Authentication for private chart repositories.
-	//
-	// The referenced Secret MUST be one of:
-	//   - kubernetes.io/basic-auth       (keys: username, password)
-	//   - kubernetes.io/dockerconfigjson (key:  .dockerconfigjson)
-	//   - kubernetes.io/tls              (keys: tls.crt, tls.key; optional ca.crt)
-	//   - Opaque                         (keys: username+password OR token,
-	//                                     optionally caFile/certFile/keyFile/insecureSkipTLS,
-	//                                     plus insecurePlainHTTP for OCI sources only)
-	//
-	// Bearer tokens (RFC 6750) are honored on any HTTPS chart source
-	// (Helm repositories and direct .tgz URLs).
-	// They MUST NOT be combined with insecureSkipTLS (RFC 6750 mandates TLS),
-	// MUST NOT be set alongside basic-auth keys in the same Secret, and
-	// MUST NOT be used with OCI sources (the registry performs its own
-	// Basic->Bearer exchange per the OCI Distribution Spec).
-	//
-	// Token values are passed opaquely per RFC 7519; KubeVela does not
-	// decode, validate, or inspect JWT structure or claims. Token freshness,
-	// audience, and revocation remain the user's responsibility.
-	//
-	// The Secret MUST live in the Application namespace. Any other is
-	// rejected, the release namespace included (mirrors the valuesFrom
-	// policy).
-	auth?: {
-		// Reference to a Kubernetes Secret containing credentials.
-		secretRef?: {
-			// Secret name.
-			name: string
-			// Secret namespace. MAY be omitted (defaults to the Application namespace).
-			namespace?: string
-		}
-	}
-}"#).describe("Chart source configuration"),
-			"release" => raw_param(r#"{
-	description: "Release configuration (optional - uses context defaults)"
-} & {
-	type: {
-		// Release name (defaults to component name)
-		name?: string | *context.name
-		// Target namespace (defaults to Application namespace)
-		namespace?: string | *context.namespace
-	}
-}"#),
-			"values" => t::cue("{...}").describe("Inline values merged with the highest priority; override everything in valuesFrom.").optional(),
-			"valuesFrom" => t::cue(r#"[...{
-	// +usage=Source kind. Only Secret and ConfigMap are supported; OCIRepository is reserved for a future release.
-	kind: "Secret" | "ConfigMap"
-	// +usage=Name of the Secret or ConfigMap.
-	name: string
-	// +usage=Namespace of the Secret or ConfigMap. Defaults to, and MUST be, the Application's own namespace. Any other is rejected, the release namespace included, to prevent cross-tenant reads via the controller's cluster-wide RBAC.
-	namespace?: string
-	// +usage=Key inside .data whose value is parsed as YAML. Defaults to "values.yaml" (FluxCD / Helm convention). Only ConfigMap.data and Secret.data are read; ConfigMap.binaryData is rejected.
-	key?: string
-	// +usage=If true, a missing Secret/ConfigMap or missing key is skipped silently. Parse errors and permission errors still fail the render.
-	optional?: bool | *false
-}]"#).describe("Additional values sources merged in array order. Later entries override earlier ones on conflict, and inline `values` override everything in valuesFrom. Deep-merges map keys; arrays are replaced (not concatenated); null is preserved. On every reconcile the controller computes a content fingerprint over all referenced sources and folds it into the workflow revision; an external edit to a referenced ConfigMap/Secret triggers a `helm upgrade` on the next reconcile (default resync ~5 min). Sources are read from the control-plane cluster regardless of where the chart is deployed. Suppressed when the `app.oam.dev/publishVersion` annotation is set so explicit pins remain hard.").optional(),
-			"healthStatus" => raw_param(r#"{
-	description: "Health status criteria - defines when the Helm deployment is considered healthy"
-} & {
-	type: [...{
-		// Resource to check
-		resource: {
-			// Resource kind (e.g., "Deployment", "StatefulSet", "Job", "Service")
-			kind: string
-			// Optional: specific resource name (if not specified, checks first of kind)
-			name?: string
-		}
-		// Health condition to verify.
-		// The type must match an actual Kubernetes .status.conditions[].type value.
-		// Common condition types by resource kind:
-		//   Deployment:  "Available", "Progressing"
-		//   StatefulSet: "Available"
-		//   Pod:         "Ready", "ContainersReady", "Initialized", "PodScheduled"
-		//   Job:         "Complete", "Failed"
-		//   Node:        "Ready"
-		// Note: resources without .status.conditions (e.g., Service, ConfigMap)
-		// will always evaluate to unhealthy — do not use them as health criteria.
-		condition: {
-			type: string
-			// Expected status (default: "True", use "False" for conditions like Progressing)
-			status?: "True" | "False"
-		}
-	}]
-}"#),
-			"options" => raw_param(r#"{
-	description: "Rendering options"
-} & {
-	type: {
-		includeCRDs?:     bool | *true   // Install CRDs from the chart's crds/ directory
-		skipTests?:       bool | *true   // Skip test resources
-		skipHooks?:       bool | *false  // Skip hook resources
-		createNamespace?: bool | *true   // Create namespace if it doesn't exist
-		timeout?:         string | *"5m" // Rendering and wait timeout (Helm SDK uses one value for both)
-		maxHistory?:      int | *10      // Revisions to keep (upgrade-only; ignored on first install)
-		atomic?:          bool | *false  // Rollback on failure
-		wait?:            bool | *false  // Wait for resources to become ready
-		force?:           bool | *false  // Force resource updates
-		recreatePods?:    bool | *false  // Recreate pods (upgrade-only; ignored on first install)
-		cleanupOnFail?:   bool | *false  // Cleanup on failure (upgrade-only; ignored on first install)
-
-		// Cache configuration
-		cache?: {
-			// Cache key prefix (defaults to "{context.appName}-{context.name}")
-			// Examples: "shared", "dev-cluster", "prod-env"
-			key?: string
-			// TTL for this specific chart (overrides automatic detection)
-			// Examples: "24h", "5m", "30s", "0" (disable cache)
-			ttl?: string
-			// Or specify different TTLs for immutable vs mutable versions.
-			// When omitted, the controller's cluster-wide defaults apply
-			// (--helm-cache-immutable-ttl default "24h",
-			// --helm-cache-mutable-ttl default "5m").
-			immutableTTL?: string // TTL for semantic versions (1.2.3, v2.0.0)
-			mutableTTL?:   string // TTL for mutable tags (latest, dev, main)
-		}
-
-		// Post-rendering - Future enhancement
-		// Planned: CUE-based post-rendering for resource transformation
-		// Would allow users to write CUE templates to modify rendered resources
-		// with full access to KubeVela context (appName, namespace, etc.)
-		// Requires CUE-in-CUE runtime execution capability
-		// postRender?: {
-		// 	template: string  // CUE template for transforming resources
-		// }
-	}
-}"#),
+			"chart" => param_of(obj! {
+			Doc("source") => "Chart location - automatically detected based on format:\n- OCI: \"oci://ghcr.io/org/charts/app\"\n- Direct URL: \"https://example.com/charts/app-1.0.0.tgz\"\n- Repo chart: \"postgresql\" (requires repoURL to be set)",
+			"source" => string_type(),
+			Doc(optional("repoURL")) => "Repository URL for repository-based charts",
+			optional("repoURL") => string_type(),
+			Doc(optional("version")) => "Version/tag for repository and OCI charts (ignored for direct URLs)",
+			optional("version") => cue("string | *\"latest\""),
+			Doc(optional("auth")) => "Authentication for private chart repositories.\n\nThe referenced Secret MUST be one of:\n  - kubernetes.io/basic-auth       (keys: username, password)\n  - kubernetes.io/dockerconfigjson (key:  .dockerconfigjson)\n  - kubernetes.io/tls              (keys: tls.crt, tls.key; optional ca.crt)\n  - Opaque                         (keys: username+password OR token,\n                                    optionally caFile/certFile/keyFile/insecureSkipTLS,\n                                    plus insecurePlainHTTP for OCI sources only)\n\nBearer tokens (RFC 6750) are honored on any HTTPS chart source\n(Helm repositories and direct .tgz URLs).\nThey MUST NOT be combined with insecureSkipTLS (RFC 6750 mandates TLS),\nMUST NOT be set alongside basic-auth keys in the same Secret, and\nMUST NOT be used with OCI sources (the registry performs its own\nBasic->Bearer exchange per the OCI Distribution Spec).\n\nToken values are passed opaquely per RFC 7519; KubeVela does not\ndecode, validate, or inspect JWT structure or claims. Token freshness,\naudience, and revocation remain the user's responsibility.\n\nThe Secret MUST live in the Application namespace. Any other is\nrejected, the release namespace included (mirrors the valuesFrom\npolicy).",
+			optional("auth") => obj! {
+				Doc(optional("secretRef")) => "Reference to a Kubernetes Secret containing credentials.",
+				optional("secretRef") => obj! {
+					Doc("name") => "Secret name.",
+					"name" => string_type(),
+					Doc(optional("namespace")) => "Secret namespace. MAY be omitted (defaults to the Application namespace).",
+					optional("namespace") => string_type(),
+				},
+			},
+		}).describe("Chart source configuration"),
+			"release" => all!(obj! {
+				"description" => "Release configuration (optional - uses context defaults)",
+			}, obj! {
+				"type" => obj! {
+					Doc(optional("name")) => "Release name (defaults to component name)",
+					optional("name") => cue("string | *context.name"),
+					Doc(optional("namespace")) => "Target namespace (defaults to Application namespace)",
+					optional("namespace") => cue("string | *context.namespace"),
+				},
+			}),
+			"values" => param_of(object_type()).describe("Inline values merged with the highest priority; override everything in valuesFrom.").optional(),
+			"valuesFrom" => param_of(list_type(obj! {
+			Doc("kind") => usage("Source kind. Only Secret and ConfigMap are supported; OCIRepository is reserved for a future release."),
+			"kind" => enum_type!("Secret", "ConfigMap"),
+			Doc("name") => usage("Name of the Secret or ConfigMap."),
+			"name" => string_type(),
+			Doc(optional("namespace")) => usage("Namespace of the Secret or ConfigMap. Defaults to, and MUST be, the Application's own namespace. Any other is rejected, the release namespace included, to prevent cross-tenant reads via the controller's cluster-wide RBAC."),
+			optional("namespace") => string_type(),
+			Doc(optional("key")) => usage("Key inside .data whose value is parsed as YAML. Defaults to \"values.yaml\" (FluxCD / Helm convention). Only ConfigMap.data and Secret.data are read; ConfigMap.binaryData is rejected."),
+			optional("key") => string_type(),
+			Doc(optional("optional")) => usage("If true, a missing Secret/ConfigMap or missing key is skipped silently. Parse errors and permission errors still fail the render."),
+			optional("optional") => cue("bool | *false"),
+		})).describe("Additional values sources merged in array order. Later entries override earlier ones on conflict, and inline `values` override everything in valuesFrom. Deep-merges map keys; arrays are replaced (not concatenated); null is preserved. On every reconcile the controller computes a content fingerprint over all referenced sources and folds it into the workflow revision; an external edit to a referenced ConfigMap/Secret triggers a `helm upgrade` on the next reconcile (default resync ~5 min). Sources are read from the control-plane cluster regardless of where the chart is deployed. Suppressed when the `app.oam.dev/publishVersion` annotation is set so explicit pins remain hard.").optional(),
+			"healthStatus" => all!(obj! {
+				"description" => "Health status criteria - defines when the Helm deployment is considered healthy",
+			}, obj! {
+				"type" => list_type(obj! {
+					Doc("resource") => "Resource to check",
+					"resource" => obj! {
+						Doc("kind") => "Resource kind (e.g., \"Deployment\", \"StatefulSet\", \"Job\", \"Service\")",
+						"kind" => string_type(),
+						Doc(optional("name")) => "Optional: specific resource name (if not specified, checks first of kind)",
+						optional("name") => string_type(),
+					},
+					Doc("condition") => "Health condition to verify.\nThe type must match an actual Kubernetes .status.conditions[].type value.\nCommon condition types by resource kind:\n  Deployment:  \"Available\", \"Progressing\"\n  StatefulSet: \"Available\"\n  Pod:         \"Ready\", \"ContainersReady\", \"Initialized\", \"PodScheduled\"\n  Job:         \"Complete\", \"Failed\"\n  Node:        \"Ready\"\nNote: resources without .status.conditions (e.g., Service, ConfigMap)\nwill always evaluate to unhealthy — do not use them as health criteria.",
+					"condition" => obj! {
+						"type" => string_type(),
+						Doc(optional("status")) => "Expected status (default: \"True\", use \"False\" for conditions like Progressing)",
+						optional("status") => enum_type!("True", "False"),
+					},
+				}),
+			}),
+			"options" => all!(obj! {
+				"description" => "Rendering options",
+			}, obj! {
+				"type" => obj! {
+					optional("includeCRDs") => cue("bool | *true"),
+					optional("skipTests") => cue("bool | *true"),
+					optional("skipHooks") => cue("bool | *false"),
+					optional("createNamespace") => cue("bool | *true"),
+					optional("timeout") => cue("string | *\"5m\""),
+					optional("maxHistory") => cue("int | *10"),
+					optional("atomic") => cue("bool | *false"),
+					optional("wait") => cue("bool | *false"),
+					optional("force") => cue("bool | *false"),
+					optional("recreatePods") => cue("bool | *false"),
+					optional("cleanupOnFail") => cue("bool | *false"),
+					// Post-rendering - Future enhancement
+					// Planned: CUE-based post-rendering for resource transformation
+					// Would allow users to write CUE templates to modify rendered resources
+					// with full access to KubeVela context (appName, namespace, etc.)
+					// Requires CUE-in-CUE runtime execution capability
+					// postRender?: {
+					// 	template: string  // CUE template for transforming resources
+					// }
+					Doc(optional("cache")) => "Cache configuration",
+					optional("cache") => obj! {
+						Doc(optional("key")) => "Cache key prefix (defaults to \"{context.appName}-{context.name}\")\nExamples: \"shared\", \"dev-cluster\", \"prod-env\"",
+						optional("key") => string_type(),
+						Doc(optional("ttl")) => "TTL for this specific chart (overrides automatic detection)\nExamples: \"24h\", \"5m\", \"30s\", \"0\" (disable cache)",
+						optional("ttl") => string_type(),
+						Doc(optional("immutableTTL")) => "Or specify different TTLs for immutable vs mutable versions.\nWhen omitted, the controller's cluster-wide defaults apply\n(--helm-cache-immutable-ttl default \"24h\",\n--helm-cache-mutable-ttl default \"5m\").",
+						optional("immutableTTL") => string_type(),
+						optional("mutableTTL") => string_type(),
+					},
+				},
+			}),
 		}).into(),
 		// The output is a ConfigMap recording the release, a stable primary
 		// resource whatever the chart holds and in whatever order it renders.

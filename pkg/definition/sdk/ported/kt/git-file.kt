@@ -29,7 +29,7 @@ fun gitFile(): String = defineSource(
 	),
 	description = "Reads a file from a registry configured in this cluster, optionally at a given branch or tag. YAML and JSON are parsed; anything else comes back as a string.",
 	schema = obj(
-		"content" to cue("_"),
+		"content" to anyType,
 		"found" to boolType,
 	),
 	storage = obj(

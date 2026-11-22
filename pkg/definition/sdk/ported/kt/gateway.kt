@@ -41,9 +41,7 @@ fun gateway(): String = defineTrait(
 			"description" to "Specify the domain you want to expose",
 		)),
 		http to all(parameterSchema, obj(
-			"type" to cue("""{
-	[string]: int
-}"""),
+			"type" to mapType(intType),
 			"required" to true,
 			"description" to "Specify the mapping relationship between the http path and the workload port",
 		)),
@@ -61,20 +59,16 @@ fun gateway(): String = defineTrait(
 		"statefulsets.apps",
 	),
 	params = decl(obj(
-		"domain" to rawParam("#Domain"),
-		"http" to rawParam("#HTTP"),
+		"domain" to domain,
+		"http" to http,
 		"class" to t.string().describe("Specify the class of ingress to use").default("nginx"),
 		"classInSpec" to t.bool().describe("Set ingress class in '.spec.ingressClassName' instead of 'kubernetes.io/ingress.class' annotation.").default(false),
 		"secretName" to t.string().describe("Specify the secret name you want to quote to use tls.").optional(),
 		"gatewayHost" to t.string().describe("Specify the host of the ingress gateway, which is used to generate the endpoints when the host is empty.").optional(),
 		"name" to t.string().describe("Specify a unique name for this gateway, required to support multiple gateway traits on a component").optional(),
 		"pathType" to t.enum("ImplementationSpecific", "Prefix", "Exact").describe("Specify a pathType for the ingress rules, defaults to \"ImplementationSpecific\"").default("ImplementationSpecific"),
-		"annotations" to t.cue("""{
-	[string]: string
-}""").describe("Specify the annotations to be added to the ingress").optional(),
-		"labels" to t.cue("""{
-	[string]: string
-}""").describe("Specify the labels to be added to the ingress").optional(),
+		"annotations" to paramOf(mapType(stringType)).describe("Specify the annotations to be added to the ingress").optional(),
+		"labels" to paramOf(mapType(stringType)).describe("Specify the labels to be added to the ingress").optional(),
 		"existingServiceName" to t.string().describe("If specified, use an existing Service rather than creating one").optional(),
 	)),
 	outputs = all(cue("""{

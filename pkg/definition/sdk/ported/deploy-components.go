@@ -40,12 +40,12 @@ func DeployComponents() ([]byte, error) {
 		With:        []any{deliveryStep},
 		Description: "Deploy each component to the cluster(s) resolved from its own topology policies. Applies are executed sequentially, one at a time -- unlike \"deploy\", there is no parallelism setting to configure.",
 		Params: sdk.Decl(sdk.Obj{
-			{"components", sdk.CueType(`[...{
-	// +usage=the name of the component in the application to apply
-	name: string
-	// +usage=names of topology policies (declared at the Application level) used to resolve this component's target cluster(s)
-	policies: [...string]
-}]`).Describe("Per-component mapping of which topology policies determine its target cluster(s)")},
+			{"components", sdk.ParamOf(sdk.ListType(sdk.Obj{
+				{sdk.Doc("name"), sdk.Usage("the name of the component in the application to apply")},
+				{"name", sdk.StringType},
+				{sdk.Doc("policies"), sdk.Usage("names of topology policies (declared at the Application level) used to resolve this component's target cluster(s)")},
+				{"policies", sdk.ListType(sdk.StringType)},
+			})).Describe("Per-component mapping of which topology policies determine its target cluster(s)")},
 		}),
 		Run: sdk.Obj{
 			{"components", sdk.Raw("oam.#LoadComponets")},

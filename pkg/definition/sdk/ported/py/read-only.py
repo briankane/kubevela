@@ -38,7 +38,7 @@ print(define_policy(
 		Let("SelectorRules"): all_of(policy_schema, {
 			"params": {
 				"rules": {
-					"type": cue("[...#SelectorRule]"),
+					"type": list_type(selectorRule),
 				},
 			},
 		}),
@@ -46,8 +46,8 @@ print(define_policy(
 	with_=[selectorRules],
 	description="Configure the resources to be read-only in the application (no update / state-keep).",
 	params=decl({
-		"rules": raw_param(r'''{
-	description: "Specify the list of rules to control read only strategy at resource level.\nThe selected resource will be read-only to the current application. If the target resource does\nnot exist, error will be raised."
-}'''),
+		"rules": {
+			"description": "Specify the list of rules to control read only strategy at resource level.\nThe selected resource will be read-only to the current application. If the target resource does\nnot exist, error will be raised.",
+		},
 	}),
 ))

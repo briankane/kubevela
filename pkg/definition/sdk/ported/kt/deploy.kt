@@ -21,7 +21,7 @@ fun deploy(): String = defineWorkflowStep(
 	description = "A powerful and unified deploy step for components multi-cluster delivery with policies.",
 	params = decl(obj(
 		"auto" to t.bool().describe("If set to false, the workflow will suspend automatically before this step, default to be true.").default(true),
-		"policies" to t.list(t.string()).describe("Declare the policies that used for this deployment. If not specified, the components will be deployed to the hub cluster.").defaultCue("[]"),
+		"policies" to t.list(t.string()).describe("Declare the policies that used for this deployment. If not specified, the components will be deployed to the hub cluster.").defaultFrom(arr()),
 		"parallelism" to t.int().describe("Maximum number of concurrent delivered components.").default(5),
 		"ignoreTerraformComponent" to t.bool().describe("If set false, this step will apply the components with the terraform workload.").default(true),
 	)),

@@ -1,5 +1,5 @@
 // module, generated from its CUE by structured.GenerateSDK.
-import { all, and, boolType, call, Clause, componentSchema, context, cue, decl, def, Doc, each, eq, For, hidden, If, Let, listType, local, ne, not, optional, or, orElse, paramRefs, rawParam, statusSchema, stringType, t } from "../../ts/typed";
+import { all, and, anyType, boolType, call, Clause, componentSchema, context, cue, decl, def, Doc, each, eq, For, hidden, If, Let, listType, local, mapType, ne, not, optional, or, orElse, paramOf, paramRefs, rawParam, statusSchema, stringType, t } from "../../ts/typed";
 import { defineComponent } from "../../ts/roles";
 
 const p = paramRefs();
@@ -39,9 +39,7 @@ console.log(defineComponent({
 		}),
 		[placement]: {
 			[optional("clusters")]: listType(stringType),
-			[optional("clusterLabelSelector")]: cue(String.raw`{
-	[string]: string
-}`),
+			[optional("clusterLabelSelector")]: mapType(stringType),
 			[optional("allowEmpty")]: boolType,
 		},
 		// Registry is a component rendering an owned Application. What it renders can
@@ -79,11 +77,11 @@ console.log(defineComponent({
 	},
 	description: "Install a module: fetch it and render its owned Application",
 	params: decl({
-		"module": t.string().describe("Module name; defaults to the component name.").default(cue("context.name")),
+		"module": t.string().describe("Module name; defaults to the component name.").default(ctx.name),
 		"registry": t.string().describe("Registry name; empty means the configured default.").default(""),
 		"version": t.string().describe("Module package version (the OCI/ECR tag vela module publish writes from\n_module.cue's version field). Empty means the latest published version.\nThis is not the API line (apiVersion v1/v2), which is unaffected.").default(""),
-		"placement": t.cue("#Placement").describe("Where objects marked runtime are installed. Unmarked objects and\ndefinitions stay on the hub. Set clusters or clusterLabelSelector.").optional(),
-		"namespace": t.cue("_").optional().removed("namespace is no longer accepted: a module's definitions install into the namespace of the Application that installs it"),
+		"placement": paramOf(placement).describe("Where objects marked runtime are installed. Unmarked objects and\ndefinitions stay on the hub. Set clusters or clusterLabelSelector.").optional(),
+		"namespace": paramOf(anyType).optional().removed("namespace is no longer accepted: a module's definitions install into the namespace of the Application that installs it"),
 	}),
 	workload: {
 		resource: render.$returns.application,

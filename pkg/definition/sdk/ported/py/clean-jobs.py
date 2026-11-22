@@ -1,7 +1,7 @@
 """clean-jobs, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
 from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, each, eq,
-                                     local, ne, not_, or_, param_refs, raw_param)
+                                     local, ne, not_, object_type, or_, param_of, param_refs, raw_param)
 from vela_definitions.roles import define_workflow_step
 from vela_definitions.kinds import job
 from vela_definitions.providers import KubeDelete, KubeDeleteParams, KubeDeleteParamsValue, KubeDeleteParamsValueMetadata
@@ -17,8 +17,8 @@ print(define_workflow_step(
 	description="clean applied jobs in the cluster",
 	category="Resource Management",
 	params=decl({
-		"labelselector": cue_type("{...}").optional(),
-		"namespace": string().default(cue("context.namespace")),
+		"labelselector": param_of(object_type).optional(),
+		"namespace": string().default(ctx.namespace),
 	}),
 	run={
 		# Interpolating resolves the parameter's default before it meets kube.#Delete's own default.

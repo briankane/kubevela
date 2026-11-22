@@ -1,5 +1,5 @@
 // sidecar, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, def, Doc, each, eq, For, If, intType, Let, listType, local, ne, not, optional, or, paramRefs, patchKey, rawParam, stringType, t, traitSchema, usage } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, def, Doc, each, eq, For, If, intType, Let, listType, local, ne, not, oneOf, optional, or, paramOf, paramRefs, patchKey, rawParam, stringType, t, traitSchema, usage } from "../../ts/typed";
 import { defineTrait } from "../../ts/roles";
 
 const p = paramRefs();
@@ -10,6 +10,7 @@ const secretKeyRef = def("SecretKeyRef");
 const container = def("container");
 const kind = def("kind");
 const addsContainer = local("AddsContainer");
+const envVar = local("EnvVar");
 const podTrait = local("PodTrait");
 const v = local("v");
 
@@ -74,7 +75,7 @@ console.log(defineTrait({
 					type: listType(stringType),
 				},
 				env: {
-					type: cue("[...EnvVar]"),
+					type: listType(envVar),
 				},
 			},
 			// #container is the fields of the added container the parameters above set.
@@ -104,10 +105,10 @@ console.log(defineTrait({
 				path: stringType,
 				[Doc("port")]: usage("The TCP socket within the container to which the HTTP GET request should be directed."),
 				port: intType,
-				[optional("httpHeaders")]: cue(String.raw`[...{
-	name:  string
-	value: string
-}]`),
+				[optional("httpHeaders")]: listType({
+					name: stringType,
+					value: stringType,
+				}),
 			},
 			[Doc(optional("tcpSocket"))]: usage("Instructions for assessing container health by probing a TCP socket. Either this attribute or the exec attribute or the httpGet attribute MUST be specified. This attribute is mutually exclusive with both the exec attribute and the httpGet attribute."),
 			[optional("tcpSocket")]: {
@@ -151,37 +152,37 @@ console.log(defineTrait({
 	},
 	description: "Inject a sidecar container to K8s pod for your workload which follows the pod spec in path 'spec.template'.",
 	params: decl({
-		"cmd": rawParam(String.raw`{
-	description: "Specify the commands run in the sidecar"
-}`),
-		"args": rawParam(String.raw`{
-	description: "Specify the args in the sidecar"
-}`),
-		"env": t.cue(String.raw`[...{
-	valueFrom?: {
-		// +usage=Specify the field reference for env
-		fieldRef?: {
-			// +usage=Specify the field path for env
-			fieldPath: string
-		}
-	}
-}]`).describe("Specify the env in the sidecar").optional(),
-		"volumes": t.cue(String.raw`[...{
-	name: string
-	path: string
-}]`).describe("Specify the shared volume path").optional(),
-		"livenessProbe": t.cue("#HealthProbe").describe("Instructions for assessing whether the container is alive.").optional(),
-		"readinessProbe": t.cue("#HealthProbe").describe("Instructions for assessing whether the container is in a suitable state to serve traffic.").optional(),
-		"ports": t.cue(String.raw`[...{
-	// +usage=The port that the container exposes
-	containerPort: int & >0 & <=65535
-	// +usage=The protocol for the port
-	protocol: *"TCP" | "UDP" | "SCTP"
-	// +usage=The name for the port
-	name?: string
-	// +usage=The host port to map to the container port
-	hostPort?: int & >0 & <=65535
-}]`).describe("Specify the ports of the sidecar container").optional(),
+		"cmd": {
+			description: "Specify the commands run in the sidecar",
+		},
+		"args": {
+			description: "Specify the args in the sidecar",
+		},
+		"env": paramOf(listType({
+	[optional("valueFrom")]: {
+		[Doc(optional("fieldRef"))]: usage("Specify the field reference for env"),
+		[optional("fieldRef")]: {
+			[Doc("fieldPath")]: usage("Specify the field path for env"),
+			fieldPath: stringType,
+		},
+	},
+})).describe("Specify the env in the sidecar").optional(),
+		"volumes": paramOf(listType({
+	name: stringType,
+	path: stringType,
+})).describe("Specify the shared volume path").optional(),
+		"livenessProbe": paramOf(healthProbe).describe("Instructions for assessing whether the container is alive.").optional(),
+		"readinessProbe": paramOf(healthProbe).describe("Instructions for assessing whether the container is in a suitable state to serve traffic.").optional(),
+		"ports": paramOf(listType({
+	[Doc("containerPort")]: usage("The port that the container exposes"),
+	containerPort: intType.above(0).max(65535),
+	[Doc("protocol")]: usage("The protocol for the port"),
+	protocol: oneOf("UDP", "SCTP").default("TCP"),
+	[Doc(optional("name"))]: usage("The name for the port"),
+	[optional("name")]: stringType,
+	[Doc(optional("hostPort"))]: usage("The host port to map to the container port"),
+	[optional("hostPort")]: intType.above(0).max(65535),
+})).describe("Specify the ports of the sidecar container").optional(),
 	}),
 	patch: {
 		[Doc("spec")]: patchKey("name"),

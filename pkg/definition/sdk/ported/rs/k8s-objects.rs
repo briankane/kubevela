@@ -33,7 +33,7 @@ pub fn k8s_objects() -> String {
 		with: vec![objects.clone().into_value()],
 		description: "K8s-objects allow users to specify raw K8s objects in properties".into(),
 		params: decl(obj! {
-			"objects" => t::cue("[...{}]"),
+			"objects" => param_of(list_type(obj! {})),
 		}).into(),
 		..Default::default()
 	}

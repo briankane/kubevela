@@ -108,7 +108,7 @@ func shippedPort(t *testing.T, name, port string) {
 	require.Equal(t, want.GetName(), got.GetName())
 	require.Equal(t, want.GetType(), got.GetType())
 	require.Equal(t, comparable(t, want), comparable(t, got))
-	sameParameters(t, want, got)
+	sameParameters(t, name, want, got)
 
 	testFile := strings.TrimSuffix(original[0], ".cue") + "_test.cue"
 	if _, err := os.Stat(testFile); err != nil {
@@ -141,7 +141,7 @@ func shippedPort(t *testing.T, name, port string) {
 // one the controller generates for docs, forms and admission. A shipped
 // template the generator cannot compile whole publishes none; its parameter
 // block, compiled alone, is what the port is compared with.
-func sameParameters(t *testing.T, want, got *definition.Definition) {
+func sameParameters(t *testing.T, name string, want, got *definition.Definition) {
 	schemaOf := func(def *definition.Definition, alone bool) string {
 		tmpl, _, err := unstructured.NestedString(def.Object, "spec", "schematic", "cue", "template")
 		require.NoError(t, err)
@@ -155,12 +155,46 @@ func sameParameters(t *testing.T, want, got *definition.Definition) {
 		require.NoError(t, err)
 		var m any
 		require.NoError(t, json.Unmarshal(bs, &m))
+		if fix, ok := shippedDefects[name]; ok {
+			fix(m)
+		}
 		sortRequired(m)
 		bs, err = json.MarshalIndent(m, "", "  ")
 		require.NoError(t, err)
 		return string(bs)
 	}
 	require.JSONEq(t, schemaOf(want, true), schemaOf(got, false))
+}
+
+// shippedDefects correct a shipped definition's parameter schema, and its
+// port's, where it has something only its layout gives it, which no SDK
+// port can publish, by definition name.
+var shippedDefects = map[string]func(schema any){
+	// The comment closing chart's struct, commented-out CUE for a future
+	// postRender, is also the last field's: cache's description has it.
+	"helmchart": func(schema any) {
+		walkSchema(schema, func(key string, prop map[string]any) {
+			if d, ok := prop["description"].(string); ok && key == "cache" {
+				prop["description"], _, _ = strings.Cut(d, "\n")
+			}
+		})
+	},
+}
+
+// walkSchema calls f with each property of an OpenAPI schema, at any depth.
+func walkSchema(schema any, f func(key string, prop map[string]any)) {
+	m, ok := schema.(map[string]any)
+	if !ok {
+		return
+	}
+	props, _ := m["properties"].(map[string]any)
+	for k, p := range props {
+		if pm, ok := p.(map[string]any); ok {
+			f(k, pm)
+			walkSchema(pm, f)
+		}
+	}
+	walkSchema(m["items"], f)
 }
 
 // parameterBlockOf is a template less everything but its lets, #definitions

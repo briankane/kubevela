@@ -1,5 +1,5 @@
 // hostalias, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, ne, not, or, orElse, paramRefs, patchStrategy, rawParam, t } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, listType, ne, not, or, orElse, paramOf, paramRefs, patchStrategy, rawParam, stringType, t } from "../../ts/typed";
 import { defineTrait } from "../../ts/roles";
 
 const p = paramRefs();
@@ -24,10 +24,10 @@ console.log(defineTrait({
 		"jobs.batch",
 	],
 	params: decl({
-		"hostAliases": t.cue(String.raw`[...{
-	ip: string
-	hostnames: [...string]
-}]`).describe("Specify the hostAliases to add"),
+		"hostAliases": paramOf(listType({
+	ip: stringType,
+	hostnames: listType(stringType),
+})).describe("Specify the hostAliases to add"),
 	}),
 	errors: cue("[for a in aliases if a.ip == _|_ {\"a host alias needs an ip: \\(strings.Join(a.hostnames, \", \"))\"}]"),
 	patch: {

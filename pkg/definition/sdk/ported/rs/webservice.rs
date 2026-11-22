@@ -31,6 +31,7 @@ pub fn webservice() -> String {
 	let ready = local("ready");
 	let replicas = local("replicas");
 	let target = local("target");
+	let type_ = local("type");
 	let updated = local("updated");
 	let v = local("v");
 	ComponentDefinition {
@@ -261,7 +262,7 @@ pub fn webservice() -> String {
 						},
 					},
 				},
-				exposed => cue("[...]"),
+				exposed => list_type(any_type()),
 				"outputs" => cue(r#"{
 	(#expose): {
 		when: len(_exposed) != 0
@@ -282,20 +283,20 @@ pub fn webservice() -> String {
 			routed => all!(service.clone(), obj! {
 				"params" => obj! {
 					"ports" => obj! {
-						"type" => cue(r#"[...{
-	// +usage=Number of port to expose on the pod's IP address
-	port: int
-	// +usage=Number of container port to connect to, defaults to port
-	containerPort?: int
-	// +usage=Name of the port
-	name?: string
-	// +usage=Protocol for port. Must be UDP, TCP, or SCTP
-	protocol: *"TCP" | "UDP" | "SCTP"
-	// +usage=Specify if the port should be exposed
-	expose: *false | bool
-	// +usage=exposed node port. Only Valid when exposeType is NodePort
-	nodePort?: int
-}]"#),
+						"type" => list_type(obj! {
+							Doc("port") => usage("Number of port to expose on the pod's IP address"),
+							"port" => int_type(),
+							Doc(optional("containerPort")) => usage("Number of container port to connect to, defaults to port"),
+							optional("containerPort") => int_type(),
+							Doc(optional("name")) => usage("Name of the port"),
+							optional("name") => string_type(),
+							Doc("protocol") => usage("Protocol for port. Must be UDP, TCP, or SCTP"),
+							"protocol" => one_of!("UDP", "SCTP").default("TCP"),
+							Doc("expose") => usage("Specify if the port should be exposed"),
+							"expose" => bool_type().default(false),
+							Doc(optional("nodePort")) => usage("exposed node port. Only Valid when exposeType is NodePort"),
+							optional("nodePort") => int_type(),
+						}),
 					},
 					"exposeType" => obj! {
 						"type" => enum_type!("ClusterIP", "NodePort", "LoadBalancer"),
@@ -385,10 +386,10 @@ pub fn webservice() -> String {
 				"path" => string_type(),
 				Doc("port") => usage("The TCP socket within the container to which the HTTP GET request should be directed."),
 				"port" => int_type(),
-				optional("httpHeaders") => cue(r#"[...{
-	name:  string
-	value: string
-}]"#),
+				optional("httpHeaders") => list_type(obj! {
+					"name" => string_type(),
+					"value" => string_type(),
+				}),
 			},
 			// #ServiceProbe is the probe of a long-running container, which may name the host and scheme.
 			serviceProbe => cue(r#"{
@@ -401,115 +402,111 @@ pub fn webservice() -> String {
 		scheme?: *"HTTP" | string
 	}
 }"#),
-			env => cue(r#"[...{
-	// +usage=Environment variable name
-	name: string
-	// +usage=The value of the environment variable
-	value?: string
-	// +usage=Specifies a source the value of this var should come from
-	valueFrom?: {
-		// +usage=Selects a key of a secret in the pod's namespace
-		secretKeyRef?: {
-			// +usage=The name of the secret in the pod's namespace to select from
-			name: string
-			// +usage=The key of the secret to select from. Must be a valid secret key
-			key: string
-		}
-		// +usage=Selects a key of a config map in the pod's namespace
-		configMapKeyRef?: {
-			// +usage=The name of the config map in the pod's namespace to select from
-			name: string
-			// +usage=The key of the config map to select from. Must be a valid secret key
-			key: string
-		}
-	}
-}]"#),
-			items => cue(r#"[...{
-	key:  string
-	path: string
-	mode: *511 | int
-}]"#),
+			env => list_type(obj! {
+				Doc("name") => usage("Environment variable name"),
+				"name" => string_type(),
+				Doc(optional("value")) => usage("The value of the environment variable"),
+				optional("value") => string_type(),
+				Doc(optional("valueFrom")) => usage("Specifies a source the value of this var should come from"),
+				optional("valueFrom") => obj! {
+					Doc(optional("secretKeyRef")) => usage("Selects a key of a secret in the pod's namespace"),
+					optional("secretKeyRef") => obj! {
+						Doc("name") => usage("The name of the secret in the pod's namespace to select from"),
+						"name" => string_type(),
+						Doc("key") => usage("The key of the secret to select from. Must be a valid secret key"),
+						"key" => string_type(),
+					},
+					Doc(optional("configMapKeyRef")) => usage("Selects a key of a config map in the pod's namespace"),
+					optional("configMapKeyRef") => obj! {
+						Doc("name") => usage("The name of the config map in the pod's namespace to select from"),
+						"name" => string_type(),
+						Doc("key") => usage("The key of the config map to select from. Must be a valid secret key"),
+						"key" => string_type(),
+					},
+				},
+			}),
+			items => list_type(obj! {
+				"key" => string_type(),
+				"path" => string_type(),
+				"mode" => int_type().default(511),
+			}),
 			volumeMounts => obj! {
 				Doc(optional("pvc")) => usage("Mount PVC type volume"),
-				optional("pvc") => cue(r#"[...{
-	name:      string
-	mountPath: string
-	subPath?:  string
-	// +usage=The name of the PVC
-	claimName: string
-}]"#),
+				optional("pvc") => list_type(obj! {
+					"name" => string_type(),
+					"mountPath" => string_type(),
+					optional("subPath") => string_type(),
+					Doc("claimName") => usage("The name of the PVC"),
+					"claimName" => string_type(),
+				}),
 				Doc(optional("configMap")) => usage("Mount ConfigMap type volume"),
-				optional("configMap") => cue(r#"[...{
-	name:        string
-	mountPath:   string
-	subPath?:    string
-	defaultMode: *420 | int
-	cmName:      string
-	items?:      #Items
-}]"#),
+				optional("configMap") => list_type(obj! {
+					"name" => string_type(),
+					"mountPath" => string_type(),
+					optional("subPath") => string_type(),
+					"defaultMode" => int_type().default(420),
+					"cmName" => string_type(),
+					optional("items") => items.clone(),
+				}),
 				Doc(optional("secret")) => usage("Mount Secret type volume"),
-				optional("secret") => cue(r#"[...{
-	name:        string
-	mountPath:   string
-	subPath?:    string
-	defaultMode: *420 | int
-	secretName:  string
-	items?:      #Items
-}]"#),
+				optional("secret") => list_type(obj! {
+					"name" => string_type(),
+					"mountPath" => string_type(),
+					optional("subPath") => string_type(),
+					"defaultMode" => int_type().default(420),
+					"secretName" => string_type(),
+					optional("items") => items.clone(),
+				}),
 				Doc(optional("emptyDir")) => usage("Mount EmptyDir type volume"),
-				optional("emptyDir") => cue(r#"[...{
-	name:      string
-	mountPath: string
-	subPath?:  string
-	medium:    *"" | "Memory"
-}]"#),
+				optional("emptyDir") => list_type(obj! {
+					"name" => string_type(),
+					"mountPath" => string_type(),
+					optional("subPath") => string_type(),
+					"medium" => one_of!("Memory").default(""),
+				}),
 				Doc(optional("hostPath")) => usage("Mount HostPath type volume"),
-				optional("hostPath") => cue(r#"[...{
-	name:      string
-	mountPath: string
-	subPath?:  string
-	path:      string
-}]"#),
+				optional("hostPath") => list_type(obj! {
+					"name" => string_type(),
+					"mountPath" => string_type(),
+					optional("subPath") => string_type(),
+					"path" => string_type(),
+				}),
 			},
-			legacyVolumes => cue(r#"[...{
-	name:      string
-	mountPath: string
-	// +usage=Specify volume type, options: "pvc","configMap","secret","emptyDir", default to emptyDir
-	type: *"emptyDir" | "pvc" | "configMap" | "secret"
-	if type == "pvc" {
-		claimName: string
-	}
-	if type == "configMap" {
-		defaultMode: *420 | int
-		cmName:      string
-		items?:      #Items
-	}
-	if type == "secret" {
-		defaultMode: *420 | int
-		secretName:  string
-		items?:      #Items
-	}
-	if type == "emptyDir" {
-		medium: *"" | "Memory"
-	}
-}]"#),
-			hostAliases => cue(r#"[...{
-	ip: string
-	hostnames: [...string]
-}]"#),
+			legacyVolumes => list_type(obj! {
+				"name" => string_type(),
+				"mountPath" => string_type(),
+				Doc("type") => usage("Specify volume type, options: \"pvc\",\"configMap\",\"secret\",\"emptyDir\", default to emptyDir"),
+				"type" => one_of!("pvc", "configMap", "secret").default("emptyDir"),
+				If(eq(type_.clone(), "pvc")) => obj! {
+					"claimName" => string_type(),
+				},
+				If(eq(type_.clone(), "configMap")) => obj! {
+					"defaultMode" => int_type().default(420),
+					"cmName" => string_type(),
+					optional("items") => items.clone(),
+				},
+				If(eq(type_.clone(), "secret")) => obj! {
+					"defaultMode" => int_type().default(420),
+					"secretName" => string_type(),
+					optional("items") => items.clone(),
+				},
+				If(eq(type_.clone(), "emptyDir")) => obj! {
+					"medium" => one_of!("Memory").default(""),
+				},
+			}),
+			hostAliases => list_type(obj! {
+				"ip" => string_type(),
+				"hostnames" => list_type(string_type()),
+			}),
 			// #PodParams are the parameters every workload component shares; the probe and
 			// volumeMounts types differ, so each mixin sets them.
 			podParams => all!(params_schema(), obj! {
 				"labels" => obj! {
-					"type" => cue(r#"{
-	[string]: string
-}"#),
+					"type" => map_type(string_type()),
 					"description" => "Specify the labels in the workload",
 				},
 				"annotations" => obj! {
-					"type" => cue(r#"{
-	[string]: string
-}"#),
+					"type" => map_type(string_type()),
 					"description" => "Specify the annotations in the workload",
 				},
 				"image" => obj! {
@@ -610,11 +607,11 @@ pub fn webservice() -> String {
 		}.into(),
 		description: "Describes long-running, scalable, containerized services that have a stable network endpoint to receive external network traffic from customers.".into(),
 		params: decl(obj! {
-			"volumeMounts" => t::cue("#VolumeMounts").optional(),
-			"limit" => t::cue(r#"{
-	cpu?:    string
-	memory?: string
-}"#).optional(),
+			"volumeMounts" => param_of(volumeMounts.clone()).optional(),
+			"limit" => param_of(obj! {
+			optional("cpu") => string_type(),
+			optional("memory") => string_type(),
+		}).optional(),
 		}).into(),
 		status: replicaHealth.clone().into(),
 		..Default::default()

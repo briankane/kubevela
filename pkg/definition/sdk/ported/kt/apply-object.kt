@@ -11,7 +11,7 @@ fun applyObject(): String = defineWorkflowStep(
 	description = "Apply raw kubernetes objects for your workflow steps",
 	category = "Resource Management",
 	params = decl(obj(
-		"value" to t.cue("{...}").describe("Specify Kubernetes native resource object to be applied"),
+		"value" to paramOf(objectType).describe("Specify Kubernetes native resource object to be applied"),
 		"cluster" to t.string().describe("The cluster you want to apply the resource to, default is the current control plane cluster").default(""),
 	)),
 	run = obj(

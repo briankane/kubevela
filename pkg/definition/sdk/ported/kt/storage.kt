@@ -35,11 +35,11 @@ fun storage(): String = defineTrait(
 			"apiGroup" to stringType,
 		),
 		// Keys of a ConfigMap or Secret projected into the volume.
-		items to cue("""[...{
-	key:  string
-	path: string
-	mode: *511 | int
-}]"""),
+		items to listType(obj(
+			"key" to stringType,
+			"path" to stringType,
+			"mode" to intType.default(511),
+		)),
 	),
 	with = listOf(podTrait),
 	more = obj(
@@ -76,7 +76,7 @@ fun storage(): String = defineTrait(
 		// A mount of the volume named prefix + v.name, read-only if v asks for it.
 		Let("mountOf") to obj(
 			prefix to stringType,
-			v_ to cue("{...}"),
+			v_ to objectType,
 			"name" to cue("#prefix + #v.name"),
 			"mountPath" to v_["mountPath"],
 			If(v_["subPath"].isSet()) to obj(
@@ -112,79 +112,85 @@ fun storage(): String = defineTrait(
 	),
 	description = "Add storages on K8s pod for your workload which follows the pod spec in path 'spec.template'.",
 	params = decl(obj(
-		"pvc" to t.cue("""[...{
-	name:        string
-	mountOnly:   *false | bool
-	mountPath:   string
-	subPath?:    string
-	volumeMode:  *"Filesystem" | string
-	volumeName?: string
-	accessModes: *["ReadWriteOnce"] | [...string]
-	storageClassName?: string
-	resources?: {
-		requests: storage: #Size
-		limits?: storage:  #Size
-	}
-	dataSourceRef?: #VolumeSource
-	dataSource?:    #VolumeSource
-	selector?: {
-		matchLabels?: [string]: string
-		matchExpressions?: [...{
-			key:      string
-			operator: string
-			values?: [...string]
-		}]
-	}
-}]""").describe("Declare pvc type storage").optional(),
-		"configMap" to t.cue("""[...{
-	name:      string
-	mountOnly: *false | bool
-	mountToEnv?: {
-		envName:      string
-		configMapKey: string
-	}
-	mountToEnvs?: [...{
-		envName:      string
-		configMapKey: string
-	}]
-	mountPath?:  string
-	subPath?:    string
-	defaultMode: *420 | int
-	readOnly:    *false | bool
-	data?: {...}
-	items?: #Items
-}]""").describe("Declare config map type storage").optional(),
-		"secret" to t.cue("""[...{
-	name:      string
-	mountOnly: *false | bool
-	mountToEnv?: {
-		envName:   string
-		secretKey: string
-	}
-	mountToEnvs?: [...{
-		envName:   string
-		secretKey: string
-	}]
-	mountPath:   string
-	subPath?:    string
-	defaultMode: *420 | int
-	readOnly:    *false | bool
-	stringData?: {...}
-	data?: {...}
-	items?: #Items
-}]""").describe("Declare secret type storage").optional(),
-		"emptyDir" to t.cue("""[...{
-	name:      string
-	mountPath: string
-	subPath?:  string
-	medium:    *"" | "Memory"
-}]""").describe("Declare empty dir type storage").optional(),
-		"hostPath" to t.cue("""[...{
-	name:      string
-	path:      string
-	mountPath: string
-	type:      *"Directory" | "DirectoryOrCreate" | "FileOrCreate" | "File" | "Socket" | "CharDevice" | "BlockDevice"
-}]""").describe("Declare host path type storage").optional(),
+		"pvc" to paramOf(listType(obj(
+			"name" to stringType,
+			"mountOnly" to boolType.default(false),
+			"mountPath" to stringType,
+			optional("subPath") to stringType,
+			"volumeMode" to stringType.default("Filesystem"),
+			optional("volumeName") to stringType,
+			"accessModes" to listType(stringType).default(arr(
+				"ReadWriteOnce",
+			)),
+			optional("storageClassName") to stringType,
+			optional("resources") to obj(
+				"requests" to obj(
+					"storage" to size,
+				),
+				optional("limits") to obj(
+					"storage" to size,
+				),
+			),
+			optional("dataSourceRef") to volumeSource,
+			optional("dataSource") to volumeSource,
+			optional("selector") to obj(
+				optional("matchLabels") to mapType(stringType),
+				optional("matchExpressions") to listType(obj(
+					"key" to stringType,
+					"operator" to stringType,
+					optional("values") to listType(stringType),
+				)),
+			),
+		))).describe("Declare pvc type storage").optional(),
+		"configMap" to paramOf(listType(obj(
+			"name" to stringType,
+			"mountOnly" to boolType.default(false),
+			optional("mountToEnv") to obj(
+				"envName" to stringType,
+				"configMapKey" to stringType,
+			),
+			optional("mountToEnvs") to listType(obj(
+				"envName" to stringType,
+				"configMapKey" to stringType,
+			)),
+			optional("mountPath") to stringType,
+			optional("subPath") to stringType,
+			"defaultMode" to intType.default(420),
+			"readOnly" to boolType.default(false),
+			optional("data") to objectType,
+			optional("items") to items,
+		))).describe("Declare config map type storage").optional(),
+		"secret" to paramOf(listType(obj(
+			"name" to stringType,
+			"mountOnly" to boolType.default(false),
+			optional("mountToEnv") to obj(
+				"envName" to stringType,
+				"secretKey" to stringType,
+			),
+			optional("mountToEnvs") to listType(obj(
+				"envName" to stringType,
+				"secretKey" to stringType,
+			)),
+			"mountPath" to stringType,
+			optional("subPath") to stringType,
+			"defaultMode" to intType.default(420),
+			"readOnly" to boolType.default(false),
+			optional("stringData") to objectType,
+			optional("data") to objectType,
+			optional("items") to items,
+		))).describe("Declare secret type storage").optional(),
+		"emptyDir" to paramOf(listType(obj(
+			"name" to stringType,
+			"mountPath" to stringType,
+			optional("subPath") to stringType,
+			"medium" to oneOf("Memory").default(""),
+		))).describe("Declare empty dir type storage").optional(),
+		"hostPath" to paramOf(listType(obj(
+			"name" to stringType,
+			"path" to stringType,
+			"mountPath" to stringType,
+			"type" to oneOf("DirectoryOrCreate", "FileOrCreate", "File", "Socket", "CharDevice", "BlockDevice").default("Directory"),
+		))).describe("Declare host path type storage").optional(),
 	)),
 	patch = obj(
 		"spec" to obj(

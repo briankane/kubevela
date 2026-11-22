@@ -65,28 +65,28 @@ func VelaCli() ([]byte, error) {
 			{"command", sdk.ListOf(sdk.String()).Describe("Specify the vela command")},
 			{"image", sdk.String().Describe("Specify the image").Default("oamdev/vela-cli:v1.6.4")},
 			{"serviceAccountName", sdk.String().Describe("The service account the Job runs as, in the Application's namespace").Default("default")},
-			{"storage", sdk.CueType(`{
-	// +usage=Mount Secret type storage
-	secret?: [...{
-		name:        string
-		mountPath:   string
-		subPath?:    string
-		defaultMode: *420 | int
-		secretName:  string
-		items?: [...{
-			key:  string
-			path: string
-			mode: *511 | int
-		}]
-	}]
-	// +usage=Declare host path type storage
-	hostPath?: [...{
-		name:      string
-		path:      string
-		mountPath: string
-		type:      *"Directory" | "DirectoryOrCreate" | "FileOrCreate" | "File" | "Socket" | "CharDevice" | "BlockDevice"
-	}]
-}`).Optional()},
+			{"storage", sdk.ParamOf(sdk.Obj{
+				{sdk.Doc(sdk.Optional("secret")), sdk.Usage("Mount Secret type storage")},
+				{sdk.Optional("secret"), sdk.ListType(sdk.Obj{
+					{"name", sdk.StringType},
+					{"mountPath", sdk.StringType},
+					{sdk.Optional("subPath"), sdk.StringType},
+					{"defaultMode", sdk.IntType.Default(420)},
+					{"secretName", sdk.StringType},
+					{sdk.Optional("items"), sdk.ListType(sdk.Obj{
+						{"key", sdk.StringType},
+						{"path", sdk.StringType},
+						{"mode", sdk.IntType.Default(511)},
+					})},
+				})},
+				{sdk.Doc(sdk.Optional("hostPath")), sdk.Usage("Declare host path type storage")},
+				{sdk.Optional("hostPath"), sdk.ListType(sdk.Obj{
+					{"name", sdk.StringType},
+					{"path", sdk.StringType},
+					{"mountPath", sdk.StringType},
+					{"type", sdk.OneOf("DirectoryOrCreate", "FileOrCreate", "File", "Socket", "CharDevice", "BlockDevice").Default("Directory")},
+				})},
+			}).Optional()},
 		}),
 		Run: sdk.Obj{
 			{sdk.Let("secrets"), sdk.Raw("[if params.storage.value != _|_ if params.storage.value.secret != _|_ for v in params.storage.value.secret {v}]")},

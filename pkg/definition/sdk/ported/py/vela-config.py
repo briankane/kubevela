@@ -1,7 +1,8 @@
 """vela-config, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
-from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, each, eq,
-                                     hidden, ne, not_, optional, or_, param_refs, raw_param, sensitive, string_type)
+from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, any_type, call, context, cue, decl,
+                                     each, eq, hidden, map_type, ne, not_, optional, or_, param_refs, raw_param,
+                                     sensitive, string_type)
 from vela_definitions.roles import define_source
 
 p = param_refs()
@@ -15,7 +16,7 @@ print(define_source(
 	description="Reads a KubeVela Config: its properties, the ConfigTemplate it satisfies, and references to the Secret and named objects that template produced. Output values are never returned, only their references. A Config marked sensitive is refused.",
 	schema={
 		Doc("properties"): sensitive(),
-		"properties": cue("_"),
+		"properties": any_type,
 		"template": {
 			"name": string_type,
 			optional("namespace"): string_type,
@@ -26,14 +27,12 @@ print(define_source(
 			"name": string_type,
 			optional("namespace"): string_type,
 		},
-		"outputs": cue(r'''{
-	[string]: {
-		apiVersion: string
-		kind:       string
-		name:       string
-		namespace?: string
-	}
-}'''),
+		"outputs": map_type({
+			"apiVersion": string_type,
+			"kind": string_type,
+			"name": string_type,
+			optional("namespace"): string_type,
+		}),
 	},
 	storage={
 		"storageTTL": "5m",

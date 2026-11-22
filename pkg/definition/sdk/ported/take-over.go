@@ -54,7 +54,7 @@ func TakeOver() ([]byte, error) {
 			{sdk.Let("SelectorRules"), sdk.All(sdk.PolicySchema, sdk.Obj{
 				{"params", sdk.Obj{
 					{"rules", sdk.Obj{
-						{"type", sdk.Raw("[...#SelectorRule]")},
+						{"type", sdk.ListType(selectorRule)},
 					}},
 				}},
 			})},
@@ -62,9 +62,9 @@ func TakeOver() ([]byte, error) {
 		With:        []any{selectorRules},
 		Description: "Configure the resources to be able to take over when it belongs to no application.",
 		Params: sdk.Decl(sdk.Obj{
-			{"rules", sdk.RawParam(`{
-	description: "Specify the list of rules to control take over strategy at resource level.\nThe selected resource will be able to be taken over by the current application when the resource belongs to no\none."
-}`)},
+			{"rules", sdk.Obj{
+				{"description", "Specify the list of rules to control take over strategy at resource level.\nThe selected resource will be able to be taken over by the current application when the resource belongs to no\none."},
+			}},
 		}),
 	}.Publish()
 }

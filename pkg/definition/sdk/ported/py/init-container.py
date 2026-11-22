@@ -1,8 +1,8 @@
 """init-container, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
 from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, def_,
-                                     each, eq, list_type, local, ne, not_, optional, or_, param_refs, patch_key,
-                                     raw_param, string_type, trait_schema, usage)
+                                     each, eq, list_type, local, ne, not_, optional, or_, param_of, param_refs,
+                                     patch_key, raw_param, string_type, trait_schema, usage)
 from vela_definitions.roles import define_trait
 
 p = param_refs()
@@ -12,6 +12,7 @@ secretKeyRef = def_("SecretKeyRef")
 container = def_("container")
 kind = def_("kind")
 addsContainer = local("AddsContainer")
+envVar = local("EnvVar")
 podTrait = local("PodTrait")
 mount = local("mount")
 
@@ -77,7 +78,7 @@ print(define_trait(
 					"type": list_type(string_type),
 				},
 				"env": {
-					"type": cue("[...EnvVar]"),
+					"type": list_type(envVar),
 				},
 			},
 			# #container is the fields of the added container the parameters above set.
@@ -111,24 +112,24 @@ print(define_trait(
 	description="add an init container and use shared volume with pod",
 	params=decl({
 		"imagePullPolicy": enum("IfNotPresent", "Always", "Never").describe("Specify image pull policy for your service").default("IfNotPresent"),
-		"cmd": raw_param(r'''{
-	description: "Specify the commands run in the init container"
-}'''),
-		"args": raw_param(r'''{
-	description: "Specify the args run in the init container"
-}'''),
-		"env": raw_param(r'''{
-	description: "Specify the env run in the init container"
-}'''),
+		"cmd": {
+			"description": "Specify the commands run in the init container",
+		},
+		"args": {
+			"description": "Specify the args run in the init container",
+		},
+		"env": {
+			"description": "Specify the env run in the init container",
+		},
 		"mountName": string().describe("Specify the mount name of shared volume").default("workdir"),
 		"appMountPath": string().describe("Specify the mount path of app container"),
 		"initMountPath": string().describe("Specify the mount path of init container"),
-		"extraVolumeMounts": cue_type(r'''[...{
-	// +usage=The name of the volume to be mounted
-	name: string
-	// +usage=The mountPath for mount in the init container
-	mountPath: string
-}]''').describe("Specify the extra volume mounts for the init container"),
+		"extraVolumeMounts": param_of(list_type({
+	Doc("name"): usage("The name of the volume to be mounted"),
+	"name": string_type,
+	Doc("mountPath"): usage("The mountPath for mount in the init container"),
+	"mountPath": string_type,
+})).describe("Specify the extra volume mounts for the init container"),
 	}),
 	patch={
 		"spec": {

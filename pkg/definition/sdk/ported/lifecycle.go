@@ -41,7 +41,7 @@ func Lifecycle() ([]byte, error) {
 					"jobs.batch",
 				})},
 			})},
-			{port, sdk.All(sdk.IntType, sdk.Raw(">=1"), sdk.Raw("<=65535"))},
+			{port, sdk.IntType.Min(1).Max(65535)},
 			{lifeCycleHandler, sdk.Obj{
 				{sdk.Optional("exec"), sdk.Obj{
 					{"command", sdk.ListType(sdk.StringType)},
@@ -50,11 +50,11 @@ func Lifecycle() ([]byte, error) {
 					{sdk.Optional("path"), sdk.StringType},
 					{"port", port},
 					{sdk.Optional("host"), sdk.StringType},
-					{"scheme", sdk.Raw("*\"HTTP\" | \"HTTPS\"")},
-					{sdk.Optional("httpHeaders"), sdk.Raw(`[...{
-	name:  string
-	value: string
-}]`)},
+					{"scheme", sdk.OneOf("HTTPS").Default("HTTP")},
+					{sdk.Optional("httpHeaders"), sdk.ListType(sdk.Obj{
+						{"name", sdk.StringType},
+						{"value", sdk.StringType},
+					})},
 				}},
 				{sdk.Optional("tcpSocket"), sdk.Obj{
 					{"port", port},
@@ -65,23 +65,23 @@ func Lifecycle() ([]byte, error) {
 		With:        []any{podTrait},
 		Description: "Add lifecycle hooks for every container of K8s pod for your workload which follows the pod spec in path 'spec.template'.",
 		Params: sdk.Decl(sdk.Obj{
-			{"postStart", sdk.CueType("#LifeCycleHandler").Optional()},
-			{"preStop", sdk.CueType("#LifeCycleHandler").Optional()},
+			{"postStart", sdk.ParamOf(lifeCycleHandler).Optional()},
+			{"preStop", sdk.ParamOf(lifeCycleHandler).Optional()},
 		}),
 		Patch: sdk.Obj{
 			{"spec", sdk.Obj{
 				{"template", sdk.Obj{
 					{"spec", sdk.Obj{
-						{"containers", sdk.Raw(`[...{
-	lifecycle: {
-		if params.postStart.value != _|_ {
-			postStart: params.postStart.value
-		}
-		if params.preStop.value != _|_ {
-			preStop: params.preStop.value
-		}
-	}
-}]`)},
+						{"containers", sdk.ListType(sdk.Obj{
+							{"lifecycle", sdk.Obj{
+								{sdk.If(sdk.P("postStart").IsSet()), sdk.Obj{
+									{"postStart", sdk.P("postStart")},
+								}},
+								{sdk.If(sdk.P("preStop").IsSet()), sdk.Obj{
+									{"preStop", sdk.P("preStop")},
+								}},
+							}},
+						})},
 					}},
 				}},
 			}},

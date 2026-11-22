@@ -57,9 +57,7 @@ func Addon() ([]byte, error) {
 			})},
 			{placement, sdk.Obj{
 				{sdk.Optional("clusters"), sdk.ListType(sdk.StringType)},
-				{sdk.Optional("clusterLabelSelector"), sdk.Raw(`{
-	[string]: string
-}`)},
+				{sdk.Optional("clusterLabelSelector"), sdk.MapType(sdk.StringType)},
 				{sdk.Optional("allowEmpty"), sdk.BoolType},
 			}},
 			// Registry is a component rendering an owned Application. What it renders can
@@ -95,12 +93,12 @@ func Addon() ([]byte, error) {
 		},
 		Description: "Install an addon as a component; the addon's Application is tracked by this Application.",
 		Params: sdk.Decl(sdk.Obj{
-			{"addon", sdk.String().Describe("Addon name; defaults to the component name.").DefaultCue("context.name")},
+			{"addon", sdk.String().Describe("Addon name; defaults to the component name.").DefaultFrom(ctx.Get("name"))},
 			{"version", sdk.String().Describe("Exact version; empty means latest stable version.").Default("")},
 			{"registry", sdk.String().Describe("Registry name; empty means the configured default.").Default("")},
-			{"properties", sdk.CueType("{...}").Describe("The addon's own parameters, passed through to its templates.\nAn open struct (defaults to empty) so any addon-specific parameters\nare accepted; kept as a plain struct (not a \"*{} | {...}\" union) so\nthe SDK generator produces valid code.")},
+			{"properties", sdk.ParamOf(sdk.ObjectType).Describe("The addon's own parameters, passed through to its templates.\nAn open struct (defaults to empty) so any addon-specific parameters\nare accepted; kept as a plain struct (not a \"*{} | {...}\" union) so\nthe SDK generator produces valid code.")},
 			{"skipVersionValidation", sdk.Bool().Describe("Skip the addon's vela/kubernetes SystemRequirements check (mirrors the\nimperative skipVersionValidate escape hatch). Defaults to enforcing it.").Default(false)},
-			{"placement", sdk.CueType("#Placement").Describe("Where the addon installs, in the same form as a type: module\ncomponent's placement. Its imported modules follow it, keeping their\nhub objects on the hub. Set clusters or clusterLabelSelector. Refused\nfor an addon that defines its own topology policy or workflow.").Optional()},
+			{"placement", sdk.ParamOf(placement).Describe("Where the addon installs, in the same form as a type: module\ncomponent's placement. Its imported modules follow it, keeping their\nhub objects on the hub. Set clusters or clusterLabelSelector. Refused\nfor an addon that defines its own topology policy or workflow.").Optional()},
 		}),
 		Workload: sdk.Obj{
 			{"resource", render.Get("$returns").Get("application")},

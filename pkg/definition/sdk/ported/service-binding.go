@@ -39,12 +39,10 @@ func ServiceBinding() ([]byte, error) {
 			"jobs.batch",
 		},
 		Params: sdk.Decl(sdk.Obj{
-			{"envMappings", sdk.CueType(`{
-	[string]: {
-		key?:   string
-		secret: string
-	}
-}`).Describe("The mapping of environment variables to secret")},
+			{"envMappings", sdk.ParamOf(sdk.MapType(sdk.Obj{
+				{sdk.Optional("key"), sdk.StringType},
+				{"secret", sdk.StringType},
+			})).Describe("The mapping of environment variables to secret")},
 		}),
 		Patch: sdk.Obj{
 			{"spec", sdk.Obj{
@@ -61,7 +59,7 @@ func ServiceBinding() ([]byte, error) {
 										{"valueFrom", sdk.Obj{
 											{"secretKeyRef", sdk.Obj{
 												{"name", v.Get("secret")},
-												{"key", sdk.Raw("*v.key | envName")},
+												{"key", sdk.OneOf(envName).Default(v.Get("key"))},
 											}},
 										}},
 									}),

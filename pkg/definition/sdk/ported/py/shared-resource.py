@@ -38,7 +38,7 @@ print(define_policy(
 		Let("SelectorRules"): all_of(policy_schema, {
 			"params": {
 				"rules": {
-					"type": cue("[...#SelectorRule]"),
+					"type": list_type(selectorRule),
 				},
 			},
 		}),
@@ -46,8 +46,8 @@ print(define_policy(
 	with_=[selectorRules],
 	description="Configure the resources to be sharable across applications.",
 	params=decl({
-		"rules": raw_param(r'''{
-	description: "Specify the list of rules to control shared-resource strategy at resource level.\nThe selected resource will be sharable across applications. (That means multiple applications\ncan all read it without conflict, but only the first one can write it)"
-}'''),
+		"rules": {
+			"description": "Specify the list of rules to control shared-resource strategy at resource level.\nThe selected resource will be sharable across applications. (That means multiple applications\ncan all read it without conflict, but only the first one can write it)",
+		},
 	}),
 ))

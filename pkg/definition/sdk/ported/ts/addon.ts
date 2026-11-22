@@ -1,5 +1,5 @@
 // addon, generated from its CUE by structured.GenerateSDK.
-import { all, and, boolType, call, Clause, componentSchema, context, cue, decl, def, Doc, each, eq, For, hidden, If, Let, listType, local, ne, not, optional, or, orElse, paramRefs, rawParam, statusSchema, stringType, t } from "../../ts/typed";
+import { all, and, boolType, call, Clause, componentSchema, context, cue, decl, def, Doc, each, eq, For, hidden, If, Let, listType, local, mapType, ne, not, objectType, optional, or, orElse, paramOf, paramRefs, rawParam, statusSchema, stringType, t } from "../../ts/typed";
 import { defineComponent } from "../../ts/roles";
 
 const p = paramRefs();
@@ -38,9 +38,7 @@ console.log(defineComponent({
 		}),
 		[placement]: {
 			[optional("clusters")]: listType(stringType),
-			[optional("clusterLabelSelector")]: cue(String.raw`{
-	[string]: string
-}`),
+			[optional("clusterLabelSelector")]: mapType(stringType),
 			[optional("allowEmpty")]: boolType,
 		},
 		// Registry is a component rendering an owned Application. What it renders can
@@ -76,12 +74,12 @@ console.log(defineComponent({
 	},
 	description: "Install an addon as a component; the addon's Application is tracked by this Application.",
 	params: decl({
-		"addon": t.string().describe("Addon name; defaults to the component name.").default(cue("context.name")),
+		"addon": t.string().describe("Addon name; defaults to the component name.").default(ctx.name),
 		"version": t.string().describe("Exact version; empty means latest stable version.").default(""),
 		"registry": t.string().describe("Registry name; empty means the configured default.").default(""),
-		"properties": t.cue("{...}").describe("The addon's own parameters, passed through to its templates.\nAn open struct (defaults to empty) so any addon-specific parameters\nare accepted; kept as a plain struct (not a \"*{} | {...}\" union) so\nthe SDK generator produces valid code."),
+		"properties": paramOf(objectType).describe("The addon's own parameters, passed through to its templates.\nAn open struct (defaults to empty) so any addon-specific parameters\nare accepted; kept as a plain struct (not a \"*{} | {...}\" union) so\nthe SDK generator produces valid code."),
 		"skipVersionValidation": t.bool().describe("Skip the addon's vela/kubernetes SystemRequirements check (mirrors the\nimperative skipVersionValidate escape hatch). Defaults to enforcing it.").default(false),
-		"placement": t.cue("#Placement").describe("Where the addon installs, in the same form as a type: module\ncomponent's placement. Its imported modules follow it, keeping their\nhub objects on the hub. Set clusters or clusterLabelSelector. Refused\nfor an addon that defines its own topology policy or workflow.").optional(),
+		"placement": paramOf(placement).describe("Where the addon installs, in the same form as a type: module\ncomponent's placement. Its imported modules follow it, keeping their\nhub objects on the hub. Set clusters or clusterLabelSelector. Refused\nfor an addon that defines its own topology policy or workflow.").optional(),
 	}),
 	workload: {
 		resource: render.$returns.application,

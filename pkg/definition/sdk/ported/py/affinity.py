@@ -1,8 +1,9 @@
 """affinity, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
-from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, def_,
-                                     each, eq, list_type, local, ne, not_, optional, or_, param_refs, patch_strategy,
-                                     raw_param, string_type)
+from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, any_type, call, context, cue, decl,
+                                     def_, each, enum_type, eq, int_type, list_type, local, map_type, ne, not_,
+                                     object_type, one_of, optional, or_, param_of, param_refs, patch_strategy,
+                                     raw_param, string_type, usage)
 from vela_definitions.roles import define_trait
 
 p = param_refs()
@@ -25,14 +26,12 @@ print(define_trait(
 	imports=["list", "strings"],
 	helpers={
 		labelSelector: {
-			optional("matchLabels"): cue(r'''{
-	[string]: string
-}'''),
-			optional("matchExpressions"): cue(r'''[...{
-	key:      string
-	operator: *"In" | "NotIn" | "Exists" | "DoesNotExist"
-	values?: [...string]
-}]'''),
+			optional("matchLabels"): map_type(string_type),
+			optional("matchExpressions"): list_type({
+				"key": string_type,
+				"operator": one_of("NotIn", "Exists", "DoesNotExist").default("In"),
+				optional("values"): list_type(string_type),
+			}),
 		},
 		podAffinityTerm: {
 			optional("labelSelector"): labelSelector,
@@ -43,26 +42,26 @@ print(define_trait(
 		},
 		# Pod affinity or anti-affinity rules, as the trait takes them.
 		podAffinityRules: {
-			optional("required"): cue("[...#PodAffinityTerm]"),
-			optional("preferred"): cue(r'''[...{
-	weight:          int & >=1 & <=100
-	podAffinityTerm: #PodAffinityTerm
-}]'''),
+			optional("required"): list_type(podAffinityTerm),
+			optional("preferred"): list_type({
+				"weight": int_type.min(1).max(100),
+				"podAffinityTerm": podAffinityTerm,
+			}),
 		},
 		nodeSelectorReq: {
 			"key": string_type,
-			"operator": cue("*\"In\" | \"NotIn\" | \"Exists\" | \"DoesNotExist\" | \"Gt\" | \"Lt\""),
+			"operator": one_of("NotIn", "Exists", "DoesNotExist", "Gt", "Lt").default("In"),
 			optional("values"): list_type(string_type),
 		},
 		nodeSelectorTerm: {
-			optional("matchExpressions"): cue("[...#NodeSelectorReq]"),
-			optional("matchFields"): cue("[...#NodeSelectorReq]"),
+			optional("matchExpressions"): list_type(nodeSelectorReq),
+			optional("matchFields"): list_type(nodeSelectorReq),
 		},
 		# Named type so SDK gen-api emits AffinityRules, not Affinity (which would clash with the Affinity() constructor).
 		affinityRules: {
-			optional("nodeAffinity"): cue("{...}"),
-			optional("podAffinity"): cue("{...}"),
-			optional("podAntiAffinity"): cue("{...}"),
+			optional("nodeAffinity"): object_type,
+			optional("podAffinity"): object_type,
+			optional("podAntiAffinity"): object_type,
 		},
 		# Namespace helpers are k8s-objects named *-ns / *-namespace (addon
 		# convention). A webservice named backend-ns is not skipped. raw is skipped.
@@ -167,7 +166,7 @@ print(define_trait(
 		# 2) overlay PodSpec fields onto any k8s-objects that already embed a
 		#    pod template (module aux controllers).
 		Let("scheduleAppComponents"): {
-			"components": cue("_"),
+			"components": any_type,
 			"out": cue(r'''[
 	for c in components {
 		if (#SkipScheduling & {name: c.name, type: c.type}).skip {
@@ -247,43 +246,41 @@ print(define_trait(
 		"*",
 	],
 	params=decl({
-		"nodeSelector": cue_type(r'''{
-	[string]: string
-}''').describe("Standard Kubernetes nodeSelector; overlays any existing nodeSelector (e.g. from Helm values)").optional(),
-		"affinity": cue_type("#AffinityRules").describe("Raw Kubernetes affinity object. When set, used as-is and takes precedence over the wrapped podAffinity/podAntiAffinity/nodeAffinity fields below.").optional(),
-		"podAffinity": cue_type("#PodAffinityRules").describe("Specify the pod affinity scheduling rules (ignored when affinity is set)").optional(),
-		"podAntiAffinity": cue_type("#PodAffinityRules").describe("Specify the pod anti-affinity scheduling rules (ignored when affinity is set)").optional(),
-		"nodeAffinity": cue_type(r'''{
-	required?: {
-		nodeSelectorTerms: [...#NodeSelectorTerm]
-	}
-	preferred?: [...{
-		weight:     int & >=1 & <=100
-		preference: #NodeSelectorTerm
-	}]
-}''').describe("Specify the node affinity scheduling rules (ignored when affinity is set)").optional(),
-		"tolerations": cue_type(r'''[...{
-	key?:      string
-	operator?: *"equal" | "Exists"
-	value?:    string
-	effect?:   "NoSchedule" | "PreferNoSchedule" | "NoExecute"
-	// +usage=Specify the period of time the toleration
-	tolerationSeconds?: int
-}]''').describe("Standard Kubernetes tolerations; overlays any existing tolerations").optional(),
+		"nodeSelector": param_of(map_type(string_type)).describe("Standard Kubernetes nodeSelector; overlays any existing nodeSelector (e.g. from Helm values)").optional(),
+		"affinity": param_of(affinityRules).describe("Raw Kubernetes affinity object. When set, used as-is and takes precedence over the wrapped podAffinity/podAntiAffinity/nodeAffinity fields below.").optional(),
+		"podAffinity": param_of(podAffinityRules).describe("Specify the pod affinity scheduling rules (ignored when affinity is set)").optional(),
+		"podAntiAffinity": param_of(podAffinityRules).describe("Specify the pod anti-affinity scheduling rules (ignored when affinity is set)").optional(),
+		"nodeAffinity": param_of({
+	optional("required"): {
+		"nodeSelectorTerms": list_type(nodeSelectorTerm),
+	},
+	optional("preferred"): list_type({
+		"weight": int_type.min(1).max(100),
+		"preference": nodeSelectorTerm,
+	}),
+}).describe("Specify the node affinity scheduling rules (ignored when affinity is set)").optional(),
+		"tolerations": param_of(list_type({
+	optional("key"): string_type,
+	optional("operator"): one_of("Exists").default("equal"),
+	optional("value"): string_type,
+	optional("effect"): enum_type("NoSchedule", "PreferNoSchedule", "NoExecute"),
+	Doc(optional("tolerationSeconds")): usage("Specify the period of time the toleration"),
+	optional("tolerationSeconds"): int_type,
+})).describe("Standard Kubernetes tolerations; overlays any existing tolerations").optional(),
 		"schedulerName": string().describe("Name of the scheduler to use").optional(),
 		"priorityClassName": string().describe("PriorityClass name for the pod").optional(),
-		"topologySpreadConstraints": cue_type(r'''[...{
-	// Kubernetes rejects maxSkew < 1
-	maxSkew:           int & >=1
-	topologyKey:       string
-	whenUnsatisfiable: *"DoNotSchedule" | "ScheduleAnyway"
-	labelSelector?:    #LabelSelector
-	// Kubernetes rejects minDomains < 1; only meaningful with DoNotSchedule
-	minDomains?: int & >=1
-	matchLabelKeys?: [...string]
-	nodeAffinityPolicy?: *"Honor" | "Ignore"
-	nodeTaintsPolicy?:   *"Honor" | "Ignore"
-}]''').describe("Standard Kubernetes topologySpreadConstraints; overlays any existing constraints").optional(),
+		"topologySpreadConstraints": param_of(list_type({
+	Doc("maxSkew"): "Kubernetes rejects maxSkew \u003c 1",
+	"maxSkew": int_type.min(1),
+	"topologyKey": string_type,
+	"whenUnsatisfiable": one_of("ScheduleAnyway").default("DoNotSchedule"),
+	optional("labelSelector"): labelSelector,
+	Doc(optional("minDomains")): "Kubernetes rejects minDomains \u003c 1; only meaningful with DoNotSchedule",
+	optional("minDomains"): int_type.min(1),
+	optional("matchLabelKeys"): list_type(string_type),
+	optional("nodeAffinityPolicy"): one_of("Ignore").default("Honor"),
+	optional("nodeTaintsPolicy"): one_of("Ignore").default("Honor"),
+})).describe("Standard Kubernetes topologySpreadConstraints; overlays any existing constraints").optional(),
 	}),
 	# Trait fields overlay chart values / prior specs (author intent wins).
 	patch={

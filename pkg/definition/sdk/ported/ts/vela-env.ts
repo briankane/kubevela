@@ -1,5 +1,5 @@
 // vela-env, generated from its CUE by structured.GenerateSDK.
-import { all, and, boolType, call, Clause, context, cue, decl, Doc, each, eq, For, hidden, If, Let, ne, not, or, paramRefs, rawParam, stringType, t } from "../../ts/typed";
+import { all, and, boolType, call, Clause, context, cue, decl, Doc, each, eq, For, hidden, If, Let, mapType, ne, not, oneOf, or, paramRefs, rawParam, stringType, t } from "../../ts/typed";
 import { defineSource } from "../../ts/roles";
 import { namespace } from "../../ts/kinds";
 import { kube } from "../../ts/source";
@@ -17,12 +17,8 @@ console.log(defineSource({
 		name: stringType,
 		namespace: stringType,
 		managed: boolType,
-		labels: cue(String.raw`{
-	[string]: string
-}`),
-		annotations: cue(String.raw`{
-	[string]: string
-}`),
+		labels: mapType(stringType),
+		annotations: mapType(stringType),
 	},
 	storage: {
 		storageTTL: "5m",
@@ -38,13 +34,13 @@ console.log(defineSource({
 				},
 			}),
 		}),
-		[labels]: cue("*_ns.$returns.metadata.labels | {}"),
+		[labels]: oneOf({}).default(ns.$returns.metadata.labels),
 		output: {
-			name: cue("*_labels[\"namespace.oam.dev/env\"] | context.namespace"),
+			name: oneOf(ctx.namespace).default(labels["namespace.oam.dev/env"]),
 			namespace: ctx.namespace,
 			managed: cue("[if _labels[\"namespace.oam.dev/env\"] != _|_ {true}, false][0]"),
 			labels: labels,
-			annotations: cue("*_ns.$returns.metadata.annotations | {}"),
+			annotations: oneOf({}).default(ns.$returns.metadata.annotations),
 		},
 	},
 }));

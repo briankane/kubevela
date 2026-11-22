@@ -33,7 +33,7 @@ pub fn shared_resource() -> String {
 			Let("SelectorRules") => all!(policy_schema(), obj! {
 				"params" => obj! {
 					"rules" => obj! {
-						"type" => cue("[...#SelectorRule]"),
+						"type" => list_type(selectorRule.clone()),
 					},
 				},
 			}),
@@ -41,9 +41,9 @@ pub fn shared_resource() -> String {
 		with: vec![selectorRules.clone().into_value()],
 		description: "Configure the resources to be sharable across applications.".into(),
 		params: decl(obj! {
-			"rules" => raw_param(r#"{
-	description: "Specify the list of rules to control shared-resource strategy at resource level.\nThe selected resource will be sharable across applications. (That means multiple applications\ncan all read it without conflict, but only the first one can write it)"
-}"#),
+			"rules" => obj! {
+				"description" => "Specify the list of rules to control shared-resource strategy at resource level.\nThe selected resource will be sharable across applications. (That means multiple applications\ncan all read it without conflict, but only the first one can write it)",
+			},
 		}).into(),
 		..Default::default()
 	}

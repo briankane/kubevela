@@ -22,10 +22,10 @@ pub fn hostalias() -> String {
 			"jobs.batch",
 		].into(),
 		params: decl(obj! {
-			"hostAliases" => t::cue(r#"[...{
-	ip: string
-	hostnames: [...string]
-}]"#).describe("Specify the hostAliases to add"),
+			"hostAliases" => param_of(list_type(obj! {
+			"ip" => string_type(),
+			"hostnames" => list_type(string_type()),
+		})).describe("Specify the hostAliases to add"),
 		}).into(),
 		errors: cue("[for a in aliases if a.ip == _|_ {\"a host alias needs an ip: \\(strings.Join(a.hostnames, \", \"))\"}]").into(),
 		patch: obj! {

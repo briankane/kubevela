@@ -29,7 +29,7 @@ pub fn webhook() -> String {
 				"key" => string_type(),
 			},
 			// #Duration is a Go duration string, which the http provider bounds when the step runs.
-			duration => all!(string_type(), cue("=~\"^(([0-9]+(\\\\.[0-9]*)?|\\\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+$\"")),
+			duration => string_type().matches("^(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+$"),
 			requestTimeout => all!(parameter_schema(), obj! {
 				"type" => duration.clone(),
 				"description" => "The timeout of this request (Go duration string, e.g. \"30s\", \"2m\", \"500ms\"). Defaults to 3s when omitted; must be greater than 0 and at most the controller's maximum, 60s by default. Invalid values fail when the step runs.",
@@ -56,9 +56,9 @@ pub fn webhook() -> String {
 			// from a Secret; opts adds to the request. The body is passed in a struct so
 			// an error in it shows the expression it was built from.
 			postJSONTo => obj! {
-				url => cue("_"),
+				url => any_type(),
 				request => cue("{body: _, ...}"),
-				opts => cue("{...}"),
+				opts => object_type(),
 				Let("req") => all!(obj! {
 					"header" => obj! {
 						"Content-Type" => "application/json",
@@ -88,13 +88,13 @@ pub fn webhook() -> String {
 		description: "Send a POST request to the specified Webhook URL. If no request body is specified, the current Application body will be sent by default.".into(),
 		category: "External Intergration".into(),
 		params: decl(obj! {
-			"url" => t::cue(r#"close({
-	value: string
-}) | close({
-	secretRef: #SecretRef
-})"#).describe("Specify the webhook url"),
-			"data" => t::cue("{...}").describe("Specify the data you want to send").optional(),
-			"timeout" => raw_param("#RequestTimeout"),
+			"url" => param_of(one_of!(closed(obj! {
+			"value" => string_type(),
+		}), closed(obj! {
+			"secretRef" => secretRef.clone(),
+		}))).describe("Specify the webhook url"),
+			"data" => param_of(object_type()).describe("Specify the data you want to send").optional(),
+			"timeout" => requestTimeout.clone(),
 		}).into(),
 		run: obj! {
 			If(and(not(p("url").get("value").is_set()), not(p("url").get("secretRef").is_set()))) => obj! {

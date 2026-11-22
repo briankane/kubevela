@@ -23,7 +23,7 @@ print(define_workflow_step(
 	description="A powerful and unified deploy step for components multi-cluster delivery with policies.",
 	params=decl({
 		"auto": boolean().describe("If set to false, the workflow will suspend automatically before this step, default to be true.").default(True),
-		"policies": list_of(string()).describe("Declare the policies that used for this deployment. If not specified, the components will be deployed to the hub cluster.").default(cue("[]")),
+		"policies": list_of(string()).describe("Declare the policies that used for this deployment. If not specified, the components will be deployed to the hub cluster.").default([]),
 		"parallelism": integer().describe("Maximum number of concurrent delivered components.").default(5),
 		"ignoreTerraformComponent": boolean().describe("If set false, this step will apply the components with the terraform workload.").default(True),
 	}),

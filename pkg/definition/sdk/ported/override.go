@@ -34,21 +34,21 @@ func Override() ([]byte, error) {
 				{sdk.Doc(sdk.Optional("type")), sdk.Usage("Specify the type of the patch component.")},
 				{sdk.Optional("type"), sdk.StringType},
 				{sdk.Doc(sdk.Optional("properties")), sdk.Usage("Specify the properties to override.")},
-				{sdk.Optional("properties"), sdk.Raw("{...}")},
+				{sdk.Optional("properties"), sdk.ObjectType},
 				{sdk.Doc(sdk.Optional("traits")), sdk.Usage("Specify the traits to override.")},
-				{sdk.Optional("traits"), sdk.Raw(`[...{
-	// +usage=Specify the type of the trait to be patched.
-	type: string
-	// +usage=Specify the properties to override.
-	properties?: {...}
-	// +usage=Specify if the trait should be remove, default false
-	disable: *false | bool
-}]`)},
+				{sdk.Optional("traits"), sdk.ListType(sdk.Obj{
+					{sdk.Doc("type"), sdk.Usage("Specify the type of the trait to be patched.")},
+					{"type", sdk.StringType},
+					{sdk.Doc(sdk.Optional("properties")), sdk.Usage("Specify the properties to override.")},
+					{sdk.Optional("properties"), sdk.ObjectType},
+					{sdk.Doc("disable"), sdk.Usage("Specify if the trait should be remove, default false")},
+					{"disable", sdk.BoolType.Default(false)},
+				})},
 			}},
 		},
 		Description: "Describe the configuration to override when deploying resources, it only works with specified `deploy` step in workflow.",
 		Params: sdk.Decl(sdk.Obj{
-			{"components", sdk.CueType("[...#PatchParams]").Describe("Specify the overridden component configuration.")},
+			{"components", sdk.ParamOf(sdk.ListType(patchParams)).Describe("Specify the overridden component configuration.")},
 			{"selector", sdk.ListOf(sdk.String()).Describe("Specify a list of component names to use, if empty, all components will be selected.").Optional()},
 		}),
 	}.Publish()

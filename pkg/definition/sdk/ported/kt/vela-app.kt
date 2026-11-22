@@ -38,7 +38,7 @@ fun velaApp(): String = defineSource(
 }"""),
 		// The cluster an Application's service entry is placed in, the hub reporting none.
 		clusterOf to obj(
-			service to cue("_"),
+			service to anyType,
 			"out" to cue("[if (*#service.cluster | \"\") != \"\" {*#service.cluster | \"\"}, \"local\"][0]"),
 		),
 		// A source reporting live status: kept for a minute, and never served stale.
@@ -67,38 +67,36 @@ fun velaApp(): String = defineSource(
 		),
 		"components" to listType(stringType),
 		"clusters" to listType(stringType),
-		"services" to cue("""{
-	[string]: {
-		healthy: bool
-		clusters: [string]: {
-			healthy:   bool
-			message:   string
-			namespace: string
-		}
-	}
-}"""),
+		"services" to mapType(obj(
+			"healthy" to boolType,
+			"clusters" to mapType(obj(
+				"healthy" to boolType,
+				"message" to stringType,
+				"namespace" to stringType,
+			)),
+		)),
 	),
 	params = decl(obj(
 		"name" to t.string().describe("Name of the Application to read"),
 		"namespace" to t.string().describe("Namespace it lives in. Defaults to the consuming Application's own.").optional(),
 	)),
 	run = obj(
-		ns to cue("*params.namespace.value | context.namespace"),
+		ns to oneOf(ctx["namespace"]).default(p("namespace")),
 		app to call(KubeGet, KubeGetParams(
 			resource = As<KubeGetParamsResource>(all(application_, obj(
 				name to p("name"),
 				namespace to ns,
 			))),
 		)),
-		status to cue("*_app.\$returns.status | {}"),
-		services to cue("*_status.services | []"),
+		status to oneOf(obj()).default(app["\$returns"]["status"]),
+		services to oneOf(arr()).default(status["services"]),
 		placed to arr(
 			each(For("s", services), obj(
 				"name" to s["name"],
 				"cluster" to cue("(#ClusterOf & {#service: s}).out"),
 				"healthy" to s["healthy"],
-				"message" to cue("*s.message | \"\""),
-				"namespace" to cue("*s.namespace | \"\""),
+				"message" to oneOf("").default(s["message"]),
+				"namespace" to oneOf("").default(s["namespace"]),
 			)),
 		),
 		names to cue("[for n in {for p in _placed {\"\\(p.name)\": p.name}} {n}]"),
@@ -106,19 +104,19 @@ fun velaApp(): String = defineSource(
 		"output" to obj(
 			"name" to p("name"),
 			"namespace" to ns,
-			"phase" to cue("*_status.status | \"unknown\""),
+			"phase" to oneOf("unknown").default(status["status"]),
 			"healthy" to and(cue("(len(_services) > 0)"), eq(cue("len([for s in _services if !s.healthy {s}])"), 0)),
 			If(status["latestRevision"].isSet()) to obj(
 				"revision" to status["latestRevision"]["name"],
 			),
 			If(status["workflow"].isSet()) to obj(
 				"workflow" to obj(
-					"mode" to cue("*_status.workflow.mode | \"\""),
-					"phase" to cue("*_status.workflow.status | \"unknown\""),
-					"suspend" to cue("*_status.workflow.suspend | false"),
-					"terminated" to cue("*_status.workflow.terminated | false"),
-					"finished" to cue("*_status.workflow.finished | false"),
-					"message" to cue("*_status.workflow.message | \"\""),
+					"mode" to oneOf("").default(status["workflow"]["mode"]),
+					"phase" to oneOf("unknown").default(status["workflow"]["status"]),
+					"suspend" to oneOf(false).default(status["workflow"]["suspend"]),
+					"terminated" to oneOf(false).default(status["workflow"]["terminated"]),
+					"finished" to oneOf(false).default(status["workflow"]["finished"]),
+					"message" to oneOf("").default(status["workflow"]["message"]),
 				),
 			),
 			"components" to names,

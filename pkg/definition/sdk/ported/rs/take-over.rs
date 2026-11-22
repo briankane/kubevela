@@ -33,7 +33,7 @@ pub fn take_over() -> String {
 			Let("SelectorRules") => all!(policy_schema(), obj! {
 				"params" => obj! {
 					"rules" => obj! {
-						"type" => cue("[...#SelectorRule]"),
+						"type" => list_type(selectorRule.clone()),
 					},
 				},
 			}),
@@ -41,9 +41,9 @@ pub fn take_over() -> String {
 		with: vec![selectorRules.clone().into_value()],
 		description: "Configure the resources to be able to take over when it belongs to no application.".into(),
 		params: decl(obj! {
-			"rules" => raw_param(r#"{
-	description: "Specify the list of rules to control take over strategy at resource level.\nThe selected resource will be able to be taken over by the current application when the resource belongs to no\none."
-}"#),
+			"rules" => obj! {
+				"description" => "Specify the list of rules to control take over strategy at resource level.\nThe selected resource will be able to be taken over by the current application when the resource belongs to no\none.",
+			},
 		}).into(),
 		..Default::default()
 	}

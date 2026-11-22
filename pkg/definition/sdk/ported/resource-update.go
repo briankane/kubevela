@@ -46,17 +46,17 @@ func ResourceUpdate() ([]byte, error) {
 		},
 		Description: "Configure the update strategy for selected resources.",
 		Params: sdk.Decl(sdk.Obj{
-			{"rules", sdk.CueType(`[...{
-	// +usage=Specify how to select the targets of the rule
-	selector: #RuleSelector
-	// +usage=The update strategy for the target resources
-	strategy: {
-		// +usage=Specify the op for updating target resources
-		op: *"patch" | "replace"
-		// +usage=Specify which fields would trigger recreation when updated
-		recreateFields?: [...string]
-	}
-}]`).Describe("Specify the list of rules to control resource update strategy at resource level.").Optional()},
+			{"rules", sdk.ParamOf(sdk.ListType(sdk.Obj{
+				{sdk.Doc("selector"), sdk.Usage("Specify how to select the targets of the rule")},
+				{"selector", ruleSelector},
+				{sdk.Doc("strategy"), sdk.Usage("The update strategy for the target resources")},
+				{"strategy", sdk.Obj{
+					{sdk.Doc("op"), sdk.Usage("Specify the op for updating target resources")},
+					{"op", sdk.OneOf("replace").Default("patch")},
+					{sdk.Doc(sdk.Optional("recreateFields")), sdk.Usage("Specify which fields would trigger recreation when updated")},
+					{sdk.Optional("recreateFields"), sdk.ListType(sdk.StringType)},
+				}},
+			})).Describe("Specify the list of rules to control resource update strategy at resource level.").Optional()},
 		}),
 	}.Publish()
 }

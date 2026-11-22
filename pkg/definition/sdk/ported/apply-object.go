@@ -30,7 +30,7 @@ func ApplyObject() ([]byte, error) {
 		Description: "Apply raw kubernetes objects for your workflow steps",
 		Category:    "Resource Management",
 		Params: sdk.Decl(sdk.Obj{
-			{"value", sdk.CueType("{...}").Describe("Specify Kubernetes native resource object to be applied")},
+			{"value", sdk.ParamOf(sdk.ObjectType).Describe("Specify Kubernetes native resource object to be applied")},
 			{"cluster", sdk.String().Describe("The cluster you want to apply the resource to, default is the current control plane cluster").Default("")},
 		}),
 		Run: sdk.Obj{

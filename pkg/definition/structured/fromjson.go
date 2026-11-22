@@ -40,6 +40,11 @@ import (
 //	"$let <name>"       a let the object's fields read
 //	"$doc <field>"      the field's doc comment, such as +patchKey=name
 //
+// Types are values too: {"$listOf": T} is a list of T, {"$mapOf": T} a
+// struct of T by name, {"$oneOf": [...]} any of the values, {"$default":
+// [d, T]} T taking d when nothing else is given, and {"$closed": T} T with
+// no fields but its own.
+//
 // In a list, an object whose one key is "$list <clauses>" is a comprehension:
 // {"$list for v in <list>": {...}} is the element for each value.
 //
@@ -212,7 +217,25 @@ func jsonObject(dec *json.Decoder, inList bool, lets []string) (string, error) {
 			return only(key, unquoteCUE(val))
 		case key == "$and":
 			// The values unified: an action and its $params.
-			return only(key, strings.Join(splitList(val), " & "))
+			items := splitList(val)
+			for i, it := range items {
+				items[i] = parenDisjunction(it)
+			}
+			return only(key, strings.Join(items, " & "))
+		case key == "$listOf":
+			return only(key, "[..."+val+"]")
+		case key == "$mapOf":
+			return only(key, "{[string]: "+val+"}")
+		case key == "$oneOf":
+			return only(key, strings.Join(splitList(val), " | "))
+		case key == "$default":
+			items := splitList(val)
+			if len(items) != 2 {
+				return "", fmt.Errorf("$default is [default, type]")
+			}
+			return only(key, "*"+items[0]+" | "+items[1])
+		case key == "$closed":
+			return only(key, "close("+val+")")
 		case strings.HasPrefix(key, "$list ") && inList && len(entries) == 0:
 			return only(key, strings.TrimPrefix(key, "$list ")+" "+val)
 		case strings.HasPrefix(key, "$if "), strings.HasPrefix(key, "$for "):
@@ -301,6 +324,17 @@ func splitList(list string) []string {
 		out = append(out, t)
 	}
 	return out
+}
+
+// parenDisjunction is x in brackets where it is a disjunction, which & binds
+// tighter than.
+func parenDisjunction(x string) string {
+	if e, err := parser.ParseExpr("", x); err == nil {
+		if b, ok := e.(*ast.BinaryExpr); ok && b.Op == token.OR {
+			return "(" + x + ")"
+		}
+	}
+	return x
 }
 
 // unquoteCUE is the CUE source a $cue string holds: jsonToCUE quoted it.

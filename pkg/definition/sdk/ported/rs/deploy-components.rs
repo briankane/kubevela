@@ -20,12 +20,12 @@ pub fn deploy_components() -> String {
 		with: vec![deliveryStep.clone().into_value()],
 		description: "Deploy each component to the cluster(s) resolved from its own topology policies. Applies are executed sequentially, one at a time -- unlike \"deploy\", there is no parallelism setting to configure.".into(),
 		params: decl(obj! {
-			"components" => t::cue(r#"[...{
-	// +usage=the name of the component in the application to apply
-	name: string
-	// +usage=names of topology policies (declared at the Application level) used to resolve this component's target cluster(s)
-	policies: [...string]
-}]"#).describe("Per-component mapping of which topology policies determine its target cluster(s)"),
+			"components" => param_of(list_type(obj! {
+			Doc("name") => usage("the name of the component in the application to apply"),
+			"name" => string_type(),
+			Doc("policies") => usage("names of topology policies (declared at the Application level) used to resolve this component's target cluster(s)"),
+			"policies" => list_type(string_type()),
+		})).describe("Per-component mapping of which topology policies determine its target cluster(s)"),
 		}).into(),
 		run: obj! {
 			"components" => cue("oam.#LoadComponets"),

@@ -27,7 +27,7 @@ pub fn git_file() -> String {
 		}.into_value()),
 		description: "Reads a file from a registry configured in this cluster, optionally at a given branch or tag. YAML and JSON are parsed; anything else comes back as a string.".into(),
 		schema: obj! {
-			"content" => cue("_"),
+			"content" => any_type(),
 			"found" => bool_type(),
 		}.into(),
 		storage: obj! {

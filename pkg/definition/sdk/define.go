@@ -187,12 +187,16 @@ func Decl(params Obj) Obj {
 	out := make(Obj, 0, len(params))
 	for _, kv := range params {
 		switch p := kv[1].(type) {
-		case interface{ declared() Parameter }:
-			d := p.declared()
+		case interface{ declared() (Parameter, any) }:
+			d, typ := p.declared()
 			if d.Default == nil && !d.Optional {
 				d.Required = true
 			}
-			out = append(out, KV{kv[0], publish(reflect.ValueOf(d))})
+			doc := publish(reflect.ValueOf(d))
+			if typ != nil {
+				doc.(map[string]any)["type"] = publish(reflect.ValueOf(typ))
+			}
+			out = append(out, KV{kv[0], doc})
 		default:
 			out = append(out, kv)
 		}
@@ -200,13 +204,23 @@ func Decl(params Obj) Obj {
 	return out
 }
 
-func (p Param[T]) declared() Parameter { return p.decl }
+func (p Param[T]) declared() (Parameter, any) { return p.decl, p.typ }
 
 // RawParam is a parameter declared in CUE as is.
 func RawParam(src string) Cue { return Cue(src) }
 
 // CueType declares a parameter of a CUE type the SDK has no Go type for.
 func CueType(src string) Param[any] { return Param[any]{decl: Parameter{Type: Cue(src)}} }
+
+// ParamOf declares a parameter of the type t: a Type, a Definition or an
+// object of types.
+func ParamOf(t any) Param[any] { return Param[any]{typ: t} }
+
+// DefaultFrom makes the parameter present with v, a reference such as the
+// context's namespace, unless a user sets it.
+func (p Param[T]) DefaultFrom(v any) Param[T] {
+	return p.with(func(x *Parameter) { x.Default = V[any](v) })
+}
 
 // DefaultCue makes the parameter present with the CUE expression src unless
 // a user sets it.
@@ -224,28 +238,51 @@ func (p Param[T]) Removed(why string) Param[T] {
 	return p.with(func(x *Parameter) { x.Removed = why })
 }
 
-// Type is a CUE type where a schema names one, such as a helper's field.
-type Type struct{ cue string }
+// Type is a type where a schema names one, such as a helper's field or a
+// parameter's type. A type is built from the types here, schemas the
+// definition declares (Definition) and objects of types.
+type Type struct{ doc any }
 
-// Cue is the type as CUE.
-func (t Type) Cue() string { return t.cue }
-
-// MarshalJSON publishes t as {"$cue": type}.
-func (t Type) MarshalJSON() ([]byte, error) { return json.Marshal(map[string]string{"$cue": t.cue}) }
+func (t Type) inner() any { return t.doc }
 
 // Default is t, taking v when nothing else is given.
-func (t Type) Default(v any) Type { return Type{"*" + cueOf(v) + " | " + t.cue} }
+func (t Type) Default(v any) Type { return Type{Obj{{"$default", Arr{v, t}}}} }
 
-// StringType, IntType, BoolType and NumberType are CUE's own types.
+// Matches and NotMatches constrain a string to match a regular expression,
+// or not to.
+func (t Type) Matches(re string) Type    { return t.constrain("=~", re) }
+func (t Type) NotMatches(re string) Type { return t.constrain("!~", re) }
+
+// Min and Max bound a number inclusively, Above and Below exclusively.
+func (t Type) Min(n any) Type   { return t.constrain(">=", n) }
+func (t Type) Max(n any) Type   { return t.constrain("<=", n) }
+func (t Type) Above(n any) Type { return t.constrain(">", n) }
+func (t Type) Below(n any) Type { return t.constrain("<", n) }
+
+func (t Type) constrain(op string, v any) Type { return Type{All(t, Cue(op+cueOf(v)))} }
+
+// StringType, IntType, BoolType and NumberType are the scalar types;
+// AnyType is any value and ObjectType any object.
 var (
-	StringType = Type{"string"}
-	IntType    = Type{"int"}
-	BoolType   = Type{"bool"}
-	NumberType = Type{"number"}
+	StringType = Type{Cue("string")}
+	IntType    = Type{Cue("int")}
+	BoolType   = Type{Cue("bool")}
+	NumberType = Type{Cue("number")}
+	AnyType    = Type{Cue("_")}
+	ObjectType = Type{Cue("{...}")}
 )
 
-// ListType is a list of elem.
-func ListType(elem Type) Type { return Type{"[..." + elem.cue + "]"} }
+// ListType is a list of elem: a Type, a Definition or an object of types.
+func ListType(elem any) Type { return Type{Obj{{"$listOf", elem}}} }
+
+// MapType is an object of elem by name.
+func MapType(elem any) Type { return Type{Obj{{"$mapOf", elem}}} }
+
+// OneOf is any of types: types, definitions or values.
+func OneOf(types ...any) Type { return Type{Obj{{"$oneOf", Arr(types)}}} }
+
+// Closed is the object type o with no fields but its own.
+func Closed(o any) Type { return Type{Obj{{"$closed", o}}} }
 
 // EnumType is one of values.
 func EnumType(values ...string) Type {
@@ -253,7 +290,7 @@ func EnumType(values ...string) Type {
 	for i, v := range values {
 		q[i] = strconv.Quote(v)
 	}
-	return Type{strings.Join(q, " | ")}
+	return Type{Cue(strings.Join(q, " | "))}
 }
 
 // The definition package's schemas: a role, a parameter, a role's

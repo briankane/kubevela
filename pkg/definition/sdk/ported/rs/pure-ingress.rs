@@ -40,9 +40,7 @@ pub fn pure_ingress() -> String {
 				"description" => "Specify the domain you want to expose",
 			}),
 			http => all!(parameter_schema(), obj! {
-				"type" => cue(r#"{
-	[string]: int
-}"#),
+				"type" => map_type(int_type()),
 				"required" => true,
 				"description" => "Specify the mapping relationship between the http path and the workload port",
 			}),
@@ -59,8 +57,10 @@ pub fn pure_ingress() -> String {
 		conflicts_with: arr![].into(),
 		workload_ref_path: "".into(),
 		params: decl(obj! {
-			"domain" => raw_param("#Domain & {required: true}"),
-			"http" => raw_param("#HTTP"),
+			"domain" => all!(domain.clone(), obj! {
+				"required" => true,
+			}),
+			"http" => http.clone(),
 		}).into(),
 		outputs: obj! {
 			"ingress" => obj! {

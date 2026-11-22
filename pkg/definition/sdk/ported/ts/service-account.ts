@@ -1,5 +1,5 @@
 // service-account, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, def, Doc, each, enumType, eq, For, If, Let, listType, local, ne, not, optional, or, paramRefs, patchStrategy, rawParam, stringType, t, usage } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, def, Doc, each, enumType, eq, For, If, Let, listType, local, ne, not, oneOf, optional, or, paramOf, paramRefs, patchStrategy, rawParam, stringType, t, usage } from "../../ts/typed";
 import { defineTrait } from "../../ts/roles";
 import { serviceAccount } from "../../ts/kinds";
 
@@ -34,13 +34,13 @@ console.log(defineTrait({
 			[Doc(optional("nonResourceURLs"))]: usage("Specify the resource url to be allowed"),
 			[optional("nonResourceURLs")]: listType(stringType),
 			[Doc("scope")]: usage("Specify the scope of the privileges, default to be namespace scope"),
-			scope: cue("*\"namespace\" | \"cluster\""),
+			scope: oneOf("cluster").default("namespace"),
 		},
 		// A Role or ClusterRole granting the privileges given.
 		[role]: {
 			[kind]: enumType("Role", "ClusterRole"),
 			[name]: stringType,
-			[privileges_]: cue("[...#Privileges]"),
+			[privileges_]: listType(privileges),
 			apiVersion: "rbac.authorization.k8s.io/v1",
 			kind: kind,
 			metadata: {
@@ -94,7 +94,7 @@ console.log(defineTrait({
 		[Doc("patch")]: patchStrategy("retainKeys"),
 		[Let("account")]: p.name,
 		[Let("clusterName")]: cue("\"\\(context.namespace):\\(account)\""),
-		[Let("granted")]: cue("*params.privileges.value | []"),
+		[Let("granted")]: oneOf([]).default(p.privileges),
 		[Let("cluster")]: cue("[for p in granted if p.scope == \"cluster\" {p}]"),
 		[Let("namespaced")]: cue("[for p in granted if p.scope == \"namespace\" {p}]"),
 	},
@@ -109,7 +109,7 @@ console.log(defineTrait({
 	params: decl({
 		"name": t.string().describe("Specify the name of ServiceAccount"),
 		"create": t.bool().describe("Specify whether to create new ServiceAccount or not").default(false),
-		"privileges": t.cue("[...#Privileges]").describe("Specify the privileges of the ServiceAccount, if not empty, RoleBindings(ClusterRoleBindings) will be created").optional(),
+		"privileges": paramOf(listType(privileges)).describe("Specify the privileges of the ServiceAccount, if not empty, RoleBindings(ClusterRoleBindings) will be created").optional(),
 	}),
 	patch: {
 		spec: {

@@ -1,8 +1,8 @@
 """resource-update, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
 from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, def_,
-                                     each, eq, list_type, ne, not_, optional, or_, param_refs, raw_param, string_type,
-                                     usage)
+                                     each, eq, list_type, ne, not_, one_of, optional, or_, param_of, param_refs,
+                                     raw_param, string_type, usage)
 from vela_definitions.roles import define_policy
 
 p = param_refs()
@@ -30,16 +30,16 @@ print(define_policy(
 	},
 	description="Configure the update strategy for selected resources.",
 	params=decl({
-		"rules": cue_type(r'''[...{
-	// +usage=Specify how to select the targets of the rule
-	selector: #RuleSelector
-	// +usage=The update strategy for the target resources
-	strategy: {
-		// +usage=Specify the op for updating target resources
-		op: *"patch" | "replace"
-		// +usage=Specify which fields would trigger recreation when updated
-		recreateFields?: [...string]
-	}
-}]''').describe("Specify the list of rules to control resource update strategy at resource level.").optional(),
+		"rules": param_of(list_type({
+	Doc("selector"): usage("Specify how to select the targets of the rule"),
+	"selector": ruleSelector,
+	Doc("strategy"): usage("The update strategy for the target resources"),
+	"strategy": {
+		Doc("op"): usage("Specify the op for updating target resources"),
+		"op": one_of("replace").default("patch"),
+		Doc(optional("recreateFields")): usage("Specify which fields would trigger recreation when updated"),
+		optional("recreateFields"): list_type(string_type),
+	},
+})).describe("Specify the list of rules to control resource update strategy at resource level.").optional(),
 	}),
 ))

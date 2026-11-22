@@ -33,7 +33,7 @@ pub fn read_only() -> String {
 			Let("SelectorRules") => all!(policy_schema(), obj! {
 				"params" => obj! {
 					"rules" => obj! {
-						"type" => cue("[...#SelectorRule]"),
+						"type" => list_type(selectorRule.clone()),
 					},
 				},
 			}),
@@ -41,9 +41,9 @@ pub fn read_only() -> String {
 		with: vec![selectorRules.clone().into_value()],
 		description: "Configure the resources to be read-only in the application (no update / state-keep).".into(),
 		params: decl(obj! {
-			"rules" => raw_param(r#"{
-	description: "Specify the list of rules to control read only strategy at resource level.\nThe selected resource will be read-only to the current application. If the target resource does\nnot exist, error will be raised."
-}"#),
+			"rules" => obj! {
+				"description" => "Specify the list of rules to control read only strategy at resource level.\nThe selected resource will be read-only to the current application. If the target resource does\nnot exist, error will be raised.",
+			},
 		}).into(),
 		..Default::default()
 	}

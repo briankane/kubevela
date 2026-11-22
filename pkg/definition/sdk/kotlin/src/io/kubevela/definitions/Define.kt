@@ -133,6 +133,9 @@ class Param<T> internal constructor(internal val decl: Map<String, Any?>) {
     @JvmName("withDefault")
     fun default(v: T): Param<T> = with("default", v)
 
+    /** defaultFrom makes the parameter present with v, a reference such as the context's namespace, unless a user sets it. */
+    fun defaultFrom(v: Any?): Param<T> = with("default", v)
+
     /** defaultCue makes the parameter present with the CUE expression src unless a user sets it. */
     fun defaultCue(src: String): Param<T> = with("default", cue(src))
 
@@ -181,7 +184,10 @@ object t {
 /** rawParam is a parameter declared in CUE as is. */
 fun rawParam(src: String): Ref<Nothing> = cue(src)
 
-/** decl declares parameters: each value a Param, or a rawParam. */
+/** paramOf declares a parameter of the type t: a type, a def or an object of types. */
+fun paramOf(t: Any?): Param<Any?> = Param(mapOf("type" to t))
+
+/** decl declares parameters: each value a Param, or a parameter declared whole, such as a def. */
 fun decl(params: Obj): Obj = Obj(params.fields.map { (k, v) ->
     if (v is Param<*>) {
         val d = v.decl
@@ -270,24 +276,47 @@ fun toJson(v: Any?): String = when (v) {
     else -> throw IllegalArgumentException("no document form for " + v::class)
 }
 
-/** SchemaType is a CUE type where a schema names one, such as a helper's field. */
-class SchemaType(val cue: String) : Published {
+/**
+ * SchemaType is a type where a schema names one, such as a helper's field or a parameter's type. A type is
+ * built from the types here, schemas the definition declares (def) and objects of types.
+ */
+class SchemaType internal constructor(private val doc: Any?) : Published {
     /** default is the type, taking v when nothing else is given. */
-    fun default(v: Any?): SchemaType = SchemaType("*" + cueOf(v) + " | " + cue)
-    override fun publish(): Any? = mapOf("\$cue" to cue)
+    fun default(v: Any?): SchemaType = SchemaType(obj("\$default" to listOf(v, this)))
+    /** matches and notMatches constrain a string to match a regular expression, or not to. */
+    fun matches(re: String): SchemaType = constrain("=~", re)
+    fun notMatches(re: String): SchemaType = constrain("!~", re)
+    /** min and max bound a number inclusively, above and below exclusively. */
+    fun min(n: Number): SchemaType = constrain(">=", n)
+    fun max(n: Number): SchemaType = constrain("<=", n)
+    fun above(n: Number): SchemaType = constrain(">", n)
+    fun below(n: Number): SchemaType = constrain("<", n)
+    private fun constrain(op: String, v: Any?): SchemaType = SchemaType(all(this, cue(op + cueOf(v))))
+    override fun publish(): Any? = doc
 }
 
-/** stringType, intType, boolType and numberType are CUE's own types. */
-@JvmField val stringType = SchemaType("string")
-@JvmField val intType = SchemaType("int")
-@JvmField val boolType = SchemaType("bool")
-@JvmField val numberType = SchemaType("number")
+/** stringType, intType, boolType and numberType are the scalar types; anyType is any value and objectType any object. */
+@JvmField val stringType = SchemaType(cue("string"))
+@JvmField val intType = SchemaType(cue("int"))
+@JvmField val boolType = SchemaType(cue("bool"))
+@JvmField val numberType = SchemaType(cue("number"))
+@JvmField val anyType = SchemaType(cue("_"))
+@JvmField val objectType = SchemaType(cue("{...}"))
 
-/** listType is a list of elem. */
-fun listType(elem: SchemaType): SchemaType = SchemaType("[..." + elem.cue + "]")
+/** listType is a list of elem: a type, a def or an object of types. */
+fun listType(elem: Any?): SchemaType = SchemaType(obj("\$listOf" to elem))
+
+/** mapType is an object of elem by name. */
+fun mapType(elem: Any?): SchemaType = SchemaType(obj("\$mapOf" to elem))
+
+/** oneOf is any of types: types, defs or values. */
+fun oneOf(vararg types: Any?): SchemaType = SchemaType(obj("\$oneOf" to types.toList()))
+
+/** closed is the object type o with no fields but its own. */
+fun closed(o: Any?): SchemaType = SchemaType(obj("\$closed" to o))
 
 /** enumType is one of values. */
-fun enumType(vararg values: String): SchemaType = SchemaType(values.joinToString(" | ") { quote(it) })
+fun enumType(vararg values: String): SchemaType = SchemaType(cue(values.joinToString(" | ") { quote(it) }))
 
 /** The definition package's schemas: a role, a parameter, a role's parameters and a status. */
 @JvmField val componentSchema = cue("definition.#Component")

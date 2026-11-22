@@ -20,12 +20,10 @@ fun serviceBinding(): String = defineTrait(
 		"jobs.batch",
 	),
 	params = decl(obj(
-		"envMappings" to t.cue("""{
-	[string]: {
-		key?:   string
-		secret: string
-	}
-}""").describe("The mapping of environment variables to secret"),
+		"envMappings" to paramOf(mapType(obj(
+			optional("key") to stringType,
+			"secret" to stringType,
+		))).describe("The mapping of environment variables to secret"),
 	)),
 	patch = obj(
 		"spec" to obj(
@@ -42,7 +40,7 @@ fun serviceBinding(): String = defineTrait(
 									"valueFrom" to obj(
 										"secretKeyRef" to obj(
 											"name" to v_["secret"],
-											"key" to cue("*v.key | envName"),
+											"key" to oneOf(envName).default(v_["key"]),
 										),
 									),
 								)),

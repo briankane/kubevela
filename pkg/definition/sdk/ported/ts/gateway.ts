@@ -1,5 +1,5 @@
 // gateway, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, def, Doc, each, eq, For, If, intType, Let, ne, not, or, parameterSchema, paramRefs, rawParam, stringType, t } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, def, Doc, each, eq, For, If, intType, Let, mapType, ne, not, or, parameterSchema, paramOf, paramRefs, rawParam, stringType, t } from "../../ts/typed";
 import { defineTrait } from "../../ts/roles";
 
 const p = paramRefs();
@@ -41,9 +41,7 @@ console.log(defineTrait({
 			description: "Specify the domain you want to expose",
 		}),
 		[http]: all(parameterSchema, {
-			type: cue(String.raw`{
-	[string]: int
-}`),
+			type: mapType(intType),
 			required: true,
 			description: "Specify the mapping relationship between the http path and the workload port",
 		}),
@@ -61,20 +59,16 @@ console.log(defineTrait({
 		"statefulsets.apps",
 	],
 	params: decl({
-		"domain": rawParam("#Domain"),
-		"http": rawParam("#HTTP"),
+		"domain": domain,
+		"http": http,
 		"class": t.string().describe("Specify the class of ingress to use").default("nginx"),
 		"classInSpec": t.bool().describe("Set ingress class in '.spec.ingressClassName' instead of 'kubernetes.io/ingress.class' annotation.").default(false),
 		"secretName": t.string().describe("Specify the secret name you want to quote to use tls.").optional(),
 		"gatewayHost": t.string().describe("Specify the host of the ingress gateway, which is used to generate the endpoints when the host is empty.").optional(),
 		"name": t.string().describe("Specify a unique name for this gateway, required to support multiple gateway traits on a component").optional(),
 		"pathType": t.enum("ImplementationSpecific", "Prefix", "Exact").describe("Specify a pathType for the ingress rules, defaults to \"ImplementationSpecific\"").default("ImplementationSpecific"),
-		"annotations": t.cue(String.raw`{
-	[string]: string
-}`).describe("Specify the annotations to be added to the ingress").optional(),
-		"labels": t.cue(String.raw`{
-	[string]: string
-}`).describe("Specify the labels to be added to the ingress").optional(),
+		"annotations": paramOf(mapType(stringType)).describe("Specify the annotations to be added to the ingress").optional(),
+		"labels": paramOf(mapType(stringType)).describe("Specify the labels to be added to the ingress").optional(),
 		"existingServiceName": t.string().describe("If specified, use an existing Service rather than creating one").optional(),
 	}),
 	outputs: all(cue(String.raw`{

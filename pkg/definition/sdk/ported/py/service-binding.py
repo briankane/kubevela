@@ -1,7 +1,8 @@
 """service-binding, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
 from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, each, eq,
-                                     local, ne, not_, or_, param_refs, patch_key, raw_param)
+                                     local, map_type, ne, not_, one_of, optional, or_, param_of, param_refs, patch_key,
+                                     raw_param, string_type)
 from vela_definitions.roles import define_trait
 
 p = param_refs()
@@ -22,12 +23,10 @@ print(define_trait(
 		"jobs.batch",
 	],
 	params=decl({
-		"envMappings": cue_type(r'''{
-	[string]: {
-		key?:   string
-		secret: string
-	}
-}''').describe("The mapping of environment variables to secret"),
+		"envMappings": param_of(map_type({
+	optional("key"): string_type,
+	"secret": string_type,
+})).describe("The mapping of environment variables to secret"),
 	}),
 	patch={
 		"spec": {
@@ -44,7 +43,7 @@ print(define_trait(
 									"valueFrom": {
 										"secretKeyRef": {
 											"name": v.secret,
-											"key": cue("*v.key | envName"),
+											"key": one_of(envName).default(v.key),
 										},
 									},
 								}),

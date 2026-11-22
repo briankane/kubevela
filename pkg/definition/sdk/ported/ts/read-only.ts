@@ -35,7 +35,7 @@ console.log(definePolicy({
 		[Let("SelectorRules")]: all(policySchema, {
 			params: {
 				rules: {
-					type: cue("[...#SelectorRule]"),
+					type: listType(selectorRule),
 				},
 			},
 		}),
@@ -43,8 +43,8 @@ console.log(definePolicy({
 	with: [selectorRules],
 	description: "Configure the resources to be read-only in the application (no update / state-keep).",
 	params: decl({
-		"rules": rawParam(String.raw`{
-	description: "Specify the list of rules to control read only strategy at resource level.\nThe selected resource will be read-only to the current application. If the target resource does\nnot exist, error will be raised."
-}`),
+		"rules": {
+			description: "Specify the list of rules to control read only strategy at resource level.\nThe selected resource will be read-only to the current application. If the target resource does\nnot exist, error will be raised.",
+		},
 	}),
 }));

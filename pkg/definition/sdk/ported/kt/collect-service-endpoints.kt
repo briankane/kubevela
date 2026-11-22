@@ -16,8 +16,8 @@ fun collectServiceEndpoints(): String = defineWorkflowStep(
 	description = "Collect service endpoints for the application.",
 	category = "Application Delivery",
 	params = decl(obj(
-		"name" to t.string().describe("Specify the name of the application").defaultCue("context.name"),
-		"namespace" to t.string().describe("Specify the namespace of the application").defaultCue("context.namespace"),
+		"name" to t.string().describe("Specify the name of the application").defaultFrom(ctx["name"]),
+		"namespace" to t.string().describe("Specify the namespace of the application").defaultFrom(ctx["namespace"]),
 		"components" to t.list(t.string()).describe("Filter the component of the endpoints").optional(),
 		"port" to t.int().describe("Filter the port of the endpoints").optional(),
 		"portName" to t.string().describe("Filter the port name of the endpoints").optional(),
@@ -39,14 +39,14 @@ fun collectServiceEndpoints(): String = defineWorkflowStep(
 			),
 		)),
 		"outputs" to obj(
-			"eps_port_name_filtered" to cue("*[] | [...]"),
+			"eps_port_name_filtered" to oneOf(listType(anyType)).default(arr()),
 			If(not(p("portName").isSet())) to obj(
 				"eps_port_name_filtered" to collect["\$returns"]["list"],
 			),
 			If(p("portName").isSet()) to obj(
 				"eps_port_name_filtered" to cue("[for ep in collect.\$returns.list if params.portName.value == ep.endpoint.portName {ep}]"),
 			),
-			"eps_port_filtered" to cue("*[] | [...]"),
+			"eps_port_filtered" to oneOf(listType(anyType)).default(arr()),
 			If(not(p("port").isSet())) to obj(
 				"eps_port_filtered" to eps_port_name_filtered,
 			),
@@ -54,7 +54,7 @@ fun collectServiceEndpoints(): String = defineWorkflowStep(
 				"eps_port_filtered" to cue("[for ep in eps_port_name_filtered if params.port.value == ep.endpoint.port {ep}]"),
 			),
 			"eps" to eps_port_filtered,
-			"endpoints" to cue("*[] | [...]"),
+			"endpoints" to oneOf(listType(anyType)).default(arr()),
 			If(p("outer").isSet()) to obj(
 				"tmps" to cue("""[for ep in eps {
 	ep

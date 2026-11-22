@@ -37,12 +37,8 @@ func VelaEnv() ([]byte, error) {
 			{"name", sdk.StringType},
 			{"namespace", sdk.StringType},
 			{"managed", sdk.BoolType},
-			{"labels", sdk.Raw(`{
-	[string]: string
-}`)},
-			{"annotations", sdk.Raw(`{
-	[string]: string
-}`)},
+			{"labels", sdk.MapType(sdk.StringType)},
+			{"annotations", sdk.MapType(sdk.StringType)},
 		},
 		Storage: sdk.Obj{
 			{"storageTTL", "5m"},
@@ -57,13 +53,13 @@ func VelaEnv() ([]byte, error) {
 					}},
 				})),
 			})},
-			{labels, sdk.Raw("*_ns.$returns.metadata.labels | {}")},
+			{labels, sdk.OneOf(sdk.Obj{}).Default(ns.Get("$returns").Get("metadata").Get("labels"))},
 			{"output", sdk.Obj{
-				{"name", sdk.Raw("*_labels[\"namespace.oam.dev/env\"] | context.namespace")},
+				{"name", sdk.OneOf(ctx.Get("namespace")).Default(labels.Get("namespace.oam.dev/env"))},
 				{"namespace", ctx.Get("namespace")},
 				{"managed", sdk.Raw("[if _labels[\"namespace.oam.dev/env\"] != _|_ {true}, false][0]")},
 				{"labels", labels},
-				{"annotations", sdk.Raw("*_ns.$returns.metadata.annotations | {}")},
+				{"annotations", sdk.OneOf(sdk.Obj{}).Default(ns.Get("$returns").Get("metadata").Get("annotations"))},
 			}},
 		},
 	}.Publish()

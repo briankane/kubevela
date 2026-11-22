@@ -1,8 +1,9 @@
 """module, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
-from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, bool_type, call, component_schema,
-                                     context, cue, decl, def_, each, eq, hidden, list_type, local, ne, not_, optional,
-                                     or_, or_else, param_refs, raw_param, status_schema, string_type)
+from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, any_type, bool_type, call,
+                                     component_schema, context, cue, decl, def_, each, eq, hidden, list_type, local,
+                                     map_type, ne, not_, optional, or_, or_else, param_of, param_refs, raw_param,
+                                     status_schema, string_type)
 from vela_definitions.roles import define_component
 
 p = param_refs()
@@ -42,9 +43,7 @@ print(define_component(
 		}),
 		placement: {
 			optional("clusters"): list_type(string_type),
-			optional("clusterLabelSelector"): cue(r'''{
-	[string]: string
-}'''),
+			optional("clusterLabelSelector"): map_type(string_type),
 			optional("allowEmpty"): bool_type,
 		},
 		# Registry is a component rendering an owned Application. What it renders can
@@ -82,11 +81,11 @@ print(define_component(
 	},
 	description="Install a module: fetch it and render its owned Application",
 	params=decl({
-		"module": string().describe("Module name; defaults to the component name.").default(cue("context.name")),
+		"module": string().describe("Module name; defaults to the component name.").default(ctx.name),
 		"registry": string().describe("Registry name; empty means the configured default.").default(""),
 		"version": string().describe("Module package version (the OCI/ECR tag vela module publish writes from\n_module.cue's version field). Empty means the latest published version.\nThis is not the API line (apiVersion v1/v2), which is unaffected.").default(""),
-		"placement": cue_type("#Placement").describe("Where objects marked runtime are installed. Unmarked objects and\ndefinitions stay on the hub. Set clusters or clusterLabelSelector.").optional(),
-		"namespace": cue_type("_").optional().removed("namespace is no longer accepted: a module's definitions install into the namespace of the Application that installs it"),
+		"placement": param_of(placement).describe("Where objects marked runtime are installed. Unmarked objects and\ndefinitions stay on the hub. Set clusters or clusterLabelSelector.").optional(),
+		"namespace": param_of(any_type).optional().removed("namespace is no longer accepted: a module's definitions install into the namespace of the Application that installs it"),
 	}),
 	workload={
 		"resource": render["$returns"].application,

@@ -39,9 +39,7 @@ pub fn gateway() -> String {
 				"description" => "Specify the domain you want to expose",
 			}),
 			http => all!(parameter_schema(), obj! {
-				"type" => cue(r#"{
-	[string]: int
-}"#),
+				"type" => map_type(int_type()),
 				"required" => true,
 				"description" => "Specify the mapping relationship between the http path and the workload port",
 			}),
@@ -59,20 +57,16 @@ pub fn gateway() -> String {
 			"statefulsets.apps",
 		].into(),
 		params: decl(obj! {
-			"domain" => raw_param("#Domain"),
-			"http" => raw_param("#HTTP"),
+			"domain" => domain.clone(),
+			"http" => http.clone(),
 			"class" => t::string().describe("Specify the class of ingress to use").default("nginx"),
 			"classInSpec" => t::bool().describe("Set ingress class in '.spec.ingressClassName' instead of 'kubernetes.io/ingress.class' annotation.").default(false),
 			"secretName" => t::string().describe("Specify the secret name you want to quote to use tls.").optional(),
 			"gatewayHost" => t::string().describe("Specify the host of the ingress gateway, which is used to generate the endpoints when the host is empty.").optional(),
 			"name" => t::string().describe("Specify a unique name for this gateway, required to support multiple gateway traits on a component").optional(),
 			"pathType" => t::one_of(&["ImplementationSpecific", "Prefix", "Exact"]).describe("Specify a pathType for the ingress rules, defaults to \"ImplementationSpecific\"").default("ImplementationSpecific"),
-			"annotations" => t::cue(r#"{
-	[string]: string
-}"#).describe("Specify the annotations to be added to the ingress").optional(),
-			"labels" => t::cue(r#"{
-	[string]: string
-}"#).describe("Specify the labels to be added to the ingress").optional(),
+			"annotations" => param_of(map_type(string_type())).describe("Specify the annotations to be added to the ingress").optional(),
+			"labels" => param_of(map_type(string_type())).describe("Specify the labels to be added to the ingress").optional(),
 			"existingServiceName" => t::string().describe("If specified, use an existing Service rather than creating one").optional(),
 		}).into(),
 		outputs: all!(cue(r#"{

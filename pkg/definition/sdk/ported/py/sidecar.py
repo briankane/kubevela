@@ -1,8 +1,8 @@
 """sidecar, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
 from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, def_,
-                                     each, eq, int_type, list_type, local, ne, not_, optional, or_, param_refs,
-                                     patch_key, raw_param, string_type, trait_schema, usage)
+                                     each, eq, int_type, list_type, local, ne, not_, one_of, optional, or_, param_of,
+                                     param_refs, patch_key, raw_param, string_type, trait_schema, usage)
 from vela_definitions.roles import define_trait
 
 p = param_refs()
@@ -13,6 +13,7 @@ secretKeyRef = def_("SecretKeyRef")
 container = def_("container")
 kind = def_("kind")
 addsContainer = local("AddsContainer")
+envVar = local("EnvVar")
 podTrait = local("PodTrait")
 v = local("v")
 
@@ -77,7 +78,7 @@ print(define_trait(
 					"type": list_type(string_type),
 				},
 				"env": {
-					"type": cue("[...EnvVar]"),
+					"type": list_type(envVar),
 				},
 			},
 			# #container is the fields of the added container the parameters above set.
@@ -107,10 +108,10 @@ print(define_trait(
 				"path": string_type,
 				Doc("port"): usage("The TCP socket within the container to which the HTTP GET request should be directed."),
 				"port": int_type,
-				optional("httpHeaders"): cue(r'''[...{
-	name:  string
-	value: string
-}]'''),
+				optional("httpHeaders"): list_type({
+					"name": string_type,
+					"value": string_type,
+				}),
 			},
 			Doc(optional("tcpSocket")): usage("Instructions for assessing container health by probing a TCP socket. Either this attribute or the exec attribute or the httpGet attribute MUST be specified. This attribute is mutually exclusive with both the exec attribute and the httpGet attribute."),
 			optional("tcpSocket"): {
@@ -154,37 +155,37 @@ print(define_trait(
 	},
 	description="Inject a sidecar container to K8s pod for your workload which follows the pod spec in path 'spec.template'.",
 	params=decl({
-		"cmd": raw_param(r'''{
-	description: "Specify the commands run in the sidecar"
-}'''),
-		"args": raw_param(r'''{
-	description: "Specify the args in the sidecar"
-}'''),
-		"env": cue_type(r'''[...{
-	valueFrom?: {
-		// +usage=Specify the field reference for env
-		fieldRef?: {
-			// +usage=Specify the field path for env
-			fieldPath: string
-		}
-	}
-}]''').describe("Specify the env in the sidecar").optional(),
-		"volumes": cue_type(r'''[...{
-	name: string
-	path: string
-}]''').describe("Specify the shared volume path").optional(),
-		"livenessProbe": cue_type("#HealthProbe").describe("Instructions for assessing whether the container is alive.").optional(),
-		"readinessProbe": cue_type("#HealthProbe").describe("Instructions for assessing whether the container is in a suitable state to serve traffic.").optional(),
-		"ports": cue_type(r'''[...{
-	// +usage=The port that the container exposes
-	containerPort: int & >0 & <=65535
-	// +usage=The protocol for the port
-	protocol: *"TCP" | "UDP" | "SCTP"
-	// +usage=The name for the port
-	name?: string
-	// +usage=The host port to map to the container port
-	hostPort?: int & >0 & <=65535
-}]''').describe("Specify the ports of the sidecar container").optional(),
+		"cmd": {
+			"description": "Specify the commands run in the sidecar",
+		},
+		"args": {
+			"description": "Specify the args in the sidecar",
+		},
+		"env": param_of(list_type({
+	optional("valueFrom"): {
+		Doc(optional("fieldRef")): usage("Specify the field reference for env"),
+		optional("fieldRef"): {
+			Doc("fieldPath"): usage("Specify the field path for env"),
+			"fieldPath": string_type,
+		},
+	},
+})).describe("Specify the env in the sidecar").optional(),
+		"volumes": param_of(list_type({
+	"name": string_type,
+	"path": string_type,
+})).describe("Specify the shared volume path").optional(),
+		"livenessProbe": param_of(healthProbe).describe("Instructions for assessing whether the container is alive.").optional(),
+		"readinessProbe": param_of(healthProbe).describe("Instructions for assessing whether the container is in a suitable state to serve traffic.").optional(),
+		"ports": param_of(list_type({
+	Doc("containerPort"): usage("The port that the container exposes"),
+	"containerPort": int_type.above(0).max(65535),
+	Doc("protocol"): usage("The protocol for the port"),
+	"protocol": one_of("UDP", "SCTP").default("TCP"),
+	Doc(optional("name")): usage("The name for the port"),
+	optional("name"): string_type,
+	Doc(optional("hostPort")): usage("The host port to map to the container port"),
+	optional("hostPort"): int_type.above(0).max(65535),
+})).describe("Specify the ports of the sidecar container").optional(),
 	}),
 	patch={
 		Doc("spec"): patch_key("name"),

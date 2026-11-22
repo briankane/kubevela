@@ -27,16 +27,16 @@ fun resourceUpdate(): String = definePolicy(
 	),
 	description = "Configure the update strategy for selected resources.",
 	params = decl(obj(
-		"rules" to t.cue("""[...{
-	// +usage=Specify how to select the targets of the rule
-	selector: #RuleSelector
-	// +usage=The update strategy for the target resources
-	strategy: {
-		// +usage=Specify the op for updating target resources
-		op: *"patch" | "replace"
-		// +usage=Specify which fields would trigger recreation when updated
-		recreateFields?: [...string]
-	}
-}]""").describe("Specify the list of rules to control resource update strategy at resource level.").optional(),
+		"rules" to paramOf(listType(obj(
+			Doc("selector") to usage("Specify how to select the targets of the rule"),
+			"selector" to ruleSelector,
+			Doc("strategy") to usage("The update strategy for the target resources"),
+			"strategy" to obj(
+				Doc("op") to usage("Specify the op for updating target resources"),
+				"op" to oneOf("replace").default("patch"),
+				Doc(optional("recreateFields")) to usage("Specify which fields would trigger recreation when updated"),
+				optional("recreateFields") to listType(stringType),
+			),
+		))).describe("Specify the list of rules to control resource update strategy at resource level.").optional(),
 	)),
 )

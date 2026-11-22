@@ -1,5 +1,5 @@
 // service-binding, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, local, ne, not, or, paramRefs, patchKey, rawParam, t } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, local, mapType, ne, not, oneOf, optional, or, paramOf, paramRefs, patchKey, rawParam, stringType, t } from "../../ts/typed";
 import { defineTrait } from "../../ts/roles";
 
 const p = paramRefs();
@@ -20,12 +20,10 @@ console.log(defineTrait({
 		"jobs.batch",
 	],
 	params: decl({
-		"envMappings": t.cue(String.raw`{
-	[string]: {
-		key?:   string
-		secret: string
-	}
-}`).describe("The mapping of environment variables to secret"),
+		"envMappings": paramOf(mapType({
+	[optional("key")]: stringType,
+	secret: stringType,
+})).describe("The mapping of environment variables to secret"),
 	}),
 	patch: {
 		spec: {
@@ -42,7 +40,7 @@ console.log(defineTrait({
 									valueFrom: {
 										secretKeyRef: {
 											name: v.secret,
-											key: cue("*v.key | envName"),
+											key: oneOf(envName).default(v.key),
 										},
 									},
 								}),

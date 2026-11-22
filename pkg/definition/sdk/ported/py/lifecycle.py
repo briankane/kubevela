@@ -1,8 +1,8 @@
 """lifecycle, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
 from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, def_,
-                                     each, eq, int_type, list_type, local, ne, not_, optional, or_, param_refs,
-                                     raw_param, string_type, trait_schema)
+                                     each, eq, int_type, list_type, local, ne, not_, one_of, optional, or_, param_of,
+                                     param_refs, raw_param, string_type, trait_schema)
 from vela_definitions.roles import define_trait
 
 p = param_refs()
@@ -25,7 +25,7 @@ print(define_trait(
 				"jobs.batch",
 			]),
 		}),
-		port: all_of(int_type, cue("\u003e=1"), cue("\u003c=65535")),
+		port: int_type.min(1).max(65535),
 		lifeCycleHandler: {
 			optional("exec"): {
 				"command": list_type(string_type),
@@ -34,11 +34,11 @@ print(define_trait(
 				optional("path"): string_type,
 				"port": port,
 				optional("host"): string_type,
-				"scheme": cue("*\"HTTP\" | \"HTTPS\""),
-				optional("httpHeaders"): cue(r'''[...{
-	name:  string
-	value: string
-}]'''),
+				"scheme": one_of("HTTPS").default("HTTP"),
+				optional("httpHeaders"): list_type({
+					"name": string_type,
+					"value": string_type,
+				}),
 			},
 			optional("tcpSocket"): {
 				"port": port,
@@ -49,23 +49,23 @@ print(define_trait(
 	with_=[podTrait],
 	description="Add lifecycle hooks for every container of K8s pod for your workload which follows the pod spec in path 'spec.template'.",
 	params=decl({
-		"postStart": cue_type("#LifeCycleHandler").optional(),
-		"preStop": cue_type("#LifeCycleHandler").optional(),
+		"postStart": param_of(lifeCycleHandler).optional(),
+		"preStop": param_of(lifeCycleHandler).optional(),
 	}),
 	patch={
 		"spec": {
 			"template": {
 				"spec": {
-					"containers": cue(r'''[...{
-	lifecycle: {
-		if params.postStart.value != _|_ {
-			postStart: params.postStart.value
-		}
-		if params.preStop.value != _|_ {
-			preStop: params.preStop.value
-		}
-	}
-}]'''),
+					"containers": list_type({
+						"lifecycle": {
+							If(p.postStart.is_set()): {
+								"postStart": p.postStart,
+							},
+							If(p.preStop.is_set()): {
+								"preStop": p.preStop,
+							},
+						},
+					}),
 				},
 			},
 		},

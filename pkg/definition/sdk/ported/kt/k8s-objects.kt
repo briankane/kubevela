@@ -35,6 +35,6 @@ fun k8sObjects(): String = defineComponent(
 	with = listOf(objects),
 	description = "K8s-objects allow users to specify raw K8s objects in properties",
 	params = decl(obj(
-		"objects" to t.cue("[...{}]"),
+		"objects" to paramOf(listType(obj())),
 	)),
 )

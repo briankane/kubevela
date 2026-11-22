@@ -29,6 +29,7 @@ func Notification() ([]byte, error) {
 	postJSONTo := sdk.Definition("PostJSONTo")
 	secretRef := sdk.Definition("SecretRef")
 	secretString := sdk.Definition("SecretString")
+	link := sdk.Definition("link")
 	opts := sdk.Definition("opts")
 	ref := sdk.Definition("ref")
 	request := sdk.Definition("request")
@@ -38,6 +39,8 @@ func Notification() ([]byte, error) {
 	pw := sdk.Local("pw")
 	req := sdk.Local("req")
 	secret := sdk.Local("secret")
+	slackBlock := sdk.Local("slackBlock")
+	slackOption := sdk.Local("slackOption")
 	slackText := sdk.Local("slackText")
 	stringValue := sdk.Local("stringValue")
 	return sdk.WorkflowStepDefinition{
@@ -52,14 +55,14 @@ func Notification() ([]byte, error) {
 				{"key", sdk.StringType},
 			}},
 			// #Duration is a Go duration string, which the http provider bounds when the step runs.
-			{duration, sdk.All(sdk.StringType, sdk.Raw("=~\"^(([0-9]+(\\\\.[0-9]*)?|\\\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+$\""))},
+			{duration, sdk.StringType.Matches("^(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+$")},
 			// #NotifyURL is a webhook URL given as is or read from a Secret.
-			{notifyURL, sdk.Raw(`close({
-	// +usage=the url address content in string
-	value: string
-}) | close({
-	secretRef: #SecretRef
-})`)},
+			{notifyURL, sdk.OneOf(sdk.Closed(sdk.Obj{
+				{sdk.Doc("value"), sdk.Usage("the url address content in string")},
+				{"value", sdk.StringType},
+			}), sdk.Closed(sdk.Obj{
+				{"secretRef", secretRef},
+			}))},
 			// #SecretString reads one key of a Secret in the step's namespace, decoded.
 			{secretString, sdk.Obj{
 				{ref, secretRef},
@@ -80,9 +83,9 @@ func Notification() ([]byte, error) {
 			// from a Secret; opts adds to the request. The body is passed in a struct so
 			// an error in it shows the expression it was built from.
 			{postJSONTo, sdk.Obj{
-				{url, sdk.Raw("_")},
+				{url, sdk.AnyType},
 				{request, sdk.Raw("{body: _, ...}")},
-				{opts, sdk.Raw("{...}")},
+				{opts, sdk.ObjectType},
 				{sdk.Let("req"), sdk.All(sdk.Obj{
 					{"header", sdk.Obj{
 						{"Content-Type", "application/json"},
@@ -121,142 +124,143 @@ func Notification() ([]byte, error) {
 			{sdk.Let("slackBlock"), sdk.Obj{
 				{"type", sdk.StringType},
 				{sdk.Optional("block_id"), sdk.StringType},
-				{sdk.Optional("elements"), sdk.Raw(`[...{
-	type:       string
-	action_id?: string
-	url?:       string
-	value?:     string
-	style?:     string
-	text?:      slackText
-	confirm?: {
-		title:   slackText
-		text:    slackText
-		confirm: slackText
-		deny:    slackText
-		style?:  string
-	}
-	options?: [...slackOption]
-	initial_options?: [...slackOption]
-	placeholder?:  slackText
-	initial_date?: string
-	image_url?:    string
-	alt_text?:     string
-	option_groups?: [...slackOption]
-	max_selected_items?: int
-	initial_value?:      string
-	multiline?:          bool
-	min_length?:         int
-	max_length?:         int
-	dispatch_action_config?: trigger_actions_on?: [...string]
-	initial_time?: string
-}]`)},
+				{sdk.Optional("elements"), sdk.ListType(sdk.Obj{
+					{"type", sdk.StringType},
+					{sdk.Optional("action_id"), sdk.StringType},
+					{sdk.Optional("url"), sdk.StringType},
+					{sdk.Optional("value"), sdk.StringType},
+					{sdk.Optional("style"), sdk.StringType},
+					{sdk.Optional("text"), slackText},
+					{sdk.Optional("confirm"), sdk.Obj{
+						{"title", slackText},
+						{"text", slackText},
+						{"confirm", slackText},
+						{"deny", slackText},
+						{sdk.Optional("style"), sdk.StringType},
+					}},
+					{sdk.Optional("options"), sdk.ListType(slackOption)},
+					{sdk.Optional("initial_options"), sdk.ListType(slackOption)},
+					{sdk.Optional("placeholder"), slackText},
+					{sdk.Optional("initial_date"), sdk.StringType},
+					{sdk.Optional("image_url"), sdk.StringType},
+					{sdk.Optional("alt_text"), sdk.StringType},
+					{sdk.Optional("option_groups"), sdk.ListType(slackOption)},
+					{sdk.Optional("max_selected_items"), sdk.IntType},
+					{sdk.Optional("initial_value"), sdk.StringType},
+					{sdk.Optional("multiline"), sdk.BoolType},
+					{sdk.Optional("min_length"), sdk.IntType},
+					{sdk.Optional("max_length"), sdk.IntType},
+					{sdk.Optional("dispatch_action_config"), sdk.Obj{
+						{sdk.Optional("trigger_actions_on"), sdk.ListType(sdk.StringType)},
+					}},
+					{sdk.Optional("initial_time"), sdk.StringType},
+				})},
 			}},
 		},
 		Description: "Send notifications to Email, DingTalk, Slack, Lark or webhook in your workflow.",
 		Category:    "External Integration",
 		Params: sdk.Decl(sdk.Obj{
-			{"lark", sdk.CueType(`{
-	// +usage=Specify the the lark url, you can either sepcify it in value or use secretRef
-	url: #NotifyURL
-	// +usage=Specify the message that you want to sent, refer to [Lark messaging](https://open.feishu.cn/document/ukTMukTMukTM/ucTM5YjL3ETO24yNxkjN#8b0f2a1b).
-	message: {
-		// +usage=msg_type can be text, post, image, interactive, share_chat, share_user, audio, media, file, sticker
-		msg_type: string
-		// +usage=content should be json encode string
-		content: string
-	}
-}`).Describe("Please fulfill its url and message if you want to send Lark messages").Optional()},
-			{"dingding", sdk.CueType(`{
-	// +usage=Specify the the dingding url, you can either sepcify it in value or use secretRef
-	url: #NotifyURL
-	// +usage=Specify the message that you want to sent, refer to [dingtalk messaging](https://developers.dingtalk.com/document/robots/custom-robot-access/title-72m-8ag-pqw)
-	message: {
-		// +usage=Specify the message content of dingtalk notification
-		text?: close({
-			content: string
-		})
-		// +usage=msgType can be text, link, mardown, actionCard, feedCard
-		msgtype: *"text" | "link" | "markdown" | "actionCard" | "feedCard"
-		#link: {
-			text?:       string
-			title?:      string
-			messageUrl?: string
-			picUrl?:     string
-		}
-
-		link?: #link
-		markdown?: close({
-			text:  string
-			title: string
-		})
-		at?: close({
-			atMobiles?: [...string]
-			isAtAll?: bool
-		})
-		actionCard?: close({
-			text:           string
-			title:          string
-			hideAvatar:     string
-			btnOrientation: string
-			singleTitle:    string
-			singleURL:      string
-			btns?: [...close({
-				title:     string
-				actionURL: string
-			})]
-		})
-		feedCard?: close({
-			links: [...#link]
-		})
-	}
-}`).Describe("Please fulfill its url and message if you want to send DingTalk messages").Optional()},
-			{"slack", sdk.CueType(`{
-	// +usage=Specify the the slack url, you can either sepcify it in value or use secretRef
-	url: #NotifyURL
-	// +usage=Specify the message that you want to sent, refer to [slack messaging](https://api.slack.com/reference/messaging/payload)
-	message: {
-		// +usage=Specify the message text for slack notification
-		text: string
-		blocks?: [...slackBlock]
-		attachments?: close({
-			blocks?: [...slackBlock]
-			color?: string
-		})
-		thread_ts?: string
-		// +usage=Specify the message text format in markdown for slack notification
-		mrkdwn?: *true | bool
-	}
-}`).Describe("Please fulfill its url and message if you want to send Slack messages").Optional()},
-			{"email", sdk.CueType(`{
-	// +usage=Specify the email info that you want to send from
-	from: {
-		// +usage=Specify the email address that you want to send from
-		address: string
-		// +usage=The alias is the email alias to show after sending the email
-		alias?: string
-		// +usage=Specify the password of the email, you can either sepcify it in value or use secretRef
-		password: close({
-			// +usage=the password content in string
-			value: string
-		}) | close({
-			secretRef: #SecretRef
-		})
-		// +usage=Specify the host of your email
-		host: string
-		// +usage=Specify the port of the email host, default to 587
-		port: *587 | int
-	}
-	// +usage=Specify the email address that you want to send to
-	to: [...string]
-	// +usage=Specify the content of the email
-	content: {
-		// +usage=Specify the subject of the email
-		subject: string
-		// +usage=Specify the context body of the email
-		body: string
-	}
-}`).Describe("Please fulfill its from, to and content if you want to send email").Optional()},
-			{"timeout", sdk.CueType("#Duration").Describe("The timeout of HTTP notifications (Go duration string, e.g. \"30s\", \"2m\", \"500ms\"). Defaults to 3s when omitted; must be greater than 0 and at most the controller's maximum, 60s by default. Invalid values fail when the step runs.").Optional()},
+			{"lark", sdk.ParamOf(sdk.Obj{
+				{sdk.Doc("url"), sdk.Usage("Specify the the lark url, you can either sepcify it in value or use secretRef")},
+				{"url", notifyURL},
+				{sdk.Doc("message"), sdk.Usage("Specify the message that you want to sent, refer to [Lark messaging](https://open.feishu.cn/document/ukTMukTMukTM/ucTM5YjL3ETO24yNxkjN#8b0f2a1b).")},
+				{"message", sdk.Obj{
+					{sdk.Doc("msg_type"), sdk.Usage("msg_type can be text, post, image, interactive, share_chat, share_user, audio, media, file, sticker")},
+					{"msg_type", sdk.StringType},
+					{sdk.Doc("content"), sdk.Usage("content should be json encode string")},
+					{"content", sdk.StringType},
+				}},
+			}).Describe("Please fulfill its url and message if you want to send Lark messages").Optional()},
+			{"dingding", sdk.ParamOf(sdk.Obj{
+				{sdk.Doc("url"), sdk.Usage("Specify the the dingding url, you can either sepcify it in value or use secretRef")},
+				{"url", notifyURL},
+				{sdk.Doc("message"), sdk.Usage("Specify the message that you want to sent, refer to [dingtalk messaging](https://developers.dingtalk.com/document/robots/custom-robot-access/title-72m-8ag-pqw)")},
+				{"message", sdk.Obj{
+					{sdk.Doc(sdk.Optional("text")), sdk.Usage("Specify the message content of dingtalk notification")},
+					{sdk.Optional("text"), sdk.Closed(sdk.Obj{
+						{"content", sdk.StringType},
+					})},
+					{sdk.Doc("msgtype"), sdk.Usage("msgType can be text, link, mardown, actionCard, feedCard")},
+					{"msgtype", sdk.OneOf("link", "markdown", "actionCard", "feedCard").Default("text")},
+					{link, sdk.Obj{
+						{sdk.Optional("text"), sdk.StringType},
+						{sdk.Optional("title"), sdk.StringType},
+						{sdk.Optional("messageUrl"), sdk.StringType},
+						{sdk.Optional("picUrl"), sdk.StringType},
+					}},
+					{sdk.Optional("link"), link},
+					{sdk.Optional("markdown"), sdk.Closed(sdk.Obj{
+						{"text", sdk.StringType},
+						{"title", sdk.StringType},
+					})},
+					{sdk.Optional("at"), sdk.Closed(sdk.Obj{
+						{sdk.Optional("atMobiles"), sdk.ListType(sdk.StringType)},
+						{sdk.Optional("isAtAll"), sdk.BoolType},
+					})},
+					{sdk.Optional("actionCard"), sdk.Closed(sdk.Obj{
+						{"text", sdk.StringType},
+						{"title", sdk.StringType},
+						{"hideAvatar", sdk.StringType},
+						{"btnOrientation", sdk.StringType},
+						{"singleTitle", sdk.StringType},
+						{"singleURL", sdk.StringType},
+						{sdk.Optional("btns"), sdk.ListType(sdk.Closed(sdk.Obj{
+							{"title", sdk.StringType},
+							{"actionURL", sdk.StringType},
+						}))},
+					})},
+					{sdk.Optional("feedCard"), sdk.Closed(sdk.Obj{
+						{"links", sdk.ListType(link)},
+					})},
+				}},
+			}).Describe("Please fulfill its url and message if you want to send DingTalk messages").Optional()},
+			{"slack", sdk.ParamOf(sdk.Obj{
+				{sdk.Doc("url"), sdk.Usage("Specify the the slack url, you can either sepcify it in value or use secretRef")},
+				{"url", notifyURL},
+				{sdk.Doc("message"), sdk.Usage("Specify the message that you want to sent, refer to [slack messaging](https://api.slack.com/reference/messaging/payload)")},
+				{"message", sdk.Obj{
+					{sdk.Doc("text"), sdk.Usage("Specify the message text for slack notification")},
+					{"text", sdk.StringType},
+					{sdk.Optional("blocks"), sdk.ListType(slackBlock)},
+					{sdk.Optional("attachments"), sdk.Closed(sdk.Obj{
+						{sdk.Optional("blocks"), sdk.ListType(slackBlock)},
+						{sdk.Optional("color"), sdk.StringType},
+					})},
+					{sdk.Optional("thread_ts"), sdk.StringType},
+					{sdk.Doc(sdk.Optional("mrkdwn")), sdk.Usage("Specify the message text format in markdown for slack notification")},
+					{sdk.Optional("mrkdwn"), sdk.BoolType.Default(true)},
+				}},
+			}).Describe("Please fulfill its url and message if you want to send Slack messages").Optional()},
+			{"email", sdk.ParamOf(sdk.Obj{
+				{sdk.Doc("from"), sdk.Usage("Specify the email info that you want to send from")},
+				{"from", sdk.Obj{
+					{sdk.Doc("address"), sdk.Usage("Specify the email address that you want to send from")},
+					{"address", sdk.StringType},
+					{sdk.Doc(sdk.Optional("alias")), sdk.Usage("The alias is the email alias to show after sending the email")},
+					{sdk.Optional("alias"), sdk.StringType},
+					{sdk.Doc("password"), sdk.Usage("Specify the password of the email, you can either sepcify it in value or use secretRef")},
+					{"password", sdk.OneOf(sdk.Closed(sdk.Obj{
+						{sdk.Doc("value"), sdk.Usage("the password content in string")},
+						{"value", sdk.StringType},
+					}), sdk.Closed(sdk.Obj{
+						{"secretRef", secretRef},
+					}))},
+					{sdk.Doc("host"), sdk.Usage("Specify the host of your email")},
+					{"host", sdk.StringType},
+					{sdk.Doc("port"), sdk.Usage("Specify the port of the email host, default to 587")},
+					{"port", sdk.IntType.Default(587)},
+				}},
+				{sdk.Doc("to"), sdk.Usage("Specify the email address that you want to send to")},
+				{"to", sdk.ListType(sdk.StringType)},
+				{sdk.Doc("content"), sdk.Usage("Specify the content of the email")},
+				{"content", sdk.Obj{
+					{sdk.Doc("subject"), sdk.Usage("Specify the subject of the email")},
+					{"subject", sdk.StringType},
+					{sdk.Doc("body"), sdk.Usage("Specify the context body of the email")},
+					{"body", sdk.StringType},
+				}},
+			}).Describe("Please fulfill its from, to and content if you want to send email").Optional()},
+			{"timeout", sdk.ParamOf(duration).Describe("The timeout of HTTP notifications (Go duration string, e.g. \"30s\", \"2m\", \"500ms\"). Defaults to 3s when omitted; must be greater than 0 and at most the controller's maximum, 60s by default. Invalid values fail when the step runs.").Optional()},
 		}),
 		Run: sdk.Obj{
 			{sdk.Let("opts"), sdk.Obj{

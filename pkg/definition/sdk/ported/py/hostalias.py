@@ -1,7 +1,8 @@
 """hostalias, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
 from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, each, eq,
-                                     ne, not_, or_, or_else, param_refs, patch_strategy, raw_param)
+                                     list_type, ne, not_, or_, or_else, param_of, param_refs, patch_strategy, raw_param,
+                                     string_type)
 from vela_definitions.roles import define_trait
 
 p = param_refs()
@@ -26,10 +27,10 @@ print(define_trait(
 		"jobs.batch",
 	],
 	params=decl({
-		"hostAliases": cue_type(r'''[...{
-	ip: string
-	hostnames: [...string]
-}]''').describe("Specify the hostAliases to add"),
+		"hostAliases": param_of(list_type({
+	"ip": string_type,
+	"hostnames": list_type(string_type),
+})).describe("Specify the hostAliases to add"),
 	}),
 	errors=cue("[for a in aliases if a.ip == _|_ {\"a host alias needs an ip: \\(strings.Join(a.hostnames, \", \"))\"}]"),
 	patch={

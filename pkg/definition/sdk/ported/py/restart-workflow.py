@@ -1,7 +1,8 @@
 """restart-workflow, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
 from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, def_,
-                                     each, eq, hidden, local, ne, not_, or_, param_refs, raw_param, string_type)
+                                     each, eq, hidden, local, ne, not_, or_, param_of, param_refs, raw_param,
+                                     string_type)
 from vela_definitions.roles import define_workflow_step
 from vela_definitions.kinds import job
 from vela_definitions.providers import BuiltinFail, BuiltinFailParams, KubeApply, KubeApplyParams
@@ -32,9 +33,9 @@ print(define_workflow_step(
 	category="Workflow Control",
 	scope="Application",
 	params=decl({
-		"at": cue_type("string \u0026 =~\"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\\\.[0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})$\"").describe("Schedule restart at a specific RFC3339 timestamp (e.g., \"2025-01-15T14:30:00Z\")").optional(),
-		"after": cue_type("string \u0026 =~\"^[0-9]+(s|m|h|d)$\"").describe("Schedule restart after a relative duration from now (e.g., \"5m\", \"1h\", \"2d\")").optional(),
-		"every": cue_type("string \u0026 =~\"^[0-9]+(s|m|h|d)$\"").describe("Schedule recurring restarts every specified duration (e.g., \"5m\", \"1h\", \"24h\")").optional(),
+		"at": param_of(string_type.matches("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})$")).describe("Schedule restart at a specific RFC3339 timestamp (e.g., \"2025-01-15T14:30:00Z\")").optional(),
+		"after": param_of(string_type.matches("^[0-9]+(s|m|h|d)$")).describe("Schedule restart after a relative duration from now (e.g., \"5m\", \"1h\", \"2d\")").optional(),
+		"every": param_of(string_type.matches("^[0-9]+(s|m|h|d)$")).describe("Schedule recurring restarts every specified duration (e.g., \"5m\", \"1h\", \"24h\")").optional(),
 	}),
 	run={
 		paramCount: cue("len([for k in [\"at\", \"after\", \"every\"] if params[k].value != _|_ {1}])"),

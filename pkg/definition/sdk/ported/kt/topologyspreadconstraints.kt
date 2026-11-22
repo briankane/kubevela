@@ -22,37 +22,35 @@ fun topologyspreadconstraints(): String = defineTrait(
 			)),
 		)),
 		labelSelector to obj(
-			optional("matchLabels") to cue("""{
-	[string]: string
-}"""),
-			optional("matchExpressions") to cue("""[...{
-	key:      string
-	operator: *"In" | "NotIn" | "Exists" | "DoesNotExist"
-	values?: [...string]
-}]"""),
+			optional("matchLabels") to mapType(stringType),
+			optional("matchExpressions") to listType(obj(
+				"key" to stringType,
+				"operator" to oneOf("NotIn", "Exists", "DoesNotExist").default("In"),
+				optional("values") to listType(stringType),
+			)),
 		),
 	),
 	with = listOf(podTrait),
 	description = "Add topology spread constraints hooks for every container of K8s pod for your workload which follows the pod spec in path 'spec.template'.",
 	params = decl(obj(
-		"constraints" to t.cue("""[...{
-	// +usage=Describe the degree to which Pods may be unevenly distributed
-	maxSkew: int
-	// +usage=Specify the key of node labels
-	topologyKey: string
-	// +usage=Indicate how to deal with a Pod if it doesn't satisfy the spread constraint
-	whenUnsatisfiable: *"DoNotSchedule" | "ScheduleAnyway"
-	// +usage=labelSelector to find matching Pods
-	labelSelector: #LabelSelector
-	// +usage=Indicate a minimum number of eligible domains
-	minDomains?: int
-	// +usage=A list of pod label keys to select the pods over which spreading will be calculated
-	matchLabelKeys?: [...string]
-	// +usage=Indicate how we will treat Pod's nodeAffinity/nodeSelector when calculating pod topology spread skew
-	nodeAffinityPolicy?: *"Honor" | "Ignore"
-	// +usage=Indicate how we will treat node taints when calculating pod topology spread skew
-	nodeTaintsPolicy?: *"Honor" | "Ignore"
-}]"""),
+		"constraints" to paramOf(listType(obj(
+			Doc("maxSkew") to usage("Describe the degree to which Pods may be unevenly distributed"),
+			"maxSkew" to intType,
+			Doc("topologyKey") to usage("Specify the key of node labels"),
+			"topologyKey" to stringType,
+			Doc("whenUnsatisfiable") to usage("Indicate how to deal with a Pod if it doesn't satisfy the spread constraint"),
+			"whenUnsatisfiable" to oneOf("ScheduleAnyway").default("DoNotSchedule"),
+			Doc("labelSelector") to usage("labelSelector to find matching Pods"),
+			"labelSelector" to labelSelector,
+			Doc(optional("minDomains")) to usage("Indicate a minimum number of eligible domains"),
+			optional("minDomains") to intType,
+			Doc(optional("matchLabelKeys")) to usage("A list of pod label keys to select the pods over which spreading will be calculated"),
+			optional("matchLabelKeys") to listType(stringType),
+			Doc(optional("nodeAffinityPolicy")) to usage("Indicate how we will treat Pod's nodeAffinity/nodeSelector when calculating pod topology spread skew"),
+			optional("nodeAffinityPolicy") to oneOf("Ignore").default("Honor"),
+			Doc(optional("nodeTaintsPolicy")) to usage("Indicate how we will treat node taints when calculating pod topology spread skew"),
+			optional("nodeTaintsPolicy") to oneOf("Ignore").default("Honor"),
+		))),
 	)),
 	patch = obj(
 		"spec" to obj(

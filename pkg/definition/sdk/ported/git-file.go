@@ -48,7 +48,7 @@ func GitFile() ([]byte, error) {
 		},
 		Description: "Reads a file from a registry configured in this cluster, optionally at a given branch or tag. YAML and JSON are parsed; anything else comes back as a string.",
 		Schema: sdk.Obj{
-			{"content", sdk.Raw("_")},
+			{"content", sdk.AnyType},
 			{"found", sdk.BoolType},
 		},
 		Storage: sdk.Obj{

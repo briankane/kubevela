@@ -42,19 +42,19 @@ func Podsecuritycontext() ([]byte, error) {
 			})},
 			{securityProfile, sdk.Obj{
 				{"type", sdk.EnumType("RuntimeDefault", "Unconfined", "Localhost")},
-				{sdk.Doc(sdk.Optional("localhostProfile")), sdk.Usage("localhostProfile is required when type is 'Localhost'")},
+				{sdk.Doc(sdk.Optional("localhostProfile")), "+usage:  localhostProfile is required when type is 'Localhost'"},
 				{sdk.Optional("localhostProfile"), sdk.StringType},
 			}},
 		},
 		With:        []any{podTrait},
 		Description: "Adds security context to the pod spec in path 'spec.template.spec.securityContext'.",
 		Params: sdk.Decl(sdk.Obj{
-			{"appArmorProfile", sdk.CueType("#SecurityProfile").Describe("Specify the AppArmor profile for the pod").Optional()},
+			{"appArmorProfile", sdk.ParamOf(securityProfile).Describe("Specify the AppArmor profile for the pod").Optional()},
 			{"fsGroup", sdk.Int().Optional()},
 			{"runAsGroup", sdk.Int().Optional()},
 			{"runAsUser", sdk.Int().Describe("Specify the UID to run the entrypoint of the container process").Optional()},
 			{"runAsNonRoot", sdk.Bool().Describe("Specify if the container runs as a non-root user").Default(true)},
-			{"seccompProfile", sdk.CueType("#SecurityProfile").Describe("Specify the seccomp profile for the pod").Optional()},
+			{"seccompProfile", sdk.ParamOf(securityProfile).Describe("Specify the seccomp profile for the pod").Optional()},
 		}),
 		Patch: sdk.Obj{
 			{"spec", sdk.Obj{

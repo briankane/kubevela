@@ -22,9 +22,9 @@ fun restartWorkflow(): String = defineWorkflowStep(
 	category = "Workflow Control",
 	scope = "Application",
 	params = decl(obj(
-		"at" to t.cue("string & =~\"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\\\.[0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})\$\"").describe("Schedule restart at a specific RFC3339 timestamp (e.g., \"2025-01-15T14:30:00Z\")").optional(),
-		"after" to t.cue("string & =~\"^[0-9]+(s|m|h|d)\$\"").describe("Schedule restart after a relative duration from now (e.g., \"5m\", \"1h\", \"2d\")").optional(),
-		"every" to t.cue("string & =~\"^[0-9]+(s|m|h|d)\$\"").describe("Schedule recurring restarts every specified duration (e.g., \"5m\", \"1h\", \"24h\")").optional(),
+		"at" to paramOf(stringType.matches("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})\$")).describe("Schedule restart at a specific RFC3339 timestamp (e.g., \"2025-01-15T14:30:00Z\")").optional(),
+		"after" to paramOf(stringType.matches("^[0-9]+(s|m|h|d)\$")).describe("Schedule restart after a relative duration from now (e.g., \"5m\", \"1h\", \"2d\")").optional(),
+		"every" to paramOf(stringType.matches("^[0-9]+(s|m|h|d)\$")).describe("Schedule recurring restarts every specified duration (e.g., \"5m\", \"1h\", \"24h\")").optional(),
 	)),
 	run = obj(
 		paramCount to cue("len([for k in [\"at\", \"after\", \"every\"] if params[k].value != _|_ {1}])"),

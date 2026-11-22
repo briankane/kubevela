@@ -1,5 +1,5 @@
 // k8s-update-strategy, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, def, Doc, each, eq, For, If, intType, Let, local, ne, not, or, paramRefs, patchStrategy, rawParam, stringType, t } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, def, Doc, each, eq, For, If, intType, Let, local, ne, not, oneOf, optional, or, paramOf, paramRefs, patchStrategy, rawParam, stringType, t, usage } from "../../ts/typed";
 import { defineTrait } from "../../ts/roles";
 
 const p = paramRefs();
@@ -37,12 +37,12 @@ console.log(defineTrait({
 	params: decl({
 		"targetAPIVersion": t.string().describe("Specify the apiVersion of target").default("apps/v1"),
 		"targetKind": t.enum("Deployment", "StatefulSet", "DaemonSet").describe("Specify the kind of target").default("Deployment"),
-		"strategy": t.cue(String.raw`{
-	// +usage=Specify the strategy type
-	type: *"RollingUpdate" | "Recreate" | "OnDelete"
-	// +usage=Specify the parameters of rollong update strategy
-	rollingStrategy?: #Rolling
-}`).describe("Specify the strategy of update"),
+		"strategy": paramOf({
+	[Doc("type")]: usage("Specify the strategy type"),
+	type: oneOf("Recreate", "OnDelete").default("RollingUpdate"),
+	[Doc(optional("rollingStrategy"))]: usage("Specify the parameters of rollong update strategy"),
+	[optional("rollingStrategy")]: rolling,
+}).describe("Specify the strategy of update"),
 	}),
 	patch: {
 		spec: {

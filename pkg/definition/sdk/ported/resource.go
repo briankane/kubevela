@@ -112,20 +112,20 @@ func Resource() ([]byte, error) {
 		// cpu and memory are optional, so their defaults sit in their types: a default
 		// would set them, and either one set alone patches only itself.
 		Params: sdk.Decl(sdk.Obj{
-			{"cpu", sdk.CueType("*1 | number | string").Describe("Specify the amount of cpu for requests and limits; set alone, memory is left as the workload sets it").Optional()},
-			{"memory", sdk.CueType("*\"2048Mi\" | #Quantity").Describe("Specify the amount of memory for requests and limits; set alone, cpu is left as the workload sets it").Optional()},
-			{"requests", sdk.CueType(`{
-	// +usage=Specify the amount of cpu for requests
-	cpu: *1 | number | string
-	// +usage=Specify the amount of memory for requests
-	memory: *"2048Mi" | #Quantity
-}`).Describe("Specify the resources in requests").Optional()},
-			{"limits", sdk.CueType(`{
-	// +usage=Specify the amount of cpu for limits
-	cpu: *1 | number | string
-	// +usage=Specify the amount of memory for limits
-	memory: *"2048Mi" | #Quantity
-}`).Describe("Specify the resources in limits").Optional()},
+			{"cpu", sdk.ParamOf(sdk.OneOf(sdk.NumberType, sdk.StringType).Default(1)).Describe("Specify the amount of cpu for requests and limits; set alone, memory is left as the workload sets it").Optional()},
+			{"memory", sdk.ParamOf(sdk.OneOf(quantity).Default("2048Mi")).Describe("Specify the amount of memory for requests and limits; set alone, cpu is left as the workload sets it").Optional()},
+			{"requests", sdk.ParamOf(sdk.Obj{
+				{sdk.Doc("cpu"), sdk.Usage("Specify the amount of cpu for requests")},
+				{"cpu", sdk.OneOf(sdk.NumberType, sdk.StringType).Default(1)},
+				{sdk.Doc("memory"), sdk.Usage("Specify the amount of memory for requests")},
+				{"memory", sdk.OneOf(quantity).Default("2048Mi")},
+			}).Describe("Specify the resources in requests").Optional()},
+			{"limits", sdk.ParamOf(sdk.Obj{
+				{sdk.Doc("cpu"), sdk.Usage("Specify the amount of cpu for limits")},
+				{"cpu", sdk.OneOf(sdk.NumberType, sdk.StringType).Default(1)},
+				{sdk.Doc("memory"), sdk.Usage("Specify the amount of memory for limits")},
+				{"memory", sdk.OneOf(quantity).Default("2048Mi")},
+			}).Describe("Specify the resources in limits").Optional()},
 		}),
 		Patch: sdk.Obj{
 			{sdk.Clause("if context.output.spec != _|_ if context.output.spec.template != _|_"), sdk.Obj{

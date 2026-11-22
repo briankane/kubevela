@@ -33,11 +33,11 @@ pub fn storage() -> String {
 				"apiGroup" => string_type(),
 			},
 			// Keys of a ConfigMap or Secret projected into the volume.
-			items => cue(r#"[...{
-	key:  string
-	path: string
-	mode: *511 | int
-}]"#),
+			items => list_type(obj! {
+				"key" => string_type(),
+				"path" => string_type(),
+				"mode" => int_type().default(511),
+			}),
 		}.into_value()),
 		with: vec![podTrait.clone().into_value()],
 		more: obj! {
@@ -74,7 +74,7 @@ pub fn storage() -> String {
 			// A mount of the volume named prefix + v.name, read-only if v asks for it.
 			Let("mountOf") => obj! {
 				prefix => string_type(),
-				v => cue("{...}"),
+				v => object_type(),
 				"name" => cue("#prefix + #v.name"),
 				"mountPath" => v.get("mountPath"),
 				If(v.get("subPath").is_set()) => obj! {
@@ -110,79 +110,85 @@ pub fn storage() -> String {
 		},
 		description: "Add storages on K8s pod for your workload which follows the pod spec in path 'spec.template'.".into(),
 		params: decl(obj! {
-			"pvc" => t::cue(r#"[...{
-	name:        string
-	mountOnly:   *false | bool
-	mountPath:   string
-	subPath?:    string
-	volumeMode:  *"Filesystem" | string
-	volumeName?: string
-	accessModes: *["ReadWriteOnce"] | [...string]
-	storageClassName?: string
-	resources?: {
-		requests: storage: #Size
-		limits?: storage:  #Size
-	}
-	dataSourceRef?: #VolumeSource
-	dataSource?:    #VolumeSource
-	selector?: {
-		matchLabels?: [string]: string
-		matchExpressions?: [...{
-			key:      string
-			operator: string
-			values?: [...string]
-		}]
-	}
-}]"#).describe("Declare pvc type storage").optional(),
-			"configMap" => t::cue(r#"[...{
-	name:      string
-	mountOnly: *false | bool
-	mountToEnv?: {
-		envName:      string
-		configMapKey: string
-	}
-	mountToEnvs?: [...{
-		envName:      string
-		configMapKey: string
-	}]
-	mountPath?:  string
-	subPath?:    string
-	defaultMode: *420 | int
-	readOnly:    *false | bool
-	data?: {...}
-	items?: #Items
-}]"#).describe("Declare config map type storage").optional(),
-			"secret" => t::cue(r#"[...{
-	name:      string
-	mountOnly: *false | bool
-	mountToEnv?: {
-		envName:   string
-		secretKey: string
-	}
-	mountToEnvs?: [...{
-		envName:   string
-		secretKey: string
-	}]
-	mountPath:   string
-	subPath?:    string
-	defaultMode: *420 | int
-	readOnly:    *false | bool
-	stringData?: {...}
-	data?: {...}
-	items?: #Items
-}]"#).describe("Declare secret type storage").optional(),
-			"emptyDir" => t::cue(r#"[...{
-	name:      string
-	mountPath: string
-	subPath?:  string
-	medium:    *"" | "Memory"
-}]"#).describe("Declare empty dir type storage").optional(),
-			"hostPath" => t::cue(r#"[...{
-	name:      string
-	path:      string
-	mountPath: string
-	type:      *"Directory" | "DirectoryOrCreate" | "FileOrCreate" | "File" | "Socket" | "CharDevice" | "BlockDevice"
-}]"#).describe("Declare host path type storage").optional(),
+			"pvc" => param_of(list_type(obj! {
+			"name" => string_type(),
+			"mountOnly" => bool_type().default(false),
+			"mountPath" => string_type(),
+			optional("subPath") => string_type(),
+			"volumeMode" => string_type().default("Filesystem"),
+			optional("volumeName") => string_type(),
+			"accessModes" => list_type(string_type()).default(arr![
+				"ReadWriteOnce",
+			]),
+			optional("storageClassName") => string_type(),
+			optional("resources") => obj! {
+				"requests" => obj! {
+					"storage" => size.clone(),
+				},
+				optional("limits") => obj! {
+					"storage" => size.clone(),
+				},
+			},
+			optional("dataSourceRef") => volumeSource.clone(),
+			optional("dataSource") => volumeSource.clone(),
+			optional("selector") => obj! {
+				optional("matchLabels") => map_type(string_type()),
+				optional("matchExpressions") => list_type(obj! {
+					"key" => string_type(),
+					"operator" => string_type(),
+					optional("values") => list_type(string_type()),
+				}),
+			},
+		})).describe("Declare pvc type storage").optional(),
+			"configMap" => param_of(list_type(obj! {
+			"name" => string_type(),
+			"mountOnly" => bool_type().default(false),
+			optional("mountToEnv") => obj! {
+				"envName" => string_type(),
+				"configMapKey" => string_type(),
+			},
+			optional("mountToEnvs") => list_type(obj! {
+				"envName" => string_type(),
+				"configMapKey" => string_type(),
+			}),
+			optional("mountPath") => string_type(),
+			optional("subPath") => string_type(),
+			"defaultMode" => int_type().default(420),
+			"readOnly" => bool_type().default(false),
+			optional("data") => object_type(),
+			optional("items") => items.clone(),
+		})).describe("Declare config map type storage").optional(),
+			"secret" => param_of(list_type(obj! {
+			"name" => string_type(),
+			"mountOnly" => bool_type().default(false),
+			optional("mountToEnv") => obj! {
+				"envName" => string_type(),
+				"secretKey" => string_type(),
+			},
+			optional("mountToEnvs") => list_type(obj! {
+				"envName" => string_type(),
+				"secretKey" => string_type(),
+			}),
+			"mountPath" => string_type(),
+			optional("subPath") => string_type(),
+			"defaultMode" => int_type().default(420),
+			"readOnly" => bool_type().default(false),
+			optional("stringData") => object_type(),
+			optional("data") => object_type(),
+			optional("items") => items.clone(),
+		})).describe("Declare secret type storage").optional(),
+			"emptyDir" => param_of(list_type(obj! {
+			"name" => string_type(),
+			"mountPath" => string_type(),
+			optional("subPath") => string_type(),
+			"medium" => one_of!("Memory").default(""),
+		})).describe("Declare empty dir type storage").optional(),
+			"hostPath" => param_of(list_type(obj! {
+			"name" => string_type(),
+			"path" => string_type(),
+			"mountPath" => string_type(),
+			"type" => one_of!("DirectoryOrCreate", "FileOrCreate", "File", "Socket", "CharDevice", "BlockDevice").default("Directory"),
+		})).describe("Declare host path type storage").optional(),
 		}).into(),
 		patch: obj! {
 			"spec" => obj! {

@@ -1,8 +1,8 @@
 """service-account, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
 from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, def_,
-                                     each, enum_type, eq, list_type, local, ne, not_, optional, or_, param_refs,
-                                     patch_strategy, raw_param, string_type, usage)
+                                     each, enum_type, eq, list_type, local, ne, not_, one_of, optional, or_, param_of,
+                                     param_refs, patch_strategy, raw_param, string_type, usage)
 from vela_definitions.roles import define_trait
 from vela_definitions.kinds import service_account
 
@@ -37,13 +37,13 @@ print(define_trait(
 			Doc(optional("nonResourceURLs")): usage("Specify the resource url to be allowed"),
 			optional("nonResourceURLs"): list_type(string_type),
 			Doc("scope"): usage("Specify the scope of the privileges, default to be namespace scope"),
-			"scope": cue("*\"namespace\" | \"cluster\""),
+			"scope": one_of("cluster").default("namespace"),
 		},
 		# A Role or ClusterRole granting the privileges given.
 		role: {
 			kind: enum_type("Role", "ClusterRole"),
 			name: string_type,
-			privileges_: cue("[...#Privileges]"),
+			privileges_: list_type(privileges),
 			"apiVersion": "rbac.authorization.k8s.io/v1",
 			"kind": kind,
 			"metadata": {
@@ -97,7 +97,7 @@ print(define_trait(
 		Doc("patch"): patch_strategy("retainKeys"),
 		Let("account"): p.name,
 		Let("clusterName"): cue("\"\\(context.namespace):\\(account)\""),
-		Let("granted"): cue("*params.privileges.value | []"),
+		Let("granted"): one_of([]).default(p.privileges),
 		Let("cluster"): cue("[for p in granted if p.scope == \"cluster\" {p}]"),
 		Let("namespaced"): cue("[for p in granted if p.scope == \"namespace\" {p}]"),
 	},
@@ -112,7 +112,7 @@ print(define_trait(
 	params=decl({
 		"name": string().describe("Specify the name of ServiceAccount"),
 		"create": boolean().describe("Specify whether to create new ServiceAccount or not").default(False),
-		"privileges": cue_type("[...#Privileges]").describe("Specify the privileges of the ServiceAccount, if not empty, RoleBindings(ClusterRoleBindings) will be created").optional(),
+		"privileges": param_of(list_type(privileges)).describe("Specify the privileges of the ServiceAccount, if not empty, RoleBindings(ClusterRoleBindings) will be created").optional(),
 	}),
 	patch={
 		"spec": {

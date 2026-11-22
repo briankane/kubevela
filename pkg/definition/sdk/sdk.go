@@ -303,12 +303,14 @@ func put(out map[string]any, name string, fv reflect.Value) {
 type Param[T any] struct {
 	name string
 	decl Parameter
+	// typ is the parameter's type as a value, where Of declared it.
+	typ any
 }
 
 func (p Param[T]) with(f func(*Parameter)) Param[T] {
 	d := p.decl
 	f(&d)
-	return Param[T]{name: p.name, decl: d}
+	return Param[T]{name: p.name, decl: d, typ: p.typ}
 }
 
 // Describe documents the parameter.

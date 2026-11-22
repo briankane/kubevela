@@ -23,21 +23,23 @@ fun export2secret(): String = defineWorkflowStep(
 		"secretName" to t.string().describe("Specify the name of the secret"),
 		"namespace" to t.string().describe("Specify the namespace of the secret").optional(),
 		"type" to t.string().describe("Specify the type of the secret").optional(),
-		"data" to t.cue("{}").describe("Specify the data of secret"),
-		"cluster" to rawParam("#ExportCluster & {description: \"Specify the cluster of the secret\"}"),
+		"data" to paramOf(obj()).describe("Specify the data of secret"),
+		"cluster" to all(exportCluster, obj(
+			"description" to "Specify the cluster of the secret",
+		)),
 		"kind" to t.enum("generic", "docker-registry").describe("Specify the kind of the secret").default("generic"),
-		"dockerRegistry" to t.cue("""{
-	// +usage=Specify the username of the docker registry
-	username: string
-	// +usage=Specify the password of the docker registry
-	password: string
-	// +usage=Specify the server of the docker registry
-	server: *"https://index.docker.io/v1/" | string
-}""").describe("Specify the docker data").optional(),
+		"dockerRegistry" to paramOf(obj(
+			Doc("username") to usage("Specify the username of the docker registry"),
+			"username" to stringType,
+			Doc("password") to usage("Specify the password of the docker registry"),
+			"password" to stringType,
+			Doc("server") to usage("Specify the server of the docker registry"),
+			"server" to stringType.default("https://index.docker.io/v1/"),
+		)).describe("Specify the docker data").optional(),
 	)),
 	run = obj(
 		"secret" to obj(
-			"data" to cue("*params.data.value | {}"),
+			"data" to oneOf(obj()).default(p("data")),
 			If(and(eq(p("kind"), "docker-registry"), p("dockerRegistry").isSet())) to obj(
 				Let("registry") to p("dockerRegistry"),
 				"registryData" to obj(

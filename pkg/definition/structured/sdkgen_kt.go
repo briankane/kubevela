@@ -59,10 +59,10 @@ var ktLang = lang{
 	names: map[string]string{"cue": "cue", "isSet": "isSet()", "eq": "eq", "ne": "ne", "not": "not", "and": "and", "or": "or",
 		"all": "all", "each": "each", "doc": "Doc", "let": "Let", "if": "If", "for": "For", "clause": "Clause",
 		"rawParam": "rawParam", "decl": "decl", "orElse": "orElse", "optional": "optional", "required": "required", "markers": "markers", "usage": "usage", "patchKey": "patchKey",
-		"patchStrategy": "patchStrategy", "sensitive": "sensitive"},
+		"patchStrategy": "patchStrategy", "sensitive": "sensitive", "defaultFrom": "defaultFrom"},
 	computed: func(k string) string { return k },
-	types: map[string]string{"string": "stringType", "int": "intType", "bool": "boolType", "number": "numberType",
-		"list": "listType", "enum": "enumType"},
+	types: withTypeOps(map[string]string{"string": "stringType", "int": "intType", "bool": "boolType", "number": "numberType",
+		"enum": "enumType"}, [6]string{"anyType", "objectType", "listType", "mapType", "oneOf", "closed"}, lowerFirst),
 	schema:   func(n string) string { return strings.ToLower(n[:1]) + n[1:] + "Schema" },
 	withDef:  func(t, d string) string { return t + ".default(" + d + ")" },
 	kindFunc: func(k kubeKind) string { return kindFunc(k, false) },
@@ -96,7 +96,7 @@ func init() {
 		}
 		return out
 	}
-	ktLang.builder = func(p gParam) string {
+	ktLang.builder = func(l lang, p gParam) string {
 		kind, args := builder(p.typ)
 		var t string
 		def := "default"
@@ -112,17 +112,20 @@ func init() {
 			def = ""
 		case "cue":
 			t = "t.cue(" + ktLang.rawStr(args[0]) + ")"
+			if p.typNode != nil {
+				t = "paramOf(" + l.node(p.typNode, "\t\t") + ")"
+			}
 		default:
 			t = "t." + kind + "()"
 		}
 		// A literal of the parameter's Kotlin type, or the default as CUE.
-		if l, ok := p.def.(gLit); ok {
-			n, isNum := l.v.(json.Number)
-			if l.v == nil || (kind == "number" && isNum && !strings.ContainsAny(string(n), ".eE")) {
+		if lit, ok := p.def.(gLit); ok && p.typNode == nil {
+			n, isNum := lit.v.(json.Number)
+			if lit.v == nil || (kind == "number" && isNum && !strings.ContainsAny(string(n), ".eE")) {
 				def = ""
 			}
 		}
-		return t + modifiers(p, ktLang, "describe", def, "defaultCue", "optional", "short", "hidden", "immutable", "final", "removed")
+		return t + modifiers(p, l, "describe", def, "defaultCue", "optional", "short", "hidden", "immutable", "final", "removed")
 	}
 }
 

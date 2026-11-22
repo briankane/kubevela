@@ -1,8 +1,8 @@
 """podsecuritycontext, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
 from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, def_,
-                                     each, enum_type, eq, list_type, local, ne, not_, optional, or_, param_refs,
-                                     raw_param, string_type, trait_schema, usage)
+                                     each, enum_type, eq, list_type, local, ne, not_, optional, or_, param_of,
+                                     param_refs, raw_param, string_type, trait_schema)
 from vela_definitions.roles import define_trait
 
 p = param_refs()
@@ -26,19 +26,19 @@ print(define_trait(
 		}),
 		securityProfile: {
 			"type": enum_type("RuntimeDefault", "Unconfined", "Localhost"),
-			Doc(optional("localhostProfile")): usage("localhostProfile is required when type is 'Localhost'"),
+			Doc(optional("localhostProfile")): "+usage:  localhostProfile is required when type is 'Localhost'",
 			optional("localhostProfile"): string_type,
 		},
 	},
 	with_=[podTrait],
 	description="Adds security context to the pod spec in path 'spec.template.spec.securityContext'.",
 	params=decl({
-		"appArmorProfile": cue_type("#SecurityProfile").describe("Specify the AppArmor profile for the pod").optional(),
+		"appArmorProfile": param_of(securityProfile).describe("Specify the AppArmor profile for the pod").optional(),
 		"fsGroup": integer().optional(),
 		"runAsGroup": integer().optional(),
 		"runAsUser": integer().describe("Specify the UID to run the entrypoint of the container process").optional(),
 		"runAsNonRoot": boolean().describe("Specify if the container runs as a non-root user").default(True),
-		"seccompProfile": cue_type("#SecurityProfile").describe("Specify the seccomp profile for the pod").optional(),
+		"seccompProfile": param_of(securityProfile).describe("Specify the seccomp profile for the pod").optional(),
 	}),
 	patch={
 		"spec": {

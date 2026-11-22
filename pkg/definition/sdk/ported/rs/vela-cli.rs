@@ -46,28 +46,28 @@ pub fn vela_cli() -> String {
 			"command" => t::list(t::string()).describe("Specify the vela command"),
 			"image" => t::string().describe("Specify the image").default("oamdev/vela-cli:v1.6.4"),
 			"serviceAccountName" => t::string().describe("The service account the Job runs as, in the Application's namespace").default("default"),
-			"storage" => t::cue(r#"{
-	// +usage=Mount Secret type storage
-	secret?: [...{
-		name:        string
-		mountPath:   string
-		subPath?:    string
-		defaultMode: *420 | int
-		secretName:  string
-		items?: [...{
-			key:  string
-			path: string
-			mode: *511 | int
-		}]
-	}]
-	// +usage=Declare host path type storage
-	hostPath?: [...{
-		name:      string
-		path:      string
-		mountPath: string
-		type:      *"Directory" | "DirectoryOrCreate" | "FileOrCreate" | "File" | "Socket" | "CharDevice" | "BlockDevice"
-	}]
-}"#).optional(),
+			"storage" => param_of(obj! {
+			Doc(optional("secret")) => usage("Mount Secret type storage"),
+			optional("secret") => list_type(obj! {
+				"name" => string_type(),
+				"mountPath" => string_type(),
+				optional("subPath") => string_type(),
+				"defaultMode" => int_type().default(420),
+				"secretName" => string_type(),
+				optional("items") => list_type(obj! {
+					"key" => string_type(),
+					"path" => string_type(),
+					"mode" => int_type().default(511),
+				}),
+			}),
+			Doc(optional("hostPath")) => usage("Declare host path type storage"),
+			optional("hostPath") => list_type(obj! {
+				"name" => string_type(),
+				"path" => string_type(),
+				"mountPath" => string_type(),
+				"type" => one_of!("DirectoryOrCreate", "FileOrCreate", "File", "Socket", "CharDevice", "BlockDevice").default("Directory"),
+			}),
+		}).optional(),
 		}).into(),
 		run: obj! {
 			Let("secrets") => cue("[if params.storage.value != _|_ if params.storage.value.secret != _|_ for v in params.storage.value.secret {v}]"),

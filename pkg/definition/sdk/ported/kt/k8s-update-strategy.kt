@@ -37,12 +37,12 @@ fun k8sUpdateStrategy(): String = defineTrait(
 	params = decl(obj(
 		"targetAPIVersion" to t.string().describe("Specify the apiVersion of target").default("apps/v1"),
 		"targetKind" to t.enum("Deployment", "StatefulSet", "DaemonSet").describe("Specify the kind of target").default("Deployment"),
-		"strategy" to t.cue("""{
-	// +usage=Specify the strategy type
-	type: *"RollingUpdate" | "Recreate" | "OnDelete"
-	// +usage=Specify the parameters of rollong update strategy
-	rollingStrategy?: #Rolling
-}""").describe("Specify the strategy of update"),
+		"strategy" to paramOf(obj(
+			Doc("type") to usage("Specify the strategy type"),
+			"type" to oneOf("Recreate", "OnDelete").default("RollingUpdate"),
+			Doc(optional("rollingStrategy")) to usage("Specify the parameters of rollong update strategy"),
+			optional("rollingStrategy") to rolling,
+		)).describe("Specify the strategy of update"),
 	)),
 	patch = obj(
 		"spec" to obj(

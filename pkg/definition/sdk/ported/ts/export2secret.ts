@@ -1,5 +1,5 @@
 // export2secret, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, def, Doc, each, eq, For, If, Let, local, ne, not, or, parameterSchema, paramRefs, rawParam, stringType, t } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, def, Doc, each, eq, For, If, Let, local, ne, not, oneOf, or, parameterSchema, paramOf, paramRefs, rawParam, stringType, t, usage } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
 import { secret } from "../../ts/kinds";
 import { kube } from "../../ts/providers";
@@ -24,21 +24,23 @@ console.log(defineWorkflowStep({
 		"secretName": t.string().describe("Specify the name of the secret"),
 		"namespace": t.string().describe("Specify the namespace of the secret").optional(),
 		"type": t.string().describe("Specify the type of the secret").optional(),
-		"data": t.cue("{}").describe("Specify the data of secret"),
-		"cluster": rawParam("#ExportCluster \u0026 {description: \"Specify the cluster of the secret\"}"),
+		"data": paramOf({}).describe("Specify the data of secret"),
+		"cluster": all(exportCluster, {
+			description: "Specify the cluster of the secret",
+		}),
 		"kind": t.enum("generic", "docker-registry").describe("Specify the kind of the secret").default("generic"),
-		"dockerRegistry": t.cue(String.raw`{
-	// +usage=Specify the username of the docker registry
-	username: string
-	// +usage=Specify the password of the docker registry
-	password: string
-	// +usage=Specify the server of the docker registry
-	server: *"https://index.docker.io/v1/" | string
-}`).describe("Specify the docker data").optional(),
+		"dockerRegistry": paramOf({
+	[Doc("username")]: usage("Specify the username of the docker registry"),
+	username: stringType,
+	[Doc("password")]: usage("Specify the password of the docker registry"),
+	password: stringType,
+	[Doc("server")]: usage("Specify the server of the docker registry"),
+	server: stringType.default("https://index.docker.io/v1/"),
+}).describe("Specify the docker data").optional(),
 	}),
 	run: {
 		secret: {
-			data: cue("*params.data.value | {}"),
+			data: oneOf({}).default(p.data),
 			[If(and(eq(p.kind, "docker-registry"), p.dockerRegistry.isSet()))]: {
 				[Let("registry")]: p.dockerRegistry,
 				registryData: {

@@ -58,9 +58,7 @@ func Module() ([]byte, error) {
 			})},
 			{placement, sdk.Obj{
 				{sdk.Optional("clusters"), sdk.ListType(sdk.StringType)},
-				{sdk.Optional("clusterLabelSelector"), sdk.Raw(`{
-	[string]: string
-}`)},
+				{sdk.Optional("clusterLabelSelector"), sdk.MapType(sdk.StringType)},
 				{sdk.Optional("allowEmpty"), sdk.BoolType},
 			}},
 			// Registry is a component rendering an owned Application. What it renders can
@@ -98,11 +96,11 @@ func Module() ([]byte, error) {
 		},
 		Description: "Install a module: fetch it and render its owned Application",
 		Params: sdk.Decl(sdk.Obj{
-			{"module", sdk.String().Describe("Module name; defaults to the component name.").DefaultCue("context.name")},
+			{"module", sdk.String().Describe("Module name; defaults to the component name.").DefaultFrom(ctx.Get("name"))},
 			{"registry", sdk.String().Describe("Registry name; empty means the configured default.").Default("")},
 			{"version", sdk.String().Describe("Module package version (the OCI/ECR tag vela module publish writes from\n_module.cue's version field). Empty means the latest published version.\nThis is not the API line (apiVersion v1/v2), which is unaffected.").Default("")},
-			{"placement", sdk.CueType("#Placement").Describe("Where objects marked runtime are installed. Unmarked objects and\ndefinitions stay on the hub. Set clusters or clusterLabelSelector.").Optional()},
-			{"namespace", sdk.CueType("_").Optional().Removed("namespace is no longer accepted: a module's definitions install into the namespace of the Application that installs it")},
+			{"placement", sdk.ParamOf(placement).Describe("Where objects marked runtime are installed. Unmarked objects and\ndefinitions stay on the hub. Set clusters or clusterLabelSelector.").Optional()},
+			{"namespace", sdk.ParamOf(sdk.AnyType).Optional().Removed("namespace is no longer accepted: a module's definitions install into the namespace of the Application that installs it")},
 		}),
 		Workload: sdk.Obj{
 			{"resource", render.Get("$returns").Get("application")},

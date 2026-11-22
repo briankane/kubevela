@@ -38,10 +38,10 @@ pub fn share_cloud_resource() -> String {
 		with: vec![cloudResourceStep.clone().into_value()],
 		description: "Sync secrets created by terraform component to runtime clusters so that runtime clusters can share the created cloud resource.".into(),
 		params: decl(obj! {
-			"placements" => t::cue(r#"[...{
-	namespace?: string
-	cluster?:   string
-}]"#).describe("Declare the location to bind"),
+			"placements" => param_of(list_type(obj! {
+			optional("namespace") => string_type(),
+			optional("cluster") => string_type(),
+		})).describe("Declare the location to bind"),
 		}).into(),
 		run: obj! {
 			"app" => all!(cue("op.#ShareCloudResource"), thisApp.clone(), obj! {

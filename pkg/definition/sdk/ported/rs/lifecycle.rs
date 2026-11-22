@@ -20,7 +20,7 @@ pub fn lifecycle() -> String {
 					"jobs.batch",
 				]),
 			}),
-			port => all!(int_type(), cue(">=1"), cue("<=65535")),
+			port => int_type().min(1).max(65535),
 			lifeCycleHandler => obj! {
 				optional("exec") => obj! {
 					"command" => list_type(string_type()),
@@ -29,11 +29,11 @@ pub fn lifecycle() -> String {
 					optional("path") => string_type(),
 					"port" => port.clone(),
 					optional("host") => string_type(),
-					"scheme" => cue("*\"HTTP\" | \"HTTPS\""),
-					optional("httpHeaders") => cue(r#"[...{
-	name:  string
-	value: string
-}]"#),
+					"scheme" => one_of!("HTTPS").default("HTTP"),
+					optional("httpHeaders") => list_type(obj! {
+						"name" => string_type(),
+						"value" => string_type(),
+					}),
 				},
 				optional("tcpSocket") => obj! {
 					"port" => port.clone(),
@@ -44,23 +44,23 @@ pub fn lifecycle() -> String {
 		with: vec![podTrait.clone().into_value()],
 		description: "Add lifecycle hooks for every container of K8s pod for your workload which follows the pod spec in path 'spec.template'.".into(),
 		params: decl(obj! {
-			"postStart" => t::cue("#LifeCycleHandler").optional(),
-			"preStop" => t::cue("#LifeCycleHandler").optional(),
+			"postStart" => param_of(lifeCycleHandler.clone()).optional(),
+			"preStop" => param_of(lifeCycleHandler.clone()).optional(),
 		}).into(),
 		patch: obj! {
 			"spec" => obj! {
 				"template" => obj! {
 					"spec" => obj! {
-						"containers" => cue(r#"[...{
-	lifecycle: {
-		if params.postStart.value != _|_ {
-			postStart: params.postStart.value
-		}
-		if params.preStop.value != _|_ {
-			preStop: params.preStop.value
-		}
-	}
-}]"#),
+						"containers" => list_type(obj! {
+							"lifecycle" => obj! {
+								If(p("postStart").is_set()) => obj! {
+									"postStart" => p("postStart"),
+								},
+								If(p("preStop").is_set()) => obj! {
+									"preStop" => p("preStop"),
+								},
+							},
+						}),
 					},
 				},
 			},

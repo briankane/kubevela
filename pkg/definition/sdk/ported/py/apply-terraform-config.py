@@ -1,7 +1,8 @@
 """apply-terraform-config, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
-from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, def_,
-                                     each, eq, local, ne, not_, or_, param_refs, raw_param, string_type)
+from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, closed, context, cue, decl,
+                                     def_, each, eq, local, ne, not_, object_type, one_of, optional, or_, param_of,
+                                     param_refs, raw_param, string_type, usage)
 from vela_definitions.roles import define_workflow_step
 from vela_definitions.providers import BuiltinFail, BuiltinFailParams, KubeApply, KubeApplyParams
 
@@ -25,21 +26,21 @@ print(define_workflow_step(
 	attributes={},
 	category="Terraform",
 	params=decl({
-		"source": cue_type(r'''close({
-	// +usage=directly specify the hcl of the terraform configuration
-	hcl: string
-}) | close({
-	// +usage=specify the remote url of the terraform configuration
-	remote: *"https://github.com/kubevela-contrib/terraform-modules.git" | string
-	// +usage=specify the path of the terraform configuration
-	path?: string
-})''').describe("specify the source of the terraform configuration"),
+		"source": param_of(one_of(closed({
+	Doc("hcl"): usage("directly specify the hcl of the terraform configuration"),
+	"hcl": string_type,
+}), closed({
+	Doc("remote"): usage("specify the remote url of the terraform configuration"),
+	"remote": string_type.default("https://github.com/kubevela-contrib/terraform-modules.git"),
+	Doc(optional("path")): usage("specify the path of the terraform configuration"),
+	optional("path"): string_type,
+}))).describe("specify the source of the terraform configuration"),
 		"deleteResource": boolean().describe("whether to delete resource").default(True),
-		"variable": cue_type("{...}").describe("the variable in the configuration"),
-		"writeConnectionSecretToRef": cue_type("#NamespacedRef").describe("this specifies the namespace and name of a secret to which any connection details for this managed resource should be written.").optional(),
-		"providerRef": cue_type("#NamespacedRef").describe("providerRef specifies the reference to Provider").optional(),
+		"variable": param_of(object_type).describe("the variable in the configuration"),
+		"writeConnectionSecretToRef": param_of(namespacedRef).describe("this specifies the namespace and name of a secret to which any connection details for this managed resource should be written.").optional(),
+		"providerRef": param_of(namespacedRef).describe("providerRef specifies the reference to Provider").optional(),
 		"region": string().describe("region is cloud provider's region. It will override the region in the region field of providerRef").optional(),
-		"jobEnv": cue_type("{...}").describe("the envs for job").optional(),
+		"jobEnv": param_of(object_type).describe("the envs for job").optional(),
 		"forceDelete": boolean().describe("forceDelete will force delete Configuration no matter which state it is or whether it has provisioned some resources").default(False),
 	}),
 	run={

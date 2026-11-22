@@ -1,8 +1,8 @@
 """gateway, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
 from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, def_,
-                                     each, eq, int_type, ne, not_, or_, param_refs, parameter_schema, raw_param,
-                                     string_type)
+                                     each, eq, int_type, map_type, ne, not_, or_, param_of, param_refs,
+                                     parameter_schema, raw_param, string_type)
 from vela_definitions.roles import define_trait
 
 p = param_refs()
@@ -44,9 +44,7 @@ print(define_trait(
 			"description": "Specify the domain you want to expose",
 		}),
 		http: all_of(parameter_schema, {
-			"type": cue(r'''{
-	[string]: int
-}'''),
+			"type": map_type(int_type),
 			"required": True,
 			"description": "Specify the mapping relationship between the http path and the workload port",
 		}),
@@ -64,20 +62,16 @@ print(define_trait(
 		"statefulsets.apps",
 	],
 	params=decl({
-		"domain": raw_param("#Domain"),
-		"http": raw_param("#HTTP"),
+		"domain": domain,
+		"http": http,
 		"class": string().describe("Specify the class of ingress to use").default("nginx"),
 		"classInSpec": boolean().describe("Set ingress class in '.spec.ingressClassName' instead of 'kubernetes.io/ingress.class' annotation.").default(False),
 		"secretName": string().describe("Specify the secret name you want to quote to use tls.").optional(),
 		"gatewayHost": string().describe("Specify the host of the ingress gateway, which is used to generate the endpoints when the host is empty.").optional(),
 		"name": string().describe("Specify a unique name for this gateway, required to support multiple gateway traits on a component").optional(),
 		"pathType": enum("ImplementationSpecific", "Prefix", "Exact").describe("Specify a pathType for the ingress rules, defaults to \"ImplementationSpecific\"").default("ImplementationSpecific"),
-		"annotations": cue_type(r'''{
-	[string]: string
-}''').describe("Specify the annotations to be added to the ingress").optional(),
-		"labels": cue_type(r'''{
-	[string]: string
-}''').describe("Specify the labels to be added to the ingress").optional(),
+		"annotations": param_of(map_type(string_type)).describe("Specify the annotations to be added to the ingress").optional(),
+		"labels": param_of(map_type(string_type)).describe("Specify the labels to be added to the ingress").optional(),
 		"existingServiceName": string().describe("If specified, use an existing Service rather than creating one").optional(),
 	}),
 	outputs=all_of(cue(r'''{

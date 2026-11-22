@@ -47,17 +47,17 @@ func ApplyOnce() ([]byte, error) {
 		Description: "Allow configuration drift for applied resources, delivery the resource without continuously reconciliation.",
 		Params: sdk.Decl(sdk.Obj{
 			{"enable", sdk.Bool().Describe("Whether to enable apply-once for the whole application").Default(false)},
-			{"rules", sdk.CueType(`[...{
-	// +usage=Specify how to select the targets of the rule
-	selector?: #RuleSelector
-	// +usage=Specify the strategy for configuring the resource level configuration drift behaviour
-	strategy: {
-		// +usage=When the strategy takes effect,e.g. onUpdate、onStateKeep
-		affect?: string
-		// +usage=Specify the path of the resource that allow configuration drift
-		path: [...string]
-	}
-}]`).Describe("Specify the rules for configuring apply-once policy in resource level").Optional()},
+			{"rules", sdk.ParamOf(sdk.ListType(sdk.Obj{
+				{sdk.Doc(sdk.Optional("selector")), sdk.Usage("Specify how to select the targets of the rule")},
+				{sdk.Optional("selector"), ruleSelector},
+				{sdk.Doc("strategy"), sdk.Usage("Specify the strategy for configuring the resource level configuration drift behaviour")},
+				{"strategy", sdk.Obj{
+					{sdk.Doc(sdk.Optional("affect")), sdk.Usage("When the strategy takes effect,e.g. onUpdate、onStateKeep")},
+					{sdk.Optional("affect"), sdk.StringType},
+					{sdk.Doc("path"), sdk.Usage("Specify the path of the resource that allow configuration drift")},
+					{"path", sdk.ListType(sdk.StringType)},
+				}},
+			})).Describe("Specify the rules for configuring apply-once policy in resource level").Optional()},
 		}),
 	}.Publish()
 }

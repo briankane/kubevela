@@ -17,6 +17,7 @@ private val pod_ = hidden("pod")
 private val legacy = local("legacy")
 private val mounts = local("mounts")
 private val podVolumes = local("podVolumes")
+private val type = local("type")
 private val v_ = local("v")
 
 /** cronTask publishes cron-task. */
@@ -229,10 +230,10 @@ fun cronTask(): String = defineComponent(
 			"path" to stringType,
 			Doc("port") to usage("The TCP socket within the container to which the HTTP GET request should be directed."),
 			"port" to intType,
-			optional("httpHeaders") to cue("""[...{
-	name:  string
-	value: string
-}]"""),
+			optional("httpHeaders") to listType(obj(
+				"name" to stringType,
+				"value" to stringType,
+			)),
 		),
 		// #HealthProbe is the probe of a job's container.
 		healthProbe to cue("""{
@@ -241,115 +242,111 @@ fun cronTask(): String = defineComponent(
 	// +usage=Instructions for assessing container health by executing an HTTP GET request. Either this attribute or the exec attribute or the tcpSocket attribute MUST be specified. This attribute is mutually exclusive with both the exec attribute and the tcpSocket attribute.
 	httpGet?: #HTTPGet
 }"""),
-		env to cue("""[...{
-	// +usage=Environment variable name
-	name: string
-	// +usage=The value of the environment variable
-	value?: string
-	// +usage=Specifies a source the value of this var should come from
-	valueFrom?: {
-		// +usage=Selects a key of a secret in the pod's namespace
-		secretKeyRef?: {
-			// +usage=The name of the secret in the pod's namespace to select from
-			name: string
-			// +usage=The key of the secret to select from. Must be a valid secret key
-			key: string
-		}
-		// +usage=Selects a key of a config map in the pod's namespace
-		configMapKeyRef?: {
-			// +usage=The name of the config map in the pod's namespace to select from
-			name: string
-			// +usage=The key of the config map to select from. Must be a valid secret key
-			key: string
-		}
-	}
-}]"""),
-		items to cue("""[...{
-	key:  string
-	path: string
-	mode: *511 | int
-}]"""),
+		env to listType(obj(
+			Doc("name") to usage("Environment variable name"),
+			"name" to stringType,
+			Doc(optional("value")) to usage("The value of the environment variable"),
+			optional("value") to stringType,
+			Doc(optional("valueFrom")) to usage("Specifies a source the value of this var should come from"),
+			optional("valueFrom") to obj(
+				Doc(optional("secretKeyRef")) to usage("Selects a key of a secret in the pod's namespace"),
+				optional("secretKeyRef") to obj(
+					Doc("name") to usage("The name of the secret in the pod's namespace to select from"),
+					"name" to stringType,
+					Doc("key") to usage("The key of the secret to select from. Must be a valid secret key"),
+					"key" to stringType,
+				),
+				Doc(optional("configMapKeyRef")) to usage("Selects a key of a config map in the pod's namespace"),
+				optional("configMapKeyRef") to obj(
+					Doc("name") to usage("The name of the config map in the pod's namespace to select from"),
+					"name" to stringType,
+					Doc("key") to usage("The key of the config map to select from. Must be a valid secret key"),
+					"key" to stringType,
+				),
+			),
+		)),
+		items to listType(obj(
+			"key" to stringType,
+			"path" to stringType,
+			"mode" to intType.default(511),
+		)),
 		volumeMounts to obj(
 			Doc(optional("pvc")) to usage("Mount PVC type volume"),
-			optional("pvc") to cue("""[...{
-	name:      string
-	mountPath: string
-	subPath?:  string
-	// +usage=The name of the PVC
-	claimName: string
-}]"""),
+			optional("pvc") to listType(obj(
+				"name" to stringType,
+				"mountPath" to stringType,
+				optional("subPath") to stringType,
+				Doc("claimName") to usage("The name of the PVC"),
+				"claimName" to stringType,
+			)),
 			Doc(optional("configMap")) to usage("Mount ConfigMap type volume"),
-			optional("configMap") to cue("""[...{
-	name:        string
-	mountPath:   string
-	subPath?:    string
-	defaultMode: *420 | int
-	cmName:      string
-	items?:      #Items
-}]"""),
+			optional("configMap") to listType(obj(
+				"name" to stringType,
+				"mountPath" to stringType,
+				optional("subPath") to stringType,
+				"defaultMode" to intType.default(420),
+				"cmName" to stringType,
+				optional("items") to items,
+			)),
 			Doc(optional("secret")) to usage("Mount Secret type volume"),
-			optional("secret") to cue("""[...{
-	name:        string
-	mountPath:   string
-	subPath?:    string
-	defaultMode: *420 | int
-	secretName:  string
-	items?:      #Items
-}]"""),
+			optional("secret") to listType(obj(
+				"name" to stringType,
+				"mountPath" to stringType,
+				optional("subPath") to stringType,
+				"defaultMode" to intType.default(420),
+				"secretName" to stringType,
+				optional("items") to items,
+			)),
 			Doc(optional("emptyDir")) to usage("Mount EmptyDir type volume"),
-			optional("emptyDir") to cue("""[...{
-	name:      string
-	mountPath: string
-	subPath?:  string
-	medium:    *"" | "Memory"
-}]"""),
+			optional("emptyDir") to listType(obj(
+				"name" to stringType,
+				"mountPath" to stringType,
+				optional("subPath") to stringType,
+				"medium" to oneOf("Memory").default(""),
+			)),
 			Doc(optional("hostPath")) to usage("Mount HostPath type volume"),
-			optional("hostPath") to cue("""[...{
-	name:      string
-	mountPath: string
-	subPath?:  string
-	path:      string
-}]"""),
+			optional("hostPath") to listType(obj(
+				"name" to stringType,
+				"mountPath" to stringType,
+				optional("subPath") to stringType,
+				"path" to stringType,
+			)),
 		),
-		legacyVolumes to cue("""[...{
-	name:      string
-	mountPath: string
-	// +usage=Specify volume type, options: "pvc","configMap","secret","emptyDir", default to emptyDir
-	type: *"emptyDir" | "pvc" | "configMap" | "secret"
-	if type == "pvc" {
-		claimName: string
-	}
-	if type == "configMap" {
-		defaultMode: *420 | int
-		cmName:      string
-		items?:      #Items
-	}
-	if type == "secret" {
-		defaultMode: *420 | int
-		secretName:  string
-		items?:      #Items
-	}
-	if type == "emptyDir" {
-		medium: *"" | "Memory"
-	}
-}]"""),
-		hostAliases to cue("""[...{
-	ip: string
-	hostnames: [...string]
-}]"""),
+		legacyVolumes to listType(obj(
+			"name" to stringType,
+			"mountPath" to stringType,
+			Doc("type") to usage("Specify volume type, options: \"pvc\",\"configMap\",\"secret\",\"emptyDir\", default to emptyDir"),
+			"type" to oneOf("pvc", "configMap", "secret").default("emptyDir"),
+			If(eq(type, "pvc")) to obj(
+				"claimName" to stringType,
+			),
+			If(eq(type, "configMap")) to obj(
+				"defaultMode" to intType.default(420),
+				"cmName" to stringType,
+				optional("items") to items,
+			),
+			If(eq(type, "secret")) to obj(
+				"defaultMode" to intType.default(420),
+				"secretName" to stringType,
+				optional("items") to items,
+			),
+			If(eq(type, "emptyDir")) to obj(
+				"medium" to oneOf("Memory").default(""),
+			),
+		)),
+		hostAliases to listType(obj(
+			"ip" to stringType,
+			"hostnames" to listType(stringType),
+		)),
 		// #PodParams are the parameters every workload component shares; the probe and
 		// volumeMounts types differ, so each mixin sets them.
 		podParams to all(paramsSchema, obj(
 			"labels" to obj(
-				"type" to cue("""{
-	[string]: string
-}"""),
+				"type" to mapType(stringType),
 				"description" to "Specify the labels in the workload",
 			),
 			"annotations" to obj(
-				"type" to cue("""{
-	[string]: string
-}"""),
+				"type" to mapType(stringType),
 				"description" to "Specify the annotations in the workload",
 			),
 			"image" to obj(
@@ -458,12 +455,12 @@ fun cronTask(): String = defineComponent(
 		"failedJobsHistoryLimit" to t.int().describe("The number of failed finished jobs to retain").default(1),
 		"count" to t.int().describe("Specify number of tasks to run in parallel").default(1).short("c"),
 		"restart" to t.string().describe("Define the job restart policy, the value can only be Never or OnFailure. By default, it's Never.").default("Never"),
-		"volumeMounts" to t.cue("#VolumeMounts").optional(),
-		"hostAliases" to t.cue("#HostAliases").describe("An optional list of hosts and IPs that will be injected into the pod's hosts file").optional(),
+		"volumeMounts" to paramOf(volumeMounts).optional(),
+		"hostAliases" to paramOf(hostAliases).describe("An optional list of hosts and IPs that will be injected into the pod's hosts file").optional(),
 		"ttlSecondsAfterFinished" to t.int().describe("Limits the lifetime of a Job that has finished").optional(),
 		"activeDeadlineSeconds" to t.int().describe("The duration in seconds relative to the startTime that the job may be continuously active before the system tries to terminate it").optional(),
 		"backoffLimit" to t.int().describe("The number of retries before marking this job failed").default(6),
-		"livenessProbe" to t.cue("#HealthProbe").optional(),
-		"readinessProbe" to t.cue("#HealthProbe").optional(),
+		"livenessProbe" to paramOf(healthProbe).optional(),
+		"readinessProbe" to paramOf(healthProbe).optional(),
 	)),
 )

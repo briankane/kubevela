@@ -45,27 +45,27 @@ func BuildPushImage() ([]byte, error) {
 		Category:    "CI Integration",
 		Params: sdk.Decl(sdk.Obj{
 			{"kanikoExecutor", sdk.String().Describe("Specify the kaniko executor image, default to ghcr.io/osscontainertools/kaniko:v1.29.1@sha256:e7cba1f7e70c01c8ee1cbe622d07990c04dea550430c4c81319d26679226cd37").Default("ghcr.io/osscontainertools/kaniko:v1.29.1@sha256:e7cba1f7e70c01c8ee1cbe622d07990c04dea550430c4c81319d26679226cd37")},
-			{"context", sdk.CueType("#Git | string").Describe("Specify the context to build image, you can use context with git and branch or directly specify the context, please refer to https://github.com/GoogleContainerTools/kaniko#kaniko-build-contexts")},
+			{"context", sdk.ParamOf(sdk.OneOf(git, sdk.StringType)).Describe("Specify the context to build image, you can use context with git and branch or directly specify the context, please refer to https://github.com/GoogleContainerTools/kaniko#kaniko-build-contexts")},
 			{"dockerfile", sdk.String().Describe("Specify the dockerfile").Default("./Dockerfile")},
 			{"image", sdk.String().Describe("Specify the image")},
 			{"platform", sdk.String().Describe("Specify the platform to build").Optional()},
 			{"buildArgs", sdk.ListOf(sdk.String()).Describe("Specify the build args").Optional()},
-			{"credentials", sdk.CueType(`{
-	// +usage=Specify the credentials to access git
-	git?: {
-		// +usage=Specify the secret name
-		name: string
-		// +usage=Specify the secret key
-		key: string
-	}
-	// +usage=Specify the credentials to access image registry
-	image?: {
-		// +usage=Specify the secret name
-		name: string
-		// +usage=Specify the secret key
-		key: *".dockerconfigjson" | string
-	}
-}`).Describe("Specify the credentials to access git and image registry").Optional()},
+			{"credentials", sdk.ParamOf(sdk.Obj{
+				{sdk.Doc(sdk.Optional("git")), sdk.Usage("Specify the credentials to access git")},
+				{sdk.Optional("git"), sdk.Obj{
+					{sdk.Doc("name"), sdk.Usage("Specify the secret name")},
+					{"name", sdk.StringType},
+					{sdk.Doc("key"), sdk.Usage("Specify the secret key")},
+					{"key", sdk.StringType},
+				}},
+				{sdk.Doc(sdk.Optional("image")), sdk.Usage("Specify the credentials to access image registry")},
+				{sdk.Optional("image"), sdk.Obj{
+					{sdk.Doc("name"), sdk.Usage("Specify the secret name")},
+					{"name", sdk.StringType},
+					{sdk.Doc("key"), sdk.Usage("Specify the secret key")},
+					{"key", sdk.StringType.Default(".dockerconfigjson")},
+				}},
+			}).Describe("Specify the credentials to access git and image registry").Optional()},
 			{"verbosity", sdk.Enum("panic", "fatal", "error", "warn", "debug", "trace", "info").Describe("Specify the verbosity level").Default("info")},
 		}),
 		Run: sdk.Obj{

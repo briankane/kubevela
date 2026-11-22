@@ -30,6 +30,7 @@ func Sidecar() ([]byte, error) {
 	container := sdk.Definition("container")
 	kind := sdk.Definition("kind")
 	addsContainer := sdk.Local("AddsContainer")
+	envVar := sdk.Local("EnvVar")
 	podTrait := sdk.Local("PodTrait")
 	v := sdk.Local("v")
 	return sdk.TraitDefinition{
@@ -93,7 +94,7 @@ func Sidecar() ([]byte, error) {
 						{"type", sdk.ListType(sdk.StringType)},
 					}},
 					{"env", sdk.Obj{
-						{"type", sdk.Raw("[...EnvVar]")},
+						{"type", sdk.ListType(envVar)},
 					}},
 				}},
 				// #container is the fields of the added container the parameters above set.
@@ -123,10 +124,10 @@ func Sidecar() ([]byte, error) {
 					{"path", sdk.StringType},
 					{sdk.Doc("port"), sdk.Usage("The TCP socket within the container to which the HTTP GET request should be directed.")},
 					{"port", sdk.IntType},
-					{sdk.Optional("httpHeaders"), sdk.Raw(`[...{
-	name:  string
-	value: string
-}]`)},
+					{sdk.Optional("httpHeaders"), sdk.ListType(sdk.Obj{
+						{"name", sdk.StringType},
+						{"value", sdk.StringType},
+					})},
 				}},
 				{sdk.Doc(sdk.Optional("tcpSocket")), sdk.Usage("Instructions for assessing container health by probing a TCP socket. Either this attribute or the exec attribute or the httpGet attribute MUST be specified. This attribute is mutually exclusive with both the exec attribute and the httpGet attribute.")},
 				{sdk.Optional("tcpSocket"), sdk.Obj{
@@ -170,37 +171,37 @@ func Sidecar() ([]byte, error) {
 		},
 		Description: "Inject a sidecar container to K8s pod for your workload which follows the pod spec in path 'spec.template'.",
 		Params: sdk.Decl(sdk.Obj{
-			{"cmd", sdk.RawParam(`{
-	description: "Specify the commands run in the sidecar"
-}`)},
-			{"args", sdk.RawParam(`{
-	description: "Specify the args in the sidecar"
-}`)},
-			{"env", sdk.CueType(`[...{
-	valueFrom?: {
-		// +usage=Specify the field reference for env
-		fieldRef?: {
-			// +usage=Specify the field path for env
-			fieldPath: string
-		}
-	}
-}]`).Describe("Specify the env in the sidecar").Optional()},
-			{"volumes", sdk.CueType(`[...{
-	name: string
-	path: string
-}]`).Describe("Specify the shared volume path").Optional()},
-			{"livenessProbe", sdk.CueType("#HealthProbe").Describe("Instructions for assessing whether the container is alive.").Optional()},
-			{"readinessProbe", sdk.CueType("#HealthProbe").Describe("Instructions for assessing whether the container is in a suitable state to serve traffic.").Optional()},
-			{"ports", sdk.CueType(`[...{
-	// +usage=The port that the container exposes
-	containerPort: int & >0 & <=65535
-	// +usage=The protocol for the port
-	protocol: *"TCP" | "UDP" | "SCTP"
-	// +usage=The name for the port
-	name?: string
-	// +usage=The host port to map to the container port
-	hostPort?: int & >0 & <=65535
-}]`).Describe("Specify the ports of the sidecar container").Optional()},
+			{"cmd", sdk.Obj{
+				{"description", "Specify the commands run in the sidecar"},
+			}},
+			{"args", sdk.Obj{
+				{"description", "Specify the args in the sidecar"},
+			}},
+			{"env", sdk.ParamOf(sdk.ListType(sdk.Obj{
+				{sdk.Optional("valueFrom"), sdk.Obj{
+					{sdk.Doc(sdk.Optional("fieldRef")), sdk.Usage("Specify the field reference for env")},
+					{sdk.Optional("fieldRef"), sdk.Obj{
+						{sdk.Doc("fieldPath"), sdk.Usage("Specify the field path for env")},
+						{"fieldPath", sdk.StringType},
+					}},
+				}},
+			})).Describe("Specify the env in the sidecar").Optional()},
+			{"volumes", sdk.ParamOf(sdk.ListType(sdk.Obj{
+				{"name", sdk.StringType},
+				{"path", sdk.StringType},
+			})).Describe("Specify the shared volume path").Optional()},
+			{"livenessProbe", sdk.ParamOf(healthProbe).Describe("Instructions for assessing whether the container is alive.").Optional()},
+			{"readinessProbe", sdk.ParamOf(healthProbe).Describe("Instructions for assessing whether the container is in a suitable state to serve traffic.").Optional()},
+			{"ports", sdk.ParamOf(sdk.ListType(sdk.Obj{
+				{sdk.Doc("containerPort"), sdk.Usage("The port that the container exposes")},
+				{"containerPort", sdk.IntType.Above(0).Max(65535)},
+				{sdk.Doc("protocol"), sdk.Usage("The protocol for the port")},
+				{"protocol", sdk.OneOf("UDP", "SCTP").Default("TCP")},
+				{sdk.Doc(sdk.Optional("name")), sdk.Usage("The name for the port")},
+				{sdk.Optional("name"), sdk.StringType},
+				{sdk.Doc(sdk.Optional("hostPort")), sdk.Usage("The host port to map to the container port")},
+				{sdk.Optional("hostPort"), sdk.IntType.Above(0).Max(65535)},
+			})).Describe("Specify the ports of the sidecar container").Optional()},
 		}),
 		Patch: sdk.Obj{
 			{sdk.Doc("spec"), sdk.PatchKey("name")},

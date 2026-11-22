@@ -1,5 +1,5 @@
 // collect-service-endpoints, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, hidden, If, Let, local, ne, not, or, paramRefs, rawParam, t } from "../../ts/typed";
+import { all, and, anyType, call, Clause, context, cue, decl, Doc, each, eq, For, hidden, If, Let, listType, local, ne, not, oneOf, or, paramRefs, rawParam, t } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
 import { builtin } from "../../ts/providers";
 
@@ -16,8 +16,8 @@ console.log(defineWorkflowStep({
 	description: "Collect service endpoints for the application.",
 	category: "Application Delivery",
 	params: decl({
-		"name": t.string().describe("Specify the name of the application").default(cue("context.name")),
-		"namespace": t.string().describe("Specify the namespace of the application").default(cue("context.namespace")),
+		"name": t.string().describe("Specify the name of the application").default(ctx.name),
+		"namespace": t.string().describe("Specify the namespace of the application").default(ctx.namespace),
 		"components": t.list(t.string()).describe("Filter the component of the endpoints").optional(),
 		"port": t.int().describe("Filter the port of the endpoints").optional(),
 		"portName": t.string().describe("Filter the port name of the endpoints").optional(),
@@ -39,14 +39,14 @@ console.log(defineWorkflowStep({
 			},
 		}),
 		outputs: {
-			eps_port_name_filtered: cue("*[] | [...]"),
+			eps_port_name_filtered: oneOf(listType(anyType)).default([]),
 			[If(not(p.portName.isSet()))]: {
 				eps_port_name_filtered: collect.$returns.list,
 			},
 			[If(p.portName.isSet())]: {
 				eps_port_name_filtered: cue("[for ep in collect.$returns.list if params.portName.value == ep.endpoint.portName {ep}]"),
 			},
-			eps_port_filtered: cue("*[] | [...]"),
+			eps_port_filtered: oneOf(listType(anyType)).default([]),
 			[If(not(p.port.isSet()))]: {
 				eps_port_filtered: eps_port_name_filtered,
 			},
@@ -54,7 +54,7 @@ console.log(defineWorkflowStep({
 				eps_port_filtered: cue("[for ep in eps_port_name_filtered if params.port.value == ep.endpoint.port {ep}]"),
 			},
 			eps: eps_port_filtered,
-			endpoints: cue("*[] | [...]"),
+			endpoints: oneOf(listType(anyType)).default([]),
 			[If(p.outer.isSet())]: {
 				tmps: cue(String.raw`[for ep in eps {
 	ep

@@ -51,7 +51,7 @@ pub fn create_config() -> String {
 				"description" => "Specify the template of the config.",
 			},
 			"config" => obj! {
-				"type" => cue("{...}"),
+				"type" => object_type(),
 				"required" => true,
 				"description" => "Specify the content of the config.",
 			},

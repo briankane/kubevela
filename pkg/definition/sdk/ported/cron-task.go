@@ -38,6 +38,7 @@ func CronTask() ([]byte, error) {
 	legacy := sdk.Local("legacy")
 	mounts := sdk.Local("mounts")
 	podVolumes := sdk.Local("podVolumes")
+	type_ := sdk.Local("type")
 	v := sdk.Local("v")
 	return sdk.ComponentDefinition{
 		Name:    "cron-task",
@@ -248,10 +249,10 @@ func CronTask() ([]byte, error) {
 				{"path", sdk.StringType},
 				{sdk.Doc("port"), sdk.Usage("The TCP socket within the container to which the HTTP GET request should be directed.")},
 				{"port", sdk.IntType},
-				{sdk.Optional("httpHeaders"), sdk.Raw(`[...{
-	name:  string
-	value: string
-}]`)},
+				{sdk.Optional("httpHeaders"), sdk.ListType(sdk.Obj{
+					{"name", sdk.StringType},
+					{"value", sdk.StringType},
+				})},
 			}},
 			// #HealthProbe is the probe of a job's container.
 			{healthProbe, sdk.Raw(`{
@@ -260,115 +261,111 @@ func CronTask() ([]byte, error) {
 	// +usage=Instructions for assessing container health by executing an HTTP GET request. Either this attribute or the exec attribute or the tcpSocket attribute MUST be specified. This attribute is mutually exclusive with both the exec attribute and the tcpSocket attribute.
 	httpGet?: #HTTPGet
 }`)},
-			{env, sdk.Raw(`[...{
-	// +usage=Environment variable name
-	name: string
-	// +usage=The value of the environment variable
-	value?: string
-	// +usage=Specifies a source the value of this var should come from
-	valueFrom?: {
-		// +usage=Selects a key of a secret in the pod's namespace
-		secretKeyRef?: {
-			// +usage=The name of the secret in the pod's namespace to select from
-			name: string
-			// +usage=The key of the secret to select from. Must be a valid secret key
-			key: string
-		}
-		// +usage=Selects a key of a config map in the pod's namespace
-		configMapKeyRef?: {
-			// +usage=The name of the config map in the pod's namespace to select from
-			name: string
-			// +usage=The key of the config map to select from. Must be a valid secret key
-			key: string
-		}
-	}
-}]`)},
-			{items, sdk.Raw(`[...{
-	key:  string
-	path: string
-	mode: *511 | int
-}]`)},
+			{env, sdk.ListType(sdk.Obj{
+				{sdk.Doc("name"), sdk.Usage("Environment variable name")},
+				{"name", sdk.StringType},
+				{sdk.Doc(sdk.Optional("value")), sdk.Usage("The value of the environment variable")},
+				{sdk.Optional("value"), sdk.StringType},
+				{sdk.Doc(sdk.Optional("valueFrom")), sdk.Usage("Specifies a source the value of this var should come from")},
+				{sdk.Optional("valueFrom"), sdk.Obj{
+					{sdk.Doc(sdk.Optional("secretKeyRef")), sdk.Usage("Selects a key of a secret in the pod's namespace")},
+					{sdk.Optional("secretKeyRef"), sdk.Obj{
+						{sdk.Doc("name"), sdk.Usage("The name of the secret in the pod's namespace to select from")},
+						{"name", sdk.StringType},
+						{sdk.Doc("key"), sdk.Usage("The key of the secret to select from. Must be a valid secret key")},
+						{"key", sdk.StringType},
+					}},
+					{sdk.Doc(sdk.Optional("configMapKeyRef")), sdk.Usage("Selects a key of a config map in the pod's namespace")},
+					{sdk.Optional("configMapKeyRef"), sdk.Obj{
+						{sdk.Doc("name"), sdk.Usage("The name of the config map in the pod's namespace to select from")},
+						{"name", sdk.StringType},
+						{sdk.Doc("key"), sdk.Usage("The key of the config map to select from. Must be a valid secret key")},
+						{"key", sdk.StringType},
+					}},
+				}},
+			})},
+			{items, sdk.ListType(sdk.Obj{
+				{"key", sdk.StringType},
+				{"path", sdk.StringType},
+				{"mode", sdk.IntType.Default(511)},
+			})},
 			{volumeMounts, sdk.Obj{
 				{sdk.Doc(sdk.Optional("pvc")), sdk.Usage("Mount PVC type volume")},
-				{sdk.Optional("pvc"), sdk.Raw(`[...{
-	name:      string
-	mountPath: string
-	subPath?:  string
-	// +usage=The name of the PVC
-	claimName: string
-}]`)},
+				{sdk.Optional("pvc"), sdk.ListType(sdk.Obj{
+					{"name", sdk.StringType},
+					{"mountPath", sdk.StringType},
+					{sdk.Optional("subPath"), sdk.StringType},
+					{sdk.Doc("claimName"), sdk.Usage("The name of the PVC")},
+					{"claimName", sdk.StringType},
+				})},
 				{sdk.Doc(sdk.Optional("configMap")), sdk.Usage("Mount ConfigMap type volume")},
-				{sdk.Optional("configMap"), sdk.Raw(`[...{
-	name:        string
-	mountPath:   string
-	subPath?:    string
-	defaultMode: *420 | int
-	cmName:      string
-	items?:      #Items
-}]`)},
+				{sdk.Optional("configMap"), sdk.ListType(sdk.Obj{
+					{"name", sdk.StringType},
+					{"mountPath", sdk.StringType},
+					{sdk.Optional("subPath"), sdk.StringType},
+					{"defaultMode", sdk.IntType.Default(420)},
+					{"cmName", sdk.StringType},
+					{sdk.Optional("items"), items},
+				})},
 				{sdk.Doc(sdk.Optional("secret")), sdk.Usage("Mount Secret type volume")},
-				{sdk.Optional("secret"), sdk.Raw(`[...{
-	name:        string
-	mountPath:   string
-	subPath?:    string
-	defaultMode: *420 | int
-	secretName:  string
-	items?:      #Items
-}]`)},
+				{sdk.Optional("secret"), sdk.ListType(sdk.Obj{
+					{"name", sdk.StringType},
+					{"mountPath", sdk.StringType},
+					{sdk.Optional("subPath"), sdk.StringType},
+					{"defaultMode", sdk.IntType.Default(420)},
+					{"secretName", sdk.StringType},
+					{sdk.Optional("items"), items},
+				})},
 				{sdk.Doc(sdk.Optional("emptyDir")), sdk.Usage("Mount EmptyDir type volume")},
-				{sdk.Optional("emptyDir"), sdk.Raw(`[...{
-	name:      string
-	mountPath: string
-	subPath?:  string
-	medium:    *"" | "Memory"
-}]`)},
+				{sdk.Optional("emptyDir"), sdk.ListType(sdk.Obj{
+					{"name", sdk.StringType},
+					{"mountPath", sdk.StringType},
+					{sdk.Optional("subPath"), sdk.StringType},
+					{"medium", sdk.OneOf("Memory").Default("")},
+				})},
 				{sdk.Doc(sdk.Optional("hostPath")), sdk.Usage("Mount HostPath type volume")},
-				{sdk.Optional("hostPath"), sdk.Raw(`[...{
-	name:      string
-	mountPath: string
-	subPath?:  string
-	path:      string
-}]`)},
+				{sdk.Optional("hostPath"), sdk.ListType(sdk.Obj{
+					{"name", sdk.StringType},
+					{"mountPath", sdk.StringType},
+					{sdk.Optional("subPath"), sdk.StringType},
+					{"path", sdk.StringType},
+				})},
 			}},
-			{legacyVolumes, sdk.Raw(`[...{
-	name:      string
-	mountPath: string
-	// +usage=Specify volume type, options: "pvc","configMap","secret","emptyDir", default to emptyDir
-	type: *"emptyDir" | "pvc" | "configMap" | "secret"
-	if type == "pvc" {
-		claimName: string
-	}
-	if type == "configMap" {
-		defaultMode: *420 | int
-		cmName:      string
-		items?:      #Items
-	}
-	if type == "secret" {
-		defaultMode: *420 | int
-		secretName:  string
-		items?:      #Items
-	}
-	if type == "emptyDir" {
-		medium: *"" | "Memory"
-	}
-}]`)},
-			{hostAliases, sdk.Raw(`[...{
-	ip: string
-	hostnames: [...string]
-}]`)},
+			{legacyVolumes, sdk.ListType(sdk.Obj{
+				{"name", sdk.StringType},
+				{"mountPath", sdk.StringType},
+				{sdk.Doc("type"), sdk.Usage("Specify volume type, options: \"pvc\",\"configMap\",\"secret\",\"emptyDir\", default to emptyDir")},
+				{"type", sdk.OneOf("pvc", "configMap", "secret").Default("emptyDir")},
+				{sdk.If(sdk.Eq(type_, "pvc")), sdk.Obj{
+					{"claimName", sdk.StringType},
+				}},
+				{sdk.If(sdk.Eq(type_, "configMap")), sdk.Obj{
+					{"defaultMode", sdk.IntType.Default(420)},
+					{"cmName", sdk.StringType},
+					{sdk.Optional("items"), items},
+				}},
+				{sdk.If(sdk.Eq(type_, "secret")), sdk.Obj{
+					{"defaultMode", sdk.IntType.Default(420)},
+					{"secretName", sdk.StringType},
+					{sdk.Optional("items"), items},
+				}},
+				{sdk.If(sdk.Eq(type_, "emptyDir")), sdk.Obj{
+					{"medium", sdk.OneOf("Memory").Default("")},
+				}},
+			})},
+			{hostAliases, sdk.ListType(sdk.Obj{
+				{"ip", sdk.StringType},
+				{"hostnames", sdk.ListType(sdk.StringType)},
+			})},
 			// #PodParams are the parameters every workload component shares; the probe and
 			// volumeMounts types differ, so each mixin sets them.
 			{podParams, sdk.All(sdk.ParamsSchema, sdk.Obj{
 				{"labels", sdk.Obj{
-					{"type", sdk.Raw(`{
-	[string]: string
-}`)},
+					{"type", sdk.MapType(sdk.StringType)},
 					{"description", "Specify the labels in the workload"},
 				}},
 				{"annotations", sdk.Obj{
-					{"type", sdk.Raw(`{
-	[string]: string
-}`)},
+					{"type", sdk.MapType(sdk.StringType)},
 					{"description", "Specify the annotations in the workload"},
 				}},
 				{"image", sdk.Obj{
@@ -477,13 +474,13 @@ func CronTask() ([]byte, error) {
 			{"failedJobsHistoryLimit", sdk.Int().Describe("The number of failed finished jobs to retain").Default(1)},
 			{"count", sdk.Int().Describe("Specify number of tasks to run in parallel").Default(1).Short("c")},
 			{"restart", sdk.String().Describe("Define the job restart policy, the value can only be Never or OnFailure. By default, it's Never.").Default("Never")},
-			{"volumeMounts", sdk.CueType("#VolumeMounts").Optional()},
-			{"hostAliases", sdk.CueType("#HostAliases").Describe("An optional list of hosts and IPs that will be injected into the pod's hosts file").Optional()},
+			{"volumeMounts", sdk.ParamOf(volumeMounts).Optional()},
+			{"hostAliases", sdk.ParamOf(hostAliases).Describe("An optional list of hosts and IPs that will be injected into the pod's hosts file").Optional()},
 			{"ttlSecondsAfterFinished", sdk.Int().Describe("Limits the lifetime of a Job that has finished").Optional()},
 			{"activeDeadlineSeconds", sdk.Int().Describe("The duration in seconds relative to the startTime that the job may be continuously active before the system tries to terminate it").Optional()},
 			{"backoffLimit", sdk.Int().Describe("The number of retries before marking this job failed").Default(6)},
-			{"livenessProbe", sdk.CueType("#HealthProbe").Optional()},
-			{"readinessProbe", sdk.CueType("#HealthProbe").Optional()},
+			{"livenessProbe", sdk.ParamOf(healthProbe).Optional()},
+			{"readinessProbe", sdk.ParamOf(healthProbe).Optional()},
 		}),
 	}.Publish()
 }

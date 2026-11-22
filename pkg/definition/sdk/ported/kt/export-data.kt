@@ -14,7 +14,7 @@ fun exportData(): String = defineWorkflowStep(
 		"name" to t.string().describe("Specify the name of the export destination").optional(),
 		"namespace" to t.string().describe("Specify the namespace of the export destination").optional(),
 		"kind" to t.enum("ConfigMap", "Secret").describe("Specify the kind of the export destination").default("ConfigMap"),
-		"data" to t.cue("{}").describe("Specify the data to export"),
+		"data" to paramOf(obj()).describe("Specify the data to export"),
 		"topology" to t.string().describe("Specify the topology to export").optional(),
 	)),
 	run = obj(

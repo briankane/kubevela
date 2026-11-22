@@ -12,9 +12,7 @@ fun configmapLocal(): String = defineSource(
 	imports = listOf("vela/kube"),
 	description = "Reads a ConfigMap's data from the Application's own namespace on the cluster being rendered for. Values are strings, as Kubernetes stores them.",
 	schema = obj(
-		"data" to cue("""{
-	[string]: string
-}"""),
+		"data" to mapType(stringType),
 	),
 	storage = obj(
 		"storageTTL" to "5m",

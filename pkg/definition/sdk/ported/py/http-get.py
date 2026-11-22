@@ -1,7 +1,7 @@
 """http-get, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
-from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, bool_type, call, context, cue, decl,
-                                     def_, each, eq, hidden, int_type, ne, not_, or_, param_refs, raw_param,
+from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, any_type, bool_type, call, context,
+                                     cue, decl, def_, each, eq, hidden, int_type, ne, not_, or_, param_refs, raw_param,
                                      string_type)
 from vela_definitions.roles import define_source
 
@@ -33,7 +33,7 @@ print(define_source(
 	},
 	description="GETs a URL. The response is parsed when Content-Type says JSON or YAML; a non-2xx fails the source rather than becoming its value.",
 	schema={
-		"content": cue("_"),
+		"content": any_type,
 		"statusCode": int_type,
 	},
 	storage={

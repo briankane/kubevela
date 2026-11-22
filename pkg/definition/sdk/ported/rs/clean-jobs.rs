@@ -12,8 +12,8 @@ pub fn clean_jobs() -> String {
 		description: "clean applied jobs in the cluster".into(),
 		category: "Resource Management".into(),
 		params: decl(obj! {
-			"labelselector" => t::cue("{...}").optional(),
-			"namespace" => t::string().default_cue("context.namespace"),
+			"labelselector" => param_of(object_type()).optional(),
+			"namespace" => t::string().default_from(ctx().get("namespace")),
 		}).into(),
 		run: obj! {
 			// Interpolating resolves the parameter's default before it meets kube.#Delete's own default.

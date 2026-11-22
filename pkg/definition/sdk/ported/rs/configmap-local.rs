@@ -10,9 +10,7 @@ pub fn configmap_local() -> String {
 		imports: vec!["vela/kube"],
 		description: "Reads a ConfigMap's data from the Application's own namespace on the cluster being rendered for. Values are strings, as Kubernetes stores them.".into(),
 		schema: obj! {
-			"data" => cue(r#"{
-	[string]: string
-}"#),
+			"data" => map_type(string_type()),
 		}.into(),
 		storage: obj! {
 			"storageTTL" => "5m",

@@ -52,7 +52,7 @@ pub fn hpa() -> String {
 			// A metric target: a percentage of the request, or a direct value.
 			target => obj! {
 				type_ => enum_type!("Utilization", "AverageValue"),
-				value => cue("_"),
+				value => any_type(),
 				"type" => type_.clone(),
 				If(eq(type_.clone(), "Utilization")) => obj! {
 					"averageUtilization" => value.clone(),
@@ -73,24 +73,24 @@ pub fn hpa() -> String {
 		description: "Configure k8s HPA for Deployment or Statefulsets".into(),
 		pod_disruptive: false.into(),
 		params: decl(obj! {
-			"cpu" => t::cue(r#"{
-	// +usage=Specify resource metrics in terms of percentage("Utilization") or direct value("AverageValue")
-	type: *"Utilization" | "AverageValue"
-	// +usage=Specify the value of CPU utilization or averageValue
-	value: *50 | int
-}"#),
-			"mem" => t::cue(r#"{
-	// +usage=Specify resource metrics in terms of percentage("Utilization") or direct value("AverageValue")
-	type: *"Utilization" | "AverageValue"
-	// +usage=Specify  the value of MEM utilization or averageValue
-	value: *50 | int
-}"#).optional(),
-			"podCustomMetrics" => t::cue(r#"[...{
-	// +usage=Specify name of custom metrics
-	name: string
-	// +usage=Specify target value of custom metrics
-	value: string
-}]"#).describe("Specify custom metrics of pod type").optional(),
+			"cpu" => param_of(obj! {
+			Doc("type") => usage("Specify resource metrics in terms of percentage(\"Utilization\") or direct value(\"AverageValue\")"),
+			"type" => one_of!("AverageValue").default("Utilization"),
+			Doc("value") => usage("Specify the value of CPU utilization or averageValue"),
+			"value" => int_type().default(50),
+		}),
+			"mem" => param_of(obj! {
+			Doc("type") => usage("Specify resource metrics in terms of percentage(\"Utilization\") or direct value(\"AverageValue\")"),
+			"type" => one_of!("AverageValue").default("Utilization"),
+			Doc("value") => usage("Specify  the value of MEM utilization or averageValue"),
+			"value" => int_type().default(50),
+		}).optional(),
+			"podCustomMetrics" => param_of(list_type(obj! {
+			Doc("name") => usage("Specify name of custom metrics"),
+			"name" => string_type(),
+			Doc("value") => usage("Specify target value of custom metrics"),
+			"value" => string_type(),
+		})).describe("Specify custom metrics of pod type").optional(),
 		}).into(),
 		outputs: obj! {
 			"hpa" => obj! {

@@ -33,9 +33,7 @@ func ConfigmapLocal() ([]byte, error) {
 		Imports:     []string{"vela/kube"},
 		Description: "Reads a ConfigMap's data from the Application's own namespace on the cluster being rendered for. Values are strings, as Kubernetes stores them.",
 		Schema: sdk.Obj{
-			{"data", sdk.Raw(`{
-	[string]: string
-}`)},
+			{"data", sdk.MapType(sdk.StringType)},
 		},
 		Storage: sdk.Obj{
 			{"storageTTL", "5m"},

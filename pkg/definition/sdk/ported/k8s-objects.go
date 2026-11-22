@@ -54,7 +54,7 @@ func K8sObjects() ([]byte, error) {
 		With:        []any{objects},
 		Description: "K8s-objects allow users to specify raw K8s objects in properties",
 		Params: sdk.Decl(sdk.Obj{
-			{"objects", sdk.CueType("[...{}]")},
+			{"objects", sdk.ParamOf(sdk.ListType(sdk.Obj{}))},
 		}),
 	}.Publish()
 }

@@ -13,7 +13,7 @@ fun velaConfig(): String = defineSource(
 	description = "Reads a KubeVela Config: its properties, the ConfigTemplate it satisfies, and references to the Secret and named objects that template produced. Output values are never returned, only their references. A Config marked sensitive is refused.",
 	schema = obj(
 		Doc("properties") to sensitive(),
-		"properties" to cue("_"),
+		"properties" to anyType,
 		"template" to obj(
 			"name" to stringType,
 			optional("namespace") to stringType,
@@ -24,14 +24,12 @@ fun velaConfig(): String = defineSource(
 			"name" to stringType,
 			optional("namespace") to stringType,
 		),
-		"outputs" to cue("""{
-	[string]: {
-		apiVersion: string
-		kind:       string
-		name:       string
-		namespace?: string
-	}
-}"""),
+		"outputs" to mapType(obj(
+			"apiVersion" to stringType,
+			"kind" to stringType,
+			"name" to stringType,
+			optional("namespace") to stringType,
+		)),
 	),
 	storage = obj(
 		"storageTTL" to "5m",

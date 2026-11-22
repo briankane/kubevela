@@ -1,8 +1,8 @@
 """pure-ingress, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
 from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, def_,
-                                     each, eq, int_type, local, ne, not_, or_, param_refs, parameter_schema, raw_param,
-                                     string_type)
+                                     each, eq, int_type, local, map_type, ne, not_, or_, param_refs, parameter_schema,
+                                     raw_param, string_type)
 from vela_definitions.roles import define_trait
 
 p = param_refs()
@@ -45,9 +45,7 @@ print(define_trait(
 			"description": "Specify the domain you want to expose",
 		}),
 		http: all_of(parameter_schema, {
-			"type": cue(r'''{
-	[string]: int
-}'''),
+			"type": map_type(int_type),
 			"required": True,
 			"description": "Specify the mapping relationship between the http path and the workload port",
 		}),
@@ -64,8 +62,10 @@ print(define_trait(
 	conflictsWith=[],
 	workloadRefPath="",
 	params=decl({
-		"domain": raw_param("#Domain \u0026 {required: true}"),
-		"http": raw_param("#HTTP"),
+		"domain": all_of(domain, {
+			"required": True,
+		}),
+		"http": http,
 	}),
 	outputs={
 		"ingress": {

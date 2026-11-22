@@ -21,8 +21,10 @@ fun export2config(): String = defineWorkflowStep(
 	params = decl(obj(
 		"configName" to t.string().describe("Specify the name of the config map"),
 		"namespace" to t.string().describe("Specify the namespace of the config map").optional(),
-		"data" to t.cue("{}").describe("Specify the data of config map"),
-		"cluster" to rawParam("#ExportCluster & {description: \"Specify the cluster of the config map\"}"),
+		"data" to paramOf(obj()).describe("Specify the data of config map"),
+		"cluster" to all(exportCluster, obj(
+			"description" to "Specify the cluster of the config map",
+		)),
 	)),
 	run = obj(
 		"apply" to call(KubeApply, KubeApplyParams(

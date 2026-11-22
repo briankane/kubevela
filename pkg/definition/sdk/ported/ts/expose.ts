@@ -1,5 +1,5 @@
 // expose, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, hidden, If, labelAppComponent, Let, local, ne, not, or, paramRefs, rawParam, stringType, t } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, hidden, If, intType, labelAppComponent, Let, listType, local, mapType, ne, not, oneOf, optional, or, paramOf, paramRefs, rawParam, stringType, t, usage } from "../../ts/typed";
 import { defineTrait } from "../../ts/roles";
 import { service } from "../../ts/kinds";
 
@@ -23,22 +23,18 @@ console.log(defineTrait({
 	],
 	params: decl({
 		"port": t.list(t.int()).describe("Deprecated, the old way to specify the exposion ports").optional(),
-		"ports": t.cue(String.raw`[...{
-	// +usage=Number of port to expose on the pod's IP address
-	port: int
-	// +usage=Name of the port
-	name?: string
-	// +usage=Protocol for port. Must be UDP, TCP, or SCTP
-	protocol: *"TCP" | "UDP" | "SCTP"
-	// +usage=exposed node port. Only Valid when exposeType is NodePort
-	nodePort?: int
-}]`).describe("Specify portsyou want customer traffic sent to").optional(),
-		"annotations": t.cue(String.raw`{
-	[string]: string
-}`).describe("Specify the annotations of the exposed service"),
-		"matchLabels": t.cue(String.raw`{
-	[string]: string
-}`).optional(),
+		"ports": paramOf(listType({
+	[Doc("port")]: usage("Number of port to expose on the pod's IP address"),
+	port: intType,
+	[Doc(optional("name"))]: usage("Name of the port"),
+	[optional("name")]: stringType,
+	[Doc("protocol")]: usage("Protocol for port. Must be UDP, TCP, or SCTP"),
+	protocol: oneOf("UDP", "SCTP").default("TCP"),
+	[Doc(optional("nodePort"))]: usage("exposed node port. Only Valid when exposeType is NodePort"),
+	[optional("nodePort")]: intType,
+})).describe("Specify portsyou want customer traffic sent to").optional(),
+		"annotations": paramOf(mapType(stringType)).describe("Specify the annotations of the exposed service"),
+		"matchLabels": paramOf(mapType(stringType)).optional(),
 		"type": t.enum("ClusterIP", "NodePort", "LoadBalancer", "ExternalName").describe("Specify what kind of Service you want. options: \"ClusterIP\",\"NodePort\",\"LoadBalancer\",\"ExternalName\"").default("ClusterIP"),
 	}),
 	outputs: {

@@ -23,10 +23,10 @@ fun hostalias(): String = defineTrait(
 		"jobs.batch",
 	),
 	params = decl(obj(
-		"hostAliases" to t.cue("""[...{
-	ip: string
-	hostnames: [...string]
-}]""").describe("Specify the hostAliases to add"),
+		"hostAliases" to paramOf(listType(obj(
+			"ip" to stringType,
+			"hostnames" to listType(stringType),
+		))).describe("Specify the hostAliases to add"),
 	)),
 	errors = cue("[for a in aliases if a.ip == _|_ {\"a host alias needs an ip: \\(strings.Join(a.hostnames, \", \"))\"}]"),
 	patch = obj(

@@ -35,7 +35,7 @@ fun sharedResource(): String = definePolicy(
 		Let("SelectorRules") to all(policySchema, obj(
 			"params" to obj(
 				"rules" to obj(
-					"type" to cue("[...#SelectorRule]"),
+					"type" to listType(selectorRule),
 				),
 			),
 		)),
@@ -43,8 +43,8 @@ fun sharedResource(): String = definePolicy(
 	with = listOf(selectorRules),
 	description = "Configure the resources to be sharable across applications.",
 	params = decl(obj(
-		"rules" to rawParam("""{
-	description: "Specify the list of rules to control shared-resource strategy at resource level.\nThe selected resource will be sharable across applications. (That means multiple applications\ncan all read it without conflict, but only the first one can write it)"
-}"""),
+		"rules" to obj(
+			"description" to "Specify the list of rules to control shared-resource strategy at resource level.\nThe selected resource will be sharable across applications. (That means multiple applications\ncan all read it without conflict, but only the first one can write it)",
+		),
 	)),
 )

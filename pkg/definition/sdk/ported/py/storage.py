@@ -1,8 +1,9 @@
 """storage, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
-from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, def_,
-                                     each, eq, list_type, local, ne, not_, or_, or_else, param_refs, patch_key,
-                                     raw_param, string_type, trait_schema)
+from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, bool_type, call, context, cue, decl,
+                                     def_, each, eq, int_type, list_type, local, map_type, ne, not_, object_type,
+                                     one_of, optional, or_, or_else, param_of, param_refs, patch_key, raw_param,
+                                     string_type, trait_schema)
 from vela_definitions.roles import define_trait
 
 p = param_refs()
@@ -38,11 +39,11 @@ print(define_trait(
 			"apiGroup": string_type,
 		},
 		# Keys of a ConfigMap or Secret projected into the volume.
-		items: cue(r'''[...{
-	key:  string
-	path: string
-	mode: *511 | int
-}]'''),
+		items: list_type({
+			"key": string_type,
+			"path": string_type,
+			"mode": int_type.default(511),
+		}),
 	},
 	with_=[podTrait],
 	more={
@@ -79,7 +80,7 @@ print(define_trait(
 		# A mount of the volume named prefix + v.name, read-only if v asks for it.
 		Let("mountOf"): {
 			prefix: string_type,
-			v: cue("{...}"),
+			v: object_type,
 			"name": cue("#prefix + #v.name"),
 			"mountPath": v.mountPath,
 			If(v.subPath.is_set()): {
@@ -115,79 +116,85 @@ print(define_trait(
 	},
 	description="Add storages on K8s pod for your workload which follows the pod spec in path 'spec.template'.",
 	params=decl({
-		"pvc": cue_type(r'''[...{
-	name:        string
-	mountOnly:   *false | bool
-	mountPath:   string
-	subPath?:    string
-	volumeMode:  *"Filesystem" | string
-	volumeName?: string
-	accessModes: *["ReadWriteOnce"] | [...string]
-	storageClassName?: string
-	resources?: {
-		requests: storage: #Size
-		limits?: storage:  #Size
-	}
-	dataSourceRef?: #VolumeSource
-	dataSource?:    #VolumeSource
-	selector?: {
-		matchLabels?: [string]: string
-		matchExpressions?: [...{
-			key:      string
-			operator: string
-			values?: [...string]
-		}]
-	}
-}]''').describe("Declare pvc type storage").optional(),
-		"configMap": cue_type(r'''[...{
-	name:      string
-	mountOnly: *false | bool
-	mountToEnv?: {
-		envName:      string
-		configMapKey: string
-	}
-	mountToEnvs?: [...{
-		envName:      string
-		configMapKey: string
-	}]
-	mountPath?:  string
-	subPath?:    string
-	defaultMode: *420 | int
-	readOnly:    *false | bool
-	data?: {...}
-	items?: #Items
-}]''').describe("Declare config map type storage").optional(),
-		"secret": cue_type(r'''[...{
-	name:      string
-	mountOnly: *false | bool
-	mountToEnv?: {
-		envName:   string
-		secretKey: string
-	}
-	mountToEnvs?: [...{
-		envName:   string
-		secretKey: string
-	}]
-	mountPath:   string
-	subPath?:    string
-	defaultMode: *420 | int
-	readOnly:    *false | bool
-	stringData?: {...}
-	data?: {...}
-	items?: #Items
-}]''').describe("Declare secret type storage").optional(),
-		"emptyDir": cue_type(r'''[...{
-	name:      string
-	mountPath: string
-	subPath?:  string
-	medium:    *"" | "Memory"
-}]''').describe("Declare empty dir type storage").optional(),
-		"hostPath": cue_type(r'''[...{
-	name:      string
-	path:      string
-	mountPath: string
-	type:      *"Directory" | "DirectoryOrCreate" | "FileOrCreate" | "File" | "Socket" | "CharDevice" | "BlockDevice"
-}]''').describe("Declare host path type storage").optional(),
+		"pvc": param_of(list_type({
+	"name": string_type,
+	"mountOnly": bool_type.default(False),
+	"mountPath": string_type,
+	optional("subPath"): string_type,
+	"volumeMode": string_type.default("Filesystem"),
+	optional("volumeName"): string_type,
+	"accessModes": list_type(string_type).default([
+		"ReadWriteOnce",
+	]),
+	optional("storageClassName"): string_type,
+	optional("resources"): {
+		"requests": {
+			"storage": size,
+		},
+		optional("limits"): {
+			"storage": size,
+		},
+	},
+	optional("dataSourceRef"): volumeSource,
+	optional("dataSource"): volumeSource,
+	optional("selector"): {
+		optional("matchLabels"): map_type(string_type),
+		optional("matchExpressions"): list_type({
+			"key": string_type,
+			"operator": string_type,
+			optional("values"): list_type(string_type),
+		}),
+	},
+})).describe("Declare pvc type storage").optional(),
+		"configMap": param_of(list_type({
+	"name": string_type,
+	"mountOnly": bool_type.default(False),
+	optional("mountToEnv"): {
+		"envName": string_type,
+		"configMapKey": string_type,
+	},
+	optional("mountToEnvs"): list_type({
+		"envName": string_type,
+		"configMapKey": string_type,
+	}),
+	optional("mountPath"): string_type,
+	optional("subPath"): string_type,
+	"defaultMode": int_type.default(420),
+	"readOnly": bool_type.default(False),
+	optional("data"): object_type,
+	optional("items"): items,
+})).describe("Declare config map type storage").optional(),
+		"secret": param_of(list_type({
+	"name": string_type,
+	"mountOnly": bool_type.default(False),
+	optional("mountToEnv"): {
+		"envName": string_type,
+		"secretKey": string_type,
+	},
+	optional("mountToEnvs"): list_type({
+		"envName": string_type,
+		"secretKey": string_type,
+	}),
+	"mountPath": string_type,
+	optional("subPath"): string_type,
+	"defaultMode": int_type.default(420),
+	"readOnly": bool_type.default(False),
+	optional("stringData"): object_type,
+	optional("data"): object_type,
+	optional("items"): items,
+})).describe("Declare secret type storage").optional(),
+		"emptyDir": param_of(list_type({
+	"name": string_type,
+	"mountPath": string_type,
+	optional("subPath"): string_type,
+	"medium": one_of("Memory").default(""),
+})).describe("Declare empty dir type storage").optional(),
+		"hostPath": param_of(list_type({
+	"name": string_type,
+	"path": string_type,
+	"mountPath": string_type,
+	"type": one_of("DirectoryOrCreate", "FileOrCreate", "File", "Socket", "CharDevice", "BlockDevice").default("Directory"),
+})).describe("Declare host path type storage").optional(),
 	}),
 	patch={
 		"spec": {

@@ -53,7 +53,7 @@ fun createConfig(): String = defineWorkflowStep(
 			"description" to "Specify the template of the config.",
 		),
 		"config" to obj(
-			"type" to cue("{...}"),
+			"type" to objectType,
 			"required" to true,
 			"description" to "Specify the content of the config.",
 		),

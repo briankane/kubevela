@@ -28,16 +28,16 @@ fun applyOnce(): String = definePolicy(
 	description = "Allow configuration drift for applied resources, delivery the resource without continuously reconciliation.",
 	params = decl(obj(
 		"enable" to t.bool().describe("Whether to enable apply-once for the whole application").default(false),
-		"rules" to t.cue("""[...{
-	// +usage=Specify how to select the targets of the rule
-	selector?: #RuleSelector
-	// +usage=Specify the strategy for configuring the resource level configuration drift behaviour
-	strategy: {
-		// +usage=When the strategy takes effect,e.g. onUpdate、onStateKeep
-		affect?: string
-		// +usage=Specify the path of the resource that allow configuration drift
-		path: [...string]
-	}
-}]""").describe("Specify the rules for configuring apply-once policy in resource level").optional(),
+		"rules" to paramOf(listType(obj(
+			Doc(optional("selector")) to usage("Specify how to select the targets of the rule"),
+			optional("selector") to ruleSelector,
+			Doc("strategy") to usage("Specify the strategy for configuring the resource level configuration drift behaviour"),
+			"strategy" to obj(
+				Doc(optional("affect")) to usage("When the strategy takes effect,e.g. onUpdate、onStateKeep"),
+				optional("affect") to stringType,
+				Doc("path") to usage("Specify the path of the resource that allow configuration drift"),
+				"path" to listType(stringType),
+			),
+		))).describe("Specify the rules for configuring apply-once policy in resource level").optional(),
 	)),
 )

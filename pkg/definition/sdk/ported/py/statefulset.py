@@ -1,10 +1,10 @@
 """statefulset, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
 from vela_definitions.define import (Clause, Doc, For, If, LABEL_APP_COMPONENT, LABEL_APP_COMPONENT_REVISION, Let, NULL,
-                                     all_of, and_, bool_type, call, component_schema, context, cue, decl, def_, each,
-                                     enum_type, eq, hidden, int_type, list_type, local, ne, not_, optional, or_,
-                                     or_else, param_refs, params_schema, patch_key, raw_param, status_schema,
-                                     string_type, usage)
+                                     all_of, and_, any_type, bool_type, call, component_schema, context, cue, decl,
+                                     def_, each, enum_type, eq, hidden, int_type, list_type, local, map_type, ne, not_,
+                                     one_of, optional, or_, or_else, param_of, param_refs, params_schema, patch_key,
+                                     raw_param, status_schema, string_type, usage)
 from vela_definitions.roles import define_component
 
 p = param_refs()
@@ -37,6 +37,7 @@ portList = local("portList")
 ready = local("ready")
 replicas = local("replicas")
 target = local("target")
+type = local("type")
 updated = local("updated")
 v = local("v")
 
@@ -268,7 +269,7 @@ print(define_component(
 					},
 				},
 			},
-			exposed: cue("[...]"),
+			exposed: list_type(any_type),
 			"outputs": cue(r'''{
 	(#expose): {
 		when: len(_exposed) != 0
@@ -289,20 +290,20 @@ print(define_component(
 		routed: all_of(service, {
 			"params": {
 				"ports": {
-					"type": cue(r'''[...{
-	// +usage=Number of port to expose on the pod's IP address
-	port: int
-	// +usage=Number of container port to connect to, defaults to port
-	containerPort?: int
-	// +usage=Name of the port
-	name?: string
-	// +usage=Protocol for port. Must be UDP, TCP, or SCTP
-	protocol: *"TCP" | "UDP" | "SCTP"
-	// +usage=Specify if the port should be exposed
-	expose: *false | bool
-	// +usage=exposed node port. Only Valid when exposeType is NodePort
-	nodePort?: int
-}]'''),
+					"type": list_type({
+						Doc("port"): usage("Number of port to expose on the pod's IP address"),
+						"port": int_type,
+						Doc(optional("containerPort")): usage("Number of container port to connect to, defaults to port"),
+						optional("containerPort"): int_type,
+						Doc(optional("name")): usage("Name of the port"),
+						optional("name"): string_type,
+						Doc("protocol"): usage("Protocol for port. Must be UDP, TCP, or SCTP"),
+						"protocol": one_of("UDP", "SCTP").default("TCP"),
+						Doc("expose"): usage("Specify if the port should be exposed"),
+						"expose": bool_type.default(False),
+						Doc(optional("nodePort")): usage("exposed node port. Only Valid when exposeType is NodePort"),
+						optional("nodePort"): int_type,
+					}),
 				},
 				"exposeType": {
 					"type": enum_type("ClusterIP", "NodePort", "LoadBalancer"),
@@ -392,10 +393,10 @@ print(define_component(
 			"path": string_type,
 			Doc("port"): usage("The TCP socket within the container to which the HTTP GET request should be directed."),
 			"port": int_type,
-			optional("httpHeaders"): cue(r'''[...{
-	name:  string
-	value: string
-}]'''),
+			optional("httpHeaders"): list_type({
+				"name": string_type,
+				"value": string_type,
+			}),
 		},
 		# #ServiceProbe is the probe of a long-running container, which may name the host and scheme.
 		serviceProbe: cue(r'''{
@@ -408,115 +409,111 @@ print(define_component(
 		scheme?: *"HTTP" | string
 	}
 }'''),
-		env: cue(r'''[...{
-	// +usage=Environment variable name
-	name: string
-	// +usage=The value of the environment variable
-	value?: string
-	// +usage=Specifies a source the value of this var should come from
-	valueFrom?: {
-		// +usage=Selects a key of a secret in the pod's namespace
-		secretKeyRef?: {
-			// +usage=The name of the secret in the pod's namespace to select from
-			name: string
-			// +usage=The key of the secret to select from. Must be a valid secret key
-			key: string
-		}
-		// +usage=Selects a key of a config map in the pod's namespace
-		configMapKeyRef?: {
-			// +usage=The name of the config map in the pod's namespace to select from
-			name: string
-			// +usage=The key of the config map to select from. Must be a valid secret key
-			key: string
-		}
-	}
-}]'''),
-		items: cue(r'''[...{
-	key:  string
-	path: string
-	mode: *511 | int
-}]'''),
+		env: list_type({
+			Doc("name"): usage("Environment variable name"),
+			"name": string_type,
+			Doc(optional("value")): usage("The value of the environment variable"),
+			optional("value"): string_type,
+			Doc(optional("valueFrom")): usage("Specifies a source the value of this var should come from"),
+			optional("valueFrom"): {
+				Doc(optional("secretKeyRef")): usage("Selects a key of a secret in the pod's namespace"),
+				optional("secretKeyRef"): {
+					Doc("name"): usage("The name of the secret in the pod's namespace to select from"),
+					"name": string_type,
+					Doc("key"): usage("The key of the secret to select from. Must be a valid secret key"),
+					"key": string_type,
+				},
+				Doc(optional("configMapKeyRef")): usage("Selects a key of a config map in the pod's namespace"),
+				optional("configMapKeyRef"): {
+					Doc("name"): usage("The name of the config map in the pod's namespace to select from"),
+					"name": string_type,
+					Doc("key"): usage("The key of the config map to select from. Must be a valid secret key"),
+					"key": string_type,
+				},
+			},
+		}),
+		items: list_type({
+			"key": string_type,
+			"path": string_type,
+			"mode": int_type.default(511),
+		}),
 		volumeMounts: {
 			Doc(optional("pvc")): usage("Mount PVC type volume"),
-			optional("pvc"): cue(r'''[...{
-	name:      string
-	mountPath: string
-	subPath?:  string
-	// +usage=The name of the PVC
-	claimName: string
-}]'''),
+			optional("pvc"): list_type({
+				"name": string_type,
+				"mountPath": string_type,
+				optional("subPath"): string_type,
+				Doc("claimName"): usage("The name of the PVC"),
+				"claimName": string_type,
+			}),
 			Doc(optional("configMap")): usage("Mount ConfigMap type volume"),
-			optional("configMap"): cue(r'''[...{
-	name:        string
-	mountPath:   string
-	subPath?:    string
-	defaultMode: *420 | int
-	cmName:      string
-	items?:      #Items
-}]'''),
+			optional("configMap"): list_type({
+				"name": string_type,
+				"mountPath": string_type,
+				optional("subPath"): string_type,
+				"defaultMode": int_type.default(420),
+				"cmName": string_type,
+				optional("items"): items,
+			}),
 			Doc(optional("secret")): usage("Mount Secret type volume"),
-			optional("secret"): cue(r'''[...{
-	name:        string
-	mountPath:   string
-	subPath?:    string
-	defaultMode: *420 | int
-	secretName:  string
-	items?:      #Items
-}]'''),
+			optional("secret"): list_type({
+				"name": string_type,
+				"mountPath": string_type,
+				optional("subPath"): string_type,
+				"defaultMode": int_type.default(420),
+				"secretName": string_type,
+				optional("items"): items,
+			}),
 			Doc(optional("emptyDir")): usage("Mount EmptyDir type volume"),
-			optional("emptyDir"): cue(r'''[...{
-	name:      string
-	mountPath: string
-	subPath?:  string
-	medium:    *"" | "Memory"
-}]'''),
+			optional("emptyDir"): list_type({
+				"name": string_type,
+				"mountPath": string_type,
+				optional("subPath"): string_type,
+				"medium": one_of("Memory").default(""),
+			}),
 			Doc(optional("hostPath")): usage("Mount HostPath type volume"),
-			optional("hostPath"): cue(r'''[...{
-	name:      string
-	mountPath: string
-	subPath?:  string
-	path:      string
-}]'''),
+			optional("hostPath"): list_type({
+				"name": string_type,
+				"mountPath": string_type,
+				optional("subPath"): string_type,
+				"path": string_type,
+			}),
 		},
-		legacyVolumes: cue(r'''[...{
-	name:      string
-	mountPath: string
-	// +usage=Specify volume type, options: "pvc","configMap","secret","emptyDir", default to emptyDir
-	type: *"emptyDir" | "pvc" | "configMap" | "secret"
-	if type == "pvc" {
-		claimName: string
-	}
-	if type == "configMap" {
-		defaultMode: *420 | int
-		cmName:      string
-		items?:      #Items
-	}
-	if type == "secret" {
-		defaultMode: *420 | int
-		secretName:  string
-		items?:      #Items
-	}
-	if type == "emptyDir" {
-		medium: *"" | "Memory"
-	}
-}]'''),
-		hostAliases: cue(r'''[...{
-	ip: string
-	hostnames: [...string]
-}]'''),
+		legacyVolumes: list_type({
+			"name": string_type,
+			"mountPath": string_type,
+			Doc("type"): usage("Specify volume type, options: \"pvc\",\"configMap\",\"secret\",\"emptyDir\", default to emptyDir"),
+			"type": one_of("pvc", "configMap", "secret").default("emptyDir"),
+			If(eq(type, "pvc")): {
+				"claimName": string_type,
+			},
+			If(eq(type, "configMap")): {
+				"defaultMode": int_type.default(420),
+				"cmName": string_type,
+				optional("items"): items,
+			},
+			If(eq(type, "secret")): {
+				"defaultMode": int_type.default(420),
+				"secretName": string_type,
+				optional("items"): items,
+			},
+			If(eq(type, "emptyDir")): {
+				"medium": one_of("Memory").default(""),
+			},
+		}),
+		hostAliases: list_type({
+			"ip": string_type,
+			"hostnames": list_type(string_type),
+		}),
 		# #PodParams are the parameters every workload component shares; the probe and
 		# volumeMounts types differ, so each mixin sets them.
 		podParams: all_of(params_schema, {
 			"labels": {
-				"type": cue(r'''{
-	[string]: string
-}'''),
+				"type": map_type(string_type),
 				"description": "Specify the labels in the workload",
 			},
 			"annotations": {
-				"type": cue(r'''{
-	[string]: string
-}'''),
+				"type": map_type(string_type),
 				"description": "Specify the annotations in the workload",
 			},
 			"image": {
@@ -617,7 +614,7 @@ print(define_component(
 	},
 	description="Describes long-running, scalable, containerized services used to manage stateful application, like database.",
 	params=decl({
-		"volumeMounts": cue_type("#VolumeMounts").optional(),
+		"volumeMounts": param_of(volumeMounts).optional(),
 	}),
 	status=replicaHealth,
 ))

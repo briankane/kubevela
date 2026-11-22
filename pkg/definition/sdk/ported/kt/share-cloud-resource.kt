@@ -40,10 +40,10 @@ fun shareCloudResource(): String = defineWorkflowStep(
 	with = listOf(cloudResourceStep),
 	description = "Sync secrets created by terraform component to runtime clusters so that runtime clusters can share the created cloud resource.",
 	params = decl(obj(
-		"placements" to t.cue("""[...{
-	namespace?: string
-	cluster?:   string
-}]""").describe("Declare the location to bind"),
+		"placements" to paramOf(listType(obj(
+			optional("namespace") to stringType,
+			optional("cluster") to stringType,
+		))).describe("Declare the location to bind"),
 	)),
 	run = obj(
 		"app" to all(cue("op.#ShareCloudResource"), thisApp, obj(

@@ -27,27 +27,27 @@ fun buildPushImage(): String = defineWorkflowStep(
 	category = "CI Integration",
 	params = decl(obj(
 		"kanikoExecutor" to t.string().describe("Specify the kaniko executor image, default to ghcr.io/osscontainertools/kaniko:v1.29.1@sha256:e7cba1f7e70c01c8ee1cbe622d07990c04dea550430c4c81319d26679226cd37").default("ghcr.io/osscontainertools/kaniko:v1.29.1@sha256:e7cba1f7e70c01c8ee1cbe622d07990c04dea550430c4c81319d26679226cd37"),
-		"context" to t.cue("#Git | string").describe("Specify the context to build image, you can use context with git and branch or directly specify the context, please refer to https://github.com/GoogleContainerTools/kaniko#kaniko-build-contexts"),
+		"context" to paramOf(oneOf(git, stringType)).describe("Specify the context to build image, you can use context with git and branch or directly specify the context, please refer to https://github.com/GoogleContainerTools/kaniko#kaniko-build-contexts"),
 		"dockerfile" to t.string().describe("Specify the dockerfile").default("./Dockerfile"),
 		"image" to t.string().describe("Specify the image"),
 		"platform" to t.string().describe("Specify the platform to build").optional(),
 		"buildArgs" to t.list(t.string()).describe("Specify the build args").optional(),
-		"credentials" to t.cue("""{
-	// +usage=Specify the credentials to access git
-	git?: {
-		// +usage=Specify the secret name
-		name: string
-		// +usage=Specify the secret key
-		key: string
-	}
-	// +usage=Specify the credentials to access image registry
-	image?: {
-		// +usage=Specify the secret name
-		name: string
-		// +usage=Specify the secret key
-		key: *".dockerconfigjson" | string
-	}
-}""").describe("Specify the credentials to access git and image registry").optional(),
+		"credentials" to paramOf(obj(
+			Doc(optional("git")) to usage("Specify the credentials to access git"),
+			optional("git") to obj(
+				Doc("name") to usage("Specify the secret name"),
+				"name" to stringType,
+				Doc("key") to usage("Specify the secret key"),
+				"key" to stringType,
+			),
+			Doc(optional("image")) to usage("Specify the credentials to access image registry"),
+			optional("image") to obj(
+				Doc("name") to usage("Specify the secret name"),
+				"name" to stringType,
+				Doc("key") to usage("Specify the secret key"),
+				"key" to stringType.default(".dockerconfigjson"),
+			),
+		)).describe("Specify the credentials to access git and image registry").optional(),
 		"verbosity" to t.enum("panic", "fatal", "error", "warn", "debug", "trace", "info").describe("Specify the verbosity level").default("info"),
 	)),
 	run = obj(

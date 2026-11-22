@@ -1,5 +1,5 @@
 // pure-ingress, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, def, Doc, each, eq, For, If, intType, Let, local, ne, not, or, parameterSchema, paramRefs, rawParam, stringType, t } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, def, Doc, each, eq, For, If, intType, Let, local, mapType, ne, not, or, parameterSchema, paramRefs, rawParam, stringType, t } from "../../ts/typed";
 import { defineTrait } from "../../ts/roles";
 
 const p = paramRefs();
@@ -42,9 +42,7 @@ console.log(defineTrait({
 			description: "Specify the domain you want to expose",
 		}),
 		[http]: all(parameterSchema, {
-			type: cue(String.raw`{
-	[string]: int
-}`),
+			type: mapType(intType),
 			required: true,
 			description: "Specify the mapping relationship between the http path and the workload port",
 		}),
@@ -61,8 +59,10 @@ console.log(defineTrait({
 	conflictsWith: [],
 	workloadRefPath: "",
 	params: decl({
-		"domain": rawParam("#Domain \u0026 {required: true}"),
-		"http": rawParam("#HTTP"),
+		"domain": all(domain, {
+			required: true,
+		}),
+		"http": http,
 	}),
 	outputs: {
 		ingress: {

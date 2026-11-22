@@ -28,7 +28,7 @@ pub fn http_get() -> String {
 		}.into_value()),
 		description: "GETs a URL. The response is parsed when Content-Type says JSON or YAML; a non-2xx fails the source rather than becoming its value.".into(),
 		schema: obj! {
-			"content" => cue("_"),
+			"content" => any_type(),
 			"statusCode" => int_type(),
 		}.into(),
 		storage: obj! {

@@ -6,6 +6,7 @@ import io.kubevela.definitions.*
 private val healthProbe = def("HealthProbe")
 private val st = local("st")
 private val succeeded = local("succeeded")
+private val type = local("type")
 private val v_ = local("v")
 
 /** task publishes task. */
@@ -24,10 +25,10 @@ fun task(): String = defineComponent(
 				"path" to stringType,
 				Doc("port") to usage("The TCP socket within the container to which the HTTP GET request should be directed."),
 				"port" to intType,
-				optional("httpHeaders") to cue("""[...{
-	name:  string
-	value: string
-}]"""),
+				optional("httpHeaders") to listType(obj(
+					"name" to stringType,
+					"value" to stringType,
+				)),
 			),
 			Doc(optional("tcpSocket")) to usage("Instructions for assessing container health by probing a TCP socket. Either this attribute or the exec attribute or the httpGet attribute MUST be specified. This attribute is mutually exclusive with both the exec attribute and the httpGet attribute."),
 			optional("tcpSocket") to obj(
@@ -48,75 +49,71 @@ fun task(): String = defineComponent(
 	),
 	description = "Describes jobs that run code or a script to completion.",
 	params = decl(obj(
-		"labels" to t.cue("""{
-	[string]: string
-}""").describe("Specify the labels in the workload").optional(),
-		"annotations" to t.cue("""{
-	[string]: string
-}""").describe("Specify the annotations in the workload").optional(),
+		"labels" to paramOf(mapType(stringType)).describe("Specify the labels in the workload").optional(),
+		"annotations" to paramOf(mapType(stringType)).describe("Specify the annotations in the workload").optional(),
 		"count" to t.int().describe("Specify number of tasks to run in parallel").default(1).short("c"),
 		"image" to t.string().describe("Which image would you like to use for your service").short("i"),
 		"imagePullPolicy" to t.enum("Always", "Never", "IfNotPresent").describe("Specify image pull policy for your service").optional(),
 		"imagePullSecrets" to t.list(t.string()).describe("Specify image pull secrets for your service").optional(),
 		"restart" to t.string().describe("Define the job restart policy, the value can only be Never or OnFailure. By default, it's Never.").default("Never"),
 		"cmd" to t.list(t.string()).describe("Commands to run in the container").optional(),
-		"env" to t.cue("""[...{
-	// +usage=Environment variable name
-	name: string
-	// +usage=The value of the environment variable
-	value?: string
-	// +usage=Specifies a source the value of this var should come from
-	valueFrom?: {
-		// +usage=Selects a key of a secret in the pod's namespace
-		secretKeyRef?: {
-			// +usage=The name of the secret in the pod's namespace to select from
-			name: string
-			// +usage=The key of the secret to select from. Must be a valid secret key
-			key: string
-		}
-		// +usage=Selects a key of a config map in the pod's namespace
-		configMapKeyRef?: {
-			// +usage=The name of the config map in the pod's namespace to select from
-			name: string
-			// +usage=The key of the config map to select from. Must be a valid secret key
-			key: string
-		}
-	}
-}]""").describe("Define arguments by using environment variables").optional(),
+		"env" to paramOf(listType(obj(
+			Doc("name") to usage("Environment variable name"),
+			"name" to stringType,
+			Doc(optional("value")) to usage("The value of the environment variable"),
+			optional("value") to stringType,
+			Doc(optional("valueFrom")) to usage("Specifies a source the value of this var should come from"),
+			optional("valueFrom") to obj(
+				Doc(optional("secretKeyRef")) to usage("Selects a key of a secret in the pod's namespace"),
+				optional("secretKeyRef") to obj(
+					Doc("name") to usage("The name of the secret in the pod's namespace to select from"),
+					"name" to stringType,
+					Doc("key") to usage("The key of the secret to select from. Must be a valid secret key"),
+					"key" to stringType,
+				),
+				Doc(optional("configMapKeyRef")) to usage("Selects a key of a config map in the pod's namespace"),
+				optional("configMapKeyRef") to obj(
+					Doc("name") to usage("The name of the config map in the pod's namespace to select from"),
+					"name" to stringType,
+					Doc("key") to usage("The key of the config map to select from. Must be a valid secret key"),
+					"key" to stringType,
+				),
+			),
+		))).describe("Define arguments by using environment variables").optional(),
 		"cpu" to t.string().describe("Number of CPU units for the service, like `0.5` (0.5 CPU core), `1` (1 CPU core)").optional(),
 		"memory" to t.string().describe("Specifies the attributes of the memory resource required for the container.").optional(),
-		"volumes" to t.cue("""[...{
-	name:      string
-	mountPath: string
-	// +usage=Specify volume type, options: "pvc","configMap","secret","emptyDir", default to emptyDir
-	type: *"emptyDir" | "pvc" | "configMap" | "secret"
-	if type == "pvc" {
-		claimName: string
-	}
-	if type == "configMap" {
-		defaultMode: *420 | int
-		cmName:      string
-		items?: [...{
-			key:  string
-			path: string
-			mode: *511 | int
-		}]
-	}
-	if type == "secret" {
-		defaultMode: *420 | int
-		secretName:  string
-		items?: [...{
-			key:  string
-			path: string
-			mode: *511 | int
-		}]
-	}
-	if type == "emptyDir" {
-		medium: *"" | "Memory"
-	}
-}]""").describe("Declare volumes and volumeMounts").optional(),
-		"livenessProbe" to t.cue("#HealthProbe").describe("Instructions for assessing whether the container is alive.").optional(),
-		"readinessProbe" to t.cue("#HealthProbe").describe("Instructions for assessing whether the container is in a suitable state to serve traffic.").optional(),
+		"volumes" to paramOf(listType(obj(
+			"name" to stringType,
+			"mountPath" to stringType,
+			Doc("type") to usage("Specify volume type, options: \"pvc\",\"configMap\",\"secret\",\"emptyDir\", default to emptyDir"),
+			"type" to oneOf("pvc", "configMap", "secret").default("emptyDir"),
+			If(eq(type, "pvc")) to obj(
+				"claimName" to stringType,
+			),
+			If(eq(type, "configMap")) to obj(
+				"defaultMode" to intType.default(420),
+				"cmName" to stringType,
+				optional("items") to listType(obj(
+					"key" to stringType,
+					"path" to stringType,
+					"mode" to intType.default(511),
+				)),
+			),
+			If(eq(type, "secret")) to obj(
+				"defaultMode" to intType.default(420),
+				"secretName" to stringType,
+				optional("items") to listType(obj(
+					"key" to stringType,
+					"path" to stringType,
+					"mode" to intType.default(511),
+				)),
+			),
+			If(eq(type, "emptyDir")) to obj(
+				"medium" to oneOf("Memory").default(""),
+			),
+		))).describe("Declare volumes and volumeMounts").optional(),
+		"livenessProbe" to paramOf(healthProbe).describe("Instructions for assessing whether the container is alive.").optional(),
+		"readinessProbe" to paramOf(healthProbe).describe("Instructions for assessing whether the container is in a suitable state to serve traffic.").optional(),
 	)),
 	// Healthy once every parallel pod has succeeded.
 	status = obj(

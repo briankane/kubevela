@@ -9,6 +9,7 @@ pub fn worker() -> String {
 	let out = local("out");
 	let ready = local("ready");
 	let replicas = local("replicas");
+	let type_ = local("type");
 	let updated = local("updated");
 	let v = local("v");
 	ComponentDefinition {
@@ -26,10 +27,10 @@ pub fn worker() -> String {
 					"path" => string_type(),
 					Doc("port") => usage("The TCP socket within the container to which the HTTP GET request should be directed."),
 					"port" => int_type(),
-					optional("httpHeaders") => cue(r#"[...{
-	name:  string
-	value: string
-}]"#),
+					optional("httpHeaders") => list_type(obj! {
+						"name" => string_type(),
+						"value" => string_type(),
+					}),
 				},
 				Doc(optional("tcpSocket")) => usage("Instructions for assessing container health by probing a TCP socket. Either this attribute or the exec attribute or the httpGet attribute MUST be specified. This attribute is mutually exclusive with both the exec attribute and the httpGet attribute."),
 				optional("tcpSocket") => obj! {
@@ -172,108 +173,108 @@ pub fn worker() -> String {
 			"imagePullPolicy" => t::string().describe("Specify image pull policy for your service").optional(),
 			"imagePullSecrets" => t::list(t::string()).describe("Specify image pull secrets for your service").optional(),
 			"cmd" => t::list(t::string()).describe("Commands to run in the container").optional(),
-			"env" => t::cue(r#"[...{
-	// +usage=Environment variable name
-	name: string
-	// +usage=The value of the environment variable
-	value?: string
-	// +usage=Specifies a source the value of this var should come from
-	valueFrom?: {
-		// +usage=Selects a key of a secret in the pod's namespace
-		secretKeyRef?: {
-			// +usage=The name of the secret in the pod's namespace to select from
-			name: string
-			// +usage=The key of the secret to select from. Must be a valid secret key
-			key: string
-		}
-		// +usage=Selects a key of a config map in the pod's namespace
-		configMapKeyRef?: {
-			// +usage=The name of the config map in the pod's namespace to select from
-			name: string
-			// +usage=The key of the config map to select from. Must be a valid secret key
-			key: string
-		}
-	}
-}]"#).describe("Define arguments by using environment variables").optional(),
+			"env" => param_of(list_type(obj! {
+			Doc("name") => usage("Environment variable name"),
+			"name" => string_type(),
+			Doc(optional("value")) => usage("The value of the environment variable"),
+			optional("value") => string_type(),
+			Doc(optional("valueFrom")) => usage("Specifies a source the value of this var should come from"),
+			optional("valueFrom") => obj! {
+				Doc(optional("secretKeyRef")) => usage("Selects a key of a secret in the pod's namespace"),
+				optional("secretKeyRef") => obj! {
+					Doc("name") => usage("The name of the secret in the pod's namespace to select from"),
+					"name" => string_type(),
+					Doc("key") => usage("The key of the secret to select from. Must be a valid secret key"),
+					"key" => string_type(),
+				},
+				Doc(optional("configMapKeyRef")) => usage("Selects a key of a config map in the pod's namespace"),
+				optional("configMapKeyRef") => obj! {
+					Doc("name") => usage("The name of the config map in the pod's namespace to select from"),
+					"name" => string_type(),
+					Doc("key") => usage("The key of the config map to select from. Must be a valid secret key"),
+					"key" => string_type(),
+				},
+			},
+		})).describe("Define arguments by using environment variables").optional(),
 			"cpu" => t::string().describe("Number of CPU units for the service, like `0.5` (0.5 CPU core), `1` (1 CPU core)").optional(),
 			"memory" => t::string().describe("Specifies the attributes of the memory resource required for the container.").optional(),
-			"volumeMounts" => t::cue(r#"{
-	// +usage=Mount PVC type volume
-	pvc?: [...{
-		name:      string
-		mountPath: string
-		// +usage=The name of the PVC
-		claimName: string
-	}]
-	// +usage=Mount ConfigMap type volume
-	configMap?: [...{
-		name:        string
-		mountPath:   string
-		defaultMode: *420 | int
-		cmName:      string
-		items?: [...{
-			key:  string
-			path: string
-			mode: *511 | int
-		}]
-	}]
-	// +usage=Mount Secret type volume
-	secret?: [...{
-		name:        string
-		mountPath:   string
-		defaultMode: *420 | int
-		secretName:  string
-		items?: [...{
-			key:  string
-			path: string
-			mode: *511 | int
-		}]
-	}]
-	// +usage=Mount EmptyDir type volume
-	emptyDir?: [...{
-		name:      string
-		mountPath: string
-		medium:    *"" | "Memory"
-	}]
-	// +usage=Mount HostPath type volume
-	hostPath?: [...{
-		name:      string
-		mountPath: string
-		path:      string
-	}]
-}"#).optional(),
-			"volumes" => t::cue(r#"[...{
-	name:      string
-	mountPath: string
-	// +usage=Specify volume type, options: "pvc","configMap","secret","emptyDir", default to emptyDir
-	type: *"emptyDir" | "pvc" | "configMap" | "secret"
-	if type == "pvc" {
-		claimName: string
-	}
-	if type == "configMap" {
-		defaultMode: *420 | int
-		cmName:      string
-		items?: [...{
-			key:  string
-			path: string
-			mode: *511 | int
-		}]
-	}
-	if type == "secret" {
-		defaultMode: *420 | int
-		secretName:  string
-		items?: [...{
-			key:  string
-			path: string
-			mode: *511 | int
-		}]
-	}
-	if type == "emptyDir" {
-		medium: *"" | "Memory"
-	}
-}]"#).describe("Deprecated field, use volumeMounts instead.").optional(),
-			"livenessProbe" => t::cue("#HealthProbe").describe("Instructions for assessing whether the container is alive.").optional(),
-			"readinessProbe" => t::cue("#HealthProbe").describe("Instructions for assessing whether the container is in a suitable state to serve traffic.").optional(),
+			"volumeMounts" => param_of(obj! {
+			Doc(optional("pvc")) => usage("Mount PVC type volume"),
+			optional("pvc") => list_type(obj! {
+				"name" => string_type(),
+				"mountPath" => string_type(),
+				Doc("claimName") => usage("The name of the PVC"),
+				"claimName" => string_type(),
+			}),
+			Doc(optional("configMap")) => usage("Mount ConfigMap type volume"),
+			optional("configMap") => list_type(obj! {
+				"name" => string_type(),
+				"mountPath" => string_type(),
+				"defaultMode" => int_type().default(420),
+				"cmName" => string_type(),
+				optional("items") => list_type(obj! {
+					"key" => string_type(),
+					"path" => string_type(),
+					"mode" => int_type().default(511),
+				}),
+			}),
+			Doc(optional("secret")) => usage("Mount Secret type volume"),
+			optional("secret") => list_type(obj! {
+				"name" => string_type(),
+				"mountPath" => string_type(),
+				"defaultMode" => int_type().default(420),
+				"secretName" => string_type(),
+				optional("items") => list_type(obj! {
+					"key" => string_type(),
+					"path" => string_type(),
+					"mode" => int_type().default(511),
+				}),
+			}),
+			Doc(optional("emptyDir")) => usage("Mount EmptyDir type volume"),
+			optional("emptyDir") => list_type(obj! {
+				"name" => string_type(),
+				"mountPath" => string_type(),
+				"medium" => one_of!("Memory").default(""),
+			}),
+			Doc(optional("hostPath")) => usage("Mount HostPath type volume"),
+			optional("hostPath") => list_type(obj! {
+				"name" => string_type(),
+				"mountPath" => string_type(),
+				"path" => string_type(),
+			}),
+		}).optional(),
+			"volumes" => param_of(list_type(obj! {
+			"name" => string_type(),
+			"mountPath" => string_type(),
+			Doc("type") => usage("Specify volume type, options: \"pvc\",\"configMap\",\"secret\",\"emptyDir\", default to emptyDir"),
+			"type" => one_of!("pvc", "configMap", "secret").default("emptyDir"),
+			If(eq(type_.clone(), "pvc")) => obj! {
+				"claimName" => string_type(),
+			},
+			If(eq(type_.clone(), "configMap")) => obj! {
+				"defaultMode" => int_type().default(420),
+				"cmName" => string_type(),
+				optional("items") => list_type(obj! {
+					"key" => string_type(),
+					"path" => string_type(),
+					"mode" => int_type().default(511),
+				}),
+			},
+			If(eq(type_.clone(), "secret")) => obj! {
+				"defaultMode" => int_type().default(420),
+				"secretName" => string_type(),
+				optional("items") => list_type(obj! {
+					"key" => string_type(),
+					"path" => string_type(),
+					"mode" => int_type().default(511),
+				}),
+			},
+			If(eq(type_.clone(), "emptyDir")) => obj! {
+				"medium" => one_of!("Memory").default(""),
+			},
+		})).describe("Deprecated field, use volumeMounts instead.").optional(),
+			"livenessProbe" => param_of(healthProbe.clone()).describe("Instructions for assessing whether the container is alive.").optional(),
+			"readinessProbe" => param_of(healthProbe.clone()).describe("Instructions for assessing whether the container is in a suitable state to serve traffic.").optional(),
 		}).into(),
 		status: obj! {
 			Let("out") => ctx().get("output"),

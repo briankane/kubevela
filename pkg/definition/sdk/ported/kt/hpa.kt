@@ -54,7 +54,7 @@ fun hpa(): String = defineTrait(
 		// A metric target: a percentage of the request, or a direct value.
 		target to obj(
 			type to enumType("Utilization", "AverageValue"),
-			value to cue("_"),
+			value to anyType,
 			"type" to type,
 			If(eq(type, "Utilization")) to obj(
 				"averageUtilization" to value,
@@ -75,24 +75,24 @@ fun hpa(): String = defineTrait(
 	description = "Configure k8s HPA for Deployment or Statefulsets",
 	podDisruptive = false,
 	params = decl(obj(
-		"cpu" to t.cue("""{
-	// +usage=Specify resource metrics in terms of percentage("Utilization") or direct value("AverageValue")
-	type: *"Utilization" | "AverageValue"
-	// +usage=Specify the value of CPU utilization or averageValue
-	value: *50 | int
-}"""),
-		"mem" to t.cue("""{
-	// +usage=Specify resource metrics in terms of percentage("Utilization") or direct value("AverageValue")
-	type: *"Utilization" | "AverageValue"
-	// +usage=Specify  the value of MEM utilization or averageValue
-	value: *50 | int
-}""").optional(),
-		"podCustomMetrics" to t.cue("""[...{
-	// +usage=Specify name of custom metrics
-	name: string
-	// +usage=Specify target value of custom metrics
-	value: string
-}]""").describe("Specify custom metrics of pod type").optional(),
+		"cpu" to paramOf(obj(
+			Doc("type") to usage("Specify resource metrics in terms of percentage(\"Utilization\") or direct value(\"AverageValue\")"),
+			"type" to oneOf("AverageValue").default("Utilization"),
+			Doc("value") to usage("Specify the value of CPU utilization or averageValue"),
+			"value" to intType.default(50),
+		)),
+		"mem" to paramOf(obj(
+			Doc("type") to usage("Specify resource metrics in terms of percentage(\"Utilization\") or direct value(\"AverageValue\")"),
+			"type" to oneOf("AverageValue").default("Utilization"),
+			Doc("value") to usage("Specify  the value of MEM utilization or averageValue"),
+			"value" to intType.default(50),
+		)).optional(),
+		"podCustomMetrics" to paramOf(listType(obj(
+			Doc("name") to usage("Specify name of custom metrics"),
+			"name" to stringType,
+			Doc("value") to usage("Specify target value of custom metrics"),
+			"value" to stringType,
+		))).describe("Specify custom metrics of pod type").optional(),
 	)),
 	outputs = obj(
 		"hpa" to obj(

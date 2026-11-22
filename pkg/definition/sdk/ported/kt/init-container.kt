@@ -8,6 +8,7 @@ private val secretKeyRef = def("SecretKeyRef")
 private val container = def("container")
 private val kind = def("kind")
 private val addsContainer = local("AddsContainer")
+private val envVar = local("EnvVar")
 private val podTrait = local("PodTrait")
 private val mount = local("mount")
 
@@ -74,7 +75,7 @@ fun initContainer(): String = defineTrait(
 					"type" to listType(stringType),
 				),
 				"env" to obj(
-					"type" to cue("[...EnvVar]"),
+					"type" to listType(envVar),
 				),
 			),
 			// #container is the fields of the added container the parameters above set.
@@ -108,24 +109,24 @@ fun initContainer(): String = defineTrait(
 	description = "add an init container and use shared volume with pod",
 	params = decl(obj(
 		"imagePullPolicy" to t.enum("IfNotPresent", "Always", "Never").describe("Specify image pull policy for your service").default("IfNotPresent"),
-		"cmd" to rawParam("""{
-	description: "Specify the commands run in the init container"
-}"""),
-		"args" to rawParam("""{
-	description: "Specify the args run in the init container"
-}"""),
-		"env" to rawParam("""{
-	description: "Specify the env run in the init container"
-}"""),
+		"cmd" to obj(
+			"description" to "Specify the commands run in the init container",
+		),
+		"args" to obj(
+			"description" to "Specify the args run in the init container",
+		),
+		"env" to obj(
+			"description" to "Specify the env run in the init container",
+		),
 		"mountName" to t.string().describe("Specify the mount name of shared volume").default("workdir"),
 		"appMountPath" to t.string().describe("Specify the mount path of app container"),
 		"initMountPath" to t.string().describe("Specify the mount path of init container"),
-		"extraVolumeMounts" to t.cue("""[...{
-	// +usage=The name of the volume to be mounted
-	name: string
-	// +usage=The mountPath for mount in the init container
-	mountPath: string
-}]""").describe("Specify the extra volume mounts for the init container"),
+		"extraVolumeMounts" to paramOf(listType(obj(
+			Doc("name") to usage("The name of the volume to be mounted"),
+			"name" to stringType,
+			Doc("mountPath") to usage("The mountPath for mount in the init container"),
+			"mountPath" to stringType,
+		))).describe("Specify the extra volume mounts for the init container"),
 	)),
 	patch = obj(
 		"spec" to obj(

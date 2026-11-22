@@ -1,5 +1,5 @@
 // vela-component, generated from its CUE by structured.GenerateSDK.
-import { all, and, boolType, call, Clause, context, cue, decl, def, Doc, each, eq, For, hidden, If, Let, local, ne, not, or, paramRefs, rawParam, sourceSchema, stringType, t } from "../../ts/typed";
+import { all, and, anyType, boolType, call, Clause, context, cue, decl, def, Doc, each, eq, For, hidden, If, Let, local, mapType, ne, not, oneOf, or, paramRefs, rawParam, sourceSchema, stringType, t } from "../../ts/typed";
 import { defineSource } from "../../ts/roles";
 import { application } from "../../ts/kinds";
 import { kube } from "../../ts/source";
@@ -15,7 +15,7 @@ const service = def("service");
 const liveStatus = local("LiveStatus");
 const app = hidden("app");
 const cluster = hidden("cluster");
-const matches = hidden("matches");
+const matches_ = hidden("matches");
 const named = hidden("named");
 const ns = hidden("ns");
 const services = hidden("services");
@@ -40,7 +40,7 @@ console.log(defineSource({
 }`),
 		// The cluster an Application's service entry is placed in, the hub reporting none.
 		[clusterOf]: {
-			[service]: cue("_"),
+			[service]: anyType,
 			out: cue("[if (*#service.cluster | \"\") != \"\" {*#service.cluster | \"\"}, \"local\"][0]"),
 		},
 		// A source reporting live status: kept for a minute, and never served stale.
@@ -58,19 +58,15 @@ console.log(defineSource({
 		healthy: boolType,
 		workloadHealthy: boolType,
 		message: stringType,
-		details: cue(String.raw`{
-	[string]: string
-}`),
+		details: mapType(stringType),
 		cluster: stringType,
 		namespace: stringType,
-		traits: cue(String.raw`{
-	[string]: {
-		healthy: bool
-		pending: bool
-		message: string
-		details: [string]: string
-	}
-}`),
+		traits: mapType({
+			healthy: boolType,
+			pending: boolType,
+			message: stringType,
+			details: mapType(stringType),
+		}),
 	},
 	params: decl({
 		"app": t.string().describe("Name of the Application"),
@@ -79,22 +75,22 @@ console.log(defineSource({
 		"cluster": t.string().describe("Which placement of the component to read. Defaults to local, the hub.").optional(),
 	}),
 	run: {
-		[ns]: cue("*params.namespace.value | context.namespace"),
+		[ns]: oneOf(ctx.namespace).default(p.namespace),
 		[app]: call(kube.Get, {
 			resource: all(application_, {
 				[name]: p.app,
 				[namespace]: ns,
 			}),
 		}),
-		[cluster]: cue("*params.cluster.value | \"local\""),
-		[services]: cue("*_app.$returns.status.services | []"),
+		[cluster]: oneOf("local").default(p.cluster),
+		[services]: oneOf([]).default(app.$returns.status.services),
 		[named]: [
 			each(Clause("for s in _services if s.name == params.component.value"), {
 				cluster: cue("(#ClusterOf \u0026 {#service: s}).out"),
 				svc: s,
 			}),
 		],
-		[matches]: cue("[for p in _named if p.cluster == _cluster {p}]"),
+		[matches_]: cue("[for p in _named if p.cluster == _cluster {p}]"),
 		errs: cue(String.raw`[
 	if len(_named) == 0 {
 		"application \(_ns)/\(params.app.value) reports no component \(params.component.value)"
@@ -105,15 +101,15 @@ console.log(defineSource({
 	},
 ]`),
 		[svc]: cue("[if len(_matches) \u003e 0 {_matches[0].svc}, {}][0]"),
-		[traits]: cue("*_svc.traits | []"),
+		[traits]: oneOf([]).default(svc.traits),
 		output: {
 			name: p.component,
-			healthy: cue("*_svc.healthy | false"),
-			workloadHealthy: cue("*_svc.workloadHealthy | false"),
-			message: cue("*_svc.message | \"\""),
-			details: cue("*_svc.details | {}"),
+			healthy: oneOf(false).default(svc.healthy),
+			workloadHealthy: oneOf(false).default(svc.workloadHealthy),
+			message: oneOf("").default(svc.message),
+			details: oneOf({}).default(svc.details),
 			cluster: cluster,
-			namespace: cue("*_svc.namespace | _ns"),
+			namespace: oneOf(ns).default(svc.namespace),
 			// Keyed by type, so where a component carries two traits of one type the first wins:
 			// the guard emits an entry only at the first index of its type.
 			traits: cue(String.raw`{

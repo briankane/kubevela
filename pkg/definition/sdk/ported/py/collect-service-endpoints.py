@@ -1,7 +1,7 @@
 """collect-service-endpoints, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
-from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, each, eq,
-                                     hidden, local, ne, not_, or_, param_refs, raw_param)
+from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, any_type, call, context, cue, decl,
+                                     each, eq, hidden, list_type, local, ne, not_, one_of, or_, param_refs, raw_param)
 from vela_definitions.roles import define_workflow_step
 from vela_definitions.providers import BuiltinConditionalWait, BuiltinConditionalWaitParams
 
@@ -18,8 +18,8 @@ print(define_workflow_step(
 	description="Collect service endpoints for the application.",
 	category="Application Delivery",
 	params=decl({
-		"name": string().describe("Specify the name of the application").default(cue("context.name")),
-		"namespace": string().describe("Specify the namespace of the application").default(cue("context.namespace")),
+		"name": string().describe("Specify the name of the application").default(ctx.name),
+		"namespace": string().describe("Specify the namespace of the application").default(ctx.namespace),
 		"components": list_of(string()).describe("Filter the component of the endpoints").optional(),
 		"port": integer().describe("Filter the port of the endpoints").optional(),
 		"portName": string().describe("Filter the port name of the endpoints").optional(),
@@ -41,14 +41,14 @@ print(define_workflow_step(
 			},
 		}),
 		"outputs": {
-			"eps_port_name_filtered": cue("*[] | [...]"),
+			"eps_port_name_filtered": one_of(list_type(any_type)).default([]),
 			If(not_(p.portName.is_set())): {
 				"eps_port_name_filtered": collect["$returns"].list,
 			},
 			If(p.portName.is_set()): {
 				"eps_port_name_filtered": cue("[for ep in collect.$returns.list if params.portName.value == ep.endpoint.portName {ep}]"),
 			},
-			"eps_port_filtered": cue("*[] | [...]"),
+			"eps_port_filtered": one_of(list_type(any_type)).default([]),
 			If(not_(p.port.is_set())): {
 				"eps_port_filtered": eps_port_name_filtered,
 			},
@@ -56,7 +56,7 @@ print(define_workflow_step(
 				"eps_port_filtered": cue("[for ep in eps_port_name_filtered if params.port.value == ep.endpoint.port {ep}]"),
 			},
 			"eps": eps_port_filtered,
-			"endpoints": cue("*[] | [...]"),
+			"endpoints": one_of(list_type(any_type)).default([]),
 			If(p.outer.is_set()): {
 				"tmps": cue(r'''[for ep in eps {
 	ep

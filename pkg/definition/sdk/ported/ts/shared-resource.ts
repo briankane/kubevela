@@ -35,7 +35,7 @@ console.log(definePolicy({
 		[Let("SelectorRules")]: all(policySchema, {
 			params: {
 				rules: {
-					type: cue("[...#SelectorRule]"),
+					type: listType(selectorRule),
 				},
 			},
 		}),
@@ -43,8 +43,8 @@ console.log(definePolicy({
 	with: [selectorRules],
 	description: "Configure the resources to be sharable across applications.",
 	params: decl({
-		"rules": rawParam(String.raw`{
-	description: "Specify the list of rules to control shared-resource strategy at resource level.\nThe selected resource will be sharable across applications. (That means multiple applications\ncan all read it without conflict, but only the first one can write it)"
-}`),
+		"rules": {
+			description: "Specify the list of rules to control shared-resource strategy at resource level.\nThe selected resource will be sharable across applications. (That means multiple applications\ncan all read it without conflict, but only the first one can write it)",
+		},
 	}),
 }));

@@ -13,7 +13,7 @@ pub fn export_data() -> String {
 			"name" => t::string().describe("Specify the name of the export destination").optional(),
 			"namespace" => t::string().describe("Specify the namespace of the export destination").optional(),
 			"kind" => t::one_of(&["ConfigMap", "Secret"]).describe("Specify the kind of the export destination").default("ConfigMap"),
-			"data" => t::cue("{}").describe("Specify the data to export"),
+			"data" => param_of(obj! {}).describe("Specify the data to export"),
 			"topology" => t::string().describe("Specify the topology to export").optional(),
 		}).into(),
 		run: obj! {

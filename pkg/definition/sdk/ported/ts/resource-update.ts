@@ -1,5 +1,5 @@
 // resource-update, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, def, Doc, each, eq, For, If, Let, listType, ne, not, optional, or, paramRefs, rawParam, stringType, t, usage } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, def, Doc, each, eq, For, If, Let, listType, ne, not, oneOf, optional, or, paramOf, paramRefs, rawParam, stringType, t, usage } from "../../ts/typed";
 import { definePolicy } from "../../ts/roles";
 
 const p = paramRefs();
@@ -27,16 +27,16 @@ console.log(definePolicy({
 	},
 	description: "Configure the update strategy for selected resources.",
 	params: decl({
-		"rules": t.cue(String.raw`[...{
-	// +usage=Specify how to select the targets of the rule
-	selector: #RuleSelector
-	// +usage=The update strategy for the target resources
+		"rules": paramOf(listType({
+	[Doc("selector")]: usage("Specify how to select the targets of the rule"),
+	selector: ruleSelector,
+	[Doc("strategy")]: usage("The update strategy for the target resources"),
 	strategy: {
-		// +usage=Specify the op for updating target resources
-		op: *"patch" | "replace"
-		// +usage=Specify which fields would trigger recreation when updated
-		recreateFields?: [...string]
-	}
-}]`).describe("Specify the list of rules to control resource update strategy at resource level.").optional(),
+		[Doc("op")]: usage("Specify the op for updating target resources"),
+		op: oneOf("replace").default("patch"),
+		[Doc(optional("recreateFields"))]: usage("Specify which fields would trigger recreation when updated"),
+		[optional("recreateFields")]: listType(stringType),
+	},
+})).describe("Specify the list of rules to control resource update strategy at resource level.").optional(),
 	}),
 }));

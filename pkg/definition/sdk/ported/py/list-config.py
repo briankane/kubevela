@@ -31,7 +31,7 @@ print(define_workflow_step(
 	description="List the configs of a template, Config-backed and legacy, each once",
 	params=decl({
 		"template": string().describe("Specify the template of the config."),
-		"namespace": raw_param("#ConfigNamespace"),
+		"namespace": configNamespace,
 	}),
 	run={
 		"output": call(ConfigListConfig, ConfigListConfigParams(

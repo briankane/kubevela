@@ -17,7 +17,7 @@ pub fn json_patch() -> String {
 			"*",
 		].into(),
 		params: decl(obj! {
-			"operations" => t::cue("[...{...}]"),
+			"operations" => param_of(list_type(object_type())),
 		}).into(),
 		patch: obj! {
 			"operations" => p("operations"),

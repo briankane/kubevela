@@ -1,5 +1,5 @@
 // hpa, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, def, Doc, each, enumType, eq, For, If, intType, Let, local, ne, not, or, paramRefs, paramsSchema, rawParam, stringType, t, traitSchema } from "../../ts/typed";
+import { all, and, anyType, call, Clause, context, cue, decl, def, Doc, each, enumType, eq, For, If, intType, Let, listType, local, ne, not, oneOf, or, paramOf, paramRefs, paramsSchema, rawParam, stringType, t, traitSchema, usage } from "../../ts/typed";
 import { defineTrait } from "../../ts/roles";
 
 const p = paramRefs();
@@ -54,7 +54,7 @@ console.log(defineTrait({
 		// A metric target: a percentage of the request, or a direct value.
 		[target]: {
 			[type]: enumType("Utilization", "AverageValue"),
-			[value]: cue("_"),
+			[value]: anyType,
 			type: type,
 			[If(eq(type, "Utilization"))]: {
 				averageUtilization: value,
@@ -75,24 +75,24 @@ console.log(defineTrait({
 	description: "Configure k8s HPA for Deployment or Statefulsets",
 	podDisruptive: false,
 	params: decl({
-		"cpu": t.cue(String.raw`{
-	// +usage=Specify resource metrics in terms of percentage("Utilization") or direct value("AverageValue")
-	type: *"Utilization" | "AverageValue"
-	// +usage=Specify the value of CPU utilization or averageValue
-	value: *50 | int
-}`),
-		"mem": t.cue(String.raw`{
-	// +usage=Specify resource metrics in terms of percentage("Utilization") or direct value("AverageValue")
-	type: *"Utilization" | "AverageValue"
-	// +usage=Specify  the value of MEM utilization or averageValue
-	value: *50 | int
-}`).optional(),
-		"podCustomMetrics": t.cue(String.raw`[...{
-	// +usage=Specify name of custom metrics
-	name: string
-	// +usage=Specify target value of custom metrics
-	value: string
-}]`).describe("Specify custom metrics of pod type").optional(),
+		"cpu": paramOf({
+	[Doc("type")]: usage("Specify resource metrics in terms of percentage(\"Utilization\") or direct value(\"AverageValue\")"),
+	type: oneOf("AverageValue").default("Utilization"),
+	[Doc("value")]: usage("Specify the value of CPU utilization or averageValue"),
+	value: intType.default(50),
+}),
+		"mem": paramOf({
+	[Doc("type")]: usage("Specify resource metrics in terms of percentage(\"Utilization\") or direct value(\"AverageValue\")"),
+	type: oneOf("AverageValue").default("Utilization"),
+	[Doc("value")]: usage("Specify  the value of MEM utilization or averageValue"),
+	value: intType.default(50),
+}).optional(),
+		"podCustomMetrics": paramOf(listType({
+	[Doc("name")]: usage("Specify name of custom metrics"),
+	name: stringType,
+	[Doc("value")]: usage("Specify target value of custom metrics"),
+	value: stringType,
+})).describe("Specify custom metrics of pod type").optional(),
 	}),
 	outputs: {
 		hpa: {

@@ -10,7 +10,7 @@ pub fn apply_object() -> String {
 		description: "Apply raw kubernetes objects for your workflow steps".into(),
 		category: "Resource Management".into(),
 		params: decl(obj! {
-			"value" => t::cue("{...}").describe("Specify Kubernetes native resource object to be applied"),
+			"value" => param_of(object_type()).describe("Specify Kubernetes native resource object to be applied"),
 			"cluster" => t::string().describe("The cluster you want to apply the resource to, default is the current control plane cluster").default(""),
 		}).into(),
 		run: obj! {

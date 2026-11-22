@@ -41,14 +41,12 @@ func Affinity() ([]byte, error) {
 		Imports: []string{"list", "strings"},
 		Helpers: sdk.Obj{
 			{labelSelector, sdk.Obj{
-				{sdk.Optional("matchLabels"), sdk.Raw(`{
-	[string]: string
-}`)},
-				{sdk.Optional("matchExpressions"), sdk.Raw(`[...{
-	key:      string
-	operator: *"In" | "NotIn" | "Exists" | "DoesNotExist"
-	values?: [...string]
-}]`)},
+				{sdk.Optional("matchLabels"), sdk.MapType(sdk.StringType)},
+				{sdk.Optional("matchExpressions"), sdk.ListType(sdk.Obj{
+					{"key", sdk.StringType},
+					{"operator", sdk.OneOf("NotIn", "Exists", "DoesNotExist").Default("In")},
+					{sdk.Optional("values"), sdk.ListType(sdk.StringType)},
+				})},
 			}},
 			{podAffinityTerm, sdk.Obj{
 				{sdk.Optional("labelSelector"), labelSelector},
@@ -59,26 +57,26 @@ func Affinity() ([]byte, error) {
 			}},
 			// Pod affinity or anti-affinity rules, as the trait takes them.
 			{podAffinityRules, sdk.Obj{
-				{sdk.Optional("required"), sdk.Raw("[...#PodAffinityTerm]")},
-				{sdk.Optional("preferred"), sdk.Raw(`[...{
-	weight:          int & >=1 & <=100
-	podAffinityTerm: #PodAffinityTerm
-}]`)},
+				{sdk.Optional("required"), sdk.ListType(podAffinityTerm)},
+				{sdk.Optional("preferred"), sdk.ListType(sdk.Obj{
+					{"weight", sdk.IntType.Min(1).Max(100)},
+					{"podAffinityTerm", podAffinityTerm},
+				})},
 			}},
 			{nodeSelectorReq, sdk.Obj{
 				{"key", sdk.StringType},
-				{"operator", sdk.Raw("*\"In\" | \"NotIn\" | \"Exists\" | \"DoesNotExist\" | \"Gt\" | \"Lt\"")},
+				{"operator", sdk.OneOf("NotIn", "Exists", "DoesNotExist", "Gt", "Lt").Default("In")},
 				{sdk.Optional("values"), sdk.ListType(sdk.StringType)},
 			}},
 			{nodeSelectorTerm, sdk.Obj{
-				{sdk.Optional("matchExpressions"), sdk.Raw("[...#NodeSelectorReq]")},
-				{sdk.Optional("matchFields"), sdk.Raw("[...#NodeSelectorReq]")},
+				{sdk.Optional("matchExpressions"), sdk.ListType(nodeSelectorReq)},
+				{sdk.Optional("matchFields"), sdk.ListType(nodeSelectorReq)},
 			}},
 			// Named type so SDK gen-api emits AffinityRules, not Affinity (which would clash with the Affinity() constructor).
 			{affinityRules, sdk.Obj{
-				{sdk.Optional("nodeAffinity"), sdk.Raw("{...}")},
-				{sdk.Optional("podAffinity"), sdk.Raw("{...}")},
-				{sdk.Optional("podAntiAffinity"), sdk.Raw("{...}")},
+				{sdk.Optional("nodeAffinity"), sdk.ObjectType},
+				{sdk.Optional("podAffinity"), sdk.ObjectType},
+				{sdk.Optional("podAntiAffinity"), sdk.ObjectType},
 			}},
 			// Namespace helpers are k8s-objects named *-ns / *-namespace (addon
 			// convention). A webservice named backend-ns is not skipped. raw is skipped.
@@ -183,7 +181,7 @@ func Affinity() ([]byte, error) {
 			// 2) overlay PodSpec fields onto any k8s-objects that already embed a
 			//    pod template (module aux controllers).
 			{sdk.Let("scheduleAppComponents"), sdk.Obj{
-				{"components", sdk.Raw("_")},
+				{"components", sdk.AnyType},
 				{"out", sdk.Raw(`[
 	for c in components {
 		if (#SkipScheduling & {name: c.name, type: c.type}).skip {
@@ -263,43 +261,41 @@ func Affinity() ([]byte, error) {
 			"*",
 		},
 		Params: sdk.Decl(sdk.Obj{
-			{"nodeSelector", sdk.CueType(`{
-	[string]: string
-}`).Describe("Standard Kubernetes nodeSelector; overlays any existing nodeSelector (e.g. from Helm values)").Optional()},
-			{"affinity", sdk.CueType("#AffinityRules").Describe("Raw Kubernetes affinity object. When set, used as-is and takes precedence over the wrapped podAffinity/podAntiAffinity/nodeAffinity fields below.").Optional()},
-			{"podAffinity", sdk.CueType("#PodAffinityRules").Describe("Specify the pod affinity scheduling rules (ignored when affinity is set)").Optional()},
-			{"podAntiAffinity", sdk.CueType("#PodAffinityRules").Describe("Specify the pod anti-affinity scheduling rules (ignored when affinity is set)").Optional()},
-			{"nodeAffinity", sdk.CueType(`{
-	required?: {
-		nodeSelectorTerms: [...#NodeSelectorTerm]
-	}
-	preferred?: [...{
-		weight:     int & >=1 & <=100
-		preference: #NodeSelectorTerm
-	}]
-}`).Describe("Specify the node affinity scheduling rules (ignored when affinity is set)").Optional()},
-			{"tolerations", sdk.CueType(`[...{
-	key?:      string
-	operator?: *"equal" | "Exists"
-	value?:    string
-	effect?:   "NoSchedule" | "PreferNoSchedule" | "NoExecute"
-	// +usage=Specify the period of time the toleration
-	tolerationSeconds?: int
-}]`).Describe("Standard Kubernetes tolerations; overlays any existing tolerations").Optional()},
+			{"nodeSelector", sdk.ParamOf(sdk.MapType(sdk.StringType)).Describe("Standard Kubernetes nodeSelector; overlays any existing nodeSelector (e.g. from Helm values)").Optional()},
+			{"affinity", sdk.ParamOf(affinityRules).Describe("Raw Kubernetes affinity object. When set, used as-is and takes precedence over the wrapped podAffinity/podAntiAffinity/nodeAffinity fields below.").Optional()},
+			{"podAffinity", sdk.ParamOf(podAffinityRules).Describe("Specify the pod affinity scheduling rules (ignored when affinity is set)").Optional()},
+			{"podAntiAffinity", sdk.ParamOf(podAffinityRules).Describe("Specify the pod anti-affinity scheduling rules (ignored when affinity is set)").Optional()},
+			{"nodeAffinity", sdk.ParamOf(sdk.Obj{
+				{sdk.Optional("required"), sdk.Obj{
+					{"nodeSelectorTerms", sdk.ListType(nodeSelectorTerm)},
+				}},
+				{sdk.Optional("preferred"), sdk.ListType(sdk.Obj{
+					{"weight", sdk.IntType.Min(1).Max(100)},
+					{"preference", nodeSelectorTerm},
+				})},
+			}).Describe("Specify the node affinity scheduling rules (ignored when affinity is set)").Optional()},
+			{"tolerations", sdk.ParamOf(sdk.ListType(sdk.Obj{
+				{sdk.Optional("key"), sdk.StringType},
+				{sdk.Optional("operator"), sdk.OneOf("Exists").Default("equal")},
+				{sdk.Optional("value"), sdk.StringType},
+				{sdk.Optional("effect"), sdk.EnumType("NoSchedule", "PreferNoSchedule", "NoExecute")},
+				{sdk.Doc(sdk.Optional("tolerationSeconds")), sdk.Usage("Specify the period of time the toleration")},
+				{sdk.Optional("tolerationSeconds"), sdk.IntType},
+			})).Describe("Standard Kubernetes tolerations; overlays any existing tolerations").Optional()},
 			{"schedulerName", sdk.String().Describe("Name of the scheduler to use").Optional()},
 			{"priorityClassName", sdk.String().Describe("PriorityClass name for the pod").Optional()},
-			{"topologySpreadConstraints", sdk.CueType(`[...{
-	// Kubernetes rejects maxSkew < 1
-	maxSkew:           int & >=1
-	topologyKey:       string
-	whenUnsatisfiable: *"DoNotSchedule" | "ScheduleAnyway"
-	labelSelector?:    #LabelSelector
-	// Kubernetes rejects minDomains < 1; only meaningful with DoNotSchedule
-	minDomains?: int & >=1
-	matchLabelKeys?: [...string]
-	nodeAffinityPolicy?: *"Honor" | "Ignore"
-	nodeTaintsPolicy?:   *"Honor" | "Ignore"
-}]`).Describe("Standard Kubernetes topologySpreadConstraints; overlays any existing constraints").Optional()},
+			{"topologySpreadConstraints", sdk.ParamOf(sdk.ListType(sdk.Obj{
+				{sdk.Doc("maxSkew"), "Kubernetes rejects maxSkew < 1"},
+				{"maxSkew", sdk.IntType.Min(1)},
+				{"topologyKey", sdk.StringType},
+				{"whenUnsatisfiable", sdk.OneOf("ScheduleAnyway").Default("DoNotSchedule")},
+				{sdk.Optional("labelSelector"), labelSelector},
+				{sdk.Doc(sdk.Optional("minDomains")), "Kubernetes rejects minDomains < 1; only meaningful with DoNotSchedule"},
+				{sdk.Optional("minDomains"), sdk.IntType.Min(1)},
+				{sdk.Optional("matchLabelKeys"), sdk.ListType(sdk.StringType)},
+				{sdk.Optional("nodeAffinityPolicy"), sdk.OneOf("Ignore").Default("Honor")},
+				{sdk.Optional("nodeTaintsPolicy"), sdk.OneOf("Ignore").Default("Honor")},
+			})).Describe("Standard Kubernetes topologySpreadConstraints; overlays any existing constraints").Optional()},
 		}),
 		// Trait fields overlay chart values / prior specs (author intent wins).
 		Patch: sdk.Obj{

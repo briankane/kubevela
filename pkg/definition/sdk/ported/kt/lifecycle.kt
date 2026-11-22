@@ -22,7 +22,7 @@ fun lifecycle(): String = defineTrait(
 				"jobs.batch",
 			)),
 		)),
-		port to all(intType, cue(">=1"), cue("<=65535")),
+		port to intType.min(1).max(65535),
 		lifeCycleHandler to obj(
 			optional("exec") to obj(
 				"command" to listType(stringType),
@@ -31,11 +31,11 @@ fun lifecycle(): String = defineTrait(
 				optional("path") to stringType,
 				"port" to port,
 				optional("host") to stringType,
-				"scheme" to cue("*\"HTTP\" | \"HTTPS\""),
-				optional("httpHeaders") to cue("""[...{
-	name:  string
-	value: string
-}]"""),
+				"scheme" to oneOf("HTTPS").default("HTTP"),
+				optional("httpHeaders") to listType(obj(
+					"name" to stringType,
+					"value" to stringType,
+				)),
 			),
 			optional("tcpSocket") to obj(
 				"port" to port,
@@ -46,23 +46,23 @@ fun lifecycle(): String = defineTrait(
 	with = listOf(podTrait),
 	description = "Add lifecycle hooks for every container of K8s pod for your workload which follows the pod spec in path 'spec.template'.",
 	params = decl(obj(
-		"postStart" to t.cue("#LifeCycleHandler").optional(),
-		"preStop" to t.cue("#LifeCycleHandler").optional(),
+		"postStart" to paramOf(lifeCycleHandler).optional(),
+		"preStop" to paramOf(lifeCycleHandler).optional(),
 	)),
 	patch = obj(
 		"spec" to obj(
 			"template" to obj(
 				"spec" to obj(
-					"containers" to cue("""[...{
-	lifecycle: {
-		if params.postStart.value != _|_ {
-			postStart: params.postStart.value
-		}
-		if params.preStop.value != _|_ {
-			preStop: params.preStop.value
-		}
-	}
-}]"""),
+					"containers" to listType(obj(
+						"lifecycle" to obj(
+							If(p("postStart").isSet()) to obj(
+								"postStart" to p("postStart"),
+							),
+							If(p("preStop").isSet()) to obj(
+								"preStop" to p("preStop"),
+							),
+						),
+					)),
 				),
 			),
 		),

@@ -14,8 +14,8 @@ pub fn collect_service_endpoints() -> String {
 		description: "Collect service endpoints for the application.".into(),
 		category: "Application Delivery".into(),
 		params: decl(obj! {
-			"name" => t::string().describe("Specify the name of the application").default_cue("context.name"),
-			"namespace" => t::string().describe("Specify the namespace of the application").default_cue("context.namespace"),
+			"name" => t::string().describe("Specify the name of the application").default_from(ctx().get("name")),
+			"namespace" => t::string().describe("Specify the namespace of the application").default_from(ctx().get("namespace")),
 			"components" => t::list(t::string()).describe("Filter the component of the endpoints").optional(),
 			"port" => t::int().describe("Filter the port of the endpoints").optional(),
 			"portName" => t::string().describe("Filter the port name of the endpoints").optional(),
@@ -37,14 +37,14 @@ pub fn collect_service_endpoints() -> String {
 				},
 			}),
 			"outputs" => obj! {
-				"eps_port_name_filtered" => cue("*[] | [...]"),
+				"eps_port_name_filtered" => one_of!(list_type(any_type())).default(arr![]),
 				If(not(p("portName").is_set())) => obj! {
 					"eps_port_name_filtered" => collect.get("$returns").get("list"),
 				},
 				If(p("portName").is_set()) => obj! {
 					"eps_port_name_filtered" => cue("[for ep in collect.$returns.list if params.portName.value == ep.endpoint.portName {ep}]"),
 				},
-				"eps_port_filtered" => cue("*[] | [...]"),
+				"eps_port_filtered" => one_of!(list_type(any_type())).default(arr![]),
 				If(not(p("port").is_set())) => obj! {
 					"eps_port_filtered" => eps_port_name_filtered.clone(),
 				},
@@ -52,7 +52,7 @@ pub fn collect_service_endpoints() -> String {
 					"eps_port_filtered" => cue("[for ep in eps_port_name_filtered if params.port.value == ep.endpoint.port {ep}]"),
 				},
 				"eps" => eps_port_filtered.clone(),
-				"endpoints" => cue("*[] | [...]"),
+				"endpoints" => one_of!(list_type(any_type())).default(arr![]),
 				If(p("outer").is_set()) => obj! {
 					"tmps" => cue(r#"[for ep in eps {
 	ep

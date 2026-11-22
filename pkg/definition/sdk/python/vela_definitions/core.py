@@ -129,7 +129,7 @@ def when(cond: Val[bool], v: T) -> T:
 def _cue(v: Any) -> str:
     if isinstance(v, Ref):
         return v._path
-    return json.dumps(_publish(v))
+    return json.dumps(_publish(v), ensure_ascii=False)
 
 
 def _condition(v: Any) -> Optional[str]:
@@ -145,6 +145,8 @@ def _publish(v: Any) -> Any:
     conditionally under a "$if <condition>" key."""
     if isinstance(v, Ref):
         return {"$cue": v._path}
+    if hasattr(v, "_document"):
+        return _publish(v._document())
     if isinstance(v, _When):
         return _publish(v.v)
     if isinstance(v, TypeOf):

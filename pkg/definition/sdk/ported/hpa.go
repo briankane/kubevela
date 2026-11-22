@@ -73,7 +73,7 @@ func Hpa() ([]byte, error) {
 			// A metric target: a percentage of the request, or a direct value.
 			{target, sdk.Obj{
 				{type_, sdk.EnumType("Utilization", "AverageValue")},
-				{value, sdk.Raw("_")},
+				{value, sdk.AnyType},
 				{"type", type_},
 				{sdk.If(sdk.Eq(type_, "Utilization")), sdk.Obj{
 					{"averageUtilization", value},
@@ -94,24 +94,24 @@ func Hpa() ([]byte, error) {
 		Description:   "Configure k8s HPA for Deployment or Statefulsets",
 		PodDisruptive: false,
 		Params: sdk.Decl(sdk.Obj{
-			{"cpu", sdk.CueType(`{
-	// +usage=Specify resource metrics in terms of percentage("Utilization") or direct value("AverageValue")
-	type: *"Utilization" | "AverageValue"
-	// +usage=Specify the value of CPU utilization or averageValue
-	value: *50 | int
-}`)},
-			{"mem", sdk.CueType(`{
-	// +usage=Specify resource metrics in terms of percentage("Utilization") or direct value("AverageValue")
-	type: *"Utilization" | "AverageValue"
-	// +usage=Specify  the value of MEM utilization or averageValue
-	value: *50 | int
-}`).Optional()},
-			{"podCustomMetrics", sdk.CueType(`[...{
-	// +usage=Specify name of custom metrics
-	name: string
-	// +usage=Specify target value of custom metrics
-	value: string
-}]`).Describe("Specify custom metrics of pod type").Optional()},
+			{"cpu", sdk.ParamOf(sdk.Obj{
+				{sdk.Doc("type"), sdk.Usage("Specify resource metrics in terms of percentage(\"Utilization\") or direct value(\"AverageValue\")")},
+				{"type", sdk.OneOf("AverageValue").Default("Utilization")},
+				{sdk.Doc("value"), sdk.Usage("Specify the value of CPU utilization or averageValue")},
+				{"value", sdk.IntType.Default(50)},
+			})},
+			{"mem", sdk.ParamOf(sdk.Obj{
+				{sdk.Doc("type"), sdk.Usage("Specify resource metrics in terms of percentage(\"Utilization\") or direct value(\"AverageValue\")")},
+				{"type", sdk.OneOf("AverageValue").Default("Utilization")},
+				{sdk.Doc("value"), sdk.Usage("Specify  the value of MEM utilization or averageValue")},
+				{"value", sdk.IntType.Default(50)},
+			}).Optional()},
+			{"podCustomMetrics", sdk.ParamOf(sdk.ListType(sdk.Obj{
+				{sdk.Doc("name"), sdk.Usage("Specify name of custom metrics")},
+				{"name", sdk.StringType},
+				{sdk.Doc("value"), sdk.Usage("Specify target value of custom metrics")},
+				{"value", sdk.StringType},
+			})).Describe("Specify custom metrics of pod type").Optional()},
 		}),
 		Outputs: sdk.Obj{
 			{"hpa", sdk.Obj{

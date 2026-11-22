@@ -29,6 +29,7 @@ func InitContainer() ([]byte, error) {
 	container := sdk.Definition("container")
 	kind := sdk.Definition("kind")
 	addsContainer := sdk.Local("AddsContainer")
+	envVar := sdk.Local("EnvVar")
 	podTrait := sdk.Local("PodTrait")
 	mount := sdk.Local("mount")
 	return sdk.TraitDefinition{
@@ -93,7 +94,7 @@ func InitContainer() ([]byte, error) {
 						{"type", sdk.ListType(sdk.StringType)},
 					}},
 					{"env", sdk.Obj{
-						{"type", sdk.Raw("[...EnvVar]")},
+						{"type", sdk.ListType(envVar)},
 					}},
 				}},
 				// #container is the fields of the added container the parameters above set.
@@ -127,24 +128,24 @@ func InitContainer() ([]byte, error) {
 		Description: "add an init container and use shared volume with pod",
 		Params: sdk.Decl(sdk.Obj{
 			{"imagePullPolicy", sdk.Enum("IfNotPresent", "Always", "Never").Describe("Specify image pull policy for your service").Default("IfNotPresent")},
-			{"cmd", sdk.RawParam(`{
-	description: "Specify the commands run in the init container"
-}`)},
-			{"args", sdk.RawParam(`{
-	description: "Specify the args run in the init container"
-}`)},
-			{"env", sdk.RawParam(`{
-	description: "Specify the env run in the init container"
-}`)},
+			{"cmd", sdk.Obj{
+				{"description", "Specify the commands run in the init container"},
+			}},
+			{"args", sdk.Obj{
+				{"description", "Specify the args run in the init container"},
+			}},
+			{"env", sdk.Obj{
+				{"description", "Specify the env run in the init container"},
+			}},
 			{"mountName", sdk.String().Describe("Specify the mount name of shared volume").Default("workdir")},
 			{"appMountPath", sdk.String().Describe("Specify the mount path of app container")},
 			{"initMountPath", sdk.String().Describe("Specify the mount path of init container")},
-			{"extraVolumeMounts", sdk.CueType(`[...{
-	// +usage=The name of the volume to be mounted
-	name: string
-	// +usage=The mountPath for mount in the init container
-	mountPath: string
-}]`).Describe("Specify the extra volume mounts for the init container")},
+			{"extraVolumeMounts", sdk.ParamOf(sdk.ListType(sdk.Obj{
+				{sdk.Doc("name"), sdk.Usage("The name of the volume to be mounted")},
+				{"name", sdk.StringType},
+				{sdk.Doc("mountPath"), sdk.Usage("The mountPath for mount in the init container")},
+				{"mountPath", sdk.StringType},
+			})).Describe("Specify the extra volume mounts for the init container")},
 		}),
 		Patch: sdk.Obj{
 			{"spec", sdk.Obj{

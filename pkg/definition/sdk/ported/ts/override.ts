@@ -1,5 +1,5 @@
 // override, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, def, Doc, each, eq, For, If, Let, ne, not, optional, or, paramRefs, rawParam, stringType, t, usage } from "../../ts/typed";
+import { all, and, boolType, call, Clause, context, cue, decl, def, Doc, each, eq, For, If, Let, listType, ne, not, objectType, optional, or, paramOf, paramRefs, rawParam, stringType, t, usage } from "../../ts/typed";
 import { definePolicy } from "../../ts/roles";
 
 const p = paramRefs();
@@ -15,21 +15,21 @@ console.log(definePolicy({
 			[Doc(optional("type"))]: usage("Specify the type of the patch component."),
 			[optional("type")]: stringType,
 			[Doc(optional("properties"))]: usage("Specify the properties to override."),
-			[optional("properties")]: cue("{...}"),
+			[optional("properties")]: objectType,
 			[Doc(optional("traits"))]: usage("Specify the traits to override."),
-			[optional("traits")]: cue(String.raw`[...{
-	// +usage=Specify the type of the trait to be patched.
-	type: string
-	// +usage=Specify the properties to override.
-	properties?: {...}
-	// +usage=Specify if the trait should be remove, default false
-	disable: *false | bool
-}]`),
+			[optional("traits")]: listType({
+				[Doc("type")]: usage("Specify the type of the trait to be patched."),
+				type: stringType,
+				[Doc(optional("properties"))]: usage("Specify the properties to override."),
+				[optional("properties")]: objectType,
+				[Doc("disable")]: usage("Specify if the trait should be remove, default false"),
+				disable: boolType.default(false),
+			}),
 		},
 	},
 	description: "Describe the configuration to override when deploying resources, it only works with specified `deploy` step in workflow.",
 	params: decl({
-		"components": t.cue("[...#PatchParams]").describe("Specify the overridden component configuration."),
+		"components": paramOf(listType(patchParams)).describe("Specify the overridden component configuration."),
 		"selector": t.list(t.string()).describe("Specify a list of component names to use, if empty, all components will be selected.").optional(),
 	}),
 }));

@@ -1,5 +1,5 @@
 // export-data, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, listType, ne, not, or, paramRefs, rawParam, stringType, t } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, Doc, each, eq, For, If, Let, listType, ne, not, or, paramOf, paramRefs, rawParam, stringType, t } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
 
 const p = paramRefs();
@@ -15,7 +15,7 @@ console.log(defineWorkflowStep({
 		"name": t.string().describe("Specify the name of the export destination").optional(),
 		"namespace": t.string().describe("Specify the namespace of the export destination").optional(),
 		"kind": t.enum("ConfigMap", "Secret").describe("Specify the kind of the export destination").default("ConfigMap"),
-		"data": t.cue("{}").describe("Specify the data to export"),
+		"data": paramOf({}).describe("Specify the data to export"),
 		"topology": t.string().describe("Specify the topology to export").optional(),
 	}),
 	run: {

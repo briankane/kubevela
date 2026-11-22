@@ -1,5 +1,5 @@
 // create-config, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, def, Doc, each, eq, For, If, Let, local, ne, not, or, parameterSchema, paramRefs, paramsSchema, rawParam, stringType, t, workflowStepSchema } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, def, Doc, each, eq, For, If, Let, local, ne, not, objectType, or, parameterSchema, paramRefs, paramsSchema, rawParam, stringType, t, workflowStepSchema } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
 
 const p = paramRefs();
@@ -53,7 +53,7 @@ console.log(defineWorkflowStep({
 			description: "Specify the template of the config.",
 		},
 		config: {
-			type: cue("{...}"),
+			type: objectType,
 			required: true,
 			description: "Specify the content of the config.",
 		},

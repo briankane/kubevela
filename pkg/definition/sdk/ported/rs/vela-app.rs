@@ -36,7 +36,7 @@ pub fn vela_app() -> String {
 }"#),
 			// The cluster an Application's service entry is placed in, the hub reporting none.
 			clusterOf => obj! {
-				service => cue("_"),
+				service => any_type(),
 				"out" => cue("[if (*#service.cluster | \"\") != \"\" {*#service.cluster | \"\"}, \"local\"][0]"),
 			},
 			// A source reporting live status: kept for a minute, and never served stale.
@@ -65,23 +65,21 @@ pub fn vela_app() -> String {
 			},
 			"components" => list_type(string_type()),
 			"clusters" => list_type(string_type()),
-			"services" => cue(r#"{
-	[string]: {
-		healthy: bool
-		clusters: [string]: {
-			healthy:   bool
-			message:   string
-			namespace: string
-		}
-	}
-}"#),
+			"services" => map_type(obj! {
+				"healthy" => bool_type(),
+				"clusters" => map_type(obj! {
+					"healthy" => bool_type(),
+					"message" => string_type(),
+					"namespace" => string_type(),
+				}),
+			}),
 		}.into(),
 		params: decl(obj! {
 			"name" => t::string().describe("Name of the Application to read"),
 			"namespace" => t::string().describe("Namespace it lives in. Defaults to the consuming Application's own.").optional(),
 		}).into(),
 		run: obj! {
-			ns => cue("*params.namespace.value | context.namespace"),
+			ns => one_of!(ctx().get("namespace")).default(p("namespace")),
 			app => call(KUBE_GET, KubeGetParams {
 				resource: as_val(all!(application_.clone(), obj! {
 					name => p("name"),
@@ -89,15 +87,15 @@ pub fn vela_app() -> String {
 				})),
 				..Default::default()
 			}),
-			status => cue("*_app.$returns.status | {}"),
-			services => cue("*_status.services | []"),
+			status => one_of!(obj! {}).default(app.get("$returns").get("status")),
+			services => one_of!(arr![]).default(status.get("services")),
 			placed => arr![
 				each(For("s", services.clone()), obj! {
 					"name" => s.get("name"),
 					"cluster" => cue("(#ClusterOf & {#service: s}).out"),
 					"healthy" => s.get("healthy"),
-					"message" => cue("*s.message | \"\""),
-					"namespace" => cue("*s.namespace | \"\""),
+					"message" => one_of!("").default(s.get("message")),
+					"namespace" => one_of!("").default(s.get("namespace")),
 				}),
 			],
 			names => cue("[for n in {for p in _placed {\"\\(p.name)\": p.name}} {n}]"),
@@ -105,19 +103,19 @@ pub fn vela_app() -> String {
 			"output" => obj! {
 				"name" => p("name"),
 				"namespace" => ns.clone(),
-				"phase" => cue("*_status.status | \"unknown\""),
+				"phase" => one_of!("unknown").default(status.get("status")),
 				"healthy" => and(cue("(len(_services) > 0)"), eq(cue("len([for s in _services if !s.healthy {s}])"), 0)),
 				If(status.get("latestRevision").is_set()) => obj! {
 					"revision" => status.get("latestRevision").get("name"),
 				},
 				If(status.get("workflow").is_set()) => obj! {
 					"workflow" => obj! {
-						"mode" => cue("*_status.workflow.mode | \"\""),
-						"phase" => cue("*_status.workflow.status | \"unknown\""),
-						"suspend" => cue("*_status.workflow.suspend | false"),
-						"terminated" => cue("*_status.workflow.terminated | false"),
-						"finished" => cue("*_status.workflow.finished | false"),
-						"message" => cue("*_status.workflow.message | \"\""),
+						"mode" => one_of!("").default(status.get("workflow").get("mode")),
+						"phase" => one_of!("unknown").default(status.get("workflow").get("status")),
+						"suspend" => one_of!(false).default(status.get("workflow").get("suspend")),
+						"terminated" => one_of!(false).default(status.get("workflow").get("terminated")),
+						"finished" => one_of!(false).default(status.get("workflow").get("finished")),
+						"message" => one_of!("").default(status.get("workflow").get("message")),
 					},
 				},
 				"components" => names.clone(),

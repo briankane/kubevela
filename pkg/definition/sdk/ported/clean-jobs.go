@@ -32,8 +32,8 @@ func CleanJobs() ([]byte, error) {
 		Description: "clean applied jobs in the cluster",
 		Category:    "Resource Management",
 		Params: sdk.Decl(sdk.Obj{
-			{"labelselector", sdk.CueType("{...}").Optional()},
-			{"namespace", sdk.String().DefaultCue("context.namespace")},
+			{"labelselector", sdk.ParamOf(sdk.ObjectType).Optional()},
+			{"namespace", sdk.String().DefaultFrom(ctx.Get("namespace"))},
 		}),
 		Run: sdk.Obj{
 			// Interpolating resolves the parameter's default before it meets kube.#Delete's own default.

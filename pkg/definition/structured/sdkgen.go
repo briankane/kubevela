@@ -72,8 +72,20 @@ type (
 	}
 	// gSchema is one of the definition package's schemas, such as #Component.
 	gSchema struct{ name string }
+	// gTypeOp is a type built from others: any, object (an open struct),
+	// list, map, oneOf and closed take args; matches, notMatches, min, max,
+	// above and below constrain args[0] by lit. def is the default, if any.
+	gTypeOp struct {
+		op   string
+		args []gNode
+		lit  gNode
+		def  gNode
+	}
 	gParams struct{ params []gParam }
 	gParam  struct {
+		// node is the parameter declared whole, and typNode its type, where
+		// they are the SDK's own and builder has no name for them.
+		node, typNode                        gNode
 		name, raw, typ, desc, short, removed string
 		defSrc                               string
 		def                                  gNode
@@ -204,6 +216,8 @@ func conjuncts(e ast.Expr) []ast.Expr {
 
 type converter struct {
 	scope   map[string]int // the let and for variables in scope
+	// describing is whether a field's comment is published, as a parameter's is.
+	describing bool
 	alias   string
 	imports map[string]string              // import path by the name the file uses
 	bind    map[string]map[string]*genType // what each package function takes
@@ -266,10 +280,18 @@ func (c *converter) value(e ast.Expr) gNode {
 			return gLit{nil}
 		case "string", "int", "bool", "number":
 			return gType{typ: x.Name}
+		case "_":
+			return gTypeOp{op: "any"}
 		}
 	case *ast.SelectorExpr:
 		if isIdentNamed(x.X, c.alias) && schemaNames[labelName(x.Sel)] {
 			return gSchema{strings.TrimPrefix(labelName(x.Sel), "#")}
+		}
+	case *ast.CallExpr:
+		if isIdentNamed(x.Fun, "close") && len(x.Args) == 1 {
+			if v := c.value(x.Args[0]); !isRaw(v) {
+				return gTypeOp{op: "closed", args: []gNode{v}}
+			}
 		}
 	case *ast.IndexExpr:
 		if v, d, ok := orElse(x); ok {
@@ -278,12 +300,26 @@ func (c *converter) value(e ast.Expr) gNode {
 			}
 		}
 	case *ast.StructLit:
+		if t, ok := c.structType(x); ok {
+			return t
+		}
 		if o, ok := c.object(x, false); ok {
 			return kubeObject(o)
 		}
 	case *ast.ListLit:
 		if t, ok := typeText(x); ok {
 			return gType{typ: t}
+		}
+		if len(x.Elts) == 1 {
+			if e, ok := x.Elts[0].(*ast.Ellipsis); ok {
+				elem := gNode(gTypeOp{op: "any"})
+				if e.Type != nil {
+					elem = c.value(e.Type)
+				}
+				if !isRaw(elem) {
+					return gTypeOp{op: "list", args: []gNode{elem}}
+				}
+			}
 		}
 		if l, ok := c.list(x); ok {
 			return l
@@ -308,6 +344,9 @@ func (c *converter) value(e ast.Expr) gNode {
 		case x.Op == token.AND:
 			if call, ok := c.call(x); ok {
 				return call
+			}
+			if t, ok := c.constrained(x); ok {
+				return t
 			}
 			var items []gNode
 			native := false
@@ -357,6 +396,63 @@ func (c *converter) value(e ast.Expr) gNode {
 var schemaNames = map[string]bool{"#Component": true, "#Trait": true, "#Policy": true, "#WorkflowStep": true,
 	"#Source": true, "#Parameter": true, "#Params": true, "#Status": true}
 
+// constraintOps are the methods constraining a type, by CUE's unary operator.
+var constraintOps = map[token.Token]string{token.MAT: "matches", token.NMAT: "notMatches", token.GEQ: "min",
+	token.LEQ: "max", token.GTR: "above", token.LSS: "below"}
+
+// constrained is T & =~"re", T & >=1 & <=9 and the like: a type the SDK
+// names, constrained by literals.
+func (c *converter) constrained(x *ast.BinaryExpr) (gNode, bool) {
+	cs := conjuncts(x)
+	t := c.value(cs[0])
+	switch t.(type) {
+	case gType, gTypeOp:
+	default:
+		return nil, false
+	}
+	for _, e := range cs[1:] {
+		u, ok := e.(*ast.UnaryExpr)
+		if !ok {
+			return nil, false
+		}
+		op, ok := constraintOps[u.Op]
+		lit, isLit := c.value(u.X).(gLit)
+		if !ok || !isLit {
+			return nil, false
+		}
+		t = gTypeOp{op: op, args: []gNode{t}, lit: lit}
+	}
+	return t, true
+}
+
+// structType is {...}, any struct, or {[string]: T}, a struct of T by name.
+func (c *converter) structType(s *ast.StructLit) (gNode, bool) {
+	var elts []ast.Decl
+	for _, e := range s.Elts {
+		if _, ok := e.(*ast.CommentGroup); !ok {
+			elts = append(elts, e)
+		}
+	}
+	if len(elts) != 1 {
+		return nil, false
+	}
+	switch x := elts[0].(type) {
+	case *ast.Ellipsis:
+		if x.Type == nil {
+			return gTypeOp{op: "object"}, true
+		}
+	case *ast.Field:
+		l, ok := x.Label.(*ast.ListLit)
+		if !ok || len(l.Elts) != 1 || !isIdentNamed(l.Elts[0].(ast.Expr), "string") || x.Constraint != token.ILLEGAL {
+			return nil, false
+		}
+		if v := c.value(x.Value); !isRaw(v) {
+			return gTypeOp{op: "map", args: []gNode{v}}, true
+		}
+	}
+	return nil, false
+}
+
 // typeText is the type a list of one element type is, as builder reads it.
 func typeText(l *ast.ListLit) (string, bool) {
 	if len(l.Elts) != 1 {
@@ -393,33 +489,58 @@ func (c *converter) disjunction(x *ast.BinaryExpr) (gNode, bool) {
 	flat(x)
 	if len(ds) == 2 {
 		if u, ok := ds[0].(*ast.UnaryExpr); ok && u.Op == token.MUL {
-			t, ok := c.value(ds[1]).(gType)
-			if !ok || t.def != nil {
-				return nil, false
+			if t, ok := c.value(ds[1]).(gType); ok && t.def == nil {
+				if d := c.value(u.X); !isRaw(d) && !isType(d) {
+					return gType{typ: t.typ, def: d}, true
+				}
 			}
-			d := c.value(u.X)
-			if isRaw(d) {
-				return nil, false
-			}
-			if _, isType := d.(gType); isType {
-				return nil, false
-			}
-			return gType{typ: t.typ, def: d}, true
 		}
 	}
 	texts := make([]string, len(ds))
+	enum := true
 	for i, d := range ds {
 		b, ok := d.(*ast.BasicLit)
 		if !ok || b.Kind != token.STRING {
-			return nil, false
+			enum = false
+			break
 		}
 		texts[i] = b.Value
 	}
-	t := strings.Join(texts, " | ")
-	if k, _ := builder(t); k != "enum" {
-		return nil, false
+	if t := strings.Join(texts, " | "); enum {
+		if k, _ := builder(t); k == "enum" {
+			return gType{typ: t}, true
+		}
 	}
-	return gType{typ: t}, true
+	// Any other: one of the alternatives, the default first if it has one.
+	var def gNode
+	var alts []gNode
+	for i, d := range ds {
+		if u, ok := d.(*ast.UnaryExpr); ok && u.Op == token.MUL {
+			if i != 0 || def != nil {
+				return nil, false
+			}
+			d = u.X
+			def = c.value(d)
+			if isRaw(def) {
+				return nil, false
+			}
+			continue
+		}
+		v := c.value(d)
+		if isRaw(v) {
+			return nil, false
+		}
+		alts = append(alts, v)
+	}
+	return gTypeOp{op: "oneOf", args: alts, def: def}, true
+}
+
+func isType(n gNode) bool {
+	switch n.(type) {
+	case gType, gTypeOp:
+		return true
+	}
+	return false
 }
 
 // orElse reads [if v != _|_ {v}, d][0]: v when it is set, otherwise d.
@@ -595,6 +716,9 @@ func (c *converter) object(s *ast.StructLit, top bool) (gObj, bool) {
 				name += "!"
 			}
 			doc, note := docOf(x)
+			if c.describing {
+				doc, note = docLines(x)
+			}
 			f := gField{kind: fPlain, key: name, doc: doc, note: note}
 			if ps, ok := x.Value.(*ast.StructLit); ok && top && name == "params" {
 				if p, ok := c.params(ps); ok {
@@ -631,6 +755,14 @@ func (c *converter) object(s *ast.StructLit, top bool) (gObj, bool) {
 		}
 	}
 	return gObj{merge(fields)}, true
+}
+
+// describe has the fields converted until the returned func runs publish
+// their comments, as a parameter's fields do.
+func (c *converter) describe() func() {
+	was := c.describing
+	c.describing = true
+	return func() { c.describing = was }
 }
 
 // cuePredeclared are the identifiers CUE declares itself.
@@ -705,6 +837,31 @@ func docOf(n ast.Node) (markers, rest []string) {
 	return markers, rest
 }
 
+// docLines is n's doc comment, every line, as a parameter's field publishes
+// it: the schema reads its text as the field's description, which has two
+// empty lines between one comment and the next. A comment after the field,
+// which CUE attaches to the last field of a struct, is kept as the code's
+// comment, since nothing but its place makes it the field's.
+func docLines(n ast.Node) (doc, note []string) {
+	for _, cg := range ast.Comments(n) {
+		if !cg.Doc {
+			continue
+		}
+		for _, cm := range cg.List {
+			line := strings.TrimPrefix(strings.TrimPrefix(cm.Text, "//"), " ")
+			if cg.Position > 0 {
+				note = append(note, line)
+				continue
+			}
+			if len(doc) > 0 && cm == cg.List[0] {
+				doc = append(doc, "", "")
+			}
+			doc = append(doc, line)
+		}
+	}
+	return doc, note
+}
+
 // merge joins fields of one name, or one clause, as CUE unifies them: two
 // objects into one, anything else as the values unified.
 func merge(fields []gField) []gField {
@@ -771,19 +928,36 @@ func (c *converter) params(s *ast.StructLit) (gParams, bool) {
 			}
 			texts[i] = strings.TrimSpace(t)
 		}
-		out.params = append(out.params, gParam{name: name, raw: strings.Join(texts, " & ")})
+		p := gParam{name: name, raw: strings.Join(texts, " & ")}
+		undescribe := c.describe()
+		var items []gNode
+		for _, v := range vs {
+			if n := c.value(v); !isRaw(n) {
+				items = append(items, n)
+			}
+		}
+		undescribe()
+		if len(items) == len(vs) {
+			p.node = gAll{items}
+		}
+		out.params = append(out.params, p)
 	}
 	return out, true
 }
 
 func (c *converter) param(name string, v ast.Expr) gParam {
+	defer c.describe()()
 	p := gParam{name: name}
 	rawParam := func() gParam {
 		t, err := nodeText(v)
 		if err != nil {
 			panic(err)
 		}
-		return gParam{name: name, raw: strings.TrimSpace(t)}
+		out := gParam{name: name, raw: strings.TrimSpace(t)}
+		if n := c.value(v); !isRaw(n) {
+			out.node = n
+		}
+		return out
 	}
 	s, ok := v.(*ast.StructLit)
 	if !ok {
@@ -827,6 +1001,9 @@ func (c *converter) param(name string, v ast.Expr) gParam {
 				return rawParam()
 			}
 			p.typ = strings.TrimSpace(t)
+			if n := c.value(f.Value); !isRaw(n) {
+				p.typNode = n
+			}
 		case "default":
 			p.def, hasDefault = c.value(f.Value), true
 			t, err := nodeText(f.Value)

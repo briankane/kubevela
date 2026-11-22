@@ -35,12 +35,12 @@ pub fn k8s_update_strategy() -> String {
 		params: decl(obj! {
 			"targetAPIVersion" => t::string().describe("Specify the apiVersion of target").default("apps/v1"),
 			"targetKind" => t::one_of(&["Deployment", "StatefulSet", "DaemonSet"]).describe("Specify the kind of target").default("Deployment"),
-			"strategy" => t::cue(r#"{
-	// +usage=Specify the strategy type
-	type: *"RollingUpdate" | "Recreate" | "OnDelete"
-	// +usage=Specify the parameters of rollong update strategy
-	rollingStrategy?: #Rolling
-}"#).describe("Specify the strategy of update"),
+			"strategy" => param_of(obj! {
+			Doc("type") => usage("Specify the strategy type"),
+			"type" => one_of!("Recreate", "OnDelete").default("RollingUpdate"),
+			Doc(optional("rollingStrategy")) => usage("Specify the parameters of rollong update strategy"),
+			optional("rollingStrategy") => rolling.clone(),
+		}).describe("Specify the strategy of update"),
 		}).into(),
 		patch: obj! {
 			"spec" => obj! {

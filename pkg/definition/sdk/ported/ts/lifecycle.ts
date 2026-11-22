@@ -1,5 +1,5 @@
 // lifecycle, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, def, Doc, each, eq, For, If, intType, Let, listType, local, ne, not, optional, or, paramRefs, rawParam, stringType, t, traitSchema } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, def, Doc, each, eq, For, If, intType, Let, listType, local, ne, not, oneOf, optional, or, paramOf, paramRefs, rawParam, stringType, t, traitSchema } from "../../ts/typed";
 import { defineTrait } from "../../ts/roles";
 
 const p = paramRefs();
@@ -22,7 +22,7 @@ console.log(defineTrait({
 				"jobs.batch",
 			]),
 		}),
-		[port]: all(intType, cue("\u003e=1"), cue("\u003c=65535")),
+		[port]: intType.min(1).max(65535),
 		[lifeCycleHandler]: {
 			[optional("exec")]: {
 				command: listType(stringType),
@@ -31,11 +31,11 @@ console.log(defineTrait({
 				[optional("path")]: stringType,
 				port: port,
 				[optional("host")]: stringType,
-				scheme: cue("*\"HTTP\" | \"HTTPS\""),
-				[optional("httpHeaders")]: cue(String.raw`[...{
-	name:  string
-	value: string
-}]`),
+				scheme: oneOf("HTTPS").default("HTTP"),
+				[optional("httpHeaders")]: listType({
+					name: stringType,
+					value: stringType,
+				}),
 			},
 			[optional("tcpSocket")]: {
 				port: port,
@@ -46,23 +46,23 @@ console.log(defineTrait({
 	with: [podTrait],
 	description: "Add lifecycle hooks for every container of K8s pod for your workload which follows the pod spec in path 'spec.template'.",
 	params: decl({
-		"postStart": t.cue("#LifeCycleHandler").optional(),
-		"preStop": t.cue("#LifeCycleHandler").optional(),
+		"postStart": paramOf(lifeCycleHandler).optional(),
+		"preStop": paramOf(lifeCycleHandler).optional(),
 	}),
 	patch: {
 		spec: {
 			template: {
 				spec: {
-					containers: cue(String.raw`[...{
-	lifecycle: {
-		if params.postStart.value != _|_ {
-			postStart: params.postStart.value
-		}
-		if params.preStop.value != _|_ {
-			preStop: params.preStop.value
-		}
-	}
-}]`),
+					containers: listType({
+						lifecycle: {
+							[If(p.postStart.isSet())]: {
+								postStart: p.postStart,
+							},
+							[If(p.preStop.isSet())]: {
+								preStop: p.preStop,
+							},
+						},
+					}),
 				},
 			},
 		},

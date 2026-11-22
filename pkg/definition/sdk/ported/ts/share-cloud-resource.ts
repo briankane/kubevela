@@ -1,5 +1,5 @@
 // share-cloud-resource, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, def, Doc, each, eq, For, If, Let, local, ne, not, or, paramRefs, paramsSchema, rawParam, stringType, t, workflowStepSchema } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, def, Doc, each, eq, For, If, Let, listType, local, ne, not, optional, or, paramOf, paramRefs, paramsSchema, rawParam, stringType, t, workflowStepSchema } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
 
 const p = paramRefs();
@@ -40,10 +40,10 @@ console.log(defineWorkflowStep({
 	with: [cloudResourceStep],
 	description: "Sync secrets created by terraform component to runtime clusters so that runtime clusters can share the created cloud resource.",
 	params: decl({
-		"placements": t.cue(String.raw`[...{
-	namespace?: string
-	cluster?:   string
-}]`).describe("Declare the location to bind"),
+		"placements": paramOf(listType({
+	[optional("namespace")]: stringType,
+	[optional("cluster")]: stringType,
+})).describe("Declare the location to bind"),
 	}),
 	run: {
 		app: all(cue("op.#ShareCloudResource"), thisApp, {

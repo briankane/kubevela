@@ -1,8 +1,8 @@
 """webhook, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
-from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, def_,
-                                     each, eq, local, ne, not_, or_, param_refs, parameter_schema, raw_param,
-                                     string_type, usage)
+from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, any_type, call, closed, context,
+                                     cue, decl, def_, each, eq, local, ne, not_, object_type, one_of, or_, param_of,
+                                     param_refs, parameter_schema, raw_param, string_type, usage)
 from vela_definitions.roles import define_workflow_step
 from vela_definitions.kinds import application, secret
 from vela_definitions.providers import BuiltinFail, BuiltinFailParams, HttpHTTPDo, HttpHTTPDoParams, KubeRead, KubeReadParams, UtilConvertString, UtilConvertStringParams
@@ -35,7 +35,7 @@ print(define_workflow_step(
 			"key": string_type,
 		},
 		# #Duration is a Go duration string, which the http provider bounds when the step runs.
-		duration: all_of(string_type, cue("=~\"^(([0-9]+(\\\\.[0-9]*)?|\\\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+$\"")),
+		duration: string_type.matches("^(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+$"),
 		requestTimeout: all_of(parameter_schema, {
 			"type": duration,
 			"description": "The timeout of this request (Go duration string, e.g. \"30s\", \"2m\", \"500ms\"). Defaults to 3s when omitted; must be greater than 0 and at most the controller's maximum, 60s by default. Invalid values fail when the step runs.",
@@ -60,9 +60,9 @@ print(define_workflow_step(
 		# from a Secret; opts adds to the request. The body is passed in a struct so
 		# an error in it shows the expression it was built from.
 		postJSONTo: {
-			url: cue("_"),
+			url: any_type,
 			request: cue("{body: _, ...}"),
-			opts: cue("{...}"),
+			opts: object_type,
 			Let("req"): all_of({
 				"header": {
 					"Content-Type": "application/json",
@@ -90,13 +90,13 @@ print(define_workflow_step(
 	description="Send a POST request to the specified Webhook URL. If no request body is specified, the current Application body will be sent by default.",
 	category="External Intergration",
 	params=decl({
-		"url": cue_type(r'''close({
-	value: string
-}) | close({
-	secretRef: #SecretRef
-})''').describe("Specify the webhook url"),
-		"data": cue_type("{...}").describe("Specify the data you want to send").optional(),
-		"timeout": raw_param("#RequestTimeout"),
+		"url": param_of(one_of(closed({
+	"value": string_type,
+}), closed({
+	"secretRef": secretRef,
+}))).describe("Specify the webhook url"),
+		"data": param_of(object_type).describe("Specify the data you want to send").optional(),
+		"timeout": requestTimeout,
 	}),
 	run={
 		If(and_(not_(p.url.value.is_set()), not_(p.url.secretRef.is_set()))): {

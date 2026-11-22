@@ -43,10 +43,10 @@ func Hostalias() ([]byte, error) {
 			"jobs.batch",
 		},
 		Params: sdk.Decl(sdk.Obj{
-			{"hostAliases", sdk.CueType(`[...{
-	ip: string
-	hostnames: [...string]
-}]`).Describe("Specify the hostAliases to add")},
+			{"hostAliases", sdk.ParamOf(sdk.ListType(sdk.Obj{
+				{"ip", sdk.StringType},
+				{"hostnames", sdk.ListType(sdk.StringType)},
+			})).Describe("Specify the hostAliases to add")},
 		}),
 		Errors: sdk.Raw("[for a in aliases if a.ip == _|_ {\"a host alias needs an ip: \\(strings.Join(a.hostnames, \", \"))\"}]"),
 		Patch: sdk.Obj{

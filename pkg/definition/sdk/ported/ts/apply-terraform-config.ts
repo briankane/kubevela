@@ -1,5 +1,5 @@
 // apply-terraform-config, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, def, Doc, each, eq, For, If, Let, local, ne, not, or, paramRefs, rawParam, stringType, t } from "../../ts/typed";
+import { all, and, call, Clause, closed, context, cue, decl, def, Doc, each, eq, For, If, Let, local, ne, not, objectType, oneOf, optional, or, paramOf, paramRefs, rawParam, stringType, t, usage } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
 import { builtin, kube } from "../../ts/providers";
 
@@ -23,21 +23,21 @@ console.log(defineWorkflowStep({
 	attributes: {},
 	category: "Terraform",
 	params: decl({
-		"source": t.cue(String.raw`close({
-	// +usage=directly specify the hcl of the terraform configuration
-	hcl: string
-}) | close({
-	// +usage=specify the remote url of the terraform configuration
-	remote: *"https://github.com/kubevela-contrib/terraform-modules.git" | string
-	// +usage=specify the path of the terraform configuration
-	path?: string
-})`).describe("specify the source of the terraform configuration"),
+		"source": paramOf(oneOf(closed({
+	[Doc("hcl")]: usage("directly specify the hcl of the terraform configuration"),
+	hcl: stringType,
+}), closed({
+	[Doc("remote")]: usage("specify the remote url of the terraform configuration"),
+	remote: stringType.default("https://github.com/kubevela-contrib/terraform-modules.git"),
+	[Doc(optional("path"))]: usage("specify the path of the terraform configuration"),
+	[optional("path")]: stringType,
+}))).describe("specify the source of the terraform configuration"),
 		"deleteResource": t.bool().describe("whether to delete resource").default(true),
-		"variable": t.cue("{...}").describe("the variable in the configuration"),
-		"writeConnectionSecretToRef": t.cue("#NamespacedRef").describe("this specifies the namespace and name of a secret to which any connection details for this managed resource should be written.").optional(),
-		"providerRef": t.cue("#NamespacedRef").describe("providerRef specifies the reference to Provider").optional(),
+		"variable": paramOf(objectType).describe("the variable in the configuration"),
+		"writeConnectionSecretToRef": paramOf(namespacedRef).describe("this specifies the namespace and name of a secret to which any connection details for this managed resource should be written.").optional(),
+		"providerRef": paramOf(namespacedRef).describe("providerRef specifies the reference to Provider").optional(),
 		"region": t.string().describe("region is cloud provider's region. It will override the region in the region field of providerRef").optional(),
-		"jobEnv": t.cue("{...}").describe("the envs for job").optional(),
+		"jobEnv": paramOf(objectType).describe("the envs for job").optional(),
 		"forceDelete": t.bool().describe("forceDelete will force delete Configuration no matter which state it is or whether it has provisioned some resources").default(false),
 	}),
 	run: {

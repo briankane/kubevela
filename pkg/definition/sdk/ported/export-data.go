@@ -34,7 +34,7 @@ func ExportData() ([]byte, error) {
 			{"name", sdk.String().Describe("Specify the name of the export destination").Optional()},
 			{"namespace", sdk.String().Describe("Specify the namespace of the export destination").Optional()},
 			{"kind", sdk.Enum("ConfigMap", "Secret").Describe("Specify the kind of the export destination").Default("ConfigMap")},
-			{"data", sdk.CueType("{}").Describe("Specify the data to export")},
+			{"data", sdk.ParamOf(sdk.Obj{}).Describe("Specify the data to export")},
 			{"topology", sdk.String().Describe("Specify the topology to export").Optional()},
 		}),
 		Run: sdk.Obj{

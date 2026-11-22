@@ -19,8 +19,10 @@ pub fn export2config() -> String {
 		params: decl(obj! {
 			"configName" => t::string().describe("Specify the name of the config map"),
 			"namespace" => t::string().describe("Specify the namespace of the config map").optional(),
-			"data" => t::cue("{}").describe("Specify the data of config map"),
-			"cluster" => raw_param("#ExportCluster & {description: \"Specify the cluster of the config map\"}"),
+			"data" => param_of(obj! {}).describe("Specify the data of config map"),
+			"cluster" => all!(exportCluster.clone(), obj! {
+				"description" => "Specify the cluster of the config map",
+			}),
 		}).into(),
 		run: obj! {
 			"apply" => call(KUBE_APPLY, KubeApplyParams {

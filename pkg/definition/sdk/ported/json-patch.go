@@ -38,7 +38,7 @@ func JsonPatch() ([]byte, error) {
 			"*",
 		},
 		Params: sdk.Decl(sdk.Obj{
-			{"operations", sdk.CueType("[...{...}]")},
+			{"operations", sdk.ParamOf(sdk.ListType(sdk.ObjectType))},
 		}),
 		Patch: sdk.Obj{
 			{"operations", sdk.P("operations")},

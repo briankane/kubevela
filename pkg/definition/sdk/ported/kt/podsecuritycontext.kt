@@ -23,19 +23,19 @@ fun podsecuritycontext(): String = defineTrait(
 		)),
 		securityProfile to obj(
 			"type" to enumType("RuntimeDefault", "Unconfined", "Localhost"),
-			Doc(optional("localhostProfile")) to usage("localhostProfile is required when type is 'Localhost'"),
+			Doc(optional("localhostProfile")) to "+usage:  localhostProfile is required when type is 'Localhost'",
 			optional("localhostProfile") to stringType,
 		),
 	),
 	with = listOf(podTrait),
 	description = "Adds security context to the pod spec in path 'spec.template.spec.securityContext'.",
 	params = decl(obj(
-		"appArmorProfile" to t.cue("#SecurityProfile").describe("Specify the AppArmor profile for the pod").optional(),
+		"appArmorProfile" to paramOf(securityProfile).describe("Specify the AppArmor profile for the pod").optional(),
 		"fsGroup" to t.int().optional(),
 		"runAsGroup" to t.int().optional(),
 		"runAsUser" to t.int().describe("Specify the UID to run the entrypoint of the container process").optional(),
 		"runAsNonRoot" to t.bool().describe("Specify if the container runs as a non-root user").default(true),
-		"seccompProfile" to t.cue("#SecurityProfile").describe("Specify the seccomp profile for the pod").optional(),
+		"seccompProfile" to paramOf(securityProfile).describe("Specify the seccomp profile for the pod").optional(),
 	)),
 	patch = obj(
 		"spec" to obj(

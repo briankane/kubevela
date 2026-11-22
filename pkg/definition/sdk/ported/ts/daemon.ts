@@ -1,5 +1,5 @@
 // daemon, generated from its CUE by structured.GenerateSDK.
-import { all, and, boolType, call, Clause, componentSchema, context, cue, decl, def, Doc, each, enumType, eq, For, hidden, If, intType, labelAppComponent, labelAppComponentRevision, Let, listType, local, ne, not, optional, or, orElse, paramRefs, paramsSchema, patchKey, rawParam, stringType, t, usage } from "../../ts/typed";
+import { all, and, anyType, boolType, call, Clause, componentSchema, context, cue, decl, def, Doc, each, enumType, eq, For, hidden, If, intType, labelAppComponent, labelAppComponentRevision, Let, listType, local, mapType, ne, not, oneOf, optional, or, orElse, paramOf, paramRefs, paramsSchema, patchKey, rawParam, stringType, t, usage } from "../../ts/typed";
 import { defineComponent } from "../../ts/roles";
 
 const p = paramRefs();
@@ -29,6 +29,7 @@ const p_ = local("p");
 const podVolumes = local("podVolumes");
 const portList = local("portList");
 const ready = local("ready");
+const type = local("type");
 const updated = local("updated");
 const v = local("v");
 
@@ -260,7 +261,7 @@ console.log(defineComponent({
 					},
 				},
 			},
-			[exposed]: cue("[...]"),
+			[exposed]: listType(anyType),
 			outputs: cue(String.raw`{
 	(#expose): {
 		when: len(_exposed) != 0
@@ -304,10 +305,10 @@ console.log(defineComponent({
 			path: stringType,
 			[Doc("port")]: usage("The TCP socket within the container to which the HTTP GET request should be directed."),
 			port: intType,
-			[optional("httpHeaders")]: cue(String.raw`[...{
-	name:  string
-	value: string
-}]`),
+			[optional("httpHeaders")]: listType({
+				name: stringType,
+				value: stringType,
+			}),
 		},
 		// #ServiceProbe is the probe of a long-running container, which may name the host and scheme.
 		[serviceProbe]: cue(String.raw`{
@@ -320,113 +321,109 @@ console.log(defineComponent({
 		scheme?: *"HTTP" | string
 	}
 }`),
-		[env]: cue(String.raw`[...{
-	// +usage=Environment variable name
-	name: string
-	// +usage=The value of the environment variable
-	value?: string
-	// +usage=Specifies a source the value of this var should come from
-	valueFrom?: {
-		// +usage=Selects a key of a secret in the pod's namespace
-		secretKeyRef?: {
-			// +usage=The name of the secret in the pod's namespace to select from
-			name: string
-			// +usage=The key of the secret to select from. Must be a valid secret key
-			key: string
-		}
-		// +usage=Selects a key of a config map in the pod's namespace
-		configMapKeyRef?: {
-			// +usage=The name of the config map in the pod's namespace to select from
-			name: string
-			// +usage=The key of the config map to select from. Must be a valid secret key
-			key: string
-		}
-	}
-}]`),
-		[items]: cue(String.raw`[...{
-	key:  string
-	path: string
-	mode: *511 | int
-}]`),
+		[env]: listType({
+			[Doc("name")]: usage("Environment variable name"),
+			name: stringType,
+			[Doc(optional("value"))]: usage("The value of the environment variable"),
+			[optional("value")]: stringType,
+			[Doc(optional("valueFrom"))]: usage("Specifies a source the value of this var should come from"),
+			[optional("valueFrom")]: {
+				[Doc(optional("secretKeyRef"))]: usage("Selects a key of a secret in the pod's namespace"),
+				[optional("secretKeyRef")]: {
+					[Doc("name")]: usage("The name of the secret in the pod's namespace to select from"),
+					name: stringType,
+					[Doc("key")]: usage("The key of the secret to select from. Must be a valid secret key"),
+					key: stringType,
+				},
+				[Doc(optional("configMapKeyRef"))]: usage("Selects a key of a config map in the pod's namespace"),
+				[optional("configMapKeyRef")]: {
+					[Doc("name")]: usage("The name of the config map in the pod's namespace to select from"),
+					name: stringType,
+					[Doc("key")]: usage("The key of the config map to select from. Must be a valid secret key"),
+					key: stringType,
+				},
+			},
+		}),
+		[items]: listType({
+			key: stringType,
+			path: stringType,
+			mode: intType.default(511),
+		}),
 		// #DaemonVolumeMounts has no subPath, and a hostPath mount may be read-only or propagate.
 		[daemonVolumeMounts]: {
 			[Doc(optional("pvc"))]: usage("Mount PVC type volume"),
-			[optional("pvc")]: cue(String.raw`[...{
-	name:      string
-	mountPath: string
-	// +usage=The name of the PVC
-	claimName: string
-}]`),
+			[optional("pvc")]: listType({
+				name: stringType,
+				mountPath: stringType,
+				[Doc("claimName")]: usage("The name of the PVC"),
+				claimName: stringType,
+			}),
 			[Doc(optional("configMap"))]: usage("Mount ConfigMap type volume"),
-			[optional("configMap")]: cue(String.raw`[...{
-	name:        string
-	mountPath:   string
-	defaultMode: *420 | int
-	cmName:      string
-	items?:      #Items
-}]`),
+			[optional("configMap")]: listType({
+				name: stringType,
+				mountPath: stringType,
+				defaultMode: intType.default(420),
+				cmName: stringType,
+				[optional("items")]: items,
+			}),
 			[Doc(optional("secret"))]: usage("Mount Secret type volume"),
-			[optional("secret")]: cue(String.raw`[...{
-	name:        string
-	mountPath:   string
-	defaultMode: *420 | int
-	secretName:  string
-	items?:      #Items
-}]`),
+			[optional("secret")]: listType({
+				name: stringType,
+				mountPath: stringType,
+				defaultMode: intType.default(420),
+				secretName: stringType,
+				[optional("items")]: items,
+			}),
 			[Doc(optional("emptyDir"))]: usage("Mount EmptyDir type volume"),
-			[optional("emptyDir")]: cue(String.raw`[...{
-	name:      string
-	mountPath: string
-	medium:    *"" | "Memory"
-}]`),
+			[optional("emptyDir")]: listType({
+				name: stringType,
+				mountPath: stringType,
+				medium: oneOf("Memory").default(""),
+			}),
 			[Doc(optional("hostPath"))]: usage("Mount HostPath type volume"),
-			[optional("hostPath")]: cue(String.raw`[...{
-	name:              string
-	mountPath:         string
-	mountPropagation?: "None" | "HostToContainer" | "Bidirectional"
-	path:              string
-	readOnly?:         bool
-}]`),
+			[optional("hostPath")]: listType({
+				name: stringType,
+				mountPath: stringType,
+				[optional("mountPropagation")]: enumType("None", "HostToContainer", "Bidirectional"),
+				path: stringType,
+				[optional("readOnly")]: boolType,
+			}),
 		},
-		[legacyVolumes]: cue(String.raw`[...{
-	name:      string
-	mountPath: string
-	// +usage=Specify volume type, options: "pvc","configMap","secret","emptyDir", default to emptyDir
-	type: *"emptyDir" | "pvc" | "configMap" | "secret"
-	if type == "pvc" {
-		claimName: string
-	}
-	if type == "configMap" {
-		defaultMode: *420 | int
-		cmName:      string
-		items?:      #Items
-	}
-	if type == "secret" {
-		defaultMode: *420 | int
-		secretName:  string
-		items?:      #Items
-	}
-	if type == "emptyDir" {
-		medium: *"" | "Memory"
-	}
-}]`),
-		[hostAliases]: cue(String.raw`[...{
-	ip: string
-	hostnames: [...string]
-}]`),
+		[legacyVolumes]: listType({
+			name: stringType,
+			mountPath: stringType,
+			[Doc("type")]: usage("Specify volume type, options: \"pvc\",\"configMap\",\"secret\",\"emptyDir\", default to emptyDir"),
+			type: oneOf("pvc", "configMap", "secret").default("emptyDir"),
+			[If(eq(type, "pvc"))]: {
+				claimName: stringType,
+			},
+			[If(eq(type, "configMap"))]: {
+				defaultMode: intType.default(420),
+				cmName: stringType,
+				[optional("items")]: items,
+			},
+			[If(eq(type, "secret"))]: {
+				defaultMode: intType.default(420),
+				secretName: stringType,
+				[optional("items")]: items,
+			},
+			[If(eq(type, "emptyDir"))]: {
+				medium: oneOf("Memory").default(""),
+			},
+		}),
+		[hostAliases]: listType({
+			ip: stringType,
+			hostnames: listType(stringType),
+		}),
 		// #PodParams are the parameters every workload component shares; the probe and
 		// volumeMounts types differ, so each mixin sets them.
 		[podParams]: all(paramsSchema, {
 			labels: {
-				type: cue(String.raw`{
-	[string]: string
-}`),
+				type: mapType(stringType),
 				description: "Specify the labels in the workload",
 			},
 			annotations: {
-				type: cue(String.raw`{
-	[string]: string
-}`),
+				type: mapType(stringType),
 				description: "Specify the annotations in the workload",
 			},
 			image: {
@@ -544,17 +541,17 @@ console.log(defineComponent({
 	},
 	description: "Describes daemonset services in Kubernetes.",
 	params: decl({
-		"volumeMounts": t.cue("#DaemonVolumeMounts").optional(),
-		"ports": t.cue(String.raw`[...{
-	// +usage=Number of port to expose on the pod's IP address
-	port: int
-	// +usage=Name of the port
-	name?: string
-	// +usage=Protocol for port. Must be UDP, TCP, or SCTP
-	protocol: *"TCP" | "UDP" | "SCTP"
-	// +usage=Specify if the port should be exposed
-	expose: *false | bool
-}]`).optional(),
+		"volumeMounts": paramOf(daemonVolumeMounts).optional(),
+		"ports": paramOf(listType({
+	[Doc("port")]: usage("Number of port to expose on the pod's IP address"),
+	port: intType,
+	[Doc(optional("name"))]: usage("Name of the port"),
+	[optional("name")]: stringType,
+	[Doc("protocol")]: usage("Protocol for port. Must be UDP, TCP, or SCTP"),
+	protocol: oneOf("UDP", "SCTP").default("TCP"),
+	[Doc("expose")]: usage("Specify if the port should be exposed"),
+	expose: boolType.default(false),
+})).optional(),
 		"exposeType": t.enum("ClusterIP", "NodePort", "LoadBalancer", "ExternalName").describe("Specify what kind of Service you want. options: \"ClusterIP\", \"NodePort\", \"LoadBalancer\", \"ExternalName\"").default("ClusterIP").hidden(),
 	}),
 	status: {

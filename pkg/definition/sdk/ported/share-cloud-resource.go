@@ -59,10 +59,10 @@ func ShareCloudResource() ([]byte, error) {
 		With:        []any{cloudResourceStep},
 		Description: "Sync secrets created by terraform component to runtime clusters so that runtime clusters can share the created cloud resource.",
 		Params: sdk.Decl(sdk.Obj{
-			{"placements", sdk.CueType(`[...{
-	namespace?: string
-	cluster?:   string
-}]`).Describe("Declare the location to bind")},
+			{"placements", sdk.ParamOf(sdk.ListType(sdk.Obj{
+				{sdk.Optional("namespace"), sdk.StringType},
+				{sdk.Optional("cluster"), sdk.StringType},
+			})).Describe("Declare the location to bind")},
 		}),
 		Run: sdk.Obj{
 			{"app", sdk.All(sdk.Raw("op.#ShareCloudResource"), thisApp, sdk.Obj{

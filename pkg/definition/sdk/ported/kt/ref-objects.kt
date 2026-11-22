@@ -55,7 +55,7 @@ fun refObjects(): String = defineComponent(
 		"ui-hidden" to "true",
 	),
 	params = decl(obj(
-		"objects" to t.cue("[...#K8sObject]").describe("If specified, application will fetch native Kubernetes objects according to the object description").optional(),
+		"objects" to paramOf(listType(k8sObject)).describe("If specified, application will fetch native Kubernetes objects according to the object description").optional(),
 		"urls" to t.list(t.string()).describe("If specified, the objects in the urls will be loaded.").optional(),
 	)),
 	// A Deployment reports its replicas; anything else is healthy as it stands.

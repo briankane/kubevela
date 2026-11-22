@@ -56,12 +56,12 @@ func K8sUpdateStrategy() ([]byte, error) {
 		Params: sdk.Decl(sdk.Obj{
 			{"targetAPIVersion", sdk.String().Describe("Specify the apiVersion of target").Default("apps/v1")},
 			{"targetKind", sdk.Enum("Deployment", "StatefulSet", "DaemonSet").Describe("Specify the kind of target").Default("Deployment")},
-			{"strategy", sdk.CueType(`{
-	// +usage=Specify the strategy type
-	type: *"RollingUpdate" | "Recreate" | "OnDelete"
-	// +usage=Specify the parameters of rollong update strategy
-	rollingStrategy?: #Rolling
-}`).Describe("Specify the strategy of update")},
+			{"strategy", sdk.ParamOf(sdk.Obj{
+				{sdk.Doc("type"), sdk.Usage("Specify the strategy type")},
+				{"type", sdk.OneOf("Recreate", "OnDelete").Default("RollingUpdate")},
+				{sdk.Doc(sdk.Optional("rollingStrategy")), sdk.Usage("Specify the parameters of rollong update strategy")},
+				{sdk.Optional("rollingStrategy"), rolling},
+			}).Describe("Specify the strategy of update")},
 		}),
 		Patch: sdk.Obj{
 			{"spec", sdk.Obj{

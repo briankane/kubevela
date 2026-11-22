@@ -30,6 +30,7 @@ func Worker() ([]byte, error) {
 	out := sdk.Local("out")
 	ready := sdk.Local("ready")
 	replicas := sdk.Local("replicas")
+	type_ := sdk.Local("type")
 	updated := sdk.Local("updated")
 	v := sdk.Local("v")
 	return sdk.ComponentDefinition{
@@ -47,10 +48,10 @@ func Worker() ([]byte, error) {
 					{"path", sdk.StringType},
 					{sdk.Doc("port"), sdk.Usage("The TCP socket within the container to which the HTTP GET request should be directed.")},
 					{"port", sdk.IntType},
-					{sdk.Optional("httpHeaders"), sdk.Raw(`[...{
-	name:  string
-	value: string
-}]`)},
+					{sdk.Optional("httpHeaders"), sdk.ListType(sdk.Obj{
+						{"name", sdk.StringType},
+						{"value", sdk.StringType},
+					})},
 				}},
 				{sdk.Doc(sdk.Optional("tcpSocket")), sdk.Usage("Instructions for assessing container health by probing a TCP socket. Either this attribute or the exec attribute or the httpGet attribute MUST be specified. This attribute is mutually exclusive with both the exec attribute and the httpGet attribute.")},
 				{sdk.Optional("tcpSocket"), sdk.Obj{
@@ -193,108 +194,108 @@ func Worker() ([]byte, error) {
 			{"imagePullPolicy", sdk.String().Describe("Specify image pull policy for your service").Optional()},
 			{"imagePullSecrets", sdk.ListOf(sdk.String()).Describe("Specify image pull secrets for your service").Optional()},
 			{"cmd", sdk.ListOf(sdk.String()).Describe("Commands to run in the container").Optional()},
-			{"env", sdk.CueType(`[...{
-	// +usage=Environment variable name
-	name: string
-	// +usage=The value of the environment variable
-	value?: string
-	// +usage=Specifies a source the value of this var should come from
-	valueFrom?: {
-		// +usage=Selects a key of a secret in the pod's namespace
-		secretKeyRef?: {
-			// +usage=The name of the secret in the pod's namespace to select from
-			name: string
-			// +usage=The key of the secret to select from. Must be a valid secret key
-			key: string
-		}
-		// +usage=Selects a key of a config map in the pod's namespace
-		configMapKeyRef?: {
-			// +usage=The name of the config map in the pod's namespace to select from
-			name: string
-			// +usage=The key of the config map to select from. Must be a valid secret key
-			key: string
-		}
-	}
-}]`).Describe("Define arguments by using environment variables").Optional()},
+			{"env", sdk.ParamOf(sdk.ListType(sdk.Obj{
+				{sdk.Doc("name"), sdk.Usage("Environment variable name")},
+				{"name", sdk.StringType},
+				{sdk.Doc(sdk.Optional("value")), sdk.Usage("The value of the environment variable")},
+				{sdk.Optional("value"), sdk.StringType},
+				{sdk.Doc(sdk.Optional("valueFrom")), sdk.Usage("Specifies a source the value of this var should come from")},
+				{sdk.Optional("valueFrom"), sdk.Obj{
+					{sdk.Doc(sdk.Optional("secretKeyRef")), sdk.Usage("Selects a key of a secret in the pod's namespace")},
+					{sdk.Optional("secretKeyRef"), sdk.Obj{
+						{sdk.Doc("name"), sdk.Usage("The name of the secret in the pod's namespace to select from")},
+						{"name", sdk.StringType},
+						{sdk.Doc("key"), sdk.Usage("The key of the secret to select from. Must be a valid secret key")},
+						{"key", sdk.StringType},
+					}},
+					{sdk.Doc(sdk.Optional("configMapKeyRef")), sdk.Usage("Selects a key of a config map in the pod's namespace")},
+					{sdk.Optional("configMapKeyRef"), sdk.Obj{
+						{sdk.Doc("name"), sdk.Usage("The name of the config map in the pod's namespace to select from")},
+						{"name", sdk.StringType},
+						{sdk.Doc("key"), sdk.Usage("The key of the config map to select from. Must be a valid secret key")},
+						{"key", sdk.StringType},
+					}},
+				}},
+			})).Describe("Define arguments by using environment variables").Optional()},
 			{"cpu", sdk.String().Describe("Number of CPU units for the service, like `0.5` (0.5 CPU core), `1` (1 CPU core)").Optional()},
 			{"memory", sdk.String().Describe("Specifies the attributes of the memory resource required for the container.").Optional()},
-			{"volumeMounts", sdk.CueType(`{
-	// +usage=Mount PVC type volume
-	pvc?: [...{
-		name:      string
-		mountPath: string
-		// +usage=The name of the PVC
-		claimName: string
-	}]
-	// +usage=Mount ConfigMap type volume
-	configMap?: [...{
-		name:        string
-		mountPath:   string
-		defaultMode: *420 | int
-		cmName:      string
-		items?: [...{
-			key:  string
-			path: string
-			mode: *511 | int
-		}]
-	}]
-	// +usage=Mount Secret type volume
-	secret?: [...{
-		name:        string
-		mountPath:   string
-		defaultMode: *420 | int
-		secretName:  string
-		items?: [...{
-			key:  string
-			path: string
-			mode: *511 | int
-		}]
-	}]
-	// +usage=Mount EmptyDir type volume
-	emptyDir?: [...{
-		name:      string
-		mountPath: string
-		medium:    *"" | "Memory"
-	}]
-	// +usage=Mount HostPath type volume
-	hostPath?: [...{
-		name:      string
-		mountPath: string
-		path:      string
-	}]
-}`).Optional()},
-			{"volumes", sdk.CueType(`[...{
-	name:      string
-	mountPath: string
-	// +usage=Specify volume type, options: "pvc","configMap","secret","emptyDir", default to emptyDir
-	type: *"emptyDir" | "pvc" | "configMap" | "secret"
-	if type == "pvc" {
-		claimName: string
-	}
-	if type == "configMap" {
-		defaultMode: *420 | int
-		cmName:      string
-		items?: [...{
-			key:  string
-			path: string
-			mode: *511 | int
-		}]
-	}
-	if type == "secret" {
-		defaultMode: *420 | int
-		secretName:  string
-		items?: [...{
-			key:  string
-			path: string
-			mode: *511 | int
-		}]
-	}
-	if type == "emptyDir" {
-		medium: *"" | "Memory"
-	}
-}]`).Describe("Deprecated field, use volumeMounts instead.").Optional()},
-			{"livenessProbe", sdk.CueType("#HealthProbe").Describe("Instructions for assessing whether the container is alive.").Optional()},
-			{"readinessProbe", sdk.CueType("#HealthProbe").Describe("Instructions for assessing whether the container is in a suitable state to serve traffic.").Optional()},
+			{"volumeMounts", sdk.ParamOf(sdk.Obj{
+				{sdk.Doc(sdk.Optional("pvc")), sdk.Usage("Mount PVC type volume")},
+				{sdk.Optional("pvc"), sdk.ListType(sdk.Obj{
+					{"name", sdk.StringType},
+					{"mountPath", sdk.StringType},
+					{sdk.Doc("claimName"), sdk.Usage("The name of the PVC")},
+					{"claimName", sdk.StringType},
+				})},
+				{sdk.Doc(sdk.Optional("configMap")), sdk.Usage("Mount ConfigMap type volume")},
+				{sdk.Optional("configMap"), sdk.ListType(sdk.Obj{
+					{"name", sdk.StringType},
+					{"mountPath", sdk.StringType},
+					{"defaultMode", sdk.IntType.Default(420)},
+					{"cmName", sdk.StringType},
+					{sdk.Optional("items"), sdk.ListType(sdk.Obj{
+						{"key", sdk.StringType},
+						{"path", sdk.StringType},
+						{"mode", sdk.IntType.Default(511)},
+					})},
+				})},
+				{sdk.Doc(sdk.Optional("secret")), sdk.Usage("Mount Secret type volume")},
+				{sdk.Optional("secret"), sdk.ListType(sdk.Obj{
+					{"name", sdk.StringType},
+					{"mountPath", sdk.StringType},
+					{"defaultMode", sdk.IntType.Default(420)},
+					{"secretName", sdk.StringType},
+					{sdk.Optional("items"), sdk.ListType(sdk.Obj{
+						{"key", sdk.StringType},
+						{"path", sdk.StringType},
+						{"mode", sdk.IntType.Default(511)},
+					})},
+				})},
+				{sdk.Doc(sdk.Optional("emptyDir")), sdk.Usage("Mount EmptyDir type volume")},
+				{sdk.Optional("emptyDir"), sdk.ListType(sdk.Obj{
+					{"name", sdk.StringType},
+					{"mountPath", sdk.StringType},
+					{"medium", sdk.OneOf("Memory").Default("")},
+				})},
+				{sdk.Doc(sdk.Optional("hostPath")), sdk.Usage("Mount HostPath type volume")},
+				{sdk.Optional("hostPath"), sdk.ListType(sdk.Obj{
+					{"name", sdk.StringType},
+					{"mountPath", sdk.StringType},
+					{"path", sdk.StringType},
+				})},
+			}).Optional()},
+			{"volumes", sdk.ParamOf(sdk.ListType(sdk.Obj{
+				{"name", sdk.StringType},
+				{"mountPath", sdk.StringType},
+				{sdk.Doc("type"), sdk.Usage("Specify volume type, options: \"pvc\",\"configMap\",\"secret\",\"emptyDir\", default to emptyDir")},
+				{"type", sdk.OneOf("pvc", "configMap", "secret").Default("emptyDir")},
+				{sdk.If(sdk.Eq(type_, "pvc")), sdk.Obj{
+					{"claimName", sdk.StringType},
+				}},
+				{sdk.If(sdk.Eq(type_, "configMap")), sdk.Obj{
+					{"defaultMode", sdk.IntType.Default(420)},
+					{"cmName", sdk.StringType},
+					{sdk.Optional("items"), sdk.ListType(sdk.Obj{
+						{"key", sdk.StringType},
+						{"path", sdk.StringType},
+						{"mode", sdk.IntType.Default(511)},
+					})},
+				}},
+				{sdk.If(sdk.Eq(type_, "secret")), sdk.Obj{
+					{"defaultMode", sdk.IntType.Default(420)},
+					{"secretName", sdk.StringType},
+					{sdk.Optional("items"), sdk.ListType(sdk.Obj{
+						{"key", sdk.StringType},
+						{"path", sdk.StringType},
+						{"mode", sdk.IntType.Default(511)},
+					})},
+				}},
+				{sdk.If(sdk.Eq(type_, "emptyDir")), sdk.Obj{
+					{"medium", sdk.OneOf("Memory").Default("")},
+				}},
+			})).Describe("Deprecated field, use volumeMounts instead.").Optional()},
+			{"livenessProbe", sdk.ParamOf(healthProbe).Describe("Instructions for assessing whether the container is alive.").Optional()},
+			{"readinessProbe", sdk.ParamOf(healthProbe).Describe("Instructions for assessing whether the container is in a suitable state to serve traffic.").Optional()},
 		}),
 		Status: sdk.Obj{
 			{sdk.Let("out"), ctx.Get("output")},

@@ -70,7 +70,7 @@ func VelaAddon() ([]byte, error) {
 					}),
 				},
 			})},
-			{items, sdk.Raw("*_apps.$returns.items | []")},
+			{items, sdk.OneOf(sdk.Arr{}).Default(apps.Get("$returns").Get("items"))},
 			{found, sdk.Raw("len(_items) > 0")},
 			{"output", sdk.Obj{
 				{"installed", found},

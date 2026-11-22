@@ -47,9 +47,9 @@ func RestartWorkflow() ([]byte, error) {
 		Category:    "Workflow Control",
 		Scope:       "Application",
 		Params: sdk.Decl(sdk.Obj{
-			{"at", sdk.CueType("string & =~\"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\\\.[0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})$\"").Describe("Schedule restart at a specific RFC3339 timestamp (e.g., \"2025-01-15T14:30:00Z\")").Optional()},
-			{"after", sdk.CueType("string & =~\"^[0-9]+(s|m|h|d)$\"").Describe("Schedule restart after a relative duration from now (e.g., \"5m\", \"1h\", \"2d\")").Optional()},
-			{"every", sdk.CueType("string & =~\"^[0-9]+(s|m|h|d)$\"").Describe("Schedule recurring restarts every specified duration (e.g., \"5m\", \"1h\", \"24h\")").Optional()},
+			{"at", sdk.ParamOf(sdk.StringType.Matches("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})$")).Describe("Schedule restart at a specific RFC3339 timestamp (e.g., \"2025-01-15T14:30:00Z\")").Optional()},
+			{"after", sdk.ParamOf(sdk.StringType.Matches("^[0-9]+(s|m|h|d)$")).Describe("Schedule restart after a relative duration from now (e.g., \"5m\", \"1h\", \"2d\")").Optional()},
+			{"every", sdk.ParamOf(sdk.StringType.Matches("^[0-9]+(s|m|h|d)$")).Describe("Schedule recurring restarts every specified duration (e.g., \"5m\", \"1h\", \"24h\")").Optional()},
 		}),
 		Run: sdk.Obj{
 			{paramCount, sdk.Raw("len([for k in [\"at\", \"after\", \"every\"] if params[k].value != _|_ {1}])")},

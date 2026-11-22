@@ -18,7 +18,7 @@ fun jsonPatch(): String = defineTrait(
 		"*",
 	),
 	params = decl(obj(
-		"operations" to t.cue("[...{...}]"),
+		"operations" to paramOf(listType(objectType)),
 	)),
 	patch = obj(
 		"operations" to p("operations"),

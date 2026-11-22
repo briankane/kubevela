@@ -32,7 +32,7 @@ func Request() ([]byte, error) {
 		Imports: []string{"encoding/json", "vela/http", "vela/op"},
 		Helpers: sdk.Obj{
 			// #Duration is a Go duration string, which the http provider bounds when the step runs.
-			{duration, sdk.All(sdk.StringType, sdk.Raw("=~\"^(([0-9]+(\\\\.[0-9]*)?|\\\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+$\""))},
+			{duration, sdk.StringType.Matches("^(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+$")},
 			{requestTimeout, sdk.All(sdk.ParameterSchema, sdk.Obj{
 				{"type", duration},
 				{"description", "The timeout of this request (Go duration string, e.g. \"30s\", \"2m\", \"500ms\"). Defaults to 3s when omitted; must be greater than 0 and at most the controller's maximum, 60s by default. Invalid values fail when the step runs."},
@@ -45,25 +45,23 @@ func Request() ([]byte, error) {
 		Params: sdk.Decl(sdk.Obj{
 			{"url", sdk.String()},
 			{"method", sdk.Enum("GET", "POST", "PUT", "DELETE").Default("GET")},
-			{"body", sdk.CueType("{...}").Optional()},
-			{"header", sdk.CueType(`{
-	[string]: string
-}`).Optional()},
-			{"timeout", sdk.RawParam("#RequestTimeout")},
-			{"headersFromSecret", sdk.CueType(`[...{
-	// +usage=The HTTP header name to set
-	header: string
-	// +usage=The name of the Kubernetes Secret
-	secret: string
-	// +usage=The key within Secret.Data whose value becomes the header value
-	key: string
-}]`).Describe("Headers whose values are sourced from Kubernetes Secrets").Optional()},
-			{"ratelimiter", sdk.CueType(`{
-	// +usage=The maximum number of requests allowed within the period. Must be greater than 0.
-	limit: int & >0
-	// +usage=The time window for rate limiting (Go duration string, e.g. "1s", "100ms").
-	period: string & =~"^(0|(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+)$"
-}`).Describe("The rate limiter of the request").Optional()},
+			{"body", sdk.ParamOf(sdk.ObjectType).Optional()},
+			{"header", sdk.ParamOf(sdk.MapType(sdk.StringType)).Optional()},
+			{"timeout", requestTimeout},
+			{"headersFromSecret", sdk.ParamOf(sdk.ListType(sdk.Obj{
+				{sdk.Doc("header"), sdk.Usage("The HTTP header name to set")},
+				{"header", sdk.StringType},
+				{sdk.Doc("secret"), sdk.Usage("The name of the Kubernetes Secret")},
+				{"secret", sdk.StringType},
+				{sdk.Doc("key"), sdk.Usage("The key within Secret.Data whose value becomes the header value")},
+				{"key", sdk.StringType},
+			})).Describe("Headers whose values are sourced from Kubernetes Secrets").Optional()},
+			{"ratelimiter", sdk.ParamOf(sdk.Obj{
+				{sdk.Doc("limit"), sdk.Usage("The maximum number of requests allowed within the period. Must be greater than 0.")},
+				{"limit", sdk.IntType.Above(0)},
+				{sdk.Doc("period"), sdk.Usage("The time window for rate limiting (Go duration string, e.g. \"1s\", \"100ms\").")},
+				{"period", sdk.StringType.Matches("^(0|(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+)$")},
+			}).Describe("The rate limiter of the request").Optional()},
 		}),
 		Run: sdk.Obj{
 			{"req", sdk.Call(sdk.HttpHTTPDo, sdk.HttpHTTPDoParams{

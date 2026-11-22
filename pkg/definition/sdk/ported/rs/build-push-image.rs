@@ -25,27 +25,27 @@ pub fn build_push_image() -> String {
 		category: "CI Integration".into(),
 		params: decl(obj! {
 			"kanikoExecutor" => t::string().describe("Specify the kaniko executor image, default to ghcr.io/osscontainertools/kaniko:v1.29.1@sha256:e7cba1f7e70c01c8ee1cbe622d07990c04dea550430c4c81319d26679226cd37").default("ghcr.io/osscontainertools/kaniko:v1.29.1@sha256:e7cba1f7e70c01c8ee1cbe622d07990c04dea550430c4c81319d26679226cd37"),
-			"context" => t::cue("#Git | string").describe("Specify the context to build image, you can use context with git and branch or directly specify the context, please refer to https://github.com/GoogleContainerTools/kaniko#kaniko-build-contexts"),
+			"context" => param_of(one_of!(git.clone(), string_type())).describe("Specify the context to build image, you can use context with git and branch or directly specify the context, please refer to https://github.com/GoogleContainerTools/kaniko#kaniko-build-contexts"),
 			"dockerfile" => t::string().describe("Specify the dockerfile").default("./Dockerfile"),
 			"image" => t::string().describe("Specify the image"),
 			"platform" => t::string().describe("Specify the platform to build").optional(),
 			"buildArgs" => t::list(t::string()).describe("Specify the build args").optional(),
-			"credentials" => t::cue(r#"{
-	// +usage=Specify the credentials to access git
-	git?: {
-		// +usage=Specify the secret name
-		name: string
-		// +usage=Specify the secret key
-		key: string
-	}
-	// +usage=Specify the credentials to access image registry
-	image?: {
-		// +usage=Specify the secret name
-		name: string
-		// +usage=Specify the secret key
-		key: *".dockerconfigjson" | string
-	}
-}"#).describe("Specify the credentials to access git and image registry").optional(),
+			"credentials" => param_of(obj! {
+			Doc(optional("git")) => usage("Specify the credentials to access git"),
+			optional("git") => obj! {
+				Doc("name") => usage("Specify the secret name"),
+				"name" => string_type(),
+				Doc("key") => usage("Specify the secret key"),
+				"key" => string_type(),
+			},
+			Doc(optional("image")) => usage("Specify the credentials to access image registry"),
+			optional("image") => obj! {
+				Doc("name") => usage("Specify the secret name"),
+				"name" => string_type(),
+				Doc("key") => usage("Specify the secret key"),
+				"key" => string_type().default(".dockerconfigjson"),
+			},
+		}).describe("Specify the credentials to access git and image registry").optional(),
 			"verbosity" => t::one_of(&["panic", "fatal", "error", "warn", "debug", "trace", "info"]).describe("Specify the verbosity level").default("info"),
 		}).into(),
 		run: obj! {

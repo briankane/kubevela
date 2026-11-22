@@ -1,8 +1,8 @@
 """expose, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
 from vela_definitions.define import (Clause, Doc, For, If, LABEL_APP_COMPONENT, Let, NULL, all_of, and_, call, context,
-                                     cue, decl, each, eq, hidden, local, ne, not_, or_, param_refs, raw_param,
-                                     string_type)
+                                     cue, decl, each, eq, hidden, int_type, list_type, local, map_type, ne, not_,
+                                     one_of, optional, or_, param_of, param_refs, raw_param, string_type, usage)
 from vela_definitions.roles import define_trait
 from vela_definitions.kinds import service
 
@@ -26,22 +26,18 @@ print(define_trait(
 	],
 	params=decl({
 		"port": list_of(integer()).describe("Deprecated, the old way to specify the exposion ports").optional(),
-		"ports": cue_type(r'''[...{
-	// +usage=Number of port to expose on the pod's IP address
-	port: int
-	// +usage=Name of the port
-	name?: string
-	// +usage=Protocol for port. Must be UDP, TCP, or SCTP
-	protocol: *"TCP" | "UDP" | "SCTP"
-	// +usage=exposed node port. Only Valid when exposeType is NodePort
-	nodePort?: int
-}]''').describe("Specify portsyou want customer traffic sent to").optional(),
-		"annotations": cue_type(r'''{
-	[string]: string
-}''').describe("Specify the annotations of the exposed service"),
-		"matchLabels": cue_type(r'''{
-	[string]: string
-}''').optional(),
+		"ports": param_of(list_type({
+	Doc("port"): usage("Number of port to expose on the pod's IP address"),
+	"port": int_type,
+	Doc(optional("name")): usage("Name of the port"),
+	optional("name"): string_type,
+	Doc("protocol"): usage("Protocol for port. Must be UDP, TCP, or SCTP"),
+	"protocol": one_of("UDP", "SCTP").default("TCP"),
+	Doc(optional("nodePort")): usage("exposed node port. Only Valid when exposeType is NodePort"),
+	optional("nodePort"): int_type,
+})).describe("Specify portsyou want customer traffic sent to").optional(),
+		"annotations": param_of(map_type(string_type)).describe("Specify the annotations of the exposed service"),
+		"matchLabels": param_of(map_type(string_type)).optional(),
 		"type": enum("ClusterIP", "NodePort", "LoadBalancer", "ExternalName").describe("Specify what kind of Service you want. options: \"ClusterIP\",\"NodePort\",\"LoadBalancer\",\"ExternalName\"").default("ClusterIP"),
 	}),
 	outputs={

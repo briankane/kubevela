@@ -54,11 +54,11 @@ func Storage() ([]byte, error) {
 				{"apiGroup", sdk.StringType},
 			}},
 			// Keys of a ConfigMap or Secret projected into the volume.
-			{items, sdk.Raw(`[...{
-	key:  string
-	path: string
-	mode: *511 | int
-}]`)},
+			{items, sdk.ListType(sdk.Obj{
+				{"key", sdk.StringType},
+				{"path", sdk.StringType},
+				{"mode", sdk.IntType.Default(511)},
+			})},
 		},
 		With: []any{podTrait},
 		More: sdk.Obj{
@@ -95,7 +95,7 @@ func Storage() ([]byte, error) {
 			// A mount of the volume named prefix + v.name, read-only if v asks for it.
 			{sdk.Let("mountOf"), sdk.Obj{
 				{prefix, sdk.StringType},
-				{v, sdk.Raw("{...}")},
+				{v, sdk.ObjectType},
 				{"name", sdk.Raw("#prefix + #v.name")},
 				{"mountPath", v.Get("mountPath")},
 				{sdk.If(v.Get("subPath").IsSet()), sdk.Obj{
@@ -131,79 +131,85 @@ func Storage() ([]byte, error) {
 		},
 		Description: "Add storages on K8s pod for your workload which follows the pod spec in path 'spec.template'.",
 		Params: sdk.Decl(sdk.Obj{
-			{"pvc", sdk.CueType(`[...{
-	name:        string
-	mountOnly:   *false | bool
-	mountPath:   string
-	subPath?:    string
-	volumeMode:  *"Filesystem" | string
-	volumeName?: string
-	accessModes: *["ReadWriteOnce"] | [...string]
-	storageClassName?: string
-	resources?: {
-		requests: storage: #Size
-		limits?: storage:  #Size
-	}
-	dataSourceRef?: #VolumeSource
-	dataSource?:    #VolumeSource
-	selector?: {
-		matchLabels?: [string]: string
-		matchExpressions?: [...{
-			key:      string
-			operator: string
-			values?: [...string]
-		}]
-	}
-}]`).Describe("Declare pvc type storage").Optional()},
-			{"configMap", sdk.CueType(`[...{
-	name:      string
-	mountOnly: *false | bool
-	mountToEnv?: {
-		envName:      string
-		configMapKey: string
-	}
-	mountToEnvs?: [...{
-		envName:      string
-		configMapKey: string
-	}]
-	mountPath?:  string
-	subPath?:    string
-	defaultMode: *420 | int
-	readOnly:    *false | bool
-	data?: {...}
-	items?: #Items
-}]`).Describe("Declare config map type storage").Optional()},
-			{"secret", sdk.CueType(`[...{
-	name:      string
-	mountOnly: *false | bool
-	mountToEnv?: {
-		envName:   string
-		secretKey: string
-	}
-	mountToEnvs?: [...{
-		envName:   string
-		secretKey: string
-	}]
-	mountPath:   string
-	subPath?:    string
-	defaultMode: *420 | int
-	readOnly:    *false | bool
-	stringData?: {...}
-	data?: {...}
-	items?: #Items
-}]`).Describe("Declare secret type storage").Optional()},
-			{"emptyDir", sdk.CueType(`[...{
-	name:      string
-	mountPath: string
-	subPath?:  string
-	medium:    *"" | "Memory"
-}]`).Describe("Declare empty dir type storage").Optional()},
-			{"hostPath", sdk.CueType(`[...{
-	name:      string
-	path:      string
-	mountPath: string
-	type:      *"Directory" | "DirectoryOrCreate" | "FileOrCreate" | "File" | "Socket" | "CharDevice" | "BlockDevice"
-}]`).Describe("Declare host path type storage").Optional()},
+			{"pvc", sdk.ParamOf(sdk.ListType(sdk.Obj{
+				{"name", sdk.StringType},
+				{"mountOnly", sdk.BoolType.Default(false)},
+				{"mountPath", sdk.StringType},
+				{sdk.Optional("subPath"), sdk.StringType},
+				{"volumeMode", sdk.StringType.Default("Filesystem")},
+				{sdk.Optional("volumeName"), sdk.StringType},
+				{"accessModes", sdk.ListType(sdk.StringType).Default(sdk.Arr{
+					"ReadWriteOnce",
+				})},
+				{sdk.Optional("storageClassName"), sdk.StringType},
+				{sdk.Optional("resources"), sdk.Obj{
+					{"requests", sdk.Obj{
+						{"storage", size},
+					}},
+					{sdk.Optional("limits"), sdk.Obj{
+						{"storage", size},
+					}},
+				}},
+				{sdk.Optional("dataSourceRef"), volumeSource},
+				{sdk.Optional("dataSource"), volumeSource},
+				{sdk.Optional("selector"), sdk.Obj{
+					{sdk.Optional("matchLabels"), sdk.MapType(sdk.StringType)},
+					{sdk.Optional("matchExpressions"), sdk.ListType(sdk.Obj{
+						{"key", sdk.StringType},
+						{"operator", sdk.StringType},
+						{sdk.Optional("values"), sdk.ListType(sdk.StringType)},
+					})},
+				}},
+			})).Describe("Declare pvc type storage").Optional()},
+			{"configMap", sdk.ParamOf(sdk.ListType(sdk.Obj{
+				{"name", sdk.StringType},
+				{"mountOnly", sdk.BoolType.Default(false)},
+				{sdk.Optional("mountToEnv"), sdk.Obj{
+					{"envName", sdk.StringType},
+					{"configMapKey", sdk.StringType},
+				}},
+				{sdk.Optional("mountToEnvs"), sdk.ListType(sdk.Obj{
+					{"envName", sdk.StringType},
+					{"configMapKey", sdk.StringType},
+				})},
+				{sdk.Optional("mountPath"), sdk.StringType},
+				{sdk.Optional("subPath"), sdk.StringType},
+				{"defaultMode", sdk.IntType.Default(420)},
+				{"readOnly", sdk.BoolType.Default(false)},
+				{sdk.Optional("data"), sdk.ObjectType},
+				{sdk.Optional("items"), items},
+			})).Describe("Declare config map type storage").Optional()},
+			{"secret", sdk.ParamOf(sdk.ListType(sdk.Obj{
+				{"name", sdk.StringType},
+				{"mountOnly", sdk.BoolType.Default(false)},
+				{sdk.Optional("mountToEnv"), sdk.Obj{
+					{"envName", sdk.StringType},
+					{"secretKey", sdk.StringType},
+				}},
+				{sdk.Optional("mountToEnvs"), sdk.ListType(sdk.Obj{
+					{"envName", sdk.StringType},
+					{"secretKey", sdk.StringType},
+				})},
+				{"mountPath", sdk.StringType},
+				{sdk.Optional("subPath"), sdk.StringType},
+				{"defaultMode", sdk.IntType.Default(420)},
+				{"readOnly", sdk.BoolType.Default(false)},
+				{sdk.Optional("stringData"), sdk.ObjectType},
+				{sdk.Optional("data"), sdk.ObjectType},
+				{sdk.Optional("items"), items},
+			})).Describe("Declare secret type storage").Optional()},
+			{"emptyDir", sdk.ParamOf(sdk.ListType(sdk.Obj{
+				{"name", sdk.StringType},
+				{"mountPath", sdk.StringType},
+				{sdk.Optional("subPath"), sdk.StringType},
+				{"medium", sdk.OneOf("Memory").Default("")},
+			})).Describe("Declare empty dir type storage").Optional()},
+			{"hostPath", sdk.ParamOf(sdk.ListType(sdk.Obj{
+				{"name", sdk.StringType},
+				{"path", sdk.StringType},
+				{"mountPath", sdk.StringType},
+				{"type", sdk.OneOf("DirectoryOrCreate", "FileOrCreate", "File", "Socket", "CharDevice", "BlockDevice").Default("Directory")},
+			})).Describe("Declare host path type storage").Optional()},
 		}),
 		Patch: sdk.Obj{
 			{"spec", sdk.Obj{

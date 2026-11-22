@@ -26,17 +26,17 @@ pub fn apply_once() -> String {
 		description: "Allow configuration drift for applied resources, delivery the resource without continuously reconciliation.".into(),
 		params: decl(obj! {
 			"enable" => t::bool().describe("Whether to enable apply-once for the whole application").default(false),
-			"rules" => t::cue(r#"[...{
-	// +usage=Specify how to select the targets of the rule
-	selector?: #RuleSelector
-	// +usage=Specify the strategy for configuring the resource level configuration drift behaviour
-	strategy: {
-		// +usage=When the strategy takes effect,e.g. onUpdate、onStateKeep
-		affect?: string
-		// +usage=Specify the path of the resource that allow configuration drift
-		path: [...string]
-	}
-}]"#).describe("Specify the rules for configuring apply-once policy in resource level").optional(),
+			"rules" => param_of(list_type(obj! {
+			Doc(optional("selector")) => usage("Specify how to select the targets of the rule"),
+			optional("selector") => ruleSelector.clone(),
+			Doc("strategy") => usage("Specify the strategy for configuring the resource level configuration drift behaviour"),
+			"strategy" => obj! {
+				Doc(optional("affect")) => usage("When the strategy takes effect,e.g. onUpdate、onStateKeep"),
+				optional("affect") => string_type(),
+				Doc("path") => usage("Specify the path of the resource that allow configuration drift"),
+				"path" => list_type(string_type()),
+			},
+		})).describe("Specify the rules for configuring apply-once policy in resource level").optional(),
 		}).into(),
 		..Default::default()
 	}

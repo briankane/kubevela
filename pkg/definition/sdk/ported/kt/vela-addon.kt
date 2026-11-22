@@ -49,7 +49,7 @@ fun velaAddon(): String = defineSource(
 				)),
 			),
 		)),
-		items to cue("*_apps.\$returns.items | []"),
+		items to oneOf(arr()).default(apps["\$returns"]["items"]),
 		found to cue("len(_items) > 0"),
 		"output" to obj(
 			"installed" to found,

@@ -31,7 +31,7 @@ fun webhook(): String = defineWorkflowStep(
 			"key" to stringType,
 		),
 		// #Duration is a Go duration string, which the http provider bounds when the step runs.
-		duration to all(stringType, cue("=~\"^(([0-9]+(\\\\.[0-9]*)?|\\\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+\$\"")),
+		duration to stringType.matches("^(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+\$"),
 		requestTimeout to all(parameterSchema, obj(
 			"type" to duration,
 			"description" to "The timeout of this request (Go duration string, e.g. \"30s\", \"2m\", \"500ms\"). Defaults to 3s when omitted; must be greater than 0 and at most the controller's maximum, 60s by default. Invalid values fail when the step runs.",
@@ -56,9 +56,9 @@ fun webhook(): String = defineWorkflowStep(
 		// from a Secret; opts adds to the request. The body is passed in a struct so
 		// an error in it shows the expression it was built from.
 		postJSONTo to obj(
-			url to cue("_"),
+			url to anyType,
 			request to cue("{body: _, ...}"),
-			opts to cue("{...}"),
+			opts to objectType,
 			Let("req") to all(obj(
 				"header" to obj(
 					"Content-Type" to "application/json",
@@ -86,13 +86,13 @@ fun webhook(): String = defineWorkflowStep(
 	description = "Send a POST request to the specified Webhook URL. If no request body is specified, the current Application body will be sent by default.",
 	category = "External Intergration",
 	params = decl(obj(
-		"url" to t.cue("""close({
-	value: string
-}) | close({
-	secretRef: #SecretRef
-})""").describe("Specify the webhook url"),
-		"data" to t.cue("{...}").describe("Specify the data you want to send").optional(),
-		"timeout" to rawParam("#RequestTimeout"),
+		"url" to paramOf(oneOf(closed(obj(
+			"value" to stringType,
+		)), closed(obj(
+			"secretRef" to secretRef,
+		)))).describe("Specify the webhook url"),
+		"data" to paramOf(objectType).describe("Specify the data you want to send").optional(),
+		"timeout" to requestTimeout,
 	)),
 	run = obj(
 		If(and(not(p("url")["value"].isSet()), not(p("url")["secretRef"].isSet()))) to obj(

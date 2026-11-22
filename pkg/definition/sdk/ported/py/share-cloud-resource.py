@@ -1,8 +1,8 @@
 """share-cloud-resource, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
 from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, def_,
-                                     each, eq, local, ne, not_, or_, param_refs, params_schema, raw_param, string_type,
-                                     workflow_step_schema)
+                                     each, eq, list_type, local, ne, not_, optional, or_, param_of, param_refs,
+                                     params_schema, raw_param, string_type, workflow_step_schema)
 from vela_definitions.roles import define_workflow_step
 
 p = param_refs()
@@ -43,10 +43,10 @@ print(define_workflow_step(
 	with_=[cloudResourceStep],
 	description="Sync secrets created by terraform component to runtime clusters so that runtime clusters can share the created cloud resource.",
 	params=decl({
-		"placements": cue_type(r'''[...{
-	namespace?: string
-	cluster?:   string
-}]''').describe("Declare the location to bind"),
+		"placements": param_of(list_type({
+	optional("namespace"): string_type,
+	optional("cluster"): string_type,
+})).describe("Declare the location to bind"),
 	}),
 	run={
 		"app": all_of(cue("op.#ShareCloudResource"), thisApp, {

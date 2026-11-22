@@ -1,7 +1,8 @@
 """vela-cli, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
 from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, def_,
-                                     each, eq, local, ne, not_, or_, param_refs, raw_param)
+                                     each, eq, int_type, list_type, local, ne, not_, one_of, optional, or_, param_of,
+                                     param_refs, raw_param, string_type, usage)
 from vela_definitions.roles import define_workflow_step
 from vela_definitions.kinds import job, service_account
 from vela_definitions.providers import BuiltinFail, BuiltinFailParams, KubeApply, KubeApplyParams, KubeRead, KubeReadParams, UtilLog, UtilLogParams
@@ -50,28 +51,28 @@ print(define_workflow_step(
 		"command": list_of(string()).describe("Specify the vela command"),
 		"image": string().describe("Specify the image").default("oamdev/vela-cli:v1.6.4"),
 		"serviceAccountName": string().describe("The service account the Job runs as, in the Application's namespace").default("default"),
-		"storage": cue_type(r'''{
-	// +usage=Mount Secret type storage
-	secret?: [...{
-		name:        string
-		mountPath:   string
-		subPath?:    string
-		defaultMode: *420 | int
-		secretName:  string
-		items?: [...{
-			key:  string
-			path: string
-			mode: *511 | int
-		}]
-	}]
-	// +usage=Declare host path type storage
-	hostPath?: [...{
-		name:      string
-		path:      string
-		mountPath: string
-		type:      *"Directory" | "DirectoryOrCreate" | "FileOrCreate" | "File" | "Socket" | "CharDevice" | "BlockDevice"
-	}]
-}''').optional(),
+		"storage": param_of({
+	Doc(optional("secret")): usage("Mount Secret type storage"),
+	optional("secret"): list_type({
+		"name": string_type,
+		"mountPath": string_type,
+		optional("subPath"): string_type,
+		"defaultMode": int_type.default(420),
+		"secretName": string_type,
+		optional("items"): list_type({
+			"key": string_type,
+			"path": string_type,
+			"mode": int_type.default(511),
+		}),
+	}),
+	Doc(optional("hostPath")): usage("Declare host path type storage"),
+	optional("hostPath"): list_type({
+		"name": string_type,
+		"path": string_type,
+		"mountPath": string_type,
+		"type": one_of("DirectoryOrCreate", "FileOrCreate", "File", "Socket", "CharDevice", "BlockDevice").default("Directory"),
+	}),
+}).optional(),
 	}),
 	run={
 		Let("secrets"): cue("[if params.storage.value != _|_ if params.storage.value.secret != _|_ for v in params.storage.value.secret {v}]"),

@@ -2,7 +2,8 @@
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
 from vela_definitions.define import (Clause, Doc, For, If, LABEL_APP_COMPONENT, LABEL_APP_NAME, Let, NULL, all_of, and_,
                                      call, context, cue, decl, def_, each, eq, int_type, list_type, local, ne, not_,
-                                     optional, or_, or_else, param_refs, raw_param, string_type, usage)
+                                     one_of, optional, or_, or_else, param_of, param_refs, raw_param, string_type,
+                                     usage)
 from vela_definitions.roles import define_component
 from vela_definitions.kinds import deployment
 
@@ -14,6 +15,7 @@ mountsArray = local("mountsArray")
 out = local("out")
 ready = local("ready")
 replicas = local("replicas")
+type = local("type")
 updated = local("updated")
 v = local("v")
 
@@ -32,10 +34,10 @@ print(define_component(
 				"path": string_type,
 				Doc("port"): usage("The TCP socket within the container to which the HTTP GET request should be directed."),
 				"port": int_type,
-				optional("httpHeaders"): cue(r'''[...{
-	name:  string
-	value: string
-}]'''),
+				optional("httpHeaders"): list_type({
+					"name": string_type,
+					"value": string_type,
+				}),
 			},
 			Doc(optional("tcpSocket")): usage("Instructions for assessing container health by probing a TCP socket. Either this attribute or the exec attribute or the httpGet attribute MUST be specified. This attribute is mutually exclusive with both the exec attribute and the httpGet attribute."),
 			optional("tcpSocket"): {
@@ -178,108 +180,108 @@ print(define_component(
 		"imagePullPolicy": string().describe("Specify image pull policy for your service").optional(),
 		"imagePullSecrets": list_of(string()).describe("Specify image pull secrets for your service").optional(),
 		"cmd": list_of(string()).describe("Commands to run in the container").optional(),
-		"env": cue_type(r'''[...{
-	// +usage=Environment variable name
-	name: string
-	// +usage=The value of the environment variable
-	value?: string
-	// +usage=Specifies a source the value of this var should come from
-	valueFrom?: {
-		// +usage=Selects a key of a secret in the pod's namespace
-		secretKeyRef?: {
-			// +usage=The name of the secret in the pod's namespace to select from
-			name: string
-			// +usage=The key of the secret to select from. Must be a valid secret key
-			key: string
-		}
-		// +usage=Selects a key of a config map in the pod's namespace
-		configMapKeyRef?: {
-			// +usage=The name of the config map in the pod's namespace to select from
-			name: string
-			// +usage=The key of the config map to select from. Must be a valid secret key
-			key: string
-		}
-	}
-}]''').describe("Define arguments by using environment variables").optional(),
+		"env": param_of(list_type({
+	Doc("name"): usage("Environment variable name"),
+	"name": string_type,
+	Doc(optional("value")): usage("The value of the environment variable"),
+	optional("value"): string_type,
+	Doc(optional("valueFrom")): usage("Specifies a source the value of this var should come from"),
+	optional("valueFrom"): {
+		Doc(optional("secretKeyRef")): usage("Selects a key of a secret in the pod's namespace"),
+		optional("secretKeyRef"): {
+			Doc("name"): usage("The name of the secret in the pod's namespace to select from"),
+			"name": string_type,
+			Doc("key"): usage("The key of the secret to select from. Must be a valid secret key"),
+			"key": string_type,
+		},
+		Doc(optional("configMapKeyRef")): usage("Selects a key of a config map in the pod's namespace"),
+		optional("configMapKeyRef"): {
+			Doc("name"): usage("The name of the config map in the pod's namespace to select from"),
+			"name": string_type,
+			Doc("key"): usage("The key of the config map to select from. Must be a valid secret key"),
+			"key": string_type,
+		},
+	},
+})).describe("Define arguments by using environment variables").optional(),
 		"cpu": string().describe("Number of CPU units for the service, like `0.5` (0.5 CPU core), `1` (1 CPU core)").optional(),
 		"memory": string().describe("Specifies the attributes of the memory resource required for the container.").optional(),
-		"volumeMounts": cue_type(r'''{
-	// +usage=Mount PVC type volume
-	pvc?: [...{
-		name:      string
-		mountPath: string
-		// +usage=The name of the PVC
-		claimName: string
-	}]
-	// +usage=Mount ConfigMap type volume
-	configMap?: [...{
-		name:        string
-		mountPath:   string
-		defaultMode: *420 | int
-		cmName:      string
-		items?: [...{
-			key:  string
-			path: string
-			mode: *511 | int
-		}]
-	}]
-	// +usage=Mount Secret type volume
-	secret?: [...{
-		name:        string
-		mountPath:   string
-		defaultMode: *420 | int
-		secretName:  string
-		items?: [...{
-			key:  string
-			path: string
-			mode: *511 | int
-		}]
-	}]
-	// +usage=Mount EmptyDir type volume
-	emptyDir?: [...{
-		name:      string
-		mountPath: string
-		medium:    *"" | "Memory"
-	}]
-	// +usage=Mount HostPath type volume
-	hostPath?: [...{
-		name:      string
-		mountPath: string
-		path:      string
-	}]
-}''').optional(),
-		"volumes": cue_type(r'''[...{
-	name:      string
-	mountPath: string
-	// +usage=Specify volume type, options: "pvc","configMap","secret","emptyDir", default to emptyDir
-	type: *"emptyDir" | "pvc" | "configMap" | "secret"
-	if type == "pvc" {
-		claimName: string
-	}
-	if type == "configMap" {
-		defaultMode: *420 | int
-		cmName:      string
-		items?: [...{
-			key:  string
-			path: string
-			mode: *511 | int
-		}]
-	}
-	if type == "secret" {
-		defaultMode: *420 | int
-		secretName:  string
-		items?: [...{
-			key:  string
-			path: string
-			mode: *511 | int
-		}]
-	}
-	if type == "emptyDir" {
-		medium: *"" | "Memory"
-	}
-}]''').describe("Deprecated field, use volumeMounts instead.").optional(),
-		"livenessProbe": cue_type("#HealthProbe").describe("Instructions for assessing whether the container is alive.").optional(),
-		"readinessProbe": cue_type("#HealthProbe").describe("Instructions for assessing whether the container is in a suitable state to serve traffic.").optional(),
+		"volumeMounts": param_of({
+	Doc(optional("pvc")): usage("Mount PVC type volume"),
+	optional("pvc"): list_type({
+		"name": string_type,
+		"mountPath": string_type,
+		Doc("claimName"): usage("The name of the PVC"),
+		"claimName": string_type,
+	}),
+	Doc(optional("configMap")): usage("Mount ConfigMap type volume"),
+	optional("configMap"): list_type({
+		"name": string_type,
+		"mountPath": string_type,
+		"defaultMode": int_type.default(420),
+		"cmName": string_type,
+		optional("items"): list_type({
+			"key": string_type,
+			"path": string_type,
+			"mode": int_type.default(511),
+		}),
+	}),
+	Doc(optional("secret")): usage("Mount Secret type volume"),
+	optional("secret"): list_type({
+		"name": string_type,
+		"mountPath": string_type,
+		"defaultMode": int_type.default(420),
+		"secretName": string_type,
+		optional("items"): list_type({
+			"key": string_type,
+			"path": string_type,
+			"mode": int_type.default(511),
+		}),
+	}),
+	Doc(optional("emptyDir")): usage("Mount EmptyDir type volume"),
+	optional("emptyDir"): list_type({
+		"name": string_type,
+		"mountPath": string_type,
+		"medium": one_of("Memory").default(""),
+	}),
+	Doc(optional("hostPath")): usage("Mount HostPath type volume"),
+	optional("hostPath"): list_type({
+		"name": string_type,
+		"mountPath": string_type,
+		"path": string_type,
+	}),
+}).optional(),
+		"volumes": param_of(list_type({
+	"name": string_type,
+	"mountPath": string_type,
+	Doc("type"): usage("Specify volume type, options: \"pvc\",\"configMap\",\"secret\",\"emptyDir\", default to emptyDir"),
+	"type": one_of("pvc", "configMap", "secret").default("emptyDir"),
+	If(eq(type, "pvc")): {
+		"claimName": string_type,
+	},
+	If(eq(type, "configMap")): {
+		"defaultMode": int_type.default(420),
+		"cmName": string_type,
+		optional("items"): list_type({
+			"key": string_type,
+			"path": string_type,
+			"mode": int_type.default(511),
+		}),
+	},
+	If(eq(type, "secret")): {
+		"defaultMode": int_type.default(420),
+		"secretName": string_type,
+		optional("items"): list_type({
+			"key": string_type,
+			"path": string_type,
+			"mode": int_type.default(511),
+		}),
+	},
+	If(eq(type, "emptyDir")): {
+		"medium": one_of("Memory").default(""),
+	},
+})).describe("Deprecated field, use volumeMounts instead.").optional(),
+		"livenessProbe": param_of(healthProbe).describe("Instructions for assessing whether the container is alive.").optional(),
+		"readinessProbe": param_of(healthProbe).describe("Instructions for assessing whether the container is in a suitable state to serve traffic.").optional(),
 	}),
 	status={
 		Let("out"): ctx.output,

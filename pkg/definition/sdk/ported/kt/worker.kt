@@ -9,6 +9,7 @@ private val mountsArray = local("mountsArray")
 private val out = local("out")
 private val ready = local("ready")
 private val replicas = local("replicas")
+private val type = local("type")
 private val updated = local("updated")
 private val v_ = local("v")
 
@@ -28,10 +29,10 @@ fun worker(): String = defineComponent(
 				"path" to stringType,
 				Doc("port") to usage("The TCP socket within the container to which the HTTP GET request should be directed."),
 				"port" to intType,
-				optional("httpHeaders") to cue("""[...{
-	name:  string
-	value: string
-}]"""),
+				optional("httpHeaders") to listType(obj(
+					"name" to stringType,
+					"value" to stringType,
+				)),
 			),
 			Doc(optional("tcpSocket")) to usage("Instructions for assessing container health by probing a TCP socket. Either this attribute or the exec attribute or the httpGet attribute MUST be specified. This attribute is mutually exclusive with both the exec attribute and the httpGet attribute."),
 			optional("tcpSocket") to obj(
@@ -174,108 +175,108 @@ fun worker(): String = defineComponent(
 		"imagePullPolicy" to t.string().describe("Specify image pull policy for your service").optional(),
 		"imagePullSecrets" to t.list(t.string()).describe("Specify image pull secrets for your service").optional(),
 		"cmd" to t.list(t.string()).describe("Commands to run in the container").optional(),
-		"env" to t.cue("""[...{
-	// +usage=Environment variable name
-	name: string
-	// +usage=The value of the environment variable
-	value?: string
-	// +usage=Specifies a source the value of this var should come from
-	valueFrom?: {
-		// +usage=Selects a key of a secret in the pod's namespace
-		secretKeyRef?: {
-			// +usage=The name of the secret in the pod's namespace to select from
-			name: string
-			// +usage=The key of the secret to select from. Must be a valid secret key
-			key: string
-		}
-		// +usage=Selects a key of a config map in the pod's namespace
-		configMapKeyRef?: {
-			// +usage=The name of the config map in the pod's namespace to select from
-			name: string
-			// +usage=The key of the config map to select from. Must be a valid secret key
-			key: string
-		}
-	}
-}]""").describe("Define arguments by using environment variables").optional(),
+		"env" to paramOf(listType(obj(
+			Doc("name") to usage("Environment variable name"),
+			"name" to stringType,
+			Doc(optional("value")) to usage("The value of the environment variable"),
+			optional("value") to stringType,
+			Doc(optional("valueFrom")) to usage("Specifies a source the value of this var should come from"),
+			optional("valueFrom") to obj(
+				Doc(optional("secretKeyRef")) to usage("Selects a key of a secret in the pod's namespace"),
+				optional("secretKeyRef") to obj(
+					Doc("name") to usage("The name of the secret in the pod's namespace to select from"),
+					"name" to stringType,
+					Doc("key") to usage("The key of the secret to select from. Must be a valid secret key"),
+					"key" to stringType,
+				),
+				Doc(optional("configMapKeyRef")) to usage("Selects a key of a config map in the pod's namespace"),
+				optional("configMapKeyRef") to obj(
+					Doc("name") to usage("The name of the config map in the pod's namespace to select from"),
+					"name" to stringType,
+					Doc("key") to usage("The key of the config map to select from. Must be a valid secret key"),
+					"key" to stringType,
+				),
+			),
+		))).describe("Define arguments by using environment variables").optional(),
 		"cpu" to t.string().describe("Number of CPU units for the service, like `0.5` (0.5 CPU core), `1` (1 CPU core)").optional(),
 		"memory" to t.string().describe("Specifies the attributes of the memory resource required for the container.").optional(),
-		"volumeMounts" to t.cue("""{
-	// +usage=Mount PVC type volume
-	pvc?: [...{
-		name:      string
-		mountPath: string
-		// +usage=The name of the PVC
-		claimName: string
-	}]
-	// +usage=Mount ConfigMap type volume
-	configMap?: [...{
-		name:        string
-		mountPath:   string
-		defaultMode: *420 | int
-		cmName:      string
-		items?: [...{
-			key:  string
-			path: string
-			mode: *511 | int
-		}]
-	}]
-	// +usage=Mount Secret type volume
-	secret?: [...{
-		name:        string
-		mountPath:   string
-		defaultMode: *420 | int
-		secretName:  string
-		items?: [...{
-			key:  string
-			path: string
-			mode: *511 | int
-		}]
-	}]
-	// +usage=Mount EmptyDir type volume
-	emptyDir?: [...{
-		name:      string
-		mountPath: string
-		medium:    *"" | "Memory"
-	}]
-	// +usage=Mount HostPath type volume
-	hostPath?: [...{
-		name:      string
-		mountPath: string
-		path:      string
-	}]
-}""").optional(),
-		"volumes" to t.cue("""[...{
-	name:      string
-	mountPath: string
-	// +usage=Specify volume type, options: "pvc","configMap","secret","emptyDir", default to emptyDir
-	type: *"emptyDir" | "pvc" | "configMap" | "secret"
-	if type == "pvc" {
-		claimName: string
-	}
-	if type == "configMap" {
-		defaultMode: *420 | int
-		cmName:      string
-		items?: [...{
-			key:  string
-			path: string
-			mode: *511 | int
-		}]
-	}
-	if type == "secret" {
-		defaultMode: *420 | int
-		secretName:  string
-		items?: [...{
-			key:  string
-			path: string
-			mode: *511 | int
-		}]
-	}
-	if type == "emptyDir" {
-		medium: *"" | "Memory"
-	}
-}]""").describe("Deprecated field, use volumeMounts instead.").optional(),
-		"livenessProbe" to t.cue("#HealthProbe").describe("Instructions for assessing whether the container is alive.").optional(),
-		"readinessProbe" to t.cue("#HealthProbe").describe("Instructions for assessing whether the container is in a suitable state to serve traffic.").optional(),
+		"volumeMounts" to paramOf(obj(
+			Doc(optional("pvc")) to usage("Mount PVC type volume"),
+			optional("pvc") to listType(obj(
+				"name" to stringType,
+				"mountPath" to stringType,
+				Doc("claimName") to usage("The name of the PVC"),
+				"claimName" to stringType,
+			)),
+			Doc(optional("configMap")) to usage("Mount ConfigMap type volume"),
+			optional("configMap") to listType(obj(
+				"name" to stringType,
+				"mountPath" to stringType,
+				"defaultMode" to intType.default(420),
+				"cmName" to stringType,
+				optional("items") to listType(obj(
+					"key" to stringType,
+					"path" to stringType,
+					"mode" to intType.default(511),
+				)),
+			)),
+			Doc(optional("secret")) to usage("Mount Secret type volume"),
+			optional("secret") to listType(obj(
+				"name" to stringType,
+				"mountPath" to stringType,
+				"defaultMode" to intType.default(420),
+				"secretName" to stringType,
+				optional("items") to listType(obj(
+					"key" to stringType,
+					"path" to stringType,
+					"mode" to intType.default(511),
+				)),
+			)),
+			Doc(optional("emptyDir")) to usage("Mount EmptyDir type volume"),
+			optional("emptyDir") to listType(obj(
+				"name" to stringType,
+				"mountPath" to stringType,
+				"medium" to oneOf("Memory").default(""),
+			)),
+			Doc(optional("hostPath")) to usage("Mount HostPath type volume"),
+			optional("hostPath") to listType(obj(
+				"name" to stringType,
+				"mountPath" to stringType,
+				"path" to stringType,
+			)),
+		)).optional(),
+		"volumes" to paramOf(listType(obj(
+			"name" to stringType,
+			"mountPath" to stringType,
+			Doc("type") to usage("Specify volume type, options: \"pvc\",\"configMap\",\"secret\",\"emptyDir\", default to emptyDir"),
+			"type" to oneOf("pvc", "configMap", "secret").default("emptyDir"),
+			If(eq(type, "pvc")) to obj(
+				"claimName" to stringType,
+			),
+			If(eq(type, "configMap")) to obj(
+				"defaultMode" to intType.default(420),
+				"cmName" to stringType,
+				optional("items") to listType(obj(
+					"key" to stringType,
+					"path" to stringType,
+					"mode" to intType.default(511),
+				)),
+			),
+			If(eq(type, "secret")) to obj(
+				"defaultMode" to intType.default(420),
+				"secretName" to stringType,
+				optional("items") to listType(obj(
+					"key" to stringType,
+					"path" to stringType,
+					"mode" to intType.default(511),
+				)),
+			),
+			If(eq(type, "emptyDir")) to obj(
+				"medium" to oneOf("Memory").default(""),
+			),
+		))).describe("Deprecated field, use volumeMounts instead.").optional(),
+		"livenessProbe" to paramOf(healthProbe).describe("Instructions for assessing whether the container is alive.").optional(),
+		"readinessProbe" to paramOf(healthProbe).describe("Instructions for assessing whether the container is in a suitable state to serve traffic.").optional(),
 	)),
 	status = obj(
 		Let("out") to ctx["output"],

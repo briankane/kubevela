@@ -39,7 +39,7 @@ func Deploy() ([]byte, error) {
 		Description: "A powerful and unified deploy step for components multi-cluster delivery with policies.",
 		Params: sdk.Decl(sdk.Obj{
 			{"auto", sdk.Bool().Describe("If set to false, the workflow will suspend automatically before this step, default to be true.").Default(true)},
-			{"policies", sdk.ListOf(sdk.String()).Describe("Declare the policies that used for this deployment. If not specified, the components will be deployed to the hub cluster.").DefaultCue("[]")},
+			{"policies", sdk.ListOf(sdk.String()).Describe("Declare the policies that used for this deployment. If not specified, the components will be deployed to the hub cluster.").DefaultFrom(sdk.Arr{})},
 			{"parallelism", sdk.Int().Describe("Maximum number of concurrent delivered components.").Default(5)},
 			{"ignoreTerraformComponent", sdk.Bool().Describe("If set false, this step will apply the components with the terraform workload.").Default(true)},
 		}),

@@ -52,13 +52,13 @@ func ServiceAccount() ([]byte, error) {
 				{sdk.Doc(sdk.Optional("nonResourceURLs")), sdk.Usage("Specify the resource url to be allowed")},
 				{sdk.Optional("nonResourceURLs"), sdk.ListType(sdk.StringType)},
 				{sdk.Doc("scope"), sdk.Usage("Specify the scope of the privileges, default to be namespace scope")},
-				{"scope", sdk.Raw("*\"namespace\" | \"cluster\"")},
+				{"scope", sdk.OneOf("cluster").Default("namespace")},
 			}},
 			// A Role or ClusterRole granting the privileges given.
 			{role, sdk.Obj{
 				{kind, sdk.EnumType("Role", "ClusterRole")},
 				{name, sdk.StringType},
-				{privileges_, sdk.Raw("[...#Privileges]")},
+				{privileges_, sdk.ListType(privileges)},
 				{"apiVersion", "rbac.authorization.k8s.io/v1"},
 				{"kind", kind},
 				{"metadata", sdk.Obj{
@@ -112,7 +112,7 @@ func ServiceAccount() ([]byte, error) {
 			{sdk.Doc("patch"), sdk.PatchStrategy("retainKeys")},
 			{sdk.Let("account"), sdk.P("name")},
 			{sdk.Let("clusterName"), sdk.Raw("\"\\(context.namespace):\\(account)\"")},
-			{sdk.Let("granted"), sdk.Raw("*params.privileges.value | []")},
+			{sdk.Let("granted"), sdk.OneOf(sdk.Arr{}).Default(sdk.P("privileges"))},
 			{sdk.Let("cluster"), sdk.Raw("[for p in granted if p.scope == \"cluster\" {p}]")},
 			{sdk.Let("namespaced"), sdk.Raw("[for p in granted if p.scope == \"namespace\" {p}]")},
 		},
@@ -127,7 +127,7 @@ func ServiceAccount() ([]byte, error) {
 		Params: sdk.Decl(sdk.Obj{
 			{"name", sdk.String().Describe("Specify the name of ServiceAccount")},
 			{"create", sdk.Bool().Describe("Specify whether to create new ServiceAccount or not").Default(false)},
-			{"privileges", sdk.CueType("[...#Privileges]").Describe("Specify the privileges of the ServiceAccount, if not empty, RoleBindings(ClusterRoleBindings) will be created").Optional()},
+			{"privileges", sdk.ParamOf(sdk.ListType(privileges)).Describe("Specify the privileges of the ServiceAccount, if not empty, RoleBindings(ClusterRoleBindings) will be created").Optional()},
 		}),
 		Patch: sdk.Obj{
 			{"spec", sdk.Obj{

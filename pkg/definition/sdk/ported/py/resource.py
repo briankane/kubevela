@@ -1,8 +1,8 @@
 """resource, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
 from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, def_,
-                                     each, eq, list_type, local, ne, not_, or_, param_refs, patch_key, patch_strategy,
-                                     raw_param, string_type, trait_schema)
+                                     each, eq, list_type, local, ne, not_, number_type, one_of, or_, param_of,
+                                     param_refs, patch_key, patch_strategy, raw_param, string_type, trait_schema, usage)
 from vela_definitions.roles import define_trait
 
 p = param_refs()
@@ -96,20 +96,20 @@ print(define_trait(
 	# cpu and memory are optional, so their defaults sit in their types: a default
 	# would set them, and either one set alone patches only itself.
 	params=decl({
-		"cpu": cue_type("*1 | number | string").describe("Specify the amount of cpu for requests and limits; set alone, memory is left as the workload sets it").optional(),
-		"memory": cue_type("*\"2048Mi\" | #Quantity").describe("Specify the amount of memory for requests and limits; set alone, cpu is left as the workload sets it").optional(),
-		"requests": cue_type(r'''{
-	// +usage=Specify the amount of cpu for requests
-	cpu: *1 | number | string
-	// +usage=Specify the amount of memory for requests
-	memory: *"2048Mi" | #Quantity
-}''').describe("Specify the resources in requests").optional(),
-		"limits": cue_type(r'''{
-	// +usage=Specify the amount of cpu for limits
-	cpu: *1 | number | string
-	// +usage=Specify the amount of memory for limits
-	memory: *"2048Mi" | #Quantity
-}''').describe("Specify the resources in limits").optional(),
+		"cpu": param_of(one_of(number_type, string_type).default(1)).describe("Specify the amount of cpu for requests and limits; set alone, memory is left as the workload sets it").optional(),
+		"memory": param_of(one_of(quantity).default("2048Mi")).describe("Specify the amount of memory for requests and limits; set alone, cpu is left as the workload sets it").optional(),
+		"requests": param_of({
+	Doc("cpu"): usage("Specify the amount of cpu for requests"),
+	"cpu": one_of(number_type, string_type).default(1),
+	Doc("memory"): usage("Specify the amount of memory for requests"),
+	"memory": one_of(quantity).default("2048Mi"),
+}).describe("Specify the resources in requests").optional(),
+		"limits": param_of({
+	Doc("cpu"): usage("Specify the amount of cpu for limits"),
+	"cpu": one_of(number_type, string_type).default(1),
+	Doc("memory"): usage("Specify the amount of memory for limits"),
+	"memory": one_of(quantity).default("2048Mi"),
+}).describe("Specify the resources in limits").optional(),
 	}),
 	patch={
 		Clause("if context.output.spec != _|_ if context.output.spec.template != _|_"): {

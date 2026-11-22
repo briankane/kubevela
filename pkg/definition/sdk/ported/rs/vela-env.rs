@@ -14,12 +14,8 @@ pub fn vela_env() -> String {
 			"name" => string_type(),
 			"namespace" => string_type(),
 			"managed" => bool_type(),
-			"labels" => cue(r#"{
-	[string]: string
-}"#),
-			"annotations" => cue(r#"{
-	[string]: string
-}"#),
+			"labels" => map_type(string_type()),
+			"annotations" => map_type(string_type()),
 		}.into(),
 		storage: obj! {
 			"storageTTL" => "5m",
@@ -36,13 +32,13 @@ pub fn vela_env() -> String {
 				})),
 				..Default::default()
 			}),
-			labels => cue("*_ns.$returns.metadata.labels | {}"),
+			labels => one_of!(obj! {}).default(ns.get("$returns").get("metadata").get("labels")),
 			"output" => obj! {
-				"name" => cue("*_labels[\"namespace.oam.dev/env\"] | context.namespace"),
+				"name" => one_of!(ctx().get("namespace")).default(labels.get("namespace.oam.dev/env")),
 				"namespace" => ctx().get("namespace"),
 				"managed" => cue("[if _labels[\"namespace.oam.dev/env\"] != _|_ {true}, false][0]"),
 				"labels" => labels.clone(),
-				"annotations" => cue("*_ns.$returns.metadata.annotations | {}"),
+				"annotations" => one_of!(obj! {}).default(ns.get("$returns").get("metadata").get("annotations")),
 			},
 		}.into(),
 		..Default::default()

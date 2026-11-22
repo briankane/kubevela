@@ -1,7 +1,8 @@
 """k8s-objects, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
 from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, component_schema, context,
-                                     cue, decl, each, eq, local, ne, not_, or_, param_refs, raw_param)
+                                     cue, decl, each, eq, list_type, local, ne, not_, or_, param_of, param_refs,
+                                     raw_param)
 from vela_definitions.roles import define_component
 
 p = param_refs()
@@ -37,6 +38,6 @@ print(define_component(
 	with_=[objects],
 	description="K8s-objects allow users to specify raw K8s objects in properties",
 	params=decl({
-		"objects": cue_type("[...{}]"),
+		"objects": param_of(list_type({})),
 	}),
 ))

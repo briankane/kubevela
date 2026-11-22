@@ -96,7 +96,7 @@ type lang struct {
 	method              func(recv, m string) string
 	names               map[string]string   // helper names
 	computed            func(string) string // a key from a helper, in an object
-	builder             func(p gParam) string
+	builder             func(l lang, p gParam) string
 	comment             string              // a line comment's start
 	num                 func(string) string // a number literal, when it is not written as JSON writes it
 	bound               func(c gCall, ind string) string
@@ -176,6 +176,8 @@ func (l lang) node(n gNode, ind string) string {
 		return t
 	case gSchema:
 		return l.used(l.schema(x.name))
+	case gTypeOp:
+		return l.typeOp(x, ind)
 	case gKube:
 		fn := l.kindFunc(x.kind)
 		if l.kinds != nil {
@@ -222,9 +224,14 @@ func (l lang) node(n gNode, ind string) string {
 		var b strings.Builder
 		b.WriteString(l.objOpen + "\n")
 		for _, p := range x.params {
-			v := l.call(l.names["rawParam"], l.rawStr(p.raw))
-			if p.raw == "" {
-				v = l.builder(p)
+			var v string
+			switch {
+			case p.raw == "":
+				v = l.builder(l, p)
+			case p.node != nil:
+				v = l.node(p.node, in)
+			default:
+				v = l.call(l.names["rawParam"], l.rawStr(p.raw))
 			}
 			b.WriteString(in + l.kv(l.str(p.name), v) + ",\n")
 		}
@@ -269,19 +276,29 @@ var markerFuncs = map[string]string{"usage": "usage", "patchKey": "patchKey", "p
 // markers is a field's markers as the SDK's calls: +usage=text is
 // usage(text), several are joined by markers(...).
 func (l lang) markers(ms []string) string {
-	parts := make([]string, len(ms))
-	for i, m := range ms {
-		name, val, hasVal := strings.Cut(strings.TrimPrefix(m, "+"), "=")
-		fn, ok := markerFuncs[name]
-		switch {
-		case !strings.HasPrefix(m, "+") || !ok:
-			parts[i] = l.str(m)
-		case hasVal:
-			parts[i] = l.call(l.used(l.names[fn]), l.str(val))
-		default:
-			parts[i] = l.call(l.used(l.names[fn]))
+	var parts []string
+	var text []string // lines of text, written as one string
+	flush := func() {
+		if len(text) > 0 {
+			parts = append(parts, l.str(strings.Join(text, "\n")))
+			text = nil
 		}
 	}
+	for _, m := range ms {
+		name, val, hasVal := strings.Cut(strings.TrimPrefix(strings.TrimSpace(m), "+"), "=")
+		fn, ok := markerFuncs[name]
+		if !strings.HasPrefix(strings.TrimSpace(m), "+") || !ok {
+			text = append(text, m)
+			continue
+		}
+		flush()
+		if hasVal {
+			parts = append(parts, l.call(l.used(l.names[fn]), l.str(val)))
+		} else {
+			parts = append(parts, l.call(l.used(l.names[fn])))
+		}
+	}
+	flush()
 	if len(parts) == 1 {
 		return parts[0]
 	}
@@ -309,6 +326,43 @@ func (l lang) schemaType(t string) string {
 		return l.call(l.used(l.types["enum"]), q...)
 	}
 	return l.used(l.types[kind])
+}
+
+// typeOp is a type built from others, in l's spelling.
+func (l lang) typeOp(x gTypeOp, ind string) string {
+	args := make([]string, len(x.args))
+	for i, a := range x.args {
+		args[i] = l.node(a, ind)
+	}
+	var t string
+	switch x.op {
+	case "any", "object":
+		t = l.used(l.types[x.op])
+	case "list", "map", "oneOf", "closed":
+		t = l.call(l.used(l.types[x.op]), args...)
+	default:
+		t = l.method(args[0], l.types[x.op]) + "(" + l.node(x.lit, ind) + ")"
+	}
+	if x.def != nil {
+		t = l.withDef(t, l.node(x.def, ind))
+	}
+	return t
+}
+
+// typeMethods are the constraint methods' names, as Go spells them.
+var typeMethods = []string{"Matches", "NotMatches", "Min", "Max", "Above", "Below"}
+
+// withTypeOps is types with the names typeOp reads: each of ops (any,
+// object, list, map, oneOf, closed) as spelled, and the constraint methods
+// by case.
+func withTypeOps(types map[string]string, ops [6]string, method func(string) string) map[string]string {
+	for i, op := range []string{"any", "object", "list", "map", "oneOf", "closed"} {
+		types[op] = ops[i]
+	}
+	for _, m := range typeMethods {
+		types[strings.ToLower(m[:1])+m[1:]] = method(m)
+	}
+	return types
 }
 
 // local is the variable name, as a token declareLocals replaces.
@@ -427,6 +481,8 @@ func modifiers(p gParam, l lang, describe, def, defCue, optional, short, hidden,
 	if p.def != nil {
 		if lit, ok := p.def.(gLit); ok && def != "" {
 			b.WriteString(l.method("", def) + "(" + l.node(lit, "") + ")")
+		} else if _, isLit := p.def.(gLit); !isLit && !isRaw(p.def) {
+			b.WriteString(l.method("", l.names["defaultFrom"]) + "(" + l.node(p.def, "") + ")")
 		} else if defCue != "" {
 			b.WriteString(l.method("", defCue) + "(" + l.str(p.defSrc) + ")")
 		} else {
@@ -480,10 +536,10 @@ var tsLang = lang{
 	names: map[string]string{"cue": "cue", "isSet": "isSet()", "eq": "eq", "ne": "ne", "not": "not", "and": "and", "or": "or",
 		"all": "all", "each": "each", "doc": "Doc", "let": "Let", "if": "If", "for": "For", "clause": "Clause",
 		"rawParam": "rawParam", "decl": "decl", "orElse": "orElse", "optional": "optional", "required": "required",
-		"markers": "markers", "usage": "usage", "patchKey": "patchKey", "patchStrategy": "patchStrategy", "sensitive": "sensitive"},
+		"markers": "markers", "usage": "usage", "patchKey": "patchKey", "patchStrategy": "patchStrategy", "sensitive": "sensitive", "defaultFrom": "default"},
 	computed: func(k string) string { return "[" + k + "]" },
-	types: map[string]string{"string": "stringType", "int": "intType", "bool": "boolType", "number": "numberType",
-		"list": "listType", "enum": "enumType"},
+	types: withTypeOps(map[string]string{"string": "stringType", "int": "intType", "bool": "boolType", "number": "numberType",
+		"enum": "enumType"}, [6]string{"anyType", "objectType", "listType", "mapType", "oneOf", "closed"}, lowerFirst),
 	schema:   func(n string) string { return strings.ToLower(n[:1]) + n[1:] + "Schema" },
 	withDef:  func(t, d string) string { return t + ".default(" + d + ")" },
 	kindFunc: func(k kubeKind) string { return kindFunc(k, false) },
@@ -505,7 +561,7 @@ func init() {
 		}
 		return recv + "." + m
 	}
-	tsLang.builder = func(p gParam) string {
+	tsLang.builder = func(l lang, p gParam) string {
 		kind, args := builder(p.typ)
 		var t string
 		switch kind {
@@ -519,10 +575,13 @@ func init() {
 			t = "t.list(t." + args[0] + "())"
 		case "cue":
 			t = "t.cue(" + tsLang.rawStr(args[0]) + ")"
+			if p.typNode != nil {
+				t = l.call(l.used("paramOf"), l.node(p.typNode, ""))
+			}
 		default:
 			t = "t." + kind + "()"
 		}
-		return t + modifiers(p, tsLang, "describe", "default", "", "optional", "short", "hidden", "immutable", "final", "removed")
+		return t + modifiers(p, l, "describe", "default", "", "optional", "short", "hidden", "immutable", "final", "removed")
 	}
 }
 
@@ -666,10 +725,10 @@ var pyLang = lang{
 	names: map[string]string{"cue": "cue", "isSet": "is_set()", "eq": "eq", "ne": "ne", "not": "not_", "and": "and_", "or": "or_",
 		"all": "all_of", "each": "each", "doc": "Doc", "let": "Let", "if": "If", "for": "For", "clause": "Clause",
 		"rawParam": "raw_param", "decl": "decl", "orElse": "or_else", "optional": "optional", "required": "required",
-		"markers": "markers", "usage": "usage", "patchKey": "patch_key", "patchStrategy": "patch_strategy", "sensitive": "sensitive"},
+		"markers": "markers", "usage": "usage", "patchKey": "patch_key", "patchStrategy": "patch_strategy", "sensitive": "sensitive", "defaultFrom": "default"},
 	computed: func(k string) string { return k },
-	types: map[string]string{"string": "string_type", "int": "int_type", "bool": "bool_type", "number": "number_type",
-		"list": "list_type", "enum": "enum_type"},
+	types: withTypeOps(map[string]string{"string": "string_type", "int": "int_type", "bool": "bool_type", "number": "number_type",
+		"enum": "enum_type"}, [6]string{"any_type", "object_type", "list_type", "map_type", "one_of", "closed"}, pySnake),
 	schema:   func(n string) string { return pySnake(n) + "_schema" },
 	withDef:  func(t, d string) string { return t + ".default(" + d + ")" },
 	kindFunc: func(k kubeKind) string { return kindFunc(k, true) },
@@ -685,7 +744,7 @@ func init() {
 		return jsString(s)
 	}
 
-	pyLang.builder = func(p gParam) string {
+	pyLang.builder = func(l lang, p gParam) string {
 		kind, args := builder(p.typ)
 		names := map[string]string{"string": "string", "int": "integer", "bool": "boolean", "number": "number"}
 		var t string
@@ -700,10 +759,13 @@ func init() {
 			t = "list_of(" + names[args[0]] + "())"
 		case "cue":
 			t = "cue_type(" + pyLang.rawStr(args[0]) + ")"
+			if p.typNode != nil {
+				t = l.call(l.used("param_of"), l.node(p.typNode, ""))
+			}
 		default:
 			t = names[kind] + "()"
 		}
-		return t + modifiers(p, pyLang, "describe", "default", "", "optional", "short", "hidden", "immutable", "final", "removed")
+		return t + modifiers(p, l, "describe", "default", "", "optional", "short", "hidden", "immutable", "final", "removed")
 	}
 }
 
@@ -816,10 +878,11 @@ var goLang = lang{
 		"or": "sdk.Or", "all": "sdk.All", "each": "sdk.Each", "doc": "sdk.Doc", "let": "sdk.Let", "if": "sdk.If", "for": "sdk.For",
 		"clause": "sdk.Clause", "rawParam": "sdk.RawParam", "decl": "sdk.Decl", "orElse": "sdk.OrElse", "optional": "sdk.Optional",
 		"required": "sdk.Required", "markers": "sdk.Markers", "usage": "sdk.Usage", "patchKey": "sdk.PatchKey",
-		"patchStrategy": "sdk.PatchStrategy", "sensitive": "sdk.Sensitive"},
+		"patchStrategy": "sdk.PatchStrategy", "sensitive": "sdk.Sensitive", "defaultFrom": "DefaultFrom"},
 	computed: func(k string) string { return k },
-	types: map[string]string{"string": "sdk.StringType", "int": "sdk.IntType", "bool": "sdk.BoolType", "number": "sdk.NumberType",
-		"list": "sdk.ListType", "enum": "sdk.EnumType"},
+	types: withTypeOps(map[string]string{"string": "sdk.StringType", "int": "sdk.IntType", "bool": "sdk.BoolType", "number": "sdk.NumberType",
+		"enum": "sdk.EnumType"}, [6]string{"sdk.AnyType", "sdk.ObjectType", "sdk.ListType", "sdk.MapType", "sdk.OneOf", "sdk.Closed"},
+		func(m string) string { return m }),
 	schema:   func(n string) string { return "sdk." + n + "Schema" },
 	withDef:  func(t, d string) string { return t + ".Default(" + d + ")" },
 	kindFunc: func(k kubeKind) string { return "sdk.New" + k.kind },
@@ -848,7 +911,7 @@ func init() {
 		}
 		return out
 	}
-	goLang.builder = func(p gParam) string {
+	goLang.builder = func(l lang, p gParam) string {
 		kind, args := builder(p.typ)
 		names := map[string]string{"string": "String", "int": "Int", "bool": "Bool", "number": "Number"}
 		var t string
@@ -865,14 +928,19 @@ func init() {
 			def = ""
 		case "cue":
 			t = "sdk.CueType(" + goLang.rawStr(args[0]) + ")"
+			if p.typNode != nil {
+				t = "sdk.ParamOf(" + l.node(p.typNode, "\t\t") + ")"
+			}
 		default:
 			t = "sdk." + names[kind] + "()"
 		}
-		// A literal of the parameter's Go type, or the default as CUE.
-		if l, ok := p.def.(gLit); ok && (l.v == nil || (kind == "cue" && func() bool { _, isStr := l.v.(string); return !isStr }())) {
+		// A literal of the parameter's Go type, or the default as CUE; a
+		// ParamOf takes any value.
+		lit, ok := p.def.(gLit)
+		if ok && p.typNode == nil && (lit.v == nil || (kind == "cue" && func() bool { _, isStr := lit.v.(string); return !isStr }())) {
 			def = ""
 		}
-		return t + modifiers(p, goLang, "Describe", def, "DefaultCue", "Optional", "Short", "Hidden", "Immutable", "Final", "Removed")
+		return t + modifiers(p, l, "Describe", def, "DefaultCue", "Optional", "Short", "Hidden", "Immutable", "Final", "Removed")
 	}
 }
 

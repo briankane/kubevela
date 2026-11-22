@@ -30,7 +30,7 @@ fun httpGet(): String = defineSource(
 	),
 	description = "GETs a URL. The response is parsed when Content-Type says JSON or YAML; a non-2xx fails the source rather than becoming its value.",
 	schema = obj(
-		"content" to cue("_"),
+		"content" to anyType,
 		"statusCode" to intType,
 	),
 	storage = obj(

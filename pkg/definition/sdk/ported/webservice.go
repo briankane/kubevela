@@ -52,6 +52,7 @@ func Webservice() ([]byte, error) {
 	ready := sdk.Local("ready")
 	replicas := sdk.Local("replicas")
 	target := sdk.Local("target")
+	type_ := sdk.Local("type")
 	updated := sdk.Local("updated")
 	v := sdk.Local("v")
 	return sdk.ComponentDefinition{
@@ -282,7 +283,7 @@ func Webservice() ([]byte, error) {
 						}},
 					}},
 				}},
-				{exposed, sdk.Raw("[...]")},
+				{exposed, sdk.ListType(sdk.AnyType)},
 				{"outputs", sdk.Raw(`{
 	(#expose): {
 		when: len(_exposed) != 0
@@ -303,20 +304,20 @@ func Webservice() ([]byte, error) {
 			{routed, sdk.All(service, sdk.Obj{
 				{"params", sdk.Obj{
 					{"ports", sdk.Obj{
-						{"type", sdk.Raw(`[...{
-	// +usage=Number of port to expose on the pod's IP address
-	port: int
-	// +usage=Number of container port to connect to, defaults to port
-	containerPort?: int
-	// +usage=Name of the port
-	name?: string
-	// +usage=Protocol for port. Must be UDP, TCP, or SCTP
-	protocol: *"TCP" | "UDP" | "SCTP"
-	// +usage=Specify if the port should be exposed
-	expose: *false | bool
-	// +usage=exposed node port. Only Valid when exposeType is NodePort
-	nodePort?: int
-}]`)},
+						{"type", sdk.ListType(sdk.Obj{
+							{sdk.Doc("port"), sdk.Usage("Number of port to expose on the pod's IP address")},
+							{"port", sdk.IntType},
+							{sdk.Doc(sdk.Optional("containerPort")), sdk.Usage("Number of container port to connect to, defaults to port")},
+							{sdk.Optional("containerPort"), sdk.IntType},
+							{sdk.Doc(sdk.Optional("name")), sdk.Usage("Name of the port")},
+							{sdk.Optional("name"), sdk.StringType},
+							{sdk.Doc("protocol"), sdk.Usage("Protocol for port. Must be UDP, TCP, or SCTP")},
+							{"protocol", sdk.OneOf("UDP", "SCTP").Default("TCP")},
+							{sdk.Doc("expose"), sdk.Usage("Specify if the port should be exposed")},
+							{"expose", sdk.BoolType.Default(false)},
+							{sdk.Doc(sdk.Optional("nodePort")), sdk.Usage("exposed node port. Only Valid when exposeType is NodePort")},
+							{sdk.Optional("nodePort"), sdk.IntType},
+						})},
 					}},
 					{"exposeType", sdk.Obj{
 						{"type", sdk.EnumType("ClusterIP", "NodePort", "LoadBalancer")},
@@ -406,10 +407,10 @@ func Webservice() ([]byte, error) {
 				{"path", sdk.StringType},
 				{sdk.Doc("port"), sdk.Usage("The TCP socket within the container to which the HTTP GET request should be directed.")},
 				{"port", sdk.IntType},
-				{sdk.Optional("httpHeaders"), sdk.Raw(`[...{
-	name:  string
-	value: string
-}]`)},
+				{sdk.Optional("httpHeaders"), sdk.ListType(sdk.Obj{
+					{"name", sdk.StringType},
+					{"value", sdk.StringType},
+				})},
 			}},
 			// #ServiceProbe is the probe of a long-running container, which may name the host and scheme.
 			{serviceProbe, sdk.Raw(`{
@@ -422,115 +423,111 @@ func Webservice() ([]byte, error) {
 		scheme?: *"HTTP" | string
 	}
 }`)},
-			{env, sdk.Raw(`[...{
-	// +usage=Environment variable name
-	name: string
-	// +usage=The value of the environment variable
-	value?: string
-	// +usage=Specifies a source the value of this var should come from
-	valueFrom?: {
-		// +usage=Selects a key of a secret in the pod's namespace
-		secretKeyRef?: {
-			// +usage=The name of the secret in the pod's namespace to select from
-			name: string
-			// +usage=The key of the secret to select from. Must be a valid secret key
-			key: string
-		}
-		// +usage=Selects a key of a config map in the pod's namespace
-		configMapKeyRef?: {
-			// +usage=The name of the config map in the pod's namespace to select from
-			name: string
-			// +usage=The key of the config map to select from. Must be a valid secret key
-			key: string
-		}
-	}
-}]`)},
-			{items, sdk.Raw(`[...{
-	key:  string
-	path: string
-	mode: *511 | int
-}]`)},
+			{env, sdk.ListType(sdk.Obj{
+				{sdk.Doc("name"), sdk.Usage("Environment variable name")},
+				{"name", sdk.StringType},
+				{sdk.Doc(sdk.Optional("value")), sdk.Usage("The value of the environment variable")},
+				{sdk.Optional("value"), sdk.StringType},
+				{sdk.Doc(sdk.Optional("valueFrom")), sdk.Usage("Specifies a source the value of this var should come from")},
+				{sdk.Optional("valueFrom"), sdk.Obj{
+					{sdk.Doc(sdk.Optional("secretKeyRef")), sdk.Usage("Selects a key of a secret in the pod's namespace")},
+					{sdk.Optional("secretKeyRef"), sdk.Obj{
+						{sdk.Doc("name"), sdk.Usage("The name of the secret in the pod's namespace to select from")},
+						{"name", sdk.StringType},
+						{sdk.Doc("key"), sdk.Usage("The key of the secret to select from. Must be a valid secret key")},
+						{"key", sdk.StringType},
+					}},
+					{sdk.Doc(sdk.Optional("configMapKeyRef")), sdk.Usage("Selects a key of a config map in the pod's namespace")},
+					{sdk.Optional("configMapKeyRef"), sdk.Obj{
+						{sdk.Doc("name"), sdk.Usage("The name of the config map in the pod's namespace to select from")},
+						{"name", sdk.StringType},
+						{sdk.Doc("key"), sdk.Usage("The key of the config map to select from. Must be a valid secret key")},
+						{"key", sdk.StringType},
+					}},
+				}},
+			})},
+			{items, sdk.ListType(sdk.Obj{
+				{"key", sdk.StringType},
+				{"path", sdk.StringType},
+				{"mode", sdk.IntType.Default(511)},
+			})},
 			{volumeMounts, sdk.Obj{
 				{sdk.Doc(sdk.Optional("pvc")), sdk.Usage("Mount PVC type volume")},
-				{sdk.Optional("pvc"), sdk.Raw(`[...{
-	name:      string
-	mountPath: string
-	subPath?:  string
-	// +usage=The name of the PVC
-	claimName: string
-}]`)},
+				{sdk.Optional("pvc"), sdk.ListType(sdk.Obj{
+					{"name", sdk.StringType},
+					{"mountPath", sdk.StringType},
+					{sdk.Optional("subPath"), sdk.StringType},
+					{sdk.Doc("claimName"), sdk.Usage("The name of the PVC")},
+					{"claimName", sdk.StringType},
+				})},
 				{sdk.Doc(sdk.Optional("configMap")), sdk.Usage("Mount ConfigMap type volume")},
-				{sdk.Optional("configMap"), sdk.Raw(`[...{
-	name:        string
-	mountPath:   string
-	subPath?:    string
-	defaultMode: *420 | int
-	cmName:      string
-	items?:      #Items
-}]`)},
+				{sdk.Optional("configMap"), sdk.ListType(sdk.Obj{
+					{"name", sdk.StringType},
+					{"mountPath", sdk.StringType},
+					{sdk.Optional("subPath"), sdk.StringType},
+					{"defaultMode", sdk.IntType.Default(420)},
+					{"cmName", sdk.StringType},
+					{sdk.Optional("items"), items},
+				})},
 				{sdk.Doc(sdk.Optional("secret")), sdk.Usage("Mount Secret type volume")},
-				{sdk.Optional("secret"), sdk.Raw(`[...{
-	name:        string
-	mountPath:   string
-	subPath?:    string
-	defaultMode: *420 | int
-	secretName:  string
-	items?:      #Items
-}]`)},
+				{sdk.Optional("secret"), sdk.ListType(sdk.Obj{
+					{"name", sdk.StringType},
+					{"mountPath", sdk.StringType},
+					{sdk.Optional("subPath"), sdk.StringType},
+					{"defaultMode", sdk.IntType.Default(420)},
+					{"secretName", sdk.StringType},
+					{sdk.Optional("items"), items},
+				})},
 				{sdk.Doc(sdk.Optional("emptyDir")), sdk.Usage("Mount EmptyDir type volume")},
-				{sdk.Optional("emptyDir"), sdk.Raw(`[...{
-	name:      string
-	mountPath: string
-	subPath?:  string
-	medium:    *"" | "Memory"
-}]`)},
+				{sdk.Optional("emptyDir"), sdk.ListType(sdk.Obj{
+					{"name", sdk.StringType},
+					{"mountPath", sdk.StringType},
+					{sdk.Optional("subPath"), sdk.StringType},
+					{"medium", sdk.OneOf("Memory").Default("")},
+				})},
 				{sdk.Doc(sdk.Optional("hostPath")), sdk.Usage("Mount HostPath type volume")},
-				{sdk.Optional("hostPath"), sdk.Raw(`[...{
-	name:      string
-	mountPath: string
-	subPath?:  string
-	path:      string
-}]`)},
+				{sdk.Optional("hostPath"), sdk.ListType(sdk.Obj{
+					{"name", sdk.StringType},
+					{"mountPath", sdk.StringType},
+					{sdk.Optional("subPath"), sdk.StringType},
+					{"path", sdk.StringType},
+				})},
 			}},
-			{legacyVolumes, sdk.Raw(`[...{
-	name:      string
-	mountPath: string
-	// +usage=Specify volume type, options: "pvc","configMap","secret","emptyDir", default to emptyDir
-	type: *"emptyDir" | "pvc" | "configMap" | "secret"
-	if type == "pvc" {
-		claimName: string
-	}
-	if type == "configMap" {
-		defaultMode: *420 | int
-		cmName:      string
-		items?:      #Items
-	}
-	if type == "secret" {
-		defaultMode: *420 | int
-		secretName:  string
-		items?:      #Items
-	}
-	if type == "emptyDir" {
-		medium: *"" | "Memory"
-	}
-}]`)},
-			{hostAliases, sdk.Raw(`[...{
-	ip: string
-	hostnames: [...string]
-}]`)},
+			{legacyVolumes, sdk.ListType(sdk.Obj{
+				{"name", sdk.StringType},
+				{"mountPath", sdk.StringType},
+				{sdk.Doc("type"), sdk.Usage("Specify volume type, options: \"pvc\",\"configMap\",\"secret\",\"emptyDir\", default to emptyDir")},
+				{"type", sdk.OneOf("pvc", "configMap", "secret").Default("emptyDir")},
+				{sdk.If(sdk.Eq(type_, "pvc")), sdk.Obj{
+					{"claimName", sdk.StringType},
+				}},
+				{sdk.If(sdk.Eq(type_, "configMap")), sdk.Obj{
+					{"defaultMode", sdk.IntType.Default(420)},
+					{"cmName", sdk.StringType},
+					{sdk.Optional("items"), items},
+				}},
+				{sdk.If(sdk.Eq(type_, "secret")), sdk.Obj{
+					{"defaultMode", sdk.IntType.Default(420)},
+					{"secretName", sdk.StringType},
+					{sdk.Optional("items"), items},
+				}},
+				{sdk.If(sdk.Eq(type_, "emptyDir")), sdk.Obj{
+					{"medium", sdk.OneOf("Memory").Default("")},
+				}},
+			})},
+			{hostAliases, sdk.ListType(sdk.Obj{
+				{"ip", sdk.StringType},
+				{"hostnames", sdk.ListType(sdk.StringType)},
+			})},
 			// #PodParams are the parameters every workload component shares; the probe and
 			// volumeMounts types differ, so each mixin sets them.
 			{podParams, sdk.All(sdk.ParamsSchema, sdk.Obj{
 				{"labels", sdk.Obj{
-					{"type", sdk.Raw(`{
-	[string]: string
-}`)},
+					{"type", sdk.MapType(sdk.StringType)},
 					{"description", "Specify the labels in the workload"},
 				}},
 				{"annotations", sdk.Obj{
-					{"type", sdk.Raw(`{
-	[string]: string
-}`)},
+					{"type", sdk.MapType(sdk.StringType)},
 					{"description", "Specify the annotations in the workload"},
 				}},
 				{"image", sdk.Obj{
@@ -631,11 +628,11 @@ func Webservice() ([]byte, error) {
 		},
 		Description: "Describes long-running, scalable, containerized services that have a stable network endpoint to receive external network traffic from customers.",
 		Params: sdk.Decl(sdk.Obj{
-			{"volumeMounts", sdk.CueType("#VolumeMounts").Optional()},
-			{"limit", sdk.CueType(`{
-	cpu?:    string
-	memory?: string
-}`).Optional()},
+			{"volumeMounts", sdk.ParamOf(volumeMounts).Optional()},
+			{"limit", sdk.ParamOf(sdk.Obj{
+				{sdk.Optional("cpu"), sdk.StringType},
+				{sdk.Optional("memory"), sdk.StringType},
+			}).Optional()},
 		}),
 		Status: replicaHealth,
 	}.Publish()

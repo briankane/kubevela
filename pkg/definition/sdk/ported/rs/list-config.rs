@@ -26,7 +26,7 @@ pub fn list_config() -> String {
 		description: "List the configs of a template, Config-backed and legacy, each once".into(),
 		params: decl(obj! {
 			"template" => t::string().describe("Specify the template of the config."),
-			"namespace" => raw_param("#ConfigNamespace"),
+			"namespace" => configNamespace.clone(),
 		}).into(),
 		run: obj! {
 			"output" => call(CONFIG_LIST_CONFIG, ConfigListConfigParams {

@@ -20,22 +20,18 @@ pub fn expose() -> String {
 		].into(),
 		params: decl(obj! {
 			"port" => t::list(t::int()).describe("Deprecated, the old way to specify the exposion ports").optional(),
-			"ports" => t::cue(r#"[...{
-	// +usage=Number of port to expose on the pod's IP address
-	port: int
-	// +usage=Name of the port
-	name?: string
-	// +usage=Protocol for port. Must be UDP, TCP, or SCTP
-	protocol: *"TCP" | "UDP" | "SCTP"
-	// +usage=exposed node port. Only Valid when exposeType is NodePort
-	nodePort?: int
-}]"#).describe("Specify portsyou want customer traffic sent to").optional(),
-			"annotations" => t::cue(r#"{
-	[string]: string
-}"#).describe("Specify the annotations of the exposed service"),
-			"matchLabels" => t::cue(r#"{
-	[string]: string
-}"#).optional(),
+			"ports" => param_of(list_type(obj! {
+			Doc("port") => usage("Number of port to expose on the pod's IP address"),
+			"port" => int_type(),
+			Doc(optional("name")) => usage("Name of the port"),
+			optional("name") => string_type(),
+			Doc("protocol") => usage("Protocol for port. Must be UDP, TCP, or SCTP"),
+			"protocol" => one_of!("UDP", "SCTP").default("TCP"),
+			Doc(optional("nodePort")) => usage("exposed node port. Only Valid when exposeType is NodePort"),
+			optional("nodePort") => int_type(),
+		})).describe("Specify portsyou want customer traffic sent to").optional(),
+			"annotations" => param_of(map_type(string_type())).describe("Specify the annotations of the exposed service"),
+			"matchLabels" => param_of(map_type(string_type())).optional(),
 			"type" => t::one_of(&["ClusterIP", "NodePort", "LoadBalancer", "ExternalName"]).describe("Specify what kind of Service you want. options: \"ClusterIP\",\"NodePort\",\"LoadBalancer\",\"ExternalName\"").default("ClusterIP"),
 		}).into(),
 		outputs: obj! {

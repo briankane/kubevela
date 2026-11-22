@@ -1,8 +1,8 @@
 """garbage-collect, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
 from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, def_,
-                                     each, eq, list_type, ne, not_, optional, or_, param_refs, raw_param, string_type,
-                                     usage)
+                                     each, enum_type, eq, list_type, ne, not_, one_of, optional, or_, param_of,
+                                     param_refs, raw_param, string_type, usage)
 from vela_definitions.roles import define_policy
 
 p = param_refs()
@@ -33,13 +33,13 @@ print(define_policy(
 		"applicationRevisionLimit": integer().describe("If set, it will override the default revision limit number and customize this number for the current application").optional(),
 		"keepLegacyResource": boolean().describe("If is set, outdated versioned resourcetracker will not be recycled automatically, outdated resources will be kept until resourcetracker be deleted manually").default(False),
 		"continueOnFailure": boolean().describe("If is set, continue to execute gc when the workflow fails, by default gc will be executed only after the workflow succeeds").default(False),
-		"rules": cue_type(r'''[...{
-	// +usage=Specify how to select the targets of the rule
-	selector: #RuleSelector
-	// +usage=Specify the strategy for target resource to recycle
-	strategy: *"onAppUpdate" | "onAppDelete" | "never"
-	// +usage=Specify the deletion propagation strategy for target resource to delete
-	propagation?: "orphan" | "cascading"
-}]''').describe("Specify the list of rules to control gc strategy at resource level, if one resource is controlled by multiple rules, first rule will be used").optional(),
+		"rules": param_of(list_type({
+	Doc("selector"): usage("Specify how to select the targets of the rule"),
+	"selector": ruleSelector,
+	Doc("strategy"): usage("Specify the strategy for target resource to recycle"),
+	"strategy": one_of("onAppDelete", "never").default("onAppUpdate"),
+	Doc(optional("propagation")): usage("Specify the deletion propagation strategy for target resource to delete"),
+	optional("propagation"): enum_type("orphan", "cascading"),
+})).describe("Specify the list of rules to control gc strategy at resource level, if one resource is controlled by multiple rules, first rule will be used").optional(),
 	}),
 ))

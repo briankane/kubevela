@@ -38,7 +38,7 @@ print(define_policy(
 		Let("SelectorRules"): all_of(policy_schema, {
 			"params": {
 				"rules": {
-					"type": cue("[...#SelectorRule]"),
+					"type": list_type(selectorRule),
 				},
 			},
 		}),
@@ -46,8 +46,8 @@ print(define_policy(
 	with_=[selectorRules],
 	description="Configure the resources to be able to take over when it belongs to no application.",
 	params=decl({
-		"rules": raw_param(r'''{
-	description: "Specify the list of rules to control take over strategy at resource level.\nThe selected resource will be able to be taken over by the current application when the resource belongs to no\none."
-}'''),
+		"rules": {
+			"description": "Specify the list of rules to control take over strategy at resource level.\nThe selected resource will be able to be taken over by the current application when the resource belongs to no\none.",
+		},
 	}),
 ))

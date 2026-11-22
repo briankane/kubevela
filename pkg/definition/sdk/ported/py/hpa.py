@@ -1,8 +1,8 @@
 """hpa, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
-from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, def_,
-                                     each, enum_type, eq, int_type, local, ne, not_, or_, param_refs, params_schema,
-                                     raw_param, string_type, trait_schema)
+from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, any_type, call, context, cue, decl,
+                                     def_, each, enum_type, eq, int_type, list_type, local, ne, not_, one_of, or_,
+                                     param_of, param_refs, params_schema, raw_param, string_type, trait_schema, usage)
 from vela_definitions.roles import define_trait
 
 p = param_refs()
@@ -57,7 +57,7 @@ print(define_trait(
 		# A metric target: a percentage of the request, or a direct value.
 		target: {
 			type: enum_type("Utilization", "AverageValue"),
-			value: cue("_"),
+			value: any_type,
 			"type": type,
 			If(eq(type, "Utilization")): {
 				"averageUtilization": value,
@@ -78,24 +78,24 @@ print(define_trait(
 	description="Configure k8s HPA for Deployment or Statefulsets",
 	podDisruptive=False,
 	params=decl({
-		"cpu": cue_type(r'''{
-	// +usage=Specify resource metrics in terms of percentage("Utilization") or direct value("AverageValue")
-	type: *"Utilization" | "AverageValue"
-	// +usage=Specify the value of CPU utilization or averageValue
-	value: *50 | int
-}'''),
-		"mem": cue_type(r'''{
-	// +usage=Specify resource metrics in terms of percentage("Utilization") or direct value("AverageValue")
-	type: *"Utilization" | "AverageValue"
-	// +usage=Specify  the value of MEM utilization or averageValue
-	value: *50 | int
-}''').optional(),
-		"podCustomMetrics": cue_type(r'''[...{
-	// +usage=Specify name of custom metrics
-	name: string
-	// +usage=Specify target value of custom metrics
-	value: string
-}]''').describe("Specify custom metrics of pod type").optional(),
+		"cpu": param_of({
+	Doc("type"): usage("Specify resource metrics in terms of percentage(\"Utilization\") or direct value(\"AverageValue\")"),
+	"type": one_of("AverageValue").default("Utilization"),
+	Doc("value"): usage("Specify the value of CPU utilization or averageValue"),
+	"value": int_type.default(50),
+}),
+		"mem": param_of({
+	Doc("type"): usage("Specify resource metrics in terms of percentage(\"Utilization\") or direct value(\"AverageValue\")"),
+	"type": one_of("AverageValue").default("Utilization"),
+	Doc("value"): usage("Specify  the value of MEM utilization or averageValue"),
+	"value": int_type.default(50),
+}).optional(),
+		"podCustomMetrics": param_of(list_type({
+	Doc("name"): usage("Specify name of custom metrics"),
+	"name": string_type,
+	Doc("value"): usage("Specify target value of custom metrics"),
+	"value": string_type,
+})).describe("Specify custom metrics of pod type").optional(),
 	}),
 	outputs={
 		"hpa": {

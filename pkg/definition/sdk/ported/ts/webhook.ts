@@ -1,5 +1,5 @@
 // webhook, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, def, Doc, each, eq, For, If, Let, local, ne, not, or, parameterSchema, paramRefs, rawParam, stringType, t, usage } from "../../ts/typed";
+import { all, and, anyType, call, Clause, closed, context, cue, decl, def, Doc, each, eq, For, If, Let, local, ne, not, objectType, oneOf, or, parameterSchema, paramOf, paramRefs, rawParam, stringType, t, usage } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
 import { application, secret } from "../../ts/kinds";
 import { builtin, http, kube, util } from "../../ts/providers";
@@ -32,7 +32,7 @@ console.log(defineWorkflowStep({
 			key: stringType,
 		},
 		// #Duration is a Go duration string, which the http provider bounds when the step runs.
-		[duration]: all(stringType, cue("=~\"^(([0-9]+(\\\\.[0-9]*)?|\\\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+$\"")),
+		[duration]: stringType.matches("^(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+$"),
 		[requestTimeout]: all(parameterSchema, {
 			type: duration,
 			description: "The timeout of this request (Go duration string, e.g. \"30s\", \"2m\", \"500ms\"). Defaults to 3s when omitted; must be greater than 0 and at most the controller's maximum, 60s by default. Invalid values fail when the step runs.",
@@ -57,9 +57,9 @@ console.log(defineWorkflowStep({
 		// from a Secret; opts adds to the request. The body is passed in a struct so
 		// an error in it shows the expression it was built from.
 		[postJSONTo]: {
-			[url]: cue("_"),
+			[url]: anyType,
 			[request]: cue("{body: _, ...}"),
-			[opts]: cue("{...}"),
+			[opts]: objectType,
 			[Let("req")]: all({
 				header: {
 					"Content-Type": "application/json",
@@ -87,13 +87,13 @@ console.log(defineWorkflowStep({
 	description: "Send a POST request to the specified Webhook URL. If no request body is specified, the current Application body will be sent by default.",
 	category: "External Intergration",
 	params: decl({
-		"url": t.cue(String.raw`close({
-	value: string
-}) | close({
-	secretRef: #SecretRef
-})`).describe("Specify the webhook url"),
-		"data": t.cue("{...}").describe("Specify the data you want to send").optional(),
-		"timeout": rawParam("#RequestTimeout"),
+		"url": paramOf(oneOf(closed({
+	value: stringType,
+}), closed({
+	secretRef: secretRef,
+}))).describe("Specify the webhook url"),
+		"data": paramOf(objectType).describe("Specify the data you want to send").optional(),
+		"timeout": requestTimeout,
 	}),
 	run: {
 		[If(and(not(p.url.value.isSet()), not(p.url.secretRef.isSet())))]: {

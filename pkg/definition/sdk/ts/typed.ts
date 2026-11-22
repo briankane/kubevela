@@ -190,6 +190,7 @@ function publishable(v: unknown): unknown {
   if (v === null || typeof v !== "object") return v;
   const r = v as Record<string | symbol, unknown>;
   if (r[REF]) return { $cue: (v as Cue).$cue };
+  if (v instanceof SchemaType) return publishable(v.toJSON());
   if (Array.isArray(v)) return v.map(publishable);
   const out: Record<string, unknown> = {};
   for (const [k, x] of Object.entries(v)) {
@@ -299,8 +300,11 @@ export function call<Params, Returns>(action: Provider<Params, Returns>, params:
 /** rawParam is a parameter declared in CUE as is. */
 export function rawParam(src: string): Cue<Parameter> { return { $cue: src } as Cue<Parameter>; }
 
-/** decl declares parameters. */
-export function decl(d: Record<string, P<any, boolean> | Cue<Parameter>>): Params {
+/** paramOf declares a parameter of the type t: a type, a def or an object of types. */
+export function paramOf(t: unknown): P<unknown, false> { return new P<unknown, false>({ type: t as Cue }); }
+
+/** decl declares parameters: each a P, or a parameter declared whole, such as a def. */
+export function decl(d: Record<string, unknown>): Params {
   const out: Params = {};
   for (const [name, p] of Object.entries(d)) {
     if (!(p instanceof P)) {
@@ -354,26 +358,49 @@ export function define(d: DefineDoc): string {
   return JSON.stringify({ kind: d.kind, name: d.name, imports: d.imports ?? [], helpers: typeof d.helpers === "object" ? publishable(d.helpers) : d.helpers ?? "", spec: publishable(d.spec) });
 }
 
-/** SchemaType is a CUE type where a schema names one, such as a helper's field. */
+/**
+ * SchemaType is a type where a schema names one, such as a helper's field or a parameter's type. A type is
+ * built from the types here, schemas the definition declares (def) and objects of types.
+ */
 export class SchemaType {
-  constructor(readonly $cue: string) {}
+  constructor(private readonly doc: unknown) {}
   /** default is the type, taking v when nothing else is given. */
-  default(v: unknown): SchemaType { return new SchemaType(`*${cueOf(v)} | ${this.$cue}`); }
-  toJSON(): Cue<unknown> { return { $cue: this.$cue } as Cue<unknown>; }
+  default(v: unknown): SchemaType { return new SchemaType({ $default: [v, this] }); }
+  /** matches and notMatches constrain a string to match a regular expression, or not to. */
+  matches(re: string): SchemaType { return this.constrain("=~", re); }
+  notMatches(re: string): SchemaType { return this.constrain("!~", re); }
+  /** min and max bound a number inclusively, above and below exclusively. */
+  min(n: number): SchemaType { return this.constrain(">=", n); }
+  max(n: number): SchemaType { return this.constrain("<=", n); }
+  above(n: number): SchemaType { return this.constrain(">", n); }
+  below(n: number): SchemaType { return this.constrain("<", n); }
+  private constrain(op: string, v: unknown): SchemaType { return new SchemaType({ $and: [this, { $cue: op + cueOf(v) }] }); }
+  toJSON(): unknown { return this.doc; }
 }
 
-/** stringType, intType, boolType and numberType are CUE's own types. */
-export const stringType = new SchemaType("string");
-export const intType = new SchemaType("int");
-export const boolType = new SchemaType("bool");
-export const numberType = new SchemaType("number");
+/** stringType, intType, boolType and numberType are the scalar types; anyType is any value and objectType any object. */
+export const stringType = new SchemaType({ $cue: "string" });
+export const intType = new SchemaType({ $cue: "int" });
+export const boolType = new SchemaType({ $cue: "bool" });
+export const numberType = new SchemaType({ $cue: "number" });
+export const anyType = new SchemaType({ $cue: "_" });
+export const objectType = new SchemaType({ $cue: "{...}" });
 
-/** listType is a list of elem. */
-export function listType(elem: SchemaType): SchemaType { return new SchemaType(`[...${elem.$cue}]`); }
+/** listType is a list of elem: a type, a def or an object of types. */
+export function listType(elem: unknown): SchemaType { return new SchemaType({ $listOf: elem }); }
+
+/** mapType is an object of elem by name. */
+export function mapType(elem: unknown): SchemaType { return new SchemaType({ $mapOf: elem }); }
+
+/** oneOf is any of types: types, defs or values. */
+export function oneOf(...types: unknown[]): SchemaType { return new SchemaType({ $oneOf: types }); }
+
+/** closed is the object type o with no fields but its own. */
+export function closed(o: unknown): SchemaType { return new SchemaType({ $closed: o }); }
 
 /** enumType is one of values. */
 export function enumType(...values: string[]): SchemaType {
-  return new SchemaType(values.map((v) => JSON.stringify(v)).join(" | "));
+  return new SchemaType({ $cue: values.map((v) => JSON.stringify(v)).join(" | ") });
 }
 
 /** The definition package's schemas: a role, a parameter, a role's parameters and a status. */

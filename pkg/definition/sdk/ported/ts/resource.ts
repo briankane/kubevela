@@ -1,5 +1,5 @@
 // resource, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, def, Doc, each, eq, For, If, Let, listType, local, ne, not, or, paramRefs, patchKey, patchStrategy, rawParam, stringType, t, traitSchema } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, def, Doc, each, eq, For, If, Let, listType, local, ne, not, numberType, oneOf, or, paramOf, paramRefs, patchKey, patchStrategy, rawParam, stringType, t, traitSchema, usage } from "../../ts/typed";
 import { defineTrait } from "../../ts/roles";
 
 const p = paramRefs();
@@ -93,20 +93,20 @@ console.log(defineTrait({
 	// cpu and memory are optional, so their defaults sit in their types: a default
 	// would set them, and either one set alone patches only itself.
 	params: decl({
-		"cpu": t.cue("*1 | number | string").describe("Specify the amount of cpu for requests and limits; set alone, memory is left as the workload sets it").optional(),
-		"memory": t.cue("*\"2048Mi\" | #Quantity").describe("Specify the amount of memory for requests and limits; set alone, cpu is left as the workload sets it").optional(),
-		"requests": t.cue(String.raw`{
-	// +usage=Specify the amount of cpu for requests
-	cpu: *1 | number | string
-	// +usage=Specify the amount of memory for requests
-	memory: *"2048Mi" | #Quantity
-}`).describe("Specify the resources in requests").optional(),
-		"limits": t.cue(String.raw`{
-	// +usage=Specify the amount of cpu for limits
-	cpu: *1 | number | string
-	// +usage=Specify the amount of memory for limits
-	memory: *"2048Mi" | #Quantity
-}`).describe("Specify the resources in limits").optional(),
+		"cpu": paramOf(oneOf(numberType, stringType).default(1)).describe("Specify the amount of cpu for requests and limits; set alone, memory is left as the workload sets it").optional(),
+		"memory": paramOf(oneOf(quantity).default("2048Mi")).describe("Specify the amount of memory for requests and limits; set alone, cpu is left as the workload sets it").optional(),
+		"requests": paramOf({
+	[Doc("cpu")]: usage("Specify the amount of cpu for requests"),
+	cpu: oneOf(numberType, stringType).default(1),
+	[Doc("memory")]: usage("Specify the amount of memory for requests"),
+	memory: oneOf(quantity).default("2048Mi"),
+}).describe("Specify the resources in requests").optional(),
+		"limits": paramOf({
+	[Doc("cpu")]: usage("Specify the amount of cpu for limits"),
+	cpu: oneOf(numberType, stringType).default(1),
+	[Doc("memory")]: usage("Specify the amount of memory for limits"),
+	memory: oneOf(quantity).default("2048Mi"),
+}).describe("Specify the resources in limits").optional(),
 	}),
 	patch: {
 		[Clause("if context.output.spec != _|_ if context.output.spec.template != _|_")]: {

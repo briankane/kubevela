@@ -37,42 +37,56 @@ pub fn nocalhost() -> String {
 			"port" => t::int(),
 			"serviceType" => t::string().default("deployment"),
 			"gitUrl" => t::string().optional(),
-			"image" => t::cue("\"go\" | \"java\" | \"python\" | \"node\" | \"ruby\" | string"),
+			"image" => param_of(one_of!("go", "java", "python", "node", "ruby", string_type())),
 			"shell" => t::string().default("bash"),
 			"workDir" => t::string().default("/home/nocalhost-dev"),
 			"storageClass" => t::string().optional(),
-			"command" => t::cue(r#"{
-	run: *["sh", "run.sh"] | [...string]
-	debug: *["sh", "debug.sh"] | [...string]
-}"#),
-			"debug" => t::cue(r#"{
-	remoteDebugPort?: int
-}"#).optional(),
+			"command" => param_of(obj! {
+			"run" => list_type(string_type()).default(arr![
+				"sh",
+				"run.sh",
+			]),
+			"debug" => list_type(string_type()).default(arr![
+				"sh",
+				"debug.sh",
+			]),
+		}),
+			"debug" => param_of(obj! {
+			optional("remoteDebugPort") => int_type(),
+		}).optional(),
 			"hotReload" => t::bool().default(true),
-			"sync" => t::cue(r#"{
-	type: *"send" | string
-	filePattern: *["./"] | [...string]
-	ignoreFilePattern: *[".git", ".vscode", ".idea", ".gradle", "build"] | [...string]
-}"#),
-			"env" => t::cue(r#"[...{
-	name:  string
-	value: string
-}]"#).optional(),
+			"sync" => param_of(obj! {
+			"type" => string_type().default("send"),
+			"filePattern" => list_type(string_type()).default(arr![
+				"./",
+			]),
+			"ignoreFilePattern" => list_type(string_type()).default(arr![
+				".git",
+				".vscode",
+				".idea",
+				".gradle",
+				"build",
+			]),
+		}),
+			"env" => param_of(list_type(obj! {
+			"name" => string_type(),
+			"value" => string_type(),
+		})).optional(),
 			"portForward" => t::list(t::string()).optional(),
-			"persistentVolumeDirs" => t::cue(r#"[...{
-	path:     string
-	capacity: string
-}]"#).optional(),
-			"resources" => t::cue(r#"{
-	limits: {
-		memory: *"2Gi" | string
-		cpu:    *"2" | string
-	}
-	requests: {
-		memory: *"512Mi" | string
-		cpu:    *"0.5" | string
-	}
-}"#),
+			"persistentVolumeDirs" => param_of(list_type(obj! {
+			"path" => string_type(),
+			"capacity" => string_type(),
+		})).optional(),
+			"resources" => param_of(obj! {
+			"limits" => obj! {
+				"memory" => string_type().default("2Gi"),
+				"cpu" => string_type().default("2"),
+			},
+			"requests" => obj! {
+				"memory" => string_type().default("512Mi"),
+				"cpu" => string_type().default("0.5"),
+			},
+		}),
 		}).into(),
 		outputs: obj! {
 			"nocalhostService" => obj! {

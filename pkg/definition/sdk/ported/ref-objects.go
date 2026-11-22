@@ -74,7 +74,7 @@ func RefObjects() ([]byte, error) {
 			{"ui-hidden", "true"},
 		},
 		Params: sdk.Decl(sdk.Obj{
-			{"objects", sdk.CueType("[...#K8sObject]").Describe("If specified, application will fetch native Kubernetes objects according to the object description").Optional()},
+			{"objects", sdk.ParamOf(sdk.ListType(k8sObject)).Describe("If specified, application will fetch native Kubernetes objects according to the object description").Optional()},
 			{"urls", sdk.ListOf(sdk.String()).Describe("If specified, the objects in the urls will be loaded.").Optional()},
 		}),
 		// A Deployment reports its replicas; anything else is healthy as it stands.

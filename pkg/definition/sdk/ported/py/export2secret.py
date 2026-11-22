@@ -1,8 +1,8 @@
 """export2secret, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
 from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, def_,
-                                     each, eq, local, ne, not_, or_, param_refs, parameter_schema, raw_param,
-                                     string_type)
+                                     each, eq, local, ne, not_, one_of, or_, param_of, param_refs, parameter_schema,
+                                     raw_param, string_type, usage)
 from vela_definitions.roles import define_workflow_step
 from vela_definitions.kinds import secret
 from vela_definitions.providers import KubeApply, KubeApplyParams
@@ -27,21 +27,23 @@ print(define_workflow_step(
 		"secretName": string().describe("Specify the name of the secret"),
 		"namespace": string().describe("Specify the namespace of the secret").optional(),
 		"type": string().describe("Specify the type of the secret").optional(),
-		"data": cue_type("{}").describe("Specify the data of secret"),
-		"cluster": raw_param("#ExportCluster \u0026 {description: \"Specify the cluster of the secret\"}"),
+		"data": param_of({}).describe("Specify the data of secret"),
+		"cluster": all_of(exportCluster, {
+			"description": "Specify the cluster of the secret",
+		}),
 		"kind": enum("generic", "docker-registry").describe("Specify the kind of the secret").default("generic"),
-		"dockerRegistry": cue_type(r'''{
-	// +usage=Specify the username of the docker registry
-	username: string
-	// +usage=Specify the password of the docker registry
-	password: string
-	// +usage=Specify the server of the docker registry
-	server: *"https://index.docker.io/v1/" | string
-}''').describe("Specify the docker data").optional(),
+		"dockerRegistry": param_of({
+	Doc("username"): usage("Specify the username of the docker registry"),
+	"username": string_type,
+	Doc("password"): usage("Specify the password of the docker registry"),
+	"password": string_type,
+	Doc("server"): usage("Specify the server of the docker registry"),
+	"server": string_type.default("https://index.docker.io/v1/"),
+}).describe("Specify the docker data").optional(),
 	}),
 	run={
 		"secret": {
-			"data": cue("*params.data.value | {}"),
+			"data": one_of({}).default(p.data),
 			If(and_(eq(p.kind, "docker-registry"), p.dockerRegistry.is_set())): {
 				Let("registry"): p.dockerRegistry,
 				"registryData": {

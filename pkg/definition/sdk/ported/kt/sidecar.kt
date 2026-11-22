@@ -9,6 +9,7 @@ private val secretKeyRef = def("SecretKeyRef")
 private val container = def("container")
 private val kind = def("kind")
 private val addsContainer = local("AddsContainer")
+private val envVar = local("EnvVar")
 private val podTrait = local("PodTrait")
 private val v_ = local("v")
 
@@ -74,7 +75,7 @@ fun sidecar(): String = defineTrait(
 					"type" to listType(stringType),
 				),
 				"env" to obj(
-					"type" to cue("[...EnvVar]"),
+					"type" to listType(envVar),
 				),
 			),
 			// #container is the fields of the added container the parameters above set.
@@ -104,10 +105,10 @@ fun sidecar(): String = defineTrait(
 				"path" to stringType,
 				Doc("port") to usage("The TCP socket within the container to which the HTTP GET request should be directed."),
 				"port" to intType,
-				optional("httpHeaders") to cue("""[...{
-	name:  string
-	value: string
-}]"""),
+				optional("httpHeaders") to listType(obj(
+					"name" to stringType,
+					"value" to stringType,
+				)),
 			),
 			Doc(optional("tcpSocket")) to usage("Instructions for assessing container health by probing a TCP socket. Either this attribute or the exec attribute or the httpGet attribute MUST be specified. This attribute is mutually exclusive with both the exec attribute and the httpGet attribute."),
 			optional("tcpSocket") to obj(
@@ -151,37 +152,37 @@ fun sidecar(): String = defineTrait(
 	),
 	description = "Inject a sidecar container to K8s pod for your workload which follows the pod spec in path 'spec.template'.",
 	params = decl(obj(
-		"cmd" to rawParam("""{
-	description: "Specify the commands run in the sidecar"
-}"""),
-		"args" to rawParam("""{
-	description: "Specify the args in the sidecar"
-}"""),
-		"env" to t.cue("""[...{
-	valueFrom?: {
-		// +usage=Specify the field reference for env
-		fieldRef?: {
-			// +usage=Specify the field path for env
-			fieldPath: string
-		}
-	}
-}]""").describe("Specify the env in the sidecar").optional(),
-		"volumes" to t.cue("""[...{
-	name: string
-	path: string
-}]""").describe("Specify the shared volume path").optional(),
-		"livenessProbe" to t.cue("#HealthProbe").describe("Instructions for assessing whether the container is alive.").optional(),
-		"readinessProbe" to t.cue("#HealthProbe").describe("Instructions for assessing whether the container is in a suitable state to serve traffic.").optional(),
-		"ports" to t.cue("""[...{
-	// +usage=The port that the container exposes
-	containerPort: int & >0 & <=65535
-	// +usage=The protocol for the port
-	protocol: *"TCP" | "UDP" | "SCTP"
-	// +usage=The name for the port
-	name?: string
-	// +usage=The host port to map to the container port
-	hostPort?: int & >0 & <=65535
-}]""").describe("Specify the ports of the sidecar container").optional(),
+		"cmd" to obj(
+			"description" to "Specify the commands run in the sidecar",
+		),
+		"args" to obj(
+			"description" to "Specify the args in the sidecar",
+		),
+		"env" to paramOf(listType(obj(
+			optional("valueFrom") to obj(
+				Doc(optional("fieldRef")) to usage("Specify the field reference for env"),
+				optional("fieldRef") to obj(
+					Doc("fieldPath") to usage("Specify the field path for env"),
+					"fieldPath" to stringType,
+				),
+			),
+		))).describe("Specify the env in the sidecar").optional(),
+		"volumes" to paramOf(listType(obj(
+			"name" to stringType,
+			"path" to stringType,
+		))).describe("Specify the shared volume path").optional(),
+		"livenessProbe" to paramOf(healthProbe).describe("Instructions for assessing whether the container is alive.").optional(),
+		"readinessProbe" to paramOf(healthProbe).describe("Instructions for assessing whether the container is in a suitable state to serve traffic.").optional(),
+		"ports" to paramOf(listType(obj(
+			Doc("containerPort") to usage("The port that the container exposes"),
+			"containerPort" to intType.above(0).max(65535),
+			Doc("protocol") to usage("The protocol for the port"),
+			"protocol" to oneOf("UDP", "SCTP").default("TCP"),
+			Doc(optional("name")) to usage("The name for the port"),
+			optional("name") to stringType,
+			Doc(optional("hostPort")) to usage("The host port to map to the container port"),
+			optional("hostPort") to intType.above(0).max(65535),
+		))).describe("Specify the ports of the sidecar container").optional(),
 	)),
 	patch = obj(
 		Doc("spec") to patchKey("name"),

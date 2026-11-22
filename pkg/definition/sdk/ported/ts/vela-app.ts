@@ -1,5 +1,5 @@
 // vela-app, generated from its CUE by structured.GenerateSDK.
-import { all, and, boolType, call, Clause, context, cue, decl, def, Doc, each, eq, For, hidden, If, Let, listType, local, ne, not, optional, or, paramRefs, rawParam, sourceSchema, stringType, t } from "../../ts/typed";
+import { all, and, anyType, boolType, call, Clause, context, cue, decl, def, Doc, each, eq, For, hidden, If, Let, listType, local, mapType, ne, not, oneOf, optional, or, paramRefs, rawParam, sourceSchema, stringType, t } from "../../ts/typed";
 import { defineSource } from "../../ts/roles";
 import { application } from "../../ts/kinds";
 import { kube } from "../../ts/source";
@@ -39,7 +39,7 @@ console.log(defineSource({
 }`),
 		// The cluster an Application's service entry is placed in, the hub reporting none.
 		[clusterOf]: {
-			[service]: cue("_"),
+			[service]: anyType,
 			out: cue("[if (*#service.cluster | \"\") != \"\" {*#service.cluster | \"\"}, \"local\"][0]"),
 		},
 		// A source reporting live status: kept for a minute, and never served stale.
@@ -68,38 +68,36 @@ console.log(defineSource({
 		},
 		components: listType(stringType),
 		clusters: listType(stringType),
-		services: cue(String.raw`{
-	[string]: {
-		healthy: bool
-		clusters: [string]: {
-			healthy:   bool
-			message:   string
-			namespace: string
-		}
-	}
-}`),
+		services: mapType({
+			healthy: boolType,
+			clusters: mapType({
+				healthy: boolType,
+				message: stringType,
+				namespace: stringType,
+			}),
+		}),
 	},
 	params: decl({
 		"name": t.string().describe("Name of the Application to read"),
 		"namespace": t.string().describe("Namespace it lives in. Defaults to the consuming Application's own.").optional(),
 	}),
 	run: {
-		[ns]: cue("*params.namespace.value | context.namespace"),
+		[ns]: oneOf(ctx.namespace).default(p.namespace),
 		[app]: call(kube.Get, {
 			resource: all(application_, {
 				[name]: p.name,
 				[namespace]: ns,
 			}),
 		}),
-		[status]: cue("*_app.$returns.status | {}"),
-		[services]: cue("*_status.services | []"),
+		[status]: oneOf({}).default(app.$returns.status),
+		[services]: oneOf([]).default(status.services),
 		[placed]: [
 			each(For("s", services), {
 				name: s.name,
 				cluster: cue("(#ClusterOf \u0026 {#service: s}).out"),
 				healthy: s.healthy,
-				message: cue("*s.message | \"\""),
-				namespace: cue("*s.namespace | \"\""),
+				message: oneOf("").default(s.message),
+				namespace: oneOf("").default(s.namespace),
 			}),
 		],
 		[names]: cue("[for n in {for p in _placed {\"\\(p.name)\": p.name}} {n}]"),
@@ -107,19 +105,19 @@ console.log(defineSource({
 		output: {
 			name: p.name,
 			namespace: ns,
-			phase: cue("*_status.status | \"unknown\""),
+			phase: oneOf("unknown").default(status.status),
 			healthy: and(cue("(len(_services) \u003e 0)"), eq(cue("len([for s in _services if !s.healthy {s}])"), 0)),
 			[If(status.latestRevision.isSet())]: {
 				revision: status.latestRevision.name,
 			},
 			[If(status.workflow.isSet())]: {
 				workflow: {
-					mode: cue("*_status.workflow.mode | \"\""),
-					phase: cue("*_status.workflow.status | \"unknown\""),
-					suspend: cue("*_status.workflow.suspend | false"),
-					terminated: cue("*_status.workflow.terminated | false"),
-					finished: cue("*_status.workflow.finished | false"),
-					message: cue("*_status.workflow.message | \"\""),
+					mode: oneOf("").default(status.workflow.mode),
+					phase: oneOf("unknown").default(status.workflow.status),
+					suspend: oneOf(false).default(status.workflow.suspend),
+					terminated: oneOf(false).default(status.workflow.terminated),
+					finished: oneOf(false).default(status.workflow.finished),
+					message: oneOf("").default(status.workflow.message),
 				},
 			},
 			components: names,

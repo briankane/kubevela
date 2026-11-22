@@ -33,13 +33,13 @@ fun serviceAccount(): String = defineTrait(
 			Doc(optional("nonResourceURLs")) to usage("Specify the resource url to be allowed"),
 			optional("nonResourceURLs") to listType(stringType),
 			Doc("scope") to usage("Specify the scope of the privileges, default to be namespace scope"),
-			"scope" to cue("*\"namespace\" | \"cluster\""),
+			"scope" to oneOf("cluster").default("namespace"),
 		),
 		// A Role or ClusterRole granting the privileges given.
 		role to obj(
 			kind to enumType("Role", "ClusterRole"),
 			name to stringType,
-			privileges_ to cue("[...#Privileges]"),
+			privileges_ to listType(privileges),
 			"apiVersion" to "rbac.authorization.k8s.io/v1",
 			"kind" to kind,
 			"metadata" to obj(
@@ -93,7 +93,7 @@ fun serviceAccount(): String = defineTrait(
 		Doc("patch") to patchStrategy("retainKeys"),
 		Let("account") to p("name"),
 		Let("clusterName") to cue("\"\\(context.namespace):\\(account)\""),
-		Let("granted") to cue("*params.privileges.value | []"),
+		Let("granted") to oneOf(arr()).default(p("privileges")),
 		Let("cluster") to cue("[for p in granted if p.scope == \"cluster\" {p}]"),
 		Let("namespaced") to cue("[for p in granted if p.scope == \"namespace\" {p}]"),
 	),
@@ -108,7 +108,7 @@ fun serviceAccount(): String = defineTrait(
 	params = decl(obj(
 		"name" to t.string().describe("Specify the name of ServiceAccount"),
 		"create" to t.bool().describe("Specify whether to create new ServiceAccount or not").default(false),
-		"privileges" to t.cue("[...#Privileges]").describe("Specify the privileges of the ServiceAccount, if not empty, RoleBindings(ClusterRoleBindings) will be created").optional(),
+		"privileges" to paramOf(listType(privileges)).describe("Specify the privileges of the ServiceAccount, if not empty, RoleBindings(ClusterRoleBindings) will be created").optional(),
 	)),
 	patch = obj(
 		"spec" to obj(

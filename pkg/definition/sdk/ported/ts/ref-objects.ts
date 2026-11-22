@@ -1,5 +1,5 @@
 // ref-objects, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, componentSchema, context, cue, decl, def, Doc, each, eq, For, If, Let, local, ne, not, or, orElse, paramRefs, rawParam, t } from "../../ts/typed";
+import { all, and, call, Clause, componentSchema, context, cue, decl, def, Doc, each, eq, For, If, Let, listType, local, ne, not, or, orElse, paramOf, paramRefs, rawParam, t } from "../../ts/typed";
 import { defineComponent } from "../../ts/roles";
 
 const p = paramRefs();
@@ -55,7 +55,7 @@ console.log(defineComponent({
 		"ui-hidden": "true",
 	},
 	params: decl({
-		"objects": t.cue("[...#K8sObject]").describe("If specified, application will fetch native Kubernetes objects according to the object description").optional(),
+		"objects": paramOf(listType(k8sObject)).describe("If specified, application will fetch native Kubernetes objects according to the object description").optional(),
 		"urls": t.list(t.string()).describe("If specified, the objects in the urls will be loaded.").optional(),
 	}),
 	// A Deployment reports its replicas; anything else is healthy as it stands.

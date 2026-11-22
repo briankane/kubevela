@@ -111,8 +111,14 @@ def raw_param(src: str) -> Ref[Any]:
     return Ref(src)
 
 
+def param_of(t: Any) -> P[Any]:
+    """A parameter of the type t: a type, a def_ or an object of types."""
+    return P({"type": t})
+
+
 def decl(params: Dict[str, Any]) -> Dict[str, Any]:
-    """Declares parameters: each a P, or a raw_param."""
+    """Declares parameters: each a P, or a parameter declared whole, such
+    as a def_."""
     out: Dict[str, Any] = {}
     for name, p in params.items():
         if isinstance(p, P):
@@ -146,30 +152,84 @@ def call(action: Action[Any, Any], params: Any) -> Dict[str, Any]:
     return {"$and": [{"$cue": action.action}, {"$params": _publish(params)}]}
 
 
-class SchemaType(Ref[Any]):
-    """A CUE type where a schema names one, such as a helper's field."""
+class SchemaType:
+    """A type where a schema names one, such as a helper's field or a
+    parameter's type. A type is built from the types here, schemas the
+    definition declares (def_) and objects of types."""
 
-    __slots__ = ()
+    __slots__ = ("_doc",)
+
+    def __init__(self, doc: Any) -> None:
+        self._doc = doc
+
+    def _document(self) -> Any:
+        return self._doc
 
     def default(self, d: Any) -> SchemaType:
         """The type, taking d when nothing else is given."""
-        return SchemaType(f"*{_cue(d)} | {self._path}")
+        return SchemaType({"$default": [d, self]})
+
+    def matches(self, regexp: str) -> SchemaType:
+        """A string matching the regular expression."""
+        return self._constrain("=~", regexp)
+
+    def not_matches(self, regexp: str) -> SchemaType:
+        """A string not matching the regular expression."""
+        return self._constrain("!~", regexp)
+
+    def min(self, n: float) -> SchemaType:
+        """A number no less than n."""
+        return self._constrain(">=", n)
+
+    def max(self, n: float) -> SchemaType:
+        """A number no more than n."""
+        return self._constrain("<=", n)
+
+    def above(self, n: float) -> SchemaType:
+        """A number more than n."""
+        return self._constrain(">", n)
+
+    def below(self, n: float) -> SchemaType:
+        """A number less than n."""
+        return self._constrain("<", n)
+
+    def _constrain(self, op: str, v: Any) -> SchemaType:
+        return SchemaType({"$and": [self, {"$cue": op + _cue(v)}]})
 
 
-string_type = SchemaType("string")
-int_type = SchemaType("int")
-bool_type = SchemaType("bool")
-number_type = SchemaType("number")
+string_type = SchemaType({"$cue": "string"})
+int_type = SchemaType({"$cue": "int"})
+bool_type = SchemaType({"$cue": "bool"})
+number_type = SchemaType({"$cue": "number"})
+any_type = SchemaType({"$cue": "_"})
+"""Any value."""
+object_type = SchemaType({"$cue": "{...}"})
+"""Any object."""
 
 
-def list_type(elem: SchemaType) -> SchemaType:
-    """A list of elem."""
-    return SchemaType(f"[...{elem._path}]")
+def list_type(elem: Any) -> SchemaType:
+    """A list of elem: a type, a def_ or an object of types."""
+    return SchemaType({"$listOf": elem})
+
+
+def map_type(elem: Any) -> SchemaType:
+    """An object of elem by name."""
+    return SchemaType({"$mapOf": elem})
+
+
+def one_of(*types: Any) -> SchemaType:
+    """Any of types: types, def_s or values."""
+    return SchemaType({"$oneOf": list(types)})
+
+
+def closed(o: Any) -> SchemaType:
+    """The object type o with no fields but its own."""
+    return SchemaType({"$closed": o})
 
 
 def enum_type(*values: str) -> SchemaType:
     """One of values."""
-    return SchemaType(" | ".join(json.dumps(v) for v in values))
+    return SchemaType({"$cue": " | ".join(json.dumps(v) for v in values)})
 
 
 # The definition package's schemas: a role, a parameter, a role's parameters

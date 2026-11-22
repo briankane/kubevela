@@ -40,28 +40,28 @@ fun velaCli(): String = defineWorkflowStep(
 		"command" to t.list(t.string()).describe("Specify the vela command"),
 		"image" to t.string().describe("Specify the image").default("oamdev/vela-cli:v1.6.4"),
 		"serviceAccountName" to t.string().describe("The service account the Job runs as, in the Application's namespace").default("default"),
-		"storage" to t.cue("""{
-	// +usage=Mount Secret type storage
-	secret?: [...{
-		name:        string
-		mountPath:   string
-		subPath?:    string
-		defaultMode: *420 | int
-		secretName:  string
-		items?: [...{
-			key:  string
-			path: string
-			mode: *511 | int
-		}]
-	}]
-	// +usage=Declare host path type storage
-	hostPath?: [...{
-		name:      string
-		path:      string
-		mountPath: string
-		type:      *"Directory" | "DirectoryOrCreate" | "FileOrCreate" | "File" | "Socket" | "CharDevice" | "BlockDevice"
-	}]
-}""").optional(),
+		"storage" to paramOf(obj(
+			Doc(optional("secret")) to usage("Mount Secret type storage"),
+			optional("secret") to listType(obj(
+				"name" to stringType,
+				"mountPath" to stringType,
+				optional("subPath") to stringType,
+				"defaultMode" to intType.default(420),
+				"secretName" to stringType,
+				optional("items") to listType(obj(
+					"key" to stringType,
+					"path" to stringType,
+					"mode" to intType.default(511),
+				)),
+			)),
+			Doc(optional("hostPath")) to usage("Declare host path type storage"),
+			optional("hostPath") to listType(obj(
+				"name" to stringType,
+				"path" to stringType,
+				"mountPath" to stringType,
+				"type" to oneOf("DirectoryOrCreate", "FileOrCreate", "File", "Socket", "CharDevice", "BlockDevice").default("Directory"),
+			)),
+		)).optional(),
 	)),
 	run = obj(
 		Let("secrets") to cue("[if params.storage.value != _|_ if params.storage.value.secret != _|_ for v in params.storage.value.secret {v}]"),

@@ -28,7 +28,7 @@ console.log(defineWorkflowStep({
 	description: "List the configs of a template, Config-backed and legacy, each once",
 	params: decl({
 		"template": t.string().describe("Specify the template of the config."),
-		"namespace": rawParam("#ConfigNamespace"),
+		"namespace": configNamespace,
 	}),
 	run: {
 		output: call(config.ListConfig, {

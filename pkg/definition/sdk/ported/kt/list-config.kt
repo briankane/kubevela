@@ -28,7 +28,7 @@ fun listConfig(): String = defineWorkflowStep(
 	description = "List the configs of a template, Config-backed and legacy, each once",
 	params = decl(obj(
 		"template" to t.string().describe("Specify the template of the config."),
-		"namespace" to rawParam("#ConfigNamespace"),
+		"namespace" to configNamespace,
 	)),
 	run = obj(
 		"output" to call(ConfigListConfig, ConfigListConfigParams(

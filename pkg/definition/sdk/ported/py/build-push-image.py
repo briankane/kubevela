@@ -1,7 +1,8 @@
 """build-push-image, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
 from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, def_,
-                                     each, eq, local, ne, not_, or_, param_refs, raw_param, string_type)
+                                     each, eq, local, ne, not_, one_of, optional, or_, param_of, param_refs, raw_param,
+                                     string_type, usage)
 from vela_definitions.roles import define_workflow_step
 from vela_definitions.kinds import pod
 from vela_definitions.providers import KubeApply, KubeApplyParams, KubeRead, KubeReadParams, UtilLog, UtilLogParams
@@ -30,27 +31,27 @@ print(define_workflow_step(
 	category="CI Integration",
 	params=decl({
 		"kanikoExecutor": string().describe("Specify the kaniko executor image, default to ghcr.io/osscontainertools/kaniko:v1.29.1@sha256:e7cba1f7e70c01c8ee1cbe622d07990c04dea550430c4c81319d26679226cd37").default("ghcr.io/osscontainertools/kaniko:v1.29.1@sha256:e7cba1f7e70c01c8ee1cbe622d07990c04dea550430c4c81319d26679226cd37"),
-		"context": cue_type("#Git | string").describe("Specify the context to build image, you can use context with git and branch or directly specify the context, please refer to https://github.com/GoogleContainerTools/kaniko#kaniko-build-contexts"),
+		"context": param_of(one_of(git, string_type)).describe("Specify the context to build image, you can use context with git and branch or directly specify the context, please refer to https://github.com/GoogleContainerTools/kaniko#kaniko-build-contexts"),
 		"dockerfile": string().describe("Specify the dockerfile").default("./Dockerfile"),
 		"image": string().describe("Specify the image"),
 		"platform": string().describe("Specify the platform to build").optional(),
 		"buildArgs": list_of(string()).describe("Specify the build args").optional(),
-		"credentials": cue_type(r'''{
-	// +usage=Specify the credentials to access git
-	git?: {
-		// +usage=Specify the secret name
-		name: string
-		// +usage=Specify the secret key
-		key: string
-	}
-	// +usage=Specify the credentials to access image registry
-	image?: {
-		// +usage=Specify the secret name
-		name: string
-		// +usage=Specify the secret key
-		key: *".dockerconfigjson" | string
-	}
-}''').describe("Specify the credentials to access git and image registry").optional(),
+		"credentials": param_of({
+	Doc(optional("git")): usage("Specify the credentials to access git"),
+	optional("git"): {
+		Doc("name"): usage("Specify the secret name"),
+		"name": string_type,
+		Doc("key"): usage("Specify the secret key"),
+		"key": string_type,
+	},
+	Doc(optional("image")): usage("Specify the credentials to access image registry"),
+	optional("image"): {
+		Doc("name"): usage("Specify the secret name"),
+		"name": string_type,
+		Doc("key"): usage("Specify the secret key"),
+		"key": string_type.default(".dockerconfigjson"),
+	},
+}).describe("Specify the credentials to access git and image registry").optional(),
 		"verbosity": enum("panic", "fatal", "error", "warn", "debug", "trace", "info").describe("Specify the verbosity level").default("info"),
 	}),
 	run={

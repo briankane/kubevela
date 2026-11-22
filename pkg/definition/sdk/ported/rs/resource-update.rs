@@ -25,17 +25,17 @@ pub fn resource_update() -> String {
 		}.into_value()),
 		description: "Configure the update strategy for selected resources.".into(),
 		params: decl(obj! {
-			"rules" => t::cue(r#"[...{
-	// +usage=Specify how to select the targets of the rule
-	selector: #RuleSelector
-	// +usage=The update strategy for the target resources
-	strategy: {
-		// +usage=Specify the op for updating target resources
-		op: *"patch" | "replace"
-		// +usage=Specify which fields would trigger recreation when updated
-		recreateFields?: [...string]
-	}
-}]"#).describe("Specify the list of rules to control resource update strategy at resource level.").optional(),
+			"rules" => param_of(list_type(obj! {
+			Doc("selector") => usage("Specify how to select the targets of the rule"),
+			"selector" => ruleSelector.clone(),
+			Doc("strategy") => usage("The update strategy for the target resources"),
+			"strategy" => obj! {
+				Doc("op") => usage("Specify the op for updating target resources"),
+				"op" => one_of!("replace").default("patch"),
+				Doc(optional("recreateFields")) => usage("Specify which fields would trigger recreation when updated"),
+				optional("recreateFields") => list_type(string_type()),
+			},
+		})).describe("Specify the list of rules to control resource update strategy at resource level.").optional(),
 		}).into(),
 		..Default::default()
 	}

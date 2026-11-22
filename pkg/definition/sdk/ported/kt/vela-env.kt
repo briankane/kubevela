@@ -16,12 +16,8 @@ fun velaEnv(): String = defineSource(
 		"name" to stringType,
 		"namespace" to stringType,
 		"managed" to boolType,
-		"labels" to cue("""{
-	[string]: string
-}"""),
-		"annotations" to cue("""{
-	[string]: string
-}"""),
+		"labels" to mapType(stringType),
+		"annotations" to mapType(stringType),
 	),
 	storage = obj(
 		"storageTTL" to "5m",
@@ -37,13 +33,13 @@ fun velaEnv(): String = defineSource(
 				),
 			))),
 		)),
-		labels to cue("*_ns.\$returns.metadata.labels | {}"),
+		labels to oneOf(obj()).default(ns["\$returns"]["metadata"]["labels"]),
 		"output" to obj(
-			"name" to cue("*_labels[\"namespace.oam.dev/env\"] | context.namespace"),
+			"name" to oneOf(ctx["namespace"]).default(labels["namespace.oam.dev/env"]),
 			"namespace" to ctx["namespace"],
 			"managed" to cue("[if _labels[\"namespace.oam.dev/env\"] != _|_ {true}, false][0]"),
 			"labels" to labels,
-			"annotations" to cue("*_ns.\$returns.metadata.annotations | {}"),
+			"annotations" to oneOf(obj()).default(ns["\$returns"]["metadata"]["annotations"]),
 		),
 	),
 )

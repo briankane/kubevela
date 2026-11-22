@@ -35,7 +35,7 @@ console.log(definePolicy({
 		[Let("SelectorRules")]: all(policySchema, {
 			params: {
 				rules: {
-					type: cue("[...#SelectorRule]"),
+					type: listType(selectorRule),
 				},
 			},
 		}),
@@ -43,8 +43,8 @@ console.log(definePolicy({
 	with: [selectorRules],
 	description: "Configure the resources to be able to take over when it belongs to no application.",
 	params: decl({
-		"rules": rawParam(String.raw`{
-	description: "Specify the list of rules to control take over strategy at resource level.\nThe selected resource will be able to be taken over by the current application when the resource belongs to no\none."
-}`),
+		"rules": {
+			description: "Specify the list of rules to control take over strategy at resource level.\nThe selected resource will be able to be taken over by the current application when the resource belongs to no\none.",
+		},
 	}),
 }));

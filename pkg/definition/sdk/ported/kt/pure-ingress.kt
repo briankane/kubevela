@@ -42,9 +42,7 @@ fun pureIngress(): String = defineTrait(
 			"description" to "Specify the domain you want to expose",
 		)),
 		http to all(parameterSchema, obj(
-			"type" to cue("""{
-	[string]: int
-}"""),
+			"type" to mapType(intType),
 			"required" to true,
 			"description" to "Specify the mapping relationship between the http path and the workload port",
 		)),
@@ -61,8 +59,10 @@ fun pureIngress(): String = defineTrait(
 	conflictsWith = arr(),
 	workloadRefPath = "",
 	params = decl(obj(
-		"domain" to rawParam("#Domain & {required: true}"),
-		"http" to rawParam("#HTTP"),
+		"domain" to all(domain, obj(
+			"required" to true,
+		)),
+		"http" to http,
 	)),
 	outputs = obj(
 		"ingress" to obj(

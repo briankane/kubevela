@@ -41,22 +41,18 @@ func Expose() ([]byte, error) {
 		},
 		Params: sdk.Decl(sdk.Obj{
 			{"port", sdk.ListOf(sdk.Int()).Describe("Deprecated, the old way to specify the exposion ports").Optional()},
-			{"ports", sdk.CueType(`[...{
-	// +usage=Number of port to expose on the pod's IP address
-	port: int
-	// +usage=Name of the port
-	name?: string
-	// +usage=Protocol for port. Must be UDP, TCP, or SCTP
-	protocol: *"TCP" | "UDP" | "SCTP"
-	// +usage=exposed node port. Only Valid when exposeType is NodePort
-	nodePort?: int
-}]`).Describe("Specify portsyou want customer traffic sent to").Optional()},
-			{"annotations", sdk.CueType(`{
-	[string]: string
-}`).Describe("Specify the annotations of the exposed service")},
-			{"matchLabels", sdk.CueType(`{
-	[string]: string
-}`).Optional()},
+			{"ports", sdk.ParamOf(sdk.ListType(sdk.Obj{
+				{sdk.Doc("port"), sdk.Usage("Number of port to expose on the pod's IP address")},
+				{"port", sdk.IntType},
+				{sdk.Doc(sdk.Optional("name")), sdk.Usage("Name of the port")},
+				{sdk.Optional("name"), sdk.StringType},
+				{sdk.Doc("protocol"), sdk.Usage("Protocol for port. Must be UDP, TCP, or SCTP")},
+				{"protocol", sdk.OneOf("UDP", "SCTP").Default("TCP")},
+				{sdk.Doc(sdk.Optional("nodePort")), sdk.Usage("exposed node port. Only Valid when exposeType is NodePort")},
+				{sdk.Optional("nodePort"), sdk.IntType},
+			})).Describe("Specify portsyou want customer traffic sent to").Optional()},
+			{"annotations", sdk.ParamOf(sdk.MapType(sdk.StringType)).Describe("Specify the annotations of the exposed service")},
+			{"matchLabels", sdk.ParamOf(sdk.MapType(sdk.StringType)).Optional()},
 			{"type", sdk.Enum("ClusterIP", "NodePort", "LoadBalancer", "ExternalName").Describe("Specify what kind of Service you want. options: \"ClusterIP\",\"NodePort\",\"LoadBalancer\",\"ExternalName\"").Default("ClusterIP")},
 		}),
 		Outputs: sdk.Obj{

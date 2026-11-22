@@ -23,21 +23,21 @@ fun applyTerraformConfig(): String = defineWorkflowStep(
 	attributes = obj(),
 	category = "Terraform",
 	params = decl(obj(
-		"source" to t.cue("""close({
-	// +usage=directly specify the hcl of the terraform configuration
-	hcl: string
-}) | close({
-	// +usage=specify the remote url of the terraform configuration
-	remote: *"https://github.com/kubevela-contrib/terraform-modules.git" | string
-	// +usage=specify the path of the terraform configuration
-	path?: string
-})""").describe("specify the source of the terraform configuration"),
+		"source" to paramOf(oneOf(closed(obj(
+			Doc("hcl") to usage("directly specify the hcl of the terraform configuration"),
+			"hcl" to stringType,
+		)), closed(obj(
+			Doc("remote") to usage("specify the remote url of the terraform configuration"),
+			"remote" to stringType.default("https://github.com/kubevela-contrib/terraform-modules.git"),
+			Doc(optional("path")) to usage("specify the path of the terraform configuration"),
+			optional("path") to stringType,
+		)))).describe("specify the source of the terraform configuration"),
 		"deleteResource" to t.bool().describe("whether to delete resource").default(true),
-		"variable" to t.cue("{...}").describe("the variable in the configuration"),
-		"writeConnectionSecretToRef" to t.cue("#NamespacedRef").describe("this specifies the namespace and name of a secret to which any connection details for this managed resource should be written.").optional(),
-		"providerRef" to t.cue("#NamespacedRef").describe("providerRef specifies the reference to Provider").optional(),
+		"variable" to paramOf(objectType).describe("the variable in the configuration"),
+		"writeConnectionSecretToRef" to paramOf(namespacedRef).describe("this specifies the namespace and name of a secret to which any connection details for this managed resource should be written.").optional(),
+		"providerRef" to paramOf(namespacedRef).describe("providerRef specifies the reference to Provider").optional(),
 		"region" to t.string().describe("region is cloud provider's region. It will override the region in the region field of providerRef").optional(),
-		"jobEnv" to t.cue("{...}").describe("the envs for job").optional(),
+		"jobEnv" to paramOf(objectType).describe("the envs for job").optional(),
 		"forceDelete" to t.bool().describe("forceDelete will force delete Configuration no matter which state it is or whether it has provisioned some resources").default(false),
 	)),
 	run = obj(

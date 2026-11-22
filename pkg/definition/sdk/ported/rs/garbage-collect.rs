@@ -28,14 +28,14 @@ pub fn garbage_collect() -> String {
 			"applicationRevisionLimit" => t::int().describe("If set, it will override the default revision limit number and customize this number for the current application").optional(),
 			"keepLegacyResource" => t::bool().describe("If is set, outdated versioned resourcetracker will not be recycled automatically, outdated resources will be kept until resourcetracker be deleted manually").default(false),
 			"continueOnFailure" => t::bool().describe("If is set, continue to execute gc when the workflow fails, by default gc will be executed only after the workflow succeeds").default(false),
-			"rules" => t::cue(r#"[...{
-	// +usage=Specify how to select the targets of the rule
-	selector: #RuleSelector
-	// +usage=Specify the strategy for target resource to recycle
-	strategy: *"onAppUpdate" | "onAppDelete" | "never"
-	// +usage=Specify the deletion propagation strategy for target resource to delete
-	propagation?: "orphan" | "cascading"
-}]"#).describe("Specify the list of rules to control gc strategy at resource level, if one resource is controlled by multiple rules, first rule will be used").optional(),
+			"rules" => param_of(list_type(obj! {
+			Doc("selector") => usage("Specify how to select the targets of the rule"),
+			"selector" => ruleSelector.clone(),
+			Doc("strategy") => usage("Specify the strategy for target resource to recycle"),
+			"strategy" => one_of!("onAppDelete", "never").default("onAppUpdate"),
+			Doc(optional("propagation")) => usage("Specify the deletion propagation strategy for target resource to delete"),
+			optional("propagation") => enum_type!("orphan", "cascading"),
+		})).describe("Specify the list of rules to control gc strategy at resource level, if one resource is controlled by multiple rules, first rule will be used").optional(),
 		}).into(),
 		..Default::default()
 	}

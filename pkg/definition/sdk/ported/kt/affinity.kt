@@ -22,14 +22,12 @@ fun affinity(): String = defineTrait(
 	imports = listOf("list", "strings"),
 	helpers = obj(
 		labelSelector to obj(
-			optional("matchLabels") to cue("""{
-	[string]: string
-}"""),
-			optional("matchExpressions") to cue("""[...{
-	key:      string
-	operator: *"In" | "NotIn" | "Exists" | "DoesNotExist"
-	values?: [...string]
-}]"""),
+			optional("matchLabels") to mapType(stringType),
+			optional("matchExpressions") to listType(obj(
+				"key" to stringType,
+				"operator" to oneOf("NotIn", "Exists", "DoesNotExist").default("In"),
+				optional("values") to listType(stringType),
+			)),
 		),
 		podAffinityTerm to obj(
 			optional("labelSelector") to labelSelector,
@@ -40,26 +38,26 @@ fun affinity(): String = defineTrait(
 		),
 		// Pod affinity or anti-affinity rules, as the trait takes them.
 		podAffinityRules to obj(
-			optional("required") to cue("[...#PodAffinityTerm]"),
-			optional("preferred") to cue("""[...{
-	weight:          int & >=1 & <=100
-	podAffinityTerm: #PodAffinityTerm
-}]"""),
+			optional("required") to listType(podAffinityTerm),
+			optional("preferred") to listType(obj(
+				"weight" to intType.min(1).max(100),
+				"podAffinityTerm" to podAffinityTerm,
+			)),
 		),
 		nodeSelectorReq to obj(
 			"key" to stringType,
-			"operator" to cue("*\"In\" | \"NotIn\" | \"Exists\" | \"DoesNotExist\" | \"Gt\" | \"Lt\""),
+			"operator" to oneOf("NotIn", "Exists", "DoesNotExist", "Gt", "Lt").default("In"),
 			optional("values") to listType(stringType),
 		),
 		nodeSelectorTerm to obj(
-			optional("matchExpressions") to cue("[...#NodeSelectorReq]"),
-			optional("matchFields") to cue("[...#NodeSelectorReq]"),
+			optional("matchExpressions") to listType(nodeSelectorReq),
+			optional("matchFields") to listType(nodeSelectorReq),
 		),
 		// Named type so SDK gen-api emits AffinityRules, not Affinity (which would clash with the Affinity() constructor).
 		affinityRules to obj(
-			optional("nodeAffinity") to cue("{...}"),
-			optional("podAffinity") to cue("{...}"),
-			optional("podAntiAffinity") to cue("{...}"),
+			optional("nodeAffinity") to objectType,
+			optional("podAffinity") to objectType,
+			optional("podAntiAffinity") to objectType,
 		),
 		// Namespace helpers are k8s-objects named *-ns / *-namespace (addon
 		// convention). A webservice named backend-ns is not skipped. raw is skipped.
@@ -164,7 +162,7 @@ fun affinity(): String = defineTrait(
 		// 2) overlay PodSpec fields onto any k8s-objects that already embed a
 		//    pod template (module aux controllers).
 		Let("scheduleAppComponents") to obj(
-			"components" to cue("_"),
+			"components" to anyType,
 			"out" to cue("""[
 	for c in components {
 		if (#SkipScheduling & {name: c.name, type: c.type}).skip {
@@ -244,43 +242,41 @@ fun affinity(): String = defineTrait(
 		"*",
 	),
 	params = decl(obj(
-		"nodeSelector" to t.cue("""{
-	[string]: string
-}""").describe("Standard Kubernetes nodeSelector; overlays any existing nodeSelector (e.g. from Helm values)").optional(),
-		"affinity" to t.cue("#AffinityRules").describe("Raw Kubernetes affinity object. When set, used as-is and takes precedence over the wrapped podAffinity/podAntiAffinity/nodeAffinity fields below.").optional(),
-		"podAffinity" to t.cue("#PodAffinityRules").describe("Specify the pod affinity scheduling rules (ignored when affinity is set)").optional(),
-		"podAntiAffinity" to t.cue("#PodAffinityRules").describe("Specify the pod anti-affinity scheduling rules (ignored when affinity is set)").optional(),
-		"nodeAffinity" to t.cue("""{
-	required?: {
-		nodeSelectorTerms: [...#NodeSelectorTerm]
-	}
-	preferred?: [...{
-		weight:     int & >=1 & <=100
-		preference: #NodeSelectorTerm
-	}]
-}""").describe("Specify the node affinity scheduling rules (ignored when affinity is set)").optional(),
-		"tolerations" to t.cue("""[...{
-	key?:      string
-	operator?: *"equal" | "Exists"
-	value?:    string
-	effect?:   "NoSchedule" | "PreferNoSchedule" | "NoExecute"
-	// +usage=Specify the period of time the toleration
-	tolerationSeconds?: int
-}]""").describe("Standard Kubernetes tolerations; overlays any existing tolerations").optional(),
+		"nodeSelector" to paramOf(mapType(stringType)).describe("Standard Kubernetes nodeSelector; overlays any existing nodeSelector (e.g. from Helm values)").optional(),
+		"affinity" to paramOf(affinityRules).describe("Raw Kubernetes affinity object. When set, used as-is and takes precedence over the wrapped podAffinity/podAntiAffinity/nodeAffinity fields below.").optional(),
+		"podAffinity" to paramOf(podAffinityRules).describe("Specify the pod affinity scheduling rules (ignored when affinity is set)").optional(),
+		"podAntiAffinity" to paramOf(podAffinityRules).describe("Specify the pod anti-affinity scheduling rules (ignored when affinity is set)").optional(),
+		"nodeAffinity" to paramOf(obj(
+			optional("required") to obj(
+				"nodeSelectorTerms" to listType(nodeSelectorTerm),
+			),
+			optional("preferred") to listType(obj(
+				"weight" to intType.min(1).max(100),
+				"preference" to nodeSelectorTerm,
+			)),
+		)).describe("Specify the node affinity scheduling rules (ignored when affinity is set)").optional(),
+		"tolerations" to paramOf(listType(obj(
+			optional("key") to stringType,
+			optional("operator") to oneOf("Exists").default("equal"),
+			optional("value") to stringType,
+			optional("effect") to enumType("NoSchedule", "PreferNoSchedule", "NoExecute"),
+			Doc(optional("tolerationSeconds")) to usage("Specify the period of time the toleration"),
+			optional("tolerationSeconds") to intType,
+		))).describe("Standard Kubernetes tolerations; overlays any existing tolerations").optional(),
 		"schedulerName" to t.string().describe("Name of the scheduler to use").optional(),
 		"priorityClassName" to t.string().describe("PriorityClass name for the pod").optional(),
-		"topologySpreadConstraints" to t.cue("""[...{
-	// Kubernetes rejects maxSkew < 1
-	maxSkew:           int & >=1
-	topologyKey:       string
-	whenUnsatisfiable: *"DoNotSchedule" | "ScheduleAnyway"
-	labelSelector?:    #LabelSelector
-	// Kubernetes rejects minDomains < 1; only meaningful with DoNotSchedule
-	minDomains?: int & >=1
-	matchLabelKeys?: [...string]
-	nodeAffinityPolicy?: *"Honor" | "Ignore"
-	nodeTaintsPolicy?:   *"Honor" | "Ignore"
-}]""").describe("Standard Kubernetes topologySpreadConstraints; overlays any existing constraints").optional(),
+		"topologySpreadConstraints" to paramOf(listType(obj(
+			Doc("maxSkew") to "Kubernetes rejects maxSkew < 1",
+			"maxSkew" to intType.min(1),
+			"topologyKey" to stringType,
+			"whenUnsatisfiable" to oneOf("ScheduleAnyway").default("DoNotSchedule"),
+			optional("labelSelector") to labelSelector,
+			Doc(optional("minDomains")) to "Kubernetes rejects minDomains < 1; only meaningful with DoNotSchedule",
+			optional("minDomains") to intType.min(1),
+			optional("matchLabelKeys") to listType(stringType),
+			optional("nodeAffinityPolicy") to oneOf("Ignore").default("Honor"),
+			optional("nodeTaintsPolicy") to oneOf("Ignore").default("Honor"),
+		))).describe("Standard Kubernetes topologySpreadConstraints; overlays any existing constraints").optional(),
 	)),
 	// Trait fields overlay chart values / prior specs (author intent wins).
 	patch = obj(

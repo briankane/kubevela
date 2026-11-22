@@ -9,13 +9,9 @@ fun topology(): String = definePolicy(
 	description = "Describe the destination where components should be deployed to.",
 	params = decl(obj(
 		"clusters" to t.list(t.string()).describe("Specify the names of the clusters to select.").optional(),
-		"clusterLabelSelector" to t.cue("""{
-	[string]: string
-}""").describe("Specify the label selector for clusters").optional(),
+		"clusterLabelSelector" to paramOf(mapType(stringType)).describe("Specify the label selector for clusters").optional(),
 		"allowEmpty" to t.bool().describe("Ignore empty cluster error").optional(),
-		"clusterSelector" to t.cue("""{
-	[string]: string
-}""").describe("Deprecated: Use clusterLabelSelector instead.").optional(),
+		"clusterSelector" to paramOf(mapType(stringType)).describe("Deprecated: Use clusterLabelSelector instead.").optional(),
 		"namespace" to t.string().describe("Specify the target namespace to deploy in the selected clusters, default inherit the original namespace.").optional(),
 	)),
 )

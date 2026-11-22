@@ -1,5 +1,5 @@
 // http-get, generated from its CUE by structured.GenerateSDK.
-import { all, and, boolType, call, Clause, context, cue, decl, def, Doc, each, eq, For, hidden, If, intType, Let, ne, not, or, paramRefs, rawParam, stringType, t } from "../../ts/typed";
+import { all, and, anyType, boolType, call, Clause, context, cue, decl, def, Doc, each, eq, For, hidden, If, intType, Let, ne, not, or, paramRefs, rawParam, stringType, t } from "../../ts/typed";
 import { defineSource } from "../../ts/roles";
 
 const p = paramRefs();
@@ -30,7 +30,7 @@ console.log(defineSource({
 	},
 	description: "GETs a URL. The response is parsed when Content-Type says JSON or YAML; a non-2xx fails the source rather than becoming its value.",
 	schema: {
-		content: cue("_"),
+		content: anyType,
 		statusCode: intType,
 	},
 	storage: {

@@ -1,8 +1,8 @@
 """vela-app, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
-from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, bool_type, call, context, cue, decl,
-                                     def_, each, eq, hidden, list_type, local, ne, not_, optional, or_, param_refs,
-                                     raw_param, source_schema, string_type)
+from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, any_type, bool_type, call, context,
+                                     cue, decl, def_, each, eq, hidden, list_type, local, map_type, ne, not_, one_of,
+                                     optional, or_, param_refs, raw_param, source_schema, string_type)
 from vela_definitions.roles import define_source
 from vela_definitions.kinds import application
 from vela_definitions.source import KubeGet, KubeGetParams
@@ -42,7 +42,7 @@ print(define_source(
 }'''),
 		# The cluster an Application's service entry is placed in, the hub reporting none.
 		clusterOf: {
-			service: cue("_"),
+			service: any_type,
 			"out": cue("[if (*#service.cluster | \"\") != \"\" {*#service.cluster | \"\"}, \"local\"][0]"),
 		},
 		# A source reporting live status: kept for a minute, and never served stale.
@@ -71,38 +71,36 @@ print(define_source(
 		},
 		"components": list_type(string_type),
 		"clusters": list_type(string_type),
-		"services": cue(r'''{
-	[string]: {
-		healthy: bool
-		clusters: [string]: {
-			healthy:   bool
-			message:   string
-			namespace: string
-		}
-	}
-}'''),
+		"services": map_type({
+			"healthy": bool_type,
+			"clusters": map_type({
+				"healthy": bool_type,
+				"message": string_type,
+				"namespace": string_type,
+			}),
+		}),
 	},
 	params=decl({
 		"name": string().describe("Name of the Application to read"),
 		"namespace": string().describe("Namespace it lives in. Defaults to the consuming Application's own.").optional(),
 	}),
 	run={
-		ns: cue("*params.namespace.value | context.namespace"),
+		ns: one_of(ctx.namespace).default(p.namespace),
 		app: call(KubeGet, KubeGetParams(
 			resource=all_of(application_, {
 				name: p.name,
 				namespace: ns,
 			}),
 		)),
-		status: cue("*_app.$returns.status | {}"),
-		services: cue("*_status.services | []"),
+		status: one_of({}).default(app["$returns"].status),
+		services: one_of([]).default(status.services),
 		placed: [
 			each(For("s", services), {
 				"name": s.name,
 				"cluster": cue("(#ClusterOf \u0026 {#service: s}).out"),
 				"healthy": s.healthy,
-				"message": cue("*s.message | \"\""),
-				"namespace": cue("*s.namespace | \"\""),
+				"message": one_of("").default(s.message),
+				"namespace": one_of("").default(s.namespace),
 			}),
 		],
 		names: cue("[for n in {for p in _placed {\"\\(p.name)\": p.name}} {n}]"),
@@ -110,19 +108,19 @@ print(define_source(
 		"output": {
 			"name": p.name,
 			"namespace": ns,
-			"phase": cue("*_status.status | \"unknown\""),
+			"phase": one_of("unknown").default(status.status),
 			"healthy": and_(cue("(len(_services) \u003e 0)"), eq(cue("len([for s in _services if !s.healthy {s}])"), 0)),
 			If(status.latestRevision.is_set()): {
 				"revision": status.latestRevision.name,
 			},
 			If(status.workflow.is_set()): {
 				"workflow": {
-					"mode": cue("*_status.workflow.mode | \"\""),
-					"phase": cue("*_status.workflow.status | \"unknown\""),
-					"suspend": cue("*_status.workflow.suspend | false"),
-					"terminated": cue("*_status.workflow.terminated | false"),
-					"finished": cue("*_status.workflow.finished | false"),
-					"message": cue("*_status.workflow.message | \"\""),
+					"mode": one_of("").default(status.workflow.mode),
+					"phase": one_of("unknown").default(status.workflow.status),
+					"suspend": one_of(False).default(status.workflow.suspend),
+					"terminated": one_of(False).default(status.workflow.terminated),
+					"finished": one_of(False).default(status.workflow.finished),
+					"message": one_of("").default(status.workflow.message),
 				},
 			},
 			"components": names,

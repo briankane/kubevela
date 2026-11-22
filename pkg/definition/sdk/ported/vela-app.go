@@ -59,7 +59,7 @@ func VelaApp() ([]byte, error) {
 }`)},
 			// The cluster an Application's service entry is placed in, the hub reporting none.
 			{clusterOf, sdk.Obj{
-				{service, sdk.Raw("_")},
+				{service, sdk.AnyType},
 				{"out", sdk.Raw("[if (*#service.cluster | \"\") != \"\" {*#service.cluster | \"\"}, \"local\"][0]")},
 			}},
 			// A source reporting live status: kept for a minute, and never served stale.
@@ -88,38 +88,36 @@ func VelaApp() ([]byte, error) {
 			}},
 			{"components", sdk.ListType(sdk.StringType)},
 			{"clusters", sdk.ListType(sdk.StringType)},
-			{"services", sdk.Raw(`{
-	[string]: {
-		healthy: bool
-		clusters: [string]: {
-			healthy:   bool
-			message:   string
-			namespace: string
-		}
-	}
-}`)},
+			{"services", sdk.MapType(sdk.Obj{
+				{"healthy", sdk.BoolType},
+				{"clusters", sdk.MapType(sdk.Obj{
+					{"healthy", sdk.BoolType},
+					{"message", sdk.StringType},
+					{"namespace", sdk.StringType},
+				})},
+			})},
 		},
 		Params: sdk.Decl(sdk.Obj{
 			{"name", sdk.String().Describe("Name of the Application to read")},
 			{"namespace", sdk.String().Describe("Namespace it lives in. Defaults to the consuming Application's own.").Optional()},
 		}),
 		Run: sdk.Obj{
-			{ns, sdk.Raw("*params.namespace.value | context.namespace")},
+			{ns, sdk.OneOf(ctx.Get("namespace")).Default(sdk.P("namespace"))},
 			{app, sdk.Call(source.KubeGet, source.KubeGetParams{
 				Resource: sdk.As[source.KubeGetParamsResource](sdk.All(application, sdk.Obj{
 					{name, sdk.P("name")},
 					{namespace, ns},
 				})),
 			})},
-			{status, sdk.Raw("*_app.$returns.status | {}")},
-			{services, sdk.Raw("*_status.services | []")},
+			{status, sdk.OneOf(sdk.Obj{}).Default(app.Get("$returns").Get("status"))},
+			{services, sdk.OneOf(sdk.Arr{}).Default(status.Get("services"))},
 			{placed, sdk.Arr{
 				sdk.Each(sdk.For("s", services), sdk.Obj{
 					{"name", s.Get("name")},
 					{"cluster", sdk.Raw("(#ClusterOf & {#service: s}).out")},
 					{"healthy", s.Get("healthy")},
-					{"message", sdk.Raw("*s.message | \"\"")},
-					{"namespace", sdk.Raw("*s.namespace | \"\"")},
+					{"message", sdk.OneOf("").Default(s.Get("message"))},
+					{"namespace", sdk.OneOf("").Default(s.Get("namespace"))},
 				}),
 			}},
 			{names, sdk.Raw("[for n in {for p in _placed {\"\\(p.name)\": p.name}} {n}]")},
@@ -127,19 +125,19 @@ func VelaApp() ([]byte, error) {
 			{"output", sdk.Obj{
 				{"name", sdk.P("name")},
 				{"namespace", ns},
-				{"phase", sdk.Raw("*_status.status | \"unknown\"")},
+				{"phase", sdk.OneOf("unknown").Default(status.Get("status"))},
 				{"healthy", sdk.And(sdk.Raw("(len(_services) > 0)"), sdk.Eq(sdk.Raw("len([for s in _services if !s.healthy {s}])"), 0))},
 				{sdk.If(status.Get("latestRevision").IsSet()), sdk.Obj{
 					{"revision", status.Get("latestRevision").Get("name")},
 				}},
 				{sdk.If(status.Get("workflow").IsSet()), sdk.Obj{
 					{"workflow", sdk.Obj{
-						{"mode", sdk.Raw("*_status.workflow.mode | \"\"")},
-						{"phase", sdk.Raw("*_status.workflow.status | \"unknown\"")},
-						{"suspend", sdk.Raw("*_status.workflow.suspend | false")},
-						{"terminated", sdk.Raw("*_status.workflow.terminated | false")},
-						{"finished", sdk.Raw("*_status.workflow.finished | false")},
-						{"message", sdk.Raw("*_status.workflow.message | \"\"")},
+						{"mode", sdk.OneOf("").Default(status.Get("workflow").Get("mode"))},
+						{"phase", sdk.OneOf("unknown").Default(status.Get("workflow").Get("status"))},
+						{"suspend", sdk.OneOf(false).Default(status.Get("workflow").Get("suspend"))},
+						{"terminated", sdk.OneOf(false).Default(status.Get("workflow").Get("terminated"))},
+						{"finished", sdk.OneOf(false).Default(status.Get("workflow").Get("finished"))},
+						{"message", sdk.OneOf("").Default(status.Get("workflow").Get("message"))},
 					}},
 				}},
 				{"components", names},

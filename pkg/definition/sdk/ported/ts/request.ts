@@ -1,5 +1,5 @@
 // request, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, def, Doc, each, eq, For, If, Let, local, ne, not, or, parameterSchema, paramRefs, rawParam, stringType, t } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, def, Doc, each, eq, For, If, intType, Let, listType, local, mapType, ne, not, objectType, or, parameterSchema, paramOf, paramRefs, rawParam, stringType, t, usage } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
 import { http } from "../../ts/providers";
 
@@ -14,7 +14,7 @@ console.log(defineWorkflowStep({
 	imports: ["encoding/json", "vela/http", "vela/op"],
 	helpers: {
 		// #Duration is a Go duration string, which the http provider bounds when the step runs.
-		[duration]: all(stringType, cue("=~\"^(([0-9]+(\\\\.[0-9]*)?|\\\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+$\"")),
+		[duration]: stringType.matches("^(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+$"),
 		[requestTimeout]: all(parameterSchema, {
 			type: duration,
 			description: "The timeout of this request (Go duration string, e.g. \"30s\", \"2m\", \"500ms\"). Defaults to 3s when omitted; must be greater than 0 and at most the controller's maximum, 60s by default. Invalid values fail when the step runs.",
@@ -27,25 +27,23 @@ console.log(defineWorkflowStep({
 	params: decl({
 		"url": t.string(),
 		"method": t.enum("GET", "POST", "PUT", "DELETE").default("GET"),
-		"body": t.cue("{...}").optional(),
-		"header": t.cue(String.raw`{
-	[string]: string
-}`).optional(),
-		"timeout": rawParam("#RequestTimeout"),
-		"headersFromSecret": t.cue(String.raw`[...{
-	// +usage=The HTTP header name to set
-	header: string
-	// +usage=The name of the Kubernetes Secret
-	secret: string
-	// +usage=The key within Secret.Data whose value becomes the header value
-	key: string
-}]`).describe("Headers whose values are sourced from Kubernetes Secrets").optional(),
-		"ratelimiter": t.cue(String.raw`{
-	// +usage=The maximum number of requests allowed within the period. Must be greater than 0.
-	limit: int & >0
-	// +usage=The time window for rate limiting (Go duration string, e.g. "1s", "100ms").
-	period: string & =~"^(0|(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+)$"
-}`).describe("The rate limiter of the request").optional(),
+		"body": paramOf(objectType).optional(),
+		"header": paramOf(mapType(stringType)).optional(),
+		"timeout": requestTimeout,
+		"headersFromSecret": paramOf(listType({
+	[Doc("header")]: usage("The HTTP header name to set"),
+	header: stringType,
+	[Doc("secret")]: usage("The name of the Kubernetes Secret"),
+	secret: stringType,
+	[Doc("key")]: usage("The key within Secret.Data whose value becomes the header value"),
+	key: stringType,
+})).describe("Headers whose values are sourced from Kubernetes Secrets").optional(),
+		"ratelimiter": paramOf({
+	[Doc("limit")]: usage("The maximum number of requests allowed within the period. Must be greater than 0."),
+	limit: intType.above(0),
+	[Doc("period")]: usage("The time window for rate limiting (Go duration string, e.g. \"1s\", \"100ms\")."),
+	period: stringType.matches("^(0|(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+)$"),
+}).describe("The rate limiter of the request").optional(),
 	}),
 	run: {
 		req: call(http.HTTPDo, {

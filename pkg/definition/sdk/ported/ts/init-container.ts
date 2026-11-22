@@ -1,5 +1,5 @@
 // init-container, generated from its CUE by structured.GenerateSDK.
-import { all, and, call, Clause, context, cue, decl, def, Doc, each, eq, For, If, Let, listType, local, ne, not, optional, or, paramRefs, patchKey, rawParam, stringType, t, traitSchema, usage } from "../../ts/typed";
+import { all, and, call, Clause, context, cue, decl, def, Doc, each, eq, For, If, Let, listType, local, ne, not, optional, or, paramOf, paramRefs, patchKey, rawParam, stringType, t, traitSchema, usage } from "../../ts/typed";
 import { defineTrait } from "../../ts/roles";
 
 const p = paramRefs();
@@ -9,6 +9,7 @@ const secretKeyRef = def("SecretKeyRef");
 const container = def("container");
 const kind = def("kind");
 const addsContainer = local("AddsContainer");
+const envVar = local("EnvVar");
 const podTrait = local("PodTrait");
 const mount = local("mount");
 
@@ -74,7 +75,7 @@ console.log(defineTrait({
 					type: listType(stringType),
 				},
 				env: {
-					type: cue("[...EnvVar]"),
+					type: listType(envVar),
 				},
 			},
 			// #container is the fields of the added container the parameters above set.
@@ -108,24 +109,24 @@ console.log(defineTrait({
 	description: "add an init container and use shared volume with pod",
 	params: decl({
 		"imagePullPolicy": t.enum("IfNotPresent", "Always", "Never").describe("Specify image pull policy for your service").default("IfNotPresent"),
-		"cmd": rawParam(String.raw`{
-	description: "Specify the commands run in the init container"
-}`),
-		"args": rawParam(String.raw`{
-	description: "Specify the args run in the init container"
-}`),
-		"env": rawParam(String.raw`{
-	description: "Specify the env run in the init container"
-}`),
+		"cmd": {
+			description: "Specify the commands run in the init container",
+		},
+		"args": {
+			description: "Specify the args run in the init container",
+		},
+		"env": {
+			description: "Specify the env run in the init container",
+		},
 		"mountName": t.string().describe("Specify the mount name of shared volume").default("workdir"),
 		"appMountPath": t.string().describe("Specify the mount path of app container"),
 		"initMountPath": t.string().describe("Specify the mount path of init container"),
-		"extraVolumeMounts": t.cue(String.raw`[...{
-	// +usage=The name of the volume to be mounted
-	name: string
-	// +usage=The mountPath for mount in the init container
-	mountPath: string
-}]`).describe("Specify the extra volume mounts for the init container"),
+		"extraVolumeMounts": paramOf(listType({
+	[Doc("name")]: usage("The name of the volume to be mounted"),
+	name: stringType,
+	[Doc("mountPath")]: usage("The mountPath for mount in the init container"),
+	mountPath: stringType,
+})).describe("Specify the extra volume mounts for the init container"),
 	}),
 	patch: {
 		spec: {

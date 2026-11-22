@@ -38,9 +38,7 @@ fun addon(): String = defineComponent(
 		)),
 		placement to obj(
 			optional("clusters") to listType(stringType),
-			optional("clusterLabelSelector") to cue("""{
-	[string]: string
-}"""),
+			optional("clusterLabelSelector") to mapType(stringType),
 			optional("allowEmpty") to boolType,
 		),
 		// Registry is a component rendering an owned Application. What it renders can
@@ -76,12 +74,12 @@ fun addon(): String = defineComponent(
 	),
 	description = "Install an addon as a component; the addon's Application is tracked by this Application.",
 	params = decl(obj(
-		"addon" to t.string().describe("Addon name; defaults to the component name.").defaultCue("context.name"),
+		"addon" to t.string().describe("Addon name; defaults to the component name.").defaultFrom(ctx["name"]),
 		"version" to t.string().describe("Exact version; empty means latest stable version.").default(""),
 		"registry" to t.string().describe("Registry name; empty means the configured default.").default(""),
-		"properties" to t.cue("{...}").describe("The addon's own parameters, passed through to its templates.\nAn open struct (defaults to empty) so any addon-specific parameters\nare accepted; kept as a plain struct (not a \"*{} | {...}\" union) so\nthe SDK generator produces valid code."),
+		"properties" to paramOf(objectType).describe("The addon's own parameters, passed through to its templates.\nAn open struct (defaults to empty) so any addon-specific parameters\nare accepted; kept as a plain struct (not a \"*{} | {...}\" union) so\nthe SDK generator produces valid code."),
 		"skipVersionValidation" to t.bool().describe("Skip the addon's vela/kubernetes SystemRequirements check (mirrors the\nimperative skipVersionValidate escape hatch). Defaults to enforcing it.").default(false),
-		"placement" to t.cue("#Placement").describe("Where the addon installs, in the same form as a type: module\ncomponent's placement. Its imported modules follow it, keeping their\nhub objects on the hub. Set clusters or clusterLabelSelector. Refused\nfor an addon that defines its own topology policy or workflow.").optional(),
+		"placement" to paramOf(placement).describe("Where the addon installs, in the same form as a type: module\ncomponent's placement. Its imported modules follow it, keeping their\nhub objects on the hub. Set clusters or clusterLabelSelector. Refused\nfor an addon that defines its own topology policy or workflow.").optional(),
 	)),
 	workload = obj(
 		"resource" to render["\$returns"]["application"],

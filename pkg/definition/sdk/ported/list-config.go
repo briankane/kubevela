@@ -46,7 +46,7 @@ func ListConfig() ([]byte, error) {
 		Description: "List the configs of a template, Config-backed and legacy, each once",
 		Params: sdk.Decl(sdk.Obj{
 			{"template", sdk.String().Describe("Specify the template of the config.")},
-			{"namespace", sdk.RawParam("#ConfigNamespace")},
+			{"namespace", configNamespace},
 		}),
 		Run: sdk.Obj{
 			{"output", sdk.Call(sdk.ConfigListConfig, sdk.ConfigListConfigParams{

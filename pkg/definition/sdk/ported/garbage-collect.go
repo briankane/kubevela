@@ -49,14 +49,14 @@ func GarbageCollect() ([]byte, error) {
 			{"applicationRevisionLimit", sdk.Int().Describe("If set, it will override the default revision limit number and customize this number for the current application").Optional()},
 			{"keepLegacyResource", sdk.Bool().Describe("If is set, outdated versioned resourcetracker will not be recycled automatically, outdated resources will be kept until resourcetracker be deleted manually").Default(false)},
 			{"continueOnFailure", sdk.Bool().Describe("If is set, continue to execute gc when the workflow fails, by default gc will be executed only after the workflow succeeds").Default(false)},
-			{"rules", sdk.CueType(`[...{
-	// +usage=Specify how to select the targets of the rule
-	selector: #RuleSelector
-	// +usage=Specify the strategy for target resource to recycle
-	strategy: *"onAppUpdate" | "onAppDelete" | "never"
-	// +usage=Specify the deletion propagation strategy for target resource to delete
-	propagation?: "orphan" | "cascading"
-}]`).Describe("Specify the list of rules to control gc strategy at resource level, if one resource is controlled by multiple rules, first rule will be used").Optional()},
+			{"rules", sdk.ParamOf(sdk.ListType(sdk.Obj{
+				{sdk.Doc("selector"), sdk.Usage("Specify how to select the targets of the rule")},
+				{"selector", ruleSelector},
+				{sdk.Doc("strategy"), sdk.Usage("Specify the strategy for target resource to recycle")},
+				{"strategy", sdk.OneOf("onAppDelete", "never").Default("onAppUpdate")},
+				{sdk.Doc(sdk.Optional("propagation")), sdk.Usage("Specify the deletion propagation strategy for target resource to delete")},
+				{sdk.Optional("propagation"), sdk.EnumType("orphan", "cascading")},
+			})).Describe("Specify the list of rules to control gc strategy at resource level, if one resource is controlled by multiple rules, first rule will be used").Optional()},
 		}),
 	}.Publish()
 }

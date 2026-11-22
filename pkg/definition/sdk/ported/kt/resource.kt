@@ -93,20 +93,20 @@ fun resource(): String = defineTrait(
 	// cpu and memory are optional, so their defaults sit in their types: a default
 	// would set them, and either one set alone patches only itself.
 	params = decl(obj(
-		"cpu" to t.cue("*1 | number | string").describe("Specify the amount of cpu for requests and limits; set alone, memory is left as the workload sets it").optional(),
-		"memory" to t.cue("*\"2048Mi\" | #Quantity").describe("Specify the amount of memory for requests and limits; set alone, cpu is left as the workload sets it").optional(),
-		"requests" to t.cue("""{
-	// +usage=Specify the amount of cpu for requests
-	cpu: *1 | number | string
-	// +usage=Specify the amount of memory for requests
-	memory: *"2048Mi" | #Quantity
-}""").describe("Specify the resources in requests").optional(),
-		"limits" to t.cue("""{
-	// +usage=Specify the amount of cpu for limits
-	cpu: *1 | number | string
-	// +usage=Specify the amount of memory for limits
-	memory: *"2048Mi" | #Quantity
-}""").describe("Specify the resources in limits").optional(),
+		"cpu" to paramOf(oneOf(numberType, stringType).default(1)).describe("Specify the amount of cpu for requests and limits; set alone, memory is left as the workload sets it").optional(),
+		"memory" to paramOf(oneOf(quantity).default("2048Mi")).describe("Specify the amount of memory for requests and limits; set alone, cpu is left as the workload sets it").optional(),
+		"requests" to paramOf(obj(
+			Doc("cpu") to usage("Specify the amount of cpu for requests"),
+			"cpu" to oneOf(numberType, stringType).default(1),
+			Doc("memory") to usage("Specify the amount of memory for requests"),
+			"memory" to oneOf(quantity).default("2048Mi"),
+		)).describe("Specify the resources in requests").optional(),
+		"limits" to paramOf(obj(
+			Doc("cpu") to usage("Specify the amount of cpu for limits"),
+			"cpu" to oneOf(numberType, stringType).default(1),
+			Doc("memory") to usage("Specify the amount of memory for limits"),
+			"memory" to oneOf(quantity).default("2048Mi"),
+		)).describe("Specify the resources in limits").optional(),
 	)),
 	patch = obj(
 		Clause("if context.output.spec != _|_ if context.output.spec.template != _|_") to obj(

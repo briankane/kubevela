@@ -18,12 +18,10 @@ pub fn service_binding() -> String {
 			"jobs.batch",
 		].into(),
 		params: decl(obj! {
-			"envMappings" => t::cue(r#"{
-	[string]: {
-		key?:   string
-		secret: string
-	}
-}"#).describe("The mapping of environment variables to secret"),
+			"envMappings" => param_of(map_type(obj! {
+			optional("key") => string_type(),
+			"secret" => string_type(),
+		})).describe("The mapping of environment variables to secret"),
 		}).into(),
 		patch: obj! {
 			"spec" => obj! {
@@ -40,7 +38,7 @@ pub fn service_binding() -> String {
 										"valueFrom" => obj! {
 											"secretKeyRef" => obj! {
 												"name" => v.get("secret"),
-												"key" => cue("*v.key | envName"),
+												"key" => one_of!(envName.clone()).default(v.get("key")),
 											},
 										},
 									}),

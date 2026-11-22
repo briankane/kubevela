@@ -1,7 +1,8 @@
 """nocalhost, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
 from vela_definitions.define import (Clause, Doc, For, If, LABEL_APP_COMPONENT, Let, NULL, all_of, and_, call, context,
-                                     cue, decl, def_, each, eq, local, ne, not_, or_, param_refs, raw_param)
+                                     cue, decl, def_, each, eq, int_type, list_type, local, ne, not_, one_of, optional,
+                                     or_, param_of, param_refs, raw_param, string_type)
 from vela_definitions.roles import define_trait
 from vela_definitions.kinds import service
 
@@ -42,42 +43,56 @@ print(define_trait(
 		"port": integer(),
 		"serviceType": string().default("deployment"),
 		"gitUrl": string().optional(),
-		"image": cue_type("\"go\" | \"java\" | \"python\" | \"node\" | \"ruby\" | string"),
+		"image": param_of(one_of("go", "java", "python", "node", "ruby", string_type)),
 		"shell": string().default("bash"),
 		"workDir": string().default("/home/nocalhost-dev"),
 		"storageClass": string().optional(),
-		"command": cue_type(r'''{
-	run: *["sh", "run.sh"] | [...string]
-	debug: *["sh", "debug.sh"] | [...string]
-}'''),
-		"debug": cue_type(r'''{
-	remoteDebugPort?: int
-}''').optional(),
+		"command": param_of({
+	"run": list_type(string_type).default([
+		"sh",
+		"run.sh",
+	]),
+	"debug": list_type(string_type).default([
+		"sh",
+		"debug.sh",
+	]),
+}),
+		"debug": param_of({
+	optional("remoteDebugPort"): int_type,
+}).optional(),
 		"hotReload": boolean().default(True),
-		"sync": cue_type(r'''{
-	type: *"send" | string
-	filePattern: *["./"] | [...string]
-	ignoreFilePattern: *[".git", ".vscode", ".idea", ".gradle", "build"] | [...string]
-}'''),
-		"env": cue_type(r'''[...{
-	name:  string
-	value: string
-}]''').optional(),
+		"sync": param_of({
+	"type": string_type.default("send"),
+	"filePattern": list_type(string_type).default([
+		"./",
+	]),
+	"ignoreFilePattern": list_type(string_type).default([
+		".git",
+		".vscode",
+		".idea",
+		".gradle",
+		"build",
+	]),
+}),
+		"env": param_of(list_type({
+	"name": string_type,
+	"value": string_type,
+})).optional(),
 		"portForward": list_of(string()).optional(),
-		"persistentVolumeDirs": cue_type(r'''[...{
-	path:     string
-	capacity: string
-}]''').optional(),
-		"resources": cue_type(r'''{
-	limits: {
-		memory: *"2Gi" | string
-		cpu:    *"2" | string
-	}
-	requests: {
-		memory: *"512Mi" | string
-		cpu:    *"0.5" | string
-	}
-}'''),
+		"persistentVolumeDirs": param_of(list_type({
+	"path": string_type,
+	"capacity": string_type,
+})).optional(),
+		"resources": param_of({
+	"limits": {
+		"memory": string_type.default("2Gi"),
+		"cpu": string_type.default("2"),
+	},
+	"requests": {
+		"memory": string_type.default("512Mi"),
+		"cpu": string_type.default("0.5"),
+	},
+}),
 	}),
 	outputs={
 		"nocalhostService": {

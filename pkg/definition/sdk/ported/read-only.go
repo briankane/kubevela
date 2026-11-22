@@ -54,7 +54,7 @@ func ReadOnly() ([]byte, error) {
 			{sdk.Let("SelectorRules"), sdk.All(sdk.PolicySchema, sdk.Obj{
 				{"params", sdk.Obj{
 					{"rules", sdk.Obj{
-						{"type", sdk.Raw("[...#SelectorRule]")},
+						{"type", sdk.ListType(selectorRule)},
 					}},
 				}},
 			})},
@@ -62,9 +62,9 @@ func ReadOnly() ([]byte, error) {
 		With:        []any{selectorRules},
 		Description: "Configure the resources to be read-only in the application (no update / state-keep).",
 		Params: sdk.Decl(sdk.Obj{
-			{"rules", sdk.RawParam(`{
-	description: "Specify the list of rules to control read only strategy at resource level.\nThe selected resource will be read-only to the current application. If the target resource does\nnot exist, error will be raised."
-}`)},
+			{"rules", sdk.Obj{
+				{"description", "Specify the list of rules to control read only strategy at resource level.\nThe selected resource will be read-only to the current application. If the target resource does\nnot exist, error will be raised."},
+			}},
 		}),
 	}.Publish()
 }

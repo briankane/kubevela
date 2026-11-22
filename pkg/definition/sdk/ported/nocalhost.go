@@ -58,42 +58,56 @@ func Nocalhost() ([]byte, error) {
 			{"port", sdk.Int()},
 			{"serviceType", sdk.String().Default("deployment")},
 			{"gitUrl", sdk.String().Optional()},
-			{"image", sdk.CueType("\"go\" | \"java\" | \"python\" | \"node\" | \"ruby\" | string")},
+			{"image", sdk.ParamOf(sdk.OneOf("go", "java", "python", "node", "ruby", sdk.StringType))},
 			{"shell", sdk.String().Default("bash")},
 			{"workDir", sdk.String().Default("/home/nocalhost-dev")},
 			{"storageClass", sdk.String().Optional()},
-			{"command", sdk.CueType(`{
-	run: *["sh", "run.sh"] | [...string]
-	debug: *["sh", "debug.sh"] | [...string]
-}`)},
-			{"debug", sdk.CueType(`{
-	remoteDebugPort?: int
-}`).Optional()},
+			{"command", sdk.ParamOf(sdk.Obj{
+				{"run", sdk.ListType(sdk.StringType).Default(sdk.Arr{
+					"sh",
+					"run.sh",
+				})},
+				{"debug", sdk.ListType(sdk.StringType).Default(sdk.Arr{
+					"sh",
+					"debug.sh",
+				})},
+			})},
+			{"debug", sdk.ParamOf(sdk.Obj{
+				{sdk.Optional("remoteDebugPort"), sdk.IntType},
+			}).Optional()},
 			{"hotReload", sdk.Bool().Default(true)},
-			{"sync", sdk.CueType(`{
-	type: *"send" | string
-	filePattern: *["./"] | [...string]
-	ignoreFilePattern: *[".git", ".vscode", ".idea", ".gradle", "build"] | [...string]
-}`)},
-			{"env", sdk.CueType(`[...{
-	name:  string
-	value: string
-}]`).Optional()},
+			{"sync", sdk.ParamOf(sdk.Obj{
+				{"type", sdk.StringType.Default("send")},
+				{"filePattern", sdk.ListType(sdk.StringType).Default(sdk.Arr{
+					"./",
+				})},
+				{"ignoreFilePattern", sdk.ListType(sdk.StringType).Default(sdk.Arr{
+					".git",
+					".vscode",
+					".idea",
+					".gradle",
+					"build",
+				})},
+			})},
+			{"env", sdk.ParamOf(sdk.ListType(sdk.Obj{
+				{"name", sdk.StringType},
+				{"value", sdk.StringType},
+			})).Optional()},
 			{"portForward", sdk.ListOf(sdk.String()).Optional()},
-			{"persistentVolumeDirs", sdk.CueType(`[...{
-	path:     string
-	capacity: string
-}]`).Optional()},
-			{"resources", sdk.CueType(`{
-	limits: {
-		memory: *"2Gi" | string
-		cpu:    *"2" | string
-	}
-	requests: {
-		memory: *"512Mi" | string
-		cpu:    *"0.5" | string
-	}
-}`)},
+			{"persistentVolumeDirs", sdk.ParamOf(sdk.ListType(sdk.Obj{
+				{"path", sdk.StringType},
+				{"capacity", sdk.StringType},
+			})).Optional()},
+			{"resources", sdk.ParamOf(sdk.Obj{
+				{"limits", sdk.Obj{
+					{"memory", sdk.StringType.Default("2Gi")},
+					{"cpu", sdk.StringType.Default("2")},
+				}},
+				{"requests", sdk.Obj{
+					{"memory", sdk.StringType.Default("512Mi")},
+					{"cpu", sdk.StringType.Default("0.5")},
+				}},
+			})},
 		}),
 		Outputs: sdk.Obj{
 			{"nocalhostService", sdk.Obj{

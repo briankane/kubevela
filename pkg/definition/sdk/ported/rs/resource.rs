@@ -91,20 +91,20 @@ pub fn resource() -> String {
 		// cpu and memory are optional, so their defaults sit in their types: a default
 		// would set them, and either one set alone patches only itself.
 		params: decl(obj! {
-			"cpu" => t::cue("*1 | number | string").describe("Specify the amount of cpu for requests and limits; set alone, memory is left as the workload sets it").optional(),
-			"memory" => t::cue("*\"2048Mi\" | #Quantity").describe("Specify the amount of memory for requests and limits; set alone, cpu is left as the workload sets it").optional(),
-			"requests" => t::cue(r#"{
-	// +usage=Specify the amount of cpu for requests
-	cpu: *1 | number | string
-	// +usage=Specify the amount of memory for requests
-	memory: *"2048Mi" | #Quantity
-}"#).describe("Specify the resources in requests").optional(),
-			"limits" => t::cue(r#"{
-	// +usage=Specify the amount of cpu for limits
-	cpu: *1 | number | string
-	// +usage=Specify the amount of memory for limits
-	memory: *"2048Mi" | #Quantity
-}"#).describe("Specify the resources in limits").optional(),
+			"cpu" => param_of(one_of!(number_type(), string_type()).default(1)).describe("Specify the amount of cpu for requests and limits; set alone, memory is left as the workload sets it").optional(),
+			"memory" => param_of(one_of!(quantity.clone()).default("2048Mi")).describe("Specify the amount of memory for requests and limits; set alone, cpu is left as the workload sets it").optional(),
+			"requests" => param_of(obj! {
+			Doc("cpu") => usage("Specify the amount of cpu for requests"),
+			"cpu" => one_of!(number_type(), string_type()).default(1),
+			Doc("memory") => usage("Specify the amount of memory for requests"),
+			"memory" => one_of!(quantity.clone()).default("2048Mi"),
+		}).describe("Specify the resources in requests").optional(),
+			"limits" => param_of(obj! {
+			Doc("cpu") => usage("Specify the amount of cpu for limits"),
+			"cpu" => one_of!(number_type(), string_type()).default(1),
+			Doc("memory") => usage("Specify the amount of memory for limits"),
+			"memory" => one_of!(quantity.clone()).default("2048Mi"),
+		}).describe("Specify the resources in limits").optional(),
 		}).into(),
 		patch: obj! {
 			Clause("if context.output.spec != _|_ if context.output.spec.template != _|_") => obj! {

@@ -22,22 +22,18 @@ fun expose(): String = defineTrait(
 	),
 	params = decl(obj(
 		"port" to t.list(t.int()).describe("Deprecated, the old way to specify the exposion ports").optional(),
-		"ports" to t.cue("""[...{
-	// +usage=Number of port to expose on the pod's IP address
-	port: int
-	// +usage=Name of the port
-	name?: string
-	// +usage=Protocol for port. Must be UDP, TCP, or SCTP
-	protocol: *"TCP" | "UDP" | "SCTP"
-	// +usage=exposed node port. Only Valid when exposeType is NodePort
-	nodePort?: int
-}]""").describe("Specify portsyou want customer traffic sent to").optional(),
-		"annotations" to t.cue("""{
-	[string]: string
-}""").describe("Specify the annotations of the exposed service"),
-		"matchLabels" to t.cue("""{
-	[string]: string
-}""").optional(),
+		"ports" to paramOf(listType(obj(
+			Doc("port") to usage("Number of port to expose on the pod's IP address"),
+			"port" to intType,
+			Doc(optional("name")) to usage("Name of the port"),
+			optional("name") to stringType,
+			Doc("protocol") to usage("Protocol for port. Must be UDP, TCP, or SCTP"),
+			"protocol" to oneOf("UDP", "SCTP").default("TCP"),
+			Doc(optional("nodePort")) to usage("exposed node port. Only Valid when exposeType is NodePort"),
+			optional("nodePort") to intType,
+		))).describe("Specify portsyou want customer traffic sent to").optional(),
+		"annotations" to paramOf(mapType(stringType)).describe("Specify the annotations of the exposed service"),
+		"matchLabels" to paramOf(mapType(stringType)).optional(),
 		"type" to t.enum("ClusterIP", "NodePort", "LoadBalancer", "ExternalName").describe("Specify what kind of Service you want. options: \"ClusterIP\",\"NodePort\",\"LoadBalancer\",\"ExternalName\"").default("ClusterIP"),
 	)),
 	outputs = obj(

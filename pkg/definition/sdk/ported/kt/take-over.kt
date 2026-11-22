@@ -35,7 +35,7 @@ fun takeOver(): String = definePolicy(
 		Let("SelectorRules") to all(policySchema, obj(
 			"params" to obj(
 				"rules" to obj(
-					"type" to cue("[...#SelectorRule]"),
+					"type" to listType(selectorRule),
 				),
 			),
 		)),
@@ -43,8 +43,8 @@ fun takeOver(): String = definePolicy(
 	with = listOf(selectorRules),
 	description = "Configure the resources to be able to take over when it belongs to no application.",
 	params = decl(obj(
-		"rules" to rawParam("""{
-	description: "Specify the list of rules to control take over strategy at resource level.\nThe selected resource will be able to be taken over by the current application when the resource belongs to no\none."
-}"""),
+		"rules" to obj(
+			"description" to "Specify the list of rules to control take over strategy at resource level.\nThe selected resource will be able to be taken over by the current application when the resource belongs to no\none.",
+		),
 	)),
 )

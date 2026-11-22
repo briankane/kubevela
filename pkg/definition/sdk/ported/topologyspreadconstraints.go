@@ -41,37 +41,35 @@ func Topologyspreadconstraints() ([]byte, error) {
 				})},
 			})},
 			{labelSelector, sdk.Obj{
-				{sdk.Optional("matchLabels"), sdk.Raw(`{
-	[string]: string
-}`)},
-				{sdk.Optional("matchExpressions"), sdk.Raw(`[...{
-	key:      string
-	operator: *"In" | "NotIn" | "Exists" | "DoesNotExist"
-	values?: [...string]
-}]`)},
+				{sdk.Optional("matchLabels"), sdk.MapType(sdk.StringType)},
+				{sdk.Optional("matchExpressions"), sdk.ListType(sdk.Obj{
+					{"key", sdk.StringType},
+					{"operator", sdk.OneOf("NotIn", "Exists", "DoesNotExist").Default("In")},
+					{sdk.Optional("values"), sdk.ListType(sdk.StringType)},
+				})},
 			}},
 		},
 		With:        []any{podTrait},
 		Description: "Add topology spread constraints hooks for every container of K8s pod for your workload which follows the pod spec in path 'spec.template'.",
 		Params: sdk.Decl(sdk.Obj{
-			{"constraints", sdk.CueType(`[...{
-	// +usage=Describe the degree to which Pods may be unevenly distributed
-	maxSkew: int
-	// +usage=Specify the key of node labels
-	topologyKey: string
-	// +usage=Indicate how to deal with a Pod if it doesn't satisfy the spread constraint
-	whenUnsatisfiable: *"DoNotSchedule" | "ScheduleAnyway"
-	// +usage=labelSelector to find matching Pods
-	labelSelector: #LabelSelector
-	// +usage=Indicate a minimum number of eligible domains
-	minDomains?: int
-	// +usage=A list of pod label keys to select the pods over which spreading will be calculated
-	matchLabelKeys?: [...string]
-	// +usage=Indicate how we will treat Pod's nodeAffinity/nodeSelector when calculating pod topology spread skew
-	nodeAffinityPolicy?: *"Honor" | "Ignore"
-	// +usage=Indicate how we will treat node taints when calculating pod topology spread skew
-	nodeTaintsPolicy?: *"Honor" | "Ignore"
-}]`)},
+			{"constraints", sdk.ParamOf(sdk.ListType(sdk.Obj{
+				{sdk.Doc("maxSkew"), sdk.Usage("Describe the degree to which Pods may be unevenly distributed")},
+				{"maxSkew", sdk.IntType},
+				{sdk.Doc("topologyKey"), sdk.Usage("Specify the key of node labels")},
+				{"topologyKey", sdk.StringType},
+				{sdk.Doc("whenUnsatisfiable"), sdk.Usage("Indicate how to deal with a Pod if it doesn't satisfy the spread constraint")},
+				{"whenUnsatisfiable", sdk.OneOf("ScheduleAnyway").Default("DoNotSchedule")},
+				{sdk.Doc("labelSelector"), sdk.Usage("labelSelector to find matching Pods")},
+				{"labelSelector", labelSelector},
+				{sdk.Doc(sdk.Optional("minDomains")), sdk.Usage("Indicate a minimum number of eligible domains")},
+				{sdk.Optional("minDomains"), sdk.IntType},
+				{sdk.Doc(sdk.Optional("matchLabelKeys")), sdk.Usage("A list of pod label keys to select the pods over which spreading will be calculated")},
+				{sdk.Optional("matchLabelKeys"), sdk.ListType(sdk.StringType)},
+				{sdk.Doc(sdk.Optional("nodeAffinityPolicy")), sdk.Usage("Indicate how we will treat Pod's nodeAffinity/nodeSelector when calculating pod topology spread skew")},
+				{sdk.Optional("nodeAffinityPolicy"), sdk.OneOf("Ignore").Default("Honor")},
+				{sdk.Doc(sdk.Optional("nodeTaintsPolicy")), sdk.Usage("Indicate how we will treat node taints when calculating pod topology spread skew")},
+				{sdk.Optional("nodeTaintsPolicy"), sdk.OneOf("Ignore").Default("Honor")},
+			}))},
 		}),
 		Patch: sdk.Obj{
 			{"spec", sdk.Obj{

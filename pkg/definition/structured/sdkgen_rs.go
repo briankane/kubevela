@@ -67,10 +67,10 @@ var rsLang = lang{
 	names: map[string]string{"cue": "cue", "isSet": "is_set()", "eq": "eq", "ne": "ne", "not": "not", "and": "and", "or": "or",
 		"all": "all!", "each": "each", "doc": "Doc", "let": "Let", "if": "If", "for": "For", "clause": "Clause",
 		"rawParam": "raw_param", "decl": "decl", "orElse": "or_else", "optional": "optional", "required": "required", "markers": "markers!", "usage": "usage", "patchKey": "patch_key",
-		"patchStrategy": "patch_strategy", "sensitive": "sensitive"},
+		"patchStrategy": "patch_strategy", "sensitive": "sensitive", "defaultFrom": "default_from"},
 	computed: func(k string) string { return k },
-	types: map[string]string{"string": "string_type()", "int": "int_type()", "bool": "bool_type()", "number": "number_type()",
-		"list": "list_type", "enum": "enum_type!"},
+	types: withTypeOps(map[string]string{"string": "string_type()", "int": "int_type()", "bool": "bool_type()", "number": "number_type()",
+		"enum": "enum_type!"}, [6]string{"any_type()", "object_type()", "list_type", "map_type", "one_of!", "closed"}, pySnake),
 	schema:   func(n string) string { return pySnake(n) + "_schema()" },
 	withDef:  func(t, d string) string { return t + ".default(" + d + ")" },
 	kindFunc: func(k kubeKind) string { return kindFunc(k, true) },
@@ -112,7 +112,7 @@ func init() {
 		}
 		return out
 	}
-	rsLang.builder = func(p gParam) string {
+	rsLang.builder = func(l lang, p gParam) string {
 		kind, args := builder(p.typ)
 		var t string
 		def := "default"
@@ -128,13 +128,16 @@ func init() {
 			def = ""
 		case "cue":
 			t = "t::cue(" + rsLang.rawStr(args[0]) + ")"
+			if p.typNode != nil {
+				t = "param_of(" + l.node(p.typNode, "\t\t") + ")"
+			}
 		default:
 			t = "t::" + kind + "()"
 		}
-		if l, ok := p.def.(gLit); ok && l.v == nil {
+		if lit, ok := p.def.(gLit); ok && lit.v == nil {
 			def = ""
 		}
-		return t + modifiers(p, rsLang, "describe", def, "default_cue", "optional", "short", "hidden", "immutable", "final_", "removed")
+		return t + modifiers(p, l, "describe", def, "default_cue", "optional", "short", "hidden", "immutable", "final_", "removed")
 	}
 }
 

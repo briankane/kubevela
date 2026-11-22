@@ -8,6 +8,7 @@ pub fn init_container() -> String {
 	let container = def("container");
 	let kind = def("kind");
 	let addsContainer = local("AddsContainer");
+	let envVar = local("EnvVar");
 	let podTrait = local("PodTrait");
 	let mount = local("mount");
 	TraitDefinition {
@@ -72,7 +73,7 @@ pub fn init_container() -> String {
 						"type" => list_type(string_type()),
 					},
 					"env" => obj! {
-						"type" => cue("[...EnvVar]"),
+						"type" => list_type(envVar.clone()),
 					},
 				},
 				// #container is the fields of the added container the parameters above set.
@@ -106,24 +107,24 @@ pub fn init_container() -> String {
 		description: "add an init container and use shared volume with pod".into(),
 		params: decl(obj! {
 			"imagePullPolicy" => t::one_of(&["IfNotPresent", "Always", "Never"]).describe("Specify image pull policy for your service").default("IfNotPresent"),
-			"cmd" => raw_param(r#"{
-	description: "Specify the commands run in the init container"
-}"#),
-			"args" => raw_param(r#"{
-	description: "Specify the args run in the init container"
-}"#),
-			"env" => raw_param(r#"{
-	description: "Specify the env run in the init container"
-}"#),
+			"cmd" => obj! {
+				"description" => "Specify the commands run in the init container",
+			},
+			"args" => obj! {
+				"description" => "Specify the args run in the init container",
+			},
+			"env" => obj! {
+				"description" => "Specify the env run in the init container",
+			},
 			"mountName" => t::string().describe("Specify the mount name of shared volume").default("workdir"),
 			"appMountPath" => t::string().describe("Specify the mount path of app container"),
 			"initMountPath" => t::string().describe("Specify the mount path of init container"),
-			"extraVolumeMounts" => t::cue(r#"[...{
-	// +usage=The name of the volume to be mounted
-	name: string
-	// +usage=The mountPath for mount in the init container
-	mountPath: string
-}]"#).describe("Specify the extra volume mounts for the init container"),
+			"extraVolumeMounts" => param_of(list_type(obj! {
+			Doc("name") => usage("The name of the volume to be mounted"),
+			"name" => string_type(),
+			Doc("mountPath") => usage("The mountPath for mount in the init container"),
+			"mountPath" => string_type(),
+		})).describe("Specify the extra volume mounts for the init container"),
 		}).into(),
 		patch: obj! {
 			"spec" => obj! {

@@ -1,8 +1,8 @@
 """task, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
 from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, call, context, cue, decl, def_,
-                                     each, eq, int_type, list_type, local, ne, not_, optional, or_, or_else, param_refs,
-                                     raw_param, string_type, usage)
+                                     each, eq, int_type, list_type, local, map_type, ne, not_, one_of, optional, or_,
+                                     or_else, param_of, param_refs, raw_param, string_type, usage)
 from vela_definitions.roles import define_component
 from vela_definitions.kinds import job
 
@@ -11,6 +11,7 @@ ctx = context()
 healthProbe = def_("HealthProbe")
 st = local("st")
 succeeded = local("succeeded")
+type = local("type")
 v = local("v")
 
 print(define_component(
@@ -28,10 +29,10 @@ print(define_component(
 				"path": string_type,
 				Doc("port"): usage("The TCP socket within the container to which the HTTP GET request should be directed."),
 				"port": int_type,
-				optional("httpHeaders"): cue(r'''[...{
-	name:  string
-	value: string
-}]'''),
+				optional("httpHeaders"): list_type({
+					"name": string_type,
+					"value": string_type,
+				}),
 			},
 			Doc(optional("tcpSocket")): usage("Instructions for assessing container health by probing a TCP socket. Either this attribute or the exec attribute or the httpGet attribute MUST be specified. This attribute is mutually exclusive with both the exec attribute and the httpGet attribute."),
 			optional("tcpSocket"): {
@@ -52,75 +53,71 @@ print(define_component(
 	},
 	description="Describes jobs that run code or a script to completion.",
 	params=decl({
-		"labels": cue_type(r'''{
-	[string]: string
-}''').describe("Specify the labels in the workload").optional(),
-		"annotations": cue_type(r'''{
-	[string]: string
-}''').describe("Specify the annotations in the workload").optional(),
+		"labels": param_of(map_type(string_type)).describe("Specify the labels in the workload").optional(),
+		"annotations": param_of(map_type(string_type)).describe("Specify the annotations in the workload").optional(),
 		"count": integer().describe("Specify number of tasks to run in parallel").default(1).short("c"),
 		"image": string().describe("Which image would you like to use for your service").short("i"),
 		"imagePullPolicy": enum("Always", "Never", "IfNotPresent").describe("Specify image pull policy for your service").optional(),
 		"imagePullSecrets": list_of(string()).describe("Specify image pull secrets for your service").optional(),
 		"restart": string().describe("Define the job restart policy, the value can only be Never or OnFailure. By default, it's Never.").default("Never"),
 		"cmd": list_of(string()).describe("Commands to run in the container").optional(),
-		"env": cue_type(r'''[...{
-	// +usage=Environment variable name
-	name: string
-	// +usage=The value of the environment variable
-	value?: string
-	// +usage=Specifies a source the value of this var should come from
-	valueFrom?: {
-		// +usage=Selects a key of a secret in the pod's namespace
-		secretKeyRef?: {
-			// +usage=The name of the secret in the pod's namespace to select from
-			name: string
-			// +usage=The key of the secret to select from. Must be a valid secret key
-			key: string
-		}
-		// +usage=Selects a key of a config map in the pod's namespace
-		configMapKeyRef?: {
-			// +usage=The name of the config map in the pod's namespace to select from
-			name: string
-			// +usage=The key of the config map to select from. Must be a valid secret key
-			key: string
-		}
-	}
-}]''').describe("Define arguments by using environment variables").optional(),
+		"env": param_of(list_type({
+	Doc("name"): usage("Environment variable name"),
+	"name": string_type,
+	Doc(optional("value")): usage("The value of the environment variable"),
+	optional("value"): string_type,
+	Doc(optional("valueFrom")): usage("Specifies a source the value of this var should come from"),
+	optional("valueFrom"): {
+		Doc(optional("secretKeyRef")): usage("Selects a key of a secret in the pod's namespace"),
+		optional("secretKeyRef"): {
+			Doc("name"): usage("The name of the secret in the pod's namespace to select from"),
+			"name": string_type,
+			Doc("key"): usage("The key of the secret to select from. Must be a valid secret key"),
+			"key": string_type,
+		},
+		Doc(optional("configMapKeyRef")): usage("Selects a key of a config map in the pod's namespace"),
+		optional("configMapKeyRef"): {
+			Doc("name"): usage("The name of the config map in the pod's namespace to select from"),
+			"name": string_type,
+			Doc("key"): usage("The key of the config map to select from. Must be a valid secret key"),
+			"key": string_type,
+		},
+	},
+})).describe("Define arguments by using environment variables").optional(),
 		"cpu": string().describe("Number of CPU units for the service, like `0.5` (0.5 CPU core), `1` (1 CPU core)").optional(),
 		"memory": string().describe("Specifies the attributes of the memory resource required for the container.").optional(),
-		"volumes": cue_type(r'''[...{
-	name:      string
-	mountPath: string
-	// +usage=Specify volume type, options: "pvc","configMap","secret","emptyDir", default to emptyDir
-	type: *"emptyDir" | "pvc" | "configMap" | "secret"
-	if type == "pvc" {
-		claimName: string
-	}
-	if type == "configMap" {
-		defaultMode: *420 | int
-		cmName:      string
-		items?: [...{
-			key:  string
-			path: string
-			mode: *511 | int
-		}]
-	}
-	if type == "secret" {
-		defaultMode: *420 | int
-		secretName:  string
-		items?: [...{
-			key:  string
-			path: string
-			mode: *511 | int
-		}]
-	}
-	if type == "emptyDir" {
-		medium: *"" | "Memory"
-	}
-}]''').describe("Declare volumes and volumeMounts").optional(),
-		"livenessProbe": cue_type("#HealthProbe").describe("Instructions for assessing whether the container is alive.").optional(),
-		"readinessProbe": cue_type("#HealthProbe").describe("Instructions for assessing whether the container is in a suitable state to serve traffic.").optional(),
+		"volumes": param_of(list_type({
+	"name": string_type,
+	"mountPath": string_type,
+	Doc("type"): usage("Specify volume type, options: \"pvc\",\"configMap\",\"secret\",\"emptyDir\", default to emptyDir"),
+	"type": one_of("pvc", "configMap", "secret").default("emptyDir"),
+	If(eq(type, "pvc")): {
+		"claimName": string_type,
+	},
+	If(eq(type, "configMap")): {
+		"defaultMode": int_type.default(420),
+		"cmName": string_type,
+		optional("items"): list_type({
+			"key": string_type,
+			"path": string_type,
+			"mode": int_type.default(511),
+		}),
+	},
+	If(eq(type, "secret")): {
+		"defaultMode": int_type.default(420),
+		"secretName": string_type,
+		optional("items"): list_type({
+			"key": string_type,
+			"path": string_type,
+			"mode": int_type.default(511),
+		}),
+	},
+	If(eq(type, "emptyDir")): {
+		"medium": one_of("Memory").default(""),
+	},
+})).describe("Declare volumes and volumeMounts").optional(),
+		"livenessProbe": param_of(healthProbe).describe("Instructions for assessing whether the container is alive.").optional(),
+		"readinessProbe": param_of(healthProbe).describe("Instructions for assessing whether the container is in a suitable state to serve traffic.").optional(),
 	}),
 	# Healthy once every parallel pod has succeeded.
 	status={

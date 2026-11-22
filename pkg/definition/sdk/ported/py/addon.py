@@ -1,8 +1,9 @@
 """addon, generated from its CUE by structured.GenerateSDK."""
 from vela_definitions.core import boolean, cue_type, enum, integer, list_of, number, string
 from vela_definitions.define import (Clause, Doc, For, If, Let, NULL, all_of, and_, bool_type, call, component_schema,
-                                     context, cue, decl, def_, each, eq, hidden, list_type, local, ne, not_, optional,
-                                     or_, or_else, param_refs, raw_param, status_schema, string_type)
+                                     context, cue, decl, def_, each, eq, hidden, list_type, local, map_type, ne, not_,
+                                     object_type, optional, or_, or_else, param_of, param_refs, raw_param,
+                                     status_schema, string_type)
 from vela_definitions.roles import define_component
 
 p = param_refs()
@@ -41,9 +42,7 @@ print(define_component(
 		}),
 		placement: {
 			optional("clusters"): list_type(string_type),
-			optional("clusterLabelSelector"): cue(r'''{
-	[string]: string
-}'''),
+			optional("clusterLabelSelector"): map_type(string_type),
 			optional("allowEmpty"): bool_type,
 		},
 		# Registry is a component rendering an owned Application. What it renders can
@@ -79,12 +78,12 @@ print(define_component(
 	},
 	description="Install an addon as a component; the addon's Application is tracked by this Application.",
 	params=decl({
-		"addon": string().describe("Addon name; defaults to the component name.").default(cue("context.name")),
+		"addon": string().describe("Addon name; defaults to the component name.").default(ctx.name),
 		"version": string().describe("Exact version; empty means latest stable version.").default(""),
 		"registry": string().describe("Registry name; empty means the configured default.").default(""),
-		"properties": cue_type("{...}").describe("The addon's own parameters, passed through to its templates.\nAn open struct (defaults to empty) so any addon-specific parameters\nare accepted; kept as a plain struct (not a \"*{} | {...}\" union) so\nthe SDK generator produces valid code."),
+		"properties": param_of(object_type).describe("The addon's own parameters, passed through to its templates.\nAn open struct (defaults to empty) so any addon-specific parameters\nare accepted; kept as a plain struct (not a \"*{} | {...}\" union) so\nthe SDK generator produces valid code."),
 		"skipVersionValidation": boolean().describe("Skip the addon's vela/kubernetes SystemRequirements check (mirrors the\nimperative skipVersionValidate escape hatch). Defaults to enforcing it.").default(False),
-		"placement": cue_type("#Placement").describe("Where the addon installs, in the same form as a type: module\ncomponent's placement. Its imported modules follow it, keeping their\nhub objects on the hub. Set clusters or clusterLabelSelector. Refused\nfor an addon that defines its own topology policy or workflow.").optional(),
+		"placement": param_of(placement).describe("Where the addon installs, in the same form as a type: module\ncomponent's placement. Its imported modules follow it, keeping their\nhub objects on the hub. Set clusters or clusterLabelSelector. Refused\nfor an addon that defines its own topology policy or workflow.").optional(),
 	}),
 	workload={
 		"resource": render["$returns"].application,

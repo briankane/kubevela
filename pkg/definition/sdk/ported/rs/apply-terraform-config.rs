@@ -21,21 +21,21 @@ pub fn apply_terraform_config() -> String {
 		attributes: obj! {}.into(),
 		category: "Terraform".into(),
 		params: decl(obj! {
-			"source" => t::cue(r#"close({
-	// +usage=directly specify the hcl of the terraform configuration
-	hcl: string
-}) | close({
-	// +usage=specify the remote url of the terraform configuration
-	remote: *"https://github.com/kubevela-contrib/terraform-modules.git" | string
-	// +usage=specify the path of the terraform configuration
-	path?: string
-})"#).describe("specify the source of the terraform configuration"),
+			"source" => param_of(one_of!(closed(obj! {
+			Doc("hcl") => usage("directly specify the hcl of the terraform configuration"),
+			"hcl" => string_type(),
+		}), closed(obj! {
+			Doc("remote") => usage("specify the remote url of the terraform configuration"),
+			"remote" => string_type().default("https://github.com/kubevela-contrib/terraform-modules.git"),
+			Doc(optional("path")) => usage("specify the path of the terraform configuration"),
+			optional("path") => string_type(),
+		}))).describe("specify the source of the terraform configuration"),
 			"deleteResource" => t::bool().describe("whether to delete resource").default(true),
-			"variable" => t::cue("{...}").describe("the variable in the configuration"),
-			"writeConnectionSecretToRef" => t::cue("#NamespacedRef").describe("this specifies the namespace and name of a secret to which any connection details for this managed resource should be written.").optional(),
-			"providerRef" => t::cue("#NamespacedRef").describe("providerRef specifies the reference to Provider").optional(),
+			"variable" => param_of(object_type()).describe("the variable in the configuration"),
+			"writeConnectionSecretToRef" => param_of(namespacedRef.clone()).describe("this specifies the namespace and name of a secret to which any connection details for this managed resource should be written.").optional(),
+			"providerRef" => param_of(namespacedRef.clone()).describe("providerRef specifies the reference to Provider").optional(),
 			"region" => t::string().describe("region is cloud provider's region. It will override the region in the region field of providerRef").optional(),
-			"jobEnv" => t::cue("{...}").describe("the envs for job").optional(),
+			"jobEnv" => param_of(object_type()).describe("the envs for job").optional(),
 			"forceDelete" => t::bool().describe("forceDelete will force delete Configuration no matter which state it is or whether it has provisioned some resources").default(false),
 		}).into(),
 		run: obj! {
