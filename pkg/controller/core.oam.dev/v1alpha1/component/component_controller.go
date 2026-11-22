@@ -66,6 +66,7 @@ const (
 	ReasonStaleRevision   = "StaleRevision"
 	ReasonPayloadMismatch = "PayloadMismatch"
 	ReasonPayloadMissing  = "PayloadMissing"
+	ReasonStaleTracker    = "StaleTracker"
 )
 
 const (
@@ -141,11 +142,21 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 		return ctrl.Result{}, client.IgnoreNotFound(err)
 	}
 	trackers, err := r.trackers(ctx, comp)
+	var other *resourcetracker.OtherOwnerError
+	if errors.As(err, &other) {
+		return r.staleTracker(ctx, comp, other)
+	}
 	if err != nil {
 		return ctrl.Result{}, err
 	}
 	verifyErr := r.verify(ctx, comp, trackers)
 	if comp.DeletionTimestamp != nil {
+		// Only a refusal is a bare delete: an error reading the keys is retried, since a
+		// verified tombstone collects what a bare delete leaves.
+		var ref *refusal
+		if verifyErr != nil && !errors.As(verifyErr, &ref) {
+			return ctrl.Result{}, verifyErr
+		}
 		return r.finalize(ctx, comp, verifyErr == nil && comp.Spec.Delete)
 	}
 	if verifyErr != nil {
@@ -213,6 +224,22 @@ func (r *Reconciler) refused(ctx context.Context, comp *v1alpha1.Component, err 
 	}
 	r.Recorder.Event(comp, corev1.EventTypeWarning, ref.reason, ref.Error())
 	setCondition(comp, ConditionVerified, metav1.ConditionFalse, ref.reason, ref.Error())
+	return ctrl.Result{RequeueAfter: r.resync()}, r.Status().Update(ctx, comp)
+}
+
+// staleTracker reports a tracker under comp's name that an earlier Component of that name left,
+// for whoever deletes it to decide what becomes of the resources it records. A deleted comp
+// is let go, leaving that tracker as it is.
+func (r *Reconciler) staleTracker(ctx context.Context, comp *v1alpha1.Component, other *resourcetracker.OtherOwnerError) (ctrl.Result, error) {
+	message := fmt.Sprintf("ResourceTracker %s belongs to an earlier Component %s (uid %s): delete it to let this one apply", other.Tracker, comp.Name, other.UID)
+	r.Recorder.Event(comp, corev1.EventTypeWarning, ReasonStaleTracker, message)
+	if comp.DeletionTimestamp != nil {
+		if !controllerutil.RemoveFinalizer(comp, Finalizer) {
+			return ctrl.Result{}, nil
+		}
+		return ctrl.Result{}, r.Update(ctx, comp)
+	}
+	setCondition(comp, ConditionApplied, metav1.ConditionFalse, ReasonStaleTracker, message)
 	return ctrl.Result{RequeueAfter: r.resync()}, r.Status().Update(ctx, comp)
 }
 
