@@ -592,6 +592,12 @@ func (r *Reconciler) reapplyComponents(logCtx monitorContext.Context, handler *A
 	// All-or-nothing per component. A partial view of what a component renders
 	// would make a transient render error look like a deletion, so a component
 	// with any failed placement is skipped entirely and retried next reconcile.
+	//
+	// A dispatched component is not pruned here: the hub tracks its Components,
+	// and vela-agent collects what a new revision of one no longer carries.
+	if handler.dispatchesComponents() {
+		return len(incomplete) == 0
+	}
 	for name, keep := range rendered {
 		if _, partial := incomplete[name]; partial {
 			logCtx.Info("skipping prune, the rendered set is incomplete", "component", name)

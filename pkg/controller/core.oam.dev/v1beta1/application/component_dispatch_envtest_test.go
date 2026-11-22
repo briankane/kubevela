@@ -41,9 +41,12 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 	"sigs.k8s.io/yaml"
 
+	monitorContext "github.com/kubevela/pkg/monitor/context"
+
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/pkg/appfile"
 	"github.com/oam-dev/kubevela/pkg/componentdispatch"
 	"github.com/oam-dev/kubevela/pkg/controller/core.oam.dev/v1alpha1/component"
 	"github.com/oam-dev/kubevela/pkg/features"
@@ -434,6 +437,53 @@ var _ = Describe("Component dispatch", func() {
 		raw, err := json.Marshal(creds.Status)
 		Expect(err).NotTo(HaveOccurred())
 		Expect(string(raw)).NotTo(ContainSubstring("aHVudGVyMg=="), "the password is never in the clear on the Component")
+	})
+
+	It("leaves a dispatched component's Components to vela-agent when components are re-applied outside the workflow", func() {
+		featuregatetesting.SetFeatureGateDuringTest(GinkgoT(), utilfeature.DefaultFeatureGate, features.EnableComponentDispatch, true)
+		pub, priv, err := ed25519.GenerateKey(rand.Reader)
+		Expect(err).NotTo(HaveOccurred())
+		reconciler.ComponentKeys = newRingKeys(priv)
+		DeferCleanup(func() { reconciler.ComponentKeys = nil })
+		agent := &component.Reconciler{Client: k8sClient, Keys: component.StaticKeys{"hub-1": pub}, Cluster: "local", Recorder: record.NewFakeRecorder(100)}
+
+		ns := "component-reapply"
+		Expect(k8sClient.Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: ns}})).Should(SatisfyAny(BeNil(), &util.AlreadyExistMatcher{}))
+		def := &v1beta1.ComponentDefinition{}
+		defJSON, err := yaml.YAMLToJSON([]byte(dispatchConfigDefinition))
+		Expect(err).NotTo(HaveOccurred())
+		Expect(json.Unmarshal(defJSON, def)).To(Succeed())
+		Expect(k8sClient.Create(ctx, def)).Should(SatisfyAny(BeNil(), &util.AlreadyExistMatcher{}))
+
+		web := common.ApplicationComponent{Name: "web", Type: "dispatch-config", Properties: &runtime.RawExtension{Raw: []byte(`{"ready":"yes"}`)}}
+		app := &v1beta1.Application{
+			ObjectMeta: metav1.ObjectMeta{Name: "shop", Namespace: ns, Annotations: map[string]string{oam.AnnotationDispatch: oam.DispatchComponent}},
+			Spec:       v1beta1.ApplicationSpec{Components: []common.ApplicationComponent{web}},
+		}
+		Expect(k8sClient.Create(ctx, app)).To(Succeed())
+		appKey := client.ObjectKeyFromObject(app)
+		compKey := types.NamespacedName{Namespace: ns, Name: "shop-web-local"}
+		Eventually(func() common.ApplicationPhase {
+			_, err := testutil.ReconcileOnceAfterFinalizer(reconciler, reconcile.Request{NamespacedName: appKey})
+			Expect(err).NotTo(HaveOccurred())
+			_, err = agent.Reconcile(ctx, ctrl.Request{NamespacedName: compKey})
+			Expect(err).NotTo(HaveOccurred())
+			Expect(k8sClient.Get(ctx, appKey, app)).To(Succeed())
+			return app.Status.Phase
+		}, "15s", "100ms").Should(Equal(common.ApplicationRunning))
+
+		logCtx := monitorContext.NewTraceContext(ctx, "")
+		parser := appfile.NewApplicationParser(reconciler.Client)
+		handler, err := NewAppHandler(logCtx, reconciler, app)
+		Expect(err).NotTo(HaveOccurred())
+		af, err := reconciler.generateAppFile(logCtx, parser, app, handler)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(handler.PrepareCurrentAppRevision(logCtx, af)).To(Succeed())
+		complete := reconciler.reapplyComponents(logCtx, handler, parser, af, app, map[string]common.ApplicationComponent{"web": web})
+
+		Expect(k8sClient.Get(ctx, compKey, &v1alpha1.Component{})).To(Succeed(), "the Component is what delivers web")
+		Expect(k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: "shop-web-local-payload"}, &corev1.Secret{})).To(Succeed())
+		Expect(complete).To(BeTrue())
 	})
 
 	It("collects a removed component, and a deleted Application, through signed tombstones", func() {
