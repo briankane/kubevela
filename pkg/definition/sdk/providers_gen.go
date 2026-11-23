@@ -1300,6 +1300,32 @@ func (r KubeApplyReturnsRef) Err() Ref[string] { return Child[string](r.Ref, "er
 // KubeApply is the action kube.#Apply of vela/kube.
 var KubeApply = NewAction[KubeApplyParams, KubeApplyReturns, KubeApplyReturnsRef]("vela/kube", "kube.#Apply", KubeApplyReturnsAt)
 
+// KubeApplyParamsOf is KubeApplyParams with its value a W.
+type KubeApplyParamsOf[W any] struct {
+	ValOf[KubeApplyParamsOf[W]] `json:"-"`
+	// The cluster to use
+	Cluster Val[string] `json:"cluster,omitzero"`
+	// The resource to apply
+	Value Val[W] `json:"value,omitzero"`
+	// The patcher that will be applied to the resource, you can define the strategy of list merge through comments. Reference doc here: https://kubevela.io/docs/platform-engineers/traits/patch-trait#patch-in-workflow-step
+	Patch Val[map[string]any] `json:"patch,omitzero"`
+}
+
+// KubeApplyReturnsOf reads what KubeApplyOf returns, its value through WR.
+type KubeApplyReturnsOf[W, WR any] struct {
+	Ref[KubeApplyReturns]
+	at func(Ref[W]) WR
+}
+
+func (r KubeApplyReturnsOf[W, WR]) Value() WR { return r.at(Child[W](r.Ref, "value")) }
+
+func (r KubeApplyReturnsOf[W, WR]) Err() Ref[string] { return Child[string](r.Ref, "err") }
+
+// KubeApplyOf is KubeApply taking and returning a W, read through at: KubeApplyOf(DeploymentAt).
+func KubeApplyOf[W, WR any](at func(Ref[W]) WR) Action[KubeApplyParamsOf[W], KubeApplyReturns, KubeApplyReturnsOf[W, WR]] {
+	return NewAction[KubeApplyParamsOf[W]]("vela/kube", "kube.#Apply", func(r Ref[KubeApplyReturns]) KubeApplyReturnsOf[W, WR] { return KubeApplyReturnsOf[W, WR]{r, at} })
+}
+
 // KubePatchParams is what KubePatch takes.
 type KubePatchParams struct {
 	ValOf[KubePatchParams] `json:"-"`
@@ -1430,6 +1456,30 @@ func (r KubeReadReturnsRef) Err() Ref[string] { return Child[string](r.Ref, "err
 
 // KubeRead is the action kube.#Read of vela/kube.
 var KubeRead = NewAction[KubeReadParams, KubeReadReturns, KubeReadReturnsRef]("vela/kube", "kube.#Read", KubeReadReturnsAt)
+
+// KubeReadParamsOf is KubeReadParams with its value a W.
+type KubeReadParamsOf[W any] struct {
+	ValOf[KubeReadParamsOf[W]] `json:"-"`
+	// The cluster to use
+	Cluster Val[string] `json:"cluster,omitzero"`
+	// The resource to read, this field will be filled with the resource read from the cluster after the action is executed
+	Value Val[W] `json:"value,omitzero"`
+}
+
+// KubeReadReturnsOf reads what KubeReadOf returns, its value through WR.
+type KubeReadReturnsOf[W, WR any] struct {
+	Ref[KubeReadReturns]
+	at func(Ref[W]) WR
+}
+
+func (r KubeReadReturnsOf[W, WR]) Value() WR { return r.at(Child[W](r.Ref, "value")) }
+
+func (r KubeReadReturnsOf[W, WR]) Err() Ref[string] { return Child[string](r.Ref, "err") }
+
+// KubeReadOf is KubeRead taking and returning a W, read through at: KubeReadOf(DeploymentAt).
+func KubeReadOf[W, WR any](at func(Ref[W]) WR) Action[KubeReadParamsOf[W], KubeReadReturns, KubeReadReturnsOf[W, WR]] {
+	return NewAction[KubeReadParamsOf[W]]("vela/kube", "kube.#Read", func(r Ref[KubeReadReturns]) KubeReadReturnsOf[W, WR] { return KubeReadReturnsOf[W, WR]{r, at} })
+}
 
 // KubeListParamsResource is generated.
 type KubeListParamsResource struct {

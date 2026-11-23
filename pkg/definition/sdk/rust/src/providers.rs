@@ -26,6 +26,12 @@ impl From<AddonRenderParamsPlacement> for Val<AddonRenderParamsPlacement> {
 /// AddonRenderParamsPlacementRef reads a AddonRenderParamsPlacement through its fields.
 pub struct AddonRenderParamsPlacementRef(pub Ref<AddonRenderParamsPlacement>);
 
+impl From<Ref<AddonRenderParamsPlacement>> for AddonRenderParamsPlacementRef {
+    fn from(r: Ref<AddonRenderParamsPlacement>) -> Self {
+        AddonRenderParamsPlacementRef(r)
+    }
+}
+
 impl AddonRenderParamsPlacementRef {
     pub fn clusters(&self) -> Ref<Vec<Val<String>>> {
         self.0.child("clusters")
@@ -66,6 +72,12 @@ impl From<AddonRenderParams> for Val<AddonRenderParams> {
 
 /// AddonRenderParamsRef reads a AddonRenderParams through its fields.
 pub struct AddonRenderParamsRef(pub Ref<AddonRenderParams>);
+
+impl From<Ref<AddonRenderParams>> for AddonRenderParamsRef {
+    fn from(r: Ref<AddonRenderParams>) -> Self {
+        AddonRenderParamsRef(r)
+    }
+}
 
 impl AddonRenderParamsRef {
     pub fn addon(&self) -> Ref<String> {
@@ -114,6 +126,12 @@ impl From<AddonRenderReturns> for Val<AddonRenderReturns> {
 /// AddonRenderReturnsRef reads a AddonRenderReturns through its fields.
 pub struct AddonRenderReturnsRef(pub Ref<AddonRenderReturns>);
 
+impl From<Ref<AddonRenderReturns>> for AddonRenderReturnsRef {
+    fn from(r: Ref<AddonRenderReturns>) -> Self {
+        AddonRenderReturnsRef(r)
+    }
+}
+
 impl AddonRenderReturnsRef {
     pub fn resolved_version(&self) -> Ref<String> {
         self.0.child("resolvedVersion")
@@ -155,6 +173,12 @@ impl From<BuiltinDoVarParams> for Val<BuiltinDoVarParams> {
 /// BuiltinDoVarParamsRef reads a BuiltinDoVarParams through its fields.
 pub struct BuiltinDoVarParamsRef(pub Ref<BuiltinDoVarParams>);
 
+impl From<Ref<BuiltinDoVarParams>> for BuiltinDoVarParamsRef {
+    fn from(r: Ref<BuiltinDoVarParams>) -> Self {
+        BuiltinDoVarParamsRef(r)
+    }
+}
+
 impl BuiltinDoVarParamsRef {
     pub fn method(&self) -> Ref<String> {
         self.0.child("method")
@@ -189,6 +213,12 @@ impl From<BuiltinDoVarReturns> for Val<BuiltinDoVarReturns> {
 /// BuiltinDoVarReturnsRef reads a BuiltinDoVarReturns through its fields.
 pub struct BuiltinDoVarReturnsRef(pub Ref<BuiltinDoVarReturns>);
 
+impl From<Ref<BuiltinDoVarReturns>> for BuiltinDoVarReturnsRef {
+    fn from(r: Ref<BuiltinDoVarReturns>) -> Self {
+        BuiltinDoVarReturnsRef(r)
+    }
+}
+
 impl BuiltinDoVarReturnsRef {
     pub fn value(&self) -> Ref<Value> {
         self.0.child("value")
@@ -222,6 +252,12 @@ impl From<BuiltinConditionalWaitParams> for Val<BuiltinConditionalWaitParams> {
 /// BuiltinConditionalWaitParamsRef reads a BuiltinConditionalWaitParams through its fields.
 pub struct BuiltinConditionalWaitParamsRef(pub Ref<BuiltinConditionalWaitParams>);
 
+impl From<Ref<BuiltinConditionalWaitParams>> for BuiltinConditionalWaitParamsRef {
+    fn from(r: Ref<BuiltinConditionalWaitParams>) -> Self {
+        BuiltinConditionalWaitParamsRef(r)
+    }
+}
+
 impl BuiltinConditionalWaitParamsRef {
     pub fn r#continue(&self) -> Ref<bool> {
         self.0.child("continue")
@@ -251,6 +287,12 @@ impl From<BuiltinConditionalWaitReturns> for Val<BuiltinConditionalWaitReturns> 
 /// BuiltinConditionalWaitReturnsRef reads a BuiltinConditionalWaitReturns through its fields.
 pub struct BuiltinConditionalWaitReturnsRef(pub Ref<BuiltinConditionalWaitReturns>);
 
+impl From<Ref<BuiltinConditionalWaitReturns>> for BuiltinConditionalWaitReturnsRef {
+    fn from(r: Ref<BuiltinConditionalWaitReturns>) -> Self {
+        BuiltinConditionalWaitReturnsRef(r)
+    }
+}
+
 /// The action builtin.#ConditionalWait of vela/builtin.
 pub const BUILTIN_CONDITIONAL_WAIT: Action<BuiltinConditionalWaitParams, BuiltinConditionalWaitReturns, BuiltinConditionalWaitReturnsRef> = Action::new("vela/builtin", "builtin.#ConditionalWait", BuiltinConditionalWaitReturnsRef);
 
@@ -277,6 +319,12 @@ impl From<BuiltinSuspendParams> for Val<BuiltinSuspendParams> {
 
 /// BuiltinSuspendParamsRef reads a BuiltinSuspendParams through its fields.
 pub struct BuiltinSuspendParamsRef(pub Ref<BuiltinSuspendParams>);
+
+impl From<Ref<BuiltinSuspendParams>> for BuiltinSuspendParamsRef {
+    fn from(r: Ref<BuiltinSuspendParams>) -> Self {
+        BuiltinSuspendParamsRef(r)
+    }
+}
 
 impl BuiltinSuspendParamsRef {
     pub fn duration(&self) -> Ref<String> {
@@ -307,6 +355,12 @@ impl From<BuiltinSuspendReturns> for Val<BuiltinSuspendReturns> {
 /// BuiltinSuspendReturnsRef reads a BuiltinSuspendReturns through its fields.
 pub struct BuiltinSuspendReturnsRef(pub Ref<BuiltinSuspendReturns>);
 
+impl From<Ref<BuiltinSuspendReturns>> for BuiltinSuspendReturnsRef {
+    fn from(r: Ref<BuiltinSuspendReturns>) -> Self {
+        BuiltinSuspendReturnsRef(r)
+    }
+}
+
 /// The action builtin.#Suspend of vela/builtin.
 pub const BUILTIN_SUSPEND: Action<BuiltinSuspendParams, BuiltinSuspendReturns, BuiltinSuspendReturnsRef> = Action::new("vela/builtin", "builtin.#Suspend", BuiltinSuspendReturnsRef);
 
@@ -331,6 +385,12 @@ impl From<BuiltinBreakParams> for Val<BuiltinBreakParams> {
 
 /// BuiltinBreakParamsRef reads a BuiltinBreakParams through its fields.
 pub struct BuiltinBreakParamsRef(pub Ref<BuiltinBreakParams>);
+
+impl From<Ref<BuiltinBreakParams>> for BuiltinBreakParamsRef {
+    fn from(r: Ref<BuiltinBreakParams>) -> Self {
+        BuiltinBreakParamsRef(r)
+    }
+}
 
 impl BuiltinBreakParamsRef {
     pub fn message(&self) -> Ref<String> {
@@ -358,6 +418,12 @@ impl From<BuiltinBreakReturns> for Val<BuiltinBreakReturns> {
 /// BuiltinBreakReturnsRef reads a BuiltinBreakReturns through its fields.
 pub struct BuiltinBreakReturnsRef(pub Ref<BuiltinBreakReturns>);
 
+impl From<Ref<BuiltinBreakReturns>> for BuiltinBreakReturnsRef {
+    fn from(r: Ref<BuiltinBreakReturns>) -> Self {
+        BuiltinBreakReturnsRef(r)
+    }
+}
+
 /// The action builtin.#Break of vela/builtin.
 pub const BUILTIN_BREAK: Action<BuiltinBreakParams, BuiltinBreakReturns, BuiltinBreakReturnsRef> = Action::new("vela/builtin", "builtin.#Break", BuiltinBreakReturnsRef);
 
@@ -382,6 +448,12 @@ impl From<BuiltinFailParams> for Val<BuiltinFailParams> {
 
 /// BuiltinFailParamsRef reads a BuiltinFailParams through its fields.
 pub struct BuiltinFailParamsRef(pub Ref<BuiltinFailParams>);
+
+impl From<Ref<BuiltinFailParams>> for BuiltinFailParamsRef {
+    fn from(r: Ref<BuiltinFailParams>) -> Self {
+        BuiltinFailParamsRef(r)
+    }
+}
 
 impl BuiltinFailParamsRef {
     pub fn message(&self) -> Ref<String> {
@@ -409,6 +481,12 @@ impl From<BuiltinFailReturns> for Val<BuiltinFailReturns> {
 /// BuiltinFailReturnsRef reads a BuiltinFailReturns through its fields.
 pub struct BuiltinFailReturnsRef(pub Ref<BuiltinFailReturns>);
 
+impl From<Ref<BuiltinFailReturns>> for BuiltinFailReturnsRef {
+    fn from(r: Ref<BuiltinFailReturns>) -> Self {
+        BuiltinFailReturnsRef(r)
+    }
+}
+
 /// The action builtin.#Fail of vela/builtin.
 pub const BUILTIN_FAIL: Action<BuiltinFailParams, BuiltinFailReturns, BuiltinFailReturnsRef> = Action::new("vela/builtin", "builtin.#Fail", BuiltinFailReturnsRef);
 
@@ -433,6 +511,12 @@ impl From<BuiltinMessageParams> for Val<BuiltinMessageParams> {
 
 /// BuiltinMessageParamsRef reads a BuiltinMessageParams through its fields.
 pub struct BuiltinMessageParamsRef(pub Ref<BuiltinMessageParams>);
+
+impl From<Ref<BuiltinMessageParams>> for BuiltinMessageParamsRef {
+    fn from(r: Ref<BuiltinMessageParams>) -> Self {
+        BuiltinMessageParamsRef(r)
+    }
+}
 
 impl BuiltinMessageParamsRef {
     pub fn message(&self) -> Ref<String> {
@@ -460,6 +544,12 @@ impl From<BuiltinMessageReturns> for Val<BuiltinMessageReturns> {
 /// BuiltinMessageReturnsRef reads a BuiltinMessageReturns through its fields.
 pub struct BuiltinMessageReturnsRef(pub Ref<BuiltinMessageReturns>);
 
+impl From<Ref<BuiltinMessageReturns>> for BuiltinMessageReturnsRef {
+    fn from(r: Ref<BuiltinMessageReturns>) -> Self {
+        BuiltinMessageReturnsRef(r)
+    }
+}
+
 /// The action builtin.#Message of vela/builtin.
 pub const BUILTIN_MESSAGE: Action<BuiltinMessageParams, BuiltinMessageReturns, BuiltinMessageReturnsRef> = Action::new("vela/builtin", "builtin.#Message", BuiltinMessageReturnsRef);
 
@@ -486,6 +576,12 @@ impl From<ConfigCreateConfigParams> for Val<ConfigCreateConfigParams> {
 
 /// ConfigCreateConfigParamsRef reads a ConfigCreateConfigParams through its fields.
 pub struct ConfigCreateConfigParamsRef(pub Ref<ConfigCreateConfigParams>);
+
+impl From<Ref<ConfigCreateConfigParams>> for ConfigCreateConfigParamsRef {
+    fn from(r: Ref<ConfigCreateConfigParams>) -> Self {
+        ConfigCreateConfigParamsRef(r)
+    }
+}
 
 impl ConfigCreateConfigParamsRef {
     pub fn name(&self) -> Ref<String> {
@@ -522,6 +618,12 @@ impl From<ConfigCreateConfigReturns> for Val<ConfigCreateConfigReturns> {
 /// ConfigCreateConfigReturnsRef reads a ConfigCreateConfigReturns through its fields.
 pub struct ConfigCreateConfigReturnsRef(pub Ref<ConfigCreateConfigReturns>);
 
+impl From<Ref<ConfigCreateConfigReturns>> for ConfigCreateConfigReturnsRef {
+    fn from(r: Ref<ConfigCreateConfigReturns>) -> Self {
+        ConfigCreateConfigReturnsRef(r)
+    }
+}
+
 /// The action config.#CreateConfig of vela/config.
 pub const CONFIG_CREATE_CONFIG: Action<ConfigCreateConfigParams, ConfigCreateConfigReturns, ConfigCreateConfigReturnsRef> = Action::new("vela/config", "config.#CreateConfig", ConfigCreateConfigReturnsRef);
 
@@ -546,6 +648,12 @@ impl From<ConfigDeleteConfigParams> for Val<ConfigDeleteConfigParams> {
 
 /// ConfigDeleteConfigParamsRef reads a ConfigDeleteConfigParams through its fields.
 pub struct ConfigDeleteConfigParamsRef(pub Ref<ConfigDeleteConfigParams>);
+
+impl From<Ref<ConfigDeleteConfigParams>> for ConfigDeleteConfigParamsRef {
+    fn from(r: Ref<ConfigDeleteConfigParams>) -> Self {
+        ConfigDeleteConfigParamsRef(r)
+    }
+}
 
 impl ConfigDeleteConfigParamsRef {
     pub fn name(&self) -> Ref<String> {
@@ -576,6 +684,12 @@ impl From<ConfigDeleteConfigReturns> for Val<ConfigDeleteConfigReturns> {
 /// ConfigDeleteConfigReturnsRef reads a ConfigDeleteConfigReturns through its fields.
 pub struct ConfigDeleteConfigReturnsRef(pub Ref<ConfigDeleteConfigReturns>);
 
+impl From<Ref<ConfigDeleteConfigReturns>> for ConfigDeleteConfigReturnsRef {
+    fn from(r: Ref<ConfigDeleteConfigReturns>) -> Self {
+        ConfigDeleteConfigReturnsRef(r)
+    }
+}
+
 /// The action config.#DeleteConfig of vela/config.
 pub const CONFIG_DELETE_CONFIG: Action<ConfigDeleteConfigParams, ConfigDeleteConfigReturns, ConfigDeleteConfigReturnsRef> = Action::new("vela/config", "config.#DeleteConfig", ConfigDeleteConfigReturnsRef);
 
@@ -600,6 +714,12 @@ impl From<ConfigReadConfigParams> for Val<ConfigReadConfigParams> {
 
 /// ConfigReadConfigParamsRef reads a ConfigReadConfigParams through its fields.
 pub struct ConfigReadConfigParamsRef(pub Ref<ConfigReadConfigParams>);
+
+impl From<Ref<ConfigReadConfigParams>> for ConfigReadConfigParamsRef {
+    fn from(r: Ref<ConfigReadConfigParams>) -> Self {
+        ConfigReadConfigParamsRef(r)
+    }
+}
 
 impl ConfigReadConfigParamsRef {
     pub fn name(&self) -> Ref<String> {
@@ -630,6 +750,12 @@ impl From<ConfigReadConfigReturns> for Val<ConfigReadConfigReturns> {
 
 /// ConfigReadConfigReturnsRef reads a ConfigReadConfigReturns through its fields.
 pub struct ConfigReadConfigReturnsRef(pub Ref<ConfigReadConfigReturns>);
+
+impl From<Ref<ConfigReadConfigReturns>> for ConfigReadConfigReturnsRef {
+    fn from(r: Ref<ConfigReadConfigReturns>) -> Self {
+        ConfigReadConfigReturnsRef(r)
+    }
+}
 
 impl ConfigReadConfigReturnsRef {
     pub fn config(&self) -> Ref<std::collections::BTreeMap<String, Val<Value>>> {
@@ -663,6 +789,12 @@ impl From<ConfigListConfigParams> for Val<ConfigListConfigParams> {
 /// ConfigListConfigParamsRef reads a ConfigListConfigParams through its fields.
 pub struct ConfigListConfigParamsRef(pub Ref<ConfigListConfigParams>);
 
+impl From<Ref<ConfigListConfigParams>> for ConfigListConfigParamsRef {
+    fn from(r: Ref<ConfigListConfigParams>) -> Self {
+        ConfigListConfigParamsRef(r)
+    }
+}
+
 impl ConfigListConfigParamsRef {
     pub fn template(&self) -> Ref<String> {
         self.0.child("template")
@@ -692,6 +824,12 @@ impl From<ConfigListConfigReturns> for Val<ConfigListConfigReturns> {
 
 /// ConfigListConfigReturnsRef reads a ConfigListConfigReturns through its fields.
 pub struct ConfigListConfigReturnsRef(pub Ref<ConfigListConfigReturns>);
+
+impl From<Ref<ConfigListConfigReturns>> for ConfigListConfigReturnsRef {
+    fn from(r: Ref<ConfigListConfigReturns>) -> Self {
+        ConfigListConfigReturnsRef(r)
+    }
+}
 
 impl ConfigListConfigReturnsRef {
     pub fn configs(&self) -> Ref<Vec<Val<std::collections::BTreeMap<String, Val<Value>>>>> {
@@ -731,6 +869,12 @@ impl From<EmailSendEmailParamsFrom> for Val<EmailSendEmailParamsFrom> {
 
 /// EmailSendEmailParamsFromRef reads a EmailSendEmailParamsFrom through its fields.
 pub struct EmailSendEmailParamsFromRef(pub Ref<EmailSendEmailParamsFrom>);
+
+impl From<Ref<EmailSendEmailParamsFrom>> for EmailSendEmailParamsFromRef {
+    fn from(r: Ref<EmailSendEmailParamsFrom>) -> Self {
+        EmailSendEmailParamsFromRef(r)
+    }
+}
 
 impl EmailSendEmailParamsFromRef {
     pub fn address(&self) -> Ref<String> {
@@ -774,6 +918,12 @@ impl From<EmailSendEmailParamsContent> for Val<EmailSendEmailParamsContent> {
 /// EmailSendEmailParamsContentRef reads a EmailSendEmailParamsContent through its fields.
 pub struct EmailSendEmailParamsContentRef(pub Ref<EmailSendEmailParamsContent>);
 
+impl From<Ref<EmailSendEmailParamsContent>> for EmailSendEmailParamsContentRef {
+    fn from(r: Ref<EmailSendEmailParamsContent>) -> Self {
+        EmailSendEmailParamsContentRef(r)
+    }
+}
+
 impl EmailSendEmailParamsContentRef {
     pub fn subject(&self) -> Ref<String> {
         self.0.child("subject")
@@ -808,6 +958,12 @@ impl From<EmailSendEmailParams> for Val<EmailSendEmailParams> {
 /// EmailSendEmailParamsRef reads a EmailSendEmailParams through its fields.
 pub struct EmailSendEmailParamsRef(pub Ref<EmailSendEmailParams>);
 
+impl From<Ref<EmailSendEmailParams>> for EmailSendEmailParamsRef {
+    fn from(r: Ref<EmailSendEmailParams>) -> Self {
+        EmailSendEmailParamsRef(r)
+    }
+}
+
 impl EmailSendEmailParamsRef {
     pub fn from(&self) -> EmailSendEmailParamsFromRef {
         EmailSendEmailParamsFromRef(self.0.child("from"))
@@ -840,6 +996,12 @@ impl From<EmailSendEmailReturns> for Val<EmailSendEmailReturns> {
 /// EmailSendEmailReturnsRef reads a EmailSendEmailReturns through its fields.
 pub struct EmailSendEmailReturnsRef(pub Ref<EmailSendEmailReturns>);
 
+impl From<Ref<EmailSendEmailReturns>> for EmailSendEmailReturnsRef {
+    fn from(r: Ref<EmailSendEmailReturns>) -> Self {
+        EmailSendEmailReturnsRef(r)
+    }
+}
+
 /// The action email.#SendEmail of vela/email.
 pub const EMAIL_SEND_EMAIL: Action<EmailSendEmailParams, EmailSendEmailReturns, EmailSendEmailReturnsRef> = Action::new("vela/email", "email.#SendEmail", EmailSendEmailReturnsRef);
 
@@ -866,6 +1028,12 @@ impl From<HelmRenderParamsChartAuthSecretRef> for Val<HelmRenderParamsChartAuthS
 
 /// HelmRenderParamsChartAuthSecretRefRef reads a HelmRenderParamsChartAuthSecretRef through its fields.
 pub struct HelmRenderParamsChartAuthSecretRefRef(pub Ref<HelmRenderParamsChartAuthSecretRef>);
+
+impl From<Ref<HelmRenderParamsChartAuthSecretRef>> for HelmRenderParamsChartAuthSecretRefRef {
+    fn from(r: Ref<HelmRenderParamsChartAuthSecretRef>) -> Self {
+        HelmRenderParamsChartAuthSecretRefRef(r)
+    }
+}
 
 impl HelmRenderParamsChartAuthSecretRefRef {
     pub fn name(&self) -> Ref<String> {
@@ -897,6 +1065,12 @@ impl From<HelmRenderParamsChartAuth> for Val<HelmRenderParamsChartAuth> {
 
 /// HelmRenderParamsChartAuthRef reads a HelmRenderParamsChartAuth through its fields.
 pub struct HelmRenderParamsChartAuthRef(pub Ref<HelmRenderParamsChartAuth>);
+
+impl From<Ref<HelmRenderParamsChartAuth>> for HelmRenderParamsChartAuthRef {
+    fn from(r: Ref<HelmRenderParamsChartAuth>) -> Self {
+        HelmRenderParamsChartAuthRef(r)
+    }
+}
 
 impl HelmRenderParamsChartAuthRef {
     pub fn secret_ref(&self) -> HelmRenderParamsChartAuthSecretRefRef {
@@ -931,6 +1105,12 @@ impl From<HelmRenderParamsChart> for Val<HelmRenderParamsChart> {
 
 /// HelmRenderParamsChartRef reads a HelmRenderParamsChart through its fields.
 pub struct HelmRenderParamsChartRef(pub Ref<HelmRenderParamsChart>);
+
+impl From<Ref<HelmRenderParamsChart>> for HelmRenderParamsChartRef {
+    fn from(r: Ref<HelmRenderParamsChart>) -> Self {
+        HelmRenderParamsChartRef(r)
+    }
+}
 
 impl HelmRenderParamsChartRef {
     pub fn source(&self) -> Ref<String> {
@@ -971,6 +1151,12 @@ impl From<HelmRenderParamsRelease> for Val<HelmRenderParamsRelease> {
 /// HelmRenderParamsReleaseRef reads a HelmRenderParamsRelease through its fields.
 pub struct HelmRenderParamsReleaseRef(pub Ref<HelmRenderParamsRelease>);
 
+impl From<Ref<HelmRenderParamsRelease>> for HelmRenderParamsReleaseRef {
+    fn from(r: Ref<HelmRenderParamsRelease>) -> Self {
+        HelmRenderParamsReleaseRef(r)
+    }
+}
+
 impl HelmRenderParamsReleaseRef {
     pub fn name(&self) -> Ref<String> {
         self.0.child("name")
@@ -1009,6 +1195,12 @@ impl From<HelmRenderParamsValuesFrom> for Val<HelmRenderParamsValuesFrom> {
 
 /// HelmRenderParamsValuesFromRef reads a HelmRenderParamsValuesFrom through its fields.
 pub struct HelmRenderParamsValuesFromRef(pub Ref<HelmRenderParamsValuesFrom>);
+
+impl From<Ref<HelmRenderParamsValuesFrom>> for HelmRenderParamsValuesFromRef {
+    fn from(r: Ref<HelmRenderParamsValuesFrom>) -> Self {
+        HelmRenderParamsValuesFromRef(r)
+    }
+}
 
 impl HelmRenderParamsValuesFromRef {
     pub fn kind(&self) -> Ref<String> {
@@ -1058,6 +1250,12 @@ impl From<HelmRenderParamsContext> for Val<HelmRenderParamsContext> {
 /// HelmRenderParamsContextRef reads a HelmRenderParamsContext through its fields.
 pub struct HelmRenderParamsContextRef(pub Ref<HelmRenderParamsContext>);
 
+impl From<Ref<HelmRenderParamsContext>> for HelmRenderParamsContextRef {
+    fn from(r: Ref<HelmRenderParamsContext>) -> Self {
+        HelmRenderParamsContextRef(r)
+    }
+}
+
 impl HelmRenderParamsContextRef {
     pub fn app_name(&self) -> Ref<String> {
         self.0.child("appName")
@@ -1104,6 +1302,12 @@ impl From<HelmRenderParamsOptionsCache> for Val<HelmRenderParamsOptionsCache> {
 /// HelmRenderParamsOptionsCacheRef reads a HelmRenderParamsOptionsCache through its fields.
 pub struct HelmRenderParamsOptionsCacheRef(pub Ref<HelmRenderParamsOptionsCache>);
 
+impl From<Ref<HelmRenderParamsOptionsCache>> for HelmRenderParamsOptionsCacheRef {
+    fn from(r: Ref<HelmRenderParamsOptionsCache>) -> Self {
+        HelmRenderParamsOptionsCacheRef(r)
+    }
+}
+
 impl HelmRenderParamsOptionsCacheRef {
     pub fn key(&self) -> Ref<String> {
         self.0.child("key")
@@ -1143,6 +1347,12 @@ impl From<HelmRenderParamsOptionsPostRenderKustomize> for Val<HelmRenderParamsOp
 
 /// HelmRenderParamsOptionsPostRenderKustomizeRef reads a HelmRenderParamsOptionsPostRenderKustomize through its fields.
 pub struct HelmRenderParamsOptionsPostRenderKustomizeRef(pub Ref<HelmRenderParamsOptionsPostRenderKustomize>);
+
+impl From<Ref<HelmRenderParamsOptionsPostRenderKustomize>> for HelmRenderParamsOptionsPostRenderKustomizeRef {
+    fn from(r: Ref<HelmRenderParamsOptionsPostRenderKustomize>) -> Self {
+        HelmRenderParamsOptionsPostRenderKustomizeRef(r)
+    }
+}
 
 impl HelmRenderParamsOptionsPostRenderKustomizeRef {
     pub fn patches(&self) -> Ref<Vec<Val<Value>>> {
@@ -1185,6 +1395,12 @@ impl From<HelmRenderParamsOptionsPostRenderExec> for Val<HelmRenderParamsOptions
 /// HelmRenderParamsOptionsPostRenderExecRef reads a HelmRenderParamsOptionsPostRenderExec through its fields.
 pub struct HelmRenderParamsOptionsPostRenderExecRef(pub Ref<HelmRenderParamsOptionsPostRenderExec>);
 
+impl From<Ref<HelmRenderParamsOptionsPostRenderExec>> for HelmRenderParamsOptionsPostRenderExecRef {
+    fn from(r: Ref<HelmRenderParamsOptionsPostRenderExec>) -> Self {
+        HelmRenderParamsOptionsPostRenderExecRef(r)
+    }
+}
+
 impl HelmRenderParamsOptionsPostRenderExecRef {
     pub fn command(&self) -> Ref<String> {
         self.0.child("command")
@@ -1220,6 +1436,12 @@ impl From<HelmRenderParamsOptionsPostRender> for Val<HelmRenderParamsOptionsPost
 
 /// HelmRenderParamsOptionsPostRenderRef reads a HelmRenderParamsOptionsPostRender through its fields.
 pub struct HelmRenderParamsOptionsPostRenderRef(pub Ref<HelmRenderParamsOptionsPostRender>);
+
+impl From<Ref<HelmRenderParamsOptionsPostRender>> for HelmRenderParamsOptionsPostRenderRef {
+    fn from(r: Ref<HelmRenderParamsOptionsPostRender>) -> Self {
+        HelmRenderParamsOptionsPostRenderRef(r)
+    }
+}
 
 impl HelmRenderParamsOptionsPostRenderRef {
     pub fn kustomize(&self) -> HelmRenderParamsOptionsPostRenderKustomizeRef {
@@ -1275,6 +1497,12 @@ impl From<HelmRenderParamsOptions> for Val<HelmRenderParamsOptions> {
 
 /// HelmRenderParamsOptionsRef reads a HelmRenderParamsOptions through its fields.
 pub struct HelmRenderParamsOptionsRef(pub Ref<HelmRenderParamsOptions>);
+
+impl From<Ref<HelmRenderParamsOptions>> for HelmRenderParamsOptionsRef {
+    fn from(r: Ref<HelmRenderParamsOptions>) -> Self {
+        HelmRenderParamsOptionsRef(r)
+    }
+}
 
 impl HelmRenderParamsOptionsRef {
     pub fn include_cr_ds(&self) -> Ref<bool> {
@@ -1350,6 +1578,12 @@ impl From<HelmRenderParams> for Val<HelmRenderParams> {
 /// HelmRenderParamsRef reads a HelmRenderParams through its fields.
 pub struct HelmRenderParamsRef(pub Ref<HelmRenderParams>);
 
+impl From<Ref<HelmRenderParams>> for HelmRenderParamsRef {
+    fn from(r: Ref<HelmRenderParams>) -> Self {
+        HelmRenderParamsRef(r)
+    }
+}
+
 impl HelmRenderParamsRef {
     pub fn chart(&self) -> HelmRenderParamsChartRef {
         HelmRenderParamsChartRef(self.0.child("chart"))
@@ -1394,6 +1628,12 @@ impl From<HelmRenderReturnsResources> for Val<HelmRenderReturnsResources> {
 /// HelmRenderReturnsResourcesRef reads a HelmRenderReturnsResources through its fields.
 pub struct HelmRenderReturnsResourcesRef(pub Ref<HelmRenderReturnsResources>);
 
+impl From<Ref<HelmRenderReturnsResources>> for HelmRenderReturnsResourcesRef {
+    fn from(r: Ref<HelmRenderReturnsResources>) -> Self {
+        HelmRenderReturnsResourcesRef(r)
+    }
+}
+
 impl HelmRenderReturnsResourcesRef {
     pub fn api_version(&self) -> Ref<String> {
         self.0.child("apiVersion")
@@ -1430,6 +1670,12 @@ impl From<HelmRenderReturns> for Val<HelmRenderReturns> {
 /// HelmRenderReturnsRef reads a HelmRenderReturns through its fields.
 pub struct HelmRenderReturnsRef(pub Ref<HelmRenderReturns>);
 
+impl From<Ref<HelmRenderReturns>> for HelmRenderReturnsRef {
+    fn from(r: Ref<HelmRenderReturns>) -> Self {
+        HelmRenderReturnsRef(r)
+    }
+}
+
 impl HelmRenderReturnsRef {
     pub fn resources(&self) -> Ref<Vec<Val<HelmRenderReturnsResources>>> {
         self.0.child("resources")
@@ -1464,6 +1710,12 @@ impl From<HttpHTTPDoParamsRequestRatelimiter> for Val<HttpHTTPDoParamsRequestRat
 /// HttpHTTPDoParamsRequestRatelimiterRef reads a HttpHTTPDoParamsRequestRatelimiter through its fields.
 pub struct HttpHTTPDoParamsRequestRatelimiterRef(pub Ref<HttpHTTPDoParamsRequestRatelimiter>);
 
+impl From<Ref<HttpHTTPDoParamsRequestRatelimiter>> for HttpHTTPDoParamsRequestRatelimiterRef {
+    fn from(r: Ref<HttpHTTPDoParamsRequestRatelimiter>) -> Self {
+        HttpHTTPDoParamsRequestRatelimiterRef(r)
+    }
+}
+
 impl HttpHTTPDoParamsRequestRatelimiterRef {
     pub fn limit(&self) -> Ref<i64> {
         self.0.child("limit")
@@ -1495,6 +1747,12 @@ impl From<HttpHTTPDoParamsRequestHeadersFromSecret> for Val<HttpHTTPDoParamsRequ
 
 /// HttpHTTPDoParamsRequestHeadersFromSecretRef reads a HttpHTTPDoParamsRequestHeadersFromSecret through its fields.
 pub struct HttpHTTPDoParamsRequestHeadersFromSecretRef(pub Ref<HttpHTTPDoParamsRequestHeadersFromSecret>);
+
+impl From<Ref<HttpHTTPDoParamsRequestHeadersFromSecret>> for HttpHTTPDoParamsRequestHeadersFromSecretRef {
+    fn from(r: Ref<HttpHTTPDoParamsRequestHeadersFromSecret>) -> Self {
+        HttpHTTPDoParamsRequestHeadersFromSecretRef(r)
+    }
+}
 
 impl HttpHTTPDoParamsRequestHeadersFromSecretRef {
     pub fn header(&self) -> Ref<String> {
@@ -1540,6 +1798,12 @@ impl From<HttpHTTPDoParamsRequest> for Val<HttpHTTPDoParamsRequest> {
 /// HttpHTTPDoParamsRequestRef reads a HttpHTTPDoParamsRequest through its fields.
 pub struct HttpHTTPDoParamsRequestRef(pub Ref<HttpHTTPDoParamsRequest>);
 
+impl From<Ref<HttpHTTPDoParamsRequest>> for HttpHTTPDoParamsRequestRef {
+    fn from(r: Ref<HttpHTTPDoParamsRequest>) -> Self {
+        HttpHTTPDoParamsRequestRef(r)
+    }
+}
+
 impl HttpHTTPDoParamsRequestRef {
     pub fn timeout(&self) -> Ref<String> {
         self.0.child("timeout")
@@ -1583,6 +1847,12 @@ impl From<HttpHTTPDoParamsTls_config> for Val<HttpHTTPDoParamsTls_config> {
 /// HttpHTTPDoParamsTls_configRef reads a HttpHTTPDoParamsTls_config through its fields.
 pub struct HttpHTTPDoParamsTls_configRef(pub Ref<HttpHTTPDoParamsTls_config>);
 
+impl From<Ref<HttpHTTPDoParamsTls_config>> for HttpHTTPDoParamsTls_configRef {
+    fn from(r: Ref<HttpHTTPDoParamsTls_config>) -> Self {
+        HttpHTTPDoParamsTls_configRef(r)
+    }
+}
+
 impl HttpHTTPDoParamsTls_configRef {
     pub fn secret(&self) -> Ref<String> {
         self.0.child("secret")
@@ -1618,6 +1888,12 @@ impl From<HttpHTTPDoParams> for Val<HttpHTTPDoParams> {
 
 /// HttpHTTPDoParamsRef reads a HttpHTTPDoParams through its fields.
 pub struct HttpHTTPDoParamsRef(pub Ref<HttpHTTPDoParams>);
+
+impl From<Ref<HttpHTTPDoParams>> for HttpHTTPDoParamsRef {
+    fn from(r: Ref<HttpHTTPDoParams>) -> Self {
+        HttpHTTPDoParamsRef(r)
+    }
+}
 
 impl HttpHTTPDoParamsRef {
     pub fn method(&self) -> Ref<String> {
@@ -1661,6 +1937,12 @@ impl From<HttpHTTPDoReturns> for Val<HttpHTTPDoReturns> {
 
 /// HttpHTTPDoReturnsRef reads a HttpHTTPDoReturns through its fields.
 pub struct HttpHTTPDoReturnsRef(pub Ref<HttpHTTPDoReturns>);
+
+impl From<Ref<HttpHTTPDoReturns>> for HttpHTTPDoReturnsRef {
+    fn from(r: Ref<HttpHTTPDoReturns>) -> Self {
+        HttpHTTPDoReturnsRef(r)
+    }
+}
 
 impl HttpHTTPDoReturnsRef {
     pub fn body(&self) -> Ref<String> {
@@ -1706,6 +1988,12 @@ impl From<KubeApplyParams> for Val<KubeApplyParams> {
 /// KubeApplyParamsRef reads a KubeApplyParams through its fields.
 pub struct KubeApplyParamsRef(pub Ref<KubeApplyParams>);
 
+impl From<Ref<KubeApplyParams>> for KubeApplyParamsRef {
+    fn from(r: Ref<KubeApplyParams>) -> Self {
+        KubeApplyParamsRef(r)
+    }
+}
+
 impl KubeApplyParamsRef {
     pub fn cluster(&self) -> Ref<String> {
         self.0.child("cluster")
@@ -1742,6 +2030,12 @@ impl From<KubeApplyReturns> for Val<KubeApplyReturns> {
 /// KubeApplyReturnsRef reads a KubeApplyReturns through its fields.
 pub struct KubeApplyReturnsRef(pub Ref<KubeApplyReturns>);
 
+impl From<Ref<KubeApplyReturns>> for KubeApplyReturnsRef {
+    fn from(r: Ref<KubeApplyReturns>) -> Self {
+        KubeApplyReturnsRef(r)
+    }
+}
+
 impl KubeApplyReturnsRef {
     pub fn value(&self) -> Ref<std::collections::BTreeMap<String, Val<Value>>> {
         self.0.child("value")
@@ -1753,6 +2047,48 @@ impl KubeApplyReturnsRef {
 
 /// The action kube.#Apply of vela/kube.
 pub const KUBE_APPLY: Action<KubeApplyParams, KubeApplyReturns, KubeApplyReturnsRef> = Action::new("vela/kube", "kube.#Apply", KubeApplyReturnsRef);
+
+/// KubeApplyParamsOf is KubeApplyParams with its value a W.
+pub struct KubeApplyParamsOf<W> {
+    pub cluster: Val<String>,
+    pub value: Val<W>,
+    pub patch: Val<std::collections::BTreeMap<String, Val<Value>>>,
+}
+
+impl<W> Default for KubeApplyParamsOf<W> {
+    fn default() -> Self {
+        KubeApplyParamsOf { cluster: Default::default(), value: Default::default(), patch: Default::default() }
+    }
+}
+
+impl<W> IntoValue for KubeApplyParamsOf<W> {
+    fn into_value(self) -> Value {
+        fields(vec![("cluster", self.cluster.into_value()), ("value", self.value.into_value()), ("patch", self.patch.into_value())])
+    }
+}
+
+/// KubeApplyReturnsOf reads what KubeApply's of returns, its value as a WR.
+pub struct KubeApplyReturnsOf<W, WR>(pub Ref<KubeApplyReturns>, std::marker::PhantomData<fn(Ref<W>) -> WR>);
+
+impl<W, WR: From<Ref<W>>> KubeApplyReturnsOf<W, WR> {
+    pub fn value(&self) -> WR {
+        WR::from(self.0.child("value"))
+    }
+    pub fn err(&self) -> Ref<String> {
+        self.0.child("err")
+    }
+}
+
+/// KubeApplyOf gives KubeApply's of: the action taking and returning a W, read as a WR.
+pub trait KubeApplyOf {
+    fn of<W, WR: From<Ref<W>>>(&self, at: fn(Ref<W>) -> WR) -> Action<KubeApplyParamsOf<W>, KubeApplyReturns, KubeApplyReturnsOf<W, WR>>;
+}
+
+impl KubeApplyOf for Action<KubeApplyParams, KubeApplyReturns, KubeApplyReturnsRef> {
+    fn of<W, WR: From<Ref<W>>>(&self, _at: fn(Ref<W>) -> WR) -> Action<KubeApplyParamsOf<W>, KubeApplyReturns, KubeApplyReturnsOf<W, WR>> {
+        Action::new(self.pkg, self.action, |r| KubeApplyReturnsOf(r, std::marker::PhantomData))
+    }
+}
 
 /// KubePatchParams is what KubePatch takes.
 #[derive(Default)]
@@ -1779,6 +2115,12 @@ impl From<KubePatchParams> for Val<KubePatchParams> {
 
 /// KubePatchParamsRef reads a KubePatchParams through its fields.
 pub struct KubePatchParamsRef(pub Ref<KubePatchParams>);
+
+impl From<Ref<KubePatchParams>> for KubePatchParamsRef {
+    fn from(r: Ref<KubePatchParams>) -> Self {
+        KubePatchParamsRef(r)
+    }
+}
 
 impl KubePatchParamsRef {
     pub fn cluster(&self) -> Ref<String> {
@@ -1814,6 +2156,12 @@ impl From<KubePatchReturns> for Val<KubePatchReturns> {
 /// KubePatchReturnsRef reads a KubePatchReturns through its fields.
 pub struct KubePatchReturnsRef(pub Ref<KubePatchReturns>);
 
+impl From<Ref<KubePatchReturns>> for KubePatchReturnsRef {
+    fn from(r: Ref<KubePatchReturns>) -> Self {
+        KubePatchReturnsRef(r)
+    }
+}
+
 impl KubePatchReturnsRef {
     pub fn result(&self) -> Ref<std::collections::BTreeMap<String, Val<Value>>> {
         self.0.child("result")
@@ -1847,6 +2195,12 @@ impl From<KubeApplyInParallelParams> for Val<KubeApplyInParallelParams> {
 /// KubeApplyInParallelParamsRef reads a KubeApplyInParallelParams through its fields.
 pub struct KubeApplyInParallelParamsRef(pub Ref<KubeApplyInParallelParams>);
 
+impl From<Ref<KubeApplyInParallelParams>> for KubeApplyInParallelParamsRef {
+    fn from(r: Ref<KubeApplyInParallelParams>) -> Self {
+        KubeApplyInParallelParamsRef(r)
+    }
+}
+
 impl KubeApplyInParallelParamsRef {
     pub fn cluster(&self) -> Ref<String> {
         self.0.child("cluster")
@@ -1877,6 +2231,12 @@ impl From<KubeApplyInParallelReturns> for Val<KubeApplyInParallelReturns> {
 
 /// KubeApplyInParallelReturnsRef reads a KubeApplyInParallelReturns through its fields.
 pub struct KubeApplyInParallelReturnsRef(pub Ref<KubeApplyInParallelReturns>);
+
+impl From<Ref<KubeApplyInParallelReturns>> for KubeApplyInParallelReturnsRef {
+    fn from(r: Ref<KubeApplyInParallelReturns>) -> Self {
+        KubeApplyInParallelReturnsRef(r)
+    }
+}
 
 impl KubeApplyInParallelReturnsRef {
     pub fn value(&self) -> Ref<Vec<Val<std::collections::BTreeMap<String, Val<Value>>>>> {
@@ -1911,6 +2271,12 @@ impl From<KubeReadParams> for Val<KubeReadParams> {
 /// KubeReadParamsRef reads a KubeReadParams through its fields.
 pub struct KubeReadParamsRef(pub Ref<KubeReadParams>);
 
+impl From<Ref<KubeReadParams>> for KubeReadParamsRef {
+    fn from(r: Ref<KubeReadParams>) -> Self {
+        KubeReadParamsRef(r)
+    }
+}
+
 impl KubeReadParamsRef {
     pub fn cluster(&self) -> Ref<String> {
         self.0.child("cluster")
@@ -1944,6 +2310,12 @@ impl From<KubeReadReturns> for Val<KubeReadReturns> {
 /// KubeReadReturnsRef reads a KubeReadReturns through its fields.
 pub struct KubeReadReturnsRef(pub Ref<KubeReadReturns>);
 
+impl From<Ref<KubeReadReturns>> for KubeReadReturnsRef {
+    fn from(r: Ref<KubeReadReturns>) -> Self {
+        KubeReadReturnsRef(r)
+    }
+}
+
 impl KubeReadReturnsRef {
     pub fn value(&self) -> Ref<std::collections::BTreeMap<String, Val<Value>>> {
         self.0.child("value")
@@ -1955,6 +2327,47 @@ impl KubeReadReturnsRef {
 
 /// The action kube.#Read of vela/kube.
 pub const KUBE_READ: Action<KubeReadParams, KubeReadReturns, KubeReadReturnsRef> = Action::new("vela/kube", "kube.#Read", KubeReadReturnsRef);
+
+/// KubeReadParamsOf is KubeReadParams with its value a W.
+pub struct KubeReadParamsOf<W> {
+    pub cluster: Val<String>,
+    pub value: Val<W>,
+}
+
+impl<W> Default for KubeReadParamsOf<W> {
+    fn default() -> Self {
+        KubeReadParamsOf { cluster: Default::default(), value: Default::default() }
+    }
+}
+
+impl<W> IntoValue for KubeReadParamsOf<W> {
+    fn into_value(self) -> Value {
+        fields(vec![("cluster", self.cluster.into_value()), ("value", self.value.into_value())])
+    }
+}
+
+/// KubeReadReturnsOf reads what KubeRead's of returns, its value as a WR.
+pub struct KubeReadReturnsOf<W, WR>(pub Ref<KubeReadReturns>, std::marker::PhantomData<fn(Ref<W>) -> WR>);
+
+impl<W, WR: From<Ref<W>>> KubeReadReturnsOf<W, WR> {
+    pub fn value(&self) -> WR {
+        WR::from(self.0.child("value"))
+    }
+    pub fn err(&self) -> Ref<String> {
+        self.0.child("err")
+    }
+}
+
+/// KubeReadOf gives KubeRead's of: the action taking and returning a W, read as a WR.
+pub trait KubeReadOf {
+    fn of<W, WR: From<Ref<W>>>(&self, at: fn(Ref<W>) -> WR) -> Action<KubeReadParamsOf<W>, KubeReadReturns, KubeReadReturnsOf<W, WR>>;
+}
+
+impl KubeReadOf for Action<KubeReadParams, KubeReadReturns, KubeReadReturnsRef> {
+    fn of<W, WR: From<Ref<W>>>(&self, _at: fn(Ref<W>) -> WR) -> Action<KubeReadParamsOf<W>, KubeReadReturns, KubeReadReturnsOf<W, WR>> {
+        Action::new(self.pkg, self.action, |r| KubeReadReturnsOf(r, std::marker::PhantomData))
+    }
+}
 
 /// KubeListParamsResource is generated.
 #[derive(Default)]
@@ -1979,6 +2392,12 @@ impl From<KubeListParamsResource> for Val<KubeListParamsResource> {
 
 /// KubeListParamsResourceRef reads a KubeListParamsResource through its fields.
 pub struct KubeListParamsResourceRef(pub Ref<KubeListParamsResource>);
+
+impl From<Ref<KubeListParamsResource>> for KubeListParamsResourceRef {
+    fn from(r: Ref<KubeListParamsResource>) -> Self {
+        KubeListParamsResourceRef(r)
+    }
+}
 
 impl KubeListParamsResourceRef {
     pub fn api_version(&self) -> Ref<String> {
@@ -2012,6 +2431,12 @@ impl From<KubeListParamsFilter> for Val<KubeListParamsFilter> {
 
 /// KubeListParamsFilterRef reads a KubeListParamsFilter through its fields.
 pub struct KubeListParamsFilterRef(pub Ref<KubeListParamsFilter>);
+
+impl From<Ref<KubeListParamsFilter>> for KubeListParamsFilterRef {
+    fn from(r: Ref<KubeListParamsFilter>) -> Self {
+        KubeListParamsFilterRef(r)
+    }
+}
 
 impl KubeListParamsFilterRef {
     pub fn namespace(&self) -> Ref<String> {
@@ -2047,6 +2472,12 @@ impl From<KubeListParams> for Val<KubeListParams> {
 
 /// KubeListParamsRef reads a KubeListParams through its fields.
 pub struct KubeListParamsRef(pub Ref<KubeListParams>);
+
+impl From<Ref<KubeListParams>> for KubeListParamsRef {
+    fn from(r: Ref<KubeListParams>) -> Self {
+        KubeListParamsRef(r)
+    }
+}
 
 impl KubeListParamsRef {
     pub fn cluster(&self) -> Ref<String> {
@@ -2084,6 +2515,12 @@ impl From<KubeListReturns> for Val<KubeListReturns> {
 /// KubeListReturnsRef reads a KubeListReturns through its fields.
 pub struct KubeListReturnsRef(pub Ref<KubeListReturns>);
 
+impl From<Ref<KubeListReturns>> for KubeListReturnsRef {
+    fn from(r: Ref<KubeListReturns>) -> Self {
+        KubeListReturnsRef(r)
+    }
+}
+
 impl KubeListReturnsRef {
     pub fn values(&self) -> Ref<std::collections::BTreeMap<String, Val<Value>>> {
         self.0.child("values")
@@ -2120,6 +2557,12 @@ impl From<KubeDeleteParamsValueMetadata> for Val<KubeDeleteParamsValueMetadata> 
 /// KubeDeleteParamsValueMetadataRef reads a KubeDeleteParamsValueMetadata through its fields.
 pub struct KubeDeleteParamsValueMetadataRef(pub Ref<KubeDeleteParamsValueMetadata>);
 
+impl From<Ref<KubeDeleteParamsValueMetadata>> for KubeDeleteParamsValueMetadataRef {
+    fn from(r: Ref<KubeDeleteParamsValueMetadata>) -> Self {
+        KubeDeleteParamsValueMetadataRef(r)
+    }
+}
+
 impl KubeDeleteParamsValueMetadataRef {
     pub fn name(&self) -> Ref<String> {
         self.0.child("name")
@@ -2154,6 +2597,12 @@ impl From<KubeDeleteParamsValue> for Val<KubeDeleteParamsValue> {
 
 /// KubeDeleteParamsValueRef reads a KubeDeleteParamsValue through its fields.
 pub struct KubeDeleteParamsValueRef(pub Ref<KubeDeleteParamsValue>);
+
+impl From<Ref<KubeDeleteParamsValue>> for KubeDeleteParamsValueRef {
+    fn from(r: Ref<KubeDeleteParamsValue>) -> Self {
+        KubeDeleteParamsValueRef(r)
+    }
+}
 
 impl KubeDeleteParamsValueRef {
     pub fn api_version(&self) -> Ref<String> {
@@ -2191,6 +2640,12 @@ impl From<KubeDeleteParamsFilter> for Val<KubeDeleteParamsFilter> {
 /// KubeDeleteParamsFilterRef reads a KubeDeleteParamsFilter through its fields.
 pub struct KubeDeleteParamsFilterRef(pub Ref<KubeDeleteParamsFilter>);
 
+impl From<Ref<KubeDeleteParamsFilter>> for KubeDeleteParamsFilterRef {
+    fn from(r: Ref<KubeDeleteParamsFilter>) -> Self {
+        KubeDeleteParamsFilterRef(r)
+    }
+}
+
 impl KubeDeleteParamsFilterRef {
     pub fn namespace(&self) -> Ref<String> {
         self.0.child("namespace")
@@ -2225,6 +2680,12 @@ impl From<KubeDeleteParams> for Val<KubeDeleteParams> {
 
 /// KubeDeleteParamsRef reads a KubeDeleteParams through its fields.
 pub struct KubeDeleteParamsRef(pub Ref<KubeDeleteParams>);
+
+impl From<Ref<KubeDeleteParams>> for KubeDeleteParamsRef {
+    fn from(r: Ref<KubeDeleteParams>) -> Self {
+        KubeDeleteParamsRef(r)
+    }
+}
 
 impl KubeDeleteParamsRef {
     pub fn cluster(&self) -> Ref<String> {
@@ -2262,6 +2723,12 @@ impl From<KubeDeleteReturns> for Val<KubeDeleteReturns> {
 /// KubeDeleteReturnsRef reads a KubeDeleteReturns through its fields.
 pub struct KubeDeleteReturnsRef(pub Ref<KubeDeleteReturns>);
 
+impl From<Ref<KubeDeleteReturns>> for KubeDeleteReturnsRef {
+    fn from(r: Ref<KubeDeleteReturns>) -> Self {
+        KubeDeleteReturnsRef(r)
+    }
+}
+
 impl KubeDeleteReturnsRef {
     pub fn value(&self) -> Ref<std::collections::BTreeMap<String, Val<Value>>> {
         self.0.child("value")
@@ -2298,6 +2765,12 @@ impl From<MetricsPromCheckParams> for Val<MetricsPromCheckParams> {
 
 /// MetricsPromCheckParamsRef reads a MetricsPromCheckParams through its fields.
 pub struct MetricsPromCheckParamsRef(pub Ref<MetricsPromCheckParams>);
+
+impl From<Ref<MetricsPromCheckParams>> for MetricsPromCheckParamsRef {
+    fn from(r: Ref<MetricsPromCheckParams>) -> Self {
+        MetricsPromCheckParamsRef(r)
+    }
+}
 
 impl MetricsPromCheckParamsRef {
     pub fn query(&self) -> Ref<String> {
@@ -2340,6 +2813,12 @@ impl From<MetricsPromCheckReturns> for Val<MetricsPromCheckReturns> {
 /// MetricsPromCheckReturnsRef reads a MetricsPromCheckReturns through its fields.
 pub struct MetricsPromCheckReturnsRef(pub Ref<MetricsPromCheckReturns>);
 
+impl From<Ref<MetricsPromCheckReturns>> for MetricsPromCheckReturnsRef {
+    fn from(r: Ref<MetricsPromCheckReturns>) -> Self {
+        MetricsPromCheckReturnsRef(r)
+    }
+}
+
 impl MetricsPromCheckReturnsRef {
     pub fn message(&self) -> Ref<String> {
         self.0.child("message")
@@ -2378,6 +2857,12 @@ impl From<ModuleRenderParamsPlacement> for Val<ModuleRenderParamsPlacement> {
 /// ModuleRenderParamsPlacementRef reads a ModuleRenderParamsPlacement through its fields.
 pub struct ModuleRenderParamsPlacementRef(pub Ref<ModuleRenderParamsPlacement>);
 
+impl From<Ref<ModuleRenderParamsPlacement>> for ModuleRenderParamsPlacementRef {
+    fn from(r: Ref<ModuleRenderParamsPlacement>) -> Self {
+        ModuleRenderParamsPlacementRef(r)
+    }
+}
+
 impl ModuleRenderParamsPlacementRef {
     pub fn clusters(&self) -> Ref<Vec<Val<String>>> {
         self.0.child("clusters")
@@ -2414,6 +2899,12 @@ impl From<ModuleRenderParams> for Val<ModuleRenderParams> {
 
 /// ModuleRenderParamsRef reads a ModuleRenderParams through its fields.
 pub struct ModuleRenderParamsRef(pub Ref<ModuleRenderParams>);
+
+impl From<Ref<ModuleRenderParams>> for ModuleRenderParamsRef {
+    fn from(r: Ref<ModuleRenderParams>) -> Self {
+        ModuleRenderParamsRef(r)
+    }
+}
 
 impl ModuleRenderParamsRef {
     pub fn module(&self) -> Ref<String> {
@@ -2454,6 +2945,12 @@ impl From<ModuleRenderReturns> for Val<ModuleRenderReturns> {
 /// ModuleRenderReturnsRef reads a ModuleRenderReturns through its fields.
 pub struct ModuleRenderReturnsRef(pub Ref<ModuleRenderReturns>);
 
+impl From<Ref<ModuleRenderReturns>> for ModuleRenderReturnsRef {
+    fn from(r: Ref<ModuleRenderReturns>) -> Self {
+        ModuleRenderReturnsRef(r)
+    }
+}
+
 impl ModuleRenderReturnsRef {
     pub fn application(&self) -> Ref<std::collections::BTreeMap<String, Val<Value>>> {
         self.0.child("application")
@@ -2483,6 +2980,12 @@ impl From<MulticlusterListClustersParams> for Val<MulticlusterListClustersParams
 /// MulticlusterListClustersParamsRef reads a MulticlusterListClustersParams through its fields.
 pub struct MulticlusterListClustersParamsRef(pub Ref<MulticlusterListClustersParams>);
 
+impl From<Ref<MulticlusterListClustersParams>> for MulticlusterListClustersParamsRef {
+    fn from(r: Ref<MulticlusterListClustersParams>) -> Self {
+        MulticlusterListClustersParamsRef(r)
+    }
+}
+
 /// MulticlusterListClustersReturnsOutputs is generated.
 #[derive(Default)]
 pub struct MulticlusterListClustersReturnsOutputs {
@@ -2503,6 +3006,12 @@ impl From<MulticlusterListClustersReturnsOutputs> for Val<MulticlusterListCluste
 
 /// MulticlusterListClustersReturnsOutputsRef reads a MulticlusterListClustersReturnsOutputs through its fields.
 pub struct MulticlusterListClustersReturnsOutputsRef(pub Ref<MulticlusterListClustersReturnsOutputs>);
+
+impl From<Ref<MulticlusterListClustersReturnsOutputs>> for MulticlusterListClustersReturnsOutputsRef {
+    fn from(r: Ref<MulticlusterListClustersReturnsOutputs>) -> Self {
+        MulticlusterListClustersReturnsOutputsRef(r)
+    }
+}
 
 impl MulticlusterListClustersReturnsOutputsRef {
     pub fn clusters(&self) -> Ref<Vec<Val<String>>> {
@@ -2530,6 +3039,12 @@ impl From<MulticlusterListClustersReturns> for Val<MulticlusterListClustersRetur
 
 /// MulticlusterListClustersReturnsRef reads a MulticlusterListClustersReturns through its fields.
 pub struct MulticlusterListClustersReturnsRef(pub Ref<MulticlusterListClustersReturns>);
+
+impl From<Ref<MulticlusterListClustersReturns>> for MulticlusterListClustersReturnsRef {
+    fn from(r: Ref<MulticlusterListClustersReturns>) -> Self {
+        MulticlusterListClustersReturnsRef(r)
+    }
+}
 
 impl MulticlusterListClustersReturnsRef {
     pub fn outputs(&self) -> MulticlusterListClustersReturnsOutputsRef {
@@ -2561,6 +3076,12 @@ impl From<MulticlusterGetPlacementsFromTopologyPoliciesParams> for Val<Multiclus
 /// MulticlusterGetPlacementsFromTopologyPoliciesParamsRef reads a MulticlusterGetPlacementsFromTopologyPoliciesParams through its fields.
 pub struct MulticlusterGetPlacementsFromTopologyPoliciesParamsRef(pub Ref<MulticlusterGetPlacementsFromTopologyPoliciesParams>);
 
+impl From<Ref<MulticlusterGetPlacementsFromTopologyPoliciesParams>> for MulticlusterGetPlacementsFromTopologyPoliciesParamsRef {
+    fn from(r: Ref<MulticlusterGetPlacementsFromTopologyPoliciesParams>) -> Self {
+        MulticlusterGetPlacementsFromTopologyPoliciesParamsRef(r)
+    }
+}
+
 impl MulticlusterGetPlacementsFromTopologyPoliciesParamsRef {
     pub fn policies(&self) -> Ref<Vec<Val<String>>> {
         self.0.child("policies")
@@ -2588,6 +3109,12 @@ impl From<MulticlusterGetPlacementsFromTopologyPoliciesReturnsPlacements> for Va
 
 /// MulticlusterGetPlacementsFromTopologyPoliciesReturnsPlacementsRef reads a MulticlusterGetPlacementsFromTopologyPoliciesReturnsPlacements through its fields.
 pub struct MulticlusterGetPlacementsFromTopologyPoliciesReturnsPlacementsRef(pub Ref<MulticlusterGetPlacementsFromTopologyPoliciesReturnsPlacements>);
+
+impl From<Ref<MulticlusterGetPlacementsFromTopologyPoliciesReturnsPlacements>> for MulticlusterGetPlacementsFromTopologyPoliciesReturnsPlacementsRef {
+    fn from(r: Ref<MulticlusterGetPlacementsFromTopologyPoliciesReturnsPlacements>) -> Self {
+        MulticlusterGetPlacementsFromTopologyPoliciesReturnsPlacementsRef(r)
+    }
+}
 
 impl MulticlusterGetPlacementsFromTopologyPoliciesReturnsPlacementsRef {
     pub fn cluster(&self) -> Ref<String> {
@@ -2618,6 +3145,12 @@ impl From<MulticlusterGetPlacementsFromTopologyPoliciesReturns> for Val<Multiclu
 
 /// MulticlusterGetPlacementsFromTopologyPoliciesReturnsRef reads a MulticlusterGetPlacementsFromTopologyPoliciesReturns through its fields.
 pub struct MulticlusterGetPlacementsFromTopologyPoliciesReturnsRef(pub Ref<MulticlusterGetPlacementsFromTopologyPoliciesReturns>);
+
+impl From<Ref<MulticlusterGetPlacementsFromTopologyPoliciesReturns>> for MulticlusterGetPlacementsFromTopologyPoliciesReturnsRef {
+    fn from(r: Ref<MulticlusterGetPlacementsFromTopologyPoliciesReturns>) -> Self {
+        MulticlusterGetPlacementsFromTopologyPoliciesReturnsRef(r)
+    }
+}
 
 impl MulticlusterGetPlacementsFromTopologyPoliciesReturnsRef {
     pub fn placements(&self) -> Ref<Vec<Val<MulticlusterGetPlacementsFromTopologyPoliciesReturnsPlacements>>> {
@@ -2651,6 +3184,12 @@ impl From<MulticlusterDeployParams> for Val<MulticlusterDeployParams> {
 
 /// MulticlusterDeployParamsRef reads a MulticlusterDeployParams through its fields.
 pub struct MulticlusterDeployParamsRef(pub Ref<MulticlusterDeployParams>);
+
+impl From<Ref<MulticlusterDeployParams>> for MulticlusterDeployParamsRef {
+    fn from(r: Ref<MulticlusterDeployParams>) -> Self {
+        MulticlusterDeployParamsRef(r)
+    }
+}
 
 impl MulticlusterDeployParamsRef {
     pub fn policies(&self) -> Ref<Vec<Val<String>>> {
@@ -2687,6 +3226,12 @@ impl From<MulticlusterDeployReturns> for Val<MulticlusterDeployReturns> {
 /// MulticlusterDeployReturnsRef reads a MulticlusterDeployReturns through its fields.
 pub struct MulticlusterDeployReturnsRef(pub Ref<MulticlusterDeployReturns>);
 
+impl From<Ref<MulticlusterDeployReturns>> for MulticlusterDeployReturnsRef {
+    fn from(r: Ref<MulticlusterDeployReturns>) -> Self {
+        MulticlusterDeployReturnsRef(r)
+    }
+}
+
 /// The action multicluster.#Deploy of vela/multicluster.
 pub const MULTICLUSTER_DEPLOY: Action<MulticlusterDeployParams, MulticlusterDeployReturns, MulticlusterDeployReturnsRef> = Action::new("vela/multicluster", "multicluster.#Deploy", MulticlusterDeployReturnsRef);
 
@@ -2721,6 +3266,12 @@ impl From<OamApplyComponentParams> for Val<OamApplyComponentParams> {
 
 /// OamApplyComponentParamsRef reads a OamApplyComponentParams through its fields.
 pub struct OamApplyComponentParamsRef(pub Ref<OamApplyComponentParams>);
+
+impl From<Ref<OamApplyComponentParams>> for OamApplyComponentParamsRef {
+    fn from(r: Ref<OamApplyComponentParams>) -> Self {
+        OamApplyComponentParamsRef(r)
+    }
+}
 
 impl OamApplyComponentParamsRef {
     pub fn cluster(&self) -> Ref<String> {
@@ -2765,6 +3316,12 @@ impl From<OamApplyComponentReturns> for Val<OamApplyComponentReturns> {
 /// OamApplyComponentReturnsRef reads a OamApplyComponentReturns through its fields.
 pub struct OamApplyComponentReturnsRef(pub Ref<OamApplyComponentReturns>);
 
+impl From<Ref<OamApplyComponentReturns>> for OamApplyComponentReturnsRef {
+    fn from(r: Ref<OamApplyComponentReturns>) -> Self {
+        OamApplyComponentReturnsRef(r)
+    }
+}
+
 impl OamApplyComponentReturnsRef {
     pub fn output(&self) -> Ref<std::collections::BTreeMap<String, Val<Value>>> {
         self.0.child("output")
@@ -2801,6 +3358,12 @@ impl From<OamRenderComponentParams> for Val<OamRenderComponentParams> {
 
 /// OamRenderComponentParamsRef reads a OamRenderComponentParams through its fields.
 pub struct OamRenderComponentParamsRef(pub Ref<OamRenderComponentParams>);
+
+impl From<Ref<OamRenderComponentParams>> for OamRenderComponentParamsRef {
+    fn from(r: Ref<OamRenderComponentParams>) -> Self {
+        OamRenderComponentParamsRef(r)
+    }
+}
 
 impl OamRenderComponentParamsRef {
     pub fn cluster(&self) -> Ref<String> {
@@ -2842,6 +3405,12 @@ impl From<OamRenderComponentReturns> for Val<OamRenderComponentReturns> {
 /// OamRenderComponentReturnsRef reads a OamRenderComponentReturns through its fields.
 pub struct OamRenderComponentReturnsRef(pub Ref<OamRenderComponentReturns>);
 
+impl From<Ref<OamRenderComponentReturns>> for OamRenderComponentReturnsRef {
+    fn from(r: Ref<OamRenderComponentReturns>) -> Self {
+        OamRenderComponentReturnsRef(r)
+    }
+}
+
 impl OamRenderComponentReturnsRef {
     pub fn output(&self) -> Ref<std::collections::BTreeMap<String, Val<Value>>> {
         self.0.child("output")
@@ -2876,6 +3445,12 @@ impl From<OamLoadComponetsParams> for Val<OamLoadComponetsParams> {
 /// OamLoadComponetsParamsRef reads a OamLoadComponetsParams through its fields.
 pub struct OamLoadComponetsParamsRef(pub Ref<OamLoadComponetsParams>);
 
+impl From<Ref<OamLoadComponetsParams>> for OamLoadComponetsParamsRef {
+    fn from(r: Ref<OamLoadComponetsParams>) -> Self {
+        OamLoadComponetsParamsRef(r)
+    }
+}
+
 impl OamLoadComponetsParamsRef {
     pub fn app(&self) -> Ref<String> {
         self.0.child("app")
@@ -2903,6 +3478,12 @@ impl From<OamLoadComponetsReturns> for Val<OamLoadComponetsReturns> {
 
 /// OamLoadComponetsReturnsRef reads a OamLoadComponetsReturns through its fields.
 pub struct OamLoadComponetsReturnsRef(pub Ref<OamLoadComponetsReturns>);
+
+impl From<Ref<OamLoadComponetsReturns>> for OamLoadComponetsReturnsRef {
+    fn from(r: Ref<OamLoadComponetsReturns>) -> Self {
+        OamLoadComponetsReturnsRef(r)
+    }
+}
 
 impl OamLoadComponetsReturnsRef {
     pub fn value(&self) -> Ref<std::collections::BTreeMap<String, Val<Value>>> {
@@ -2935,6 +3516,12 @@ impl From<OamLoadPoliciesParams> for Val<OamLoadPoliciesParams> {
 /// OamLoadPoliciesParamsRef reads a OamLoadPoliciesParams through its fields.
 pub struct OamLoadPoliciesParamsRef(pub Ref<OamLoadPoliciesParams>);
 
+impl From<Ref<OamLoadPoliciesParams>> for OamLoadPoliciesParamsRef {
+    fn from(r: Ref<OamLoadPoliciesParams>) -> Self {
+        OamLoadPoliciesParamsRef(r)
+    }
+}
+
 impl OamLoadPoliciesParamsRef {
     pub fn app(&self) -> Ref<String> {
         self.0.child("app")
@@ -2962,6 +3549,12 @@ impl From<OamLoadPoliciesReturns> for Val<OamLoadPoliciesReturns> {
 
 /// OamLoadPoliciesReturnsRef reads a OamLoadPoliciesReturns through its fields.
 pub struct OamLoadPoliciesReturnsRef(pub Ref<OamLoadPoliciesReturns>);
+
+impl From<Ref<OamLoadPoliciesReturns>> for OamLoadPoliciesReturnsRef {
+    fn from(r: Ref<OamLoadPoliciesReturns>) -> Self {
+        OamLoadPoliciesReturnsRef(r)
+    }
+}
 
 impl OamLoadPoliciesReturnsRef {
     pub fn value(&self) -> Ref<std::collections::BTreeMap<String, Val<Value>>> {
@@ -2994,6 +3587,12 @@ impl From<OamLoadComponetsInOrderParams> for Val<OamLoadComponetsInOrderParams> 
 /// OamLoadComponetsInOrderParamsRef reads a OamLoadComponetsInOrderParams through its fields.
 pub struct OamLoadComponetsInOrderParamsRef(pub Ref<OamLoadComponetsInOrderParams>);
 
+impl From<Ref<OamLoadComponetsInOrderParams>> for OamLoadComponetsInOrderParamsRef {
+    fn from(r: Ref<OamLoadComponetsInOrderParams>) -> Self {
+        OamLoadComponetsInOrderParamsRef(r)
+    }
+}
+
 impl OamLoadComponetsInOrderParamsRef {
     pub fn app(&self) -> Ref<String> {
         self.0.child("app")
@@ -3021,6 +3620,12 @@ impl From<OamLoadComponetsInOrderReturns> for Val<OamLoadComponetsInOrderReturns
 
 /// OamLoadComponetsInOrderReturnsRef reads a OamLoadComponetsInOrderReturns through its fields.
 pub struct OamLoadComponetsInOrderReturnsRef(pub Ref<OamLoadComponetsInOrderReturns>);
+
+impl From<Ref<OamLoadComponetsInOrderReturns>> for OamLoadComponetsInOrderReturnsRef {
+    fn from(r: Ref<OamLoadComponetsInOrderReturns>) -> Self {
+        OamLoadComponetsInOrderReturnsRef(r)
+    }
+}
 
 impl OamLoadComponetsInOrderReturnsRef {
     pub fn value(&self) -> Ref<Vec<Val<Value>>> {
@@ -3051,6 +3656,12 @@ impl From<OpListClustersParams> for Val<OpListClustersParams> {
 /// OpListClustersParamsRef reads a OpListClustersParams through its fields.
 pub struct OpListClustersParamsRef(pub Ref<OpListClustersParams>);
 
+impl From<Ref<OpListClustersParams>> for OpListClustersParamsRef {
+    fn from(r: Ref<OpListClustersParams>) -> Self {
+        OpListClustersParamsRef(r)
+    }
+}
+
 /// OpListClustersReturns is what OpListClusters returns.
 #[derive(Default)]
 pub struct OpListClustersReturns {
@@ -3070,6 +3681,12 @@ impl From<OpListClustersReturns> for Val<OpListClustersReturns> {
 
 /// OpListClustersReturnsRef reads a OpListClustersReturns through its fields.
 pub struct OpListClustersReturnsRef(pub Ref<OpListClustersReturns>);
+
+impl From<Ref<OpListClustersReturns>> for OpListClustersReturnsRef {
+    fn from(r: Ref<OpListClustersReturns>) -> Self {
+        OpListClustersReturnsRef(r)
+    }
+}
 
 /// The action op.#ListClusters of vela/op.
 pub const OP_LIST_CLUSTERS: Action<OpListClustersParams, OpListClustersReturns, OpListClustersReturnsRef> = Action::new("vela/op", "op.#ListClusters", OpListClustersReturnsRef);
@@ -3094,6 +3711,12 @@ impl From<OpGetPlacementsFromTopologyPoliciesParams> for Val<OpGetPlacementsFrom
 /// OpGetPlacementsFromTopologyPoliciesParamsRef reads a OpGetPlacementsFromTopologyPoliciesParams through its fields.
 pub struct OpGetPlacementsFromTopologyPoliciesParamsRef(pub Ref<OpGetPlacementsFromTopologyPoliciesParams>);
 
+impl From<Ref<OpGetPlacementsFromTopologyPoliciesParams>> for OpGetPlacementsFromTopologyPoliciesParamsRef {
+    fn from(r: Ref<OpGetPlacementsFromTopologyPoliciesParams>) -> Self {
+        OpGetPlacementsFromTopologyPoliciesParamsRef(r)
+    }
+}
+
 /// OpGetPlacementsFromTopologyPoliciesReturns is what OpGetPlacementsFromTopologyPolicies returns.
 #[derive(Default)]
 pub struct OpGetPlacementsFromTopologyPoliciesReturns {
@@ -3113,6 +3736,12 @@ impl From<OpGetPlacementsFromTopologyPoliciesReturns> for Val<OpGetPlacementsFro
 
 /// OpGetPlacementsFromTopologyPoliciesReturnsRef reads a OpGetPlacementsFromTopologyPoliciesReturns through its fields.
 pub struct OpGetPlacementsFromTopologyPoliciesReturnsRef(pub Ref<OpGetPlacementsFromTopologyPoliciesReturns>);
+
+impl From<Ref<OpGetPlacementsFromTopologyPoliciesReturns>> for OpGetPlacementsFromTopologyPoliciesReturnsRef {
+    fn from(r: Ref<OpGetPlacementsFromTopologyPoliciesReturns>) -> Self {
+        OpGetPlacementsFromTopologyPoliciesReturnsRef(r)
+    }
+}
 
 /// The action op.#GetPlacementsFromTopologyPolicies of vela/op.
 pub const OP_GET_PLACEMENTS_FROM_TOPOLOGY_POLICIES: Action<OpGetPlacementsFromTopologyPoliciesParams, OpGetPlacementsFromTopologyPoliciesReturns, OpGetPlacementsFromTopologyPoliciesReturnsRef> = Action::new("vela/op", "op.#GetPlacementsFromTopologyPolicies", OpGetPlacementsFromTopologyPoliciesReturnsRef);
@@ -3137,6 +3766,12 @@ impl From<OpDeployParams> for Val<OpDeployParams> {
 /// OpDeployParamsRef reads a OpDeployParams through its fields.
 pub struct OpDeployParamsRef(pub Ref<OpDeployParams>);
 
+impl From<Ref<OpDeployParams>> for OpDeployParamsRef {
+    fn from(r: Ref<OpDeployParams>) -> Self {
+        OpDeployParamsRef(r)
+    }
+}
+
 /// OpDeployReturns is what OpDeploy returns.
 #[derive(Default)]
 pub struct OpDeployReturns {
@@ -3156,6 +3791,12 @@ impl From<OpDeployReturns> for Val<OpDeployReturns> {
 
 /// OpDeployReturnsRef reads a OpDeployReturns through its fields.
 pub struct OpDeployReturnsRef(pub Ref<OpDeployReturns>);
+
+impl From<Ref<OpDeployReturns>> for OpDeployReturnsRef {
+    fn from(r: Ref<OpDeployReturns>) -> Self {
+        OpDeployReturnsRef(r)
+    }
+}
 
 /// The action op.#Deploy of vela/op.
 pub const OP_DEPLOY: Action<OpDeployParams, OpDeployReturns, OpDeployReturnsRef> = Action::new("vela/op", "op.#Deploy", OpDeployReturnsRef);
@@ -3180,6 +3821,12 @@ impl From<OpMakePlacementDecisionsParams> for Val<OpMakePlacementDecisionsParams
 /// OpMakePlacementDecisionsParamsRef reads a OpMakePlacementDecisionsParams through its fields.
 pub struct OpMakePlacementDecisionsParamsRef(pub Ref<OpMakePlacementDecisionsParams>);
 
+impl From<Ref<OpMakePlacementDecisionsParams>> for OpMakePlacementDecisionsParamsRef {
+    fn from(r: Ref<OpMakePlacementDecisionsParams>) -> Self {
+        OpMakePlacementDecisionsParamsRef(r)
+    }
+}
+
 /// OpMakePlacementDecisionsReturns is what OpMakePlacementDecisions returns.
 #[derive(Default)]
 pub struct OpMakePlacementDecisionsReturns {
@@ -3199,6 +3846,12 @@ impl From<OpMakePlacementDecisionsReturns> for Val<OpMakePlacementDecisionsRetur
 
 /// OpMakePlacementDecisionsReturnsRef reads a OpMakePlacementDecisionsReturns through its fields.
 pub struct OpMakePlacementDecisionsReturnsRef(pub Ref<OpMakePlacementDecisionsReturns>);
+
+impl From<Ref<OpMakePlacementDecisionsReturns>> for OpMakePlacementDecisionsReturnsRef {
+    fn from(r: Ref<OpMakePlacementDecisionsReturns>) -> Self {
+        OpMakePlacementDecisionsReturnsRef(r)
+    }
+}
 
 /// The action op.#MakePlacementDecisions of vela/op.
 pub const OP_MAKE_PLACEMENT_DECISIONS: Action<OpMakePlacementDecisionsParams, OpMakePlacementDecisionsReturns, OpMakePlacementDecisionsReturnsRef> = Action::new("vela/op", "op.#MakePlacementDecisions", OpMakePlacementDecisionsReturnsRef);
@@ -3223,6 +3876,12 @@ impl From<OpPatchApplicationParams> for Val<OpPatchApplicationParams> {
 /// OpPatchApplicationParamsRef reads a OpPatchApplicationParams through its fields.
 pub struct OpPatchApplicationParamsRef(pub Ref<OpPatchApplicationParams>);
 
+impl From<Ref<OpPatchApplicationParams>> for OpPatchApplicationParamsRef {
+    fn from(r: Ref<OpPatchApplicationParams>) -> Self {
+        OpPatchApplicationParamsRef(r)
+    }
+}
+
 /// OpPatchApplicationReturns is what OpPatchApplication returns.
 #[derive(Default)]
 pub struct OpPatchApplicationReturns {
@@ -3242,6 +3901,12 @@ impl From<OpPatchApplicationReturns> for Val<OpPatchApplicationReturns> {
 
 /// OpPatchApplicationReturnsRef reads a OpPatchApplicationReturns through its fields.
 pub struct OpPatchApplicationReturnsRef(pub Ref<OpPatchApplicationReturns>);
+
+impl From<Ref<OpPatchApplicationReturns>> for OpPatchApplicationReturnsRef {
+    fn from(r: Ref<OpPatchApplicationReturns>) -> Self {
+        OpPatchApplicationReturnsRef(r)
+    }
+}
 
 /// The action op.#PatchApplication of vela/op.
 pub const OP_PATCH_APPLICATION: Action<OpPatchApplicationParams, OpPatchApplicationReturns, OpPatchApplicationReturnsRef> = Action::new("vela/op", "op.#PatchApplication", OpPatchApplicationReturnsRef);
@@ -3266,6 +3931,12 @@ impl From<OpApplyComponentParams> for Val<OpApplyComponentParams> {
 /// OpApplyComponentParamsRef reads a OpApplyComponentParams through its fields.
 pub struct OpApplyComponentParamsRef(pub Ref<OpApplyComponentParams>);
 
+impl From<Ref<OpApplyComponentParams>> for OpApplyComponentParamsRef {
+    fn from(r: Ref<OpApplyComponentParams>) -> Self {
+        OpApplyComponentParamsRef(r)
+    }
+}
+
 /// OpApplyComponentReturns is what OpApplyComponent returns.
 #[derive(Default)]
 pub struct OpApplyComponentReturns {
@@ -3285,6 +3956,12 @@ impl From<OpApplyComponentReturns> for Val<OpApplyComponentReturns> {
 
 /// OpApplyComponentReturnsRef reads a OpApplyComponentReturns through its fields.
 pub struct OpApplyComponentReturnsRef(pub Ref<OpApplyComponentReturns>);
+
+impl From<Ref<OpApplyComponentReturns>> for OpApplyComponentReturnsRef {
+    fn from(r: Ref<OpApplyComponentReturns>) -> Self {
+        OpApplyComponentReturnsRef(r)
+    }
+}
 
 /// The action op.#ApplyComponent of vela/op.
 pub const OP_APPLY_COMPONENT: Action<OpApplyComponentParams, OpApplyComponentReturns, OpApplyComponentReturnsRef> = Action::new("vela/op", "op.#ApplyComponent", OpApplyComponentReturnsRef);
@@ -3309,6 +3986,12 @@ impl From<OpRenderComponentParams> for Val<OpRenderComponentParams> {
 /// OpRenderComponentParamsRef reads a OpRenderComponentParams through its fields.
 pub struct OpRenderComponentParamsRef(pub Ref<OpRenderComponentParams>);
 
+impl From<Ref<OpRenderComponentParams>> for OpRenderComponentParamsRef {
+    fn from(r: Ref<OpRenderComponentParams>) -> Self {
+        OpRenderComponentParamsRef(r)
+    }
+}
+
 /// OpRenderComponentReturns is what OpRenderComponent returns.
 #[derive(Default)]
 pub struct OpRenderComponentReturns {
@@ -3328,6 +4011,12 @@ impl From<OpRenderComponentReturns> for Val<OpRenderComponentReturns> {
 
 /// OpRenderComponentReturnsRef reads a OpRenderComponentReturns through its fields.
 pub struct OpRenderComponentReturnsRef(pub Ref<OpRenderComponentReturns>);
+
+impl From<Ref<OpRenderComponentReturns>> for OpRenderComponentReturnsRef {
+    fn from(r: Ref<OpRenderComponentReturns>) -> Self {
+        OpRenderComponentReturnsRef(r)
+    }
+}
 
 /// The action op.#RenderComponent of vela/op.
 pub const OP_RENDER_COMPONENT: Action<OpRenderComponentParams, OpRenderComponentReturns, OpRenderComponentReturnsRef> = Action::new("vela/op", "op.#RenderComponent", OpRenderComponentReturnsRef);
@@ -3352,6 +4041,12 @@ impl From<OpLoadComponetsParams> for Val<OpLoadComponetsParams> {
 /// OpLoadComponetsParamsRef reads a OpLoadComponetsParams through its fields.
 pub struct OpLoadComponetsParamsRef(pub Ref<OpLoadComponetsParams>);
 
+impl From<Ref<OpLoadComponetsParams>> for OpLoadComponetsParamsRef {
+    fn from(r: Ref<OpLoadComponetsParams>) -> Self {
+        OpLoadComponetsParamsRef(r)
+    }
+}
+
 /// OpLoadComponetsReturns is what OpLoadComponets returns.
 #[derive(Default)]
 pub struct OpLoadComponetsReturns {
@@ -3371,6 +4066,12 @@ impl From<OpLoadComponetsReturns> for Val<OpLoadComponetsReturns> {
 
 /// OpLoadComponetsReturnsRef reads a OpLoadComponetsReturns through its fields.
 pub struct OpLoadComponetsReturnsRef(pub Ref<OpLoadComponetsReturns>);
+
+impl From<Ref<OpLoadComponetsReturns>> for OpLoadComponetsReturnsRef {
+    fn from(r: Ref<OpLoadComponetsReturns>) -> Self {
+        OpLoadComponetsReturnsRef(r)
+    }
+}
 
 /// The action op.#LoadComponets of vela/op.
 pub const OP_LOAD_COMPONETS: Action<OpLoadComponetsParams, OpLoadComponetsReturns, OpLoadComponetsReturnsRef> = Action::new("vela/op", "op.#LoadComponets", OpLoadComponetsReturnsRef);
@@ -3395,6 +4096,12 @@ impl From<OpLoadPoliciesParams> for Val<OpLoadPoliciesParams> {
 /// OpLoadPoliciesParamsRef reads a OpLoadPoliciesParams through its fields.
 pub struct OpLoadPoliciesParamsRef(pub Ref<OpLoadPoliciesParams>);
 
+impl From<Ref<OpLoadPoliciesParams>> for OpLoadPoliciesParamsRef {
+    fn from(r: Ref<OpLoadPoliciesParams>) -> Self {
+        OpLoadPoliciesParamsRef(r)
+    }
+}
+
 /// OpLoadPoliciesReturns is what OpLoadPolicies returns.
 #[derive(Default)]
 pub struct OpLoadPoliciesReturns {
@@ -3414,6 +4121,12 @@ impl From<OpLoadPoliciesReturns> for Val<OpLoadPoliciesReturns> {
 
 /// OpLoadPoliciesReturnsRef reads a OpLoadPoliciesReturns through its fields.
 pub struct OpLoadPoliciesReturnsRef(pub Ref<OpLoadPoliciesReturns>);
+
+impl From<Ref<OpLoadPoliciesReturns>> for OpLoadPoliciesReturnsRef {
+    fn from(r: Ref<OpLoadPoliciesReturns>) -> Self {
+        OpLoadPoliciesReturnsRef(r)
+    }
+}
 
 /// The action op.#LoadPolicies of vela/op.
 pub const OP_LOAD_POLICIES: Action<OpLoadPoliciesParams, OpLoadPoliciesReturns, OpLoadPoliciesReturnsRef> = Action::new("vela/op", "op.#LoadPolicies", OpLoadPoliciesReturnsRef);
@@ -3438,6 +4151,12 @@ impl From<OpLoadComponetsInOrderParams> for Val<OpLoadComponetsInOrderParams> {
 /// OpLoadComponetsInOrderParamsRef reads a OpLoadComponetsInOrderParams through its fields.
 pub struct OpLoadComponetsInOrderParamsRef(pub Ref<OpLoadComponetsInOrderParams>);
 
+impl From<Ref<OpLoadComponetsInOrderParams>> for OpLoadComponetsInOrderParamsRef {
+    fn from(r: Ref<OpLoadComponetsInOrderParams>) -> Self {
+        OpLoadComponetsInOrderParamsRef(r)
+    }
+}
+
 /// OpLoadComponetsInOrderReturns is what OpLoadComponetsInOrder returns.
 #[derive(Default)]
 pub struct OpLoadComponetsInOrderReturns {
@@ -3457,6 +4176,12 @@ impl From<OpLoadComponetsInOrderReturns> for Val<OpLoadComponetsInOrderReturns> 
 
 /// OpLoadComponetsInOrderReturnsRef reads a OpLoadComponetsInOrderReturns through its fields.
 pub struct OpLoadComponetsInOrderReturnsRef(pub Ref<OpLoadComponetsInOrderReturns>);
+
+impl From<Ref<OpLoadComponetsInOrderReturns>> for OpLoadComponetsInOrderReturnsRef {
+    fn from(r: Ref<OpLoadComponetsInOrderReturns>) -> Self {
+        OpLoadComponetsInOrderReturnsRef(r)
+    }
+}
 
 /// The action op.#LoadComponetsInOrder of vela/op.
 pub const OP_LOAD_COMPONETS_IN_ORDER: Action<OpLoadComponetsInOrderParams, OpLoadComponetsInOrderReturns, OpLoadComponetsInOrderReturnsRef> = Action::new("vela/op", "op.#LoadComponetsInOrder", OpLoadComponetsInOrderReturnsRef);
@@ -3481,6 +4206,12 @@ impl From<OpLoadTerraformComponentsParams> for Val<OpLoadTerraformComponentsPara
 /// OpLoadTerraformComponentsParamsRef reads a OpLoadTerraformComponentsParams through its fields.
 pub struct OpLoadTerraformComponentsParamsRef(pub Ref<OpLoadTerraformComponentsParams>);
 
+impl From<Ref<OpLoadTerraformComponentsParams>> for OpLoadTerraformComponentsParamsRef {
+    fn from(r: Ref<OpLoadTerraformComponentsParams>) -> Self {
+        OpLoadTerraformComponentsParamsRef(r)
+    }
+}
+
 /// OpLoadTerraformComponentsReturns is what OpLoadTerraformComponents returns.
 #[derive(Default)]
 pub struct OpLoadTerraformComponentsReturns {
@@ -3500,6 +4231,12 @@ impl From<OpLoadTerraformComponentsReturns> for Val<OpLoadTerraformComponentsRet
 
 /// OpLoadTerraformComponentsReturnsRef reads a OpLoadTerraformComponentsReturns through its fields.
 pub struct OpLoadTerraformComponentsReturnsRef(pub Ref<OpLoadTerraformComponentsReturns>);
+
+impl From<Ref<OpLoadTerraformComponentsReturns>> for OpLoadTerraformComponentsReturnsRef {
+    fn from(r: Ref<OpLoadTerraformComponentsReturns>) -> Self {
+        OpLoadTerraformComponentsReturnsRef(r)
+    }
+}
 
 /// The action op.#LoadTerraformComponents of vela/op.
 pub const OP_LOAD_TERRAFORM_COMPONENTS: Action<OpLoadTerraformComponentsParams, OpLoadTerraformComponentsReturns, OpLoadTerraformComponentsReturnsRef> = Action::new("vela/op", "op.#LoadTerraformComponents", OpLoadTerraformComponentsReturnsRef);
@@ -3524,6 +4261,12 @@ impl From<OpGetConnectionStatusParams> for Val<OpGetConnectionStatusParams> {
 /// OpGetConnectionStatusParamsRef reads a OpGetConnectionStatusParams through its fields.
 pub struct OpGetConnectionStatusParamsRef(pub Ref<OpGetConnectionStatusParams>);
 
+impl From<Ref<OpGetConnectionStatusParams>> for OpGetConnectionStatusParamsRef {
+    fn from(r: Ref<OpGetConnectionStatusParams>) -> Self {
+        OpGetConnectionStatusParamsRef(r)
+    }
+}
+
 /// OpGetConnectionStatusReturns is what OpGetConnectionStatus returns.
 #[derive(Default)]
 pub struct OpGetConnectionStatusReturns {
@@ -3543,6 +4286,12 @@ impl From<OpGetConnectionStatusReturns> for Val<OpGetConnectionStatusReturns> {
 
 /// OpGetConnectionStatusReturnsRef reads a OpGetConnectionStatusReturns through its fields.
 pub struct OpGetConnectionStatusReturnsRef(pub Ref<OpGetConnectionStatusReturns>);
+
+impl From<Ref<OpGetConnectionStatusReturns>> for OpGetConnectionStatusReturnsRef {
+    fn from(r: Ref<OpGetConnectionStatusReturns>) -> Self {
+        OpGetConnectionStatusReturnsRef(r)
+    }
+}
 
 /// The action op.#GetConnectionStatus of vela/op.
 pub const OP_GET_CONNECTION_STATUS: Action<OpGetConnectionStatusParams, OpGetConnectionStatusReturns, OpGetConnectionStatusReturnsRef> = Action::new("vela/op", "op.#GetConnectionStatus", OpGetConnectionStatusReturnsRef);
@@ -3567,6 +4316,12 @@ impl From<OpCreateConfigParams> for Val<OpCreateConfigParams> {
 /// OpCreateConfigParamsRef reads a OpCreateConfigParams through its fields.
 pub struct OpCreateConfigParamsRef(pub Ref<OpCreateConfigParams>);
 
+impl From<Ref<OpCreateConfigParams>> for OpCreateConfigParamsRef {
+    fn from(r: Ref<OpCreateConfigParams>) -> Self {
+        OpCreateConfigParamsRef(r)
+    }
+}
+
 /// OpCreateConfigReturns is what OpCreateConfig returns.
 #[derive(Default)]
 pub struct OpCreateConfigReturns {
@@ -3586,6 +4341,12 @@ impl From<OpCreateConfigReturns> for Val<OpCreateConfigReturns> {
 
 /// OpCreateConfigReturnsRef reads a OpCreateConfigReturns through its fields.
 pub struct OpCreateConfigReturnsRef(pub Ref<OpCreateConfigReturns>);
+
+impl From<Ref<OpCreateConfigReturns>> for OpCreateConfigReturnsRef {
+    fn from(r: Ref<OpCreateConfigReturns>) -> Self {
+        OpCreateConfigReturnsRef(r)
+    }
+}
 
 /// The action op.#CreateConfig of vela/op.
 pub const OP_CREATE_CONFIG: Action<OpCreateConfigParams, OpCreateConfigReturns, OpCreateConfigReturnsRef> = Action::new("vela/op", "op.#CreateConfig", OpCreateConfigReturnsRef);
@@ -3610,6 +4371,12 @@ impl From<OpDeleteConfigParams> for Val<OpDeleteConfigParams> {
 /// OpDeleteConfigParamsRef reads a OpDeleteConfigParams through its fields.
 pub struct OpDeleteConfigParamsRef(pub Ref<OpDeleteConfigParams>);
 
+impl From<Ref<OpDeleteConfigParams>> for OpDeleteConfigParamsRef {
+    fn from(r: Ref<OpDeleteConfigParams>) -> Self {
+        OpDeleteConfigParamsRef(r)
+    }
+}
+
 /// OpDeleteConfigReturns is what OpDeleteConfig returns.
 #[derive(Default)]
 pub struct OpDeleteConfigReturns {
@@ -3629,6 +4396,12 @@ impl From<OpDeleteConfigReturns> for Val<OpDeleteConfigReturns> {
 
 /// OpDeleteConfigReturnsRef reads a OpDeleteConfigReturns through its fields.
 pub struct OpDeleteConfigReturnsRef(pub Ref<OpDeleteConfigReturns>);
+
+impl From<Ref<OpDeleteConfigReturns>> for OpDeleteConfigReturnsRef {
+    fn from(r: Ref<OpDeleteConfigReturns>) -> Self {
+        OpDeleteConfigReturnsRef(r)
+    }
+}
 
 /// The action op.#DeleteConfig of vela/op.
 pub const OP_DELETE_CONFIG: Action<OpDeleteConfigParams, OpDeleteConfigReturns, OpDeleteConfigReturnsRef> = Action::new("vela/op", "op.#DeleteConfig", OpDeleteConfigReturnsRef);
@@ -3653,6 +4426,12 @@ impl From<OpReadConfigParams> for Val<OpReadConfigParams> {
 /// OpReadConfigParamsRef reads a OpReadConfigParams through its fields.
 pub struct OpReadConfigParamsRef(pub Ref<OpReadConfigParams>);
 
+impl From<Ref<OpReadConfigParams>> for OpReadConfigParamsRef {
+    fn from(r: Ref<OpReadConfigParams>) -> Self {
+        OpReadConfigParamsRef(r)
+    }
+}
+
 /// OpReadConfigReturns is what OpReadConfig returns.
 #[derive(Default)]
 pub struct OpReadConfigReturns {
@@ -3672,6 +4451,12 @@ impl From<OpReadConfigReturns> for Val<OpReadConfigReturns> {
 
 /// OpReadConfigReturnsRef reads a OpReadConfigReturns through its fields.
 pub struct OpReadConfigReturnsRef(pub Ref<OpReadConfigReturns>);
+
+impl From<Ref<OpReadConfigReturns>> for OpReadConfigReturnsRef {
+    fn from(r: Ref<OpReadConfigReturns>) -> Self {
+        OpReadConfigReturnsRef(r)
+    }
+}
 
 /// The action op.#ReadConfig of vela/op.
 pub const OP_READ_CONFIG: Action<OpReadConfigParams, OpReadConfigReturns, OpReadConfigReturnsRef> = Action::new("vela/op", "op.#ReadConfig", OpReadConfigReturnsRef);
@@ -3696,6 +4481,12 @@ impl From<OpListConfigParams> for Val<OpListConfigParams> {
 /// OpListConfigParamsRef reads a OpListConfigParams through its fields.
 pub struct OpListConfigParamsRef(pub Ref<OpListConfigParams>);
 
+impl From<Ref<OpListConfigParams>> for OpListConfigParamsRef {
+    fn from(r: Ref<OpListConfigParams>) -> Self {
+        OpListConfigParamsRef(r)
+    }
+}
+
 /// OpListConfigReturns is what OpListConfig returns.
 #[derive(Default)]
 pub struct OpListConfigReturns {
@@ -3715,6 +4506,12 @@ impl From<OpListConfigReturns> for Val<OpListConfigReturns> {
 
 /// OpListConfigReturnsRef reads a OpListConfigReturns through its fields.
 pub struct OpListConfigReturnsRef(pub Ref<OpListConfigReturns>);
+
+impl From<Ref<OpListConfigReturns>> for OpListConfigReturnsRef {
+    fn from(r: Ref<OpListConfigReturns>) -> Self {
+        OpListConfigReturnsRef(r)
+    }
+}
 
 /// The action op.#ListConfig of vela/op.
 pub const OP_LIST_CONFIG: Action<OpListConfigParams, OpListConfigReturns, OpListConfigReturnsRef> = Action::new("vela/op", "op.#ListConfig", OpListConfigReturnsRef);
@@ -3739,6 +4536,12 @@ impl From<OpSendEmailParams> for Val<OpSendEmailParams> {
 /// OpSendEmailParamsRef reads a OpSendEmailParams through its fields.
 pub struct OpSendEmailParamsRef(pub Ref<OpSendEmailParams>);
 
+impl From<Ref<OpSendEmailParams>> for OpSendEmailParamsRef {
+    fn from(r: Ref<OpSendEmailParams>) -> Self {
+        OpSendEmailParamsRef(r)
+    }
+}
+
 /// OpSendEmailReturns is what OpSendEmail returns.
 #[derive(Default)]
 pub struct OpSendEmailReturns {
@@ -3758,6 +4561,12 @@ impl From<OpSendEmailReturns> for Val<OpSendEmailReturns> {
 
 /// OpSendEmailReturnsRef reads a OpSendEmailReturns through its fields.
 pub struct OpSendEmailReturnsRef(pub Ref<OpSendEmailReturns>);
+
+impl From<Ref<OpSendEmailReturns>> for OpSendEmailReturnsRef {
+    fn from(r: Ref<OpSendEmailReturns>) -> Self {
+        OpSendEmailReturnsRef(r)
+    }
+}
 
 /// The action op.#SendEmail of vela/op.
 pub const OP_SEND_EMAIL: Action<OpSendEmailParams, OpSendEmailReturns, OpSendEmailReturnsRef> = Action::new("vela/op", "op.#SendEmail", OpSendEmailReturnsRef);
@@ -3782,6 +4591,12 @@ impl From<OpHTTPDoParams> for Val<OpHTTPDoParams> {
 /// OpHTTPDoParamsRef reads a OpHTTPDoParams through its fields.
 pub struct OpHTTPDoParamsRef(pub Ref<OpHTTPDoParams>);
 
+impl From<Ref<OpHTTPDoParams>> for OpHTTPDoParamsRef {
+    fn from(r: Ref<OpHTTPDoParams>) -> Self {
+        OpHTTPDoParamsRef(r)
+    }
+}
+
 /// OpHTTPDoReturns is what OpHTTPDo returns.
 #[derive(Default)]
 pub struct OpHTTPDoReturns {
@@ -3801,6 +4616,12 @@ impl From<OpHTTPDoReturns> for Val<OpHTTPDoReturns> {
 
 /// OpHTTPDoReturnsRef reads a OpHTTPDoReturns through its fields.
 pub struct OpHTTPDoReturnsRef(pub Ref<OpHTTPDoReturns>);
+
+impl From<Ref<OpHTTPDoReturns>> for OpHTTPDoReturnsRef {
+    fn from(r: Ref<OpHTTPDoReturns>) -> Self {
+        OpHTTPDoReturnsRef(r)
+    }
+}
 
 /// The action op.#HTTPDo of vela/op.
 pub const OP_HTTP_DO: Action<OpHTTPDoParams, OpHTTPDoReturns, OpHTTPDoReturnsRef> = Action::new("vela/op", "op.#HTTPDo", OpHTTPDoReturnsRef);
@@ -3825,6 +4646,12 @@ impl From<OpApplyParams> for Val<OpApplyParams> {
 /// OpApplyParamsRef reads a OpApplyParams through its fields.
 pub struct OpApplyParamsRef(pub Ref<OpApplyParams>);
 
+impl From<Ref<OpApplyParams>> for OpApplyParamsRef {
+    fn from(r: Ref<OpApplyParams>) -> Self {
+        OpApplyParamsRef(r)
+    }
+}
+
 /// OpApplyReturns is what OpApply returns.
 #[derive(Default)]
 pub struct OpApplyReturns {
@@ -3844,6 +4671,12 @@ impl From<OpApplyReturns> for Val<OpApplyReturns> {
 
 /// OpApplyReturnsRef reads a OpApplyReturns through its fields.
 pub struct OpApplyReturnsRef(pub Ref<OpApplyReturns>);
+
+impl From<Ref<OpApplyReturns>> for OpApplyReturnsRef {
+    fn from(r: Ref<OpApplyReturns>) -> Self {
+        OpApplyReturnsRef(r)
+    }
+}
 
 /// The action op.#Apply of vela/op.
 pub const OP_APPLY: Action<OpApplyParams, OpApplyReturns, OpApplyReturnsRef> = Action::new("vela/op", "op.#Apply", OpApplyReturnsRef);
@@ -3868,6 +4701,12 @@ impl From<OpPatchParams> for Val<OpPatchParams> {
 /// OpPatchParamsRef reads a OpPatchParams through its fields.
 pub struct OpPatchParamsRef(pub Ref<OpPatchParams>);
 
+impl From<Ref<OpPatchParams>> for OpPatchParamsRef {
+    fn from(r: Ref<OpPatchParams>) -> Self {
+        OpPatchParamsRef(r)
+    }
+}
+
 /// OpPatchReturns is what OpPatch returns.
 #[derive(Default)]
 pub struct OpPatchReturns {
@@ -3887,6 +4726,12 @@ impl From<OpPatchReturns> for Val<OpPatchReturns> {
 
 /// OpPatchReturnsRef reads a OpPatchReturns through its fields.
 pub struct OpPatchReturnsRef(pub Ref<OpPatchReturns>);
+
+impl From<Ref<OpPatchReturns>> for OpPatchReturnsRef {
+    fn from(r: Ref<OpPatchReturns>) -> Self {
+        OpPatchReturnsRef(r)
+    }
+}
 
 /// The action op.#Patch of vela/op.
 pub const OP_PATCH: Action<OpPatchParams, OpPatchReturns, OpPatchReturnsRef> = Action::new("vela/op", "op.#Patch", OpPatchReturnsRef);
@@ -3911,6 +4756,12 @@ impl From<OpApplyInParallelParams> for Val<OpApplyInParallelParams> {
 /// OpApplyInParallelParamsRef reads a OpApplyInParallelParams through its fields.
 pub struct OpApplyInParallelParamsRef(pub Ref<OpApplyInParallelParams>);
 
+impl From<Ref<OpApplyInParallelParams>> for OpApplyInParallelParamsRef {
+    fn from(r: Ref<OpApplyInParallelParams>) -> Self {
+        OpApplyInParallelParamsRef(r)
+    }
+}
+
 /// OpApplyInParallelReturns is what OpApplyInParallel returns.
 #[derive(Default)]
 pub struct OpApplyInParallelReturns {
@@ -3930,6 +4781,12 @@ impl From<OpApplyInParallelReturns> for Val<OpApplyInParallelReturns> {
 
 /// OpApplyInParallelReturnsRef reads a OpApplyInParallelReturns through its fields.
 pub struct OpApplyInParallelReturnsRef(pub Ref<OpApplyInParallelReturns>);
+
+impl From<Ref<OpApplyInParallelReturns>> for OpApplyInParallelReturnsRef {
+    fn from(r: Ref<OpApplyInParallelReturns>) -> Self {
+        OpApplyInParallelReturnsRef(r)
+    }
+}
 
 /// The action op.#ApplyInParallel of vela/op.
 pub const OP_APPLY_IN_PARALLEL: Action<OpApplyInParallelParams, OpApplyInParallelReturns, OpApplyInParallelReturnsRef> = Action::new("vela/op", "op.#ApplyInParallel", OpApplyInParallelReturnsRef);
@@ -3954,6 +4811,12 @@ impl From<OpReadParams> for Val<OpReadParams> {
 /// OpReadParamsRef reads a OpReadParams through its fields.
 pub struct OpReadParamsRef(pub Ref<OpReadParams>);
 
+impl From<Ref<OpReadParams>> for OpReadParamsRef {
+    fn from(r: Ref<OpReadParams>) -> Self {
+        OpReadParamsRef(r)
+    }
+}
+
 /// OpReadReturns is what OpRead returns.
 #[derive(Default)]
 pub struct OpReadReturns {
@@ -3973,6 +4836,12 @@ impl From<OpReadReturns> for Val<OpReadReturns> {
 
 /// OpReadReturnsRef reads a OpReadReturns through its fields.
 pub struct OpReadReturnsRef(pub Ref<OpReadReturns>);
+
+impl From<Ref<OpReadReturns>> for OpReadReturnsRef {
+    fn from(r: Ref<OpReadReturns>) -> Self {
+        OpReadReturnsRef(r)
+    }
+}
 
 /// The action op.#Read of vela/op.
 pub const OP_READ: Action<OpReadParams, OpReadReturns, OpReadReturnsRef> = Action::new("vela/op", "op.#Read", OpReadReturnsRef);
@@ -3997,6 +4866,12 @@ impl From<OpListParams> for Val<OpListParams> {
 /// OpListParamsRef reads a OpListParams through its fields.
 pub struct OpListParamsRef(pub Ref<OpListParams>);
 
+impl From<Ref<OpListParams>> for OpListParamsRef {
+    fn from(r: Ref<OpListParams>) -> Self {
+        OpListParamsRef(r)
+    }
+}
+
 /// OpListReturns is what OpList returns.
 #[derive(Default)]
 pub struct OpListReturns {
@@ -4016,6 +4891,12 @@ impl From<OpListReturns> for Val<OpListReturns> {
 
 /// OpListReturnsRef reads a OpListReturns through its fields.
 pub struct OpListReturnsRef(pub Ref<OpListReturns>);
+
+impl From<Ref<OpListReturns>> for OpListReturnsRef {
+    fn from(r: Ref<OpListReturns>) -> Self {
+        OpListReturnsRef(r)
+    }
+}
 
 /// The action op.#List of vela/op.
 pub const OP_LIST: Action<OpListParams, OpListReturns, OpListReturnsRef> = Action::new("vela/op", "op.#List", OpListReturnsRef);
@@ -4040,6 +4921,12 @@ impl From<OpDeleteParams> for Val<OpDeleteParams> {
 /// OpDeleteParamsRef reads a OpDeleteParams through its fields.
 pub struct OpDeleteParamsRef(pub Ref<OpDeleteParams>);
 
+impl From<Ref<OpDeleteParams>> for OpDeleteParamsRef {
+    fn from(r: Ref<OpDeleteParams>) -> Self {
+        OpDeleteParamsRef(r)
+    }
+}
+
 /// OpDeleteReturns is what OpDelete returns.
 #[derive(Default)]
 pub struct OpDeleteReturns {
@@ -4059,6 +4946,12 @@ impl From<OpDeleteReturns> for Val<OpDeleteReturns> {
 
 /// OpDeleteReturnsRef reads a OpDeleteReturns through its fields.
 pub struct OpDeleteReturnsRef(pub Ref<OpDeleteReturns>);
+
+impl From<Ref<OpDeleteReturns>> for OpDeleteReturnsRef {
+    fn from(r: Ref<OpDeleteReturns>) -> Self {
+        OpDeleteReturnsRef(r)
+    }
+}
 
 /// The action op.#Delete of vela/op.
 pub const OP_DELETE: Action<OpDeleteParams, OpDeleteReturns, OpDeleteReturnsRef> = Action::new("vela/op", "op.#Delete", OpDeleteReturnsRef);
@@ -4083,6 +4976,12 @@ impl From<OpPromCheckParams> for Val<OpPromCheckParams> {
 /// OpPromCheckParamsRef reads a OpPromCheckParams through its fields.
 pub struct OpPromCheckParamsRef(pub Ref<OpPromCheckParams>);
 
+impl From<Ref<OpPromCheckParams>> for OpPromCheckParamsRef {
+    fn from(r: Ref<OpPromCheckParams>) -> Self {
+        OpPromCheckParamsRef(r)
+    }
+}
+
 /// OpPromCheckReturns is what OpPromCheck returns.
 #[derive(Default)]
 pub struct OpPromCheckReturns {
@@ -4102,6 +5001,12 @@ impl From<OpPromCheckReturns> for Val<OpPromCheckReturns> {
 
 /// OpPromCheckReturnsRef reads a OpPromCheckReturns through its fields.
 pub struct OpPromCheckReturnsRef(pub Ref<OpPromCheckReturns>);
+
+impl From<Ref<OpPromCheckReturns>> for OpPromCheckReturnsRef {
+    fn from(r: Ref<OpPromCheckReturns>) -> Self {
+        OpPromCheckReturnsRef(r)
+    }
+}
 
 /// The action op.#PromCheck of vela/op.
 pub const OP_PROM_CHECK: Action<OpPromCheckParams, OpPromCheckReturns, OpPromCheckReturnsRef> = Action::new("vela/op", "op.#PromCheck", OpPromCheckReturnsRef);
@@ -4126,6 +5031,12 @@ impl From<OpDateToTimestampParams> for Val<OpDateToTimestampParams> {
 /// OpDateToTimestampParamsRef reads a OpDateToTimestampParams through its fields.
 pub struct OpDateToTimestampParamsRef(pub Ref<OpDateToTimestampParams>);
 
+impl From<Ref<OpDateToTimestampParams>> for OpDateToTimestampParamsRef {
+    fn from(r: Ref<OpDateToTimestampParams>) -> Self {
+        OpDateToTimestampParamsRef(r)
+    }
+}
+
 /// OpDateToTimestampReturns is what OpDateToTimestamp returns.
 #[derive(Default)]
 pub struct OpDateToTimestampReturns {
@@ -4145,6 +5056,12 @@ impl From<OpDateToTimestampReturns> for Val<OpDateToTimestampReturns> {
 
 /// OpDateToTimestampReturnsRef reads a OpDateToTimestampReturns through its fields.
 pub struct OpDateToTimestampReturnsRef(pub Ref<OpDateToTimestampReturns>);
+
+impl From<Ref<OpDateToTimestampReturns>> for OpDateToTimestampReturnsRef {
+    fn from(r: Ref<OpDateToTimestampReturns>) -> Self {
+        OpDateToTimestampReturnsRef(r)
+    }
+}
 
 /// The action op.#DateToTimestamp of vela/op.
 pub const OP_DATE_TO_TIMESTAMP: Action<OpDateToTimestampParams, OpDateToTimestampReturns, OpDateToTimestampReturnsRef> = Action::new("vela/op", "op.#DateToTimestamp", OpDateToTimestampReturnsRef);
@@ -4169,6 +5086,12 @@ impl From<OpTimestampToDateParams> for Val<OpTimestampToDateParams> {
 /// OpTimestampToDateParamsRef reads a OpTimestampToDateParams through its fields.
 pub struct OpTimestampToDateParamsRef(pub Ref<OpTimestampToDateParams>);
 
+impl From<Ref<OpTimestampToDateParams>> for OpTimestampToDateParamsRef {
+    fn from(r: Ref<OpTimestampToDateParams>) -> Self {
+        OpTimestampToDateParamsRef(r)
+    }
+}
+
 /// OpTimestampToDateReturns is what OpTimestampToDate returns.
 #[derive(Default)]
 pub struct OpTimestampToDateReturns {
@@ -4188,6 +5111,12 @@ impl From<OpTimestampToDateReturns> for Val<OpTimestampToDateReturns> {
 
 /// OpTimestampToDateReturnsRef reads a OpTimestampToDateReturns through its fields.
 pub struct OpTimestampToDateReturnsRef(pub Ref<OpTimestampToDateReturns>);
+
+impl From<Ref<OpTimestampToDateReturns>> for OpTimestampToDateReturnsRef {
+    fn from(r: Ref<OpTimestampToDateReturns>) -> Self {
+        OpTimestampToDateReturnsRef(r)
+    }
+}
 
 /// The action op.#TimestampToDate of vela/op.
 pub const OP_TIMESTAMP_TO_DATE: Action<OpTimestampToDateParams, OpTimestampToDateReturns, OpTimestampToDateReturnsRef> = Action::new("vela/op", "op.#TimestampToDate", OpTimestampToDateReturnsRef);
@@ -4212,6 +5141,12 @@ impl From<OpPatchK8sObjectParams> for Val<OpPatchK8sObjectParams> {
 /// OpPatchK8sObjectParamsRef reads a OpPatchK8sObjectParams through its fields.
 pub struct OpPatchK8sObjectParamsRef(pub Ref<OpPatchK8sObjectParams>);
 
+impl From<Ref<OpPatchK8sObjectParams>> for OpPatchK8sObjectParamsRef {
+    fn from(r: Ref<OpPatchK8sObjectParams>) -> Self {
+        OpPatchK8sObjectParamsRef(r)
+    }
+}
+
 /// OpPatchK8sObjectReturns is what OpPatchK8sObject returns.
 #[derive(Default)]
 pub struct OpPatchK8sObjectReturns {
@@ -4231,6 +5166,12 @@ impl From<OpPatchK8sObjectReturns> for Val<OpPatchK8sObjectReturns> {
 
 /// OpPatchK8sObjectReturnsRef reads a OpPatchK8sObjectReturns through its fields.
 pub struct OpPatchK8sObjectReturnsRef(pub Ref<OpPatchK8sObjectReturns>);
+
+impl From<Ref<OpPatchK8sObjectReturns>> for OpPatchK8sObjectReturnsRef {
+    fn from(r: Ref<OpPatchK8sObjectReturns>) -> Self {
+        OpPatchK8sObjectReturnsRef(r)
+    }
+}
 
 /// The action op.#PatchK8sObject of vela/op.
 pub const OP_PATCH_K8S_OBJECT: Action<OpPatchK8sObjectParams, OpPatchK8sObjectReturns, OpPatchK8sObjectReturnsRef> = Action::new("vela/op", "op.#PatchK8sObject", OpPatchK8sObjectReturnsRef);
@@ -4255,6 +5196,12 @@ impl From<OpConvertStringParams> for Val<OpConvertStringParams> {
 /// OpConvertStringParamsRef reads a OpConvertStringParams through its fields.
 pub struct OpConvertStringParamsRef(pub Ref<OpConvertStringParams>);
 
+impl From<Ref<OpConvertStringParams>> for OpConvertStringParamsRef {
+    fn from(r: Ref<OpConvertStringParams>) -> Self {
+        OpConvertStringParamsRef(r)
+    }
+}
+
 /// OpConvertStringReturns is what OpConvertString returns.
 #[derive(Default)]
 pub struct OpConvertStringReturns {
@@ -4274,6 +5221,12 @@ impl From<OpConvertStringReturns> for Val<OpConvertStringReturns> {
 
 /// OpConvertStringReturnsRef reads a OpConvertStringReturns through its fields.
 pub struct OpConvertStringReturnsRef(pub Ref<OpConvertStringReturns>);
+
+impl From<Ref<OpConvertStringReturns>> for OpConvertStringReturnsRef {
+    fn from(r: Ref<OpConvertStringReturns>) -> Self {
+        OpConvertStringReturnsRef(r)
+    }
+}
 
 /// The action op.#ConvertString of vela/op.
 pub const OP_CONVERT_STRING: Action<OpConvertStringParams, OpConvertStringReturns, OpConvertStringReturnsRef> = Action::new("vela/op", "op.#ConvertString", OpConvertStringReturnsRef);
@@ -4298,6 +5251,12 @@ impl From<OpLogParams> for Val<OpLogParams> {
 /// OpLogParamsRef reads a OpLogParams through its fields.
 pub struct OpLogParamsRef(pub Ref<OpLogParams>);
 
+impl From<Ref<OpLogParams>> for OpLogParamsRef {
+    fn from(r: Ref<OpLogParams>) -> Self {
+        OpLogParamsRef(r)
+    }
+}
+
 /// OpLogReturns is what OpLog returns.
 #[derive(Default)]
 pub struct OpLogReturns {
@@ -4317,6 +5276,12 @@ impl From<OpLogReturns> for Val<OpLogReturns> {
 
 /// OpLogReturnsRef reads a OpLogReturns through its fields.
 pub struct OpLogReturnsRef(pub Ref<OpLogReturns>);
+
+impl From<Ref<OpLogReturns>> for OpLogReturnsRef {
+    fn from(r: Ref<OpLogReturns>) -> Self {
+        OpLogReturnsRef(r)
+    }
+}
 
 /// The action op.#Log of vela/op.
 pub const OP_LOG: Action<OpLogParams, OpLogReturns, OpLogReturnsRef> = Action::new("vela/op", "op.#Log", OpLogReturnsRef);
@@ -4341,6 +5306,12 @@ impl From<OpDoVarParams> for Val<OpDoVarParams> {
 /// OpDoVarParamsRef reads a OpDoVarParams through its fields.
 pub struct OpDoVarParamsRef(pub Ref<OpDoVarParams>);
 
+impl From<Ref<OpDoVarParams>> for OpDoVarParamsRef {
+    fn from(r: Ref<OpDoVarParams>) -> Self {
+        OpDoVarParamsRef(r)
+    }
+}
+
 /// OpDoVarReturns is what OpDoVar returns.
 #[derive(Default)]
 pub struct OpDoVarReturns {
@@ -4360,6 +5331,12 @@ impl From<OpDoVarReturns> for Val<OpDoVarReturns> {
 
 /// OpDoVarReturnsRef reads a OpDoVarReturns through its fields.
 pub struct OpDoVarReturnsRef(pub Ref<OpDoVarReturns>);
+
+impl From<Ref<OpDoVarReturns>> for OpDoVarReturnsRef {
+    fn from(r: Ref<OpDoVarReturns>) -> Self {
+        OpDoVarReturnsRef(r)
+    }
+}
 
 /// The action op.#DoVar of vela/op.
 pub const OP_DO_VAR: Action<OpDoVarParams, OpDoVarReturns, OpDoVarReturnsRef> = Action::new("vela/op", "op.#DoVar", OpDoVarReturnsRef);
@@ -4384,6 +5361,12 @@ impl From<OpConditionalWaitParams> for Val<OpConditionalWaitParams> {
 /// OpConditionalWaitParamsRef reads a OpConditionalWaitParams through its fields.
 pub struct OpConditionalWaitParamsRef(pub Ref<OpConditionalWaitParams>);
 
+impl From<Ref<OpConditionalWaitParams>> for OpConditionalWaitParamsRef {
+    fn from(r: Ref<OpConditionalWaitParams>) -> Self {
+        OpConditionalWaitParamsRef(r)
+    }
+}
+
 /// OpConditionalWaitReturns is what OpConditionalWait returns.
 #[derive(Default)]
 pub struct OpConditionalWaitReturns {
@@ -4403,6 +5386,12 @@ impl From<OpConditionalWaitReturns> for Val<OpConditionalWaitReturns> {
 
 /// OpConditionalWaitReturnsRef reads a OpConditionalWaitReturns through its fields.
 pub struct OpConditionalWaitReturnsRef(pub Ref<OpConditionalWaitReturns>);
+
+impl From<Ref<OpConditionalWaitReturns>> for OpConditionalWaitReturnsRef {
+    fn from(r: Ref<OpConditionalWaitReturns>) -> Self {
+        OpConditionalWaitReturnsRef(r)
+    }
+}
 
 /// The action op.#ConditionalWait of vela/op.
 pub const OP_CONDITIONAL_WAIT: Action<OpConditionalWaitParams, OpConditionalWaitReturns, OpConditionalWaitReturnsRef> = Action::new("vela/op", "op.#ConditionalWait", OpConditionalWaitReturnsRef);
@@ -4427,6 +5416,12 @@ impl From<OpSuspendParams> for Val<OpSuspendParams> {
 /// OpSuspendParamsRef reads a OpSuspendParams through its fields.
 pub struct OpSuspendParamsRef(pub Ref<OpSuspendParams>);
 
+impl From<Ref<OpSuspendParams>> for OpSuspendParamsRef {
+    fn from(r: Ref<OpSuspendParams>) -> Self {
+        OpSuspendParamsRef(r)
+    }
+}
+
 /// OpSuspendReturns is what OpSuspend returns.
 #[derive(Default)]
 pub struct OpSuspendReturns {
@@ -4446,6 +5441,12 @@ impl From<OpSuspendReturns> for Val<OpSuspendReturns> {
 
 /// OpSuspendReturnsRef reads a OpSuspendReturns through its fields.
 pub struct OpSuspendReturnsRef(pub Ref<OpSuspendReturns>);
+
+impl From<Ref<OpSuspendReturns>> for OpSuspendReturnsRef {
+    fn from(r: Ref<OpSuspendReturns>) -> Self {
+        OpSuspendReturnsRef(r)
+    }
+}
 
 /// The action op.#Suspend of vela/op.
 pub const OP_SUSPEND: Action<OpSuspendParams, OpSuspendReturns, OpSuspendReturnsRef> = Action::new("vela/op", "op.#Suspend", OpSuspendReturnsRef);
@@ -4470,6 +5471,12 @@ impl From<OpBreakParams> for Val<OpBreakParams> {
 /// OpBreakParamsRef reads a OpBreakParams through its fields.
 pub struct OpBreakParamsRef(pub Ref<OpBreakParams>);
 
+impl From<Ref<OpBreakParams>> for OpBreakParamsRef {
+    fn from(r: Ref<OpBreakParams>) -> Self {
+        OpBreakParamsRef(r)
+    }
+}
+
 /// OpBreakReturns is what OpBreak returns.
 #[derive(Default)]
 pub struct OpBreakReturns {
@@ -4489,6 +5496,12 @@ impl From<OpBreakReturns> for Val<OpBreakReturns> {
 
 /// OpBreakReturnsRef reads a OpBreakReturns through its fields.
 pub struct OpBreakReturnsRef(pub Ref<OpBreakReturns>);
+
+impl From<Ref<OpBreakReturns>> for OpBreakReturnsRef {
+    fn from(r: Ref<OpBreakReturns>) -> Self {
+        OpBreakReturnsRef(r)
+    }
+}
 
 /// The action op.#Break of vela/op.
 pub const OP_BREAK: Action<OpBreakParams, OpBreakReturns, OpBreakReturnsRef> = Action::new("vela/op", "op.#Break", OpBreakReturnsRef);
@@ -4513,6 +5526,12 @@ impl From<OpFailParams> for Val<OpFailParams> {
 /// OpFailParamsRef reads a OpFailParams through its fields.
 pub struct OpFailParamsRef(pub Ref<OpFailParams>);
 
+impl From<Ref<OpFailParams>> for OpFailParamsRef {
+    fn from(r: Ref<OpFailParams>) -> Self {
+        OpFailParamsRef(r)
+    }
+}
+
 /// OpFailReturns is what OpFail returns.
 #[derive(Default)]
 pub struct OpFailReturns {
@@ -4532,6 +5551,12 @@ impl From<OpFailReturns> for Val<OpFailReturns> {
 
 /// OpFailReturnsRef reads a OpFailReturns through its fields.
 pub struct OpFailReturnsRef(pub Ref<OpFailReturns>);
+
+impl From<Ref<OpFailReturns>> for OpFailReturnsRef {
+    fn from(r: Ref<OpFailReturns>) -> Self {
+        OpFailReturnsRef(r)
+    }
+}
 
 /// The action op.#Fail of vela/op.
 pub const OP_FAIL: Action<OpFailParams, OpFailReturns, OpFailReturnsRef> = Action::new("vela/op", "op.#Fail", OpFailReturnsRef);
@@ -4556,6 +5581,12 @@ impl From<OpMessageParams> for Val<OpMessageParams> {
 /// OpMessageParamsRef reads a OpMessageParams through its fields.
 pub struct OpMessageParamsRef(pub Ref<OpMessageParams>);
 
+impl From<Ref<OpMessageParams>> for OpMessageParamsRef {
+    fn from(r: Ref<OpMessageParams>) -> Self {
+        OpMessageParamsRef(r)
+    }
+}
+
 /// OpMessageReturns is what OpMessage returns.
 #[derive(Default)]
 pub struct OpMessageReturns {
@@ -4575,6 +5606,12 @@ impl From<OpMessageReturns> for Val<OpMessageReturns> {
 
 /// OpMessageReturnsRef reads a OpMessageReturns through its fields.
 pub struct OpMessageReturnsRef(pub Ref<OpMessageReturns>);
+
+impl From<Ref<OpMessageReturns>> for OpMessageReturnsRef {
+    fn from(r: Ref<OpMessageReturns>) -> Self {
+        OpMessageReturnsRef(r)
+    }
+}
 
 /// The action op.#Message of vela/op.
 pub const OP_MESSAGE: Action<OpMessageParams, OpMessageReturns, OpMessageReturnsRef> = Action::new("vela/op", "op.#Message", OpMessageReturnsRef);
@@ -4599,6 +5636,12 @@ impl From<QlListResourcesInAppParams> for Val<QlListResourcesInAppParams> {
 /// QlListResourcesInAppParamsRef reads a QlListResourcesInAppParams through its fields.
 pub struct QlListResourcesInAppParamsRef(pub Ref<QlListResourcesInAppParams>);
 
+impl From<Ref<QlListResourcesInAppParams>> for QlListResourcesInAppParamsRef {
+    fn from(r: Ref<QlListResourcesInAppParams>) -> Self {
+        QlListResourcesInAppParamsRef(r)
+    }
+}
+
 /// QlListResourcesInAppReturns is what QlListResourcesInApp returns.
 #[derive(Default)]
 pub struct QlListResourcesInAppReturns {
@@ -4618,6 +5661,12 @@ impl From<QlListResourcesInAppReturns> for Val<QlListResourcesInAppReturns> {
 
 /// QlListResourcesInAppReturnsRef reads a QlListResourcesInAppReturns through its fields.
 pub struct QlListResourcesInAppReturnsRef(pub Ref<QlListResourcesInAppReturns>);
+
+impl From<Ref<QlListResourcesInAppReturns>> for QlListResourcesInAppReturnsRef {
+    fn from(r: Ref<QlListResourcesInAppReturns>) -> Self {
+        QlListResourcesInAppReturnsRef(r)
+    }
+}
 
 /// The action ql.#ListResourcesInApp of vela/ql.
 pub const QL_LIST_RESOURCES_IN_APP: Action<QlListResourcesInAppParams, QlListResourcesInAppReturns, QlListResourcesInAppReturnsRef> = Action::new("vela/ql", "ql.#ListResourcesInApp", QlListResourcesInAppReturnsRef);
@@ -4642,6 +5691,12 @@ impl From<QlListAppliedResourcesParams> for Val<QlListAppliedResourcesParams> {
 /// QlListAppliedResourcesParamsRef reads a QlListAppliedResourcesParams through its fields.
 pub struct QlListAppliedResourcesParamsRef(pub Ref<QlListAppliedResourcesParams>);
 
+impl From<Ref<QlListAppliedResourcesParams>> for QlListAppliedResourcesParamsRef {
+    fn from(r: Ref<QlListAppliedResourcesParams>) -> Self {
+        QlListAppliedResourcesParamsRef(r)
+    }
+}
+
 /// QlListAppliedResourcesReturns is what QlListAppliedResources returns.
 #[derive(Default)]
 pub struct QlListAppliedResourcesReturns {
@@ -4661,6 +5716,12 @@ impl From<QlListAppliedResourcesReturns> for Val<QlListAppliedResourcesReturns> 
 
 /// QlListAppliedResourcesReturnsRef reads a QlListAppliedResourcesReturns through its fields.
 pub struct QlListAppliedResourcesReturnsRef(pub Ref<QlListAppliedResourcesReturns>);
+
+impl From<Ref<QlListAppliedResourcesReturns>> for QlListAppliedResourcesReturnsRef {
+    fn from(r: Ref<QlListAppliedResourcesReturns>) -> Self {
+        QlListAppliedResourcesReturnsRef(r)
+    }
+}
 
 /// The action ql.#ListAppliedResources of vela/ql.
 pub const QL_LIST_APPLIED_RESOURCES: Action<QlListAppliedResourcesParams, QlListAppliedResourcesReturns, QlListAppliedResourcesReturnsRef> = Action::new("vela/ql", "ql.#ListAppliedResources", QlListAppliedResourcesReturnsRef);
@@ -4685,6 +5746,12 @@ impl From<QlCollectPodsParams> for Val<QlCollectPodsParams> {
 /// QlCollectPodsParamsRef reads a QlCollectPodsParams through its fields.
 pub struct QlCollectPodsParamsRef(pub Ref<QlCollectPodsParams>);
 
+impl From<Ref<QlCollectPodsParams>> for QlCollectPodsParamsRef {
+    fn from(r: Ref<QlCollectPodsParams>) -> Self {
+        QlCollectPodsParamsRef(r)
+    }
+}
+
 /// QlCollectPodsReturns is what QlCollectPods returns.
 #[derive(Default)]
 pub struct QlCollectPodsReturns {
@@ -4704,6 +5771,12 @@ impl From<QlCollectPodsReturns> for Val<QlCollectPodsReturns> {
 
 /// QlCollectPodsReturnsRef reads a QlCollectPodsReturns through its fields.
 pub struct QlCollectPodsReturnsRef(pub Ref<QlCollectPodsReturns>);
+
+impl From<Ref<QlCollectPodsReturns>> for QlCollectPodsReturnsRef {
+    fn from(r: Ref<QlCollectPodsReturns>) -> Self {
+        QlCollectPodsReturnsRef(r)
+    }
+}
 
 /// The action ql.#CollectPods of vela/ql.
 pub const QL_COLLECT_PODS: Action<QlCollectPodsParams, QlCollectPodsReturns, QlCollectPodsReturnsRef> = Action::new("vela/ql", "ql.#CollectPods", QlCollectPodsReturnsRef);
@@ -4728,6 +5801,12 @@ impl From<QlCollectServicesParams> for Val<QlCollectServicesParams> {
 /// QlCollectServicesParamsRef reads a QlCollectServicesParams through its fields.
 pub struct QlCollectServicesParamsRef(pub Ref<QlCollectServicesParams>);
 
+impl From<Ref<QlCollectServicesParams>> for QlCollectServicesParamsRef {
+    fn from(r: Ref<QlCollectServicesParams>) -> Self {
+        QlCollectServicesParamsRef(r)
+    }
+}
+
 /// QlCollectServicesReturns is what QlCollectServices returns.
 #[derive(Default)]
 pub struct QlCollectServicesReturns {
@@ -4747,6 +5826,12 @@ impl From<QlCollectServicesReturns> for Val<QlCollectServicesReturns> {
 
 /// QlCollectServicesReturnsRef reads a QlCollectServicesReturns through its fields.
 pub struct QlCollectServicesReturnsRef(pub Ref<QlCollectServicesReturns>);
+
+impl From<Ref<QlCollectServicesReturns>> for QlCollectServicesReturnsRef {
+    fn from(r: Ref<QlCollectServicesReturns>) -> Self {
+        QlCollectServicesReturnsRef(r)
+    }
+}
 
 /// The action ql.#CollectServices of vela/ql.
 pub const QL_COLLECT_SERVICES: Action<QlCollectServicesParams, QlCollectServicesReturns, QlCollectServicesReturnsRef> = Action::new("vela/ql", "ql.#CollectServices", QlCollectServicesReturnsRef);
@@ -4771,6 +5856,12 @@ impl From<QlSearchEventsParams> for Val<QlSearchEventsParams> {
 /// QlSearchEventsParamsRef reads a QlSearchEventsParams through its fields.
 pub struct QlSearchEventsParamsRef(pub Ref<QlSearchEventsParams>);
 
+impl From<Ref<QlSearchEventsParams>> for QlSearchEventsParamsRef {
+    fn from(r: Ref<QlSearchEventsParams>) -> Self {
+        QlSearchEventsParamsRef(r)
+    }
+}
+
 /// QlSearchEventsReturns is what QlSearchEvents returns.
 #[derive(Default)]
 pub struct QlSearchEventsReturns {
@@ -4790,6 +5881,12 @@ impl From<QlSearchEventsReturns> for Val<QlSearchEventsReturns> {
 
 /// QlSearchEventsReturnsRef reads a QlSearchEventsReturns through its fields.
 pub struct QlSearchEventsReturnsRef(pub Ref<QlSearchEventsReturns>);
+
+impl From<Ref<QlSearchEventsReturns>> for QlSearchEventsReturnsRef {
+    fn from(r: Ref<QlSearchEventsReturns>) -> Self {
+        QlSearchEventsReturnsRef(r)
+    }
+}
 
 /// The action ql.#SearchEvents of vela/ql.
 pub const QL_SEARCH_EVENTS: Action<QlSearchEventsParams, QlSearchEventsReturns, QlSearchEventsReturnsRef> = Action::new("vela/ql", "ql.#SearchEvents", QlSearchEventsReturnsRef);
@@ -4814,6 +5911,12 @@ impl From<QlCollectLogsInPodParams> for Val<QlCollectLogsInPodParams> {
 /// QlCollectLogsInPodParamsRef reads a QlCollectLogsInPodParams through its fields.
 pub struct QlCollectLogsInPodParamsRef(pub Ref<QlCollectLogsInPodParams>);
 
+impl From<Ref<QlCollectLogsInPodParams>> for QlCollectLogsInPodParamsRef {
+    fn from(r: Ref<QlCollectLogsInPodParams>) -> Self {
+        QlCollectLogsInPodParamsRef(r)
+    }
+}
+
 /// QlCollectLogsInPodReturns is what QlCollectLogsInPod returns.
 #[derive(Default)]
 pub struct QlCollectLogsInPodReturns {
@@ -4833,6 +5936,12 @@ impl From<QlCollectLogsInPodReturns> for Val<QlCollectLogsInPodReturns> {
 
 /// QlCollectLogsInPodReturnsRef reads a QlCollectLogsInPodReturns through its fields.
 pub struct QlCollectLogsInPodReturnsRef(pub Ref<QlCollectLogsInPodReturns>);
+
+impl From<Ref<QlCollectLogsInPodReturns>> for QlCollectLogsInPodReturnsRef {
+    fn from(r: Ref<QlCollectLogsInPodReturns>) -> Self {
+        QlCollectLogsInPodReturnsRef(r)
+    }
+}
 
 /// The action ql.#CollectLogsInPod of vela/ql.
 pub const QL_COLLECT_LOGS_IN_POD: Action<QlCollectLogsInPodParams, QlCollectLogsInPodReturns, QlCollectLogsInPodReturnsRef> = Action::new("vela/ql", "ql.#CollectLogsInPod", QlCollectLogsInPodReturnsRef);
@@ -4857,6 +5966,12 @@ impl From<QlCollectServiceEndpointsParams> for Val<QlCollectServiceEndpointsPara
 /// QlCollectServiceEndpointsParamsRef reads a QlCollectServiceEndpointsParams through its fields.
 pub struct QlCollectServiceEndpointsParamsRef(pub Ref<QlCollectServiceEndpointsParams>);
 
+impl From<Ref<QlCollectServiceEndpointsParams>> for QlCollectServiceEndpointsParamsRef {
+    fn from(r: Ref<QlCollectServiceEndpointsParams>) -> Self {
+        QlCollectServiceEndpointsParamsRef(r)
+    }
+}
+
 /// QlCollectServiceEndpointsReturns is what QlCollectServiceEndpoints returns.
 #[derive(Default)]
 pub struct QlCollectServiceEndpointsReturns {
@@ -4876,6 +5991,12 @@ impl From<QlCollectServiceEndpointsReturns> for Val<QlCollectServiceEndpointsRet
 
 /// QlCollectServiceEndpointsReturnsRef reads a QlCollectServiceEndpointsReturns through its fields.
 pub struct QlCollectServiceEndpointsReturnsRef(pub Ref<QlCollectServiceEndpointsReturns>);
+
+impl From<Ref<QlCollectServiceEndpointsReturns>> for QlCollectServiceEndpointsReturnsRef {
+    fn from(r: Ref<QlCollectServiceEndpointsReturns>) -> Self {
+        QlCollectServiceEndpointsReturnsRef(r)
+    }
+}
 
 /// The action ql.#CollectServiceEndpoints of vela/ql.
 pub const QL_COLLECT_SERVICE_ENDPOINTS: Action<QlCollectServiceEndpointsParams, QlCollectServiceEndpointsReturns, QlCollectServiceEndpointsReturnsRef> = Action::new("vela/ql", "ql.#CollectServiceEndpoints", QlCollectServiceEndpointsReturnsRef);
@@ -4900,6 +6021,12 @@ impl From<QlGetApplicationTreeParams> for Val<QlGetApplicationTreeParams> {
 /// QlGetApplicationTreeParamsRef reads a QlGetApplicationTreeParams through its fields.
 pub struct QlGetApplicationTreeParamsRef(pub Ref<QlGetApplicationTreeParams>);
 
+impl From<Ref<QlGetApplicationTreeParams>> for QlGetApplicationTreeParamsRef {
+    fn from(r: Ref<QlGetApplicationTreeParams>) -> Self {
+        QlGetApplicationTreeParamsRef(r)
+    }
+}
+
 /// QlGetApplicationTreeReturns is what QlGetApplicationTree returns.
 #[derive(Default)]
 pub struct QlGetApplicationTreeReturns {
@@ -4919,6 +6046,12 @@ impl From<QlGetApplicationTreeReturns> for Val<QlGetApplicationTreeReturns> {
 
 /// QlGetApplicationTreeReturnsRef reads a QlGetApplicationTreeReturns through its fields.
 pub struct QlGetApplicationTreeReturnsRef(pub Ref<QlGetApplicationTreeReturns>);
+
+impl From<Ref<QlGetApplicationTreeReturns>> for QlGetApplicationTreeReturnsRef {
+    fn from(r: Ref<QlGetApplicationTreeReturns>) -> Self {
+        QlGetApplicationTreeReturnsRef(r)
+    }
+}
 
 /// The action ql.#GetApplicationTree of vela/ql.
 pub const QL_GET_APPLICATION_TREE: Action<QlGetApplicationTreeParams, QlGetApplicationTreeReturns, QlGetApplicationTreeReturnsRef> = Action::new("vela/ql", "ql.#GetApplicationTree", QlGetApplicationTreeReturnsRef);
@@ -4943,6 +6076,12 @@ impl From<QlApplyParams> for Val<QlApplyParams> {
 /// QlApplyParamsRef reads a QlApplyParams through its fields.
 pub struct QlApplyParamsRef(pub Ref<QlApplyParams>);
 
+impl From<Ref<QlApplyParams>> for QlApplyParamsRef {
+    fn from(r: Ref<QlApplyParams>) -> Self {
+        QlApplyParamsRef(r)
+    }
+}
+
 /// QlApplyReturns is what QlApply returns.
 #[derive(Default)]
 pub struct QlApplyReturns {
@@ -4962,6 +6101,12 @@ impl From<QlApplyReturns> for Val<QlApplyReturns> {
 
 /// QlApplyReturnsRef reads a QlApplyReturns through its fields.
 pub struct QlApplyReturnsRef(pub Ref<QlApplyReturns>);
+
+impl From<Ref<QlApplyReturns>> for QlApplyReturnsRef {
+    fn from(r: Ref<QlApplyReturns>) -> Self {
+        QlApplyReturnsRef(r)
+    }
+}
 
 /// The action ql.#Apply of vela/ql.
 pub const QL_APPLY: Action<QlApplyParams, QlApplyReturns, QlApplyReturnsRef> = Action::new("vela/ql", "ql.#Apply", QlApplyReturnsRef);
@@ -4986,6 +6131,12 @@ impl From<QlPatchParams> for Val<QlPatchParams> {
 /// QlPatchParamsRef reads a QlPatchParams through its fields.
 pub struct QlPatchParamsRef(pub Ref<QlPatchParams>);
 
+impl From<Ref<QlPatchParams>> for QlPatchParamsRef {
+    fn from(r: Ref<QlPatchParams>) -> Self {
+        QlPatchParamsRef(r)
+    }
+}
+
 /// QlPatchReturns is what QlPatch returns.
 #[derive(Default)]
 pub struct QlPatchReturns {
@@ -5005,6 +6156,12 @@ impl From<QlPatchReturns> for Val<QlPatchReturns> {
 
 /// QlPatchReturnsRef reads a QlPatchReturns through its fields.
 pub struct QlPatchReturnsRef(pub Ref<QlPatchReturns>);
+
+impl From<Ref<QlPatchReturns>> for QlPatchReturnsRef {
+    fn from(r: Ref<QlPatchReturns>) -> Self {
+        QlPatchReturnsRef(r)
+    }
+}
 
 /// The action ql.#Patch of vela/ql.
 pub const QL_PATCH: Action<QlPatchParams, QlPatchReturns, QlPatchReturnsRef> = Action::new("vela/ql", "ql.#Patch", QlPatchReturnsRef);
@@ -5029,6 +6186,12 @@ impl From<QlApplyInParallelParams> for Val<QlApplyInParallelParams> {
 /// QlApplyInParallelParamsRef reads a QlApplyInParallelParams through its fields.
 pub struct QlApplyInParallelParamsRef(pub Ref<QlApplyInParallelParams>);
 
+impl From<Ref<QlApplyInParallelParams>> for QlApplyInParallelParamsRef {
+    fn from(r: Ref<QlApplyInParallelParams>) -> Self {
+        QlApplyInParallelParamsRef(r)
+    }
+}
+
 /// QlApplyInParallelReturns is what QlApplyInParallel returns.
 #[derive(Default)]
 pub struct QlApplyInParallelReturns {
@@ -5048,6 +6211,12 @@ impl From<QlApplyInParallelReturns> for Val<QlApplyInParallelReturns> {
 
 /// QlApplyInParallelReturnsRef reads a QlApplyInParallelReturns through its fields.
 pub struct QlApplyInParallelReturnsRef(pub Ref<QlApplyInParallelReturns>);
+
+impl From<Ref<QlApplyInParallelReturns>> for QlApplyInParallelReturnsRef {
+    fn from(r: Ref<QlApplyInParallelReturns>) -> Self {
+        QlApplyInParallelReturnsRef(r)
+    }
+}
 
 /// The action ql.#ApplyInParallel of vela/ql.
 pub const QL_APPLY_IN_PARALLEL: Action<QlApplyInParallelParams, QlApplyInParallelReturns, QlApplyInParallelReturnsRef> = Action::new("vela/ql", "ql.#ApplyInParallel", QlApplyInParallelReturnsRef);
@@ -5072,6 +6241,12 @@ impl From<QlReadParams> for Val<QlReadParams> {
 /// QlReadParamsRef reads a QlReadParams through its fields.
 pub struct QlReadParamsRef(pub Ref<QlReadParams>);
 
+impl From<Ref<QlReadParams>> for QlReadParamsRef {
+    fn from(r: Ref<QlReadParams>) -> Self {
+        QlReadParamsRef(r)
+    }
+}
+
 /// QlReadReturns is what QlRead returns.
 #[derive(Default)]
 pub struct QlReadReturns {
@@ -5091,6 +6266,12 @@ impl From<QlReadReturns> for Val<QlReadReturns> {
 
 /// QlReadReturnsRef reads a QlReadReturns through its fields.
 pub struct QlReadReturnsRef(pub Ref<QlReadReturns>);
+
+impl From<Ref<QlReadReturns>> for QlReadReturnsRef {
+    fn from(r: Ref<QlReadReturns>) -> Self {
+        QlReadReturnsRef(r)
+    }
+}
 
 /// The action ql.#Read of vela/ql.
 pub const QL_READ: Action<QlReadParams, QlReadReturns, QlReadReturnsRef> = Action::new("vela/ql", "ql.#Read", QlReadReturnsRef);
@@ -5115,6 +6296,12 @@ impl From<QlListParams> for Val<QlListParams> {
 /// QlListParamsRef reads a QlListParams through its fields.
 pub struct QlListParamsRef(pub Ref<QlListParams>);
 
+impl From<Ref<QlListParams>> for QlListParamsRef {
+    fn from(r: Ref<QlListParams>) -> Self {
+        QlListParamsRef(r)
+    }
+}
+
 /// QlListReturns is what QlList returns.
 #[derive(Default)]
 pub struct QlListReturns {
@@ -5134,6 +6321,12 @@ impl From<QlListReturns> for Val<QlListReturns> {
 
 /// QlListReturnsRef reads a QlListReturns through its fields.
 pub struct QlListReturnsRef(pub Ref<QlListReturns>);
+
+impl From<Ref<QlListReturns>> for QlListReturnsRef {
+    fn from(r: Ref<QlListReturns>) -> Self {
+        QlListReturnsRef(r)
+    }
+}
 
 /// The action ql.#List of vela/ql.
 pub const QL_LIST: Action<QlListParams, QlListReturns, QlListReturnsRef> = Action::new("vela/ql", "ql.#List", QlListReturnsRef);
@@ -5158,6 +6351,12 @@ impl From<QlDeleteParams> for Val<QlDeleteParams> {
 /// QlDeleteParamsRef reads a QlDeleteParams through its fields.
 pub struct QlDeleteParamsRef(pub Ref<QlDeleteParams>);
 
+impl From<Ref<QlDeleteParams>> for QlDeleteParamsRef {
+    fn from(r: Ref<QlDeleteParams>) -> Self {
+        QlDeleteParamsRef(r)
+    }
+}
+
 /// QlDeleteReturns is what QlDelete returns.
 #[derive(Default)]
 pub struct QlDeleteReturns {
@@ -5177,6 +6376,12 @@ impl From<QlDeleteReturns> for Val<QlDeleteReturns> {
 
 /// QlDeleteReturnsRef reads a QlDeleteReturns through its fields.
 pub struct QlDeleteReturnsRef(pub Ref<QlDeleteReturns>);
+
+impl From<Ref<QlDeleteReturns>> for QlDeleteReturnsRef {
+    fn from(r: Ref<QlDeleteReturns>) -> Self {
+        QlDeleteReturnsRef(r)
+    }
+}
 
 /// The action ql.#Delete of vela/ql.
 pub const QL_DELETE: Action<QlDeleteParams, QlDeleteReturns, QlDeleteReturnsRef> = Action::new("vela/ql", "ql.#Delete", QlDeleteReturnsRef);
@@ -5205,6 +6410,12 @@ impl From<QueryListResourcesInAppParamsAppFilter> for Val<QueryListResourcesInAp
 
 /// QueryListResourcesInAppParamsAppFilterRef reads a QueryListResourcesInAppParamsAppFilter through its fields.
 pub struct QueryListResourcesInAppParamsAppFilterRef(pub Ref<QueryListResourcesInAppParamsAppFilter>);
+
+impl From<Ref<QueryListResourcesInAppParamsAppFilter>> for QueryListResourcesInAppParamsAppFilterRef {
+    fn from(r: Ref<QueryListResourcesInAppParamsAppFilter>) -> Self {
+        QueryListResourcesInAppParamsAppFilterRef(r)
+    }
+}
 
 impl QueryListResourcesInAppParamsAppFilterRef {
     pub fn cluster(&self) -> Ref<String> {
@@ -5248,6 +6459,12 @@ impl From<QueryListResourcesInAppParamsApp> for Val<QueryListResourcesInAppParam
 /// QueryListResourcesInAppParamsAppRef reads a QueryListResourcesInAppParamsApp through its fields.
 pub struct QueryListResourcesInAppParamsAppRef(pub Ref<QueryListResourcesInAppParamsApp>);
 
+impl From<Ref<QueryListResourcesInAppParamsApp>> for QueryListResourcesInAppParamsAppRef {
+    fn from(r: Ref<QueryListResourcesInAppParamsApp>) -> Self {
+        QueryListResourcesInAppParamsAppRef(r)
+    }
+}
+
 impl QueryListResourcesInAppParamsAppRef {
     pub fn name(&self) -> Ref<String> {
         self.0.child("name")
@@ -5284,6 +6501,12 @@ impl From<QueryListResourcesInAppParams> for Val<QueryListResourcesInAppParams> 
 /// QueryListResourcesInAppParamsRef reads a QueryListResourcesInAppParams through its fields.
 pub struct QueryListResourcesInAppParamsRef(pub Ref<QueryListResourcesInAppParams>);
 
+impl From<Ref<QueryListResourcesInAppParams>> for QueryListResourcesInAppParamsRef {
+    fn from(r: Ref<QueryListResourcesInAppParams>) -> Self {
+        QueryListResourcesInAppParamsRef(r)
+    }
+}
+
 impl QueryListResourcesInAppParamsRef {
     pub fn app(&self) -> QueryListResourcesInAppParamsAppRef {
         QueryListResourcesInAppParamsAppRef(self.0.child("app"))
@@ -5313,6 +6536,12 @@ impl From<QueryListResourcesInAppReturnsList> for Val<QueryListResourcesInAppRet
 
 /// QueryListResourcesInAppReturnsListRef reads a QueryListResourcesInAppReturnsList through its fields.
 pub struct QueryListResourcesInAppReturnsListRef(pub Ref<QueryListResourcesInAppReturnsList>);
+
+impl From<Ref<QueryListResourcesInAppReturnsList>> for QueryListResourcesInAppReturnsListRef {
+    fn from(r: Ref<QueryListResourcesInAppReturnsList>) -> Self {
+        QueryListResourcesInAppReturnsListRef(r)
+    }
+}
 
 impl QueryListResourcesInAppReturnsListRef {
     pub fn cluster(&self) -> Ref<String> {
@@ -5350,6 +6579,12 @@ impl From<QueryListResourcesInAppReturns> for Val<QueryListResourcesInAppReturns
 /// QueryListResourcesInAppReturnsRef reads a QueryListResourcesInAppReturns through its fields.
 pub struct QueryListResourcesInAppReturnsRef(pub Ref<QueryListResourcesInAppReturns>);
 
+impl From<Ref<QueryListResourcesInAppReturns>> for QueryListResourcesInAppReturnsRef {
+    fn from(r: Ref<QueryListResourcesInAppReturns>) -> Self {
+        QueryListResourcesInAppReturnsRef(r)
+    }
+}
+
 impl QueryListResourcesInAppReturnsRef {
     pub fn list(&self) -> Ref<Vec<Val<QueryListResourcesInAppReturnsList>>> {
         self.0.child("list")
@@ -5383,6 +6618,12 @@ impl From<QueryListAppliedResourcesParamsAppFilter> for Val<QueryListAppliedReso
 
 /// QueryListAppliedResourcesParamsAppFilterRef reads a QueryListAppliedResourcesParamsAppFilter through its fields.
 pub struct QueryListAppliedResourcesParamsAppFilterRef(pub Ref<QueryListAppliedResourcesParamsAppFilter>);
+
+impl From<Ref<QueryListAppliedResourcesParamsAppFilter>> for QueryListAppliedResourcesParamsAppFilterRef {
+    fn from(r: Ref<QueryListAppliedResourcesParamsAppFilter>) -> Self {
+        QueryListAppliedResourcesParamsAppFilterRef(r)
+    }
+}
 
 impl QueryListAppliedResourcesParamsAppFilterRef {
     pub fn cluster(&self) -> Ref<String> {
@@ -5425,6 +6666,12 @@ impl From<QueryListAppliedResourcesParamsApp> for Val<QueryListAppliedResourcesP
 /// QueryListAppliedResourcesParamsAppRef reads a QueryListAppliedResourcesParamsApp through its fields.
 pub struct QueryListAppliedResourcesParamsAppRef(pub Ref<QueryListAppliedResourcesParamsApp>);
 
+impl From<Ref<QueryListAppliedResourcesParamsApp>> for QueryListAppliedResourcesParamsAppRef {
+    fn from(r: Ref<QueryListAppliedResourcesParamsApp>) -> Self {
+        QueryListAppliedResourcesParamsAppRef(r)
+    }
+}
+
 impl QueryListAppliedResourcesParamsAppRef {
     pub fn name(&self) -> Ref<String> {
         self.0.child("name")
@@ -5457,6 +6704,12 @@ impl From<QueryListAppliedResourcesParams> for Val<QueryListAppliedResourcesPara
 
 /// QueryListAppliedResourcesParamsRef reads a QueryListAppliedResourcesParams through its fields.
 pub struct QueryListAppliedResourcesParamsRef(pub Ref<QueryListAppliedResourcesParams>);
+
+impl From<Ref<QueryListAppliedResourcesParams>> for QueryListAppliedResourcesParamsRef {
+    fn from(r: Ref<QueryListAppliedResourcesParams>) -> Self {
+        QueryListAppliedResourcesParamsRef(r)
+    }
+}
 
 impl QueryListAppliedResourcesParamsRef {
     pub fn app(&self) -> QueryListAppliedResourcesParamsAppRef {
@@ -5497,6 +6750,12 @@ impl From<QueryListAppliedResourcesReturnsList> for Val<QueryListAppliedResource
 
 /// QueryListAppliedResourcesReturnsListRef reads a QueryListAppliedResourcesReturnsList through its fields.
 pub struct QueryListAppliedResourcesReturnsListRef(pub Ref<QueryListAppliedResourcesReturnsList>);
+
+impl From<Ref<QueryListAppliedResourcesReturnsList>> for QueryListAppliedResourcesReturnsListRef {
+    fn from(r: Ref<QueryListAppliedResourcesReturnsList>) -> Self {
+        QueryListAppliedResourcesReturnsListRef(r)
+    }
+}
 
 impl QueryListAppliedResourcesReturnsListRef {
     pub fn name(&self) -> Ref<String> {
@@ -5564,6 +6823,12 @@ impl From<QueryListAppliedResourcesReturns> for Val<QueryListAppliedResourcesRet
 /// QueryListAppliedResourcesReturnsRef reads a QueryListAppliedResourcesReturns through its fields.
 pub struct QueryListAppliedResourcesReturnsRef(pub Ref<QueryListAppliedResourcesReturns>);
 
+impl From<Ref<QueryListAppliedResourcesReturns>> for QueryListAppliedResourcesReturnsRef {
+    fn from(r: Ref<QueryListAppliedResourcesReturns>) -> Self {
+        QueryListAppliedResourcesReturnsRef(r)
+    }
+}
+
 impl QueryListAppliedResourcesReturnsRef {
     pub fn list(&self) -> Ref<Vec<Val<QueryListAppliedResourcesReturnsList>>> {
         self.0.child("list")
@@ -5597,6 +6862,12 @@ impl From<QueryCollectPodsParamsAppFilter> for Val<QueryCollectPodsParamsAppFilt
 
 /// QueryCollectPodsParamsAppFilterRef reads a QueryCollectPodsParamsAppFilter through its fields.
 pub struct QueryCollectPodsParamsAppFilterRef(pub Ref<QueryCollectPodsParamsAppFilter>);
+
+impl From<Ref<QueryCollectPodsParamsAppFilter>> for QueryCollectPodsParamsAppFilterRef {
+    fn from(r: Ref<QueryCollectPodsParamsAppFilter>) -> Self {
+        QueryCollectPodsParamsAppFilterRef(r)
+    }
+}
 
 impl QueryCollectPodsParamsAppFilterRef {
     pub fn cluster(&self) -> Ref<String> {
@@ -5640,6 +6911,12 @@ impl From<QueryCollectPodsParamsApp> for Val<QueryCollectPodsParamsApp> {
 /// QueryCollectPodsParamsAppRef reads a QueryCollectPodsParamsApp through its fields.
 pub struct QueryCollectPodsParamsAppRef(pub Ref<QueryCollectPodsParamsApp>);
 
+impl From<Ref<QueryCollectPodsParamsApp>> for QueryCollectPodsParamsAppRef {
+    fn from(r: Ref<QueryCollectPodsParamsApp>) -> Self {
+        QueryCollectPodsParamsAppRef(r)
+    }
+}
+
 impl QueryCollectPodsParamsAppRef {
     pub fn name(&self) -> Ref<String> {
         self.0.child("name")
@@ -5676,6 +6953,12 @@ impl From<QueryCollectPodsParams> for Val<QueryCollectPodsParams> {
 /// QueryCollectPodsParamsRef reads a QueryCollectPodsParams through its fields.
 pub struct QueryCollectPodsParamsRef(pub Ref<QueryCollectPodsParams>);
 
+impl From<Ref<QueryCollectPodsParams>> for QueryCollectPodsParamsRef {
+    fn from(r: Ref<QueryCollectPodsParams>) -> Self {
+        QueryCollectPodsParamsRef(r)
+    }
+}
+
 impl QueryCollectPodsParamsRef {
     pub fn app(&self) -> QueryCollectPodsParamsAppRef {
         QueryCollectPodsParamsAppRef(self.0.child("app"))
@@ -5702,6 +6985,12 @@ impl From<QueryCollectPodsReturns> for Val<QueryCollectPodsReturns> {
 
 /// QueryCollectPodsReturnsRef reads a QueryCollectPodsReturns through its fields.
 pub struct QueryCollectPodsReturnsRef(pub Ref<QueryCollectPodsReturns>);
+
+impl From<Ref<QueryCollectPodsReturns>> for QueryCollectPodsReturnsRef {
+    fn from(r: Ref<QueryCollectPodsReturns>) -> Self {
+        QueryCollectPodsReturnsRef(r)
+    }
+}
 
 impl QueryCollectPodsReturnsRef {
     pub fn list(&self) -> Ref<Vec<Val<std::collections::BTreeMap<String, Val<Value>>>>> {
@@ -5736,6 +7025,12 @@ impl From<QueryCollectServicesParamsAppFilter> for Val<QueryCollectServicesParam
 
 /// QueryCollectServicesParamsAppFilterRef reads a QueryCollectServicesParamsAppFilter through its fields.
 pub struct QueryCollectServicesParamsAppFilterRef(pub Ref<QueryCollectServicesParamsAppFilter>);
+
+impl From<Ref<QueryCollectServicesParamsAppFilter>> for QueryCollectServicesParamsAppFilterRef {
+    fn from(r: Ref<QueryCollectServicesParamsAppFilter>) -> Self {
+        QueryCollectServicesParamsAppFilterRef(r)
+    }
+}
 
 impl QueryCollectServicesParamsAppFilterRef {
     pub fn cluster(&self) -> Ref<String> {
@@ -5779,6 +7074,12 @@ impl From<QueryCollectServicesParamsApp> for Val<QueryCollectServicesParamsApp> 
 /// QueryCollectServicesParamsAppRef reads a QueryCollectServicesParamsApp through its fields.
 pub struct QueryCollectServicesParamsAppRef(pub Ref<QueryCollectServicesParamsApp>);
 
+impl From<Ref<QueryCollectServicesParamsApp>> for QueryCollectServicesParamsAppRef {
+    fn from(r: Ref<QueryCollectServicesParamsApp>) -> Self {
+        QueryCollectServicesParamsAppRef(r)
+    }
+}
+
 impl QueryCollectServicesParamsAppRef {
     pub fn name(&self) -> Ref<String> {
         self.0.child("name")
@@ -5815,6 +7116,12 @@ impl From<QueryCollectServicesParams> for Val<QueryCollectServicesParams> {
 /// QueryCollectServicesParamsRef reads a QueryCollectServicesParams through its fields.
 pub struct QueryCollectServicesParamsRef(pub Ref<QueryCollectServicesParams>);
 
+impl From<Ref<QueryCollectServicesParams>> for QueryCollectServicesParamsRef {
+    fn from(r: Ref<QueryCollectServicesParams>) -> Self {
+        QueryCollectServicesParamsRef(r)
+    }
+}
+
 impl QueryCollectServicesParamsRef {
     pub fn app(&self) -> QueryCollectServicesParamsAppRef {
         QueryCollectServicesParamsAppRef(self.0.child("app"))
@@ -5841,6 +7148,12 @@ impl From<QueryCollectServicesReturns> for Val<QueryCollectServicesReturns> {
 
 /// QueryCollectServicesReturnsRef reads a QueryCollectServicesReturns through its fields.
 pub struct QueryCollectServicesReturnsRef(pub Ref<QueryCollectServicesReturns>);
+
+impl From<Ref<QueryCollectServicesReturns>> for QueryCollectServicesReturnsRef {
+    fn from(r: Ref<QueryCollectServicesReturns>) -> Self {
+        QueryCollectServicesReturnsRef(r)
+    }
+}
 
 impl QueryCollectServicesReturnsRef {
     pub fn list(&self) -> Ref<Vec<Val<std::collections::BTreeMap<String, Val<Value>>>>> {
@@ -5873,6 +7186,12 @@ impl From<QuerySearchEventsParams> for Val<QuerySearchEventsParams> {
 /// QuerySearchEventsParamsRef reads a QuerySearchEventsParams through its fields.
 pub struct QuerySearchEventsParamsRef(pub Ref<QuerySearchEventsParams>);
 
+impl From<Ref<QuerySearchEventsParams>> for QuerySearchEventsParamsRef {
+    fn from(r: Ref<QuerySearchEventsParams>) -> Self {
+        QuerySearchEventsParamsRef(r)
+    }
+}
+
 impl QuerySearchEventsParamsRef {
     pub fn value(&self) -> Ref<std::collections::BTreeMap<String, Val<Value>>> {
         self.0.child("value")
@@ -5902,6 +7221,12 @@ impl From<QuerySearchEventsReturns> for Val<QuerySearchEventsReturns> {
 
 /// QuerySearchEventsReturnsRef reads a QuerySearchEventsReturns through its fields.
 pub struct QuerySearchEventsReturnsRef(pub Ref<QuerySearchEventsReturns>);
+
+impl From<Ref<QuerySearchEventsReturns>> for QuerySearchEventsReturnsRef {
+    fn from(r: Ref<QuerySearchEventsReturns>) -> Self {
+        QuerySearchEventsReturnsRef(r)
+    }
+}
 
 impl QuerySearchEventsReturnsRef {
     pub fn list(&self) -> Ref<Vec<Val<std::collections::BTreeMap<String, Val<Value>>>>> {
@@ -5938,6 +7263,12 @@ impl From<QueryCollectLogsInPodParamsOptions> for Val<QueryCollectLogsInPodParam
 
 /// QueryCollectLogsInPodParamsOptionsRef reads a QueryCollectLogsInPodParamsOptions through its fields.
 pub struct QueryCollectLogsInPodParamsOptionsRef(pub Ref<QueryCollectLogsInPodParamsOptions>);
+
+impl From<Ref<QueryCollectLogsInPodParamsOptions>> for QueryCollectLogsInPodParamsOptionsRef {
+    fn from(r: Ref<QueryCollectLogsInPodParamsOptions>) -> Self {
+        QueryCollectLogsInPodParamsOptionsRef(r)
+    }
+}
 
 impl QueryCollectLogsInPodParamsOptionsRef {
     pub fn container(&self) -> Ref<String> {
@@ -5987,6 +7318,12 @@ impl From<QueryCollectLogsInPodParams> for Val<QueryCollectLogsInPodParams> {
 /// QueryCollectLogsInPodParamsRef reads a QueryCollectLogsInPodParams through its fields.
 pub struct QueryCollectLogsInPodParamsRef(pub Ref<QueryCollectLogsInPodParams>);
 
+impl From<Ref<QueryCollectLogsInPodParams>> for QueryCollectLogsInPodParamsRef {
+    fn from(r: Ref<QueryCollectLogsInPodParams>) -> Self {
+        QueryCollectLogsInPodParamsRef(r)
+    }
+}
+
 impl QueryCollectLogsInPodParamsRef {
     pub fn cluster(&self) -> Ref<String> {
         self.0.child("cluster")
@@ -6024,6 +7361,12 @@ impl From<QueryCollectLogsInPodReturnsOutputsInfo> for Val<QueryCollectLogsInPod
 /// QueryCollectLogsInPodReturnsOutputsInfoRef reads a QueryCollectLogsInPodReturnsOutputsInfo through its fields.
 pub struct QueryCollectLogsInPodReturnsOutputsInfoRef(pub Ref<QueryCollectLogsInPodReturnsOutputsInfo>);
 
+impl From<Ref<QueryCollectLogsInPodReturnsOutputsInfo>> for QueryCollectLogsInPodReturnsOutputsInfoRef {
+    fn from(r: Ref<QueryCollectLogsInPodReturnsOutputsInfo>) -> Self {
+        QueryCollectLogsInPodReturnsOutputsInfoRef(r)
+    }
+}
+
 impl QueryCollectLogsInPodReturnsOutputsInfoRef {
     pub fn from_date(&self) -> Ref<String> {
         self.0.child("fromDate")
@@ -6055,6 +7398,12 @@ impl From<QueryCollectLogsInPodReturnsOutputs> for Val<QueryCollectLogsInPodRetu
 
 /// QueryCollectLogsInPodReturnsOutputsRef reads a QueryCollectLogsInPodReturnsOutputs through its fields.
 pub struct QueryCollectLogsInPodReturnsOutputsRef(pub Ref<QueryCollectLogsInPodReturnsOutputs>);
+
+impl From<Ref<QueryCollectLogsInPodReturnsOutputs>> for QueryCollectLogsInPodReturnsOutputsRef {
+    fn from(r: Ref<QueryCollectLogsInPodReturnsOutputs>) -> Self {
+        QueryCollectLogsInPodReturnsOutputsRef(r)
+    }
+}
 
 impl QueryCollectLogsInPodReturnsOutputsRef {
     pub fn logs(&self) -> Ref<String> {
@@ -6089,6 +7438,12 @@ impl From<QueryCollectLogsInPodReturns> for Val<QueryCollectLogsInPodReturns> {
 /// QueryCollectLogsInPodReturnsRef reads a QueryCollectLogsInPodReturns through its fields.
 pub struct QueryCollectLogsInPodReturnsRef(pub Ref<QueryCollectLogsInPodReturns>);
 
+impl From<Ref<QueryCollectLogsInPodReturns>> for QueryCollectLogsInPodReturnsRef {
+    fn from(r: Ref<QueryCollectLogsInPodReturns>) -> Self {
+        QueryCollectLogsInPodReturnsRef(r)
+    }
+}
+
 impl QueryCollectLogsInPodReturnsRef {
     pub fn outputs(&self) -> QueryCollectLogsInPodReturnsOutputsRef {
         QueryCollectLogsInPodReturnsOutputsRef(self.0.child("outputs"))
@@ -6120,6 +7475,12 @@ impl From<QueryCollectServiceEndpointsParamsAppFilter> for Val<QueryCollectServi
 
 /// QueryCollectServiceEndpointsParamsAppFilterRef reads a QueryCollectServiceEndpointsParamsAppFilter through its fields.
 pub struct QueryCollectServiceEndpointsParamsAppFilterRef(pub Ref<QueryCollectServiceEndpointsParamsAppFilter>);
+
+impl From<Ref<QueryCollectServiceEndpointsParamsAppFilter>> for QueryCollectServiceEndpointsParamsAppFilterRef {
+    fn from(r: Ref<QueryCollectServiceEndpointsParamsAppFilter>) -> Self {
+        QueryCollectServiceEndpointsParamsAppFilterRef(r)
+    }
+}
 
 impl QueryCollectServiceEndpointsParamsAppFilterRef {
     pub fn cluster(&self) -> Ref<String> {
@@ -6157,6 +7518,12 @@ impl From<QueryCollectServiceEndpointsParamsApp> for Val<QueryCollectServiceEndp
 /// QueryCollectServiceEndpointsParamsAppRef reads a QueryCollectServiceEndpointsParamsApp through its fields.
 pub struct QueryCollectServiceEndpointsParamsAppRef(pub Ref<QueryCollectServiceEndpointsParamsApp>);
 
+impl From<Ref<QueryCollectServiceEndpointsParamsApp>> for QueryCollectServiceEndpointsParamsAppRef {
+    fn from(r: Ref<QueryCollectServiceEndpointsParamsApp>) -> Self {
+        QueryCollectServiceEndpointsParamsAppRef(r)
+    }
+}
+
 impl QueryCollectServiceEndpointsParamsAppRef {
     pub fn name(&self) -> Ref<String> {
         self.0.child("name")
@@ -6193,6 +7560,12 @@ impl From<QueryCollectServiceEndpointsParams> for Val<QueryCollectServiceEndpoin
 /// QueryCollectServiceEndpointsParamsRef reads a QueryCollectServiceEndpointsParams through its fields.
 pub struct QueryCollectServiceEndpointsParamsRef(pub Ref<QueryCollectServiceEndpointsParams>);
 
+impl From<Ref<QueryCollectServiceEndpointsParams>> for QueryCollectServiceEndpointsParamsRef {
+    fn from(r: Ref<QueryCollectServiceEndpointsParams>) -> Self {
+        QueryCollectServiceEndpointsParamsRef(r)
+    }
+}
+
 impl QueryCollectServiceEndpointsParamsRef {
     pub fn app(&self) -> QueryCollectServiceEndpointsParamsAppRef {
         QueryCollectServiceEndpointsParamsAppRef(self.0.child("app"))
@@ -6225,6 +7598,12 @@ impl From<QueryCollectServiceEndpointsReturnsListEndpoint> for Val<QueryCollectS
 
 /// QueryCollectServiceEndpointsReturnsListEndpointRef reads a QueryCollectServiceEndpointsReturnsListEndpoint through its fields.
 pub struct QueryCollectServiceEndpointsReturnsListEndpointRef(pub Ref<QueryCollectServiceEndpointsReturnsListEndpoint>);
+
+impl From<Ref<QueryCollectServiceEndpointsReturnsListEndpoint>> for QueryCollectServiceEndpointsReturnsListEndpointRef {
+    fn from(r: Ref<QueryCollectServiceEndpointsReturnsListEndpoint>) -> Self {
+        QueryCollectServiceEndpointsReturnsListEndpointRef(r)
+    }
+}
 
 impl QueryCollectServiceEndpointsReturnsListEndpointRef {
     pub fn protocol(&self) -> Ref<String> {
@@ -6274,6 +7653,12 @@ impl From<QueryCollectServiceEndpointsReturnsList> for Val<QueryCollectServiceEn
 /// QueryCollectServiceEndpointsReturnsListRef reads a QueryCollectServiceEndpointsReturnsList through its fields.
 pub struct QueryCollectServiceEndpointsReturnsListRef(pub Ref<QueryCollectServiceEndpointsReturnsList>);
 
+impl From<Ref<QueryCollectServiceEndpointsReturnsList>> for QueryCollectServiceEndpointsReturnsListRef {
+    fn from(r: Ref<QueryCollectServiceEndpointsReturnsList>) -> Self {
+        QueryCollectServiceEndpointsReturnsListRef(r)
+    }
+}
+
 impl QueryCollectServiceEndpointsReturnsListRef {
     pub fn endpoint(&self) -> QueryCollectServiceEndpointsReturnsListEndpointRef {
         QueryCollectServiceEndpointsReturnsListEndpointRef(self.0.child("endpoint"))
@@ -6310,6 +7695,12 @@ impl From<QueryCollectServiceEndpointsReturns> for Val<QueryCollectServiceEndpoi
 /// QueryCollectServiceEndpointsReturnsRef reads a QueryCollectServiceEndpointsReturns through its fields.
 pub struct QueryCollectServiceEndpointsReturnsRef(pub Ref<QueryCollectServiceEndpointsReturns>);
 
+impl From<Ref<QueryCollectServiceEndpointsReturns>> for QueryCollectServiceEndpointsReturnsRef {
+    fn from(r: Ref<QueryCollectServiceEndpointsReturns>) -> Self {
+        QueryCollectServiceEndpointsReturnsRef(r)
+    }
+}
+
 impl QueryCollectServiceEndpointsReturnsRef {
     pub fn list(&self) -> Ref<Vec<Val<QueryCollectServiceEndpointsReturnsList>>> {
         self.0.child("list")
@@ -6339,6 +7730,12 @@ impl From<QueryGetApplicationTreeParams> for Val<QueryGetApplicationTreeParams> 
 /// QueryGetApplicationTreeParamsRef reads a QueryGetApplicationTreeParams through its fields.
 pub struct QueryGetApplicationTreeParamsRef(pub Ref<QueryGetApplicationTreeParams>);
 
+impl From<Ref<QueryGetApplicationTreeParams>> for QueryGetApplicationTreeParamsRef {
+    fn from(r: Ref<QueryGetApplicationTreeParams>) -> Self {
+        QueryGetApplicationTreeParamsRef(r)
+    }
+}
+
 /// QueryGetApplicationTreeReturns is what QueryGetApplicationTree returns.
 #[derive(Default)]
 pub struct QueryGetApplicationTreeReturns {
@@ -6358,6 +7755,12 @@ impl From<QueryGetApplicationTreeReturns> for Val<QueryGetApplicationTreeReturns
 
 /// QueryGetApplicationTreeReturnsRef reads a QueryGetApplicationTreeReturns through its fields.
 pub struct QueryGetApplicationTreeReturnsRef(pub Ref<QueryGetApplicationTreeReturns>);
+
+impl From<Ref<QueryGetApplicationTreeReturns>> for QueryGetApplicationTreeReturnsRef {
+    fn from(r: Ref<QueryGetApplicationTreeReturns>) -> Self {
+        QueryGetApplicationTreeReturnsRef(r)
+    }
+}
 
 /// The action query.#GetApplicationTree of vela/query.
 pub const QUERY_GET_APPLICATION_TREE: Action<QueryGetApplicationTreeParams, QueryGetApplicationTreeReturns, QueryGetApplicationTreeReturnsRef> = Action::new("vela/query", "query.#GetApplicationTree", QueryGetApplicationTreeReturnsRef);
@@ -6382,6 +7785,12 @@ impl From<QueryApplyParams> for Val<QueryApplyParams> {
 /// QueryApplyParamsRef reads a QueryApplyParams through its fields.
 pub struct QueryApplyParamsRef(pub Ref<QueryApplyParams>);
 
+impl From<Ref<QueryApplyParams>> for QueryApplyParamsRef {
+    fn from(r: Ref<QueryApplyParams>) -> Self {
+        QueryApplyParamsRef(r)
+    }
+}
+
 /// QueryApplyReturns is what QueryApply returns.
 #[derive(Default)]
 pub struct QueryApplyReturns {
@@ -6401,6 +7810,12 @@ impl From<QueryApplyReturns> for Val<QueryApplyReturns> {
 
 /// QueryApplyReturnsRef reads a QueryApplyReturns through its fields.
 pub struct QueryApplyReturnsRef(pub Ref<QueryApplyReturns>);
+
+impl From<Ref<QueryApplyReturns>> for QueryApplyReturnsRef {
+    fn from(r: Ref<QueryApplyReturns>) -> Self {
+        QueryApplyReturnsRef(r)
+    }
+}
 
 /// The action query.#Apply of vela/query.
 pub const QUERY_APPLY: Action<QueryApplyParams, QueryApplyReturns, QueryApplyReturnsRef> = Action::new("vela/query", "query.#Apply", QueryApplyReturnsRef);
@@ -6425,6 +7840,12 @@ impl From<QueryPatchParams> for Val<QueryPatchParams> {
 /// QueryPatchParamsRef reads a QueryPatchParams through its fields.
 pub struct QueryPatchParamsRef(pub Ref<QueryPatchParams>);
 
+impl From<Ref<QueryPatchParams>> for QueryPatchParamsRef {
+    fn from(r: Ref<QueryPatchParams>) -> Self {
+        QueryPatchParamsRef(r)
+    }
+}
+
 /// QueryPatchReturns is what QueryPatch returns.
 #[derive(Default)]
 pub struct QueryPatchReturns {
@@ -6444,6 +7865,12 @@ impl From<QueryPatchReturns> for Val<QueryPatchReturns> {
 
 /// QueryPatchReturnsRef reads a QueryPatchReturns through its fields.
 pub struct QueryPatchReturnsRef(pub Ref<QueryPatchReturns>);
+
+impl From<Ref<QueryPatchReturns>> for QueryPatchReturnsRef {
+    fn from(r: Ref<QueryPatchReturns>) -> Self {
+        QueryPatchReturnsRef(r)
+    }
+}
 
 /// The action query.#Patch of vela/query.
 pub const QUERY_PATCH: Action<QueryPatchParams, QueryPatchReturns, QueryPatchReturnsRef> = Action::new("vela/query", "query.#Patch", QueryPatchReturnsRef);
@@ -6468,6 +7895,12 @@ impl From<QueryApplyInParallelParams> for Val<QueryApplyInParallelParams> {
 /// QueryApplyInParallelParamsRef reads a QueryApplyInParallelParams through its fields.
 pub struct QueryApplyInParallelParamsRef(pub Ref<QueryApplyInParallelParams>);
 
+impl From<Ref<QueryApplyInParallelParams>> for QueryApplyInParallelParamsRef {
+    fn from(r: Ref<QueryApplyInParallelParams>) -> Self {
+        QueryApplyInParallelParamsRef(r)
+    }
+}
+
 /// QueryApplyInParallelReturns is what QueryApplyInParallel returns.
 #[derive(Default)]
 pub struct QueryApplyInParallelReturns {
@@ -6487,6 +7920,12 @@ impl From<QueryApplyInParallelReturns> for Val<QueryApplyInParallelReturns> {
 
 /// QueryApplyInParallelReturnsRef reads a QueryApplyInParallelReturns through its fields.
 pub struct QueryApplyInParallelReturnsRef(pub Ref<QueryApplyInParallelReturns>);
+
+impl From<Ref<QueryApplyInParallelReturns>> for QueryApplyInParallelReturnsRef {
+    fn from(r: Ref<QueryApplyInParallelReturns>) -> Self {
+        QueryApplyInParallelReturnsRef(r)
+    }
+}
 
 /// The action query.#ApplyInParallel of vela/query.
 pub const QUERY_APPLY_IN_PARALLEL: Action<QueryApplyInParallelParams, QueryApplyInParallelReturns, QueryApplyInParallelReturnsRef> = Action::new("vela/query", "query.#ApplyInParallel", QueryApplyInParallelReturnsRef);
@@ -6511,6 +7950,12 @@ impl From<QueryReadParams> for Val<QueryReadParams> {
 /// QueryReadParamsRef reads a QueryReadParams through its fields.
 pub struct QueryReadParamsRef(pub Ref<QueryReadParams>);
 
+impl From<Ref<QueryReadParams>> for QueryReadParamsRef {
+    fn from(r: Ref<QueryReadParams>) -> Self {
+        QueryReadParamsRef(r)
+    }
+}
+
 /// QueryReadReturns is what QueryRead returns.
 #[derive(Default)]
 pub struct QueryReadReturns {
@@ -6530,6 +7975,12 @@ impl From<QueryReadReturns> for Val<QueryReadReturns> {
 
 /// QueryReadReturnsRef reads a QueryReadReturns through its fields.
 pub struct QueryReadReturnsRef(pub Ref<QueryReadReturns>);
+
+impl From<Ref<QueryReadReturns>> for QueryReadReturnsRef {
+    fn from(r: Ref<QueryReadReturns>) -> Self {
+        QueryReadReturnsRef(r)
+    }
+}
 
 /// The action query.#Read of vela/query.
 pub const QUERY_READ: Action<QueryReadParams, QueryReadReturns, QueryReadReturnsRef> = Action::new("vela/query", "query.#Read", QueryReadReturnsRef);
@@ -6554,6 +8005,12 @@ impl From<QueryListParams> for Val<QueryListParams> {
 /// QueryListParamsRef reads a QueryListParams through its fields.
 pub struct QueryListParamsRef(pub Ref<QueryListParams>);
 
+impl From<Ref<QueryListParams>> for QueryListParamsRef {
+    fn from(r: Ref<QueryListParams>) -> Self {
+        QueryListParamsRef(r)
+    }
+}
+
 /// QueryListReturns is what QueryList returns.
 #[derive(Default)]
 pub struct QueryListReturns {
@@ -6573,6 +8030,12 @@ impl From<QueryListReturns> for Val<QueryListReturns> {
 
 /// QueryListReturnsRef reads a QueryListReturns through its fields.
 pub struct QueryListReturnsRef(pub Ref<QueryListReturns>);
+
+impl From<Ref<QueryListReturns>> for QueryListReturnsRef {
+    fn from(r: Ref<QueryListReturns>) -> Self {
+        QueryListReturnsRef(r)
+    }
+}
 
 /// The action query.#List of vela/query.
 pub const QUERY_LIST: Action<QueryListParams, QueryListReturns, QueryListReturnsRef> = Action::new("vela/query", "query.#List", QueryListReturnsRef);
@@ -6597,6 +8060,12 @@ impl From<QueryDeleteParams> for Val<QueryDeleteParams> {
 /// QueryDeleteParamsRef reads a QueryDeleteParams through its fields.
 pub struct QueryDeleteParamsRef(pub Ref<QueryDeleteParams>);
 
+impl From<Ref<QueryDeleteParams>> for QueryDeleteParamsRef {
+    fn from(r: Ref<QueryDeleteParams>) -> Self {
+        QueryDeleteParamsRef(r)
+    }
+}
+
 /// QueryDeleteReturns is what QueryDelete returns.
 #[derive(Default)]
 pub struct QueryDeleteReturns {
@@ -6616,6 +8085,12 @@ impl From<QueryDeleteReturns> for Val<QueryDeleteReturns> {
 
 /// QueryDeleteReturnsRef reads a QueryDeleteReturns through its fields.
 pub struct QueryDeleteReturnsRef(pub Ref<QueryDeleteReturns>);
+
+impl From<Ref<QueryDeleteReturns>> for QueryDeleteReturnsRef {
+    fn from(r: Ref<QueryDeleteReturns>) -> Self {
+        QueryDeleteReturnsRef(r)
+    }
+}
 
 /// The action query.#Delete of vela/query.
 pub const QUERY_DELETE: Action<QueryDeleteParams, QueryDeleteReturns, QueryDeleteReturnsRef> = Action::new("vela/query", "query.#Delete", QueryDeleteReturnsRef);
@@ -6645,6 +8120,12 @@ impl From<RegistryReadFileParams> for Val<RegistryReadFileParams> {
 
 /// RegistryReadFileParamsRef reads a RegistryReadFileParams through its fields.
 pub struct RegistryReadFileParamsRef(pub Ref<RegistryReadFileParams>);
+
+impl From<Ref<RegistryReadFileParams>> for RegistryReadFileParamsRef {
+    fn from(r: Ref<RegistryReadFileParams>) -> Self {
+        RegistryReadFileParamsRef(r)
+    }
+}
 
 impl RegistryReadFileParamsRef {
     pub fn registry(&self) -> Ref<String> {
@@ -6682,6 +8163,12 @@ impl From<RegistryReadFileReturns> for Val<RegistryReadFileReturns> {
 /// RegistryReadFileReturnsRef reads a RegistryReadFileReturns through its fields.
 pub struct RegistryReadFileReturnsRef(pub Ref<RegistryReadFileReturns>);
 
+impl From<Ref<RegistryReadFileReturns>> for RegistryReadFileReturnsRef {
+    fn from(r: Ref<RegistryReadFileReturns>) -> Self {
+        RegistryReadFileReturnsRef(r)
+    }
+}
+
 impl RegistryReadFileReturnsRef {
     pub fn content(&self) -> Ref<String> {
         self.0.child("content")
@@ -6714,6 +8201,12 @@ impl From<TerraformLoadTerraformComponentsParams> for Val<TerraformLoadTerraform
 /// TerraformLoadTerraformComponentsParamsRef reads a TerraformLoadTerraformComponentsParams through its fields.
 pub struct TerraformLoadTerraformComponentsParamsRef(pub Ref<TerraformLoadTerraformComponentsParams>);
 
+impl From<Ref<TerraformLoadTerraformComponentsParams>> for TerraformLoadTerraformComponentsParamsRef {
+    fn from(r: Ref<TerraformLoadTerraformComponentsParams>) -> Self {
+        TerraformLoadTerraformComponentsParamsRef(r)
+    }
+}
+
 /// TerraformLoadTerraformComponentsReturnsOutputs is generated.
 #[derive(Default)]
 pub struct TerraformLoadTerraformComponentsReturnsOutputs {
@@ -6734,6 +8227,12 @@ impl From<TerraformLoadTerraformComponentsReturnsOutputs> for Val<TerraformLoadT
 
 /// TerraformLoadTerraformComponentsReturnsOutputsRef reads a TerraformLoadTerraformComponentsReturnsOutputs through its fields.
 pub struct TerraformLoadTerraformComponentsReturnsOutputsRef(pub Ref<TerraformLoadTerraformComponentsReturnsOutputs>);
+
+impl From<Ref<TerraformLoadTerraformComponentsReturnsOutputs>> for TerraformLoadTerraformComponentsReturnsOutputsRef {
+    fn from(r: Ref<TerraformLoadTerraformComponentsReturnsOutputs>) -> Self {
+        TerraformLoadTerraformComponentsReturnsOutputsRef(r)
+    }
+}
 
 impl TerraformLoadTerraformComponentsReturnsOutputsRef {
     pub fn components(&self) -> Ref<Vec<Val<Value>>> {
@@ -6761,6 +8260,12 @@ impl From<TerraformLoadTerraformComponentsReturns> for Val<TerraformLoadTerrafor
 
 /// TerraformLoadTerraformComponentsReturnsRef reads a TerraformLoadTerraformComponentsReturns through its fields.
 pub struct TerraformLoadTerraformComponentsReturnsRef(pub Ref<TerraformLoadTerraformComponentsReturns>);
+
+impl From<Ref<TerraformLoadTerraformComponentsReturns>> for TerraformLoadTerraformComponentsReturnsRef {
+    fn from(r: Ref<TerraformLoadTerraformComponentsReturns>) -> Self {
+        TerraformLoadTerraformComponentsReturnsRef(r)
+    }
+}
 
 impl TerraformLoadTerraformComponentsReturnsRef {
     pub fn outputs(&self) -> TerraformLoadTerraformComponentsReturnsOutputsRef {
@@ -6792,6 +8297,12 @@ impl From<TerraformGetConnectionStatusParamsInputs> for Val<TerraformGetConnecti
 /// TerraformGetConnectionStatusParamsInputsRef reads a TerraformGetConnectionStatusParamsInputs through its fields.
 pub struct TerraformGetConnectionStatusParamsInputsRef(pub Ref<TerraformGetConnectionStatusParamsInputs>);
 
+impl From<Ref<TerraformGetConnectionStatusParamsInputs>> for TerraformGetConnectionStatusParamsInputsRef {
+    fn from(r: Ref<TerraformGetConnectionStatusParamsInputs>) -> Self {
+        TerraformGetConnectionStatusParamsInputsRef(r)
+    }
+}
+
 impl TerraformGetConnectionStatusParamsInputsRef {
     pub fn component_name(&self) -> Ref<String> {
         self.0.child("componentName")
@@ -6818,6 +8329,12 @@ impl From<TerraformGetConnectionStatusParams> for Val<TerraformGetConnectionStat
 
 /// TerraformGetConnectionStatusParamsRef reads a TerraformGetConnectionStatusParams through its fields.
 pub struct TerraformGetConnectionStatusParamsRef(pub Ref<TerraformGetConnectionStatusParams>);
+
+impl From<Ref<TerraformGetConnectionStatusParams>> for TerraformGetConnectionStatusParamsRef {
+    fn from(r: Ref<TerraformGetConnectionStatusParams>) -> Self {
+        TerraformGetConnectionStatusParamsRef(r)
+    }
+}
 
 impl TerraformGetConnectionStatusParamsRef {
     pub fn inputs(&self) -> TerraformGetConnectionStatusParamsInputsRef {
@@ -6846,6 +8363,12 @@ impl From<TerraformGetConnectionStatusReturnsOutputs> for Val<TerraformGetConnec
 /// TerraformGetConnectionStatusReturnsOutputsRef reads a TerraformGetConnectionStatusReturnsOutputs through its fields.
 pub struct TerraformGetConnectionStatusReturnsOutputsRef(pub Ref<TerraformGetConnectionStatusReturnsOutputs>);
 
+impl From<Ref<TerraformGetConnectionStatusReturnsOutputs>> for TerraformGetConnectionStatusReturnsOutputsRef {
+    fn from(r: Ref<TerraformGetConnectionStatusReturnsOutputs>) -> Self {
+        TerraformGetConnectionStatusReturnsOutputsRef(r)
+    }
+}
+
 impl TerraformGetConnectionStatusReturnsOutputsRef {
     pub fn healthy(&self) -> Ref<bool> {
         self.0.child("healthy")
@@ -6872,6 +8395,12 @@ impl From<TerraformGetConnectionStatusReturns> for Val<TerraformGetConnectionSta
 
 /// TerraformGetConnectionStatusReturnsRef reads a TerraformGetConnectionStatusReturns through its fields.
 pub struct TerraformGetConnectionStatusReturnsRef(pub Ref<TerraformGetConnectionStatusReturns>);
+
+impl From<Ref<TerraformGetConnectionStatusReturns>> for TerraformGetConnectionStatusReturnsRef {
+    fn from(r: Ref<TerraformGetConnectionStatusReturns>) -> Self {
+        TerraformGetConnectionStatusReturnsRef(r)
+    }
+}
 
 impl TerraformGetConnectionStatusReturnsRef {
     pub fn outputs(&self) -> TerraformGetConnectionStatusReturnsOutputsRef {
@@ -6904,6 +8433,12 @@ impl From<TimeDateToTimestampParams> for Val<TimeDateToTimestampParams> {
 /// TimeDateToTimestampParamsRef reads a TimeDateToTimestampParams through its fields.
 pub struct TimeDateToTimestampParamsRef(pub Ref<TimeDateToTimestampParams>);
 
+impl From<Ref<TimeDateToTimestampParams>> for TimeDateToTimestampParamsRef {
+    fn from(r: Ref<TimeDateToTimestampParams>) -> Self {
+        TimeDateToTimestampParamsRef(r)
+    }
+}
+
 impl TimeDateToTimestampParamsRef {
     pub fn date(&self) -> Ref<String> {
         self.0.child("date")
@@ -6933,6 +8468,12 @@ impl From<TimeDateToTimestampReturns> for Val<TimeDateToTimestampReturns> {
 
 /// TimeDateToTimestampReturnsRef reads a TimeDateToTimestampReturns through its fields.
 pub struct TimeDateToTimestampReturnsRef(pub Ref<TimeDateToTimestampReturns>);
+
+impl From<Ref<TimeDateToTimestampReturns>> for TimeDateToTimestampReturnsRef {
+    fn from(r: Ref<TimeDateToTimestampReturns>) -> Self {
+        TimeDateToTimestampReturnsRef(r)
+    }
+}
 
 impl TimeDateToTimestampReturnsRef {
     pub fn timestamp(&self) -> Ref<Value> {
@@ -6965,6 +8506,12 @@ impl From<TimeTimestampToDateParams> for Val<TimeTimestampToDateParams> {
 /// TimeTimestampToDateParamsRef reads a TimeTimestampToDateParams through its fields.
 pub struct TimeTimestampToDateParamsRef(pub Ref<TimeTimestampToDateParams>);
 
+impl From<Ref<TimeTimestampToDateParams>> for TimeTimestampToDateParamsRef {
+    fn from(r: Ref<TimeTimestampToDateParams>) -> Self {
+        TimeTimestampToDateParamsRef(r)
+    }
+}
+
 impl TimeTimestampToDateParamsRef {
     pub fn timestamp(&self) -> Ref<Value> {
         self.0.child("timestamp")
@@ -6994,6 +8541,12 @@ impl From<TimeTimestampToDateReturns> for Val<TimeTimestampToDateReturns> {
 
 /// TimeTimestampToDateReturnsRef reads a TimeTimestampToDateReturns through its fields.
 pub struct TimeTimestampToDateReturnsRef(pub Ref<TimeTimestampToDateReturns>);
+
+impl From<Ref<TimeTimestampToDateReturns>> for TimeTimestampToDateReturnsRef {
+    fn from(r: Ref<TimeTimestampToDateReturns>) -> Self {
+        TimeTimestampToDateReturnsRef(r)
+    }
+}
 
 impl TimeTimestampToDateReturnsRef {
     pub fn date(&self) -> Ref<String> {
@@ -7026,6 +8579,12 @@ impl From<UtilPatchK8sObjectParams> for Val<UtilPatchK8sObjectParams> {
 /// UtilPatchK8sObjectParamsRef reads a UtilPatchK8sObjectParams through its fields.
 pub struct UtilPatchK8sObjectParamsRef(pub Ref<UtilPatchK8sObjectParams>);
 
+impl From<Ref<UtilPatchK8sObjectParams>> for UtilPatchK8sObjectParamsRef {
+    fn from(r: Ref<UtilPatchK8sObjectParams>) -> Self {
+        UtilPatchK8sObjectParamsRef(r)
+    }
+}
+
 impl UtilPatchK8sObjectParamsRef {
     pub fn value(&self) -> Ref<std::collections::BTreeMap<String, Val<Value>>> {
         self.0.child("value")
@@ -7055,6 +8614,12 @@ impl From<UtilPatchK8sObjectReturns> for Val<UtilPatchK8sObjectReturns> {
 
 /// UtilPatchK8sObjectReturnsRef reads a UtilPatchK8sObjectReturns through its fields.
 pub struct UtilPatchK8sObjectReturnsRef(pub Ref<UtilPatchK8sObjectReturns>);
+
+impl From<Ref<UtilPatchK8sObjectReturns>> for UtilPatchK8sObjectReturnsRef {
+    fn from(r: Ref<UtilPatchK8sObjectReturns>) -> Self {
+        UtilPatchK8sObjectReturnsRef(r)
+    }
+}
 
 impl UtilPatchK8sObjectReturnsRef {
     pub fn result(&self) -> Ref<std::collections::BTreeMap<String, Val<Value>>> {
@@ -7086,6 +8651,12 @@ impl From<UtilConvertStringParams> for Val<UtilConvertStringParams> {
 /// UtilConvertStringParamsRef reads a UtilConvertStringParams through its fields.
 pub struct UtilConvertStringParamsRef(pub Ref<UtilConvertStringParams>);
 
+impl From<Ref<UtilConvertStringParams>> for UtilConvertStringParamsRef {
+    fn from(r: Ref<UtilConvertStringParams>) -> Self {
+        UtilConvertStringParamsRef(r)
+    }
+}
+
 impl UtilConvertStringParamsRef {
     pub fn bt(&self) -> Ref<Value> {
         self.0.child("bt")
@@ -7112,6 +8683,12 @@ impl From<UtilConvertStringReturns> for Val<UtilConvertStringReturns> {
 
 /// UtilConvertStringReturnsRef reads a UtilConvertStringReturns through its fields.
 pub struct UtilConvertStringReturnsRef(pub Ref<UtilConvertStringReturns>);
+
+impl From<Ref<UtilConvertStringReturns>> for UtilConvertStringReturnsRef {
+    fn from(r: Ref<UtilConvertStringReturns>) -> Self {
+        UtilConvertStringReturnsRef(r)
+    }
+}
 
 impl UtilConvertStringReturnsRef {
     pub fn str(&self) -> Ref<String> {
@@ -7148,6 +8725,12 @@ impl From<UtilLogParams> for Val<UtilLogParams> {
 /// UtilLogParamsRef reads a UtilLogParams through its fields.
 pub struct UtilLogParamsRef(pub Ref<UtilLogParams>);
 
+impl From<Ref<UtilLogParams>> for UtilLogParamsRef {
+    fn from(r: Ref<UtilLogParams>) -> Self {
+        UtilLogParamsRef(r)
+    }
+}
+
 impl UtilLogParamsRef {
     pub fn data(&self) -> Ref<Value> {
         self.0.child("data")
@@ -7180,6 +8763,12 @@ impl From<UtilLogReturns> for Val<UtilLogReturns> {
 /// UtilLogReturnsRef reads a UtilLogReturns through its fields.
 pub struct UtilLogReturnsRef(pub Ref<UtilLogReturns>);
 
+impl From<Ref<UtilLogReturns>> for UtilLogReturnsRef {
+    fn from(r: Ref<UtilLogReturns>) -> Self {
+        UtilLogReturnsRef(r)
+    }
+}
+
 /// The action util.#Log of vela/util.
 pub const UTIL_LOG: Action<UtilLogParams, UtilLogReturns, UtilLogReturnsRef> = Action::new("vela/util", "util.#Log", UtilLogReturnsRef);
 
@@ -7206,6 +8795,12 @@ impl From<VelaconfigReadParams> for Val<VelaconfigReadParams> {
 
 /// VelaconfigReadParamsRef reads a VelaconfigReadParams through its fields.
 pub struct VelaconfigReadParamsRef(pub Ref<VelaconfigReadParams>);
+
+impl From<Ref<VelaconfigReadParams>> for VelaconfigReadParamsRef {
+    fn from(r: Ref<VelaconfigReadParams>) -> Self {
+        VelaconfigReadParamsRef(r)
+    }
+}
 
 impl VelaconfigReadParamsRef {
     pub fn name(&self) -> Ref<String> {
@@ -7237,6 +8832,12 @@ impl From<VelaconfigReadReturnsTemplate> for Val<VelaconfigReadReturnsTemplate> 
 
 /// VelaconfigReadReturnsTemplateRef reads a VelaconfigReadReturnsTemplate through its fields.
 pub struct VelaconfigReadReturnsTemplateRef(pub Ref<VelaconfigReadReturnsTemplate>);
+
+impl From<Ref<VelaconfigReadReturnsTemplate>> for VelaconfigReadReturnsTemplateRef {
+    fn from(r: Ref<VelaconfigReadReturnsTemplate>) -> Self {
+        VelaconfigReadReturnsTemplateRef(r)
+    }
+}
 
 impl VelaconfigReadReturnsTemplateRef {
     pub fn name(&self) -> Ref<String> {
@@ -7274,6 +8875,12 @@ impl From<VelaconfigReadReturns> for Val<VelaconfigReadReturns> {
 
 /// VelaconfigReadReturnsRef reads a VelaconfigReadReturns through its fields.
 pub struct VelaconfigReadReturnsRef(pub Ref<VelaconfigReadReturns>);
+
+impl From<Ref<VelaconfigReadReturns>> for VelaconfigReadReturnsRef {
+    fn from(r: Ref<VelaconfigReadReturns>) -> Self {
+        VelaconfigReadReturnsRef(r)
+    }
+}
 
 impl VelaconfigReadReturnsRef {
     pub fn properties(&self) -> Ref<std::collections::BTreeMap<String, Val<Value>>> {

@@ -122,6 +122,7 @@ func writeMirrorRs(b *strings.Builder, name, doc string, fields []mirrorField) {
 	b.WriteString("])\n    }\n}\n\n")
 	fmt.Fprintf(b, "impl From<%s> for Val<%s> {\n    fn from(x: %s) -> Self {\n        as_val(x)\n    }\n}\n", name, name, name)
 	fmt.Fprintf(b, "\n/// %sRef reads a %s through its fields.\npub struct %sRef(pub Ref<%s>);\n", name, name, name, name)
+	fmt.Fprintf(b, "\nimpl From<Ref<%s>> for %sRef {\n    fn from(r: Ref<%s>) -> Self {\n        %sRef(r)\n    }\n}\n", name, name, name, name)
 	if len(fields) == 0 {
 		return
 	}
@@ -183,6 +184,9 @@ func GenerateRsProviders(sdk string, pkgs map[string]string) (string, error) {
 		mb.write(name+"Params", "is what "+name+" takes.", pt)
 		mb.write(name+"Returns", "is what "+name+" returns.", rt)
 		fmt.Fprintf(&b, "\n/// The action %s of %s.\npub const %s: Action<%sParams, %sReturns, %sReturnsRef> = Action::new(%q, %q, %sReturnsRef);\n", action, path, rsConst(name), name, name, name, path, action, name)
+		if resourceAction(pt, rt) {
+			writeOfRs(&b, name, mb.fields(name+"Params", pt), mb.fields(name+"Returns", rt))
+		}
 	})
 	if err != nil {
 		return "", err

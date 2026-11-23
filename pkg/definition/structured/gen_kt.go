@@ -157,6 +157,9 @@ func GenerateKtProviders(pkg string, pkgs map[string]string) (string, error) {
 		mb.write(name+"Params", "is what "+name+" takes.", pt)
 		mb.write(name+"Returns", "is what "+name+" returns.", rt)
 		fmt.Fprintf(&b, "\n/** The action %s of %s. */\nval %s: Action<%sParams, %sReturns, %sReturnsRef> = Action(%q, %q, ::%sReturnsRef)\n", action, path, name, name, name, name, path, action, name)
+		if resourceAction(pt, rt) {
+			writeOfKt(&b, name, mb.fields(name+"Params", pt), mb.fields(name+"Returns", rt))
+		}
 	})
 	if err != nil {
 		return "", err

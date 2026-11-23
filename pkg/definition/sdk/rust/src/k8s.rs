@@ -27,6 +27,12 @@ impl From<AWSElasticBlockStoreVolumeSource> for Val<AWSElasticBlockStoreVolumeSo
 /// AWSElasticBlockStoreVolumeSourceRef reads a AWSElasticBlockStoreVolumeSource through its fields.
 pub struct AWSElasticBlockStoreVolumeSourceRef(pub Ref<AWSElasticBlockStoreVolumeSource>);
 
+impl From<Ref<AWSElasticBlockStoreVolumeSource>> for AWSElasticBlockStoreVolumeSourceRef {
+    fn from(r: Ref<AWSElasticBlockStoreVolumeSource>) -> Self {
+        AWSElasticBlockStoreVolumeSourceRef(r)
+    }
+}
+
 impl AWSElasticBlockStoreVolumeSourceRef {
     pub fn volume_id(&self) -> Ref<String> {
         self.0.child("volumeID")
@@ -65,6 +71,12 @@ impl From<Affinity> for Val<Affinity> {
 /// AffinityRef reads a Affinity through its fields.
 pub struct AffinityRef(pub Ref<Affinity>);
 
+impl From<Ref<Affinity>> for AffinityRef {
+    fn from(r: Ref<Affinity>) -> Self {
+        AffinityRef(r)
+    }
+}
+
 impl AffinityRef {
     pub fn node_affinity(&self) -> NodeAffinityRef {
         NodeAffinityRef(self.0.child("nodeAffinity"))
@@ -98,6 +110,12 @@ impl From<AppArmorProfile> for Val<AppArmorProfile> {
 
 /// AppArmorProfileRef reads a AppArmorProfile through its fields.
 pub struct AppArmorProfileRef(pub Ref<AppArmorProfile>);
+
+impl From<Ref<AppArmorProfile>> for AppArmorProfileRef {
+    fn from(r: Ref<AppArmorProfile>) -> Self {
+        AppArmorProfileRef(r)
+    }
+}
 
 impl AppArmorProfileRef {
     pub fn r#type(&self) -> Ref<String> {
@@ -133,6 +151,12 @@ impl From<AzureDiskVolumeSource> for Val<AzureDiskVolumeSource> {
 
 /// AzureDiskVolumeSourceRef reads a AzureDiskVolumeSource through its fields.
 pub struct AzureDiskVolumeSourceRef(pub Ref<AzureDiskVolumeSource>);
+
+impl From<Ref<AzureDiskVolumeSource>> for AzureDiskVolumeSourceRef {
+    fn from(r: Ref<AzureDiskVolumeSource>) -> Self {
+        AzureDiskVolumeSourceRef(r)
+    }
+}
 
 impl AzureDiskVolumeSourceRef {
     pub fn disk_name(&self) -> Ref<String> {
@@ -178,6 +202,12 @@ impl From<AzureFileVolumeSource> for Val<AzureFileVolumeSource> {
 /// AzureFileVolumeSourceRef reads a AzureFileVolumeSource through its fields.
 pub struct AzureFileVolumeSourceRef(pub Ref<AzureFileVolumeSource>);
 
+impl From<Ref<AzureFileVolumeSource>> for AzureFileVolumeSourceRef {
+    fn from(r: Ref<AzureFileVolumeSource>) -> Self {
+        AzureFileVolumeSourceRef(r)
+    }
+}
+
 impl AzureFileVolumeSourceRef {
     pub fn secret_name(&self) -> Ref<String> {
         self.0.child("secretName")
@@ -214,6 +244,12 @@ impl From<CSIVolumeSource> for Val<CSIVolumeSource> {
 
 /// CSIVolumeSourceRef reads a CSIVolumeSource through its fields.
 pub struct CSIVolumeSourceRef(pub Ref<CSIVolumeSource>);
+
+impl From<Ref<CSIVolumeSource>> for CSIVolumeSourceRef {
+    fn from(r: Ref<CSIVolumeSource>) -> Self {
+        CSIVolumeSourceRef(r)
+    }
+}
 
 impl CSIVolumeSourceRef {
     pub fn driver(&self) -> Ref<String> {
@@ -255,6 +291,12 @@ impl From<Capabilities> for Val<Capabilities> {
 /// CapabilitiesRef reads a Capabilities through its fields.
 pub struct CapabilitiesRef(pub Ref<Capabilities>);
 
+impl From<Ref<Capabilities>> for CapabilitiesRef {
+    fn from(r: Ref<Capabilities>) -> Self {
+        CapabilitiesRef(r)
+    }
+}
+
 impl CapabilitiesRef {
     pub fn add(&self) -> Ref<Vec<Val<String>>> {
         self.0.child("add")
@@ -289,6 +331,12 @@ impl From<CephFSVolumeSource> for Val<CephFSVolumeSource> {
 
 /// CephFSVolumeSourceRef reads a CephFSVolumeSource through its fields.
 pub struct CephFSVolumeSourceRef(pub Ref<CephFSVolumeSource>);
+
+impl From<Ref<CephFSVolumeSource>> for CephFSVolumeSourceRef {
+    fn from(r: Ref<CephFSVolumeSource>) -> Self {
+        CephFSVolumeSourceRef(r)
+    }
+}
 
 impl CephFSVolumeSourceRef {
     pub fn monitors(&self) -> Ref<Vec<Val<String>>> {
@@ -335,6 +383,12 @@ impl From<CinderVolumeSource> for Val<CinderVolumeSource> {
 /// CinderVolumeSourceRef reads a CinderVolumeSource through its fields.
 pub struct CinderVolumeSourceRef(pub Ref<CinderVolumeSource>);
 
+impl From<Ref<CinderVolumeSource>> for CinderVolumeSourceRef {
+    fn from(r: Ref<CinderVolumeSource>) -> Self {
+        CinderVolumeSourceRef(r)
+    }
+}
+
 impl CinderVolumeSourceRef {
     pub fn volume_id(&self) -> Ref<String> {
         self.0.child("volumeID")
@@ -371,6 +425,12 @@ impl From<ClientIPConfig> for Val<ClientIPConfig> {
 /// ClientIPConfigRef reads a ClientIPConfig through its fields.
 pub struct ClientIPConfigRef(pub Ref<ClientIPConfig>);
 
+impl From<Ref<ClientIPConfig>> for ClientIPConfigRef {
+    fn from(r: Ref<ClientIPConfig>) -> Self {
+        ClientIPConfigRef(r)
+    }
+}
+
 impl ClientIPConfigRef {
     pub fn timeout_seconds(&self) -> Ref<i64> {
         self.0.child("timeoutSeconds")
@@ -402,6 +462,12 @@ impl From<ClusterTrustBundleProjection> for Val<ClusterTrustBundleProjection> {
 
 /// ClusterTrustBundleProjectionRef reads a ClusterTrustBundleProjection through its fields.
 pub struct ClusterTrustBundleProjectionRef(pub Ref<ClusterTrustBundleProjection>);
+
+impl From<Ref<ClusterTrustBundleProjection>> for ClusterTrustBundleProjectionRef {
+    fn from(r: Ref<ClusterTrustBundleProjection>) -> Self {
+        ClusterTrustBundleProjectionRef(r)
+    }
+}
 
 impl ClusterTrustBundleProjectionRef {
     pub fn name(&self) -> Ref<String> {
@@ -450,6 +516,12 @@ impl From<Condition> for Val<Condition> {
 /// ConditionRef reads a Condition through its fields.
 pub struct ConditionRef(pub Ref<Condition>);
 
+impl From<Ref<Condition>> for ConditionRef {
+    fn from(r: Ref<Condition>) -> Self {
+        ConditionRef(r)
+    }
+}
+
 impl ConditionRef {
     pub fn r#type(&self) -> Ref<String> {
         self.0.child("type")
@@ -493,6 +565,12 @@ impl From<ConfigMapEnvSource> for Val<ConfigMapEnvSource> {
 /// ConfigMapEnvSourceRef reads a ConfigMapEnvSource through its fields.
 pub struct ConfigMapEnvSourceRef(pub Ref<ConfigMapEnvSource>);
 
+impl From<Ref<ConfigMapEnvSource>> for ConfigMapEnvSourceRef {
+    fn from(r: Ref<ConfigMapEnvSource>) -> Self {
+        ConfigMapEnvSourceRef(r)
+    }
+}
+
 impl ConfigMapEnvSourceRef {
     pub fn name(&self) -> Ref<String> {
         self.0.child("name")
@@ -524,6 +602,12 @@ impl From<ConfigMapKeySelector> for Val<ConfigMapKeySelector> {
 
 /// ConfigMapKeySelectorRef reads a ConfigMapKeySelector through its fields.
 pub struct ConfigMapKeySelectorRef(pub Ref<ConfigMapKeySelector>);
+
+impl From<Ref<ConfigMapKeySelector>> for ConfigMapKeySelectorRef {
+    fn from(r: Ref<ConfigMapKeySelector>) -> Self {
+        ConfigMapKeySelectorRef(r)
+    }
+}
 
 impl ConfigMapKeySelectorRef {
     pub fn name(&self) -> Ref<String> {
@@ -559,6 +643,12 @@ impl From<ConfigMapProjection> for Val<ConfigMapProjection> {
 
 /// ConfigMapProjectionRef reads a ConfigMapProjection through its fields.
 pub struct ConfigMapProjectionRef(pub Ref<ConfigMapProjection>);
+
+impl From<Ref<ConfigMapProjection>> for ConfigMapProjectionRef {
+    fn from(r: Ref<ConfigMapProjection>) -> Self {
+        ConfigMapProjectionRef(r)
+    }
+}
 
 impl ConfigMapProjectionRef {
     pub fn name(&self) -> Ref<String> {
@@ -596,6 +686,12 @@ impl From<ConfigMapVolumeSource> for Val<ConfigMapVolumeSource> {
 
 /// ConfigMapVolumeSourceRef reads a ConfigMapVolumeSource through its fields.
 pub struct ConfigMapVolumeSourceRef(pub Ref<ConfigMapVolumeSource>);
+
+impl From<Ref<ConfigMapVolumeSource>> for ConfigMapVolumeSourceRef {
+    fn from(r: Ref<ConfigMapVolumeSource>) -> Self {
+        ConfigMapVolumeSourceRef(r)
+    }
+}
 
 impl ConfigMapVolumeSourceRef {
     pub fn name(&self) -> Ref<String> {
@@ -659,6 +755,12 @@ impl From<Container> for Val<Container> {
 
 /// ContainerRef reads a Container through its fields.
 pub struct ContainerRef(pub Ref<Container>);
+
+impl From<Ref<Container>> for ContainerRef {
+    fn from(r: Ref<Container>) -> Self {
+        ContainerRef(r)
+    }
+}
 
 impl ContainerRef {
     pub fn name(&self) -> Ref<String> {
@@ -763,6 +865,12 @@ impl From<ContainerPort> for Val<ContainerPort> {
 /// ContainerPortRef reads a ContainerPort through its fields.
 pub struct ContainerPortRef(pub Ref<ContainerPort>);
 
+impl From<Ref<ContainerPort>> for ContainerPortRef {
+    fn from(r: Ref<ContainerPort>) -> Self {
+        ContainerPortRef(r)
+    }
+}
+
 impl ContainerPortRef {
     pub fn name(&self) -> Ref<String> {
         self.0.child("name")
@@ -803,6 +911,12 @@ impl From<ContainerResizePolicy> for Val<ContainerResizePolicy> {
 /// ContainerResizePolicyRef reads a ContainerResizePolicy through its fields.
 pub struct ContainerResizePolicyRef(pub Ref<ContainerResizePolicy>);
 
+impl From<Ref<ContainerResizePolicy>> for ContainerResizePolicyRef {
+    fn from(r: Ref<ContainerResizePolicy>) -> Self {
+        ContainerResizePolicyRef(r)
+    }
+}
+
 impl ContainerResizePolicyRef {
     pub fn resource_name(&self) -> Ref<String> {
         self.0.child("resourceName")
@@ -834,6 +948,12 @@ impl From<ContainerRestartRule> for Val<ContainerRestartRule> {
 /// ContainerRestartRuleRef reads a ContainerRestartRule through its fields.
 pub struct ContainerRestartRuleRef(pub Ref<ContainerRestartRule>);
 
+impl From<Ref<ContainerRestartRule>> for ContainerRestartRuleRef {
+    fn from(r: Ref<ContainerRestartRule>) -> Self {
+        ContainerRestartRuleRef(r)
+    }
+}
+
 impl ContainerRestartRuleRef {
     pub fn action(&self) -> Ref<String> {
         self.0.child("action")
@@ -864,6 +984,12 @@ impl From<ContainerRestartRuleOnExitCodes> for Val<ContainerRestartRuleOnExitCod
 
 /// ContainerRestartRuleOnExitCodesRef reads a ContainerRestartRuleOnExitCodes through its fields.
 pub struct ContainerRestartRuleOnExitCodesRef(pub Ref<ContainerRestartRuleOnExitCodes>);
+
+impl From<Ref<ContainerRestartRuleOnExitCodes>> for ContainerRestartRuleOnExitCodesRef {
+    fn from(r: Ref<ContainerRestartRuleOnExitCodes>) -> Self {
+        ContainerRestartRuleOnExitCodesRef(r)
+    }
+}
 
 impl ContainerRestartRuleOnExitCodesRef {
     pub fn operator(&self) -> Ref<String> {
@@ -898,6 +1024,12 @@ impl From<Deployment> for Val<Deployment> {
 
 /// DeploymentRef reads a Deployment through its fields.
 pub struct DeploymentRef(pub Ref<Deployment>);
+
+impl From<Ref<Deployment>> for DeploymentRef {
+    fn from(r: Ref<Deployment>) -> Self {
+        DeploymentRef(r)
+    }
+}
 
 impl DeploymentRef {
     pub fn api_version(&self) -> Ref<String> {
@@ -942,6 +1074,12 @@ impl From<DeploymentCondition> for Val<DeploymentCondition> {
 
 /// DeploymentConditionRef reads a DeploymentCondition through its fields.
 pub struct DeploymentConditionRef(pub Ref<DeploymentCondition>);
+
+impl From<Ref<DeploymentCondition>> for DeploymentConditionRef {
+    fn from(r: Ref<DeploymentCondition>) -> Self {
+        DeploymentConditionRef(r)
+    }
+}
 
 impl DeploymentConditionRef {
     pub fn r#type(&self) -> Ref<String> {
@@ -991,6 +1129,12 @@ impl From<DeploymentSpec> for Val<DeploymentSpec> {
 
 /// DeploymentSpecRef reads a DeploymentSpec through its fields.
 pub struct DeploymentSpecRef(pub Ref<DeploymentSpec>);
+
+impl From<Ref<DeploymentSpec>> for DeploymentSpecRef {
+    fn from(r: Ref<DeploymentSpec>) -> Self {
+        DeploymentSpecRef(r)
+    }
+}
 
 impl DeploymentSpecRef {
     pub fn replicas(&self) -> Ref<i64> {
@@ -1048,6 +1192,12 @@ impl From<DeploymentStatus> for Val<DeploymentStatus> {
 /// DeploymentStatusRef reads a DeploymentStatus through its fields.
 pub struct DeploymentStatusRef(pub Ref<DeploymentStatus>);
 
+impl From<Ref<DeploymentStatus>> for DeploymentStatusRef {
+    fn from(r: Ref<DeploymentStatus>) -> Self {
+        DeploymentStatusRef(r)
+    }
+}
+
 impl DeploymentStatusRef {
     pub fn observed_generation(&self) -> Ref<i64> {
         self.0.child("observedGeneration")
@@ -1100,6 +1250,12 @@ impl From<DeploymentStrategy> for Val<DeploymentStrategy> {
 /// DeploymentStrategyRef reads a DeploymentStrategy through its fields.
 pub struct DeploymentStrategyRef(pub Ref<DeploymentStrategy>);
 
+impl From<Ref<DeploymentStrategy>> for DeploymentStrategyRef {
+    fn from(r: Ref<DeploymentStrategy>) -> Self {
+        DeploymentStrategyRef(r)
+    }
+}
+
 impl DeploymentStrategyRef {
     pub fn r#type(&self) -> Ref<String> {
         self.0.child("type")
@@ -1129,6 +1285,12 @@ impl From<DownwardAPIProjection> for Val<DownwardAPIProjection> {
 
 /// DownwardAPIProjectionRef reads a DownwardAPIProjection through its fields.
 pub struct DownwardAPIProjectionRef(pub Ref<DownwardAPIProjection>);
+
+impl From<Ref<DownwardAPIProjection>> for DownwardAPIProjectionRef {
+    fn from(r: Ref<DownwardAPIProjection>) -> Self {
+        DownwardAPIProjectionRef(r)
+    }
+}
 
 impl DownwardAPIProjectionRef {
     pub fn items(&self) -> Ref<Vec<Val<DownwardAPIVolumeFile>>> {
@@ -1160,6 +1322,12 @@ impl From<DownwardAPIVolumeFile> for Val<DownwardAPIVolumeFile> {
 
 /// DownwardAPIVolumeFileRef reads a DownwardAPIVolumeFile through its fields.
 pub struct DownwardAPIVolumeFileRef(pub Ref<DownwardAPIVolumeFile>);
+
+impl From<Ref<DownwardAPIVolumeFile>> for DownwardAPIVolumeFileRef {
+    fn from(r: Ref<DownwardAPIVolumeFile>) -> Self {
+        DownwardAPIVolumeFileRef(r)
+    }
+}
 
 impl DownwardAPIVolumeFileRef {
     pub fn path(&self) -> Ref<String> {
@@ -1202,6 +1370,12 @@ impl From<DownwardAPIVolumeSource> for Val<DownwardAPIVolumeSource> {
 /// DownwardAPIVolumeSourceRef reads a DownwardAPIVolumeSource through its fields.
 pub struct DownwardAPIVolumeSourceRef(pub Ref<DownwardAPIVolumeSource>);
 
+impl From<Ref<DownwardAPIVolumeSource>> for DownwardAPIVolumeSourceRef {
+    fn from(r: Ref<DownwardAPIVolumeSource>) -> Self {
+        DownwardAPIVolumeSourceRef(r)
+    }
+}
+
 impl DownwardAPIVolumeSourceRef {
     pub fn items(&self) -> Ref<Vec<Val<DownwardAPIVolumeFile>>> {
         self.0.child("items")
@@ -1236,6 +1410,12 @@ impl From<EmptyDirVolumeSource> for Val<EmptyDirVolumeSource> {
 
 /// EmptyDirVolumeSourceRef reads a EmptyDirVolumeSource through its fields.
 pub struct EmptyDirVolumeSourceRef(pub Ref<EmptyDirVolumeSource>);
+
+impl From<Ref<EmptyDirVolumeSource>> for EmptyDirVolumeSourceRef {
+    fn from(r: Ref<EmptyDirVolumeSource>) -> Self {
+        EmptyDirVolumeSourceRef(r)
+    }
+}
 
 impl EmptyDirVolumeSourceRef {
     pub fn medium(&self) -> Ref<String> {
@@ -1272,6 +1452,12 @@ impl From<EnvFromSource> for Val<EnvFromSource> {
 /// EnvFromSourceRef reads a EnvFromSource through its fields.
 pub struct EnvFromSourceRef(pub Ref<EnvFromSource>);
 
+impl From<Ref<EnvFromSource>> for EnvFromSourceRef {
+    fn from(r: Ref<EnvFromSource>) -> Self {
+        EnvFromSourceRef(r)
+    }
+}
+
 impl EnvFromSourceRef {
     pub fn prefix(&self) -> Ref<String> {
         self.0.child("prefix")
@@ -1306,6 +1492,12 @@ impl From<EnvVar> for Val<EnvVar> {
 
 /// EnvVarRef reads a EnvVar through its fields.
 pub struct EnvVarRef(pub Ref<EnvVar>);
+
+impl From<Ref<EnvVar>> for EnvVarRef {
+    fn from(r: Ref<EnvVar>) -> Self {
+        EnvVarRef(r)
+    }
+}
 
 impl EnvVarRef {
     pub fn name(&self) -> Ref<String> {
@@ -1343,6 +1535,12 @@ impl From<EnvVarSource> for Val<EnvVarSource> {
 
 /// EnvVarSourceRef reads a EnvVarSource through its fields.
 pub struct EnvVarSourceRef(pub Ref<EnvVarSource>);
+
+impl From<Ref<EnvVarSource>> for EnvVarSourceRef {
+    fn from(r: Ref<EnvVarSource>) -> Self {
+        EnvVarSourceRef(r)
+    }
+}
 
 impl EnvVarSourceRef {
     pub fn field_ref(&self) -> ObjectFieldSelectorRef {
@@ -1407,6 +1605,12 @@ impl From<EphemeralContainer> for Val<EphemeralContainer> {
 
 /// EphemeralContainerRef reads a EphemeralContainer through its fields.
 pub struct EphemeralContainerRef(pub Ref<EphemeralContainer>);
+
+impl From<Ref<EphemeralContainer>> for EphemeralContainerRef {
+    fn from(r: Ref<EphemeralContainer>) -> Self {
+        EphemeralContainerRef(r)
+    }
+}
 
 impl EphemeralContainerRef {
     pub fn name(&self) -> Ref<String> {
@@ -1534,6 +1738,12 @@ impl From<EphemeralContainerCommon> for Val<EphemeralContainerCommon> {
 /// EphemeralContainerCommonRef reads a EphemeralContainerCommon through its fields.
 pub struct EphemeralContainerCommonRef(pub Ref<EphemeralContainerCommon>);
 
+impl From<Ref<EphemeralContainerCommon>> for EphemeralContainerCommonRef {
+    fn from(r: Ref<EphemeralContainerCommon>) -> Self {
+        EphemeralContainerCommonRef(r)
+    }
+}
+
 impl EphemeralContainerCommonRef {
     pub fn name(&self) -> Ref<String> {
         self.0.child("name")
@@ -1633,6 +1843,12 @@ impl From<EphemeralVolumeSource> for Val<EphemeralVolumeSource> {
 /// EphemeralVolumeSourceRef reads a EphemeralVolumeSource through its fields.
 pub struct EphemeralVolumeSourceRef(pub Ref<EphemeralVolumeSource>);
 
+impl From<Ref<EphemeralVolumeSource>> for EphemeralVolumeSourceRef {
+    fn from(r: Ref<EphemeralVolumeSource>) -> Self {
+        EphemeralVolumeSourceRef(r)
+    }
+}
+
 impl EphemeralVolumeSourceRef {
     pub fn volume_claim_template(&self) -> PersistentVolumeClaimTemplateRef {
         PersistentVolumeClaimTemplateRef(self.0.child("volumeClaimTemplate"))
@@ -1660,6 +1876,12 @@ impl From<EvictionResponder> for Val<EvictionResponder> {
 
 /// EvictionResponderRef reads a EvictionResponder through its fields.
 pub struct EvictionResponderRef(pub Ref<EvictionResponder>);
+
+impl From<Ref<EvictionResponder>> for EvictionResponderRef {
+    fn from(r: Ref<EvictionResponder>) -> Self {
+        EvictionResponderRef(r)
+    }
+}
 
 impl EvictionResponderRef {
     pub fn name(&self) -> Ref<String> {
@@ -1691,6 +1913,12 @@ impl From<ExecAction> for Val<ExecAction> {
 /// ExecActionRef reads a ExecAction through its fields.
 pub struct ExecActionRef(pub Ref<ExecAction>);
 
+impl From<Ref<ExecAction>> for ExecActionRef {
+    fn from(r: Ref<ExecAction>) -> Self {
+        ExecActionRef(r)
+    }
+}
+
 impl ExecActionRef {
     pub fn command(&self) -> Ref<Vec<Val<String>>> {
         self.0.child("command")
@@ -1721,6 +1949,12 @@ impl From<FCVolumeSource> for Val<FCVolumeSource> {
 
 /// FCVolumeSourceRef reads a FCVolumeSource through its fields.
 pub struct FCVolumeSourceRef(pub Ref<FCVolumeSource>);
+
+impl From<Ref<FCVolumeSource>> for FCVolumeSourceRef {
+    fn from(r: Ref<FCVolumeSource>) -> Self {
+        FCVolumeSourceRef(r)
+    }
+}
 
 impl FCVolumeSourceRef {
     pub fn target_ww_ns(&self) -> Ref<Vec<Val<String>>> {
@@ -1760,6 +1994,12 @@ impl From<FieldsV1> for Val<FieldsV1> {
 /// FieldsV1Ref reads a FieldsV1 through its fields.
 pub struct FieldsV1Ref(pub Ref<FieldsV1>);
 
+impl From<Ref<FieldsV1>> for FieldsV1Ref {
+    fn from(r: Ref<FieldsV1>) -> Self {
+        FieldsV1Ref(r)
+    }
+}
+
 /// FileKeySelector is the Kubernetes API type, every field taking a Val.
 #[derive(Default)]
 pub struct FileKeySelector {
@@ -1783,6 +2023,12 @@ impl From<FileKeySelector> for Val<FileKeySelector> {
 
 /// FileKeySelectorRef reads a FileKeySelector through its fields.
 pub struct FileKeySelectorRef(pub Ref<FileKeySelector>);
+
+impl From<Ref<FileKeySelector>> for FileKeySelectorRef {
+    fn from(r: Ref<FileKeySelector>) -> Self {
+        FileKeySelectorRef(r)
+    }
+}
 
 impl FileKeySelectorRef {
     pub fn volume_name(&self) -> Ref<String> {
@@ -1824,6 +2070,12 @@ impl From<FlexVolumeSource> for Val<FlexVolumeSource> {
 /// FlexVolumeSourceRef reads a FlexVolumeSource through its fields.
 pub struct FlexVolumeSourceRef(pub Ref<FlexVolumeSource>);
 
+impl From<Ref<FlexVolumeSource>> for FlexVolumeSourceRef {
+    fn from(r: Ref<FlexVolumeSource>) -> Self {
+        FlexVolumeSourceRef(r)
+    }
+}
+
 impl FlexVolumeSourceRef {
     pub fn driver(&self) -> Ref<String> {
         self.0.child("driver")
@@ -1864,6 +2116,12 @@ impl From<FlockerVolumeSource> for Val<FlockerVolumeSource> {
 /// FlockerVolumeSourceRef reads a FlockerVolumeSource through its fields.
 pub struct FlockerVolumeSourceRef(pub Ref<FlockerVolumeSource>);
 
+impl From<Ref<FlockerVolumeSource>> for FlockerVolumeSourceRef {
+    fn from(r: Ref<FlockerVolumeSource>) -> Self {
+        FlockerVolumeSourceRef(r)
+    }
+}
+
 impl FlockerVolumeSourceRef {
     pub fn dataset_name(&self) -> Ref<String> {
         self.0.child("datasetName")
@@ -1896,6 +2154,12 @@ impl From<GCEPersistentDiskVolumeSource> for Val<GCEPersistentDiskVolumeSource> 
 
 /// GCEPersistentDiskVolumeSourceRef reads a GCEPersistentDiskVolumeSource through its fields.
 pub struct GCEPersistentDiskVolumeSourceRef(pub Ref<GCEPersistentDiskVolumeSource>);
+
+impl From<Ref<GCEPersistentDiskVolumeSource>> for GCEPersistentDiskVolumeSourceRef {
+    fn from(r: Ref<GCEPersistentDiskVolumeSource>) -> Self {
+        GCEPersistentDiskVolumeSourceRef(r)
+    }
+}
 
 impl GCEPersistentDiskVolumeSourceRef {
     pub fn pd_name(&self) -> Ref<String> {
@@ -1935,6 +2199,12 @@ impl From<GRPCAction> for Val<GRPCAction> {
 /// GRPCActionRef reads a GRPCAction through its fields.
 pub struct GRPCActionRef(pub Ref<GRPCAction>);
 
+impl From<Ref<GRPCAction>> for GRPCActionRef {
+    fn from(r: Ref<GRPCAction>) -> Self {
+        GRPCActionRef(r)
+    }
+}
+
 impl GRPCActionRef {
     pub fn port(&self) -> Ref<i64> {
         self.0.child("port")
@@ -1970,6 +2240,12 @@ impl From<GitRepoVolumeSource> for Val<GitRepoVolumeSource> {
 /// GitRepoVolumeSourceRef reads a GitRepoVolumeSource through its fields.
 pub struct GitRepoVolumeSourceRef(pub Ref<GitRepoVolumeSource>);
 
+impl From<Ref<GitRepoVolumeSource>> for GitRepoVolumeSourceRef {
+    fn from(r: Ref<GitRepoVolumeSource>) -> Self {
+        GitRepoVolumeSourceRef(r)
+    }
+}
+
 impl GitRepoVolumeSourceRef {
     pub fn repository(&self) -> Ref<String> {
         self.0.child("repository")
@@ -2004,6 +2280,12 @@ impl From<GlusterfsVolumeSource> for Val<GlusterfsVolumeSource> {
 
 /// GlusterfsVolumeSourceRef reads a GlusterfsVolumeSource through its fields.
 pub struct GlusterfsVolumeSourceRef(pub Ref<GlusterfsVolumeSource>);
+
+impl From<Ref<GlusterfsVolumeSource>> for GlusterfsVolumeSourceRef {
+    fn from(r: Ref<GlusterfsVolumeSource>) -> Self {
+        GlusterfsVolumeSourceRef(r)
+    }
+}
 
 impl GlusterfsVolumeSourceRef {
     pub fn endpoints(&self) -> Ref<String> {
@@ -2042,6 +2324,12 @@ impl From<HTTPGetAction> for Val<HTTPGetAction> {
 
 /// HTTPGetActionRef reads a HTTPGetAction through its fields.
 pub struct HTTPGetActionRef(pub Ref<HTTPGetAction>);
+
+impl From<Ref<HTTPGetAction>> for HTTPGetActionRef {
+    fn from(r: Ref<HTTPGetAction>) -> Self {
+        HTTPGetActionRef(r)
+    }
+}
 
 impl HTTPGetActionRef {
     pub fn path(&self) -> Ref<String> {
@@ -2086,6 +2374,12 @@ impl From<HTTPHeader> for Val<HTTPHeader> {
 /// HTTPHeaderRef reads a HTTPHeader through its fields.
 pub struct HTTPHeaderRef(pub Ref<HTTPHeader>);
 
+impl From<Ref<HTTPHeader>> for HTTPHeaderRef {
+    fn from(r: Ref<HTTPHeader>) -> Self {
+        HTTPHeaderRef(r)
+    }
+}
+
 impl HTTPHeaderRef {
     pub fn name(&self) -> Ref<String> {
         self.0.child("name")
@@ -2117,6 +2411,12 @@ impl From<HostAlias> for Val<HostAlias> {
 /// HostAliasRef reads a HostAlias through its fields.
 pub struct HostAliasRef(pub Ref<HostAlias>);
 
+impl From<Ref<HostAlias>> for HostAliasRef {
+    fn from(r: Ref<HostAlias>) -> Self {
+        HostAliasRef(r)
+    }
+}
+
 impl HostAliasRef {
     pub fn ip(&self) -> Ref<String> {
         self.0.child("ip")
@@ -2147,6 +2447,12 @@ impl From<HostPathVolumeSource> for Val<HostPathVolumeSource> {
 
 /// HostPathVolumeSourceRef reads a HostPathVolumeSource through its fields.
 pub struct HostPathVolumeSourceRef(pub Ref<HostPathVolumeSource>);
+
+impl From<Ref<HostPathVolumeSource>> for HostPathVolumeSourceRef {
+    fn from(r: Ref<HostPathVolumeSource>) -> Self {
+        HostPathVolumeSourceRef(r)
+    }
+}
 
 impl HostPathVolumeSourceRef {
     pub fn path(&self) -> Ref<String> {
@@ -2187,6 +2493,12 @@ impl From<ISCSIVolumeSource> for Val<ISCSIVolumeSource> {
 
 /// ISCSIVolumeSourceRef reads a ISCSIVolumeSource through its fields.
 pub struct ISCSIVolumeSourceRef(pub Ref<ISCSIVolumeSource>);
+
+impl From<Ref<ISCSIVolumeSource>> for ISCSIVolumeSourceRef {
+    fn from(r: Ref<ISCSIVolumeSource>) -> Self {
+        ISCSIVolumeSourceRef(r)
+    }
+}
 
 impl ISCSIVolumeSourceRef {
     pub fn target_portal(&self) -> Ref<String> {
@@ -2246,6 +2558,12 @@ impl From<ImageVolumeSource> for Val<ImageVolumeSource> {
 /// ImageVolumeSourceRef reads a ImageVolumeSource through its fields.
 pub struct ImageVolumeSourceRef(pub Ref<ImageVolumeSource>);
 
+impl From<Ref<ImageVolumeSource>> for ImageVolumeSourceRef {
+    fn from(r: Ref<ImageVolumeSource>) -> Self {
+        ImageVolumeSourceRef(r)
+    }
+}
+
 impl ImageVolumeSourceRef {
     pub fn reference(&self) -> Ref<String> {
         self.0.child("reference")
@@ -2278,6 +2596,12 @@ impl From<KeyToPath> for Val<KeyToPath> {
 
 /// KeyToPathRef reads a KeyToPath through its fields.
 pub struct KeyToPathRef(pub Ref<KeyToPath>);
+
+impl From<Ref<KeyToPath>> for KeyToPathRef {
+    fn from(r: Ref<KeyToPath>) -> Self {
+        KeyToPathRef(r)
+    }
+}
 
 impl KeyToPathRef {
     pub fn key(&self) -> Ref<String> {
@@ -2316,6 +2640,12 @@ impl From<LabelSelector> for Val<LabelSelector> {
 /// LabelSelectorRef reads a LabelSelector through its fields.
 pub struct LabelSelectorRef(pub Ref<LabelSelector>);
 
+impl From<Ref<LabelSelector>> for LabelSelectorRef {
+    fn from(r: Ref<LabelSelector>) -> Self {
+        LabelSelectorRef(r)
+    }
+}
+
 impl LabelSelectorRef {
     pub fn match_labels(&self) -> Ref<std::collections::BTreeMap<String, Val<String>>> {
         self.0.child("matchLabels")
@@ -2347,6 +2677,12 @@ impl From<LabelSelectorRequirement> for Val<LabelSelectorRequirement> {
 
 /// LabelSelectorRequirementRef reads a LabelSelectorRequirement through its fields.
 pub struct LabelSelectorRequirementRef(pub Ref<LabelSelectorRequirement>);
+
+impl From<Ref<LabelSelectorRequirement>> for LabelSelectorRequirementRef {
+    fn from(r: Ref<LabelSelectorRequirement>) -> Self {
+        LabelSelectorRequirementRef(r)
+    }
+}
 
 impl LabelSelectorRequirementRef {
     pub fn key(&self) -> Ref<String> {
@@ -2383,6 +2719,12 @@ impl From<Lifecycle> for Val<Lifecycle> {
 /// LifecycleRef reads a Lifecycle through its fields.
 pub struct LifecycleRef(pub Ref<Lifecycle>);
 
+impl From<Ref<Lifecycle>> for LifecycleRef {
+    fn from(r: Ref<Lifecycle>) -> Self {
+        LifecycleRef(r)
+    }
+}
+
 impl LifecycleRef {
     pub fn post_start(&self) -> LifecycleHandlerRef {
         LifecycleHandlerRef(self.0.child("postStart"))
@@ -2418,6 +2760,12 @@ impl From<LifecycleHandler> for Val<LifecycleHandler> {
 
 /// LifecycleHandlerRef reads a LifecycleHandler through its fields.
 pub struct LifecycleHandlerRef(pub Ref<LifecycleHandler>);
+
+impl From<Ref<LifecycleHandler>> for LifecycleHandlerRef {
+    fn from(r: Ref<LifecycleHandler>) -> Self {
+        LifecycleHandlerRef(r)
+    }
+}
 
 impl LifecycleHandlerRef {
     pub fn exec(&self) -> ExecActionRef {
@@ -2458,6 +2806,12 @@ impl From<LoadBalancerIngress> for Val<LoadBalancerIngress> {
 /// LoadBalancerIngressRef reads a LoadBalancerIngress through its fields.
 pub struct LoadBalancerIngressRef(pub Ref<LoadBalancerIngress>);
 
+impl From<Ref<LoadBalancerIngress>> for LoadBalancerIngressRef {
+    fn from(r: Ref<LoadBalancerIngress>) -> Self {
+        LoadBalancerIngressRef(r)
+    }
+}
+
 impl LoadBalancerIngressRef {
     pub fn ip(&self) -> Ref<String> {
         self.0.child("ip")
@@ -2494,6 +2848,12 @@ impl From<LoadBalancerStatus> for Val<LoadBalancerStatus> {
 /// LoadBalancerStatusRef reads a LoadBalancerStatus through its fields.
 pub struct LoadBalancerStatusRef(pub Ref<LoadBalancerStatus>);
 
+impl From<Ref<LoadBalancerStatus>> for LoadBalancerStatusRef {
+    fn from(r: Ref<LoadBalancerStatus>) -> Self {
+        LoadBalancerStatusRef(r)
+    }
+}
+
 impl LoadBalancerStatusRef {
     pub fn ingress(&self) -> Ref<Vec<Val<LoadBalancerIngress>>> {
         self.0.child("ingress")
@@ -2520,6 +2880,12 @@ impl From<LocalObjectReference> for Val<LocalObjectReference> {
 
 /// LocalObjectReferenceRef reads a LocalObjectReference through its fields.
 pub struct LocalObjectReferenceRef(pub Ref<LocalObjectReference>);
+
+impl From<Ref<LocalObjectReference>> for LocalObjectReferenceRef {
+    fn from(r: Ref<LocalObjectReference>) -> Self {
+        LocalObjectReferenceRef(r)
+    }
+}
 
 impl LocalObjectReferenceRef {
     pub fn name(&self) -> Ref<String> {
@@ -2553,6 +2919,12 @@ impl From<ManagedFieldsEntry> for Val<ManagedFieldsEntry> {
 
 /// ManagedFieldsEntryRef reads a ManagedFieldsEntry through its fields.
 pub struct ManagedFieldsEntryRef(pub Ref<ManagedFieldsEntry>);
+
+impl From<Ref<ManagedFieldsEntry>> for ManagedFieldsEntryRef {
+    fn from(r: Ref<ManagedFieldsEntry>) -> Self {
+        ManagedFieldsEntryRef(r)
+    }
+}
 
 impl ManagedFieldsEntryRef {
     pub fn manager(&self) -> Ref<String> {
@@ -2601,6 +2973,12 @@ impl From<NFSVolumeSource> for Val<NFSVolumeSource> {
 /// NFSVolumeSourceRef reads a NFSVolumeSource through its fields.
 pub struct NFSVolumeSourceRef(pub Ref<NFSVolumeSource>);
 
+impl From<Ref<NFSVolumeSource>> for NFSVolumeSourceRef {
+    fn from(r: Ref<NFSVolumeSource>) -> Self {
+        NFSVolumeSourceRef(r)
+    }
+}
+
 impl NFSVolumeSourceRef {
     pub fn server(&self) -> Ref<String> {
         self.0.child("server")
@@ -2635,6 +3013,12 @@ impl From<NodeAffinity> for Val<NodeAffinity> {
 /// NodeAffinityRef reads a NodeAffinity through its fields.
 pub struct NodeAffinityRef(pub Ref<NodeAffinity>);
 
+impl From<Ref<NodeAffinity>> for NodeAffinityRef {
+    fn from(r: Ref<NodeAffinity>) -> Self {
+        NodeAffinityRef(r)
+    }
+}
+
 impl NodeAffinityRef {
     pub fn required_during_scheduling_ignored_during_execution(&self) -> NodeSelectorRef {
         NodeSelectorRef(self.0.child("requiredDuringSchedulingIgnoredDuringExecution"))
@@ -2665,6 +3049,12 @@ impl From<NodeSelector> for Val<NodeSelector> {
 /// NodeSelectorRef reads a NodeSelector through its fields.
 pub struct NodeSelectorRef(pub Ref<NodeSelector>);
 
+impl From<Ref<NodeSelector>> for NodeSelectorRef {
+    fn from(r: Ref<NodeSelector>) -> Self {
+        NodeSelectorRef(r)
+    }
+}
+
 impl NodeSelectorRef {
     pub fn node_selector_terms(&self) -> Ref<Vec<Val<NodeSelectorTerm>>> {
         self.0.child("nodeSelectorTerms")
@@ -2693,6 +3083,12 @@ impl From<NodeSelectorRequirement> for Val<NodeSelectorRequirement> {
 
 /// NodeSelectorRequirementRef reads a NodeSelectorRequirement through its fields.
 pub struct NodeSelectorRequirementRef(pub Ref<NodeSelectorRequirement>);
+
+impl From<Ref<NodeSelectorRequirement>> for NodeSelectorRequirementRef {
+    fn from(r: Ref<NodeSelectorRequirement>) -> Self {
+        NodeSelectorRequirementRef(r)
+    }
+}
 
 impl NodeSelectorRequirementRef {
     pub fn key(&self) -> Ref<String> {
@@ -2728,6 +3124,12 @@ impl From<NodeSelectorTerm> for Val<NodeSelectorTerm> {
 /// NodeSelectorTermRef reads a NodeSelectorTerm through its fields.
 pub struct NodeSelectorTermRef(pub Ref<NodeSelectorTerm>);
 
+impl From<Ref<NodeSelectorTerm>> for NodeSelectorTermRef {
+    fn from(r: Ref<NodeSelectorTerm>) -> Self {
+        NodeSelectorTermRef(r)
+    }
+}
+
 impl NodeSelectorTermRef {
     pub fn match_expressions(&self) -> Ref<Vec<Val<NodeSelectorRequirement>>> {
         self.0.child("matchExpressions")
@@ -2758,6 +3160,12 @@ impl From<ObjectFieldSelector> for Val<ObjectFieldSelector> {
 
 /// ObjectFieldSelectorRef reads a ObjectFieldSelector through its fields.
 pub struct ObjectFieldSelectorRef(pub Ref<ObjectFieldSelector>);
+
+impl From<Ref<ObjectFieldSelector>> for ObjectFieldSelectorRef {
+    fn from(r: Ref<ObjectFieldSelector>) -> Self {
+        ObjectFieldSelectorRef(r)
+    }
+}
 
 impl ObjectFieldSelectorRef {
     pub fn api_version(&self) -> Ref<String> {
@@ -2802,6 +3210,12 @@ impl From<ObjectMeta> for Val<ObjectMeta> {
 
 /// ObjectMetaRef reads a ObjectMeta through its fields.
 pub struct ObjectMetaRef(pub Ref<ObjectMeta>);
+
+impl From<Ref<ObjectMeta>> for ObjectMetaRef {
+    fn from(r: Ref<ObjectMeta>) -> Self {
+        ObjectMetaRef(r)
+    }
+}
 
 impl ObjectMetaRef {
     pub fn name(&self) -> Ref<String> {
@@ -2877,6 +3291,12 @@ impl From<OwnerReference> for Val<OwnerReference> {
 /// OwnerReferenceRef reads a OwnerReference through its fields.
 pub struct OwnerReferenceRef(pub Ref<OwnerReference>);
 
+impl From<Ref<OwnerReference>> for OwnerReferenceRef {
+    fn from(r: Ref<OwnerReference>) -> Self {
+        OwnerReferenceRef(r)
+    }
+}
+
 impl OwnerReferenceRef {
     pub fn api_version(&self) -> Ref<String> {
         self.0.child("apiVersion")
@@ -2926,6 +3346,12 @@ impl From<PersistentVolumeClaimSpec> for Val<PersistentVolumeClaimSpec> {
 
 /// PersistentVolumeClaimSpecRef reads a PersistentVolumeClaimSpec through its fields.
 pub struct PersistentVolumeClaimSpecRef(pub Ref<PersistentVolumeClaimSpec>);
+
+impl From<Ref<PersistentVolumeClaimSpec>> for PersistentVolumeClaimSpecRef {
+    fn from(r: Ref<PersistentVolumeClaimSpec>) -> Self {
+        PersistentVolumeClaimSpecRef(r)
+    }
+}
 
 impl PersistentVolumeClaimSpecRef {
     pub fn access_modes(&self) -> Ref<Vec<Val<String>>> {
@@ -2979,6 +3405,12 @@ impl From<PersistentVolumeClaimTemplate> for Val<PersistentVolumeClaimTemplate> 
 /// PersistentVolumeClaimTemplateRef reads a PersistentVolumeClaimTemplate through its fields.
 pub struct PersistentVolumeClaimTemplateRef(pub Ref<PersistentVolumeClaimTemplate>);
 
+impl From<Ref<PersistentVolumeClaimTemplate>> for PersistentVolumeClaimTemplateRef {
+    fn from(r: Ref<PersistentVolumeClaimTemplate>) -> Self {
+        PersistentVolumeClaimTemplateRef(r)
+    }
+}
+
 impl PersistentVolumeClaimTemplateRef {
     pub fn metadata(&self) -> ObjectMetaRef {
         ObjectMetaRef(self.0.child("metadata"))
@@ -3009,6 +3441,12 @@ impl From<PersistentVolumeClaimVolumeSource> for Val<PersistentVolumeClaimVolume
 
 /// PersistentVolumeClaimVolumeSourceRef reads a PersistentVolumeClaimVolumeSource through its fields.
 pub struct PersistentVolumeClaimVolumeSourceRef(pub Ref<PersistentVolumeClaimVolumeSource>);
+
+impl From<Ref<PersistentVolumeClaimVolumeSource>> for PersistentVolumeClaimVolumeSourceRef {
+    fn from(r: Ref<PersistentVolumeClaimVolumeSource>) -> Self {
+        PersistentVolumeClaimVolumeSourceRef(r)
+    }
+}
 
 impl PersistentVolumeClaimVolumeSourceRef {
     pub fn claim_name(&self) -> Ref<String> {
@@ -3041,6 +3479,12 @@ impl From<PhotonPersistentDiskVolumeSource> for Val<PhotonPersistentDiskVolumeSo
 /// PhotonPersistentDiskVolumeSourceRef reads a PhotonPersistentDiskVolumeSource through its fields.
 pub struct PhotonPersistentDiskVolumeSourceRef(pub Ref<PhotonPersistentDiskVolumeSource>);
 
+impl From<Ref<PhotonPersistentDiskVolumeSource>> for PhotonPersistentDiskVolumeSourceRef {
+    fn from(r: Ref<PhotonPersistentDiskVolumeSource>) -> Self {
+        PhotonPersistentDiskVolumeSourceRef(r)
+    }
+}
+
 impl PhotonPersistentDiskVolumeSourceRef {
     pub fn pd_id(&self) -> Ref<String> {
         self.0.child("pdID")
@@ -3071,6 +3515,12 @@ impl From<PodAffinity> for Val<PodAffinity> {
 
 /// PodAffinityRef reads a PodAffinity through its fields.
 pub struct PodAffinityRef(pub Ref<PodAffinity>);
+
+impl From<Ref<PodAffinity>> for PodAffinityRef {
+    fn from(r: Ref<PodAffinity>) -> Self {
+        PodAffinityRef(r)
+    }
+}
 
 impl PodAffinityRef {
     pub fn required_during_scheduling_ignored_during_execution(&self) -> Ref<Vec<Val<PodAffinityTerm>>> {
@@ -3106,6 +3556,12 @@ impl From<PodAffinityTerm> for Val<PodAffinityTerm> {
 
 /// PodAffinityTermRef reads a PodAffinityTerm through its fields.
 pub struct PodAffinityTermRef(pub Ref<PodAffinityTerm>);
+
+impl From<Ref<PodAffinityTerm>> for PodAffinityTermRef {
+    fn from(r: Ref<PodAffinityTerm>) -> Self {
+        PodAffinityTermRef(r)
+    }
+}
 
 impl PodAffinityTermRef {
     pub fn label_selector(&self) -> LabelSelectorRef {
@@ -3150,6 +3606,12 @@ impl From<PodAntiAffinity> for Val<PodAntiAffinity> {
 /// PodAntiAffinityRef reads a PodAntiAffinity through its fields.
 pub struct PodAntiAffinityRef(pub Ref<PodAntiAffinity>);
 
+impl From<Ref<PodAntiAffinity>> for PodAntiAffinityRef {
+    fn from(r: Ref<PodAntiAffinity>) -> Self {
+        PodAntiAffinityRef(r)
+    }
+}
+
 impl PodAntiAffinityRef {
     pub fn required_during_scheduling_ignored_during_execution(&self) -> Ref<Vec<Val<PodAffinityTerm>>> {
         self.0.child("requiredDuringSchedulingIgnoredDuringExecution")
@@ -3186,6 +3648,12 @@ impl From<PodCertificateProjection> for Val<PodCertificateProjection> {
 
 /// PodCertificateProjectionRef reads a PodCertificateProjection through its fields.
 pub struct PodCertificateProjectionRef(pub Ref<PodCertificateProjection>);
+
+impl From<Ref<PodCertificateProjection>> for PodCertificateProjectionRef {
+    fn from(r: Ref<PodCertificateProjection>) -> Self {
+        PodCertificateProjectionRef(r)
+    }
+}
 
 impl PodCertificateProjectionRef {
     pub fn signer_name(&self) -> Ref<String> {
@@ -3237,6 +3705,12 @@ impl From<PodDNSConfig> for Val<PodDNSConfig> {
 /// PodDNSConfigRef reads a PodDNSConfig through its fields.
 pub struct PodDNSConfigRef(pub Ref<PodDNSConfig>);
 
+impl From<Ref<PodDNSConfig>> for PodDNSConfigRef {
+    fn from(r: Ref<PodDNSConfig>) -> Self {
+        PodDNSConfigRef(r)
+    }
+}
+
 impl PodDNSConfigRef {
     pub fn nameservers(&self) -> Ref<Vec<Val<String>>> {
         self.0.child("nameservers")
@@ -3271,6 +3745,12 @@ impl From<PodDNSConfigOption> for Val<PodDNSConfigOption> {
 /// PodDNSConfigOptionRef reads a PodDNSConfigOption through its fields.
 pub struct PodDNSConfigOptionRef(pub Ref<PodDNSConfigOption>);
 
+impl From<Ref<PodDNSConfigOption>> for PodDNSConfigOptionRef {
+    fn from(r: Ref<PodDNSConfigOption>) -> Self {
+        PodDNSConfigOptionRef(r)
+    }
+}
+
 impl PodDNSConfigOptionRef {
     pub fn name(&self) -> Ref<String> {
         self.0.child("name")
@@ -3301,6 +3781,12 @@ impl From<PodOS> for Val<PodOS> {
 /// PodOSRef reads a PodOS through its fields.
 pub struct PodOSRef(pub Ref<PodOS>);
 
+impl From<Ref<PodOS>> for PodOSRef {
+    fn from(r: Ref<PodOS>) -> Self {
+        PodOSRef(r)
+    }
+}
+
 impl PodOSRef {
     pub fn name(&self) -> Ref<String> {
         self.0.child("name")
@@ -3327,6 +3813,12 @@ impl From<PodReadinessGate> for Val<PodReadinessGate> {
 
 /// PodReadinessGateRef reads a PodReadinessGate through its fields.
 pub struct PodReadinessGateRef(pub Ref<PodReadinessGate>);
+
+impl From<Ref<PodReadinessGate>> for PodReadinessGateRef {
+    fn from(r: Ref<PodReadinessGate>) -> Self {
+        PodReadinessGateRef(r)
+    }
+}
 
 impl PodReadinessGateRef {
     pub fn condition_type(&self) -> Ref<String> {
@@ -3356,6 +3848,12 @@ impl From<PodResourceClaim> for Val<PodResourceClaim> {
 
 /// PodResourceClaimRef reads a PodResourceClaim through its fields.
 pub struct PodResourceClaimRef(pub Ref<PodResourceClaim>);
+
+impl From<Ref<PodResourceClaim>> for PodResourceClaimRef {
+    fn from(r: Ref<PodResourceClaim>) -> Self {
+        PodResourceClaimRef(r)
+    }
+}
 
 impl PodResourceClaimRef {
     pub fn name(&self) -> Ref<String> {
@@ -3390,6 +3888,12 @@ impl From<PodSchedulingGate> for Val<PodSchedulingGate> {
 /// PodSchedulingGateRef reads a PodSchedulingGate through its fields.
 pub struct PodSchedulingGateRef(pub Ref<PodSchedulingGate>);
 
+impl From<Ref<PodSchedulingGate>> for PodSchedulingGateRef {
+    fn from(r: Ref<PodSchedulingGate>) -> Self {
+        PodSchedulingGateRef(r)
+    }
+}
+
 impl PodSchedulingGateRef {
     pub fn name(&self) -> Ref<String> {
         self.0.child("name")
@@ -3416,6 +3920,12 @@ impl From<PodSchedulingGroup> for Val<PodSchedulingGroup> {
 
 /// PodSchedulingGroupRef reads a PodSchedulingGroup through its fields.
 pub struct PodSchedulingGroupRef(pub Ref<PodSchedulingGroup>);
+
+impl From<Ref<PodSchedulingGroup>> for PodSchedulingGroupRef {
+    fn from(r: Ref<PodSchedulingGroup>) -> Self {
+        PodSchedulingGroupRef(r)
+    }
+}
 
 impl PodSchedulingGroupRef {
     pub fn pod_group_name(&self) -> Ref<String> {
@@ -3455,6 +3965,12 @@ impl From<PodSecurityContext> for Val<PodSecurityContext> {
 
 /// PodSecurityContextRef reads a PodSecurityContext through its fields.
 pub struct PodSecurityContextRef(pub Ref<PodSecurityContext>);
+
+impl From<Ref<PodSecurityContext>> for PodSecurityContextRef {
+    fn from(r: Ref<PodSecurityContext>) -> Self {
+        PodSecurityContextRef(r)
+    }
+}
 
 impl PodSecurityContextRef {
     pub fn se_linux_options(&self) -> SELinuxOptionsRef {
@@ -3560,6 +4076,12 @@ impl From<PodSpec> for Val<PodSpec> {
 
 /// PodSpecRef reads a PodSpec through its fields.
 pub struct PodSpecRef(pub Ref<PodSpec>);
+
+impl From<Ref<PodSpec>> for PodSpecRef {
+    fn from(r: Ref<PodSpec>) -> Self {
+        PodSpecRef(r)
+    }
+}
 
 impl PodSpecRef {
     pub fn volumes(&self) -> Ref<Vec<Val<Volume>>> {
@@ -3715,6 +4237,12 @@ impl From<PodTemplateSpec> for Val<PodTemplateSpec> {
 /// PodTemplateSpecRef reads a PodTemplateSpec through its fields.
 pub struct PodTemplateSpecRef(pub Ref<PodTemplateSpec>);
 
+impl From<Ref<PodTemplateSpec>> for PodTemplateSpecRef {
+    fn from(r: Ref<PodTemplateSpec>) -> Self {
+        PodTemplateSpecRef(r)
+    }
+}
+
 impl PodTemplateSpecRef {
     pub fn metadata(&self) -> ObjectMetaRef {
         ObjectMetaRef(self.0.child("metadata"))
@@ -3746,6 +4274,12 @@ impl From<PortStatus> for Val<PortStatus> {
 
 /// PortStatusRef reads a PortStatus through its fields.
 pub struct PortStatusRef(pub Ref<PortStatus>);
+
+impl From<Ref<PortStatus>> for PortStatusRef {
+    fn from(r: Ref<PortStatus>) -> Self {
+        PortStatusRef(r)
+    }
+}
 
 impl PortStatusRef {
     pub fn port(&self) -> Ref<i64> {
@@ -3782,6 +4316,12 @@ impl From<PortworxVolumeSource> for Val<PortworxVolumeSource> {
 /// PortworxVolumeSourceRef reads a PortworxVolumeSource through its fields.
 pub struct PortworxVolumeSourceRef(pub Ref<PortworxVolumeSource>);
 
+impl From<Ref<PortworxVolumeSource>> for PortworxVolumeSourceRef {
+    fn from(r: Ref<PortworxVolumeSource>) -> Self {
+        PortworxVolumeSourceRef(r)
+    }
+}
+
 impl PortworxVolumeSourceRef {
     pub fn volume_id(&self) -> Ref<String> {
         self.0.child("volumeID")
@@ -3815,6 +4355,12 @@ impl From<PreferredSchedulingTerm> for Val<PreferredSchedulingTerm> {
 
 /// PreferredSchedulingTermRef reads a PreferredSchedulingTerm through its fields.
 pub struct PreferredSchedulingTermRef(pub Ref<PreferredSchedulingTerm>);
+
+impl From<Ref<PreferredSchedulingTerm>> for PreferredSchedulingTermRef {
+    fn from(r: Ref<PreferredSchedulingTerm>) -> Self {
+        PreferredSchedulingTermRef(r)
+    }
+}
 
 impl PreferredSchedulingTermRef {
     pub fn weight(&self) -> Ref<i64> {
@@ -3854,6 +4400,12 @@ impl From<Probe> for Val<Probe> {
 
 /// ProbeRef reads a Probe through its fields.
 pub struct ProbeRef(pub Ref<Probe>);
+
+impl From<Ref<Probe>> for ProbeRef {
+    fn from(r: Ref<Probe>) -> Self {
+        ProbeRef(r)
+    }
+}
 
 impl ProbeRef {
     pub fn exec(&self) -> ExecActionRef {
@@ -3912,6 +4464,12 @@ impl From<ProbeHandler> for Val<ProbeHandler> {
 /// ProbeHandlerRef reads a ProbeHandler through its fields.
 pub struct ProbeHandlerRef(pub Ref<ProbeHandler>);
 
+impl From<Ref<ProbeHandler>> for ProbeHandlerRef {
+    fn from(r: Ref<ProbeHandler>) -> Self {
+        ProbeHandlerRef(r)
+    }
+}
+
 impl ProbeHandlerRef {
     pub fn exec(&self) -> ExecActionRef {
         ExecActionRef(self.0.child("exec"))
@@ -3950,6 +4508,12 @@ impl From<ProjectedVolumeSource> for Val<ProjectedVolumeSource> {
 /// ProjectedVolumeSourceRef reads a ProjectedVolumeSource through its fields.
 pub struct ProjectedVolumeSourceRef(pub Ref<ProjectedVolumeSource>);
 
+impl From<Ref<ProjectedVolumeSource>> for ProjectedVolumeSourceRef {
+    fn from(r: Ref<ProjectedVolumeSource>) -> Self {
+        ProjectedVolumeSourceRef(r)
+    }
+}
+
 impl ProjectedVolumeSourceRef {
     pub fn sources(&self) -> Ref<Vec<Val<VolumeProjection>>> {
         self.0.child("sources")
@@ -3987,6 +4551,12 @@ impl From<QuobyteVolumeSource> for Val<QuobyteVolumeSource> {
 
 /// QuobyteVolumeSourceRef reads a QuobyteVolumeSource through its fields.
 pub struct QuobyteVolumeSourceRef(pub Ref<QuobyteVolumeSource>);
+
+impl From<Ref<QuobyteVolumeSource>> for QuobyteVolumeSourceRef {
+    fn from(r: Ref<QuobyteVolumeSource>) -> Self {
+        QuobyteVolumeSourceRef(r)
+    }
+}
 
 impl QuobyteVolumeSourceRef {
     pub fn registry(&self) -> Ref<String> {
@@ -4037,6 +4607,12 @@ impl From<RBDVolumeSource> for Val<RBDVolumeSource> {
 /// RBDVolumeSourceRef reads a RBDVolumeSource through its fields.
 pub struct RBDVolumeSourceRef(pub Ref<RBDVolumeSource>);
 
+impl From<Ref<RBDVolumeSource>> for RBDVolumeSourceRef {
+    fn from(r: Ref<RBDVolumeSource>) -> Self {
+        RBDVolumeSourceRef(r)
+    }
+}
+
 impl RBDVolumeSourceRef {
     pub fn monitors(&self) -> Ref<Vec<Val<String>>> {
         self.0.child("monitors")
@@ -4086,6 +4662,12 @@ impl From<ResourceClaim> for Val<ResourceClaim> {
 /// ResourceClaimRef reads a ResourceClaim through its fields.
 pub struct ResourceClaimRef(pub Ref<ResourceClaim>);
 
+impl From<Ref<ResourceClaim>> for ResourceClaimRef {
+    fn from(r: Ref<ResourceClaim>) -> Self {
+        ResourceClaimRef(r)
+    }
+}
+
 impl ResourceClaimRef {
     pub fn name(&self) -> Ref<String> {
         self.0.child("name")
@@ -4117,6 +4699,12 @@ impl From<ResourceFieldSelector> for Val<ResourceFieldSelector> {
 
 /// ResourceFieldSelectorRef reads a ResourceFieldSelector through its fields.
 pub struct ResourceFieldSelectorRef(pub Ref<ResourceFieldSelector>);
+
+impl From<Ref<ResourceFieldSelector>> for ResourceFieldSelectorRef {
+    fn from(r: Ref<ResourceFieldSelector>) -> Self {
+        ResourceFieldSelectorRef(r)
+    }
+}
 
 impl ResourceFieldSelectorRef {
     pub fn container_name(&self) -> Ref<String> {
@@ -4153,6 +4741,12 @@ impl From<ResourceRequirements> for Val<ResourceRequirements> {
 /// ResourceRequirementsRef reads a ResourceRequirements through its fields.
 pub struct ResourceRequirementsRef(pub Ref<ResourceRequirements>);
 
+impl From<Ref<ResourceRequirements>> for ResourceRequirementsRef {
+    fn from(r: Ref<ResourceRequirements>) -> Self {
+        ResourceRequirementsRef(r)
+    }
+}
+
 impl ResourceRequirementsRef {
     pub fn limits(&self) -> Ref<std::collections::BTreeMap<String, Val<String>>> {
         self.0.child("limits")
@@ -4187,6 +4781,12 @@ impl From<RollingUpdateDeployment> for Val<RollingUpdateDeployment> {
 /// RollingUpdateDeploymentRef reads a RollingUpdateDeployment through its fields.
 pub struct RollingUpdateDeploymentRef(pub Ref<RollingUpdateDeployment>);
 
+impl From<Ref<RollingUpdateDeployment>> for RollingUpdateDeploymentRef {
+    fn from(r: Ref<RollingUpdateDeployment>) -> Self {
+        RollingUpdateDeploymentRef(r)
+    }
+}
+
 impl RollingUpdateDeploymentRef {
     pub fn max_unavailable(&self) -> Ref<i64> {
         self.0.child("maxUnavailable")
@@ -4219,6 +4819,12 @@ impl From<SELinuxOptions> for Val<SELinuxOptions> {
 
 /// SELinuxOptionsRef reads a SELinuxOptions through its fields.
 pub struct SELinuxOptionsRef(pub Ref<SELinuxOptions>);
+
+impl From<Ref<SELinuxOptions>> for SELinuxOptionsRef {
+    fn from(r: Ref<SELinuxOptions>) -> Self {
+        SELinuxOptionsRef(r)
+    }
+}
 
 impl SELinuxOptionsRef {
     pub fn user(&self) -> Ref<String> {
@@ -4264,6 +4870,12 @@ impl From<ScaleIOVolumeSource> for Val<ScaleIOVolumeSource> {
 
 /// ScaleIOVolumeSourceRef reads a ScaleIOVolumeSource through its fields.
 pub struct ScaleIOVolumeSourceRef(pub Ref<ScaleIOVolumeSource>);
+
+impl From<Ref<ScaleIOVolumeSource>> for ScaleIOVolumeSourceRef {
+    fn from(r: Ref<ScaleIOVolumeSource>) -> Self {
+        ScaleIOVolumeSourceRef(r)
+    }
+}
 
 impl ScaleIOVolumeSourceRef {
     pub fn gateway(&self) -> Ref<String> {
@@ -4320,6 +4932,12 @@ impl From<SeccompProfile> for Val<SeccompProfile> {
 /// SeccompProfileRef reads a SeccompProfile through its fields.
 pub struct SeccompProfileRef(pub Ref<SeccompProfile>);
 
+impl From<Ref<SeccompProfile>> for SeccompProfileRef {
+    fn from(r: Ref<SeccompProfile>) -> Self {
+        SeccompProfileRef(r)
+    }
+}
+
 impl SeccompProfileRef {
     pub fn r#type(&self) -> Ref<String> {
         self.0.child("type")
@@ -4350,6 +4968,12 @@ impl From<SecretEnvSource> for Val<SecretEnvSource> {
 
 /// SecretEnvSourceRef reads a SecretEnvSource through its fields.
 pub struct SecretEnvSourceRef(pub Ref<SecretEnvSource>);
+
+impl From<Ref<SecretEnvSource>> for SecretEnvSourceRef {
+    fn from(r: Ref<SecretEnvSource>) -> Self {
+        SecretEnvSourceRef(r)
+    }
+}
 
 impl SecretEnvSourceRef {
     pub fn name(&self) -> Ref<String> {
@@ -4382,6 +5006,12 @@ impl From<SecretKeySelector> for Val<SecretKeySelector> {
 
 /// SecretKeySelectorRef reads a SecretKeySelector through its fields.
 pub struct SecretKeySelectorRef(pub Ref<SecretKeySelector>);
+
+impl From<Ref<SecretKeySelector>> for SecretKeySelectorRef {
+    fn from(r: Ref<SecretKeySelector>) -> Self {
+        SecretKeySelectorRef(r)
+    }
+}
 
 impl SecretKeySelectorRef {
     pub fn name(&self) -> Ref<String> {
@@ -4417,6 +5047,12 @@ impl From<SecretProjection> for Val<SecretProjection> {
 
 /// SecretProjectionRef reads a SecretProjection through its fields.
 pub struct SecretProjectionRef(pub Ref<SecretProjection>);
+
+impl From<Ref<SecretProjection>> for SecretProjectionRef {
+    fn from(r: Ref<SecretProjection>) -> Self {
+        SecretProjectionRef(r)
+    }
+}
 
 impl SecretProjectionRef {
     pub fn name(&self) -> Ref<String> {
@@ -4454,6 +5090,12 @@ impl From<SecretVolumeSource> for Val<SecretVolumeSource> {
 
 /// SecretVolumeSourceRef reads a SecretVolumeSource through its fields.
 pub struct SecretVolumeSourceRef(pub Ref<SecretVolumeSource>);
+
+impl From<Ref<SecretVolumeSource>> for SecretVolumeSourceRef {
+    fn from(r: Ref<SecretVolumeSource>) -> Self {
+        SecretVolumeSourceRef(r)
+    }
+}
 
 impl SecretVolumeSourceRef {
     pub fn secret_name(&self) -> Ref<String> {
@@ -4504,6 +5146,12 @@ impl From<SecurityContext> for Val<SecurityContext> {
 
 /// SecurityContextRef reads a SecurityContext through its fields.
 pub struct SecurityContextRef(pub Ref<SecurityContext>);
+
+impl From<Ref<SecurityContext>> for SecurityContextRef {
+    fn from(r: Ref<SecurityContext>) -> Self {
+        SecurityContextRef(r)
+    }
+}
 
 impl SecurityContextRef {
     pub fn capabilities(&self) -> CapabilitiesRef {
@@ -4569,6 +5217,12 @@ impl From<Service> for Val<Service> {
 /// ServiceRef reads a Service through its fields.
 pub struct ServiceRef(pub Ref<Service>);
 
+impl From<Ref<Service>> for ServiceRef {
+    fn from(r: Ref<Service>) -> Self {
+        ServiceRef(r)
+    }
+}
+
 impl ServiceRef {
     pub fn api_version(&self) -> Ref<String> {
         self.0.child("apiVersion")
@@ -4611,6 +5265,12 @@ impl From<ServiceAccountTokenProjection> for Val<ServiceAccountTokenProjection> 
 /// ServiceAccountTokenProjectionRef reads a ServiceAccountTokenProjection through its fields.
 pub struct ServiceAccountTokenProjectionRef(pub Ref<ServiceAccountTokenProjection>);
 
+impl From<Ref<ServiceAccountTokenProjection>> for ServiceAccountTokenProjectionRef {
+    fn from(r: Ref<ServiceAccountTokenProjection>) -> Self {
+        ServiceAccountTokenProjectionRef(r)
+    }
+}
+
 impl ServiceAccountTokenProjectionRef {
     pub fn audience(&self) -> Ref<String> {
         self.0.child("audience")
@@ -4651,6 +5311,12 @@ impl From<ServicePort> for Val<ServicePort> {
 
 /// ServicePortRef reads a ServicePort through its fields.
 pub struct ServicePortRef(pub Ref<ServicePort>);
+
+impl From<Ref<ServicePort>> for ServicePortRef {
+    fn from(r: Ref<ServicePort>) -> Self {
+        ServicePortRef(r)
+    }
+}
 
 impl ServicePortRef {
     pub fn name(&self) -> Ref<String> {
@@ -4712,6 +5378,12 @@ impl From<ServiceSpec> for Val<ServiceSpec> {
 
 /// ServiceSpecRef reads a ServiceSpec through its fields.
 pub struct ServiceSpecRef(pub Ref<ServiceSpec>);
+
+impl From<Ref<ServiceSpec>> for ServiceSpecRef {
+    fn from(r: Ref<ServiceSpec>) -> Self {
+        ServiceSpecRef(r)
+    }
+}
 
 impl ServiceSpecRef {
     pub fn ports(&self) -> Ref<Vec<Val<ServicePort>>> {
@@ -4798,6 +5470,12 @@ impl From<ServiceStatus> for Val<ServiceStatus> {
 /// ServiceStatusRef reads a ServiceStatus through its fields.
 pub struct ServiceStatusRef(pub Ref<ServiceStatus>);
 
+impl From<Ref<ServiceStatus>> for ServiceStatusRef {
+    fn from(r: Ref<ServiceStatus>) -> Self {
+        ServiceStatusRef(r)
+    }
+}
+
 impl ServiceStatusRef {
     pub fn load_balancer(&self) -> LoadBalancerStatusRef {
         LoadBalancerStatusRef(self.0.child("loadBalancer"))
@@ -4828,6 +5506,12 @@ impl From<SessionAffinityConfig> for Val<SessionAffinityConfig> {
 /// SessionAffinityConfigRef reads a SessionAffinityConfig through its fields.
 pub struct SessionAffinityConfigRef(pub Ref<SessionAffinityConfig>);
 
+impl From<Ref<SessionAffinityConfig>> for SessionAffinityConfigRef {
+    fn from(r: Ref<SessionAffinityConfig>) -> Self {
+        SessionAffinityConfigRef(r)
+    }
+}
+
 impl SessionAffinityConfigRef {
     pub fn client_ip(&self) -> ClientIPConfigRef {
         ClientIPConfigRef(self.0.child("clientIP"))
@@ -4854,6 +5538,12 @@ impl From<SleepAction> for Val<SleepAction> {
 
 /// SleepActionRef reads a SleepAction through its fields.
 pub struct SleepActionRef(pub Ref<SleepAction>);
+
+impl From<Ref<SleepAction>> for SleepActionRef {
+    fn from(r: Ref<SleepAction>) -> Self {
+        SleepActionRef(r)
+    }
+}
 
 impl SleepActionRef {
     pub fn seconds(&self) -> Ref<i64> {
@@ -4885,6 +5575,12 @@ impl From<StorageOSVolumeSource> for Val<StorageOSVolumeSource> {
 
 /// StorageOSVolumeSourceRef reads a StorageOSVolumeSource through its fields.
 pub struct StorageOSVolumeSourceRef(pub Ref<StorageOSVolumeSource>);
+
+impl From<Ref<StorageOSVolumeSource>> for StorageOSVolumeSourceRef {
+    fn from(r: Ref<StorageOSVolumeSource>) -> Self {
+        StorageOSVolumeSourceRef(r)
+    }
+}
 
 impl StorageOSVolumeSourceRef {
     pub fn volume_name(&self) -> Ref<String> {
@@ -4926,6 +5622,12 @@ impl From<Sysctl> for Val<Sysctl> {
 /// SysctlRef reads a Sysctl through its fields.
 pub struct SysctlRef(pub Ref<Sysctl>);
 
+impl From<Ref<Sysctl>> for SysctlRef {
+    fn from(r: Ref<Sysctl>) -> Self {
+        SysctlRef(r)
+    }
+}
+
 impl SysctlRef {
     pub fn name(&self) -> Ref<String> {
         self.0.child("name")
@@ -4956,6 +5658,12 @@ impl From<TCPSocketAction> for Val<TCPSocketAction> {
 
 /// TCPSocketActionRef reads a TCPSocketAction through its fields.
 pub struct TCPSocketActionRef(pub Ref<TCPSocketAction>);
+
+impl From<Ref<TCPSocketAction>> for TCPSocketActionRef {
+    fn from(r: Ref<TCPSocketAction>) -> Self {
+        TCPSocketActionRef(r)
+    }
+}
 
 impl TCPSocketActionRef {
     pub fn port(&self) -> Ref<i64> {
@@ -4990,6 +5698,12 @@ impl From<Toleration> for Val<Toleration> {
 
 /// TolerationRef reads a Toleration through its fields.
 pub struct TolerationRef(pub Ref<Toleration>);
+
+impl From<Ref<Toleration>> for TolerationRef {
+    fn from(r: Ref<Toleration>) -> Self {
+        TolerationRef(r)
+    }
+}
 
 impl TolerationRef {
     pub fn key(&self) -> Ref<String> {
@@ -5036,6 +5750,12 @@ impl From<TopologySpreadConstraint> for Val<TopologySpreadConstraint> {
 
 /// TopologySpreadConstraintRef reads a TopologySpreadConstraint through its fields.
 pub struct TopologySpreadConstraintRef(pub Ref<TopologySpreadConstraint>);
+
+impl From<Ref<TopologySpreadConstraint>> for TopologySpreadConstraintRef {
+    fn from(r: Ref<TopologySpreadConstraint>) -> Self {
+        TopologySpreadConstraintRef(r)
+    }
+}
 
 impl TopologySpreadConstraintRef {
     pub fn max_skew(&self) -> Ref<i64> {
@@ -5086,6 +5806,12 @@ impl From<TypeMeta> for Val<TypeMeta> {
 /// TypeMetaRef reads a TypeMeta through its fields.
 pub struct TypeMetaRef(pub Ref<TypeMeta>);
 
+impl From<Ref<TypeMeta>> for TypeMetaRef {
+    fn from(r: Ref<TypeMeta>) -> Self {
+        TypeMetaRef(r)
+    }
+}
+
 impl TypeMetaRef {
     pub fn kind(&self) -> Ref<String> {
         self.0.child("kind")
@@ -5117,6 +5843,12 @@ impl From<TypedLocalObjectReference> for Val<TypedLocalObjectReference> {
 
 /// TypedLocalObjectReferenceRef reads a TypedLocalObjectReference through its fields.
 pub struct TypedLocalObjectReferenceRef(pub Ref<TypedLocalObjectReference>);
+
+impl From<Ref<TypedLocalObjectReference>> for TypedLocalObjectReferenceRef {
+    fn from(r: Ref<TypedLocalObjectReference>) -> Self {
+        TypedLocalObjectReferenceRef(r)
+    }
+}
 
 impl TypedLocalObjectReferenceRef {
     pub fn api_group(&self) -> Ref<String> {
@@ -5153,6 +5885,12 @@ impl From<TypedObjectReference> for Val<TypedObjectReference> {
 
 /// TypedObjectReferenceRef reads a TypedObjectReference through its fields.
 pub struct TypedObjectReferenceRef(pub Ref<TypedObjectReference>);
+
+impl From<Ref<TypedObjectReference>> for TypedObjectReferenceRef {
+    fn from(r: Ref<TypedObjectReference>) -> Self {
+        TypedObjectReferenceRef(r)
+    }
+}
 
 impl TypedObjectReferenceRef {
     pub fn api_group(&self) -> Ref<String> {
@@ -5219,6 +5957,12 @@ impl From<Volume> for Val<Volume> {
 
 /// VolumeRef reads a Volume through its fields.
 pub struct VolumeRef(pub Ref<Volume>);
+
+impl From<Ref<Volume>> for VolumeRef {
+    fn from(r: Ref<Volume>) -> Self {
+        VolumeRef(r)
+    }
+}
 
 impl VolumeRef {
     pub fn name(&self) -> Ref<String> {
@@ -5338,6 +6082,12 @@ impl From<VolumeDevice> for Val<VolumeDevice> {
 /// VolumeDeviceRef reads a VolumeDevice through its fields.
 pub struct VolumeDeviceRef(pub Ref<VolumeDevice>);
 
+impl From<Ref<VolumeDevice>> for VolumeDeviceRef {
+    fn from(r: Ref<VolumeDevice>) -> Self {
+        VolumeDeviceRef(r)
+    }
+}
+
 impl VolumeDeviceRef {
     pub fn name(&self) -> Ref<String> {
         self.0.child("name")
@@ -5374,6 +6124,12 @@ impl From<VolumeMount> for Val<VolumeMount> {
 
 /// VolumeMountRef reads a VolumeMount through its fields.
 pub struct VolumeMountRef(pub Ref<VolumeMount>);
+
+impl From<Ref<VolumeMount>> for VolumeMountRef {
+    fn from(r: Ref<VolumeMount>) -> Self {
+        VolumeMountRef(r)
+    }
+}
 
 impl VolumeMountRef {
     pub fn name(&self) -> Ref<String> {
@@ -5428,6 +6184,12 @@ impl From<VolumeProjection> for Val<VolumeProjection> {
 /// VolumeProjectionRef reads a VolumeProjection through its fields.
 pub struct VolumeProjectionRef(pub Ref<VolumeProjection>);
 
+impl From<Ref<VolumeProjection>> for VolumeProjectionRef {
+    fn from(r: Ref<VolumeProjection>) -> Self {
+        VolumeProjectionRef(r)
+    }
+}
+
 impl VolumeProjectionRef {
     pub fn secret(&self) -> SecretProjectionRef {
         SecretProjectionRef(self.0.child("secret"))
@@ -5470,6 +6232,12 @@ impl From<VolumeResourceRequirements> for Val<VolumeResourceRequirements> {
 
 /// VolumeResourceRequirementsRef reads a VolumeResourceRequirements through its fields.
 pub struct VolumeResourceRequirementsRef(pub Ref<VolumeResourceRequirements>);
+
+impl From<Ref<VolumeResourceRequirements>> for VolumeResourceRequirementsRef {
+    fn from(r: Ref<VolumeResourceRequirements>) -> Self {
+        VolumeResourceRequirementsRef(r)
+    }
+}
 
 impl VolumeResourceRequirementsRef {
     pub fn limits(&self) -> Ref<std::collections::BTreeMap<String, Val<String>>> {
@@ -5529,6 +6297,12 @@ impl From<VolumeSource> for Val<VolumeSource> {
 
 /// VolumeSourceRef reads a VolumeSource through its fields.
 pub struct VolumeSourceRef(pub Ref<VolumeSource>);
+
+impl From<Ref<VolumeSource>> for VolumeSourceRef {
+    fn from(r: Ref<VolumeSource>) -> Self {
+        VolumeSourceRef(r)
+    }
+}
 
 impl VolumeSourceRef {
     pub fn host_path(&self) -> HostPathVolumeSourceRef {
@@ -5647,6 +6421,12 @@ impl From<VsphereVirtualDiskVolumeSource> for Val<VsphereVirtualDiskVolumeSource
 /// VsphereVirtualDiskVolumeSourceRef reads a VsphereVirtualDiskVolumeSource through its fields.
 pub struct VsphereVirtualDiskVolumeSourceRef(pub Ref<VsphereVirtualDiskVolumeSource>);
 
+impl From<Ref<VsphereVirtualDiskVolumeSource>> for VsphereVirtualDiskVolumeSourceRef {
+    fn from(r: Ref<VsphereVirtualDiskVolumeSource>) -> Self {
+        VsphereVirtualDiskVolumeSourceRef(r)
+    }
+}
+
 impl VsphereVirtualDiskVolumeSourceRef {
     pub fn volume_path(&self) -> Ref<String> {
         self.0.child("volumePath")
@@ -5684,6 +6464,12 @@ impl From<WeightedPodAffinityTerm> for Val<WeightedPodAffinityTerm> {
 /// WeightedPodAffinityTermRef reads a WeightedPodAffinityTerm through its fields.
 pub struct WeightedPodAffinityTermRef(pub Ref<WeightedPodAffinityTerm>);
 
+impl From<Ref<WeightedPodAffinityTerm>> for WeightedPodAffinityTermRef {
+    fn from(r: Ref<WeightedPodAffinityTerm>) -> Self {
+        WeightedPodAffinityTermRef(r)
+    }
+}
+
 impl WeightedPodAffinityTermRef {
     pub fn weight(&self) -> Ref<i64> {
         self.0.child("weight")
@@ -5716,6 +6502,12 @@ impl From<WindowsSecurityContextOptions> for Val<WindowsSecurityContextOptions> 
 
 /// WindowsSecurityContextOptionsRef reads a WindowsSecurityContextOptions through its fields.
 pub struct WindowsSecurityContextOptionsRef(pub Ref<WindowsSecurityContextOptions>);
+
+impl From<Ref<WindowsSecurityContextOptions>> for WindowsSecurityContextOptionsRef {
+    fn from(r: Ref<WindowsSecurityContextOptions>) -> Self {
+        WindowsSecurityContextOptionsRef(r)
+    }
+}
 
 impl WindowsSecurityContextOptionsRef {
     pub fn gmsa_credential_spec_name(&self) -> Ref<String> {

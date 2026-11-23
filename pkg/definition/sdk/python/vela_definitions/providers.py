@@ -2,10 +2,13 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Mapping, Optional, Sequence
+from typing import Any, Callable, Generic, Mapping, Optional, Sequence, TypeVar
 
 from .define import SchemaType, package_schema
 from .core import Action, Ref, TypeOf, Val
+
+_W = TypeVar("_W")
+_WR = TypeVar("_WR")
 
 
 @dataclass
@@ -1185,7 +1188,42 @@ class KubeApplyReturnsRef(Ref["KubeApplyReturns"]):
         return Ref(self._child("err"))
 
 
-KubeApply: Action[KubeApplyParams, KubeApplyReturnsRef] = Action("vela/kube", "kube.#Apply", KubeApplyReturnsRef)
+@dataclass
+class KubeApplyParamsOf(Generic[_W]):
+    """KubeApplyParams with its value a W."""
+
+    cluster: Optional[Val[str]] = None
+    value: Optional[Val[_W]] = None
+    patch: Optional[Val[Mapping[str, Val[Any]]]] = None
+
+
+class KubeApplyReturnsOf(Ref["KubeApplyReturns"], Generic[_WR]):
+    """Reads what KubeApply.of returns, its value through WR."""
+
+    __slots__ = ("_at",)
+
+    def __init__(self, path: str, at: Callable[[str], _WR]) -> None:
+        super().__init__(path)
+        self._at = at
+
+    @property
+    def value(self) -> _WR:
+        return self._at(self._child("value"))
+
+    @property
+    def err(self) -> Ref[str]:
+        return Ref(self._child("err"))
+
+
+class KubeApplyAction(Action[KubeApplyParams, KubeApplyReturnsRef]):
+    """KubeApply, which of types the resource it takes and returns."""
+
+    def of(self, at: Callable[[str], _WR]) -> Action[KubeApplyParamsOf[Any], KubeApplyReturnsOf[_WR]]:
+        """KubeApply taking and returning a resource, read through at: of(DeploymentRef)."""
+        return Action(self.pkg, self.action, lambda path: KubeApplyReturnsOf(path, at))
+
+
+KubeApply: KubeApplyAction = KubeApplyAction("vela/kube", "kube.#Apply", KubeApplyReturnsRef)
 """The action kube.#Apply of vela/kube."""
 
 
@@ -1312,7 +1350,41 @@ class KubeReadReturnsRef(Ref["KubeReadReturns"]):
         return Ref(self._child("err"))
 
 
-KubeRead: Action[KubeReadParams, KubeReadReturnsRef] = Action("vela/kube", "kube.#Read", KubeReadReturnsRef)
+@dataclass
+class KubeReadParamsOf(Generic[_W]):
+    """KubeReadParams with its value a W."""
+
+    cluster: Optional[Val[str]] = None
+    value: Optional[Val[_W]] = None
+
+
+class KubeReadReturnsOf(Ref["KubeReadReturns"], Generic[_WR]):
+    """Reads what KubeRead.of returns, its value through WR."""
+
+    __slots__ = ("_at",)
+
+    def __init__(self, path: str, at: Callable[[str], _WR]) -> None:
+        super().__init__(path)
+        self._at = at
+
+    @property
+    def value(self) -> _WR:
+        return self._at(self._child("value"))
+
+    @property
+    def err(self) -> Ref[str]:
+        return Ref(self._child("err"))
+
+
+class KubeReadAction(Action[KubeReadParams, KubeReadReturnsRef]):
+    """KubeRead, which of types the resource it takes and returns."""
+
+    def of(self, at: Callable[[str], _WR]) -> Action[KubeReadParamsOf[Any], KubeReadReturnsOf[_WR]]:
+        """KubeRead taking and returning a resource, read through at: of(DeploymentRef)."""
+        return Action(self.pkg, self.action, lambda path: KubeReadReturnsOf(path, at))
+
+
+KubeRead: KubeReadAction = KubeReadAction("vela/kube", "kube.#Read", KubeReadReturnsRef)
 """The action kube.#Read of vela/kube."""
 
 

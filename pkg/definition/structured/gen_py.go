@@ -164,13 +164,27 @@ func GeneratePyProviders(pkgs map[string]string) (string, error) {
 	mb := &mirrorer{model: map[string]*genType{}, out: &b, written: map[string]bool{}, emit: func(name, doc string, fields []mirrorField) {
 		writeMirrorPy(&b, name, doc, fields)
 	}}
+	anyOf := false
 	err := providerActions(pkgs, func(path, name, action string, pt, rt *genType) {
 		mb.write(name+"Params", "is what "+name+" takes.", pt)
 		mb.write(name+"Returns", "is what "+name+" returns.", rt)
+		if resourceAction(pt, rt) {
+			anyOf = true
+			writeOfPy(&b, name, mb.fields(name+"Params", pt), mb.fields(name+"Returns", rt))
+			fmt.Fprintf(&b, "\n\n%s: %sAction = %sAction(%q, %q, %sReturnsRef)\n\"\"\"The action %s of %s.\"\"\"\n", name, name, name, path, action, name, action, path)
+			return
+		}
 		fmt.Fprintf(&b, "\n\n%s: Action[%sParams, %sReturnsRef] = Action(%q, %q, %sReturnsRef)\n\"\"\"The action %s of %s.\"\"\"\n", name, name, name, path, action, name, action, path)
 	})
 	if err != nil {
 		return "", err
+	}
+	if anyOf {
+		out := strings.Replace(b.String(), "from typing import Any, Mapping, Optional, Sequence\n", "from typing import Any, Callable, Generic, Mapping, Optional, Sequence, TypeVar\n", 1)
+		i := strings.Index(out, "\n\n\n")
+		out = out[:i] + "\n\n_W = TypeVar(\"_W\")\n_WR = TypeVar(\"_WR\")" + out[i:]
+		b.Reset()
+		b.WriteString(out)
 	}
 	var schemas strings.Builder
 	err = packageSchemas(pkgs, func(path, name, def string) {

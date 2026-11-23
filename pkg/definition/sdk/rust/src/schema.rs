@@ -38,6 +38,12 @@ impl From<AppIdentity> for Val<AppIdentity> {
 /// AppIdentityRef reads a AppIdentity through its fields.
 pub struct AppIdentityRef(pub Ref<AppIdentity>);
 
+impl From<Ref<AppIdentity>> for AppIdentityRef {
+    fn from(r: Ref<AppIdentity>) -> Self {
+        AppIdentityRef(r)
+    }
+}
+
 impl AppIdentityRef {
     pub fn app_name(&self) -> Ref<String> {
         self.0.child("appName")
@@ -84,6 +90,12 @@ impl From<ClusterIdentity> for Val<ClusterIdentity> {
 /// ClusterIdentityRef reads a ClusterIdentity through its fields.
 pub struct ClusterIdentityRef(pub Ref<ClusterIdentity>);
 
+impl From<Ref<ClusterIdentity>> for ClusterIdentityRef {
+    fn from(r: Ref<ClusterIdentity>) -> Self {
+        ClusterIdentityRef(r)
+    }
+}
+
 impl ClusterIdentityRef {
     pub fn cluster(&self) -> Ref<String> {
         self.0.child("cluster")
@@ -113,6 +125,12 @@ impl From<ComponentContextClusterVersion> for Val<ComponentContextClusterVersion
 
 /// ComponentContextClusterVersionRef reads a ComponentContextClusterVersion through its fields.
 pub struct ComponentContextClusterVersionRef(pub Ref<ComponentContextClusterVersion>);
+
+impl From<Ref<ComponentContextClusterVersion>> for ComponentContextClusterVersionRef {
+    fn from(r: Ref<ComponentContextClusterVersion>) -> Self {
+        ComponentContextClusterVersionRef(r)
+    }
+}
 
 impl ComponentContextClusterVersionRef {
     pub fn major(&self) -> Ref<String> {
@@ -182,6 +200,12 @@ impl From<ComponentContext> for Val<ComponentContext> {
 
 /// ComponentContextRef reads a ComponentContext through its fields.
 pub struct ComponentContextRef(pub Ref<ComponentContext>);
+
+impl From<Ref<ComponentContext>> for ComponentContextRef {
+    fn from(r: Ref<ComponentContext>) -> Self {
+        ComponentContextRef(r)
+    }
+}
 
 impl ComponentContextRef {
     pub fn app_name(&self) -> Ref<String> {
@@ -265,6 +289,12 @@ impl From<ComponentIdentity> for Val<ComponentIdentity> {
 /// ComponentIdentityRef reads a ComponentIdentity through its fields.
 pub struct ComponentIdentityRef(pub Ref<ComponentIdentity>);
 
+impl From<Ref<ComponentIdentity>> for ComponentIdentityRef {
+    fn from(r: Ref<ComponentIdentity>) -> Self {
+        ComponentIdentityRef(r)
+    }
+}
+
 impl ComponentIdentityRef {
     pub fn component_name(&self) -> Ref<String> {
         self.0.child("componentName")
@@ -303,6 +333,12 @@ impl From<DeliveryIdentityClusterVersion> for Val<DeliveryIdentityClusterVersion
 
 /// DeliveryIdentityClusterVersionRef reads a DeliveryIdentityClusterVersion through its fields.
 pub struct DeliveryIdentityClusterVersionRef(pub Ref<DeliveryIdentityClusterVersion>);
+
+impl From<Ref<DeliveryIdentityClusterVersion>> for DeliveryIdentityClusterVersionRef {
+    fn from(r: Ref<DeliveryIdentityClusterVersion>) -> Self {
+        DeliveryIdentityClusterVersionRef(r)
+    }
+}
 
 impl DeliveryIdentityClusterVersionRef {
     pub fn major(&self) -> Ref<String> {
@@ -345,6 +381,12 @@ impl From<DeliveryIdentity> for Val<DeliveryIdentity> {
 /// DeliveryIdentityRef reads a DeliveryIdentity through its fields.
 pub struct DeliveryIdentityRef(pub Ref<DeliveryIdentity>);
 
+impl From<Ref<DeliveryIdentity>> for DeliveryIdentityRef {
+    fn from(r: Ref<DeliveryIdentity>) -> Self {
+        DeliveryIdentityRef(r)
+    }
+}
+
 impl DeliveryIdentityRef {
     pub fn cluster_version(&self) -> DeliveryIdentityClusterVersionRef {
         DeliveryIdentityClusterVersionRef(self.0.child("clusterVersion"))
@@ -385,6 +427,12 @@ impl From<HTTPGet> for Val<HTTPGet> {
 /// HTTPGetRef reads a HTTPGet through its fields.
 pub struct HTTPGetRef(pub Ref<HTTPGet>);
 
+impl From<Ref<HTTPGet>> for HTTPGetRef {
+    fn from(r: Ref<HTTPGet>) -> Self {
+        HTTPGetRef(r)
+    }
+}
+
 impl HTTPGetRef {
     pub fn path(&self) -> Ref<String> {
         self.0.child("path")
@@ -424,6 +472,12 @@ impl From<PolicyIdentity> for Val<PolicyIdentity> {
 /// PolicyIdentityRef reads a PolicyIdentity through its fields.
 pub struct PolicyIdentityRef(pub Ref<PolicyIdentity>);
 
+impl From<Ref<PolicyIdentity>> for PolicyIdentityRef {
+    fn from(r: Ref<PolicyIdentity>) -> Self {
+        PolicyIdentityRef(r)
+    }
+}
+
 impl PolicyIdentityRef {
     pub fn policy_name(&self) -> Ref<String> {
         self.0.child("policyName")
@@ -456,6 +510,12 @@ impl From<PolicyRenderedContextClusterVersion> for Val<PolicyRenderedContextClus
 
 /// PolicyRenderedContextClusterVersionRef reads a PolicyRenderedContextClusterVersion through its fields.
 pub struct PolicyRenderedContextClusterVersionRef(pub Ref<PolicyRenderedContextClusterVersion>);
+
+impl From<Ref<PolicyRenderedContextClusterVersion>> for PolicyRenderedContextClusterVersionRef {
+    fn from(r: Ref<PolicyRenderedContextClusterVersion>) -> Self {
+        PolicyRenderedContextClusterVersionRef(r)
+    }
+}
 
 impl PolicyRenderedContextClusterVersionRef {
     pub fn major(&self) -> Ref<String> {
@@ -521,6 +581,12 @@ impl From<PolicyRenderedContext> for Val<PolicyRenderedContext> {
 
 /// PolicyRenderedContextRef reads a PolicyRenderedContext through its fields.
 pub struct PolicyRenderedContextRef(pub Ref<PolicyRenderedContext>);
+
+impl From<Ref<PolicyRenderedContext>> for PolicyRenderedContextRef {
+    fn from(r: Ref<PolicyRenderedContext>) -> Self {
+        PolicyRenderedContextRef(r)
+    }
+}
 
 impl PolicyRenderedContextRef {
     pub fn app_name(&self) -> Ref<String> {
@@ -593,6 +659,12 @@ impl From<PolicyRevisionIdentity> for Val<PolicyRevisionIdentity> {
 /// PolicyRevisionIdentityRef reads a PolicyRevisionIdentity through its fields.
 pub struct PolicyRevisionIdentityRef(pub Ref<PolicyRevisionIdentity>);
 
+impl From<Ref<PolicyRevisionIdentity>> for PolicyRevisionIdentityRef {
+    fn from(r: Ref<PolicyRevisionIdentity>) -> Self {
+        PolicyRevisionIdentityRef(r)
+    }
+}
+
 impl PolicyRevisionIdentityRef {
     pub fn policy_revision_name(&self) -> Ref<String> {
         self.0.child("policyRevisionName")
@@ -627,6 +699,12 @@ impl From<PublishedContext> for Val<PublishedContext> {
 /// PublishedContextRef reads a PublishedContext through its fields.
 pub struct PublishedContextRef(pub Ref<PublishedContext>);
 
+impl From<Ref<PublishedContext>> for PublishedContextRef {
+    fn from(r: Ref<PublishedContext>) -> Self {
+        PublishedContextRef(r)
+    }
+}
+
 impl PublishedContextRef {
     pub fn custom(&self) -> Ref<Value> {
         self.0.child("custom")
@@ -655,6 +733,12 @@ impl From<Status> for Val<Status> {
 
 /// StatusRef reads a Status through its fields.
 pub struct StatusRef(pub Ref<Status>);
+
+impl From<Ref<Status>> for StatusRef {
+    fn from(r: Ref<Status>) -> Self {
+        StatusRef(r)
+    }
+}
 
 impl StatusRef {
     pub fn healthy(&self) -> Ref<bool> {
@@ -692,6 +776,12 @@ impl From<StepIdentity> for Val<StepIdentity> {
 /// StepIdentityRef reads a StepIdentity through its fields.
 pub struct StepIdentityRef(pub Ref<StepIdentity>);
 
+impl From<Ref<StepIdentity>> for StepIdentityRef {
+    fn from(r: Ref<StepIdentity>) -> Self {
+        StepIdentityRef(r)
+    }
+}
+
 impl StepIdentityRef {
     pub fn step_name(&self) -> Ref<String> {
         self.0.child("stepName")
@@ -725,6 +815,12 @@ impl From<StepRun> for Val<StepRun> {
 /// StepRunRef reads a StepRun through its fields.
 pub struct StepRunRef(pub Ref<StepRun>);
 
+impl From<Ref<StepRun>> for StepRunRef {
+    fn from(r: Ref<StepRun>) -> Self {
+        StepRunRef(r)
+    }
+}
+
 impl StepRunRef {
     pub fn step_name(&self) -> Ref<String> {
         self.0.child("stepName")
@@ -757,6 +853,12 @@ impl From<TraitContextClusterVersion> for Val<TraitContextClusterVersion> {
 
 /// TraitContextClusterVersionRef reads a TraitContextClusterVersion through its fields.
 pub struct TraitContextClusterVersionRef(pub Ref<TraitContextClusterVersion>);
+
+impl From<Ref<TraitContextClusterVersion>> for TraitContextClusterVersionRef {
+    fn from(r: Ref<TraitContextClusterVersion>) -> Self {
+        TraitContextClusterVersionRef(r)
+    }
+}
 
 impl TraitContextClusterVersionRef {
     pub fn major(&self) -> Ref<String> {
@@ -828,6 +930,12 @@ impl From<TraitContext> for Val<TraitContext> {
 
 /// TraitContextRef reads a TraitContext through its fields.
 pub struct TraitContextRef(pub Ref<TraitContext>);
+
+impl From<Ref<TraitContext>> for TraitContextRef {
+    fn from(r: Ref<TraitContext>) -> Self {
+        TraitContextRef(r)
+    }
+}
 
 impl TraitContextRef {
     pub fn app_name(&self) -> Ref<String> {
@@ -908,6 +1016,12 @@ impl From<TraitIdentity> for Val<TraitIdentity> {
 /// TraitIdentityRef reads a TraitIdentity through its fields.
 pub struct TraitIdentityRef(pub Ref<TraitIdentity>);
 
+impl From<Ref<TraitIdentity>> for TraitIdentityRef {
+    fn from(r: Ref<TraitIdentity>) -> Self {
+        TraitIdentityRef(r)
+    }
+}
+
 impl TraitIdentityRef {
     pub fn trait_type(&self) -> Ref<String> {
         self.0.child("traitType")
@@ -937,6 +1051,12 @@ impl From<WorkflowstepTemplateContextClusterVersion> for Val<WorkflowstepTemplat
 
 /// WorkflowstepTemplateContextClusterVersionRef reads a WorkflowstepTemplateContextClusterVersion through its fields.
 pub struct WorkflowstepTemplateContextClusterVersionRef(pub Ref<WorkflowstepTemplateContextClusterVersion>);
+
+impl From<Ref<WorkflowstepTemplateContextClusterVersion>> for WorkflowstepTemplateContextClusterVersionRef {
+    fn from(r: Ref<WorkflowstepTemplateContextClusterVersion>) -> Self {
+        WorkflowstepTemplateContextClusterVersionRef(r)
+    }
+}
 
 impl WorkflowstepTemplateContextClusterVersionRef {
     pub fn major(&self) -> Ref<String> {
@@ -976,6 +1096,12 @@ impl From<WorkflowstepTemplateContextEach> for Val<WorkflowstepTemplateContextEa
 
 /// WorkflowstepTemplateContextEachRef reads a WorkflowstepTemplateContextEach through its fields.
 pub struct WorkflowstepTemplateContextEachRef(pub Ref<WorkflowstepTemplateContextEach>);
+
+impl From<Ref<WorkflowstepTemplateContextEach>> for WorkflowstepTemplateContextEachRef {
+    fn from(r: Ref<WorkflowstepTemplateContextEach>) -> Self {
+        WorkflowstepTemplateContextEachRef(r)
+    }
+}
 
 impl WorkflowstepTemplateContextEachRef {
     pub fn item(&self) -> Ref<Value> {
@@ -1038,6 +1164,12 @@ impl From<WorkflowstepTemplateContext> for Val<WorkflowstepTemplateContext> {
 
 /// WorkflowstepTemplateContextRef reads a WorkflowstepTemplateContext through its fields.
 pub struct WorkflowstepTemplateContextRef(pub Ref<WorkflowstepTemplateContext>);
+
+impl From<Ref<WorkflowstepTemplateContext>> for WorkflowstepTemplateContextRef {
+    fn from(r: Ref<WorkflowstepTemplateContext>) -> Self {
+        WorkflowstepTemplateContextRef(r)
+    }
+}
 
 impl WorkflowstepTemplateContextRef {
     pub fn app_name(&self) -> Ref<String> {

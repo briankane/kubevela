@@ -43,7 +43,8 @@ func TestCRDSDK(t *testing.T) {
 	require.NoError(t, err)
 
 	// The widget each language's definition publishes, as CUE.
-	want := []string{`apiVersion: "example.com/v1"`, `kind: "Widget"`, `name: "w"`, `size: 3`, `mode: "fast"`, `port: 80`}
+	want := []string{`apiVersion: "example.com/v1"`, `kind: "Widget"`, `name: "w"`, `size: 3`, `mode: "fast"`, `port: 80`,
+		`out: kube.#Apply & {`, `ready: out.$returns.value.status.ready`}
 	check := func(t *testing.T, doc []byte) {
 		src, err := structured.FromJSON(doc)
 		require.NoError(t, err, string(doc))
@@ -78,7 +79,13 @@ func main() {
 		Metadata: sdk.ObjectMeta{Name: sdk.V("w")},
 		Spec: widgets.WidgetSpec{` + size + `: sdk.V(3), Mode: sdk.V("fast"), Ports: sdk.V([]widgets.WidgetSpecPorts{{Port: sdk.V(80)}})},
 	})
-	doc, err := sdk.Define(sdk.Def{Kind: "workflow-step", Name: "w", Spec: sdk.Obj{{"description", "A widget"}, {"run", sdk.Obj{{"widget", w}}}}})
+	apply := sdk.KubeApplyOf(widgets.WidgetAt)
+	out := apply.Result("out")
+	doc, err := sdk.Define(sdk.Def{Kind: "workflow-step", Name: "w", Imports: []string{"vela/kube"}, Spec: sdk.Obj{{"description", "A widget"}, {"run", sdk.Obj{
+		{"widget", w},
+		{out, sdk.Call(apply, sdk.KubeApplyParamsOf[widgets.Widget]{Value: w})},
+		{"ready", out.Returns().Value().Status().Ready()},
+	}}}})
 	if err != nil {
 		panic(err)
 	}
@@ -116,13 +123,18 @@ func main() {
 		outDir := t.TempDir()
 		require.NoError(t, os.WriteFile(filepath.Join(dir, "widgets.ts"), []byte(code), 0o600))
 		use := func(spec string) string {
-			return `import { define } from "../ts/typed";
-import { newWidget } from "./widgets";
+			return `import { call, define } from "../ts/typed";
+import { kube } from "../ts/providers";
+import { newWidget, Widget } from "./widgets";
 
+const w = newWidget({ metadata: { name: "w" }, spec: { ` + spec + ` } });
+const apply = kube.Apply.of<Widget>();
+const out = apply.result("out");
 console.log(define({
 	kind: "workflow-step",
 	name: "w",
-	spec: { description: "A widget", run: { widget: newWidget({ metadata: { name: "w" }, spec: { ` + spec + ` } }) } },
+	imports: ["vela/kube"],
+	spec: { description: "A widget", run: { widget: w, [out]: call(apply, { value: w }), ready: out.returns().value.status.ready } },
 }));
 `
 		}
@@ -164,19 +176,26 @@ console.log(define({
 			return `import com.example.widgets.*
 import io.kubevela.definitions.*
 import io.kubevela.definitions.k8s.*
+import io.kubevela.definitions.providers.*
 
 fun main() {
 	val w = newWidget(
 		metadata = ObjectMeta(name = v("w")),
 		spec = WidgetSpec(` + size + ` = v(3L), mode = v("fast"), ports = v(listOf(WidgetSpecPorts(port = v(80L))))),
 	)
-	println(define(kind = "workflow-step", name = "w", spec = obj("description" to "A widget", "run" to obj("widget" to w))))
+	val apply = KubeApply.of(::WidgetRef)
+	val out = apply.result("out")
+	println(define(kind = "workflow-step", name = "w", imports = listOf("vela/kube"), spec = obj("description" to "A widget", "run" to obj(
+		"widget" to w,
+		out to call(apply, KubeApplyParamsOf(value = w)),
+		"ready" to out.returns().value.status.ready,
+	))))
 }
 `
 		}
 		var srcs []string
 		require.NoError(t, filepath.WalkDir("../sdk/kotlin/src", func(p string, _ fs.DirEntry, err error) error {
-			if strings.HasSuffix(p, "Define.kt") || strings.HasSuffix(p, "K8s.kt") {
+			if strings.HasSuffix(p, "Define.kt") || strings.HasSuffix(p, "K8s.kt") || p == "../sdk/kotlin/src/io/kubevela/definitions/providers/Providers.kt" {
 				srcs = append(srcs, p)
 			}
 			return err
@@ -227,9 +246,10 @@ vela-definitions = { path = `+strconv.Quote(sdkRs)+` }
 use widgets::*;
 use vela_definitions::*;
 use vela_definitions::k8s::ObjectMeta;
+use vela_definitions::providers::*;
 
-fn main() {
-	let w = new_widget(Widget {
+fn widget() -> Widget {
+	new_widget(Widget {
 		metadata: ObjectMeta { name: "w".into(), ..Default::default() }.into(),
 		spec: WidgetSpec {
 			` + size + `: 3.into(),
@@ -238,11 +258,21 @@ fn main() {
 			..Default::default()
 		}.into(),
 		..Default::default()
-	});
+	})
+}
+
+fn main() {
+	let apply = KUBE_APPLY.of(WidgetRef);
+	let out = apply.result("out");
 	println!("{}", Def {
 		kind: "workflow-step",
 		name: "w",
-		spec: obj! {"description" => "A widget", "run" => obj! {"widget" => w}},
+		imports: vec!["vela/kube"],
+		spec: obj! {"description" => "A widget", "run" => obj! {
+			"widget" => widget(),
+			out.clone() => call(apply, KubeApplyParamsOf { value: widget().into(), ..Default::default() }),
+			"ready" => out.returns().value().status().ready(),
+		}},
 		..Default::default()
 	}.publish());
 }
@@ -275,12 +305,19 @@ fn main() {
 		dir := t.TempDir()
 		require.NoError(t, os.WriteFile(filepath.Join(dir, "widgets.py"), []byte(code), 0o600))
 		use := func(size string) string {
-			return `from vela_definitions.define import define
+			return `from vela_definitions.define import call, define
 from vela_definitions.k8s import ObjectMeta
-from widgets import Widget, WidgetSpec, WidgetSpecPorts, new_widget
+from vela_definitions.providers import KubeApply, KubeApplyParamsOf
+from widgets import Widget, WidgetRef, WidgetSpec, WidgetSpecPorts, new_widget
 
 w = new_widget(Widget(metadata=ObjectMeta(name="w"), spec=WidgetSpec(` + size + `=3, mode="fast", ports=[WidgetSpecPorts(port=80)])))
-print(define("workflow-step", "w", {"description": "A widget", "run": {"widget": w}}))
+apply = KubeApply.of(WidgetRef)
+out = apply.result("out")
+print(define("workflow-step", "w", {"description": "A widget", "run": {
+    "widget": w,
+    out: call(apply, KubeApplyParamsOf(value=w)),
+    "ready": out.returns().value.status.ready,
+}}, imports=["vela/kube"]))
 `
 		}
 		sdkPy, err := filepath.Abs("../sdk/python")

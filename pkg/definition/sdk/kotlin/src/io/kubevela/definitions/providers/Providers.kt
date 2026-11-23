@@ -869,6 +869,26 @@ class KubeApplyReturnsRef(val ref: Ref<KubeApplyReturns>) {
 /** The action kube.#Apply of vela/kube. */
 val KubeApply: Action<KubeApplyParams, KubeApplyReturns, KubeApplyReturnsRef> = Action("vela/kube", "kube.#Apply", ::KubeApplyReturnsRef)
 
+/** KubeApplyParamsOf is KubeApplyParams with its value a W. */
+class KubeApplyParamsOf<W>(
+    val cluster: Val<String>? = null,
+    val value: Val<W>? = null,
+    val patch: Val<Map<String, Val<Any?>>>? = null,
+) : Val<KubeApplyParamsOf<W>>, Published {
+    override fun publish(): Any? = fields("cluster" to cluster, "value" to value, "patch" to patch)
+}
+
+/** KubeApplyReturnsOf reads what KubeApply.of returns, its value through at. */
+class KubeApplyReturnsOf<W, WR>(val ref: Ref<KubeApplyReturns>, private val at: (Ref<W>) -> WR) {
+    val value: WR get() = at(ref.child("value"))
+    val err: Ref<String> get() = ref.child("err")
+}
+
+/** of is KubeApply taking and returning a W, read through at: of(::DeploymentRef). */
+@JvmName("kubeApplyOf")
+fun <W, WR> Action<KubeApplyParams, KubeApplyReturns, KubeApplyReturnsRef>.of(at: (Ref<W>) -> WR): Action<KubeApplyParamsOf<W>, KubeApplyReturns, KubeApplyReturnsOf<W, WR>> =
+    Action(pkg, action) { KubeApplyReturnsOf(it, at) }
+
 /** KubePatchParams is what KubePatch takes. */
 class KubePatchParams(
     /** The cluster to use */
@@ -970,6 +990,25 @@ class KubeReadReturnsRef(val ref: Ref<KubeReadReturns>) {
 
 /** The action kube.#Read of vela/kube. */
 val KubeRead: Action<KubeReadParams, KubeReadReturns, KubeReadReturnsRef> = Action("vela/kube", "kube.#Read", ::KubeReadReturnsRef)
+
+/** KubeReadParamsOf is KubeReadParams with its value a W. */
+class KubeReadParamsOf<W>(
+    val cluster: Val<String>? = null,
+    val value: Val<W>? = null,
+) : Val<KubeReadParamsOf<W>>, Published {
+    override fun publish(): Any? = fields("cluster" to cluster, "value" to value)
+}
+
+/** KubeReadReturnsOf reads what KubeRead.of returns, its value through at. */
+class KubeReadReturnsOf<W, WR>(val ref: Ref<KubeReadReturns>, private val at: (Ref<W>) -> WR) {
+    val value: WR get() = at(ref.child("value"))
+    val err: Ref<String> get() = ref.child("err")
+}
+
+/** of is KubeRead taking and returning a W, read through at: of(::DeploymentRef). */
+@JvmName("kubeReadOf")
+fun <W, WR> Action<KubeReadParams, KubeReadReturns, KubeReadReturnsRef>.of(at: (Ref<W>) -> WR): Action<KubeReadParamsOf<W>, KubeReadReturns, KubeReadReturnsOf<W, WR>> =
+    Action(pkg, action) { KubeReadReturnsOf(it, at) }
 
 /** KubeListParamsResource is generated. */
 class KubeListParamsResource(

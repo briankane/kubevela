@@ -23,6 +23,12 @@ impl From<Base64EncodeParams> for Val<Base64EncodeParams> {
 /// Base64EncodeParamsRef reads a Base64EncodeParams through its fields.
 pub struct Base64EncodeParamsRef(pub Ref<Base64EncodeParams>);
 
+impl From<Ref<Base64EncodeParams>> for Base64EncodeParamsRef {
+    fn from(r: Ref<Base64EncodeParams>) -> Self {
+        Base64EncodeParamsRef(r)
+    }
+}
+
 /// Base64EncodeReturns is what Base64Encode returns.
 #[derive(Default)]
 pub struct Base64EncodeReturns {
@@ -42,6 +48,12 @@ impl From<Base64EncodeReturns> for Val<Base64EncodeReturns> {
 
 /// Base64EncodeReturnsRef reads a Base64EncodeReturns through its fields.
 pub struct Base64EncodeReturnsRef(pub Ref<Base64EncodeReturns>);
+
+impl From<Ref<Base64EncodeReturns>> for Base64EncodeReturnsRef {
+    fn from(r: Ref<Base64EncodeReturns>) -> Self {
+        Base64EncodeReturnsRef(r)
+    }
+}
 
 /// The action base64.#Encode of vela/base64.
 pub const BASE64_ENCODE: Action<Base64EncodeParams, Base64EncodeReturns, Base64EncodeReturnsRef> = Action::new("vela/base64", "base64.#Encode", Base64EncodeReturnsRef);
@@ -66,6 +78,12 @@ impl From<Base64DecodeParams> for Val<Base64DecodeParams> {
 /// Base64DecodeParamsRef reads a Base64DecodeParams through its fields.
 pub struct Base64DecodeParamsRef(pub Ref<Base64DecodeParams>);
 
+impl From<Ref<Base64DecodeParams>> for Base64DecodeParamsRef {
+    fn from(r: Ref<Base64DecodeParams>) -> Self {
+        Base64DecodeParamsRef(r)
+    }
+}
+
 /// Base64DecodeReturns is what Base64Decode returns.
 #[derive(Default)]
 pub struct Base64DecodeReturns {
@@ -85,6 +103,12 @@ impl From<Base64DecodeReturns> for Val<Base64DecodeReturns> {
 
 /// Base64DecodeReturnsRef reads a Base64DecodeReturns through its fields.
 pub struct Base64DecodeReturnsRef(pub Ref<Base64DecodeReturns>);
+
+impl From<Ref<Base64DecodeReturns>> for Base64DecodeReturnsRef {
+    fn from(r: Ref<Base64DecodeReturns>) -> Self {
+        Base64DecodeReturnsRef(r)
+    }
+}
 
 /// The action base64.#Decode of vela/base64.
 pub const BASE64_DECODE: Action<Base64DecodeParams, Base64DecodeReturns, Base64DecodeReturnsRef> = Action::new("vela/base64", "base64.#Decode", Base64DecodeReturnsRef);
@@ -110,6 +134,12 @@ impl From<CueStrategyUnifyParams> for Val<CueStrategyUnifyParams> {
 
 /// CueStrategyUnifyParamsRef reads a CueStrategyUnifyParams through its fields.
 pub struct CueStrategyUnifyParamsRef(pub Ref<CueStrategyUnifyParams>);
+
+impl From<Ref<CueStrategyUnifyParams>> for CueStrategyUnifyParamsRef {
+    fn from(r: Ref<CueStrategyUnifyParams>) -> Self {
+        CueStrategyUnifyParamsRef(r)
+    }
+}
 
 impl CueStrategyUnifyParamsRef {
     pub fn value(&self) -> Ref<std::collections::BTreeMap<String, Val<Value>>> {
@@ -140,6 +170,12 @@ impl From<CueStrategyUnifyReturns> for Val<CueStrategyUnifyReturns> {
 /// CueStrategyUnifyReturnsRef reads a CueStrategyUnifyReturns through its fields.
 pub struct CueStrategyUnifyReturnsRef(pub Ref<CueStrategyUnifyReturns>);
 
+impl From<Ref<CueStrategyUnifyReturns>> for CueStrategyUnifyReturnsRef {
+    fn from(r: Ref<CueStrategyUnifyReturns>) -> Self {
+        CueStrategyUnifyReturnsRef(r)
+    }
+}
+
 /// The action cue.#StrategyUnify of vela/cue.
 pub const CUE_STRATEGY_UNIFY: Action<CueStrategyUnifyParams, CueStrategyUnifyReturns, CueStrategyUnifyReturnsRef> = Action::new("vela/cue", "cue.#StrategyUnify", CueStrategyUnifyReturnsRef);
 
@@ -168,6 +204,12 @@ impl From<HttpDoParamsRequest> for Val<HttpDoParamsRequest> {
 
 /// HttpDoParamsRequestRef reads a HttpDoParamsRequest through its fields.
 pub struct HttpDoParamsRequestRef(pub Ref<HttpDoParamsRequest>);
+
+impl From<Ref<HttpDoParamsRequest>> for HttpDoParamsRequestRef {
+    fn from(r: Ref<HttpDoParamsRequest>) -> Self {
+        HttpDoParamsRequestRef(r)
+    }
+}
 
 impl HttpDoParamsRequestRef {
     pub fn body(&self) -> Ref<String> {
@@ -206,6 +248,12 @@ impl From<HttpDoParams> for Val<HttpDoParams> {
 
 /// HttpDoParamsRef reads a HttpDoParams through its fields.
 pub struct HttpDoParamsRef(pub Ref<HttpDoParams>);
+
+impl From<Ref<HttpDoParams>> for HttpDoParamsRef {
+    fn from(r: Ref<HttpDoParams>) -> Self {
+        HttpDoParamsRef(r)
+    }
+}
 
 impl HttpDoParamsRef {
     pub fn method(&self) -> Ref<String> {
@@ -246,6 +294,12 @@ impl From<HttpDoReturns> for Val<HttpDoReturns> {
 
 /// HttpDoReturnsRef reads a HttpDoReturns through its fields.
 pub struct HttpDoReturnsRef(pub Ref<HttpDoReturns>);
+
+impl From<Ref<HttpDoReturns>> for HttpDoReturnsRef {
+    fn from(r: Ref<HttpDoReturns>) -> Self {
+        HttpDoReturnsRef(r)
+    }
+}
 
 impl HttpDoReturnsRef {
     pub fn body(&self) -> Ref<String> {
@@ -289,6 +343,12 @@ impl From<KubeGetParamsResourceMetadata> for Val<KubeGetParamsResourceMetadata> 
 /// KubeGetParamsResourceMetadataRef reads a KubeGetParamsResourceMetadata through its fields.
 pub struct KubeGetParamsResourceMetadataRef(pub Ref<KubeGetParamsResourceMetadata>);
 
+impl From<Ref<KubeGetParamsResourceMetadata>> for KubeGetParamsResourceMetadataRef {
+    fn from(r: Ref<KubeGetParamsResourceMetadata>) -> Self {
+        KubeGetParamsResourceMetadataRef(r)
+    }
+}
+
 impl KubeGetParamsResourceMetadataRef {
     pub fn name(&self) -> Ref<String> {
         self.0.child("name")
@@ -323,6 +383,12 @@ impl From<KubeGetParamsResource> for Val<KubeGetParamsResource> {
 
 /// KubeGetParamsResourceRef reads a KubeGetParamsResource through its fields.
 pub struct KubeGetParamsResourceRef(pub Ref<KubeGetParamsResource>);
+
+impl From<Ref<KubeGetParamsResource>> for KubeGetParamsResourceRef {
+    fn from(r: Ref<KubeGetParamsResource>) -> Self {
+        KubeGetParamsResourceRef(r)
+    }
+}
 
 impl KubeGetParamsResourceRef {
     pub fn api_version(&self) -> Ref<String> {
@@ -360,6 +426,12 @@ impl From<KubeGetParams> for Val<KubeGetParams> {
 /// KubeGetParamsRef reads a KubeGetParams through its fields.
 pub struct KubeGetParamsRef(pub Ref<KubeGetParams>);
 
+impl From<Ref<KubeGetParams>> for KubeGetParamsRef {
+    fn from(r: Ref<KubeGetParams>) -> Self {
+        KubeGetParamsRef(r)
+    }
+}
+
 impl KubeGetParamsRef {
     pub fn cluster(&self) -> Ref<String> {
         self.0.child("cluster")
@@ -389,6 +461,12 @@ impl From<KubeGetReturns> for Val<KubeGetReturns> {
 /// KubeGetReturnsRef reads a KubeGetReturns through its fields.
 pub struct KubeGetReturnsRef(pub Ref<KubeGetReturns>);
 
+impl From<Ref<KubeGetReturns>> for KubeGetReturnsRef {
+    fn from(r: Ref<KubeGetReturns>) -> Self {
+        KubeGetReturnsRef(r)
+    }
+}
+
 /// The action kube.#Get of vela/kube.
 pub const KUBE_GET: Action<KubeGetParams, KubeGetReturns, KubeGetReturnsRef> = Action::new("vela/kube", "kube.#Get", KubeGetReturnsRef);
 
@@ -415,6 +493,12 @@ impl From<KubeListParamsResource> for Val<KubeListParamsResource> {
 
 /// KubeListParamsResourceRef reads a KubeListParamsResource through its fields.
 pub struct KubeListParamsResourceRef(pub Ref<KubeListParamsResource>);
+
+impl From<Ref<KubeListParamsResource>> for KubeListParamsResourceRef {
+    fn from(r: Ref<KubeListParamsResource>) -> Self {
+        KubeListParamsResourceRef(r)
+    }
+}
 
 impl KubeListParamsResourceRef {
     pub fn api_version(&self) -> Ref<String> {
@@ -448,6 +532,12 @@ impl From<KubeListParamsFilter> for Val<KubeListParamsFilter> {
 
 /// KubeListParamsFilterRef reads a KubeListParamsFilter through its fields.
 pub struct KubeListParamsFilterRef(pub Ref<KubeListParamsFilter>);
+
+impl From<Ref<KubeListParamsFilter>> for KubeListParamsFilterRef {
+    fn from(r: Ref<KubeListParamsFilter>) -> Self {
+        KubeListParamsFilterRef(r)
+    }
+}
 
 impl KubeListParamsFilterRef {
     pub fn namespace(&self) -> Ref<String> {
@@ -484,6 +574,12 @@ impl From<KubeListParams> for Val<KubeListParams> {
 /// KubeListParamsRef reads a KubeListParams through its fields.
 pub struct KubeListParamsRef(pub Ref<KubeListParams>);
 
+impl From<Ref<KubeListParams>> for KubeListParamsRef {
+    fn from(r: Ref<KubeListParams>) -> Self {
+        KubeListParamsRef(r)
+    }
+}
+
 impl KubeListParamsRef {
     pub fn cluster(&self) -> Ref<String> {
         self.0.child("cluster")
@@ -516,6 +612,12 @@ impl From<KubeListReturns> for Val<KubeListReturns> {
 /// KubeListReturnsRef reads a KubeListReturns through its fields.
 pub struct KubeListReturnsRef(pub Ref<KubeListReturns>);
 
+impl From<Ref<KubeListReturns>> for KubeListReturnsRef {
+    fn from(r: Ref<KubeListReturns>) -> Self {
+        KubeListReturnsRef(r)
+    }
+}
+
 /// The action kube.#List of vela/kube.
 pub const KUBE_LIST: Action<KubeListParams, KubeListReturns, KubeListReturnsRef> = Action::new("vela/kube", "kube.#List", KubeListReturnsRef);
 
@@ -544,6 +646,12 @@ impl From<RegistryReadFileParams> for Val<RegistryReadFileParams> {
 
 /// RegistryReadFileParamsRef reads a RegistryReadFileParams through its fields.
 pub struct RegistryReadFileParamsRef(pub Ref<RegistryReadFileParams>);
+
+impl From<Ref<RegistryReadFileParams>> for RegistryReadFileParamsRef {
+    fn from(r: Ref<RegistryReadFileParams>) -> Self {
+        RegistryReadFileParamsRef(r)
+    }
+}
 
 impl RegistryReadFileParamsRef {
     pub fn registry(&self) -> Ref<String> {
@@ -581,6 +689,12 @@ impl From<RegistryReadFileReturns> for Val<RegistryReadFileReturns> {
 /// RegistryReadFileReturnsRef reads a RegistryReadFileReturns through its fields.
 pub struct RegistryReadFileReturnsRef(pub Ref<RegistryReadFileReturns>);
 
+impl From<Ref<RegistryReadFileReturns>> for RegistryReadFileReturnsRef {
+    fn from(r: Ref<RegistryReadFileReturns>) -> Self {
+        RegistryReadFileReturnsRef(r)
+    }
+}
+
 impl RegistryReadFileReturnsRef {
     pub fn content(&self) -> Ref<String> {
         self.0.child("content")
@@ -617,6 +731,12 @@ impl From<VelaconfigReadParams> for Val<VelaconfigReadParams> {
 /// VelaconfigReadParamsRef reads a VelaconfigReadParams through its fields.
 pub struct VelaconfigReadParamsRef(pub Ref<VelaconfigReadParams>);
 
+impl From<Ref<VelaconfigReadParams>> for VelaconfigReadParamsRef {
+    fn from(r: Ref<VelaconfigReadParams>) -> Self {
+        VelaconfigReadParamsRef(r)
+    }
+}
+
 impl VelaconfigReadParamsRef {
     pub fn name(&self) -> Ref<String> {
         self.0.child("name")
@@ -647,6 +767,12 @@ impl From<VelaconfigReadReturnsTemplate> for Val<VelaconfigReadReturnsTemplate> 
 
 /// VelaconfigReadReturnsTemplateRef reads a VelaconfigReadReturnsTemplate through its fields.
 pub struct VelaconfigReadReturnsTemplateRef(pub Ref<VelaconfigReadReturnsTemplate>);
+
+impl From<Ref<VelaconfigReadReturnsTemplate>> for VelaconfigReadReturnsTemplateRef {
+    fn from(r: Ref<VelaconfigReadReturnsTemplate>) -> Self {
+        VelaconfigReadReturnsTemplateRef(r)
+    }
+}
 
 impl VelaconfigReadReturnsTemplateRef {
     pub fn name(&self) -> Ref<String> {
@@ -684,6 +810,12 @@ impl From<VelaconfigReadReturns> for Val<VelaconfigReadReturns> {
 
 /// VelaconfigReadReturnsRef reads a VelaconfigReadReturns through its fields.
 pub struct VelaconfigReadReturnsRef(pub Ref<VelaconfigReadReturns>);
+
+impl From<Ref<VelaconfigReadReturns>> for VelaconfigReadReturnsRef {
+    fn from(r: Ref<VelaconfigReadReturns>) -> Self {
+        VelaconfigReadReturnsRef(r)
+    }
+}
 
 impl VelaconfigReadReturnsRef {
     pub fn properties(&self) -> Ref<std::collections::BTreeMap<String, Val<Value>>> {
