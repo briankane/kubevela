@@ -542,6 +542,77 @@ spec:
                 - secretRef
                 - sha256
                 type: object
+              postRender:
+                description: |-
+                  PostRender holds the PostDispatch traits vela-agent renders against the live
+                  workload once it is healthy.
+                properties:
+                  context:
+                    description: |-
+                      Context is what the templates read as context, without output and outputs, which
+                      vela-agent fills from the workload it applied and its live status.
+                    type: object
+                    x-kubernetes-preserve-unknown-fields: true
+                  namespace:
+                    description: |-
+                      Namespace, when set, is where every rendered resource goes, as a topology policy's
+                      namespace override places it. Unset, a resource whose template names no namespace
+                      goes to the context's.
+                    type: string
+                  traits:
+                    items:
+                      description: |-
+                        ComponentPostRenderTrait is one PostDispatch trait: its templates, its parameter, and the
+                        metadata the hub stamps on what it renders.
+                      properties:
+                        annotations:
+                          additionalProperties:
+                            type: string
+                          type: object
+                        labels:
+                          additionalProperties:
+                            type: string
+                          description: |-
+                            Labels and Annotations are set on each resource the trait renders, after the labels
+                            vela-agent derives from the context and the name it gives a resource with none.
+                          type: object
+                        parameter:
+                          description: Parameter is what the templates read as parameter,
+                            with every expression resolved.
+                          type: object
+                          x-kubernetes-preserve-unknown-fields: true
+                        templates:
+                          description: |-
+                            Templates are the trait's own template, then those of the definitions it extends,
+                            nearest parent first.
+                          items:
+                            description: ComponentTemplate is one definition's CUE
+                              template.
+                            properties:
+                              name:
+                                description: Name is the definition's name, which
+                                  render errors cite.
+                                type: string
+                              template:
+                                type: string
+                            required:
+                            - name
+                            - template
+                            type: object
+                          minItems: 1
+                          type: array
+                        type:
+                          description: Type is the trait's definition type.
+                          type: string
+                      required:
+                      - templates
+                      - type
+                      type: object
+                    minItems: 1
+                    type: array
+                required:
+                - traits
+                type: object
               resources:
                 description: Resources lists what the payload holds, so the applied
                   set is readable without it.

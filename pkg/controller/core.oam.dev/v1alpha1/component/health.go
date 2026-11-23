@@ -40,8 +40,8 @@ const outputsPrefix = "outputs."
 
 // reportHealth evaluates spec.health and spec.statusPaths against the live resources and
 // records the results on comp.Status.
-func (r *Reconciler) reportHealth(ctx context.Context, comp *v1alpha1.Component) {
-	spec, err := healthSpec(comp)
+func (r *Reconciler) reportHealth(ctx context.Context, comp *v1alpha1.Component, index []v1alpha1.ComponentResource) {
+	spec, err := healthSpec(comp, index)
 	if err == nil {
 		comp.Status.Health, err = componenthealth.Evaluate(ctx, r.Client, spec)
 	}
@@ -54,23 +54,23 @@ func (r *Reconciler) reportHealth(ctx context.Context, comp *v1alpha1.Component)
 	default:
 		setCondition(comp, ConditionHealthy, metav1.ConditionFalse, "Unhealthy", comp.Status.Health.Message)
 	}
-	r.observe(ctx, comp)
+	r.observe(ctx, comp, index)
 }
 
 // healthSpec maps spec.health onto the resources it reads: the workload's are those with no
 // trait, a trait's are those it rendered, and each is found by its role.
-func healthSpec(comp *v1alpha1.Component) (componenthealth.Spec, error) {
+func healthSpec(comp *v1alpha1.Component, index []v1alpha1.ComponentResource) (componenthealth.Spec, error) {
 	h := comp.Spec.Health
 	spec := componenthealth.Spec{Context: h.Context}
 	if h.Workload != nil {
-		subject, err := healthSubject(*h.Workload, comp.Spec.Resources, "")
+		subject, err := healthSubject(*h.Workload, index, "")
 		if err != nil {
 			return spec, fmt.Errorf("workload: %w", err)
 		}
 		spec.Workload = &subject
 	}
 	for _, t := range h.Traits {
-		subject, err := healthSubject(t.ComponentHealthSubject, comp.Spec.Resources, t.Type)
+		subject, err := healthSubject(t.ComponentHealthSubject, index, t.Type)
 		if err != nil {
 			return spec, fmt.Errorf("trait %s: %w", t.Type, err)
 		}
@@ -112,7 +112,7 @@ func healthSubject(s v1alpha1.ComponentHealthSubject, resources []v1alpha1.Compo
 // sealed into status.sealedObserved when sensitive. A field that is absent, a resource that
 // cannot be read, or a sensitive value with no sealing key to seal it to, is left out: the
 // hub reads a missing field as not there yet.
-func (r *Reconciler) observe(ctx context.Context, comp *v1alpha1.Component) {
+func (r *Reconciler) observe(ctx context.Context, comp *v1alpha1.Component, index []v1alpha1.ComponentResource) {
 	comp.Status.Observed, comp.Status.SealedObserved, comp.Status.SealedWith = nil, nil, ""
 	plain := map[string]map[string]interface{}{}
 	sealed := map[string]map[string]string{}
@@ -122,7 +122,7 @@ func (r *Reconciler) observe(ctx context.Context, comp *v1alpha1.Component) {
 	for _, o := range comp.Spec.Observe {
 		obj, ok := live[o.Resource]
 		if !ok {
-			obj = r.liveResource(ctx, comp.Spec.Resources, o.Resource)
+			obj = r.liveResource(ctx, index, o.Resource)
 			live[o.Resource] = obj
 		}
 		if obj == nil {

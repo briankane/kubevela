@@ -40,8 +40,8 @@ import (
 const (
 	payloadSuffix      = "-payload"
 	controlPlaneSuffix = "-cp"
-	outputRole         = "output"
-	outputsRolePrefix  = "outputs."
+	outputRole         = componentdispatch.RoleOutput
+	outputsRolePrefix  = componentdispatch.RoleOutputsPrefix
 )
 
 // componentTarget names one Component: one component of an Application, placed on one

@@ -57,6 +57,8 @@ const (
 	ConditionVerified = "Verified"
 	ConditionApplied  = "Applied"
 	ConditionHealthy  = "Healthy"
+	// ConditionPostRendered reports whether vela-agent rendered the PostDispatch traits.
+	ConditionPostRendered = "PostRendered"
 )
 
 // Reasons for a Verified=False condition, also used as warning event reasons.
@@ -278,9 +280,16 @@ func (r *Reconciler) apply(ctx context.Context, comp *v1alpha1.Component) (ctrl.
 		return ctrl.Result{}, err
 	}
 	comp.Status.ObservedRevision = comp.Spec.Revision
-	comp.Status.Resources = appliedResources(comp, keeper.GetAppliedResources())
 	setCondition(comp, ConditionApplied, metav1.ConditionTrue, ConditionApplied, "")
-	r.reportHealth(ctx, comp)
+	index := comp.Spec.Resources
+	r.reportHealth(ctx, comp, index)
+	if comp.Spec.PostRender != nil {
+		if index, err = r.postRender(ctx, comp, keeper, objs); err != nil {
+			return ctrl.Result{}, errors.Join(err, r.Status().Update(ctx, comp))
+		}
+		r.reportHealth(ctx, comp, index)
+	}
+	comp.Status.Resources = appliedResources(index, keeper.GetAppliedResources())
 	if err := r.Status().Update(ctx, comp); err != nil {
 		return ctrl.Result{}, err
 	}
@@ -294,12 +303,12 @@ func (r *Reconciler) apply(ctx context.Context, comp *v1alpha1.Component) (ctrl.
 }
 
 // appliedResources names what the current revision's tracker holds, with each resource's
-// role and definition from the signed index, in a stable order so an unchanged list writes no
+// role and definition from the index (the signed one, plus what vela-agent post-rendered), in a stable order so an unchanged list writes no
 // new status.
-func appliedResources(comp *v1alpha1.Component, refs []common.ClusterObjectReference) []v1alpha1.ComponentAppliedResource {
+func appliedResources(resources []v1alpha1.ComponentResource, refs []common.ClusterObjectReference) []v1alpha1.ComponentAppliedResource {
 	type key struct{ apiVersion, kind, namespace, name string }
-	index := make(map[key]v1alpha1.ComponentResource, len(comp.Spec.Resources))
-	for _, res := range comp.Spec.Resources {
+	index := make(map[key]v1alpha1.ComponentResource, len(resources))
+	for _, res := range resources {
 		index[key{res.APIVersion, res.Kind, res.Namespace, res.Name}] = res
 	}
 	out := make([]v1alpha1.ComponentAppliedResource, 0, len(refs))
