@@ -82,6 +82,11 @@ type ComponentSpec struct {
 	// +optional
 	Health ComponentHealth `json:"health,omitempty"`
 
+	// PostRender holds the PostDispatch traits vela-agent renders against the live
+	// workload once it is healthy.
+	// +optional
+	PostRender *ComponentPostRender `json:"postRender,omitempty"`
+
 	// Observe names live fields vela-agent reports in status.observed (or sealed, in
 	// status.sealedObserved) for the hub to read.
 	// +optional
@@ -175,6 +180,50 @@ type ComponentHealthSubject struct {
 type ComponentTraitHealth struct {
 	Type                   string `json:"type"`
 	ComponentHealthSubject `json:",inline"`
+}
+
+// ComponentPostRender is what vela-agent needs to render a component's PostDispatch traits.
+type ComponentPostRender struct {
+	// Context is what the templates read as context, without output and outputs, which
+	// vela-agent fills from the workload it applied and its live status.
+	// +optional
+	// +kubebuilder:pruning:PreserveUnknownFields
+	Context *runtime.RawExtension `json:"context,omitempty"`
+	// Namespace, when set, is where every rendered resource goes, as a topology policy's
+	// namespace override places it. Unset, a resource whose template names no namespace
+	// goes to the context's.
+	// +optional
+	Namespace string `json:"namespace,omitempty"`
+	// +kubebuilder:validation:MinItems=1
+	Traits []ComponentPostRenderTrait `json:"traits"`
+}
+
+// ComponentPostRenderTrait is one PostDispatch trait: its templates, its parameter, and the
+// metadata the hub stamps on what it renders.
+type ComponentPostRenderTrait struct {
+	// Type is the trait's definition type.
+	Type string `json:"type"`
+	// Templates are the trait's own template, then those of the definitions it extends,
+	// nearest parent first.
+	// +kubebuilder:validation:MinItems=1
+	Templates []ComponentTemplate `json:"templates"`
+	// Parameter is what the templates read as parameter, with every expression resolved.
+	// +optional
+	// +kubebuilder:pruning:PreserveUnknownFields
+	Parameter *runtime.RawExtension `json:"parameter,omitempty"`
+	// Labels and Annotations are set on each resource the trait renders, after the labels
+	// vela-agent derives from the context and the name it gives a resource with none.
+	// +optional
+	Labels map[string]string `json:"labels,omitempty"`
+	// +optional
+	Annotations map[string]string `json:"annotations,omitempty"`
+}
+
+// ComponentTemplate is one definition's CUE template.
+type ComponentTemplate struct {
+	// Name is the definition's name, which render errors cite.
+	Name     string `json:"name"`
+	Template string `json:"template"`
 }
 
 // ComponentObservation names one live field to report, under its resource's role and name.

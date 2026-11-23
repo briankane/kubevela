@@ -35,6 +35,7 @@ import (
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/rest"
 	"k8s.io/client-go/tools/record"
@@ -746,4 +747,85 @@ func TestReadsThePayloadPastTheCache(t *testing.T) {
 	res := h.reconcile("backend")
 	require.Equal(t, ReasonPayloadMismatch, h.condition("backend", ConditionVerified).Reason)
 	require.Less(t, res.RequeueAfter, h.reconc.resync())
+}
+
+// announce has vela-agent render a PostDispatch trait: a ConfigMap reading the workload.
+func announce(h *hub, template string) func(*v1alpha1.Component) {
+	return func(c *v1alpha1.Component) {
+		ctxData, err := json.Marshal(map[string]interface{}{"name": "settings", "namespace": h.ns, "appName": "shop", "appRevision": "shop-v1"})
+		require.NoError(h.t, err)
+		c.Spec.PostRender = &v1alpha1.ComponentPostRender{
+			Context: &runtime.RawExtension{Raw: ctxData},
+			Traits: []v1alpha1.ComponentPostRenderTrait{{Type: "announce",
+				Templates: []v1alpha1.ComponentTemplate{{Name: "announce", Template: template}},
+				Labels:    map[string]string{"example.com/contract": "yes"}}},
+		}
+		c.Spec.Health.Traits = []v1alpha1.ComponentTraitHealth{{Type: "announce", ComponentHealthSubject: v1alpha1.ComponentHealthSubject{
+			HealthSnippets: v1alpha1.HealthSnippets{HealthPolicy: `isHealth: context.outputs.notice.data.seen == "yes"`}}}}
+	}
+}
+
+const announceTemplate = `
+outputs: notice: {
+	apiVersion: "v1"
+	kind:       "ConfigMap"
+	metadata: name: "notice"
+	data: seen: context.output.data.ready
+}
+`
+
+func TestPostRendersOnceTheWorkloadIsHealthy(t *testing.T) {
+	h := newHub(t)
+	h.dispatch(h.component("backend", 1, ready(h, "no"), announce(h, announceTemplate)))
+	h.settle("backend")
+	require.Nil(t, h.configMap("notice"), "nothing is rendered against an unhealthy workload")
+	require.False(t, h.get("backend").Status.Health.Healthy)
+
+	h.dispatch(h.component("backend", 2, ready(h, "yes"), announce(h, announceTemplate)))
+	h.settle("backend")
+	notice := h.configMap("notice")
+	require.NotNil(t, notice)
+	require.Equal(t, map[string]string{"seen": "yes"}, notice.Data)
+	require.Equal(t, "announce", notice.Labels[oam.TraitTypeLabel])
+	require.Equal(t, "yes", notice.Labels["example.com/contract"])
+
+	comp := h.get("backend")
+	require.Contains(t, comp.Status.Resources, v1alpha1.ComponentAppliedResource{APIVersion: "v1", Kind: "ConfigMap", Namespace: h.ns, Name: "notice",
+		Role: "outputs.notice", Definition: v1alpha1.ComponentResourceDefinition{Kind: v1alpha1.DefinitionTrait, Type: "announce"}})
+	require.True(t, comp.Status.Health.Healthy, "the trait's health reads what vela-agent rendered: %s", comp.Status.Health.Message)
+	require.Equal(t, metav1.ConditionTrue, h.condition("backend", ConditionPostRendered).Status)
+
+	cm := h.configMap("notice")
+	cm.Data["seen"] = "tampered"
+	require.NoError(t, testClient.Update(context.Background(), cm))
+	h.settle("backend")
+	require.Equal(t, "yes", h.configMap("notice").Data["seen"], "drift on a rendered trait is corrected like the payload's")
+}
+
+func TestRefusesAPostRenderItCannotRender(t *testing.T) {
+	h := newHub(t)
+	h.dispatch(h.component("backend", 1, ready(h, "yes"), announce(h, `
+import "vela/kube"
+
+outputs: notice: {}
+`)))
+	h.settle("backend")
+	require.NotNil(t, h.configMap("settings"), "the workload is applied regardless")
+	cond := h.condition("backend", ConditionPostRendered)
+	require.Equal(t, metav1.ConditionFalse, cond.Status)
+	require.Contains(t, cond.Message, `imports "vela/kube"`)
+	require.False(t, h.get("backend").Status.Health.Healthy)
+	h.expectEvent("vela/kube")
+}
+
+func TestRenderedWorkloadCarriesTheLiveStatus(t *testing.T) {
+	rendered := &unstructured.Unstructured{Object: map[string]interface{}{"apiVersion": "apps/v1", "kind": "Deployment",
+		"metadata": map[string]interface{}{"name": "web"}, "spec": map[string]interface{}{"replicas": int64(2)}}}
+	live := rendered.DeepCopy()
+	live.Object["spec"] = map[string]interface{}{"replicas": int64(5)}
+	live.Object["status"] = map[string]interface{}{"readyReplicas": int64(2)}
+	got := withLiveStatus(rendered, live)
+	require.Equal(t, map[string]interface{}{"replicas": int64(2)}, got.Object["spec"], "the spec stays as rendered")
+	require.Equal(t, live.Object["status"], got.Object["status"])
+	require.Nil(t, rendered.Object["status"], "the rendered workload is not changed")
 }
