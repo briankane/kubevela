@@ -156,17 +156,22 @@ build, the login code and the datastore drivers.
 The portal serves the same `velaux-ui`. On a hub page the UI's API base becomes
 `/hubs/<hub>`, so every call the page already makes lands on that hub. No page is rewritten.
 
-A spike (reading the code; a running test is the first implementation task) found the UI
-is most of the way there:
+A spike ran one hub behind a plain reverse proxy at `/hubs/eu`, with the UI reading the
+prefix from the address (`hubBase()`) for its router base, API client and plugin loading.
+Every page walked (applications, the resource graph across two clusters, projects,
+clusters, addons, definitions, plugin management and two plugin pages) stayed under
+`/hubs/eu` and worked:
 
-| Finding | Where | Needed |
+| Finding | Where | Status |
 |---|---|---|
-| Every data call goes through one axios instance with a `baseURL` | `velaux-ui/src/services/BackendService.ts` | Set the base at runtime, per hub, rather than from `BASE_DOMAIN` at build time |
-| Plugins call the API through the same instance (`getBackendSrv()`), including `/proxy/plugins/...` | `plugins/node-dashboard` | Nothing |
-| Plugin modules load from a fixed `/public` | `PluginService.ts` (SystemJS `baseURL`) | Load from the hub's base |
-| The token refresh call uses the API base | `BackendService.ts` | Keep auth calls on the portal's root |
-| Webhook and Dex URLs are built from `window.location` | `TriggerList`, `PlatformSetting` | Use the hub's own address, from the registry |
-| Routes have no hub segment | the router | A `/hubs/:hub` basename for hub pages |
+| Every data call goes through one axios instance with a `baseURL` | `velaux-ui/src/services/BackendService.ts` | Done in the spike: the base comes from the address, not `BASE_DOMAIN` at build time |
+| The client applied its base twice (per method and through axios), unseen while the base was empty or a full URL | `BackendService.ts` | Fixed in the spike |
+| Plugins call the API through the same client, including `/proxy/plugins/...` | `plugins/node-dashboard` | Works unchanged |
+| Plugin modules load from a fixed `/public` | `PluginService.ts` (SystemJS `baseURL`) | Done in the spike |
+| Routes have no hub segment | the router | Done in the spike: `/hubs/<hub>` is the history basename |
+| Plugin logos come from the server as absolute `/public/plugins/...` | plugin management | To do: prefix on render |
+| Login and the token refresh go to the hub | `BackendService.ts`, `resetLogin` | To do: auth stays on the portal's root |
+| Webhook and Dex URLs are built from `window.location` | `TriggerList`, `PlatformSetting` | To do: use the hub's own address, from the registry |
 
 ### UI
 
@@ -248,7 +253,7 @@ him with no roles, so its row is empty for him until us-east's admin adds him to
 | 1 | Narrow hub role, impersonation on by default | done, local branches |
 | 2 | Service keys: model, admin API and page, `authTokenCheck` path | the disabled-user login fix (same auth code) |
 | 3 | Acting as a user, with auto-create and the disabled check | 2 |
-| 4 | Runtime API base and hub-aware plugin loading in `velaux-ui`, proven against one hub through a plain reverse proxy | none |
+| 4 | Runtime API base and hub-aware plugin loading in `velaux-ui`, proven against one hub through a plain reverse proxy | spike done; logos, auth and hub URLs left |
 | 5 | Portal mode: registry, login, forwarding, health | 2, 3, 4 |
 | 6 | Sidebar hub switcher, per-hub capabilities | 5, VelaUX's KubeVela compatibility work |
 | 7 | Fleet pages | 5 |
