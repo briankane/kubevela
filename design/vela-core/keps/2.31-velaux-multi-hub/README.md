@@ -169,9 +169,9 @@ clusters, addons, definitions, plugin management and two plugin pages) stayed un
 | Plugins call the API through the same client, including `/proxy/plugins/...` | `plugins/node-dashboard` | Works unchanged |
 | Plugin modules load from a fixed `/public` | `PluginService.ts` (SystemJS `baseURL`) | Done in the spike |
 | Routes have no hub segment | the router | Done in the spike: `/hubs/<hub>` is the history basename |
-| Plugin logos come from the server as absolute `/public/plugins/...` | plugin management | To do: prefix on render |
-| Login and the token refresh go to the hub | `BackendService.ts`, `resetLogin` | To do: auth stays on the portal's root |
-| Webhook and Dex URLs are built from `window.location` | `TriggerList`, `PlatformSetting` | To do: use the hub's own address, from the registry |
+| Plugin logos come from the server as absolute `/public/plugins/...` | `utils/icon.tsx` | Done: root paths are put under the hub (`hubPath()`) |
+| Sign-in went to the hub | `api/authentication.ts`, `BackendService.ts` | Done: the sign-in page and token refresh go to whoever served the page; hub pages still ask the hub for its own login type, Dex config and the user's permissions |
+| Webhook and Dex URLs are built from `window.location` | `TriggerList`, `PlatformSetting` | With the portal: they need the hub's own address, from the registry |
 
 ### UI
 
@@ -253,7 +253,7 @@ him with no roles, so its row is empty for him until us-east's admin adds him to
 | 1 | Narrow hub role, impersonation on by default | done, local branches |
 | 2 | Service keys: model, admin API and page, `authTokenCheck` path | the disabled-user login fix (same auth code) |
 | 3 | Acting as a user, with auto-create and the disabled check | 2 |
-| 4 | Runtime API base and hub-aware plugin loading in `velaux-ui`, proven against one hub through a plain reverse proxy | spike done; logos, auth and hub URLs left |
+| 4 | Runtime API base and hub-aware plugin loading in `velaux-ui`, proven against one hub through a plain reverse proxy | done; hub addresses for webhooks and Dex move to 5 |
 | 5 | Portal mode: registry, login, forwarding, health | 2, 3, 4 |
 | 6 | Sidebar hub switcher, per-hub capabilities | 5, VelaUX's KubeVela compatibility work |
 | 7 | Fleet pages | 5 |
