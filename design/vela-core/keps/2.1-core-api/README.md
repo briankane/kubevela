@@ -241,9 +241,14 @@ status:
     workloadHealthy: true
     message: "Ready: 2"
     traits: [{type: gateway, healthy: true}]
-  outputs:
+  observed:                        # the fields spec.observe asked for; sensitive ones sealed, in sealedObserved
     output: {readyReplicas: 2}
+  resources:                       # what vela-agent applied and tracks for observedRevision
+    - {apiVersion: apps/v1, kind: Deployment, namespace: team-a, name: backend, role: output}
+    - {apiVersion: v1, kind: Service, namespace: team-a, name: backend, role: outputs.service}
 ```
+
+`status.resources` is how tools list a dispatched Application's resources (`vela status --tree`, VelaQL, VelaUX): from the Component, never from the ResourceTrackers in the target cluster, which the hub cannot reach once spokes pull.
 
 ### Payload
 
