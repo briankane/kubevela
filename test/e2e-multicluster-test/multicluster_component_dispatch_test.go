@@ -186,6 +186,17 @@ spec:
 			Expect(svc.Healthy).To(BeTrue(), "%s on %q: %s", svc.Name, svc.Cluster, svc.Message)
 		}
 
+		By("vela status --tree lists what vela-agent applied on each cluster, not the Components")
+		Eventually(func(g Gomega) {
+			out, err := execCommand("status", app.Name, "-n", namespace, "--tree")
+			g.Expect(err).To(Succeed())
+			g.Expect(out).To(SatisfyAll(
+				ContainSubstring("Deployment/web"), ContainSubstring("Service/web"),
+				ContainSubstring(WorkerClusterName),
+				Not(ContainSubstring("Component/")), Not(ContainSubstring("-payload")),
+			), out)
+		}).WithTimeout(time.Minute).WithPolling(2 * time.Second).Should(Succeed())
+
 		By("deleting the Application collects every Component and what it applied")
 		Expect(k8sClient.Delete(hubCtx, live)).To(Succeed())
 		for cluster, ctx := range map[string]context.Context{"local": hubCtx, WorkerClusterName: workerCtx} {
