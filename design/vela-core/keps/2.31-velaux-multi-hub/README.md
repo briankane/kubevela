@@ -8,7 +8,7 @@
 **KubeVela versions:** each hub may run any release VelaUX supports (today 1.10 to 1.12)
 
 One VelaUX portal in front of N hub VelaUXes. A user signs in once, picks a hub from the
-sidebar, and works on it exactly as they would on that hub's own VelaUX. Fleet pages read
+sidebar, and works on it exactly as they would on that hub's own VelaUX. All Hubs pages read
 every hub at once. The portal never holds a Kubernetes credential: each hub's VelaUX stays
 the only thing that talks to its hub, and the portal reaches it with a service key, acting
 as the signed-in user.
@@ -17,7 +17,7 @@ as the signed-in user.
 |---|---|---|---|
 | Hub | VelaUX, as today, on a narrow role | Each hub's platform team | Talks to its own hub and spokes; owns its users, projects and roles |
 | Hub access | Service key, `portal` scope | Hub admin creates, portal stores | Lets the portal call the hub's API, acting as a named user |
-| Portal | VelaUX in portal mode | Fleet owner | One login, hub registry, hub switcher, fleet pages, forwarding |
+| Portal | VelaUX in portal mode | Platform owner | One login, hub registry, hub switcher, All Hubs pages, forwarding |
 | UI | The same `velaux-ui` build | | Runs against one hub at a time, through the portal's per-hub API base |
 
 ## Motivation
@@ -38,7 +38,7 @@ way to sign in once, pick a hub, and read across them.
 
 - One sign-in for every hub, through the identity provider the organisation already uses.
 - Every existing VelaUX page works against any hub, unchanged, picked from the sidebar.
-- Fleet pages that read every hub at once and survive a hub being down.
+- All Hubs pages that read every hub at once and survive a hub being down.
 - Each hub keeps its own users, projects and roles: being an admin on one hub grants
   nothing on another.
 - No Kubernetes credential leaves its hub. The portal holds service keys only.
@@ -46,7 +46,7 @@ way to sign in once, pick a hub, and read across them.
 
 ### Non-Goals
 
-- Writes from fleet pages. Fleet pages show and link; changes happen on the hub's own
+- Writes from All Hubs pages. They show and link; changes happen on the hub's own
   pages. (Revisit once read-only has been used in anger.)
 - Syncing users, projects or roles between hubs.
 - Hubs that can't be reached from the portal over HTTPS. Dial-out from hub to portal waits
@@ -63,7 +63,7 @@ way to sign in once, pick a hub, and read across them.
                 ┌──────────────────┐
                 │   VelaUX portal  │  hub registry: name, region, URL, service key (Secret)
                 │  hub switcher,   │  forwards /hubs/<hub>/api/v1/... to that hub
-                │  fleet pages     │  fan-out with a per-hub timeout
+                │  All Hubs pages  │  fan-out with a per-hub timeout
                 └───┬─────┬─────┬──┘
      service key +  │     │     │   acting as the signed-in user
                     ▼     ▼     ▼
@@ -148,7 +148,7 @@ build, the login code and the datastore drivers.
 | Hub registry | Hubs as records in the portal's datastore (kube driver by default): name, region, URL, CA bundle, and a reference to a Secret holding the key. |
 | Forwarding | `/hubs/<hub>/api/v1/...` goes to that hub's `/api/v1/...` with the hub's key and `X-VelaUX-Act-As` set to the signed-in user. The user's own token is stripped. |
 | Plugins | `/hubs/<hub>/public/plugins/...` and `/hubs/<hub>/proxy/plugins/...` are forwarded the same way, since two hubs may run different plugins. |
-| What stays on the portal | `/api/v1/auth/*`, the portal's own user and hub admin, fleet endpoints. |
+| What stays on the portal | `/api/v1/auth/*`, the portal's own user and hub admin, the All Hubs endpoints (`/api/v1/all/*`). |
 | Health | Each hub's `/system_info` polled in the background: reachable or not, its VelaUX and KubeVela versions, its capabilities. |
 
 ### Hub pages
@@ -186,7 +186,7 @@ for whoever follows it.
 │   ● us-east      │  billing   progressing      │
 │   ○ ap-south ⚠   │                             │
 │ ──────────────── │  /hubs/eu-west/applications │
-│ Fleet            │                             │
+│ All Hubs         │                             │
 │ Applications     │                             │
 │ Projects         │                             │
 │ Definitions      │                             │
@@ -196,12 +196,13 @@ for whoever follows it.
 - Each hub in the dropdown shows its KubeVela version, and a warning badge when it can't be
   reached. Picking a hub that's down shows "unreachable since ..." rather than a page of
   errors.
-- Ordinary pages always show one hub. There's no "all hubs" option in the picker: that's
-  what the Fleet section is for.
+- Ordinary pages always show one hub. The picker's "All hubs" opens the All Hubs section,
+  which reads every hub at once. "Fleet" is avoided: a hub already has Fleets, groups of
+  clusters.
 - Each hub's pages are gated on that hub's own capabilities, so a 1.10 hub hides resync and
   restart while a 1.12 hub beside it shows them.
 
-### Fleet pages
+### All Hubs pages
 
 | Page | Read from each hub | Notes |
 |---|---|---|
@@ -215,7 +216,7 @@ and the page never fails as a whole. Rows link to the hub's own page.
 
 ## Worked example
 
-Aoife signs in to the portal through the company's Dex. She opens Fleet, Applications. The
+Aoife signs in to the portal through the company's Dex. She opens All Hubs, Applications. The
 portal sends `GET /api/v1/applications` to eu, us and ap, each with that hub's `portal` key
 and `X-VelaUX-Act-As: aoife`. Each hub checks its key, loads Aoife's roles from its own
 datastore, and impersonates her against its own cluster. eu and us answer; ap misses the
@@ -256,14 +257,14 @@ him with no roles, so its row is empty for him until us-east's admin adds him to
 | 4 | Runtime API base and hub-aware plugin loading in `velaux-ui`, proven against one hub through a plain reverse proxy | done; hub addresses for webhooks and Dex move to 5 |
 | 5 | Portal mode: registry, login, forwarding, health | 2, 3, 4 |
 | 6 | Sidebar hub switcher, per-hub capabilities | 5, VelaUX's KubeVela compatibility work |
-| 7 | Fleet pages | 5 |
+| 7 | All Hubs pages | 5 |
 
 ## Open Questions
 
 1. Should a key be bound to the portal's address (mTLS, or an allow-list on the hub), or is
    the key enough?
 2. How long may a fan-out wait? 3s per hub is a guess.
-3. Does the portal need its own roles (who may see Fleet, who may add hubs), or is "portal
+3. Does the portal need its own roles (who may see All Hubs, who may add hubs), or is "portal
    admin" and "everyone else" enough to start?
 4. Cloud Shell opens a terminal on the hub. Does it go through the portal, or link out to
    the hub's own VelaUX?
