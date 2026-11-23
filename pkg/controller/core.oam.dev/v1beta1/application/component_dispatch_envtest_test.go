@@ -675,6 +675,18 @@ var _ = Describe("Component dispatch", func() {
 		}
 		Expect(live().Spec.Revision).To(Equal(int64(2)), "a settled component is not re-dispatched")
 
+		By("annotating the Application cuts no revision, so dispatches nothing")
+		Eventually(func() error {
+			Expect(k8sClient.Get(ctx, appKey, app)).To(Succeed())
+			metav1.SetMetaDataAnnotation(&app.ObjectMeta, "example.com/touched", "yes")
+			return k8sClient.Update(ctx, app)
+		}, "5s", "100ms").Should(Succeed())
+		for range 3 {
+			runAgent()
+			hub()
+		}
+		Expect(live().Spec.Revision).To(Equal(int64(2)), "an annotation alone is not a new render")
+
 		By("an update keeps the trait while vela-agent catches up")
 		Expect(k8sClient.Get(ctx, appKey, app)).To(Succeed())
 		app.Spec.Components = []common.ApplicationComponent{web("two")}
