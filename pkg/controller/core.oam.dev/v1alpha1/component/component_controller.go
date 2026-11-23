@@ -22,6 +22,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sort"
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
@@ -39,6 +40,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 	"sigs.k8s.io/controller-runtime/pkg/source"
 
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/pkg/componentdispatch"
@@ -276,6 +278,7 @@ func (r *Reconciler) apply(ctx context.Context, comp *v1alpha1.Component) (ctrl.
 		return ctrl.Result{}, err
 	}
 	comp.Status.ObservedRevision = comp.Spec.Revision
+	comp.Status.Resources = appliedResources(comp, keeper.GetAppliedResources())
 	setCondition(comp, ConditionApplied, metav1.ConditionTrue, ConditionApplied, "")
 	r.reportHealth(ctx, comp)
 	if err := r.Status().Update(ctx, comp); err != nil {
@@ -288,6 +291,36 @@ func (r *Reconciler) apply(ctx context.Context, comp *v1alpha1.Component) (ctrl.
 		return ctrl.Result{RequeueAfter: r.healthRecheck()}, nil
 	}
 	return ctrl.Result{RequeueAfter: r.resync()}, nil
+}
+
+// appliedResources names what the current revision's tracker holds, with each resource's
+// role and trait from the signed index, in a stable order so an unchanged list writes no
+// new status.
+func appliedResources(comp *v1alpha1.Component, refs []common.ClusterObjectReference) []v1alpha1.ComponentAppliedResource {
+	type key struct{ apiVersion, kind, namespace, name string }
+	index := make(map[key]v1alpha1.ComponentResource, len(comp.Spec.Resources))
+	for _, res := range comp.Spec.Resources {
+		index[key{res.APIVersion, res.Kind, res.Namespace, res.Name}] = res
+	}
+	out := make([]v1alpha1.ComponentAppliedResource, 0, len(refs))
+	for _, ref := range refs {
+		res := v1alpha1.ComponentAppliedResource{APIVersion: ref.APIVersion, Kind: ref.Kind, Namespace: ref.Namespace, Name: ref.Name}
+		if entry, ok := index[key{ref.APIVersion, ref.Kind, ref.Namespace, ref.Name}]; ok {
+			res.Role, res.Trait = entry.Role, entry.Trait
+		}
+		out = append(out, res)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		a, b := out[i], out[j]
+		if a.Kind != b.Kind {
+			return a.Kind < b.Kind
+		}
+		if a.Namespace != b.Namespace {
+			return a.Namespace < b.Namespace
+		}
+		return a.Name < b.Name
+	})
+	return out
 }
 
 // payload reads the payload Secret and checks it against the signed digest and index.
@@ -337,6 +370,7 @@ func (r *Reconciler) collectAll(ctx context.Context, comp *v1alpha1.Component) (
 	setCondition(comp, ConditionVerified, metav1.ConditionTrue, ConditionVerified, "")
 	meta.RemoveStatusCondition(&comp.Status.Conditions, ConditionHealthy)
 	comp.Status.Health, comp.Status.Observed, comp.Status.SealedObserved, comp.Status.SealedWith = nil, nil, nil, ""
+	comp.Status.Resources = nil
 	// The tombstone is observed only once everything is collected: the hub deletes the
 	// Component on seeing it observed.
 	if finished {

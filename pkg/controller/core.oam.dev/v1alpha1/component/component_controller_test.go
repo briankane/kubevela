@@ -386,6 +386,32 @@ func TestCollectsAResourceDroppedBetweenRevisions(t *testing.T) {
 	require.EqualValues(t, 2, h.get("backend").Status.ObservedRevision)
 }
 
+func TestReportsTheResourcesItApplied(t *testing.T) {
+	h := newHub(t)
+	both := append(ready(h, "yes"), rendered{obj: configMap(h.ns, "extra", nil), role: "outputs.extra", trait: "gateway"})
+	h.dispatch(h.component("backend", 1, both, nil))
+	h.settle("backend")
+	require.ElementsMatch(t, []v1alpha1.ComponentAppliedResource{
+		{APIVersion: "v1", Kind: "ConfigMap", Namespace: h.ns, Name: "settings", Role: "output"},
+		{APIVersion: "v1", Kind: "ConfigMap", Namespace: h.ns, Name: "extra", Role: "outputs.extra", Trait: "gateway"},
+	}, h.get("backend").Status.Resources)
+
+	h.dispatch(h.component("backend", 2, ready(h, "yes"), nil))
+	h.settle("backend")
+	require.Equal(t, []v1alpha1.ComponentAppliedResource{
+		{APIVersion: "v1", Kind: "ConfigMap", Namespace: h.ns, Name: "settings", Role: "output"},
+	}, h.get("backend").Status.Resources, "a resource the new revision dropped is no longer reported")
+
+	h.dispatch(h.component("backend", 3, nil, func(c *v1alpha1.Component) {
+		c.Spec.Delete = true
+		c.Spec.Payload = nil
+		c.Spec.Health = v1alpha1.ComponentHealth{}
+		c.Spec.Observe = nil
+	}))
+	h.settle("backend")
+	require.Empty(t, h.get("backend").Status.Resources, "nothing is reported once a tombstone collects it all")
+}
+
 func TestCorrectsDrift(t *testing.T) {
 	h := newHub(t)
 	h.dispatch(h.component("backend", 1, ready(h, "yes"), nil))

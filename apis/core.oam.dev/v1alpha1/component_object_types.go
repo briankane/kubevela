@@ -236,4 +236,24 @@ type ComponentStatus struct {
 	// that signed the spec they were observed for.
 	// +optional
 	SealedWith string `json:"sealedWith,omitempty"`
+	// Resources are the resources vela-agent applied and tracks for the observed revision, in
+	// the cluster the Component is delivered to. Tools list an Application's resources from
+	// here, since the hub may not be able to reach that cluster's ResourceTrackers.
+	// +optional
+	Resources []ComponentAppliedResource `json:"resources,omitempty"`
+}
+
+// ComponentAppliedResource identifies one resource vela-agent applied.
+type ComponentAppliedResource struct {
+	APIVersion string `json:"apiVersion"`
+	Kind       string `json:"kind"`
+	// +optional
+	Namespace string `json:"namespace,omitempty"`
+	Name      string `json:"name"`
+	// Role is the resource's role in spec.resources: "output", or "outputs.<name>".
+	// +optional
+	Role string `json:"role,omitempty"`
+	// Trait is the type of the trait that rendered the resource; empty for the workload.
+	// +optional
+	Trait string `json:"trait,omitempty"`
 }

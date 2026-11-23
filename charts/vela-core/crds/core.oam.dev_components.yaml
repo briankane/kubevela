@@ -796,6 +796,37 @@ spec:
                   and applied.
                 format: int64
                 type: integer
+              resources:
+                description: |-
+                  Resources are the resources vela-agent applied and tracks for the observed revision, in
+                  the cluster the Component is delivered to. Tools list an Application's resources from
+                  here, since the hub may not be able to reach that cluster's ResourceTrackers.
+                items:
+                  description: ComponentAppliedResource identifies one resource vela-agent
+                    applied.
+                  properties:
+                    apiVersion:
+                      type: string
+                    kind:
+                      type: string
+                    name:
+                      type: string
+                    namespace:
+                      type: string
+                    role:
+                      description: 'Role is the resource''s role in spec.resources:
+                        "output", or "outputs.<name>".'
+                      type: string
+                    trait:
+                      description: Trait is the type of the trait that rendered the
+                        resource; empty for the workload.
+                      type: string
+                  required:
+                  - apiVersion
+                  - kind
+                  - name
+                  type: object
+                type: array
               sealedObserved:
                 additionalProperties:
                   additionalProperties:
