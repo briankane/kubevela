@@ -3,12 +3,13 @@ package ported
 
 import io.kubevela.definitions.*
 import io.kubevela.definitions.providers.*
+import io.kubevela.definitions.k8s.*
 
 private val succeeded = def("Succeeded")
 private val job_ = def("job")
 private val paramCount = hidden("paramCount")
 private val script = hidden("script")
-private val job__ = KubeApply.result("job")
+private val job__ = KubeApply.of(::JobRef).result("job")
 private val params = local("params")
 
 /** restartWorkflow publishes restart-workflow. */
@@ -63,8 +64,8 @@ fun restartWorkflow(): String = defineWorkflowStep(
 			// A recurring interval, passed as the duration.
 			script to fmt("VALUE=\"{}\"\nkubectl annotate application {} -n {} app.oam.dev/restart-workflow=\"\$VALUE\" --overwrite", p("every"), ctx["name"], ctx["namespace"]),
 		),
-		"job" to call(KubeApply, KubeApplyParams(
-			value = As<Map<String, Val<Any?>>>(job(obj(
+		"job" to call(KubeApply.of(::JobRef), KubeApplyParamsOf<Job>(
+			value = As<Job>(job(obj(
 				"metadata" to obj(
 					"name" to fmt("{}-restart-workflow-{}", ctx["name"], ctx["stepSessionID"]),
 					"namespace" to "vela-system",

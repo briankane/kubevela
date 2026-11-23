@@ -1,8 +1,9 @@
 // notification, generated from its CUE by structured.GenerateSDK.
-import { and, anyType, at, boolType, call, closed, context, decl, def, If, intType, Let, listType, local, marked, objectType, oneOf, open, optional, paramOf, paramRefs, spread, stringType } from "../../ts/typed";
+import { and, anyType, at, boolType, call, cast, closed, context, decl, def, If, intType, Let, listType, local, marked, objectType, oneOf, open, optional, paramOf, paramRefs, spread, stringType } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
 import { secret } from "../../ts/kinds";
 import { base64, json } from "../../ts/stdlib";
+import type { Secret } from "../../ts/k8s";
 import { email, http, kube, util } from "../../ts/providers";
 
 const p = paramRefs();
@@ -21,7 +22,7 @@ const e = local("e");
 const mail = local("mail");
 const opts_ = local("opts");
 const pw = local("pw");
-const read = kube.Read.result("read");
+const read = kube.Read.of<Secret>().result("read");
 const req = local("req");
 const secret_ = local("secret");
 const slackBlock = local("slackBlock");
@@ -49,16 +50,16 @@ console.log(defineWorkflowStep({
 		// #SecretString reads one key of a Secret in the step's namespace, decoded.
 		[secretString]: {
 			[ref]: secretRef,
-			read: call(kube.Read, {
-				value: secret({
+			read: call(kube.Read.of<Secret>(), {
+				value: cast<Secret>(secret({
 					metadata: {
 						name: ref.name,
 						namespace: ctx.namespace,
 					},
-				}),
+				})),
 			}),
 			stringValue: call(util.ConvertString, {
-				bt: base64.decode(null, at(read.returns().value.get("data"), ref.key)),
+				bt: base64.decode(null, at(read.returns().value.data, ref.key)),
 			}),
 			str: stringValue.returns().str,
 		},

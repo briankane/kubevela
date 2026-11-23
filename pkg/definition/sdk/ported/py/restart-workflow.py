@@ -4,7 +4,8 @@ from vela_definitions.define import (If, any_type, at, call, context, decl, def_
                                      local, ne, only_if, param_of, param_refs, spread, string_type)
 from vela_definitions.roles import define_workflow_step
 from vela_definitions.kinds import job
-from vela_definitions.providers import BuiltinConditionalWait, BuiltinFail, BuiltinFailParams, KubeApply, KubeApplyParams
+from vela_definitions.k8s import JobRef
+from vela_definitions.providers import BuiltinConditionalWait, BuiltinFail, BuiltinFailParams, KubeApply, KubeApplyParamsOf
 
 p = param_refs()
 ctx = context()
@@ -12,7 +13,7 @@ succeeded = def_("Succeeded")
 job_ = def_("job")
 paramCount = hidden("paramCount")
 script = hidden("script")
-job__ = KubeApply.result("job")
+job__ = KubeApply.of(JobRef).result("job")
 params = local("params")
 
 print(define_workflow_step(
@@ -66,7 +67,7 @@ print(define_workflow_step(
 			# A recurring interval, passed as the duration.
 			script: fmt("VALUE=\"{}\"\nkubectl annotate application {} -n {} app.oam.dev/restart-workflow=\"$VALUE\" --overwrite", p.every, ctx.name, ctx.namespace),
 		},
-		"job": call(KubeApply, KubeApplyParams(
+		"job": call(KubeApply.of(JobRef), KubeApplyParamsOf(
 			value=job({
 				"metadata": {
 					"name": fmt("{}-restart-workflow-{}", ctx.name, ctx.stepSessionID),

@@ -118,6 +118,8 @@ func (m *mirrorer) plain(owner, field string, t *genType) (plain, mirror string)
 		return "bool", ""
 	case "int":
 		return "int", ""
+	case "intOrString":
+		return "IntOrString", ""
 	case "number":
 		return "float64", ""
 	case "ref":
@@ -428,7 +430,7 @@ func kubeMirrors(roots ...any) (map[string][]mirrorField, []string, error) {
 		case "Quantity", "Time", "MicroTime", "Duration":
 			return "string", ""
 		case "IntOrString":
-			return "int", ""
+			return "IntOrString", ""
 		case "RawExtension":
 			return "map[string]any", ""
 		}

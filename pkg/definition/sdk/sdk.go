@@ -106,6 +106,22 @@ func As[F any](v any) Val[F] { return cast[F]{v} }
 
 type cast[F any] struct{ v any }
 
+// IntOrString is a value Kubernetes takes as a number or a string, such as a
+// port or a percentage. It is only ever a type: IntOrStr, FromInt and FromStr
+// make one.
+type IntOrString struct{ _ struct{} }
+
+// IntOrStr is v as an IntOrString: an int, a string, or a reference to either.
+func IntOrStr[T int | string | Ref[int] | Ref[string]](v T) Val[IntOrString] {
+	return cast[IntOrString]{v}
+}
+
+// FromInt is n as an IntOrString.
+func FromInt(n int) Val[IntOrString] { return cast[IntOrString]{n} }
+
+// FromStr is s as an IntOrString.
+func FromStr(s string) Val[IntOrString] { return cast[IntOrString]{s} }
+
 func (cast[F]) val(F) {}
 
 func (c cast[F]) inner() any { return c.v }

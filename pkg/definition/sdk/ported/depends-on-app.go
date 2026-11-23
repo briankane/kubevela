@@ -25,7 +25,7 @@ func DependsOnApp() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
 	apply := sdk.KubeApply.Result("apply")
-	configMap := sdk.KubeRead.Result("configMap")
+	configMap := sdk.KubeReadOf(sdk.ConfigMapAt).Result("configMap")
 	dependsOn := sdk.KubeRead.Result("dependsOn")
 	template := sdk.Local("template")
 	return sdk.WorkflowStepDefinition{
@@ -49,15 +49,15 @@ func DependsOnApp() ([]byte, error) {
 			// An Application has no status.status until it is first reconciled, and the step waits for it.
 			{"load", sdk.Obj{
 				{sdk.If(dependsOn.Returns().Err().IsSet()), sdk.Obj{
-					{"configMap", sdk.Call(sdk.KubeRead, sdk.KubeReadParams{
-						Value: sdk.As[map[string]any](sdk.NewConfigMap(sdk.Obj{
+					{"configMap", sdk.Call(sdk.KubeReadOf(sdk.ConfigMapAt), sdk.KubeReadParamsOf[sdk.ConfigMap]{
+						Value: sdk.As[sdk.ConfigMap](sdk.NewConfigMap(sdk.Obj{
 							{"metadata", sdk.Obj{
 								{"name", sdk.P("name")},
 								{"namespace", sdk.P("namespace")},
 							}},
 						})),
 					})},
-					{"template", sdk.At(configMap.Returns().Value().Get("data"), "application")},
+					{"template", sdk.At(configMap.Returns().Value().Data(), "application")},
 					{"apply", sdk.Call(sdk.KubeApply, sdk.KubeApplyParams{
 						Value: sdk.As[map[string]any](sdk.YAML.Unmarshal(template)),
 					})},

@@ -1,6 +1,7 @@
 // vela-cli, generated from its CUE by structured.GenerateSDK.
 use vela_definitions::*;
 use vela_definitions::providers::*;
+use vela_definitions::k8s::{Job, JobRef, ServiceAccount, ServiceAccountRef};
 
 /// vela_cli publishes vela-cli.
 pub fn vela_cli() -> String {
@@ -8,10 +9,10 @@ pub fn vela_cli() -> String {
 	let succeeded = def("Succeeded");
 	let job_ = def("job");
 	let ignore = hidden("ignore");
-	let account = KUBE_READ.result("account");
+	let account = KUBE_READ.of(ServiceAccountRef).result("account");
 	let deDupVolumesArray = local("deDupVolumesArray");
 	let hostPaths = local("hostPaths");
-	let job__ = KUBE_APPLY.result("job");
+	let job__ = KUBE_APPLY.of(JobRef).result("job");
 	let mountsArray = local("mountsArray");
 	let secrets = local("secrets");
 	let volumesList = local("volumesList");
@@ -121,7 +122,7 @@ pub fn vela_cli() -> String {
 			// The Job runs as this account in the Application's namespace. Without it the Job creates no
 			// pod and never finishes, so the step fails at once instead. Any other read error (a requester
 			// who may not get service accounts) leaves the check to the Job itself.
-			"account" => call(KUBE_READ, KubeReadParams {
+			"account" => call(KUBE_READ.of(ServiceAccountRef), KubeReadParamsOf::<ServiceAccount> {
 				value: as_val(service_account(obj! {
 					"metadata" => obj! {
 						"name" => p("serviceAccountName"),
@@ -140,7 +141,7 @@ pub fn vela_cli() -> String {
 					},
 				},
 			},
-			"job" => call(KUBE_APPLY, KubeApplyParams {
+			"job" => call(KUBE_APPLY.of(JobRef), KubeApplyParamsOf::<Job> {
 				value: as_val(job(obj! {
 					"metadata" => obj! {
 						"name" => fmt!("{}-{}-{}", ctx().get("name"), ctx().get("stepName"), ctx().get("stepSessionID")),
@@ -176,9 +177,9 @@ pub fn vela_cli() -> String {
 			}),
 			"log" => stepLog.clone(),
 			"fail" => obj! {
-				If(job__.returns().value().get("status").is_set()) => obj! {
-					If(job__.returns().value().get(["status", "failed"]).is_set()) => obj! {
-						If(gt(job__.returns().value().get(["status", "failed"]), 2)) => obj! {
+				If(job__.returns().value().status().0.clone().is_set()) => obj! {
+					If(job__.returns().value().status().failed().is_set()) => obj! {
+						If(gt(job__.returns().value().status().failed(), 2)) => obj! {
 							"breakWorkflow" => call(BUILTIN_FAIL, BuiltinFailParams {
 								message: "failed to execute vela command".into(),
 								..Default::default()

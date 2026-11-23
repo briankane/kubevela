@@ -1,12 +1,13 @@
 // apply-deployment, generated from its CUE by structured.GenerateSDK.
-import { call, context, decl, eq, fmt, If, Let, local, orElse, paramRefs, t } from "../../ts/typed";
+import { call, cast, context, decl, eq, fmt, If, Let, local, orElse, paramRefs, t } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
 import { deployment } from "../../ts/kinds";
+import type { Deployment } from "../../ts/k8s";
 import { builtin, kube } from "../../ts/providers";
 
 const p = paramRefs();
 const ctx = context();
-const output = kube.Apply.result("output");
+const output = kube.Apply.of<Deployment>().result("output");
 const readyReplicas = local("readyReplicas");
 
 console.log(defineWorkflowStep({
@@ -22,9 +23,9 @@ console.log(defineWorkflowStep({
 		"cmd": t.list(t.string()).optional(),
 	}),
 	run: {
-		output: call(kube.Apply, {
+		output: call(kube.Apply.of<Deployment>(), {
 			cluster: p.cluster,
-			value: deployment({
+			value: cast<Deployment>(deployment({
 				metadata: {
 					name: ctx.stepName,
 					namespace: ctx.namespace,
@@ -55,10 +56,10 @@ console.log(defineWorkflowStep({
 						},
 					},
 				},
-			}),
+			})),
 		}),
 		// Kubernetes omits readyReplicas while it is zero.
-		[Let("readyReplicas")]: orElse(output.returns().value.get("status", "readyReplicas"), 0),
+		[Let("readyReplicas")]: orElse(output.returns().value.status.readyReplicas, 0),
 		wait: call(builtin.ConditionalWait, {
 			continue: eq(readyReplicas, p.replicas),
 		}),

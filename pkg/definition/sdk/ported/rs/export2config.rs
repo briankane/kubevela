@@ -1,6 +1,7 @@
 // export2config, generated from its CUE by structured.GenerateSDK.
 use vela_definitions::*;
 use vela_definitions::providers::*;
+use vela_definitions::k8s::{ConfigMap, ConfigMapRef};
 
 /// export2config publishes export2config.
 pub fn export2config() -> String {
@@ -25,7 +26,7 @@ pub fn export2config() -> String {
 			}),
 		}).into(),
 		run: obj! {
-			"apply" => call(KUBE_APPLY, KubeApplyParams {
+			"apply" => call(KUBE_APPLY.of(ConfigMapRef), KubeApplyParamsOf::<ConfigMap> {
 				value: as_val(config_map(obj! {
 					"metadata" => obj! {
 						"namespace" => string_type().default(ctx().get("namespace")),

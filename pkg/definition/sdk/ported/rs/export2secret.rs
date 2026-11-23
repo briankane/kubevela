@@ -1,6 +1,7 @@
 // export2secret, generated from its CUE by structured.GenerateSDK.
 use vela_definitions::*;
 use vela_definitions::providers::*;
+use vela_definitions::k8s::{Secret, SecretRef};
 
 /// export2secret publishes export2secret.
 pub fn export2secret() -> String {
@@ -52,7 +53,7 @@ pub fn export2secret() -> String {
 						".dockerconfigjson" => json::marshal(registryData.clone()),
 					},
 				},
-				"apply" => call(KUBE_APPLY, KubeApplyParams {
+				"apply" => call(KUBE_APPLY.of(SecretRef), KubeApplyParamsOf::<Secret> {
 					value: as_val(secret(obj! {
 						If(and(p("type").is_unset(), eq(p("kind"), "docker-registry"))) => obj! {
 							"type" => "kubernetes.io/dockerconfigjson",

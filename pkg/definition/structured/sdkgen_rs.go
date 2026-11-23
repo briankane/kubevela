@@ -159,6 +159,7 @@ func emitRs(d *sdkDef, fn string) (string, error) {
 	l.results = actionResults(d)
 	l.loopVars = map[string]int{}
 	l.kinds = map[string]bool{}
+	l.typed = map[string]bool{}
 	l.stds = map[string]bool{}
 	// A port named after a kind calls the kind's constructor by its path.
 	l.kindFunc = func(k kubeKind) string {
@@ -208,6 +209,13 @@ func emitRs(d *sdkDef, fn string) (string, error) {
 	if usesSet {
 		head += "use " + RustCrate + "::" + sdkModule[roleSet(d.kind)] + "::*;\n"
 	}
+	if len(l.typed) > 0 {
+		var names []string
+		for _, k := range sortedSet(l.typed) {
+			names = append(names, k, k+"Ref")
+		}
+		head += "use " + RustCrate + "::k8s::{" + strings.Join(names, ", ") + "};\n"
+	}
 	return head + "\n" + code, nil
 }
 
@@ -215,31 +223,45 @@ func emitRs(d *sdkDef, fn string) (string, error) {
 // compile.
 func rsBound(l lang, c gCall, ind string) string {
 	name := bindName(c.path, c.fn)
-	if c.bare {
-		return rsConst(name)
+	action := rsConst(name)
+	of := l.boundOf(c)
+	if of != "" {
+		action += ".of(" + of + "Ref)"
 	}
-	out := "call(" + rsConst(name) + ", " + rsLiteral(l, name+"Params", c.t, c.params, ind) + ")"
+	if c.bare {
+		return action
+	}
+	out := "call(" + action + ", " + rsLiteral(l, name+"Params", c.t, c.params, ind, of) + ")"
 	if len(c.rest) > 0 {
 		out = "all!(" + out + ", " + l.node(gObj{c.rest}, ind) + ")"
 	}
 	return out
 }
 
-func rsLiteral(l lang, name string, t *genType, o gObj, ind string) string {
+// rsLiteral is o as the mirror name of t; of is the kind its value is, where
+// it is an action's params going through the action's of.
+func rsLiteral(l lang, name string, t *genType, o gObj, ind, of string) string {
 	in := ind + "\t"
 	fields := mirrorFields(name, t)
 	var b strings.Builder
-	b.WriteString(name + " {\n")
+	if of != "" {
+		b.WriteString(name + "Of::<" + of + "> {\n")
+	} else {
+		b.WriteString(name + " {\n")
+	}
 	for _, f := range o.fields {
 		for _, line := range f.note {
 			b.WriteString(strings.TrimRight(in+"// "+line, " \t") + "\n")
 		}
 		mf := fields[f.key]
+		if of != "" && f.key == "value" {
+			mf = mirrorField{name: f.key, plain: of}
+		}
 		var v string
 		switch x := f.val.(type) {
 		case gObj:
 			if mf.mirror != "" {
-				v = rsLiteral(l, mf.mirror, fieldType(t, f.key), x, in) + ".into()"
+				v = rsLiteral(l, mf.mirror, fieldType(t, f.key), x, in, "") + ".into()"
 			}
 		case gLit:
 			if literalFits(x, mf.plain) {

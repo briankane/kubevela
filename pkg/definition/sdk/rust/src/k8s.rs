@@ -1,7 +1,7 @@
 //! Code generated from the Kubernetes API types; DO NOT EDIT.
 #![allow(clippy::all, dead_code, non_camel_case_types, unused_imports)]
 
-use crate::{IntoValue, Ref, Val, Value, Action, PackageSchema, as_val, fields};
+use crate::{IntoValue, IntOrString, Ref, Val, Value, Action, PackageSchema, as_val, fields};
 
 /// AWSElasticBlockStoreVolumeSource is the Kubernetes API type, every field taking a Val.
 #[derive(Default)]
@@ -543,6 +543,59 @@ impl ConditionRef {
     }
 }
 
+/// ConfigMap is the Kubernetes API type, every field taking a Val.
+#[derive(Default)]
+pub struct ConfigMap {
+    pub api_version: Val<String>,
+    pub kind: Val<String>,
+    pub metadata: Val<ObjectMeta>,
+    pub immutable: Val<bool>,
+    pub data: Val<std::collections::BTreeMap<String, Val<String>>>,
+    pub binary_data: Val<std::collections::BTreeMap<String, Val<String>>>,
+}
+
+impl IntoValue for ConfigMap {
+    fn into_value(self) -> Value {
+        fields(vec![("apiVersion", self.api_version.into_value()), ("kind", self.kind.into_value()), ("metadata", self.metadata.into_value()), ("immutable", self.immutable.into_value()), ("data", self.data.into_value()), ("binaryData", self.binary_data.into_value())])
+    }
+}
+
+impl From<ConfigMap> for Val<ConfigMap> {
+    fn from(x: ConfigMap) -> Self {
+        as_val(x)
+    }
+}
+
+/// ConfigMapRef reads a ConfigMap through its fields.
+pub struct ConfigMapRef(pub Ref<ConfigMap>);
+
+impl From<Ref<ConfigMap>> for ConfigMapRef {
+    fn from(r: Ref<ConfigMap>) -> Self {
+        ConfigMapRef(r)
+    }
+}
+
+impl ConfigMapRef {
+    pub fn api_version(&self) -> Ref<String> {
+        self.0.child("apiVersion")
+    }
+    pub fn kind(&self) -> Ref<String> {
+        self.0.child("kind")
+    }
+    pub fn metadata(&self) -> ObjectMetaRef {
+        ObjectMetaRef(self.0.child("metadata"))
+    }
+    pub fn immutable(&self) -> Ref<bool> {
+        self.0.child("immutable")
+    }
+    pub fn data(&self) -> Ref<std::collections::BTreeMap<String, Val<String>>> {
+        self.0.child("data")
+    }
+    pub fn binary_data(&self) -> Ref<std::collections::BTreeMap<String, Val<String>>> {
+        self.0.child("binaryData")
+    }
+}
+
 /// ConfigMapEnvSource is the Kubernetes API type, every field taking a Val.
 #[derive(Default)]
 pub struct ConfigMapEnvSource {
@@ -840,6 +893,47 @@ impl ContainerRef {
     }
 }
 
+/// ContainerExtendedResourceRequest is the Kubernetes API type, every field taking a Val.
+#[derive(Default)]
+pub struct ContainerExtendedResourceRequest {
+    pub container_name: Val<String>,
+    pub resource_name: Val<String>,
+    pub request_name: Val<String>,
+}
+
+impl IntoValue for ContainerExtendedResourceRequest {
+    fn into_value(self) -> Value {
+        fields(vec![("containerName", self.container_name.into_value()), ("resourceName", self.resource_name.into_value()), ("requestName", self.request_name.into_value())])
+    }
+}
+
+impl From<ContainerExtendedResourceRequest> for Val<ContainerExtendedResourceRequest> {
+    fn from(x: ContainerExtendedResourceRequest) -> Self {
+        as_val(x)
+    }
+}
+
+/// ContainerExtendedResourceRequestRef reads a ContainerExtendedResourceRequest through its fields.
+pub struct ContainerExtendedResourceRequestRef(pub Ref<ContainerExtendedResourceRequest>);
+
+impl From<Ref<ContainerExtendedResourceRequest>> for ContainerExtendedResourceRequestRef {
+    fn from(r: Ref<ContainerExtendedResourceRequest>) -> Self {
+        ContainerExtendedResourceRequestRef(r)
+    }
+}
+
+impl ContainerExtendedResourceRequestRef {
+    pub fn container_name(&self) -> Ref<String> {
+        self.0.child("containerName")
+    }
+    pub fn resource_name(&self) -> Ref<String> {
+        self.0.child("resourceName")
+    }
+    pub fn request_name(&self) -> Ref<String> {
+        self.0.child("requestName")
+    }
+}
+
 /// ContainerPort is the Kubernetes API type, every field taking a Val.
 #[derive(Default)]
 pub struct ContainerPort {
@@ -997,6 +1091,296 @@ impl ContainerRestartRuleOnExitCodesRef {
     }
     pub fn values(&self) -> Ref<Vec<Val<i64>>> {
         self.0.child("values")
+    }
+}
+
+/// ContainerState is the Kubernetes API type, every field taking a Val.
+#[derive(Default)]
+pub struct ContainerState {
+    pub waiting: Val<ContainerStateWaiting>,
+    pub running: Val<ContainerStateRunning>,
+    pub terminated: Val<ContainerStateTerminated>,
+}
+
+impl IntoValue for ContainerState {
+    fn into_value(self) -> Value {
+        fields(vec![("waiting", self.waiting.into_value()), ("running", self.running.into_value()), ("terminated", self.terminated.into_value())])
+    }
+}
+
+impl From<ContainerState> for Val<ContainerState> {
+    fn from(x: ContainerState) -> Self {
+        as_val(x)
+    }
+}
+
+/// ContainerStateRef reads a ContainerState through its fields.
+pub struct ContainerStateRef(pub Ref<ContainerState>);
+
+impl From<Ref<ContainerState>> for ContainerStateRef {
+    fn from(r: Ref<ContainerState>) -> Self {
+        ContainerStateRef(r)
+    }
+}
+
+impl ContainerStateRef {
+    pub fn waiting(&self) -> ContainerStateWaitingRef {
+        ContainerStateWaitingRef(self.0.child("waiting"))
+    }
+    pub fn running(&self) -> ContainerStateRunningRef {
+        ContainerStateRunningRef(self.0.child("running"))
+    }
+    pub fn terminated(&self) -> ContainerStateTerminatedRef {
+        ContainerStateTerminatedRef(self.0.child("terminated"))
+    }
+}
+
+/// ContainerStateRunning is the Kubernetes API type, every field taking a Val.
+#[derive(Default)]
+pub struct ContainerStateRunning {
+    pub started_at: Val<String>,
+}
+
+impl IntoValue for ContainerStateRunning {
+    fn into_value(self) -> Value {
+        fields(vec![("startedAt", self.started_at.into_value())])
+    }
+}
+
+impl From<ContainerStateRunning> for Val<ContainerStateRunning> {
+    fn from(x: ContainerStateRunning) -> Self {
+        as_val(x)
+    }
+}
+
+/// ContainerStateRunningRef reads a ContainerStateRunning through its fields.
+pub struct ContainerStateRunningRef(pub Ref<ContainerStateRunning>);
+
+impl From<Ref<ContainerStateRunning>> for ContainerStateRunningRef {
+    fn from(r: Ref<ContainerStateRunning>) -> Self {
+        ContainerStateRunningRef(r)
+    }
+}
+
+impl ContainerStateRunningRef {
+    pub fn started_at(&self) -> Ref<String> {
+        self.0.child("startedAt")
+    }
+}
+
+/// ContainerStateTerminated is the Kubernetes API type, every field taking a Val.
+#[derive(Default)]
+pub struct ContainerStateTerminated {
+    pub exit_code: Val<i64>,
+    pub signal: Val<i64>,
+    pub reason: Val<String>,
+    pub message: Val<String>,
+    pub started_at: Val<String>,
+    pub finished_at: Val<String>,
+    pub container_id: Val<String>,
+}
+
+impl IntoValue for ContainerStateTerminated {
+    fn into_value(self) -> Value {
+        fields(vec![("exitCode", self.exit_code.into_value()), ("signal", self.signal.into_value()), ("reason", self.reason.into_value()), ("message", self.message.into_value()), ("startedAt", self.started_at.into_value()), ("finishedAt", self.finished_at.into_value()), ("containerID", self.container_id.into_value())])
+    }
+}
+
+impl From<ContainerStateTerminated> for Val<ContainerStateTerminated> {
+    fn from(x: ContainerStateTerminated) -> Self {
+        as_val(x)
+    }
+}
+
+/// ContainerStateTerminatedRef reads a ContainerStateTerminated through its fields.
+pub struct ContainerStateTerminatedRef(pub Ref<ContainerStateTerminated>);
+
+impl From<Ref<ContainerStateTerminated>> for ContainerStateTerminatedRef {
+    fn from(r: Ref<ContainerStateTerminated>) -> Self {
+        ContainerStateTerminatedRef(r)
+    }
+}
+
+impl ContainerStateTerminatedRef {
+    pub fn exit_code(&self) -> Ref<i64> {
+        self.0.child("exitCode")
+    }
+    pub fn signal(&self) -> Ref<i64> {
+        self.0.child("signal")
+    }
+    pub fn reason(&self) -> Ref<String> {
+        self.0.child("reason")
+    }
+    pub fn message(&self) -> Ref<String> {
+        self.0.child("message")
+    }
+    pub fn started_at(&self) -> Ref<String> {
+        self.0.child("startedAt")
+    }
+    pub fn finished_at(&self) -> Ref<String> {
+        self.0.child("finishedAt")
+    }
+    pub fn container_id(&self) -> Ref<String> {
+        self.0.child("containerID")
+    }
+}
+
+/// ContainerStateWaiting is the Kubernetes API type, every field taking a Val.
+#[derive(Default)]
+pub struct ContainerStateWaiting {
+    pub reason: Val<String>,
+    pub message: Val<String>,
+}
+
+impl IntoValue for ContainerStateWaiting {
+    fn into_value(self) -> Value {
+        fields(vec![("reason", self.reason.into_value()), ("message", self.message.into_value())])
+    }
+}
+
+impl From<ContainerStateWaiting> for Val<ContainerStateWaiting> {
+    fn from(x: ContainerStateWaiting) -> Self {
+        as_val(x)
+    }
+}
+
+/// ContainerStateWaitingRef reads a ContainerStateWaiting through its fields.
+pub struct ContainerStateWaitingRef(pub Ref<ContainerStateWaiting>);
+
+impl From<Ref<ContainerStateWaiting>> for ContainerStateWaitingRef {
+    fn from(r: Ref<ContainerStateWaiting>) -> Self {
+        ContainerStateWaitingRef(r)
+    }
+}
+
+impl ContainerStateWaitingRef {
+    pub fn reason(&self) -> Ref<String> {
+        self.0.child("reason")
+    }
+    pub fn message(&self) -> Ref<String> {
+        self.0.child("message")
+    }
+}
+
+/// ContainerStatus is the Kubernetes API type, every field taking a Val.
+#[derive(Default)]
+pub struct ContainerStatus {
+    pub name: Val<String>,
+    pub state: Val<ContainerState>,
+    pub last_state: Val<ContainerState>,
+    pub ready: Val<bool>,
+    pub restart_count: Val<i64>,
+    pub image: Val<String>,
+    pub image_id: Val<String>,
+    pub container_id: Val<String>,
+    pub started: Val<bool>,
+    pub allocated_resources: Val<std::collections::BTreeMap<String, Val<String>>>,
+    pub resources: Val<ResourceRequirements>,
+    pub volume_mounts: Val<Vec<Val<VolumeMountStatus>>>,
+    pub user: Val<ContainerUser>,
+    pub allocated_resources_status: Val<Vec<Val<ResourceStatus>>>,
+    pub stop_signal: Val<String>,
+}
+
+impl IntoValue for ContainerStatus {
+    fn into_value(self) -> Value {
+        fields(vec![("name", self.name.into_value()), ("state", self.state.into_value()), ("lastState", self.last_state.into_value()), ("ready", self.ready.into_value()), ("restartCount", self.restart_count.into_value()), ("image", self.image.into_value()), ("imageID", self.image_id.into_value()), ("containerID", self.container_id.into_value()), ("started", self.started.into_value()), ("allocatedResources", self.allocated_resources.into_value()), ("resources", self.resources.into_value()), ("volumeMounts", self.volume_mounts.into_value()), ("user", self.user.into_value()), ("allocatedResourcesStatus", self.allocated_resources_status.into_value()), ("stopSignal", self.stop_signal.into_value())])
+    }
+}
+
+impl From<ContainerStatus> for Val<ContainerStatus> {
+    fn from(x: ContainerStatus) -> Self {
+        as_val(x)
+    }
+}
+
+/// ContainerStatusRef reads a ContainerStatus through its fields.
+pub struct ContainerStatusRef(pub Ref<ContainerStatus>);
+
+impl From<Ref<ContainerStatus>> for ContainerStatusRef {
+    fn from(r: Ref<ContainerStatus>) -> Self {
+        ContainerStatusRef(r)
+    }
+}
+
+impl ContainerStatusRef {
+    pub fn name(&self) -> Ref<String> {
+        self.0.child("name")
+    }
+    pub fn state(&self) -> ContainerStateRef {
+        ContainerStateRef(self.0.child("state"))
+    }
+    pub fn last_state(&self) -> ContainerStateRef {
+        ContainerStateRef(self.0.child("lastState"))
+    }
+    pub fn ready(&self) -> Ref<bool> {
+        self.0.child("ready")
+    }
+    pub fn restart_count(&self) -> Ref<i64> {
+        self.0.child("restartCount")
+    }
+    pub fn image(&self) -> Ref<String> {
+        self.0.child("image")
+    }
+    pub fn image_id(&self) -> Ref<String> {
+        self.0.child("imageID")
+    }
+    pub fn container_id(&self) -> Ref<String> {
+        self.0.child("containerID")
+    }
+    pub fn started(&self) -> Ref<bool> {
+        self.0.child("started")
+    }
+    pub fn allocated_resources(&self) -> Ref<std::collections::BTreeMap<String, Val<String>>> {
+        self.0.child("allocatedResources")
+    }
+    pub fn resources(&self) -> ResourceRequirementsRef {
+        ResourceRequirementsRef(self.0.child("resources"))
+    }
+    pub fn volume_mounts(&self) -> Ref<Vec<Val<VolumeMountStatus>>> {
+        self.0.child("volumeMounts")
+    }
+    pub fn user(&self) -> ContainerUserRef {
+        ContainerUserRef(self.0.child("user"))
+    }
+    pub fn allocated_resources_status(&self) -> Ref<Vec<Val<ResourceStatus>>> {
+        self.0.child("allocatedResourcesStatus")
+    }
+    pub fn stop_signal(&self) -> Ref<String> {
+        self.0.child("stopSignal")
+    }
+}
+
+/// ContainerUser is the Kubernetes API type, every field taking a Val.
+#[derive(Default)]
+pub struct ContainerUser {
+    pub linux: Val<LinuxContainerUser>,
+}
+
+impl IntoValue for ContainerUser {
+    fn into_value(self) -> Value {
+        fields(vec![("linux", self.linux.into_value())])
+    }
+}
+
+impl From<ContainerUser> for Val<ContainerUser> {
+    fn from(x: ContainerUser) -> Self {
+        as_val(x)
+    }
+}
+
+/// ContainerUserRef reads a ContainerUser through its fields.
+pub struct ContainerUserRef(pub Ref<ContainerUser>);
+
+impl From<Ref<ContainerUser>> for ContainerUserRef {
+    fn from(r: Ref<ContainerUser>) -> Self {
+        ContainerUserRef(r)
+    }
+}
+
+impl ContainerUserRef {
+    pub fn linux(&self) -> LinuxContainerUserRef {
+        LinuxContainerUserRef(self.0.child("linux"))
     }
 }
 
@@ -1426,6 +1810,182 @@ impl EmptyDirVolumeSourceRef {
     }
     pub fn mode(&self) -> Ref<i64> {
         self.0.child("mode")
+    }
+}
+
+/// EndpointAddress is the Kubernetes API type, every field taking a Val.
+#[derive(Default)]
+pub struct EndpointAddress {
+    pub ip: Val<String>,
+    pub hostname: Val<String>,
+    pub node_name: Val<String>,
+    pub target_ref: Val<ObjectReference>,
+}
+
+impl IntoValue for EndpointAddress {
+    fn into_value(self) -> Value {
+        fields(vec![("ip", self.ip.into_value()), ("hostname", self.hostname.into_value()), ("nodeName", self.node_name.into_value()), ("targetRef", self.target_ref.into_value())])
+    }
+}
+
+impl From<EndpointAddress> for Val<EndpointAddress> {
+    fn from(x: EndpointAddress) -> Self {
+        as_val(x)
+    }
+}
+
+/// EndpointAddressRef reads a EndpointAddress through its fields.
+pub struct EndpointAddressRef(pub Ref<EndpointAddress>);
+
+impl From<Ref<EndpointAddress>> for EndpointAddressRef {
+    fn from(r: Ref<EndpointAddress>) -> Self {
+        EndpointAddressRef(r)
+    }
+}
+
+impl EndpointAddressRef {
+    pub fn ip(&self) -> Ref<String> {
+        self.0.child("ip")
+    }
+    pub fn hostname(&self) -> Ref<String> {
+        self.0.child("hostname")
+    }
+    pub fn node_name(&self) -> Ref<String> {
+        self.0.child("nodeName")
+    }
+    pub fn target_ref(&self) -> ObjectReferenceRef {
+        ObjectReferenceRef(self.0.child("targetRef"))
+    }
+}
+
+/// EndpointPort is the Kubernetes API type, every field taking a Val.
+#[derive(Default)]
+pub struct EndpointPort {
+    pub name: Val<String>,
+    pub port: Val<i64>,
+    pub protocol: Val<String>,
+    pub app_protocol: Val<String>,
+}
+
+impl IntoValue for EndpointPort {
+    fn into_value(self) -> Value {
+        fields(vec![("name", self.name.into_value()), ("port", self.port.into_value()), ("protocol", self.protocol.into_value()), ("appProtocol", self.app_protocol.into_value())])
+    }
+}
+
+impl From<EndpointPort> for Val<EndpointPort> {
+    fn from(x: EndpointPort) -> Self {
+        as_val(x)
+    }
+}
+
+/// EndpointPortRef reads a EndpointPort through its fields.
+pub struct EndpointPortRef(pub Ref<EndpointPort>);
+
+impl From<Ref<EndpointPort>> for EndpointPortRef {
+    fn from(r: Ref<EndpointPort>) -> Self {
+        EndpointPortRef(r)
+    }
+}
+
+impl EndpointPortRef {
+    pub fn name(&self) -> Ref<String> {
+        self.0.child("name")
+    }
+    pub fn port(&self) -> Ref<i64> {
+        self.0.child("port")
+    }
+    pub fn protocol(&self) -> Ref<String> {
+        self.0.child("protocol")
+    }
+    pub fn app_protocol(&self) -> Ref<String> {
+        self.0.child("appProtocol")
+    }
+}
+
+/// EndpointSubset is the Kubernetes API type, every field taking a Val.
+#[derive(Default)]
+pub struct EndpointSubset {
+    pub addresses: Val<Vec<Val<EndpointAddress>>>,
+    pub not_ready_addresses: Val<Vec<Val<EndpointAddress>>>,
+    pub ports: Val<Vec<Val<EndpointPort>>>,
+}
+
+impl IntoValue for EndpointSubset {
+    fn into_value(self) -> Value {
+        fields(vec![("addresses", self.addresses.into_value()), ("notReadyAddresses", self.not_ready_addresses.into_value()), ("ports", self.ports.into_value())])
+    }
+}
+
+impl From<EndpointSubset> for Val<EndpointSubset> {
+    fn from(x: EndpointSubset) -> Self {
+        as_val(x)
+    }
+}
+
+/// EndpointSubsetRef reads a EndpointSubset through its fields.
+pub struct EndpointSubsetRef(pub Ref<EndpointSubset>);
+
+impl From<Ref<EndpointSubset>> for EndpointSubsetRef {
+    fn from(r: Ref<EndpointSubset>) -> Self {
+        EndpointSubsetRef(r)
+    }
+}
+
+impl EndpointSubsetRef {
+    pub fn addresses(&self) -> Ref<Vec<Val<EndpointAddress>>> {
+        self.0.child("addresses")
+    }
+    pub fn not_ready_addresses(&self) -> Ref<Vec<Val<EndpointAddress>>> {
+        self.0.child("notReadyAddresses")
+    }
+    pub fn ports(&self) -> Ref<Vec<Val<EndpointPort>>> {
+        self.0.child("ports")
+    }
+}
+
+/// Endpoints is the Kubernetes API type, every field taking a Val.
+#[derive(Default)]
+pub struct Endpoints {
+    pub api_version: Val<String>,
+    pub kind: Val<String>,
+    pub metadata: Val<ObjectMeta>,
+    pub subsets: Val<Vec<Val<EndpointSubset>>>,
+}
+
+impl IntoValue for Endpoints {
+    fn into_value(self) -> Value {
+        fields(vec![("apiVersion", self.api_version.into_value()), ("kind", self.kind.into_value()), ("metadata", self.metadata.into_value()), ("subsets", self.subsets.into_value())])
+    }
+}
+
+impl From<Endpoints> for Val<Endpoints> {
+    fn from(x: Endpoints) -> Self {
+        as_val(x)
+    }
+}
+
+/// EndpointsRef reads a Endpoints through its fields.
+pub struct EndpointsRef(pub Ref<Endpoints>);
+
+impl From<Ref<Endpoints>> for EndpointsRef {
+    fn from(r: Ref<Endpoints>) -> Self {
+        EndpointsRef(r)
+    }
+}
+
+impl EndpointsRef {
+    pub fn api_version(&self) -> Ref<String> {
+        self.0.child("apiVersion")
+    }
+    pub fn kind(&self) -> Ref<String> {
+        self.0.child("kind")
+    }
+    pub fn metadata(&self) -> ObjectMetaRef {
+        ObjectMetaRef(self.0.child("metadata"))
+    }
+    pub fn subsets(&self) -> Ref<Vec<Val<EndpointSubset>>> {
+        self.0.child("subsets")
     }
 }
 
@@ -2303,7 +2863,7 @@ impl GlusterfsVolumeSourceRef {
 #[derive(Default)]
 pub struct HTTPGetAction {
     pub path: Val<String>,
-    pub port: Val<i64>,
+    pub port: Val<IntOrString>,
     pub host: Val<String>,
     pub scheme: Val<String>,
     pub http_headers: Val<Vec<Val<HTTPHeader>>>,
@@ -2335,7 +2895,7 @@ impl HTTPGetActionRef {
     pub fn path(&self) -> Ref<String> {
         self.0.child("path")
     }
-    pub fn port(&self) -> Ref<i64> {
+    pub fn port(&self) -> Ref<IntOrString> {
         self.0.child("port")
     }
     pub fn host(&self) -> Ref<String> {
@@ -2423,6 +2983,39 @@ impl HostAliasRef {
     }
     pub fn hostnames(&self) -> Ref<Vec<Val<String>>> {
         self.0.child("hostnames")
+    }
+}
+
+/// HostIP is the Kubernetes API type, every field taking a Val.
+#[derive(Default)]
+pub struct HostIP {
+    pub ip: Val<String>,
+}
+
+impl IntoValue for HostIP {
+    fn into_value(self) -> Value {
+        fields(vec![("ip", self.ip.into_value())])
+    }
+}
+
+impl From<HostIP> for Val<HostIP> {
+    fn from(x: HostIP) -> Self {
+        as_val(x)
+    }
+}
+
+/// HostIPRef reads a HostIP through its fields.
+pub struct HostIPRef(pub Ref<HostIP>);
+
+impl From<Ref<HostIP>> for HostIPRef {
+    fn from(r: Ref<HostIP>) -> Self {
+        HostIPRef(r)
+    }
+}
+
+impl HostIPRef {
+    pub fn ip(&self) -> Ref<String> {
+        self.0.child("ip")
     }
 }
 
@@ -2570,6 +3163,356 @@ impl ImageVolumeSourceRef {
     }
     pub fn pull_policy(&self) -> Ref<String> {
         self.0.child("pullPolicy")
+    }
+}
+
+/// ImageVolumeStatus is the Kubernetes API type, every field taking a Val.
+#[derive(Default)]
+pub struct ImageVolumeStatus {
+    pub image_ref: Val<String>,
+}
+
+impl IntoValue for ImageVolumeStatus {
+    fn into_value(self) -> Value {
+        fields(vec![("imageRef", self.image_ref.into_value())])
+    }
+}
+
+impl From<ImageVolumeStatus> for Val<ImageVolumeStatus> {
+    fn from(x: ImageVolumeStatus) -> Self {
+        as_val(x)
+    }
+}
+
+/// ImageVolumeStatusRef reads a ImageVolumeStatus through its fields.
+pub struct ImageVolumeStatusRef(pub Ref<ImageVolumeStatus>);
+
+impl From<Ref<ImageVolumeStatus>> for ImageVolumeStatusRef {
+    fn from(r: Ref<ImageVolumeStatus>) -> Self {
+        ImageVolumeStatusRef(r)
+    }
+}
+
+impl ImageVolumeStatusRef {
+    pub fn image_ref(&self) -> Ref<String> {
+        self.0.child("imageRef")
+    }
+}
+
+/// Job is the Kubernetes API type, every field taking a Val.
+#[derive(Default)]
+pub struct Job {
+    pub api_version: Val<String>,
+    pub kind: Val<String>,
+    pub metadata: Val<ObjectMeta>,
+    pub spec: Val<JobSpec>,
+    pub status: Val<JobStatus>,
+}
+
+impl IntoValue for Job {
+    fn into_value(self) -> Value {
+        fields(vec![("apiVersion", self.api_version.into_value()), ("kind", self.kind.into_value()), ("metadata", self.metadata.into_value()), ("spec", self.spec.into_value()), ("status", self.status.into_value())])
+    }
+}
+
+impl From<Job> for Val<Job> {
+    fn from(x: Job) -> Self {
+        as_val(x)
+    }
+}
+
+/// JobRef reads a Job through its fields.
+pub struct JobRef(pub Ref<Job>);
+
+impl From<Ref<Job>> for JobRef {
+    fn from(r: Ref<Job>) -> Self {
+        JobRef(r)
+    }
+}
+
+impl JobRef {
+    pub fn api_version(&self) -> Ref<String> {
+        self.0.child("apiVersion")
+    }
+    pub fn kind(&self) -> Ref<String> {
+        self.0.child("kind")
+    }
+    pub fn metadata(&self) -> ObjectMetaRef {
+        ObjectMetaRef(self.0.child("metadata"))
+    }
+    pub fn spec(&self) -> JobSpecRef {
+        JobSpecRef(self.0.child("spec"))
+    }
+    pub fn status(&self) -> JobStatusRef {
+        JobStatusRef(self.0.child("status"))
+    }
+}
+
+/// JobCondition is the Kubernetes API type, every field taking a Val.
+#[derive(Default)]
+pub struct JobCondition {
+    pub r#type: Val<String>,
+    pub status: Val<String>,
+    pub last_probe_time: Val<String>,
+    pub last_transition_time: Val<String>,
+    pub reason: Val<String>,
+    pub message: Val<String>,
+}
+
+impl IntoValue for JobCondition {
+    fn into_value(self) -> Value {
+        fields(vec![("type", self.r#type.into_value()), ("status", self.status.into_value()), ("lastProbeTime", self.last_probe_time.into_value()), ("lastTransitionTime", self.last_transition_time.into_value()), ("reason", self.reason.into_value()), ("message", self.message.into_value())])
+    }
+}
+
+impl From<JobCondition> for Val<JobCondition> {
+    fn from(x: JobCondition) -> Self {
+        as_val(x)
+    }
+}
+
+/// JobConditionRef reads a JobCondition through its fields.
+pub struct JobConditionRef(pub Ref<JobCondition>);
+
+impl From<Ref<JobCondition>> for JobConditionRef {
+    fn from(r: Ref<JobCondition>) -> Self {
+        JobConditionRef(r)
+    }
+}
+
+impl JobConditionRef {
+    pub fn r#type(&self) -> Ref<String> {
+        self.0.child("type")
+    }
+    pub fn status(&self) -> Ref<String> {
+        self.0.child("status")
+    }
+    pub fn last_probe_time(&self) -> Ref<String> {
+        self.0.child("lastProbeTime")
+    }
+    pub fn last_transition_time(&self) -> Ref<String> {
+        self.0.child("lastTransitionTime")
+    }
+    pub fn reason(&self) -> Ref<String> {
+        self.0.child("reason")
+    }
+    pub fn message(&self) -> Ref<String> {
+        self.0.child("message")
+    }
+}
+
+/// JobSchedulingConfiguration is the Kubernetes API type, every field taking a Val.
+#[derive(Default)]
+pub struct JobSchedulingConfiguration {
+    pub scheduling_policy: Val<WorkloadPodGroupSchedulingPolicy>,
+    pub scheduling_constraints: Val<WorkloadPodGroupSchedulingConstraints>,
+    pub disruption_mode: Val<WorkloadPodGroupDisruptionMode>,
+    pub resource_claims: Val<Vec<Val<WorkloadPodGroupResourceClaim>>>,
+}
+
+impl IntoValue for JobSchedulingConfiguration {
+    fn into_value(self) -> Value {
+        fields(vec![("schedulingPolicy", self.scheduling_policy.into_value()), ("schedulingConstraints", self.scheduling_constraints.into_value()), ("disruptionMode", self.disruption_mode.into_value()), ("resourceClaims", self.resource_claims.into_value())])
+    }
+}
+
+impl From<JobSchedulingConfiguration> for Val<JobSchedulingConfiguration> {
+    fn from(x: JobSchedulingConfiguration) -> Self {
+        as_val(x)
+    }
+}
+
+/// JobSchedulingConfigurationRef reads a JobSchedulingConfiguration through its fields.
+pub struct JobSchedulingConfigurationRef(pub Ref<JobSchedulingConfiguration>);
+
+impl From<Ref<JobSchedulingConfiguration>> for JobSchedulingConfigurationRef {
+    fn from(r: Ref<JobSchedulingConfiguration>) -> Self {
+        JobSchedulingConfigurationRef(r)
+    }
+}
+
+impl JobSchedulingConfigurationRef {
+    pub fn scheduling_policy(&self) -> WorkloadPodGroupSchedulingPolicyRef {
+        WorkloadPodGroupSchedulingPolicyRef(self.0.child("schedulingPolicy"))
+    }
+    pub fn scheduling_constraints(&self) -> WorkloadPodGroupSchedulingConstraintsRef {
+        WorkloadPodGroupSchedulingConstraintsRef(self.0.child("schedulingConstraints"))
+    }
+    pub fn disruption_mode(&self) -> WorkloadPodGroupDisruptionModeRef {
+        WorkloadPodGroupDisruptionModeRef(self.0.child("disruptionMode"))
+    }
+    pub fn resource_claims(&self) -> Ref<Vec<Val<WorkloadPodGroupResourceClaim>>> {
+        self.0.child("resourceClaims")
+    }
+}
+
+/// JobSpec is the Kubernetes API type, every field taking a Val.
+#[derive(Default)]
+pub struct JobSpec {
+    pub parallelism: Val<i64>,
+    pub completions: Val<i64>,
+    pub active_deadline_seconds: Val<i64>,
+    pub pod_failure_policy: Val<PodFailurePolicy>,
+    pub success_policy: Val<SuccessPolicy>,
+    pub backoff_limit: Val<i64>,
+    pub backoff_limit_per_index: Val<i64>,
+    pub max_failed_indexes: Val<i64>,
+    pub selector: Val<LabelSelector>,
+    pub manual_selector: Val<bool>,
+    pub template: Val<PodTemplateSpec>,
+    pub ttl_seconds_after_finished: Val<i64>,
+    pub completion_mode: Val<String>,
+    pub suspend: Val<bool>,
+    pub pod_replacement_policy: Val<String>,
+    pub managed_by: Val<String>,
+    pub scheduling: Val<JobSchedulingConfiguration>,
+}
+
+impl IntoValue for JobSpec {
+    fn into_value(self) -> Value {
+        fields(vec![("parallelism", self.parallelism.into_value()), ("completions", self.completions.into_value()), ("activeDeadlineSeconds", self.active_deadline_seconds.into_value()), ("podFailurePolicy", self.pod_failure_policy.into_value()), ("successPolicy", self.success_policy.into_value()), ("backoffLimit", self.backoff_limit.into_value()), ("backoffLimitPerIndex", self.backoff_limit_per_index.into_value()), ("maxFailedIndexes", self.max_failed_indexes.into_value()), ("selector", self.selector.into_value()), ("manualSelector", self.manual_selector.into_value()), ("template", self.template.into_value()), ("ttlSecondsAfterFinished", self.ttl_seconds_after_finished.into_value()), ("completionMode", self.completion_mode.into_value()), ("suspend", self.suspend.into_value()), ("podReplacementPolicy", self.pod_replacement_policy.into_value()), ("managedBy", self.managed_by.into_value()), ("scheduling", self.scheduling.into_value())])
+    }
+}
+
+impl From<JobSpec> for Val<JobSpec> {
+    fn from(x: JobSpec) -> Self {
+        as_val(x)
+    }
+}
+
+/// JobSpecRef reads a JobSpec through its fields.
+pub struct JobSpecRef(pub Ref<JobSpec>);
+
+impl From<Ref<JobSpec>> for JobSpecRef {
+    fn from(r: Ref<JobSpec>) -> Self {
+        JobSpecRef(r)
+    }
+}
+
+impl JobSpecRef {
+    pub fn parallelism(&self) -> Ref<i64> {
+        self.0.child("parallelism")
+    }
+    pub fn completions(&self) -> Ref<i64> {
+        self.0.child("completions")
+    }
+    pub fn active_deadline_seconds(&self) -> Ref<i64> {
+        self.0.child("activeDeadlineSeconds")
+    }
+    pub fn pod_failure_policy(&self) -> PodFailurePolicyRef {
+        PodFailurePolicyRef(self.0.child("podFailurePolicy"))
+    }
+    pub fn success_policy(&self) -> SuccessPolicyRef {
+        SuccessPolicyRef(self.0.child("successPolicy"))
+    }
+    pub fn backoff_limit(&self) -> Ref<i64> {
+        self.0.child("backoffLimit")
+    }
+    pub fn backoff_limit_per_index(&self) -> Ref<i64> {
+        self.0.child("backoffLimitPerIndex")
+    }
+    pub fn max_failed_indexes(&self) -> Ref<i64> {
+        self.0.child("maxFailedIndexes")
+    }
+    pub fn selector(&self) -> LabelSelectorRef {
+        LabelSelectorRef(self.0.child("selector"))
+    }
+    pub fn manual_selector(&self) -> Ref<bool> {
+        self.0.child("manualSelector")
+    }
+    pub fn template(&self) -> PodTemplateSpecRef {
+        PodTemplateSpecRef(self.0.child("template"))
+    }
+    pub fn ttl_seconds_after_finished(&self) -> Ref<i64> {
+        self.0.child("ttlSecondsAfterFinished")
+    }
+    pub fn completion_mode(&self) -> Ref<String> {
+        self.0.child("completionMode")
+    }
+    pub fn suspend(&self) -> Ref<bool> {
+        self.0.child("suspend")
+    }
+    pub fn pod_replacement_policy(&self) -> Ref<String> {
+        self.0.child("podReplacementPolicy")
+    }
+    pub fn managed_by(&self) -> Ref<String> {
+        self.0.child("managedBy")
+    }
+    pub fn scheduling(&self) -> JobSchedulingConfigurationRef {
+        JobSchedulingConfigurationRef(self.0.child("scheduling"))
+    }
+}
+
+/// JobStatus is the Kubernetes API type, every field taking a Val.
+#[derive(Default)]
+pub struct JobStatus {
+    pub conditions: Val<Vec<Val<JobCondition>>>,
+    pub start_time: Val<String>,
+    pub completion_time: Val<String>,
+    pub active: Val<i64>,
+    pub succeeded: Val<i64>,
+    pub failed: Val<i64>,
+    pub terminating: Val<i64>,
+    pub completed_indexes: Val<String>,
+    pub failed_indexes: Val<String>,
+    pub uncounted_terminated_pods: Val<UncountedTerminatedPods>,
+    pub ready: Val<i64>,
+}
+
+impl IntoValue for JobStatus {
+    fn into_value(self) -> Value {
+        fields(vec![("conditions", self.conditions.into_value()), ("startTime", self.start_time.into_value()), ("completionTime", self.completion_time.into_value()), ("active", self.active.into_value()), ("succeeded", self.succeeded.into_value()), ("failed", self.failed.into_value()), ("terminating", self.terminating.into_value()), ("completedIndexes", self.completed_indexes.into_value()), ("failedIndexes", self.failed_indexes.into_value()), ("uncountedTerminatedPods", self.uncounted_terminated_pods.into_value()), ("ready", self.ready.into_value())])
+    }
+}
+
+impl From<JobStatus> for Val<JobStatus> {
+    fn from(x: JobStatus) -> Self {
+        as_val(x)
+    }
+}
+
+/// JobStatusRef reads a JobStatus through its fields.
+pub struct JobStatusRef(pub Ref<JobStatus>);
+
+impl From<Ref<JobStatus>> for JobStatusRef {
+    fn from(r: Ref<JobStatus>) -> Self {
+        JobStatusRef(r)
+    }
+}
+
+impl JobStatusRef {
+    pub fn conditions(&self) -> Ref<Vec<Val<JobCondition>>> {
+        self.0.child("conditions")
+    }
+    pub fn start_time(&self) -> Ref<String> {
+        self.0.child("startTime")
+    }
+    pub fn completion_time(&self) -> Ref<String> {
+        self.0.child("completionTime")
+    }
+    pub fn active(&self) -> Ref<i64> {
+        self.0.child("active")
+    }
+    pub fn succeeded(&self) -> Ref<i64> {
+        self.0.child("succeeded")
+    }
+    pub fn failed(&self) -> Ref<i64> {
+        self.0.child("failed")
+    }
+    pub fn terminating(&self) -> Ref<i64> {
+        self.0.child("terminating")
+    }
+    pub fn completed_indexes(&self) -> Ref<String> {
+        self.0.child("completedIndexes")
+    }
+    pub fn failed_indexes(&self) -> Ref<String> {
+        self.0.child("failedIndexes")
+    }
+    pub fn uncounted_terminated_pods(&self) -> UncountedTerminatedPodsRef {
+        UncountedTerminatedPodsRef(self.0.child("uncountedTerminatedPods"))
+    }
+    pub fn ready(&self) -> Ref<i64> {
+        self.0.child("ready")
     }
 }
 
@@ -2779,6 +3722,47 @@ impl LifecycleHandlerRef {
     }
     pub fn sleep(&self) -> SleepActionRef {
         SleepActionRef(self.0.child("sleep"))
+    }
+}
+
+/// LinuxContainerUser is the Kubernetes API type, every field taking a Val.
+#[derive(Default)]
+pub struct LinuxContainerUser {
+    pub uid: Val<i64>,
+    pub gid: Val<i64>,
+    pub supplemental_groups: Val<Vec<Val<i64>>>,
+}
+
+impl IntoValue for LinuxContainerUser {
+    fn into_value(self) -> Value {
+        fields(vec![("uid", self.uid.into_value()), ("gid", self.gid.into_value()), ("supplementalGroups", self.supplemental_groups.into_value())])
+    }
+}
+
+impl From<LinuxContainerUser> for Val<LinuxContainerUser> {
+    fn from(x: LinuxContainerUser) -> Self {
+        as_val(x)
+    }
+}
+
+/// LinuxContainerUserRef reads a LinuxContainerUser through its fields.
+pub struct LinuxContainerUserRef(pub Ref<LinuxContainerUser>);
+
+impl From<Ref<LinuxContainerUser>> for LinuxContainerUserRef {
+    fn from(r: Ref<LinuxContainerUser>) -> Self {
+        LinuxContainerUserRef(r)
+    }
+}
+
+impl LinuxContainerUserRef {
+    pub fn uid(&self) -> Ref<i64> {
+        self.0.child("uid")
+    }
+    pub fn gid(&self) -> Ref<i64> {
+        self.0.child("gid")
+    }
+    pub fn supplemental_groups(&self) -> Ref<Vec<Val<i64>>> {
+        self.0.child("supplementalGroups")
     }
 }
 
@@ -3028,6 +4012,129 @@ impl NodeAffinityRef {
     }
 }
 
+/// NodeAllocatableMappedResources is the Kubernetes API type, every field taking a Val.
+#[derive(Default)]
+pub struct NodeAllocatableMappedResources {
+    pub name: Val<String>,
+    pub quantity: Val<String>,
+}
+
+impl IntoValue for NodeAllocatableMappedResources {
+    fn into_value(self) -> Value {
+        fields(vec![("name", self.name.into_value()), ("quantity", self.quantity.into_value())])
+    }
+}
+
+impl From<NodeAllocatableMappedResources> for Val<NodeAllocatableMappedResources> {
+    fn from(x: NodeAllocatableMappedResources) -> Self {
+        as_val(x)
+    }
+}
+
+/// NodeAllocatableMappedResourcesRef reads a NodeAllocatableMappedResources through its fields.
+pub struct NodeAllocatableMappedResourcesRef(pub Ref<NodeAllocatableMappedResources>);
+
+impl From<Ref<NodeAllocatableMappedResources>> for NodeAllocatableMappedResourcesRef {
+    fn from(r: Ref<NodeAllocatableMappedResources>) -> Self {
+        NodeAllocatableMappedResourcesRef(r)
+    }
+}
+
+impl NodeAllocatableMappedResourcesRef {
+    pub fn name(&self) -> Ref<String> {
+        self.0.child("name")
+    }
+    pub fn quantity(&self) -> Ref<String> {
+        self.0.child("quantity")
+    }
+}
+
+/// NodeAllocatableOverheadResources is the Kubernetes API type, every field taking a Val.
+#[derive(Default)]
+pub struct NodeAllocatableOverheadResources {
+    pub name: Val<String>,
+    pub per_pod: Val<String>,
+    pub per_container: Val<String>,
+}
+
+impl IntoValue for NodeAllocatableOverheadResources {
+    fn into_value(self) -> Value {
+        fields(vec![("name", self.name.into_value()), ("perPod", self.per_pod.into_value()), ("perContainer", self.per_container.into_value())])
+    }
+}
+
+impl From<NodeAllocatableOverheadResources> for Val<NodeAllocatableOverheadResources> {
+    fn from(x: NodeAllocatableOverheadResources) -> Self {
+        as_val(x)
+    }
+}
+
+/// NodeAllocatableOverheadResourcesRef reads a NodeAllocatableOverheadResources through its fields.
+pub struct NodeAllocatableOverheadResourcesRef(pub Ref<NodeAllocatableOverheadResources>);
+
+impl From<Ref<NodeAllocatableOverheadResources>> for NodeAllocatableOverheadResourcesRef {
+    fn from(r: Ref<NodeAllocatableOverheadResources>) -> Self {
+        NodeAllocatableOverheadResourcesRef(r)
+    }
+}
+
+impl NodeAllocatableOverheadResourcesRef {
+    pub fn name(&self) -> Ref<String> {
+        self.0.child("name")
+    }
+    pub fn per_pod(&self) -> Ref<String> {
+        self.0.child("perPod")
+    }
+    pub fn per_container(&self) -> Ref<String> {
+        self.0.child("perContainer")
+    }
+}
+
+/// NodeAllocatableResourceClaimStatus is the Kubernetes API type, every field taking a Val.
+#[derive(Default)]
+pub struct NodeAllocatableResourceClaimStatus {
+    pub resource_claim_name: Val<String>,
+    pub containers: Val<Vec<Val<String>>>,
+    pub mapping: Val<Vec<Val<NodeAllocatableMappedResources>>>,
+    pub overhead: Val<Vec<Val<NodeAllocatableOverheadResources>>>,
+}
+
+impl IntoValue for NodeAllocatableResourceClaimStatus {
+    fn into_value(self) -> Value {
+        fields(vec![("resourceClaimName", self.resource_claim_name.into_value()), ("containers", self.containers.into_value()), ("mapping", self.mapping.into_value()), ("overhead", self.overhead.into_value())])
+    }
+}
+
+impl From<NodeAllocatableResourceClaimStatus> for Val<NodeAllocatableResourceClaimStatus> {
+    fn from(x: NodeAllocatableResourceClaimStatus) -> Self {
+        as_val(x)
+    }
+}
+
+/// NodeAllocatableResourceClaimStatusRef reads a NodeAllocatableResourceClaimStatus through its fields.
+pub struct NodeAllocatableResourceClaimStatusRef(pub Ref<NodeAllocatableResourceClaimStatus>);
+
+impl From<Ref<NodeAllocatableResourceClaimStatus>> for NodeAllocatableResourceClaimStatusRef {
+    fn from(r: Ref<NodeAllocatableResourceClaimStatus>) -> Self {
+        NodeAllocatableResourceClaimStatusRef(r)
+    }
+}
+
+impl NodeAllocatableResourceClaimStatusRef {
+    pub fn resource_claim_name(&self) -> Ref<String> {
+        self.0.child("resourceClaimName")
+    }
+    pub fn containers(&self) -> Ref<Vec<Val<String>>> {
+        self.0.child("containers")
+    }
+    pub fn mapping(&self) -> Ref<Vec<Val<NodeAllocatableMappedResources>>> {
+        self.0.child("mapping")
+    }
+    pub fn overhead(&self) -> Ref<Vec<Val<NodeAllocatableOverheadResources>>> {
+        self.0.child("overhead")
+    }
+}
+
 /// NodeSelector is the Kubernetes API type, every field taking a Val.
 #[derive(Default)]
 pub struct NodeSelector {
@@ -3265,6 +4372,63 @@ impl ObjectMetaRef {
     }
 }
 
+/// ObjectReference is the Kubernetes API type, every field taking a Val.
+#[derive(Default)]
+pub struct ObjectReference {
+    pub kind: Val<String>,
+    pub namespace: Val<String>,
+    pub name: Val<String>,
+    pub uid: Val<String>,
+    pub api_version: Val<String>,
+    pub resource_version: Val<String>,
+    pub field_path: Val<String>,
+}
+
+impl IntoValue for ObjectReference {
+    fn into_value(self) -> Value {
+        fields(vec![("kind", self.kind.into_value()), ("namespace", self.namespace.into_value()), ("name", self.name.into_value()), ("uid", self.uid.into_value()), ("apiVersion", self.api_version.into_value()), ("resourceVersion", self.resource_version.into_value()), ("fieldPath", self.field_path.into_value())])
+    }
+}
+
+impl From<ObjectReference> for Val<ObjectReference> {
+    fn from(x: ObjectReference) -> Self {
+        as_val(x)
+    }
+}
+
+/// ObjectReferenceRef reads a ObjectReference through its fields.
+pub struct ObjectReferenceRef(pub Ref<ObjectReference>);
+
+impl From<Ref<ObjectReference>> for ObjectReferenceRef {
+    fn from(r: Ref<ObjectReference>) -> Self {
+        ObjectReferenceRef(r)
+    }
+}
+
+impl ObjectReferenceRef {
+    pub fn kind(&self) -> Ref<String> {
+        self.0.child("kind")
+    }
+    pub fn namespace(&self) -> Ref<String> {
+        self.0.child("namespace")
+    }
+    pub fn name(&self) -> Ref<String> {
+        self.0.child("name")
+    }
+    pub fn uid(&self) -> Ref<String> {
+        self.0.child("uid")
+    }
+    pub fn api_version(&self) -> Ref<String> {
+        self.0.child("apiVersion")
+    }
+    pub fn resource_version(&self) -> Ref<String> {
+        self.0.child("resourceVersion")
+    }
+    pub fn field_path(&self) -> Ref<String> {
+        self.0.child("fieldPath")
+    }
+}
+
 /// OwnerReference is the Kubernetes API type, every field taking a Val.
 #[derive(Default)]
 pub struct OwnerReference {
@@ -3494,6 +4658,55 @@ impl PhotonPersistentDiskVolumeSourceRef {
     }
 }
 
+/// Pod is the Kubernetes API type, every field taking a Val.
+#[derive(Default)]
+pub struct Pod {
+    pub api_version: Val<String>,
+    pub kind: Val<String>,
+    pub metadata: Val<ObjectMeta>,
+    pub spec: Val<PodSpec>,
+    pub status: Val<PodStatus>,
+}
+
+impl IntoValue for Pod {
+    fn into_value(self) -> Value {
+        fields(vec![("apiVersion", self.api_version.into_value()), ("kind", self.kind.into_value()), ("metadata", self.metadata.into_value()), ("spec", self.spec.into_value()), ("status", self.status.into_value())])
+    }
+}
+
+impl From<Pod> for Val<Pod> {
+    fn from(x: Pod) -> Self {
+        as_val(x)
+    }
+}
+
+/// PodRef reads a Pod through its fields.
+pub struct PodRef(pub Ref<Pod>);
+
+impl From<Ref<Pod>> for PodRef {
+    fn from(r: Ref<Pod>) -> Self {
+        PodRef(r)
+    }
+}
+
+impl PodRef {
+    pub fn api_version(&self) -> Ref<String> {
+        self.0.child("apiVersion")
+    }
+    pub fn kind(&self) -> Ref<String> {
+        self.0.child("kind")
+    }
+    pub fn metadata(&self) -> ObjectMetaRef {
+        ObjectMetaRef(self.0.child("metadata"))
+    }
+    pub fn spec(&self) -> PodSpecRef {
+        PodSpecRef(self.0.child("spec"))
+    }
+    pub fn status(&self) -> PodStatusRef {
+        PodStatusRef(self.0.child("status"))
+    }
+}
+
 /// PodAffinity is the Kubernetes API type, every field taking a Val.
 #[derive(Default)]
 pub struct PodAffinity {
@@ -3682,6 +4895,63 @@ impl PodCertificateProjectionRef {
     }
 }
 
+/// PodCondition is the Kubernetes API type, every field taking a Val.
+#[derive(Default)]
+pub struct PodCondition {
+    pub r#type: Val<String>,
+    pub observed_generation: Val<i64>,
+    pub status: Val<String>,
+    pub last_probe_time: Val<String>,
+    pub last_transition_time: Val<String>,
+    pub reason: Val<String>,
+    pub message: Val<String>,
+}
+
+impl IntoValue for PodCondition {
+    fn into_value(self) -> Value {
+        fields(vec![("type", self.r#type.into_value()), ("observedGeneration", self.observed_generation.into_value()), ("status", self.status.into_value()), ("lastProbeTime", self.last_probe_time.into_value()), ("lastTransitionTime", self.last_transition_time.into_value()), ("reason", self.reason.into_value()), ("message", self.message.into_value())])
+    }
+}
+
+impl From<PodCondition> for Val<PodCondition> {
+    fn from(x: PodCondition) -> Self {
+        as_val(x)
+    }
+}
+
+/// PodConditionRef reads a PodCondition through its fields.
+pub struct PodConditionRef(pub Ref<PodCondition>);
+
+impl From<Ref<PodCondition>> for PodConditionRef {
+    fn from(r: Ref<PodCondition>) -> Self {
+        PodConditionRef(r)
+    }
+}
+
+impl PodConditionRef {
+    pub fn r#type(&self) -> Ref<String> {
+        self.0.child("type")
+    }
+    pub fn observed_generation(&self) -> Ref<i64> {
+        self.0.child("observedGeneration")
+    }
+    pub fn status(&self) -> Ref<String> {
+        self.0.child("status")
+    }
+    pub fn last_probe_time(&self) -> Ref<String> {
+        self.0.child("lastProbeTime")
+    }
+    pub fn last_transition_time(&self) -> Ref<String> {
+        self.0.child("lastTransitionTime")
+    }
+    pub fn reason(&self) -> Ref<String> {
+        self.0.child("reason")
+    }
+    pub fn message(&self) -> Ref<String> {
+        self.0.child("message")
+    }
+}
+
 /// PodDNSConfig is the Kubernetes API type, every field taking a Val.
 #[derive(Default)]
 pub struct PodDNSConfig {
@@ -3757,6 +5027,228 @@ impl PodDNSConfigOptionRef {
     }
     pub fn value(&self) -> Ref<String> {
         self.0.child("value")
+    }
+}
+
+/// PodExtendedResourceClaimStatus is the Kubernetes API type, every field taking a Val.
+#[derive(Default)]
+pub struct PodExtendedResourceClaimStatus {
+    pub request_mappings: Val<Vec<Val<ContainerExtendedResourceRequest>>>,
+    pub resource_claim_name: Val<String>,
+}
+
+impl IntoValue for PodExtendedResourceClaimStatus {
+    fn into_value(self) -> Value {
+        fields(vec![("requestMappings", self.request_mappings.into_value()), ("resourceClaimName", self.resource_claim_name.into_value())])
+    }
+}
+
+impl From<PodExtendedResourceClaimStatus> for Val<PodExtendedResourceClaimStatus> {
+    fn from(x: PodExtendedResourceClaimStatus) -> Self {
+        as_val(x)
+    }
+}
+
+/// PodExtendedResourceClaimStatusRef reads a PodExtendedResourceClaimStatus through its fields.
+pub struct PodExtendedResourceClaimStatusRef(pub Ref<PodExtendedResourceClaimStatus>);
+
+impl From<Ref<PodExtendedResourceClaimStatus>> for PodExtendedResourceClaimStatusRef {
+    fn from(r: Ref<PodExtendedResourceClaimStatus>) -> Self {
+        PodExtendedResourceClaimStatusRef(r)
+    }
+}
+
+impl PodExtendedResourceClaimStatusRef {
+    pub fn request_mappings(&self) -> Ref<Vec<Val<ContainerExtendedResourceRequest>>> {
+        self.0.child("requestMappings")
+    }
+    pub fn resource_claim_name(&self) -> Ref<String> {
+        self.0.child("resourceClaimName")
+    }
+}
+
+/// PodFailurePolicy is the Kubernetes API type, every field taking a Val.
+#[derive(Default)]
+pub struct PodFailurePolicy {
+    pub rules: Val<Vec<Val<PodFailurePolicyRule>>>,
+}
+
+impl IntoValue for PodFailurePolicy {
+    fn into_value(self) -> Value {
+        fields(vec![("rules", self.rules.into_value())])
+    }
+}
+
+impl From<PodFailurePolicy> for Val<PodFailurePolicy> {
+    fn from(x: PodFailurePolicy) -> Self {
+        as_val(x)
+    }
+}
+
+/// PodFailurePolicyRef reads a PodFailurePolicy through its fields.
+pub struct PodFailurePolicyRef(pub Ref<PodFailurePolicy>);
+
+impl From<Ref<PodFailurePolicy>> for PodFailurePolicyRef {
+    fn from(r: Ref<PodFailurePolicy>) -> Self {
+        PodFailurePolicyRef(r)
+    }
+}
+
+impl PodFailurePolicyRef {
+    pub fn rules(&self) -> Ref<Vec<Val<PodFailurePolicyRule>>> {
+        self.0.child("rules")
+    }
+}
+
+/// PodFailurePolicyOnExitCodesRequirement is the Kubernetes API type, every field taking a Val.
+#[derive(Default)]
+pub struct PodFailurePolicyOnExitCodesRequirement {
+    pub container_name: Val<String>,
+    pub operator: Val<String>,
+    pub values: Val<Vec<Val<i64>>>,
+}
+
+impl IntoValue for PodFailurePolicyOnExitCodesRequirement {
+    fn into_value(self) -> Value {
+        fields(vec![("containerName", self.container_name.into_value()), ("operator", self.operator.into_value()), ("values", self.values.into_value())])
+    }
+}
+
+impl From<PodFailurePolicyOnExitCodesRequirement> for Val<PodFailurePolicyOnExitCodesRequirement> {
+    fn from(x: PodFailurePolicyOnExitCodesRequirement) -> Self {
+        as_val(x)
+    }
+}
+
+/// PodFailurePolicyOnExitCodesRequirementRef reads a PodFailurePolicyOnExitCodesRequirement through its fields.
+pub struct PodFailurePolicyOnExitCodesRequirementRef(pub Ref<PodFailurePolicyOnExitCodesRequirement>);
+
+impl From<Ref<PodFailurePolicyOnExitCodesRequirement>> for PodFailurePolicyOnExitCodesRequirementRef {
+    fn from(r: Ref<PodFailurePolicyOnExitCodesRequirement>) -> Self {
+        PodFailurePolicyOnExitCodesRequirementRef(r)
+    }
+}
+
+impl PodFailurePolicyOnExitCodesRequirementRef {
+    pub fn container_name(&self) -> Ref<String> {
+        self.0.child("containerName")
+    }
+    pub fn operator(&self) -> Ref<String> {
+        self.0.child("operator")
+    }
+    pub fn values(&self) -> Ref<Vec<Val<i64>>> {
+        self.0.child("values")
+    }
+}
+
+/// PodFailurePolicyOnPodConditionsPattern is the Kubernetes API type, every field taking a Val.
+#[derive(Default)]
+pub struct PodFailurePolicyOnPodConditionsPattern {
+    pub r#type: Val<String>,
+    pub status: Val<String>,
+}
+
+impl IntoValue for PodFailurePolicyOnPodConditionsPattern {
+    fn into_value(self) -> Value {
+        fields(vec![("type", self.r#type.into_value()), ("status", self.status.into_value())])
+    }
+}
+
+impl From<PodFailurePolicyOnPodConditionsPattern> for Val<PodFailurePolicyOnPodConditionsPattern> {
+    fn from(x: PodFailurePolicyOnPodConditionsPattern) -> Self {
+        as_val(x)
+    }
+}
+
+/// PodFailurePolicyOnPodConditionsPatternRef reads a PodFailurePolicyOnPodConditionsPattern through its fields.
+pub struct PodFailurePolicyOnPodConditionsPatternRef(pub Ref<PodFailurePolicyOnPodConditionsPattern>);
+
+impl From<Ref<PodFailurePolicyOnPodConditionsPattern>> for PodFailurePolicyOnPodConditionsPatternRef {
+    fn from(r: Ref<PodFailurePolicyOnPodConditionsPattern>) -> Self {
+        PodFailurePolicyOnPodConditionsPatternRef(r)
+    }
+}
+
+impl PodFailurePolicyOnPodConditionsPatternRef {
+    pub fn r#type(&self) -> Ref<String> {
+        self.0.child("type")
+    }
+    pub fn status(&self) -> Ref<String> {
+        self.0.child("status")
+    }
+}
+
+/// PodFailurePolicyRule is the Kubernetes API type, every field taking a Val.
+#[derive(Default)]
+pub struct PodFailurePolicyRule {
+    pub action: Val<String>,
+    pub on_exit_codes: Val<PodFailurePolicyOnExitCodesRequirement>,
+    pub on_pod_conditions: Val<Vec<Val<PodFailurePolicyOnPodConditionsPattern>>>,
+}
+
+impl IntoValue for PodFailurePolicyRule {
+    fn into_value(self) -> Value {
+        fields(vec![("action", self.action.into_value()), ("onExitCodes", self.on_exit_codes.into_value()), ("onPodConditions", self.on_pod_conditions.into_value())])
+    }
+}
+
+impl From<PodFailurePolicyRule> for Val<PodFailurePolicyRule> {
+    fn from(x: PodFailurePolicyRule) -> Self {
+        as_val(x)
+    }
+}
+
+/// PodFailurePolicyRuleRef reads a PodFailurePolicyRule through its fields.
+pub struct PodFailurePolicyRuleRef(pub Ref<PodFailurePolicyRule>);
+
+impl From<Ref<PodFailurePolicyRule>> for PodFailurePolicyRuleRef {
+    fn from(r: Ref<PodFailurePolicyRule>) -> Self {
+        PodFailurePolicyRuleRef(r)
+    }
+}
+
+impl PodFailurePolicyRuleRef {
+    pub fn action(&self) -> Ref<String> {
+        self.0.child("action")
+    }
+    pub fn on_exit_codes(&self) -> PodFailurePolicyOnExitCodesRequirementRef {
+        PodFailurePolicyOnExitCodesRequirementRef(self.0.child("onExitCodes"))
+    }
+    pub fn on_pod_conditions(&self) -> Ref<Vec<Val<PodFailurePolicyOnPodConditionsPattern>>> {
+        self.0.child("onPodConditions")
+    }
+}
+
+/// PodIP is the Kubernetes API type, every field taking a Val.
+#[derive(Default)]
+pub struct PodIP {
+    pub ip: Val<String>,
+}
+
+impl IntoValue for PodIP {
+    fn into_value(self) -> Value {
+        fields(vec![("ip", self.ip.into_value())])
+    }
+}
+
+impl From<PodIP> for Val<PodIP> {
+    fn from(x: PodIP) -> Self {
+        as_val(x)
+    }
+}
+
+/// PodIPRef reads a PodIP through its fields.
+pub struct PodIPRef(pub Ref<PodIP>);
+
+impl From<Ref<PodIP>> for PodIPRef {
+    fn from(r: Ref<PodIP>) -> Self {
+        PodIPRef(r)
+    }
+}
+
+impl PodIPRef {
+    pub fn ip(&self) -> Ref<String> {
+        self.0.child("ip")
     }
 }
 
@@ -3864,6 +5356,43 @@ impl PodResourceClaimRef {
     }
     pub fn resource_claim_template_name(&self) -> Ref<String> {
         self.0.child("resourceClaimTemplateName")
+    }
+}
+
+/// PodResourceClaimStatus is the Kubernetes API type, every field taking a Val.
+#[derive(Default)]
+pub struct PodResourceClaimStatus {
+    pub name: Val<String>,
+    pub resource_claim_name: Val<String>,
+}
+
+impl IntoValue for PodResourceClaimStatus {
+    fn into_value(self) -> Value {
+        fields(vec![("name", self.name.into_value()), ("resourceClaimName", self.resource_claim_name.into_value())])
+    }
+}
+
+impl From<PodResourceClaimStatus> for Val<PodResourceClaimStatus> {
+    fn from(x: PodResourceClaimStatus) -> Self {
+        as_val(x)
+    }
+}
+
+/// PodResourceClaimStatusRef reads a PodResourceClaimStatus through its fields.
+pub struct PodResourceClaimStatusRef(pub Ref<PodResourceClaimStatus>);
+
+impl From<Ref<PodResourceClaimStatus>> for PodResourceClaimStatusRef {
+    fn from(r: Ref<PodResourceClaimStatus>) -> Self {
+        PodResourceClaimStatusRef(r)
+    }
+}
+
+impl PodResourceClaimStatusRef {
+    pub fn name(&self) -> Ref<String> {
+        self.0.child("name")
+    }
+    pub fn resource_claim_name(&self) -> Ref<String> {
+        self.0.child("resourceClaimName")
     }
 }
 
@@ -4215,6 +5744,123 @@ impl PodSpecRef {
     }
 }
 
+/// PodStatus is the Kubernetes API type, every field taking a Val.
+#[derive(Default)]
+pub struct PodStatus {
+    pub observed_generation: Val<i64>,
+    pub phase: Val<String>,
+    pub conditions: Val<Vec<Val<PodCondition>>>,
+    pub message: Val<String>,
+    pub reason: Val<String>,
+    pub nominated_node_name: Val<String>,
+    pub host_ip: Val<String>,
+    pub host_i_ps: Val<Vec<Val<HostIP>>>,
+    pub pod_ip: Val<String>,
+    pub pod_i_ps: Val<Vec<Val<PodIP>>>,
+    pub start_time: Val<String>,
+    pub init_container_statuses: Val<Vec<Val<ContainerStatus>>>,
+    pub container_statuses: Val<Vec<Val<ContainerStatus>>>,
+    pub qos_class: Val<String>,
+    pub ephemeral_container_statuses: Val<Vec<Val<ContainerStatus>>>,
+    pub resize: Val<String>,
+    pub resource_claim_statuses: Val<Vec<Val<PodResourceClaimStatus>>>,
+    pub extended_resource_claim_status: Val<PodExtendedResourceClaimStatus>,
+    pub allocated_resources: Val<std::collections::BTreeMap<String, Val<String>>>,
+    pub resources: Val<ResourceRequirements>,
+    pub node_allocatable_resource_claim_statuses: Val<Vec<Val<NodeAllocatableResourceClaimStatus>>>,
+    pub volume_health: Val<Vec<Val<PodVolumeHealth>>>,
+}
+
+impl IntoValue for PodStatus {
+    fn into_value(self) -> Value {
+        fields(vec![("observedGeneration", self.observed_generation.into_value()), ("phase", self.phase.into_value()), ("conditions", self.conditions.into_value()), ("message", self.message.into_value()), ("reason", self.reason.into_value()), ("nominatedNodeName", self.nominated_node_name.into_value()), ("hostIP", self.host_ip.into_value()), ("hostIPs", self.host_i_ps.into_value()), ("podIP", self.pod_ip.into_value()), ("podIPs", self.pod_i_ps.into_value()), ("startTime", self.start_time.into_value()), ("initContainerStatuses", self.init_container_statuses.into_value()), ("containerStatuses", self.container_statuses.into_value()), ("qosClass", self.qos_class.into_value()), ("ephemeralContainerStatuses", self.ephemeral_container_statuses.into_value()), ("resize", self.resize.into_value()), ("resourceClaimStatuses", self.resource_claim_statuses.into_value()), ("extendedResourceClaimStatus", self.extended_resource_claim_status.into_value()), ("allocatedResources", self.allocated_resources.into_value()), ("resources", self.resources.into_value()), ("nodeAllocatableResourceClaimStatuses", self.node_allocatable_resource_claim_statuses.into_value()), ("volumeHealth", self.volume_health.into_value())])
+    }
+}
+
+impl From<PodStatus> for Val<PodStatus> {
+    fn from(x: PodStatus) -> Self {
+        as_val(x)
+    }
+}
+
+/// PodStatusRef reads a PodStatus through its fields.
+pub struct PodStatusRef(pub Ref<PodStatus>);
+
+impl From<Ref<PodStatus>> for PodStatusRef {
+    fn from(r: Ref<PodStatus>) -> Self {
+        PodStatusRef(r)
+    }
+}
+
+impl PodStatusRef {
+    pub fn observed_generation(&self) -> Ref<i64> {
+        self.0.child("observedGeneration")
+    }
+    pub fn phase(&self) -> Ref<String> {
+        self.0.child("phase")
+    }
+    pub fn conditions(&self) -> Ref<Vec<Val<PodCondition>>> {
+        self.0.child("conditions")
+    }
+    pub fn message(&self) -> Ref<String> {
+        self.0.child("message")
+    }
+    pub fn reason(&self) -> Ref<String> {
+        self.0.child("reason")
+    }
+    pub fn nominated_node_name(&self) -> Ref<String> {
+        self.0.child("nominatedNodeName")
+    }
+    pub fn host_ip(&self) -> Ref<String> {
+        self.0.child("hostIP")
+    }
+    pub fn host_i_ps(&self) -> Ref<Vec<Val<HostIP>>> {
+        self.0.child("hostIPs")
+    }
+    pub fn pod_ip(&self) -> Ref<String> {
+        self.0.child("podIP")
+    }
+    pub fn pod_i_ps(&self) -> Ref<Vec<Val<PodIP>>> {
+        self.0.child("podIPs")
+    }
+    pub fn start_time(&self) -> Ref<String> {
+        self.0.child("startTime")
+    }
+    pub fn init_container_statuses(&self) -> Ref<Vec<Val<ContainerStatus>>> {
+        self.0.child("initContainerStatuses")
+    }
+    pub fn container_statuses(&self) -> Ref<Vec<Val<ContainerStatus>>> {
+        self.0.child("containerStatuses")
+    }
+    pub fn qos_class(&self) -> Ref<String> {
+        self.0.child("qosClass")
+    }
+    pub fn ephemeral_container_statuses(&self) -> Ref<Vec<Val<ContainerStatus>>> {
+        self.0.child("ephemeralContainerStatuses")
+    }
+    pub fn resize(&self) -> Ref<String> {
+        self.0.child("resize")
+    }
+    pub fn resource_claim_statuses(&self) -> Ref<Vec<Val<PodResourceClaimStatus>>> {
+        self.0.child("resourceClaimStatuses")
+    }
+    pub fn extended_resource_claim_status(&self) -> PodExtendedResourceClaimStatusRef {
+        PodExtendedResourceClaimStatusRef(self.0.child("extendedResourceClaimStatus"))
+    }
+    pub fn allocated_resources(&self) -> Ref<std::collections::BTreeMap<String, Val<String>>> {
+        self.0.child("allocatedResources")
+    }
+    pub fn resources(&self) -> ResourceRequirementsRef {
+        ResourceRequirementsRef(self.0.child("resources"))
+    }
+    pub fn node_allocatable_resource_claim_statuses(&self) -> Ref<Vec<Val<NodeAllocatableResourceClaimStatus>>> {
+        self.0.child("nodeAllocatableResourceClaimStatuses")
+    }
+    pub fn volume_health(&self) -> Ref<Vec<Val<PodVolumeHealth>>> {
+        self.0.child("volumeHealth")
+    }
+}
+
 /// PodTemplateSpec is the Kubernetes API type, every field taking a Val.
 #[derive(Default)]
 pub struct PodTemplateSpec {
@@ -4249,6 +5895,47 @@ impl PodTemplateSpecRef {
     }
     pub fn spec(&self) -> PodSpecRef {
         PodSpecRef(self.0.child("spec"))
+    }
+}
+
+/// PodVolumeHealth is the Kubernetes API type, every field taking a Val.
+#[derive(Default)]
+pub struct PodVolumeHealth {
+    pub name: Val<String>,
+    pub health_conditions: Val<Vec<Val<VolumeHealthCondition>>>,
+    pub last_transition_time: Val<String>,
+}
+
+impl IntoValue for PodVolumeHealth {
+    fn into_value(self) -> Value {
+        fields(vec![("name", self.name.into_value()), ("healthConditions", self.health_conditions.into_value()), ("lastTransitionTime", self.last_transition_time.into_value())])
+    }
+}
+
+impl From<PodVolumeHealth> for Val<PodVolumeHealth> {
+    fn from(x: PodVolumeHealth) -> Self {
+        as_val(x)
+    }
+}
+
+/// PodVolumeHealthRef reads a PodVolumeHealth through its fields.
+pub struct PodVolumeHealthRef(pub Ref<PodVolumeHealth>);
+
+impl From<Ref<PodVolumeHealth>> for PodVolumeHealthRef {
+    fn from(r: Ref<PodVolumeHealth>) -> Self {
+        PodVolumeHealthRef(r)
+    }
+}
+
+impl PodVolumeHealthRef {
+    pub fn name(&self) -> Ref<String> {
+        self.0.child("name")
+    }
+    pub fn health_conditions(&self) -> Ref<Vec<Val<VolumeHealthCondition>>> {
+        self.0.child("healthConditions")
+    }
+    pub fn last_transition_time(&self) -> Ref<String> {
+        self.0.child("lastTransitionTime")
     }
 }
 
@@ -4718,6 +6405,47 @@ impl ResourceFieldSelectorRef {
     }
 }
 
+/// ResourceHealth is the Kubernetes API type, every field taking a Val.
+#[derive(Default)]
+pub struct ResourceHealth {
+    pub resource_id: Val<String>,
+    pub health: Val<String>,
+    pub message: Val<String>,
+}
+
+impl IntoValue for ResourceHealth {
+    fn into_value(self) -> Value {
+        fields(vec![("resourceID", self.resource_id.into_value()), ("health", self.health.into_value()), ("message", self.message.into_value())])
+    }
+}
+
+impl From<ResourceHealth> for Val<ResourceHealth> {
+    fn from(x: ResourceHealth) -> Self {
+        as_val(x)
+    }
+}
+
+/// ResourceHealthRef reads a ResourceHealth through its fields.
+pub struct ResourceHealthRef(pub Ref<ResourceHealth>);
+
+impl From<Ref<ResourceHealth>> for ResourceHealthRef {
+    fn from(r: Ref<ResourceHealth>) -> Self {
+        ResourceHealthRef(r)
+    }
+}
+
+impl ResourceHealthRef {
+    pub fn resource_id(&self) -> Ref<String> {
+        self.0.child("resourceID")
+    }
+    pub fn health(&self) -> Ref<String> {
+        self.0.child("health")
+    }
+    pub fn message(&self) -> Ref<String> {
+        self.0.child("message")
+    }
+}
+
 /// ResourceRequirements is the Kubernetes API type, every field taking a Val.
 #[derive(Default)]
 pub struct ResourceRequirements {
@@ -4759,11 +6487,48 @@ impl ResourceRequirementsRef {
     }
 }
 
+/// ResourceStatus is the Kubernetes API type, every field taking a Val.
+#[derive(Default)]
+pub struct ResourceStatus {
+    pub name: Val<String>,
+    pub resources: Val<Vec<Val<ResourceHealth>>>,
+}
+
+impl IntoValue for ResourceStatus {
+    fn into_value(self) -> Value {
+        fields(vec![("name", self.name.into_value()), ("resources", self.resources.into_value())])
+    }
+}
+
+impl From<ResourceStatus> for Val<ResourceStatus> {
+    fn from(x: ResourceStatus) -> Self {
+        as_val(x)
+    }
+}
+
+/// ResourceStatusRef reads a ResourceStatus through its fields.
+pub struct ResourceStatusRef(pub Ref<ResourceStatus>);
+
+impl From<Ref<ResourceStatus>> for ResourceStatusRef {
+    fn from(r: Ref<ResourceStatus>) -> Self {
+        ResourceStatusRef(r)
+    }
+}
+
+impl ResourceStatusRef {
+    pub fn name(&self) -> Ref<String> {
+        self.0.child("name")
+    }
+    pub fn resources(&self) -> Ref<Vec<Val<ResourceHealth>>> {
+        self.0.child("resources")
+    }
+}
+
 /// RollingUpdateDeployment is the Kubernetes API type, every field taking a Val.
 #[derive(Default)]
 pub struct RollingUpdateDeployment {
-    pub max_unavailable: Val<i64>,
-    pub max_surge: Val<i64>,
+    pub max_unavailable: Val<IntOrString>,
+    pub max_surge: Val<IntOrString>,
 }
 
 impl IntoValue for RollingUpdateDeployment {
@@ -4788,10 +6553,10 @@ impl From<Ref<RollingUpdateDeployment>> for RollingUpdateDeploymentRef {
 }
 
 impl RollingUpdateDeploymentRef {
-    pub fn max_unavailable(&self) -> Ref<i64> {
+    pub fn max_unavailable(&self) -> Ref<IntOrString> {
         self.0.child("maxUnavailable")
     }
-    pub fn max_surge(&self) -> Ref<i64> {
+    pub fn max_surge(&self) -> Ref<IntOrString> {
         self.0.child("maxSurge")
     }
 }
@@ -4944,6 +6709,63 @@ impl SeccompProfileRef {
     }
     pub fn localhost_profile(&self) -> Ref<String> {
         self.0.child("localhostProfile")
+    }
+}
+
+/// Secret is the Kubernetes API type, every field taking a Val.
+#[derive(Default)]
+pub struct Secret {
+    pub api_version: Val<String>,
+    pub kind: Val<String>,
+    pub metadata: Val<ObjectMeta>,
+    pub immutable: Val<bool>,
+    pub data: Val<std::collections::BTreeMap<String, Val<String>>>,
+    pub string_data: Val<std::collections::BTreeMap<String, Val<String>>>,
+    pub r#type: Val<String>,
+}
+
+impl IntoValue for Secret {
+    fn into_value(self) -> Value {
+        fields(vec![("apiVersion", self.api_version.into_value()), ("kind", self.kind.into_value()), ("metadata", self.metadata.into_value()), ("immutable", self.immutable.into_value()), ("data", self.data.into_value()), ("stringData", self.string_data.into_value()), ("type", self.r#type.into_value())])
+    }
+}
+
+impl From<Secret> for Val<Secret> {
+    fn from(x: Secret) -> Self {
+        as_val(x)
+    }
+}
+
+/// SecretRef reads a Secret through its fields.
+pub struct SecretRef(pub Ref<Secret>);
+
+impl From<Ref<Secret>> for SecretRef {
+    fn from(r: Ref<Secret>) -> Self {
+        SecretRef(r)
+    }
+}
+
+impl SecretRef {
+    pub fn api_version(&self) -> Ref<String> {
+        self.0.child("apiVersion")
+    }
+    pub fn kind(&self) -> Ref<String> {
+        self.0.child("kind")
+    }
+    pub fn metadata(&self) -> ObjectMetaRef {
+        ObjectMetaRef(self.0.child("metadata"))
+    }
+    pub fn immutable(&self) -> Ref<bool> {
+        self.0.child("immutable")
+    }
+    pub fn data(&self) -> Ref<std::collections::BTreeMap<String, Val<String>>> {
+        self.0.child("data")
+    }
+    pub fn string_data(&self) -> Ref<std::collections::BTreeMap<String, Val<String>>> {
+        self.0.child("stringData")
+    }
+    pub fn r#type(&self) -> Ref<String> {
+        self.0.child("type")
     }
 }
 
@@ -5241,6 +7063,59 @@ impl ServiceRef {
     }
 }
 
+/// ServiceAccount is the Kubernetes API type, every field taking a Val.
+#[derive(Default)]
+pub struct ServiceAccount {
+    pub api_version: Val<String>,
+    pub kind: Val<String>,
+    pub metadata: Val<ObjectMeta>,
+    pub secrets: Val<Vec<Val<ObjectReference>>>,
+    pub image_pull_secrets: Val<Vec<Val<LocalObjectReference>>>,
+    pub automount_service_account_token: Val<bool>,
+}
+
+impl IntoValue for ServiceAccount {
+    fn into_value(self) -> Value {
+        fields(vec![("apiVersion", self.api_version.into_value()), ("kind", self.kind.into_value()), ("metadata", self.metadata.into_value()), ("secrets", self.secrets.into_value()), ("imagePullSecrets", self.image_pull_secrets.into_value()), ("automountServiceAccountToken", self.automount_service_account_token.into_value())])
+    }
+}
+
+impl From<ServiceAccount> for Val<ServiceAccount> {
+    fn from(x: ServiceAccount) -> Self {
+        as_val(x)
+    }
+}
+
+/// ServiceAccountRef reads a ServiceAccount through its fields.
+pub struct ServiceAccountRef(pub Ref<ServiceAccount>);
+
+impl From<Ref<ServiceAccount>> for ServiceAccountRef {
+    fn from(r: Ref<ServiceAccount>) -> Self {
+        ServiceAccountRef(r)
+    }
+}
+
+impl ServiceAccountRef {
+    pub fn api_version(&self) -> Ref<String> {
+        self.0.child("apiVersion")
+    }
+    pub fn kind(&self) -> Ref<String> {
+        self.0.child("kind")
+    }
+    pub fn metadata(&self) -> ObjectMetaRef {
+        ObjectMetaRef(self.0.child("metadata"))
+    }
+    pub fn secrets(&self) -> Ref<Vec<Val<ObjectReference>>> {
+        self.0.child("secrets")
+    }
+    pub fn image_pull_secrets(&self) -> Ref<Vec<Val<LocalObjectReference>>> {
+        self.0.child("imagePullSecrets")
+    }
+    pub fn automount_service_account_token(&self) -> Ref<bool> {
+        self.0.child("automountServiceAccountToken")
+    }
+}
+
 /// ServiceAccountTokenProjection is the Kubernetes API type, every field taking a Val.
 #[derive(Default)]
 pub struct ServiceAccountTokenProjection {
@@ -5293,7 +7168,7 @@ pub struct ServicePort {
     pub protocol: Val<String>,
     pub app_protocol: Val<String>,
     pub port: Val<i64>,
-    pub target_port: Val<i64>,
+    pub target_port: Val<IntOrString>,
     pub node_port: Val<i64>,
 }
 
@@ -5331,7 +7206,7 @@ impl ServicePortRef {
     pub fn port(&self) -> Ref<i64> {
         self.0.child("port")
     }
-    pub fn target_port(&self) -> Ref<i64> {
+    pub fn target_port(&self) -> Ref<IntOrString> {
         self.0.child("targetPort")
     }
     pub fn node_port(&self) -> Ref<i64> {
@@ -5600,6 +7475,76 @@ impl StorageOSVolumeSourceRef {
     }
 }
 
+/// SuccessPolicy is the Kubernetes API type, every field taking a Val.
+#[derive(Default)]
+pub struct SuccessPolicy {
+    pub rules: Val<Vec<Val<SuccessPolicyRule>>>,
+}
+
+impl IntoValue for SuccessPolicy {
+    fn into_value(self) -> Value {
+        fields(vec![("rules", self.rules.into_value())])
+    }
+}
+
+impl From<SuccessPolicy> for Val<SuccessPolicy> {
+    fn from(x: SuccessPolicy) -> Self {
+        as_val(x)
+    }
+}
+
+/// SuccessPolicyRef reads a SuccessPolicy through its fields.
+pub struct SuccessPolicyRef(pub Ref<SuccessPolicy>);
+
+impl From<Ref<SuccessPolicy>> for SuccessPolicyRef {
+    fn from(r: Ref<SuccessPolicy>) -> Self {
+        SuccessPolicyRef(r)
+    }
+}
+
+impl SuccessPolicyRef {
+    pub fn rules(&self) -> Ref<Vec<Val<SuccessPolicyRule>>> {
+        self.0.child("rules")
+    }
+}
+
+/// SuccessPolicyRule is the Kubernetes API type, every field taking a Val.
+#[derive(Default)]
+pub struct SuccessPolicyRule {
+    pub succeeded_indexes: Val<String>,
+    pub succeeded_count: Val<i64>,
+}
+
+impl IntoValue for SuccessPolicyRule {
+    fn into_value(self) -> Value {
+        fields(vec![("succeededIndexes", self.succeeded_indexes.into_value()), ("succeededCount", self.succeeded_count.into_value())])
+    }
+}
+
+impl From<SuccessPolicyRule> for Val<SuccessPolicyRule> {
+    fn from(x: SuccessPolicyRule) -> Self {
+        as_val(x)
+    }
+}
+
+/// SuccessPolicyRuleRef reads a SuccessPolicyRule through its fields.
+pub struct SuccessPolicyRuleRef(pub Ref<SuccessPolicyRule>);
+
+impl From<Ref<SuccessPolicyRule>> for SuccessPolicyRuleRef {
+    fn from(r: Ref<SuccessPolicyRule>) -> Self {
+        SuccessPolicyRuleRef(r)
+    }
+}
+
+impl SuccessPolicyRuleRef {
+    pub fn succeeded_indexes(&self) -> Ref<String> {
+        self.0.child("succeededIndexes")
+    }
+    pub fn succeeded_count(&self) -> Ref<i64> {
+        self.0.child("succeededCount")
+    }
+}
+
 /// Sysctl is the Kubernetes API type, every field taking a Val.
 #[derive(Default)]
 pub struct Sysctl {
@@ -5640,7 +7585,7 @@ impl SysctlRef {
 /// TCPSocketAction is the Kubernetes API type, every field taking a Val.
 #[derive(Default)]
 pub struct TCPSocketAction {
-    pub port: Val<i64>,
+    pub port: Val<IntOrString>,
     pub host: Val<String>,
 }
 
@@ -5666,7 +7611,7 @@ impl From<Ref<TCPSocketAction>> for TCPSocketActionRef {
 }
 
 impl TCPSocketActionRef {
-    pub fn port(&self) -> Ref<i64> {
+    pub fn port(&self) -> Ref<IntOrString> {
         self.0.child("port")
     }
     pub fn host(&self) -> Ref<String> {
@@ -5720,6 +7665,39 @@ impl TolerationRef {
     }
     pub fn toleration_seconds(&self) -> Ref<i64> {
         self.0.child("tolerationSeconds")
+    }
+}
+
+/// TopologyConstraint is the Kubernetes API type, every field taking a Val.
+#[derive(Default)]
+pub struct TopologyConstraint {
+    pub key: Val<String>,
+}
+
+impl IntoValue for TopologyConstraint {
+    fn into_value(self) -> Value {
+        fields(vec![("key", self.key.into_value())])
+    }
+}
+
+impl From<TopologyConstraint> for Val<TopologyConstraint> {
+    fn from(x: TopologyConstraint) -> Self {
+        as_val(x)
+    }
+}
+
+/// TopologyConstraintRef reads a TopologyConstraint through its fields.
+pub struct TopologyConstraintRef(pub Ref<TopologyConstraint>);
+
+impl From<Ref<TopologyConstraint>> for TopologyConstraintRef {
+    fn from(r: Ref<TopologyConstraint>) -> Self {
+        TopologyConstraintRef(r)
+    }
+}
+
+impl TopologyConstraintRef {
+    pub fn key(&self) -> Ref<String> {
+        self.0.child("key")
     }
 }
 
@@ -5904,6 +7882,43 @@ impl TypedObjectReferenceRef {
     }
     pub fn namespace(&self) -> Ref<String> {
         self.0.child("namespace")
+    }
+}
+
+/// UncountedTerminatedPods is the Kubernetes API type, every field taking a Val.
+#[derive(Default)]
+pub struct UncountedTerminatedPods {
+    pub succeeded: Val<Vec<Val<String>>>,
+    pub failed: Val<Vec<Val<String>>>,
+}
+
+impl IntoValue for UncountedTerminatedPods {
+    fn into_value(self) -> Value {
+        fields(vec![("succeeded", self.succeeded.into_value()), ("failed", self.failed.into_value())])
+    }
+}
+
+impl From<UncountedTerminatedPods> for Val<UncountedTerminatedPods> {
+    fn from(x: UncountedTerminatedPods) -> Self {
+        as_val(x)
+    }
+}
+
+/// UncountedTerminatedPodsRef reads a UncountedTerminatedPods through its fields.
+pub struct UncountedTerminatedPodsRef(pub Ref<UncountedTerminatedPods>);
+
+impl From<Ref<UncountedTerminatedPods>> for UncountedTerminatedPodsRef {
+    fn from(r: Ref<UncountedTerminatedPods>) -> Self {
+        UncountedTerminatedPodsRef(r)
+    }
+}
+
+impl UncountedTerminatedPodsRef {
+    pub fn succeeded(&self) -> Ref<Vec<Val<String>>> {
+        self.0.child("succeeded")
+    }
+    pub fn failed(&self) -> Ref<Vec<Val<String>>> {
+        self.0.child("failed")
     }
 }
 
@@ -6097,6 +8112,47 @@ impl VolumeDeviceRef {
     }
 }
 
+/// VolumeHealthCondition is the Kubernetes API type, every field taking a Val.
+#[derive(Default)]
+pub struct VolumeHealthCondition {
+    pub status: Val<String>,
+    pub reason: Val<String>,
+    pub message: Val<String>,
+}
+
+impl IntoValue for VolumeHealthCondition {
+    fn into_value(self) -> Value {
+        fields(vec![("status", self.status.into_value()), ("reason", self.reason.into_value()), ("message", self.message.into_value())])
+    }
+}
+
+impl From<VolumeHealthCondition> for Val<VolumeHealthCondition> {
+    fn from(x: VolumeHealthCondition) -> Self {
+        as_val(x)
+    }
+}
+
+/// VolumeHealthConditionRef reads a VolumeHealthCondition through its fields.
+pub struct VolumeHealthConditionRef(pub Ref<VolumeHealthCondition>);
+
+impl From<Ref<VolumeHealthCondition>> for VolumeHealthConditionRef {
+    fn from(r: Ref<VolumeHealthCondition>) -> Self {
+        VolumeHealthConditionRef(r)
+    }
+}
+
+impl VolumeHealthConditionRef {
+    pub fn status(&self) -> Ref<String> {
+        self.0.child("status")
+    }
+    pub fn reason(&self) -> Ref<String> {
+        self.0.child("reason")
+    }
+    pub fn message(&self) -> Ref<String> {
+        self.0.child("message")
+    }
+}
+
 /// VolumeMount is the Kubernetes API type, every field taking a Val.
 #[derive(Default)]
 pub struct VolumeMount {
@@ -6155,6 +8211,55 @@ impl VolumeMountRef {
     }
     pub fn bind_mount_options(&self) -> Ref<Vec<Val<String>>> {
         self.0.child("bindMountOptions")
+    }
+}
+
+/// VolumeMountStatus is the Kubernetes API type, every field taking a Val.
+#[derive(Default)]
+pub struct VolumeMountStatus {
+    pub name: Val<String>,
+    pub mount_path: Val<String>,
+    pub read_only: Val<bool>,
+    pub recursive_read_only: Val<String>,
+    pub volume_status: Val<VolumeStatus>,
+}
+
+impl IntoValue for VolumeMountStatus {
+    fn into_value(self) -> Value {
+        fields(vec![("name", self.name.into_value()), ("mountPath", self.mount_path.into_value()), ("readOnly", self.read_only.into_value()), ("recursiveReadOnly", self.recursive_read_only.into_value()), ("volumeStatus", self.volume_status.into_value())])
+    }
+}
+
+impl From<VolumeMountStatus> for Val<VolumeMountStatus> {
+    fn from(x: VolumeMountStatus) -> Self {
+        as_val(x)
+    }
+}
+
+/// VolumeMountStatusRef reads a VolumeMountStatus through its fields.
+pub struct VolumeMountStatusRef(pub Ref<VolumeMountStatus>);
+
+impl From<Ref<VolumeMountStatus>> for VolumeMountStatusRef {
+    fn from(r: Ref<VolumeMountStatus>) -> Self {
+        VolumeMountStatusRef(r)
+    }
+}
+
+impl VolumeMountStatusRef {
+    pub fn name(&self) -> Ref<String> {
+        self.0.child("name")
+    }
+    pub fn mount_path(&self) -> Ref<String> {
+        self.0.child("mountPath")
+    }
+    pub fn read_only(&self) -> Ref<bool> {
+        self.0.child("readOnly")
+    }
+    pub fn recursive_read_only(&self) -> Ref<String> {
+        self.0.child("recursiveReadOnly")
+    }
+    pub fn volume_status(&self) -> VolumeStatusRef {
+        VolumeStatusRef(self.0.child("volumeStatus"))
     }
 }
 
@@ -6397,6 +8502,39 @@ impl VolumeSourceRef {
     }
 }
 
+/// VolumeStatus is the Kubernetes API type, every field taking a Val.
+#[derive(Default)]
+pub struct VolumeStatus {
+    pub image: Val<ImageVolumeStatus>,
+}
+
+impl IntoValue for VolumeStatus {
+    fn into_value(self) -> Value {
+        fields(vec![("image", self.image.into_value())])
+    }
+}
+
+impl From<VolumeStatus> for Val<VolumeStatus> {
+    fn from(x: VolumeStatus) -> Self {
+        as_val(x)
+    }
+}
+
+/// VolumeStatusRef reads a VolumeStatus through its fields.
+pub struct VolumeStatusRef(pub Ref<VolumeStatus>);
+
+impl From<Ref<VolumeStatus>> for VolumeStatusRef {
+    fn from(r: Ref<VolumeStatus>) -> Self {
+        VolumeStatusRef(r)
+    }
+}
+
+impl VolumeStatusRef {
+    pub fn image(&self) -> ImageVolumeStatusRef {
+        ImageVolumeStatusRef(self.0.child("image"))
+    }
+}
+
 /// VsphereVirtualDiskVolumeSource is the Kubernetes API type, every field taking a Val.
 #[derive(Default)]
 pub struct VsphereVirtualDiskVolumeSource {
@@ -6521,5 +8659,264 @@ impl WindowsSecurityContextOptionsRef {
     }
     pub fn host_process(&self) -> Ref<bool> {
         self.0.child("hostProcess")
+    }
+}
+
+/// WorkloadPodGroupAllDisruptionMode is the Kubernetes API type, every field taking a Val.
+#[derive(Default)]
+pub struct WorkloadPodGroupAllDisruptionMode {
+}
+
+impl IntoValue for WorkloadPodGroupAllDisruptionMode {
+    fn into_value(self) -> Value {
+        fields(vec![])
+    }
+}
+
+impl From<WorkloadPodGroupAllDisruptionMode> for Val<WorkloadPodGroupAllDisruptionMode> {
+    fn from(x: WorkloadPodGroupAllDisruptionMode) -> Self {
+        as_val(x)
+    }
+}
+
+/// WorkloadPodGroupAllDisruptionModeRef reads a WorkloadPodGroupAllDisruptionMode through its fields.
+pub struct WorkloadPodGroupAllDisruptionModeRef(pub Ref<WorkloadPodGroupAllDisruptionMode>);
+
+impl From<Ref<WorkloadPodGroupAllDisruptionMode>> for WorkloadPodGroupAllDisruptionModeRef {
+    fn from(r: Ref<WorkloadPodGroupAllDisruptionMode>) -> Self {
+        WorkloadPodGroupAllDisruptionModeRef(r)
+    }
+}
+
+/// WorkloadPodGroupBasicSchedulingPolicy is the Kubernetes API type, every field taking a Val.
+#[derive(Default)]
+pub struct WorkloadPodGroupBasicSchedulingPolicy {
+}
+
+impl IntoValue for WorkloadPodGroupBasicSchedulingPolicy {
+    fn into_value(self) -> Value {
+        fields(vec![])
+    }
+}
+
+impl From<WorkloadPodGroupBasicSchedulingPolicy> for Val<WorkloadPodGroupBasicSchedulingPolicy> {
+    fn from(x: WorkloadPodGroupBasicSchedulingPolicy) -> Self {
+        as_val(x)
+    }
+}
+
+/// WorkloadPodGroupBasicSchedulingPolicyRef reads a WorkloadPodGroupBasicSchedulingPolicy through its fields.
+pub struct WorkloadPodGroupBasicSchedulingPolicyRef(pub Ref<WorkloadPodGroupBasicSchedulingPolicy>);
+
+impl From<Ref<WorkloadPodGroupBasicSchedulingPolicy>> for WorkloadPodGroupBasicSchedulingPolicyRef {
+    fn from(r: Ref<WorkloadPodGroupBasicSchedulingPolicy>) -> Self {
+        WorkloadPodGroupBasicSchedulingPolicyRef(r)
+    }
+}
+
+/// WorkloadPodGroupDisruptionMode is the Kubernetes API type, every field taking a Val.
+#[derive(Default)]
+pub struct WorkloadPodGroupDisruptionMode {
+    pub single: Val<WorkloadPodGroupSingleDisruptionMode>,
+    pub all: Val<WorkloadPodGroupAllDisruptionMode>,
+}
+
+impl IntoValue for WorkloadPodGroupDisruptionMode {
+    fn into_value(self) -> Value {
+        fields(vec![("single", self.single.into_value()), ("all", self.all.into_value())])
+    }
+}
+
+impl From<WorkloadPodGroupDisruptionMode> for Val<WorkloadPodGroupDisruptionMode> {
+    fn from(x: WorkloadPodGroupDisruptionMode) -> Self {
+        as_val(x)
+    }
+}
+
+/// WorkloadPodGroupDisruptionModeRef reads a WorkloadPodGroupDisruptionMode through its fields.
+pub struct WorkloadPodGroupDisruptionModeRef(pub Ref<WorkloadPodGroupDisruptionMode>);
+
+impl From<Ref<WorkloadPodGroupDisruptionMode>> for WorkloadPodGroupDisruptionModeRef {
+    fn from(r: Ref<WorkloadPodGroupDisruptionMode>) -> Self {
+        WorkloadPodGroupDisruptionModeRef(r)
+    }
+}
+
+impl WorkloadPodGroupDisruptionModeRef {
+    pub fn single(&self) -> WorkloadPodGroupSingleDisruptionModeRef {
+        WorkloadPodGroupSingleDisruptionModeRef(self.0.child("single"))
+    }
+    pub fn all(&self) -> WorkloadPodGroupAllDisruptionModeRef {
+        WorkloadPodGroupAllDisruptionModeRef(self.0.child("all"))
+    }
+}
+
+/// WorkloadPodGroupGangSchedulingPolicy is the Kubernetes API type, every field taking a Val.
+#[derive(Default)]
+pub struct WorkloadPodGroupGangSchedulingPolicy {
+    pub min_count: Val<i64>,
+}
+
+impl IntoValue for WorkloadPodGroupGangSchedulingPolicy {
+    fn into_value(self) -> Value {
+        fields(vec![("minCount", self.min_count.into_value())])
+    }
+}
+
+impl From<WorkloadPodGroupGangSchedulingPolicy> for Val<WorkloadPodGroupGangSchedulingPolicy> {
+    fn from(x: WorkloadPodGroupGangSchedulingPolicy) -> Self {
+        as_val(x)
+    }
+}
+
+/// WorkloadPodGroupGangSchedulingPolicyRef reads a WorkloadPodGroupGangSchedulingPolicy through its fields.
+pub struct WorkloadPodGroupGangSchedulingPolicyRef(pub Ref<WorkloadPodGroupGangSchedulingPolicy>);
+
+impl From<Ref<WorkloadPodGroupGangSchedulingPolicy>> for WorkloadPodGroupGangSchedulingPolicyRef {
+    fn from(r: Ref<WorkloadPodGroupGangSchedulingPolicy>) -> Self {
+        WorkloadPodGroupGangSchedulingPolicyRef(r)
+    }
+}
+
+impl WorkloadPodGroupGangSchedulingPolicyRef {
+    pub fn min_count(&self) -> Ref<i64> {
+        self.0.child("minCount")
+    }
+}
+
+/// WorkloadPodGroupResourceClaim is the Kubernetes API type, every field taking a Val.
+#[derive(Default)]
+pub struct WorkloadPodGroupResourceClaim {
+    pub name: Val<String>,
+    pub resource_claim_name: Val<String>,
+    pub resource_claim_template_name: Val<String>,
+}
+
+impl IntoValue for WorkloadPodGroupResourceClaim {
+    fn into_value(self) -> Value {
+        fields(vec![("name", self.name.into_value()), ("resourceClaimName", self.resource_claim_name.into_value()), ("resourceClaimTemplateName", self.resource_claim_template_name.into_value())])
+    }
+}
+
+impl From<WorkloadPodGroupResourceClaim> for Val<WorkloadPodGroupResourceClaim> {
+    fn from(x: WorkloadPodGroupResourceClaim) -> Self {
+        as_val(x)
+    }
+}
+
+/// WorkloadPodGroupResourceClaimRef reads a WorkloadPodGroupResourceClaim through its fields.
+pub struct WorkloadPodGroupResourceClaimRef(pub Ref<WorkloadPodGroupResourceClaim>);
+
+impl From<Ref<WorkloadPodGroupResourceClaim>> for WorkloadPodGroupResourceClaimRef {
+    fn from(r: Ref<WorkloadPodGroupResourceClaim>) -> Self {
+        WorkloadPodGroupResourceClaimRef(r)
+    }
+}
+
+impl WorkloadPodGroupResourceClaimRef {
+    pub fn name(&self) -> Ref<String> {
+        self.0.child("name")
+    }
+    pub fn resource_claim_name(&self) -> Ref<String> {
+        self.0.child("resourceClaimName")
+    }
+    pub fn resource_claim_template_name(&self) -> Ref<String> {
+        self.0.child("resourceClaimTemplateName")
+    }
+}
+
+/// WorkloadPodGroupSchedulingConstraints is the Kubernetes API type, every field taking a Val.
+#[derive(Default)]
+pub struct WorkloadPodGroupSchedulingConstraints {
+    pub topology: Val<Vec<Val<TopologyConstraint>>>,
+}
+
+impl IntoValue for WorkloadPodGroupSchedulingConstraints {
+    fn into_value(self) -> Value {
+        fields(vec![("topology", self.topology.into_value())])
+    }
+}
+
+impl From<WorkloadPodGroupSchedulingConstraints> for Val<WorkloadPodGroupSchedulingConstraints> {
+    fn from(x: WorkloadPodGroupSchedulingConstraints) -> Self {
+        as_val(x)
+    }
+}
+
+/// WorkloadPodGroupSchedulingConstraintsRef reads a WorkloadPodGroupSchedulingConstraints through its fields.
+pub struct WorkloadPodGroupSchedulingConstraintsRef(pub Ref<WorkloadPodGroupSchedulingConstraints>);
+
+impl From<Ref<WorkloadPodGroupSchedulingConstraints>> for WorkloadPodGroupSchedulingConstraintsRef {
+    fn from(r: Ref<WorkloadPodGroupSchedulingConstraints>) -> Self {
+        WorkloadPodGroupSchedulingConstraintsRef(r)
+    }
+}
+
+impl WorkloadPodGroupSchedulingConstraintsRef {
+    pub fn topology(&self) -> Ref<Vec<Val<TopologyConstraint>>> {
+        self.0.child("topology")
+    }
+}
+
+/// WorkloadPodGroupSchedulingPolicy is the Kubernetes API type, every field taking a Val.
+#[derive(Default)]
+pub struct WorkloadPodGroupSchedulingPolicy {
+    pub basic: Val<WorkloadPodGroupBasicSchedulingPolicy>,
+    pub gang: Val<WorkloadPodGroupGangSchedulingPolicy>,
+}
+
+impl IntoValue for WorkloadPodGroupSchedulingPolicy {
+    fn into_value(self) -> Value {
+        fields(vec![("basic", self.basic.into_value()), ("gang", self.gang.into_value())])
+    }
+}
+
+impl From<WorkloadPodGroupSchedulingPolicy> for Val<WorkloadPodGroupSchedulingPolicy> {
+    fn from(x: WorkloadPodGroupSchedulingPolicy) -> Self {
+        as_val(x)
+    }
+}
+
+/// WorkloadPodGroupSchedulingPolicyRef reads a WorkloadPodGroupSchedulingPolicy through its fields.
+pub struct WorkloadPodGroupSchedulingPolicyRef(pub Ref<WorkloadPodGroupSchedulingPolicy>);
+
+impl From<Ref<WorkloadPodGroupSchedulingPolicy>> for WorkloadPodGroupSchedulingPolicyRef {
+    fn from(r: Ref<WorkloadPodGroupSchedulingPolicy>) -> Self {
+        WorkloadPodGroupSchedulingPolicyRef(r)
+    }
+}
+
+impl WorkloadPodGroupSchedulingPolicyRef {
+    pub fn basic(&self) -> WorkloadPodGroupBasicSchedulingPolicyRef {
+        WorkloadPodGroupBasicSchedulingPolicyRef(self.0.child("basic"))
+    }
+    pub fn gang(&self) -> WorkloadPodGroupGangSchedulingPolicyRef {
+        WorkloadPodGroupGangSchedulingPolicyRef(self.0.child("gang"))
+    }
+}
+
+/// WorkloadPodGroupSingleDisruptionMode is the Kubernetes API type, every field taking a Val.
+#[derive(Default)]
+pub struct WorkloadPodGroupSingleDisruptionMode {
+}
+
+impl IntoValue for WorkloadPodGroupSingleDisruptionMode {
+    fn into_value(self) -> Value {
+        fields(vec![])
+    }
+}
+
+impl From<WorkloadPodGroupSingleDisruptionMode> for Val<WorkloadPodGroupSingleDisruptionMode> {
+    fn from(x: WorkloadPodGroupSingleDisruptionMode) -> Self {
+        as_val(x)
+    }
+}
+
+/// WorkloadPodGroupSingleDisruptionModeRef reads a WorkloadPodGroupSingleDisruptionMode through its fields.
+pub struct WorkloadPodGroupSingleDisruptionModeRef(pub Ref<WorkloadPodGroupSingleDisruptionMode>);
+
+impl From<Ref<WorkloadPodGroupSingleDisruptionMode>> for WorkloadPodGroupSingleDisruptionModeRef {
+    fn from(r: Ref<WorkloadPodGroupSingleDisruptionMode>) -> Self {
+        WorkloadPodGroupSingleDisruptionModeRef(r)
     }
 }

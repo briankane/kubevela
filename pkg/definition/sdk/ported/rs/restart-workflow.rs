@@ -1,6 +1,7 @@
 // restart-workflow, generated from its CUE by structured.GenerateSDK.
 use vela_definitions::*;
 use vela_definitions::providers::*;
+use vela_definitions::k8s::{Job, JobRef};
 
 /// restart_workflow publishes restart-workflow.
 pub fn restart_workflow() -> String {
@@ -8,7 +9,7 @@ pub fn restart_workflow() -> String {
 	let job_ = def("job");
 	let paramCount = hidden("paramCount");
 	let script = hidden("script");
-	let job__ = KUBE_APPLY.result("job");
+	let job__ = KUBE_APPLY.of(JobRef).result("job");
 	let params = local("params");
 	WorkflowStepDefinition {
 		name: "restart-workflow",
@@ -62,7 +63,7 @@ pub fn restart_workflow() -> String {
 				// A recurring interval, passed as the duration.
 				script => fmt!("VALUE=\"{}\"\nkubectl annotate application {} -n {} app.oam.dev/restart-workflow=\"$VALUE\" --overwrite", p("every"), ctx().get("name"), ctx().get("namespace")),
 			},
-			"job" => call(KUBE_APPLY, KubeApplyParams {
+			"job" => call(KUBE_APPLY.of(JobRef), KubeApplyParamsOf::<Job> {
 				value: as_val(job(obj! {
 					"metadata" => obj! {
 						"name" => fmt!("{}-restart-workflow-{}", ctx().get("name"), ctx().get("stepSessionID")),

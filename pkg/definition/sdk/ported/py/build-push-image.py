@@ -5,7 +5,8 @@ from vela_definitions.define import (If, Let, call, context, decl, def_, eq, lis
 from vela_definitions.roles import define_workflow_step
 from vela_definitions.kinds import pod
 from vela_definitions.stdlib import strings
-from vela_definitions.providers import BuiltinConditionalWait, KubeApply, KubeApplyParams, KubeRead, KubeReadParams, UtilLog, UtilLogParams
+from vela_definitions.k8s import PodRef
+from vela_definitions.providers import BuiltinConditionalWait, KubeApply, KubeApplyParamsOf, KubeRead, KubeReadParamsOf, UtilLog, UtilLogParams
 
 p = param_refs()
 ctx = context()
@@ -14,7 +15,7 @@ address = local("address")
 build = local("build")
 creds = local("creds")
 pod_ = local("pod")
-read = KubeRead.result("read")
+read = KubeRead.of(PodRef).result("read")
 url = local("url")
 
 print(define_workflow_step(
@@ -63,7 +64,7 @@ print(define_workflow_step(
 				"value": build,
 			},
 		},
-		"kaniko": call(KubeApply, KubeApplyParams(
+		"kaniko": call(KubeApply.of(PodRef), KubeApplyParamsOf(
 			value=pod({
 				"metadata": {
 					"name": pod_,
@@ -140,7 +141,7 @@ print(define_workflow_step(
 				],
 			},
 		)),
-		"read": call(KubeRead, KubeReadParams(
+		"read": call(KubeRead.of(PodRef), KubeReadParamsOf(
 			value=pod({
 				"metadata": {
 					"name": pod_,
@@ -149,9 +150,9 @@ print(define_workflow_step(
 			}),
 		)),
 		"wait": BuiltinConditionalWait.with_({
-			If(read.returns().value.get("status").is_set()): {
+			If(read.returns().value.status.is_set()): {
 				"$params": {
-					"continue": eq(read.returns().value.get("status", "phase"), "Succeeded"),
+					"continue": eq(read.returns().value.status.phase, "Succeeded"),
 				},
 			},
 		}),

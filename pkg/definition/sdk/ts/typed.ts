@@ -337,6 +337,9 @@ export function context(): Ref<Dyn> { return ref<Dyn>("context"); }
 /** cue is CUE written as is. */
 export function cue<T = Dyn>(src: string): Ref<T> { return ref<T>(src); }
 
+/** cast is v placed where a value of type T goes, unchecked: an object built with conditional fields, which T's type can't hold. */
+export function cast<T>(v: unknown): Expr<T> { return v as Expr<T>; }
+
 /** eq, ne, not, and and or build conditions of any values. */
 export function eq(a: unknown, b: unknown): Ref<boolean> { return ref(`(${cueOf(a)} == ${cueOf(b)})`); }
 export function ne(a: unknown, b: unknown): Ref<boolean> { return ref(`(${cueOf(a)} != ${cueOf(b)})`); }

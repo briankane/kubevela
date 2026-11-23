@@ -326,6 +326,39 @@ func (r ConditionRef) Reason() Ref[string] { return Child[string](r.Ref, "reason
 
 func (r ConditionRef) Message() Ref[string] { return Child[string](r.Ref, "message") }
 
+// ConfigMap is the Kubernetes API type, with every field taking a Val.
+type ConfigMap struct {
+	ValOf[ConfigMap] `json:"-"`
+	ApiVersion       Val[string]            `json:"apiVersion,omitzero"`
+	Kind             Val[string]            `json:"kind,omitzero"`
+	Metadata         Val[ObjectMeta]        `json:"metadata,omitzero"`
+	Immutable        Val[bool]              `json:"immutable,omitzero"`
+	Data             Val[map[string]string] `json:"data,omitzero"`
+	BinaryData       Val[map[string]string] `json:"binaryData,omitzero"`
+}
+
+// ConfigMapRef reads a ConfigMap through its fields.
+type ConfigMapRef struct{ Ref[ConfigMap] }
+
+// ConfigMapAt reads r through its fields.
+func ConfigMapAt(r Ref[ConfigMap]) ConfigMapRef { return ConfigMapRef{r} }
+
+func (r ConfigMapRef) ApiVersion() Ref[string] { return Child[string](r.Ref, "apiVersion") }
+
+func (r ConfigMapRef) Kind() Ref[string] { return Child[string](r.Ref, "kind") }
+
+func (r ConfigMapRef) Metadata() ObjectMetaRef {
+	return ObjectMetaAt(Child[ObjectMeta](r.Ref, "metadata"))
+}
+
+func (r ConfigMapRef) Immutable() Ref[bool] { return Child[bool](r.Ref, "immutable") }
+
+func (r ConfigMapRef) Data() Ref[map[string]string] { return Child[map[string]string](r.Ref, "data") }
+
+func (r ConfigMapRef) BinaryData() Ref[map[string]string] {
+	return Child[map[string]string](r.Ref, "binaryData")
+}
+
 // ConfigMapEnvSource is the Kubernetes API type, with every field taking a Val.
 type ConfigMapEnvSource struct {
 	ValOf[ConfigMapEnvSource] `json:"-"`
@@ -523,6 +556,36 @@ func (r ContainerRef) StdinOnce() Ref[bool] { return Child[bool](r.Ref, "stdinOn
 
 func (r ContainerRef) Tty() Ref[bool] { return Child[bool](r.Ref, "tty") }
 
+// ContainerExtendedResourceRequest is the Kubernetes API type, with every field taking a Val.
+type ContainerExtendedResourceRequest struct {
+	ValOf[ContainerExtendedResourceRequest] `json:"-"`
+	ContainerName                           Val[string] `json:"containerName,omitzero"`
+	ResourceName                            Val[string] `json:"resourceName,omitzero"`
+	RequestName                             Val[string] `json:"requestName,omitzero"`
+}
+
+// ContainerExtendedResourceRequestRef reads a ContainerExtendedResourceRequest through its fields.
+type ContainerExtendedResourceRequestRef struct {
+	Ref[ContainerExtendedResourceRequest]
+}
+
+// ContainerExtendedResourceRequestAt reads r through its fields.
+func ContainerExtendedResourceRequestAt(r Ref[ContainerExtendedResourceRequest]) ContainerExtendedResourceRequestRef {
+	return ContainerExtendedResourceRequestRef{r}
+}
+
+func (r ContainerExtendedResourceRequestRef) ContainerName() Ref[string] {
+	return Child[string](r.Ref, "containerName")
+}
+
+func (r ContainerExtendedResourceRequestRef) ResourceName() Ref[string] {
+	return Child[string](r.Ref, "resourceName")
+}
+
+func (r ContainerExtendedResourceRequestRef) RequestName() Ref[string] {
+	return Child[string](r.Ref, "requestName")
+}
+
 // ContainerPort is the Kubernetes API type, with every field taking a Val.
 type ContainerPort struct {
 	ValOf[ContainerPort] `json:"-"`
@@ -615,6 +678,193 @@ func (r ContainerRestartRuleOnExitCodesRef) Operator() Ref[string] {
 }
 
 func (r ContainerRestartRuleOnExitCodesRef) Values() Ref[[]int] { return Child[[]int](r.Ref, "values") }
+
+// ContainerState is the Kubernetes API type, with every field taking a Val.
+type ContainerState struct {
+	ValOf[ContainerState] `json:"-"`
+	Waiting               Val[ContainerStateWaiting]    `json:"waiting,omitzero"`
+	Running               Val[ContainerStateRunning]    `json:"running,omitzero"`
+	Terminated            Val[ContainerStateTerminated] `json:"terminated,omitzero"`
+}
+
+// ContainerStateRef reads a ContainerState through its fields.
+type ContainerStateRef struct{ Ref[ContainerState] }
+
+// ContainerStateAt reads r through its fields.
+func ContainerStateAt(r Ref[ContainerState]) ContainerStateRef { return ContainerStateRef{r} }
+
+func (r ContainerStateRef) Waiting() ContainerStateWaitingRef {
+	return ContainerStateWaitingAt(Child[ContainerStateWaiting](r.Ref, "waiting"))
+}
+
+func (r ContainerStateRef) Running() ContainerStateRunningRef {
+	return ContainerStateRunningAt(Child[ContainerStateRunning](r.Ref, "running"))
+}
+
+func (r ContainerStateRef) Terminated() ContainerStateTerminatedRef {
+	return ContainerStateTerminatedAt(Child[ContainerStateTerminated](r.Ref, "terminated"))
+}
+
+// ContainerStateRunning is the Kubernetes API type, with every field taking a Val.
+type ContainerStateRunning struct {
+	ValOf[ContainerStateRunning] `json:"-"`
+	StartedAt                    Val[string] `json:"startedAt,omitzero"`
+}
+
+// ContainerStateRunningRef reads a ContainerStateRunning through its fields.
+type ContainerStateRunningRef struct{ Ref[ContainerStateRunning] }
+
+// ContainerStateRunningAt reads r through its fields.
+func ContainerStateRunningAt(r Ref[ContainerStateRunning]) ContainerStateRunningRef {
+	return ContainerStateRunningRef{r}
+}
+
+func (r ContainerStateRunningRef) StartedAt() Ref[string] { return Child[string](r.Ref, "startedAt") }
+
+// ContainerStateTerminated is the Kubernetes API type, with every field taking a Val.
+type ContainerStateTerminated struct {
+	ValOf[ContainerStateTerminated] `json:"-"`
+	ExitCode                        Val[int]    `json:"exitCode,omitzero"`
+	Signal                          Val[int]    `json:"signal,omitzero"`
+	Reason                          Val[string] `json:"reason,omitzero"`
+	Message                         Val[string] `json:"message,omitzero"`
+	StartedAt                       Val[string] `json:"startedAt,omitzero"`
+	FinishedAt                      Val[string] `json:"finishedAt,omitzero"`
+	ContainerID                     Val[string] `json:"containerID,omitzero"`
+}
+
+// ContainerStateTerminatedRef reads a ContainerStateTerminated through its fields.
+type ContainerStateTerminatedRef struct{ Ref[ContainerStateTerminated] }
+
+// ContainerStateTerminatedAt reads r through its fields.
+func ContainerStateTerminatedAt(r Ref[ContainerStateTerminated]) ContainerStateTerminatedRef {
+	return ContainerStateTerminatedRef{r}
+}
+
+func (r ContainerStateTerminatedRef) ExitCode() Ref[int] { return Child[int](r.Ref, "exitCode") }
+
+func (r ContainerStateTerminatedRef) Signal() Ref[int] { return Child[int](r.Ref, "signal") }
+
+func (r ContainerStateTerminatedRef) Reason() Ref[string] { return Child[string](r.Ref, "reason") }
+
+func (r ContainerStateTerminatedRef) Message() Ref[string] { return Child[string](r.Ref, "message") }
+
+func (r ContainerStateTerminatedRef) StartedAt() Ref[string] {
+	return Child[string](r.Ref, "startedAt")
+}
+
+func (r ContainerStateTerminatedRef) FinishedAt() Ref[string] {
+	return Child[string](r.Ref, "finishedAt")
+}
+
+func (r ContainerStateTerminatedRef) ContainerID() Ref[string] {
+	return Child[string](r.Ref, "containerID")
+}
+
+// ContainerStateWaiting is the Kubernetes API type, with every field taking a Val.
+type ContainerStateWaiting struct {
+	ValOf[ContainerStateWaiting] `json:"-"`
+	Reason                       Val[string] `json:"reason,omitzero"`
+	Message                      Val[string] `json:"message,omitzero"`
+}
+
+// ContainerStateWaitingRef reads a ContainerStateWaiting through its fields.
+type ContainerStateWaitingRef struct{ Ref[ContainerStateWaiting] }
+
+// ContainerStateWaitingAt reads r through its fields.
+func ContainerStateWaitingAt(r Ref[ContainerStateWaiting]) ContainerStateWaitingRef {
+	return ContainerStateWaitingRef{r}
+}
+
+func (r ContainerStateWaitingRef) Reason() Ref[string] { return Child[string](r.Ref, "reason") }
+
+func (r ContainerStateWaitingRef) Message() Ref[string] { return Child[string](r.Ref, "message") }
+
+// ContainerStatus is the Kubernetes API type, with every field taking a Val.
+type ContainerStatus struct {
+	ValOf[ContainerStatus]   `json:"-"`
+	Name                     Val[string]               `json:"name,omitzero"`
+	State                    Val[ContainerState]       `json:"state,omitzero"`
+	LastState                Val[ContainerState]       `json:"lastState,omitzero"`
+	Ready                    Val[bool]                 `json:"ready,omitzero"`
+	RestartCount             Val[int]                  `json:"restartCount,omitzero"`
+	Image                    Val[string]               `json:"image,omitzero"`
+	ImageID                  Val[string]               `json:"imageID,omitzero"`
+	ContainerID              Val[string]               `json:"containerID,omitzero"`
+	Started                  Val[bool]                 `json:"started,omitzero"`
+	AllocatedResources       Val[map[string]string]    `json:"allocatedResources,omitzero"`
+	Resources                Val[ResourceRequirements] `json:"resources,omitzero"`
+	VolumeMounts             Val[[]VolumeMountStatus]  `json:"volumeMounts,omitzero"`
+	User                     Val[ContainerUser]        `json:"user,omitzero"`
+	AllocatedResourcesStatus Val[[]ResourceStatus]     `json:"allocatedResourcesStatus,omitzero"`
+	StopSignal               Val[string]               `json:"stopSignal,omitzero"`
+}
+
+// ContainerStatusRef reads a ContainerStatus through its fields.
+type ContainerStatusRef struct{ Ref[ContainerStatus] }
+
+// ContainerStatusAt reads r through its fields.
+func ContainerStatusAt(r Ref[ContainerStatus]) ContainerStatusRef { return ContainerStatusRef{r} }
+
+func (r ContainerStatusRef) Name() Ref[string] { return Child[string](r.Ref, "name") }
+
+func (r ContainerStatusRef) State() ContainerStateRef {
+	return ContainerStateAt(Child[ContainerState](r.Ref, "state"))
+}
+
+func (r ContainerStatusRef) LastState() ContainerStateRef {
+	return ContainerStateAt(Child[ContainerState](r.Ref, "lastState"))
+}
+
+func (r ContainerStatusRef) Ready() Ref[bool] { return Child[bool](r.Ref, "ready") }
+
+func (r ContainerStatusRef) RestartCount() Ref[int] { return Child[int](r.Ref, "restartCount") }
+
+func (r ContainerStatusRef) Image() Ref[string] { return Child[string](r.Ref, "image") }
+
+func (r ContainerStatusRef) ImageID() Ref[string] { return Child[string](r.Ref, "imageID") }
+
+func (r ContainerStatusRef) ContainerID() Ref[string] { return Child[string](r.Ref, "containerID") }
+
+func (r ContainerStatusRef) Started() Ref[bool] { return Child[bool](r.Ref, "started") }
+
+func (r ContainerStatusRef) AllocatedResources() Ref[map[string]string] {
+	return Child[map[string]string](r.Ref, "allocatedResources")
+}
+
+func (r ContainerStatusRef) Resources() ResourceRequirementsRef {
+	return ResourceRequirementsAt(Child[ResourceRequirements](r.Ref, "resources"))
+}
+
+func (r ContainerStatusRef) VolumeMounts() Ref[[]VolumeMountStatus] {
+	return Child[[]VolumeMountStatus](r.Ref, "volumeMounts")
+}
+
+func (r ContainerStatusRef) User() ContainerUserRef {
+	return ContainerUserAt(Child[ContainerUser](r.Ref, "user"))
+}
+
+func (r ContainerStatusRef) AllocatedResourcesStatus() Ref[[]ResourceStatus] {
+	return Child[[]ResourceStatus](r.Ref, "allocatedResourcesStatus")
+}
+
+func (r ContainerStatusRef) StopSignal() Ref[string] { return Child[string](r.Ref, "stopSignal") }
+
+// ContainerUser is the Kubernetes API type, with every field taking a Val.
+type ContainerUser struct {
+	ValOf[ContainerUser] `json:"-"`
+	Linux                Val[LinuxContainerUser] `json:"linux,omitzero"`
+}
+
+// ContainerUserRef reads a ContainerUser through its fields.
+type ContainerUserRef struct{ Ref[ContainerUser] }
+
+// ContainerUserAt reads r through its fields.
+func ContainerUserAt(r Ref[ContainerUser]) ContainerUserRef { return ContainerUserRef{r} }
+
+func (r ContainerUserRef) Linux() LinuxContainerUserRef {
+	return LinuxContainerUserAt(Child[LinuxContainerUser](r.Ref, "linux"))
+}
 
 // Deployment is the Kubernetes API type, with every field taking a Val.
 type Deployment struct {
@@ -892,6 +1142,105 @@ func (r EmptyDirVolumeSourceRef) Medium() Ref[string] { return Child[string](r.R
 func (r EmptyDirVolumeSourceRef) SizeLimit() Ref[string] { return Child[string](r.Ref, "sizeLimit") }
 
 func (r EmptyDirVolumeSourceRef) Mode() Ref[int] { return Child[int](r.Ref, "mode") }
+
+// EndpointAddress is the Kubernetes API type, with every field taking a Val.
+type EndpointAddress struct {
+	ValOf[EndpointAddress] `json:"-"`
+	Ip                     Val[string]          `json:"ip,omitzero"`
+	Hostname               Val[string]          `json:"hostname,omitzero"`
+	NodeName               Val[string]          `json:"nodeName,omitzero"`
+	TargetRef              Val[ObjectReference] `json:"targetRef,omitzero"`
+}
+
+// EndpointAddressRef reads a EndpointAddress through its fields.
+type EndpointAddressRef struct{ Ref[EndpointAddress] }
+
+// EndpointAddressAt reads r through its fields.
+func EndpointAddressAt(r Ref[EndpointAddress]) EndpointAddressRef { return EndpointAddressRef{r} }
+
+func (r EndpointAddressRef) Ip() Ref[string] { return Child[string](r.Ref, "ip") }
+
+func (r EndpointAddressRef) Hostname() Ref[string] { return Child[string](r.Ref, "hostname") }
+
+func (r EndpointAddressRef) NodeName() Ref[string] { return Child[string](r.Ref, "nodeName") }
+
+func (r EndpointAddressRef) TargetRef() ObjectReferenceRef {
+	return ObjectReferenceAt(Child[ObjectReference](r.Ref, "targetRef"))
+}
+
+// EndpointPort is the Kubernetes API type, with every field taking a Val.
+type EndpointPort struct {
+	ValOf[EndpointPort] `json:"-"`
+	Name                Val[string] `json:"name,omitzero"`
+	Port                Val[int]    `json:"port,omitzero"`
+	Protocol            Val[string] `json:"protocol,omitzero"`
+	AppProtocol         Val[string] `json:"appProtocol,omitzero"`
+}
+
+// EndpointPortRef reads a EndpointPort through its fields.
+type EndpointPortRef struct{ Ref[EndpointPort] }
+
+// EndpointPortAt reads r through its fields.
+func EndpointPortAt(r Ref[EndpointPort]) EndpointPortRef { return EndpointPortRef{r} }
+
+func (r EndpointPortRef) Name() Ref[string] { return Child[string](r.Ref, "name") }
+
+func (r EndpointPortRef) Port() Ref[int] { return Child[int](r.Ref, "port") }
+
+func (r EndpointPortRef) Protocol() Ref[string] { return Child[string](r.Ref, "protocol") }
+
+func (r EndpointPortRef) AppProtocol() Ref[string] { return Child[string](r.Ref, "appProtocol") }
+
+// EndpointSubset is the Kubernetes API type, with every field taking a Val.
+type EndpointSubset struct {
+	ValOf[EndpointSubset] `json:"-"`
+	Addresses             Val[[]EndpointAddress] `json:"addresses,omitzero"`
+	NotReadyAddresses     Val[[]EndpointAddress] `json:"notReadyAddresses,omitzero"`
+	Ports                 Val[[]EndpointPort]    `json:"ports,omitzero"`
+}
+
+// EndpointSubsetRef reads a EndpointSubset through its fields.
+type EndpointSubsetRef struct{ Ref[EndpointSubset] }
+
+// EndpointSubsetAt reads r through its fields.
+func EndpointSubsetAt(r Ref[EndpointSubset]) EndpointSubsetRef { return EndpointSubsetRef{r} }
+
+func (r EndpointSubsetRef) Addresses() Ref[[]EndpointAddress] {
+	return Child[[]EndpointAddress](r.Ref, "addresses")
+}
+
+func (r EndpointSubsetRef) NotReadyAddresses() Ref[[]EndpointAddress] {
+	return Child[[]EndpointAddress](r.Ref, "notReadyAddresses")
+}
+
+func (r EndpointSubsetRef) Ports() Ref[[]EndpointPort] { return Child[[]EndpointPort](r.Ref, "ports") }
+
+// Endpoints is the Kubernetes API type, with every field taking a Val.
+type Endpoints struct {
+	ValOf[Endpoints] `json:"-"`
+	ApiVersion       Val[string]           `json:"apiVersion,omitzero"`
+	Kind             Val[string]           `json:"kind,omitzero"`
+	Metadata         Val[ObjectMeta]       `json:"metadata,omitzero"`
+	Subsets          Val[[]EndpointSubset] `json:"subsets,omitzero"`
+}
+
+// EndpointsRef reads a Endpoints through its fields.
+type EndpointsRef struct{ Ref[Endpoints] }
+
+// EndpointsAt reads r through its fields.
+func EndpointsAt(r Ref[Endpoints]) EndpointsRef { return EndpointsRef{r} }
+
+func (r EndpointsRef) ApiVersion() Ref[string] { return Child[string](r.Ref, "apiVersion") }
+
+func (r EndpointsRef) Kind() Ref[string] { return Child[string](r.Ref, "kind") }
+
+func (r EndpointsRef) Metadata() ObjectMetaRef {
+	return ObjectMetaAt(Child[ObjectMeta](r.Ref, "metadata"))
+}
+
+func (r EndpointsRef) Subsets() Ref[[]EndpointSubset] {
+	return Child[[]EndpointSubset](r.Ref, "subsets")
+}
 
 // EnvFromSource is the Kubernetes API type, with every field taking a Val.
 type EnvFromSource struct {
@@ -1479,7 +1828,7 @@ func (r GlusterfsVolumeSourceRef) ReadOnly() Ref[bool] { return Child[bool](r.Re
 type HTTPGetAction struct {
 	ValOf[HTTPGetAction] `json:"-"`
 	Path                 Val[string]       `json:"path,omitzero"`
-	Port                 Val[int]          `json:"port,omitzero"`
+	Port                 Val[IntOrString]  `json:"port,omitzero"`
 	Host                 Val[string]       `json:"host,omitzero"`
 	Scheme               Val[string]       `json:"scheme,omitzero"`
 	HttpHeaders          Val[[]HTTPHeader] `json:"httpHeaders,omitzero"`
@@ -1494,7 +1843,7 @@ func HTTPGetActionAt(r Ref[HTTPGetAction]) HTTPGetActionRef { return HTTPGetActi
 
 func (r HTTPGetActionRef) Path() Ref[string] { return Child[string](r.Ref, "path") }
 
-func (r HTTPGetActionRef) Port() Ref[int] { return Child[int](r.Ref, "port") }
+func (r HTTPGetActionRef) Port() Ref[IntOrString] { return Child[IntOrString](r.Ref, "port") }
 
 func (r HTTPGetActionRef) Host() Ref[string] { return Child[string](r.Ref, "host") }
 
@@ -1539,6 +1888,20 @@ func HostAliasAt(r Ref[HostAlias]) HostAliasRef { return HostAliasRef{r} }
 func (r HostAliasRef) Ip() Ref[string] { return Child[string](r.Ref, "ip") }
 
 func (r HostAliasRef) Hostnames() Ref[[]string] { return Child[[]string](r.Ref, "hostnames") }
+
+// HostIP is the Kubernetes API type, with every field taking a Val.
+type HostIP struct {
+	ValOf[HostIP] `json:"-"`
+	Ip            Val[string] `json:"ip,omitzero"`
+}
+
+// HostIPRef reads a HostIP through its fields.
+type HostIPRef struct{ Ref[HostIP] }
+
+// HostIPAt reads r through its fields.
+func HostIPAt(r Ref[HostIP]) HostIPRef { return HostIPRef{r} }
+
+func (r HostIPRef) Ip() Ref[string] { return Child[string](r.Ref, "ip") }
 
 // HostPathVolumeSource is the Kubernetes API type, with every field taking a Val.
 type HostPathVolumeSource struct {
@@ -1633,6 +1996,240 @@ func ImageVolumeSourceAt(r Ref[ImageVolumeSource]) ImageVolumeSourceRef {
 func (r ImageVolumeSourceRef) Reference() Ref[string] { return Child[string](r.Ref, "reference") }
 
 func (r ImageVolumeSourceRef) PullPolicy() Ref[string] { return Child[string](r.Ref, "pullPolicy") }
+
+// ImageVolumeStatus is the Kubernetes API type, with every field taking a Val.
+type ImageVolumeStatus struct {
+	ValOf[ImageVolumeStatus] `json:"-"`
+	ImageRef                 Val[string] `json:"imageRef,omitzero"`
+}
+
+// ImageVolumeStatusRef reads a ImageVolumeStatus through its fields.
+type ImageVolumeStatusRef struct{ Ref[ImageVolumeStatus] }
+
+// ImageVolumeStatusAt reads r through its fields.
+func ImageVolumeStatusAt(r Ref[ImageVolumeStatus]) ImageVolumeStatusRef {
+	return ImageVolumeStatusRef{r}
+}
+
+func (r ImageVolumeStatusRef) ImageRef() Ref[string] { return Child[string](r.Ref, "imageRef") }
+
+// Job is the Kubernetes API type, with every field taking a Val.
+type Job struct {
+	ValOf[Job] `json:"-"`
+	ApiVersion Val[string]     `json:"apiVersion,omitzero"`
+	Kind       Val[string]     `json:"kind,omitzero"`
+	Metadata   Val[ObjectMeta] `json:"metadata,omitzero"`
+	Spec       Val[JobSpec]    `json:"spec,omitzero"`
+	Status     Val[JobStatus]  `json:"status,omitzero"`
+}
+
+// JobRef reads a Job through its fields.
+type JobRef struct{ Ref[Job] }
+
+// JobAt reads r through its fields.
+func JobAt(r Ref[Job]) JobRef { return JobRef{r} }
+
+func (r JobRef) ApiVersion() Ref[string] { return Child[string](r.Ref, "apiVersion") }
+
+func (r JobRef) Kind() Ref[string] { return Child[string](r.Ref, "kind") }
+
+func (r JobRef) Metadata() ObjectMetaRef { return ObjectMetaAt(Child[ObjectMeta](r.Ref, "metadata")) }
+
+func (r JobRef) Spec() JobSpecRef { return JobSpecAt(Child[JobSpec](r.Ref, "spec")) }
+
+func (r JobRef) Status() JobStatusRef { return JobStatusAt(Child[JobStatus](r.Ref, "status")) }
+
+// JobCondition is the Kubernetes API type, with every field taking a Val.
+type JobCondition struct {
+	ValOf[JobCondition] `json:"-"`
+	Type                Val[string] `json:"type,omitzero"`
+	Status              Val[string] `json:"status,omitzero"`
+	LastProbeTime       Val[string] `json:"lastProbeTime,omitzero"`
+	LastTransitionTime  Val[string] `json:"lastTransitionTime,omitzero"`
+	Reason              Val[string] `json:"reason,omitzero"`
+	Message             Val[string] `json:"message,omitzero"`
+}
+
+// JobConditionRef reads a JobCondition through its fields.
+type JobConditionRef struct{ Ref[JobCondition] }
+
+// JobConditionAt reads r through its fields.
+func JobConditionAt(r Ref[JobCondition]) JobConditionRef { return JobConditionRef{r} }
+
+func (r JobConditionRef) Type() Ref[string] { return Child[string](r.Ref, "type") }
+
+func (r JobConditionRef) Status() Ref[string] { return Child[string](r.Ref, "status") }
+
+func (r JobConditionRef) LastProbeTime() Ref[string] { return Child[string](r.Ref, "lastProbeTime") }
+
+func (r JobConditionRef) LastTransitionTime() Ref[string] {
+	return Child[string](r.Ref, "lastTransitionTime")
+}
+
+func (r JobConditionRef) Reason() Ref[string] { return Child[string](r.Ref, "reason") }
+
+func (r JobConditionRef) Message() Ref[string] { return Child[string](r.Ref, "message") }
+
+// JobSchedulingConfiguration is the Kubernetes API type, with every field taking a Val.
+type JobSchedulingConfiguration struct {
+	ValOf[JobSchedulingConfiguration] `json:"-"`
+	SchedulingPolicy                  Val[WorkloadPodGroupSchedulingPolicy]      `json:"schedulingPolicy,omitzero"`
+	SchedulingConstraints             Val[WorkloadPodGroupSchedulingConstraints] `json:"schedulingConstraints,omitzero"`
+	DisruptionMode                    Val[WorkloadPodGroupDisruptionMode]        `json:"disruptionMode,omitzero"`
+	ResourceClaims                    Val[[]WorkloadPodGroupResourceClaim]       `json:"resourceClaims,omitzero"`
+}
+
+// JobSchedulingConfigurationRef reads a JobSchedulingConfiguration through its fields.
+type JobSchedulingConfigurationRef struct {
+	Ref[JobSchedulingConfiguration]
+}
+
+// JobSchedulingConfigurationAt reads r through its fields.
+func JobSchedulingConfigurationAt(r Ref[JobSchedulingConfiguration]) JobSchedulingConfigurationRef {
+	return JobSchedulingConfigurationRef{r}
+}
+
+func (r JobSchedulingConfigurationRef) SchedulingPolicy() WorkloadPodGroupSchedulingPolicyRef {
+	return WorkloadPodGroupSchedulingPolicyAt(Child[WorkloadPodGroupSchedulingPolicy](r.Ref, "schedulingPolicy"))
+}
+
+func (r JobSchedulingConfigurationRef) SchedulingConstraints() WorkloadPodGroupSchedulingConstraintsRef {
+	return WorkloadPodGroupSchedulingConstraintsAt(Child[WorkloadPodGroupSchedulingConstraints](r.Ref, "schedulingConstraints"))
+}
+
+func (r JobSchedulingConfigurationRef) DisruptionMode() WorkloadPodGroupDisruptionModeRef {
+	return WorkloadPodGroupDisruptionModeAt(Child[WorkloadPodGroupDisruptionMode](r.Ref, "disruptionMode"))
+}
+
+func (r JobSchedulingConfigurationRef) ResourceClaims() Ref[[]WorkloadPodGroupResourceClaim] {
+	return Child[[]WorkloadPodGroupResourceClaim](r.Ref, "resourceClaims")
+}
+
+// JobSpec is the Kubernetes API type, with every field taking a Val.
+type JobSpec struct {
+	ValOf[JobSpec]          `json:"-"`
+	Parallelism             Val[int]                        `json:"parallelism,omitzero"`
+	Completions             Val[int]                        `json:"completions,omitzero"`
+	ActiveDeadlineSeconds   Val[int]                        `json:"activeDeadlineSeconds,omitzero"`
+	PodFailurePolicy        Val[PodFailurePolicy]           `json:"podFailurePolicy,omitzero"`
+	SuccessPolicy           Val[SuccessPolicy]              `json:"successPolicy,omitzero"`
+	BackoffLimit            Val[int]                        `json:"backoffLimit,omitzero"`
+	BackoffLimitPerIndex    Val[int]                        `json:"backoffLimitPerIndex,omitzero"`
+	MaxFailedIndexes        Val[int]                        `json:"maxFailedIndexes,omitzero"`
+	Selector                Val[LabelSelector]              `json:"selector,omitzero"`
+	ManualSelector          Val[bool]                       `json:"manualSelector,omitzero"`
+	Template                Val[PodTemplateSpec]            `json:"template,omitzero"`
+	TtlSecondsAfterFinished Val[int]                        `json:"ttlSecondsAfterFinished,omitzero"`
+	CompletionMode          Val[string]                     `json:"completionMode,omitzero"`
+	Suspend                 Val[bool]                       `json:"suspend,omitzero"`
+	PodReplacementPolicy    Val[string]                     `json:"podReplacementPolicy,omitzero"`
+	ManagedBy               Val[string]                     `json:"managedBy,omitzero"`
+	Scheduling              Val[JobSchedulingConfiguration] `json:"scheduling,omitzero"`
+}
+
+// JobSpecRef reads a JobSpec through its fields.
+type JobSpecRef struct{ Ref[JobSpec] }
+
+// JobSpecAt reads r through its fields.
+func JobSpecAt(r Ref[JobSpec]) JobSpecRef { return JobSpecRef{r} }
+
+func (r JobSpecRef) Parallelism() Ref[int] { return Child[int](r.Ref, "parallelism") }
+
+func (r JobSpecRef) Completions() Ref[int] { return Child[int](r.Ref, "completions") }
+
+func (r JobSpecRef) ActiveDeadlineSeconds() Ref[int] {
+	return Child[int](r.Ref, "activeDeadlineSeconds")
+}
+
+func (r JobSpecRef) PodFailurePolicy() PodFailurePolicyRef {
+	return PodFailurePolicyAt(Child[PodFailurePolicy](r.Ref, "podFailurePolicy"))
+}
+
+func (r JobSpecRef) SuccessPolicy() SuccessPolicyRef {
+	return SuccessPolicyAt(Child[SuccessPolicy](r.Ref, "successPolicy"))
+}
+
+func (r JobSpecRef) BackoffLimit() Ref[int] { return Child[int](r.Ref, "backoffLimit") }
+
+func (r JobSpecRef) BackoffLimitPerIndex() Ref[int] { return Child[int](r.Ref, "backoffLimitPerIndex") }
+
+func (r JobSpecRef) MaxFailedIndexes() Ref[int] { return Child[int](r.Ref, "maxFailedIndexes") }
+
+func (r JobSpecRef) Selector() LabelSelectorRef {
+	return LabelSelectorAt(Child[LabelSelector](r.Ref, "selector"))
+}
+
+func (r JobSpecRef) ManualSelector() Ref[bool] { return Child[bool](r.Ref, "manualSelector") }
+
+func (r JobSpecRef) Template() PodTemplateSpecRef {
+	return PodTemplateSpecAt(Child[PodTemplateSpec](r.Ref, "template"))
+}
+
+func (r JobSpecRef) TtlSecondsAfterFinished() Ref[int] {
+	return Child[int](r.Ref, "ttlSecondsAfterFinished")
+}
+
+func (r JobSpecRef) CompletionMode() Ref[string] { return Child[string](r.Ref, "completionMode") }
+
+func (r JobSpecRef) Suspend() Ref[bool] { return Child[bool](r.Ref, "suspend") }
+
+func (r JobSpecRef) PodReplacementPolicy() Ref[string] {
+	return Child[string](r.Ref, "podReplacementPolicy")
+}
+
+func (r JobSpecRef) ManagedBy() Ref[string] { return Child[string](r.Ref, "managedBy") }
+
+func (r JobSpecRef) Scheduling() JobSchedulingConfigurationRef {
+	return JobSchedulingConfigurationAt(Child[JobSchedulingConfiguration](r.Ref, "scheduling"))
+}
+
+// JobStatus is the Kubernetes API type, with every field taking a Val.
+type JobStatus struct {
+	ValOf[JobStatus]        `json:"-"`
+	Conditions              Val[[]JobCondition]          `json:"conditions,omitzero"`
+	StartTime               Val[string]                  `json:"startTime,omitzero"`
+	CompletionTime          Val[string]                  `json:"completionTime,omitzero"`
+	Active                  Val[int]                     `json:"active,omitzero"`
+	Succeeded               Val[int]                     `json:"succeeded,omitzero"`
+	Failed                  Val[int]                     `json:"failed,omitzero"`
+	Terminating             Val[int]                     `json:"terminating,omitzero"`
+	CompletedIndexes        Val[string]                  `json:"completedIndexes,omitzero"`
+	FailedIndexes           Val[string]                  `json:"failedIndexes,omitzero"`
+	UncountedTerminatedPods Val[UncountedTerminatedPods] `json:"uncountedTerminatedPods,omitzero"`
+	Ready                   Val[int]                     `json:"ready,omitzero"`
+}
+
+// JobStatusRef reads a JobStatus through its fields.
+type JobStatusRef struct{ Ref[JobStatus] }
+
+// JobStatusAt reads r through its fields.
+func JobStatusAt(r Ref[JobStatus]) JobStatusRef { return JobStatusRef{r} }
+
+func (r JobStatusRef) Conditions() Ref[[]JobCondition] {
+	return Child[[]JobCondition](r.Ref, "conditions")
+}
+
+func (r JobStatusRef) StartTime() Ref[string] { return Child[string](r.Ref, "startTime") }
+
+func (r JobStatusRef) CompletionTime() Ref[string] { return Child[string](r.Ref, "completionTime") }
+
+func (r JobStatusRef) Active() Ref[int] { return Child[int](r.Ref, "active") }
+
+func (r JobStatusRef) Succeeded() Ref[int] { return Child[int](r.Ref, "succeeded") }
+
+func (r JobStatusRef) Failed() Ref[int] { return Child[int](r.Ref, "failed") }
+
+func (r JobStatusRef) Terminating() Ref[int] { return Child[int](r.Ref, "terminating") }
+
+func (r JobStatusRef) CompletedIndexes() Ref[string] { return Child[string](r.Ref, "completedIndexes") }
+
+func (r JobStatusRef) FailedIndexes() Ref[string] { return Child[string](r.Ref, "failedIndexes") }
+
+func (r JobStatusRef) UncountedTerminatedPods() UncountedTerminatedPodsRef {
+	return UncountedTerminatedPodsAt(Child[UncountedTerminatedPods](r.Ref, "uncountedTerminatedPods"))
+}
+
+func (r JobStatusRef) Ready() Ref[int] { return Child[int](r.Ref, "ready") }
 
 // KeyToPath is the Kubernetes API type, with every field taking a Val.
 type KeyToPath struct {
@@ -1753,6 +2350,30 @@ func (r LifecycleHandlerRef) TcpSocket() TCPSocketActionRef {
 
 func (r LifecycleHandlerRef) Sleep() SleepActionRef {
 	return SleepActionAt(Child[SleepAction](r.Ref, "sleep"))
+}
+
+// LinuxContainerUser is the Kubernetes API type, with every field taking a Val.
+type LinuxContainerUser struct {
+	ValOf[LinuxContainerUser] `json:"-"`
+	Uid                       Val[int]   `json:"uid,omitzero"`
+	Gid                       Val[int]   `json:"gid,omitzero"`
+	SupplementalGroups        Val[[]int] `json:"supplementalGroups,omitzero"`
+}
+
+// LinuxContainerUserRef reads a LinuxContainerUser through its fields.
+type LinuxContainerUserRef struct{ Ref[LinuxContainerUser] }
+
+// LinuxContainerUserAt reads r through its fields.
+func LinuxContainerUserAt(r Ref[LinuxContainerUser]) LinuxContainerUserRef {
+	return LinuxContainerUserRef{r}
+}
+
+func (r LinuxContainerUserRef) Uid() Ref[int] { return Child[int](r.Ref, "uid") }
+
+func (r LinuxContainerUserRef) Gid() Ref[int] { return Child[int](r.Ref, "gid") }
+
+func (r LinuxContainerUserRef) SupplementalGroups() Ref[[]int] {
+	return Child[[]int](r.Ref, "supplementalGroups")
 }
 
 // LoadBalancerIngress is the Kubernetes API type, with every field taking a Val.
@@ -1889,6 +2510,92 @@ func (r NodeAffinityRef) RequiredDuringSchedulingIgnoredDuringExecution() NodeSe
 
 func (r NodeAffinityRef) PreferredDuringSchedulingIgnoredDuringExecution() Ref[[]PreferredSchedulingTerm] {
 	return Child[[]PreferredSchedulingTerm](r.Ref, "preferredDuringSchedulingIgnoredDuringExecution")
+}
+
+// NodeAllocatableMappedResources is the Kubernetes API type, with every field taking a Val.
+type NodeAllocatableMappedResources struct {
+	ValOf[NodeAllocatableMappedResources] `json:"-"`
+	Name                                  Val[string] `json:"name,omitzero"`
+	Quantity                              Val[string] `json:"quantity,omitzero"`
+}
+
+// NodeAllocatableMappedResourcesRef reads a NodeAllocatableMappedResources through its fields.
+type NodeAllocatableMappedResourcesRef struct {
+	Ref[NodeAllocatableMappedResources]
+}
+
+// NodeAllocatableMappedResourcesAt reads r through its fields.
+func NodeAllocatableMappedResourcesAt(r Ref[NodeAllocatableMappedResources]) NodeAllocatableMappedResourcesRef {
+	return NodeAllocatableMappedResourcesRef{r}
+}
+
+func (r NodeAllocatableMappedResourcesRef) Name() Ref[string] { return Child[string](r.Ref, "name") }
+
+func (r NodeAllocatableMappedResourcesRef) Quantity() Ref[string] {
+	return Child[string](r.Ref, "quantity")
+}
+
+// NodeAllocatableOverheadResources is the Kubernetes API type, with every field taking a Val.
+type NodeAllocatableOverheadResources struct {
+	ValOf[NodeAllocatableOverheadResources] `json:"-"`
+	Name                                    Val[string] `json:"name,omitzero"`
+	PerPod                                  Val[string] `json:"perPod,omitzero"`
+	PerContainer                            Val[string] `json:"perContainer,omitzero"`
+}
+
+// NodeAllocatableOverheadResourcesRef reads a NodeAllocatableOverheadResources through its fields.
+type NodeAllocatableOverheadResourcesRef struct {
+	Ref[NodeAllocatableOverheadResources]
+}
+
+// NodeAllocatableOverheadResourcesAt reads r through its fields.
+func NodeAllocatableOverheadResourcesAt(r Ref[NodeAllocatableOverheadResources]) NodeAllocatableOverheadResourcesRef {
+	return NodeAllocatableOverheadResourcesRef{r}
+}
+
+func (r NodeAllocatableOverheadResourcesRef) Name() Ref[string] { return Child[string](r.Ref, "name") }
+
+func (r NodeAllocatableOverheadResourcesRef) PerPod() Ref[string] {
+	return Child[string](r.Ref, "perPod")
+}
+
+func (r NodeAllocatableOverheadResourcesRef) PerContainer() Ref[string] {
+	return Child[string](r.Ref, "perContainer")
+}
+
+// NodeAllocatableResourceClaimStatus is the Kubernetes API type, with every field taking a Val.
+type NodeAllocatableResourceClaimStatus struct {
+	ValOf[NodeAllocatableResourceClaimStatus] `json:"-"`
+	ResourceClaimName                         Val[string]                             `json:"resourceClaimName,omitzero"`
+	Containers                                Val[[]string]                           `json:"containers,omitzero"`
+	Mapping                                   Val[[]NodeAllocatableMappedResources]   `json:"mapping,omitzero"`
+	Overhead                                  Val[[]NodeAllocatableOverheadResources] `json:"overhead,omitzero"`
+}
+
+// NodeAllocatableResourceClaimStatusRef reads a NodeAllocatableResourceClaimStatus through its fields.
+type NodeAllocatableResourceClaimStatusRef struct {
+	Ref[NodeAllocatableResourceClaimStatus]
+}
+
+// NodeAllocatableResourceClaimStatusAt reads r through its fields.
+func NodeAllocatableResourceClaimStatusAt(r Ref[NodeAllocatableResourceClaimStatus]) NodeAllocatableResourceClaimStatusRef {
+	return NodeAllocatableResourceClaimStatusRef{r}
+}
+
+func (r NodeAllocatableResourceClaimStatusRef) ResourceClaimName() Ref[string] {
+	return Child[string](r.Ref, "resourceClaimName")
+}
+
+func (r NodeAllocatableResourceClaimStatusRef) Containers() Ref[[]string] {
+	return Child[[]string](r.Ref, "containers")
+}
+
+func (r NodeAllocatableResourceClaimStatusRef) Mapping() Ref[[]NodeAllocatableMappedResources] {
+	return Child[[]NodeAllocatableMappedResources](r.Ref, "mapping")
+}
+
+func (r NodeAllocatableResourceClaimStatusRef) Overhead() Ref[[]NodeAllocatableOverheadResources] {
+	return Child[[]NodeAllocatableOverheadResources](r.Ref, "overhead")
 }
 
 // NodeSelector is the Kubernetes API type, with every field taking a Val.
@@ -2038,6 +2745,40 @@ func (r ObjectMetaRef) Finalizers() Ref[[]string] { return Child[[]string](r.Ref
 func (r ObjectMetaRef) ManagedFields() Ref[[]ManagedFieldsEntry] {
 	return Child[[]ManagedFieldsEntry](r.Ref, "managedFields")
 }
+
+// ObjectReference is the Kubernetes API type, with every field taking a Val.
+type ObjectReference struct {
+	ValOf[ObjectReference] `json:"-"`
+	Kind                   Val[string] `json:"kind,omitzero"`
+	Namespace              Val[string] `json:"namespace,omitzero"`
+	Name                   Val[string] `json:"name,omitzero"`
+	Uid                    Val[string] `json:"uid,omitzero"`
+	ApiVersion             Val[string] `json:"apiVersion,omitzero"`
+	ResourceVersion        Val[string] `json:"resourceVersion,omitzero"`
+	FieldPath              Val[string] `json:"fieldPath,omitzero"`
+}
+
+// ObjectReferenceRef reads a ObjectReference through its fields.
+type ObjectReferenceRef struct{ Ref[ObjectReference] }
+
+// ObjectReferenceAt reads r through its fields.
+func ObjectReferenceAt(r Ref[ObjectReference]) ObjectReferenceRef { return ObjectReferenceRef{r} }
+
+func (r ObjectReferenceRef) Kind() Ref[string] { return Child[string](r.Ref, "kind") }
+
+func (r ObjectReferenceRef) Namespace() Ref[string] { return Child[string](r.Ref, "namespace") }
+
+func (r ObjectReferenceRef) Name() Ref[string] { return Child[string](r.Ref, "name") }
+
+func (r ObjectReferenceRef) Uid() Ref[string] { return Child[string](r.Ref, "uid") }
+
+func (r ObjectReferenceRef) ApiVersion() Ref[string] { return Child[string](r.Ref, "apiVersion") }
+
+func (r ObjectReferenceRef) ResourceVersion() Ref[string] {
+	return Child[string](r.Ref, "resourceVersion")
+}
+
+func (r ObjectReferenceRef) FieldPath() Ref[string] { return Child[string](r.Ref, "fieldPath") }
 
 // OwnerReference is the Kubernetes API type, with every field taking a Val.
 type OwnerReference struct {
@@ -2201,6 +2942,32 @@ func (r PhotonPersistentDiskVolumeSourceRef) FsType() Ref[string] {
 	return Child[string](r.Ref, "fsType")
 }
 
+// Pod is the Kubernetes API type, with every field taking a Val.
+type Pod struct {
+	ValOf[Pod] `json:"-"`
+	ApiVersion Val[string]     `json:"apiVersion,omitzero"`
+	Kind       Val[string]     `json:"kind,omitzero"`
+	Metadata   Val[ObjectMeta] `json:"metadata,omitzero"`
+	Spec       Val[PodSpec]    `json:"spec,omitzero"`
+	Status     Val[PodStatus]  `json:"status,omitzero"`
+}
+
+// PodRef reads a Pod through its fields.
+type PodRef struct{ Ref[Pod] }
+
+// PodAt reads r through its fields.
+func PodAt(r Ref[Pod]) PodRef { return PodRef{r} }
+
+func (r PodRef) ApiVersion() Ref[string] { return Child[string](r.Ref, "apiVersion") }
+
+func (r PodRef) Kind() Ref[string] { return Child[string](r.Ref, "kind") }
+
+func (r PodRef) Metadata() ObjectMetaRef { return ObjectMetaAt(Child[ObjectMeta](r.Ref, "metadata")) }
+
+func (r PodRef) Spec() PodSpecRef { return PodSpecAt(Child[PodSpec](r.Ref, "spec")) }
+
+func (r PodRef) Status() PodStatusRef { return PodStatusAt(Child[PodStatus](r.Ref, "status")) }
+
 // PodAffinity is the Kubernetes API type, with every field taking a Val.
 type PodAffinity struct {
 	ValOf[PodAffinity]                              `json:"-"`
@@ -2327,6 +3094,42 @@ func (r PodCertificateProjectionRef) UserAnnotations() Ref[map[string]string] {
 
 func (r PodCertificateProjectionRef) User() Ref[int] { return Child[int](r.Ref, "user") }
 
+// PodCondition is the Kubernetes API type, with every field taking a Val.
+type PodCondition struct {
+	ValOf[PodCondition] `json:"-"`
+	Type                Val[string] `json:"type,omitzero"`
+	ObservedGeneration  Val[int]    `json:"observedGeneration,omitzero"`
+	Status              Val[string] `json:"status,omitzero"`
+	LastProbeTime       Val[string] `json:"lastProbeTime,omitzero"`
+	LastTransitionTime  Val[string] `json:"lastTransitionTime,omitzero"`
+	Reason              Val[string] `json:"reason,omitzero"`
+	Message             Val[string] `json:"message,omitzero"`
+}
+
+// PodConditionRef reads a PodCondition through its fields.
+type PodConditionRef struct{ Ref[PodCondition] }
+
+// PodConditionAt reads r through its fields.
+func PodConditionAt(r Ref[PodCondition]) PodConditionRef { return PodConditionRef{r} }
+
+func (r PodConditionRef) Type() Ref[string] { return Child[string](r.Ref, "type") }
+
+func (r PodConditionRef) ObservedGeneration() Ref[int] {
+	return Child[int](r.Ref, "observedGeneration")
+}
+
+func (r PodConditionRef) Status() Ref[string] { return Child[string](r.Ref, "status") }
+
+func (r PodConditionRef) LastProbeTime() Ref[string] { return Child[string](r.Ref, "lastProbeTime") }
+
+func (r PodConditionRef) LastTransitionTime() Ref[string] {
+	return Child[string](r.Ref, "lastTransitionTime")
+}
+
+func (r PodConditionRef) Reason() Ref[string] { return Child[string](r.Ref, "reason") }
+
+func (r PodConditionRef) Message() Ref[string] { return Child[string](r.Ref, "message") }
+
 // PodDNSConfig is the Kubernetes API type, with every field taking a Val.
 type PodDNSConfig struct {
 	ValOf[PodDNSConfig] `json:"-"`
@@ -2367,6 +3170,142 @@ func PodDNSConfigOptionAt(r Ref[PodDNSConfigOption]) PodDNSConfigOptionRef {
 func (r PodDNSConfigOptionRef) Name() Ref[string] { return Child[string](r.Ref, "name") }
 
 func (r PodDNSConfigOptionRef) Value() Ref[string] { return Child[string](r.Ref, "value") }
+
+// PodExtendedResourceClaimStatus is the Kubernetes API type, with every field taking a Val.
+type PodExtendedResourceClaimStatus struct {
+	ValOf[PodExtendedResourceClaimStatus] `json:"-"`
+	RequestMappings                       Val[[]ContainerExtendedResourceRequest] `json:"requestMappings,omitzero"`
+	ResourceClaimName                     Val[string]                             `json:"resourceClaimName,omitzero"`
+}
+
+// PodExtendedResourceClaimStatusRef reads a PodExtendedResourceClaimStatus through its fields.
+type PodExtendedResourceClaimStatusRef struct {
+	Ref[PodExtendedResourceClaimStatus]
+}
+
+// PodExtendedResourceClaimStatusAt reads r through its fields.
+func PodExtendedResourceClaimStatusAt(r Ref[PodExtendedResourceClaimStatus]) PodExtendedResourceClaimStatusRef {
+	return PodExtendedResourceClaimStatusRef{r}
+}
+
+func (r PodExtendedResourceClaimStatusRef) RequestMappings() Ref[[]ContainerExtendedResourceRequest] {
+	return Child[[]ContainerExtendedResourceRequest](r.Ref, "requestMappings")
+}
+
+func (r PodExtendedResourceClaimStatusRef) ResourceClaimName() Ref[string] {
+	return Child[string](r.Ref, "resourceClaimName")
+}
+
+// PodFailurePolicy is the Kubernetes API type, with every field taking a Val.
+type PodFailurePolicy struct {
+	ValOf[PodFailurePolicy] `json:"-"`
+	Rules                   Val[[]PodFailurePolicyRule] `json:"rules,omitzero"`
+}
+
+// PodFailurePolicyRef reads a PodFailurePolicy through its fields.
+type PodFailurePolicyRef struct{ Ref[PodFailurePolicy] }
+
+// PodFailurePolicyAt reads r through its fields.
+func PodFailurePolicyAt(r Ref[PodFailurePolicy]) PodFailurePolicyRef { return PodFailurePolicyRef{r} }
+
+func (r PodFailurePolicyRef) Rules() Ref[[]PodFailurePolicyRule] {
+	return Child[[]PodFailurePolicyRule](r.Ref, "rules")
+}
+
+// PodFailurePolicyOnExitCodesRequirement is the Kubernetes API type, with every field taking a Val.
+type PodFailurePolicyOnExitCodesRequirement struct {
+	ValOf[PodFailurePolicyOnExitCodesRequirement] `json:"-"`
+	ContainerName                                 Val[string] `json:"containerName,omitzero"`
+	Operator                                      Val[string] `json:"operator,omitzero"`
+	Values                                        Val[[]int]  `json:"values,omitzero"`
+}
+
+// PodFailurePolicyOnExitCodesRequirementRef reads a PodFailurePolicyOnExitCodesRequirement through its fields.
+type PodFailurePolicyOnExitCodesRequirementRef struct {
+	Ref[PodFailurePolicyOnExitCodesRequirement]
+}
+
+// PodFailurePolicyOnExitCodesRequirementAt reads r through its fields.
+func PodFailurePolicyOnExitCodesRequirementAt(r Ref[PodFailurePolicyOnExitCodesRequirement]) PodFailurePolicyOnExitCodesRequirementRef {
+	return PodFailurePolicyOnExitCodesRequirementRef{r}
+}
+
+func (r PodFailurePolicyOnExitCodesRequirementRef) ContainerName() Ref[string] {
+	return Child[string](r.Ref, "containerName")
+}
+
+func (r PodFailurePolicyOnExitCodesRequirementRef) Operator() Ref[string] {
+	return Child[string](r.Ref, "operator")
+}
+
+func (r PodFailurePolicyOnExitCodesRequirementRef) Values() Ref[[]int] {
+	return Child[[]int](r.Ref, "values")
+}
+
+// PodFailurePolicyOnPodConditionsPattern is the Kubernetes API type, with every field taking a Val.
+type PodFailurePolicyOnPodConditionsPattern struct {
+	ValOf[PodFailurePolicyOnPodConditionsPattern] `json:"-"`
+	Type                                          Val[string] `json:"type,omitzero"`
+	Status                                        Val[string] `json:"status,omitzero"`
+}
+
+// PodFailurePolicyOnPodConditionsPatternRef reads a PodFailurePolicyOnPodConditionsPattern through its fields.
+type PodFailurePolicyOnPodConditionsPatternRef struct {
+	Ref[PodFailurePolicyOnPodConditionsPattern]
+}
+
+// PodFailurePolicyOnPodConditionsPatternAt reads r through its fields.
+func PodFailurePolicyOnPodConditionsPatternAt(r Ref[PodFailurePolicyOnPodConditionsPattern]) PodFailurePolicyOnPodConditionsPatternRef {
+	return PodFailurePolicyOnPodConditionsPatternRef{r}
+}
+
+func (r PodFailurePolicyOnPodConditionsPatternRef) Type() Ref[string] {
+	return Child[string](r.Ref, "type")
+}
+
+func (r PodFailurePolicyOnPodConditionsPatternRef) Status() Ref[string] {
+	return Child[string](r.Ref, "status")
+}
+
+// PodFailurePolicyRule is the Kubernetes API type, with every field taking a Val.
+type PodFailurePolicyRule struct {
+	ValOf[PodFailurePolicyRule] `json:"-"`
+	Action                      Val[string]                                   `json:"action,omitzero"`
+	OnExitCodes                 Val[PodFailurePolicyOnExitCodesRequirement]   `json:"onExitCodes,omitzero"`
+	OnPodConditions             Val[[]PodFailurePolicyOnPodConditionsPattern] `json:"onPodConditions,omitzero"`
+}
+
+// PodFailurePolicyRuleRef reads a PodFailurePolicyRule through its fields.
+type PodFailurePolicyRuleRef struct{ Ref[PodFailurePolicyRule] }
+
+// PodFailurePolicyRuleAt reads r through its fields.
+func PodFailurePolicyRuleAt(r Ref[PodFailurePolicyRule]) PodFailurePolicyRuleRef {
+	return PodFailurePolicyRuleRef{r}
+}
+
+func (r PodFailurePolicyRuleRef) Action() Ref[string] { return Child[string](r.Ref, "action") }
+
+func (r PodFailurePolicyRuleRef) OnExitCodes() PodFailurePolicyOnExitCodesRequirementRef {
+	return PodFailurePolicyOnExitCodesRequirementAt(Child[PodFailurePolicyOnExitCodesRequirement](r.Ref, "onExitCodes"))
+}
+
+func (r PodFailurePolicyRuleRef) OnPodConditions() Ref[[]PodFailurePolicyOnPodConditionsPattern] {
+	return Child[[]PodFailurePolicyOnPodConditionsPattern](r.Ref, "onPodConditions")
+}
+
+// PodIP is the Kubernetes API type, with every field taking a Val.
+type PodIP struct {
+	ValOf[PodIP] `json:"-"`
+	Ip           Val[string] `json:"ip,omitzero"`
+}
+
+// PodIPRef reads a PodIP through its fields.
+type PodIPRef struct{ Ref[PodIP] }
+
+// PodIPAt reads r through its fields.
+func PodIPAt(r Ref[PodIP]) PodIPRef { return PodIPRef{r} }
+
+func (r PodIPRef) Ip() Ref[string] { return Child[string](r.Ref, "ip") }
 
 // PodOS is the Kubernetes API type, with every field taking a Val.
 type PodOS struct {
@@ -2420,6 +3359,27 @@ func (r PodResourceClaimRef) ResourceClaimName() Ref[string] {
 
 func (r PodResourceClaimRef) ResourceClaimTemplateName() Ref[string] {
 	return Child[string](r.Ref, "resourceClaimTemplateName")
+}
+
+// PodResourceClaimStatus is the Kubernetes API type, with every field taking a Val.
+type PodResourceClaimStatus struct {
+	ValOf[PodResourceClaimStatus] `json:"-"`
+	Name                          Val[string] `json:"name,omitzero"`
+	ResourceClaimName             Val[string] `json:"resourceClaimName,omitzero"`
+}
+
+// PodResourceClaimStatusRef reads a PodResourceClaimStatus through its fields.
+type PodResourceClaimStatusRef struct{ Ref[PodResourceClaimStatus] }
+
+// PodResourceClaimStatusAt reads r through its fields.
+func PodResourceClaimStatusAt(r Ref[PodResourceClaimStatus]) PodResourceClaimStatusRef {
+	return PodResourceClaimStatusRef{r}
+}
+
+func (r PodResourceClaimStatusRef) Name() Ref[string] { return Child[string](r.Ref, "name") }
+
+func (r PodResourceClaimStatusRef) ResourceClaimName() Ref[string] {
+	return Child[string](r.Ref, "resourceClaimName")
 }
 
 // PodSchedulingGate is the Kubernetes API type, with every field taking a Val.
@@ -2702,6 +3662,105 @@ func (r PodSpecRef) EvictionResponders() Ref[[]EvictionResponder] {
 	return Child[[]EvictionResponder](r.Ref, "evictionResponders")
 }
 
+// PodStatus is the Kubernetes API type, with every field taking a Val.
+type PodStatus struct {
+	ValOf[PodStatus]                     `json:"-"`
+	ObservedGeneration                   Val[int]                                  `json:"observedGeneration,omitzero"`
+	Phase                                Val[string]                               `json:"phase,omitzero"`
+	Conditions                           Val[[]PodCondition]                       `json:"conditions,omitzero"`
+	Message                              Val[string]                               `json:"message,omitzero"`
+	Reason                               Val[string]                               `json:"reason,omitzero"`
+	NominatedNodeName                    Val[string]                               `json:"nominatedNodeName,omitzero"`
+	HostIP                               Val[string]                               `json:"hostIP,omitzero"`
+	HostIPs                              Val[[]HostIP]                             `json:"hostIPs,omitzero"`
+	PodIP                                Val[string]                               `json:"podIP,omitzero"`
+	PodIPs                               Val[[]PodIP]                              `json:"podIPs,omitzero"`
+	StartTime                            Val[string]                               `json:"startTime,omitzero"`
+	InitContainerStatuses                Val[[]ContainerStatus]                    `json:"initContainerStatuses,omitzero"`
+	ContainerStatuses                    Val[[]ContainerStatus]                    `json:"containerStatuses,omitzero"`
+	QosClass                             Val[string]                               `json:"qosClass,omitzero"`
+	EphemeralContainerStatuses           Val[[]ContainerStatus]                    `json:"ephemeralContainerStatuses,omitzero"`
+	Resize                               Val[string]                               `json:"resize,omitzero"`
+	ResourceClaimStatuses                Val[[]PodResourceClaimStatus]             `json:"resourceClaimStatuses,omitzero"`
+	ExtendedResourceClaimStatus          Val[PodExtendedResourceClaimStatus]       `json:"extendedResourceClaimStatus,omitzero"`
+	AllocatedResources                   Val[map[string]string]                    `json:"allocatedResources,omitzero"`
+	Resources                            Val[ResourceRequirements]                 `json:"resources,omitzero"`
+	NodeAllocatableResourceClaimStatuses Val[[]NodeAllocatableResourceClaimStatus] `json:"nodeAllocatableResourceClaimStatuses,omitzero"`
+	VolumeHealth                         Val[[]PodVolumeHealth]                    `json:"volumeHealth,omitzero"`
+}
+
+// PodStatusRef reads a PodStatus through its fields.
+type PodStatusRef struct{ Ref[PodStatus] }
+
+// PodStatusAt reads r through its fields.
+func PodStatusAt(r Ref[PodStatus]) PodStatusRef { return PodStatusRef{r} }
+
+func (r PodStatusRef) ObservedGeneration() Ref[int] { return Child[int](r.Ref, "observedGeneration") }
+
+func (r PodStatusRef) Phase() Ref[string] { return Child[string](r.Ref, "phase") }
+
+func (r PodStatusRef) Conditions() Ref[[]PodCondition] {
+	return Child[[]PodCondition](r.Ref, "conditions")
+}
+
+func (r PodStatusRef) Message() Ref[string] { return Child[string](r.Ref, "message") }
+
+func (r PodStatusRef) Reason() Ref[string] { return Child[string](r.Ref, "reason") }
+
+func (r PodStatusRef) NominatedNodeName() Ref[string] {
+	return Child[string](r.Ref, "nominatedNodeName")
+}
+
+func (r PodStatusRef) HostIP() Ref[string] { return Child[string](r.Ref, "hostIP") }
+
+func (r PodStatusRef) HostIPs() Ref[[]HostIP] { return Child[[]HostIP](r.Ref, "hostIPs") }
+
+func (r PodStatusRef) PodIP() Ref[string] { return Child[string](r.Ref, "podIP") }
+
+func (r PodStatusRef) PodIPs() Ref[[]PodIP] { return Child[[]PodIP](r.Ref, "podIPs") }
+
+func (r PodStatusRef) StartTime() Ref[string] { return Child[string](r.Ref, "startTime") }
+
+func (r PodStatusRef) InitContainerStatuses() Ref[[]ContainerStatus] {
+	return Child[[]ContainerStatus](r.Ref, "initContainerStatuses")
+}
+
+func (r PodStatusRef) ContainerStatuses() Ref[[]ContainerStatus] {
+	return Child[[]ContainerStatus](r.Ref, "containerStatuses")
+}
+
+func (r PodStatusRef) QosClass() Ref[string] { return Child[string](r.Ref, "qosClass") }
+
+func (r PodStatusRef) EphemeralContainerStatuses() Ref[[]ContainerStatus] {
+	return Child[[]ContainerStatus](r.Ref, "ephemeralContainerStatuses")
+}
+
+func (r PodStatusRef) Resize() Ref[string] { return Child[string](r.Ref, "resize") }
+
+func (r PodStatusRef) ResourceClaimStatuses() Ref[[]PodResourceClaimStatus] {
+	return Child[[]PodResourceClaimStatus](r.Ref, "resourceClaimStatuses")
+}
+
+func (r PodStatusRef) ExtendedResourceClaimStatus() PodExtendedResourceClaimStatusRef {
+	return PodExtendedResourceClaimStatusAt(Child[PodExtendedResourceClaimStatus](r.Ref, "extendedResourceClaimStatus"))
+}
+
+func (r PodStatusRef) AllocatedResources() Ref[map[string]string] {
+	return Child[map[string]string](r.Ref, "allocatedResources")
+}
+
+func (r PodStatusRef) Resources() ResourceRequirementsRef {
+	return ResourceRequirementsAt(Child[ResourceRequirements](r.Ref, "resources"))
+}
+
+func (r PodStatusRef) NodeAllocatableResourceClaimStatuses() Ref[[]NodeAllocatableResourceClaimStatus] {
+	return Child[[]NodeAllocatableResourceClaimStatus](r.Ref, "nodeAllocatableResourceClaimStatuses")
+}
+
+func (r PodStatusRef) VolumeHealth() Ref[[]PodVolumeHealth] {
+	return Child[[]PodVolumeHealth](r.Ref, "volumeHealth")
+}
+
 // PodTemplateSpec is the Kubernetes API type, with every field taking a Val.
 type PodTemplateSpec struct {
 	ValOf[PodTemplateSpec] `json:"-"`
@@ -2720,6 +3779,30 @@ func (r PodTemplateSpecRef) Metadata() ObjectMetaRef {
 }
 
 func (r PodTemplateSpecRef) Spec() PodSpecRef { return PodSpecAt(Child[PodSpec](r.Ref, "spec")) }
+
+// PodVolumeHealth is the Kubernetes API type, with every field taking a Val.
+type PodVolumeHealth struct {
+	ValOf[PodVolumeHealth] `json:"-"`
+	Name                   Val[string]                  `json:"name,omitzero"`
+	HealthConditions       Val[[]VolumeHealthCondition] `json:"healthConditions,omitzero"`
+	LastTransitionTime     Val[string]                  `json:"lastTransitionTime,omitzero"`
+}
+
+// PodVolumeHealthRef reads a PodVolumeHealth through its fields.
+type PodVolumeHealthRef struct{ Ref[PodVolumeHealth] }
+
+// PodVolumeHealthAt reads r through its fields.
+func PodVolumeHealthAt(r Ref[PodVolumeHealth]) PodVolumeHealthRef { return PodVolumeHealthRef{r} }
+
+func (r PodVolumeHealthRef) Name() Ref[string] { return Child[string](r.Ref, "name") }
+
+func (r PodVolumeHealthRef) HealthConditions() Ref[[]VolumeHealthCondition] {
+	return Child[[]VolumeHealthCondition](r.Ref, "healthConditions")
+}
+
+func (r PodVolumeHealthRef) LastTransitionTime() Ref[string] {
+	return Child[string](r.Ref, "lastTransitionTime")
+}
 
 // PortStatus is the Kubernetes API type, with every field taking a Val.
 type PortStatus struct {
@@ -2991,6 +4074,26 @@ func (r ResourceFieldSelectorRef) Resource() Ref[string] { return Child[string](
 
 func (r ResourceFieldSelectorRef) Divisor() Ref[string] { return Child[string](r.Ref, "divisor") }
 
+// ResourceHealth is the Kubernetes API type, with every field taking a Val.
+type ResourceHealth struct {
+	ValOf[ResourceHealth] `json:"-"`
+	ResourceID            Val[string] `json:"resourceID,omitzero"`
+	Health                Val[string] `json:"health,omitzero"`
+	Message               Val[string] `json:"message,omitzero"`
+}
+
+// ResourceHealthRef reads a ResourceHealth through its fields.
+type ResourceHealthRef struct{ Ref[ResourceHealth] }
+
+// ResourceHealthAt reads r through its fields.
+func ResourceHealthAt(r Ref[ResourceHealth]) ResourceHealthRef { return ResourceHealthRef{r} }
+
+func (r ResourceHealthRef) ResourceID() Ref[string] { return Child[string](r.Ref, "resourceID") }
+
+func (r ResourceHealthRef) Health() Ref[string] { return Child[string](r.Ref, "health") }
+
+func (r ResourceHealthRef) Message() Ref[string] { return Child[string](r.Ref, "message") }
+
 // ResourceRequirements is the Kubernetes API type, with every field taking a Val.
 type ResourceRequirements struct {
 	ValOf[ResourceRequirements] `json:"-"`
@@ -3019,11 +4122,30 @@ func (r ResourceRequirementsRef) Claims() Ref[[]ResourceClaim] {
 	return Child[[]ResourceClaim](r.Ref, "claims")
 }
 
+// ResourceStatus is the Kubernetes API type, with every field taking a Val.
+type ResourceStatus struct {
+	ValOf[ResourceStatus] `json:"-"`
+	Name                  Val[string]           `json:"name,omitzero"`
+	Resources             Val[[]ResourceHealth] `json:"resources,omitzero"`
+}
+
+// ResourceStatusRef reads a ResourceStatus through its fields.
+type ResourceStatusRef struct{ Ref[ResourceStatus] }
+
+// ResourceStatusAt reads r through its fields.
+func ResourceStatusAt(r Ref[ResourceStatus]) ResourceStatusRef { return ResourceStatusRef{r} }
+
+func (r ResourceStatusRef) Name() Ref[string] { return Child[string](r.Ref, "name") }
+
+func (r ResourceStatusRef) Resources() Ref[[]ResourceHealth] {
+	return Child[[]ResourceHealth](r.Ref, "resources")
+}
+
 // RollingUpdateDeployment is the Kubernetes API type, with every field taking a Val.
 type RollingUpdateDeployment struct {
 	ValOf[RollingUpdateDeployment] `json:"-"`
-	MaxUnavailable                 Val[int] `json:"maxUnavailable,omitzero"`
-	MaxSurge                       Val[int] `json:"maxSurge,omitzero"`
+	MaxUnavailable                 Val[IntOrString] `json:"maxUnavailable,omitzero"`
+	MaxSurge                       Val[IntOrString] `json:"maxSurge,omitzero"`
 }
 
 // RollingUpdateDeploymentRef reads a RollingUpdateDeployment through its fields.
@@ -3034,11 +4156,13 @@ func RollingUpdateDeploymentAt(r Ref[RollingUpdateDeployment]) RollingUpdateDepl
 	return RollingUpdateDeploymentRef{r}
 }
 
-func (r RollingUpdateDeploymentRef) MaxUnavailable() Ref[int] {
-	return Child[int](r.Ref, "maxUnavailable")
+func (r RollingUpdateDeploymentRef) MaxUnavailable() Ref[IntOrString] {
+	return Child[IntOrString](r.Ref, "maxUnavailable")
 }
 
-func (r RollingUpdateDeploymentRef) MaxSurge() Ref[int] { return Child[int](r.Ref, "maxSurge") }
+func (r RollingUpdateDeploymentRef) MaxSurge() Ref[IntOrString] {
+	return Child[IntOrString](r.Ref, "maxSurge")
+}
 
 // SELinuxOptions is the Kubernetes API type, with every field taking a Val.
 type SELinuxOptions struct {
@@ -3128,6 +4252,42 @@ func (r SeccompProfileRef) Type() Ref[string] { return Child[string](r.Ref, "typ
 func (r SeccompProfileRef) LocalhostProfile() Ref[string] {
 	return Child[string](r.Ref, "localhostProfile")
 }
+
+// Secret is the Kubernetes API type, with every field taking a Val.
+type Secret struct {
+	ValOf[Secret] `json:"-"`
+	ApiVersion    Val[string]            `json:"apiVersion,omitzero"`
+	Kind          Val[string]            `json:"kind,omitzero"`
+	Metadata      Val[ObjectMeta]        `json:"metadata,omitzero"`
+	Immutable     Val[bool]              `json:"immutable,omitzero"`
+	Data          Val[map[string]string] `json:"data,omitzero"`
+	StringData    Val[map[string]string] `json:"stringData,omitzero"`
+	Type          Val[string]            `json:"type,omitzero"`
+}
+
+// SecretRef reads a Secret through its fields.
+type SecretRef struct{ Ref[Secret] }
+
+// SecretAt reads r through its fields.
+func SecretAt(r Ref[Secret]) SecretRef { return SecretRef{r} }
+
+func (r SecretRef) ApiVersion() Ref[string] { return Child[string](r.Ref, "apiVersion") }
+
+func (r SecretRef) Kind() Ref[string] { return Child[string](r.Ref, "kind") }
+
+func (r SecretRef) Metadata() ObjectMetaRef {
+	return ObjectMetaAt(Child[ObjectMeta](r.Ref, "metadata"))
+}
+
+func (r SecretRef) Immutable() Ref[bool] { return Child[bool](r.Ref, "immutable") }
+
+func (r SecretRef) Data() Ref[map[string]string] { return Child[map[string]string](r.Ref, "data") }
+
+func (r SecretRef) StringData() Ref[map[string]string] {
+	return Child[map[string]string](r.Ref, "stringData")
+}
+
+func (r SecretRef) Type() Ref[string] { return Child[string](r.Ref, "type") }
 
 // SecretEnvSource is the Kubernetes API type, with every field taking a Val.
 type SecretEnvSource struct {
@@ -3307,6 +4467,43 @@ func (r ServiceRef) Status() ServiceStatusRef {
 	return ServiceStatusAt(Child[ServiceStatus](r.Ref, "status"))
 }
 
+// ServiceAccount is the Kubernetes API type, with every field taking a Val.
+type ServiceAccount struct {
+	ValOf[ServiceAccount]        `json:"-"`
+	ApiVersion                   Val[string]                 `json:"apiVersion,omitzero"`
+	Kind                         Val[string]                 `json:"kind,omitzero"`
+	Metadata                     Val[ObjectMeta]             `json:"metadata,omitzero"`
+	Secrets                      Val[[]ObjectReference]      `json:"secrets,omitzero"`
+	ImagePullSecrets             Val[[]LocalObjectReference] `json:"imagePullSecrets,omitzero"`
+	AutomountServiceAccountToken Val[bool]                   `json:"automountServiceAccountToken,omitzero"`
+}
+
+// ServiceAccountRef reads a ServiceAccount through its fields.
+type ServiceAccountRef struct{ Ref[ServiceAccount] }
+
+// ServiceAccountAt reads r through its fields.
+func ServiceAccountAt(r Ref[ServiceAccount]) ServiceAccountRef { return ServiceAccountRef{r} }
+
+func (r ServiceAccountRef) ApiVersion() Ref[string] { return Child[string](r.Ref, "apiVersion") }
+
+func (r ServiceAccountRef) Kind() Ref[string] { return Child[string](r.Ref, "kind") }
+
+func (r ServiceAccountRef) Metadata() ObjectMetaRef {
+	return ObjectMetaAt(Child[ObjectMeta](r.Ref, "metadata"))
+}
+
+func (r ServiceAccountRef) Secrets() Ref[[]ObjectReference] {
+	return Child[[]ObjectReference](r.Ref, "secrets")
+}
+
+func (r ServiceAccountRef) ImagePullSecrets() Ref[[]LocalObjectReference] {
+	return Child[[]LocalObjectReference](r.Ref, "imagePullSecrets")
+}
+
+func (r ServiceAccountRef) AutomountServiceAccountToken() Ref[bool] {
+	return Child[bool](r.Ref, "automountServiceAccountToken")
+}
+
 // ServiceAccountTokenProjection is the Kubernetes API type, with every field taking a Val.
 type ServiceAccountTokenProjection struct {
 	ValOf[ServiceAccountTokenProjection] `json:"-"`
@@ -3341,12 +4538,12 @@ func (r ServiceAccountTokenProjectionRef) User() Ref[int] { return Child[int](r.
 // ServicePort is the Kubernetes API type, with every field taking a Val.
 type ServicePort struct {
 	ValOf[ServicePort] `json:"-"`
-	Name               Val[string] `json:"name,omitzero"`
-	Protocol           Val[string] `json:"protocol,omitzero"`
-	AppProtocol        Val[string] `json:"appProtocol,omitzero"`
-	Port               Val[int]    `json:"port,omitzero"`
-	TargetPort         Val[int]    `json:"targetPort,omitzero"`
-	NodePort           Val[int]    `json:"nodePort,omitzero"`
+	Name               Val[string]      `json:"name,omitzero"`
+	Protocol           Val[string]      `json:"protocol,omitzero"`
+	AppProtocol        Val[string]      `json:"appProtocol,omitzero"`
+	Port               Val[int]         `json:"port,omitzero"`
+	TargetPort         Val[IntOrString] `json:"targetPort,omitzero"`
+	NodePort           Val[int]         `json:"nodePort,omitzero"`
 }
 
 // ServicePortRef reads a ServicePort through its fields.
@@ -3363,7 +4560,7 @@ func (r ServicePortRef) AppProtocol() Ref[string] { return Child[string](r.Ref, 
 
 func (r ServicePortRef) Port() Ref[int] { return Child[int](r.Ref, "port") }
 
-func (r ServicePortRef) TargetPort() Ref[int] { return Child[int](r.Ref, "targetPort") }
+func (r ServicePortRef) TargetPort() Ref[IntOrString] { return Child[IntOrString](r.Ref, "targetPort") }
 
 func (r ServicePortRef) NodePort() Ref[int] { return Child[int](r.Ref, "nodePort") }
 
@@ -3543,6 +4740,43 @@ func (r StorageOSVolumeSourceRef) SecretRef() LocalObjectReferenceRef {
 	return LocalObjectReferenceAt(Child[LocalObjectReference](r.Ref, "secretRef"))
 }
 
+// SuccessPolicy is the Kubernetes API type, with every field taking a Val.
+type SuccessPolicy struct {
+	ValOf[SuccessPolicy] `json:"-"`
+	Rules                Val[[]SuccessPolicyRule] `json:"rules,omitzero"`
+}
+
+// SuccessPolicyRef reads a SuccessPolicy through its fields.
+type SuccessPolicyRef struct{ Ref[SuccessPolicy] }
+
+// SuccessPolicyAt reads r through its fields.
+func SuccessPolicyAt(r Ref[SuccessPolicy]) SuccessPolicyRef { return SuccessPolicyRef{r} }
+
+func (r SuccessPolicyRef) Rules() Ref[[]SuccessPolicyRule] {
+	return Child[[]SuccessPolicyRule](r.Ref, "rules")
+}
+
+// SuccessPolicyRule is the Kubernetes API type, with every field taking a Val.
+type SuccessPolicyRule struct {
+	ValOf[SuccessPolicyRule] `json:"-"`
+	SucceededIndexes         Val[string] `json:"succeededIndexes,omitzero"`
+	SucceededCount           Val[int]    `json:"succeededCount,omitzero"`
+}
+
+// SuccessPolicyRuleRef reads a SuccessPolicyRule through its fields.
+type SuccessPolicyRuleRef struct{ Ref[SuccessPolicyRule] }
+
+// SuccessPolicyRuleAt reads r through its fields.
+func SuccessPolicyRuleAt(r Ref[SuccessPolicyRule]) SuccessPolicyRuleRef {
+	return SuccessPolicyRuleRef{r}
+}
+
+func (r SuccessPolicyRuleRef) SucceededIndexes() Ref[string] {
+	return Child[string](r.Ref, "succeededIndexes")
+}
+
+func (r SuccessPolicyRuleRef) SucceededCount() Ref[int] { return Child[int](r.Ref, "succeededCount") }
+
 // Sysctl is the Kubernetes API type, with every field taking a Val.
 type Sysctl struct {
 	ValOf[Sysctl] `json:"-"`
@@ -3563,8 +4797,8 @@ func (r SysctlRef) Value() Ref[string] { return Child[string](r.Ref, "value") }
 // TCPSocketAction is the Kubernetes API type, with every field taking a Val.
 type TCPSocketAction struct {
 	ValOf[TCPSocketAction] `json:"-"`
-	Port                   Val[int]    `json:"port,omitzero"`
-	Host                   Val[string] `json:"host,omitzero"`
+	Port                   Val[IntOrString] `json:"port,omitzero"`
+	Host                   Val[string]      `json:"host,omitzero"`
 }
 
 // TCPSocketActionRef reads a TCPSocketAction through its fields.
@@ -3573,7 +4807,7 @@ type TCPSocketActionRef struct{ Ref[TCPSocketAction] }
 // TCPSocketActionAt reads r through its fields.
 func TCPSocketActionAt(r Ref[TCPSocketAction]) TCPSocketActionRef { return TCPSocketActionRef{r} }
 
-func (r TCPSocketActionRef) Port() Ref[int] { return Child[int](r.Ref, "port") }
+func (r TCPSocketActionRef) Port() Ref[IntOrString] { return Child[IntOrString](r.Ref, "port") }
 
 func (r TCPSocketActionRef) Host() Ref[string] { return Child[string](r.Ref, "host") }
 
@@ -3602,6 +4836,22 @@ func (r TolerationRef) Value() Ref[string] { return Child[string](r.Ref, "value"
 func (r TolerationRef) Effect() Ref[string] { return Child[string](r.Ref, "effect") }
 
 func (r TolerationRef) TolerationSeconds() Ref[int] { return Child[int](r.Ref, "tolerationSeconds") }
+
+// TopologyConstraint is the Kubernetes API type, with every field taking a Val.
+type TopologyConstraint struct {
+	ValOf[TopologyConstraint] `json:"-"`
+	Key                       Val[string] `json:"key,omitzero"`
+}
+
+// TopologyConstraintRef reads a TopologyConstraint through its fields.
+type TopologyConstraintRef struct{ Ref[TopologyConstraint] }
+
+// TopologyConstraintAt reads r through its fields.
+func TopologyConstraintAt(r Ref[TopologyConstraint]) TopologyConstraintRef {
+	return TopologyConstraintRef{r}
+}
+
+func (r TopologyConstraintRef) Key() Ref[string] { return Child[string](r.Ref, "key") }
 
 // TopologySpreadConstraint is the Kubernetes API type, with every field taking a Val.
 type TopologySpreadConstraint struct {
@@ -3715,6 +4965,27 @@ func (r TypedObjectReferenceRef) Kind() Ref[string] { return Child[string](r.Ref
 func (r TypedObjectReferenceRef) Name() Ref[string] { return Child[string](r.Ref, "name") }
 
 func (r TypedObjectReferenceRef) Namespace() Ref[string] { return Child[string](r.Ref, "namespace") }
+
+// UncountedTerminatedPods is the Kubernetes API type, with every field taking a Val.
+type UncountedTerminatedPods struct {
+	ValOf[UncountedTerminatedPods] `json:"-"`
+	Succeeded                      Val[[]string] `json:"succeeded,omitzero"`
+	Failed                         Val[[]string] `json:"failed,omitzero"`
+}
+
+// UncountedTerminatedPodsRef reads a UncountedTerminatedPods through its fields.
+type UncountedTerminatedPodsRef struct{ Ref[UncountedTerminatedPods] }
+
+// UncountedTerminatedPodsAt reads r through its fields.
+func UncountedTerminatedPodsAt(r Ref[UncountedTerminatedPods]) UncountedTerminatedPodsRef {
+	return UncountedTerminatedPodsRef{r}
+}
+
+func (r UncountedTerminatedPodsRef) Succeeded() Ref[[]string] {
+	return Child[[]string](r.Ref, "succeeded")
+}
+
+func (r UncountedTerminatedPodsRef) Failed() Ref[[]string] { return Child[[]string](r.Ref, "failed") }
 
 // Volume is the Kubernetes API type, with every field taking a Val.
 type Volume struct {
@@ -3897,6 +5168,28 @@ func (r VolumeDeviceRef) Name() Ref[string] { return Child[string](r.Ref, "name"
 
 func (r VolumeDeviceRef) DevicePath() Ref[string] { return Child[string](r.Ref, "devicePath") }
 
+// VolumeHealthCondition is the Kubernetes API type, with every field taking a Val.
+type VolumeHealthCondition struct {
+	ValOf[VolumeHealthCondition] `json:"-"`
+	Status                       Val[string] `json:"status,omitzero"`
+	Reason                       Val[string] `json:"reason,omitzero"`
+	Message                      Val[string] `json:"message,omitzero"`
+}
+
+// VolumeHealthConditionRef reads a VolumeHealthCondition through its fields.
+type VolumeHealthConditionRef struct{ Ref[VolumeHealthCondition] }
+
+// VolumeHealthConditionAt reads r through its fields.
+func VolumeHealthConditionAt(r Ref[VolumeHealthCondition]) VolumeHealthConditionRef {
+	return VolumeHealthConditionRef{r}
+}
+
+func (r VolumeHealthConditionRef) Status() Ref[string] { return Child[string](r.Ref, "status") }
+
+func (r VolumeHealthConditionRef) Reason() Ref[string] { return Child[string](r.Ref, "reason") }
+
+func (r VolumeHealthConditionRef) Message() Ref[string] { return Child[string](r.Ref, "message") }
+
 // VolumeMount is the Kubernetes API type, with every field taking a Val.
 type VolumeMount struct {
 	ValOf[VolumeMount] `json:"-"`
@@ -3936,6 +5229,38 @@ func (r VolumeMountRef) SubPathExpr() Ref[string] { return Child[string](r.Ref, 
 
 func (r VolumeMountRef) BindMountOptions() Ref[[]string] {
 	return Child[[]string](r.Ref, "bindMountOptions")
+}
+
+// VolumeMountStatus is the Kubernetes API type, with every field taking a Val.
+type VolumeMountStatus struct {
+	ValOf[VolumeMountStatus] `json:"-"`
+	Name                     Val[string]       `json:"name,omitzero"`
+	MountPath                Val[string]       `json:"mountPath,omitzero"`
+	ReadOnly                 Val[bool]         `json:"readOnly,omitzero"`
+	RecursiveReadOnly        Val[string]       `json:"recursiveReadOnly,omitzero"`
+	VolumeStatus             Val[VolumeStatus] `json:"volumeStatus,omitzero"`
+}
+
+// VolumeMountStatusRef reads a VolumeMountStatus through its fields.
+type VolumeMountStatusRef struct{ Ref[VolumeMountStatus] }
+
+// VolumeMountStatusAt reads r through its fields.
+func VolumeMountStatusAt(r Ref[VolumeMountStatus]) VolumeMountStatusRef {
+	return VolumeMountStatusRef{r}
+}
+
+func (r VolumeMountStatusRef) Name() Ref[string] { return Child[string](r.Ref, "name") }
+
+func (r VolumeMountStatusRef) MountPath() Ref[string] { return Child[string](r.Ref, "mountPath") }
+
+func (r VolumeMountStatusRef) ReadOnly() Ref[bool] { return Child[bool](r.Ref, "readOnly") }
+
+func (r VolumeMountStatusRef) RecursiveReadOnly() Ref[string] {
+	return Child[string](r.Ref, "recursiveReadOnly")
+}
+
+func (r VolumeMountStatusRef) VolumeStatus() VolumeStatusRef {
+	return VolumeStatusAt(Child[VolumeStatus](r.Ref, "volumeStatus"))
 }
 
 // VolumeProjection is the Kubernetes API type, with every field taking a Val.
@@ -4165,6 +5490,22 @@ func (r VolumeSourceRef) Image() ImageVolumeSourceRef {
 	return ImageVolumeSourceAt(Child[ImageVolumeSource](r.Ref, "image"))
 }
 
+// VolumeStatus is the Kubernetes API type, with every field taking a Val.
+type VolumeStatus struct {
+	ValOf[VolumeStatus] `json:"-"`
+	Image               Val[ImageVolumeStatus] `json:"image,omitzero"`
+}
+
+// VolumeStatusRef reads a VolumeStatus through its fields.
+type VolumeStatusRef struct{ Ref[VolumeStatus] }
+
+// VolumeStatusAt reads r through its fields.
+func VolumeStatusAt(r Ref[VolumeStatus]) VolumeStatusRef { return VolumeStatusRef{r} }
+
+func (r VolumeStatusRef) Image() ImageVolumeStatusRef {
+	return ImageVolumeStatusAt(Child[ImageVolumeStatus](r.Ref, "image"))
+}
+
 // VsphereVirtualDiskVolumeSource is the Kubernetes API type, with every field taking a Val.
 type VsphereVirtualDiskVolumeSource struct {
 	ValOf[VsphereVirtualDiskVolumeSource] `json:"-"`
@@ -4254,4 +5595,167 @@ func (r WindowsSecurityContextOptionsRef) RunAsUserName() Ref[string] {
 
 func (r WindowsSecurityContextOptionsRef) HostProcess() Ref[bool] {
 	return Child[bool](r.Ref, "hostProcess")
+}
+
+// WorkloadPodGroupAllDisruptionMode is the Kubernetes API type, with every field taking a Val.
+type WorkloadPodGroupAllDisruptionMode struct {
+	ValOf[WorkloadPodGroupAllDisruptionMode] `json:"-"`
+}
+
+// WorkloadPodGroupAllDisruptionModeRef reads a WorkloadPodGroupAllDisruptionMode through its fields.
+type WorkloadPodGroupAllDisruptionModeRef struct {
+	Ref[WorkloadPodGroupAllDisruptionMode]
+}
+
+// WorkloadPodGroupAllDisruptionModeAt reads r through its fields.
+func WorkloadPodGroupAllDisruptionModeAt(r Ref[WorkloadPodGroupAllDisruptionMode]) WorkloadPodGroupAllDisruptionModeRef {
+	return WorkloadPodGroupAllDisruptionModeRef{r}
+}
+
+// WorkloadPodGroupBasicSchedulingPolicy is the Kubernetes API type, with every field taking a Val.
+type WorkloadPodGroupBasicSchedulingPolicy struct {
+	ValOf[WorkloadPodGroupBasicSchedulingPolicy] `json:"-"`
+}
+
+// WorkloadPodGroupBasicSchedulingPolicyRef reads a WorkloadPodGroupBasicSchedulingPolicy through its fields.
+type WorkloadPodGroupBasicSchedulingPolicyRef struct {
+	Ref[WorkloadPodGroupBasicSchedulingPolicy]
+}
+
+// WorkloadPodGroupBasicSchedulingPolicyAt reads r through its fields.
+func WorkloadPodGroupBasicSchedulingPolicyAt(r Ref[WorkloadPodGroupBasicSchedulingPolicy]) WorkloadPodGroupBasicSchedulingPolicyRef {
+	return WorkloadPodGroupBasicSchedulingPolicyRef{r}
+}
+
+// WorkloadPodGroupDisruptionMode is the Kubernetes API type, with every field taking a Val.
+type WorkloadPodGroupDisruptionMode struct {
+	ValOf[WorkloadPodGroupDisruptionMode] `json:"-"`
+	Single                                Val[WorkloadPodGroupSingleDisruptionMode] `json:"single,omitzero"`
+	All                                   Val[WorkloadPodGroupAllDisruptionMode]    `json:"all,omitzero"`
+}
+
+// WorkloadPodGroupDisruptionModeRef reads a WorkloadPodGroupDisruptionMode through its fields.
+type WorkloadPodGroupDisruptionModeRef struct {
+	Ref[WorkloadPodGroupDisruptionMode]
+}
+
+// WorkloadPodGroupDisruptionModeAt reads r through its fields.
+func WorkloadPodGroupDisruptionModeAt(r Ref[WorkloadPodGroupDisruptionMode]) WorkloadPodGroupDisruptionModeRef {
+	return WorkloadPodGroupDisruptionModeRef{r}
+}
+
+func (r WorkloadPodGroupDisruptionModeRef) Single() WorkloadPodGroupSingleDisruptionModeRef {
+	return WorkloadPodGroupSingleDisruptionModeAt(Child[WorkloadPodGroupSingleDisruptionMode](r.Ref, "single"))
+}
+
+func (r WorkloadPodGroupDisruptionModeRef) All() WorkloadPodGroupAllDisruptionModeRef {
+	return WorkloadPodGroupAllDisruptionModeAt(Child[WorkloadPodGroupAllDisruptionMode](r.Ref, "all"))
+}
+
+// WorkloadPodGroupGangSchedulingPolicy is the Kubernetes API type, with every field taking a Val.
+type WorkloadPodGroupGangSchedulingPolicy struct {
+	ValOf[WorkloadPodGroupGangSchedulingPolicy] `json:"-"`
+	MinCount                                    Val[int] `json:"minCount,omitzero"`
+}
+
+// WorkloadPodGroupGangSchedulingPolicyRef reads a WorkloadPodGroupGangSchedulingPolicy through its fields.
+type WorkloadPodGroupGangSchedulingPolicyRef struct {
+	Ref[WorkloadPodGroupGangSchedulingPolicy]
+}
+
+// WorkloadPodGroupGangSchedulingPolicyAt reads r through its fields.
+func WorkloadPodGroupGangSchedulingPolicyAt(r Ref[WorkloadPodGroupGangSchedulingPolicy]) WorkloadPodGroupGangSchedulingPolicyRef {
+	return WorkloadPodGroupGangSchedulingPolicyRef{r}
+}
+
+func (r WorkloadPodGroupGangSchedulingPolicyRef) MinCount() Ref[int] {
+	return Child[int](r.Ref, "minCount")
+}
+
+// WorkloadPodGroupResourceClaim is the Kubernetes API type, with every field taking a Val.
+type WorkloadPodGroupResourceClaim struct {
+	ValOf[WorkloadPodGroupResourceClaim] `json:"-"`
+	Name                                 Val[string] `json:"name,omitzero"`
+	ResourceClaimName                    Val[string] `json:"resourceClaimName,omitzero"`
+	ResourceClaimTemplateName            Val[string] `json:"resourceClaimTemplateName,omitzero"`
+}
+
+// WorkloadPodGroupResourceClaimRef reads a WorkloadPodGroupResourceClaim through its fields.
+type WorkloadPodGroupResourceClaimRef struct {
+	Ref[WorkloadPodGroupResourceClaim]
+}
+
+// WorkloadPodGroupResourceClaimAt reads r through its fields.
+func WorkloadPodGroupResourceClaimAt(r Ref[WorkloadPodGroupResourceClaim]) WorkloadPodGroupResourceClaimRef {
+	return WorkloadPodGroupResourceClaimRef{r}
+}
+
+func (r WorkloadPodGroupResourceClaimRef) Name() Ref[string] { return Child[string](r.Ref, "name") }
+
+func (r WorkloadPodGroupResourceClaimRef) ResourceClaimName() Ref[string] {
+	return Child[string](r.Ref, "resourceClaimName")
+}
+
+func (r WorkloadPodGroupResourceClaimRef) ResourceClaimTemplateName() Ref[string] {
+	return Child[string](r.Ref, "resourceClaimTemplateName")
+}
+
+// WorkloadPodGroupSchedulingConstraints is the Kubernetes API type, with every field taking a Val.
+type WorkloadPodGroupSchedulingConstraints struct {
+	ValOf[WorkloadPodGroupSchedulingConstraints] `json:"-"`
+	Topology                                     Val[[]TopologyConstraint] `json:"topology,omitzero"`
+}
+
+// WorkloadPodGroupSchedulingConstraintsRef reads a WorkloadPodGroupSchedulingConstraints through its fields.
+type WorkloadPodGroupSchedulingConstraintsRef struct {
+	Ref[WorkloadPodGroupSchedulingConstraints]
+}
+
+// WorkloadPodGroupSchedulingConstraintsAt reads r through its fields.
+func WorkloadPodGroupSchedulingConstraintsAt(r Ref[WorkloadPodGroupSchedulingConstraints]) WorkloadPodGroupSchedulingConstraintsRef {
+	return WorkloadPodGroupSchedulingConstraintsRef{r}
+}
+
+func (r WorkloadPodGroupSchedulingConstraintsRef) Topology() Ref[[]TopologyConstraint] {
+	return Child[[]TopologyConstraint](r.Ref, "topology")
+}
+
+// WorkloadPodGroupSchedulingPolicy is the Kubernetes API type, with every field taking a Val.
+type WorkloadPodGroupSchedulingPolicy struct {
+	ValOf[WorkloadPodGroupSchedulingPolicy] `json:"-"`
+	Basic                                   Val[WorkloadPodGroupBasicSchedulingPolicy] `json:"basic,omitzero"`
+	Gang                                    Val[WorkloadPodGroupGangSchedulingPolicy]  `json:"gang,omitzero"`
+}
+
+// WorkloadPodGroupSchedulingPolicyRef reads a WorkloadPodGroupSchedulingPolicy through its fields.
+type WorkloadPodGroupSchedulingPolicyRef struct {
+	Ref[WorkloadPodGroupSchedulingPolicy]
+}
+
+// WorkloadPodGroupSchedulingPolicyAt reads r through its fields.
+func WorkloadPodGroupSchedulingPolicyAt(r Ref[WorkloadPodGroupSchedulingPolicy]) WorkloadPodGroupSchedulingPolicyRef {
+	return WorkloadPodGroupSchedulingPolicyRef{r}
+}
+
+func (r WorkloadPodGroupSchedulingPolicyRef) Basic() WorkloadPodGroupBasicSchedulingPolicyRef {
+	return WorkloadPodGroupBasicSchedulingPolicyAt(Child[WorkloadPodGroupBasicSchedulingPolicy](r.Ref, "basic"))
+}
+
+func (r WorkloadPodGroupSchedulingPolicyRef) Gang() WorkloadPodGroupGangSchedulingPolicyRef {
+	return WorkloadPodGroupGangSchedulingPolicyAt(Child[WorkloadPodGroupGangSchedulingPolicy](r.Ref, "gang"))
+}
+
+// WorkloadPodGroupSingleDisruptionMode is the Kubernetes API type, with every field taking a Val.
+type WorkloadPodGroupSingleDisruptionMode struct {
+	ValOf[WorkloadPodGroupSingleDisruptionMode] `json:"-"`
+}
+
+// WorkloadPodGroupSingleDisruptionModeRef reads a WorkloadPodGroupSingleDisruptionMode through its fields.
+type WorkloadPodGroupSingleDisruptionModeRef struct {
+	Ref[WorkloadPodGroupSingleDisruptionMode]
+}
+
+// WorkloadPodGroupSingleDisruptionModeAt reads r through its fields.
+func WorkloadPodGroupSingleDisruptionModeAt(r Ref[WorkloadPodGroupSingleDisruptionMode]) WorkloadPodGroupSingleDisruptionModeRef {
+	return WorkloadPodGroupSingleDisruptionModeRef{r}
 }

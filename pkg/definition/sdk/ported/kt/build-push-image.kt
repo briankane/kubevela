@@ -3,13 +3,14 @@ package ported
 
 import io.kubevela.definitions.*
 import io.kubevela.definitions.providers.*
+import io.kubevela.definitions.k8s.*
 
 private val git = def("Git")
 private val address = local("address")
 private val build = local("build")
 private val creds = local("creds")
 private val pod_ = local("pod")
-private val read = KubeRead.result("read")
+private val read = KubeRead.of(::PodRef).result("read")
 private val url = local("url")
 
 /** buildPushImage publishes build-push-image. */
@@ -59,8 +60,8 @@ fun buildPushImage(): String = defineWorkflowStep(
 				"value" to build,
 			),
 		),
-		"kaniko" to call(KubeApply, KubeApplyParams(
-			value = As<Map<String, Val<Any?>>>(pod(obj(
+		"kaniko" to call(KubeApply.of(::PodRef), KubeApplyParamsOf<Pod>(
+			value = As<Pod>(pod(obj(
 				"metadata" to obj(
 					"name" to pod_,
 					"namespace" to ctx["namespace"],
@@ -136,8 +137,8 @@ fun buildPushImage(): String = defineWorkflowStep(
 				),
 			)),
 		)),
-		"read" to call(KubeRead, KubeReadParams(
-			value = As<Map<String, Val<Any?>>>(pod(obj(
+		"read" to call(KubeRead.of(::PodRef), KubeReadParamsOf<Pod>(
+			value = As<Pod>(pod(obj(
 				"metadata" to obj(
 					"name" to pod_,
 					"namespace" to ctx["namespace"],
@@ -145,9 +146,9 @@ fun buildPushImage(): String = defineWorkflowStep(
 			))),
 		)),
 		"wait" to BuiltinConditionalWait.with(obj(
-			If(read.returns().value["status"].isSet()) to obj(
+			If(read.returns().value.status.ref.isSet()) to obj(
 				"\$params" to obj(
-					"continue" to eq(read.returns().value["status", "phase"], "Succeeded"),
+					"continue" to eq(read.returns().value.status.phase, "Succeeded"),
 				),
 			),
 		)),

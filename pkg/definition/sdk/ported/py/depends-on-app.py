@@ -4,12 +4,13 @@ from vela_definitions.define import (If, at, call, context, decl, eq, first_of, 
 from vela_definitions.roles import define_workflow_step
 from vela_definitions.kinds import application, config_map
 from vela_definitions.stdlib import yaml
-from vela_definitions.providers import BuiltinConditionalWait, BuiltinConditionalWaitParams, KubeApply, KubeApplyParams, KubeRead, KubeReadParams
+from vela_definitions.k8s import ConfigMapRef
+from vela_definitions.providers import BuiltinConditionalWait, BuiltinConditionalWaitParams, KubeApply, KubeApplyParams, KubeRead, KubeReadParams, KubeReadParamsOf
 
 p = param_refs()
 ctx = context()
 apply = KubeApply.result("apply")
-configMap = KubeRead.result("configMap")
+configMap = KubeRead.of(ConfigMapRef).result("configMap")
 dependsOn = KubeRead.result("dependsOn")
 template = local("template")
 
@@ -34,7 +35,7 @@ print(define_workflow_step(
 		# An Application has no status.status until it is first reconciled, and the step waits for it.
 		"load": {
 			If(dependsOn.returns().err.is_set()): {
-				"configMap": call(KubeRead, KubeReadParams(
+				"configMap": call(KubeRead.of(ConfigMapRef), KubeReadParamsOf(
 					value=config_map({
 						"metadata": {
 							"name": p.name,
@@ -42,7 +43,7 @@ print(define_workflow_step(
 						},
 					}),
 				)),
-				"template": at(configMap.returns().value.get("data"), "application"),
+				"template": at(configMap.returns().value.data, "application"),
 				"apply": call(KubeApply, KubeApplyParams(
 					value=yaml.unmarshal(template),
 				)),

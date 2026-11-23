@@ -5,7 +5,8 @@ from vela_definitions.define import (If, Let, NULL, and_, any_type, at, bool_typ
 from vela_definitions.roles import define_workflow_step
 from vela_definitions.kinds import secret
 from vela_definitions.stdlib import base64_, json_
-from vela_definitions.providers import EmailSendEmail, HttpHTTPDo, HttpHTTPDoParams, KubeRead, KubeReadParams, UtilConvertString, UtilConvertStringParams
+from vela_definitions.k8s import SecretRef
+from vela_definitions.providers import EmailSendEmail, HttpHTTPDo, HttpHTTPDoParams, KubeRead, KubeReadParamsOf, UtilConvertString, UtilConvertStringParams
 
 p = param_refs()
 ctx = context()
@@ -23,7 +24,7 @@ e = local("e")
 mail = local("mail")
 opts_ = local("opts")
 pw = local("pw")
-read = KubeRead.result("read")
+read = KubeRead.of(SecretRef).result("read")
 req = local("req")
 secret_ = local("secret")
 slackBlock = local("slackBlock")
@@ -51,7 +52,7 @@ print(define_workflow_step(
 		# #SecretString reads one key of a Secret in the step's namespace, decoded.
 		secretString: {
 			ref: secretRef,
-			"read": call(KubeRead, KubeReadParams(
+			"read": call(KubeRead.of(SecretRef), KubeReadParamsOf(
 				value=secret({
 					"metadata": {
 						"name": ref.name,
@@ -60,7 +61,7 @@ print(define_workflow_step(
 				}),
 			)),
 			"stringValue": call(UtilConvertString, UtilConvertStringParams(
-				bt=base64_.decode(NULL, at(read.returns().value.get("data"), ref.key)),
+				bt=base64_.decode(NULL, at(read.returns().value.data, ref.key)),
 			)),
 			"str": stringValue.returns().str,
 		},

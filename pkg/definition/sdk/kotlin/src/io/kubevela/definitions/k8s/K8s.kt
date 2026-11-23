@@ -221,6 +221,28 @@ class ConditionRef(val ref: Ref<Condition>) {
     val message: Ref<String> get() = ref.child("message")
 }
 
+/** ConfigMap is the Kubernetes API type, every field taking a Val. */
+class ConfigMap(
+    val apiVersion: Val<String>? = null,
+    val kind: Val<String>? = null,
+    val metadata: Val<ObjectMeta>? = null,
+    val immutable: Val<Boolean>? = null,
+    val data: Val<Map<String, Val<String>>>? = null,
+    val binaryData: Val<Map<String, Val<String>>>? = null,
+) : Val<ConfigMap>, Published {
+    override fun publish(): Any? = fields("apiVersion" to apiVersion, "kind" to kind, "metadata" to metadata, "immutable" to immutable, "data" to data, "binaryData" to binaryData)
+}
+
+/** ConfigMapRef reads a ConfigMap through its fields. */
+class ConfigMapRef(val ref: Ref<ConfigMap>) {
+    val apiVersion: Ref<String> get() = ref.child("apiVersion")
+    val kind: Ref<String> get() = ref.child("kind")
+    val metadata: ObjectMetaRef get() = ObjectMetaRef(ref.child("metadata"))
+    val immutable: Ref<Boolean> get() = ref.child("immutable")
+    val data: Ref<Map<String, Val<String>>> get() = ref.child("data")
+    val binaryData: Ref<Map<String, Val<String>>> get() = ref.child("binaryData")
+}
+
 /** ConfigMapEnvSource is the Kubernetes API type, every field taking a Val. */
 class ConfigMapEnvSource(
     val name: Val<String>? = null,
@@ -347,6 +369,22 @@ class ContainerRef(val ref: Ref<Container>) {
     val tty: Ref<Boolean> get() = ref.child("tty")
 }
 
+/** ContainerExtendedResourceRequest is the Kubernetes API type, every field taking a Val. */
+class ContainerExtendedResourceRequest(
+    val containerName: Val<String>? = null,
+    val resourceName: Val<String>? = null,
+    val requestName: Val<String>? = null,
+) : Val<ContainerExtendedResourceRequest>, Published {
+    override fun publish(): Any? = fields("containerName" to containerName, "resourceName" to resourceName, "requestName" to requestName)
+}
+
+/** ContainerExtendedResourceRequestRef reads a ContainerExtendedResourceRequest through its fields. */
+class ContainerExtendedResourceRequestRef(val ref: Ref<ContainerExtendedResourceRequest>) {
+    val containerName: Ref<String> get() = ref.child("containerName")
+    val resourceName: Ref<String> get() = ref.child("resourceName")
+    val requestName: Ref<String> get() = ref.child("requestName")
+}
+
 /** ContainerPort is the Kubernetes API type, every field taking a Val. */
 class ContainerPort(
     val name: Val<String>? = null,
@@ -407,6 +445,124 @@ class ContainerRestartRuleOnExitCodes(
 class ContainerRestartRuleOnExitCodesRef(val ref: Ref<ContainerRestartRuleOnExitCodes>) {
     val operator: Ref<String> get() = ref.child("operator")
     val values: Ref<List<Val<Long>>> get() = ref.child("values")
+}
+
+/** ContainerState is the Kubernetes API type, every field taking a Val. */
+class ContainerState(
+    val waiting: Val<ContainerStateWaiting>? = null,
+    val running: Val<ContainerStateRunning>? = null,
+    val terminated: Val<ContainerStateTerminated>? = null,
+) : Val<ContainerState>, Published {
+    override fun publish(): Any? = fields("waiting" to waiting, "running" to running, "terminated" to terminated)
+}
+
+/** ContainerStateRef reads a ContainerState through its fields. */
+class ContainerStateRef(val ref: Ref<ContainerState>) {
+    val waiting: ContainerStateWaitingRef get() = ContainerStateWaitingRef(ref.child("waiting"))
+    val running: ContainerStateRunningRef get() = ContainerStateRunningRef(ref.child("running"))
+    val terminated: ContainerStateTerminatedRef get() = ContainerStateTerminatedRef(ref.child("terminated"))
+}
+
+/** ContainerStateRunning is the Kubernetes API type, every field taking a Val. */
+class ContainerStateRunning(
+    val startedAt: Val<String>? = null,
+) : Val<ContainerStateRunning>, Published {
+    override fun publish(): Any? = fields("startedAt" to startedAt)
+}
+
+/** ContainerStateRunningRef reads a ContainerStateRunning through its fields. */
+class ContainerStateRunningRef(val ref: Ref<ContainerStateRunning>) {
+    val startedAt: Ref<String> get() = ref.child("startedAt")
+}
+
+/** ContainerStateTerminated is the Kubernetes API type, every field taking a Val. */
+class ContainerStateTerminated(
+    val exitCode: Val<Long>? = null,
+    val signal: Val<Long>? = null,
+    val reason: Val<String>? = null,
+    val message: Val<String>? = null,
+    val startedAt: Val<String>? = null,
+    val finishedAt: Val<String>? = null,
+    val containerID: Val<String>? = null,
+) : Val<ContainerStateTerminated>, Published {
+    override fun publish(): Any? = fields("exitCode" to exitCode, "signal" to signal, "reason" to reason, "message" to message, "startedAt" to startedAt, "finishedAt" to finishedAt, "containerID" to containerID)
+}
+
+/** ContainerStateTerminatedRef reads a ContainerStateTerminated through its fields. */
+class ContainerStateTerminatedRef(val ref: Ref<ContainerStateTerminated>) {
+    val exitCode: Ref<Long> get() = ref.child("exitCode")
+    val signal: Ref<Long> get() = ref.child("signal")
+    val reason: Ref<String> get() = ref.child("reason")
+    val message: Ref<String> get() = ref.child("message")
+    val startedAt: Ref<String> get() = ref.child("startedAt")
+    val finishedAt: Ref<String> get() = ref.child("finishedAt")
+    val containerID: Ref<String> get() = ref.child("containerID")
+}
+
+/** ContainerStateWaiting is the Kubernetes API type, every field taking a Val. */
+class ContainerStateWaiting(
+    val reason: Val<String>? = null,
+    val message: Val<String>? = null,
+) : Val<ContainerStateWaiting>, Published {
+    override fun publish(): Any? = fields("reason" to reason, "message" to message)
+}
+
+/** ContainerStateWaitingRef reads a ContainerStateWaiting through its fields. */
+class ContainerStateWaitingRef(val ref: Ref<ContainerStateWaiting>) {
+    val reason: Ref<String> get() = ref.child("reason")
+    val message: Ref<String> get() = ref.child("message")
+}
+
+/** ContainerStatus is the Kubernetes API type, every field taking a Val. */
+class ContainerStatus(
+    val name: Val<String>? = null,
+    val state: Val<ContainerState>? = null,
+    val lastState: Val<ContainerState>? = null,
+    val ready: Val<Boolean>? = null,
+    val restartCount: Val<Long>? = null,
+    val image: Val<String>? = null,
+    val imageID: Val<String>? = null,
+    val containerID: Val<String>? = null,
+    val started: Val<Boolean>? = null,
+    val allocatedResources: Val<Map<String, Val<String>>>? = null,
+    val resources: Val<ResourceRequirements>? = null,
+    val volumeMounts: Val<List<Val<VolumeMountStatus>>>? = null,
+    val user: Val<ContainerUser>? = null,
+    val allocatedResourcesStatus: Val<List<Val<ResourceStatus>>>? = null,
+    val stopSignal: Val<String>? = null,
+) : Val<ContainerStatus>, Published {
+    override fun publish(): Any? = fields("name" to name, "state" to state, "lastState" to lastState, "ready" to ready, "restartCount" to restartCount, "image" to image, "imageID" to imageID, "containerID" to containerID, "started" to started, "allocatedResources" to allocatedResources, "resources" to resources, "volumeMounts" to volumeMounts, "user" to user, "allocatedResourcesStatus" to allocatedResourcesStatus, "stopSignal" to stopSignal)
+}
+
+/** ContainerStatusRef reads a ContainerStatus through its fields. */
+class ContainerStatusRef(val ref: Ref<ContainerStatus>) {
+    val name: Ref<String> get() = ref.child("name")
+    val state: ContainerStateRef get() = ContainerStateRef(ref.child("state"))
+    val lastState: ContainerStateRef get() = ContainerStateRef(ref.child("lastState"))
+    val ready: Ref<Boolean> get() = ref.child("ready")
+    val restartCount: Ref<Long> get() = ref.child("restartCount")
+    val image: Ref<String> get() = ref.child("image")
+    val imageID: Ref<String> get() = ref.child("imageID")
+    val containerID: Ref<String> get() = ref.child("containerID")
+    val started: Ref<Boolean> get() = ref.child("started")
+    val allocatedResources: Ref<Map<String, Val<String>>> get() = ref.child("allocatedResources")
+    val resources: ResourceRequirementsRef get() = ResourceRequirementsRef(ref.child("resources"))
+    val volumeMounts: Ref<List<Val<VolumeMountStatus>>> get() = ref.child("volumeMounts")
+    val user: ContainerUserRef get() = ContainerUserRef(ref.child("user"))
+    val allocatedResourcesStatus: Ref<List<Val<ResourceStatus>>> get() = ref.child("allocatedResourcesStatus")
+    val stopSignal: Ref<String> get() = ref.child("stopSignal")
+}
+
+/** ContainerUser is the Kubernetes API type, every field taking a Val. */
+class ContainerUser(
+    val linux: Val<LinuxContainerUser>? = null,
+) : Val<ContainerUser>, Published {
+    override fun publish(): Any? = fields("linux" to linux)
+}
+
+/** ContainerUserRef reads a ContainerUser through its fields. */
+class ContainerUserRef(val ref: Ref<ContainerUser>) {
+    val linux: LinuxContainerUserRef get() = LinuxContainerUserRef(ref.child("linux"))
 }
 
 /** Deployment is the Kubernetes API type, every field taking a Val. */
@@ -581,6 +737,76 @@ class EmptyDirVolumeSourceRef(val ref: Ref<EmptyDirVolumeSource>) {
     val medium: Ref<String> get() = ref.child("medium")
     val sizeLimit: Ref<String> get() = ref.child("sizeLimit")
     val mode: Ref<Long> get() = ref.child("mode")
+}
+
+/** EndpointAddress is the Kubernetes API type, every field taking a Val. */
+class EndpointAddress(
+    val ip: Val<String>? = null,
+    val hostname: Val<String>? = null,
+    val nodeName: Val<String>? = null,
+    val targetRef: Val<ObjectReference>? = null,
+) : Val<EndpointAddress>, Published {
+    override fun publish(): Any? = fields("ip" to ip, "hostname" to hostname, "nodeName" to nodeName, "targetRef" to targetRef)
+}
+
+/** EndpointAddressRef reads a EndpointAddress through its fields. */
+class EndpointAddressRef(val ref: Ref<EndpointAddress>) {
+    val ip: Ref<String> get() = ref.child("ip")
+    val hostname: Ref<String> get() = ref.child("hostname")
+    val nodeName: Ref<String> get() = ref.child("nodeName")
+    val targetRef: ObjectReferenceRef get() = ObjectReferenceRef(ref.child("targetRef"))
+}
+
+/** EndpointPort is the Kubernetes API type, every field taking a Val. */
+class EndpointPort(
+    val name: Val<String>? = null,
+    val port: Val<Long>? = null,
+    val protocol: Val<String>? = null,
+    val appProtocol: Val<String>? = null,
+) : Val<EndpointPort>, Published {
+    override fun publish(): Any? = fields("name" to name, "port" to port, "protocol" to protocol, "appProtocol" to appProtocol)
+}
+
+/** EndpointPortRef reads a EndpointPort through its fields. */
+class EndpointPortRef(val ref: Ref<EndpointPort>) {
+    val name: Ref<String> get() = ref.child("name")
+    val port: Ref<Long> get() = ref.child("port")
+    val protocol: Ref<String> get() = ref.child("protocol")
+    val appProtocol: Ref<String> get() = ref.child("appProtocol")
+}
+
+/** EndpointSubset is the Kubernetes API type, every field taking a Val. */
+class EndpointSubset(
+    val addresses: Val<List<Val<EndpointAddress>>>? = null,
+    val notReadyAddresses: Val<List<Val<EndpointAddress>>>? = null,
+    val ports: Val<List<Val<EndpointPort>>>? = null,
+) : Val<EndpointSubset>, Published {
+    override fun publish(): Any? = fields("addresses" to addresses, "notReadyAddresses" to notReadyAddresses, "ports" to ports)
+}
+
+/** EndpointSubsetRef reads a EndpointSubset through its fields. */
+class EndpointSubsetRef(val ref: Ref<EndpointSubset>) {
+    val addresses: Ref<List<Val<EndpointAddress>>> get() = ref.child("addresses")
+    val notReadyAddresses: Ref<List<Val<EndpointAddress>>> get() = ref.child("notReadyAddresses")
+    val ports: Ref<List<Val<EndpointPort>>> get() = ref.child("ports")
+}
+
+/** Endpoints is the Kubernetes API type, every field taking a Val. */
+class Endpoints(
+    val apiVersion: Val<String>? = null,
+    val kind: Val<String>? = null,
+    val metadata: Val<ObjectMeta>? = null,
+    val subsets: Val<List<Val<EndpointSubset>>>? = null,
+) : Val<Endpoints>, Published {
+    override fun publish(): Any? = fields("apiVersion" to apiVersion, "kind" to kind, "metadata" to metadata, "subsets" to subsets)
+}
+
+/** EndpointsRef reads a Endpoints through its fields. */
+class EndpointsRef(val ref: Ref<Endpoints>) {
+    val apiVersion: Ref<String> get() = ref.child("apiVersion")
+    val kind: Ref<String> get() = ref.child("kind")
+    val metadata: ObjectMetaRef get() = ObjectMetaRef(ref.child("metadata"))
+    val subsets: Ref<List<Val<EndpointSubset>>> get() = ref.child("subsets")
 }
 
 /** EnvFromSource is the Kubernetes API type, every field taking a Val. */
@@ -944,7 +1170,7 @@ class GlusterfsVolumeSourceRef(val ref: Ref<GlusterfsVolumeSource>) {
 /** HTTPGetAction is the Kubernetes API type, every field taking a Val. */
 class HTTPGetAction(
     val path: Val<String>? = null,
-    val port: Val<Long>? = null,
+    val port: Val<IntOrString>? = null,
     val host: Val<String>? = null,
     val scheme: Val<String>? = null,
     val httpHeaders: Val<List<Val<HTTPHeader>>>? = null,
@@ -956,7 +1182,7 @@ class HTTPGetAction(
 /** HTTPGetActionRef reads a HTTPGetAction through its fields. */
 class HTTPGetActionRef(val ref: Ref<HTTPGetAction>) {
     val path: Ref<String> get() = ref.child("path")
-    val port: Ref<Long> get() = ref.child("port")
+    val port: Ref<IntOrString> get() = ref.child("port")
     val host: Ref<String> get() = ref.child("host")
     val scheme: Ref<String> get() = ref.child("scheme")
     val httpHeaders: Ref<List<Val<HTTPHeader>>> get() = ref.child("httpHeaders")
@@ -989,6 +1215,18 @@ class HostAlias(
 class HostAliasRef(val ref: Ref<HostAlias>) {
     val ip: Ref<String> get() = ref.child("ip")
     val hostnames: Ref<List<Val<String>>> get() = ref.child("hostnames")
+}
+
+/** HostIP is the Kubernetes API type, every field taking a Val. */
+class HostIP(
+    val ip: Val<String>? = null,
+) : Val<HostIP>, Published {
+    override fun publish(): Any? = fields("ip" to ip)
+}
+
+/** HostIPRef reads a HostIP through its fields. */
+class HostIPRef(val ref: Ref<HostIP>) {
+    val ip: Ref<String> get() = ref.child("ip")
 }
 
 /** HostPathVolumeSource is the Kubernetes API type, every field taking a Val. */
@@ -1049,6 +1287,154 @@ class ImageVolumeSource(
 class ImageVolumeSourceRef(val ref: Ref<ImageVolumeSource>) {
     val reference: Ref<String> get() = ref.child("reference")
     val pullPolicy: Ref<String> get() = ref.child("pullPolicy")
+}
+
+/** ImageVolumeStatus is the Kubernetes API type, every field taking a Val. */
+class ImageVolumeStatus(
+    val imageRef: Val<String>? = null,
+) : Val<ImageVolumeStatus>, Published {
+    override fun publish(): Any? = fields("imageRef" to imageRef)
+}
+
+/** ImageVolumeStatusRef reads a ImageVolumeStatus through its fields. */
+class ImageVolumeStatusRef(val ref: Ref<ImageVolumeStatus>) {
+    val imageRef: Ref<String> get() = ref.child("imageRef")
+}
+
+/** Job is the Kubernetes API type, every field taking a Val. */
+class Job(
+    val apiVersion: Val<String>? = null,
+    val kind: Val<String>? = null,
+    val metadata: Val<ObjectMeta>? = null,
+    val spec: Val<JobSpec>? = null,
+    val status: Val<JobStatus>? = null,
+) : Val<Job>, Published {
+    override fun publish(): Any? = fields("apiVersion" to apiVersion, "kind" to kind, "metadata" to metadata, "spec" to spec, "status" to status)
+}
+
+/** JobRef reads a Job through its fields. */
+class JobRef(val ref: Ref<Job>) {
+    val apiVersion: Ref<String> get() = ref.child("apiVersion")
+    val kind: Ref<String> get() = ref.child("kind")
+    val metadata: ObjectMetaRef get() = ObjectMetaRef(ref.child("metadata"))
+    val spec: JobSpecRef get() = JobSpecRef(ref.child("spec"))
+    val status: JobStatusRef get() = JobStatusRef(ref.child("status"))
+}
+
+/** JobCondition is the Kubernetes API type, every field taking a Val. */
+class JobCondition(
+    val type: Val<String>? = null,
+    val status: Val<String>? = null,
+    val lastProbeTime: Val<String>? = null,
+    val lastTransitionTime: Val<String>? = null,
+    val reason: Val<String>? = null,
+    val message: Val<String>? = null,
+) : Val<JobCondition>, Published {
+    override fun publish(): Any? = fields("type" to type, "status" to status, "lastProbeTime" to lastProbeTime, "lastTransitionTime" to lastTransitionTime, "reason" to reason, "message" to message)
+}
+
+/** JobConditionRef reads a JobCondition through its fields. */
+class JobConditionRef(val ref: Ref<JobCondition>) {
+    val type: Ref<String> get() = ref.child("type")
+    val status: Ref<String> get() = ref.child("status")
+    val lastProbeTime: Ref<String> get() = ref.child("lastProbeTime")
+    val lastTransitionTime: Ref<String> get() = ref.child("lastTransitionTime")
+    val reason: Ref<String> get() = ref.child("reason")
+    val message: Ref<String> get() = ref.child("message")
+}
+
+/** JobSchedulingConfiguration is the Kubernetes API type, every field taking a Val. */
+class JobSchedulingConfiguration(
+    val schedulingPolicy: Val<WorkloadPodGroupSchedulingPolicy>? = null,
+    val schedulingConstraints: Val<WorkloadPodGroupSchedulingConstraints>? = null,
+    val disruptionMode: Val<WorkloadPodGroupDisruptionMode>? = null,
+    val resourceClaims: Val<List<Val<WorkloadPodGroupResourceClaim>>>? = null,
+) : Val<JobSchedulingConfiguration>, Published {
+    override fun publish(): Any? = fields("schedulingPolicy" to schedulingPolicy, "schedulingConstraints" to schedulingConstraints, "disruptionMode" to disruptionMode, "resourceClaims" to resourceClaims)
+}
+
+/** JobSchedulingConfigurationRef reads a JobSchedulingConfiguration through its fields. */
+class JobSchedulingConfigurationRef(val ref: Ref<JobSchedulingConfiguration>) {
+    val schedulingPolicy: WorkloadPodGroupSchedulingPolicyRef get() = WorkloadPodGroupSchedulingPolicyRef(ref.child("schedulingPolicy"))
+    val schedulingConstraints: WorkloadPodGroupSchedulingConstraintsRef get() = WorkloadPodGroupSchedulingConstraintsRef(ref.child("schedulingConstraints"))
+    val disruptionMode: WorkloadPodGroupDisruptionModeRef get() = WorkloadPodGroupDisruptionModeRef(ref.child("disruptionMode"))
+    val resourceClaims: Ref<List<Val<WorkloadPodGroupResourceClaim>>> get() = ref.child("resourceClaims")
+}
+
+/** JobSpec is the Kubernetes API type, every field taking a Val. */
+class JobSpec(
+    val parallelism: Val<Long>? = null,
+    val completions: Val<Long>? = null,
+    val activeDeadlineSeconds: Val<Long>? = null,
+    val podFailurePolicy: Val<PodFailurePolicy>? = null,
+    val successPolicy: Val<SuccessPolicy>? = null,
+    val backoffLimit: Val<Long>? = null,
+    val backoffLimitPerIndex: Val<Long>? = null,
+    val maxFailedIndexes: Val<Long>? = null,
+    val selector: Val<LabelSelector>? = null,
+    val manualSelector: Val<Boolean>? = null,
+    val template: Val<PodTemplateSpec>? = null,
+    val ttlSecondsAfterFinished: Val<Long>? = null,
+    val completionMode: Val<String>? = null,
+    val suspend: Val<Boolean>? = null,
+    val podReplacementPolicy: Val<String>? = null,
+    val managedBy: Val<String>? = null,
+    val scheduling: Val<JobSchedulingConfiguration>? = null,
+) : Val<JobSpec>, Published {
+    override fun publish(): Any? = fields("parallelism" to parallelism, "completions" to completions, "activeDeadlineSeconds" to activeDeadlineSeconds, "podFailurePolicy" to podFailurePolicy, "successPolicy" to successPolicy, "backoffLimit" to backoffLimit, "backoffLimitPerIndex" to backoffLimitPerIndex, "maxFailedIndexes" to maxFailedIndexes, "selector" to selector, "manualSelector" to manualSelector, "template" to template, "ttlSecondsAfterFinished" to ttlSecondsAfterFinished, "completionMode" to completionMode, "suspend" to suspend, "podReplacementPolicy" to podReplacementPolicy, "managedBy" to managedBy, "scheduling" to scheduling)
+}
+
+/** JobSpecRef reads a JobSpec through its fields. */
+class JobSpecRef(val ref: Ref<JobSpec>) {
+    val parallelism: Ref<Long> get() = ref.child("parallelism")
+    val completions: Ref<Long> get() = ref.child("completions")
+    val activeDeadlineSeconds: Ref<Long> get() = ref.child("activeDeadlineSeconds")
+    val podFailurePolicy: PodFailurePolicyRef get() = PodFailurePolicyRef(ref.child("podFailurePolicy"))
+    val successPolicy: SuccessPolicyRef get() = SuccessPolicyRef(ref.child("successPolicy"))
+    val backoffLimit: Ref<Long> get() = ref.child("backoffLimit")
+    val backoffLimitPerIndex: Ref<Long> get() = ref.child("backoffLimitPerIndex")
+    val maxFailedIndexes: Ref<Long> get() = ref.child("maxFailedIndexes")
+    val selector: LabelSelectorRef get() = LabelSelectorRef(ref.child("selector"))
+    val manualSelector: Ref<Boolean> get() = ref.child("manualSelector")
+    val template: PodTemplateSpecRef get() = PodTemplateSpecRef(ref.child("template"))
+    val ttlSecondsAfterFinished: Ref<Long> get() = ref.child("ttlSecondsAfterFinished")
+    val completionMode: Ref<String> get() = ref.child("completionMode")
+    val suspend: Ref<Boolean> get() = ref.child("suspend")
+    val podReplacementPolicy: Ref<String> get() = ref.child("podReplacementPolicy")
+    val managedBy: Ref<String> get() = ref.child("managedBy")
+    val scheduling: JobSchedulingConfigurationRef get() = JobSchedulingConfigurationRef(ref.child("scheduling"))
+}
+
+/** JobStatus is the Kubernetes API type, every field taking a Val. */
+class JobStatus(
+    val conditions: Val<List<Val<JobCondition>>>? = null,
+    val startTime: Val<String>? = null,
+    val completionTime: Val<String>? = null,
+    val active: Val<Long>? = null,
+    val succeeded: Val<Long>? = null,
+    val failed: Val<Long>? = null,
+    val terminating: Val<Long>? = null,
+    val completedIndexes: Val<String>? = null,
+    val failedIndexes: Val<String>? = null,
+    val uncountedTerminatedPods: Val<UncountedTerminatedPods>? = null,
+    val ready: Val<Long>? = null,
+) : Val<JobStatus>, Published {
+    override fun publish(): Any? = fields("conditions" to conditions, "startTime" to startTime, "completionTime" to completionTime, "active" to active, "succeeded" to succeeded, "failed" to failed, "terminating" to terminating, "completedIndexes" to completedIndexes, "failedIndexes" to failedIndexes, "uncountedTerminatedPods" to uncountedTerminatedPods, "ready" to ready)
+}
+
+/** JobStatusRef reads a JobStatus through its fields. */
+class JobStatusRef(val ref: Ref<JobStatus>) {
+    val conditions: Ref<List<Val<JobCondition>>> get() = ref.child("conditions")
+    val startTime: Ref<String> get() = ref.child("startTime")
+    val completionTime: Ref<String> get() = ref.child("completionTime")
+    val active: Ref<Long> get() = ref.child("active")
+    val succeeded: Ref<Long> get() = ref.child("succeeded")
+    val failed: Ref<Long> get() = ref.child("failed")
+    val terminating: Ref<Long> get() = ref.child("terminating")
+    val completedIndexes: Ref<String> get() = ref.child("completedIndexes")
+    val failedIndexes: Ref<String> get() = ref.child("failedIndexes")
+    val uncountedTerminatedPods: UncountedTerminatedPodsRef get() = UncountedTerminatedPodsRef(ref.child("uncountedTerminatedPods"))
+    val ready: Ref<Long> get() = ref.child("ready")
 }
 
 /** KeyToPath is the Kubernetes API type, every field taking a Val. */
@@ -1131,6 +1517,22 @@ class LifecycleHandlerRef(val ref: Ref<LifecycleHandler>) {
     val httpGet: HTTPGetActionRef get() = HTTPGetActionRef(ref.child("httpGet"))
     val tcpSocket: TCPSocketActionRef get() = TCPSocketActionRef(ref.child("tcpSocket"))
     val sleep: SleepActionRef get() = SleepActionRef(ref.child("sleep"))
+}
+
+/** LinuxContainerUser is the Kubernetes API type, every field taking a Val. */
+class LinuxContainerUser(
+    val uid: Val<Long>? = null,
+    val gid: Val<Long>? = null,
+    val supplementalGroups: Val<List<Val<Long>>>? = null,
+) : Val<LinuxContainerUser>, Published {
+    override fun publish(): Any? = fields("uid" to uid, "gid" to gid, "supplementalGroups" to supplementalGroups)
+}
+
+/** LinuxContainerUserRef reads a LinuxContainerUser through its fields. */
+class LinuxContainerUserRef(val ref: Ref<LinuxContainerUser>) {
+    val uid: Ref<Long> get() = ref.child("uid")
+    val gid: Ref<Long> get() = ref.child("gid")
+    val supplementalGroups: Ref<List<Val<Long>>> get() = ref.child("supplementalGroups")
 }
 
 /** LoadBalancerIngress is the Kubernetes API type, every field taking a Val. */
@@ -1229,6 +1631,54 @@ class NodeAffinityRef(val ref: Ref<NodeAffinity>) {
     val preferredDuringSchedulingIgnoredDuringExecution: Ref<List<Val<PreferredSchedulingTerm>>> get() = ref.child("preferredDuringSchedulingIgnoredDuringExecution")
 }
 
+/** NodeAllocatableMappedResources is the Kubernetes API type, every field taking a Val. */
+class NodeAllocatableMappedResources(
+    val name: Val<String>? = null,
+    val quantity: Val<String>? = null,
+) : Val<NodeAllocatableMappedResources>, Published {
+    override fun publish(): Any? = fields("name" to name, "quantity" to quantity)
+}
+
+/** NodeAllocatableMappedResourcesRef reads a NodeAllocatableMappedResources through its fields. */
+class NodeAllocatableMappedResourcesRef(val ref: Ref<NodeAllocatableMappedResources>) {
+    val name: Ref<String> get() = ref.child("name")
+    val quantity: Ref<String> get() = ref.child("quantity")
+}
+
+/** NodeAllocatableOverheadResources is the Kubernetes API type, every field taking a Val. */
+class NodeAllocatableOverheadResources(
+    val name: Val<String>? = null,
+    val perPod: Val<String>? = null,
+    val perContainer: Val<String>? = null,
+) : Val<NodeAllocatableOverheadResources>, Published {
+    override fun publish(): Any? = fields("name" to name, "perPod" to perPod, "perContainer" to perContainer)
+}
+
+/** NodeAllocatableOverheadResourcesRef reads a NodeAllocatableOverheadResources through its fields. */
+class NodeAllocatableOverheadResourcesRef(val ref: Ref<NodeAllocatableOverheadResources>) {
+    val name: Ref<String> get() = ref.child("name")
+    val perPod: Ref<String> get() = ref.child("perPod")
+    val perContainer: Ref<String> get() = ref.child("perContainer")
+}
+
+/** NodeAllocatableResourceClaimStatus is the Kubernetes API type, every field taking a Val. */
+class NodeAllocatableResourceClaimStatus(
+    val resourceClaimName: Val<String>? = null,
+    val containers: Val<List<Val<String>>>? = null,
+    val mapping: Val<List<Val<NodeAllocatableMappedResources>>>? = null,
+    val overhead: Val<List<Val<NodeAllocatableOverheadResources>>>? = null,
+) : Val<NodeAllocatableResourceClaimStatus>, Published {
+    override fun publish(): Any? = fields("resourceClaimName" to resourceClaimName, "containers" to containers, "mapping" to mapping, "overhead" to overhead)
+}
+
+/** NodeAllocatableResourceClaimStatusRef reads a NodeAllocatableResourceClaimStatus through its fields. */
+class NodeAllocatableResourceClaimStatusRef(val ref: Ref<NodeAllocatableResourceClaimStatus>) {
+    val resourceClaimName: Ref<String> get() = ref.child("resourceClaimName")
+    val containers: Ref<List<Val<String>>> get() = ref.child("containers")
+    val mapping: Ref<List<Val<NodeAllocatableMappedResources>>> get() = ref.child("mapping")
+    val overhead: Ref<List<Val<NodeAllocatableOverheadResources>>> get() = ref.child("overhead")
+}
+
 /** NodeSelector is the Kubernetes API type, every field taking a Val. */
 class NodeSelector(
     val nodeSelectorTerms: Val<List<Val<NodeSelectorTerm>>>? = null,
@@ -1325,6 +1775,30 @@ class ObjectMetaRef(val ref: Ref<ObjectMeta>) {
     val managedFields: Ref<List<Val<ManagedFieldsEntry>>> get() = ref.child("managedFields")
 }
 
+/** ObjectReference is the Kubernetes API type, every field taking a Val. */
+class ObjectReference(
+    val kind: Val<String>? = null,
+    val namespace: Val<String>? = null,
+    val name: Val<String>? = null,
+    val uid: Val<String>? = null,
+    val apiVersion: Val<String>? = null,
+    val resourceVersion: Val<String>? = null,
+    val fieldPath: Val<String>? = null,
+) : Val<ObjectReference>, Published {
+    override fun publish(): Any? = fields("kind" to kind, "namespace" to namespace, "name" to name, "uid" to uid, "apiVersion" to apiVersion, "resourceVersion" to resourceVersion, "fieldPath" to fieldPath)
+}
+
+/** ObjectReferenceRef reads a ObjectReference through its fields. */
+class ObjectReferenceRef(val ref: Ref<ObjectReference>) {
+    val kind: Ref<String> get() = ref.child("kind")
+    val namespace: Ref<String> get() = ref.child("namespace")
+    val name: Ref<String> get() = ref.child("name")
+    val uid: Ref<String> get() = ref.child("uid")
+    val apiVersion: Ref<String> get() = ref.child("apiVersion")
+    val resourceVersion: Ref<String> get() = ref.child("resourceVersion")
+    val fieldPath: Ref<String> get() = ref.child("fieldPath")
+}
+
 /** OwnerReference is the Kubernetes API type, every field taking a Val. */
 class OwnerReference(
     val apiVersion: Val<String>? = null,
@@ -1417,6 +1891,26 @@ class PhotonPersistentDiskVolumeSourceRef(val ref: Ref<PhotonPersistentDiskVolum
     val fsType: Ref<String> get() = ref.child("fsType")
 }
 
+/** Pod is the Kubernetes API type, every field taking a Val. */
+class Pod(
+    val apiVersion: Val<String>? = null,
+    val kind: Val<String>? = null,
+    val metadata: Val<ObjectMeta>? = null,
+    val spec: Val<PodSpec>? = null,
+    val status: Val<PodStatus>? = null,
+) : Val<Pod>, Published {
+    override fun publish(): Any? = fields("apiVersion" to apiVersion, "kind" to kind, "metadata" to metadata, "spec" to spec, "status" to status)
+}
+
+/** PodRef reads a Pod through its fields. */
+class PodRef(val ref: Ref<Pod>) {
+    val apiVersion: Ref<String> get() = ref.child("apiVersion")
+    val kind: Ref<String> get() = ref.child("kind")
+    val metadata: ObjectMetaRef get() = ObjectMetaRef(ref.child("metadata"))
+    val spec: PodSpecRef get() = PodSpecRef(ref.child("spec"))
+    val status: PodStatusRef get() = PodStatusRef(ref.child("status"))
+}
+
 /** PodAffinity is the Kubernetes API type, every field taking a Val. */
 class PodAffinity(
     val requiredDuringSchedulingIgnoredDuringExecution: Val<List<Val<PodAffinityTerm>>>? = null,
@@ -1493,6 +1987,30 @@ class PodCertificateProjectionRef(val ref: Ref<PodCertificateProjection>) {
     val user: Ref<Long> get() = ref.child("user")
 }
 
+/** PodCondition is the Kubernetes API type, every field taking a Val. */
+class PodCondition(
+    val type: Val<String>? = null,
+    val observedGeneration: Val<Long>? = null,
+    val status: Val<String>? = null,
+    val lastProbeTime: Val<String>? = null,
+    val lastTransitionTime: Val<String>? = null,
+    val reason: Val<String>? = null,
+    val message: Val<String>? = null,
+) : Val<PodCondition>, Published {
+    override fun publish(): Any? = fields("type" to type, "observedGeneration" to observedGeneration, "status" to status, "lastProbeTime" to lastProbeTime, "lastTransitionTime" to lastTransitionTime, "reason" to reason, "message" to message)
+}
+
+/** PodConditionRef reads a PodCondition through its fields. */
+class PodConditionRef(val ref: Ref<PodCondition>) {
+    val type: Ref<String> get() = ref.child("type")
+    val observedGeneration: Ref<Long> get() = ref.child("observedGeneration")
+    val status: Ref<String> get() = ref.child("status")
+    val lastProbeTime: Ref<String> get() = ref.child("lastProbeTime")
+    val lastTransitionTime: Ref<String> get() = ref.child("lastTransitionTime")
+    val reason: Ref<String> get() = ref.child("reason")
+    val message: Ref<String> get() = ref.child("message")
+}
+
 /** PodDNSConfig is the Kubernetes API type, every field taking a Val. */
 class PodDNSConfig(
     val nameservers: Val<List<Val<String>>>? = null,
@@ -1521,6 +2039,90 @@ class PodDNSConfigOption(
 class PodDNSConfigOptionRef(val ref: Ref<PodDNSConfigOption>) {
     val name: Ref<String> get() = ref.child("name")
     val value: Ref<String> get() = ref.child("value")
+}
+
+/** PodExtendedResourceClaimStatus is the Kubernetes API type, every field taking a Val. */
+class PodExtendedResourceClaimStatus(
+    val requestMappings: Val<List<Val<ContainerExtendedResourceRequest>>>? = null,
+    val resourceClaimName: Val<String>? = null,
+) : Val<PodExtendedResourceClaimStatus>, Published {
+    override fun publish(): Any? = fields("requestMappings" to requestMappings, "resourceClaimName" to resourceClaimName)
+}
+
+/** PodExtendedResourceClaimStatusRef reads a PodExtendedResourceClaimStatus through its fields. */
+class PodExtendedResourceClaimStatusRef(val ref: Ref<PodExtendedResourceClaimStatus>) {
+    val requestMappings: Ref<List<Val<ContainerExtendedResourceRequest>>> get() = ref.child("requestMappings")
+    val resourceClaimName: Ref<String> get() = ref.child("resourceClaimName")
+}
+
+/** PodFailurePolicy is the Kubernetes API type, every field taking a Val. */
+class PodFailurePolicy(
+    val rules: Val<List<Val<PodFailurePolicyRule>>>? = null,
+) : Val<PodFailurePolicy>, Published {
+    override fun publish(): Any? = fields("rules" to rules)
+}
+
+/** PodFailurePolicyRef reads a PodFailurePolicy through its fields. */
+class PodFailurePolicyRef(val ref: Ref<PodFailurePolicy>) {
+    val rules: Ref<List<Val<PodFailurePolicyRule>>> get() = ref.child("rules")
+}
+
+/** PodFailurePolicyOnExitCodesRequirement is the Kubernetes API type, every field taking a Val. */
+class PodFailurePolicyOnExitCodesRequirement(
+    val containerName: Val<String>? = null,
+    val operator: Val<String>? = null,
+    val values: Val<List<Val<Long>>>? = null,
+) : Val<PodFailurePolicyOnExitCodesRequirement>, Published {
+    override fun publish(): Any? = fields("containerName" to containerName, "operator" to operator, "values" to values)
+}
+
+/** PodFailurePolicyOnExitCodesRequirementRef reads a PodFailurePolicyOnExitCodesRequirement through its fields. */
+class PodFailurePolicyOnExitCodesRequirementRef(val ref: Ref<PodFailurePolicyOnExitCodesRequirement>) {
+    val containerName: Ref<String> get() = ref.child("containerName")
+    val operator: Ref<String> get() = ref.child("operator")
+    val values: Ref<List<Val<Long>>> get() = ref.child("values")
+}
+
+/** PodFailurePolicyOnPodConditionsPattern is the Kubernetes API type, every field taking a Val. */
+class PodFailurePolicyOnPodConditionsPattern(
+    val type: Val<String>? = null,
+    val status: Val<String>? = null,
+) : Val<PodFailurePolicyOnPodConditionsPattern>, Published {
+    override fun publish(): Any? = fields("type" to type, "status" to status)
+}
+
+/** PodFailurePolicyOnPodConditionsPatternRef reads a PodFailurePolicyOnPodConditionsPattern through its fields. */
+class PodFailurePolicyOnPodConditionsPatternRef(val ref: Ref<PodFailurePolicyOnPodConditionsPattern>) {
+    val type: Ref<String> get() = ref.child("type")
+    val status: Ref<String> get() = ref.child("status")
+}
+
+/** PodFailurePolicyRule is the Kubernetes API type, every field taking a Val. */
+class PodFailurePolicyRule(
+    val action: Val<String>? = null,
+    val onExitCodes: Val<PodFailurePolicyOnExitCodesRequirement>? = null,
+    val onPodConditions: Val<List<Val<PodFailurePolicyOnPodConditionsPattern>>>? = null,
+) : Val<PodFailurePolicyRule>, Published {
+    override fun publish(): Any? = fields("action" to action, "onExitCodes" to onExitCodes, "onPodConditions" to onPodConditions)
+}
+
+/** PodFailurePolicyRuleRef reads a PodFailurePolicyRule through its fields. */
+class PodFailurePolicyRuleRef(val ref: Ref<PodFailurePolicyRule>) {
+    val action: Ref<String> get() = ref.child("action")
+    val onExitCodes: PodFailurePolicyOnExitCodesRequirementRef get() = PodFailurePolicyOnExitCodesRequirementRef(ref.child("onExitCodes"))
+    val onPodConditions: Ref<List<Val<PodFailurePolicyOnPodConditionsPattern>>> get() = ref.child("onPodConditions")
+}
+
+/** PodIP is the Kubernetes API type, every field taking a Val. */
+class PodIP(
+    val ip: Val<String>? = null,
+) : Val<PodIP>, Published {
+    override fun publish(): Any? = fields("ip" to ip)
+}
+
+/** PodIPRef reads a PodIP through its fields. */
+class PodIPRef(val ref: Ref<PodIP>) {
+    val ip: Ref<String> get() = ref.child("ip")
 }
 
 /** PodOS is the Kubernetes API type, every field taking a Val. */
@@ -1561,6 +2163,20 @@ class PodResourceClaimRef(val ref: Ref<PodResourceClaim>) {
     val name: Ref<String> get() = ref.child("name")
     val resourceClaimName: Ref<String> get() = ref.child("resourceClaimName")
     val resourceClaimTemplateName: Ref<String> get() = ref.child("resourceClaimTemplateName")
+}
+
+/** PodResourceClaimStatus is the Kubernetes API type, every field taking a Val. */
+class PodResourceClaimStatus(
+    val name: Val<String>? = null,
+    val resourceClaimName: Val<String>? = null,
+) : Val<PodResourceClaimStatus>, Published {
+    override fun publish(): Any? = fields("name" to name, "resourceClaimName" to resourceClaimName)
+}
+
+/** PodResourceClaimStatusRef reads a PodResourceClaimStatus through its fields. */
+class PodResourceClaimStatusRef(val ref: Ref<PodResourceClaimStatus>) {
+    val name: Ref<String> get() = ref.child("name")
+    val resourceClaimName: Ref<String> get() = ref.child("resourceClaimName")
 }
 
 /** PodSchedulingGate is the Kubernetes API type, every field taking a Val. */
@@ -1719,6 +2335,60 @@ class PodSpecRef(val ref: Ref<PodSpec>) {
     val evictionResponders: Ref<List<Val<EvictionResponder>>> get() = ref.child("evictionResponders")
 }
 
+/** PodStatus is the Kubernetes API type, every field taking a Val. */
+class PodStatus(
+    val observedGeneration: Val<Long>? = null,
+    val phase: Val<String>? = null,
+    val conditions: Val<List<Val<PodCondition>>>? = null,
+    val message: Val<String>? = null,
+    val reason: Val<String>? = null,
+    val nominatedNodeName: Val<String>? = null,
+    val hostIP: Val<String>? = null,
+    val hostIPs: Val<List<Val<HostIP>>>? = null,
+    val podIP: Val<String>? = null,
+    val podIPs: Val<List<Val<PodIP>>>? = null,
+    val startTime: Val<String>? = null,
+    val initContainerStatuses: Val<List<Val<ContainerStatus>>>? = null,
+    val containerStatuses: Val<List<Val<ContainerStatus>>>? = null,
+    val qosClass: Val<String>? = null,
+    val ephemeralContainerStatuses: Val<List<Val<ContainerStatus>>>? = null,
+    val resize: Val<String>? = null,
+    val resourceClaimStatuses: Val<List<Val<PodResourceClaimStatus>>>? = null,
+    val extendedResourceClaimStatus: Val<PodExtendedResourceClaimStatus>? = null,
+    val allocatedResources: Val<Map<String, Val<String>>>? = null,
+    val resources: Val<ResourceRequirements>? = null,
+    val nodeAllocatableResourceClaimStatuses: Val<List<Val<NodeAllocatableResourceClaimStatus>>>? = null,
+    val volumeHealth: Val<List<Val<PodVolumeHealth>>>? = null,
+) : Val<PodStatus>, Published {
+    override fun publish(): Any? = fields("observedGeneration" to observedGeneration, "phase" to phase, "conditions" to conditions, "message" to message, "reason" to reason, "nominatedNodeName" to nominatedNodeName, "hostIP" to hostIP, "hostIPs" to hostIPs, "podIP" to podIP, "podIPs" to podIPs, "startTime" to startTime, "initContainerStatuses" to initContainerStatuses, "containerStatuses" to containerStatuses, "qosClass" to qosClass, "ephemeralContainerStatuses" to ephemeralContainerStatuses, "resize" to resize, "resourceClaimStatuses" to resourceClaimStatuses, "extendedResourceClaimStatus" to extendedResourceClaimStatus, "allocatedResources" to allocatedResources, "resources" to resources, "nodeAllocatableResourceClaimStatuses" to nodeAllocatableResourceClaimStatuses, "volumeHealth" to volumeHealth)
+}
+
+/** PodStatusRef reads a PodStatus through its fields. */
+class PodStatusRef(val ref: Ref<PodStatus>) {
+    val observedGeneration: Ref<Long> get() = ref.child("observedGeneration")
+    val phase: Ref<String> get() = ref.child("phase")
+    val conditions: Ref<List<Val<PodCondition>>> get() = ref.child("conditions")
+    val message: Ref<String> get() = ref.child("message")
+    val reason: Ref<String> get() = ref.child("reason")
+    val nominatedNodeName: Ref<String> get() = ref.child("nominatedNodeName")
+    val hostIP: Ref<String> get() = ref.child("hostIP")
+    val hostIPs: Ref<List<Val<HostIP>>> get() = ref.child("hostIPs")
+    val podIP: Ref<String> get() = ref.child("podIP")
+    val podIPs: Ref<List<Val<PodIP>>> get() = ref.child("podIPs")
+    val startTime: Ref<String> get() = ref.child("startTime")
+    val initContainerStatuses: Ref<List<Val<ContainerStatus>>> get() = ref.child("initContainerStatuses")
+    val containerStatuses: Ref<List<Val<ContainerStatus>>> get() = ref.child("containerStatuses")
+    val qosClass: Ref<String> get() = ref.child("qosClass")
+    val ephemeralContainerStatuses: Ref<List<Val<ContainerStatus>>> get() = ref.child("ephemeralContainerStatuses")
+    val resize: Ref<String> get() = ref.child("resize")
+    val resourceClaimStatuses: Ref<List<Val<PodResourceClaimStatus>>> get() = ref.child("resourceClaimStatuses")
+    val extendedResourceClaimStatus: PodExtendedResourceClaimStatusRef get() = PodExtendedResourceClaimStatusRef(ref.child("extendedResourceClaimStatus"))
+    val allocatedResources: Ref<Map<String, Val<String>>> get() = ref.child("allocatedResources")
+    val resources: ResourceRequirementsRef get() = ResourceRequirementsRef(ref.child("resources"))
+    val nodeAllocatableResourceClaimStatuses: Ref<List<Val<NodeAllocatableResourceClaimStatus>>> get() = ref.child("nodeAllocatableResourceClaimStatuses")
+    val volumeHealth: Ref<List<Val<PodVolumeHealth>>> get() = ref.child("volumeHealth")
+}
+
 /** PodTemplateSpec is the Kubernetes API type, every field taking a Val. */
 class PodTemplateSpec(
     val metadata: Val<ObjectMeta>? = null,
@@ -1731,6 +2401,22 @@ class PodTemplateSpec(
 class PodTemplateSpecRef(val ref: Ref<PodTemplateSpec>) {
     val metadata: ObjectMetaRef get() = ObjectMetaRef(ref.child("metadata"))
     val spec: PodSpecRef get() = PodSpecRef(ref.child("spec"))
+}
+
+/** PodVolumeHealth is the Kubernetes API type, every field taking a Val. */
+class PodVolumeHealth(
+    val name: Val<String>? = null,
+    val healthConditions: Val<List<Val<VolumeHealthCondition>>>? = null,
+    val lastTransitionTime: Val<String>? = null,
+) : Val<PodVolumeHealth>, Published {
+    override fun publish(): Any? = fields("name" to name, "healthConditions" to healthConditions, "lastTransitionTime" to lastTransitionTime)
+}
+
+/** PodVolumeHealthRef reads a PodVolumeHealth through its fields. */
+class PodVolumeHealthRef(val ref: Ref<PodVolumeHealth>) {
+    val name: Ref<String> get() = ref.child("name")
+    val healthConditions: Ref<List<Val<VolumeHealthCondition>>> get() = ref.child("healthConditions")
+    val lastTransitionTime: Ref<String> get() = ref.child("lastTransitionTime")
 }
 
 /** PortStatus is the Kubernetes API type, every field taking a Val. */
@@ -1921,6 +2607,22 @@ class ResourceFieldSelectorRef(val ref: Ref<ResourceFieldSelector>) {
     val divisor: Ref<String> get() = ref.child("divisor")
 }
 
+/** ResourceHealth is the Kubernetes API type, every field taking a Val. */
+class ResourceHealth(
+    val resourceID: Val<String>? = null,
+    val health: Val<String>? = null,
+    val message: Val<String>? = null,
+) : Val<ResourceHealth>, Published {
+    override fun publish(): Any? = fields("resourceID" to resourceID, "health" to health, "message" to message)
+}
+
+/** ResourceHealthRef reads a ResourceHealth through its fields. */
+class ResourceHealthRef(val ref: Ref<ResourceHealth>) {
+    val resourceID: Ref<String> get() = ref.child("resourceID")
+    val health: Ref<String> get() = ref.child("health")
+    val message: Ref<String> get() = ref.child("message")
+}
+
 /** ResourceRequirements is the Kubernetes API type, every field taking a Val. */
 class ResourceRequirements(
     val limits: Val<Map<String, Val<String>>>? = null,
@@ -1937,18 +2639,32 @@ class ResourceRequirementsRef(val ref: Ref<ResourceRequirements>) {
     val claims: Ref<List<Val<ResourceClaim>>> get() = ref.child("claims")
 }
 
+/** ResourceStatus is the Kubernetes API type, every field taking a Val. */
+class ResourceStatus(
+    val name: Val<String>? = null,
+    val resources: Val<List<Val<ResourceHealth>>>? = null,
+) : Val<ResourceStatus>, Published {
+    override fun publish(): Any? = fields("name" to name, "resources" to resources)
+}
+
+/** ResourceStatusRef reads a ResourceStatus through its fields. */
+class ResourceStatusRef(val ref: Ref<ResourceStatus>) {
+    val name: Ref<String> get() = ref.child("name")
+    val resources: Ref<List<Val<ResourceHealth>>> get() = ref.child("resources")
+}
+
 /** RollingUpdateDeployment is the Kubernetes API type, every field taking a Val. */
 class RollingUpdateDeployment(
-    val maxUnavailable: Val<Long>? = null,
-    val maxSurge: Val<Long>? = null,
+    val maxUnavailable: Val<IntOrString>? = null,
+    val maxSurge: Val<IntOrString>? = null,
 ) : Val<RollingUpdateDeployment>, Published {
     override fun publish(): Any? = fields("maxUnavailable" to maxUnavailable, "maxSurge" to maxSurge)
 }
 
 /** RollingUpdateDeploymentRef reads a RollingUpdateDeployment through its fields. */
 class RollingUpdateDeploymentRef(val ref: Ref<RollingUpdateDeployment>) {
-    val maxUnavailable: Ref<Long> get() = ref.child("maxUnavailable")
-    val maxSurge: Ref<Long> get() = ref.child("maxSurge")
+    val maxUnavailable: Ref<IntOrString> get() = ref.child("maxUnavailable")
+    val maxSurge: Ref<IntOrString> get() = ref.child("maxSurge")
 }
 
 /** SELinuxOptions is the Kubernetes API type, every field taking a Val. */
@@ -2011,6 +2727,30 @@ class SeccompProfile(
 class SeccompProfileRef(val ref: Ref<SeccompProfile>) {
     val type: Ref<String> get() = ref.child("type")
     val localhostProfile: Ref<String> get() = ref.child("localhostProfile")
+}
+
+/** Secret is the Kubernetes API type, every field taking a Val. */
+class Secret(
+    val apiVersion: Val<String>? = null,
+    val kind: Val<String>? = null,
+    val metadata: Val<ObjectMeta>? = null,
+    val immutable: Val<Boolean>? = null,
+    val data: Val<Map<String, Val<String>>>? = null,
+    val stringData: Val<Map<String, Val<String>>>? = null,
+    val type: Val<String>? = null,
+) : Val<Secret>, Published {
+    override fun publish(): Any? = fields("apiVersion" to apiVersion, "kind" to kind, "metadata" to metadata, "immutable" to immutable, "data" to data, "stringData" to stringData, "type" to type)
+}
+
+/** SecretRef reads a Secret through its fields. */
+class SecretRef(val ref: Ref<Secret>) {
+    val apiVersion: Ref<String> get() = ref.child("apiVersion")
+    val kind: Ref<String> get() = ref.child("kind")
+    val metadata: ObjectMetaRef get() = ObjectMetaRef(ref.child("metadata"))
+    val immutable: Ref<Boolean> get() = ref.child("immutable")
+    val data: Ref<Map<String, Val<String>>> get() = ref.child("data")
+    val stringData: Ref<Map<String, Val<String>>> get() = ref.child("stringData")
+    val type: Ref<String> get() = ref.child("type")
 }
 
 /** SecretEnvSource is the Kubernetes API type, every field taking a Val. */
@@ -2133,6 +2873,28 @@ class ServiceRef(val ref: Ref<Service>) {
     val status: ServiceStatusRef get() = ServiceStatusRef(ref.child("status"))
 }
 
+/** ServiceAccount is the Kubernetes API type, every field taking a Val. */
+class ServiceAccount(
+    val apiVersion: Val<String>? = null,
+    val kind: Val<String>? = null,
+    val metadata: Val<ObjectMeta>? = null,
+    val secrets: Val<List<Val<ObjectReference>>>? = null,
+    val imagePullSecrets: Val<List<Val<LocalObjectReference>>>? = null,
+    val automountServiceAccountToken: Val<Boolean>? = null,
+) : Val<ServiceAccount>, Published {
+    override fun publish(): Any? = fields("apiVersion" to apiVersion, "kind" to kind, "metadata" to metadata, "secrets" to secrets, "imagePullSecrets" to imagePullSecrets, "automountServiceAccountToken" to automountServiceAccountToken)
+}
+
+/** ServiceAccountRef reads a ServiceAccount through its fields. */
+class ServiceAccountRef(val ref: Ref<ServiceAccount>) {
+    val apiVersion: Ref<String> get() = ref.child("apiVersion")
+    val kind: Ref<String> get() = ref.child("kind")
+    val metadata: ObjectMetaRef get() = ObjectMetaRef(ref.child("metadata"))
+    val secrets: Ref<List<Val<ObjectReference>>> get() = ref.child("secrets")
+    val imagePullSecrets: Ref<List<Val<LocalObjectReference>>> get() = ref.child("imagePullSecrets")
+    val automountServiceAccountToken: Ref<Boolean> get() = ref.child("automountServiceAccountToken")
+}
+
 /** ServiceAccountTokenProjection is the Kubernetes API type, every field taking a Val. */
 class ServiceAccountTokenProjection(
     val audience: Val<String>? = null,
@@ -2157,7 +2919,7 @@ class ServicePort(
     val protocol: Val<String>? = null,
     val appProtocol: Val<String>? = null,
     val port: Val<Long>? = null,
-    val targetPort: Val<Long>? = null,
+    val targetPort: Val<IntOrString>? = null,
     val nodePort: Val<Long>? = null,
 ) : Val<ServicePort>, Published {
     override fun publish(): Any? = fields("name" to name, "protocol" to protocol, "appProtocol" to appProtocol, "port" to port, "targetPort" to targetPort, "nodePort" to nodePort)
@@ -2169,7 +2931,7 @@ class ServicePortRef(val ref: Ref<ServicePort>) {
     val protocol: Ref<String> get() = ref.child("protocol")
     val appProtocol: Ref<String> get() = ref.child("appProtocol")
     val port: Ref<Long> get() = ref.child("port")
-    val targetPort: Ref<Long> get() = ref.child("targetPort")
+    val targetPort: Ref<IntOrString> get() = ref.child("targetPort")
     val nodePort: Ref<Long> get() = ref.child("nodePort")
 }
 
@@ -2281,6 +3043,32 @@ class StorageOSVolumeSourceRef(val ref: Ref<StorageOSVolumeSource>) {
     val secretRef: LocalObjectReferenceRef get() = LocalObjectReferenceRef(ref.child("secretRef"))
 }
 
+/** SuccessPolicy is the Kubernetes API type, every field taking a Val. */
+class SuccessPolicy(
+    val rules: Val<List<Val<SuccessPolicyRule>>>? = null,
+) : Val<SuccessPolicy>, Published {
+    override fun publish(): Any? = fields("rules" to rules)
+}
+
+/** SuccessPolicyRef reads a SuccessPolicy through its fields. */
+class SuccessPolicyRef(val ref: Ref<SuccessPolicy>) {
+    val rules: Ref<List<Val<SuccessPolicyRule>>> get() = ref.child("rules")
+}
+
+/** SuccessPolicyRule is the Kubernetes API type, every field taking a Val. */
+class SuccessPolicyRule(
+    val succeededIndexes: Val<String>? = null,
+    val succeededCount: Val<Long>? = null,
+) : Val<SuccessPolicyRule>, Published {
+    override fun publish(): Any? = fields("succeededIndexes" to succeededIndexes, "succeededCount" to succeededCount)
+}
+
+/** SuccessPolicyRuleRef reads a SuccessPolicyRule through its fields. */
+class SuccessPolicyRuleRef(val ref: Ref<SuccessPolicyRule>) {
+    val succeededIndexes: Ref<String> get() = ref.child("succeededIndexes")
+    val succeededCount: Ref<Long> get() = ref.child("succeededCount")
+}
+
 /** Sysctl is the Kubernetes API type, every field taking a Val. */
 class Sysctl(
     val name: Val<String>? = null,
@@ -2297,7 +3085,7 @@ class SysctlRef(val ref: Ref<Sysctl>) {
 
 /** TCPSocketAction is the Kubernetes API type, every field taking a Val. */
 class TCPSocketAction(
-    val port: Val<Long>? = null,
+    val port: Val<IntOrString>? = null,
     val host: Val<String>? = null,
 ) : Val<TCPSocketAction>, Published {
     override fun publish(): Any? = fields("port" to port, "host" to host)
@@ -2305,7 +3093,7 @@ class TCPSocketAction(
 
 /** TCPSocketActionRef reads a TCPSocketAction through its fields. */
 class TCPSocketActionRef(val ref: Ref<TCPSocketAction>) {
-    val port: Ref<Long> get() = ref.child("port")
+    val port: Ref<IntOrString> get() = ref.child("port")
     val host: Ref<String> get() = ref.child("host")
 }
 
@@ -2327,6 +3115,18 @@ class TolerationRef(val ref: Ref<Toleration>) {
     val value: Ref<String> get() = ref.child("value")
     val effect: Ref<String> get() = ref.child("effect")
     val tolerationSeconds: Ref<Long> get() = ref.child("tolerationSeconds")
+}
+
+/** TopologyConstraint is the Kubernetes API type, every field taking a Val. */
+class TopologyConstraint(
+    val key: Val<String>? = null,
+) : Val<TopologyConstraint>, Published {
+    override fun publish(): Any? = fields("key" to key)
+}
+
+/** TopologyConstraintRef reads a TopologyConstraint through its fields. */
+class TopologyConstraintRef(val ref: Ref<TopologyConstraint>) {
+    val key: Ref<String> get() = ref.child("key")
 }
 
 /** TopologySpreadConstraint is the Kubernetes API type, every field taking a Val. */
@@ -2401,6 +3201,20 @@ class TypedObjectReferenceRef(val ref: Ref<TypedObjectReference>) {
     val kind: Ref<String> get() = ref.child("kind")
     val name: Ref<String> get() = ref.child("name")
     val namespace: Ref<String> get() = ref.child("namespace")
+}
+
+/** UncountedTerminatedPods is the Kubernetes API type, every field taking a Val. */
+class UncountedTerminatedPods(
+    val succeeded: Val<List<Val<String>>>? = null,
+    val failed: Val<List<Val<String>>>? = null,
+) : Val<UncountedTerminatedPods>, Published {
+    override fun publish(): Any? = fields("succeeded" to succeeded, "failed" to failed)
+}
+
+/** UncountedTerminatedPodsRef reads a UncountedTerminatedPods through its fields. */
+class UncountedTerminatedPodsRef(val ref: Ref<UncountedTerminatedPods>) {
+    val succeeded: Ref<List<Val<String>>> get() = ref.child("succeeded")
+    val failed: Ref<List<Val<String>>> get() = ref.child("failed")
 }
 
 /** Volume is the Kubernetes API type, every field taking a Val. */
@@ -2489,6 +3303,22 @@ class VolumeDeviceRef(val ref: Ref<VolumeDevice>) {
     val devicePath: Ref<String> get() = ref.child("devicePath")
 }
 
+/** VolumeHealthCondition is the Kubernetes API type, every field taking a Val. */
+class VolumeHealthCondition(
+    val status: Val<String>? = null,
+    val reason: Val<String>? = null,
+    val message: Val<String>? = null,
+) : Val<VolumeHealthCondition>, Published {
+    override fun publish(): Any? = fields("status" to status, "reason" to reason, "message" to message)
+}
+
+/** VolumeHealthConditionRef reads a VolumeHealthCondition through its fields. */
+class VolumeHealthConditionRef(val ref: Ref<VolumeHealthCondition>) {
+    val status: Ref<String> get() = ref.child("status")
+    val reason: Ref<String> get() = ref.child("reason")
+    val message: Ref<String> get() = ref.child("message")
+}
+
 /** VolumeMount is the Kubernetes API type, every field taking a Val. */
 class VolumeMount(
     val name: Val<String>? = null,
@@ -2513,6 +3343,26 @@ class VolumeMountRef(val ref: Ref<VolumeMount>) {
     val mountPropagation: Ref<String> get() = ref.child("mountPropagation")
     val subPathExpr: Ref<String> get() = ref.child("subPathExpr")
     val bindMountOptions: Ref<List<Val<String>>> get() = ref.child("bindMountOptions")
+}
+
+/** VolumeMountStatus is the Kubernetes API type, every field taking a Val. */
+class VolumeMountStatus(
+    val name: Val<String>? = null,
+    val mountPath: Val<String>? = null,
+    val readOnly: Val<Boolean>? = null,
+    val recursiveReadOnly: Val<String>? = null,
+    val volumeStatus: Val<VolumeStatus>? = null,
+) : Val<VolumeMountStatus>, Published {
+    override fun publish(): Any? = fields("name" to name, "mountPath" to mountPath, "readOnly" to readOnly, "recursiveReadOnly" to recursiveReadOnly, "volumeStatus" to volumeStatus)
+}
+
+/** VolumeMountStatusRef reads a VolumeMountStatus through its fields. */
+class VolumeMountStatusRef(val ref: Ref<VolumeMountStatus>) {
+    val name: Ref<String> get() = ref.child("name")
+    val mountPath: Ref<String> get() = ref.child("mountPath")
+    val readOnly: Ref<Boolean> get() = ref.child("readOnly")
+    val recursiveReadOnly: Ref<String> get() = ref.child("recursiveReadOnly")
+    val volumeStatus: VolumeStatusRef get() = VolumeStatusRef(ref.child("volumeStatus"))
 }
 
 /** VolumeProjection is the Kubernetes API type, every field taking a Val. */
@@ -2621,6 +3471,18 @@ class VolumeSourceRef(val ref: Ref<VolumeSource>) {
     val image: ImageVolumeSourceRef get() = ImageVolumeSourceRef(ref.child("image"))
 }
 
+/** VolumeStatus is the Kubernetes API type, every field taking a Val. */
+class VolumeStatus(
+    val image: Val<ImageVolumeStatus>? = null,
+) : Val<VolumeStatus>, Published {
+    override fun publish(): Any? = fields("image" to image)
+}
+
+/** VolumeStatusRef reads a VolumeStatus through its fields. */
+class VolumeStatusRef(val ref: Ref<VolumeStatus>) {
+    val image: ImageVolumeStatusRef get() = ImageVolumeStatusRef(ref.child("image"))
+}
+
 /** VsphereVirtualDiskVolumeSource is the Kubernetes API type, every field taking a Val. */
 class VsphereVirtualDiskVolumeSource(
     val volumePath: Val<String>? = null,
@@ -2670,3 +3532,95 @@ class WindowsSecurityContextOptionsRef(val ref: Ref<WindowsSecurityContextOption
     val runAsUserName: Ref<String> get() = ref.child("runAsUserName")
     val hostProcess: Ref<Boolean> get() = ref.child("hostProcess")
 }
+
+/** WorkloadPodGroupAllDisruptionMode is the Kubernetes API type, every field taking a Val. */
+class WorkloadPodGroupAllDisruptionMode : Val<WorkloadPodGroupAllDisruptionMode>, Published {
+    override fun publish(): Any? = fields()
+}
+
+/** WorkloadPodGroupAllDisruptionModeRef reads a WorkloadPodGroupAllDisruptionMode through its fields. */
+class WorkloadPodGroupAllDisruptionModeRef(val ref: Ref<WorkloadPodGroupAllDisruptionMode>)
+
+/** WorkloadPodGroupBasicSchedulingPolicy is the Kubernetes API type, every field taking a Val. */
+class WorkloadPodGroupBasicSchedulingPolicy : Val<WorkloadPodGroupBasicSchedulingPolicy>, Published {
+    override fun publish(): Any? = fields()
+}
+
+/** WorkloadPodGroupBasicSchedulingPolicyRef reads a WorkloadPodGroupBasicSchedulingPolicy through its fields. */
+class WorkloadPodGroupBasicSchedulingPolicyRef(val ref: Ref<WorkloadPodGroupBasicSchedulingPolicy>)
+
+/** WorkloadPodGroupDisruptionMode is the Kubernetes API type, every field taking a Val. */
+class WorkloadPodGroupDisruptionMode(
+    val single: Val<WorkloadPodGroupSingleDisruptionMode>? = null,
+    val all: Val<WorkloadPodGroupAllDisruptionMode>? = null,
+) : Val<WorkloadPodGroupDisruptionMode>, Published {
+    override fun publish(): Any? = fields("single" to single, "all" to all)
+}
+
+/** WorkloadPodGroupDisruptionModeRef reads a WorkloadPodGroupDisruptionMode through its fields. */
+class WorkloadPodGroupDisruptionModeRef(val ref: Ref<WorkloadPodGroupDisruptionMode>) {
+    val single: WorkloadPodGroupSingleDisruptionModeRef get() = WorkloadPodGroupSingleDisruptionModeRef(ref.child("single"))
+    val all: WorkloadPodGroupAllDisruptionModeRef get() = WorkloadPodGroupAllDisruptionModeRef(ref.child("all"))
+}
+
+/** WorkloadPodGroupGangSchedulingPolicy is the Kubernetes API type, every field taking a Val. */
+class WorkloadPodGroupGangSchedulingPolicy(
+    val minCount: Val<Long>? = null,
+) : Val<WorkloadPodGroupGangSchedulingPolicy>, Published {
+    override fun publish(): Any? = fields("minCount" to minCount)
+}
+
+/** WorkloadPodGroupGangSchedulingPolicyRef reads a WorkloadPodGroupGangSchedulingPolicy through its fields. */
+class WorkloadPodGroupGangSchedulingPolicyRef(val ref: Ref<WorkloadPodGroupGangSchedulingPolicy>) {
+    val minCount: Ref<Long> get() = ref.child("minCount")
+}
+
+/** WorkloadPodGroupResourceClaim is the Kubernetes API type, every field taking a Val. */
+class WorkloadPodGroupResourceClaim(
+    val name: Val<String>? = null,
+    val resourceClaimName: Val<String>? = null,
+    val resourceClaimTemplateName: Val<String>? = null,
+) : Val<WorkloadPodGroupResourceClaim>, Published {
+    override fun publish(): Any? = fields("name" to name, "resourceClaimName" to resourceClaimName, "resourceClaimTemplateName" to resourceClaimTemplateName)
+}
+
+/** WorkloadPodGroupResourceClaimRef reads a WorkloadPodGroupResourceClaim through its fields. */
+class WorkloadPodGroupResourceClaimRef(val ref: Ref<WorkloadPodGroupResourceClaim>) {
+    val name: Ref<String> get() = ref.child("name")
+    val resourceClaimName: Ref<String> get() = ref.child("resourceClaimName")
+    val resourceClaimTemplateName: Ref<String> get() = ref.child("resourceClaimTemplateName")
+}
+
+/** WorkloadPodGroupSchedulingConstraints is the Kubernetes API type, every field taking a Val. */
+class WorkloadPodGroupSchedulingConstraints(
+    val topology: Val<List<Val<TopologyConstraint>>>? = null,
+) : Val<WorkloadPodGroupSchedulingConstraints>, Published {
+    override fun publish(): Any? = fields("topology" to topology)
+}
+
+/** WorkloadPodGroupSchedulingConstraintsRef reads a WorkloadPodGroupSchedulingConstraints through its fields. */
+class WorkloadPodGroupSchedulingConstraintsRef(val ref: Ref<WorkloadPodGroupSchedulingConstraints>) {
+    val topology: Ref<List<Val<TopologyConstraint>>> get() = ref.child("topology")
+}
+
+/** WorkloadPodGroupSchedulingPolicy is the Kubernetes API type, every field taking a Val. */
+class WorkloadPodGroupSchedulingPolicy(
+    val basic: Val<WorkloadPodGroupBasicSchedulingPolicy>? = null,
+    val gang: Val<WorkloadPodGroupGangSchedulingPolicy>? = null,
+) : Val<WorkloadPodGroupSchedulingPolicy>, Published {
+    override fun publish(): Any? = fields("basic" to basic, "gang" to gang)
+}
+
+/** WorkloadPodGroupSchedulingPolicyRef reads a WorkloadPodGroupSchedulingPolicy through its fields. */
+class WorkloadPodGroupSchedulingPolicyRef(val ref: Ref<WorkloadPodGroupSchedulingPolicy>) {
+    val basic: WorkloadPodGroupBasicSchedulingPolicyRef get() = WorkloadPodGroupBasicSchedulingPolicyRef(ref.child("basic"))
+    val gang: WorkloadPodGroupGangSchedulingPolicyRef get() = WorkloadPodGroupGangSchedulingPolicyRef(ref.child("gang"))
+}
+
+/** WorkloadPodGroupSingleDisruptionMode is the Kubernetes API type, every field taking a Val. */
+class WorkloadPodGroupSingleDisruptionMode : Val<WorkloadPodGroupSingleDisruptionMode>, Published {
+    override fun publish(): Any? = fields()
+}
+
+/** WorkloadPodGroupSingleDisruptionModeRef reads a WorkloadPodGroupSingleDisruptionMode through its fields. */
+class WorkloadPodGroupSingleDisruptionModeRef(val ref: Ref<WorkloadPodGroupSingleDisruptionMode>)

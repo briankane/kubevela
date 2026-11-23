@@ -1,8 +1,9 @@
 // webhook, generated from its CUE by structured.GenerateSDK.
-import { and, anyType, at, call, closed, context, decl, def, If, Let, local, marked, objectType, oneOf, open, parameterSchema, paramOf, paramRefs, stringType } from "../../ts/typed";
+import { and, anyType, at, call, cast, closed, context, decl, def, If, Let, local, marked, objectType, oneOf, open, parameterSchema, paramOf, paramRefs, stringType } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
 import { application, secret } from "../../ts/kinds";
 import { base64, json } from "../../ts/stdlib";
+import type { Secret } from "../../ts/k8s";
 import { builtin, http, kube, util } from "../../ts/providers";
 
 const p = paramRefs();
@@ -17,7 +18,7 @@ const ref = def("ref");
 const request = def("request");
 const url = def("url");
 const data = local("data");
-const read = kube.Read.result("read");
+const read = local("read");
 const req = local("req");
 const secret_ = local("secret");
 const stringValue = util.ConvertString.result("stringValue");
@@ -40,16 +41,16 @@ console.log(defineWorkflowStep({
 		// #SecretString reads one key of a Secret in the step's namespace, decoded.
 		[secretString]: {
 			[ref]: secretRef,
-			read: call(kube.Read, {
-				value: secret({
+			read: call(kube.Read.of<Secret>(), {
+				value: cast<Secret>(secret({
 					metadata: {
 						name: ref.name,
 						namespace: ctx.namespace,
 					},
-				}),
+				})),
 			}),
 			stringValue: call(util.ConvertString, {
-				bt: base64.decode(null, at(read.returns().value.get("data"), ref.key)),
+				bt: base64.decode(null, at(read.$returns.value.data, ref.key)),
 			}),
 			str: stringValue.returns().str,
 		},
@@ -113,7 +114,7 @@ console.log(defineWorkflowStep({
 						},
 					}),
 				}),
-				value: json.marshal(read.returns().value),
+				value: json.marshal(read.$returns.value),
 			},
 			[If(p.data.isSet())]: {
 				value: json.marshal(p.data),

@@ -1,8 +1,9 @@
 // build-push-image, generated from its CUE by structured.GenerateSDK.
-import { call, context, decl, def, eq, fmt, If, Let, listFor, local, marked, oneOf, onlyIf, optional, paramOf, paramRefs, stringType, t } from "../../ts/typed";
+import { call, cast, context, decl, def, eq, fmt, If, Let, listFor, local, marked, oneOf, onlyIf, optional, paramOf, paramRefs, stringType, t } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
 import { pod } from "../../ts/kinds";
 import { strings } from "../../ts/stdlib";
+import type { Pod } from "../../ts/k8s";
 import { builtin, kube, util } from "../../ts/providers";
 
 const p = paramRefs();
@@ -12,7 +13,7 @@ const address = local("address");
 const build = local("build");
 const creds = local("creds");
 const pod_ = local("pod");
-const read = kube.Read.result("read");
+const read = kube.Read.of<Pod>().result("read");
 const url = local("url");
 
 console.log(defineWorkflowStep({
@@ -61,8 +62,8 @@ console.log(defineWorkflowStep({
 				value: build,
 			},
 		},
-		kaniko: call(kube.Apply, {
-			value: pod({
+		kaniko: call(kube.Apply.of<Pod>(), {
+			value: cast<Pod>(pod({
 				metadata: {
 					name: pod_,
 					namespace: ctx.namespace,
@@ -126,7 +127,7 @@ console.log(defineWorkflowStep({
 					},
 					restartPolicy: "Never",
 				},
-			}),
+			})),
 		}),
 		log: call(util.Log, {
 			source: {
@@ -138,18 +139,18 @@ console.log(defineWorkflowStep({
 				],
 			},
 		}),
-		read: call(kube.Read, {
-			value: pod({
+		read: call(kube.Read.of<Pod>(), {
+			value: cast<Pod>(pod({
 				metadata: {
 					name: pod_,
 					namespace: ctx.namespace,
 				},
-			}),
+			})),
 		}),
 		wait: builtin.ConditionalWait.with({
-			[If(read.returns().value.get("status").isSet())]: {
+			[If(read.returns().value.status.isSet())]: {
 				$params: {
-					continue: eq(read.returns().value.get("status", "phase"), "Succeeded"),
+					continue: eq(read.returns().value.status.phase, "Succeeded"),
 				},
 			},
 		}),

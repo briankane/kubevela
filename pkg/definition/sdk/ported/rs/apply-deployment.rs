@@ -1,10 +1,11 @@
 // apply-deployment, generated from its CUE by structured.GenerateSDK.
 use vela_definitions::*;
 use vela_definitions::providers::*;
+use vela_definitions::k8s::{Deployment, DeploymentRef};
 
 /// apply_deployment publishes apply-deployment.
 pub fn apply_deployment() -> String {
-	let output = KUBE_APPLY.result("output");
+	let output = KUBE_APPLY.of(DeploymentRef).result("output");
 	let readyReplicas = local("readyReplicas");
 	WorkflowStepDefinition {
 		name: "apply-deployment",
@@ -19,7 +20,7 @@ pub fn apply_deployment() -> String {
 			"cmd" => t::list(t::string()).optional(),
 		}).into(),
 		run: obj! {
-			"output" => call(KUBE_APPLY, KubeApplyParams {
+			"output" => call(KUBE_APPLY.of(DeploymentRef), KubeApplyParamsOf::<Deployment> {
 				cluster: p("cluster").into(),
 				value: as_val(deployment(obj! {
 					"metadata" => obj! {
@@ -56,7 +57,7 @@ pub fn apply_deployment() -> String {
 				..Default::default()
 			}),
 			// Kubernetes omits readyReplicas while it is zero.
-			Let("readyReplicas") => or_else(output.returns().value().get(["status", "readyReplicas"]), 0),
+			Let("readyReplicas") => or_else(output.returns().value().status().ready_replicas(), 0),
 			"wait" => call(BUILTIN_CONDITIONAL_WAIT, BuiltinConditionalWaitParams {
 				r#continue: as_val(eq(readyReplicas.clone(), p("replicas"))),
 				..Default::default()

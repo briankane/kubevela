@@ -1,6 +1,7 @@
 // webhook, generated from its CUE by structured.GenerateSDK.
 use vela_definitions::*;
 use vela_definitions::providers::*;
+use vela_definitions::k8s::{Secret, SecretRef};
 
 /// webhook publishes webhook.
 pub fn webhook() -> String {
@@ -14,7 +15,7 @@ pub fn webhook() -> String {
 	let request = def("request");
 	let url = def("url");
 	let data = local("data");
-	let read = KUBE_READ.result("read");
+	let read = local("read");
 	let req = local("req");
 	let secret_ = local("secret");
 	let stringValue = UTIL_CONVERT_STRING.result("stringValue");
@@ -36,7 +37,7 @@ pub fn webhook() -> String {
 			// #SecretString reads one key of a Secret in the step's namespace, decoded.
 			secretString => obj! {
 				ref_ => secretRef.clone(),
-				"read" => call(KUBE_READ, KubeReadParams {
+				"read" => call(KUBE_READ.of(SecretRef), KubeReadParamsOf::<Secret> {
 					value: as_val(secret(obj! {
 						"metadata" => obj! {
 							"name" => ref_.get("name"),
@@ -46,7 +47,7 @@ pub fn webhook() -> String {
 					..Default::default()
 				}),
 				"stringValue" => call(UTIL_CONVERT_STRING, UtilConvertStringParams {
-					bt: as_val(base64::decode(Value::Null, at(read.returns().value().get("data"), ref_.get("key")))),
+					bt: as_val(base64::decode(Value::Null, at(read.get(["$returns", "value", "data"]), ref_.get("key")))),
 					..Default::default()
 				}),
 				"str" => stringValue.returns().str(),
@@ -115,7 +116,7 @@ pub fn webhook() -> String {
 						})),
 						..Default::default()
 					}),
-					"value" => json::marshal(read.returns().value()),
+					"value" => json::marshal(read.get(["$returns", "value"])),
 				},
 				If(p("data").is_set()) => obj! {
 					"value" => json::marshal(p("data")),

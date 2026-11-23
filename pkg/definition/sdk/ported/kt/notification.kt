@@ -3,6 +3,7 @@ package ported
 
 import io.kubevela.definitions.*
 import io.kubevela.definitions.providers.*
+import io.kubevela.definitions.k8s.*
 
 private val duration = def("Duration")
 private val notifyURL = def("NotifyURL")
@@ -18,7 +19,7 @@ private val e = local("e")
 private val mail = local("mail")
 private val opts_ = local("opts")
 private val pw = local("pw")
-private val read = KubeRead.result("read")
+private val read = KubeRead.of(::SecretRef).result("read")
 private val req = local("req")
 private val secret_ = local("secret")
 private val slackBlock = local("slackBlock")
@@ -47,8 +48,8 @@ fun notification(): String = defineWorkflowStep(
 		// #SecretString reads one key of a Secret in the step's namespace, decoded.
 		secretString to obj(
 			ref to secretRef,
-			"read" to call(KubeRead, KubeReadParams(
-				value = As<Map<String, Val<Any?>>>(secret(obj(
+			"read" to call(KubeRead.of(::SecretRef), KubeReadParamsOf<Secret>(
+				value = As<Secret>(secret(obj(
 					"metadata" to obj(
 						"name" to ref["name"],
 						"namespace" to ctx["namespace"],
@@ -56,7 +57,7 @@ fun notification(): String = defineWorkflowStep(
 				))),
 			)),
 			"stringValue" to call(UtilConvertString, UtilConvertStringParams(
-				bt = As<Any?>(base64.decode(null, at(read.returns().value["data"], ref["key"]))),
+				bt = As<Any?>(base64.decode(null, at(read.returns().value.data, ref["key"]))),
 			)),
 			"str" to stringValue.returns().str,
 		),

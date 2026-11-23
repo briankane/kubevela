@@ -3,15 +3,16 @@ package ported
 
 import io.kubevela.definitions.*
 import io.kubevela.definitions.providers.*
+import io.kubevela.definitions.k8s.*
 
 private val stepLog = def("StepLog")
 private val succeeded = def("Succeeded")
 private val job_ = def("job")
 private val ignore = hidden("ignore")
-private val account = KubeRead.result("account")
+private val account = KubeRead.of(::ServiceAccountRef).result("account")
 private val deDupVolumesArray = local("deDupVolumesArray")
 private val hostPaths = local("hostPaths")
-private val job__ = KubeApply.result("job")
+private val job__ = KubeApply.of(::JobRef).result("job")
 private val mountsArray = local("mountsArray")
 private val secrets = local("secrets")
 private val volumesList = local("volumesList")
@@ -122,8 +123,8 @@ fun velaCli(): String = defineWorkflowStep(
 		// The Job runs as this account in the Application's namespace. Without it the Job creates no
 		// pod and never finishes, so the step fails at once instead. Any other read error (a requester
 		// who may not get service accounts) leaves the check to the Job itself.
-		"account" to call(KubeRead, KubeReadParams(
-			value = As<Map<String, Val<Any?>>>(serviceAccount(obj(
+		"account" to call(KubeRead.of(::ServiceAccountRef), KubeReadParamsOf<ServiceAccount>(
+			value = As<ServiceAccount>(serviceAccount(obj(
 				"metadata" to obj(
 					"name" to p("serviceAccountName"),
 					"namespace" to ctx["namespace"],
@@ -139,8 +140,8 @@ fun velaCli(): String = defineWorkflowStep(
 				),
 			),
 		),
-		"job" to call(KubeApply, KubeApplyParams(
-			value = As<Map<String, Val<Any?>>>(job(obj(
+		"job" to call(KubeApply.of(::JobRef), KubeApplyParamsOf<Job>(
+			value = As<Job>(job(obj(
 				"metadata" to obj(
 					"name" to fmt("{}-{}-{}", ctx["name"], ctx["stepName"], ctx["stepSessionID"]),
 					// The Application's namespace, whatever service account is named: the Job
@@ -174,9 +175,9 @@ fun velaCli(): String = defineWorkflowStep(
 		)),
 		"log" to stepLog,
 		"fail" to obj(
-			If(job__.returns().value["status"].isSet()) to obj(
-				If(job__.returns().value["status", "failed"].isSet()) to obj(
-					If(gt(job__.returns().value["status", "failed"], 2)) to obj(
+			If(job__.returns().value.status.ref.isSet()) to obj(
+				If(job__.returns().value.status.failed.isSet()) to obj(
+					If(gt(job__.returns().value.status.failed, 2)) to obj(
 						"breakWorkflow" to call(BuiltinFail, BuiltinFailParams(
 							message = v<String>("failed to execute vela command"),
 						)),

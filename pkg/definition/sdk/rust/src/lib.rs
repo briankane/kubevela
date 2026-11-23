@@ -295,6 +295,37 @@ impl From<bool> for Val<bool> {
     }
 }
 
+/// IntOrString is a value Kubernetes takes as a number or a string, such as
+/// a port or a percentage: an i64, a &str, a String, or a reference to one
+/// goes where it does.
+pub struct IntOrString;
+
+impl From<i64> for Val<IntOrString> {
+    fn from(n: i64) -> Self {
+        Val::of(n.into_value())
+    }
+}
+impl From<&str> for Val<IntOrString> {
+    fn from(s: &str) -> Self {
+        Val::of(s.into_value())
+    }
+}
+impl From<String> for Val<IntOrString> {
+    fn from(s: String) -> Self {
+        Val::of(s.into_value())
+    }
+}
+impl From<Ref<i64>> for Val<IntOrString> {
+    fn from(r: Ref<i64>) -> Self {
+        Val::of(r.into_value())
+    }
+}
+impl From<Ref<String>> for Val<IntOrString> {
+    fn from(r: Ref<String>) -> Self {
+        Val::of(r.into_value())
+    }
+}
+
 /// fields is an object of the pairs whose value is set, for generated types;
 /// a value from when sits under its condition.
 pub fn fields(pairs: Vec<(&str, Value)>) -> Value {

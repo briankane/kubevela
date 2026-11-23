@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from typing import Any, Callable, Generic, Mapping, Optional, Sequence, TypeVar
 
 from .define import SchemaType, package_schema
-from .core import Action, Ref, TypeOf, Val
+from .core import Action, IntOrString, Ref, TypeOf, Val
 
 _W = TypeVar("_W")
 _WR = TypeVar("_WR")

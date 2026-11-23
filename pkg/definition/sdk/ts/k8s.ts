@@ -85,6 +85,15 @@ export interface Condition {
   message: Expr<string>;
 }
 
+export interface ConfigMap {
+  apiVersion?: Expr<string>;
+  kind?: Expr<string>;
+  metadata?: Expr<ObjectMeta>;
+  immutable?: Expr<boolean>;
+  data?: Expr<Record<string, Expr<string>>>;
+  binaryData?: Expr<Record<string, Expr<string>>>;
+}
+
 export interface ConfigMapEnvSource extends LocalObjectReference {
   optional?: Expr<boolean>;
 }
@@ -134,6 +143,12 @@ export interface Container {
   tty?: Expr<boolean>;
 }
 
+export interface ContainerExtendedResourceRequest {
+  containerName: Expr<string>;
+  resourceName: Expr<string>;
+  requestName: Expr<string>;
+}
+
 export interface ContainerPort {
   name?: Expr<string>;
   hostPort?: Expr<number>;
@@ -155,6 +170,53 @@ export interface ContainerRestartRule {
 export interface ContainerRestartRuleOnExitCodes {
   operator?: Expr<string>;
   values?: Expr<Array<Expr<number>>>;
+}
+
+export interface ContainerState {
+  waiting?: Expr<ContainerStateWaiting>;
+  running?: Expr<ContainerStateRunning>;
+  terminated?: Expr<ContainerStateTerminated>;
+}
+
+export interface ContainerStateRunning {
+  startedAt?: Expr<string>;
+}
+
+export interface ContainerStateTerminated {
+  exitCode: Expr<number>;
+  signal?: Expr<number>;
+  reason?: Expr<string>;
+  message?: Expr<string>;
+  startedAt?: Expr<string>;
+  finishedAt?: Expr<string>;
+  containerID?: Expr<string>;
+}
+
+export interface ContainerStateWaiting {
+  reason?: Expr<string>;
+  message?: Expr<string>;
+}
+
+export interface ContainerStatus {
+  name: Expr<string>;
+  state?: Expr<ContainerState>;
+  lastState?: Expr<ContainerState>;
+  ready: Expr<boolean>;
+  restartCount: Expr<number>;
+  image: Expr<string>;
+  imageID: Expr<string>;
+  containerID?: Expr<string>;
+  started?: Expr<boolean>;
+  allocatedResources?: Expr<Record<string, Expr<string | number>>>;
+  resources?: Expr<ResourceRequirements>;
+  volumeMounts?: Expr<Array<Expr<VolumeMountStatus>>>;
+  user?: Expr<ContainerUser>;
+  allocatedResourcesStatus?: Expr<Array<Expr<ResourceStatus>>>;
+  stopSignal?: Expr<string>;
+}
+
+export interface ContainerUser {
+  linux?: Expr<LinuxContainerUser>;
 }
 
 export interface Deployment {
@@ -224,6 +286,33 @@ export interface EmptyDirVolumeSource {
   medium?: Expr<string>;
   sizeLimit?: Expr<string | number>;
   mode?: Expr<number>;
+}
+
+export interface EndpointAddress {
+  ip: Expr<string>;
+  hostname?: Expr<string>;
+  nodeName?: Expr<string>;
+  targetRef?: Expr<ObjectReference>;
+}
+
+export interface EndpointPort {
+  name?: Expr<string>;
+  port: Expr<number>;
+  protocol?: Expr<string>;
+  appProtocol?: Expr<string>;
+}
+
+export interface EndpointSubset {
+  addresses?: Expr<Array<Expr<EndpointAddress>>>;
+  notReadyAddresses?: Expr<Array<Expr<EndpointAddress>>>;
+  ports?: Expr<Array<Expr<EndpointPort>>>;
+}
+
+export interface Endpoints {
+  apiVersion?: Expr<string>;
+  kind?: Expr<string>;
+  metadata?: Expr<ObjectMeta>;
+  subsets?: Expr<Array<Expr<EndpointSubset>>>;
 }
 
 export interface EnvFromSource {
@@ -367,6 +456,10 @@ export interface HostAlias {
   hostnames?: Expr<Array<Expr<string>>>;
 }
 
+export interface HostIP {
+  ip: Expr<string>;
+}
+
 export interface HostPathVolumeSource {
   path: Expr<string>;
   type?: Expr<string>;
@@ -389,6 +482,68 @@ export interface ISCSIVolumeSource {
 export interface ImageVolumeSource {
   reference?: Expr<string>;
   pullPolicy?: Expr<string>;
+}
+
+export interface ImageVolumeStatus {
+  imageRef?: Expr<string>;
+}
+
+export interface Job {
+  apiVersion?: Expr<string>;
+  kind?: Expr<string>;
+  metadata?: Expr<ObjectMeta>;
+  spec?: Expr<JobSpec>;
+  status?: Expr<JobStatus>;
+}
+
+export interface JobCondition {
+  type: Expr<string>;
+  status: Expr<string>;
+  lastProbeTime?: Expr<string>;
+  lastTransitionTime?: Expr<string>;
+  reason?: Expr<string>;
+  message?: Expr<string>;
+}
+
+export interface JobSchedulingConfiguration {
+  schedulingPolicy?: Expr<WorkloadPodGroupSchedulingPolicy>;
+  schedulingConstraints?: Expr<WorkloadPodGroupSchedulingConstraints>;
+  disruptionMode?: Expr<WorkloadPodGroupDisruptionMode>;
+  resourceClaims?: Expr<Array<Expr<WorkloadPodGroupResourceClaim>>>;
+}
+
+export interface JobSpec {
+  parallelism?: Expr<number>;
+  completions?: Expr<number>;
+  activeDeadlineSeconds?: Expr<number>;
+  podFailurePolicy?: Expr<PodFailurePolicy>;
+  successPolicy?: Expr<SuccessPolicy>;
+  backoffLimit?: Expr<number>;
+  backoffLimitPerIndex?: Expr<number>;
+  maxFailedIndexes?: Expr<number>;
+  selector?: Expr<LabelSelector>;
+  manualSelector?: Expr<boolean>;
+  template: Expr<PodTemplateSpec>;
+  ttlSecondsAfterFinished?: Expr<number>;
+  completionMode?: Expr<string>;
+  suspend?: Expr<boolean>;
+  podReplacementPolicy?: Expr<string>;
+  managedBy?: Expr<string>;
+  scheduling?: Expr<JobSchedulingConfiguration>;
+}
+
+export interface JobStatus {
+  conditions?: Expr<Array<Expr<JobCondition>>>;
+  startTime?: Expr<string>;
+  completionTime?: Expr<string>;
+  active?: Expr<number>;
+  succeeded?: Expr<number>;
+  failed?: Expr<number>;
+  terminating?: Expr<number>;
+  completedIndexes?: Expr<string>;
+  failedIndexes?: Expr<string>;
+  uncountedTerminatedPods?: Expr<UncountedTerminatedPods>;
+  ready?: Expr<number>;
 }
 
 export interface KeyToPath {
@@ -420,6 +575,12 @@ export interface LifecycleHandler {
   httpGet?: Expr<HTTPGetAction>;
   tcpSocket?: Expr<TCPSocketAction>;
   sleep?: Expr<SleepAction>;
+}
+
+export interface LinuxContainerUser {
+  uid: Expr<number>;
+  gid: Expr<number>;
+  supplementalGroups?: Expr<Array<Expr<number>>>;
 }
 
 export interface LoadBalancerIngress {
@@ -456,6 +617,24 @@ export interface NFSVolumeSource {
 export interface NodeAffinity {
   requiredDuringSchedulingIgnoredDuringExecution?: Expr<NodeSelector>;
   preferredDuringSchedulingIgnoredDuringExecution?: Expr<Array<Expr<PreferredSchedulingTerm>>>;
+}
+
+export interface NodeAllocatableMappedResources {
+  name: Expr<string>;
+  quantity?: Expr<string | number>;
+}
+
+export interface NodeAllocatableOverheadResources {
+  name: Expr<string>;
+  perPod?: Expr<string | number>;
+  perContainer?: Expr<string | number>;
+}
+
+export interface NodeAllocatableResourceClaimStatus {
+  resourceClaimName: Expr<string>;
+  containers?: Expr<Array<Expr<string>>>;
+  mapping?: Expr<Array<Expr<NodeAllocatableMappedResources>>>;
+  overhead?: Expr<Array<Expr<NodeAllocatableOverheadResources>>>;
 }
 
 export interface NodeSelector {
@@ -496,6 +675,16 @@ export interface ObjectMeta {
   managedFields?: Expr<Array<Expr<ManagedFieldsEntry>>>;
 }
 
+export interface ObjectReference {
+  kind?: Expr<string>;
+  namespace?: Expr<string>;
+  name?: Expr<string>;
+  uid?: Expr<string>;
+  apiVersion?: Expr<string>;
+  resourceVersion?: Expr<string>;
+  fieldPath?: Expr<string>;
+}
+
 export interface OwnerReference {
   apiVersion: Expr<string>;
   kind: Expr<string>;
@@ -532,6 +721,14 @@ export interface PhotonPersistentDiskVolumeSource {
   fsType?: Expr<string>;
 }
 
+export interface Pod {
+  apiVersion?: Expr<string>;
+  kind?: Expr<string>;
+  metadata?: Expr<ObjectMeta>;
+  spec?: Expr<PodSpec>;
+  status?: Expr<PodStatus>;
+}
+
 export interface PodAffinity {
   requiredDuringSchedulingIgnoredDuringExecution?: Expr<Array<Expr<PodAffinityTerm>>>;
   preferredDuringSchedulingIgnoredDuringExecution?: Expr<Array<Expr<WeightedPodAffinityTerm>>>;
@@ -562,6 +759,16 @@ export interface PodCertificateProjection {
   user?: Expr<number>;
 }
 
+export interface PodCondition {
+  type: Expr<string>;
+  observedGeneration?: Expr<number>;
+  status: Expr<string>;
+  lastProbeTime?: Expr<string>;
+  lastTransitionTime?: Expr<string>;
+  reason?: Expr<string>;
+  message?: Expr<string>;
+}
+
 export interface PodDNSConfig {
   nameservers?: Expr<Array<Expr<string>>>;
   searches?: Expr<Array<Expr<string>>>;
@@ -571,6 +778,36 @@ export interface PodDNSConfig {
 export interface PodDNSConfigOption {
   name?: Expr<string>;
   value?: Expr<string>;
+}
+
+export interface PodExtendedResourceClaimStatus {
+  requestMappings: Expr<Array<Expr<ContainerExtendedResourceRequest>>>;
+  resourceClaimName: Expr<string>;
+}
+
+export interface PodFailurePolicy {
+  rules: Expr<Array<Expr<PodFailurePolicyRule>>>;
+}
+
+export interface PodFailurePolicyOnExitCodesRequirement {
+  containerName?: Expr<string>;
+  operator: Expr<string>;
+  values: Expr<Array<Expr<number>>>;
+}
+
+export interface PodFailurePolicyOnPodConditionsPattern {
+  type: Expr<string>;
+  status: Expr<string>;
+}
+
+export interface PodFailurePolicyRule {
+  action: Expr<string>;
+  onExitCodes?: Expr<PodFailurePolicyOnExitCodesRequirement>;
+  onPodConditions?: Expr<Array<Expr<PodFailurePolicyOnPodConditionsPattern>>>;
+}
+
+export interface PodIP {
+  ip: Expr<string>;
 }
 
 export interface PodOS {
@@ -585,6 +822,11 @@ export interface PodResourceClaim {
   name: Expr<string>;
   resourceClaimName?: Expr<string>;
   resourceClaimTemplateName?: Expr<string>;
+}
+
+export interface PodResourceClaimStatus {
+  name: Expr<string>;
+  resourceClaimName?: Expr<string>;
 }
 
 export interface PodSchedulingGate {
@@ -657,9 +899,40 @@ export interface PodSpec {
   evictionResponders?: Expr<Array<Expr<EvictionResponder>>>;
 }
 
+export interface PodStatus {
+  observedGeneration?: Expr<number>;
+  phase?: Expr<string>;
+  conditions?: Expr<Array<Expr<PodCondition>>>;
+  message?: Expr<string>;
+  reason?: Expr<string>;
+  nominatedNodeName?: Expr<string>;
+  hostIP?: Expr<string>;
+  hostIPs?: Expr<Array<Expr<HostIP>>>;
+  podIP?: Expr<string>;
+  podIPs?: Expr<Array<Expr<PodIP>>>;
+  startTime?: Expr<string>;
+  initContainerStatuses?: Expr<Array<Expr<ContainerStatus>>>;
+  containerStatuses?: Expr<Array<Expr<ContainerStatus>>>;
+  qosClass?: Expr<string>;
+  ephemeralContainerStatuses?: Expr<Array<Expr<ContainerStatus>>>;
+  resize?: Expr<string>;
+  resourceClaimStatuses?: Expr<Array<Expr<PodResourceClaimStatus>>>;
+  extendedResourceClaimStatus?: Expr<PodExtendedResourceClaimStatus>;
+  allocatedResources?: Expr<Record<string, Expr<string | number>>>;
+  resources?: Expr<ResourceRequirements>;
+  nodeAllocatableResourceClaimStatuses?: Expr<Array<Expr<NodeAllocatableResourceClaimStatus>>>;
+  volumeHealth?: Expr<Array<Expr<PodVolumeHealth>>>;
+}
+
 export interface PodTemplateSpec {
   metadata?: Expr<ObjectMeta>;
   spec?: Expr<PodSpec>;
+}
+
+export interface PodVolumeHealth {
+  name: Expr<string>;
+  healthConditions?: Expr<Array<Expr<VolumeHealthCondition>>>;
+  lastTransitionTime?: Expr<string>;
 }
 
 export interface PortStatus {
@@ -732,10 +1005,21 @@ export interface ResourceFieldSelector {
   divisor?: Expr<string | number>;
 }
 
+export interface ResourceHealth {
+  resourceID: Expr<string>;
+  health?: Expr<string>;
+  message?: Expr<string>;
+}
+
 export interface ResourceRequirements {
   limits?: Expr<Record<string, Expr<string | number>>>;
   requests?: Expr<Record<string, Expr<string | number>>>;
   claims?: Expr<Array<Expr<ResourceClaim>>>;
+}
+
+export interface ResourceStatus {
+  name: Expr<string>;
+  resources?: Expr<Array<Expr<ResourceHealth>>>;
 }
 
 export interface RollingUpdateDeployment {
@@ -766,6 +1050,16 @@ export interface ScaleIOVolumeSource {
 export interface SeccompProfile {
   type: Expr<string>;
   localhostProfile?: Expr<string>;
+}
+
+export interface Secret {
+  apiVersion?: Expr<string>;
+  kind?: Expr<string>;
+  metadata?: Expr<ObjectMeta>;
+  immutable?: Expr<boolean>;
+  data?: Expr<Record<string, Expr<string>>>;
+  stringData?: Expr<Record<string, Expr<string>>>;
+  type?: Expr<string>;
 }
 
 export interface SecretEnvSource extends LocalObjectReference {
@@ -811,6 +1105,15 @@ export interface Service {
   metadata?: Expr<ObjectMeta>;
   spec?: Expr<ServiceSpec>;
   status?: Expr<ServiceStatus>;
+}
+
+export interface ServiceAccount {
+  apiVersion?: Expr<string>;
+  kind?: Expr<string>;
+  metadata?: Expr<ObjectMeta>;
+  secrets?: Expr<Array<Expr<ObjectReference>>>;
+  imagePullSecrets?: Expr<Array<Expr<LocalObjectReference>>>;
+  automountServiceAccountToken?: Expr<boolean>;
 }
 
 export interface ServiceAccountTokenProjection {
@@ -873,6 +1176,15 @@ export interface StorageOSVolumeSource {
   secretRef?: Expr<LocalObjectReference>;
 }
 
+export interface SuccessPolicy {
+  rules: Expr<Array<Expr<SuccessPolicyRule>>>;
+}
+
+export interface SuccessPolicyRule {
+  succeededIndexes?: Expr<string>;
+  succeededCount?: Expr<number>;
+}
+
 export interface Sysctl {
   name: Expr<string>;
   value: Expr<string>;
@@ -889,6 +1201,10 @@ export interface Toleration {
   value?: Expr<string>;
   effect?: Expr<string>;
   tolerationSeconds?: Expr<number>;
+}
+
+export interface TopologyConstraint {
+  key: Expr<string>;
 }
 
 export interface TopologySpreadConstraint {
@@ -920,6 +1236,11 @@ export interface TypedObjectReference {
   namespace?: Expr<string>;
 }
 
+export interface UncountedTerminatedPods {
+  succeeded?: Expr<Array<Expr<string>>>;
+  failed?: Expr<Array<Expr<string>>>;
+}
+
 export interface Volume extends VolumeSource {
   name: Expr<string>;
 }
@@ -927,6 +1248,12 @@ export interface Volume extends VolumeSource {
 export interface VolumeDevice {
   name: Expr<string>;
   devicePath: Expr<string>;
+}
+
+export interface VolumeHealthCondition {
+  status: Expr<string>;
+  reason: Expr<string>;
+  message?: Expr<string>;
 }
 
 export interface VolumeMount {
@@ -938,6 +1265,14 @@ export interface VolumeMount {
   mountPropagation?: Expr<string>;
   subPathExpr?: Expr<string>;
   bindMountOptions?: Expr<Array<Expr<string>>>;
+}
+
+export interface VolumeMountStatus {
+  name: Expr<string>;
+  mountPath: Expr<string>;
+  readOnly?: Expr<boolean>;
+  recursiveReadOnly?: Expr<string>;
+  volumeStatus?: Expr<VolumeStatus>;
 }
 
 export interface VolumeProjection {
@@ -987,6 +1322,10 @@ export interface VolumeSource {
   image?: Expr<ImageVolumeSource>;
 }
 
+export interface VolumeStatus {
+  image?: Expr<ImageVolumeStatus>;
+}
+
 export interface VsphereVirtualDiskVolumeSource {
   volumePath: Expr<string>;
   fsType?: Expr<string>;
@@ -1004,4 +1343,40 @@ export interface WindowsSecurityContextOptions {
   gmsaCredentialSpec?: Expr<string>;
   runAsUserName?: Expr<string>;
   hostProcess?: Expr<boolean>;
+}
+
+export interface WorkloadPodGroupAllDisruptionMode {
+
+}
+
+export interface WorkloadPodGroupBasicSchedulingPolicy {
+
+}
+
+export interface WorkloadPodGroupDisruptionMode {
+  single?: Expr<WorkloadPodGroupSingleDisruptionMode>;
+  all?: Expr<WorkloadPodGroupAllDisruptionMode>;
+}
+
+export interface WorkloadPodGroupGangSchedulingPolicy {
+  minCount?: Expr<number>;
+}
+
+export interface WorkloadPodGroupResourceClaim {
+  name: Expr<string>;
+  resourceClaimName?: Expr<string>;
+  resourceClaimTemplateName?: Expr<string>;
+}
+
+export interface WorkloadPodGroupSchedulingConstraints {
+  topology?: Expr<Array<Expr<TopologyConstraint>>>;
+}
+
+export interface WorkloadPodGroupSchedulingPolicy {
+  basic?: Expr<WorkloadPodGroupBasicSchedulingPolicy>;
+  gang?: Expr<WorkloadPodGroupGangSchedulingPolicy>;
+}
+
+export interface WorkloadPodGroupSingleDisruptionMode {
+
 }

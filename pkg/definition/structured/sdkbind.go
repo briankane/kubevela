@@ -19,6 +19,7 @@ package structured
 import (
 	"encoding/json"
 	"regexp"
+	"slices"
 	"strings"
 
 	"cuelang.org/go/cue/ast"
@@ -109,6 +110,7 @@ type gCall struct {
 	params   gObj
 	rest     []gField // the call's fields beside $params
 	bare     bool
+	of       string // the Kubernetes kind a bare call's resource is, for its typed reads
 }
 
 // action is sel as a bound package function, as a value.
@@ -236,29 +238,42 @@ var goTypeName = regexp.MustCompile(`\b[A-Z]\w*`)
 // goBound is c in Go: q is the package its bindings are in.
 func goBound(l lang, c gCall, q, ind string) string {
 	name := bindName(c.path, c.fn)
-	if c.bare {
-		return q + "." + name
+	action := q + "." + name
+	of := l.boundOf(c)
+	if of != "" {
+		action = q + "." + name + "Of(sdk." + of + "At)"
 	}
-	out := "sdk.Call(" + q + "." + name + ", " + goLiteral(l, q, name+"Params", c.t, c.params, ind) + ")"
+	if c.bare {
+		return action
+	}
+	out := "sdk.Call(" + action + ", " + goLiteral(l, q, name+"Params", c.t, c.params, ind, of) + ")"
 	if len(c.rest) > 0 {
 		out = "sdk.All(" + out + ", " + l.node(gObj{c.rest}, ind) + ")"
 	}
 	return out
 }
 
-func goLiteral(l lang, q, name string, t *genType, o gObj, ind string) string {
+// goLiteral is o as the mirror name of t; of is the kind its value is, where
+// it is an action's params going through the action's Of.
+func goLiteral(l lang, q, name string, t *genType, o gObj, ind, of string) string {
 	in := ind + "\t"
 	fields := mirrorFields(name, t)
 	var b strings.Builder
-	b.WriteString(q + "." + name + "{\n")
+	if of != "" {
+		b.WriteString(q + "." + name + "Of[sdk." + of + "]{\n")
+	} else {
+		b.WriteString(q + "." + name + "{\n")
+	}
 	for _, f := range o.fields {
 		for _, line := range f.note {
 			b.WriteString(strings.TrimRight(in+"// "+line, " \t") + "\n")
 		}
 		mf := fields[f.key]
 		var v string
-		if sub, ok := f.val.(gObj); ok && mf.mirror != "" {
-			v = goLiteral(l, q, mf.mirror, fieldType(t, f.key), sub, in)
+		if of != "" && f.key == "value" {
+			v = "sdk.As[sdk." + of + "](" + l.node(f.val, in) + ")"
+		} else if sub, ok := f.val.(gObj); ok && mf.mirror != "" {
+			v = goLiteral(l, q, mf.mirror, fieldType(t, f.key), sub, in, "")
 		} else if lit, ok := f.val.(gLit); ok && literalFits(lit, mf.plain) {
 			v = "sdk.V[" + mf.plain + "](" + l.node(lit, in) + ")"
 		} else {
@@ -298,13 +313,31 @@ func tsNamespace(path string) string {
 	return ns
 }
 
+// gCode is source in the language being written, as it is.
+type gCode struct{ code string }
+
 // tsBound is c in TypeScript.
 func tsBound(l lang, c gCall, ind string) string {
 	ns := tsNamespace(c.path)
-	if c.bare {
-		return ns + "." + c.fn
+	action := ns + "." + c.fn
+	of := l.boundOf(c)
+	if of != "" {
+		action += ".of<" + of + ">()"
 	}
-	out := "call(" + ns + "." + c.fn + ", " + l.node(c.params, ind) + ")"
+	if c.bare {
+		return action
+	}
+	params := c.params
+	if of != "" {
+		// The resource is built with conditional fields, so goes in cast to its kind.
+		params = gObj{fields: slices.Clone(params.fields)}
+		for i, f := range params.fields {
+			if f.kind == fPlain && f.key == "value" {
+				params.fields[i].val = gCode{l.use("cast") + "<" + of + ">(" + l.node(f.val, ind+"\t") + ")"}
+			}
+		}
+	}
+	out := "call(" + action + ", " + l.node(params, ind) + ")"
 	if len(c.rest) > 0 {
 		out = "all(" + out + ", " + l.node(gObj{c.rest}, ind) + ")"
 	}
@@ -315,29 +348,40 @@ func tsBound(l lang, c gCall, ind string) string {
 func pyBound(l lang, c gCall, ind string, use func(string)) string {
 	name := bindName(c.path, c.fn)
 	use(name)
-	if c.bare {
-		return name
+	action := name
+	of := l.boundOf(c)
+	if of != "" {
+		action = name + ".of(" + of + "Ref)"
 	}
-	out := "call(" + name + ", " + pyStruct(l, name+"Params", c.t, c.params, ind, use) + ")"
+	if c.bare {
+		return action
+	}
+	out := "call(" + action + ", " + pyStruct(l, name+"Params", c.t, c.params, ind, use, of) + ")"
 	if len(c.rest) > 0 {
 		out = "all_of(" + out + ", " + l.node(gObj{c.rest}, ind) + ")"
 	}
 	return out
 }
 
-func pyStruct(l lang, name string, t *genType, o gObj, ind string, use func(string)) string {
-	use(name)
+// pyStruct is o as the mirror name of t; of is the kind its value is, where
+// it is an action's params going through the action's of.
+func pyStruct(l lang, name string, t *genType, o gObj, ind string, use func(string), of string) string {
+	head := name
+	if of != "" {
+		head += "Of"
+	}
+	use(head)
 	in := ind + "\t"
 	fields := mirrorFields(name, t)
 	var b strings.Builder
-	b.WriteString(name + "(\n")
+	b.WriteString(head + "(\n")
 	for _, f := range o.fields {
 		for _, line := range f.note {
 			b.WriteString(strings.TrimRight(in+"# "+line, " \t") + "\n")
 		}
 		v := l.node(f.val, in)
 		if sub, ok := f.val.(gObj); ok && fields[f.key].mirror != "" {
-			v = pyStruct(l, fields[f.key].mirror, fieldType(t, f.key), sub, in, use)
+			v = pyStruct(l, fields[f.key].mirror, fieldType(t, f.key), sub, in, use, "")
 		}
 		b.WriteString(in + pyName(f.key) + "=" + v + ",\n")
 	}

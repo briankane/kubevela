@@ -153,6 +153,8 @@ type lang struct {
 	// kindFunc is a kind's constructor; kinds records those the code uses.
 	kindFunc func(k kubeKind) string
 	kinds    map[string]bool
+	// typed are the Kubernetes kinds whose readers the definition reads through.
+	typed map[string]bool
 	// label is the SDK's name for an OAM label key, by its name in pkg/oam.
 	label func(name string) string
 }
@@ -162,6 +164,8 @@ var identRE = regexp.MustCompile(`^[A-Za-z_$][A-Za-z0-9_$]*$`)
 func (l lang) node(n gNode, ind string) string {
 	in := ind + "\t"
 	switch x := n.(type) {
+	case gCode:
+		return x.code
 	case gLit:
 		switch v := x.v.(type) {
 		case nil:
@@ -773,6 +777,7 @@ func emitTS(d *sdkDef) (string, error) {
 	l.results = actionResults(d)
 	l.loopVars = map[string]int{}
 	l.kinds = map[string]bool{}
+	l.typed = map[string]bool{}
 	l.stds = map[string]bool{}
 	used := map[string]bool{}
 	names := map[string]bool{}
@@ -822,6 +827,9 @@ func emitTS(d *sdkDef) (string, error) {
 	}
 	if len(std) > 0 {
 		head += "import { " + strings.Join(std, ", ") + " } from \"../../ts/stdlib\";\n"
+	}
+	if len(l.typed) > 0 {
+		head += "import type { " + strings.Join(sortedSet(l.typed), ", ") + " } from \"../../ts/k8s\";\n"
 	}
 	if len(used) > 0 {
 		head += "import { " + strings.Join(sortedSet(used), ", ") + " } from \"../../ts/" + sdkModule[roleSet(d.kind)] + "\";\n"
@@ -1008,6 +1016,7 @@ func emitPy(d *sdkDef) (string, error) {
 	l.results = actionResults(d)
 	l.loopVars = map[string]int{}
 	l.kinds = map[string]bool{}
+	l.typed = map[string]bool{}
 	l.stds = map[string]bool{}
 	used := map[string]bool{}
 	names := map[string]bool{}
@@ -1070,6 +1079,13 @@ func emitPy(d *sdkDef) (string, error) {
 	}
 	if len(std) > 0 {
 		head += "from vela_definitions.stdlib import " + strings.Join(std, ", ") + "\n"
+	}
+	if len(l.typed) > 0 {
+		var refs []string
+		for _, k := range sortedSet(l.typed) {
+			refs = append(refs, k+"Ref")
+		}
+		head += "from vela_definitions.k8s import " + strings.Join(refs, ", ") + "\n"
 	}
 	if len(used) > 0 {
 		head += "from vela_definitions." + sdkModule[roleSet(d.kind)] + " import " + strings.Join(sortedSet(used), ", ") + "\n"
@@ -1293,7 +1309,7 @@ func actionResults(d *sdkDef) map[string]gCall {
 			for _, f := range x.fields {
 				if f.kind == fPlain || f.kind == fLet {
 					if c, ok := actionCall(f.val); ok {
-						if prev, seen := out[f.key]; seen && (prev.path != c.path || prev.fn != c.fn) {
+						if prev, seen := out[f.key]; seen && (prev.path != c.path || prev.fn != c.fn || prev.of != c.of) {
 							clash[f.key] = true
 						}
 						out[f.key] = c
@@ -1332,7 +1348,7 @@ func actionCall(n gNode) (gCall, bool) {
 	switch x := n.(type) {
 	case gCall:
 		if callsAction(x) {
-			return gCall{path: x.path, fn: x.fn, t: x.t, bare: true}, true
+			return gCall{path: x.path, fn: x.fn, t: x.t, bare: true, of: callOf(x)}, true
 		}
 	case gAll:
 		if len(x.items) > 0 {
@@ -1413,6 +1429,9 @@ func (l lang) readResult(v string, c gCall, path []string) (string, bool) {
 		}
 		out = l.field(out, p)
 		rest := path[2+i:]
+		if i == 0 && p == "value" && c.of != "" {
+			return l.readKind(out, c.of, rest), true
+		}
 		ft := returnsMirror(f.typ)
 		if ft == nil {
 			if len(rest) > 0 {

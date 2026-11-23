@@ -1,11 +1,12 @@
 // depends-on-app, generated from its CUE by structured.GenerateSDK.
 use vela_definitions::*;
 use vela_definitions::providers::*;
+use vela_definitions::k8s::{ConfigMap, ConfigMapRef};
 
 /// depends_on_app publishes depends-on-app.
 pub fn depends_on_app() -> String {
 	let apply = KUBE_APPLY.result("apply");
-	let configMap = KUBE_READ.result("configMap");
+	let configMap = KUBE_READ.of(ConfigMapRef).result("configMap");
 	let dependsOn = KUBE_READ.result("dependsOn");
 	let template = local("template");
 	WorkflowStepDefinition {
@@ -30,7 +31,7 @@ pub fn depends_on_app() -> String {
 			// An Application has no status.status until it is first reconciled, and the step waits for it.
 			"load" => obj! {
 				If(dependsOn.returns().err().is_set()) => obj! {
-					"configMap" => call(KUBE_READ, KubeReadParams {
+					"configMap" => call(KUBE_READ.of(ConfigMapRef), KubeReadParamsOf::<ConfigMap> {
 						value: as_val(config_map(obj! {
 							"metadata" => obj! {
 								"name" => p("name"),
@@ -39,7 +40,7 @@ pub fn depends_on_app() -> String {
 						})),
 						..Default::default()
 					}),
-					"template" => at(configMap.returns().value().get("data"), "application"),
+					"template" => at(configMap.returns().value().data(), "application"),
 					"apply" => call(KUBE_APPLY, KubeApplyParams {
 						value: as_val(yaml::unmarshal(template.clone())),
 						..Default::default()

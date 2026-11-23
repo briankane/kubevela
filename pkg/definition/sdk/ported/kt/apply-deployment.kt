@@ -3,8 +3,9 @@ package ported
 
 import io.kubevela.definitions.*
 import io.kubevela.definitions.providers.*
+import io.kubevela.definitions.k8s.*
 
-private val output = KubeApply.result("output")
+private val output = KubeApply.of(::DeploymentRef).result("output")
 private val readyReplicas = local("readyReplicas")
 
 /** applyDeployment publishes apply-deployment. */
@@ -21,9 +22,9 @@ fun applyDeployment(): String = defineWorkflowStep(
 		"cmd" to t.list(t.string()).optional(),
 	)),
 	run = obj(
-		"output" to call(KubeApply, KubeApplyParams(
+		"output" to call(KubeApply.of(::DeploymentRef), KubeApplyParamsOf<Deployment>(
 			cluster = p("cluster"),
-			value = As<Map<String, Val<Any?>>>(deployment(obj(
+			value = As<Deployment>(deployment(obj(
 				"metadata" to obj(
 					"name" to ctx["stepName"],
 					"namespace" to ctx["namespace"],
@@ -57,7 +58,7 @@ fun applyDeployment(): String = defineWorkflowStep(
 			))),
 		)),
 		// Kubernetes omits readyReplicas while it is zero.
-		Let("readyReplicas") to orElse(output.returns().value["status", "readyReplicas"], 0),
+		Let("readyReplicas") to orElse(output.returns().value.status.readyReplicas, 0),
 		"wait" to call(BuiltinConditionalWait, BuiltinConditionalWaitParams(
 			`continue` = As<Boolean>(eq(readyReplicas, p("replicas"))),
 		)),

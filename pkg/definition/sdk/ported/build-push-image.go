@@ -29,7 +29,7 @@ func BuildPushImage() ([]byte, error) {
 	build := sdk.Local("build")
 	creds := sdk.Local("creds")
 	pod := sdk.Local("pod")
-	read := sdk.KubeRead.Result("read")
+	read := sdk.KubeReadOf(sdk.PodAt).Result("read")
 	url := sdk.Local("url")
 	return sdk.WorkflowStepDefinition{
 		Name:    "build-push-image",
@@ -77,8 +77,8 @@ func BuildPushImage() ([]byte, error) {
 					{"value", build},
 				}},
 			}},
-			{"kaniko", sdk.Call(sdk.KubeApply, sdk.KubeApplyParams{
-				Value: sdk.As[map[string]any](sdk.NewPod(sdk.Obj{
+			{"kaniko", sdk.Call(sdk.KubeApplyOf(sdk.PodAt), sdk.KubeApplyParamsOf[sdk.Pod]{
+				Value: sdk.As[sdk.Pod](sdk.NewPod(sdk.Obj{
 					{"metadata", sdk.Obj{
 						{"name", pod},
 						{"namespace", ctx.Get("namespace")},
@@ -156,8 +156,8 @@ func BuildPushImage() ([]byte, error) {
 					}},
 				}),
 			})},
-			{"read", sdk.Call(sdk.KubeRead, sdk.KubeReadParams{
-				Value: sdk.As[map[string]any](sdk.NewPod(sdk.Obj{
+			{"read", sdk.Call(sdk.KubeReadOf(sdk.PodAt), sdk.KubeReadParamsOf[sdk.Pod]{
+				Value: sdk.As[sdk.Pod](sdk.NewPod(sdk.Obj{
 					{"metadata", sdk.Obj{
 						{"name", pod},
 						{"namespace", ctx.Get("namespace")},
@@ -165,9 +165,9 @@ func BuildPushImage() ([]byte, error) {
 				})),
 			})},
 			{"wait", sdk.BuiltinConditionalWait.With(sdk.Obj{
-				{sdk.If(read.Returns().Value().Get("status").IsSet()), sdk.Obj{
+				{sdk.If(read.Returns().Value().Status().IsSet()), sdk.Obj{
 					{"$params", sdk.Obj{
-						{"continue", sdk.Eq(read.Returns().Value().Get("status", "phase"), "Succeeded")},
+						{"continue", sdk.Eq(read.Returns().Value().Status().Phase(), "Succeeded")},
 					}},
 				}},
 			})},

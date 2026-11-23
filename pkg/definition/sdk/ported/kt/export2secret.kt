@@ -3,6 +3,7 @@ package ported
 
 import io.kubevela.definitions.*
 import io.kubevela.definitions.providers.*
+import io.kubevela.definitions.k8s.*
 
 private val exportCluster = def("ExportCluster")
 private val data = local("data")
@@ -54,8 +55,8 @@ fun export2secret(): String = defineWorkflowStep(
 					".dockerconfigjson" to json.marshal(registryData),
 				),
 			),
-			"apply" to call(KubeApply, KubeApplyParams(
-				value = As<Map<String, Val<Any?>>>(secret(obj(
+			"apply" to call(KubeApply.of(::SecretRef), KubeApplyParamsOf<Secret>(
+				value = As<Secret>(secret(obj(
 					If(and(p("type").isUnset(), eq(p("kind"), "docker-registry"))) to obj(
 						"type" to "kubernetes.io/dockerconfigjson",
 					),

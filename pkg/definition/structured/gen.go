@@ -676,6 +676,8 @@ func tsExprType(t *genType) string {
 		return "boolean"
 	case "int", "number":
 		return "number"
+	case "intOrString":
+		return "number | string"
 	case "ref":
 		return t.ref
 	}

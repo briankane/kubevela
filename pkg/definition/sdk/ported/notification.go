@@ -38,7 +38,7 @@ func Notification() ([]byte, error) {
 	mail := sdk.Local("mail")
 	opts_ := sdk.Local("opts")
 	pw := sdk.Local("pw")
-	read := sdk.KubeRead.Result("read")
+	read := sdk.KubeReadOf(sdk.SecretAt).Result("read")
 	req := sdk.Local("req")
 	secret := sdk.Local("secret")
 	slackBlock := sdk.Local("slackBlock")
@@ -65,8 +65,8 @@ func Notification() ([]byte, error) {
 			// #SecretString reads one key of a Secret in the step's namespace, decoded.
 			{secretString, sdk.Obj{
 				{ref, secretRef},
-				{"read", sdk.Call(sdk.KubeRead, sdk.KubeReadParams{
-					Value: sdk.As[map[string]any](sdk.NewSecret(sdk.Obj{
+				{"read", sdk.Call(sdk.KubeReadOf(sdk.SecretAt), sdk.KubeReadParamsOf[sdk.Secret]{
+					Value: sdk.As[sdk.Secret](sdk.NewSecret(sdk.Obj{
 						{"metadata", sdk.Obj{
 							{"name", ref.Get("name")},
 							{"namespace", ctx.Get("namespace")},
@@ -74,7 +74,7 @@ func Notification() ([]byte, error) {
 					})),
 				})},
 				{"stringValue", sdk.Call(sdk.UtilConvertString, sdk.UtilConvertStringParams{
-					Bt: sdk.As[any](sdk.Base64.Decode(nil, sdk.At(read.Returns().Value().Get("data"), ref.Get("key")))),
+					Bt: sdk.As[any](sdk.Base64.Decode(nil, sdk.At(read.Returns().Value().Data(), ref.Get("key")))),
 				})},
 				{"str", stringValue.Returns().Str()},
 			}},

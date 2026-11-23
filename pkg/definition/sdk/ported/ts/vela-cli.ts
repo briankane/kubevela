@@ -1,8 +1,9 @@
 // vela-cli, generated from its CUE by structured.GenerateSDK.
-import { add, and, anyType, call, context, decl, def, eq, fmt, gt, hidden, If, intType, Let, listFor, listForKV, listType, local, lt, marked, objForKV, oneOf, onlyIf, optional, paramOf, paramRefs, spread, stringType, t } from "../../ts/typed";
+import { add, and, anyType, call, cast, context, decl, def, eq, fmt, gt, hidden, If, intType, Let, listFor, listForKV, listType, local, lt, marked, objForKV, oneOf, onlyIf, optional, paramOf, paramRefs, spread, stringType, t } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
 import { job, serviceAccount } from "../../ts/kinds";
 import { strings } from "../../ts/stdlib";
+import type { Job, ServiceAccount } from "../../ts/k8s";
 import { builtin, kube, util } from "../../ts/providers";
 
 const p = paramRefs();
@@ -11,10 +12,10 @@ const stepLog = def("StepLog");
 const succeeded = def("Succeeded");
 const job_ = def("job");
 const ignore = hidden("ignore");
-const account = kube.Read.result("account");
+const account = kube.Read.of<ServiceAccount>().result("account");
 const deDupVolumesArray = local("deDupVolumesArray");
 const hostPaths = local("hostPaths");
-const job__ = kube.Apply.result("job");
+const job__ = kube.Apply.of<Job>().result("job");
 const mountsArray = local("mountsArray");
 const secrets = local("secrets");
 const volumesList = local("volumesList");
@@ -124,13 +125,13 @@ console.log(defineWorkflowStep({
 		// The Job runs as this account in the Application's namespace. Without it the Job creates no
 		// pod and never finishes, so the step fails at once instead. Any other read error (a requester
 		// who may not get service accounts) leaves the check to the Job itself.
-		account: call(kube.Read, {
-			value: serviceAccount({
+		account: call(kube.Read.of<ServiceAccount>(), {
+			value: cast<ServiceAccount>(serviceAccount({
 				metadata: {
 					name: p.serviceAccountName,
 					namespace: ctx.namespace,
 				},
-			}),
+			})),
 		}),
 		noAccount: {
 			[If(account.returns().err.isSet())]: {
@@ -141,8 +142,8 @@ console.log(defineWorkflowStep({
 				},
 			},
 		},
-		job: call(kube.Apply, {
-			value: job({
+		job: call(kube.Apply.of<Job>(), {
+			value: cast<Job>(job({
 				metadata: {
 					name: fmt`${ctx.name}-${ctx.stepName}-${ctx.stepSessionID}`,
 					// The Application's namespace, whatever service account is named: the Job
@@ -172,13 +173,13 @@ console.log(defineWorkflowStep({
 						},
 					},
 				},
-			}),
+			})),
 		}),
 		log: stepLog,
 		fail: {
-			[If(job__.returns().value.get("status").isSet())]: {
-				[If(job__.returns().value.get("status", "failed").isSet())]: {
-					[If(gt(job__.returns().value.get("status", "failed"), 2))]: {
+			[If(job__.returns().value.status.isSet())]: {
+				[If(job__.returns().value.status.failed.isSet())]: {
+					[If(gt(job__.returns().value.status.failed, 2))]: {
 						breakWorkflow: call(builtin.Fail, {
 							message: "failed to execute vela command",
 						}),

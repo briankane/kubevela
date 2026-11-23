@@ -34,7 +34,7 @@ func Webhook() ([]byte, error) {
 	request := sdk.Definition("request")
 	url := sdk.Definition("url")
 	data := sdk.Local("data")
-	read := sdk.KubeRead.Result("read")
+	read := sdk.Local("read")
 	req := sdk.Local("req")
 	secret := sdk.Local("secret")
 	stringValue := sdk.UtilConvertString.Result("stringValue")
@@ -56,8 +56,8 @@ func Webhook() ([]byte, error) {
 			// #SecretString reads one key of a Secret in the step's namespace, decoded.
 			{secretString, sdk.Obj{
 				{ref, secretRef},
-				{"read", sdk.Call(sdk.KubeRead, sdk.KubeReadParams{
-					Value: sdk.As[map[string]any](sdk.NewSecret(sdk.Obj{
+				{"read", sdk.Call(sdk.KubeReadOf(sdk.SecretAt), sdk.KubeReadParamsOf[sdk.Secret]{
+					Value: sdk.As[sdk.Secret](sdk.NewSecret(sdk.Obj{
 						{"metadata", sdk.Obj{
 							{"name", ref.Get("name")},
 							{"namespace", ctx.Get("namespace")},
@@ -65,7 +65,7 @@ func Webhook() ([]byte, error) {
 					})),
 				})},
 				{"stringValue", sdk.Call(sdk.UtilConvertString, sdk.UtilConvertStringParams{
-					Bt: sdk.As[any](sdk.Base64.Decode(nil, sdk.At(read.Returns().Value().Get("data"), ref.Get("key")))),
+					Bt: sdk.As[any](sdk.Base64.Decode(nil, sdk.At(read.Get("$returns", "value", "data"), ref.Get("key")))),
 				})},
 				{"str", stringValue.Returns().Str()},
 			}},
@@ -129,7 +129,7 @@ func Webhook() ([]byte, error) {
 							}},
 						})),
 					})},
-					{"value", sdk.JSON.Marshal(read.Returns().Value())},
+					{"value", sdk.JSON.Marshal(read.Get("$returns", "value"))},
 				}},
 				{sdk.If(sdk.P("data").IsSet()), sdk.Obj{
 					{"value", sdk.JSON.Marshal(sdk.P("data"))},

@@ -4,7 +4,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping, Optional, Sequence
 
-from .core import Action, Ref, TypeOf, Val
+from .core import Action, IntOrString, Ref, TypeOf, Val
 
 
 @dataclass

@@ -3,6 +3,7 @@ package ported
 
 import io.kubevela.definitions.*
 import io.kubevela.definitions.providers.*
+import io.kubevela.definitions.k8s.*
 
 private val exportCluster = def("ExportCluster")
 
@@ -27,8 +28,8 @@ fun export2config(): String = defineWorkflowStep(
 		)),
 	)),
 	run = obj(
-		"apply" to call(KubeApply, KubeApplyParams(
-			value = As<Map<String, Val<Any?>>>(configMap(obj(
+		"apply" to call(KubeApply.of(::ConfigMapRef), KubeApplyParamsOf<ConfigMap>(
+			value = As<ConfigMap>(configMap(obj(
 				"metadata" to obj(
 					"namespace" to stringType.default(ctx["namespace"]),
 					"name" to p("configName"),

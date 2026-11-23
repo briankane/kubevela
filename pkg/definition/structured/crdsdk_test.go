@@ -185,7 +185,7 @@ func cueOf(t *testing.T, doc []byte) string {
 // A CRD's kinds get types in each language, which a definition builds,
 // applies and reads typed; a misspelt field fails the build.
 func TestCRDSDK(t *testing.T) {
-	want := []string{`apiVersion: "example.com/v1"`, `kind: "Widget"`, `name: "w"`, `size: 3`, `mode: "fast"`, `port: 80`,
+	want := []string{`apiVersion: "example.com/v1"`, `kind: "Widget"`, `name: "w"`, `size: 3`, `mode: "fast"`, `maxUnavailable: "25%"`, `port: 80`,
 		`out: kube.#Apply & {`, `ready: out.$returns.value.status.ready`}
 	// Each language's program, given the spelling of size, and the error
 	// a misspelt one gives.
@@ -206,7 +206,7 @@ import (
 func main() {
 	w := gen.NewWidget(gen.Widget{
 		Metadata: sdk.ObjectMeta{Name: sdk.V("w")},
-		Spec: gen.WidgetSpec{` + size + `: sdk.V(3), Mode: sdk.V("fast"), Ports: sdk.V([]gen.WidgetSpecPorts{{Port: sdk.V(80)}})},
+		Spec: gen.WidgetSpec{` + size + `: sdk.V(3), Mode: sdk.V("fast"), MaxUnavailable: sdk.IntOrStr("25%"), Ports: sdk.V([]gen.WidgetSpecPorts{{Port: sdk.V(80)}})},
 	})
 	apply := sdk.KubeApplyOf(gen.WidgetAt)
 	out := apply.Result("out")
@@ -227,7 +227,7 @@ func main() {
 import { kube } from "../ts/providers";
 import { newWidget, Widget } from "./gen";
 
-const w = newWidget({ metadata: { name: "w" }, spec: { ` + size + `: 3, mode: "fast", ports: [{ port: 80 }] } });
+const w = newWidget({ metadata: { name: "w" }, spec: { ` + size + `: 3, mode: "fast", maxUnavailable: "25%", ports: [{ port: 80 }] } });
 const apply = kube.Apply.of<Widget>();
 const out = apply.result("out");
 console.log(define({
@@ -247,7 +247,7 @@ import io.kubevela.definitions.providers.*
 fun main() {
 	val w = newWidget(
 		metadata = ObjectMeta(name = v("w")),
-		spec = WidgetSpec(` + size + ` = v(3L), mode = v("fast"), ports = v(listOf(WidgetSpecPorts(port = v(80L))))),
+		spec = WidgetSpec(` + size + ` = v(3L), mode = v("fast"), maxUnavailable = intOrString("25%"), ports = v(listOf(WidgetSpecPorts(port = v(80L))))),
 	)
 	val apply = KubeApply.of(::WidgetRef)
 	val out = apply.result("out")
@@ -273,6 +273,7 @@ fn widget() -> Widget {
 		spec: WidgetSpec {
 			` + size + `: 3.into(),
 			mode: "fast".into(),
+			max_unavailable: "25%".into(),
 			ports: as_val(arr![WidgetSpecPorts { port: 80.into(), ..Default::default() }]),
 			..Default::default()
 		}.into(),
@@ -303,7 +304,7 @@ from vela_definitions.k8s import ObjectMeta
 from vela_definitions.providers import KubeApply, KubeApplyParamsOf
 from gen import Widget, WidgetRef, WidgetSpec, WidgetSpecPorts, new_widget
 
-w = new_widget(Widget(metadata=ObjectMeta(name="w"), spec=WidgetSpec(` + size + `=3, mode="fast", ports=[WidgetSpecPorts(port=80)])))
+w = new_widget(Widget(metadata=ObjectMeta(name="w"), spec=WidgetSpec(` + size + `=3, mode="fast", maxUnavailable="25%", ports=[WidgetSpecPorts(port=80)])))
 apply = KubeApply.of(WidgetRef)
 out = apply.result("out")
 print(define("workflow-step", "w", {"description": "A widget", "run": {

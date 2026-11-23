@@ -108,6 +108,10 @@ class Ref(Generic[T_co]):
 
 
 Val = Union[T, Ref[T]]
+
+# IntOrString is a value Kubernetes takes as a number or a string, such as a
+# port or a percentage.
+IntOrString = Union[int, str]
 """A value of type T in a definition: a literal, or a reference."""
 
 

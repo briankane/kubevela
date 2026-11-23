@@ -108,7 +108,7 @@ func crdRoot(s *apiextv1.JSONSchemaProps) *genType {
 func openAPIType(s apiextv1.JSONSchemaProps) *genType {
 	switch {
 	case s.XIntOrString:
-		return &genType{kind: "int"}
+		return &genType{kind: "intOrString"}
 	case len(s.Properties) > 0:
 		t := &genType{kind: "struct", open: s.XPreserveUnknownFields != nil && *s.XPreserveUnknownFields}
 		required := map[string]bool{}
@@ -374,6 +374,8 @@ func cueTypeOf(t *genType, ind string) string {
 		return "k8s.#" + t.ref
 	case "string", "bool", "int", "number":
 		return t.kind
+	case "intOrString":
+		return "int | string"
 	}
 	return "_"
 }

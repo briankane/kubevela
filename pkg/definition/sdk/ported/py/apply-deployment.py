@@ -3,11 +3,12 @@ from vela_definitions.core import fmt, integer, list_of, string
 from vela_definitions.define import (If, Let, call, context, decl, eq, local, or_else, param_refs)
 from vela_definitions.roles import define_workflow_step
 from vela_definitions.kinds import deployment
-from vela_definitions.providers import BuiltinConditionalWait, BuiltinConditionalWaitParams, KubeApply, KubeApplyParams
+from vela_definitions.k8s import DeploymentRef
+from vela_definitions.providers import BuiltinConditionalWait, BuiltinConditionalWaitParams, KubeApply, KubeApplyParamsOf
 
 p = param_refs()
 ctx = context()
-output = KubeApply.result("output")
+output = KubeApply.of(DeploymentRef).result("output")
 readyReplicas = local("readyReplicas")
 
 print(define_workflow_step(
@@ -23,7 +24,7 @@ print(define_workflow_step(
 		"cmd": list_of(string()).optional(),
 	}),
 	run={
-		"output": call(KubeApply, KubeApplyParams(
+		"output": call(KubeApply.of(DeploymentRef), KubeApplyParamsOf(
 			cluster=p.cluster,
 			value=deployment({
 				"metadata": {
@@ -59,7 +60,7 @@ print(define_workflow_step(
 			}),
 		)),
 		# Kubernetes omits readyReplicas while it is zero.
-		Let("readyReplicas"): or_else(output.returns().value.get("status", "readyReplicas"), 0),
+		Let("readyReplicas"): or_else(output.returns().value.status.readyReplicas, 0),
 		"wait": call(BuiltinConditionalWait, BuiltinConditionalWaitParams(
 			continue_=eq(readyReplicas, p.replicas),
 		)),

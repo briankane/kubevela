@@ -28,7 +28,7 @@ func RestartWorkflow() ([]byte, error) {
 	job := sdk.Definition("job")
 	paramCount := sdk.Hidden("paramCount")
 	script := sdk.Hidden("script")
-	job_ := sdk.KubeApply.Result("job")
+	job_ := sdk.KubeApplyOf(sdk.JobAt).Result("job")
 	params := sdk.Local("params")
 	return sdk.WorkflowStepDefinition{
 		Name:    "restart-workflow",
@@ -83,8 +83,8 @@ func RestartWorkflow() ([]byte, error) {
 				// A recurring interval, passed as the duration.
 				{script, sdk.Fmt("VALUE=\"%v\"\nkubectl annotate application %v -n %v app.oam.dev/restart-workflow=\"$VALUE\" --overwrite", sdk.P("every"), ctx.Get("name"), ctx.Get("namespace"))},
 			}},
-			{"job", sdk.Call(sdk.KubeApply, sdk.KubeApplyParams{
-				Value: sdk.As[map[string]any](sdk.NewJob(sdk.Obj{
+			{"job", sdk.Call(sdk.KubeApplyOf(sdk.JobAt), sdk.KubeApplyParamsOf[sdk.Job]{
+				Value: sdk.As[sdk.Job](sdk.NewJob(sdk.Obj{
 					{"metadata", sdk.Obj{
 						{"name", sdk.Fmt("%v-restart-workflow-%v", ctx.Get("name"), ctx.Get("stepSessionID"))},
 						{"namespace", "vela-system"},

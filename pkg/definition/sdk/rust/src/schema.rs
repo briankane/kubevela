@@ -1,7 +1,7 @@
 //! Code generated from the vela/definition schema and the context registry; DO NOT EDIT.
 #![allow(clippy::all, dead_code, non_camel_case_types, unused_imports)]
 
-use crate::{IntoValue, Ref, Val, Value, Action, PackageSchema, as_val, fields};
+use crate::{IntoValue, IntOrString, Ref, Val, Value, Action, PackageSchema, as_val, fields};
 use crate::TypeOf;
 
 /// AppIdentity is generated.

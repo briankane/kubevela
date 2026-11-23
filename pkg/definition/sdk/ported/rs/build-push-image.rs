@@ -1,6 +1,7 @@
 // build-push-image, generated from its CUE by structured.GenerateSDK.
 use vela_definitions::*;
 use vela_definitions::providers::*;
+use vela_definitions::k8s::{Pod, PodRef};
 
 /// build_push_image publishes build-push-image.
 pub fn build_push_image() -> String {
@@ -9,7 +10,7 @@ pub fn build_push_image() -> String {
 	let build = local("build");
 	let creds = local("creds");
 	let pod_ = local("pod");
-	let read = KUBE_READ.result("read");
+	let read = KUBE_READ.of(PodRef).result("read");
 	let url = local("url");
 	WorkflowStepDefinition {
 		name: "build-push-image",
@@ -57,7 +58,7 @@ pub fn build_push_image() -> String {
 					"value" => build.clone(),
 				},
 			},
-			"kaniko" => call(KUBE_APPLY, KubeApplyParams {
+			"kaniko" => call(KUBE_APPLY.of(PodRef), KubeApplyParamsOf::<Pod> {
 				value: as_val(pod(obj! {
 					"metadata" => obj! {
 						"name" => pod_.clone(),
@@ -136,7 +137,7 @@ pub fn build_push_image() -> String {
 				}),
 				..Default::default()
 			}),
-			"read" => call(KUBE_READ, KubeReadParams {
+			"read" => call(KUBE_READ.of(PodRef), KubeReadParamsOf::<Pod> {
 				value: as_val(pod(obj! {
 					"metadata" => obj! {
 						"name" => pod_.clone(),
@@ -146,9 +147,9 @@ pub fn build_push_image() -> String {
 				..Default::default()
 			}),
 			"wait" => BUILTIN_CONDITIONAL_WAIT.with(obj! {
-				If(read.returns().value().get("status").is_set()) => obj! {
+				If(read.returns().value().status().0.clone().is_set()) => obj! {
 					"$params" => obj! {
-						"continue" => eq(read.returns().value().get(["status", "phase"]), "Succeeded"),
+						"continue" => eq(read.returns().value().status().phase(), "Succeeded"),
 					},
 				},
 			}),

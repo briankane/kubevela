@@ -3,7 +3,8 @@ from vela_definitions.core import string
 from vela_definitions.define import (If, call, context, decl, def_, param_of, param_refs, parameter_schema, string_type)
 from vela_definitions.roles import define_workflow_step
 from vela_definitions.kinds import config_map
-from vela_definitions.providers import KubeApply, KubeApplyParams
+from vela_definitions.k8s import ConfigMapRef
+from vela_definitions.providers import KubeApply, KubeApplyParamsOf
 
 p = param_refs()
 ctx = context()
@@ -29,7 +30,7 @@ print(define_workflow_step(
 		}),
 	}),
 	run={
-		"apply": call(KubeApply, KubeApplyParams(
+		"apply": call(KubeApply.of(ConfigMapRef), KubeApplyParamsOf(
 			value=config_map({
 				"metadata": {
 					"namespace": string_type.default(ctx.namespace),

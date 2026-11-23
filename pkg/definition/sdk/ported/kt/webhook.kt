@@ -3,6 +3,7 @@ package ported
 
 import io.kubevela.definitions.*
 import io.kubevela.definitions.providers.*
+import io.kubevela.definitions.k8s.*
 
 private val duration = def("Duration")
 private val postJSONTo = def("PostJSONTo")
@@ -14,7 +15,7 @@ private val ref = def("ref")
 private val request = def("request")
 private val url = def("url")
 private val data = local("data")
-private val read = KubeRead.result("read")
+private val read = local("read")
 private val req = local("req")
 private val secret_ = local("secret")
 private val stringValue = UtilConvertString.result("stringValue")
@@ -38,8 +39,8 @@ fun webhook(): String = defineWorkflowStep(
 		// #SecretString reads one key of a Secret in the step's namespace, decoded.
 		secretString to obj(
 			ref to secretRef,
-			"read" to call(KubeRead, KubeReadParams(
-				value = As<Map<String, Val<Any?>>>(secret(obj(
+			"read" to call(KubeRead.of(::SecretRef), KubeReadParamsOf<Secret>(
+				value = As<Secret>(secret(obj(
 					"metadata" to obj(
 						"name" to ref["name"],
 						"namespace" to ctx["namespace"],
@@ -47,7 +48,7 @@ fun webhook(): String = defineWorkflowStep(
 				))),
 			)),
 			"stringValue" to call(UtilConvertString, UtilConvertStringParams(
-				bt = As<Any?>(base64.decode(null, at(read.returns().value["data"], ref["key"]))),
+				bt = As<Any?>(base64.decode(null, at(read["\$returns", "value", "data"], ref["key"]))),
 			)),
 			"str" to stringValue.returns().str,
 		),
@@ -111,7 +112,7 @@ fun webhook(): String = defineWorkflowStep(
 						),
 					))),
 				)),
-				"value" to json.marshal(read.returns().value),
+				"value" to json.marshal(read["\$returns", "value"]),
 			),
 			If(p("data").isSet()) to obj(
 				"value" to json.marshal(p("data")),

@@ -1,7 +1,8 @@
 // restart-workflow, generated from its CUE by structured.GenerateSDK.
-import { anyType, at, call, context, decl, def, field, fmt, gt, hidden, If, len, listFor, local, ne, onlyIf, paramOf, paramRefs, spread, stringType } from "../../ts/typed";
+import { anyType, at, call, cast, context, decl, def, field, fmt, gt, hidden, If, len, listFor, local, ne, onlyIf, paramOf, paramRefs, spread, stringType } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
 import { job } from "../../ts/kinds";
+import type { Job } from "../../ts/k8s";
 import { builtin, kube } from "../../ts/providers";
 
 const p = paramRefs();
@@ -10,7 +11,7 @@ const succeeded = def("Succeeded");
 const job_ = def("job");
 const paramCount = hidden("paramCount");
 const script = hidden("script");
-const job__ = kube.Apply.result("job");
+const job__ = kube.Apply.of<Job>().result("job");
 const params = local("params");
 
 console.log(defineWorkflowStep({
@@ -64,8 +65,8 @@ console.log(defineWorkflowStep({
 			// A recurring interval, passed as the duration.
 			[script]: fmt`VALUE=\"${p.every}\"\nkubectl annotate application ${ctx.name} -n ${ctx.namespace} app.oam.dev/restart-workflow=\"$VALUE\" --overwrite`,
 		},
-		job: call(kube.Apply, {
-			value: job({
+		job: call(kube.Apply.of<Job>(), {
+			value: cast<Job>(job({
 				metadata: {
 					name: fmt`${ctx.name}-restart-workflow-${ctx.stepSessionID}`,
 					namespace: "vela-system",
@@ -92,7 +93,7 @@ console.log(defineWorkflowStep({
 						},
 					},
 				},
-			}),
+			})),
 		}),
 		wait: succeeded.with({
 			[job_]: job__,

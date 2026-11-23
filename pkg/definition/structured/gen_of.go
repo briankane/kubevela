@@ -203,3 +203,66 @@ func writeOfRs(b *strings.Builder, name string, pf, rf []mirrorField) {
 		"        Action::new(self.pkg, self.action, |r| %sReturnsOf(r, std::marker::PhantomData))\n    }\n}\n",
 		name, name, name, name, name, name, name, name, name, name, name, name, name, name)
 }
+
+// callOf is the Kubernetes kind c's resource is, where c calls an action
+// taking and returning a resource as its value and builds one of a kind the
+// SDKs read typed: its call then goes through the action's Of.
+func callOf(c gCall) string {
+	if c.bare || c.t == nil || c.t.returns == nil || !resourceAction(c.t, c.t.returns) {
+		return ""
+	}
+	for _, f := range c.params.fields {
+		if f.kind == fPlain && f.key == "value" {
+			if k, ok := f.val.(gKube); ok && typedKind(k.kind.kind) {
+				return k.kind.kind
+			}
+		}
+	}
+	return ""
+}
+
+// readKind is a read of path inside out, a reader of the Kubernetes kind:
+// typed as far as the kind's API types go, by key past them.
+func (l lang) readKind(out, kind string, path []string) string {
+	types, err := kubeModel()
+	if err != nil {
+		return l.tail(out, path, true)
+	}
+	t := kind
+	for i, p := range path {
+		var mf *mirrorField
+		for j := range types[t] {
+			if types[t][j].name == p {
+				mf = &types[t][j]
+			}
+		}
+		if mf == nil {
+			return l.tail(out, path[i:], true)
+		}
+		out = l.field(out, p)
+		if mf.mirror == "" {
+			if i+1 < len(path) {
+				return l.tail(out, path[i+1:], false)
+			}
+			return out
+		}
+		t = mf.mirror
+	}
+	if l.unwrap != nil {
+		return l.unwrap(out)
+	}
+	return out
+}
+
+// boundOf is the kind c's resource is, for a bare call from its result or a
+// call building it, recorded as read through.
+func (l lang) boundOf(c gCall) string {
+	of := c.of
+	if !c.bare {
+		of = callOf(c)
+	}
+	if of != "" && l.typed != nil {
+		l.typed[of] = true
+	}
+	return of
+}

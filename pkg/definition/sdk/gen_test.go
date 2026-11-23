@@ -24,8 +24,6 @@ import (
 
 	cuexruntime "github.com/kubevela/pkg/cue/cuex/runtime"
 	"github.com/stretchr/testify/require"
-	appsv1 "k8s.io/api/apps/v1"
-	corev1 "k8s.io/api/core/v1"
 
 	velacuex "github.com/oam-dev/kubevela/pkg/cue/cuex"
 	"github.com/oam-dev/kubevela/pkg/definition/structured"
@@ -71,17 +69,17 @@ func TestGeneratedSDKs(t *testing.T) {
 	require.NoError(t, err)
 	tsSrc, err := structured.GenerateTS()
 	require.NoError(t, err)
-	kubeSrc, err := structured.GenerateTSKube(appsv1.Deployment{}, corev1.Service{})
+	kubeSrc, err := structured.GenerateTSKube(structured.KubeRoots...)
 	require.NoError(t, err)
 	providerSrc, err := structured.GenerateTSProviders(workflow)
 	require.NoError(t, err)
-	goKube, err := structured.GenerateGoKube("sdk", appsv1.Deployment{}, corev1.Service{})
+	goKube, err := structured.GenerateGoKube("sdk", structured.KubeRoots...)
 	require.NoError(t, err)
 	goProviders, err := structured.GenerateGoProviders("sdk", workflow)
 	require.NoError(t, err)
 	pySchema, err := structured.GeneratePython()
 	require.NoError(t, err)
-	pyKube, err := structured.GeneratePyKube(appsv1.Deployment{}, corev1.Service{})
+	pyKube, err := structured.GeneratePyKube(structured.KubeRoots...)
 	require.NoError(t, err)
 	pyProviders, err := structured.GeneratePyProviders(workflow)
 	require.NoError(t, err)
@@ -93,11 +91,11 @@ func TestGeneratedSDKs(t *testing.T) {
 	files["rust/src/providers.rs"] = rsProviders
 	ktSchema, err := structured.GenerateKtSchema(structured.KotlinPackage + ".schema")
 	require.NoError(t, err)
-	ktKube, err := structured.GenerateKtKube(structured.KotlinPackage+".k8s", appsv1.Deployment{}, corev1.Service{})
+	ktKube, err := structured.GenerateKtKube(structured.KotlinPackage+".k8s", structured.KubeRoots...)
 	require.NoError(t, err)
 	rsSchema, err := structured.GenerateRsSchema()
 	require.NoError(t, err)
-	rsKube, err := structured.GenerateRsKube(appsv1.Deployment{}, corev1.Service{})
+	rsKube, err := structured.GenerateRsKube(structured.KubeRoots...)
 	require.NoError(t, err)
 	files[ktDir+"schema/Schema.kt"], files[ktDir+"k8s/K8s.kt"] = ktSchema, ktKube
 	files["rust/src/schema.rs"], files["rust/src/k8s.rs"] = rsSchema, rsKube

@@ -1,7 +1,8 @@
 // export2config, generated from its CUE by structured.GenerateSDK.
-import { call, context, decl, def, If, parameterSchema, paramOf, paramRefs, stringType, t } from "../../ts/typed";
+import { call, cast, context, decl, def, If, parameterSchema, paramOf, paramRefs, stringType, t } from "../../ts/typed";
 import { defineWorkflowStep } from "../../ts/roles";
 import { configMap } from "../../ts/kinds";
+import type { ConfigMap } from "../../ts/k8s";
 import { kube } from "../../ts/providers";
 
 const p = paramRefs();
@@ -28,8 +29,8 @@ console.log(defineWorkflowStep({
 		}),
 	}),
 	run: {
-		apply: call(kube.Apply, {
-			value: configMap({
+		apply: call(kube.Apply.of<ConfigMap>(), {
+			value: cast<ConfigMap>(configMap({
 				metadata: {
 					namespace: stringType.default(ctx.namespace),
 					name: p.configName,
@@ -38,7 +39,7 @@ console.log(defineWorkflowStep({
 					},
 				},
 				data: p.data,
-			}),
+			})),
 			cluster: p.cluster,
 		}),
 	},

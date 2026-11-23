@@ -63,6 +63,30 @@ private class Cast<out T>(val v: Any?) : Val<T>, Published {
 /** v is the literal x. */
 fun <T> v(x: T): Val<T> = Lit(x)
 
+/** IntOrString is a value Kubernetes takes as a number or a string, such as a port or a percentage. */
+class IntOrString private constructor()
+
+/** intOrString is n as an IntOrString. */
+@Suppress("UNCHECKED_CAST")
+fun intOrString(n: Long): Val<IntOrString> = Lit(n) as Val<IntOrString>
+
+/** intOrString is n as an IntOrString. */
+fun intOrString(n: Int): Val<IntOrString> = intOrString(n.toLong())
+
+/** intOrString is s as an IntOrString. */
+@Suppress("UNCHECKED_CAST")
+fun intOrString(s: String): Val<IntOrString> = Lit(s) as Val<IntOrString>
+
+/** intOrString is a number's value, a reference or an expression, as an IntOrString. */
+@JvmName("intOrStringOfLong")
+@Suppress("UNCHECKED_CAST")
+fun intOrString(v: Val<Long>): Val<IntOrString> = v as Val<IntOrString>
+
+/** intOrString is a string's value, a reference or an expression, as an IntOrString. */
+@JvmName("intOrStringOfString")
+@Suppress("UNCHECKED_CAST")
+fun intOrString(v: Val<String>): Val<IntOrString> = v as Val<IntOrString>
+
 /** As is x placed where a value of type T goes, unchecked: a reference, an Obj or CUE where the SDK does not know the type. */
 fun <T> As(x: Any?): Val<T> = Cast(x)
 

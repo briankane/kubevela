@@ -72,8 +72,8 @@ func Export2secret() ([]byte, error) {
 						{".dockerconfigjson", sdk.JSON.Marshal(registryData)},
 					}},
 				}},
-				{"apply", sdk.Call(sdk.KubeApply, sdk.KubeApplyParams{
-					Value: sdk.As[map[string]any](sdk.NewSecret(sdk.Obj{
+				{"apply", sdk.Call(sdk.KubeApplyOf(sdk.SecretAt), sdk.KubeApplyParamsOf[sdk.Secret]{
+					Value: sdk.As[sdk.Secret](sdk.NewSecret(sdk.Obj{
 						{sdk.If(sdk.And(sdk.P("type").IsUnset(), sdk.Eq(sdk.P("kind"), "docker-registry"))), sdk.Obj{
 							{"type", "kubernetes.io/dockerconfigjson"},
 						}},

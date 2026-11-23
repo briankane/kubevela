@@ -45,8 +45,8 @@ func Export2config() ([]byte, error) {
 			})},
 		}),
 		Run: sdk.Obj{
-			{"apply", sdk.Call(sdk.KubeApply, sdk.KubeApplyParams{
-				Value: sdk.As[map[string]any](sdk.NewConfigMap(sdk.Obj{
+			{"apply", sdk.Call(sdk.KubeApplyOf(sdk.ConfigMapAt), sdk.KubeApplyParamsOf[sdk.ConfigMap]{
+				Value: sdk.As[sdk.ConfigMap](sdk.NewConfigMap(sdk.Obj{
 					{"metadata", sdk.Obj{
 						{"namespace", sdk.StringType.Default(ctx.Get("namespace"))},
 						{"name", sdk.P("configName")},

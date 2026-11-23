@@ -68,7 +68,7 @@ func TestReadCRDs(t *testing.T) {
 	k := kinds[0]
 	require.Equal(t, [3]string{"example.com", "v1", "Widget"}, [3]string{k.group, k.version, k.kind})
 	require.Equal(t, "{apiVersion: string, kind: string, metadata?: #ObjectMeta, "+
-		`spec?: {enabled?: bool, extra?: {...}, labels?: map[string], maxUnavailable?: int, mode?: fast|safe, `+
+		`spec?: {enabled?: bool, extra?: {...}, labels?: map[string], maxUnavailable?: intOrString, mode?: fast|safe, `+
 		`ports?: [{name?: string, port: int}], ratio?: number, size: int "How many parts.", tags?: [string], template?: {...}} "What the widget should be. Set by its owner.", `+
 		"status?: {ready?: bool}}", typeString(k.schema))
 

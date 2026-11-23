@@ -4,7 +4,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping, Optional, Sequence
 
-from .core import Action, Ref, TypeOf, Val
+from .core import Action, IntOrString, Ref, TypeOf, Val
 
 
 @dataclass
@@ -368,6 +368,46 @@ class ConditionRef(Ref["Condition"]):
 
 
 @dataclass
+class ConfigMap:
+    """ConfigMap is the Kubernetes API type, every field taking a Val."""
+
+    apiVersion: Optional[Val[str]] = None
+    kind: Optional[Val[str]] = None
+    metadata: Optional[Val[ObjectMeta]] = None
+    immutable: Optional[Val[bool]] = None
+    data: Optional[Val[Mapping[str, Val[str]]]] = None
+    binaryData: Optional[Val[Mapping[str, Val[str]]]] = None
+
+
+class ConfigMapRef(Ref["ConfigMap"]):
+    """Reads a ConfigMap through its fields."""
+
+    @property
+    def apiVersion(self) -> Ref[str]:
+        return Ref(self._child("apiVersion"))
+
+    @property
+    def kind(self) -> Ref[str]:
+        return Ref(self._child("kind"))
+
+    @property
+    def metadata(self) -> ObjectMetaRef:
+        return ObjectMetaRef(self._child("metadata"))
+
+    @property
+    def immutable(self) -> Ref[bool]:
+        return Ref(self._child("immutable"))
+
+    @property
+    def data(self) -> Ref[Mapping[str, str]]:
+        return Ref(self._child("data"))
+
+    @property
+    def binaryData(self) -> Ref[Mapping[str, str]]:
+        return Ref(self._child("binaryData"))
+
+
+@dataclass
 class ConfigMapEnvSource:
     """ConfigMapEnvSource is the Kubernetes API type, every field taking a Val."""
 
@@ -608,6 +648,31 @@ class ContainerRef(Ref["Container"]):
 
 
 @dataclass
+class ContainerExtendedResourceRequest:
+    """ContainerExtendedResourceRequest is the Kubernetes API type, every field taking a Val."""
+
+    containerName: Optional[Val[str]] = None
+    resourceName: Optional[Val[str]] = None
+    requestName: Optional[Val[str]] = None
+
+
+class ContainerExtendedResourceRequestRef(Ref["ContainerExtendedResourceRequest"]):
+    """Reads a ContainerExtendedResourceRequest through its fields."""
+
+    @property
+    def containerName(self) -> Ref[str]:
+        return Ref(self._child("containerName"))
+
+    @property
+    def resourceName(self) -> Ref[str]:
+        return Ref(self._child("resourceName"))
+
+    @property
+    def requestName(self) -> Ref[str]:
+        return Ref(self._child("requestName"))
+
+
+@dataclass
 class ContainerPort:
     """ContainerPort is the Kubernetes API type, every field taking a Val."""
 
@@ -700,6 +765,211 @@ class ContainerRestartRuleOnExitCodesRef(Ref["ContainerRestartRuleOnExitCodes"])
     @property
     def values(self) -> Ref[Sequence[int]]:
         return Ref(self._child("values"))
+
+
+@dataclass
+class ContainerState:
+    """ContainerState is the Kubernetes API type, every field taking a Val."""
+
+    waiting: Optional[Val[ContainerStateWaiting]] = None
+    running: Optional[Val[ContainerStateRunning]] = None
+    terminated: Optional[Val[ContainerStateTerminated]] = None
+
+
+class ContainerStateRef(Ref["ContainerState"]):
+    """Reads a ContainerState through its fields."""
+
+    @property
+    def waiting(self) -> ContainerStateWaitingRef:
+        return ContainerStateWaitingRef(self._child("waiting"))
+
+    @property
+    def running(self) -> ContainerStateRunningRef:
+        return ContainerStateRunningRef(self._child("running"))
+
+    @property
+    def terminated(self) -> ContainerStateTerminatedRef:
+        return ContainerStateTerminatedRef(self._child("terminated"))
+
+
+@dataclass
+class ContainerStateRunning:
+    """ContainerStateRunning is the Kubernetes API type, every field taking a Val."""
+
+    startedAt: Optional[Val[str]] = None
+
+
+class ContainerStateRunningRef(Ref["ContainerStateRunning"]):
+    """Reads a ContainerStateRunning through its fields."""
+
+    @property
+    def startedAt(self) -> Ref[str]:
+        return Ref(self._child("startedAt"))
+
+
+@dataclass
+class ContainerStateTerminated:
+    """ContainerStateTerminated is the Kubernetes API type, every field taking a Val."""
+
+    exitCode: Optional[Val[int]] = None
+    signal: Optional[Val[int]] = None
+    reason: Optional[Val[str]] = None
+    message: Optional[Val[str]] = None
+    startedAt: Optional[Val[str]] = None
+    finishedAt: Optional[Val[str]] = None
+    containerID: Optional[Val[str]] = None
+
+
+class ContainerStateTerminatedRef(Ref["ContainerStateTerminated"]):
+    """Reads a ContainerStateTerminated through its fields."""
+
+    @property
+    def exitCode(self) -> Ref[int]:
+        return Ref(self._child("exitCode"))
+
+    @property
+    def signal(self) -> Ref[int]:
+        return Ref(self._child("signal"))
+
+    @property
+    def reason(self) -> Ref[str]:
+        return Ref(self._child("reason"))
+
+    @property
+    def message(self) -> Ref[str]:
+        return Ref(self._child("message"))
+
+    @property
+    def startedAt(self) -> Ref[str]:
+        return Ref(self._child("startedAt"))
+
+    @property
+    def finishedAt(self) -> Ref[str]:
+        return Ref(self._child("finishedAt"))
+
+    @property
+    def containerID(self) -> Ref[str]:
+        return Ref(self._child("containerID"))
+
+
+@dataclass
+class ContainerStateWaiting:
+    """ContainerStateWaiting is the Kubernetes API type, every field taking a Val."""
+
+    reason: Optional[Val[str]] = None
+    message: Optional[Val[str]] = None
+
+
+class ContainerStateWaitingRef(Ref["ContainerStateWaiting"]):
+    """Reads a ContainerStateWaiting through its fields."""
+
+    @property
+    def reason(self) -> Ref[str]:
+        return Ref(self._child("reason"))
+
+    @property
+    def message(self) -> Ref[str]:
+        return Ref(self._child("message"))
+
+
+@dataclass
+class ContainerStatus:
+    """ContainerStatus is the Kubernetes API type, every field taking a Val."""
+
+    name: Optional[Val[str]] = None
+    state: Optional[Val[ContainerState]] = None
+    lastState: Optional[Val[ContainerState]] = None
+    ready: Optional[Val[bool]] = None
+    restartCount: Optional[Val[int]] = None
+    image: Optional[Val[str]] = None
+    imageID: Optional[Val[str]] = None
+    containerID: Optional[Val[str]] = None
+    started: Optional[Val[bool]] = None
+    allocatedResources: Optional[Val[Mapping[str, Val[str]]]] = None
+    resources: Optional[Val[ResourceRequirements]] = None
+    volumeMounts: Optional[Val[Sequence[Val[VolumeMountStatus]]]] = None
+    user: Optional[Val[ContainerUser]] = None
+    allocatedResourcesStatus: Optional[Val[Sequence[Val[ResourceStatus]]]] = None
+    stopSignal: Optional[Val[str]] = None
+
+
+class ContainerStatusRef(Ref["ContainerStatus"]):
+    """Reads a ContainerStatus through its fields."""
+
+    @property
+    def name(self) -> Ref[str]:
+        return Ref(self._child("name"))
+
+    @property
+    def state(self) -> ContainerStateRef:
+        return ContainerStateRef(self._child("state"))
+
+    @property
+    def lastState(self) -> ContainerStateRef:
+        return ContainerStateRef(self._child("lastState"))
+
+    @property
+    def ready(self) -> Ref[bool]:
+        return Ref(self._child("ready"))
+
+    @property
+    def restartCount(self) -> Ref[int]:
+        return Ref(self._child("restartCount"))
+
+    @property
+    def image(self) -> Ref[str]:
+        return Ref(self._child("image"))
+
+    @property
+    def imageID(self) -> Ref[str]:
+        return Ref(self._child("imageID"))
+
+    @property
+    def containerID(self) -> Ref[str]:
+        return Ref(self._child("containerID"))
+
+    @property
+    def started(self) -> Ref[bool]:
+        return Ref(self._child("started"))
+
+    @property
+    def allocatedResources(self) -> Ref[Mapping[str, str]]:
+        return Ref(self._child("allocatedResources"))
+
+    @property
+    def resources(self) -> ResourceRequirementsRef:
+        return ResourceRequirementsRef(self._child("resources"))
+
+    @property
+    def volumeMounts(self) -> Ref[Sequence[VolumeMountStatus]]:
+        return Ref(self._child("volumeMounts"))
+
+    @property
+    def user(self) -> ContainerUserRef:
+        return ContainerUserRef(self._child("user"))
+
+    @property
+    def allocatedResourcesStatus(self) -> Ref[Sequence[ResourceStatus]]:
+        return Ref(self._child("allocatedResourcesStatus"))
+
+    @property
+    def stopSignal(self) -> Ref[str]:
+        return Ref(self._child("stopSignal"))
+
+
+@dataclass
+class ContainerUser:
+    """ContainerUser is the Kubernetes API type, every field taking a Val."""
+
+    linux: Optional[Val[LinuxContainerUser]] = None
+
+
+class ContainerUserRef(Ref["ContainerUser"]):
+    """Reads a ContainerUser through its fields."""
+
+    @property
+    def linux(self) -> LinuxContainerUserRef:
+        return LinuxContainerUserRef(self._child("linux"))
 
 
 @dataclass
@@ -1000,6 +1270,121 @@ class EmptyDirVolumeSourceRef(Ref["EmptyDirVolumeSource"]):
     @property
     def mode(self) -> Ref[int]:
         return Ref(self._child("mode"))
+
+
+@dataclass
+class EndpointAddress:
+    """EndpointAddress is the Kubernetes API type, every field taking a Val."""
+
+    ip: Optional[Val[str]] = None
+    hostname: Optional[Val[str]] = None
+    nodeName: Optional[Val[str]] = None
+    targetRef: Optional[Val[ObjectReference]] = None
+
+
+class EndpointAddressRef(Ref["EndpointAddress"]):
+    """Reads a EndpointAddress through its fields."""
+
+    @property
+    def ip(self) -> Ref[str]:
+        return Ref(self._child("ip"))
+
+    @property
+    def hostname(self) -> Ref[str]:
+        return Ref(self._child("hostname"))
+
+    @property
+    def nodeName(self) -> Ref[str]:
+        return Ref(self._child("nodeName"))
+
+    @property
+    def targetRef(self) -> ObjectReferenceRef:
+        return ObjectReferenceRef(self._child("targetRef"))
+
+
+@dataclass
+class EndpointPort:
+    """EndpointPort is the Kubernetes API type, every field taking a Val."""
+
+    name: Optional[Val[str]] = None
+    port: Optional[Val[int]] = None
+    protocol: Optional[Val[str]] = None
+    appProtocol: Optional[Val[str]] = None
+
+
+class EndpointPortRef(Ref["EndpointPort"]):
+    """Reads a EndpointPort through its fields."""
+
+    @property
+    def name(self) -> Ref[str]:
+        return Ref(self._child("name"))
+
+    @property
+    def port(self) -> Ref[int]:
+        return Ref(self._child("port"))
+
+    @property
+    def protocol(self) -> Ref[str]:
+        return Ref(self._child("protocol"))
+
+    @property
+    def appProtocol(self) -> Ref[str]:
+        return Ref(self._child("appProtocol"))
+
+
+@dataclass
+class EndpointSubset:
+    """EndpointSubset is the Kubernetes API type, every field taking a Val."""
+
+    addresses: Optional[Val[Sequence[Val[EndpointAddress]]]] = None
+    notReadyAddresses: Optional[Val[Sequence[Val[EndpointAddress]]]] = None
+    ports: Optional[Val[Sequence[Val[EndpointPort]]]] = None
+
+
+class EndpointSubsetRef(Ref["EndpointSubset"]):
+    """Reads a EndpointSubset through its fields."""
+
+    @property
+    def addresses(self) -> Ref[Sequence[EndpointAddress]]:
+        return Ref(self._child("addresses"))
+
+    @property
+    def notReadyAddresses(self) -> Ref[Sequence[EndpointAddress]]:
+        return Ref(self._child("notReadyAddresses"))
+
+    @property
+    def ports(self) -> Ref[Sequence[EndpointPort]]:
+        return Ref(self._child("ports"))
+
+
+@dataclass
+class Endpoints:
+    """Endpoints is the Kubernetes API type, every field taking a Val."""
+
+    apiVersion: Optional[Val[str]] = None
+    kind: Optional[Val[str]] = None
+    metadata: Optional[Val[ObjectMeta]] = None
+    subsets: Optional[Val[Sequence[Val[EndpointSubset]]]] = None
+
+
+class EndpointsRef(Ref["Endpoints"]):
+    """Reads a Endpoints through its fields."""
+
+    @property
+    def apiVersion(self) -> Ref[str]:
+        return Ref(self._child("apiVersion"))
+
+    @property
+    def kind(self) -> Ref[str]:
+        return Ref(self._child("kind"))
+
+    @property
+    def metadata(self) -> ObjectMetaRef:
+        return ObjectMetaRef(self._child("metadata"))
+
+    @property
+    def subsets(self) -> Ref[Sequence[EndpointSubset]]:
+        return Ref(self._child("subsets"))
 
 
 @dataclass
@@ -1655,7 +2040,7 @@ class HTTPGetAction:
     """HTTPGetAction is the Kubernetes API type, every field taking a Val."""
 
     path: Optional[Val[str]] = None
-    port: Optional[Val[int]] = None
+    port: Optional[Val[IntOrString]] = None
     host: Optional[Val[str]] = None
     scheme: Optional[Val[str]] = None
     httpHeaders: Optional[Val[Sequence[Val[HTTPHeader]]]] = None
@@ -1670,7 +2055,7 @@ class HTTPGetActionRef(Ref["HTTPGetAction"]):
         return Ref(self._child("path"))
 
     @property
-    def port(self) -> Ref[int]:
+    def port(self) -> Ref[IntOrString]:
         return Ref(self._child("port"))
 
     @property
@@ -1728,6 +2113,21 @@ class HostAliasRef(Ref["HostAlias"]):
     @property
     def hostnames(self) -> Ref[Sequence[str]]:
         return Ref(self._child("hostnames"))
+
+
+@dataclass
+class HostIP:
+    """HostIP is the Kubernetes API type, every field taking a Val."""
+
+    ip: Optional[Val[str]] = None
+
+
+class HostIPRef(Ref["HostIP"]):
+    """Reads a HostIP through its fields."""
+
+    @property
+    def ip(self) -> Ref[str]:
+        return Ref(self._child("ip"))
 
 
 @dataclass
@@ -1833,6 +2233,286 @@ class ImageVolumeSourceRef(Ref["ImageVolumeSource"]):
     @property
     def pullPolicy(self) -> Ref[str]:
         return Ref(self._child("pullPolicy"))
+
+
+@dataclass
+class ImageVolumeStatus:
+    """ImageVolumeStatus is the Kubernetes API type, every field taking a Val."""
+
+    imageRef: Optional[Val[str]] = None
+
+
+class ImageVolumeStatusRef(Ref["ImageVolumeStatus"]):
+    """Reads a ImageVolumeStatus through its fields."""
+
+    @property
+    def imageRef(self) -> Ref[str]:
+        return Ref(self._child("imageRef"))
+
+
+@dataclass
+class Job:
+    """Job is the Kubernetes API type, every field taking a Val."""
+
+    apiVersion: Optional[Val[str]] = None
+    kind: Optional[Val[str]] = None
+    metadata: Optional[Val[ObjectMeta]] = None
+    spec: Optional[Val[JobSpec]] = None
+    status: Optional[Val[JobStatus]] = None
+
+
+class JobRef(Ref["Job"]):
+    """Reads a Job through its fields."""
+
+    @property
+    def apiVersion(self) -> Ref[str]:
+        return Ref(self._child("apiVersion"))
+
+    @property
+    def kind(self) -> Ref[str]:
+        return Ref(self._child("kind"))
+
+    @property
+    def metadata(self) -> ObjectMetaRef:
+        return ObjectMetaRef(self._child("metadata"))
+
+    @property
+    def spec(self) -> JobSpecRef:
+        return JobSpecRef(self._child("spec"))
+
+    @property
+    def status(self) -> JobStatusRef:
+        return JobStatusRef(self._child("status"))
+
+
+@dataclass
+class JobCondition:
+    """JobCondition is the Kubernetes API type, every field taking a Val."""
+
+    type: Optional[Val[str]] = None
+    status: Optional[Val[str]] = None
+    lastProbeTime: Optional[Val[str]] = None
+    lastTransitionTime: Optional[Val[str]] = None
+    reason: Optional[Val[str]] = None
+    message: Optional[Val[str]] = None
+
+
+class JobConditionRef(Ref["JobCondition"]):
+    """Reads a JobCondition through its fields."""
+
+    @property
+    def type(self) -> Ref[str]:
+        return Ref(self._child("type"))
+
+    @property
+    def status(self) -> Ref[str]:
+        return Ref(self._child("status"))
+
+    @property
+    def lastProbeTime(self) -> Ref[str]:
+        return Ref(self._child("lastProbeTime"))
+
+    @property
+    def lastTransitionTime(self) -> Ref[str]:
+        return Ref(self._child("lastTransitionTime"))
+
+    @property
+    def reason(self) -> Ref[str]:
+        return Ref(self._child("reason"))
+
+    @property
+    def message(self) -> Ref[str]:
+        return Ref(self._child("message"))
+
+
+@dataclass
+class JobSchedulingConfiguration:
+    """JobSchedulingConfiguration is the Kubernetes API type, every field taking a Val."""
+
+    schedulingPolicy: Optional[Val[WorkloadPodGroupSchedulingPolicy]] = None
+    schedulingConstraints: Optional[Val[WorkloadPodGroupSchedulingConstraints]] = None
+    disruptionMode: Optional[Val[WorkloadPodGroupDisruptionMode]] = None
+    resourceClaims: Optional[Val[Sequence[Val[WorkloadPodGroupResourceClaim]]]] = None
+
+
+class JobSchedulingConfigurationRef(Ref["JobSchedulingConfiguration"]):
+    """Reads a JobSchedulingConfiguration through its fields."""
+
+    @property
+    def schedulingPolicy(self) -> WorkloadPodGroupSchedulingPolicyRef:
+        return WorkloadPodGroupSchedulingPolicyRef(self._child("schedulingPolicy"))
+
+    @property
+    def schedulingConstraints(self) -> WorkloadPodGroupSchedulingConstraintsRef:
+        return WorkloadPodGroupSchedulingConstraintsRef(self._child("schedulingConstraints"))
+
+    @property
+    def disruptionMode(self) -> WorkloadPodGroupDisruptionModeRef:
+        return WorkloadPodGroupDisruptionModeRef(self._child("disruptionMode"))
+
+    @property
+    def resourceClaims(self) -> Ref[Sequence[WorkloadPodGroupResourceClaim]]:
+        return Ref(self._child("resourceClaims"))
+
+
+@dataclass
+class JobSpec:
+    """JobSpec is the Kubernetes API type, every field taking a Val."""
+
+    parallelism: Optional[Val[int]] = None
+    completions: Optional[Val[int]] = None
+    activeDeadlineSeconds: Optional[Val[int]] = None
+    podFailurePolicy: Optional[Val[PodFailurePolicy]] = None
+    successPolicy: Optional[Val[SuccessPolicy]] = None
+    backoffLimit: Optional[Val[int]] = None
+    backoffLimitPerIndex: Optional[Val[int]] = None
+    maxFailedIndexes: Optional[Val[int]] = None
+    selector: Optional[Val[LabelSelector]] = None
+    manualSelector: Optional[Val[bool]] = None
+    template: Optional[Val[PodTemplateSpec]] = None
+    ttlSecondsAfterFinished: Optional[Val[int]] = None
+    completionMode: Optional[Val[str]] = None
+    suspend: Optional[Val[bool]] = None
+    podReplacementPolicy: Optional[Val[str]] = None
+    managedBy: Optional[Val[str]] = None
+    scheduling: Optional[Val[JobSchedulingConfiguration]] = None
+
+
+class JobSpecRef(Ref["JobSpec"]):
+    """Reads a JobSpec through its fields."""
+
+    @property
+    def parallelism(self) -> Ref[int]:
+        return Ref(self._child("parallelism"))
+
+    @property
+    def completions(self) -> Ref[int]:
+        return Ref(self._child("completions"))
+
+    @property
+    def activeDeadlineSeconds(self) -> Ref[int]:
+        return Ref(self._child("activeDeadlineSeconds"))
+
+    @property
+    def podFailurePolicy(self) -> PodFailurePolicyRef:
+        return PodFailurePolicyRef(self._child("podFailurePolicy"))
+
+    @property
+    def successPolicy(self) -> SuccessPolicyRef:
+        return SuccessPolicyRef(self._child("successPolicy"))
+
+    @property
+    def backoffLimit(self) -> Ref[int]:
+        return Ref(self._child("backoffLimit"))
+
+    @property
+    def backoffLimitPerIndex(self) -> Ref[int]:
+        return Ref(self._child("backoffLimitPerIndex"))
+
+    @property
+    def maxFailedIndexes(self) -> Ref[int]:
+        return Ref(self._child("maxFailedIndexes"))
+
+    @property
+    def selector(self) -> LabelSelectorRef:
+        return LabelSelectorRef(self._child("selector"))
+
+    @property
+    def manualSelector(self) -> Ref[bool]:
+        return Ref(self._child("manualSelector"))
+
+    @property
+    def template(self) -> PodTemplateSpecRef:
+        return PodTemplateSpecRef(self._child("template"))
+
+    @property
+    def ttlSecondsAfterFinished(self) -> Ref[int]:
+        return Ref(self._child("ttlSecondsAfterFinished"))
+
+    @property
+    def completionMode(self) -> Ref[str]:
+        return Ref(self._child("completionMode"))
+
+    @property
+    def suspend(self) -> Ref[bool]:
+        return Ref(self._child("suspend"))
+
+    @property
+    def podReplacementPolicy(self) -> Ref[str]:
+        return Ref(self._child("podReplacementPolicy"))
+
+    @property
+    def managedBy(self) -> Ref[str]:
+        return Ref(self._child("managedBy"))
+
+    @property
+    def scheduling(self) -> JobSchedulingConfigurationRef:
+        return JobSchedulingConfigurationRef(self._child("scheduling"))
+
+
+@dataclass
+class JobStatus:
+    """JobStatus is the Kubernetes API type, every field taking a Val."""
+
+    conditions: Optional[Val[Sequence[Val[JobCondition]]]] = None
+    startTime: Optional[Val[str]] = None
+    completionTime: Optional[Val[str]] = None
+    active: Optional[Val[int]] = None
+    succeeded: Optional[Val[int]] = None
+    failed: Optional[Val[int]] = None
+    terminating: Optional[Val[int]] = None
+    completedIndexes: Optional[Val[str]] = None
+    failedIndexes: Optional[Val[str]] = None
+    uncountedTerminatedPods: Optional[Val[UncountedTerminatedPods]] = None
+    ready: Optional[Val[int]] = None
+
+
+class JobStatusRef(Ref["JobStatus"]):
+    """Reads a JobStatus through its fields."""
+
+    @property
+    def conditions(self) -> Ref[Sequence[JobCondition]]:
+        return Ref(self._child("conditions"))
+
+    @property
+    def startTime(self) -> Ref[str]:
+        return Ref(self._child("startTime"))
+
+    @property
+    def completionTime(self) -> Ref[str]:
+        return Ref(self._child("completionTime"))
+
+    @property
+    def active(self) -> Ref[int]:
+        return Ref(self._child("active"))
+
+    @property
+    def succeeded(self) -> Ref[int]:
+        return Ref(self._child("succeeded"))
+
+    @property
+    def failed(self) -> Ref[int]:
+        return Ref(self._child("failed"))
+
+    @property
+    def terminating(self) -> Ref[int]:
+        return Ref(self._child("terminating"))
+
+    @property
+    def completedIndexes(self) -> Ref[str]:
+        return Ref(self._child("completedIndexes"))
+
+    @property
+    def failedIndexes(self) -> Ref[str]:
+        return Ref(self._child("failedIndexes"))
+
+    @property
+    def uncountedTerminatedPods(self) -> UncountedTerminatedPodsRef:
+        return UncountedTerminatedPodsRef(self._child("uncountedTerminatedPods"))
+
+    @property
+    def ready(self) -> Ref[int]:
+        return Ref(self._child("ready"))
 
 
 @dataclass
@@ -1963,6 +2643,31 @@ class LifecycleHandlerRef(Ref["LifecycleHandler"]):
     @property
     def sleep(self) -> SleepActionRef:
         return SleepActionRef(self._child("sleep"))
+
+
+@dataclass
+class LinuxContainerUser:
+    """LinuxContainerUser is the Kubernetes API type, every field taking a Val."""
+
+    uid: Optional[Val[int]] = None
+    gid: Optional[Val[int]] = None
+    supplementalGroups: Optional[Val[Sequence[Val[int]]]] = None
+
+
+class LinuxContainerUserRef(Ref["LinuxContainerUser"]):
+    """Reads a LinuxContainerUser through its fields."""
+
+    @property
+    def uid(self) -> Ref[int]:
+        return Ref(self._child("uid"))
+
+    @property
+    def gid(self) -> Ref[int]:
+        return Ref(self._child("gid"))
+
+    @property
+    def supplementalGroups(self) -> Ref[Sequence[int]]:
+        return Ref(self._child("supplementalGroups"))
 
 
 @dataclass
@@ -2113,6 +2818,81 @@ class NodeAffinityRef(Ref["NodeAffinity"]):
     @property
     def preferredDuringSchedulingIgnoredDuringExecution(self) -> Ref[Sequence[PreferredSchedulingTerm]]:
         return Ref(self._child("preferredDuringSchedulingIgnoredDuringExecution"))
+
+
+@dataclass
+class NodeAllocatableMappedResources:
+    """NodeAllocatableMappedResources is the Kubernetes API type, every field taking a Val."""
+
+    name: Optional[Val[str]] = None
+    quantity: Optional[Val[str]] = None
+
+
+class NodeAllocatableMappedResourcesRef(Ref["NodeAllocatableMappedResources"]):
+    """Reads a NodeAllocatableMappedResources through its fields."""
+
+    @property
+    def name(self) -> Ref[str]:
+        return Ref(self._child("name"))
+
+    @property
+    def quantity(self) -> Ref[str]:
+        return Ref(self._child("quantity"))
+
+
+@dataclass
+class NodeAllocatableOverheadResources:
+    """NodeAllocatableOverheadResources is the Kubernetes API type, every field taking a Val."""
+
+    name: Optional[Val[str]] = None
+    perPod: Optional[Val[str]] = None
+    perContainer: Optional[Val[str]] = None
+
+
+class NodeAllocatableOverheadResourcesRef(Ref["NodeAllocatableOverheadResources"]):
+    """Reads a NodeAllocatableOverheadResources through its fields."""
+
+    @property
+    def name(self) -> Ref[str]:
+        return Ref(self._child("name"))
+
+    @property
+    def perPod(self) -> Ref[str]:
+        return Ref(self._child("perPod"))
+
+    @property
+    def perContainer(self) -> Ref[str]:
+        return Ref(self._child("perContainer"))
+
+
+@dataclass
+class NodeAllocatableResourceClaimStatus:
+    """NodeAllocatableResourceClaimStatus is the Kubernetes API type, every field taking a Val."""
+
+    resourceClaimName: Optional[Val[str]] = None
+    containers: Optional[Val[Sequence[Val[str]]]] = None
+    mapping: Optional[Val[Sequence[Val[NodeAllocatableMappedResources]]]] = None
+    overhead: Optional[Val[Sequence[Val[NodeAllocatableOverheadResources]]]] = None
+
+
+class NodeAllocatableResourceClaimStatusRef(Ref["NodeAllocatableResourceClaimStatus"]):
+    """Reads a NodeAllocatableResourceClaimStatus through its fields."""
+
+    @property
+    def resourceClaimName(self) -> Ref[str]:
+        return Ref(self._child("resourceClaimName"))
+
+    @property
+    def containers(self) -> Ref[Sequence[str]]:
+        return Ref(self._child("containers"))
+
+    @property
+    def mapping(self) -> Ref[Sequence[NodeAllocatableMappedResources]]:
+        return Ref(self._child("mapping"))
+
+    @property
+    def overhead(self) -> Ref[Sequence[NodeAllocatableOverheadResources]]:
+        return Ref(self._child("overhead"))
 
 
 @dataclass
@@ -2281,6 +3061,51 @@ class ObjectMetaRef(Ref["ObjectMeta"]):
 
 
 @dataclass
+class ObjectReference:
+    """ObjectReference is the Kubernetes API type, every field taking a Val."""
+
+    kind: Optional[Val[str]] = None
+    namespace: Optional[Val[str]] = None
+    name: Optional[Val[str]] = None
+    uid: Optional[Val[str]] = None
+    apiVersion: Optional[Val[str]] = None
+    resourceVersion: Optional[Val[str]] = None
+    fieldPath: Optional[Val[str]] = None
+
+
+class ObjectReferenceRef(Ref["ObjectReference"]):
+    """Reads a ObjectReference through its fields."""
+
+    @property
+    def kind(self) -> Ref[str]:
+        return Ref(self._child("kind"))
+
+    @property
+    def namespace(self) -> Ref[str]:
+        return Ref(self._child("namespace"))
+
+    @property
+    def name(self) -> Ref[str]:
+        return Ref(self._child("name"))
+
+    @property
+    def uid(self) -> Ref[str]:
+        return Ref(self._child("uid"))
+
+    @property
+    def apiVersion(self) -> Ref[str]:
+        return Ref(self._child("apiVersion"))
+
+    @property
+    def resourceVersion(self) -> Ref[str]:
+        return Ref(self._child("resourceVersion"))
+
+    @property
+    def fieldPath(self) -> Ref[str]:
+        return Ref(self._child("fieldPath"))
+
+
+@dataclass
 class OwnerReference:
     """OwnerReference is the Kubernetes API type, every field taking a Val."""
 
@@ -2436,6 +3261,41 @@ class PhotonPersistentDiskVolumeSourceRef(Ref["PhotonPersistentDiskVolumeSource"
 
 
 @dataclass
+class Pod:
+    """Pod is the Kubernetes API type, every field taking a Val."""
+
+    apiVersion: Optional[Val[str]] = None
+    kind: Optional[Val[str]] = None
+    metadata: Optional[Val[ObjectMeta]] = None
+    spec: Optional[Val[PodSpec]] = None
+    status: Optional[Val[PodStatus]] = None
+
+
+class PodRef(Ref["Pod"]):
+    """Reads a Pod through its fields."""
+
+    @property
+    def apiVersion(self) -> Ref[str]:
+        return Ref(self._child("apiVersion"))
+
+    @property
+    def kind(self) -> Ref[str]:
+        return Ref(self._child("kind"))
+
+    @property
+    def metadata(self) -> ObjectMetaRef:
+        return ObjectMetaRef(self._child("metadata"))
+
+    @property
+    def spec(self) -> PodSpecRef:
+        return PodSpecRef(self._child("spec"))
+
+    @property
+    def status(self) -> PodStatusRef:
+        return PodStatusRef(self._child("status"))
+
+
+@dataclass
 class PodAffinity:
     """PodAffinity is the Kubernetes API type, every field taking a Val."""
 
@@ -2566,6 +3426,51 @@ class PodCertificateProjectionRef(Ref["PodCertificateProjection"]):
 
 
 @dataclass
+class PodCondition:
+    """PodCondition is the Kubernetes API type, every field taking a Val."""
+
+    type: Optional[Val[str]] = None
+    observedGeneration: Optional[Val[int]] = None
+    status: Optional[Val[str]] = None
+    lastProbeTime: Optional[Val[str]] = None
+    lastTransitionTime: Optional[Val[str]] = None
+    reason: Optional[Val[str]] = None
+    message: Optional[Val[str]] = None
+
+
+class PodConditionRef(Ref["PodCondition"]):
+    """Reads a PodCondition through its fields."""
+
+    @property
+    def type(self) -> Ref[str]:
+        return Ref(self._child("type"))
+
+    @property
+    def observedGeneration(self) -> Ref[int]:
+        return Ref(self._child("observedGeneration"))
+
+    @property
+    def status(self) -> Ref[str]:
+        return Ref(self._child("status"))
+
+    @property
+    def lastProbeTime(self) -> Ref[str]:
+        return Ref(self._child("lastProbeTime"))
+
+    @property
+    def lastTransitionTime(self) -> Ref[str]:
+        return Ref(self._child("lastTransitionTime"))
+
+    @property
+    def reason(self) -> Ref[str]:
+        return Ref(self._child("reason"))
+
+    @property
+    def message(self) -> Ref[str]:
+        return Ref(self._child("message"))
+
+
+@dataclass
 class PodDNSConfig:
     """PodDNSConfig is the Kubernetes API type, every field taking a Val."""
 
@@ -2608,6 +3513,126 @@ class PodDNSConfigOptionRef(Ref["PodDNSConfigOption"]):
     @property
     def value(self) -> Ref[str]:
         return Ref(self._child("value"))
+
+
+@dataclass
+class PodExtendedResourceClaimStatus:
+    """PodExtendedResourceClaimStatus is the Kubernetes API type, every field taking a Val."""
+
+    requestMappings: Optional[Val[Sequence[Val[ContainerExtendedResourceRequest]]]] = None
+    resourceClaimName: Optional[Val[str]] = None
+
+
+class PodExtendedResourceClaimStatusRef(Ref["PodExtendedResourceClaimStatus"]):
+    """Reads a PodExtendedResourceClaimStatus through its fields."""
+
+    @property
+    def requestMappings(self) -> Ref[Sequence[ContainerExtendedResourceRequest]]:
+        return Ref(self._child("requestMappings"))
+
+    @property
+    def resourceClaimName(self) -> Ref[str]:
+        return Ref(self._child("resourceClaimName"))
+
+
+@dataclass
+class PodFailurePolicy:
+    """PodFailurePolicy is the Kubernetes API type, every field taking a Val."""
+
+    rules: Optional[Val[Sequence[Val[PodFailurePolicyRule]]]] = None
+
+
+class PodFailurePolicyRef(Ref["PodFailurePolicy"]):
+    """Reads a PodFailurePolicy through its fields."""
+
+    @property
+    def rules(self) -> Ref[Sequence[PodFailurePolicyRule]]:
+        return Ref(self._child("rules"))
+
+
+@dataclass
+class PodFailurePolicyOnExitCodesRequirement:
+    """PodFailurePolicyOnExitCodesRequirement is the Kubernetes API type, every field taking a Val."""
+
+    containerName: Optional[Val[str]] = None
+    operator: Optional[Val[str]] = None
+    values: Optional[Val[Sequence[Val[int]]]] = None
+
+
+class PodFailurePolicyOnExitCodesRequirementRef(Ref["PodFailurePolicyOnExitCodesRequirement"]):
+    """Reads a PodFailurePolicyOnExitCodesRequirement through its fields."""
+
+    @property
+    def containerName(self) -> Ref[str]:
+        return Ref(self._child("containerName"))
+
+    @property
+    def operator(self) -> Ref[str]:
+        return Ref(self._child("operator"))
+
+    @property
+    def values(self) -> Ref[Sequence[int]]:
+        return Ref(self._child("values"))
+
+
+@dataclass
+class PodFailurePolicyOnPodConditionsPattern:
+    """PodFailurePolicyOnPodConditionsPattern is the Kubernetes API type, every field taking a Val."""
+
+    type: Optional[Val[str]] = None
+    status: Optional[Val[str]] = None
+
+
+class PodFailurePolicyOnPodConditionsPatternRef(Ref["PodFailurePolicyOnPodConditionsPattern"]):
+    """Reads a PodFailurePolicyOnPodConditionsPattern through its fields."""
+
+    @property
+    def type(self) -> Ref[str]:
+        return Ref(self._child("type"))
+
+    @property
+    def status(self) -> Ref[str]:
+        return Ref(self._child("status"))
+
+
+@dataclass
+class PodFailurePolicyRule:
+    """PodFailurePolicyRule is the Kubernetes API type, every field taking a Val."""
+
+    action: Optional[Val[str]] = None
+    onExitCodes: Optional[Val[PodFailurePolicyOnExitCodesRequirement]] = None
+    onPodConditions: Optional[Val[Sequence[Val[PodFailurePolicyOnPodConditionsPattern]]]] = None
+
+
+class PodFailurePolicyRuleRef(Ref["PodFailurePolicyRule"]):
+    """Reads a PodFailurePolicyRule through its fields."""
+
+    @property
+    def action(self) -> Ref[str]:
+        return Ref(self._child("action"))
+
+    @property
+    def onExitCodes(self) -> PodFailurePolicyOnExitCodesRequirementRef:
+        return PodFailurePolicyOnExitCodesRequirementRef(self._child("onExitCodes"))
+
+    @property
+    def onPodConditions(self) -> Ref[Sequence[PodFailurePolicyOnPodConditionsPattern]]:
+        return Ref(self._child("onPodConditions"))
+
+
+@dataclass
+class PodIP:
+    """PodIP is the Kubernetes API type, every field taking a Val."""
+
+    ip: Optional[Val[str]] = None
+
+
+class PodIPRef(Ref["PodIP"]):
+    """Reads a PodIP through its fields."""
+
+    @property
+    def ip(self) -> Ref[str]:
+        return Ref(self._child("ip"))
 
 
 @dataclass
@@ -2663,6 +3688,26 @@ class PodResourceClaimRef(Ref["PodResourceClaim"]):
     @property
     def resourceClaimTemplateName(self) -> Ref[str]:
         return Ref(self._child("resourceClaimTemplateName"))
+
+
+@dataclass
+class PodResourceClaimStatus:
+    """PodResourceClaimStatus is the Kubernetes API type, every field taking a Val."""
+
+    name: Optional[Val[str]] = None
+    resourceClaimName: Optional[Val[str]] = None
+
+
+class PodResourceClaimStatusRef(Ref["PodResourceClaimStatus"]):
+    """Reads a PodResourceClaimStatus through its fields."""
+
+    @property
+    def name(self) -> Ref[str]:
+        return Ref(self._child("name"))
+
+    @property
+    def resourceClaimName(self) -> Ref[str]:
+        return Ref(self._child("resourceClaimName"))
 
 
 @dataclass
@@ -2996,6 +4041,126 @@ class PodSpecRef(Ref["PodSpec"]):
 
 
 @dataclass
+class PodStatus:
+    """PodStatus is the Kubernetes API type, every field taking a Val."""
+
+    observedGeneration: Optional[Val[int]] = None
+    phase: Optional[Val[str]] = None
+    conditions: Optional[Val[Sequence[Val[PodCondition]]]] = None
+    message: Optional[Val[str]] = None
+    reason: Optional[Val[str]] = None
+    nominatedNodeName: Optional[Val[str]] = None
+    hostIP: Optional[Val[str]] = None
+    hostIPs: Optional[Val[Sequence[Val[HostIP]]]] = None
+    podIP: Optional[Val[str]] = None
+    podIPs: Optional[Val[Sequence[Val[PodIP]]]] = None
+    startTime: Optional[Val[str]] = None
+    initContainerStatuses: Optional[Val[Sequence[Val[ContainerStatus]]]] = None
+    containerStatuses: Optional[Val[Sequence[Val[ContainerStatus]]]] = None
+    qosClass: Optional[Val[str]] = None
+    ephemeralContainerStatuses: Optional[Val[Sequence[Val[ContainerStatus]]]] = None
+    resize: Optional[Val[str]] = None
+    resourceClaimStatuses: Optional[Val[Sequence[Val[PodResourceClaimStatus]]]] = None
+    extendedResourceClaimStatus: Optional[Val[PodExtendedResourceClaimStatus]] = None
+    allocatedResources: Optional[Val[Mapping[str, Val[str]]]] = None
+    resources: Optional[Val[ResourceRequirements]] = None
+    nodeAllocatableResourceClaimStatuses: Optional[Val[Sequence[Val[NodeAllocatableResourceClaimStatus]]]] = None
+    volumeHealth: Optional[Val[Sequence[Val[PodVolumeHealth]]]] = None
+
+
+class PodStatusRef(Ref["PodStatus"]):
+    """Reads a PodStatus through its fields."""
+
+    @property
+    def observedGeneration(self) -> Ref[int]:
+        return Ref(self._child("observedGeneration"))
+
+    @property
+    def phase(self) -> Ref[str]:
+        return Ref(self._child("phase"))
+
+    @property
+    def conditions(self) -> Ref[Sequence[PodCondition]]:
+        return Ref(self._child("conditions"))
+
+    @property
+    def message(self) -> Ref[str]:
+        return Ref(self._child("message"))
+
+    @property
+    def reason(self) -> Ref[str]:
+        return Ref(self._child("reason"))
+
+    @property
+    def nominatedNodeName(self) -> Ref[str]:
+        return Ref(self._child("nominatedNodeName"))
+
+    @property
+    def hostIP(self) -> Ref[str]:
+        return Ref(self._child("hostIP"))
+
+    @property
+    def hostIPs(self) -> Ref[Sequence[HostIP]]:
+        return Ref(self._child("hostIPs"))
+
+    @property
+    def podIP(self) -> Ref[str]:
+        return Ref(self._child("podIP"))
+
+    @property
+    def podIPs(self) -> Ref[Sequence[PodIP]]:
+        return Ref(self._child("podIPs"))
+
+    @property
+    def startTime(self) -> Ref[str]:
+        return Ref(self._child("startTime"))
+
+    @property
+    def initContainerStatuses(self) -> Ref[Sequence[ContainerStatus]]:
+        return Ref(self._child("initContainerStatuses"))
+
+    @property
+    def containerStatuses(self) -> Ref[Sequence[ContainerStatus]]:
+        return Ref(self._child("containerStatuses"))
+
+    @property
+    def qosClass(self) -> Ref[str]:
+        return Ref(self._child("qosClass"))
+
+    @property
+    def ephemeralContainerStatuses(self) -> Ref[Sequence[ContainerStatus]]:
+        return Ref(self._child("ephemeralContainerStatuses"))
+
+    @property
+    def resize(self) -> Ref[str]:
+        return Ref(self._child("resize"))
+
+    @property
+    def resourceClaimStatuses(self) -> Ref[Sequence[PodResourceClaimStatus]]:
+        return Ref(self._child("resourceClaimStatuses"))
+
+    @property
+    def extendedResourceClaimStatus(self) -> PodExtendedResourceClaimStatusRef:
+        return PodExtendedResourceClaimStatusRef(self._child("extendedResourceClaimStatus"))
+
+    @property
+    def allocatedResources(self) -> Ref[Mapping[str, str]]:
+        return Ref(self._child("allocatedResources"))
+
+    @property
+    def resources(self) -> ResourceRequirementsRef:
+        return ResourceRequirementsRef(self._child("resources"))
+
+    @property
+    def nodeAllocatableResourceClaimStatuses(self) -> Ref[Sequence[NodeAllocatableResourceClaimStatus]]:
+        return Ref(self._child("nodeAllocatableResourceClaimStatuses"))
+
+    @property
+    def volumeHealth(self) -> Ref[Sequence[PodVolumeHealth]]:
+        return Ref(self._child("volumeHealth"))
+
+
+@dataclass
 class PodTemplateSpec:
     """PodTemplateSpec is the Kubernetes API type, every field taking a Val."""
 
@@ -3013,6 +4178,31 @@ class PodTemplateSpecRef(Ref["PodTemplateSpec"]):
     @property
     def spec(self) -> PodSpecRef:
         return PodSpecRef(self._child("spec"))
+
+
+@dataclass
+class PodVolumeHealth:
+    """PodVolumeHealth is the Kubernetes API type, every field taking a Val."""
+
+    name: Optional[Val[str]] = None
+    healthConditions: Optional[Val[Sequence[Val[VolumeHealthCondition]]]] = None
+    lastTransitionTime: Optional[Val[str]] = None
+
+
+class PodVolumeHealthRef(Ref["PodVolumeHealth"]):
+    """Reads a PodVolumeHealth through its fields."""
+
+    @property
+    def name(self) -> Ref[str]:
+        return Ref(self._child("name"))
+
+    @property
+    def healthConditions(self) -> Ref[Sequence[VolumeHealthCondition]]:
+        return Ref(self._child("healthConditions"))
+
+    @property
+    def lastTransitionTime(self) -> Ref[str]:
+        return Ref(self._child("lastTransitionTime"))
 
 
 @dataclass
@@ -3336,6 +4526,31 @@ class ResourceFieldSelectorRef(Ref["ResourceFieldSelector"]):
 
 
 @dataclass
+class ResourceHealth:
+    """ResourceHealth is the Kubernetes API type, every field taking a Val."""
+
+    resourceID: Optional[Val[str]] = None
+    health: Optional[Val[str]] = None
+    message: Optional[Val[str]] = None
+
+
+class ResourceHealthRef(Ref["ResourceHealth"]):
+    """Reads a ResourceHealth through its fields."""
+
+    @property
+    def resourceID(self) -> Ref[str]:
+        return Ref(self._child("resourceID"))
+
+    @property
+    def health(self) -> Ref[str]:
+        return Ref(self._child("health"))
+
+    @property
+    def message(self) -> Ref[str]:
+        return Ref(self._child("message"))
+
+
+@dataclass
 class ResourceRequirements:
     """ResourceRequirements is the Kubernetes API type, every field taking a Val."""
 
@@ -3361,22 +4576,42 @@ class ResourceRequirementsRef(Ref["ResourceRequirements"]):
 
 
 @dataclass
+class ResourceStatus:
+    """ResourceStatus is the Kubernetes API type, every field taking a Val."""
+
+    name: Optional[Val[str]] = None
+    resources: Optional[Val[Sequence[Val[ResourceHealth]]]] = None
+
+
+class ResourceStatusRef(Ref["ResourceStatus"]):
+    """Reads a ResourceStatus through its fields."""
+
+    @property
+    def name(self) -> Ref[str]:
+        return Ref(self._child("name"))
+
+    @property
+    def resources(self) -> Ref[Sequence[ResourceHealth]]:
+        return Ref(self._child("resources"))
+
+
+@dataclass
 class RollingUpdateDeployment:
     """RollingUpdateDeployment is the Kubernetes API type, every field taking a Val."""
 
-    maxUnavailable: Optional[Val[int]] = None
-    maxSurge: Optional[Val[int]] = None
+    maxUnavailable: Optional[Val[IntOrString]] = None
+    maxSurge: Optional[Val[IntOrString]] = None
 
 
 class RollingUpdateDeploymentRef(Ref["RollingUpdateDeployment"]):
     """Reads a RollingUpdateDeployment through its fields."""
 
     @property
-    def maxUnavailable(self) -> Ref[int]:
+    def maxUnavailable(self) -> Ref[IntOrString]:
         return Ref(self._child("maxUnavailable"))
 
     @property
-    def maxSurge(self) -> Ref[int]:
+    def maxSurge(self) -> Ref[IntOrString]:
         return Ref(self._child("maxSurge"))
 
 
@@ -3488,6 +4723,51 @@ class SeccompProfileRef(Ref["SeccompProfile"]):
     @property
     def localhostProfile(self) -> Ref[str]:
         return Ref(self._child("localhostProfile"))
+
+
+@dataclass
+class Secret:
+    """Secret is the Kubernetes API type, every field taking a Val."""
+
+    apiVersion: Optional[Val[str]] = None
+    kind: Optional[Val[str]] = None
+    metadata: Optional[Val[ObjectMeta]] = None
+    immutable: Optional[Val[bool]] = None
+    data: Optional[Val[Mapping[str, Val[str]]]] = None
+    stringData: Optional[Val[Mapping[str, Val[str]]]] = None
+    type: Optional[Val[str]] = None
+
+
+class SecretRef(Ref["Secret"]):
+    """Reads a Secret through its fields."""
+
+    @property
+    def apiVersion(self) -> Ref[str]:
+        return Ref(self._child("apiVersion"))
+
+    @property
+    def kind(self) -> Ref[str]:
+        return Ref(self._child("kind"))
+
+    @property
+    def metadata(self) -> ObjectMetaRef:
+        return ObjectMetaRef(self._child("metadata"))
+
+    @property
+    def immutable(self) -> Ref[bool]:
+        return Ref(self._child("immutable"))
+
+    @property
+    def data(self) -> Ref[Mapping[str, str]]:
+        return Ref(self._child("data"))
+
+    @property
+    def stringData(self) -> Ref[Mapping[str, str]]:
+        return Ref(self._child("stringData"))
+
+    @property
+    def type(self) -> Ref[str]:
+        return Ref(self._child("type"))
 
 
 @dataclass
@@ -3701,6 +4981,46 @@ class ServiceRef(Ref["Service"]):
 
 
 @dataclass
+class ServiceAccount:
+    """ServiceAccount is the Kubernetes API type, every field taking a Val."""
+
+    apiVersion: Optional[Val[str]] = None
+    kind: Optional[Val[str]] = None
+    metadata: Optional[Val[ObjectMeta]] = None
+    secrets: Optional[Val[Sequence[Val[ObjectReference]]]] = None
+    imagePullSecrets: Optional[Val[Sequence[Val[LocalObjectReference]]]] = None
+    automountServiceAccountToken: Optional[Val[bool]] = None
+
+
+class ServiceAccountRef(Ref["ServiceAccount"]):
+    """Reads a ServiceAccount through its fields."""
+
+    @property
+    def apiVersion(self) -> Ref[str]:
+        return Ref(self._child("apiVersion"))
+
+    @property
+    def kind(self) -> Ref[str]:
+        return Ref(self._child("kind"))
+
+    @property
+    def metadata(self) -> ObjectMetaRef:
+        return ObjectMetaRef(self._child("metadata"))
+
+    @property
+    def secrets(self) -> Ref[Sequence[ObjectReference]]:
+        return Ref(self._child("secrets"))
+
+    @property
+    def imagePullSecrets(self) -> Ref[Sequence[LocalObjectReference]]:
+        return Ref(self._child("imagePullSecrets"))
+
+    @property
+    def automountServiceAccountToken(self) -> Ref[bool]:
+        return Ref(self._child("automountServiceAccountToken"))
+
+
+@dataclass
 class ServiceAccountTokenProjection:
     """ServiceAccountTokenProjection is the Kubernetes API type, every field taking a Val."""
 
@@ -3738,7 +5058,7 @@ class ServicePort:
     protocol: Optional[Val[str]] = None
     appProtocol: Optional[Val[str]] = None
     port: Optional[Val[int]] = None
-    targetPort: Optional[Val[int]] = None
+    targetPort: Optional[Val[IntOrString]] = None
     nodePort: Optional[Val[int]] = None
 
 
@@ -3762,7 +5082,7 @@ class ServicePortRef(Ref["ServicePort"]):
         return Ref(self._child("port"))
 
     @property
-    def targetPort(self) -> Ref[int]:
+    def targetPort(self) -> Ref[IntOrString]:
         return Ref(self._child("targetPort"))
 
     @property
@@ -3966,6 +5286,41 @@ class StorageOSVolumeSourceRef(Ref["StorageOSVolumeSource"]):
 
 
 @dataclass
+class SuccessPolicy:
+    """SuccessPolicy is the Kubernetes API type, every field taking a Val."""
+
+    rules: Optional[Val[Sequence[Val[SuccessPolicyRule]]]] = None
+
+
+class SuccessPolicyRef(Ref["SuccessPolicy"]):
+    """Reads a SuccessPolicy through its fields."""
+
+    @property
+    def rules(self) -> Ref[Sequence[SuccessPolicyRule]]:
+        return Ref(self._child("rules"))
+
+
+@dataclass
+class SuccessPolicyRule:
+    """SuccessPolicyRule is the Kubernetes API type, every field taking a Val."""
+
+    succeededIndexes: Optional[Val[str]] = None
+    succeededCount: Optional[Val[int]] = None
+
+
+class SuccessPolicyRuleRef(Ref["SuccessPolicyRule"]):
+    """Reads a SuccessPolicyRule through its fields."""
+
+    @property
+    def succeededIndexes(self) -> Ref[str]:
+        return Ref(self._child("succeededIndexes"))
+
+    @property
+    def succeededCount(self) -> Ref[int]:
+        return Ref(self._child("succeededCount"))
+
+
+@dataclass
 class Sysctl:
     """Sysctl is the Kubernetes API type, every field taking a Val."""
 
@@ -3989,7 +5344,7 @@ class SysctlRef(Ref["Sysctl"]):
 class TCPSocketAction:
     """TCPSocketAction is the Kubernetes API type, every field taking a Val."""
 
-    port: Optional[Val[int]] = None
+    port: Optional[Val[IntOrString]] = None
     host: Optional[Val[str]] = None
 
 
@@ -3997,7 +5352,7 @@ class TCPSocketActionRef(Ref["TCPSocketAction"]):
     """Reads a TCPSocketAction through its fields."""
 
     @property
-    def port(self) -> Ref[int]:
+    def port(self) -> Ref[IntOrString]:
         return Ref(self._child("port"))
 
     @property
@@ -4038,6 +5393,21 @@ class TolerationRef(Ref["Toleration"]):
     @property
     def tolerationSeconds(self) -> Ref[int]:
         return Ref(self._child("tolerationSeconds"))
+
+
+@dataclass
+class TopologyConstraint:
+    """TopologyConstraint is the Kubernetes API type, every field taking a Val."""
+
+    key: Optional[Val[str]] = None
+
+
+class TopologyConstraintRef(Ref["TopologyConstraint"]):
+    """Reads a TopologyConstraint through its fields."""
+
+    @property
+    def key(self) -> Ref[str]:
+        return Ref(self._child("key"))
 
 
 @dataclass
@@ -4163,6 +5533,26 @@ class TypedObjectReferenceRef(Ref["TypedObjectReference"]):
     @property
     def namespace(self) -> Ref[str]:
         return Ref(self._child("namespace"))
+
+
+@dataclass
+class UncountedTerminatedPods:
+    """UncountedTerminatedPods is the Kubernetes API type, every field taking a Val."""
+
+    succeeded: Optional[Val[Sequence[Val[str]]]] = None
+    failed: Optional[Val[Sequence[Val[str]]]] = None
+
+
+class UncountedTerminatedPodsRef(Ref["UncountedTerminatedPods"]):
+    """Reads a UncountedTerminatedPods through its fields."""
+
+    @property
+    def succeeded(self) -> Ref[Sequence[str]]:
+        return Ref(self._child("succeeded"))
+
+    @property
+    def failed(self) -> Ref[Sequence[str]]:
+        return Ref(self._child("failed"))
 
 
 @dataclass
@@ -4351,6 +5741,31 @@ class VolumeDeviceRef(Ref["VolumeDevice"]):
 
 
 @dataclass
+class VolumeHealthCondition:
+    """VolumeHealthCondition is the Kubernetes API type, every field taking a Val."""
+
+    status: Optional[Val[str]] = None
+    reason: Optional[Val[str]] = None
+    message: Optional[Val[str]] = None
+
+
+class VolumeHealthConditionRef(Ref["VolumeHealthCondition"]):
+    """Reads a VolumeHealthCondition through its fields."""
+
+    @property
+    def status(self) -> Ref[str]:
+        return Ref(self._child("status"))
+
+    @property
+    def reason(self) -> Ref[str]:
+        return Ref(self._child("reason"))
+
+    @property
+    def message(self) -> Ref[str]:
+        return Ref(self._child("message"))
+
+
+@dataclass
 class VolumeMount:
     """VolumeMount is the Kubernetes API type, every field taking a Val."""
 
@@ -4398,6 +5813,41 @@ class VolumeMountRef(Ref["VolumeMount"]):
     @property
     def bindMountOptions(self) -> Ref[Sequence[str]]:
         return Ref(self._child("bindMountOptions"))
+
+
+@dataclass
+class VolumeMountStatus:
+    """VolumeMountStatus is the Kubernetes API type, every field taking a Val."""
+
+    name: Optional[Val[str]] = None
+    mountPath: Optional[Val[str]] = None
+    readOnly: Optional[Val[bool]] = None
+    recursiveReadOnly: Optional[Val[str]] = None
+    volumeStatus: Optional[Val[VolumeStatus]] = None
+
+
+class VolumeMountStatusRef(Ref["VolumeMountStatus"]):
+    """Reads a VolumeMountStatus through its fields."""
+
+    @property
+    def name(self) -> Ref[str]:
+        return Ref(self._child("name"))
+
+    @property
+    def mountPath(self) -> Ref[str]:
+        return Ref(self._child("mountPath"))
+
+    @property
+    def readOnly(self) -> Ref[bool]:
+        return Ref(self._child("readOnly"))
+
+    @property
+    def recursiveReadOnly(self) -> Ref[str]:
+        return Ref(self._child("recursiveReadOnly"))
+
+    @property
+    def volumeStatus(self) -> VolumeStatusRef:
+        return VolumeStatusRef(self._child("volumeStatus"))
 
 
 @dataclass
@@ -4621,6 +6071,21 @@ class VolumeSourceRef(Ref["VolumeSource"]):
 
 
 @dataclass
+class VolumeStatus:
+    """VolumeStatus is the Kubernetes API type, every field taking a Val."""
+
+    image: Optional[Val[ImageVolumeStatus]] = None
+
+
+class VolumeStatusRef(Ref["VolumeStatus"]):
+    """Reads a VolumeStatus through its fields."""
+
+    @property
+    def image(self) -> ImageVolumeStatusRef:
+        return ImageVolumeStatusRef(self._child("image"))
+
+
+@dataclass
 class VsphereVirtualDiskVolumeSource:
     """VsphereVirtualDiskVolumeSource is the Kubernetes API type, every field taking a Val."""
 
@@ -4698,3 +6163,137 @@ class WindowsSecurityContextOptionsRef(Ref["WindowsSecurityContextOptions"]):
     @property
     def hostProcess(self) -> Ref[bool]:
         return Ref(self._child("hostProcess"))
+
+
+@dataclass
+class WorkloadPodGroupAllDisruptionMode:
+    """WorkloadPodGroupAllDisruptionMode is the Kubernetes API type, every field taking a Val."""
+
+    pass
+
+
+class WorkloadPodGroupAllDisruptionModeRef(Ref["WorkloadPodGroupAllDisruptionMode"]):
+    """Reads a WorkloadPodGroupAllDisruptionMode through its fields."""
+
+    pass
+
+
+@dataclass
+class WorkloadPodGroupBasicSchedulingPolicy:
+    """WorkloadPodGroupBasicSchedulingPolicy is the Kubernetes API type, every field taking a Val."""
+
+    pass
+
+
+class WorkloadPodGroupBasicSchedulingPolicyRef(Ref["WorkloadPodGroupBasicSchedulingPolicy"]):
+    """Reads a WorkloadPodGroupBasicSchedulingPolicy through its fields."""
+
+    pass
+
+
+@dataclass
+class WorkloadPodGroupDisruptionMode:
+    """WorkloadPodGroupDisruptionMode is the Kubernetes API type, every field taking a Val."""
+
+    single: Optional[Val[WorkloadPodGroupSingleDisruptionMode]] = None
+    all: Optional[Val[WorkloadPodGroupAllDisruptionMode]] = None
+
+
+class WorkloadPodGroupDisruptionModeRef(Ref["WorkloadPodGroupDisruptionMode"]):
+    """Reads a WorkloadPodGroupDisruptionMode through its fields."""
+
+    @property
+    def single(self) -> WorkloadPodGroupSingleDisruptionModeRef:
+        return WorkloadPodGroupSingleDisruptionModeRef(self._child("single"))
+
+    @property
+    def all(self) -> WorkloadPodGroupAllDisruptionModeRef:
+        return WorkloadPodGroupAllDisruptionModeRef(self._child("all"))
+
+
+@dataclass
+class WorkloadPodGroupGangSchedulingPolicy:
+    """WorkloadPodGroupGangSchedulingPolicy is the Kubernetes API type, every field taking a Val."""
+
+    minCount: Optional[Val[int]] = None
+
+
+class WorkloadPodGroupGangSchedulingPolicyRef(Ref["WorkloadPodGroupGangSchedulingPolicy"]):
+    """Reads a WorkloadPodGroupGangSchedulingPolicy through its fields."""
+
+    @property
+    def minCount(self) -> Ref[int]:
+        return Ref(self._child("minCount"))
+
+
+@dataclass
+class WorkloadPodGroupResourceClaim:
+    """WorkloadPodGroupResourceClaim is the Kubernetes API type, every field taking a Val."""
+
+    name: Optional[Val[str]] = None
+    resourceClaimName: Optional[Val[str]] = None
+    resourceClaimTemplateName: Optional[Val[str]] = None
+
+
+class WorkloadPodGroupResourceClaimRef(Ref["WorkloadPodGroupResourceClaim"]):
+    """Reads a WorkloadPodGroupResourceClaim through its fields."""
+
+    @property
+    def name(self) -> Ref[str]:
+        return Ref(self._child("name"))
+
+    @property
+    def resourceClaimName(self) -> Ref[str]:
+        return Ref(self._child("resourceClaimName"))
+
+    @property
+    def resourceClaimTemplateName(self) -> Ref[str]:
+        return Ref(self._child("resourceClaimTemplateName"))
+
+
+@dataclass
+class WorkloadPodGroupSchedulingConstraints:
+    """WorkloadPodGroupSchedulingConstraints is the Kubernetes API type, every field taking a Val."""
+
+    topology: Optional[Val[Sequence[Val[TopologyConstraint]]]] = None
+
+
+class WorkloadPodGroupSchedulingConstraintsRef(Ref["WorkloadPodGroupSchedulingConstraints"]):
+    """Reads a WorkloadPodGroupSchedulingConstraints through its fields."""
+
+    @property
+    def topology(self) -> Ref[Sequence[TopologyConstraint]]:
+        return Ref(self._child("topology"))
+
+
+@dataclass
+class WorkloadPodGroupSchedulingPolicy:
+    """WorkloadPodGroupSchedulingPolicy is the Kubernetes API type, every field taking a Val."""
+
+    basic: Optional[Val[WorkloadPodGroupBasicSchedulingPolicy]] = None
+    gang: Optional[Val[WorkloadPodGroupGangSchedulingPolicy]] = None
+
+
+class WorkloadPodGroupSchedulingPolicyRef(Ref["WorkloadPodGroupSchedulingPolicy"]):
+    """Reads a WorkloadPodGroupSchedulingPolicy through its fields."""
+
+    @property
+    def basic(self) -> WorkloadPodGroupBasicSchedulingPolicyRef:
+        return WorkloadPodGroupBasicSchedulingPolicyRef(self._child("basic"))
+
+    @property
+    def gang(self) -> WorkloadPodGroupGangSchedulingPolicyRef:
+        return WorkloadPodGroupGangSchedulingPolicyRef(self._child("gang"))
+
+
+@dataclass
+class WorkloadPodGroupSingleDisruptionMode:
+    """WorkloadPodGroupSingleDisruptionMode is the Kubernetes API type, every field taking a Val."""
+
+    pass
+
+
+class WorkloadPodGroupSingleDisruptionModeRef(Ref["WorkloadPodGroupSingleDisruptionMode"]):
+    """Reads a WorkloadPodGroupSingleDisruptionMode through its fields."""
+
+    pass

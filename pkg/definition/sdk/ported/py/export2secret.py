@@ -5,7 +5,8 @@ from vela_definitions.define import (If, Let, NULL, and_, call, context, decl, d
 from vela_definitions.roles import define_workflow_step
 from vela_definitions.kinds import secret
 from vela_definitions.stdlib import base64_, json_
-from vela_definitions.providers import KubeApply, KubeApplyParams
+from vela_definitions.k8s import SecretRef
+from vela_definitions.providers import KubeApply, KubeApplyParamsOf
 
 p = param_refs()
 ctx = context()
@@ -58,7 +59,7 @@ print(define_workflow_step(
 					".dockerconfigjson": json_.marshal(registryData),
 				},
 			},
-			"apply": call(KubeApply, KubeApplyParams(
+			"apply": call(KubeApply.of(SecretRef), KubeApplyParamsOf(
 				value=secret({
 					If(and_(p.type.is_unset(), eq(p.kind, "docker-registry"))): {
 						"type": "kubernetes.io/dockerconfigjson",

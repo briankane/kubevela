@@ -1,6 +1,7 @@
 // notification, generated from its CUE by structured.GenerateSDK.
 use vela_definitions::*;
 use vela_definitions::providers::*;
+use vela_definitions::k8s::{Secret, SecretRef};
 
 /// notification publishes notification.
 pub fn notification() -> String {
@@ -18,7 +19,7 @@ pub fn notification() -> String {
 	let mail = local("mail");
 	let opts_ = local("opts");
 	let pw = local("pw");
-	let read = KUBE_READ.result("read");
+	let read = KUBE_READ.of(SecretRef).result("read");
 	let req = local("req");
 	let secret_ = local("secret");
 	let slackBlock = local("slackBlock");
@@ -45,7 +46,7 @@ pub fn notification() -> String {
 			// #SecretString reads one key of a Secret in the step's namespace, decoded.
 			secretString => obj! {
 				ref_ => secretRef.clone(),
-				"read" => call(KUBE_READ, KubeReadParams {
+				"read" => call(KUBE_READ.of(SecretRef), KubeReadParamsOf::<Secret> {
 					value: as_val(secret(obj! {
 						"metadata" => obj! {
 							"name" => ref_.get("name"),
@@ -55,7 +56,7 @@ pub fn notification() -> String {
 					..Default::default()
 				}),
 				"stringValue" => call(UTIL_CONVERT_STRING, UtilConvertStringParams {
-					bt: as_val(base64::decode(Value::Null, at(read.returns().value().get("data"), ref_.get("key")))),
+					bt: as_val(base64::decode(Value::Null, at(read.returns().value().data(), ref_.get("key")))),
 					..Default::default()
 				}),
 				"str" => stringValue.returns().str(),

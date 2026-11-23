@@ -143,6 +143,7 @@ func emitKt(d *sdkDef, fn string) (string, error) {
 	l.results = actionResults(d)
 	l.loopVars = map[string]int{}
 	l.kinds = map[string]bool{}
+	l.typed = map[string]bool{}
 	l.stds = map[string]bool{}
 	usesSet := false
 	l.bound = func(c gCall, ind string) string {
@@ -174,6 +175,9 @@ func emitKt(d *sdkDef, fn string) (string, error) {
 	if usesSet {
 		head += "import " + KotlinPackage + "." + sdkModule[roleSet(d.kind)] + ".*\n"
 	}
+	if len(l.typed) > 0 {
+		head += "import " + KotlinPackage + ".k8s.*\n"
+	}
 	return head + "\n" + code, nil
 }
 
@@ -181,31 +185,45 @@ func emitKt(d *sdkDef, fn string) (string, error) {
 // compile.
 func ktBound(l lang, c gCall, ind string) string {
 	name := bindName(c.path, c.fn)
-	if c.bare {
-		return name
+	action := name
+	of := l.boundOf(c)
+	if of != "" {
+		action = name + ".of(::" + of + "Ref)"
 	}
-	out := "call(" + name + ", " + ktLiteral(l, name+"Params", c.t, c.params, ind) + ")"
+	if c.bare {
+		return action
+	}
+	out := "call(" + action + ", " + ktLiteral(l, name+"Params", c.t, c.params, ind, of) + ")"
 	if len(c.rest) > 0 {
 		out = "all(" + out + ", " + l.node(gObj{c.rest}, ind) + ")"
 	}
 	return out
 }
 
-func ktLiteral(l lang, name string, t *genType, o gObj, ind string) string {
+// ktLiteral is o as the mirror name of t; of is the kind its value is, where
+// it is an action's params going through the action's of.
+func ktLiteral(l lang, name string, t *genType, o gObj, ind, of string) string {
 	in := ind + "\t"
 	fields := mirrorFields(name, t)
 	var b strings.Builder
-	b.WriteString(name + "(\n")
+	if of != "" {
+		b.WriteString(name + "Of<" + of + ">(\n")
+	} else {
+		b.WriteString(name + "(\n")
+	}
 	for _, f := range o.fields {
 		for _, line := range f.note {
 			b.WriteString(strings.TrimRight(in+"// "+line, " \t") + "\n")
 		}
 		mf := fields[f.key]
+		if of != "" && f.key == "value" {
+			mf = mirrorField{name: f.key, plain: of}
+		}
 		var v string
 		switch x := f.val.(type) {
 		case gObj:
 			if mf.mirror != "" {
-				v = ktLiteral(l, mf.mirror, fieldType(t, f.key), x, in)
+				v = ktLiteral(l, mf.mirror, fieldType(t, f.key), x, in, "")
 			}
 		case gLit:
 			if literalFits(x, mf.plain) {
