@@ -369,8 +369,8 @@ var _ = Describe("Test Query Provider", func() {
 			}
 			Expect(k8sClient.Create(ctx, comp)).Should(Succeed())
 			comp.Status.Resources = []v1alpha1.ComponentAppliedResource{
-				{APIVersion: "apps/v1", Kind: "Deployment", Namespace: "default", Name: "web", Role: "output"},
-				{APIVersion: "v1", Kind: "Service", Namespace: "default", Name: "web", Role: "outputs.service", Trait: "expose"},
+				{APIVersion: "apps/v1", Kind: "Deployment", Namespace: "default", Name: "web", Role: "output", Definition: v1alpha1.ComponentResourceDefinition{Kind: v1alpha1.DefinitionComponent, Type: "webservice"}},
+				{APIVersion: "v1", Kind: "Service", Namespace: "default", Name: "web", Role: "outputs.service", Definition: v1alpha1.ComponentResourceDefinition{Kind: v1alpha1.DefinitionTrait, Type: "expose"}},
 			}
 			Expect(k8sClient.Status().Update(ctx, comp)).Should(Succeed())
 			record := func(apiVersion, kind, name string) v1beta1.ManagedResource {

@@ -47,7 +47,7 @@ func TestComponentRoundTrip(t *testing.T) {
 			Revision: 7,
 			Resources: []ComponentResource{
 				{APIVersion: "apps/v1", Kind: "Deployment", Namespace: "team-a", Name: "backend", Role: "output", SHA256: "9f2c"},
-				{APIVersion: "networking.k8s.io/v1", Kind: "Ingress", Namespace: "team-a", Name: "backend", Role: "outputs.ingress", Trait: "gateway", SHA256: "77d1"},
+				{APIVersion: "networking.k8s.io/v1", Kind: "Ingress", Namespace: "team-a", Name: "backend", Role: "outputs.ingress", Definition: ComponentResourceDefinition{Kind: DefinitionTrait, Type: "gateway"}, SHA256: "77d1"},
 			},
 			Apply: ComponentApply{
 				ApplyOnce:      &ApplyOncePolicySpec{Enable: true},

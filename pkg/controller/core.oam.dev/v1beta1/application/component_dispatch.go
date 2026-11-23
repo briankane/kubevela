@@ -118,6 +118,8 @@ type renderedComponent struct {
 	traits   []*unstructured.Unstructured
 	// terraform components are not dispatched: their health is evaluated in Go.
 	terraform bool
+	// componentType is the component's ComponentDefinition.
+	componentType string
 
 	context        map[string]string
 	workloadHealth *v1alpha1.ComponentHealthSubject
@@ -168,8 +170,9 @@ func (r renderedComponent) packages() ([]componentPackage, error) {
 		dest.health.Traits = append(dest.health.Traits, v1alpha1.ComponentTraitHealth{Type: t.name, ComponentHealthSubject: t.health})
 	}
 
+	own := v1alpha1.ComponentResourceDefinition{Kind: v1alpha1.DefinitionComponent, Type: r.componentType}
 	if r.workload != nil {
-		if err := main.add(r.workload, outputRole, ""); err != nil {
+		if err := main.add(r.workload, outputRole, own); err != nil {
 			return nil, err
 		}
 	}
@@ -179,17 +182,17 @@ func (r renderedComponent) packages() ([]componentPackage, error) {
 		if res := obj.GetLabels()[oam.TraitResource]; res != "" {
 			role = outputsRolePrefix + res
 		}
-		trait, dest := "", &main
+		def, dest := own, &main
 		if typeLabel != definition.AuxiliaryWorkload {
-			trait = typeLabel
+			def = v1alpha1.ComponentResourceDefinition{Kind: v1alpha1.DefinitionTrait, Type: typeLabel}
 			if name, ok := names[typeLabel]; ok {
-				trait = name
+				def.Type = name
 			}
 			if split && controlPlaneOnly[typeLabel] {
 				dest = &cp
 			}
 		}
-		if err := dest.add(obj, role, trait); err != nil {
+		if err := dest.add(obj, role, def); err != nil {
 			return nil, err
 		}
 	}
@@ -208,7 +211,7 @@ func (r renderedComponent) packages() ([]componentPackage, error) {
 func (p *componentPackage) observeAll(reads [][]string) {
 	kinds := map[string]string{}
 	for _, r := range p.index {
-		if _, dup := kinds[r.Role]; !dup || r.Trait == "" {
+		if _, dup := kinds[r.Role]; !dup || r.Definition.Kind == v1alpha1.DefinitionComponent {
 			kinds[r.Role] = r.Kind
 		}
 	}
@@ -292,7 +295,7 @@ func observationPath(fields []string) string {
 
 // add indexes obj without its cluster label: a Component's resources are applied in the
 // cluster the Component is delivered to, and vela-agent's keeper would route by the label.
-func (p *componentPackage) add(obj *unstructured.Unstructured, role, trait string) error {
+func (p *componentPackage) add(obj *unstructured.Unstructured, role string, def v1alpha1.ComponentResourceDefinition) error {
 	obj = obj.DeepCopy()
 	if labels := obj.GetLabels(); labels[oam.LabelAppCluster] != "" {
 		delete(labels, oam.LabelAppCluster)
@@ -302,7 +305,7 @@ func (p *componentPackage) add(obj *unstructured.Unstructured, role, trait strin
 	if err != nil {
 		return err
 	}
-	entry.Role, entry.Trait = role, trait
+	entry.Role, entry.Definition = role, def
 	p.objects = append(p.objects, obj)
 	p.index = append(p.index, entry)
 	return nil

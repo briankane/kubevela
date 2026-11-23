@@ -68,6 +68,7 @@ func shop(cluster string) renderedComponent {
 			renderedObject("ConfigMap", "prod", "web-route", map[string]string{oam.TraitTypeLabel: "gateway-v2", oam.TraitResource: "route"}),
 			renderedObject("ConfigMap", "default", "web-record", map[string]string{oam.TraitTypeLabel: "hub-record", oam.TraitResource: "record"}),
 		},
+		componentType:  "webservice",
 		context:        map[string]string{"name": "web", "appName": "shop", "appRevision": "shop-v1"},
 		workloadHealth: ptrTo(subject("isHealth: true")),
 		traitHealth: []renderedTrait{
@@ -132,10 +133,10 @@ func TestPackagesOneComponentOnTheHub(t *testing.T) {
 	p := packages[0]
 	require.Regexp(t, `^shop-web-local-[0-9a-f]{8}$`, p.target.name())
 	require.Equal(t, []v1alpha1.ComponentResource{
-		{APIVersion: "v1", Kind: "ConfigMap", Namespace: "prod", Name: "web", Role: "output"},
-		{APIVersion: "v1", Kind: "Service", Namespace: "prod", Name: "web-svc", Role: "outputs.service"},
-		{APIVersion: "v1", Kind: "ConfigMap", Namespace: "prod", Name: "web-route", Role: "outputs.route", Trait: "gateway"},
-		{APIVersion: "v1", Kind: "ConfigMap", Namespace: "default", Name: "web-record", Role: "outputs.record", Trait: "hub-record"},
+		{APIVersion: "v1", Kind: "ConfigMap", Namespace: "prod", Name: "web", Role: "output", Definition: v1alpha1.ComponentResourceDefinition{Kind: v1alpha1.DefinitionComponent, Type: "webservice"}},
+		{APIVersion: "v1", Kind: "Service", Namespace: "prod", Name: "web-svc", Role: "outputs.service", Definition: v1alpha1.ComponentResourceDefinition{Kind: v1alpha1.DefinitionComponent, Type: "webservice"}},
+		{APIVersion: "v1", Kind: "ConfigMap", Namespace: "prod", Name: "web-route", Role: "outputs.route", Definition: v1alpha1.ComponentResourceDefinition{Kind: v1alpha1.DefinitionTrait, Type: "gateway"}},
+		{APIVersion: "v1", Kind: "ConfigMap", Namespace: "default", Name: "web-record", Role: "outputs.record", Definition: v1alpha1.ComponentResourceDefinition{Kind: v1alpha1.DefinitionTrait, Type: "hub-record"}},
 	}, withoutHashes(p.index))
 	require.Len(t, p.health.Traits, 2)
 	require.Equal(t, "isHealth: true", p.health.Workload.HealthPolicy)
@@ -157,7 +158,7 @@ func TestSplitsControlPlaneResourcesOffASpoke(t *testing.T) {
 	require.Equal(t, "default", hub.target.namespace, "the hub Component lives with the Application")
 	require.Equal(t, "prod-use1", hub.target.controlPlaneFor)
 	require.Equal(t, []v1alpha1.ComponentResource{
-		{APIVersion: "v1", Kind: "ConfigMap", Namespace: "default", Name: "web-record", Role: "outputs.record", Trait: "hub-record"},
+		{APIVersion: "v1", Kind: "ConfigMap", Namespace: "default", Name: "web-record", Role: "outputs.record", Definition: v1alpha1.ComponentResourceDefinition{Kind: v1alpha1.DefinitionTrait, Type: "hub-record"}},
 	}, withoutHashes(hub.index))
 	require.Nil(t, hub.health.Workload, "the workload's health is the spoke's to report")
 	require.Equal(t, []string{"hub-record"}, traitTypes(hub.health))
@@ -278,9 +279,9 @@ func TestRebuildsResourcesFromObservations(t *testing.T) {
 	c.Labels = map[string]string{oam.LabelReplicaKey: "r1"}
 	c.Spec.Resources = []v1alpha1.ComponentResource{
 		{APIVersion: "apps/v1", Kind: "Deployment", Namespace: "prod", Name: "web", Role: "output"},
-		{APIVersion: "v1", Kind: "Service", Namespace: "prod", Name: "web", Role: "outputs.service", Trait: "expose"},
-		{APIVersion: "v1", Kind: "Secret", Namespace: "prod", Name: "web-creds", Role: "outputs.creds", Trait: "creds"},
-		{APIVersion: "v1", Kind: "ConfigMap", Namespace: "prod", Name: "web-extra", Trait: "extra"},
+		{APIVersion: "v1", Kind: "Service", Namespace: "prod", Name: "web", Role: "outputs.service", Definition: v1alpha1.ComponentResourceDefinition{Kind: v1alpha1.DefinitionTrait, Type: "expose"}},
+		{APIVersion: "v1", Kind: "Secret", Namespace: "prod", Name: "web-creds", Role: "outputs.creds", Definition: v1alpha1.ComponentResourceDefinition{Kind: v1alpha1.DefinitionTrait, Type: "creds"}},
+		{APIVersion: "v1", Kind: "ConfigMap", Namespace: "prod", Name: "web-extra", Definition: v1alpha1.ComponentResourceDefinition{Kind: v1alpha1.DefinitionTrait, Type: "extra"}},
 	}
 	c.Status.Observed = map[string]runtime.RawExtension{
 		"output":          {Raw: []byte(`{"[\"status\"]":{"readyReplicas":2,"endpoint":"stale"},"[\"status\",\"endpoint\"]":"web.prod:80"}`)},

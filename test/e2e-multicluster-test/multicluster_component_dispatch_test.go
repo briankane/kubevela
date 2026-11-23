@@ -186,6 +186,19 @@ spec:
 			Expect(svc.Healthy).To(BeTrue(), "%s on %q: %s", svc.Name, svc.Cluster, svc.Message)
 		}
 
+		By("vela-agent reports what it applied, and what rendered each one, in the Component's status")
+		Eventually(func(g Gomega) {
+			comp := &v1alpha1.Component{}
+			g.Expect(k8sClient.Get(workerCtx, client.ObjectKey{Namespace: namespace,
+				Name: componentFor(g, workerCtx, "dispatch-web", "web", WorkerClusterName)}, comp)).To(Succeed())
+			defs := map[string]v1alpha1.ComponentResourceDefinition{}
+			for _, res := range comp.Status.Resources {
+				defs[res.Kind+"/"+res.Name] = res.Definition
+			}
+			g.Expect(defs).To(HaveKeyWithValue("Deployment/web", v1alpha1.ComponentResourceDefinition{Kind: v1alpha1.DefinitionComponent, Type: "webservice"}))
+			g.Expect(defs).To(HaveKeyWithValue("Service/web", v1alpha1.ComponentResourceDefinition{Kind: v1alpha1.DefinitionTrait, Type: "expose"}))
+		}).WithTimeout(time.Minute).WithPolling(2 * time.Second).Should(Succeed())
+
 		By("vela status --tree lists what vela-agent applied on each cluster, not the Components")
 		Eventually(func(g Gomega) {
 			out, err := execCommand("status", app.Name, "-n", namespace, "--tree")

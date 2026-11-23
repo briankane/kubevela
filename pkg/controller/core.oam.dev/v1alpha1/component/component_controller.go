@@ -294,7 +294,7 @@ func (r *Reconciler) apply(ctx context.Context, comp *v1alpha1.Component) (ctrl.
 }
 
 // appliedResources names what the current revision's tracker holds, with each resource's
-// role and trait from the signed index, in a stable order so an unchanged list writes no
+// role and definition from the signed index, in a stable order so an unchanged list writes no
 // new status.
 func appliedResources(comp *v1alpha1.Component, refs []common.ClusterObjectReference) []v1alpha1.ComponentAppliedResource {
 	type key struct{ apiVersion, kind, namespace, name string }
@@ -306,7 +306,7 @@ func appliedResources(comp *v1alpha1.Component, refs []common.ClusterObjectRefer
 	for _, ref := range refs {
 		res := v1alpha1.ComponentAppliedResource{APIVersion: ref.APIVersion, Kind: ref.Kind, Namespace: ref.Namespace, Name: ref.Name}
 		if entry, ok := index[key{ref.APIVersion, ref.Kind, ref.Namespace, ref.Name}]; ok {
-			res.Role, res.Trait = entry.Role, entry.Trait
+			res.Role, res.Definition = entry.Role, entry.Definition
 		}
 		out = append(out, res)
 	}

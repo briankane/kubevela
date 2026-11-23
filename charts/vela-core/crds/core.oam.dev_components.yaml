@@ -551,6 +551,23 @@ spec:
                   properties:
                     apiVersion:
                       type: string
+                    definition:
+                      description: Definition is the definition that rendered the
+                        resource.
+                      properties:
+                        kind:
+                          enum:
+                          - Component
+                          - Trait
+                          type: string
+                        type:
+                          description: Type is the ComponentDefinition or TraitDefinition
+                            name.
+                          type: string
+                      required:
+                      - kind
+                      - type
+                      type: object
                     kind:
                       type: string
                     name:
@@ -565,12 +582,9 @@ spec:
                       description: SHA256 is the hash of the resource as it appears
                         in the payload.
                       type: string
-                    trait:
-                      description: Trait is the type of the trait that rendered the
-                        resource; empty for the workload.
-                      type: string
                   required:
                   - apiVersion
+                  - definition
                   - kind
                   - name
                   - sha256
@@ -807,6 +821,23 @@ spec:
                   properties:
                     apiVersion:
                       type: string
+                    definition:
+                      description: Definition is the definition that rendered the
+                        resource.
+                      properties:
+                        kind:
+                          enum:
+                          - Component
+                          - Trait
+                          type: string
+                        type:
+                          description: Type is the ComponentDefinition or TraitDefinition
+                            name.
+                          type: string
+                      required:
+                      - kind
+                      - type
+                      type: object
                     kind:
                       type: string
                     name:
@@ -817,12 +848,9 @@ spec:
                       description: 'Role is the resource''s role in spec.resources:
                         "output", or "outputs.<name>".'
                       type: string
-                    trait:
-                      description: Trait is the type of the trait that rendered the
-                        resource; empty for the workload.
-                      type: string
                   required:
                   - apiVersion
+                  - definition
                   - kind
                   - name
                   type: object
