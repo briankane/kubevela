@@ -401,4 +401,52 @@ spec:
 			g.Expect(trust.Data).NotTo(HaveKey(old))
 		}).WithTimeout(4 * time.Minute).WithPolling(5 * time.Second).Should(Succeed())
 	})
+
+	It("stops trusting a revoked key on every cluster at once, and signs its Components again", func() {
+		app := create(`
+metadata: {name: dispatch-revoke}
+spec:
+  components:
+    - name: cfg
+      type: k8s-objects
+      properties:
+        objects: [{apiVersion: v1, kind: ConfigMap, metadata: {name: revoke-cfg}, data: {k: v}}]
+  policies:
+    - {name: worker, type: topology, properties: {clusters: ["WORKER"], namespace: NAMESPACE}}
+`, true)
+		Eventually(running(app)).WithTimeout(2 * time.Minute).WithPolling(2 * time.Second).Should(Succeed())
+		var revision int64
+		Eventually(func(g Gomega) { revision = applied(workerCtx, app.Name, "cfg", WorkerClusterName)(g) }).
+			WithTimeout(2 * time.Minute).WithPolling(2 * time.Second).Should(Succeed())
+
+		keysKey := client.ObjectKey{Namespace: velatypes.DefaultKubeVelaNS, Name: componentdispatch.SigningKeysSecret}
+		keys := &corev1.Secret{}
+		Expect(k8sClient.Get(hubCtx, keysKey, keys)).To(Succeed())
+		compromised := componentdispatch.ActiveKeyID(keys)
+
+		By("revoking the active key")
+		Eventually(func(g Gomega) {
+			keys := &corev1.Secret{}
+			g.Expect(k8sClient.Get(hubCtx, keysKey, keys)).To(Succeed())
+			metav1.SetMetaDataAnnotation(&keys.ObjectMeta, componentdispatch.AnnotationRevokeSigningKey, compromised)
+			g.Expect(k8sClient.Update(hubCtx, keys)).To(Succeed())
+		}).WithTimeout(30 * time.Second).WithPolling(2 * time.Second).Should(Succeed())
+		Eventually(func(g Gomega) {
+			trust := &corev1.Secret{}
+			g.Expect(k8sClient.Get(workerCtx, client.ObjectKey{Namespace: velatypes.DefaultKubeVelaNS, Name: componentdispatch.TrustSecret}, trust)).To(Succeed())
+			g.Expect(trust.Data).NotTo(HaveKey(compromised))
+		}).WithTimeout(2 * time.Minute).WithPolling(2 * time.Second).Should(Succeed())
+
+		By("signing the Component again with the new key, at the same revision, its resources untouched")
+		Eventually(func(g Gomega) {
+			name := componentFor(g, workerCtx, app.Name, "cfg", WorkerClusterName)
+			g.Expect(name).NotTo(BeEmpty())
+			c := &v1alpha1.Component{}
+			g.Expect(get(workerCtx, name, c)).To(Succeed())
+			g.Expect(c.Spec.Signature.KeyID).NotTo(Equal(compromised))
+		}).WithTimeout(time.Minute).WithPolling(2 * time.Second).Should(Succeed())
+		Eventually(applied(workerCtx, app.Name, "cfg", WorkerClusterName)).
+			WithTimeout(time.Minute).WithPolling(2 * time.Second).Should(Equal(revision))
+		Expect(get(workerCtx, "revoke-cfg", &corev1.ConfigMap{})).To(Succeed())
+	})
 })

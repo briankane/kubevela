@@ -160,3 +160,61 @@ func TestRequestsARotationOnceTheActiveKeyIsTooOld(t *testing.T) {
 	require.False(t, requested(), "a key of unknown age is not rotated at once")
 	require.WithinDuration(t, time.Now(), activeSince(t, cli), time.Minute, "its clock starts now")
 }
+
+func TestRevokesTheKeyAnOperatorNames(t *testing.T) {
+	ctx, cli := context.Background(), fakeClient(t)
+	first, err := EnsureSigningKeys(ctx, cli, "vela-system")
+	require.NoError(t, err)
+	second, err := RotateSigningKey(ctx, cli, "vela-system")
+	require.NoError(t, err)
+
+	revoked, err := RevokeIfRequested(ctx, cli, "vela-system")
+	require.NoError(t, err)
+	require.Empty(t, revoked, "nothing asked")
+
+	setKeysAnnotation(t, cli, AnnotationRevokeSigningKey, first.Active)
+	revoked, err = RevokeIfRequested(ctx, cli, "vela-system")
+	require.NoError(t, err)
+	require.Equal(t, first.Active, revoked)
+	ring, err := EnsureSigningKeys(ctx, cli, "vela-system")
+	require.NoError(t, err)
+	require.NotContains(t, ring.Keys, first.Active, "gone, whatever still carries it")
+	require.Equal(t, second.Active, ring.Active)
+
+	setKeysAnnotation(t, cli, AnnotationRevokeSigningKey, second.Active)
+	revoked, err = RevokeIfRequested(ctx, cli, "vela-system")
+	require.NoError(t, err)
+	require.Equal(t, second.Active, revoked)
+	ring, err = EnsureSigningKeys(ctx, cli, "vela-system")
+	require.NoError(t, err)
+	require.NotContains(t, ring.Keys, second.Active)
+	require.NotEqual(t, second.Active, ring.Active, "revoking the active key signs with a new one")
+
+	setKeysAnnotation(t, cli, AnnotationRevokeSigningKey, "hub-nope")
+	_, err = RevokeIfRequested(ctx, cli, "vela-system")
+	require.ErrorContains(t, err, "hub-nope")
+	secret := &corev1.Secret{}
+	require.NoError(t, cli.Get(ctx, client.ObjectKey{Namespace: "vela-system", Name: SigningKeysSecret}, secret))
+	require.NotContains(t, secret.Annotations, AnnotationRevokeSigningKey, "one request, one answer")
+}
+
+func TestTheKeysTheHubRemovedAreRecorded(t *testing.T) {
+	ctx, cli := context.Background(), fakeClient(t)
+	first, err := EnsureSigningKeys(ctx, cli, "vela-system")
+	require.NoError(t, err)
+	second, err := RotateSigningKey(ctx, cli, "vela-system")
+	require.NoError(t, err)
+	require.NoError(t, RetireSigningKey(ctx, cli, "vela-system", first.Active))
+	setKeysAnnotation(t, cli, AnnotationRevokeSigningKey, second.Active)
+	_, err = RevokeIfRequested(ctx, cli, "vela-system")
+	require.NoError(t, err)
+
+	ring, err := EnsureSigningKeys(ctx, cli, "vela-system")
+	require.NoError(t, err)
+	require.Equal(t, map[string]bool{first.Active: true, second.Active: true}, ring.Removed)
+
+	require.NoError(t, ForgetRemovedKeys(ctx, cli, "vela-system", map[string]bool{first.Active: true}))
+	ring, err = EnsureSigningKeys(ctx, cli, "vela-system")
+	require.NoError(t, err)
+	require.Equal(t, map[string]bool{second.Active: true}, ring.Removed, "only what every cluster has dropped is forgotten")
+}

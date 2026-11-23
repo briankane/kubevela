@@ -44,6 +44,14 @@ const (
 	// AnnotationRotateSigningKey on the signing keys Secret asks for a rotation: the hub adds a
 	// key, makes it the active one, and removes the annotation.
 	AnnotationRotateSigningKey = "component.oam.dev/rotate-signing-key"
+	// AnnotationRevokeSigningKey on the signing keys Secret names a key to stop trusting at once,
+	// whatever still carries it. The hub signs with a new key first if it is the active one, and
+	// removes the annotation.
+	AnnotationRevokeSigningKey = "component.oam.dev/revoke-signing-key"
+	// AnnotationRemovedKeys on the signing keys Secret lists, comma-separated, the keys the hub
+	// retired or revoked that some cluster may still trust, so their leaving is not reported as
+	// foreign.
+	AnnotationRemovedKeys = "component.oam.dev/removed-keys"
 	// AnnotationActiveSince on the signing keys Secret is when the active key became active, in
 	// RFC 3339.
 	AnnotationActiveSince = "component.oam.dev/active-since"
@@ -56,6 +64,10 @@ const (
 type KeyRing struct {
 	Active string
 	Keys   map[string]ed25519.PrivateKey
+	// Removed is the keys the hub retired or revoked that some cluster may still trust.
+	Removed map[string]bool
+	// ActiveSince is when the active key became active; zero if the Secret does not say.
+	ActiveSince time.Time
 }
 
 // Signer signs with the active key.
@@ -201,6 +213,50 @@ func RequestRotationIfOlder(ctx context.Context, cli client.Client, namespace st
 	})
 }
 
+// RevokeIfRequested removes the key AnnotationRevokeSigningKey names, adding a new active key
+// first if it is the active one, and removes the annotation in the same write. It returns the
+// key it revoked, if any; a key the Secret does not hold is an error, and the request is spent.
+func RevokeIfRequested(ctx context.Context, cli client.Client, namespace string) (string, error) {
+	var revoked string
+	var unknown error
+	err := retry.RetryOnConflict(retry.DefaultRetry, func() error {
+		revoked, unknown = "", nil
+		secret := &corev1.Secret{}
+		err := cli.Get(ctx, client.ObjectKey{Namespace: namespace, Name: SigningKeysSecret}, secret)
+		if kerrors.IsNotFound(err) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		id, ok := secret.Annotations[AnnotationRevokeSigningKey]
+		if !ok {
+			return nil
+		}
+		delete(secret.Annotations, AnnotationRevokeSigningKey)
+		if _, held := secret.Data[id]; !held || id == activeKey {
+			unknown = fmt.Errorf("cannot revoke component signing key %q: %s/%s holds no such key", id, namespace, SigningKeysSecret)
+			return cli.Update(ctx, secret)
+		}
+		if ActiveKeyID(secret) == id {
+			if err := addActiveKey(secret); err != nil {
+				return err
+			}
+		}
+		delete(secret.Data, id)
+		markRemoved(secret, id)
+		if err := cli.Update(ctx, secret); err != nil {
+			return err
+		}
+		revoked = id
+		return nil
+	})
+	if err != nil {
+		return "", err
+	}
+	return revoked, unknown
+}
+
 // RetireSigningKey removes a key that is no longer active.
 func RetireSigningKey(ctx context.Context, cli client.Client, namespace, keyID string) error {
 	return retry.RetryOnConflict(retry.DefaultRetry, func() error {
@@ -215,8 +271,54 @@ func RetireSigningKey(ctx context.Context, cli client.Client, namespace, keyID s
 			return nil
 		}
 		delete(secret.Data, keyID)
+		markRemoved(secret, keyID)
 		return cli.Update(ctx, secret)
 	})
+}
+
+// ForgetRemovedKeys drops ids from the removed keys, once no cluster trusts them.
+func ForgetRemovedKeys(ctx context.Context, cli client.Client, namespace string, ids map[string]bool) error {
+	return retry.RetryOnConflict(retry.DefaultRetry, func() error {
+		secret := &corev1.Secret{}
+		if err := cli.Get(ctx, client.ObjectKey{Namespace: namespace, Name: SigningKeysSecret}, secret); err != nil {
+			return err
+		}
+		removed := removedKeys(secret)
+		for id := range ids {
+			delete(removed, id)
+		}
+		setRemoved(secret, removed)
+		return cli.Update(ctx, secret)
+	})
+}
+
+func removedKeys(secret *corev1.Secret) map[string]bool {
+	removed := map[string]bool{}
+	for _, id := range strings.Split(secret.Annotations[AnnotationRemovedKeys], ",") {
+		if id != "" {
+			removed[id] = true
+		}
+	}
+	return removed
+}
+
+func markRemoved(secret *corev1.Secret, id string) {
+	removed := removedKeys(secret)
+	removed[id] = true
+	setRemoved(secret, removed)
+}
+
+func setRemoved(secret *corev1.Secret, removed map[string]bool) {
+	if len(removed) == 0 {
+		delete(secret.Annotations, AnnotationRemovedKeys)
+		return
+	}
+	ids := make([]string, 0, len(removed))
+	for id := range removed {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	metav1.SetMetaDataAnnotation(&secret.ObjectMeta, AnnotationRemovedKeys, strings.Join(ids, ","))
 }
 
 // ActiveKeyID is the ID of the key the signing keys Secret signs with.
@@ -240,7 +342,10 @@ func addActiveKey(secret *corev1.Secret) error {
 }
 
 func ringFromSecret(secret *corev1.Secret) (*KeyRing, error) {
-	ring := &KeyRing{Active: string(secret.Data[activeKey]), Keys: map[string]ed25519.PrivateKey{}}
+	ring := &KeyRing{Active: string(secret.Data[activeKey]), Keys: map[string]ed25519.PrivateKey{}, Removed: removedKeys(secret)}
+	if since, err := time.Parse(time.RFC3339, secret.Annotations[AnnotationActiveSince]); err == nil {
+		ring.ActiveSince = since
+	}
 	for id, seed := range secret.Data {
 		if id == activeKey {
 			continue

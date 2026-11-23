@@ -21,7 +21,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
+	"strings"
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
@@ -34,6 +36,7 @@ import (
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/pkg/componentdispatch"
+	"github.com/oam-dev/kubevela/pkg/monitor/metrics"
 	"github.com/oam-dev/kubevela/pkg/multicluster"
 )
 
@@ -92,10 +95,6 @@ type TrustPusher struct {
 	Interval time.Duration
 	// MaxKeyAge, when set, rotates the signing key once it has been active for longer.
 	MaxKeyAge time.Duration
-
-	// retired holds the keys this pusher retired, which leave each cluster's trust without being
-	// reported as foreign.
-	retired map[string]bool
 }
 
 // Start pushes on every interval until ctx ends.
@@ -121,11 +120,19 @@ func (p *TrustPusher) Start(ctx context.Context) error {
 // NeedLeaderElection is true: one replica pushes.
 func (p *TrustPusher) NeedLeaderElection() bool { return true }
 
-// Push rotates the signing key if an operator asked for it or it is older than MaxKeyAge,
-// retires keys no Component carries, then writes the trusted keys to every cluster and reports
-// keys it did not issue.
+// Push revokes a key if an operator asked for it, rotates the signing key if asked or if it is
+// older than MaxKeyAge, retires keys no Component carries, then writes the trusted keys to every
+// cluster and reports keys it did not issue.
 func (p *TrustPusher) Push(ctx context.Context) error {
 	keys := componentdispatch.ReadThrough{Client: p.Client, Reader: p.Reader}
+	revoked, err := componentdispatch.RevokeIfRequested(ctx, keys, p.Namespace)
+	if err != nil {
+		p.Recorder.Eventf(p.signingKeysRef(), corev1.EventTypeWarning, "RevokeSigningKeyFailed", "%v", err)
+	}
+	if revoked != "" {
+		p.Recorder.Eventf(p.signingKeysRef(), corev1.EventTypeNormal, "RevokedSigningKey",
+			"component signing key %s revoked: no cluster trusts it from this push on, and Components it signed are signed again", revoked)
+	}
 	if p.MaxKeyAge > 0 {
 		if err := componentdispatch.RequestRotationIfOlder(ctx, keys, p.Namespace, p.MaxKeyAge); err != nil {
 			return fmt.Errorf("checking the component signing key's age: %w", err)
@@ -152,7 +159,7 @@ func (p *TrustPusher) Push(ctx context.Context) error {
 	// Never in the pass that rotated: a reconcile that read the keys before may still sign with
 	// the old one.
 	if !rotated {
-		retired, err := p.retireUnused(ctx, keys, ring, all)
+		retired, holders, err := p.retireUnused(ctx, keys, ring, all)
 		if err != nil {
 			errs = append(errs, err)
 		}
@@ -161,23 +168,38 @@ func (p *TrustPusher) Push(ctx context.Context) error {
 				return err
 			}
 		}
+		p.reportPileUp(ring, holders, err)
+	}
+	metrics.ComponentSigningKeys.Set(float64(len(ring.Keys)))
+	if ring.ActiveSince.IsZero() {
+		metrics.ComponentSigningKeyAge.Set(0)
+	} else {
+		metrics.ComponentSigningKeyAge.Set(time.Since(ring.ActiveSince).Seconds())
 	}
 	want := componentdispatch.TrustSecretData(ring)
+	pushed := true
 	for _, cluster := range all {
-		if err := p.pushTo(multicluster.ContextWithClusterName(ctx, cluster), cluster, want); err != nil {
+		if err := p.pushTo(multicluster.ContextWithClusterName(ctx, cluster), cluster, want, ring.Removed); err != nil {
+			pushed = false
 			errs = append(errs, fmt.Errorf("cluster %s: %w", cluster, err))
+		}
+	}
+	if pushed && len(ring.Removed) > 0 {
+		if err := componentdispatch.ForgetRemovedKeys(ctx, keys, p.Namespace, ring.Removed); err != nil {
+			errs = append(errs, err)
 		}
 	}
 	return errors.Join(errs...)
 }
 
 // retireUnused retires every key other than the active one that no Component on any cluster
-// is signed with or has sealed values to. A cluster it cannot list holds every key in use.
-func (p *TrustPusher) retireUnused(ctx context.Context, keys client.Client, ring *componentdispatch.KeyRing, clusters []string) (bool, error) {
+// is signed with or has sealed values to, and returns the Components holding each key it keeps.
+// A cluster it cannot list holds every key in use.
+func (p *TrustPusher) retireUnused(ctx context.Context, keys client.Client, ring *componentdispatch.KeyRing, clusters []string) (bool, map[string][]string, error) {
 	if len(ring.Keys) < 2 {
-		return false, nil
+		return false, nil, nil
 	}
-	inUse := map[string]bool{ring.Active: true}
+	holders := map[string][]string{}
 	for _, cluster := range clusters {
 		list := &v1alpha1.ComponentList{}
 		err := p.Reader.List(multicluster.ContextWithClusterName(ctx, cluster), list)
@@ -185,33 +207,67 @@ func (p *TrustPusher) retireUnused(ctx context.Context, keys client.Client, ring
 			continue // no Component API there, so no Components
 		}
 		if err != nil {
-			return false, fmt.Errorf("listing Components on cluster %s to retire signing keys: %w", cluster, err)
+			return false, nil, fmt.Errorf("listing Components on cluster %s to retire signing keys: %w", cluster, err)
 		}
 		for _, c := range list.Items {
-			inUse[c.Spec.Signature.KeyID] = true
-			inUse[c.Status.SealedWith] = true
+			holder := cluster + "/" + c.Namespace + "/" + c.Name
+			for _, id := range []string{c.Spec.Signature.KeyID, c.Status.SealedWith} {
+				if id != "" && id != ring.Active && !slices.Contains(holders[id], holder) {
+					holders[id] = append(holders[id], holder)
+				}
+			}
 		}
 	}
 	retired := false
 	for id := range ring.Keys {
-		if inUse[id] {
+		if id == ring.Active || len(holders[id]) > 0 {
 			continue
 		}
 		if err := componentdispatch.RetireSigningKey(ctx, keys, p.Namespace, id); err != nil {
-			return retired, fmt.Errorf("retiring component signing key %s: %w", id, err)
+			return retired, holders, fmt.Errorf("retiring component signing key %s: %w", id, err)
 		}
 		retired = true
-		if p.retired == nil {
-			p.retired = map[string]bool{}
-		}
-		p.retired[id] = true
 		p.Recorder.Eventf(p.signingKeysRef(), corev1.EventTypeNormal, "RetiredSigningKey",
 			"component signing key %s retired: no Component carries it", id)
 	}
-	return retired, nil
+	return retired, holders, nil
 }
 
-func (p *TrustPusher) pushTo(ctx context.Context, cluster string, want map[string][]byte) error {
+// maxHeldKeys is the active key and one waiting to retire: more means a rotation started before
+// the last one finished.
+const maxHeldKeys = 2
+
+// reportPileUp warns when the hub holds more keys than one rotation needs, naming what holds
+// each old key, or why the hub could not tell.
+func (p *TrustPusher) reportPileUp(ring *componentdispatch.KeyRing, holders map[string][]string, listErr error) {
+	if len(ring.Keys) <= maxHeldKeys {
+		return
+	}
+	var held []string
+	for id := range ring.Keys {
+		if id == ring.Active {
+			continue
+		}
+		switch hs := holders[id]; {
+		case listErr != nil:
+			held = append(held, id)
+		case len(hs) > 3:
+			held = append(held, fmt.Sprintf("%s (%s and %d more)", id, strings.Join(hs[:3], ", "), len(hs)-3))
+		default:
+			held = append(held, fmt.Sprintf("%s (%s)", id, strings.Join(hs, ", ")))
+		}
+	}
+	sort.Strings(held)
+	why := "Components still carry them"
+	if listErr != nil {
+		why = listErr.Error()
+	}
+	p.Recorder.Eventf(p.signingKeysRef(), corev1.EventTypeWarning, "SigningKeysPilingUp",
+		"the hub holds %d component signing keys, so an earlier rotation has not retired its key: %s: %s",
+		len(ring.Keys), why, strings.Join(held, "; "))
+}
+
+func (p *TrustPusher) pushTo(ctx context.Context, cluster string, want map[string][]byte, removed map[string]bool) error {
 	secret := &corev1.Secret{}
 	err := p.Reader.Get(ctx, client.ObjectKey{Namespace: p.Namespace, Name: componentdispatch.TrustSecret}, secret)
 	if kerrors.IsNotFound(err) {
@@ -226,7 +282,7 @@ func (p *TrustPusher) pushTo(ctx context.Context, cluster string, want map[strin
 	if sameData(secret.Data, want) {
 		return nil
 	}
-	if foreign := foreignKeys(secret.Data, want, p.retired); len(foreign) > 0 {
+	if foreign := foreignKeys(secret.Data, want, removed); len(foreign) > 0 {
 		p.Recorder.Eventf(p.signingKeysRef(), corev1.EventTypeWarning, "ForeignTrustedKey",
 			"cluster %s trusted component signing keys the hub did not issue, now removed: %v", cluster, foreign)
 	}
@@ -252,12 +308,12 @@ func sameData(a, b map[string][]byte) bool {
 }
 
 // foreignKeys lists the entries in have that are absent from, or differ in, want, other than
-// those of a retired key that are simply absent.
-func foreignKeys(have, want map[string][]byte, retired map[string]bool) []string {
+// those of a key the hub removed.
+func foreignKeys(have, want map[string][]byte, removed map[string]bool) []string {
 	var out []string
 	for k, v := range have {
 		w, ok := want[k]
-		if !ok && retired[componentdispatch.TrustEntryKeyID(k)] {
+		if !ok && removed[componentdispatch.TrustEntryKeyID(k)] {
 			continue
 		}
 		if !ok || !bytes.Equal(v, w) {

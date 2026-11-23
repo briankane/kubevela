@@ -25,6 +25,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/prometheus/client_golang/prometheus/testutil"
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -32,6 +33,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/oam-dev/kubevela/pkg/componentdispatch"
+	"github.com/oam-dev/kubevela/pkg/monitor/metrics"
 )
 
 func trustNamespace(t *testing.T) string {
@@ -196,4 +198,107 @@ func TestRotatesAKeyOlderThanTheMaximumAge(t *testing.T) {
 	require.NoError(t, err)
 	require.NotEqual(t, before.Active, after.Active)
 	require.Contains(t, <-events.Events, "RotatedSigningKey")
+}
+
+// A revoked key leaves every cluster's trust on the next push, even while Components carry it.
+func TestRevokesAKeyAtOnce(t *testing.T) {
+	h := newHub(t)
+	ctx, ns := context.Background(), h.ns
+	events := record.NewFakeRecorder(50)
+	pusher := newPusher(ns, events)
+	require.NoError(t, pusher.Push(ctx))
+	old, err := componentdispatch.EnsureSigningKeys(ctx, testClient, ns)
+	require.NoError(t, err)
+	_, err = componentdispatch.RotateSigningKey(ctx, testClient, ns)
+	require.NoError(t, err)
+	c, _ := h.component("backend", 1, ready(h, "yes"), nil)
+	c.Spec.Signature.KeyID = old.Active
+	require.NoError(t, testClient.Create(ctx, c))
+	require.NoError(t, pusher.Push(ctx))
+
+	signing := &corev1.Secret{}
+	require.NoError(t, testClient.Get(ctx, client.ObjectKey{Namespace: ns, Name: componentdispatch.SigningKeysSecret}, signing))
+	metav1.SetMetaDataAnnotation(&signing.ObjectMeta, componentdispatch.AnnotationRevokeSigningKey, old.Active)
+	require.NoError(t, testClient.Update(ctx, signing))
+	require.NoError(t, pusher.Push(ctx))
+
+	keys, err := SecretKeySource{Reader: testClient, Namespace: ns}.TrustedKeys(ctx)
+	require.NoError(t, err)
+	require.NotContains(t, keys, old.Active, "no longer trusted, though a Component carries it")
+	close(events.Events)
+	var reasons []string
+	for event := range events.Events {
+		require.NotContains(t, event, "ForeignTrustedKey", "a key the hub revoked is not foreign")
+		reasons = append(reasons, event)
+	}
+	require.Contains(t, strings.Join(reasons, "\n"), "RevokedSigningKey")
+}
+
+// A key one leader removed and did not push before it stopped is no more foreign to the next.
+func TestAKeyAnEarlierLeaderRemovedIsNotForeign(t *testing.T) {
+	ctx, ns := context.Background(), trustNamespace(t)
+	require.NoError(t, newPusher(ns, record.NewFakeRecorder(10)).Push(ctx))
+	old, err := componentdispatch.EnsureSigningKeys(ctx, testClient, ns)
+	require.NoError(t, err)
+	_, err = componentdispatch.RotateSigningKey(ctx, testClient, ns)
+	require.NoError(t, err)
+	require.NoError(t, newPusher(ns, record.NewFakeRecorder(10)).Push(ctx))
+	require.NoError(t, componentdispatch.RetireSigningKey(ctx, testClient, ns, old.Active))
+
+	events := record.NewFakeRecorder(10)
+	require.NoError(t, newPusher(ns, events).Push(ctx))
+	keys, err := SecretKeySource{Reader: testClient, Namespace: ns}.TrustedKeys(ctx)
+	require.NoError(t, err)
+	require.NotContains(t, keys, old.Active)
+	close(events.Events)
+	for event := range events.Events {
+		require.NotContains(t, event, "ForeignTrustedKey")
+	}
+	signing := &corev1.Secret{}
+	require.NoError(t, testClient.Get(ctx, client.ObjectKey{Namespace: ns, Name: componentdispatch.SigningKeysSecret}, signing))
+	require.NotContains(t, signing.Annotations, componentdispatch.AnnotationRemovedKeys, "forgotten once every cluster has dropped it")
+}
+
+// More than two keys means a rotation started before the last one retired its key: the push
+// warns, naming the keys and what holds them, and the key count and age are metrics.
+func TestReportsKeysPilingUp(t *testing.T) {
+	h := newHub(t)
+	ctx, ns := context.Background(), h.ns
+	events := record.NewFakeRecorder(50)
+	pusher := newPusher(ns, events)
+	require.NoError(t, pusher.Push(ctx))
+	first, err := componentdispatch.EnsureSigningKeys(ctx, testClient, ns)
+	require.NoError(t, err)
+	second, err := componentdispatch.RotateSigningKey(ctx, testClient, ns)
+	require.NoError(t, err)
+	c, _ := h.component("backend", 1, ready(h, "yes"), nil)
+	c.Spec.Signature.KeyID = first.Active
+	require.NoError(t, testClient.Create(ctx, c))
+	c = h.get("backend")
+	c.Status.SealedWith = second.Active
+	require.NoError(t, testClient.Status().Update(ctx, c))
+	require.NoError(t, pusher.Push(ctx))
+	require.Equal(t, 2.0, testutil.ToFloat64(metrics.ComponentSigningKeys))
+
+	_, err = componentdispatch.RotateSigningKey(ctx, testClient, ns)
+	require.NoError(t, err)
+	signing := &corev1.Secret{}
+	require.NoError(t, testClient.Get(ctx, client.ObjectKey{Namespace: ns, Name: componentdispatch.SigningKeysSecret}, signing))
+	metav1.SetMetaDataAnnotation(&signing.ObjectMeta, componentdispatch.AnnotationActiveSince, time.Now().Add(-time.Hour).UTC().Format(time.RFC3339))
+	require.NoError(t, testClient.Update(ctx, signing))
+	require.NoError(t, pusher.Push(ctx))
+	require.Equal(t, 3.0, testutil.ToFloat64(metrics.ComponentSigningKeys))
+	require.InDelta(t, time.Hour.Seconds(), testutil.ToFloat64(metrics.ComponentSigningKeyAge), 60)
+
+	close(events.Events)
+	var warning string
+	for event := range events.Events {
+		if strings.Contains(event, "SigningKeysPilingUp") {
+			warning = event
+		}
+	}
+	require.Contains(t, warning, "Warning")
+	require.Contains(t, warning, first.Active)
+	require.Contains(t, warning, second.Active)
+	require.Contains(t, warning, "backend", "names the Component holding it")
 }

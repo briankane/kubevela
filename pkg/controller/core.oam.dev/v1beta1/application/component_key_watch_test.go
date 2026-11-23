@@ -42,14 +42,19 @@ func signingKeys(active string, annotations map[string]string) *corev1.Secret {
 	}
 }
 
-// Only a new active key sends dispatched Applications to re-sign; the hub's own stamps and a
-// request for a rotation do not.
+// A new active key, or a key leaving, sends dispatched Applications to re-sign; the hub's own
+// stamps and a request for a rotation do not.
 func TestReSignsWhenTheActiveKeyChanges(t *testing.T) {
 	update := func(old, new *corev1.Secret) bool {
 		return activeKeyChanged().Update(ctrlEvent.TypedUpdateEvent[*corev1.Secret]{ObjectOld: old, ObjectNew: new})
 	}
 	require.True(t, update(signingKeys("hub-1", nil), signingKeys("hub-2", nil)))
 	require.False(t, update(signingKeys("hub-1", nil), signingKeys("hub-1", map[string]string{componentdispatch.AnnotationRotateSigningKey: "now"})))
+	revoked := signingKeys("hub-2", nil)
+	withOld := signingKeys("hub-2", nil)
+	withOld.Data["hub-1"] = make([]byte, 32)
+	require.True(t, update(withOld, revoked), "a key leaving re-signs whatever it signed")
+	require.False(t, update(revoked, withOld), "a key arriving signs nothing until it is active")
 	require.False(t, activeKeyChanged().Create(ctrlEvent.TypedCreateEvent[*corev1.Secret]{Object: signingKeys("hub-1", nil)}), "a new Secret has signed nothing yet")
 }
 
