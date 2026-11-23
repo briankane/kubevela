@@ -131,9 +131,21 @@ Trust therefore rests on write access to `vela-system` in the target cluster. An
 On request or on a schedule, with an overlap window:
 
 1. An operator annotates `vela-component-signing-keys` with `component.oam.dev/rotate-signing-key`. On its next pass the trust push generates a new key, makes it the active one, removes the annotation and pushes both keys everywhere.
-2. Each dispatched Application re-signs its Components with the new key on its next reconcile, at the same revision, since the spec is unchanged.
+2. The application controller watches the signing keys Secret and, once another key is active, reconciles every dispatched Application, which re-signs its Components with the new key at the same revision, since the spec is unchanged.
 3. On a later pass, a key that is not active and that no Component on any cluster is signed with, or has sealed values to (`status.sealedWith`), is retired: deleted from the signing keys and dropped from every cluster's trust. A cluster the hub cannot list holds every key in use.
 
 With `--component-signing-key-max-age` set (off by default), the trust push sets the same annotation itself once the active key has been active for longer, going by `component.oam.dev/active-since` on the signing keys Secret. A Secret without that annotation starts its clock when first seen, so turning the schedule on never rotates at once. While a cluster cannot be listed, scheduled rotations add keys that none retire until it can.
 
-There is no rotation timer to get wrong; a scheduled rotation can trigger step 1 later without changing the rest.
+The hub holds the active key and, during a rotation, the one it replaces. When it holds more, an earlier rotation has not retired its key: the trust push records a `SigningKeysPilingUp` warning on the signing keys Secret, naming each old key and the Components that carry it (or the cluster it could not list), and reports `kubevela_component_signing_keys` and `kubevela_component_signing_key_age_seconds`.
+
+The keys the hub retired or revoked, until every cluster has dropped them, are listed in `component.oam.dev/removed-keys` on the signing keys Secret, so their leaving a cluster's trust is never reported as foreign, whichever replica pushes next.
+
+### Revocation
+
+A key that may have leaked cannot wait for its Components to move off it. An operator annotates `vela-component-signing-keys` with `component.oam.dev/revoke-signing-key: <key ID>`, and on its next pass the trust push:
+
+1. makes a new key active first, if the revoked key is the active one;
+2. deletes the revoked key, whatever still carries it, removes the annotation, and pushes, so no cluster trusts the key from then on;
+3. and, as a key has left the Secret, the application controller reconciles every dispatched Application, which re-signs its Components with the active key.
+
+Until a Component is re-signed, vela-agent refuses its spec (`UntrustedKey`) and leaves its applied resources as they are. Values sealed to the revoked key cannot be opened by the hub until vela-agent observes them again and seals them to the new one. A request naming a key the hub does not hold is spent, and recorded as a `RevokeSigningKeyFailed` warning.

@@ -57,12 +57,21 @@ func (r *Reconciler) watchSigningKeys(mgr ctrl.Manager, namespace string) (sourc
 		ctrlHandler.TypedEnqueueRequestsFromMapFunc(r.dispatchedApplications), activeKeyChanged()), nil
 }
 
-// activeKeyChanged passes an update to the signing keys that makes another key the active one.
+// activeKeyChanged passes an update to the signing keys that makes another key the active one,
+// or removes a key: a revoked key's Components are signed again at once.
 func activeKeyChanged() predicate.TypedFuncs[*corev1.Secret] {
 	return predicate.TypedFuncs[*corev1.Secret]{
 		CreateFunc: func(ctrlEvent.TypedCreateEvent[*corev1.Secret]) bool { return false },
 		UpdateFunc: func(e ctrlEvent.TypedUpdateEvent[*corev1.Secret]) bool {
-			return componentdispatch.ActiveKeyID(e.ObjectOld) != componentdispatch.ActiveKeyID(e.ObjectNew)
+			if componentdispatch.ActiveKeyID(e.ObjectOld) != componentdispatch.ActiveKeyID(e.ObjectNew) {
+				return true
+			}
+			for id := range e.ObjectOld.Data {
+				if _, ok := e.ObjectNew.Data[id]; !ok {
+					return true
+				}
+			}
+			return false
 		},
 		DeleteFunc:  func(ctrlEvent.TypedDeleteEvent[*corev1.Secret]) bool { return false },
 		GenericFunc: func(ctrlEvent.TypedGenericEvent[*corev1.Secret]) bool { return false },
