@@ -55,7 +55,7 @@ func TestCRDSDK(t *testing.T) {
 	}
 
 	t.Run("go", func(t *testing.T) {
-		code, err := structured.GenerateCRDSDK("go", crd, "", structured.PackageSDK{GoPackage: "widgets"})
+		_, code, err := structured.GenerateCRDSDK("go", crd, "", structured.PackageSDK{GoPackage: "widgets"})
 		require.NoError(t, err)
 		dir, err := os.MkdirTemp(".", "zz-crdsdk-")
 		require.NoError(t, err)
@@ -108,7 +108,7 @@ func main() {
 		if _, statErr := os.Stat(tsc); err != nil || statErr != nil {
 			t.Skip("no node or TypeScript compiler (set TSC)")
 		}
-		code, err := structured.GenerateCRDSDK("ts", crd, "", structured.PackageSDK{TSImport: "../ts"})
+		_, code, err := structured.GenerateCRDSDK("ts", crd, "", structured.PackageSDK{TSImport: "../ts"})
 		require.NoError(t, err)
 		dir, err := os.MkdirTemp("../sdk", "zz-crdsdk-")
 		require.NoError(t, err)
@@ -156,7 +156,7 @@ console.log(define({
 		if err != nil {
 			t.Skip("no kotlinc")
 		}
-		code, err := structured.GenerateCRDSDK("kt", crd, "", structured.PackageSDK{KtPackage: "com.example.widgets"})
+		_, code, err := structured.GenerateCRDSDK("kt", crd, "", structured.PackageSDK{KtPackage: "com.example.widgets"})
 		require.NoError(t, err)
 		dir := t.TempDir()
 		require.NoError(t, os.WriteFile(filepath.Join(dir, "Widgets.kt"), []byte(code), 0o600))
@@ -206,7 +206,7 @@ fun main() {
 		if err != nil {
 			t.Skip("no cargo")
 		}
-		code, err := structured.GenerateCRDSDK("rs", crd, "", structured.PackageSDK{})
+		_, code, err := structured.GenerateCRDSDK("rs", crd, "", structured.PackageSDK{})
 		require.NoError(t, err)
 		sdkRs, err := filepath.Abs("../sdk/rust")
 		require.NoError(t, err)
@@ -270,7 +270,7 @@ fn main() {
 		if err != nil {
 			t.Skip("no python3")
 		}
-		code, err := structured.GenerateCRDSDK("py", crd, "", structured.PackageSDK{})
+		_, code, err := structured.GenerateCRDSDK("py", crd, "", structured.PackageSDK{})
 		require.NoError(t, err)
 		dir := t.TempDir()
 		require.NoError(t, os.WriteFile(filepath.Join(dir, "widgets.py"), []byte(code), 0o600))
@@ -305,7 +305,7 @@ print(define("workflow-step", "w", {"description": "A widget", "run": {"widget":
 	})
 
 	t.Run("cue", func(t *testing.T) {
-		code, err := structured.GenerateCRDSDK("cue", crd, "", structured.PackageSDK{})
+		_, code, err := structured.GenerateCRDSDK("cue", crd, "", structured.PackageSDK{})
 		require.NoError(t, err)
 		require.Contains(t, code, "package example\n")
 		// vela/k8s inlined: its definitions and the generated ones in one file.

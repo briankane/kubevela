@@ -168,13 +168,20 @@ func oneLine(s string) string {
 // GenerateCRDSDK writes the kinds of the CRDs in src, a YAML stream, in lang
 // (go, ts, py, kt, rs or cue), each at version or the version it stores: a
 // kind's type and those nested in it, typed as the SDK's own Kubernetes
-// types are, and a constructor setting its apiVersion and kind.
-func GenerateCRDSDK(lang string, src []byte, version string, o PackageSDK) (string, error) {
+// types are, and a constructor setting its apiVersion and kind. name is the
+// package a file of them is named after by default: the first label of the
+// group of the kind first by name.
+func GenerateCRDSDK(lang string, src []byte, version string, o PackageSDK) (name, code string, err error) {
 	kinds, err := readCRDs(src, version)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	sort.Slice(kinds, func(i, j int) bool { return kinds[i].kind < kinds[j].kind })
+	code, err = crdCode(lang, kinds, o)
+	return crdPackage(kinds), code, err
+}
+
+func crdCode(lang string, kinds []crdKind, o PackageSDK) (string, error) {
 	switch lang {
 	case "go":
 		return crdGo(kinds, o.GoPackage)

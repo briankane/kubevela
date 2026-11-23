@@ -126,6 +126,7 @@ func DefinitionCommandGroup(c common.Args, order string, ioStreams util.IOStream
 		NewCapabilityShowCommand(c, "", ioStreams),
 		NewDefinitionGenAPICommand(c),
 		NewDefinitionGenCUECommand(c, ioStreams),
+		NewDefinitionGenTypesCommand(c),
 		NewDefinitionGenDocCommand(c, ioStreams),
 		// Module commands for Go definition modules
 		NewDefinitionInitModuleCommand(c, ioStreams),
