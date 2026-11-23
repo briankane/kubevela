@@ -102,6 +102,8 @@ type mirrorer struct {
 	written map[string]bool
 	// emit writes a mirror; Go's by default.
 	emit func(name, doc string, fields []mirrorField)
+	// extern are types the SDK already mirrors, referred to and not written.
+	extern map[string]bool
 }
 
 // plain is t's Go type as a value; a struct gets a mirror, named owner+field
@@ -119,6 +121,9 @@ func (m *mirrorer) plain(owner, field string, t *genType) (plain, mirror string)
 	case "number":
 		return "float64", ""
 	case "ref":
+		if m.extern[t.ref] {
+			return t.ref, t.ref
+		}
 		if r, ok := m.model[t.ref]; ok && r.kind == "struct" && !r.open {
 			m.write(t.ref, "", r)
 			return t.ref, t.ref
