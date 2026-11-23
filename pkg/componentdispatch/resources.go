@@ -64,7 +64,7 @@ func ExpandComponents(ctx context.Context, cli client.Reader, mrs []v1beta1.Mana
 							APIVersion: res.APIVersion, Kind: res.Kind, Namespace: res.Namespace, Name: res.Name,
 						},
 					},
-					OAMObjectReference: common.OAMObjectReference{Component: mr.Component, Trait: res.Trait},
+					OAMObjectReference: common.OAMObjectReference{Component: mr.Component, Trait: res.Definition.Trait()},
 				})
 			}
 			expanded[i] = out

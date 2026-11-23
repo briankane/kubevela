@@ -62,7 +62,7 @@ func readerWith(t *testing.T, objs ...client.Object) client.WithWatch {
 func TestListsWhatVelaAgentAppliedInPlaceOfEachComponent(t *testing.T) {
 	cli := readerWith(t, dispatched("shop-web-worker",
 		v1alpha1.ComponentAppliedResource{APIVersion: "apps/v1", Kind: "Deployment", Namespace: "team-a", Name: "web", Role: "output"},
-		v1alpha1.ComponentAppliedResource{APIVersion: "v1", Kind: "Service", Namespace: "team-a", Name: "web", Role: "outputs.service", Trait: "gateway"},
+		v1alpha1.ComponentAppliedResource{APIVersion: "v1", Kind: "Service", Namespace: "team-a", Name: "web", Role: "outputs.service", Definition: v1alpha1.ComponentResourceDefinition{Kind: v1alpha1.DefinitionTrait, Type: "gateway"}},
 	))
 	got := ExpandComponents(context.Background(), cli, []v1beta1.ManagedResource{
 		record("worker", v1alpha1.SchemeGroupVersion.String(), v1alpha1.ComponentKind, "shop-web-worker", "web"),

@@ -91,7 +91,7 @@ func healthSubject(s v1alpha1.ComponentHealthSubject, resources []v1alpha1.Compo
 	}
 	subject := componenthealth.Subject{Status: request}
 	for _, res := range resources {
-		if res.Trait != trait {
+		if res.Definition.Trait() != trait {
 			continue
 		}
 		ref := componenthealth.ResourceRef{APIVersion: res.APIVersion, Kind: res.Kind, Namespace: res.Namespace, Name: res.Name}
@@ -183,7 +183,7 @@ func (r *Reconciler) liveResource(ctx context.Context, resources []v1alpha1.Comp
 		if resources[i].Role != role {
 			continue
 		}
-		if res == nil || (res.Trait != "" && resources[i].Trait == "") {
+		if res == nil || (res.Definition.Kind == v1alpha1.DefinitionTrait && resources[i].Definition.Kind == v1alpha1.DefinitionComponent) {
 			res = &resources[i]
 		}
 	}

@@ -205,9 +205,10 @@ func (h *AppHandler) componentTarget(wl *appfile.Component, cluster, overrideNam
 func (h *AppHandler) renderedComponent(wl *appfile.Component, workload *unstructured.Unstructured,
 	traits []*unstructured.Unstructured, cluster, overrideNamespace, replicaKey string) (renderedComponent, error) {
 	r := renderedComponent{
-		target:    h.componentTarget(wl, cluster, overrideNamespace, replicaKey),
-		terraform: wl.CapabilityCategory == types.TerraformCategory,
-		context:   definition.GetBaseContextLabels(wl.Ctx),
+		target:        h.componentTarget(wl, cluster, overrideNamespace, replicaKey),
+		terraform:     wl.CapabilityCategory == types.TerraformCategory,
+		componentType: wl.Type,
+		context:       definition.GetBaseContextLabels(wl.Ctx),
 	}
 	policies, err := appkeeper.Policies(h.app)
 	if err != nil {

@@ -111,9 +111,8 @@ type ComponentResource struct {
 	// Role is how health CUE refers to the resource: "output", or "outputs.<name>".
 	// +optional
 	Role string `json:"role,omitempty"`
-	// Trait is the type of the trait that rendered the resource; empty for the workload.
-	// +optional
-	Trait string `json:"trait,omitempty"`
+	// Definition is the definition that rendered the resource.
+	Definition ComponentResourceDefinition `json:"definition"`
 	// SHA256 is the hash of the resource as it appears in the payload.
 	SHA256 string `json:"sha256"`
 }
@@ -253,7 +252,29 @@ type ComponentAppliedResource struct {
 	// Role is the resource's role in spec.resources: "output", or "outputs.<name>".
 	// +optional
 	Role string `json:"role,omitempty"`
-	// Trait is the type of the trait that rendered the resource; empty for the workload.
-	// +optional
-	Trait string `json:"trait,omitempty"`
+	// Definition is the definition that rendered the resource.
+	Definition ComponentResourceDefinition `json:"definition"`
+}
+
+// Kinds of definition a ComponentResourceDefinition names.
+const (
+	DefinitionComponent = "Component"
+	DefinitionTrait     = "Trait"
+)
+
+// ComponentResourceDefinition is the definition that rendered a resource: the component's own
+// type for its workload and auxiliary outputs, or a trait's type.
+type ComponentResourceDefinition struct {
+	// +kubebuilder:validation:Enum=Component;Trait
+	Kind string `json:"kind"`
+	// Type is the ComponentDefinition or TraitDefinition name.
+	Type string `json:"type"`
+}
+
+// Trait is the type of the trait that rendered the resource; empty for a component's own.
+func (d ComponentResourceDefinition) Trait() string {
+	if d.Kind == DefinitionTrait {
+		return d.Type
+	}
+	return ""
 }

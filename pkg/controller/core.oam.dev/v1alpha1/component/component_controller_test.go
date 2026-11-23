@@ -138,7 +138,10 @@ func (h *hub) component(name string, rev int64, resources []rendered, mutate fun
 	for _, r := range resources {
 		entry, err := componentdispatch.IndexEntry(r.obj)
 		require.NoError(h.t, err)
-		entry.Role, entry.Trait = r.role, r.trait
+		entry.Role, entry.Definition = r.role, v1alpha1.ComponentResourceDefinition{Kind: v1alpha1.DefinitionComponent, Type: "webservice"}
+		if r.trait != "" {
+			entry.Definition = v1alpha1.ComponentResourceDefinition{Kind: v1alpha1.DefinitionTrait, Type: r.trait}
+		}
 		objs = append(objs, r.obj)
 		index = append(index, entry)
 	}
@@ -387,19 +390,20 @@ func TestCollectsAResourceDroppedBetweenRevisions(t *testing.T) {
 }
 
 func TestReportsTheResourcesItApplied(t *testing.T) {
+	webservice := v1alpha1.ComponentResourceDefinition{Kind: v1alpha1.DefinitionComponent, Type: "webservice"}
 	h := newHub(t)
 	both := append(ready(h, "yes"), rendered{obj: configMap(h.ns, "extra", nil), role: "outputs.extra", trait: "gateway"})
 	h.dispatch(h.component("backend", 1, both, nil))
 	h.settle("backend")
 	require.ElementsMatch(t, []v1alpha1.ComponentAppliedResource{
-		{APIVersion: "v1", Kind: "ConfigMap", Namespace: h.ns, Name: "settings", Role: "output"},
-		{APIVersion: "v1", Kind: "ConfigMap", Namespace: h.ns, Name: "extra", Role: "outputs.extra", Trait: "gateway"},
+		{APIVersion: "v1", Kind: "ConfigMap", Namespace: h.ns, Name: "settings", Role: "output", Definition: webservice},
+		{APIVersion: "v1", Kind: "ConfigMap", Namespace: h.ns, Name: "extra", Role: "outputs.extra", Definition: v1alpha1.ComponentResourceDefinition{Kind: v1alpha1.DefinitionTrait, Type: "gateway"}},
 	}, h.get("backend").Status.Resources)
 
 	h.dispatch(h.component("backend", 2, ready(h, "yes"), nil))
 	h.settle("backend")
 	require.Equal(t, []v1alpha1.ComponentAppliedResource{
-		{APIVersion: "v1", Kind: "ConfigMap", Namespace: h.ns, Name: "settings", Role: "output"},
+		{APIVersion: "v1", Kind: "ConfigMap", Namespace: h.ns, Name: "settings", Role: "output", Definition: webservice},
 	}, h.get("backend").Status.Resources, "a resource the new revision dropped is no longer reported")
 
 	h.dispatch(h.component("backend", 3, nil, func(c *v1alpha1.Component) {

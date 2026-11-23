@@ -204,8 +204,10 @@ spec:
   revision: 7                      # monotonic; refused if lower than status.observedRevision
   delete: false                    # true marks a signed tombstone (see KEP-2.2, Deletion)
   resources:                       # plaintext index of what will be applied
-    - {apiVersion: apps/v1, kind: Deployment, namespace: team-a, name: backend, role: output, sha256: 9f2c...}
-    - {apiVersion: v1, kind: Service, namespace: team-a, name: backend, role: outputs.service, sha256: 41ab...}
+    - {apiVersion: apps/v1, kind: Deployment, namespace: team-a, name: backend, role: output,
+       definition: {kind: Component, type: webservice}, sha256: 9f2c...}
+    - {apiVersion: v1, kind: Service, namespace: team-a, name: backend, role: outputs.service,
+       definition: {kind: Trait, type: gateway}, sha256: 41ab...}
   apply:                           # apply-time policies as fields
     takeOver: false
     readOnly: false
@@ -244,11 +246,13 @@ status:
   observed:                        # the fields spec.observe asked for; sensitive ones sealed, in sealedObserved
     output: {readyReplicas: 2}
   resources:                       # what vela-agent applied and tracks for observedRevision
-    - {apiVersion: apps/v1, kind: Deployment, namespace: team-a, name: backend, role: output}
-    - {apiVersion: v1, kind: Service, namespace: team-a, name: backend, role: outputs.service}
+    - {apiVersion: apps/v1, kind: Deployment, namespace: team-a, name: backend, role: output,
+       definition: {kind: Component, type: webservice}}
+    - {apiVersion: v1, kind: Service, namespace: team-a, name: backend, role: outputs.service,
+       definition: {kind: Trait, type: gateway}}
 ```
 
-`status.resources` is how tools list a dispatched Application's resources (`vela status --tree`, VelaQL, VelaUX): from the Component, never from the ResourceTrackers in the target cluster, which the hub cannot reach once spokes pull.
+Each resource names its `definition`: the ComponentDefinition that rendered it (the workload and any auxiliary outputs) or the TraitDefinition. `status.resources` is how tools list a dispatched Application's resources (`vela status --tree`, VelaQL, VelaUX): from the Component, never from the ResourceTrackers in the target cluster, which the hub cannot reach once spokes pull.
 
 ### Payload
 
