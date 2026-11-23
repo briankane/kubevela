@@ -1,0 +1,264 @@
+> ⚠️ **Early concept draft.** This KEP is an early-stage exploration. It is **incomplete and may be inaccurate**, its direction is unsettled, and it should not be relied upon for implementation or as a description of committed behaviour. Expect substantial change.
+
+# KEP-2.31: VelaUX Across Many Hubs
+
+**Status:** Drafting (Not ready for consumption)
+**Parent:** [vNext Roadmap](../README.md)
+**Repos:** velaux (portal, service keys, acting as a user), catalog (`addons/velaux` RBAC)
+**KubeVela versions:** each hub may run any release VelaUX supports (today 1.10 to 1.12)
+
+One VelaUX portal in front of N hub VelaUXes. A user signs in once, picks a hub from the
+sidebar, and works on it exactly as they would on that hub's own VelaUX. Fleet pages read
+every hub at once. The portal never holds a Kubernetes credential: each hub's VelaUX stays
+the only thing that talks to its hub, and the portal reaches it with a service key, acting
+as the signed-in user.
+
+| Layer | Artefact | Who runs it | Responsibility |
+|---|---|---|---|
+| Hub | VelaUX, as today, on a narrow role | Each hub's platform team | Talks to its own hub and spokes; owns its users, projects and roles |
+| Hub access | Service key, `portal` scope | Hub admin creates, portal stores | Lets the portal call the hub's API, acting as a named user |
+| Portal | VelaUX in portal mode | Fleet owner | One login, hub registry, hub switcher, fleet pages, forwarding |
+| UI | The same `velaux-ui` build | | Runs against one hub at a time, through the portal's per-hub API base |
+
+## Motivation
+
+Organisations running KubeVela in several regions end up with a hub per region (or per
+fleet), each with its own VelaUX. Today that means one browser tab, one login and one set
+of bookmarks per hub, and no page that answers "what's unhealthy anywhere right now?".
+
+The obvious fix, one VelaUX with a client per hub, falls apart on contact with the code:
+22 services and about 166 call sites hang off a single injected `kubeClient`, and the one
+VelaUX would hold a strong credential for every hub in the estate. That's a big refactor
+to build a single point of compromise.
+
+The hubs already have a perfectly good API each: their own VelaUX. What's missing is a
+way to sign in once, pick a hub, and read across them.
+
+### Goals
+
+- One sign-in for every hub, through the identity provider the organisation already uses.
+- Every existing VelaUX page works against any hub, unchanged, picked from the sidebar.
+- Fleet pages that read every hub at once and survive a hub being down.
+- Each hub keeps its own users, projects and roles: being an admin on one hub grants
+  nothing on another.
+- No Kubernetes credential leaves its hub. The portal holds service keys only.
+- Hubs on different KubeVela releases sit side by side, each showing what it supports.
+
+### Non-Goals
+
+- Writes from fleet pages. Fleet pages show and link; changes happen on the hub's own
+  pages. (Revisit once read-only has been used in anger.)
+- Syncing users, projects or roles between hubs.
+- Hubs that can't be reached from the portal over HTTPS. Dial-out from hub to portal waits
+  for the agent-dispatch work (KEP-2.2 to 2.4); the portal's hub client
+  sits behind one interface so it can be swapped.
+- Replacing a hub's own VelaUX. It still works on its own, with or without a portal.
+
+## Shape
+
+```
+                      browser
+                         │  one login (local or OIDC/Dex)
+                         ▼
+                ┌──────────────────┐
+                │   VelaUX portal  │  hub registry: name, region, URL, service key (Secret)
+                │  hub switcher,   │  forwards /hubs/<hub>/api/v1/... to that hub
+                │  fleet pages     │  fan-out with a per-hub timeout
+                └───┬─────┬─────┬──┘
+     service key +  │     │     │   acting as the signed-in user
+                    ▼     ▼     ▼
+              VelaUX eu  VelaUX us  VelaUX ap      each: own datastore, own users/projects,
+                 │          │          │           /system_info capabilities
+                 ▼          ▼          ▼
+               hub eu     hub us     hub ap        VelaUX on a narrow role, impersonating
+              (1.12)     (1.11)     (1.10)         the user for everything else
+```
+
+## Prerequisite: a hub VelaUX that isn't cluster-admin
+
+A portal makes a hub's VelaUX reachable from further away, so the hub's VelaUX has to
+stop being cluster-admin first. That piece stands on its own and is built:
+
+| Change | Where |
+|---|---|
+| Impersonation is on by default (`EnableImpersonation`, now beta). Every request acts as the signed-in user; VelaUX acts as itself only for its own records and platform reads. | velaux |
+| Platform definitions are read as VelaUX, behind VelaUX's own definition permissions, so a project member can see the catalogue without a Kubernetes role in `vela-system`. | velaux |
+| Joining a cluster binds `kubevela:ux` on it, so spokes answer impersonated calls the way the hub does. | velaux |
+| The addon gives VelaUX's ServiceAccount a narrow role (`kubevela:ux:server`): impersonate, read Applications, ResourceTrackers, definitions and CueX packages, write ConfigMaps in `vela-system` and its datastore namespace, the leader lease. `enableImpersonation: false` keeps today's cluster-admin binding. | catalog |
+
+Verified with an API sweep (about 290 calls across 15 areas) and a browser walk of every
+page as an admin and as a project member: VelaUX's own account was refused nothing, and
+the results matched the cluster-admin baseline.
+
+Two gaps remain, and neither blocks this KEP:
+
+- `kubevela:ux`, the group admins act as, is still bound to `cluster-admin`, so a leaked
+  ServiceAccount token can still reach cluster-admin through impersonation. Narrowing it is
+  separate work.
+- The workflow library reads a run's context with `context.Background()`, losing the user,
+  so the role keeps a cluster-wide ConfigMap `get`. Fixing that upstream drops the rule.
+
+## Service keys
+
+A service key is a credential a hub admin mints for a machine, not a person. The portal is
+the first and, for now, only kind of machine.
+
+| Property | Value |
+|---|---|
+| Format | `vsk_<id>_<secret>`: the prefix makes leaked keys easy to scan for, the id finds the record without the secret |
+| At rest | SHA-256 of the secret in the hub's datastore. The secret is shown once, on creation. (High-entropy, so no slow hash needed.) |
+| Scope | `portal` only in this KEP. A key with no known scope is refused. |
+| Lifecycle | Created and revoked by a hub admin. Optional expiry. Last-used time and address recorded. |
+| Sent as | `Authorization: Bearer vsk_...`, the same header as a login token |
+| Checked in | `authTokenCheck`, beside the JWT path: a `vsk_` prefix takes the key path, anything else the JWT path as today |
+
+A key on its own acts as nobody. Every request with a key must also name the user it acts
+for (below); a key request without one is refused. That keeps a stolen key from being an
+admin session on its own: it is only as strong as the users it can name.
+
+## Acting as a user
+
+A `portal`-scoped key may send `X-VelaUX-Act-As: <username>`. The hub then handles the
+request exactly as if that user had signed in to it:
+
+1. Check the key: known, not revoked or expired, `portal` scope.
+2. Look up the user in the hub's own datastore.
+   - Missing: create it, with no roles. The user sees nothing on this hub until its admin
+     grants access, so access stays explicit per hub.
+   - Disabled: refuse, as a disabled user's login is refused.
+3. Put the user on the request, then carry on through the normal RBAC filter and
+   impersonation. Nothing downstream can tell a portal request from a login.
+
+The header is ignored on any request without a `portal` key, so a browser can't use it.
+Every act-as request is logged on the hub with the key id and the user.
+
+**Usernames must mean the same person on every hub.** The simplest way, and the one the
+docs will recommend, is pointing the portal and every hub at the same identity provider.
+Local users on hubs work too, but then "aoife" on eu and "aoife" on us had better be the
+same Aoife.
+
+## The portal
+
+The portal is VelaUX started in its own mode, from the same image, so it shares the UI
+build, the login code and the datastore drivers.
+
+| Part | Behaviour |
+|---|---|
+| Login | The portal's own, local or OIDC through Dex, issuing its own tokens. A portal token is never sent to a hub. |
+| Hub registry | Hubs as records in the portal's datastore (kube driver by default): name, region, URL, CA bundle, and a reference to a Secret holding the key. |
+| Forwarding | `/hubs/<hub>/api/v1/...` goes to that hub's `/api/v1/...` with the hub's key and `X-VelaUX-Act-As` set to the signed-in user. The user's own token is stripped. |
+| Plugins | `/hubs/<hub>/public/plugins/...` and `/hubs/<hub>/proxy/plugins/...` are forwarded the same way, since two hubs may run different plugins. |
+| What stays on the portal | `/api/v1/auth/*`, the portal's own user and hub admin, fleet endpoints. |
+| Health | Each hub's `/system_info` polled in the background: reachable or not, its VelaUX and KubeVela versions, its capabilities. |
+
+### Hub pages
+
+The portal serves the same `velaux-ui`. On a hub page the UI's API base becomes
+`/hubs/<hub>`, so every call the page already makes lands on that hub. No page is rewritten.
+
+A spike (reading the code; a running test is the first implementation task) found the UI
+is most of the way there:
+
+| Finding | Where | Needed |
+|---|---|---|
+| Every data call goes through one axios instance with a `baseURL` | `velaux-ui/src/services/BackendService.ts` | Set the base at runtime, per hub, rather than from `BASE_DOMAIN` at build time |
+| Plugins call the API through the same instance (`getBackendSrv()`), including `/proxy/plugins/...` | `plugins/node-dashboard` | Nothing |
+| Plugin modules load from a fixed `/public` | `PluginService.ts` (SystemJS `baseURL`) | Load from the hub's base |
+| The token refresh call uses the API base | `BackendService.ts` | Keep auth calls on the portal's root |
+| Webhook and Dex URLs are built from `window.location` | `TriggerList`, `PlatformSetting` | Use the hub's own address, from the registry |
+| Routes have no hub segment | the router | A `/hubs/:hub` basename for hub pages |
+
+### UI
+
+The hub is picked from a dropdown at the top of the sidebar, like a workspace switcher. The
+hub is also in the URL (`/hubs/eu-west/applications/shop`), so a link opens the same page
+for whoever follows it.
+
+```
+┌──────────────────┬─────────────────────────────┐
+│ ▾ eu-west (1.12) │  Applications               │
+│   ● eu-west      │  shop      healthy          │
+│   ● us-east      │  billing   progressing      │
+│   ○ ap-south ⚠   │                             │
+│ ──────────────── │  /hubs/eu-west/applications │
+│ Fleet            │                             │
+│ Applications     │                             │
+│ Projects         │                             │
+│ Definitions      │                             │
+└──────────────────┴─────────────────────────────┘
+```
+
+- Each hub in the dropdown shows its KubeVela version, and a warning badge when it can't be
+  reached. Picking a hub that's down shows "unreachable since ..." rather than a page of
+  errors.
+- Ordinary pages always show one hub. There's no "all hubs" option in the picker: that's
+  what the Fleet section is for.
+- Each hub's pages are gated on that hub's own capabilities, so a 1.10 hub hides resync and
+  restart while a 1.12 hub beside it shows them.
+
+### Fleet pages
+
+| Page | Read from each hub | Notes |
+|---|---|---|
+| Hubs | `/system_info` | Version, capabilities, reachable or not, key age |
+| Applications | the application list (health, workflow) | Hub is a column and a filter. An application is hub + namespace + name, in the portal only. |
+| Unhealthy now | the same, filtered | The page someone on call opens first |
+| Definitions drift | the definition list | The same definition at different versions across hubs |
+
+Each fan-out has a per-hub timeout. A hub that misses it shows as unreachable on its row,
+and the page never fails as a whole. Rows link to the hub's own page.
+
+## Worked example
+
+Aoife signs in to the portal through the company's Dex. She opens Fleet, Applications. The
+portal sends `GET /api/v1/applications` to eu, us and ap, each with that hub's `portal` key
+and `X-VelaUX-Act-As: aoife`. Each hub checks its key, loads Aoife's roles from its own
+datastore, and impersonates her against its own cluster. eu and us answer; ap misses the
+3s timeout. She sees the eu and us rows and "ap-south: unreachable". She clicks `shop` on
+eu and lands on `/hubs/eu-west/applications/shop`, eu's own app page, with eu's rules
+deciding what she can do there.
+
+Ciarán has never opened us-east. When the fan-out first acts as him there, us-east creates
+him with no roles, so its row is empty for him until us-east's admin adds him to a project.
+
+## Security
+
+| Risk | Mitigation |
+|---|---|
+| A stolen portal key | Acts only as users it names, each limited by their hub roles; revocable per hub; last-used recorded; keys live in Secrets on the portal's cluster |
+| The act-as header from a browser | Honoured only alongside a `portal` key; stripped by the portal from inbound requests |
+| A portal admin naming any user | The portal is trusted to say who is signed in, as a reverse proxy doing SSO is. Its admin must be someone every hub admin trusts with that. Hub logs show every act-as. |
+| Name collisions across hubs | One identity provider for the portal and every hub (recommended in the docs) |
+| A portal token reaching a hub | Never forwarded; hubs don't accept the portal's tokens at all |
+| A hub VelaUX holding cluster-admin | The narrow role above, on by default |
+
+## Alternatives
+
+| Option | Why not (for now) |
+|---|---|
+| One VelaUX, a client per hub | About 166 call sites on one injected client across 22 services; and one VelaUX holding a strong credential for every hub |
+| Hubs dial out to a central VelaUX | Needs an agent on every hub; revisit with agent-dispatch. The portal's hub client is an interface so this can slot in. |
+| Portal forwards the user's own hub token | The user would need a session per hub, which is the problem being solved |
+| Users synced from the portal to every hub | Couples hubs together and makes access implicit; auto-creating with no roles keeps it explicit |
+
+## Milestones
+
+| # | What | Depends on |
+|---|---|---|
+| 1 | Narrow hub role, impersonation on by default | done, local branches |
+| 2 | Service keys: model, admin API and page, `authTokenCheck` path | the disabled-user login fix (same auth code) |
+| 3 | Acting as a user, with auto-create and the disabled check | 2 |
+| 4 | Runtime API base and hub-aware plugin loading in `velaux-ui`, proven against one hub through a plain reverse proxy | none |
+| 5 | Portal mode: registry, login, forwarding, health | 2, 3, 4 |
+| 6 | Sidebar hub switcher, per-hub capabilities | 5, VelaUX's KubeVela compatibility work |
+| 7 | Fleet pages | 5 |
+
+## Open Questions
+
+1. Should a key be bound to the portal's address (mTLS, or an allow-list on the hub), or is
+   the key enough?
+2. How long may a fan-out wait? 3s per hub is a guess.
+3. Does the portal need its own roles (who may see Fleet, who may add hubs), or is "portal
+   admin" and "everyone else" enough to start?
+4. Cloud Shell opens a terminal on the hub. Does it go through the portal, or link out to
+   the hub's own VelaUX?
