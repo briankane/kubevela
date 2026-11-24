@@ -286,6 +286,12 @@ func syncConfigurations(ctx context.Context, coreOptions *options.CoreOptions) {
 		coreOptions.Workflow.SyncToWorkflowGlobals()
 	}
 	if coreOptions.CUE != nil {
+		if coreOptions.Agent != nil && coreOptions.Agent.AgentOnly {
+			// vela-agent renders with the CUE standard library alone, and the cluster it
+			// runs on need not serve Package CRs.
+			coreOptions.CUE.EnableExternalPackage = false
+			coreOptions.CUE.EnableExternalPackageWatch = false
+		}
 		klog.V(3).InfoS("Syncing CUE configuration")
 		coreOptions.CUE.SyncToCUEGlobals(ctx)
 	}
