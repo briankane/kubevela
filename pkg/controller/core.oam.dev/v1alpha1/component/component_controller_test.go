@@ -204,9 +204,19 @@ func (h *hub) reconcile(name string) ctrl.Result {
 
 // settle reconciles until nothing is left to do now: requeues of a second or less (garbage
 // collection still running) are followed, longer ones are left to time.
+// settle reconciles name until vela-agent has nothing left part-way: no collection or
+// tombstone still running.
 func (h *hub) settle(name string) ctrl.Result {
 	for i := 0; i < 10; i++ {
-		if res := h.reconcile(name); !res.Requeue && (res.RequeueAfter == 0 || res.RequeueAfter > time.Second) {
+		res := h.reconcile(name)
+		if res.Requeue {
+			continue
+		}
+		c := &v1alpha1.Component{}
+		if err := testClient.Get(context.Background(), types.NamespacedName{Namespace: h.ns, Name: name}, c); err != nil {
+			return res
+		}
+		if r := meta.FindStatusCondition(c.Status.Conditions, ConditionReady); r == nil || (r.Reason != ReasonCollecting && r.Reason != ReasonDeleting) {
 			return res
 		}
 	}
