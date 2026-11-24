@@ -496,22 +496,32 @@ func (h *AppHandler) reportComponentHealth(wl *appfile.Component, cluster string
 	}
 	if !status.Healthy {
 		h.waitingOnAgent.Store(true)
+		h.liveMu.Lock()
+		for _, d := range delivered {
+			key := client.ObjectKey{Namespace: d.target.namespace, Name: d.target.name()}
+			if seen := h.live[d.target.cluster+"/"+key.String()]; seen != nil {
+				h.waitedOn = append(h.waitedOn, waitedComponent{
+					cluster: d.target.cluster, key: key, revision: seen.Spec.Revision, status: *seen.Status.DeepCopy(),
+				})
+			}
+		}
+		h.liveMu.Unlock()
 	}
 	h.recordComponentSourceReads(wl, &status)
 	h.addServiceStatus(true, status)
 	return status, late
 }
 
-// workflowRequeue is when to run the workflow again after backoff: no sooner than the poll
-// interval once this reconcile has found vela-agent yet to report a Component healthy, since
-// vela-agent reports in its own time and every reconcile renders the whole Application.
+// workflowRequeue is when to render again after backoff: no sooner than the render interval once
+// this reconcile has found vela-agent yet to report a Component healthy, since vela-agent reports
+// in its own time and every render costs the whole Application.
 func (h *AppHandler) workflowRequeue(backoff time.Duration) time.Duration {
 	if !h.waitingOnAgent.Load() {
 		return backoff
 	}
-	interval := h.agentPollInterval
+	interval := h.agentRenderInterval
 	if interval <= 0 {
-		interval = defaultComponentAgentPollInterval
+		interval = defaultComponentAgentRenderInterval
 	}
 	return max(backoff, interval)
 }
@@ -535,9 +545,12 @@ func agentReport(d deliveredComponent) string {
 // reported, when the controller sets none.
 const defaultComponentReconcilerTimeout = 2 * time.Minute
 
-// defaultComponentAgentPollInterval is the least time an Application waits on vela-agent, when
-// the controller sets none.
-const defaultComponentAgentPollInterval = 5 * time.Second
+// defaultComponentAgentRenderInterval and defaultComponentAgentHealthInterval pace an Application
+// waiting on vela-agent when the controller sets neither.
+const (
+	defaultComponentAgentRenderInterval = 5 * time.Second
+	defaultComponentAgentHealthInterval = time.Second
+)
 
 // reasonComponentNotApplied is the event reason for a Component vela-agent has not applied in time.
 const reasonComponentNotApplied = "ComponentNotApplied"
