@@ -153,7 +153,7 @@ var _ = Describe("Component dispatch across clusters", Label("component-dispatch
 		}
 	}
 
-	It("delivers each placement as a Component, PostDispatch traits as its next revision, and collects them on delete", func() {
+	It("delivers each placement as a Component, has vela-agent render its PostDispatch traits, and collects them on delete", func() {
 		app := create(`
 metadata: {name: dispatch-web}
 spec:
@@ -170,15 +170,16 @@ spec:
 `, true)
 		Eventually(running(app)).WithTimeout(3 * time.Minute).WithPolling(3 * time.Second).Should(Succeed())
 		for cluster, ctx := range map[string]context.Context{"local": hubCtx, WorkerClusterName: workerCtx} {
-			Eventually(applied(ctx, "dispatch-web", "web", cluster)).WithTimeout(time.Minute).WithPolling(2*time.Second).Should(BeNumerically(">=", 2),
-				"the expose Service arrives once the workload is healthy, in a later revision on %s", cluster)
+			Eventually(applied(ctx, "dispatch-web", "web", cluster)).WithTimeout(time.Minute).WithPolling(2*time.Second).Should(Equal(int64(1)))
 			Eventually(func(g Gomega) {
 				d := &appsv1.Deployment{}
 				g.Expect(get(ctx, "web", d)).To(Succeed())
 				g.Expect(d.Status.ReadyReplicas).To(Equal(int32(2)))
 			}).WithTimeout(time.Minute).WithPolling(2 * time.Second).Should(Succeed())
 			Eventually(ownerKind(ctx, "web", &corev1.Service{})).WithTimeout(time.Minute).WithPolling(2*time.Second).
-				Should(Equal(v1alpha1.ComponentKind), "the Service on %s is vela-agent's", cluster)
+				Should(Equal(v1alpha1.ComponentKind), "vela-agent renders the expose Service on %s once the workload is healthy", cluster)
+			Consistently(applied(ctx, "dispatch-web", "web", cluster)).WithTimeout(10*time.Second).WithPolling(2*time.Second).
+				Should(Equal(int64(1)), "in the same revision, which nothing re-dispatches on %s", cluster)
 		}
 		live := &v1beta1.Application{}
 		Expect(k8sClient.Get(hubCtx, client.ObjectKeyFromObject(app), live)).To(Succeed())
