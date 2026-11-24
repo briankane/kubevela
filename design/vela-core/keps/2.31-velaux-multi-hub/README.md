@@ -4,20 +4,24 @@
 
 **Status:** Drafting (Not ready for consumption)
 **Parent:** [vNext Roadmap](../README.md)
-**Repos:** velaux (portal, service keys, acting as a user), catalog (`addons/velaux` RBAC)
+**Repos:** velaux (Global Portal, access keys, acting as a user), catalog (`addons/velaux` RBAC)
 **KubeVela versions:** each hub may run any release VelaUX supports (today 1.10 to 1.12)
 
-One VelaUX portal in front of N hub VelaUXes. A user signs in once, picks a hub from the
+One Global Portal (a VelaUX in portal mode) in front of N hub VelaUXes. A user signs in once, picks a hub from the
 sidebar, and works on it exactly as they would on that hub's own VelaUX. All Hubs pages read
 every hub at once. The portal never holds a Kubernetes credential: each hub's VelaUX stays
-the only thing that talks to its hub, and the portal reaches it with a service key, acting
-as the signed-in user.
+the only thing that talks to its hub, and the Global Portal reaches it with a Portal Access
+Key, acting as the signed-in user.
+
+"Global Portal" is the user-facing name; the code and flags say `portal` (`--mode=portal`).
+It is not a cluster in the Cluster API sense: each hub is the cluster managing its spokes,
+and the Global Portal manages hubs.
 
 | Layer | Artefact | Who runs it | Responsibility |
 |---|---|---|---|
 | Hub | VelaUX, as today, on a narrow role | Each hub's platform team | Talks to its own hub and spokes; owns its users, projects and roles |
-| Hub access | Service key, `portal` scope | Hub admin creates, portal stores | Lets the portal call the hub's API, acting as a named user |
-| Portal | VelaUX in portal mode | Platform owner | One login, hub registry, hub switcher, All Hubs pages, forwarding |
+| Hub access | Portal Access Key | Hub admin creates (or the hub, on joining), Global Portal stores | Lets the Global Portal call the hub's API, acting as the signed-in user |
+| Global Portal | VelaUX in portal mode | Platform owner | One login, hub registry, hub switcher, All Hubs pages, forwarding |
 | UI | The same `velaux-ui` build | | Runs against one hub at a time, through the portal's per-hub API base |
 
 ## Motivation
@@ -98,27 +102,53 @@ Two gaps remain, and neither blocks this KEP:
 - The workflow library reads a run's context with `context.Background()`, losing the user,
   so the role keeps a cluster-wide ConfigMap `get`. Fixing that upstream drops the rule.
 
-## Service keys
+## Access keys
 
-A service key is a credential a hub admin mints for a machine, not a person. The portal is
-the first and, for now, only kind of machine.
+An access key is a credential for a machine, not a person. There are three kinds:
+
+| Kind | `scope` | Made on | Acts as | May do |
+|---|---|---|---|---|
+| Portal Access Key | `portal` | a hub | whoever the Global Portal proves is signed in | whatever that user's roles on the hub allow |
+| Personal Access Key | `personal` | a hub or the Global Portal | the user who made it | what its permissions name, never more than its maker's roles |
+| Service Access Key | (planned) | a hub or the Global Portal | a service account with its own roles | what its permissions name, within the account's roles |
+
+A Personal Access Key names at least one permission:
+
+| Permission | Where | Allows |
+|---|---|---|
+| `applications:read` | hub, Global Portal | `GET /api/v1/applications/**`; on the Global Portal also `GET /api/v1/all/applications` and `GET /hubs/<hub>/api/v1/applications/**` |
+| `hubs:join` | Global Portal | minting join tokens |
+| `hubs:read` | Global Portal | listing and reading hubs |
+| `hubs:write` | Global Portal | adding and editing hubs |
+| `hubs:delete` | Global Portal | removing hubs |
+
+On the Global Portal it may also name hub labels (`env=prod`): it then reaches only hubs
+carrying all of them, other hubs are not found to it, and a join token it mints registers
+only a hub carrying them. A hub refuses the `hubs:*` permissions and labels, having no hubs.
+Through the Global Portal a personal key reaches each hub as its maker, proved as for a
+signed-in user, so each hub's own roles still decide what it sees.
+
+Service Access Keys need service accounts: a non-human user an admin grants roles to. On the
+Global Portal, the portal signs for the account under a reserved identity, each hub creates
+it with no roles, and that hub's admin grants it project roles there (never platform roles,
+which hubs refuse to anyone the portal signs for).
 
 | Property | Value |
 |---|---|
 | Format | `vsk_<id>_<secret>`: the prefix makes leaked keys easy to scan for, the id finds the record without the secret |
-| At rest | SHA-256 of the secret in the hub's datastore. The secret is shown once, on creation. (High-entropy, so no slow hash needed.) |
-| Scope | `portal` only in this KEP. A key with no known scope is refused. |
-| Lifecycle | Created and revoked by a hub admin. Optional expiry. Last-used time and address recorded. |
+| At rest | SHA-256 of the secret in the datastore. The secret is shown once, on creation. (High-entropy, so no slow hash needed.) |
+| Limits | Expiry (at most the configured key lifetime), allowed networks, and for personal keys permissions and hub labels. A key with no known scope is refused. |
+| Lifecycle | Created and revoked by an admin. Last-used time and address recorded. Rotation keeps every limit. |
 | Sent as | `Authorization: Bearer vsk_...`, the same header as a login token |
 | Checked in | `authTokenCheck`, beside the JWT path: a `vsk_` prefix takes the key path, anything else the JWT path as today |
 
-A key on its own acts as nobody. Every request with a key must also name the user it acts
-for (below); a key request without one is refused. That keeps a stolen key from being an
+A Portal Access Key on its own acts as nobody. Every request with one must also say who it
+acts for (below); a request without that is refused. That keeps a stolen key from being an
 admin session on its own: it is only as strong as the users it can name.
 
 ## Acting as a user
 
-A `portal`-scoped key may send `X-VelaUX-Act-As: <username>`. The hub then handles the
+A Portal Access Key may send `X-VelaUX-Act-As: <username>`. The hub then handles the
 request exactly as if that user had signed in to it:
 
 1. Check the key: known, not revoked or expired, `portal` scope.
