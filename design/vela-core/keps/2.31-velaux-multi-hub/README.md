@@ -160,6 +160,54 @@ A Portal Access Key on its own acts as nobody. Every request with one must also 
 acts for (below); a request without that is refused. That keeps a stolen key from being an
 admin session on its own: it is only as strong as the users it can name.
 
+## Token integrations
+
+A machine whose platform already gives it a token signs in with that token, so VelaUX keeps
+no secret for it: an Okta API service app (client credentials), a GitHub Actions job, a pod
+with a projected Kubernetes ServiceAccount token, or any other OIDC issuer.
+
+| Thing | Made | Holds |
+|---|---|---|
+| Integration | once per provider | type (Okta, GitHub Actions, Kubernetes, OIDC), issuer, audience, enabled |
+| Service account | once per machine | roles, as above |
+| Rule | per integration, one or many | claims to match, the service account it acts as, permissions, hub labels |
+
+A request with `Authorization: Bearer <token>` from a configured issuer is handled as:
+
+1. Pick the integration by the token's issuer; none, or one disabled, is refused.
+2. Verify the signature with the issuer's published keys (OIDC discovery), then the audience
+   and expiry.
+3. Check the integration's rules in order against the token's claims. The first match acts
+   as its service account with its permissions and hub labels, exactly as a Service Access
+   Key would; no match is refused.
+4. Through the Global Portal, the portal then signs for the account to each hub as it does for
+   a key. Hubs need no integration of their own for that.
+
+A rule matches every claim it names, each by `equals` or `starts with`. The type suggests the
+claims worth matching on: GitHub `repository`, `ref`, `environment`, `workflow`; Okta `cid`
+(the client ID) and `scp`; Kubernetes the namespace and ServiceAccount in `sub`. A rule never
+makes a service account: it names one an admin made, so nothing gets access unless an admin
+wrote a rule for it. A token from these issuers carries no verified email, so it is never
+taken for a person's sign-in.
+
+The integrations page tests a pasted token against the rules, showing which would match and
+why, without signing anything in.
+
+### Switching keys off
+
+Once machines use integrations, a VelaUX can switch Personal and Service Access Keys off, so
+no long-lived secret for a script exists at all:
+
+| | Keys allowed (default) | Keys off |
+|---|---|---|
+| Making a personal or service key | as today | refused |
+| Existing personal and service keys | work | refused, not deleted; switching back restores them until they expire |
+| Portal Access Keys | work | work: they carry the Global Portal's calls to hubs, not a script's |
+| Integrations | work | work |
+
+It is set per VelaUX, so each hub and the Global Portal decide for themselves. The default
+keeps upgrades working.
+
 ## Acting as a user
 
 A Portal Access Key may send `X-VelaUX-Act-As: <username>`. The hub then handles the
@@ -281,6 +329,7 @@ him with no roles, so its row is empty for him until us-east's admin adds him to
 | Name collisions across hubs | One identity provider for the portal and every hub (recommended in the docs) |
 | A portal token reaching a hub | Never forwarded; hubs don't accept the portal's tokens at all |
 | A hub VelaUX holding cluster-admin | The narrow role above, on by default |
+| A provider token used beyond what was meant | Only issuers an admin configured; each rule names the claims it accepts and what it may do; no rule, no access; keys can be switched off so no long-lived script secret exists |
 
 ## Alternatives
 
@@ -312,3 +361,5 @@ him with no roles, so its row is empty for him until us-east's admin adds him to
    admin" and "everyone else" enough to start?
 4. Cloud Shell opens a terminal on the hub. Does it go through the portal, or link out to
    the hub's own VelaUX?
+5. May a hub configure its own integrations beside the Global Portal's, or should the portal
+   be the one place? The proposal allows both, as keys do.
