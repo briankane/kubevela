@@ -94,7 +94,7 @@ No KubeVela component writes to the hub from a spoke. The hub reads `Component.s
 12. Write status: observedRevision, conditions, health, outputs
 ```
 
-Any verification failure stops the reconcile before anything is applied, sets a `Verified=False` condition and emits a warning event. There is no fail-open mode.
+Any verification failure stops the reconcile before anything is applied, sets `Verified=False` and `Stalled=True` (see [Status](#status)) and emits a warning event. There is no fail-open mode.
 
 Between hub updates the controller re-runs steps 7 to 12 on its own resync, so drift is corrected and health stays current whether or not the hub is reachable.
 
@@ -184,6 +184,35 @@ Health is evaluated where the resources are, against live objects, using the hea
 The result is written to `Component.status.health` in the component status shape (`common.ApplicationComponentStatus`), so the hub copies it into `Application.status.services` as is.
 
 Health that today is special-cased in Go (Terraform's `Configuration` status) is expressed as health CUE by the hub instead, so the controller has no type-specific code.
+
+---
+
+## Status
+
+A Component says how far its revision got, one condition per stage, in the order it passes them:
+
+| Stage | `True` when |
+|---|---|
+| `Verified` | Signature, target cluster, revision and payload check out |
+| `Applied` | The payload is applied and tracked |
+| `WorkloadHealthy` | The workload's health policy passes |
+| `PostRendered` | PostDispatch traits are rendered and applied (`NoneDeclared` with none) |
+| `TraitsHealthy` | Every trait's health policy passes (`NoneDeclared` with none); the message names any that do not |
+| `Collected` | Nothing an earlier revision applied is left |
+
+Every reconcile writes every stage, against the current `metadata.generation`. A stage after the first that has not passed is `Unknown`, reason `NotReached`: it says nothing about this revision, so a refusal never leaves `Applied` or `WorkloadHealthy` reading `True` from the last one. `Healthy` stays as `WorkloadHealthy` and `TraitsHealthy` together.
+
+Three more conditions summarise them for kstatus, and so for `kubectl wait --for=condition=Ready`, Flux and Argo CD:
+
+| Condition | Rule |
+|---|---|
+| `Ready` | `True` when every stage has passed; otherwise `False`, with the first stage that has not as its reason and message |
+| `Reconciling` | `True` while that stage can still pass on its own: health, a render, collection |
+| `Stalled` | `True` when it cannot until something else changes: a refusal, a stale tracker, a render vela-agent will not do, an apply the API server rejects, health that does not evaluate |
+
+`status.observedGeneration` names the generation they describe. There is no phase field: `Ready`'s reason already names where a revision is, and `kubectl get components` shows it as `READY` and `REASON` (`MESSAGE` with `-o wide`).
+
+The hub reads `Ready` alongside the health report: when a Component is not ready for any reason but health, the Application's service message is vela-agent's ("vela-agent on cluster prod-use1: UntrustedKey: ..."), rather than a bare wait.
 
 ---
 
