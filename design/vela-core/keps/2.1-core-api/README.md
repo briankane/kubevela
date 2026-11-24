@@ -245,8 +245,9 @@ spec:
     keyID: hub-2026-11
     value: <Ed25519 signature over the whole spec>
 status:
+  observedGeneration: 4            # the metadata.generation the conditions describe
   observedRevision: 7
-  conditions: [...]                # Verified, Applied, Healthy, PostRendered
+  conditions: [...]                # a stage each, then Ready, Reconciling, Stalled (see KEP-2.2, Status)
   health:                          # common.ApplicationComponentStatus, copied into Application.status.services
     healthy: true
     workloadHealthy: true
