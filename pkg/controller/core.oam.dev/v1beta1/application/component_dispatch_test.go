@@ -219,12 +219,10 @@ func observationsOf(p componentPackage) map[string]v1alpha1.ComponentObservation
 	return out
 }
 
-func TestObservesTheWorkloadStatus(t *testing.T) {
+func TestObservesNothingUnread(t *testing.T) {
 	packages, err := shop("local").packages()
 	require.NoError(t, err)
-	require.Equal(t, map[string]v1alpha1.ComponentObservation{
-		`output ["status"]`: {Resource: "output", Name: `["status"]`, Path: ".status"},
-	}, observationsOf(packages[0]))
+	require.Empty(t, packages[0].observe)
 }
 
 func TestObservesWhatOtherComponentsRead(t *testing.T) {
@@ -247,7 +245,6 @@ func TestObservesWhatOtherComponentsRead(t *testing.T) {
 	require.Len(t, packages, 2)
 
 	require.Equal(t, map[string]v1alpha1.ComponentObservation{
-		`output ["status"]`:                    {Resource: "output", Name: `["status"]`, Path: ".status"},
 		`output ["status","endpoint"]`:         {Resource: "output", Name: `["status","endpoint"]`, Path: ".status.endpoint"},
 		`output ["status","conditions"]`:       {Resource: "output", Name: `["status","conditions"]`, Path: ".status.conditions"},
 		`output []`:                            {Resource: "output", Name: `[]`, Path: ""},
@@ -263,8 +260,8 @@ func TestObservesWhatOtherComponentsRead(t *testing.T) {
 
 	comp, _, err := packages[0].build(1)
 	require.NoError(t, err)
-	require.Len(t, comp.Spec.Observe, 8)
-	require.Equal(t, `output ["status"]`, comp.Spec.Observe[0].Resource+" "+comp.Spec.Observe[0].Name, "in a stable order")
+	require.Len(t, comp.Spec.Observe, 7)
+	require.Equal(t, `output ["status","conditions"]`, comp.Spec.Observe[0].Resource+" "+comp.Spec.Observe[0].Name, "in a stable order")
 }
 
 func TestRebuildsResourcesFromObservations(t *testing.T) {
@@ -315,26 +312,6 @@ func TestRefusesAnObservationThatDoesNotOpen(t *testing.T) {
 	_, _, err := observedResources(c, func(string) ([]byte, error) { return nil, componentdispatch.ErrCannotOpen })
 	require.ErrorIs(t, err, componentdispatch.ErrCannotOpen)
 	require.ErrorContains(t, err, `component prod/shop-web-prod-use1 observed outputs.creds ["data"]`)
-}
-
-func TestReadsTheRenderedWorkloadWithItsObservedStatus(t *testing.T) {
-	rendered := renderedObject("Deployment", "prod", "web", nil)
-	rendered.Object["spec"] = map[string]interface{}{"replicas": int64(2)}
-	c := &v1alpha1.Component{}
-	c.Spec.Resources = []v1alpha1.ComponentResource{{APIVersion: "apps/v1", Kind: "Deployment", Namespace: "prod", Name: "web", Role: "output"}}
-	none := func(string) ([]byte, error) { return nil, componentdispatch.ErrCannotOpen }
-
-	out, err := withObservedStatus(rendered, c, none)
-	require.NoError(t, err)
-	require.Same(t, rendered, out, "rendered alone until vela-agent observes a status")
-
-	c.Status.Observed = map[string]runtime.RawExtension{"output": {Raw: []byte(
-		`{"[\"status\"]":{"readyReplicas":2},"[\"spec\",\"replicas\"]":5}`)}}
-	out, err = withObservedStatus(rendered, c, none)
-	require.NoError(t, err)
-	require.Equal(t, map[string]interface{}{"replicas": int64(2)}, out.Object["spec"], "the rendered spec, not the live one")
-	require.Equal(t, map[string]interface{}{"readyReplicas": json.Number("2")}, out.Object["status"])
-	require.NotContains(t, rendered.Object, "status", "rendered is left as it was")
 }
 
 func TestADispatchModeIsANewRevision(t *testing.T) {

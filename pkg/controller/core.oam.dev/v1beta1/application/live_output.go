@@ -69,15 +69,8 @@ func (h *AppHandler) liveWorkloadOutput(ctx context.Context, wl *appfile.Compone
 	// select on it.
 	util.AddLabels(workload, map[string]string{oam.WorkloadTypeLabel: wl.WorkloadTypeLabel()})
 	if h.dispatchesComponents() {
-		// vela-agent applies the workload: its live fields are what it observed.
-		if workload.GetName() == "" {
-			workload.SetName(ctxData.CompName)
-		}
-		observed, err := h.observedOutput(ctx, wl, workload)
-		if err != nil {
-			return nil, "", err
-		}
-		return observed.Object, "", nil
+		// vela-agent renders a dispatched component's PostDispatch traits against the live workload.
+		return nil, "", nil
 	}
 	return h.readTrackedWorkload(ctx, tempCtx, workload, ctxData)
 }

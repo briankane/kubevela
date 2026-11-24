@@ -19,6 +19,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"reflect"
 	"strings"
 	"time"
@@ -348,7 +349,7 @@ func (h *AppHandler) checkComponentHealth(appParser *appfile.Parser, af *appfile
 		}
 		if h.dispatchesComponents() {
 			checkSkipApplyWorkload(wl)
-			dispatched, err := h.componentDispatched(ctx, wl, readyWorkload, readyTraits, af.Components, clusterName, overrideNamespace, comp.ReplicaKey)
+			dispatched, err := h.componentDispatched(af, wl, readyWorkload, readyTraits, af.Components, clusterName, overrideNamespace, comp.ReplicaKey)
 			if err != nil || !dispatched {
 				return false, nil, nil, nil, err
 			}
@@ -409,7 +410,7 @@ func (h *AppHandler) applyComponentFunc(appParser *appfile.Parser, af *appfile.A
 		checkSkipApplyWorkload(wl)
 
 		if h.dispatchesComponents() {
-			isHealth, late, err := h.dispatchComponent(ctx, wl, readyWorkload, readyTraits, af.Components, clusterName, overrideNamespace, comp.ReplicaKey)
+			isHealth, late, err := h.dispatchComponent(ctx, af, wl, readyWorkload, readyTraits, af.Components, clusterName, overrideNamespace, comp.ReplicaKey)
 			if err != nil {
 				return nil, nil, false, "", errors.WithMessage(err, "DispatchComponent")
 			}
@@ -540,7 +541,15 @@ func (h *AppHandler) prepareWorkloadAndManifests(ctx context.Context,
 	allTraits := wl.Traits
 
 	// Add all traits to the workload if MultiStageComponentApply is disabled
-	if utilfeature.DefaultMutableFeatureGate.Enabled(features.MultiStageComponentApply) {
+	rendered := wl.Traits
+	if utilfeature.DefaultMutableFeatureGate.Enabled(features.MultiStageComponentApply) && h.dispatchesComponents() {
+		// vela-agent renders the PostDispatch traits against the live workload, from what
+		// the Component ships in spec.postRender.
+		if componentOutputsConsumed(comp, af.Components) {
+			return nil, nil, fmt.Errorf("component %s: another component reads an output of its PostDispatch traits, which a dispatched component cannot offer yet", comp.Name)
+		}
+		wl.Traits, wl.PostDispatchTraits = splitPostDispatch(wl.Traits)
+	} else if utilfeature.DefaultMutableFeatureGate.Enabled(features.MultiStageComponentApply) {
 		needPostDispatchOutputs := componentOutputsConsumed(comp, af.Components)
 		serviceHealthy, err := h.postDispatchReady(ctx, wl)
 		if err != nil {
@@ -557,10 +566,11 @@ func (h *AppHandler) prepareWorkloadAndManifests(ctx context.Context,
 			}
 			wl.Traits = nonPostDispatchTraits
 		}
+		rendered = wl.Traits
 	}
 
 	readNamespace, _ := readPlacementFrom(ctx)
-	scope, err := h.componentReads().deliver(ctx, withRenderedTraits(comp, allTraits, wl.Traits), af.Components,
+	scope, err := h.componentReads().deliver(ctx, withRenderedTraits(comp, allTraits, rendered), af.Components,
 		multicluster.ClusterNameInContext(ctx), readNamespace)
 	if sources.IsComponentReadNotReady(err) {
 		// Unwrapped: its reason is what the component's status shows.
@@ -644,24 +654,26 @@ func renderComponentsAndTraits(manifest *types.ComponentManifest, appRev *v1beta
 }
 
 // postDispatchReady reports whether a component's workload is healthy enough for its
-// PostDispatch traits to render. A dispatched component goes by the last report of its own
-// Component on the cluster being rendered for, which stands until vela-agent reports on a
-// newer revision, so a render does not depend on which cluster this reconcile reached first.
-func (h *AppHandler) postDispatchReady(ctx context.Context, wl *appfile.Component) (bool, error) {
-	if h.dispatchesComponents() {
-		target := h.componentTarget(wl, multicluster.ClusterNameInContext(ctx), componentNamespaceFromContext(ctx), replicaKeyFromContext(ctx))
-		live, err := h.liveComponent(ctx, target)
-		if err != nil || live == nil || live.Status.Health == nil {
-			return false, err
-		}
-		return live.Status.Health.WorkloadHealthy || live.Status.Health.Healthy, nil
-	}
+// PostDispatch traits to render.
+func (h *AppHandler) postDispatchReady(_ context.Context, wl *appfile.Component) (bool, error) {
 	for _, svc := range h.services {
 		if svc.Name == wl.Name {
 			return svc.WorkloadHealthy || svc.Healthy, nil
 		}
 	}
 	return false, nil
+}
+
+// splitPostDispatch separates the PostDispatch traits from the rest.
+func splitPostDispatch(traits []*appfile.Trait) (rest, post []*appfile.Trait) {
+	for _, t := range traits {
+		if def := t.FullTemplate.TraitDefinition; def != nil && def.Spec.Stage == v1beta1.PostDispatch {
+			post = append(post, t)
+			continue
+		}
+		rest = append(rest, t)
+	}
+	return rest, post
 }
 
 // componentOutputsConsumed returns true if any other component depends on outputs produced
