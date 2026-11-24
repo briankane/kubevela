@@ -459,3 +459,20 @@ func TestReadsEachComponentOncePerReconcile(t *testing.T) {
 func componentName(appNamespace, app, component string) string {
 	return componentTarget{app: app, appNamespace: appNamespace, component: component, cluster: "local", namespace: appNamespace}.name()
 }
+
+func TestReportsWhatVelaAgentSaysStopsAComponent(t *testing.T) {
+	d := func(ready *metav1.Condition) deliveredComponent {
+		return deliveredComponent{target: componentTarget{cluster: "spoke"}, ready: ready}
+	}
+	cond := func(status metav1.ConditionStatus, reason, message string) *metav1.Condition {
+		return &metav1.Condition{Type: componentdispatch.ConditionReady, Status: status, Reason: reason, Message: message}
+	}
+	require.Empty(t, agentReport(d(nil)), "nothing reported on this revision")
+	require.Empty(t, agentReport(d(cond(metav1.ConditionTrue, "Ready", ""))))
+	require.Empty(t, agentReport(d(cond(metav1.ConditionFalse, componentdispatch.ReasonWorkloadUnhealthy, "ready: 0/2"))),
+		"health speaks for itself, in the definition's own words")
+	require.Empty(t, agentReport(d(cond(metav1.ConditionFalse, componentdispatch.ReasonTraitUnhealthy, "expose: no endpoints"))))
+	require.Equal(t, `vela-agent on cluster spoke: UntrustedKey: signed with key "hub-3", which this cluster does not trust`,
+		agentReport(d(cond(metav1.ConditionFalse, "UntrustedKey", `signed with key "hub-3", which this cluster does not trust`))))
+	require.Equal(t, "vela-agent on cluster spoke: Collecting", agentReport(d(cond(metav1.ConditionFalse, "Collecting", ""))))
+}

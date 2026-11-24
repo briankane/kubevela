@@ -52,12 +52,32 @@ import (
 // Finalizer holds a Component until its resources are collected or deliberately left.
 const Finalizer = "component.oam.dev/resource-tracker"
 
-// Condition types on Component.status.
+// Condition types on Component.status: one per stage, in the order a revision passes them.
 const (
-	ConditionVerified     = "Verified"
-	ConditionApplied      = "Applied"
-	ConditionHealthy      = "Healthy"
-	ConditionPostRendered = componentdispatch.ConditionPostRendered
+	ConditionVerified        = "Verified"
+	ConditionApplied         = "Applied"
+	ConditionWorkloadHealthy = "WorkloadHealthy"
+	ConditionPostRendered    = componentdispatch.ConditionPostRendered
+	ConditionTraitsHealthy   = "TraitsHealthy"
+	ConditionCollected       = "Collected"
+)
+
+// Condition types that summarise the stages: Healthy is WorkloadHealthy and TraitsHealthy
+// together, and Ready, Reconciling and Stalled are what kstatus reads.
+const (
+	ConditionHealthy     = "Healthy"
+	ConditionReady       = componentdispatch.ConditionReady
+	ConditionReconciling = "Reconciling"
+	ConditionStalled     = "Stalled"
+)
+
+// Reasons on the stage conditions.
+const (
+	ReasonNotReached        = "NotReached"
+	ReasonNoneDeclared      = "NoneDeclared"
+	ReasonWorkloadUnhealthy = componentdispatch.ReasonWorkloadUnhealthy
+	ReasonTraitUnhealthy    = componentdispatch.ReasonTraitUnhealthy
+	ReasonDeleted           = "Deleted"
 )
 
 // Reasons for a Verified=False condition, also used as warning event reasons.
@@ -235,7 +255,7 @@ func (r *Reconciler) refused(ctx context.Context, comp *v1alpha1.Component, err 
 		// The hub writes the payload, then the Component, and rewrites both until they agree.
 		after = r.healthRecheck()
 	}
-	return ctrl.Result{RequeueAfter: after}, r.Status().Update(ctx, comp)
+	return ctrl.Result{RequeueAfter: after}, r.writeStatus(ctx, comp)
 }
 
 // staleTracker reports a tracker under comp's name that an earlier Component of that name left,
@@ -250,8 +270,14 @@ func (r *Reconciler) staleTracker(ctx context.Context, comp *v1alpha1.Component,
 		}
 		return ctrl.Result{}, r.Update(ctx, comp)
 	}
+	// Signature and target are checked without the trackers, so a stale tracker is reported
+	// only for a Component this cluster would otherwise apply.
+	if err := r.verify(ctx, comp, resourcetracker.Trackers{}); err != nil {
+		return r.refused(ctx, comp, err)
+	}
+	setCondition(comp, ConditionVerified, metav1.ConditionTrue, ConditionVerified, "")
 	setCondition(comp, ConditionApplied, metav1.ConditionFalse, ReasonStaleTracker, message)
-	return ctrl.Result{RequeueAfter: r.resync()}, r.Status().Update(ctx, comp)
+	return ctrl.Result{RequeueAfter: r.resync()}, r.writeStatus(ctx, comp)
 }
 
 func (r *Reconciler) apply(ctx context.Context, comp *v1alpha1.Component) (ctrl.Result, error) {
@@ -271,8 +297,8 @@ func (r *Reconciler) apply(ctx context.Context, comp *v1alpha1.Component) (ctrl.
 		apply = func(ctx context.Context) error { return keeper.Dispatch(ctx, objs, nil) }
 	}
 	if err := apply(ctx); err != nil {
-		setCondition(comp, ConditionApplied, metav1.ConditionFalse, "ApplyFailed", err.Error())
-		return ctrl.Result{}, errors.Join(err, r.Status().Update(ctx, comp))
+		setCondition(comp, ConditionApplied, metav1.ConditionFalse, applyFailure(err), err.Error())
+		return ctrl.Result{}, errors.Join(err, r.writeStatus(ctx, comp))
 	}
 	comp.Status.ObservedRevision = comp.Spec.Revision
 	setCondition(comp, ConditionApplied, metav1.ConditionTrue, ConditionApplied, "")
@@ -280,26 +306,33 @@ func (r *Reconciler) apply(ctx context.Context, comp *v1alpha1.Component) (ctrl.
 	r.reportHealth(ctx, comp, index)
 	if comp.Spec.PostRender != nil {
 		if index, err = r.postRender(ctx, comp, keeper, objs); err != nil {
-			return ctrl.Result{}, errors.Join(err, r.Status().Update(ctx, comp))
+			return ctrl.Result{}, errors.Join(err, r.writeStatus(ctx, comp))
 		}
 		r.reportHealth(ctx, comp, index)
+	} else {
+		setCondition(comp, ConditionPostRendered, metav1.ConditionTrue, ReasonNoneDeclared, "")
 	}
 	// Collection waits for the PostDispatch traits to render on this revision: until then,
 	// what they rendered on the last one is tracked only there.
-	finished := true
-	if comp.Spec.PostRender == nil || meta.IsStatusConditionTrue(comp.Status.Conditions, ConditionPostRendered) {
+	finished := false
+	if meta.IsStatusConditionTrue(comp.Status.Conditions, ConditionPostRendered) {
 		if finished, _, err = keeper.GarbageCollect(ctx); err != nil {
 			return ctrl.Result{}, err
 		}
 	}
+	if finished {
+		setCondition(comp, ConditionCollected, metav1.ConditionTrue, ConditionCollected, "")
+	} else {
+		setCondition(comp, ConditionCollected, metav1.ConditionFalse, ReasonCollecting, "collecting what earlier revisions applied")
+	}
 	comp.Status.Resources = appliedResources(index, keeper.GetAppliedResources())
-	if err := r.Status().Update(ctx, comp); err != nil {
+	if err := r.writeStatus(ctx, comp); err != nil {
 		return ctrl.Result{}, err
 	}
-	if !finished {
+	if !finished && meta.IsStatusConditionTrue(comp.Status.Conditions, ConditionPostRendered) {
 		return ctrl.Result{RequeueAfter: time.Second}, nil
 	}
-	if comp.Status.Health == nil || !comp.Status.Health.Healthy {
+	if !meta.IsStatusConditionTrue(comp.Status.Conditions, ConditionReady) {
 		return ctrl.Result{RequeueAfter: r.healthRecheck()}, nil
 	}
 	return ctrl.Result{RequeueAfter: r.resync()}, nil
@@ -380,18 +413,17 @@ func (r *Reconciler) collectAll(ctx context.Context, comp *v1alpha1.Component) (
 		return ctrl.Result{}, err
 	}
 	setCondition(comp, ConditionVerified, metav1.ConditionTrue, ConditionVerified, "")
-	meta.RemoveStatusCondition(&comp.Status.Conditions, ConditionHealthy)
 	comp.Status.Health, comp.Status.Observed, comp.Status.SealedObserved, comp.Status.SealedWith = nil, nil, nil, ""
 	comp.Status.Resources = nil
 	// The tombstone is observed only once everything is collected: the hub deletes the
 	// Component on seeing it observed.
 	if finished {
-		setCondition(comp, ConditionApplied, metav1.ConditionFalse, "Deleted", "tombstone: resources collected")
+		setCondition(comp, ConditionApplied, metav1.ConditionFalse, ReasonDeleted, "tombstone: resources collected")
 		comp.Status.ObservedRevision = comp.Spec.Revision
 	} else {
-		setCondition(comp, ConditionApplied, metav1.ConditionFalse, "Deleting", "tombstone: collecting resources")
+		setCondition(comp, ConditionApplied, metav1.ConditionFalse, ReasonDeleting, "tombstone: collecting resources")
 	}
-	if err := r.Status().Update(ctx, comp); err != nil {
+	if err := r.writeStatus(ctx, comp); err != nil {
 		return ctrl.Result{}, err
 	}
 	if !finished {

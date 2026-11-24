@@ -285,6 +285,8 @@ type deliveredComponent struct {
 	dispatchedAt time.Time
 	// lastApplied is the revision vela-agent last applied; 0 when it has applied none.
 	lastApplied int64
+	// ready is vela-agent's Ready condition on the current revision; nil until it reports one.
+	ready *metav1.Condition
 }
 
 // deliver writes the payload Secret, then the signed Component, keeping the live revision
@@ -347,6 +349,9 @@ func (h *AppHandler) deliver(ctx context.Context, p componentPackage) (delivered
 	}
 	if live != nil && live.Spec.Revision == comp.Spec.Revision {
 		d.observed = observedHealth(live)
+		if ready := apimeta.FindStatusCondition(live.Status.Conditions, componentdispatch.ConditionReady); ready != nil && ready.ObservedGeneration == live.Generation {
+			d.ready = ready
+		}
 	}
 	return d, nil
 }
@@ -461,6 +466,10 @@ func (h *AppHandler) reportComponentHealth(wl *appfile.Component, cluster string
 			}
 			status.Message = fmt.Sprintf("waiting for vela-agent on cluster %s to apply revision %d of Component %s/%s",
 				d.target.cluster, d.component.Spec.Revision, d.component.Namespace, d.component.Name)
+			if report := agentReport(d); report != "" {
+				status.Message = report
+				break
+			}
 			if d.component.Spec.Revision == 0 {
 				status.Message = fmt.Sprintf("Component %s/%s has not been dispatched to cluster %s", d.component.Namespace, d.component.Name, d.target.cluster)
 			}
@@ -478,7 +487,9 @@ func (h *AppHandler) reportComponentHealth(wl *appfile.Component, cluster string
 			status.Details = o.Details
 		}
 		status.Healthy = status.Healthy && o.Healthy
-		if status.Message == "" {
+		if report := agentReport(d); report != "" {
+			status.Healthy, status.Message = false, report
+		} else if status.Message == "" {
 			status.Message = o.Message
 		}
 		status.Traits = append(status.Traits, o.Traits...)
@@ -486,6 +497,21 @@ func (h *AppHandler) reportComponentHealth(wl *appfile.Component, cluster string
 	h.recordComponentSourceReads(wl, &status)
 	h.addServiceStatus(true, status)
 	return status, late
+}
+
+// agentReport is what vela-agent says stops d's revision, when its health report does not
+// already say it: a refusal, a render it cannot do, collection still running.
+func agentReport(d deliveredComponent) string {
+	r := d.ready
+	if r == nil || r.Status == metav1.ConditionTrue ||
+		r.Reason == componentdispatch.ReasonWorkloadUnhealthy || r.Reason == componentdispatch.ReasonTraitUnhealthy {
+		return ""
+	}
+	report := fmt.Sprintf("vela-agent on cluster %s: %s", d.target.cluster, r.Reason)
+	if r.Message != "" {
+		report += ": " + r.Message
+	}
+	return report
 }
 
 // defaultComponentReconcilerTimeout is how long a Component waits on vela-agent before it is

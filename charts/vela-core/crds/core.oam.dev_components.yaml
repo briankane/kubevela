@@ -20,18 +20,25 @@ spec:
     - jsonPath: .spec.target.cluster
       name: CLUSTER
       type: string
+    - jsonPath: .status.conditions[?(@.type=="Ready")].status
+      name: READY
+      type: string
+    - jsonPath: .status.conditions[?(@.type=="Ready")].reason
+      name: REASON
+      type: string
     - jsonPath: .spec.revision
       name: REVISION
       type: integer
     - jsonPath: .status.observedRevision
       name: OBSERVED
       type: integer
-    - jsonPath: .status.health.healthy
-      name: HEALTHY
-      type: boolean
     - jsonPath: .metadata.creationTimestamp
       name: AGE
       type: date
+    - jsonPath: .status.conditions[?(@.type=="Ready")].message
+      name: MESSAGE
+      priority: 1
+      type: string
     name: v1alpha1
     schema:
       openAPIV3Schema:
@@ -583,8 +590,8 @@ spec:
                           x-kubernetes-preserve-unknown-fields: true
                         templates:
                           description: |-
-                            Templates are the trait's own template, then those of the definitions it extends,
-                            nearest parent first.
+                            Templates are the trait's own template, named as the Application names the trait, then
+                            those of the definitions it extends, nearest parent first.
                           items:
                             description: ComponentTemplate is one definition's CUE
                               template.
@@ -602,7 +609,8 @@ spec:
                           minItems: 1
                           type: array
                         type:
-                          description: Type is the trait's definition type.
+                          description: 'Type is the trait-type label its resources
+                            carry: the installed definition''s name.'
                           type: string
                       required:
                       - templates
@@ -876,6 +884,11 @@ spec:
                   role, an object of name to value.
                 type: object
                 x-kubernetes-preserve-unknown-fields: true
+              observedGeneration:
+                description: ObservedGeneration is the metadata.generation this status
+                  describes.
+                format: int64
+                type: integer
               observedRevision:
                 description: ObservedRevision is the last revision vela-agent verified
                   and applied.

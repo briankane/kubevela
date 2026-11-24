@@ -30,10 +30,12 @@ import (
 // +kubebuilder:resource:categories={oam}
 // +kubebuilder:subresource:status
 // +kubebuilder:printcolumn:name="CLUSTER",type=string,JSONPath=`.spec.target.cluster`
+// +kubebuilder:printcolumn:name="READY",type=string,JSONPath=`.status.conditions[?(@.type=="Ready")].status`
+// +kubebuilder:printcolumn:name="REASON",type=string,JSONPath=`.status.conditions[?(@.type=="Ready")].reason`
 // +kubebuilder:printcolumn:name="REVISION",type=integer,JSONPath=`.spec.revision`
 // +kubebuilder:printcolumn:name="OBSERVED",type=integer,JSONPath=`.status.observedRevision`
-// +kubebuilder:printcolumn:name="HEALTHY",type=boolean,JSONPath=`.status.health.healthy`
 // +kubebuilder:printcolumn:name="AGE",type=date,JSONPath=`.metadata.creationTimestamp`
+// +kubebuilder:printcolumn:name="MESSAGE",type=string,JSONPath=`.status.conditions[?(@.type=="Ready")].message`,priority=1
 // +genclient
 // +k8s:deepcopy-gen:interfaces=k8s.io/apimachinery/pkg/runtime.Object
 type Component struct {
@@ -261,6 +263,9 @@ type ComponentSignature struct {
 
 // ComponentStatus is what vela-agent reports.
 type ComponentStatus struct {
+	// ObservedGeneration is the metadata.generation this status describes.
+	// +optional
+	ObservedGeneration int64 `json:"observedGeneration,omitempty"`
 	// ObservedRevision is the last revision vela-agent verified and applied.
 	// +optional
 	ObservedRevision int64 `json:"observedRevision,omitempty"`

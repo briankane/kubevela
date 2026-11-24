@@ -47,9 +47,18 @@ const (
 	RoleOutputsPrefix = "outputs."
 )
 
-// ConditionPostRendered is the Component condition reporting whether vela-agent rendered its
-// PostDispatch traits.
-const ConditionPostRendered = "PostRendered"
+// Component conditions and reasons the hub reads as well as vela-agent.
+const (
+	// ConditionPostRendered reports whether vela-agent rendered the PostDispatch traits.
+	ConditionPostRendered = "PostRendered"
+	// ConditionReady is True once every stage of the revision has passed; otherwise its reason
+	// and message are the first stage's that has not.
+	ConditionReady = "Ready"
+	// ReasonWorkloadUnhealthy and ReasonTraitUnhealthy are a stage held up by health, which the
+	// health report already words.
+	ReasonWorkloadUnhealthy = "WorkloadUnhealthy"
+	ReasonTraitUnhealthy    = "TraitUnhealthy"
+)
 
 // PostRendered is one resource a PostDispatch trait rendered, with how the Component's
 // index records it.

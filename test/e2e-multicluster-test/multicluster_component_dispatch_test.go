@@ -26,6 +26,7 @@ import (
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	kerrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -170,7 +171,7 @@ spec:
 `, true)
 		Eventually(running(app)).WithTimeout(3 * time.Minute).WithPolling(3 * time.Second).Should(Succeed())
 		for cluster, ctx := range map[string]context.Context{"local": hubCtx, WorkerClusterName: workerCtx} {
-			Eventually(applied(ctx, "dispatch-web", "web", cluster)).WithTimeout(time.Minute).WithPolling(2*time.Second).Should(Equal(int64(1)))
+			Eventually(applied(ctx, "dispatch-web", "web", cluster)).WithTimeout(time.Minute).WithPolling(2 * time.Second).Should(Equal(int64(1)))
 			Eventually(func(g Gomega) {
 				d := &appsv1.Deployment{}
 				g.Expect(get(ctx, "web", d)).To(Succeed())
@@ -187,7 +188,7 @@ spec:
 			Expect(svc.Healthy).To(BeTrue(), "%s on %q: %s", svc.Name, svc.Cluster, svc.Message)
 		}
 
-		By("vela-agent reports what it applied, and what rendered each one, in the Component's status")
+		By("vela-agent reports what it applied, what rendered each one, and that it is Ready, in the Component's status")
 		Eventually(func(g Gomega) {
 			comp := &v1alpha1.Component{}
 			g.Expect(k8sClient.Get(workerCtx, client.ObjectKey{Namespace: namespace,
@@ -198,6 +199,10 @@ spec:
 			}
 			g.Expect(defs).To(HaveKeyWithValue("Deployment/web", v1alpha1.ComponentResourceDefinition{Kind: v1alpha1.DefinitionComponent, Type: "webservice"}))
 			g.Expect(defs).To(HaveKeyWithValue("Service/web", v1alpha1.ComponentResourceDefinition{Kind: v1alpha1.DefinitionTrait, Type: "expose"}))
+			ready := meta.FindStatusCondition(comp.Status.Conditions, "Ready")
+			g.Expect(ready).NotTo(BeNil())
+			g.Expect(ready.Status).To(Equal(metav1.ConditionTrue), "%s: %s", ready.Reason, ready.Message)
+			g.Expect(comp.Status.ObservedGeneration).To(Equal(comp.Generation))
 		}).WithTimeout(time.Minute).WithPolling(2 * time.Second).Should(Succeed())
 
 		By("vela status --tree lists what vela-agent applied on each cluster, not the Components")

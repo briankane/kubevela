@@ -48,7 +48,7 @@ func (r *Reconciler) postRender(ctx context.Context, comp *v1alpha1.Component, k
 	}
 	workload, outputs := renderedOutputs(comp.Spec.Resources, objs)
 	if workload == nil {
-		r.postRenderFailed(comp, "NoWorkload", "PostDispatch traits render against the workload, and this Component applies none")
+		r.postRenderFailed(comp, ReasonNoWorkload, "PostDispatch traits render against the workload, and this Component applies none")
 		return previous, nil
 	}
 	live := &unstructured.Unstructured{}
@@ -58,13 +58,13 @@ func (r *Reconciler) postRender(ctx context.Context, comp *v1alpha1.Component, k
 	}
 	rendered, err := componentdispatch.PostRender(ctx, comp.Spec.PostRender, withLiveStatus(workload, live), outputs)
 	if err != nil {
-		r.postRenderFailed(comp, "RenderFailed", err.Error())
+		r.postRenderFailed(comp, ReasonRenderFailed, err.Error())
 		return previous, nil
 	}
 	apply := make([]*unstructured.Unstructured, 0, len(rendered))
 	for _, p := range rendered {
 		if cluster := oam.GetCluster(p.Object); cluster != "" {
-			r.postRenderFailed(comp, "RenderFailed", fmt.Sprintf("%s %s names cluster %q: a Component's resources apply only where it is delivered",
+			r.postRenderFailed(comp, ReasonRenderFailed, fmt.Sprintf("%s %s names cluster %q: a Component's resources apply only where it is delivered",
 				p.Object.GetKind(), p.Object.GetName(), cluster))
 			return previous, nil
 		}
@@ -77,7 +77,7 @@ func (r *Reconciler) postRender(ctx context.Context, comp *v1alpha1.Component, k
 		apply = append(apply, p.Object)
 	}
 	if err := keeper.Dispatch(ctx, apply, nil); err != nil {
-		r.postRenderFailed(comp, "ApplyFailed", err.Error())
+		r.postRenderFailed(comp, applyFailure(err), err.Error())
 		return previous, nil
 	}
 	setCondition(comp, ConditionPostRendered, metav1.ConditionTrue, ConditionPostRendered, "")
