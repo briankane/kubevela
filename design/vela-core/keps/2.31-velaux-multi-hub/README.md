@@ -61,7 +61,7 @@ way to sign in once, pick a hub, and read across them.
                          │  one login (local or OIDC/Dex)
                          ▼
                 ┌──────────────────┐
-                │   VelaUX portal  │  hub registry: name, region, URL, service key (Secret)
+                │   VelaUX portal  │  hub registry: name, labels, URL, service key (Secret)
                 │  hub switcher,   │  forwards /hubs/<hub>/api/v1/... to that hub
                 │  All Hubs pages  │  fan-out with a per-hub timeout
                 └───┬─────┬─────┬──┘
@@ -145,7 +145,7 @@ build, the login code and the datastore drivers.
 | Part | Behaviour |
 |---|---|
 | Login | The portal's own, local or OIDC through Dex, issuing its own tokens. A portal token is never sent to a hub. |
-| Hub registry | Hubs as records in the portal's datastore (kube driver by default): name, region, URL, CA bundle, and a reference to a Secret holding the key. |
+| Hub registry | Hubs as records in the portal's datastore (kube driver by default): name, labels (key=value, such as `region` or `env`, which the picker groups and filters by), URL, CA bundle, and a reference to a Secret holding the key. The portal picks one label key to group hubs by, `region` by default. |
 | Forwarding | `/hubs/<hub>/api/v1/...` goes to that hub's `/api/v1/...` with the hub's key and `X-VelaUX-Act-As` set to the signed-in user. The user's own token is stripped. |
 | Plugins | `/hubs/<hub>/public/plugins/...` and `/hubs/<hub>/proxy/plugins/...` are forwarded the same way, since two hubs may run different plugins. |
 | What stays on the portal | `/api/v1/auth/*`, the portal's own user and hub admin, the All Hubs endpoints (`/api/v1/all/*`). |
