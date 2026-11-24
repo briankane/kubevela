@@ -673,6 +673,8 @@ var _ = Describe("Component dispatch", func() {
 			statusRoles = append(statusRoles, r.Role)
 		}
 		Expect(statusRoles).To(ConsistOf("output", "outputs.post"))
+		Expect(meta.IsStatusConditionTrue(live().Status.Conditions, component.ConditionReady)).To(BeTrue(), "every stage passed, the post render included")
+		Expect(meta.IsStatusConditionTrue(live().Status.Conditions, component.ConditionPostRendered)).To(BeTrue())
 		for range 3 {
 			runAgent()
 			hub()

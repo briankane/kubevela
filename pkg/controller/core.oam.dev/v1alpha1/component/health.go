@@ -23,7 +23,6 @@ import (
 	"strings"
 
 	corev1 "k8s.io/api/core/v1"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
@@ -45,15 +44,10 @@ func (r *Reconciler) reportHealth(ctx context.Context, comp *v1alpha1.Component,
 	if err == nil {
 		comp.Status.Health, err = componenthealth.Evaluate(ctx, r.Client, spec)
 	}
-	switch {
-	case err != nil:
+	if err != nil {
 		comp.Status.Health = nil
-		setCondition(comp, ConditionHealthy, metav1.ConditionUnknown, "EvaluationFailed", err.Error())
-	case comp.Status.Health.Healthy:
-		setCondition(comp, ConditionHealthy, metav1.ConditionTrue, ConditionHealthy, comp.Status.Health.Message)
-	default:
-		setCondition(comp, ConditionHealthy, metav1.ConditionFalse, "Unhealthy", comp.Status.Health.Message)
 	}
+	setHealthStages(comp, err)
 	r.observe(ctx, comp, index)
 }
 
