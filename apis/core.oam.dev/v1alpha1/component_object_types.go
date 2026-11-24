@@ -201,10 +201,10 @@ type ComponentPostRender struct {
 // ComponentPostRenderTrait is one PostDispatch trait: its templates, its parameter, and the
 // metadata the hub stamps on what it renders.
 type ComponentPostRenderTrait struct {
-	// Type is the trait's definition type.
+	// Type is the trait-type label its resources carry: the installed definition's name.
 	Type string `json:"type"`
-	// Templates are the trait's own template, then those of the definitions it extends,
-	// nearest parent first.
+	// Templates are the trait's own template, named as the Application names the trait, then
+	// those of the definitions it extends, nearest parent first.
 	// +kubebuilder:validation:MinItems=1
 	Templates []ComponentTemplate `json:"templates"`
 	// Parameter is what the templates read as parameter, with every expression resolved.

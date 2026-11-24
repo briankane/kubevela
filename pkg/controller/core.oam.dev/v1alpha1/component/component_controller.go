@@ -54,11 +54,10 @@ const Finalizer = "component.oam.dev/resource-tracker"
 
 // Condition types on Component.status.
 const (
-	ConditionVerified = "Verified"
-	ConditionApplied  = "Applied"
-	ConditionHealthy  = "Healthy"
-	// ConditionPostRendered reports whether vela-agent rendered the PostDispatch traits.
-	ConditionPostRendered = "PostRendered"
+	ConditionVerified     = "Verified"
+	ConditionApplied      = "Applied"
+	ConditionHealthy      = "Healthy"
+	ConditionPostRendered = componentdispatch.ConditionPostRendered
 )
 
 // Reasons for a Verified=False condition, also used as warning event reasons.
@@ -275,10 +274,6 @@ func (r *Reconciler) apply(ctx context.Context, comp *v1alpha1.Component) (ctrl.
 		setCondition(comp, ConditionApplied, metav1.ConditionFalse, "ApplyFailed", err.Error())
 		return ctrl.Result{}, errors.Join(err, r.Status().Update(ctx, comp))
 	}
-	finished, _, err := keeper.GarbageCollect(ctx)
-	if err != nil {
-		return ctrl.Result{}, err
-	}
 	comp.Status.ObservedRevision = comp.Spec.Revision
 	setCondition(comp, ConditionApplied, metav1.ConditionTrue, ConditionApplied, "")
 	index := comp.Spec.Resources
@@ -288,6 +283,14 @@ func (r *Reconciler) apply(ctx context.Context, comp *v1alpha1.Component) (ctrl.
 			return ctrl.Result{}, errors.Join(err, r.Status().Update(ctx, comp))
 		}
 		r.reportHealth(ctx, comp, index)
+	}
+	// Collection waits for the PostDispatch traits to render on this revision: until then,
+	// what they rendered on the last one is tracked only there.
+	finished := true
+	if comp.Spec.PostRender == nil || meta.IsStatusConditionTrue(comp.Status.Conditions, ConditionPostRendered) {
+		if finished, _, err = keeper.GarbageCollect(ctx); err != nil {
+			return ctrl.Result{}, err
+		}
 	}
 	comp.Status.Resources = appliedResources(index, keeper.GetAppliedResources())
 	if err := r.Status().Update(ctx, comp); err != nil {

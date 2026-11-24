@@ -47,6 +47,10 @@ const (
 	RoleOutputsPrefix = "outputs."
 )
 
+// ConditionPostRendered is the Component condition reporting whether vela-agent rendered its
+// PostDispatch traits.
+const ConditionPostRendered = "PostRendered"
+
 // PostRendered is one resource a PostDispatch trait rendered, with how the Component's
 // index records it.
 type PostRendered struct {
@@ -137,7 +141,7 @@ func PostRender(ctx context.Context, spec *v1alpha1.ComponentPostRender, workloa
 		for _, obj := range rendered {
 			finish(obj, trait, spec.Namespace, str(velaprocess.ContextNamespace))
 			out = append(out, PostRendered{Object: obj, Role: RoleOutputsPrefix + obj.GetLabels()[oam.TraitResource],
-				Definition: v1alpha1.ComponentResourceDefinition{Kind: v1alpha1.DefinitionTrait, Type: trait.Type}})
+				Definition: v1alpha1.ComponentResourceDefinition{Kind: v1alpha1.DefinitionTrait, Type: trait.Templates[0].Name}})
 		}
 	}
 	return out, nil

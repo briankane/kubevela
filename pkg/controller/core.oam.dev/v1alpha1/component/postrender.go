@@ -95,7 +95,9 @@ func (r *Reconciler) postRenderFailed(comp *v1alpha1.Component, reason, message 
 func previousPostRendered(comp *v1alpha1.Component) []v1alpha1.ComponentResource {
 	types := map[string]bool{}
 	for _, t := range comp.Spec.PostRender.Traits {
-		types[t.Type] = true
+		if len(t.Templates) > 0 {
+			types[t.Templates[0].Name] = true
+		}
 	}
 	var out []v1alpha1.ComponentResource
 	for _, res := range comp.Status.Resources {

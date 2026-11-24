@@ -829,3 +829,19 @@ func TestRenderedWorkloadCarriesTheLiveStatus(t *testing.T) {
 	require.Equal(t, live.Object["status"], got.Object["status"])
 	require.Nil(t, rendered.Object["status"], "the rendered workload is not changed")
 }
+
+func TestKeepsAPostRenderedResourceAcrossRevisions(t *testing.T) {
+	h := newHub(t)
+	h.dispatch(h.component("backend", 1, ready(h, "yes"), announce(h, announceTemplate)))
+	h.settle("backend")
+	uid := h.configMap("notice").UID
+
+	h.dispatch(h.component("backend", 2, ready(h, "yes"), announce(h, announceTemplate)))
+	h.settle("backend")
+	require.Equal(t, uid, h.configMap("notice").UID, "rendered again on the new revision, never collected in between")
+
+	h.dispatch(h.component("backend", 3, ready(h, "no"), announce(h, announceTemplate)))
+	h.settle("backend")
+	require.NotNil(t, h.configMap("notice"), "kept while the new revision waits on the workload")
+	require.Equal(t, uid, h.configMap("notice").UID)
+}
