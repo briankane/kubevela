@@ -228,6 +228,15 @@ spec:
           isHealth: len(context.outputs.ingress.status.loadBalancer.ingress) > 0
   observe:                         # live fields the hub needs back
     - {resource: output, name: readyReplicas, path: .status.readyReplicas}
+  postRender:                      # PostDispatch traits, rendered by vela-agent once the workload is healthy
+    context: {name: backend, namespace: team-a, appName: shop, appRevision: shop-v3, ...}
+    traits:
+      - type: expose               # the trait-type label its resources carry
+        templates:                 # its own, then what it extends, nearest parent first
+          - {name: expose, template: "outputs: service: {...}"}
+        parameter: {port: [8080]}  # $(source.x) and $(component.x) already resolved
+        labels: {app.oam.dev/name: shop, ...}
+        annotations: {...}
   payload:
     secretRef: {name: shop-backend-prod-use1-payload}
     format: gzip+json/v1
@@ -237,7 +246,7 @@ spec:
     value: <Ed25519 signature over the whole spec>
 status:
   observedRevision: 7
-  conditions: [...]                # Verified, Applied, Healthy
+  conditions: [...]                # Verified, Applied, Healthy, PostRendered
   health:                          # common.ApplicationComponentStatus, copied into Application.status.services
     healthy: true
     workloadHealthy: true
@@ -252,6 +261,8 @@ status:
        definition: {kind: Trait, type: gateway}}
 ```
 
+`status.resources` holds what vela-agent rendered from `spec.postRender` as well as what the payload carried.
+
 Each resource names its `definition`: the ComponentDefinition that rendered it (the workload and any auxiliary outputs) or the TraitDefinition. `status.resources` is how tools list a dispatched Application's resources (`vela status --tree`, VelaQL, VelaUX): from the Component, never from the ResourceTrackers in the target cluster, which the hub cannot reach once spokes pull.
 
 ### Payload
@@ -265,9 +276,23 @@ The rendered resources travel out of the spec, compressed, because rendered `Sec
 
 The payload's sha256 is in the signed spec, so a swapped or edited payload fails verification. A compressed payload over about 900KiB is refused at dispatch, naming the component and its size.
 
+### PostDispatch traits
+
+A PostDispatch trait renders against the live workload once it is healthy (an `expose` reading the Deployment it fronts, say). Rendering it on the hub would mean a second signed revision per placement, and another every time the status it reads moves. So the hub ships the trait instead, in `spec.postRender`, and vela-agent renders it against the workload it applied:
+
+| Field | What it holds |
+|---|---|
+| `context` | The component's render context, without `output` and `outputs`, which vela-agent fills from the workload with its live status and the component's other outputs |
+| `namespace` | A topology override's namespace, which every rendered resource goes to; unset, a resource that names none goes to the context's |
+| `traits[].templates` | The trait's own template, named as the Application names the trait, then those of the definitions it extends |
+| `traits[].parameter` | The trait's parameters, with `$(source.x)` and `$(component.x)` resolved at dispatch |
+| `traits[].labels`, `annotations` | What the hub stamps on a trait's output, so a rendered resource carries the same metadata either way |
+
+vela-agent renders only the CUE standard library. A PostDispatch trait that imports a provider package, declares `processing`, is `controlPlaneOnly` or `podDisruptive`, sets `workloadRefPath`, or is patched by an override policy is refused at dispatch, naming the trait.
+
 ### Signing
 
-The hub signs the whole spec: target, revision, tombstone flag, resource index, apply options, health, status paths, and the payload reference and digest. vela-agent verifies before it applies anything. Keys, trust distribution and rotation are in [KEP-2.5](../2.5-credential-model/README.md).
+The hub signs the whole spec: target, revision, tombstone flag, resource index, apply options, health, status paths, post render, and the payload reference and digest. vela-agent verifies before it applies anything. Keys, trust distribution and rotation are in [KEP-2.5](../2.5-credential-model/README.md).
 
 ---
 
@@ -398,6 +423,7 @@ For OCM, `statusPaths` map onto `ManifestWork` feedback rules, so the hub reads 
 - **Re-render**: on the hub, when the Application, its definitions or its inputs change; a changed render is dispatched as the next `revision`
 - **Rollback**: revert the Application on the hub; the hub renders and dispatches the older state as a new, higher revision
 - **Revision tracking**: `Component.status.observedRevision` is the last revision verified and applied
+- **Version skew**: upgrade vela-agent before the hub. An older vela-agent prunes a spec field it does not know, so the signature no longer matches and nothing is applied (`BadSignature`): it fails closed, never half-applied
 
 No `ComponentDefinitionRevision` CRD needed. Definition versioning is managed at the source level (git, OCI) and pinned via `ComponentDefinition.spec.source`.
 

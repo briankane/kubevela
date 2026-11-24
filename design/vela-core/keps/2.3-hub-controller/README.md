@@ -19,7 +19,7 @@ KEP-2.3 defines the hub application-controller's side of Component dispatch: how
 - Packages each rendered component, per target cluster, as a signed `Component` ([KEP-2.1](../2.1-core-api/README.md))
 - Delivers Components to their cluster through a Dispatcher ([KEP-2.4](../2.4-dispatchers/README.md))
 - Tracks the Components it dispatched in the Application's `ResourceTracker`, and garbage-collects them with signed tombstones
-- Reads `Component.status` for orchestration (workflow steps, dependsOn, PostDispatch traits) and for `Application.status`
+- Reads `Component.status` for orchestration (workflow steps, dependsOn) and for `Application.status`
 
 ---
 
@@ -71,7 +71,7 @@ Step 4 is not free with today's transport. cluster-gateway proxies with an upgra
 ```
 1. Parse the Application, apply policies, run the workflow          (unchanged)
 2. deploy / apply-component step, per component per target cluster:
-   a. render workload and traits (PostDispatch traits held back, see below)
+   a. render workload and traits; ship PostDispatch traits in spec.postRender (see below)
    b. resolve apply-time policies into spec.apply
    c. render health into spec.health; collect what to observe into spec.observe
    d. write the payload Secret, then the Component, signed, at the next revision
@@ -79,8 +79,7 @@ Step 4 is not free with today's transport. cluster-gateway proxies with an upgra
 4. Read Component.status: observedRevision, health, outputs
    - step completes when observedRevision == revision and health is healthy
    - status.health ──► Application.status.services
-5. PostDispatch traits: once healthy, render them and dispatch the next revision
-6. Components no longer wanted: signed tombstone, then delete
+5. Components no longer wanted: signed tombstone, then delete
 ```
 
 Only `deploy` and `apply-component` dispatch Components. `apply-object`, `read-object` and other raw-resource steps keep running in-process, since there is no component to name or check health on.
@@ -128,22 +127,33 @@ Rendering is today's: the hub resolves each component's `ComponentDefinition` an
 | Workload and trait resources | Compressed into the payload; identities and sha256 into `spec.resources` |
 | Apply-time policies (`garbage-collect`, `apply-once`, `take-over`, `read-only`, `shared-resource`, `resource-update`) | `spec.apply` |
 | Health, customStatus and details CUE, their parameters and context | `spec.health` |
-| Live fields that PostDispatch traits, `$(component.<name>)` reads and exports need | `spec.observe` (sensitive ones sealed) |
+| PostDispatch traits: templates, resolved parameters, metadata and context | `spec.postRender`, rendered by vela-agent |
+| Live fields that `$(component.<name>)` reads and exports need | `spec.observe` (sensitive ones sealed) |
 
 `topology`, `override`, `replication`, `env-binding` and `debug` are resolved here and never reach the Component.
 
 Health that today is special-cased in Go (Terraform's `Configuration` status) is rendered as health CUE, so vela-agent has no type-specific code.
 
-### PostDispatch traits and component reads
+### PostDispatch traits
 
-Some rendering reads a component's live state. The hub no longer reads live objects; it reads what the Component reports:
+A PostDispatch trait reads the live workload, so the hub does not render it: it ships the trait in `spec.postRender` with the rest of the revision, and vela-agent renders it once the workload is healthy ([KEP-2.2](../2.2-spoke-controller/README.md#postdispatch-traits)). The hub resolves what only it can read first: `$(source.x)` and `$(component.x)` in the trait's parameters, the `extends` chain, and the labels and annotations it would stamp. A later change to a component read reaches the trait with the next revision, where an in-process Application re-reads it on every reconcile.
 
-1. Dispatch the Component without its PostDispatch traits, observing the workload's `.status`.
-2. Wait until `status.health` reports the workload healthy and `status.observed` carries it.
-3. Render the PostDispatch traits against them and dispatch the next revision.
-4. Keep them in later revisions: while a new revision waits on vela-agent, the workload's last reported health stands, so a render meanwhile does not drop the traits.
+What vela-agent cannot render as the hub would is refused at dispatch, naming the trait:
 
-`$(component.<name>)` reads in later components and workflow steps are observed the same way: each read's path becomes an observation on the producer's Component, and a read of a Secret (or a `+sensitive` path) is sealed, so only the hub reads it. A read waits while vela-agent has not reported on the producer's current revision.
+| Refused | Because |
+|---|---|
+| A template importing anything but the CUE standard library, or declaring `processing` | Providers run on the hub |
+| `controlPlaneOnly` | Its resources live on the hub, away from the workload it reads |
+| `podDisruptive` | It changes the signed workload |
+| `workloadRefPath` | The hub writes the reference during its own render |
+| An override policy patching trait outputs | The patch is applied during the hub's render |
+| Another component reading one of its outputs | The hub observes only the resources it rendered |
+
+A component is dispatched again only when the Application's current revision has not yet recorded its Components and payloads, as an in-process component is applied again only when its revision's tracker lacks its resources. A change that cuts no revision, such as an annotation, dispatches nothing.
+
+### Component reads
+
+The hub no longer reads live objects, so `$(component.<name>)` reads in later components and workflow steps go through what the producer's Component reports: each read's path becomes an observation on the producer's Component, and a read of a Secret (or a `+sensitive` path) is sealed, so only the hub reads it. A read waits while vela-agent has not reported on the producer's current revision.
 
 ---
 
