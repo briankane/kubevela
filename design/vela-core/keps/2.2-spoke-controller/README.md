@@ -11,7 +11,7 @@
 
 KEP-2.2 defines vela-agent, the controller that reconciles `Component` CRs in the cluster it runs in. It verifies each Component's signature, applies the rendered resources the Component carries, keeps them converged, tracks them in a `ResourceTracker`, garbage-collects what drops out, evaluates health, and writes status back onto the Component.
 
-It does **not** render. The hub application-controller parses the Application, applies policies, runs the workflow and renders definitions, as it does today (KEP-2.3). What vela-agent takes over is the never-ending part: apply, drift correction, garbage collection and health polling.
+It renders one thing only: PostDispatch traits, which read the live workload, from templates the hub signs into the Component (see [PostDispatch Traits](#postdispatch-traits)). The hub application-controller parses the Application, applies policies, runs the workflow and renders everything else, as it does today (KEP-2.3). What vela-agent takes over is the never-ending part: apply, drift correction, garbage collection and health polling.
 
 ---
 
@@ -87,15 +87,16 @@ No KubeVela component writes to the hub from a spoke. The hub reads `Component.s
 6. Check every decoded resource against spec.resources (identity and sha256), and that none names a cluster
    (`app.oam.dev/cluster`): a Component's resources apply only where it is delivered
 7. Apply through the ResourceKeeper, honouring spec.apply
-8. Garbage-collect resources tracked by earlier revisions and absent from this one
-9. Evaluate health from spec.health against live resources
-10. Copy spec.observe from live resources into status.observed, sealing sensitive values into status.sealedObserved
-11. Write status: observedRevision, conditions, health, outputs
+8. Evaluate health from spec.health against live resources
+9. Once the workload is healthy, render spec.postRender against it and apply the result the same way
+10. Garbage-collect resources tracked by earlier revisions and absent from this one, once step 9 has rendered
+11. Copy spec.observe from live resources into status.observed, sealing sensitive values into status.sealedObserved
+12. Write status: observedRevision, conditions, health, outputs
 ```
 
 Any verification failure stops the reconcile before anything is applied, sets a `Verified=False` condition and emits a warning event. There is no fail-open mode.
 
-Between hub updates the controller re-runs steps 7 to 11 on its own resync, so drift is corrected and health stays current whether or not the hub is reachable.
+Between hub updates the controller re-runs steps 7 to 12 on its own resync, so drift is corrected and health stays current whether or not the hub is reachable.
 
 ---
 
@@ -188,17 +189,17 @@ Health that today is special-cased in Go (Terraform's `Configuration` status) is
 
 ## Observations
 
-Some hub-side rendering reads a component's live state: PostDispatch traits, and `$(component.<name>)` reads in later components and workflow steps. The hub cannot read live objects once it no longer reaches the spoke, so it asks for exactly what it needs, by resource role:
+Some hub-side rendering reads a component's live state: `$(component.<name>)` reads in later components and workflow steps. The hub cannot read live objects once it no longer reaches the spoke, so it asks for exactly what it needs, by resource role:
 
 ```yaml
 spec:
   observe:
-    - {resource: output, name: status, path: .status}
+    - {resource: output, name: readyReplicas, path: .status.readyReplicas}
     - {resource: outputs.service, name: clusterIP, path: .spec.clusterIP}
     - {resource: outputs.creds, name: password, path: .data.password, sensitive: true}
 status:
   observed:
-    output:          {status: {readyReplicas: 2}}
+    output:          {readyReplicas: 2}
     outputs.service: {clusterIP: 10.0.0.5}
   sealedObserved:
     outputs.creds:   {password: <sealed>}
@@ -211,7 +212,20 @@ A sensitive observation (anything read from a Secret, or a path a definition mar
 
 The names are deliberately not `outputs`: these are the hub's view of live fields, not a component's declared outputs.
 
-PostDispatch traits render in a second revision: the hub dispatches without them, waits for `status.health` to report the workload healthy and `status.observed` to carry the workload's status, then renders them against the rendered workload with that live status and dispatches the next revision.
+---
+
+## PostDispatch Traits
+
+A PostDispatch trait reads the workload once it is healthy, so vela-agent renders it, where the workload is, in the same revision as the rest:
+
+1. The hub signs the trait's templates, resolved parameters, metadata and render context into `spec.postRender` ([KEP-2.1](../2.1-core-api/README.md#postdispatch-traits)).
+2. Once `spec.health` reports the workload healthy, vela-agent renders each trait with the same trait engine the hub uses, against the workload as rendered with its live `.status`.
+3. It names and labels what it rendered as the hub would, then applies it through the same keeper as the payload, so drift correction, garbage collection, handover and `status.resources` treat it alike.
+4. It renders again on every health recheck and resync, so a trait follows the status it reads without a new revision. An unchanged render is skipped by its hash.
+
+Until the workload is healthy, nothing is rendered and `PostRendered` is `False` (`WaitingForWorkload`); what an earlier revision rendered stays in place, and garbage collection waits. A render that fails sets `PostRendered=False` with the error and an event, and keeps what was applied.
+
+vela-agent renders the CUE standard library only, and checks this again whatever the hub sent: a template that imports anything else or declares `processing` is refused. Running alone, it loads no external CUE packages, so its cluster need not serve `Package` CRs.
 
 ---
 
