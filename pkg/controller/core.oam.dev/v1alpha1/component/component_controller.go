@@ -23,9 +23,11 @@ import (
 	"errors"
 	"fmt"
 	"sort"
+	"sync"
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
+	kerrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -146,9 +148,11 @@ type Reconciler struct {
 	Recorder record.EventRecorder
 	// Resync is how often a healthy Component is re-applied and its health re-evaluated.
 	Resync time.Duration
-	// HealthRecheck is how soon a Component that is not healthy is evaluated again. Nothing
-	// watches the resources it applied, so this is how it notices them becoming ready.
+	// HealthRecheck is the longest a Component that is not ready waits to be evaluated again.
+	// Nothing watches the resources it applied, so this is how it notices them becoming ready.
 	HealthRecheck time.Duration
+	// unready is when each Component not ready was first found so at its revision.
+	unready sync.Map
 }
 
 // refusal is a Component vela-agent will not act on, with the reason it reports.
@@ -165,6 +169,9 @@ func refuse(reason string, err error) error { return &refusal{reason: reason, er
 func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
 	comp := &v1alpha1.Component{}
 	if err := r.Get(ctx, req.NamespacedName, comp); err != nil {
+		if kerrors.IsNotFound(err) {
+			r.unready.Delete(req.NamespacedName)
+		}
 		return ctrl.Result{}, client.IgnoreNotFound(err)
 	}
 	trackers, err := r.trackers(ctx, comp)
@@ -333,8 +340,9 @@ func (r *Reconciler) apply(ctx context.Context, comp *v1alpha1.Component) (ctrl.
 		return ctrl.Result{RequeueAfter: time.Second}, nil
 	}
 	if !meta.IsStatusConditionTrue(comp.Status.Conditions, ConditionReady) {
-		return ctrl.Result{RequeueAfter: r.healthRecheck()}, nil
+		return ctrl.Result{RequeueAfter: r.recheckAfter(comp, time.Now())}, nil
 	}
+	r.ready(comp)
 	return ctrl.Result{RequeueAfter: r.resync()}, nil
 }
 
@@ -490,6 +498,31 @@ func (r *Reconciler) resync() time.Duration {
 		return r.Resync
 	}
 	return defaultResync
+}
+
+// unreadyAt is when a Component was first found not ready at revision.
+type unreadyAt struct {
+	revision int64
+	since    time.Time
+}
+
+// recheckAfter is how soon to evaluate again comp, not ready at now: as long again as it has
+// been not ready at this revision, from a second up to the health recheck, so a workload that
+// turns ready a moment after it is applied is seen a moment later.
+func (r *Reconciler) recheckAfter(comp *v1alpha1.Component, now time.Time) time.Duration {
+	key := client.ObjectKeyFromObject(comp)
+	v, ok := r.unready.Load(key)
+	u, _ := v.(unreadyAt)
+	if !ok || u.revision != comp.Spec.Revision {
+		u = unreadyAt{revision: comp.Spec.Revision, since: now}
+		r.unready.Store(key, u)
+	}
+	return min(max(now.Sub(u.since), time.Second), r.healthRecheck())
+}
+
+// ready forgets when comp was found not ready.
+func (r *Reconciler) ready(comp *v1alpha1.Component) {
+	r.unready.Delete(client.ObjectKeyFromObject(comp))
 }
 
 func (r *Reconciler) healthRecheck() time.Duration {

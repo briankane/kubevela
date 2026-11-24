@@ -185,6 +185,8 @@ The result is written to `Component.status.health` in the component status shape
 
 Health that today is special-cased in Go (Terraform's `Configuration` status) is expressed as health CUE by the hub instead, so the controller has no type-specific code.
 
+vela-agent does not watch what it applied, so it evaluates a Component that is not ready again on a timer: as long again as it has been not ready at this revision, from a second up to 10s (`HealthRecheck`). A workload that turns ready a moment after it is applied is seen a moment later, and one that takes minutes is evaluated every 10s, not every second. A ready Component is evaluated again on the resync.
+
 ---
 
 ## Status
