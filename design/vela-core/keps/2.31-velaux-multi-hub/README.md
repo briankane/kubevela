@@ -168,26 +168,31 @@ with a projected Kubernetes ServiceAccount token, or any other OIDC issuer.
 
 | Thing | Made | Holds |
 |---|---|---|
-| Integration | once per provider | type (Okta, GitHub Actions, Kubernetes, OIDC), issuer, audience, enabled |
+| Integration | once per provider, on each VelaUX that takes its tokens | type (Okta, GitHub Actions, Kubernetes, OIDC), issuer, audience, enabled; a JWKS URL and CA where discovery cannot reach the keys |
 | Service account | once per machine | roles, as above |
 | Rule | per integration, one or many | claims to match, the service account it acts as, permissions, hub labels |
 
 A request with `Authorization: Bearer <token>` from a configured issuer is handled as:
 
 1. Pick the integration by the token's issuer; none, or one disabled, is refused.
-2. Verify the signature with the issuer's published keys (OIDC discovery), then the audience
-   and expiry.
+2. Verify the signature with the issuer's published keys (by OIDC discovery, or at the
+   integration's JWKS URL), then the audience and expiry. Only asymmetric signatures count, never
+   `none` or a shared secret.
 3. Check the integration's rules in order against the token's claims. The first match acts
    as its service account with its permissions and hub labels, exactly as a Service Access
    Key would; no match is refused.
 4. Through the Global Portal, the portal then signs for the account to each hub as it does for
    a key. Hubs need no integration of their own for that.
 
-A rule matches every claim it names, each by `equals` or `starts with`. The type suggests the
+A rule matches every claim it names, each by `equals` or `starts with`, or by glob where the
+VelaUX allows globs (off by default; switching it off stops glob rules matching rather than
+deleting them). A claim holding a list matches if any of it does; a number or object never
+matches. The type suggests the
 claims worth matching on: GitHub `repository`, `ref`, `environment`, `workflow`; Okta `cid`
 (the client ID) and `scp`; Kubernetes the namespace and ServiceAccount in `sub`. A rule never
 makes a service account: it names one an admin made, so nothing gets access unless an admin
-wrote a rule for it. A token from these issuers carries no verified email, so it is never
+wrote a rule for it. A rule acts only as the account it was saved for: delete the account and
+make another of the same name, and the rule refuses until it is saved again. A token from these issuers carries no verified email, so it is never
 taken for a person's sign-in.
 
 The integrations page tests a pasted token against the rules, showing which would match and
