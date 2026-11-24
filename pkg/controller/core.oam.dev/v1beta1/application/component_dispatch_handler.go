@@ -20,9 +20,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
+
+	apimeta "k8s.io/apimachinery/pkg/api/meta"
 
 	"github.com/crossplane/crossplane-runtime/v2/pkg/event"
 	monitorContext "github.com/kubevela/pkg/monitor/context"
@@ -109,9 +112,9 @@ func (h *AppHandler) reader() client.Reader {
 // dispatchComponent packages one rendered component for one placement, delivers it as
 // signed Components asked to observe what all reads of it, and reports their health as the
 // component's service status.
-func (h *AppHandler) dispatchComponent(ctx context.Context, wl *appfile.Component, workload *unstructured.Unstructured,
+func (h *AppHandler) dispatchComponent(ctx context.Context, af *appfile.Appfile, wl *appfile.Component, workload *unstructured.Unstructured,
 	traits []*unstructured.Unstructured, all []common.ApplicationComponent, cluster, overrideNamespace, replicaKey string) (bool, string, error) {
-	rendered, err := h.renderedComponent(wl, workload, traits, cluster, overrideNamespace, replicaKey)
+	rendered, err := h.renderedComponent(af, wl, workload, traits, cluster, overrideNamespace, replicaKey)
 	if err != nil {
 		return false, "", err
 	}
@@ -134,11 +137,15 @@ func (h *AppHandler) dispatchComponent(ctx context.Context, wl *appfile.Componen
 	return status.Healthy, late, nil
 }
 
-// componentDispatched reports whether the Components on the cluster already carry this
-// render of the component, so there is nothing to dispatch.
-func (h *AppHandler) componentDispatched(ctx context.Context, wl *appfile.Component, workload *unstructured.Unstructured,
+// componentDispatched reports whether the current revision's tracker already holds the
+// Components that carry the component, and their payloads: as for a component applied in
+// process, only a new revision of the Application dispatches it again.
+func (h *AppHandler) componentDispatched(af *appfile.Appfile, wl *appfile.Component, workload *unstructured.Unstructured,
 	traits []*unstructured.Unstructured, all []common.ApplicationComponent, cluster, overrideNamespace, replicaKey string) (bool, error) {
-	rendered, err := h.renderedComponent(wl, workload, traits, cluster, overrideNamespace, replicaKey)
+	if h.resourceKeeper == nil {
+		return false, nil
+	}
+	rendered, err := h.renderedComponent(af, wl, workload, traits, cluster, overrideNamespace, replicaKey)
 	if err != nil {
 		return false, err
 	}
@@ -149,20 +156,21 @@ func (h *AppHandler) componentDispatched(ctx context.Context, wl *appfile.Compon
 	if err != nil {
 		return false, err
 	}
+	var carried []*unstructured.Unstructured
 	for _, p := range packages {
-		live, err := h.liveComponent(ctx, p.target)
-		if err != nil || live == nil {
-			return false, err
-		}
-		comp, _, err := p.build(live.Spec.Revision)
+		comp, secret, err := p.build(0)
 		if err != nil {
 			return false, err
 		}
-		if same, err := componentdispatch.SameSpec(live, comp); err != nil || !same {
-			return false, err
+		for _, obj := range []runtime.Object{secret, comp} {
+			u, err := toManifest(obj)
+			if err != nil {
+				return false, err
+			}
+			carried = append(carried, multicluster.ResourcesWithClusterName(p.target.cluster, u)...)
 		}
 	}
-	return true, nil
+	return h.resourceKeeper.ContainsResources(carried), nil
 }
 
 // componentHealthCheck reads the health of a component's Components without dispatching.
@@ -202,7 +210,7 @@ func (h *AppHandler) componentTarget(wl *appfile.Component, cluster, overrideNam
 	}
 }
 
-func (h *AppHandler) renderedComponent(wl *appfile.Component, workload *unstructured.Unstructured,
+func (h *AppHandler) renderedComponent(af *appfile.Appfile, wl *appfile.Component, workload *unstructured.Unstructured,
 	traits []*unstructured.Unstructured, cluster, overrideNamespace, replicaKey string) (renderedComponent, error) {
 	r := renderedComponent{
 		target:        h.componentTarget(wl, cluster, overrideNamespace, replicaKey),
@@ -230,7 +238,10 @@ func (h *AppHandler) renderedComponent(wl *appfile.Component, workload *unstruct
 		r.workloadHealth = &s
 	}
 	r.traits = traits
-	for _, tr := range wl.Traits {
+	if r.postRender, err = h.postRenderSpec(af, wl, r.workload, overrideNamespace); err != nil {
+		return r, err
+	}
+	for _, tr := range append(slices.Clone(wl.Traits), wl.PostDispatchTraits...) {
 		s, err := healthSubject(tr.FullTemplate.AsStatusRequest(tr.Params))
 		if err != nil {
 			return r, errors.WithMessagef(err, "component %s, trait %s", wl.Name, tr.Name)
@@ -620,62 +631,6 @@ func (h *AppHandler) readsOfProducer(producer string, all []common.ApplicationCo
 	return out, nil
 }
 
-// observedOutput is a dispatched workload as PostDispatch traits read it: as rendered, with
-// the status vela-agent last observed of it.
-func (h *AppHandler) observedOutput(ctx context.Context, wl *appfile.Component, rendered *unstructured.Unstructured) (*unstructured.Unstructured, error) {
-	target := h.componentTarget(wl, multicluster.ClusterNameInContext(ctx), componentNamespaceFromContext(ctx), replicaKeyFromContext(ctx))
-	live, err := h.liveComponent(ctx, target)
-	if err != nil || live == nil {
-		return rendered, err
-	}
-	return withObservedStatus(rendered, live, func(sealed string) ([]byte, error) {
-		return h.openSealed(ctx, live.Status.SealedWith, sealed)
-	})
-}
-
-// redispatchPostDispatch re-renders each healthy dispatched component that has PostDispatch
-// traits, which a healthy workload's render now includes, and dispatches the result. An
-// unchanged render keeps its Component's revision.
-func (h *AppHandler) redispatchPostDispatch(ctx monitorContext.Context, appParser *appfile.Parser, af *appfile.Appfile) error {
-	stages := map[string]bool{}
-	if h.currentAppRev != nil {
-		for name, def := range h.currentAppRev.Spec.TraitDefinitions {
-			if def != nil && def.Spec.Stage == v1beta1.PostDispatch {
-				stages[name] = true
-			}
-		}
-	}
-	byName := map[string]common.ApplicationComponent{}
-	for _, c := range h.app.Spec.Components {
-		for _, t := range c.Traits {
-			if stages[t.Type] {
-				byName[c.Name] = c
-			}
-		}
-	}
-	if len(byName) == 0 {
-		return nil
-	}
-	apply := h.applyComponentFunc(appParser, af)
-	var errs []error
-	for _, comp := range byName {
-		placements, err := h.dispatchedPlacements(ctx.GetContext(), comp.Name)
-		if err != nil {
-			errs = append(errs, err)
-			continue
-		}
-		for _, p := range placements {
-			if !h.workloadHealthyAt(comp.Name, p) {
-				continue
-			}
-			if err := p.apply(ctx.GetContext(), apply, comp); err != nil {
-				errs = append(errs, errors.WithMessagef(err, "dispatching the PostDispatch traits of component %s", comp.Name))
-			}
-		}
-	}
-	return velaerrors.AggregateErrors(errs)
-}
-
 // componentPlacement is where one of a component's Components delivers it.
 type componentPlacement struct {
 	cluster, namespace, replicaKey string
@@ -746,22 +701,6 @@ func (h *AppHandler) resignComponents(ctx monitorContext.Context, appParser *app
 		}
 	}
 	return velaerrors.AggregateErrors(errs)
-}
-
-// workloadHealthyAt reports whether component's workload is healthy at the placement, by every
-// service status recorded there.
-func (h *AppHandler) workloadHealthyAt(component string, p componentPlacement) bool {
-	found := false
-	for _, svc := range h.services {
-		if svc.Name != component || normaliseCluster(svc.Cluster) != normaliseCluster(p.cluster) || svc.Namespace != p.namespace {
-			continue
-		}
-		if !(svc.WorkloadHealthy || svc.Healthy) {
-			return false
-		}
-		found = true
-	}
-	return found
 }
 
 // appliedInProcess reports whether the Application's trackers still record resources of
@@ -933,7 +872,9 @@ func adoptionApplied(comps []*v1alpha1.Component) bool {
 	return len(comps) > 0
 }
 
-// carrier is the Component whose resources include mr's, if any.
+// carrier is the Component whose resources include mr's, if any. Until vela-agent has
+// rendered a Component's PostDispatch traits on its current revision, it carries every
+// resource of their types; after, the ones it reports.
 func carrier(mr v1beta1.ManagedResource, comps []*v1alpha1.Component) *v1alpha1.Component {
 	for _, c := range comps {
 		if normaliseCluster(c.Spec.Target.Cluster) != normaliseCluster(mr.Cluster) {
@@ -941,6 +882,22 @@ func carrier(mr v1beta1.ManagedResource, comps []*v1alpha1.Component) *v1alpha1.
 		}
 		for _, r := range c.Spec.Resources {
 			if r.APIVersion == mr.APIVersion && r.Kind == mr.Kind && r.Namespace == mr.Namespace && r.Name == mr.Name {
+				return c
+			}
+		}
+		if mr.Trait == "" || c.Spec.PostRender == nil {
+			continue
+		}
+		if c.Status.ObservedRevision == c.Spec.Revision && apimeta.IsStatusConditionTrue(c.Status.Conditions, componentdispatch.ConditionPostRendered) {
+			for _, r := range c.Status.Resources {
+				if r.APIVersion == mr.APIVersion && r.Kind == mr.Kind && r.Namespace == mr.Namespace && r.Name == mr.Name {
+					return c
+				}
+			}
+			continue
+		}
+		for _, t := range c.Spec.PostRender.Traits {
+			if t.Type == mr.Trait {
 				return c
 			}
 		}

@@ -101,6 +101,8 @@ type Component struct {
 	CapabilityCategory types.CapabilityCategory
 	Params             map[string]interface{}
 	Traits             []*Trait
+	// PostDispatchTraits are the PostDispatch traits held back from Traits for this render.
+	PostDispatchTraits []*Trait
 	FullTemplate       *Template
 	Ctx                process.Context
 	Patch              *cue.Value

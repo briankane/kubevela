@@ -120,6 +120,8 @@ type renderedComponent struct {
 	terraform bool
 	// componentType is the component's ComponentDefinition.
 	componentType string
+	// postRender is what vela-agent renders once the workload is healthy; nil for none.
+	postRender *v1alpha1.ComponentPostRender
 
 	context        map[string]string
 	workloadHealth *v1alpha1.ComponentHealthSubject
@@ -139,12 +141,13 @@ type renderedTrait struct {
 
 // componentPackage is what one Component carries: its resources, indexed by role, and their health.
 type componentPackage struct {
-	target  componentTarget
-	objects []*unstructured.Unstructured
-	index   []v1alpha1.ComponentResource
-	health  v1alpha1.ComponentHealth
-	apply   v1alpha1.ComponentApply
-	observe []v1alpha1.ComponentObservation
+	target     componentTarget
+	objects    []*unstructured.Unstructured
+	index      []v1alpha1.ComponentResource
+	health     v1alpha1.ComponentHealth
+	apply      v1alpha1.ComponentApply
+	observe    []v1alpha1.ComponentObservation
+	postRender *v1alpha1.ComponentPostRender
 }
 
 // packages splits a rendered component into the Components that carry it. A component on
@@ -155,7 +158,8 @@ func (r renderedComponent) packages() ([]componentPackage, error) {
 		return nil, fmt.Errorf("component %q is a Terraform component, which cannot be dispatched as a Component yet", r.target.component)
 	}
 	split := r.target.cluster != multicluster.ClusterLocalName
-	main := componentPackage{target: r.target, apply: r.apply, health: v1alpha1.ComponentHealth{Context: r.context, Workload: r.workloadHealth}}
+	main := componentPackage{target: r.target, apply: r.apply, postRender: r.postRender,
+		health: v1alpha1.ComponentHealth{Context: r.context, Workload: r.workloadHealth}}
 	cp := componentPackage{target: r.target.controlPlane(), apply: r.apply, health: v1alpha1.ComponentHealth{Context: r.context}}
 
 	names := map[string]string{}
@@ -206,8 +210,7 @@ func (r renderedComponent) packages() ([]componentPackage, error) {
 	return out, nil
 }
 
-// observeAll asks for the workload's status, which PostDispatch traits read, and for every
-// read of a resource this package carries. A read of a Secret is sensitive.
+// observeAll asks for every read of a resource this package carries. A read of a Secret is sensitive.
 func (p *componentPackage) observeAll(reads [][]string) {
 	kinds := map[string]string{}
 	for _, r := range p.index {
@@ -225,9 +228,6 @@ func (p *componentPackage) observeAll(reads [][]string) {
 		p.observe = append(p.observe, v1alpha1.ComponentObservation{
 			Resource: role, Name: name, Path: observationPath(fields), Sensitive: kinds[role] == "Secret",
 		})
-	}
-	if _, ok := kinds[outputRole]; ok {
-		add(outputRole, []string{"status"})
 	}
 	first := len(p.observe)
 	for _, read := range reads {
@@ -328,12 +328,13 @@ func (p componentPackage) build(revision int64) (*v1alpha1.Component, *corev1.Se
 		TypeMeta:   metav1.TypeMeta{APIVersion: v1alpha1.SchemeGroupVersion.String(), Kind: v1alpha1.ComponentKind},
 		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: p.target.namespace, Labels: p.target.labels()},
 		Spec: v1alpha1.ComponentSpec{
-			Target:    v1alpha1.ComponentTarget{Cluster: p.target.cluster},
-			Revision:  revision,
-			Resources: p.index,
-			Apply:     p.apply,
-			Health:    p.health,
-			Observe:   p.observe,
+			Target:     v1alpha1.ComponentTarget{Cluster: p.target.cluster},
+			Revision:   revision,
+			Resources:  p.index,
+			Apply:      p.apply,
+			Health:     p.health,
+			Observe:    p.observe,
+			PostRender: p.postRender,
 			Payload: &v1alpha1.ComponentPayload{
 				SecretRef: v1alpha1.ComponentSecretReference{Name: secret.Name},
 				Format:    componentdispatch.PayloadFormat,
@@ -445,20 +446,4 @@ func setObserved(u *unstructured.Unstructured, observed map[string]interface{}) 
 		}
 	}
 	return nil
-}
-
-// withObservedStatus is rendered with the workload status observed on c, or rendered as it is
-// when none was.
-func withObservedStatus(rendered *unstructured.Unstructured, c *v1alpha1.Component, open func(sealed string) ([]byte, error)) (*unstructured.Unstructured, error) {
-	workloads, _, err := observedResources(c, open)
-	if err != nil || len(workloads) != 1 {
-		return rendered, err
-	}
-	status, ok := workloads[0].Object["status"]
-	if !ok {
-		return rendered, nil
-	}
-	out := rendered.DeepCopy()
-	out.Object["status"] = status
-	return out, nil
 }

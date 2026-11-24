@@ -595,7 +595,7 @@ var _ = Describe("Component dispatch", func() {
 		Expect(meta.IsStatusConditionTrue(after.Status.Conditions, component.ConditionVerified)).To(BeTrue())
 	})
 
-	It("dispatches a PostDispatch trait as the next revision once the workload is healthy, and keeps it", func() {
+	It("has vela-agent render a PostDispatch trait once the workload is healthy, in the same revision", func() {
 		featuregatetesting.SetFeatureGateDuringTest(GinkgoT(), utilfeature.DefaultFeatureGate, features.EnableComponentDispatch, true)
 		pub, priv, err := ed25519.GenerateKey(rand.Reader)
 		Expect(err).NotTo(HaveOccurred())
@@ -645,21 +645,17 @@ var _ = Describe("Component dispatch", func() {
 			return c
 		}
 
-		By("the first revision carries the workload alone")
+		By("one revision carries the workload, and the trait for vela-agent to render")
 		Eventually(func() error {
 			hub()
 			return k8sClient.Get(ctx, compKey, &v1alpha1.Component{})
 		}, "15s", "100ms").Should(Succeed())
 		Expect(live().Spec.Revision).To(Equal(int64(1)))
 		Expect(roles(live())).To(Equal([]string{"output"}))
+		Expect(live().Spec.PostRender).NotTo(BeNil())
+		Expect(live().Spec.PostRender.Traits).To(HaveLen(1))
 
-		By("once vela-agent reports the workload healthy, the trait follows as revision 2")
-		Eventually(func() []string {
-			runAgent()
-			hub()
-			return roles(live())
-		}, "15s", "100ms").Should(ConsistOf("output", "outputs.post"))
-		Expect(live().Spec.Revision).To(Equal(int64(2)))
+		By("vela-agent renders the trait once the workload is healthy, with no new revision")
 		Eventually(func() common.ApplicationPhase {
 			runAgent()
 			hub()
@@ -669,11 +665,18 @@ var _ = Describe("Component dispatch", func() {
 		post := &corev1.ConfigMap{}
 		Expect(k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: "web-post"}, post)).To(Succeed())
 		Expect(post.Data).To(Equal(map[string]string{"ready": "yes", "text": "one"}))
+		Expect(post.Labels).To(HaveKeyWithValue(oam.LabelAppName, "shop"))
+		Expect(post.Labels).To(HaveKeyWithValue(oam.TraitTypeLabel, "dispatch-post"))
+		var statusRoles []string
+		for _, r := range live().Status.Resources {
+			statusRoles = append(statusRoles, r.Role)
+		}
+		Expect(statusRoles).To(ConsistOf("output", "outputs.post"))
 		for range 3 {
 			runAgent()
 			hub()
 		}
-		Expect(live().Spec.Revision).To(Equal(int64(2)), "a settled component is not re-dispatched")
+		Expect(live().Spec.Revision).To(Equal(int64(1)), "a settled component is not re-dispatched")
 
 		By("annotating the Application cuts no revision, so dispatches nothing")
 		Eventually(func() error {
@@ -685,20 +688,16 @@ var _ = Describe("Component dispatch", func() {
 			runAgent()
 			hub()
 		}
-		Expect(live().Spec.Revision).To(Equal(int64(2)), "an annotation alone is not a new render")
+		Expect(live().Spec.Revision).To(Equal(int64(1)), "an annotation alone is not a new render")
 
-		By("an update keeps the trait while vela-agent catches up")
+		By("an update is a new revision, and vela-agent renders the trait from it")
 		Expect(k8sClient.Get(ctx, appKey, app)).To(Succeed())
 		app.Spec.Components = []common.ApplicationComponent{web("two")}
 		Expect(k8sClient.Update(ctx, app)).To(Succeed())
 		Eventually(func() int64 {
 			hub()
 			return live().Spec.Revision
-		}, "15s", "100ms").Should(BeNumerically(">", 2))
-		for range 3 {
-			hub()
-			Expect(roles(live())).To(ConsistOf("output", "outputs.post"), "never dropped for want of a fresh health report")
-		}
+		}, "15s", "100ms").Should(Equal(int64(2)))
 		Eventually(func() map[string]string {
 			runAgent()
 			hub()
@@ -707,7 +706,7 @@ var _ = Describe("Component dispatch", func() {
 		}, "15s", "100ms").Should(Equal(map[string]string{"ready": "yes", "text": "two"}))
 	})
 
-	It("dispatches a replicated component's PostDispatch trait to each replica's Component", func() {
+	It("has vela-agent render a replicated component's PostDispatch trait in each replica's Component", func() {
 		featuregatetesting.SetFeatureGateDuringTest(GinkgoT(), utilfeature.DefaultFeatureGate, features.EnableComponentDispatch, true)
 		pub, priv, err := ed25519.GenerateKey(rand.Reader)
 		Expect(err).NotTo(HaveOccurred())
@@ -758,7 +757,7 @@ var _ = Describe("Component dispatch", func() {
 				_, err := agent.Reconcile(ctx, ctrl.Request{NamespacedName: client.ObjectKeyFromObject(&c)})
 				Expect(err).NotTo(HaveOccurred())
 				var roles []string
-				for _, r := range c.Spec.Resources {
+				for _, r := range c.Status.Resources {
 					roles = append(roles, r.Role)
 				}
 				sort.Strings(roles)
@@ -770,7 +769,7 @@ var _ = Describe("Component dispatch", func() {
 		Eventually(rolesByReplica, "20s", "100ms").Should(Equal(map[string][]string{
 			"eu": {"output", "outputs.post"},
 			"us": {"output", "outputs.post"},
-		}), "each replica's Component carries the trait, and no Component is left without a replica key")
+		}), "each replica's Component renders the trait, and no Component is left without a replica key")
 		for _, key := range []string{"eu", "us"} {
 			Expect(k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: "web-" + key + "-post"}, &corev1.ConfigMap{})).To(Succeed())
 		}
