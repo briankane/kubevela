@@ -110,9 +110,9 @@ An access key is a credential for a machine, not a person. There are three kinds
 |---|---|---|---|---|
 | Portal Access Key | `portal` | a hub | whoever the Global Portal proves is signed in | whatever that user's roles on the hub allow |
 | Personal Access Key | `personal` | a hub or the Global Portal | the user who made it | what its permissions name, never more than its maker's roles |
-| Service Access Key | (planned) | a hub or the Global Portal | a service account with its own roles | what its permissions name, within the account's roles |
+| Service Access Key | `service` | a hub or the Global Portal | a service account made there | what its permissions name, never more than the account's roles |
 
-A Personal Access Key names at least one permission:
+A Personal or Service Access Key names at least one permission:
 
 | Permission | Where | Allows |
 |---|---|---|
@@ -128,10 +128,24 @@ only a hub carrying them. A hub refuses the `hubs:*` permissions and labels, hav
 Through the Global Portal a personal key reaches each hub as its maker, proved as for a
 signed-in user, so each hub's own roles still decide what it sees.
 
-Service Access Keys need service accounts: a non-human user an admin grants roles to. On the
-Global Portal, the portal signs for the account under a reserved identity, each hub creates
-it with no roles, and that hub's admin grants it project roles there (never platform roles,
-which hubs refuse to anyone the portal signs for).
+A Service Access Key acts as a service account: a user for machines, made on the Users page,
+with no password or email. It never signs in; local login, Dex and act-as by name all refuse
+it, and it may be made whichever way people sign in. An admin grants it roles as for anyone,
+and a key may only name an account made on the same VelaUX. Disabling or deleting the account
+stops its keys.
+
+Through the Global Portal, a service account reaches each hub as that hub's copy of it:
+
+1. The portal signs a token for the account: `sub` is its name, `svc` is true, and it carries
+   no email.
+2. The hub finds a user of that name marked as the portal's service account, or makes one with
+   no roles.
+3. A hub user of that name that is not such a copy (a person, or the hub's own service
+   account) is refused, never mapped. A copy holding platform roles is refused too; the hub's
+   admin grants it project roles.
+
+So the same name means the same account on every hub, and each hub's admin decides what it
+may read there. A hub's own service accounts may hold any role, since no portal is involved.
 
 | Property | Value |
 |---|---|
