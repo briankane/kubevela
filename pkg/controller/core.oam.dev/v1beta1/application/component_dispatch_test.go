@@ -480,7 +480,7 @@ func TestReportsWhatVelaAgentSaysStopsAComponent(t *testing.T) {
 	require.Equal(t, "vela-agent on cluster spoke: Collecting", agentReport(d(cond(metav1.ConditionFalse, "Collecting", ""))))
 }
 
-func TestWaitsAtLeastThePollIntervalForVelaAgent(t *testing.T) {
+func TestRendersAtMostEveryRenderIntervalWhileWaitingOnVelaAgent(t *testing.T) {
 	app := &v1beta1.Application{}
 	wl := &appfile.Component{Name: "web", FullTemplate: &appfile.Template{}}
 	target := componentTarget{cluster: "spoke", namespace: "default"}
@@ -488,7 +488,7 @@ func TestWaitsAtLeastThePollIntervalForVelaAgent(t *testing.T) {
 	healthy := waiting
 	healthy.observed = &common.ApplicationComponentStatus{Healthy: true, WorkloadHealthy: true}
 
-	h := &AppHandler{app: app, agentPollInterval: 5 * time.Second}
+	h := &AppHandler{app: app, agentRenderInterval: 5 * time.Second}
 	require.Equal(t, 800*time.Millisecond, h.workflowRequeue(800*time.Millisecond), "nothing waits on vela-agent")
 
 	h.reportComponentHealth(wl, "spoke", target, []deliveredComponent{healthy})
@@ -500,5 +500,5 @@ func TestWaitsAtLeastThePollIntervalForVelaAgent(t *testing.T) {
 
 	h = &AppHandler{app: app}
 	h.reportComponentHealth(wl, "spoke", target, []deliveredComponent{waiting})
-	require.Equal(t, defaultComponentAgentPollInterval, h.workflowRequeue(time.Second), "the default when unset")
+	require.Equal(t, defaultComponentAgentRenderInterval, h.workflowRequeue(time.Second), "the default when unset")
 }

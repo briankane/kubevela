@@ -121,9 +121,15 @@ type Reconciler struct {
 	// ComponentReconcilerTimeout is how long a dispatched Component may wait for vela-agent
 	// before its Application reports it; defaultComponentReconcilerTimeout when zero.
 	ComponentReconcilerTimeout time.Duration
-	// ComponentAgentPollInterval is the least time an Application waits on vela-agent before
-	// reading its Components again; defaultComponentAgentPollInterval when zero.
-	ComponentAgentPollInterval time.Duration
+	// ComponentAgentRenderInterval is the least time between renders of an Application waiting
+	// on vela-agent; defaultComponentAgentRenderInterval when zero.
+	ComponentAgentRenderInterval time.Duration
+	// ComponentAgentHealthInterval is how often such an Application reads its Components between
+	// renders; defaultComponentAgentHealthInterval when zero.
+	ComponentAgentHealthInterval time.Duration
+	// agentWaits is what each Application waiting on vela-agent waits on, by namespaced name;
+	// nil reads no Component between renders.
+	agentWaits *sync.Map
 	// ComponentKeys signs the Components dispatched for Applications that opt in
 	// (oam.AnnotationDispatch), and opens what vela-agent sealed. Nil when Component
 	// dispatch is off.
@@ -169,6 +175,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (res ctrl.
 		} else {
 			auth.ForgetIdentityBinding(req.Namespace, req.Name)
 			deleteApplicationMetrics(req.Name, req.Namespace)
+			r.forgetAgentWait(req.NamespacedName)
 			if r.ownWrites != nil {
 				r.ownWrites.Delete(req.NamespacedName)
 			}
@@ -207,6 +214,9 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (res ctrl.
 		// stay until this controller restarts.
 		deleteApplicationMetrics(app.Name, app.Namespace)
 		return ctrl.Result{}, nil
+	}
+	if r.waitOnlyOnAgent(ctx, app) {
+		return ctrl.Result{RequeueAfter: r.agentHealthInterval()}, nil
 	}
 
 	timeReporter := timeReconcile(app)
@@ -463,7 +473,11 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (res ctrl.
 			return r.endWithNegativeCondition(logCtx, app, condition.ReconcileError(err), common.ApplicationRunningWorkflow)
 		}
 		_, err = r.gcResourceTrackers(logCtx, handler, common.ApplicationRunningWorkflow, false, workflowUpdated)
-		return r.result(err).requeue(handler.workflowRequeue(workflowExecutor.GetBackoffWaitTime())).ret()
+		backoff := workflowExecutor.GetBackoffWaitTime()
+		if err == nil {
+			backoff = r.requeueOnAgent(app, handler, backoff)
+		}
+		return r.result(err).requeue(backoff).ret()
 	case workflowv1alpha1.WorkflowStateSucceeded:
 		if workflowInstance.Status.EndTime.IsZero() {
 			r.doWorkflowFinish(logCtx, app, handler, workflowState)
@@ -1724,7 +1738,9 @@ func Setup(mgr ctrl.Manager, args core.Args) error {
 		}
 		reconciler.ClusterReader = clusterReader
 		reconciler.ComponentReconcilerTimeout = args.ComponentReconcilerTimeout
-		reconciler.ComponentAgentPollInterval = args.ComponentAgentPollInterval
+		reconciler.ComponentAgentRenderInterval = args.ComponentAgentRenderInterval
+		reconciler.ComponentAgentHealthInterval = args.ComponentAgentHealthInterval
+		reconciler.agentWaits = &sync.Map{}
 	}
 	return reconciler.SetupWithManager(mgr)
 }
