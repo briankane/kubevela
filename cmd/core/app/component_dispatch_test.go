@@ -22,6 +22,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kubevela/pkg/cue/cuex"
 	"github.com/stretchr/testify/require"
 	utilfeature "k8s.io/apiserver/pkg/util/feature"
 	featuregatetesting "k8s.io/component-base/featuregate/testing"
@@ -72,4 +73,21 @@ func TestAgentOnlyStartsWithOnlyItsOwnCRDs(t *testing.T) {
 		t.Fatalf("manager stopped: %v", err)
 	default:
 	}
+}
+
+// vela-agent renders only the CUE standard library, so it never reads Package CRs, which a
+// cluster the hub dispatches to need not serve.
+func TestAgentOnlyLoadsNoExternalCUEPackages(t *testing.T) {
+	t.Cleanup(func(was bool) func() {
+		return func() { cuex.EnableExternalPackageForDefaultCompiler = was }
+	}(cuex.EnableExternalPackageForDefaultCompiler))
+
+	coreOpts := options.NewCoreOptions()
+	coreOpts.CUE.EnableExternalPackage = true
+	syncConfigurations(context.Background(), coreOpts)
+	require.True(t, cuex.EnableExternalPackageForDefaultCompiler, "the hub keeps the flag's value")
+
+	coreOpts.Agent.AgentOnly = true
+	syncConfigurations(context.Background(), coreOpts)
+	require.False(t, cuex.EnableExternalPackageForDefaultCompiler)
 }
