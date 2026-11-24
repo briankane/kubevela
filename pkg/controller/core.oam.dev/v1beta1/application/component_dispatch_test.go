@@ -36,7 +36,10 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/pkg/appfile"
 	"github.com/oam-dev/kubevela/pkg/componentdispatch"
 	"github.com/oam-dev/kubevela/pkg/cue/definition"
 	"github.com/oam-dev/kubevela/pkg/oam"
@@ -475,4 +478,27 @@ func TestReportsWhatVelaAgentSaysStopsAComponent(t *testing.T) {
 	require.Equal(t, `vela-agent on cluster spoke: UntrustedKey: signed with key "hub-3", which this cluster does not trust`,
 		agentReport(d(cond(metav1.ConditionFalse, "UntrustedKey", `signed with key "hub-3", which this cluster does not trust`))))
 	require.Equal(t, "vela-agent on cluster spoke: Collecting", agentReport(d(cond(metav1.ConditionFalse, "Collecting", ""))))
+}
+
+func TestWaitsAtLeastThePollIntervalForVelaAgent(t *testing.T) {
+	app := &v1beta1.Application{}
+	wl := &appfile.Component{Name: "web", FullTemplate: &appfile.Template{}}
+	target := componentTarget{cluster: "spoke", namespace: "default"}
+	waiting := deliveredComponent{target: target, component: &v1alpha1.Component{Spec: v1alpha1.ComponentSpec{Revision: 1}}}
+	healthy := waiting
+	healthy.observed = &common.ApplicationComponentStatus{Healthy: true, WorkloadHealthy: true}
+
+	h := &AppHandler{app: app, agentPollInterval: 5 * time.Second}
+	require.Equal(t, 800*time.Millisecond, h.workflowRequeue(800*time.Millisecond), "nothing waits on vela-agent")
+
+	h.reportComponentHealth(wl, "spoke", target, []deliveredComponent{healthy})
+	require.Equal(t, 800*time.Millisecond, h.workflowRequeue(800*time.Millisecond), "vela-agent reported healthy")
+
+	h.reportComponentHealth(wl, "spoke", target, []deliveredComponent{waiting})
+	require.Equal(t, 5*time.Second, h.workflowRequeue(800*time.Millisecond), "waiting on vela-agent")
+	require.Equal(t, 40*time.Second, h.workflowRequeue(40*time.Second), "the backoff still applies above the interval")
+
+	h = &AppHandler{app: app}
+	h.reportComponentHealth(wl, "spoke", target, []deliveredComponent{waiting})
+	require.Equal(t, defaultComponentAgentPollInterval, h.workflowRequeue(time.Second), "the default when unset")
 }

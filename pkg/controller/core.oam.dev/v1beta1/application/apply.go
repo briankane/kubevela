@@ -75,6 +75,11 @@ type AppHandler struct {
 	// not applied in time: the Reconciler's.
 	componentReconcilerTimeout time.Duration
 	recorder                   event.Recorder
+	// agentPollInterval is the least time to wait before reading again a Component vela-agent
+	// has not reported healthy: the Reconciler's.
+	agentPollInterval time.Duration
+	// waitingOnAgent is set when this reconcile found a dispatched Component not yet healthy.
+	waitingOnAgent atomic.Bool
 	// componentKeys signs dispatched Components and opens sealed observations: the
 	// Reconciler's, nil when dispatch is off.
 	componentKeys ComponentKeys
@@ -181,6 +186,7 @@ func NewAppHandler(ctx context.Context, r *Reconciler, app *v1beta1.Application)
 		apiReader:                   r.APIReader,
 		clusterReader:               r.ClusterReader,
 		componentReconcilerTimeout:  r.ComponentReconcilerTimeout,
+		agentPollInterval:           r.ComponentAgentPollInterval,
 		recorder:                    r.Recorder,
 		componentKeys:               r.ComponentKeys,
 		app:                         app,

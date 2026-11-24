@@ -494,9 +494,26 @@ func (h *AppHandler) reportComponentHealth(wl *appfile.Component, cluster string
 		}
 		status.Traits = append(status.Traits, o.Traits...)
 	}
+	if !status.Healthy {
+		h.waitingOnAgent.Store(true)
+	}
 	h.recordComponentSourceReads(wl, &status)
 	h.addServiceStatus(true, status)
 	return status, late
+}
+
+// workflowRequeue is when to run the workflow again after backoff: no sooner than the poll
+// interval once this reconcile has found vela-agent yet to report a Component healthy, since
+// vela-agent reports in its own time and every reconcile renders the whole Application.
+func (h *AppHandler) workflowRequeue(backoff time.Duration) time.Duration {
+	if !h.waitingOnAgent.Load() {
+		return backoff
+	}
+	interval := h.agentPollInterval
+	if interval <= 0 {
+		interval = defaultComponentAgentPollInterval
+	}
+	return max(backoff, interval)
 }
 
 // agentReport is what vela-agent says stops d's revision, when its health report does not
@@ -517,6 +534,10 @@ func agentReport(d deliveredComponent) string {
 // defaultComponentReconcilerTimeout is how long a Component waits on vela-agent before it is
 // reported, when the controller sets none.
 const defaultComponentReconcilerTimeout = 2 * time.Minute
+
+// defaultComponentAgentPollInterval is the least time an Application waits on vela-agent, when
+// the controller sets none.
+const defaultComponentAgentPollInterval = 5 * time.Second
 
 // reasonComponentNotApplied is the event reason for a Component vela-agent has not applied in time.
 const reasonComponentNotApplied = "ComponentNotApplied"

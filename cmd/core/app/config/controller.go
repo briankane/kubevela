@@ -45,6 +45,7 @@ func NewControllerConfig() *ControllerConfig {
 			IgnoreAppWithoutControllerRequirement:        false,
 			IgnoreDefinitionWithoutControllerRequirement: false,
 			ComponentReconcilerTimeout:                   2 * time.Minute,
+			ComponentAgentPollInterval:                   5 * time.Second,
 		},
 	}
 }
@@ -69,4 +70,6 @@ func (c *ControllerConfig) AddFlags(fs *pflag.FlagSet) {
 		"If true, trait/component/workflowstep definition controller will not process the definition without 'definition.oam.dev/controller-version-require' annotation")
 	fs.DurationVar(&c.ComponentReconcilerTimeout, "component-reconciler-timeout", c.ComponentReconcilerTimeout,
 		"How long a dispatched Component may wait for vela-agent to apply its revision before its Application reports, by cluster, that nothing is applying it. The Application keeps waiting.")
+	fs.DurationVar(&c.ComponentAgentPollInterval, "component-agent-poll-interval", c.ComponentAgentPollInterval,
+		"The least time an Application waits before reading again a dispatched Component that vela-agent has not reported healthy. The workflow's backoff applies above it.")
 }

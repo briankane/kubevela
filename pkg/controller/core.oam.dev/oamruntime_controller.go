@@ -59,4 +59,8 @@ type Args struct {
 	// ComponentReconcilerTimeout is how long a dispatched Component may wait for vela-agent
 	// to apply its revision before its Application reports that nothing is applying it.
 	ComponentReconcilerTimeout time.Duration
+
+	// ComponentAgentPollInterval is the least time an Application waits before reading again
+	// a dispatched Component that vela-agent has not reported healthy.
+	ComponentAgentPollInterval time.Duration
 }
