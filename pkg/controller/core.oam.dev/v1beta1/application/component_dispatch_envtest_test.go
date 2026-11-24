@@ -58,6 +58,7 @@ import (
 	"github.com/oam-dev/kubevela/pkg/oam/testutil"
 	"github.com/oam-dev/kubevela/pkg/oam/util"
 	"github.com/oam-dev/kubevela/pkg/resourcekeeper"
+	"github.com/oam-dev/kubevela/pkg/utils/apply"
 )
 
 // ringKeys signs with, and opens with, a fixed key ring.
@@ -842,6 +843,7 @@ var _ = Describe("Component dispatch", func() {
 		uid := configMap().UID
 		Eventually(func() error { reconcileAll(); return k8sClient.Get(ctx, postKey, &corev1.ConfigMap{}) }, "15s", "100ms").Should(Succeed())
 		postUID := post().UID
+		inProcessPost := post()
 		Expect(configMap().Labels).To(HaveKeyWithValue(oam.LabelOwnerKind, v1beta1.ApplicationKind))
 		Expect(k8sClient.Get(ctx, appKey, app)).To(Succeed())
 		for _, c := range app.Status.Conditions {
@@ -877,6 +879,19 @@ var _ = Describe("Component dispatch", func() {
 		Expect(configMap().UID).To(Equal(uid))
 		Expect(configMap().Labels).To(HaveKeyWithValue(oam.LabelOwnerKind, v1alpha1.ComponentKind))
 		Expect(post().UID).To(Equal(postUID), "a PostDispatch trait's resource is handed over too")
+		By("vela-agent renders the trait as the hub rendered it in process")
+		// Owner, revision and render hash follow the handover; the rest is the same render.
+		moved := map[string]bool{oam.LabelOwnerKind: true, oam.LabelOwnerName: true, oam.LabelOwnerNamespace: true,
+			oam.LabelAppRevision: true, oam.LabelAppRevisionHash: true, apply.LabelRenderHash: true}
+		for k, v := range inProcessPost.Labels {
+			if !moved[k] {
+				Expect(post().Labels).To(HaveKeyWithValue(k, v))
+			}
+		}
+		for k, v := range inProcessPost.Annotations {
+			Expect(post().Annotations).To(HaveKeyWithValue(k, v))
+		}
+		Expect(post().Data).To(Equal(inProcessPost.Data))
 		Expect(post().Labels).To(HaveKeyWithValue(oam.LabelOwnerKind, v1alpha1.ComponentKind))
 		Expect(kerrors.IsNotFound(k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: "web-extra"}, &corev1.ConfigMap{}))).
 			To(BeTrue(), "what no Component carries is collected, as a resource no longer rendered")
