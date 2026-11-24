@@ -121,6 +121,9 @@ type Reconciler struct {
 	// ComponentReconcilerTimeout is how long a dispatched Component may wait for vela-agent
 	// before its Application reports it; defaultComponentReconcilerTimeout when zero.
 	ComponentReconcilerTimeout time.Duration
+	// ComponentAgentPollInterval is the least time an Application waits on vela-agent before
+	// reading its Components again; defaultComponentAgentPollInterval when zero.
+	ComponentAgentPollInterval time.Duration
 	// ComponentKeys signs the Components dispatched for Applications that opt in
 	// (oam.AnnotationDispatch), and opens what vela-agent sealed. Nil when Component
 	// dispatch is off.
@@ -460,7 +463,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (res ctrl.
 			return r.endWithNegativeCondition(logCtx, app, condition.ReconcileError(err), common.ApplicationRunningWorkflow)
 		}
 		_, err = r.gcResourceTrackers(logCtx, handler, common.ApplicationRunningWorkflow, false, workflowUpdated)
-		return r.result(err).requeue(workflowExecutor.GetBackoffWaitTime()).ret()
+		return r.result(err).requeue(handler.workflowRequeue(workflowExecutor.GetBackoffWaitTime())).ret()
 	case workflowv1alpha1.WorkflowStateSucceeded:
 		if workflowInstance.Status.EndTime.IsZero() {
 			r.doWorkflowFinish(logCtx, app, handler, workflowState)
@@ -1721,6 +1724,7 @@ func Setup(mgr ctrl.Manager, args core.Args) error {
 		}
 		reconciler.ClusterReader = clusterReader
 		reconciler.ComponentReconcilerTimeout = args.ComponentReconcilerTimeout
+		reconciler.ComponentAgentPollInterval = args.ComponentAgentPollInterval
 	}
 	return reconciler.SetupWithManager(mgr)
 }
