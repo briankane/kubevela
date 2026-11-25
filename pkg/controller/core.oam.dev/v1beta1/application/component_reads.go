@@ -462,7 +462,7 @@ func (h *AppHandler) componentReads() *componentReadDelivery {
 		// Taken on first use, during the workflow, by which time a restart for a
 		// new revision has already cleared the stored status.
 		stored := append([]common.ApplicationComponentStatus(nil), h.app.Status.Services...)
-		controlPlaneOnly := controlPlaneOnlyTraits(h.currentAppRev)
+		delivery := h.delivery()
 		h.readDelivery = newComponentReadDelivery(sources.ExpressionsEnabledFor(h.app.GetAnnotations()), h.app.Namespace,
 			func() []common.ApplicationComponentStatus {
 				h.mu.Lock()
@@ -471,10 +471,7 @@ func (h *AppHandler) componentReads() *componentReadDelivery {
 				return mergePlacements(h.services, stored)
 			},
 			func(ctx context.Context, component, cluster, ns string, counts placementCounts) ([]*unstructured.Unstructured, []*unstructured.Unstructured, error) {
-				if h.dispatchesComponents() {
-					return h.observedObjects(ctx, component, cluster, ns, counts)
-				}
-				return h.componentObjects(ctx, component, cluster, ns, counts, controlPlaneOnly)
+				return delivery.placementObjects(ctx, component, cluster, ns, counts)
 			})
 		h.readDelivery.clusterRegistered = h.clusterRegistered()
 	})
