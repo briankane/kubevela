@@ -1115,6 +1115,9 @@ func (h *AppHandler) applyPostDispatchTraits(ctx monitorContext.Context, appPars
 			errs = append(errs, postDispatchManifestError(err, comp.Name, noLiveOutput))
 			continue
 		}
+		if err := af.SetOAMContract(manifest); err != nil {
+			return errors.WithMessagef(err, "failed to set the OAM contract on PostDispatch traits of component %s", comp.Name)
+		}
 
 		// Render traits
 		_, readyTraits, err := renderComponentsAndTraits(manifest, h.currentAppRev, svc.Cluster, svc.Namespace)

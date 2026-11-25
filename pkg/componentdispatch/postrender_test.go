@@ -143,6 +143,50 @@ outputs: notice: {
 	require.Equal(t, "prod", out[0].Object.GetNamespace())
 }
 
+func TestPostRenderGivesANamespaceNoNamespace(t *testing.T) {
+	space := `
+outputs: space: {
+	apiVersion: "v1"
+	kind:       "Namespace"
+	metadata: name: "shop-extra"
+}
+`
+	trait := announce(t, space)
+	trait.Parameter = nil
+	spec := &v1alpha1.ComponentPostRender{Context: postRenderContext(t), Traits: []v1alpha1.ComponentPostRenderTrait{trait}}
+	out, err := PostRender(context.Background(), spec, liveWorkload(), nil)
+	require.NoError(t, err)
+	require.Empty(t, out[0].Object.GetNamespace(), "the context's namespace goes only on what is namespaced")
+}
+
+func TestPostRenderDropsFilteredAnnotationsAnOutputSetsItself(t *testing.T) {
+	annotated := `
+outputs: notice: {
+	apiVersion: "v1"
+	kind:       "ConfigMap"
+	metadata: {
+		name: "notice"
+		annotations: {
+			"example.com/own":    "kept"
+			"example.com/hidden": "dropped"
+			"app.oam.dev/last-applied-configuration": "-"
+		}
+	}
+}
+`
+	trait := announce(t, annotated)
+	trait.Parameter = nil
+	trait.FilterAnnotationKeys = []string{"example.com/hidden"}
+	spec := &v1alpha1.ComponentPostRender{Context: postRenderContext(t), Traits: []v1alpha1.ComponentPostRenderTrait{trait}}
+	out, err := PostRender(context.Background(), spec, liveWorkload(), nil)
+	require.NoError(t, err)
+	require.Equal(t, map[string]string{
+		"example.com/own":   "kept",
+		"example.com/owner": "team-a",
+		"app.oam.dev/last-applied-configuration": "-",
+	}, out[0].Object.GetAnnotations())
+}
+
 func TestPostRenderRendersAnInheritanceChain(t *testing.T) {
 	parent := `
 outputs: notice: {

@@ -237,6 +237,7 @@ spec:
         parameter: {port: [8080]}  # $(source.x) and $(component.x) already resolved
         labels: {app.oam.dev/name: shop, ...}
         annotations: {...}
+        filterAnnotationKeys: [...]  # dropped from every rendered resource, as the hub drops them
   payload:
     secretRef: {name: shop-backend-prod-use1-payload}
     format: gzip+json/v1
@@ -288,6 +289,9 @@ A PostDispatch trait renders against the live workload once it is healthy (an `e
 | `traits[].templates` | The trait's own template, named as the Application names the trait, then those of the definitions it extends |
 | `traits[].parameter` | The trait's parameters, with `$(source.x)` and `$(component.x)` resolved at dispatch |
 | `traits[].labels`, `annotations` | What the hub stamps on a trait's output, so a rendered resource carries the same metadata either way |
+| `traits[].filterAnnotationKeys` | The annotations the hub drops from a trait's output (the defaults and `app.oam.dev/filter-annotation-keys`), dropped even when the template sets them |
+
+vela-agent finishes each output with the same functions the hub uses: the labels, the name of an output its template left unnamed, the annotations and the namespace, which a `Namespace` never gets.
 
 vela-agent renders only the CUE standard library. A PostDispatch trait that imports a provider package, declares `processing`, is `controlPlaneOnly` or `podDisruptive`, sets `workloadRefPath`, or is patched by an override policy is refused at dispatch, naming the trait.
 

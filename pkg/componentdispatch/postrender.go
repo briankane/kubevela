@@ -21,7 +21,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"maps"
 	"strconv"
 	"strings"
 
@@ -179,52 +178,27 @@ func renderTrait(pctx process.Context, trait v1alpha1.ComponentPostRenderTrait) 
 		return nil, err
 	}
 	_, after := pctx.Output()
-	common := definition.GetCommonLabels(definition.GetBaseContextLabels(pctx))
+	objs, err := definition.TraitOutputs(pctx, after[len(before):])
+	if err != nil {
+		return nil, fmt.Errorf("trait %s %w", own.Name, err)
+	}
 	component, _ := pctx.GetData(velaprocess.ContextName).(string)
-	objs := make([]*unstructured.Unstructured, 0, len(after)-len(before))
-	for _, aux := range after[len(before):] {
-		obj, err := aux.Ins.Unstructured()
-		if err != nil {
-			return nil, fmt.Errorf("trait %s output %s: %w", own.Name, aux.Name, err)
-		}
-		labels := util.MergeMapOverrideWithDst(common, map[string]string{oam.TraitTypeLabel: aux.Type})
-		if aux.Name != "" {
-			labels[oam.TraitResource] = aux.Name
-		}
-		util.AddLabels(obj, labels)
-		if obj.GetName() == "" {
-			unnamed := obj.DeepCopy()
-			util.RemoveLabels(unnamed, []string{oam.LabelAppRevision})
-			obj.SetName(util.GenTraitName(component, unnamed, aux.Type))
-		}
-		objs = append(objs, obj)
+	for _, obj := range objs {
+		util.NameTraitOutput(obj, component)
 	}
 	return objs, nil
 }
 
-// finish stamps what the hub stamps on a trait's output after naming it: its contract labels
-// and annotations, keeping a last-applied-configuration the output sets for itself, then the
-// namespace.
+// finish stamps what the hub stamps on a trait's output after naming it: its contract labels,
+// the annotations it inherits less the filtered keys, then the namespace.
 func finish(obj *unstructured.Unstructured, trait v1alpha1.ComponentPostRenderTrait, override, contextNamespace string) {
 	util.AddLabels(obj, trait.Labels)
-	if len(trait.Annotations) > 0 {
-		ann := obj.GetAnnotations()
-		if ann == nil {
-			ann = map[string]string{}
-		}
-		own := ann[oam.AnnotationLastAppliedConfig]
-		maps.Copy(ann, trait.Annotations)
-		if own != "" {
-			ann[oam.AnnotationLastAppliedConfig] = own
-		}
-		obj.SetAnnotations(ann)
-	}
-	switch {
-	case override != "":
+	util.InheritAnnotations(obj, trait.Annotations, trait.FilterAnnotationKeys)
+	if override != "" {
 		obj.SetNamespace(override)
-	case obj.GetNamespace() == "":
-		obj.SetNamespace(contextNamespace)
+		return
 	}
+	util.SetDefaultNamespace(obj, contextNamespace)
 }
 
 // decodeObject reads a JSON object keeping numbers as written, so an integer in the context or
