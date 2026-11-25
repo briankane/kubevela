@@ -246,6 +246,40 @@ spec:
         parameter: text: string
 `
 
+// dispatchParityDefinition is a PostDispatch trait whose outputs exercise every rule that
+// finishes a trait's output: a named and an unnamed output, annotations the output sets
+// itself, one of them filtered by the Application.
+const dispatchParityDefinition = `
+apiVersion: core.oam.dev/v1beta1
+kind: TraitDefinition
+metadata:
+  name: dispatch-parity
+  namespace: vela-system
+spec:
+  stage: PostDispatch
+  schematic:
+    cue:
+      template: |
+        outputs: named: {
+          apiVersion: "v1"
+          kind:       "ConfigMap"
+          metadata: {
+            name: context.name + "-named"
+            annotations: {
+              "example.com/own":    "kept"
+              "example.com/hidden": "dropped"
+            }
+          }
+          data: ready: context.output.data.ready
+        }
+        outputs: unnamed: {
+          apiVersion: "v1"
+          kind:       "ConfigMap"
+          data: text: parameter.text
+        }
+        parameter: text: string
+`
+
 var _ = Describe("Component dispatch", func() {
 	ctx := context.Background()
 
@@ -707,6 +741,86 @@ var _ = Describe("Component dispatch", func() {
 			Expect(k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: "web-post"}, post)).To(Succeed())
 			return post.Data
 		}, "15s", "100ms").Should(Equal(map[string]string{"ready": "yes", "text": "two"}))
+	})
+
+	It("renders a PostDispatch trait's outputs on vela-agent exactly as the hub renders them in-process", func() {
+		featuregatetesting.SetFeatureGateDuringTest(GinkgoT(), utilfeature.DefaultFeatureGate, features.EnableComponentDispatch, true)
+		pub, priv, err := ed25519.GenerateKey(rand.Reader)
+		Expect(err).NotTo(HaveOccurred())
+		reconciler.ComponentKeys = newRingKeys(priv)
+		DeferCleanup(func() { reconciler.ComponentKeys = nil })
+		agent := &component.Reconciler{Client: k8sClient, Keys: component.StaticKeys{"hub-1": pub}, Cluster: "local", Recorder: record.NewFakeRecorder(100)}
+		for _, doc := range []string{dispatchConfigDefinition, dispatchParityDefinition} {
+			obj := &unstructured.Unstructured{}
+			raw, err := yaml.YAMLToJSON([]byte(doc))
+			Expect(err).NotTo(HaveOccurred())
+			Expect(obj.UnmarshalJSON(raw)).To(Succeed())
+			Expect(k8sClient.Create(ctx, obj)).Should(SatisfyAny(BeNil(), &util.AlreadyExistMatcher{}))
+		}
+
+		// rendered is each output of the trait in ns, as applied, keyed by name, less what
+		// differs by design:
+		//   - the namespace, and the dispatch annotation the Application passes down;
+		//   - the app-revision hash, which covers the dispatch mode;
+		//   - the cluster label, which no dispatched resource carries: it is in its own cluster;
+		//   - the owner labels, the render hash over them, and the last-applied record: the
+		//     Component owns what vela-agent applies, the Application what the hub applies.
+		rendered := func(ns string) map[string]corev1.ConfigMap {
+			list := &corev1.ConfigMapList{}
+			Expect(k8sClient.List(ctx, list, client.InNamespace(ns), client.MatchingLabels{oam.TraitTypeLabel: "dispatch-parity"})).To(Succeed())
+			out := map[string]corev1.ConfigMap{}
+			for _, cm := range list.Items {
+				if cm.Labels[oam.LabelAppNamespace] == ns {
+					cm.Labels[oam.LabelAppNamespace] = "<namespace>"
+				}
+				for _, k := range []string{oam.LabelAppRevisionHash, oam.LabelAppCluster, oam.LabelOwnerKind, oam.LabelOwnerName,
+					oam.LabelOwnerNamespace, apply.LabelRenderHash} {
+					delete(cm.Labels, k)
+				}
+				delete(cm.Annotations, oam.AnnotationDispatch)
+				delete(cm.Annotations, oam.AnnotationLastAppliedConfig)
+				out[cm.Name] = corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: cm.Name, Labels: cm.Labels, Annotations: cm.Annotations}, Data: cm.Data}
+			}
+			return out
+		}
+		run := func(ns string, dispatched bool) map[string]corev1.ConfigMap {
+			Expect(k8sClient.Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: ns}})).Should(SatisfyAny(BeNil(), &util.AlreadyExistMatcher{}))
+			annotations := map[string]string{
+				"example.com/team":                 "a",
+				"example.com/hidden":               "from-the-app",
+				oam.AnnotationFilterAnnotationKeys: "example.com/hidden",
+			}
+			if dispatched {
+				annotations[oam.AnnotationDispatch] = oam.DispatchComponent
+			}
+			app := &v1beta1.Application{
+				ObjectMeta: metav1.ObjectMeta{Name: "shop", Namespace: ns, Annotations: annotations},
+				Spec: v1beta1.ApplicationSpec{Components: []common.ApplicationComponent{{
+					Name: "web", Type: "dispatch-config", Properties: &runtime.RawExtension{Raw: []byte(`{"ready":"yes"}`)},
+					Traits: []common.ApplicationTrait{{Type: "dispatch-parity", Properties: &runtime.RawExtension{Raw: []byte(`{"text":"hello"}`)}}},
+				}}},
+			}
+			Expect(k8sClient.Create(ctx, app)).To(Succeed())
+			compKey := types.NamespacedName{Namespace: ns, Name: componentName(ns, "shop", "web")}
+			Eventually(func() int {
+				_, err := testutil.ReconcileOnceAfterFinalizer(reconciler, reconcile.Request{NamespacedName: client.ObjectKeyFromObject(app)})
+				Expect(err).NotTo(HaveOccurred())
+				if dispatched {
+					if err := k8sClient.Get(ctx, compKey, &v1alpha1.Component{}); err == nil {
+						_, err := agent.Reconcile(ctx, ctrl.Request{NamespacedName: compKey})
+						Expect(err).NotTo(HaveOccurred())
+					}
+				}
+				return len(rendered(ns))
+			}, "20s", "100ms").Should(Equal(2))
+			return rendered(ns)
+		}
+
+		inProcess := run("component-parity-in-process", false)
+		dispatched := run("component-parity-dispatched", true)
+		Expect(dispatched).To(Equal(inProcess))
+		Expect(inProcess["web-named"].Annotations).To(HaveKeyWithValue("example.com/own", "kept"))
+		Expect(inProcess["web-named"].Annotations).NotTo(HaveKey("example.com/hidden"))
 	})
 
 	It("has vela-agent render a replicated component's PostDispatch trait in each replica's Component", func() {

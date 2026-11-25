@@ -102,12 +102,14 @@ func (h *AppHandler) postRenderTrait(af *appfile.Appfile, wl *appfile.Component,
 		out.Parameter = &runtime.RawExtension{Raw: raw}
 	}
 	out.Labels, out.Annotations, err = h.traitContract(af, wl, workload, out.Type)
+	out.FilterAnnotationKeys = appfile.FilteredAnnotationKeys(af.AppAnnotations)
 	return out, err
 }
 
 // traitContract is the labels and annotations the hub stamps on a trait's output after naming
 // it, found by stamping a stand-in output through the same code: SetOAMContract, then
-// PrepareBeforeApply. The trait-type label and the cluster are left to vela-agent.
+// PrepareBeforeApply, less the cluster label as the payload's resources go. The trait-type label
+// is left to vela-agent.
 func (h *AppHandler) traitContract(af *appfile.Appfile, wl *appfile.Component, workload *unstructured.Unstructured,
 	typeLabel string) (map[string]string, map[string]string, error) {
 	stand := &unstructured.Unstructured{Object: map[string]interface{}{"apiVersion": "v1", "kind": "ConfigMap",
@@ -123,7 +125,7 @@ func (h *AppHandler) traitContract(af *appfile.Appfile, wl *appfile.Component, w
 	}
 	labels := stand.GetLabels()
 	delete(labels, oam.TraitTypeLabel)
-	delete(labels, oam.LabelAppCluster)
+	dropClusterLabel(labels)
 	return labels, stand.GetAnnotations(), nil
 }
 

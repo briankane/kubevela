@@ -219,6 +219,10 @@ type ComponentPostRenderTrait struct {
 	Labels map[string]string `json:"labels,omitempty"`
 	// +optional
 	Annotations map[string]string `json:"annotations,omitempty"`
+	// FilterAnnotationKeys are annotations a rendered resource never carries, even when its
+	// template sets them: the hub's filtered keys for this Application.
+	// +optional
+	FilterAnnotationKeys []string `json:"filterAnnotationKeys,omitempty"`
 }
 
 // ComponentTemplate is one definition's CUE template.

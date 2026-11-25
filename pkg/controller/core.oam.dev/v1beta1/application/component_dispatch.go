@@ -293,12 +293,10 @@ func observationPath(fields []string) string {
 	return b.String()
 }
 
-// add indexes obj without its cluster label: a Component's resources are applied in the
-// cluster the Component is delivered to, and vela-agent's keeper would route by the label.
+// add indexes obj without its cluster label (see dropClusterLabel).
 func (p *componentPackage) add(obj *unstructured.Unstructured, role string, def v1alpha1.ComponentResourceDefinition) error {
 	obj = obj.DeepCopy()
-	if labels := obj.GetLabels(); labels[oam.LabelAppCluster] != "" {
-		delete(labels, oam.LabelAppCluster)
+	if labels := obj.GetLabels(); dropClusterLabel(labels) {
 		obj.SetLabels(labels)
 	}
 	entry, err := componentdispatch.IndexEntry(obj)
@@ -446,4 +444,15 @@ func setObserved(u *unstructured.Unstructured, observed map[string]interface{}) 
 		}
 	}
 	return nil
+}
+
+// dropClusterLabel removes a cluster label naming a cluster from labels, and reports whether it
+// did: a Component's resources are applied in the cluster the Component is delivered to, and
+// vela-agent's keeper would route by the label.
+func dropClusterLabel(labels map[string]string) bool {
+	if labels[oam.LabelAppCluster] == "" {
+		return false
+	}
+	delete(labels, oam.LabelAppCluster)
+	return true
 }
