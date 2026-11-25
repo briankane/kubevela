@@ -436,7 +436,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (res ctrl.
 		if postDispatchApplied || !feature.DefaultMutableFeatureGate.Enabled(features.MultiStageComponentApply) {
 			return nil
 		}
-		if err := handler.applyPostDispatchTraits(logCtx, appParser, appFile); err != nil {
+		if err := handler.delivery().applyPostDispatch(logCtx, appParser, appFile); err != nil {
 			logCtx.Error(err, "Failed to apply PostDispatch traits")
 			r.Recorder.Event(app, event.Warning(velatypes.ReasonFailedApply, err))
 			return err
@@ -619,9 +619,7 @@ func (r *Reconciler) reapplyComponents(logCtx monitorContext.Context, handler *A
 	// would make a transient render error look like a deletion, so a component
 	// with any failed placement is skipped entirely and retried next reconcile.
 	//
-	// A dispatched component is not pruned here: the hub tracks its Components,
-	// and vela-agent collects what a new revision of one no longer carries.
-	if handler.dispatchesComponents() {
+	if !handler.delivery().prunesOnRefresh() {
 		return len(incomplete) == 0
 	}
 	for name, keep := range rendered {
@@ -891,7 +889,7 @@ func (r *Reconciler) handoverAndStateKeep(logCtx monitorContext.Context, handler
 		logCtx.Error(err, "Failed to complete a change of dispatch mode")
 		r.Recorder.Event(app, event.Warning(velatypes.ReasonFailedGC, err))
 	}
-	if err := handler.resignComponents(logCtx, appParser, af); err != nil {
+	if err := handler.delivery().resign(logCtx, appParser, af); err != nil {
 		logCtx.Error(err, "Failed to sign Components with the active key")
 		r.Recorder.Event(app, event.Warning(velatypes.ReasonFailedApply, err))
 	}

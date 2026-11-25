@@ -21,7 +21,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
-	"sort"
 	"strings"
 	"time"
 
@@ -731,9 +730,6 @@ func placementsOf(comps []*v1alpha1.Component) []componentPlacement {
 // Components is signed with a key other than the active one: after a rotation the old key is
 // retired only once no Component carries it. The spec is unchanged, so the revision is too.
 func (h *AppHandler) resignComponents(ctx monitorContext.Context, appParser *appfile.Parser, af *appfile.Appfile) error {
-	if !h.dispatchesComponents() {
-		return nil
-	}
 	ring, err := h.keyRing(ctx.GetContext())
 	if err != nil {
 		return errors.WithMessage(err, "loading the component signing key")
@@ -801,36 +797,18 @@ func (h *AppHandler) completeHandover(ctx monitorContext.Context, appParser *app
 	var waits []string
 	inProgress := false
 	redispatch := map[string]common.ApplicationComponent{}
+	delivery := h.delivery()
 	for _, comp := range h.app.Spec.Components {
 		inProcess, dispatched := splitTracked(h.resourceKeeper.TrackedComponentResources(comp.Name))
-		if h.dispatchesComponents() {
-			wait, again, err := h.handOver(ctx, comp.Name, inProcess, dispatched)
-			inProgress = inProgress || len(inProcess) > 0 || again
-			switch {
-			case err != nil:
-				errs = append(errs, errors.WithMessagef(err, "handing component %s to its Components", comp.Name))
-			case wait != "":
-				waits = append(waits, wait)
-			case again:
-				redispatch[comp.Name] = comp
-			}
-			continue
-		}
-		if len(dispatched) == 0 {
-			continue
-		}
-		inProgress = true
-		if !h.healthyEverywhere(comp.Name) {
-			waits = append(waits, fmt.Sprintf("component %s: waiting for it to be healthy before retiring its Components", comp.Name))
-			continue
-		}
-		sort.SliceStable(dispatched, func(i, j int) bool { return !isComponentRecord(dispatched[i]) && isComponentRecord(dispatched[j]) })
-		for _, mr := range dispatched {
-			// A Component waiting on its tombstone is reported by the tombstone hook.
-			err := h.resourceKeeper.Delete(ctx, []*unstructured.Unstructured{mr.ToUnstructured()})
-			if err != nil && !errors.Is(err, resourcekeeper.ErrDeletePending) {
-				errs = append(errs, errors.WithMessagef(err, "retiring the Components of component %s", comp.Name))
-			}
+		step := delivery.handOver(ctx, comp.Name, inProcess, dispatched)
+		inProgress = inProgress || step.inProgress
+		switch {
+		case step.err != nil:
+			errs = append(errs, step.err)
+		case step.wait != "":
+			waits = append(waits, step.wait)
+		case step.again:
+			redispatch[comp.Name] = comp
 		}
 	}
 	if len(redispatch) > 0 {

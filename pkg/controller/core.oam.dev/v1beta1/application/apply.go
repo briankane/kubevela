@@ -1009,11 +1009,7 @@ func extractOutputs(templateContext map[string]interface{}) []*unstructured.Unst
 
 // applyPostDispatchTraits applies PostDispatch stage traits for healthy components.
 // This is called after the workflow succeeds and component health is confirmed.
-// vela-agent renders a dispatched component's PostDispatch traits itself.
 func (h *AppHandler) applyPostDispatchTraits(ctx monitorContext.Context, appParser *appfile.Parser, af *appfile.Appfile) error {
-	if h.dispatchesComponents() {
-		return nil
-	}
 	// The reconciler calls this with its own context, which names no requester.
 	// Reads made for the Application act as its requester, as in the workflow's
 	// apply; writes already do, through the resource keeper.
