@@ -806,7 +806,7 @@ The counter-weight is real too: this makes CUE mandatory for every operation aut
 
 ## Option 3 in Detail: Expression-Based Inputs
 
-Adopting [Option 3](#option-3-expressions-carry-context-into-generic-steps) means step properties may carry KEP-2.16's bounded expressions, and `spec.sources[]` bindings become available on both the `OperationTemplate` and the `Operation`. It can be adopted alongside Option 1 or instead of it; nothing elsewhere in the KEP changes either way.
+Adopting [Option 3](#option-3-expressions-carry-context-into-generic-steps) means step properties may carry KEP-2.16's bounded expressions, and `spec.sources[]` bindings become available on both the `OperationTemplate` and the `Operation`. It is adopted alongside Option 1. Expressions use the grammar and context registry KEP-2.16 shipped (`pkg/definition/propexpr`).
 
 **What it solves.** Under Option 1 alone, a step needing target or platform data must read it itself, which means a purpose-built `WorkflowStepDefinition` per data shape. That is right when the step ships alongside the component it understands, and wrong when the step is generic. There is no way to hand `apply-object` a bucket name without writing an `s3-apply-object`.
 
@@ -2641,14 +2641,12 @@ The existing `skipUsers` list on the handler covers controller and system identi
 
 ## Open Questions
 
-1. **Which of the three rendering approaches to adopt.** This is the decision the rest of the KEP hangs off, and it is not settled. [Option 1](#option-1-static-template-context-read-by-the-step-definition) is the baseline and needs nothing that does not exist. [Option 2](#option-2-in-detail-render-time-cue) makes the artifact a CUE template evaluated at render, the only option that can *generate* steps rather than fill them. [Option 3](#option-3-in-detail-expression-based-inputs) keeps the YAML manifest and fills step properties with `$( )` expressions.
+1. **Which of the three rendering approaches to adopt.** Resolved: Options 1 and 3 are adopted together. A step shipped in the same module as the ComponentDefinition it reads (`postgres-promote` beside `postgres`) may read `context` directly; a generic step (`apply-object`, `notification`, `request`) gets target, parameter and platform data through `$( )` expressions in its properties. Both may appear in one template. [Option 2](#option-2-in-detail-render-time-cue) is deferred to a later `OperationDefinition` increment.
 
-   Three things resolve with it rather than separately:
+   With it:
 
-   - **Whether Options 1 and 3 coexist.** A generic step taking `$( )` properties and a bespoke step reading `context` do the same job by different means. Two ways to do one thing is the drift KEP-2.16 warns about; the counter-argument is that they serve genuinely different cases, published-generic against module-internal. Worth an explicit position rather than letting authors discover both.
-   - **How parameters are declared.** Options 1 and 3 leave a YAML manifest, where OpenAPI is what a Kubernetes user expects to read; Option 2 leaves a CUE artifact, which wants a CUE `parameter{}` block like every other X-Definition. See [Parameters](#parameters). The residual question the option choice does *not* answer is the ecosystem-wide one: whether KubeVela should declare OpenAPI directly and stop deriving it from CUE. That is bigger than this KEP and worth settling before more artifacts pick a side.
-   - **What Option 3 costs.** It brings two dependencies that are KEP-2.16's to grant: the `$(parameter.*)` expression root, which KEP-2.9 currently answers with the `fromParameter` directive that KEP-2.16 removed on principle, and registration of `Operation.spec.parameters` as a consuming surface, which resolves sources before any Application exists and is therefore a new surface shape rather than a copy of an existing row.
-
-   Deciding on Option 1 and adopting neither of the others is a legitimate outcome and costs this KEP nothing.
+   - **Options 1 and 3 coexist, with one rule for choosing:** module-internal steps read context; generic steps are fed by expressions.
+   - **Parameters keep both declared forms** (`openAPIV3` or `cue`). The template stays a YAML manifest, so OpenAPI is the natural default. See [Parameters](#parameters).
+   - **Option 3's dependencies on KEP-2.16** (a parameter expression root, and the operation surfaces in the context registry) are tracked as work, not as open questions.
 
 2. **Whether reconciliation pausing needs finer granularity than an Application.** See [Drift Correction During an Operation](#drift-correction-during-an-operation). Pausing is an Application-level concern today, so `suspendTargetReconciliation` on an operation against one component also stops drift correction for every other component in that Application. A pause scoped to the target component would be the right granularity and does not exist. The question is whether that granularity is worth building, and whether it belongs here or in the Application controller, since nothing about the need is specific to Operations.
