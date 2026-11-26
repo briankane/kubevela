@@ -559,6 +559,7 @@ Metrics per package: load time and failures, call count, latency and errors per 
 ```
 vela cuex compiler list                               # the five compilers, what uses each, package counts
 vela cuex compiler show workload [-n team-a]          # every package loaded there, built-in or not
+vela cuex compiler show workflow --functions         # every function a definition there can call
 vela cuex package list [-n team-a] [--compiler X]     # what a definition in team-a can import
 vela cuex package show acme.com/naming@v2             # functions, their CUE, source, digest, compilers, dependencies
 vela cuex package show vela/kube --compiler workflow  # built-ins per compiler

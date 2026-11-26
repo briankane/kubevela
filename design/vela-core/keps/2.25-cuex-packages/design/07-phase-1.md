@@ -99,7 +99,33 @@ The owner context and every load point are in [design 01](01-api.md#which-defini
 
 ## Discovery
 
-`vela cuex compiler list`, `vela cuex compiler show <name> [-n ns]`, `vela cuex package list [-n ns] [--compiler x]` and `vela cuex package show <path> [--compiler x]`, all reading Package status, as the KEP describes. VelaUX's Packages pages read the same status and follow separately.
+`vela cuex compiler list`, `vela cuex compiler show <name> [-n ns] [--functions]`, `vela cuex package list [-n ns] [--compiler x]` and `vela cuex package show <path> [--compiler x]`, all reading Package status, as the KEP describes. VelaUX's Packages pages read the same status and follow separately.
+
+```
+$ vela cuex compiler list
+NAME      RENDERS                                   BUILT-IN   PACKAGES
+workload  components, traits                        11         4
+source    SourceDefinitions                         6          1
+workflow  steps; validation and schema; dry-run     20         5
+default   application policies, cuex eval, adopt    5          2
+config    Config scripts                            1          0
+
+$ vela cuex compiler show workload -n team-a
+PATH                        FROM          VERSION  RUNTIME  READY  FUNCTIONS
+vela/kube                   built-in               builtin  True   4
+vela/http                   built-in               builtin  True   9
+acme.com/naming@v2          vela-system   2.1.3    wasm     True   1
+local/acme.com/labels@v1    team-a        1.4.0    library  True   0
+
+$ vela cuex compiler show workflow --functions
+PACKAGE        FUNCTION      RESTRICTED  DESCRIPTION
+vela/kube      #Apply                    Apply a resource to a cluster
+vela/kube      #Read                     Read a resource from a cluster
+vela/http      #HTTPGet                  Send a GET request
+...
+```
+
+**`--functions` lists every function a definition on that compiler can call**, one row per function, from `status.compilers[].functions` of every Package the compiler loads. It is the answer to "what can I call here" without knowing the package first. It matters because one path can carry different functions per compiler: `vela/http` has `#Get` under `workload` and `#HTTPGet` under `workflow`, `vela/kube` has `#Get` under `workload` and `#Read` under `workflow`, and `source`'s `vela/kube` has no writes. With `-n`, rows the namespace may not call are kept and marked `restricted`, with the reason in `-o wide`.
 
 ## The `kubevela/pkg` fixes
 
