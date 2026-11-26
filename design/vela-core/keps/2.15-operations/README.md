@@ -130,7 +130,7 @@ Two further forms are reserved for the Cluster KEP and refused as not yet suppor
 
 ## Injecting the OAM Context: Three Options
 
-All three deliver the same capability and differ in how a workflow step obtains the target's data. They are presented as peers; this KEP uses **Option 1** for its worked examples because it requires nothing that does not already exist, but that is a starting point rather than a conclusion.
+All three deliver the same capability and differ in how a workflow step obtains the target's data. Options 1 and 3 are adopted together and Option 2 is dropped ([Open Questions](#open-questions)); all three stay described here because the comparison is the reason for the choice. The first examples use **Option 1** because it requires nothing that does not already exist.
 
 ### Option 1: Static template, context read by the step definition
 
@@ -204,11 +204,11 @@ template: {
 }
 ```
 
-**The most powerful, and the most to maintain.** Steps can be generated and conditional: the `if` above, or "one snapshot step per PVC this component happens to have", which is expressible here and nowhere else. Note the step itself is the same generic `job` as Option 3 uses; what differs is that the workflow around it is computed. The costs are real: authors write and test non-trivial CUE, errors move from `kubectl apply` to the middle of a running operation, and the stored template is opaque to the API server, so no structural validation and no `kubectl explain`.
+**The most powerful, and the most to maintain.** Steps can be generated and conditional: the `if` above, or "one snapshot step per PVC this component happens to have", which no other option could express before the workflow engine gained `forEach`. Note the step itself is the same generic `job` as Option 3 uses; what differs is that the workflow around it is computed. The costs are real: authors write and test non-trivial CUE, errors move from `kubectl apply` to the middle of a running operation, and the stored template is opaque to the API server, so no structural validation and no `kubectl explain`.
 
 It also stops being a new kind of object. In this form the artifact is an X-Definition, and should be named `OperationDefinition`, inheriting `vela def`, `DefinitionRevision`, and distribution through the addon and module machinery that already ships `ComponentDefinition`s.
 
-Detailed in [Option 2 in detail](#option-2-in-detail-render-time-cue).
+**Dropped.** The workflow engine's `forEach` and its `each` root now cover per-item steps: "one snapshot step per PVC" is a `forEach` over an expression, which was the one thing only this option could do. `spec.workflow` stays static, and there is no `OperationDefinition`.
 
 ### Option 3: Expressions carry context into generic steps
 
@@ -258,7 +258,7 @@ Detailed in [Option 3 in detail](#option-3-in-detail-expression-based-inputs).
 
 The step-count row is the one that compounds. Options 2 and 3 let an operation author reach for whatever already exists: the platform's steps, another module's steps, a step they wrote for something else, and supply the differences declaratively. Option 1 requires that any step touching target data be written for that component type, so the library grows with the product of components and operations rather than staying a shared set. At one component it is invisible; at twenty it is the dominant maintenance cost of the feature.
 
-They are not mutually exclusive. Option 1 and Option 3 compose: a template can pass some values explicitly and let a bespoke step read others, which is a feature when a module ships its own steps, and a hazard if it becomes the path of least resistance in both directions. Option 2 subsumes both and replaces the template format.
+They are not mutually exclusive. Option 1 and Option 3 compose: a template can pass some values explicitly and let a bespoke step read others, which is a feature when a module ships its own steps, and a hazard if it becomes the path of least resistance in both directions. Option 2 would have subsumed both and replaced the template format.
 
 ### What does not depend on this choice
 
@@ -364,7 +364,7 @@ template: {
 
 Everything here works against the feature set that exists today. The `OperationTemplate` is plain YAML with no expression language; step properties are literal; `if:` is the engine's own CUE, evaluated at step time with `context` in scope; and step templates read `context` exactly as component and trait templates already do. Nothing in this baseline depends on [KEP-2.16](../2.16-source-definition/README.md) or on any change to it.
 
-> **This example uses [Option 1](#option-1-static-template-context-read-by-the-step-definition).** Under [Option 3](#option-3-in-detail-expression-based-inputs) the `backup` step would name a generic step and receive `SRC_BUCKET` as a property, so there would be no `s3-backup-job.cue` at all; under [Option 2](#option-2-in-detail-render-time-cue) the `workflow` block would be a CUE template producing these steps rather than listing them. The `attach` and `parameters` blocks, and everything from [`Operation`](#operation) onward, are identical in all three.
+> **This example uses [Option 1](#option-1-static-template-context-read-by-the-step-definition).** Under [Option 3](#option-3-in-detail-expression-based-inputs) the `backup` step would name a generic step and receive `SRC_BUCKET` as a property, so there would be no `s3-backup-job.cue` at all. The `attach` and `parameters` blocks, and everything from [`Operation`](#operation) onward, are identical under both.
 
 > **Design exploration (not yet accepted):** [Design 01](./design/01-application-wrapper.md) proposes an alternative execution model in which an `Operation` renders a temporary `Application` and lets the Application controller run the workflow, gaining `components`, `traits`, and policy-driven placement and resource lifecycle. It is a strict superset of the model described here, the `attach`, `parameters`, and `sources` blocks are identical, so it remains available as a later increment. This KEP's direct workflow execution remains the baseline.
 
@@ -411,7 +411,7 @@ Rejection belongs at admission, alongside the checks the definition validating h
 
 **Two forms means two paths to keep behaving alike.** The guard is that they share a compiler and neither is bespoke to Operations. It is also why a *third* compact shorthand is still deliberately not offered: two established forms with existing tooling is reuse, a third invented spelling is drift.
 
-Which form suits depends on the artifact rather than on the author. A YAML manifest reads better with OpenAPI, and it is what a Kubernetes user already knows how to read. Under [Option 2](#option-2-in-detail-render-time-cue), where the whole artifact is CUE, a `parameter{}` block belongs with the rest of it. Supporting both means that choice does not have to be made now, and does not have to be unpicked if Option 2 is adopted later.
+Which form suits depends on the artifact rather than on the author. A YAML manifest reads better with OpenAPI, and it is what a Kubernetes user already knows how to read. An author who prefers CUE for the schema has `cue` without the artifact becoming a definition.
 
 The broader question, whether KubeVela should declare OpenAPI generally rather than deriving it, is wider than one KEP and is recorded in the [open questions](#open-questions).
 
@@ -761,56 +761,6 @@ Resources created by workflow steps are **not tracked**. There is no ResourceTra
 
 The failure polarity of this choice is the reason for it. If an author forgets to think about lifecycle, the failure is a leaked Job, visible in `kubectl get jobs` and cleanable. The alternative model, in which the operation owns its resources and collects them on completion, fails the other way: a forgotten retention marker means a successful restore silently reverts itself. See [Design 01](./design/01-application-wrapper.md) for how that model addresses it and what it costs.
 
-## Option 2 in Detail: Render-Time CUE
-
-Adopting [Option 2](#option-2-cue-template-rendered-at-invocation) replaces the template format: `spec.workflow` becomes a CUE template producing a `WorkflowSpec`, evaluated once per `Operation` with the target's context and the operator's parameters concrete. This is [KEP-2.9](../2.9-app-templates/README.md)'s `ApplicationDefinition` model applied to workflows, and it converges the two authoring stories rather than leaving them divergent.
-
-```cue
-template: {
-  parameter: {verify: *true | bool}
-  output: workflow: steps: [
-    for name, res in context.outputs if res.kind == "PersistentVolumeClaim" {
-      {name: "snapshot-\(name)", type: "apply-object", properties: {...}}
-    },
-  ] + [
-    if parameter.verify {
-      {name: "verify", type: "request", properties: {...}}
-    },
-  ]
-}
-```
-
-**What only this option can do.** Generate steps from the target's actual shape. "One snapshot step per PVC this component happens to have" is not expressible under Option 1 or 3 at all.
-
-**What it costs.**
-
-*Authoring and testing.* Every template becomes a program. Component authors write comprehensions and conditionals, and the failure modes of CUE evaluation, non-concrete values, unintended unification, incomplete errors, become theirs. This is the cost the KEP's declarative premise was meant to avoid, and it should not be waved away: the artifact stops being reviewable by someone who does not write CUE.
-
-*Error timing.* Errors move from `kubectl apply` to the middle of a running operation. For a runbook executed during an incident this is the worst possible moment for a typo to surface.
-
-*Opacity.* The stored template is a CUE string, so no structural validation, no `kubectl explain`, and `spec.workflow` cannot be schema-checked by the API server.
-
-*Per-step resolution is foreclosed.* A whole-template render happens once, so every value is fixed before step 1 runs and `context` cannot be re-read later. A failover that promotes a replica at step 3 and needs the new endpoint at step 5 must fall back to explicit `read-object` steps for state the target already exposes. Options 1 and 3 both resolve as each step executes.
-
-**If this option is chosen, the artifact is an X-Definition and should be named one.** A metadata block, `template:` at the top level, `parameter` and `output` inside it. that is the `ComponentDefinition` / `TraitDefinition` / `SourceDefinition` shape exactly. Calling it `OperationTemplate` while it behaves in every respect like a definition would invent a parallel concept for no reason. Under Option 2 it becomes **`OperationDefinition`**, which is also the name [KEP-2.9](../2.9-app-templates/README.md) already uses for it.
-
-The name is not the point; what comes with it is. As a definition it inherits machinery this KEP would otherwise specify from scratch:
-
-| Comes free | What this KEP currently proposes instead |
-|---|---|
-| `vela def apply / get / list / show / vet / del` | nothing; the CR is applied with `kubectl` like any other manifest |
-| `DefinitionRevision`, immutable, versioned | an [inline template snapshot](#the-template-is-snapshotted-not-referenced) in `Operation.status` |
-| Parameter schemas derived and published for UIs automatically | `vela op list` output assembled by hand |
-| Definition admission and validation webhooks | operation-specific admission |
-| Snapshotting into `ApplicationRevision` alongside other definitions ([KEP-2.9](../2.9-app-templates/README.md)) | not addressed |
-| Distribution through addons and modules ([KEP-2.13](../2.13-addons/README.md), [KEP-2.20](../2.20-module-versioning/README.md)) | not addressed |
-
-The last row is the thesis of this KEP rather than a convenience. Definitions are how capability is packaged and shipped in this ecosystem. If an operation is a definition, it travels with the `ComponentDefinition` through the module and addon machinery that already exists, which is precisely what "authored together, versioned together, shipped together" requires. Under Options 1 and 3 that distribution path has to be established for a new kind of object.
-
-The counter-weight is real too: this makes CUE mandatory for every operation author, including those writing a three-step runbook that needs no computation at all. Options 1 and 3 keep the simple case in YAML.
-
-**Compatibility.** Adopting this later does not invalidate work done now: `spec.workflow` could accept either a static list or a CUE template producing one, since the engine consumes the same `WorkflowSpec` either way. Under Options 1 and 3 the artifact stays a YAML manifest applied like any other; an author wanting CUE for the parameter schema alone already has [`parameters.cue`](#parameters) without the artifact becoming a definition.
-
 ## Option 3 in Detail: Expression-Based Inputs
 
 Adopting [Option 3](#option-3-expressions-carry-context-into-generic-steps) means step properties may carry KEP-2.16's bounded expressions, and `spec.sources[]` bindings become available on both the `OperationTemplate` and the `Operation`. It is adopted alongside Option 1. Expressions use the grammar and context registry KEP-2.16 shipped (`pkg/definition/propexpr`).
@@ -839,9 +789,9 @@ spec:
 
 The gain is that data flow becomes visible at the call site and checkable at admission, and generic steps become usable where a bespoke one would otherwise be required.
 
-**What it costs.** Two dependencies Option 1 does not carry, the `$(parameter.*)` expression root and registration of `Operation.spec.parameters` as a consuming surface, both of which are KEP-2.16's to grant ([open questions](#open-questions)), and, if adopted alongside Option 1, a second way to do one job, which is the drift KEP-2.16 itself warns about.
+**What it costs.** One dependency Option 1 does not carry: the operation surfaces in KEP-2.16's context registry, `context.operationParams` among them, and registration of `Operation.spec.parameters` as a consuming surface. And, alongside Option 1, a second way to do one job, which is the drift KEP-2.16 itself warns about; the [rule for choosing](#open-questions) answers it.
 
-The remainder of this section specifies the behaviour if it is adopted.
+The remainder of this section specifies its behaviour.
 
 ### Source resolution
 
@@ -879,9 +829,9 @@ Template identity and a content hash are recorded alongside for provenance, so t
 
 | Root | Where the value comes from at step time |
 |---|---|
-| `parameter.*` | the `Operation` CR, fixed for the life of the object |
+| `context.operationParams.*` | the `Operation` CR (`status.resolved.parameters`), fixed for the life of the object |
 | `source.*` | KEP-2.16 resolution: cache hit within `storageTTL`, otherwise the `SourceDefinition` executes |
-| `context.*` | a live read of the target |
+| other `context.*` | a live read of the target |
 
 So an expression mixing roots poses no question at all:
 
@@ -923,21 +873,19 @@ As in KEP-2.16, an expression naming a binding that is not declared is rejected 
 
 Consumption uses KEP-2.16's `$( )` expressions, unchanged in grammar and type-checking.
 
-**This KEP depends on one extension to KEP-2.16: `parameter` as an expression root.** Today the type-checker rejects `$(parameter.image)` with *unknown identifier "parameter"*, because parameter substitution in Applications is specified separately in [KEP-2.9](../2.9-app-templates/README.md) as the `fromParameter` directive, the structural twin of the `fromSource` directive KEP-2.16 removed on the grounds that a directive can name a value but not compute with one, and that two mechanisms mean two enforcement paths that drift.
+**Parameters are a context surface, not a new root.** Template expressions read the operation's parameters as `$(context.operationParams.x)`, the same name a step definition reads. The operation surfaces in KEP-2.16's context registry carry `operationParams`, typed per template from its own parameter schema: sentinels are materialised from the schema and the result kind is compared against the consuming step parameter exactly as it is for source fields today. No `parameter` root is added; a general one, and the KEP-2.9 `fromParameter` / KEP-2.16 disagreement behind it, stays with those KEPs.
 
-Adding the root reuses the existing machinery rather than introducing any: the OpenAPI parameter schema supplies the declared types, sentinels are materialised from it, and the result kind is compared against the consuming step parameter exactly as it is for source fields today. It buys admission-time detection of the errors that would otherwise surface mid-operation:
+It buys admission-time detection of the errors that would otherwise surface mid-operation:
 
 | Written | Rejected at admission with |
 |---|---|
-| `days: '$(parameter.retentionDayz)'` | *not declared in the template's parameter schema* |
-| `replicas: '$(parameter.secondaryRegion)'` | *is string but step "scale" parameter expects int* |
-| `region: '$(parameter.optionalRegion)'` | *may be absent and feeds required … supply a default with `*… \| <fallback>`* |
-
-This resolves the KEP-2.9 / KEP-2.16 disagreement with one mechanism rather than deepening it. The decision is not this KEP's to make alone; see [Open Questions](#open-questions).
+| `days: '$(context.operationParams.retentionDayz)'` | *not declared in the template's parameter schema* |
+| `replicas: '$(context.operationParams.secondaryRegion)'` | *is string but step "scale" parameter expects int* |
+| `region: '$(context.operationParams.optionalRegion)'` | *may be absent and feeds required … supply a default with `*… \| <fallback>`* |
 
 **What expressions deliberately cannot do.** KEP-2.16's grammar admits "no conditionals, no comparisons, no function calls, and exactly one disjunction", the restriction that makes the result type a function of operand types, and therefore makes admission-time checking sound. So an expression can substitute a value into a step; it cannot decide whether a step exists, or emit one step per item in a list.
 
-Whether that matters in practice is what separates [Option 2](#option-2-in-detail-render-time-cue) from the baseline: render-time CUE is the only form that can generate steps rather than fill them.
+Generating steps from a list, which was [Option 2](#option-2-cue-template-rendered-at-invocation)'s unique case, is the workflow engine's `forEach` with the `each` root: the expression names the list and the engine runs the step once per item.
 
 ## Where Inputs Come From
 
@@ -949,7 +897,7 @@ This is the centre of the feature, and the easiest thing to get wrong when autho
 | **Parameters** | *What should this run do?* | verify or not, retention days, dry-run, which region to fail over to |
 | **Sources** *(optional layer)* | *What does the platform provide?* | the backup archive, the Slack webhook, the PagerDuty URL |
 
-Under [Option 1](#option-1-static-template-context-read-by-the-step-definition), target context and parameters both reach a step through `context`, read by the step's own template, and platform data has no dedicated mechanism, a step needing it reads it as any controller would, with a `read-object` or `read-config` step. [Option 3](#option-3-in-detail-expression-based-inputs) makes both declarative, at the call site. [Option 2](#option-2-in-detail-render-time-cue) makes both available to the template renderer. The distinction between the three origins holds regardless of which is chosen.
+Under [Option 1](#option-1-static-template-context-read-by-the-step-definition), target context and parameters both reach a step through `context`, read by the step's own template, and platform data has no dedicated mechanism, a step needing it reads it as any controller would, with a `read-object` or `read-config` step. [Option 3](#option-3-in-detail-expression-based-inputs) makes both declarative, at the call site. The distinction between the three origins holds under both.
 
 **If an operator could not answer a question without looking it up in the cluster, it is not a parameter.** A backup that asks for `--bucket` when it is attached to a bucket component has pushed the platform's own knowledge onto the person least placed to supply it, and re-introduces exactly the manual data-passing this KEP exists to remove.
 
@@ -1107,15 +1055,14 @@ That is caught by declaring Operations as [surfaces in KEP-2.16's context model]
 
 Note the Application workflow already sets `CompName: app.Name` (`generateContextDataFromApp`, `generator.go`), so `context.name` meaning "the thing this execution is about" is established behaviour rather than a reinterpretation. In an Application workflow it is the Application; in an Operation it is the `Operation`, with `context.operationName` as the explicit alias exactly as `context.appName` is in the other. What the operation is acting *on* is `context.componentName`.
 
-**The operation's parameters are `parameter` where the template is being evaluated, and `context.operationParams` inside a step definition.** Both spellings exist, and which one applies depends on what is being rendered rather than on preference.
+**The operation's parameters are `context.operationParams` everywhere.** A template expression and a step definition use the same name.
 
 | Where | Spelling | Why |
 |---|---|---|
-| Template properties, [Option 3](#option-3-in-detail-expression-based-inputs) | `$(parameter.retentionDays)` | Matches every other X-Definition |
-| Template body, [Option 2](#option-2-in-detail-render-time-cue) | `parameter.retentionDays` | The artifact is a CUE definition; identical to `ComponentDefinition` |
+| Template properties, [Option 3](#option-3-in-detail-expression-based-inputs) | `$(context.operationParams.retentionDays)` | Typed at admission by the operation surfaces |
 | Inside a `WorkflowStepDefinition` | `context.operationParams.retentionDays` | `parameter` is already the step's own properties |
 
-That last row is forced, not chosen. `apply-component.cue` declares `parameter: {component: string, cluster: *"" | string, ...}`, populated from the step's `properties:` block, so a step template cannot also use `parameter` for the operation's parameters without breaking every step definition that exists.
+`parameter` is not an option inside a step definition. `apply-component.cue` declares `parameter: {component: string, cluster: *"" | string, ...}`, populated from the step's `properties:` block, so a step template cannot also use `parameter` for the operation's parameters without breaking every step definition that exists.
 
 The component's own properties are a third thing again, and they are available as `context.componentParams`. `Component.GetTemplateContext` already sets them (`templateContext[velaprocess.ParameterFieldName] = comp.Params`, `pkg/appfile/appfile.go`), which is what a `healthPolicy` reads as `parameter`; an Operation surfaces the same values under a name that does not collide.
 
@@ -1461,7 +1408,7 @@ spec:
             PGDATABASE:     '$(context.output.status.atProvider.dbName)'
             DEST_BUCKET:    '$(source["archive"].bucket)'
             DEST_PREFIX:    '$(context.appName)/$(context.componentName)/$(context.cluster)'
-            RETENTION_DAYS: '$(parameter.retentionDays)'
+            RETENTION_DAYS: '$(context.operationParams.retentionDays)'
 
       - name: record
         type: write-status
@@ -1505,7 +1452,7 @@ spec:
             SRC_REGION:     '$(context.output.status.atProvider.region)'
             DEST_BUCKET:    '$(source["archive"].bucket)'
             DEST_PREFIX:    '$(context.appName)/$(context.componentName)/$(context.cluster)'
-            RETENTION_DAYS: '$(parameter.retentionDays)'
+            RETENTION_DAYS: '$(context.operationParams.retentionDays)'
 ```
 
 Each knows exactly one component type's status shape, and neither knows anything about the other or about the application above it. That is the encapsulation the KEP is for: the `postgres` module ships `pg-dump`, the `aws-s3-bucket` module ships `s3-snapshot`, and neither had to agree with the other about anything beyond the parameter name they both accept.
@@ -1610,7 +1557,7 @@ spec:
           impact: Disruptive
         properties:
           selector: {componentType: postgres}
-          cluster: '$(parameter.from)'
+          cluster: '$(context.operationParams.from)'
           template: pause-writes
           # the primary may already be unreachable, which is why we are here
           onChildFailure: continue
@@ -1622,7 +1569,7 @@ spec:
           impact: Irreversible
         properties:
           selector: {componentType: postgres}
-          cluster: '$(parameter.to)'
+          cluster: '$(context.operationParams.to)'
           template: promote-replica
           onChildFailure: failFast
 
@@ -1633,7 +1580,7 @@ spec:
           name:  'route-$(context.operationName)'
           image: my-org/dns-switch:3.0.1
           env:
-            TARGET_REGION: '$(parameter.to)'
+            TARGET_REGION: '$(context.operationParams.to)'
 
       # ── everything above is the failover. Everything below is the failback. ──
 
@@ -1651,7 +1598,7 @@ spec:
         meta: {alias: Rebuild the old primary from the new one, impact: Disruptive}
         properties:
           selector: {componentType: postgres}
-          cluster: '$(parameter.from)'
+          cluster: '$(context.operationParams.from)'
           template: rebuild-replica
           onChildFailure: failFast
 
@@ -1662,7 +1609,7 @@ spec:
           name:  'route-back-$(context.operationName)'
           image: my-org/dns-switch:3.0.1
           env:
-            TARGET_REGION: '$(parameter.from)'
+            TARGET_REGION: '$(context.operationParams.from)'
 ```
 
 Note `cluster` differing between steps. `pause-writes-in-primary` dispatches into the region being abandoned, `promote-standby` into the one taking over, from a single workflow. Without per-child cluster targeting this would have to be two operations with a human holding the ordering in their head.
@@ -2648,12 +2595,12 @@ The existing `skipUsers` list on the handler covers controller and system identi
 
 ## Open Questions
 
-1. **Which of the three rendering approaches to adopt.** Resolved: Options 1 and 3 are adopted together. A step shipped in the same module as the ComponentDefinition it reads (`postgres-promote` beside `postgres`) may read `context` directly; a generic step (`apply-object`, `notification`, `request`) gets target, parameter and platform data through `$( )` expressions in its properties. Both may appear in one template. [Option 2](#option-2-in-detail-render-time-cue) is deferred to a later `OperationDefinition` increment.
+1. **Which of the three rendering approaches to adopt.** Resolved: Options 1 and 3 are adopted together. A step shipped in the same module as the ComponentDefinition it reads (`postgres-promote` beside `postgres`) may read `context` directly; a generic step (`apply-object`, `notification`, `request`) gets target, parameter and platform data through `$( )` expressions in its properties. Both may appear in one template. [Option 2](#option-2-cue-template-rendered-at-invocation) is dropped: `forEach` covers its one unique case.
 
    With it:
 
-   - **Options 1 and 3 coexist, with one rule for choosing:** module-internal steps read context; generic steps are fed by expressions.
+   - **Options 1 and 3 coexist, with one rule for choosing:** module-internal steps read context; generic steps are fed by expressions. The author docs state it, and `vela def vet` warns when a step definition outside a component's module reads `context.output` or `context.outputs`. Admission does not enforce it.
    - **Parameters keep both declared forms** (`openAPIV3` or `cue`). The template stays a YAML manifest, so OpenAPI is the natural default. See [Parameters](#parameters).
-   - **Option 3's dependencies on KEP-2.16** (a parameter expression root, and the operation surfaces in the context registry) are tracked as work, not as open questions.
+   - **Parameters reach expressions as `context.operationParams`**, through the operation surfaces in KEP-2.16's context registry, so no new expression root is needed. That surface work is tracked as work, not as an open question.
 
 2. **Whether reconciliation pausing needs finer granularity than an Application.** See [Drift Correction During an Operation](#drift-correction-during-an-operation). Pausing is an Application-level concern today, so `suspendTargetReconciliation` on an operation against one component also stops drift correction for every other component in that Application. A pause scoped to the target component would be the right granularity and does not exist. The question is whether that granularity is worth building, and whether it belongs here or in the Application controller, since nothing about the need is specific to Operations.
