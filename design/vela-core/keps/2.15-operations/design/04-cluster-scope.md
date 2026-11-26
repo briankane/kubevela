@@ -66,7 +66,7 @@ spec:
               namespace: vela-system
 ```
 
-The invocation, whose only visible difference is the absence of a target:
+The invocation. KEP-2.15 reserves `target: {kind: Cluster, name}` for this scope, refused until the Cluster KEP lands; until then the invocation has no target and names its clusters:
 
 ```yaml
 kind: Operation
@@ -77,6 +77,8 @@ spec:
 ```
 
 **`spec.clusters` is required under this scope.** For Component scope the clusters can be derived from where the component is deployed. With no target there is no other source, and defaulting a template that can do anything to "every cluster" is not a default worth shipping.
+
+Once the reserved form lands, a single-cluster run names the cluster as its target instead, and `spec.clusters` is then absent, since the target fixes where it runs. How a run over several clusters reads under that form (one Operation per cluster, or a list of cluster targets) is open.
 
 `clusterSelector` bounds what may be named. Admission resolves it and refuses an `Operation` naming a cluster outside the result, the same way it refuses a Component-scoped operation whose target is the wrong type.
 

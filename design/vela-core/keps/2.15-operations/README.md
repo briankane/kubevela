@@ -124,6 +124,10 @@ The separation matters: an `OperationTemplate` is a high-trust artifact publishe
 
 **"Target" means the Component or Application an operation was pointed at**, per `attach.scope`, which defaults to `Component`. An Application-scoped operation coordinates; a Component-scoped one does the work; a `None`-scoped one has no target at all and runs its steps directly. See [Composition and Fan-out](#composition-and-fan-out) and [Scope: None](#scope-none-the-unattached-case).
 
+**A target names its parent.** A Component target carries `application`, the Application it belongs to, because a component name is only unique inside its Application: two Applications in one namespace may both have a `db`. An Application target is just `{kind: Application, name}`. `kind` is explicit and admission refuses one that differs from the template's `attach.scope`, a Component without a parent, and a parent field on anything else. The CLI already asks for the same pair, `--app` and `--component`.
+
+Two further forms are reserved for the Cluster KEP and refused as not yet supported until it lands: a Component whose parent is a cluster, `{kind: Component, cluster: eu-west-1, name: ingress}`, and the cluster itself as the target, `{kind: Cluster, name: eu-west-1}`, the way an Application is. Adding them later widens validation rather than changing a field. A target that names its cluster fixes where it runs, so `spec.clusters` must then be absent.
+
 ## Injecting the OAM Context: Three Options
 
 All three deliver the same capability and differ in how a workflow step obtains the target's data. They are presented as peers; this KEP uses **Option 1** for its worked examples because it requires nothing that does not already exist, but that is a starting point rather than a conclusion.
@@ -501,10 +505,13 @@ spec:
   template: s3-backup
 
   # target names the Component or Application this operation attaches to.
+  # kind must match the template's attach.scope. A Component also names its
+  # parent, since a component name is only unique inside its Application.
   # Required for every scope except None, where it is omitted entirely:
   # see [Scope: None](#scope-none-the-unattached-case).
   target:
     kind: Component
+    application: payments
     name: payments-db
 
   # clusters restricts which of the target's clusters are operated on.
