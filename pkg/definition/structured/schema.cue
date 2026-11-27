@@ -18,6 +18,7 @@ package definition
 //	                template, for a field that feeds no runtime slot
 //	+written        the template carries the field as written, as source text
 //	+params         the field holds the definition's parameters
+//	+parameter      the field holds the definition's parameter as one type
 //	+expr           the field takes a runtime expression of its type
 //	+cue            the field holds CUE source, such as a type
 //	+internal       the field is the engine's, not an author's
@@ -62,6 +63,17 @@ package definition
 	host?: string
 	// +usage=Scheme to connect with
 	scheme?: "HTTP" | "HTTPS"
+}
+
+// #WholeParameter is a definition's parameter as one type.
+#WholeParameter: {
+	// type is the CUE type of the value: *#A | #B, [string]: string, {...}.
+	// +cue
+	type!:        _
+	description?: string
+	// value is what the definition reads: parameter.value.
+	// +internal
+	value?: _
 }
 
 // #Params is a definition's parameters, keyed by name.
@@ -126,6 +138,11 @@ package definition
 	annotations?: [string]: string
 	// +params
 	params: #Params
+	// parameter is the definition's parameter as one type, set in place of
+	// params where it is not named fields: a choice of shapes, a map of any
+	// names, or open.
+	// +parameter
+	parameter?: #WholeParameter
 	// attributes is passed through to the definition's spec as written.
 	// +header=attributes
 	attributes?: {...}

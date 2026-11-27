@@ -33,6 +33,8 @@ export namespace definition {
   export const Parameter = packageSchema("vela/definition", "definition.#Parameter");
   /** The definition definition.#HTTPGet of vela/definition. */
   export const HTTPGet = packageSchema("vela/definition", "definition.#HTTPGet");
+  /** The definition definition.#WholeParameter of vela/definition. */
+  export const WholeParameter = packageSchema("vela/definition", "definition.#WholeParameter");
   /** The definition definition.#Params of vela/definition. */
   export const Params = packageSchema("vela/definition", "definition.#Params");
   /** The definition definition.#Resource of vela/definition. */

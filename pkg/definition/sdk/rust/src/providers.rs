@@ -8998,6 +8998,9 @@ pub const DEFINITION_PARAMETER: PackageSchema = PackageSchema::new("vela/definit
 /// The definition definition.#HTTPGet of vela/definition.
 pub const DEFINITION_HTTP_GET: PackageSchema = PackageSchema::new("vela/definition", "definition.#HTTPGet");
 
+/// The definition definition.#WholeParameter of vela/definition.
+pub const DEFINITION_WHOLE_PARAMETER: PackageSchema = PackageSchema::new("vela/definition", "definition.#WholeParameter");
+
 /// The definition definition.#Params of vela/definition.
 pub const DEFINITION_PARAMS: PackageSchema = PackageSchema::new("vela/definition", "definition.#Params");
 

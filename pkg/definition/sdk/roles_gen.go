@@ -18,6 +18,8 @@ type ComponentDefinition struct {
 	Labels      any
 	Annotations any
 	Params      any
+	// parameter is the definition's parameter as one type, set in place of params where it is not named fields: a choice of shapes, a map of any names, or open.
+	Parameter any
 	// attributes is passed through to the definition's spec as written.
 	Attributes    any
 	Extends       any
@@ -36,6 +38,7 @@ func (d ComponentDefinition) Publish() ([]byte, error) {
 		{"labels", d.Labels},
 		{"annotations", d.Annotations},
 		{"params", d.Params},
+		{"parameter", d.Parameter},
 		{"attributes", d.Attributes},
 		{"extends", d.Extends},
 		{"abstract", d.Abstract},
@@ -62,6 +65,8 @@ type TraitDefinition struct {
 	Labels      any
 	Annotations any
 	Params      any
+	// parameter is the definition's parameter as one type, set in place of params where it is not named fields: a choice of shapes, a map of any names, or open.
+	Parameter any
 	// attributes is passed through to the definition's spec as written.
 	Attributes      any
 	Extends         any
@@ -86,6 +91,7 @@ func (d TraitDefinition) Publish() ([]byte, error) {
 		{"labels", d.Labels},
 		{"annotations", d.Annotations},
 		{"params", d.Params},
+		{"parameter", d.Parameter},
 		{"attributes", d.Attributes},
 		{"extends", d.Extends},
 		{"abstract", d.Abstract},
@@ -118,6 +124,8 @@ type PolicyDefinition struct {
 	Labels      any
 	Annotations any
 	Params      any
+	// parameter is the definition's parameter as one type, set in place of params where it is not named fields: a choice of shapes, a map of any names, or open.
+	Parameter any
 	// attributes is passed through to the definition's spec as written.
 	Attributes        any
 	ManageHealthCheck any
@@ -141,6 +149,7 @@ func (d PolicyDefinition) Publish() ([]byte, error) {
 		{"labels", d.Labels},
 		{"annotations", d.Annotations},
 		{"params", d.Params},
+		{"parameter", d.Parameter},
 		{"attributes", d.Attributes},
 		{"manageHealthCheck", d.ManageHealthCheck},
 		{"scope", d.Scope},
@@ -169,6 +178,8 @@ type WorkflowStepDefinition struct {
 	Labels      any
 	Annotations any
 	Params      any
+	// parameter is the definition's parameter as one type, set in place of params where it is not named fields: a choice of shapes, a map of any names, or open.
+	Parameter any
 	// attributes is passed through to the definition's spec as written.
 	Attributes any
 	// category groups the step in a catalogue.
@@ -186,6 +197,7 @@ func (d WorkflowStepDefinition) Publish() ([]byte, error) {
 		{"labels", d.Labels},
 		{"annotations", d.Annotations},
 		{"params", d.Params},
+		{"parameter", d.Parameter},
 		{"attributes", d.Attributes},
 		{"category", d.Category},
 		{"scope", d.Scope},
@@ -209,6 +221,8 @@ type SourceDefinition struct {
 	Labels      any
 	Annotations any
 	Params      any
+	// parameter is the definition's parameter as one type, set in place of params where it is not named fields: a choice of shapes, a map of any names, or open.
+	Parameter any
 	// attributes is passed through to the definition's spec as written.
 	Attributes any
 	// schema is the shape of the source's output.
@@ -226,6 +240,7 @@ func (d SourceDefinition) Publish() ([]byte, error) {
 		{"labels", d.Labels},
 		{"annotations", d.Annotations},
 		{"params", d.Params},
+		{"parameter", d.Parameter},
 		{"attributes", d.Attributes},
 		{"schema", d.Schema},
 		{"storage", d.Storage},

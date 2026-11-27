@@ -5374,6 +5374,9 @@ var DefinitionParameter = NewPackageSchema("vela/definition", "definition.#Param
 // DefinitionHTTPGet is the definition definition.#HTTPGet of vela/definition.
 var DefinitionHTTPGet = NewPackageSchema("vela/definition", "definition.#HTTPGet")
 
+// DefinitionWholeParameter is the definition definition.#WholeParameter of vela/definition.
+var DefinitionWholeParameter = NewPackageSchema("vela/definition", "definition.#WholeParameter")
+
 // DefinitionParams is the definition definition.#Params of vela/definition.
 var DefinitionParams = NewPackageSchema("vela/definition", "definition.#Params")
 

@@ -299,72 +299,6 @@ console.log(defineTrait({
 					},
 				})),
 		},
-		// Trait fields overlay chart values / prior specs (author intent wins).
-		patch: marked({
-			[If(and(ctx.output.spec.isSet(), ctx.output.spec.template.isSet()))]: {
-				spec: {
-					template: {
-						spec: podSpec,
-					},
-				},
-			},
-			[If(and(and(and(ctx.output.spec.isSet(), ctx.output.spec.jobTemplate.isSet()), ctx.output.spec.jobTemplate.spec.isSet()), ctx.output.spec.jobTemplate.spec.template.isSet()))]: {
-				spec: {
-					jobTemplate: {
-						spec: {
-							template: {
-								spec: podSpec,
-							},
-						},
-					},
-				},
-			},
-			[If(and(and(eq(ctx.output.kind, "Application"), ctx.output.spec.isSet()), ctx.output.spec.components.isSet()))]: {
-				spec: {
-					components: field(scheduleAppComponents.with({
-						components: ctx.output.spec.components,
-					}), "out"),
-				},
-			},
-		}).patchStrategy("jsonMergePatch"),
-		// Overlay the same fields onto every auxiliary that has a pod template
-		// (helmchart chart resources, CronJobs) and onto Application auxiliaries (rare).
-		// Named keys must match context.outputs.
-		patchOutputs: marked({
-			...spread(objForKV(ctx.outputs, (name, o) => ({
-					[If(and(o.spec.isSet(), o.spec.template.isSet()))]: {
-						[key(name)]: {
-							spec: {
-								template: {
-									spec: podSpec,
-								},
-							},
-						},
-					},
-					[If(and(and(and(o.spec.isSet(), o.spec.jobTemplate.isSet()), o.spec.jobTemplate.spec.isSet()), o.spec.jobTemplate.spec.template.isSet()))]: {
-						[key(name)]: {
-							spec: {
-								jobTemplate: {
-									spec: {
-										template: {
-											spec: podSpec,
-										},
-									},
-								},
-							},
-						},
-					},
-					[If(and(and(eq(o.kind, "Application"), o.spec.isSet()), o.spec.components.isSet()))]: {
-						[key(name)]: {
-							spec: {
-								components: field(scheduleAppComponents.with({
-									components: o.spec.components,
-								}), "out"),
-							},
-						},
-					},
-				}))),
-		}).patchStrategy("jsonMergePatch"),
 	},
 	description: "Universal pod scheduling trait (nodeSelector, affinity, tolerations, …). Patches workloads with spec.template, helmchart chart resources, and when the component output is an Application (type: addon / type: crate) upserts itself onto that Application's components and overlays auxiliary controller Deployments. Trait fields overlay any values already present.",
 	labels: {
@@ -409,4 +343,70 @@ console.log(defineTrait({
 	[optional("nodeTaintsPolicy")]: oneOf("Ignore").default("Honor"),
 })).describe("Standard Kubernetes topologySpreadConstraints; overlays any existing constraints").optional(),
 	}),
+	// Trait fields overlay chart values / prior specs (author intent wins).
+	patch: marked({
+		[If(and(ctx.output.spec.isSet(), ctx.output.spec.template.isSet()))]: {
+			spec: {
+				template: {
+					spec: podSpec,
+				},
+			},
+		},
+		[If(and(and(and(ctx.output.spec.isSet(), ctx.output.spec.jobTemplate.isSet()), ctx.output.spec.jobTemplate.spec.isSet()), ctx.output.spec.jobTemplate.spec.template.isSet()))]: {
+			spec: {
+				jobTemplate: {
+					spec: {
+						template: {
+							spec: podSpec,
+						},
+					},
+				},
+			},
+		},
+		[If(and(and(eq(ctx.output.kind, "Application"), ctx.output.spec.isSet()), ctx.output.spec.components.isSet()))]: {
+			spec: {
+				components: field(scheduleAppComponents.with({
+					components: ctx.output.spec.components,
+				}), "out"),
+			},
+		},
+	}).patchStrategy("jsonMergePatch"),
+	// Overlay the same fields onto every auxiliary that has a pod template
+	// (helmchart chart resources, CronJobs) and onto Application auxiliaries (rare).
+	// Named keys must match context.outputs.
+	patchOutputs: marked({
+		...spread(objForKV(ctx.outputs, (name, o) => ({
+				[If(and(o.spec.isSet(), o.spec.template.isSet()))]: {
+					[key(name)]: {
+						spec: {
+							template: {
+								spec: podSpec,
+							},
+						},
+					},
+				},
+				[If(and(and(and(o.spec.isSet(), o.spec.jobTemplate.isSet()), o.spec.jobTemplate.spec.isSet()), o.spec.jobTemplate.spec.template.isSet()))]: {
+					[key(name)]: {
+						spec: {
+							jobTemplate: {
+								spec: {
+									template: {
+										spec: podSpec,
+									},
+								},
+							},
+						},
+					},
+				},
+				[If(and(and(eq(o.kind, "Application"), o.spec.isSet()), o.spec.components.isSet()))]: {
+					[key(name)]: {
+						spec: {
+							components: field(scheduleAppComponents.with({
+								components: o.spec.components,
+							}), "out"),
+						},
+					},
+				},
+			}))),
+	}).patchStrategy("jsonMergePatch"),
 }));

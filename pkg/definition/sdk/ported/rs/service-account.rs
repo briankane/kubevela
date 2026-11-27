@@ -80,15 +80,6 @@ pub fn service_account() -> String {
 			},
 		}.into_value()),
 		more: obj! {
-			"patch" => marked(obj! {
-				"spec" => obj! {
-					"template" => obj! {
-						"spec" => obj! {
-							"serviceAccountName" => p("name"),
-						},
-					},
-				},
-			}).patch_strategy("retainKeys"),
 			Let("account") => p("name"),
 			Let("clusterName") => fmt!("{}:{}", ctx().get("namespace"), account_.clone()),
 			Let("granted") => one_of!(arr![]).default(p("privileges")),
@@ -108,6 +99,15 @@ pub fn service_account() -> String {
 			"create" => t::bool().describe("Specify whether to create new ServiceAccount or not").default(false),
 			"privileges" => param_of(list_type(privileges.clone())).describe("Specify the privileges of the ServiceAccount, if not empty, RoleBindings(ClusterRoleBindings) will be created").optional(),
 		}).into(),
+		patch: marked(obj! {
+			"spec" => obj! {
+				"template" => obj! {
+					"spec" => obj! {
+						"serviceAccountName" => p("name"),
+					},
+				},
+			},
+		}).patch_strategy("retainKeys").into(),
 		outputs: obj! {
 			"service-account" => obj! {
 				"when" => p("create"),

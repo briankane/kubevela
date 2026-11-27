@@ -101,6 +101,10 @@ type legacyConverter struct {
 	role    string
 	m       *roleMapping // where the role's fields sit in the legacy form
 	whole   string       // what the template reads as parameter
+	// wholeType is the parameter's type, where it is one type rather than
+	// named parameters.
+	wholeType ast.Expr
+	wholeDoc  string // its description, the field's doc comment
 	imports map[string]*ast.ImportSpec
 	top     []ast.Decl // #definitions lifted from the template
 	lets    []ast.Decl // helper fields, as lets
@@ -201,6 +205,10 @@ func (c *legacyConverter) convert(headerExpr ast.Expr, tmpl *ast.StructLit) (*as
 
 	for _, d := range tmpl.Elts {
 		if f, ok := d.(*ast.Field); ok && labelName(f.Label) == "parameter" {
+			if !namedParameters(f.Value) {
+				c.wholeType, c.wholeDoc = f.Value, docText(f)
+				continue
+			}
 			p, err := legacyParams(f.Value)
 			if err != nil {
 				return nil, err
@@ -208,7 +216,7 @@ func (c *legacyConverter) convert(headerExpr ast.Expr, tmpl *ast.StructLit) (*as
 			c.whole = wholeParams(p)
 		}
 	}
-	rewriteParameterReads(tmpl, c.whole)
+	c.rewriteReads(tmpl)
 	if err := dropUnofferedGuards(c.role, tmpl); err != nil {
 		return nil, err
 	}
@@ -218,6 +226,15 @@ func (c *legacyConverter) convert(headerExpr ast.Expr, tmpl *ast.StructLit) (*as
 	}
 	if params == nil {
 		params = &ast.StructLit{}
+	}
+	if c.wholeType != nil {
+		parameter := &ast.StructLit{Elts: []ast.Decl{&ast.Field{Label: ast.NewIdent("type"), Value: c.wholeType}}}
+		if c.wholeDoc != "" {
+			parameter.Elts = append(parameter.Elts, &ast.Field{Label: ast.NewIdent("description"), Value: ast.NewString(c.wholeDoc)})
+		}
+		routed = c.liftTypeHelpers(parameter, routed)
+		add("parameter", parameter)
+		return c.finish(body, routed, status, add)
 	}
 	routed = c.liftTypeHelpers(params, routed)
 	declared := map[string]bool{}
@@ -238,7 +255,12 @@ func (c *legacyConverter) convert(headerExpr ast.Expr, tmpl *ast.StructLit) (*as
 	}
 	guardParameterLoops(&ast.StructLit{Elts: routed})
 	add("params", params)
+	return c.finish(body, routed, status, add)
+}
 
+// finish adds the status and the template's routed fields to body: a
+// program's own fields and its run, or a role's lets and fields.
+func (c *legacyConverter) finish(body *ast.StructLit, routed []ast.Decl, status map[string]any, add func(string, ast.Expr)) (*ast.StructLit, error) {
 	if status != nil {
 		s, err := c.status(status)
 		if err != nil {
@@ -249,8 +271,8 @@ func (c *legacyConverter) convert(headerExpr ast.Expr, tmpl *ast.StructLit) (*as
 		}
 	}
 
-	if programRoles[m.kind] {
-		own := m.renderFields()
+	if programRoles[c.m.kind] {
+		own := c.m.renderFields()
 		run := &ast.StructLit{}
 		for _, d := range routed {
 			if f, ok := d.(*ast.Field); ok && own[labelName(f.Label)] {
@@ -350,6 +372,7 @@ func (c *legacyConverter) template(elts []ast.Decl, top bool) ([]ast.Decl, *ast.
 				return nil, nil, fmt.Errorf("a template field whose name is not a literal")
 			}
 			switch {
+			case label == "parameter" && top && c.wholeType != nil:
 			case label == "parameter" && top:
 				p, err := legacyParams(x.Value)
 				if err != nil {
@@ -668,34 +691,20 @@ func wrapOutputs(elts []ast.Decl, resource string) ([]ast.Decl, error) {
 	return out, nil
 }
 
-// noWholeParameter is why a legacy parameter of another shape than named
-// parameters does not convert.
-const noWholeParameter = "not named parameters: vela/definition has no whole-parameter shape yet"
-
-// legacyParams writes a parameter struct as named parameters.
+// legacyParams writes a parameter struct, one namedParameters accepts, as
+// named parameters.
 func legacyParams(v ast.Expr) (*ast.StructLit, error) {
-	s, ok := v.(*ast.StructLit)
-	if !ok {
-		shape := nodeKind(v)
-		if b, isBin := v.(*ast.BinaryExpr); isBin && b.Op == token.OR {
-			shape = "one of several shapes"
-		}
-		return nil, fmt.Errorf("parameter is %s, %s", shape, noWholeParameter)
-	}
 	out := &ast.StructLit{}
-	for _, d := range s.Elts {
+	for _, d := range v.(*ast.StructLit).Elts {
 		switch x := d.(type) {
 		case *ast.CommentGroup:
 			out.Elts = append(out.Elts, d)
-			continue
 		case *ast.Field:
 			p, err := legacyParam(x)
 			if err != nil {
 				return nil, err
 			}
 			out.Elts = append(out.Elts, p)
-		default:
-			return nil, fmt.Errorf("parameter holds %s, %s", nodeKind(d), noWholeParameter)
 		}
 	}
 	return out, nil
@@ -706,9 +715,6 @@ func legacyParams(v ast.Expr) (*ast.StructLit, error) {
 func legacyParam(x *ast.Field) (*ast.Field, error) {
 	name, isIdent, err := ast.LabelName(x.Label)
 	if err != nil {
-		if _, pattern := x.Label.(*ast.ListLit); pattern {
-			return nil, fmt.Errorf("parameter is a map of any names, %s", noWholeParameter)
-		}
 		return nil, fmt.Errorf("a parameter whose name is not a literal")
 	}
 	typ, def := splitDefault(x.Value)
@@ -845,7 +851,7 @@ func (c *legacyConverter) status(status map[string]any) (*ast.StructLit, error) 
 			}
 			prog.Elts = append(prog.Elts, d)
 		}
-		rewriteParameterReads(prog, c.whole)
+		c.rewriteReads(prog)
 		out.Elts = append(out.Elts,
 			&ast.LetClause{Ident: ast.NewIdent(s.let), Expr: prog},
 			&ast.Field{Label: ast.NewIdent(s.field), Value: ast.NewSel(ast.NewIdent(s.let), s.read)})
@@ -859,6 +865,62 @@ func (c *legacyConverter) status(status map[string]any) (*ast.StructLit, error) 
 		return nil, nil
 	}
 	return out, nil
+}
+
+// rewriteReads rewrites the template's reads of its parameter: as reads of
+// params, or of a whole parameter's value.
+func (c *legacyConverter) rewriteReads(n ast.Node) {
+	if c.wholeType != nil {
+		rewriteWholeParameterReads(n)
+		return
+	}
+	rewriteParameterReads(n, c.whole)
+}
+
+// rewriteWholeParameterReads rewrites each read of parameter as
+// parameter.value, leaving the parameter's declaration as it is.
+func rewriteWholeParameterReads(n ast.Node) {
+	astutil.Apply(n, func(c astutil.Cursor) bool {
+		switch x := c.Node().(type) {
+		case *ast.Field:
+			if labelName(x.Label) == "parameter" {
+				return false
+			}
+		case *ast.Ident:
+			if x.Name != "parameter" {
+				return true
+			}
+			if f, ok := c.Parent().Node().(*ast.Field); ok && f.Label == ast.Label(x) {
+				return true
+			}
+			if s, ok := c.Parent().Node().(*ast.SelectorExpr); ok && s.Sel == ast.Label(x) {
+				return true
+			}
+			c.Replace(ast.NewSel(ast.NewIdent("parameter"), "value"))
+		}
+		return true
+	}, nil)
+}
+
+// namedParameters is whether a legacy parameter is named parameters: a
+// struct of fields with literal names, and nothing else.
+func namedParameters(v ast.Expr) bool {
+	s, ok := v.(*ast.StructLit)
+	if !ok {
+		return false
+	}
+	for _, d := range s.Elts {
+		switch x := d.(type) {
+		case *ast.CommentGroup:
+		case *ast.Field:
+			if _, _, err := ast.LabelName(x.Label); err != nil {
+				return false
+			}
+		default:
+			return false
+		}
+	}
+	return true
 }
 
 // rewriteParameterReads rewrites the template's reads of its parameters as

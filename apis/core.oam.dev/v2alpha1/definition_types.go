@@ -56,6 +56,9 @@ type DefinitionSpec struct {
 	// Header is the definition's header, from the schema's +header markers.
 	Header *runtime.RawExtension `json:"header"`
 	Params []DefinitionParam     `json:"params"`
+	// Parameter is the definition's parameter as one type, set in place of
+	// Params where it is not named fields.
+	Parameter *DefinitionParameter `json:"parameter,omitempty"`
 	// Slots maps each runtime slot the definition feeds to its field's path.
 	Slots   map[string]string `json:"slots,omitempty"`
 	Imports []string          `json:"imports,omitempty"`
@@ -66,6 +69,13 @@ type DefinitionSpec struct {
 	// Run is a program, as CUE: lifted to the template's top level, where the
 	// workflow engine runs its tasks and they read each other's results.
 	Run string `json:"run,omitempty"`
+}
+
+// DefinitionParameter is a definition's parameter as one type.
+type DefinitionParameter struct {
+	// Type is the parameter's CUE type, such as *#A | #B.
+	Type        string `json:"type"`
+	Description string `json:"description,omitempty"`
 }
 
 // DefinitionParam is one parameter.

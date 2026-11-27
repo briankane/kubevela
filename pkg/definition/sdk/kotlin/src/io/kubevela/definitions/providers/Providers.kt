@@ -3518,6 +3518,9 @@ val DefinitionParameter: SchemaType = packageSchema("vela/definition", "definiti
 /** The definition definition.#HTTPGet of vela/definition. */
 val DefinitionHTTPGet: SchemaType = packageSchema("vela/definition", "definition.#HTTPGet")
 
+/** The definition definition.#WholeParameter of vela/definition. */
+val DefinitionWholeParameter: SchemaType = packageSchema("vela/definition", "definition.#WholeParameter")
+
 /** The definition definition.#Params of vela/definition. */
 val DefinitionParams: SchemaType = packageSchema("vela/definition", "definition.#Params")
 

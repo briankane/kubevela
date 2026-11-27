@@ -29,22 +29,8 @@ import (
 	"github.com/oam-dev/kubevela/pkg/definition/structured"
 )
 
-// refusedLegacy are the shipped definitions vela/definition cannot say yet,
-// and why FromLegacy refuses each.
-var refusedLegacy = map[string]string{
-	"annotations":              "map of any names",
-	"labels":                   "map of any names",
-	"json-merge-patch":         "... (open)",
-	"command":                  "one of several shapes",
-	"container-image":          "one of several shapes",
-	"container-ports":          "one of several shapes",
-	"env":                      "one of several shapes",
-	"securitycontext":          "one of several shapes",
-	"startup-probe":            "one of several shapes",
-	"apply-terraform-provider": "one of several shapes",
-}
 
-// Every other shipped legacy definition converts to a vela/definition file
+// Every shipped legacy definition converts to a vela/definition file
 // with its header and parameters, which passes its shipped tests.
 func TestLegacyDefinitionsConvert(t *testing.T) {
 	files, err := filepath.Glob(filepath.Join(shipped, "*", "*.cue"))
@@ -58,10 +44,6 @@ func TestLegacyDefinitionsConvert(t *testing.T) {
 			src, err := os.ReadFile(f)
 			require.NoError(t, err)
 			converted, err := structured.FromLegacy(string(src))
-			if why, refused := refusedLegacy[name]; refused {
-				require.ErrorContains(t, err, why)
-				return
-			}
 			require.NoError(t, err)
 			if d := os.Getenv("LEGACY_DUMP"); d != "" {
 				_ = os.WriteFile(filepath.Join(d, name+".cue"), []byte(converted), 0o600)
@@ -81,7 +63,7 @@ func TestLegacyDefinitionsDecompile(t *testing.T) {
 	codes := map[string]*structured.SDKCode{}
 	for _, f := range files {
 		name := strings.TrimSuffix(filepath.Base(f), ".cue")
-		if strings.HasSuffix(f, "_test.cue") || refusedLegacy[name] != "" {
+		if strings.HasSuffix(f, "_test.cue") {
 			continue
 		}
 		src, err := os.ReadFile(f)

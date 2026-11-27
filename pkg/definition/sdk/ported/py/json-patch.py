@@ -7,11 +7,6 @@ ctx = context()
 
 print(define_trait(
 	"json-patch",
-	more={
-		"patch": marked({
-			"operations": p.operations,
-		}).patch_strategy("jsonPatch"),
-	},
 	description="Patch the output following Json Patch strategy, following RFC 6902.",
 	labels={
 		"ui-hidden": "true",
@@ -23,4 +18,7 @@ print(define_trait(
 	params=decl({
 		"operations": param_of(list_type(object_type)),
 	}),
+	patch=marked({
+		"operations": p.operations,
+	}).patch_strategy("jsonPatch"),
 ))

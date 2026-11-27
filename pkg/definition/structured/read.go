@@ -185,6 +185,16 @@ func Read(src string, compile Compile) (*Definition, bool, error) {
 						return nil, true, fmt.Errorf("%s: %w", name, err)
 					}
 				}
+			case "parameter":
+				if !fv.Exists() {
+					continue
+				}
+				w := &WholeParameter{Type: sourceText(fv.LookupPath(cue.ParsePath("type")))}
+				if w.Type == "" {
+					return nil, true, fmt.Errorf("%s: parameter: no type", name)
+				}
+				w.Description, _ = fv.LookupPath(cue.ParsePath("description")).String()
+				d.Parameter = w
 			case "render":
 				if fv.Exists() {
 					d.Slots[m.value] = strings.Join(f.path, ".")
@@ -226,13 +236,60 @@ func Read(src string, compile Compile) (*Definition, bool, error) {
 	if err := checkOutputReads(def, d, pf.top, pf.body); err != nil {
 		return nil, true, fmt.Errorf("%s: %w", name, err)
 	}
+	if d.Parameter != nil && len(d.Params) > 0 {
+		return nil, true, fmt.Errorf("%s: params and parameter are both set: a definition's parameter is named fields or one type", name)
+	}
 	samples := sampleParams(d.Params, func(p string) cue.Value {
 		return def.LookupPath(cue.MakePath(cue.Str("params"), cue.Str(p), cue.Str("type")))
 	})
+	if d.Parameter != nil {
+		samples = sampleParams([]Param{{Name: wholeSample}}, func(string) cue.Value {
+			return def.LookupPath(cue.ParsePath("parameter.type"))
+		})
+	}
 	if err := checkProgram(d, compile, ctxText, samples); err != nil {
 		return nil, true, fmt.Errorf("%s: %w", name, err)
 	}
 	return d, true, nil
+}
+
+// wholeSample names a whole parameter's samples.
+const wholeSample = "parameter"
+
+// checkWholeProgram is checkProgram for a whole parameter: the program
+// compiles with the parameter unset, as its sample, and as each variant.
+func checkWholeProgram(d *Definition, compile Compile, ctxText, program string, s samples) error {
+	pass := func(value string) error {
+		src := importsText(d.Imports) + program + ctxText
+		if value != "" {
+			src += "parameter: " + value + "\n"
+		}
+		v, err := compile(src)
+		if err == nil {
+			err = v.Err()
+		}
+		if err == nil {
+			err = v.Validate()
+		}
+		return mistakes(err)
+	}
+	if err := pass(""); err != nil {
+		return fmt.Errorf("with parameter unset: %w", err)
+	}
+	for _, v := range []string{s.min[wholeSample], s.full[wholeSample]} {
+		if v == "" {
+			continue
+		}
+		if err := pass(v); err != nil {
+			return fmt.Errorf("with parameter %s: %w", v, err)
+		}
+	}
+	for _, v := range s.variants[wholeSample] {
+		if err := pass(v); err != nil {
+			return fmt.Errorf("with parameter %s: %w", v, err)
+		}
+	}
+	return nil
 }
 
 // checkProgram compiles the program that runs, run included, in passes
@@ -257,6 +314,9 @@ func checkProgram(d *Definition, compile Compile, ctxText string, s samples) err
 	program, err := program(d, true)
 	if err != nil {
 		return err
+	}
+	if d.Parameter != nil {
+		return checkWholeProgram(d, compile, ctxText, program, s)
 	}
 	pass := func(values map[string]string, absent func(Param) bool, override, with string) error {
 		var b strings.Builder

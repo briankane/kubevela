@@ -8,6 +8,8 @@ export interface ComponentDefinition extends RoleDefinition {
   labels?: unknown;
   annotations?: unknown;
   params?: unknown;
+  /** parameter is the definition's parameter as one type, set in place of params where it is not named fields: a choice of shapes, a map of any names, or open. */
+  parameter?: unknown;
   /** attributes is passed through to the definition's spec as written. */
   attributes?: unknown;
   extends?: unknown;
@@ -20,7 +22,7 @@ export interface ComponentDefinition extends RoleDefinition {
 
 /** defineComponent publishes a component definition. */
 export function defineComponent(d: ComponentDefinition): string {
-  return publishRole("component", d, ["description", "alias", "labels", "annotations", "params", "attributes", "extends", "abstract", "outputs", "status", "podDisruptive", "workload"]);
+  return publishRole("component", d, ["description", "alias", "labels", "annotations", "params", "parameter", "attributes", "extends", "abstract", "outputs", "status", "podDisruptive", "workload"]);
 }
 
 /** TraitDefinition is a trait definition: its schema's fields, built like a spec. */
@@ -30,6 +32,8 @@ export interface TraitDefinition extends RoleDefinition {
   labels?: unknown;
   annotations?: unknown;
   params?: unknown;
+  /** parameter is the definition's parameter as one type, set in place of params where it is not named fields: a choice of shapes, a map of any names, or open. */
+  parameter?: unknown;
   /** attributes is passed through to the definition's spec as written. */
   attributes?: unknown;
   extends?: unknown;
@@ -48,7 +52,7 @@ export interface TraitDefinition extends RoleDefinition {
 
 /** defineTrait publishes a trait definition. */
 export function defineTrait(d: TraitDefinition): string {
-  return publishRole("trait", d, ["description", "alias", "labels", "annotations", "params", "attributes", "extends", "abstract", "outputs", "status", "podDisruptive", "stage", "appliesTo", "conflictsWith", "workloadRefPath", "patch", "patchOutputs", "errors"]);
+  return publishRole("trait", d, ["description", "alias", "labels", "annotations", "params", "parameter", "attributes", "extends", "abstract", "outputs", "status", "podDisruptive", "stage", "appliesTo", "conflictsWith", "workloadRefPath", "patch", "patchOutputs", "errors"]);
 }
 
 /** PolicyDefinition is a policy definition: its schema's fields, built like a spec. */
@@ -58,6 +62,8 @@ export interface PolicyDefinition extends RoleDefinition {
   labels?: unknown;
   annotations?: unknown;
   params?: unknown;
+  /** parameter is the definition's parameter as one type, set in place of params where it is not named fields: a choice of shapes, a map of any names, or open. */
+  parameter?: unknown;
   /** attributes is passed through to the definition's spec as written. */
   attributes?: unknown;
   manageHealthCheck?: unknown;
@@ -75,7 +81,7 @@ export interface PolicyDefinition extends RoleDefinition {
 
 /** definePolicy publishes a policy definition. */
 export function definePolicy(d: PolicyDefinition): string {
-  return publishRole("policy", d, ["description", "alias", "labels", "annotations", "params", "attributes", "manageHealthCheck", "scope", "global", "priority", "enabled", "output", "ctx", "status"]);
+  return publishRole("policy", d, ["description", "alias", "labels", "annotations", "params", "parameter", "attributes", "manageHealthCheck", "scope", "global", "priority", "enabled", "output", "ctx", "status"]);
 }
 
 /** WorkflowStepDefinition is a workflow-step definition: its schema's fields, built like a spec. */
@@ -85,6 +91,8 @@ export interface WorkflowStepDefinition extends RoleDefinition {
   labels?: unknown;
   annotations?: unknown;
   params?: unknown;
+  /** parameter is the definition's parameter as one type, set in place of params where it is not named fields: a choice of shapes, a map of any names, or open. */
+  parameter?: unknown;
   /** attributes is passed through to the definition's spec as written. */
   attributes?: unknown;
   /** category groups the step in a catalogue. */
@@ -96,7 +104,7 @@ export interface WorkflowStepDefinition extends RoleDefinition {
 
 /** defineWorkflowStep publishes a workflow-step definition. */
 export function defineWorkflowStep(d: WorkflowStepDefinition): string {
-  return publishRole("workflow-step", d, ["description", "alias", "labels", "annotations", "params", "attributes", "category", "scope", "run"]);
+  return publishRole("workflow-step", d, ["description", "alias", "labels", "annotations", "params", "parameter", "attributes", "category", "scope", "run"]);
 }
 
 /** SourceDefinition is a source definition: its schema's fields, built like a spec. */
@@ -106,6 +114,8 @@ export interface SourceDefinition extends RoleDefinition {
   labels?: unknown;
   annotations?: unknown;
   params?: unknown;
+  /** parameter is the definition's parameter as one type, set in place of params where it is not named fields: a choice of shapes, a map of any names, or open. */
+  parameter?: unknown;
   /** attributes is passed through to the definition's spec as written. */
   attributes?: unknown;
   /** schema is the shape of the source's output. */
@@ -117,5 +127,5 @@ export interface SourceDefinition extends RoleDefinition {
 
 /** defineSource publishes a source definition. */
 export function defineSource(d: SourceDefinition): string {
-  return publishRole("source", d, ["description", "alias", "labels", "annotations", "params", "attributes", "schema", "storage", "run"]);
+  return publishRole("source", d, ["description", "alias", "labels", "annotations", "params", "parameter", "attributes", "schema", "storage", "run"]);
 }

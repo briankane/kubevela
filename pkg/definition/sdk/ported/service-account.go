@@ -103,15 +103,6 @@ func ServiceAccount() ([]byte, error) {
 			}},
 		},
 		More: sdk.Obj{
-			{"patch", sdk.Marked(sdk.Obj{
-				{"spec", sdk.Obj{
-					{"template", sdk.Obj{
-						{"spec", sdk.Obj{
-							{"serviceAccountName", sdk.P("name")},
-						}},
-					}},
-				}},
-			}).PatchStrategy("retainKeys")},
 			{sdk.Let("account"), sdk.P("name")},
 			{sdk.Let("clusterName"), sdk.Fmt("%v:%v", ctx.Get("namespace"), account_)},
 			{sdk.Let("granted"), sdk.OneOf(sdk.Arr{}).Default(sdk.P("privileges"))},
@@ -135,6 +126,15 @@ func ServiceAccount() ([]byte, error) {
 			{"create", sdk.Bool().Describe("Specify whether to create new ServiceAccount or not").Default(false)},
 			{"privileges", sdk.ParamOf(sdk.ListType(privileges)).Describe("Specify the privileges of the ServiceAccount, if not empty, RoleBindings(ClusterRoleBindings) will be created").Optional()},
 		}),
+		Patch: sdk.Marked(sdk.Obj{
+			{"spec", sdk.Obj{
+				{"template", sdk.Obj{
+					{"spec", sdk.Obj{
+						{"serviceAccountName", sdk.P("name")},
+					}},
+				}},
+			}},
+		}).PatchStrategy("retainKeys"),
 		Outputs: sdk.Obj{
 			{"service-account", sdk.Obj{
 				{"when", sdk.P("create")},

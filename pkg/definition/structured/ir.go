@@ -25,4 +25,6 @@ type (
 	Definition = v2alpha1.DefinitionSpec
 	// Param is one parameter, in declared order.
 	Param = v2alpha1.DefinitionParam
+	// WholeParameter is a definition's parameter as one type.
+	WholeParameter = v2alpha1.DefinitionParameter
 )

@@ -7,11 +7,6 @@ const ctx = context();
 
 console.log(defineTrait({
 	name: "json-patch",
-	more: {
-		patch: marked({
-			operations: p.operations,
-		}).patchStrategy("jsonPatch"),
-	},
 	description: "Patch the output following Json Patch strategy, following RFC 6902.",
 	labels: {
 		"ui-hidden": "true",
@@ -23,4 +18,7 @@ console.log(defineTrait({
 	params: decl({
 		"operations": paramOf(listType(objectType)),
 	}),
+	patch: marked({
+		operations: p.operations,
+	}).patchStrategy("jsonPatch"),
 }));

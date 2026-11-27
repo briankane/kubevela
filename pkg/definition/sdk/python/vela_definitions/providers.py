@@ -5100,6 +5100,10 @@ DefinitionHTTPGet: SchemaType = package_schema("vela/definition", "definition.#H
 """The definition definition.#HTTPGet of vela/definition."""
 
 
+DefinitionWholeParameter: SchemaType = package_schema("vela/definition", "definition.#WholeParameter")
+"""The definition definition.#WholeParameter of vela/definition."""
+
+
 DefinitionParams: SchemaType = package_schema("vela/definition", "definition.#Params")
 """The definition definition.#Params of vela/definition."""
 

@@ -80,8 +80,10 @@ func Convert(src string, compile Compile) (string, bool, error) {
 			}
 			run = append(run, s.Elts...)
 		}
-		for _, d := range run {
+		// Lifted, run reads a whole parameter as the template's own.
+		for i, d := range run {
 			usesParams = renameFree(d, "params", paramsLet) || usesParams
+			run[i] = wholeReads(d).(ast.Decl)
 		}
 	}
 
@@ -133,6 +135,11 @@ func Convert(src string, compile Compile) (string, bool, error) {
 	def := Hidden(hv, "_def")
 	if err := def.Validate(); err != nil {
 		return "", true, fmt.Errorf("%s: %w", labelName(name), err)
+	}
+	if def.LookupPath(cue.ParsePath("parameter")).Exists() {
+		if it, err := def.LookupPath(cue.ParsePath("params")).Fields(); err == nil && it.Next() {
+			return "", true, fmt.Errorf("%s: params and parameter are both set: a definition's parameter is named fields or one type", labelName(name))
+		}
 	}
 	if programRoles[kind] && def.LookupPath(cue.ParsePath("run")).Exists() {
 		return "", true, fmt.Errorf("%s: run must be written in the definition itself, not taken from a let or #definition", labelName(name))

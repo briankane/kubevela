@@ -8,3 +8,11 @@ parameter: {
 		if p.default == _|_ if !p.required {(k)?: p.type}
 	}
 }
+
+// A whole parameter is the legacy parameter as it is; the let reads the
+// template's parameter, which inside _def would be _def's own.
+let velaParameter = parameter
+if _spec.parameter != _|_ {
+	parameter: _spec.parameter.type
+	_def: parameter: value: velaParameter
+}

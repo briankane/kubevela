@@ -6,11 +6,6 @@ import io.kubevela.definitions.*
 /** jsonPatch publishes json-patch. */
 fun jsonPatch(): String = defineTrait(
 	name = "json-patch",
-	more = obj(
-		"patch" to marked(obj(
-			"operations" to p("operations"),
-		)).patchStrategy("jsonPatch"),
-	),
 	description = "Patch the output following Json Patch strategy, following RFC 6902.",
 	labels = obj(
 		"ui-hidden" to "true",
@@ -22,4 +17,7 @@ fun jsonPatch(): String = defineTrait(
 	params = decl(obj(
 		"operations" to paramOf(listType(objectType)),
 	)),
+	patch = marked(obj(
+		"operations" to p("operations"),
+	)).patchStrategy("jsonPatch"),
 )

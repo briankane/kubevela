@@ -19,6 +19,8 @@ pub struct ComponentDefinition<'a> {
     pub labels: Field,
     pub annotations: Field,
     pub params: Field,
+    /// parameter is the definition's parameter as one type, set in place of params where it is not named fields: a choice of shapes, a map of any names, or open.
+    pub parameter: Field,
     /// attributes is passed through to the definition's spec as written.
     pub attributes: Field,
     pub extends: Field,
@@ -39,6 +41,7 @@ impl ComponentDefinition<'_> {
             ("labels", self.labels),
             ("annotations", self.annotations),
             ("params", self.params),
+            ("parameter", self.parameter),
             ("attributes", self.attributes),
             ("extends", self.extends),
             ("abstract", self.r#abstract),
@@ -66,6 +69,8 @@ pub struct TraitDefinition<'a> {
     pub labels: Field,
     pub annotations: Field,
     pub params: Field,
+    /// parameter is the definition's parameter as one type, set in place of params where it is not named fields: a choice of shapes, a map of any names, or open.
+    pub parameter: Field,
     /// attributes is passed through to the definition's spec as written.
     pub attributes: Field,
     pub extends: Field,
@@ -92,6 +97,7 @@ impl TraitDefinition<'_> {
             ("labels", self.labels),
             ("annotations", self.annotations),
             ("params", self.params),
+            ("parameter", self.parameter),
             ("attributes", self.attributes),
             ("extends", self.extends),
             ("abstract", self.r#abstract),
@@ -125,6 +131,8 @@ pub struct PolicyDefinition<'a> {
     pub labels: Field,
     pub annotations: Field,
     pub params: Field,
+    /// parameter is the definition's parameter as one type, set in place of params where it is not named fields: a choice of shapes, a map of any names, or open.
+    pub parameter: Field,
     /// attributes is passed through to the definition's spec as written.
     pub attributes: Field,
     pub manage_health_check: Field,
@@ -150,6 +158,7 @@ impl PolicyDefinition<'_> {
             ("labels", self.labels),
             ("annotations", self.annotations),
             ("params", self.params),
+            ("parameter", self.parameter),
             ("attributes", self.attributes),
             ("manageHealthCheck", self.manage_health_check),
             ("scope", self.scope),
@@ -179,6 +188,8 @@ pub struct WorkflowStepDefinition<'a> {
     pub labels: Field,
     pub annotations: Field,
     pub params: Field,
+    /// parameter is the definition's parameter as one type, set in place of params where it is not named fields: a choice of shapes, a map of any names, or open.
+    pub parameter: Field,
     /// attributes is passed through to the definition's spec as written.
     pub attributes: Field,
     /// category groups the step in a catalogue.
@@ -198,6 +209,7 @@ impl WorkflowStepDefinition<'_> {
             ("labels", self.labels),
             ("annotations", self.annotations),
             ("params", self.params),
+            ("parameter", self.parameter),
             ("attributes", self.attributes),
             ("category", self.category),
             ("scope", self.scope),
@@ -222,6 +234,8 @@ pub struct SourceDefinition<'a> {
     pub labels: Field,
     pub annotations: Field,
     pub params: Field,
+    /// parameter is the definition's parameter as one type, set in place of params where it is not named fields: a choice of shapes, a map of any names, or open.
+    pub parameter: Field,
     /// attributes is passed through to the definition's spec as written.
     pub attributes: Field,
     /// schema is the shape of the source's output.
@@ -241,6 +255,7 @@ impl SourceDefinition<'_> {
             ("labels", self.labels),
             ("annotations", self.annotations),
             ("params", self.params),
+            ("parameter", self.parameter),
             ("attributes", self.attributes),
             ("schema", self.schema),
             ("storage", self.storage),

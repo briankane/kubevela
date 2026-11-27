@@ -82,15 +82,6 @@ fun serviceAccount(): String = defineTrait(
 		),
 	),
 	more = obj(
-		"patch" to marked(obj(
-			"spec" to obj(
-				"template" to obj(
-					"spec" to obj(
-						"serviceAccountName" to p("name"),
-					),
-				),
-			),
-		)).patchStrategy("retainKeys"),
 		Let("account") to p("name"),
 		Let("clusterName") to fmt("{}:{}", ctx["namespace"], account_),
 		Let("granted") to oneOf(arr()).default(p("privileges")),
@@ -110,6 +101,15 @@ fun serviceAccount(): String = defineTrait(
 		"create" to t.bool().describe("Specify whether to create new ServiceAccount or not").default(false),
 		"privileges" to paramOf(listType(privileges)).describe("Specify the privileges of the ServiceAccount, if not empty, RoleBindings(ClusterRoleBindings) will be created").optional(),
 	)),
+	patch = marked(obj(
+		"spec" to obj(
+			"template" to obj(
+				"spec" to obj(
+					"serviceAccountName" to p("name"),
+				),
+			),
+		),
+	)).patchStrategy("retainKeys"),
 	outputs = obj(
 		"service-account" to obj(
 			"when" to p("create"),

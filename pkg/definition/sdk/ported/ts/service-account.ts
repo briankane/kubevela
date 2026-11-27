@@ -83,15 +83,6 @@ console.log(defineTrait({
 		},
 	},
 	more: {
-		patch: marked({
-			spec: {
-				template: {
-					spec: {
-						serviceAccountName: p.name,
-					},
-				},
-			},
-		}).patchStrategy("retainKeys"),
 		[Let("account")]: p.name,
 		[Let("clusterName")]: fmt`${ctx.namespace}:${account_}`,
 		[Let("granted")]: oneOf([]).default(p.privileges),
@@ -111,6 +102,15 @@ console.log(defineTrait({
 		"create": t.bool().describe("Specify whether to create new ServiceAccount or not").default(false),
 		"privileges": paramOf(listType(privileges)).describe("Specify the privileges of the ServiceAccount, if not empty, RoleBindings(ClusterRoleBindings) will be created").optional(),
 	}),
+	patch: marked({
+		spec: {
+			template: {
+				spec: {
+					serviceAccountName: p.name,
+				},
+			},
+		},
+	}).patchStrategy("retainKeys"),
 	outputs: {
 		"service-account": {
 			when: p.create,

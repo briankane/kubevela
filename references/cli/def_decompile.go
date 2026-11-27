@@ -63,7 +63,7 @@ func NewDefinitionDecompileCommand(c common.Args) *cobra.Command {
 		Long: "Write a definition as code for the Go, TypeScript, Python, Kotlin or Rust SDK: a document as any SDK publishes it, " +
 			"a Definition in a YAML or JSON file, a definition in CUE, or, given a name that is not a file, the Definition of that name in the cluster. " +
 			"An X-Definition of the earlier kinds (ComponentDefinition, TraitDefinition, PolicyDefinition, WorkflowStepDefinition), in CUE, in YAML or in the cluster, " +
-			"is converted to the Definition form first; one whose parameter is not a set of named parameters, such as a list or a map of any names, does not convert yet. " +
+			"is converted to the Definition form first. " +
 			"The code publishes the same definition again. A document carries no comments other than field docs, nor the names of loop variables, so those do not come back from one. " +
 			"CUE no SDK says in its own terms is written through the SDK's raw escape, and each such part is named on stderr.",
 		Example: "> vela def decompile scaler.json --lang go\n" +

@@ -72,6 +72,11 @@ func program(d *Definition, checking bool) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("%s: %w", d.Name, err)
 	}
+	if d.Parameter != nil {
+		if body, err = wholeParameterReads(body, true); err != nil {
+			return "", fmt.Errorf("%s: %w", d.Name, err)
+		}
+	}
 	var b strings.Builder
 	if !checking {
 		for _, imp := range d.Imports {
@@ -80,7 +85,11 @@ func program(d *Definition, checking bool) (string, error) {
 			}
 		}
 	}
-	b.WriteString(helpers + "\n" + parameterBlock(d.Params) + runtimeSchemaText() +
+	params := parameterBlock(d.Params)
+	if d.Parameter != nil {
+		params = wholeParameterBlock(d.Parameter)
+	}
+	b.WriteString(helpers + "\n" + params + runtimeSchemaText() +
 		"_def: " + schemaLet + "." + d.Role + " & " + body + " & " + valueWiring(d.Params) + "\n")
 	if d.Run != "" {
 		// Lifted, not referenced: the workflow engine runs tasks by their path
@@ -88,6 +97,11 @@ func program(d *Definition, checking bool) (string, error) {
 		_, run, err := readsOfParameter("", "{\n"+d.Run+"\n}")
 		if err != nil {
 			return "", fmt.Errorf("%s: run: %w", d.Name, err)
+		}
+		if d.Parameter != nil {
+			if run, err = wholeParameterReads(run, false); err != nil {
+				return "", fmt.Errorf("%s: run: %w", d.Name, err)
+			}
 		}
 		// A program may still pass params whole, to a piece taking them as an
 		// argument: at the top level it reads them through a let.
@@ -217,6 +231,44 @@ func readsOfParameter(helpers, body string) (string, string, error) {
 	}
 	bt, err := nodeText(rewrite(e))
 	return pt, bt, err
+}
+
+// wholeParameterBlock writes a whole parameter as the field users set, with
+// its description as the doc comment the schema generator reads.
+func wholeParameterBlock(p *WholeParameter) string {
+	var b strings.Builder
+	for _, l := range strings.Split(p.Description, "\n") {
+		if p.Description != "" {
+			b.WriteString("// " + strings.TrimSpace(l) + "\n")
+		}
+	}
+	b.WriteString("parameter: " + p.Type + "\n")
+	return b.String()
+}
+
+// wholeParameterReads writes each parameter.value of src, an expression, as
+// parameter: the template's own, which a whole parameter is as written. With
+// drop, the definition's parameter field goes, so that parameter is the
+// template's wherever it is read.
+func wholeParameterReads(src string, drop bool) (string, error) {
+	e, err := parser.ParseExpr("-", src, parser.ParseComments)
+	if err != nil {
+		return "", err
+	}
+	if drop {
+		findField(e, "parameter", true)
+	}
+	return nodeText(wholeReads(e).(ast.Expr))
+}
+
+// wholeReads writes each parameter.value under n as parameter.
+func wholeReads(n ast.Node) ast.Node {
+	return astutil.Apply(n, func(c astutil.Cursor) bool {
+		if sel, ok := c.Node().(*ast.SelectorExpr); ok && labelName(sel.Sel) == "value" && isIdentNamed(sel.X, "parameter") {
+			c.Replace(ast.NewIdent("parameter"))
+		}
+		return true
+	}, nil)
 }
 
 func isIdentNamed(e ast.Expr, name string) bool {

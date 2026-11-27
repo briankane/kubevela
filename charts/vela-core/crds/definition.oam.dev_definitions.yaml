@@ -83,6 +83,20 @@ spec:
                 type: array
               name:
                 type: string
+              parameter:
+                description: |-
+                  Parameter is the definition's parameter as one type, set in place of
+                  Params where it is not named fields.
+                properties:
+                  description:
+                    type: string
+                  type:
+                    description: 'Type is the parameter''s CUE type, such as *#A |
+                      #B.'
+                    type: string
+                required:
+                - type
+                type: object
               params:
                 items:
                   description: DefinitionParam is one parameter.

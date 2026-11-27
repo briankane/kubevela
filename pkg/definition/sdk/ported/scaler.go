@@ -25,14 +25,7 @@ func Scaler() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
 	return sdk.TraitDefinition{
-		Name: "scaler",
-		More: sdk.Obj{
-			{"patch", sdk.Marked(sdk.Obj{
-				{"spec", sdk.Obj{
-					{"replicas", sdk.P("replicas")},
-				}},
-			}).PatchStrategy("retainKeys")},
-		},
+		Name:          "scaler",
 		Description:   "Manually scale K8s pod for your workload which follows the pod spec in path 'spec.template'.",
 		PodDisruptive: false,
 		AppliesTo: sdk.Arr{
@@ -42,5 +35,10 @@ func Scaler() ([]byte, error) {
 		Params: sdk.Decl(sdk.Obj{
 			{"replicas", sdk.Int().Describe("Specify the number of workload").Default(1)},
 		}),
+		Patch: sdk.Marked(sdk.Obj{
+			{"spec", sdk.Obj{
+				{"replicas", sdk.P("replicas")},
+			}},
+		}).PatchStrategy("retainKeys"),
 	}.Publish()
 }

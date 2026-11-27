@@ -365,74 +365,6 @@ func Affinity() ([]byte, error) {
 					}
 				})},
 			}},
-			// Trait fields overlay chart values / prior specs (author intent wins).
-			{"patch", sdk.Marked(sdk.Obj{
-				{sdk.If(sdk.And(ctx.Get("output", "spec").IsSet(), ctx.Get("output", "spec", "template").IsSet())), sdk.Obj{
-					{"spec", sdk.Obj{
-						{"template", sdk.Obj{
-							{"spec", podSpec},
-						}},
-					}},
-				}},
-				{sdk.If(sdk.And(sdk.And(sdk.And(ctx.Get("output", "spec").IsSet(), ctx.Get("output", "spec", "jobTemplate").IsSet()), ctx.Get("output", "spec", "jobTemplate", "spec").IsSet()), ctx.Get("output", "spec", "jobTemplate", "spec", "template").IsSet())), sdk.Obj{
-					{"spec", sdk.Obj{
-						{"jobTemplate", sdk.Obj{
-							{"spec", sdk.Obj{
-								{"template", sdk.Obj{
-									{"spec", podSpec},
-								}},
-							}},
-						}},
-					}},
-				}},
-				{sdk.If(sdk.And(sdk.And(sdk.Eq(ctx.Get("output", "kind"), "Application"), ctx.Get("output", "spec").IsSet()), ctx.Get("output", "spec", "components").IsSet())), sdk.Obj{
-					{"spec", sdk.Obj{
-						{"components", sdk.Field(scheduleAppComponents.With(sdk.Obj{
-							{"components", ctx.Get("output", "spec", "components")},
-						}), "out")},
-					}},
-				}},
-			}).PatchStrategy("jsonMergePatch")},
-			// Overlay the same fields onto every auxiliary that has a pod template
-			// (helmchart chart resources, CronJobs) and onto Application auxiliaries (rare).
-			// Named keys must match context.outputs.
-			{"patchOutputs", sdk.Marked(sdk.Obj{
-				sdk.Spread(sdk.ObjForKV(ctx.Get("outputs"), func(name, o sdk.Dyn) any {
-					return sdk.Obj{
-						{sdk.If(sdk.And(o.Get("spec").IsSet(), o.Get("spec", "template").IsSet())), sdk.Obj{
-							{sdk.Key(name), sdk.Obj{
-								{"spec", sdk.Obj{
-									{"template", sdk.Obj{
-										{"spec", podSpec},
-									}},
-								}},
-							}},
-						}},
-						{sdk.If(sdk.And(sdk.And(sdk.And(o.Get("spec").IsSet(), o.Get("spec", "jobTemplate").IsSet()), o.Get("spec", "jobTemplate", "spec").IsSet()), o.Get("spec", "jobTemplate", "spec", "template").IsSet())), sdk.Obj{
-							{sdk.Key(name), sdk.Obj{
-								{"spec", sdk.Obj{
-									{"jobTemplate", sdk.Obj{
-										{"spec", sdk.Obj{
-											{"template", sdk.Obj{
-												{"spec", podSpec},
-											}},
-										}},
-									}},
-								}},
-							}},
-						}},
-						{sdk.If(sdk.And(sdk.And(sdk.Eq(o.Get("kind"), "Application"), o.Get("spec").IsSet()), o.Get("spec", "components").IsSet())), sdk.Obj{
-							{sdk.Key(name), sdk.Obj{
-								{"spec", sdk.Obj{
-									{"components", sdk.Field(scheduleAppComponents.With(sdk.Obj{
-										{"components", o.Get("spec", "components")},
-									}), "out")},
-								}},
-							}},
-						}},
-					}
-				})),
-			}).PatchStrategy("jsonMergePatch")},
 		},
 		Description: "Universal pod scheduling trait (nodeSelector, affinity, tolerations, …). Patches workloads with spec.template, helmchart chart resources, and when the component output is an Application (type: addon / type: crate) upserts itself onto that Application's components and overlays auxiliary controller Deployments. Trait fields overlay any values already present.",
 		Labels: sdk.Obj{
@@ -477,5 +409,73 @@ func Affinity() ([]byte, error) {
 				{sdk.Optional("nodeTaintsPolicy"), sdk.OneOf("Ignore").Default("Honor")},
 			})).Describe("Standard Kubernetes topologySpreadConstraints; overlays any existing constraints").Optional()},
 		}),
+		// Trait fields overlay chart values / prior specs (author intent wins).
+		Patch: sdk.Marked(sdk.Obj{
+			{sdk.If(sdk.And(ctx.Get("output", "spec").IsSet(), ctx.Get("output", "spec", "template").IsSet())), sdk.Obj{
+				{"spec", sdk.Obj{
+					{"template", sdk.Obj{
+						{"spec", podSpec},
+					}},
+				}},
+			}},
+			{sdk.If(sdk.And(sdk.And(sdk.And(ctx.Get("output", "spec").IsSet(), ctx.Get("output", "spec", "jobTemplate").IsSet()), ctx.Get("output", "spec", "jobTemplate", "spec").IsSet()), ctx.Get("output", "spec", "jobTemplate", "spec", "template").IsSet())), sdk.Obj{
+				{"spec", sdk.Obj{
+					{"jobTemplate", sdk.Obj{
+						{"spec", sdk.Obj{
+							{"template", sdk.Obj{
+								{"spec", podSpec},
+							}},
+						}},
+					}},
+				}},
+			}},
+			{sdk.If(sdk.And(sdk.And(sdk.Eq(ctx.Get("output", "kind"), "Application"), ctx.Get("output", "spec").IsSet()), ctx.Get("output", "spec", "components").IsSet())), sdk.Obj{
+				{"spec", sdk.Obj{
+					{"components", sdk.Field(scheduleAppComponents.With(sdk.Obj{
+						{"components", ctx.Get("output", "spec", "components")},
+					}), "out")},
+				}},
+			}},
+		}).PatchStrategy("jsonMergePatch"),
+		// Overlay the same fields onto every auxiliary that has a pod template
+		// (helmchart chart resources, CronJobs) and onto Application auxiliaries (rare).
+		// Named keys must match context.outputs.
+		PatchOutputs: sdk.Marked(sdk.Obj{
+			sdk.Spread(sdk.ObjForKV(ctx.Get("outputs"), func(name, o sdk.Dyn) any {
+				return sdk.Obj{
+					{sdk.If(sdk.And(o.Get("spec").IsSet(), o.Get("spec", "template").IsSet())), sdk.Obj{
+						{sdk.Key(name), sdk.Obj{
+							{"spec", sdk.Obj{
+								{"template", sdk.Obj{
+									{"spec", podSpec},
+								}},
+							}},
+						}},
+					}},
+					{sdk.If(sdk.And(sdk.And(sdk.And(o.Get("spec").IsSet(), o.Get("spec", "jobTemplate").IsSet()), o.Get("spec", "jobTemplate", "spec").IsSet()), o.Get("spec", "jobTemplate", "spec", "template").IsSet())), sdk.Obj{
+						{sdk.Key(name), sdk.Obj{
+							{"spec", sdk.Obj{
+								{"jobTemplate", sdk.Obj{
+									{"spec", sdk.Obj{
+										{"template", sdk.Obj{
+											{"spec", podSpec},
+										}},
+									}},
+								}},
+							}},
+						}},
+					}},
+					{sdk.If(sdk.And(sdk.And(sdk.Eq(o.Get("kind"), "Application"), o.Get("spec").IsSet()), o.Get("spec", "components").IsSet())), sdk.Obj{
+						{sdk.Key(name), sdk.Obj{
+							{"spec", sdk.Obj{
+								{"components", sdk.Field(scheduleAppComponents.With(sdk.Obj{
+									{"components", o.Get("spec", "components")},
+								}), "out")},
+							}},
+						}},
+					}},
+				}
+			})),
+		}).PatchStrategy("jsonMergePatch"),
 	}.Publish()
 }

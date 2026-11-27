@@ -135,9 +135,7 @@ func splitRole(d *sdkDef) (roleSpec, error) {
 		return out, nil
 	}
 	for _, f := range obj.fields {
-		// A role's field with a doc comment is written with More, where its
-		// value can carry the comment.
-		if f.kind != fPlain || !role.has(f.key) || len(f.doc) > 0 {
+		if f.kind != fPlain || !role.has(f.key) {
 			out.more.fields = append(out.more.fields, f)
 			continue
 		}
@@ -177,7 +175,15 @@ func roleLiteral(l lang, d *sdkDef, s roleSpec, ind string, field func(name, val
 		for _, line := range f.note {
 			b.WriteString(strings.TrimRight(ind+l.comment+" "+line, " \t") + "\n")
 		}
-		b.WriteString(ind + field(fieldName(f.key), l.node(f.val, ind)) + "\n")
+		// Markers, such as a patch's strategy, are the value's: a role's
+		// field keeps its place in the schema's order, which CUE v0.14 needs
+		// of errors read from patch (a comprehension over a field declared
+		// after it can evaluate as empty).
+		v := l.node(f.val, ind)
+		if len(f.doc) > 0 {
+			v = l.marked(v, f.doc)
+		}
+		b.WriteString(ind + field(fieldName(f.key), v) + "\n")
 	}
 	return b.String()
 }

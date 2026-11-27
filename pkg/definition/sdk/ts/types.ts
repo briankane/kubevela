@@ -35,6 +35,8 @@ export interface Base {
   labels?: Record<string, string>;
   annotations?: Record<string, string>;
   params: Params;
+  /** parameter is the definition's parameter as one type, set in place of params where it is not named fields: a choice of shapes, a map of any names, or open. */
+  parameter?: WholeParameter;
   /** attributes is passed through to the definition's spec as written. */
   attributes?: Record<string, unknown>;
 }
@@ -217,6 +219,12 @@ export interface TraitContext extends ComponentContext, TraitIdentity {
 export interface TraitIdentity {
   /** The trait's definition type */
   traitType: string;
+}
+
+export interface WholeParameter {
+  /** type is the CUE type of the value: *#A | #B, [string]: string, {...}. */
+  type: Cue;
+  description?: string;
 }
 
 export interface WorkflowStep extends Base {

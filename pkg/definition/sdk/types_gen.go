@@ -8,6 +8,8 @@ type Base struct {
 	Labels      map[string]string `json:"labels,omitzero"`
 	Annotations map[string]string `json:"annotations,omitzero"`
 	Params      Params            `json:"params"`
+	// parameter is the definition's parameter as one type, set in place of params where it is not named fields: a choice of shapes, a map of any names, or open.
+	Parameter WholeParameter `json:"parameter,omitzero"`
 	// attributes is passed through to the definition's spec as written.
 	Attributes map[string]any `json:"attributes,omitzero"`
 }
@@ -106,6 +108,12 @@ type Trait struct {
 	Patch           map[string]any            `json:"patch,omitzero"`
 	PatchOutputs    map[string]map[string]any `json:"patchOutputs,omitzero"`
 	Errors          Val[[]string]             `json:"errors,omitzero"`
+}
+
+type WholeParameter struct {
+	// type is the CUE type of the value: *#A | #B, [string]: string, {...}.
+	Type        Cue    `json:"type,omitzero"`
+	Description string `json:"description,omitzero"`
 }
 
 type WorkflowStep struct {

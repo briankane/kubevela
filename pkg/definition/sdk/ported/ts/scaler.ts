@@ -7,13 +7,6 @@ const ctx = context();
 
 console.log(defineTrait({
 	name: "scaler",
-	more: {
-		patch: marked({
-			spec: {
-				replicas: p.replicas,
-			},
-		}).patchStrategy("retainKeys"),
-	},
 	description: "Manually scale K8s pod for your workload which follows the pod spec in path 'spec.template'.",
 	podDisruptive: false,
 	appliesTo: [
@@ -23,4 +16,9 @@ console.log(defineTrait({
 	params: decl({
 		"replicas": t.int().describe("Specify the number of workload").default(1),
 	}),
+	patch: marked({
+		spec: {
+			replicas: p.replicas,
+		},
+	}).patchStrategy("retainKeys"),
 }));

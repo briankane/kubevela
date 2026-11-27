@@ -182,7 +182,8 @@ func TestDefinitionDecompileALegacyDefinition(t *testing.T) {
 		require.Contains(t, out, "func Scaler() ([]byte, error)")
 	})
 	t.Run("a parameter that is not named parameters", func(t *testing.T) {
-		_, err := run(t, common.Args{}, filepath.Join(shipped, "trait", "labels.cue"))
-		require.ErrorContains(t, err, "parameter is a map of any names")
+		out, err := run(t, common.Args{}, filepath.Join(shipped, "trait", "labels.cue"), "--lang", "go")
+		require.NoError(t, err)
+		require.Contains(t, out, "Parameter: sdk.Obj{")
 	})
 }
