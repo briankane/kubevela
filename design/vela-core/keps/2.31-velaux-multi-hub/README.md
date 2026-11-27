@@ -314,8 +314,11 @@ roles setting:
 | `view` | List and read definitions, clusters, namespaces, targets, addons, addon registries and projects |
 | `all` | Taken in full |
 
-Project roles are taken in full. A user's own identity provider token is not held to this,
-since the hub checks it against the provider itself.
+Project roles that only the portal's groups give, through the hub's group mappings, are held
+the same way by a setting of their own, also none by default; at view, a role is given only if
+each of its permissions only lists or views. Roles given by hand are taken in full. Roles from
+a group in the user's own identity provider token are not held, since the hub checks that
+token against the provider itself.
 
 ### Naming a user directly
 
@@ -489,12 +492,9 @@ All built, on local branches (velaux `feat/velaux-portal`, catalog `feat/velaux-
 
 ## Open Questions
 
-1. Should project roles reaching a hub from the portal's groups be held to a ceiling, as
-   platform roles are? Today they are taken in full, so a portal taken over could put anyone
-   in a hub's projects.
-2. Webhook and Dex URLs on hub pages are still built from the browser's address; they need
+1. Webhook and Dex URLs on hub pages are still built from the browser's address; they need
    the hub's own address from the registry.
-3. May a hub configure its own integrations beside the Global Portal's, or should the portal
+2. May a hub configure its own integrations beside the Global Portal's, or should the portal
    be the one place? The proposal allows both, as keys do.
 
 ### Answered
