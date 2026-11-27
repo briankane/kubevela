@@ -107,6 +107,30 @@ func TestDecompiledDefinitionsRoundTrip(t *testing.T) {
 // requirePublishedAgain builds and runs codes in every SDK whose toolchain
 // is here, and requires each to publish the definition want holds for it.
 func requirePublishedAgain(t *testing.T, codes map[string]*structured.SDKCode, want map[string][]byte) {
+	docs := publishedDocs(t, codes)
+	for _, lang := range sdkLanguages {
+		if len(docs[lang]) == 0 {
+			continue
+		}
+		t.Run(lang, func(t *testing.T) {
+			require.Len(t, docs[lang], len(want))
+			var differ []string
+			for n, doc := range docs[lang] {
+				if !sameDefinition(t, lang, want[n], doc) {
+					differ = append(differ, n)
+				}
+			}
+			sort.Strings(differ)
+			require.Empty(t, differ, "published a different definition")
+		})
+	}
+}
+
+var sdkLanguages = []string{"go", "typescript", "python", "kotlin", "rust"}
+
+// publishedDocs builds and runs codes in every SDK whose toolchain is here,
+// and returns what each published, by language and definition.
+func publishedDocs(t *testing.T, codes map[string]*structured.SDKCode) map[string]map[string][]byte {
 	// Beside ported, so each language's code reaches its SDK as ported's does.
 	root, err := os.MkdirTemp("../sdk", "zz-decompiled-ported-")
 	require.NoError(t, err)
@@ -126,22 +150,7 @@ func requirePublishedAgain(t *testing.T, codes map[string]*structured.SDKCode, w
 	pyDocs(t, root, docs["python"])
 	ktDocs(t, root, docs["kotlin"])
 	rsDocs(t, root, docs["rust"])
-	for _, lang := range []string{"go", "typescript", "python", "kotlin", "rust"} {
-		if len(docs[lang]) == 0 {
-			continue
-		}
-		t.Run(lang, func(t *testing.T) {
-			require.Len(t, docs[lang], len(want))
-			var differ []string
-			for n, doc := range docs[lang] {
-				if !sameDefinition(t, lang, want[n], doc) {
-					differ = append(differ, n)
-				}
-			}
-			sort.Strings(differ)
-			require.Empty(t, differ, "published a different definition")
-		})
-	}
+	return docs
 }
 
 // rawCases are definitions written through the SDKs' raw escapes, each with

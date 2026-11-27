@@ -31,6 +31,7 @@ import (
 	"sigs.k8s.io/yaml"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
+	pkgdef "github.com/oam-dev/kubevela/pkg/definition"
 	"github.com/oam-dev/kubevela/pkg/definition/sdk"
 	"github.com/oam-dev/kubevela/pkg/definition/sdk/ported"
 	"github.com/oam-dev/kubevela/pkg/definition/structured"
@@ -137,6 +138,51 @@ func TestDefinitionDecompileADefinition(t *testing.T) {
 		cmd.SetOut(&bytes.Buffer{})
 		cmd.SetErr(&bytes.Buffer{})
 		cmd.SetArgs([]string{"scaler"})
-		require.ErrorContains(t, cmd.Execute(), "not found")
+		require.ErrorContains(t, cmd.Execute(), "no Definition or X-Definition named scaler")
+	})
+}
+
+// An X-Definition of the earlier kinds decompiles by way of the Definition
+// form, from CUE, from YAML and from the cluster.
+func TestDefinitionDecompileALegacyDefinition(t *testing.T) {
+	shipped := "../../vela-templates/definitions/internal"
+	src, err := os.ReadFile(filepath.Join(shipped, "trait", "scaler.cue"))
+	require.NoError(t, err)
+	legacy := &pkgdef.Definition{}
+	require.NoError(t, legacy.FromCUEString(string(src), nil))
+	legacy.SetNamespace("vela-system")
+	run := func(t *testing.T, c common.Args, args ...string) (string, error) {
+		cmd := NewDefinitionDecompileCommand(c)
+		var out bytes.Buffer
+		cmd.SetOut(&out)
+		cmd.SetErr(&bytes.Buffer{})
+		cmd.SetArgs(args)
+		err := cmd.Execute()
+		return out.String(), err
+	}
+	t.Run("from CUE", func(t *testing.T) {
+		out, err := run(t, common.Args{}, filepath.Join(shipped, "trait", "scaler.cue"), "--lang", "kotlin")
+		require.NoError(t, err)
+		require.Contains(t, out, "defineTrait(")
+	})
+	t.Run("from YAML", func(t *testing.T) {
+		bs, err := yaml.Marshal(legacy.Object)
+		require.NoError(t, err)
+		path := filepath.Join(t.TempDir(), "scaler.yaml")
+		require.NoError(t, os.WriteFile(path, bs, 0o600))
+		out, err := run(t, common.Args{}, path, "--lang", "python")
+		require.NoError(t, err)
+		require.Contains(t, out, "print(define_trait(")
+	})
+	t.Run("from the cluster", func(t *testing.T) {
+		c := common.Args{}
+		c.SetClient(fake.NewClientBuilder().WithScheme(common.Scheme).WithObjects(&legacy.Unstructured).Build())
+		out, err := run(t, c, "scaler", "--lang", "go")
+		require.NoError(t, err)
+		require.Contains(t, out, "func Scaler() ([]byte, error)")
+	})
+	t.Run("a parameter that is not named parameters", func(t *testing.T) {
+		_, err := run(t, common.Args{}, filepath.Join(shipped, "trait", "labels.cue"))
+		require.ErrorContains(t, err, "parameter is a map of any names")
 	})
 }
