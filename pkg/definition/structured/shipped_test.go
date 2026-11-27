@@ -99,7 +99,9 @@ func loadPorts(entry string) (map[string]string, error) {
 
 // shippedPort checks one ported definition against the shipped one of the same
 // name: same header, same published parameter schema, and the shipped tests.
-func shippedPort(t *testing.T, name, port string) {
+// undeclared are parameters the shipped template reads but does not declare,
+// which the port declares in addition.
+func shippedPort(t *testing.T, name, port string, undeclared ...string) {
 	original, err := filepath.Glob(filepath.Join(shipped, "*", name+".cue"))
 	require.NoError(t, err)
 	require.Len(t, original, 1)
@@ -108,7 +110,7 @@ func shippedPort(t *testing.T, name, port string) {
 	require.Equal(t, want.GetName(), got.GetName())
 	require.Equal(t, want.GetType(), got.GetType())
 	require.Equal(t, comparable(t, want), comparable(t, got))
-	sameParameters(t, name, want, got)
+	sameParameters(t, name, want, got, undeclared...)
 
 	testFile := strings.TrimSuffix(original[0], ".cue") + "_test.cue"
 	if _, err := os.Stat(testFile); err != nil {
@@ -141,8 +143,8 @@ func shippedPort(t *testing.T, name, port string) {
 // one the controller generates for docs, forms and admission. A shipped
 // template the generator cannot compile whole publishes none; its parameter
 // block, compiled alone, is what the port is compared with.
-func sameParameters(t *testing.T, name string, want, got *definition.Definition) {
-	schemaOf := func(def *definition.Definition, alone bool) string {
+func sameParameters(t *testing.T, name string, want, got *definition.Definition, undeclared ...string) {
+	schemaOf := func(def *definition.Definition, alone bool, extra []string) string {
 		tmpl, _, err := unstructured.NestedString(def.Object, "spec", "schematic", "cue", "template")
 		require.NoError(t, err)
 		s, err := schema.ParsePropertiesToSchema(context.Background(), tmpl)
@@ -158,12 +160,17 @@ func sameParameters(t *testing.T, name string, want, got *definition.Definition)
 		if fix, ok := shippedDefects[name]; ok {
 			fix(m)
 		}
+		props, _ := m.(map[string]any)["properties"].(map[string]any)
+		for _, x := range extra {
+			require.Contains(t, props, x, "the undeclared parameter %s is declared", x)
+			delete(props, x)
+		}
 		sortRequired(m)
 		bs, err = json.MarshalIndent(m, "", "  ")
 		require.NoError(t, err)
 		return string(bs)
 	}
-	require.JSONEq(t, schemaOf(want, true), schemaOf(got, false))
+	require.JSONEq(t, schemaOf(want, true, nil), schemaOf(got, false, undeclared))
 }
 
 // shippedDefects correct a shipped definition's parameter schema, and its

@@ -105,3 +105,15 @@ d: definition.#Trait & {
 		})
 	}
 }
+
+// A parameter typed _ takes a value of any type, set or read.
+func TestAnyTypedParam(t *testing.T) {
+	def := &definition.Definition{Unstructured: unstructured.Unstructured{}}
+	require.NoError(t, def.FromCUEString(`
+import "vela/definition"
+d: definition.#Trait & {
+	description: "x"
+	params: extra: {type: _, optional: true}
+	patch: spec: {if params.extra.value != _|_ {extra: params.extra.value}}
+}`, nil))
+}

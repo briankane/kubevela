@@ -273,8 +273,15 @@ func (c *legacyConverter) convert(headerExpr ast.Expr, tmpl *ast.StructLit) (*as
 			declared[labelName(f.Label)] = true
 		}
 	}
-	if err := undeclaredReads(&ast.StructLit{Elts: routed}, declared); err != nil {
-		return nil, err
+	// A legacy parameter is open, so a user may set a field it reads without
+	// declaring: each is a parameter of any type, optional and hidden, which
+	// leaves the published schema as it was.
+	for _, name := range undeclaredReads(&ast.StructLit{Elts: routed}, declared) {
+		params.Elts = append(params.Elts, &ast.Field{Label: ast.NewString(name), Value: &ast.StructLit{Elts: []ast.Decl{
+			&ast.Field{Label: ast.NewIdent("type"), Value: ast.NewIdent("_")},
+			&ast.Field{Label: ast.NewIdent("optional"), Value: ast.NewBool(true)},
+			&ast.Field{Label: ast.NewIdent("hidden"), Value: ast.NewBool(true)},
+		}}})
 	}
 	guardParameterLoops(&ast.StructLit{Elts: routed})
 	add("params", params)
@@ -500,10 +507,9 @@ func referenced(n ast.Node) map[string]bool {
 	return read
 }
 
-// undeclaredReads refuses a read of a parameter the definition does not
-// declare: a legacy template's parameter is open, so its users may set one,
-// and vela/definition declares every parameter it reads.
-func undeclaredReads(n ast.Node, declared map[string]bool) error {
+// undeclaredReads are the parameters n reads that declared does not have, in
+// the order first read.
+func undeclaredReads(n ast.Node, declared map[string]bool) []string {
 	var names []string
 	seen := map[string]bool{}
 	ast.Walk(n, func(n ast.Node) bool {
@@ -528,10 +534,7 @@ func undeclaredReads(n ast.Node, declared map[string]bool) error {
 		}
 		return true
 	}, nil)
-	if len(names) > 0 {
-		return fmt.Errorf("reads parameter %s, which it does not declare: declare it, or mark it removed with its message", strings.Join(names, ", "))
-	}
-	return nil
+	return names
 }
 
 // guardParameterLoops guards each loop over a parameter read with the read's

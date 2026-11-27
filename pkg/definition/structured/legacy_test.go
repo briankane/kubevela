@@ -42,7 +42,6 @@ var refusedLegacy = map[string]string{
 	"securitycontext":          "one of several shapes",
 	"startup-probe":            "one of several shapes",
 	"apply-terraform-provider": "one of several shapes",
-	"crate":                    "reads parameter namespace, which it does not declare",
 }
 
 // Every other shipped legacy definition converts to a vela/definition file
@@ -67,7 +66,7 @@ func TestLegacyDefinitionsConvert(t *testing.T) {
 			if d := os.Getenv("LEGACY_DUMP"); d != "" {
 				_ = os.WriteFile(filepath.Join(d, name+".cue"), []byte(converted), 0o600)
 			}
-			shippedPort(t, name, converted)
+			shippedPort(t, name, converted, undeclaredReads[name]...)
 		})
 	}
 }
@@ -102,7 +101,7 @@ func TestLegacyDefinitionsDecompile(t *testing.T) {
 			t.Run(n, func(t *testing.T) {
 				src, err := structured.FromJSON(doc)
 				require.NoError(t, err)
-				shippedPort(t, n, src)
+				shippedPort(t, n, src, undeclaredReads[n]...)
 			})
 		}
 	})
@@ -123,3 +122,7 @@ func TestLegacyDefinitionsDecompile(t *testing.T) {
 		})
 	}
 }
+
+// undeclaredReads are the parameters a shipped template reads but does not
+// declare, by definition: FromLegacy declares them.
+var undeclaredReads = map[string][]string{"crate": {"namespace"}}

@@ -489,8 +489,11 @@ func sourceText(v cue.Value) string {
 			return
 		}
 		n := v.Source()
+		// The schema declares the field, type!: _; any other _ is the
+		// author's, a value of any type.
+		declared := false
 		if f, ok := n.(*ast.Field); ok {
-			n = f.Value
+			n, declared = f.Value, f.Constraint == token.NOT
 		}
 		if n == nil {
 			return
@@ -499,7 +502,7 @@ func sourceText(v cue.Value) string {
 		if err != nil {
 			return
 		}
-		if t := strings.TrimSpace(text); t != "_" && t != "type" {
+		if t := strings.TrimSpace(text); (t != "_" || !declared) && t != "type" {
 			parts = append(parts, t)
 		}
 	}
