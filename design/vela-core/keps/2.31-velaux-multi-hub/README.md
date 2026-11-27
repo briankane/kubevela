@@ -4,7 +4,7 @@
 
 **Status:** Drafting (Not ready for consumption)
 **Parent:** [vNext Roadmap](../README.md)
-**Repos:** velaux (Global Portal, access keys, acting as a user), catalog (`addons/velaux` RBAC)
+**Repos:** velaux (Global Portal, access keys, acting as a user, releases, SCIM), catalog (`addons/velaux`: RBAC, `mode`, `portal.*` and the portal's settings)
 **KubeVela versions:** each hub may run any release VelaUX supports (today 1.10 to 1.12)
 
 One Global Portal (a VelaUX in portal mode) in front of N hub VelaUXes. A user signs in once, picks a hub from the
@@ -20,7 +20,7 @@ and the Global Portal manages hubs.
 | Layer | Artefact | Who runs it | Responsibility |
 |---|---|---|---|
 | Hub | VelaUX, as today, on a narrow role | Each hub's platform team | Talks to its own hub and spokes; owns its users, projects and roles |
-| Hub access | Portal Access Key | Hub admin creates (or the hub, on joining), Global Portal stores | Lets the Global Portal call the hub's API, acting as the signed-in user |
+| Hub access | Portal Access Key | The hub makes it on joining (or its admin does); the Global Portal keeps it in a Secret and renews it | Lets the Global Portal call the hub's API, acting as the signed-in user |
 | Global Portal | VelaUX in portal mode | Platform owner | One login, hub registry, hub switcher, All Hubs pages, forwarding |
 | UI | The same `velaux-ui` build | | Runs against one hub at a time, through the portal's per-hub API base |
 
@@ -51,7 +51,8 @@ way to sign in once, pick a hub, and read across them.
 ### Non-Goals
 
 - Writes from All Hubs pages. They show and link; changes happen on the hub's own
-  pages. (Revisit once read-only has been used in anger.)
+  pages. The one change made across hubs is a release (below), applied on each hub as the
+  user who asked, through that hub's own API.
 - Syncing users, projects or roles between hubs.
 - Hubs that can't be reached from the portal over HTTPS. Dial-out from hub to portal waits
   for the agent-dispatch work (KEP-2.2 to 2.4); the portal's hub client
@@ -94,13 +95,12 @@ Verified with an API sweep (about 290 calls across 15 areas) and a browser walk 
 page as an admin and as a project member: VelaUX's own account was refused nothing, and
 the results matched the cluster-admin baseline.
 
-Two gaps remain, and neither blocks this KEP:
+One gap remains, and it does not block this KEP: `kubevela:ux`, the group admins act as, is
+still bound to `cluster-admin`, so a leaked ServiceAccount token can still reach cluster-admin
+through impersonation. Narrowing it is separate work.
 
-- `kubevela:ux`, the group admins act as, is still bound to `cluster-admin`, so a leaked
-  ServiceAccount token can still reach cluster-admin through impersonation. Narrowing it is
-  separate work.
-- The workflow library reads a run's context with `context.Background()`, losing the user,
-  so the role keeps a cluster-wide ConfigMap `get`. Fixing that upstream drops the rule.
+A pipeline run's context is read as the user too, so the role has no cluster-wide ConfigMap
+`get`.
 
 ## Access keys
 
@@ -112,15 +112,21 @@ An access key is a credential for a machine, not a person. There are three kinds
 | Personal Access Key | `personal` | a hub or the Global Portal | the user who made it | what its permissions name, never more than its maker's roles |
 | Service Access Key | `service` | a hub or the Global Portal | a service account made there | what its permissions name, never more than the account's roles |
 
-A Personal or Service Access Key names at least one permission:
+A Personal or Service Access Key names at least one permission set, and may carry rules of
+its own beside them. A permission set is a named list of rules (resource and actions) an admin
+grants; these are built in:
 
-| Permission | Where | Allows |
+| Set | Where | Allows |
 |---|---|---|
-| `applications:read` | hub, Global Portal | `GET /api/v1/applications/**`; on the Global Portal also `GET /api/v1/all/applications` and `GET /hubs/<hub>/api/v1/applications/**` |
-| `hubs:join` | Global Portal | minting join tokens |
-| `hubs:read` | Global Portal | listing and reading hubs |
-| `hubs:write` | Global Portal | adding and editing hubs |
-| `hubs:delete` | Global Portal | removing hubs |
+| `applications-read` | hub, Global Portal | `GET /api/v1/applications/**`; on the Global Portal also `GET /api/v1/all/applications` and `GET /hubs/<hub>/api/v1/applications/**` |
+| `definitions-write` | hub, Global Portal | creating and updating definitions |
+| `hubs-join` | Global Portal | minting join tokens |
+| `hubs-read` | Global Portal | listing and reading hubs |
+| `hubs-write` | Global Portal | adding and editing hubs |
+| `hubs-delete` | Global Portal | removing hubs |
+
+Keys made before permission sets named the same permissions as `applications:read` and so
+on; each reads as the set of the same name.
 
 On the Global Portal it may also name hub labels (`env=prod`): it then reaches only hubs
 carrying all of them, other hubs are not found to it, and a join token it mints registers
@@ -234,26 +240,89 @@ record under a given key.
 Rate limits are not shared: each replica counts calls and sign-in tries on its own, so a
 caller reaching three replicas gets up to three times the limit. Set them for one replica.
 
+## Joining
+
+A hub joins a Global Portal once, at its own start, with a join token:
+
+1. A portal admin (or a key with `hubs-join`) mints a join token, `vjt_...`. It lasts an hour,
+   is stored hashed, and may carry hub labels the hub must have.
+2. The hub starts with `--portal-url`, the token in `VELAUX_PORTAL_JOIN_TOKEN`, its name,
+   alias, URL and labels, and optionally a CA bundle the portal should check its certificate
+   against (`--hub-ca-bundle`) and the networks its key may be used from
+   (`--hub-key-allowed-from`).
+3. The hub makes the Portal Access Key itself and sends it with the token to the portal.
+4. The portal claims the token by deleting it, so only one join can use it, and reads the
+   hub's `/system_info` with the key it was brought. If the hub can't be reached that way the
+   token is put back and the join is refused with the reason, and the hub retries.
+5. The portal answers with what the hub should trust: its issuer, audience and public key.
+   The hub saves that as its portal trust and never joins again.
+
+The portal keeps the key in a Secret and replaces it itself at `--hub-key-renew-at` (67% of
+its life by default). Its health check also compares each hub's trust with what the portal
+needs, and flags a hub whose trust has drifted.
+
 ## Acting as a user
 
-A Portal Access Key may send `X-VelaUX-Act-As: <username>`. The hub then handles the
-request exactly as if that user had signed in to it:
+A Portal Access Key on its own acts as nobody. Every request the portal sends with it also
+carries `X-VelaUX-Identity`, a token saying who is signed in, and the hub handles the request
+exactly as if that person had signed in to it. The identity is one of two tokens:
 
-1. Check the key: known, not revoked or expired, `portal` scope.
-2. Look up the user in the hub's own datastore.
-   - Missing: create it, with no roles. The user sees nothing on this hub until its admin
-     grants access, so access stays explicit per hub.
-   - Disabled: refuse, as a disabled user's login is refused.
-3. Put the user on the request, then carry on through the normal RBAC filter and
-   impersonation. Nothing downstream can tell a portal request from a login.
+| Identity | When | The hub checks |
+|---|---|---|
+| The user's own ID token from the identity provider | The portal and the hub share an identity provider, and the hub's trust names its issuer and audience | Signature by OIDC discovery, audience, expiry, and a verified email |
+| A token the portal signs | Anyone else: local users, and service accounts | Ed25519 signature against the portal's key from the join, audience the hub's key ID, at most 5 minutes old |
 
-The header is ignored on any request without a `portal` key, so a browser can't use it.
-Every act-as request is logged on the hub with the key id and the user.
+The portal keeps each SSO user's refresh token in a Secret so it can renew their ID token.
+When an SSO sign-in has ended, the user is asked to sign in again. A password session falls
+back to a portal-signed identity.
 
-**Usernames must mean the same person on every hub.** The simplest way, and the one the
-docs will recommend, is pointing the portal and every hub at the same identity provider.
-Local users on hubs work too, but then "aoife" on eu and "aoife" on us had better be the
-same Aoife.
+The hub then finds the user:
+
+1. People are matched by their verified email, never by username. Someone the hub has not
+   seen is made as `portal-<hash of the email>`, with no roles, so they see nothing until the
+   hub's admin grants access.
+2. A service account is matched by name, as the hub's copy of the portal's account (above).
+3. A disabled user is refused, as a disabled user's login is.
+4. The user goes on the request and through the normal RBAC filter and impersonation.
+   Nothing downstream can tell a portal request from a login.
+
+A hub may also refuse the portal's users by how they signed in (`--portal-allowed-connectors`)
+or by group (`--portal-required-groups`). The portal then leaves that hub out for them.
+
+### Groups, limits and jobs
+
+Anything else a hub must know travels as its own signed header beside the identity:
+
+| Header | Carries | The hub |
+|---|---|---|
+| `X-VelaUX-Groups` | The user's groups on the portal (from SCIM), signed by the portal for that email | Applies them once per token: platform and project roles from its group mappings |
+| `X-VelaUX-Limit` | The permission sets and rules a key or token integration is held to | Holds the request to them; each set must exist on the hub |
+| `X-VelaUX-Job` | A CI job's own token, beside a service-account identity whose `job` claim is its hash | Checks the job token itself if it pins that issuer, and the account must be one it allows for jobs |
+| `X-VelaUX-Background` | Marks the portal's own refresh calls | Counts them in a rate-limit share of their own |
+
+The portal strips every `X-VelaUX-*` header, `Authorization` and cookies from what the browser
+sends, and each header is honoured only alongside a Portal Access Key.
+
+### What a portal-signed identity may hold
+
+A hub trusts the portal to say who is signed in, but not to make anyone a platform admin.
+Platform roles that reach a hub on a portal-signed identity are held to the hub's portal
+roles setting:
+
+| Portal roles | Platform roles from the portal |
+|---|---|
+| Unset (default) | Allow nothing |
+| `view` | List and read definitions, clusters, namespaces, targets, addons, addon registries and projects |
+| `all` | Taken in full |
+
+Project roles are taken in full. A user's own identity provider token is not held to this,
+since the hub checks it against the provider itself.
+
+### Naming a user directly
+
+`X-VelaUX-Act-As: <username>` names a hub user directly with no proof of who is signed in. A
+hub honours it only if its trust allows names, which is off by default and switched off on
+joining. The portal never sends it.
 
 ## The portal
 
@@ -262,12 +331,12 @@ build, the login code and the datastore drivers.
 
 | Part | Behaviour |
 |---|---|
-| Login | The portal's own, local or OIDC through Dex, issuing its own tokens. A portal token is never sent to a hub. |
+| Login | The portal's own, local or OIDC through Dex, issuing its own session tokens. A session token never leaves the portal; the user's identity provider token may go to a hub, as an identity. |
 | Hub registry | Hubs as records in the portal's datastore (kube driver by default): name, labels (key=value, such as `region` or `env`, which the picker groups and filters by), URL, CA bundle, and a reference to a Secret holding the key. The portal picks one label key to group hubs by, `region` by default. |
-| Forwarding | `/hubs/<hub>/api/v1/...` goes to that hub's `/api/v1/...` with the hub's key and `X-VelaUX-Act-As` set to the signed-in user. The user's own token is stripped. |
+| Forwarding | `/hubs/<hub>/api/v1/...` goes to that hub's `/api/v1/...` with the hub's key and the signed-in user's identity, plus groups or limits where they apply. The browser's own token, cookies and `X-VelaUX-*` headers are stripped. |
 | Plugins | `/hubs/<hub>/public/plugins/...` and `/hubs/<hub>/proxy/plugins/...` are forwarded the same way, since two hubs may run different plugins. |
 | What stays on the portal | `/api/v1/auth/*`, the portal's own user and hub admin, the All Hubs endpoints (`/api/v1/all/*`). |
-| Health | Each hub's `/system_info` polled in the background: reachable or not, its VelaUX and KubeVela versions, its capabilities. |
+| Health | Each hub's `/system_info` polled every 30s in the background: reachable or not, its VelaUX and KubeVela versions, its capabilities, its key's age, and whether its trust matches the portal's. |
 
 ### Hub pages
 
@@ -324,36 +393,72 @@ for whoever follows it.
 
 | Page | Read from each hub | Notes |
 |---|---|---|
-| Hubs | `/system_info` | Version, capabilities, reachable or not, key age |
-| Applications | the application list (health, workflow) | Hub is a column and a filter. An application is hub + namespace + name, in the portal only. |
-| Unhealthy now | the same, filtered | The page someone on call opens first |
-| Definitions drift | the definition list | The same definition at different versions across hubs |
+| Hubs | `/system_info` | The portal's home: version, capabilities, reachable or not, key age |
+| Applications | the application list (health, workflow) | Hub is a column and a filter, and health chips filter to what's unhealthy now. An application is hub + namespace + name, in the portal only. |
+| Projects, Clusters | the project and cluster lists | |
+| Definitions, Addons | the definition and addon lists | Grouped by name; one at different versions across hubs shows how many, and each version opens its detail |
+| Releases | the portal's own records | Below |
 
-Each fan-out has a per-hub timeout. A hub that misses it shows as unreachable on its row,
-and the page never fails as a whole. Rows link to the hub's own page.
+Each hub has 15s to answer and at most 25 are read at once. A hub that misses it shows as
+unreachable on its row, and the page never fails as a whole. Rows link to the hub's own page.
+
+Answers are cached per replica: fresh for 30s, served stale for up to 60s while they are read
+again in the background, and kept warm for 10 minutes after anyone last asked. Failures are
+remembered for 30s, so a hub that is down isn't asked on every page load. The cache is
+bounded by `--all-hubs-cache-size` (512 MiB by default), least recently used first.
+
+## Releases
+
+A release takes a definition, or an addon or module at a pinned version, to hubs in order,
+along the portal's release path: steps chosen by hub labels, such as `env=dev` then
+`env=prod`.
+
+1. Staging dry-runs it on every hub in the path and lists conflicts: a hub whose copy has
+   drifted, another release in flight, or a hub it won't apply on. Each must be acknowledged
+   before it goes on.
+2. Deploying applies it to the first step's hubs, through each hub's own API as the person
+   who deployed it. Promoting moves it to the next step; stopping ends it.
+3. A watch can stage a release for each new tag in an OCI registry, as a service account.
+   Deploying stays with people.
+
+Hubs below KubeVela 1.12, and hubs whose version isn't known yet, are skipped and say why.
+Releases are experimental, behind a switch in the portal's settings.
+
+## SCIM
+
+Each VelaUX serves SCIM 2.0 at `/scim/v2`, so an identity provider can make, disable and group
+users before they sign in. Behind a Global Portal, the provider is pointed at the portal
+instead: a hub that trusts a portal refuses to make SCIM secrets of its own, and the portal's
+groups reach each hub on every request as `X-VelaUX-Groups`. Group roles a hub gives are
+recorded as given by groups, so leaving a group takes them away and roles given by hand stay.
 
 ## Worked example
 
 Aoife signs in to the portal through the company's Dex. She opens All Hubs, Applications. The
 portal sends `GET /api/v1/applications` to eu, us and ap, each with that hub's `portal` key
-and `X-VelaUX-Act-As: aoife`. Each hub checks its key, loads Aoife's roles from its own
-datastore, and impersonates her against its own cluster. eu and us answer; ap misses the
-3s timeout. She sees the eu and us rows and "ap-south: unreachable". She clicks `shop` on
+and Aoife's ID token as her identity. Each hub checks its key and her token, finds her by
+email, loads her roles from its own datastore, and impersonates her against its own cluster.
+eu and us answer; ap misses the 15s timeout. She sees the eu and us rows and "ap-south: unreachable". She clicks `shop` on
 eu and lands on `/hubs/eu-west/applications/shop`, eu's own app page, with eu's rules
 deciding what she can do there.
 
 Ciarán has never opened us-east. When the fan-out first acts as him there, us-east creates
-him with no roles, so its row is empty for him until us-east's admin adds him to a project.
+him (as `portal-<hash>`, found by his email from then on) with no roles, so its row is empty
+for him until us-east's admin adds him to a project.
 
 ## Security
 
 | Risk | Mitigation |
 |---|---|
 | A stolen portal key | Acts only as users it names, each limited by their hub roles; revocable per hub; last-used recorded; keys live in Secrets on the portal's cluster |
-| The act-as header from a browser | Honoured only alongside a `portal` key; stripped by the portal from inbound requests |
+| A forged identity header from a browser | Honoured only alongside a `portal` key; the portal strips every `X-VelaUX-*` header from inbound requests |
+| The portal making someone a hub admin | Platform roles on a portal-signed identity are held to the hub's portal roles, none by default |
+| A stolen portal key used from elsewhere | `--hub-key-allowed-from` limits it to the portal's networks; `X-Forwarded-For` counts only from `--trusted-proxies` |
+| The portal holding users' refresh tokens | Kept in Secrets in the portal's datastore namespace, only for SSO users, so it can renew their ID tokens |
+| A hub that wants only some of the portal's users | It refuses by sign-in connector or group, and the portal leaves it out for them |
 | A portal admin naming any user | The portal is trusted to say who is signed in, as a reverse proxy doing SSO is. Its admin must be someone every hub admin trusts with that. Hub logs show every act-as. |
-| Name collisions across hubs | One identity provider for the portal and every hub (recommended in the docs) |
-| A portal token reaching a hub | Never forwarded; hubs don't accept the portal's tokens at all |
+| Name collisions across hubs | People are matched by verified email, never by username |
+| A portal session token reaching a hub | Never forwarded; hubs don't accept the portal's session tokens at all |
 | A hub VelaUX holding cluster-admin | The narrow role above, on by default |
 | A provider token used beyond what was meant | Only issuers an admin configured; each rule names the claims it accepts and what it may do; no rule, no access; keys can be switched off so no long-lived script secret exists |
 
@@ -368,24 +473,36 @@ him with no roles, so its row is empty for him until us-east's admin adds him to
 
 ## Milestones
 
-| # | What | Depends on |
-|---|---|---|
-| 1 | Narrow hub role, impersonation on by default | done, local branches |
-| 2 | Service keys: model, admin API and page, `authTokenCheck` path | the disabled-user login fix (same auth code) |
-| 3 | Acting as a user, with auto-create and the disabled check | 2 |
-| 4 | Runtime API base and hub-aware plugin loading in `velaux-ui`, proven against one hub through a plain reverse proxy | done; hub addresses for webhooks and Dex move to 5 |
-| 5 | Portal mode: registry, login, forwarding, health | 2, 3, 4 |
-| 6 | Sidebar hub switcher, per-hub capabilities | 5, VelaUX's KubeVela compatibility work |
-| 7 | All Hubs pages | 5 |
+All built, on local branches (velaux `feat/velaux-portal`, catalog `feat/velaux-narrow-role`):
+
+| # | What |
+|---|---|
+| 1 | Narrow hub role, impersonation on by default |
+| 2 | Access keys: model, admin API and page, `authTokenCheck` path; permission sets |
+| 3 | Acting as a user: identity tokens, matching by email, groups, limits, the portal roles ceiling |
+| 4 | Runtime API base and hub-aware plugin loading in `velaux-ui` |
+| 5 | Portal mode: registry, login, forwarding, health, joining and key renewal |
+| 6 | Sidebar hub switcher, per-hub capabilities |
+| 7 | All Hubs pages, cached |
+| 8 | Token integrations and CI jobs through the portal |
+| 9 | SCIM on hubs and through the portal |
+| 10 | Releases (experimental) |
 
 ## Open Questions
 
-1. Should a key be bound to the portal's address (mTLS, or an allow-list on the hub), or is
-   the key enough?
-2. How long may a fan-out wait? 3s per hub is a guess.
-3. Does the portal need its own roles (who may see All Hubs, who may add hubs), or is "portal
-   admin" and "everyone else" enough to start?
-4. Cloud Shell opens a terminal on the hub. Does it go through the portal, or link out to
-   the hub's own VelaUX?
-5. May a hub configure its own integrations beside the Global Portal's, or should the portal
+1. Should project roles reaching a hub from the portal's groups be held to a ceiling, as
+   platform roles are? Today they are taken in full, so a portal taken over could put anyone
+   in a hub's projects.
+2. Webhook and Dex URLs on hub pages are still built from the browser's address; they need
+   the hub's own address from the registry.
+3. May a hub configure its own integrations beside the Global Portal's, or should the portal
    be the one place? The proposal allows both, as keys do.
+
+### Answered
+
+| Question | Answer |
+|---|---|
+| Should a key be bound to the portal's address? | By network: the key a hub makes on joining carries `--hub-key-allowed-from` CIDRs. No mTLS. |
+| How long may a fan-out wait? | 15s per hub, with the cache above so most pages never wait. |
+| Does the portal need its own roles? | It uses VelaUX's own RBAC: hubs, releases, release watches, portal trust, keys, integrations and permission sets are resources like any other, held by admins by default. Everyone may list hubs, and All Hubs pages need only a signed-in user, since each hub decides what it returns. |
+| Does Cloud Shell go through the portal? | It links out: on a hub page it offers to open the same page on the hub's own VelaUX, where the terminal runs. |
