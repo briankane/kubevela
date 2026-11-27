@@ -24,7 +24,6 @@ template: {
 
 	_list: kube.#List & {
 		$params: {
-			cluster: context.cluster
 			resource: {
 				apiVersion: "definition.oam.dev/v2alpha1"
 				kind:       "Definition"
@@ -36,5 +35,7 @@ template: {
 		}
 	}
 
-	output: installed: len(_list.$returns.items) > 0
+	// A list matching nothing may hold no items at all.
+	_items: [if _list.$returns.items != _|_ {_list.$returns.items}, []][0]
+	output: installed: len(_items) > 0
 }

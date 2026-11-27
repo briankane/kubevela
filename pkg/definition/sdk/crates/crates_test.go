@@ -19,11 +19,17 @@ package crates_test
 import (
 	"bytes"
 	"encoding/json"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
+	"strings"
 	"testing"
 
+	"cuelang.org/go/cue/ast"
+	"cuelang.org/go/cue/format"
+	"cuelang.org/go/cue/parser"
 	"github.com/kubevela/pkg/cue/cuex"
 	"github.com/stretchr/testify/require"
 
@@ -132,4 +138,214 @@ func sortedLines(c *crate.Crate) []string {
 		}
 	}
 	return out
+}
+
+// rendered is a crate document as it installs: its bootstrap members and its
+// Application, with fixed install values.
+func rendered(t *testing.T, doc []byte) string {
+	c, err := crate.ReadDocument(doc)
+	require.NoError(t, err)
+	app, err := craterender.RenderApplicationWith(c, "vela-system", nil, craterender.RenderOptions{Install: map[string]any{"team": "payments"}})
+	require.NoError(t, err)
+	out := canonical(t, map[string]any{"bootstrap": craterender.Bootstrap(c, "vela-system"), "application": app})
+	bs, err := json.MarshalIndent(out, "", "  ")
+	require.NoError(t, err)
+	return string(bs)
+}
+
+// cueKeys are the fields of a rendered crate holding CUE source.
+var cueKeys = map[string]bool{"body": true, "helpers": true, "template": true}
+
+// canonical is v with its CUE sources' struct fields in name order. A field's
+// order means nothing to CUE, and an SDK may publish a typed value's fields
+// in either its own order or by name.
+func canonical(t *testing.T, v any) any {
+	switch x := v.(type) {
+	case map[string]any:
+		out := make(map[string]any, len(x))
+		for k, e := range x {
+			if s, ok := e.(string); ok && cueKeys[k] && s != "" {
+				f, err := parser.ParseFile(k, s, parser.ParseComments)
+				require.NoError(t, err, s)
+				ast.Walk(f, func(n ast.Node) bool {
+					if s, ok := n.(*ast.StructLit); ok {
+						sortFields(s.Elts)
+					}
+					return true
+				}, nil)
+				src, err := format.Node(f)
+				require.NoError(t, err)
+				out[k] = string(src)
+				continue
+			}
+			out[k] = canonical(t, e)
+		}
+		return out
+	case []map[string]any:
+		out := make([]any, len(x))
+		for i, e := range x {
+			out[i] = canonical(t, e)
+		}
+		return out
+	case []any:
+		out := make([]any, len(x))
+		for i, e := range x {
+			out[i] = canonical(t, e)
+		}
+		return out
+	}
+	return v
+}
+
+// sortFields sorts each run of plain fields by name, leaving anything else
+// (an embedding, a comprehension) where it is, since those can depend on order.
+func sortFields(elts []ast.Decl) {
+	start := 0
+	for i := 0; i <= len(elts); i++ {
+		if i < len(elts) {
+			if f, ok := elts[i].(*ast.Field); ok {
+				if _, ok := f.Label.(*ast.Ident); ok {
+					continue
+				}
+				if _, ok := f.Label.(*ast.BasicLit); ok {
+					continue
+				}
+			}
+		}
+		run := elts[start:i]
+		sort.SliceStable(run, func(a, b int) bool { return label(run[a]) < label(run[b]) })
+		start = i + 1
+	}
+}
+
+func label(d ast.Decl) string {
+	n, _, _ := ast.LabelName(d.(*ast.Field).Label)
+	return n
+}
+
+// tsDocument is the crate written with the TypeScript SDK.
+func tsDocument(t *testing.T, addon bool) []byte {
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("no node")
+	}
+	tsc := os.Getenv("TSC")
+	if tsc == "" {
+		tsc = "../../../../../../vela-vscode/node_modules/typescript/bin/tsc"
+	}
+	if _, err := os.Stat(tsc); err != nil {
+		t.Skip("no TypeScript compiler (set TSC)")
+	}
+	tsc, err = filepath.Abs(tsc)
+	require.NoError(t, err)
+	out := t.TempDir()
+	bs, err := exec.Command(node, tsc, "--strict", "--target", "es2019", "--module", "commonjs", "--outDir", out,
+		filepath.Join(acmeWeb, "ts", "crate.ts")).CombinedOutput()
+	require.NoError(t, err, string(bs))
+	var js string
+	require.NoError(t, filepath.WalkDir(out, func(p string, _ fs.DirEntry, _ error) error {
+		if filepath.Base(p) == "crate.js" && filepath.Base(filepath.Dir(p)) == "ts" && strings.Contains(p, acmeWeb) {
+			js = p
+		}
+		return nil
+	}))
+	require.NotEmpty(t, js)
+	args := []string{js}
+	if addon {
+		args = append(args, "--addon")
+	}
+	return run(t, nil, node, args...)
+}
+
+// pyDocument is the crate written with the Python SDK.
+func pyDocument(t *testing.T, addon bool) []byte {
+	py, err := exec.LookPath("python3")
+	if err != nil {
+		t.Skip("no python3")
+	}
+	sdkPy, err := filepath.Abs("../python")
+	require.NoError(t, err)
+	args := []string{"py/crate.py"}
+	if addon {
+		args = append(args, "--addon")
+	}
+	return run(t, []string{"PYTHONPATH=" + sdkPy + string(os.PathListSeparator) + "py"}, py, args...)
+}
+
+// ktDocument is the crate written with the Kotlin SDK, compiled once per run.
+func ktDocument(t *testing.T, addon bool) []byte {
+	kotlinc, err := exec.LookPath("kotlinc")
+	if err != nil {
+		t.Skip("no kotlinc")
+	}
+	var srcs []string
+	require.NoError(t, filepath.WalkDir("../kotlin/src", func(p string, _ fs.DirEntry, err error) error {
+		if strings.HasSuffix(p, ".kt") {
+			srcs = append(srcs, p)
+		}
+		return err
+	}))
+	jar := filepath.Join(t.TempDir(), "crate.jar")
+	args := append(srcs, filepath.Join(acmeWeb, "kt", "Naming.kt"), filepath.Join(acmeWeb, "kt", "Crate.kt"), "-nowarn", "-include-runtime", "-d", jar)
+	out, err := exec.Command(kotlinc, args...).CombinedOutput()
+	require.NoError(t, err, string(out))
+	java := "java"
+	if home := os.Getenv("JAVA_HOME"); home != "" {
+		java = filepath.Join(home, "bin", "java")
+	}
+	runArgs := []string{"-cp", jar, "CrateKt"}
+	if addon {
+		runArgs = append(runArgs, "--addon")
+	}
+	return run(t, nil, java, runArgs...)
+}
+
+// rsDocument is the crate written with the Rust SDK.
+func rsDocument(t *testing.T, addon bool) []byte {
+	cargo, err := exec.LookPath("cargo")
+	if err != nil {
+		t.Skip("no cargo")
+	}
+	args := []string{"run", "-q", "--manifest-path", "rs/Cargo.toml"}
+	if addon {
+		args = append(args, "--", "--addon")
+	}
+	return run(t, []string{"CARGO_TARGET_DIR=" + filepath.Join(os.TempDir(), "acme-web-target")}, cargo, args...)
+}
+
+// The crate in every language installs exactly as the crate in Go does:
+// the same members, checked, named and wired the same way.
+func TestCrateInEveryLanguage(t *testing.T) {
+	want := rendered(t, goDocument(t, false))
+	wantAddon := renderedAddon(t, goDocument(t, true))
+	for lang, doc := range map[string]func(*testing.T, bool) []byte{
+		"typescript": tsDocument,
+		"python":     pyDocument,
+		"kotlin":     ktDocument,
+		"rust":       rsDocument,
+	} {
+		t.Run(lang, func(t *testing.T) {
+			got := rendered(t, doc(t, false))
+			if d := os.Getenv("DUMP"); d != "" {
+				require.NoError(t, os.WriteFile(filepath.Join(d, "go.json"), []byte(want), 0o600))
+				require.NoError(t, os.WriteFile(filepath.Join(d, lang+".json"), []byte(got), 0o600))
+			}
+			require.Equal(t, want, got)
+			require.Equal(t, wantAddon, renderedAddon(t, doc(t, true)), "the addon")
+		})
+	}
+}
+
+// renderedAddon is an addon document with each crate rendered as it installs.
+func renderedAddon(t *testing.T, doc []byte) string {
+	var a struct {
+		Addon, Version, Description string
+		Crates                      []json.RawMessage
+	}
+	require.NoError(t, json.Unmarshal(doc, &a))
+	out := []string{a.Addon, a.Version, a.Description}
+	for _, c := range a.Crates {
+		out = append(out, rendered(t, c))
+	}
+	return strings.Join(out, "\n---\n")
 }

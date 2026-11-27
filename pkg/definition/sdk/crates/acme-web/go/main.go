@@ -115,6 +115,7 @@ func scaler() ([]byte, error) {
 func v2Enabled() ([]byte, error) {
 	ctx := sdk.Ctx()
 	flags := source.KubeList.Hidden("flags")
+	items := sdk.Hidden("items")
 	return sdk.SourceDefinition{
 		Name:        "enabled",
 		Imports:     []string{"vela/kube"},
@@ -123,14 +124,15 @@ func v2Enabled() ([]byte, error) {
 		Storage:     sdk.Obj{{"storageTTL", "30s"}, {"onStaleFailure", "use-stale"}},
 		Run: sdk.Obj{
 			{flags, sdk.Call(source.KubeList, source.KubeListParams{
-				Cluster:  sdk.As[string](ctx.Get("cluster")),
 				Resource: sdk.As[source.KubeListParamsResource](sdk.Obj{{"apiVersion", "v1"}, {"kind", "ConfigMap"}}),
 				Filter: source.KubeListParamsFilter{
 					Namespace:      sdk.As[string](ctx.Get("namespace")),
 					MatchingLabels: sdk.As[map[string]any](sdk.Obj{{"acme.com/flags", "acme-web"}, {"acme.com/enable-v2", "true"}}),
 				},
 			})},
-			{"output", sdk.Obj{{"enabled", sdk.Gt(sdk.Len(flags.Get("$returns", "items")), 0)}}},
+			// A list matching nothing may hold no items at all.
+			{items, sdk.OneOf(sdk.Arr{}).Default(flags.Returns().Get("items"))},
+			{"output", sdk.Obj{{"enabled", sdk.Gt(sdk.Len(items), 0)}}},
 		},
 	}.Publish()
 }

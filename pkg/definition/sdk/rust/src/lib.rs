@@ -21,6 +21,7 @@ limitations under the License.
 
 use std::marker::PhantomData;
 
+mod crates;
 pub mod k8s;
 pub mod providers;
 mod kinds;
@@ -31,6 +32,7 @@ pub mod source;
 mod typed;
 pub mod workload;
 
+pub use crates::*;
 pub use kinds::*;
 pub use stdlib::*;
 pub use roles::*;

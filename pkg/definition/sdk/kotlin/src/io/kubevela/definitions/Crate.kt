@@ -1,0 +1,85 @@
+// A crate as it is published: its install parameters and its API lines,
+// each holding definitions, packages and resources. Every member is a
+// document of its own; publish is the crate document vela crate publish reads.
+@file:JvmName("Crates")
+
+package io.kubevela.definitions
+
+/** Crate is a crate and its members. */
+class Crate(val name: String, val version: String, val description: String = "") {
+    private var install: String? = null
+    private val auxiliary = mutableListOf<String>()
+    private val lines = mutableListOf<Line>()
+
+    /** install sets the install parameters: a component whose params an install sets, as its define result. */
+    fun install(doc: String): Crate = apply { install = doc }
+
+    /** resource adds a crate-wide object. A resource is data: one built from install parameters belongs in install. */
+    fun resource(obj: Map<String, Any?>): Crate = apply { auxiliary += data(obj) }
+
+    /** line is the API line apiVersion, added the first time it is named. */
+    fun line(apiVersion: String): Line = lines.find { it.apiVersion == apiVersion } ?: Line(apiVersion).also { lines += it }
+
+    /** document is the crate document as JSON. */
+    fun publish(): String = jsonObj(
+        "crate" to quote(name),
+        "version" to quote(version),
+        "description" to description.takeIf { it.isNotEmpty() }?.let(::quote),
+        "install" to install,
+        "auxiliary" to auxiliary.takeIf { it.isNotEmpty() }?.let(::jsonList),
+        "lines" to jsonList(lines.map { it.publish() }),
+    )
+}
+
+/** Line is one API line of a crate. */
+class Line(val apiVersion: String) {
+    private var whenDoc: String? = null
+    private val packages = mutableListOf<String>()
+    private val definitions = mutableListOf<String>()
+    private val resources = mutableListOf<String>()
+
+    /** definition adds a component, trait, policy or workflow step, as its define result. */
+    fun definition(doc: String): Line = apply { definitions += doc }
+
+    /** pkg adds a CueX package by its CUE files; members import it as <crate>/<apiVersion>/<name>. */
+    fun pkg(name: String, templates: Map<String, String>): Line = apply {
+        packages += jsonObj("name" to quote(name), "templates" to toJson(templates))
+    }
+
+    /** resource adds an object the line installs before its definitions. */
+    fun resource(obj: Map<String, Any?>): Line = apply { resources += data(obj) }
+
+    /** enabledWhen installs the line while a source's output holds enabled: true, read live; once it stops
+     * holding, an installed line stays, deprecated. */
+    fun enabledWhen(doc: String): Line = apply { whenDoc = doc }
+
+    internal fun publish(): String = jsonObj(
+        "apiVersion" to quote(apiVersion),
+        "when" to whenDoc,
+        "packages" to packages.takeIf { it.isNotEmpty() }?.let(::jsonList),
+        "definitions" to jsonList(definitions),
+        "resources" to resources.takeIf { it.isNotEmpty() }?.let(::jsonList),
+    )
+}
+
+/** Addon is an addon that installs crates: its args are the values of their install parameters. */
+class Addon(val name: String, val version: String, val description: String, val crates: List<Crate>) {
+    /** publish is the addon document as JSON. */
+    fun publish(): String = jsonObj(
+        "addon" to quote(name),
+        "version" to quote(version),
+        "description" to quote(description),
+        "crates" to jsonList(crates.map { it.publish() }),
+    )
+}
+
+private fun data(obj: Map<String, Any?>): String {
+    val s = toJson(obj)
+    require(!Regex("\"\\$[a-z]").containsMatchIn(s)) { "a resource is data; one built from install parameters belongs in install" }
+    return s
+}
+
+private fun jsonObj(vararg fields: Pair<String, String?>): String =
+    fields.filter { it.second != null }.joinToString(",", "{", "}") { (k, v) -> quote(k) + ":" + v }
+
+private fun jsonList(docs: List<String>): String = docs.joinToString(",", "[", "]")
