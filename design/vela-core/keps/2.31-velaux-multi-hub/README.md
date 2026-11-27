@@ -200,18 +200,39 @@ why, without signing anything in.
 
 ### Switching keys off
 
-Once machines use integrations, a VelaUX can switch Personal and Service Access Keys off, so
-no long-lived secret for a script exists at all:
+Once machines use integrations, a VelaUX can switch Personal and Service Access Keys off, each
+kind by itself, so no long-lived secret for a script exists at all. Switching off service keys
+alone is the usual step: machines move to integrations, and people keep keys for their own
+scripts.
 
-| | Keys allowed (default) | Keys off |
+| | Allowed (default) | Switched off |
 |---|---|---|
-| Making a personal or service key | as today | refused |
-| Existing personal and service keys | work | refused, not deleted; switching back restores them until they expire |
+| Making a key of that kind | as today | refused |
+| Existing keys of that kind | work | refused, not deleted; switching back restores them until they expire |
 | Portal Access Keys | work | work: they carry the Global Portal's calls to hubs, not a script's |
 | Integrations | work | work |
 
 It is set per VelaUX, so each hub and the Global Portal decide for themselves. The default
-keeps upgrades working.
+keeps upgrades working. The same settings name users and groups whose keys may only read,
+whatever their permission sets allow, and a key never does more than the person who made it
+may do at the time of each call.
+
+### Running several replicas
+
+A VelaUX, hub or Global Portal, runs as several replicas sharing one store, with no leader.
+The few writes that must happen once take their turn through the store itself, using the one
+thing every store (kubeapi, MongoDB, MySQL, Postgres) lets only one caller do at once: add a
+record under a given key.
+
+| Write | How replicas agree |
+|---|---|
+| SCIM's changes | A lease record, held for at most 30s; a provider's request that waits 20s without it is answered 503, and providers retry |
+| Rotating a key | The successor's ID is derived from the old key's, so one rotation adds it and the rest are told the key was rotated |
+| An install's first record | Replicas claim the install ID first; one claim goes in, and every replica makes the install under it |
+| Joining a hub | The join token is claimed by deleting it, which one join can do |
+
+Rate limits are not shared: each replica counts calls and sign-in tries on its own, so a
+caller reaching three replicas gets up to three times the limit. Set them for one replica.
 
 ## Acting as a user
 
