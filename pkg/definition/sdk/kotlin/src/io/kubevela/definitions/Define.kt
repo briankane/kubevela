@@ -35,7 +35,29 @@ interface Published {
  * the SDK does not know, and goes wherever a value of any type does. A field whose value is an
  * optional reference, such as an optional parameter's, is present only when it is set.
  */
+/** ORIGINS_ENV turns origins on: each parameter, read, call and definition
+ * carries "$at", where the author's code made it, so a refusal names the
+ * line. Off, a document is the same from every language. */
+const val ORIGINS_ENV = "VELA_ORIGINS"
+
+/** origin is the first frame outside the SDK and the Kotlin and Java
+ * libraries, as file:line, when origins are on. A frame names its file but
+ * not its directory. */
+internal fun origin(): String? {
+    if (System.getenv(ORIGINS_ENV).isNullOrEmpty()) return null
+    val at = Throwable().stackTrace.firstOrNull { f ->
+        listOf("io.kubevela.definitions.", "kotlin.", "java.", "jdk.").none { f.className.startsWith(it) }
+    } ?: return null
+    return "${at.fileName}:${at.lineNumber}"
+}
+
+/** withOrigin is o with "$at" set to at, unless there is none. */
+internal fun withOrigin(o: Obj, at: String?): Obj = if (at == null) o else Obj(o.fields + ("\$at" to at))
+
 open class Ref<out T>(val cue: String, val optional: Boolean = false) : Val<T>, Published {
+    /** madeAt is where the author's code made it, when origins are on. */
+    internal val madeAt: String? = origin()
+
     /** get reads the field key. */
     operator fun get(vararg keys: String): Ref<Nothing> = Ref(keys.fold(cue, ::selector))
 
@@ -49,7 +71,7 @@ open class Ref<out T>(val cue: String, val optional: Boolean = false) : Val<T>, 
     /** with is this value holding values too: a schema with values filled in. */
     fun with(vararg values: Any?): Obj = all(this, *values)
 
-    override fun publish(): Any? = mapOf("\$cue" to cue)
+    override fun publish(): Any? = if (madeAt == null) mapOf("\$cue" to cue) else mapOf("\$cue" to cue, "\$at" to madeAt)
 }
 
 private class Lit<out T>(val v: T) : Val<T>, Published {
@@ -317,10 +339,13 @@ class CallResult<R, RR>(name: String, private val at: (Ref<R>) -> RR) : Ref<Noth
 }
 
 /** call is a package function called with params: list its package in imports. */
-fun <P, R, RR> call(action: Action<P, R, RR>, params: P): Obj = all(cue(action.action), obj("\$params" to params))
+fun <P, R, RR> call(action: Action<P, R, RR>, params: P): Obj = withOrigin(all(cue(action.action), obj("\$params" to params)), origin())
 
 /** Param declares a parameter of type T; its modifiers each return a new one. */
 class Param<T> internal constructor(internal val decl: Map<String, Any?>) {
+    /** madeAt is where the author's code declared it, when origins are on. */
+    internal val madeAt: String? = origin()
+
     private fun with(key: String, value: Any?): Param<T> = Param(decl + (key to value))
 
     fun describe(s: String): Param<T> = with("description", s)
@@ -386,8 +411,8 @@ fun paramOf(t: Any?): Param<Any?> = Param(mapOf("type" to t))
 /** decl declares parameters: each value a Param, or a parameter declared whole, such as a def. */
 fun decl(params: Obj): Obj = Obj(params.fields.map { (k, v) ->
     if (v is Param<*>) {
-        val d = v.decl
-        k to (if (d["default"] == null && d["optional"] != true) d + ("required" to true) else d)
+        val d = v.decl.let { if (it["default"] == null && it["optional"] != true) it + ("required" to true) else it }
+        k to (if (v.madeAt == null) d else d + ("\$at" to v.madeAt))
     } else {
         k to v
     }
@@ -396,7 +421,7 @@ fun decl(params: Obj): Obj = Obj(params.fields.map { (k, v) ->
 /** define publishes a definition of any role as the document the engine reads. helpers are the types and values the spec uses that are not part of it: an Obj, or CUE as a string. */
 @JvmOverloads
 fun define(kind: String, name: String, spec: Any?, imports: List<String> = listOf(), helpers: Any? = ""): String =
-    nameLoopVars(toJson(obj("kind" to kind, "name" to name, "imports" to imports, "helpers" to helpers, "spec" to spec)))
+    nameLoopVars(toJson(withOrigin(obj("kind" to kind, "name" to name, "imports" to imports, "helpers" to helpers, "spec" to spec), origin())))
 
 /** Absent is a definition type's field left out. */
 object Absent

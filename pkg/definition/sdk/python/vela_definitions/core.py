@@ -8,7 +8,9 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import os
 import re
+import sys
 from typing import (TYPE_CHECKING, Any, Callable, Dict, Generic, List, Mapping, Optional,
                     Sequence, Type, TypeVar, Union, cast)
 
@@ -31,21 +33,51 @@ def _selector(path: str, key: str) -> str:
     return f"{path}.{key}" if _IDENT.match(key) else f"{path}[{json.dumps(key)}]"
 
 
+ORIGINS_ENV = "VELA_ORIGINS"
+"""Turns origins on: each parameter, read, call and definition carries
+"$at", where the author's code made it, so a refusal names the line. Off, a
+document is the same from every language."""
+
+_SDK_DIR = os.path.dirname(os.path.abspath(__file__))
+
+
+def _origin() -> Optional[str]:
+    """The first frame outside the SDK, as file:line relative to the working
+    directory, when origins are on."""
+    if not os.environ.get(ORIGINS_ENV):
+        return None
+    f = sys._getframe(1)
+    while f is not None and os.path.dirname(os.path.abspath(f.f_code.co_filename)) == _SDK_DIR:
+        f = f.f_back
+    if f is None:
+        return None
+    file = os.path.abspath(f.f_code.co_filename)
+    rel = os.path.relpath(file)
+    return f"{file if rel.startswith('..') else rel}:{f.f_lineno}"
+
+
+def _with_origin(o: Dict[str, Any], at: Optional[str]) -> Dict[str, Any]:
+    """o with "$at" set to at, unless there is none."""
+    return {**o, "$at": at} if at else o
+
+
 class Ref(Generic[T_co]):
     """A reference to a value of type T that the engine has at render time.
 
     Covariant, so a reference to a list of strings is a reference to a
     sequence of string values; the methods taking a T bind it through self."""
 
-    __slots__ = ("_path", "_optional")
+    __slots__ = ("_path", "_optional", "_made_at")
     _path: str
     _optional: bool
+    # Where the author's code made it, when origins are on.
+    _made_at: Optional[str]
 
     def __init__(self, path: Union[str, "Ref[Any]"], optional: bool = False) -> None:
         if isinstance(path, Ref):
-            self._path, self._optional = path._path, path._optional
+            self._path, self._optional, self._made_at = path._path, path._optional, path._made_at
         else:
-            self._path, self._optional = path, optional
+            self._path, self._optional, self._made_at = path, optional, _origin()
 
     def _child(self, name: str) -> str:
         return _selector(self._path, name)
@@ -254,7 +286,7 @@ def _publish(v: Any) -> Any:
     """v as JSON values: references as {"$cue": ...}, and a field present only
     conditionally under a "$if <condition>" key."""
     if isinstance(v, Ref):
-        return {"$cue": v._path}
+        return _with_origin({"$cue": v._path}, v._made_at)
     if isinstance(v, Action):
         # An action as a value, unified with what sets its params where call cannot build them.
         return {"$cue": v.action}
@@ -346,11 +378,13 @@ class TypeOf(Generic[T]):
 class P(Generic[T]):
     """A parameter of type T as declared; named by the class it is in."""
 
-    def __init__(self, decl: Dict[str, Any], name: str = "") -> None:
+    def __init__(self, decl: Dict[str, Any], name: str = "", at: Optional[str] = None) -> None:
         self.decl, self.name = decl, name
+        # Where the author's code declared it, when origins are on.
+        self.at = at if at is not None else _origin()
 
     def _with(self, **kw: Any) -> P[T]:
-        return P({**self.decl, **kw}, self.name)
+        return P({**self.decl, **kw}, self.name, self.at)
 
     def describe(self, description: str) -> P[T]:
         return self._with(description=description)

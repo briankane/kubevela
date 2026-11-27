@@ -8,6 +8,36 @@ const REF = Symbol("ref");
 const OPTIONAL = Symbol("optional");
 const WHEN = Symbol("when");
 const PROVIDER = Symbol("provider");
+const ORIGIN = Symbol("origin");
+
+/** ORIGINS_ENV turns origins on: each parameter, read, call and definition
+ * carries "$at", where the author's code made it, so a refusal names the
+ * line. Off, a document is the same from every language. Lines are the
+ * TypeScript source's under node --enable-source-maps. */
+export const ORIGINS_ENV = "VELA_ORIGINS";
+
+/** origin is the first frame outside the SDK, as file:line relative to the
+ * working directory, when origins are on. */
+function origin(): string | undefined {
+  const proc = (globalThis as any).process;
+  if (!proc?.env?.[ORIGINS_ENV]) return undefined;
+  const frames = (new Error().stack ?? "").split("\n").slice(1)
+    .map((l) => /\(?([^\s()]+):(\d+):\d+\)?$/.exec(l.trim()))
+    .filter((m): m is RegExpExecArray => m !== null);
+  const dir = (f: string) => f.slice(0, f.lastIndexOf("/"));
+  const sdk = frames.length ? dir(frames[0][1]) : "";
+  const at = frames.find((m) => dir(m[1]) !== sdk);
+  if (!at) return undefined;
+  let file = at[1].replace(/^file:\/\//, "");
+  const cwd: string = proc.cwd() + "/";
+  if (file.startsWith(cwd)) file = file.slice(cwd.length);
+  return `${file}:${at[2]}`;
+}
+
+/** withOrigin is o with "$at" set to at, unless there is none. */
+function withOrigin<O extends object>(o: O, at: string | undefined): O {
+  return at ? { ...o, $at: at } : o;
+}
 
 type Inner<T> = T extends Cue<infer U> ? U : T;
 // A read of an Expr is of its typed members: the untyped ones it accepts add nothing to read.
@@ -78,7 +108,7 @@ function selector(path: string, key: string): string {
   return /^[A-Za-z_$][\w$]*$/.test(key) ? `${path}.${key}` : `${path}[${JSON.stringify(key)}]`;
 }
 
-function ref<T>(path: string, optional = false): Ref<T> {
+function ref<T>(path: string, optional = false, at = origin()): Ref<T> {
   const ops: Record<string, unknown> = {
     default: (d: unknown) => ref(`(*${path} | ${cueOf(d)})`),
     eq: (o: unknown) => ref(`(${path} == ${cueOf(o)})`),
@@ -92,7 +122,7 @@ function ref<T>(path: string, optional = false): Ref<T> {
     not: () => ref(`!(${path})`),
     isSet: () => ref(`(${path} != _|_)`),
     isUnset: () => ref(`(${path} == _|_)`),
-    with: (...vs: unknown[]) => all(ref(path, optional), ...vs),
+    with: (...vs: unknown[]) => all(ref(path, optional, at), ...vs),
     get: (...keys: string[]) => ref(keys.reduce(selector, path)),
     map: (fn: (v: unknown) => object) => {
       const built = fn(ref(path));
@@ -105,7 +135,8 @@ function ref<T>(path: string, optional = false): Ref<T> {
       if (key === "$cue") return path;
       if (key === REF) return true;
       if (key === OPTIONAL) return optional;
-      if (key === "toJSON") return () => ({ $cue: path });
+      if (key === ORIGIN) return at;
+      if (key === "toJSON") return () => withOrigin({ $cue: path }, at);
       if (key === Symbol.toPrimitive) return () => path;
       if (typeof key === "symbol") return undefined;
       if (key in ops) return ops[key];
@@ -126,6 +157,8 @@ export function fmt(parts: TemplateStringsArray, ...values: Array<Expr<unknown>>
 
 /** P is a parameter as declared: its CUE type and TypeScript type T. */
 export class P<T, Optional extends boolean> {
+  /** at is where the author's code declared it, when origins are on. */
+  readonly at = origin();
   constructor(readonly decl: Parameter, private readonly _t?: T, private readonly _o?: Optional) {}
   short(short: string): this { return this.with({ short }); }
   hidden(): this { return this.with({ hidden: true }); }
@@ -175,7 +208,7 @@ export function params<D extends Record<string, P<any, boolean>>>(decls: D): { d
     if (d.default === undefined && !d.optional) {
       d.required = true;
     }
-    decl[name] = d;
+    decl[name] = withOrigin(d, p.at);
     const absent = d.optional === true || (d.default === undefined && !d.required);
     refs[name] = ref(selector("params", name) + ".value", absent);
   }
@@ -210,7 +243,7 @@ export function component<D, W extends object>(def: ComponentDef<D, W>): string 
 function publishable(v: unknown): unknown {
   if (v === null || typeof v !== "object") return v;
   const r = v as Record<string | symbol, unknown>;
-  if (r[REF]) return { $cue: (v as Cue).$cue };
+  if (r[REF]) return withOrigin({ $cue: (v as Cue).$cue }, r[ORIGIN] as string | undefined);
   // An action as a value, unified with what sets its params where call cannot build them.
   if (r[PROVIDER]) return { $cue: r.action };
   if (v instanceof SchemaType) return publishable(v.toJSON());
@@ -511,7 +544,7 @@ export function Let(name: string): string { return "$let " + name; }
 export function all(...values: unknown[]): Unified { return { $and: values }; }
 /** call is a package function called with params: list its package in imports. */
 export function call<Params, Returns>(action: Provider<Params, Returns>, params: Params): object {
-  return { $and: [{ $cue: action.action }, { $params: params }] };
+  return withOrigin({ $and: [{ $cue: action.action }, { $params: params }] }, origin());
 }
 
 /** rawParam is a parameter declared in CUE as is. */
@@ -532,7 +565,7 @@ export function decl(d: Record<string, unknown>): Params {
     if (x.default === undefined && !x.optional) {
       x.required = true;
     }
-    out[name] = x;
+    out[name] = withOrigin(x, p.at);
   }
   return out;
 }
@@ -572,7 +605,7 @@ export interface DefineDoc {
 
 /** define publishes a definition of any role as the document the engine reads. */
 export function define(d: DefineDoc): string {
-  return nameLoopVars(JSON.stringify({ kind: d.kind, name: d.name, imports: d.imports ?? [], helpers: typeof d.helpers === "object" ? publishable(d.helpers) : d.helpers ?? "", spec: publishable(d.spec) }));
+  return nameLoopVars(JSON.stringify(withOrigin({ kind: d.kind, name: d.name, imports: d.imports ?? [], helpers: typeof d.helpers === "object" ? publishable(d.helpers) : d.helpers ?? "", spec: publishable(d.spec) }, origin())));
 }
 
 /**

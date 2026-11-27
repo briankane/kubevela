@@ -6,7 +6,7 @@ import json
 import re
 from typing import Any, Callable, Dict, Generic, Sequence, Tuple, TypeVar
 
-from .core import Action, Loop, Marked, P, Ref, Val, _Carried, _cue, _loop_var, _name_loop_vars, _publish, _When, marked
+from .core import Action, Loop, Marked, P, Ref, Val, _Carried, _cue, _loop_var, _name_loop_vars, _origin, _publish, _When, _with_origin, marked
 
 NULL: Ref[Any] = Ref("null")
 """CUE's null: a None is left out of a published dict."""
@@ -281,7 +281,7 @@ def decl(params: Dict[str, Any]) -> Dict[str, Any]:
             d = dict(p.decl)
             if "default" not in d and not d.get("optional"):
                 d["required"] = True
-            out[name] = d
+            out[name] = _with_origin(d, p.at)
         else:
             out[name] = p
     return out
@@ -291,7 +291,7 @@ def define(kind: str, name: str, spec: Any, imports: Sequence[str] = (), helpers
     """The document of a definition of any role: helpers are the types and
     values the spec uses that are not part of it, such as #definitions, built
     like the spec or written as CUE."""
-    return _name_loop_vars(json.dumps({"kind": kind, "name": name, "imports": list(imports), "helpers": helpers if isinstance(helpers, str) else _publish(helpers), "spec": _publish(spec)}))
+    return _name_loop_vars(json.dumps(_with_origin({"kind": kind, "name": name, "imports": list(imports), "helpers": helpers if isinstance(helpers, str) else _publish(helpers), "spec": _publish(spec)}, _origin())))
 
 
 def publish_role(kind: str, name: str, imports: Sequence[str], helpers: Any, with_: Sequence[Any], more: Any,
@@ -305,7 +305,7 @@ def publish_role(kind: str, name: str, imports: Sequence[str], helpers: Any, wit
 
 def call(action: Action[Any, Any], params: Any) -> Dict[str, Any]:
     """A package function called with params: list its package in imports."""
-    return {"$and": [{"$cue": action.action}, {"$params": _publish(params)}]}
+    return _with_origin({"$and": [{"$cue": action.action}, {"$params": _publish(params)}]}, _origin())
 
 
 class SchemaType:

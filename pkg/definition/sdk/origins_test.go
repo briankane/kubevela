@@ -20,6 +20,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -33,13 +34,13 @@ import (
 	"github.com/oam-dev/kubevela/pkg/definition/structured"
 )
 
-// tracedLine is the line of file marked "// traced: name", as an origin
-// names it: as, then the line.
+// tracedLine is the line of file marked, in a comment, "traced: name", as
+// an origin names it: as, then the line.
 func tracedLine(t *testing.T, file, as, name string) string {
 	bs, err := os.ReadFile(file)
 	require.NoError(t, err)
 	for i, line := range strings.Split(string(bs), "\n") {
-		if strings.HasSuffix(line, "// traced: "+name) {
+		if strings.HasSuffix(line, " traced: "+name) {
 			return fmt.Sprintf("%s:%d", as, i+1)
 		}
 	}
@@ -109,25 +110,89 @@ func TestRefusalsTraceToTheirLine(t *testing.T) {
 	}
 }
 
-// The same mistakes written with the Rust SDK trace to their lines of it.
-func TestRustRefusalsTraceToTheirLine(t *testing.T) {
-	cargo, err := exec.LookPath("cargo")
-	if err != nil {
-		t.Skip("no cargo")
+// The same mistakes written with each other SDK trace to their lines of it.
+func TestRefusalsTraceInEveryLanguage(t *testing.T) {
+	type lang struct {
+		file, as string
+		run      func(t *testing.T, dir string) *exec.Cmd
 	}
-	cmd := exec.Command(cargo, "run", "-q", "--manifest-path", "testdata/origins/rs/Cargo.toml")
-	cmd.Dir = "."
-	cmd.Env = append(os.Environ(), sdk.OriginsEnv+"=1", "CARGO_TARGET_DIR="+filepath.Join(os.TempDir(), "origins-target"))
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
-	out, err := cmd.Output()
-	require.NoError(t, err, stderr.String())
-	var docs map[string]json.RawMessage
-	require.NoError(t, json.Unmarshal(out, &docs))
-	require.Len(t, docs, len(refusalCases))
-	for name, doc := range docs {
+	tool := func(t *testing.T, name string) string {
+		p, err := exec.LookPath(name)
+		if err != nil {
+			t.Skip("no " + name)
+		}
+		return p
+	}
+	langs := map[string]lang{
+		"rust": {"src/main.rs", "src/main.rs", func(t *testing.T, dir string) *exec.Cmd {
+			cmd := exec.Command(tool(t, "cargo"), "run", "-q")
+			cmd.Env = append(os.Environ(), "CARGO_TARGET_DIR="+filepath.Join(os.TempDir(), "origins-target"))
+			return cmd
+		}},
+		// Lines are the TypeScript source's through its source map.
+		"typescript": {"main.ts", "main.ts", func(t *testing.T, dir string) *exec.Cmd {
+			node := tool(t, "node")
+			tsc := os.Getenv("TSC")
+			if tsc == "" {
+				tsc = "../../../../../vela-vscode/node_modules/typescript/bin/tsc"
+			}
+			tsc, err := filepath.Abs(tsc)
+			require.NoError(t, err)
+			if _, err := os.Stat(tsc); err != nil {
+				t.Skip("no TypeScript compiler (set TSC)")
+			}
+			root, err := filepath.Abs(".")
+			require.NoError(t, err)
+			out := t.TempDir()
+			bs, err := exec.Command(node, tsc, "--strict", "--target", "es2019", "--module", "commonjs", "--sourceMap",
+				"--rootDir", ".", "--sourceRoot", root, "--outDir", out, filepath.Join(dir, "main.ts")).CombinedOutput()
+			require.NoError(t, err, string(bs))
+			return exec.Command(node, "--enable-source-maps", filepath.Join(out, "testdata", "origins", "ts", "main.js"))
+		}},
+		"python": {"main.py", "main.py", func(t *testing.T, dir string) *exec.Cmd {
+			sdkPy, err := filepath.Abs("python")
+			require.NoError(t, err)
+			cmd := exec.Command(tool(t, "python3"), "main.py")
+			cmd.Env = append(os.Environ(), "PYTHONPATH="+sdkPy)
+			return cmd
+		}},
+		// A Kotlin frame names its file, not its directory.
+		"kotlin": {"Main.kt", "Main.kt", func(t *testing.T, dir string) *exec.Cmd {
+			var srcs []string
+			require.NoError(t, filepath.WalkDir("kotlin/src", func(p string, _ fs.DirEntry, err error) error {
+				if strings.HasSuffix(p, ".kt") {
+					srcs = append(srcs, p)
+				}
+				return err
+			}))
+			jar := filepath.Join(t.TempDir(), "origins.jar")
+			bs, err := exec.Command(tool(t, "kotlinc"), append(srcs, filepath.Join(dir, "Main.kt"), "-nowarn", "-include-runtime", "-d", jar)...).CombinedOutput()
+			require.NoError(t, err, string(bs))
+			return exec.Command("java", "-cp", jar, "MainKt")
+		}},
+	}
+	short := map[string]string{"rust": "rs", "typescript": "ts", "python": "py", "kotlin": "kt"}
+	for name, l := range langs {
 		t.Run(name, func(t *testing.T) {
-			require.Equal(t, tracedLine(t, "testdata/origins/rs/src/main.rs", "src/main.rs", refusalCases[name]), tracedTo(t, doc))
+			dir := filepath.Join("testdata", "origins", short[name])
+			cmd := l.run(t, dir)
+			cmd.Dir = dir
+			if cmd.Env == nil {
+				cmd.Env = os.Environ()
+			}
+			cmd.Env = append(cmd.Env, sdk.OriginsEnv+"=1")
+			var stderr bytes.Buffer
+			cmd.Stderr = &stderr
+			out, err := cmd.Output()
+			require.NoError(t, err, stderr.String())
+			var docs map[string]json.RawMessage
+			require.NoError(t, json.Unmarshal(out, &docs))
+			require.Len(t, docs, len(refusalCases))
+			for c, doc := range docs {
+				t.Run(c, func(t *testing.T) {
+					require.Equal(t, tracedLine(t, filepath.Join(dir, l.file), l.as, refusalCases[c]), tracedTo(t, doc))
+				})
+			}
 		})
 	}
 }
