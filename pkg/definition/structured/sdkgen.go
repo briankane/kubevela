@@ -590,7 +590,7 @@ func (c *converter) structType(s *ast.StructLit) (gNode, bool) {
 		}
 	case *ast.Field:
 		l, ok := x.Label.(*ast.ListLit)
-		if !ok || len(l.Elts) != 1 || !isIdentNamed(l.Elts[0].(ast.Expr), "string") || x.Constraint != token.ILLEGAL {
+		if !ok || len(l.Elts) != 1 || !isIdentNamed(l.Elts[0], "string") || x.Constraint != token.ILLEGAL {
 			return nil, false
 		}
 		if v := c.value(x.Value); !isRaw(v) {
@@ -725,14 +725,6 @@ func orElse(x *ast.IndexExpr) (v, d ast.Expr, ok bool) {
 }
 
 func isRaw(n gNode) bool { _, ok := n.(gRaw); return ok }
-func isLit(n gNode) bool {
-	l, ok := n.(gLit)
-	if !ok {
-		return false
-	}
-	_, isMap := l.v.(map[string]any)
-	return !isMap
-}
 
 // opNames are the methods a TypeScript reference answers itself, so a field
 // of one of these names is not read through one.

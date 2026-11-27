@@ -33,12 +33,11 @@ import (
 // fields as typed references.
 
 type mirrorField struct {
-	name    string // the JSON name
-	doc     string
-	val     string // the field's Go type
-	plain   string // the value type, inside Val or Ref
-	mirror  string // the mirror type a reference to the field reads through, if any
-	tagOmit bool
+	name   string // the JSON name
+	doc    string
+	val    string // the field's Go type
+	plain  string // the value type, inside Val or Ref
+	mirror string // the mirror type a reference to the field reads through, if any
 }
 
 // refMethods are what a reference already has; a field of the same name is
