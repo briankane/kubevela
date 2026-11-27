@@ -141,6 +141,12 @@ func Le(a, b any) Ref[bool] { return binary("<=", a, b) }
 func Matches(s, re any) Ref[bool]    { return binary("=~", s, re) }
 func NotMatches(s, re any) Ref[bool] { return binary("!~", s, re) }
 
+// Satisfies is whether v is a value of the type t; Is is the same.
+func Satisfies(v any, t Type) Ref[bool] {
+	return Ref[bool]{path: "((" + cueOf(v) + " & " + cueOf(t) + ") != _|_)"}
+}
+func Is(v any, t Type) Ref[bool] { return Satisfies(v, t) }
+
 // Add, Sub, Mul and Div are arithmetic; Add also joins two strings or two
 // lists.
 func Add(a, b any) Dyn { return arith("+", a, b) }

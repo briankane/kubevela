@@ -42,6 +42,7 @@ import (
 //	                    clause may follow another: "$for v in <list> if <c>"
 //	"$let <name>"       a let the object's fields read
 //	"$doc <field>"      the field's doc comment, such as +patchKey=name
+//	"$attr <field>"     the field's attribute, such as @step(1)
 //	"$key <value>"      the field named by the value
 //	"$embed..."         the value embedded: the object is it, with the
 //	                    other fields added
@@ -238,7 +239,7 @@ func jsonValue(dec *json.Decoder, inList bool, lets []string) (string, error) {
 func jsonObject(dec *json.Decoder, inList bool, lets []string) (string, error) {
 	type entry struct{ key, text string }
 	var entries []entry
-	docs := map[string]string{}
+	docs, attrs := map[string]string{}, map[string]string{}
 	only := func(key, val string) (string, error) {
 		if dec.More() {
 			return "", fmt.Errorf("%s must be the only key of its object", key)
@@ -261,6 +262,14 @@ func jsonObject(dec *json.Decoder, inList bool, lets []string) (string, error) {
 				return "", fmt.Errorf("%s: %w", key, err)
 			}
 			docs[name] = text
+			continue
+		}
+		if name, ok := strings.CutPrefix(key, "$attr "); ok {
+			var text string
+			if err := dec.Decode(&text); err != nil {
+				return "", fmt.Errorf("%s: %w", key, err)
+			}
+			attrs[name] = text
 			continue
 		}
 		if name, ok := strings.CutPrefix(key, "$let "); ok {
@@ -334,7 +343,7 @@ func jsonObject(dec *json.Decoder, inList bool, lets []string) (string, error) {
 	}
 	// One field is written as CUE's shorthand, a: b: c, which is where CUE
 	// attaches a comment written before the chain, such as a patch strategy.
-	if len(entries) == 1 && entries[0].key != "" && len(docs) == 0 {
+	if len(entries) == 1 && entries[0].key != "" && len(docs) == 0 && len(attrs) == 0 {
 		return "{" + entries[0].text + "}", nil
 	}
 	fields := make([]string, 0, len(entries))
@@ -343,6 +352,9 @@ func jsonObject(dec *json.Decoder, inList bool, lets []string) (string, error) {
 			for _, line := range strings.Split(d, "\n") {
 				fields = append(fields, "// "+line)
 			}
+		}
+		if a, ok := attrs[e.key]; ok && e.key != "" {
+			e.text += " " + a
 		}
 		fields = append(fields, e.text)
 	}

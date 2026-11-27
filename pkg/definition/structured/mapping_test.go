@@ -124,7 +124,6 @@ func sampleFields(entries []mapEntry, out map[string]any) {
 	}
 }
 
-
 func asMap(fields []pathValue) map[string]any {
 	out := map[string]any{}
 	for _, f := range fields {

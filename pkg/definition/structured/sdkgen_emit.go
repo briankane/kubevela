@@ -20,6 +20,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -304,6 +305,9 @@ func (l lang) node(n gNode, ind string) string {
 			}
 			var k string
 			v := l.node(f.val, in)
+			if f.step > 0 {
+				v = l.call(l.used(l.names["step"]), strconv.Itoa(f.step), v)
+			}
 			if len(f.doc) > 0 && f.kind == fPlain {
 				v = l.marked(v, f.doc)
 			}
@@ -414,8 +418,12 @@ var oamLabels = map[string]string{"app.oam.dev/name": "LabelAppName", "app.oam.d
 // screaming is name in SCREAMING_SNAKE_CASE.
 func screaming(name string) string { return strings.ToUpper(pySnake(name)) }
 
-// schemaType is the SDK's spelling of a type builder reads as its own.
+// schemaType is the SDK's spelling of a type builder reads as its own, or
+// of a sized number.
 func (l lang) schemaType(t string) string {
+	if slices.Contains(sizedTypes, t) {
+		return l.used(l.types[t])
+	}
 	kind, args := builder(t)
 	switch kind {
 	case "list":
@@ -456,7 +464,7 @@ func (l lang) typeOp(x gTypeOp, ind string) string {
 }
 
 // typeMethods are the constraint methods' names, as Go spells them.
-var typeMethods = []string{"Matches", "NotMatches", "Min", "Max", "Above", "Below"}
+var typeMethods = []string{"Matches", "NotMatches", "Min", "Max", "Above", "Below", "NotEqual"}
 
 // withTypeOps is types with the names typeOp reads: each of ops (any,
 // object, list, map, oneOf, closed) as spelled, and the constraint methods
@@ -464,6 +472,15 @@ var typeMethods = []string{"Matches", "NotMatches", "Min", "Max", "Above", "Belo
 func withTypeOps(types map[string]string, ops [6]string, method func(string) string) map[string]string {
 	for i, op := range []string{"any", "object", "list", "map", "oneOf", "closed"} {
 		types[op] = ops[i]
+	}
+	// Each sized number is spelled as int is, with its own name: IntType,
+	// Int64Type; int_type, int64_type.
+	for _, s := range sizedTypes {
+		if base := types["int"]; strings.Contains(base, "Int") {
+			types[s] = strings.Replace(base, "Int", strings.ToUpper(s[:1])+s[1:], 1)
+		} else {
+			types[s] = strings.Replace(base, "int", s, 1)
+		}
 	}
 	for _, m := range typeMethods {
 		types[strings.ToLower(m[:1])+m[1:]] = method(m)
@@ -691,7 +708,7 @@ var tsLang = lang{
 	},
 	call:   func(fn string, args ...string) string { return fn + "(" + strings.Join(args, ", ") + ")" },
 	method: func(recv, m string) string { return recv + "." + m },
-	names: map[string]string{"cue": "cue", "isSet": "isSet()", "isUnset": "isUnset()", "eq": "eq", "ne": "ne", "not": "not", "and": "and", "or": "or",
+	names: map[string]string{"cue": "cue", "satisfies": "satisfies", "step": "stepOrder", "isSet": "isSet()", "isUnset": "isUnset()", "eq": "eq", "ne": "ne", "not": "not", "and": "and", "or": "or",
 		"all": "all", "with": "with", "marked": "marked", "let": "Let", "if": "If", "rawParam": "rawParam", "decl": "decl", "orElse": "orElse", "optional": "optional", "required": "required",
 		"markers": "markers", "usage": "usage", "patchKey": "patchKey", "patchStrategy": "patchStrategy", "sensitive": "sensitive", "defaultFrom": "default",
 		"intDiv": "intDiv", "intMod": "intMod", "intQuo": "intQuo", "intRem": "intRem", "slice": "slice", "sliceFrom": "sliceFrom", "sliceTo": "sliceTo", "bottom": "bottom", "bytes": "bytes", "add": "add", "sub": "sub", "mul": "mul", "div": "div", "neg": "neg", "gt": "gt", "ge": "ge", "lt": "lt", "le": "le", "matches": "matches", "notMatches": "notMatches", "len": "len", "at": "at", "listFor": "listFor", "listForKV": "listForKV", "objFor": "objFor", "objForKV": "objForKV", "thenFor": "thenFor", "thenForKV": "thenForKV", "onlyIf": "onlyIf", "letIn": "letIn",
@@ -927,7 +944,7 @@ var pyLang = lang{
 	key:    jsString,
 	call:   func(fn string, args ...string) string { return fn + "(" + strings.Join(args, ", ") + ")" },
 	method: func(recv, m string) string { return recv + "." + m },
-	names: map[string]string{"cue": "cue", "isSet": "is_set()", "isUnset": "is_unset()", "eq": "eq", "ne": "ne", "not": "not_", "and": "and_", "or": "or_",
+	names: map[string]string{"cue": "cue", "satisfies": "satisfies", "step": "step_order", "isSet": "is_set()", "isUnset": "is_unset()", "eq": "eq", "ne": "ne", "not": "not_", "and": "and_", "or": "or_",
 		"all": "all_of", "with": "with_", "marked": "marked", "let": "Let", "if": "If", "rawParam": "raw_param", "decl": "decl", "orElse": "or_else", "optional": "optional", "required": "required",
 		"markers": "markers", "usage": "usage", "patchKey": "patch_key", "patchStrategy": "patch_strategy", "sensitive": "sensitive", "defaultFrom": "default",
 		"intDiv": "int_div", "intMod": "int_mod", "intQuo": "int_quo", "intRem": "int_rem", "slice": "slice_", "sliceFrom": "slice_from", "sliceTo": "slice_to", "bottom": "bottom", "bytes": "bytes_", "add": "add", "sub": "sub", "mul": "mul", "div": "div", "neg": "neg", "gt": "gt", "ge": "ge", "lt": "lt", "le": "le", "matches": "matches", "notMatches": "not_matches", "len": "len_", "at": "at", "listFor": "list_for", "listForKV": "list_for_kv", "objFor": "obj_for", "objForKV": "obj_for_kv", "thenFor": "then_for", "thenForKV": "then_for_kv", "onlyIf": "only_if", "letIn": "let_in",
@@ -1129,7 +1146,7 @@ var goLang = lang{
 	key:    strconv.Quote,
 	call:   func(fn string, args ...string) string { return fn + "(" + strings.Join(args, ", ") + ")" },
 	method: func(recv, m string) string { return recv + "." + m },
-	names: map[string]string{"cue": "sdk.Raw", "isSet": "IsSet()", "isUnset": "IsUnset()", "eq": "sdk.Eq", "ne": "sdk.Ne", "not": "sdk.Not", "and": "sdk.And",
+	names: map[string]string{"cue": "sdk.Raw", "satisfies": "sdk.Satisfies", "step": "sdk.StepOrder", "isSet": "IsSet()", "isUnset": "IsUnset()", "eq": "sdk.Eq", "ne": "sdk.Ne", "not": "sdk.Not", "and": "sdk.And",
 		"or": "sdk.Or", "all": "sdk.All", "with": "With", "marked": "sdk.Marked", "let": "sdk.Let", "if": "sdk.If", "rawParam": "sdk.RawParam", "decl": "sdk.Decl", "orElse": "sdk.OrElse", "optional": "sdk.Optional",
 		"required": "sdk.Required", "markers": "sdk.Markers", "usage": "sdk.Usage", "patchKey": "sdk.PatchKey",
 		"patchStrategy": "sdk.PatchStrategy", "sensitive": "sdk.Sensitive", "defaultFrom": "DefaultFrom", "intDiv": "sdk.IntDiv", "intMod": "sdk.IntMod", "intQuo": "sdk.IntQuo", "intRem": "sdk.IntRem", "slice": "sdk.Slice", "sliceFrom": "sdk.SliceFrom", "sliceTo": "sdk.SliceTo", "bottom": "sdk.Bottom", "bytes": "sdk.Bytes", "add": "sdk.Add", "sub": "sdk.Sub", "mul": "sdk.Mul", "div": "sdk.Div", "neg": "sdk.Neg", "gt": "sdk.Gt", "ge": "sdk.Ge", "lt": "sdk.Lt", "le": "sdk.Le", "matches": "sdk.Matches", "notMatches": "sdk.NotMatches", "len": "sdk.Len", "at": "sdk.At", "listFor": "sdk.ListFor", "listForKV": "sdk.ListForKV", "objFor": "sdk.ObjFor", "objForKV": "sdk.ObjForKV", "thenFor": "sdk.ThenFor", "thenForKV": "sdk.ThenForKV", "onlyIf": "sdk.OnlyIf", "letIn": "sdk.LetIn",

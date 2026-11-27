@@ -147,3 +147,31 @@ object regexp {
     /** replaceAll is CUE's regexp.ReplaceAll. */
     fun replaceAll(a0: Any?, a1: Any?, a2: Any?): Ref<Nothing> = stdCall("regexp.ReplaceAll", a0, a1, a2)
 }
+
+/** path is CUE's path package; a document imports it when it reads it. */
+object path {
+    /** base is CUE's path.Base. */
+    fun base(a0: Any?): Ref<Nothing> = stdCall("path.Base", a0)
+    /** clean is CUE's path.Clean. */
+    fun clean(a0: Any?): Ref<Nothing> = stdCall("path.Clean", a0)
+    /** dir is CUE's path.Dir. */
+    fun dir(a0: Any?): Ref<Nothing> = stdCall("path.Dir", a0)
+    /** ext is CUE's path.Ext. */
+    fun ext(a0: Any?): Ref<Nothing> = stdCall("path.Ext", a0)
+    /** isAbs is CUE's path.IsAbs. */
+    fun isAbs(a0: Any?): Ref<Nothing> = stdCall("path.IsAbs", a0)
+    /** join is CUE's path.Join. */
+    fun join(a0: Any?): Ref<Nothing> = stdCall("path.Join", a0)
+}
+
+/** time is CUE's time package; a document imports it when it reads it. */
+object time {
+    /** formatString is CUE's time.FormatString. */
+    fun formatString(a0: Any?, a1: Any?): Ref<Nothing> = stdCall("time.FormatString", a0, a1)
+    /** parse is CUE's time.Parse. */
+    fun parse(a0: Any?, a1: Any?): Ref<Nothing> = stdCall("time.Parse", a0, a1)
+    /** parseDuration is CUE's time.ParseDuration. */
+    fun parseDuration(a0: Any?): Ref<Nothing> = stdCall("time.ParseDuration", a0)
+    /** unix is CUE's time.Unix. */
+    fun unix(a0: Any?, a1: Any?): Ref<Nothing> = stdCall("time.Unix", a0, a1)
+}

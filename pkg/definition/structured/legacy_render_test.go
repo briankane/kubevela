@@ -254,4 +254,3 @@ func diffSlots(a, b map[string]string) (string, string) {
 	}
 	return "", ""
 }
-

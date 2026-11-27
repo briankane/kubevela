@@ -20,6 +20,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
+	"slices"
+	"strconv"
 	"strings"
 
 	"cuelang.org/go/cue/ast"
@@ -44,6 +46,7 @@ type (
 		cond gNode    // fIf; fKey's name
 		doc  []string // markers, which the document carries
 		note []string // the rest of the doc comment, as the code's comment
+		step int      // the field's @step, a task's place in its step's order
 		val  gNode
 	}
 	// gLoop is a comprehension: its clauses and the element, or fields,
@@ -311,6 +314,9 @@ func (c *converter) value(e ast.Expr) gNode {
 		case "_":
 			return gTypeOp{op: "any"}
 		}
+		if slices.Contains(sizedTypes, x.Name) && c.scope[x.Name] == 0 {
+			return gType{typ: x.Name}
+		}
 	case *ast.BottomLit:
 		return gOp{"bottom", nil}
 	case *ast.SliceExpr:
@@ -408,17 +414,18 @@ func (c *converter) value(e ast.Expr) gNode {
 		if x.Op == token.NOT {
 			return gOp{"not", []gNode{c.operand(x.X)}}
 		}
-		if x.Op == token.MAT || x.Op == token.NMAT {
-			// =~"re" alone: any value matching it, which only a string can.
-			if re, ok := c.value(x.X).(gLit); ok {
-				op := "matches"
-				if x.Op == token.NMAT {
-					op = "notMatches"
-				}
-				return gTypeOp{op: op, args: []gNode{gTypeOp{op: "any"}}, lit: re}
+		// A bound alone, as =~"re" or >0: any value within it, which is the
+		// bound exactly (_ & >0 is >0).
+		if op, ok := constraintOps[x.Op]; ok {
+			// The SDKs bound only numbers by order.
+			if lit, ok := c.value(x.X).(gLit); ok && (!orderOps[op] || isNumber(lit)) {
+				return gTypeOp{op: op, args: []gNode{gTypeOp{op: "any"}}, lit: lit}
 			}
 		}
 		if x.Op == token.SUB {
+			if b, isLit := x.X.(*ast.BasicLit); isLit && (b.Kind == token.INT || b.Kind == token.FLOAT) && json.Valid([]byte("-"+b.Value)) {
+				return gLit{json.Number("-" + b.Value)}
+			}
 			if _, isLit := x.X.(*ast.BasicLit); !isLit {
 				return gOp{"neg", []gNode{c.operand(x.X)}}
 			}
@@ -448,6 +455,12 @@ func (c *converter) value(e ast.Expr) gNode {
 				return gAll{items}
 			}
 		case (x.Op == token.NEQ || x.Op == token.EQL) && bottomY:
+			if s, ok := c.satisfies(x.X); ok {
+				if x.Op == token.EQL {
+					return gOp{"not", []gNode{s}}
+				}
+				return s
+			}
 			if v := c.operand(x.X); boolish(v) {
 				if x.Op == token.EQL {
 					return gOp{"isUnset", []gNode{v}}
@@ -543,25 +556,84 @@ func (c *converter) interpolation(x *ast.Interpolation) (gNode, bool) {
 var schemaNames = map[string]bool{"#Component": true, "#Trait": true, "#Policy": true, "#WorkflowStep": true,
 	"#Source": true, "#Parameter": true, "#Params": true, "#Status": true}
 
+// sizedTypes are CUE's predeclared numbers of a size or kind, each an SDK
+// type of its own beside int and number.
+var sizedTypes = []string{"int8", "int16", "int32", "int64", "int128", "uint", "uint8", "uint16", "uint32",
+	"uint64", "uint128", "float", "float32", "float64", "rune"}
+
 // constraintOps are the methods constraining a type, by CUE's unary operator.
 var constraintOps = map[token.Token]string{token.MAT: "matches", token.NMAT: "notMatches", token.GEQ: "min",
-	token.LEQ: "max", token.GTR: "above", token.LSS: "below"}
+	token.LEQ: "max", token.GTR: "above", token.LSS: "below", token.NEQ: "notEqual"}
 
-// constrained is T & =~"re", T & >=1 & <=9 and the like: a type the SDK
-// names, constrained by literals.
-func (c *converter) constrained(x *ast.BinaryExpr) (gNode, bool) {
-	cs := conjuncts(x)
-	t := c.value(cs[0])
+// satisfies is (v & T), tested against bottom: whether v is a T, where T
+// is a type the SDKs name.
+func (c *converter) satisfies(e ast.Expr) (gNode, bool) {
+	p, ok := e.(*ast.ParenExpr)
+	if !ok {
+		return nil, false
+	}
+	b, ok := p.X.(*ast.BinaryExpr)
+	if !ok || b.Op != token.AND {
+		return nil, false
+	}
+	cs := conjuncts(b)
+	typ := cs[1]
+	for _, more := range cs[2:] {
+		typ = &ast.BinaryExpr{Op: token.AND, X: typ, Y: more}
+	}
+	t := c.value(typ)
 	switch t.(type) {
 	case gType, gTypeOp:
 	default:
 		return nil, false
 	}
-	for _, e := range cs[1:] {
-		u, ok := e.(*ast.UnaryExpr)
-		if !ok {
+	return gOp{"satisfies", []gNode{c.operand(cs[0]), t}}, true
+}
+
+// stepOf is the n of a field's @step(n), 0 for a field with no attribute,
+// and whether the SDKs write every attribute it has.
+func stepOf(f *ast.Field) (int, bool) {
+	step := 0
+	for _, a := range f.Attrs {
+		key, body := a.Split()
+		n, err := strconv.Atoi(strings.TrimSpace(body))
+		if key != "step" || err != nil || n <= 0 || step != 0 {
+			return 0, false
+		}
+		step = n
+	}
+	return step, true
+}
+
+// orderOps are the bounds that order values, which the SDKs take numbers
+// for.
+var orderOps = map[string]bool{"min": true, "max": true, "above": true, "below": true}
+
+func isNumber(l gLit) bool { _, ok := l.v.(json.Number); return ok }
+
+// constrained is T & =~"re", T & >=1 & <=9 and the like: a type the SDK
+// names, constrained by literals.
+func (c *converter) constrained(x *ast.BinaryExpr) (gNode, bool) {
+	// The type is the one conjunct that is not a bound, wherever it is:
+	// >=1 & int is int & >=1.
+	var t gNode
+	var bounds []*ast.UnaryExpr
+	for _, e := range conjuncts(x) {
+		if u, ok := e.(*ast.UnaryExpr); ok && constraintOps[u.Op] != "" {
+			bounds = append(bounds, u)
+			continue
+		}
+		if t != nil {
 			return nil, false
 		}
+		t = c.value(e)
+	}
+	switch t.(type) {
+	case gType, gTypeOp:
+	default:
+		return nil, false
+	}
+	for _, u := range bounds {
 		op, ok := constraintOps[u.Op]
 		lit, isLit := c.value(u.X).(gLit)
 		if !ok || !isLit {
@@ -942,7 +1014,8 @@ func (c *converter) object(s *ast.StructLit, top bool) (gObj, bool) {
 		switch x := e.(type) {
 		case *ast.CommentGroup:
 		case *ast.Field:
-			if len(x.Attrs) > 0 {
+			step, ok := stepOf(x)
+			if !ok {
 				return gObj{}, false
 			}
 			name, ok := plainLabel(x.Label)
@@ -952,7 +1025,7 @@ func (c *converter) object(s *ast.StructLit, top bool) (gObj, bool) {
 					return gObj{}, false
 				}
 				t, err := nodeText(x.Label)
-				if err != nil {
+				if err != nil || step != 0 {
 					return gObj{}, false
 				}
 				_, note := docOf(x)
@@ -969,7 +1042,7 @@ func (c *converter) object(s *ast.StructLit, top bool) (gObj, bool) {
 			if c.describing {
 				doc, note = docLines(x)
 			}
-			f := gField{kind: fPlain, key: name, doc: doc, note: note}
+			f := gField{kind: fPlain, key: name, doc: doc, note: note, step: step}
 			if ps, ok := x.Value.(*ast.StructLit); ok && top && name == "params" {
 				if p, ok := c.params(ps); ok {
 					f.val = p

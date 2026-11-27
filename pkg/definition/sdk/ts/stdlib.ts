@@ -144,3 +144,31 @@ export const regexp = {
   /** replaceAll is CUE's regexp.ReplaceAll. */
   replaceAll: (a0: unknown, a1: unknown, a2: unknown): Ref<Dyn> => stdCall("regexp.ReplaceAll", a0, a1, a2),
 };
+
+/** path is CUE's path package; a document imports it when it reads it. */
+export const path = {
+  /** base is CUE's path.Base. */
+  base: (a0: unknown): Ref<Dyn> => stdCall("path.Base", a0),
+  /** clean is CUE's path.Clean. */
+  clean: (a0: unknown): Ref<Dyn> => stdCall("path.Clean", a0),
+  /** dir is CUE's path.Dir. */
+  dir: (a0: unknown): Ref<Dyn> => stdCall("path.Dir", a0),
+  /** ext is CUE's path.Ext. */
+  ext: (a0: unknown): Ref<Dyn> => stdCall("path.Ext", a0),
+  /** isAbs is CUE's path.IsAbs. */
+  isAbs: (a0: unknown): Ref<Dyn> => stdCall("path.IsAbs", a0),
+  /** join is CUE's path.Join. */
+  join: (a0: unknown): Ref<Dyn> => stdCall("path.Join", a0),
+};
+
+/** time is CUE's time package; a document imports it when it reads it. */
+export const time = {
+  /** formatString is CUE's time.FormatString. */
+  formatString: (a0: unknown, a1: unknown): Ref<Dyn> => stdCall("time.FormatString", a0, a1),
+  /** parse is CUE's time.Parse. */
+  parse: (a0: unknown, a1: unknown): Ref<Dyn> => stdCall("time.Parse", a0, a1),
+  /** parseDuration is CUE's time.ParseDuration. */
+  parseDuration: (a0: unknown): Ref<Dyn> => stdCall("time.ParseDuration", a0),
+  /** unix is CUE's time.Unix. */
+  unix: (a0: unknown, a1: unknown): Ref<Dyn> => stdCall("time.Unix", a0, a1),
+};

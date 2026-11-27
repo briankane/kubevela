@@ -64,7 +64,7 @@ var rsLang = lang{
 	key:    rsString,
 	call:   func(fn string, args ...string) string { return fn + "(" + strings.Join(args, ", ") + ")" },
 	method: func(recv, m string) string { return recv + "." + m },
-	names: map[string]string{"cue": "cue", "isSet": "is_set()", "isUnset": "is_unset()", "eq": "eq", "ne": "ne", "not": "not", "and": "and", "or": "or",
+	names: map[string]string{"cue": "cue", "satisfies": "satisfies", "step": "step_order", "isSet": "is_set()", "isUnset": "is_unset()", "eq": "eq", "ne": "ne", "not": "not", "and": "and", "or": "or",
 		"all": "all!", "with": "with", "marked": "marked", "let": "Let", "if": "If", "rawParam": "raw_param", "decl": "decl", "orElse": "or_else", "optional": "optional", "required": "required", "markers": "markers!", "usage": "usage", "patchKey": "patch_key",
 		"patchStrategy": "patch_strategy", "sensitive": "sensitive", "defaultFrom": "default_from",
 		"intDiv": "int_div", "intMod": "int_mod", "intQuo": "int_quo", "intRem": "int_rem", "slice": "slice", "sliceFrom": "slice_from", "sliceTo": "slice_to", "bottom": "bottom", "bytes": "bytes", "add": "add", "sub": "sub", "mul": "mul", "div": "div", "neg": "neg", "gt": "gt", "ge": "ge", "lt": "lt", "le": "le", "matches": "matches", "notMatches": "not_matches", "len": "len", "at": "at", "listFor": "list_for", "listForKV": "list_for_kv", "objFor": "obj_for", "objForKV": "obj_for_kv", "thenFor": "then_for", "thenForKV": "then_for_kv", "onlyIf": "only_if", "letIn": "let_in",

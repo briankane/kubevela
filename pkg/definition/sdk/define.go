@@ -302,6 +302,9 @@ func (t Type) Max(n any) Type   { return t.constrain("<=", n) }
 func (t Type) Above(n any) Type { return t.constrain(">", n) }
 func (t Type) Below(n any) Type { return t.constrain("<", n) }
 
+// NotEqual excludes the value v.
+func (t Type) NotEqual(v any) Type { return t.constrain("!=", v) }
+
 func (t Type) constrain(op string, v any) Type { return Type{All(t, Cue(op+cueOf(v)))} }
 
 // StringType, IntType, BoolType and NumberType are the scalar types;
@@ -313,6 +316,26 @@ var (
 	NumberType = Type{Cue("number")}
 	AnyType    = Type{Cue("_")}
 	ObjectType = Type{Cue("{...}")}
+)
+
+// Int8Type to RuneType are CUE's numbers of a size or kind: int64, uint8,
+// float32 and the rest.
+var (
+	Int8Type    = Type{Cue("int8")}
+	Int16Type   = Type{Cue("int16")}
+	Int32Type   = Type{Cue("int32")}
+	Int64Type   = Type{Cue("int64")}
+	Int128Type  = Type{Cue("int128")}
+	UintType    = Type{Cue("uint")}
+	Uint8Type   = Type{Cue("uint8")}
+	Uint16Type  = Type{Cue("uint16")}
+	Uint32Type  = Type{Cue("uint32")}
+	Uint64Type  = Type{Cue("uint64")}
+	Uint128Type = Type{Cue("uint128")}
+	FloatType   = Type{Cue("float")}
+	Float32Type = Type{Cue("float32")}
+	Float64Type = Type{Cue("float64")}
+	RuneType    = Type{Cue("rune")}
 )
 
 // ListType is a list of elem: a Type, a Definition or an object of types.
@@ -411,20 +434,41 @@ func (n Noted) Sensitive() Noted             { return n.line("+sensitive") }
 // Comment adds text to the field's doc comment.
 func (n Noted) Comment(text string) Noted { return n.line(text) }
 
-// unnote is o with each Noted value as its field and the field's doc comment.
+// Stepped is a workflow step's task with its place in the step's order, as
+// StepOrder builds it.
+type Stepped struct {
+	n int
+	v any
+}
+
+// StepOrder is task as the nth of a step's tasks: the workflow engine runs
+// a step's tasks in this order.
+func StepOrder(n int, task any) Stepped { return Stepped{n: n, v: task} }
+
+// unnote is o with each Noted value as its field and the field's doc
+// comment, and each Stepped value as its field and the field's @step.
 func unnote(o Obj) Obj {
 	out := make(Obj, 0, len(o))
 	for _, kv := range o {
-		n, ok := kv[1].(Noted)
-		if !ok {
-			out = append(out, kv)
-			continue
-		}
 		key, _ := kv[0].(string)
 		if name, isName := kv[0].(interface{ Cue() string }); isName {
 			key = name.Cue()
 		}
-		out = append(out, KV{"$doc " + key, strings.Join(n.lines, "\n")}, KV{kv[0], n.v})
+		v := kv[1]
+		for {
+			if n, ok := v.(Noted); ok {
+				out = append(out, KV{"$doc " + key, strings.Join(n.lines, "\n")})
+				v = n.v
+				continue
+			}
+			if s, ok := v.(Stepped); ok {
+				out = append(out, KV{"$attr " + key, fmt.Sprintf("@step(%d)", s.n)})
+				v = s.v
+				continue
+			}
+			break
+		}
+		out = append(out, KV{kv[0], v})
 	}
 	return out
 }

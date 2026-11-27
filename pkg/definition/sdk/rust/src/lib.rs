@@ -59,6 +59,8 @@ pub enum Value {
     Carried(String, Box<Value>),
     /// A field's value with the field's doc comment.
     Noted(String, Box<Value>),
+    /// A workflow step's task with its @step, as step_order builds it.
+    Stepped(i64, Box<Value>),
     /// A value with where the author's code made it, when origins are on.
     At(String, Box<Value>),
 }
@@ -640,6 +642,14 @@ pub fn not_matches(s: impl IntoValue, re: impl IntoValue) -> Cue {
     binary("!~", s, re)
 }
 
+/// satisfies is whether v is a value of the type t; is is the same.
+pub fn satisfies(v: impl IntoValue, t: SchemaType) -> Cue {
+    Cue(format!("(({} & {}) != _|_)", cue_of(v), cue_of(t)), None)
+}
+pub fn is(v: impl IntoValue, t: SchemaType) -> Cue {
+    satisfies(v, t)
+}
+
 /// add, sub, mul and div are arithmetic; add also joins two strings or two
 /// lists.
 pub fn add(a: impl IntoValue, b: impl IntoValue) -> Cue {
@@ -1087,7 +1097,7 @@ pub(crate) fn selector(path: &str, key: &str) -> String {
 pub(crate) fn cue_of(v: impl IntoValue) -> String {
     match v.into_value() {
         Value::Cue(s) => s,
-        Value::When(_, inner) | Value::Noted(_, inner) | Value::At(_, inner) => cue_of(*inner),
+        Value::When(_, inner) | Value::Noted(_, inner) | Value::Stepped(_, inner) | Value::At(_, inner) => cue_of(*inner),
         Value::List(xs) => {
             // A list holding a loop or a conditional element is a document.
             let loops = xs.iter().any(|x| matches!(x, Value::Loop(..) | Value::When(..) | Value::Carried(..)));
@@ -1136,7 +1146,7 @@ pub fn to_json(v: &Value) -> String {
         Value::Float(f) => f.to_string(),
         Value::Str(s) => quote(s),
         Value::Cue(s) => format!("{{\"$cue\":{}}}", quote(s)),
-        Value::When(_, inner) | Value::Noted(_, inner) => to_json(inner),
+        Value::When(_, inner) | Value::Noted(_, inner) | Value::Stepped(_, inner) => to_json(inner),
         // An origin is a field of the object it is on; a scalar has none.
         Value::At(at, inner) => match to_json(inner) {
             s if s == "{}" => format!("{{\"$at\":{}}}", quote(at)),
@@ -1150,9 +1160,24 @@ pub fn to_json(v: &Value) -> String {
         Value::Obj(fs) => format!(
             "{{{}}}",
             fs.iter()
-                .flat_map(|(k, x)| match x {
-                    Value::Noted(doc, inner) => vec![(format!("$doc {k}"), Value::Str(doc.clone())), (k.clone(), (**inner).clone())],
-                    x => vec![(k.clone(), x.clone())],
+                .flat_map(|(k, x)| {
+                    let mut out = Vec::new();
+                    let mut x = x;
+                    loop {
+                        match x {
+                            Value::Noted(doc, inner) => {
+                                out.push((format!("$doc {k}"), Value::Str(doc.clone())));
+                                x = inner;
+                            }
+                            Value::Stepped(n, inner) => {
+                                out.push((format!("$attr {k}"), Value::Str(format!("@step({n})"))));
+                                x = inner;
+                            }
+                            _ => break,
+                        }
+                    }
+                    out.push((k.clone(), x.clone()));
+                    out
                 })
                 .map(|(k, x)| match &x {
                     Value::When(c, inner) => format!("{}:{{{}:{}}}", quote(&format!("$if {c}")), quote(&k), to_json(inner)),
@@ -1199,6 +1224,10 @@ impl SchemaType {
     pub fn below(self, n: impl IntoValue) -> SchemaType {
         self.constrain("<", n)
     }
+    /// not_equal excludes the value v.
+    pub fn not_equal(self, v: impl IntoValue) -> SchemaType {
+        self.constrain("!=", v)
+    }
     fn constrain(self, op: &str, v: impl IntoValue) -> SchemaType {
         SchemaType(all![self, Value::Cue(format!("{op}{}", cue_of(v)))])
     }
@@ -1233,6 +1262,53 @@ pub fn any_type() -> SchemaType {
 }
 pub fn object_type() -> SchemaType {
     cue_type("{...}")
+}
+/// int8_type to rune_type are CUE's numbers of a size or kind: int64, uint8,
+/// float32 and the rest.
+pub fn int8_type() -> SchemaType {
+    cue_type("int8")
+}
+pub fn int16_type() -> SchemaType {
+    cue_type("int16")
+}
+pub fn int32_type() -> SchemaType {
+    cue_type("int32")
+}
+pub fn int64_type() -> SchemaType {
+    cue_type("int64")
+}
+pub fn int128_type() -> SchemaType {
+    cue_type("int128")
+}
+pub fn uint_type() -> SchemaType {
+    cue_type("uint")
+}
+pub fn uint8_type() -> SchemaType {
+    cue_type("uint8")
+}
+pub fn uint16_type() -> SchemaType {
+    cue_type("uint16")
+}
+pub fn uint32_type() -> SchemaType {
+    cue_type("uint32")
+}
+pub fn uint64_type() -> SchemaType {
+    cue_type("uint64")
+}
+pub fn uint128_type() -> SchemaType {
+    cue_type("uint128")
+}
+pub fn float_type() -> SchemaType {
+    cue_type("float")
+}
+pub fn float32_type() -> SchemaType {
+    cue_type("float32")
+}
+pub fn float64_type() -> SchemaType {
+    cue_type("float64")
+}
+pub fn rune_type() -> SchemaType {
+    cue_type("rune")
 }
 
 /// list_type is a list of elem: a type, a def or an object of types.
@@ -1410,4 +1486,10 @@ impl IntoValue for Marked {
     fn into_value(self) -> Value {
         Value::Noted(self.lines.join("\n"), Box::new(self.value))
     }
+}
+
+/// step_order is task as the nth of a step's tasks: the workflow engine
+/// runs a step's tasks in this order.
+pub fn step_order(n: i64, task: impl IntoValue) -> Value {
+    Value::Stepped(n, Box::new(task.into_value()))
 }

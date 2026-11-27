@@ -55,6 +55,10 @@ var stdlib = []stdPkg{
 	{"base64", "encoding/base64", "Base64", []stdFn{{"Decode", 2}, {"Encode", 2}}},
 	{"math", "math", "Math", []stdFn{{"Abs", 1}, {"Ceil", 1}, {"Floor", 1}, {"Round", 1}}},
 	{"regexp", "regexp", "Regexp", []stdFn{{"Find", 2}, {"FindAll", 3}, {"Match", 2}, {"ReplaceAll", 3}}},
+	// Each path function takes the OS as a last argument CUE defaults to
+	// Unix, so the SDKs call it with the path alone.
+	{"path", "path", "Path", []stdFn{{"Base", 1}, {"Clean", 1}, {"Dir", 1}, {"Ext", 1}, {"IsAbs", 1}, {"Join", 1}}},
+	{"time", "time", "Time", []stdFn{{"FormatString", 2}, {"Parse", 2}, {"ParseDuration", 1}, {"Unix", 2}}},
 }
 
 // stdlibFunc is the function fn of the package at path, if the SDKs have it.
@@ -76,7 +80,7 @@ func stdlibFunc(path, fn string) (*stdPkg, stdFn) {
 // Python builtin or module.
 func stdlibPyName(pkg string) string {
 	switch pkg {
-	case "list", "json", "base64", "math":
+	case "list", "json", "base64", "math", "time":
 		return pkg + "_"
 	}
 	return pkg

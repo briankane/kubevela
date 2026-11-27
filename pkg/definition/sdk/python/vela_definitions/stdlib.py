@@ -340,3 +340,67 @@ class _Regexp:
 
 
 regexp = _Regexp()
+
+
+class _Path:
+    """CUE's path package."""
+
+    @staticmethod
+    def base(a0: Any) -> Dyn:
+        """Base is CUE's path.Base."""
+        return std_call("path.Base", a0)
+
+    @staticmethod
+    def clean(a0: Any) -> Dyn:
+        """Clean is CUE's path.Clean."""
+        return std_call("path.Clean", a0)
+
+    @staticmethod
+    def dir(a0: Any) -> Dyn:
+        """Dir is CUE's path.Dir."""
+        return std_call("path.Dir", a0)
+
+    @staticmethod
+    def ext(a0: Any) -> Dyn:
+        """Ext is CUE's path.Ext."""
+        return std_call("path.Ext", a0)
+
+    @staticmethod
+    def is_abs(a0: Any) -> Dyn:
+        """Is_abs is CUE's path.IsAbs."""
+        return std_call("path.IsAbs", a0)
+
+    @staticmethod
+    def join(a0: Any) -> Dyn:
+        """Join is CUE's path.Join."""
+        return std_call("path.Join", a0)
+
+
+path = _Path()
+
+
+class _Time:
+    """CUE's time package."""
+
+    @staticmethod
+    def format_string(a0: Any, a1: Any) -> Dyn:
+        """Format_string is CUE's time.FormatString."""
+        return std_call("time.FormatString", a0, a1)
+
+    @staticmethod
+    def parse(a0: Any, a1: Any) -> Dyn:
+        """Parse is CUE's time.Parse."""
+        return std_call("time.Parse", a0, a1)
+
+    @staticmethod
+    def parse_duration(a0: Any) -> Dyn:
+        """Parse_duration is CUE's time.ParseDuration."""
+        return std_call("time.ParseDuration", a0)
+
+    @staticmethod
+    def unix(a0: Any, a1: Any) -> Dyn:
+        """Unix is CUE's time.Unix."""
+        return std_call("time.Unix", a0, a1)
+
+
+time_ = _Time()

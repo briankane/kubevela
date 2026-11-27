@@ -319,3 +319,63 @@ pub mod regexp {
         std_call("regexp.ReplaceAll", vec![a0.into_value(), a1.into_value(), a2.into_value()])
     }
 }
+
+/// path is CUE's path package; a document imports it when it reads it.
+pub mod path {
+    use crate::{std_call, Cue, IntoValue};
+
+    /// base is CUE's path.Base.
+    pub fn base(a0: impl IntoValue) -> Cue {
+        std_call("path.Base", vec![a0.into_value()])
+    }
+
+    /// clean is CUE's path.Clean.
+    pub fn clean(a0: impl IntoValue) -> Cue {
+        std_call("path.Clean", vec![a0.into_value()])
+    }
+
+    /// dir is CUE's path.Dir.
+    pub fn dir(a0: impl IntoValue) -> Cue {
+        std_call("path.Dir", vec![a0.into_value()])
+    }
+
+    /// ext is CUE's path.Ext.
+    pub fn ext(a0: impl IntoValue) -> Cue {
+        std_call("path.Ext", vec![a0.into_value()])
+    }
+
+    /// is_abs is CUE's path.IsAbs.
+    pub fn is_abs(a0: impl IntoValue) -> Cue {
+        std_call("path.IsAbs", vec![a0.into_value()])
+    }
+
+    /// join is CUE's path.Join.
+    pub fn join(a0: impl IntoValue) -> Cue {
+        std_call("path.Join", vec![a0.into_value()])
+    }
+}
+
+/// time is CUE's time package; a document imports it when it reads it.
+pub mod time {
+    use crate::{std_call, Cue, IntoValue};
+
+    /// format_string is CUE's time.FormatString.
+    pub fn format_string(a0: impl IntoValue, a1: impl IntoValue) -> Cue {
+        std_call("time.FormatString", vec![a0.into_value(), a1.into_value()])
+    }
+
+    /// parse is CUE's time.Parse.
+    pub fn parse(a0: impl IntoValue, a1: impl IntoValue) -> Cue {
+        std_call("time.Parse", vec![a0.into_value(), a1.into_value()])
+    }
+
+    /// parse_duration is CUE's time.ParseDuration.
+    pub fn parse_duration(a0: impl IntoValue) -> Cue {
+        std_call("time.ParseDuration", vec![a0.into_value()])
+    }
+
+    /// unix is CUE's time.Unix.
+    pub fn unix(a0: impl IntoValue, a1: impl IntoValue) -> Cue {
+        std_call("time.Unix", vec![a0.into_value(), a1.into_value()])
+    }
+}

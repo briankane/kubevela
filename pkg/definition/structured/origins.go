@@ -239,7 +239,7 @@ func (o *Origins) object(dec *json.Decoder, path []string) ([]byte, error) {
 // there holds values at that path rather than elements: the document's
 // operators are not fields, so what they hold is at the path they are at.
 func originPath(path []string, key string) ([]string, bool) {
-	for _, p := range []string{"$doc ", "$let "} {
+	for _, p := range []string{"$doc ", "$attr ", "$let "} {
 		if name, ok := strings.CutPrefix(key, p); ok {
 			return append(append([]string{}, path...), name), false
 		}

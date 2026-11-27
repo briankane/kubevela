@@ -103,17 +103,17 @@ func fromLegacy(src string) (string, error) {
 }
 
 type legacyConverter struct {
-	name    string
-	role    string
-	m       *roleMapping // where the role's fields sit in the legacy form
-	whole   string       // what the template reads as parameter
+	name  string
+	role  string
+	m     *roleMapping // where the role's fields sit in the legacy form
+	whole string       // what the template reads as parameter
 	// wholeType is the parameter's type, where it is one type rather than
 	// named parameters.
 	wholeType ast.Expr
 	wholeDoc  string // its description, the field's doc comment
-	imports map[string]*ast.ImportSpec
-	top     []ast.Decl // #definitions lifted from the template
-	lets    []ast.Decl // helper fields, as lets
+	imports   map[string]*ast.ImportSpec
+	top       []ast.Decl // #definitions lifted from the template
+	lets      []ast.Decl // helper fields, as lets
 }
 
 func (c *legacyConverter) addImport(s *ast.ImportSpec) {

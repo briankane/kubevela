@@ -6,7 +6,7 @@ import json
 import re
 from typing import Any, Callable, Dict, Generic, Sequence, Tuple, TypeVar
 
-from .core import Action, Loop, Marked, P, Ref, Val, _Carried, _cue, _loop_var, _name_loop_vars, _origin, _publish, _When, _with_origin, marked
+from .core import Action, Loop, Marked, P, Ref, Stepped, Val, _Carried, _cue, _loop_var, _name_loop_vars, _origin, _publish, _When, _with_origin, marked, step_order
 
 NULL: Ref[Any] = Ref("null")
 """CUE's null: a None is left out of a published dict."""
@@ -118,6 +118,14 @@ def matches(s: Any, regexp: Any) -> Ref[bool]:
 def not_matches(s: Any, regexp: Any) -> Ref[bool]:
     """Whether the string s does not match the regular expression."""
     return Ref(f"({_cue(s)} !~ {_cue(regexp)})")
+
+
+def satisfies(v: Any, t: "SchemaType") -> Ref[bool]:
+    """Whether v is a value of the type t; is_ is the same."""
+    return Ref(f"(({_cue(v)} & {_cue(t)}) != _|_)")
+
+
+is_ = satisfies
 
 
 def add(a: Any, b: Any) -> Dyn:
@@ -401,6 +409,10 @@ class SchemaType:
         """A number less than n."""
         return self._constrain("<", n)
 
+    def not_equal(self, v: Any) -> SchemaType:
+        """Any value of the type but v."""
+        return self._constrain("!=", v)
+
     def _constrain(self, op: str, v: Any) -> SchemaType:
         return SchemaType({"$and": [self, {"$cue": op + _cue(v)}]})
 
@@ -419,6 +431,23 @@ number_type = SchemaType({"$cue": "number"})
 any_type = SchemaType({"$cue": "_"})
 """Any value."""
 object_type = SchemaType({"$cue": "{...}"})
+# int8_type to rune_type are CUE's numbers of a size or kind: int64, uint8,
+# float32 and the rest.
+int8_type = SchemaType({"$cue": "int8"})
+int16_type = SchemaType({"$cue": "int16"})
+int32_type = SchemaType({"$cue": "int32"})
+int64_type = SchemaType({"$cue": "int64"})
+int128_type = SchemaType({"$cue": "int128"})
+uint_type = SchemaType({"$cue": "uint"})
+uint8_type = SchemaType({"$cue": "uint8"})
+uint16_type = SchemaType({"$cue": "uint16"})
+uint32_type = SchemaType({"$cue": "uint32"})
+uint64_type = SchemaType({"$cue": "uint64"})
+uint128_type = SchemaType({"$cue": "uint128"})
+float_type = SchemaType({"$cue": "float"})
+float32_type = SchemaType({"$cue": "float32"})
+float64_type = SchemaType({"$cue": "float64"})
+rune_type = SchemaType({"$cue": "rune"})
 """Any object."""
 
 

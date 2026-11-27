@@ -29,7 +29,6 @@ import (
 	"github.com/oam-dev/kubevela/pkg/definition/structured"
 )
 
-
 // Every shipped legacy definition converts to a vela/definition file
 // with its header and parameters, which passes its shipped tests.
 func TestLegacyDefinitionsConvert(t *testing.T) {

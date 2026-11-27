@@ -254,9 +254,16 @@ function publishable(v: unknown): unknown {
   const out: Record<string, unknown> = {};
   for (const [k, entry] of Object.entries(v)) {
     let x = entry;
-    if (x instanceof Marked) {
-      out["$doc " + k] = x.lines.join("\n");
-      x = x.value;
+    for (;;) {
+      if (x instanceof Marked) {
+        out["$doc " + k] = x.lines.join("\n");
+        x = x.value;
+      } else if (x instanceof Stepped) {
+        out["$attr " + k] = `@step(${x.n})`;
+        x = x.value;
+      } else {
+        break;
+      }
     }
     const xr = x as Record<string | symbol, unknown> | null;
     let when: string | undefined;
@@ -394,6 +401,9 @@ export function le(a: unknown, b: unknown): Ref<boolean> { return ref(`(${cueOf(
 /** matches and notMatches are whether a string matches a regular expression, or does not. */
 export function matches(s: unknown, re: unknown): Ref<boolean> { return ref(`(${cueOf(s)} =~ ${cueOf(re)})`); }
 export function notMatches(s: unknown, re: unknown): Ref<boolean> { return ref(`(${cueOf(s)} !~ ${cueOf(re)})`); }
+/** satisfies is whether v is a value of the type t; is is the same. */
+export function satisfies(v: unknown, t: SchemaType): Ref<boolean> { return ref(`((${cueOf(v)} & ${cueOf(t)}) != _|_)`); }
+export const is = satisfies;
 
 /** add, sub, mul and div are arithmetic; add also joins two strings or two lists. */
 export function add(a: unknown, b: unknown): Ref<Dyn> { return ref(`(${cueOf(a)} + ${cueOf(b)})`); }
@@ -650,6 +660,8 @@ export class SchemaType {
   max(n: number): SchemaType { return this.constrain("<=", n); }
   above(n: number): SchemaType { return this.constrain(">", n); }
   below(n: number): SchemaType { return this.constrain("<", n); }
+  /** notEqual excludes the value v. */
+  notEqual(v: unknown): SchemaType { return this.constrain("!=", v); }
   private constrain(op: string, v: unknown): SchemaType { return new SchemaType({ $and: [this, { $cue: op + cueOf(v) }] }); }
   toJSON(): unknown { return this.doc; }
 }
@@ -661,6 +673,22 @@ export const boolType = new SchemaType({ $cue: "bool" });
 export const numberType = new SchemaType({ $cue: "number" });
 export const anyType = new SchemaType({ $cue: "_" });
 export const objectType = new SchemaType({ $cue: "{...}" });
+/** int8Type to runeType are CUE's numbers of a size or kind: int64, uint8, float32 and the rest. */
+export const int8Type = new SchemaType({ $cue: "int8" });
+export const int16Type = new SchemaType({ $cue: "int16" });
+export const int32Type = new SchemaType({ $cue: "int32" });
+export const int64Type = new SchemaType({ $cue: "int64" });
+export const int128Type = new SchemaType({ $cue: "int128" });
+export const uintType = new SchemaType({ $cue: "uint" });
+export const uint8Type = new SchemaType({ $cue: "uint8" });
+export const uint16Type = new SchemaType({ $cue: "uint16" });
+export const uint32Type = new SchemaType({ $cue: "uint32" });
+export const uint64Type = new SchemaType({ $cue: "uint64" });
+export const uint128Type = new SchemaType({ $cue: "uint128" });
+export const floatType = new SchemaType({ $cue: "float" });
+export const float32Type = new SchemaType({ $cue: "float32" });
+export const float64Type = new SchemaType({ $cue: "float64" });
+export const runeType = new SchemaType({ $cue: "rune" });
 
 /** listType is a list of elem: a type, a def or an object of types. */
 export function listType(elem: unknown): SchemaType { return new SchemaType({ $listOf: elem }); }
@@ -746,3 +774,11 @@ export class Marked {
 
 /** marked is v as a field's value, with the field's markers added by Marked's methods: marked(env).patchKey("name"). */
 export function marked(v: unknown): Marked { return new Marked(v); }
+
+/** Stepped is a workflow step's task with its place in the step's order, as stepOrder builds it. */
+export class Stepped {
+  constructor(readonly n: number, readonly value: unknown) {}
+}
+
+/** stepOrder is task as the nth of a step's tasks: the workflow engine runs a step's tasks in this order. */
+export function stepOrder(n: number, task: unknown): Stepped { return new Stepped(n, task); }

@@ -311,6 +311,22 @@ def _publish(v: Any) -> Any:
     return v
 
 
+class Stepped:
+    """A workflow step's task with its place in the step's order, as
+    step_order builds it."""
+
+    __slots__ = ("n", "value")
+
+    def __init__(self, n: int, value: Any) -> None:
+        self.n, self.value = n, value
+
+
+def step_order(n: int, task: Any) -> Stepped:
+    """task as the nth of a step's tasks: the workflow engine runs a step's
+    tasks in this order."""
+    return Stepped(n, task)
+
+
 class Marked:
     """A field's value with the field's markers and comments, as marked
     builds it."""
@@ -356,8 +372,11 @@ def _publish_fields(fields: Dict[str, Any]) -> Dict[str, Any]:
         name = key._path if isinstance(key, Ref) else key
         if x is None:
             continue
-        if isinstance(x, Marked):
-            out["$doc " + name] = "\n".join(x.lines)
+        while isinstance(x, (Marked, Stepped)):
+            if isinstance(x, Marked):
+                out["$doc " + name] = "\n".join(x.lines)
+            else:
+                out["$attr " + name] = f"@step({x.n})"
             x = x.value
         cond = _condition(x)
         if cond:

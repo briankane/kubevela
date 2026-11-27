@@ -209,3 +209,43 @@ func (stdRegexp) Match(a0 any, a1 any) Dyn { return stdCall("regexp.Match", a0, 
 
 // ReplaceAll is CUE's regexp.ReplaceAll.
 func (stdRegexp) ReplaceAll(a0 any, a1 any, a2 any) Dyn { return stdCall("regexp.ReplaceAll", a0, a1, a2) }
+
+// Path is CUE's path package; a document imports it when it reads it.
+var Path stdPath
+
+type stdPath struct{}
+
+// Base is CUE's path.Base.
+func (stdPath) Base(a0 any) Dyn { return stdCall("path.Base", a0) }
+
+// Clean is CUE's path.Clean.
+func (stdPath) Clean(a0 any) Dyn { return stdCall("path.Clean", a0) }
+
+// Dir is CUE's path.Dir.
+func (stdPath) Dir(a0 any) Dyn { return stdCall("path.Dir", a0) }
+
+// Ext is CUE's path.Ext.
+func (stdPath) Ext(a0 any) Dyn { return stdCall("path.Ext", a0) }
+
+// IsAbs is CUE's path.IsAbs.
+func (stdPath) IsAbs(a0 any) Dyn { return stdCall("path.IsAbs", a0) }
+
+// Join is CUE's path.Join.
+func (stdPath) Join(a0 any) Dyn { return stdCall("path.Join", a0) }
+
+// Time is CUE's time package; a document imports it when it reads it.
+var Time stdTime
+
+type stdTime struct{}
+
+// FormatString is CUE's time.FormatString.
+func (stdTime) FormatString(a0 any, a1 any) Dyn { return stdCall("time.FormatString", a0, a1) }
+
+// Parse is CUE's time.Parse.
+func (stdTime) Parse(a0 any, a1 any) Dyn { return stdCall("time.Parse", a0, a1) }
+
+// ParseDuration is CUE's time.ParseDuration.
+func (stdTime) ParseDuration(a0 any) Dyn { return stdCall("time.ParseDuration", a0) }
+
+// Unix is CUE's time.Unix.
+func (stdTime) Unix(a0 any, a1 any) Dyn { return stdCall("time.Unix", a0, a1) }

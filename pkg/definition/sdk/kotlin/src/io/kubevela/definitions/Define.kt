@@ -287,6 +287,9 @@ fun le(a: Any?, b: Any?): Ref<Boolean> = Ref("(" + cueOf(a) + " <= " + cueOf(b) 
 /** matches and notMatches are whether a string matches a regular expression, or does not. */
 fun matches(s: Any?, re: Any?): Ref<Boolean> = Ref("(" + cueOf(s) + " =~ " + cueOf(re) + ")")
 fun notMatches(s: Any?, re: Any?): Ref<Boolean> = Ref("(" + cueOf(s) + " !~ " + cueOf(re) + ")")
+/** satisfies is whether v is a value of the type t; `is` is the same. */
+fun satisfies(v: Any?, t: SchemaType): Ref<Boolean> = Ref("((" + cueOf(v) + " & " + cueOf(t) + ") != _|_)")
+fun `is`(v: Any?, t: SchemaType): Ref<Boolean> = satisfies(v, t)
 
 /** add, sub, mul and div are arithmetic; add also joins two strings or two lists. */
 fun add(a: Any?, b: Any?): Ref<Nothing> = Ref("(" + cueOf(a) + " + " + cueOf(b) + ")")
@@ -518,7 +521,7 @@ fun toJson(v: Any?): String = when (v) {
     is Float -> toJson(v.toDouble())
     is Number -> v.toString()
     // A value present only when a condition holds is its field under that condition.
-    is Obj -> v.fields.flatMap { (k, x) -> if (x is Marked) listOf("\$doc $k" to x.lines.joinToString("\n"), k to x.value) else listOf(k to x) }
+    is Obj -> v.fields.flatMap { (k, x) -> unwrapped(k, x) }
         .joinToString(",", "{", "}") { (k, x) ->
         when {
             x is When<*> -> quote("\$if " + x.cond) + ":" + toJson(obj(k to x.v))
@@ -551,6 +554,8 @@ class SchemaType internal constructor(private val doc: Any?) : Published {
     fun max(n: Number): SchemaType = constrain("<=", n)
     fun above(n: Number): SchemaType = constrain(">", n)
     fun below(n: Number): SchemaType = constrain("<", n)
+    /** notEqual excludes the value v. */
+    fun notEqual(v: Any?): SchemaType = constrain("!=", v)
     private fun constrain(op: String, v: Any?): SchemaType = SchemaType(all(this, cue(op + cueOf(v))))
     override fun publish(): Any? = doc
 }
@@ -562,6 +567,22 @@ class SchemaType internal constructor(private val doc: Any?) : Published {
 @JvmField val numberType = SchemaType(cue("number"))
 @JvmField val anyType = SchemaType(cue("_"))
 @JvmField val objectType = SchemaType(cue("{...}"))
+/** int8Type to runeType are CUE's numbers of a size or kind: int64, uint8, float32 and the rest. */
+@JvmField val int8Type = SchemaType(cue("int8"))
+@JvmField val int16Type = SchemaType(cue("int16"))
+@JvmField val int32Type = SchemaType(cue("int32"))
+@JvmField val int64Type = SchemaType(cue("int64"))
+@JvmField val int128Type = SchemaType(cue("int128"))
+@JvmField val uintType = SchemaType(cue("uint"))
+@JvmField val uint8Type = SchemaType(cue("uint8"))
+@JvmField val uint16Type = SchemaType(cue("uint16"))
+@JvmField val uint32Type = SchemaType(cue("uint32"))
+@JvmField val uint64Type = SchemaType(cue("uint64"))
+@JvmField val uint128Type = SchemaType(cue("uint128"))
+@JvmField val floatType = SchemaType(cue("float"))
+@JvmField val float32Type = SchemaType(cue("float32"))
+@JvmField val float64Type = SchemaType(cue("float64"))
+@JvmField val runeType = SchemaType(cue("rune"))
 
 /** listType is a list of elem: a type, a def or an object of types. */
 fun listType(elem: Any?): SchemaType = SchemaType(obj("\$listOf" to elem))
@@ -643,3 +664,16 @@ class Marked internal constructor(val value: Any?, val lines: List<String> = lis
 
 /** marked is v as a field's value, with the field's markers added by Marked's methods: marked(env).patchKey("name"). */
 fun marked(v: Any?): Marked = Marked(v)
+
+/** Stepped is a workflow step's task with its place in the step's order, as stepOrder builds it. */
+class Stepped internal constructor(val n: Int, val value: Any?)
+
+/** stepOrder is task as the nth of a step's tasks: the workflow engine runs a step's tasks in this order. */
+fun stepOrder(n: Int, task: Any?): Stepped = Stepped(n, task)
+
+/** unwrapped is field k as its value, after the $doc of each Marked and the $attr of each Stepped around it. */
+private fun unwrapped(k: String, v: Any?): List<Pair<String, Any?>> = when (v) {
+    is Marked -> listOf("\$doc $k" to v.lines.joinToString("\n")) + unwrapped(k, v.value)
+    is Stepped -> listOf("\$attr $k" to "@step(${v.n})") + unwrapped(k, v.value)
+    else -> listOf(k to v)
+}
