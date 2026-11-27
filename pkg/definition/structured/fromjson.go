@@ -76,7 +76,14 @@ func FromJSON(doc []byte) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	body, err := jsonToCUE(json.NewDecoder(bytes.NewReader(d.Spec)))
+	spec, _, err := stripOrigins(d.Spec)
+	if err != nil {
+		return "", fmt.Errorf("%s: %w", d.Name, err)
+	}
+	if d.Helpers, _, err = stripOrigins(d.Helpers); err != nil {
+		return "", fmt.Errorf("%s: helpers: %w", d.Name, err)
+	}
+	body, err := jsonToCUE(json.NewDecoder(bytes.NewReader(spec)))
 	if err != nil {
 		return "", fmt.Errorf("%s: %w", d.Name, err)
 	}

@@ -369,7 +369,7 @@ func definitionMember(raw json.RawMessage, name string, compile structured.Compi
 		}
 		return def.Object, def.GetType(), nil
 	default:
-		return nil, "", fmt.Errorf("%s %q: %w", head.Kind, head.Name, err)
+		return nil, "", structured.Trace(raw, fmt.Errorf("%s %q: %w", head.Kind, head.Name, err))
 	}
 }
 

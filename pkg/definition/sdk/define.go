@@ -41,7 +41,7 @@ type Def struct {
 
 // Define is the document of d.
 func Define(d Def) ([]byte, error) {
-	doc, err := json.Marshal(Obj{{"kind", d.Kind}, {"name", d.Name}, {"imports", d.Imports}, {"helpers", d.Helpers}, {"spec", d.Spec}})
+	doc, err := json.Marshal(withOrigin(Obj{{"kind", d.Kind}, {"name", d.Name}, {"imports", d.Imports}, {"helpers", d.Helpers}, {"spec", d.Spec}}, callSite()))
 	return nameLoopVars(doc), err
 }
 
@@ -137,19 +137,24 @@ func marshalValue(v any) ([]byte, error) {
 
 // Dyn is a reference to a value of a type the SDK does not know: any field
 // of it reads further.
-type Dyn struct{ path string }
+type Dyn struct {
+	path string
+	// at is where the author's code made it, when origins are on.
+	at string
+}
 
 // P reads a parameter's value.
-func P(name string) Dyn { return Dyn{selector("params", name) + ".value"} }
+func P(name string) Dyn { return Dyn{path: selector("params", name) + ".value", at: callSite()} }
 
 // Ctx reads the context.
-func Ctx() Dyn { return Dyn{"context"} }
+func Ctx() Dyn { return Dyn{path: "context"} }
 
 // Get reads the field at keys, one inside the next: Get("spec", "template").
 func (d Dyn) Get(keys ...string) Dyn {
 	for _, k := range keys {
-		d = Dyn{selector(d.path, k)}
+		d = Dyn{path: selector(d.path, k)}
 	}
+	d.at = callSite()
 	return d
 }
 
@@ -157,7 +162,12 @@ func (d Dyn) Get(keys ...string) Dyn {
 func (d Dyn) Cue() string { return d.path }
 
 // MarshalJSON writes the reference.
-func (d Dyn) MarshalJSON() ([]byte, error) { return json.Marshal(map[string]string{"$cue": d.path}) }
+func (d Dyn) MarshalJSON() ([]byte, error) {
+	if d.at != "" {
+		return json.Marshal(Obj{{"$cue", d.path}, {"$at", d.at}})
+	}
+	return json.Marshal(map[string]string{"$cue": d.path})
+}
 
 func (Dyn) val(bool) {}
 
@@ -172,7 +182,7 @@ func (d Dyn) Eq(v any) Ref[bool] { return Ref[bool]{path: "(" + d.path + " == " 
 func (d Dyn) Ne(v any) Ref[bool] { return Ref[bool]{path: "(" + d.path + " != " + cueOf(v) + ")"} }
 
 // Raw is CUE written as is, read further like any reference.
-func Raw(src string) Dyn { return Dyn{src} }
+func Raw(src string) Dyn { return Dyn{path: src} }
 
 // Eq and Ne compare any two values.
 func Eq(a, b any) Ref[bool] { return Ref[bool]{path: "(" + cueOf(a) + " == " + cueOf(b) + ")"} }
@@ -206,7 +216,7 @@ func (o Obj) With(vs ...any) Obj { return All(append([]any{o}, vs...)...) }
 
 // Call is a package function called with params: list its package in Imports.
 func Call[P, R, RR any](a Action[P, R, RR], params P) Obj {
-	return All(Cue(a.action), Obj{{"$params", publish(reflect.ValueOf(params))}})
+	return withOrigin(All(Cue(a.action), Obj{{"$params", publish(reflect.ValueOf(params))}}), callSite())
 }
 
 // Decl declares parameters: each value a Param, or a RawParam.
@@ -223,6 +233,9 @@ func Decl(params Obj) Obj {
 			if typ != nil {
 				doc.(map[string]any)["type"] = publish(reflect.ValueOf(typ))
 			}
+			if at := p.(interface{ origin() string }).origin(); at != "" {
+				doc.(map[string]any)["$at"] = at
+			}
 			out = append(out, KV{kv[0], doc})
 		default:
 			out = append(out, kv)
@@ -232,16 +245,19 @@ func Decl(params Obj) Obj {
 }
 
 func (p Param[T]) declared() (Parameter, any) { return p.decl, p.typ }
+func (p Param[T]) origin() string             { return p.at }
 
 // RawParam is a parameter declared in CUE as is.
 func RawParam(src string) Cue { return Cue(src) }
 
 // CueType declares a parameter of a CUE type the SDK has no Go type for.
-func CueType(src string) Param[any] { return Param[any]{decl: Parameter{Type: Cue(src)}} }
+func CueType(src string) Param[any] {
+	return Param[any]{decl: Parameter{Type: Cue(src)}, at: callSite()}
+}
 
 // ParamOf declares a parameter of the type t: a Type, a Definition or an
 // object of types.
-func ParamOf(t any) Param[any] { return Param[any]{typ: t} }
+func ParamOf(t any) Param[any] { return Param[any]{typ: t, at: callSite()} }
 
 // DefaultFrom makes the parameter present with v, a reference such as the
 // context's namespace, unless a user sets it.
@@ -330,32 +346,32 @@ func EnumType(values ...string) Type {
 // The definition package's schemas: a role, a parameter, a role's
 // parameters and a status.
 var (
-	ComponentSchema    = Dyn{"definition.#Component"}
-	TraitSchema        = Dyn{"definition.#Trait"}
-	PolicySchema       = Dyn{"definition.#Policy"}
-	WorkflowStepSchema = Dyn{"definition.#WorkflowStep"}
-	SourceSchema       = Dyn{"definition.#Source"}
-	ParameterSchema    = Dyn{"definition.#Parameter"}
-	ParamsSchema       = Dyn{"definition.#Params"}
-	StatusSchema       = Dyn{"definition.#Status"}
+	ComponentSchema    = Dyn{path: "definition.#Component"}
+	TraitSchema        = Dyn{path: "definition.#Trait"}
+	PolicySchema       = Dyn{path: "definition.#Policy"}
+	WorkflowStepSchema = Dyn{path: "definition.#WorkflowStep"}
+	SourceSchema       = Dyn{path: "definition.#Source"}
+	ParameterSchema    = Dyn{path: "definition.#Parameter"}
+	ParamsSchema       = Dyn{path: "definition.#Params"}
+	StatusSchema       = Dyn{path: "definition.#Status"}
 )
 
 // OrElse is v when it is set, otherwise d.
 func OrElse(v, d any) Dyn {
 	src := cueOf(v)
-	return Dyn{"[if " + src + " != _|_ {" + src + "}, " + cueOf(d) + "][0]"}
+	return Dyn{path: "[if " + src + " != _|_ {" + src + "}, " + cueOf(d) + "][0]"}
 }
 
 // Local reads the let or for variable, or the field, name.
-func Local(name string) Dyn { return Dyn{name} }
+func Local(name string) Dyn { return Dyn{path: name} }
 
 // Definition is the definition name: a schema a definition declares for its own
 // use, which is no part of what it renders. It is a key as well as a value.
-func Definition(name string) Dyn { return Dyn{"#" + name} }
+func Definition(name string) Dyn { return Dyn{path: "#" + name} }
 
 // Hidden is the hidden field name: a value a definition keeps for its own
 // use, which is no part of what it renders. It is a key as well as a value.
-func Hidden(name string) Dyn { return Dyn{"_" + name} }
+func Hidden(name string) Dyn { return Dyn{path: "_" + name} }
 
 // kubeObject is o with apiVersion and kind first.
 func kubeObject(apiVersion, kind string, o Obj) Obj {

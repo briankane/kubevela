@@ -165,7 +165,7 @@ var loopVars atomic.Int64
 // loopVar is a variable of a loop, named once the document is whole, as
 // nameLoopVars names it.
 func loopVar(kind string) Dyn {
-	return Dyn{"~~" + kind + strconv.FormatInt(loopVars.Add(1), 10) + "~~"}
+	return Dyn{path: "~~" + kind + strconv.FormatInt(loopVars.Add(1), 10) + "~~"}
 }
 
 var loopVarRE = regexp.MustCompile(`~~([kvx])([0-9]+)~~`)

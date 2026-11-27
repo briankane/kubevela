@@ -96,7 +96,7 @@ func Child[F, T any](r Ref[T], name string) Ref[F] { return Ref[F]{path: selecto
 
 // Get reads the field at keys inside r's value, of a type the SDK does not
 // know: Get("status", "readyReplicas").
-func (r Ref[T]) Get(keys ...string) Dyn { return Dyn{r.path}.Get(keys...) }
+func (r Ref[T]) Get(keys ...string) Dyn { return Dyn{path: r.path}.Get(keys...) }
 
 // Cast is r read as a value of type F, unchecked.
 func Cast[F, T any](r Ref[T]) Ref[F] { return Ref[F]{path: r.path, optional: r.optional} }
@@ -149,13 +149,13 @@ func Mul(a, b any) Dyn { return arith("*", a, b) }
 func Div(a, b any) Dyn { return arith("/", a, b) }
 
 // Neg is -a.
-func Neg(a any) Dyn { return Dyn{"-" + cueOf(a)} }
+func Neg(a any) Dyn { return Dyn{path: "-" + cueOf(a)} }
 
 // Len is the length of a string, list or object.
-func Len(x any) Dyn { return Dyn{"len(" + cueOf(x) + ")"} }
+func Len(x any) Dyn { return Dyn{path: "len(" + cueOf(x) + ")"} }
 
 // At is the element i of a list, or the field i of an object.
-func At(x, i any) Dyn { return Dyn{cueOf(x) + "[" + cueOf(i) + "]"} }
+func At(x, i any) Dyn { return Dyn{path: cueOf(x) + "[" + cueOf(i) + "]"} }
 
 // Field is the field at path of v, a value that is not a reference, such as
 // an element: Field(At(lbs, 0), "ip").
@@ -164,14 +164,16 @@ func Field(v any, path ...string) Dyn {
 	for _, p := range path {
 		out = selector(out, p)
 	}
-	return Dyn{out}
+	return Dyn{path: out}
 }
 
 // FirstOf is the first of vs present: OnlyIf(c, v) is present only when c
 // holds.
-func FirstOf(vs ...any) Dyn { return Dyn{cueOf(Arr(vs)) + "[0]"} }
+func FirstOf(vs ...any) Dyn { return Dyn{path: cueOf(Arr(vs)) + "[0]"} }
 
-func arith(op string, a, b any) Dyn { return Dyn{"(" + cueOf(a) + " " + op + " " + cueOf(b) + ")"} }
+func arith(op string, a, b any) Dyn {
+	return Dyn{path: "(" + cueOf(a) + " " + op + " " + cueOf(b) + ")"}
+}
 
 // stdCall is the standard library function fn called with args.
 func stdCall(fn string, args ...any) Dyn {
@@ -179,7 +181,7 @@ func stdCall(fn string, args ...any) Dyn {
 	for i, a := range args {
 		q[i] = cueOf(a)
 	}
-	return Dyn{fn + "(" + strings.Join(q, ", ") + ")"}
+	return Dyn{path: fn + "(" + strings.Join(q, ", ") + ")"}
 }
 
 // And, Or and Not combine conditions.
@@ -411,12 +413,14 @@ type Param[T any] struct {
 	decl Parameter
 	// typ is the parameter's type as a value, where Of declared it.
 	typ any
+	// at is where the author's code declared it, when origins are on.
+	at string
 }
 
 func (p Param[T]) with(f func(*Parameter)) Param[T] {
 	d := p.decl
 	f(&d)
-	return Param[T]{name: p.name, decl: d, typ: p.typ}
+	return Param[T]{name: p.name, decl: d, typ: p.typ, at: p.at}
 }
 
 // Describe documents the parameter.
@@ -453,11 +457,11 @@ func (p *Param[T]) bind(name string) Parameter {
 }
 
 // String, Int, Bool and Number declare parameters of those types.
-func String() Param[string] { return Param[string]{decl: Parameter{Type: "string"}} }
-func Int() Param[int]       { return Param[int]{decl: Parameter{Type: "int"}} }
-func Bool() Param[bool]     { return Param[bool]{decl: Parameter{Type: "bool"}} }
+func String() Param[string] { return Param[string]{decl: Parameter{Type: "string"}, at: callSite()} }
+func Int() Param[int]       { return Param[int]{decl: Parameter{Type: "int"}, at: callSite()} }
+func Bool() Param[bool]     { return Param[bool]{decl: Parameter{Type: "bool"}, at: callSite()} }
 func Number() Param[float64] {
-	return Param[float64]{decl: Parameter{Type: "number"}}
+	return Param[float64]{decl: Parameter{Type: "number"}, at: callSite()}
 }
 
 // Enum declares a string parameter of one of values.
@@ -466,16 +470,16 @@ func Enum(values ...string) Param[string] {
 	for i, v := range values {
 		q[i] = strconv.Quote(v)
 	}
-	return Param[string]{decl: Parameter{Type: Cue(strings.Join(q, " | "))}}
+	return Param[string]{decl: Parameter{Type: Cue(strings.Join(q, " | "))}, at: callSite()}
 }
 
 // ListOf declares a list of elem's type.
 func ListOf[T any](elem Param[T]) Param[[]T] {
-	return Param[[]T]{decl: Parameter{Type: "[..." + elem.decl.Type + "]"}}
+	return Param[[]T]{decl: Parameter{Type: "[..." + elem.decl.Type + "]"}, at: callSite()}
 }
 
 // Of declares a parameter of a type KubeVela supplies, such as HTTPGetType.
-func Of[T any](t TypeOf[T]) Param[T] { return Param[T]{decl: Parameter{Type: t.cue}} }
+func Of[T any](t TypeOf[T]) Param[T] { return Param[T]{decl: Parameter{Type: t.cue}, at: callSite()} }
 
 // TypeOf is a built-in type: its CUE, for a parameter of Go type T.
 type TypeOf[T any] struct{ cue Cue }
@@ -579,11 +583,11 @@ func (r Result[RR]) Returns() RR { return r.at(selector(r.name, "$returns")) }
 
 // Get reads the field at keys of the call, for an action that returns its
 // results as its own fields rather than under $returns.
-func (r Result[RR]) Get(keys ...string) Dyn { return Dyn{r.name}.Get(keys...) }
+func (r Result[RR]) Get(keys ...string) Dyn { return Dyn{path: r.name}.Get(keys...) }
 
 // IsSet and IsUnset are whether the field holding the call is set.
-func (r Result[RR]) IsSet() Ref[bool]   { return Dyn{r.name}.IsSet() }
-func (r Result[RR]) IsUnset() Ref[bool] { return Dyn{r.name}.IsUnset() }
+func (r Result[RR]) IsSet() Ref[bool]   { return Dyn{path: r.name}.IsSet() }
+func (r Result[RR]) IsUnset() Ref[bool] { return Dyn{path: r.name}.IsUnset() }
 
 // PackageSchema is a definition of a package that is not an action, such as
 // k8s.#Service: a type, or a value unified with others.
