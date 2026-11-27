@@ -375,6 +375,9 @@ func TestCrateInEveryLanguage(t *testing.T) {
 			require.NoError(t, os.WriteFile(filepath.Join(d, "cue.json"), []byte(got), 0o600))
 		}
 		require.Equal(t, want, got)
+		doc, err := addon.ReadCUEAddonFS(os.DirFS(acmeWeb))
+		require.NoError(t, err)
+		require.Equal(t, wantAddon, renderedAddon(t, doc), "the addon")
 	})
 }
 
@@ -392,58 +395,95 @@ func renderedAddon(t *testing.T, doc []byte) string {
 	return strings.Join(out, "\n---\n")
 }
 
-// The addon written with the SDK is an addon: written out as a directory,
+// The addon is an addon however it is written: written out as a directory,
 // it loads as the controller loads one, and installs acme-web with its args
-// as the install values.
+// as the install values. Written in CUE it may also ship its crate as the
+// CUE tree itself.
 func TestAddonFromSDK(t *testing.T) {
 	featuregatetesting.SetFeatureGateDuringTest(t, utilfeature.DefaultMutableFeatureGate, features.EnableCrateComponent, true)
-	dir := filepath.Join(t.TempDir(), "acme-web")
-	require.NoError(t, addon.WriteDocumentDir(goDocument(t, true), dir))
-
-	param, err := os.ReadFile(filepath.Join(dir, addon.GlobalParameterFileName))
+	write := func(t *testing.T, doc []byte) string {
+		dir := filepath.Join(t.TempDir(), "acme-web")
+		require.NoError(t, addon.WriteDocumentDir(doc, dir))
+		return dir
+	}
+	cueDoc, err := addon.ReadCUEAddonFS(os.DirFS(acmeWeb))
 	require.NoError(t, err)
-	require.Equal(t, `parameter: {
+	want := renderedCrate(t, installedCrate(t, write(t, goDocument(t, true))))
+	for name, dir := range map[string]func(t *testing.T) string{
+		"go":  func(t *testing.T) string { return write(t, goDocument(t, true)) },
+		"cue": func(t *testing.T) string { return write(t, cueDoc) },
+		"cue tree": func(t *testing.T) string {
+			dir := write(t, cueDoc)
+			crateDir := filepath.Join(dir, addon.CratesDirName, acmeWeb)
+			require.NoError(t, os.RemoveAll(crateDir))
+			require.NoError(t, os.CopyFS(filepath.Join(crateDir, "cue"), os.DirFS(filepath.Join(acmeWeb, "cue"))))
+			for _, f := range []string{crate.CUEFileName, "naming.cue"} {
+				bs, err := os.ReadFile(filepath.Join(acmeWeb, f))
+				require.NoError(t, err)
+				require.NoError(t, os.WriteFile(filepath.Join(crateDir, f), bs, 0o600))
+			}
+			return dir
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := dir(t)
+			param, err := os.ReadFile(filepath.Join(dir, addon.GlobalParameterFileName))
+			require.NoError(t, err)
+			require.Equal(t, `parameter: {
 	// +usage=The team that owns the platform
 	team: *"platform" | string
 	// +usage=The service tier
 	tier: *"standard" | string
 }
 `, string(param))
+			require.Equal(t, want, renderedCrate(t, installedCrate(t, dir)))
 
-	reader := component.NewLocalReader(dir, "acme-web")
+			comps, err := addon.RenderInlineCrateComponents(installPackage(t, dir), nil, nil, "vela-system", nil, map[string]interface{}{"team": "payments"})
+			require.NoError(t, err)
+			objects := func(c common.ApplicationComponent) ([]map[string]interface{}, []string) {
+				var props struct {
+					Objects []map[string]interface{} `json:"objects"`
+				}
+				require.NoError(t, json.Unmarshal(c.Properties.Raw, &props))
+				var names []string
+				for _, o := range props.Objects {
+					names = append(names, o["kind"].(string)+"/"+o["metadata"].(map[string]interface{})["name"].(string))
+				}
+				return props.Objects, names
+			}
+			// The members the crate's Application renders with install, and are
+			// checked by a dry run, ahead of it: a component of their own it waits on.
+			require.Len(t, comps, 2)
+			_, boot := objects(comps[0])
+			require.Equal(t, "acme-web-bootstrap", comps[0].Name)
+			require.Equal(t, []string{"Definition/acme-web-install", "SourceDefinition/acme-web-v2-enabled"}, boot)
+			app, names := objects(comps[1])
+			require.Equal(t, "acme-web", comps[1].Name)
+			require.Equal(t, []string{"acme-web-bootstrap"}, comps[1].DependsOn)
+			require.Equal(t, []string{"Application/crate-acme-web"}, names)
+			bs, err := json.Marshal(app[0])
+			require.NoError(t, err)
+			require.Contains(t, string(bs), `"name":"acme-web-install","properties":{"team":"payments"},"type":"acme-web-install"`)
+		})
+	}
+}
+
+// installPackage is the addon in dir as the controller loads it.
+func installPackage(t *testing.T, dir string) *addon.InstallPackage {
+	reader := component.NewLocalReader(dir, acmeWeb)
 	metas, err := reader.ListAddonMeta()
 	require.NoError(t, err)
-	meta := metas["acme-web"]
-	pkg, err := addon.GetInstallPackageFromReader(reader, &meta, &addon.UIData{Meta: addon.Meta{Name: "acme-web"}})
+	meta := metas[acmeWeb]
+	pkg, err := addon.GetInstallPackageFromReader(reader, &meta, &addon.UIData{Meta: addon.Meta{Name: acmeWeb}})
 	require.NoError(t, err)
-	require.Len(t, pkg.InlineCrates, 1)
+	return pkg
+}
 
-	comps, err := addon.RenderInlineCrateComponents(pkg, nil, nil, "vela-system", nil, map[string]interface{}{"team": "payments"})
-	require.NoError(t, err)
-	objects := func(c common.ApplicationComponent) ([]map[string]interface{}, []string) {
-		var props struct {
-			Objects []map[string]interface{} `json:"objects"`
-		}
-		require.NoError(t, json.Unmarshal(c.Properties.Raw, &props))
-		var names []string
-		for _, o := range props.Objects {
-			names = append(names, o["kind"].(string)+"/"+o["metadata"].(map[string]interface{})["name"].(string))
-		}
-		return props.Objects, names
-	}
-	// The members the crate's Application renders with install, and are
-	// checked by a dry run, ahead of it: a component of their own it waits on.
-	require.Len(t, comps, 2)
-	_, boot := objects(comps[0])
-	require.Equal(t, "acme-web-bootstrap", comps[0].Name)
-	require.Equal(t, []string{"Definition/acme-web-install", "SourceDefinition/acme-web-v2-enabled"}, boot)
-	app, names := objects(comps[1])
-	require.Equal(t, "acme-web", comps[1].Name)
-	require.Equal(t, []string{"acme-web-bootstrap"}, comps[1].DependsOn)
-	require.Equal(t, []string{"Application/crate-acme-web"}, names)
-	bs, err := json.Marshal(app[0])
-	require.NoError(t, err)
-	require.Contains(t, string(bs), `"name":"acme-web-install","properties":{"team":"payments"},"type":"acme-web-install"`)
+// installedCrate is the one crate the addon in dir installs.
+func installedCrate(t *testing.T, dir string) *crate.Crate {
+	pkg := installPackage(t, dir)
+	require.Len(t, pkg.InlineCrates, 1)
+	return pkg.InlineCrates[0]
 }
 
 // A crate whose line has a condition reads it through source expressions,

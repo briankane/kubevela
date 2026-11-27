@@ -32,19 +32,24 @@ import (
 func NewCrateAddonCommand(_ common.Args, ioStreams cmdutil.IOStreams) *cobra.Command {
 	return &cobra.Command{
 		Use:   "addon <document> <dir>",
-		Short: "Write the addon an SDK's addon document describes.",
-		Long: "Write the addon an SDK's addon document describes into dir: metadata.yaml, parameter.cue from its " +
-			"crates' install parameters, and each crate under crates/. The document is read from a file, or - for stdin.",
-		Example: "  go run ./acme-web -addon | vela crate addon - ./addons/acme-web",
-		Args:    cobra.ExactArgs(2),
+		Short: "Write the addon an addon document describes.",
+		Long: "Write the addon an addon document describes into dir: metadata.yaml, parameter.cue from its " +
+			"crates' install parameters, and each crate under crates/. The document is an SDK's, read from a file " +
+			"or - for stdin, or a directory holding addon.cue.",
+		Example: "  go run ./acme-web -addon | vela crate addon - ./addons/acme-web\n" +
+			"  vela crate addon ./acme-web ./addons/acme-web",
+		Args: cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			// The document is read offline: its packages are its own, never the cluster's.
 			cuex.EnableExternalPackageForDefaultCompiler = false
 			var data []byte
 			var err error
-			if args[0] == "-" {
+			switch info, statErr := os.Stat(args[0]); {
+			case args[0] == "-":
 				data, err = io.ReadAll(cmd.InOrStdin())
-			} else {
+			case statErr == nil && info.IsDir():
+				data, err = pkgaddon.ReadCUEAddonFS(os.DirFS(args[0]))
+			default:
 				data, err = os.ReadFile(args[0])
 			}
 			if err != nil {

@@ -19,11 +19,14 @@ package addon
 import (
 	"encoding/json"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
 
+	"cuelang.org/go/cue"
+	"cuelang.org/go/cue/cuecontext"
 	"k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/yaml"
 
@@ -39,6 +42,46 @@ type Document struct {
 	Version     string            `json:"version"`
 	Description string            `json:"description,omitempty"`
 	Crates      []json.RawMessage `json:"crates"`
+}
+
+// AddonCUEFileName is an addon document written in CUE: the same fields as
+// the SDKs publish, with each crate named by its directory, a crate tree
+// holding crate.cue.
+const AddonCUEFileName = "addon.cue"
+
+// ReadCUEAddonFS reads an addon tree holding addon.cue: the addon document it
+// describes, each crate read from its tree in fsys.
+func ReadCUEAddonFS(fsys fs.FS) ([]byte, error) {
+	src, err := fs.ReadFile(fsys, AddonCUEFileName)
+	if err != nil {
+		return nil, err
+	}
+	v := cuecontext.New().CompileBytes(src, cue.Filename(AddonCUEFileName))
+	if err := v.Validate(cue.Concrete(true)); err != nil {
+		return nil, fmt.Errorf("read %s: %w", AddonCUEFileName, err)
+	}
+	var in struct {
+		Addon       string   `json:"addon"`
+		Version     string   `json:"version"`
+		Description string   `json:"description,omitempty"`
+		Crates      []string `json:"crates"`
+	}
+	if err := v.Decode(&in); err != nil {
+		return nil, fmt.Errorf("read %s: %w", AddonCUEFileName, err)
+	}
+	doc := Document{Addon: in.Addon, Version: in.Version, Description: in.Description}
+	for _, dir := range in.Crates {
+		sub, err := fs.Sub(fsys, dir)
+		if err != nil {
+			return nil, fmt.Errorf("%s: crate %q: %w", AddonCUEFileName, dir, err)
+		}
+		raw, err := crate.CUEDocument(sub)
+		if err != nil {
+			return nil, fmt.Errorf("%s: crate %q: %w", AddonCUEFileName, dir, err)
+		}
+		doc.Crates = append(doc.Crates, raw)
+	}
+	return json.Marshal(doc)
 }
 
 // WriteDocumentDir writes the addon an addon document describes into dir:

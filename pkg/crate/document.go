@@ -109,6 +109,16 @@ type cueDocument struct {
 // ReadCUEFS reads a crate tree holding crate.cue: the document it describes,
 // with every file it names read from fsys.
 func ReadCUEFS(fsys fs.FS) (*Crate, error) {
+	data, err := CUEDocument(fsys)
+	if err != nil {
+		return nil, err
+	}
+	return ReadDocument(data)
+}
+
+// CUEDocument is the crate document a crate tree's crate.cue describes, as
+// crate.json, with every file it names read from fsys.
+func CUEDocument(fsys fs.FS) ([]byte, error) {
 	src, err := fs.ReadFile(fsys, CUEFileName)
 	if err != nil {
 		return nil, err
@@ -161,11 +171,7 @@ func ReadCUEFS(fsys fs.FS) (*Crate, error) {
 		}
 		doc.Lines = append(doc.Lines, line)
 	}
-	data, err := json.Marshal(doc)
-	if err != nil {
-		return nil, err
-	}
-	return ReadDocument(data)
+	return json.Marshal(doc)
 }
 
 // PackagePath is the import path of a crate's package member.
