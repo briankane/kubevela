@@ -113,17 +113,16 @@ An access key is a credential for a machine, not a person. There are three kinds
 | Service Access Key | `service` | a hub or the Global Portal | a service account made there | what its permissions name, never more than the account's roles |
 
 A Personal or Service Access Key names at least one permission set, and may carry rules of
-its own beside them. A permission set is a named list of rules (resource and actions) an admin
-grants; these are built in:
+its own beside them. A permission set is a named list of rules (resources, actions, allow or
+deny) that an admin may also grant to a user, group or service account in one project or in
+every project. These are built in and cannot be changed:
 
 | Set | Where | Allows |
 |---|---|---|
-| `applications-read` | hub, Global Portal | `GET /api/v1/applications/**`; on the Global Portal also `GET /api/v1/all/applications` and `GET /hubs/<hub>/api/v1/applications/**` |
-| `definitions-write` | hub, Global Portal | creating and updating definitions |
-| `hubs-join` | Global Portal | minting join tokens |
-| `hubs-read` | Global Portal | listing and reading hubs |
-| `hubs-write` | Global Portal | adding and editing hubs |
-| `hubs-delete` | Global Portal | removing hubs |
+| `applications-read`, `projects-read`, `clusters-read`, `definitions-read`, `addons-read` | hub, Global Portal | Reading those, as a key could before sets; on the Global Portal also their All Hubs pages and the same reads on each hub |
+| `definitions-write` | hub, Global Portal | Applying a global definition's spec, and staging and moving releases |
+| `hubs-read`, `hubs-write`, `hubs-delete`, `hubs-join` | Global Portal only | Reading, adding and editing, removing hubs; minting join tokens |
+| `health-reader`, `catalog-reader`, `schema-reader` | hub, Global Portal | For grants: application health, the project and application catalogue without specs or values, and definition and config template schemas |
 
 Keys made before permission sets named the same permissions as `applications:read` and so
 on; each reads as the set of the same name.
